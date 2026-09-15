@@ -1,8 +1,19 @@
 //! [`Trajectory`] — 走行軌跡。横位置 `t(s)` の C1 連続関数。
 
-use crate::{Corridor, Stations};
+use crate::{Corridor, PerformanceEnvelope, Stations};
 use sim_math::Vec3;
-use sim_track::Track;
+use sim_track::{Track, TrackCoord};
+
+/// [`Trajectory::reference_speed_weighted`] の重み下限（系の SPD 性・条件数を保つ）。
+/// TASK-2-6（Architect 裁定 (b′)）。
+const W_FLOOR: f64 = 0.02;
+/// 重み計算に使う点ごとコーナー速度のダウンフォース依存反復回数（固定・データ依存の
+/// 打ち切りは禁止。`CLAUDE.md` 原則 5。`speed.rs::SpeedProfile::DF_ITERS` と同じ方式だが
+/// 別定数——重み計算はラインに依存しない `(Track, PerformanceEnvelope)` の純関数として
+/// 独立させる。TASK-2-6′（Architect 裁定・重み入力の再設計。第 6 便））。
+const W_DF_ITERS: u32 = 4;
+/// 重み計算の直線判定用の曲率下限 [1/m]（`speed.rs::SpeedProfile::KAPPA_MIN` と独立）。
+const W_KAPPA_MIN: f64 = 1.0e-6;
 
 /// 走行軌跡の種類。`ARCHITECTURE.md` §4 の列挙に一致させる。
 ///
@@ -78,6 +89,80 @@ impl Trajectory {
     /// 周期性は border-elimination + 4×4 Schur、白線の箱制約は primal アクティブセットで解く。
     /// アルゴリズムの選択理由は `TODO.md`（TASK-2-1 / TASK-2-4 Phase 1）に記録。
     pub fn reference(corridor: &Corridor, track: &Track, step_m: f64) -> Trajectory {
+        let system = assemble_reference_system(corridor, track, step_m);
+        Self::solve_and_finish(system, track, TrajectoryKind::Reference)
+    }
+
+    /// **速度重み付き基準走行ライン**（TASK-2-6・Architect 裁定 (b′) → TASK-2-6′
+    /// 重み入力の再設計・第 6 便）。
+    ///
+    /// 目的関数 `E = Σ w_i·|D²P_i|²`、`w_i = (v_geo(s_i) / envelope.v_max)^4` を
+    /// [`W_FLOOR`] で下限クランプしたもの。`v_geo(s)` は [`geometric_weights`] が
+    /// **トラック曲率・バンク・センターライン路面グリップ・[`PerformanceEnvelope::max_lat_accel`]
+    /// のみ**から決める点ごとのコーナー速度で、現在のトラジェクトリの形（`t(s)`・
+    /// `SpeedProfile`）には一切依存しない。
+    ///
+    /// 当初案（`v_i` を直前反復の `SpeedProfile` から作る外側不動点）は自己参照
+    /// フィードバックになることが判明した——ヘアピン頂点よりずっと手前から
+    /// 重みが底に張り付き、「どこでターンインすべきか」の勾配が消えてしまう
+    /// （`HANDOFF.md`「TASK-2-6 実装状況」節）。`v_geo` はラインに依存しないので
+    /// この自己参照が構造的に起こり得ず、外側不動点そのものが不要になった
+    /// （QP は 1 回だけ解く）。
+    ///
+    /// `v⁴` 重みは `a_lat = v²κ` の二乗和 `Σ(v²κ)²` を最小化することに相当する
+    /// （純幾何の曲げエネルギーではなく**横加速度**を平滑化する）。速い区間ほど
+    /// 曲率が高価になるため、`κ_track ≈ 0` のストレート上でヘアピンの
+    /// 先出しターンインを行う旧解法の欠陥（K-7/K-11。`HANDOFF.md`
+    /// 「Architect 裁定（Round 4 結果を受けて）」参照）を目的関数レベルで解消する。
+    pub fn reference_speed_weighted(
+        corridor: &Corridor,
+        track: &Track,
+        step_m: f64,
+        envelope: &PerformanceEnvelope,
+    ) -> Trajectory {
+        let weights = geometric_weights(track, step_m, envelope);
+        let system = assemble_reference_system_weighted(corridor, track, step_m, &weights);
+        Self::solve_and_finish(system, track, TrajectoryKind::Reference)
+    }
+
+    /// **テスト専用**。任意の重み配列で解く（T-LINE-18 の退化検証・T-LINE-21 用）。
+    /// `weights` は [`Self::station_count_for_test`] と同じ長さでなければならない。
+    #[doc(hidden)]
+    pub fn reference_weighted_for_test(
+        corridor: &Corridor,
+        track: &Track,
+        step_m: f64,
+        weights: &[f64],
+    ) -> Trajectory {
+        let system = assemble_reference_system_weighted(corridor, track, step_m, weights);
+        Self::solve_and_finish(system, track, TrajectoryKind::Reference)
+    }
+
+    /// **テスト専用**。`reference_weighted_for_test` が要求する重み配列の長さ
+    /// （= 内部ステーション数。`Corridor`/`SpeedProfile` 等と一致するとは限らない）。
+    #[doc(hidden)]
+    pub fn station_count_for_test(track: &Track, step_m: f64) -> usize {
+        effective_stations(track, step_m).count
+    }
+
+    /// **テスト専用**（T-LINE-23）。トラック形状のみから決まる速度重み
+    /// （ライン非依存。[`geometric_weights`] をそのまま公開する）。
+    #[doc(hidden)]
+    pub fn geometric_weights_for_test(
+        track: &Track,
+        step_m: f64,
+        envelope: &PerformanceEnvelope,
+    ) -> Vec<f64> {
+        geometric_weights(track, step_m, envelope)
+    }
+
+    /// 系を解いて曲率をキャッシュした [`Trajectory`] を組み立てる（`reference` /
+    /// `reference_weighted_for_test` / `reference_speed_weighted` の共有出口）。
+    fn solve_and_finish(
+        system: ReferenceSystem,
+        track: &Track,
+        kind: TrajectoryKind,
+    ) -> Trajectory {
         let ReferenceSystem {
             stations,
             d0,
@@ -85,7 +170,7 @@ impl Trajectory {
             d2,
             rhs,
             bounds,
-        } = assemble_reference_system(corridor, track, step_m);
+        } = system;
         let n = stations.count;
         let t = solve_box_qp(n, &d0, &d1, &d2, &rhs, &bounds, &stations).0;
 
@@ -116,7 +201,7 @@ impl Trajectory {
         }
 
         Trajectory {
-            kind: TrajectoryKind::Reference,
+            kind,
             stations,
             closed: track.is_closed(),
             lateral: t,
@@ -194,6 +279,33 @@ impl Trajectory {
             diag.n_clamped,
         )
     }
+
+    /// **テスト専用**（T-LINE-21 KKT 残差）。`reference_kkt_for_test` の重み付き版
+    /// （TASK-2-6）。`reference_weighted_for_test` と同じ `assemble_reference_system_weighted`
+    /// を呼ぶので、重み付き求解が機械精度の厳密最小化子であることの同じ形の証明になる。
+    #[doc(hidden)]
+    pub fn reference_weighted_kkt_for_test(
+        corridor: &Corridor,
+        track: &Track,
+        step_m: f64,
+        weights: &[f64],
+    ) -> (f64, f64, u32, usize) {
+        let ReferenceSystem {
+            stations,
+            d0,
+            d1,
+            d2,
+            rhs,
+            bounds,
+        } = assemble_reference_system_weighted(corridor, track, step_m, weights);
+        let (_, diag) = solve_box_qp(stations.count, &d0, &d1, &d2, &rhs, &bounds, &stations);
+        (
+            diag.max_free_grad,
+            diag.worst_inward_clamp,
+            diag.iters,
+            diag.n_clamped,
+        )
+    }
 }
 
 /// 基準線の求解系（[`assemble_reference_system`] の出力）。`A t = -c` の周期 5 重対角
@@ -212,27 +324,99 @@ struct ReferenceSystem {
     bounds: Vec<(f64, f64)>,
 }
 
-/// 基準線の求解系 `A t = -c`（対角 `d0/d1/d2`・右辺 `rhs`）と白線の箱制約 `bounds` を組む。
+/// [`assemble_reference_system_weighted`] と同じ `step_m` クランプ・ステーション決定
+/// （`n >= 8` になるようクランプする。border-elimination は wrap が添字
+/// `0,1,n-2,n-1` だけに触れる前提。極端な `step_m` でも release で panic しない。Architect LOW-1）。
+fn effective_stations(track: &Track, step_m: f64) -> Stations {
+    let step_m = step_m.min(track.length() / 8.0);
+    Stations::new(track.length(), step_m)
+}
+
+/// [`Trajectory::reference_speed_weighted`] の重み `w_i`。**トラック曲率・バンク・
+/// センターライン路面グリップ・[`PerformanceEnvelope::max_lat_accel`] のみ**から決まる
+/// 点ごとのコーナー速度限界 `v_geo(s_i)` を正規化・4 乗・[`W_FLOOR`] クランプしたもの
+/// （TASK-2-6′・Architect 裁定・重み入力の再設計・第 6 便）。
 ///
-/// **`Trajectory::reference` と `Trajectory::reference_kkt_for_test` の唯一の組み立て箇所。**
-/// 両者が構造的に同一の系を解くことを保証する（Architect MEDIUM-3）。
+/// `speed.rs::SpeedProfile::generate` の手順 1（コーナー速度・ダウンフォース反復）と
+/// 同型だが、**後退パス（ブレーキング伝播）・前進パス（トラクション伝播）を含めない**。
+/// 後退パスは「コーナーの遅さを進入ストレート側へ塗り広げる」ため、それを重み計算に
+/// 使うと当初案（`SpeedProfile` ベース）と同じ自己参照的な塗り広げが再発する。
+/// `κ_track ≈ 0 ⇒ v_geo = v_max ⇒ w = 1.0` が厳密に成り立つことが必須要件
+/// （T-LINE-23 が検証する）。**`Trajectory`/`Corridor`/`SpeedProfile` の値には一切
+/// 依存しない**——これが自己参照を構造的にゼロにする（決定性の強化。原則 5）。
+fn geometric_weights(track: &Track, step_m: f64, envelope: &PerformanceEnvelope) -> Vec<f64> {
+    let stations = effective_stations(track, step_m);
+    (0..stations.count)
+        .map(|i| {
+            let s = stations.s_of(i);
+            let frame = track.frame_at(s);
+            let k = frame.curvature.abs().max(W_KAPPA_MIN);
+            let sign = frame.curvature.signum();
+            let grip = track
+                .surface_at(TrackCoord::new(s, 0.0))
+                .properties()
+                .grip_multiplier;
+            let mut v = envelope.v_max;
+            for _ in 0..W_DF_ITERS {
+                let a_lat = envelope.max_lat_accel(v, frame.banking, grip, sign);
+                v = (a_lat / k).sqrt().min(envelope.v_max);
+            }
+            (v / envelope.v_max).powi(4).max(W_FLOOR)
+        })
+        .collect()
+}
+
+/// 基準線の求解系 `A t = -c`（対角 `d0/d1/d2`・右辺 `rhs`）と白線の箱制約 `bounds` を組む
+/// （**重み `w≡1`**。`Trajectory::reference` / `reference_kkt_for_test` が使う）。
+fn assemble_reference_system(corridor: &Corridor, track: &Track, step_m: f64) -> ReferenceSystem {
+    let n = effective_stations(track, step_m).count;
+    let weights = vec![1.0_f64; n];
+    assemble_reference_system_weighted(corridor, track, step_m, &weights)
+}
+
+/// 基準線の**重み付き**求解系 `A t = -c` を組む（TASK-2-6・Architect 裁定 (b′)）。
 ///
-/// - `A_{j,k} = (lat_j·lat_k)·w_{j,k}`、`w` は周期 biharmonic ステンシル `[1,-4,6,-4,1]`。
-/// - `c_j = lat_j·(pos_{j-2} - 4 pos_{j-1} + 6 pos_j - 4 pos_{j+1} + pos_{j+2})`。
+/// **`Trajectory::reference` / `reference_kkt_for_test` / `reference_weighted_for_test` /
+/// `reference_speed_weighted` の唯一の組み立て箇所。** 全経路が構造的に同一の系を解くことを
+/// 保証する（Architect MEDIUM-3 の系譜。以前は `w≡1` 専用だったが本タスクで一般化した）。
+///
+/// 目的関数 `E = Σ_i w_i·|D²P_i|²`（`D²P_i = P_{i-1} - 2P_i + P_{i+1}`）の
+/// Hessian は帯幅 2 のまま保たれる（`w_i` は station ごとのスカラーなので、
+/// `A = D^T·diag(w)·D` の各エントリは重なる 3 station の窓内で閉じる）:
+///
+/// - `A_{j,j}   = (w_{j-1} + 4·w_j + w_{j+1})·(lat_j·lat_j)`
+/// - `A_{j,j+1} = -2·(w_j + w_{j+1})·(lat_j·lat_{j+1})`
+/// - `A_{j,j+2} =  w_{j+1}·(lat_j·lat_{j+2})`
+/// - `c_j = lat_j·(w_{j-1}·pos_{j-2} + (-2w_{j-1}-2w_j)·pos_{j-1} + (w_{j-1}+4w_j+w_{j+1})·pos_j
+///          + (-2w_j-2w_{j+1})·pos_{j+1} + w_{j+1}·pos_{j+2})`
+///
+/// `w ≡ 1` に代入すると `[1,-4,6,-4,1]` の定数ステンシルに厳密に一致する（T-LINE-18 が
+/// このビット一致を検証する。各係数が整数値の乗算・加算のみで作られるため丸め誤差ゼロ）。
+///
 /// - `bounds[i]` は [`Corridor::white_bounds`] を [`Trajectory::REF_MARGIN_M`] だけ内側へ寄せた箱。
 ///   白線内側が `2·REF_MARGIN_M` より狭いと潰れて 1 点 `(mid, mid)`（等式制約）になる。
+///   重みに依存しない（速度重みは目的関数だけを変える。箱制約は不変）。
 ///
-/// `step_m` は `n >= 8` になるようクランプする（border-elimination は wrap が添字
-/// `0,1,n-2,n-1` だけに触れる前提。極端な `step_m` でも release で panic しない。Architect LOW-1）。
-fn assemble_reference_system(corridor: &Corridor, track: &Track, step_m: f64) -> ReferenceSystem {
-    let step_m = step_m.min(track.length() / 8.0);
-    let stations = Stations::new(track.length(), step_m);
+/// `weights.len()` は `effective_stations(track, step_m).count` と一致していなければならない。
+fn assemble_reference_system_weighted(
+    corridor: &Corridor,
+    track: &Track,
+    step_m: f64,
+    weights: &[f64],
+) -> ReferenceSystem {
+    let stations = effective_stations(track, step_m);
     let n = stations.count;
+    debug_assert_eq!(
+        weights.len(),
+        n,
+        "reference weight vector length must match station count"
+    );
 
     let s: Vec<f64> = (0..n).map(|i| stations.s_of(i)).collect();
     let pos: Vec<Vec3> = s.iter().map(|&si| track.frame_at(si).position).collect();
     let lat: Vec<Vec3> = s.iter().map(|&si| track.frame_at(si).lateral).collect();
     let idx = |i: isize| stations.wrap_index(i);
+    let w = |i: isize| weights[idx(i)];
 
     let bounds: Vec<(f64, f64)> = s
         .iter()
@@ -249,17 +433,38 @@ fn assemble_reference_system(corridor: &Corridor, track: &Track, step_m: f64) ->
         .collect();
 
     let ndot = |a: isize, b: isize| lat[idx(a)].dot(lat[idx(b)]);
-    let d0: Vec<f64> = (0..n).map(|i| 6.0 * ndot(i as isize, i as isize)).collect();
-    let d1: Vec<f64> = (0..n)
-        .map(|i| -4.0 * ndot(i as isize, i as isize + 1))
+    let d0: Vec<f64> = (0..n)
+        .map(|j| {
+            let jj = j as isize;
+            (w(jj - 1) + 4.0 * w(jj) + w(jj + 1)) * ndot(jj, jj)
+        })
         .collect();
-    let d2: Vec<f64> = (0..n).map(|i| ndot(i as isize, i as isize + 2)).collect();
+    let d1: Vec<f64> = (0..n)
+        .map(|j| {
+            let jj = j as isize;
+            (-2.0 * w(jj) - 2.0 * w(jj + 1)) * ndot(jj, jj + 1)
+        })
+        .collect();
+    let d2: Vec<f64> = (0..n)
+        .map(|j| {
+            let jj = j as isize;
+            w(jj + 1) * ndot(jj, jj + 2)
+        })
+        .collect();
     let rhs: Vec<f64> = (0..n)
         .map(|j| {
-            let w = pos[idx(j as isize - 2)] - pos[idx(j as isize - 1)] * 4.0 + pos[j] * 6.0
-                - pos[idx(j as isize + 1)] * 4.0
-                + pos[idx(j as isize + 2)];
-            -lat[j].dot(w)
+            let jj = j as isize;
+            let c_m2 = w(jj - 1);
+            let c_m1 = -2.0 * w(jj - 1) - 2.0 * w(jj);
+            let c_0 = w(jj - 1) + 4.0 * w(jj) + w(jj + 1);
+            let c_p1 = -2.0 * w(jj) - 2.0 * w(jj + 1);
+            let c_p2 = w(jj + 1);
+            let acc = pos[idx(jj - 2)] * c_m2
+                + pos[idx(jj - 1)] * c_m1
+                + pos[j] * c_0
+                + pos[idx(jj + 1)] * c_p1
+                + pos[idx(jj + 2)] * c_p2;
+            -lat[j].dot(acc)
         })
         .collect();
 

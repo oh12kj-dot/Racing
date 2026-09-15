@@ -1,379 +1,19 @@
-//! TASK-2-2 受け入れテスト。T-AI-01〜08 / T-DRV-01〜06。
+//! `sim-driver` 単体テスト（T-DRV-01/02/03/05/06）。**運動学プラントに依存しない**
+//! （TASK-2-7 で `common::Plant` を廃止。`sim-driver` は `sim-core` に依存できない
+//! ため、実物理の閉ループ検証——旧 T-AI-01〜08・旧 T-DRV-04——は
+//! `crates/sim-core/tests/world_ai.rs` 側の `*R` テストが担う）。
 //!
-//! 検証は 2 段（`common/mod.rs` の doc 参照）:
-//! (1) 実トラック幾何（Aoyama Ring + `gt_proto_a` のレーシングライン）+ 運動学プラント、
-//! (2) 手組み `VehicleState` / `DriverState` に対する単体テスト。
-//! 実車両・実路面の閉ループ再検証は TASK-2-3 の受け入れに含まれる。
+//! 検証は手組み `VehicleState` / `PerceivedSelf` に対する単体テストのみ。時間積分は
+//! 一切含まない（T-DRV-03/05 も含め、全テストが「1 tick 分の状態を直接組み立てて
+//! `Driver::update` / `Planner::update` を呼ぶ」方式）。
 
 mod common;
 
 use common::*;
 use sim_driver::*;
-use sim_line::Trajectory;
 use sim_math::Rng;
 use sim_track::TrackCoord;
 use sim_vehicle::{ControlInput, VehicleState, WheelIndex, WheelState};
-
-const MAX_TICKS_20: usize = 60 * 130 * 20; // 20 周ぶんの上限（~130 s/lap 見込み）
-
-/// 全能力 0.5 を基準に、指定フィールドだけ上書きしたモデル。
-fn model(
-    pace: f64,
-    braking: f64,
-    cornering: f64,
-    consistency: f64,
-    reaction: f64,
-    error: f64,
-) -> DriverModel {
-    DriverModel {
-        pace,
-        braking_skill: braking,
-        cornering_skill: cornering,
-        consistency,
-        reaction_time: reaction,
-        error_rate: error,
-        ..DriverModel::balanced()
-    }
-}
-
-// ================================================================= T-AI-01
-#[test]
-#[ignore = "K-1: 本物のレーシングライン（TASK-2-4 Phase 1）を運動学プラントが追えない。実物理の同一ドライバーは T1 を通過する（clean 0.6 が s≈1569 まで到達）。したがってこれはハーネスの限界であり Driver の欠陥ではない。TASK-2-4 Phase 2 で運動学プラントごと廃止・実物理閉ループへ移行して解消"]
-fn t_ai_01_stays_on_course_for_20_laps() {
-    let track = track();
-    let params = params();
-    let line = Line::build(&track, &params);
-    let res = run_laps(
-        &track,
-        &params,
-        &line,
-        DriverModel::balanced(),
-        driver_rng(0xA101, 0),
-        20,
-        MAX_TICKS_20,
-    );
-    assert!(
-        res.lap_times.len() >= 20,
-        "completed only {} laps",
-        res.lap_times.len()
-    );
-    assert!(
-        res.max_limit_excursion <= 1e-6,
-        "left limit_bounds by {:.4} m at s={:.0}",
-        res.max_limit_excursion,
-        res.max_excursion_s
-    );
-    assert!(
-        res.max_t_target_violation <= 1e-6,
-        "t_target outside clamp_limits by {:.6} m",
-        res.max_t_target_violation
-    );
-}
-
-// ================================================================= T-AI-02
-#[test]
-fn t_ai_02_steering_does_not_chatter() {
-    let track = track();
-    let params = params();
-    let line = Line::build(&track, &params);
-    let res = run_laps(
-        &track,
-        &params,
-        &line,
-        DriverModel::balanced(),
-        driver_rng(0xA102, 0),
-        4,
-        MAX_TICKS_20,
-    );
-    // 落ち着いた 1200 サンプル窓（2 周目以降）。
-    let start = res.steer.len() / 3;
-    let w = &res.steer[start..start + 1200];
-
-    // precision = 0.5 -> max_steer_rate = lerp(2.5, 6.0, 0.5) = 4.25 /s。
-    let max_step = 4.25 * SIM_DT + 1e-12;
-    let worst = w
-        .windows(2)
-        .map(|p| (p[1] - p[0]).abs())
-        .fold(0.0_f64, f64::max);
-    assert!(
-        worst <= max_step,
-        "|Δsteer| = {worst:.5} exceeds {max_step:.5}"
-    );
-
-    // 2 階差分 RMS。
-    let sd: Vec<f64> = w.windows(3).map(|p| p[2] - 2.0 * p[1] + p[0]).collect();
-    let rms = (sd.iter().map(|x| x * x).sum::<f64>() / sd.len() as f64).sqrt();
-    assert!(rms <= 0.02, "2nd-difference RMS = {rms:.5} exceeds 0.02");
-
-    // 素朴 DFT: 5 Hz 以上のパワー和 < 全体の 5%。
-    let n = w.len();
-    let mean = w.iter().sum::<f64>() / n as f64;
-    let mut total = 0.0;
-    let mut high = 0.0;
-    let k_hi = (5.0 * n as f64 / 60.0).ceil() as usize; // f = k*60/N >= 5 Hz
-    for k in 1..n / 2 {
-        let (mut re, mut im) = (0.0, 0.0);
-        for (j, &x) in w.iter().enumerate() {
-            let ph = -2.0 * std::f64::consts::PI * k as f64 * j as f64 / n as f64;
-            re += (x - mean) * ph.cos();
-            im += (x - mean) * ph.sin();
-        }
-        let p = re * re + im * im;
-        total += p;
-        if k >= k_hi {
-            high += p;
-        }
-    }
-    let ratio = high / total.max(1e-30);
-    assert!(
-        ratio < 0.05,
-        "high-frequency (>=5 Hz) power ratio = {ratio:.4} exceeds 0.05"
-    );
-}
-
-// ================================================================= T-AI-03
-#[test]
-fn t_ai_03_no_instant_snap_to_waypoint() {
-    let track = track();
-    let params = params();
-    let line = Line::build(&track, &params);
-    let res = run_laps(
-        &track,
-        &params,
-        &line,
-        DriverModel::balanced(),
-        driver_rng(0xA103, 0),
-        4,
-        MAX_TICKS_20,
-    );
-    let start = res.t_target.len() / 3;
-    let tt = &res.t_target[start..start + 2400];
-    // t_target の 2 階差分が有界（ステーション境界で跳ばない）。
-    let worst = tt
-        .windows(3)
-        .map(|p| (p[2] - 2.0 * p[1] + p[0]).abs())
-        .fold(0.0_f64, f64::max);
-    assert!(
-        worst <= 0.02,
-        "t_target 2nd difference {worst:.5} exceeds 0.02 (snap detected)"
-    );
-
-    // steer も同じレート上限内。
-    let max_step = 4.25 * SIM_DT + 1e-12;
-    let s = &res.steer[start..start + 2400];
-    let sw = s
-        .windows(2)
-        .map(|p| (p[1] - p[0]).abs())
-        .fold(0.0_f64, f64::max);
-    assert!(sw <= max_step, "|Δsteer| {sw:.5} exceeds {max_step:.5}");
-}
-
-// ================================================================= T-AI-04
-#[test]
-fn t_ai_04_target_speed_never_exceeds_physical_limit() {
-    let track = track();
-    let params = params();
-    let line = Line::build(&track, &params);
-    for (ix, m) in [
-        model(0.2, 0.3, 0.4, 0.5, 0.20, 0.0),
-        DriverModel::balanced(),
-        model(0.95, 0.9, 0.9, 0.9, 0.30, 0.3),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let res = run_laps(
-            &track,
-            &params,
-            &line,
-            m,
-            driver_rng(0xA104, ix as u32),
-            20,
-            MAX_TICKS_20,
-        );
-        assert!(res.lap_times.len() >= 20);
-        for i in 0..res.v_target.len() {
-            assert!(
-                res.v_target[i] >= 0.0 && res.v_target[i] <= res.v_cap[i] + 1e-9,
-                "driver {ix}: v_target {:.3} out of [0, {:.3}] at s={:.0}",
-                res.v_target[i],
-                res.v_cap[i],
-                res.st[i].0
-            );
-        }
-    }
-}
-
-// ================================================================= T-AI-05
-#[test]
-fn t_ai_05_ability_ordering_emerges_in_lap_time() {
-    let track = track();
-    let params = params();
-    let line = Line::build(&track, &params);
-    let seed = 0xA105;
-    // seed は全員同一。error_rate = 0 / consistency = 1.0 で差を能力値だけに絞る。
-    let mut medians = Vec::new();
-    for lvl in [0.2_f64, 0.5, 0.9] {
-        let m = model(lvl, lvl, lvl, 1.0, 0.25, 0.0);
-        let res = run_laps(
-            &track,
-            &params,
-            &line,
-            m,
-            driver_rng(seed, 0),
-            9,
-            MAX_TICKS_20,
-        );
-        assert!(
-            res.lap_times.len() >= 8,
-            "level {lvl}: only {} laps",
-            res.lap_times.len()
-        );
-        let mut lt = res.lap_times[1..8].to_vec();
-        lt.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        let med = lt[lt.len() / 2];
-        println!(
-            "level {lvl}: median lap {med:.3} s  (laps {:?})",
-            res.lap_times
-        );
-        medians.push(med);
-        // v_cap を直接動かしていないことの構造証明。
-        for i in 0..res.v_target.len() {
-            assert!(res.v_target[i] <= res.v_cap[i] + 1e-9);
-        }
-    }
-    assert!(
-        medians[0] > medians[1] && medians[1] > medians[2],
-        "lap times not monotone: {medians:?}"
-    );
-    assert!(
-        medians[0] - medians[2] >= 0.5,
-        "fastest/slowest spread {:.3} s/lap < 0.5",
-        medians[0] - medians[2]
-    );
-}
-
-// ================================================================= T-AI-06
-#[test]
-fn t_ai_06_low_consistency_widens_lap_time_spread() {
-    let track = track();
-    let params = params();
-    let line = Line::build(&track, &params);
-    let mut sds = Vec::new();
-    for cons in [0.3_f64, 0.6, 0.9] {
-        let m = model(0.5, 0.5, 0.5, cons, 0.25, 0.6);
-        let res = run_laps(
-            &track,
-            &params,
-            &line,
-            m,
-            driver_rng(0xA106, 0),
-            11,
-            MAX_TICKS_20,
-        );
-        assert!(res.lap_times.len() >= 10);
-        let sd = std_dev(&res.lap_times[0..10]);
-        println!("consistency {cons}: lap-time stddev {sd:.4} s");
-        sds.push(sd);
-    }
-    assert!(
-        sds[0] > sds[1] && sds[1] > sds[2],
-        "lap-time stddev not monotone-decreasing with consistency: {sds:?}"
-    );
-}
-
-// ================================================================= T-AI-07
-#[test]
-fn t_ai_07_perception_delay_changes_behaviour() {
-    let track = track();
-    let params = params();
-    let line = Line::build(&track, &params);
-    let fast = run_laps(
-        &track,
-        &params,
-        &line,
-        model(0.5, 0.5, 0.5, 1.0, 0.0, 0.0),
-        driver_rng(0xA107, 0),
-        6,
-        MAX_TICKS_20,
-    );
-    let slow = run_laps(
-        &track,
-        &params,
-        &line,
-        model(0.5, 0.5, 0.5, 1.0, 0.30, 0.0),
-        driver_rng(0xA107, 0),
-        6,
-        MAX_TICKS_20,
-    );
-    assert!(fast.lap_times.len() >= 6, "reaction_time = 0 diverged");
-    assert!(slow.lap_times.len() >= 6);
-    assert_ne!(
-        hash_f64(&fast.steer),
-        hash_f64(&slow.steer),
-        "steer series identical despite different reaction_time"
-    );
-    let df = (fast.lap_times[3] - slow.lap_times[3]).abs();
-    assert!(df >= 0.1, "lap-time difference {df:.3} s < 0.1 s");
-}
-
-// ================================================================= T-AI-08
-#[test]
-fn t_ai_08_determinism_and_derive_order_independence() {
-    let track = track();
-    let params = params();
-    let line = Line::build(&track, &params);
-    let run = |seed: u64| {
-        let mut d = Driver::new(DriverModel::balanced(), &params, driver_rng(seed, 7)).unwrap();
-        let mut plant = Plant::spawn(&track, &params, &line);
-        let mut input = ControlInput {
-            gear: 1,
-            ..Default::default()
-        };
-        let mut bits: Vec<u64> = Vec::new();
-        for _ in 0..3600 {
-            let vs = plant.vehicle_state(&input);
-            let obs = DriverObservation {
-                track: &track,
-                corridor: &line.corridor,
-                trajectory: &line.trajectory,
-                speed_profile: &line.speed,
-                state: &vs,
-                coord: plant.coord(),
-            };
-            input = d.update(&obs);
-            for f in [
-                input.steer,
-                input.throttle,
-                input.brake,
-                input.clutch,
-                input.gear as f64,
-            ] {
-                bits.push(f.to_bits());
-            }
-            bits.push(input.drs as u64);
-            plant.step(&input);
-        }
-        bits
-    };
-    assert_eq!(
-        run(0xD00D),
-        run(0xD00D),
-        "same seed produced different ControlInput streams"
-    );
-
-    // derive 順非依存: 別ドライバーを先に生成しても系列が変わらない。
-    let series_a = {
-        let mut _warm = Driver::new(DriverModel::balanced(), &params, driver_rng(1, 99)).unwrap();
-        let _ = &mut _warm;
-        run(0xBEEF)
-    };
-    let series_b = run(0xBEEF);
-    assert_eq!(
-        series_a, series_b,
-        "driver construction order changed the rng stream"
-    );
-}
 
 // ================================================================= T-DRV-01
 #[test]
@@ -457,6 +97,31 @@ fn synthetic_state(yaw: f64, sideslip: f64, yaw_rate: f64) -> VehicleState {
     }
 }
 
+/// [`synthetic_state`] の速度パラメータ版。sideslip = 0・yaw_rate = 0（T-DRV-05 の
+/// 開ループ計測用。基準線上の実際の `v = SpeedProfile::v_at(s)` を渡す）。
+fn synthetic_state_v(yaw: f64, v: f64) -> VehicleState {
+    use sim_math::{Quat, Vec3};
+    let orientation = Quat::from_euler_yxz(yaw, 0.0, 0.0);
+    let forward = orientation * Vec3::X;
+    let mut wheels = [WheelState::default(); 4];
+    for &w in &WheelIndex::ALL {
+        wheels[w as usize].grip_usage = 0.5;
+        wheels[w as usize].grounded = true;
+    }
+    VehicleState {
+        position: Vec3::ZERO,
+        orientation,
+        velocity: forward * v,
+        angular_velocity: Vec3::ZERO,
+        wheels,
+        engine_rpm: 5000.0,
+        gear: 4,
+        last_input: ControlInput::default(),
+        aero_downforce: 0.0,
+        recovered_steps: 0,
+    }
+}
+
 #[test]
 fn t_drv_02_countersteer_sign_and_throttle_cut() {
     let track = track();
@@ -514,25 +179,50 @@ fn t_drv_02_countersteer_sign_and_throttle_cut() {
         slip.throttle
     );
 
-    // 曲率フィードフォワードの符号: 実走で左コーナーは steer 負・右コーナーは steer 正。
-    let res = run_laps(
-        &track,
-        &params,
-        &line,
-        DriverModel::balanced(),
-        driver_rng(0xD202, 1),
-        4,
-        MAX_TICKS_20,
-    );
+    // 曲率フィードフォワードの符号: 基準線上を 1 周ぶんサンプリングし、左コーナーは
+    // steer 負・右コーナーは steer 正（Driver::update を各 s で 1 回だけ呼ぶ開ループ判定。
+    // 時間積分はしない）。
+    let mut d = Driver::new(DriverModel::balanced(), &params, driver_rng(0xD202, 1)).unwrap();
+    let mut best_left_kappa = 0.0_f64;
+    let mut best_right_kappa = 0.0_f64;
+    let mut steer_at_left_corner = 0.0_f64;
+    let mut steer_at_right_corner = 0.0_f64;
+    let n = 2000;
+    for i in 0..n {
+        let s = track.length() * i as f64 / n as f64;
+        let frame = track.frame_at(s);
+        let yaw = (-frame.tangent.z).atan2(frame.tangent.x);
+        let t = line.trajectory.t_at(s);
+        let v = line.speed.v_at(s);
+        let vs = synthetic_state_v(yaw, v);
+        let obs = DriverObservation {
+            track: &track,
+            corridor: &line.corridor,
+            trajectory: &line.trajectory,
+            speed_profile: &line.speed,
+            state: &vs,
+            coord: TrackCoord::new(s, t),
+        };
+        let out = d.update(&obs);
+        let kap = line.trajectory.curvature_at(s);
+        if kap > best_left_kappa {
+            best_left_kappa = kap;
+            steer_at_left_corner = out.steer;
+        }
+        if kap < best_right_kappa {
+            best_right_kappa = kap;
+            steer_at_right_corner = out.steer;
+        }
+    }
     assert!(
-        res.steer_at_left_corner < -0.02,
+        steer_at_left_corner < -0.02,
         "left corner steer {:.3} not left",
-        res.steer_at_left_corner
+        steer_at_left_corner
     );
     assert!(
-        res.steer_at_right_corner > 0.02,
+        steer_at_right_corner > 0.02,
         "right corner steer {:.3} not right",
-        res.steer_at_right_corner
+        steer_at_right_corner
     );
 }
 
@@ -623,62 +313,6 @@ fn t_drv_03_corridor_clamp_is_the_only_exit() {
     }
 }
 
-// ================================================================= T-DRV-04
-#[test]
-#[ignore = "K-1: 本物のレーシングライン（TASK-2-4 Phase 1）を運動学プラントが追えない。実物理の同一ドライバーは T1 を通過する（clean 0.6 が s≈1569 まで到達）。したがってこれはハーネスの限界であり Driver の欠陥ではない。TASK-2-4 Phase 2 で運動学プラントごと廃止・実物理閉ループへ移行して解消"]
-fn t_drv_04_rng_only_affects_causes() {
-    let track = track();
-    let params = params();
-    let line = Line::build(&track, &params);
-    let mut times = Vec::new();
-    for seed in 0..8u64 {
-        let res = run_laps(
-            &track,
-            &params,
-            &line,
-            DriverModel::balanced(),
-            driver_rng(0xD400 + seed, 0),
-            5,
-            MAX_TICKS_20,
-        );
-        assert!(
-            res.lap_times.len() >= 5,
-            "seed {seed}: {} laps",
-            res.lap_times.len()
-        );
-        assert!(
-            res.max_limit_excursion <= 1e-6,
-            "seed {seed}: excursion {:.4}",
-            res.max_limit_excursion
-        );
-        for i in 0..res.v_target.len() {
-            assert!(res.v_target[i] <= res.v_cap[i] + 1e-9);
-        }
-        times.push(res.lap_times[2]);
-    }
-    let spread = times.iter().cloned().fold(f64::MIN, f64::max)
-        - times.iter().cloned().fold(f64::MAX, f64::min);
-    assert!(
-        spread > 1e-4,
-        "lap times did not vary across seeds (spread {spread:.6})"
-    );
-
-    // error_rate = 0 / consistency = 1.0 なら mistake bias は常に 0。
-    let clean = run_laps(
-        &track,
-        &params,
-        &line,
-        model(0.5, 0.5, 0.5, 1.0, 0.25, 0.0),
-        driver_rng(0xD4FF, 0),
-        4,
-        MAX_TICKS_20,
-    );
-    assert_eq!(
-        clean.max_mistake_bias, 0.0,
-        "mistake bias appeared with error_rate = 0"
-    );
-}
-
 // ================================================================= T-DRV-05
 #[test]
 fn t_drv_05_performance() {
@@ -692,41 +326,49 @@ fn t_drv_05_performance() {
     let new_us = t0.elapsed().as_secs_f64() * 1e6;
     assert!(new_us <= 1000.0, "Driver::new took {new_us:.1} us (> 1000)");
 
-    let mut plant = Plant::spawn(&track, &params, &line);
-    let mut input = ControlInput {
-        gear: 1,
-        ..Default::default()
-    };
+    // 開ループ計測（TASK-2-7・運動学プラント廃止）: 基準線上に事前構築した N 個の
+    // 合成状態に対する `Driver::update` 単体の呼び出しコストだけを測る。時間積分は
+    // しない。速度は `SpeedProfile::v_at(s)`、ヨーは基準線接線から取る
+    // （恣意的な状態を作らない）。
+    const N: usize = 2000;
+    let states: Vec<(VehicleState, TrackCoord)> = (0..N)
+        .map(|i| {
+            let s = track.length() * i as f64 / N as f64;
+            let frame = track.frame_at(s);
+            let yaw = (-frame.tangent.z).atan2(frame.tangent.x);
+            let v = line.speed.v_at(s);
+            let t = line.trajectory.t_at(s);
+            (synthetic_state_v(yaw, v), TrackCoord::new(s, t))
+        })
+        .collect();
+
     // ウォームアップ。
-    for _ in 0..600 {
-        let vs = plant.vehicle_state(&input);
+    for (vs, coord) in &states {
         let obs = DriverObservation {
             track: &track,
             corridor: &line.corridor,
             trajectory: &line.trajectory,
             speed_profile: &line.speed,
-            state: &vs,
-            coord: plant.coord(),
+            state: vs,
+            coord: *coord,
         };
-        input = d.update(&obs);
-        plant.step(&input);
+        let _ = d.update(&obs);
     }
-    let n = 20_000;
-    let vs = plant.vehicle_state(&input);
-    let obs = DriverObservation {
-        track: &track,
-        corridor: &line.corridor,
-        trajectory: &line.trajectory,
-        speed_profile: &line.speed,
-        state: &vs,
-        coord: plant.coord(),
-    };
+
     let t1 = Instant::now();
     let mut sink = 0.0;
-    for _ in 0..n {
+    for (vs, coord) in &states {
+        let obs = DriverObservation {
+            track: &track,
+            corridor: &line.corridor,
+            trajectory: &line.trajectory,
+            speed_profile: &line.speed,
+            state: vs,
+            coord: *coord,
+        };
         sink += d.update(&obs).steer;
     }
-    let per = t1.elapsed().as_secs_f64() * 1e6 / n as f64;
+    let per = t1.elapsed().as_secs_f64() * 1e6 / N as f64;
     println!("Driver::update {per:.3} us/call (sink {sink:.1})");
     assert!(per <= 25.0, "Driver::update {per:.3} us/call exceeds 25 us");
 }
@@ -790,25 +432,4 @@ fn t_drv_06_boundary_structure() {
             "{name} exposes a waypoint accessor"
         );
     }
-}
-
-// ================================================================= 追加スモーク
-#[test]
-fn smoke_lap_times_are_plausible() {
-    let track = track();
-    let params = params();
-    let line = Line::build(&track, &params);
-    let res = run_laps(
-        &track,
-        &params,
-        &line,
-        DriverModel::balanced(),
-        driver_rng(1, 0),
-        5,
-        MAX_TICKS_20,
-    );
-    for lt in &res.lap_times {
-        assert!(*lt > 40.0 && *lt < 200.0, "implausible lap time {lt}");
-    }
-    let _ = Trajectory::reference; // 使用インポートの保持
 }

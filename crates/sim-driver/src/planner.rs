@@ -16,7 +16,6 @@ use crate::SIM_DT;
 use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile, Trajectory};
 use sim_math::{approach_exponential, clamp, lerp};
 use sim_track::Track;
-use sim_vehicle::{AIR_DENSITY, GRAVITY};
 
 /// Planner 1 tick の出力。
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -60,17 +59,19 @@ const LOOKAHEAD_MARGIN_M: f64 = 20.0;
 const H_MAX: f64 = 400.0;
 /// 先読み区間の走査刻み [m]。
 const HORIZON_STEP_M: f64 = 5.0;
-/// タイヤ荷重感度で割り引いた実効 μ の係数。`mu_eff = envelope.mu * MU_LOAD_DERATE`。
-///
-/// TASK-2-3 Part F（PDC-6・Architect 承認 2026-09-09）。
-/// [`PerformanceEnvelope::from_params`] は `mu = tyre.mu0` を荷重感度なしで写すが、
-/// 実タイヤは `mu = mu0 / (1 + LS·(Fz/Fz_nom − 1))`。`gt_proto_a` は `LS = 0.28`、
-/// 基準荷重比 1.5（`sim-core::racing_line::LOAD_RATIO_REF` と同一の仮定）なので
-/// `1 / (1 + 0.28·0.5) = 0.877`。`controller.rs::MU_TRACTION`（= 1.316）と同じ
-/// グリップ像を指す。恒久対応（`PerformanceEnvelope` の荷重感度対応）は TASK-2-4。
-const MU_LOAD_DERATE: f64 = 0.877;
 /// 計画減速度の下限 [m/s²]（先読み区間長を有限に保つためのフロア）。
 const A_BRAKE_FLOOR: f64 = 1.0;
+/// コーナー速度天井に対するドライバーモデル由来のマージン（`cornering_skill = 0` 側）。
+///
+/// TASK-2-5（Architect 契約 2026-09-11・§6-3）。`v_cap` は
+/// [`PerformanceEnvelope::max_lat_accel`] で**物理的に正しく**なったが、完璧でない
+/// ドライバーは限界より下を走る。これは*補償ではなくドライバーモデル*であり、
+/// `ARCHITECTURE.md` §6 の `pace` と同じ性格。曲率で重み付けはしない（κ 形状の補正は
+/// 物理側の仕事になった）。**`CORNER_MARGIN_LOW` を 0.90 未満へ下げてはならない** —
+/// 下げる必要が出たら物理モデル不足の証拠なので `PROPOSED DESIGN CHANGE` で報告する。
+const CORNER_MARGIN_LOW: f64 = 0.93;
+/// 同（`cornering_skill = 1` 側）。
+const CORNER_MARGIN_HIGH: f64 = 0.99;
 /// Pure Pursuit 先読み距離の定数項 [m]。
 const LOOKAHEAD_BASE_M: f64 = 3.0;
 /// Pure Pursuit 先読み距離の速度係数 [s]。
@@ -90,16 +91,16 @@ const LOOKAHEAD_MAX_M: f64 = 45.0;
 /// 陥っていた。
 ///
 /// `v_ref` はその地点の計画速度（[`SpeedProfile::v_at`]）、`kappa` は
-/// [`Trajectory::curvature_at`]（センターライン曲率ではない）。バンク / 標高勾配は
-/// 補正しない（二重補正禁止。[`SpeedProfile`] の担当）。
+/// [`Trajectory::curvature_at`]（センターライン曲率ではない）。バンク / 路面グリップ /
+/// 標高勾配は補正しない（二重補正禁止。[`SpeedProfile`] の担当）。
+///
+/// TASK-2-5: 摩擦楕円の評価を [`PerformanceEnvelope::tyre_brake_decel`]（車軸荷重移動
+/// 込み）へ一本化した。旧 `MU_LOAD_DERATE` は廃止。
 fn plan_brake_decel(env: &PerformanceEnvelope, v_ref: f64, kappa: f64) -> f64 {
     let v = v_ref.max(0.0);
-    let df = 0.5 * AIR_DENSITY * v * v * env.cl_a_total;
-    let g_eff = GRAVITY + df / env.mass_kg;
-    let a_tyre = env.mu * MU_LOAD_DERATE * g_eff; // 摩擦円の半径
     let a_lat = v * v * kappa.abs(); // そこで横に使う分
-    let a_long = (a_tyre * a_tyre - a_lat * a_lat).max(0.0).sqrt();
-    a_long.min(env.max_brake_decel)
+    env.tyre_brake_decel(v, 0.0, 1.0, a_lat)
+        .min(env.max_brake_decel)
 }
 
 /// Planner の状態（平滑化のための前 tick 値）。
@@ -161,6 +162,13 @@ impl Planner {
         // --- 2. 目標速度 ---
         let v = perceived.speed.max(0.0);
         let v_cap = speed_profile.v_at(s); // 物理限界。T-AI-04 の上限。
+                                           // TASK-2-5: `v_cap` は車軸荷重移動込みで物理的に正しい。残すのはドライバー
+                                           // モデル由来のマージンだけ（低スキルほど大きい・曲率で重み付けはしない）。
+        let corner_margin = lerp(
+            CORNER_MARGIN_LOW,
+            CORNER_MARGIN_HIGH,
+            model.cornering_skill.clamp(0.0, 1.0),
+        );
 
         // 先読み区間で後退パスを局所再現。ブレーキングポイントは「探さず」に導く。
         // PDC-6: 計画減速度は地点ごとの摩擦楕円の残り（[`plan_brake_decel`]）。
@@ -198,10 +206,16 @@ impl Planner {
             * lerp(0.97, 1.00, confidence.clamp(0.0, 1.0));
         let v_pace = v_cap * pace_scale;
 
-        let mut v_target = v_cap.min(v_horizon).min(v_pace);
+        let mut v_target = v_cap.min(v_cap * corner_margin).min(v_horizon).min(v_pace);
         v_target = clamp(v_target, 0.0, v_cap); // ★構造的保証・省略禁止（T-AI-04）。
 
         // --- 3. 先読み距離 ---
+        // TASK-2-5 Round 2（Architect 裁定 2026-09-11）: Pure Pursuit 弦カット
+        // （`LOOKAHEAD_CHORD_K` 案）は測定により **反証済み**。ヘアピン頂点で
+        // lookahead を 17→7 m・サジッタを 1.8→0.3 m まで縮めても sweep のトリップ点は
+        // < 1 mm しか動かず、トリップ後の顛末（スピン/コースアウト）も変わらなかった。
+        // 詳細と数値は `TODO.md`「TASK-2-5 Round 2 — hypothesis (iii) 反証記録」。
+        // **弦カットで解ける種類の欠陥ではない**（幾何の弦誤差は原因ではなく随伴）。
         let lookahead_m = clamp(
             LOOKAHEAD_BASE_M + LOOKAHEAD_TIME_S * v,
             LOOKAHEAD_MIN_M,

@@ -14,15 +14,28 @@ use crate::model::{DriverModel, DriverState};
 use crate::perception::PerceivedSelf;
 use crate::planner::Plan;
 use crate::SIM_DT;
-use sim_line::Trajectory;
-use sim_math::{approach_exponential, clamp, lerp, move_towards, saturate, Rng};
+use sim_line::{PerformanceEnvelope, Trajectory};
+use sim_math::{approach_exponential, clamp, lerp, move_towards, saturate, smoothstep, Rng};
 use sim_track::Track;
-use sim_vehicle::{ControlInput, VehicleParams, AIR_DENSITY, GRAVITY};
+use sim_vehicle::{ControlInput, VehicleParams};
 
 /// 逆操舵が立ち上がる車体スリップ角の基準 [rad]。`cornering_skill` でスケールする。
 const BETA_LIMIT_RAD: f64 = 0.12;
 /// 逆操舵ゲイン（road wheel angle [rad] / スリップ角 [rad]）。
 const K_COUNTERSTEER: f64 = 0.9;
+/// 逆操舵デッドゾーンの smoothstep 遷移半幅 [rad]（TASK-2-4 Phase 2 step (1)）。
+///
+/// `beta_lim ± BETA_BLEND_RAD` で `0→1` に二次立ち上がり。閾値近傍のハードな整流
+/// （`|beta| − beta_lim` のクリップ）がリミットサイクル周波数でエネルギーを注入して
+/// いたので C1 の膝に置き換える。閾値より十分上では現行と漸近的に同一。
+const BETA_BLEND_RAD: f64 = 0.04;
+/// 逆操舵の位相進み時定数 [s]（TASK-2-4 Phase 2 step (1)）。
+///
+/// `beta` に `COUNTERSTEER_LEAD_TAU · r_err`（ヨーレート誤差 = 後軸ブレイクアウェイの
+/// 最速指標）を足して位相を進める。1.4 Hz（`ω ≈ 8.8 rad/s`）で `atan(τω) ≈ 46°` のリード。
+/// `r_err` は buildup 中 `beta` と同符号（T3 診断で実測確認）なので加算で早期立ち上げになる。
+/// 微分（`beta_dot` の 1 階差分）を使わないのは決定性 / ノイズ増幅回避 / 新規 state 不要のため。
+const COUNTERSTEER_LEAD_TAU: f64 = 0.12;
 /// ヘディング誤差フィードバックのゲイン（road wheel angle [rad] / [rad]）。
 ///
 /// `ARCHITECTURE.md` §6 Perception 表の「安定化（Controller の逆操舵・**ヨー減衰**）」。
@@ -35,6 +48,20 @@ const K_COUNTERSTEER: f64 = 0.9;
 const K_HEADING: f64 = 0.30;
 /// 余剰ヨーレート減衰のゲイン（road wheel angle [rad] / [rad/s]）。
 const K_YAW_DAMP: f64 = 0.16;
+/// ループゲイン速度スケジュールの基準速度 [m/s]（TASK-2-4 Phase 2 Round 3 Step C）。
+///
+/// 定速ループゲイン形 `S(v) = [(L + K_UNDERSTEER·v²)/v] / [(L + K_UNDERSTEER·V_REF²)/V_REF]`。
+/// `K_HEADING` / `K_YAW_DAMP` は運動学的な操舵→ヨー伝達 `≈ v/(L + K_us·v²)` に対して
+/// チューニングされているので、その逆数でスケールすると開ループゲインが速度によらず
+/// 一定になる。`V_REF` で `S = 1`（現行値を保つ）。**T3（`S(33) ≈ 0.98`・−2%）には
+/// ほぼ触れず、ヘアピン（`S(17) ≈ 1.31`・+31% のヘディング権限）で効く**（Architect 裁定 (4)）。
+const GAIN_SCHED_V_REF: f64 = 48.0;
+/// 速度スケジュールの下限速度 [m/s]（`v → 0` で `S → ∞` になるのを止める）。
+const GAIN_SCHED_V_MIN: f64 = 5.0;
+/// 速度スケジュール倍率の下限。
+const GAIN_SCHED_SCALE_MIN: f64 = 0.9;
+/// 速度スケジュール倍率の上限。
+const GAIN_SCHED_SCALE_MAX: f64 = 1.6;
 /// アンダーステア勾配 [rad / (m/s²)]。要求横加速度に比例して舵角を足す（PDC-5）。
 ///
 /// 実車のアンダーステア勾配は 0.001〜0.003 rad/(m/s²) 程度。ダウンフォース込みの
@@ -72,13 +99,6 @@ const LAUNCH_CLUTCH_BITE: f64 = 0.6;
 /// それ自体が Design Concern 2 の証拠として T-CORE-AI-07 で数値報告する
 /// （しきい値を下げて隠さない）。
 const UPSHIFT_FRACTION: f64 = 0.95;
-/// トラクション制限に使う縦グリップの摩擦係数。
-///
-/// TASK-2-3 PDC-3 / PDC-4（Architect 承認 2026-09-09）。`sim-core` の `RacingLine` が
-/// SpeedProfile 用に使う実効 μ（`mu0 / (1 + LS·0.5)` = `1.50 / 1.14` ≒ 1.316）と揃える。
-/// 縦横で同じグリップ像を使わないと、片方を最適化するともう片方が破綻する
-/// （実際に、SpeedProfile が楽観的 μ、こちらが保守的 μ で T2/T3 を曲がれなかった）。
-const MU_TRACTION: f64 = 1.316;
 /// スライド中にスロットル上限を絞る深さ（`0` = 絞らない / `1` = 全閉）。
 ///
 /// TASK-2-3 PDC-3 随伴（Architect 承認）: 元は式中のリテラル `0.3` で、`beta` しきい値を
@@ -97,6 +117,17 @@ const PRECISION_NOISE_TAU: f64 = 0.5;
 /// `consistency = 0` のときの操舵精度ノイズの標準偏差（正規化操舵 `-1..1` に対して）。
 const STEER_NOISE_MAX: f64 = 0.02;
 
+/// 横方向インナーループ（`K_HEADING` / `K_YAW_DAMP`）の速度スケジュール倍率。
+///
+/// TASK-2-4 Phase 2 Round 3 Step C（Architect 裁定 (4)・定数逐語）。**実装は 1 つ**で
+/// `delta_hd` の 2 項が共有する。`v` は安定化経路の速度（予見遅延を持ち込まない）。
+fn loop_gain_scale(v: f64, wheelbase: f64) -> f64 {
+    let vc = v.max(GAIN_SCHED_V_MIN);
+    let transfer_at = |u: f64| (wheelbase + K_UNDERSTEER * u * u) / u;
+    let s = transfer_at(vc) / transfer_at(GAIN_SCHED_V_REF);
+    clamp(s, GAIN_SCHED_SCALE_MIN, GAIN_SCHED_SCALE_MAX)
+}
+
 /// 縦方向のモード（デッドバンドのヒステリシス用）。
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LongMode {
@@ -114,12 +145,9 @@ pub struct Controller {
     final_drive: f64,
     limiter_rpm: f64,
     tyre_radius: f64,
-    // --- トラクション制限フィードフォワード（PDC-3）---
-    mass_kg: f64,
-    /// リア軸の静的荷重配分 `0..1`。
-    rear_weight_frac: f64,
-    /// リアのダウンフォース係数 × 前面投影面積 [m^2]。`F_down_rear = 0.5 ρ v² · cl_a_rear`。
-    cl_a_rear: f64,
+    // --- トラクション制限フィードフォワード（PDC-3 / TASK-2-5）---
+    /// 車軸荷重移動込みのグリップ像の唯一の出所（[`PerformanceEnvelope`]）。
+    envelope: PerformanceEnvelope,
     /// トルクカーブのピーク値 [Nm]（フルスロットル駆動力の保守的な見積もりに使う）。
     peak_drive_torque: f64,
     /// 駆動系伝達効率 `0..1`。
@@ -151,9 +179,7 @@ impl Controller {
             final_drive: params.drivetrain.final_drive,
             limiter_rpm: params.engine.limiter_rpm,
             tyre_radius: 0.5 * (params.tyre.front.radius + params.tyre.rear.radius),
-            mass_kg: params.mass.total_kg,
-            rear_weight_frac: (1.0 - params.mass.distribution_front).clamp(0.0, 1.0),
-            cl_a_rear: params.aero.cl_rear * params.aero.frontal_area,
+            envelope: PerformanceEnvelope::from_params(params),
             peak_drive_torque: params
                 .engine
                 .torque_curve
@@ -223,21 +249,48 @@ impl Controller {
             self.max_steer_angle,
         );
 
+        // 目標ヨーレート（レーシングライン基準）。**安定化経路の s** で曲率を評価する。
+        //
+        // TASK-2-4 Phase 2 step (0): `kappa_traj` は予見経路の `perceived.s`
+        // （`reaction_time` 遅延・既定 0.20 s）由来。これはフィードフォワード
+        // （`delta_ff`）には適切だが、`delta_hd` / `delta_cs` は安定化ループの一部なので
+        // 予見遅延を持ち込むのは誤り（desired yaw rate は decision ではなく stabilisation
+        // 量）。Aoyama T3 では両者の差は小さい（基準線が滑らかな R≈90 弧）が、進入曲率
+        // ランプが急なヘアピン等では効く。
+        let kappa_stab = trajectory.curvature_at(stabilise.s);
+        let desired_yaw_rate = stabilise.speed * kappa_stab;
+        // ヨーレート誤差 = 後軸ブレイクアウェイの最速指標。buildup 中は `beta` を約 1/4
+        // 周期リードする。`delta_hd` の減衰項と `delta_cs` の位相進み項が共有する。
+        let r_err = stabilise.yaw_rate - desired_yaw_rate;
+
         // 3) 逆操舵（TASK-1B-1 C-1 対策・必須）。安定化経路の beta を使う。
+        //
+        // TASK-2-4 Phase 2 step (1): (i) 位相進み — `beta` に `LEAD_TAU · r_err` を足して
+        // 位相を進める（`r_err` は buildup 中 `beta` と同符号 = T3 診断で実測確認）。
+        // (ii) デッドゾーンの膝を smoothstep で C1 化 — 従来の `(|beta| − beta_lim)` の
+        // ハードなクリップは閾値跨ぎのたびに bang-bang になり ~1.4 Hz でエネルギーを
+        // 注入していた（リミットサイクルのポンプ）。閾値より十分上では従来と漸近同一。
         let beta = stabilise.sideslip;
         let beta_lim = BETA_LIMIT_RAD * lerp(0.8, 1.2, self.cornering_skill);
+        let beta_lead = beta + COUNTERSTEER_LEAD_TAU * r_err;
+        let cs_gate = smoothstep(
+            beta_lim - BETA_BLEND_RAD,
+            beta_lim + BETA_BLEND_RAD,
+            beta_lead.abs(),
+        );
+        let delta_cs = -K_COUNTERSTEER * cs_gate * (beta_lead - beta_lead.signum() * beta_lim);
+        // スライド中はスロットル上限を絞る（無いと限界付近で素直にスピンする）。生の
+        // スライド量 `beta` で計る（step (1) は `delta_cs` のみが対象。throttle は不変）。
         let excess = (beta.abs() - beta_lim).max(0.0);
-        let delta_cs = -K_COUNTERSTEER * beta.signum() * excess;
-        // スライド中はスロットル上限を絞る（無いと限界付近で素直にスピンする）。
-        // 滑らかに絞る（PDC-3 随伴。深さは SLIDE_CUT_DEPTH、過渡は後段の move_towards）。
         let throttle_slide_cap = 1.0 - SLIDE_CUT_DEPTH * saturate(excess / beta_lim);
 
         // 3b) ヘディング / ヨーレート安定化（安定化経路 = 短遅延）。
         //     heading_error + = 車体が目標より左 → 右へ戻す（road angle 負）。
-        //     必要ヨーレート ≈ speed·κ_traj。それを超える分だけ減衰する。
-        let desired_yaw_rate = stabilise.speed * kappa_traj;
-        let delta_hd = -K_HEADING * stabilise.heading_error
-            - K_YAW_DAMP * (stabilise.yaw_rate - desired_yaw_rate);
+        //     必要ヨーレート ≈ speed·κ_stab。それを超える分（`r_err`）だけ減衰する。
+        //     Step C: 開ループゲインを速度によらず一定に保つスケジュール（低速で権限 +）。
+        let gain_scale = loop_gain_scale(stabilise.speed, self.wheelbase);
+        let delta_hd =
+            -K_HEADING * gain_scale * stabilise.heading_error - K_YAW_DAMP * gain_scale * r_err;
 
         // 4) 合成 → 正規化。road-wheel angle は + が左、steer 出力は + が右。
         let delta_target = delta_pp + delta_ff + delta_cs + delta_hd + state.mistake_steer_bias;
@@ -328,19 +381,11 @@ impl Controller {
     fn traction_throttle_cap(&self, speed: f64, kappa_traj: f64) -> f64 {
         let v = speed.max(0.0);
 
-        // リア軸で使えるグリップ [N]（静荷重 + ダウンフォース）。
-        let rear_static = self.mass_kg * GRAVITY * self.rear_weight_frac;
-        let rear_downforce = 0.5 * AIR_DENSITY * v * v * self.cl_a_rear;
-        let rear_grip = MU_TRACTION * (rear_static + rear_downforce);
-
-        // 軌跡追従に要る横力のうちリア軸の負担分（静的配分で近似）。
-        let lat_force = self.mass_kg * v * v * kappa_traj.abs();
-        let rear_lat = lat_force * self.rear_weight_frac;
-
-        // 摩擦円の残り = 縦方向に使えるリアグリップ。
-        let long_avail = (rear_grip * rear_grip - rear_lat * rear_lat)
-            .max(0.0)
-            .sqrt();
+        // 縦方向に使えるリア軸グリップ [N]。車軸荷重移動 + その地点で横に使う分
+        // （`v²·|κ|`）を摩擦楕円で差し引いたあとの残り。バンク / 路面グリップは
+        // [`SpeedProfile`] の担当なので中立値（0.0 / 1.0）で評価する。
+        let a_lat = v * v * kappa_traj.abs();
+        let long_avail = self.envelope.rear_axle_long_force(v, 0.0, 1.0, a_lat);
 
         // 現在ギアでフルスロットルが要求する駆動力（ピークトルクで保守的に）。
         let gi = (self.current_gear.max(1) as usize - 1).min(self.gear_ratios.len() - 1);

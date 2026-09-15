@@ -8,22 +8,65 @@ use sim_vehicle::{VehicleParams, AIR_DENSITY, GRAVITY};
 ///
 /// `sim-line` が `sim-vehicle` に依存する唯一の理由。以降 `sim-vehicle` の型を
 /// 持ち回らずに済むよう、必要な量だけをここへ写す。
+///
+/// **車軸荷重移動モデル（TASK-2-5）**: 点質量では「先に飽和する軸」が見えず、
+/// 荷重移動の大きいコーナーで `v_cap` を系統的に過大に許していた（K-6 / K-7 / K-9）。
+/// [`PerformanceEnvelope::max_lat_accel`] / [`PerformanceEnvelope::tyre_brake_decel`] /
+/// [`PerformanceEnvelope::rear_axle_long_force`] が前後・左右の荷重移動と荷重感度つき
+/// 実効 μ を織り込んで律速軸で速度天井を決める。これが本プロジェクトで
+/// **グリップ像の唯一の出所**（旧 `MU_LOAD_DERATE` / `LOAD_RATIO_REF` / `MU_TRACTION` は廃止）。
 #[derive(Clone, Copy, Debug)]
 pub struct PerformanceEnvelope {
     /// 車両総質量 [kg]。
     pub mass_kg: f64,
-    /// 基準摩擦係数 `mu0`（路面グリップ倍率は [`SpeedProfile::generate`] が `s` ごとに掛ける）。
+    /// 基準摩擦係数 `mu0`（`p.tyre.mu0` を素で写す。路面グリップ倍率と荷重感度は
+    /// 各メソッド内の [`PerformanceEnvelope::wheel_mu`] が適用する）。
     pub mu: f64,
     /// 抗力係数 × 前面投影面積 [m^2]。`F_drag = 0.5 ρ v² · cd_a`。
     pub cd_a: f64,
-    /// 総ダウンフォース係数 × 前面投影面積 [m^2]。`F_down = 0.5 ρ v² · cl_a_total`。
+    /// 総ダウンフォース係数 × 前面投影面積 [m^2]。`cl_a_front + cl_a_rear` と厳密一致。
     pub cl_a_total: f64,
+    /// フロントのダウンフォース係数 × 前面投影面積 [m^2]。
+    pub cl_a_front: f64,
+    /// リアのダウンフォース係数 × 前面投影面積 [m^2]。
+    pub cl_a_rear: f64,
     /// ブレーキトルク上限による最大減速度 [m/s^2]（ダウンフォース・空力抗力を含まない）。
     pub max_brake_decel: f64,
     /// 駆動輪の最大出力 [W]（トルクカーブのピーク × 伝達効率）。
     pub max_power_w: f64,
     /// 抗力と駆動力が釣り合う終端速度 [m/s]。
     pub v_max: f64,
+    // --- 車軸荷重移動モデルの入力（TASK-2-5）---
+    /// フロント軸の静的荷重配分 `0..1`。
+    pub distribution_front: f64,
+    /// 重心高 [m]。
+    pub cg_height: f64,
+    /// ホイールベース [m]。
+    pub wheelbase: f64,
+    /// フロントトレッド [m]。
+    pub track_front: f64,
+    /// リアトレッド [m]。
+    pub track_rear: f64,
+    /// タイヤ荷重感度係数 `LS`。`mu = mu0·grip / (1 + LS·(Fz/Fz_nom − 1))`。
+    pub load_sensitivity: f64,
+    /// 荷重感度の基準荷重 `Fz_nominal` [N]。
+    pub fz_nominal_n: f64,
+}
+
+/// 荷重移動の不動点反復の回数（データ依存の打ち切りはしない = 決定性の保証）。
+const AXLE_ITERS: u32 = 4;
+
+/// 与えられた荷重移動入力での前後左右 4 分の 1 荷重と軸ごとの横力容量。
+#[derive(Clone, Copy)]
+struct AxleState {
+    /// 全荷重に対するフロント軸の割合 `0..1`。
+    frac_f: f64,
+    /// 同・リア軸。
+    frac_r: f64,
+    /// フロント軸が支えられる横力の合計 [N]（外輪 + 内輪）。
+    fy_f_max: f64,
+    /// 同・リア軸 [N]。
+    fy_r_max: f64,
 }
 
 impl PerformanceEnvelope {
@@ -31,8 +74,11 @@ impl PerformanceEnvelope {
     pub fn from_params(p: &VehicleParams) -> PerformanceEnvelope {
         let mass_kg = p.mass.total_kg;
         let mu = p.tyre.mu0;
-        let cd_a = p.aero.cd * p.aero.frontal_area;
-        let cl_a_total = (p.aero.cl_front + p.aero.cl_rear) * p.aero.frontal_area;
+        let frontal_area = p.aero.frontal_area;
+        let cd_a = p.aero.cd * frontal_area;
+        let cl_a_front = p.aero.cl_front * frontal_area;
+        let cl_a_rear = p.aero.cl_rear * frontal_area;
+        let cl_a_total = cl_a_front + cl_a_rear;
 
         let tyre_radius = 0.5 * (p.tyre.front.radius + p.tyre.rear.radius);
         let brake_force =
@@ -55,15 +101,152 @@ impl PerformanceEnvelope {
             120.0
         };
 
+        let fz_nominal_n = p.tyre.nominal_load.unwrap_or(mass_kg * GRAVITY * 0.25);
+
         PerformanceEnvelope {
             mass_kg,
             mu,
             cd_a,
             cl_a_total,
+            cl_a_front,
+            cl_a_rear,
             max_brake_decel,
             max_power_w,
             v_max,
+            distribution_front: p.mass.distribution_front,
+            cg_height: p.mass.cg_height,
+            wheelbase: p.dimensions.wheelbase,
+            track_front: p.dimensions.track_front,
+            track_rear: p.dimensions.track_rear,
+            load_sensitivity: p.tyre.load_sensitivity,
+            fz_nominal_n,
         }
+    }
+
+    /// 1 輪の荷重感度つき実効摩擦係数。
+    ///
+    /// **`sim_vehicle::tyre::effective_mu` と数式・クランプを逐語で一致させたコピー**
+    /// （`sim-vehicle` は凍結のため写す。片方を変えたらもう片方も直すこと）:
+    /// ```text
+    /// ratio       = fz / fz_nominal_n
+    /// denom       = 1 + LS·(ratio − 1)
+    /// sensitivity = (1 / denom.max(0.2)).clamp(0.2, 2.0)
+    /// mu_wheel    = mu · grip · sensitivity
+    /// ```
+    fn wheel_mu(&self, fz: f64, grip: f64) -> f64 {
+        let ratio = fz / self.fz_nominal_n;
+        let denom = 1.0 + self.load_sensitivity * (ratio - 1.0);
+        let sensitivity = (1.0 / denom.max(0.2)).clamp(0.2, 2.0);
+        self.mu * grip * sensitivity
+    }
+
+    /// (3-a)〜(3-c): 与えられた荷重移動入力での軸ごとの容量を組む。
+    ///
+    /// `a_lat` は定常旋回の横加速度（`>= 0` を想定・`.abs()` で保険）。
+    /// `a_long` は縦加速度で **正 = 制動（フロントへ荷重移動）/ 負 = 駆動（リアへ）**。
+    /// 契約 (3-a) は制動側のみを書いているが、`rear_axle_long_force` を成立させるため
+    /// 符号付きへ拡張した（駆動時はリアが増える）。それ以外は契約の式そのまま。
+    fn axle_state(&self, v: f64, bank: f64, grip: f64, a_lat: f64, a_long: f64) -> AxleState {
+        let a_lat = a_lat.abs();
+
+        let g_n = GRAVITY * bank.cos(); // 路面法線方向の重力成分
+        let w_static = self.mass_kg * g_n; // [N]
+        let q = 0.5 * AIR_DENSITY * v * v;
+        let df_front = q * self.cl_a_front;
+        let df_rear = q * self.cl_a_rear;
+
+        // 前後（縦）荷重移動。正の a_long（制動）でフロントが増える。
+        let dfz_x = self.mass_kg * a_long * self.cg_height / self.wheelbase;
+
+        let fz_front = (w_static * self.distribution_front + df_front + dfz_x).max(0.0);
+        let fz_rear = (w_static * (1.0 - self.distribution_front) + df_rear - dfz_x).max(0.0);
+
+        let w_total = (fz_front + fz_rear).max(1.0);
+        let frac_f = fz_front / w_total;
+        let frac_r = fz_rear / w_total;
+
+        // (3-b) 左右（横）荷重移動。ロール剛性配分は「軸荷重比に比例」と仮定する
+        // （= 中立ロール配分。`PerformanceEnvelope` はサスペンションのばね定数を
+        //   知らないための意図的な近似。実車 `sim-vehicle` は `k_roll` を持つので
+        //   前後で配分が偏る。軸モデルが実測帯を外す場合はここが第一容疑者）。
+        let dfz_y_f = self.mass_kg * a_lat * self.cg_height / self.track_front * frac_f;
+        let dfz_y_r = self.mass_kg * a_lat * self.cg_height / self.track_rear * frac_r;
+
+        let fz_f_out = (fz_front * 0.5 + dfz_y_f).max(0.0);
+        let fz_f_in = (fz_front * 0.5 - dfz_y_f).max(0.0);
+        let fz_r_out = (fz_rear * 0.5 + dfz_y_r).max(0.0);
+        let fz_r_in = (fz_rear * 0.5 - dfz_y_r).max(0.0);
+
+        // (3-c) 軸ごとの横力容量（両輪が同時にピーク = 点質量仮定を軸粒度へ落としたもの）。
+        let fy_f_max =
+            self.wheel_mu(fz_f_out, grip) * fz_f_out + self.wheel_mu(fz_f_in, grip) * fz_f_in;
+        let fy_r_max =
+            self.wheel_mu(fz_r_out, grip) * fz_r_out + self.wheel_mu(fz_r_in, grip) * fz_r_in;
+
+        AxleState {
+            frac_f,
+            frac_r,
+            fy_f_max,
+            fy_r_max,
+        }
+    }
+
+    /// (3-d)+(3-e): 定常旋回でこの地点が支えられる横加速度の上限 [m/s²]。
+    ///
+    /// 各軸が許す横加速度は `fy_A_max / (mass·frac_A)`、車としての上限は小さいほう。
+    /// `a_lat` が (3-b) に現れるので不動点反復（固定 [`AXLE_ITERS`] 回・初期値 0）。
+    /// `bank_assist` の加算と `.max(0.5)` フロアは**この中で**行う（呼び出し側で
+    /// 二重に足さないこと）。`kappa_sign` はバンク有利/不利の判定にのみ使う。
+    pub fn max_lat_accel(&self, v: f64, bank: f64, grip: f64, kappa_sign: f64) -> f64 {
+        let mut a_lat = 0.0_f64;
+        for _ in 0..AXLE_ITERS {
+            let st = self.axle_state(v, bank, grip, a_lat, 0.0);
+            let a_f = st.fy_f_max / (self.mass_kg * st.frac_f.max(1e-6));
+            let a_r = st.fy_r_max / (self.mass_kg * st.frac_r.max(1e-6));
+            a_lat = a_f.min(a_r);
+        }
+        // バンクが有利（旋回と逆符号）なら重力成分が横加速度を助ける。
+        let bank_assist = -GRAVITY * bank.sin() * kappa_sign;
+        (a_lat + bank_assist).max(0.5)
+    }
+
+    /// タイヤ由来の縦方向（制動）減速度上限 [m/s²]。空力抗力は含めない。
+    ///
+    /// 軸ごとの摩擦楕円の残り `sqrt(max(0, fy_max² − fy_req²))` を両軸で合計し
+    /// 質量で割る。`a_brake` は荷重移動に自己参照するので固定 [`AXLE_ITERS`] 回反復。
+    pub fn tyre_brake_decel(&self, v: f64, bank: f64, grip: f64, a_lat: f64) -> f64 {
+        let a_lat = a_lat.abs();
+        let mut a_brake = 0.0_f64;
+        for _ in 0..AXLE_ITERS {
+            let st = self.axle_state(v, bank, grip, a_lat, a_brake);
+            let fy_f_req = self.mass_kg * a_lat * st.frac_f;
+            let fy_r_req = self.mass_kg * a_lat * st.frac_r;
+            let fx_f = (st.fy_f_max * st.fy_f_max - fy_f_req * fy_f_req)
+                .max(0.0)
+                .sqrt();
+            let fx_r = (st.fy_r_max * st.fy_r_max - fy_r_req * fy_r_req)
+                .max(0.0)
+                .sqrt();
+            a_brake = (fx_f + fx_r) / self.mass_kg;
+        }
+        a_brake
+    }
+
+    /// リア軸が縦方向（駆動）に使える力 [N]（トラクション制限フィードフォワード用）。
+    ///
+    /// リア軸の摩擦楕円の残り。駆動加速はリアへ荷重移動するので `a_long` は負で反復。
+    pub fn rear_axle_long_force(&self, v: f64, bank: f64, grip: f64, a_lat: f64) -> f64 {
+        let a_lat = a_lat.abs();
+        let mut fx_r = 0.0_f64;
+        for _ in 0..AXLE_ITERS {
+            let a_drive = fx_r / self.mass_kg;
+            let st = self.axle_state(v, bank, grip, a_lat, -a_drive);
+            let fy_r_req = self.mass_kg * a_lat * st.frac_r;
+            fx_r = (st.fy_r_max * st.fy_r_max - fy_r_req * fy_r_req)
+                .max(0.0)
+                .sqrt();
+        }
+        fx_r
     }
 }
 
@@ -89,6 +272,7 @@ impl SpeedProfile {
     ///
     /// 手順（`ARCHITECTURE.md` §4「Speed Profile の生成」）:
     /// 1. 各 `s` で横 G 限界から `v_corner`。ダウンフォースが `v` 依存なので反復収束。
+    ///    横 G 限界は [`PerformanceEnvelope::max_lat_accel`]（車軸荷重移動込み・律速軸）。
     /// 2. **後退パス**: ブレーキ減速度限界を上流へ伝播（ブレーキングポイントが決まる）。
     /// 3. **前進パス**: トラクション/パワー限界を下流へ伝播（脱出加速が決まる）。
     ///
@@ -106,18 +290,17 @@ impl SpeedProfile {
         // 各ステーションの幾何・路面を先に固定。
         let mut bank = vec![0.0_f64; n];
         let mut kappa = vec![0.0_f64; n]; // 符号付き
-        let mut mu_eff = vec![0.0_f64; n];
+        let mut grip = vec![0.0_f64; n]; // 路面グリップ倍率（荷重感度は wheel_mu 内）
         for i in 0..n {
             let si = stations.s_of(i);
             let frame = track.frame_at(si);
             bank[i] = frame.banking;
             kappa[i] = trajectory.curvature_at(si);
             let t_traj = trajectory.t_at(si);
-            let grip = track
+            grip[i] = track
                 .surface_at(TrackCoord::new(si, t_traj))
                 .properties()
                 .grip_multiplier;
-            mu_eff[i] = envelope.mu * grip;
         }
 
         // 1. コーナー速度。
@@ -127,11 +310,8 @@ impl SpeedProfile {
             let sign = kappa[i].signum();
             let mut vi = envelope.v_max;
             for _ in 0..Self::DF_ITERS {
-                let df = 0.5 * AIR_DENSITY * vi * vi * envelope.cl_a_total;
-                let g_eff = GRAVITY * bank[i].cos() + df / envelope.mass_kg;
-                // バンクが有利（旋回と逆符号）なら重力成分が横加速度を助ける。
-                let bank_assist = -GRAVITY * bank[i].sin() * sign;
-                let a_lat = (mu_eff[i] * g_eff + bank_assist).max(0.5);
+                // 律速軸の横加速度上限（バンク有利/不利と 0.5 フロアは内部で処理済み）。
+                let a_lat = envelope.max_lat_accel(vi, bank[i], grip[i], sign);
                 vi = (a_lat / k).sqrt().min(envelope.v_max);
             }
             v[i] = vi;
@@ -144,7 +324,7 @@ impl SpeedProfile {
             for step in 0..n {
                 let i = idx(n as isize - 1 - step as isize);
                 let j = idx(i as isize + 1);
-                let a = Self::brake_decel(envelope, v[j], bank[i], mu_eff[i]);
+                let a = Self::brake_decel(envelope, v[j], bank[i], grip[i], kappa[i]);
                 let allow = (v[j] * v[j] + 2.0 * a * h).sqrt();
                 if allow < v[i] {
                     v[i] = allow;
@@ -157,7 +337,7 @@ impl SpeedProfile {
             for step in 0..n {
                 let i = idx(step as isize);
                 let j = idx(i as isize + 1);
-                let a = Self::drive_accel(envelope, v[i], bank[i], mu_eff[i]);
+                let a = Self::drive_accel(envelope, v[i], bank[i], grip[i], kappa[i]);
                 let allow = if a > 0.0 {
                     (v[i] * v[i] + 2.0 * a * h).sqrt()
                 } else {
@@ -180,22 +360,24 @@ impl SpeedProfile {
         }
     }
 
-    /// 実効ブレーキ減速度 [m/s^2]（ダウンフォースによるグリップ増と空力抗力を含む）。
-    fn brake_decel(env: &PerformanceEnvelope, v: f64, bank: f64, mu_eff: f64) -> f64 {
-        let df = 0.5 * AIR_DENSITY * v * v * env.cl_a_total;
-        let g_eff = GRAVITY * bank.cos() + df / env.mass_kg;
+    /// 実効ブレーキ減速度 [m/s^2]（タイヤ縦グリップの残り + 空力抗力）。
+    ///
+    /// タイヤ縦グリップは [`PerformanceEnvelope::tyre_brake_decel`]（車軸荷重移動 +
+    /// その地点で横に使う分 `v²·|κ|` を摩擦楕円で差し引いたあとの残り）。
+    fn brake_decel(env: &PerformanceEnvelope, v: f64, bank: f64, grip: f64, kappa: f64) -> f64 {
+        let a_lat = v * v * kappa.abs();
         let drag = 0.5 * AIR_DENSITY * v * v * env.cd_a;
-        let tyre_limit = mu_eff * g_eff;
+        let tyre_limit = env.tyre_brake_decel(v, bank, grip, a_lat);
         env.max_brake_decel.min(tyre_limit) + drag / env.mass_kg
     }
 
-    /// 実効駆動加速度 [m/s^2]（パワー制限・トラクション制限・空力抗力）。負にもなりうる。
-    fn drive_accel(env: &PerformanceEnvelope, v: f64, bank: f64, mu_eff: f64) -> f64 {
-        let df = 0.5 * AIR_DENSITY * v * v * env.cl_a_total;
-        let g_eff = GRAVITY * bank.cos() + df / env.mass_kg;
+    /// 実効駆動加速度 [m/s^2]（パワー制限・リア軸トラクション制限・空力抗力）。負にもなりうる。
+    fn drive_accel(env: &PerformanceEnvelope, v: f64, bank: f64, grip: f64, kappa: f64) -> f64 {
+        let a_lat = v * v * kappa.abs();
         let drag = 0.5 * AIR_DENSITY * v * v * env.cd_a;
         let vv = v.max(5.0);
-        let wheel_force = (env.max_power_w / vv).min(mu_eff * g_eff * env.mass_kg);
+        let traction = env.rear_axle_long_force(v, bank, grip, a_lat);
+        let wheel_force = (env.max_power_w / vv).min(traction);
         (wheel_force - drag) / env.mass_kg
     }
 
