@@ -1887,3 +1887,249 @@ fn t_core_ai_diag_task211_line_admissibility() {
         eprintln!("##   s in [{s0:.1}, {s1:.1}]  max ratio={r:.4}");
     }
 }
+
+// =============================================================================================
+// TASK-2-12 Phase A' — 基準線の**微分レベル**実行可能性（H-2-12 の判定）
+//
+// `crates/sim-driver/**` は凍結（読むだけ・1 行も変えない）。`crates/sim-line/**` も
+// Phase A' では読むだけ（`trajectory.rs` を含む）。ここは純関数の診断であり、
+// 閉ループ・Driver 一切不使用。
+// =============================================================================================
+
+/// H-2-12 の 1 station 分の量。
+struct DiffLine {
+    s: f64,
+    delta_req: f64,
+    ddelta_dt: f64,
+    lag: f64,
+    lag_frac: f64, // lag / max_steer_angle
+    r_des: f64,
+    dr_des_dt: f64,
+    psi_ddot_max: f64,
+    dr_over_psi: f64, // dr_des_dt / psi_ddot_max
+}
+
+/// H-2-12 の計測に必要な、station に依存しない車両定数。
+struct DiffConsts {
+    wheelbase: f64,
+    max_steer_angle: f64,
+    steer_time_constant: f64,
+    /// ステアリングラック遅れ `tau` を掛ける前の `d(delta_req)/dt` に使う。
+    izz: f64,
+    cg_to_front: f64,
+    dist_front: f64,
+    mass_kg: f64,
+}
+
+/// `delta_req(s) = atan(L*kappa) + K_US*v_cap^2*kappa`（`controller.rs::delta_ff` と同式。
+/// `v` は `perceived.speed` ではなく `v_cap(s)`——開ループの静的評価のため）。
+fn delta_req_at(
+    s: f64,
+    traj: &sim_line::Trajectory,
+    sp: &sim_line::SpeedProfile,
+    c: &DiffConsts,
+) -> f64 {
+    let kappa = traj.curvature_at(s);
+    let v_cap = sp.v_at(s);
+    (c.wheelbase * kappa).atan() + ctrl_consts::K_UNDERSTEER * v_cap * v_cap * kappa
+}
+
+/// 中心差分（`h=0.5m`）で `d/ds` を取り、`v_cap(s)` を掛けて `d/dt` へ変換する。
+fn diff_line(
+    s: f64,
+    traj: &sim_line::Trajectory,
+    sp: &sim_line::SpeedProfile,
+    track: &Track,
+    env: &sim_line::PerformanceEnvelope,
+    c: &DiffConsts,
+) -> DiffLine {
+    const H: f64 = 0.5;
+
+    let delta_req = delta_req_at(s, traj, sp, c);
+    let ddelta_ds =
+        (delta_req_at(s + H, traj, sp, c) - delta_req_at(s - H, traj, sp, c)) / (2.0 * H);
+    let v_cap = sp.v_at(s);
+    let ddelta_dt = ddelta_ds * v_cap;
+    let lag = c.steer_time_constant * ddelta_dt;
+    let lag_frac = lag.abs() / c.max_steer_angle;
+
+    let kappa = traj.curvature_at(s);
+    let r_des = v_cap * kappa;
+    let r_des_at = |s: f64| -> f64 { sp.v_at(s) * traj.curvature_at(s) };
+    let dr_des_ds = (r_des_at(s + H) - r_des_at(s - H)) / (2.0 * H);
+    let dr_des_dt = dr_des_ds * v_cap;
+
+    let bank = track.frame_at(s).banking;
+    let t_traj = traj.t_at(s);
+    let grip = track
+        .surface_at(sim_track::TrackCoord::new(s, t_traj))
+        .properties()
+        .grip_multiplier;
+    let sign = kappa.signum();
+    // 前軸が生み出せる最大横力の近似: 点質量の横 G 容量にフロント静的荷重配分を掛ける
+    // （軸ごとの荷重移動は無視した上界の近似。値の出所はここに明記する——
+    // `sim-vehicle` の非公開な軸容量計算は読まない）。
+    let fy_front_max = c.dist_front * c.mass_kg * env.max_lat_accel(v_cap, bank, grip, sign);
+    let psi_ddot_max = if c.izz > 1e-6 {
+        fy_front_max * c.cg_to_front / c.izz
+    } else {
+        f64::NAN
+    };
+    let dr_over_psi = dr_des_dt.abs() / psi_ddot_max.max(1e-6);
+
+    DiffLine {
+        s,
+        delta_req,
+        ddelta_dt,
+        lag,
+        lag_frac,
+        r_des,
+        dr_des_dt,
+        psi_ddot_max,
+        dr_over_psi,
+    }
+}
+
+/// A-2'（H-2-12）: 静的（閉ループ非依存）の微分レベル実行可能性チェック。
+/// 全周 0.5 m 刻みで評価し、s∈[3240,3345]（ヘアピン）の全点表と、
+/// T3（s∈[1440,1520]）の対照表を出す。F1'/F2' の判定に使う worst 値も出力する。
+///
+/// 実行: `cargo test -p sim-core --release --test world_ai -- --ignored --nocapture t_core_ai_diag_task212_line_differential_admissibility`
+#[test]
+#[ignore = "diagnostic: TASK-2-12 Phase A' - H-2-12 differential-level line admissibility (F1'/F2' judgment)"]
+fn t_core_ai_diag_task212_line_differential_admissibility() {
+    let p = params();
+    let env = sim_line::PerformanceEnvelope::from_params(&p);
+    let cw = world_with_line();
+    let track = cw.track();
+    let line = cw.racing_line().unwrap();
+    let traj = line.trajectory();
+    let sp = line.speed_profile();
+
+    let izz =
+        p.mass.k_yaw * p.mass.total_kg * (p.dimensions.length.powi(2) + p.dimensions.width.powi(2))
+            / 12.0;
+    let cg_to_front = p.wheel_mount_local(sim_vehicle::WheelIndex::FrontLeft).x;
+    eprintln!(
+        "\n# TASK-2-12 A-2': Izz={izz:.1} kg*m^2 (k_yaw={:.3}, length={:.3}, width={:.3}), \
+         cg_to_front={cg_to_front:.3} m, dist_front={:.3}, mass={:.1} kg, \
+         max_steer_angle={:.4} rad, steer_time_constant={:.4} s",
+        p.mass.k_yaw,
+        p.dimensions.length,
+        p.dimensions.width,
+        p.mass.distribution_front,
+        p.mass.total_kg,
+        p.steering.max_steer_angle,
+        p.steering.time_constant,
+    );
+    eprintln!(
+        "# psi_ddot_max approximation: fy_front_max = dist_front * mass * max_lat_accel(v_cap,...) \
+         (point-mass share of the whole-car lateral-g envelope; axle load-transfer ignored — \
+         sim-vehicle's private per-axle capacity is not read). psi_ddot_max = fy_front_max * cg_to_front / Izz."
+    );
+
+    let c = DiffConsts {
+        wheelbase: p.dimensions.wheelbase,
+        max_steer_angle: p.steering.max_steer_angle,
+        steer_time_constant: p.steering.time_constant,
+        izz,
+        cg_to_front,
+        dist_front: p.mass.distribution_front,
+        mass_kg: p.mass.total_kg,
+    };
+
+    let mut worst_lag_frac = 0.0f64;
+    let mut worst_lag_frac_s = 0.0f64;
+    let mut worst_dr_over_psi = 0.0f64;
+    let mut worst_dr_over_psi_s = 0.0f64;
+    let mut t3_worst_lag_frac = 0.0f64;
+    let mut t3_worst_dr_over_psi = 0.0f64;
+    let mut hairpin_all_below_f1 = true;
+
+    eprintln!("\n## detail table s in 3240..3345 (hairpin):");
+    eprintln!(
+        "{:>8} {:>9} {:>9} {:>8} {:>8} {:>9} {:>10} {:>10} {:>9}",
+        "s",
+        "delta_req",
+        "ddelta_dt",
+        "lag",
+        "lag_frac",
+        "r_des",
+        "dr_des_dt",
+        "psi_ddmax",
+        "dr/psi"
+    );
+    let mut s = 0.0f64;
+    while s < track.length() {
+        let dl = diff_line(s, traj, sp, track, &env, &c);
+
+        if (3240.0..=3345.0).contains(&s) {
+            eprintln!(
+                "{:8.1} {:+9.4} {:+9.4} {:+8.4} {:8.4} {:+9.4} {:+10.4} {:10.4} {:9.4}",
+                dl.s,
+                dl.delta_req,
+                dl.ddelta_dt,
+                dl.lag,
+                dl.lag_frac,
+                dl.r_des,
+                dl.dr_des_dt,
+                dl.psi_ddot_max,
+                dl.dr_over_psi
+            );
+            if dl.lag_frac >= 0.10 || dl.dr_over_psi >= 0.5 {
+                hairpin_all_below_f1 = false;
+            }
+            if dl.lag_frac > worst_lag_frac {
+                worst_lag_frac = dl.lag_frac;
+                worst_lag_frac_s = s;
+            }
+            if dl.dr_over_psi > worst_dr_over_psi {
+                worst_dr_over_psi = dl.dr_over_psi;
+                worst_dr_over_psi_s = s;
+            }
+        }
+        if (1440.0..=1520.0).contains(&s) {
+            if dl.lag_frac > t3_worst_lag_frac {
+                t3_worst_lag_frac = dl.lag_frac;
+            }
+            if dl.dr_over_psi > t3_worst_dr_over_psi {
+                t3_worst_dr_over_psi = dl.dr_over_psi;
+            }
+        }
+        s += 0.5;
+    }
+
+    eprintln!(
+        "\n## hairpin worst: lag_frac={worst_lag_frac:.4} at s={worst_lag_frac_s:.1}, \
+         dr_over_psi={worst_dr_over_psi:.4} at s={worst_dr_over_psi_s:.1}"
+    );
+    eprintln!(
+        "## T3 (s in 1440..1520) worst: lag_frac={t3_worst_lag_frac:.4}, \
+         dr_over_psi={t3_worst_dr_over_psi:.4}"
+    );
+
+    eprintln!(
+        "\n## F1' 判定（全点で lag_frac<0.10 かつ dr_over_psi<0.5 なら成立 = 線は微分レベルでも\
+         追従可能）: {}",
+        if hairpin_all_below_f1 {
+            "F1' 成立（H-2-12 反証）"
+        } else {
+            "F1' 不成立"
+        }
+    );
+    let f2_lag = worst_lag_frac > 1e-9 && t3_worst_lag_frac >= 0.5 * worst_lag_frac;
+    let f2_dr = worst_dr_over_psi > 1e-9 && t3_worst_dr_over_psi >= 0.5 * worst_dr_over_psi;
+    eprintln!(
+        "## F2' 判定（T3 のピークがヘアピンの 0.5 倍以上なら成立 = ヘアピン突出という前提が偽）: \
+         lag基準={} (T3={t3_worst_lag_frac:.4} vs hairpin*0.5={:.4}), \
+         dr/psi基準={} (T3={t3_worst_dr_over_psi:.4} vs hairpin*0.5={:.4})",
+        if f2_lag {
+            "F2' 成立"
+        } else {
+            "F2' 不成立"
+        },
+        0.5 * worst_lag_frac,
+        if f2_dr { "F2' 成立" } else { "F2' 不成立" },
+        0.5 * worst_dr_over_psi,
+    );
+}

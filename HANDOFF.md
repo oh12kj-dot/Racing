@@ -19,8 +19,7 @@ F3（静的実行可能性）は境界値（worst ratio 1.0012 @ s=3318.5、ス�
 `v_cap` を定義する不動点反復との同語反復に近く解釈は留保。詳細は
 `TODO.md`「### TASK-2-11 Phase 0 + A 完了報告」と `docs/phase-2-lateral-dc-authority.md`。
 
-**✅ Architect 裁定済み（2026-09-15・TASK-2-11 Phase 0 + A 監査 = APPROVED WITH NOTES）。
-次は `TODO.md` の `## TASK-2-12`（契約スタブ起票済み）。**
+**✅ Architect 裁定済み（2026-09-15・TASK-2-11 Phase 0 + A 監査 = APPROVED WITH NOTES）。**
 
 - **F1 の計測は正当**。`hd_r = −K_YAW_DAMP·S·r_err` ゆえ `dc>0 ⟺ sign(r_err) = −sign(d_pp)`
   であり、契約の F1 文言と厳密に一致する。**H-2-11 は反証で確定。**
@@ -37,7 +36,23 @@ F3（静的実行可能性）は境界値（worst ratio 1.0012 @ s=3318.5、ス�
 幾何いじりにしないため、反証可能な仮説 **H-2-12**（*基準線は位置レベル＝横 G では実行可能だが、
 **微分レベル** `dδ_req/dt` / `dψ̈` では実行不可能*）を立て、Phase A' で純関数として測る。
 `v_cap` は `κ` だけから解かれ `dκ/ds` を一切拘束していないため、この量は F3 と違い
-`v_cap` と**同語反復にならない**。契約スタブは `TODO.md` `## TASK-2-12`。
+`v_cap` と**同語反復にならない**。契約は `TODO.md` `## TASK-2-12`。
+
+**✅ TASK-2-12 Phase A' 完了（2026-09-15・Sonnet・作業ツリーに保持・未 commit）。**
+F1'/F2' とも**不成立** → **H-2-12 は反証されなかった（生き残った）**。
+ヘアピンで `dr_des_dt/psi_ddot_max`（要求ヨー角加速度 / 達成可能上界）が
+**0.9865**（s=3304.0）まで達する一方、対照区間 T3 は 0.4482 に留まり、
+F2' の閾値（ヘアピン×0.5=0.4932）にわずかに届かない（比率 91%・僅差）。
+ステアリングラック遅れ（`lag_frac`）は最大 8.8% と小さく主要因ではない。
+`crates/sim-driver/**`・`crates/sim-line/**`（`trajectory.rs` 含む）とも差分ゼロ
+（純関数の静的診断のみ）。詳細は `TODO.md`「### TASK-2-12 Phase A' 完了報告」と
+`docs/phase-2-line-differential-admissibility.md`。
+
+**次アクション: Phase B'（`trajectory.rs` の `dκ/ds` クランプ実装）は
+契約により Architect が別途契約化するまで Sonnet は着手しない。**
+H-2-12 が反証されなかった以上、Architect が (a) Phase B' を正式契約化するか、
+(b) T3 の僅差や `psi_ddot_max` 近似精度の追加絞り込みを指示するかを判断すること。
+次の Sonnet タスクはまだ `TODO.md`「# NEXT SONNET TASK」に起票されていない。
 
 ---
 

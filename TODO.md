@@ -1059,12 +1059,19 @@ Forward のみ +1。逆走相殺・後方スタート判定は Phase 3 のレー
 > 副次的所見: §1.1 の運動学モデルは T3 で `−0.53` を予言したが実測 `−0.29`。
 > **操舵→ヨー伝達の代数モデル自体が約 2 倍楽観**であり、今後の解析で単独根拠にしない。
 >
-> **⏸ 旧記述（裁定前）: 次のタスクは未起票。Architect 裁定待ち。**
-> `## TASK-2-8`（`sim-driver` 横方向計画レイヤ再設計）は 4 ラウンドの Architect 裁定を経て
-> REJECTED・`sim-driver` は着手前へ完全 revert 済み。TASK-2-11 が制御層への 6 回目の着手
-> だったが H-2-11 反証で終了。**Sonnet は Round 2 を自己判断で開始しない**
-> （契約の明示的な指示）。次は Architect が (a) F3 の解釈を踏まえた新しい失敗モード仮説、
-> または (b) K-7 そのものの再スコープ（ヘアピン幾何 / 軌道の実行可能性）を判断すること。
+> **✅ TASK-2-12 Phase A' 完了（2026-09-15・Sonnet）。F1'/F2' とも不成立 →
+> H-2-12（基準線の微分レベル実行可能性）は反証されなかった（生き残った）。**
+> ヘアピンで `dr_des_dt/psi_ddot_max` が **0.9865**（達成可能ヨー角加速度上界の
+> 98.65%）まで達する一方、T3 対照は 0.4482（F2' 閾値 0.4932 にわずかに届かず）。
+> `crates/sim-driver/**`・`crates/sim-line/**`（`trajectory.rs` 含む）とも差分ゼロ。
+> 詳細は「### TASK-2-12 Phase A' 完了報告」と `docs/phase-2-line-differential-admissibility.md`。
+>
+> **⏸ 次のタスクは未起票。Architect 裁定待ち（Phase B' の契約化を含む）。**
+> 契約により Phase B'（`trajectory.rs` の `dκ/ds` クランプ実装）は
+> **Architect が別途契約化するまで Sonnet は着手しない**。`## TASK-2-8`
+> （`sim-driver` 横方向計画レイヤ再設計）は 4 ラウンドの Architect 裁定を経て
+> REJECTED・`sim-driver` は凍結のまま。次は Architect が Phase B' を正式契約化するか、
+> 追加の絞り込み診断（T3 の僅差・`psi_ddot_max` 近似精度など）を指示するかを判断すること。
 
 ---
 
@@ -1132,6 +1139,45 @@ Forward のみ +1。逆走相殺・後方スタート判定は Phase 3 のレー
 - 既存テストの閾値・帯・`#[ignore]` を触らない
 - Allowed: `crates/sim-core/tests/world_ai.rs`（`#[ignore]` 診断追加）/
   `docs/phase-2-line-differential-admissibility.md`（新規）/ `TODO.md` / `HANDOFF.md`
+
+---
+
+### TASK-2-12 Phase A' 完了報告（2026-09-15・Sonnet・**F1'/F2' とも不成立 → H-2-12 生存・Phase B' は Architect 裁定待ち**）
+
+**Phase A'（`crates/sim-core/tests/world_ai.rs` + `docs/phase-2-line-differential-admissibility.md`）**:
+新規診断 1 本（`t_core_ai_diag_task212_line_differential_admissibility`）。
+`crates/sim-driver/**` / `crates/sim-line/**`（`trajectory.rs` 含む）とも**差分ゼロ**
+（純関数の静的診断・閉ループ不使用）。
+
+**実測（詳細は `docs/phase-2-line-differential-admissibility.md`）**:
+
+| 区間 | `lag_frac` worst | `dr_over_psi` worst |
+|---|---|---|
+| ヘアピン s∈[3240,3345] | 0.0883 @ s=3304.0 | **0.9865 @ s=3304.0** |
+| T3 s∈[1440,1520]（対照） | 0.0347 | 0.4482 |
+
+**判定**:
+
+| 条件 | 判定 | 要旨 |
+|---|---|---|
+| F1' | 不成立 | `dr_over_psi` がヘアピンで 0.9865 まで達する（閾値 0.5 を大幅に超過）。 |
+| F2' | 不成立（僅差） | T3 の `dr_over_psi` ピーク 0.4482 はヘアピン×0.5=0.4932 にわずかに届かない（比率 91%）。 |
+
+**F1'/F2' のいずれも成立しなかったため、H-2-12 は反証されなかった（生き残った）。**
+ステアリングラック遅れ（`lag_frac`）は最大 8.8% と小さく主要因ではないが、
+**要求ヨー角加速度（`dr_over_psi`）はヘアピンで達成可能上界の 98.65% まで達する**
+——`psi_ddot_max` の近似は意図的に甘い側（荷重移動を無視した上界近似）であるため、
+実際の余裕はこれよりさらに小さい可能性が高い。一方 T3 も 45%（F2' 僅差）であり、
+「ヘアピン固有」という主張はやや弱いが、実際に破綻するのはヘアピンのみという
+事実と合わせると非線形な破綻閾値近傍にいる可能性がある。
+
+**検証**: `cargo test --release` 全体 0 failed（新規 `#[ignore]` は本診断 1 本のみ）。
+`cargo clippy --workspace --all-targets --release -- -D warnings` 0。`cargo fmt --check` clean。
+
+**次**: **Phase B'（`crates/sim-line/src/trajectory.rs` の `dκ/ds` クランプ実装）は
+契約により Architect が別途契約化するまで Sonnet は着手しない。** H-2-12 が
+反証されなかった以上、Architect が Phase B' を正式契約化するか、追加の絞り込み
+診断を指示するかの判断を仰ぐ。
 
 ---
 
