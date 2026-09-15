@@ -1,6 +1,23 @@
 # HANDOFF.md — 引き継ぎ資料
 
-Last updated: 2026-09-11 / **✅ TASK-2-7（テスト基盤の運動学プラント廃止）完了
+Last updated: 2026-09-15 / **✅ TASK-2-7（テスト基盤の運動学プラント廃止）完了・
+Opus 監査 APPROVED WITH NOTES・commit `b13501b` で land 済み。
+✅ TASK-2-10（`PerformanceEnvelope` の定常容量を `sim-vehicle` 実機と突き合わせる）も
+完了（受け入れ達成・作業ツリーに保持・未 commit）。判定 = MARGINAL/INCONCLUSIVE
+（`rho`=`a_lat_sus/max_lat_accel` が判定 3 点で 0.92〜0.94・6 点全てで一貫して 1.0 未満だが
+OPTIMISTIC/CONSISTENT どちらの閾値にも届かず）。詳細は `TODO.md`「### TASK-2-10 完了報告」と
+`docs/phase-2-envelope-divergence.md`。プロダクションコードの差分はゼロ
+（`crates/sim-line/tests/envelope_vs_vehicle.rs` と `docs/phase-2-envelope-divergence.md` のみ新規）。
+**次アクション: K-7/K-11 の後続方針は Architect 裁定待ち（判定規則が MARGINAL/INCONCLUSIVE の
+扱いを「Architect が追加計測の要否を判断する」と定めているため）。次の Sonnet タスクは
+まだ `TODO.md`「# NEXT SONNET TASK」に起票されていない。**
+
+---
+
+<details>
+<summary>TASK-2-7 完了報告の詳細（2026-09-11 時点の記録・折りたたみ）</summary>
+
+**✅ TASK-2-7（テスト基盤の運動学プラント廃止）完了
 （Sonnet 実装・作業ツリーに保持・未 commit）。`crates/sim-driver/tests/common/mod.rs::Plant`
 （運動学自転車モデル）を完全に廃止し、閉ループ検証を `sim-core::World`（実車両物理）へ
 一本化した。プロダクションコード（`crates/*/src/**`）は 1 行も変更していない
@@ -39,6 +56,10 @@ Last updated: 2026-09-11 / **✅ TASK-2-7（テスト基盤の運動学プラン
   TASK-2-10（軸モデル校正）の結果を踏まえたうえで Architect が改めて裁定・起票すること。
   テスト方法論側の欠陥は今回のPDC-6実証で否定されている（移行後の網は正しく機能する）ため、
   次の一手はテスト基盤ではなく `sim-driver`/`sim-line` の設計そのものに向けること。
+
+</details>
+
+---
 
 ## TASK-2-8 総括（2026-09-11・最終・REJECTED）
 

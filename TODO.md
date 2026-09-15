@@ -1012,30 +1012,454 @@ Forward のみ +1。逆走相殺・後方スタート判定は Phase 3 のレー
 > `cargo test --release` 0 failed・clippy 0・fmt clean（本番経路には影響しない
 > ため通常テストは全て健全）。
 >
-> **✅ 着手するタスクは `## TASK-2-7`（すぐ下）のみ — テスト基盤の運動学プラント廃止。
-> Architect（Opus 5）が 2026-09-11 に正式契約として起票済み。**
+> **✅ TASK-2-7 は完了・Opus 監査 APPROVED WITH NOTES・commit `b13501b` で land 済み
+> （2026-09-15）。** `Plant`/`run_laps`/`RunResult` は削除済み・`rg -n "struct Plant|fn run_laps|RunResult" crates/`
+> = 0 hit。`cargo test --release` 0 failed（Opus が独立に再実行して確認済み）。
+>
+> **✅ TASK-2-10 は完了・受け入れ達成（2026-09-15・Sonnet）。**
+> プロダクションコードの差分はゼロ（`crates/sim-line/tests/envelope_vs_vehicle.rs` と
+> `docs/phase-2-envelope-divergence.md` のみ新規）。判定結果 = **MARGINAL/INCONCLUSIVE**
+> （`rho` = `a_lat_sus/max_lat_accel` が判定 3 点で `0.92〜0.94`。OPTIMISTIC の `<=0.85`
+> にも CONSISTENT の `>=0.95` にも届かないが、6 点すべてで一貫して 1.0 未満）。
+> 詳細は「### TASK-2-10 完了報告」と `docs/phase-2-envelope-divergence.md`。
+>
+> **⏸ 次のタスクは未起票。K-7/K-11 の後続方針は Architect 裁定待ち。**
+> 判定規則が MARGINAL/INCONCLUSIVE の扱いを「Architect が追加計測の要否を判断する」
+> と定めているため、Sonnet は新規タスクへ自己判断で着手しないこと。
 > `## TASK-2-8`（`sim-driver` 横方向計画レイヤ再設計）は 4 ラウンドの Architect 裁定を経て
 > REJECTED・`sim-driver` は着手前へ完全 revert 済み。制御層（`sim-driver`）への 6 回目の
-> 着手は **TASK-2-7 完了後にあらためて Architect 裁定を得てから**行うこと。
->
-> **TASK-2-7 は K-7 / K-11 を直さないタスクである。** 受け入れは「テストが実物理を
-> 正しく検証できるようになったか」であって「51/51 が 0.000 m で通るか」ではない。
-> 詳細は下記契約の Goal / Acceptance Criteria を逐語で読むこと。
+> 着手は **TASK-2-10 の計測結果を踏まえてあらためて Architect 裁定を得てから**行うこと。
 
 ---
 
-## TASK-2-10 — `PerformanceEnvelope` の定常容量を `sim-vehicle` 実機と突き合わせる（スタブ・Architect 起票 2026-09-11）
+## TASK-2-10 — `PerformanceEnvelope` の定常容量を `sim-vehicle` 実機と突き合わせる（実装契約・Architect 起票 2026-09-11 / 契約化 2026-09-15）
 
-> **これはスタブである。** 正式な実装契約は TASK-2-7 完了後に書く。着手不可。
+> **起票**: Architect（Opus 5）。前身は同名のスタブ（TASK-2-7 完了後に契約化する約束）。
+> TASK-2-7（テスト基盤の実物理一本化）が land した（commit `b13501b`）ため、
+> 本契約で正式に着手可能とする。
+>
+> **由来（TASK-2-7 T-LINE-26 の Architect 裁定より）**: 軸モデルの定常容量は
+> T3（v≈36.76）で **15.70 m/s²**、v=33 で **15.19 m/s²**。一方 TASK-2-4 Phase 2 の
+> 閉ループ観測は「v≈33 で `a_lat` 12.1 は安定・16.0 でスピン」であり、
+> **容量値が破綻閾値のすぐ下に張り付いている**（margin がほぼ無い）。
+> 12.1 は「安定」の下界、16.0 は「破綻」の上界にすぎず、
+> **実機が定常で維持できる真の `a_lat` は未計測**である。
+> 第一容疑者は `speed.rs::axle_state` の**中立ロール剛性配分の近似**
+> （`PerformanceEnvelope` はばね定数を知らないため左右荷重移動を軸荷重比で配分している。
+> 実車 `sim-vehicle` は `k_roll` を持つので前後配分が偏る）。
+>
+> **本タスクは修正タスクではない。成果物はデータ（乖離表）である。**
+> `speed.rs` の書き換え・制御定数の調整・K-7 の修正は**すべて本契約の範囲外**。
 
-**Scope**: `PerformanceEnvelope::max_lat_accel` が返す**定常旋回の横 G 容量**が、
-`sim-vehicle` の実車両が同条件で実際に到達できる `a_lat` とどれだけ乖離するかを**計測する**。
-現状 T3（v≈36.8）で容量 15.70 m/s²、TASK-2-4 Phase 2 の閉ループ観測は「12.1 安定・16.0 スピン」で、
-容量が破綻閾値のすぐ下に張り付いている可能性がある（margin がほぼ無い）。
-第一容疑者は `axle_state` の**中立ロール剛性配分の近似**（`sim-vehicle` は `k_roll` を持つため
-前後の荷重移動配分が偏る）。**これはバグ報告ではなく較正タスク**であり、
-成果物はまず「乖離の表」であって `speed.rs` の書き換えではない。
-`sim-vehicle` の凍結解除が必要という結論になった場合は**人間承認事項**。
+### Goal
+
+**`PerformanceEnvelope::max_lat_accel` が返す「定常旋回の横 G 容量」と、
+`sim-vehicle` の実車両が同条件の定常円旋回で実際に維持できる `a_lat` との乖離を計測し、
+再現可能な数表として記録する。**
+
+計測の目的は次の 1 点を判定できる証拠を作ることである:
+
+> **K-7（s≈3306〜3340 のヘアピンでの破綻）は `sim-driver` の制御欠陥なのか、
+> それとも `sim-line` の `v_cap` 較正バグ（速度計画が実車能力を超えて許している）なのか。**
+
+判定規則は下記「### 判定規則（Architect が事前に固定する）」に定める。
+Sonnet は計測値を規則に当てはめて分類するだけでよく、**新たな設計判断を要さない。**
+
+**本契約が要求しないもの（重要）**:
+
+- K-7 / K-11 の改善（`t_core_ai_11_robustness_sweep` は 51/51 破綻のままでよい）
+- `speed.rs` / `planner.rs` / `controller.rs` の変更
+- `sim-vehicle` の変更（下記のとおり**1 行も触らない**）
+- 乖離が見つかった場合の修正（修正は TASK-2-11 として別途起票する）
+
+### Allowed Files
+
+**テストと文書のみ。プロダクションコードは 1 行も触らない。**
+
+- `crates/sim-line/tests/envelope_vs_vehicle.rs`（**新規**・本契約の計測ハーネス。
+  既存 `crates/sim-line/tests/line.rs` は**触らない**）
+- `docs/phase-2-envelope-divergence.md`（**新規**・成果物である乖離表）
+- `TODO.md`（完了報告の追記のみ）
+- `HANDOFF.md`（現在地の更新のみ）
+
+`crates/sim-line/Cargo.toml` も変更不要である（`sim-line` は既に `sim-vehicle` と
+`sim-track` に依存しており、テストから `Vehicle` / `FlatGround` / `load_track` を使える）。
+**依存追加が必要だと判断した場合は着手せず報告すること**（`PROPOSED DESIGN CHANGE`）。
+
+### Do Not Change
+
+- **`crates/sim-vehicle/**` は凍結**。`src` も `tests` も**読むだけ**。
+  `crates/sim-vehicle/tests/scenarios.rs::scenario_steady_state_cornering_at_fifty_metre_radius`
+  は本計測の手本だが、**そのファイルを編集・拡張してはならない**（手法を新ファイルへ写す）。
+  凍結解除が必要という結論に至った場合は**そこで停止して報告**すること（人間承認事項）。
+- `crates/sim-line/src/**`（特に `speed.rs`。`axle_state` の近似は**本タスクでは直さない**）
+- `crates/sim-driver/src/**`、`crates/sim-core/src/**`、`crates/sim-track/**`、`crates/sim-math/**`
+- 既存テスト（`line.rs` / `world_ai.rs` / `driver.rs` / `core.rs` / `sim-vehicle/tests/**`）の
+  **判定式・閾値・`#[ignore]` 属性**。1 本も増減させない。
+- `assets/**`（`gt_proto_a.spec.json` / `aoyama_ring.track.json` は現物のまま使う）
+
+### Dependencies
+
+- TASK-2-7 が land 済みであること（`crates/sim-driver/tests/**` に `Plant` が無いこと）。
+  着手前に `rg -n "struct Plant|fn run_laps|RunResult" crates/` が **0 hit** を確認する。
+- `cargo test --release` が着手時点で **0 failed** であること。違えば着手せず報告。
+- 参照する既存実装（読むだけ）:
+  - `crates/sim-vehicle/tests/scenarios.rs`（定常円旋回の掃引手法）
+  - `crates/sim-vehicle/tests/common/mod.rs::car` / `axle_slip_angles`（同等物を新ファイルへ写す）
+  - `crates/sim-line/src/speed.rs::axle_state`（予測荷重の再現式。**公開フィールドのみで再現する**）
+
+---
+
+### 計測方法（この節の逐語実装が本契約の本体）
+
+#### M-0. 原則遵守（`CLAUDE.md`）
+
+- **原則 1**: ハーネスが車両へ出せるのは `ControlInput`（`steer / throttle / brake / gear / clutch / drs`）
+  のみ。`VehicleState` を書かない。初速は `Vehicle::new_with_velocity` の**構築時初期条件**
+  として与える（`sim-vehicle` の doc が「状態書き換え経路ではない」と明記済み。既存シナリオと同じ）。
+- **原則 5**: `dt` は常に `sim_vehicle::PHYSICS_DT`（1/240 s）。乱数を一切使わない。
+  時刻・グローバル状態に依存しない。同じ入力から**ビット一致**の出力が出ること。
+- **原則 8**: `Vehicle::step()` 以外から状態を変えない。
+- **§15**: 閾値を「通るように」決めない。数値は**計測してから**書き、由来を doc コメントに残す。
+
+#### M-1. 計測条件（実機側）
+
+- 路面: `FlatGround::asphalt(0.0)`（`grip = 1.0`、バンク 0）。
+  **実トラックの路面では計測しない**（バンク・勾配・グリップ倍率が混ざると
+  `max_lat_accel(v, bank, grip, sign)` と 1 対 1 で突き合わせられなくなるため）。
+- 車両: `gt_proto_a.spec.json`（`assets/vehicles/`）。改変しない。
+- 初期姿勢: 静的つり合い高さ `cg_height`、`yaw = 0`、初速 `Vec3::new(v_target, 0, 0)`
+  （`sim-vehicle/tests/common/mod.rs::car` と同一の組み立て）。
+- 入力の作り方（**これがハーネスの全て**）:
+  - `steer`: 掃引中は**定数**（後述）。横方向のフィードバックを一切入れない
+    = これが「開ループ定常旋回」の意味である。**舵角の閉ループ制御を書いてはならない。**
+  - `throttle`: 速度のみを保つスカラー調整器。既存シナリオの式を逐語で踏襲する:
+    `throttle = (throttle + (v_target − |velocity|) * 1.5 * PHYSICS_DT).clamp(0.0, 1.0)`
+    （初期値 0.15）。**これは Driver AI ではなく計測器である**旨を doc コメントに書く。
+  - `brake = 0.0`、`clutch = 0.0`、`drs = false`。
+  - `gear`: 固定。`v_target < 24.0` なら 3、それ以外は 4（`gt_proto_a` で
+    エンジン回転が有効域に入ることを確認して doc コメントに実測 rpm 範囲を残す）。
+- 1 走行の長さ: **12.0 s = 2880 tick**。
+
+#### M-2. 舵角掃引
+
+各 `v_target` について `steer = −k * 0.005`、`k = 4..=60`（左旋回・単調に舵を増やす）
+で独立に走行させる。走行間で状態を持ち越さない（毎回 `Vehicle` を作り直す）。
+
+各走行の分類は次のいずれか 1 つ:
+
+- **CONVERGED**: M-3 の定常判定をすべて満たす → `a_lat` を記録
+- **UNSTEADY**: 12 s 以内に定常に入らない（判定のいずれかが不成立）
+- **DEPARTED**: `|velocity| < v_target * 0.6` に落ちた／`|beta| > 0.5 rad`（スピン）／
+  `recovered_steps != 0`／非有限値が出た／4 輪のいずれかが 0.5 s を超えて非接地
+
+`beta`（車体スリップ角）は `atan2(v_body_lat, v_body_long)` で求める
+（`state.velocity` を `orientation` の逆回転で車体系へ落として計算する）。
+
+#### M-3. 「定常」の定義（この定義以外を使わない）
+
+評価窓は **走行の最後 2.0 s = 480 tick**（tick 2400..2880）。
+窓内の全 tick について次を**すべて**満たしたときのみ CONVERGED とする:
+
+1. `| |velocity| − v_target | <= 0.5 m/s`
+2. ヨーレート `ψ̇ = angular_velocity.y` について
+   `(max(|ψ̇|) − min(|ψ̇|)) / mean(|ψ̇|) <= 0.02`（変動 2% 以内）
+3. 窓内の `|ψ̇|` の最小二乗直線の傾きが `|dψ̇/dt| <= 0.02 rad/s²`（ドリフトしていない）
+4. `|beta| <= 0.30 rad` かつ 窓内の `beta` の振れ幅 `<= 0.02 rad`
+5. `recovered_steps == 0`、全 tick で 4 輪接地、全状態量が有限
+6. 窓の直前 1.0 s でも 1.〜5. が成立（「たまたま窓内だけ静穏」を弾く）
+
+CONVERGED の測定量（窓内平均）:
+
+- `a_lat_meas = mean(|velocity| * |ψ̇|)` [m/s²]（定常円旋回では `v²/R` と一致する）
+- `R_meas = mean(|velocity| / |ψ̇|)` [m]
+- `beta_meas`、前後軸平均スリップ角 `alpha_f / alpha_r`（`WheelState::slip_angle` の軸平均）
+- 4 輪荷重 `Fz_meas[FL,FR,RL,RR] = mean(WheelState::load)`
+- 実効舵角 `mean(WheelState::steer_angle)`（前輪平均・ラック遅れ後の値）
+
+**その `v_target` の持続可能容量**:
+`a_lat_sus(v) = max{ a_lat_meas : CONVERGED }`。
+その最大を与えた走行を**代表走行**と呼び、以降の比較はこの走行の値で行う。
+
+- 最大が掃引の端（`k = 60`）で出た場合は**掃引不足**であり、`k` の上限を 80 まで伸ばして
+  再実行し、その旨を報告する（頭打ちを確認できるまで掃引すること）。
+- CONVERGED が 1 本も無い `v_target` は表に `n/a` と記し、理由（全 DEPARTED 等）を書く。
+
+#### M-4. 比較対象（モデル側）
+
+同じ `v` について `env.max_lat_accel(v, /*bank=*/0.0, /*grip=*/1.0, /*kappa_sign=*/1.0)`
+（`env = PerformanceEnvelope::from_params(&params())`）。
+**バンク 0・グリップ 1.0 で揃える**こと（`bank_assist` が混ざると比較が壊れる）。
+
+参考列として素の点質量上限も出す:
+`a_pm = env.mu * (GRAVITY + 0.5 * AIR_DENSITY * v² * env.cl_a_total / env.mass_kg)`。
+
+**乖離比 `rho(v) = a_lat_sus(v) / max_lat_accel(v)`** を主指標とする。
+
+#### M-5. 速度グリッド
+
+次の 6 点を必ず含める（昇順）:
+
+`20.0 / 26.0 / 33.0 / v_hairpin / 36.76 / 41.0` [m/s]
+
+- `26.0` は既存 `scenario_steady_state_cornering_at_fifty_metre_radius` と同条件であり、
+  **本ハーネスが既存シナリオと同じ像を再現していることの検算点**である。
+  既存シナリオの受け入れ帯 1.4〜2.2 G の内側に入ることを確認して報告する。
+- `33.0` は TASK-2-4 Phase 2 の「12.1 安定 / 16.0 スピン」観測点。
+- `36.76` は T3 の `SpeedProfile` 解（T-LINE-26 の station）。
+- **`v_hairpin` は K-7 ヘアピンの現物から取る**（次項）。
+
+#### M-6. K-7 ヘアピン（s≈3311）の現物取得
+
+`aoyama_ring.track.json` + `gt_proto_a` で `Trajectory`（`TrajectoryKind` は
+`sim-core::racing_line` が本番で使うものと同じ種別を選ぶこと。どれを使ったかを
+doc コメントと報告に明記する）と `SpeedProfile::generate` を作り、
+**`s ∈ [3280, 3345]` の窓で `|kappa_traj|` が極大となる station** を探す。そこから:
+
+- `s_hairpin`、`kappa_hairpin`、`R_ref = 1/|kappa_hairpin|`
+- `v_hairpin = SpeedProfile::v_at(s_hairpin)`
+- `bank_hairpin`、`grip_hairpin`（トラック断面から。**参考値**として記録する）
+- `a_lat_plan = v_hairpin² * |kappa_hairpin|`（計画が要求している横 G）
+
+を取得する。`bank_hairpin` または `grip_hairpin` が 0 / 1.0 から外れる場合は
+**その事実を表に注記する**（実機側は平面・grip 1.0 で測っているため、
+その分だけ比較に系統差があることを読者へ明示する。補正はしない）。
+
+`a_lat_plan` と `a_lat_sus(v_hairpin)` の比 `rho_plan = a_lat_sus / a_lat_plan` も出す。
+**これが「速度計画が実車能力を超えて要求しているか」の直接証拠である。**
+
+#### M-7. ロール剛性配分の検証（第一容疑者の切り分け）
+
+代表走行（`v_hairpin` と `33.0` の 2 点）について、`PerformanceEnvelope` の**公開フィールドだけ**を
+使って `speed.rs::axle_state` の式を再現し（`distribution_front` / `cg_height` / `wheelbase` /
+`track_front` / `track_rear` / `cl_a_front` / `cl_a_rear` / `mass_kg`、`a_lat = a_lat_meas`、
+`a_long = 0`）、**予測 4 輪荷重**と `Fz_meas` を突き合わせる。
+
+出す量:
+
+- 予測 `frac_f` vs 実測 `frac_f_meas = (Fz_FL+Fz_FR) / ΣFz`
+- 予測左右移動量 `dFz_y_f / dFz_y_r` vs 実測
+  `(Fz_out − Fz_in)/2` を前後それぞれで算出した値
+- **左右移動の前後配分** `lambda = dFz_y_f / (dFz_y_f + dFz_y_r)` の予測値と実測値
+  （中立ロール近似では `lambda ≈ frac_f` になる。実機が `k_roll` で偏るなら**ここがずれる**）
+
+**これは計測であって判定ではない。** ずれが出ても本タスクでは直さない。
+
+---
+
+### Required Changes
+
+実装順は (1) → (2) → (3) を厳守する。
+
+#### (1) 計測ハーネスの実装（`crates/sim-line/tests/envelope_vs_vehicle.rs`・新規）
+
+M-1〜M-7 を実装する。ファイル冒頭の `//!` に
+「本ファイルは TASK-2-10 の計測ジョブであり、成果物は `docs/phase-2-envelope-divergence.md` である」
+「ここにある速度調整器は計測器であって Driver AI ではない」ことを明記する。
+
+#### (2) 計測の実行と乖離表の作成（`docs/phase-2-envelope-divergence.md`・新規）
+
+`cargo test --release -p sim-line --test envelope_vs_vehicle -- --ignored --nocapture` の
+出力をそのまま貼り付けられる形で、下記「### 出力フォーマット」の 3 表を書く。
+**手で数字を書き換えないこと**（テスト出力と文書の数値は一致していなければならない）。
+
+#### (3) 判定と報告
+
+「### 判定規則」に従って分類し、結論を `docs/phase-2-envelope-divergence.md` の
+末尾 §結論と `TODO.md` の完了報告、`HANDOFF.md` の現在地へ書く。
+**分類が `INCONCLUSIVE` の場合も、それをそのまま結論として報告する**
+（無理に片方へ寄せない）。
+
+---
+
+### Required Tests
+
+いずれも `crates/sim-line/tests/envelope_vs_vehicle.rs` に置く。
+
+1. **T-MEAS-2-10-A（`#[ignore]` 計測ジョブ）** `t_meas_2_10_lat_capacity_divergence_sweep`
+   M-1〜M-6 の全掃引を実行し、表 A / 表 C を `--nocapture` へ出力する。
+   assert は次の**構造的な健全性のみ**（数値の当て込みをしない）:
+   - すべての `v_target` で CONVERGED が 1 本以上ある、または `n/a` の理由が記録されている
+   - CONVERGED 走行で `recovered_steps == 0`・全状態量が有限
+   - `a_lat_sus` が掃引の端で最大になっていない（頭打ちを確認できている）
+   - `v = 26.0` の `a_lat_sus / GRAVITY` が **1.4〜2.2 G**
+     （既存 `scenario_steady_state_cornering_at_fifty_metre_radius` の帯。
+     **本ハーネスが既存の実機像を再現していることの検算**。ここが外れたら
+     ハーネスのバグであり、計測結果を報告してはならない）
+2. **T-MEAS-2-10-B（`#[ignore]` 計測ジョブ）** `t_meas_2_10_roll_distribution_divergence`
+   M-7 を実行し、表 B を出力する。assert は
+   「予測・実測とも `ΣFz > 0`・有限」「`lambda` が 0..1 に入る」の健全性のみ。
+3. **T-LINE-29（常設・緑必須）** `t_line_29_steady_state_capacity_is_not_optimistic`
+   `v = v_hairpin` 1 点だけの短縮掃引（`k` を代表走行の近傍 ±6 本に絞る。
+   release で **1.0 s 未満**に収まること）で `a_lat_sus` を測り、
+   **T-MEAS-2-10-A の実測値から機械的に決めた帯**に入ることを固定する:
+   - 帯は `a_lat_sus_measured * (1 ± 0.10)` とし、doc コメントに
+     **計測日・計測値・`v_hairpin`・`k` の範囲**を残す。
+   - 併せて **`rho = a_lat_sus / max_lat_accel` を出力し、その符号側（`<1` か `>=1` か）を
+     doc コメントに記録**する。
+   - **この帯は「通るように」選ぶのではなく、先に測った値から機械的に決める**（§15）。
+     帯を広げたくなった場合は `PROPOSED DESIGN CHANGE`。
+
+`#[ignore]` の増加は **A と B の 2 本のみ**（本契約が事前承認する。理由は
+「数十秒かかる計測ジョブであり、常設スイートに置くと `cargo test --release` の
+実行時間を不当に伸ばすため」）。それ以外の増加は禁止。
+
+---
+
+### 出力フォーマット（乖離表）
+
+#### 表 A — 定常横 G 容量の乖離（主成果物）
+
+| `v` [m/s] | `a_lat_sus` 実測 [m/s²] | `max_lat_accel` [m/s²] | `rho` | 点質量 `a_pm` [m/s²] | `R_meas` [m] | 代表 `steer` | `beta` [rad] | `alpha_f/alpha_r` [rad] | 分類 |
+|---|---|---|---|---|---|---|---|---|---|
+| 20.00 | | | | | | | | | CONVERGED |
+| 26.00 | | | | | | | | | CONVERGED（既存シナリオ検算: x.xx G） |
+| 33.00 | | | | | | | | | |
+| v_hairpin | | | | | | | | | |
+| 36.76 | | | | | | | | | |
+| 41.00 | | | | | | | | | |
+
+#### 表 B — 中立ロール近似の乖離（M-7）
+
+| 量 | 予測（`axle_state` 再現） | 実測（`WheelState::load`） | 差 | 差の比 |
+|---|---|---|---|---|
+| `frac_f` | | | | |
+| `dFz_y_f` [N] | | | | |
+| `dFz_y_r` [N] | | | | |
+| `lambda = dFz_y_f/(dFz_y_f+dFz_y_r)` | | | | |
+
+（`v = v_hairpin` と `v = 33.0` の 2 ブロックを出す。）
+
+#### 表 C — K-7 ヘアピンの要求と能力
+
+| 量 | 値 |
+|---|---|
+| `s_hairpin` [m] | |
+| `kappa_hairpin` [1/m] / `R_ref` [m] | |
+| `bank_hairpin` [rad] / `grip_hairpin` | |
+| `v_hairpin` [m/s]（`SpeedProfile::v_at`） | |
+| `a_lat_plan = v² |kappa|` [m/s²] | |
+| `max_lat_accel(v_hairpin, 0, 1)` [m/s²] | |
+| `a_lat_sus(v_hairpin)` 実測 [m/s²] | |
+| `rho` / `rho_plan` | |
+| 分類（判定規則） | |
+
+---
+
+### 判定規則（Architect が事前に固定する。Sonnet は当てはめるだけ）
+
+`rho = a_lat_sus(v) / max_lat_accel(v)` を `v ∈ {33.0, v_hairpin, 36.76}` の **3 点**で見る。
+
+- **OPTIMISTIC**（3 点すべてで `rho <= 0.85`）
+  → `PerformanceEnvelope` は実機が維持できない横 G を許している。
+  **K-7 は `sim-driver` の制御欠陥ではなく `sim-line` の較正バグとして扱う。**
+  後続は「`v_cap` の較正」タスク（TASK-2-11）として Architect が起票する。
+- **CONSISTENT**（3 点すべてで `rho >= 0.95`）
+  → 容量値は実機能力の範囲内。**K-7 は速度計画側の問題ではない**。
+  後続は `sim-driver` の横方向制御／プレビュー方式の再設計として起票する。
+- **MARGINAL**（上記のいずれにも当てはまらない、または点によって符号が割れる）
+  → `INCONCLUSIVE` として報告し、**どの速度でどちらへ振れたか**を明記する。
+  Architect が追加計測の要否を判断する。
+
+さらに補助指標として:
+
+- `rho_plan <= 0.90` なら「**ヘアピンで計画が実車能力を超えて要求している**」ことの
+  直接証拠として表 C に明記する（分類とは独立に必ず記載）。
+- 表 B の `lambda` の予測・実測差が **0.05 を超える**場合、
+  「中立ロール近似が第一容疑者である」という起票時の仮説が**支持された**と記す。
+  0.05 以内なら**支持されなかった**と記す（仮説の棄却も成果である）。
+
+---
+
+### Acceptance Criteria
+
+**受け入れは「再現可能な計測データが揃ったか」で判定する。K-7 の改善は一切要求しない。**
+
+1. `docs/phase-2-envelope-divergence.md` が存在し、**表 A / 表 B / 表 C と §結論**を含む。
+   表中の数値が T-MEAS-2-10-A / B の `--nocapture` 出力と一致している
+   （完了報告に実行コマンドと出力を貼る）。
+2. **判定規則による分類（OPTIMISTIC / CONSISTENT / INCONCLUSIVE）が明記され**、
+   `rho_plan` と `lambda` 差の所見が書かれている。
+3. **決定性**: T-MEAS-2-10-A を 2 回実行し、すべての `a_lat_sus` / `R_meas` / `Fz_meas` が
+   `to_bits()` でビット一致すること（テスト内で 2 回走らせて assert してよい）。
+4. **`v = 26.0` の検算が既存シナリオの帯 1.4〜2.2 G の内側**であること
+   （外れた場合は計測結果を報告せず、ハーネスのバグとして停止・報告する）。
+5. **T-LINE-29 が緑**で、`cargo test --release` 全体の実行時間増が **+2.0 s 以内**。
+6. `cargo test --release` が **0 failed**、`cargo clippy --all-targets -- -D warnings` 0、
+   `cargo fmt --check` clean、release 警告 0。
+7. **`#[ignore]` の増加が T-MEAS-2-10-A / B の 2 本のみ**。既存テストの属性・閾値・判定式の
+   変更が 0 件（完了報告に `git diff --stat` を貼る）。
+8. **プロダクションコードと `sim-vehicle` の差分がゼロ**:
+   `git diff --stat crates/sim-line/src crates/sim-driver/src crates/sim-core/src crates/sim-vehicle crates/sim-track crates/sim-math assets`
+   が**空**であること（出力を完了報告に貼る）。
+9. `HANDOFF.md` が更新され、分類結果と「K-7 の後続タスクがどちら側になるか」が
+   次アクションとして書かれていること。
+
+### 禁止事項（違反は CRITICAL）
+
+- `speed.rs` の `axle_state` / `max_lat_accel` を「直す」こと（本契約の範囲外）。
+- 計測値が期待と違ったときに**掃引条件・定常判定・速度グリッドを後から変えて**
+  望む数字を出すこと（§15）。判定条件を変える必要が生じたら**停止して
+  `PROPOSED DESIGN CHANGE` を出す**。
+- 舵角に閉ループ制御を入れて「定常円」を作ること（それは実機の**開ループ安定性**を
+  隠してしまい、本計測の意味を失わせる）。
+- `sim-vehicle` を開けること（人間承認事項）。必要と判断したら停止して報告。
+- 乱数・時刻・グローバル状態の使用、`PHYSICS_DT` 以外の `dt`。
+
+---
+
+### TASK-2-10 完了報告（2026-09-15・Sonnet）
+
+**受け入れ達成。プロダクションコード（`crates/sim-line/src` / `crates/sim-driver/src` /
+`crates/sim-core/src` / `crates/sim-vehicle` / `crates/sim-track` / `crates/sim-math` /
+`assets`）の差分はゼロ**（`git diff --stat` 確認済み・空）。
+
+**成果物**:
+- `crates/sim-line/tests/envelope_vs_vehicle.rs`（新規・779 行）: M-1〜M-7 の計測ハーネス。
+  `T-MEAS-2-10-A` / `T-MEAS-2-10-B`（`#[ignore]`・計測ジョブ）と `T-LINE-29`（常設・緑）。
+- `docs/phase-2-envelope-divergence.md`（新規）: 表 A/B/C と結論。
+
+**実装中に発見した契約の不整合（Architect 裁定で解消・2026-09-15 第 1 便）**:
+Required Test 1（v=26.0 検算）の当初案は、M-3 の厳密な定常判定（5 条件・2.0 s 評価窓 +
+1.0 s 事前窓）を既存凍結シナリオ `scenario_steady_state_cornering_at_fifty_metre_radius`
+の緩い帯 `1.4..=2.2 G` へ直接突き合わせていたが、実測 `1.3858 G` がわずかに
+（約 1.6%）外れた。Sonnet が使い捨て診断で旧シナリオの測定方法（無条件 3.0 s 平均・
+定常判定なし）を逐語再現し `1.408 G`（帯の内側）を確認 →
+**ハーネスのバグではなく、2 つの測定方法の定義差**と判明。Architect 裁定により
+`legacy_best_g()`（旧方式のクロスチェック専用ヘルパー・恒久的にハーネスへ追加）を
+新設し、(a) `legacy_best_g(26.0)` が帯 `1.4..=2.2 G` の内側であること（基礎物理の
+再現確認）、(b) 厳密方式 `/` 緩い方式の比が `0.90..=1.00`（実測 `0.9842`）であること、
+の 2 段構成へ Required Test 1 を訂正した（`envelope_vs_vehicle.rs` 内に経緯を doc コメントで記録）。
+
+**計測結果（詳細は `docs/phase-2-envelope-divergence.md`）**:
+
+| `v` [m/s] | `a_lat_sus` [m/s²] | `max_lat_accel` [m/s²] | `rho` |
+|---|---|---|---|
+| 20.00 | 13.0495 | 13.7565 | 0.9486 |
+| 26.00 | 13.5904 | 14.3418 | 0.9476 |
+| 33.00 | 14.1264 | 15.1827 | 0.9304 |
+| v_hairpin (15.5605, s≈3333) | 12.6644 | 13.4128 | 0.9442 |
+| 36.76 | 14.4669 | 15.6961 | 0.9217 |
+| 41.00 | 14.9533 | 16.3201 | 0.9162 |
+
+**判定規則による分類 = MARGINAL/INCONCLUSIVE。** 判定 3 点（v=33.0 / v_hairpin / 36.76）の
+`rho` は `0.9217〜0.9442` の帯に収まり、OPTIMISTIC（3 点とも `<=0.85`）にも
+CONSISTENT（3 点とも `>=0.95`）にも届かない。ただし **6 点すべてで `rho` が
+一貫して 1.0 未満（0.916〜0.949）** という方向の一貫性はある。
+`rho_plan`（K-7 ヘアピンの計画要求 `a_lat_plan` に対する実測比）= `0.9442`
+（補助しきい値 `<=0.90` は満たさない）。表 B の中立ロール近似の `lambda` 予測は
+2 点とも実測より約 `0.052` 低く（判定規則の閾値 `0.05` をわずかに超過）、
+「中立ロール近似が第一容疑者」という起票時の仮説は**支持された**（僅差）。
+
+**検証**: `cargo test --release` 全体 0 failed（新規 `#[ignore]` は `T-MEAS-2-10-A`/`B` の
+2 本のみ・既存テストの属性/閾値変更 0 件）。`cargo clippy --workspace --all-targets --release -- -D warnings` 0。
+`cargo fmt --all -- --check` clean。`T-LINE-29` 実行時間 0.25 s（全体実行時間の増分は
++0.6 s 程度で予算 +2.0 s 以内）。決定性: `T-MEAS-2-10-A` 内で全 6 速度について
+`run_one` を代表 `k` で 2 回実行し `a_lat`/`R_meas`/`fz[4]` の `to_bits()` 一致を確認済み。
+
+**次**: 判定規則が MARGINAL/INCONCLUSIVE の扱いを「Architect が追加計測の要否を判断する」
+と定めているため、K-7/K-11 の後続方針（`sim-driver` 制御層への再着手か、
+追加計測か）は Architect 裁定待ち。`HANDOFF.md` の次アクション参照。
 
 ---
 
