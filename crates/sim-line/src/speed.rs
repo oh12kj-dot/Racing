@@ -266,6 +266,17 @@ impl SpeedProfile {
     const KAPPA_MIN: f64 = 1.0e-5;
     /// 限界速度の下限 [m/s]（停止を計画に入れない）。
     const V_MIN: f64 = 1.0;
+    /// コーナー速度天井に掛ける安全率（**横加速度に対する係数**）。
+    ///
+    /// TASK-2-10（`docs/phase-2-envelope-divergence.md`）の実測:
+    /// `rho = a_lat_sus / max_lat_accel` が 6 速度点すべてで **0.92〜0.95**
+    /// （判定 = MARGINAL/INCONCLUSIVE）。本定数は**その帯の上端を機械的に採った値**
+    /// であり、テストを通すために調整した値ではない（`CLAUDE.md` §15）。
+    /// 上端を採るのは、モデル側の楽観を最小限だけ相殺して以降の診断から
+    /// 「較正のせいかもしれない」という交絡を取り除くのが目的であって、
+    /// K-7 を消すことが目的ではないため。**この値をチューニングノブとして
+    /// 動かしてはならない。** 動かす必要が出たら `PROPOSED DESIGN CHANGE` で報告する。
+    const A_LAT_SAFETY: f64 = 0.95;
 
     /// [`Trajectory`] の曲率と [`Track`] のバンク・路面グリップ、[`PerformanceEnvelope`]
     /// から決定的に生成する。
@@ -311,7 +322,10 @@ impl SpeedProfile {
             let mut vi = envelope.v_max;
             for _ in 0..Self::DF_ITERS {
                 // 律速軸の横加速度上限（バンク有利/不利と 0.5 フロアは内部で処理済み）。
-                let a_lat = envelope.max_lat_accel(vi, bank[i], grip[i], sign);
+                // TASK-2-11 Phase 0: 実測 rho 帯（0.92〜0.95）の上端で安全率を掛ける。
+                let a_lat = (envelope.max_lat_accel(vi, bank[i], grip[i], sign)
+                    * Self::A_LAT_SAFETY)
+                    .max(0.5);
                 vi = (a_lat / k).sqrt().min(envelope.v_max);
             }
             v[i] = vi;

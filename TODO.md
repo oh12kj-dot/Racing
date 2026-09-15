@@ -1023,12 +1023,615 @@ Forward のみ +1。逆走相殺・後方スタート判定は Phase 3 のレー
 > にも CONSISTENT の `>=0.95` にも届かないが、6 点すべてで一貫して 1.0 未満）。
 > 詳細は「### TASK-2-10 完了報告」と `docs/phase-2-envelope-divergence.md`。
 >
-> **⏸ 次のタスクは未起票。K-7/K-11 の後続方針は Architect 裁定待ち。**
-> 判定規則が MARGINAL/INCONCLUSIVE の扱いを「Architect が追加計測の要否を判断する」
-> と定めているため、Sonnet は新規タスクへ自己判断で着手しないこと。
+> **✅ Architect 裁定済み（2026-09-15・TASK-2-10 Phase 5 監査）。次は `## TASK-2-11`（下記）。**
+> 判定 MARGINAL/INCONCLUSIVE（`rho` = 0.92〜0.95）は「エンベロープは 5〜8% 楽観的だが、
+> 51/51 スピン・横ズレ 7 m の支配要因としては小さすぎる」と裁定した。よって
+> **(1) 較正の交絡は構造的に閉じる**（`v_cap` に安全率 0.95。計測 `rho` 帯から機械的に導出。
+> テストを通すための調整ではない）、**(2) `sim-driver` へ戻るが 9 回目の係数チューニングは
+> 禁止**。**反証可能な失敗モード仮説 H-2-11 を先に立て、それを狙い撃つ 1 機構だけを
+> 変更する**（契約本文を参照）。
+>
+> **✅ TASK-2-11 Phase 0 + Phase A 完了・F1 成立により Phase B は未実施のまま停止
+> （2026-09-15・Sonnet・契約 §1.4/§8 の明示的な停止条件どおり）。**
+> H-2-11（`delta_hd` の減衰項が Pure Pursuit を打ち消す）は**反証された**——
+> ヘアピン区間の `dc=hd_r/d_pp` は大半の tick で正（減衰項が PP を*助けて*いる）であり、
+> 予言の符号（`dc≈-0.5` 一定）と逆。F3 は境界値で成立したが `v_cap` を定義する
+> 不動点との同語反復に近く解釈を留保。詳細は「### TASK-2-11 Phase 0 + A 完了報告」と
+> `docs/phase-2-lateral-dc-authority.md`。
+>
+> **✅ Architect 監査済み（2026-09-15・TASK-2-11 Phase 0 + A 監査）= APPROVED WITH NOTES。
+> 次は `## TASK-2-12`（下記）。`sim-driver` は凍結。**
+> 計測は正しい。`dc = hd_r/d_pp` の符号規約は F1 の文言と厳密に一致する
+> （`hd_r = −K_YAW_DAMP·S·r_err` ゆえ `dc>0 ⟺ sign(r_err) = −sign(d_pp)` = 契約の F1 そのもの）。
+> H-2-11 は**反証で確定**。対照 T3 が `dc≈−0.29` なのに対しヘアピンが `+0.63〜+0.82` という
+> 符号反転は推定器の破綻ではなく実信号（同一推定器が T3 で健全な値を返している）。
+> **F3 は Architect 側の設計ミスであり、Sonnet の留保が正しい。** `v_cap` は
+> `vi ← sqrt(0.95·max_lat(vi)/k)` を `v_max` から 6 回反復した値。この写像は `vi` について
+> 単調増加なので反復は**上から**収束し、打ち切り残差は常に `v_cap > v_fix` 側に残る。
+> したがって `ratio = alat_req/alat_cap = (v_cap/v_next)² > 1` は**コーナー速度が律速する
+> 全地点で構造的に保証される**。残差は `v_max` からの落差が最大の地点＝最タイト
+> コーナー＝ヘアピンで最大になる。**「超過区間がスピン位置と一致する」ことは証拠ではなく
+> 定義の帰結**である。F3 は判定力ゼロとして破棄する（H-2-11 の反証は F1 のみに依拠する）。
+> NOTE（次回以降）: `dc` の tick 数割合は `|d_pp|` で重み付けしていない（CLEAN セルの
+> `min −16.3 / max +11.6` は `d_pp→0` 近傍の膨張）。結論は変わらない（`|d_pp|` の大きい
+> 代表行 s=3299.8 も `dc=+0.359`）が、次に同型の統計を採るときは
+> `Σhd_r/Σd_pp` か `|d_pp|>0.05` の絞り込みを併記すること。
+> 副次的所見: §1.1 の運動学モデルは T3 で `−0.53` を予言したが実測 `−0.29`。
+> **操舵→ヨー伝達の代数モデル自体が約 2 倍楽観**であり、今後の解析で単独根拠にしない。
+>
+> **⏸ 旧記述（裁定前）: 次のタスクは未起票。Architect 裁定待ち。**
 > `## TASK-2-8`（`sim-driver` 横方向計画レイヤ再設計）は 4 ラウンドの Architect 裁定を経て
-> REJECTED・`sim-driver` は着手前へ完全 revert 済み。制御層（`sim-driver`）への 6 回目の
-> 着手は **TASK-2-10 の計測結果を踏まえてあらためて Architect 裁定を得てから**行うこと。
+> REJECTED・`sim-driver` は着手前へ完全 revert 済み。TASK-2-11 が制御層への 6 回目の着手
+> だったが H-2-11 反証で終了。**Sonnet は Round 2 を自己判断で開始しない**
+> （契約の明示的な指示）。次は Architect が (a) F3 の解釈を踏まえた新しい失敗モード仮説、
+> または (b) K-7 そのものの再スコープ（ヘアピン幾何 / 軌道の実行可能性）を判断すること。
+
+---
+
+## TASK-2-12 — 基準線の**微分レベル**実行可能性（契約スタブ・Architect 起票 2026-09-15）
+
+> **裁定**: 選択肢 (a)+(b) の合成。K-7 を `sim-line` 側の問題として再スコープするが、
+> 「幾何をいじる」オープンエンドな作業にしないため、**反証可能な仮説 H-2-12 を先に立てる**。
+> **`crates/sim-driver/**` は本タスクで凍結**（制御層への 10 回目の着手を明示的に禁じる）。
+> TASK-2-11 の「Round 2 は無い」は H-2-11 に対する規則であり、**別機構である H-2-12 には
+> 及ばない**（狭く読む）。ただし `sim-driver` 凍結によって、実質的に「制御定数いじりの
+> ラウンドは打ち止め」という当初の意図は保存される。
+
+### 失敗モード仮説 H-2-12（反証可能）
+
+> **`v_cap` は `κ_traj` **だけ**から解かれており、`dκ_traj/ds`（曲率のランプ率）を
+> 一切拘束していない。K-7 ヘアピンのターンインは `dtds` が 0.08→0.31（T3 の 1 桁以上）
+> へ急増する区間であり、基準線を**開ループで**なぞるのに必要な操舵角レート
+> `dδ_req/dt` とヨー角加速度 `dr_des/dt` が車両の達成可能値を超えている。
+> すなわち基準線は「位置レベル（横 G）では実行可能だが**微分レベルでは実行不可能**」であり、
+> どんな制御則でも追従できない。これが 9 ラウンドの制御チューニングが
+> 一度も効かなかった理由である。**
+
+**なぜこれが F3 の失敗を踏まえて正しい量なのか**: `v_cap` の不動点は `κ` のみの関数であり、
+`dκ/ds` は方程式のどこにも現れない。したがって `dδ_req/dt` は `v_cap` と**同語反復にならない**
+——F3 が持っていなかった独立性を、この量は構造的に持つ。
+
+### Phase A'（診断のみ・プロダクションコード変更ゼロ）— 最初に測るもの
+
+純関数として、全周 0.5 m 刻みで評価する（閉ループ不使用。`t_core_ai_diag_task212_*`）:
+
+- `delta_req(s) = atan(L·κ_traj(s)) + K_US·v_cap(s)²·κ_traj(s)`（`controller.rs::delta_ff` と同式）
+- `ddelta_dt(s) = (dδ_req/ds)·v_cap(s)` [rad/s]
+- ステアリングラックの一次遅れ `tau = SteeringParams::time_constant = 0.06 s` に対する
+  **定常ラック遅れ** `lag(s) = tau · ddelta_dt(s)` [rad]、および `lag/max_steer_angle`
+- `r_des(s) = v_cap·κ_traj`、`dr_des_dt(s) = (dr_des/ds)·v_cap` [rad/s²]
+- 達成可能ヨー角加速度の上界 `psi_ddot_max(s) ≈ (前軸横力上限 · a) / Izz`
+  （`sim-vehicle` は**読むだけ**。値の出所を報告に明記する）
+- 出力: s∈[3240,3345] 全点の表 + 全周の worst と、T3（s∈[1440,1520]）の対照表
+
+### H-2-12 の反証条件（事前登録）
+
+- **F1′**: s∈[3240,3345] の全点で `lag/max_steer_angle < 0.10` **かつ**
+  `dr_des_dt / psi_ddot_max < 0.5`（= 微分レベルでも余裕があり、線は素直に追従可能）。
+- **F2′**: T3 の `ddelta_dt` / `dr_des_dt` のピークがヘアピンの **0.5 倍以上**
+  （= ヘアピンだけが突出しているという前提が偽。`dtds` の差は追従性の説明にならない）。
+
+**F1′ または F2′ が成立したら Phase B' を実施せず停止して報告する。**
+そのとき欠陥は基準線の微分特性でもないことになり、次は
+`t_car`/`t_ref`/`he` の過渡軌跡（TASK-2-11 §8.1 の未取得項目 2 と 4）へ戻る。
+
+### Phase B'（H-2-12 が支持された場合のみ・Architect が別途契約化する）
+
+方向性のみ記す（**Sonnet は自己判断で着手しない**）: 修正は `sim-driver` ではなく
+`crates/sim-line/src/trajectory.rs` の基準線構成側——ヘアピン近傍の out-in-out の
+`dκ/ds` を車両の達成可能レートで**クランプする**（速度計画が `a_lat` で `v` を
+クランプしているのと同じ構造を、1 階微分に対して導入する）。
+これは「K-7 を消すための特別扱い」ではなく `s` 非依存の一般的な実行可能性制約である
+（`if s > 3200` の類は依然として禁止・`CLAUDE.md` §15）。
+
+### Do Not Change（TASK-2-12 Phase A'）
+
+- **`crates/sim-driver/**` を凍結**（読むだけ。1 行も変えない）
+- `crates/sim-vehicle/**` / `crates/sim-track/**` / `crates/sim-math/**` / `assets/**` 凍結
+- Phase A' では `crates/sim-line/**` も**読むだけ**（`trajectory.rs` を含む）
+- 既存テストの閾値・帯・`#[ignore]` を触らない
+- Allowed: `crates/sim-core/tests/world_ai.rs`（`#[ignore]` 診断追加）/
+  `docs/phase-2-line-differential-admissibility.md`（新規）/ `TODO.md` / `HANDOFF.md`
+
+---
+
+## TASK-2-11 — 横方向インナーループの DC 権限回復（実装契約・Architect 起票 2026-09-15）
+
+> **起票**: Architect（Opus 5）。TASK-2-10 Phase 5 監査の裁定に基づく。
+> **性格**: 本契約は「係数チューニング」ではない。**1 つの反証可能な仮説（H-2-11）と、
+> それを狙い撃つ 1 機構の構造変更**である。仮説が外れたら**そこで停止**し、
+> K-7 の再スコープ（ヘアピン幾何・軌道の実行可能性）へエスカレーションする。
+> **Round 2 は無い。**
+
+### 0. 背景（読み飛ばさないこと）
+
+K-7/K-11 = `t_core_ai_11_robustness_sweep` が **51/51 セルで 3 周未完走 + スピン**、
+破綻は s≈3306-3340 のヘアピンに集中。7 回の Architect 裁定（TASK-2-5 R2-R4 /
+2-6 / 2-6′ / 2-8）が制御層と基準線生成を触ったが、ベースライン
+（`t_core_ai_10_full` 0.000 m / 51/51 完走）に一度も届いていない。
+
+TASK-2-8 Round 4 の実測トレース（`HANDOFF.md`「Round 4 実施結果」）が本契約の唯一の出発点:
+
+| s | `t_car` | `t_ref` | `he` | `steer_out` | 備考 |
+|---|---|---|---|---|---|
+| 3250 | −6.18 | ≈ −6.0 | 0.00 | ≈ 0 | **ライン上**。`ktj ≈ 1e-5`（R≈100 km） |
+| … | ほぼ不変 | 単調に左へ | 単調に開く | 単調にフルロックへ | **閾値を跨ぐ破綻点が無い** |
+| 3304.8 | −6.55 | +0.96 | −0.43 | −0.93 | `d_pp +0.246 / d_ff +0.054 / d_cs ≈0 / d_hd +0.196 / SUM +0.495` |
+
+付随事実: フロントスリップ角は **s≈3294.6 で `alpha_peak`(0.2576 rad) を超過**、
+ステア飽和（s≈3305）は**その約 4 m 後**。両者とも s=3250 からの単調なヘディング誤差
+蓄積の下流症状であり、原因ではない。
+
+---
+
+### 1. 失敗モード仮説 H-2-11（本契約の核・反証可能）
+
+> **`delta_hd` のヨーレート減衰項は、`r_err = ψ̇ − v·κ_traj(s)` という定義により、
+> Pure Pursuit が出す「基準線へ収束するための追加曲率」要求をそのまま負帰還で打ち消す。
+> その結果、横方向ループの DC（定常）権限は設計値の 1/2 以下に落ちており、
+> `t_ref` がランプ状にスイープする区間では追従誤差が単調に増大する。**
+
+#### 1.1 代数（これが仮説の本体）
+
+`controller.rs` の現行定義:
+
+```
+desired_yaw_rate = stabilise.speed * kappa_traj(stabilise.s)
+r_err            = ψ̇ − desired_yaw_rate
+delta_hd         = −K_HEADING·S·he − K_YAW_DAMP·S·r_err
+```
+
+`κ_traj(s)` は**基準線の曲率**である。これは「すでに線に乗っている車が線に留まるための
+ヨーレート」であって、「線から外れた車が線へ戻るためのヨーレート」ではない。
+収束に必要な追加曲率 `Δκ` は定義上 `κ_traj` に含まれないので、そのまま `r_err` に現れ、
+減衰項がそれを打ち消す。
+
+定常（DC）での閉ループを解く。運動学的な操舵→曲率伝達を `κ = δ / (L + K_us·v²)` とすると:
+
+```
+δ = δ_pp − K_YAW_DAMP·S·v·κ
+  = δ_pp − K_YAW_DAMP·S·v·δ / (L + K_us·v²)
+
+⇒  δ / δ_pp = 1 / ( 1 + K_YAW_DAMP·S·v / (L + K_us·v²) )
+```
+
+`L=2.6`、`K_us=0.0018`、`K_YAW_DAMP=0.16` で数値を入れると:
+
+| v [m/s] | `S = loop_gain_scale(v)` | `K_YAW_DAMP·S·v/(L+K_us v²)` | **`δ/δ_pp`（DC 権限）** |
+|---|---|---|---|
+| 17（ヘアピン頂点） | 1.305 | 1.138 | **0.468** |
+| 27.7（Round 4 の飽和直前） | 1.022 | 1.144 | **0.466** |
+| 48（`GAIN_SCHED_V_REF`） | 1.000 | 1.138 | **0.468** |
+
+**Pure Pursuit の定常権限の 53% が構造的に打ち消されている。**
+しかも Round 3 Step C（`loop_gain_scale`）が開ループゲインを速度によらず一定にしたため、
+**この打ち消し率も速度によらずほぼ一定**（0.47）である。
+
+#### 1.2 なぜこれが「ヘアピンだけ」を殺すのか
+
+DC 権限が 0.47 でも、型 0（比例）追従器はランプ入力に対して**定常誤差が 1/0.47 ≈ 2.1 倍**に
+なるだけで、ランプ率が小さいコーナーでは誤差が数十 cm に収まり `limit_bounds` 内に入る。
+K-7 のターンインだけが `dt_ref/ds ≈ 0.13`（55 m で 7 m スイープ）という突出したランプ率を
+持ち、しかもランプ率自体がヘアピンへ向かって**増大**するので、誤差が単調に積み上がって
+タイヤのスリップ角ピークを超え、そこから先は線形領域を離れて崩壊する。
+
+#### 1.3 なぜ 7 ラウンドのチューニングで見つからなかったのか
+
+TASK-2-5 R2-R4 / 2-6 / 2-6′ / 2-8 のすべてが `K_HEADING` / `K_YAW_DAMP` /
+`K_COUNTERSTEER` / `loop_gain_scale` / 先読み距離 / 目的関数を触ったが、
+**`r_err` の定義（= 減衰項の setpoint）は一度も変えていない**。上式のとおり
+`δ/δ_pp` は `K_YAW_DAMP·S·v/(L+K_us v²)` にしか依存せず、Step C が `S·v/(L+K_us v²)` を
+定数に固定した結果、**打ち消し率は全ラウンドを通じて不変**だった。
+これは「9 回目の係数調整では原理的に動かない量」である。
+
+#### 1.4 仮説の反証条件（Phase A で判定する）
+
+H-2-11 が**偽**であるのは次のいずれかが成り立つとき:
+
+- **F1**: s ∈ [3240, 3300] の大半の tick で `r_err` の符号が `delta_pp` の符号と**逆**
+  （= 減衰項が Pure Pursuit を*助けて*いる）。
+- **F2**: s=3250 の時点で既に `v > 1.10 · v_cap`（= 破綻はターンイン前のブレーキング
+  ポイント失敗で決まっており、横方向の権限とは独立）。
+- **F3**: `a_lat_required(s) = v_cap(s)²·|κ_traj(s)|` が s ∈ [3240,3345] のどこかで
+  `0.95·max_lat_accel(v_cap(s),…)` を超える（= 計画速度ですら基準線が実行不可能。
+  欠陥は `sim-line` の `κ_traj`/`v_cap` 整合性側にある）。
+
+**F1/F2/F3 のいずれかが成立したら Phase B を実施せず、そこで停止して報告すること。**
+
+---
+
+### 2. Allowed Files
+
+**Phase 0**
+- `crates/sim-line/src/speed.rs`（`SpeedProfile::generate` の**コーナー速度ループ 1 箇所**のみ）
+
+**Phase A（診断・プロダクションコード変更ゼロ）**
+- `crates/sim-core/tests/world_ai.rs`（`#[ignore]` 診断の追加と `diag_tick_line` の出力拡張）
+- `docs/phase-2-lateral-dc-authority.md`（**新規**・本契約の成果物データ）
+
+**Phase B**
+- `crates/sim-driver/src/controller.rs`（`r_err` の定義 1 箇所 + doc コメント）
+- `crates/sim-core/tests/world_ai.rs`（`ctrl_consts` ミラーの同期。**下記 §6 の罠**）
+
+**共通**
+- `TODO.md` / `HANDOFF.md`（完了報告・現在地の更新のみ）
+
+### 3. Do Not Change
+
+- **`crates/sim-vehicle/**` は凍結**（`src` も `tests` も読むだけ）。
+  凍結解除が必要という結論に至ったら**そこで停止して報告**（人間承認事項）。
+- **既存の制御定数を 1 つも動かさないこと。** 明示リスト:
+  `K_HEADING` / `K_YAW_DAMP` / `K_COUNTERSTEER` / `BETA_LIMIT_RAD` / `BETA_BLEND_RAD` /
+  `COUNTERSTEER_LEAD_TAU` / `K_UNDERSTEER` / `GAIN_SCHED_*` / `LOOKAHEAD_*` /
+  `CORNER_MARGIN_*` / `PACE_SCALE_*` / `TAU_T_TARGET` / `A_BRAKE_FLOOR` / `H_MAX`。
+  **1 つでも動かしたくなったら、それは仮説が外れた証拠なので停止して報告する。**
+- `crates/sim-line/src/trajectory.rs`（基準線の形状は本契約の対象外）
+- `crates/sim-core/src/racing_line.rs` / `crates/sim-driver/src/planner.rs` /
+  `crates/sim-driver/src/perception.rs` / `crates/sim-driver/src/decision.rs`
+- `crates/sim-track/**` / `crates/sim-math/**` / `assets/**`
+- **既存テストの判定式・閾値・帯・`#[ignore]` 属性**（`line.rs` / `world_ai.rs` /
+  `driver.rs` / `core.rs` / `sim-vehicle/tests/**`）。
+  Phase 0 で帯を外れたら**帯を広げずに停止して報告**する（`CLAUDE.md` §15）。
+- **s 区間依存の特別扱いを一切書かないこと。** `if s > 3200` の類は `CLAUDE.md` §15 違反。
+
+### 4. Dependencies
+
+着手前に次を確認する。違えば着手せず報告:
+
+- `cargo test --release` が **0 failed**
+- `git log --oneline -1` が `6d0467a`（TASK-2-10）以降であること
+- `docs/phase-2-envelope-divergence.md` が存在すること（Phase 0 の根拠データ）
+
+---
+
+### Phase 0 — `v_cap` 安全率 0.95（較正の交絡を構造的に閉じる）
+
+#### P0-1. 変更箇所（逐語）
+
+`crates/sim-line/src/speed.rs`、`impl SpeedProfile` に定数を 1 つ足し、
+`generate` の **「1. コーナー速度」ループの 1 行だけ**を変える。
+
+```rust
+    /// コーナー速度天井に掛ける安全率（**横加速度に対する係数**）。
+    ///
+    /// TASK-2-10（`docs/phase-2-envelope-divergence.md`）の実測:
+    /// `rho = a_lat_sus / max_lat_accel` が 6 速度点すべてで **0.92〜0.95**
+    /// （判定 = MARGINAL/INCONCLUSIVE）。本定数は**その帯の上端を機械的に採った値**
+    /// であり、テストを通すために調整した値ではない（`CLAUDE.md` §15）。
+    /// 上端を採るのは、モデル側の楽観を最小限だけ相殺して以降の診断から
+    /// 「較正のせいかもしれない」という交絡を取り除くのが目的であって、
+    /// K-7 を消すことが目的ではないため。**この値をチューニングノブとして
+    /// 動かしてはならない。** 動かす必要が出たら `PROPOSED DESIGN CHANGE` で報告する。
+    const A_LAT_SAFETY: f64 = 0.95;
+```
+
+```rust
+            for _ in 0..Self::DF_ITERS {
+                // 律速軸の横加速度上限（バンク有利/不利と 0.5 フロアは内部で処理済み）。
+                // TASK-2-11 Phase 0: 実測 rho 帯（0.92〜0.95）の上端で安全率を掛ける。
+                let a_lat =
+                    (envelope.max_lat_accel(vi, bank[i], grip[i], sign) * Self::A_LAT_SAFETY)
+                        .max(0.5);
+                vi = (a_lat / k).sqrt().min(envelope.v_max);
+            }
+```
+
+- `.max(0.5)` を掛け直すのは `max_lat_accel` のフロア契約を維持するため。
+- **後退パス / 前進パス（`brake_decel` / `drive_accel`）には掛けない。**
+  そこで使う `a_lat = v²·|κ|` は「容量」ではなく「需要」であり、安全率の対象ではない。
+- **`max_lat_accel` 自体は変更しない**（`PerformanceEnvelope` は物理容量の唯一の出所であり、
+  安全率はドライバー/計画側のマージンである。両者を混ぜると二重補正になる）。
+
+#### P0-2. 既知の近似（報告必須・隠さない）
+
+`max_lat_accel` の返り値には `bank_assist = −g·sin(bank)·sign(κ)` が**内部で加算済み**
+なので、安全率はバンク項にも掛かる。バンクが不利側（`bank_assist < 0`）のとき
+0.95 倍は *わずかに楽観側* に働く。**完了報告に、全ステーションでの
+`0.05 · |bank_assist|` の最大値 [m/s²] を実測して記載すること**（`aoyama_ring` の
+バンク角から 0.03 m/s² 未満になるはずだが、推測せず測る）。
+0.05 m/s² を超えた場合は停止して報告（`bank_assist` を安全率の外へ出す設計変更が必要）。
+
+#### P0-3. 既存テストへの影響（**帯を広げてはならない**）
+
+事前に Architect が影響を解析した結果は次のとおり。**Sonnet は実測して突き合わせるだけ**:
+
+- **T-LINE-26** (`t_line_26_max_lat_accel_matches_measured_band`):
+  `env.max_lat_accel` を**直接**呼ぶので式は不変。ただし `v = sp.v_at(s_t3)` が
+  `sqrt(0.95) ≈ 0.9747` 倍に下がり（36.76 → 約 35.8 m/s）、ダウンフォースが減って
+  `a_lat` がわずかに下がる。帯の根拠は「v が 28.5〜41 m/s に振れても 14.5〜16.5」
+  （テストの doc コメント）なので**帯内に収まる見込み**。
+  (b) の `a_lat <= 0.85·point_mass_upper` は両辺が同じ向きに動くので比はほぼ不変（実測 0.794）。
+- **T-LINE-28** (`t_line_28_speed_profile_sanity`):
+  `new_v_cap <= old_v_cap`（点質量再構成との比較）は**より強く成立**する。
+  `v >= V_MIN` も `V_MIN=1.0` に対し 5% の低下では破れない。
+- **T-LINE-27**（ビット決定性）: 影響なし。
+
+**万一どれかが落ちた場合は、帯・閾値・`#[ignore]` を一切触らずに停止し、
+実測値とともに `PROPOSED DESIGN CHANGE` として報告すること。**
+`world_ai.rs` / `core.rs` / `driver.rs` 側でラップタイムや到達時間に依存する
+判定が落ちた場合も同様（緩めない・報告する）。
+
+#### P0-4. Phase 0 単独の計測（**交絡を閉じるための必須手順**）
+
+Phase 0 を**単独で**適用した状態で `t_core_ai_11_robustness_sweep`（`--ignored`）を実行し、
+次を記録する。**この時点で K-7 が消えることは期待していない。期待値ゼロの測定である。**
+
+- 51 セルそれぞれの `laps_completed` / `max_excursion` / `max_excursion_s` / `spun` / `spin_s`
+- 集計: 完走セル数 / スピンセル数 / 破綻 s のヒストグラム（10 m ビン）
+- 参考: `sp.v_at(3311)` の Phase 0 前後の値
+
+Phase 0 は**単独の commit** にする（Phase B と混ぜない。混ぜると効果を分離できない）。
+
+---
+
+### Phase A — 診断（プロダクションコード変更ゼロ・仮説の判定）
+
+#### A-1. `diag_tick_line` の出力拡張
+
+`crates/sim-core/tests/world_ai.rs::diag_tick_line` に次の列を追加する
+（既存列は削らない・既存の計算式は変えない）:
+
+- `dtds`: `dt_ref/ds` = `(traj.t_at(s+0.5) − traj.t_at(s−0.5)) / 1.0`（基準線のランプ率）
+- `r_des`: `desired_yaw_rate = stab.speed · κ_traj(stab.s)`
+- `r_act`: `stab.yaw_rate`
+- `hd_h`: `−K_HEADING · gain_scale · stab.heading_error`（`delta_hd` のヘディング成分）
+- `hd_r`: `−K_YAW_DAMP · gain_scale · r_err`（`delta_hd` の減衰成分。**これが主役**）
+- `dc`: `hd_r / d_pp`（減衰成分が Pure Pursuit を何割打ち消しているか。`|d_pp| < 1e-4` は `NaN`）
+- `alat_cap`: `0.95 · env.max_lat_accel(v_cap(s), bank(s), grip(s), sign(κ_traj(s)))`
+- `alat_req`: `v_cap(s)² · |κ_traj(s)|`
+- `af`: フロント平均スリップ角、`apk`: `atan((π/2)/tyre.cy)/tyre.by`（既存の再導出式）
+
+#### A-2. 新規診断テスト `t_core_ai_diag_task211_dc_authority`（`#[ignore]`）
+
+`t_core_ai_diag_round4_steer_authority` と同じ骨格で、次の 2 セルを走らせる:
+
+1. **失敗セル**: `level = 0.9 / consistency = 0.5 / error_rate = 0.0 / seed = 1`
+   （Round 4 と同一セル。比較可能性のため変えないこと）
+2. **クリーンセル**: `DriverModel::balanced()` 相当の
+   `level = 0.6 / consistency = 1.0 / error_rate = 0.0 / seed = 1`
+
+各セルについて **s ∈ [3200, 3345] を毎 tick 全行出力**する
+（Round 4 は飽和 1 tick しか記録しておらず、これが 8 ラウンド分の盲点だった）。
+加えて比較対照として **T3（s ∈ [1440, 1520]）も毎 tick 出力**する
+（H-2-11 が正しければ T3 でも `dc` は約 −0.5 だが、`dtds` が小さいので誤差が積み上がらない
+ ——これが「同じ欠陥がなぜ T3 では表に出ないか」の直接の検証になる）。
+
+#### A-3. 静的（閉ループ非依存）の実行可能性チェック — 新規テスト
+`t_core_ai_diag_task211_line_admissibility`（`#[ignore]`）
+
+s = 0 から `track.length()` まで **0.5 m 刻み**で次を評価し、
+`alat_req > alat_cap` となる区間を全て列挙する（s 範囲・超過比の最大値）。
+特に s ∈ [3240, 3345] は全点の表を出す。
+
+これは**閉ループを一切使わない純関数の検査**であり、
+「計画速度ですら基準線が実行不可能か」を 1 回で決着させる（反証条件 **F3**）。
+
+#### A-4. Phase A の成果物
+
+`docs/phase-2-lateral-dc-authority.md` に次を記載する:
+
+1. A-2 の s ∈ [3240, 3300] の表（少なくとも 5 m 刻みに間引いた版 + 全行の生ログへの参照）
+2. **`dc` の統計**: s ∈ [3240, 3300] における平均・最小・最大、および
+   `hd_r` と `d_pp` が逆符号だった tick の割合（← **F1 の判定**）
+3. **`v` vs `v_cap`**: s = 3200 / 3225 / 3250 / 3275 / 3300 の比（← **F2 の判定**）
+4. A-3 の超過区間一覧（← **F3 の判定**）
+5. T3 対照の同じ表（`dc` はほぼ同じ / `dtds` が 1 桁以上小さいことの確認）
+6. **判定**: F1 / F2 / F3 の成否と、H-2-11 を「支持 / 反証」のいずれに分類したか
+
+**F1 / F2 / F3 のいずれかが成立 → Phase B を実施せず停止し、報告する。**
+
+---
+
+### Phase B — 減衰項の setpoint を「基準線」から「指令」へ（1 機構のみ）
+
+**Phase A が H-2-11 を支持した場合にのみ実施する。**
+
+#### B-1. 設計（`controller.rs` の `r_err` 定義 1 箇所）
+
+ヨーレート減衰項は本来「**ドライバーが指令していないヨー**」＝ 振動・リアのブレイクアウェイ
+を消すためのものである。現行はその setpoint を「基準線に留まるためのヨーレート」に
+置いているため、収束指令そのものを外乱として減衰してしまっている。
+setpoint を「**いま自分が出している操舵が要求しているヨーレート**」へ差し替える。
+
+```
+kappa_pp  = 2·sin(alpha) / lookahead_m          // delta_pp の中間量。新規計算は不要
+kappa_cmd = kappa_stab + kappa_pp               // 指令曲率（基準線曲率 + 収束分）
+r_cmd     = stabilise.speed · kappa_cmd
+r_err_cmd = stabilise.yaw_rate − r_cmd          // delta_hd の減衰項が使う
+```
+
+- **`delta_hd` の減衰項のみ** `r_err_cmd` を使う:
+  `delta_hd = −K_HEADING·S·he − K_YAW_DAMP·S·r_err_cmd`
+- **`delta_cs`（逆操舵の位相進み）は従来どおり `r_err`（基準線基準）を使う。**
+  名前を `r_err_line` へ改名して両者を明示的に区別すること。理由:
+  逆操舵は「後軸のブレイクアウェイ」を検出する用途で、TASK-2-4 Phase 2 で
+  「buildup 中 `beta` と同符号」であることを実測確認して設計されている。
+  **2 つを同時に変えると、改善/悪化の原因を分離できない。**
+  （`delta_cs` 側も直すべきという結論になったら、それは Phase B の結果を見てから
+   Architect が判断する。自己判断で両方変えないこと。）
+- `delta_ff` / `delta_pp` / Planner は**一切変更しない**。
+- 新規 state を持たない。微分を取らない。乱数を使わない。`SIM_DT` 固定のまま。
+
+#### B-2. これが何を変えるか（事前予測 = 検証可能な予言）
+
+`κ_pp` が指令に入るため、H-2-11 §1.1 の DC 方程式は
+
+```
+δ = δ_pp − K_YAW_DAMP·S·v·(κ_achieved − κ_cmd)
+```
+
+となり、定常で `κ_achieved → κ_cmd` に収束する限り減衰項は **0 に漸近**する。
+すなわち **DC 権限 `δ/δ_pp` は 0.47 → ≈ 1.0 へ回復**する。
+一方、指令に含まれない高周波のヨー（weave / ブレイクアウェイ）に対しては
+`κ_cmd` が追随しないので、**減衰作用は従来どおり残る**。
+これは定数による周波数分離ではなく、setpoint の再定義による**構造的な**分離である。
+
+**Sonnet は Phase A の診断を Phase B 後にもう一度走らせ、
+`dc` の平均が s ∈ [3240,3300] で `−0.5` 近傍から `0` 近傍へ移動したことを数値で示すこと。**
+移動していなければ実装が意図と違う（`κ_pp` の符号・スケールを疑う）。
+
+#### B-3. リスク（承知の上で進める・隠さない）
+
+DC 権限が約 2.1 倍に戻るため、**横方向ループの実効比例ゲインが 2.1 倍になる**。
+K-1 が「安定余裕は実質ゼロ」と記録している以上、**高速直進での weave / 発散**が
+再発する可能性が現実的にある。これは G1（下記）で検出する。
+**G1 が落ちたら `K_HEADING` を下げて辻褄を合わせてはならない**（それが 9 回目の
+チューニングであり、本契約が禁じているもの）。落ちたらそのまま報告して停止する。
+
+---
+
+### 5. Required Tests
+
+- 新規（`#[ignore]`・診断）: `t_core_ai_diag_task211_dc_authority`、
+  `t_core_ai_diag_task211_line_admissibility`
+- 既存の `#[ignore]` を**外さないこと**（G3 に到達した場合のみ Architect が指示する）
+- 実行して数値を報告するもの:
+  - `cargo test --release`（0 failed）
+  - `cargo test --release -- --ignored t_core_ai_10_full`
+  - `cargo test --release -- --ignored t_core_ai_11_robustness_sweep`
+    （**Phase 0 単独の後と Phase B の後の 2 回**。長時間かかる: 失敗セルは
+     `SWEEP_MAX_TICKS` まで走る）
+  - `cargo clippy --all-targets -- -D warnings` / `cargo fmt --check`
+  - wasm ビルド（`HANDOFF.md` §9 の手順）
+
+### 6. 実装上の罠（Round 4 で実際に踏んだもの）
+
+`crates/sim-core/tests/world_ai.rs::ctrl_consts` は `controller.rs` の定数と計算式を
+**手書きでミラーしたテスト専用モジュール**である。Round 4 はここで
+`loop_gain_scale` の欠落バグを踏み、`d_hd` を最大 1.6 倍過小評価していた。
+**Phase B で `r_err` の定義を変えたら、`diag_tick_line` の対応箇所も同時に直すこと。**
+直したことを完了報告に明記する。
+
+### 7. Acceptance Criteria
+
+**G1（無回帰・絶対条件）**
+- `t_core_ai_10_full`（`S_VALIDATED_FULL_M = 3100`）の最大逸脱が **0.000 m のまま**
+- `cargo test --release` 0 failed / clippy 0 / fmt clean / wasm OK
+- 既存テストの閾値・帯・`#[ignore]` を **1 つも編集していない**
+
+**G2（進展・事前登録・これが本契約のゲート）**
+- `t_core_ai_11_robustness_sweep` で **51 セル中 26 セル以上が `laps_completed >= 1`**
+  （現状は **0/51**。1 周も完走できないセルしかない）
+- かつ **`spun` セル数 <= 25**（現状 51）
+
+> G2 の根拠: 「過半のセルが少なくとも 1 周完走する」は、8 ラウンドのどの係数調整でも
+> 一度も起きなかった**質的な相転移**である。0/51 → 26/51 は連続的なチューニングの
+> 産物になりえない。逆に G2 に届かないなら H-2-11 は支配的要因ではない。
+> **この数値は「通るように」選んだものではなく、現状 0 に対する多数決の境界である。**
+
+**G3（完全受け入れ・到達したら報告して指示を仰ぐ）**
+- 51/51 が 3 周完走・`max_excursion` 0.000 m
+- このときに限り `#[ignore]` の解除を Architect へ提案する（自己判断で外さない）
+
+### 8. 停止条件とエスカレーション
+
+次のいずれかに該当したら、**その場で停止して報告する。Round 2 を開かない。**
+
+| 条件 | 処置 |
+|---|---|
+| Phase A で F1 / F2 / F3 のいずれかが成立 | Phase B を実施せず報告 |
+| Phase 0 で既存テストの帯を外れた | 帯を広げずに `PROPOSED DESIGN CHANGE` で報告 |
+| Phase B 後に G1 が落ちた（T3 / 直線で回帰） | `K_HEADING` 等を調整せずに報告 |
+| Phase B 後に G2 に届かない | 下記 §8.1 の証拠を揃えて報告 |
+| `sim-vehicle` / `trajectory.rs` を触る必要が出た | 停止して報告（凍結解除は上位判断） |
+| 既存の制御定数を動かしたくなった | 停止して報告（仮説が外れた証拠） |
+
+#### 8.1 失敗時に必ず揃える証拠（K-7 再スコープが即座に使えるように）
+
+G2 未達で終わった場合、`docs/phase-2-lateral-dc-authority.md` に次を揃えること。
+**これが次の Architect 裁定（K-7 そのものの再スコープ = ヘアピン幾何 / 軌道の
+実行可能性の問題として扱う）の入力になる。**
+
+1. **`dc` の Phase B 前後の比較表**（s ∈ [3240,3300]）。
+   予言どおり `−0.5 → ≈0` へ動いたか。動いたのに追従が改善しないなら、
+   **「制御の DC 権限は原因ではない」ことの決定的な証拠**になる。
+2. **Phase B 後の `t_car` / `t_ref` / `he` の軌跡**（Round 4 の表と同じ形式・同じセル）。
+   7.36 m のズレがいくつになったか。
+3. **A-3 の実行可能性表**（`alat_req` vs `alat_cap`、s ∈ [3240,3345] 全点）。
+4. **開ループ上界の計算**: s ∈ [3250, 3305] について、
+   `κ_max(s) = 0.95·max_lat_accel(v(s),…) / v(s)²`（実測 `v(s)` を使う）と、
+   基準線へ 1 秒で収束するのに必要な曲率 `κ_need ≈ 2·(t_ref − t_car)/ (v·1.0)²` を並べ、
+   **`κ_need > κ_max` となる s から先は、どんな制御則でも追従不可能**であることを示す。
+   この境界 s が「ヘアピンのターンインが物理的に間に合わなくなる点」であり、
+   K-7 再スコープはここを基準に議論する。
+5. **Phase 0 単独の sweep 結果**（較正の寄与分。P0-4 で取得済み）。
+
+### 9. `CLAUDE.md` 原則遵守（実装前に確認すること）
+
+- **原則 1**: 本契約の変更は `steer` を作る式の中だけ。Transform / Position / Velocity を
+  書かない。`r_err_cmd` は `stabilise`（`PerceivedSelf`）と既存の中間量だけから作る。
+- **原則 2 / 3**: 乱数を新規に使わない。既存の `steer_noise` 経路は無変更。
+- **原則 4**: `sim-core` / `sim-driver` は Rendering / UI / Camera を知らないまま。
+- **原則 5**: `SIM_DT` 固定。新規 state を持たない。時刻・グローバル状態に依存しない。
+  同じ seed から**ビット一致**の出力が出ること（既存の決定性テストで担保）。
+- **原則 6 / 7**: `s` の扱い・順位付けに触れない。
+- **原則 8**: `VehicleState` を `Vehicle::step()` 以外から書かない。
+- **§15**: 閾値・安全率を「通るように」決めない。`A_LAT_SAFETY = 0.95` は
+  TASK-2-10 の実測 `rho` 帯の上端であり、由来を doc コメントに残す。
+  s 区間依存の特別扱い（`if s > 3200` 等）を書かない。
+
+### 10. 完了報告に必ず書くこと
+
+- Phase 0 / A / B それぞれの差分ファイル一覧と、**Phase 0 が単独 commit である**こと
+- P0-2 の `0.05·|bank_assist|` 最大値 [m/s²]
+- P0-3 の T-LINE-26 / 28 の実測値（`v`・`a_lat`・比）
+- F1 / F2 / F3 の判定
+- Phase B 前後の `dc` 統計（予言の検証）
+- G1 / G2 の合否（数値で。「ほぼ」は不可）
+- §6 の `ctrl_consts` ミラーを同期したか
+- 未達なら §8.1 の 5 点
+
+---
+
+### TASK-2-11 Phase 0 + A 完了報告（2026-09-15・Sonnet・**F1 成立により Phase B 未実施・停止**）
+
+**Phase 0（単独 commit 予定・`crates/sim-line/src/speed.rs` のみ）**:
+`A_LAT_SAFETY=0.95` を実装。P0-4（単独 sweep）= 51/51 未完走・51/51 スピン
+（期待どおり・変化なし）。破綻位置は s≈3306-3340 → **s≈3315-3331 へやや後方収縮**。
+P0-2: `0.05·|bank_assist|` 最大値 = **0.048952 m/s²**（閾値 0.05 未満・停止条件に抵触せず）。
+P0-3: T-LINE-26 実測 `s=1493.5 v=35.66 a_lat=15.542`（帯 14.5-16.5 内）・構造比 `0.7983`
+（`<=0.85` 内）。T-LINE-27/28 緑。**帯・閾値は一切変更していない。**
+
+**Phase A（`crates/sim-core/tests/world_ai.rs` + `docs/phase-2-lateral-dc-authority.md`）**:
+`diag_tick_line` を拡張（`dtds`/`r_des`/`r_act`/`hd_h`/`hd_r`/`dc`/`alat_req`/`alat_cap`/
+`af`/`apk` 列を追加。既存列・既存計算式は無改変）。新規診断 2 本
+（`t_core_ai_diag_task211_dc_authority`・`t_core_ai_diag_task211_line_admissibility`）。
+`ctrl_consts` は `r_err` の定義を変更していないため同期不要。
+
+**判定（詳細は `docs/phase-2-lateral-dc-authority.md`）**:
+
+| 条件 | 判定 | 要旨 |
+|---|---|---|
+| F1 | **成立** | ヘアピン区間 s∈[3240,3300] で `dc=hd_r/d_pp>0`（減衰項が PP を助ける）の tick が FAILING セル 84.0%・CLEAN セル 92.9%。H-2-11 の予言（`dc≈-0.5` 一定）と**符号が逆**。 |
+| F2 | 不成立 | s=3250 時点では両セルとも `v/v_cap<1.05`（閾値 1.10 未満）。超過は s=3275 以降。 |
+| F3 | 成立（境界値） | worst `alat_req/alat_cap`=1.0012 @ s=3318.5、区間 [3315.5,3333.5] がスピン位置と一致。ただし `v_cap` 自体を定義する不動点との同語反復に近く判定力は不明（残差ノイズか弱い実信号か、報告の中で解釈を留保）。 |
+
+**F1 が明確に成立したため、契約 §1.4「F1/F2/F3 のいずれかが成立したら Phase B を
+実施せず、そこで停止して報告する」に従い Phase B は実施していない。**
+
+**H-2-11 は反証された**（`docs/phase-2-lateral-dc-authority.md`「H-2-11 についての結論」節）。
+根本原因はヘアピン進入の急なランプ率（`dtds` が T3 の 1 桁以上・0.08→0.31 まで急増）に
+対し `desired_yaw_rate` 自体が急増し、実ヨーレートが追いつけない**過渡追従遅れ**であり、
+H-2-11 が仮定した「PP 収束指令が `r_err` に混入して打ち消される」という**定常代数**とは
+別の力学。`hd_r` はヘアピン区間の大半で PP と同方向に働いていた（打ち消していない）。
+
+**G1**: 確認済み（`t_core_ai_10_full` 0.000 m・`cargo test --release` 0 failed・
+clippy 0・fmt clean・`sim-line`/`sim-core`/`sim-wasm` の wasm ターゲットビルド OK）。
+**G2**: Phase B 未実施のため評価対象外（P0-4 単独 sweep は 0/51 完走のまま・期待どおり）。
+
+**§8.1 の証拠（次の Architect 裁定 = K-7 再スコープ検討の入力）**:
+1. `dc` 統計は上表のとおり（Phase B 前のみ。Phase B 自体は未実施）。
+2. `t_car`/`t_ref`/`he` の軌跡: 本ラウンドでは新規取得していない（Round 4 の既存軌跡
+   （`HANDOFF.md`）を参照可能。Phase A は `dc`/`alat_req`/`alat_cap` の追加に絞った）。
+3. A-3 の実行可能性表: `docs/phase-2-lateral-dc-authority.md`「A-3」節（s∈[3240,3345] 全点）。
+4. 開ループ上界 `κ_max` vs `κ_need`: 本ラウンドでは未計算（次の Architect 裁定が
+   これを要求する場合は追加測定が必要）。
+5. Phase 0 単独 sweep 結果: 上記 P0-4 のとおり（51/51 未完走・破綻位置 s≈3315-3331）。
+
+**次アクション**: Architect 裁定待ち。H-2-11 が反証された以上、次の一手は
+(a) F3 の解釈（残差ノイズか実信号か）を Architect が判断した上で新しい失敗モード
+仮説を立てるか、(b) K-7 そのものの再スコープ（ヘアピン幾何・軌道の実行可能性）へ
+進むか。**Sonnet は Round 2 を自己判断で開始しない**（契約の明示的な指示）。
 
 ---
 

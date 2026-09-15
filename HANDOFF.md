@@ -8,9 +8,96 @@ Opus 監査 APPROVED WITH NOTES・commit `b13501b` で land 済み。
 OPTIMISTIC/CONSISTENT どちらの閾値にも届かず）。詳細は `TODO.md`「### TASK-2-10 完了報告」と
 `docs/phase-2-envelope-divergence.md`。プロダクションコードの差分はゼロ
 （`crates/sim-line/tests/envelope_vs_vehicle.rs` と `docs/phase-2-envelope-divergence.md` のみ新規）。
-**次アクション: K-7/K-11 の後続方針は Architect 裁定待ち（判定規則が MARGINAL/INCONCLUSIVE の
-扱いを「Architect が追加計測の要否を判断する」と定めているため）。次の Sonnet タスクは
-まだ `TODO.md`「# NEXT SONNET TASK」に起票されていない。**
+✅ TASK-2-11（横方向インナーループの DC 権限回復・失敗モード仮説 H-2-11）も
+Phase 0 + Phase A まで完了（受け入れ達成・作業ツリーに保持・未 commit）。
+**F1（反証条件）が成立したため契約の停止条件どおり Phase B は実施していない。
+H-2-11 は反証された** — ヘアピン区間で `delta_hd` の減衰項（`hd_r`）は Pure Pursuit
+の収束指令（`d_pp`）の大半（84〜93%）で*同方向*に働いており（`dc=hd_r/d_pp>0`）、
+H-2-11 が予言した「打ち消す」方向（`dc≈-0.5`）とは逆。根本原因は仮説の定常代数ではなく、
+ヘアピン進入の急なランプ率に `desired_yaw_rate` 自体が追いつけない過渡追従遅れ。
+F3（静的実行可能性）は境界値（worst ratio 1.0012 @ s=3318.5、スピン位置と一致）で成立したが、
+`v_cap` を定義する不動点反復との同語反復に近く解釈は留保。詳細は
+`TODO.md`「### TASK-2-11 Phase 0 + A 完了報告」と `docs/phase-2-lateral-dc-authority.md`。
+
+**✅ Architect 裁定済み（2026-09-15・TASK-2-11 Phase 0 + A 監査 = APPROVED WITH NOTES）。
+次は `TODO.md` の `## TASK-2-12`（契約スタブ起票済み）。**
+
+- **F1 の計測は正当**。`hd_r = −K_YAW_DAMP·S·r_err` ゆえ `dc>0 ⟺ sign(r_err) = −sign(d_pp)`
+  であり、契約の F1 文言と厳密に一致する。**H-2-11 は反証で確定。**
+- **F3 は破棄する（Architect 側の設計ミス）。** `v_cap` は `vi ← sqrt(0.95·max_lat(vi)/k)` を
+  `v_max` から 6 回反復した値で、写像が `vi` 単調増加なので反復は**上から**収束する。
+  よって `ratio = alat_req/alat_cap = (v_cap/v_next)² > 1` は**コーナー速度律速の全地点で
+  構造的に保証**され、残差は `v_max` からの落差が最大の最タイトコーナー＝ヘアピンで最大になる。
+  「超過区間がスピン位置と一致」は証拠ではなく定義の帰結。Sonnet の留保が正しかった。
+- 副次的所見: §1.1 の運動学モデルは T3 で `dc=−0.53` を予言したが実測 `−0.29`。
+  **操舵→ヨー伝達の代数モデルは約 2 倍楽観**。今後これを単独根拠にしない。
+
+**裁定（K-7 の再スコープ）**: 欠陥は `sim-driver` の制御則ではなく `sim-line` の基準線側と
+みなし、**`sim-driver` を凍結**する（制御層への 10 回目の着手を禁止）。ただしオープンエンドな
+幾何いじりにしないため、反証可能な仮説 **H-2-12**（*基準線は位置レベル＝横 G では実行可能だが、
+**微分レベル** `dδ_req/dt` / `dψ̈` では実行不可能*）を立て、Phase A' で純関数として測る。
+`v_cap` は `κ` だけから解かれ `dκ/ds` を一切拘束していないため、この量は F3 と違い
+`v_cap` と**同語反復にならない**。契約スタブは `TODO.md` `## TASK-2-12`。
+
+---
+
+## TASK-2-11 起票の根拠（Architect 裁定・2026-09-15・Opus 5）
+
+TASK-2-10 の判定（`rho` = `a_lat_sus/max_lat_accel` = 0.92〜0.95・MARGINAL/INCONCLUSIVE）を
+受けた裁定。**エンベロープは 5〜8% 楽観的だが、51/51 スピン・横ズレ 7.36 m の支配要因と
+しては小さすぎる**（5〜8% の速度過大では 7 m のトラッキングラグを説明できない）。
+よって `sim-driver` へ戻る。ただし **9 回目の係数チューニングは禁止**とし、次の 2 条件を課す:
+
+1. **較正の交絡を構造的に閉じる** — `v_cap` に安全率 `A_LAT_SAFETY = 0.95` を掛ける
+   （`sim-line/src/speed.rs::SpeedProfile::generate` のコーナー速度ループ 1 箇所）。
+   実測 `rho` 帯の**上端を機械的に採った値**であり、テストを通すための調整ではない。
+   以後「較正のせいかもしれない」という交絡が消える。**単独 commit にする。**
+2. **反証可能な失敗モード仮説を先に立てる** — 下記 H-2-11。
+
+### 失敗モード仮説 H-2-11（契約本文は `TODO.md`「## TASK-2-11」§1）
+
+> **`delta_hd` のヨーレート減衰項は `r_err = ψ̇ − v·κ_traj(s)` という setpoint の取り方に
+> より、Pure Pursuit が出す「基準線へ収束するための追加曲率」要求を負帰還で打ち消す。
+> 横方向ループの DC 権限は設計値の約 47% に落ちており、`t_ref` がランプ状にスイープする
+> 区間で追従誤差が単調に増大する。**
+
+DC の閉ループを解くと `δ/δ_pp = 1/(1 + K_YAW_DAMP·S·v/(L + K_us·v²))`。
+数値を入れると v = 17 / 27.7 / 48 m/s のいずれでも **0.47**
+（Round 3 Step C が `S·v/(L+K_us v²)` を速度によらず一定にしたため、
+**打ち消し率も一定**）。つまり **`r_err` の定義を変えない限りこの量は動かない** ——
+TASK-2-5 R2-R4 / 2-6 / 2-6′ / 2-8 のすべてがゲイン・目的関数・先読み距離を触ったが、
+`r_err` の定義（= 減衰項の setpoint）だけは一度も触っていない。
+
+この仮説は Round 4 のトレースと定量的に整合する:
+(i) 閾値を跨ぐ破綻点が無く誤差が**単調**（比例追従器のランプ定常誤差の形）、
+(ii) s=3250（`κ_traj≈0`・`dt_ref/ds` が立ち上がる点）から始まる、
+(iii) `dt_ref/ds ≈ 0.13` という突出したランプ率を持つのは K-7 だけ
+（同じ欠陥は T3 にもあるが `dt_ref/ds` が 1 桁以上小さいので表に出ない）。
+
+### 是正（Phase B・1 機構のみ）
+
+減衰項の setpoint を「基準線に留まるためのヨーレート」から「**いま出している操舵が
+要求しているヨーレート**」へ差し替える: `κ_cmd = κ_traj(s_stab) + κ_pp`
+（`κ_pp = 2·sin(alpha)/lookahead_m` は `delta_pp` の既存中間量）、
+`r_err_cmd = ψ̇ − v·κ_cmd`。`delta_hd` の減衰項だけがこれを使い、
+**`delta_cs`（逆操舵）は従来の `r_err_line` のまま**（同時に 2 つ変えると原因を分離できない）。
+新規 state なし・微分なし・乱数なし・`SIM_DT` 固定。
+
+**予言（検証可能）**: DC 権限が 0.47 → ≈1.0 へ戻り、高周波のヨー減衰は維持される。
+実効比例ゲインが約 2.1 倍になるので **K-1（安定余裕ほぼゼロ）の再発リスクは現実的**。
+`t_core_ai_10_full` = 0.000 m がそのゲート。**落ちたら `K_HEADING` を下げて辻褄を
+合わせず、そのまま停止して報告する**（それが 9 回目のチューニングであり禁止事項）。
+
+### ゲートと停止条件
+
+- **G1（無回帰）**: `t_core_ai_10_full` 0.000 m / 全テスト 0 failed / 既存閾値の編集ゼロ
+- **G2（進展・事前登録）**: sweep で **26/51 セル以上が `laps_completed >= 1`**
+  （現状 **0/51**）かつスピン **<= 25 セル**（現状 51）
+- **G3（完全受け入れ）**: 51/51 が 3 周完走・逸脱 0.000 m
+- **G2 未達 = H-2-11 は支配的要因ではない → Round 2 を開かず停止**。
+  次は **K-7 そのものの再スコープ**（ヘアピン幾何・軌道の実行可能性）へ移る。
+  そのための証拠（DC 権限比の前後比較・実行可能性表 `alat_req` vs `alat_cap`・
+  開ループ上界 `κ_need > κ_max` の境界 s）は契約 §8.1 で必ず揃えさせる。
 
 ---
 
@@ -603,7 +690,7 @@ Sonnet からの追加提案はしない（設計判断は Architect の権限�
 |---|---|
 | **何を作っているか** | Realistic Race Spectator Simulator。プレイヤーは運転せず**観戦**する。「実際のモータースポーツ中継に見え、よく見ると各 AI が本当にレースをしている」ことが目標 |
 | **今どこか** | **TASK-2-4 Phase 1 は Opus 監査 APPROVED → commit 済み**（`54e050a` / `.gitignore` は `493cbcc`）。Phase 2 の TASK-2-1 / 2-2 / 2-3 は `4710d63` / `ac80e03` / `1fd08ca`。`sim-line::Trajectory::reference` = 直接帯行列解法 + 箱制約 `white_bounds ± 0.30 m`・純 ∫κ²。本物の out-in-out ライン。K-2 解消（§10）。**本物のラインで clean 0.6 が T3（s≈1561）で完全スピン、かつ `t=0` spawn だと S/F ストレートで 4.6 m レーンチェンジ不能で s≈71 逸脱 → K-1 が確定ハードブロッカー・Phase 2（lateral inner loop 実タイヤ再設計・凍結解除 B）は確定。** ignore 4 本（`t_core_ai_10_full` + `t_core_ai_10_offline_spawn` + 凍結 `t_ai_01`/`t_drv_04`。§10 K-1。Phase 2 で全復活）|
-| **次に何をするか** | **HEAD = `c69747c`（origin 同期済み）。** 作業ツリー = TASK-2-4 Phase 2 Round 3（未 commit）: `controller.rs`（step 0+1 + Step C）/ `planner.rs`（Step A）/ `world_ai.rs`（診断 + `t_core_ai_11` スイープ）/ `driver.rs`（N-1 文言 1 箇所）/ `HANDOFF.md` / `TODO.md` + `ue/Config/DefaultEngine.ini`（racing-14 所有・触らない）。<br>**① step 0+1（`controller.rs` の逆操舵位相進み系）と Step A（`planner.rs` `v_allow`）を path-scoped 2 commit で land**（Architect 裁定 §6・実行は人間 or Architect・`git add -A` 禁止）。commit 1 = `controller.rs` + `world_ai.rs` + `driver.rs`、commit 2 = `planner.rs` + `HANDOFF.md` + `TODO.md`。Step C（`loop_gain_scale`）は commit 1 に同梱してよいが Round 3 の一部として扱う。<br>**② 項目 C を人間へ escalate**（`TASK-2-5`）= 残存 K-7 ヘアピン（40/51 セル・最大 0.14 m・スピンなし）の唯一の根治。`PerformanceEnvelope` に車軸荷重移動を入れて `v_cap` を実車が出せる値へ・`MU_LOAD_DERATE`/`LOAD_RATIO_REF`/`MU_TRACTION` 三重定義解消。`sim-line/src/speed.rs` 凍結解除の人間判断。**`sim-vehicle` 凍結解除は不要**（証拠は `sim-line` を指す）。<br>**③ TASK-05-1（UE5）M3/M4**（racing-14 担当・`c69747c` まで）: `profile_gpu.py` の ok-gate を実フレーム数へ厳格化。合否は `docs/phase-0.5-results.md`。 |
+| **次に何をするか** | ⚠ **最新はこの行ではなく本ファイル冒頭「## TASK-2-11 起票の根拠」と `TODO.md`「## TASK-2-11」。**（2026-09-15）TASK-2-7 は `b13501b` で land 済み・TASK-2-10 は `6d0467a` で完了。次は **TASK-2-11**（Phase 0 = `v_cap` 安全率 0.95 の単独 commit → Phase A = DC 権限の診断 → Phase B = `delta_hd` 減衰項 setpoint の再定義）。以下は履歴として残す。<br>**HEAD = `c69747c`（origin 同期済み）。** 作業ツリー = TASK-2-4 Phase 2 Round 3（未 commit）: `controller.rs`（step 0+1 + Step C）/ `planner.rs`（Step A）/ `world_ai.rs`（診断 + `t_core_ai_11` スイープ）/ `driver.rs`（N-1 文言 1 箇所）/ `HANDOFF.md` / `TODO.md` + `ue/Config/DefaultEngine.ini`（racing-14 所有・触らない）。<br>**① step 0+1（`controller.rs` の逆操舵位相進み系）と Step A（`planner.rs` `v_allow`）を path-scoped 2 commit で land**（Architect 裁定 §6・実行は人間 or Architect・`git add -A` 禁止）。commit 1 = `controller.rs` + `world_ai.rs` + `driver.rs`、commit 2 = `planner.rs` + `HANDOFF.md` + `TODO.md`。Step C（`loop_gain_scale`）は commit 1 に同梱してよいが Round 3 の一部として扱う。<br>**② 項目 C を人間へ escalate**（`TASK-2-5`）= 残存 K-7 ヘアピン（40/51 セル・最大 0.14 m・スピンなし）の唯一の根治。`PerformanceEnvelope` に車軸荷重移動を入れて `v_cap` を実車が出せる値へ・`MU_LOAD_DERATE`/`LOAD_RATIO_REF`/`MU_TRACTION` 三重定義解消。`sim-line/src/speed.rs` 凍結解除の人間判断。**`sim-vehicle` 凍結解除は不要**（証拠は `sim-line` を指す）。<br>**③ TASK-05-1（UE5）M3/M4**（racing-14 担当・`c69747c` まで）: `profile_gpu.py` の ok-gate を実フレーム数へ厳格化。合否は `docs/phase-0.5-results.md`。 |
 | **役割** | Opus 5 = Architect / Reviewer / Quality Gate。Sonnet 5 = Implementation Engineer。重大な技術変更は人間承認が必要 |
 | **健全性確認** | `cargo test --release` → **183 passed（+doctest 1）/ 0 failed / 8 ignored**（K-1 の 4 本 + Phase 2 診断 3 本 + 受け入れスイープ `t_core_ai_11` 1 本）。clippy 0 / fmt clean / no-default-features / wasm32 / wasm-pack OK |
 

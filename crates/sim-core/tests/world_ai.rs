@@ -1099,6 +1099,19 @@ struct DiagLine {
     track_err: f64,
     /// フロント左右のスリップ角 [rad]（`sim_vehicle::WheelState::slip_angle` そのまま）。
     front_slip: (f64, f64),
+    // TASK-2-11 Phase A（H-2-11 判定用。`text` にも同じ値が出るが、集計用に構造化して
+    // 持つ。`dc` のみ A-2 の集計コードが読む — 他は `text` 経由での可読性のために残す）。
+    #[allow(dead_code)]
+    /// `dt_ref/ds`（基準線のランプ率）。
+    dtds: f64,
+    /// `hd_r / d_pp`（減衰成分が Pure Pursuit を何割打ち消しているか）。`|d_pp|<1e-4` は `NaN`。
+    dc: f64,
+    #[allow(dead_code)]
+    /// `v_cap(s)^2 * |kappa_traj(s)|`（計画速度での要求横加速度）。
+    alat_req: f64,
+    #[allow(dead_code)]
+    /// `0.95 * env.max_lat_accel(v_cap(s), bank(s), grip(s), sign(kappa_traj(s)))`。
+    alat_cap: f64,
 }
 
 fn diag_tick_line(
@@ -1107,6 +1120,8 @@ fn diag_tick_line(
     wheelbase: f64,
     max_steer: f64,
     corridor: &sim_line::Corridor,
+    envelope: &sim_line::PerformanceEnvelope,
+    alpha_peak: f64,
 ) -> DiagLine {
     let e = &w.vehicles()[0];
     let (s, t) = (e.coord.s, e.coord.t);
@@ -1187,21 +1202,57 @@ fn diag_tick_line(
         g4[0].grip_usage, g4[1].grip_usage, g4[2].grip_usage, g4[3].grip_usage
     );
 
+    // TASK-2-11 Phase A（H-2-11 判定用の追加列）。
+    // dtds: 基準線のランプ率（K-7 の「out-in-out が s=3250 から先出しで始まる」の直接指標）。
+    const DTDS_H: f64 = 0.5;
+    let dtds = (traj.t_at(s + DTDS_H) - traj.t_at(s - DTDS_H)) / (2.0 * DTDS_H);
+    let r_des = stab.speed * kappa_stab; // desired_yaw_rate（現行 r_err の setpoint）
+    let r_act = stab.yaw_rate;
+    let hd_h = -ctrl_consts::K_HEADING * gain_scale * stab.heading_error; // delta_hd のヘディング成分
+    let hd_r = -ctrl_consts::K_YAW_DAMP * gain_scale * r_err; // delta_hd の減衰成分（主役）
+    let dc = if d_pp.abs() > 1.0e-4 {
+        hd_r / d_pp
+    } else {
+        f64::NAN
+    };
+    let bank_s = track.frame_at(s).banking;
+    let t_traj = traj.t_at(s);
+    let grip_s = track
+        .surface_at(sim_track::TrackCoord::new(s, t_traj))
+        .properties()
+        .grip_multiplier;
+    let sign_s = kappa_traj.signum();
+    let alat_req = v_cap * v_cap * kappa_traj.abs();
+    let alat_cap = 0.95 * envelope.max_lat_accel(v_cap, bank_s, grip_s, sign_s);
+
     let text = format!(
         "{s:7.1} {t:+6.2} terr {track_err:+6.2} out {outside:5.2}  he {:+7.4} beta {:+7.4} yaw {:+7.3}  \
          v {:5.1} vtgt {:5.1} vcap {v_cap:5.1} thr {thr:4.2} brk {brk:4.2}  \
          grips[FL/FR/RL/RR] {grips}  alat_ach {a_lat_ach:5.2} alat_env {a_lat_env:5.2} \
          util_s {util_s:5.3}  ktj {kappa_traj:+8.5}(R{r_tj:6.0}) lka {:4.1}  \
          gain_scale {gain_scale:5.3} r_err {r_err:+7.4}  \
+         dtds {dtds:+6.3} r_des {r_des:+7.4} r_act {r_act:+7.4} hd_h {hd_h:+7.4} hd_r {hd_r:+7.4} \
+         dc {dc:+7.3} alat_req {alat_req:6.2} alat_cap {alat_cap:6.2} af {:+7.4} apk {:+7.4}  \
          d_pp {d_pp:+7.4} d_ff {d_ff:+7.4} d_cs {d_cs:+7.4} d_hd {d_hd:+7.4} SUM {sum:+7.4} \
          out {steer_out:+6.3}",
-        cur.heading_error, cur.sideslip, cur.yaw_rate, cur.speed, plan.v_target, plan.lookahead_m,
+        cur.heading_error,
+        cur.sideslip,
+        cur.yaw_rate,
+        cur.speed,
+        plan.v_target,
+        plan.lookahead_m,
+        0.5 * (g4[0].slip_angle + g4[1].slip_angle),
+        alpha_peak,
     );
     DiagLine {
         text,
         sum,
         track_err,
         front_slip: (g4[0].slip_angle, g4[1].slip_angle),
+        dtds,
+        dc,
+        alat_req,
+        alat_cap,
     }
 }
 
@@ -1209,6 +1260,8 @@ fn diag_tick_line(
 fn diag_corner(label: &str, model: DriverModel, seed: u64, win: (f64, f64), until_s: f64) {
     let p = params();
     let (wheelbase, max_steer) = (p.dimensions.wheelbase, p.steering.max_steer_angle);
+    let alpha_peak = (std::f64::consts::FRAC_PI_2 / p.tyre.cy).tan() / p.tyre.by;
+    let envelope = sim_line::PerformanceEnvelope::from_params(&p);
     let cw = world_with_line();
     let corridor = cw.racing_line().unwrap().corridor();
 
@@ -1235,7 +1288,8 @@ fn diag_corner(label: &str, model: DriverModel, seed: u64, win: (f64, f64), unti
                 .unwrap_or_else(|| ring.front().unwrap());
             eprintln!(
                 "{}",
-                diag_tick_line(&world, stab, wheelbase, max_steer, corridor).text
+                diag_tick_line(&world, stab, wheelbase, max_steer, corridor, &envelope, alpha_peak)
+                    .text
             );
             logged += 1;
         }
@@ -1530,6 +1584,7 @@ fn t_core_ai_diag_round4_steer_authority() {
         p.tyre.by,
         p.tyre.cy
     );
+    let envelope = sim_line::PerformanceEnvelope::from_params(&p);
 
     let cw = world_with_line();
     let corridor = cw.racing_line().unwrap().corridor();
@@ -1564,7 +1619,9 @@ fn t_core_ai_diag_round4_steer_authority() {
             let stab = *ring
                 .get(ring.len().saturating_sub(1 + STAB_DELAY_TICKS))
                 .unwrap_or_else(|| ring.front().unwrap());
-            let line = diag_tick_line(&world, stab, wheelbase, max_steer, corridor);
+            let line = diag_tick_line(
+                &world, stab, wheelbase, max_steer, corridor, &envelope, alpha_peak,
+            );
             eprintln!("{}", line.text);
             slip_rows.push((s, line.front_slip.0, line.front_slip.1));
 
@@ -1627,5 +1684,206 @@ fn t_core_ai_diag_round4_steer_authority() {
                 ""
             }
         );
+    }
+}
+
+// =============================================================================================
+// TASK-2-11 Phase A — H-2-11（横方向インナーループの DC 権限）の判定
+// =============================================================================================
+
+/// A-2: 失敗セル・クリーンセルそれぞれで s∈[3200,3345]（ヘアピン）と s∈[1440,1520]（T3・
+/// 対照区間）を毎 tick 全行出力し、F1/F2 判定に使える `dc` / `v` vs `v_cap` の統計を出す。
+///
+/// 実行: `cargo test -p sim-core --release --test world_ai -- --ignored --nocapture t_core_ai_diag_task211_dc_authority`
+#[test]
+#[ignore = "diagnostic: TASK-2-11 Phase A - H-2-11 (lateral inner-loop DC authority) F1/F2 judgment"]
+fn t_core_ai_diag_task211_dc_authority() {
+    let p = params();
+    let (wheelbase, max_steer) = (p.dimensions.wheelbase, p.steering.max_steer_angle);
+    let envelope = sim_line::PerformanceEnvelope::from_params(&p);
+    let alpha_peak = (std::f64::consts::FRAC_PI_2 / p.tyre.cy).tan() / p.tyre.by;
+
+    let cw = world_with_line();
+    let corridor = cw.racing_line().unwrap().corridor();
+
+    let mut failing = driver_model(0.9);
+    failing.consistency = 0.5;
+    failing.error_rate = 0.0;
+    let clean = driver_model(0.6); // consistency=1.0/error_rate=0.0 はデフォルト（契約どおり）
+
+    for (cell_label, model, seed) in [
+        ("FAILING (0.9/0.5/0.0)", failing, 1u64),
+        ("CLEAN (0.6/1.0/0.0)", clean, 1u64),
+    ] {
+        let mut world = world_with_line();
+        let rng = sim_core::rng::driver_rng(&Rng::from_seed(seed), VehicleId(0));
+        let gt = line_t(&world, GRID_S);
+        world
+            .spawn_with_driver(params(), GRID_S, gt, model, rng)
+            .unwrap();
+
+        let mut ring: std::collections::VecDeque<Truth> = std::collections::VecDeque::new();
+        let mut hairpin_dc: Vec<f64> = Vec::new();
+        let mut hairpin_v_over_cap: Vec<(f64, f64)> = Vec::new(); // (s, v/v_cap)
+        let mut t3_dc: Vec<f64> = Vec::new();
+        let mut hairpin_rows = 0usize;
+        let mut hairpin_opposite = 0usize;
+
+        eprintln!("\n# TASK-2-11 A-2: {cell_label} seed={seed}");
+        eprintln!("## hairpin window s 3200-3345 (sampled rows shown; dc stats over all ticks)");
+        for _ in 0..30000u64 {
+            world.step_sim_tick();
+            ring.push_back(reconstruct_truth(&world));
+            if ring.len() > STAB_DELAY_TICKS + 2 {
+                ring.pop_front();
+            }
+            let s = world.vehicles()[0].coord.s;
+            if world.sim_tick() > WARMUP_TICKS {
+                if (3200.0..=3345.0).contains(&s) {
+                    let stab = *ring
+                        .get(ring.len().saturating_sub(1 + STAB_DELAY_TICKS))
+                        .unwrap_or_else(|| ring.front().unwrap());
+                    let line = diag_tick_line(
+                        &world, stab, wheelbase, max_steer, corridor, &envelope, alpha_peak,
+                    );
+                    if (3240.0..=3300.0).contains(&s) && line.dc.is_finite() {
+                        hairpin_dc.push(line.dc);
+                        hairpin_rows += 1;
+                        if line.dc < 0.0 {
+                            hairpin_opposite += 1;
+                        }
+                    }
+                    let v = world.vehicles()[0].vehicle.state().forward_speed();
+                    let v_cap = world.racing_line().unwrap().speed_profile().v_at(s);
+                    if [3200.0, 3225.0, 3250.0, 3275.0, 3300.0]
+                        .iter()
+                        .any(|&target| (s - target).abs() < 0.3)
+                    {
+                        hairpin_v_over_cap.push((s, v / v_cap.max(1e-6)));
+                        eprintln!("{}", line.text);
+                    }
+                }
+                if (1440.0..=1520.0).contains(&s) {
+                    let stab = *ring
+                        .get(ring.len().saturating_sub(1 + STAB_DELAY_TICKS))
+                        .unwrap_or_else(|| ring.front().unwrap());
+                    let line = diag_tick_line(
+                        &world, stab, wheelbase, max_steer, corridor, &envelope, alpha_peak,
+                    );
+                    if line.dc.is_finite() {
+                        t3_dc.push(line.dc);
+                    }
+                }
+            }
+            if s >= 3350.0 {
+                break;
+            }
+        }
+
+        let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len().max(1) as f64;
+        let hp_mean = mean(&hairpin_dc);
+        let hp_min = hairpin_dc.iter().cloned().fold(f64::INFINITY, f64::min);
+        let hp_max = hairpin_dc.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        let t3_mean = mean(&t3_dc);
+        let opp_frac = if hairpin_rows > 0 {
+            hairpin_opposite as f64 / hairpin_rows as f64
+        } else {
+            f64::NAN
+        };
+
+        eprintln!(
+            "## {cell_label}: dc[s in 3240..3300] mean={hp_mean:+.4} min={hp_min:+.4} max={hp_max:+.4} \
+             n={hairpin_rows}, opposite-sign(dc<0) fraction={opp_frac:.4} (F1 judgment)"
+        );
+        eprintln!(
+            "## {cell_label}: dc[T3, s in 1440..1520] mean={t3_mean:+.4} n={}",
+            t3_dc.len()
+        );
+        eprintln!("## {cell_label}: v/v_cap at s=3200/3225/3250/3275/3300 (F2 judgment):");
+        for (s, ratio) in &hairpin_v_over_cap {
+            eprintln!("##   s={s:.1} v/v_cap={ratio:.4}");
+        }
+    }
+}
+
+/// A-3: 静的（閉ループ非依存）の実行可能性チェック。`alat_req = v_cap^2*|kappa_traj|` が
+/// `alat_cap = 0.95*max_lat_accel(v_cap,bank,grip,sign)` を超える区間を全周で列挙する（F3 判定）。
+///
+/// 実行: `cargo test -p sim-core --release --test world_ai -- --ignored --nocapture t_core_ai_diag_task211_line_admissibility`
+#[test]
+#[ignore = "diagnostic: TASK-2-11 Phase A - H-2-11 F3 static line-admissibility check"]
+fn t_core_ai_diag_task211_line_admissibility() {
+    let p = params();
+    let envelope = sim_line::PerformanceEnvelope::from_params(&p);
+    let cw = world_with_line();
+    let track = cw.track();
+    let line = cw.racing_line().unwrap();
+    let traj = line.trajectory();
+    let sp = line.speed_profile();
+
+    let mut worst_ratio = 0.0f64;
+    let mut worst_s = 0.0f64;
+    let mut exceed_regions: Vec<(f64, f64, f64)> = Vec::new(); // (s_start, s_end, max_ratio)
+    let mut in_region = false;
+    let mut region_start = 0.0f64;
+    let mut region_max = 0.0f64;
+
+    eprintln!("\n# TASK-2-11 A-3: static alat_req vs alat_cap, full lap (0.5 m stride)");
+    eprintln!("\n## detail table s in 3240..3345:");
+    let mut s = 0.0f64;
+    while s < track.length() {
+        let kappa = traj.curvature_at(s);
+        let v_cap = sp.v_at(s);
+        let bank = track.frame_at(s).banking;
+        let t_traj = traj.t_at(s);
+        let grip = track
+            .surface_at(sim_track::TrackCoord::new(s, t_traj))
+            .properties()
+            .grip_multiplier;
+        let sign = kappa.signum();
+        let alat_req = v_cap * v_cap * kappa.abs();
+        let alat_cap = 0.95 * envelope.max_lat_accel(v_cap, bank, grip, sign);
+        let ratio = alat_req / alat_cap.max(1e-6);
+
+        if (3240.0..=3345.0).contains(&s) {
+            eprintln!(
+                "s={s:7.1} v_cap={v_cap:5.1} kappa={kappa:+8.5} alat_req={alat_req:6.2} \
+                 alat_cap={alat_cap:6.2} ratio={ratio:.4}{}",
+                if ratio > 1.0 { "  EXCEEDS" } else { "" }
+            );
+        }
+
+        if ratio > worst_ratio {
+            worst_ratio = ratio;
+            worst_s = s;
+        }
+        if ratio > 1.0 {
+            if !in_region {
+                in_region = true;
+                region_start = s;
+                region_max = ratio;
+            } else {
+                region_max = region_max.max(ratio);
+            }
+        } else if in_region {
+            in_region = false;
+            exceed_regions.push((region_start, s, region_max));
+        }
+        s += 0.5;
+    }
+    if in_region {
+        exceed_regions.push((region_start, track.length(), region_max));
+    }
+
+    eprintln!(
+        "\n## F3 判定: worst alat_req/alat_cap = {worst_ratio:.4} at s={worst_s:.1} \
+         (F3 は ratio > 1.0 で成立 = 計画速度ですら基準線が実行不可能)"
+    );
+    eprintln!(
+        "## exceed regions (alat_req > alat_cap): {} region(s)",
+        exceed_regions.len()
+    );
+    for (s0, s1, r) in &exceed_regions {
+        eprintln!("##   s in [{s0:.1}, {s1:.1}]  max ratio={r:.4}");
     }
 }
