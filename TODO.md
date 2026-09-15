@@ -1066,12 +1066,64 @@ Forward のみ +1。逆走相殺・後方スタート判定は Phase 3 のレー
 > `crates/sim-driver/**`・`crates/sim-line/**`（`trajectory.rs` 含む）とも差分ゼロ。
 > 詳細は「### TASK-2-12 Phase A' 完了報告」と `docs/phase-2-line-differential-admissibility.md`。
 >
-> **⏸ 次のタスクは未起票。Architect 裁定待ち（Phase B' の契約化を含む）。**
-> 契約により Phase B'（`trajectory.rs` の `dκ/ds` クランプ実装）は
-> **Architect が別途契約化するまで Sonnet は着手しない**。`## TASK-2-8`
-> （`sim-driver` 横方向計画レイヤ再設計）は 4 ラウンドの Architect 裁定を経て
-> REJECTED・`sim-driver` は凍結のまま。次は Architect が Phase B' を正式契約化するか、
-> 追加の絞り込み診断（T3 の僅差・`psi_ddot_max` 近似精度など）を指示するかを判断すること。
+> **✅ Architect 監査済み（2026-09-15・TASK-2-12 Phase A' 監査）= APPROVED WITH NOTES
+> （実装は契約どおり）。ただし Phase B'（`dκ/ds` クランプ）は不認可 = REJECTED。
+> 代わりに `## TASK-2-13`（曲率リップルの起源特定）を起票する。**
+>
+> **監査所見 1（合格）**: Do Not Change は完全遵守。commit `1e2482e` の差分は
+> `HANDOFF.md` / `TODO.md` / `crates/sim-core/tests/world_ai.rs` /
+> `docs/phase-2-line-differential-admissibility.md` の 4 本のみ。
+> `sim-driver` / `sim-line` / `sim-vehicle` / `sim-track` / `sim-math` / `assets` 差分ゼロ。
+> 式（`delta_req` / `Izz` / `cg_to_front` / 中心差分）はいずれも契約どおり。
+> `cargo test --release` 0 failed / `fmt --check` clean を Architect 側でも再実行し確認。
+> **`psi_ddot_max` の近似はヨー加速度の上界として妥当**（後軸の復元モーメントを
+> 無視しており、ターンイン瞬間の上界という性格は正しい）。
+>
+> **監査所見 2（重大・ヘッドラインを覆す）**: **0.9865 という数値は「ヘアピンの
+> ターンイン・ランプ率」を測っていない。基準線の曲率配列そのものに乗った
+> 波長 4〜5 m の数値リップルを測っている。**
+> `--nocapture` の生表（Architect が再実行）を見ると、**微分していない** `r_des` が
+> s=3303→3305.5 で 0.28→0.67 に上がり、3307.0 で 0.47 へ**下がり**、3309.5 で 0.77 へ
+> 再び上がり、3311.5 で 0.59 へ再び下がる——**振幅 ±18% の符号交代リップル**である。
+> `delta_req` 自体にも振幅 ≈0.03 rad のサウトゥースが単調上昇に重畳している。
+> 単調なターンインのランプにはこの構造は出ない。
+>
+> **機構**: `Trajectory::solve_and_finish` は曲率を box-QP 解 `t` の**2 階差分**
+> `t_pp=(t[ip]-2t[i]+t[im])/h²` として作り、`curvature_at` はその配列の**線形補間**
+> （`lerp_periodic`）である。`t_at` が Catmull-Rom (C1) なのに曲率だけ別表現・線形補間で、
+> しかも box 制約のアクティブセットで `t` は C2 でない。ゆえに `κ` 配列は
+> ステーション尺度のノイズを構造的に持ち、Sonnet の `dκ/ds`（中心差分 h=0.5 m）は
+> 実質 **QP 解の 3 階差分** = ノイズ増幅の極み。表に現れる「隣接 2 点でほぼ同値→跳ぶ」
+> パターン（例 3310.0/3310.5 = −1.7414/−1.7631、3312.0/3312.5 = +1.0731/+1.1036）は
+> 区分線形補間を 0.5 m で中心差分した階段の指紋そのもの。
+>
+> **帰結**: F1'/F2' の判定自体は契約どおり正しく実行されたが、**観測量の選択が
+> Architect の設計ミス**だった（TASK-2-11 の F3 と同型の失敗——曲率表現が微分に
+> 耐えるかを契約で規定しなかった）。F2' の 91% 僅差を議論する意味も無い
+> （信号がノイズなら対照比も意味を持たない）。**`dκ/ds` を車両の達成可能レートで
+> クランプする Phase B' は、物理量に見せかけた数値ノイズをクランプすることになる。
+> 不認可。**
+>
+> **ただし H-2-12 の方向性は死んでいない——むしろ格上げされた。**
+> リップルは `r_des`（未微分）に出ている以上 `κ` 配列の実在する欠陥であり、
+> `delta_ff` はこれを**そのまま**フィードフォワードに食っている。20 m/s で波長 4 m は
+> **約 5 Hz の外乱注入**。どんな制御則もこれは追従できない——**9 ラウンドの制御
+> チューニングが一度も効かなかったことの、はるかに強い説明**である。
+> 直すべきは「ランプ率の物理クランプ」ではなく**リップルそのものの除去**。
+> その起源（トラック中心線 `kappa_c` 由来か / box-QP のアクティブセット由来か /
+> 2 階差分＋線形補間という表現由来か）を先に確定させる。`## TASK-2-13` を参照。
+>
+> **✅ TASK-2-13 Phase A'' 完了（2026-09-15・Sonnet）。分岐判定不能により Phase B'' 未実施・停止。**
+> 契約の `ripple_count` 指標は、既知の直線区間（`kappa_c≈0`）でも 38% という
+> 高い「リップル」を示し、振幅に依存しないノイズ支配の指標であることが判明した。
+> 機械的な分岐判定は (C1)/(C2)/(C3) いずれにも文字どおりには当てはまらず（境界値・
+> 判定式の前提条件が不成立）、一方で振幅（`rms_d1`）ベースでは `kappa_traj` が
+> ヘアピンで T3 の 7 倍・直線基準の 105 倍という強い信号がある反面、`kappa_c`
+> （中心線曲率）自体もヘアピンで振幅が大きく（`kappa_traj` を上回る）、(C1) を
+> 排除できない示唆もある——この緊張関係を Sonnet は自己判断で解決せず停止した。
+> 詳細は「### TASK-2-13 Phase A'' 完了報告」と `docs/phase-2-curvature-ripple.md`。
+>
+> **⏸ 次のタスクは未起票。Architect 裁定待ち。**
 
 ---
 
@@ -1178,6 +1230,219 @@ Forward のみ +1。逆走相殺・後方スタート判定は Phase 3 のレー
 契約により Architect が別途契約化するまで Sonnet は着手しない。** H-2-12 が
 反証されなかった以上、Architect が Phase B' を正式契約化するか、追加の絞り込み
 診断を指示するかの判断を仰ぐ。
+
+---
+
+## TASK-2-13 — 基準線の曲率リップル除去（実装契約・Architect 起票 2026-09-15）
+
+> **起票**: Architect（Opus 5）。TASK-2-12 Phase A' 監査の裁定に基づく。
+> **性格**: TASK-2-12 Phase B'（`dκ/ds` の物理クランプ）は**不認可**。本契約がそれを置き換える。
+> 本契約は係数チューニングではなく、**1 つの計測で 3 分岐を判別し、当たった分岐の
+> 修正だけを行う**。分岐ごとの修正内容と受け入れ基準を**事前に**確定させてあるので、
+> Sonnet は Phase A'' の結果に応じて**そのまま Phase B'' へ進んでよい**
+> （Architect への往復を 1 回に減らすための意図的な設計。ただし §停止条件は厳守）。
+> **`crates/sim-driver/**` は引き続き凍結**（TASK-2-12 から継続。制御層への着手は禁止）。
+
+### 0. 背景（読み飛ばさないこと）
+
+TASK-2-12 Phase A' の生表（`cargo test --release -p sim-core --test world_ai --
+--ignored --nocapture t_core_ai_diag_task212_line_differential_admissibility`）が唯一の出発点。
+
+**微分していない** `r_des(s) = v_cap(s)·κ_traj(s)` が、ヘアピンで単調でなく振動する:
+
+| s | 3303.0 | 3304.0 | 3305.5 | 3307.0 | 3309.5 | 3311.5 | 3313.0 |
+|---|---|---|---|---|---|---|---|
+| `r_des` | +0.282 | +0.456 | **+0.671** | **+0.470** | **+0.772** | **+0.594** | +0.692 |
+
+振幅 ±18%・波長 4〜5 m の符号交代リップル。`delta_req` にも振幅 ≈0.03 rad の
+サウトゥースが重畳している。**これが実在する欠陥であり、TASK-2-12 の 0.9865 は
+このリップルの 3 階差分を測っていたにすぎない**（詳細は上の Architect 監査所見 2）。
+
+`delta_ff` はこの `κ_traj` をそのままフィードフォワードに使うため、
+20 m/s では **≈5 Hz の外乱がステア指令に注入される**。
+9 ラウンドの制御チューニングが効かなかった説明として、これは H-2-11 / H-2-12 の
+どちらよりも強い。
+
+### 1. 疑われる機構（`crates/sim-line/src/trajectory.rs::solve_and_finish`）
+
+```rust
+let t_pp = (t[ip] - 2.0 * t[i] + t[im]) / (h * h);   // box-QP 解の 2 階差分
+...
+curvature[i] = cross_z / speed2.powf(1.5);
+```
+```rust
+pub fn t_at(&self, s: f64) -> f64      { /* Catmull-Rom (C1) */ }
+pub fn curvature_at(&self, s: f64) -> f64 { self.stations.lerp_periodic(&self.curvature, s) }
+```
+
+3 つの容疑者があり、**対処法が互いに異なる**ので先に判別する:
+
+- **(C1) 中心線由来**: `kappa_c[i] = track.frame_at(s).curvature` 自体がリップルしている。
+  → 欠陥は `sim-track` / トラックアセット側。`sim-line` を直しても消えない。
+- **(C2) QP 解由来**: `t` は滑らかだが box 制約のアクティブセット境界で C2 が切れ、
+  2 階差分がステーション尺度で跳ねている。→ 曲率の**評価方法**を直す。
+- **(C3) 表現由来**: `t_pp` は妥当だが、`curvature_at` の**線形補間**が
+  `t_at` の Catmull-Rom と不整合で、区分線形の折れが微分を汚している。
+  → `curvature_at` の補間を直す。
+
+### 2. Phase A''（診断のみ・プロダクションコード変更ゼロ）
+
+`crates/sim-core/tests/world_ai.rs` に `#[ignore]` 診断
+`t_core_ai_diag_task213_curvature_ripple_origin` を 1 本追加する。
+**閉ループ・Driver は使わない**（純関数の静的診断）。
+
+s∈[3240,3345] と対照 T3 s∈[1440,1520] について、**ステーション点そのもの**
+（補間を挟まない `i` 番目）で次を出力する。ステーション刻み `step` と
+ステーション数 `count` も必ずログに出すこと:
+
+1. `kappa_c[i] = track.frame_at(stations.s_of(i)).curvature` — **(C1) の検証**
+2. `t[i]`（`Trajectory` の横位置。公開 API が無ければ `t_at(stations.s_of(i))` で代用可）
+3. `kappa_traj[i] = traj.curvature_at(stations.s_of(i))`（ステーション点なので補間は恒等）
+4. 各系列の**2 階差分の符号交代回数**を区間内で数える
+   （`ripple_count = #{i : sign(x[i+1]-x[i]) != sign(x[i]-x[i-1])}`）と、
+   隣接差分の RMS `rms_d1`。`kappa_c` と `kappa_traj` の両方について出す。
+5. 区間内で box 制約がアクティブな（`t[i]` が `bounds[i]` の端から 1e-6 以内）
+   ステーションの一覧。公開 API で取れないなら
+   `Corridor::white_bounds(s)` と `Trajectory::REF_MARGIN_M` から再構成してよい
+   （`sim-line` は**読むだけ**。1 行も変えない）。
+
+### 3. 事前登録の分岐判定（Phase A'' の出口）
+
+ヘアピン区間の `ripple_count` を対照 T3 の同量と比較して判定する:
+
+- **(C1) 成立**: `kappa_c` の `ripple_count` がヘアピンで T3 の 2 倍以上、
+  かつ `kappa_traj` の `ripple_count` が `kappa_c` のそれと ±20% 以内
+  （= リップルは中心線から素通ししている）。
+  → **Phase B'' を実施せず停止・報告**。欠陥は `sim-track` / アセット側であり、
+  `sim-line` の修正は的外れ。Architect が別途裁定する。
+- **(C2) 成立**: `kappa_c` は滑らか（ヘアピンの `ripple_count` が T3 の 2 倍未満）だが
+  `kappa_traj` はリップルし、**かつ**リップルのピーク位置が §2.5 のアクティブ制約
+  ステーションと 1 ステーション以内で一致する点が過半数。→ **Phase B''-(C2) へ進む**。
+- **(C3) 成立**: `kappa_c` は滑らかで `kappa_traj` はリップルするが、アクティブ制約との
+  位置相関が過半数に満たない。→ **Phase B''-(C3) へ進む**。
+
+いずれにも当たらない（`kappa_traj` の `ripple_count` がヘアピンで T3 と同程度）場合は
+**リップルの存在自体が否定された**ことになる。**停止して報告する**
+（その場合 §0 の Architect 所見が誤りであり、K-7 の再スコープをやり直す）。
+
+### 4. Phase B''（該当分岐のみ・事前認可済み）
+
+**共通の絶対条件**: 修正は `s` 非依存の一般則であること。
+`if s > 3200` / ヘアピン座標のハードコード / K-7 専用の特別扱いは**禁止**（`CLAUDE.md` §15）。
+曲率の**符号規約は変更しない**（左カーブが正）。
+
+- **Phase B''-(C2)**: `solve_and_finish` の曲率評価を、box-QP 解の生の 2 階差分から
+  **`t_at` が実際に表す曲線の曲率**へ揃える。すなわち `t_p` / `t_pp` を
+  Catmull-Rom 補間の解析的 1 階・2 階微分としてステーション点で評価する
+  （`t_at` と同じ基底を使う——現在は「補間は Catmull-Rom、微分は素の差分」で
+  不整合であり、これがアクティブ制約の折れを増幅している）。
+  `cross_z / speed2^1.5` の合成式は**そのまま**。
+- **Phase B''-(C3)**: `curvature_at` の `lerp_periodic` を、`t_at` と同じ
+  一様 Catmull-Rom 補間へ差し替える（`catmull_rom` は既存・再実装しない）。
+  `curvature` 配列の作り方は**変えない**。
+- どちらの場合も `SpeedProfile` は `κ_traj` を入力に取るので `v_cap` が動く。
+  これは**想定内の副作用**であり、`v_cap` を補正する追加項を入れてはならない。
+
+### 5. Allowed Files
+
+- Phase A'': `crates/sim-core/tests/world_ai.rs`（`#[ignore]` 診断 1 本追加）/
+  `docs/phase-2-curvature-ripple.md`（新規）/ `TODO.md` / `HANDOFF.md`
+- Phase B'': 上記に加えて **`crates/sim-line/src/trajectory.rs` のみ**
+  （当たった分岐の該当関数のみ。`solve_and_finish` の曲率評価ループ **または**
+  `curvature_at` の本体。両方を同時に変えてはならない）
+
+### 6. Do Not Change
+
+- **`crates/sim-driver/**` は凍結**（TASK-2-12 から継続。読むだけ・1 行も変えない）
+- `crates/sim-vehicle/**` / `crates/sim-track/**` / `crates/sim-math/**` / `assets/**` 凍結
+  （(C1) が当たっても本契約では直さない——停止して報告する）
+- `crates/sim-line/src/speed.rs` / `corridor.rs` / `lib.rs` は変更禁止
+- `Trajectory::reference` が解く**系そのもの**（`assemble_reference_system` の
+  `d0/d1/d2/rhs/bounds`）と `solve_box_qp` は変更禁止。
+  本契約が触ってよいのは**解いた後の曲率の評価と補間だけ**である
+- 既存テストの閾値・帯・`#[ignore]` 属性を触らない
+- `Trajectory::REF_MARGIN_M` / `DEFAULT_STEP_M` / `DEFAULT_SAFETY_M` を触らない
+
+### 7. Required Tests
+
+- Phase A'': 新規 `#[ignore]` 診断 1 本（上記 §2）+ `docs/phase-2-curvature-ripple.md`
+- Phase B''（実施した場合）: `crates/sim-line/tests/line.rs` に**非** `#[ignore]` の
+  回帰テストを 1 本追加する（`t_line_curvature_is_ripple_free` 等）:
+  - 全周のステーション点で `kappa_traj` の `ripple_count / count < 0.15`
+    （= 曲率が station 尺度で符号交代し続けない。閾値は A'' で測った T3 の実測値を
+    上回らない範囲で設定し、**設定根拠を doc に書く**）
+  - 既存の KKT 残差テスト（T-LINE-12）と曲率の符号規約テストが**引き続き通る**こと
+
+### 8. Acceptance Criteria（Phase B'' を実施した場合のゲート）
+
+- **G1（必達・リップル除去）**: ヘアピン区間 s∈[3240,3345] の `kappa_traj` の
+  `ripple_count` が Phase A'' 実測値の **50% 以下**へ低下すること。
+- **G2（必達・非回帰）**: `cargo test --release` が **0 failed**。
+  特に `t_core_ai_10_full` が**ベースラインを維持**すること
+  （最大横方向誤差が悪化しない。悪化したら G2 不合格）。
+- **G3（本命・報告のみ / 不達でも REJECT にはしない）**:
+  `t_core_ai_11_robustness_sweep` の完走セル数。現状 **0/51**。
+  改善したセル数を**正直に報告する**こと。
+  **0/51 のままでもリップル除去自体は正しい修正であり、隠したり閾値を緩めたりしない。**
+- `cargo clippy --workspace --all-targets --release -- -D warnings` = 0、
+  `cargo fmt --check` clean。
+
+### 9. 停止条件（厳守）
+
+- §3 で **(C1) が成立**、または**リップルの存在自体が否定**された場合 →
+  **Phase B'' を実施せず停止して報告する。**
+- Phase B'' で **G1 は達成したが G2 が不合格**（既存テストが落ちる／
+  `t_core_ai_10_full` が悪化）の場合 → **その場で変更を revert し、停止して報告する。**
+  閾値やベースラインを動かして通してはならない。
+- **Round 2 は無い。** 当たった分岐の修正を 1 回行って G1/G2 を判定したら終了する。
+  効かなかった場合に別の補間・別の平滑化を試すのは**本契約の範囲外**であり、
+  Architect の再裁定を要する。
+- `sim-driver` に手を出したくなったら、それは停止条件である。
+
+---
+
+### TASK-2-13 Phase A'' 完了報告（2026-09-15・Sonnet・**分岐判定不能により Phase B'' 未実施・停止**）
+
+**Phase A''（`crates/sim-core/tests/world_ai.rs` + `docs/phase-2-curvature-ripple.md`）**:
+新規診断 1 本（`t_core_ai_diag_task213_curvature_ripple_origin`）。
+`crates/sim-driver/**` / `crates/sim-line/**`（`trajectory.rs` 含む）とも**差分ゼロ**。
+
+**実測（詳細は `docs/phase-2-curvature-ripple.md`）**:
+
+| 窓 | `kappa_c` ripple_count | `kappa_c` rms_d1 | `kappa_traj` ripple_count | `kappa_traj` rms_d1 |
+|---|---|---|---|---|
+| ヘアピン s∈[3240,3345]（52 station） | 32（62%） | 0.007676 | 13（25%） | 0.005883 |
+| T3 s∈[1440,1520]（対照・40 station） | 16（40%） | 0.002516 | 11（27.5%） | 0.000833 |
+| 直線 s∈[40,130]（追加基準・45 station） | 17（38%） | 0.000023 | 6（13%） | 0.000056 |
+
+**契約の分岐式（§3）を機械的に適用した結果**: (C1) 不成立（`kappa_c` の 2 倍条件は
+ちょうど境界で成立するが `kappa_traj` との ±20% 条件で否定）。`kappa_c smooth` 判定も
+偽（`32<32*1` は境界で不成立）——**(C2)/(C3) いずれの分岐条件（両方とも
+`kappa_c smooth` が前提）にも文字どおりには入らない。**
+
+**契約外の追加健全性チェック（Sonnet の裁量）**: 既知の直線区間（`kappa_c≈0`）を
+測定したところ、`ripple_count`（2 階差分の符号交代回数）が**38%**という高い値を
+示した。これは `ripple_count` が振幅に依存しないノイズ支配の指標であることを
+直接示す証拠であり、契約の分岐判定式がこの指標にそのまま依存している以上、
+**機械的な判定結果を鵜呑みにできない。**
+
+振幅（`rms_d1`）ベースで見ると: `kappa_traj` のヘアピン振幅は T3 の 7 倍・直線基準の
+105 倍——ヘアピンに真の振幅リップルがあることは支持される。しかし
+**`kappa_c`（中心線曲率そのもの）の振幅もヘアピンで T3 の 3 倍あり、
+ヘアピン窓では `kappa_c` の振幅（0.007676）が `kappa_traj` の振幅（0.005883）を
+上回る**——(C1)（中心線由来）の可能性を排除できない、契約の判定式とは異なる示唆。
+
+**Sonnet はこの緊張関係（機械的判定式 = (C1)/(C2)/(C3) いずれも不成立、
+振幅データ = (C1) 寄りの示唆を含む）を自己判断で解決せず、Phase B'' へ進まなかった。**
+契約 §9「いずれにも当たらない場合は停止して報告する」に該当すると解釈した。
+
+**検証**: `cargo test --release` 全体 0 failed（新規 `#[ignore]` は本診断 1 本のみ）。
+`cargo clippy --workspace --all-targets --release -- -D warnings` 0。`cargo fmt --check` clean。
+
+**次**: Architect の判断待ち。判断材料は `docs/phase-2-curvature-ripple.md`
+「次アクション」節の 3 点（ripple_count のノイズ支配性／kappa_traj 振幅が
+ヘアピンで突出／kappa_c 自体も振幅が大きく (C1) を排除できない／
+アクティブ制約との位置相関は低い）。
 
 ---
 
@@ -7942,3 +8207,76 @@ Design Concerns Found:
 ```
 
 **git commit はしないこと。** 作業ツリーに残し、Opus 5 のレビューを受けること。
+
+---
+
+## TASK-2-13 Architect 裁定（2026-09-15・Opus 5）— **APPROVED / リップル仮説は棄却 / 人間へエスカレーション**
+
+### 判定: Phase A'' は **APPROVED**（注記付き）
+
+- Do Not Change 完全遵守。`crates/sim-driver/**` / `crates/sim-line/**`（`trajectory.rs` 含む）/
+  `sim-vehicle` / `sim-track` / `sim-math` / `assets` すべて**差分ゼロ**を Architect が確認。
+- 診断実装は契約 §2 に忠実。`station_grid` は `Stations::new` の逐語再現として**正しい**
+  （`crates/sim-line/src/lib.rs:45-54` と照合済み）。`ripple_count` / `rms_d1` /
+  アクティブ制約再構成（`white_bounds` + `REF_MARGIN_M`）いずれも仕様どおり。
+- Architect が独立に再実行し、doc の全数値が一致することを確認した。
+- `cargo test --release` 0 failed / `clippy -D warnings` 0 / `fmt --check` clean を再確認。
+- **分岐を選ばず停止したのは正しい。** 契約 §3 の判定式に欠陥があった以上、
+  機械的に当てはめて進むほうが誤りだった。
+
+### 注記 1: 判定式の欠陥は **Architect の設計ミス**（3 件目）
+
+`ripple_count`（生の 2 階差分符号交代）は**振幅非依存のノイズ支配指標**であり、
+直線窓で 38% のノイズ床を示す。Sonnet が契約外の裁量で直線基準窓を追加したことが
+この欠陥を暴いた。**これは減点ではなく加点である。**
+TASK-2-11 の F3、TASK-2-12 の観測量選択に続く 3 件目の Architect 側診断設計ミス。
+
+### 注記 2: Architect 追補計測により分岐は決着した — **リップルは存在しない**
+
+スケール不変指標（`tv_ratio = Σ|Δκ| / (max−min)`、`gated_rc(5%)`）で再計測した
+（`world_ai.rs` の同じ診断に Architect が `tv_stats` / `ripple_count_gated` を追補）。
+`tv_ratio` は単調ランプ = 1.0、1 山 1 谷（進入→頂点→脱出）= 2.0 であり、
+スケール不変なのでノイズ床を持たない。
+
+| 窓 | `kappa_c` tv_ratio | `kappa_traj` tv_ratio | `kappa_traj` gated_rc |
+|---|---|---|---|
+| ヘアピン | **2.00** | 2.46 | **6** |
+| T3（対照） | 2.05 | 2.28 | **6** |
+| 直線（基準） | 10.51（swing≈0・純ノイズ） | **1.07** | **0** |
+
+- ヘアピンの `kappa_c` は **tv_ratio = 2.00**＝進入→頂点→脱出の**教科書的単峰形**。
+  中心線は滑らかである。**(C1) 明確に棄却。**
+- 直線の `kappa_traj` は tv_ratio=1.07 / gated_rc=0＝**完全に滑らか**。
+- ヘアピンと T3 の `kappa_traj` は `gated_rc` が **6 対 6 で完全一致**。
+  **ヘアピン固有のリップルは存在しない。**
+
+→ 契約 §3 末尾の事前登録停止条件「リップルの存在自体が否定された」が**発火する**。
+**Phase B'' は (C2)/(C3) とも不認可。`trajectory.rs` は 1 行も変えない。**
+
+### 注記 3: Sonnet の `rms_d1` 観察の正しい解釈
+
+ヘアピンで `kappa_c` の rms_d1（0.007676）が `kappa_traj`（0.005883）を上回るのは
+**(C1) の証拠ではない**。swing が 0.0731 vs 0.0554 と大きいだけであり、
+**レーシングラインがピーク曲率を 24% 下げている**という、
+ライン生成が正しく働いている証拠である。
+`rms_d1` はランプの傾きとリップルを分離できない。Sonnet が断定せず上げたのは適切。
+
+### 残る技術的負債（緊急度・低 / 今は直さない）
+
+`curvature_at` の `lerp_periodic` と `t_at` の Catmull-Rom は表現が不整合である。
+実在するが、ステーション点での曲率が滑らかである以上 K-7 の説明にはならない。
+将来 `sim-line` に触る機会があれば併せて直す。**単独でタスク化しない。**
+
+### K-7 について判明したこと
+
+ヘアピンの中心線曲率ピークは **κ ≈ 0.0731 1/m（R ≈ 13.7 m）**、
+レーシングラインでも **κ ≈ 0.0554 1/m（R ≈ 18.0 m）**。
+**基準線側にはもう欠陥は無い。**
+
+### 次の意思決定は人間に委ねる（`CLAUDE.md` §16）
+
+K-7 のメカニズム追跡は **TASK-2-11 / 2-12 / 2-13 で 3 連続空振り**であり、
+うち 3 回とも `sim-driver` を凍結したまま `sim-line` 側を調べた。
+基準線側に欠陥が無いことは今回確定した。**どこを次に開けるかはスコープ判断であり、
+通常のエンジニアリング判断では決められない。** HANDOFF.md 冒頭の
+「Architect からの申し送り（人間の判断を要する）」を参照。

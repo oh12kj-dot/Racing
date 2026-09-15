@@ -2133,3 +2133,252 @@ fn t_core_ai_diag_task212_line_differential_admissibility() {
         0.5 * worst_dr_over_psi,
     );
 }
+
+// =============================================================================================
+// TASK-2-13 Phase A'' — 基準線の曲率リップルの起源判別（(C1)/(C2)/(C3) の 3 分岐）
+//
+// `crates/sim-driver/**` は凍結（読むだけ）。`crates/sim-line/**` も Phase A'' では読むだけ
+// （1 行も変えない）。純関数の静的診断であり、閉ループ・Driver は一切使用しない。
+// `Stations` は sim-line 内部限定（非公開）のため、公開ドキュメント済みの構築式
+// （`count = ceil(length/step_m).max(4)`・`step = length/count`）をここで再現する
+// （`crates/sim-line/src/lib.rs::Stations::new` の逐語コピー・sim-line は変更していない）。
+// =============================================================================================
+
+/// `Stations::new` の再現（`step_m` 固定・`RacingLine::DEFAULT_STEP_M` と同じ値を使う）。
+fn station_grid(track_len: f64, step_m: f64) -> (usize, f64) {
+    let count = (track_len / step_m).ceil().max(4.0) as usize;
+    let step = track_len / count as f64;
+    (count, step)
+}
+
+/// 区間 `[s0, s1]` に入るステーション index の一覧（昇順・両端含む）。
+fn stations_in(count: usize, step: f64, s0: f64, s1: f64) -> Vec<usize> {
+    (0..count)
+        .filter(|&i| {
+            let s = i as f64 * step;
+            (s0..=s1).contains(&s)
+        })
+        .collect()
+}
+
+/// 2 階差分の符号交代回数（`x` は昇順ステーションで取った値列）。
+fn ripple_count(x: &[f64]) -> usize {
+    if x.len() < 3 {
+        return 0;
+    }
+    let mut n = 0usize;
+    for i in 1..x.len() - 1 {
+        let d1 = x[i] - x[i - 1];
+        let d2 = x[i + 1] - x[i];
+        if d1 != 0.0 && d2 != 0.0 && d1.signum() != d2.signum() {
+            n += 1;
+        }
+    }
+    n
+}
+
+/// 全変動 `Σ|Δx|`・正味振れ幅 `max-min`・その比。
+///
+/// `tv_ratio = TV / (max-min)` は**スケール不変**であり、単調なランプなら 1.0、
+/// 符号交代リップルが乗るほど大きくなる。浮動小数点ノイズは TV への寄与が
+/// ノイズ振幅に比例するため、真の振幅が大きい窓では希釈される
+/// （`ripple_count` の符号交代カウントが持つノイズ支配の欠陥を持たない）。
+fn tv_stats(x: &[f64]) -> (f64, f64, f64) {
+    if x.len() < 2 {
+        return (0.0, 0.0, 0.0);
+    }
+    let tv: f64 = x.windows(2).map(|w| (w[1] - w[0]).abs()).sum();
+    let mx = x.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    let mn = x.iter().cloned().fold(f64::INFINITY, f64::min);
+    let swing = mx - mn;
+    let ratio = if swing > 0.0 { tv / swing } else { 0.0 };
+    (tv, swing, ratio)
+}
+
+/// 振幅ゲート付きの符号交代回数。両隣の差分がともに
+/// `gate_frac * (max-min)` を超える場合のみリップルとして数える。
+/// これにより「値がほぼゼロの周りで丸め誤差が符号を反転させる」偽陽性を排除する。
+fn ripple_count_gated(x: &[f64], gate_frac: f64) -> usize {
+    if x.len() < 3 {
+        return 0;
+    }
+    let (_, swing, _) = tv_stats(x);
+    let gate = gate_frac * swing;
+    let mut n = 0usize;
+    for i in 1..x.len() - 1 {
+        let d1 = x[i] - x[i - 1];
+        let d2 = x[i + 1] - x[i];
+        if d1.abs() > gate && d2.abs() > gate && d1.signum() != d2.signum() {
+            n += 1;
+        }
+    }
+    n
+}
+
+/// 隣接差分の RMS。
+fn rms_d1(x: &[f64]) -> f64 {
+    if x.len() < 2 {
+        return 0.0;
+    }
+    let sum_sq: f64 = x.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum();
+    (sum_sq / (x.len() - 1) as f64).sqrt()
+}
+
+/// A-2'': 曲率リップルの起源を (C1)/(C2)/(C3) の 3 分岐で判別する。
+///
+/// 実行: `cargo test -p sim-core --release --test world_ai -- --ignored --nocapture t_core_ai_diag_task213_curvature_ripple_origin`
+#[test]
+#[ignore = "diagnostic: TASK-2-13 Phase A'' - curvature ripple origin (C1)/(C2)/(C3) branch judgment"]
+fn t_core_ai_diag_task213_curvature_ripple_origin() {
+    const STEP_M: f64 = 2.0; // RacingLine::DEFAULT_STEP_M と同じ値。
+    const REF_MARGIN_M: f64 = 0.30; // Trajectory::REF_MARGIN_M と同じ値（公開定数をそのまま使う）。
+    const ACTIVE_TOL_M: f64 = 1.0e-6;
+
+    let p = params();
+    let cw = world_with_line();
+    let track = cw.track();
+    let line = cw.racing_line().unwrap();
+    let traj = line.trajectory();
+    let corridor = line.corridor();
+    let _ = &p;
+
+    assert_eq!(
+        sim_line::Trajectory::REF_MARGIN_M,
+        REF_MARGIN_M,
+        "REF_MARGIN_M drifted"
+    );
+
+    let (count, step) = station_grid(track.length(), STEP_M);
+    eprintln!("\n# TASK-2-13 A-2'': step={step:.4} m, count={count}");
+
+    let report_window = |label: &str, s0: f64, s1: f64| -> (usize, usize, f64, f64) {
+        let idxs = stations_in(count, step, s0, s1);
+        let kappa_c: Vec<f64> = idxs
+            .iter()
+            .map(|&i| track.frame_at(i as f64 * step).curvature)
+            .collect();
+        let kappa_traj: Vec<f64> = idxs
+            .iter()
+            .map(|&i| traj.curvature_at(i as f64 * step))
+            .collect();
+        let t_vals: Vec<f64> = idxs.iter().map(|&i| traj.t_at(i as f64 * step)).collect();
+
+        let rc_c = ripple_count(&kappa_c);
+        let rc_traj = ripple_count(&kappa_traj);
+        let rms_c = rms_d1(&kappa_c);
+        let rms_traj = rms_d1(&kappa_traj);
+
+        eprintln!(
+            "## {label} (s in [{s0:.0},{s1:.0}], {} stations): kappa_c ripple_count={rc_c} rms_d1={rms_c:.6}, \
+             kappa_traj ripple_count={rc_traj} rms_d1={rms_traj:.6}",
+            idxs.len()
+        );
+
+        // --- Architect 追補（2026-09-15・Opus 5）: スケール不変の判別指標 ---
+        // `ripple_count`（生の符号交代）は直線窓で 38% という振幅非依存のノイズ床を持つ
+        // ことが判明したため、全変動比とゲート付き符号交代を併記する。
+        let (tv_c, sw_c, tvr_c) = tv_stats(&kappa_c);
+        let (tv_t, sw_t, tvr_t) = tv_stats(&kappa_traj);
+        eprintln!(
+            "##   [TV] {label}: kappa_c   TV={tv_c:.6} swing={sw_c:.6} tv_ratio={tvr_c:.2} \
+             gated_rc(5%)={}",
+            ripple_count_gated(&kappa_c, 0.05)
+        );
+        eprintln!(
+            "##   [TV] {label}: kappa_traj TV={tv_t:.6} swing={sw_t:.6} tv_ratio={tvr_t:.2} \
+             gated_rc(5%)={}",
+            ripple_count_gated(&kappa_traj, 0.05)
+        );
+
+        // アクティブ制約ステーション一覧（§2.5）。
+        let mut active_positions: Vec<f64> = Vec::new();
+        for (k, &i) in idxs.iter().enumerate() {
+            let s = i as f64 * step;
+            let (r, l) = corridor.white_bounds(s);
+            let (lo, hi) = (r + REF_MARGIN_M, l - REF_MARGIN_M);
+            let tv = t_vals[k];
+            if (tv - lo).abs() < ACTIVE_TOL_M || (tv - hi).abs() < ACTIVE_TOL_M {
+                active_positions.push(s);
+            }
+        }
+        eprintln!(
+            "## {label}: {} active-constraint stations: {:?}",
+            active_positions.len(),
+            active_positions
+                .iter()
+                .map(|s| format!("{s:.1}"))
+                .collect::<Vec<_>>()
+        );
+
+        // リップルのピーク位置（|kappa_traj の 2 階差分| が局所最大の station）と
+        // アクティブ制約ステーションとの 1 ステーション以内の一致率。
+        let mut peak_positions: Vec<f64> = Vec::new();
+        for i in 1..kappa_traj.len().saturating_sub(1) {
+            let d2 = (kappa_traj[i + 1] - kappa_traj[i]) - (kappa_traj[i] - kappa_traj[i - 1]);
+            let d2_prev = if i >= 2 {
+                (kappa_traj[i] - kappa_traj[i - 1]) - (kappa_traj[i - 1] - kappa_traj[i - 2])
+            } else {
+                0.0
+            };
+            let d2_next = if i + 2 < kappa_traj.len() {
+                (kappa_traj[i + 2] - kappa_traj[i + 1]) - (kappa_traj[i + 1] - kappa_traj[i])
+            } else {
+                0.0
+            };
+            if d2.abs() >= d2_prev.abs() && d2.abs() >= d2_next.abs() && d2.abs() > 1e-8 {
+                peak_positions.push(idxs[i] as f64 * step);
+            }
+        }
+        let matches = peak_positions
+            .iter()
+            .filter(|&&pp| {
+                active_positions
+                    .iter()
+                    .any(|&ap| (pp - ap).abs() <= step + 1e-6)
+            })
+            .count();
+        let match_frac = if peak_positions.is_empty() {
+            0.0
+        } else {
+            matches as f64 / peak_positions.len() as f64
+        };
+        eprintln!(
+            "## {label}: {} ripple-peak stations, {matches} within 1 station of an active constraint \
+             (match_frac={match_frac:.3})",
+            peak_positions.len()
+        );
+
+        (rc_c, rc_traj, rms_c, rms_traj)
+    };
+
+    let (hp_rc_c, hp_rc_traj, _, _) = report_window("hairpin", 3240.0, 3345.0);
+    let (t3_rc_c, t3_rc_traj, _, _) = report_window("T3", 1440.0, 1520.0);
+    // 追加の健全性チェック（契約外・Sonnet の裁量による補助データ）: 既知の直線区間
+    // （S/F ストレート、kappa_c≈0）での ripple_count を基準として見る。ripple_count
+    // メトリクス自体が既知に滑らかな区間でどれだけの「ノイズ床」を持つかを把握しないと、
+    // ヘアピン/T3 の数値を「異常」と判定してよいか判断できないため。
+    let (straight_rc_c, straight_rc_traj, _, _) = report_window("straight (baseline)", 40.0, 130.0);
+
+    eprintln!(
+        "\n## summary: hairpin kappa_c ripple_count={hp_rc_c} (T3={t3_rc_c}, straight={straight_rc_c}), \
+         hairpin kappa_traj ripple_count={hp_rc_traj} (T3={t3_rc_traj}, straight={straight_rc_traj})"
+    );
+
+    // 事前登録の分岐判定（契約 §3）。
+    let c1 = hp_rc_c >= 2 * t3_rc_c.max(1)
+        && (hp_rc_traj as f64 - hp_rc_c as f64).abs() <= 0.20 * hp_rc_c.max(1) as f64;
+    eprintln!(
+        "\n## (C1) 判定: kappa_c ripple_count が T3 の 2 倍以上 かつ kappa_traj と ±20% 以内 \
+         → {}",
+        if c1 { "(C1) 成立" } else { "(C1) 不成立" }
+    );
+    let kappa_c_smooth = hp_rc_c < 2 * t3_rc_c.max(1);
+    let kappa_traj_rippled = hp_rc_traj >= 2 * t3_rc_traj.max(1);
+    eprintln!(
+        "## kappa_c smooth (hairpin < T3*2) = {kappa_c_smooth}, \
+         kappa_traj rippled (hairpin >= T3*2) = {kappa_traj_rippled}"
+    );
+    eprintln!(
+        "## (C2)/(C3) の判別は上の match_frac（過半 = 0.5 以上か）を hairpin 窓の出力から読むこと。"
+    );
+}
