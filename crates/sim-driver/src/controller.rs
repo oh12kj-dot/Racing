@@ -17,7 +17,7 @@ use crate::SIM_DT;
 use sim_line::{PerformanceEnvelope, Trajectory};
 use sim_math::{approach_exponential, clamp, lerp, move_towards, saturate, smoothstep, Rng, Vec3};
 use sim_track::Track;
-use sim_vehicle::{ControlInput, VehicleParams};
+use sim_vehicle::{ControlInput, VehicleParams, AIR_DENSITY};
 
 /// 逆操舵が立ち上がる車体スリップ角の基準 [rad]。`cornering_skill` でスケールする。
 const BETA_LIMIT_RAD: f64 = 0.12;
@@ -377,9 +377,7 @@ impl Controller {
         brake_raw = brake_raw.min(self.tyre_brake_pedal_cap(stabilise.speed, kappa_traj));
 
         // トレイルブレーキング（§6）。下手なドライバーは進入で残せない。
-        let trail = lerp(1.0, TRAIL_MIN, saturate(kappa_traj.abs() / KAPPA_TRAIL));
-        let reduction = (1.0 - trail) * lerp(1.0, 0.6, self.braking_skill);
-        brake_raw *= 1.0 - reduction;
+        brake_raw *= trail_brake_factor(kappa_traj, self.braking_skill);
         brake_raw = saturate(brake_raw + state.mistake_brake_bias);
 
         // スライド中のスロットル絞り。
@@ -498,4 +496,40 @@ impl Controller {
         }
         self.gear_dwell = self.gear_dwell.saturating_add(1);
     }
+}
+
+/// トレイルブレーキングによるブレーキ権限の残存割合。
+///
+/// TASK-2-32（Architect 承認 2026-09-18）: [`Controller::update`] の
+/// トレイルブレーキング乗数（旧・インライン計算）と `planner.rs` が使う
+/// [`deliverable_brake_decel`] が同一式を共有するための抽出。式そのものは
+/// 変えていない（`Controller::update` の出力はビット不変）。
+pub(crate) fn trail_brake_factor(kappa_traj: f64, braking_skill: f64) -> f64 {
+    let trail = lerp(1.0, TRAIL_MIN, saturate(kappa_traj.abs() / KAPPA_TRAIL));
+    let reduction = (1.0 - trail) * lerp(1.0, 0.6, braking_skill);
+    1.0 - reduction
+}
+
+/// ドライバーが実際に引き渡せる制動減速度 [m/s²]。
+///
+/// TASK-2-32（Architect 承認 2026-09-18）: `planner.rs::plan_brake_decel`（TASK-2-31
+/// 監査が発見した自己整合性欠陥の当事者）が、[`Controller::tyre_brake_pedal_cap`] の
+/// `A_BRAKE_UTIL` キャップと [`trail_brake_factor`] のトレイル derate を**知らずに**
+/// タイヤ縦限界の満額でブレーキングポイントを計算していた。Planner はこの関数を
+/// 呼ぶことで、Controller が構造的に出せる量と整合したブレーキングポイントを計算する。
+/// `speed.rs::brake_decel` と同型に drag をペダルとは独立に加える。
+pub(crate) fn deliverable_brake_decel(
+    env: &PerformanceEnvelope,
+    v: f64,
+    kappa_traj: f64,
+    braking_skill: f64,
+) -> f64 {
+    let v = v.max(0.0);
+    let a_lat = v * v * kappa_traj.abs();
+    let a_tyre = env
+        .tyre_brake_decel(v, 0.0, 1.0, a_lat)
+        .min(env.max_brake_decel);
+    let drag = 0.5 * AIR_DENSITY * v * v * env.cd_a;
+    A_BRAKE_UTIL * a_tyre * trail_brake_factor(kappa_traj, braking_skill.clamp(0.0, 1.0))
+        + drag / env.mass_kg
 }

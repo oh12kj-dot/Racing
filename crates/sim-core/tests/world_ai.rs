@@ -4253,3 +4253,1113 @@ fn t_core_ai_diag_task227_curvature_authority() {
         }
     );
 }
+
+// =============================================================================================
+// TASK-2-28 — Phase 2 受け入れゲートの台帳復元 + K-7 残存スピンの機構同定
+// 契約: `TODO.md`「## TASK-2-28」。プロダクションコード（crates/**/src/**）差分ゼロ。
+// H-2-28: K-7 残存スピンは `mistake_brake_bias` が `tyre_brake_pedal_cap` の下流で
+// 加算される合成順序に起因する（`controller.rs` §縦方向）。
+// =============================================================================================
+
+/// §2.2 の 1 tick 分の記録行（真値フレームのみ・知覚フレームとの混在を避ける）。
+#[derive(Clone, Copy)]
+struct Task228Row {
+    tick: u64,
+    s: f64,
+    speed: f64,
+    beta: f64,
+    yaw_rate: f64,
+    heading_error: f64,
+    mistake_brake_bias: f64,
+    mistake_steer_bias: f64,
+    ticks_since_mistake: u64,
+    brake: f64,
+    throttle: f64,
+    steer: f64,
+    /// [FL, FR, RL, RR]（`sim_vehicle::state::WheelIndex` の並び）。
+    slip_ratio: [f64; 4],
+    grip_usage: [f64; 4],
+    kappa_traj: f64,
+}
+
+/// `run_task224_cell` の窓/停止条件を「初回スピン tick で打ち切る」よう変更した派生。
+/// 既存関数は改変しない（純加算）。
+fn run_task228_cell(
+    seed: u64,
+    model: DriverModel,
+    window: (f64, f64),
+) -> (bool, f64, Vec<Task228Row>) {
+    let mut world = world_with_line();
+    let rng = sim_core::rng::driver_rng(&Rng::from_seed(seed), VehicleId(0));
+    let gt = line_t(&world, GRID_S);
+    world
+        .spawn_with_driver(params(), GRID_S, gt, model, rng)
+        .expect("spawn_with_driver should not fail for a TASK-2-28 cell");
+
+    let mut rows = Vec::new();
+    let mut spun = false;
+    let mut spin_s = 0.0_f64;
+
+    for _ in 0..SWEEP_MAX_TICKS {
+        world.step_sim_tick();
+        let e = &world.vehicles()[0];
+        let (s, laps) = (e.coord.s, e.laps_completed);
+
+        if world.sim_tick() > WARMUP_TICKS {
+            let truth = reconstruct_truth(&world);
+            let is_spin = truth.sideslip.abs() > SPIN_BETA_RAD;
+
+            if s >= window.0 && s <= window.1 {
+                let traj = world.racing_line().unwrap().trajectory();
+                let d = world.driver(VehicleId(0)).unwrap();
+                let ds = d.driver_state();
+                let inp = d.last_input();
+                let st = e.vehicle.state();
+                let g = st.wheels;
+                rows.push(Task228Row {
+                    tick: world.sim_tick(),
+                    s,
+                    speed: truth.speed,
+                    beta: truth.sideslip,
+                    yaw_rate: truth.yaw_rate,
+                    heading_error: truth.heading_error,
+                    mistake_brake_bias: ds.mistake_brake_bias,
+                    mistake_steer_bias: ds.mistake_steer_bias,
+                    ticks_since_mistake: ds.ticks_since_mistake,
+                    brake: inp.brake,
+                    throttle: inp.throttle,
+                    steer: inp.steer,
+                    slip_ratio: [
+                        g[0].slip_ratio,
+                        g[1].slip_ratio,
+                        g[2].slip_ratio,
+                        g[3].slip_ratio,
+                    ],
+                    grip_usage: [
+                        g[0].grip_usage,
+                        g[1].grip_usage,
+                        g[2].grip_usage,
+                        g[3].grip_usage,
+                    ],
+                    kappa_traj: traj.curvature_at(s),
+                });
+            }
+
+            if is_spin {
+                spun = true;
+                spin_s = s;
+                break;
+            }
+        }
+
+        if laps >= LAP_TARGET {
+            break;
+        }
+    }
+
+    (spun, spin_s, rows)
+}
+
+fn print_task228_rows(label: &str, rows: &[Task228Row]) {
+    eprintln!(
+        "\n# TASK-2-28 {label}\n{:>6} {:>8} {:>7} {:>7} {:>7} {:>8} {:>8} {:>5} {:>6} {:>6} {:>7} \
+         {:>18} {:>18} {:>7} {:>7}",
+        "tick",
+        "s",
+        "speed",
+        "beta",
+        "yaw_r",
+        "mb_bias",
+        "ms_bias",
+        "tsm",
+        "brake",
+        "thr",
+        "steer",
+        "slip[FL/FR/RL/RR]",
+        "grip[FL/FR/RL/RR]",
+        "he",
+        "kappa_tj",
+    );
+    for r in rows {
+        eprintln!(
+            "{:6} {:8.1} {:7.2} {:7.4} {:7.3} {:8.4} {:8.4} {:5} {:6.3} {:6.3} {:7.4} \
+             {:5.2}/{:5.2}/{:5.2}/{:5.2} {:5.2}/{:5.2}/{:5.2}/{:5.2} {:7.4} {:7.4}",
+            r.tick,
+            r.s,
+            r.speed,
+            r.beta,
+            r.yaw_rate,
+            r.mistake_brake_bias,
+            r.mistake_steer_bias,
+            r.ticks_since_mistake.min(99999),
+            r.brake,
+            r.throttle,
+            r.steer,
+            r.slip_ratio[0],
+            r.slip_ratio[1],
+            r.slip_ratio[2],
+            r.slip_ratio[3],
+            r.grip_usage[0],
+            r.grip_usage[1],
+            r.grip_usage[2],
+            r.grip_usage[3],
+            r.heading_error,
+            r.kappa_traj,
+        );
+    }
+}
+
+#[test]
+#[ignore = "diagnostic: TASK-2-28 Phase 0 - K-7 residual spin mistake-bias mechanism (H-2-28)"]
+fn t_core_ai_diag_task228_mistake_bias() {
+    let max_steer_angle = params().steering.max_steer_angle;
+    let window = (3250.0_f64, 3400.0_f64);
+
+    // 契約 §2.2 が指定した残存スピン 3 セル（TASK-2-24 と同一・consistency=0.5, error_rate=0.5）。
+    let cells: [(f64, u64); 3] = [(0.3, 2), (0.7, 3), (0.9, 1)];
+
+    for (level, seed) in cells {
+        let mut m = driver_model(level);
+        m.consistency = 0.5;
+        m.error_rate = 0.5;
+        let (spun, spin_s, rows) = run_task228_cell(seed, m, window);
+
+        let label = format!("level={level} seed={seed} consistency=0.5 error_rate=0.5");
+        assert!(spun, "TASK-2-28 §2.2 対象セルはスピンする前提: {label}");
+        assert!(!rows.is_empty(), "窓内に記録行が無い: {label}");
+
+        // 全 tick（フル解像度）を eprintln に出す。docs への転記はここから逐語で行う。
+        print_task228_rows(
+            &format!("{label} (full resolution, spin_s={spin_s:.1})"),
+            &rows,
+        );
+
+        // 2.0 s (=120 tick) 分を 0.1 s (=6 tick) 刻みに間引いた表。
+        let last_2s: Vec<Task228Row> = rows.iter().rev().take(120).rev().copied().collect();
+        let downsampled: Vec<Task228Row> = last_2s
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| i % 6 == 0)
+            .map(|(_, r)| *r)
+            .collect();
+        print_task228_rows(&format!("{label} (last 2.0s, 0.1s steps)"), &downsampled);
+
+        // 要約: スピン開始直前 1.0 s (=60 tick)。
+        let last_1s: Vec<&Task228Row> = rows.iter().rev().take(60).collect();
+        let max_mb_bias = last_1s
+            .iter()
+            .fold(f64::NEG_INFINITY, |acc, r| acc.max(r.mistake_brake_bias));
+        let min_mb_bias = last_1s
+            .iter()
+            .fold(f64::INFINITY, |acc, r| acc.min(r.mistake_brake_bias));
+        let max_brake = last_1s.iter().fold(0.0_f64, |acc, r| acc.max(r.brake));
+        let max_ms_bias = last_1s
+            .iter()
+            .fold(0.0_f64, |acc, r| acc.max(r.mistake_steer_bias.abs()));
+        let any_mb_positive = last_1s.iter().any(|r| r.mistake_brake_bias > 0.0);
+        let any_brake_nonzero_last_half_s = rows.iter().rev().take(30).any(|r| r.brake > 0.0);
+
+        // 軸飽和順序: `rows` 全体（窓内・記録全期間）から grip_usage が 1.0 に達した最初の tick。
+        let front_sat = rows
+            .iter()
+            .find(|r| r.grip_usage[0] >= 0.999 || r.grip_usage[1] >= 0.999);
+        let rear_sat = rows
+            .iter()
+            .find(|r| r.grip_usage[2] >= 0.999 || r.grip_usage[3] >= 0.999);
+
+        eprintln!(
+            "\nTASK-2-28 summary [{label}]: spin_s={spin_s:.1} rows={} \
+             | 直前1.0s: max(mb_bias)={max_mb_bias:.5} min(mb_bias)={min_mb_bias:.5} \
+             max(brake)={max_brake:.4} ratio(mb/brake)={:.4} max|ms_bias|={max_ms_bias:.5} \
+             ratio(ms/max_steer)={:.4} \
+             | F-2-28-a(mb_bias>0 不在?)={} F-2-28-b(比<0.10?)={} \
+             F-2-28-c(直前0.5s brake全ゼロ?)={}",
+            rows.len(),
+            if max_brake > 1e-9 {
+                max_mb_bias / max_brake
+            } else {
+                f64::NAN
+            },
+            if max_steer_angle > 1e-9 {
+                max_ms_bias / max_steer_angle
+            } else {
+                f64::NAN
+            },
+            !any_mb_positive,
+            (max_mb_bias / max_brake.max(1e-9)) < 0.10,
+            !any_brake_nonzero_last_half_s,
+        );
+
+        match (front_sat, rear_sat) {
+            (Some(f), Some(r)) => {
+                let (first_axle, first, other_axle, other) = if f.tick <= r.tick {
+                    ("front", f, "rear", r)
+                } else {
+                    ("rear", r, "front", f)
+                };
+                eprintln!(
+                    "  軸飽和順序: {first_axle}が先(tick={} s={:.1} slip=[FL{:.3}/FR{:.3}/RL{:.3}/RR{:.3}]) \
+                     {other_axle}はtick={} s={:.1}（差={:.3}s） | spin tickとの差={:.3}s",
+                    first.tick,
+                    first.s,
+                    first.slip_ratio[0],
+                    first.slip_ratio[1],
+                    first.slip_ratio[2],
+                    first.slip_ratio[3],
+                    other.tick,
+                    other.s,
+                    (other.tick as i64 - first.tick as i64) as f64 / 60.0,
+                    (rows.last().unwrap().tick as i64 - first.tick as i64) as f64 / 60.0,
+                );
+            }
+            (Some(f), None) => eprintln!(
+                "  軸飽和順序: 前軸のみ grip_usage>=0.999 に到達（tick={} s={:.1}）。後軸は未飽和。",
+                f.tick, f.s
+            ),
+            (None, Some(r)) => eprintln!(
+                "  軸飽和順序: 後軸のみ grip_usage>=0.999 に到達（tick={} s={:.1}）。前軸は未飽和。",
+                r.tick, r.s
+            ),
+            (None, None) => eprintln!("  軸飽和順序: 前後軸とも grip_usage>=0.999 に未到達。"),
+        }
+    }
+}
+
+// =============================================================================================
+// TASK-2-29 — K-7 残存 3 スピンの発散起点の上流同定
+// 契約: `TODO.md`「## TASK-2-29」。プロダクションコード（crates/**/src/**）差分ゼロ。
+// H-2-29: 発散起点は K-7（s∈[3250,3400]）の外（上流）にある。
+// TASK-2-28 監査所見の計測器規約を適用: (1) 周回スコープ厳守（ラップ跨ぎでバッファをクリア）、
+// (2) 厳密な ==0.0/>0.0 を使わない、(3) 分母がゼロに近づく比を指標にしない、
+// (4) s を単調と仮定しない（|excursion|>20m 以降は位置指標として使わない旨を明記する）。
+// =============================================================================================
+
+/// §2 の 1 tick 分の記録行（真値フレームのみ）。
+#[derive(Clone, Copy)]
+struct Task229Row {
+    tick: u64,
+    s: f64,
+    speed: f64,
+    beta: f64,
+    yaw_rate: f64,
+    heading_error: f64,
+    /// `Corridor::limit_bounds` 由来の逸脱距離 [m]（`run_task224_cell`/sweep と同一式）。
+    excursion: f64,
+    steer: f64,
+    brake: f64,
+    throttle: f64,
+    /// `|steer| / max_steer_angle`。
+    steer_ratio: f64,
+    kappa_traj: f64,
+}
+
+/// スピン周回のみを記録する（ラップ跨ぎでバッファをクリア）。
+/// 戻り値: (spun, spin_s, スピン周回の粗記録[10 tick 毎], スピン周回の細記録[s∈[3000,3400] 全 tick])。
+fn run_task229_cell(
+    seed: u64,
+    model: DriverModel,
+    max_steer_angle: f64,
+) -> (bool, f64, Vec<Task229Row>, Vec<Task229Row>) {
+    let mut world = world_with_line();
+    let rng = sim_core::rng::driver_rng(&Rng::from_seed(seed), VehicleId(0));
+    let gt = line_t(&world, GRID_S);
+    world
+        .spawn_with_driver(params(), GRID_S, gt, model, rng)
+        .expect("spawn_with_driver should not fail for a TASK-2-29 cell");
+
+    let mut coarse = Vec::new();
+    let mut fine = Vec::new();
+    let mut last_laps = 0u32;
+    let mut spun = false;
+    let mut spin_s = 0.0_f64;
+
+    for _ in 0..SWEEP_MAX_TICKS {
+        world.step_sim_tick();
+        let e = &world.vehicles()[0];
+        let (s, t, laps) = (e.coord.s, e.coord.t, e.laps_completed);
+
+        if laps != last_laps {
+            // 新しい周回に入った: 前周回のデータは「スピン周回」ではない。破棄する。
+            coarse.clear();
+            fine.clear();
+            last_laps = laps;
+        }
+
+        if world.sim_tick() > WARMUP_TICKS {
+            let truth = reconstruct_truth(&world);
+            let (t_right, t_left) = world.racing_line().unwrap().corridor().limit_bounds(s);
+            let excursion = (t_right - t).max(t - t_left).max(0.0);
+            let d = world.driver(VehicleId(0)).unwrap();
+            let inp = d.last_input();
+            let traj = world.racing_line().unwrap().trajectory();
+
+            let row = Task229Row {
+                tick: world.sim_tick(),
+                s,
+                speed: truth.speed,
+                beta: truth.sideslip,
+                yaw_rate: truth.yaw_rate,
+                heading_error: truth.heading_error,
+                excursion,
+                steer: inp.steer,
+                brake: inp.brake,
+                throttle: inp.throttle,
+                steer_ratio: inp.steer.abs() / max_steer_angle,
+                kappa_traj: traj.curvature_at(s),
+            };
+
+            if world.sim_tick() % 10 == 0 {
+                coarse.push(row);
+            }
+            if (3000.0..=3400.0).contains(&s) {
+                fine.push(row);
+            }
+
+            if truth.sideslip.abs() > SPIN_BETA_RAD {
+                spun = true;
+                spin_s = s;
+                // スピン tick 自体は記録に含めてから打ち切る。
+                if world.sim_tick() % 10 != 0 {
+                    coarse.push(row);
+                }
+                break;
+            }
+        }
+
+        if laps >= LAP_TARGET {
+            break;
+        }
+    }
+
+    (spun, spin_s, coarse, fine)
+}
+
+/// `rows`（tick 昇順・スピン周回内）から、`pred` を最初に満たした行を探す。
+/// `|excursion| > 20.0` 以降は `s` を位置指標として信頼しない契約 §2.0-(5) のため、
+/// 呼び出し側でその旨を別途報告する（この関数自体は素直に最初の一致を返す）。
+fn first_onset(rows: &[Task229Row], pred: impl Fn(&Task229Row) -> bool) -> Option<Task229Row> {
+    rows.iter().copied().find(pred)
+}
+
+fn print_task229_rows(label: &str, rows: &[Task229Row]) {
+    eprintln!(
+        "\n# TASK-2-29 {label}\n{:>6} {:>8} {:>7} {:>7} {:>7} {:>9} {:>7} {:>6} {:>6} {:>6} {:>7} {:>8}",
+        "tick", "s", "speed", "beta", "yaw_r", "excursion", "steer", "s_rat", "brake", "thr", "he", "kappa_tj"
+    );
+    for r in rows {
+        eprintln!(
+            "{:6} {:8.1} {:7.2} {:7.4} {:7.3} {:9.3} {:7.4} {:6.3} {:6.3} {:6.3} {:7.4} {:8.4}",
+            r.tick,
+            r.s,
+            r.speed,
+            r.beta,
+            r.yaw_rate,
+            r.excursion,
+            r.steer,
+            r.steer_ratio,
+            r.brake,
+            r.throttle,
+            r.heading_error,
+            r.kappa_traj,
+        );
+    }
+}
+
+#[test]
+#[ignore = "diagnostic: TASK-2-29 Phase 0 - K-7 residual spin upstream onset (H-2-29)"]
+fn t_core_ai_diag_task229_onset() {
+    let max_steer_angle = params().steering.max_steer_angle;
+
+    // 契約 §2.1 が指定した残存スピン 3 セル（TASK-2-24/2-28 と同一）。
+    let cells: [(f64, u64); 3] = [(0.3, 2), (0.7, 3), (0.9, 1)];
+
+    let mut f_2_29_b_any = false;
+    let mut all_nominal_at_3250 = true;
+
+    for (level, seed) in cells {
+        let mut m = driver_model(level);
+        m.consistency = 0.5;
+        m.error_rate = 0.5;
+        let (spun, spin_s, coarse, fine) = run_task229_cell(seed, m, max_steer_angle);
+
+        let label = format!("level={level} seed={seed} consistency=0.5 error_rate=0.5");
+        assert!(spun, "TASK-2-29 §2.1 対象セルはスピンする前提: {label}");
+        assert!(!coarse.is_empty(), "スピン周回の粗記録が空: {label}");
+
+        print_task229_rows(&format!("{label} (spin lap, coarse 10-tick)"), &coarse);
+        print_task229_rows(&format!("{label} (spin lap, fine s∈[3000,3400])"), &fine);
+
+        // §2.2-1: s=3250 通過時点の状態ベクトル（fine から厳密に拾う。無ければ coarse で代替）。
+        let at_3250 = fine
+            .iter()
+            .find(|r| r.s >= 3250.0)
+            .or_else(|| coarse.iter().find(|r| r.s >= 3250.0));
+        match at_3250 {
+            Some(r) => {
+                let nominal =
+                    r.excursion.abs() < 1.0 && r.steer_ratio < 0.60 && r.beta.abs() < 0.10;
+                all_nominal_at_3250 &= nominal;
+                eprintln!(
+                    "\nTASK-2-29 [{label}] s=3250通過時点(tick={}): excursion={:.3}m \
+                     steer_ratio={:.3} beta={:.4} speed={:.2} yaw_rate={:.3} he={:.4} => 公称?{}",
+                    r.tick,
+                    r.excursion,
+                    r.steer_ratio,
+                    r.beta,
+                    r.speed,
+                    r.yaw_rate,
+                    r.heading_error,
+                    nominal
+                );
+            }
+            None => {
+                all_nominal_at_3250 = false;
+                eprintln!(
+                    "\nTASK-2-29 [{label}] s=3250 通過記録なし（N/A・スピン周回が 3250 に到達しなかった可能性）"
+                );
+            }
+        }
+
+        // §2.2-2/3: オンセット一覧（coarse=周回全域を走査。tick 昇順なので最初の一致が最先発）。
+        type OnsetPred = (&'static str, Box<dyn Fn(&Task229Row) -> bool>);
+        let onsets: [OnsetPred; 7] = [
+            (
+                "|excursion|>=1.0m",
+                Box::new(|r: &Task229Row| r.excursion.abs() >= 1.0),
+            ),
+            (
+                "|excursion|>=5.0m",
+                Box::new(|r: &Task229Row| r.excursion.abs() >= 5.0),
+            ),
+            (
+                "|excursion|>=20.0m",
+                Box::new(|r: &Task229Row| r.excursion.abs() >= 20.0),
+            ),
+            (
+                "steer_ratio>=0.60",
+                Box::new(|r: &Task229Row| r.steer_ratio >= 0.60),
+            ),
+            (
+                "steer_ratio>=0.95",
+                Box::new(|r: &Task229Row| r.steer_ratio >= 0.95),
+            ),
+            (
+                "|beta|>=0.10",
+                Box::new(|r: &Task229Row| r.beta.abs() >= 0.10),
+            ),
+            (
+                "|beta|>=0.30",
+                Box::new(|r: &Task229Row| r.beta.abs() >= 0.30),
+            ),
+        ];
+
+        eprintln!("TASK-2-29 [{label}] オンセット一覧（スピン周回内・N/A=周回内に不在）:");
+        let mut exc_1m_s: Option<f64> = None;
+        for (name, pred) in &onsets {
+            match first_onset(&coarse, pred) {
+                Some(r) => {
+                    eprintln!("  {name}: tick={} s={:.1}", r.tick, r.s);
+                    if *name == "|excursion|>=1.0m" {
+                        exc_1m_s = Some(r.s);
+                    }
+                }
+                None => eprintln!("  {name}: N/A"),
+            }
+        }
+        eprintln!(
+            "  |beta|>=0.50(スピン): tick={} s={spin_s:.1}",
+            coarse.last().map(|r| r.tick).unwrap_or(0)
+        );
+
+        if let Some(s) = exc_1m_s {
+            let in_k7 = (3250.0..=3400.0).contains(&s);
+            eprintln!(
+                "  F-2-29-b 判定材料: |excursion|>=1.0m の初回到達 s={s:.1} は K-7 窓[3250,3400]の内側?={in_k7}"
+            );
+            f_2_29_b_any |= in_k7;
+        }
+    }
+
+    eprintln!(
+        "\n=== TASK-2-29 §3 判定材料: F-2-29-a(3セル全数が s=3250 で公称)={all_nominal_at_3250} \
+         F-2-29-b(いずれかのセルで |excursion|>=1.0m 初回到達が K-7 窓内)={f_2_29_b_any} ==="
+    );
+}
+
+// =============================================================================================
+// TASK-2-30 §2.3 — 実走行との突き合わせ（参照のみ・1 セル）
+// 契約: `TODO.md`「## TASK-2-30」§2.3。プロダクションコード（crates/**/src/**）差分ゼロ。
+// `run_task229_cell` は改変せず逐語再利用する。§2.1/§2.2（純関数評価）は
+// crates/sim-line/tests/line.rs::t_line_diag_task230_k7_curvature が別途担当する
+// （sim-line は sim-core に依存できないため、クレート境界により分割している）。
+// =============================================================================================
+
+#[test]
+#[ignore = "diagnostic: TASK-2-30 Phase 0 - actual speed vs SpeedProfile::v_at match (§2.3)"]
+fn t_core_ai_diag_task230_speed_match() {
+    let max_steer_angle = params().steering.max_steer_angle;
+
+    // v_plan(s) を読むためだけの参照インスタンス（`run_task229_cell` 内部の `world_with_line()`
+    // と同一の Track/VehicleParams から決定的に生成されるため、数値は一致する）。
+    let reference = world_with_line();
+    let speed_profile = reference.racing_line().unwrap().speed_profile();
+
+    let mut m = driver_model(0.9);
+    m.consistency = 0.5;
+    m.error_rate = 0.5;
+    let (spun, spin_s, _coarse, fine) = run_task229_cell(1, m, max_steer_angle);
+    assert!(
+        spun,
+        "TASK-2-30 §2.3 対象セル level=0.9 seed=1 はスピンする前提"
+    );
+
+    eprintln!(
+        "\n# TASK-2-30 §2.3 level=0.9 seed=1 consistency=0.5 error_rate=0.5: \
+         実速度 vs v_plan(s)（s∈[3250,3340]・spin_s={spin_s:.1}）"
+    );
+    eprintln!(
+        "{:>8} {:>7} {:>7} {:>10}",
+        "s", "actual", "v_plan", "actual-plan"
+    );
+    for r in fine.iter().filter(|r| (3250.0..=3340.0).contains(&r.s)) {
+        let v_plan = speed_profile.v_at(r.s);
+        eprintln!(
+            "{:8.1} {:7.2} {:7.2} {:10.3}",
+            r.s,
+            r.speed,
+            v_plan,
+            r.speed - v_plan
+        );
+    }
+}
+
+// =============================================================================================
+// TASK-2-31 — K-7 制動区間における減速度 25% ギャップの出所同定
+// 契約: `TODO.md`「## TASK-2-31」。プロダクションコード（crates/**/src/**）差分ゼロ。
+// `crates/sim-driver/**` と `crates/sim-line/src/speed.rs` は凍結（読むのは可・変更は禁止）。
+// H-2-31: 制動区間 s∈[3240,3310] で a_long_actual が SpeedProfile 前提の a_plan_cap を
+// 系統的に下回る。(A) 制御側の未要求 / (B) 能力側の不足のどちらが支配的かを切り分ける。
+//
+// §2.0-(1) 点検（本テストが読む量の同一フレーム性）:
+//   - a_long_actual: 真値速度（reconstruct_truth 由来の Task229Row.speed）の差分 / SIM_DT。
+//     真値のみから導出。
+//   - a_plan_cap: PerformanceEnvelope::tyre_brake_decel/max_brake_decel は s の純関数で、
+//     入力は同じ tick の真値 speed/kappa_traj/bank/grip（すべて Task229Row 由来 or track の
+//     s の純関数）。知覚値は登場しない。
+//   - ratio = a_long_actual / a_plan_cap: 両者とも真値フレームなので同一フレーム則を満たす。
+// §2.0-(7) 点検: 集計はすべて全行走査の fold で行う（先頭/末尾のみを見て傾向を語らない）。
+// =============================================================================================
+
+/// `speed.rs::brake_decel`（非公開の自由関数）の逐語再現。
+/// `env.max_brake_decel.min(tyre_limit) + drag/mass`。`drag = 0.5*AIR_DENSITY*v^2*cd_a`。
+fn task231_plan_brake_cap(
+    env: &sim_line::PerformanceEnvelope,
+    v: f64,
+    bank: f64,
+    grip: f64,
+    a_lat: f64,
+) -> f64 {
+    let drag = 0.5 * sim_vehicle::AIR_DENSITY * v * v * env.cd_a;
+    let tyre_limit = env.tyre_brake_decel(v, bank, grip, a_lat);
+    env.max_brake_decel.min(tyre_limit) + drag / env.mass_kg
+}
+
+#[test]
+#[ignore = "diagnostic: TASK-2-31 Phase 0 - K-7 braking capability gap A/B split (H-2-31)"]
+fn t_core_ai_diag_task231_brake_capability() {
+    let params = params();
+    let max_steer_angle = params.steering.max_steer_angle;
+    let track = track();
+    let envelope = sim_line::PerformanceEnvelope::from_params(&params);
+
+    // `world_with_line()` 経路と同一の構築（RacingLine::generate と同じ入力）なので
+    // trajectory の値は本文中で使う world 側と一致する。ここでは trajectory.t_at(s) のみ
+    // grip 取得のために必要。
+    let reference = world_with_line();
+    let trajectory = reference.racing_line().unwrap().trajectory();
+
+    let mut m = driver_model(0.9);
+    m.consistency = 0.5;
+    m.error_rate = 0.5;
+    let (spun, _spin_s, _coarse, fine) = run_task229_cell(1, m, max_steer_angle);
+    assert!(spun, "TASK-2-31 対象セル level=0.9 seed=1 はスピンする前提");
+
+    // §2.1: s∈[3240,3310]・破綻前 tick 限定・tick 連続対のみ。
+    struct Row231 {
+        s: f64,
+        brake: f64,
+        throttle: f64,
+        a_long_actual: f64,
+        a_plan_cap: f64,
+        ratio: f64,
+    }
+    let window: Vec<&Task229Row> = fine
+        .iter()
+        .filter(|r| (3240.0..=3310.0).contains(&r.s))
+        .collect();
+
+    let mut rows = Vec::new();
+    let mut skipped_noncontig = 0u32;
+    for w in window.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        if b.tick != a.tick + 1 {
+            skipped_noncontig += 1;
+            continue;
+        }
+        let a_long_actual = (a.speed - b.speed) / SIM_DT; // 正 = 減速
+        let t_ref = trajectory.t_at(a.s);
+        let frame = track.frame_at(a.s);
+        let grip = track
+            .surface_at(sim_track::TrackCoord::new(a.s, t_ref))
+            .properties()
+            .grip_multiplier;
+        let a_lat_actual = a.speed * a.speed * a.kappa_traj.abs();
+        let a_plan_cap =
+            task231_plan_brake_cap(&envelope, a.speed, frame.banking, grip, a_lat_actual);
+        let ratio = a_long_actual / a_plan_cap.max(1e-6);
+        rows.push(Row231 {
+            s: a.s,
+            brake: a.brake,
+            throttle: a.throttle,
+            a_long_actual,
+            a_plan_cap,
+            ratio,
+        });
+    }
+
+    assert!(!rows.is_empty(), "TASK-2-31 §2.1 窓内に記録行が無い");
+    eprintln!(
+        "\nTASK-2-31 §2.1: window rows={} (tick 非連続で除外={skipped_noncontig})",
+        rows.len()
+    );
+
+    eprintln!(
+        "\n# TASK-2-31 s∈[3240,3310] full resolution\n{:>8} {:>6} {:>6} {:>10} {:>10} {:>8}",
+        "s", "brake", "thr", "a_long", "a_cap", "ratio"
+    );
+    for r in &rows {
+        eprintln!(
+            "{:8.1} {:6.3} {:6.3} {:10.3} {:10.3} {:8.4}",
+            r.s, r.brake, r.throttle, r.a_long_actual, r.a_plan_cap, r.ratio
+        );
+    }
+
+    // 機械集計（全行走査の fold のみ。両端の目視は使わない）。
+    fn stats(vals: &[(f64, f64)]) -> (f64, f64, f64, f64, f64, f64) {
+        // vals: (value, s) のペア。戻り値: (mean, min, min_s, max, max_s, _unused)
+        let n = vals.len() as f64;
+        let sum: f64 = vals.iter().map(|(v, _)| v).sum();
+        let (min_v, min_s) =
+            vals.iter().fold(
+                (f64::INFINITY, 0.0),
+                |acc, &(v, s)| if v < acc.0 { (v, s) } else { acc },
+            );
+        let (max_v, max_s) = vals.iter().fold((f64::NEG_INFINITY, 0.0), |acc, &(v, s)| {
+            if v > acc.0 {
+                (v, s)
+            } else {
+                acc
+            }
+        });
+        (sum / n, min_v, min_s, max_v, max_s, 0.0)
+    }
+
+    let a_long_vals: Vec<(f64, f64)> = rows.iter().map(|r| (r.a_long_actual, r.s)).collect();
+    let a_cap_vals: Vec<(f64, f64)> = rows.iter().map(|r| (r.a_plan_cap, r.s)).collect();
+    let ratio_vals: Vec<(f64, f64)> = rows.iter().map(|r| (r.ratio, r.s)).collect();
+
+    let (al_mean, al_min, al_min_s, al_max, al_max_s, _) = stats(&a_long_vals);
+    let (ac_mean, ac_min, ac_min_s, ac_max, ac_max_s, _) = stats(&a_cap_vals);
+    let (rt_mean, rt_min, rt_min_s, rt_max, rt_max_s, _) = stats(&ratio_vals);
+
+    eprintln!(
+        "\nTASK-2-31 機械集計（全 {} 行）:\n\
+         a_long_actual: mean={al_mean:.3} min={al_min:.3}@s={al_min_s:.1} max={al_max:.3}@s={al_max_s:.1}\n\
+         a_plan_cap:    mean={ac_mean:.3} min={ac_min:.3}@s={ac_min_s:.1} max={ac_max:.3}@s={ac_max_s:.1}\n\
+         ratio:         mean={rt_mean:.4} min={rt_min:.4}@s={rt_min_s:.1} max={rt_max:.4}@s={rt_max_s:.1}",
+        rows.len()
+    );
+
+    let full_brake: Vec<&Row231> = rows.iter().filter(|r| r.brake >= 0.98).collect();
+    let partial_brake: Vec<&Row231> = rows.iter().filter(|r| r.brake < 0.98).collect();
+    let full_frac = full_brake.len() as f64 / rows.len() as f64;
+    let partial_frac = partial_brake.len() as f64 / rows.len() as f64;
+
+    let full_ratio_stats = if full_brake.is_empty() {
+        None
+    } else {
+        let vals: Vec<(f64, f64)> = full_brake.iter().map(|r| (r.ratio, r.s)).collect();
+        Some(stats(&vals))
+    };
+    let partial_brake_mean = if partial_brake.is_empty() {
+        f64::NAN
+    } else {
+        partial_brake.iter().map(|r| r.brake).sum::<f64>() / partial_brake.len() as f64
+    };
+    let partial_s_range = if partial_brake.is_empty() {
+        (f64::NAN, f64::NAN)
+    } else {
+        (
+            partial_brake.iter().fold(f64::INFINITY, |a, r| a.min(r.s)),
+            partial_brake
+                .iter()
+                .fold(f64::NEG_INFINITY, |a, r| a.max(r.s)),
+        )
+    };
+    let throttle_present = rows.iter().find(|r| r.throttle > 0.02);
+
+    eprintln!(
+        "\nTASK-2-31 brake>=0.98: frac={full_frac:.3} ({} ticks)",
+        full_brake.len()
+    );
+    if let Some((m, mn, mns, mx, mxs, _)) = full_ratio_stats {
+        eprintln!("  ratio (brake>=0.98 部分集合): mean={m:.4} min={mn:.4}@s={mns:.1} max={mx:.4}@s={mxs:.1}");
+    } else {
+        eprintln!("  ratio (brake>=0.98 部分集合): N/A（該当 tick 無し）");
+    }
+    eprintln!(
+        "TASK-2-31 brake<0.98: frac={partial_frac:.3} ({} ticks) s範囲=[{:.1},{:.1}] brake平均={partial_brake_mean:.4}",
+        partial_brake.len(),
+        partial_s_range.0,
+        partial_s_range.1
+    );
+    match throttle_present {
+        Some(r) => eprintln!(
+            "TASK-2-31 throttle>0.02: 存在する（s={:.1} throttle={:.3}）",
+            r.s, r.throttle
+        ),
+        None => eprintln!("TASK-2-31 throttle>0.02: 窓内に存在しない"),
+    }
+
+    // §3 反証条件の機械判定。
+    let f_2_31_a = full_ratio_stats.map(|(m, ..)| m >= 0.85).unwrap_or(false);
+    let h_2_31_a =
+        partial_frac >= 0.30 && full_ratio_stats.map(|(m, ..)| m >= 0.85).unwrap_or(false);
+    let h_2_31_b = full_frac >= 0.70 && full_ratio_stats.map(|(m, ..)| m < 0.85).unwrap_or(false);
+
+    eprintln!(
+        "\n=== TASK-2-31 §3 判定材料: F-2-31-a(brake>=0.98でratio mean>=0.85)={f_2_31_a} \
+         H-2-31-A(制御側未要求: brake<0.98が30%以上 かつ brake>=0.98でratio>=0.85)={h_2_31_a} \
+         H-2-31-B(能力側不足: brake>=0.98が70%以上 かつ その ratio<0.85)={h_2_31_b} ==="
+    );
+}
+
+// =============================================================================================
+// TASK-2-32 Phase A — Planner/Controller 制動天井の分解計測
+// 契約: `TODO.md`「## TASK-2-32」§2。プロダクションコード（crates/**/src/**）差分ゼロ。
+// `crates/sim-driver/**` は凍結（読むのは可・変更は禁止）。private 定数は
+// controller.rs の該当行を指すコメント付きでテスト内に literal として複製する。
+//
+// H-2-32: 25% ギャップは `planner.rs::plan_brake_decel` が Controller の実ペダル権限
+// （A_BRAKE_UTIL キャップ + トレイル derate）を織り込んでいない自己整合性欠陥に起因する。
+//
+// §2.0-(1) 点検: c_p/c_t/c_r/a_pred は s の純関数（真値 speed・真値 kappa_traj・
+// 定数のみ）から導出。a_long_actual は真値速度の tick 間差分。brake_actual/v_target は
+// 真値フレームの Driver 出力（last_input/plan）。知覚値は登場しない。
+// §2.0-(7) 点検: 集計は全行走査の fold のみで行う。
+// =============================================================================================
+
+/// `controller.rs` の private 定数の逐語複製（読み取りのみ許可・凍結）。
+mod task232_ctrl_consts {
+    /// `controller.rs:73`。
+    pub const K_BRAKE: f64 = 1.4;
+    /// `controller.rs:75`。
+    pub const BRAKE_SCALE_MS: f64 = 8.0;
+    /// `controller.rs:88`。
+    pub const A_BRAKE_UTIL: f64 = 0.95;
+    /// `controller.rs:90`。
+    pub const TRAIL_MIN: f64 = 0.35;
+    /// `controller.rs:92`。
+    pub const KAPPA_TRAIL: f64 = 0.03;
+}
+
+fn task232_saturate(x: f64) -> f64 {
+    x.clamp(0.0, 1.0)
+}
+
+fn task232_lerp(a: f64, b: f64, t: f64) -> f64 {
+    a + (b - a) * t
+}
+
+#[derive(Clone, Copy)]
+struct Task232Row {
+    tick: u64,
+    s: f64,
+    speed: f64,
+    v_target: f64,
+    kappa_traj: f64,
+    brake_actual: f64,
+}
+
+/// `run_task229_cell` と同型の周回スコープ・打ち切り規約を持つ独立実装
+/// （既存関数は改変しない・純加算）。`v_target`（`Driver::plan().v_target`）を
+/// 追加で記録する点のみが異なる。
+fn run_task232_cell(seed: u64, model: DriverModel, window: (f64, f64)) -> (bool, Vec<Task232Row>) {
+    let mut world = world_with_line();
+    let rng = sim_core::rng::driver_rng(&Rng::from_seed(seed), VehicleId(0));
+    let gt = line_t(&world, GRID_S);
+    world
+        .spawn_with_driver(params(), GRID_S, gt, model, rng)
+        .expect("spawn_with_driver should not fail for a TASK-2-32 cell");
+
+    let mut rows = Vec::new();
+    let mut last_laps = 0u32;
+    let mut spun = false;
+
+    for _ in 0..SWEEP_MAX_TICKS {
+        world.step_sim_tick();
+        let e = &world.vehicles()[0];
+        let (s, laps) = (e.coord.s, e.laps_completed);
+
+        if laps != last_laps {
+            rows.clear();
+            last_laps = laps;
+        }
+
+        if world.sim_tick() > WARMUP_TICKS {
+            let truth = reconstruct_truth(&world);
+            let is_spin = truth.sideslip.abs() > SPIN_BETA_RAD;
+
+            if s >= window.0 && s <= window.1 {
+                let d = world.driver(VehicleId(0)).unwrap();
+                let inp = d.last_input();
+                let plan = d.plan();
+                let traj = world.racing_line().unwrap().trajectory();
+                rows.push(Task232Row {
+                    tick: world.sim_tick(),
+                    s,
+                    speed: truth.speed,
+                    v_target: plan.v_target,
+                    kappa_traj: traj.curvature_at(s),
+                    brake_actual: inp.brake,
+                });
+            }
+
+            if is_spin {
+                spun = true;
+                break;
+            }
+        }
+
+        if laps >= LAP_TARGET {
+            break;
+        }
+    }
+
+    (spun, rows)
+}
+
+#[test]
+#[ignore = "diagnostic: TASK-2-32 Phase A - Planner/Controller braking ceiling decomposition (H-2-32)"]
+fn t_core_ai_diag_task232_ceiling_split() {
+    use task232_ctrl_consts::{A_BRAKE_UTIL, BRAKE_SCALE_MS, KAPPA_TRAIL, K_BRAKE, TRAIL_MIN};
+
+    let params = params();
+    let envelope = sim_line::PerformanceEnvelope::from_params(&params);
+    const BRAKING_SKILL: f64 = 0.9; // driver_model(0.9) の braking_skill と同値（下記で確認）。
+
+    let mut m = driver_model(0.9);
+    m.consistency = 0.5;
+    m.error_rate = 0.5;
+    assert!(
+        (m.braking_skill - BRAKING_SKILL).abs() < 1e-9,
+        "BRAKING_SKILL 定数と driver_model(0.9).braking_skill が食い違う: {}",
+        m.braking_skill
+    );
+
+    let (spun, rows) = run_task232_cell(1, m, (3240.0, 3310.0));
+    assert!(spun, "TASK-2-32 対象セル level=0.9 seed=1 はスピンする前提");
+    assert!(!rows.is_empty(), "TASK-2-32 §2 窓内に記録行が無い");
+
+    struct Derived {
+        s: f64,
+        c_p: f64,
+        c_t: f64,
+        c_r: f64,
+        binding: &'static str,
+        brake_pred: f64,
+        brake_actual: f64,
+        a_pred: f64,
+        a_long_actual: f64,
+    }
+
+    let mut derived = Vec::new();
+    let mut skipped_noncontig = 0u32;
+    for w in rows.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        if b.tick != a.tick + 1 {
+            skipped_noncontig += 1;
+            continue;
+        }
+        let v = a.speed;
+        let kappa = a.kappa_traj;
+        let a_lat = v * v * kappa.abs();
+
+        // c_p: P 項天井（controller.rs の delta/brake_raw の比例項の構造を再現）。
+        let overspeed = (v - a.v_target).max(0.0);
+        let c_p = task232_saturate(K_BRAKE * overspeed / BRAKE_SCALE_MS);
+
+        // c_t: タイヤペダルキャップ（tyre_brake_pedal_cap の逐語構造）。
+        let a_tyre = envelope.tyre_brake_decel(v, 0.0, 1.0, a_lat);
+        let a_full = envelope.max_brake_decel;
+        let c_t = task232_saturate(A_BRAKE_UTIL * a_tyre / a_full);
+
+        // c_r: トレイルブレーキ乗数。
+        let trail = task232_lerp(1.0, TRAIL_MIN, task232_saturate(kappa.abs() / KAPPA_TRAIL));
+        let reduction = (1.0 - trail) * task232_lerp(1.0, 0.6, BRAKING_SKILL);
+        let c_r = 1.0 - reduction;
+
+        let (min_ceiling, binding) = if c_p <= c_t {
+            (c_p, "P")
+        } else {
+            (c_t, "TYRE")
+        };
+        let brake_pred = min_ceiling * c_r;
+
+        let drag = 0.5 * sim_vehicle::AIR_DENSITY * v * v * envelope.cd_a;
+        let a_pred = A_BRAKE_UTIL * a_tyre.min(a_full) * c_r + drag / envelope.mass_kg;
+        let a_long_actual = (a.speed - b.speed) / SIM_DT;
+
+        derived.push(Derived {
+            s: a.s,
+            c_p,
+            c_t,
+            c_r,
+            binding,
+            brake_pred,
+            brake_actual: a.brake_actual,
+            a_pred,
+            a_long_actual,
+        });
+    }
+
+    assert!(!derived.is_empty(), "TASK-2-32 §2 tick 連続対がゼロ");
+    eprintln!(
+        "\nTASK-2-32 §2: rows={} derived={} (非連続除外={skipped_noncontig})",
+        rows.len(),
+        derived.len()
+    );
+
+    eprintln!(
+        "\n# TASK-2-32 s∈[3240,3310] full resolution\n{:>8} {:>7} {:>7} {:>7} {:>6} {:>8} {:>8} {:>9} {:>9}",
+        "s", "c_p", "c_t", "c_r", "bind", "brk_prd", "brk_act", "a_pred", "a_long"
+    );
+    for r in &derived {
+        eprintln!(
+            "{:8.1} {:7.4} {:7.4} {:7.4} {:>6} {:8.4} {:8.4} {:9.3} {:9.3}",
+            r.s,
+            r.c_p,
+            r.c_t,
+            r.c_r,
+            r.binding,
+            r.brake_pred,
+            r.brake_actual,
+            r.a_pred,
+            r.a_long_actual
+        );
+    }
+
+    // 機械集計（全行走査の fold のみ）。
+    fn stats5(vals: &[(f64, f64)]) -> (f64, f64, f64, f64, f64) {
+        let n = vals.len() as f64;
+        let sum: f64 = vals.iter().map(|(v, _)| v).sum();
+        let (min_v, min_s) =
+            vals.iter().fold(
+                (f64::INFINITY, 0.0),
+                |acc, &(v, s)| if v < acc.0 { (v, s) } else { acc },
+            );
+        let (max_v, max_s) = vals.iter().fold((f64::NEG_INFINITY, 0.0), |acc, &(v, s)| {
+            if v > acc.0 {
+                (v, s)
+            } else {
+                acc
+            }
+        });
+        (sum / n, min_v, min_s, max_v, max_s)
+    }
+
+    let p_count = derived.iter().filter(|r| r.binding == "P").count();
+    let tyre_count = derived.iter().filter(|r| r.binding == "TYRE").count();
+    let p_s: Vec<f64> = derived
+        .iter()
+        .filter(|r| r.binding == "P")
+        .map(|r| r.s)
+        .collect();
+    let tyre_s: Vec<f64> = derived
+        .iter()
+        .filter(|r| r.binding == "TYRE")
+        .map(|r| r.s)
+        .collect();
+    eprintln!(
+        "\nTASK-2-32 binding: P={p_count}/{} (s範囲={:?}..{:?}) TYRE={tyre_count}/{} (s範囲={:?}..{:?})",
+        derived.len(),
+        p_s.first(),
+        p_s.last(),
+        derived.len(),
+        tyre_s.first(),
+        tyre_s.last(),
+    );
+
+    let c_r_vals: Vec<(f64, f64)> = derived.iter().map(|r| (r.c_r, r.s)).collect();
+    let (cr_mean, cr_min, cr_min_s, cr_max, cr_max_s) = stats5(&c_r_vals);
+    eprintln!("TASK-2-32 c_r: mean={cr_mean:.4} min={cr_min:.4}@s={cr_min_s:.1} max={cr_max:.4}@s={cr_max_s:.1}");
+
+    let pred_err_vals: Vec<(f64, f64)> = derived
+        .iter()
+        .map(|r| (r.brake_pred - r.brake_actual, r.s))
+        .collect();
+    let (pe_mean, pe_min, pe_min_s, pe_max, pe_max_s) = stats5(&pred_err_vals);
+    eprintln!(
+        "TASK-2-32 brake_pred-brake_actual: mean={pe_mean:.4} min={pe_min:.4}@s={pe_min_s:.1} \
+         max={pe_max:.4}@s={pe_max_s:.1}"
+    );
+
+    let healthy: Vec<&Derived> = derived.iter().filter(|r| r.s <= 3300.0).collect();
+    let tail: Vec<&Derived> = derived.iter().filter(|r| r.s > 3300.0).collect();
+    let ratio_vals_healthy: Vec<(f64, f64)> = healthy
+        .iter()
+        .map(|r| (r.a_pred / r.a_long_actual.max(1e-6), r.s))
+        .collect();
+    let ratio_vals_tail: Vec<(f64, f64)> = tail
+        .iter()
+        .map(|r| (r.a_pred / r.a_long_actual.max(1e-6), r.s))
+        .collect();
+
+    let healthy_stats = if ratio_vals_healthy.is_empty() {
+        None
+    } else {
+        Some(stats5(&ratio_vals_healthy))
+    };
+    let tail_stats = if ratio_vals_tail.is_empty() {
+        None
+    } else {
+        Some(stats5(&ratio_vals_tail))
+    };
+
+    match healthy_stats {
+        Some((m, mn, mns, mx, mxs)) => eprintln!(
+            "TASK-2-32 a_pred/a_long_actual [健全区間 s<=3300・{}行]: mean={m:.4} min={mn:.4}@s={mns:.1} \
+             max={mx:.4}@s={mxs:.1}",
+            healthy.len()
+        ),
+        None => eprintln!("TASK-2-32 a_pred/a_long_actual [健全区間]: N/A（行なし）"),
+    }
+    match tail_stats {
+        Some((m, mn, mns, mx, mxs)) => eprintln!(
+            "TASK-2-32 a_pred/a_long_actual [s>3300・摩擦円崩壊域・{}行]: mean={m:.4} min={mn:.4}@s={mns:.1} \
+             max={mx:.4}@s={mxs:.1}（TASK-2-31 の分母崩壊と同一現象・健全区間と混同しないこと）",
+            tail.len()
+        ),
+        None => eprintln!("TASK-2-32 a_pred/a_long_actual [s>3300]: N/A（行なし）"),
+    }
+
+    // §2 反証条件の機械判定（健全区間のみ）。
+    let f_2_32_a = healthy_stats
+        .map(|(m, ..)| !(0.88..=1.12).contains(&m))
+        .unwrap_or(true);
+    eprintln!(
+        "\n=== TASK-2-32 §2 判定材料: F-2-32-a(健全区間の a_pred/a_long_actual mean が [0.88,1.12] の外)={f_2_32_a} \
+         (mean={:?}) ===",
+        healthy_stats.map(|(m, ..)| m)
+    );
+}

@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile, Trajectory, TrajectoryKind};
 use sim_math::Vec3;
-use sim_track::{load_track, CrossSection, Track, TrackDefinition};
+use sim_track::{load_track, CrossSection, Track, TrackCoord, TrackDefinition};
 use sim_vehicle::{VehicleParams, AIR_DENSITY, GRAVITY};
 
 const SPEC_JSON: &str = include_str!("../../../assets/vehicles/gt_proto_a.spec.json");
@@ -1413,4 +1413,259 @@ fn t_line_28_speed_profile_sanity() {
         new_v_t3 <= old_v_t3 + 1e-6,
         "T3 new v_cap {new_v_t3:.3} > old point-mass v_cap {old_v_t3:.3}"
     );
+}
+
+// =================================================================================================
+// TASK-2-30 — K-7 基準線の曲率不連続と SpeedProfile 整合性の同定（§2.1/§2.2・sim-line 側の純関数評価）
+// 契約: `TODO.md`「## TASK-2-30」。プロダクションコード（crates/**/src/**）差分ゼロ。
+// H-2-30: s∈[3280,3360] の内側に a_lat_req(s) > a_lat_max(s) の連続区間が存在する。
+//
+// §2.0-(1) 点検（本テストが読む量はすべて同一フレーム＝真値の関数評価。走行ログは混ぜない）:
+//   - kappa_traj/t_ref/kappa_track/v_plan/a_lat_req/a_lat_max は全て s の純関数として同一の
+//     Trajectory/Track/SpeedProfile/PerformanceEnvelope インスタンスから読む。知覚値は登場しない。
+//
+// 注記: 契約 §2.3（実走行との突き合わせ）は `run_task229_cell` に依存するが、それは
+// sim-core クレートのテスト専用関数であり、sim-line はsim-coreに依存しない
+// （依存方向は sim-core → sim-line。ARCHITECTURE.md/lib.rs の規約）。そのため §2.3 は
+// crates/sim-core/tests/world_ai.rs 側に `t_core_ai_diag_task230_speed_match` として
+// 別途実装する（本ファイルの diag は §2.1/§2.2 のみ）。
+// =================================================================================================
+
+/// [`RacingLine::generate`]（`sim-core/src/racing_line.rs`）の生成順序を本クレート内で
+/// 逐語再現する（`sim-line` は `sim-core` に依存できないため）。
+/// Corridor::from_track → Trajectory::reference → PerformanceEnvelope::from_params →
+/// SpeedProfile::generate。`step_m`/`safety_m` は `RacingLine::DEFAULT_STEP_M`/
+/// `DEFAULT_SAFETY_M` と同値（2.0 / 0.15）を使う。
+fn build_production_line(
+    track: &Track,
+    params: &VehicleParams,
+) -> (Corridor, Trajectory, PerformanceEnvelope, SpeedProfile) {
+    const STEP_M: f64 = 2.0; // RacingLine::DEFAULT_STEP_M
+    const SAFETY_M: f64 = 0.15; // RacingLine::DEFAULT_SAFETY_M
+    let car_half_width = 0.5 * params.dimensions.width;
+    let corridor = Corridor::from_track(track, STEP_M, car_half_width, SAFETY_M);
+    let trajectory = Trajectory::reference(&corridor, track, STEP_M);
+    let envelope = PerformanceEnvelope::from_params(params);
+    let speed = SpeedProfile::generate(&trajectory, track, &envelope, STEP_M);
+    (corridor, trajectory, envelope, speed)
+}
+
+/// `Stations::new`（`sim-line/src/lib.rs`、非公開）の規約を逐語再現する
+/// （`count = ceil(length/step_m).max(4)`・`step = length/count`・`s_i = i*step`）。
+fn station_positions(length: f64, step_m: f64) -> Vec<f64> {
+    let count = (length / step_m).ceil().max(4.0) as usize;
+    let step = length / count as f64;
+    (0..count).map(|i| i as f64 * step).collect()
+}
+
+#[test]
+#[ignore = "diagnostic: TASK-2-30 Phase 0 - K-7 curvature step vs. SpeedProfile self-consistency (H-2-30)"]
+fn t_line_diag_task230_k7_curvature() {
+    const STEP_M: f64 = 2.0;
+    let track = track();
+    let params = params();
+    let (_corridor, trajectory, envelope, speed) = build_production_line(&track, &params);
+
+    let stations_in_window: Vec<f64> = station_positions(track.length(), STEP_M)
+        .into_iter()
+        .filter(|&s| (3150.0..=3400.0).contains(&s))
+        .collect();
+    eprintln!(
+        "\n# TASK-2-30 station positions in [3150,3400] (step_m={STEP_M}, total stations in window={})",
+        stations_in_window.len()
+    );
+    for s in &stations_in_window {
+        eprintln!("  station s={s:.4}");
+    }
+
+    // §2.1: 0.1 m 刻みで走査。
+    struct Row {
+        s: f64,
+        kappa_traj: f64,
+        kappa_track: f64,
+        t_ref: f64,
+        bank: f64,
+        grip: f64,
+        v_plan: f64,
+        a_lat_req: f64,
+        a_lat_max: f64,
+    }
+    let mut rows = Vec::new();
+    let mut s = 3150.0_f64;
+    while s <= 3400.0 {
+        let kappa_traj = trajectory.curvature_at(s);
+        let t_ref = trajectory.t_at(s);
+        let frame = track.frame_at(s);
+        let kappa_track = frame.curvature;
+        let bank = frame.banking;
+        let grip = track
+            .surface_at(TrackCoord::new(s, t_ref))
+            .properties()
+            .grip_multiplier;
+        let v_plan = speed.v_at(s);
+        let a_lat_req = v_plan * v_plan * kappa_traj.abs();
+        let sign = kappa_traj.signum();
+        let a_lat_max = envelope.max_lat_accel(v_plan, bank, grip, sign);
+        rows.push(Row {
+            s,
+            kappa_traj,
+            kappa_track,
+            t_ref,
+            bank,
+            grip,
+            v_plan,
+            a_lat_req,
+            a_lat_max,
+        });
+        s += 0.1;
+    }
+
+    eprintln!(
+        "\n# TASK-2-30 §2.1/§2.2 scan (0.1m steps)\n{:>8} {:>9} {:>9} {:>7} {:>9} {:>6} {:>6} {:>9} {:>9} {:>7}",
+        "s", "kappa_tj", "kappa_trk", "t_ref", "bank", "grip", "v_plan", "a_lat_req", "a_lat_max", "req/max"
+    );
+    for r in &rows {
+        eprintln!(
+            "{:8.1} {:9.5} {:9.5} {:7.3} {:9.5} {:6.3} {:6.2} {:9.3} {:9.3} {:7.3}",
+            r.s,
+            r.kappa_traj,
+            r.kappa_track,
+            r.t_ref,
+            r.bank,
+            r.grip,
+            r.v_plan,
+            r.a_lat_req,
+            r.a_lat_max,
+            r.a_lat_req / r.a_lat_max.max(1e-6),
+        );
+    }
+
+    // d(kappa)/ds の前進差分・最大値とその s。
+    let mut max_dkds = 0.0_f64;
+    let mut max_dkds_s = 0.0_f64;
+    for w in rows.windows(2) {
+        let dk = (w[1].kappa_traj - w[0].kappa_traj) / (w[1].s - w[0].s);
+        if dk.abs() > max_dkds.abs() {
+            max_dkds = dk;
+            max_dkds_s = w[0].s;
+        }
+    }
+    eprintln!("\nTASK-2-30 §2.1: max|d(kappa_traj)/ds| = {max_dkds:.5} at s={max_dkds_s:.1}");
+
+    // 階段の位置がステーション境界と一致するか（許容 = step_m/2 = 1.0m）。
+    let nearest_station_dist = stations_in_window
+        .iter()
+        .map(|&st| (st - max_dkds_s).abs())
+        .fold(f64::INFINITY, f64::min);
+    let at_station_boundary = nearest_station_dist <= STEP_M / 2.0;
+    eprintln!(
+        "TASK-2-30 §2.1: 最も近いステーションとの距離 = {nearest_station_dist:.3}m \
+         (<= {}? {at_station_boundary})",
+        STEP_M / 2.0
+    );
+
+    // kappa_track（トラック中心線曲率）に同じ位置・同程度の跳躍があるか。
+    let window_before = rows
+        .iter()
+        .rfind(|r| (r.s - max_dkds_s).abs() <= 1.0 && r.s <= max_dkds_s);
+    let window_after = rows.iter().find(|r| r.s >= max_dkds_s + 3.0);
+    if let (Some(before), Some(after)) = (window_before, window_after) {
+        let traj_jump = (after.kappa_traj - before.kappa_traj).abs();
+        let track_jump = (after.kappa_track - before.kappa_track).abs();
+        eprintln!(
+            "TASK-2-30 §2.1: 同区間の kappa_track 変化 = {track_jump:.5} \
+             (kappa_traj 変化 = {traj_jump:.5}・比 track/traj = {:.4})",
+            track_jump / traj_jump.max(1e-6)
+        );
+        eprintln!(
+            "  before: s={:.1} kappa_traj={:.5} kappa_track={:.5}",
+            before.s, before.kappa_traj, before.kappa_track
+        );
+        eprintln!(
+            "  after:  s={:.1} kappa_traj={:.5} kappa_track={:.5}",
+            after.s, after.kappa_traj, after.kappa_track
+        );
+    }
+
+    // §2.2: s∈[3280,3360] で a_lat_req > a_lat_max の連続区間を列挙。
+    let sub: Vec<&Row> = rows
+        .iter()
+        .filter(|r| (3280.0..=3360.0).contains(&r.s))
+        .collect();
+    let mut exceed_intervals: Vec<(f64, f64, f64, f64, f64)> = Vec::new(); // (start,end,max_ratio,req_at_max,max_at_max)
+    let mut in_interval = false;
+    let mut interval_start = 0.0_f64;
+    let mut interval_max_ratio = 0.0_f64;
+    let mut interval_req_at_max = 0.0_f64;
+    let mut interval_max_at_max = 0.0_f64;
+    for r in &sub {
+        let exceeds = r.a_lat_req > r.a_lat_max;
+        if exceeds && !in_interval {
+            in_interval = true;
+            interval_start = r.s;
+            interval_max_ratio = 0.0;
+        }
+        if exceeds {
+            let ratio = r.a_lat_req / r.a_lat_max.max(1e-6);
+            if ratio > interval_max_ratio {
+                interval_max_ratio = ratio;
+                interval_req_at_max = r.a_lat_req;
+                interval_max_at_max = r.a_lat_max;
+            }
+        }
+        if !exceeds && in_interval {
+            in_interval = false;
+            exceed_intervals.push((
+                interval_start,
+                r.s,
+                interval_max_ratio,
+                interval_req_at_max,
+                interval_max_at_max,
+            ));
+        }
+    }
+    if in_interval {
+        exceed_intervals.push((
+            interval_start,
+            sub.last().unwrap().s,
+            interval_max_ratio,
+            interval_req_at_max,
+            interval_max_at_max,
+        ));
+    }
+
+    eprintln!("\nTASK-2-30 §2.2: a_lat_req(s) > a_lat_max(s) の区間（s∈[3280,3360]）:");
+    if exceed_intervals.is_empty() {
+        eprintln!("  N/A・超過なし");
+    } else {
+        for (start, end, ratio, req, max) in &exceed_intervals {
+            eprintln!(
+                "  s∈[{start:.1},{end:.1}] (length={:.1}m) max(req/max)={ratio:.4} \
+                 (a_lat_req={req:.3} a_lat_max={max:.3})",
+                end - start
+            );
+        }
+    }
+
+    // §3 反証条件の機械判定。
+    let f_2_30_a = exceed_intervals.is_empty();
+    let f_2_30_b_boundary = at_station_boundary;
+    // track_jump/traj_jump 比が小さい（<0.2）ことを「アーティファクトの疑い」の追加条件とする。
+    let f_2_30_b_track_flat = window_before.zip(window_after).is_some_and(|(b, a)| {
+        let traj_jump = (a.kappa_traj - b.kappa_traj).abs();
+        let track_jump = (a.kappa_track - b.kappa_track).abs();
+        traj_jump > 1e-6 && (track_jump / traj_jump) < 0.20
+    });
+    let f_2_30_b = f_2_30_b_boundary && f_2_30_b_track_flat;
+    let h_2_30 = exceed_intervals
+        .iter()
+        .any(|(start, end, ..)| (end - start) >= 1.0);
+
+    eprintln!(
+        "\n=== TASK-2-30 §3 判定材料: F-2-30-a(超過区間なし)={f_2_30_a} \
+         F-2-30-b(ステーション境界一致={f_2_30_b_boundary} かつ track側は平坦={f_2_30_b_track_flat} \
+         => {f_2_30_b}) H-2-30(1m以上の超過区間あり)={h_2_30} ==="
+    );
+
+    assert!(!rows.is_empty());
 }

@@ -9,6 +9,7 @@
 //! - 曲率は必ず [`Trajectory::curvature_at`]。`Track::frame_at().curvature`
 //!   （センターライン曲率）は継ぎ目にオーバーシュートが残る（TASK-1A-5 LOW-1）。
 
+use crate::controller::deliverable_brake_decel;
 use crate::decision::{DriverIntent, DriverMode};
 use crate::model::DriverModel;
 use crate::perception::PerceivedSelf;
@@ -81,27 +82,17 @@ const LOOKAHEAD_MIN_M: f64 = 5.0;
 /// Pure Pursuit 先読み距離の上限 [m]。
 const LOOKAHEAD_MAX_M: f64 = 45.0;
 
-/// その地点で縦（制動）に使える減速度 [m/s²]。摩擦楕円の残りとブレーキトルク上限の小さい方。
-///
-/// TASK-2-3 Part F（PDC-6・Architect 承認 2026-09-09）。従来の
-/// `envelope.max_brake_decel`（ブレーキトルク由来のみ・約 26 m/s²）は摩擦円を
-/// 一切見ておらず、実タイヤの縦グリップ（45 m/s で約 20 m/s²、ターンイン区間では
-/// 横成分に食われてほぼ 0）を大きく上回る。その結果ブレーキングポイントが約 30 m
-/// 遅く計画され、T3（R63）でフロントが縦で飽和して `beta≈0` の純アンダーステアに
-/// 陥っていた。
-///
-/// `v_ref` はその地点の計画速度（[`SpeedProfile::v_at`]）、`kappa` は
-/// [`Trajectory::curvature_at`]（センターライン曲率ではない）。バンク / 路面グリップ /
-/// 標高勾配は補正しない（二重補正禁止。[`SpeedProfile`] の担当）。
-///
-/// TASK-2-5: 摩擦楕円の評価を [`PerformanceEnvelope::tyre_brake_decel`]（車軸荷重移動
-/// 込み）へ一本化した。旧 `MU_LOAD_DERATE` は廃止。
-fn plan_brake_decel(env: &PerformanceEnvelope, v_ref: f64, kappa: f64) -> f64 {
-    let v = v_ref.max(0.0);
-    let a_lat = v * v * kappa.abs(); // そこで横に使う分
-    env.tyre_brake_decel(v, 0.0, 1.0, a_lat)
-        .min(env.max_brake_decel)
-}
+// その地点で縦（制動）に使える減速度は [`deliverable_brake_decel`]
+// （`crate::controller`）が計算する。
+//
+// TASK-2-3 Part F（PDC-6・Architect 承認 2026-09-09）で導入した従来の
+// `plan_brake_decel`（摩擦楕円の残りとブレーキトルク上限の小さい方・タイヤ縦限界の
+// 満額）は、TASK-2-28〜31 の計測連鎖と TASK-2-31 監査のソース精読により
+// **Controller が構造的に引き渡せる量より約 25% 楽観的**（`tyre_brake_pedal_cap` の
+// `A_BRAKE_UTIL` キャップとトレイルブレーキ derate を知らなかった）と判明した
+// 自己整合性欠陥だった（TASK-2-32・Architect 承認 2026-09-18）。
+// [`deliverable_brake_decel`] はこの 2 つの天井を織り込んだうえで、
+// `speed.rs::brake_decel` と同型に drag を独立に加える。
 
 /// Planner の状態（平滑化のための前 tick 値）。
 #[derive(Default)]
@@ -176,7 +167,8 @@ impl Planner {
         // `reachable` が進入速度の妥当な上界であり続ける。
         let skill = lerp(0.80, 1.00, model.braking_skill.clamp(0.0, 1.0));
         // 先読み区間長は直線制動（κ = 0）能力で決める（有限に保つため）。
-        let a_ref = (plan_brake_decel(envelope, v, 0.0) * skill).max(A_BRAKE_FLOOR);
+        let a_ref = (deliverable_brake_decel(envelope, v, 0.0, model.braking_skill) * skill)
+            .max(A_BRAKE_FLOOR);
         let horizon = clamp(
             v * v / (2.0 * a_ref) + LOOKAHEAD_MARGIN_M,
             HORIZON_STEP_M,
@@ -190,7 +182,12 @@ impl Planner {
             let s_i = track.wrap_s(s + d);
             let ds_i = track.signed_delta_s(s, s_i).abs().max(d);
             let v_i = speed_profile.v_at(s_i);
-            let a_i = (plan_brake_decel(envelope, v_i, trajectory.curvature_at(s_i)) * skill)
+            let a_i = (deliverable_brake_decel(
+                envelope,
+                v_i,
+                trajectory.curvature_at(s_i),
+                model.braking_skill,
+            ) * skill)
                 .max(A_BRAKE_FLOOR);
             if a_i < a_min {
                 a_min = a_i;
