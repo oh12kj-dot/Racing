@@ -14,11 +14,14 @@ clippy 0・fmt clean。**
 K-7 の残存スピン 3/51（`error_rate=0.5` 依存の mistake パルス駆動・TASK-2-24 裁定で
 「横方向余裕が薄いコーナーに mistake パルスが入る連言」と確定済み・別機構）。
 
-**commit は未実施（プロジェクト規約により Sonnet は commit しない）。
-次アクション: 人間または Architect による最終レビュー → commit の go。**
-実装は作業ツリーに保持されている
-（`controller.rs` +81/−13・`driver.rs` +3/−6・`sim-line/trajectory.rs` +36/−0・
-`sim-core/tests/world_ai.rs` +1871/−0 の純加算）。
+**Architect 監査（APPROVED WITH NOTES）を受けて commit 済み（2026-09-18）。**
+NOTE「commit スコープが TASK-2-26/27 より広い」を踏まえ 3 commit に分割:
+`52783c5`（TASK-2-14〜2-23・縦方向ブレーキキャップ + 軸認識制動モデル）、
+`eea5e93`（TASK-2-26/27・Pure Pursuit フレーム整合是正）、
+`c4f3805`（docs・両系列の完了報告 + HANDOFF 更新）。各 commit は
+分割後の状態で個別に `cargo test --release` 全緑・clippy 0・fmt clean を
+再確認済み。`ue/Config/DefaultEngine.ini`・`view-engineering/package-lock.json`
+は本チェーンと無関係な変更のため未 commit のまま残置（人間の判断待ち）。
 
 詳細な調査の道筋（H-2-24〜H-2-27・11 件の Architect 側 predicate 欠陥の指摘を含む）は
 `TODO.md`「## TASK-2-24」〜「### TASK-2-26 Phase B 実施結果」節に全文保存。
