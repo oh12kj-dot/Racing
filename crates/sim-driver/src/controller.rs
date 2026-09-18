@@ -15,7 +15,7 @@ use crate::perception::PerceivedSelf;
 use crate::planner::Plan;
 use crate::SIM_DT;
 use sim_line::{PerformanceEnvelope, Trajectory};
-use sim_math::{approach_exponential, clamp, lerp, move_towards, saturate, smoothstep, Rng};
+use sim_math::{approach_exponential, clamp, lerp, move_towards, saturate, smoothstep, Rng, Vec3};
 use sim_track::Track;
 use sim_vehicle::{ControlInput, VehicleParams};
 
@@ -235,27 +235,60 @@ impl Controller {
     ) -> ControlInput {
         // ================= 横方向 =================
         // 1) Pure Pursuit。aim 点を車両ローカルへ写して曲率を作る。
+        //
+        // TASK-2-26 §3: 幾何を厳密に再構成する。旧実装は aim 点のトラック系成分
+        // `(lon, lat)`（`lon`=弧長・`lat`=トラック横オフセット差）を `he`（トラジェクトリ
+        // 接線基準のヨー誤差）**だけ**で回転していたが、トラック系→車両系の回転角は
+        // `he + atan(dt_ref/ds)`（トラジェクトリ接線がトラック接線からずれている分）
+        // でなければならない。この項の欠落が直線区間の定常横オフセットと K-7 の
+        // 曲率追従不足を同時に生んでいた（Architect 裁定 TASK-2-25/2-26）。
         let he = perceived.heading_error;
         // Planner がクランプ済みの aim_s を渡すが、ラップ済みであることをここでも保証する。
         let aim_s = track.wrap_s(plan.aim_s);
-        let aim_t = trajectory.t_at(aim_s);
-        let lon = plan.lookahead_m.max(1e-3);
-        let lat = aim_t - perceived.t; // + が左
-        let x_v = he.cos() * lon + he.sin() * lat;
-        let y_v = -he.sin() * lon + he.cos() * lat; // + が左（車両ローカル）
-        let alpha = y_v.atan2(x_v.max(1e-3));
-        let delta_pp = (2.0 * self.wheelbase * alpha.sin()).atan2(plan.lookahead_m.max(1e-3));
 
-        // 2) 曲率フィードフォワード（トラジェクトリ曲率。センターライン曲率は使わない）。
+        // 1-1) 車両のワールド位置・ワールドヨーを真値（perceived）から再構成する。
+        //      ヨーの再構成は `driver.rs::assemble_truth` の逆演算
+        //      （`heading_error = yaw - track_tan_yaw - traj_heading`）。
+        let veh_frame = track.frame_at(perceived.s);
+        let veh_pos = veh_frame.position + veh_frame.lateral * perceived.t;
+        let track_tan_yaw = (-veh_frame.tangent.z).atan2(veh_frame.tangent.x);
+        let traj_heading = trajectory.heading_offset_at(perceived.s);
+        let veh_yaw = track_tan_yaw + traj_heading + he;
+        // 車両ローカル前方/左方向（水平面 XZ・+Y 上・右手系。`sim_vehicle::VehicleState`
+        // の `yaw()`＝`atan2(-forward.z, forward.x)` と同じ規約）。
+        let forward_v = Vec3::new(veh_yaw.cos(), 0.0, -veh_yaw.sin());
+        let left_v = Vec3::new(-veh_yaw.sin(), 0.0, -veh_yaw.cos());
+
+        // 1-2) aim 点のワールド座標（既存 API。トラジェクトリの `t_at` がラップ済み）。
+        let aim_world = trajectory.world_at(aim_s, track);
+        let diff = aim_world - veh_pos;
+        let x_v = diff.dot(forward_v);
+        let y_v = diff.dot(left_v); // + が左（車両ローカル）
+        let alpha = y_v.atan2(x_v.max(1e-3));
+
+        // 1-3) Pure Pursuit の分母は弦長（`δ = atan(2L·sinα / L_chord)` の定義どおり）。
+        //      弧長 `plan.lookahead_m` ではない（K-7 のような高曲率区間では両者が
+        //      大きく乖離する）。
+        let chord = (x_v * x_v + y_v * y_v).sqrt().max(1e-3);
+        let delta_pp = (2.0 * self.wheelbase * alpha.sin()).atan2(chord);
+
+        // 2) アンダーステア勾配フィードフォワード（TASK-2-26 Phase B）。
         //
-        // Ackermann 項 `atan(L·κ)` はスリップ角ゼロのプラント（TASK-2-2 の運動学自転車）
-        // でだけ正しく、実タイヤでは高速コーナーで舵不足になる（`δ = L/R + K_us·a_lat`）。
-        // アンダーステア勾配項を要求横加速度 `a_lat = v²·κ_traj` から足す（TASK-2-3 PDC-5・
-        // Architect 承認 2026-09-09）。フィードフォワードなので位相遅れを持ち込まない。
+        // 旧: `atan(L·κ) + K_UNDERSTEER·a_lat`。Ackermann 項 `atan(L·κ)` はスリップ角ゼロの
+        // プラント（TASK-2-2 の運動学自転車）でだけ正しく、実タイヤでは高速コーナーで
+        // 舵不足になる（`δ = L/R + K_us·a_lat`）ため足していた（TASK-2-3 PDC-5）。
+        // **TASK-2-26 §3 が Pure Pursuit（`delta_pp`）を厳密な幾何再構成にしたことで、
+        // `delta_pp` 自体が完全な運動学的 Ackermann 角 `L·κ` を供給するようになった**
+        // （Architect 裁定・TASK-2-26 Phase 2/TASK-2-27 Phase A: K-7 頂点で実測
+        // `delta_pp ≈ 1.10·L·κ`）。`atan(L·κ)` をここに残すと**曲率権限が二重供給**され、
+        // K-7 全域で +0.1〜0.2 rad（フルロックの 20〜45%）の持続的な切り増しを生み、
+        // 51 セル robustness sweep で新規スピン 6 件を引き起こした（TASK-2-26 Phase 1
+        // 実装報告）。フィードフォワードに残すのは**タイヤコンプライアンス項のみ**
+        // （`delta_pp` が供給しない、要求横加速度に比例したアンダーステア勾配）。
         let kappa_traj = trajectory.curvature_at(perceived.s);
         let a_lat_demand = perceived.speed * perceived.speed * kappa_traj;
         let delta_ff = clamp(
-            (self.wheelbase * kappa_traj).atan() + K_UNDERSTEER * a_lat_demand,
+            K_UNDERSTEER * a_lat_demand,
             -self.max_steer_angle,
             self.max_steer_angle,
         );

@@ -3220,3 +3220,1036 @@ fn t_core_ai_diag_task219_brake_cap_healthy_zone() {
 
     assert!(peak_slip_f.is_finite());
 }
+
+// =============================================================================================
+// TASK-2-24 — ミスパルスに対する横方向外乱抑圧余裕（K-7 残存スピン再分類 + 直線クラスタ双子比較）
+// 契約: `TODO.md`「## TASK-2-24」。プロダクションコード（crates/**/src/**）差分ゼロ。
+// `rng_mistake` は独立ストリームで `error_rate=0.0` では 1 draw も消費しない
+// （`driver.rs::maybe_make_mistake` の `p_tick > 0.0 && ...` 短絡）ことを利用し、
+// 同一 (level, consistency, seed) の error_rate∈{0.0,0.5} を「ミスの有無だけが違う双子」
+// として比較する。
+//
+// 実行: cargo test -p sim-core --release --test world_ai -- --ignored --nocapture task224
+// =============================================================================================
+
+/// §2.0 Pre-step で記録する 1 tick 分の `last_input()`（ビット比較用）。
+#[derive(Clone, Copy, PartialEq)]
+struct Task224InputBits {
+    steer: u64,
+    throttle: u64,
+    brake: u64,
+}
+
+/// `error_rate` を指定した以外は `driver_model(level)` に `consistency` を上書きしたモデルで
+/// `seed` から `MAX_TICKS` tick 分の `last_input()` をビット列として記録する。
+fn record_task224_input_bits(
+    seed: u64,
+    level: f64,
+    consistency: f64,
+    error_rate: f64,
+    max_ticks: u64,
+) -> Vec<Task224InputBits> {
+    let mut world = world_with_line();
+    let rng = sim_core::rng::driver_rng(&Rng::from_seed(seed), VehicleId(0));
+    let gt = line_t(&world, GRID_S);
+    let mut m = driver_model(level);
+    m.consistency = consistency;
+    m.error_rate = error_rate;
+    world
+        .spawn_with_driver(params(), GRID_S, gt, m, rng)
+        .unwrap();
+
+    let mut out = Vec::with_capacity(max_ticks as usize);
+    for _ in 0..max_ticks {
+        world.step_sim_tick();
+        let inp = world.driver(VehicleId(0)).unwrap().last_input();
+        out.push(Task224InputBits {
+            steer: inp.steer.to_bits(),
+            throttle: inp.throttle.to_bits(),
+            brake: inp.brake.to_bits(),
+        });
+    }
+    out
+}
+
+/// 契約 §2.0 Pre-step:「`error_rate` のみが異なる双子は、最初のミス発火まで
+/// ビット同一である」ことを実測で確認する。不成立なら **H-2-24-A/B は測定不能**として
+/// panic し、以降の Phase A/B を実行しない（契約の停止条件）。
+///
+/// セルは契約が指定した `level=0.3, consistency=0.5, seed=1` に固定。
+/// ミス発生率 `error_rate=0.5` での期待発火間隔は `1/(0.5*0.30Hz) ≈ 6.7 s`
+/// （`driver.rs::MISTAKE_RATE_HZ=0.30`）なので `4000` tick（≈66.7 s）は十分な予算。
+fn verify_task224_prestep_twin_independence() {
+    const MAX_TICKS: u64 = 4000;
+    const LEVEL: f64 = 0.3;
+    const CONSISTENCY: f64 = 0.5;
+    const SEED: u64 = 1;
+
+    let clean = record_task224_input_bits(SEED, LEVEL, CONSISTENCY, 0.0, MAX_TICKS);
+    let dirty = record_task224_input_bits(SEED, LEVEL, CONSISTENCY, 0.5, MAX_TICKS);
+    assert_eq!(clean.len(), dirty.len());
+
+    let first_diff = clean.iter().zip(dirty.iter()).position(|(a, b)| a != b);
+
+    match first_diff {
+        Some(i) => {
+            eprintln!(
+                "TASK-2-24 §2.0 pre-step: OK — level={LEVEL} consistency={CONSISTENCY} seed={SEED} \
+                 の error_rate=0.0/0.5 双子は tick 0..{i} でビット同一、tick {i}（≈{:.2}s）で \
+                 初めて分岐した。rng_mistake の独立性の実測確認。",
+                i as f64 * SIM_DT
+            );
+        }
+        None => {
+            panic!(
+                "TASK-2-24 §2.0 pre-step FAILED: level={LEVEL} consistency={CONSISTENCY} seed={SEED} \
+                 の error_rate=0.0/0.5 双子が {MAX_TICKS} tick（≈{:.1}s）全区間でビット同一のままだった \
+                 — {MAX_TICKS} tick 内でミスが 1 度も発火しなかったか、rng_mistake 独立性の前提が \
+                 誤っている。H-2-24-A/B は測定不能。契約 §2.0 の停止条件により Phase A/B を実行せず \
+                 停止する。",
+                MAX_TICKS as f64 * SIM_DT
+            );
+        }
+    }
+}
+
+/// TASK-2-24 の窓内計測 1 tick 分。
+#[derive(Clone, Copy)]
+struct Task224Row {
+    tick: u64,
+    s: f64,
+    t: f64,
+    t_ref: f64,
+    /// `min(t_left - t_ref, t_ref - t_right)`（負なら基準線自体がコリドー外＝異常）。
+    margin_to_limit: f64,
+    speed: f64,
+    v_target: f64,
+    v_cap: f64,
+    brake: f64,
+    throttle: f64,
+    steer: f64,
+    beta: f64,
+}
+
+/// 1 セル（`LAP_TARGET` 周・`SWEEP_MAX_TICKS` 上限）を走らせ、指定した `s` 窓群の中の
+/// tick だけを `Task224Row` として記録しつつ、`t_core_ai_11` と同じ封じ込め／スピン判定を
+/// 並行して行う。`corridor` は `t_core_ai_11_robustness_sweep` と同じパターンで
+/// 呼び出し側が別 `World` から一度だけ取り出したものを使い回す。
+fn run_task224_cell(
+    seed: u64,
+    model: DriverModel,
+    corridor: &sim_line::Corridor,
+    windows: &[(f64, f64)],
+) -> (SweepOutcome, Vec<Task224Row>) {
+    let mut world = world_with_line();
+    let rng = sim_core::rng::driver_rng(&Rng::from_seed(seed), VehicleId(0));
+    let gt = line_t(&world, GRID_S);
+    world
+        .spawn_with_driver(params(), GRID_S, gt, model, rng)
+        .expect("spawn_with_driver should not fail for a TASK-2-24 cell");
+
+    let mut out = SweepOutcome {
+        laps_completed: 0,
+        lap_times: Vec::new(),
+        max_excursion: 0.0,
+        max_excursion_s: 0.0,
+        spun: false,
+        spin_s: 0.0,
+    };
+    let mut rows = Vec::new();
+
+    for _ in 0..SWEEP_MAX_TICKS {
+        world.step_sim_tick();
+        let e = &world.vehicles()[0];
+        let (s, t, laps) = (e.coord.s, e.coord.t, e.laps_completed);
+
+        if world.sim_tick() > WARMUP_TICKS {
+            let (t_right, t_left) = corridor.limit_bounds(s);
+            let outside = (t_right - t).max(t - t_left).max(0.0);
+            if outside > out.max_excursion {
+                out.max_excursion = outside;
+                out.max_excursion_s = s;
+            }
+            if !out.spun {
+                let beta = reconstruct_truth(&world).sideslip;
+                if beta.abs() > SPIN_BETA_RAD {
+                    out.spun = true;
+                    out.spin_s = s;
+                }
+            }
+
+            if windows.iter().any(|&(lo, hi)| s >= lo && s <= hi) {
+                let traj = world.racing_line().unwrap().trajectory();
+                let sp = world.racing_line().unwrap().speed_profile();
+                let d = world.driver(VehicleId(0)).unwrap();
+                let per = d.perceived();
+                let plan = d.plan();
+                let inp = d.last_input();
+                let beta = reconstruct_truth(&world).sideslip;
+                let t_ref = traj.t_at(s);
+                rows.push(Task224Row {
+                    tick: world.sim_tick(),
+                    s,
+                    t,
+                    t_ref,
+                    margin_to_limit: (t_left - t_ref).min(t_ref - t_right),
+                    speed: per.speed,
+                    v_target: plan.v_target,
+                    v_cap: sp.v_at(s),
+                    brake: inp.brake,
+                    throttle: inp.throttle,
+                    steer: inp.steer,
+                    beta,
+                });
+            }
+        }
+
+        if laps >= LAP_TARGET {
+            out.laps_completed = laps;
+            break;
+        }
+    }
+
+    (out, rows)
+}
+
+fn print_task224_rows(label: &str, rows: &[Task224Row]) {
+    eprintln!(
+        "\n# TASK-2-24 {label}\n{:>6} {:>8} {:>7} {:>7} {:>7} {:>7} {:>7} {:>7} {:>6} {:>6} {:>7} {:>7}",
+        "tick", "s", "t", "t_ref", "margin", "speed", "v_tgt", "v_cap", "brake", "thr", "steer", "beta"
+    );
+    for r in rows {
+        eprintln!(
+            "{:6} {:8.1} {:7.3} {:7.3} {:7.3} {:7.2} {:7.2} {:7.2} {:6.3} {:6.3} {:7.4} {:7.4}",
+            r.tick,
+            r.s,
+            r.t,
+            r.t_ref,
+            r.margin_to_limit,
+            r.speed,
+            r.v_target,
+            r.v_cap,
+            r.brake,
+            r.throttle,
+            r.steer,
+            r.beta,
+        );
+    }
+}
+
+#[test]
+#[ignore = "diagnostic: TASK-2-24 Phase A - K-7 residual spin reclassification (H-2-24-A)"]
+fn t_core_ai_diag_task224_k7_residual() {
+    verify_task224_prestep_twin_independence();
+
+    let cw = world_with_line();
+    let corridor = cw.racing_line().unwrap().corridor();
+    let window = [(3150.0_f64, 3400.0_f64)];
+
+    // 契約 §2.2 が指定した残存スピン 3 セル（consistency=0.5, error_rate=0.5 が固定条件）。
+    let cells: [(f64, u64); 3] = [(0.3, 2), (0.7, 3), (0.9, 1)];
+
+    let mut summary = Vec::new();
+    for (level, seed) in cells {
+        for &error_rate in &[0.5_f64, 0.0_f64] {
+            let mut m = driver_model(level);
+            m.consistency = 0.5;
+            m.error_rate = error_rate;
+            let (outcome, rows) = run_task224_cell(seed, m, corridor, &window);
+            let max_v_over_vcap = rows
+                .iter()
+                .fold(0.0_f64, |acc, r| acc.max(r.speed / r.v_cap.max(1e-6)));
+
+            print_task224_rows(
+                &format!("Phase A: level={level} seed={seed} error_rate={error_rate}"),
+                &rows,
+            );
+            eprintln!(
+                "TASK-2-24 Phase A summary: level={level} seed={seed} error_rate={error_rate}: \
+                 max(speed/v_cap)={max_v_over_vcap:.4} spun={} spin_s={:.1} \
+                 laps_completed={}/{LAP_TARGET} max_excursion={:.3}m@s={:.1} rows={}",
+                outcome.spun,
+                outcome.spin_s,
+                outcome.laps_completed,
+                outcome.max_excursion,
+                outcome.max_excursion_s,
+                rows.len()
+            );
+            summary.push((level, seed, error_rate, max_v_over_vcap, outcome.spun));
+        }
+    }
+
+    eprintln!("\n# TASK-2-24 H-2-24-A 判定材料（機械的に §3 を当てはめること）");
+    for (level, seed, error_rate, max_v_over_vcap, spun) in &summary {
+        eprintln!(
+            "  level={level} seed={seed} error_rate={error_rate}: max(v/v_cap)={max_v_over_vcap:.4} \
+             (>1.02? {}) spun={spun}",
+            *max_v_over_vcap > 1.02
+        );
+    }
+
+    assert!(!summary.is_empty());
+}
+
+#[test]
+#[ignore = "diagnostic: TASK-2-24 Phase B - straight-line excursion twins (H-2-24-B)"]
+fn t_core_ai_diag_task224_straight_twins() {
+    let cw = world_with_line();
+    let corridor = cw.racing_line().unwrap().corridor();
+    let windows = [(1150.0_f64, 1400.0_f64), (3450.0_f64, 3540.0_f64)];
+
+    // 契約 §2.3 が指定した直線クラスタ 3 セル（いずれも完走・スピン非汚染の既存観測）。
+    struct Cell {
+        label: &'static str,
+        level: f64,
+        consistency: f64,
+        seed: u64,
+        balanced: bool,
+    }
+    let cells = [
+        Cell {
+            label: "balanced() seed=3",
+            level: 0.0,
+            consistency: 0.0,
+            seed: 3,
+            balanced: true,
+        },
+        Cell {
+            label: "level=0.9 consistency=0.5 seed=2",
+            level: 0.9,
+            consistency: 0.5,
+            seed: 2,
+            balanced: false,
+        },
+        Cell {
+            label: "level=0.3 consistency=0.5 seed=3",
+            level: 0.3,
+            consistency: 0.5,
+            seed: 3,
+            balanced: false,
+        },
+    ];
+
+    let mut summary = Vec::new();
+    for cell in &cells {
+        for &error_rate in &[0.5_f64, 0.0_f64] {
+            let m = if cell.balanced {
+                let mut b = DriverModel::balanced();
+                b.error_rate = error_rate;
+                b
+            } else {
+                let mut m = driver_model(cell.level);
+                m.consistency = cell.consistency;
+                m.error_rate = error_rate;
+                m
+            };
+            let (outcome, rows) = run_task224_cell(cell.seed, m, corridor, &windows);
+
+            let w1: Vec<_> = rows.iter().filter(|r| r.s <= 1400.0).cloned().collect();
+            let w2: Vec<_> = rows.iter().filter(|r| r.s > 1400.0).cloned().collect();
+            print_task224_rows(
+                &format!(
+                    "Phase B W1[1150,1400]: {} error_rate={error_rate}",
+                    cell.label
+                ),
+                &w1,
+            );
+            print_task224_rows(
+                &format!(
+                    "Phase B W2[3450,3540]: {} error_rate={error_rate}",
+                    cell.label
+                ),
+                &w2,
+            );
+
+            let max_dev_w1 = w1
+                .iter()
+                .fold(0.0_f64, |acc, r| acc.max((r.t - r.t_ref).abs()));
+            let max_dev_w2 = w2
+                .iter()
+                .fold(0.0_f64, |acc, r| acc.max((r.t - r.t_ref).abs()));
+            let min_margin_w1 = w1
+                .iter()
+                .fold(f64::INFINITY, |acc, r| acc.min(r.margin_to_limit));
+            let min_margin_w2 = w2
+                .iter()
+                .fold(f64::INFINITY, |acc, r| acc.min(r.margin_to_limit));
+
+            eprintln!(
+                "TASK-2-24 Phase B summary: {} error_rate={error_rate}: \
+                 W1 max|t-t_ref|={max_dev_w1:.4} min_margin={min_margin_w1:.4} | \
+                 W2 max|t-t_ref|={max_dev_w2:.4} min_margin={min_margin_w2:.4} | \
+                 spun={} laps_completed={}/{LAP_TARGET} max_excursion={:.3}m@s={:.1}",
+                cell.label,
+                outcome.spun,
+                outcome.laps_completed,
+                outcome.max_excursion,
+                outcome.max_excursion_s,
+            );
+            summary.push((
+                cell.label,
+                error_rate,
+                max_dev_w1,
+                min_margin_w1,
+                max_dev_w2,
+                min_margin_w2,
+            ));
+        }
+    }
+
+    eprintln!("\n# TASK-2-24 H-2-24-B 判定材料（機械的に §3 を当てはめること）");
+    for (label, error_rate, max_dev_w1, min_margin_w1, max_dev_w2, min_margin_w2) in &summary {
+        eprintln!(
+            "  {label} error_rate={error_rate}: \
+             W1 max|t-t_ref|={max_dev_w1:.4} vs 0.5*margin={:.4} (成立?{}) | \
+             W2 max|t-t_ref|={max_dev_w2:.4} vs 0.5*margin={:.4} (成立?{})",
+            0.5 * min_margin_w1,
+            *max_dev_w1 < 0.5 * min_margin_w1,
+            0.5 * min_margin_w2,
+            *max_dev_w2 < 0.5 * min_margin_w2,
+        );
+    }
+
+    assert!(!summary.is_empty());
+}
+
+// =============================================================================================
+// TASK-2-25 — 直線クラスタの機構判別（遅れ vs 定常オフセット）+ K-7 横限界利用率の定量
+// 契約: `TODO.md`「## TASK-2-25」。プロダクションコード（crates/**/src/**）差分ゼロ。
+// TASK-2-24 Architect 裁定の計測器規約を適用: (1) 比・誤差は必ず同一フレーム（真値 vs
+// 真値）で評価する（`Driver::perceived()` と混在させない）、(2) 窓 raw max を破綻の
+// 順序統計量として使わない、(3) スピンした場合はスピン検出 tick で記録を打ち切る。
+//
+// 実行: cargo test -p sim-core --release --test world_ai -- --ignored --nocapture task225
+// =============================================================================================
+
+/// `planner.rs::TAU_T_TARGET` の逐語転記（診断用・調整禁止）。
+const TASK225_TAU_T_TARGET: f64 = 0.25;
+/// `speed.rs::SpeedProfile::A_LAT_SAFETY` の逐語転記（診断用・調整禁止）。
+const TASK225_A_LAT_SAFETY: f64 = 0.95;
+
+/// 真値 `(s, t, speed)` 1 点。`lookahead_m` は同 tick の `Plan::lookahead_m`
+/// （production の実値・逐語転記なし）。
+#[derive(Clone, Copy)]
+struct TruthPoint {
+    s: f64,
+    t: f64,
+    speed: f64,
+    lookahead_m: f64,
+}
+
+/// 1 セルを走らせ、指定した `s` 窓群の中の真値 `(s, t, speed, lookahead_m)` を記録する。
+/// スピンを検出したらその tick で記録を打ち切る（計測器規約 (3)）。
+fn run_task225_truth(
+    seed: u64,
+    model: DriverModel,
+    corridor: &sim_line::Corridor,
+    windows: &[(f64, f64)],
+) -> (SweepOutcome, Vec<TruthPoint>) {
+    let mut world = world_with_line();
+    let rng = sim_core::rng::driver_rng(&Rng::from_seed(seed), VehicleId(0));
+    let gt = line_t(&world, GRID_S);
+    world
+        .spawn_with_driver(params(), GRID_S, gt, model, rng)
+        .expect("spawn_with_driver should not fail for a TASK-2-25 cell");
+
+    let mut out = SweepOutcome {
+        laps_completed: 0,
+        lap_times: Vec::new(),
+        max_excursion: 0.0,
+        max_excursion_s: 0.0,
+        spun: false,
+        spin_s: 0.0,
+    };
+    let mut rows = Vec::new();
+
+    for _ in 0..SWEEP_MAX_TICKS {
+        world.step_sim_tick();
+        let e = &world.vehicles()[0];
+        let (s, t, laps) = (e.coord.s, e.coord.t, e.laps_completed);
+
+        if world.sim_tick() > WARMUP_TICKS {
+            let (t_right, t_left) = corridor.limit_bounds(s);
+            let outside = (t_right - t).max(t - t_left).max(0.0);
+            if outside > out.max_excursion {
+                out.max_excursion = outside;
+                out.max_excursion_s = s;
+            }
+            if !out.spun {
+                let beta = reconstruct_truth(&world).sideslip;
+                if beta.abs() > SPIN_BETA_RAD {
+                    out.spun = true;
+                    out.spin_s = s;
+                }
+            }
+            if out.spun {
+                break;
+            }
+            if windows.iter().any(|&(lo, hi)| s >= lo && s <= hi) {
+                let speed = e.vehicle.state().forward_speed();
+                let lookahead_m = world.driver(VehicleId(0)).unwrap().plan().lookahead_m;
+                rows.push(TruthPoint {
+                    s,
+                    t,
+                    speed,
+                    lookahead_m,
+                });
+            }
+        }
+
+        if laps >= LAP_TARGET {
+            out.laps_completed = laps;
+            break;
+        }
+    }
+
+    (out, rows)
+}
+
+struct Task225StraightCell {
+    label: &'static str,
+    level: f64,
+    consistency: f64,
+    seed: u64,
+    balanced: bool,
+}
+
+fn task225_straight_cells() -> [Task225StraightCell; 3] {
+    [
+        Task225StraightCell {
+            label: "balanced() seed=3",
+            level: 0.0,
+            consistency: 0.0,
+            seed: 3,
+            balanced: true,
+        },
+        Task225StraightCell {
+            label: "level=0.9 consistency=0.5 seed=2",
+            level: 0.9,
+            consistency: 0.5,
+            seed: 2,
+            balanced: false,
+        },
+        Task225StraightCell {
+            label: "level=0.3 consistency=0.5 seed=3",
+            level: 0.3,
+            consistency: 0.5,
+            seed: 3,
+            balanced: false,
+        },
+    ]
+}
+
+#[test]
+#[ignore = "diagnostic: TASK-2-25 Phase 0 - H-2-25-A straight-cluster lag-vs-offset discrimination"]
+fn t_core_ai_diag_task225_lag_vs_offset() {
+    let cw = world_with_line();
+    let corridor = cw.racing_line().unwrap().corridor();
+    let traj = cw.racing_line().unwrap().trajectory();
+
+    let cells = task225_straight_cells();
+    let windows_named: [(&str, f64, f64); 2] = [("W1", 1150.0, 1400.0), ("W2", 3450.0, 3540.0)];
+    let windows: [(f64, f64); 2] = [
+        (windows_named[0].1, windows_named[0].2),
+        (windows_named[1].1, windows_named[1].2),
+    ];
+
+    let mut summary = Vec::new();
+    for cell in &cells {
+        let m = if cell.balanced {
+            let mut b = DriverModel::balanced();
+            b.error_rate = 0.0;
+            b
+        } else {
+            let mut m = driver_model(cell.level);
+            m.consistency = cell.consistency;
+            m.error_rate = 0.0;
+            m
+        };
+        let (outcome, rows) = run_task225_truth(cell.seed, m, corridor, &windows);
+        eprintln!(
+            "\nTASK-2-25 H-2-25-A: {} — spun={} laps_completed={}/{LAP_TARGET} \
+             max_excursion={:.3}m@s={:.1}",
+            cell.label,
+            outcome.spun,
+            outcome.laps_completed,
+            outcome.max_excursion,
+            outcome.max_excursion_s
+        );
+
+        for &(name, lo, hi) in &windows_named {
+            let w: Vec<_> = rows
+                .iter()
+                .filter(|p| p.s >= lo && p.s <= hi)
+                .cloned()
+                .collect();
+            if w.is_empty() {
+                eprintln!("  {name}[{lo},{hi}]: 窓が空（スピン等でこの窓に到達しなかった）");
+                continue;
+            }
+            let max_e = w
+                .iter()
+                .fold(0.0_f64, |acc, p| acc.max((p.t - traj.t_at(p.s)).abs()));
+
+            // TASK-2-26 §2: 掃引を Δ∈[-60,+60] へ拡張。負の Δ は「先読み方向」
+            // （t_ref(s-Δ) = t_ref(s+|Δ|)）に対応し、H-2-26（先行オフセット）を
+            // 検出できる向き。
+            let mut best_delta = 0.0_f64;
+            let mut best_r = f64::INFINITY;
+            for step in -60..=60i32 {
+                let delta = step as f64;
+                let r = w.iter().fold(0.0_f64, |acc, p| {
+                    acc.max((p.t - traj.t_at(p.s - delta)).abs())
+                });
+                if r < best_r {
+                    best_r = r;
+                    best_delta = delta;
+                }
+            }
+
+            let v_typ = w.iter().map(|p| p.speed).sum::<f64>() / w.len() as f64;
+            let v_ref_delay = v_typ * (TASK225_TAU_T_TARGET + m.reaction_time);
+            let l_d = w.iter().map(|p| p.lookahead_m).sum::<f64>() / w.len() as f64;
+            let halved = best_r < 0.5 * max_e;
+            // TASK-2-26 §2 ゲート条件。
+            let gate_sign = best_delta < 0.0;
+            let gate_magnitude = (best_delta - (-l_d)).abs() <= 0.5 * l_d;
+            let gate_r = best_r <= 0.6 * max_e;
+            let gate_pass = gate_sign && gate_magnitude && gate_r;
+
+            eprintln!(
+                "  {name}[{lo},{hi}]: max|e(s)|={max_e:.4} Δ*={best_delta:.0}m R(Δ*)={best_r:.4} \
+                 R(Δ*)/max|e|={:.4} (半減?{halved}) v_typ={v_typ:.2} \
+                 v_typ*(TAU_T_TARGET+reaction_time)={v_ref_delay:.2}m L_d(avg lookahead_m)={l_d:.2}m \
+                 -L_d={:.2}m ゲート: sign={gate_sign} magnitude={gate_magnitude} r={gate_r} => {}",
+                best_r / max_e.max(1e-9),
+                -l_d,
+                if gate_pass { "PASS" } else { "FAIL" }
+            );
+            summary.push((
+                cell.label, name, max_e, best_delta, best_r, halved, l_d, gate_pass,
+            ));
+        }
+    }
+
+    eprintln!("\n# TASK-2-26 §2 Phase 0 ゲート判定材料（機械的に当てはめること）");
+    let all_gate_pass = summary
+        .iter()
+        .all(|&(_, _, _, _, _, _, _, gate_pass)| gate_pass);
+    for (label, name, max_e, best_delta, best_r, _halved, l_d, gate_pass) in &summary {
+        eprintln!(
+            "  {label} {name}: max|e|={max_e:.4} Δ*={best_delta:.0} R(Δ*)={best_r:.4} \
+             L_d={l_d:.2} -L_d={:.2} gate={gate_pass}",
+            -l_d
+        );
+    }
+    eprintln!(
+        "  => TASK-2-26 §2 ゲート {}（H-2-26 を{}）",
+        if all_gate_pass { "成立" } else { "不成立" },
+        if all_gate_pass {
+            "支持する（Phase 1 は人間承認後に進めてよい）"
+        } else {
+            "支持しない（Phase 1 へ進まず停止・報告）"
+        }
+    );
+
+    assert!(!summary.is_empty());
+}
+
+#[derive(Clone, Copy)]
+struct Task225LatRow {
+    s: f64,
+    speed: f64,
+    v_target: f64,
+    v_cap: f64,
+    kappa_traj: f64,
+    a_lat_cap: f64,
+    u: f64,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_task225_lat_cap(
+    seed: u64,
+    model: DriverModel,
+    envelope: &sim_line::PerformanceEnvelope,
+    corridor: &sim_line::Corridor,
+    window: (f64, f64),
+) -> (SweepOutcome, Vec<Task225LatRow>) {
+    let mut world = world_with_line();
+    let rng = sim_core::rng::driver_rng(&Rng::from_seed(seed), VehicleId(0));
+    let gt = line_t(&world, GRID_S);
+    world
+        .spawn_with_driver(params(), GRID_S, gt, model, rng)
+        .expect("spawn_with_driver should not fail for a TASK-2-25 cell");
+
+    let mut out = SweepOutcome {
+        laps_completed: 0,
+        lap_times: Vec::new(),
+        max_excursion: 0.0,
+        max_excursion_s: 0.0,
+        spun: false,
+        spin_s: 0.0,
+    };
+    let mut rows = Vec::new();
+
+    for _ in 0..SWEEP_MAX_TICKS {
+        world.step_sim_tick();
+        let e = &world.vehicles()[0];
+        let (s, t, laps) = (e.coord.s, e.coord.t, e.laps_completed);
+
+        if world.sim_tick() > WARMUP_TICKS {
+            let (t_right, t_left) = corridor.limit_bounds(s);
+            let outside = (t_right - t).max(t - t_left).max(0.0);
+            if outside > out.max_excursion {
+                out.max_excursion = outside;
+                out.max_excursion_s = s;
+            }
+            let truth = reconstruct_truth(&world);
+            if !out.spun && truth.sideslip.abs() > SPIN_BETA_RAD {
+                out.spun = true;
+                out.spin_s = s;
+            }
+            if out.spun {
+                break;
+            }
+            if s >= window.0 && s <= window.1 {
+                let speed = truth.speed.max(0.0);
+                let traj = world.racing_line().unwrap().trajectory();
+                let sp = world.racing_line().unwrap().speed_profile();
+                let plan = world.driver(VehicleId(0)).unwrap().plan();
+                let kappa_traj = traj.curvature_at(s);
+                let track = world.track();
+                let bank = track.frame_at(s).banking;
+                let grip = track
+                    .surface_at(sim_track::TrackCoord::new(s, t))
+                    .properties()
+                    .grip_multiplier;
+                let sign = kappa_traj.signum();
+                let a_lat_cap =
+                    envelope.max_lat_accel(speed, bank, grip, sign) * TASK225_A_LAT_SAFETY;
+                let u = speed * speed * kappa_traj.abs() / a_lat_cap.max(1e-6);
+                rows.push(Task225LatRow {
+                    s,
+                    speed,
+                    v_target: plan.v_target,
+                    v_cap: sp.v_at(s),
+                    kappa_traj,
+                    a_lat_cap,
+                    u,
+                });
+            }
+        }
+
+        if laps >= LAP_TARGET {
+            out.laps_completed = laps;
+            break;
+        }
+    }
+
+    (out, rows)
+}
+
+#[test]
+#[ignore = "diagnostic: TASK-2-25 Phase 0 - H-2-25-B K-7 lateral-limit utilisation"]
+fn t_core_ai_diag_task225_k7_lat_utilisation() {
+    let cw = world_with_line();
+    let corridor = cw.racing_line().unwrap().corridor();
+    let p = params();
+    let envelope = sim_line::PerformanceEnvelope::from_params(&p);
+    let window = (3150.0_f64, 3400.0_f64);
+
+    // 契約 §3.2 が指定した TASK-2-24 Phase A と同じ 3 セル（error_rate=0.0 固定）。
+    let cells: [(f64, u64); 3] = [(0.3, 2), (0.7, 3), (0.9, 1)];
+
+    let mut summary = Vec::new();
+    for (level, seed) in cells {
+        let mut m = driver_model(level);
+        m.consistency = 0.5;
+        m.error_rate = 0.0;
+        let (outcome, rows) = run_task225_lat_cap(seed, m, &envelope, corridor, window);
+
+        if rows.is_empty() {
+            eprintln!(
+                "TASK-2-25 H-2-25-B: level={level} seed={seed}: 窓が空（スピン等で到達しなかった）"
+            );
+            continue;
+        }
+
+        eprintln!(
+            "\n# TASK-2-25 H-2-25-B per-tick: level={level} seed={seed}\n{:>8} {:>7} {:>7} {:>7} \
+             {:>9} {:>9} {:>7}",
+            "s", "speed", "v_tgt", "v_cap", "kappa_tj", "a_lat_cap", "u"
+        );
+        for r in &rows {
+            eprintln!(
+                "{:8.1} {:7.2} {:7.2} {:7.2} {:9.4} {:9.3} {:7.4}",
+                r.s, r.speed, r.v_target, r.v_cap, r.kappa_traj, r.a_lat_cap, r.u
+            );
+        }
+
+        let max_u = rows.iter().fold(0.0_f64, |acc, r| acc.max(r.u));
+        let apex = rows
+            .iter()
+            .min_by(|a, b| a.v_cap.partial_cmp(&b.v_cap).unwrap())
+            .unwrap();
+        let max_over_target = rows
+            .iter()
+            .fold(f64::NEG_INFINITY, |acc, r| acc.max(r.speed - r.v_target));
+
+        eprintln!(
+            "TASK-2-25 H-2-25-B: level={level} seed={seed}: max_u={max_u:.4} \
+             apex(v_cap_min={:.2}@s={:.1})_speed/v_cap={:.4} max(speed-v_target)={max_over_target:.3} \
+             spun={} laps_completed={}/{LAP_TARGET} max_excursion={:.3}m@s={:.1} rows={}",
+            apex.v_cap,
+            apex.s,
+            apex.speed / apex.v_cap.max(1e-6),
+            outcome.spun,
+            outcome.laps_completed,
+            outcome.max_excursion,
+            outcome.max_excursion_s,
+            rows.len()
+        );
+        summary.push((level, seed, max_u));
+    }
+
+    eprintln!("\n# TASK-2-25 H-2-25-B 判定材料（機械的に §4 を当てはめること）");
+    let all_within = summary.iter().all(|&(_, _, max_u)| max_u <= 1.0);
+    for (level, seed, max_u) in &summary {
+        eprintln!(
+            "  level={level} seed={seed}: max_u={max_u:.4} (>1.0? {})",
+            *max_u > 1.0
+        );
+    }
+    eprintln!(
+        "  => H-2-25-B {}",
+        if all_within { "成立" } else { "不成立" }
+    );
+
+    assert!(!summary.is_empty());
+}
+
+// =============================================================================================
+// TASK-2-27 Phase A — K-7 脱出での曲率権限二重供給の診断（H-2-27）
+// 契約: `TODO.md`「### TASK-2-26 Phase 2 — Architect 裁定」節 Phase A。
+// プロダクションコード（crates/**/src/**）差分ゼロ。`delta_pp`（新式・production と
+// 同一）と `delta_pp_old`（旧式・独立再現）、`delta_ff` を診断側で独立に再構成する。
+// `diag_tick_line`（既存・TASK-2-11 系列が依存）とは別関数——既存の計測履歴を
+// 汚染しないため触らない。
+//
+// 実行: cargo test -p sim-core --release --test world_ai -- --ignored --nocapture task227
+// =============================================================================================
+
+#[derive(Clone, Copy)]
+struct Task227Row {
+    s: f64,
+    v: f64,
+    he: f64,
+    e_lat: f64,
+    kappa_traj: f64,
+    theta_ref: f64,
+    lookahead_m: f64,
+    chord: f64,
+    delta_pp: f64,
+    delta_pp_old: f64,
+    delta_ff: f64,
+}
+
+/// TASK-2-26 §3 の新式（production `controller.rs` §1 の逐語再現）で `delta_pp` を計算する。
+fn task227_delta_pp_new(
+    w: &World,
+    per: &sim_driver::PerceivedSelf,
+    plan: &sim_driver::Plan,
+    wheelbase: f64,
+) -> (f64, f64, f64) {
+    let track = w.track();
+    let traj = w.racing_line().unwrap().trajectory();
+    let he = per.heading_error;
+    let aim_s = track.wrap_s(plan.aim_s);
+
+    let veh_frame = track.frame_at(per.s);
+    let veh_pos = veh_frame.position + veh_frame.lateral * per.t;
+    let track_tan_yaw = (-veh_frame.tangent.z).atan2(veh_frame.tangent.x);
+    let traj_heading = traj.heading_offset_at(per.s);
+    let veh_yaw = track_tan_yaw + traj_heading + he;
+    let forward_v = sim_math::Vec3::new(veh_yaw.cos(), 0.0, -veh_yaw.sin());
+    let left_v = sim_math::Vec3::new(-veh_yaw.sin(), 0.0, -veh_yaw.cos());
+
+    let aim_world = traj.world_at(aim_s, track);
+    let diff = aim_world - veh_pos;
+    let x_v = diff.dot(forward_v);
+    let y_v = diff.dot(left_v);
+    let alpha = y_v.atan2(x_v.max(1e-3));
+    let chord = (x_v * x_v + y_v * y_v).sqrt().max(1e-3);
+    let delta_pp = (2.0 * wheelbase * alpha.sin()).atan2(chord);
+    (delta_pp, chord, traj_heading)
+}
+
+/// TASK-2-26 是正前の旧式（`controller.rs` §1 の旧実装の逐語再現）で `delta_pp` を計算する。
+fn task227_delta_pp_old(
+    w: &World,
+    per: &sim_driver::PerceivedSelf,
+    plan: &sim_driver::Plan,
+    wheelbase: f64,
+) -> f64 {
+    let track = w.track();
+    let traj = w.racing_line().unwrap().trajectory();
+    let he = per.heading_error;
+    let aim_s = track.wrap_s(plan.aim_s);
+    let aim_t = traj.t_at(aim_s);
+    let lon = plan.lookahead_m.max(1e-3);
+    let lat = aim_t - per.t;
+    let x_v = he.cos() * lon + he.sin() * lat;
+    let y_v = -he.sin() * lon + he.cos() * lat;
+    let alpha = y_v.atan2(x_v.max(1e-3));
+    (2.0 * wheelbase * alpha.sin()).atan2(plan.lookahead_m.max(1e-3))
+}
+
+#[test]
+#[ignore = "diagnostic: TASK-2-27 Phase A - K-7 exit curvature-authority double-supply (H-2-27)"]
+fn t_core_ai_diag_task227_curvature_authority() {
+    let p = params();
+    let wheelbase = p.dimensions.wheelbase;
+    let max_steer = p.steering.max_steer_angle;
+
+    let mut world = world_with_line();
+    let rng = sim_core::rng::driver_rng(&Rng::from_seed(1), VehicleId(0));
+    let gt = line_t(&world, GRID_S);
+    let mut m = driver_model(0.3);
+    m.consistency = 0.5;
+    m.error_rate = 0.0;
+    world
+        .spawn_with_driver(params(), GRID_S, gt, m, rng)
+        .unwrap();
+
+    let mut rows = Vec::new();
+    eprintln!(
+        "\n{:>8} {:>6} {:>7} {:>7} {:>8} {:>7} {:>7} {:>7} {:>7} {:>7} {:>7}",
+        "s",
+        "v",
+        "he",
+        "e_lat",
+        "kappa_tj",
+        "theta_r",
+        "lka_m",
+        "chord",
+        "d_pp",
+        "d_pp_old",
+        "d_ff"
+    );
+    for _ in 0..20_000u64 {
+        world.step_sim_tick();
+        let s = world.vehicles()[0].coord.s;
+        if world.sim_tick() > WARMUP_TICKS && (3250.0..=3450.0).contains(&s) {
+            let track = world.track();
+            let traj = world.racing_line().unwrap().trajectory();
+            let d = world.driver(VehicleId(0)).unwrap();
+            let per = d.perceived();
+            let plan = d.plan();
+
+            let (delta_pp, chord, theta_ref) = task227_delta_pp_new(&world, per, plan, wheelbase);
+            let delta_pp_old = task227_delta_pp_old(&world, per, plan, wheelbase);
+            let kappa_traj = traj.curvature_at(per.s);
+            let a_lat_demand = per.speed * per.speed * kappa_traj;
+            let delta_ff = ((wheelbase * kappa_traj).atan()
+                + ctrl_consts::K_UNDERSTEER * a_lat_demand)
+                .clamp(-max_steer, max_steer);
+            let e_lat = per.t - traj.t_at(per.s);
+
+            let row = Task227Row {
+                s: per.s,
+                v: per.speed,
+                he: per.heading_error,
+                e_lat,
+                kappa_traj,
+                theta_ref,
+                lookahead_m: plan.lookahead_m,
+                chord,
+                delta_pp,
+                delta_pp_old,
+                delta_ff,
+            };
+            eprintln!(
+                "{:8.1} {:6.2} {:7.4} {:7.3} {:8.4} {:7.4} {:7.2} {:7.2} {:7.4} {:7.4} {:7.4}",
+                row.s,
+                row.v,
+                row.he,
+                row.e_lat,
+                row.kappa_traj,
+                row.theta_ref,
+                row.lookahead_m,
+                row.chord,
+                row.delta_pp,
+                row.delta_pp_old,
+                row.delta_ff
+            );
+            rows.push(row);
+            let _ = track; // 束縛のみ（frame_at は task227_delta_pp_* 内部で使用）。
+        }
+        if s > 3450.0 {
+            break;
+        }
+    }
+
+    assert!(!rows.is_empty(), "window s∈[3250,3450] was never reached");
+
+    // P-A1: step 5（弦長分母）が不活性か。
+    let max_denom_dev = rows.iter().fold(0.0_f64, |acc, r| {
+        acc.max((r.lookahead_m / r.chord - 1.0).abs())
+    });
+    let p_a1 = max_denom_dev < 0.05;
+    eprintln!(
+        "\nP-A1 (chord denominator inert): max|lookahead_m/chord - 1| = {max_denom_dev:.4} => {}",
+        if p_a1 { "成立" } else { "不成立" }
+    );
+
+    // P-A2: 曲率二重供給（s∈[3300,3360]）。
+    let win2: Vec<_> = rows
+        .iter()
+        .filter(|r| (3300.0..=3360.0).contains(&r.s))
+        .collect();
+    let mean_abs = |f: fn(&Task227Row) -> f64, rs: &[&Task227Row]| -> f64 {
+        rs.iter().map(|r| f(r).abs()).sum::<f64>() / rs.len().max(1) as f64
+    };
+    let mean_l_kappa = win2
+        .iter()
+        .map(|r| (wheelbase * r.kappa_traj).abs())
+        .sum::<f64>()
+        / win2.len().max(1) as f64;
+    let mean_dev_new = win2
+        .iter()
+        .map(|r| (r.delta_pp - wheelbase * r.kappa_traj).abs())
+        .sum::<f64>()
+        / win2.len().max(1) as f64;
+    let mean_abs_old = mean_abs(|r| r.delta_pp_old, &win2);
+    let p_a2 = mean_dev_new < 0.3 * mean_l_kappa && mean_abs_old < 0.5 * mean_l_kappa;
+    eprintln!(
+        "P-A2 (curvature double-supply): mean|d_pp-L*kappa|={mean_dev_new:.4} (< {:.4}?) \
+         mean|d_pp_old|={mean_abs_old:.4} (< {:.4}?) mean(L*kappa)={mean_l_kappa:.4} => {}",
+        0.3 * mean_l_kappa,
+        0.5 * mean_l_kappa,
+        if p_a2 { "成立" } else { "不成立" }
+    );
+
+    // P-A3: 脱出での権限ステップ（s∈[3350,3370]）。
+    let win3: Vec<_> = rows
+        .iter()
+        .filter(|r| (3350.0..=3370.0).contains(&r.s))
+        .collect();
+    let max_step = win3.iter().fold(0.0_f64, |acc, r| {
+        acc.max((r.delta_pp - r.delta_pp_old).abs())
+    });
+    let p_a3 = max_step > 0.10;
+    eprintln!(
+        "P-A3 (exit authority step): max|d_pp-d_pp_old| in s∈[3350,3370] = {max_step:.4} rad => {}",
+        if p_a3 { "成立" } else { "不成立" }
+    );
+
+    eprintln!(
+        "\n=== TASK-2-27 Phase A 判定: P-A1={p_a1} P-A2={p_a2} P-A3={p_a3} => Phase B {} ===",
+        if p_a2 && p_a3 {
+            "実施可（P-A2∧P-A3 成立）"
+        } else {
+            "不可・Architect へ差し戻し"
+        }
+    );
+}

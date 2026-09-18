@@ -14,6 +14,9 @@ const W_FLOOR: f64 = 0.02;
 const W_DF_ITERS: u32 = 4;
 /// 重み計算の直線判定用の曲率下限 [1/m]（`speed.rs::SpeedProfile::KAPPA_MIN` と独立）。
 const W_KAPPA_MIN: f64 = 1.0e-6;
+/// [`Trajectory::heading_offset_at`] の前後差分間隔 [m]。旧
+/// `sim-driver::Driver::HEADING_DIFF_M` と同じ値 `1.0`（TASK-2-26 §3-6・ビット一致必須）。
+const HEADING_OFFSET_DIFF_M: f64 = 1.0;
 
 /// 走行軌跡の種類。`ARCHITECTURE.md` §4 の列挙に一致させる。
 ///
@@ -145,6 +148,28 @@ impl Trajectory {
         effective_stations(track, step_m).count
     }
 
+    /// **テスト専用**（TASK-2-26 §5-1 の合成幾何ユニットテスト）。`t(s) = slope · s`
+    /// の厳密な直線オフセット・曲率 0（`curvature_at` 恒等的にゼロ）のトラジェクトリを
+    /// QP を経由せず閉形式で構成する。等間隔・共線な点列に対する Catmull-Rom は
+    /// 厳密に線形補間と一致するため、`t_at` はステーション間でも `slope·s` に正確に等しく、
+    /// `heading_offset_at` は恒等的に `atan(slope)` になる。他のテストの計測系列
+    /// （QP 経由の `reference`/`reference_weighted_for_test` 等）には一切影響しない。
+    #[doc(hidden)]
+    pub fn linear_for_test(track: &Track, step_m: f64, slope: f64) -> Trajectory {
+        let stations = Stations::new(track.length(), step_m);
+        let lateral: Vec<f64> = (0..stations.count)
+            .map(|i| slope * stations.s_of(i))
+            .collect();
+        let curvature = vec![0.0_f64; stations.count];
+        Trajectory {
+            kind: TrajectoryKind::Reference,
+            stations,
+            closed: track.is_closed(),
+            lateral,
+            curvature,
+        }
+    }
+
     /// **テスト専用**（T-LINE-23）。トラック形状のみから決まる速度重み
     /// （ライン非依存。[`geometric_weights`] をそのまま公開する）。
     #[doc(hidden)]
@@ -249,6 +274,17 @@ impl Trajectory {
     pub fn world_at(&self, s: f64, track: &Track) -> Vec3 {
         let f = track.frame_at(s);
         f.position + f.lateral * self.t_at(s)
+    }
+
+    /// トラック接線に対するトラジェクトリ接線のオフセット角 `atan(dt/ds)` [rad]（前後
+    /// 差分・間隔 [`HEADING_OFFSET_DIFF_M`]）。`sim-driver::Driver::assemble_truth` の
+    /// `heading_error` 算出と `Controller` の Pure Pursuit 変換（TASK-2-26 §3-6）が
+    /// 同一の定義を共有するための単一実装。`assemble_truth` 側は本メソッド導入前の
+    /// 逐語式と**ビット一致**する（TASK-2-26 契約の必須条件）。
+    pub fn heading_offset_at(&self, s: f64) -> f64 {
+        let dt_ds = (self.t_at(s + HEADING_OFFSET_DIFF_M) - self.t_at(s - HEADING_OFFSET_DIFF_M))
+            / (2.0 * HEADING_OFFSET_DIFF_M);
+        dt_ds.atan()
     }
 
     /// **テスト専用**（T-LINE-12 KKT 残差）。`(自由点での max|g_i|, クランプ点の内向き勾配の
