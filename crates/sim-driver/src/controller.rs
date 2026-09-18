@@ -75,6 +75,17 @@ const K_BRAKE: f64 = 1.4;
 const BRAKE_SCALE_MS: f64 = 8.0;
 /// ペダル・スロットルのデッドバンド [m/s]（ヒステリシス付き）。
 const DEADBAND_MS: f64 = 0.3;
+/// タイヤ限界ブレーキキャップの利用率係数（TASK-2-22/2-23・(N1) 是正）。
+///
+/// `tyre_brake_decel` は複合荷重下で実測 3〜6%（TASK-2-22 §2 の `rho_corr(k)`
+/// 実測レンジ 0.937〜0.970）楽観（過大評価）であり、キャップをそのまま
+/// `a_tyre/a_full` に置くと前輪ロックの崖に近づきすぎる（TASK-2-20 §1
+/// `f_cliff(30)=0.988`）。`A_LAT_SAFETY`（`sim-line`・横方向・0.95）に
+/// 対称な縦方向の余裕として導入する。**`A_BRAKE_SAFETY` という識別子は
+/// 再利用しない**（TASK-2-15/2-17 で「恒久的に不要」と裁定したタイヤモデル誤差
+/// 補正とは別物——あちらは前後軸間の配分誤差、こちらは複合荷重下の意図的な
+/// 後退——であり、名前を再利用すると監査履歴が混線する）。
+const A_BRAKE_UTIL: f64 = 0.95;
 /// トレイルブレーキングの最小残し割合。
 const TRAIL_MIN: f64 = 0.35;
 /// トレイルブレーキングが効き始めるトラジェクトリ曲率 [1/m]。
@@ -329,6 +340,9 @@ impl Controller {
             LongMode::Coast => (0.0, 0.0),
         };
 
+        // タイヤ限界ブレーキフィードフォワード（TASK-2-18・(M2) 是正）。
+        brake_raw = brake_raw.min(self.tyre_brake_pedal_cap(stabilise.speed, kappa_traj));
+
         // トレイルブレーキング（§6）。下手なドライバーは進入で残せない。
         let trail = lerp(1.0, TRAIL_MIN, saturate(kappa_traj.abs() / KAPPA_TRAIL));
         let reduction = (1.0 - trail) * lerp(1.0, 0.6, self.braking_skill);
@@ -395,6 +409,27 @@ impl Controller {
 
         if drive_full > long_avail && drive_full > 1.0 {
             saturate(long_avail / drive_full)
+        } else {
+            1.0
+        }
+    }
+
+    /// タイヤ限界ブレーキフィードフォワード（TASK-2-18・(M2) 是正）。
+    ///
+    /// 速度誤差の比例制御だけではペダルが 1.0 に張り付いて前輪をロックさせる。
+    /// タイヤが受け止められる減速度 `tyre_brake_decel` を、ペダル全開が発生させる
+    /// 減速度 `max_brake_decel` で割ると「タイヤ限界をちょうど使い切る開度」になる
+    /// （`sim-vehicle` はブレーキトルクをペダル開度に線形に与えるので、これはモデルの
+    /// 反転であってフィットではない）。**`v_target` には一切触らない**
+    /// （Planner + SpeedProfile が唯一の権限。ここは「いま何割踏んでよいか」だけを決める）。
+    /// バンク / 路面グリップは [`SpeedProfile`] の担当なので中立値（0.0 / 1.0）で評価する。
+    fn tyre_brake_pedal_cap(&self, speed: f64, kappa_traj: f64) -> f64 {
+        let v = speed.max(0.0);
+        let a_lat = v * v * kappa_traj.abs();
+        let a_tyre = self.envelope.tyre_brake_decel(v, 0.0, 1.0, a_lat);
+        let a_full = self.envelope.max_brake_decel;
+        if a_tyre < a_full && a_full > 1.0e-6 {
+            saturate(A_BRAKE_UTIL * a_tyre / a_full)
         } else {
             1.0
         }

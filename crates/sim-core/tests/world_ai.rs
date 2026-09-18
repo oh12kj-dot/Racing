@@ -1045,6 +1045,15 @@ mod ctrl_consts {
         let s = transfer_at(vc) / transfer_at(GAIN_SCHED_V_REF);
         s.clamp(GAIN_SCHED_SCALE_MIN, GAIN_SCHED_SCALE_MAX)
     }
+
+    // TASK-2-14 Phase 0: 縦方向の定数（`controller.rs` から逐語追記。調整禁止）。
+    pub const K_BRAKE: f64 = 1.4;
+    pub const BRAKE_SCALE_MS: f64 = 8.0;
+    /// 契約 §2.3 の逐語追記対象（デッドバンドは本診断の再現式では使わない参考値）。
+    #[allow(dead_code)]
+    pub const DEADBAND_MS: f64 = 0.3;
+    pub const TRAIL_MIN: f64 = 0.35;
+    pub const KAPPA_TRAIL: f64 = 0.03;
 }
 
 /// perception.rs: `ceil(STABILISATION_DELAY_S / SIM_DT)` = `ceil(0.08 * 60)` = 5。
@@ -2381,4 +2390,833 @@ fn t_core_ai_diag_task213_curvature_ripple_origin() {
     eprintln!(
         "## (C2)/(C3) の判別は上の match_frac（過半 = 0.5 以上か）を hairpin 窓の出力から読むこと。"
     );
+}
+
+// =============================================================================================
+// TASK-2-14 Phase 0 — K-7 の縦方向権限とブレーキングポイントの計測（H-2-14）
+// =============================================================================================
+
+/// `planner.rs::plan_brake_decel` の逐語再現（`Planner::update` の `skill` / `A_BRAKE_FLOOR`
+/// 適用込み。`planner.rs` は `pub(crate)` のため直接呼べない）。
+fn plan_brake_decel_diag(
+    env: &sim_line::PerformanceEnvelope,
+    v_ref: f64,
+    kappa: f64,
+    braking_skill: f64,
+) -> f64 {
+    const A_BRAKE_FLOOR: f64 = 1.0;
+    let v = v_ref.max(0.0);
+    let a_lat = v * v * kappa.abs();
+    let raw = env
+        .tyre_brake_decel(v, 0.0, 1.0, a_lat)
+        .min(env.max_brake_decel);
+    let skill = lerp(0.80, 1.00, braking_skill.clamp(0.0, 1.0));
+    (raw * skill).max(A_BRAKE_FLOOR)
+}
+
+/// `speed.rs::SpeedProfile::brake_decel`（private）の逐語再現。
+fn profile_brake_decel_diag(
+    env: &sim_line::PerformanceEnvelope,
+    v: f64,
+    bank: f64,
+    grip: f64,
+    kappa: f64,
+) -> f64 {
+    let a_lat = v * v * kappa.abs();
+    let drag = 0.5 * sim_vehicle::AIR_DENSITY * v * v * env.cd_a;
+    let tyre_limit = env.tyre_brake_decel(v, bank, grip, a_lat);
+    env.max_brake_decel.min(tyre_limit) + drag / env.mass_kg
+}
+
+fn lerp(a: f64, b: f64, f: f64) -> f64 {
+    a + (b - a) * f
+}
+
+fn saturate(x: f64) -> f64 {
+    x.clamp(0.0, 1.0)
+}
+
+/// 1 tick 分の生行（production の公開アクセサから直接読む。再現も微分も `a_long` のみ）。
+#[derive(Clone, Copy)]
+struct LongRow {
+    s: f64,
+    s_perc: f64,
+    v: f64,
+    v_perc: f64,
+    v_cap: f64,
+    v_tgt: f64,
+    brake: f64,
+    thr: f64,
+    kappa_traj: f64,
+    t_err: f64,
+    beta: f64,
+    v_over_cap: f64,
+    e: f64,
+    a_long: f64,
+    trail: f64,
+    br_uncut: f64,
+    br_cut: f64,
+    a_brk_plan: f64,
+    a_brk_prof: f64,
+}
+
+/// [3150,3345]（ヘアピン）と [1440,1520]（T3・対照）を 1 セル 1 パスで計測する。
+/// `v_prev` は tick 間で持ち越す唯一の微分量（`a_long`）の元。
+fn run_task214_cell(
+    label: &str,
+    model: DriverModel,
+    seed: u64,
+    envelope: &sim_line::PerformanceEnvelope,
+) -> (Vec<LongRow>, Vec<LongRow>) {
+    let mut world = world_with_line();
+    let rng = sim_core::rng::driver_rng(&Rng::from_seed(seed), VehicleId(0));
+    let gt = line_t(&world, GRID_S);
+    world
+        .spawn_with_driver(params(), GRID_S, gt, model, rng)
+        .unwrap();
+
+    let braking_skill = model.braking_skill;
+    let mut hairpin_rows = Vec::new();
+    let mut t3_rows = Vec::new();
+    let mut v_prev: Option<f64> = None;
+
+    eprintln!("\n# TASK-2-14 Phase 0: per-tick trace — cell {label}");
+    eprintln!(
+        "{:>8} {:>8} {:>7} {:>7} {:>7} {:>7} {:>6} {:>6} {:>8} {:>7} {:>7} {:>7} {:>7} {:>7} {:>6} {:>7} {:>7} {:>8} {:>8}",
+        "s", "s_perc", "v", "v_perc", "v_cap", "v_tgt", "brake", "thr", "kappa_tj", "t_err",
+        "beta", "v/vcap", "e", "a_long", "trail", "br_unc", "br_cut", "abk_pln", "abk_prf"
+    );
+
+    for _ in 0..20_000u64 {
+        world.step_sim_tick();
+        let s = world.vehicles()[0].coord.s;
+        let t = world.vehicles()[0].coord.t;
+        let v = world.vehicles()[0].vehicle.state().forward_speed();
+        let in_hairpin = (3150.0..=3345.0).contains(&s);
+        let in_t3 = (1440.0..=1520.0).contains(&s);
+
+        if world.sim_tick() > WARMUP_TICKS && (in_hairpin || in_t3) {
+            let track = world.track();
+            let traj = world.racing_line().unwrap().trajectory();
+            let sp = world.racing_line().unwrap().speed_profile();
+            let d = world.driver(VehicleId(0)).unwrap();
+            let per = d.perceived();
+            let plan = d.plan();
+            let inp = d.last_input();
+            let beta = reconstruct_truth(&world).sideslip;
+
+            let v_cap = sp.v_at(s);
+            let kappa_traj = traj.curvature_at(s);
+            let t_err = t - traj.t_at(s);
+            let e = plan.v_target - per.speed;
+            let a_long = match v_prev {
+                Some(vp) => (v - vp) / SIM_DT,
+                None => 0.0,
+            };
+
+            // controller.rs が実際に使う kappa は perceived.s（予見経路の予見点）。
+            // trail/br_uncut/br_cut の逐語再現はこれと一致させないと production の
+            // `brake` との比較が意味を持たない（§2.3 の kappa_traj 列自体は真値 s、
+            // ここだけ production と同じ予見量を使う。TASK-2-14 §2.3 は列の出所を
+            // 指定しているが trail の再現式は「controller.rs の逐語再現」が要件 §1.2）。
+            let kappa_ctrl = traj.curvature_at(per.s);
+            let trail = lerp(
+                1.0,
+                ctrl_consts::TRAIL_MIN,
+                saturate(kappa_ctrl.abs() / ctrl_consts::KAPPA_TRAIL),
+            );
+            let br_uncut = saturate(ctrl_consts::K_BRAKE * (-e) / ctrl_consts::BRAKE_SCALE_MS);
+            let reduction = (1.0 - trail) * lerp(1.0, 0.6, braking_skill);
+            let br_cut = br_uncut * (1.0 - reduction);
+
+            let a_brk_plan = plan_brake_decel_diag(envelope, v_cap, kappa_traj, braking_skill);
+            let bank = track.frame_at(s).banking;
+            let grip = track
+                .surface_at(sim_track::TrackCoord::new(s, traj.t_at(s)))
+                .properties()
+                .grip_multiplier;
+            let a_brk_prof = profile_brake_decel_diag(envelope, v_cap, bank, grip, kappa_traj);
+
+            let row = LongRow {
+                s,
+                s_perc: per.s,
+                v,
+                v_perc: per.speed,
+                v_cap,
+                v_tgt: plan.v_target,
+                brake: inp.brake,
+                thr: inp.throttle,
+                kappa_traj,
+                t_err,
+                beta,
+                v_over_cap: v / v_cap.max(1e-6),
+                e,
+                a_long,
+                trail,
+                br_uncut,
+                br_cut,
+                a_brk_plan,
+                a_brk_prof,
+            };
+            eprintln!(
+                "{:8.1} {:8.1} {:7.2} {:7.2} {:7.2} {:7.2} {:6.2} {:6.2} {:8.4} {:7.3} \
+                 {:7.3} {:7.3} {:7.2} {:7.2} {:6.3} {:7.3} {:7.3} {:8.3} {:8.3}",
+                row.s,
+                row.s_perc,
+                row.v,
+                row.v_perc,
+                row.v_cap,
+                row.v_tgt,
+                row.brake,
+                row.thr,
+                row.kappa_traj,
+                row.t_err,
+                row.beta,
+                row.v_over_cap,
+                row.e,
+                row.a_long,
+                row.trail,
+                row.br_uncut,
+                row.br_cut,
+                row.a_brk_plan,
+                row.a_brk_prof,
+            );
+            if in_hairpin {
+                hairpin_rows.push(row);
+            } else {
+                t3_rows.push(row);
+            }
+        }
+        v_prev = Some(v);
+        if s >= 3350.0 {
+            break;
+        }
+    }
+
+    (hairpin_rows, t3_rows)
+}
+
+/// §2.4 の要約 8 項目を 1 窓分出力する。
+fn summarise_task214_window(label: &str, rows: &[LongRow]) {
+    if rows.is_empty() {
+        eprintln!("\n## {label}: no rows captured (car did not reach / traverse this window)");
+        return;
+    }
+
+    // 1. max(v/v_cap)
+    let (peak, peak_row) =
+        rows.iter()
+            .map(|r| (r.v_over_cap, r))
+            .fold((f64::MIN, rows[0]), |acc, x| {
+                if x.0 > acc.0 {
+                    (x.0, *x.1)
+                } else {
+                    acc
+                }
+            });
+    eprintln!("\n## {label} summary:");
+    eprintln!("1. max(v/v_cap) = {peak:.4} at s={:.1}", peak_row.s);
+
+    // 2. first crossing of 1.00 / 1.05 / 1.10
+    let first_cross = |thresh: f64| rows.iter().find(|r| r.v_over_cap > thresh).map(|r| r.s);
+    let s_100 = first_cross(1.00);
+    let s_105 = first_cross(1.05);
+    let s_110 = first_cross(1.10);
+    eprintln!(
+        "2. first v/v_cap > 1.00 at s={} | > 1.05 at s={} | > 1.10 at s={}",
+        s_100.map_or("(never)".to_string(), |s| format!("{s:.1}")),
+        s_105.map_or("(never)".to_string(), |s| format!("{s:.1}")),
+        s_110.map_or("(never)".to_string(), |s| format!("{s:.1}")),
+    );
+
+    // 3. v_tgt > v_cap tick count
+    let over_plan = rows.iter().filter(|r| r.v_tgt > r.v_cap).count();
+    eprintln!(
+        "3. v_tgt > v_cap tick count = {over_plan}{}",
+        if over_plan > 0 {
+            " -- BLOCKER: T-AI-04 structural guarantee (0 <= v_target <= v_cap) is violated"
+        } else {
+            ""
+        }
+    );
+
+    // 4. max(v_perc - v_tgt)
+    let (max_track_err, mte_row) =
+        rows.iter()
+            .map(|r| (r.v_perc - r.v_tgt, r))
+            .fold((f64::MIN, rows[0]), |acc, x| {
+                if x.0 > acc.0 {
+                    (x.0, *x.1)
+                } else {
+                    acc
+                }
+            });
+    eprintln!(
+        "4. max(v_perc - v_tgt) = {max_track_err:+.3} m/s at s={:.1}",
+        mte_row.s
+    );
+
+    // 5. brake/br_uncut/br_cut/trail at that point
+    eprintln!(
+        "5. at s={:.1}: brake={:.3} br_uncut={:.3} br_cut={:.3} trail={:.3}",
+        mte_row.s, mte_row.brake, mte_row.br_uncut, mte_row.br_cut, mte_row.trail
+    );
+
+    // 6. brake >= 0.99 tick count
+    let saturated = rows.iter().filter(|r| r.brake >= 0.99).count();
+    eprintln!("6. brake >= 0.99 tick count = {saturated} / {}", rows.len());
+
+    // 7. first |t_err| > 0.30 / 1.00, and ordering vs #2 (s_105)
+    let first_terr = |thresh: f64| rows.iter().find(|r| r.t_err.abs() > thresh).map(|r| r.s);
+    let s_terr_030 = first_terr(0.30);
+    let s_terr_100 = first_terr(1.00);
+    eprintln!(
+        "7. first |t_err| > 0.30 m at s={} | > 1.00 m at s={}",
+        s_terr_030.map_or("(never)".to_string(), |s| format!("{s:.1}")),
+        s_terr_100.map_or("(never)".to_string(), |s| format!("{s:.1}")),
+    );
+    let causal = match (s_105, s_terr_030) {
+        (Some(over), Some(err)) if over < err => {
+            format!("overspeed FIRST (s={over:.1} < s={err:.1}) -> lateral track_err is a CONSEQUENCE of longitudinal overspeed -> K-7 is longitudinal")
+        }
+        (Some(over), Some(err)) if err < over => {
+            format!("track_err FIRST (s={err:.1} < s={over:.1}) -> overspeed (if any) is a CONSEQUENCE of lateral track_err, not the dominant factor")
+        }
+        (Some(over), Some(_err)) => {
+            format!("overspeed and track_err cross at the same s ({over:.1}) -- ambiguous, do not force a direction")
+        }
+        (Some(over), None) => format!(
+            "v/v_cap crossed 1.05 at s={over:.1} but |t_err| never exceeded 0.30 m in this window"
+        ),
+        (None, Some(err)) => format!(
+            "|t_err| crossed 0.30 m at s={err:.1} but v/v_cap never exceeded 1.05 in this window"
+        ),
+        (None, None) => {
+            "neither v/v_cap > 1.05 nor |t_err| > 0.30 m occurred in this window".to_string()
+        }
+    };
+    eprintln!("   causal direction: {causal}");
+
+    // 8. min(a_brk_plan) / min(a_brk_prof) and ratio
+    let min_plan = rows.iter().map(|r| r.a_brk_plan).fold(f64::MAX, f64::min);
+    let min_prof = rows.iter().map(|r| r.a_brk_prof).fold(f64::MAX, f64::min);
+    eprintln!(
+        "8. min(a_brk_plan) = {min_plan:.3} m/s^2, min(a_brk_prof) = {min_prof:.3} m/s^2, \
+         ratio (plan/prof) = {:.4}",
+        min_plan / min_prof
+    );
+}
+
+/// 実行: `cargo test -p sim-core --release --test world_ai -- --ignored --nocapture t_core_ai_diag_task214_long_authority`
+#[test]
+#[ignore = "diagnostic: TASK-2-14 Phase 0 - K-7 longitudinal authority / braking point (H-2-14)"]
+fn t_core_ai_diag_task214_long_authority() {
+    let p = params();
+    let envelope = sim_line::PerformanceEnvelope::from_params(&p);
+
+    let mut clean = clean_reference_driver();
+    clean.consistency = 1.0;
+    clean.error_rate = 0.0;
+
+    let mut failing = driver_model(0.9);
+    failing.consistency = 0.5;
+    failing.error_rate = 0.0;
+
+    let mut f_hairpin: Option<(Vec<LongRow>, Vec<LongRow>)> = None;
+
+    for (label, model) in [
+        ("CLEAN (0.6/1.0/0.0)", clean),
+        ("FAILING (0.9/0.5/0.0)", failing),
+    ] {
+        let (hairpin, t3) = run_task214_cell(label, model, 1, &envelope);
+        summarise_task214_window(&format!("{label} / hairpin [3150,3345]"), &hairpin);
+        summarise_task214_window(&format!("{label} / T3 [1440,1520] (control)"), &t3);
+        if label.starts_with("CLEAN") {
+            // §3 F-2-14（反証条件）: CLEAN セルのヘアピン窓全体で
+            // max(v/v_cap) <= 1.05 かつ max(v_perc - v_tgt) <= 1.0 m/s。
+            let max_ratio = hairpin
+                .iter()
+                .map(|r| r.v_over_cap)
+                .fold(f64::MIN, f64::max);
+            let max_track_err = hairpin
+                .iter()
+                .map(|r| r.v_perc - r.v_tgt)
+                .fold(f64::MIN, f64::max);
+            let f214_refuted = max_ratio <= 1.05 && max_track_err <= 1.0;
+            eprintln!(
+                "\n# §3 F-2-14 判定 (CLEAN/hairpin): max(v/v_cap)={max_ratio:.4} (<=1.05?), \
+                 max(v_perc-v_tgt)={max_track_err:.3} (<=1.0?) -> H-2-14 {}",
+                if f214_refuted {
+                    "REFUTED (stop here; do not proceed to L1-L4)"
+                } else {
+                    "NOT refuted; proceed to L1-L4 branch judgment"
+                }
+            );
+            if f214_refuted {
+                eprintln!(
+                    "\n# TASK-2-14 STOP: F-2-14 has been satisfied. Per contract §3/§6, branch \
+                     judgment (L1-L4) and further analysis are skipped. Report this result to \
+                     the Architect; the recommended next step is (A) -- unfreeze sim-driver's \
+                     lateral control layer."
+                );
+                return;
+            }
+        }
+        if label.starts_with("FAILING") {
+            f_hairpin = Some((hairpin, t3));
+        }
+    }
+
+    // §3 分岐判定 (L1)-(L4)。F-2-14 が不成立だった場合のみここへ到達する
+    // （FAILING セルのヘアピン窓で機械的に判定する。CLEAN セルの結果は上の
+    // summarise_task214_window 出力に残っており、Architect が併読できる）。
+    let (hairpin, _t3) = f_hairpin.expect("FAILING cell was run");
+    eprintln!("\n# §3 分岐判定 (L1)-(L4) — FAILING cell hairpin window");
+
+    let l1_v_tgt_over_cap = hairpin.iter().any(|r| r.v_tgt > r.v_cap);
+    let vcap_fall_start = hairpin
+        .windows(2)
+        .find(|w| w[1].v_cap < w[0].v_cap - 1e-6)
+        .map(|w| w[0].s);
+    let vtgt_fall_start = hairpin
+        .windows(2)
+        .find(|w| w[1].v_tgt < w[0].v_tgt - 1e-6)
+        .map(|w| w[0].s);
+    let l1_lag_20m = match (vcap_fall_start, vtgt_fall_start) {
+        (Some(a), Some(b)) => b - a >= 20.0,
+        _ => false,
+    };
+    let l1 = l1_v_tgt_over_cap || l1_lag_20m;
+    eprintln!(
+        "(L1) planning-side: v_tgt>v_cap ever={l1_v_tgt_over_cap}, v_cap fall starts s={:?}, \
+         v_tgt fall starts s={:?}, lag>=20m={l1_lag_20m} -> {}",
+        vcap_fall_start,
+        vtgt_fall_start,
+        if l1 { "(L1) 該当" } else { "(L1) 非該当" }
+    );
+
+    let max_track_err =
+        hairpin
+            .iter()
+            .map(|r| (r.v_perc - r.v_tgt, r))
+            .fold((f64::MIN, hairpin[0]), |acc, x| {
+                if x.0 > acc.0 {
+                    (x.0, *x.1)
+                } else {
+                    acc
+                }
+            });
+    let l2 = !l1_v_tgt_over_cap && max_track_err.0 > 2.0 && max_track_err.1.brake < 0.99;
+    eprintln!(
+        "(L2) execution-side: v_tgt<=v_cap always={}, max(v_perc-v_tgt)={:.3} at s={:.1} \
+         (brake there={:.3}) -> {}",
+        !l1_v_tgt_over_cap,
+        max_track_err.0,
+        max_track_err.1.s,
+        max_track_err.1.brake,
+        if l2 { "(L2) 該当" } else { "(L2) 非該当" }
+    );
+
+    let min_plan = hairpin
+        .iter()
+        .map(|r| r.a_brk_plan)
+        .fold(f64::MAX, f64::min);
+    let min_prof = hairpin
+        .iter()
+        .map(|r| r.a_brk_prof)
+        .fold(f64::MAX, f64::min);
+    let l3 = (min_plan / min_prof) < 0.7;
+    eprintln!(
+        "(L3) model mismatch: min(a_brk_plan)={min_plan:.3}, min(a_brk_prof)={min_prof:.3}, \
+         ratio={:.4} (<0.7?) -> {}",
+        min_plan / min_prof,
+        if l3 { "(L3) 該当" } else { "(L3) 非該当" }
+    );
+
+    let max_perc_lag = hairpin
+        .iter()
+        .map(|r| (r.s - r.s_perc).abs())
+        .fold(f64::MIN, f64::max);
+    let l4_lag = max_perc_lag > 5.0;
+    // v_cap の下降勾配が最大の区間が 5.0 m グリッドを跨いでいるか: 隣接ステーション間の
+    // v_cap 落差が最大の s 区間を探す（HORIZON_STEP_M と同一の粒度で近似）。
+    let steepest = hairpin
+        .windows(2)
+        .map(|w| (w[0].v_cap - w[1].v_cap, w[0].s, w[1].s))
+        .fold(
+            (f64::MIN, 0.0, 0.0),
+            |acc, x| if x.0 > acc.0 { x } else { acc },
+        );
+    let l4_grid = (steepest.2 - steepest.1) > 5.0;
+    let l4 = l4_lag || l4_grid;
+    eprintln!(
+        "(L4) perception/scan-grid: max(s-s_perc)={max_perc_lag:.3} (>5.0?)={l4_lag}, \
+         steepest v_cap drop spans s={:.1}->{:.1} ({:.2}m, >5.0?)={l4_grid} -> {}",
+        steepest.1,
+        steepest.2,
+        steepest.2 - steepest.1,
+        if l4 {
+            "(L4) 該当（副次要因）"
+        } else {
+            "(L4) 非該当"
+        }
+    );
+
+    // 因果の向き（必須・1 行で結論）は summarise_task214_window の "causal direction" 行
+    // （FAILING/hairpin 窓）が既に出している。ここでは分岐の該当順位のみをまとめる。
+    let mut hits = Vec::new();
+    if l1 {
+        hits.push("L1");
+    }
+    if l2 {
+        hits.push("L2");
+    }
+    if l3 {
+        hits.push("L3");
+    }
+    if l4 {
+        hits.push("L4 (secondary)");
+    }
+    eprintln!(
+        "\n# §3 結論: 該当した分岐 = {}",
+        if hits.is_empty() {
+            "(none — (L1)-(L4) のいずれにも該当せず。自己判断で解釈を作らず停止して報告)"
+                .to_string()
+        } else {
+            hits.join(", ")
+        }
+    );
+}
+
+// =============================================================================================
+// TASK-2-18（(M2) 是正・タイヤ限界ブレーキフィードフォワード）§3.3
+// 閉ループでの下流影響の観測（TASK-2-17 監査 所見 I の消化）。合否判定はしない。
+// 既存の閉ループハーネス（`run_solo_until` / `clean_reference_driver` / `reconstruct_truth`）
+// を再利用する。新しい `World` 構築・spawn ロジックは書き起こさない。
+// =============================================================================================
+
+/// TASK-2-18 §3.3 の集計: K-7 ヘアピン窓（s∈[3260,3400]）での是正後の閉ループ挙動。
+///
+/// **「是正前」は本テストでは再現しない**（`tyre_brake_pedal_cap` を無効化する経路は
+/// 契約に存在しない——追加の toggle は許可されていない）。代わりに、TASK-2-14/2-15/2-16 の
+/// 既存診断が既に記録した「是正前」の事実（このドライバーはこの窓で `brake` がほぼ
+/// フルに張り付き、表 B（TASK-2-15）で全セル投入直後に `slip_f=1.0` へ達する）を
+/// 本テスト冒頭に転記し、その上で「是正後」の実測値を報告する。
+///
+/// **`run_solo_until` を再利用しない**（K-7 は未解決のため、このドライバー・seed はこの窓の
+/// 先で依然スピンし得る——`run_solo_until` は到達しなければ panic するため、本テストの
+/// 目的（合否判定なしで数値を残す）に合わない）。`run_solo_from_until` と同じ spawn/tick
+/// 構成に**合わせて**、panic しない専用ループをここに置く（契約 §3.3 の「流用元が無い場合は
+/// 既存診断の構成に合わせる」に従う）。
+#[test]
+#[ignore = "TASK-2-18 §3.3 の下流影響観測（合否判定なし・数値を残すのが目的）"]
+fn t_core_ai_diag_task218_brake_cap_downstream() {
+    eprintln!(
+        "# 是正前（既存記録・本テストでは再現しない）: TASK-2-14 §3.1 はヘアピン進入で \
+         brake がほぼフル飽和のまま v/v_cap が上昇し続ける区間を記録。TASK-2-15 表 B は \
+         複合制動の全セルで brake=1.0 投入直後に slip_f=1.0（前輪即ロック）に達することを \
+         記録している。"
+    );
+
+    const WIN_LO: f64 = 3150.0;
+    const WIN_HI: f64 = 3400.0;
+    const MAX_TICKS: u64 = 6000;
+
+    let mut world = world_with_line();
+    let rng = sim_core::rng::driver_rng(&Rng::from_seed(1), VehicleId(0));
+    let gt = line_t(&world, GRID_S);
+    world
+        .spawn_with_driver(params(), GRID_S, gt, clean_reference_driver(), rng)
+        .unwrap();
+
+    let p = params();
+    let env = sim_line::PerformanceEnvelope::from_params(&p);
+
+    let mut peak_slip_f = 0.0_f64;
+    let mut peak_slip_f_s = 0.0_f64;
+    let mut peak_abs_he = 0.0_f64;
+    let mut peak_abs_he_s = 0.0_f64;
+    let mut first_lockup_s: Option<f64> = None; // slip_f が初めて 0.95 を超えた s。
+    let mut cap_active_ticks = 0u64;
+    let mut window_ticks = 0u64;
+    let mut window_enter_tick: Option<u64> = None;
+    let mut window_exit_tick: Option<u64> = None;
+    let mut spun = false;
+    let mut final_s = 0.0_f64;
+
+    for tick_counter in 1..=MAX_TICKS {
+        world.step_sim_tick();
+        let s = world.vehicles()[0].coord.s;
+        final_s = s;
+        if world.vehicles()[0].vehicle.state().recovered_steps != 0 {
+            spun = true;
+        }
+        if world.sim_tick() <= WARMUP_TICKS || !(WIN_LO..=WIN_HI).contains(&s) {
+            if s > WIN_HI {
+                break; // 窓を通り過ぎた（スピンで巻き戻っていない限り以降は測るものがない）。
+            }
+            continue;
+        }
+        window_ticks += 1;
+        if window_enter_tick.is_none() {
+            window_enter_tick = Some(tick_counter);
+        }
+        window_exit_tick = Some(tick_counter);
+
+        let truth = reconstruct_truth(&world);
+        if truth.heading_error.abs() > peak_abs_he {
+            peak_abs_he = truth.heading_error.abs();
+            peak_abs_he_s = s;
+        }
+
+        let st = world.vehicles()[0].vehicle.state();
+        let slip_f = 0.5 * (st.wheels[0].slip_ratio.abs() + st.wheels[1].slip_ratio.abs());
+        if slip_f > peak_slip_f {
+            peak_slip_f = slip_f;
+            peak_slip_f_s = s;
+        }
+        if slip_f > 0.95 && first_lockup_s.is_none() {
+            first_lockup_s = Some(s);
+        }
+
+        let d = world.driver(VehicleId(0)).unwrap();
+        let inp = d.last_input();
+        let traj = world.racing_line().unwrap().trajectory();
+        let kappa_traj = traj.curvature_at(truth.s);
+        let v = truth.speed.max(0.0);
+        let a_lat = v * v * kappa_traj.abs();
+        let a_tyre = env.tyre_brake_decel(v, 0.0, 1.0, a_lat);
+        let a_full = env.max_brake_decel;
+        let cap = if a_tyre < a_full && a_full > 1.0e-6 {
+            (a_tyre / a_full).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        // キャップが実際に効いている（ブレーキ出力がキャップ近傍で頭打ち）かの粗い判定。
+        if inp.brake > 0.01 && (inp.brake - cap).abs() < 0.02 && cap < 0.99 {
+            cap_active_ticks += 1;
+        }
+    }
+
+    let section_ticks = match (window_enter_tick, window_exit_tick) {
+        (Some(a), Some(b)) => b.saturating_sub(a) + 1,
+        _ => 0,
+    };
+    let section_time_s = section_ticks as f64 * SIM_DT;
+
+    eprintln!(
+        "\n# 是正後（本テストの実測）: window s=[{WIN_LO},{WIN_HI}] final_s={final_s:.1} \
+         spun_in_run={spun} section_time={section_time_s:.3}s ({section_ticks} ticks / \
+         {window_ticks} 観測 tick) peak|slip_f|={peak_slip_f:.4}@s={peak_slip_f_s:.1} \
+         peak|he|={peak_abs_he:.4}rad@s={peak_abs_he_s:.1} first_lockup_s={first_lockup_s:?} \
+         cap_active_ticks={cap_active_ticks}"
+    );
+    eprintln!(
+        "# 解釈（報告のみ・合否判定はしない）: peak|slip_f| が 1.0 未満（ロック未発生）であれば \
+         (M2) が解消されたことの直接の証拠。cap_active_ticks>0 はキャップが実際にこの窓で \
+         作用したことを示す。first_lockup_s がブレーキング区間（進入・トレイル）の中か、\
+         それとも既知の K-7 スピン発症域（s≈3306-3340 以降）かで、(M2) 自体の効果と \
+         K-7（未解決・別機構）の残存を切り分ける材料になる。"
+    );
+
+    assert!(peak_slip_f.is_finite() && peak_abs_he.is_finite());
+}
+
+// ============================================================================================
+// TASK-2-19 §4: 交絡のない制動区間での (M2) 再観測（所見 M の消化）
+// ============================================================================================
+//
+// 契約: `TODO.md` `## TASK-2-19` §4。`t_core_ai_diag_task218_brake_cap_downstream`（直上）と
+// 同じ panic しない専用ループ構成を再利用する。プロダクションコードは読むだけ（凍結）。
+
+/// 窓選定の根拠: s∈[1440,1520]（T3 進入）は TASK-2-12 Phase A'
+/// （`t_core_ai_diag_task212_line_differential_admissibility`）が対照区間として使い、
+/// `dr_over_psi=0.4482`（ヘアピンの半分未満の 0.5*worst 判定基準に僅差で届かない値）と
+/// 記録した区間そのもの——追従に構造的な余裕があることが既存診断で確認済み。
+/// K-7（ヘアピン、未解決・別機構）を避けるためにこの窓を選ぶ。
+#[test]
+#[ignore = "TASK-2-19 §4 の計測ジョブ（合否判定は報告内で行う・数値を残すのが目的）"]
+fn t_core_ai_diag_task219_brake_cap_healthy_zone() {
+    eprintln!(
+        "# 窓選定の根拠: s∈[1440,1520]（T3 進入）は TASK-2-12 Phase A' の対照区間であり、\
+         dr_over_psi=0.4482（ヘアピンの半分未満）と記録済み = 追従に余裕がある健全な区間。\
+         K-7（ヘアピン、未解決・別機構）を避けるために選んだ。"
+    );
+
+    const WIN_LO: f64 = 1440.0;
+    const WIN_HI: f64 = 1520.0;
+    const MAX_TICKS: u64 = 4000;
+
+    let mut world = world_with_line();
+    let rng = sim_core::rng::driver_rng(&Rng::from_seed(1), VehicleId(0));
+    let gt = line_t(&world, GRID_S);
+    world
+        .spawn_with_driver(params(), GRID_S, gt, clean_reference_driver(), rng)
+        .unwrap();
+
+    let p = params();
+    let env = sim_line::PerformanceEnvelope::from_params(&p);
+    // `kappa_peak_verbatim`（`envelope_vs_vehicle.rs`）と同一式。別クレートのテストなので再掲。
+    let kappa_peak = (std::f64::consts::FRAC_PI_2 / p.tyre.cx).tan() / p.tyre.bx;
+
+    let mut peak_slip_f = 0.0_f64;
+    let mut peak_slip_f_v = 0.0_f64;
+    let mut peak_slip_f_s = 0.0_f64;
+    let mut cap_active_slip_f_max = 0.0_f64;
+    let mut cap_active_ticks = 0u64;
+    let mut window_ticks = 0u64;
+    let mut window_enter_tick: Option<u64> = None;
+    let mut window_exit_tick: Option<u64> = None;
+    let mut v_sum = 0.0_f64;
+    let mut v_target_sum = 0.0_f64;
+    let mut spun = false;
+    let mut final_s = 0.0_f64;
+
+    eprintln!(
+        "\n{:>8} {:>8} {:>8} {:>9} {:>9} {:>6} {:>8} {:>8} {:>9} {:>9}",
+        "s", "v", "v_tgt", "brake", "pedal_cap", "capd?", "slip_f", "slip_r", "he", "a_lat"
+    );
+
+    for tick_counter in 1..=MAX_TICKS {
+        world.step_sim_tick();
+        let s = world.vehicles()[0].coord.s;
+        final_s = s;
+        if world.vehicles()[0].vehicle.state().recovered_steps != 0 {
+            spun = true;
+        }
+        if world.sim_tick() <= WARMUP_TICKS || !(WIN_LO..=WIN_HI).contains(&s) {
+            if s > WIN_HI {
+                break; // 窓を通り過ぎた（以降は測るものがない）。
+            }
+            continue;
+        }
+        window_ticks += 1;
+        if window_enter_tick.is_none() {
+            window_enter_tick = Some(tick_counter);
+        }
+        window_exit_tick = Some(tick_counter);
+
+        let truth = reconstruct_truth(&world);
+        let st = world.vehicles()[0].vehicle.state();
+        let slip_f = 0.5 * (st.wheels[0].slip_ratio.abs() + st.wheels[1].slip_ratio.abs());
+        let slip_r = 0.5 * (st.wheels[2].slip_ratio.abs() + st.wheels[3].slip_ratio.abs());
+        let v = truth.speed.max(0.0);
+        v_sum += v;
+
+        let d = world.driver(VehicleId(0)).unwrap();
+        let inp = d.last_input();
+        let plan = d.plan();
+        v_target_sum += plan.v_target;
+        let traj = world.racing_line().unwrap().trajectory();
+        let kappa_traj = traj.curvature_at(truth.s);
+        let a_lat = v * v * kappa_traj.abs();
+        let a_tyre = env.tyre_brake_decel(v, 0.0, 1.0, a_lat);
+        let a_full = env.max_brake_decel;
+        let cap = if a_tyre < a_full && a_full > 1.0e-6 {
+            (a_tyre / a_full).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        // キャップが実際に効いている（ブレーキ出力がキャップ近傍で頭打ち）かの粗い判定
+        // （`t_core_ai_diag_task218_brake_cap_downstream` と同一の判定式）。
+        let cap_active = inp.brake > 0.01 && (inp.brake - cap).abs() < 0.02 && cap < 0.99;
+        if cap_active {
+            cap_active_ticks += 1;
+            if slip_f > cap_active_slip_f_max {
+                cap_active_slip_f_max = slip_f;
+            }
+        }
+        if slip_f > peak_slip_f {
+            peak_slip_f = slip_f;
+            peak_slip_f_v = v;
+            peak_slip_f_s = s;
+        }
+
+        eprintln!(
+            "{s:8.1} {v:8.3} {:8.3} {:9.4} {cap:9.4} {:>6} {slip_f:8.4} {slip_r:8.4} \
+             {:9.4} {a_lat:9.4}",
+            plan.v_target,
+            inp.brake,
+            if cap_active { "yes" } else { "" },
+            truth.heading_error
+        );
+    }
+
+    let section_ticks = match (window_enter_tick, window_exit_tick) {
+        (Some(a), Some(b)) => b.saturating_sub(a) + 1,
+        _ => 0,
+    };
+    let section_time_s = section_ticks as f64 * SIM_DT;
+    let avg_v = if window_ticks > 0 {
+        v_sum / window_ticks as f64
+    } else {
+        f64::NAN
+    };
+    let avg_v_target = if window_ticks > 0 {
+        v_target_sum / window_ticks as f64
+    } else {
+        f64::NAN
+    };
+    let window_len_m = WIN_HI - WIN_LO;
+    let section_avg_v_from_len = if section_time_s > 1e-9 {
+        window_len_m / section_time_s
+    } else {
+        f64::NAN
+    };
+    let cap_active_frac = if window_ticks > 0 {
+        cap_active_ticks as f64 / window_ticks as f64
+    } else {
+        f64::NAN
+    };
+
+    eprintln!(
+        "\n# 集計: window s=[{WIN_LO},{WIN_HI}] final_s={final_s:.1} spun_in_run={spun} \
+         section_time={section_time_s:.3}s ({section_ticks} ticks / {window_ticks} 観測 tick) \
+         avg_v(tick平均)={avg_v:.3} avg_v(区間長/時間)={section_avg_v_from_len:.3} \
+         avg_v_target={avg_v_target:.3} peak|slip_f|={peak_slip_f:.4}@s={peak_slip_f_s:.1},v={peak_slip_f_v:.3} \
+         cap_active_ticks={cap_active_ticks} ({:.1}% of window) \
+         cap_active時のslip_f最大={cap_active_slip_f_max:.4} kappa_peak={kappa_peak:.4}",
+        cap_active_frac * 100.0
+    );
+
+    let healthy = window_ticks > 0 && avg_v >= 0.70 * avg_v_target;
+    if window_ticks == 0 {
+        eprintln!(
+            "\n⚠ 停止条件（契約 §6）該当: 窓 s∈[{WIN_LO},{WIN_HI}] を一度も通過しなかった。\
+             Architect へ報告する。"
+        );
+    } else if !healthy {
+        eprintln!(
+            "\n⚠ 停止条件（契約 §6）該当: この窓の平均速度 {avg_v:.3} が計画速度 {avg_v_target:.3} の \
+             70% を下回った（{:.1}%）。窓が健全でない——Architect へ報告する。",
+            100.0 * avg_v / avg_v_target
+        );
+    } else {
+        eprintln!(
+            "\n窓は健全（平均速度が計画速度の {:.1}% ≧ 70%）。以下 F-2-19 判定に進む。",
+            100.0 * avg_v / avg_v_target
+        );
+        if cap_active_ticks == 0 {
+            eprintln!(
+                "\n=== F-2-19: 判定不能（この窓ではキャップが一度も作用しなかった。\
+                 cap_active_ticks=0） ==="
+            );
+        } else if cap_active_slip_f_max <= kappa_peak {
+            eprintln!(
+                "\n=== 結論: F-2-19 成立 -> 健全区間ではキャップ作用時の slip_f 最大 \
+                 ({cap_active_slip_f_max:.4}) が kappa_peak ({kappa_peak:.4}) 以下。\
+                 (M2) は健全区間で是正されている。K-7 での残存ロックは K-7 自体の追従破綻\
+                 （別機構・未解決）の従属現象である。 ==="
+            );
+        } else {
+            eprintln!(
+                "\n=== 結論: F-2-19 不成立 -> キャップ作用時でも slip_f 最大 \
+                 ({cap_active_slip_f_max:.4}) が kappa_peak ({kappa_peak:.4}) を超える。\
+                 所見 L の余裕ゼロが閉ループでも実害として現れている証拠——\
+                 §3 の f_safe がそのまま是正の材料になる。 ==="
+            );
+        }
+    }
+
+    assert!(peak_slip_f.is_finite());
 }

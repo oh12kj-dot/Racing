@@ -51,6 +51,12 @@ pub struct PerformanceEnvelope {
     pub load_sensitivity: f64,
     /// 荷重感度の基準荷重 `Fz_nominal` [N]。
     pub fz_nominal_n: f64,
+    /// 固定ブレーキバイアス = 前軸が受け持つ制動力の割合 `0..1`。
+    ///
+    /// `p.brakes.bias_front` をそのまま写す（`max_torque_*` の比ではない。
+    /// `sim-vehicle` の `params.rs` が各輪トルクを `bias_front/ref_bias` で再スケールするため、
+    /// **実現される前軸配分は厳密に `bias_front`**）。
+    pub brake_bias_front: f64,
 }
 
 /// 荷重移動の不動点反復の回数（データ依存の打ち切りはしない = 決定性の保証）。
@@ -120,6 +126,7 @@ impl PerformanceEnvelope {
             track_rear: p.dimensions.track_rear,
             load_sensitivity: p.tyre.load_sensitivity,
             fz_nominal_n,
+            brake_bias_front: p.brakes.bias_front,
         }
     }
 
@@ -212,10 +219,17 @@ impl PerformanceEnvelope {
 
     /// タイヤ由来の縦方向（制動）減速度上限 [m/s²]。空力抗力は含めない。
     ///
-    /// 軸ごとの摩擦楕円の残り `sqrt(max(0, fy_max² − fy_req²))` を両軸で合計し
-    /// 質量で割る。`a_brake` は荷重移動に自己参照するので固定 [`AXLE_ITERS`] 回反復。
+    /// **軸認識化（TASK-2-17・所見 F/G）**: 軸ごとの摩擦楕円の残り
+    /// `sqrt(max(0, fy_max² − fy_req²))` は「両軸が同時にピークに達する」という
+    /// 仮定の下では**合計**すれば車全体の制動力になるが、実機は固定ブレーキバイアス
+    /// （[`PerformanceEnvelope::brake_bias_front`]）で前後に配分するため、
+    /// **先に飽和する軸が車全体を律速する**。`a_brake` は荷重移動に自己参照するので
+    /// 固定 [`AXLE_ITERS`] 回反復。
     pub fn tyre_brake_decel(&self, v: f64, bank: f64, grip: f64, a_lat: f64) -> f64 {
         let a_lat = a_lat.abs();
+        // 固定ブレーキ配分（share）。params.rs が 0.05..0.95 に検証済みだが防御的にクランプ。
+        let share_f = self.brake_bias_front.clamp(1.0e-6, 1.0 - 1.0e-6);
+        let share_r = 1.0 - share_f;
         let mut a_brake = 0.0_f64;
         for _ in 0..AXLE_ITERS {
             let st = self.axle_state(v, bank, grip, a_lat, a_brake);
@@ -227,7 +241,9 @@ impl PerformanceEnvelope {
             let fx_r = (st.fy_r_max * st.fy_r_max - fy_r_req * fy_r_req)
                 .max(0.0)
                 .sqrt();
-            a_brake = (fx_f + fx_r) / self.mass_kg;
+            // TASK-2-17: 両軸が同時にピークに達すると仮定して**足す**のではなく、
+            // 固定配分の下で**先に飽和する軸**が車全体を律速する。
+            a_brake = (fx_f / share_f).min(fx_r / share_r) / self.mass_kg;
         }
         a_brake
     }
