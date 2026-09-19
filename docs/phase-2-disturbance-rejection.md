@@ -1595,3 +1595,82 @@ forward patch を再適用し、`git diff --numstat -- 'crates/**/src/**'` が
 `crates/sim-core/tests/world_ai.rs` の差分は診断 3 本の純加算 +
 `t_core_ai_11_robustness_sweep` の判定部置換（セル生成・`sweep_run` 呼び出し
 ・定数は無変更）。
+
+# TASK-2-34 — 20 周耐久テストの実測（Phase 2 受け入れ基準「20 周完走」）
+
+`TODO.md`「## TASK-2-34」契約に基づき `t_core_ai_12_endurance_20_laps`
+（`DriverModel::balanced()` × seed 1..=3、`ENDURANCE_LAP_TARGET=20`、
+ライン上 spawn、`CONTAIN_TOL_M=0 m`）を実行した結果:
+
+```
+T-CORE-AI-12: seed=1 laps_completed=19/20 max_excursion=74.898 m at s=3462.7 spun=true (at s=3344.6)
+T-CORE-AI-12: seed=2 laps_completed=20/20 max_excursion=0.000 m at s=0.0 spun=false (at s=0.0)
+T-CORE-AI-12: seed=3 laps_completed=20/20 max_excursion=0.000 m at s=0.0 spun=false (at s=0.0)
+```
+
+実行時間 17.65 s（`cargo test --release -p sim-core --test world_ai -- --ignored --nocapture t_core_ai_12_endurance_20_laps`）。
+
+**seed=1 が 20 周中 19 周目の途中でスピン**（`s=3344.6` = K-7 ヘアピン付近。
+TASK-2-33 で決着した残存スピン機構と同一箇所）。契約 §Constraints
+「20 周テストが FAIL した場合、閾値を緩めてはならない」に従い、
+**判定式は変更せず、この結果を Architect 裁定へ送る**。
+
+**解釈の手がかり（Sonnet が確認した事実のみ・裁定はしない）**:
+TASK-2-33 で確定した周回あたりスピン率は `DriverModel::balanced()` を含む
+DIST 群（consistency=0.5, error_rate=0.5）で約 3〜4%（HANDOFF.md 記載の
+「周あたり換算」）。周回が独立試行に近いとすると、20 周連続で 1 回も
+スピンしない確率は `(1-0.035)^20 ≈ 0.50` 程度——**今回のような 20 周中 1 回の
+スピンは、TASK-2-33 が受容した周回あたり確率からの素直な帰結として
+起こり得る**（新規の欠陥である証拠は今のところ無い）。ただし本タスクは
+その解釈を検証していない（複数 seed での再現率測定・独立性の検証は未実施）。
+PLAN.md の「20 周完走でコース逸脱なし」を**決定論的な保証**として読むのか
+**確率的受容**（TASK-2-33 の G-3 と同じ枠組みで 20 周版の許容率を定義する）
+として読むのかは Architect 判断が必要。
+
+## Architect 裁定（2026-09-19・Opus 5）
+
+**決定的事実**: `DriverModel::balanced()` は `consistency=0.5, error_rate=0.5`
+（`crates/sim-driver/src/model.rs:69-83`）——**TASK-2-33 の DIST 群（最大外乱
+条件）そのもの**。20 周・spun 0 件を balanced() へ単純に要求するのは
+`CLAUDE.md` 原則 2/3（乱数は結果ではなく原因に作用させる）に反する
+（外乱ドライバーへ「外乱が起きるな」と要求することになるため）。
+
+**TASK-2-33 との整合性**: DIST 実測 9.38%/3 周 run → 周回あたり換算
+`1-(1-0.0938)^(1/3) ≈ 3.2%`。20 周 × 3 seed = 60 周での期待スピン数
+`≈ 1.9 件`。当初観測（balanced() 単一群・seed 1..=3）は 1 件——**H-2-33 の
+反証ではなく確認**。さらに **spun しなかった 2 seed が 20/20 周
+`max_excursion = 0.000 m` を達成**したことは、3 周 sweep では分離できな
+かった「タイヤ/状態のドリフトが存在しない」ことの追加確認であり、
+それ自体が肯定的な発見。
+
+**判定式を G-4（決定論的耐久・ハード判定）/ G-5（最大外乱下の耐久・確率的
+上限）の 2 条件へ確定**。G-4 は外乱なし（`consistency=1.0, error_rate=0.0`）
+20 周 × seed 3 本で spun 0・逸脱 0 を全 seed に要求——PLAN.md「20 周完走で
+コース逸脱なし」の受け入れ本体（TASK-2-33 CTRL 群 96 run・288 周・逸脱
+ゼロの延長）。G-5 は balanced() の 100 周（seed 5 本 × 20 周）でスピン総数
+`<= 10`（事前宣言 10%/周の換算）を要求し、**spun しなかった run は
+`max_excursion == 0.0` を厳格に要求**（緩慢な逸脱はゼロ許容——ここが
+実質的な退行検出力。G-5 自体は粗い上限で退行検出の主役ではない）。
+
+**再実行結果**（`cargo test --release -p sim-core --test world_ai --
+--ignored --nocapture t_core_ai_12_endurance_20_laps`・44.35 s）:
+
+```
+T-CORE-AI-12 G-4: seed=1 laps_completed=20/20 max_excursion=0.000 m at s=0.0 spun=false (at s=0.0)
+T-CORE-AI-12 G-4: seed=2 laps_completed=20/20 max_excursion=0.000 m at s=0.0 spun=false (at s=0.0)
+T-CORE-AI-12 G-4: seed=3 laps_completed=20/20 max_excursion=0.000 m at s=0.0 spun=false (at s=0.0)
+T-CORE-AI-12 G-5: seed=1 laps_completed=19/20 max_excursion=74.898 m at s=3462.7 spun=true (at s=3344.6)
+T-CORE-AI-12 G-5: seed=2 laps_completed=20/20 max_excursion=0.000 m at s=0.0 spun=false (at s=0.0)
+T-CORE-AI-12 G-5: seed=3 laps_completed=20/20 max_excursion=0.000 m at s=0.0 spun=false (at s=0.0)
+T-CORE-AI-12 G-5: seed=4 laps_completed=20/20 max_excursion=0.000 m at s=0.0 spun=false (at s=0.0)
+T-CORE-AI-12 G-5: seed=5 laps_completed=20/20 max_excursion=0.000 m at s=0.0 spun=false (at s=0.0)
+T-CORE-AI-12 G-5: 1/100 周 spun（許容 10）
+```
+
+G-4 全 seed 合格（決定論的 20 周・逸脱ゼロ）。G-5 は 1/100 周 spun（許容 10
+に対し十分な余裕・期待値 3.2 件を下回る）で合格。**PASS。K-7 機構の再調査は
+不要**（TASK-2-33 の H-2-33 裁定は維持）。
+
+**TASK-2-34 完了**。`crates/**/src/**` 差分ゼロ（`crates/sim-core/tests/world_ai.rs`
+のみ変更）・`cargo test --release` 全緑（デフォルトスイート 18 passed/0 failed/
+28 ignored・耐久テストは `#[ignore]` のまま個別実行で確認）・clippy 0・fmt clean。

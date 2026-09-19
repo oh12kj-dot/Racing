@@ -1,13 +1,42 @@
 # HANDOFF.md — 引き継ぎ資料
 
-**現在地（最速で読むならここだけ・2026-09-19 更新）**: **TASK-2-33 完了・
-Architect 監査済み（APPROVED WITH NOTES）・commit 済み（`5f87239`）。**
-MINOR-1（G-3 コメントへの事前宣言閾値の明記）は本 commit に含まれていることを
-確認済み（`world_ai.rs` に該当の一文が存在・`crates/**` に未commit差分なし）。
-`cargo test --release` 全緑（0 failed・`t_core_ai_11_robustness_sweep` 含む）を
-再確認済み。**残る未commit差分は `ue/Config/DefaultEngine.ini` と
-`view-engineering/package-lock.json` のみで、本チェーンと無関係（人間の判断待ち）。**
-MINOR-2（ゲート冒頭の母集団サイズ表明 `assert_eq!`）は次回の軽微タスクとして未着手。
+**現在地（最速で読むならここだけ・2026-09-19 更新）**: **TASK-2-34 完了・
+未commit。Phase 2（レーシングライン + 単独 Driver AI）は PLAN.md の受け入れ
+基準を全数実測で満たした。**
+
+TASK-2-34 は PLAN.md「20 周完走でコース逸脱なし」の実測ギャップ（TASK-2-33 の
+sweep は 1 セルあたり 3 周までしか検証していなかった）を閉じるために起票。
+初回実装（`DriverModel::balanced()` に単純に spun 0 件を要求）は seed=1 が
+19 周目に K-7 でスピンし FAIL したが、`balanced()` は
+TASK-2-33 の DIST 群（最大外乱条件）そのものであり、それへ「20 周無事故」を
+要求するのは外乱モデルを無効化する要求に等しいと Architect が裁定。
+判定式を **G-4（決定論的・外乱なし 20 周・spun 0/逸脱 0 を全 seed 要求）**
+と **G-5（balanced() 100 周・スピン総数 <=10・spun しない run は逸脱ゼロを
+厳格要求）** の 2 条件へ確定し、再実行で両方合格（G-4: 3/3 seed 完全クリーン、
+G-5: 100 周中 1 周 spun）。**K-7 機構の再調査は不要（H-2-33 裁定を維持）。**
+併せて `t_core_ai_10_full` の陳腐化した `#[ignore]` を解除し（実測は緑）、
+T-AI-05R を区間時間の代理指標から実ラップタイム基準へ復帰させた。
+`crates/**/src/**` 差分ゼロ（`crates/sim-core/tests/world_ai.rs` のみ）・
+`cargo test --release` 全緑（デフォルトスイート 18 passed/0 failed/28 ignored）・
+clippy 0・fmt clean。詳細は `TODO.md`「### TASK-2-34 完了報告」節、
+生データ・Architect 裁定全文は `docs/phase-2-disturbance-rejection.md`
+「# TASK-2-34」「## Architect 裁定」節。
+
+20 周耐久テストの起動: `cargo test --release -p sim-core --test world_ai --
+--ignored --nocapture t_core_ai_12_endurance_20_laps`（44.35 s・既定の
+`cargo test` には含めない）。
+
+**次アクション**:
+1. commit してよい（含めるのは `crates/sim-core/tests/world_ai.rs` /
+   `docs/phase-2-disturbance-rejection.md` / `TODO.md` / `HANDOFF.md` の 4 つ）。
+2. その後 Phase 3（複数車両・基本レースシステム）の scoping を Architect が
+   新規に行う。`t_core_ai_10_offline_spawn`（実グリッド spawn で `s=218.2` に
+   5.1 cm 逸脱・K-1 残存の横方向インナーループ問題）は Phase 3 の
+   ハードブロッカーとして申し送り済み——Phase 3 は 20+ 台の実グリッド
+   spawn が前提のため、scoping の最初に扱うこと。
+
+（以下は TASK-2-33 完結時点の記録として保持）
+
 K-7 残存スピンの調査連鎖（TASK-2-28〜2-33）はこれで決着した。** 残存 1 セル（`level=0.9 seed=1`）は機構調査ではなく
 統計的検定で決着させた: 最大外乱条件（`consistency=0.5 error_rate=0.5`）で
 seed 24 本ずつ（96 run）走らせたところスピン率は **9.38%**（事前宣言の許容

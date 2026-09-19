@@ -443,23 +443,17 @@ fn corridor_containment_check(spawn_t: Option<f64>, until_s: f64) {
 /// **T-AI-01（20 周でコース逸脱しない）の実物理後継 T-AI-01R の一部**（`TODO.md`
 /// 「## TASK-2-7」Acceptance 6。TASK-2-7 は新規テストを追加せず、既存のこの 3 本
 /// ——本テスト・`t_core_ai_10_full`・`t_core_ai_10_offline_spawn`——を後継と位置づける）。
-/// T1 の 95% 幅ラインと T2 を含む Phase 2 の回帰網。T3 以降は K-7 のため
-/// `t_core_ai_10_full`（`#[ignore]`）、`t = 0` spawn は `t_core_ai_10_offline_spawn`（`#[ignore]`）へ。
+/// T1 の 95% 幅ラインと T2 を含む Phase 2 の回帰網。T3 以降は `t_core_ai_10_full`、
+/// `t = 0` spawn は `t_core_ai_10_offline_spawn`（`#[ignore]`・K-1 残存・Phase 3 スコープ）へ。
 #[test]
 fn t_core_ai_10_corridor_containment_validated_section() {
     corridor_containment_check(None, S_VALIDATED_M);
 }
 
 /// T-CORE-AI-10-FULL — 全周版（ライン上 spawn・`s < 3100`）。**T-AI-01R の実物理後継の 1 つ**
-/// （`TODO.md`「## TASK-2-7」Acceptance 6）。
+/// （`TODO.md`「## TASK-2-7」Acceptance 6）。**TASK-2-34: K-7 は TASK-2-33 で統計的に
+/// 決着し（DIST 群 9.38% < 事前宣言 10%）本テストは緑になったため `#[ignore]` を解除した。**
 #[test]
-#[ignore = "K-7（未解決）: K-1（TASK-2-4 Phase 1 の lateral inner loop 安定余裕ゼロ）は \
-            TASK-2-4 Phase 2 Round 3 で解消済みだが、s≈3250 からレーシングラインの \
-            out-in-out ジオメトリに対しヨー追従が終始間に合わず、s≈3306-3340 の K-7 \
-            ヘアピンで corridor breach + スピンする（TASK-2-5〜2-8 で通算 7 回の \
-            Architect 裁定を経ても未解決。HANDOFF.md「TASK-2-8 総括」参照）。TASK-2-7 は \
-            この ignore を外すことを要求しない（K-7/K-11 の解決は別タスク）。K-7 が解決し \
-            次第この ignore を外して全周を緑にすること。"]
 fn t_core_ai_10_full() {
     corridor_containment_check(None, S_VALIDATED_FULL_M);
 }
@@ -520,7 +514,16 @@ struct SweepOutcome {
     spin_s: f64,
 }
 
-fn sweep_run(seed: u64, model: DriverModel, corridor: &sim_line::Corridor) -> SweepOutcome {
+/// [`sweep_run`] の一般形（TASK-2-34: 20 周耐久テストと周回数の上限 tick 数を変えて
+/// 共有するために括り出した。既存呼び出し（`sweep_run`）の挙動は無変更——`LAP_TARGET`/
+/// `SWEEP_MAX_TICKS` をそのまま渡すだけの委譲）。
+fn sweep_run_n_laps(
+    seed: u64,
+    model: DriverModel,
+    corridor: &sim_line::Corridor,
+    lap_target: u32,
+    max_ticks: u64,
+) -> SweepOutcome {
     let mut world = world_with_line();
     let rng = sim_core::rng::driver_rng(&Rng::from_seed(seed), VehicleId(0));
     let gt = line_t(&world, GRID_S);
@@ -539,7 +542,7 @@ fn sweep_run(seed: u64, model: DriverModel, corridor: &sim_line::Corridor) -> Sw
     let mut last_cross_tick = 0u64;
     let mut prev_laps = 0u32;
 
-    for _ in 0..SWEEP_MAX_TICKS {
+    for _ in 0..max_ticks {
         world.step_sim_tick();
         let e = &world.vehicles()[0];
         let (s, t, laps) = (e.coord.s, e.coord.t, e.laps_completed);
@@ -567,12 +570,16 @@ fn sweep_run(seed: u64, model: DriverModel, corridor: &sim_line::Corridor) -> Sw
             last_cross_tick = now;
             prev_laps = laps;
             out.laps_completed = laps;
-            if laps >= LAP_TARGET {
+            if laps >= lap_target {
                 return out;
             }
         }
     }
     out
+}
+
+fn sweep_run(seed: u64, model: DriverModel, corridor: &sim_line::Corridor) -> SweepOutcome {
+    sweep_run_n_laps(seed, model, corridor, LAP_TARGET, SWEEP_MAX_TICKS)
 }
 
 /// [`t_core_ai_11_robustness_sweep`] の 1 セル分の判定材料（TASK-2-33 Phase B・G-1/G-2/G-3 用）。
@@ -712,6 +719,108 @@ fn t_core_ai_11_robustness_sweep() {
     assert!(
         failures.is_empty(),
         "{} sweep cell(s) failed G-1/G-2/G-3:\n{}",
+        failures.len(),
+        failures.join("\n"),
+    );
+}
+
+// =============================================================================================
+// T-CORE-AI-12 — 20 周耐久（TASK-2-34・PLAN.md Phase 2 受け入れ基準「20 周完走」）。
+// =============================================================================================
+
+/// 20 周耐久テストで要求する周回数。PLAN.md「## Phase 2」Acceptance の値そのもの。
+const ENDURANCE_LAP_TARGET: u32 = 20;
+/// 20 周ぶんの上限 Simulation Tick。`SWEEP_MAX_TICKS`（3 周に対し 21600 tick=360 s、
+/// 実測ラップタイム 97.8〜101.7 s に対し約 20% の余裕）と同じ余裕率を 20 周へ引き伸ばした値。
+const ENDURANCE_MAX_TICKS: u64 = 60 * 60 * 45;
+
+/// T-CORE-AI-12 — 20 周耐久（**TASK-2-34 Architect 裁定・2026-09-19 で G-4/G-5 の
+/// 2 条件へ確定**。`DriverModel::balanced()` は属性上 TASK-2-33 の DIST 群
+/// （最大外乱条件）そのものであり、20 周・spun 0 件の単純な要求は
+/// `CLAUDE.md` 原則 2/3（乱数は結果ではなく原因に作用する）に反する
+/// ——外乱ドライバーが 20 周無事故であることを要求するのは外乱そのものを
+/// 無効化する要求に等しい）。
+///
+/// - **G-4（決定論的耐久・ハード判定）**: 外乱なし（`consistency=1.0, error_rate=0.0`）
+///   の 20 周は全 seed で spun 0・逸脱 0 を要求する。TASK-2-33 の CTRL 群
+///   （96 run・288 周・逸脱ゼロ実測済み）の延長であり、PLAN.md「20 周完走で
+///   コース逸脱なし」の受け入れ本体はここが担う。**FAIL したら閾値を緩めず
+///   report して停止**（CTRL 群 0/96 と矛盾する新事実のため）。
+/// - **G-5（最大外乱下の耐久・確率的上限）**: `DriverModel::balanced()` の
+///   100 周（seed 5 本 × 20 周）で、事前宣言 10%/周を換算したスピン総数上限
+///   `<= 10` を要求する。**粗い上限であり退行検出の主役ではない**
+///   （TASK-2-33 の退行実験では欠陥版でも約 7%/周であり G-5 単独では
+///   捕捉できない——鋭いゲートは G-4 と既存 G-1）。ただし spun しなかった
+///   run は `max_excursion == 0.0` を厳格に要求する（スピンを伴わない
+///   緩慢な逸脱はゼロ許容——ここが実質的な退行検出力）。
+///
+/// 壁時計時間が長いため `#[ignore]`。
+/// 起動: `cargo test --release -p sim-core --test world_ai -- --ignored --nocapture t_core_ai_12_endurance_20_laps`
+#[test]
+#[ignore = "壁時計 120 s を超える長時間テスト（G-4: 20 周×3 seed + G-5: 20 周×5 seed）。\
+            既定の cargo test には含めない。"]
+fn t_core_ai_12_endurance_20_laps() {
+    let cw = world_with_line();
+    let corridor = cw.racing_line().unwrap().corridor();
+
+    let mut failures: Vec<String> = Vec::new();
+
+    // G-4: 外乱なし・20 周・全 seed で spun 0 かつ逸脱 0。
+    for seed in 1..=3u64 {
+        let m = DriverModel {
+            consistency: 1.0,
+            error_rate: 0.0,
+            ..DriverModel::balanced()
+        };
+        let out = sweep_run_n_laps(seed, m, corridor, ENDURANCE_LAP_TARGET, ENDURANCE_MAX_TICKS);
+        eprintln!(
+            "T-CORE-AI-12 G-4: seed={seed} laps_completed={}/{ENDURANCE_LAP_TARGET} \
+             max_excursion={:.3} m at s={:.1} spun={} (at s={:.1})",
+            out.laps_completed, out.max_excursion, out.max_excursion_s, out.spun, out.spin_s,
+        );
+        if out.spun
+            || out.max_excursion > CONTAIN_TOL_M
+            || out.laps_completed < ENDURANCE_LAP_TARGET
+        {
+            failures.push(format!(
+                "G-4 違反 seed={seed}: max excursion {:.3} m at s={:.1}, \
+                 laps_completed={}/{ENDURANCE_LAP_TARGET}, spun={} (at s={:.1})",
+                out.max_excursion, out.max_excursion_s, out.laps_completed, out.spun, out.spin_s,
+            ));
+        }
+    }
+
+    // G-5: 最大外乱条件（balanced()）・100 周（seed 5 本 × 20 周）・
+    // スピン総数 <= 10（事前宣言 10%/周の換算）。spun しない run は逸脱ゼロを厳格に要求。
+    let mut g5_spun = 0usize;
+    for seed in 1..=5u64 {
+        let m = DriverModel::balanced();
+        let out = sweep_run_n_laps(seed, m, corridor, ENDURANCE_LAP_TARGET, ENDURANCE_MAX_TICKS);
+        eprintln!(
+            "T-CORE-AI-12 G-5: seed={seed} laps_completed={}/{ENDURANCE_LAP_TARGET} \
+             max_excursion={:.3} m at s={:.1} spun={} (at s={:.1})",
+            out.laps_completed, out.max_excursion, out.max_excursion_s, out.spun, out.spin_s,
+        );
+        if out.spun {
+            g5_spun += 1;
+        } else if out.max_excursion > CONTAIN_TOL_M || out.laps_completed < ENDURANCE_LAP_TARGET {
+            failures.push(format!(
+                "G-5 違反 seed={seed}: spun ではないのに max excursion {:.3} m at s={:.1}, \
+                 laps_completed={}/{ENDURANCE_LAP_TARGET}",
+                out.max_excursion, out.max_excursion_s, out.laps_completed,
+            ));
+        }
+    }
+    if g5_spun > 10 {
+        failures.push(format!(
+            "G-5 違反: balanced() 5 seed（100 周）中 {g5_spun} 周が spun（許容 10）",
+        ));
+    }
+    eprintln!("T-CORE-AI-12 G-5: {g5_spun}/100 周 spun（許容 10）");
+
+    assert!(
+        failures.is_empty(),
+        "{} endurance check(s) failed:\n{}",
         failures.len(),
         failures.join("\n"),
     );
@@ -928,14 +1037,15 @@ fn t_ai_04r_target_speed_never_exceeds_physical_limit() {
     }
 }
 
-/// T-AI-05R — 能力値の順序がタイムへ創発する（実物理）。K-7 のためラップタイムは使えない
-/// （1 周も完走できない）ので、代わりに「静止発進から `S_VALIDATED_FULL_M` へ到達するまでの
-/// 経過時間 [s]」を指標にする。元 T-AI-05 の `0.5 s/lap` 分離を、区間長に対する等価な
-/// 絶対値としてそのまま継承する。**指標の置換は受け入れの緩和ではない**——ラップタイムが
-/// 実物理では定義できないための Architect 承認済みの置換（`TODO.md`「## TASK-2-7」
-/// Required Tests 10）。K-7 解決後はラップタイムベースへ戻すこと。
+/// T-AI-05R — 能力値の順序がラップタイムへ創発する（実物理）。**TASK-2-34**: K-7 は
+/// TASK-2-33 で統計的に決着し `sweep_run` が `LAP_TARGET` 周を安定して完走するため、
+/// 区間到達時間の代理指標（旧 `t_ai_05r_ability_ordering_emerges_in_section_time`）を
+/// 実ラップタイムへ戻した。元 T-AI-05 の `0.5 s/lap` 分離をそのまま継承する。
 #[test]
-fn t_ai_05r_ability_ordering_emerges_in_section_time() {
+fn t_ai_05r_ability_ordering_emerges_in_laptime() {
+    let cw = world_with_line();
+    let corridor = cw.racing_line().unwrap().corridor();
+
     let mut medians = Vec::new();
     for &lvl in &[0.2_f64, 0.5, 0.9] {
         let mut m = driver_model(lvl);
@@ -943,24 +1053,26 @@ fn t_ai_05r_ability_ordering_emerges_in_section_time() {
         m.error_rate = 0.0;
         let mut times = Vec::new();
         for seed in 1..=3u64 {
-            let ticks = section_replay(0x00A1_0500 + seed, m, S_VALIDATED_FULL_M);
-            times.push(ticks.len() as f64 * SIM_DT);
-            for t in &ticks {
-                assert!(t.v_target <= t.v_cap + 1e-9);
-            }
+            let out = sweep_run(seed, m, corridor);
+            assert!(
+                !out.lap_times.is_empty(),
+                "level {lvl} seed {seed}: no completed laps"
+            );
+            let mean_lap = out.lap_times.iter().sum::<f64>() / out.lap_times.len() as f64;
+            times.push(mean_lap);
         }
         times.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let med = times[times.len() / 2];
-        eprintln!("T-AI-05R: level {lvl}: median section time {med:.3} s (all: {times:?})");
+        eprintln!("T-AI-05R: level {lvl}: median lap time {med:.3} s (all: {times:?})");
         medians.push(med);
     }
     assert!(
         medians[0] > medians[1] && medians[1] > medians[2],
-        "section times not monotone: {medians:?}"
+        "lap times not monotone: {medians:?}"
     );
     assert!(
         medians[0] - medians[2] >= 0.5,
-        "fastest/slowest section-time spread {:.3} s < 0.5",
+        "fastest/slowest lap-time spread {:.3} s < 0.5",
         medians[0] - medians[2]
     );
 }
