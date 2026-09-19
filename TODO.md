@@ -16014,3 +16014,240 @@ t_core_ai_diag_grid_straight_`。
 は本測定で変わっていない。Phase 3 のグリッド設計（TASK-3-4）が「基準線に
 極めて近い位置にしか車を置けない」制約を負うのかどうかも、Architect の
 判断が必要。
+
+### TASK-3-1c Architect 裁定（2026-09-19・Opus 5）— (c) は棄却。(b) を「単一変更点」の形に再定義して再開する
+
+**裁定の骨子:**
+
+1. **(c)（K-1 の非ブロッカー化）は棄却する。** 事前登録した PASS 条件は満たされず、
+   実グリッド領域での破綻率は 46.7%・`worst_out` 最大 191 m。**TASK-3-1b 裁定 1 の
+   条件付き採用は撤回し、K-1 は Phase 3 のブロッカーへ戻す**（ただし下記 5 で分割する）。
+   `t_core_ai_10_offline_spawn` の `#[ignore]` 恒久化は**行わない**（理由文は暫定のまま）。
+2. **(a)（Planner のレート制限）は却下を維持する。理由を強化する。**
+   ソース精読の結果、**`Plan::t_target` は `controller.rs` から一度も読まれていない**
+   （`controller.rs::update` が `plan` から使うのは `aim_s` と `v_target` のみ。
+   全 crate grep で `t_target` の消費者はテスト・`sim-wasm` テレメトリのみ）。
+   **横方向の指令経路は 100% Pure Pursuit（aim 点 = `trajectory.world_at(aim_s)`）であり、
+   Planner の横方向出力はアクチュエータへの経路を持たない。** したがって Planner 側の
+   いかなる横方向改修も車両挙動をビット 1 つ変えない。**(a) は「因果が逆」以前に
+   「権限ゼロ」である。** → **K-14 として登録**（下記 6）。
+3. **(b) の却下理由「単一 trigger 未特定」は本測定で崩れた。** TASK-3-1c が示した
+   「安全域は `track_err` ±3 m 程度に限られ、外れるとほぼ確実に破綻」という
+   **閾値状の構造**は、Pure Pursuit の先読み則から**定量的に導出できる**:
+
+   - `planner.rs`: `L_a = clamp(LOOKAHEAD_BASE_M + LOOKAHEAD_TIME_S·v, 5, 45)`
+     = `3.0 + 0.45·v`。
+   - `controller.rs` 1-3: `δ_pp = atan(2L·sinα / chord)`、すなわち指令曲率
+     `κ_cmd ≈ 2·sinα/chord`。横誤差 `e` に対し `α ≈ atan(e/L_a)` なので
+     **`κ_cmd ≈ 2e/L_a²`**。
+   - よって**指令横加速度 `a_lat_cmd = v²κ_cmd ≈ 2e·v²/(3+0.45v)²`**。
+     `v ≫ 6.7 m/s` では `v` が約分され **`a_lat_cmd → (2/0.45²)·e ≈ 9.9·e [m/s²]`**
+     （`v=60` で `≈ 8.0·e`）。**横誤差 1 m あたり約 8〜10 m/s² を、速度に
+     ほぼ依存せず要求する。**
+   - **`δ_pp` には摩擦円の実現可能性チェックが一切ない。**（`delta_ff` の
+     `clamp` は `max_steer_angle` であってグリップではない。4 項合成後の
+     クランプも舵角上限のみ。）
+   - 実現可能な上限を `a_lat_avail` とすると **臨界誤差 `e_crit ≈ a_lat_avail·L_a²/(2v²)`**。
+     ストレート高速域（`v≈60`・ダウンフォース込みで `a_lat_avail` 25 m/s² 前後）で
+     **`e_crit ≈ 3 m`——TASK-3-1c の実測安全域と一致する。**
+
+   **これは「3 箇所同時変更」ではなく、単一の構造的欠落（横方向収束則にグリップ
+   実現可能性が入っていない）である。** TASK-3-1b の A/B/C（grip_usage・操舵飽和・
+   `gain_scale`）は**この欠落の 3 つの現れ方**であって、独立した 3 つの原因ではない
+   （指令が実現不能 → タイヤが限界に張り付き・舵が飽和し・低速側ゲインが上限に当たる）。
+   **compounding という見立ては「原因が複数」ではなく「症状が複数」だった。**
+4. **ただし仮説のまま `controller.rs` を解凍しない。** 上記は導出であって実測ではない。
+   **TASK-3-1d（診断のみ・src 凍結・事前登録述語）を起票**し、述語が成立した場合に限り
+   **TASK-3-1e（設計 + 単一変更点の実装・人間承認ゲート付き）**へ進む。
+   TASK-3-1d が反証されたら `controller.rs` は凍結継続とし、TASK-3-4 は下記 7 の
+   暫定制約で Phase 3 を通す。
+5. **K-1 を 2 つに分割する（以後この名前で扱う）:**
+   - **K-1-A（実欠陥・Phase 3 ブロッカー）**: 横方向収束則にグリップ実現可能性の
+     上限が無く、`|track_err| > e_crit(v)` から合流すると指令が構造的に実現不能になる。
+     **ブロックするのは TASK-3-4 の本体ゲート（24 台 1 周）と TASK-3-5 のスタートのみ。**
+     追跡は TASK-3-1d → 3-1e。
+   - **K-1-R（回帰網固有の負荷条件）**: `GRID_S=40`（R=130 コーナー内）の
+     `t_core_ai_10_offline_spawn`。**`#[ignore]` は維持するが恒久化しない。**
+     TASK-3-1e 後に再判定する（K-1-A が直れば緑になる見込み。**閾値・判定式・
+     テスト本体は変更禁止**）。
+6. **K-14（新規 Known Issue・Phase 4 のブロッカー）**: `Plan::t_target` は
+   アクチュエータへの経路を持たない（Pure Pursuit の aim 点が `trajectory` 固定）。
+   **Phase 3 は全車が基準線を走るので顕在化しないが、Phase 4 の
+   オーバーテイク／ディフェンス（`w_overtake` / `w_defensive`）は原理的に
+   一切機能しない。** `DriverIntent` の重み合成も現状 3 項すべてが `t_ref` なので
+   恒等的に `t_ref` を返す（`planner.rs:130-132`）。**Phase 3 では直さない。**
+   K-13（`v²|κ_traj|` によるタイヤ横使用量の代用）と合わせ、**Phase 4 着手前の
+   「オフライン走行の前提条件」2 件**として扱う。
+7. **TASK-3-4 の暫定制約（下記「TASK-3-4 改訂」）と Acceptance の分割。**
+   Phase 3 を止めないため、TASK-3-4 は**幾何・決定性の受け入れ（A 群）を先に通し、
+   走行ゲート（B 群）だけを TASK-3-1e に依存させる。**
+
+---
+
+## TASK-3-1d — 横方向収束の実現可能性上限の同定（診断のみ・src 凍結）（Architect 起票 2026-09-19）
+
+**Objective**: 「Pure Pursuit の指令横加速度が実現可能な横グリップを超えることが
+K-1-A の単一 trigger である」を**反証可能な定量述語で**判定する。
+**`crates/**/src/**` の変更は禁止**（テストの純加算のみ）。**Sonnet は述語を
+評価するだけで、採否・設計判断はしない。**
+
+**事前登録した仮説（実行前に固定。結果を見てから変更してはならない）**
+
+- **H-3-1d-A（本命・ブロッキング述語）**: 各セルについて、spawn から
+  「発散（`|β|>SPIN_BETA_RAD`）または合流完了（`|e|<0.25 m`）」までの窓で
+  `R = a_lat_cmd / (0.95 · a_lat_avail)` の最大値 `R_max` を取ると、
+  **単一閾値 `θ ∈ [0.8, 1.2]` で spun/clean を誤判別 5% 以下で分離できる。**
+  - **反証条件**: `θ ∈ [0.8, 1.2]` のどこにも誤判別 5% 以下の点が無い、
+    **または**全 `θ ∈ (0,∞)` を探しても最良誤判別が 15% を超える
+    （後者なら「実現可能性超過は trigger ではない」として H-3-1d-A は棄却）。
+- **H-3-1d-B（係数の確認・支持証拠）**: `v ≥ 50 m/s` の全 tick で
+  `a_lat_cmd / |e|` の中央値が **`[6.0, 11.0] s⁻²`** に入る。
+  - **反証条件**: 中央値がこの範囲外。
+- **H-3-1d-C（非対称性の説明・観察のみ・ブロックしない）**: 各 `spawn_s` の
+  クリーン帯の中心 `(e_max+e_min)/2` の符号と `sign(κ_traj(spawn_s))` の関係を表にする。
+  **Architect の素朴な導出（合流方向が基準線の横要求と同符号なら危険＝帯中心は
+  `sign(κ_traj)` と同符号）は TASK-3-1c のデータと逆であることを Architect は既に
+  認識している。** よって本項は**事前登録された予測ではなく観察**として扱い、
+  「帯中心の符号」「`κ_traj` の符号」「発散時点の `v`」「`first_breach_s`」を
+  並べた表を出すだけでよい。**Sonnet は説明を作らない。**
+
+**Scope（`crates/sim-core/tests/world_ai.rs` のみ・純加算）**
+
+1. **`t_core_ai_diag_merge_feasibility`（`#[ignore]`）**:
+   `spawn_s ∈ {4020, 4060, 4100, 4130}`（TASK-3-1c の 12 点から 4 点に間引く。
+   **セル数を減らす以外に条件を変えない**）× 各点の `white_bounds` 内側を
+   0.25 m 刻みで全掃引。seed=1・`clean_reference_driver()`・走行距離 1200 m
+   （**打ち切りは TASK-3-1c と同じ `signed_delta_s` 積算**。絶対 `s` 比較は禁止）。
+   各 tick で以下を計算し、セルごとに要約 1 行 + 代表 4 セル（clean 2 / spun 2）の
+   全 tick 生ログを出力する:
+   - `e = perceived.t − trajectory.t_at(perceived.s)`（`driver.perceived()` は公開済み）
+   - `L_a = plan.lookahead_m`
+   - **`κ_cmd` の再現**: `controller.rs::update` の 1-1〜1-3 を**テスト側に逐語複製**する
+     （`track.frame_at` / `trajectory.heading_offset_at` / `trajectory.world_at` は
+     すべて公開 API。`veh_pos` / `veh_yaw` / `forward_v` / `left_v` / `alpha` / `chord` を
+     同じ式で組み、`κ_cmd = 2·sin α / chord`）。**複製であることをヘッダに明記し、
+     式を 1 文字も変えない。** `src` は読むだけで触らない。
+   - `a_lat_cmd = perceived.speed² · κ_cmd`
+   - `a_lat_avail = PerformanceEnvelope::max_lat_accel(v, 0.0, 1.0, sign(κ_cmd))`
+     （バンク 0・grip 1。`controller.rs` の他のキャップと同じ中立値評価）
+   - `R = a_lat_cmd / (0.95 · a_lat_avail)`、`grip_usage_max`、`|β|`
+   - セル要約: `spawn_s / spawn_t / e0 / R_max / R_max の s / v at R_max /
+     spun / max|β| / worst_out / first_breach_s / merge_dist`
+2. **`e_crit` 設計曲線の出力**: `v ∈ {10,20,...,70} m/s` について
+   `L_a(v) = clamp(3.0+0.45v, 5, 45)`、`a_lat_avail(v)`、
+   **`e_crit(v) = 0.95·a_lat_avail(v)·L_a(v)² / (2v²)`** を表にする。
+   **これは TASK-3-4 のグリッド横オフセット上限の根拠になるので必ず出す。**
+3. **H-3-1d-A の判定**: `θ` を 0.05 刻みで走査し、誤判別率が最小になる `θ` と
+   その誤判別率、および `θ ∈ [0.8, 1.2]` 内の最小誤判別率を出力する。
+   **判定は述語どおり機械的に行い、解釈を足さない。**
+
+**Constraints**
+
+- `CONTAIN_TOL_M` / `S_VALIDATED_M` / `GRID_S` / `SPIN_BETA_RAD` を変えない。
+- `crates/**/src/**` の diff を空に保つ（`git diff --stat` で証明）。
+- 既存ゲート（`t_core_ai_10_full` / `_11_robustness_sweep` / `_12_endurance_20_laps`）の
+  判定式・閾値・`#[ignore]` に触れない。
+- 単体の壁時計時間は 180 s 以内（TASK-3-1c の 183 s を超えない）。`#[ignore]` 必須。
+- **述語を結果に合わせて変更しない。反証されたらその旨を書いて停止する。**
+
+**Acceptance**: `cargo test --release` 全緑・clippy 0・fmt clean。
+`docs/phase-3-grid-spawn.md` に `# TASK-3-1d` 節として §1〜§3 の全表と
+H-3-1d-A/B の成否、`e_crit(v)` 表が転記されている。
+
+**触ってよい**: `crates/sim-core/tests/world_ai.rs` / `docs/phase-3-grid-spawn.md`
+**触ってはいけない**: すべての `crates/**/src/**`
+
+**依存**: TASK-3-1c（完了）。**TASK-3-3 / 3-6 / 3-7a / 3-4 Acceptance A とは並行可能。**
+
+---
+
+## TASK-3-1e — 横方向収束のグリップ実現可能性クランプ（**条件付き起票・H-3-1d-A 成立時のみ着手**）（Architect 起票 2026-09-19）
+
+**着手条件**: TASK-3-1d の H-3-1d-A が成立し、Architect が確認したとき。
+**不成立なら着手しない**（凍結継続・TASK-3-4 は暫定制約で進める）。
+
+**Phase A（設計 + 不活性の実証・src 凍結・Sonnet 実施可）**
+
+1. 提案する**単一変更点**（`controller.rs` 1-3 の `delta_pp` 生成のみ）:
+   ```
+   κ_pp     = 2·sin α / chord                       （現行の暗黙値）
+   κ_cap    = A_LAT_MERGE · a_lat_avail(v) / v²      （v > 0 のとき）
+   δ_pp     = atan(2L·sin α / chord) をクランプ後の κ_pp から再構成
+   ```
+   `A_LAT_MERGE` は**新規のフィット定数ではなく**、`sim-line` の `A_LAT_SAFETY = 0.95`
+   と対称な既存の設計語彙を踏襲する（値の決定は Phase A の測定結果を見て Architect が裁定）。
+   **`delta_ff` / `delta_cs` / `delta_hd` / `loop_gain_scale` には触れない**
+   （＝ TASK-3-1b で却下した「3 箇所同時変更」ではない）。
+2. **Phase A の主目的は「オンライン走行ではこのクランプが不活性である」ことの実証**:
+   既存の緑シナリオ（`t_core_ai_10_full` / `_11_robustness_sweep` の全 51 セル /
+   `_12_endurance_20_laps` の G-4/G-5）を**現行コードのまま**走らせ、
+   全 tick の `R = a_lat_cmd/(0.95·a_lat_avail)` の最大値を出す（計測はテスト側の複製式）。
+   **`R_max < 1.0` が全シナリオで成立すれば、クランプは構造的に不活性であり
+   既存挙動はビット不変になる。** 1 つでも `R_max ≥ 1.0` のシナリオがあれば
+   **停止して Architect へ戻す**（その場合はクランプが既存の緑挙動を変えるので、
+   `A_LAT_MERGE` の値と回帰の扱いを Architect が裁定する）。
+
+**Phase B（実装・`controller.rs` 部分解凍・人間承認ゲート）**
+
+- **人間の承認なしに着手しない**（TASK-2-32 Phase B の前例に合わせる）。
+  解凍範囲は `controller.rs::update` の 1-3（`delta_pp` 生成）**のみ**。
+- **Acceptance（単一テストへ縮退させない。`CLAUDE.md` §15 対策）**:
+  1. Phase A で `R_max < 1.0` が示された既存シナリオで、**操舵出力の時系列が
+     現行と完全一致**（クランプ不活性の実証。ビット一致で確認する）。
+  2. `t_core_ai_10_full` / `_11_robustness_sweep`（G-1/G-2/G-3）/
+     `_12_endurance_20_laps`（G-4/G-5）がすべて現行どおり緑。
+  3. TASK-3-1c の 612 セル帯マップを再実行し、**破綻セルが 286 → 0**、
+     かつ `worst_out` 全セル 0.000 m。
+  4. TASK-3-1b の `GRID_S=40` 帯マップ（57 点）も **spun 0 件**
+     （`t=-8.00` の孤立点を含む。含まない場合はその理由を数値で示す）。
+  5. `t_core_ai_10_offline_spawn`（K-1-R）の `#[ignore]` 解除可否を判定する
+     （**テスト本体・判定式・`CONTAIN_TOL_M` は 1 文字も変えない**）。
+  6. 恒久ゲート `t_core_ai_13_grid_straight_offline_spawn` を追加
+     （TASK-3-1c Scope 3 の内容をそのまま。既定 `cargo test` の増加は 10 s 以内）。
+- **1 つでも落ちたら commit せず Architect へ差し戻す。**
+
+**依存**: TASK-3-1d（H-3-1d-A 成立）・Phase B は人間承認。
+
+---
+
+### TASK-3-4 改訂（Architect 2026-09-19・TASK-3-1c FAIL 反映）
+
+1. **Acceptance を A 群 / B 群に分割し、A 群は即着手可とする。**
+   - **A 群（K-1-A に依存しない・今すぐ実装してよい）**:
+     24 台の全枠が `white_bounds` の内側（車半幅込み）／相互に重ならない
+     （中心間距離 > 車体対角長）／全車 `limit_bounds` 内／同一 seed でビット一致／
+     spawn 順序不変性。
+   - **B 群（TASK-3-1e 完了に依存）**: 「24 台を静止から 1 周走らせ、全車のコリドー
+     逸脱 0.000 m」。**依存先は TASK-3-2（CANCELLED）でも TASK-3-1c でもなく
+     TASK-3-1e。** 説明文の「TASK-3-2 の合流が効いていることの実証」は削除する。
+2. **暫定の横方向配置制約（K-1-A が残っている間の設計制約・恒久ではない）**:
+   グリッド枠の横位置は**センターラインではなく基準線 `t_ref(s)` を基準に**置く:
+   `t_i = corridor.clamp_white(s_i, t_ref(s_i) ± d_lat)`。
+   **`d_lat` は車幅から導出し（ハードコード禁止）、かつ TASK-3-1d §2 が出す
+   `e_crit(v)` 曲線の最小値を超えないこと。** `Grid` は生成した全枠の
+   `max |t_i − t_ref(s_i)|` を返し、テストがこれを機械的に検査する。
+3. **これは実グリッドの最終設計ではない。** 実際のグリッド枠はトラック全幅に
+   分散するのが正しい。**TASK-3-1e が landing したら `d_lat` の上限制約を外し、
+   全幅配置へ戻す**（K-1-G として申し送る）。`Grid` の API は `d_lat` を
+   パラメータとして持ち、定数表を埋め込まないこと。
+4. 縦方向（列間 `s` オフセット）は車長から導出する（現行 Scope どおり）。
+   グリッド全長がストレート範囲（実測 `s ≈ 4019〜4138`・約 120 m）に収まらない
+   場合は `Err` を返す（幅と同様）。**回避のために範囲を勝手に広げない。**
+
+### Phase 3 タスク依存グラフの再改訂（2026-09-19・2 回目）
+
+```
+TASK-3-1c (完了/FAIL) ──> TASK-3-1d (実現可能性の同定・診断のみ)
+                               │ H-3-1d-A 成立時のみ
+                               └──> TASK-3-1e Phase A (不活性実証・src 凍結)
+                                          └──[人間承認]──> TASK-3-1e Phase B (単一変更点)
+                                                                 │
+TASK-3-3 (sim-race 新設・計時) ──> TASK-3-4 A群 (幾何/決定性・即着手可) ──┴──> TASK-3-4 B群
+      └──> TASK-3-6 (順位/Gap)                                                    ├──> TASK-3-5
+TASK-3-7a (接触設計) ──[人間承認]──> TASK-3-7b ──────────────────────────────────┼──> TASK-3-8
+                                                                                  └──> TASK-3-10
+                                                            ──> TASK-3-9 ──> TASK-3-11 (人間判断)
+
+TASK-3-2: CANCELLED（K-14 により権限ゼロであることが判明・復活させない）
+K-13 / K-14: Phase 4 の前提条件（Phase 3 では直さない）
+```
