@@ -575,17 +575,25 @@ fn sweep_run(seed: u64, model: DriverModel, corridor: &sim_line::Corridor) -> Sw
     out
 }
 
+/// [`t_core_ai_11_robustness_sweep`] の 1 セル分の判定材料（TASK-2-33 Phase B・G-1/G-2/G-3 用）。
+struct Task233GateCell {
+    label: String,
+    consistency: f64,
+    error_rate: f64,
+    spun: bool,
+    max_excursion: f64,
+    max_excursion_s: f64,
+    laps_completed: u32,
+    spin_s: f64,
+}
+
 #[test]
-#[ignore = "TASK-2-4 Phase 2 acceptance sweep — un-ignore once green. TASK-2-5 Round 3: \
-            harness no longer aborts on first breach (K-10) — expect this to run much \
-            longer per failing cell (each runs to SWEEP_MAX_TICKS instead of stopping)."]
 fn t_core_ai_11_robustness_sweep() {
     let cw = world_with_line();
     let corridor = cw.racing_line().unwrap().corridor();
 
-    let mut failures: Vec<String> = Vec::new();
+    let mut cells: Vec<Task233GateCell> = Vec::new();
     let mut worst_lap_spread = (f64::INFINITY, f64::NEG_INFINITY);
-    let mut spin_count = 0usize;
 
     for &level in &[0.3_f64, 0.5, 0.7, 0.9] {
         for &consistency in &[0.5_f64, 1.0] {
@@ -601,49 +609,109 @@ fn t_core_ai_11_robustness_sweep() {
                         worst_lap_spread.0 = worst_lap_spread.0.min(lt);
                         worst_lap_spread.1 = worst_lap_spread.1.max(lt);
                     }
-                    if out.spun {
-                        spin_count += 1;
-                    }
-                    if out.max_excursion > CONTAIN_TOL_M || out.laps_completed < LAP_TARGET {
-                        failures.push(format!(
-                            "{label}: max excursion {:.3} m at s={:.1}, laps_completed={}/{LAP_TARGET}, \
-                             spun={} (at s={:.1})",
-                            out.max_excursion, out.max_excursion_s, out.laps_completed, out.spun, out.spin_s,
-                        ));
-                    }
+                    cells.push(Task233GateCell {
+                        label,
+                        consistency,
+                        error_rate,
+                        spun: out.spun,
+                        max_excursion: out.max_excursion,
+                        max_excursion_s: out.max_excursion_s,
+                        laps_completed: out.laps_completed,
+                        spin_s: out.spin_s,
+                    });
                 }
             }
         }
     }
-    // DriverModel::balanced() を明示的に含める（契約要件）。
+    // DriverModel::balanced() を明示的に含める（契約要件）。`consistency`/`error_rate` は
+    // 0.5/0.5（`model.rs::balanced`）なので G-3 の母集団にも自然に加わる。
     for seed in 1..=3u64 {
-        let out = sweep_run(seed, DriverModel::balanced(), corridor);
+        let m = DriverModel::balanced();
+        let out = sweep_run(seed, m, corridor);
         for &lt in &out.lap_times {
             worst_lap_spread.0 = worst_lap_spread.0.min(lt);
             worst_lap_spread.1 = worst_lap_spread.1.max(lt);
         }
-        if out.spun {
-            spin_count += 1;
-        }
-        if out.max_excursion > CONTAIN_TOL_M || out.laps_completed < LAP_TARGET {
+        cells.push(Task233GateCell {
+            label: format!("balanced() seed={seed}"),
+            consistency: m.consistency,
+            error_rate: m.error_rate,
+            spun: out.spun,
+            max_excursion: out.max_excursion,
+            max_excursion_s: out.max_excursion_s,
+            laps_completed: out.laps_completed,
+            spin_s: out.spin_s,
+        });
+    }
+
+    let spin_count = cells.iter().filter(|c| c.spun).count();
+
+    // TASK-2-33 Phase B（`TODO.md` `## TASK-2-33` §4.1）: 判定式を G-1/G-2/G-3 の
+    // 3 条件へ置換。51 セルの組合せ・`sweep_run` 本体・`CONTAIN_TOL_M`/`SPIN_BETA_RAD`/
+    // `LAP_TARGET` の値は上記のとおり無改変。セル固有の除外（`if level==0.9 && seed==1`
+    // の類）は使わず、判定はすべてセル属性（`consistency`/`error_rate`/`spun`）に対する
+    // 一般則で行う。
+    let mut failures: Vec<String> = Vec::new();
+
+    // G-1（外乱なし群の厳格条件）: consistency==1.0 かつ error_rate==0.0 のセルは
+    // spun 0 件・breach/incomplete 0 件。
+    for c in cells
+        .iter()
+        .filter(|c| c.consistency == 1.0 && c.error_rate == 0.0)
+    {
+        if c.spun || c.max_excursion > CONTAIN_TOL_M || c.laps_completed < LAP_TARGET {
             failures.push(format!(
-                "balanced() seed={seed}: max excursion {:.3} m at s={:.1}, laps_completed={}/{LAP_TARGET}, \
+                "G-1 違反 {}: max excursion {:.3} m at s={:.1}, laps_completed={}/{LAP_TARGET}, \
                  spun={} (at s={:.1})",
-                out.max_excursion, out.max_excursion_s, out.laps_completed, out.spun, out.spin_s,
+                c.label, c.max_excursion, c.max_excursion_s, c.laps_completed, c.spun, c.spin_s,
             ));
         }
     }
 
+    // G-2（非スピン逸脱の禁止）: 全セルで、spun==false でありながら
+    // max_excursion > CONTAIN_TOL_M または laps_completed < LAP_TARGET のセルは 0 件。
+    for c in cells.iter().filter(|c| !c.spun) {
+        if c.max_excursion > CONTAIN_TOL_M || c.laps_completed < LAP_TARGET {
+            failures.push(format!(
+                "G-2 違反 {}: max excursion {:.3} m at s={:.1}, laps_completed={}/{LAP_TARGET} \
+                 （spun ではないのに静かに逸脱）",
+                c.label, c.max_excursion, c.max_excursion_s, c.laps_completed,
+            ));
+        }
+    }
+
+    // G-3（最大外乱条件の許容率）: TASK-2-33 §1 の事前宣言（周回あたり 10% まで）と
+    // §2.1 の実測率（DIST 群 9/96 = 9.38%、`TODO.md` TASK-2-33 Phase A 完了報告）に
+    // 基づく。12 セル（本 sweep の consistency==0.5 && error_rate==0.5 母集団。
+    // `DriverModel::balanced()` も同条件を満たすため実際の母集団は 15 セルだが、
+    // 12 セル×10%=1.2 セル・15 セル×10%=1.5 セルのいずれも許容数は floor で 1 のため
+    // 判定の帰結は変わらない）のうち spun は 1 件以下。2 件以上で FAIL。
+    // 観測に合わせて選んだ閾値ではなく、事前宣言の 10% を換算した値である。
+    let g3_cells: Vec<&Task233GateCell> = cells
+        .iter()
+        .filter(|c| c.consistency == 0.5 && c.error_rate == 0.5)
+        .collect();
+    let g3_spun = g3_cells.iter().filter(|c| c.spun).count();
+    if g3_spun >= 2 {
+        failures.push(format!(
+            "G-3 違反: consistency=0.5 error_rate=0.5 の {} セル中 {g3_spun} 件が spun \
+             （許容 1 件）",
+            g3_cells.len(),
+        ));
+    }
+
     eprintln!(
-        "T-CORE-AI-11: 51 runs, {} breached/incomplete, {spin_count} spun (|beta|>{SPIN_BETA_RAD}). \
+        "T-CORE-AI-11: {} runs, {} spun (|beta|>{SPIN_BETA_RAD}), G-3 母集団={} 件中 {g3_spun} spun. \
          lap-time spread over all completed laps: {:.2}..{:.2} s",
-        failures.len(),
+        cells.len(),
+        spin_count,
+        g3_cells.len(),
         worst_lap_spread.0,
         worst_lap_spread.1,
     );
     assert!(
         failures.is_empty(),
-        "{} sweep cell(s) failed containment / completion:\n{}",
+        "{} sweep cell(s) failed G-1/G-2/G-3:\n{}",
         failures.len(),
         failures.join("\n"),
     );
@@ -5361,5 +5429,652 @@ fn t_core_ai_diag_task232_ceiling_split() {
         "\n=== TASK-2-32 §2 判定材料: F-2-32-a(健全区間の a_pred/a_long_actual mean が [0.88,1.12] の外)={f_2_32_a} \
          (mean={:?}) ===",
         healthy_stats.map(|(m, ..)| m)
+    );
+}
+
+// =============================================================================================
+// TASK-2-33 — K-7 残存スピンの統計的決着 + Phase 2 受け入れゲート判定式の確定
+// 契約: `TODO.md` `## TASK-2-33`。Phase A はプロダクションコード（`crates/**/src/**`）
+// 差分ゼロの計測タスク。`sweep_run` / `run_task232_cell` は改変せず、独立実装を
+// 純加算する（`run_task232_cell` が `run_task229_cell` に対して取った方式と同型）。
+// `crates/sim-driver/**` は凍結（読むだけ）。
+// =============================================================================================
+
+// -----------------------------------------------------------------------------------------
+// §2.1 — スピン率の推定（主指標）
+// -----------------------------------------------------------------------------------------
+
+#[derive(Clone, Copy)]
+struct Task233SpinRow {
+    group: &'static str,
+    level: f64,
+    seed: u64,
+    spun: bool,
+    spin_s: f64,
+    max_excursion: f64,
+    max_excursion_s: f64,
+    laps_completed: u32,
+}
+
+/// K-7 = `s ∈ [3250, 3400]`（`TODO.md` TASK-2-33 §2.1 の定義）。
+fn task233_is_k7(s: f64) -> bool {
+    (3250.0..=3400.0).contains(&s)
+}
+
+#[test]
+#[ignore = "diagnostic: TASK-2-33 §2.1 - spin-rate estimation over DIST/CTRL groups (H-2-33 a/b/c)"]
+fn t_core_ai_diag_task233_spin_rate() {
+    let cw = world_with_line();
+    let corridor = cw.racing_line().unwrap().corridor();
+
+    // §2 契約: seed 1..=24（計 192 run）。事前計測（`t_core_ai_11_robustness_sweep`
+    // 51 run = 47.41 s）から 192 run の見込みは 51 run 比 3.76 倍 ≈ 179 s であり、
+    // 契約の「20 分超過時のみ 12 本へ縮小可」の縮小条件には該当しない。縮小なし。
+    const SEED_MAX: u64 = 24;
+    let levels = [0.3_f64, 0.5, 0.7, 0.9];
+    // (group_name, consistency, error_rate)
+    let groups: [(&str, f64, f64); 2] = [("DIST", 0.5, 0.5), ("CTRL", 1.0, 0.0)];
+
+    let mut rows: Vec<Task233SpinRow> = Vec::new();
+    let mut group_elapsed_s: Vec<(&'static str, f64)> = Vec::new();
+
+    for &(group, consistency, error_rate) in &groups {
+        let t0 = std::time::Instant::now();
+        for &level in &levels {
+            for seed in 1..=SEED_MAX {
+                // driver_model(level) の生成手順は t_core_ai_11_robustness_sweep
+                // (world_ai.rs:590-599 相当) と逐語同一。
+                let mut m = driver_model(level);
+                m.consistency = consistency;
+                m.error_rate = error_rate;
+                let out = sweep_run(seed, m, corridor);
+                rows.push(Task233SpinRow {
+                    group,
+                    level,
+                    seed,
+                    spun: out.spun,
+                    spin_s: out.spin_s,
+                    max_excursion: out.max_excursion,
+                    max_excursion_s: out.max_excursion_s,
+                    laps_completed: out.laps_completed,
+                });
+            }
+        }
+        group_elapsed_s.push((group, t0.elapsed().as_secs_f64()));
+    }
+
+    eprintln!("\n# TASK-2-33 §2.1: 群別実測所要時間");
+    for &(group, secs) in &group_elapsed_s {
+        eprintln!(
+            "  {group}: {secs:.2} s ({} run)",
+            levels.len() as u64 * SEED_MAX
+        );
+    }
+
+    // 群別・level 別のスピン件数/実行数/率、および群全体の率。
+    eprintln!("\n# TASK-2-33 §2.1: 群別 x level 別スピン率（全行走査）");
+    eprintln!(
+        "{:>6} {:>5} {:>6} {:>6} {:>8}",
+        "group", "level", "spun", "total", "rate"
+    );
+    for &(group, _, _) in &groups {
+        let mut group_spun = 0u64;
+        let mut group_total = 0u64;
+        for &level in &levels {
+            let cell: Vec<&Task233SpinRow> = rows
+                .iter()
+                .filter(|r| r.group == group && (r.level - level).abs() < 1e-9)
+                .collect();
+            let n = cell.len() as u64;
+            let s = cell.iter().filter(|r| r.spun).count() as u64;
+            group_spun += s;
+            group_total += n;
+            eprintln!(
+                "{:>6} {:>5.1} {:>6} {:>6} {:>7.1}%",
+                group,
+                level,
+                s,
+                n,
+                100.0 * s as f64 / n as f64
+            );
+        }
+        eprintln!(
+            "{:>6} {:>5} {:>6} {:>6} {:>7.1}%  <- 群全体",
+            group,
+            "ALL",
+            group_spun,
+            group_total,
+            100.0 * group_spun as f64 / group_total as f64
+        );
+    }
+
+    // 192 run 全件の逐語一覧（docs/phase-2-disturbance-rejection.md 転記用）。
+    eprintln!("\n# TASK-2-33 §2.1: 全 {} run 逐語一覧", rows.len());
+    eprintln!(
+        "{:>6} {:>5} {:>5} {:>6} {:>8} {:>10} {:>13} {:>5}",
+        "group", "level", "seed", "spun", "spin_s", "max_exc", "max_exc_s", "laps"
+    );
+    for r in &rows {
+        eprintln!(
+            "{:>6} {:>5.1} {:>5} {:>6} {:>8.1} {:>10.3} {:>13.1} {:>5}",
+            r.group,
+            r.level,
+            r.seed,
+            r.spun,
+            r.spin_s,
+            r.max_excursion,
+            r.max_excursion_s,
+            r.laps_completed
+        );
+    }
+
+    // スピンした全 run の逐語行。
+    eprintln!("\n# TASK-2-33 §2.1: スピンした全 run（逐語）");
+    eprintln!(
+        "{:>6} {:>5} {:>5} {:>8} {:>10} {:>13} {:>5}",
+        "group", "level", "seed", "spin_s", "max_exc", "max_exc_s", "laps"
+    );
+    let spun_rows: Vec<&Task233SpinRow> = rows.iter().filter(|r| r.spun).collect();
+    for r in &spun_rows {
+        eprintln!(
+            "{:>6} {:>5.1} {:>5} {:>8.1} {:>10.3} {:>13.1} {:>5}",
+            r.group,
+            r.level,
+            r.seed,
+            r.spin_s,
+            r.max_excursion,
+            r.max_excursion_s,
+            r.laps_completed
+        );
+    }
+    if spun_rows.is_empty() {
+        eprintln!("(スピンした run はゼロ)");
+    }
+
+    // spin_s のコーナー単位分類（K-7 / それ以外は実 s を個別列挙）。
+    let k7_spins: Vec<&Task233SpinRow> = spun_rows
+        .iter()
+        .copied()
+        .filter(|r| task233_is_k7(r.spin_s))
+        .collect();
+    let other_spins: Vec<&Task233SpinRow> = spun_rows
+        .iter()
+        .copied()
+        .filter(|r| !task233_is_k7(r.spin_s))
+        .collect();
+    eprintln!(
+        "\n# TASK-2-33 §2.1: spin_s のコーナー分類: K-7(s∈[3250,3400])={} / それ以外={}",
+        k7_spins.len(),
+        other_spins.len()
+    );
+    for r in &other_spins {
+        eprintln!(
+            "  それ以外: group={} level={} seed={} spin_s={:.1}",
+            r.group, r.level, r.seed, r.spin_s
+        );
+    }
+
+    // 群別 max_excursion の mean/max とその level・seed（全行走査）。
+    eprintln!("\n# TASK-2-33 §2.1: 群別 max_excursion 統計（全行走査）");
+    for &(group, _, _) in &groups {
+        let cell: Vec<&Task233SpinRow> = rows.iter().filter(|r| r.group == group).collect();
+        let n = cell.len() as f64;
+        let mean = cell.iter().map(|r| r.max_excursion).sum::<f64>() / n;
+        let (max_v, max_level, max_seed, max_s) =
+            cell.iter()
+                .fold((f64::NEG_INFINITY, 0.0, 0u64, 0.0), |acc, r| {
+                    if r.max_excursion > acc.0 {
+                        (r.max_excursion, r.level, r.seed, r.max_excursion_s)
+                    } else {
+                        acc
+                    }
+                });
+        eprintln!(
+            "  {group}: mean={mean:.4} m  max={max_v:.4} m @ level={max_level} seed={max_seed} s={max_s:.1}"
+        );
+    }
+
+    // §3 反証条件の機械判定。
+    let ctrl_spun_count = rows.iter().filter(|r| r.group == "CTRL" && r.spun).count();
+    let f_2_33_a = ctrl_spun_count >= 1;
+
+    let dist_total = rows.iter().filter(|r| r.group == "DIST").count() as f64;
+    let dist_spun = rows.iter().filter(|r| r.group == "DIST" && r.spun).count() as f64;
+    let dist_rate = dist_spun / dist_total;
+    let f_2_33_b = dist_rate > 0.10;
+
+    let f_2_33_c = other_spins.len() >= 2;
+
+    eprintln!(
+        "\n=== TASK-2-33 §2.1 判定材料: F-2-33-a(CTRL群にspunあり)={f_2_33_a}(spun={ctrl_spun_count}) \
+         F-2-33-b(DIST群スピン率>10%)={f_2_33_b}(rate={:.2}%) \
+         F-2-33-c(K-7以外に2件以上)={f_2_33_c}(件数={}) ===",
+        dist_rate * 100.0,
+        other_spins.len()
+    );
+}
+
+// -----------------------------------------------------------------------------------------
+// §2.2 — 残存セルの現行コードでの記録（3 仮説の同時清算・記録目的・走行 1 本）
+// -----------------------------------------------------------------------------------------
+
+#[derive(Clone, Copy)]
+struct Task233ResidualRow {
+    tick: u64,
+    s: f64,
+    speed: f64,
+    beta: f64,
+    yaw_rate: f64,
+    heading_error: f64,
+    mistake_brake_bias: f64,
+    mistake_steer_bias: f64,
+    ticks_since_mistake: u64,
+    steer: f64,
+    brake: f64,
+    #[allow(dead_code)]
+    throttle: f64,
+    steer_sat: bool,
+    gain_scale: f64,
+    gain_clamped: bool,
+    kappa_traj: f64,
+    r_des: f64,
+    r_err: f64,
+    a_lat_req: f64,
+    a_lat_max: f64,
+}
+
+/// `run_task232_cell` と同型の周回スコープ・打ち切り規約を持つ独立実装（既存関数は
+/// 改変しない・純加算）。窓を `s∈[3280,3345]` に絞り、初回スピン tick で記録込みで
+/// 打ち切る点が `run_task232_cell`（スピン検出で打ち切るが記録済み行は既に窓外含む）
+/// と異なる。`gain_scale` は `ctrl_consts::loop_gain_scale`（既存・TASK-2-4 由来の
+/// 逐語再現）を再利用する。
+fn run_task233_residual_cell(
+    seed: u64,
+    model: DriverModel,
+    wheelbase: f64,
+    window: (f64, f64),
+) -> Vec<Task233ResidualRow> {
+    let mut world = world_with_line();
+    let rng = sim_core::rng::driver_rng(&Rng::from_seed(seed), VehicleId(0));
+    let gt = line_t(&world, GRID_S);
+    world
+        .spawn_with_driver(params(), GRID_S, gt, model, rng)
+        .expect("spawn_with_driver should not fail for a TASK-2-33 cell");
+
+    let mut rows = Vec::new();
+    let mut last_laps = 0u32;
+
+    for _ in 0..SWEEP_MAX_TICKS {
+        world.step_sim_tick();
+        let e = &world.vehicles()[0];
+        let (s, laps) = (e.coord.s, e.laps_completed);
+
+        if laps != last_laps {
+            rows.clear();
+            last_laps = laps;
+        }
+
+        if world.sim_tick() > WARMUP_TICKS {
+            let truth = reconstruct_truth(&world);
+            let is_spin = truth.sideslip.abs() > SPIN_BETA_RAD;
+
+            if s >= window.0 && s <= window.1 {
+                let d = world.driver(VehicleId(0)).unwrap();
+                let inp = d.last_input();
+                let ds = d.driver_state();
+                let traj = world.racing_line().unwrap().trajectory();
+                let speed_profile = world.racing_line().unwrap().speed_profile();
+                let track = world.track();
+
+                let kappa_traj = traj.curvature_at(s);
+                let gain_scale = ctrl_consts::loop_gain_scale(truth.speed, wheelbase);
+                let r_des = truth.speed * kappa_traj;
+
+                // a_lat_req/a_lat_max: TASK-2-30 §2.2 と逐語同一の導出
+                // （v_plan(s)^2*|kappa_traj(s)| / PerformanceEnvelope::max_lat_accel(v_plan(s),
+                // bank(s), grip(s), sign(kappa_traj(s))) — 実速度ではなく計画速度 v_plan(s)
+                // の関数として評価する。実走行 tick の s に沿って参照するだけで、指標自体は
+                // s の純関数のまま）。
+                let v_plan = speed_profile.v_at(s);
+                let bank_s = track.frame_at(s).banking;
+                let t_traj = traj.t_at(s);
+                let grip_s = track
+                    .surface_at(sim_track::TrackCoord::new(s, t_traj))
+                    .properties()
+                    .grip_multiplier;
+                let sign_s = kappa_traj.signum();
+                let envelope = sim_line::PerformanceEnvelope::from_params(&params());
+                let a_lat_req = v_plan * v_plan * kappa_traj.abs();
+                let a_lat_max = envelope.max_lat_accel(v_plan, bank_s, grip_s, sign_s);
+
+                rows.push(Task233ResidualRow {
+                    tick: world.sim_tick(),
+                    s,
+                    speed: truth.speed,
+                    beta: truth.sideslip,
+                    yaw_rate: truth.yaw_rate,
+                    heading_error: truth.heading_error,
+                    mistake_brake_bias: ds.mistake_brake_bias,
+                    mistake_steer_bias: ds.mistake_steer_bias,
+                    ticks_since_mistake: ds.ticks_since_mistake,
+                    steer: inp.steer,
+                    brake: inp.brake,
+                    throttle: inp.throttle,
+                    steer_sat: inp.steer.abs() >= 0.999,
+                    gain_scale,
+                    gain_clamped: gain_scale >= ctrl_consts::GAIN_SCHED_SCALE_MAX - 1e-9,
+                    kappa_traj,
+                    r_des,
+                    r_err: truth.yaw_rate - r_des,
+                    a_lat_req,
+                    a_lat_max,
+                });
+            }
+
+            if is_spin {
+                break;
+            }
+        }
+
+        if laps >= LAP_TARGET {
+            break;
+        }
+    }
+
+    rows
+}
+
+#[test]
+#[ignore = "diagnostic: TASK-2-33 §2.2 - residual cell (level=0.9 seed=1) full tick record (record-only, F-2-33-d exception)"]
+fn t_core_ai_diag_task233_residual_cell() {
+    let wheelbase = params().dimensions.wheelbase;
+    let mut m = driver_model(0.9);
+    m.consistency = 0.5;
+    m.error_rate = 0.5;
+
+    let rows = run_task233_residual_cell(1, m, wheelbase, (3280.0, 3345.0));
+    assert!(!rows.is_empty(), "TASK-2-33 §2.2 窓内に記録行が無い");
+
+    eprintln!(
+        "\n# TASK-2-33 §2.2: level=0.9 seed=1 consistency=0.5 error_rate=0.5 s∈[3280,3345] 全 tick（{}行）",
+        rows.len()
+    );
+    eprintln!(
+        "{:>8} {:>7} {:>8} {:>8} {:>8} {:>9} {:>9} {:>6} {:>7} {:>7} {:>6} {:>7} {:>6} {:>9} {:>9} {:>9} {:>9}",
+        "s", "speed", "beta", "yaw", "he", "mist_brk", "mist_str", "t_s_m", "steer", "brake", "s_sat",
+        "gain", "g_clmp", "kappa", "r_des", "r_err", "alat_r/m"
+    );
+    for r in &rows {
+        eprintln!(
+            "{:8.1} {:7.2} {:8.4} {:8.4} {:8.4} {:9.4} {:9.4} {:6} {:7.3} {:7.3} {:6} {:7.3} {:6} {:9.5} {:9.4} {:9.4} {:9.3}",
+            r.s,
+            r.speed,
+            r.beta,
+            r.yaw_rate,
+            r.heading_error,
+            r.mistake_brake_bias,
+            r.mistake_steer_bias,
+            r.ticks_since_mistake,
+            r.steer,
+            r.brake,
+            r.steer_sat,
+            r.gain_scale,
+            r.gain_clamped,
+            r.kappa_traj,
+            r.r_des,
+            r.r_err,
+            r.a_lat_req / r.a_lat_max.max(1e-6),
+        );
+    }
+
+    // スピン直前 1.0 s（60 tick @ 60 Hz）の窓。
+    let last_tick = rows.last().unwrap().tick;
+    let pre_spin: Vec<&Task233ResidualRow> =
+        rows.iter().filter(|r| r.tick + 60 >= last_tick).collect();
+    let max_brake_in_window = pre_spin.iter().map(|r| r.brake).fold(0.0_f64, f64::max);
+    let max_steer_angle = params().steering.max_steer_angle;
+
+    let mist_brake_max = pre_spin
+        .iter()
+        .map(|r| r.mistake_brake_bias)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let mist_brake_min = pre_spin
+        .iter()
+        .map(|r| r.mistake_brake_bias)
+        .fold(f64::INFINITY, f64::min);
+    let mist_steer_abs_max = pre_spin
+        .iter()
+        .map(|r| r.mistake_steer_bias.abs())
+        .fold(0.0_f64, f64::max);
+    let ticks_since_mistake_min = pre_spin
+        .iter()
+        .map(|r| r.ticks_since_mistake)
+        .min()
+        .unwrap_or(0);
+
+    eprintln!(
+        "\n# TASK-2-33 §2.2 集計（スピン直前 1.0 s・{} tick）",
+        pre_spin.len()
+    );
+    eprintln!(
+        "  mistake_brake_bias: max={mist_brake_max:.4} min={mist_brake_min:.4} (max(brake)_同区間={max_brake_in_window:.4} \
+         比={:.4})",
+        mist_brake_max.abs().max(mist_brake_min.abs()) / max_brake_in_window.max(1e-6)
+    );
+    eprintln!(
+        "  |mistake_steer_bias| max={mist_steer_abs_max:.4} (max_steer_angle={max_steer_angle:.4} \
+         比={:.4})",
+        mist_steer_abs_max / max_steer_angle
+    );
+    eprintln!("  ticks_since_mistake min={ticks_since_mistake_min}");
+
+    let clamped_count = rows.iter().filter(|r| r.gain_clamped).count();
+    let clamped_rows: Vec<&Task233ResidualRow> = rows.iter().filter(|r| r.gain_clamped).collect();
+    let clamped_pct = 100.0 * clamped_count as f64 / rows.len() as f64;
+    if clamped_rows.is_empty() {
+        eprintln!("  gain_clamped: 0/{} (0.0%) — 該当 tick なし", rows.len());
+    } else {
+        let s_min = clamped_rows
+            .iter()
+            .map(|r| r.s)
+            .fold(f64::INFINITY, f64::min);
+        let s_max = clamped_rows
+            .iter()
+            .map(|r| r.s)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let v_min = clamped_rows
+            .iter()
+            .map(|r| r.speed)
+            .fold(f64::INFINITY, f64::min);
+        let v_max = clamped_rows
+            .iter()
+            .map(|r| r.speed)
+            .fold(f64::NEG_INFINITY, f64::max);
+        eprintln!(
+            "  gain_clamped: {clamped_count}/{} ({clamped_pct:.1}%) s範囲=[{s_min:.1},{s_max:.1}] \
+             speed範囲=[{v_min:.2},{v_max:.2}]",
+            rows.len()
+        );
+    }
+
+    let sat_count = rows.iter().filter(|r| r.steer_sat).count();
+    let sat_first_s = rows.iter().find(|r| r.steer_sat).map(|r| r.s);
+    eprintln!(
+        "  steer_sat: {sat_count}/{} ({:.1}%) 最初の s={:?}",
+        rows.len(),
+        100.0 * sat_count as f64 / rows.len() as f64,
+        sat_first_s
+    );
+
+    fn ratio_stats(rows: &[&Task233ResidualRow]) -> Option<(f64, f64, f64)> {
+        if rows.is_empty() {
+            return None;
+        }
+        let vals: Vec<f64> = rows
+            .iter()
+            .map(|r| r.a_lat_req / r.a_lat_max.max(1e-6))
+            .collect();
+        let mean = vals.iter().sum::<f64>() / vals.len() as f64;
+        let (max_v, max_s) =
+            rows.iter()
+                .zip(vals.iter())
+                .fold((f64::NEG_INFINITY, 0.0), |acc, (r, &v)| {
+                    if v > acc.0 {
+                        (v, r.s)
+                    } else {
+                        acc
+                    }
+                });
+        Some((mean, max_v, max_s))
+    }
+    let head: Vec<&Task233ResidualRow> = rows.iter().filter(|r| r.s <= 3330.0).collect();
+    let tail: Vec<&Task233ResidualRow> = rows.iter().filter(|r| r.s > 3330.0).collect();
+    eprintln!(
+        "  a_lat_req/a_lat_max [s<=3330]: {:?}  [s>3330]: {:?}",
+        ratio_stats(&head),
+        ratio_stats(&tail)
+    );
+
+    let (r_err_max, r_err_max_s, r_err_max_yaw, r_err_max_rdes) =
+        rows.iter()
+            .fold((f64::NEG_INFINITY, 0.0, 0.0, 0.0), |acc, r| {
+                if r.r_err.abs() > acc.0 {
+                    (r.r_err.abs(), r.s, r.yaw_rate, r.r_des)
+                } else {
+                    acc
+                }
+            });
+    eprintln!(
+        "  |r_err| max={r_err_max:.4} @ s={r_err_max_s:.1} (|yaw_rate|={:.4} |r_des|={:.4})",
+        r_err_max_yaw.abs(),
+        r_err_max_rdes.abs()
+    );
+
+    // F-2-33-d（唯一 H-2-33 の成否判定に使う §2.2 の値）。
+    let f_2_33_d = clamped_pct > 50.0;
+    eprintln!(
+        "\n=== TASK-2-33 §2.2 判定材料: F-2-33-d(窓内 gain_clamped tick が50%超)={f_2_33_d} (割合={clamped_pct:.1}%) ==="
+    );
+}
+
+// -----------------------------------------------------------------------------------------
+// §2.3 — TASK-2-32 §2 副題の履行（HORIZON_STEP_M 5.0 vs 1.0 のエイリアシング確認）
+// -----------------------------------------------------------------------------------------
+
+/// `planner.rs:58/60/64` の逐語複製（読み取りのみ許可・凍結）。
+mod task233_planner_consts {
+    /// `planner.rs:58`。
+    pub const LOOKAHEAD_MARGIN_M: f64 = 20.0;
+    /// `planner.rs:60`。
+    pub const H_MAX: f64 = 400.0;
+    /// `planner.rs:64`。
+    pub const A_BRAKE_FLOOR: f64 = 1.0;
+}
+
+/// `controller.rs::deliverable_brake_decel`（`pub(crate)`）の逐語再現。
+/// `task232_ctrl_consts` の定数（TASK-2-32 で複製済み）を再利用する。
+fn task233_deliverable_brake_decel(
+    env: &sim_line::PerformanceEnvelope,
+    v: f64,
+    kappa_traj: f64,
+    braking_skill: f64,
+) -> f64 {
+    use task232_ctrl_consts::{A_BRAKE_UTIL, KAPPA_TRAIL, TRAIL_MIN};
+    let v = v.max(0.0);
+    let a_lat = v * v * kappa_traj.abs();
+    let a_tyre = env
+        .tyre_brake_decel(v, 0.0, 1.0, a_lat)
+        .min(env.max_brake_decel);
+    let drag = 0.5 * sim_vehicle::AIR_DENSITY * v * v * env.cd_a;
+    let trail = task232_lerp(
+        1.0,
+        TRAIL_MIN,
+        task232_saturate(kappa_traj.abs() / KAPPA_TRAIL),
+    );
+    let reduction = (1.0 - trail) * task232_lerp(1.0, 0.6, braking_skill.clamp(0.0, 1.0));
+    let trail_factor = 1.0 - reduction;
+    A_BRAKE_UTIL * a_tyre * trail_factor + drag / env.mass_kg
+}
+
+/// `planner.rs:154-200`（horizon 走査部分）の逐語再現。プロダクションコードは変更しない。
+/// `v`（先読み起点の速度）は `speed_profile.v_at(s)`（= `v_cap`）を渡す
+/// （本診断は s の純関数としての走査アルゴリズム自体の刻み感度を見るためのもので、
+/// 特定の走行ログの瞬時速度には依存させない）。
+fn task233_horizon_scan(
+    world: &World,
+    envelope: &sim_line::PerformanceEnvelope,
+    s: f64,
+    v: f64,
+    step_m: f64,
+    braking_skill: f64,
+) -> f64 {
+    use task233_planner_consts::{A_BRAKE_FLOOR, H_MAX, LOOKAHEAD_MARGIN_M};
+    let track = world.track();
+    let traj = world.racing_line().unwrap().trajectory();
+    let speed_profile = world.racing_line().unwrap().speed_profile();
+
+    let v_cap = speed_profile.v_at(s);
+    let skill = task232_lerp(0.80, 1.00, braking_skill.clamp(0.0, 1.0));
+    let a_ref = (task233_deliverable_brake_decel(envelope, v, 0.0, braking_skill) * skill)
+        .max(A_BRAKE_FLOOR);
+    let horizon = (v * v / (2.0 * a_ref) + LOOKAHEAD_MARGIN_M).clamp(step_m, H_MAX);
+
+    let mut v_horizon = v_cap;
+    let mut a_min = a_ref;
+    let mut d = step_m;
+    while d <= horizon {
+        let s_i = track.wrap_s(s + d);
+        let ds_i = track.signed_delta_s(s, s_i).abs().max(d);
+        let v_i = speed_profile.v_at(s_i);
+        let a_i =
+            (task233_deliverable_brake_decel(envelope, v_i, traj.curvature_at(s_i), braking_skill)
+                * skill)
+                .max(A_BRAKE_FLOOR);
+        if a_i < a_min {
+            a_min = a_i;
+        }
+        let reachable = (v_i * v_i + 2.0 * a_min * ds_i).sqrt();
+        if reachable < v_horizon {
+            v_horizon = reachable;
+        }
+        d += step_m;
+    }
+    v_horizon
+}
+
+#[test]
+#[ignore = "diagnostic: TASK-2-33 §2.3 - HORIZON_STEP_M 5.0 vs 1.0 aliasing check (TASK-2-32 §2 debt)"]
+fn t_core_ai_diag_task233_horizon_step_aliasing() {
+    let world = world_with_line();
+    let envelope = sim_line::PerformanceEnvelope::from_params(&params());
+    let speed_profile = world.racing_line().unwrap().speed_profile();
+    const BRAKING_SKILL: f64 = 0.9; // driver_model(0.9).braking_skill と同値。
+
+    let sample_points = [3230.0_f64, 3237.5, 3245.0, 3252.5, 3260.0];
+    eprintln!(
+        "\n# TASK-2-33 §2.3: HORIZON_STEP_M 5.0 vs 1.0 の v_horizon 比較（s∈[3230,3260] 5 点）"
+    );
+    eprintln!(
+        "{:>8} {:>7} {:>12} {:>12} {:>10}",
+        "s", "v_cap", "vh(step=5)", "vh(step=1)", "diff"
+    );
+
+    let mut max_diff = 0.0_f64;
+    let mut max_diff_s = 0.0_f64;
+    for &s in &sample_points {
+        let v = speed_profile.v_at(s);
+        let vh5 = task233_horizon_scan(&world, &envelope, s, v, 5.0, BRAKING_SKILL);
+        let vh1 = task233_horizon_scan(&world, &envelope, s, v, 1.0, BRAKING_SKILL);
+        let diff = (vh5 - vh1).abs();
+        if diff > max_diff {
+            max_diff = diff;
+            max_diff_s = s;
+        }
+        eprintln!("{s:8.1} {v:7.2} {vh5:12.4} {vh1:12.4} {diff:10.4}");
+    }
+
+    eprintln!(
+        "\n=== TASK-2-33 §2.3: 差の最大 = {max_diff:.4} m/s @ s={max_diff_s:.1} \
+         （閾値 0.5 m/s 未満なら二次項として棄却）==="
     );
 }

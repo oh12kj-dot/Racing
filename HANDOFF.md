@@ -1,7 +1,75 @@
 # HANDOFF.md — 引き継ぎ資料
 
-**現在地（最速で読むならここだけ・2026-09-18 更新）**: **K-7 残存スピンの
-調査連鎖（TASK-2-28〜2-32）が完結し commit 済み（`239dda0`）。**
+**現在地（最速で読むならここだけ・2026-09-19 更新）**: **TASK-2-33 完了・
+Architect 監査済み（APPROVED WITH NOTES）・未 commit。
+commit 前に MINOR-1 の修正が 1 件だけ残っている（下記）。**
+K-7 残存スピンの調査連鎖（TASK-2-28〜2-33）はこれで決着した。** 残存 1 セル（`level=0.9 seed=1`）は機構調査ではなく
+統計的検定で決着させた: 最大外乱条件（`consistency=0.5 error_rate=0.5`）で
+seed 24 本ずつ（96 run）走らせたところスピン率は **9.38%**（事前宣言の許容
+上限 10% 未満）、外乱なし群（`consistency=1.0 error_rate=0.0`）は **96 run
+全数でスピン・逸脱ゼロ**。K-7 以外での破綻もゼロ。**H-2-33（低確率の妥当な
+創発）成立と裁定し、機構の追加調査は打ち切った。**
+
+**Phase B でゲート `t_core_ai_11_robustness_sweep` の判定式を確定し
+`#[ignore]` を解除した。** 判定は G-1（外乱なし群は spun/breach 0 件）・
+G-2（非スピン逸脱 0 件）・G-3（最大外乱条件 15 セル中 spun は 1 件以下）の
+3 条件（`TODO.md`「## TASK-2-33」§4.1）。**現在の状態: `#[ignore]` なし・
+既定の `cargo test --release` に含まれる**（単体所要時間 47.3 秒・起動:
+`cargo test --release -p sim-core --test world_ai -- --nocapture
+t_core_ai_11_robustness_sweep`）。退行検出力を実証済み（TASK-2-32 の是正を
+一時的に revert するとこのゲートが正しく FAIL することを確認し、確認後
+完全復元・`crates/**/src/**` 差分ゼロを確認済み）。
+
+`crates/**/src/**` は TASK-2-33 で一切変更していない
+（`crates/sim-core/tests/world_ai.rs` のみ・診断 3 本の純加算 + ゲート判定部の
+置換）。詳細は `TODO.md`「### TASK-2-33 Phase A 完了報告」
+「### TASK-2-33 Phase B 完了報告」節、生データは
+`docs/phase-2-disturbance-rejection.md`「# TASK-2-33」節。
+
+**Architect 監査の結果（2026-09-19・Opus 5・`TODO.md`
+「### TASK-2-33 Architect 監査」節に全文）= APPROVED WITH NOTES。**
+Architect が §2.1/§2.2/§2.3 の全数値を独立再実行して**ビット一致**を確認し、
+退行検出力の revert/restore サイクルも**自分で再実行して再現**した
+（`planner.rs` を revert するとゲートは `G-3 違反: 15 セル中 3 件が spun` で
+正しく FAIL し、復元後 `crates/**/src/**` 差分ゼロ）。
+`cargo test --release` 全緑 / clippy 0 / fmt clean も独立再確認済み。
+**CRITICAL / MAJOR の契約違反なし。H-2-33 成立に同意。
+K-7 の機構調査は再開しない。**
+
+**次アクション（この順）**:
+
+1. **Sonnet: MINOR-1 を修正してから commit すること。**
+   `world_ai.rs` の G-3 根拠コメント末尾に、契約 §4.1 が逐語要求していた一文
+   「**観測に合わせて選んだ閾値ではなく、事前宣言の 10% を換算した値である。**」
+   を追加する（現状この一文だけが欠けている）。ついでに MINOR-3
+   （`TODO.md` Phase A 報告 §2.2 へ `max(brake)=0.0001` を併記）も直してよい。
+   **いずれも挙動不変。sweep の再計測は不要で、`fmt --check` と `clippy` の
+   再実行のみで足りる。**
+2. 上記のあと commit してよい。含めるのは `crates/sim-core/tests/world_ai.rs` /
+   `docs/phase-2-disturbance-rejection.md` / `TODO.md` / `HANDOFF.md` の 4 つだけ。
+3. MINOR-2（ゲート冒頭に母集団サイズの表明
+   `assert_eq!(cells.len(), 51)` / `g1=12` / `g3=15` を置き、
+   `DriverModel::balanced()` のリテラル変更で母集団が黙って変わるのを防ぐ）は
+   次回の軽微タスクで実施。本 commit の必須条件ではない。
+4. その後は Phase 2 の次段階（レーシングライン / AI）へ進んでよい。
+   `crates/sim-driver/**` の凍結解除は不要。
+
+**⚠ 将来 `t_core_ai_11_robustness_sweep` の G-3 が FAIL したときの方針
+（Architect が事前登録済み・事後に決めるとゴールポストの移動になる）**:
+G-3 の合格余裕は**ゼロ**である（15 セル中 spun 1 件・閾値は 2 件で FAIL）。
+実測率から seed 1..=3 でのスピン数期待値は 1.125 件、**P(2 件以上) ≈ 31%**
+であり、RNG 消費列をずらすだけの挙動中立なリファクタでもサイコロが引き直される。
+**FAIL しても閾値（許容 1 件）を引き上げてはならない。**
+正しい対処は **G-3 母集団の seed 本数を増やし、閾値を `floor(N × 0.10)` として
+機械的に再計算すること**（許容率 10% という事前宣言は不変のまま、検出力を上げる
+方向の修正）。そのとき §4.2 の 120 s 制約を再確認し、超過するなら `#[ignore]` を
+戻してここに明記する。**`SWEEP_MAX_TICKS` の削減は引き続き禁止。**
+
+なお §2.1 の **9.38% は「run（最大 3 周）あたり」であって「周あたり」ではない**。
+事前宣言「周あたり 10%」へ直すと実測は 3〜4% 程度で、**実際の余裕は
+報告値より大きい**（比較は厳しい側に倒れている）。読み違えないこと。
+
+（以下は TASK-2-28〜2-32 完結時点の記録として保持）
 51 セル robustness sweep のスピン数は **3 → 1**（`level=0.3 seed=2`／
 `level=0.7 seed=3` は解消・`level=0.9 seed=1` のみ残存）。
 
