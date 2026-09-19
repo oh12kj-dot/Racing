@@ -1121,6 +1121,184 @@ fn t_core_ai_diag_grid_spawn_geometry() {
 }
 
 // =============================================================================================
+// TASK-3-1c 診断 — 実グリッド位置（S/F 手前ストレート）でのオフライン spawn 帯マップ
+// （診断＋条件付きゲート追加・`crates/**/src` 凍結）
+//
+// TASK-3-1b の Architect 裁定（`TODO.md`「### TASK-3-1b Architect 裁定」）により、
+// K-1（グリッド spawn スピン）を「回帰網固有の負荷条件」へ再分類する方向（案 c）が
+// 条件付きで採用された。ただし実グリッド（TASK-3-4 の設計制約で `s≈4019〜4138` の
+// S/F 手前ストレート）はコーナー入口（`s=0`）からわずか約 80 m の位置にあり、
+// TASK-3-1 実測の合流距離（`merge_s` 40〜79 m）と競合しうるため、無条件では
+// 宣言せず本タスクで実測する。**事前宣言した PASS/FAIL 規則に従うだけで、
+// 結果を見てから規則を変えてはならない。**
+// =============================================================================================
+
+/// TASK-3-1c §0 — S/F 手前ストレート範囲の実測（新規計算ロジックなし・値の転記用）。
+/// TASK-3-1 裁定が推定した `s≈4019〜4138`（手前 3972〜4019 は R≈291）を実測で確認する
+/// （TASK-3-1b §4 で `s=0〜260` の推定に符号の取り違えがあった前例があるため必ず実測する）。
+#[test]
+#[ignore = "TASK-3-1c §0 診断専用。幾何の確認・転記用（新規計算ロジックなし）。"]
+fn t_core_ai_diag_grid_straight_geometry() {
+    let w = world_with_line();
+    let track = w.track();
+    let traj = w.racing_line().unwrap().trajectory();
+    let sp = w.racing_line().unwrap().speed_profile();
+    let corridor = w.racing_line().unwrap().corridor();
+
+    println!("# track length = {:.3} m", track.length());
+    println!("# straight range check (s = 3950..4138, 10 m step; wraps to 0 at length)");
+    println!(
+        "{:>7} {:>10} {:>10} {:>8} {:>9} {:>9}",
+        "s", "kappa_traj", "kappa_ctr", "v_cap", "white_r", "white_l"
+    );
+    let mut s = 3950.0_f64;
+    while s <= 4138.0 {
+        let sw = track.wrap_s(s);
+        let k = traj.curvature_at(sw);
+        let kc = track.frame_at(sw).curvature;
+        let v = sp.v_at(sw);
+        let (wr, wl) = corridor.white_bounds(sw);
+        println!("{s:7.1} {k:+10.5} {kc:+10.5} {v:8.2} {wr:9.3} {wl:9.3}");
+        s += 10.0;
+    }
+}
+
+/// [`collect_grid_spawn_transient`] の一般化版 — spawn 弧長・spawn 横位置の両方を
+/// 指定し、打ち切りを絶対 `s` ではなく**走行距離**（`signed_delta_s` の積算）で行う
+/// （TASK-3-1c: spawn 弧長がストレート終端付近だと `s` がトラック終端でラップするため、
+/// 絶対 `s` による打ち切り判定が無意味になる）。`crates/**/src` は変更しない。
+fn collect_straight_spawn_transient(
+    seed: u64,
+    spawn_s: f64,
+    spawn_t: f64,
+    until_dist: f64,
+) -> Vec<GridSpawnDiagRow> {
+    let mut world = world_with_line();
+    let rng = sim_core::rng::driver_rng(&Rng::from_seed(seed), VehicleId(0));
+    world
+        .spawn_with_driver(params(), spawn_s, spawn_t, clean_reference_driver(), rng)
+        .unwrap();
+
+    let mut rows = Vec::new();
+    let mut prev_s = spawn_s;
+    let mut traveled = 0.0_f64;
+    let max_ticks = 20_000u64;
+    for _ in 0..max_ticks {
+        world.step_sim_tick();
+        let truth = reconstruct_truth(&world);
+        let e = &world.vehicles()[0];
+        let s = e.coord.s;
+        let t_actual = e.coord.t;
+        let speed = e.vehicle.state().forward_speed();
+        let t_target = world.driver(VehicleId(0)).unwrap().plan().t_target;
+        let track = world.track();
+        traveled += track.signed_delta_s(prev_s, s);
+        prev_s = s;
+        rows.push(GridSpawnDiagRow {
+            s,
+            t_actual,
+            t_target,
+            speed,
+            sideslip: truth.sideslip,
+        });
+        if traveled >= until_dist {
+            break;
+        }
+    }
+    rows
+}
+
+/// TASK-3-1c §1 — 実グリッド領域の 2 次元帯マップ（本タスクの主目的）。
+///
+/// **事前宣言した判定規則（実行前に固定。結果を見てから変えない）**:
+/// PASS 条件 = 全セルで `spun`（`max|β| > SPIN_BETA_RAD`）が 0 件、かつ
+/// `worst_out`（`limit_bounds` 超過）が全セルで 0.000 m。1 セルでも満たさなければ
+/// FAIL とし、該当セルを列挙して停止する（Scope 3 は実施しない）。
+/// **`[-2.75, 0.00]` のような特定の `t` だけを狙い撃ちしない**——各 `spawn_s` の
+/// `white_bounds` 内側を 0.25 m 刻みで全掃引する。
+#[test]
+#[ignore = "TASK-3-1c §1 診断専用。src 凍結・事前宣言した PASS/FAIL 規則に従うのみ \
+            （Architect の裁定待ち）。壁時計が長い（12 spawn_s × white_bounds 幅 \
+            / 0.25 m 刻み × 1200 m 走行）。"]
+fn t_core_ai_diag_grid_straight_band() {
+    let line_world = world_with_line();
+    let trajectory = line_world.racing_line().unwrap().trajectory();
+    let corridor = line_world.racing_line().unwrap().corridor();
+    let envelope = sim_line::PerformanceEnvelope::from_params(&params());
+    let track = line_world.track();
+
+    let seed = 1;
+    let until_dist = 1200.0;
+    let t_step = 0.25;
+
+    // TASK-3-1 裁定の推定（`s≈4019〜4138`）に基づく実グリッド領域。§0 の実測で
+    // 範囲が異なると分かった場合はここを実測値に合わせて更新すること。
+    let spawn_ss: [f64; 12] = [
+        4020.0, 4030.0, 4040.0, 4050.0, 4060.0, 4070.0, 4080.0, 4090.0, 4100.0, 4110.0, 4120.0,
+        4130.0,
+    ];
+
+    println!(
+        "{:>8} {:>7} {:>8} {:>8} {:>6} {:>9} {:>10} {:>9} {:>9}",
+        "spawn_s", "t", "t_ref", "trk_err", "spun", "max|beta|", "worst_out", "1st_brch", "merge_s"
+    );
+
+    let mut fail_rows: Vec<String> = Vec::new();
+    let mut cell_count = 0usize;
+
+    for &spawn_s in &spawn_ss {
+        let sw = track.wrap_s(spawn_s);
+        let t_ref = trajectory.t_at(sw);
+        let (wr, wl) = corridor.white_bounds(sw);
+        let mut t = wr;
+        while t <= wl + 1e-9 {
+            let rows = collect_straight_spawn_transient(seed, spawn_s, t, until_dist);
+            let summary = summarize_grid_spawn_transient(
+                "straight", &rows, trajectory, corridor, &envelope, track,
+            );
+            let spun = summary.max_abs_sideslip > SPIN_BETA_RAD;
+            let track_err = t - t_ref;
+            cell_count += 1;
+            println!(
+                "{spawn_s:8.1} {t:+7.2} {t_ref:+8.3} {track_err:+8.3} {:>6} {:>9.4} {:>10.4} \
+                 {:>9} {:>9}",
+                spun,
+                summary.max_abs_sideslip,
+                summary.worst_outside,
+                summary
+                    .first_breach_s
+                    .map(|s| format!("{s:.1}"))
+                    .unwrap_or_else(|| "N/A".to_string()),
+                summary
+                    .merge_s
+                    .map(|s| format!("{s:.1}"))
+                    .unwrap_or_else(|| "N/A".to_string()),
+            );
+            if spun || summary.worst_outside > 0.0 {
+                fail_rows.push(format!(
+                    "spawn_s={spawn_s:.1} spawn_t={t:+.2} track_err={track_err:+.3} \
+                     spun={spun} max|beta|={:.4} worst_out={:.4} at s={:.1}",
+                    summary.max_abs_sideslip, summary.worst_outside, summary.worst_outside_s,
+                ));
+            }
+            t += t_step;
+        }
+    }
+
+    println!(
+        "\n# TASK-3-1c §1: {cell_count} cells, {} FAIL. Verdict: {}",
+        fail_rows.len(),
+        if fail_rows.is_empty() { "PASS" } else { "FAIL" }
+    );
+    if !fail_rows.is_empty() {
+        println!("# FAIL cells:");
+        for r in &fail_rows {
+            println!("#   {r}");
+        }
+    }
+}
+
+// =============================================================================================
 // T-CORE-AI-11 — 堅牢性スイープ（TASK-2-4 Phase 2 の実質的合否・Architect 監査 2026-09-09 R3）
 //
 // `level ∈ {0.3, 0.5, 0.7, 0.9}` × `consistency ∈ {0.5, 1.0}` × `error_rate ∈ {0.0, 0.5}` ×
