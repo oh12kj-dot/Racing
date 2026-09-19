@@ -1,8 +1,8 @@
 # HANDOFF.md — 引き継ぎ資料
 
-**現在地（最速で読むならここだけ・2026-09-19 更新）**: **TASK-2-34 完了・
-未commit。Phase 2（レーシングライン + 単独 Driver AI）は PLAN.md の受け入れ
-基準を全数実測で満たした。**
+**現在地（最速で読むならここだけ・2026-09-19 更新）**: **Phase 2 完了・commit 済み
+（HEAD = 7447c58）。Phase 3（複数車両・基本レースシステム）のスコーピングが完了し、
+TASK-3-1 〜 TASK-3-11 が `TODO.md`「# Phase 3」節に起票済み。**
 
 TASK-2-34 は PLAN.md「20 周完走でコース逸脱なし」の実測ギャップ（TASK-2-33 の
 sweep は 1 セルあたり 3 周までしか検証していなかった）を閉じるために起票。
@@ -26,14 +26,45 @@ clippy 0・fmt clean。詳細は `TODO.md`「### TASK-2-34 完了報告」節、
 --ignored --nocapture t_core_ai_12_endurance_20_laps`（44.35 s・既定の
 `cargo test` には含めない）。
 
+**Phase 3 スコーピングの要点（Architect 裁定 2026-09-19・全文は `TODO.md`
+「## Phase 3 のスコープ裁定」）**:
+
+1. **K-1 グリッド spawn ブロッカーは根治する。ただし横方向インナーループの
+   再調整としては扱わない。** 実測を再現したところ、`#[ignore]` 理由文は陳腐化
+   していた——実際は **`s=218.2` で `limit_bounds`(±8.500) を 0.051 m 超過・
+   コースアウトなし**（理由文の「s≈71 で割り s≈126 でコースアウト」は
+   TASK-2-4 Phase 2 で解消済み）。ただし基準線の許容箱から約 2 m 反対側へ
+   振れており、**20+ 台のグリッドでは多重接触になるため小さな事象ではない**。
+   機構は `planner.rs` の `t_target` に**横加速度予算によるレート制限が無い**
+   ことと推定（`TAU_T_TARGET=0.25 s` の指数平滑のみ）。
+   **TASK-3-1（診断・src 凍結）→ TASK-3-2（横方向合流の実装）** で扱う。
+   **`controller.rs` は凍結継続。**
+2. **`sim-race` クレートを新設する**（ARCHITECTURE.md §2 に既出・人間承認不要）。
+   依存は `sim-race -> sim-track/sim-math`、`sim-core -> sim-race`。逆は禁止。
+3. **車車間接触は `sim-vehicle` の公開 API 変更を要する**（`Vehicle::step` に
+   外力を渡す口が無く、事後補正は原則 8 違反）。**TASK-3-7a（設計のみ）→
+   人間承認 → TASK-3-7b（実装）** の 2 段。承認前に `sim-vehicle` を触らない。
+4. **最小 Following（縦方向のみ）を Phase 4 から Phase 3 へ前倒し**（TASK-3-8）。
+   PLAN.md の「24 台 60 分完走」は Following 無しでは原理的に達成不能なため。
+   **PLAN.md の Phase 4 Deliverables から該当項目を削除して記録すること（未実施・
+   人間確認待ち）。**
+5. **トラックアセットのスキーマは変更しない。** グリッド枠は `sim-race` が
+   `start_finish` と `white_bounds` から手続き的に生成する。
+
 **次アクション**:
-1. commit してよい（含めるのは `crates/sim-core/tests/world_ai.rs` /
-   `docs/phase-2-disturbance-rejection.md` / `TODO.md` / `HANDOFF.md` の 4 つ）。
-2. その後 Phase 3（複数車両・基本レースシステム）の scoping を Architect が
-   新規に行う。`t_core_ai_10_offline_spawn`（実グリッド spawn で `s=218.2` に
-   5.1 cm 逸脱・K-1 残存の横方向インナーループ問題）は Phase 3 の
-   ハードブロッカーとして申し送り済み——Phase 3 は 20+ 台の実グリッド
-   spawn が前提のため、scoping の最初に扱うこと。
+
+1. **TASK-3-1**（グリッド spawn 横方向過渡の特性評価・診断のみ・
+   `crates/**/src/**` 差分ゼロ）を Sonnet へ渡す。`TODO.md`
+   「## TASK-3-1」を IMPLEMENTATION CONTRACT ごと全文渡すこと。
+2. 並行して **TASK-3-3**（`sim-race` 新設・計時・D-3 のラップ確定）と
+   **TASK-3-7a**（接触設計・コードを書かない）を投入してよい。
+3. TASK-3-1 の表が出たら **Architect が H-3-1-a / H-3-1-b を裁定**してから
+   TASK-3-2 を起票する。**Sonnet に仮説の採否を決めさせない。**
+
+**Model / Agent Responsibilities**:
+- Opus 5: Phase 3 スコーピング完了。TASK-3-1 の裁定が次の担当。
+- Sonnet 5: TASK-3-1 / 3-3 / 3-7a の実装（未着手）。
+- 人間: TASK-3-7a→7b の `sim-vehicle` 凍結解除承認、TASK-3-11 の UE5 判断。
 
 （以下は TASK-2-33 完結時点の記録として保持）
 

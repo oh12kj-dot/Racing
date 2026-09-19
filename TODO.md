@@ -15046,3 +15046,478 @@ K-7 のメカニズム追跡は **TASK-2-11 / 2-12 / 2-13 で 3 連続空振り*
 基準線側に欠陥が無いことは今回確定した。**どこを次に開けるかはスコープ判断であり、
 通常のエンジニアリング判断では決められない。** HANDOFF.md 冒頭の
 「Architect からの申し送り（人間の判断を要する）」を参照。
+
+---
+
+# Phase 3 — Multiple Cars + Basic Race System（Architect スコーピング 2026-09-19）
+
+PLAN.md「## Phase 3」の Goal は「20 台以上が同時に走り、レースとして成立する」。
+Deliverables はグリッド / スタート / ラップカウント / セクター計測 / 順位 /
+Gap・Interval / Classification / フィニッシュ / 車車間衝突（基本） /
+簡易 Broadcast Camera。Exit Criteria は **Phase 0.5 の UE5 実現可能性検証の締め（H-4）**。
+
+## Phase 3 のスコープ裁定（Architect・実装前に必ず読むこと）
+
+1. **`sim-race` クレートを新設する。** ARCHITECTURE.md §2 に既に記載があり、
+   新規クレート追加はエンジン / 言語 / 主要フレームワークの変更に当たらないため
+   人間承認は不要。依存方向は **`sim-race -> sim-track/sim-math/sim-vehicle`、
+   `sim-core -> sim-race`**（ARCHITECTURE.md の依存グラフどおり）。
+   **`sim-race` が `sim-core` を参照することを禁じる**（循環）。
+   `sim-race` は `World` を知らず、`(VehicleId, laps_completed, TrackCoord, sim_tick)`
+   相当のスナップショットを受け取って計時・順位・状態機械を回す純関数的な層とする。
+2. **車車間接触は `sim-vehicle` の公開 API 変更を要する**（`Vehicle::step(&mut self,
+   input, ground, dt)` に接触外力を渡す口が無い。原則 8 により `VehicleState` を
+   `Vehicle::step()` の外から書き換えることは禁止されているため、接触を「後から
+   位置・速度を補正する」形で実装することは **CRITICAL 違反**）。
+   `sim-vehicle` は凍結中のため、**TASK-3-7a（設計のみ）→ 人間承認ゲート →
+   TASK-3-7b（実装）** の 2 段構えとする。承認前に `crates/sim-vehicle/src/**` を
+   触ってはならない。
+3. **最小 Following（縦方向の車間維持のみ）を Phase 4 から前倒しする。**
+   PLAN.md では Following は Phase 4 だが、全車が同一の基準トラジェクトリを走る以上、
+   ペース差のある 24 台は必ず追突する。**PLAN.md「24 台 60 分レースが破綻なく完走」
+   は最小 Following 無しには原理的に達成不能**であるため、`DriverMode::Following`
+   の**縦方向のみ**（速度で車間を作る。横方向のライン変更・追い抜き・ディフェンスは
+   Phase 4/5 のまま）を Phase 3 のスコープへ移す。**このスコープ移動は Architect の
+   裁定であり、Phase 4 の Deliverables から当該項目を削除して記録すること。**
+4. **トラックアセットのスキーマは変更しない。** `aoyama_ring.track.json` には
+   グリッド枠の定義が無い（`centerline` / `sections` / `sector_splits` /
+   `start_finish` のみ）。グリッドは `start_finish` と `Corridor::white_bounds` から
+   **`sim-race` 内で手続き的に生成**する。`schema_version` を上げる変更は行わない。
+5. **`sim-driver` の凍結は部分的にのみ解除する。** 解除するのは TASK-3-2（`planner.rs`
+   の横方向合流）と TASK-3-8（`decision.rs` / `planner.rs` の Following）だけで、
+   **`controller.rs`（横方向インナーループ）は引き続き凍結**。
+
+---
+
+## TASK-3-1 — グリッド spawn 横方向過渡の特性評価（診断のみ・src 凍結）（Architect 起票 2026-09-19）
+
+**背景**: `t_core_ai_10_offline_spawn` は実グリッド位置（`t = 0`）spawn で
+`s = 218.2` において `t = −8.551`（`limit_bounds` = ±8.500 を 0.051 m 超過）で
+FAIL する。Phase 3 は 20+ 台を必ずオフラインの実グリッドへ spawn するため、
+本事象は Phase 3 のハードブロッカーである。
+
+**⚠ 既存 `#[ignore]` 理由文は陳腐化している**（「s≈71 でコリドーを割り s≈126 で
+コースアウト」と書かれているが、実測は s=218.2・5.1 cm・コースアウトなし）。
+TASK-2-4 Phase 2 でほぼ解消され、残存は別事象である。
+`crates/sim-core/tests/world_ai.rs:461-463` の doc コメントは「TASK-2-4 Phase 2 で
+解消済み」と書いているが `#[ignore]` は残っており自己矛盾している。本タスクの
+Scope 1 でここも直す。
+
+**Objective**: 残存事象の機構を反証可能な形で特定する。**`crates/**/src/**` の
+変更は禁止**（診断テストの純加算のみ）。
+
+**事前登録した仮説**
+
+- **H-3-1-a（Planner 起因・本命）**: `planner.rs` の `t_target` は
+  `TAU_T_TARGET = 0.25 s` の指数平滑しか持たず、**横加速度予算によるレート制限が無い**。
+  静止発進直後に 4.6 m の横誤差を τ=0.25 s で要求すると低速域で実現不能な横加速度を
+  要求し、未達分が T1 まで持ち越される。
+  **反証条件**: spawn 直後 3 秒間の `|t_target − t_actual|` の最大値が
+  「要求横加速度 `a_lat_req = |d²t_target/dt²|`」と相関しない、または
+  `a_lat_req` が全 tick で `max_lat_accel` 以下である。
+- **H-3-1-b（Controller 起因）**: 横誤差が実現可能範囲内にもかかわらず
+  インナーループが追従できていない。
+  **反証条件**: `a_lat_req` が `max_lat_accel` を一度も超えない。
+
+**Scope（`crates/sim-core/tests/world_ai.rs` のみ・純加算）**
+
+1. `#[ignore]` 理由文を実測値（`s=218.2` / `t=−8.551` / 超過 0.051 m /
+   コースアウトなし）へ書き換える。doc コメントの自己矛盾も解消する。
+   **`#[ignore]` は外さない**（TASK-3-2 で外す）。
+2. 診断 `t_core_ai_diag_grid_spawn_transient` を追加（`#[ignore]`）:
+   spawn `t ∈ {−6, −4, −2, 0, +2, +4, +4.6, +6}` の 8 点 × seed 1 本で
+   `clean_reference_driver()` を `s = 400` まで走らせ、各点について
+   **(a)** `limit_bounds` 超過の最大値とその `s`、
+   **(b)** `|t − t_ref(s)|` が 0.01 m を下回る最初の `s`（合流距離）、
+   **(c)** 全 tick の `t_target` と実 `t` の履歴から
+   `a_lat_req = |d²t_target/dt²|`（中心差分）の最大値、
+   **(d)** 同 tick の `max_lat_accel`（`PerformanceEnvelope` 経由）、
+   を `--nocapture` で表形式に出力する。
+3. 対照として spawn `t = t_at(GRID_S)`（ライン上）の同じ表を出す。
+
+**Constraints**
+
+- `CONTAIN_TOL_M` / `S_VALIDATED_M` の値を変えない。
+- `crates/sim-driver/**` `crates/sim-line/**` `crates/sim-vehicle/**` の diff を空に保つ
+  （`git diff --stat` で証明する）。
+- **Sonnet は仮説の採否を自分で決めない。** 表を出して停止し、Architect の裁定を待つ。
+
+**Acceptance**: `cargo test --release` 全緑（新規は `#[ignore]`）・clippy 0・fmt clean。
+表が `docs/phase-3-grid-spawn.md`（新規）へ転記されている。
+
+**触ってよい**: `crates/sim-core/tests/world_ai.rs` / `docs/phase-3-grid-spawn.md`
+**触ってはいけない**: すべての `crates/**/src/**`
+
+**依存**: なし（Phase 3 の最初のタスク）
+
+---
+
+## TASK-3-2 — レーシングラインへの横方向合流（Planner 部分解凍）（Architect 起票 2026-09-19）
+
+**Objective**: Planner に「合流」挙動を持たせ、任意のグリッド位置から
+基準線へコリドーを割らずに合流できるようにする。**K-1 残存事象の根治。**
+
+> **設計意図**: これは横方向インナーループの再調整ではない。実際のドライバーは
+> グリッド位置から立ち上がりで全横誤差を取りに行かず、一定距離をかけて合流する。
+> Phase 3 は「スタート直後はグリッドレーンを保持し、クリアになってから合流する」
+> 挙動をどのみち必要とする。K-1 残存はその欠落の症状である。
+
+**Scope（`crates/sim-driver/src/planner.rs` のみ）**
+
+1. `t_target` に**横加速度予算によるレート制限**を導入する:
+   `|d t_target/ds|` を、現在速度と `PerformanceEnvelope` の横加速度余裕
+   （旋回に使っていない残余）から導かれる上限でクランプする。
+   **新規のチューニング定数を「値を選んで」入れてはならない。** 上限は既存の
+   `max_lat_accel` と `A_LAT_SAFETY` から**導出**すること
+   （`CLAUDE.md` §15「定数の作り込み禁止」）。
+2. `TAU_T_TARGET` の値は変更しない（平滑は残す。上に制限を重ねる）。
+
+**Constraints**
+
+- **`crates/sim-driver/src/controller.rs` は凍結**（TASK-3-1 が H-3-1-b を
+  支持した場合のみ、Architect が別途解凍を裁定する）。
+- `sim-line` / `sim-vehicle` / `sim-core/src` の diff は空。
+- 既存ゲート（`t_core_ai_10_full` / `t_core_ai_11_robustness_sweep` の
+  G-1/G-2/G-3 / `t_core_ai_12_endurance_20_laps` の G-4/G-5）の閾値・判定式に
+  触れない。ラップタイムの悪化は **+2.0% 以内**。
+
+**Acceptance**
+
+1. **`t_core_ai_10_offline_spawn` の `#[ignore]` を外して緑**
+   （`CONTAIN_TOL_M = 0.0` のまま。これが本タスクの本体ゲート）。
+2. TASK-3-1 の診断 8 点すべてで `limit_bounds` 超過 0.000 m。
+3. 既存ゲート全数不変で緑。`cargo test --release` 全緑・clippy 0・fmt clean。
+4. ライン上 spawn のラップタイム悪化が +2.0% 以内であることを実測で示す。
+
+**触ってよい**: `crates/sim-driver/src/planner.rs` / `crates/sim-core/tests/world_ai.rs`
+/ `docs/phase-3-grid-spawn.md`
+**触ってはいけない**: `crates/sim-driver/src/controller.rs` / `crates/sim-line/**`
+/ `crates/sim-vehicle/**` / `crates/sim-core/src/**`
+
+**依存**: TASK-3-1（Architect 裁定後）
+
+---
+
+## TASK-3-3 — `sim-race` クレート新設と計時・ラップ確定（Architect 起票 2026-09-19）
+
+**Objective**: レース進行の正（Timing / Lap / Sector）を `sim-race` に一本化し、
+**D-3（Forward-only ラップカウンタの不正）を確定的に解決**する。
+
+**Scope（新規 `crates/sim-race` ＋ `Cargo.toml` の members 追加）**
+
+1. `crates/sim-race` を新設。依存は `sim-math` / `sim-track` のみ
+   （`sim-core` / `sim-driver` / `sim-line` に依存してはならない）。
+2. `LapTimer`: `sector_splits`（現行トラックは 2 → 3 セクター）を用い、
+   **セクター通過順を状態として持つ**周回確定器を実装する。
+   S/F 跨ぎで無条件に +1 するのではなく、
+   「S1 → S2 → S3 を順に通過してから S/F を Forward 跨ぎ」でのみ +1 する。
+   これにより **D-3 / K-3（ライン上で振動する車が 1 往復ごとに +1 される）が消える。**
+3. `SectorTime` / `LapTime` / `PersonalBest` / `FastestLap` を保持。
+   時間は `sim_tick` 数で保持し、秒への変換は出力時のみ（浮動小数の累積誤差回避）。
+4. `World` からは**読み出し専用のスナップショット**を渡す。
+   `sim-race` が `World` や `VehicleState` を書き換える経路を作ってはならない。
+
+**Acceptance**
+
+- **T-RACE-01**: 24 台 × 50 周相当の合成入力（実走でなくスナップショット列でよい）で
+  誤計上ゼロ。**S/F 上で 5 往復振動させるケースを必ず含め、+1 しか増えないこと**
+  （D-3 の受け入れテスト。`TODO.md` D-3 参照）。逆走・停止でも誤らない。
+- **T-RACE-04**: セクタータイムの合計 = ラップタイム、誤差 < 1 ms。
+- 決定性: 同一入力 → ビット一致。グローバル乱数・時刻依存乱数ゼロ。
+- `cargo test --release` 全緑・clippy 0・fmt clean・
+  `cargo build -p sim-race --target wasm32-unknown-unknown` OK。
+
+**触ってよい**: `crates/sim-race/**`（新規）/ `Cargo.toml`（members 1 行）/
+`crates/sim-core/src/world.rs`（スナップショット取得の読み出し API のみ）
+**触ってはいけない**: `crates/sim-driver/**` / `crates/sim-line/**` / `crates/sim-vehicle/**`
+
+**依存**: なし（TASK-3-1/3-2 と並行可能）
+
+---
+
+## TASK-3-4 — グリッド生成とマルチ車両 spawn（Architect 起票 2026-09-19）
+
+**Objective**: N 台（N ≤ 24）を実グリッド位置へ決定的に配置する。
+
+**Scope**
+
+1. `sim-race` に `Grid` を実装: `start_finish` を基準に、
+   `Corridor::white_bounds` の内側へ**左右交互 2 列**、列間 `s` オフセットと
+   `t` オフセットを車幅から**導出**して `Vec<TrackCoord>` を返す。
+   **グリッド枠を定数表でハードコードしない**（トラック幅から導く）。
+   幅が足りない区間へ枠が落ちる場合は `Err` を返す。
+2. `World::spawn_with_driver` を N 回呼ぶ経路の決定性を保証する
+   （`VehicleId` 昇順・`driver_rng` の derive 順序不変）。
+3. トラックアセットの `schema_version` は上げない。
+
+**Acceptance**
+
+- 24 台の全枠が `white_bounds` の内側（車半幅込み）に収まる。
+- 24 台 spawn 後、全車が `limit_bounds` 内・相互に重なっていない
+  （中心間距離 > 車体対角長）。
+- **24 台を静止から 1 周走らせ、全車のコリドー逸脱 0.000 m**
+  （TASK-3-2 の合流が効いていることの実証。**本タスクの本体ゲート**）。
+- 同一 seed 列 → ビット一致。spawn 順序を変えても各車の軌跡が不変
+  （既存 `t_core_ai_08_determinism` と同じ性質）。
+
+**触ってよい**: `crates/sim-race/**` / `crates/sim-core/tests/**`
+**触ってはいけない**: `crates/sim-driver/**` / `crates/sim-vehicle/**` / `crates/sim-line/**`
+
+**依存**: TASK-3-2（合流）・TASK-3-3（`sim-race` の存在）
+
+---
+
+## TASK-3-5 — レース状態機械とスタート手順（Architect 起票 2026-09-19）
+
+**Objective**: レース全体の状態遷移を `sim-race` に実装する。
+
+**Scope**
+
+1. `RaceState` を**全体を先に定義**する（後から形を変えないため。`DriverMode` と同じ方針）:
+   `Formation` / `Gridded` / `Countdown` / `Green` / `Finished` / `Aborted`。
+   `SafetyCar` / `RedFlag` は **enum に定義だけして Phase 3 では遷移させない**。
+2. スタート手順: グリッド静止 → シグナル（決定的な tick カウント）→
+   `Green` で全 Driver のスロットル解放。
+   **反応時間は `DriverModel::reaction_time` から創発させる**（順位を乱数で決めない。
+   `CLAUDE.md` 原則 2/3）。
+3. フィニッシュ: 首位が規定周回を完了した時点で `Finished` へ。
+   以降の車はチェッカーを受けるまで走り切る。
+4. リタイア（DNF）: 一定時間 `s` が進まない車を `Retired` として
+   順位・Gap 計算から除外する。**車両を削除しない**（`VehicleId` は添字なので
+   削除すると全 ID がずれる）。
+5. **`TODO.md` §11916 の申し送り**: 現行のクラッチ則はスロットル入力に依存しており
+   「グリッド静止 → シグナル → スタート」の手順と噛み合うかをここで確定する。
+   噛み合わない場合は**停止して Architect の裁定を待つ**
+   （`sim-vehicle` / `controller.rs` を自己判断で変更してはならない）。
+
+**Acceptance**
+
+- **T-RACE-07**: 不正な状態遷移ゼロ（全遷移を網羅するテーブル駆動テスト）。
+- **T-RACE-09**: リタイア車が順位・Gap から正しく除外される。
+- 24 台のスタートで、**同一 seed → 完全再現**。
+- 能力値の異なるドライバーで**スタート順位が創発的に入れ替わる**
+  （定数で差をつけていないこと。`reaction_time` を揃えると入れ替わりが消えることを実証）。
+
+**触ってよい**: `crates/sim-race/**` / `crates/sim-core/src/world.rs`（読み出し API のみ）
+/ テスト
+**触ってはいけない**: `crates/sim-vehicle/**` / `crates/sim-driver/src/controller.rs`
+
+**依存**: TASK-3-3 / TASK-3-4
+
+---
+
+## TASK-3-6 — 順位・Gap・Interval・Classification（Architect 起票 2026-09-19）
+
+**Objective**: 常に整合する順位表を作る。
+
+**Scope**
+
+1. `World::standings()`（`(laps_completed, s)` の辞書順・安定ソート）は**既に正しい**。
+   これを `sim-race` の `Classification` が**唯一の順位の正**として消費する。
+   **ワールド距離で並べる実装を書いてはならない**（`CLAUDE.md` 原則 7）。
+2. `Gap`（首位との差）/ `Interval`（前車との差）を**時間**で算出する。
+   周回遅れは `+N Lap` として表現し、秒に混ぜない。
+3. `FastestLap` / `PersonalBest` は TASK-3-3 の `LapTimer` から取る。
+
+**Acceptance**
+
+- **T-RACE-02**: 順位が常に `(laps, s)` の辞書順と一致（全 tick でアサート）。
+- **T-RACE-03**: 単調に離れる車列で Gap が単調。**負値ゼロ**。
+- **T-RACE-05**: Fastest Lap / PB が全車の記録と突き合わせて一致。
+- 順位が同着（同一 `laps`・同一 `s`）のときスポーン順を保つ（安定ソート）。
+
+**触ってよい**: `crates/sim-race/**` / テスト
+**触ってはいけない**: `crates/sim-core/src/world.rs` の `standings()`（既に正しい）
+
+**依存**: TASK-3-3
+
+---
+
+## TASK-3-7a — 車車間接触の設計（設計のみ・**人間承認ゲート**）（Architect 起票 2026-09-19）
+
+> **⚠ このタスクはコードを 1 行も書かない。設計文書のみ。**
+
+**背景（実装前に必ず読むこと）**: `Vehicle::step(&mut self, input, ground, dt)` には
+外力を渡す口が無い。`CLAUDE.md` 原則 8 により `VehicleState` を `Vehicle::step()` の
+**外から書き換えることは CRITICAL 違反**なので、「接触後に位置・速度を補正する」
+実装は禁止である。したがって接触の実装は
+**`sim-vehicle` の公開 API 変更（`Vehicle::step` へ接触外力を渡す引数の追加）を必須とする。**
+`sim-vehicle` は凍結中であり、**この解凍は人間承認を要する。**
+
+**成果物**: `docs/phase-3-contact.md` に以下を記した設計文書。
+
+1. ブロードフェーズ（`(s, t)` 空間での近傍抽出）を `sim-core` に置く根拠。
+2. ナローフェーズの形状（OBB / カプセル）と選定理由。
+3. 接触外力を `Vehicle::step` へ渡す API 形（`&[ContactWrench]` 等）と、
+   それが原則 8 を侵さないことの論証。
+4. 固定タイムステップでの貫通回避手段（ペナルティ法 / 逐次インパルス）の選定と、
+   240 Hz でのめり込み上限の見積り。
+5. 決定性の担保（接触ペアの走査順を `VehicleId` 昇順に固定する等）。
+6. **`sim-vehicle` の変更範囲の厳密な列挙**（承認申請の対象）。
+
+**Acceptance**: 設計文書が完成し、Architect がレビューしたうえで
+**人間へ `sim-vehicle` 凍結解除を申請している**。
+**承認が下りるまで TASK-3-7b に着手してはならない。**
+
+**触ってよい**: `docs/phase-3-contact.md` のみ
+**触ってはいけない**: すべての `crates/**`
+
+**依存**: なし（TASK-3-3 以降と並行可能）
+
+---
+
+## TASK-3-7b — 車車間接触の実装（**人間承認後にのみ着手**）（Architect 起票 2026-09-19）
+
+**Objective**: TASK-3-7a の設計どおりに基本的な車車間接触を実装する。
+
+**Scope**: TASK-3-7a が列挙した範囲に**厳密に限定**する。設計から逸脱する変更を
+実装中に行ってはならない（`CLAUDE.md` 役割: Sonnet は設計変更不可）。
+
+**Acceptance**
+
+- **T-RACE-06**: 接触 100 回で **NaN ゼロ・貫通ゼロ・吹き飛びゼロ**。
+- **T-RACE-08**: スタートでの多重衝突から全車が走行を再開 or 正常にリタイア。
+- 決定性: 同一 seed → ビット一致。接触ペアの走査順が `VehicleId` 昇順に固定。
+- 既存の単独走行ゲート（G-1〜G-5）が**全数不変で緑**
+  （接触が無いときは物理がビット単位で従来と一致すること＝純粋な加算であることの証明）。
+
+**触ってよい**: TASK-3-7a が列挙し人間が承認した範囲のみ
+**触ってはいけない**: 承認範囲外のすべて
+
+**依存**: TASK-3-7a ＋ **人間承認**
+
+---
+
+## TASK-3-8 — 最小 Following（縦方向の車間維持のみ）（Architect 起票 2026-09-19）
+
+> **スコープ移動の記録**: PLAN.md では Following は Phase 4 だが、全車が同一の
+> 基準トラジェクトリを走る以上、ペース差のある 24 台は必ず追突する。
+> **PLAN.md「24 台 60 分レースが破綻なく完走」は最小 Following 無しには原理的に
+> 達成不能**であるため、Architect の裁定により縦方向のみを Phase 3 へ移す。
+> **Phase 4 の Deliverables から「Following モード / 車間維持」を削除し、
+> Phase 4 には「スリップストリーム / ダーティエア / 衝突回避 / Blue Flag /
+> 周回遅れ処理」を残すこと。**
+
+**Objective**: 前走車を認識し、**速度だけで**車間を作る。
+**横方向のライン変更・追い抜き・ディフェンスは実装しない**（Phase 4/5）。
+
+**Scope（`crates/sim-driver/src/perception.rs` / `decision.rs` / `planner.rs`）**
+
+1. `Perception` に前走車（同一ラップ上で `signed_delta_s` が正の最近傍）の
+   相対 `s` と相対速度を追加する。**`spatial_awareness` による認知誤差・
+   `reaction_time` による遅延を既存と同じ経路で適用すること**
+   （真値を直接使ってはならない）。
+2. `Decision` が `DriverMode::FreeAir ⇄ Following` を遷移させる
+   （既存の最小滞在 tick ヒステリシスを使う。新しい機構を作らない）。
+   `DriverIntent::target_gap` / `engagement` を `Following` で有効にする。
+3. `Planner` は `Following` のとき `v_target` を車間に応じて下げる。
+   **`t_target` は変えない**（`w_defensive` / `w_overtake` は 0.0 のまま）。
+4. **目標車間は `DriverModel` から創発させる**（`racecraft` / `risk_tolerance` 等）。
+   定数で一律の車間を与えてはならない（`CLAUDE.md` 原則 3）。
+
+**Acceptance**
+
+- 24 台・能力値バラつきあり・10 周で、**追突（接触イベント）がゼロ**。
+- 車間が不自然に詰まる / 離れることがない（車間時間の分布を実測して報告）。
+- **`FreeAir` のみの単独走行が従来とビット一致**（純加算であることの証明）。
+- 既存ゲート（G-1〜G-5）が全数不変で緑。
+
+**触ってよい**: `crates/sim-driver/src/{perception,decision,planner}.rs` / テスト
+**触ってはいけない**: `crates/sim-driver/src/controller.rs`（凍結継続）/
+`crates/sim-vehicle/**` / `crates/sim-line/**`
+
+**依存**: TASK-3-4（複数台が走ること）
+
+---
+
+## TASK-3-9 — 24 台の性能予算検証（Architect 起票 2026-09-19）
+
+**Objective**: PLAN.md「Simulation 予算 4.0 ms 以内」を実測で満たす。
+
+**Scope**: 計測とプロファイルのみ。**性能のためにアルゴリズムを変えることは
+本タスクのスコープ外**（超過した場合は停止して Architect へ報告）。
+
+**Acceptance**
+
+- 24 台・1 Simulation Tick の実測が **4.0 ms 以内**。
+  内訳（Driver フェーズ / 物理フェーズ / 接触 / `sim-race`）を報告する。
+- `RacingLine::generate` の起動時前計算が 24 台構成でも実用範囲内であること
+  （`TODO.md` §10464 の申し送り: 1 台 QP 3 回で既に測定済み。24 台で
+   基準線を共有しているなら前計算は 1 回で済むはずであり、**その事実を明示的に確認する**）。
+- 60 分レース（24 台）で NaN ゼロ・メモリ増加が線形でないこと（**T-RACE-10**）。
+
+**触ってよい**: ベンチ / テスト / `docs/`
+**触ってはいけない**: すべての `crates/**/src/**`
+
+**依存**: TASK-3-7b / TASK-3-8
+
+---
+
+## TASK-3-10 — 簡易 Broadcast Camera（Trackside + Chase）（Architect 起票 2026-09-19）
+
+**Objective**: PLAN.md §19「Phase 8 の一部を Phase 3 へ前倒し」— AI の挙動を
+人間が評価できる最小限のカメラ。**最小限に留める**（カメラ言語の作り込みは Phase 8）。
+
+**Scope**: **Presentation 層のみ**（`view-engineering` および UE5 側）。
+
+**Constraints（CRITICAL）**
+
+- **`CLAUDE.md` 原則 4: Simulation Core は Rendering / UI / Camera を知らない。**
+  `sim-core` / `sim-race` にカメラ用のフィールド・メソッドを足してはならない。
+  カメラは既存のスナップショット（位置・姿勢・順位）だけから構成する。
+- UE5 / Three.js のバージョン・レンダリングアーキテクチャの変更は**人間承認必須**。
+
+**Acceptance**: Trackside（固定点から追う）と Chase（車両追従）の 2 種が動き、
+24 台のレースを人間が通しで観られる。黒画面なし・NaN なし。
+
+**触ってよい**: `view-engineering/**` / `ue/**`（設定値の変更を除く）
+**触ってはいけない**: `crates/**/src/**`
+
+**依存**: TASK-3-4
+
+---
+
+## TASK-3-11 — Phase 3 Exit: UE5 実現可能性の締め（**人間判断ゲート**）（Architect 起票 2026-09-19）
+
+**背景**: PLAN.md §63 / `HANDOFF.md` H-4 — **Phase 0.5 の M1〜M9 実測に基づく
+UE5 続行判定の Deadline は Phase 3 完了時**。不合格なら ADR-0004 の Fallback
+（Unity 6 HDRP への退避。Simulation Core は無傷）を発動する。
+
+**Objective**: M1〜M9 の実測を締め、続行 / Fallback を**人間が**判断する材料を揃える。
+
+**Scope**: 計測と報告のみ。**エンジンの変更判断は人間の専権**であり、
+Architect / Sonnet はいずれも決定しない。
+
+**Acceptance**: M1〜M9 の実測値と合否が `docs/phase-0.5-results.md` に揃い、
+Architect の推奨（続行 / Fallback）が付されたうえで**人間へ判断を求めている**。
+
+**触ってよい**: `docs/phase-0.5-results.md` / 計測スクリプト
+**触ってはいけない**: エンジン設定の実質的変更（`ue/Config/**` の
+レンダリングアーキテクチャに関わる値）
+
+**依存**: TASK-3-9 / TASK-3-10
+
+---
+
+## Phase 3 タスク依存グラフ
+
+```
+TASK-3-1 (診断) ──> TASK-3-2 (横方向合流) ──┐
+                                            ├──> TASK-3-4 (グリッド/spawn) ──┬──> TASK-3-5 (状態機械)
+TASK-3-3 (sim-race 新設・計時) ─────────────┘                                ├──> TASK-3-8 (最小Following)
+      └──> TASK-3-6 (順位/Gap)                                               └──> TASK-3-10 (カメラ)
+
+TASK-3-7a (接触設計) ──[人間承認]──> TASK-3-7b (接触実装)
+                                          └──┬──> TASK-3-9 (性能) ──> TASK-3-11 (UE5 Exit・人間判断)
+TASK-3-8 ──────────────────────────────────┘
+```
+
+**並行可能**: TASK-3-1/3-3/3-7a は相互に独立。
+**人間承認が必要なゲート**: TASK-3-7a→7b（`sim-vehicle` 凍結解除）・TASK-3-11（エンジン判断）。
+
+## Phase 3 スコーピング時の補足事項（呼び出し元向け）
+
+1. **PLAN.md の Phase 4 記述を書き換える必要がある**（TASK-3-8 のスコープ移動）。
+   PLAN.md は人間の合意文書の性格が強いため、Architect は書き換えず提案に留めた。
+2. **本ファイル冒頭の「次: TASK-2-4 Phase 2（人間承認 B 待ち）」は陳腐化している**
+   （承認済み・完了済み）。次のメンテナンス時に併せて直すこと。
