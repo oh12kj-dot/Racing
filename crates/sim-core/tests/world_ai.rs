@@ -41,12 +41,13 @@ fn world_with_line() -> World {
 /// 弧長 `s` におけるレーシングラインの横位置。**Driver を回すテストは spawn をライン上に置く。**
 ///
 /// TASK-2-4 Phase 1 で基準線が幅を使うようになり `t_at(GRID_S) ≈ +4.6 m`（センターラインから
-/// 4.6 m）。**現行の lateral inner loop は S/F ストレート上で 4.6 m のレーンチェンジを
-/// 立ち上がりから実行できず**、`t = 0` spawn だと s≈71 でコリドーを割り s≈126 で
-/// 4 秒走らずコースアウトする（HEAD ではクリーンだった）。これは K-1（横方向インナーループの
-/// 安定余裕ゼロ）の一部で、Phase 1 では承認 B が無く直せない。初期条件をライン上へ固定するのは
+/// 4.6 m）。**実グリッド位置（`t = 0`）spawn は残存事象を持つ**——TASK-3-1（2026-09-19）の
+/// 再測定では `s = 218.2` で `limit_bounds`（±8.500 m）を 0.051 m 超過するがコースアウトは
+/// しない（旧理由文の「s≈71 で割り s≈126 でコースアウト」は TASK-2-4 Phase 2 で解消済みの
+/// 別事象であり陳腐化していた）。初期条件をライン上へ固定するのは
 /// **T3 の失敗をこの straight-lane-change の失敗から切り離す**ためで、後者の回帰は
-/// `#[ignore]` の [`t_core_ai_10_offline_spawn`] が記録する（Architect HIGH-1）。運動学プラントの
+/// `#[ignore]` の [`t_core_ai_10_offline_spawn`] が記録する（K-1・Phase 3 スコープ・
+/// `TODO.md`「## TASK-3-1」「## TASK-3-2」）。運動学プラントの
 /// `Plant::spawn` も `t0 = line.trajectory.t_at(s0)` としている。
 fn line_t(world: &World, s: f64) -> f64 {
     world.racing_line().unwrap().trajectory().t_at(s)
@@ -459,19 +460,227 @@ fn t_core_ai_10_full() {
 }
 
 /// T-CORE-AI-10-OFFLINE — 実グリッド位置（`t = 0` = センターライン）から spawn したときの
-/// コリドー封じ込め。**TASK-2-4 Phase 2 で解消済み**——`line_t` のコメント参照。
+/// コリドー封じ込め。**未解消（K-1・Phase 3 スコープ）**——`line_t` のコメント参照。
 /// 単独走行テストの spawn をライン上へ固定してこの失敗を T3/K-7 の失敗から切り離している
 /// ため、その回帰情報をここで保持する。
 #[test]
-#[ignore = "K-1（TASK-2-4 Phase 1）: 現行 lateral inner loop は S/F ストレート上で基準線までの \
-            4.6 m レーンチェンジを立ち上がりから実行できず、t=0 spawn だと s≈71 でコリドーを割り \
-            s≈126 でコースアウトする（HEAD ではクリーンだった）。単独走行テストの spawn を \
+#[ignore = "K-1（Phase 3 スコープ）: TASK-3-1（2026-09-19）の再測定では s=218.2 で \
+            limit_bounds(±8.500) を 0.051 m 超過するがコースアウトはしない（旧理由文の \
+            「s≈71 で割り s≈126 でコースアウト」は TASK-2-4 Phase 2 で解消済みの別事象であり \
+            陳腐化していた）。推定機構は planner.rs の t_target に横加速度予算によるレート \
+            制限が無いこと（TODO.md「## TASK-3-1」H-3-1-a）。単独走行テストの spawn を \
             ライン上へ固定してこの失敗を T3/K-7 の失敗から切り離しているため、その回帰を \
-            本テストで記録する。TASK-2-7 の再測定（2026-09-11）でも未解消（後述カバレッジ \
-            対応表参照）。lateral inner loop の再設計（K-7/K-11 の後継タスク）で解消し、 \
+            本テストで記録する。TASK-3-2（Planner への横方向合流の実装）で解消し、 \
             この ignore を外す。"]
 fn t_core_ai_10_offline_spawn() {
     corridor_containment_check(Some(0.0), S_VALIDATED_M);
+}
+
+// =============================================================================================
+// TASK-3-1 診断 — グリッド spawn 横方向過渡の特性評価（診断のみ・`crates/**/src` 凍結）
+//
+// K-1 残存事象（`t_core_ai_10_offline_spawn`・`s=218.2` で `limit_bounds` を 0.051 m 超過）の
+// 機構を反証可能な形で特定する。事前登録仮説は `TODO.md`「## TASK-3-1」参照:
+//   H-3-1-a（Planner 起因・本命）: `planner.rs` の `t_target` は横加速度予算によるレート制限を
+//     持たず、spawn 直後の要求横加速度 `a_lat_req = |d^2 t_target/dt^2|` が `max_lat_accel` を
+//     超えて未達分が持ち越される。
+//   H-3-1-b（Controller 起因）: `a_lat_req` は実現可能範囲内（`max_lat_accel` 以下）なのに
+//     インナーループが追従できていない。
+// 本節は表を出して停止する。**Sonnet は仮説の採否を自分で決めない**——Architect の裁定を待つ。
+// =============================================================================================
+
+/// [`t_core_ai_diag_grid_spawn_transient`] 用の 1 tick 分の生記録。
+struct GridSpawnDiagRow {
+    s: f64,
+    t_actual: f64,
+    t_target: f64,
+    speed: f64,
+    sideslip: f64,
+}
+
+/// 診断サマリ（1 spawn 条件あたり）。
+struct GridSpawnDiagSummary {
+    label: String,
+    /// (a) `limit_bounds` 超過の最大値とその `s`。
+    worst_outside: f64,
+    worst_outside_s: f64,
+    /// 最初に `limit_bounds` を割った `s`（`worst_*` と異なりうる——割った後さらに
+    /// 発散するケースの区別に使う）。`None` は逸脱なし。
+    first_breach_s: Option<f64>,
+    /// (b) 基準線への合流距離（`|t_actual - t_ref(s)| < 0.01` に達する最初の `s`）。`None` は未達。
+    merge_s: Option<f64>,
+    /// (c) spawn 直後 3 秒間の要求横加速度 `|d^2 t_target/dt^2|` の最大値 [m/s^2]。
+    a_lat_req_max: f64,
+    /// (d) (c) が最大になった同 tick の `PerformanceEnvelope::max_lat_accel` [m/s^2]。
+    a_lat_max_at_req: f64,
+    /// run 中の `|sideslip|` 最大値 [rad]（`SPIN_BETA_RAD` 超過 = スピン相当）。
+    max_abs_sideslip: f64,
+}
+
+/// 指定 spawn 横位置から `until_s` まで走り、毎 tick `(s, t_actual, t_target, speed, sideslip)`
+/// を記録する。**`crates/**/src` は変更しない**（既存の読み出し専用 API のみ使用）。
+fn collect_grid_spawn_transient(
+    seed: u64,
+    spawn_t: Option<f64>,
+    until_s: f64,
+) -> Vec<GridSpawnDiagRow> {
+    let mut world = world_with_line();
+    let rng = sim_core::rng::driver_rng(&Rng::from_seed(seed), VehicleId(0));
+    let gt = spawn_t.unwrap_or_else(|| line_t(&world, GRID_S));
+    world
+        .spawn_with_driver(params(), GRID_S, gt, clean_reference_driver(), rng)
+        .unwrap();
+
+    let mut rows = Vec::new();
+    let max_ticks = 6000u64;
+    for _ in 0..max_ticks {
+        world.step_sim_tick();
+        let truth = reconstruct_truth(&world);
+        let e = &world.vehicles()[0];
+        let s = e.coord.s;
+        let t_actual = e.coord.t;
+        let speed = e.vehicle.state().forward_speed();
+        let t_target = world.driver(VehicleId(0)).unwrap().plan().t_target;
+        rows.push(GridSpawnDiagRow {
+            s,
+            t_actual,
+            t_target,
+            speed,
+            sideslip: truth.sideslip,
+        });
+        if s >= until_s {
+            break;
+        }
+    }
+    rows
+}
+
+/// [`collect_grid_spawn_transient`] の生記録から診断サマリを作る。
+fn summarize_grid_spawn_transient(
+    label: &str,
+    rows: &[GridSpawnDiagRow],
+    trajectory: &sim_line::Trajectory,
+    corridor: &sim_line::Corridor,
+    envelope: &sim_line::PerformanceEnvelope,
+    track: &Track,
+) -> GridSpawnDiagSummary {
+    let mut worst_outside = 0.0_f64;
+    let mut worst_outside_s = 0.0_f64;
+    let mut first_breach_s = None;
+    let mut merge_s = None;
+    let mut max_abs_sideslip = 0.0_f64;
+    for r in rows {
+        let (t_right, t_left) = corridor.limit_bounds(r.s);
+        let outside = (t_right - r.t_actual).max(r.t_actual - t_left).max(0.0);
+        if outside > 0.0 && first_breach_s.is_none() {
+            first_breach_s = Some(r.s);
+        }
+        if outside > worst_outside {
+            worst_outside = outside;
+            worst_outside_s = r.s;
+        }
+        if merge_s.is_none() && (r.t_actual - trajectory.t_at(r.s)).abs() < 0.01 {
+            merge_s = Some(r.s);
+        }
+        if r.sideslip.abs() > max_abs_sideslip {
+            max_abs_sideslip = r.sideslip.abs();
+        }
+    }
+
+    // (c)/(d): spawn 直後 3 秒間（Driver ループは 60 Hz = SIM_DT 間隔）の `t_target` の
+    // 中心差分二階微分から要求横加速度を求め、同 tick の `max_lat_accel` と突き合わせる。
+    let window_ticks = (3.0 / SIM_DT).round() as usize;
+    let n = rows.len().min(window_ticks);
+    let mut a_lat_req_max = 0.0_f64;
+    let mut a_lat_max_at_req = 0.0_f64;
+    for i in 1..n.saturating_sub(1) {
+        let d2t = rows[i + 1].t_target - 2.0 * rows[i].t_target + rows[i - 1].t_target;
+        let a_lat_req = (d2t / (SIM_DT * SIM_DT)).abs();
+        if a_lat_req > a_lat_req_max {
+            a_lat_req_max = a_lat_req;
+            let s = rows[i].s;
+            let bank_s = track.frame_at(s).banking;
+            let grip_s = track
+                .surface_at(sim_track::TrackCoord::new(s, rows[i].t_actual))
+                .properties()
+                .grip_multiplier;
+            a_lat_max_at_req = envelope.max_lat_accel(rows[i].speed, bank_s, grip_s, 1.0);
+        }
+    }
+
+    GridSpawnDiagSummary {
+        label: label.to_string(),
+        worst_outside,
+        worst_outside_s,
+        first_breach_s,
+        merge_s,
+        a_lat_req_max,
+        a_lat_max_at_req,
+        max_abs_sideslip,
+    }
+}
+
+/// TASK-3-1 診断本体 — グリッド spawn 8 点（`t ∈ {-6,-4,-2,0,+2,+4,+4.6,+6}`）＋
+/// ライン上対照の横方向過渡を表示する。**`crates/**/src` の diff はゼロ**
+/// （`git diff --stat` で確認すること）。表は `docs/phase-3-grid-spawn.md` へ転記する。
+#[test]
+#[ignore = "TASK-3-1 診断専用。src 凍結・表を出すだけで仮説の採否は決めない \
+            （Architect の裁定待ち）。"]
+fn t_core_ai_diag_grid_spawn_transient() {
+    let line_world = world_with_line();
+    let trajectory = line_world.racing_line().unwrap().trajectory();
+    let corridor = line_world.racing_line().unwrap().corridor();
+    let envelope = sim_line::PerformanceEnvelope::from_params(&params());
+    let track = line_world.track();
+
+    let until_s = 400.0;
+    let seed = 1;
+
+    let spawn_points: [(&str, Option<f64>); 9] = [
+        ("t=-6.0", Some(-6.0)),
+        ("t=-4.0", Some(-4.0)),
+        ("t=-2.0", Some(-2.0)),
+        ("t=0.0 (grid)", Some(0.0)),
+        ("t=+2.0", Some(2.0)),
+        ("t=+4.0", Some(4.0)),
+        ("t=+4.6", Some(4.6)),
+        ("t=+6.0", Some(6.0)),
+        ("line (control)", None),
+    ];
+
+    println!(
+        "{:<16} {:>10} {:>9} {:>9} {:>9} {:>12} {:>12} {:>10}",
+        "spawn",
+        "worst_out",
+        "worst_s",
+        "1st_brch",
+        "merge_s",
+        "a_lat_req",
+        "a_lat_max",
+        "max|beta|"
+    );
+    for (label, spawn_t) in spawn_points {
+        let rows = collect_grid_spawn_transient(seed, spawn_t, until_s);
+        let summary =
+            summarize_grid_spawn_transient(label, &rows, trajectory, corridor, &envelope, track);
+        println!(
+            "{:<16} {:>10.4} {:>9.1} {:>9} {:>9} {:>12.3} {:>12.3} {:>10.4}",
+            summary.label,
+            summary.worst_outside,
+            summary.worst_outside_s,
+            summary
+                .first_breach_s
+                .map(|s| format!("{s:.1}"))
+                .unwrap_or_else(|| "N/A".to_string()),
+            summary
+                .merge_s
+                .map(|s| format!("{s:.1}"))
+                .unwrap_or_else(|| "N/A".to_string()),
+            summary.a_lat_req_max,
+            summary.a_lat_max_at_req,
+            summary.max_abs_sideslip,
+        );
+    }
 }
 
 // =============================================================================================
