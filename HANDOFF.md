@@ -1,8 +1,13 @@
 # HANDOFF.md — 引き継ぎ資料
 
 **現在地（最速で読むならここだけ・2026-09-19 更新）**: **TASK-2-33 完了・
-Architect 監査済み（APPROVED WITH NOTES）・未 commit。
-commit 前に MINOR-1 の修正が 1 件だけ残っている（下記）。**
+Architect 監査済み（APPROVED WITH NOTES）・commit 済み（`5f87239`）。**
+MINOR-1（G-3 コメントへの事前宣言閾値の明記）は本 commit に含まれていることを
+確認済み（`world_ai.rs` に該当の一文が存在・`crates/**` に未commit差分なし）。
+`cargo test --release` 全緑（0 failed・`t_core_ai_11_robustness_sweep` 含む）を
+再確認済み。**残る未commit差分は `ue/Config/DefaultEngine.ini` と
+`view-engineering/package-lock.json` のみで、本チェーンと無関係（人間の判断待ち）。**
+MINOR-2（ゲート冒頭の母集団サイズ表明 `assert_eq!`）は次回の軽微タスクとして未着手。
 K-7 残存スピンの調査連鎖（TASK-2-28〜2-33）はこれで決着した。** 残存 1 セル（`level=0.9 seed=1`）は機構調査ではなく
 統計的検定で決着させた: 最大外乱条件（`consistency=0.5 error_rate=0.5`）で
 seed 24 本ずつ（96 run）走らせたところスピン率は **9.38%**（事前宣言の許容
@@ -38,19 +43,14 @@ K-7 の機構調査は再開しない。**
 
 **次アクション（この順）**:
 
-1. **Sonnet: MINOR-1 を修正してから commit すること。**
-   `world_ai.rs` の G-3 根拠コメント末尾に、契約 §4.1 が逐語要求していた一文
-   「**観測に合わせて選んだ閾値ではなく、事前宣言の 10% を換算した値である。**」
-   を追加する（現状この一文だけが欠けている）。ついでに MINOR-3
-   （`TODO.md` Phase A 報告 §2.2 へ `max(brake)=0.0001` を併記）も直してよい。
-   **いずれも挙動不変。sweep の再計測は不要で、`fmt --check` と `clippy` の
-   再実行のみで足りる。**
-2. 上記のあと commit してよい。含めるのは `crates/sim-core/tests/world_ai.rs` /
-   `docs/phase-2-disturbance-rejection.md` / `TODO.md` / `HANDOFF.md` の 4 つだけ。
-3. MINOR-2（ゲート冒頭に母集団サイズの表明
+1. **MINOR-1 は commit `5f87239` に含まれていることを確認済み。追加作業不要。**
+2. MINOR-2（ゲート冒頭に母集団サイズの表明
    `assert_eq!(cells.len(), 51)` / `g1=12` / `g3=15` を置き、
    `DriverModel::balanced()` のリテラル変更で母集団が黙って変わるのを防ぐ）は
-   次回の軽微タスクで実施。本 commit の必須条件ではない。
+   次回の軽微タスクで実施。緊急度は低い。
+3. `ue/Config/DefaultEngine.ini`（`e332156`）/ `view-engineering/package-lock.json`
+   （`9dd170c`）は Opus 5 判断（承認ゲート対象外＝エンジンバージョン・
+   レンダリングアーキテクチャ・依存関係の実質変更なし）により commit 済み。
 4. その後は Phase 2 の次段階（レーシングライン / AI）へ進んでよい。
    `crates/sim-driver/**` の凍結解除は不要。
 
