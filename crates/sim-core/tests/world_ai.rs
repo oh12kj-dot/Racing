@@ -684,6 +684,443 @@ fn t_core_ai_diag_grid_spawn_transient() {
 }
 
 // =============================================================================================
+// TASK-3-1b 診断 — グリッド spawn スピンの機構同定（診断のみ・`crates/**/src` 凍結）
+//
+// TASK-3-1 で H-3-1-a（横加速度予算によるレート制限欠如）は反証され、実体は
+// `t=-2.0`（s=86.7）と `t=0.0`（s=218.2）でのみ発生する局所的スピンだと判明した
+// （`docs/phase-3-grid-spawn.md`「# TASK-3-1」）。Architect 裁定（`TODO.md`
+// 「### TASK-3-1 Architect 裁定」）により、`s=0〜235` が同一の R≈130 m・101° スイーパー
+// であることが判明し、6 つの事前登録仮説（H-3-1b-A〜F）で機構を同定する
+// （`TODO.md`「## TASK-3-1b」）。**本節は表を出して停止する。
+// Sonnet は仮説の採否・設計判断を自分で決めない。**
+// =============================================================================================
+
+/// [`collect_grid_spawn_transient`] の一般形 — spawn 弧長も変えられる版
+/// （TASK-3-1b §2: ライン上 spawn を `GRID_S` 以外の `s` へ動かし、
+/// 「合流の有無に関係なくコーナー自体が限界張り付きで不安定か」（H-3-1b-E）を切り分ける）。
+/// `crates/**/src` は変更しない（既存の読み出し専用 API のみ使用）。
+fn collect_line_spawn_transient_at_s(
+    seed: u64,
+    spawn_s: f64,
+    until_s: f64,
+) -> Vec<GridSpawnDiagRow> {
+    let mut world = world_with_line();
+    let rng = sim_core::rng::driver_rng(&Rng::from_seed(seed), VehicleId(0));
+    let gt = line_t(&world, spawn_s);
+    world
+        .spawn_with_driver(params(), spawn_s, gt, clean_reference_driver(), rng)
+        .unwrap();
+
+    let mut rows = Vec::new();
+    let max_ticks = 6000u64;
+    for _ in 0..max_ticks {
+        world.step_sim_tick();
+        let truth = reconstruct_truth(&world);
+        let e = &world.vehicles()[0];
+        let s = e.coord.s;
+        let t_actual = e.coord.t;
+        let speed = e.vehicle.state().forward_speed();
+        let t_target = world.driver(VehicleId(0)).unwrap().plan().t_target;
+        rows.push(GridSpawnDiagRow {
+            s,
+            t_actual,
+            t_target,
+            speed,
+            sideslip: truth.sideslip,
+        });
+        if s >= until_s {
+            break;
+        }
+    }
+    rows
+}
+
+/// TASK-3-1b §1 — spawn `t` を 0.25 m 刻みで掃引し、スピンする `t` の集合が
+/// 連続帯かまだらか（H-3-1b-D）を見る。**`crates/**/src` の diff はゼロ。**
+#[test]
+#[ignore = "TASK-3-1b §1 診断専用。src 凍結・表を出すだけで仮説の採否は決めない \
+            （Architect の裁定待ち）。"]
+fn t_core_ai_diag_grid_spawn_band() {
+    let line_world = world_with_line();
+    let trajectory = line_world.racing_line().unwrap().trajectory();
+    let corridor = line_world.racing_line().unwrap().corridor();
+    let envelope = sim_line::PerformanceEnvelope::from_params(&params());
+    let track = line_world.track();
+
+    let until_s = 400.0;
+    let seed = 1;
+
+    println!(
+        "{:>7} {:>6} {:>9} {:>10} {:>9} {:>9} {:>9}",
+        "t", "spun", "max|beta|", "worst_out", "worst_s", "1st_brch", "merge_s"
+    );
+    let steps = 57usize; // (-8.0..=6.0) を 0.25 m 刻み。
+    for i in 0..steps {
+        let t = -8.0 + 0.25 * i as f64;
+        let rows = collect_grid_spawn_transient(seed, Some(t), until_s);
+        let summary =
+            summarize_grid_spawn_transient("band", &rows, trajectory, corridor, &envelope, track);
+        let spun = summary.max_abs_sideslip > SPIN_BETA_RAD;
+        println!(
+            "{t:+7.2} {:>6} {:>9.4} {:>10.4} {:>9.1} {:>9} {:>9}",
+            spun,
+            summary.max_abs_sideslip,
+            summary.worst_outside,
+            summary.worst_outside_s,
+            summary
+                .first_breach_s
+                .map(|s| format!("{s:.1}"))
+                .unwrap_or_else(|| "N/A".to_string()),
+            summary
+                .merge_s
+                .map(|s| format!("{s:.1}"))
+                .unwrap_or_else(|| "N/A".to_string()),
+        );
+    }
+}
+
+/// TASK-3-1b §2 — ライン上 spawn（合流なし）のまま spawn 弧長だけを
+/// `s ∈ {0,10,...,220}` へ動かす。H-3-1b-E（コーナー自体が原因か）の反証条件:
+/// spun が 1 件も出ないこと。**`crates/**/src` の diff はゼロ。**
+#[test]
+#[ignore = "TASK-3-1b §2 診断専用。src 凍結・表を出すだけで仮説の採否は決めない \
+            （Architect の裁定待ち）。"]
+fn t_core_ai_diag_grid_spawn_line_s() {
+    let line_world = world_with_line();
+    let trajectory = line_world.racing_line().unwrap().trajectory();
+    let corridor = line_world.racing_line().unwrap().corridor();
+    let envelope = sim_line::PerformanceEnvelope::from_params(&params());
+    let track = line_world.track();
+
+    let until_s = 400.0;
+    let seed = 1;
+
+    println!(
+        "{:>7} {:>6} {:>9} {:>10} {:>9} {:>9}",
+        "spawn_s", "spun", "max|beta|", "worst_out", "worst_s", "1st_brch"
+    );
+    for i in 0..=22u32 {
+        let spawn_s = 10.0 * i as f64;
+        let rows = collect_line_spawn_transient_at_s(seed, spawn_s, until_s);
+        let summary =
+            summarize_grid_spawn_transient("line_s", &rows, trajectory, corridor, &envelope, track);
+        let spun = summary.max_abs_sideslip > SPIN_BETA_RAD;
+        println!(
+            "{spawn_s:7.1} {:>6} {:>9.4} {:>10.4} {:>9.1} {:>9}",
+            spun,
+            summary.max_abs_sideslip,
+            summary.worst_outside,
+            summary.worst_outside_s,
+            summary
+                .first_breach_s
+                .map(|s| format!("{s:.1}"))
+                .unwrap_or_else(|| "N/A".to_string()),
+        );
+    }
+}
+
+/// TASK-3-1b §3 診断 1 tick 分の生記録。`diag_tick_line` と同じ再現式を用いるが、
+/// 契約が要求する列をそのまま構造化して持つ（他の診断の出力形式には影響しない）。
+struct Task31bTraceRow {
+    tick: u64,
+    s: f64,
+    v: f64,
+    gear: i8,
+    t: f64,
+    t_target: f64,
+    t_err: f64,
+    kappa_traj: f64,
+    alat_ref: f64,
+    alat_actual: f64,
+    grip_usage_max: f64,
+    beta: f64,
+    yaw_rate: f64,
+    r_err: f64,
+    heading_error: f64,
+    d_pp: f64,
+    d_ff: f64,
+    d_cs: f64,
+    d_hd: f64,
+    delta_sum: f64,
+    saturated: bool,
+    gain_scale: f64,
+    cs_gate: f64,
+    throttle: f64,
+    brake: f64,
+    steer_out: f64,
+    v_target: f64,
+    v_cap: f64,
+    aim_s: f64,
+}
+
+/// [`diag_tick_line`] と同じ `Controller::update` 再現式を使って TASK-3-1b §3 の
+/// 1 tick 分を構造化して返す（既存の `ctrl_consts` / `Truth` をそのまま使う。
+/// 再現式を新規に書き起こさない）。
+fn trace_task31b_tick(
+    w: &World,
+    stab: Truth,
+    wheelbase: f64,
+    max_steer: f64,
+    tick: u64,
+) -> Task31bTraceRow {
+    let e = &w.vehicles()[0];
+    let (s, t) = (e.coord.s, e.coord.t);
+    let track = w.track();
+    let traj = w.racing_line().unwrap().trajectory();
+    let d = w.driver(VehicleId(0)).unwrap();
+    let per = d.perceived();
+    let plan = d.plan();
+    let corn = d.model().cornering_skill;
+    let cur = reconstruct_truth(w);
+    let st = e.vehicle.state();
+
+    // delta_pp（`diag_tick_line` と同一の再現式）。
+    let he_p = per.heading_error;
+    let aim_t = traj.t_at(track.wrap_s(plan.aim_s));
+    let lon = plan.lookahead_m.max(1e-3);
+    let lat = aim_t - per.t;
+    let x_v = he_p.cos() * lon + he_p.sin() * lat;
+    let y_v = -he_p.sin() * lon + he_p.cos() * lat;
+    let alpha = y_v.atan2(x_v.max(1e-3));
+    let d_pp = (2.0 * wheelbase * alpha.sin()).atan2(plan.lookahead_m.max(1e-3));
+
+    // delta_ff
+    let kappa_traj = traj.curvature_at(per.s);
+    let a_lat_demand = per.speed * per.speed * kappa_traj;
+    let d_ff = ((wheelbase * kappa_traj).atan() + ctrl_consts::K_UNDERSTEER * a_lat_demand)
+        .clamp(-max_steer, max_steer);
+
+    let kappa_stab = traj.curvature_at(track.wrap_s(stab.s));
+    let r_err = stab.yaw_rate - stab.speed * kappa_stab;
+
+    // delta_cs
+    let beta = stab.sideslip;
+    let beta_lim = ctrl_consts::BETA_LIMIT_RAD * (0.8 + (1.2 - 0.8) * corn);
+    let beta_lead = beta + ctrl_consts::COUNTERSTEER_LEAD_TAU * r_err;
+    let cs_gate = sim_math::smoothstep(
+        beta_lim - ctrl_consts::BETA_BLEND_RAD,
+        beta_lim + ctrl_consts::BETA_BLEND_RAD,
+        beta_lead.abs(),
+    );
+    let d_cs = -ctrl_consts::K_COUNTERSTEER * cs_gate * (beta_lead - beta_lead.signum() * beta_lim);
+
+    // delta_hd
+    let gain_scale = ctrl_consts::loop_gain_scale(stab.speed, wheelbase);
+    let d_hd = -ctrl_consts::K_HEADING * gain_scale * stab.heading_error
+        - ctrl_consts::K_YAW_DAMP * gain_scale * r_err;
+
+    let delta_sum = d_pp + d_ff + d_cs + d_hd;
+    let inp = d.last_input();
+
+    let t_ref = traj.t_at(s);
+    let v_cap = w.racing_line().unwrap().speed_profile().v_at(s);
+    let grip_usage_max = st
+        .wheels
+        .iter()
+        .fold(0.0_f64, |acc, wh| acc.max(wh.grip_usage));
+    let a_lat_actual = cur.speed * cur.yaw_rate.abs();
+    let alat_ref = v_cap * v_cap * kappa_traj.abs();
+
+    Task31bTraceRow {
+        tick,
+        s,
+        v: cur.speed,
+        gear: st.gear,
+        t,
+        t_target: plan.t_target,
+        t_err: t - t_ref,
+        kappa_traj,
+        alat_ref,
+        alat_actual: a_lat_actual,
+        grip_usage_max,
+        beta: cur.sideslip,
+        yaw_rate: cur.yaw_rate,
+        r_err,
+        heading_error: cur.heading_error,
+        d_pp,
+        d_ff,
+        d_cs,
+        d_hd,
+        delta_sum,
+        saturated: delta_sum.abs() >= max_steer - 1e-9,
+        gain_scale,
+        cs_gate,
+        throttle: inp.throttle,
+        brake: inp.brake,
+        steer_out: inp.steer,
+        v_target: plan.v_target,
+        v_cap,
+        aim_s: plan.aim_s,
+    }
+}
+
+/// spawn から `|beta| > SPIN_BETA_RAD`（初回逸脱の機構）に達するまで、または `until_s`
+/// まで、毎 tick [`Task31bTraceRow`] を記録する。
+fn run_task31b_trace(spawn_t: Option<f64>, seed: u64, until_s: f64) -> Vec<Task31bTraceRow> {
+    let p = params();
+    let (wheelbase, max_steer) = (p.dimensions.wheelbase, p.steering.max_steer_angle);
+    let mut world = world_with_line();
+    let rng = sim_core::rng::driver_rng(&Rng::from_seed(seed), VehicleId(0));
+    let gt = spawn_t.unwrap_or_else(|| line_t(&world, GRID_S));
+    world
+        .spawn_with_driver(params(), GRID_S, gt, clean_reference_driver(), rng)
+        .unwrap();
+
+    let mut ring: std::collections::VecDeque<Truth> = std::collections::VecDeque::new();
+    let mut rows = Vec::new();
+    let max_ticks = 6000u64;
+    for _ in 0..max_ticks {
+        world.step_sim_tick();
+        ring.push_back(reconstruct_truth(&world));
+        if ring.len() > STAB_DELAY_TICKS + 2 {
+            ring.pop_front();
+        }
+        let stab = *ring
+            .get(ring.len().saturating_sub(1 + STAB_DELAY_TICKS))
+            .unwrap_or_else(|| ring.front().unwrap());
+        let row = trace_task31b_tick(&world, stab, wheelbase, max_steer, world.sim_tick());
+        let (beta_now, s_now) = (row.beta, row.s);
+        rows.push(row);
+        if beta_now.abs() > SPIN_BETA_RAD || s_now >= until_s {
+            break;
+        }
+    }
+    rows
+}
+
+/// TASK-3-1b §3（本タスクの主目的）— スピンする 2 点（`t=-2.0`/`t=0.0`）と
+/// 対照 2 点（`t=-4.0`/`t=+2.0`）の毎 tick 時系列を出す。H-3-1b-A/B/C の反証条件を
+/// 判定できる列を含む。**`crates/**/src` の diff はゼロ。**
+#[test]
+#[ignore = "TASK-3-1b §3 診断専用。src 凍結・表を出すだけで仮説の採否は決めない \
+            （Architect の裁定待ち）。"]
+fn t_core_ai_diag_grid_spawn_trace() {
+    let seed = 1;
+    let until_s = 260.0;
+    let cases: [(&str, Option<f64>); 4] = [
+        ("t=-2.0 (spin)", Some(-2.0)),
+        ("t=0.0 (spin, grid)", Some(0.0)),
+        ("t=-4.0 (control)", Some(-4.0)),
+        ("t=+2.0 (control)", Some(2.0)),
+    ];
+
+    for (label, spawn_t) in cases {
+        let rows = run_task31b_trace(spawn_t, seed, until_s);
+        let last = rows.last().unwrap();
+        println!(
+            "\n# {label}: {} ticks logged, final s={:.1} max|beta| reached={:.4}",
+            rows.len(),
+            last.s,
+            rows.iter().fold(0.0_f64, |acc, r| acc.max(r.beta.abs())),
+        );
+        println!(
+            "{:>5} {:>6.1} {:>5} {:>3} {:>6} {:>7} {:>7} {:>8} {:>8} {:>8} {:>6} {:>7} {:>7} \
+             {:>8} {:>7} {:>7} {:>7} {:>7} {:>7} {:>7} {:>4} {:>6} {:>6} {:>5} {:>5} {:>7} {:>6} {:>6} {:>7}",
+            "tick", "s", "v", "gr", "t", "t_tgt", "t_err", "k_traj", "alat_rf", "alat_ac", "gripU",
+            "beta", "yaw", "r_err", "he", "d_pp", "d_ff", "d_cs", "d_hd", "sum", "sat", "gain",
+            "cs_g", "thr", "brk", "steer", "v_tgt", "v_cap", "aim_s",
+        );
+        for r in &rows {
+            println!(
+                "{:>5} {:>6.1} {:>5.1} {:>3} {:>6.2} {:>7.2} {:>7.3} {:>8.5} {:>8.3} {:>8.3} \
+                 {:>6.3} {:>7.4} {:>7.3} {:>8.4} {:>7.4} {:>7.4} {:>7.4} {:>7.4} {:>7.4} {:>7.4} \
+                 {:>4} {:>6.3} {:>6.3} {:>5.2} {:>5.2} {:>7.3} {:>6.1} {:>6.1} {:>7.1}",
+                r.tick,
+                r.s,
+                r.v,
+                r.gear,
+                r.t,
+                r.t_target,
+                r.t_err,
+                r.kappa_traj,
+                r.alat_ref,
+                r.alat_actual,
+                r.grip_usage_max,
+                r.beta,
+                r.yaw_rate,
+                r.r_err,
+                r.heading_error,
+                r.d_pp,
+                r.d_ff,
+                r.d_cs,
+                r.d_hd,
+                r.delta_sum,
+                r.saturated,
+                r.gain_scale,
+                r.cs_gate,
+                r.throttle,
+                r.brake,
+                r.steer_out,
+                r.v_target,
+                r.v_cap,
+                r.aim_s,
+            );
+        }
+    }
+}
+
+/// TASK-3-1b §4 — トラック幾何の確認（新規計算ロジックなし・値の転記用）。
+/// `s = 0〜235` が単一のコーナーであること・`s ≈ 220〜240` の曲率段差・
+/// `t=0.0` spawn の発散点（`s ≈ 218`）付近で `aim_s` がその段差に載ることを確認する。
+#[test]
+#[ignore = "TASK-3-1b §4 診断専用。幾何の確認・転記用（新規計算ロジックなし）。"]
+fn t_core_ai_diag_grid_spawn_geometry() {
+    let w = world_with_line();
+    let track = w.track();
+    let traj = w.racing_line().unwrap().trajectory();
+    let sp = w.racing_line().unwrap().speed_profile();
+
+    println!("# curvature / speed profile (s = 0..260, 10 m step)");
+    println!(
+        "{:>7} {:>10} {:>8} {:>8}",
+        "s", "kappa_traj", "v_cap", "R[m]"
+    );
+    let mut s = 0.0_f64;
+    while s <= 260.0 {
+        let k = traj.curvature_at(s);
+        let v = sp.v_at(s);
+        let r = if k.abs() > 1e-9 {
+            1.0 / k.abs()
+        } else {
+            f64::INFINITY
+        };
+        println!("{s:7.1} {k:+10.5} {v:8.2} {r:8.1}");
+        s += 10.0;
+    }
+    // 参考: センターライン曲率も併記（基準線と大きく乖離していないことの確認）。
+    println!("# centerline curvature (s = 0..260, 10 m step)");
+    s = 0.0;
+    while s <= 260.0 {
+        let k = track.frame_at(s).curvature;
+        println!("{s:7.1} {k:+10.5}");
+        s += 10.0;
+    }
+
+    // t=0.0 spawn の発散点（s≈218.2）付近で aim_s が曲率段差（s≈220〜240）へ
+    // 載っているかを確認する（H-3-1b-F）。
+    println!("# t=0.0 spawn: aim_s near the divergence point (s in [210, 225])");
+    let rng = sim_core::rng::driver_rng(&Rng::from_seed(1), VehicleId(0));
+    let mut world = world_with_line();
+    world
+        .spawn_with_driver(params(), GRID_S, 0.0, clean_reference_driver(), rng)
+        .unwrap();
+    for _ in 0..6000u64 {
+        world.step_sim_tick();
+        let s = world.vehicles()[0].coord.s;
+        if (210.0..=225.0).contains(&s) {
+            let plan = world.driver(VehicleId(0)).unwrap().plan();
+            println!(
+                "s={s:7.2} aim_s={:7.2} lookahead={:6.2}",
+                plan.aim_s, plan.lookahead_m
+            );
+        }
+        if s >= 230.0 {
+            break;
+        }
+    }
+}
+
+// =============================================================================================
 // T-CORE-AI-11 — 堅牢性スイープ（TASK-2-4 Phase 2 の実質的合否・Architect 監査 2026-09-09 R3）
 //
 // `level ∈ {0.3, 0.5, 0.7, 0.9}` × `consistency ∈ {0.5, 1.0}` × `error_rate ∈ {0.0, 0.5}` ×
