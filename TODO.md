@@ -15796,3 +15796,170 @@ constraint に触れやすい」ことが複合する compounding 機構の可�
 18 passed/0 failed/33 ignored（新規診断 4 本ちょうど）。`clippy --all-targets`
 = 0。`fmt --check` = clean。`git diff --stat` = `crates/sim-core/tests/world_ai.rs`
 の 1 ファイルのみ（+437/−0）・`crates/**/src/**` 差分ゼロ。
+
+### TASK-3-1b Architect 裁定（2026-09-19・Opus 5）
+
+**採否: (c) を条件付きで採用。(b) は却下。(a) は「K-1 の修正」としては却下し、
+機能要件として TASK-3-5 へ移す。**
+
+**裁定の骨子:**
+
+1. **(c) 採用（条件付き）**: H-3-1b-E の反証（ライン上 spawn ではコーナー単独で
+   spun ゼロ）と H-3-1b-D（`t∈[-2.75,0.00]` の 57 点中 12 点という狭い連続帯）を
+   合わせると、破綻条件は「R=130 コーナー内 × track_err 4.6〜7.35 m 相当の
+   オフライン spawn × 静止発進」という二重に特殊な条件である。`GRID_S=40` は
+   回帰網専用座標であり、TASK-3-4 の設計制約（グリッドは `s≈4019〜4138` の
+   S/F 手前ストレート）により実運用では発生しない。
+   **ただし無条件では宣言しない。TASK-3-1c で実グリッド位置の帯マップを実測し、
+   spun ゼロが確認できて初めて K-1 を非ブロッカーへ再分類する**（理由は下記 4）。
+2. **(b) 却下**: 3-1b は単一 trigger 変数を名指しできず、`controller.rs` の 3 箇所を
+   **同時に**変えることになる。(i) 事前登録できる機構仮説が無い、
+   (ii) 受け入れが「`t_core_ai_10_offline_spawn` が緑」という単一テストに縮退し
+   `CLAUDE.md` §15（定数を作り込んでテストを通す禁止）に抵触しやすい、
+   (iii) 対象は 124 テスト＋20 周耐久 G-4/G-5 が現に緑の凍結モジュールで
+   回帰の期待値が負。**機構未特定の多点同時変更は Sonnet へ委任できるタスクの
+   形をしていない。`controller.rs` の凍結は継続する。**
+3. **(a) 却下**: 「track_err が長時間残ることを防ぐ」目的でのレート制限は因果が逆
+   （レート制限は `t_target` の接近を遅くするので track_err 残存はむしろ伸びる）。
+   「操舵権限を空ける」経路は 3-1b が支持も反証もしておらず事前登録仮説の体を
+   なさない。**TASK-3-2 は CANCELLED**（PRE-EMPTED から格下げ）。旧 TASK-3-2 の
+   設計意図（グリッドレーン保持 → クリアになってから合流）は `RaceState` の責務
+   なので **TASK-3-5 の Scope へ移す**（下記 6）。
+4. **前任裁定「(c) 単独却下」の部分撤回**: 「Phase 4 のオフライン走行で同じ欠陥が
+   必ず戻る」という論拠は部分的にしか成立しない。Phase 4 の意図的オフライン走行では
+   `t_target` 自体がオフセット線なので `track_err ≈ 0` であり、3-1b が観測した病態
+   （`track_err` が +3.8〜4.5 m のまま 0.5 s 以上収束しない）とは regime が異なる。
+   Phase 4 へ持ち越されるのは **`v²|κ_traj(s)|` による横タイヤ使用量代用の欠陥のみ**で、
+   これは単点・独立に切り出せる。**K-13 として登録し、Phase 4 の前提条件とする**（下記 7）。
+5. **(c) の唯一の穴（= TASK-3-1c の核心）**: 実グリッドは `s≈4019〜4138`、
+   コーナー入口は `s=0`。**グリッド最前列からわずか 78 m 先でスイーパーに入る。**
+   TASK-3-1 実測の `merge_s` は静止発進で 40〜79 m なので、**合流完了とコーナー進入が
+   競合する。** 破綻条件「オフライン合流中 × コーナー限界」は実グリッドでも
+   成立しうるため、仮定で「実運用では起きない」と宣言してはならない。
+6. **TASK-3-5 への追加 Scope**: `RaceState::Green` 直後の挙動として
+   「グリッドレーン（spawn 時の `t`）を一定距離保持してから基準線へ合流する」を
+   持たせるかは、TASK-3-1c の結果を見て Architect が裁定する。
+   **TASK-3-1c が clean なら不要**（合流は自然に収まる）。
+7. **K-13（新規 Known Issue・Phase 4 の前提条件）**:
+   `traction_throttle_cap` / `tyre_brake_pedal_cap` / `deliverable_brake_decel` は
+   横タイヤ使用量を基準線曲率 `v²|κ_traj(s)|` で代用しており、**ラインを外れて
+   走る間は実使用量と一致しない**（過小評価 → スロットル上限の過大許可）。
+   Phase 3 のスコープでは顕在化しない（全車が基準線を走る）が、**Phase 4 の
+   オーバーテイク／ディフェンスは原理的にこれを踏む。** 単点の構造的欠陥として
+   独立に切り出せるので、Phase 4 着手前に「診断 → 設計 → 実装」で別途起票する。
+   **Phase 3 ではこれを直さない。**
+
+---
+
+## TASK-3-1c — 実グリッド位置でのオフライン spawn 帯マップ（診断＋ゲート追加・src 凍結）（Architect 起票 2026-09-19）
+
+**Objective**: TASK-3-4 が実際に使う S/F 手前ストレートのグリッド領域で、
+オフライン spawn がスピン帯を踏むかどうかを実測する。**踏まないことが確認できれば
+K-1 を「実運用では発生しない回帰網固有の負荷条件」へ再分類し、Phase 3 の
+ハードブロッカーを解除する。踏む場合は停止して Architect へ返す。**
+
+**`crates/**/src/**` の変更は禁止**（テストの純加算のみ）。
+**Sonnet は下記の事前宣言した判定規則に従うだけで、設計判断はしない。**
+
+**事前宣言した判定規則（実行前に固定。結果を見てから変えてはならない）**
+
+- **PASS 条件**: §1 の 2 次元掃引の**全セル**で `spun`（`max|β| > SPIN_BETA_RAD`）が
+  0 件、**かつ** `worst_out`（`limit_bounds` 超過）が全セルで 0.000 m。
+- **PASS なら** Scope 3（恒久ゲートの追加と `#[ignore]` 理由文の確定）まで進む。
+- **1 セルでも spun / 逸脱が出たら** Scope 3 を実施せず、該当セルの
+  `(spawn_s, spawn_t, first_breach_s, max|β|, worst_out)` を表にして**停止**し、
+  Architect の裁定を待つ。**回避のためにグリッド範囲を狭める判断を Sonnet がしない。**
+
+**Scope（`crates/sim-core/tests/world_ai.rs` のみ・純加算）**
+
+1. **§1 実グリッド領域の 2 次元帯マップ** `t_core_ai_diag_grid_straight_band`（`#[ignore]`）:
+   - `spawn_s ∈ {4020, 4030, …, 4130}`（12 点。実測でストレートと確認できた範囲に
+     限る。§0 の結果でストレート範囲が異なればそちらを採用し、採用根拠を出力する）
+   - `spawn_t` は各 `spawn_s` で **`Corridor::white_bounds` の内側（車半幅込み）を
+     0.25 m 刻み**で全掃引する。**`[-2.75, 0.00]` だけを狙い撃ちしない**
+     （帯の位置は `s` によって動きうる。`t_ref(s)` からの相対で見た帯位置も出力する）。
+   - seed=1・`clean_reference_driver()`。各セル 1 行で
+     `spawn_s / spawn_t / t_ref(spawn_s) / track_err / spun / max|β| / worst_out /
+     first_breach_s / merge_s（走行距離ベース）` を出力する。
+   - **`until_s` は絶対 `s` で判定してはならない**（`spawn_s≈4060` から走ると
+     `s` が 0 へ wrap するため、既存 `run_solo_from_until` の
+     `coord.s >= until_s` は即座に成立して無意味になる）。
+     **`signed_delta_s` を積算した走行距離**で打ち切る（最低 1200 m ＝ S/F 通過後の
+     スイーパー全域と `S_VALIDATED_M` 相当区間をカバーすること）。この実装差異を
+     出力ヘッダに明記する。
+2. **§0 ストレート範囲の実測**（新規コード最小）: `s ∈ {3950, 3960, …, 4138}` で
+   `trajectory.curvature_at(s)` / `centerline` 曲率 / `v_cap` / `white_bounds` 幅を
+   10 m 刻みで表にし、**TASK-3-1 裁定が推定した `s≈4019〜4138`（手前 3972〜4019 は
+   R≈291）が実測で正しいか**を確認する（TASK-3-1b §4 で `s=0〜260` の推定に
+   符号誤りがあった前例があるため、必ず実測する）。
+   併せて `merge_s`（§1）と「グリッド最後尾からコーナー入口 `s=0` までの距離」を
+   並べ、**合流完了がコーナー進入に間に合うかを定量で示す。**
+3. **PASS 時のみ実施**:
+   - **恒久ゲートを追加** `t_core_ai_13_grid_straight_offline_spawn`（**`#[ignore]` なし**）:
+     §1 の中から**最悪ケース 3 点**（`|track_err|` 最大・帯中央相当・最前列）を選び、
+     `corridor_containment_check` 相当（`CONTAIN_TOL_M = 0.0`）で走行距離 1200 m を
+     緑にする。**これが Phase 3 の実グリッドに対する本来の回帰ゲートである。**
+     デフォルト `cargo test` の実行時間増は 10 s 以内に収めること。
+   - `t_core_ai_10_offline_spawn` の `#[ignore]` を**恒久化**し、理由文を下記へ差し替える
+     （**テスト本体・判定式・`CONTAIN_TOL_M` は 1 文字も変えない**）:
+     ```
+     #[ignore = "K-1-R（恒久）: GRID_S=40 は R=130 スイーパー内部であり、\
+     Phase 3 の実グリッドは S/F 手前ストレート（TASK-3-4）。本条件は実運用で\
+     発生しない回帰網固有の負荷条件として保存する。実グリッドに対する回帰ゲートは\
+     t_core_ai_13_grid_straight_offline_spawn。機構は docs/phase-3-grid-spawn.md\
+     「# TASK-3-1b」参照（単一 trigger 無し・compounding）"]
+     ```
+     **テスト自体は削除しない**（`controller.rs` に将来手を入れる際の
+     感度指標として価値がある。TASK-3-1b の診断 4 本も同様に残す）。
+
+**Constraints**
+
+- `CONTAIN_TOL_M` / `S_VALIDATED_M` / `GRID_S` / `SPIN_BETA_RAD` の値を変えない。
+- `crates/**/src/**` の diff を空に保つ（`git diff --stat` で証明する）。
+- 既存ゲート（`t_core_ai_10_full` / `t_core_ai_11_robustness_sweep` /
+  `t_core_ai_12_endurance_20_laps`）の判定式・閾値・`#[ignore]` に触れない。
+- `t=-8.00` の孤立スピン（TASK-3-1b §1）は**本タスクのスコープ外**。
+  §1 の掃引で `white_bounds` 外へ出る `t` は掃引対象から除く（除いた範囲を明記する）。
+- **判定規則を結果に合わせて変更しない。** FAIL なら表を出して停止する。
+
+**Acceptance**: `cargo test --release` 全緑・clippy 0・fmt clean。
+`docs/phase-3-grid-spawn.md` に `# TASK-3-1c` 節として §0/§1 の全表と
+PASS/FAIL の判定が転記されている。PASS 時は
+`t_core_ai_13_grid_straight_offline_spawn` がデフォルトスイートで緑。
+
+**触ってよい**: `crates/sim-core/tests/world_ai.rs` / `docs/phase-3-grid-spawn.md`
+**触ってはいけない**: すべての `crates/**/src/**`
+
+**依存**: TASK-3-1b（完了）。**TASK-3-3 / 3-7a / 3-4 実装本体とは並行可能。**
+
+---
+
+### TASK-3-2 の最終処遇（Architect 2026-09-19）
+
+**TASK-3-2（「## TASK-3-2 — レーシングラインへの横方向合流」）は CANCELLED。**
+前提（H-3-1-a）は TASK-3-1 で反証され、代替の (a) 案も TASK-3-1b の裁定で却下された。
+**番号は依存グラフの履歴のため残すが、着手対象ではない。**
+`crates/sim-driver/**` の凍結は Phase 3 を通じて継続する
+（TASK-3-8 の Following で `decision.rs` / `planner.rs` を部分解凍する時点で
+改めて範囲を裁定する。**`controller.rs` は Phase 3 中ずっと凍結**）。
+
+### TASK-3-4 の本体ゲートの依存先変更（Architect 2026-09-19）
+
+TASK-3-4 Acceptance の「24 台を静止から 1 周走らせ、全車のコリドー逸脱 0.000 m」は
+**TASK-3-2 ではなく TASK-3-1c の PASS に依存する**（合流の実装は行わないため、
+「TASK-3-2 の合流が効いていることの実証」という説明文は削除すること）。
+**TASK-3-4 の実装本体（`Grid` 生成・N 台 spawn の決定性）は TASK-3-1c と並行して着手してよい。**
+
+### Phase 3 タスク依存グラフの再改訂
+
+```
+TASK-3-1 (完了) ──> TASK-3-1b (完了) ──> TASK-3-1c (実グリッド帯マップ・診断+ゲート)
+                                              │
+TASK-3-3 (sim-race 新設・計時) ──────────────┼──> TASK-3-4 (グリッド/spawn) ──┬──> TASK-3-5
+      └──> TASK-3-6 (順位/Gap)                │        （本体ゲートのみ 3-1c 依存）├──> TASK-3-8
+                                              │                                   └──> TASK-3-10
+TASK-3-7a (接触設計) ──[人間承認]──> TASK-3-7b ──┴──> TASK-3-9 ──> TASK-3-11 (人間判断)
+
+TASK-3-2: CANCELLED
+K-13 (κ_traj 代用の横使用量): Phase 4 前提条件として別途起票（Phase 3 では直さない）
+```

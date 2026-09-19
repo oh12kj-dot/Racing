@@ -29,9 +29,9 @@ clippy 0・fmt clean。詳細は `TODO.md`「### TASK-2-34 完了報告」節、
 **Phase 3 スコーピングの要点（Architect 裁定 2026-09-19・全文は `TODO.md`
 「## Phase 3 のスコープ裁定」）**:
 
-1. **K-1 グリッド spawn ブロッカーは根治する方針は維持。ただし機構の当初推定は
-   TASK-3-1 で反証された（下記参照）。** `TASK-3-2 は未着手のまま`。
-   **`controller.rs` は凍結継続。**
+1. **K-1 グリッド spawn ブロッカーの「根治する」方針は TASK-3-1b 裁定で撤回した**
+   （実運用で発生しない負荷条件へ再分類する方向・TASK-3-1c で最終確認）。
+   **TASK-3-2 は CANCELLED。`crates/sim-driver/**` は Phase 3 を通じて凍結継続。**
 2. **`sim-race` クレートを新設する**（ARCHITECTURE.md §2 に既出・人間承認不要）。
    依存は `sim-race -> sim-track/sim-math`、`sim-core -> sim-race`。逆は禁止。
 3. **車車間接触は `sim-vehicle` の公開 API 変更を要する**（`Vehicle::step` に
@@ -97,26 +97,53 @@ clippy 0・fmt clean。詳細は `TODO.md`「### TASK-2-34 完了報告」節、
    曲率段差付近（`s≈210〜235`）で、それぞれ別の局所タイミングで発散**
    （§1 の `first_breach_s` に 2 山構造）。単一の trigger 点は無い。
 
-**次アクション**:
+**TASK-3-1b Architect 裁定（2026-09-19・Opus 5・全文は `TODO.md`
+「### TASK-3-1b Architect 裁定」）— Phase 3 の方針が変わった。必ず読むこと。**
 
-1. **Architect が TASK-3-1b の結果を踏まえて次の一手を裁定する。**
-   `docs/phase-3-grid-spawn.md`「# TASK-3-1b」§「結論と申し送り」の (a)/(b)/(c)
-   案（Planner 側のレート制限の再定義／`controller.rs` の部分解凍／
-   グリッド配置そのものを回避しコーナー内 spawn を発生させない設計へ寄せる）
-   を参照。**TASK-3-2 は依然 PRE-EMPTED。裁定が下りるまで `crates/sim-driver/**`
-   へは触らない。**
-2. 並行投入可: **TASK-3-3**（`sim-race` 新設・計時・D-3）、**TASK-3-7a**（接触設計）、
-   **TASK-3-4 の実装本体**（`Grid` 生成・N 台 spawn の決定性。ただし
-   「24 台 1 周・逸脱 0.000 m」の本体ゲート判定のみ機構裁定後。
-   グリッドは S/F 手前のストレートに置くこと）。
+1. **(c) を条件付きで採用。K-1 は「直すべき欠陥」から「回帰網固有の負荷条件」へ
+   再分類する方向。** 破綻条件は「R=130 コーナー内 × track_err 4.6〜7.35 m 相当の
+   オフライン spawn × 静止発進」という二重に特殊な条件であり、実グリッドは
+   S/F 手前ストレート（`s≈4019〜4138`・TASK-3-4 制約）なので実運用では発生しない。
+2. **(b)（`controller.rs` 部分解凍）は却下。** 単一 trigger が特定できていない
+   3 箇所同時変更は、受け入れが単一テストへ縮退し `CLAUDE.md` §15 に抵触しやすく、
+   124 テスト＋20 周耐久 G-4/G-5 が緑の凍結モジュールに対して期待値が負。
+   **`controller.rs` は Phase 3 を通じて凍結継続。**
+3. **(a)（Planner のレート制限）は却下。因果が逆**（レート制限は track_err 残存を
+   むしろ伸ばす）。**TASK-3-2 は CANCELLED。** 旧 TASK-3-2 の設計意図
+   （グリッドレーン保持 → 合流）は必要なら TASK-3-5 の `RaceState` 側で扱う。
+4. **ただし仮定では宣言しない。実グリッドは `s≈4019〜4138`、コーナー入口は `s=0` で
+   最前列からわずか 78 m 先。TASK-3-1 実測の `merge_s` は 40〜79 m で競合する。**
+   → **TASK-3-1c（実グリッド位置の 2 次元帯マップ・診断のみ・src 凍結）を起票。**
+   事前宣言した PASS 条件（全セルで spun 0 件かつ逸脱 0.000 m）を満たせば
+   K-1 のブロッカー解除＋恒久ゲート `t_core_ai_13_grid_straight_offline_spawn`
+   追加＋`t_core_ai_10_offline_spawn` の `#[ignore]` 恒久化（理由文差し替え・
+   **テスト本体は削除も改変もしない**）。1 セルでも FAIL なら停止して Architect へ返す。
+5. **K-13（新規・Phase 4 の前提条件）**: `traction_throttle_cap` /
+   `tyre_brake_pedal_cap` / `deliverable_brake_decel` が横タイヤ使用量を
+   `v²|κ_traj(s)|`（基準線曲率）で代用している件。**Phase 3 では顕在化しない
+   （全車が基準線を走る）が、Phase 4 のオーバーテイク／ディフェンスは必ず踏む。**
+   単点の構造的欠陥として Phase 4 着手前に別途起票する。**Phase 3 では直さない。**
+
+**次アクション（優先順）**:
+
+1. **TASK-3-1c**（Sonnet・診断＋条件付きゲート追加・`crates/**/src/**` 凍結）。
+   契約は `TODO.md`「## TASK-3-1c」。**実装前に「事前宣言した判定規則」を読み、
+   結果を見てから規則を変えないこと。** 実装上の落とし穴: `spawn_s≈4060` から
+   走ると `s` が 0 へ wrap するため、既存 `run_solo_from_until` の
+   `coord.s >= until_s` は即成立して無意味になる → `signed_delta_s` の積算距離で
+   打ち切ること。
+2. 並行投入可（TASK-3-1c にブロックされない）: **TASK-3-3**（`sim-race` 新設・
+   計時・D-3）、**TASK-3-7a**（接触設計・人間承認ゲート）、**TASK-3-4 の実装本体**
+   （`Grid` 生成・N 台 spawn の決定性。グリッドは S/F 手前ストレート）。
+   TASK-3-4 の本体ゲート「24 台 1 周・逸脱 0.000 m」の判定のみ TASK-3-1c の PASS 待ち。
+3. `crates/sim-driver/**` へは Phase 3 を通じて触らない（TASK-3-8 着手時に再裁定）。
 
 **Model / Agent Responsibilities**:
-- Opus 5: **TASK-3-1b の結果を踏まえた次の一手の裁定が次の担当**
-  （(a)/(b)/(c) の採否、または新しい診断/実装タスクの起票）。
-- Sonnet 5: TASK-3-1 / TASK-3-1b 完了。TASK-3-3 / 3-7a / 3-4（実装本体）は並行可能。
+- Opus 5: TASK-3-1b の裁定完了。**次は TASK-3-1c の結果判定**
+  （PASS なら K-1 クローズ宣言、FAIL なら (a)/(b) の再検討）。
+- Sonnet 5: TASK-3-1 / 3-1b 完了。**TASK-3-1c が次の担当。**
+  TASK-3-3 / 3-7a / 3-4（実装本体）は並行可能。
 - 人間: TASK-3-7a→7b の `sim-vehicle` 凍結解除承認、TASK-3-11 の UE5 判断。
-  （参考・承認不要: TASK-3-4 のグリッド位置がコーナーからストレートへ移る件は
-  トラックアセット無変更で `sim-race` 内の手続き生成に閉じるため Architect 裁定で足りる。）
 
 （以下は TASK-2-33 完結時点の記録として保持）
 
