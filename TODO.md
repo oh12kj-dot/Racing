@@ -15289,6 +15289,8 @@ Scope 1 でここも直す。
    「グリッド静止 → シグナル → スタート」の手順と噛み合うかをここで確定する。
    噛み合わない場合は**停止して Architect の裁定を待つ**
    （`sim-vehicle` / `controller.rs` を自己判断で変更してはならない）。
+   → **裁定済み（2026-09-20）。下記「TASK-3-5 Architect 裁定」が Scope 2 / 5 を
+   上書きする。触ってよいリストも同裁定で改訂した。実装前に必ず読むこと。**
 
 **Acceptance**
 
@@ -15298,11 +15300,198 @@ Scope 1 でここも直す。
 - 能力値の異なるドライバーで**スタート順位が創発的に入れ替わる**
   （定数で差をつけていないこと。`reaction_time` を揃えると入れ替わりが消えることを実証）。
 
-**触ってよい**: `crates/sim-race/**` / `crates/sim-core/src/world.rs`（読み出し API のみ）
-/ テスト
-**触ってはいけない**: `crates/sim-vehicle/**` / `crates/sim-driver/src/controller.rs`
+**触ってよい**: 下記 Architect 裁定 §6 の改訂版 touch list に従う（この行は失効）。
+**触ってはいけない**: `crates/sim-vehicle/**` / `crates/sim-driver/**`
 
 **依存**: TASK-3-3 / TASK-3-4
+
+---
+
+### TASK-3-5 Architect 裁定（2026-09-20・Opus 5）— 静止保持と反応時間ゲート
+
+Sonnet からの 2 点のエスカレーション（Scope 5 のクラッチ則、Scope 2 の反応時間
+実装経路）に対する裁定。**Scope 2 / 5 と touch list をこの節が上書きする。**
+
+**1. Scope 5（クラッチ creep）は「実在する。ただし ControlInput 層で完結する」。**
+
+エスカレーション時の机上解析は「throttle=0 では `engine_torque` が負（エンジン
+ブレーキ）なので creep しない」と結論していたが、**符号は正しく、結論が誤り**である。
+静止した車に負のアクスルトルクを与えれば**後退方向へ creep する**。実測（Aoyama Ring・
+`gt_proto_a`・AI なし車へ手動 `ControlInput` を 600 sim tick = 10 s 与えた計測）:
+
+| 入力 | 10 s 後の変位 | `ds` | 終速 |
+|------|--------------|------|------|
+| A `brake=1, clutch=1, gear=1` | 0.000754 m | +0.000041 m | 0.000 m/s |
+| B `brake=0, clutch=1, gear=0` | 0.000798 m | +0.000085 m | 0.000 m/s |
+| C `brake=0, clutch=0.6, gear=1`（現 Controller の静止時出力） | 0.000354 m | −0.000359 m | 0.000 m/s |
+| D `brake=0, clutch=0, gear=1` | **3.060533 m** | **−3.061258 m** | **0.610 m/s（なお加速中）** |
+| E `brake=1, clutch=0, gear=1` | 0.000754 m | +0.000041 m | 0.000 m/s |
+
+結論:
+
+- **D が申し送りの正体**。クラッチ完全接続 × ギア 1 × スロットル 0 では
+  アイドルのエンジンブレーキトルクが車を**後退**させ、10 s で 3 m 動く。
+- C が無害なのは `LAUNCH_CLUTCH_BITE = 0.6`（= `engaged = 0.4`）のアクスルトルクが
+  `tyre.rs` の `LOW_SPEED_BLEND` 静止摩擦ばねの保持力を下回っているからにすぎない。
+  **設計ではなく余裕の偶然**であり、これに依存してはならない。
+- **`sim-vehicle` / `controller.rs` の変更は不要**。保持は ControlInput で表現できる
+  （`CLAUDE.md` 原則 1 に完全に適合。物理側には一切触らない）。
+
+したがって静止保持入力を `sim-core` に**定数として 1 つ**定義する
+（`ControlInput` を名指しできるのは `sim-core` 以下だけ。§3 参照）:
+
+```rust
+/// 車を静止させたまま保持する制御入力。レースの手順を知らない「制御の事実」として
+/// 置く（`sim-core` はレース状態機械を知らない。`CLAUDE.md` 原則 4）。
+/// 実測: Aoyama Ring・`gt_proto_a` で 10 s 保持して変位 0.75 mm。
+/// - `brake = 1.0` が保持の本体（E が示すとおりブレーキ単独でも足りる）
+/// - `clutch = 1.0` で `engaged = 0` → `axle_torque` が厳密に 0。D の後退 creep を
+///   機構的に不可能にする（二重の安全側）
+/// - `gear = 1` は**必須**。ギア 0 で保持すると解放時に `input.gear != pt.gear` が
+///   成立して `shift_timer = shift_time_s` のトルクカットが入り、全車に同一の
+///   余計な遅延が乗る。1 で保持すれば解放時に変速過渡が出ない
+pub const STATIONARY_HOLD: ControlInput = ControlInput {
+    steer: 0.0, throttle: 0.0, brake: 1.0, clutch: 1.0, gear: 1, drs: false,
+};
+```
+
+**2. Scope 2 は「既存 `reaction_time` 遅延バッファでは実現できない」。経路 (c) は却下。**
+
+`Perception` のリングバッファが保持するのは `PerceivedSelf`（自車状態）である。
+**静止中は全要素が同一値**なので、`preview_delay` を何段取っても遅延効果は厳密に
+ゼロになる（`perception.rs` `update` の `buffer[idx]` が全 idx で同じ）。
+既存機構からスタートのばらつきは**創発しない**。
+
+「レーススタート信号を `DriverObservation` に足して Driver 自身に保持させる」経路も
+今回は採らない: (i) `crates/sim-driver/**` は凍結中、(ii) 依存方向は
+`sim-race -> sim-track/sim-math` で `sim-driver` はレース状態を知り得ない。
+**将来 Driver 内にローンチ挙動を持たせたくなった場合は別タスクで起票する**
+（`DriverObservation` への primitive 追加 + `controller.rs` 解凍 = 人間承認案件）。
+
+**3. 採用する経路: `sim-core` に「上書き入力 = Driver フェーズ抑止」の口を 1 つ足す。**
+
+Scope の「`world.rs` は読み出し API のみ」を**この 1 関数に限って改訂する**。
+`ControlInput` は既存 `manual` 引数がすでに受け取っている入力チャネルであり、
+`VehicleState` を書く権限ではない（原則 8 は不変。原則 1 にも適合）。
+
+```rust
+/// `overrides[i] == Some(input)` の車は、この sim tick は `input` をそのまま適用し
+/// **Driver フェーズを実行しない**（`Driver::update` を呼ばない = Driver の内部状態も
+/// 乱数系列も進まない）。`None` は従来どおり（Driver があれば `update`、無ければ default）。
+pub fn step_sim_tick_with_overrides(&mut self, overrides: &[Option<ControlInput>])
+```
+
+- 既存 `step_sim_tick_with(manual)` は**この関数への薄いラッパへ書き換える**
+  （AI なし車に `Some(manual[i])`、AI 車に `None`）。挙動は**ビット一致**でなければ
+  ならない（既存テストを 1 つも変更せずに緑。本裁定時点の実測ベースライン
+  = **224 passed / 0 failed**。`CLAUDE.md` の「124 passed」は TASK-3-3/3-4 以前の
+  古い値なので当てにしない）。
+- 毎 tick の `Vec` 再確保をしない（`input_buf` と同様にフィールドで持ち回す）。
+- `world.rs` の実行順序コメント（「決定性のため固定・変えない」）に
+  「override がある車は Driver フェーズを飛ばす」を明記する。
+
+**「出力を捨てる / min でクランプする」ではなく「Driver を呼ばない」ことが要点。**
+`Controller` は `prev_throttle` / `prev_brake` を保持してペダルにレート制限を掛けている
+（`pedal_rate * SIM_DT`・controller.rs の「★構造的保証」）。静止中も `Driver::update` を
+回して出力だけ捨てると、`v=0` では `throttle_raw = 1.0` なので `prev_throttle` が
+0.13〜0.33 s で 1.0 まで飽和し、**Green で適用スロットルが 1 tick で 0 → 1.0 に跳ぶ**。
+レート制限の構造的保証が名目だけになり、全車が同一の全開発進になる。
+`Driver::update` を呼ばなければ `prev_throttle = 0` が保たれ、**解放後の立ち上がりは
+ドライバー自身のレート制限（`precision` 依存）が作る** — Scope 2 が要求する
+「能力値から創発する」launch はこれで初めて成立する。
+
+決定性について: 各 Driver の乱数系列は `update` を呼んだ回数だけ進むので、Green 後の
+系列位置は解放 tick（= `reaction_time` の決定的関数）に依存する。**同一 seed →
+完全再現は保たれる**（`CLAUDE.md` 原則 5 に適合）。この性質を `world.rs` に明記する。
+
+**4. `sim-race` は `ControlInput` を知らない。意味論だけを返す。**
+
+`sim-race` の依存は `sim-math` / `sim-track` のみ（TASK-3-3 契約）。
+**この契約は維持する**（`sim-vehicle` / `sim-core` を依存に足してはならない）。
+よって状態機械は `ControlInput` を組み立てず、車ごとに**保持中か否か**を返すだけとし、
+`Some(STATIONARY_HOLD) / None` への翻訳は配線層（TASK-3-5 では
+`crates/sim-core/tests/**`、のちにアプリ層）が行う。
+**TASK-3-4 の `build_grid` がクロージャを取り配線を `sim-core/tests` に置いたのと同じ形。**
+
+API の形（細部は Sonnet 裁量。`LapTimer` の `sim_dt` 明示引数の作法に合わせる）:
+
+```rust
+pub enum RaceState { Formation, Gridded, Countdown, Green, Finished, Aborted, SafetyCar, RedFlag }
+
+pub struct RaceConfig {
+    pub sim_dt: f64,              // 呼び出し側が sim_driver::SIM_DT を渡す
+    pub countdown_ticks: u64,     // 決定的な tick カウント（固定定数。乱数を入れない）
+    pub total_laps: u32,
+    pub retire_stall_ticks: u64,
+    pub retire_stall_ds: f64,
+}
+
+impl RaceControl {
+    pub fn new(reaction_times_s: &[f64], cfg: RaceConfig) -> Self;
+    pub fn state(&self) -> RaceState;
+    pub fn update(&mut self, sim_tick: u64, cars: &[CarSnapshot]);  // CarSnapshot { laps: u32, s: f64 } 読み出しのみ
+    pub fn is_held(&self, i: usize) -> bool;     // true → 配線層が STATIONARY_HOLD を適用
+    pub fn is_retired(&self, i: usize) -> bool;
+    pub fn release_sim_tick(&self, i: usize) -> Option<u64>;
+    pub fn try_transition(&mut self, to: RaceState) -> Result<(), TransitionError>;  // テーブル駆動
+}
+```
+
+解放 tick は**整数**で確定する:
+
+`release_sim_tick[i] = green_sim_tick + ceil(reaction_times_s[i] / sim_dt)`
+
+変換は `sim-race` 内の pub 関数（`sim_dt` を明示引数で取る）に置いてテストする。
+`reaction_time` の値は呼び出し側が `World::driver(id).model().reaction_time`
+（**既存の読み出し API。新設不要**）から集めて渡す。乱数は `reaction_time` を
+生成した時点（= 原因）で既に使われている。**解放順に乱数を足してはならない**
+（原則 2/3）。`reaction_time` が同値の 2 台は同一 tick に解放され、そこから先の
+順位はグリッド位置と物理が決める。
+
+`is_held` の規則（曖昧さを残さない）:
+
+- `Formation` / `Gridded` / `Countdown`: **全車保持**
+- `Green`: 車 `i` は `sim_tick < release_sim_tick[i]` の間だけ保持、以降は恒久解放
+- `Finished`: 保持しない（Scope 3 のとおりチェッカーまで走り切る）
+- `Aborted`: 全車保持
+- `Retired` の車は状態にかかわらず保持する。**実測 D の後退 creep（10 s で 3 m）を
+  放置するとリタイア車が S/F 線を逆に跨いで周回数を汚染する。** これは推測ではなく
+  上表の計測値に基づく要求である
+- `SafetyCar` / `RedFlag` は Phase 3 では遷移しない（Scope 1 のとおり定義のみ）
+
+**5. Scope の境界（勝手に広げないこと）**
+
+- **Formation でフォーメーションラップを走らせない。** TASK-3-5 の `Formation` は
+  「グリッド配置前／配置直後の静止状態」であり、走行挙動は持たない。
+- **「グリッドレーンを保持してから基準線へ合流」は実装しない。**
+  TASK-3-1b 裁定 #6 のとおり TASK-3-1c の結果を見て Architect が別途裁定する。
+- **ジャンプスタート判定は実装しない。** 解放 tick ゲートにより解放前の車は
+  構造的に動けない（意図した簡略化として記録する）。
+- `countdown_ticks` は固定定数。将来ばらつかせるなら seed 付き race RNG を
+  「原因」に作用させる形で別途設計する。
+
+**6. 改訂 touch list**
+
+触ってよい:
+
+- `crates/sim-race/src/state.rs`（新規）— `RaceState` / `RaceControl` /
+  遷移テーブル / 解放 tick / `is_held` / `is_retired`
+- `crates/sim-race/src/lib.rs` — re-export
+- `crates/sim-core/src/world.rs` — `step_sim_tick_with_overrides` の新設、
+  `step_sim_tick_with` をそのラッパへ、`STATIONARY_HOLD` 定数、順序コメントの更新。
+  **これ以外の変更を入れない**（`standings()` / `step()` / `sync_track_position` は不変）
+- `crates/sim-core/src/lib.rs` — re-export
+- `crates/sim-race/tests/state.rs`（新規）— T-RACE-07（全遷移テーブル駆動）/ T-RACE-09
+- `crates/sim-core/tests/race_start.rs`（新規）— 24 台配線・同一 seed 完全再現・
+  `reaction_time` 差でスタート順位が入れ替わる・**揃えると入れ替わりが消える**・
+  静止保持回帰（上表 A を恒久テスト化: 600 sim tick で変位 < 5 mm）
+
+触ってはいけない: `crates/sim-vehicle/**` / `crates/sim-driver/**`（`controller.rs`
+だけでなく crate 全体）/ `World::standings()` / `World::step()`
+
+**7. 完了条件に追加**: `cargo test --release` で**既存テストが 1 つも変更されずに緑**
+であること（`step_sim_tick_with` のビット一致の証拠）。裁定時点のベースラインは
+**224 passed / 0 failed**。
 
 ---
 
