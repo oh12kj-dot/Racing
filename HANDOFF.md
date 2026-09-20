@@ -1,96 +1,56 @@
 # HANDOFF.md — 引き継ぎ資料
 
-**現在地（最速で読むならここだけ・2026-09-20 更新）**: Phase 2 完了・commit 済み
-（HEAD = 7447c58）。Phase 3 進行中。**K-1 調査（TASK-3-1〜3-1f）は完了・
-打ち切り済み。** 機構は同定された（合流の turn-back 相での操舵アクチュエータ
-飽和）が単一変更点は特定できず、Architect が調査打ち切り規則を適用して
-**人間へ設計判断をエスカレート済み**（`TODO.md`「### TASK-3-1f Architect 裁定」
-末尾の「人間への設計判断エスカレーション」節・案 A を推奨）。
-**TASK-3-1e は REJECTED。Architect は K-1 に関する追加の診断タスクを
-起票してはならない。** TASK-3-4 B 群は依存先を TASK-3-1e から
-`d_lat ≤ 2.117 m` 制約へ読み替え、**即着手可**になった。
-下記「K-1 調査 完了・打ち切り」節を必ず読むこと。**TASK-3-3 / 3-6 / 3-7a /
-TASK-3-4 A 群・B 群は本件の影響を受けず着手してよい。**
+**現在地（最速で読むならここだけ・2026-09-20 更新・HEAD = `68b14bf`）**:
+Phase 2 完了。Phase 3 進行中——**TASK-3-3（計時）/ TASK-3-4（グリッド spawn）/
+TASK-3-5（レース状態機械・スタート手順）が commit 済み**（いずれも Architect
+監査 APPROVED / APPROVED WITH NOTES）。`cargo test --release` = **239 passed /
+0 failed**・clippy 0・fmt clean・`sim-race` wasm32 build OK。
 
-TASK-2-34 は PLAN.md「20 周完走でコース逸脱なし」の実測ギャップ（TASK-2-33 の
-sweep は 1 セルあたり 3 周までしか検証していなかった）を閉じるために起票。
-初回実装（`DriverModel::balanced()` に単純に spun 0 件を要求）は seed=1 が
-19 周目に K-7 でスピンし FAIL したが、`balanced()` は
-TASK-2-33 の DIST 群（最大外乱条件）そのものであり、それへ「20 周無事故」を
-要求するのは外乱モデルを無効化する要求に等しいと Architect が裁定。
-判定式を **G-4（決定論的・外乱なし 20 周・spun 0/逸脱 0 を全 seed 要求）**
-と **G-5（balanced() 100 周・スピン総数 <=10・spun しない run は逸脱ゼロを
-厳格要求）** の 2 条件へ確定し、再実行で両方合格（G-4: 3/3 seed 完全クリーン、
-G-5: 100 周中 1 周 spun）。**K-7 機構の再調査は不要（H-2-33 裁定を維持）。**
-併せて `t_core_ai_10_full` の陳腐化した `#[ignore]` を解除し（実測は緑）、
-T-AI-05R を区間時間の代理指標から実ラップタイム基準へ復帰させた。
-`crates/**/src/**` 差分ゼロ（`crates/sim-core/tests/world_ai.rs` のみ）・
-`cargo test --release` 全緑（デフォルトスイート 18 passed/0 failed/28 ignored）・
-clippy 0・fmt clean。詳細は `TODO.md`「### TASK-2-34 完了報告」節、
-生データ・Architect 裁定全文は `docs/phase-2-disturbance-rejection.md`
-「# TASK-2-34」「## Architect 裁定」節。
+**次アクション（優先順なし・並行着手可）**:
+
+1. **TASK-3-6**（順位・Gap・Interval・Classification）。`TODO.md`「## TASK-3-6」。
+   実装時に TASK-3-5 監査の non-blocking note を取り込むこと
+   （特に N2: リタイア判定の stall 検出を生差分ではなく `signed_delta_s` に
+   直す。詳細は `TODO.md`「## TASK-3-5 完了報告」直後の監査追記）。
+2. **TASK-3-7a**（車車間接触の設計文書のみ・**人間承認ゲート**）。
+   `crates/sim-vehicle` 凍結解除の申請が目的。コードは書かない。
+
+**凍結中のクレート（変更禁止・解除は人間承認）**: `crates/sim-vehicle/**` 全体・
+`crates/sim-driver/**` 全体（`controller.rs` に限らずクレート全体）。
+
+**K-1 系は Phase 4 前提条件へ降格済み（決着済み・蒸し返さない）**: K-1-A
+（グリッド発進からの合流不能・操舵アクチュエータ飽和）は人間裁可「案 A」
+（`TODO.md`「## 【人間裁可】K-1-A」）により **Phase 4 の前提条件へ降格**、
+Phase 3 は `d_lat <= 2.117 m` 制約で出荷することが確定している。K-1-G・K-13・
+K-14 も同列。**TASK-3-4 の B 群（本体ゲート）はこの制約下で実装・監査・commit
+まで完了済み**（24 台静止発進・1 周・コリドー逸脱 0.000 m）。追加の K-1 診断
+タスクは起票しないこと（調査打ち切り規則・`TODO.md`「### TASK-3-1f Architect
+裁定」§6）。
+
+**TASK-3-3〜3-5 の要点（全文は `TODO.md` の各完了報告・Architect 裁定節）**:
+
+- **TASK-3-3**（`crates/sim-race` 新設）: `LapTimer`/`RaceTiming`。ラップ確定を
+  `Track::start_finish_s` 自体の前進跨ぎ（history-water mark 方式）に一本化し、
+  D-3（S/F 振動での二重加算）を構造的に解決。Architect 監査 2 ラウンド後
+  APPROVED（Round 3 はレート制限で見送り、同日中に別途完了）。
+- **TASK-3-4**（グリッド生成・24 台 spawn）: `sim-race::build_grid`。千鳥
+  （互い違い）2 列配置——同じ `s` に左右を並べると `d_lat=2.117m` 制約下で
+  車体対角長を割り込むため実測で必須と判明。Architect 監査で `raw_t.clamp`
+  による静音な幅不足クランプ（不重複マージンを壊す latent 欠陥）を検出・
+  是正し APPROVED。
+- **TASK-3-5**（レース状態機械）: `sim-race::RaceControl`
+  （`Formation→Gridded→Countdown→Green→Finished/Aborted`）+
+  `World::step_sim_tick_with_overrides`（override 指定車は `Driver::update`
+  自体を呼ばない＝レート制限された立ち上がりが個体のペダルレート限界から
+  創発する）+ `STATIONARY_HOLD`（`brake=1,clutch=1,gear=1`。クラッチ完全接続・
+  ギア1・スロットル0での後退 creep を実測し、それを防ぐ値として確定）。
+  Sonnet の机上解析（「creep しない」）を Architect が実測で反証したうえでの
+  裁定——**符号の解釈だけでは結論を出さず、疑わしい物理は必ず実測すること**
+  （このセッションで学んだ教訓）。APPROVED WITH NOTES（6 件・TASK-3-6 送り）。
 
 20 周耐久テストの起動: `cargo test --release -p sim-core --test world_ai --
 --ignored --nocapture t_core_ai_12_endurance_20_laps`（44.35 s・既定の
 `cargo test` には含めない）。
-
-**TASK-3-3 完了（2026-09-20・Sonnet 5・全文は `TODO.md`「### TASK-3-3 完了報告」）**:
-`crates/sim-race`（`sim-math` + `sim-track` にのみ依存）を新設し、
-`LapTimer` / `RaceTiming` / `SectorTime` / `LapTime` を実装。D-3
-（Forward-only ラップカウンタが S/F 振動を毎回 +1 する不正）は「セクター走行距離計の
-史上最大値（high-water mark）が新しい整数に達したときだけイベントを発生させる」
-設計で構造的に解消——単なるパッチではなく、順序保証（S1→S2→S3→S/F）も
-この設計から自動的に導かれる。`crates/sim-core/src/world.rs` は無変更
-（`World` 既存の `track()`/`vehicles()`/`sim_tick()` で読み出し専用スナップショットが
-既に取得可能だったため、契約が許可していた API 追加は不要と判断）。
-テスト 7 本（合成円周トラック・実アセット非依存）で T-RACE-01（振動免疫）・
-T-RACE-04（セクター合計=ラップタイム、誤差ゼロ tick）・決定性・テレポート耐性を検証。
-`cargo test --release` 全緑・clippy 0・fmt clean・
-`cargo build -p sim-race --target wasm32-unknown-unknown` OK。
-`git diff --stat` は `Cargo.toml`（members 1 行）のみ・`crates/sim-race/**` は新規。
-**Architect 監査（2 ラウンド・全文 `TODO.md`「### TASK-3-3 Architect 監査
-Round 1/Round 2」）= APPROVED WITH NOTES・commit 済み。** Round 1 で CRITICAL-1
-（ラップ確定がスポーン地点起点の固定回数カウントで S/F に無アンカーだった）・
-MAJOR-2/3・MINOR-4/5 を検出し是正、Round 2 で N4（2 セクターだと前進/後退が
-`adjacent_step` 上で区別不能——`n_sectors >= 3` へ是正済み）を追加是正して
-APPROVED。**残課題 N1/N2 は commit 後に持ち越し・TASK-3-4 着手前に必ず解消**:
-`sf_sector`（S/F を含むセクター）への到達でラップ確定しているが、これは
-`start_finish_s` 自体ではなくその境界であり、境界を挟んで spawn した 2 台は
-`laps_completed` が恒久的に 1 ずれうる（CLAUDE.md 原則 7 の辞書順順位が壊れる）。
-現状は全グリッド車が S/F 手前に並ぶ幾何的偶然で症状が出ていないだけ。
-**TASK-3-4 のグリッド座標が確定する前に、`Track::signed_delta_s` で
-`start_finish_s` そのものの Forward 跨ぎを検出する方式へ是正し、
-(a) `start_finish` がセクター境界と一致しない合成トラックでの検証、
-(b) 異なる spawn `s` の 2 台の `laps_completed` 一致比較、の 2 テストを追加すること。**
-
-**N1/N2 是正・完了（2026-09-20・Sonnet 5・全文は `TODO.md`「### N1/N2 是正」）**:
-上記の指示どおり是正した。ラップ確定を `sf_sector`（粗いセクター代理）から
-`Track::start_finish_s` 自体の前進跨ぎ（`sim_track::detect_lap_crossing` と
-同じ手法）へ置き換え、独立した 2 つの odometer（内部セクター計時用／
-ラップ確定専用）に分離。着手中に自己検出した副次バグ 2 件
-（① 対蹠点での誤判定によりラップが 1 つも確定しなくなる致命的回帰、
-② `started` の判定条件が「S/F ちょうど」ではなく「線から先の半周まるごと」を
-免除してしまう誤り）を是正済み。**回帰試験 2 本追加**（N1: `start_finish` が
-セクター境界と不一致な合成トラック／N2: S/F をまたぐ・または手前で数 m
-離れた 2 台の `laps_completed` 比較）。`cargo test -p sim-race --release` =
-12 passed（既存 9 + 3）、`cargo test --release`（全クレート・タイムアウト
-なしフル実行）= 全緑・clippy 0・fmt clean・wasm32 build OK。
-`git status --short` は `crates/sim-race/src/lap_timer.rs` と
-`crates/sim-race/tests/lap_timer.rs` の 2 ファイルのみ。
-
-**⚠ Round 3 Architect 監査は Opus のレート制限（5-hour allowance 切れ・
-`5:30pm (Asia/Tokyo)` にリセット）で未完了のまま commit した。**
-`CLAUDE.md` §10（quota 不可視時は milestone-based handoff で継続性を担保）に
-従った判断——Round 1/2 で同じ設計手法は監査済みであり、今回の差分は
-その枠内の条件式修正 1 箇所 + テスト訂正のみ。**レート制限解除後、
-次のセッション（または本セッション再開後）は真っ先に Opus へ本差分の
-Round 3 監査を仰ぐこと。** それまでは TASK-3-4 A 群（幾何・決定性）は
-着手してよいが、**B 群および `sim-race` の `Grid` 実装は Round 3 の
-正式承認が下りるまで着手しないこと。**
-
-**次: TASK-3-6（順位/Gap）・TASK-3-7a（接触設計）へ進んでよい
-（依存グラフどおり・K-1-A 裁可待ちとは無関係）。TASK-3-4 A 群も幾何・決定性の
-範囲なら着手可だが、B 群および `sim-race` の `Grid` 実装は Round 3 監査完了後にすること。**
 
 **Phase 3 スコーピングの要点（Architect 裁定 2026-09-19・全文は `TODO.md`
 「## Phase 3 のスコープ裁定」）**:
