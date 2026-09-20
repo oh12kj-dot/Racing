@@ -34,6 +34,38 @@ clippy 0・fmt clean。詳細は `TODO.md`「### TASK-2-34 完了報告」節、
 --ignored --nocapture t_core_ai_12_endurance_20_laps`（44.35 s・既定の
 `cargo test` には含めない）。
 
+**TASK-3-3 完了（2026-09-20・Sonnet 5・全文は `TODO.md`「### TASK-3-3 完了報告」）**:
+`crates/sim-race`（`sim-math` + `sim-track` にのみ依存）を新設し、
+`LapTimer` / `RaceTiming` / `SectorTime` / `LapTime` を実装。D-3
+（Forward-only ラップカウンタが S/F 振動を毎回 +1 する不正）は「セクター走行距離計の
+史上最大値（high-water mark）が新しい整数に達したときだけイベントを発生させる」
+設計で構造的に解消——単なるパッチではなく、順序保証（S1→S2→S3→S/F）も
+この設計から自動的に導かれる。`crates/sim-core/src/world.rs` は無変更
+（`World` 既存の `track()`/`vehicles()`/`sim_tick()` で読み出し専用スナップショットが
+既に取得可能だったため、契約が許可していた API 追加は不要と判断）。
+テスト 7 本（合成円周トラック・実アセット非依存）で T-RACE-01（振動免疫）・
+T-RACE-04（セクター合計=ラップタイム、誤差ゼロ tick）・決定性・テレポート耐性を検証。
+`cargo test --release` 全緑・clippy 0・fmt clean・
+`cargo build -p sim-race --target wasm32-unknown-unknown` OK。
+`git diff --stat` は `Cargo.toml`（members 1 行）のみ・`crates/sim-race/**` は新規。
+**Architect 監査（2 ラウンド・全文 `TODO.md`「### TASK-3-3 Architect 監査
+Round 1/Round 2」）= APPROVED WITH NOTES・commit 済み。** Round 1 で CRITICAL-1
+（ラップ確定がスポーン地点起点の固定回数カウントで S/F に無アンカーだった）・
+MAJOR-2/3・MINOR-4/5 を検出し是正、Round 2 で N4（2 セクターだと前進/後退が
+`adjacent_step` 上で区別不能——`n_sectors >= 3` へ是正済み）を追加是正して
+APPROVED。**残課題 N1/N2 は commit 後に持ち越し・TASK-3-4 着手前に必ず解消**:
+`sf_sector`（S/F を含むセクター）への到達でラップ確定しているが、これは
+`start_finish_s` 自体ではなくその境界であり、境界を挟んで spawn した 2 台は
+`laps_completed` が恒久的に 1 ずれうる（CLAUDE.md 原則 7 の辞書順順位が壊れる）。
+現状は全グリッド車が S/F 手前に並ぶ幾何的偶然で症状が出ていないだけ。
+**TASK-3-4 のグリッド座標が確定する前に、`Track::signed_delta_s` で
+`start_finish_s` そのものの Forward 跨ぎを検出する方式へ是正し、
+(a) `start_finish` がセクター境界と一致しない合成トラックでの検証、
+(b) 異なる spawn `s` の 2 台の `laps_completed` 一致比較、の 2 テストを追加すること。**
+**次: TASK-3-6（順位/Gap）・TASK-3-7a（接触設計）へ進んでよい
+（依存グラフどおり・K-1-A 裁可待ちとは無関係）。TASK-3-4 A 群も幾何・決定性の
+範囲なら着手可だが、B 群および `sim-race` の `Grid` 実装は上記 N1/N2 是正後にすること。**
+
 **Phase 3 スコーピングの要点（Architect 裁定 2026-09-19・全文は `TODO.md`
 「## Phase 3 のスコープ裁定」）**:
 

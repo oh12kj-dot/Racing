@@ -1,0 +1,26 @@
+//! レース進行の正（Timing / Lap / Sector）。TASK-3-3 契約。
+//!
+//! [`sim_track::detect_lap_crossing`] は幾何的な S/F 跨ぎ検出だけを提供し、
+//! **ラップ *カウント* の意味付けはこの crate の責務**（`sim-track/src/lap.rs` の
+//! ドキュメントコメント参照）。この crate は `sim-math` / `sim-track` にのみ依存し、
+//! `sim-core` / `sim-driver` / `sim-line` を知らない。
+//!
+//! [`LapTimer`] は **セクター通過順を状態として持つ**周回確定器で、
+//! D-3（Forward-only ラップカウンタが S/F ライン上の振動を毎回 +1 する不正）を
+//! 構造的に解決する。詳細は [`LapTimer`] のドキュメント参照。
+//!
+//! 時間は sim tick 数（`u64`）で保持し、秒への変換は出力時のみ
+//! （[`LapTime::seconds`]）行う。浮動小数の累積誤差を避けるため。
+//!
+//! 乱数・時刻依存・グローバル状態は一切持たない。`World` や `VehicleState` を
+//! 書き換える経路も持たない（読み出し専用のスナップショット `(s, tick)` を
+//! [`LapTimer::update`] へ渡すだけ）。
+
+#![deny(unsafe_code)]
+#![warn(missing_docs)]
+
+mod lap_timer;
+mod timing;
+
+pub use lap_timer::{LapTime, LapTimer, SectorTime};
+pub use timing::RaceTiming;

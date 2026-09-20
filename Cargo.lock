@@ -161,6 +161,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim-race"
+version = "0.1.0"
+dependencies = [
+ "sim-math",
+ "sim-track",
+]
+
+[[package]]
 name = "sim-track"
 version = "0.1.0"
 dependencies = [

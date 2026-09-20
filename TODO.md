@@ -16747,3 +16747,159 @@ TASK-3-2: CANCELLED / K-1-A・K-1-G・K-13・K-14: Phase 4 の前提条件
 全て賭ける割に Phase 3 の成果物を 1 つも増やさない。K-1-A は
 「基準線 1 本しか走れない」という**横方向スタックの設計上の性質**であって局所バグではなく、
 Phase 4 のオーバーテイク設計と一体で扱うのが正しい粒度である。
+
+---
+
+### TASK-3-3 完了報告（2026-09-20・Sonnet 5）
+
+**K-1-A の人間裁可（案 A/B/C）を待つ間、契約どおり無影響と裁定された
+TASK-3-3（`sim-race` 新設）に着手・完了した。** `crates/sim-driver/**` /
+`crates/sim-line/**` / `crates/sim-vehicle/**` は無変更。
+
+**触った範囲（契約どおり）**: `Cargo.toml`（members に 1 行追加）・
+`crates/sim-race/**`（新規）のみ。**`crates/sim-core/src/world.rs` は変更していない**
+——契約は「スナップショット取得の読み出し API のみ」を許可していたが、
+`World` は既に `track()` / `vehicles()`（`VehicleEntry.coord.s` が pub）/ `sim_tick()`
+を公開済みで、`sim-race` が必要とする読み出し専用スナップショットは追加 API なしで
+取得できることを確認した。**新規 API を足さない方が変更面積が小さいため、
+既存公開 API をそのまま使う設計とした。**
+
+**実装**:
+
+1. `crates/sim-race`（依存は `sim-math` + `sim-track` のみ・`default-features = false`
+   で `sim-track` の serde を引かない・`#![deny(unsafe_code)]`）。
+2. `LapTimer`（1 台ぶん）: 符号付き「セクター走行距離計」`odometer` を持ち、
+   隣接セクターへの前進遷移で `+1`・後退遷移で `-1` する。**史上最大値
+   （high-water mark）が新しい整数へ達したときだけ**セクター境界イベントを発生させ、
+   セクタータイムを記録する。`n_sectors` 回のイベントで 1 周が確定する。
+   この設計により、
+   - **S/F 上の振動は史上最大値を更新しない限りイベントを発生させない**
+     → D-3（Forward-only カウンタの不正）が構造的に消える。
+   - **`odometer` は隣接セクターへの遷移でしか動かない**ため、
+     「S1→S2→S3 を順に通過してから S/F を Forward 跨ぎ」という契約の要求が
+     副産物ではなく設計そのものから自動的に保証される（順序を飛ばせない）。
+   - セクタータイムは同じ境界イベント列から構成するため、**T-RACE-04
+     （セクター合計 = ラップタイム）は誤差ゼロ tick で常に厳密成立**する
+     （tick 数保持のみで浮動小数を経由しないため）。
+   - 1 呼び出しあたりの移動が `max_ds`（呼び出し元が渡す）を超える場合は
+     `Track::signed_delta_s` の弧長でテレポート／リセットと判定し、
+     `odometer`/`high_water` を動かさず現在位置へ静かに再同期する
+     （`sim_track::detect_lap_crossing` の `Suspect` と同じ考え方）。
+3. `RaceTiming`: `LapTimer` を N 台ぶん束ね、フィールド全体のファステストラップ
+   （車両インデックス + `LapTime`）を追跡する。
+4. `SectorTime` / `LapTime`（`lap: u32` / `ticks: u64` / `sectors: Vec<SectorTime>`）。
+   `LapTime::seconds(sim_dt)` が唯一の秒変換経路（出力専用）。
+
+**テスト**（`crates/sim-race/tests/lap_timer.rs`・実アセットに依存しない合成円周
+トラック 3 セクター均等割りを使用。7 本）:
+
+- `t_race_01_constant_speed_lap_count_is_exact`（等速走行の周回数が一意）
+- `t_race_01_oscillation_at_start_finish_does_not_overcount`
+  （**T-RACE-01 の中心**。3 周完了後 S/F を 5 往復振動させ、`laps_completed` が
+  往復のたびに増えないことを確認＝D-3 の受け入れテスト）
+- `t_race_01_oscillation_before_first_completion_counts_zero`
+  （1 周も終えていない車の振動は 0 件のまま）
+- `t_race_01_backward_then_forward_within_lap_does_not_duplicate_sector`
+  （セクター内の後退→再前進でセクターを二重記録しない）
+- `t_race_01_teleport_resyncs_without_corrupting_state`
+  （`max_ds` 超のジャンプはラップ状態を破壊せず、再同期後は通常どおり継続）
+- `t_race_determinism_bit_identical`（同一入力列 → `LapTime` 列がビット一致）
+- `t_race_01_race_timing_tracks_fastest_across_field`（`RaceTiming` 24 台で
+  ファステストラップが最速の車を指す）
+
+全テストで `assert_sector_sum_matches`（T-RACE-04: セクター合計 = ラップタイム、
+かつセクター数が契約どおり 3）を確認済み。
+
+**回帰確認**:
+
+```
+cargo test --release          # 全クレート・全緑（既存に加えて sim-race 7 テスト）
+cargo clippy --workspace --all-targets   # 0 warnings
+cargo fmt --check                        # clean（全ワークスペース）
+cargo build -p sim-race --target wasm32-unknown-unknown --release   # OK
+git diff --stat                          # Cargo.toml（members 1 行）+ Cargo.lock（自動）
+git status --short                       # crates/sim-race/ が untracked（新規）
+```
+
+**次アクション**: 依存グラフどおり TASK-3-6（順位/Gap・`sim-race` に依存）・
+TASK-3-7a（接触設計・独立）・TASK-3-4 A 群（幾何・決定性・`sim-race` の `Grid` 実装。
+即着手可）へ進んでよい。TASK-3-4 B 群は引き続き K-1-A の人間裁可（上記
+「人間への設計判断エスカレーション」節）待ち。
+
+### TASK-3-3 Architect 監査 Round 1（2026-09-20・Opus 5）— CHANGES REQUIRED・是正済み
+
+**設計の核（odometer + high-water mark による D-3 解決）は妥当と承認。**
+ただし以下を CRITICAL/MAJOR として差し戻し、Sonnet が同日中に是正した。
+
+- **CRITICAL-1（是正済み）**: ラップ確定が「スポーン地点から数えて `n_sectors` 回の
+  境界イベント」でのみ発火しており、**実際の S/F 通過（`Track::start_finish_s`）に
+  一切アンカーされていなかった。** グリッドがセクター境界と異なる位置
+  （TASK-3-4 が使う S/F 手前ストレート等）で発進すると、車ごとに `laps_completed`
+  の増加位相がずれ、`CLAUDE.md` 原則 7（`(laps_completed, s)` の辞書順で順位決定）が
+  グリッド位置に依存して壊れる。**是正**: `LapTimer` に `sf_sector`
+  （`track.sector_of(track.start_finish_s())`）を保持し、`sf_sector` への前進到達
+  でのみラップを確定するよう変更。スポーン地点が `sf_sector` でない場合、最初の
+  到達は「アウトラップ」として破棄し計時を開始する起点にする。
+- **MAJOR-2（是正済み）**: 既存 7 テストが全て `start_s = 0.0`（S/F 直上）発進で
+  CRITICAL-1 を隠蔽していた。**是正**: `t_race_01_grid_start_mid_sector_anchors_laps_to_start_finish`
+  を追加（sector 2 発進・確定した全ラップがほぼ 1 周ぶんの tick 数を持つことを検証
+  ——アウトラップ断片が誤って 1 ラップとして計上されていないことの直接証拠）。
+- **MAJOR-3（是正済み）**: テレポート再同期時に `current`（進行中のセクター計時）を
+  破棄していなかったため、テレポート跨ぎの区間長が次のラップのセクター内訳に
+  混入しうる状態だった（T-RACE-04 の合計不変条件自体は構成上壊れないが、
+  セクター内訳の意味が破損する）。**是正**: `resync` で `current.clear()` と
+  `started` の再判定を行うよう変更。**是正**:
+  `t_race_01_mid_lap_teleport_does_not_corrupt_next_lap_sectors` を追加
+  （セクター計時が 1 件積まれた状態でテレポートさせ、再開後のラップが
+  正しい内訳・妥当な合計を持つことを検証）。
+- **MINOR-4（是正済み）**: 単一セクター（`sector_splits` が空）のトラックでは
+  `sector_of` が常に同じ値を返すため隣接遷移が一度も発火せず、ラップが
+  永久にゼロのまま計上されない退化ケースがあった。**是正**: `LapTimer::new` に
+  `assert!(n_sectors >= 2, ...)` を追加し、前提条件違反を構築時に検出する
+  （契約上 2 セクター以上を要求する設計であることをコードで明示）。
+- **MINOR-5**: CRITICAL-1 の是正により `Track::start_finish_s()` を実際に参照する
+  ようになったため同時に解消。
+
+**回帰確認（是正後）**: `cargo test -p sim-race --release` = 9 passed / 0 failed
+（既存 7 + 新規 2）。`cargo test --release`（全クレート）= 全緑（既存に退行なし）。
+`cargo clippy --workspace --all-targets` = 0。`cargo fmt --check` = clean。
+`cargo build -p sim-race --target wasm32-unknown-unknown --release` = OK。
+`git diff --stat` は是正前と不変（`Cargo.toml` の members 1 行のみ・
+`crates/sim-race/**` は新規のまま）。
+
+### TASK-3-3 Architect 監査 Round 2（2026-09-20・Opus 5）— APPROVED WITH NOTES
+
+**独立再検証（Opus 自身が再実行）**: `cargo test --release -p sim-race` 9/9、
+全クレート 204 passed/0 failed、`cargo clippy --workspace --all-targets -- -D warnings`
+clean、`cargo fmt --check` clean、wasm32 build OK。`git status --short` は
+`Cargo.toml`（members 1 行）+ `crates/sim-race/**`（新規）のみで契約どおり。
+**commit してよい。** ただし以下を TASK-3-4（グリッド spawn・複数車の異なる
+初期位置）着手前に解消すること:
+
+- **N1（MAJOR・潜在）**: `sf_sector` は「S/F を含むセクター」であって
+  `start_finish_s` そのものではない。現アセット（`aoyama_ring`）は
+  `start_finish=0.0` がセクター0 の始端と厳密に一致するため症状が出ないが、
+  `sim-track` 自身のテストが示すとおり `start_finish` はセクター境界と無関係な
+  値（例 0.4）を取りうる。**構造的な根治には `sf_sector` への到達ではなく
+  `Track::signed_delta_s` で `start_finish_s` そのものの Forward 跨ぎを検出する
+  必要がある**（`sim_track::detect_lap_crossing` と同じ考え方をセクター順序
+  ガードと組み合わせる）。
+- **N2（MAJOR・TASK-3-4 の本題）**: `started` の遷移点が `sf_sector` の**境界**に
+  あるため、境界を挟んで 1 m 差で spawn した 2 台は `laps_completed` が
+  恒久的に 1 ずれる（一方はアウトラップ破棄・他方は短い周回をラップ 1 として
+  計上）。現状は全グリッド車が S/F 手前（`s < 0` 側）に並ぶ幾何的偶然で
+  症状が出ていないだけ。**TASK-3-4 でグリッド座標が確定する前に N1 と合わせて
+  修正すること**（`(laps_completed, s)` の辞書順順位が壊れる——CLAUDE.md 原則 7）。
+- **N4 是正確認**: `n_sectors >= 2` では 2 セクター間の前進／後退が
+  `adjacent_step` 上で区別不能（`0<->1` が両方向とも「前進」に判定される）と
+  指摘され、**`n_sectors >= 3` へ是正済み**（`lap_timer.rs` の `assert`）。
+  再監査でも 3 セクター要求で確定。
+- **テスト不足（是正はしていない・記録のみ）**: (a) `start_finish` がセクター
+  境界と一致しない合成トラックでの検証が無い（N1 を検出できるテストが無い）、
+  (b) 2 台の `LapTimer` を異なる spawn `s` で走らせ `laps_completed` が
+  一致し続けることを直接比較するテストが無い（N2 を検出できるテストが無い）。
+  **TASK-3-4 着手前にこの 2 本を追加し、N1/N2 の修正を検証すること。**
+
+**次**: commit 済み（下記）。**TASK-3-4 に着手する前に N1/N2 の是正 + 上記
+テスト 2 本の追加が必須**（Architect が新規タスク番号を起票するか、
+TASK-3-4 の Scope に前提作業として組み込むかは次回判断）。
