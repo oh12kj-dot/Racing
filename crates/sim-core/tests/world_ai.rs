@@ -1299,6 +1299,396 @@ fn t_core_ai_diag_grid_straight_band() {
 }
 
 // =============================================================================================
+// TASK-3-1d 診断 — 横方向収束の実現可能性上限の同定（診断のみ・`crates/**/src` 凍結）
+//
+// TASK-3-1c の FAIL を受けた Architect 再裁定（`TODO.md`「### TASK-3-1c Architect 裁定」）
+// により、「Pure Pursuit の指令横加速度が実現可能な横グリップを超えることが K-1-A の
+// 単一 trigger である」という仮説（導出であり実測ではない）を反証可能な定量述語で
+// 判定する。**本節は述語を評価するだけで、採否・設計判断はしない。**
+// =============================================================================================
+
+/// TASK-3-1d §2 — `e_crit(v)` 設計曲線（新規計算ロジックなし・値の転記用）。
+/// `L_a(v) = clamp(3.0+0.45v, 5, 45)`・`a_lat_avail(v) = envelope.max_lat_accel(v,0,1,1)`・
+/// `e_crit(v) = 0.95·a_lat_avail(v)·L_a(v)² / (2v²)`。TASK-3-4 のグリッド横オフセット
+/// 上限の根拠に使う。
+#[test]
+#[ignore = "TASK-3-1d §2 診断専用。設計曲線の確認・転記用。"]
+fn t_core_ai_diag_merge_ecrit_curve() {
+    let envelope = sim_line::PerformanceEnvelope::from_params(&params());
+    println!(
+        "{:>6} {:>8} {:>10} {:>9}",
+        "v", "L_a[m]", "a_lat_avail", "e_crit[m]"
+    );
+    let mut v = 10.0_f64;
+    while v <= 70.0 {
+        let l_a = (3.0 + 0.45 * v).clamp(5.0, 45.0);
+        let a_lat_avail = envelope.max_lat_accel(v, 0.0, 1.0, 1.0);
+        let e_crit = 0.95 * a_lat_avail * l_a * l_a / (2.0 * v * v);
+        println!("{v:6.1} {l_a:8.3} {a_lat_avail:10.4} {e_crit:9.4}");
+        v += 10.0;
+    }
+}
+
+/// [`t_core_ai_diag_merge_feasibility`] 用の 1 tick 分の生記録。
+struct MergeFeasRow {
+    s: f64,
+    t_actual: f64,
+    speed: f64,
+    /// `e = perceived.t − trajectory.t_at(perceived.s)`（Pure Pursuit が実際に見る誤差）。
+    e: f64,
+    /// `R = a_lat_cmd / (0.95 · a_lat_avail)`。
+    r_ratio: f64,
+    a_lat_cmd: f64,
+    grip_usage_max: f64,
+    beta: f64,
+}
+
+/// spawn から「発散（`|β|>SPIN_BETA_RAD`）または合流完了（`|e|<0.25 m`）」または
+/// 走行距離 `until_dist` に達するまで、毎 tick `controller.rs::update` の
+/// 1-1〜1-3（Pure Pursuit の `delta_pp` 生成）を**逐語複製**して `κ_cmd`/`R` を求める。
+/// **`src` は読むだけで触らない。式は `controller.rs:249-273` と 1 文字も変えない
+/// （唯一の違いは `κ_cmd = 2·sinα/chord` を明示的に取り出す点——`delta_pp` 自体は
+/// 使わない）。**
+fn collect_merge_feasibility(
+    seed: u64,
+    spawn_s: f64,
+    spawn_t: f64,
+    until_dist: f64,
+    envelope: &sim_line::PerformanceEnvelope,
+) -> Vec<MergeFeasRow> {
+    let mut world = world_with_line();
+    let rng = sim_core::rng::driver_rng(&Rng::from_seed(seed), VehicleId(0));
+    world
+        .spawn_with_driver(params(), spawn_s, spawn_t, clean_reference_driver(), rng)
+        .unwrap();
+    let wheelbase = params().dimensions.wheelbase;
+
+    let mut rows = Vec::new();
+    let mut prev_s = spawn_s;
+    let mut traveled = 0.0_f64;
+    let max_ticks = 20_000u64;
+    for _ in 0..max_ticks {
+        world.step_sim_tick();
+        let truth = reconstruct_truth(&world);
+        let e_entry = &world.vehicles()[0];
+        let s = e_entry.coord.s;
+        let t_actual = e_entry.coord.t;
+        let speed = e_entry.vehicle.state().forward_speed();
+        let track = world.track();
+        traveled += track.signed_delta_s(prev_s, s);
+        prev_s = s;
+
+        let d = world.driver(VehicleId(0)).unwrap();
+        let per = d.perceived();
+        let plan = d.plan();
+        let traj = world.racing_line().unwrap().trajectory();
+
+        // --- controller.rs:249-273 の逐語複製（1-1〜1-3。κ_cmd を明示的に取り出す）。
+        let he = per.heading_error;
+        let aim_s = track.wrap_s(plan.aim_s);
+        let veh_frame = track.frame_at(per.s);
+        let veh_pos = veh_frame.position + veh_frame.lateral * per.t;
+        let track_tan_yaw = (-veh_frame.tangent.z).atan2(veh_frame.tangent.x);
+        let traj_heading = traj.heading_offset_at(per.s);
+        let veh_yaw = track_tan_yaw + traj_heading + he;
+        let forward_v = sim_math::Vec3::new(veh_yaw.cos(), 0.0, -veh_yaw.sin());
+        let left_v = sim_math::Vec3::new(-veh_yaw.sin(), 0.0, -veh_yaw.cos());
+        let aim_world = traj.world_at(aim_s, track);
+        let diff = aim_world - veh_pos;
+        let x_v = diff.dot(forward_v);
+        let y_v = diff.dot(left_v);
+        let alpha = y_v.atan2(x_v.max(1e-3));
+        let chord = (x_v * x_v + y_v * y_v).sqrt().max(1e-3);
+        let kappa_cmd = 2.0 * alpha.sin() / chord;
+        let _ = wheelbase; // `delta_pp` 自体は使わない（κ_cmd のみ必要）ため未使用警告を抑止。
+
+        let e = per.t - traj.t_at(per.s);
+        let a_lat_cmd = per.speed * per.speed * kappa_cmd;
+        let a_lat_avail = envelope.max_lat_accel(speed, 0.0, 1.0, kappa_cmd.signum());
+        let r_ratio = a_lat_cmd.abs() / (0.95 * a_lat_avail);
+
+        let st = e_entry.vehicle.state();
+        let grip_usage_max = st
+            .wheels
+            .iter()
+            .fold(0.0_f64, |acc, wh| acc.max(wh.grip_usage));
+
+        rows.push(MergeFeasRow {
+            s,
+            t_actual,
+            speed,
+            e,
+            r_ratio,
+            a_lat_cmd,
+            grip_usage_max,
+            beta: truth.sideslip,
+        });
+
+        if truth.sideslip.abs() > SPIN_BETA_RAD || e.abs() < 0.25 || traveled >= until_dist {
+            break;
+        }
+    }
+    rows
+}
+
+/// TASK-3-1d §1 — 実現可能性 `R` の帯マップ（本タスクの主目的）。
+///
+/// **事前登録した仮説（実行前に固定。結果を見てから変更しない）**:
+/// - H-3-1d-A（本命）: 単一閾値 `θ ∈ [0.8, 1.2]` で spun/clean を誤判別 5% 以下で
+///   分離できる。全域探索でも誤判別最小が 15% を超えれば H-3-1d-A は棄却。
+/// - H-3-1d-B（支持証拠）: `v>=50` の全 tick で `a_lat_cmd/|e|` の中央値が
+///   `[6.0, 11.0] s^-2` に入る。
+/// - H-3-1d-C（観察のみ）: 帯中心の符号と `sign(kappa_traj(spawn_s))` の関係を表にする
+///   （説明はしない。事実の列挙のみ）。
+#[test]
+#[ignore = "TASK-3-1d §1 診断専用。src 凍結・事前登録述語を評価するのみ \
+            （Architect の裁定待ち）。"]
+fn t_core_ai_diag_merge_feasibility() {
+    let line_world = world_with_line();
+    let trajectory = line_world.racing_line().unwrap().trajectory();
+    let corridor = line_world.racing_line().unwrap().corridor();
+    let envelope = sim_line::PerformanceEnvelope::from_params(&params());
+    let track = line_world.track();
+
+    let seed = 1;
+    let until_dist = 1200.0;
+    let t_step = 0.25;
+    let spawn_ss: [f64; 4] = [4020.0, 4060.0, 4100.0, 4130.0];
+
+    #[allow(dead_code)]
+    struct CellSummary {
+        spawn_s: f64,
+        spawn_t: f64,
+        e0: f64,
+        r_max: f64,
+        /// 出力表示のみに使う（表示時点で消費済み・以後の判定では読まない）。
+        r_max_s: f64,
+        v_at_r_max: f64,
+        spun: bool,
+        max_beta: f64,
+        worst_out: f64,
+        first_breach_s: Option<f64>,
+        merge_dist: Option<f64>,
+    }
+
+    let mut cells: Vec<CellSummary> = Vec::new();
+    // H-3-1d-B 用に全セル・全 tick の (v, a_lat_cmd, e) を集める。
+    let mut ratio_hi_v: Vec<f64> = Vec::new();
+
+    println!(
+        "{:>8} {:>7} {:>8} {:>8} {:>8} {:>6} {:>6} {:>9} {:>10} {:>9} {:>9}",
+        "spawn_s",
+        "t",
+        "e0",
+        "R_max",
+        "R_max_s",
+        "v@Rmx",
+        "spun",
+        "max|beta|",
+        "worst_out",
+        "1st_brch",
+        "merge_d"
+    );
+
+    for &spawn_s in &spawn_ss {
+        let sw = track.wrap_s(spawn_s);
+        let (wr, wl) = corridor.white_bounds(sw);
+        let mut t = wr;
+        while t <= wl + 1e-9 {
+            let rows = collect_merge_feasibility(seed, spawn_s, t, until_dist, &envelope);
+            let e0 = rows.first().map(|r| r.e).unwrap_or(0.0);
+
+            let mut r_max = 0.0_f64;
+            let mut r_max_s = 0.0_f64;
+            let mut v_at_r_max = 0.0_f64;
+            let mut max_beta = 0.0_f64;
+            let mut worst_out = 0.0_f64;
+            let mut worst_out_s = 0.0_f64;
+            let mut first_breach_s = None;
+            let mut traveled = 0.0_f64;
+            let mut prev_s = spawn_s;
+            for r in &rows {
+                if r.r_ratio > r_max {
+                    r_max = r.r_ratio;
+                    r_max_s = r.s;
+                    v_at_r_max = r.speed;
+                }
+                if r.beta.abs() > max_beta {
+                    max_beta = r.beta.abs();
+                }
+                let (t_right, t_left) = corridor.limit_bounds(r.s);
+                let outside = (t_right - r.t_actual).max(r.t_actual - t_left).max(0.0);
+                if outside > 0.0 && first_breach_s.is_none() {
+                    first_breach_s = Some(r.s);
+                }
+                if outside > worst_out {
+                    worst_out = outside;
+                    worst_out_s = r.s;
+                }
+                traveled += track.signed_delta_s(prev_s, r.s);
+                prev_s = r.s;
+                if r.speed >= 50.0 && r.e.abs() > 1e-3 {
+                    ratio_hi_v.push(r.a_lat_cmd.abs() / r.e.abs());
+                }
+            }
+            let spun = max_beta > SPIN_BETA_RAD;
+            let merge_dist = if !spun && rows.last().map(|r| r.e.abs() < 0.25).unwrap_or(false) {
+                Some(traveled)
+            } else {
+                None
+            };
+
+            println!(
+                "{spawn_s:8.1} {t:+7.2} {e0:+8.3} {r_max:8.3} {r_max_s:8.1} {v_at_r_max:6.1} \
+                 {:>6} {max_beta:9.4} {worst_out:10.4} {:>9} {:>9}",
+                spun,
+                first_breach_s
+                    .map(|s| format!("{s:.1}"))
+                    .unwrap_or_else(|| "N/A".to_string()),
+                merge_dist
+                    .map(|d| format!("{d:.1}"))
+                    .unwrap_or_else(|| "N/A".to_string()),
+            );
+            let _ = worst_out_s;
+
+            cells.push(CellSummary {
+                spawn_s,
+                spawn_t: t,
+                e0,
+                r_max,
+                r_max_s,
+                v_at_r_max,
+                spun,
+                max_beta,
+                worst_out,
+                first_breach_s,
+                merge_dist,
+            });
+            t += t_step;
+        }
+    }
+
+    // --- H-3-1d-A: 閾値 θ を 0.05 刻みで走査し、誤判別率が最小になる点を探す。
+    let mut best_theta = 0.0_f64;
+    let mut best_miss = f64::INFINITY;
+    let mut best_in_range_theta = 0.0_f64;
+    let mut best_in_range_miss = f64::INFINITY;
+    let mut theta = 0.05_f64;
+    while theta <= 5.0 {
+        let miss = cells.iter().filter(|c| (c.r_max > theta) != c.spun).count() as f64
+            / cells.len() as f64;
+        if miss < best_miss {
+            best_miss = miss;
+            best_theta = theta;
+        }
+        if (0.8..=1.2).contains(&theta) && miss < best_in_range_miss {
+            best_in_range_miss = miss;
+            best_in_range_theta = theta;
+        }
+        theta += 0.05;
+    }
+    println!(
+        "\n# H-3-1d-A: best theta (all range) = {best_theta:.2} (misclass {:.1}%), \
+         best theta in [0.8,1.2] = {best_in_range_theta:.2} (misclass {:.1}%). \
+         Verdict: {}",
+        best_miss * 100.0,
+        best_in_range_miss * 100.0,
+        if best_in_range_miss <= 0.05 {
+            "SUPPORTED (in-range separator found)"
+        } else if best_miss > 0.15 {
+            "REFUTED (no separator anywhere)"
+        } else {
+            "INCONCLUSIVE (separator exists but outside [0.8,1.2])"
+        }
+    );
+
+    // --- H-3-1d-B: v>=50 の全 tick で a_lat_cmd/|e| の中央値。
+    ratio_hi_v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let median = if ratio_hi_v.is_empty() {
+        f64::NAN
+    } else {
+        ratio_hi_v[ratio_hi_v.len() / 2]
+    };
+    println!(
+        "# H-3-1d-B: median(a_lat_cmd/|e|) for v>=50 = {median:.3} s^-2 (n={}). Verdict: {}",
+        ratio_hi_v.len(),
+        if (6.0..=11.0).contains(&median) {
+            "SUPPORTED"
+        } else {
+            "REFUTED"
+        }
+    );
+
+    // --- H-3-1d-C: 帯中心の符号と sign(kappa_traj(spawn_s)) の関係（観察のみ）。
+    println!("\n# H-3-1d-C (observation only, no interpretation):");
+    println!(
+        "{:>8} {:>10} {:>10} {:>10} {:>8}",
+        "spawn_s", "kappa_traj", "band_ctr", "sign_match", "n_clean"
+    );
+    for &spawn_s in &spawn_ss {
+        let clean: Vec<&CellSummary> = cells
+            .iter()
+            .filter(|c| c.spawn_s == spawn_s && !c.spun)
+            .collect();
+        if clean.is_empty() {
+            continue;
+        }
+        let e_min = clean.iter().map(|c| c.e0).fold(f64::INFINITY, f64::min);
+        let e_max = clean.iter().map(|c| c.e0).fold(f64::NEG_INFINITY, f64::max);
+        let band_ctr = 0.5 * (e_min + e_max);
+        let kappa_traj = trajectory.curvature_at(track.wrap_s(spawn_s));
+        let sign_match = band_ctr.signum() == kappa_traj.signum();
+        println!(
+            "{spawn_s:8.1} {kappa_traj:+10.5} {band_ctr:+10.3} {:>10} {:>8}",
+            sign_match,
+            clean.len(),
+        );
+    }
+
+    // --- 代表 4 セルの全 tick 生ログ（境界付近の clean 2 / spun 2）。
+    println!("\n# Representative full traces (boundary cells, clean 2 / spun 2):");
+    for &spawn_s in &[spawn_ss[0], spawn_ss[3]] {
+        let mut same_s: Vec<&CellSummary> = cells.iter().filter(|c| c.spawn_s == spawn_s).collect();
+        same_s.sort_by(|a, b| a.spawn_t.partial_cmp(&b.spawn_t).unwrap());
+        let clean_edge = same_s
+            .iter()
+            .filter(|c| !c.spun)
+            .max_by(|a, b| a.e0.abs().partial_cmp(&b.e0.abs()).unwrap());
+        let spun_edge = same_s
+            .iter()
+            .filter(|c| c.spun)
+            .min_by(|a, b| a.e0.abs().partial_cmp(&b.e0.abs()).unwrap());
+        for label_cell in [("clean_edge", clean_edge), ("spun_edge", spun_edge)] {
+            if let (label, Some(c)) = label_cell {
+                println!(
+                    "\n## spawn_s={:.1} spawn_t={:+.2} ({label}, e0={:+.3}, spun={})",
+                    c.spawn_s, c.spawn_t, c.e0, c.spun
+                );
+                let rows =
+                    collect_merge_feasibility(seed, c.spawn_s, c.spawn_t, until_dist, &envelope);
+                println!(
+                    "{:>6} {:>7} {:>7} {:>8} {:>8} {:>8} {:>7} {:>7}",
+                    "tick", "s", "v", "e", "a_lat_cmd", "R", "gripU", "beta"
+                );
+                for (i, r) in rows.iter().enumerate() {
+                    println!(
+                        "{:>6} {:>7.1} {:>7.1} {:>8.3} {:>8.3} {:>8.3} {:>7.3} {:>7.4}",
+                        i + 1,
+                        r.s,
+                        r.speed,
+                        r.e,
+                        r.a_lat_cmd,
+                        r.r_ratio,
+                        r.grip_usage_max,
+                        r.beta,
+                    );
+                }
+            }
+        }
+    }
+}
+
+// =============================================================================================
 // T-CORE-AI-11 — 堅牢性スイープ（TASK-2-4 Phase 2 の実質的合否・Architect 監査 2026-09-09 R3）
 //
 // `level ∈ {0.3, 0.5, 0.7, 0.9}` × `consistency ∈ {0.5, 1.0}` × `error_rate ∈ {0.0, 0.5}` ×
