@@ -17,7 +17,9 @@ pub struct LapTime {
     /// 合計 sim tick 数。**`sectors` の `ticks` の総和と厳密に一致する**
     /// （[`LapTimer`] が同じ境界イベント列から両方を構成するため。T-RACE-04）。
     pub ticks: u64,
-    /// セクターごとの所要 tick 数。周回順（訪問順）。
+    /// セクターごとの所要 tick 数。周回順（訪問順）。`start_finish_s` が
+    /// セクター境界と一致しない場合、S/F を含むセクターは前半・後半に
+    /// 分割されて 2 エントリになりうる（同じ `sector` 番号で 2 回現れる）。
     pub sectors: Vec<SectorTime>,
 }
 
@@ -27,6 +29,11 @@ impl LapTime {
         self.ticks as f64 * sim_dt
     }
 }
+
+/// スポーン／再同期の着地点が「S/F ちょうど」とみなせる許容誤差 [m]。
+/// 実車の寸法よりはるかに小さく、弧長スプラインの評価誤差よりは大きい値
+/// （`ARCHITECTURE.md`/`docs` に記録された実測誤差上界は高々 `3.83e-8 m` 級）。
+const ON_LINE_EPS_M: f64 = 1e-6;
 
 /// 隣接セクター遷移の向き。`None` は 2 区画以上のジャンプ（テレポート等の疑い）。
 fn adjacent_step(prev: usize, new: usize, n: usize) -> Option<i64> {
@@ -45,38 +52,41 @@ fn adjacent_step(prev: usize, new: usize, n: usize) -> Option<i64> {
 ///
 /// # 設計（D-3 の解決・S/F アンカリング）
 ///
-/// 内部に符号付き「セクター走行距離計」`odometer` を持つ。隣接セクターへの
-/// 前進遷移で `+1`、後退遷移で `-1` する（弧長で見て `max_ds` を超える移動は
-/// テレポートの疑いとして無視し、`odometer` を動かさず現在位置へ再同期する——
-/// `sim_track::detect_lap_crossing` の `Suspect` と同じ考え方）。
+/// **2 つの独立した符号付き odometer（それぞれに history-water mark による
+/// 振動免疫を持つ）を持つ。**
 ///
-/// `odometer` の**史上最大値**（high-water mark）が新しい整数へ達したときだけ
-/// 「新しいセクター境界へ到達した」というイベントを発生させる。史上最大値を
-/// 更新しない限りイベントは発生しないため、S/F ライン上で何度往復しても
-/// 二重にラップを加算しない——**Forward-only カウンタが持っていた D-3 の不正
-/// （振動 1 往復ごとに +1）を構造的に排除する。**
+/// 1. `sector_odometer`/`sector_high_water`: `Track::sector_of` の隣接セクター
+///    遷移で `±1`。史上最大値が更新されたときだけ「セクター内の実測進捗」
+///    イベントを発生させ、`current` へ所要時間を積む（純粋な内部計時用。
+///    ラップの確定はしない）。
+/// 2. `sf_odometer`/`sf_high_water`: **`Track::start_finish_s` そのものの
+///    前進跨ぎ**（`sim_track::detect_lap_crossing` と同じ `signed_delta_s` に
+///    よる相対位置判定）で `±1`。史上最大値が更新されたときだけ「S/F を
+///    前進で跨いだ」イベントが発生し、**これだけがラップ確定のトリガー**。
 ///
-/// **ラップ確定は `Track::start_finish_s` が属するセクター（`sf_sector`）への
-/// 前進到達でのみ発火する**（スポーン地点に依存する固定回数のイベントカウントでは
-/// ない）。スポーン地点が `sf_sector` でない場合、最初の `sf_sector` 到達は
-/// 「アウトラップ」（グリッドから S/F までの半端な区間）としてラップに数えず
-/// 破棄し、そこから初めて計時を始める。これにより:
+/// どちらの odometer も history-water mark 方式なので、S/F ライン上・
+/// セクター境界上のどちらで振動しても二重に加算しない
+/// （Forward-only カウンタが持っていた D-3 の不正を構造的に排除する）。
 ///
-/// - 契約の「S1→S2→S3 を順に通過してから S/F を Forward 跨ぎでのみ +1」が
-///   文字どおり実装される（`odometer` が隣接遷移でしか動かないため、
-///   `sf_sector` へ再到達するには残り全セクターを順に通過するしかない）。
-/// - スポーン位置が異なる車どうしでも、`laps_completed` が同じ物理ラインを
-///   基準に増える——`CLAUDE.md` 原則 7（`(laps_completed, s)` の辞書順で
-///   順位を決める）が、グリッド位置に依らず正しく成立する。
+/// **`sf_odometer` は `Track::sector_of` を経由しない直接判定**なので、
+/// `start_finish_s` がセクター境界と一致しない一般のトラックでも正しく
+/// 動作する。S/F を跨いだ瞬間に `current` の中身（そこまでに蓄積した
+/// セクター時間）をそのままラップとして確定する——**「S/F を跨ぐこと自体」が
+/// 確定条件であって、`sector_of` のどの値に到達したかではない**ため、
+/// スポーン位置が異なる車どうしでも `laps_completed` は同じ物理ラインを
+/// 基準に増える（`CLAUDE.md` 原則 7 の `(laps_completed, s)` 辞書順比較が
+/// グリッド位置に依らず正しく成立する）。
 pub struct LapTimer {
     n_sectors: usize,
-    sf_sector: usize,
+    sf_s: f64,
     initialized: bool,
     started: bool,
     last_s: f64,
     last_sector: usize,
-    odometer: i64,
-    high_water: i64,
+    sector_odometer: i64,
+    sector_high_water: i64,
+    sf_odometer: i64,
+    sf_high_water: i64,
     last_event_tick: u64,
     laps_completed: u32,
     current: Vec<SectorTime>,
@@ -91,11 +101,10 @@ impl LapTimer {
     /// # Panics
     ///
     /// `track` のセクター数が 3 未満の場合。1 セクター（`sector_splits` が空）では
-    /// セクター遷移が一度も起きず検出が機能しない。**2 セクターも不可**——
+    /// セクター遷移が一度も起きず内部進捗の計時が機能しない。**2 セクターも不可**——
     /// `adjacent_step` は「隣のセクターへ進んだ」と「隣のセクターから戻った」を
     /// セクター番号の差だけで区別するが、セクターが 2 つしかないと前進と後退が
-    /// 同じ遷移（`0<->1`）になり区別できず、後退が前進として誤カウントされて
-    /// D-3 の不正（振動の過剰計上）が再発する。
+    /// 同じ遷移（`0<->1`）になり区別できない。
     pub fn new(track: &Track) -> Self {
         let n_sectors = track.sector_boundaries().len() + 1;
         assert!(
@@ -103,16 +112,17 @@ impl LapTimer {
             "LapTimer requires at least 3 sectors; with 2 sectors forward and backward \
              transitions between them are indistinguishable by sector index alone"
         );
-        let sf_sector = track.sector_of(track.start_finish_s());
         Self {
             n_sectors,
-            sf_sector,
+            sf_s: track.start_finish_s(),
             initialized: false,
             started: false,
             last_s: 0.0,
             last_sector: 0,
-            odometer: 0,
-            high_water: 0,
+            sector_odometer: 0,
+            sector_high_water: 0,
+            sf_odometer: 0,
+            sf_high_water: 0,
             last_event_tick: 0,
             laps_completed: 0,
             current: Vec::new(),
@@ -144,7 +154,7 @@ impl LapTimer {
     /// - `max_ds`: 前回呼び出しからの移動として正当とみなす最大弧長 [m]。
     ///   これを超える移動は `Track::signed_delta_s` で検出し、テレポートの
     ///   疑いとして再同期する。**進行中のセクター計時は破棄し（`current` を
-    ///   空にする）、次に S/F へ到達するまでを新しいアウトラップとして扱う**
+    ///   空にする）、次に S/F を跨ぐまでを新しいアウトラップとして扱う**
     ///   （テレポート跨ぎの区間はどのセクターの実測にもならない）。
     ///
     /// 新しいラップが確定した場合、その [`LapTime`] を返す。
@@ -153,107 +163,152 @@ impl LapTimer {
 
         if !self.initialized {
             self.initialized = true;
-            self.started = new_sector == self.sf_sector;
+            // スポーン地点が S/F ちょうど（`|rel| <= ON_LINE_EPS_M`）のときだけ、
+            // 出走の時点で既にラインへ到達済みとみなし、アウトラップの破棄
+            // なしに直ちに計時を始める。**`rel >= 0.0`（線から先の半周まるごと）
+            // にしてはならない**——それだと S/F の直前後にわずか数 m ずれて
+            // spawn した 2 台の一方だけがアウトラップを免除され、
+            // `laps_completed` が物理的な前後関係と逆転したまま恒久的にずれる
+            // （2 回目の Architect 監査で検出。手前（`rel < -eps`。実運用の
+            // グリッドは常にこちら）なら `started = false` のままとし、
+            // 最初に S/F を前進で跨いだ時点をアウトラップの終わりとして扱う。
+            self.started = track.signed_delta_s(self.sf_s, s).abs() <= ON_LINE_EPS_M;
             self.last_s = s;
             self.last_sector = new_sector;
             self.last_event_tick = tick;
             return None;
         }
 
-        let delta = track.signed_delta_s(self.last_s, s);
-        self.last_s = s;
+        let prev_s = self.last_s;
+        let prev_sector = self.last_sector;
+        let delta = track.signed_delta_s(prev_s, s);
 
         if delta.abs() > max_ds {
-            self.resync(new_sector, tick);
+            self.resync(track, new_sector, s, tick);
             return None;
         }
 
-        match adjacent_step(self.last_sector, new_sector, self.n_sectors) {
-            Some(0) => None,
+        // 1. セクター隣接遷移（内部計時の記録のみ・ラップは確定しない）。
+        match adjacent_step(prev_sector, new_sector, self.n_sectors) {
+            Some(0) => {}
             Some(1) => {
-                let exited_sector = self.last_sector;
-                self.odometer += 1;
-                self.last_sector = new_sector;
-                self.on_forward_progress(exited_sector, new_sector, tick)
+                self.sector_odometer += 1;
+                if self.sector_odometer > self.sector_high_water {
+                    self.sector_high_water = self.sector_odometer;
+                    if self.started {
+                        let ticks = tick.saturating_sub(self.last_event_tick);
+                        self.current.push(SectorTime {
+                            sector: prev_sector,
+                            ticks,
+                        });
+                        self.last_event_tick = tick;
+                    }
+                }
             }
             Some(-1) => {
-                self.odometer -= 1;
-                self.last_sector = new_sector;
-                None
+                self.sector_odometer -= 1;
             }
-            _ => {
+            None => {
                 // 1 呼び出しで 2 セクター以上ジャンプ（`max_ds` チェックを通過するほど
                 // セクターが短い場合）。テレポート同様、静かに再同期する。
-                self.resync(new_sector, tick);
-                None
+                self.resync(track, new_sector, s, tick);
+                return None;
             }
+            Some(_) => unreachable!("adjacent_step only ever returns -1, 0, or 1"),
         }
+        self.last_sector = new_sector;
+        self.last_s = s;
+
+        // 2. S/F 線そのものの前進跨ぎ（唯一のラップ確定トリガー）。
+        //    `sim_track::detect_lap_crossing` と同じ「`rel_prev + delta` を
+        //    巻き戻しなしの相対位置として使う」手法——`delta` は `max_ds` で
+        //    抑えた 1 tick ぶんの小さな移動量なので、対蹠点（線から半周先）を
+        //    跨いでも `signed_delta_s` の折り返しに巻き込まれない。
+        //    （`signed_delta_s(sf, s)` を毎回独立に計算すると、対蹠点で
+        //    +L/2 から −L/2 へ不連続に折り返り、そこを普通に前進で通過した
+        //    だけで「後退跨ぎ」を誤検出する——実際にこの実装で試して確認済み。）
+        //
+        //    「ちょうど線上」を一貫して「線上または先」側に帰属させる
+        //    （`rel_prev < 0.0` → 前進側の始点、`rel_prev >= 0.0` → 後退側の
+        //    始点、の 2 値で排他的に分岐する）。`sector_of` が境界を
+        //    `s >= b` で「先」側に帰属させる規約とも揃う。これにより
+        //    線をまたいで往復しても前進・後退が対称に検出される
+        //    （非対称だと往復のたびに前進側だけ誤検出し、振動免疫が壊れる）。
+        let rel_prev = track.signed_delta_s(self.sf_s, prev_s);
+        let raw = rel_prev + delta;
+        let crossed_forward = rel_prev < 0.0 && raw >= 0.0;
+        let crossed_backward = rel_prev >= 0.0 && raw < 0.0;
+
+        if crossed_forward {
+            self.sf_odometer += 1;
+        } else if crossed_backward {
+            self.sf_odometer -= 1;
+        }
+
+        if self.sf_odometer <= self.sf_high_water {
+            // 既に到達済みの高水準点まで戻ってきただけ（S/F 上の振動）。
+            return None;
+        }
+        self.sf_high_water = self.sf_odometer;
+
+        if !self.started {
+            // アウトラップ完了。ここから計時を始める（時間は破棄・ラップ扱いしない）。
+            self.started = true;
+            self.current.clear();
+            self.last_event_tick = tick;
+            return None;
+        }
+
+        // ラップ確定。S/F がセクター境界と一致しない場合、直前のセクター
+        // 遷移イベント（上記 1.）では拾えていない「S/F までの残り区間」が
+        // あるので、ここで最後の断片を積んでから確定する
+        // （境界が一致する場合はこの断片は 0 tick になり、実質何もしない）。
+        let ticks = tick.saturating_sub(self.last_event_tick);
+        if ticks > 0 {
+            // `start_finish_s` がセクター境界と一致しない場合の「S/F までの
+            // 残り断片」。境界と一致する場合はここで積む量は常に 0 tick
+            // （上記 1. の遷移イベントが同じ tick で既に確定させているため）。
+            self.current.push(SectorTime {
+                sector: new_sector,
+                ticks,
+            });
+        }
+        self.last_event_tick = tick;
+
+        self.laps_completed += 1;
+        let total: u64 = self.current.iter().map(|s| s.ticks).sum();
+        let lap = LapTime {
+            lap: self.laps_completed,
+            ticks: total,
+            sectors: std::mem::take(&mut self.current),
+        };
+        if self
+            .personal_best
+            .as_ref()
+            .is_none_or(|pb| lap.ticks < pb.ticks)
+        {
+            self.personal_best = Some(lap.clone());
+        }
+        self.last_lap = Some(lap.clone());
+        Some(lap)
     }
 
     /// テレポート／リセットの疑いがある移動を受けて再同期する。
-    /// **ラップ計上には一切影響させない**——`odometer`/`high_water`/
+    /// **ラップ計上には一切影響させない**——両方の odometer / high-water /
     /// `laps_completed`/`personal_best` は不変。進行中のセクター計時
-    /// （`current`）だけを破棄し、次の S/F 到達をアウトラップとして扱い直す
-    /// （そうしないと、テレポート跨ぎで欠落した区間の時間が次のラップに
-    /// 混入し、T-RACE-04 のセクター内訳が意味的に破損する）。
-    fn resync(&mut self, new_sector: usize, tick: u64) {
+    /// （`current`）だけを破棄し、次に S/F を跨ぐまでを新しいアウトラップとして
+    /// 扱い直す（そうしないと、テレポート跨ぎで欠落した区間の時間が次の
+    /// ラップに混入し、T-RACE-04 のセクター内訳が意味的に破損する）。
+    fn resync(&mut self, track: &Track, new_sector: usize, s: f64, tick: u64) {
         self.last_sector = new_sector;
+        self.last_s = s;
         self.last_event_tick = tick;
         self.current.clear();
-        self.started = new_sector == self.sf_sector;
-    }
-
-    fn on_forward_progress(
-        &mut self,
-        exited_sector: usize,
-        entered_sector: usize,
-        tick: u64,
-    ) -> Option<LapTime> {
-        if self.odometer <= self.high_water {
-            // 既に到達済みの高水準点まで戻ってきただけ（振動）。二重加算しない。
-            return None;
-        }
-        self.high_water = self.odometer;
-        let ticks = tick.saturating_sub(self.last_event_tick);
-        self.last_event_tick = tick;
-
-        if entered_sector == self.sf_sector {
-            if !self.started {
-                // アウトラップ完了。ここから計時を始める（時間は破棄・ラップ扱いしない）。
-                self.started = true;
-                self.current.clear();
-                return None;
-            }
-            // S/F への前進到達 = ラップ確定。直前セクター（`exited_sector`）の
-            // 所要時間を最後に積んでから確定する。
-            self.current.push(SectorTime {
-                sector: exited_sector,
-                ticks,
-            });
-            self.laps_completed += 1;
-            let total: u64 = self.current.iter().map(|s| s.ticks).sum();
-            let lap = LapTime {
-                lap: self.laps_completed,
-                ticks: total,
-                sectors: std::mem::take(&mut self.current),
-            };
-            if self
-                .personal_best
-                .as_ref()
-                .is_none_or(|pb| lap.ticks < pb.ticks)
-            {
-                self.personal_best = Some(lap.clone());
-            }
-            self.last_lap = Some(lap.clone());
-            return Some(lap);
-        }
-
-        if self.started {
-            self.current.push(SectorTime {
-                sector: exited_sector,
-                ticks,
-            });
-        }
-        None
+        // 初期化と同じ規約: 着地点が S/F ちょうどのときだけアウトラップ不要
+        // （`rel >= 0.0` にしてはならない理由は `update` 初期化ブロックの
+        // コメント参照——テレポート着地点が線から先の半周のどこであっても
+        // 無条件で「到達済み」扱いすると、着地点次第で不当な短時間ラップ
+        // ／不当なファステストラップが生まれる）。
+        self.started = track.signed_delta_s(self.sf_s, s).abs() <= ON_LINE_EPS_M;
     }
 }

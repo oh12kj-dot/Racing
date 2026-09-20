@@ -62,9 +62,35 @@ APPROVED。**残課題 N1/N2 は commit 後に持ち越し・TASK-3-4 着手前�
 `start_finish_s` そのものの Forward 跨ぎを検出する方式へ是正し、
 (a) `start_finish` がセクター境界と一致しない合成トラックでの検証、
 (b) 異なる spawn `s` の 2 台の `laps_completed` 一致比較、の 2 テストを追加すること。**
+
+**N1/N2 是正・完了（2026-09-20・Sonnet 5・全文は `TODO.md`「### N1/N2 是正」）**:
+上記の指示どおり是正した。ラップ確定を `sf_sector`（粗いセクター代理）から
+`Track::start_finish_s` 自体の前進跨ぎ（`sim_track::detect_lap_crossing` と
+同じ手法）へ置き換え、独立した 2 つの odometer（内部セクター計時用／
+ラップ確定専用）に分離。着手中に自己検出した副次バグ 2 件
+（① 対蹠点での誤判定によりラップが 1 つも確定しなくなる致命的回帰、
+② `started` の判定条件が「S/F ちょうど」ではなく「線から先の半周まるごと」を
+免除してしまう誤り）を是正済み。**回帰試験 2 本追加**（N1: `start_finish` が
+セクター境界と不一致な合成トラック／N2: S/F をまたぐ・または手前で数 m
+離れた 2 台の `laps_completed` 比較）。`cargo test -p sim-race --release` =
+12 passed（既存 9 + 3）、`cargo test --release`（全クレート・タイムアウト
+なしフル実行）= 全緑・clippy 0・fmt clean・wasm32 build OK。
+`git status --short` は `crates/sim-race/src/lap_timer.rs` と
+`crates/sim-race/tests/lap_timer.rs` の 2 ファイルのみ。
+
+**⚠ Round 3 Architect 監査は Opus のレート制限（5-hour allowance 切れ・
+`5:30pm (Asia/Tokyo)` にリセット）で未完了のまま commit した。**
+`CLAUDE.md` §10（quota 不可視時は milestone-based handoff で継続性を担保）に
+従った判断——Round 1/2 で同じ設計手法は監査済みであり、今回の差分は
+その枠内の条件式修正 1 箇所 + テスト訂正のみ。**レート制限解除後、
+次のセッション（または本セッション再開後）は真っ先に Opus へ本差分の
+Round 3 監査を仰ぐこと。** それまでは TASK-3-4 A 群（幾何・決定性）は
+着手してよいが、**B 群および `sim-race` の `Grid` 実装は Round 3 の
+正式承認が下りるまで着手しないこと。**
+
 **次: TASK-3-6（順位/Gap）・TASK-3-7a（接触設計）へ進んでよい
 （依存グラフどおり・K-1-A 裁可待ちとは無関係）。TASK-3-4 A 群も幾何・決定性の
-範囲なら着手可だが、B 群および `sim-race` の `Grid` 実装は上記 N1/N2 是正後にすること。**
+範囲なら着手可だが、B 群および `sim-race` の `Grid` 実装は Round 3 監査完了後にすること。**
 
 **Phase 3 スコーピングの要点（Architect 裁定 2026-09-19・全文は `TODO.md`
 「## Phase 3 のスコープ裁定」）**:

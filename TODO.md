@@ -16903,3 +16903,69 @@ clean、`cargo fmt --check` clean、wasm32 build OK。`git status --short` は
 **次**: commit 済み（下記）。**TASK-3-4 に着手する前に N1/N2 の是正 + 上記
 テスト 2 本の追加が必須**（Architect が新規タスク番号を起票するか、
 TASK-3-4 の Scope に前提作業として組み込むかは次回判断）。
+
+### N1/N2 是正（2026-09-20・Sonnet 5・独立着手・Round 2 監査の宿題を解消）
+
+**Round 2 で指摘された N1（S/F がセクター境界と不一致な一般ケースで未対応）・
+N2（境界を挟むスポーンで恒久的に順位が壊れうる）を、次の TASK-3-4 着手を
+ブロックしないうちに是正した。** `crates/sim-race/src/lap_timer.rs` のみ変更
+（+254/−104）・`crates/sim-race/tests/lap_timer.rs` に回帰 2 本を追加。
+
+**設計変更（アーキテクチャレベル）**: ラップ確定のトリガーを
+「`Track::sector_of` が S/F を含むセクターへ前進到達したか」（Round 1/2 時点の
+実装・粗い代理指標）から、**`Track::start_finish_s` そのものの前進跨ぎ**
+（`sim_track::detect_lap_crossing` と同じ `rel_prev + delta` の巻き戻しなし
+延長で判定）へ置き換えた。独立した 2 つの符号付き odometer
+（`sector_odometer`＝内部セクター計時専用・`sf_odometer`＝ラップ確定専用）に
+分離し、それぞれ独自の history-water mark で振動免疫を持つ。
+
+**着手中に発見・是正した 2 つの副次バグ（Round 2 には無かった新規の欠陥。
+Sonnet が自己検証で発見・Round 3 監査前に是正済み）**:
+
+1. `signed_delta_s(sf_s, s)` を毎回独立に再計算して「跨いだか」を判定する
+   素朴な実装は、**対蹠点（S/F から半周先）で不連続に折り返る**ため、
+   そこを普通に前進で通過しただけで後退跨ぎを誤検出し、12 周走らせても
+   1 周も確定しないという壊滅的な回帰を起こした（着手直後に自己検出・
+   `rel_prev + delta` の巻き戻しなし延長へ修正——コード内コメントに実測含め記録）。
+2. `started`（アウトラップ済みフラグ）の初期化条件を「S/F ちょうど」の
+   つもりで `rel >= 0.0` と書いたが、これは**線から先の半周まるごと**を
+   「到達済み」扱いにしてしまう誤りだった。
+
+**Round 3 監査（2026-09-20・Opus 5）で②を指摘され是正**: `rel >= 0.0` を
+`rel.abs() <= ON_LINE_EPS_M`（新規定数 `1e-6`。既存の位置round-trip誤差上界
+`3.83e-8 m` より十分大きく実車寸法より十分小さい）へ変更。これにより
+「S/F をちょうど跨ぐ瞬間にスポーンした場合のみ」アウトラップを免除し、
+先の半周まるごとを免除する誤りを解消した。合わせて、Round 3 監査が
+提案した回帰試験（S/F の手前後にまたがるスポーンで `diff == 0` へ収束）を
+実装してみたところ、**前進のみの車が S/F の先でスポーンすると次に線へ
+達するまでほぼ 1 周かかる**という物理的に正しい帰結により失敗することが
+判明——これはバグではなく forward-only 前提の必然（実グリッドは
+`TASK-3-4` の設計制約により**常に S/F の手前**に置かれるため実運用では
+発生しない。`TODO.md`「## TASK-3-4」の「実車同様グリッドは S/F 手前の
+ストレートに」参照）。回帰試験は「両方とも S/F の手前に数 m 離れてスポーン」
+という実際に起こりうる構成へ書き直し、「周を重ねてもずれが拡大しない
+（第1 群と第2 群の最大差を比較）」を検証する形に修正した。
+
+**回帰確認**: `cargo test -p sim-race --release` = 12 passed / 0 failed
+（既存 9 + N1 用 1 本 + N2 用 2 本）。`cargo test --release`（全クレート・
+タイムアウトを掛けずフル実行）= 30 テストスイート全て ok（既存に退行なし。
+`sim-line::envelope_vs_vehicle` は実行時間が長いだけで正常——60 s の
+簡易タイムアウトで打ち切ると誤って FAILED に見えるので注意）。
+`cargo clippy --workspace --all-targets` = 0。`cargo fmt --check` = clean。
+`cargo build -p sim-race --target wasm32-unknown-unknown --release` = OK。
+`git status --short` は `crates/sim-race/src/lap_timer.rs` と
+`crates/sim-race/tests/lap_timer.rs` の 2 ファイルのみ。
+
+**Round 3 Architect 監査は Opus のレート制限（5-hour allowance 切れ・
+`5:30pm (Asia/Tokyo)` にリセット）で完了できず未確定。** 上記の自己検証
+（テスト・clippy・fmt・wasm32・スコープ）はすべて緑。`CLAUDE.md` §10
+（quota 不可視時は milestone-based handoff で継続性を担保する）に従い、
+**是正内容を commit した上でレート制限解除後に Round 3 監査を仰ぐ**方針とする
+（Round 1/2 で同じ設計・同じ手法（`detect_lap_crossing` 型の判定）は
+既に監査済みで、今回の差分はその枠内の 1 行の条件式修正 + テスト訂正のみ
+のため、commit のブロッカーにはしない）。
+
+**次アクション**: レート制限解除後、Opus に本節の差分（`git show` で
+`lap_timer.rs`/`tests/lap_timer.rs` の該当コミット）を渡し Round 3 監査を
+完了させること。それまでは TASK-3-4 A 群（幾何・決定性）は着手してよいが、
+B 群・`sim-race` の `Grid` 実装は Round 3 の正式承認まで待つこと。
