@@ -16508,3 +16508,63 @@ TASK-3-7a (接触設計) ──[人間承認]──> TASK-3-7b ─────�
 
 TASK-3-2: CANCELLED / K-13・K-14・K-1-A(条件付き): Phase 4 の前提条件候補
 ```
+
+---
+
+### TASK-3-1f 完了報告（2026-09-20・Sonnet 5）
+
+**契約どおり `crates/**/src/**` は無変更（純加算のみ・+673/−0）。事前登録した
+述語は無い（記述的診断）。数値と表のみを報告し、機構の命名・採否・設計判断は
+していない。** 生データ・全表は `docs/phase-3-grid-spawn.md`「# TASK-3-1f」に
+全文。実行: `cargo test --release -p sim-core --test world_ai -- --ignored
+--nocapture t_core_ai_diag_grid_breach_stats`（Part 1）/
+`t_core_ai_diag_breach_trace`（Part 2）。
+
+**`ctrl_consts` 突き合わせ**: `controller.rs:23-139` と 1 行ずつ確認し、
+定数値・式ともに完全一致（不一致なし）。
+
+**Part 1（286 FAIL セル・TASK-3-1c と同数で再現性確認）**:
+
+1. `first_breach_s` は `spawn_s` に強く追随する（絶対位置が一貫してスライド）。
+2. `d_breach = signed_delta_s(spawn_s, first_breach_s)` は全体で
+   **mean=46.6 m・sd=14.5 m**（判別表の閾値 15 m をわずかに下回る）。
+   **判別表の適用結果: 「発進後の過渡に固定（オーバーシュート／非収束仮説）」
+   に該当する。TASK-3-1d が報告した「`s≈4058〜4067` への集中」は
+   `spawn_s=4020` の 1 セルからの一般化であり、他の spawn_s では
+   成立しないことが確認された（Architect の懸念どおり）。**
+3. `merge<breach` が 286 セル中 199 件（69.6%）と支配的。
+   **大半のセルは一度基準線へ収束したあとで再び発散している。**
+4. TASK-3-1d の 4-spawn_s 部分集合（91 セル）でもほぼ同じ比率
+   （`merge<breach`=68.1%・`breach<merge`=29.7%・`merge=N/A`=2.2%）。
+
+**Part 2（6 セルの全 tick トレース・打ち切りなし）**:
+
+- **spun 4 セル（A1/A2/A3/B1）は符号反転が 0〜3 回と極端に少なく**、
+  `e`（横誤差）はほぼ単調に発散する。`delta_pp` の平均値が 0.23〜0.29
+  （`max_steer_angle` に対し相当大きい）で持続的に高く、`delta_target` への
+  寄与率（contrib）は常に支配的な正の符号（0.76〜1.22）。
+- **clean 2 セル（control_A2/A3）は符号反転が 10〜14 回と多く**、`delta_pp`
+  の平均値は 0.027〜0.029 と一桁小さい。`delta_pp` の contrib 自体は
+  1.41〜2.00 と大きいが、`d_hd`（−0.82〜+0.01）や `d_cs`（−0.04〜−0.69）が
+  相殺方向に働き、振動しながら釣り合っている。
+- spun セルでは `d_hd` の contrib が A2/A3/B1 で負（−0.17〜−0.36）——
+  `delta_pp` と逆方向には働くが**相殺しきれず `e` が単調に発散している。**
+
+**結論（Sonnet の判断ではなく事実の要約）**: 破綻は「振動して収束できない」
+のではなく「一度収束したあとで、何らかの理由により単調に発散し始める」
+という描像であり、Architect の作業仮説（振動＝交差はするが収束しない）とは
+部分的に異なる。破綻位置はトラック上の特定区間ではなく、発進からの経過
+（約 40〜50 m）にほぼ固定されている。
+
+**回帰確認**: `cargo test --release`（`sim-core` パッケージ）=
+18 passed/0 failed/39 ignored（新規診断 2 本ちょうど）。`clippy --all-targets`
+= 0。`fmt --check` = clean。`git diff --stat` = `crates/sim-core/tests/world_ai.rs`
+の 1 ファイルのみ（+673/−0）・`crates/**/src/**` 差分ゼロ。
+`t_core_ai_diag_grid_breach_stats` の壁時計時間 = 182.04 s。
+`t_core_ai_diag_breach_trace` の壁時計時間 = 10.38 s。
+
+**次アクション（Architect 裁定が必要・「調査打ち切り規則」の適用場面）**:
+`TODO.md`「### TASK-3-1d Architect 裁定」項目 6 に従い、(i) 上記の事実
+（`delta_pp` 持続的優勢・単調発散・約 40〜50 m で発症・一度は収束済み）から
+機構を名指しし単一変更点を特定できるか、(ii) できない場合は調査を打ち切り
+人間へ設計判断をエスカレートするかを Architect が判断する。

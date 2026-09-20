@@ -1689,6 +1689,679 @@ fn t_core_ai_diag_merge_feasibility() {
 }
 
 // =============================================================================================
+// TASK-3-1f 診断 — K-1-A 破綻機構の直接観測（**最終診断**・診断のみ・`crates/**/src` 凍結）
+//
+// TASK-3-1d の判定は Architect 裁定（`TODO.md`「### TASK-3-1d Architect 裁定」）により
+// VOID とされた——「合流完了 = `|e|<0.25 m` に初到達」という窓の打ち切り条件が
+// 収束ではなく交差を検出しており、TASK-3-1c の失敗 91 件中 81 件（89%）がこの窓の
+// 外で起きていた。本節は仮説駆動の述語評価をやめ、破綻過程を打ち切りなしで直接
+// 記述する。**事前登録した述語は無い（記述的診断）。Sonnet は機構の命名・採否・
+// 設計判断をしない。**
+// =============================================================================================
+
+/// TASK-3-1f Part 1 — 破綻位置はトラック固定か、発進からの経過に固定か。
+/// 既存の `collect_straight_spawn_transient` / `summarize_grid_spawn_transient`
+/// （TASK-3-1c が使ったものと同一）を条件を変えずに再利用し、集計だけを追加する。
+#[test]
+#[ignore = "TASK-3-1f Part 1 診断専用。既存データの集計のみ（事前登録した述語は無い）。"]
+fn t_core_ai_diag_grid_breach_stats() {
+    let line_world = world_with_line();
+    let trajectory = line_world.racing_line().unwrap().trajectory();
+    let corridor = line_world.racing_line().unwrap().corridor();
+    let envelope = sim_line::PerformanceEnvelope::from_params(&params());
+    let track = line_world.track();
+
+    let seed = 1;
+    let until_dist = 1200.0;
+    let t_step = 0.25;
+    // TASK-3-1c と同一の 12 点。
+    let spawn_ss: [f64; 12] = [
+        4020.0, 4030.0, 4040.0, 4050.0, 4060.0, 4070.0, 4080.0, 4090.0, 4100.0, 4110.0, 4120.0,
+        4130.0,
+    ];
+    // TASK-3-1d が使った 4 点の部分集合（項目 4 で使う）。
+    let subset_ss: [f64; 4] = [4020.0, 4060.0, 4100.0, 4130.0];
+
+    #[derive(Clone, Copy)]
+    struct Cell {
+        spawn_s: f64,
+        spun: bool,
+        first_breach_s: Option<f64>,
+        merge_s: Option<f64>,
+    }
+
+    let mut cells: Vec<Cell> = Vec::new();
+    for &spawn_s in &spawn_ss {
+        let sw = track.wrap_s(spawn_s);
+        let (wr, wl) = corridor.white_bounds(sw);
+        let mut t = wr;
+        while t <= wl + 1e-9 {
+            let rows = collect_straight_spawn_transient(seed, spawn_s, t, until_dist);
+            let summary = summarize_grid_spawn_transient(
+                "stats", &rows, trajectory, corridor, &envelope, track,
+            );
+            cells.push(Cell {
+                spawn_s,
+                spun: summary.max_abs_sideslip > SPIN_BETA_RAD,
+                first_breach_s: summary.first_breach_s,
+                merge_s: summary.merge_s,
+            });
+            t += t_step;
+        }
+    }
+
+    let failed: Vec<Cell> = cells.iter().filter(|c| c.spun).copied().collect();
+    println!(
+        "# TASK-3-1f Part 1: {} FAIL cells out of {} total",
+        failed.len(),
+        cells.len()
+    );
+
+    // --- 1. first_breach_s のヒストグラム（10 m ビン・spawn_s 別）。
+    println!("\n## 1. Histogram: first_breach_s (10 m bins), by spawn_s");
+    for &spawn_s in &spawn_ss {
+        let bs: Vec<f64> = failed
+            .iter()
+            .filter(|c| c.spawn_s == spawn_s)
+            .filter_map(|c| c.first_breach_s)
+            .collect();
+        if bs.is_empty() {
+            continue;
+        }
+        let mut bins: std::collections::BTreeMap<i64, usize> = std::collections::BTreeMap::new();
+        for b in &bs {
+            *bins.entry((b / 10.0).floor() as i64).or_insert(0) += 1;
+        }
+        println!("spawn_s={spawn_s:.1} (n={}):", bs.len());
+        for (bin, count) in bins {
+            let lo = bin as f64 * 10.0;
+            println!("  s in [{lo:.0},{:.0}) : {count}", lo + 10.0);
+        }
+    }
+
+    // --- 2. d_breach = signed_delta_s(spawn_s, first_breach_s) のヒストグラム
+    //        （5 m ビン・全セルと spawn_s 別）。絶対 s 比較はしない。
+    println!("\n## 2. d_breach = signed_delta_s(spawn_s, first_breach_s), by spawn_s");
+    let mut all_d: Vec<f64> = Vec::new();
+    for &spawn_s in &spawn_ss {
+        let ds: Vec<f64> = failed
+            .iter()
+            .filter(|c| c.spawn_s == spawn_s)
+            .filter_map(|c| c.first_breach_s.map(|b| track.signed_delta_s(spawn_s, b)))
+            .collect();
+        if ds.is_empty() {
+            continue;
+        }
+        all_d.extend(ds.iter().copied());
+        let mean = ds.iter().sum::<f64>() / ds.len() as f64;
+        let var = ds.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / ds.len() as f64;
+        let lo = ds.iter().copied().fold(f64::INFINITY, f64::min);
+        let hi = ds.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        println!(
+            "spawn_s={spawn_s:.1}: n={} mean={:.1} sd={:.1} min={:.1} max={:.1}",
+            ds.len(),
+            mean,
+            var.sqrt(),
+            lo,
+            hi
+        );
+    }
+    if !all_d.is_empty() {
+        let mean = all_d.iter().sum::<f64>() / all_d.len() as f64;
+        let var = all_d.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / all_d.len() as f64;
+        println!(
+            "overall: n={} mean={:.1} sd={:.1} min={:.1} max={:.1}",
+            all_d.len(),
+            mean,
+            var.sqrt(),
+            all_d.iter().copied().fold(f64::INFINITY, f64::min),
+            all_d.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+        );
+    }
+
+    // --- 3. merge_s と first_breach_s の前後関係（全 FAIL セル）。
+    let mut merge_before = 0usize;
+    let mut breach_before = 0usize;
+    let mut merge_na = 0usize;
+    for c in &failed {
+        match (c.merge_s, c.first_breach_s) {
+            (Some(m), Some(b)) => {
+                if m < b {
+                    merge_before += 1;
+                } else {
+                    breach_before += 1;
+                }
+            }
+            (None, Some(_)) => merge_na += 1,
+            _ => {}
+        }
+    }
+    println!(
+        "\n## 3. Classification (all {} FAIL cells): merge<breach={merge_before} \
+         breach<merge={breach_before} merge=N/A={merge_na}",
+        failed.len(),
+    );
+
+    // --- 4. 項目 3 を TASK-3-1d が使った 4 点の部分集合に限定して再掲。
+    let failed_subset: Vec<Cell> = failed
+        .iter()
+        .filter(|c| subset_ss.contains(&c.spawn_s))
+        .copied()
+        .collect();
+    let mut m2 = 0usize;
+    let mut b2 = 0usize;
+    let mut na2 = 0usize;
+    for c in &failed_subset {
+        match (c.merge_s, c.first_breach_s) {
+            (Some(m), Some(b)) => {
+                if m < b {
+                    m2 += 1;
+                } else {
+                    b2 += 1;
+                }
+            }
+            (None, Some(_)) => na2 += 1,
+            _ => {}
+        }
+    }
+    println!(
+        "## 4. Classification restricted to TASK-3-1d's 4-spawn_s subset (n={}): \
+         merge<breach={m2} breach<merge={b2} merge=N/A={na2}",
+        failed_subset.len(),
+    );
+}
+
+/// TASK-3-1f Part 2 用の 1 tick 分の生記録（打ち切りなし）。
+struct BreachTraceRow {
+    tick: u64,
+    s: f64,
+    d_from_spawn: f64,
+    v: f64,
+    e: f64,
+    he: f64,
+    beta: f64,
+    yaw_rate: f64,
+    r_err: f64,
+    kappa_traj: f64,
+    kappa_stab: f64,
+    l_a: f64,
+    aim_s: f64,
+    alpha: f64,
+    chord: f64,
+    kappa_cmd: f64,
+    a_lat_cmd: f64,
+    a_lat_avail: f64,
+    r_ratio: f64,
+    delta_pp: f64,
+    delta_ff: f64,
+    delta_cs: f64,
+    delta_hd: f64,
+    gain_scale: f64,
+    gain_clamped: bool,
+    delta_target: f64,
+    steer_raw: f64,
+    steer_out: f64,
+    rate_limit_active: bool,
+    throttle: f64,
+    brake: f64,
+    gear: i8,
+    grip_usage: [f64; 4],
+    outside: f64,
+}
+
+/// spawn から `|β|>SPIN_BETA_RAD` に達するまで、または走行距離 `until_dist` まで
+/// **打ち切りなし**で全 tick を記録する。`delta_pp` は TASK-3-1d が作った複製
+/// （`controller.rs:249-273` の逐語複製）と同じ式を使う。`delta_ff`/`delta_cs`/
+/// `delta_hd`/`gain_scale` は `ctrl_consts`（`controller.rs:23-139` と 1 行ずつ
+/// 突き合わせ済み・定数値・式ともに完全一致を確認済み）を使う。
+fn run_breach_trace(
+    seed: u64,
+    spawn_s: f64,
+    spawn_t: f64,
+    until_dist: f64,
+    envelope: &sim_line::PerformanceEnvelope,
+) -> Vec<BreachTraceRow> {
+    let p = params();
+    let wheelbase = p.dimensions.wheelbase;
+    let max_steer = p.steering.max_steer_angle;
+
+    let mut world = world_with_line();
+    let rng = sim_core::rng::driver_rng(&Rng::from_seed(seed), VehicleId(0));
+    world
+        .spawn_with_driver(params(), spawn_s, spawn_t, clean_reference_driver(), rng)
+        .unwrap();
+
+    let mut ring: std::collections::VecDeque<Truth> = std::collections::VecDeque::new();
+    let mut rows = Vec::new();
+    let mut prev_s = spawn_s;
+    let mut traveled = 0.0_f64;
+    let mut prev_steer_raw = 0.0_f64;
+    let max_ticks = 20_000u64;
+    for _ in 0..max_ticks {
+        world.step_sim_tick();
+        let truth = reconstruct_truth(&world);
+        ring.push_back(truth);
+        if ring.len() > STAB_DELAY_TICKS + 2 {
+            ring.pop_front();
+        }
+        let stab = *ring
+            .get(ring.len().saturating_sub(1 + STAB_DELAY_TICKS))
+            .unwrap_or_else(|| ring.front().unwrap());
+
+        let e_entry = &world.vehicles()[0];
+        let s = e_entry.coord.s;
+        let t_actual = e_entry.coord.t;
+        let speed = e_entry.vehicle.state().forward_speed();
+        let track = world.track();
+        traveled += track.signed_delta_s(prev_s, s);
+        prev_s = s;
+
+        let d = world.driver(VehicleId(0)).unwrap();
+        let per = d.perceived();
+        let plan = d.plan();
+        let corn = d.model().cornering_skill;
+        let precision = d.model().precision();
+        let traj = world.racing_line().unwrap().trajectory();
+
+        // --- delta_pp（controller.rs:249-273 の逐語複製。TASK-3-1d と同一）。
+        let he = per.heading_error;
+        let aim_s = track.wrap_s(plan.aim_s);
+        let veh_frame = track.frame_at(per.s);
+        let veh_pos = veh_frame.position + veh_frame.lateral * per.t;
+        let track_tan_yaw = (-veh_frame.tangent.z).atan2(veh_frame.tangent.x);
+        let traj_heading = traj.heading_offset_at(per.s);
+        let veh_yaw = track_tan_yaw + traj_heading + he;
+        let forward_v = sim_math::Vec3::new(veh_yaw.cos(), 0.0, -veh_yaw.sin());
+        let left_v = sim_math::Vec3::new(-veh_yaw.sin(), 0.0, -veh_yaw.cos());
+        let aim_world = traj.world_at(aim_s, track);
+        let diff = aim_world - veh_pos;
+        let x_v = diff.dot(forward_v);
+        let y_v = diff.dot(left_v);
+        let alpha = y_v.atan2(x_v.max(1e-3));
+        let chord = (x_v * x_v + y_v * y_v).sqrt().max(1e-3);
+        let kappa_cmd = 2.0 * alpha.sin() / chord;
+        let delta_pp = (2.0 * wheelbase * alpha.sin()).atan2(chord);
+
+        // --- delta_ff（controller.rs:288-294）。
+        let kappa_traj = traj.curvature_at(per.s);
+        let a_lat_demand = per.speed * per.speed * kappa_traj;
+        let delta_ff = sim_math::clamp(
+            ctrl_consts::K_UNDERSTEER * a_lat_demand,
+            -max_steer,
+            max_steer,
+        );
+
+        // --- desired yaw rate / r_err（controller.rs:304-308）。
+        let kappa_stab = traj.curvature_at(stab.s);
+        let desired_yaw_rate = stab.speed * kappa_stab;
+        let r_err = stab.yaw_rate - desired_yaw_rate;
+
+        // --- delta_cs（controller.rs:310-325）。
+        let beta = stab.sideslip;
+        let beta_lim = ctrl_consts::BETA_LIMIT_RAD * sim_math::lerp(0.8, 1.2, corn);
+        let beta_lead = beta + ctrl_consts::COUNTERSTEER_LEAD_TAU * r_err;
+        let cs_gate = sim_math::smoothstep(
+            beta_lim - ctrl_consts::BETA_BLEND_RAD,
+            beta_lim + ctrl_consts::BETA_BLEND_RAD,
+            beta_lead.abs(),
+        );
+        let delta_cs =
+            -ctrl_consts::K_COUNTERSTEER * cs_gate * (beta_lead - beta_lead.signum() * beta_lim);
+
+        // --- delta_hd（controller.rs:331-337）。
+        let gain_scale = ctrl_consts::loop_gain_scale(stab.speed, wheelbase);
+        let gain_clamped = gain_scale >= ctrl_consts::GAIN_SCHED_SCALE_MAX - 1e-9
+            || gain_scale <= ctrl_consts::GAIN_SCHED_SCALE_MIN + 1e-9;
+        let delta_hd = -ctrl_consts::K_HEADING * gain_scale * stab.heading_error
+            - ctrl_consts::K_YAW_DAMP * gain_scale * r_err;
+
+        // --- 合成（controller.rs:339-341。`clean_reference_driver` は
+        //     `error_rate=0.0` なので `mistake_steer_bias` は恒常的に 0）。
+        let delta_target = delta_pp + delta_ff + delta_cs + delta_hd;
+        // `consistency=1.0` なので `steer_noise` は恒常的に 0（controller.rs:344-347）。
+        let steer_raw = sim_math::clamp(-delta_target / max_steer, -1.0, 1.0);
+        let max_steer_rate = sim_math::lerp(2.5, 6.0, precision);
+        let rate_limit_active = (steer_raw - prev_steer_raw).abs() > max_steer_rate * SIM_DT;
+        prev_steer_raw = steer_raw;
+
+        let inp = d.last_input();
+        let a_lat_cmd = per.speed * per.speed * kappa_cmd;
+        let a_lat_avail = envelope.max_lat_accel(speed, 0.0, 1.0, kappa_cmd.signum());
+        let r_ratio = a_lat_cmd.abs() / (0.95 * a_lat_avail);
+
+        let st = e_entry.vehicle.state();
+        let grip_usage = [
+            st.wheels[0].grip_usage,
+            st.wheels[1].grip_usage,
+            st.wheels[2].grip_usage,
+            st.wheels[3].grip_usage,
+        ];
+        let (t_right, t_left) = world.racing_line().unwrap().corridor().limit_bounds(s);
+        let outside = (t_right - t_actual).max(t_actual - t_left).max(0.0);
+
+        rows.push(BreachTraceRow {
+            tick: world.sim_tick(),
+            s,
+            d_from_spawn: traveled,
+            v: speed,
+            e: per.t - traj.t_at(per.s),
+            he,
+            beta: truth.sideslip,
+            yaw_rate: truth.yaw_rate,
+            r_err,
+            kappa_traj,
+            kappa_stab,
+            l_a: plan.lookahead_m,
+            aim_s,
+            alpha,
+            chord,
+            kappa_cmd,
+            a_lat_cmd,
+            a_lat_avail,
+            r_ratio,
+            delta_pp,
+            delta_ff,
+            delta_cs,
+            delta_hd,
+            gain_scale,
+            gain_clamped,
+            delta_target,
+            steer_raw,
+            steer_out: inp.steer,
+            rate_limit_active,
+            throttle: inp.throttle,
+            brake: inp.brake,
+            gear: st.gear,
+            grip_usage,
+            outside,
+        });
+
+        if truth.sideslip.abs() > SPIN_BETA_RAD || traveled >= until_dist {
+            break;
+        }
+    }
+    rows
+}
+
+/// 指定 `spawn_s` で `t` を `from` から `step` 刻みに動かし、`max_steps` 以内で
+/// 最初に見つかった spun（`true`）/ clean（`false`）セルの `t` を返す。
+/// TASK-3-1f Part 2 の代表セル選定にのみ使う（本番判定には使わない）。
+#[allow(clippy::too_many_arguments)]
+fn find_cell_with_spun(
+    seed: u64,
+    spawn_s: f64,
+    from: f64,
+    step: f64,
+    max_steps: usize,
+    want_spun: bool,
+    until_dist: f64,
+    trajectory: &sim_line::Trajectory,
+    corridor: &sim_line::Corridor,
+    envelope: &sim_line::PerformanceEnvelope,
+    track: &Track,
+) -> Option<f64> {
+    let mut t = from;
+    for _ in 0..max_steps {
+        let rows = collect_straight_spawn_transient(seed, spawn_s, t, until_dist);
+        let summary =
+            summarize_grid_spawn_transient("sel", &rows, trajectory, corridor, envelope, track);
+        let spun = summary.max_abs_sideslip > SPIN_BETA_RAD;
+        if spun == want_spun {
+            return Some(t);
+        }
+        t += step;
+    }
+    None
+}
+
+/// TASK-3-1f Part 2 — 破綻セルの全 tick トレース（本タスクの主目的・打ち切りなし）。
+/// **事前登録した述語は無い。Sonnet は (a)〜(d) の数値を出すだけで、機構の命名・
+/// 採否・設計判断はしない。**
+#[test]
+#[ignore = "TASK-3-1f Part 2 診断専用。記述的診断（事前登録した述語は無い）。"]
+fn t_core_ai_diag_breach_trace() {
+    let line_world = world_with_line();
+    let trajectory = line_world.racing_line().unwrap().trajectory();
+    let corridor = line_world.racing_line().unwrap().corridor();
+    let envelope = sim_line::PerformanceEnvelope::from_params(&params());
+    let track = line_world.track();
+
+    let seed = 1;
+    let until_dist = 1200.0;
+
+    println!(
+        "# ctrl_consts cross-check: controller.rs:23-139 と 1 行ずつ突き合わせ済み \
+         （BETA_LIMIT_RAD/K_COUNTERSTEER/BETA_BLEND_RAD/COUNTERSTEER_LEAD_TAU/K_HEADING/ \
+         K_YAW_DAMP/K_UNDERSTEER/GAIN_SCHED_*/loop_gain_scale の定数値・式ともに完全一致。\
+         不一致なし。）"
+    );
+
+    // --- 代表セルの選定。
+    // A1（契約が必須指定）。
+    let a1 = (4020.0_f64, -6.33_f64);
+    // A2/A3: 他の 2 spawn_s で、white_bounds の両端から探索した最初の spun セル。
+    let (wr2, wl2) = corridor.white_bounds(track.wrap_s(4060.0));
+    let a2_t = find_cell_with_spun(
+        seed, 4060.0, wr2, 0.25, 40, true, until_dist, trajectory, corridor, &envelope, track,
+    )
+    .expect("TASK-3-1f Part 2: expected a spun cell near white_bounds edge at spawn_s=4060");
+    let (wr3, wl3) = corridor.white_bounds(track.wrap_s(4100.0));
+    let a3_t = find_cell_with_spun(
+        seed, 4100.0, wl3, -0.25, 40, true, until_dist, trajectory, corridor, &envelope, track,
+    )
+    .expect("TASK-3-1f Part 2: expected a spun cell near white_bounds edge at spawn_s=4100");
+    let a2 = (4060.0, a2_t);
+    let a3 = (4100.0, a3_t);
+
+    // B group: TASK-3-1d が「3-1c spun × 3-1d spun」と分類した既知セル。
+    let b1 = (4130.0_f64, 4.47_f64);
+
+    // 対照: A2/A3 それぞれについて、クリーン帯側（中心寄り）への最も近い clean セル。
+    let control_a2_t = find_cell_with_spun(
+        seed,
+        4060.0,
+        a2_t + a2_t.signum() * -0.25,
+        a2_t.signum() * -0.25,
+        40,
+        false,
+        until_dist,
+        trajectory,
+        corridor,
+        &envelope,
+        track,
+    )
+    .expect("TASK-3-1f Part 2: expected a clean neighbour for A2");
+    let control_a3_t = find_cell_with_spun(
+        seed,
+        4100.0,
+        a3_t + a3_t.signum() * -0.25,
+        a3_t.signum() * -0.25,
+        40,
+        false,
+        until_dist,
+        trajectory,
+        corridor,
+        &envelope,
+        track,
+    )
+    .expect("TASK-3-1f Part 2: expected a clean neighbour for A3");
+    let control_a2 = (4060.0, control_a2_t);
+    let control_a3 = (4100.0, control_a3_t);
+
+    println!(
+        "\n# Selected cells: A1={a1:?} (mandatory) A2={a2:?} A3={a3:?} B1={b1:?} \
+         control_A2={control_a2:?} control_A3={control_a3:?}"
+    );
+    let _ = (wl2, wr3);
+
+    let cases: [(&str, f64, f64); 6] = [
+        ("A1", a1.0, a1.1),
+        ("A2", a2.0, a2.1),
+        ("A3", a3.0, a3.1),
+        ("B1", b1.0, b1.1),
+        ("control_A2", control_a2.0, control_a2.1),
+        ("control_A3", control_a3.0, control_a3.1),
+    ];
+
+    for (label, spawn_s, spawn_t) in cases {
+        let rows = run_breach_trace(seed, spawn_s, spawn_t, until_dist, &envelope);
+        let last = rows.last().unwrap();
+        let spun = last.beta.abs() > SPIN_BETA_RAD;
+        println!(
+            "\n## {label}: spawn_s={spawn_s:.2} spawn_t={spawn_t:+.2} ticks={} \
+             final_d={:.1} spun={spun} final|beta|={:.4}",
+            rows.len(),
+            last.d_from_spawn,
+            last.beta.abs(),
+        );
+
+        // (a) 全 tick の表（契約が要求する全列）。
+        println!(
+            "{:>5} {:>7} {:>7} {:>6} {:>7} {:>7} {:>7} {:>7} {:>7} {:>7} {:>7} {:>6} {:>7} \
+             {:>7} {:>7} {:>7} {:>8} {:>8} {:>8} {:>7} {:>8} {:>7} {:>7} {:>7} {:>6} {:>4} \
+             {:>7} {:>7} {:>7} {:>4} {:>4} {:>6} {:>6} {:>7}",
+            "tick",
+            "s",
+            "d",
+            "v",
+            "e",
+            "he",
+            "beta",
+            "yaw",
+            "r_err",
+            "ktj",
+            "kstb",
+            "L_a",
+            "aim_s",
+            "alpha",
+            "chord",
+            "kcmd",
+            "alat_c",
+            "alat_a",
+            "R",
+            "d_pp",
+            "d_ff",
+            "d_cs",
+            "d_hd",
+            "gain",
+            "gcl",
+            "gear",
+            "d_tgt",
+            "s_raw",
+            "s_out",
+            "rla",
+            "thr",
+            "brk",
+            "grip0",
+            "out"
+        );
+        for r in &rows {
+            println!(
+                "{:>5} {:>7.1} {:>7.1} {:>6.1} {:>7.3} {:>7.4} {:>7.4} {:>7.3} {:>7.4} {:>7.4} \
+                 {:>7.4} {:>6.2} {:>7.1} {:>7.4} {:>7.3} {:>7.4} {:>8.3} {:>8.3} {:>8.3} {:>7.4} \
+                 {:>8.4} {:>7.4} {:>7.4} {:>7.3} {:>6} {:>4} {:>7.4} {:>7.3} {:>7.3} {:>4} \
+                 {:>4.2} {:>6.2} {:>6.3} {:>7.3}",
+                r.tick,
+                r.s,
+                r.d_from_spawn,
+                r.v,
+                r.e,
+                r.he,
+                r.beta,
+                r.yaw_rate,
+                r.r_err,
+                r.kappa_traj,
+                r.kappa_stab,
+                r.l_a,
+                r.aim_s,
+                r.alpha,
+                r.chord,
+                r.kappa_cmd,
+                r.a_lat_cmd,
+                r.a_lat_avail,
+                r.r_ratio,
+                r.delta_pp,
+                r.delta_ff,
+                r.delta_cs,
+                r.delta_hd,
+                r.gain_scale,
+                r.gain_clamped,
+                r.gear,
+                r.delta_target,
+                r.steer_raw,
+                r.steer_out,
+                r.rate_limit_active,
+                r.throttle,
+                r.brake,
+                r.grip_usage[0],
+                r.outside,
+            );
+        }
+
+        // (b) 破綻 2 秒前から破綻までの拡大表（既に (a) が全 tick を出しているので、
+        //     ここでは該当区間の tick 範囲だけを明示する）。
+        let window_ticks = (2.0 / SIM_DT).round() as usize;
+        let start = rows.len().saturating_sub(window_ticks);
+        println!(
+            "# (b) last {window_ticks} ticks (approx. 2 s before end) = rows[{start}..{}] above",
+            rows.len()
+        );
+
+        // (c) 各 delta_* 項の寄与の要約。
+        let n = rows.len() as f64;
+        let mean_abs =
+            |f: fn(&BreachTraceRow) -> f64| rows.iter().map(f).map(f64::abs).sum::<f64>() / n;
+        let max_abs = |f: fn(&BreachTraceRow) -> f64| {
+            rows.iter().map(f).map(f64::abs).fold(0.0_f64, f64::max)
+        };
+        let contrib = |f: fn(&BreachTraceRow) -> f64| {
+            rows.iter()
+                .map(|r| {
+                    if r.delta_target.abs() > 1e-6 {
+                        f(r) / r.delta_target
+                    } else {
+                        0.0
+                    }
+                })
+                .sum::<f64>()
+                / n
+        };
+        println!(
+            "# (c) |term| mean/max, mean signed contribution to delta_target:\n\
+             #   d_pp: mean={:.4} max={:.4} contrib={:.3}\n\
+             #   d_ff: mean={:.4} max={:.4} contrib={:.3}\n\
+             #   d_cs: mean={:.4} max={:.4} contrib={:.3}\n\
+             #   d_hd: mean={:.4} max={:.4} contrib={:.3}",
+            mean_abs(|r| r.delta_pp),
+            max_abs(|r| r.delta_pp),
+            contrib(|r| r.delta_pp),
+            mean_abs(|r| r.delta_ff),
+            max_abs(|r| r.delta_ff),
+            contrib(|r| r.delta_ff),
+            mean_abs(|r| r.delta_cs),
+            max_abs(|r| r.delta_cs),
+            contrib(|r| r.delta_cs),
+            mean_abs(|r| r.delta_hd),
+            max_abs(|r| r.delta_hd),
+            contrib(|r| r.delta_hd),
+        );
+
+        // (d) e / he / beta の符号反転回数（振動の有無）。
+        let sign_flips = |f: fn(&BreachTraceRow) -> f64| {
+            rows.windows(2)
+                .filter(|w| f(&w[0]).signum() != f(&w[1]).signum() && f(&w[0]) != 0.0)
+                .count()
+        };
+        println!(
+            "# (d) sign flips: e={} he={} beta={}",
+            sign_flips(|r| r.e),
+            sign_flips(|r| r.he),
+            sign_flips(|r| r.beta),
+        );
+    }
+}
+
+// =============================================================================================
 // T-CORE-AI-11 — 堅牢性スイープ（TASK-2-4 Phase 2 の実質的合否・Architect 監査 2026-09-09 R3）
 //
 // `level ∈ {0.3, 0.5, 0.7, 0.9}` × `consistency ∈ {0.5, 1.0}` × `error_rate ∈ {0.0, 0.5}` ×
