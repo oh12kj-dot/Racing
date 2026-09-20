@@ -354,8 +354,29 @@ tick 数が spun = 172〜247 / clean = 1763〜1769（7.2〜10.3 倍）と異な�
   そこから外れることが不安定」という性質を持つ。**Phase 4 のオーバーテイク／
   ディフェンスは K-14 を直しても K-1-A が残る限り成立しない。Phase 3 では直さない。**
 
+**TASK-3-5 Architect 裁定（2026-09-20・Opus 5）— 実装前に必読**:
+`TODO.md`「### TASK-3-5 Architect 裁定（2026-09-20・Opus 5）」が TASK-3-5 の
+Scope 2 / 5 と touch list を**上書き**した。要点 3 つ:
+1. 申し送りのクラッチ creep は**実在した（符号は後退方向）**。クラッチ完全接続 ×
+   ギア 1 × スロットル 0 で 10 s に 3.06 m 後退する（実測）。ただし
+   `sim-vehicle` / `controller.rs` の変更は不要で、`sim-core::STATIONARY_HOLD`
+   （`brake=1, clutch=1, gear=1`）で完結する（実測 10 s で 0.75 mm）。
+   **停止中の車（グリッド・リタイア車）は必ずこれで保持する。** 保持しないと
+   リタイア車が後退して S/F 線を逆に跨ぎ周回数を汚染する。
+2. 反応時間は既存 `Perception` 遅延バッファでは**実現不可能**（静止中は
+   バッファ全要素が同値で遅延効果が厳密にゼロ）。`world.rs` に
+   `step_sim_tick_with_overrides` を新設し、override のある車は
+   **`Driver::update` を呼ばない**。出力を捨てる実装は `prev_throttle` 飽和で
+   ペダルレート制限の構造的保証を壊す。
+3. `sim-race` の依存契約（`sim-math` / `sim-track` のみ）は維持。状態機械は
+   `is_held` の意味論だけを返し、`ControlInput` への翻訳は配線層に置く。
+
+テストのベースラインは **224 passed / 0 failed**（`CLAUDE.md` の「124 passed」は
+TASK-3-3/3-4 以前の古い値）。
+
 **Model / Agent Responsibilities**:
 - Opus 5: K-1 機構同定・調査打ち切り裁定 **完了**。次は人間の設計判断待ち。
+  TASK-3-5 の静止保持／反応時間ゲート裁定 **完了**（実装は Sonnet へ返却）。
 - Sonnet 5: TASK-3-1 / 3-1b / 3-1c / 3-1d / 3-1f 完了。
   TASK-3-3 / TASK-3-4 A 群・B 群 / TASK-3-6 / TASK-3-7a を継続（本裁定の影響なし）。
 - 人間: **K-1-A の設計判断（案 A/B/C）**、TASK-3-7a→7b の `sim-vehicle` 解凍承認、
