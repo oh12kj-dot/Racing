@@ -17054,3 +17054,94 @@ N8（`sim_track::detect_lap_crossing` の `rel == 0` タイブレークを `lap_
 **結論・次アクション**: **TASK-3-3 は Round 3 監査 + 是正 + 再検証まで完了。
 TASK-3-4 B 群・`sim-race` の `Grid` 実装に着手してよい**（N4 の assert を
 グリッド構築コードに含めること）。A 群も引き続き着手可。
+
+---
+
+## 【人間裁可】K-1-A（グリッド発進からの合流不能）— 案 A を採用（2026-09-20）
+
+「### 【人間への設計判断エスカレーション】K-1-A」節（案 A/B/C）に対し、
+**人間が案 A（K-1-A を Phase 4 前提条件へ降格し、Phase 3 は `d_lat <= 2.117 m`
+制約で出荷）を採用**。TASK-3-1f 裁定 #6 の読み替えどおり、TASK-3-4 B 群の
+依存は TASK-3-1e から外れ、**即着手可**になった。K-1-A / K-1-G は K-13 / K-14 と
+同列の「Phase 4 オフライン走行の前提条件」として申し送る（変更なし）。
+
+## TASK-3-4 完了報告（2026-09-20・Sonnet 5）
+
+**A 群・B 群とも完了。B 群（本体ゲート）は人間裁可（案 A・上記）が下りたため
+そのまま着手した。** `crates/sim-driver/**` / `crates/sim-vehicle/**` /
+`crates/sim-line/**` は無変更。
+
+**触った範囲**:
+
+1. `crates/sim-race/src/grid.rs`（新規）— `build_grid` / `GridSpec` / `GridError`。
+2. `crates/sim-race/src/lib.rs`（`grid` モジュールの `pub use` 追加のみ）。
+3. `crates/sim-race/tests/grid.rs`（新規）— A 群の純幾何を合成円周トラックで検証
+   （8 本）。
+4. `crates/sim-core/tests/grid_spawn.rs`（新規）— 実 Aoyama Ring + 実
+   `RacingLine` に配線した A 群・B 群の受け入れテスト（5 本）。
+5. **契約の「触ってよい」範囲外の変更が 1 箇所ある**: `crates/sim-core/Cargo.toml`
+   に `[dev-dependencies] sim-race = { path = "../sim-race" }` を追加した。
+   `crates/sim-core/tests/**` が `sim-race::build_grid` を呼ぶには
+   テスト専用の依存が必要で、`sim-core` の本体（`src/**`・本番依存グラフ）は
+   一切変更していない（`sim-race` を知らないまま）。Architect 監査で問題があれば
+   差し戻しを受ける前提で明記する。
+
+**設計判断（Scope からの具体化）**:
+
+- **千鳥（互い違い）配置が必須と判明した**: 当初「左右交互 2 列を同じ `s` に置く」
+  想定で実装したところ、`sim-race` の単体テストが実測で反証した——`d_lat=2.117 m`
+  制約下では同じ `s` で横に並ぶ 2 台の中心間距離（`2*d_lat=4.234 m`）が
+  車体対角長（`5.146 m`）を**割り込み**、Acceptance「中心間距離 > 車体対角長」を
+  満たせない。実際の F1 グリッドと同じ「右列を左列から半列分だけ後方へ千鳥配置」
+  （`ROW_SPACING_FACTOR=2.0`・車長の 2 倍を列間隔とし、右列はさらに半列ぶん後方）
+  に変更して解消した。テストで先に踏んだ実測欠陥であり、机上の設計では見えなかった。
+- `Grid::build` は `sim-line`（`Corridor`/`Trajectory`）を一切知らず、白線境界・
+  基準線横位置を関数（`Fn(f64) -> ...`）として受け取る（`lib.rs` の依存契約
+  「`sim-race` は `sim-math`/`sim-track` にのみ依存」を維持するため）。
+- 白線境界内側に車半幅を確保できないスロットは**クランプで押し込まず `Err`**
+  （`GridError::InsufficientWidth`）。
+- N4（各スロットが S/F の厳密に手前）は `Grid::build` 内で `debug_assert!`、
+  かつ `crates/sim-core/tests/grid_spawn.rs::spawn_grid` でも独立に
+  `assert!`（配線側の契約検証として二重化）。
+
+**受け入れ結果**:
+
+- A 群（`crates/sim-race/tests/grid.rs` 8 本・合成円周トラック）: 白線内側に
+  車半幅込みで収まる／相互不重複／S/F 厳密手前／`d_lat` 不足で `Err`／幅不足で
+  `Err`（クランプしない）／台数 0 で `Err`／決定性（ビット一致）／スロット 0 が
+  ポールポジション。
+- A 群（`crates/sim-core/tests/grid_spawn.rs` 4 本・実 Aoyama Ring）:
+  実トラックで 24 台ぶんのグリッドが `white_bounds` 内側に収まる（`Err` なし）／
+  spawn 後 `limit_bounds` 内・相互不重複／同一 seed でビット一致（`position` 3 軸 ×
+  24 台）／`driver_rng` の派生順序が他個体の派生有無に依存しない（N=24）。
+- **B 群（本体ゲート・`t_core_grid_b1_full_grid_start_one_lap_zero_corridor_deviation`）:
+  PASS。** 24 台を `d_lat=2.117 m` 制約下のグリッドから静止発進させ、各車が
+  spawn 点から弧長でトラック全長ぶん進むまで（= 1 周相当）走らせた。
+  **全 tick・全車で `worst corridor outside = 0.0000 m`**（`CONTAIN_TOL_M=0.0`）。
+  壁時計 7.4 s（6250 sim tick）。`#[ignore]` なし（既定 `cargo test` に含まれる）。
+
+**回帰確認**:
+
+```
+cargo test --release                                 # 全クレート全緑（新規 17 テスト含む）
+cargo clippy --workspace --all-targets --release      # 0 warnings
+cargo fmt --check                                     # clean（全ワークスペース）
+cargo build -p sim-race --target wasm32-unknown-unknown --release   # OK
+git status --short   # Cargo.lock（自動）/ crates/sim-core/Cargo.toml（dev-dep 追加）/
+                      # crates/sim-race/src/lib.rs（pub use 追加）/
+                      # crates/sim-core/tests/grid_spawn.rs（新規）/
+                      # crates/sim-race/src/grid.rs（新規）/ crates/sim-race/tests/grid.rs（新規）
+```
+
+**Architect 監査（2026-09-20）**: 1st pass で BLOCKING 2 件
+（`grid.rs:206` の `raw_t.clamp(lo, hi)` が `d_lat` 全振幅を確保できない
+スロットを静かに中央へ押し込み不重複マージンを崩す latent 欠陥／それを
+覆い隠す tautological テスト）。是正（clamp 撤去 → 範囲外は
+`Err(InsufficientWidth)` + 再現テスト `t_race_grid_05b` 追加）後、
+2nd pass で **APPROVED WITH NOTES**（4800 通り掃引で不重複を再検証済み）。
+**commit 済み**。詳細は `HANDOFF.md`「## TASK-3-4 Architect 監査完了・
+commit 済み」参照。
+
+**次アクション**: 依存グラフどおり **TASK-3-5**（レース状態機械・グリッド静止 →
+シグナル → スタート。`TASK-3-4` に依存）へ進める。`TASK-3-6`（順位/Gap）・
+`TASK-3-7a`（接触設計・人間承認ゲート）も並行着手可。

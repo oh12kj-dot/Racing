@@ -19,8 +19,12 @@
 #![deny(unsafe_code)]
 #![warn(missing_docs)]
 
+mod grid;
 mod lap_timer;
 mod timing;
 
+pub use grid::{
+    build as build_grid, GridError, GridSpec, HEAD_GAP_FACTOR, LATERAL_SAFETY_M, ROW_SPACING_FACTOR,
+};
 pub use lap_timer::{LapTime, LapTimer, SectorTime};
 pub use timing::RaceTiming;

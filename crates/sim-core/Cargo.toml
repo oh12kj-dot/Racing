@@ -16,3 +16,8 @@ sim-track = { path = "../sim-track" }
 sim-vehicle = { path = "../sim-vehicle" }
 sim-line = { path = "../sim-line", default-features = false }
 sim-driver = { path = "../sim-driver", default-features = false }
+
+# TASK-3-4: sim-race::Grid はテストのみが使う（sim-core の本体コードは sim-race を
+# 知らない。依存は crates/sim-core/tests/** に閉じる）。
+[dev-dependencies]
+sim-race = { path = "../sim-race" }

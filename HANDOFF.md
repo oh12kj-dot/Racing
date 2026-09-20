@@ -3070,3 +3070,58 @@ clippy 0・fmt clean・`sim-race` の wasm32 build OK。
 **未 commit**（このセッションの続きで commit すること）: `crates/sim-race/src/
 {lap_timer.rs,timing.rs}` + `crates/sim-race/tests/lap_timer.rs` + 本ファイル +
 `TODO.md`。
+
+---
+
+## TASK-3-4（グリッド生成・24 台 spawn）完了・人間裁可待ちなし（2026-09-20）
+
+**人間裁可**: K-1-A エスカレーション（`TODO.md`「### 【人間への設計判断
+エスカレーション】K-1-A」）に対し**案 A（Phase 4 へ降格・Phase 3 は
+`d_lat <= 2.117 m` 制約で出荷）を採用**。これにより TASK-3-4 B 群
+（本体ゲート）が即着手可になった。
+
+**現在地**: TASK-3-4（A 群・B 群とも）完了。詳細は `TODO.md`「## TASK-3-4
+完了報告」参照。新規 `crates/sim-race/src/grid.rs`（`build_grid`/`GridSpec`/
+`GridError`）+ テスト 2 ファイル（`sim-race/tests/grid.rs` 8 本・
+`sim-core/tests/grid_spawn.rs` 5 本）。`crates/sim-driver|sim-vehicle|sim-line`
+は無変更。**本体ゲート**（24 台静止発進 → 1 周・コリドー逸脱 0.000 m）は
+**PASS**（壁時計 7.4 s）。
+
+**契約の「触ってよい」範囲外の変更が 1 箇所**: `crates/sim-core/Cargo.toml` に
+テスト専用の `[dev-dependencies] sim-race` を追加（`sim-core` の本体 `src/**`
+は無変更・`sim-race` を知らないまま）。Architect 監査で要確認。
+
+**検証**: `cargo test --release` 全緑（新規 17 テスト含む）・clippy 0・
+fmt clean・`sim-race` の wasm32 build OK。
+
+**未 commit**（Architect 監査後に commit すること）: `crates/sim-race/src/grid.rs`
+（新規）+ `crates/sim-race/src/lib.rs`（pub use 追加）+
+`crates/sim-race/tests/grid.rs`（新規）+ `crates/sim-core/tests/grid_spawn.rs`
+（新規）+ `crates/sim-core/Cargo.toml`（dev-dep 追加）+ `Cargo.lock` + 本ファイル +
+`TODO.md`。
+
+**次アクション**: TASK-3-5（レース状態機械・グリッド静止 → シグナル →
+スタート）。`TASK-3-6`（順位/Gap）・`TASK-3-7a`（接触設計・人間承認ゲート）も
+並行着手可。
+
+---
+
+## TASK-3-4 Architect 監査完了・commit 済み（2026-09-20）
+
+**1st pass: BLOCKING FINDINGS 2 件**（`grid.rs:206` の `raw_t.clamp(lo, hi)` が
+`d_lat` 全振幅を確保できないスロットを静かに中央へ押し込み不重複マージンを
+崩す latent 欠陥／それを覆い隠す tautological テスト）。Sonnet が同日中に
+是正: clamp を撤去し、範囲外なら `Err(InsufficientWidth)` を返すよう変更 +
+再現テスト `t_race_grid_05b` 追加。
+
+**2nd pass（再監査）: APPROVED WITH NOTES**。4800 通りの `(half_width, d_lat)`
+掃引で「`Ok` ⇒ 不重複」が全域で成立することを確認済み。non-blocking note
+4 件（`N-e` 診断メッセージの `needed_m` 誤解を招く値／`N-f` `lo > hi` チェックの
+冗長性／`N-a` debug_assert が release で消える／`N-b` トラック長超過の
+ガード欠如）は次の hardening pass 送り。`crates/sim-driver|sim-vehicle|sim-line`
+無変更・`sim-core/Cargo.toml` の dev-dep 追加は監査で明示的に承認済み。
+
+**commit 済み**: `crates/sim-race/src/grid.rs`（新規）+
+`crates/sim-race/src/lib.rs` + `crates/sim-race/tests/grid.rs`（新規）+
+`crates/sim-core/tests/grid_spawn.rs`（新規）+ `crates/sim-core/Cargo.toml` +
+`Cargo.lock` + 本ファイル + `TODO.md`。

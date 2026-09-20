@@ -130,6 +130,7 @@ dependencies = [
  "sim-driver",
  "sim-line",
  "sim-math",
+ "sim-race",
  "sim-track",
  "sim-vehicle",
 ]
