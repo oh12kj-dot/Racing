@@ -426,7 +426,11 @@ fn t_race_n1_start_finish_misaligned_with_sector_boundary_anchors_correctly() {
     let ds = length / 997.0;
 
     let mut timer = LapTimer::new(&track);
-    // スポーンを S/F ちょうどにする（アウトラップなしで直ちに計時開始）。
+    // 注: 下の `s` は初期化サンプル (tick 0) には使われず、最初の `update` 呼び出しは
+    // tick 1 で `s + ds` から始まる。つまりスポーン地点は S/F の `ds` 先であり
+    // 「ちょうど」ではない——アウトラップは免除されず最初の周回はほぼ 1 周
+    // かけて消費される（それでも `expected_ticks_per_lap` の許容内であることを
+    // 以下で検証しており、ここで検出したいアンカリング欠陥とは無関係）。
     let mut s = track.start_finish_s();
     let mut tick = 0u64;
     let mut laps = Vec::new();
@@ -522,7 +526,7 @@ fn t_race_n2_spawns_straddling_start_finish_do_not_diverge() {
 /// 最大の差」と「後半のラップで観測される最大の差」を比較し、
 /// **拡大していないこと**を確認する。
 #[test]
-fn t_race_n2_straddling_spawns_both_discard_outlap_and_converge_exactly() {
+fn t_race_n2_straddling_spawns_both_discard_outlap_and_stay_bounded() {
     let track = circle_track(100.0);
     let length = track.length();
     let ds = length / 997.0;
@@ -564,5 +568,150 @@ fn t_race_n2_straddling_spawns_both_discard_outlap_and_converge_exactly() {
         max_diff_second_half <= max_diff_first_half,
         "diff must not grow with more laps (first_half_max={max_diff_first_half}, \
          second_half_max={max_diff_second_half})"
+    );
+}
+
+/// N6（Round 3 監査で追加要求。前 2 本の N2 テストは `diff <= 1` を主張するのみで、
+/// 実は修正前の実装に対しても不変（恒久的な 1 ラップずれそのものが `diff == 1` を
+/// 満たしてしまうため）だった——判別力ゼロだった。この直接アンカー検証は
+/// 「どの物理イベントでラップが確定したか」そのものを検査するので、N1・N2 の
+/// どちらの回帰も判別できる。整合トラック・非整合トラックの両方で、ラップが
+/// 確定した tick では常に実際の S/F 線から 1 tick 分の移動量以内にいることを検証する。
+#[test]
+fn t_race_n6_lap_confirmation_always_anchors_within_one_tick_of_start_finish() {
+    for (label, track) in [
+        ("aligned", circle_track(100.0)),
+        (
+            "misaligned",
+            circle_track_with_start_finish(100.0, 0.5), // sector 1 の中、境界と不一致。
+        ),
+    ] {
+        let length = track.length();
+        let ds = length / 997.0;
+        let sf = track.start_finish_s();
+
+        let mut timer = LapTimer::new(&track);
+        let mut s = 0.0f64;
+        timer.update(&track, s, 0, MAX_DS);
+        let mut laps_seen = 0;
+        for tick in 1..=(997 * 5) {
+            s = track.wrap_s(s + ds);
+            if timer.update(&track, s, tick, MAX_DS).is_some() {
+                laps_seen += 1;
+                let rel = track.signed_delta_s(sf, s).abs();
+                assert!(
+                    rel <= ds + 1e-9,
+                    "[{label}] lap confirmed at s={s} is {rel} m from start_finish_s={sf} \
+                     (must be within one tick's travel, not anchored to a sector boundary)"
+                );
+            }
+        }
+        assert!(
+            laps_seen >= 4,
+            "[{label}] test setup must complete several laps"
+        );
+    }
+}
+
+/// N5 の回帰試験（Round 3 監査）: 既に 1 周以上を終えて `started == true` の車が
+/// テレポート（`resync`）を受けても、その後の S/F 通過は必ずラップとして
+/// カウントされる。旧実装は `resync` の着地点が S/F ちょうどでない限り
+/// `started` を `false` へ巻き戻していたため、テレポート後最初の S/F 通過が
+/// 「アウトラップの終わり」として握り潰され、テレポートしていない同条件の
+/// 車と比べて `laps_completed` が恒久的に 1 少なくなっていた
+/// （`(laps_completed, s)` の辞書順位が壊れる CLAUDE.md 原則 7 の違反）。
+#[test]
+fn t_race_n5_resync_after_started_does_not_drop_a_lap_confirmation() {
+    let track = circle_track(100.0);
+    let length = track.length();
+    let ds = length / 997.0;
+
+    // 基準車: テレポートなしで走らせ続ける。
+    let mut reference = LapTimer::new(&track);
+    let mut s_ref = 0.0f64;
+    reference.update(&track, s_ref, 0, MAX_DS);
+
+    // テレポート車: 同じだけ走らせた後、S/F から離れた地点へ飛ばされる。
+    let mut teleported = LapTimer::new(&track);
+    let mut s_tp = 0.0f64;
+    teleported.update(&track, s_tp, 0, MAX_DS);
+
+    // 1 周以上終えて `started == true` を確立する。
+    for tick in 1..=(997 + 200) {
+        s_ref = track.wrap_s(s_ref + ds);
+        s_tp = track.wrap_s(s_tp + ds);
+        reference.update(&track, s_ref, tick, MAX_DS);
+        teleported.update(&track, s_tp, tick, MAX_DS);
+    }
+    assert!(reference.laps_completed() >= 1);
+    assert_eq!(reference.laps_completed(), teleported.laps_completed());
+
+    // テレポート車だけを S/F から離れた地点（線ちょうどではない）へ飛ばす。
+    let tick = 997 + 201;
+    s_tp = 50.0;
+    assert!(track.signed_delta_s(track.start_finish_s(), s_tp).abs() > 1e-3);
+    let jumped = teleported.update(&track, s_tp, tick, MAX_DS);
+    assert!(jumped.is_none());
+
+    // 両方をさらに数周分走らせる。テレポート車が S/F を通過するたびに
+    // `laps_completed` が増えなければならない——旧実装は最初の通過を
+    // アウトラップとして握り潰し、以降ずっと基準車より 1 少ないままになった。
+    let mut first_post_teleport_lap = None;
+    for tick in (tick + 1)..=(tick + 997 * 5) {
+        s_ref = track.wrap_s(s_ref + ds);
+        s_tp = track.wrap_s(s_tp + ds);
+        reference.update(&track, s_ref, tick, MAX_DS);
+        if let Some(lap) = teleported.update(&track, s_tp, tick, MAX_DS) {
+            first_post_teleport_lap.get_or_insert(lap);
+        }
+    }
+
+    let diff = (reference.laps_completed() as i64 - teleported.laps_completed() as i64).abs();
+    assert!(
+        diff <= 1,
+        "teleport permanently dropped a lap confirmation: reference={}, teleported={}",
+        reference.laps_completed(),
+        teleported.laps_completed()
+    );
+
+    // テレポート直後に確定する最初のラップは、S/F からの跳躍で欠落した区間を
+    // 含む部分的な記録なので `is_timed == false` でなければならない
+    // （自己ベスト／ファステストラップの比較に使ってはいけない）。
+    let lap = first_post_teleport_lap.expect("must confirm at least one lap after the teleport");
+    assert!(
+        !lap.is_timed,
+        "lap confirmed right after a teleport must be marked is_timed = false"
+    );
+}
+
+/// N6（続き）: Round 2 が実際に要求した構成——スポーンが S/F を含むセクターの
+/// **奥深く**（境界近くの数 m ではなく）にある場合。旧実装（`sf_sector` へ到達した
+/// 時点でラップ確定）はこの構成で最初のラップを大きく短く確定させていたが、
+/// 前回の N1 テストはスポーンを S/F の `ds` 先に置いたため誤差がわずか
+/// 数 tick しかなく、許容差 `<=2` の中に紛れて判別できていなかった。
+#[test]
+fn t_race_n6_ahead_of_line_spawn_deep_in_sf_sector_first_lap_is_full_length() {
+    let track = circle_track(100.0); // sector 0 = [0, length/3) が S/F を含む。
+    let length = track.length();
+    let ds = length / 997.0;
+    let start_s = 100.0; // sector 0 の奥（境界は length/3 ≈ 209 m）。
+    assert_eq!(
+        track.sector_of(start_s),
+        0,
+        "test setup must spawn inside sf_sector"
+    );
+
+    let mut timer = LapTimer::new(&track);
+    let (laps, _, _) = drive_forward(&mut timer, &track, start_s, ds, 997 * 3);
+
+    assert!(!laps.is_empty(), "must complete at least one lap");
+    let expected_ticks_per_lap = (length / ds).round() as i64;
+    let diff = (laps[0].ticks as i64 - expected_ticks_per_lap).abs();
+    assert!(
+        diff <= 2,
+        "first lap ticks={} expected~{expected_ticks_per_lap} (旧実装は sector 0 への \
+         到達=スポーン地点そのものでラップを即座に確定させ、本来の周回距離より \
+         はるかに短いラップを報告していた)",
+        laps[0].ticks,
     );
 }

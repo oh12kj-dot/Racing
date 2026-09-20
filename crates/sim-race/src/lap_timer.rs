@@ -21,6 +21,14 @@ pub struct LapTime {
     /// セクター境界と一致しない場合、S/F を含むセクターは前半・後半に
     /// 分割されて 2 エントリになりうる（同じ `sector` 番号で 2 回現れる）。
     pub sectors: Vec<SectorTime>,
+    /// `false` の場合、このラップ中に `resync`（テレポート／リセット疑いの
+    /// ジャンプ）が発生しており、`ticks`/`sectors` はラップ全体ではなく
+    /// 再同期後の一部区間のみを表す（不完全な記録）。**`laps_completed` へは
+    /// 常に計上される**（`CLAUDE.md` 原則 7 の `(laps_completed, s)` 順位を
+    /// 守るため）が、`ticks` を自己ベスト／ファステストラップの比較対象に
+    /// 使ってはならない（`RaceTiming`/`LapTimer` は `is_timed == true` の
+    /// ラップのみを比較に使う）。
+    pub is_timed: bool,
 }
 
 impl LapTime {
@@ -87,6 +95,14 @@ pub struct LapTimer {
     sector_high_water: i64,
     sf_odometer: i64,
     sf_high_water: i64,
+    /// `false` のとき、`current` に積んだ区間は `resync` を挟んでおり
+    /// 次に確定するラップの `ticks`/`sectors` はラップ全体を表さない
+    /// （Round 3 監査 N5: 以前は `resync` が `started` を巻き戻すことで
+    /// ラップ確定自体を 1 回落としており `laps_completed` の順位を壊していた。
+    /// `started`＝「一度でも S/F を跨いだか」は `resync` で変更しない不変量に
+    /// 分離し、こちらの `timing_valid` だけを「直近の時間内訳が信頼できるか」
+    /// の状態として `resync` が管理する）。
+    timing_valid: bool,
     last_event_tick: u64,
     laps_completed: u32,
     current: Vec<SectorTime>,
@@ -123,6 +139,7 @@ impl LapTimer {
             sector_high_water: 0,
             sf_odometer: 0,
             sf_high_water: 0,
+            timing_valid: true,
             last_event_tick: 0,
             laps_completed: 0,
             current: Vec::new(),
@@ -256,6 +273,7 @@ impl LapTimer {
             self.started = true;
             self.current.clear();
             self.last_event_tick = tick;
+            self.timing_valid = true;
             return None;
         }
 
@@ -277,15 +295,20 @@ impl LapTimer {
 
         self.laps_completed += 1;
         let total: u64 = self.current.iter().map(|s| s.ticks).sum();
+        let is_timed = self.timing_valid;
         let lap = LapTime {
             lap: self.laps_completed,
             ticks: total,
             sectors: std::mem::take(&mut self.current),
+            is_timed,
         };
-        if self
-            .personal_best
-            .as_ref()
-            .is_none_or(|pb| lap.ticks < pb.ticks)
+        // 次のラップは（さらに `resync` が起きない限り）ここから改めて信頼できる。
+        self.timing_valid = true;
+        if is_timed
+            && self
+                .personal_best
+                .as_ref()
+                .is_none_or(|pb| lap.ticks < pb.ticks)
         {
             self.personal_best = Some(lap.clone());
         }
@@ -294,21 +317,28 @@ impl LapTimer {
     }
 
     /// テレポート／リセットの疑いがある移動を受けて再同期する。
-    /// **ラップ計上には一切影響させない**——両方の odometer / high-water /
-    /// `laps_completed`/`personal_best` は不変。進行中のセクター計時
-    /// （`current`）だけを破棄し、次に S/F を跨ぐまでを新しいアウトラップとして
-    /// 扱い直す（そうしないと、テレポート跨ぎで欠落した区間の時間が次の
-    /// ラップに混入し、T-RACE-04 のセクター内訳が意味的に破損する）。
+    /// **`laps_completed` の将来のカウントアップ自体には影響させない**——
+    /// `started`（一度でも S/F を前進で跨いだか）は不変量として扱い、
+    /// ここでは変更しない。以前は着地点次第で `started` を `false` へ
+    /// 巻き戻すことがあり、次に本物の S/F 通過が来てもそれを「アウトラップの
+    /// 終わり」として握り潰してラップ確定を丸ごと 1 回落としていた
+    /// （Round 3 監査 N5・`(laps_completed, s)` の順位が車ごとにずれる
+    /// CRITICAL 回帰）。**ただし進行中のセクター計時（`current`）は破棄し、
+    /// `timing_valid` を `false` にする**——テレポート跨ぎで欠落した区間の
+    /// 時間が次のラップに混入すると T-RACE-04 のセクター内訳が意味的に
+    /// 破損するため、次に確定するラップは `is_timed = false`（部分区間のみの
+    /// 記録）として計上はするが自己ベスト／ファステストラップの比較には使わない。
     fn resync(&mut self, track: &Track, new_sector: usize, s: f64, tick: u64) {
         self.last_sector = new_sector;
         self.last_s = s;
         self.last_event_tick = tick;
         self.current.clear();
-        // 初期化と同じ規約: 着地点が S/F ちょうどのときだけアウトラップ不要
-        // （`rel >= 0.0` にしてはならない理由は `update` 初期化ブロックの
-        // コメント参照——テレポート着地点が線から先の半周のどこであっても
-        // 無条件で「到達済み」扱いすると、着地点次第で不当な短時間ラップ
-        // ／不当なファステストラップが生まれる）。
-        self.started = track.signed_delta_s(self.sf_s, s).abs() <= ON_LINE_EPS_M;
+        self.timing_valid = false;
+        if !self.started {
+            // 一度も S/F を跨いでいない状態でのテレポートのみ、初期化と同じ
+            // 規約（着地点が S/F ちょうどのときだけアウトラップ不要）を適用する。
+            // 既に `started == true` の車には適用しない（上記コメント参照）。
+            self.started = track.signed_delta_s(self.sf_s, s).abs() <= ON_LINE_EPS_M;
+        }
     }
 }

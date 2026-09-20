@@ -41,10 +41,13 @@ impl RaceTiming {
         max_ds: f64,
     ) -> Option<LapTime> {
         let lap = self.timers[car].update(track, s, tick, max_ds)?;
-        let is_fastest = match &self.fastest {
-            Some((_, best)) => lap.ticks < best.ticks,
-            None => true,
-        };
+        // `is_timed == false` のラップ（`resync` を挟んだ部分区間）はファステスト
+        // ラップの比較対象にしない（`LapTimer::personal_best` と同じ規約）。
+        let is_fastest = lap.is_timed
+            && match &self.fastest {
+                Some((_, best)) => lap.ticks < best.ticks,
+                None => true,
+            };
         if is_fastest {
             self.fastest = Some((car, lap.clone()));
         }

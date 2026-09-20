@@ -16969,3 +16969,88 @@ Sonnet が自己検証で発見・Round 3 監査前に是正済み）**:
 `lap_timer.rs`/`tests/lap_timer.rs` の該当コミット）を渡し Round 3 監査を
 完了させること。それまでは TASK-3-4 A 群（幾何・決定性）は着手してよいが、
 B 群・`sim-race` の `Grid` 実装は Round 3 の正式承認まで待つこと。
+
+### TASK-3-3 Architect 監査 Round 3（2026-09-20・Opus 5・完了）
+
+**ground truth の訂正**: 上記「Round 3 監査（2026-09-20・Opus 5）で②を指摘され
+是正」という記述は、レート制限で中断された会話の中の Sonnet 自身の記述であり、
+git 上に Architect の監査コミット／成果物は一切存在しない（`sim-race` の
+コミットは `45ed379` と `0989320` の 2 本のみ）。**本節が最初かつ唯一の
+正式な Round 3 判定であり、上記の記述はこれに置き換わる。** `②`（`rel >= 0.0`
+→ `ON_LINE_EPS_M`）の発見者はコミットメッセージのとおり Sonnet 自身の
+自己検証と扱う（TODO.md 側の「Opus 監査で指摘」という記述の方が誤り）。
+
+**判定: APPROVED WITH NOTES（是正済み・下記参照）。**
+
+設計変更（`sf_sector` 代理指標 → `start_finish_s` 自体の前進跨ぎを
+`sim_track::detect_lap_crossing` と同じ `rel_prev + delta` 巻き戻しなし
+延長で検出）は正当であり、対蹠点不連続を含め他の不連続も無いことを
+確認した。`ON_LINE_EPS_M` ゲートのスコープも正しい（線から先の半周
+まるごとではなく `±1e-6 m` のみを免除）。スコープ規律も適合
+（変更は `crates/sim-race/src/lap_timer.rs` + `tests/lap_timer.rs` のみ・
+`sim-vehicle`/`sim-track`/`sim-core` 物理コード無変更）。
+
+**ブロッキング指摘 2 件（TASK-3-4 B 群着手前に解消要求）— 両方とも是正済み**:
+
+1. **N6（テスト不足）**: 既存の N2 回帰テスト 2 本は、**修正前の実装に対しても
+   無変更で通ってしまう**（判別力ゼロ）ことが判明した。理由: N2 の欠陥は
+   「`laps_completed` が恒久的に 1 ずれる」ことだが、両テストのアサーション
+   `diff <= 1` は**その恒久的な 1 ずれそのものを許容してしまう**条件だった。
+   同様に N1 テストも、スポーンを S/F の `ds` 先（既に「ちょうど」ではない）に
+   置いていたため誤差が数 tick しかなく、`diff <= 2` の許容内に紛れて
+   旧実装の ~167 tick 級のずれを判別できていなかった。
+   **是正**: `lap_timer.rs` のロジックは変更せず、`tests/lap_timer.rs` に
+   判別力のある新規テスト 2 本を追加した:
+   - `t_race_n6_lap_confirmation_always_anchors_within_one_tick_of_start_finish`
+     （整合・非整合トラック両方で、ラップ確定 tick が実際の `start_finish_s`
+     から 1 tick 分の移動量以内であることを直接検証。N1/N2 を包摂する）。
+   - `t_race_n6_ahead_of_line_spawn_deep_in_sf_sector_first_lap_is_full_length`
+     （`sf_sector` の奥（境界近くの数 m ではなく `s=100`）でスポーンし、
+     最初のラップが「ほぼ 1 周ぶん」であることを検証。旧実装はこの構成で
+     最初のラップを ~159 tick 短く確定させていた——Round 2 が本来要求して
+     いた構成そのもの）。
+2. **N5（新規発見・MAJOR→是正済み）**: `resync`（テレポート／リセット疑い）
+   が、着地点が S/F ちょうどでない限り `started` を無条件で `false` へ
+   巻き戻していた。これは「一度でも S/F を前進で跨いだか」という不変量を
+   壊し、テレポート後最初の本物の S/F 通過を「アウトラップの終わり」として
+   握り潰す——**既に周回を重ねた車が 1 ラップぶん恒久的に `laps_completed`
+   を失う**、`CLAUDE.md` 原則 7 の `(laps_completed, s)` 順位を直接破壊する
+   欠陥だった（`sim-race` には現在まだ消費側が無いため到達不能だが、
+   TASK-3-4 B 群が配線した瞬間に到達可能になる）。
+   **是正**: `started`（一度でも跨いだか）と `timing_valid`（直近のセクター
+   内訳が信頼できるか）を分離した。`resync` は前者を変更しなくなり
+   （`!self.started` のときのみ着地点判定を適用）、後者だけを `false` に
+   する。`timing_valid == false` の状態でラップが確定した場合も
+   `laps_completed` は必ず加算されるが、`LapTime` に新設した
+   `is_timed: bool` フィールドが `false` になり、`LapTimer::personal_best`
+   と `RaceTiming::fastest_lap` の両方でこのラップを比較対象から除外する。
+   回帰テスト `t_race_n5_resync_after_started_does_not_drop_a_lap_confirmation`
+   を追加（テレポート済み車と基準車の `laps_completed` が恒久的にずれない
+   こと、かつテレポート直後のラップが `is_timed == false` であることを検証）。
+
+**TASK-3-4 内で対処必須（ブロッキングではないが要件化）**:
+3. **N4**: グリッド構築時に、各スロットが
+   `track.signed_delta_s(sf, s_slot) < -ON_LINE_EPS_M`（線の厳密に手前）を
+   満たすことを assert すること。「グリッドは S/F 手前」を幾何的偶然ではなく
+   検査済みの前提へ格上げする。
+
+**Advisory（ブロッキングではない・将来の別タスクで対応）**:
+N7（`max_ds < L/2` の前提を doc comment 化・`LapTimer` が `new()` 時にキャッシュ
+した `n_sectors`/`sf_s` と毎呼び出しで渡される `Track` の不一致リスクの解消）、
+N8（`sim_track::detect_lap_crossing` の `rel == 0` タイブレークを `lap_timer.rs`
+側の排他的分岐に揃える——`sim-track` 側の変更なので別タスクで）。
+
+**再検証（是正後）**: `cargo test -p sim-race --release` = 15 passed / 0 failed
+（既存 12 + N5 用 1 本 + N6 用 2 本）。`cargo test --release`（全クレート）=
+全 30 テストスイート ok・0 failed（`sim-line::envelope_vs_vehicle` 含め
+退行なし）。`cargo clippy --workspace --all-targets --release` = 0。
+`cargo fmt --check` = clean。
+`cargo build -p sim-race --target wasm32-unknown-unknown --release` = OK。
+`git status --short` は `crates/sim-race/src/{lap_timer.rs,timing.rs}` +
+`crates/sim-race/tests/lap_timer.rs` の 3 ファイルのみ
+（`timing.rs` は `RaceTiming::update` のファステスト比較に
+`lap.is_timed` ガードを追加した 1 箇所のみの変更）。
+
+**結論・次アクション**: **TASK-3-3 は Round 3 監査 + 是正 + 再検証まで完了。
+TASK-3-4 B 群・`sim-race` の `Grid` 実装に着手してよい**（N4 の assert を
+グリッド構築コードに含めること）。A 群も引き続き着手可。

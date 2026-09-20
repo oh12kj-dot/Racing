@@ -3042,3 +3042,31 @@ TASK-2-6 / 2-6′ が「重みで ∫κ² に時間を密輸する」形で 2 �
 - 反証済みリストへ追加（再提案時の参照用）:
   **「制動計画の先読み強化（縦方向のみ）」= Round 3 Step 3′/3″ で実測済み・revert 済み・
   かつ完全成功しても product 要件に反する。**
+
+---
+
+## TASK-3-3（sim-race・LapTimer/RaceTiming）Round 3 監査完了・是正済み（2026-09-20）
+
+**現在地**: TASK-3-3 は完了。TASK-3-4（複数車グリッド）の A 群（幾何・決定性）は
+着手可能・**B 群（`sim-race` の `Grid` 実装）も Round 3 正式承認により着手可能**。
+詳細は `TODO.md`「### TASK-3-3 Architect 監査 Round 3」参照（Opus 5 のフル監査文 +
+是正内容）。
+
+**要点**: `0989320`（N1/N2 是正）はレート制限のため未監査のまま commit 済みだった。
+本日 Opus 5 が Round 3 監査を完了し **APPROVED WITH NOTES**。ブロッキング指摘 2 件
+（N6: N2/N1 回帰テストが実は判別力ゼロだった／N5: `resync` が `started` を巻き戻し
+既走行車のラップ確定を握り潰す CRITICAL 級の新規欠陥）はいずれも Sonnet が同日中に
+是正済み。`lap_timer.rs` のロジック変更は N5 のみ（`started`/`timing_valid` の分離 +
+`LapTime::is_timed`）。N6 はテスト追加のみでロジック変更なし。`timing.rs` は
+`RaceTiming::fastest_lap` の比較に `is_timed` ガードを 1 箇所追加。
+
+**次アクション**: TASK-3-4 の実装に着手する（A 群→B 群）。B 群のグリッド構築コードは
+N4（advisory ではなく TASK-3-4 内で必須）として、各スロットが
+`track.signed_delta_s(sf, s_slot) < -1e-6` を満たすことを assert すること。
+
+**検証**: `cargo test --release` 全クレート green（30 スイート・0 failed）・
+clippy 0・fmt clean・`sim-race` の wasm32 build OK。
+
+**未 commit**（このセッションの続きで commit すること）: `crates/sim-race/src/
+{lap_timer.rs,timing.rs}` + `crates/sim-race/tests/lap_timer.rs` + 本ファイル +
+`TODO.md`。
