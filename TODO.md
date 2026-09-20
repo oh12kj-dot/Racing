@@ -15495,6 +15495,78 @@ impl RaceControl {
 
 ---
 
+## TASK-3-5 完了報告（2026-09-20・Sonnet 5）
+
+**Architect 裁定（上記）どおりに実装。裁定 §6 の touch list に厳密に従った。**
+
+**触った範囲**:
+
+1. `crates/sim-core/src/world.rs` — `STATIONARY_HOLD` 定数（裁定の実測値どおり）、
+   `step_sim_tick_with_overrides`（新設）、`step_sim_tick_with` をそのラッパへ書き換え
+   （挙動はビット一致）、`override_scratch` フィールド追加（毎 tick 再確保しない）。
+   `standings()` / `step()` / `sync_track_position` は無変更。
+2. `crates/sim-core/src/lib.rs` — `STATIONARY_HOLD` の re-export のみ追加。
+3. `crates/sim-race/src/state.rs`（新規）— `RaceState` / `RaceConfig` / `CarSnapshot` /
+   `RaceControl` / `release_tick`。遷移テーブル・解放 tick 計算・`is_held`/`is_retired`。
+4. `crates/sim-race/src/lib.rs` — re-export のみ追加。
+5. `crates/sim-race/tests/state.rs`（新規・11 本）— T-RACE-07（`REACHABLE_FROM_STATES`
+   × `ALL_STATES` の全組み合わせを総当たり）/ T-RACE-09（stall → retire → 恒久保持）/
+   `release_tick` の丸め・順序性・Countdown 自動遷移・Finished 遷移・`is_held` の
+   境界条件。
+6. `crates/sim-core/tests/race_start.rs`（新規・4 本）— 実 Aoyama Ring + 実
+   `RacingLine` + TASK-3-4 の `build_grid` へ配線。静止保持回帰（10 s で変位 < 5 mm・
+   終速 < 0.01 m/s）／24 台が Countdown 中は全車不動／同一 seed 完全ビット一致／
+   `reaction_time` 差でグリッド順位（pole 先行）が入れ替わり `reaction_time` を
+   揃えると入れ替わらないことを実測。
+
+`crates/sim-vehicle/**` / `crates/sim-driver/**`（`controller.rs` だけでなく crate 全体）
+は無変更。`World::standings()` / `World::step()` も無変更。
+
+**設計判断（裁定の具体化）**:
+
+- `is_held` はリタイア車を状態にかかわらず最優先で保持する（裁定の実測 D:
+  クラッチ完全接続でのアイドルエンジンブレーキが後退 creep を起こす。
+  リタイア車を放置すると S/F を逆跨ぎしてラップ数が汚染される）。
+- `Countdown -> Green` の自動遷移と各車の `release_sim_tick` 確定は
+  `RaceControl::update` 内で一箇所にまとめた（`try_transition` は外部呼び出し用の
+  手動遷移のみを扱う。自動遷移と手動遷移の権限を分離）。
+- `release_tick` は `RaceControl` から独立した pure 関数として公開し単体テスト可能に
+  した（裁定「変換は `sim-race` 内の pub 関数に置いてテストする」に対応）。
+- `race_start.rs` の「順位が創発的に入れ替わる」検証は、`signed_delta_s(sf, s)` を
+  差分ではなく素のまま比較する形で実装した（符号を反転すると「S/F までの残り距離」
+  になり「進捗」の向きと逆になるため、実装中に符号を 1 度取り違えてテストが
+  falsify した。原因を特定し修正——推測で直さず実測で確認した）。
+
+**受け入れ結果**: `cargo test --release` = **239 passed / 0 failed**
+（裁定時点ベースライン 224 + 新規 15・**既存テストは 1 本も変更していない** =
+`step_sim_tick_with` ビット一致の証拠）。`cargo clippy --workspace --all-targets
+--release` = 0 warnings。`cargo fmt --check` = clean。`cargo build -p sim-race
+--target wasm32-unknown-unknown --release` = OK。
+
+**Architect 監査（2026-09-20）**: **APPROVED WITH NOTES**。裁定§1〜7 の全項目を
+確認済み（`STATIONARY_HOLD` の値・override が `Driver::update` 自体を呼ばないこと・
+`step_sim_tick_with` のビット一致・`standings()`/`step()`無変更・`sim-race` の依存が
+`sim-math`/`sim-track` のみのまま・遷移表・`release_tick` の丸め・`is_held` の
+リタイア優先判定・決定性・`race_start.rs` の順位入れ替わりテストの符号根拠）。
+ブロッキング指摘なし。**commit 済み**。
+
+non-blocking note 6 件（TASK-3-6 へ）: N1 `last_progress` 更新ループの添字境界防御
+なし／N2 stall 検出が `signed_delta_s` でなく生差分（S/F 巻き戻りで誤って
+non-retire 側に倒れるだけの安全側バグ）／N3 Finished 後は新規リタイア判定をしない
+（仕様どおり）／N4 `is_held` は直前に `update` 呼び出し済みが前提（doc化推奨）／
+N5 「リタイアは状態によらず保持」が `Finished` 状態では未検証／N6
+`SafetyCar`/`RedFlag` は`from`として到達不能なため`force_state`が no-op（Scope1どおり）。
+
+**未 commit**（Architect 監査後に commit すること。裁定自体は前段の 2 コミット
+`19f3376`/`1771dcd` で確定済みだが、実装は別途監査が必要）。
+→ **監査完了。commit 済み。**
+
+**次アクション**: TASK-3-6（順位・Gap・Interval・Classification）または
+TASK-3-7a（接触設計・人間承認ゲート）へ並行着手可。TASK-3-6 実装時に上記
+non-blocking note（特に N2 の `signed_delta_s` 化）を取り込むこと。
+
+---
+
 ## TASK-3-6 — 順位・Gap・Interval・Classification（Architect 起票 2026-09-19）
 
 **Objective**: 常に整合する順位表を作る。

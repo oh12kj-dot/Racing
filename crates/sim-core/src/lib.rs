@@ -29,7 +29,7 @@ mod world;
 
 pub use ground::TrackGround;
 pub use racing_line::RacingLine;
-pub use world::{VehicleEntry, VehicleId, World, WorldError, LAP_MAX_DS};
+pub use world::{VehicleEntry, VehicleId, World, WorldError, LAP_MAX_DS, STATIONARY_HOLD};
 
 // 下流が同じ型で会話できるよう、依存 crate の主要型を再エクスポートする。
 pub use sim_driver::{Driver, DriverMode, DriverModel, DriverModelError, SIM_DT};

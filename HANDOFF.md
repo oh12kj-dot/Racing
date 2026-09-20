@@ -3146,3 +3146,55 @@ fmt clean・`sim-race` の wasm32 build OK。
 `crates/sim-race/src/lib.rs` + `crates/sim-race/tests/grid.rs`（新規）+
 `crates/sim-core/tests/grid_spawn.rs`（新規）+ `crates/sim-core/Cargo.toml` +
 `Cargo.lock` + 本ファイル + `TODO.md`。
+
+---
+
+## TASK-3-5（レース状態機械・スタート手順）実装完了・Architect 監査待ち（2026-09-20）
+
+**現在地**: Architect 裁定（`TODO.md`「### TASK-3-5 Architect 裁定」・commit
+`19f3376`/`1771dcd`）どおりに Sonnet が実装。監査後に commit する。
+
+**エスカレーションの経緯（要点）**: Scope 5（クラッチ則が静止手順と噛み合うか）を
+机上解析だけで「creep しない」と結論しかけたが、Architect が実測で反証
+（クラッチ完全接続・ギア 1・スロットル 0 で 10 s に 3 m の**後退** creep が実在した。
+符号の解釈を誤っていた）。Scope 2（`reaction_time` からスタートのばらつきを
+創発させる経路）も、既存の `Perception` 遅延バッファでは静止中は全バッファ要素が
+同一値になり遅延効果がゼロになる構造的な理由で実現不能と判明。
+**教訓: 物理量の符号は合っていても、それが何を意味するかの結論は別に検証が要る。
+「たぶん大丈夫」で止めず、実測で閉じる。**
+
+**実装**:
+
+- `crates/sim-core/src/world.rs`: `STATIONARY_HOLD` 定数（`brake=1, clutch=1,
+  gear=1`。実測: 10 s 保持で変位 0.75 mm）。`step_sim_tick_with_overrides`
+  （新設・`overrides[i]==Some` の車は `Driver::update` を呼ばずそのまま適用）。
+  `step_sim_tick_with` はその薄いラッパへ書き換え（**ビット一致を維持**）。
+- `crates/sim-race/src/state.rs`（新規）: `RaceState`（`Formation → Gridded →
+  Countdown → Green → Finished`／`Aborted`／`SafetyCar`・`RedFlag` は定義のみ）・
+  `RaceControl`（遷移テーブル・`Countdown` の決定的 tick カウント・
+  `release_sim_tick[i] = green_tick + ceil(reaction_time_s[i]/sim_dt)`・
+  `is_held`/`is_retired`）。`sim-race` は `ControlInput` を知らないので
+  意味論（保持中か否か）だけを返し、`Some(STATIONARY_HOLD)/None` への翻訳は
+  `crates/sim-core/tests/race_start.rs`（配線層）が行う。
+- リタイア車は状態にかかわらず常に保持する（後退 creep が S/F を逆跨ぎして
+  ラップ数を汚染するのを防ぐ実測済みの要求）。
+
+**検証**: `cargo test --release` = **239 passed / 0 failed**（裁定時点ベースライン
+224 + 新規 15・**既存テストは 1 本も変更なし** = `step_sim_tick_with` ビット一致の
+直接証拠）。clippy 0・fmt clean・`sim-race` wasm32 build OK。
+
+**Architect 監査（2026-09-20）**: **APPROVED WITH NOTES**。ブロッキング指摘なし
+（`STATIONARY_HOLD` の値・override が `Driver::update` を呼ばないこと・
+`step_sim_tick_with` のビット一致・`standings()`/`step()` 無変更・`sim-race` の
+依存が `sim-math`/`sim-track` のみのまま・遷移表・`release_tick`・`is_held` の
+リタイア優先判定・決定性・順位入れ替わりテストの符号根拠、いずれも確認済み）。
+non-blocking note 6 件は TASK-3-6 へ送った（詳細は `TODO.md`「## TASK-3-5
+完了報告」直後の監査追記）。**commit 済み**。
+
+**commit 済み**: `crates/sim-core/src/world.rs` + `crates/sim-core/src/lib.rs` +
+`crates/sim-race/src/state.rs`（新規）+ `crates/sim-race/src/lib.rs` +
+`crates/sim-race/tests/state.rs`（新規）+ `crates/sim-core/tests/race_start.rs`
+（新規）+ 本ファイル + `TODO.md`。
+
+**次アクション**: TASK-3-6（順位/Gap/Interval/Classification）または
+TASK-3-7a（接触設計・人間承認ゲート）へ並行着手可。

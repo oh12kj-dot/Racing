@@ -86,6 +86,25 @@ impl VehicleEntry {
     }
 }
 
+/// 車を静止させたまま保持する制御入力。レースの手順を知らない「制御の事実」として
+/// 置く（`sim-core` はレース状態機械を知らない。`CLAUDE.md` 原則 4）。
+/// 実測: Aoyama Ring・`gt_proto_a` で 10 s 保持して変位 0.75 mm（TASK-3-5 Architect 裁定）。
+///
+/// - `brake = 1.0` が保持の本体（ブレーキ単独でも足りることを実測済み）
+/// - `clutch = 1.0` で `engaged = 0` → `axle_torque` が厳密に 0。
+///   クラッチ完全接続・ギア 1・スロットル 0 のときアイドルのエンジンブレーキトルクが
+///   車を後退させる（10 s で 3 m）ことを実測済みなので、`clutch` を緩めてはならない
+/// - `gear = 1` は**必須**。ギア 0 で保持すると解放時に `input.gear != pt.gear` が
+///   成立して変速タイマーのトルクカットが入り、全車に同一の余計な遅延が乗る
+pub const STATIONARY_HOLD: ControlInput = ControlInput {
+    steer: 0.0,
+    throttle: 0.0,
+    brake: 1.0,
+    clutch: 1.0,
+    gear: 1,
+    drs: false,
+};
+
 /// [`World::spawn`] / [`World::spawn_with_driver`] のエラー。
 #[derive(Debug)]
 pub enum WorldError {
@@ -160,6 +179,8 @@ pub struct World {
     racing_line: Option<RacingLine>,
     /// Driver フェーズが書き、物理フェーズが読む入力バッファ。毎 tick 再確保しない。
     input_buf: Vec<ControlInput>,
+    /// [`World::step_sim_tick_with`] が overrides 配列を組み立てるための使い回しバッファ。
+    override_scratch: Vec<Option<ControlInput>>,
     tick: u64,
     sim_tick: u64,
 }
@@ -173,6 +194,7 @@ impl World {
             drivers: Vec::new(),
             racing_line: None,
             input_buf: Vec::new(),
+            override_scratch: Vec::new(),
             tick: 0,
             sim_tick: 0,
         }
@@ -353,15 +375,20 @@ impl World {
         self.step_sim_tick_with(&[]);
     }
 
-    /// AI を持たない車へ手動入力を与えつつ 1 Simulation Tick 進める。
-    ///
-    /// `manual[i]` は [`VehicleId`]`(i)` に対応し、**AI 付きの車では無視される**。
+    /// `overrides[i] == Some(input)` の車は、この sim tick は `input` をそのまま適用し
+    /// **Driver フェーズを実行しない**（`Driver::update` を呼ばない = Driver の内部状態も
+    /// 乱数系列も進まない）。`None`（または `overrides` が短い）は従来どおり
+    /// （AI 車は `Driver::update`、AI なし車は [`ControlInput::default`]）。
     ///
     /// 実行順序（決定性のため固定・変えない）:
-    /// 1. Driver フェーズ（60 Hz・[`VehicleId`] 昇順に 1 回ずつ）
+    /// 1. Driver フェーズ（60 Hz・[`VehicleId`] 昇順に 1 回ずつ。override がある車は飛ばす）
     /// 2. 物理フェーズ（240 Hz・[`PHYSICS_TICKS_PER_SIM_TICK`] 回・同じ入力を保持 = zero-order hold）
     /// 3. `sim_tick += 1`
-    pub fn step_sim_tick_with(&mut self, manual: &[ControlInput]) {
+    ///
+    /// 決定性について: 各 Driver の乱数系列は `Driver::update` を呼んだ回数だけ進む。
+    /// override で呼び出しを飛ばした tick 数は `overrides` の履歴が決める決定的な量
+    /// なので、同一 seed 列・同一 override 列 → 完全再現は保たれる。
+    pub fn step_sim_tick_with_overrides(&mut self, overrides: &[Option<ControlInput>]) {
         // 入力バッファをいったん取り出す（Driver フェーズで &mut drivers と
         // &vehicles / &track を同時に借りるため、self からフィールドを分けて借りる）。
         let mut inputs = std::mem::take(&mut self.input_buf);
@@ -379,25 +406,29 @@ impl World {
             let track: &Track = track;
 
             for (i, driver_slot) in drivers.iter_mut().enumerate() {
-                let input = match driver_slot {
-                    Some(driver) => {
-                        // AI 付きの車が存在するなら racing_line は必ず取り付け済み
-                        // （spawn_with_driver が保証する）。防御的に unwrap しない。
-                        let line = racing_line
-                            .as_ref()
-                            .expect("racing line present when a driver exists");
-                        let entry = &vehicles[i];
-                        let obs = DriverObservation {
-                            track,
-                            corridor: line.corridor(),
-                            trajectory: line.trajectory(),
-                            speed_profile: line.speed_profile(),
-                            state: entry.vehicle.state(),
-                            coord: entry.coord,
-                        };
-                        driver.update(&obs)
+                let input = if let Some(over) = overrides.get(i).copied().flatten() {
+                    over
+                } else {
+                    match driver_slot {
+                        Some(driver) => {
+                            // AI 付きの車が存在するなら racing_line は必ず取り付け済み
+                            // （spawn_with_driver が保証する）。防御的に unwrap しない。
+                            let line = racing_line
+                                .as_ref()
+                                .expect("racing line present when a driver exists");
+                            let entry = &vehicles[i];
+                            let obs = DriverObservation {
+                                track,
+                                corridor: line.corridor(),
+                                trajectory: line.trajectory(),
+                                speed_profile: line.speed_profile(),
+                                state: entry.vehicle.state(),
+                                coord: entry.coord,
+                            };
+                            driver.update(&obs)
+                        }
+                        None => ControlInput::default(),
                     }
-                    None => manual.get(i).copied().unwrap_or_default(),
                 };
                 inputs.push(input);
             }
@@ -410,6 +441,28 @@ impl World {
 
         self.sim_tick += 1;
         self.input_buf = inputs;
+    }
+
+    /// AI を持たない車へ手動入力を与えつつ 1 Simulation Tick 進める。
+    ///
+    /// `manual[i]` は [`VehicleId`]`(i)` に対応し、**AI 付きの車では無視される**。
+    /// [`World::step_sim_tick_with_overrides`] への薄いラッパ（AI なし車に
+    /// `Some(manual[i])`、AI 車に `None` を渡す）。挙動はビット一致。
+    pub fn step_sim_tick_with(&mut self, manual: &[ControlInput]) {
+        let mut overrides = std::mem::take(&mut self.override_scratch);
+        overrides.clear();
+        overrides.reserve(self.vehicles.len());
+        for (i, driver_slot) in self.drivers.iter().enumerate() {
+            overrides.push(if driver_slot.is_none() {
+                Some(manual.get(i).copied().unwrap_or_default())
+            } else {
+                None
+            });
+        }
+
+        self.step_sim_tick_with_overrides(&overrides);
+
+        self.override_scratch = overrides;
     }
 
     /// 順位（先頭が首位）。**`(laps_completed, s)` の辞書順の降順のみ**で決まる。
