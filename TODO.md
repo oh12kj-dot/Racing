@@ -15686,23 +15686,29 @@ Sonnet が同日中に修正・回帰テスト追加・再検証済み。**
 `t_race_03_gap_monotonic_and_never_negative` は発進直後に `None` を許容する
 形に修正（`prev_gap: Option<f64>` へ変更・`saw_none_at_start` アサート追加）。
 
-**follow-up（未着手・別タスクで可、blocking ではない）**:
-- F1: 比較器が `world.rs`・`classification.rs`・テストの 3 箇所に複製されて
-  おり、本家との等価性を保証するテストがない。`sim-core` は既に `sim-race` を
-  dev-dependency に持つため、`crates/sim-core/tests/**` に
-  `World::standings()` と `Classification::update` の並びが一致する等価テスト
-  を置けるはず（本来の T-RACE-02 の姿）。
-- F2: `t_race_05` のアサーションが実装式の写しでトートロジー気味
-  （回帰ガードにはなるが独立検証にはなっていない）。
-- F3: `History::push` の `total_s` 単調性を前提に二分探索しているが assert が
-  無い（ずれると黙って誤値を返す）。`debug_assert!` の追加を検討。
+**follow-up（Opus 5 裁定 2026-09-22・F1/F3 は実施済み・F2 は WONTFIX）**:
+- **F1（実施済み）**: 比較器が `world.rs`・`classification.rs`・テストの
+  3 箇所に複製されており、本家との等価性を保証するテストがなかった。
+  `crates/sim-core/tests/classification_equivalence.rs` を新設し、実物理・
+  実 Driver AI 駆動の `World`（3 台・3000 sim tick）で
+  `World::standings()` と `Classification::update` の順序を毎 tick 突き合わせる
+  （本来の T-RACE-02 の姿）。
+- **F2（WONTFIX・Architect 判断）**: `t_race_05` のアサーションが実装式の
+  写しでトートロジー気味だが、回帰ガードとして機能しており書き直しコストに
+  見合わない。着手しない。
+- **F3（実施済み）**: `History::push` に `total_s` 単調非減少の
+  `debug_assert!` を追加（`classification.rs`）。後退が起きた時点で
+  早期検出する。
 
-**再検証**（修正後）: `cargo test --release --workspace` = **246 passed /
-0 failed**（B1 回帰テスト追加で 245→246）。`cargo clippy --workspace
---all-targets --release -- -D warnings` = 0。`cargo fmt --check` = clean。
+**再検証**（B1/B2 修正後・F1/F3 追加後）: `cargo test --release --workspace`
+= **247 passed / 0 failed**（F1 で新規 1 本追加・246→247）。`cargo clippy
+--workspace --all-targets --release -- -D warnings` = 0。`cargo fmt --check`
+= clean。
 
-**次アクション**: commit 可。F1〜F3 は任意の follow-up タスクとして起票可
-（優先度は Architect 判断）。
+**次アクション**: commit 済み。TASK-3-7a（車車間接触の設計文書。
+`docs/phase-3-contact.md`）が Architect 監査 APPROVED WITH NOTES 済みで
+次の優先タスク（全文は本文書「## TASK-3-7a」・`HANDOFF.md`「## TASK-3-7a
+受け入れ基準」）。
 
 ---
 

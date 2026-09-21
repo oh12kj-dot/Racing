@@ -79,6 +79,16 @@ impl History {
     }
 
     fn push(&mut self, tick: u64, total_s: f64) {
+        // `total_s = laps * track_length + s` は周回をまたいでも単調非減少のはず
+        // （F3・Opus 5 follow-up 2026-09-22）。ここが破れると Gap/Interval の
+        // 逆引き二分探索が誤動作するので、後退が起きた時点で早期に検出する。
+        debug_assert!(
+            self.samples
+                .back()
+                .is_none_or(|&(_, prev_total_s)| total_s >= prev_total_s),
+            "History::push: total_s が後退した（前回 {:?}, 今回 {total_s}）",
+            self.samples.back(),
+        );
         self.samples.push_back((tick, total_s));
     }
 

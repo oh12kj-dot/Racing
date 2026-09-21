@@ -1,14 +1,16 @@
 # HANDOFF.md — 引き継ぎ資料
 
-**現在地（最速で読むならここだけ・2026-09-22 更新・HEAD = `84b85de` + 未commit のTASK-3-6・監査済み）**:
+**現在地（最速で読むならここだけ・2026-09-22 更新・HEAD = `709b3d0`（TASK-3-6 commit 済み）・監査済み）**:
 Phase 2 完了。Phase 3 進行中——**TASK-3-3（計時）/ TASK-3-4（グリッド spawn）/
 TASK-3-5（レース状態機械・スタート手順）/ TASK-3-6（順位・Gap・Interval・
 Classification）が実装済み**（TASK-3-6 は Sonnet 実装 → **Opus 5 監査
-APPROVED WITH NOTES（blocking 2 件）→ Sonnet 修正・再検証済み。commit 待ち**）。
-`cargo test --release --workspace` = **246 passed / 0 failed**（監査で
-発見された B1 回帰テスト追加で 245→246）・
+APPROVED WITH NOTES（blocking 2 件）→ Sonnet 修正・再検証済み・commit 済み
+（709b3d0）**）。
+`cargo test --release --workspace` = **247 passed / 0 failed**（B1 回帰
+245→246、follow-up F1 の等価テスト追加で 246→247）・
 `clippy --workspace --all-targets --release -- -D warnings` = 0・
-`fmt --check` = clean。
+`fmt --check` = clean。TASK-3-7a（車車間接触設計文書）は Architect 監査
+**APPROVED WITH NOTES**（`docs/phase-3-contact.md`・`crates/**` 無変更）。
 
 **TASK-3-6 実装の要点（全文は `TODO.md`「## TASK-3-6 完了報告」と
 「### TASK-3-6 Architect 監査」）**:
@@ -40,16 +42,18 @@ APPROVED WITH NOTES（blocking 2 件）→ Sonnet 修正・再検証済み。com
   周回遅れの `LapsDown` 表現・B1 回帰（小周長トラックで周回カウンタ食い違い
   窓を踏んでも `LapsDown` に化けないことを確認）。
 
-**次アクション（優先順なし・並行着手可）**:
+**次アクション（Opus 5 裁定 2026-09-22・F1/F3 実施済み・残るは人間承認）**:
 
-1. **TASK-3-6 を commit。** 監査 blocking 2 件（B1/B2）は修正・再検証済み
-   （`cargo test`/`clippy`/`fmt` すべて緑）。次セッションはまずここから。
-2. **follow-up（任意・非ブロッキング）**: F1（`standings()` との等価性を
-   保証する `sim-core` 側テストが無い）・F2（T-RACE-05 のアサーションが
-   トートロジー気味）・F3（`History` の `total_s` 単調性に assert が無い）。
-   全文は `TODO.md`「### TASK-3-6 Architect 監査」。
-3. **TASK-3-7a**（車車間接触の設計文書のみ・**人間承認ゲート**）。
-   `crates/sim-vehicle` 凍結解除の申請が目的。コードは書かない。
+1. **follow-up F1/F3 は実施済み**（`crates/sim-core/tests/classification_equivalence.rs`
+   新設・`History::push` に `total_s` 単調性 `debug_assert!` 追加）。F2 は
+   Architect 判断で WONTFIX（トートロジー気味だが回帰ガードとして機能しており
+   書き直しコストに見合わない）。全文は `TODO.md`「### TASK-3-6 Architect 監査」。
+2. **TASK-3-7a（車車間接触の設計文書）は完成・Architect 監査 APPROVED WITH
+   NOTES 済み**（`docs/phase-3-contact.md`・`crates/**` 無変更）。**次は
+   人間承認申請**——`docs/phase-3-contact.md` §8 に束ねた 3 件
+   （① `sim-vehicle` 凍結解除 ② `sim-driver` 部分解除 ③ PLAN.md Phase 4
+   Following 項目削除の確認）を人間へ 1 往復で提示すること。
+   **承認が下りるまで TASK-3-7b（実装）にも TASK-3-8 にも着手しない。**
 
 **凍結中のクレート（変更禁止・解除は人間承認）**: `crates/sim-vehicle/**` 全体・
 `crates/sim-driver/**` 全体（`controller.rs` に限らずクレート全体）。
@@ -3194,3 +3198,49 @@ non-blocking note 6 件は TASK-3-6 へ送った（詳細は `TODO.md`「## TASK
 
 **次アクション**: TASK-3-6（順位/Gap/Interval/Classification）または
 TASK-3-7a（接触設計・人間承認ゲート）へ並行着手可。
+
+---
+
+## TASK-3-7a 受け入れ基準（Opus 5 裁定 2026-09-22）
+
+成果物は `docs/phase-3-contact.md` 1 本。**`crates/**` は一切触らない**
+（`git diff --stat` が `docs/phase-3-contact.md` のみであることが Acceptance
+条件のひとつ）。TODO.md「## TASK-3-7a」の既存契約 6 項目に加え、以下を必須とする:
+
+1. **ブロードフェーズ**: `(s, t)` 空間での近傍抽出を `sim-core` に置く根拠
+   （`sim-race` は `World` を知らない純関数層、`sim-vehicle` は他車を知らない、
+   という依存方向から演繹すること）。`wrap_s`/`signed_delta_s` を使い、S/F
+   跨ぎで近傍が切れないことを明示。
+2. **ナローフェーズ**: OBB/カプセルの選定理由。車体寸法の出どころ
+   （ハードコードせず既存の車両パラメータから取ること）を明示。
+3. **API 形（本タスクの核心）**: `Vehicle::step` に接触外力を渡す引数の具体形
+   （例 `&[ContactWrench]`、力＋作用点 or 力＋トルク）と、**原則 8 を侵さない
+   ことの論証**——「`VehicleState` を書き換えるのは依然 `Vehicle::step` の
+   内部のみであり、外部が渡すのは入力（原因）であって結果ではない」を原則
+   1・3 と併せて明文化する。
+4. **貫通回避**: ペナルティ法/逐次インパルスの選定と、**240 Hz・想定相対速度
+   でのめり込み量の定量見積り**（数値を出すこと。定性記述のみは不可）。
+   固定タイムステップ前提を崩さないこと。
+5. **決定性**: 接触ペアの走査順を `VehicleId` 昇順に固定する等、順序依存を
+   排除する具体手段。グローバル乱数・時刻依存乱数を導入しないこと（原則 5）。
+6. **`sim-vehicle` 変更範囲の厳密な列挙**: ファイル単位・関数単位・シグネチャ
+   単位で列挙し、既存呼び出し側の互換方針（新引数を取る形にするのか、既存
+   `step` を残して別関数にするのか）を明記する。承認申請の対象そのものなので
+   曖昧さを残さない。
+7. **追加要求**: (i) 接触が起きない場合に既存挙動がビット一致で不変であることを
+   設計上どう保証するか（TASK-3-8 と同じ「純加算」要件）。(ii) TASK-3-7b で
+   書く受け入れテストの**一覧だけ**を先に列挙する（実装はしない）。
+   (iii) リタイア車・ピット車など接触対象外の扱い。
+
+**人間承認申請は 1 往復にまとめる**（人間への問い合わせ回数を最小化）。
+同梱する 3 件:
+① `crates/sim-vehicle` の凍結解除（TASK-3-7b 用・変更範囲を厳密列挙）、
+② TASK-3-8 用の `crates/sim-driver/src/{perception,decision,planner}.rs` の
+部分解除（`controller.rs` は凍結継続）、
+③ PLAN.md Phase 4 Deliverables からの Following 項目削除の確認
+（Phase 3 スコープ裁定 4・未実施のまま残っている）。
+
+**Acceptance**: 上記 1〜7 がすべて記述されていること／`git diff --stat` が
+`docs/phase-3-contact.md` のみであること／Architect レビュー済みであること／
+① ② ③ を束ねた人間承認申請が提出されていること。
+**承認が下りるまで TASK-3-7b に着手しない。**
