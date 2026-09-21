@@ -15561,9 +15561,10 @@ N5 「リタイアは状態によらず保持」が `Finished` 状態では未�
 `19f3376`/`1771dcd` で確定済みだが、実装は別途監査が必要）。
 → **監査完了。commit 済み。**
 
-**次アクション**: TASK-3-6（順位・Gap・Interval・Classification）または
-TASK-3-7a（接触設計・人間承認ゲート）へ並行着手可。TASK-3-6 実装時に上記
-non-blocking note（特に N2 の `signed_delta_s` 化）を取り込むこと。
+**次アクション**: → TASK-3-6 実装完了（2026-09-21・下記「### TASK-3-6 完了報告」）。
+上記 non-blocking note（特に N2 の `signed_delta_s` 化）は TASK-3-6 のスコープ外
+（Classification は `RaceControl` のリタイア判定ロジックに触れていない）だったため
+未着手のまま——次に `RaceControl` の stall 検出を触るタスクで拾うこと。
 
 ---
 
@@ -15591,6 +15592,117 @@ non-blocking note（特に N2 の `signed_delta_s` 化）を取り込むこと�
 **触ってはいけない**: `crates/sim-core/src/world.rs` の `standings()`（既に正しい）
 
 **依存**: TASK-3-3
+
+---
+
+### TASK-3-6 完了報告（2026-09-21・Sonnet 5）
+
+**契約どおり `crates/sim-core/src/world.rs` は無変更（`git diff --stat` で確認済み）。
+新設 `crates/sim-race/src/classification.rs` のみ。**
+
+**実装の要点**:
+
+1. **順位**: `Classification::update` が `(laps, s)` の辞書順・降順を独立に
+   実装する（`World::standings()` と同じ比較規則。`sim-race -> sim-core` の
+   依存は禁止のため、既存の `standings()` を呼ぶことはできない）。安定ソート
+   （`Vec::sort_by` は安定）でスポーン順の同着を保つ。
+2. **Gap/Interval（タイムギャップ方式）**: 各車の走行履歴
+   `(tick, laps*track_length + s)` を `Classification` 内部の `History` に
+   蓄積する。基準車（首位 or 直前車）の履歴に対して、今この車がいる
+   積算距離に基準車がいつ到達していたかを二分探索＋線形補間で逆引きし、
+   `now_tick - reference_tick` を Gap とする。瞬時速度を使わないため
+   発進直後・停止中でも破綻しない。履歴が届かない場合（記録開始直後等）は
+   `Seconds(0.0)` にクランプ（負値を返さない）。履歴は `max_history_ticks`
+   （呼び出し側が Gap の実用上限から選ぶ）でトリムし、メモリを無限に
+   増やさない。
+3. **周回遅れ**: `reference.laps != car.laps` のときは秒を計算せず
+   `GapTime::LapsDown(diff)` を返す（Scope 2「秒に混ぜない」を型で強制）。
+4. **リタイア除外**: `CarInput.retired == true` の車は `update` が返す
+   `Vec<ClassificationEntry>` に一切現れない（配列添字は変えない。
+   `VehicleId` ずれ防止は呼び出し側 `CarInput` スライスの構造で担保）。
+5. **FastestLap/PersonalBest**: `RaceTiming::timer(car).personal_best()` /
+   `RaceTiming::fastest_lap()` を読むだけ（TASK-3-3 の正をそのまま反映。
+   書き換え経路なし）。
+
+**受け入れテスト**（`crates/sim-race/tests/classification.rs`・6 本・全緑）:
+
+- `t_race_02_standings_match_dictionary_order_every_tick`（T-RACE-02）:
+  5 台・速度バラバラ・3000 tick、毎 tick で `Classification` の順位と
+  `(laps, s)` 辞書順の独立計算を突き合わせる。
+- `t_race_02_ties_keep_spawn_order`: 完全同着 3 台でスポーン順を保つ。
+- `t_race_09_retired_car_excluded_from_classification`（T-RACE-09）:
+  リタイア車が出力から消え、残り 2 台の順位が 1/2 に詰まる。
+- `t_race_03_gap_monotonic_and_never_negative`（T-RACE-03）: 定速 2 台
+  （40 m/s vs 35 m/s）・2000 tick。Gap が単調非減少・負値ゼロを全 tick で確認し、
+  最終値を解析解 `t*(1 - v_follower/v_leader)` と誤差 0.05 s 未満で突き合わせる。
+- `t_race_gap_laps_down_when_lap_count_differs`: 周回差 2 で `LapsDown(2)` を返す
+  （秒と混ざらないことを型で確認）。
+- `t_race_05_fastest_lap_and_personal_best_match_timing`（T-RACE-05）: 速度差の
+  ある 2 台・4000 tick、毎 tick で `personal_best`/`is_fastest_lap` が
+  `RaceTiming` の値と一致することを突き合わせる。
+
+**回帰確認**: `cargo test --release --workspace` = **245 passed / 0 failed**
+（既存 239 + 新規 6）。`cargo clippy --workspace --all-targets --release --
+-D warnings` = 0。`cargo fmt --check` = clean。`git diff --stat` =
+`crates/sim-race/src/classification.rs`（新規）・`crates/sim-race/src/lib.rs`
+（re-export 追加のみ）・`crates/sim-race/tests/classification.rs`（新規）のみ。
+`crates/sim-core/**` 差分ゼロ。
+
+**未 commit**（Architect 監査後に commit すること）。
+
+**次アクション**: Architect が上記設計（特にタイムギャップの定義と
+履歴トリムの妥当性）を監査 → commit。承認後は TASK-3-7a（接触設計・
+人間承認ゲート）/ TASK-3-8（最小 Following）などへ並行着手可。
+
+---
+
+### TASK-3-6 Architect 監査（2026-09-22・Opus 5）— APPROVED WITH NOTES → 修正済み・commit 可
+
+**結論: APPROVED WITH NOTES（blocking 2 件・follow-up 3 件）。blocking 2 件は
+Sonnet が同日中に修正・回帰テスト追加・再検証済み。**
+
+**原則適合**: CLAUDE.md の 8 原則すべてクリア。特に原則 7（順位は `(laps, s)`
+辞書順のみ）は `classification.rs` の比較器と `world.rs::standings()` が
+完全一致することを確認済み。契約どおり `world.rs` 無変更・`sim-race` の依存は
+`sim-math`/`sim-track` のみ。
+
+**B1（blocking・機能バグ、修正済み）**: `LapsDown` の判定が**周回カウンタの差**
+になっていた。先行車が S/F を跨いでから後続車が跨ぐまでの窓（1 tick 未満〜
+数百 ms）、両者の周回カウンタが 1 だけ食い違うが積算距離差は 1 周長よりずっと
+小さい——この窓で毎周「+1 Lap」に誤表示していた。**修正**: 判定を
+`reference_total_s - car_total_s >= track_length`（積算距離ベース）に変更
+（`classification.rs` の `time_gap`）。**この欠陥を既存 6 テストのどれも
+踏んでいなかった**ため、回帰テスト
+`t_race_gap_stays_seconds_across_lap_crossings_when_within_one_lap` を追加
+（小周長トラック・僅差 2 台を 20,000 tick 走らせ、周回カウンタ食い違い窓を
+実際に踏んだ上で `LapsDown` に化けないことを確認）。
+
+**B2（blocking・doc/実装不一致、修正済み）**: doc は「履歴が届かない場合
+`None` になる」と書いていたが実装は `Seconds(0.0)` を返しており、3 分遅れの
+車が「+0.000」（テールに張り付いている車と区別不能）に見えてしまっていた。
+**修正**: `time_gap` の返り値を `GapTime` から `Option<GapTime>` に変更し、
+履歴が届かない場合は実際に `None` を返す（`gap`/`interval` フィールドは
+元々 `Option` なので呼び出し側のシグネチャ変更は不要）。既存テスト
+`t_race_03_gap_monotonic_and_never_negative` は発進直後に `None` を許容する
+形に修正（`prev_gap: Option<f64>` へ変更・`saw_none_at_start` アサート追加）。
+
+**follow-up（未着手・別タスクで可、blocking ではない）**:
+- F1: 比較器が `world.rs`・`classification.rs`・テストの 3 箇所に複製されて
+  おり、本家との等価性を保証するテストがない。`sim-core` は既に `sim-race` を
+  dev-dependency に持つため、`crates/sim-core/tests/**` に
+  `World::standings()` と `Classification::update` の並びが一致する等価テスト
+  を置けるはず（本来の T-RACE-02 の姿）。
+- F2: `t_race_05` のアサーションが実装式の写しでトートロジー気味
+  （回帰ガードにはなるが独立検証にはなっていない）。
+- F3: `History::push` の `total_s` 単調性を前提に二分探索しているが assert が
+  無い（ずれると黙って誤値を返す）。`debug_assert!` の追加を検討。
+
+**再検証**（修正後）: `cargo test --release --workspace` = **246 passed /
+0 failed**（B1 回帰テスト追加で 245→246）。`cargo clippy --workspace
+--all-targets --release -- -D warnings` = 0。`cargo fmt --check` = clean。
+
+**次アクション**: commit 可。F1〜F3 は任意の follow-up タスクとして起票可
+（優先度は Architect 判断）。
 
 ---
 

@@ -1,18 +1,54 @@
 # HANDOFF.md — 引き継ぎ資料
 
-**現在地（最速で読むならここだけ・2026-09-20 更新・HEAD = `68b14bf`）**:
+**現在地（最速で読むならここだけ・2026-09-22 更新・HEAD = `84b85de` + 未commit のTASK-3-6・監査済み）**:
 Phase 2 完了。Phase 3 進行中——**TASK-3-3（計時）/ TASK-3-4（グリッド spawn）/
-TASK-3-5（レース状態機械・スタート手順）が commit 済み**（いずれも Architect
-監査 APPROVED / APPROVED WITH NOTES）。`cargo test --release` = **239 passed /
-0 failed**・clippy 0・fmt clean・`sim-race` wasm32 build OK。
+TASK-3-5（レース状態機械・スタート手順）/ TASK-3-6（順位・Gap・Interval・
+Classification）が実装済み**（TASK-3-6 は Sonnet 実装 → **Opus 5 監査
+APPROVED WITH NOTES（blocking 2 件）→ Sonnet 修正・再検証済み。commit 待ち**）。
+`cargo test --release --workspace` = **246 passed / 0 failed**（監査で
+発見された B1 回帰テスト追加で 245→246）・
+`clippy --workspace --all-targets --release -- -D warnings` = 0・
+`fmt --check` = clean。
+
+**TASK-3-6 実装の要点（全文は `TODO.md`「## TASK-3-6 完了報告」と
+「### TASK-3-6 Architect 監査」）**:
+
+- 新設 `crates/sim-race/src/classification.rs`。`Classification::update` は
+  `World::standings()` と同じ `(laps, s)` 辞書順・安定ソートを**独立に**実装する
+  （依存方向の制約で `sim-core` を呼べないため。`world.rs` の `standings()` 自体は
+  無変更）。Opus 監査で `world.rs::standings()` との完全一致を確認済み。
+- Gap/Interval は**タイムギャップ方式**（実際のタイミングシステムと同じ定義）:
+  各車の走行履歴 `(tick, laps*track_length + s)` を保持し、基準車（首位 or
+  直前車）の履歴を「いつ今の自分の位置にいたか」で逆引きする。瞬時速度を
+  使わないため発進直後・速度ゼロでも破綻しない。履歴は `max_history_ticks` で
+  トリム（呼び出し側が Gap の実用上限から選ぶ）。
+- 周回差がある場合は秒に混ぜず `GapTime::LapsDown` を返す（Scope 契約どおり）。
+  **判定は周回カウンタの差ではなく積算距離の差（`track_length` 以上か）で行う**
+  （監査 B1 修正: 旧実装は S/F 通過タイミングがずれているだけの同一周回の車を
+  毎周「+1 Lap」に誤表示していた）。
+- 履歴が届かない場合（記録開始直後・トリムで範囲外）は `gap`/`interval` が
+  **実際に `None` になる**（監査 B2 修正: 旧実装は `Seconds(0.0)` を返しており
+  「3 分遅れの車が +0.000 表示」になっていた）。
+- リタイア車（`CarInput.retired`）は順位・Gap の出力から完全に除外
+  （配列からは削除しない）。
+- `FastestLap`/`PersonalBest` は TASK-3-3 の `RaceTiming`/`LapTimer` から読むだけ
+  （書き換えない）。
+- 受け入れテスト 7 本（`crates/sim-race/tests/classification.rs`）: T-RACE-02
+  （毎 tick の辞書順一致・同着の安定ソート）・T-RACE-03（Gap 単調非減少・
+  負値ゼロ・解析解との突き合わせ・発進直後の `None` 許容）・T-RACE-05（PB/
+  FastestLap が `RaceTiming` と一致）・T-RACE-09（リタイア車の除外）・
+  周回遅れの `LapsDown` 表現・B1 回帰（小周長トラックで周回カウンタ食い違い
+  窓を踏んでも `LapsDown` に化けないことを確認）。
 
 **次アクション（優先順なし・並行着手可）**:
 
-1. **TASK-3-6**（順位・Gap・Interval・Classification）。`TODO.md`「## TASK-3-6」。
-   実装時に TASK-3-5 監査の non-blocking note を取り込むこと
-   （特に N2: リタイア判定の stall 検出を生差分ではなく `signed_delta_s` に
-   直す。詳細は `TODO.md`「## TASK-3-5 完了報告」直後の監査追記）。
-2. **TASK-3-7a**（車車間接触の設計文書のみ・**人間承認ゲート**）。
+1. **TASK-3-6 を commit。** 監査 blocking 2 件（B1/B2）は修正・再検証済み
+   （`cargo test`/`clippy`/`fmt` すべて緑）。次セッションはまずここから。
+2. **follow-up（任意・非ブロッキング）**: F1（`standings()` との等価性を
+   保証する `sim-core` 側テストが無い）・F2（T-RACE-05 のアサーションが
+   トートロジー気味）・F3（`History` の `total_s` 単調性に assert が無い）。
+   全文は `TODO.md`「### TASK-3-6 Architect 監査」。
+3. **TASK-3-7a**（車車間接触の設計文書のみ・**人間承認ゲート**）。
    `crates/sim-vehicle` 凍結解除の申請が目的。コードは書かない。
 
 **凍結中のクレート（変更禁止・解除は人間承認）**: `crates/sim-vehicle/**` 全体・

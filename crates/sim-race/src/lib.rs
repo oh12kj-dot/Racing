@@ -19,11 +19,13 @@
 #![deny(unsafe_code)]
 #![warn(missing_docs)]
 
+mod classification;
 mod grid;
 mod lap_timer;
 mod state;
 mod timing;
 
+pub use classification::{CarInput, Classification, ClassificationEntry, GapTime};
 pub use grid::{
     build as build_grid, GridError, GridSpec, HEAD_GAP_FACTOR, LATERAL_SAFETY_M, ROW_SPACING_FACTOR,
 };
