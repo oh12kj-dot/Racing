@@ -1,8 +1,10 @@
 # HANDOFF.md — 引き継ぎ資料
 
-**現在地（最速で読むならここだけ・2026-09-22 更新・TASK-3-8 commit 済み・
-Opus 5 監査済み・次は TASK-3-8b）**:
-Phase 2 完了。Phase 3 進行中——**TASK-3-3〜3-8 実装済み・commit 済み。
+**現在地（最速で読むならここだけ・2026-09-22 更新・HEAD = `8865bf4`
+（TASK-3-8 commit 済み）・Opus 5 監査済み・次は TASK-3-8b）**:
+Phase 2 完了。Phase 3 進行中——**TASK-3-3〜3-8 実装済み・commit 済み
+（作業ツリークリーン。`view-engineering/package-lock.json` の変更のみ
+未commit・TASK-3-8 と無関係の別件なので触っていない）。
 TASK-3-8（最小 Following）は Opus 5 監査で Job 1 = APPROVED WITH NOTES。
 ただし監査で発見された **TASK-3-9 の前提条件を壊す重大な未解決課題**
 （下記）があり、**TASK-3-9（24 台性能予算）は TASK-3-8b 完了までブロック**。
