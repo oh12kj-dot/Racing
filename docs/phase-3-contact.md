@@ -235,8 +235,15 @@ F = k * penetration_depth + c * closing_velocity   （penetration_depth > 0 の�
 | ファイル | 変更内容 |
 |---|---|
 | `crates/sim-vehicle/src/vehicle.rs` | `pub fn step` のシグネチャに `external: &[ContactWrench]` を追加。`integrate_body` のシグネチャにも同じ引数を追加（既存の `contacts: &[Contact; 4]` とは別名・別型なので衝突しない）。力・トルク集計ループの後（アエロ加算の後）に `for c in external { force += c.force; torque += (c.point - position).cross(c.force); }` を追加。 |
-| `crates/sim-vehicle/src/lib.rs`（または新設 `contact.rs`） | `pub struct ContactWrench { pub force: Vec3, pub point: Vec3 }` を追加。既存の公開型（`ControlInput` 等）と同じ場所に置く。 |
-| `crates/sim-vehicle/tests/**`（`vehicle.rs`・`scenarios.rs` 等、`Vehicle::step` を直接呼ぶ計 19 箇所） | **機械的変更のみ**: 各呼び出しに `&[]`（空スライス）を引数として追加する。アサーション・期待値・テストの意図は一切変更しない——これにより全数ビット一致で緑を維持することが Acceptance。新規テスト（接触が実際に働く経路の検証）は TASK-3-7b で追加する。 |
+| `crates/sim-vehicle/src/contact.rs`（**新設と確定**。Architect 裁定
+  2026-09-22 N1-b——既存の `input.rs`/`state.rs`/`ground.rs` と同じ「1 モジュール
+  1 概念」の慣例に従う。`lib.rs` への同居は不可） | `pub struct ContactWrench { pub force: Vec3, pub point: Vec3 }` のみを定義する。 |
+| `crates/sim-vehicle/src/lib.rs` | `pub mod contact;` と `pub use contact::ContactWrench;` の 2 行のみ追加。 |
+| `crates/sim-vehicle/tests/**`（`vehicle.rs` 17 箇所・`scenarios.rs` 7 箇所、
+  `Vehicle::step` を直接呼ぶ**計 24 箇所**。Architect 裁定 N1-a——実測値に訂正。
+  承認範囲は件数ではなく述語で定義する: `crates/sim-vehicle/tests/**` 内の
+  全 `Vehicle::step` 呼び出しに `&[]` を追加。他の `.step`（プラント等、
+  存在する場合）には触れない） | **機械的変更のみ**: 各呼び出しに `&[]`（空スライス）を引数として追加する。アサーション・期待値・テストの意図は一切変更しない——これにより全数ビット一致で緑を維持することが Acceptance。新規テスト（接触が実際に働く経路の検証）は TASK-3-7b で追加する。 |
 
 **変更しない**: `apply_steering`・`solve_suspension`・`solve_wheels`・
 タイヤ/駆動系モデル・`VehicleParams`・`GroundProbe` トレイト定義。
@@ -296,16 +303,68 @@ G-1〜G-5 ゲート・耐久テスト）で `integrate_body` のループが 0 �
 
 ---
 
-## 8. 人間承認申請（1 往復にまとめる）
+## 8. 凍結解除申請と承認（Opus 5 承認・2026-09-22）
 
-以下 3 件をまとめて人間へ申請する:
+`CLAUDE.md`「## 役割」の 2026-09-22 ルール変更により、凍結クレート
+（`crates/sim-vehicle/**`・`crates/sim-driver/**`）の凍結解除は人間承認ではなく
+**Opus 5 の承認で足りる**。以下 3 件を Opus 5 が審査し、**全件 APPROVED**
+（最終判定 2026-09-22）。
 
-1. **`crates/sim-vehicle` の凍結解除**（TASK-3-7b 用）。変更範囲は本文書
-   §6 の表に厳密に限定する。
-2. **`crates/sim-driver/src/{perception,decision,planner}.rs` の部分解除**
-   （TASK-3-8「最小 Following」用。`controller.rs` は凍結継続）。
-3. **PLAN.md の Phase 4 Deliverables から「Following モード / 車間維持」
-   項目を削除する確認**（Phase 3 スコープ裁定で決定済み・未実施のまま
-   残っている記録上の整合作業）。
+### 8.1 `crates/sim-vehicle` の凍結解除 — APPROVED WITH NOTES → 反映済み
 
-**承認が下りるまで TASK-3-7b（本設計の実装）に着手しない。**
+変更範囲は本文書 §6 の表に厳密に限定する（Architect 裁定 N1-a/N1-b を反映
+済み: 呼び出し箇所は実測 24 箇所・`ContactWrench` は新設 `contact.rs` に確定）。
+
+### 8.2 `crates/sim-driver` の部分解除 — APPROVED WITH NOTES → 範囲確定
+
+**当初申請の `{perception,decision,planner}.rs` だけでは最小 Following は
+実装不能と判明**（`driver.rs` の `DriverObservation`/`Driver::update` 配線が
+他車情報の入口を持たないため）。Opus 5 が `driver.rs` の実装を直接確認した
+うえで、`driver.rs` を含めて次の範囲で解凍を承認する
+（この範囲を超える `crates/sim-driver/**` の変更は Sonnet の判断で行っては
+ならず、再度 Opus 承認を要する）:
+
+1. `perception.rs`/`decision.rs`/`planner.rs`: TASK-3-8 契約
+   （本 HANDOFF/TODO.md 記載）どおりの変更を許可する。
+2. **`driver.rs`（新規に解凍。許可範囲は以下 4 点のみ）**:
+   1. `DriverObservation<'a>` に他車情報の読み出し専用フィールドを
+      **1 個だけ**追加する（例 `pub neighbours: &'a [<型>]`。型定義は
+      `perception.rs` 側に置く）。既存 6 フィールドの型・名前・可変性は
+      変更不可。
+   2. `Driver::update` 内で `self.perception.update(...)` の**引数に
+      上記フィールドを渡す**（`Perception::update` のシグネチャ変更は
+      `perception.rs` 側の解除範囲に含まれる）。
+   3. `Driver::update` 内で `self.decision.update(...)` および
+      `self.planner.update(...)` に渡すのは **`Perception` が返した／
+      保持する認知後の他車ビューのみ**とする（`obs` のフィールドを
+      decision/planner へ直接渡すことは禁止——生の他車真値が認知の遅延・
+      ノイズをバイパスして下流に届くことを防ぐ。原則 4・5 に適合し、
+      新規 RNG 消費は既存 `perception` 副系列に限る）。
+   4. 必要なら `last_*` と同列の読み出し専用アクセサを 1 個追加してよい
+      （`&self` のみ）。
+   - **変更不可**: `Driver` の RNG 派生構造（`Driver::new` 内の `derive`
+     4 本・`update` 内での新規 `derive` 禁止）、`stab_buffer`/
+     `stab_capacity`/安定化経路、`assemble_truth`、`maybe_make_mistake`、
+     `clean` 判定、`update` の 4 層呼び出し順序、`update` の戻り値
+     `ControlInput`、`&mut self` 公開メソッドを `update` 1 本に限る規律、
+     `VehicleState` を `&` でのみ受ける規律。
+3. `controller.rs` は凍結継続（変更不可）。Following は既存 `Plan`
+   フィールド（`t_target`/`v_target`/`lookahead_m`/`aim_s`）だけで表現する
+   ——`v_target` の下方クランプ（`0 <= v_target <= speed_profile.v_at(s)`
+   の不変条件を維持したまま前車由来の上限をさらに下げる）と `t_target`
+   の調整のみ。`Plan` に新フィールドを追加して `controller.rs` に読ませた
+   時点で凍結違反＝ CRITICAL。
+4. `Planner::update` は既に 9 引数（`#[allow(clippy::too_many_arguments)]`）。
+   他車情報はスカラを増やさず**借用構造体 1 個**で渡すこと。
+
+### 8.3 PLAN.md の整合 — APPROVED WITH NOTES → 反映済み
+
+「Following モード/車間維持」の削除単独は不可（削除するとどのフェーズにも
+存在しない Deliverable になる）と Opus 5 が指摘。**同一編集で** Phase 3
+Deliverables に「最小 Following（TASK-3-8）」を追加し、Phase 4 Acceptance
+の「追突が発生しない」を Phase 3 側へ吸収した上で Phase 4 側は「高密度
+トラフィック下でも」に限定——`PLAN.md` に反映済み。
+
+**結論**: 8.1〜8.3 は全件 APPROVED。TASK-3-7b（車車間接触の実装）と
+TASK-3-8（最小 Following）へ着手してよい。実装後は本文書 §7(ii) の
+テスト一覧・TODO.md の既存契約に基づき Opus 5 が監査する。

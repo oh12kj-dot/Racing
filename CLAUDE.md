@@ -18,6 +18,13 @@ cargo test --release      # 124 passed / 0 failed が健全な状態
 - **Opus 5** = Architect / Technical Director / Reviewer / Quality Gate
 - **Sonnet 5** = Implementation Engineer（仕様どおりに実装する。設計変更は不可）
 - Engine / 言語 / 主要フレームワーク / 物理アーキテクチャの変更は**人間の承認が必須**
+- **凍結クレート（`crates/sim-vehicle/**`・`crates/sim-driver/**`）の凍結解除**は
+  人間承認ではなく **Opus 5 の承認で足りる**（2026-09-22 ルール変更・人間の明示指示）。
+  Opus は設計文書（変更範囲の厳密な列挙・原則適合の論証を含む）をレビューし
+  APPROVED/APPROVED WITH NOTES/REJECTED を判定する。REJECTED の場合は Sonnet へ
+  差し戻す。この解凍判断はサブエージェントへの委任連鎖の中では完結しない
+  ——Opus 自身が「このクレートに何を変更してよいか」を最終確定する主体である
+  必要があり、Opus 以外（Sonnet・他の自動化）が自己承認することはできない。
 
 Sonnet へタスクを渡すときは `TODO.md` の `# NEXT SONNET TASK` を全文渡すこと
 （IMPORTANT IMPLEMENTATION CONTRACT を含む）。実装後は Opus が監査してから commit する。

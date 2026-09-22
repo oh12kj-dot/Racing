@@ -120,9 +120,12 @@ Planner、Pure Pursuit + 縦方向制御、Driver Model 能力値の作用
 
 **Components**: `sim-race`, `sim-core`
 **Deliverables**: グリッド、スタート、ラップカウント、セクター計測、順位、Gap/Interval、
-Classification、フィニッシュ、車車間衝突（基本）、簡易 Broadcast Camera（Trackside + Chase）
+Classification、フィニッシュ、車車間衝突（基本）、最小 Following（前車追従・
+追突回避の最小形。横方向のライン変更・追い抜き・ディフェンスは含まない／TASK-3-8。
+Architect 裁定 2026-09-19「Phase 3 のスコープ裁定」4 により Phase 4 から前倒し）、
+簡易 Broadcast Camera（Trackside + Chase）
 **Acceptance**:
-- 24 台 60 分レースが破綻なく完走
+- 24 台 60 分レースが破綻なく完走（追突が発生しないことを含む）
 - 順位・Gap が常に整合
 - Simulation 予算 4.0 ms 以内
 - TESTING.md T-RACE-01〜10 全通過
@@ -134,9 +137,11 @@ Classification、フィニッシュ、車車間衝突（基本）、簡易 Broad
 
 **Goal**: 車が「前車を認識して走る」。
 
-**Deliverables**: Following モード、車間維持、スリップストリーム、ダーティエア、
-衝突回避、Blue Flag、周回遅れ処理
-**Acceptance**: 追突が発生しない。不自然な車間の詰まり・離れが起きない。
+**Deliverables**: スリップストリーム、ダーティエア、衝突回避、Blue Flag、
+周回遅れ処理
+（Following モード・車間維持は TASK-3-8 で Phase 3 へ前倒し済み。Architect 裁定
+2026-09-19「Phase 3 のスコープ裁定」4・2026-09-22 TASK-3-7a 承認時に本記述へ反映）
+**Acceptance**: 高密度トラフィック下でも不自然な車間の詰まり・離れが起きない。
 
 ---
 
