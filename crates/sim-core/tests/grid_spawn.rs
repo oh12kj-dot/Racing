@@ -513,6 +513,80 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
     );
 }
 
+/// TASK-3-8b Stage 2b Acceptance 4 報告用（`crates/**/src/**` 無変更・テストのみ）。
+///
+/// 上記 `t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report` と
+/// 同一条件で実走するが、`MAX_TICKS` に達しても panic せず、10 周未完走の車について
+/// `id`/`s`/`t`/`surf`/`within_limits`/`DriverMode`/`v_target` を報告する
+/// （Architect 裁定「Acceptance 4 の完走台数が 24 未満だった場合は実装を足さず
+/// 実測値を添えて差し戻す」に必要な生データを揃えるための Sonnet 追加テスト）。
+///
+/// 実行: `cargo test --release -p sim-core --test grid_spawn -- --ignored --nocapture \
+///  t_core_grid_b2_report_non_finishers`
+#[test]
+#[ignore = "TASK-3-8b Stage 2b Acceptance 4 報告専用。通常の cargo test には含めない"]
+fn t_core_grid_b2_report_non_finishers() {
+    const LAPS: f64 = 10.0;
+    const MAX_TICKS: u64 = 90_000;
+
+    let mut world = world_with_line();
+    let coords = build_real_grid(&world, N_CARS);
+    let models = varied_models(0xB2, N_CARS);
+    spawn_grid_varied(&mut world, &coords, 7, &models);
+
+    let track_length = world.track().length();
+    let mut prev_s: Vec<f64> = world.vehicles().iter().map(|e| e.coord.s).collect();
+    let mut traveled = [0.0_f64; N_CARS];
+    let mut done = [false; N_CARS];
+
+    for tick in 0..MAX_TICKS {
+        world.step_sim_tick();
+        let track = world.track();
+        let vehicles = world.vehicles();
+        for (i, e) in vehicles.iter().enumerate() {
+            traveled[i] += track.signed_delta_s(prev_s[i], e.coord.s);
+            prev_s[i] = e.coord.s;
+            if traveled[i] >= track_length * LAPS {
+                done[i] = true;
+            }
+        }
+        if done.iter().all(|&d| d) {
+            eprintln!("T-3-8b-REPORT: all {N_CARS} cars completed {LAPS} laps by tick {tick}.");
+            return;
+        }
+    }
+
+    let finished = done.iter().filter(|&&d| d).count();
+    eprintln!(
+        "T-3-8b-REPORT: {finished}/{N_CARS} cars completed {LAPS} laps within {MAX_TICKS} sim ticks."
+    );
+    let track = world.track();
+    for (i, &d) in done.iter().enumerate() {
+        if d {
+            continue;
+        }
+        let e = &world.vehicles()[i];
+        let surf = track.surface_at(e.coord);
+        let within = track.is_within_limits(e.coord);
+        let drv = world.driver(VehicleId(i));
+        let (v_target, mode) = match drv {
+            Some(dr) => (dr.plan().v_target, dr.intent().mode),
+            None => continue,
+        };
+        eprintln!(
+            "T-3-8b-REPORT non-finisher id={i} s={:.2} t={:+.3} laps={} traveled={:.1} \
+             ({:.2} laps) surf={surf:?} within_limits={within} mode={mode:?} v_target={v_target:.3} \
+             v={:.4}",
+            e.coord.s,
+            e.coord.t,
+            e.laps_completed,
+            traveled[i],
+            traveled[i] / track_length,
+            e.vehicle.state().forward_speed(),
+        );
+    }
+}
+
 /// TASK-3-8b Stage 1 — 診断専用テスト（`crates/**/src/**` は無変更）。
 ///
 /// B2（上記）と同一のグリッド・能力値バラつきで実走し、`forward_speed < 0.5 m/s`
@@ -647,5 +721,112 @@ fn t_core_grid_b2_diag_stall_cluster_head_v_target() {
             "  car {id}: first observed at tick {tick}, v_target={v_target:.3}, \
              v_target==0 -> {is_zero}"
         );
+    }
+}
+
+/// TASK-3-8b Stage 2b — Architect（Opus 5）の深掘り診断。**読み取り専用**。
+///
+/// Stage 1 が確定した事実（終端で 6 台が `v_target>0` / `clutch≈0.6` /
+/// `within_limits=false` のまま静止）に対して、車両側の生の物理量を追加で
+/// 記録する。`crates/**/src/**` は無変更。
+#[test]
+#[ignore = "TASK-3-8b Stage 2b Architect 診断。通常の cargo test には含めない"]
+fn t_core_grid_b2_diag_arch_stall_physics() {
+    const MAX_TICKS: u64 = 90_000;
+    let mut world = world_with_line();
+    let coords = build_real_grid(&world, N_CARS);
+    let models = varied_models(0xB2, N_CARS);
+    spawn_grid_varied(&mut world, &coords, 7, &models);
+
+    let mut stall_ticks = [0u32; N_CARS];
+    for tick in 0..MAX_TICKS {
+        world.step_sim_tick();
+        {
+            let vehicles = world.vehicles();
+            for (i, e) in vehicles.iter().enumerate() {
+                if e.vehicle.state().forward_speed().abs() < 0.5 {
+                    stall_ticks[i] += 1;
+                } else {
+                    stall_ticks[i] = 0;
+                }
+            }
+        }
+        let last = tick + 1 == MAX_TICKS;
+        if !(last || tick == 30_000 || tick == 60_000) {
+            continue;
+        }
+        let track_len = world.track().length();
+        for (i, &stalled) in stall_ticks.iter().enumerate() {
+            if stalled < 600 {
+                continue;
+            }
+            let (s, t, laps, st, surf, within) = {
+                let e = &world.vehicles()[i];
+                let surf = world.track().surface_at(e.coord);
+                let within = world.track().is_within_limits(e.coord);
+                (
+                    e.coord.s,
+                    e.coord.t,
+                    e.laps_completed,
+                    e.vehicle.state().clone(),
+                    surf,
+                    within,
+                )
+            };
+            let drv = world.driver(VehicleId(i));
+            let (v_target, aim_s, input) = match drv {
+                Some(d) => (d.plan().v_target, d.plan().aim_s, d.last_input()),
+                None => continue,
+            };
+            eprintln!(
+                "ARCH tick={tick} id={i} s={s:.2} t={t:+.3} laps={laps} track_len={track_len:.1} \
+                 surf={surf:?} within={within} vfwd={:.4} |v|={:.4} vel=({:.3},{:.3},{:.3}) \
+                 yaw={:.3} pitch={:.3} roll={:.3} pos=({:.2},{:.3},{:.2}) \
+                 omega=({:.3},{:.3},{:.3}) rpm={:.0} gear_state={} recovered={} \
+                 v_target={v_target:.2} aim_s={aim_s:.2} thr={:.3} brk={:.3} clu={:.3} \
+                 steer={:+.3} gear_in={} df={:.1}",
+                st.forward_speed(),
+                st.velocity.length(),
+                st.velocity.x,
+                st.velocity.y,
+                st.velocity.z,
+                st.yaw(),
+                st.pitch(),
+                st.roll(),
+                st.position.x,
+                st.position.y,
+                st.position.z,
+                st.angular_velocity.x,
+                st.angular_velocity.y,
+                st.angular_velocity.z,
+                st.engine_rpm,
+                st.gear,
+                st.recovered_steps,
+                input.throttle,
+                input.brake,
+                input.clutch,
+                input.steer,
+                input.gear,
+                st.aero_downforce,
+            );
+            for (k, w) in st.wheels.iter().enumerate() {
+                eprintln!(
+                    "   ARCH-W id={i} w={k} grounded={} load={:.1} comp={:.4} spin={:.3} \
+                     steer_ang={:+.3} sr={:+.4} sa={:+.4} flong={:+.1} flat={:+.1} \
+                     limit={:.1} usage={:.3}",
+                    w.grounded,
+                    w.load,
+                    w.compression,
+                    w.spin,
+                    w.steer_angle,
+                    w.slip_ratio,
+                    w.slip_angle,
+                    w.force_long,
+                    w.force_lat,
+                    w.friction_limit,
+                    w.grip_usage,
+                );
+            }
+        }
     }
 }

@@ -1,28 +1,83 @@
 # HANDOFF.md — 引き継ぎ資料
 
-**現在地（最速で読むならここだけ・2026-09-22 更新・HEAD = `8865bf4`
-（TASK-3-8 commit 済み）・**TASK-3-8b Stage 1（診断）完了・人間承認不要の
-純粋な事実確認のため commit 可・次は Stage 2b として Architect（Opus 5）へ
-差し戻し**）**:
-Phase 2 完了。Phase 3 進行中——**TASK-3-3〜3-8 実装済み・commit 済み
-（作業ツリーは `crates/sim-core/tests/grid_spawn.rs` の診断テスト追加 1 件
-のみ未commit。`view-engineering/package-lock.json` の変更は TASK-3-8 と
-無関係の別件なので触っていない）。
+**現在地（最速で読むならここだけ・2026-09-22 更新・HEAD = `d1b092d`
+（TASK-3-8b Stage 1 診断 commit 済み）・**TASK-3-8b Stage 2b を Sonnet が実装・
+Acceptance 1〜3 達成、**Acceptance 4（10 周完走 24/24）未達（13/24）のため
+契約どおり Architect（Opus 5）へ差し戻し中。次は Opus 5 が `TODO.md`
+「### TASK-3-8b Stage 2b 完了報告」を読み Stage 3 を判断する**）**:
+Phase 2 完了。Phase 3 進行中——**TASK-3-3〜3-8 実装済み・commit 済み。
+作業ツリー未commit: `crates/sim-driver/src/controller.rs`（発進デッドロック
+解除・3 定数 + `stall_ticks` フィールド）・`crates/sim-driver/src/planner.rs`
+（コース外復帰の先読み延長）・`crates/sim-core/tests/grid_spawn.rs`
+（Architect 診断テスト 1 本 + Sonnet 報告用テスト 1 本、いずれも `#[ignore]`・
+読み取り専用）・`TODO.md`/`HANDOFF.md` の記載更新。`crates/sim-vehicle/**` は
+無変更（凍結継続・確認済み）。`view-engineering/package-lock.json` の変更は
+無関係の別件なので触っていない。
 TASK-3-8（最小 Following）は Opus 5 監査で Job 1 = APPROVED WITH NOTES。
 
-**TASK-3-8b Stage 1（診断）完了・重要な仮説修正あり（全文は `TODO.md`
-「### TASK-3-8b Stage 1 完了報告」）**: 90,000 tick 実走の終端で恒久的に
-停止したクラスタ先頭車 6 台（id 4,5,8,12,17,21）は**全台 `v_target > 0`**
-（58〜63 m/s）で、`v_target == 0` は 1 件も観測されなかった。**しかも
-全 6 台が `mode=FreeAir`・`gap=None`——Following を一度も発火させていない。**
-これは TASK-3-8 監査時点の仮説（`planner.rs` の Following 速度則が
-`v_lead=0` で吸収状態になる）では説明できない別機構であることを意味する。
-6 台に共通する事実: `throttle≈0.718`・`brake≈0`・`clutch≈0.59〜0.60`
-（`0.0`=完全接続でも `1.0`=完全切断でもない中間値に張り付き）・
-`within_limits=false`（トラック有効領域外）。**Scope 契約どおり Stage 2b
-（`planner.rs` の修正では根治不能・`controller.rs`/`sim-vehicle` 側の
-疑い）としてここで停止し、Architect の判断を仰ぐ。TASK-3-9 のブロックは
-継続。**
+**TASK-3-8b Stage 2b 実装結果の要点（全文は `TODO.md`「### TASK-3-8b Stage 2b
+完了報告」）**: Part A（`controller.rs` クラッチ解除）・Part B（`planner.rs`
+コース外復帰）とも Architect 確定の数式・定数どおりに実装。
+**Acceptance 1（B1 退行ゼロ）= 達成**（`worst corridor outside = 0.0000 m`・
+変更前と完全一致）。**Acceptance 2（全体回帰）= 達成**（全緑・clippy 0・
+fmt clean）。**Acceptance 3（固定点消滅）= 達成**（90,000 tick 終端まで
+600 tick 以上静止した車はゼロ——Stage 1 で見つかった 6 台の恒久停止は
+完全に解消）。**Acceptance 4（10 周完走 24/24）= 未達**: 24 台中 **13 台**
+のみが 90,000 tick 以内に完走（起票時点の 8/24 からは改善）。非完走 11 台は
+全台 `v>0`（固定点ではない）・9/11 台は `within_limits=false`
+（コース外の Gravel/Grass を低速で走行中）・2 台（id 6・12）は
+`within_limits=true` だが `v_target` に対して大幅に低速。Part A/Part B の
+寄与切り分けは行っていない（契約どおり両方同時適用のため不可能）。
+**契約の差し戻し条件に該当するため Sonnet はこれ以上実装せず停止した。**
+
+**🔴 TASK-3-8b Stage 2b Architect 裁定（2026-09-22・Opus 5・全文は `TODO.md`
+「### TASK-3-8b Architect 裁定」。これが現在の最重要文書）**
+
+Stage 1（Sonnet）の事実確認——終端で恒久停止した 6 台（id 4,5,8,12,17,21）は
+全台 `v_target > 0`・`mode=FreeAir`・`gap=None`・`clutch≈0.6`・
+`within_limits=false`——を Architect が受理・独立再現し、**根因を確定した**。
+
+**根因 = バグではなく、タイヤ静止摩擦ばね／発進クラッチ／Pure Pursuit が
+作る数学的に安定な固定点**（4 成分がすべて揃って初めて成立）:
+
+1. **横方向の境界が無い**: 停止 6 台の `t` は `+14.7 / −49.6 / +69.7 / +77.3 /
+   +124.0 / −210.0 m`。`TrackGround::probe` は station 平面を無限に外挿し、
+   `Track::surface_at` は縁石外の全 `|t|` に `runoff`(=Gravel) を返す。
+   バリアもコース外リタイア判定も無いため、飛び出した車は砂利平面を
+   200 m 離れて走り続ける（id 5/12/17 は同一コーナーで独立に沈んだ 3 台）。
+2. **発進クラッチが車速だけの関数**（`controller.rs:403-408`）。`speed=0` で
+   `clutch ≡ LAUNCH_CLUTCH_BITE = 0.6` に恒久固定 → 伝達トルクはエンジンの
+   40%、エンジンは idle にクランプ（実測 6 台とも `rpm=1200` ちょうど）。
+   **クラッチは速度が上がらないと閉じず、速度はクラッチが閉じないと
+   上がらない鶏と卵のデッドロック。**
+3. **`v=0` ではタイヤが 100% 静止摩擦ばね**（`tyre.rs:163-165` の
+   `w=smoothstep(0,LOW_SPEED_BLEND,0)=0`）。`slip_vel=0` なので蓄えた変位が
+   永久に凍結する。
+4. **`v=0` で `lookahead_m` が `LOOKAHEAD_MIN_M=5.0` にクランプ**され、
+   数十 m 横にいる車が「ほぼ真横」を狙って `steer` が ±1.000 に飽和
+   （前輪実舵角 ±0.500 rad = フルロック）。その前輪スクラブ抗力が
+   後輪駆動力を打ち消す。
+
+実測検証（id 4・Architect の手計算）: 車体系の合力 `ΣFx=−12.7 N`/
+`ΣFz=−110.9 N`（車重 1,245 kg に対し実質ゼロ）、4 輪とも `spin≡0.000`
+（`T_drive = F_long·r` が厳密成立）、`recovered_steps=0`・NaN なし・
+摩擦円内。tick 30,000→60,000→89,999 で位置が小数第 3 位まで不変。
+
+**凍結解除の裁定**:
+- `crates/sim-driver/src/controller.rs` = **APPROVE（範囲厳密限定）**。
+  許可は 3 点のみ: 定数 3 個追加（`LAUNCH_STALL_{SPEED_MS,DWELL_S,RAMP_S}`）／
+  `Controller` に `stall_ticks: u32` を 1 個追加／`let clutch = ...` 式の差し替え。
+  それ以外はビット不変であること。
+- `crates/sim-vehicle/**` = **REJECT（凍結継続）**。プラントは仕様どおりで
+  `recovered_steps=0`・力は摩擦円内。静止摩擦ばねはグリッド上の 24 台が
+  静止していられる根拠そのもの。停止を作っているのは入力であってプラントではない。
+  **Sonnet は 1 行も変更しないこと。**
+- `crates/sim-driver/src/planner.rs` = TASK-3-8 の承認範囲のまま継続（新規解除不要）。
+
+**Stage 2a は発火させない**: 6 台は `Following` ブロックへ一度も入っていないため
+`v_creep` は評価すらされず無効。TASK-3-8 監査の吸収状態の指摘は撤回しないが、
+6 台が動き出した後の再実測（Stage 3）でなお完走しない車が残る場合にのみ
+実装する（同時変更は切り分け不能になる）。**TASK-3-9 のブロックは継続。**
 `cargo test --release --workspace` = **全緑**（`t_core_grid_b1_full_grid_start_
 one_lap_zero_corridor_deviation` の `#[ignore]` を解除・green。新規 ignore 1 件
 `t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report`——後述の
@@ -115,33 +170,53 @@ one_lap_zero_corridor_deviation` の `#[ignore]` を解除・green。新規 igno
   周回遅れの `LapsDown` 表現・B1 回帰（小周長トラックで周回カウンタ食い違い
   窓を踏んでも `LapsDown` に化けないことを確認）。
 
-**次アクション（TASK-3-8b Stage 1 完了・次は Stage 2b として Architect 判断待ち）**:
+**次アクション（Sonnet 実装済み・次は Architect の Stage 3 判断待ち）**:
 
-1. **人間 or 次セッションが最初にすべきこと**: `TODO.md`「### TASK-3-8b
-   Stage 1 完了報告」を Opus 5（Architect）に読ませ、Stage 2b の裁定
-   （`controller.rs`/`sim-vehicle` 側のどこが原因か・凍結解除が要るか・
-   修正方針）を仰ぐ。**Sonnet はこの先を自己判断で実装しない**
-   （Scope 契約の Stage 2b 分岐そのもの）。
-2. Stage 1 で判明した事実（要点）: 90,000 tick 終端で恒久停止した
-   クラスタ先頭車 6 台は全台 `v_target>0`・`mode=FreeAir`・`gap=None`
-   （Following 未発火）・`clutch≈0.6`（中間値に張り付き）・
-   `within_limits=false`。**当初仮説（Following 吸収状態）はこれら 6 台の
-   停止機構としては当てはまらないことが確認された**——`planner.rs` は
-   無罪と暫定的に言える（該当コードパスに到達していないため）。
-3. 診断用テスト `t_core_grid_b2_diag_stall_cluster_head_v_target`
-   （`crates/sim-core/tests/grid_spawn.rs`・`#[ignore]`）は commit 済み
-   前提で残置してよい（`crates/**/src/**` 差分ゼロ・診断専用・通常
-   実行には含まれない）。Stage 2 適用後も回帰用に再利用できる。
-4. **follow-up（任意・非ブロッキング）**: TASK-3-7b の T-RACE-06/T-RACE-08
+1. **次セッションが最初にすべきこと**: `TODO.md`「### TASK-3-8b Stage 2b
+   完了報告（2026-09-22・Sonnet 5）」を Opus 5（Architect）に読ませ、
+   Stage 3 の判断を仰ぐ。Sonnet は契約の差し戻し条件（Acceptance 4 が 24
+   未満）に該当したため、**これ以上の実装を自己判断で行わず停止済み**。
+2. **実装結果の要点**: Part A（`controller.rs`）・Part B（`planner.rs`）とも
+   Architect 確定の数式・定数のまま実装。Acceptance 1（B1 退行ゼロ）・
+   Acceptance 2（全体回帰）・Acceptance 3（固定点消滅——600 tick 以上静止する
+   車がゼロ）は**達成**。**Acceptance 4（10 周完走 24/24）は未達
+   （13/24。起票時点の 8/24 からは改善）。**
+3. **非完走 11 台の実測**（`TODO.md` 完了報告に表あり）: 全台 `v>0`（固定点
+   ではない）。9/11 台は `within_limits=false`（コース外の Gravel/Grass を
+   低速走行中）。2 台（id 6・12）は `within_limits=true` だが
+   `v_target` に対して大幅に低速。Part A/B の寄与切り分けは
+   **していない**（契約どおり両方同時適用のため）。
+4. Architect が検討すべき論点（Sonnet からの申し送り・結論は出していない）:
+   (a) 非完走の残存要因が Part A/B のチューニング不足（値の調整が要る）か、
+   (b) 下記 5 の「コース外バリア無し」という Phase 3 既知欠落が
+   「24 台全車 10 周完走」という B2 合否基準自体にそぐわないのか、
+   (c) Part A/B の寄与を切り分ける追加実験が要るか。
+5. 診断・報告用テスト 3 本（`crates/sim-core/tests/grid_spawn.rs`・全て
+   `#[ignore]`・`crates/**/src/**` 差分ゼロ）は回帰用に残置してよい:
+   `t_core_grid_b2_diag_stall_cluster_head_v_target`（Stage 1・Sonnet）・
+   `t_core_grid_b2_diag_arch_stall_physics`（Stage 2b・Architect。
+   車輪ごとの `load/spin/slip/force_long/force_lat/grip_usage` と
+   `surface/within_limits/rpm/recovered_steps` まで出す）・
+   `t_core_grid_b2_report_non_finishers`（Stage 2b Acceptance 4 報告用・
+   Sonnet。panic せず非完走車の詳細を出力）。各 190〜230 秒。
+6. **範囲外として記録（起票しない・蒸し返さない）**: コースに横方向の境界が
+   無く大きく外れた `t` まで走れてしまう件はバリア = Phase 4 の題材。ただし
+   B2 の「24 台全車完走」基準がこの欠落に暗黙に依存していることは、
+   非完走 11 台中 9 台が `within_limits=false` だったという今回の実測が
+   裏付けている。Stage 3 の判断材料として記録しておく。
+7. **follow-up（任意・非ブロッキング）**: TASK-3-7b の T-RACE-06/T-RACE-08
    専用受け入れテストが未作成（`TODO.md`「## TASK-3-7b 完了報告」参照）。
-   TASK-3-8 監査 Note N3/N5（定数重複・単体テスト不足）は Stage 2 実装時に
+   TASK-3-8 監査 Note N3/N5（定数重複・単体テスト不足）は Stage 3 実装時に
    併せて解消すること。
 
 **凍結中のクレート（変更禁止・解除は Opus 5 承認）**: `crates/sim-vehicle/**`
 全体（TASK-3-7b で `contact.rs` 追加・`Vehicle::step` シグネチャ変更は承認
-済み範囲内で実施済み）・`crates/sim-driver/**`（TASK-3-8 の承認範囲は上記の
-とおり `perception.rs`/`decision.rs`/`planner.rs`/`driver.rs` の一部のみ。
-`controller.rs` は凍結継続）。
+済み範囲内で実施済み。**TASK-3-8b Stage 2b で解除を要請されたが Opus 5 が
+2026-09-22 に REJECT ——凍結継続**）・`crates/sim-driver/**`（TASK-3-8 の
+承認範囲は `perception.rs`/`decision.rs`/`planner.rs`/`driver.rs` の一部。
+**`controller.rs` は 2026-09-22 の Opus 5 裁定で TASK-3-8b Stage 2b に限り
+凍結解除済み——許可範囲は定数 3 個追加・`stall_ticks: u32` フィールド 1 個追加・
+`let clutch = ...` 式の差し替えの 3 点のみで、他はビット不変であること**）。
 
 **K-1 系は Phase 4 前提条件へ降格済み（決着済み・蒸し返さない）**: K-1-A
 （グリッド発進からの合流不能・操舵アクチュエータ飽和）は人間裁可「案 A」

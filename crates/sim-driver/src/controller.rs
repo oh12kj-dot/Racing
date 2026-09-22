@@ -101,6 +101,12 @@ const LAUNCH_SPEED_MS: f64 = 3.0;
 /// 調整対象（範囲 `[0.3, 1.0]`）。エンジン回転は idle にクランプされるため
 /// バイト点を上げたときの制約はエンジンのボギングではなく駆動輪のホイールスピン。
 const LAUNCH_CLUTCH_BITE: f64 = 0.6;
+/// 発進デッドロック検出の速度しきい値 [m/s]。
+const LAUNCH_STALL_SPEED_MS: f64 = 0.5;
+/// 発進デッドロックと判定するまでの継続時間 [s]。
+const LAUNCH_STALL_DWELL_S: f64 = 2.0;
+/// デッドロック解除でクラッチを閉じ切るまでのランプ時間 [s]。
+const LAUNCH_STALL_RAMP_S: f64 = 1.0;
 /// アップシフト回転数割合（`limiter_rpm` に対する）。
 ///
 /// TASK-2-3 Part F: `0.97` からわずかに下げる（`[0.90, 0.97]` の範囲で Architect 承認）。
@@ -178,6 +184,7 @@ pub struct Controller {
     current_gear: i8,
     gear_dwell: u32,
     min_gear_dwell: u32,
+    stall_ticks: u32,
 }
 
 impl Controller {
@@ -211,6 +218,7 @@ impl Controller {
             current_gear: 1,
             gear_dwell: u32::MAX / 2,
             min_gear_dwell: (MIN_GEAR_DWELL_S / SIM_DT).ceil() as u32,
+            stall_ticks: 0,
         }
     }
 
@@ -400,9 +408,26 @@ impl Controller {
         // ================= ギア / クラッチ =================
         let speed = perceived.speed.max(0.0);
         self.update_gear(speed);
+        // 発進デッドロックの解除（TASK-3-8b Stage 2b・Architect 裁定 2026-09-22）。
+        // 旧実装は clutch を車速だけの関数にしていたため、speed = 0 では
+        // clutch ≡ LAUNCH_CLUTCH_BITE に張り付き、伝達トルクがエンジントルクの
+        // 40% に固定される（エンジンもアイドルにクランプされる）。コースアウトして
+        // 前輪がフルロックでスクラブしている車では、この 40% の駆動力が前輪の
+        // 静止摩擦ばねと厳密に釣り合い、v = 0 の安定固定点へ落ちて二度と動かない
+        // （実測: 6 台が 60,000 tick 以上・位置が小数第 3 位まで不変）。
+        // 「スロットルを踏み、ブレーキを踏まず、それでも車が動かない」状態が
+        // LAUNCH_STALL_DWELL_S 続いたら、クラッチを完全接続まで閉じて固定点を壊す。
+        if speed < LAUNCH_STALL_SPEED_MS && throttle > 0.1 && brake < 0.05 {
+            self.stall_ticks = self.stall_ticks.saturating_add(1);
+        } else {
+            self.stall_ticks = 0;
+        }
+        let stall_release = saturate(
+            (f64::from(self.stall_ticks) * SIM_DT - LAUNCH_STALL_DWELL_S) / LAUNCH_STALL_RAMP_S,
+        );
         let clutch = if speed < LAUNCH_SPEED_MS && self.current_gear == 1 {
             // 半クラッチ発進: バイト点から始めて LAUNCH_SPEED_MS で全接続へ閉じる。
-            LAUNCH_CLUTCH_BITE * (1.0 - saturate(speed / LAUNCH_SPEED_MS))
+            LAUNCH_CLUTCH_BITE * (1.0 - saturate(speed / LAUNCH_SPEED_MS)) * (1.0 - stall_release)
         } else {
             0.0
         };

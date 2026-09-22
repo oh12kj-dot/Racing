@@ -945,9 +945,11 @@ Forward のみ +1。逆走相殺・後方スタート判定は Phase 3 のレー
 
 ---
 
-# NEXT SONNET TASK
+# NEXT SONNET TASK（**失効・履歴**: Phase 2 / TASK-2-28〜2-29 当時のもの。
+# 現行の契約は「### TASK-3-8b Architect 裁定（2026-09-22・Opus 5）」直後の
+# `# NEXT SONNET TASK` であり、そちらが唯一有効である）
 
-> ## 現在の状態（2026-09-18 更新・**これが正**）
+> ## 現在の状態（2026-09-18 更新・**当時**）
 >
 > **TASK-2-18〜2-27 は完結・commit 済み（`52783c5`/`eea5e93`/`c4f3805`/`af0e6f5`）。
 > TASK-2-28 Phase 0 は完了・Architect 監査済み（2026-09-18・APPROVED WITH NOTES）。
@@ -16124,6 +16126,424 @@ Scope 起票時の Opus 5 の想定どおりの分岐になった。Sonnet の�
 `cargo clippy --workspace --all-targets --release -- -D warnings` = 0。
 `cargo fmt --check` = clean。`git diff --stat` =
 `crates/sim-core/tests/grid_spawn.rs` の 1 ファイルのみ・`crates/**/src/**` 差分ゼロ。
+
+---
+
+### TASK-3-8b Architect 裁定（2026-09-22・Opus 5）
+
+**判定**: Sonnet の Stage 1 報告を受理する。方法論・データとも妥当であり、
+「終端の恒久停止 6 台は `v_target > 0` かつ Following 未発火」という事実確認は
+**独立に再現・確認した**。Scope 契約の **Stage 2b** へ進む。
+
+Architect は Stage 1 の計装を拡張した読み取り専用テストを 1 本追加して
+根因を特定した（`crates/sim-core/tests/grid_spawn.rs` の
+`t_core_grid_b2_diag_arch_stall_physics`・`#[ignore]`・`crates/**/src/**` 無変更）。
+実行: `cargo test --release -p sim-core --test grid_spawn -- --ignored --nocapture
+t_core_grid_b2_diag_arch_stall_physics`（127.7 s）。
+
+---
+
+#### 1. 根因（確定・実測に基づく）
+
+停止は「バグ」ではなく、**タイヤ静止摩擦ばね・発進クラッチ・Pure Pursuit の
+3 者が作る安定な固定点**である。3 つの成分がすべて同時に成立して初めて起こる。
+
+**観測（tick 89,999・原文ログの要点）**
+
+```
+id=4  s=1110.02 t=+14.705 laps=3  surf=Gravel within=false vfwd=0.0000 |v|=0.0000
+      rpm=1200 recovered=0 v_target=59.33 aim_s=s+5.00 thr=0.718 brk=0.000 clu=0.600 steer=-0.999
+  w0 grounded=true load=2749 spin=0.000 steer_ang=-0.500 sr=-0.0000 flong=-683.7 flat=+147.3 limit=1484.7 usage=0.471
+  w1 grounded=true load=2744 spin=0.000 steer_ang=-0.500 sr=-0.0000 flong=-681.1 flat=-1169.0 limit=1482.7 usage=0.912
+  w2 grounded=true load=3357 spin=0.000 steer_ang=+0.000 sr=+0.0000 flong=+839.2 flat=-109.8 limit=1714.7 usage=0.494
+  w3 grounded=true load=3357 spin=0.000 steer_ang=+0.000 sr=-0.0000 flong=+835.2 flat=+242.7 limit=1714.7 usage=0.507
+id=21 t=-209.991  id=12 t=+124.045  id=17 t=+77.281  id=5 t=+69.678  id=8 t=-49.615
+（6 台とも surf=Gravel・within=false・rpm=1200・clu≈0.60・spin=0.000・recovered=0）
+```
+
+**(a) 車はコース外の砂利へ出ており、横方向の境界が存在しない。**
+停止 6 台の `t` は **+14.7 / −49.6 / +69.7 / +77.3 / +124.0 / −210.0 m**。
+`TrackGround::probe`（`crates/sim-core/src/ground.rs`）は station の平面を `t` 方向へ
+無限に外挿し、`Track::surface_at`（`crates/sim-track/src/track.rs:362`）は縁石より
+外側のあらゆる `|t|` に対して `sec.runoff`（= Gravel・`grip 0.35`・`within_limits
+false`）を返す。バリアもコース外判定によるレースコントロールも存在しないため、
+コースアウトした車は**サーキットから 200 m 離れた無限の砂利平面を走り続ける**。
+id 5 / 12 / 17 は `s ≈ 2,394〜2,405`・`t ≈ +68〜+77` と同一地点に固まっており、
+「後続が前走車に詰まって止まった行列」ではなく**同じコーナーで独立に飛び出して
+同じ砂利溜まりに沈んだ 3 台**である。
+
+**(b) 発進クラッチが車速だけの関数であり、`v = 0` で恒久的に半クラのまま張り付く。**
+`controller.rs:403-408`:
+```rust
+let clutch = if speed < LAUNCH_SPEED_MS && self.current_gear == 1 {
+    LAUNCH_CLUTCH_BITE * (1.0 - saturate(speed / LAUNCH_SPEED_MS))
+} else { 0.0 };
+```
+`speed = 0` ⇒ `clutch ≡ LAUNCH_CLUTCH_BITE = 0.6`（実測 0.593〜0.600）。
+`powertrain.rs:112,161` の `engaged = 1 - clutch = 0.4` により伝達トルクは
+エンジントルクの 40% に固定され、さらに `powertrain.rs:151-157` の
+`lerp(engine_omega, driveline_omega=0, 0.4)` → `clamp(.., idle_omega, ..)` により
+エンジンはアイドルに貼り付く（実測 **6 台すべて `rpm = 1200` = `idle_rpm` ちょうど**）。
+**これは鶏と卵のデッドロックである**——クラッチは速度が上がらないと閉じず、
+速度はクラッチが閉じないと上がらない。
+
+**(c) `v = 0` ではタイヤが 100% 静止摩擦ばねになり、減衰項が存在しない。**
+`tyre.rs:163-165` の低速ブレンド `w = smoothstep(0, LOW_SPEED_BLEND, v_abs)` は
+`v_abs = 0` で `w = 0` になり、タイヤ力は完全に静止摩擦ばね
+`fsx = -k_stick·mem.stick_long - c_stick·slip_vel_long` になる。
+`mem.stick_*` は `slip_vel·dt` を積分するだけで、`fs > limit`（摩擦円超過）の
+ときにしか引き戻されない。`v = 0 ∧ spin = 0` では `slip_vel = 0` なので
+**蓄えられた変位が永久に凍結し、タイヤは地面に固定されたばねとして振る舞う**。
+
+**(d) Pure Pursuit がフルロックに飽和し、前輪スクラブが駆動力を厳密に打ち消す。**
+`v = 0` では `planner.rs:261-266` の `lookahead_m` が `LOOKAHEAD_MIN_M = 5.0` に
+クランプされ、`aim_s = s + 5.00`（実測一致）。基準線から 15〜210 m 横にいる車に
+とって「5 m 先の基準線」は**ほぼ真横**であり、`controller.rs` の `alpha ≈ ±90°` で
+`steer` が ±1.000 に飽和する（実測 6 台中 5 台・前輪実舵角 `±0.500 rad` = フルロック）。
+フルロックの前輪は静止摩擦ばねによる大きな抗力（`flong ≈ −680 N`/輪・
+grip usage 最大 0.997）を出す。
+
+**固定点の検証（id 4 の生データから Architect が手計算）**。前輪は実舵角
+`δ = −0.499 rad` ぶん回っているので車体系へ回してから合計する:
+
+| 車輪 | 車体 X [N] | 車体 Z [N] |
+|---|---|---|
+| FL | −579.3 | +371.0 |
+| FR | −1095.7 | −580.2 |
+| RL | +832.4 | −127.1 |
+| RR | +829.9 | +225.4 |
+| **合計** | **−12.7** | **−110.9** |
+
+車重 1,245 kg に対して **合力は実質ゼロ**。車輪回転についても
+`vehicle.rs:418-419` の `spin += (T_drive − F_long·r)/I·dt` が
+`T_drive = F_long·r` で厳密に釣り合い、**`spin ≡ 0.000`（4 輪すべて）**。
+`recovered_steps = 0`・NaN なし・`grip_usage ≤ 0.997`（摩擦円内）。
+tick 30,000 → 60,000 → 89,999 で `s`・`t`・`pos` が小数第 2〜3 位まで**完全に不変**。
+すなわちこれは積分器の破綻でも数値的な異常でもなく、**制御則が作り出した
+数学的に安定な固定点**であり、ループのどこにも復帰項が存在しない。
+
+**(e) `planner.rs` の Following 吸収状態は、この 6 台については無罪で確定。**
+Sonnet の結論を支持する。6 台は `mode = FreeAir` / `gap = None` であり
+Following ブロックへ一度も入っていない。ただし **TASK-3-8 監査時の吸収状態の
+指摘そのものは撤回しない**——本裁定で扱うのは「クラスタ先頭の 6 台」であり、
+その後方に詰まった車の挙動は別問題として Stage 3 で実測してから判断する。
+
+---
+
+#### 2. 凍結解除の裁定
+
+**(i) `crates/sim-driver/src/controller.rs` — 凍結解除を APPROVE する（範囲厳密限定）。**
+
+理由: 根因 (b) はこのファイルの 6 行が単独で作っている制御則の欠陥であり、
+ここ以外で根治する方法が存在しない（`planner.rs` はクラッチ権限を持たない）。
+
+**変更してよいのは次の 3 点のみ。これ以外の差分は REJECT 対象とする。**
+
+1. `LAUNCH_CLUTCH_BITE`（103 行目）の直後に新規定数を 3 個追加する:
+   `LAUNCH_STALL_SPEED_MS: f64 = 0.5` / `LAUNCH_STALL_DWELL_S: f64 = 2.0` /
+   `LAUNCH_STALL_RAMP_S: f64 = 1.0`。
+2. `struct Controller` の内部状態に `stall_ticks: u32` を 1 個追加し、
+   `Controller::new` で `0` に初期化する。
+3. `Controller::update` の `let clutch = ...` 式（403〜408 行）**のみ**を差し替える。
+
+**変更してはいけない（ビット不変であること）**: 横方向（Pure Pursuit /
+`delta_ff` / `delta_cs` / `delta_hd` / ノイズ / レート制限）・縦方向
+（`LongMode` / `K_THROTTLE` / `K_BRAKE` / `tyre_brake_pedal_cap` /
+`traction_throttle_cap` / `trail_brake_factor` / `deliverable_brake_decel`）・
+`update_gear` とその全定数・`ControlInput` の他フィールド。
+
+**(ii) `crates/sim-vehicle/**` — 凍結解除は REJECT（解除しない）。**
+
+理由: プラントは仕様どおりに動いている。静止摩擦ばね (c) は
+`docs/phase-1b-vehicle.md` の設計そのものであり、**これがあるからこそグリッド上の
+24 台が静止していられる**（B1 green の前提）。クラッチトルクモデル
+`clutch_torque = engine_torque·(1−clutch)`・摩擦円・`spin` 積分・アイドルクランプ
+いずれも仕様どおりで、`recovered_steps = 0`・力は摩擦円内。**停止を作っているのは
+入力（`clutch = 0.6` と `steer = ±1.0`）であってプラントではない。**
+原則 15（根因に対する最小の変更）により、制御側の欠陥をプラントの改変で
+覆い隠すことは認めない。Sonnet は `crates/sim-vehicle/**` を 1 行も変更しないこと。
+
+**(iii) `crates/sim-driver/src/planner.rs` — TASK-3-8 の承認範囲のまま継続（新規解除は不要）。**
+根因 (d)（`v = 0` で `lookahead_m` が 5 m にクランプされ、コース外の車が
+ほぼ真横を狙う）は `planner.rs` の所管であり、既に触ってよいファイルである。
+
+---
+
+#### 3. 本件は Stage 2a の続きではない（明示的な回答）
+
+Stage 2a（`planner.rs` の Following 速度則への `v_creep` 追加）を
+**この 6 台に適用しても何も起こらない**。6 台は `DriverMode::Following` に
+入っていないので当該ブロックは実行されず、`v_creep` は評価すらされない。
+したがって Stage 2a の契約は**本タスクでは発火させない**（起票は残すが、
+Stage 3 で「先頭車が動き出しても後続が動かない」ことが実測されるまで
+実装しない。仮説のまま実装して両方の変更を同時に評価すると、どちらが
+効いたのか切り分けられなくなる）。
+
+両者の関係の整理:
+- **FreeAir・leader なしで止まる 6 台** = 本裁定の根因 (a)〜(d)。`controller.rs` +
+  `planner.rs` の復帰系で根治する（Stage 2b = 下記 `# NEXT SONNET TASK`）。
+- **Following 吸収状態** = 上記 6 台が「動かない壁」として存在し続ける限り
+  観測できない二次的現象。6 台が動き出した後の再実測（Stage 3）で、
+  なお完走しない車が残る場合にのみ Stage 2a を発火させる。
+
+---
+
+#### 4. 本裁定の範囲外として記録する観測事実（起票しない・蒸し返さない）
+
+コースの横方向に境界が無い（`t = −210 m` まで走れてしまう・バリアなし・
+コースアウトした車のリタイア判定なし）のは Phase 3 の設計上の既知の欠落であり、
+バリア／レースコントロールは Phase 4 の題材である。**本タスクでこれを実装しない。**
+ただし B2 の合否基準「24 台全車が 10 周を完走」がこの欠落に暗黙に依存している
+（砂利に沈んだ車を永久に待ち続ける）ことは、Stage 3 の実測後に合否基準を
+再度見直す材料として記録しておく。
+
+---
+
+# NEXT SONNET TASK
+
+**TASK-3-8b Stage 2b — 発進クラッチ・デッドロックの除去とコース外復帰**
+（Architect = Opus 5 裁定 2026-09-22。上記「TASK-3-8b Architect 裁定」が前提文書）
+
+**Objective**: 上記根因 (b)(d) を構造的に除去し、`v_target > 0` なのに車体が
+動かない安定固定点を消滅させる。そのうえで B2 を再実測し、**完走台数を事実として
+報告する**（完走台数が 24 に届かない場合でも、追加の修正を自己判断で行わずに
+Architect へ差し戻す）。
+
+**Scope（この 2 点だけ。順序は問わないが、必ず両方入れて 1 回で評価する）**
+
+**Part A — `crates/sim-driver/src/controller.rs`（凍結解除済み・範囲は上記 §2(i) の 3 点のみ）**
+
+`LAUNCH_CLUTCH_BITE` の直後に定数を追加する（値は Architect 確定・変更不可）:
+
+```rust
+/// 発進デッドロック検出の速度しきい値 [m/s]。
+const LAUNCH_STALL_SPEED_MS: f64 = 0.5;
+/// 発進デッドロックと判定するまでの継続時間 [s]。
+const LAUNCH_STALL_DWELL_S: f64 = 2.0;
+/// デッドロック解除でクラッチを閉じ切るまでのランプ時間 [s]。
+const LAUNCH_STALL_RAMP_S: f64 = 1.0;
+```
+
+`struct Controller` に `stall_ticks: u32` を追加（`new` で `0`）。
+`Controller::update` の `let clutch = ...` 式（現 403〜408 行）を次で置き換える
+（**数式・定数とも変更不可**）:
+
+```rust
+// 発進デッドロックの解除（TASK-3-8b Stage 2b・Architect 裁定 2026-09-22）。
+// 旧実装は clutch を車速だけの関数にしていたため、speed = 0 では
+// clutch ≡ LAUNCH_CLUTCH_BITE に張り付き、伝達トルクがエンジントルクの
+// 40% に固定される（エンジンもアイドルにクランプされる）。コースアウトして
+// 前輪がフルロックでスクラブしている車では、この 40% の駆動力が前輪の
+// 静止摩擦ばねと厳密に釣り合い、v = 0 の安定固定点へ落ちて二度と動かない
+// （実測: 6 台が 60,000 tick 以上・位置が小数第 3 位まで不変）。
+// 「スロットルを踏み、ブレーキを踏まず、それでも車が動かない」状態が
+// LAUNCH_STALL_DWELL_S 続いたら、クラッチを完全接続まで閉じて固定点を壊す。
+if speed < LAUNCH_STALL_SPEED_MS && throttle > 0.1 && brake < 0.05 {
+    self.stall_ticks = self.stall_ticks.saturating_add(1);
+} else {
+    self.stall_ticks = 0;
+}
+let stall_release = saturate(
+    (f64::from(self.stall_ticks) * SIM_DT - LAUNCH_STALL_DWELL_S) / LAUNCH_STALL_RAMP_S,
+);
+let clutch = if speed < LAUNCH_SPEED_MS && self.current_gear == 1 {
+    LAUNCH_CLUTCH_BITE * (1.0 - saturate(speed / LAUNCH_SPEED_MS)) * (1.0 - stall_release)
+} else {
+    0.0
+};
+```
+
+**B1 退行ゼロの構造的論証（Sonnet はこれを実測で裏取りすること）**:
+グリッド発進では全車が 2.0 sim 秒以内に 0.5 m/s を超えるため `stall_ticks` は
+`LAUNCH_STALL_DWELL_S / SIM_DT = 120` に到達せず、`stall_release ≡ 0` となって
+式は旧実装と**厳密に一致**する。`t_core_grid_b1_...` の出力が
+`worst corridor outside = 0.0000 m` のまま変わらないことを実行して確認すること。
+
+**Part B — `crates/sim-driver/src/planner.rs`（TASK-3-8 の承認範囲内）**
+
+`--- 3. 先読み距離 ---` ブロック（現 261〜266 行）だけを次で置き換える。
+定数は既存定数群の末尾に追加する（値は Architect 確定・変更不可）:
+
+```rust
+/// コース外復帰で先読み延長を始める基準線からの横ズレ [m]。
+const REJOIN_LAT_THRESHOLD_M: f64 = 3.0;
+/// コース外復帰の進入勾配（縦 : 横）。`atan(1/3) ≈ 18.4°` の浅い角度で戻す。
+const REJOIN_SLOPE: f64 = 3.0;
+/// コース外復帰時の先読み上限 [m]。
+const REJOIN_LOOKAHEAD_MAX_M: f64 = 150.0;
+```
+
+```rust
+let mut lookahead_m = clamp(
+    LOOKAHEAD_BASE_M + LOOKAHEAD_TIME_S * v,
+    LOOKAHEAD_MIN_M,
+    LOOKAHEAD_MAX_M,
+);
+// コース外復帰（TASK-3-8b Stage 2b・Architect 裁定 2026-09-22）。
+// 基準線から数十 m 外れた車にとって「5 m 先の基準線」はほぼ真横を狙えという
+// 要求であり、Pure Pursuit がフルロックに飽和して前輪が巨大なスクラブ抗力を
+// 出す（実測: steer = ±1.000・前輪実舵角 ±0.500 rad が恒久化）。トラック
+// リミット外にいるときだけ、横ズレに比例して先読みを伸ばし、要求進入角を
+// atan(1/REJOIN_SLOPE) 程度まで浅くする。
+// **`within_limits == true` の間はこの分岐に入らないので、コリドー逸脱ゼロで
+// green な `t_core_grid_b1_...` の挙動はビット不変である。**
+let lat_err = (perceived.t - t_target).abs();
+if !perceived.within_limits && lat_err > REJOIN_LAT_THRESHOLD_M {
+    lookahead_m = lookahead_m.max((REJOIN_SLOPE * lat_err).min(REJOIN_LOOKAHEAD_MAX_M));
+}
+let aim_s = track.wrap_s(s + lookahead_m);
+```
+
+`Plan.lookahead_m` / `Plan.aim_s` の意味は変えない。`v_target` 系列
+（`v_cap`・`corner_margin`・Following ブロック・`clamp(v_target, 0.0, v_cap)`）には
+**一切触らない**。`t_target` の算出にも触らない。
+
+**触ってよい**: `crates/sim-driver/src/controller.rs`（上記 3 点のみ）・
+`crates/sim-driver/src/planner.rs`（上記ブロックと定数のみ）・
+`crates/sim-core/tests/grid_spawn.rs`（テストのみ）。
+**触ってはいけない**: `crates/sim-vehicle/**`（凍結継続・Architect が REJECT 済み）・
+`crates/sim-line/**`・`crates/sim-track/**`・`crates/sim-race/**`・
+`perception.rs`/`decision.rs`/`driver.rs`・上記以外の `controller.rs`/`planner.rs` 差分。
+
+**やってはいけないこと（明示）**
+- Stage 2a（`v_creep` / `FOLLOW_STANDSTILL_M` / `FOLLOW_CREEP_DECEL`）を**実装しない**。
+  本タスクでは発火条件を満たしていない（上記 §3）。
+- バリア・コース外リタイア・レースコントロールを**実装しない**（Phase 4 の題材）。
+- 上記の数式・定数を「もっと良さそうな値」に変えない。効かなかった場合は
+  変えずに差し戻すこと。
+
+**Acceptance**
+1. `t_core_grid_b1_full_grid_start_one_lap_zero_corridor_deviation` が
+   `worst corridor outside = 0.0000 m` のまま green（退行ゼロ・必須）。
+2. `cargo test --release --workspace` 全緑 /
+   `cargo clippy --workspace --all-targets --release -- -D warnings` = 0 /
+   `cargo fmt --check` clean。
+3. `t_core_grid_b2_diag_arch_stall_physics`（Architect が追加した診断テスト）を
+   再実行し、**90,000 tick 終端で 600 tick 以上静止している車が 1 台も出力されない**
+   ことを確認する（= 固定点が消えたことの直接証拠）。出力が残る場合は
+   その生ログを添えて差し戻す。
+4. `t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report` を
+   `--ignored` で実行し、**10 周完走した台数を事実として報告する**
+   （24/24 にならなくてもよい。`#[ignore]` の解除はしないこと）。
+   併せて接触エピソード件数・最大貫入量・車間時間分布の実測値を報告する。
+
+**完了報告に必ず含めること**
+- Part A / Part B それぞれの差分（`git diff --stat` と該当ハンク）
+- `git diff --stat` で `crates/sim-vehicle/**` の差分がゼロであることの明示
+- B1 の `worst corridor outside` の実測値
+- Acceptance 3 の出力（空であること、または残った車の生ログ）
+- Acceptance 4 の完走台数と、完走しなかった車の `id` / `s` / `t` /
+  `surf` / `within_limits` / `mode` / `v_target`
+- Part A と Part B のどちらがどれだけ効いたか**分からない場合はそう書く**
+  （切り分けのための追加実験は Architect が指示する）
+
+**Architect への差し戻し条件（Sonnet が自己判断で先へ進んではいけない場合）**
+- Acceptance 1 が退行した
+- Acceptance 3 で静止車が残った
+- Acceptance 4 の完走台数が 24 未満だった
+
+いずれも「実装を足して直す」のではなく、実測値を添えて Architect（Opus 5）へ
+差し戻すこと。Stage 3 の判断は Architect が行う。
+
+**依存**: TASK-3-8b Stage 1（完了）。**TASK-3-9 のブロックは継続**。
+
+---
+
+### TASK-3-8b Stage 2b 完了報告（2026-09-22・Sonnet 5）— Acceptance 4 未達・Architect へ差し戻し
+
+**契約どおり Part A / Part B を両方まとめて 1 回で適用した（分離評価はしていない）。**
+`crates/sim-vehicle/**` は 1 行も変更していない（下記 `git diff --stat` で確認）。
+
+```
+$ git diff --stat -- crates/
+ crates/sim-core/tests/grid_spawn.rs | 181 ++++++++++++++++++++++++++
+ crates/sim-driver/src/controller.rs |  27 +++++-
+ crates/sim-driver/src/planner.rs    |  20 +++-
+ 3 files changed, 226 insertions(+), 2 deletions(-)
+
+$ git diff --stat -- crates/sim-vehicle/
+（差分ゼロ）
+```
+
+**Part A**（`controller.rs`）: `LAUNCH_STALL_SPEED_MS`/`LAUNCH_STALL_DWELL_S`/
+`LAUNCH_STALL_RAMP_S` の 3 定数・`stall_ticks: u32` フィールド 1 個・
+`clutch` 式への `(1.0 - stall_release)` 係数追加。Architect 契約の数式・定数を
+一字一句そのまま実装（変更していない）。
+
+**Part B**（`planner.rs`）: `REJOIN_LAT_THRESHOLD_M`/`REJOIN_SLOPE`/
+`REJOIN_LOOKAHEAD_MAX_M` の 3 定数・`lookahead_m` を `!within_limits` のときだけ
+横ズレに応じて延長する分岐。Architect 契約のブロックをそのまま実装。
+
+**Acceptance 1（B1 退行ゼロ・必須）**: **達成**。
+`t_core_grid_b1_full_grid_start_one_lap_zero_corridor_deviation` 実測:
+`T-CORE-GRID-B1: all 24 cars completed one lap by tick 7454.
+worst corridor outside = 0.0000 m (car 0, s=0.0)`。Architect の構造的論証
+（グリッド発進は 2 sim 秒以内に全車 `stall_release≡0` に留まる・
+`within_limits` は発進直後は常に true なので Part B の分岐にも入らない）どおり、
+数値は変更前と完全に一致。
+
+**Acceptance 2（全体回帰・必須）**: **達成**。
+`cargo test --release --workspace` 全緑（0 failed・新規 `#[ignore]` テスト 3 本
+——Stage 1 診断 1 本・Architect 診断 1 本・本 Stage の報告用 1 本——を除く通常テスト
+全通過）。`cargo clippy --workspace --all-targets --release -- -D warnings` = 0。
+`cargo fmt --check` = clean。
+
+**Acceptance 3（固定点消滅の直接証拠・必須）**: **達成**。
+Architect 追加の `t_core_grid_b2_diag_arch_stall_physics` を再実行
+（225.95 s・green）。tick 30,000 / 60,000 / 89,999 のいずれでも
+「600 tick 以上静止」の `ARCH` 行が **1 行も出力されなかった**（該当ゼロ）。
+Stage 1 で観測された 6 台の恒久停止（id 4,5,8,12,17,21）はすべて解消し、
+90,000 tick の実走中に固定点へ落ちた車は 1 台も確認されなかった。
+
+**Acceptance 4（10 周完走台数の報告・差し戻し条件に該当）**: **未達——
+24 台中 13 台のみが 90,000 tick 以内に 10 周完走**（`t_core_grid_b2_ten_laps_
+varied_abilities_zero_contact_and_gap_report` を `--ignored` で実行・225.73 s・
+panic の `traveled` 配列から算出。track_length=4139.0 m として非完走 11 台を
+特定し、別途追加した報告専用テスト `t_core_grid_b2_report_non_finishers`
+——`crates/**/src/**` 無変更・テストのみ追加——で再実測）。
+**Stage 1/2b 起票時点（8/24）からは改善したが 24 未満であり、契約の
+「Architect への差し戻し条件」に該当する。これ以上の実装を自己判断で行わず、
+ここで停止する。**
+
+**非完走 11 台の実測（`id s t laps traveled(換算周回) surf within_limits mode
+v_target v`）**:
+
+| id | s | t | laps | 換算周回 | surf | within_limits | mode | v_target | v |
+|---|---|---|---|---|---|---|---|---|---|
+| 0 | 1381.88 | −65.421 | 1 | 0.34 | Gravel | false | FreeAir | 64.565 | 2.055 |
+| 5 | 2924.79 | −28.549 | 1 | 0.71 | Grass | false | FreeAir | 54.434 | 1.308 |
+| 6 | 1639.40 | −5.783 | 7 | 6.40 | Asphalt | **true** | FreeAir | 45.242 | 35.987 |
+| 8 | 1327.92 | −114.795 | 3 | 2.33 | Gravel | false | FreeAir | 62.948 | 0.667 |
+| 12 | 2337.75 | −2.112 | 7 | 6.58 | Asphalt | **true** | FreeAir | 57.167 | 46.269 |
+| 14 | 3480.22 | +46.994 | 1 | 0.86 | Grass | false | FreeAir | 42.032 | 0.388 |
+| 16 | 181.08 | −101.036 | 5 | 4.06 | Gravel | false | FreeAir | 43.945 | 2.873 |
+| 19 | 3073.79 | −343.205 | 6 | 5.77 | Grass | false | FreeAir | 59.163 | 1.725 |
+| 21 | 2448.17 | −147.882 | 5 | 4.62 | Gravel | false | FreeAir | 59.475 | 1.259 |
+| 22 | 3325.64 | −264.936 | 5 | 4.83 | Grass | false | FreeAir | 14.284 | 0.193 |
+| 23 | 3332.84 | −109.823 | 5 | 4.83 | Grass | false | FreeAir | 14.249 | 2.146 |
+
+**観測される事実（因果は主張しない）**: 全 11 台とも `v > 0`（固定点なし・
+Acceptance 3 と整合）。9/11 台は `within_limits=false`（`t` が −343〜+47 m と
+コースから大きく外れた位置）。2 台（id 6・12）は `within_limits=true`
+（Asphalt 上）だが `v_target` に対して大幅に低速で 90,000 tick を消費している。
+`t` の絶対値が非常に大きい車（id 19: `t=−343`）ほど換算周回数が伸び悩む傾向が
+見えるが、サンプル数 11 では相関の主張はしない。
+
+**Part A / Part B の寄与切り分け**: **できない（Architect 指示どおり両方同時に
+適用したため）**。Acceptance 3 の全消滅は Part A（クラッチ解除）単独でも
+Part B（先読み延長）単独でも説明が付き得る——Part A だけでも「動けるようになった
+車が本線へ戻る」のか、Part B だけでも「フルロック解除で前進できるようになった」
+のか、本実測からは判別不能。追加の切り分け実験は Architect の指示を待つ。
+
+**次アクション**: 契約の差し戻し条件（Acceptance 4 が 24 未満）に該当するため、
+Sonnet は追加実装を行わずここで停止する。Architect（Opus 5）に Stage 3 の判断
+（(a) 非完走車の残存要因が Part A/B のチューニング不足か、(b) §4 で記録した
+「コース外バリア無し」という Phase 3 既知欠落が 10 周完走という合否基準自体に
+そぐわないのか、(c) 追加の切り分け実験が要るか）を仰ぐ。
+
+**回帰確認**: 上記 Acceptance 1/2/3 のとおり全緑。`git diff --stat`（`crates/`
+全体）= 3 ファイル（`grid_spawn.rs`・`controller.rs`・`planner.rs`）・
+`crates/sim-vehicle/**` 差分ゼロ。
 
 ---
 

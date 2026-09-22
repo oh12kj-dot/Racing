@@ -88,6 +88,12 @@ const LOOKAHEAD_MAX_M: f64 = 45.0;
 const FOLLOW_MIN_GAP_M: f64 = 6.0;
 /// 車間誤差 [m] を目標速度の補正 [m/s] へ変換する比例ゲイン [1/s]。
 const FOLLOW_GAP_GAIN: f64 = 0.6;
+/// コース外復帰で先読み延長を始める基準線からの横ズレ [m]。
+const REJOIN_LAT_THRESHOLD_M: f64 = 3.0;
+/// コース外復帰の進入勾配（縦 : 横）。`atan(1/3) ≈ 18.4°` の浅い角度で戻す。
+const REJOIN_SLOPE: f64 = 3.0;
+/// コース外復帰時の先読み上限 [m]。
+const REJOIN_LOOKAHEAD_MAX_M: f64 = 150.0;
 
 // その地点で縦（制動）に使える減速度は [`deliverable_brake_decel`]
 // （`crate::controller`）が計算する。
@@ -258,11 +264,23 @@ impl Planner {
         // < 1 mm しか動かず、トリップ後の顛末（スピン/コースアウト）も変わらなかった。
         // 詳細と数値は `TODO.md`「TASK-2-5 Round 2 — hypothesis (iii) 反証記録」。
         // **弦カットで解ける種類の欠陥ではない**（幾何の弦誤差は原因ではなく随伴）。
-        let lookahead_m = clamp(
+        let mut lookahead_m = clamp(
             LOOKAHEAD_BASE_M + LOOKAHEAD_TIME_S * v,
             LOOKAHEAD_MIN_M,
             LOOKAHEAD_MAX_M,
         );
+        // コース外復帰（TASK-3-8b Stage 2b・Architect 裁定 2026-09-22）。
+        // 基準線から数十 m 外れた車にとって「5 m 先の基準線」はほぼ真横を狙えという
+        // 要求であり、Pure Pursuit がフルロックに飽和して前輪が巨大なスクラブ抗力を
+        // 出す（実測: steer = ±1.000・前輪実舵角 ±0.500 rad が恒久化）。トラック
+        // リミット外にいるときだけ、横ズレに比例して先読みを伸ばし、要求進入角を
+        // atan(1/REJOIN_SLOPE) 程度まで浅くする。
+        // **`within_limits == true` の間はこの分岐に入らないので、コリドー逸脱ゼロで
+        // green な `t_core_grid_b1_...` の挙動はビット不変である。**
+        let lat_err = (perceived.t - t_target).abs();
+        if !perceived.within_limits && lat_err > REJOIN_LAT_THRESHOLD_M {
+            lookahead_m = lookahead_m.max((REJOIN_SLOPE * lat_err).min(REJOIN_LOOKAHEAD_MAX_M));
+        }
         let aim_s = track.wrap_s(s + lookahead_m);
 
         Plan {
