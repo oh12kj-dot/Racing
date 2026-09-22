@@ -1,14 +1,28 @@
 # HANDOFF.md — 引き継ぎ資料
 
 **現在地（最速で読むならここだけ・2026-09-22 更新・HEAD = `8865bf4`
-（TASK-3-8 commit 済み）・Opus 5 監査済み・次は TASK-3-8b）**:
+（TASK-3-8 commit 済み）・**TASK-3-8b Stage 1（診断）完了・人間承認不要の
+純粋な事実確認のため commit 可・次は Stage 2b として Architect（Opus 5）へ
+差し戻し**）**:
 Phase 2 完了。Phase 3 進行中——**TASK-3-3〜3-8 実装済み・commit 済み
-（作業ツリークリーン。`view-engineering/package-lock.json` の変更のみ
-未commit・TASK-3-8 と無関係の別件なので触っていない）。
+（作業ツリーは `crates/sim-core/tests/grid_spawn.rs` の診断テスト追加 1 件
+のみ未commit。`view-engineering/package-lock.json` の変更は TASK-3-8 と
+無関係の別件なので触っていない）。
 TASK-3-8（最小 Following）は Opus 5 監査で Job 1 = APPROVED WITH NOTES。
-ただし監査で発見された **TASK-3-9 の前提条件を壊す重大な未解決課題**
-（下記）があり、**TASK-3-9（24 台性能予算）は TASK-3-8b 完了までブロック**。
-次セッションは TASK-3-8b の Stage 1（診断）から。**
+
+**TASK-3-8b Stage 1（診断）完了・重要な仮説修正あり（全文は `TODO.md`
+「### TASK-3-8b Stage 1 完了報告」）**: 90,000 tick 実走の終端で恒久的に
+停止したクラスタ先頭車 6 台（id 4,5,8,12,17,21）は**全台 `v_target > 0`**
+（58〜63 m/s）で、`v_target == 0` は 1 件も観測されなかった。**しかも
+全 6 台が `mode=FreeAir`・`gap=None`——Following を一度も発火させていない。**
+これは TASK-3-8 監査時点の仮説（`planner.rs` の Following 速度則が
+`v_lead=0` で吸収状態になる）では説明できない別機構であることを意味する。
+6 台に共通する事実: `throttle≈0.718`・`brake≈0`・`clutch≈0.59〜0.60`
+（`0.0`=完全接続でも `1.0`=完全切断でもない中間値に張り付き）・
+`within_limits=false`（トラック有効領域外）。**Scope 契約どおり Stage 2b
+（`planner.rs` の修正では根治不能・`controller.rs`/`sim-vehicle` 側の
+疑い）としてここで停止し、Architect の判断を仰ぐ。TASK-3-9 のブロックは
+継続。**
 `cargo test --release --workspace` = **全緑**（`t_core_grid_b1_full_grid_start_
 one_lap_zero_corridor_deviation` の `#[ignore]` を解除・green。新規 ignore 1 件
 `t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report`——後述の
@@ -101,24 +115,26 @@ one_lap_zero_corridor_deviation` の `#[ignore]` を解除・green。新規 igno
   周回遅れの `LapsDown` 表現・B1 回帰（小周長トラックで周回カウンタ食い違い
   窓を踏んでも `LapsDown` に化けないことを確認）。
 
-**次アクション（TASK-3-8 commit 済み・次は TASK-3-8b Stage 1）**:
+**次アクション（TASK-3-8b Stage 1 完了・次は Stage 2b として Architect 判断待ち）**:
 
-1. **TASK-3-8b Stage 1（診断のみ・`crates/**/src/**` 変更禁止）に着手する。**
-   `TODO.md`「## TASK-3-8b」の Scope §1 どおり、`t_core_grid_b2_...` に
-   計装を追加し、停止クラスタの最先頭車について `v_target` が `0`
-   （AI が停止を命令）か `v_target > 0` なのに動かない（物理/接触/発進の
-   問題）かを事実として報告する。**原因を先回りして推測しない**
-   （Opus 5 が誤った当初仮説を明示的に撤回済み——leader-identity
-   ヒステリシスは的外れなので試みないこと）。
-2. Stage 1 の結果に応じて Stage 2a（`planner.rs` の Following ブロック
-   最終行のみ、Opus 5 が数式・定数まで確定済み）または Stage 2b
-   （`controller.rs`/`sim-vehicle` 側の問題の疑いがあるため Architect へ
-   差し戻し）へ進む。**Stage 2 適用後は必ず `t_core_grid_b1_...` が
-   `worst corridor outside = 0.0000 m` のままであることを確認する
-   （退行したら差し戻し。Sonnet の裁量で復旧のため調整しない）。**
-3. **follow-up（任意・非ブロッキング）**: TASK-3-7b の T-RACE-06/T-RACE-08
+1. **人間 or 次セッションが最初にすべきこと**: `TODO.md`「### TASK-3-8b
+   Stage 1 完了報告」を Opus 5（Architect）に読ませ、Stage 2b の裁定
+   （`controller.rs`/`sim-vehicle` 側のどこが原因か・凍結解除が要るか・
+   修正方針）を仰ぐ。**Sonnet はこの先を自己判断で実装しない**
+   （Scope 契約の Stage 2b 分岐そのもの）。
+2. Stage 1 で判明した事実（要点）: 90,000 tick 終端で恒久停止した
+   クラスタ先頭車 6 台は全台 `v_target>0`・`mode=FreeAir`・`gap=None`
+   （Following 未発火）・`clutch≈0.6`（中間値に張り付き）・
+   `within_limits=false`。**当初仮説（Following 吸収状態）はこれら 6 台の
+   停止機構としては当てはまらないことが確認された**——`planner.rs` は
+   無罪と暫定的に言える（該当コードパスに到達していないため）。
+3. 診断用テスト `t_core_grid_b2_diag_stall_cluster_head_v_target`
+   （`crates/sim-core/tests/grid_spawn.rs`・`#[ignore]`）は commit 済み
+   前提で残置してよい（`crates/**/src/**` 差分ゼロ・診断専用・通常
+   実行には含まれない）。Stage 2 適用後も回帰用に再利用できる。
+4. **follow-up（任意・非ブロッキング）**: TASK-3-7b の T-RACE-06/T-RACE-08
    専用受け入れテストが未作成（`TODO.md`「## TASK-3-7b 完了報告」参照）。
-   TASK-3-8 監査 Note N3/N5（定数重複・単体テスト不足）も TASK-3-8b で
+   TASK-3-8 監査 Note N3/N5（定数重複・単体テスト不足）は Stage 2 実装時に
    併せて解消すること。
 
 **凍結中のクレート（変更禁止・解除は Opus 5 承認）**: `crates/sim-vehicle/**`

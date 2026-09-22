@@ -16058,6 +16058,75 @@ NaN ゼロ）は本タスクの完了までブロックされる**（Opus 5 裁�
 
 ---
 
+### TASK-3-8b Stage 1 完了報告（2026-09-22・Sonnet 5）
+
+**契約どおり `crates/**/src/**` は無変更。** 追加したのは
+`crates/sim-core/tests/grid_spawn.rs` の新規 `#[ignore]` テスト 1 本
+（`t_core_grid_b2_diag_stall_cluster_head_v_target`）のみ。既存の
+`t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report` は無変更。
+
+**手法**: B2 と同一のグリッド・能力値バラつき（seed `0xB2`・race seed `7`）で
+90,000 tick（10 周ぶんの上限）実走し、`forward_speed < 0.5 m/s` が 300 tick
+（5 sim 秒）以上連続する車について 60 tick（1 sim 秒）ごとに
+`(id, s, t, laps, v, v_target, DriverMode, gap.is_some(), gap.gap_s, throttle,
+brake, gear, clutch, within_limits, 認識中の前走車 id)` を記録した。「前走車」は
+`Driver::gap()` が id を持たないため、`perception.rs` の探索条件（同一レーン
+`|Δt| < 2.5 m`・`0 < Δs < 120 m`・最小 `Δs`）をテストコード側で読み取り専用
+データのみから再現して特定した（認知遅延は考慮しない近似）。
+実行: `cargo test --release -p sim-core --test grid_spawn -- --ignored --nocapture
+t_core_grid_b2_diag_stall_cluster_head_v_target`（125.67s・全緑・clippy 0・fmt clean）。
+
+**唯一の判定事項への回答（事実のみ・原因は推測しない）**:
+
+90,000 tick 走行の終端（tick 87,720〜89,940、テスト上限に達するまで）で
+**恒久的に停止したクラスタ先頭車は 6 台（id 4, 5, 8, 12, 17, 21）**。
+**全 6 台とも `v_target > 0`**（58.2〜62.5 m/s——ほぼフルレーシングスピード）
+であり、`v_target == 0` のケースは終端では 1 件も観測されなかった。
+**すなわち Stage 1 の判定は「v_target > 0 なのに車体が動かない」——
+Scope が定義する Stage 2b の条件に該当する。**
+
+**終端の 6 台に共通する事実（因果は主張しない・生データそのまま）**:
+- `mode=FreeAir`（`Following` ではない）・`gap_present=false`・
+  再現した最近傍探索でも `leader=None`——つまりこれらの車は前走車を
+  一切認識していない。**`planner.rs` の Following 速度則（`v_lead` 基準の
+  吸収状態）はこれらの車自身には発火しようがない**（Following ブロックへ
+  一度も入っていないため）。
+- `throttle≈0.718`（一定）・`brake≈0.000`・`gear=1`・
+  `clutch≈0.59〜0.60`（`ControlInput` の定義上 `0.0`=完全接続・`1.0`=完全
+  切断——0でも1でもない中間値に張り付いたまま動かない）。
+- `within_limits=false`（6 台とも、記録された全 tick で）——トラックの
+  有効領域外にいる。
+- `v` は `±0.000` を行き来し、実質的に静止したまま。
+
+**Stage 1 契約における注意点（未登録の追加発見）**: 走行開始直後
+（tick 480〜1,200、grid start から最初の 20 sim 秒以内）にも「300 tick
+連続低速」の条件を満たす車が多数observedされた（id 10,11,12,13,...,23、
+`v_target` は 0.000〜1.4 m/s の小さい値）。**これは発進直後の自然な
+低速フェーズであり、上記の恒久停止クラスタとは別事象と判断する**
+（`head_facts` は初回観測のみを記録する実装のため、id 12/17/21 は
+grid start 時点の記録と終端の記録の両方に登場する——同一車が発進直後に
+一度動き出し、その後改めて別の恒久停止に陥ったことを意味する）。
+
+**次アクション**: **Stage 2b（Scope 契約どおり）——実装せず停止し、
+Architect（Opus 5）へ差し戻す。** 終端の恒久停止 6 台はいずれも
+`v_target>0` かつ Following を一度も発火させていないため、根治は
+`planner.rs` の範囲では原理的に不可能（Following 速度則の吸収状態という
+当初仮説は、少なくともこれら 6 台の停止機構としては当てはまらない）。
+`mode=FreeAir`・`gap=None`・`clutch` が `0.0`/`1.0` のどちらでもない
+中間値に張り付く・`within_limits=false` という事実の組み合わせから、
+原因が `controller.rs`（クラッチ/ギア制御）または `sim-vehicle`
+（駆動系物理）——いずれも凍結クレート——側にある可能性が高いという
+Scope 起票時の Opus 5 の想定どおりの分岐になった。Sonnet の裁量では
+これ以上の原因追及・修正を行わない。
+
+**回帰確認**: `cargo test --release --workspace` = 全緑（新規テストは
+`#[ignore]` のため通常実行には含まれない）。
+`cargo clippy --workspace --all-targets --release -- -D warnings` = 0。
+`cargo fmt --check` = clean。`git diff --stat` =
+`crates/sim-core/tests/grid_spawn.rs` の 1 ファイルのみ・`crates/**/src/**` 差分ゼロ。
+
+---
+
 ## TASK-3-9 — 24 台の性能予算検証（Architect 起票 2026-09-19）
 
 **Objective**: PLAN.md「Simulation 予算 4.0 ms 以内」を実測で満たす。

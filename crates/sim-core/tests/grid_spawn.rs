@@ -512,3 +512,140 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
          (traveled: {traveled:?})"
     );
 }
+
+/// TASK-3-8b Stage 1 — 診断専用テスト（`crates/**/src/**` は無変更）。
+///
+/// B2（上記）と同一のグリッド・能力値バラつきで実走し、`forward_speed < 0.5 m/s`
+/// が 300 sim tick（5 sim 秒）以上継続する車について、sim 時間 1 秒ごとに
+/// `(id, s, t, laps, v, v_target, DriverMode, gap.is_some(), gap.gap_s, throttle,
+/// brake, gear, clutch, within_limits)` と、その車が認識している前走車の同じ行を
+/// 記録する（`TODO.md`「## TASK-3-8b」Scope §1）。
+///
+/// 「前走車」は `Driver::gap()`（`PerceivedGap`）が id を持たないため、
+/// `perception.rs` の探索ロジック（同一レーン `|Δt| < 2.5 m`・`0 < Δs < 120 m`・
+/// 最小 `Δs`）を読み取り専用データだけで再現して特定する。これは認知遅延
+/// （`reaction_time` ぶんのリングバッファ）を考慮しない「真の」最近傍であり、
+/// `Driver::gap()` が実際に使っている遅延済み値とは tick 単位でズレうる
+/// 近似だが、Scope が求める事実確認（`v_target` が 0 か否か）には十分。
+///
+/// **唯一の判定事項**: 各停止クラスタの最先頭車（停止車のうち、認識している
+/// 前走車が存在しないか、その前走車が停止していない車）について、`v_target`
+/// が `0` か `v_target > 0` かを事実として報告する。原因の推測はしない。
+///
+/// 実行: `cargo test --release -p sim-core --test grid_spawn -- --ignored --nocapture \
+///  t_core_grid_b2_diag_stall_cluster_head_v_target`
+#[test]
+#[ignore = "TASK-3-8b Stage 1 診断専用。通常の cargo test には含めない"]
+fn t_core_grid_b2_diag_stall_cluster_head_v_target() {
+    const MAX_TICKS: u64 = 90_000;
+    const STALL_TICKS_THRESHOLD: u32 = 300;
+    const STALL_SPEED_MPS: f64 = 0.5;
+    const LOG_EVERY_TICKS: u64 = 60; // sim_driver::SIM_DT = 1/60 s -> 1 sim 秒ごと
+    const SAME_LANE_HALF_WIDTH_M: f64 = 2.5; // perception.rs と同値
+    const FOLLOW_SEARCH_MAX_M: f64 = 120.0; // perception.rs と同値
+
+    let mut world = world_with_line();
+    let coords = build_real_grid(&world, N_CARS);
+    let models = varied_models(0xB2, N_CARS);
+    spawn_grid_varied(&mut world, &coords, 7, &models);
+
+    let mut stall_ticks = [0u32; N_CARS];
+    // 各停止クラスタ先頭車について最初に確定した事実（重複記録を避ける）。
+    let mut head_facts: std::collections::BTreeMap<usize, (u64, f64, bool)> =
+        std::collections::BTreeMap::new();
+
+    for tick in 0..MAX_TICKS {
+        world.step_sim_tick();
+        let track = world.track();
+        let vehicles = world.vehicles();
+
+        for (i, e) in vehicles.iter().enumerate() {
+            let v = e.vehicle.state().forward_speed();
+            if v < STALL_SPEED_MPS {
+                stall_ticks[i] += 1;
+            } else {
+                stall_ticks[i] = 0;
+            }
+        }
+
+        // 各車が認識しているはずの前走車を再現する（perception.rs §探索と同一条件）。
+        let leader_of = |i: usize| -> Option<usize> {
+            let my = &vehicles[i].coord;
+            let mut nearest: Option<(f64, usize)> = None;
+            for (j, other) in vehicles.iter().enumerate() {
+                if i == j {
+                    continue;
+                }
+                let same_lane = (my.t - other.coord.t).abs() < SAME_LANE_HALF_WIDTH_M;
+                let d = track.signed_delta_s(my.s, other.coord.s);
+                if same_lane
+                    && d > 0.0
+                    && d < FOLLOW_SEARCH_MAX_M
+                    && nearest.is_none_or(|(g, _)| d < g)
+                {
+                    nearest = Some((d, j));
+                }
+            }
+            nearest.map(|(_, j)| j)
+        };
+
+        if tick % LOG_EVERY_TICKS == 0 {
+            for i in 0..N_CARS {
+                if stall_ticks[i] < STALL_TICKS_THRESHOLD {
+                    continue;
+                }
+                let leader = leader_of(i);
+                // クラスタ先頭車 = 前走車がいない、またはその前走車が停止していない。
+                let is_cluster_head = match leader {
+                    None => true,
+                    Some(l) => stall_ticks[l] < STALL_TICKS_THRESHOLD,
+                };
+
+                let drv = world.driver(VehicleId(i));
+                let (v_target, mode, gap, input, within_limits) = match drv {
+                    Some(d) => (
+                        d.plan().v_target,
+                        d.intent().mode,
+                        d.gap(),
+                        d.last_input(),
+                        d.perceived().within_limits,
+                    ),
+                    None => continue,
+                };
+                let e = &vehicles[i];
+                eprintln!(
+                    "T-3-8b-DIAG tick={tick} id={i} cluster_head={is_cluster_head} \
+                     s={:.2} t={:+.3} laps={} v={:.3} v_target={:.3} mode={mode:?} \
+                     gap_present={} gap_s={} throttle={:.3} brake={:.3} gear={} clutch={:.3} \
+                     within_limits={within_limits} leader={leader:?}",
+                    e.coord.s,
+                    e.coord.t,
+                    e.laps_completed,
+                    e.vehicle.state().forward_speed(),
+                    v_target,
+                    gap.is_some(),
+                    gap.map(|g| format!("{:.3}", g.gap_s))
+                        .unwrap_or_else(|| "-".to_string()),
+                    input.throttle,
+                    input.brake,
+                    input.gear,
+                    input.clutch,
+                );
+
+                if is_cluster_head {
+                    head_facts
+                        .entry(i)
+                        .or_insert((tick, v_target, v_target <= 1e-9));
+                }
+            }
+        }
+    }
+
+    eprintln!("T-3-8b-DIAG SUMMARY: cluster-head facts (car id -> (first tick observed, v_target, v_target==0)):");
+    for (id, (tick, v_target, is_zero)) in &head_facts {
+        eprintln!(
+            "  car {id}: first observed at tick {tick}, v_target={v_target:.3}, \
+             v_target==0 -> {is_zero}"
+        );
+    }
+}
