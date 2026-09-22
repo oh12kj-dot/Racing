@@ -11,7 +11,8 @@
 use crate::ground::TrackGround;
 use crate::racing_line::RacingLine;
 use sim_driver::{
-    Driver, DriverModel, DriverModelError, DriverObservation, PHYSICS_TICKS_PER_SIM_TICK,
+    Driver, DriverModel, DriverModelError, DriverObservation, NeighbourTruth,
+    PHYSICS_TICKS_PER_SIM_TICK,
 };
 use sim_math::{Rng, Vec3};
 use sim_track::{detect_lap_crossing, LapCrossing, Track, TrackCoord};
@@ -181,6 +182,8 @@ pub struct World {
     input_buf: Vec<ControlInput>,
     /// [`World::step_sim_tick_with`] が overrides 配列を組み立てるための使い回しバッファ。
     override_scratch: Vec<Option<ControlInput>>,
+    /// Driver フェーズが読む「同一 tick の全車の真値」（TASK-3-8）。毎 tick 再確保しない。
+    neighbour_scratch: Vec<NeighbourTruth>,
     tick: u64,
     sim_tick: u64,
 }
@@ -195,6 +198,7 @@ impl World {
             racing_line: None,
             input_buf: Vec::new(),
             override_scratch: Vec::new(),
+            neighbour_scratch: Vec::new(),
             tick: 0,
             sim_tick: 0,
         }
@@ -402,6 +406,20 @@ impl World {
         inputs.clear();
         inputs.reserve(self.vehicles.len());
 
+        // Driver フェーズが参照する「同一 tick の全車の真値」（TASK-3-8）。自車を除く
+        // 前処理はしない——`sim_driver::Perception` の符号フィルタが自車・後方車を
+        // 自然に除外する（`crates/sim-driver/src/perception.rs::NeighbourTruth` 参照）。
+        let mut neighbours = std::mem::take(&mut self.neighbour_scratch);
+        neighbours.clear();
+        neighbours.reserve(self.vehicles.len());
+        for entry in &self.vehicles {
+            neighbours.push(NeighbourTruth {
+                s: self.track.wrap_s(entry.coord.s),
+                t: entry.coord.t,
+                speed: entry.vehicle.state().forward_speed(),
+            });
+        }
+
         {
             let World {
                 track,
@@ -431,6 +449,7 @@ impl World {
                                 speed_profile: line.speed_profile(),
                                 state: entry.vehicle.state(),
                                 coord: entry.coord,
+                                neighbours: &neighbours,
                             };
                             driver.update(&obs)
                         }
@@ -448,6 +467,7 @@ impl World {
 
         self.sim_tick += 1;
         self.input_buf = inputs;
+        self.neighbour_scratch = neighbours;
     }
 
     /// AI を持たない車へ手動入力を与えつつ 1 Simulation Tick 進める。

@@ -28,6 +28,7 @@ fn t_drv_01_perception_delay_stage_count() {
         let expect = (rt / SIM_DT).ceil() as usize;
         let mut p = Perception::new(&m, Rng::from_seed(1).derive("perception"));
         assert_eq!(p.preview_delay_ticks(), expect, "rt = {rt}");
+        let track = track();
 
         // インパルス: しばらく s = 0、次の tick だけ s = 100。
         let base = PerceivedSelf {
@@ -37,11 +38,11 @@ fn t_drv_01_perception_delay_stage_count() {
         let mut base = base;
         base.within_limits = true;
         for _ in 0..40 {
-            let _ = p.update(&base);
+            let _ = p.update(&base, &[], &track);
         }
         let mut spike = base;
         spike.s = 100.0;
-        let out = p.update(&spike);
+        let (out, _) = p.update(&spike, &[], &track);
         // spatial_awareness = 1.0 なのでノイズは 0。s はノイズを載せていない。
         if expect == 0 {
             assert!(
@@ -54,13 +55,13 @@ fn t_drv_01_perception_delay_stage_count() {
                 "spike arrived early (rt = {rt})"
             );
             for k in 1..expect {
-                let mid = p.update(&base);
+                let (mid, _) = p.update(&base, &[], &track);
                 assert!(
                     (mid.s - 0.0).abs() < 1e-9,
                     "spike arrived at stage {k} < {expect}"
                 );
             }
-            let arrive = p.update(&base);
+            let (arrive, _) = p.update(&base, &[], &track);
             assert!(
                 (arrive.s - 100.0).abs() < 1e-9,
                 "spike did not arrive at stage {expect}"
@@ -159,6 +160,7 @@ fn t_drv_02_countersteer_sign_and_throttle_cut() {
                 speed_profile: &line.speed,
                 state: &vs,
                 coord: TrackCoord::new(straight_s, traj_t),
+                neighbours: &[],
             };
             input = d.update(&obs);
         }
@@ -203,6 +205,7 @@ fn t_drv_02_countersteer_sign_and_throttle_cut() {
             speed_profile: &line.speed,
             state: &vs,
             coord: TrackCoord::new(s, t),
+            neighbours: &[],
         };
         let out = d.update(&obs);
         let kap = line.trajectory.curvature_at(s);
@@ -286,6 +289,7 @@ fn t_drv_task226_pure_pursuit_frame_fix() {
                 speed_profile: &line.speed,
                 state: &vs,
                 coord: TrackCoord::new(s0, t),
+                neighbours: &[],
             };
             out = d.update(&obs);
         }
@@ -378,6 +382,7 @@ fn t_drv_03_corridor_clamp_is_the_only_exit() {
                 &envelope,
                 &DriverModel::balanced(),
                 0.7,
+                None,
             );
             let (r, l) = if intent.mode == DriverMode::Defending {
                 line.corridor.white_bounds(s)
@@ -433,6 +438,7 @@ fn t_drv_05_performance() {
             speed_profile: &line.speed,
             state: vs,
             coord: *coord,
+            neighbours: &[],
         };
         let _ = d.update(&obs);
     }
@@ -447,6 +453,7 @@ fn t_drv_05_performance() {
             speed_profile: &line.speed,
             state: vs,
             coord: *coord,
+            neighbours: &[],
         };
         sink += d.update(&obs).steer;
     }

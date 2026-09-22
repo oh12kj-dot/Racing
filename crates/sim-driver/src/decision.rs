@@ -5,8 +5,9 @@
 //! （ステップ変化は `ARCHITECTURE.md` §12-8 の禁止アンチパターン）。
 
 use crate::model::{DriverModel, DriverState};
+use crate::perception::{PerceivedGap, PerceivedSelf};
 use crate::SIM_DT;
-use sim_math::{approach_exponential, saturate, Rng};
+use sim_math::{approach_exponential, lerp, saturate, Rng};
 
 /// `ARCHITECTURE.md` §6 のドライバーモード。**enum は全体を定義する**
 /// （後から形式を変えないため）。Phase 2 が生成するのは [`DriverMode::FreeAir`] のみ。
@@ -43,9 +44,10 @@ pub enum DriverMode {
 pub struct DriverIntent {
     /// 現在のモード。
     pub mode: DriverMode,
-    /// 目標車間 [s]。Phase 2 は `0.0`。
+    /// 目標車間時間 [s]（`DriverModel` から創発。`Following` かどうかに関わらず常に
+    /// 有効な値を持つ——`Planner` が `Following` のときだけ実際に使う）。
     pub target_gap: f64,
-    /// 関与度 `0..1`。Phase 2 は `0.0`。
+    /// 関与度 `0..1`。`Following` で `1.0` へ漸近、それ以外は `0.0` へ漸近。
     pub engagement: f64,
     /// リスク予算 `0..1`。`aggression` / `risk_tolerance` / `confidence` から、平滑化して。
     pub risk_budget: f64,
@@ -62,6 +64,20 @@ const TAU_WEIGHT: f64 = 0.4;
 /// モードの最小滞在 tick 数（ヒステリシス。Phase 2 は遷移が起きないが仕組みは持つ）。
 const MIN_DWELL_TICKS: u64 = 30;
 
+/// 目標車間時間 [s]。`racecraft`/`risk_tolerance`/`aggression` が低いドライバー
+/// （慎重）の値。TASK-3-8: 車間は `DriverModel` から創発させる（`CLAUDE.md` 原則 3・
+/// 定数で一律の車間を与えてはならない）ため、これ自体は「能力 0 側の端点」にすぎない。
+const TARGET_GAP_TIME_CAUTIOUS_S: f64 = 0.9;
+/// 同（能力 1 側・自信のあるドライバーはより短い車間で追走する）。
+const TARGET_GAP_TIME_CONFIDENT_S: f64 = 0.4;
+/// 車間距離の下限 [m]（`v -> 0` でも車間時間だけに頼らないための床。速度 0 の
+/// グリッド発進直後でも隣接車を検出できる——TASK-3-8 Acceptance (A) の要件）。
+const MIN_GAP_M: f64 = 6.0;
+/// `Following` へ入るしきい値（目標車間に対する倍率）。
+const FOLLOW_ENTER_FACTOR: f64 = 1.0;
+/// `Following` から抜けるしきい値（`ENTER` より大きいヒステリシス）。
+const FOLLOW_EXIT_FACTOR: f64 = 1.5;
+
 /// Decision 層の状態機械。
 pub struct Decision {
     mode: DriverMode,
@@ -70,6 +86,7 @@ pub struct Decision {
     w_reference: f64,
     w_defensive: f64,
     w_overtake: f64,
+    engagement: f64,
     rng: Rng,
 }
 
@@ -83,6 +100,7 @@ impl Decision {
             w_reference: 1.0,
             w_defensive: 0.0,
             w_overtake: 0.0,
+            engagement: 0.0,
             rng,
         }
     }
@@ -93,15 +111,52 @@ impl Decision {
     }
 
     /// 1 tick 進めて [`DriverIntent`] を返す。
-    pub fn update(&mut self, model: &DriverModel, state: &DriverState) -> DriverIntent {
-        // --- モード遷移（Phase 2 は FreeAir へ留まるだけ。仕組みだけ通す）---
-        let desired = DriverMode::FreeAir;
+    ///
+    /// `perceived` は自車の認知状態（速度の参照に使う）、`gap` は
+    /// [`crate::Perception::update`] が返す前走車との認知された関係
+    /// （TASK-3-8・生の他車真値をここへ直接渡してはならない）。
+    pub fn update(
+        &mut self,
+        model: &DriverModel,
+        state: &DriverState,
+        perceived: &PerceivedSelf,
+        gap: Option<PerceivedGap>,
+    ) -> DriverIntent {
+        // --- 目標車間（DriverModel から創発。定数で一律の車間を与えない）---
+        let confident =
+            saturate(0.5 * model.racecraft + 0.3 * model.risk_tolerance + 0.2 * model.aggression);
+        let target_gap_time = lerp(
+            TARGET_GAP_TIME_CAUTIOUS_S,
+            TARGET_GAP_TIME_CONFIDENT_S,
+            confident,
+        );
+        let desired_gap_m = MIN_GAP_M + target_gap_time * perceived.speed.max(0.0);
+
+        // --- モード遷移: 前走車が desired_gap_m 圏内なら Following（デッドバンド + 最小滞在）---
+        let desired = match gap {
+            Some(g) if g.gap_s < desired_gap_m * FOLLOW_ENTER_FACTOR => DriverMode::Following,
+            Some(g)
+                if self.mode == DriverMode::Following
+                    && g.gap_s < desired_gap_m * FOLLOW_EXIT_FACTOR =>
+            {
+                DriverMode::Following
+            }
+            _ => DriverMode::FreeAir,
+        };
         if desired != self.mode && self.ticks_in_mode >= MIN_DWELL_TICKS {
             self.mode = desired;
             self.ticks_in_mode = 0;
         } else {
             self.ticks_in_mode = self.ticks_in_mode.saturating_add(1);
         }
+
+        let engagement_target = if self.mode == DriverMode::Following {
+            1.0
+        } else {
+            0.0
+        };
+        self.engagement =
+            approach_exponential(self.engagement, engagement_target, TAU_WEIGHT, SIM_DT);
 
         // --- リスク予算: 能力値 + 自信 + 判断のゆらぎ ---
         let base =
@@ -120,8 +175,8 @@ impl Decision {
 
         DriverIntent {
             mode: self.mode,
-            target_gap: 0.0,
-            engagement: 0.0,
+            target_gap: target_gap_time,
+            engagement: self.engagement,
             risk_budget: self.risk_budget,
             w_reference: self.w_reference,
             w_defensive: self.w_defensive,

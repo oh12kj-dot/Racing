@@ -1,15 +1,47 @@
 # HANDOFF.md — 引き継ぎ資料
 
-**現在地（最速で読むならここだけ・2026-09-22 更新・HEAD = `1e59148`
-（TASK-3-7b commit 済み）・監査済み）**:
-Phase 2 完了。Phase 3 進行中——**TASK-3-3〜3-6 実装済み・TASK-3-7a（接触設計・
-Opus 5 承認済み）・TASK-3-7b（車車間接触の実装）が完了・commit 済み。
-次セッションは TASK-3-8（最小 Following）から。**
-`cargo test --release --workspace` = **全緑・ignore が 1 件増加**
-（`t_core_grid_b1_full_grid_start_one_lap_zero_corridor_deviation` を
-TASK-3-8 依存で ignore。理由は下記）・
-`clippy --workspace --all-targets --release -- -D warnings` = 0・
+**現在地（最速で読むならここだけ・2026-09-22 更新・TASK-3-8 commit 済み・
+Opus 5 監査済み・次は TASK-3-8b）**:
+Phase 2 完了。Phase 3 進行中——**TASK-3-3〜3-8 実装済み・commit 済み。
+TASK-3-8（最小 Following）は Opus 5 監査で Job 1 = APPROVED WITH NOTES。
+ただし監査で発見された **TASK-3-9 の前提条件を壊す重大な未解決課題**
+（下記）があり、**TASK-3-9（24 台性能予算）は TASK-3-8b 完了までブロック**。
+次セッションは TASK-3-8b の Stage 1（診断）から。**
+`cargo test --release --workspace` = **全緑**（`t_core_grid_b1_full_grid_start_
+one_lap_zero_corridor_deviation` の `#[ignore]` を解除・green。新規 ignore 1 件
+`t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report`——後述の
+未解決事項）・`clippy --workspace --all-targets --release -- -D warnings` = 0・
 `fmt --check` = clean。
+
+**TASK-3-8 実装の要点（全文は `TODO.md`「### TASK-3-8 完了報告」）**:
+
+- `crates/sim-driver/src/{perception,decision,planner}.rs` を Scope どおり実装。
+  `docs/phase-3-contact.md` §8.2 の承認範囲に限り `driver.rs` も変更
+  （`DriverObservation` に `neighbours` フィールド 1 個・`Perception::update`
+  への引数追加・decision/planner へは認知後の `PerceivedGap` のみを渡す）。
+  `controller.rs`・`sim-vehicle`・`sim-line` は無変更（Opus 5 が
+  `git diff --stat` で凍結パス差分ゼロを独立確認済み）。
+- **Acceptance (A・必須) 達成・Opus 5 が独立再現して確認**:
+  `t_core_grid_b1_...` の `#[ignore]` を解除し green
+  （`worst corridor outside = 0.0000 m`）。
+- 実測で 2 件の設計欠陥を発見・是正（D2: 比例則の無条件適用による連鎖
+  デッドロック／D3: レーン非認識によるグリッド発進直後の隣レーン車の誤検出。
+  当初「D1: 首位車の周回差誤認」として報告した 3 件目は Opus 5 監査で
+  反証・撤回済み——観測していた現象は実際には D2 と同一）。是正内容は
+  `TODO.md` 完了報告を参照。
+- **🔴 未解決（`TASK-3-8b` として起票済み・TASK-3-9 をブロック）**:
+  24 台・10 周・能力値バラつきありの拡張テスト
+  （`t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report`・
+  `#[ignore]`）で、**Opus 5 実測により 10 周完走は 24 台中 8 台のみ**と判明
+  （Sonnet の当初の「24 台中 2〜3 台」「2 台の相互前走車誤検出」という
+  見立ては誤りで撤回済み）。**真の根因（Opus 5 裁定・数式的に確認済み）**:
+  `planner.rs` の Following 速度則は前走車速度 `v_lead` を基準に取るため
+  `v_lead=0 ∧ gap_s <= FOLLOW_MIN_GAP_M` が**吸収状態**になり、先頭車が
+  止まれば後続も止まり、その状態から抜け出す復帰項が制御則に存在しない
+  ため停止が後続へ一方向に伝播する（`Track::signed_delta_s` は反対称
+  なので相互検出は原理的に起こらない——leader 識別へのヒステリシス導入は
+  的外れなので採らないこと）。修正方針（Stage 1 診断 → Stage 2a/2b）は
+  `TODO.md`「## TASK-3-8b」に Opus 5 が数式・定数まで確定して起票済み。
 
 **重要なプロジェクトルール変更（2026-09-22・プロジェクトオーナー本人の明示指示）**:
 `crates/sim-vehicle/**`・`crates/sim-driver/**` の**凍結解除**は、これまでの
@@ -67,23 +99,25 @@ TASK-3-8 依存で ignore。理由は下記）・
   周回遅れの `LapsDown` 表現・B1 回帰（小周長トラックで周回カウンタ食い違い
   窓を踏んでも `LapsDown` に化けないことを確認）。
 
-**次アクション（TASK-3-7b commit 済み・次は TASK-3-8）**:
+**次アクション（TASK-3-8 commit 済み・次は TASK-3-8b Stage 1）**:
 
-1. **TASK-3-8（最小 Following）に着手する。** `TODO.md`「## TASK-3-8」の
-   Scope どおり `crates/sim-driver/src/{perception,decision,planner}.rs` を
-   実装。`docs/phase-3-contact.md` §8.2 の Architect 承認により、この
-   3 ファイルに加えて **`driver.rs` も次の範囲に限り解凍済み**:
-   `DriverObservation` へ読み出し専用の他車情報フィールドを 1 個追加し、
-   `Perception` を経由させた上で `decision`/`planner` へ渡す（生の他車真値を
-   直接渡さない）。`Driver` の RNG 派生構造・`stab_buffer`・`update` の
-   呼び出し順序・戻り値契約は変更不可。`controller.rs` は凍結継続——
-   Following は既存 `Plan` フィールド（`v_target` の下方クランプ・
-   `t_target`）だけで表現する。
-   **Acceptance に `t_core_grid_b1_...` の ignore 解除が必須項目として
-   追加済み**（解消しない場合は `d_lat` 見直しを Architect へ差し戻すこと。
-   Sonnet の裁量で `d_lat` を変更してはならない）。
-2. **follow-up（任意・非ブロッキング）**: TASK-3-7b の T-RACE-06/T-RACE-08
+1. **TASK-3-8b Stage 1（診断のみ・`crates/**/src/**` 変更禁止）に着手する。**
+   `TODO.md`「## TASK-3-8b」の Scope §1 どおり、`t_core_grid_b2_...` に
+   計装を追加し、停止クラスタの最先頭車について `v_target` が `0`
+   （AI が停止を命令）か `v_target > 0` なのに動かない（物理/接触/発進の
+   問題）かを事実として報告する。**原因を先回りして推測しない**
+   （Opus 5 が誤った当初仮説を明示的に撤回済み——leader-identity
+   ヒステリシスは的外れなので試みないこと）。
+2. Stage 1 の結果に応じて Stage 2a（`planner.rs` の Following ブロック
+   最終行のみ、Opus 5 が数式・定数まで確定済み）または Stage 2b
+   （`controller.rs`/`sim-vehicle` 側の問題の疑いがあるため Architect へ
+   差し戻し）へ進む。**Stage 2 適用後は必ず `t_core_grid_b1_...` が
+   `worst corridor outside = 0.0000 m` のままであることを確認する
+   （退行したら差し戻し。Sonnet の裁量で復旧のため調整しない）。**
+3. **follow-up（任意・非ブロッキング）**: TASK-3-7b の T-RACE-06/T-RACE-08
    専用受け入れテストが未作成（`TODO.md`「## TASK-3-7b 完了報告」参照）。
+   TASK-3-8 監査 Note N3/N5（定数重複・単体テスト不足）も TASK-3-8b で
+   併せて解消すること。
 
 **凍結中のクレート（変更禁止・解除は Opus 5 承認）**: `crates/sim-vehicle/**`
 全体（TASK-3-7b で `contact.rs` 追加・`Vehicle::step` シグネチャ変更は承認

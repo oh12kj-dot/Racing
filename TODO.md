@@ -15868,6 +15868,196 @@ Sonnet が同日中に修正・回帰テスト追加・再検証済み。**
 
 ---
 
+### TASK-3-8 完了報告（2026-09-22・Sonnet 5・未監査）
+
+**Scope 契約どおり `crates/sim-driver/src/{perception,decision,planner}.rs` を実装。
+`docs/phase-3-contact.md` §8.2 の承認範囲に限り `driver.rs`（`DriverObservation`
+への 1 フィールド追加・`Perception::update` への引数追加・decision/planner への
+認知後ビューの受け渡し・読み出しアクセサ 1 個）も変更した。`controller.rs` は
+無変更（凍結継続）。**
+
+**実装の要点**:
+
+1. **`perception.rs`**: `NeighbourTruth { s, t, speed }`（他車 1 台の真値）と
+   `PerceivedGap { gap_s, relative_speed }`（認知された前走車関係）を新設。
+   `Perception::update` の前走車探索は次の 3 条件の AND —
+   `signed_delta_s(自車, 相手) が正`・`同一レーン`（`|Δt| < 2.5 m`。**グリッド
+   隣接レーン間隔 `d_lat=2.117 m` より広く取り、発進直後の隣レーンの車を
+   「前走車」と誤検出しないようにしつつ、レースラインへ収束すれば検出できる
+   値**）・**`FOLLOW_SEARCH_MAX_M=120 m` 以内**（`signed_delta_s` は周回を知らない
+   ため、上限を設けないと 24 台が周回を重ねて散らばった際に「最後尾車が
+   ラップ境界のすぐ手前にいる」ケースを首位車が「直前の前走車」と誤検出する
+   ——実測で発見・是正）。前走車が見つからない tick は認知誤差用の
+   RNG を一切消費しない（Acceptance「`FreeAir` 単独走行がビット一致」の
+   構造的保証。他車ゼロの構成では `neighbours` が自車 1 台のみになり
+   `signed_delta_s` が恒常的に `0.0` を返すため前走車は原理的に見つからない）。
+2. **`decision.rs`**: 目標車間時間 `target_gap_time`（`racecraft`/`risk_tolerance`/
+   `aggression` から創発・慎重側 0.9 s〜自信側 0.4 s。定数で一律の車間を
+   与えない contract §4 を満たす）と、それに車体 1 台ぶんの床
+   （`MIN_GAP_M=6.0 m`。`v→0` でも隣接車を検出できるよう速度に依存しない
+   絶対値を残す）を足した `desired_gap_m` でモード遷移を判定する。
+   `FreeAir⇄Following` は既存の `MIN_DWELL_TICKS` ヒステリシスに加え、
+   enter/exit 別しきい値（×1.0 / ×1.5）でデッドバンドも持たせた。
+3. **`planner.rs`**: `Following` のときだけ `v_target` を比例則
+   （`v_lead + gain·(gap_s - desired_gap_m)`）で下方修正する。**`t_target` は
+   一切変更しない**（Scope §3 の明示的な禁止事項）。
+
+**実測で発見・是正した設計上の欠陥（2 件。当初「D1」として報告した
+「首位車の周回差誤認」は Opus 5 監査で反証され撤回——`signed_delta_s` が
+返す符号付き最短距離は周回差の有無に関わらず「物理的に本当に近い」ことを
+正しく表しており、1 周遅れの最後尾車が首位車のすぐ前方にいるならそれは
+実際に本当のことである。`FOLLOW_SEARCH_MAX_M=120 m` 自体は残すが、
+理由は「周回差の誤検出防止」ではなく単なる距離スケールの上限
+——実際に観測した停止カスケードの真因は下記 D2 と同一である）**:
+
+- **D2（連鎖デッドロック）**: 比例則を無条件に適用すると、車間が車体 1 台ぶん
+  以上あるのに前走車速度未満まで減速し、前走車自身も同じ理由で減速して
+  「速度ゼロのまま二度と回復しない」連鎖が 24 台実走で発生した。是正:
+  `gap_s > FOLLOW_MIN_GAP_M`（車体 1 台ぶんの余裕がある）間は前走車速度を
+  下回らせない（`v_follow.max(v_lead)`）。前走車を持たない先頭車は本ブロックの
+  対象外なので通常どおり加速し続け、その動きが「前走車速度」として後続へ
+  伝播することで行列全体が自然に動き出す設計。
+- **D3（レーン非認識）**: 横方向のレーン差を考慮せず `s` だけで前走車を
+  探すと、グリッド発進直後（まだ合流していない隣レーンの車）まで
+  「前走車」と誤検出し、2 台のみの `t_core_race_start_reaction_time_flips_...`
+  テスト（反応時間差で先行入れ替えが起きることを検証）を破壊した
+  （速度差のある 2 台が同一グリッド列でなく隣接列にいる間は Following の
+  対象外とすべきだった）。`SAME_LANE_HALF_WIDTH_M` の導入で是正。
+
+**Acceptance 達成状況**:
+
+- ✅ **(A・必須)** `t_core_grid_b1_full_grid_start_one_lap_zero_corridor_deviation`
+  の `#[ignore]` を解除・green（`worst corridor outside = 0.0000 m`）。
+- ✅ `FreeAir` 単独走行のビット一致（構造的保証。他車ゼロの構成では
+  `neighbours` が自車 1 台のみになり `signed_delta_s` が恒常的に `0.0` を
+  返すため前走車が原理的に見つからず、認知誤差用の追加 RNG 消費が一切
+  発生しない——`perception.rs::Perception::update` のドキュメント参照。
+  既存の `t_drv_*`／`t_core_*`／`t_race_*` 回帰は全緑のまま）。
+- ✅ 既存ゲート G-1〜G-5 相当（`cargo test --release --workspace` 全緑・
+  clippy 0・fmt clean）は不変。
+- **⚠️ 未達（自己追加の拡張ストレステスト・契約の必須項目ではない）**:
+  Sonnet が Scope の「24 台・能力値バラつきあり・10 周で追突ゼロ・車間時間の
+  分布を実測して報告」を独立に検証するため
+  `t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report`
+  （`crates/sim-core/tests/grid_spawn.rs`・`#[ignore]`）を追加したが、
+  D2/D3 是正後も **10 周 90,000 tick 走行で完走したのは 24 台中 8 台のみ**
+  （Opus 5 実測 2026-09-22）。`#5` は 2,434 m（0.4 周）・`#12` は 2,602 m で
+  恒久停止し、以降の走行距離は全域に連続分布する——**停止が後続へ伝播する
+  カスケード**であり、局所的な 2〜3 台の例外ではない。
+  **根因（Opus 5 裁定）**: `Track::signed_delta_s` は反対称なので、任意の
+  ペアで相手を前走車と認識できるのは一方のみ——**相互検出（互いを
+  「前走車」として交互に検出し合う）は原理的に起こりえない**（Sonnet の
+  当初の仮説は誤りだったため撤回する）。真の根因は `planner.rs` の
+  Following 則が `v_lead`（前走車速度）を基準に取るため、
+  `v_lead=0 ∧ gap_s <= FOLLOW_MIN_GAP_M` が**吸収状態**になること——
+  先頭車が止まれば後続も止まり、後続が止まればさらにその後続も止まり、
+  この状態から抜け出す復帰項が制御則に存在しないため、停止は一方向に
+  伝播するだけで絶対に解消しない。**単純な定数調整（比例ゲイン・床の値）
+  では吸収状態そのものは消えないため収束しなかった。TASK-3-8b として
+  根治タスクを起票する（下記）。**
+
+**回帰確認**: `cargo test --release --workspace` 全緑（新規 ignore 1 件
+[`t_core_grid_b2_...`] を除く）・`clippy --workspace --all-targets --release
+-- -D warnings` = 0・`fmt --check` = clean。`git diff --stat` は
+`crates/sim-driver/src/{lib,driver,perception,decision,planner}.rs`・
+`crates/sim-driver/tests/driver.rs`・`crates/sim-core/src/world.rs`・
+`crates/sim-core/tests/grid_spawn.rs` のみ（`controller.rs`・
+`crates/sim-vehicle/**`・`crates/sim-line/**` 差分ゼロ）。
+
+**Architect 裁定（Opus 5・2026-09-22）**: Job 1（Scope 準拠監査）=
+**APPROVED WITH NOTES**（凍結パス差分ゼロを再確認・Acceptance (A) 独立再現
+済み）。Job 2（未達項目の裁定）= **(a) は却下**（`PLAN.md`「24 台 60 分レース
+が破綻なく完走」を直接阻害し `TASK-3-9` の前提を壊すため、「既知の制限」
+として受容できる規模ではない）。**採用 = (b) の根治を `TASK-3-8b` として
+段階的に起票**（下記）。(c) は部分的に採用——B2 の合否基準の再定義のみ
+（矩形近似の閾値自体は監査で妥当性確認済み・変更不要）。
+**この commit には Note 3 件の文書修正のみを含め、`TASK-3-8b` は次セッション
+の別タスクとする（コードの追加変更は本 commit に含めない）。**
+
+**Note（Job 1・非ブロッキング・`TASK-3-8b` へ引き継ぐ）**:
+- N3: `decision.rs::MIN_GAP_M` と `planner.rs::FOLLOW_MIN_GAP_M`
+  （いずれも `6.0`）が同じ物理量を 2 箇所に重複させている。将来ズレると
+  モード遷移としきい値が食い違うため、`TASK-3-8b` で解消すること。
+- N5: 新規ロジック（`target_gap` が `DriverModel` で変わること・
+  `SAME_LANE_HALF_WIDTH_M`/`FOLLOW_SEARCH_MAX_M` のフィルタ・`FreeAir` の
+  ビット一致）を直接検証する `sim-driver` 単体テストが無い（既存
+  `t_drv_*` は全て `neighbours: &[]`/`gap: None` を渡すのみ）。
+  `TASK-3-8b` で追加すること。
+
+---
+
+## TASK-3-8b — Following 制御則の吸収状態の根治（Architect 起票 2026-09-22）
+
+**背景**: `t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report`
+（`crates/sim-core/tests/grid_spawn.rs`・現在 `#[ignore]`）が、24 台・10 周の
+実走で **完走 8/24 台**という systemic なカスケード停止を検出した（詳細は
+上記完了報告）。根因は `planner.rs` の Following 速度則が前走車速度
+`v_lead` を基準に取るため、`v_lead=0 ∧ gap_s <= FOLLOW_MIN_GAP_M` が
+**吸収状態**になり、停止が後続へ伝播したまま二度と解消しないこと
+（Opus 5 裁定・数式的に確認済み）。**Sonnet の当初仮説（2 台の相互前走車
+誤検出）は `Track::signed_delta_s` の反対称性により原理的に成立しないため
+撤回する——`leader-identity` へのヒステリシス導入は的外れであり、
+採用してはならない。**
+
+**Objective**: 吸収状態そのものを構造的に除去し、B2 相当の全車完走を
+達成する。**Acceptance (A) の `t_core_grid_b1_...`（`worst corridor outside
+= 0.0000 m`）を退行させないことが絶対条件。**
+
+**Scope（2 段階・順序厳守）**
+
+1. **Stage 1（診断のみ・`crates/**/src/**` 変更禁止）**: B2 に計装を追加し、
+   `forward_speed < 0.5 m/s` が 300 sim tick 以上継続する車について、
+   sim 時間 1 秒ごとに `(id, s, t, laps, v, v_target, DriverMode,
+   gap.is_some(), gap.gap_s, throttle, brake, gear, clutch,
+   within_limits)` と、その車が認識している前走車の同じ行を記録する。
+   **唯一の判定事項**: 各停止クラスタの最先頭車について、`v_target` が
+   `0`（AI が停止を命令している）か、`v_target > 0` なのに車体が動かない
+   （物理/接触/発進の問題）かを事実として報告し、次段階へ引き継ぐ。
+   ここで Sonnet が原因を推測して先回りしないこと。
+2. **Stage 2a（Stage 1 で `v_target == 0` at 先頭車と判明した場合）**:
+   `planner.rs` の Following ブロック最終行のみを次で置き換える
+   （Opus 5 裁定・数式・定数とも変更不可）:
+   ```rust
+   let v_follow = if g.gap_s > FOLLOW_MIN_GAP_M { v_follow_raw.max(v_lead) } else { v_follow_raw };
+   let v_creep = (2.0 * FOLLOW_CREEP_DECEL * (g.gap_s - FOLLOW_STANDSTILL_M).max(0.0)).sqrt();
+   v_target = v_target.min(v_follow.max(v_creep));
+   ```
+   新規定数: `FOLLOW_STANDSTILL_M: f64 = 5.5`（車体長 4.72 m
+   [`assets/vehicles/gt_proto_a.spec.json`] + 余裕 0.8 m）・
+   `FOLLOW_CREEP_DECEL: f64 = 1.0`（m/s²）。**この式を比例則の代わりに
+   丸ごと差し替えたり、Gipps/Krauss 型の `sqrt(v_lead²+2a·Δ)` 則へ置換
+   したりしないこと**（Opus 5 が実測比較済み: 走行速度域では現行の比例則
+   よりブレーキ権限が大幅に弱く、B1 の合流ブレーキ性能に依存する既存の
+   green を退行させるリスクが高い）。`v_creep` は既存の `v_follow` への
+   **外側の `max`** としてのみ追加し、その後段の `v_target.min(v_cap...)`
+   系列と T-AI-04 の `clamp(v_target, 0.0, v_cap)` は変更しない。
+3. **Stage 2b（Stage 1 で `v_target > 0` なのに車体が動かないと判明した
+   場合）**: 実装せず停止し、Architect へ差し戻す（原因が `controller.rs`/
+   `sim-vehicle`（凍結）側にある可能性が高く、別途の凍結解除裁定が要る）。
+
+**B2 の合否基準の再定義（Opus 5 裁定・(c) 部分採用）**: 矩形近似の閾値は
+変更不要（監査で妥当性確認済み）。合否条件を次へ差し替える:
+(i) 24 台全車が 10 周を完走すること（真に判定可能な健全性チェック）、
+(ii) 「接触イベント」を tick ごとの重複ペア数ではなく、**ペアごとに
+連続する重複 tick の最大連続区間（エピソード）**として数え、件数・
+最大貫入量・継続時間を報告すること。車間時間の分布報告は現状のまま
+維持する（Scope の「実測して報告」に対応する部分であり、現状はテストが
+`traveled` の panic で先に落ちるため一度も出力されていない）。
+
+**触ってよい**: Stage 1: `crates/sim-core/tests/grid_spawn.rs` のみ。
+Stage 2a: 追加で `crates/sim-driver/src/planner.rs`（上記ブロックのみ）。
+**触ってはいけない**: `crates/sim-driver/src/controller.rs`（凍結継続）・
+`crates/sim-vehicle/**`・`crates/sim-line/**`・上記以外の `planner.rs` 差分。
+
+**Acceptance**: `t_core_grid_b2_...` の再定義後基準 (i)(ii) が green・
+`t_core_grid_b1_...` が `worst corridor outside = 0.0000 m` のまま退行なし・
+`cargo test --release --workspace` 全緑・clippy 0・fmt clean。
+
+**依存**: TASK-3-8（完了・commit 済み）。**TASK-3-9（24 台性能予算・60 分
+NaN ゼロ）は本タスクの完了までブロックされる**（Opus 5 裁定）。
+
+---
+
 ## TASK-3-9 — 24 台の性能予算検証（Architect 起票 2026-09-19）
 
 **Objective**: PLAN.md「Simulation 予算 4.0 ms 以内」を実測で満たす。

@@ -33,7 +33,7 @@ pub use controller::Controller;
 pub use decision::{Decision, DriverIntent, DriverMode};
 pub use driver::{Driver, DriverObservation};
 pub use model::{DriverModel, DriverModelError, DriverState};
-pub use perception::{PerceivedSelf, Perception};
+pub use perception::{NeighbourTruth, PerceivedGap, PerceivedSelf, Perception};
 pub use planner::{Plan, Planner};
 
 pub use sim_vehicle::ControlInput;

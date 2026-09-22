@@ -7,7 +7,7 @@
 use crate::controller::Controller;
 use crate::decision::{Decision, DriverIntent};
 use crate::model::{DriverModel, DriverModelError, DriverState};
-use crate::perception::{PerceivedSelf, Perception};
+use crate::perception::{NeighbourTruth, PerceivedGap, PerceivedSelf, Perception};
 use crate::planner::{Plan, Planner};
 use crate::SIM_DT;
 use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile, Trajectory};
@@ -41,6 +41,9 @@ pub struct DriverObservation<'a> {
     pub state: &'a VehicleState,
     /// 呼び出し側（TASK-2-3 では `sim-core`）が `world_to_track` で求めた真値。
     pub coord: TrackCoord,
+    /// 同一 tick の全車の真値（自車含む・TASK-3-8）。呼び出し側は自車を除く前処理を
+    /// 行わず、そのまま渡してよい（[`Perception::update`] のドキュメント参照）。
+    pub neighbours: &'a [NeighbourTruth],
 }
 
 /// Driver AI 本体。
@@ -60,6 +63,7 @@ pub struct Driver {
     last_intent: DriverIntent,
     last_plan: Plan,
     last_perceived: PerceivedSelf,
+    last_gap: Option<PerceivedGap>,
     last_input: ControlInput,
 }
 
@@ -102,6 +106,7 @@ impl Driver {
             },
             last_plan: Plan::zeroed(),
             last_perceived: PerceivedSelf::zeroed(),
+            last_gap: None,
             last_input: ControlInput::default(),
         })
     }
@@ -114,8 +119,10 @@ impl Driver {
     pub fn update(&mut self, obs: &DriverObservation<'_>) -> ControlInput {
         let truth = self.assemble_truth(obs);
 
-        // Perception: 予見経路（遅延 + 低域ノイズ）。
-        let perceived = self.perception.update(&truth);
+        // Perception: 予見経路（遅延 + 低域ノイズ）。前走車の認知（TASK-3-8）も
+        // ここで一緒に生成する——decision/planner には認知後の `gap` だけを渡し、
+        // `obs.neighbours`（生の他車真値）を直接渡さない（原則 4・5・§8.2 承認範囲）。
+        let (perceived, gap) = self.perception.update(&truth, obs.neighbours, obs.track);
         // 安定化経路: 遅延 0 の最新真値を短いバッファに通す（0.08 s 相当）。
         self.stab_buffer.push_front(self.perception.latest());
         while self.stab_buffer.len() > self.stab_capacity {
@@ -128,7 +135,9 @@ impl Driver {
         let stabilise = self.stab_buffer[stab_idx];
 
         // Decision → Planner → Controller。
-        let intent = self.decision.update(&self.model, &self.state);
+        let intent = self
+            .decision
+            .update(&self.model, &self.state, &perceived, gap);
         let plan = self.planner.update(
             &intent,
             &perceived,
@@ -139,6 +148,7 @@ impl Driver {
             &self.envelope,
             &self.model,
             self.state.confidence,
+            gap,
         );
         let input = self.controller.update(
             &plan,
@@ -160,6 +170,7 @@ impl Driver {
         self.last_intent = intent;
         self.last_plan = plan;
         self.last_perceived = perceived;
+        self.last_gap = gap;
         self.last_input = input;
         input
     }
@@ -237,6 +248,10 @@ impl Driver {
     /// 直近の認知自車状態（読み出し）。
     pub fn perceived(&self) -> &PerceivedSelf {
         &self.last_perceived
+    }
+    /// 直近の認知された前走車との関係（読み出し・TASK-3-8）。
+    pub fn gap(&self) -> Option<PerceivedGap> {
+        self.last_gap
     }
     /// 直近の出力（読み出し）。
     pub fn last_input(&self) -> ControlInput {

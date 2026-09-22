@@ -12,7 +12,7 @@
 use crate::controller::deliverable_brake_decel;
 use crate::decision::{DriverIntent, DriverMode};
 use crate::model::DriverModel;
-use crate::perception::PerceivedSelf;
+use crate::perception::{PerceivedGap, PerceivedSelf};
 use crate::SIM_DT;
 use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile, Trajectory};
 use sim_math::{approach_exponential, clamp, lerp};
@@ -81,6 +81,13 @@ const LOOKAHEAD_TIME_S: f64 = 0.45;
 const LOOKAHEAD_MIN_M: f64 = 5.0;
 /// Pure Pursuit 先読み距離の上限 [m]。
 const LOOKAHEAD_MAX_M: f64 = 45.0;
+/// `Following` の車間距離の下限 [m]（`decision.rs::MIN_GAP_M` と同じ値・同じ根拠。
+/// crate 内の他の定数群と同様、層をまたいだ共有定数は作らずファイルごとに持つ）。
+/// 安全車間速度モデルでは「車体 1 台ぶんの物理的な下限」として `clearance` の
+/// 基準点に使う（`g.gap_s` からこれを差し引いた残りだけが制動に使える距離）。
+const FOLLOW_MIN_GAP_M: f64 = 6.0;
+/// 車間誤差 [m] を目標速度の補正 [m/s] へ変換する比例ゲイン [1/s]。
+const FOLLOW_GAP_GAIN: f64 = 0.6;
 
 // その地点で縦（制動）に使える減速度は [`deliverable_brake_decel`]
 // （`crate::controller`）が計算する。
@@ -108,6 +115,10 @@ impl Planner {
     }
 
     /// 1 tick 分の [`Plan`] を作る。順序（横位置 → 目標速度 → 先読み距離）を変えないこと。
+    ///
+    /// `gap` は [`crate::Perception::update`] が返す前走車との認知された関係
+    /// （TASK-3-8）。`Following` のときだけ `v_target` の下方クランプに使う——
+    /// `t_target` はここでは一切調整しない（Scope 契約どおり）。
     #[allow(clippy::too_many_arguments)]
     pub fn update(
         &mut self,
@@ -120,6 +131,7 @@ impl Planner {
         envelope: &PerformanceEnvelope,
         model: &DriverModel,
         confidence: f64,
+        gap: Option<PerceivedGap>,
     ) -> Plan {
         let s = track.wrap_s(perceived.s);
 
@@ -204,6 +216,39 @@ impl Planner {
         let v_pace = v_cap * pace_scale;
 
         let mut v_target = v_cap.min(v_cap * corner_margin).min(v_horizon).min(v_pace);
+
+        // --- Following: 車間維持のための下方修正のみ（t_target には触れない）---
+        //
+        // 比例制御則: 目標車間 `desired_gap_m`（`DriverModel` から創発した車間時間 +
+        // 車体 1 台ぶんの床）に対する誤差を前走車速度へ加算する。誤差が大きく負
+        // （詰まりすぎ）なら前走車速度を大きく下回らせる——合流の瞬間に強く
+        // 減速させることが合流時の接触回避に必要（TASK-3-8 実測: 前走車速度未満
+        // へ絶対に落とさない安全車間速度モデルだけでは合流時の接触が先に起き
+        // T-CORE-GRID-B1 のコリドー逸脱を止められなかった）。
+        //
+        // **ただし無条件にこの比例則へ従うと 24 台実走で「車間が車体 1 台ぶんより
+        // 開いているのに前走車速度未満まで落ち、前走車自身も同じ理由で減速して
+        // 二度と速度が回復しない」連鎖デッドロックを起こした**（TASK-3-8 実測）。
+        // 実際に衝突が差し迫っている（`gap_s <= FOLLOW_MIN_GAP_M`）ときだけ前走車
+        // 速度未満を許し、それ以外（まだ車体 1 台ぶんの余裕がある）は前走車速度を
+        // 下回らせない——先頭車（前走車を持たない車）は本ブロックの対象外なので
+        // 通常どおり加速し続け、その動きが「前走車速度」として後続へ伝播すること
+        // で行列全体が自然に動き出す（実車の渋滞解消と同じ機構）。
+        if intent.mode == DriverMode::Following {
+            if let Some(g) = gap {
+                let desired_gap_m = FOLLOW_MIN_GAP_M + intent.target_gap * v;
+                let gap_error = g.gap_s - desired_gap_m;
+                let v_lead = (v + g.relative_speed).max(0.0);
+                let v_follow_raw = (v_lead + FOLLOW_GAP_GAIN * gap_error).max(0.0);
+                let v_follow = if g.gap_s > FOLLOW_MIN_GAP_M {
+                    v_follow_raw.max(v_lead)
+                } else {
+                    v_follow_raw
+                };
+                v_target = v_target.min(v_follow);
+            }
+        }
+
         v_target = clamp(v_target, 0.0, v_cap); // ★構造的保証・省略禁止（T-AI-04）。
 
         // --- 3. 先読み距離 ---
