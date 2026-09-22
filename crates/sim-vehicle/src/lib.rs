@@ -37,6 +37,7 @@
 #![warn(missing_docs)]
 
 pub mod aero;
+pub mod contact;
 pub mod ground;
 pub mod input;
 pub mod params;
@@ -45,6 +46,7 @@ pub mod state;
 pub mod tyre;
 pub mod vehicle;
 
+pub use contact::ContactWrench;
 pub use ground::{FlatGround, GroundHit, GroundProbe};
 pub use input::ControlInput;
 pub use params::{

@@ -415,8 +415,11 @@ fn t_core_07_standings_are_laps_then_s_lexicographic() {
 
     // car0: 線の 25 m 手前。car1: 線の 10 m 手前（car0 より前）。
     // 同一ラップでは s の大きい car1 が上位。
+    // car1 は横方向に大きくオフセットし（TASK-3-7b 以降、車車間接触が実在するため）、
+    // steer=0 で直進する car0 の経路と物理的に重ならないようにする——この test は
+    // 順位ロジック（(laps, s) の比較）を検証するものであって衝突挙動の検証ではない。
     let id0 = world.spawn(params(), l - 25.0, 0.0).expect("spawn car0");
-    let id1 = world.spawn(params(), l - 10.0, 0.0).expect("spawn car1");
+    let id1 = world.spawn(params(), l - 10.0, 20.0).expect("spawn car1");
 
     assert_eq!(
         world.standings(),

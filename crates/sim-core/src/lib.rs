@@ -22,6 +22,7 @@
 #![deny(unsafe_code)]
 #![warn(missing_docs)]
 
+mod contact;
 mod ground;
 mod racing_line;
 pub mod rng;
@@ -35,4 +36,6 @@ pub use world::{VehicleEntry, VehicleId, World, WorldError, LAP_MAX_DS, STATIONA
 pub use sim_driver::{Driver, DriverMode, DriverModel, DriverModelError, SIM_DT};
 pub use sim_line::{Corridor, SpeedProfile, Trajectory};
 pub use sim_track::{LapCrossing, Track, TrackCoord, TrackFrame};
-pub use sim_vehicle::{ControlInput, GroundHit, GroundProbe, Vehicle, VehicleParams, PHYSICS_DT};
+pub use sim_vehicle::{
+    ContactWrench, ControlInput, GroundHit, GroundProbe, Vehicle, VehicleParams, PHYSICS_DT,
+};

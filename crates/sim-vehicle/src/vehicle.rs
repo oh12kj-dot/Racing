@@ -11,6 +11,7 @@
 //! 7. 破綻検知。不変条件が破れていたらこの tick の更新を丸ごと破棄する
 
 use crate::aero::aero_loads;
+use crate::contact::ContactWrench;
 use crate::ground::GroundProbe;
 use crate::input::ControlInput;
 use crate::params::{Derived, VehicleParams, VehicleParamsError};
@@ -179,8 +180,17 @@ impl Vehicle {
 
     /// 1 物理ステップ進める。`dt` は必ず [`PHYSICS_DT`]。
     ///
+    /// `external` は車車間接触などの外力（`docs/phase-3-contact.md`）。空スライスなら
+    /// 接触が無い場合と完全に等価（`integrate_body` で加算ループが 0 回になるだけ）。
+    ///
     /// `dt` が非有限または非正の場合、状態を変えずに戻る。
-    pub fn step(&mut self, input: &ControlInput, ground: &dyn GroundProbe, dt: f64) {
+    pub fn step(
+        &mut self,
+        input: &ControlInput,
+        ground: &dyn GroundProbe,
+        external: &[ContactWrench],
+        dt: f64,
+    ) {
         debug_assert!(
             !(dt.is_finite() && dt > 0.0) || (dt - PHYSICS_DT).abs() < 1.0e-12,
             "sim-vehicle は固定タイムステップのみを受け付ける"
@@ -197,7 +207,7 @@ impl Vehicle {
         self.apply_steering(&input, dt);
         let contacts = self.solve_suspension(ground, dt);
         self.solve_wheels(&input, &contacts, dt);
-        self.integrate_body(&contacts, dt);
+        self.integrate_body(&contacts, external, dt);
 
         self.state.last_input = input;
         self.state.gear = self.powertrain.gear;
@@ -446,7 +456,7 @@ impl Vehicle {
     // 剛体積分
     // ----------------------------------------------------------------------------------
 
-    fn integrate_body(&mut self, contacts: &[Contact; 4], dt: f64) {
+    fn integrate_body(&mut self, contacts: &[Contact; 4], external: &[ContactWrench], dt: f64) {
         let position = self.state.position;
         let mass = self.derived.mass;
 
@@ -475,6 +485,13 @@ impl Vehicle {
         force += aero.force;
         torque += aero.torque;
         self.state.aero_downforce = aero.downforce;
+
+        // 車車間接触などの外力（`docs/phase-3-contact.md` §3）。`external` が空なら
+        // ループは 0 回実行され、force/torque は既存経路とビット単位で不変になる。
+        for c in external {
+            force += c.force;
+            torque += (c.point - position).cross(c.force);
+        }
 
         // --- 並進（半陰的オイラー）------------------------------------------------------
         self.state.velocity += force * (dt / mass);
@@ -700,7 +717,12 @@ mod tests {
         let p = sample_params();
         let mut v = Vehicle::new(p, Vec3::new(0.0, 0.42, 0.0), 0.0).unwrap();
         let before = v.state().clone();
-        v.step(&ControlInput::default(), &FlatGround::asphalt(0.0), 0.0);
+        v.step(
+            &ControlInput::default(),
+            &FlatGround::asphalt(0.0),
+            &[],
+            0.0,
+        );
         assert_eq!(&before, v.state());
     }
 

@@ -352,6 +352,11 @@ impl World {
             ..
         } = self;
 
+        // 車車間接触（TASK-3-7b）。前 tick 終了時点の位置・速度から今 tick 分を
+        // まとめて計算する（`docs/phase-3-contact.md` §1・§5）。車が 1 台以下なら
+        // 空スライスのみで、既存の単独走行経路とビット単位で不変。
+        let external_forces = crate::contact::compute_external_forces(track, vehicles);
+
         let mut ground = TrackGround::new(track);
 
         for (i, entry) in vehicles.iter_mut().enumerate() {
@@ -359,7 +364,9 @@ impl World {
 
             let prev_s = entry.coord.s;
             ground.set_hint(prev_s);
-            entry.vehicle.step(&input, &ground, PHYSICS_DT);
+            entry
+                .vehicle
+                .step(&input, &ground, &external_forces[i], PHYSICS_DT);
 
             let new_coord = track.world_to_track(entry.vehicle.state().position, Some(prev_s));
             entry.sync_track_position(track, new_coord, LAP_MAX_DS);

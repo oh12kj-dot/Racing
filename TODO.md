@@ -15767,6 +15767,54 @@ Sonnet が同日中に修正・回帰テスト追加・再検証済み。**
 
 ---
 
+## TASK-3-7b 完了報告（2026-09-22・Sonnet 5 実装 → Opus 5 監査 APPROVED）
+
+**実装**: `docs/phase-3-contact.md` 承認範囲どおり。
+
+- `crates/sim-vehicle`: 新設 `src/contact.rs`（`ContactWrench { force, point }`）。
+  `Vehicle::step`/`integrate_body` に `external: &[ContactWrench]` 引数を追加
+  （`integrate_body` 既存の `contacts: &[Contact; 4]` とは別名で衝突回避）。
+  `tests/**` の `Vehicle::step` 呼び出し 24 箇所は `&[]` 追加のみの機械的変更
+  （アサーション無変更）。
+- `crates/sim-core`: 新設 `src/contact.rs`。ブロードフェーズは `coord.s` の
+  sweep-and-prune（累積弧長を `signed_delta_s` で構築し S/F 跨ぎも 1 回だけ
+  発見）・`coord.t` ゲート。ナローフェーズは水平面 OBB の SAT。貫入は
+  ペナルティ法（`k=3.0e5 N/m`・臨界減衰）。接触点は重なり領域の重心近似
+  （両車中心の中点ではない）。`closing_speed` は接触点の並進速度
+  （`v + omega x r`）。`World::step` で毎 tick 計算し配線。
+- `crates/sim-line/tests/envelope_vs_vehicle.rs`・`crates/sim-core/src/world.rs`
+  の `Vehicle::step` 呼び出しも機械的に追随。
+
+**監査で発見・修正した実装欠陥（Opus 5・2026-09-22）**:
+- **D1**: 旧ブロードフェーズは `s` 順の隣接 1 台としか判定せず、実際に重なる
+  遠い添字のペアを見落としていた。sweep-and-prune 化で解消。
+- **D2**: 接触点を両車中心の中点にしており、縦にずれたペアで実在しない
+  ヨーモーメントを生んでいた。重なり領域の重心近似へ変更。
+
+**既知の制限（TASK-3-8 依存・バグではない）**: `crates/sim-core/tests/grid_spawn.rs::t_core_grid_b1_full_grid_start_one_lap_zero_corridor_deviation`
+を `#[ignore]`（理由はテスト内コメント参照）。診断の結果、`contact.rs` の
+実装は正しいが、Phase 3 では車車間の相互認識（Following/回避）が未実装
+（TASK-3-8）のまま `d_lat=2.117m`（片側クリアランス 3.35cm）という極端に
+狭いグリッドで 24 台が同一のレーシングラインへ収束すると、AI 操舵の復元力が
+接触の反発力に勝り、隣接ペアが約 1 秒にわたり断続的に貫入（実測ピーク
+0.235 m）することを確認した。TASK-3-8 の Acceptance に本テストの ignore
+解除を必須項目として追加済み（解消しない場合は `d_lat` 見直しを Architect
+へ差し戻すことも明記）。
+
+**未実施（follow-up・blocking ではない）**: T-RACE-06（接触 100 回で NaN
+ゼロ・貫通ゼロ・吹き飛びゼロ）・T-RACE-08（スタート多重衝突からの走行再開/
+リタイア）の専用受け入れテストは今回未作成。`cargo test --release --workspace`
+全体では NaN・パニックは発生していないが、専用テストとしての明示的な
+検証はまだ無い。次回 TASK-3-8 実装時、または別途 follow-up として追加を
+検討すること。
+
+**検証**: `cargo test --release --workspace` = ignore 数 +1（grid B1）で
+それ以外は全緑（詳細は本ファイル完了報告時点の実測値・`HANDOFF.md` 参照）。
+`clippy --workspace --all-targets --release -- -D warnings` = 0。
+`fmt --check` = clean。
+
+**次アクション**: TASK-3-8（最小 Following）へ進む。
+
 ## TASK-3-8 — 最小 Following（縦方向の車間維持のみ）（Architect 起票 2026-09-19）
 
 > **スコープ移動の記録**: PLAN.md では Following は Phase 4 だが、全車が同一の
@@ -15800,6 +15848,17 @@ Sonnet が同日中に修正・回帰テスト追加・再検証済み。**
 - 車間が不自然に詰まる / 離れることがない（車間時間の分布を実測して報告）。
 - **`FreeAir` のみの単独走行が従来とビット一致**（純加算であることの証明）。
 - 既存ゲート（G-1〜G-5）が全数不変で緑。
+- **(A・必須) `crates/sim-core/tests/grid_spawn.rs::t_core_grid_b1_full_grid_start_one_lap_zero_corridor_deviation`
+  の `#[ignore]` を外し、緑になること。**（TASK-3-7b Architect 裁定
+  2026-09-22: 24 台が同一のレーシングラインへ収束する際、車車間の相互認識
+  が無いと AI 操舵の復元力が接触の反発力に勝ち、隣接ペアが断続的に貫入
+  ——実測ピーク 0.235 m——して corridor breach に至ることを確認済み。
+  Following により前走車との車間が生まれれば、この収束・押し合いが解消
+  される想定）。
+- **(B・必須) (A) を満たしても解消しない場合は、`d_lat`（グリッド横間隔・
+  現在 2.117 m・片側クリアランス 3.35 cm）の見直しを Architect へ差し戻す
+  こと。Sonnet の裁量で `d_lat` を変更してはならない**（TASK-3-1f 裁定 #6・
+  人間裁可「案 A」で確定した値であり、変更には別途の裁定が必要）。
 
 **触ってよい**: `crates/sim-driver/src/{perception,decision,planner}.rs` / テスト
 **触ってはいけない**: `crates/sim-driver/src/controller.rs`（凍結継続）/

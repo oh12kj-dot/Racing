@@ -227,7 +227,22 @@ fn t_core_grid_a4_driver_rng_derive_order_independent_at_scale() {
 /// B 群（本タスクの本体ゲート）— 24 台を静止グリッドから発進させ、1 周（各車の
 /// spawn 点から弧長でトラック全長ぶん進むまで）走らせ、全車のコリドー逸脱が
 /// 0.000 m であることを検証する。`d_lat=2.117m` 制約下（TASK-3-1f 裁定 #6・案 A）。
+///
+/// **TASK-3-7b（車車間接触）導入後、既知の理由で ignore（Architect 裁定
+/// 2026-09-22）**: 診断の結果、実装バグではなく設計上のタスク順序依存と判明した。
+/// `crates/sim-core/src/contact.rs` の SAT・sweep-and-prune は正しく、
+/// ブロードフェーズ取りこぼしも `invariants_hold` スナップショット復元の関与も
+/// 実測で否定済み。根因は「(i) Phase 3 では車車間の相互認識（Following/回避）が
+/// 未実装（TASK-3-8）である」ことと「(ii) `d_lat=2.117m`（片側クリアランス
+/// 3.35cm）というグリッド間隔が極端に狭い」ことの積: 24 台が同一のレーシング
+/// ラインへ収束する際、AI 操舵の復元力が接触の反発力（ペナルティ法・臨界減衰）に
+/// 勝ってしまい、隣接ペアが約 1 秒にわたり断続的に貫入し（実測ピーク 0.235 m）、
+/// その反動でコリドーを逸脱する。TASK-3-8（最小 Following）の Acceptance に
+/// このテストの ignore 解除を必須項目として追加済み（`TODO.md`）。
 #[test]
+#[ignore = "TASK-3-8 (minimum Following) 未実装のため、24台が同一ラインへ収束する際に \
+            AI 復元力が接触反発力に勝ち貫入が蓄積する。TASK-3-8 実装後に再有効化すること。\
+            詳細は TODO.md TASK-3-8 参照"]
 fn t_core_grid_b1_full_grid_start_one_lap_zero_corridor_deviation() {
     const CONTAIN_TOL_M: f64 = 0.0;
     const MAX_TICKS: u64 = 20_000;

@@ -13,7 +13,7 @@ fn settle(v: &mut Vehicle, seconds: f64) {
     let g = FlatGround::asphalt(0.0);
     let n = (seconds / PHYSICS_DT) as usize;
     for _ in 0..n {
-        v.step(&ControlInput::default(), &g, PHYSICS_DT);
+        v.step(&ControlInput::default(), &g, &[], PHYSICS_DT);
     }
 }
 
@@ -74,6 +74,7 @@ fn t_veh_03_braking_produces_dive() {
                 ..Default::default()
             },
             &g,
+            &[],
             PHYSICS_DT,
         );
         let s = v.state();
@@ -109,6 +110,7 @@ fn t_veh_04_acceleration_produces_squat() {
                 ..Default::default()
             },
             &g,
+            &[],
             PHYSICS_DT,
         );
         let s = v.state();
@@ -135,6 +137,7 @@ fn settle_rolling(v: &mut Vehicle, seconds: f64) {
                 ..Default::default()
             },
             &g,
+            &[],
             PHYSICS_DT,
         );
     }
@@ -161,6 +164,7 @@ fn t_veh_05_steady_cornering_roll_matches_lateral_load_transfer() {
                 ..Default::default()
             },
             &g,
+            &[],
             PHYSICS_DT,
         );
     }
@@ -242,7 +246,7 @@ fn t_veh_06_low_speed_is_stable_for_one_hour() {
                 ..Default::default()
             },
         };
-        v.step(&input, &g, PHYSICS_DT);
+        v.step(&input, &g, &[], PHYSICS_DT);
         max_speed = max_speed.max(v.state().velocity.length());
         if i % 2400 == 0 {
             assert_finite(&v, i);
@@ -279,7 +283,7 @@ fn t_veh_07_tyre_force_never_exceeds_friction_circle() {
             gear: 3,
             ..Default::default()
         };
-        v.step(&input, &g, PHYSICS_DT);
+        v.step(&input, &g, &[], PHYSICS_DT);
         assert_within_friction_circle(&v, i);
         assert_finite(&v, i);
     }
@@ -306,6 +310,7 @@ fn t_veh_08_lockup_emerges_from_brake_torque() {
                 ..Default::default()
             },
             &g,
+            &[],
             PHYSICS_DT,
         );
     }
@@ -378,7 +383,7 @@ fn t_veh_10_coasting_deceleration_matches_drag_and_rolling_resistance() {
     let v0 = v.state().forward_speed();
     let load = v.state().total_load();
     for _ in 0..240 {
-        v.step(&neutral, &g, PHYSICS_DT);
+        v.step(&neutral, &g, &[], PHYSICS_DT);
     }
     let v1 = v.state().forward_speed();
     let measured = (v0 - v1) / 1.0;
@@ -434,6 +439,7 @@ fn t_veh_11_wheel_transform_matches_physical_compression() {
                 ..Default::default()
             },
             &g,
+            &[],
             PHYSICS_DT,
         );
         let s = v.state();
@@ -470,7 +476,7 @@ fn t_veh_12_two_identical_runs_are_bit_identical() {
                 gear: 1 + ((i / 900) % 4) as i8,
                 drs: false,
             };
-            v.step(&input, &g, PHYSICS_DT);
+            v.step(&input, &g, &[], PHYSICS_DT);
             if i % 240 == 0 {
                 trace.push(state_bits(v.state()));
             }
@@ -513,7 +519,7 @@ fn t_veh_13_malformed_input_is_clamped() {
         },
     ];
     for i in 0..(240 * 20) {
-        v.step(&inputs[i % inputs.len()], &g, PHYSICS_DT);
+        v.step(&inputs[i % inputs.len()], &g, &[], PHYSICS_DT);
         assert_finite(&v, i);
         assert_within_friction_circle(&v, i);
         let last = v.state().last_input;
@@ -531,9 +537,9 @@ fn t_veh_13_non_finite_dt_is_ignored() {
     let g = FlatGround::asphalt(0.0);
     let mut v = car(10.0);
     let before = v.state().clone();
-    v.step(&ControlInput::default(), &g, f64::NAN);
-    v.step(&ControlInput::default(), &g, -1.0);
-    v.step(&ControlInput::default(), &g, 0.0);
+    v.step(&ControlInput::default(), &g, &[], f64::NAN);
+    v.step(&ControlInput::default(), &g, &[], -1.0);
+    v.step(&ControlInput::default(), &g, &[], 0.0);
     assert_eq!(&before, v.state());
 }
 
@@ -562,6 +568,7 @@ fn t_veh_14_fifty_millimetre_step_at_two_hundred_kph() {
                 ..Default::default()
             },
             &ground,
+            &[],
             PHYSICS_DT,
         );
         assert_finite(&v, i);
@@ -610,7 +617,7 @@ fn wheels_leave_the_ground_when_airborne() {
     }
     let mut v = car(30.0);
     for _ in 0..240 {
-        v.step(&ControlInput::default(), &NoGround, PHYSICS_DT);
+        v.step(&ControlInput::default(), &NoGround, &[], PHYSICS_DT);
     }
     let s = v.state();
     for w in WheelIndex::ALL {

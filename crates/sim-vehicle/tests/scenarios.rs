@@ -51,6 +51,7 @@ fn scenario_zero_to_one_hundred_kph() {
                 ..Default::default()
             },
             &g,
+            &[],
             PHYSICS_DT,
         );
         t += PHYSICS_DT;
@@ -85,6 +86,7 @@ fn scenario_one_hundred_kph_to_zero_braking_distance() {
                     ..Default::default()
                 },
                 &g,
+                &[],
                 PHYSICS_DT,
             );
             t += PHYSICS_DT;
@@ -132,6 +134,7 @@ fn scenario_steady_state_cornering_at_fifty_metre_radius() {
                     ..Default::default()
                 },
                 &g,
+                &[],
                 PHYSICS_DT,
             );
             assert_within_friction_circle(&v, i);
@@ -188,6 +191,7 @@ fn scenario_lift_off_oversteer() {
                 ..Default::default()
             },
             &g,
+            &[],
             PHYSICS_DT,
         );
     }
@@ -212,6 +216,7 @@ fn scenario_lift_off_oversteer() {
                 ..Default::default()
             },
             &g,
+            &[],
             PHYSICS_DT,
         );
         assert_within_friction_circle(&v, i);
@@ -268,7 +273,7 @@ fn performance_step_budget() {
     // ウォームアップ（接地とタイヤの緩和を定常にする）。
     for c in cars.iter_mut() {
         for _ in 0..240 {
-            c.step(&input, &g, PHYSICS_DT);
+            c.step(&input, &g, &[], PHYSICS_DT);
         }
     }
 
@@ -276,7 +281,7 @@ fn performance_step_budget() {
     let start = Instant::now();
     for _ in 0..ticks {
         for c in cars.iter_mut() {
-            c.step(&input, &g, PHYSICS_DT);
+            c.step(&input, &g, &[], PHYSICS_DT);
         }
     }
     let elapsed = start.elapsed();

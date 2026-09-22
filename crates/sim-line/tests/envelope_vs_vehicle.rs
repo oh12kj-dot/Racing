@@ -213,6 +213,7 @@ fn run_one(p: &VehicleParams, v_target: f64, steer: f64) -> RunOutcome {
                 ..Default::default()
             },
             &g,
+            &[],
             PHYSICS_DT,
         );
 
@@ -371,6 +372,7 @@ fn legacy_best_g(p: &VehicleParams, v_target: f64) -> (f64, f64) {
                     ..Default::default()
                 },
                 &g,
+                &[],
                 PHYSICS_DT,
             );
             if i > 240 * 9 {
@@ -894,6 +896,7 @@ fn run_straight_brake(p: &VehicleParams, v0: f64, brake_cmd: f64) -> BrakeOutcom
                 drs: false,
             },
             &g,
+            &[],
             PHYSICS_DT,
         );
 
@@ -995,6 +998,7 @@ fn run_corner_then_brake(p: &VehicleParams, v_target: f64, steer: f64) -> ComboO
                 ..Default::default()
             },
             &g,
+            &[],
             PHYSICS_DT,
         );
 
@@ -1070,6 +1074,7 @@ fn run_corner_then_brake(p: &VehicleParams, v_target: f64, steer: f64) -> ComboO
                 drs: false,
             },
             &g,
+            &[],
             PHYSICS_DT,
         );
 
@@ -2315,6 +2320,7 @@ fn run_corner_then_brake_at(
                 ..Default::default()
             },
             &g,
+            &[],
             PHYSICS_DT,
         );
 
@@ -2390,6 +2396,7 @@ fn run_corner_then_brake_at(
                 drs: false,
             },
             &g,
+            &[],
             PHYSICS_DT,
         );
 

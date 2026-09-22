@@ -1,16 +1,41 @@
 # HANDOFF.md — 引き継ぎ資料
 
-**現在地（最速で読むならここだけ・2026-09-22 更新・HEAD = `709b3d0`（TASK-3-6 commit 済み）・監査済み）**:
-Phase 2 完了。Phase 3 進行中——**TASK-3-3（計時）/ TASK-3-4（グリッド spawn）/
-TASK-3-5（レース状態機械・スタート手順）/ TASK-3-6（順位・Gap・Interval・
-Classification）が実装済み**（TASK-3-6 は Sonnet 実装 → **Opus 5 監査
-APPROVED WITH NOTES（blocking 2 件）→ Sonnet 修正・再検証済み・commit 済み
-（709b3d0）**）。
-`cargo test --release --workspace` = **247 passed / 0 failed**（B1 回帰
-245→246、follow-up F1 の等価テスト追加で 246→247）・
+**現在地（最速で読むならここだけ・2026-09-22 更新・HEAD = `924e32d` + 未commit
+のTASK-3-7b・監査済み）**:
+Phase 2 完了。Phase 3 進行中——**TASK-3-3〜3-6 実装済み・TASK-3-7a（接触設計・
+Opus 5 承認済み）・TASK-3-7b（車車間接触の実装）が完了、Opus 5 監査
+APPROVED。次セッションはまず TASK-3-7b を commit すること。**
+`cargo test --release --workspace` = **全緑・ignore が 1 件増加**
+（`t_core_grid_b1_full_grid_start_one_lap_zero_corridor_deviation` を
+TASK-3-8 依存で ignore。理由は下記）・
 `clippy --workspace --all-targets --release -- -D warnings` = 0・
-`fmt --check` = clean。TASK-3-7a（車車間接触設計文書）は Architect 監査
-**APPROVED WITH NOTES**（`docs/phase-3-contact.md`・`crates/**` 無変更）。
+`fmt --check` = clean。
+
+**重要なプロジェクトルール変更（2026-09-22・プロジェクトオーナー本人の明示指示）**:
+`crates/sim-vehicle/**`・`crates/sim-driver/**` の**凍結解除**は、これまでの
+「人間承認必須」から**「Opus 5 の承認で足りる」**に変更された
+（`CLAUDE.md`「## 役割」に追記済み）。Engine/言語/主要フレームワーク/物理
+アーキテクチャ全般の変更が人間承認必須であることは変わらない——今回の変更は
+「凍結クレートに何を触ってよいか」という Opus のレビュー対象を、Opus 自身の
+承認で確定できるようにした点に限定される。
+
+**TASK-3-7b 実装の要点（全文は `TODO.md`「## TASK-3-7b 完了報告」）**:
+
+- 新設 `crates/sim-vehicle/src/contact.rs`（`ContactWrench`）・
+  `crates/sim-core/src/contact.rs`（ブロードフェーズ sweep-and-prune・
+  水平面 OBB の SAT・ペナルティ法）。`Vehicle::step`/`integrate_body` に
+  `external: &[ContactWrench]` を追加。
+- **Opus 5 監査で 2 件の実装欠陥（D1: ブロードフェーズが隣接 1 台としか
+  判定せず遠い添字の重なりを見落とす／D2: 接触点を両車中心の中点にしており
+  実在しないヨーモーメントを生む）を発見・修正済み。**
+- **既知の制限（バグではなくタスク順序依存）**: グリッド発進ゲート
+  `t_core_grid_b1_...` を ignore。24 台が同一のレーシングラインへ収束する際、
+  車車間の相互認識（Following/回避＝TASK-3-8）が無いと AI 操舵の復元力が
+  接触の反発力に勝り、`d_lat=2.117m`（片側クリアランス 3.35cm）という
+  極端に狭いグリッドで隣接ペアが断続的に貫入する（実測ピーク 0.235m）ことを
+  診断済み。TASK-3-8 の Acceptance に ignore 解除を必須項目として追加済み。
+- 未実施 follow-up: T-RACE-06/T-RACE-08 の専用受け入れテストは今回未作成
+  （全体テストでは NaN・パニック無し）。
 
 **TASK-3-6 実装の要点（全文は `TODO.md`「## TASK-3-6 完了報告」と
 「### TASK-3-6 Architect 監査」）**:
@@ -42,21 +67,29 @@ APPROVED WITH NOTES（blocking 2 件）→ Sonnet 修正・再検証済み・com
   周回遅れの `LapsDown` 表現・B1 回帰（小周長トラックで周回カウンタ食い違い
   窓を踏んでも `LapsDown` に化けないことを確認）。
 
-**次アクション（Opus 5 裁定 2026-09-22・F1/F3 実施済み・残るは人間承認）**:
+**次アクション（Opus 5 裁定 2026-09-22）**:
 
-1. **follow-up F1/F3 は実施済み**（`crates/sim-core/tests/classification_equivalence.rs`
-   新設・`History::push` に `total_s` 単調性 `debug_assert!` 追加）。F2 は
-   Architect 判断で WONTFIX（トートロジー気味だが回帰ガードとして機能しており
-   書き直しコストに見合わない）。全文は `TODO.md`「### TASK-3-6 Architect 監査」。
-2. **TASK-3-7a（車車間接触の設計文書）は完成・Architect 監査 APPROVED WITH
-   NOTES 済み**（`docs/phase-3-contact.md`・`crates/**` 無変更）。**次は
-   人間承認申請**——`docs/phase-3-contact.md` §8 に束ねた 3 件
-   （① `sim-vehicle` 凍結解除 ② `sim-driver` 部分解除 ③ PLAN.md Phase 4
-   Following 項目削除の確認）を人間へ 1 往復で提示すること。
-   **承認が下りるまで TASK-3-7b（実装）にも TASK-3-8 にも着手しない。**
+1. **TASK-3-7b を commit する。** 実装完了・Opus 5 監査 APPROVED（D1/D2 修正
+   済み・全テスト緑・grid B1 は既知の理由で ignore 済み）。次セッションは
+   まずここから。
+2. **TASK-3-8（最小 Following）へ進む。** `TODO.md`「## TASK-3-8」の Scope
+   どおり `crates/sim-driver/src/{perception,decision,planner}.rs` を実装。
+   `docs/phase-3-contact.md` §8.2 の Architect 承認により、この 3 ファイルに
+   加えて **`driver.rs` も次の範囲に限り解凍済み**: `DriverObservation` へ
+   読み出し専用の他車情報フィールドを 1 個追加し、`Perception` を経由させた
+   上で `decision`/`planner` へ渡す（生の他車真値を直接渡さない）。
+   `Driver` の RNG 派生構造・`stab_buffer`・`update` の呼び出し順序・戻り値
+   契約は変更不可。`controller.rs` は凍結継続——Following は既存 `Plan`
+   フィールド（`v_target` の下方クランプ・`t_target`）だけで表現する。
+   **Acceptance に `t_core_grid_b1_...` の ignore 解除が必須項目として
+   追加済み**（解消しない場合は `d_lat` 見直しを Architect へ差し戻すこと。
+   Sonnet の裁量で `d_lat` を変更してはならない）。
 
-**凍結中のクレート（変更禁止・解除は人間承認）**: `crates/sim-vehicle/**` 全体・
-`crates/sim-driver/**` 全体（`controller.rs` に限らずクレート全体）。
+**凍結中のクレート（変更禁止・解除は Opus 5 承認）**: `crates/sim-vehicle/**`
+全体（TASK-3-7b で `contact.rs` 追加・`Vehicle::step` シグネチャ変更は承認
+済み範囲内で実施済み）・`crates/sim-driver/**`（TASK-3-8 の承認範囲は上記の
+とおり `perception.rs`/`decision.rs`/`planner.rs`/`driver.rs` の一部のみ。
+`controller.rs` は凍結継続）。
 
 **K-1 系は Phase 4 前提条件へ降格済み（決着済み・蒸し返さない）**: K-1-A
 （グリッド発進からの合流不能・操舵アクチュエータ飽和）は人間裁可「案 A」
