@@ -1,10 +1,10 @@
 # HANDOFF.md — 引き継ぎ資料
 
-**現在地（最速で読むならここだけ・2026-09-22 更新・HEAD = `924e32d` + 未commit
-のTASK-3-7b・監査済み）**:
+**現在地（最速で読むならここだけ・2026-09-22 更新・HEAD = `1e59148`
+（TASK-3-7b commit 済み）・監査済み）**:
 Phase 2 完了。Phase 3 進行中——**TASK-3-3〜3-6 実装済み・TASK-3-7a（接触設計・
-Opus 5 承認済み）・TASK-3-7b（車車間接触の実装）が完了、Opus 5 監査
-APPROVED。次セッションはまず TASK-3-7b を commit すること。**
+Opus 5 承認済み）・TASK-3-7b（車車間接触の実装）が完了・commit 済み。
+次セッションは TASK-3-8（最小 Following）から。**
 `cargo test --release --workspace` = **全緑・ignore が 1 件増加**
 （`t_core_grid_b1_full_grid_start_one_lap_zero_corridor_deviation` を
 TASK-3-8 依存で ignore。理由は下記）・
@@ -67,23 +67,23 @@ TASK-3-8 依存で ignore。理由は下記）・
   周回遅れの `LapsDown` 表現・B1 回帰（小周長トラックで周回カウンタ食い違い
   窓を踏んでも `LapsDown` に化けないことを確認）。
 
-**次アクション（Opus 5 裁定 2026-09-22）**:
+**次アクション（TASK-3-7b commit 済み・次は TASK-3-8）**:
 
-1. **TASK-3-7b を commit する。** 実装完了・Opus 5 監査 APPROVED（D1/D2 修正
-   済み・全テスト緑・grid B1 は既知の理由で ignore 済み）。次セッションは
-   まずここから。
-2. **TASK-3-8（最小 Following）へ進む。** `TODO.md`「## TASK-3-8」の Scope
-   どおり `crates/sim-driver/src/{perception,decision,planner}.rs` を実装。
-   `docs/phase-3-contact.md` §8.2 の Architect 承認により、この 3 ファイルに
-   加えて **`driver.rs` も次の範囲に限り解凍済み**: `DriverObservation` へ
-   読み出し専用の他車情報フィールドを 1 個追加し、`Perception` を経由させた
-   上で `decision`/`planner` へ渡す（生の他車真値を直接渡さない）。
-   `Driver` の RNG 派生構造・`stab_buffer`・`update` の呼び出し順序・戻り値
-   契約は変更不可。`controller.rs` は凍結継続——Following は既存 `Plan`
-   フィールド（`v_target` の下方クランプ・`t_target`）だけで表現する。
+1. **TASK-3-8（最小 Following）に着手する。** `TODO.md`「## TASK-3-8」の
+   Scope どおり `crates/sim-driver/src/{perception,decision,planner}.rs` を
+   実装。`docs/phase-3-contact.md` §8.2 の Architect 承認により、この
+   3 ファイルに加えて **`driver.rs` も次の範囲に限り解凍済み**:
+   `DriverObservation` へ読み出し専用の他車情報フィールドを 1 個追加し、
+   `Perception` を経由させた上で `decision`/`planner` へ渡す（生の他車真値を
+   直接渡さない）。`Driver` の RNG 派生構造・`stab_buffer`・`update` の
+   呼び出し順序・戻り値契約は変更不可。`controller.rs` は凍結継続——
+   Following は既存 `Plan` フィールド（`v_target` の下方クランプ・
+   `t_target`）だけで表現する。
    **Acceptance に `t_core_grid_b1_...` の ignore 解除が必須項目として
    追加済み**（解消しない場合は `d_lat` 見直しを Architect へ差し戻すこと。
    Sonnet の裁量で `d_lat` を変更してはならない）。
+2. **follow-up（任意・非ブロッキング）**: TASK-3-7b の T-RACE-06/T-RACE-08
+   専用受け入れテストが未作成（`TODO.md`「## TASK-3-7b 完了報告」参照）。
 
 **凍結中のクレート（変更禁止・解除は Opus 5 承認）**: `crates/sim-vehicle/**`
 全体（TASK-3-7b で `contact.rs` 追加・`Vehicle::step` シグネチャ変更は承認
