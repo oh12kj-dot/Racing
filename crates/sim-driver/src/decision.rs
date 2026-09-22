@@ -72,7 +72,7 @@ const TARGET_GAP_TIME_CAUTIOUS_S: f64 = 0.9;
 const TARGET_GAP_TIME_CONFIDENT_S: f64 = 0.4;
 /// 車間距離の下限 [m]（`v -> 0` でも車間時間だけに頼らないための床。速度 0 の
 /// グリッド発進直後でも隣接車を検出できる——TASK-3-8 Acceptance (A) の要件）。
-const MIN_GAP_M: f64 = 6.0;
+pub(crate) const MIN_GAP_M: f64 = 6.0;
 /// `Following` へ入るしきい値（目標車間に対する倍率）。
 const FOLLOW_ENTER_FACTOR: f64 = 1.0;
 /// `Following` から抜けるしきい値（`ENTER` より大きいヒステリシス）。

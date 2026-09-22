@@ -86,6 +86,10 @@ const LOOKAHEAD_MAX_M: f64 = 45.0;
 /// 安全車間速度モデルでは「車体 1 台ぶんの物理的な下限」として `clearance` の
 /// 基準点に使う（`g.gap_s` からこれを差し引いた残りだけが制動に使える距離）。
 const FOLLOW_MIN_GAP_M: f64 = 6.0;
+// TASK-3-8 監査 Note N3（Stage 3・Architect 承認 2026-09-22）: 定数は統合しない
+// （層をまたいだ共有定数を作らない方針は崩さない）が、値が食い違ったらビルドで
+// 落ちる静的な突き合わせを 1 箇所だけ置く。
+const _: () = assert!(crate::decision::MIN_GAP_M == FOLLOW_MIN_GAP_M);
 /// 車間誤差 [m] を目標速度の補正 [m/s] へ変換する比例ゲイン [1/s]。
 const FOLLOW_GAP_GAIN: f64 = 0.6;
 /// コース外復帰で先読み延長を始める基準線からの横ズレ [m]。

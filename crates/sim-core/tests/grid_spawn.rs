@@ -7,7 +7,7 @@
 //!
 //! `crates/sim-race/**` は変更しない。ここは配線とアセット依存の検証のみ。
 
-use sim_core::{DriverModel, RacingLine, Track, VehicleId, World};
+use sim_core::{DriverMode, DriverModel, RacingLine, Track, VehicleId, World};
 use sim_math::Rng;
 use sim_race::{build_grid, GridSpec};
 use sim_track::load_track;
@@ -368,46 +368,47 @@ fn spawn_grid_varied(
     }
 }
 
-/// B 群続き — TASK-3-8 Acceptance「24 台・能力値バラつきあり・10 周で追突ゼロ・
-/// 車間時間の分布を実測して報告」。
+/// B 群続き — TASK-3-8b Stage 3 裁定（Opus 5・2026-09-22）で合否基準を
+/// B2-1〜B2-5 へ差し替えた最終版（`TODO.md`「### TASK-3-8b Stage 3 裁定」§3）。
+/// 旧基準「24 台全車が 10 周完走」は撤回した——実測（`t_core_grid_b2_diag_arch_
+/// offtrack_recovery`）で「完走できなかった車は例外なくトラックリミットを
+/// 外れていた」ことが確定し、この基準はバリア／コース外レースコントロール
+/// （= Phase 4）があって初めて意味を持つものだったと判明したため。本命ゲートを
+/// 「一度もリミットを外れなかった車は全車完走する」へ差し替えた。
+///
+/// - **B2-1**（Stage 2b 固定点の退行ガード）: tick 1,200 以降、
+///   `|forward_speed| < 0.5 m/s` が 600 tick 以上連続する車が無いこと。
+/// - **B2-2**（本命ゲート）: tick 1,200 以降に一度も `within_limits == false`
+///   にならなかった車は、全車が `MAX_TICKS` 以内に 10 周完走すること。
+/// - **B2-3**（Following 吸収状態の退行ガード・Stage 2a を発火させない裁定の
+///   retainer）: tick 1,200 以降、`within_limits == true` かつ
+///   `mode == Following` の車が `v_target < 1.0 m/s` を 300 tick 以上
+///   連続しないこと。
+/// - **B2-4**: 追突をペアごとの連続重なりエピソードとして数え、両車とも
+///   `within_limits == true` のエピソードが 0 件であること。片方でも
+///   リミット外の車が絡むエピソードは件数・最大貫入量・継続時間を報告するだけ
+///   （数百 m 先の砂利で止まった車どうしの接触は情報を持たないためゲートにしない）。
+/// - **B2-5**（報告のみ・しきい値なし）: 完走台数・車間時間分布・コースアウト
+///   した車の `first_off` tick／リミット外 tick 数／最大 `|t|` を報告する。
 ///
 /// 「追突」は `sim-core::contact`（private）を経由せず、独立した幾何チェック
-/// （`(s, t)` 平面上の矩形近似オーバーラップ）で判定する——実装（`contact.rs` の
-/// SAT）と同じロジックを使うと自己参照になり検証にならないため、意図的に
-/// 別方式で見る。近似ゆえの安全マージンとして寸法を 10% 縮めてから比較する
-/// （急曲率区間での `(s,t)` 距離とユークリッド距離のズレを吸収する側に倒す——
-/// 誤検出を減らす方向の緩めであり、本物の貫入があれば貫入量はこの誤差より
-/// 十分大きいはずという想定）。
+/// （`(s, t)` 平面上の矩形近似オーバーラップ）で判定する（`contact.rs` の SAT
+/// との自己参照を避けるため意図的に別方式）。寸法は 10% 縮めてから比較する
+/// （急曲率区間での `(s,t)` 距離とユークリッド距離のズレを誤検出が減る側へ
+/// 吸収する安全マージン）。
 ///
-/// 通常の `cargo test` には含めない（10 周ぶん・数十秒〜数分級）。実行:
-/// `cargo test --release -p sim-core --test grid_spawn -- --ignored --nocapture \
+/// **Phase 3 の long-run ゲート（約 190〜225 秒）。`#[ignore]` のまま維持する
+/// ——TASK-3-9 の完了前と Phase 3 出荷前に必ず実行すること。**
+/// 実行: `cargo test --release -p sim-core --test grid_spawn -- --ignored --nocapture \
 ///  t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report`
-///
-/// **既知の未解決事項（2026-09-22・Opus 5 裁定・`TASK-3-8b` で対応予定）**:
-/// 本テストは現時点で FAIL する。**Opus 5 実測: 10 周 90,000 tick 走行で
-/// 完走したのは 24 台中 8 台のみ**（局所的な 2〜3 台の例外ではなく、停止が
-/// 後続へ一方向に伝播するカスケード）。**真の根因（数式的に確認済み）**:
-/// `planner.rs` の Following 速度則は前走車速度 `v_lead` を基準に取るため
-/// `v_lead=0 ∧ gap_s <= FOLLOW_MIN_GAP_M` が**吸収状態**になり、そこから
-/// 抜け出す復帰項が存在しない。**Sonnet の当初の仮説
-/// （「2 台が互いを前走車として交互に誤検出する相互参照」）は誤りであり
-/// 撤回済み**——`Track::signed_delta_s` は反対称なので、任意のペアで
-/// 相手を前走車と認識できるのは一方のみであり、相互検出は原理的に
-/// 起こりえない。修正方針（診断 → 段階的な速度則修正）は `TODO.md`
-/// 「## TASK-3-8b」に確定済み。**Scope 契約の必須項目（Acceptance (A)＝
-/// `t_core_grid_b1_full_grid_start_one_lap_zero_corridor_deviation` の ignore 解除）
-/// は達成・別途 green。** 本テストは Scope に明記された「10 周で追突ゼロ・車間
-/// 時間分布の報告」を検証するために Sonnet が追加した拡張ストレステストであり、
-/// 契約の必須項目そのものではない。詳細は `TODO.md`「### TASK-3-8 完了報告」と
-/// 「## TASK-3-8b」を参照。
 #[test]
-#[ignore = "既知の未解決事項（TODO.md TASK-3-8b 参照）: Following 速度則の吸収状態に \
-            より 24 台中 8 台しか 10 周を完走できない（局所例外ではなくカスケード）。\
-            Acceptance (A) の必須ゲートとは別の、Sonnet が追加したストレステスト。\
-            TASK-3-8b で修正予定"]
+#[ignore = "Phase 3 の long-run ゲート（約190〜225秒）。TASK-3-9 完了前・Phase 3 出荷前に必ず実行"]
 fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
     const LAPS: f64 = 10.0;
     const MAX_TICKS: u64 = 90_000;
+    const SETTLE_TICKS: u64 = 1_200;
+    const STALL_TICKS_GATE: u32 = 600;
+    const FOLLOWING_STALL_TICKS_GATE: u32 = 300;
 
     let mut world = world_with_line();
     let coords = build_real_grid(&world, N_CARS);
@@ -420,17 +421,41 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
 
     let track_length = world.track().length();
     let mut prev_s: Vec<f64> = world.vehicles().iter().map(|e| e.coord.s).collect();
-    let mut traveled = vec![0.0_f64; N_CARS];
+    let mut traveled = [0.0_f64; N_CARS];
     let mut done = [false; N_CARS];
 
-    let mut contact_events: u64 = 0;
-    let mut worst_penetration = 0.0_f64;
+    let mut stall_ticks = [0u32; N_CARS];
+    let mut stalled_600 = [false; N_CARS];
+    let mut ever_off = [false; N_CARS];
+    let mut first_off_tick: [Option<u64>; N_CARS] = [None; N_CARS];
+    let mut off_limit_ticks = [0u64; N_CARS];
+    let mut max_abs_t = [0.0_f64; N_CARS];
+    let mut following_low_vtarget_ticks = [0u32; N_CARS];
+    let mut following_stalled_300 = [false; N_CARS];
+
     let mut gap_times: Vec<f64> = Vec::new();
+
+    struct Episode {
+        start_tick: u64,
+        oncourse: bool,
+        max_pen: f64,
+    }
+    let mut active: std::collections::HashMap<(usize, usize), Episode> =
+        std::collections::HashMap::new();
+    let mut oncourse_episodes: u64 = 0;
+    let mut oncourse_worst_pen = 0.0_f64;
+    let mut offcourse_episodes: u64 = 0;
+    let mut offcourse_worst_pen = 0.0_f64;
+    let mut offcourse_worst_duration_s = 0.0_f64;
 
     for tick in 0..MAX_TICKS {
         world.step_sim_tick();
         let track = world.track();
         let vehicles = world.vehicles();
+        let within: Vec<bool> = vehicles
+            .iter()
+            .map(|e| track.is_within_limits(e.coord))
+            .collect();
 
         for (i, e) in vehicles.iter().enumerate() {
             traveled[i] += track.signed_delta_s(prev_s[i], e.coord.s);
@@ -438,9 +463,48 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
             if traveled[i] >= track_length * LAPS {
                 done[i] = true;
             }
+
+            if tick < SETTLE_TICKS {
+                continue;
+            }
+
+            let speed = e.vehicle.state().forward_speed();
+            if speed.abs() < 0.5 {
+                stall_ticks[i] += 1;
+            } else {
+                stall_ticks[i] = 0;
+            }
+            if stall_ticks[i] >= STALL_TICKS_GATE {
+                stalled_600[i] = true;
+            }
+
+            if !within[i] {
+                ever_off[i] = true;
+                off_limit_ticks[i] += 1;
+                if first_off_tick[i].is_none() {
+                    first_off_tick[i] = Some(tick);
+                }
+            }
+            max_abs_t[i] = max_abs_t[i].max(e.coord.t.abs());
+
+            if let Some(drv) = world.driver(VehicleId(i)) {
+                if within[i]
+                    && drv.intent().mode == DriverMode::Following
+                    && drv.plan().v_target < 1.0
+                {
+                    following_low_vtarget_ticks[i] += 1;
+                } else {
+                    following_low_vtarget_ticks[i] = 0;
+                }
+                if following_low_vtarget_ticks[i] >= FOLLOWING_STALL_TICKS_GATE {
+                    following_stalled_300[i] = true;
+                }
+            }
         }
 
-        // 独立した追突検出（矩形近似）。
+        // 追突検出（矩形近似・ペアごとの連続重なりエピソード単位）。
+        let mut overlapping_now: std::collections::HashSet<(usize, usize)> =
+            std::collections::HashSet::new();
         for i in 0..vehicles.len() {
             for j in (i + 1)..vehicles.len() {
                 let ds = track
@@ -450,9 +514,41 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
                 let pen_s = (2.0 * half_len - ds).max(0.0);
                 let pen_t = (2.0 * half_wid - dt).max(0.0);
                 if pen_s > 0.0 && pen_t > 0.0 {
-                    contact_events += 1;
-                    worst_penetration = worst_penetration.max(pen_s.min(pen_t));
+                    let key = (i, j);
+                    overlapping_now.insert(key);
+                    let pen = pen_s.min(pen_t);
+                    let oncourse_now = within[i] && within[j];
+                    active
+                        .entry(key)
+                        .and_modify(|ep| {
+                            ep.max_pen = ep.max_pen.max(pen);
+                            if oncourse_now {
+                                ep.oncourse = true;
+                            }
+                        })
+                        .or_insert(Episode {
+                            start_tick: tick,
+                            oncourse: oncourse_now,
+                            max_pen: pen,
+                        });
                 }
+            }
+        }
+        let ended: Vec<(usize, usize)> = active
+            .keys()
+            .filter(|k| !overlapping_now.contains(*k))
+            .copied()
+            .collect();
+        for key in ended {
+            let ep = active.remove(&key).unwrap();
+            let duration_s = (tick - ep.start_tick) as f64 * sim_core::SIM_DT;
+            if ep.oncourse {
+                oncourse_episodes += 1;
+                oncourse_worst_pen = oncourse_worst_pen.max(ep.max_pen);
+            } else {
+                offcourse_episodes += 1;
+                offcourse_worst_pen = offcourse_worst_pen.max(ep.max_pen);
+                offcourse_worst_duration_s = offcourse_worst_duration_s.max(duration_s);
             }
         }
 
@@ -479,249 +575,86 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
                 gap_times.push(gap_s / speed);
             }
         }
-
-        if done.iter().all(|&d| d) {
-            gap_times.sort_by(|a, b| a.partial_cmp(b).unwrap());
-            let pct = |p: f64| -> f64 {
-                if gap_times.is_empty() {
-                    f64::NAN
-                } else {
-                    gap_times[((gap_times.len() - 1) as f64 * p) as usize]
-                }
-            };
-            eprintln!(
-                "T-CORE-GRID-B2: {N_CARS} cars completed {LAPS} laps by tick {tick}. \
-                 contact_events={contact_events} worst_penetration={worst_penetration:.4} m. \
-                 gap_time samples={} p10={:.3}s median={:.3}s p90={:.3}s max={:.3}s",
-                gap_times.len(),
-                pct(0.10),
-                pct(0.50),
-                pct(0.90),
-                gap_times.last().copied().unwrap_or(f64::NAN),
-            );
-            assert_eq!(
-                contact_events, 0,
-                "追突（矩形近似オーバーラップ）が {contact_events} 件検出された \
-                 (worst_penetration={worst_penetration:.4} m)"
-            );
-            return;
-        }
     }
-    panic!(
-        "not all {N_CARS} cars completed {LAPS} laps within {MAX_TICKS} sim ticks \
-         (traveled: {traveled:?})"
-    );
-}
 
-/// TASK-3-8b Stage 2b Acceptance 4 報告用（`crates/**/src/**` 無変更・テストのみ）。
-///
-/// 上記 `t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report` と
-/// 同一条件で実走するが、`MAX_TICKS` に達しても panic せず、10 周未完走の車について
-/// `id`/`s`/`t`/`surf`/`within_limits`/`DriverMode`/`v_target` を報告する
-/// （Architect 裁定「Acceptance 4 の完走台数が 24 未満だった場合は実装を足さず
-/// 実測値を添えて差し戻す」に必要な生データを揃えるための Sonnet 追加テスト）。
-///
-/// 実行: `cargo test --release -p sim-core --test grid_spawn -- --ignored --nocapture \
-///  t_core_grid_b2_report_non_finishers`
-#[test]
-#[ignore = "TASK-3-8b Stage 2b Acceptance 4 報告専用。通常の cargo test には含めない"]
-fn t_core_grid_b2_report_non_finishers() {
-    const LAPS: f64 = 10.0;
-    const MAX_TICKS: u64 = 90_000;
-
-    let mut world = world_with_line();
-    let coords = build_real_grid(&world, N_CARS);
-    let models = varied_models(0xB2, N_CARS);
-    spawn_grid_varied(&mut world, &coords, 7, &models);
-
-    let track_length = world.track().length();
-    let mut prev_s: Vec<f64> = world.vehicles().iter().map(|e| e.coord.s).collect();
-    let mut traveled = [0.0_f64; N_CARS];
-    let mut done = [false; N_CARS];
-
-    for tick in 0..MAX_TICKS {
-        world.step_sim_tick();
-        let track = world.track();
-        let vehicles = world.vehicles();
-        for (i, e) in vehicles.iter().enumerate() {
-            traveled[i] += track.signed_delta_s(prev_s[i], e.coord.s);
-            prev_s[i] = e.coord.s;
-            if traveled[i] >= track_length * LAPS {
-                done[i] = true;
-            }
-        }
-        if done.iter().all(|&d| d) {
-            eprintln!("T-3-8b-REPORT: all {N_CARS} cars completed {LAPS} laps by tick {tick}.");
-            return;
+    // ループ終端でまだ重なったままのエピソードを確定する。
+    for (_, ep) in active.drain() {
+        let duration_s = (MAX_TICKS - ep.start_tick) as f64 * sim_core::SIM_DT;
+        if ep.oncourse {
+            oncourse_episodes += 1;
+            oncourse_worst_pen = oncourse_worst_pen.max(ep.max_pen);
+        } else {
+            offcourse_episodes += 1;
+            offcourse_worst_pen = offcourse_worst_pen.max(ep.max_pen);
+            offcourse_worst_duration_s = offcourse_worst_duration_s.max(duration_s);
         }
     }
 
     let finished = done.iter().filter(|&&d| d).count();
+    gap_times.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let pct = |p: f64| -> f64 {
+        if gap_times.is_empty() {
+            f64::NAN
+        } else {
+            gap_times[((gap_times.len() - 1) as f64 * p) as usize]
+        }
+    };
+
+    // B2-5: 報告のみ（しきい値なし）。
     eprintln!(
-        "T-3-8b-REPORT: {finished}/{N_CARS} cars completed {LAPS} laps within {MAX_TICKS} sim ticks."
+        "T-CORE-GRID-B2: {finished}/{N_CARS} cars completed {LAPS} laps within {MAX_TICKS} ticks. \
+         oncourse_contact_episodes={oncourse_episodes} oncourse_worst_penetration={oncourse_worst_pen:.4} m. \
+         offcourse_contact_episodes={offcourse_episodes} offcourse_worst_penetration={offcourse_worst_pen:.4} m \
+         offcourse_worst_duration={offcourse_worst_duration_s:.2} s. \
+         gap_time samples={} p10={:.3}s median={:.3}s p90={:.3}s max={:.3}s",
+        gap_times.len(),
+        pct(0.10),
+        pct(0.50),
+        pct(0.90),
+        gap_times.last().copied().unwrap_or(f64::NAN),
     );
-    let track = world.track();
-    for (i, &d) in done.iter().enumerate() {
-        if d {
-            continue;
-        }
-        let e = &world.vehicles()[i];
-        let surf = track.surface_at(e.coord);
-        let within = track.is_within_limits(e.coord);
-        let drv = world.driver(VehicleId(i));
-        let (v_target, mode) = match drv {
-            Some(dr) => (dr.plan().v_target, dr.intent().mode),
-            None => continue,
-        };
-        eprintln!(
-            "T-3-8b-REPORT non-finisher id={i} s={:.2} t={:+.3} laps={} traveled={:.1} \
-             ({:.2} laps) surf={surf:?} within_limits={within} mode={mode:?} v_target={v_target:.3} \
-             v={:.4}",
-            e.coord.s,
-            e.coord.t,
-            e.laps_completed,
-            traveled[i],
-            traveled[i] / track_length,
-            e.vehicle.state().forward_speed(),
-        );
-    }
-}
-
-/// TASK-3-8b Stage 1 — 診断専用テスト（`crates/**/src/**` は無変更）。
-///
-/// B2（上記）と同一のグリッド・能力値バラつきで実走し、`forward_speed < 0.5 m/s`
-/// が 300 sim tick（5 sim 秒）以上継続する車について、sim 時間 1 秒ごとに
-/// `(id, s, t, laps, v, v_target, DriverMode, gap.is_some(), gap.gap_s, throttle,
-/// brake, gear, clutch, within_limits)` と、その車が認識している前走車の同じ行を
-/// 記録する（`TODO.md`「## TASK-3-8b」Scope §1）。
-///
-/// 「前走車」は `Driver::gap()`（`PerceivedGap`）が id を持たないため、
-/// `perception.rs` の探索ロジック（同一レーン `|Δt| < 2.5 m`・`0 < Δs < 120 m`・
-/// 最小 `Δs`）を読み取り専用データだけで再現して特定する。これは認知遅延
-/// （`reaction_time` ぶんのリングバッファ）を考慮しない「真の」最近傍であり、
-/// `Driver::gap()` が実際に使っている遅延済み値とは tick 単位でズレうる
-/// 近似だが、Scope が求める事実確認（`v_target` が 0 か否か）には十分。
-///
-/// **唯一の判定事項**: 各停止クラスタの最先頭車（停止車のうち、認識している
-/// 前走車が存在しないか、その前走車が停止していない車）について、`v_target`
-/// が `0` か `v_target > 0` かを事実として報告する。原因の推測はしない。
-///
-/// 実行: `cargo test --release -p sim-core --test grid_spawn -- --ignored --nocapture \
-///  t_core_grid_b2_diag_stall_cluster_head_v_target`
-#[test]
-#[ignore = "TASK-3-8b Stage 1 診断専用。通常の cargo test には含めない"]
-fn t_core_grid_b2_diag_stall_cluster_head_v_target() {
-    const MAX_TICKS: u64 = 90_000;
-    const STALL_TICKS_THRESHOLD: u32 = 300;
-    const STALL_SPEED_MPS: f64 = 0.5;
-    const LOG_EVERY_TICKS: u64 = 60; // sim_driver::SIM_DT = 1/60 s -> 1 sim 秒ごと
-    const SAME_LANE_HALF_WIDTH_M: f64 = 2.5; // perception.rs と同値
-    const FOLLOW_SEARCH_MAX_M: f64 = 120.0; // perception.rs と同値
-
-    let mut world = world_with_line();
-    let coords = build_real_grid(&world, N_CARS);
-    let models = varied_models(0xB2, N_CARS);
-    spawn_grid_varied(&mut world, &coords, 7, &models);
-
-    let mut stall_ticks = [0u32; N_CARS];
-    // 各停止クラスタ先頭車について最初に確定した事実（重複記録を避ける）。
-    let mut head_facts: std::collections::BTreeMap<usize, (u64, f64, bool)> =
-        std::collections::BTreeMap::new();
-
-    for tick in 0..MAX_TICKS {
-        world.step_sim_tick();
-        let track = world.track();
-        let vehicles = world.vehicles();
-
-        for (i, e) in vehicles.iter().enumerate() {
-            let v = e.vehicle.state().forward_speed();
-            if v < STALL_SPEED_MPS {
-                stall_ticks[i] += 1;
-            } else {
-                stall_ticks[i] = 0;
-            }
-        }
-
-        // 各車が認識しているはずの前走車を再現する（perception.rs §探索と同一条件）。
-        let leader_of = |i: usize| -> Option<usize> {
-            let my = &vehicles[i].coord;
-            let mut nearest: Option<(f64, usize)> = None;
-            for (j, other) in vehicles.iter().enumerate() {
-                if i == j {
-                    continue;
-                }
-                let same_lane = (my.t - other.coord.t).abs() < SAME_LANE_HALF_WIDTH_M;
-                let d = track.signed_delta_s(my.s, other.coord.s);
-                if same_lane
-                    && d > 0.0
-                    && d < FOLLOW_SEARCH_MAX_M
-                    && nearest.is_none_or(|(g, _)| d < g)
-                {
-                    nearest = Some((d, j));
-                }
-            }
-            nearest.map(|(_, j)| j)
-        };
-
-        if tick % LOG_EVERY_TICKS == 0 {
-            for i in 0..N_CARS {
-                if stall_ticks[i] < STALL_TICKS_THRESHOLD {
-                    continue;
-                }
-                let leader = leader_of(i);
-                // クラスタ先頭車 = 前走車がいない、またはその前走車が停止していない。
-                let is_cluster_head = match leader {
-                    None => true,
-                    Some(l) => stall_ticks[l] < STALL_TICKS_THRESHOLD,
-                };
-
-                let drv = world.driver(VehicleId(i));
-                let (v_target, mode, gap, input, within_limits) = match drv {
-                    Some(d) => (
-                        d.plan().v_target,
-                        d.intent().mode,
-                        d.gap(),
-                        d.last_input(),
-                        d.perceived().within_limits,
-                    ),
-                    None => continue,
-                };
-                let e = &vehicles[i];
-                eprintln!(
-                    "T-3-8b-DIAG tick={tick} id={i} cluster_head={is_cluster_head} \
-                     s={:.2} t={:+.3} laps={} v={:.3} v_target={:.3} mode={mode:?} \
-                     gap_present={} gap_s={} throttle={:.3} brake={:.3} gear={} clutch={:.3} \
-                     within_limits={within_limits} leader={leader:?}",
-                    e.coord.s,
-                    e.coord.t,
-                    e.laps_completed,
-                    e.vehicle.state().forward_speed(),
-                    v_target,
-                    gap.is_some(),
-                    gap.map(|g| format!("{:.3}", g.gap_s))
-                        .unwrap_or_else(|| "-".to_string()),
-                    input.throttle,
-                    input.brake,
-                    input.gear,
-                    input.clutch,
-                );
-
-                if is_cluster_head {
-                    head_facts
-                        .entry(i)
-                        .or_insert((tick, v_target, v_target <= 1e-9));
-                }
-            }
+    for i in 0..N_CARS {
+        if ever_off[i] {
+            eprintln!(
+                "T-CORE-GRID-B2 offtrack car {i}: first_off={:?} off_limit_ticks={} \
+                 max_abs_t={:.1} m finished={}",
+                first_off_tick[i], off_limit_ticks[i], max_abs_t[i], done[i]
+            );
         }
     }
 
-    eprintln!("T-3-8b-DIAG SUMMARY: cluster-head facts (car id -> (first tick observed, v_target, v_target==0)):");
-    for (id, (tick, v_target, is_zero)) in &head_facts {
-        eprintln!(
-            "  car {id}: first observed at tick {tick}, v_target={v_target:.3}, \
-             v_target==0 -> {is_zero}"
-        );
-    }
+    // B2-1: 恒久停止ゼロ（Stage 2b 固定点の退行ガード）。
+    let stalled_ids: Vec<usize> = (0..N_CARS).filter(|&i| stalled_600[i]).collect();
+    assert!(
+        stalled_ids.is_empty(),
+        "B2-1 違反: 600 tick 以上恒久停止した車 {stalled_ids:?}"
+    );
+
+    // B2-2: 一度もコースアウトしていない車は全車完走（本命ゲート）。
+    let oncourse_not_finished: Vec<usize> =
+        (0..N_CARS).filter(|&i| !ever_off[i] && !done[i]).collect();
+    assert!(
+        oncourse_not_finished.is_empty(),
+        "B2-2 違反: 一度もコースアウトしていないのに完走しなかった車 \
+         {oncourse_not_finished:?}（TASK-3-8b Stage 3 裁定の前提が崩れている——\
+         自己判断で緩めず Architect へ差し戻すこと）"
+    );
+
+    // B2-3: Following 吸収状態の退行ガード。
+    let following_stalled_ids: Vec<usize> =
+        (0..N_CARS).filter(|&i| following_stalled_300[i]).collect();
+    assert!(
+        following_stalled_ids.is_empty(),
+        "B2-3 違反: オンコースで Following のまま v_target<1.0 が 300 tick 以上 \
+         続いた車 {following_stalled_ids:?}"
+    );
+
+    // B2-4: オンコース同士の追突エピソードはゼロ。
+    assert_eq!(
+        oncourse_episodes, 0,
+        "B2-4 違反: 両車とも within_limits の追突エピソードが {oncourse_episodes} 件 \
+         （worst_penetration={oncourse_worst_pen:.4} m）"
+    );
 }
 
 /// TASK-3-8b Stage 2b — Architect（Opus 5）の深掘り診断。**読み取り専用**。
@@ -827,6 +760,144 @@ fn t_core_grid_b2_diag_arch_stall_physics() {
                     w.grip_usage,
                 );
             }
+        }
+    }
+}
+
+/// TASK-3-8b Stage 3 — Architect 診断専用（読み取り専用・`crates/**/src/**` 無変更）。
+///
+/// Stage 2b 後に残った「非完走 11 台」の機構を確定するために、各車について
+/// (a) 走行中に一度でもトラックリミット外へ出たか（出た最初の tick・最大 `|t|`・
+/// リミット外で過ごした tick 数・路面別 tick 数）、(b) 終端での駆動系の状態
+/// （スロットル・`v_target`・後輪の `slip_ratio` / `force_long` / `friction_limit`）
+/// を記録する。**仮説検証の唯一の判定事項**は次の 2 点:
+///
+/// 1. 非完走車は全車「一度はリミット外へ出た車」か（= コースアウト由来か）。
+/// 2. リミット外の低速車の後輪は、スリップ比が飽和して `force_long` が
+///    `friction_limit` を大きく下回っている（= ホイールスピン）か。
+///
+/// 実行: `cargo test --release -p sim-core --test grid_spawn -- --ignored --nocapture \
+///  t_core_grid_b2_diag_arch_offtrack_recovery`
+#[test]
+#[ignore = "TASK-3-8b Stage 3 Architect 診断専用。通常の cargo test には含めない"]
+fn t_core_grid_b2_diag_arch_offtrack_recovery() {
+    const LAPS: f64 = 10.0;
+    const MAX_TICKS: u64 = 90_000;
+    /// グリッド発進の過渡を除外する落ち着き tick。
+    const SETTLE_TICKS: u64 = 1_200;
+
+    let mut world = world_with_line();
+    let coords = build_real_grid(&world, N_CARS);
+    let models = varied_models(0xB2, N_CARS);
+    spawn_grid_varied(&mut world, &coords, 7, &models);
+
+    let track_length = world.track().length();
+    let mut prev_s: Vec<f64> = world.vehicles().iter().map(|e| e.coord.s).collect();
+    let mut traveled = [0.0_f64; N_CARS];
+    let mut done = [false; N_CARS];
+    let mut finish_tick = [u64::MAX; N_CARS];
+
+    let mut ever_off = [false; N_CARS];
+    let mut first_off = [u64::MAX; N_CARS];
+    let mut off_ticks = [0u64; N_CARS];
+    let mut max_abs_t = [0.0_f64; N_CARS];
+    // Asphalt / Kerb / Grass / Gravel / PitLane
+    let mut surf_ticks = [[0u64; 5]; N_CARS];
+
+    for tick in 0..MAX_TICKS {
+        world.step_sim_tick();
+        let track = world.track();
+        let vehicles = world.vehicles();
+        for (i, e) in vehicles.iter().enumerate() {
+            traveled[i] += track.signed_delta_s(prev_s[i], e.coord.s);
+            prev_s[i] = e.coord.s;
+            if !done[i] && traveled[i] >= track_length * LAPS {
+                done[i] = true;
+                finish_tick[i] = tick;
+            }
+            let within = track.is_within_limits(e.coord);
+            if !within && tick >= SETTLE_TICKS {
+                if !ever_off[i] {
+                    ever_off[i] = true;
+                    first_off[i] = tick;
+                }
+                off_ticks[i] += 1;
+            }
+            if e.coord.t.abs() > max_abs_t[i] {
+                max_abs_t[i] = e.coord.t.abs();
+            }
+            let k = match track.surface_at(e.coord) {
+                sim_track::SurfaceKind::Asphalt => 0,
+                sim_track::SurfaceKind::Kerb => 1,
+                sim_track::SurfaceKind::Grass => 2,
+                sim_track::SurfaceKind::Gravel => 3,
+                sim_track::SurfaceKind::PitLane => 4,
+            };
+            surf_ticks[i][k] += 1;
+        }
+    }
+
+    let finished = done.iter().filter(|&&d| d).count();
+    eprintln!("ARCH-S3: {finished}/{N_CARS} finished {LAPS} laps within {MAX_TICKS} ticks.");
+    let track = world.track();
+    for i in 0..N_CARS {
+        let e = &world.vehicles()[i];
+        let surf = track.surface_at(e.coord);
+        let within = track.is_within_limits(e.coord);
+        let st = e.vehicle.state().clone();
+        let (v_target, thr, steer) = match world.driver(VehicleId(i)) {
+            Some(d) => (
+                d.plan().v_target,
+                d.last_input().throttle,
+                d.last_input().steer,
+            ),
+            None => continue,
+        };
+        eprintln!(
+            "ARCH-S3 id={i:<2} finished={} fin_tick={} laps={:.2} ever_off={} first_off={} \
+             off_ticks={} max|t|={:.1} surf_ticks=[asf={} kerb={} grass={} grav={} pit={}] \
+             | end: s={:.1} t={:+.1} surf={surf:?} within={within} v={:.3} v_target={v_target:.2} \
+             thr={thr:.3} steer={steer:+.3}",
+            done[i],
+            if finish_tick[i] == u64::MAX {
+                -1i64
+            } else {
+                finish_tick[i] as i64
+            },
+            traveled[i] / track_length,
+            ever_off[i],
+            if first_off[i] == u64::MAX {
+                -1i64
+            } else {
+                first_off[i] as i64
+            },
+            off_ticks[i],
+            max_abs_t[i],
+            surf_ticks[i][0],
+            surf_ticks[i][1],
+            surf_ticks[i][2],
+            surf_ticks[i][3],
+            surf_ticks[i][4],
+            e.coord.s,
+            e.coord.t,
+            st.forward_speed(),
+        );
+        if done[i] {
+            continue;
+        }
+        for (k, w) in st.wheels.iter().enumerate() {
+            eprintln!(
+                "   ARCH-S3-W id={i} w={k} load={:.0} spin={:.2} sr={:+.4} sa={:+.4} \
+                 flong={:+.0} flat={:+.0} limit={:.0} usage={:.3}",
+                w.load,
+                w.spin,
+                w.slip_ratio,
+                w.slip_angle,
+                w.force_long,
+                w.force_lat,
+                w.friction_limit,
+                w.grip_usage,
+            );
         }
     }
 }

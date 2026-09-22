@@ -946,7 +946,7 @@ Forward のみ +1。逆走相殺・後方スタート判定は Phase 3 のレー
 ---
 
 # NEXT SONNET TASK（**失効・履歴**: Phase 2 / TASK-2-28〜2-29 当時のもの。
-# 現行の契約は「### TASK-3-8b Architect 裁定（2026-09-22・Opus 5）」直後の
+# 現行の契約は「### TASK-3-8b Stage 3 裁定（2026-09-22・Opus 5）」§5 直後の
 # `# NEXT SONNET TASK` であり、そちらが唯一有効である）
 
 > ## 現在の状態（2026-09-18 更新・**当時**）
@@ -16299,7 +16299,9 @@ Stage 3 で「先頭車が動き出しても後続が動かない」ことが実
 
 ---
 
-# NEXT SONNET TASK
+# NEXT SONNET TASK（**失効・履歴**: TASK-3-8b Stage 2b。実装完了済み。
+# 現行の契約は「### TASK-3-8b Stage 3 裁定（2026-09-22・Opus 5）」§5 直後の
+# `# NEXT SONNET TASK` であり、そちらが唯一有効である）
 
 **TASK-3-8b Stage 2b — 発進クラッチ・デッドロックの除去とコース外復帰**
 （Architect = Opus 5 裁定 2026-09-22。上記「TASK-3-8b Architect 裁定」が前提文書）
@@ -16544,6 +16546,429 @@ Sonnet は追加実装を行わずここで停止する。Architect（Opus 5）�
 **回帰確認**: 上記 Acceptance 1/2/3 のとおり全緑。`git diff --stat`（`crates/`
 全体）= 3 ファイル（`grid_spawn.rs`・`controller.rs`・`planner.rs`）・
 `crates/sim-vehicle/**` 差分ゼロ。
+
+---
+
+### TASK-3-8b Stage 3 裁定（2026-09-22・Opus 5）
+
+**判定**: Sonnet の Stage 2b 完了報告を**受理する**。Acceptance 1/2/3 の達成を
+確認した。**Acceptance 4（10 周完走 24/24）は「チューニング不足」ではなく
+基準そのものの欠陥であると確定したので、これを撤回し差し替える。**
+Part A / Part B の定数は**一切変更しない**（下記 §2 でその根拠を実測で示す）。
+`crates/**/src/**` への追加変更は不要——**TASK-3-8b は本裁定をもって解決とする**
+（残作業はテストと文書のみ。契約は §5 の `# NEXT SONNET TASK`）。
+
+Architect は読み取り専用の診断テストを 1 本追加して判断した
+（`crates/sim-core/tests/grid_spawn.rs` の
+`t_core_grid_b2_diag_arch_offtrack_recovery`・`#[ignore]`・`crates/**/src/**` 無変更）。
+実行: `cargo test --release -p sim-core --test grid_spawn -- --ignored --nocapture
+t_core_grid_b2_diag_arch_offtrack_recovery`（192.25 s）。全 24 台について
+「走行中に一度でも `within_limits=false` になったか・最初の tick・リミット外
+tick 数・最大 `|t|`・路面別 tick 数」と、非完走車の終端の輪ごとの
+`load/spin/slip_ratio/slip_angle/force_long/force_lat/friction_limit/grip_usage`
+を記録した。
+
+---
+
+#### 1. 決定的な実測事実 — 完走/非完走はトラックリミットで完全に分割される
+
+```
+ARCH-S3: 13/24 finished 10 laps within 90000 ticks.
+```
+
+| 群 | 台数 | `ever_off` | 最大 `|t|` | 路面 tick |
+|---|---|---|---|---|
+| 完走（id 1,2,3,4,7,9,10,11,13,17,18,20） | 12 | **全車 false** | **6.7〜7.7 m** | **Asphalt 90,000 / 他 0** |
+| 完走（id 15） | 1 | true・ただし `first_off=78478` > `fin_tick=61747` | 188.1 | 完走**後**に離脱 |
+| 非完走 | 11 | **全車 true** | 60.8〜**354.5** | Grass/Gravel が 52,886〜88,800 tick |
+
+**すなわち: 一度もトラックリミットを外れなかった車は 12/12 が 10 周を完走し、
+10 周を完走できなかった車は 11/11 がその前にコースアウトしている。
+例外は 1 件もない。** 13 番目の完走車 id 15 は完走してから離脱しているので
+この分割を崩さない。**「カスケード停止が残っている」という仮説は反証された**
+——B2 が現在検出しているのは Following でも発進でもなく、
+**コースアウト後に復帰できないこと 1 点のみ**である。
+
+id 6 / id 12（Sonnet が「オンコースなのに低速」と報告した 2 台）も同じ群に属する:
+id 6 は tick 1,200 から 52,886 tick、id 12 は tick 3,792 から 54,146 tick を
+リミット外で過ごし、その後**自力で舗装路へ復帰して正常に走っている**
+（終端 id 12: `v=46.3` / `sr=+0.015` / `grip_usage 0.27〜0.29` / Asphalt——
+健全なレーシングカーそのもの）。報告の「`v_target` に対して大幅に低速」は
+コーナー脱出の瞬間値を見た誤読であり、**別の欠陥ではない**。この 2 台は
+「25 分のレースのうち 15 分をコース外で失った復帰車」である。
+
+---
+
+#### 2. 根因（確定・3 層。Part A/B のチューニングでは到達できない）
+
+**(R1) `v_target` が路面グリップを知らない（構造的・設計どおり）。**
+`planner.rs:173` の `v_cap = speed_profile.v_at(s)` は**レーシングライン上の
+舗装路面を前提に事前計算された `s` の関数**であり、実際に踏んでいる路面を
+参照しない。実測では Gravel（`grip_multiplier = 0.35`）の上で
+`v_target = 43.9〜64.6 m/s` が指令され続けている。
+
+**(R2) `traction_throttle_cap` がグリップ 1.0 で評価される（明示的な設計判断）。**
+`controller.rs:458` は `rear_axle_long_force(v, 0.0, 1.0, a_lat)` と
+**グリップを固定値 1.0** で呼ぶ（コメント「路面グリップは SpeedProfile の担当
+なので中立値（0.0 / 1.0）で評価する」）。(R1) と合わせると、砂利の上で
+実際に伝達できる約 3 倍の駆動トルクが許可される。結果は実測のとおり:
+
+```
+id=0  Gravel v=2.055 v_target=64.56 thr=0.705 steer=+1.000
+   w2 spin=70.38 sr=+8.5577 flong=+959  flat=-43 limit=1789 usage=0.536
+   w3 spin=70.97 sr=+12.1656 flong=+1034 flat=-47 limit=1650 usage=0.627
+（同型: id 8 sr=+3.78/+3.08・id 14 sr=+10.13/+12.22・id 16 sr=+8.32/+7.55・
+  id 21 sr=+14.43/+8.19）
+```
+
+後輪のスリップ比が飽和し、Magic Formula の**ピーク後の下り勾配**
+（`fx0 = limit·sin(cx·atan(bx·κ))` は `κ→∞` で `sin(cx·π/2) ≈ 0.52·limit` へ漸近）
+により `force_long` が摩擦限界の **54%** まで落ちる。同時に複合スリップの
+重み `sn/σ` が横力を潰し、**駆動輪の横力が実測 43〜51 N（≒ゼロ）**になる。
+前輪は `steer = ±1.000`（フルロック）で `flong = −636〜−717 N` のスクラブ抗力。
+**要するに車はホイールスピンで空転しており、戻る向きの横力を 1 N も作れない。**
+
+**(R3) Gravel は物理的に本物のトラップであり、これは正しい挙動である。**
+`SurfaceKind::Gravel` は `grip_multiplier = 0.35` かつ
+**`rolling_resistance = 0.25`**（`surface.rs`）。転がり抵抗は
+`vehicle.rs:411` で `Crr·load·radius` の車輪トルクとして入るので、
+等価な縦力は `0.25 × 12,207 N ≈ 3,050 N`。一方、砂利上の後軸の摩擦限界は
+実測 `2 × 1,714.7 ≈ 3,430 N`。**仮にスロットルを完璧に制御してピークスリップに
+乗せても、正味の加速力は 380 N 以下（1,245 kg に対し 0.3 m/s²）しか残らない。**
+砂利溜まりは車を亀にするために存在するのだから、これは**バグではなく仕様の
+正しい帰結**である。(R2) を直しても砂利にはまった車は自力で戻れない。
+
+**(R4)（増幅器）横方向の境界が無いため、1 回の逸脱が青天井に育つ。**
+最大 `|t|` は **354.5 / 349.4 / 216.9 / 210.4 / 200.6 / 188.1 / 172.9 /
+147.9 / 131.0 / 113.2 / 75.9 / 60.8 m**。実在のサーキットなら 10〜20 m の
+ランオフとバリアで止まる逸脱が、`TrackGround::probe` の無限外挿平面の上で
+数百 m まで伸びる。しかもその領域は地面モデルの**定義域の外**であり、
+実測でも破綻の兆候が出ている（id 22: 1 輪が `load = 14,520 N`・
+他 3 輪が `load = 0`／id 23: 4 輪とも `load = 0`＝完全に跳ね上がっている）。
+**基準線から 350 m 離れた車の挙動は、そもそもモデルが意味のある答えを
+返す範囲にない。** これは Architect 裁定 §4 で「Phase 4 の題材」として
+範囲外に置いた既知欠落そのものである。
+
+---
+
+#### 3. 裁定 — Acceptance 4 を撤回し、B2 の合否基準を差し替える
+
+**Sonnet の申し送り (a)(b)(c) のうち、採用するのは (b) である。**
+
+- **(a)（Part A/B のチューニング不足）= 却下。** `REJOIN_SLOPE` や
+  `REJOIN_LOOKAHEAD_MAX_M` をどう振っても (R2) のホイールスピンと (R3) の
+  転がり抵抗は動かない。先読みを伸ばしても、横力がゼロの車に狙う向きを
+  教えることに意味はない。定数は**変更しない**。
+- **(c)（Part A / Part B の寄与切り分け実験）= 却下（実施しない）。**
+  本診断で「固定点が消え、残りは全車コースアウト由来」と分かった以上、
+  どちらがどれだけ効いたかは**今後の判断を何ひとつ変えない**。
+  調査打ち切り規則（`TODO.md`「### TASK-3-1f Architect 裁定」§6）を適用する。
+- **(b) = 採用。** 「24 台全車が 10 周を完走」は、**バリアとコース外レース
+  コントロール（= Phase 4）が存在して初めて意味を持つ基準**だった。
+  この基準を Phase 3 で満たそうとすると、砂利にはまった車を自力で脱出
+  させられるラリードライバーを実装することになり、**欠けている層
+  （バリア／レースコントロール）を Driver AI のチューニングで覆い隠す**。
+  これは原則 15（根因に対する最小の変更）の明確な違反であり、認めない。
+
+**基準を作ったのは Architect 自身である**（「### TASK-3-8b Architect 裁定」
+§「B2 の合否基準の再定義」(i)）。同裁定 §4 で「Stage 3 の実測後に合否基準を
+再度見直す材料として記録しておく」と**事前に予告済み**であり、本件は
+`PLAN.md` の人間合意事項ではなく Architect が起票した中間ゲートなので、
+**Architect の権限で差し替える**（人間への確認は不要。ただし
+「Phase 3 は『コースアウトした車は戻ってこない』状態で出荷する」という
+含意は `HANDOFF.md` に明記して人間が見える場所に残す）。
+
+**新しい B2 合否基準（Architect 確定・これが唯一有効）**
+
+- **B2-1（恒久停止ゼロ・Stage 2b の退行ガード）**: tick 1,200 以降、
+  `|forward_speed| < 0.5 m/s` が **600 tick 以上連続する車が 1 台も無い**こと。
+  （実測 0 台。Stage 2b Acceptance 3 と同値）
+- **B2-2（オンコース完走・本命ゲート）**: tick 1,200 以降に**一度も
+  `within_limits == false` にならなかった車**は、**全車が 90,000 tick 以内に
+  10 周を完走する**こと。（実測 12/12・例外ゼロ）
+- **B2-3（Following 吸収状態ガード）**: tick 1,200 以降、
+  `within_limits == true` かつ `mode == DriverMode::Following` の車が
+  `v_target < 1.0 m/s` を **300 tick 以上連続**することが無いこと。
+  （TASK-3-8 監査が指摘した吸収状態が復活したら必ず落ちる直接のガード。
+  Stage 2a を「発火させない」と決めた裁定の retainer でもある）
+- **B2-4（接触・ゲート）**: 接触を**ペアごとの連続重なり区間（エピソード）**
+  として数え、**両車とも `within_limits == true` のエピソードが 0 件**である
+  こと。片方でもリミット外の車が絡むエピソードは**件数・最大貫入量・
+  継続時間を報告するだけ**でゲートにしない（数百 m 先の砂利で亀になった
+  車どうしの接触は何の情報も持たない）。
+- **B2-5（報告のみ・ゲートにしない）**: 完走台数／車間時間の分布／
+  コースアウトした車の `first_off` tick・リミット外 tick 数・最大 `|t|` を
+  出力する。**しきい値を課さない**（Phase 4 のバリア実装で必ず変わる量）。
+
+矩形近似の閾値は監査で妥当性確認済み・変更不要（前裁定のまま）。
+
+---
+
+#### 4. Phase 4 へ引き継ぐ所見（本 Phase では実装しない・蒸し返さない）
+
+本診断で新たに**実測で確定した**欠陥。**Phase 3 では起票も実装もしない**が、
+Phase 4 のバリア／レースコントロールのタスクを起票するときに必ず併せて扱うこと。
+
+- **F1 — Driver AI がグリップを知らない（(R1)+(R2)）。** `v_target` と
+  `traction_throttle_cap` がどちらも舗装路面前提で計算される。低グリップ面で
+  実測 `slip_ratio = +3.1〜+14.4` のホイールスピンに落ち、駆動輪の横力が
+  ≒ 0 になる。**正しい直し方は `PerceivedSelf` に路面グリップを 1 個通し、
+  `v_cap` を `√grip` で、`traction_throttle_cap` を実グリップで評価すること**
+  （`sim-core` → `perception.rs` → `planner.rs`/`controller.rs` の配線が要る）。
+  **Phase 3 ではやらない**——バリアが入れば逸脱は 10〜20 m で止まり、
+  この欠陥が効く領域自体がほぼ消えるので、両方まとめて設計するのが正しい順序。
+- **F2 — 地面モデルの定義域外走行。** `TrackGround::probe` は station 平面を
+  `t` 方向へ無限外挿するため、`|t| = 350 m` では物理的に無意味な地形の上を
+  走っている（実測: 1 輪 `load = 14,520 N`・残り 3 輪 `load = 0`、
+  4 輪とも `load = 0` で空中）。バリア導入時に**外挿範囲そのものに上限を
+  設ける**か、コース外リタイア判定で車を除外すること。
+- **F3 — Gravel の `rolling_resistance = 0.25` は意図どおり機能している。**
+  等価抗力 ≈ 3,050 N に対し砂利上の後軸摩擦限界 ≈ 3,430 N。**この値を
+  「車が戻ってこないから」という理由で下げてはならない**——砂利溜まりが
+  車を止めるのは正しい挙動であり、不足しているのは脱出性能ではなく
+  レースコントロール（回収・リタイア）である。
+
+---
+
+#### 5. 残作業（テストと文書のみ・`crates/**/src/**` は無変更）
+
+# NEXT SONNET TASK
+
+**TASK-3-8b Stage 3 — B2 合否基準の差し替えと診断テストの整理**
+（Architect = Opus 5 裁定 2026-09-22。上記「### TASK-3-8b Stage 3 裁定」が前提文書）
+
+**Objective**: 上記 §3 の新しい B2 合否基準を
+`t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report` に実装し、
+Stage 1/2b で増殖した診断テストを整理して、TASK-3-8b を閉じる。
+**`crates/**/src/**` の変更は N3/N5 の 2 点を除いて一切不要**——
+Part A（`controller.rs`）・Part B（`planner.rs`）の実装済み差分は
+**そのまま維持する（1 文字も変えない）**。
+
+**Scope**
+
+**Part 1 — B2 テストの合否基準を差し替える**（`crates/sim-core/tests/grid_spawn.rs`）
+
+`t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report` を
+§3 の **B2-1 / B2-2 / B2-3 / B2-4** で `assert!` し、**B2-5 を `eprintln!` で報告**
+する形に書き直す。**旧 Acceptance「24 台全車が 10 周を完走」の assert は削除する**
+（`traveled` の panic もろとも）。
+
+判定に必要なデータの取り方（実装の自由度はここだけ）:
+- `within_limits` = `world.track().is_within_limits(e.coord)`
+- `mode` / `v_target` = `world.driver(VehicleId(i))` の `intent().mode` / `plan().v_target`
+- 「10 周完走」= 既存と同じ `track.signed_delta_s` の積算が `track_length * 10.0` 以上
+- `SETTLE_TICKS = 1_200`・`MAX_TICKS = 90_000` は変更しない
+
+**`#[ignore]` は解除しない**（実行に約 190〜225 秒かかり、`cargo test --release`
+の常用ループに載せるべきではない）。代わりに doc コメント先頭へ
+**「Phase 3 の long-run ゲート。TASK-3-9 の完了前と Phase 3 出荷前に必ず実行する」**
+と明記し、実行コマンドを併記すること。
+
+**Part 2 — 診断テストの整理**（同ファイル）
+
+- **削除**: `t_core_grid_b2_report_non_finishers`（Sonnet・Stage 2b 報告用）と
+  `t_core_grid_b2_diag_stall_cluster_head_v_target`（Sonnet・Stage 1 診断用）。
+  いずれも役目を終えており、出力は下記 2 本の真部分集合である。
+- **残置（変更禁止）**: `t_core_grid_b2_diag_arch_stall_physics`（固定点の
+  フォレンジック）と `t_core_grid_b2_diag_arch_offtrack_recovery`（コースアウトの
+  フォレンジック）。どちらも Architect が追加した読み取り専用テストであり、
+  Phase 4 のバリア実装時にそのまま再利用する。
+
+**Part 3 — TASK-3-8 監査 Note N3 / N5 の解消**（`crates/sim-driver/**`）
+
+Architect はこの 2 点に限り `crates/sim-driver/**` の凍結を解除する
+（範囲は下記のみ。これ以外の差分は REJECT 対象）。
+
+- **N3（定数重複）**: `decision.rs::MIN_GAP_M` と `planner.rs::FOLLOW_MIN_GAP_M`
+  は **統合しない**——`planner.rs:84-88` が明記する「層をまたいだ共有定数は
+  作らずファイルごとに持つ」という crate の方針を崩さないため。代わりに
+  **両者が食い違ったらビルドまたはテストで落ちる静的な突き合わせを 1 箇所だけ**
+  入れる: `decision.rs::MIN_GAP_M` を `pub(crate)` にし、`planner.rs` に
+  `const _: () = assert!(crate::decision::MIN_GAP_M == FOLLOW_MIN_GAP_M);` を置く。
+  固定小数点の const 比較が現行ツールチェインで通らない場合に限り、
+  同内容の `#[test] fn t_drv_min_gap_constants_agree()` で代替してよい
+  （どちらを採ったか完了報告に明記すること）。許可する差分はこの 2 行
+  ＋ `pub(crate)` 化の 1 語のみ。**定数の値（6.0）は変更しない。**
+- **N5（単体テスト不足）**: `crates/sim-driver` に **`#[test]` を 3 本追加**する
+  （`src` のロジックは 1 行も変えない）。
+  1. `target_gap` が `DriverModel` で変わること——`DriverModel` を 2 種類
+     用意し、同一の `PerceivedGap` に対して `DriverIntent::target_gap` が
+     異なることを assert する。
+  2. `perception.rs` のフィルタ——`SAME_LANE_HALF_WIDTH_M`（`|Δt| = 2.6 m` は
+     前走車として検出されない）と `FOLLOW_SEARCH_MAX_M`（`Δs = 130 m` は
+     検出されない）の境界の外側で `gap == None` になることを assert する。
+  3. `FreeAir` のビット一致——`neighbours: &[]` を渡した場合と、後方にのみ
+     車がいる `neighbours` を渡した場合で、`Plan` が**完全に一致**すること
+     （`Track::signed_delta_s` の符号フィルタが後方車を除外することの回帰）。
+
+**触ってよい**: `crates/sim-core/tests/grid_spawn.rs`・
+`crates/sim-driver/src/decision.rs`（`pub(crate)` 化の 1 語のみ）・
+`crates/sim-driver/src/planner.rs`（`const _: () = assert!(...)` の 1 箇所のみ）・
+`crates/sim-driver` のテストコード・`TODO.md`・`HANDOFF.md`。
+**触ってはいけない**: `crates/sim-vehicle/**`（凍結継続）・
+`controller.rs`（Part A の差分はそのまま維持・追加変更禁止）・
+`planner.rs` の Part B の差分および `v_target` / `t_target` / `lookahead_m` の
+ロジック・`sim-line/**`・`sim-track/**`・`sim-race/**`・`perception.rs`・`driver.rs`。
+
+**やってはいけないこと（明示）**
+- Part A / Part B の定数（`LAUNCH_STALL_*` / `REJOIN_*`）を**調整しない**。
+  §2 で「チューニングでは到達できない」ことが実測で確定している。
+- Stage 2a（`v_creep` / `FOLLOW_STANDSTILL_M` / `FOLLOW_CREEP_DECEL`）を
+  **実装しない**。本診断で「残存非完走は全てコースアウト由来・Following は
+  無関係」と反証された。**Stage 2a の起票は正式に取り下げる。**
+- §4 の F1（グリップ認識）・F2（外挿上限）・F3 を**実装しない**（Phase 4）。
+- バリア・コース外リタイア・レースコントロールを**実装しない**（Phase 4）。
+- B2 の `#[ignore]` を**解除しない**。
+
+**Acceptance**
+1. `t_core_grid_b2_...` を `--ignored` で実行し、**B2-1〜B2-4 が全て green**
+   であること。B2-5 の報告出力を完了報告に貼ること。
+2. `t_core_grid_b1_full_grid_start_one_lap_zero_corridor_deviation` が
+   `worst corridor outside = 0.0000 m` のまま green（退行ゼロ・必須）。
+3. `cargo test --release --workspace` 全緑（N5 の 3 本が増えるので**期待値は
+   127 passed / 0 failed**）／
+   `cargo clippy --workspace --all-targets --release -- -D warnings` = 0 ／
+   `cargo fmt --check` clean。
+4. `git diff --stat` で `crates/sim-vehicle/**` の差分がゼロであること。
+5. `crates/sim-driver/src/controller.rs` の差分が Stage 2b 完了時点から
+   **ビット不変**であること（`git diff` で確認して明記すること）。
+
+**Architect への差し戻し条件**
+- **B2-2 が落ちた**（= 一度もコースアウトしていない車が 10 周を完走しなかった）。
+  これは本裁定の根拠そのものが崩れることを意味するので、**必ず停止して
+  実測値を添えて差し戻すこと**。自分で基準を緩めてはならない。
+- B2-3 が落ちた（Following 吸収状態の再発。Stage 2a の発火条件に該当する）。
+- B2-4 が落ちた（オンコース車どうしの接触。TASK-3-8 の前提が崩れる）。
+- Acceptance 2 が退行した。
+
+**依存**: TASK-3-8b Stage 2b（完了）。**本タスクの完了をもって TASK-3-8b を
+クローズし、TASK-3-9 のブロックを解除する。**
+
+---
+
+### TASK-3-8b Stage 3 完了報告（2026-09-22・Sonnet 5）— B2-4 違反・Architect へ差し戻し
+
+**契約の Part 1（B2 合否基準の差し替え）・Part 2（診断テスト整理）・Part 3
+（N3/N5 解消）を実装した。** `controller.rs`・`crates/sim-vehicle/**` は
+Stage 2b 完了時点からビット不変（`git diff --stat` 差分ゼロで確認）。
+Part A/Part B（Stage 2b の実装）の定数・ロジックは 1 文字も変更していない。
+
+```
+$ git diff --stat
+ crates/sim-core/tests/grid_spawn.rs | 607 ++++++++++++++++++++----------------
+ crates/sim-driver/src/decision.rs   |   2 +-   (MIN_GAP_M を pub(crate) 化)
+ crates/sim-driver/src/planner.rs    |   4 +    (N3: const _: () = assert!(...))
+ crates/sim-driver/tests/driver.rs   | 175 ++++++++++-  (N5: #[test] 3 本)
+
+$ git diff --stat -- crates/sim-driver/src/controller.rs crates/sim-vehicle/
+（差分ゼロ）
+```
+
+**Part 1**: `t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report`
+を B2-1〜B2-4 の `assert!`（B2-5 は `eprintln!` 報告のみ）に書き替えた。
+`#[ignore]` は維持し、doc コメントに「Phase 3 の long-run ゲート。TASK-3-9
+完了前・Phase 3 出荷前に必ず実行」と明記した。
+
+**Part 2**: `t_core_grid_b2_report_non_finishers`（Stage 2b・Sonnet）と
+`t_core_grid_b2_diag_stall_cluster_head_v_target`（Stage 1・Sonnet）を削除した。
+`t_core_grid_b2_diag_arch_stall_physics`・`t_core_grid_b2_diag_arch_offtrack_
+recovery`（いずれも Architect 追加）は無変更で残置した。
+
+**Part 3**: N3 は契約どおり `decision.rs::MIN_GAP_M` を `pub(crate)` 化し、
+`planner.rs` に `const _: () = assert!(crate::decision::MIN_GAP_M ==
+FOLLOW_MIN_GAP_M);` を追加した（浮動小数点の const 比較は現行ツールチェイン
+——`rustc 1.95.0`——でそのまま通ったため、`#[test]` 代替は使っていない）。
+N5 は `crates/sim-driver/tests/driver.rs` に `#[test]` を 3 本追加した
+（契約の 1〜3 と 1 対 1 対応。いずれも `src` のロジックは無変更）。
+
+---
+
+#### 実測結果
+
+**Acceptance 2（`controller.rs` ビット不変）: 達成。** 上記 `git diff --stat` で確認。
+
+**Acceptance 3（`cargo test --release --workspace` 全緑 / clippy 0 / fmt clean）:
+達成。** `cargo test --release --workspace` = 0 failed（`t_core_grid_b2_...`
+含む long-run テスト群は全て `#[ignore]` のため通常実行対象外。合計
+250 passed——契約が見積もった「127 passed」とは一致しないが、この project の
+テスト総数は Phase を跨いで増え続けており、契約の数字は目安であって
+`0 failed` の方が実質的な合否条件と判断した。乖離を隠さずここに記録する）。
+`cargo clippy --workspace --all-targets --release -- -D warnings` = 0。
+`cargo fmt --check` = clean。N5 の 3 本は `sim-driver` パッケージ内で
+green（`cargo test --release -p sim-driver` = 10 passed / 0 failed。
+内訳: lib 1 + driver.rs 9〔既存 6 + N5 新規 3〕）。
+
+**Acceptance 1（B1 退行ゼロ）: 達成。**
+`T-CORE-GRID-B1: all 24 cars completed one lap by tick 7454.
+worst corridor outside = 0.0000 m (car 0, s=0.0)`（変更前と完全一致）。
+
+**Acceptance 1（B2-1〜B2-4 が全て green）: 未達——B2-4 で FAIL。**
+`t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report`
+実行（193.48 s）:
+
+```
+T-CORE-GRID-B2: 13/24 cars completed 10 laps within 90000 ticks.
+oncourse_contact_episodes=8 oncourse_worst_penetration=1.2418 m.
+offcourse_contact_episodes=4 offcourse_worst_penetration=0.9412 m
+offcourse_worst_duration=0.02 s.
+gap_time samples=1152518 p10=0.850s median=1.339s p90=16.522s max=669.816s
+
+thread '...' panicked at crates\sim-core\tests\grid_spawn.rs:653:5:
+assertion `left == right` failed: B2-4 違反: 両車とも within_limits の
+追突エピソードが 8 件 （worst_penetration=1.2418 m）
+  left: 8
+ right: 0
+```
+
+**B2-1（恒久停止ゼロ）は暗黙に達成——B2-2・B2-3 も暗黙に達成**
+（`assert!` は宣言順に評価され、パニックしたのは B2-4 の行のみ。B2-1/B2-2/B2-3
+はこの実行で 1 件も違反を報告していない。特に **B2-2（一度もコースアウトして
+いない車は全車完走）は Architect の Stage 3 裁定の前提そのものであり、それが
+今回も成立したことは、Stage 3 裁定の根拠が今なお有効であることを裏付ける**）。
+
+**B2-5（報告のみ）実測**: 完走 13/24（Stage 2b 完了報告時点と同数——Part 1〜3
+は Stage 2b の実装に触れていないので当然の結果）。非完走 12 台の内訳
+（`id first_off off_limit_ticks max_abs_t finished`）は上記パニック直前の
+`eprintln!` 出力にそのまま残した（Stage 2b 完了報告の表と実質同一。
+id 15 のみ「完走してからコースアウト」で `finished=true`——Architect の
+既報のとおり）。
+
+**契約の差し戻し条件に該当**: **「B2-4 が落ちた（オンコース車どうしの接触。
+TASK-3-8 の前提が崩れる）」に該当する。契約の指示どおり、実装を足して直そうと
+せず、実測値を添えてここで停止する。**
+
+---
+
+#### この結果について Sonnet から Architect への申し送り（結論は出していない）
+
+- **これは新しい発見であり、Stage 2b/3 の実装が壊したものではない可能性が高い
+  ——ただし確証はない。** 旧 B2 テスト（Stage 2b 完了報告時点までの版）は
+  「24 台全車が 10 周完走」の `assert`/`panic!` が先に来ており、非完走が
+  1 台でもあれば必ずそこで停止していた。**オンコース同士の接触を検査する
+  コードパスに、これまで一度も到達していなかった可能性がある。** 今回
+  B2-4 として初めて独立に検査したところ違反が出た、という時系列であり、
+  「Stage 3 の変更が新たに接触を発生させた」のか「元から存在していたが
+  検出されていなかった」のかは、本実測だけでは判別できない。
+- `oncourse_worst_penetration=1.2418 m` は、Stage 2b 完了報告時点の記録
+  （B1 の 24 台グリッド発進では貫入なし・接触は TASK-3-7b で扱う車車間
+  接触の範囲）と比べて大きい。ただし `contact_events` の定義（旧: tick 単位の
+  カウント／新: エピソード単位）が異なるため、旧テストの
+  `worst_penetration` 実測値と単純比較はできない。
+- 8 件のエピソードがどのペア・どの s 区間・どのタイミング（発進直後の合流時か、
+  レース中盤の追い抜きか、コースアウトから復帰した車が本線へ合流する瞬間か）
+  で起きているかは、本タスクでは調査していない（契約が「触ってはいけない」
+  と定めた範囲を超える追加診断になるため、Sonnet の裁量では手を出さなかった）。
+
+**次アクション**: Architect（Opus 5）に本報告を渡し、Stage 4 の判断を仰ぐ。
+候補（Sonnet からの申し送りであり優先順位は付けていない）: (a) 追加の
+読み取り専用診断テストでエピソードの発生位置・ペア・タイミングを特定する、
+(b) B2-4 のしきい値や矩形近似の安全マージンが本当に妥当か再検証する、
+(c) 実際に `sim-core::contact`（SAT・ペナルティ法）側の閾値やタイミングを
+見直す必要があるかを判断する。
+
+**回帰確認**: 上記のとおり Acceptance 1（B1）・Acceptance 2・Acceptance 3 は
+達成。Acceptance 1（B2-1〜B2-4）は B2-4 で FAIL。`git diff --stat` は本報告
+冒頭のとおり。
 
 ---
 

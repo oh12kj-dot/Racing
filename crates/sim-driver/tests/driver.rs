@@ -13,7 +13,7 @@ use common::*;
 use sim_driver::*;
 use sim_line::Trajectory;
 use sim_math::Rng;
-use sim_track::TrackCoord;
+use sim_track::{Track, TrackCoord};
 use sim_vehicle::{ControlInput, VehicleState, WheelIndex, WheelState};
 
 // ================================================================= T-DRV-01
@@ -521,4 +521,177 @@ fn t_drv_06_boundary_structure() {
             "{name} exposes a waypoint accessor"
         );
     }
+}
+
+// ========================================================== N5（TASK-3-8b Stage 3）
+// TASK-3-8 監査 Note N5（単体テスト不足）の解消。`src` のロジックは変更しない。
+
+/// N5-1: `target_gap`（`DriverIntent`）が `DriverModel` の能力値で変わることを
+/// 確認する（`decision.rs::Decision::update` が `racecraft`/`risk_tolerance`/
+/// `aggression` から `confident` を作り、目標車間時間を補間している回帰）。
+#[test]
+fn t_drv_n5_1_target_gap_varies_with_driver_model() {
+    let state = DriverState {
+        confidence: 0.6,
+        ticks_since_mistake: u64::MAX / 2,
+        mistake_steer_bias: 0.0,
+        mistake_brake_bias: 0.0,
+    };
+    let perceived = PerceivedSelf {
+        speed: 30.0,
+        ..PerceivedSelf::zeroed()
+    };
+
+    let cautious_model = DriverModel {
+        racecraft: 0.1,
+        risk_tolerance: 0.1,
+        aggression: 0.1,
+        ..DriverModel::balanced()
+    };
+    let confident_model = DriverModel {
+        racecraft: 0.9,
+        risk_tolerance: 0.9,
+        aggression: 0.9,
+        ..DriverModel::balanced()
+    };
+
+    // 同一 `PerceivedGap`（ここでは `None`。`target_gap` は gap の有無に依らず
+    // 常に有効な値を持つ——`Planner` が `Following` のときだけ実際に使う）。
+    let mut d_cautious = Decision::new(Rng::from_seed(1).derive("decision"));
+    let intent_cautious = d_cautious.update(&cautious_model, &state, &perceived, None);
+
+    let mut d_confident = Decision::new(Rng::from_seed(1).derive("decision"));
+    let intent_confident = d_confident.update(&confident_model, &state, &perceived, None);
+
+    assert!(
+        (intent_cautious.target_gap - intent_confident.target_gap).abs() > 0.1,
+        "target_gap should differ between a cautious ({:.3}) and a confident \
+         ({:.3}) DriverModel",
+        intent_cautious.target_gap,
+        intent_confident.target_gap
+    );
+}
+
+/// N5-2: `perception.rs` の前走車探索フィルタの境界外で `gap == None` になることを
+/// 確認する——`SAME_LANE_HALF_WIDTH_M = 2.5 m`（`|Δt| = 2.6 m` は前走車として
+/// 検出されない）と `FOLLOW_SEARCH_MAX_M = 120 m`（`Δs = 130 m` は検出されない）。
+#[test]
+fn t_drv_n5_2_perception_filters_reject_outside_thresholds() {
+    let model = DriverModel {
+        reaction_time: 0.0,
+        spatial_awareness: 1.0,
+        ..DriverModel::balanced()
+    };
+    let track = track();
+    let truth = PerceivedSelf {
+        s: 0.0,
+        t: 0.0,
+        speed: 30.0,
+        ..PerceivedSelf::zeroed()
+    };
+
+    // 横方向: |Δt| = 2.6 m > SAME_LANE_HALF_WIDTH_M (2.5 m)。
+    let mut p_lat = Perception::new(&model, Rng::from_seed(2).derive("perception"));
+    let neighbour_lat = NeighbourTruth {
+        s: 50.0,
+        t: 2.6,
+        speed: 30.0,
+    };
+    let (_, gap_lat) = p_lat.update(&truth, &[neighbour_lat], &track);
+    assert!(
+        gap_lat.is_none(),
+        "|Δt|=2.6m should be outside SAME_LANE_HALF_WIDTH_M and not detected as a leader"
+    );
+
+    // 縦方向: Δs = 130 m > FOLLOW_SEARCH_MAX_M (120 m)。
+    let mut p_far = Perception::new(&model, Rng::from_seed(2).derive("perception"));
+    let neighbour_far = NeighbourTruth {
+        s: 130.0,
+        t: 0.0,
+        speed: 30.0,
+    };
+    let (_, gap_far) = p_far.update(&truth, &[neighbour_far], &track);
+    assert!(
+        gap_far.is_none(),
+        "Δs=130m should be outside FOLLOW_SEARCH_MAX_M and not detected as a leader"
+    );
+}
+
+/// N5-3: `neighbours: &[]` を渡した場合と、後方にのみ車がいる `neighbours` を
+/// 渡した場合で、`Plan` が完全に一致することを確認する（`Track::signed_delta_s`
+/// の符号フィルタ `d > 0.0` が後方車を除外することの回帰）。
+#[test]
+fn t_drv_n5_3_freeair_plan_is_bit_identical_with_or_without_rearward_car() {
+    let track = track();
+    let params = params();
+    let line = Line::build(&track, &params);
+    let model = DriverModel::balanced();
+
+    fn run(track: &Track, line: &Line, model: &DriverModel, neighbours: &[NeighbourTruth]) -> Plan {
+        let mut perception = Perception::new(model, Rng::from_seed(3).derive("perception"));
+        let mut decision = Decision::new(Rng::from_seed(3).derive("decision"));
+        let mut planner = Planner::new();
+
+        let truth = PerceivedSelf {
+            s: 100.0,
+            t: 0.0,
+            speed: 30.0,
+            ..PerceivedSelf::zeroed()
+        };
+        let (perceived, gap) = perception.update(&truth, neighbours, track);
+        let state = DriverState {
+            confidence: 0.6,
+            ticks_since_mistake: u64::MAX / 2,
+            mistake_steer_bias: 0.0,
+            mistake_brake_bias: 0.0,
+        };
+        let intent = decision.update(model, &state, &perceived, gap);
+        assert_eq!(
+            intent.mode,
+            DriverMode::FreeAir,
+            "a rearward-only neighbour must not trigger Following"
+        );
+        planner.update(
+            &intent,
+            &perceived,
+            &line.trajectory,
+            &line.corridor,
+            &line.speed,
+            track,
+            &line.envelope,
+            model,
+            0.7,
+            gap,
+        )
+    }
+
+    let plan_alone = run(&track, &line, &model, &[]);
+    // s=50 は自車（s=100）より後方 -> `signed_delta_s(100, 50) < 0` で除外されるはず。
+    let rearward = [NeighbourTruth {
+        s: 50.0,
+        t: 0.0,
+        speed: 30.0,
+    }];
+    let plan_with_rear = run(&track, &line, &model, &rearward);
+
+    assert_eq!(
+        plan_alone.t_target.to_bits(),
+        plan_with_rear.t_target.to_bits(),
+        "t_target differs with a rearward-only car present"
+    );
+    assert_eq!(
+        plan_alone.v_target.to_bits(),
+        plan_with_rear.v_target.to_bits(),
+        "v_target differs with a rearward-only car present"
+    );
+    assert_eq!(
+        plan_alone.lookahead_m.to_bits(),
+        plan_with_rear.lookahead_m.to_bits(),
+        "lookahead_m differs with a rearward-only car present"
+    );
+    assert_eq!(
+        plan_alone.aim_s.to_bits(),
+        plan_with_rear.aim_s.to_bits(),
+        "aim_s differs with a rearward-only car present"
+    );
 }
