@@ -46,7 +46,7 @@ fn world_with_line() -> World {
 /// しない（旧理由文の「s≈71 で割り s≈126 でコースアウト」は TASK-2-4 Phase 2 で解消済みの
 /// 別事象であり陳腐化していた）。初期条件をライン上へ固定するのは
 /// **T3 の失敗をこの straight-lane-change の失敗から切り離す**ためで、後者の回帰は
-/// `#[ignore]` の [`t_core_ai_10_offline_spawn`] が記録する（K-1・Phase 3 スコープ・
+/// [`t_core_ai_10_offline_spawn`]（TASK-4-4 で解消・常設）が記録する（K-1・Phase 3 スコープ・
 /// `TODO.md`「## TASK-3-1」「## TASK-3-2」）。運動学プラントの
 /// `Plant::spawn` も `t0 = line.trajectory.t_at(s0)` としている。
 fn line_t(world: &World, s: f64) -> f64 {
@@ -445,7 +445,7 @@ fn corridor_containment_check(spawn_t: Option<f64>, until_s: f64) {
 /// 「## TASK-2-7」Acceptance 6。TASK-2-7 は新規テストを追加せず、既存のこの 3 本
 /// ——本テスト・`t_core_ai_10_full`・`t_core_ai_10_offline_spawn`——を後継と位置づける）。
 /// T1 の 95% 幅ラインと T2 を含む Phase 2 の回帰網。T3 以降は `t_core_ai_10_full`、
-/// `t = 0` spawn は `t_core_ai_10_offline_spawn`（`#[ignore]`・K-1 残存・Phase 3 スコープ）へ。
+/// `t = 0` spawn は `t_core_ai_10_offline_spawn`（TASK-4-4 で解消・常設）へ。
 #[test]
 fn t_core_ai_10_corridor_containment_validated_section() {
     corridor_containment_check(None, S_VALIDATED_M);
@@ -460,18 +460,11 @@ fn t_core_ai_10_full() {
 }
 
 /// T-CORE-AI-10-OFFLINE — 実グリッド位置（`t = 0` = センターライン）から spawn したときの
-/// コリドー封じ込め。**未解消（K-1・Phase 3 スコープ）**——`line_t` のコメント参照。
+/// コリドー封じ込め。**TASK-4-4（オフセット経路の spawn 取り込み・`e0 ≈ -4.6`）で解消し
+/// `#[ignore]` を解除した（K-1-R・TASK-4-4 P3）。** 経緯は `line_t` のコメント参照。
 /// 単独走行テストの spawn をライン上へ固定してこの失敗を T3/K-7 の失敗から切り離している
 /// ため、その回帰情報をここで保持する。
 #[test]
-#[ignore = "K-1（Phase 3 スコープ）: TASK-3-1（2026-09-19）の再測定では s=218.2 で \
-            limit_bounds(±8.500) を 0.051 m 超過するがコースアウトはしない（旧理由文の \
-            「s≈71 で割り s≈126 でコースアウト」は TASK-2-4 Phase 2 で解消済みの別事象であり \
-            陳腐化していた）。推定機構は planner.rs の t_target に横加速度予算によるレート \
-            制限が無いこと（TODO.md「## TASK-3-1」H-3-1-a）。単独走行テストの spawn を \
-            ライン上へ固定してこの失敗を T3/K-7 の失敗から切り離しているため、その回帰を \
-            本テストで記録する。TASK-3-2（Planner への横方向合流の実装）で解消し、 \
-            この ignore を外す。"]
 fn t_core_ai_10_offline_spawn() {
     corridor_containment_check(Some(0.0), S_VALIDATED_M);
 }
@@ -8145,22 +8138,11 @@ fn t_core_ai_diag_task4_4_p0_l_trans_report() {
 /// **事前宣言した PASS 条件（結果を見てから変えない）**: 全セルで
 /// `spun`（`max|β| > SPIN_BETA_RAD`）が 0 件・`limit_bounds` 逸脱が 0.000 m。
 ///
-/// **P2 不成立（2026-09-24・Architect へ返却済み）**: `e0 ∈ {-4.0, -3.5, -3.0}`
-/// の 3 セルが FAIL（`max|β| = 1.5708 rad`＝完全スピン・`worst_out` 87〜195 m）。
-/// 診断の結果、原因は基準線の曲率ではない（該当区間 `κ_traj ≈ 0.006〜0.008` で
-/// 穏やかな区間）。トレースでは、遷移完了直前に aim 点の先読みで一時的な
-/// オーバーシュート（`t` が `t_target` を約 1 m 超過）が生じ、それを打ち消す
-/// ステア（負側）が rebound し、遷移完了直後（`offset: Some→None` の直後）に
-/// 残留ヨーレート/横速度を安定化ループが減衰しきれず、ステアが単調に発散する
-/// （`steer` が±0.5を超えて成長し続ける）——定常状態の追従誤差を仮定した
-/// 既存のゲイン（`K_HEADING`/`K_YAW_DAMP`/`loop_gain_scale`）が、quintic 遷移の
-/// **過渡応答**に対しては damping 不足である可能性が高い。`FRAC_LAT`/
-/// `HEADING_ADD_MAX_RAD` 等の定数調整は契約で禁止されており、Sonnet はここで
-/// 停止して Architect へ返す（`TODO.md`「TASK-4-4 P2 不成立の報告」参照）。
+/// **経緯**: Sonnet 実装（commit `f7c8757`）では `e0 ∈ {-4.0, -3.5, -3.0}` の 3 セルが
+/// 完全スピンで不成立だった。Architect 裁定（`TODO.md`「TASK-4-4 P2 Architect 裁定」・
+/// 2026-09-24）で `planner.rs` の遷移長に拘束 (iii)（予見追従・`N_PREVIEW`）を追加し、
+/// 全 14 セル PASS。本テストの範囲・判定は一切変えていない。
 #[test]
-#[ignore = "TASK-4-4 P2 不成立（3 セル FAIL）。Architect へ返却済み・`TODO.md`\
-            「TASK-4-4 P2 不成立の報告」参照。結果を見て閾値を変えていないので \
-            そのまま保持する。"]
 fn t_core_task4_4_p2_offset_path_band_map_zero_spin_zero_deviation() {
     let line_world = world_with_line();
     let trajectory = line_world.racing_line().unwrap().trajectory();

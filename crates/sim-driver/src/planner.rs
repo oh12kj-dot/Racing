@@ -123,6 +123,15 @@ const F2_MAX: f64 = 5.773_502_691_896_258;
 const E_CAPTURE_MIN_M: f64 = 2.5;
 /// オフセット経路の横加速度予算利用率（`A_LAT_SAFETY` と同じ系譜の意図的な余裕）。
 const A_LAT_PATH_UTIL: f64 = 0.95;
+/// 遷移長下限（拘束 (iii)・予見追従）: `L >= N_PREVIEW · d_p(v_pk)`、
+/// `d_p(v) = LOOKAHEAD_BASE_M + (LOOKAHEAD_TIME_S + reaction_time)·v`
+/// （Pure Pursuit の先読み距離 + 予見遅延中の走行距離＝ドライバーの実効予見距離）。
+/// S 字の各半分（`L/2`）を実効予見距離の 1.25 倍以上にする。TASK-4-4 P2 Architect 裁定
+/// （2026-09-24）: 拘束 (i)(ii) だけでは `L ∝ |A|` となり小振幅ほど S 字が鋭くなる
+/// （ピーク曲率 ∝ 1/|A|）。実測の破綻境界は `N ≈ 2.2`。2.5 は既定ドライバー
+/// （`reaction_time = 0.25`）の静止発進で `L` がグリッドの 78 m 予算に収まる最大の
+/// 切りのよい値（TASK-3-1b 裁定 §5 の幾何から決まり、P2 の結果から決めていない）。
+const N_PREVIEW: f64 = 2.5;
 
 /// オフセット経路（基準線からの横オフセット `Δt(s)`）。`start_offset` から `target` へ
 /// quintic ease（C2 連続）で遷移する。`TASK-4-4` A-1。
@@ -195,13 +204,16 @@ pub struct PlanOffset {
 }
 
 /// 遷移長 `l_trans`（TASK-4-4 A-2）。`a = target - start_offset`。決定論的に固定 3 回反復。
-fn compute_l_trans(a: f64, v0: f64, envelope: &PerformanceEnvelope) -> f64 {
+/// 拘束 (iii)（予見追従・`N_PREVIEW`）は TASK-4-4 P2 Architect 裁定で追加。
+fn compute_l_trans(a: f64, v0: f64, reaction_time: f64, envelope: &PerformanceEnvelope) -> f64 {
     let a_abs = a.abs();
     let mut l = (F1_MAX * a_abs / HEADING_ADD_MAX_RAD.tan()).max(L_TRANS_MIN_M);
     for _ in 0..3 {
         let v_pk = (v0 * v0 + 2.0 * A_LONG_BOUND_MPS2 * l).sqrt();
         let a_av = envelope.max_lat_accel(v_pk, 0.0, 1.0, 1.0);
         l = l.max((F2_MAX * a_abs * v_pk * v_pk / (FRAC_LAT * a_av)).sqrt());
+        let d_preview = LOOKAHEAD_BASE_M + (LOOKAHEAD_TIME_S + reaction_time) * v_pk;
+        l = l.max(N_PREVIEW * d_preview);
     }
     l
 }
@@ -212,13 +224,14 @@ fn start_offset_path(
     start_offset: f64,
     target: f64,
     v0: f64,
+    reaction_time: f64,
     envelope: &PerformanceEnvelope,
 ) -> OffsetPath {
     OffsetPath {
         start_s: s,
         start_offset,
         target,
-        l_trans: compute_l_trans(target - start_offset, v0, envelope),
+        l_trans: compute_l_trans(target - start_offset, v0, reaction_time, envelope),
     }
 }
 
@@ -281,6 +294,7 @@ impl Planner {
                     e0,
                     target_offset,
                     perceived.speed.max(0.0),
+                    model.reaction_time,
                     envelope,
                 ))
             } else if target_offset != 0.0 {
@@ -289,6 +303,7 @@ impl Planner {
                     0.0,
                     target_offset,
                     perceived.speed.max(0.0),
+                    model.reaction_time,
                     envelope,
                 ))
             } else {
@@ -305,6 +320,7 @@ impl Planner {
                             p.target,
                             target_offset,
                             perceived.speed.max(0.0),
+                            model.reaction_time,
                             envelope,
                         ));
                     }
@@ -320,6 +336,7 @@ impl Planner {
                             0.0,
                             target_offset,
                             perceived.speed.max(0.0),
+                            model.reaction_time,
                             envelope,
                         ));
                     }

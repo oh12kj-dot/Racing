@@ -583,3 +583,41 @@ src 変更（`world.rs`/`controller.rs`/`driver.rs`/`lib.rs`/`planner.rs`）を
 **次アクション**: TASK-4-4 はここで停止する。P3〜P6 は P2 の裁定を待つ
 （P2 の根因が横方向スタック全体に影響しうるため、P3 の `t_core_ai_10_offline_spawn`
 ——`e0≈-4.6`、FAIL 帯 [-4.0,-3.0] に近い——も同じ根因で PASS しない可能性が高い）。
+
+### §10.1 — Architect 裁定による是正（Opus・2026-09-24）
+
+**判定: P2 診断は部分的に確認・部分的に修正**（詳細は `TODO.md`
+「TASK-4-4 P2 Architect 裁定」）。`t` の約 1 m オーバーシュートは実在するが、
+**`offset: Some→None` の切替は原因ではない**——`Some` を維持したままでも同じ
+3 セルが同じビットで FAIL することを確認した。真因は「遷移が急すぎて
+ドライバーが追従できない」こと: `HEADING_ADD_MAX_RAD` 制約が支配的なとき
+`L` はオフセット振幅に比例するため、**振幅が小さいほど S 字が鋭くなる**
+（ピーク曲率 `∝ 1/L`）。25〜30 m/s・フルスロットルでは、ドライバーの
+`reaction_time`（0.2 s）+ 先読みが、S 字の終端で約 0.29 m・ヘディング
+-0.10 rad の追従遅れを生み、その是正で後輪が滑り、逆操舵が過剰反応して
+スピンする。振幅に対して非単調ではなく **`L` に対して単調**（`L<=50m` で
+FAIL・`L>=56m` で PASS）。
+
+**是正**: `planner.rs`（この設計文書に優先する `TODO.md`「## TASK-4-4」
+契約のとおり）に拘束 (iii)（予見追従）を追加した:
+`L >= N_PREVIEW * (LOOKAHEAD_BASE_M + (LOOKAHEAD_TIME_S + reaction_time) * v_pk)`、
+`N_PREVIEW = 2.5`（P2 の結果からではなく、既定ドライバーの静止発進で `L` が
+78 m のグリッド予算に収まる最大の切りのよい値として選定。破綻境界の実測は
+`N≈2.2`）。`compute_l_trans` の不動点反復へ 3 本目の下限として追加しただけで、
+拘束 (i)(ii) 自体・`None` 分岐・Controller は無変更。`L(5.5) = 68.23 m` は不変。
+
+**結果**: P1（オンライン不活性）・P2（14/14 セル PASS）・P3
+（`t_core_ai_10_offline_spawn`・閾値/判定式は無変更のまま PASS）すべて確認
+（`crates/sim-core/tests/world_ai.rs` の該当テストで実測・`#[ignore]` 解除）。
+`cargo test --release`（workspace 全体）全緑・clippy 0・fmt clean。
+
+**追加所見（Phase 4 の前提条件・本タスクでは対処しない）**: `N_PREVIEW=2.5`
+の 0.25 m 刻み・複数シードでの追加掃引で、`clean_reference_driver` より遅い
+ドライバー（`reaction_time` 0.25/0.40 s）は `|e0| 1.25〜2.5 m` でスピンする
+ことが分かった——ただしこれは**既存のオフライン（非オフセット）経路上**の
+既知の性質であり、P2 の対象範囲（`clean_reference_driver`・オフセット経路）
+の外。TASK-4-5（K-1-G）はこれを考慮する必要がある（`E_CAPTURE_MIN_M` を
+下げる、等の対応が候補）。
+
+**次**: TASK-4-4 は完了（P0〜P3 PASS）。P4〜P6 を Sonnet が実行する。
+Opus の追加監査は P4/P5 が不成立の場合のみ必要。
