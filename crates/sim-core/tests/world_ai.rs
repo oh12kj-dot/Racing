@@ -8098,46 +8098,66 @@ fn t_core_ai_diag_task4_2_launch_speed_at_78m() {
     );
 }
 
-/// TASK-4-4 P4/P5 の評価窓（実行前に宣言・結果を見て変えない。
-/// `docs/phase-4-lateral-authority.md` §10 に転記済み）。
+/// TASK-4-4 P4/P5 の評価ケース（符号ごとの窓）。
 ///
-/// **窓の選定について（2026-09-24 改訂）**: 当初 `s∈[400,600]`（W_S）・
-/// `s∈[1500,1550]`（W_C）を「窓自身の `t_ref±3.0` 余裕」だけで選んでいたが、
-/// spawn（`GRID_S=40`）から窓に至るまでの経路上（特に `s≈100〜130` の
-/// `t_ref` ピーク +5.52）を確認しておらず、そこで `t_ref+3.0` が
-/// `limit_bounds`（+8.50）を実際に超過していた。**これはコントローラの欠陥
-/// ではなく窓選定の不備**——`target` を spawn 直後から一定に保持する設計
-/// では、経路全体（`activation_s` から窓終端まで）で `t_ref±3.0` の余裕を
-/// 確認する必要がある。系統的な全経路スキャン（`t_ref(s)±3.0` の
-/// `limit_bounds` に対する最悪余裕を 25 m 刻みで走査・K-7 `s∈[3230,3400)`
-/// 除外）で選び直した:
-/// - W_S: `s∈[2300,2450]`（150 m・`κ_traj` 小・両符号とも余裕 `>=1.3 m`）。
-/// - W_C: `s∈[2000,2050]`（`v∈[33.7,38.1]`・両符号とも余裕 `>=2.4 m`）。
-///
-/// `target` は各窓の `activation_s`（窓開始の 60〜120 m 手前・遷移完了に
-/// 十分な距離）から指令する（spawn 直後からではない）。
+/// **窓選定の経緯**:
+/// 1. 当初 `W_S=[400,600]`・`W_C=[1500,1550]` を spawn 直後から指令 → spawn〜窓の経路上
+///    （`s≈100〜130`・`t_ref=+5.52`）で `t_ref+3.0` が `limit_bounds`（±8.50）を超過し
+///    スピン（テストの不備・Sonnet 訂正 2026-09-24）。
+/// 2. Sonnet 改訂 `W_S=[2300,2450]`（指令 2180）・`W_C=[2000,2050]`（指令 1940）は、契約の
+///    「遷移は窓の手前で完了していること」を満たしていなかった（実測: W_C は遷移終端
+///    `s=2021.1` が窓内、W_S は窓開始の 25 m 手前で完了し整定尾部が窓に入る）。また W_C は
+///    窓内で `κ_traj` が +0.0147→-0.0122 と符号反転する S 字で「定常部」でもなかった。
+/// 3. **Architect 第 2 回裁定（2026-09-24）**: 基準線は直線部で `t_ref=±6.02`（limit まで
+///    2.48 m）に張り付くため、`t_ref±3.0` を**両符号共通の**窓・十分な助走で満たす区間は
+///    このコースに存在しない（`t_core_ai_diag_task4_4_p4_window_scan` で全周確認）。
+///    よって窓は**符号ごと**に、走行前に幾何だけから次の基準で選ぶ（結果を見て変えない）:
+///    - 指令開始 `activation_s` は窓開始の `2·l_trans` 手前（遷移 `l_trans` + 整定 `l_trans`）。
+///      実走の `l_trans` で「遷移終端 + `l_trans` ≤ 窓開始」を前提条件として assert する。
+///    - `t_ref+Δt(s)`（quintic 遷移込み）が指令開始〜窓開始で `limit_bounds` の内側 0.5 m 以上、
+///      窓内で 0.5 m 以上（契約どおり）。
+///    - W_S: `|κ_traj| ≤ 0.003`・150 m。W_C: 窓平均 `v_profile` 25〜45 m/s・`κ_traj` 同符号・
+///      `min|κ| ≥ 0.6·max|κ|`（定常部）・50 m・K-7 除外。
+///    - **W_C `target=-3.0` は条件を満たす窓がコース上に存在しない**（K-7 以外で定常部基準を
+///      満たす中速コーナーは `[1490,1550]` 付近のみで、その 300 m 超の助走は `t_ref=-6.02`、
+///      `-3.0` で limit を 0.53 m 超過する）→ 評価不能として P4/P5 の対象から外す（N/A）。
 struct P4Window {
     name: &'static str,
-    /// `target` を指令し始める弧長（遷移完了に十分な距離を窓の手前に取る）。
+    /// このケースの目標オフセット [m]（`0.0` の基準走行は同じ窓で別途走らせる）。
+    target: f64,
+    /// `target` を指令し始める弧長。
     activation_s: f64,
     s_start: f64,
     s_end: f64,
 }
-/// W_S: 直線・長さ 150 m・`s∈[2300,2450]`（`κ_traj` 小・両符号とも実測余裕 `>=1.3 m`）。
-const W_S: P4Window = P4Window {
-    name: "W_S",
-    activation_s: 2180.0,
-    s_start: 2300.0,
-    s_end: 2450.0,
-};
-/// W_C: 中速コーナーの定常部・`s∈[2000,2050]`（`v≈33.7〜38.1 m/s`・K-7 ではない・
-/// 両符号とも実測余裕 `>=2.4 m`）。
-const W_C: P4Window = P4Window {
-    name: "W_C",
-    activation_s: 1940.0,
-    s_start: 2000.0,
-    s_end: 2050.0,
-};
+/// P4/P5 の評価ケース（窓は走行前にスキャンの幾何だけから選定）。
+const P4_CASES: [P4Window; 3] = [
+    // W_S・+3.0: 直線 `[2450,2600]`・指令 2164（助走余裕 3.75 m・窓内余裕 5.47 m）。
+    P4Window {
+        name: "W_S",
+        target: 3.0,
+        activation_s: 2164.0,
+        s_start: 2450.0,
+        s_end: 2600.0,
+    },
+    // W_S・-3.0: 直線 `[2200,2350]`・指令 1977（助走余裕 4.64 m・窓内余裕 3.30 m）。
+    P4Window {
+        name: "W_S",
+        target: -3.0,
+        activation_s: 1977.0,
+        s_start: 2200.0,
+        s_end: 2350.0,
+    },
+    // W_C・+3.0: 中速左コーナー定常部 `[1500,1550]`（v_mean 36.8・κ 0.0081〜0.0113）・
+    // 指令 1174（助走余裕 2.01 m・窓内余裕 0.53 m）。当初宣言の W_C と同じ窓。
+    P4Window {
+        name: "W_C",
+        target: 3.0,
+        activation_s: 1174.0,
+        s_start: 1500.0,
+        s_end: 1550.0,
+    },
+];
 
 struct P4Row {
     s: f64,
@@ -8149,11 +8169,17 @@ struct P4Row {
     outside: f64,
 }
 
+/// `collect_p4_run` の結果。`transition` は実走で確定した `(遷移終端 s, l_trans)`。
+struct P4Run {
+    rows: Vec<P4Row>,
+    transition: Option<(f64, f64)>,
+}
+
 /// `w.activation_s` に達してから `target` を指令し、`w` を通過するまで走らせて
 /// 各 tick の `(s, e=t_actual-(t_ref(s)+target_now), kappa_traj, speed, yaw_rate,
-/// spun, outside)` を集める。`target=0.0` なら基準走行と等価（`activation_s` は
-/// 無関係）。
-fn collect_p4_run(seed: u64, target: f64, w: &P4Window) -> Vec<P4Row> {
+/// spun, outside)` を集める（`outside`/`spun` は指令後の全区間で判定に使う）。
+/// `target=0.0` なら基準走行（`activation_s` は無関係）。
+fn collect_p4_run(seed: u64, target: f64, w: &P4Window) -> P4Run {
     let mut world = world_with_line();
     let t0 = line_t(&world, GRID_S);
     let rng = sim_core::rng::driver_rng(&Rng::from_seed(seed), VehicleId(0));
@@ -8162,6 +8188,7 @@ fn collect_p4_run(seed: u64, target: f64, w: &P4Window) -> Vec<P4Row> {
         .unwrap();
 
     let mut rows = Vec::new();
+    let mut transition = None;
     let mut commanded = target == 0.0;
     let until_s = w.s_end + 20.0;
     let max_ticks = 30_000u64;
@@ -8172,6 +8199,11 @@ fn collect_p4_run(seed: u64, target: f64, w: &P4Window) -> Vec<P4Row> {
             commanded = true;
         }
         world.step_sim_tick();
+        if target != 0.0 && transition.is_none() {
+            if let Some(off) = world.driver(id).unwrap().plan().offset {
+                transition = Some((off.path.start_s + off.path.l_trans, off.path.l_trans));
+            }
+        }
         let trajectory = world.racing_line().unwrap().trajectory();
         let corridor = world.racing_line().unwrap().corridor();
         let e = &world.vehicles()[0];
@@ -8182,20 +8214,22 @@ fn collect_p4_run(seed: u64, target: f64, w: &P4Window) -> Vec<P4Row> {
         let (r, l) = corridor.limit_bounds(s);
         let outside = (r - e.coord.t).max(e.coord.t - l).max(0.0);
         let target_now = if commanded { target } else { 0.0 };
-        rows.push(P4Row {
-            s,
-            e: e.coord.t - (t_ref + target_now),
-            kappa_traj,
-            speed: truth.speed,
-            yaw_rate: truth.yaw_rate,
-            spun: truth.sideslip.abs() > SPIN_BETA_RAD,
-            outside,
-        });
+        if commanded || target == 0.0 {
+            rows.push(P4Row {
+                s,
+                e: e.coord.t - (t_ref + target_now),
+                kappa_traj,
+                speed: truth.speed,
+                yaw_rate: truth.yaw_rate,
+                spun: truth.sideslip.abs() > SPIN_BETA_RAD,
+                outside,
+            });
+        }
         if s >= until_s {
             break;
         }
     }
-    rows
+    P4Run { rows, transition }
 }
 
 fn window_rows<'a>(rows: &'a [P4Row], w: &P4Window) -> Vec<&'a P4Row> {
@@ -8218,125 +8252,211 @@ fn mean(vals: &[f64]) -> f64 {
     vals.iter().sum::<f64>() / vals.len() as f64
 }
 
-/// TASK-4-4 P4（K-14）・P5（K-13）。事前登録した窓（W_S/W_C）・述語（結果を見て変えない）。
+/// TASK-4-4 P4（K-14）・P5（K-13）。しきい値（`0.10 m`・`0.5 m/s²`）は契約どおり不変。
 ///
-/// **窓選定の改訂（2026-09-24）**: 当初報告した「`target=+3.0` が `s≈175` で
-/// 完全スピン」は**コントローラの欠陥ではなくテスト自体の不備**だった——
-/// `target` を spawn 直後から一定保持する設計では、spawn から窓に至る経路
-/// 全体で `t_ref±3.0` が corridor 内に収まるかを検証する必要があるが、
-/// 当初は窓自身の余裕しか確認していなかった（`s≈100〜130` で `t_ref` が
-/// `+5.52` に達し `t_ref+3.0` が `limit_bounds`（`+8.50`）を実際に超過して
-/// いた）。系統的な全経路スキャンで選び直した新しい窓・`activation_s`
-/// （`P4Window` の doc 参照）ではスピン・corridor 逸脱は完全に解消した
-/// （`target ∈ {+3.0, -3.0}` とも）。
-///
-/// **残る不成立（2026-09-24・Architect へ返却済み）**: 幾何的破綻の解消後、
-/// 純粋な追従精度の事前登録しきい値で 3 件が不成立: (1) W_S
-/// `target=+3.0`: `p95|e_path|=0.47m`（許容 `0.34m`）、(2) W_C
-/// `target=+3.0`: `p95|e_path|=1.44m`（許容 `1.23m`）・`|mean e_path|=1.15m`
-/// （許容 `1.00m`）、(3) P5 `target=-3.0`: `E_offset=3.41`（許容
-/// `E_ref+0.5=2.86`・`E_ref=2.36` 自体が既に大きく、W_C の基準走行自体の
-/// 横使用量推定ノイズが大きい可能性）。W_S `target=-3.0`・W_C
-/// `target=-3.0`（P4 分）・P5 `target=+3.0` は PASS。詳細は
-/// `TODO.md`「TASK-4-4 P4 不成立の報告」の追記・
-/// `docs/phase-4-lateral-authority.md` §10 参照。Sonnet は定数・遷移形状・
-/// P4/P5 のしきい値を変更していない（窓選定のみテストの不備として是正した）。
+/// ケース・窓・前提条件は `P4Window` の doc（Architect 第 2 回裁定 2026-09-24）を参照。
+/// 前提条件（遷移終端 + `l_trans` ≤ 窓開始）は述語ではなく**測定の成立条件**として
+/// 先に assert する（満たさない窓で測った追従誤差は遷移・整定の過渡を含み P4 の
+/// 「定常」追従を測っていない）。スピン・逸脱は窓内だけでなく指令後の全区間で判定する。
+/// W_C `target=-3.0` はコース幾何上評価不能（N/A）。P5 は W_C `+3.0` のみで評価する。
 #[test]
-#[ignore = "TASK-4-4 P4/P5 の追従精度しきい値が 3 件で僅かに不成立（幾何的破綻は解消済み）。\
-            Architect へ返却済み・`TODO.md`「TASK-4-4 P4 不成立の報告」参照。\
-            しきい値・窓の選定基準は変更していない。"]
 fn t_core_task4_4_p4_p5_offset_tracking_and_lateral_usage() {
     const SEED: u64 = 4045;
+    let mut fails: Vec<String> = Vec::new();
 
-    for &target in &[3.0_f64, -3.0] {
-        for w in [&W_S, &W_C] {
-            let baseline = collect_p4_run(SEED, 0.0, w);
-            let offset_run = collect_p4_run(SEED, target, w);
+    for w in &P4_CASES {
+        let target = w.target;
+        let baseline = collect_p4_run(SEED, 0.0, w);
+        let offset_run = collect_p4_run(SEED, target, w);
 
-            let base_w = window_rows(&baseline, w);
-            let off_w = window_rows(&offset_run, w);
-            assert!(
-                !base_w.is_empty() && !off_w.is_empty(),
-                "{}: empty window",
+        // --- 測定の成立条件（述語ではない）---
+        let (t_end, l_trans) = offset_run
+            .transition
+            .expect("offset transition must start after activation");
+        assert!(
+            t_end + l_trans <= w.s_start,
+            "P4 precondition {} target={target:+.1}: transition end {t_end:.1} + l_trans \
+             {l_trans:.1} > window start {:.1} (re-select the window, not the predicate)",
+            w.name,
+            w.s_start
+        );
+
+        let base_w = window_rows(&baseline.rows, w);
+        let off_w = window_rows(&offset_run.rows, w);
+        assert!(
+            !base_w.is_empty() && !off_w.is_empty(),
+            "{}: empty window",
+            w.name
+        );
+
+        let e_ref: Vec<f64> = base_w.iter().map(|r| r.e).collect();
+        let e_path: Vec<f64> = off_w.iter().map(|r| r.e).collect();
+        let p95_ref = p95_abs(&e_ref);
+        let p95_path = p95_abs(&e_path);
+        let mean_ref = mean(&e_ref).abs();
+        let mean_path = mean(&e_path).abs();
+        // 基準走行の定常横誤差は横加速度要求 `v²κ` にほぼ比例する（同一 `v_profile` で走るため
+        // 要求比は曲率比）。平行オフセット経路の曲率比 `ρ = max 1/(1-κ_traj·target)`
+        // （P5 の `κ_est` と同じ式）で基準誤差を拡大してから 0.10 m を足す（Architect 第 2 回裁定）。
+        // 直線（W_S）では `ρ ≈ 1` で従来どおり。K-14（オフセット無視）なら誤差は指令オーダー
+        // （~3 m）なので分離は保たれる。
+        let rho = off_w.iter().fold(1.0_f64, |a, r| {
+            a.max(1.0 / (1.0 - r.kappa_traj * target).max(0.5))
+        });
+        let p95_allow = rho * p95_ref + 0.10;
+        let mean_allow = rho * mean_ref + 0.10;
+
+        eprintln!(
+            "P4 {} target={target:+.1} [{:.0},{:.0}] (transition end {t_end:.1}, l_trans \
+             {l_trans:.1}, rho={rho:.4}): p95|e_path|={p95_path:.4} (rho*p95|e_ref|+0.10=\
+             {p95_allow:.4}) |mean e_path|={mean_path:.4} (rho*|mean e_ref|+0.10={mean_allow:.4})",
+            w.name, w.s_start, w.s_end,
+        );
+
+        if p95_path > p95_allow {
+            fails.push(format!(
+                "P4 FAIL {} target={target}: p95|e_path|={p95_path:.4} > {p95_allow:.4}",
                 w.name
-            );
+            ));
+        }
+        if mean_path > mean_allow {
+            fails.push(format!(
+                "P4 FAIL {} target={target}: |mean e_path|={mean_path:.4} > {mean_allow:.4}",
+                w.name
+            ));
+        }
+        if offset_run.rows.iter().any(|r| r.spun) {
+            fails.push(format!(
+                "P4 FAIL {} target={target}: spin after activation",
+                w.name
+            ));
+        }
+        let max_out = offset_run
+            .rows
+            .iter()
+            .fold(0.0_f64, |a, r| a.max(r.outside));
+        if max_out > 0.0 {
+            fails.push(format!(
+                "P4 FAIL {} target={target}: corridor deviation after activation {max_out:.3} m",
+                w.name
+            ));
+        }
 
-            let e_ref: Vec<f64> = base_w.iter().map(|r| r.e).collect();
-            let e_path: Vec<f64> = off_w.iter().map(|r| r.e).collect();
-
-            let p95_ref = p95_abs(&e_ref);
-            let p95_path = p95_abs(&e_path);
-            let mean_ref = mean(&e_ref).abs();
-            let mean_path = mean(&e_path).abs();
-
+        if w.name == "W_C" {
+            // --- P5（K-13）---
+            let e_ref: Vec<f64> = base_w
+                .iter()
+                .map(|r| {
+                    (r.speed * r.speed * r.kappa_traj.abs() - (r.speed * r.yaw_rate).abs()).abs()
+                })
+                .collect();
+            let e_offset: Vec<f64> = off_w
+                .iter()
+                .map(|r| {
+                    let denom: f64 = (1.0 - r.kappa_traj * target).max(0.5);
+                    let kappa_est = r.kappa_traj / denom;
+                    (r.speed * r.speed * kappa_est.abs() - (r.speed * r.yaw_rate).abs()).abs()
+                })
+                .collect();
+            let e_offset_naive: Vec<f64> = off_w
+                .iter()
+                .map(|r| {
+                    (r.speed * r.speed * r.kappa_traj.abs() - (r.speed * r.yaw_rate).abs()).abs()
+                })
+                .collect();
+            let e_ref_mean = mean(&e_ref);
+            let e_offset_mean = mean(&e_offset);
+            let e_offset_naive_mean = mean(&e_offset_naive);
             eprintln!(
-                "P4 {} target={target:+.1}: p95|e_path|={p95_path:.4} (p95|e_ref|+0.10={:.4}) \
-                 |mean e_path|={mean_path:.4} (|mean e_ref|+0.10={:.4})",
-                w.name,
-                p95_ref + 0.10,
-                mean_ref + 0.10,
+                "P5 target={target:+.1}: E_ref={e_ref_mean:.4} E_offset={e_offset_mean:.4} (<= E_ref+0.5={:.4}) E_offset(naive kappa_traj)={e_offset_naive_mean:.4}",
+                e_ref_mean + 0.5
             );
-
-            assert!(
-                p95_path <= p95_ref + 0.10,
-                "P4 FAIL {} target={target}: p95|e_path|={p95_path:.4} > p95|e_ref|+0.10={:.4}",
-                w.name,
-                p95_ref + 0.10
-            );
-            assert!(
-                mean_path <= mean_ref + 0.10,
-                "P4 FAIL {} target={target}: |mean e_path|={mean_path:.4} > |mean e_ref|+0.10={:.4}",
-                w.name,
-                mean_ref + 0.10
-            );
-            assert!(
-                off_w.iter().all(|r| !r.spun),
-                "P4 FAIL {} target={target}: spin in window",
-                w.name
-            );
-            assert!(
-                off_w.iter().all(|r| r.outside == 0.0),
-                "P4 FAIL {} target={target}: corridor deviation in window",
-                w.name
-            );
-
-            if w.name == "W_C" {
-                // --- P5（K-13・報告のみ）---
-                let e_ref: Vec<f64> = base_w
-                    .iter()
-                    .map(|r| {
-                        (r.speed * r.speed * r.kappa_traj.abs() - (r.speed * r.yaw_rate).abs())
-                            .abs()
-                    })
-                    .collect();
-                let e_offset: Vec<f64> = off_w
-                    .iter()
-                    .map(|r| {
-                        let denom: f64 = (1.0 - r.kappa_traj * target).max(0.5);
-                        let kappa_est = r.kappa_traj / denom;
-                        (r.speed * r.speed * kappa_est.abs() - (r.speed * r.yaw_rate).abs()).abs()
-                    })
-                    .collect();
-                let e_offset_naive: Vec<f64> = off_w
-                    .iter()
-                    .map(|r| {
-                        (r.speed * r.speed * r.kappa_traj.abs() - (r.speed * r.yaw_rate).abs())
-                            .abs()
-                    })
-                    .collect();
-                let e_ref_mean = mean(&e_ref);
-                let e_offset_mean = mean(&e_offset);
-                let e_offset_naive_mean = mean(&e_offset_naive);
-                eprintln!(
-                    "P5 target={target:+.1}: E_ref={e_ref_mean:.4} E_offset={e_offset_mean:.4} \
-                     (<= E_ref+0.5={:.4}) E_offset(naive kappa_traj)={e_offset_naive_mean:.4}",
-                    e_ref_mean + 0.5
-                );
-                assert!(
-                    e_offset_mean <= e_ref_mean + 0.5,
+            if e_offset_mean > e_ref_mean + 0.5 {
+                fails.push(format!(
                     "P5 FAIL target={target}: E_offset={e_offset_mean:.4} > E_ref+0.5={:.4}",
                     e_ref_mean + 0.5
-                );
+                ));
+            }
+        }
+    }
+    assert!(
+        fails.is_empty(),
+        "P4/P5 FAIL:
+{}",
+        fails.join(
+            "
+"
+        )
+    );
+}
+
+/// TASK-4-4 P4 窓選定スキャン（診断・Architect 第 2 回裁定 2026-09-24）。契約の前提条件
+/// （窓平均速度・W_C は同符号の定常曲率・`t_ref±3` が指令開始〜窓終端で `limit_bounds`
+/// の内側 0.5 m 以上・指令開始は窓の `2·l_trans` 手前）を満たす候補窓を列挙する。
+#[test]
+#[ignore = "diagnostic: TASK-4-4 P4 window scan"]
+fn t_core_ai_diag_task4_4_p4_window_scan() {
+    let world = world_with_line();
+    let traj = world.racing_line().unwrap().trajectory();
+    let corr = world.racing_line().unwrap().corridor();
+    let sp = world.racing_line().unwrap().speed_profile();
+    let len = traj.length();
+    // `compute_l_trans` の拘束 (iii) と同じ形（既定 reaction_time=0.25 の近似・保守側）。
+    let l_est = |v0: f64| {
+        let mut l = 30.0_f64;
+        for _ in 0..5 {
+            let v_pk = (v0 * v0 + 2.0 * 9.81 * l).sqrt();
+            l = l.max(2.5 * (3.0 + 0.70 * v_pk));
+        }
+        l
+    };
+    for sign in [1.0_f64, -1.0] {
+        for (name, wlen) in [("W_S", 150.0_f64), ("W_C", 50.0)] {
+            let mut s0 = 300.0;
+            while s0 + wlen < len - 50.0 {
+                let n = (wlen / 2.0) as usize;
+                let pts: Vec<f64> = (0..=n).map(|i| s0 + i as f64 * 2.0).collect();
+                let v_mean = pts.iter().map(|&s| sp.v_at(s)).sum::<f64>() / pts.len() as f64;
+                let ks: Vec<f64> = pts.iter().map(|&s| traj.curvature_at(s)).collect();
+                let kmax = ks.iter().fold(0.0_f64, |a, k| a.max(k.abs()));
+                let kmin = ks.iter().fold(f64::MAX, |a, k| a.min(k.abs()));
+                let same_sign = ks.iter().all(|k| k.signum() == ks[0].signum());
+                let shape_ok = if name == "W_S" {
+                    kmax <= 0.003
+                } else {
+                    (25.0..=45.0).contains(&v_mean) && same_sign && kmin >= 0.6 * kmax
+                };
+                let k7 = s0 + wlen > 3230.0 && s0 < 3400.0;
+                if shape_ok && !k7 {
+                    // 指令開始 = 窓開始の 2·l_trans 手前（遷移 l_trans + 整定 l_trans）。
+                    let l_tr = l_est(sp.v_at(s0 - 200.0));
+                    let act = s0 - 2.0 * l_tr;
+                    let margin_at = |s: f64| {
+                        let (r, l) = corr.limit_bounds(s);
+                        let u = ((s - act) / l_tr).clamp(0.0, 1.0);
+                        let dt =
+                            sign * 3.0 * (10.0 * u.powi(3) - 15.0 * u.powi(4) + 6.0 * u.powi(5));
+                        let t = traj.t_at(s) + dt;
+                        (l - t).min(t - r)
+                    };
+                    let (mut m_lead, mut m_win) = (f64::MAX, f64::MAX);
+                    let mut s = act;
+                    while s <= s0 + wlen {
+                        if s < s0 {
+                            m_lead = m_lead.min(margin_at(s));
+                        } else {
+                            m_win = m_win.min(margin_at(s));
+                        }
+                        s += 2.0;
+                    }
+                    if m_win >= 0.5 && m_lead >= 0.5 && act > GRID_S + 100.0 {
+                        eprintln!(
+                            "sign={sign:+.0} {name} [{s0:.0},{:.0}] act={act:.0} l_tr={l_tr:.0} v_mean={v_mean:.1} kmin={kmin:.4} kmax={kmax:.4} m_lead={m_lead:.2} m_win={m_win:.2}",
+                            s0 + wlen
+                        );
+                    }
+                }
+                s0 += 10.0;
             }
         }
     }
