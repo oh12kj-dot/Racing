@@ -394,6 +394,38 @@ def _slice_pose_at(samples: list[dict], arc_m: float):
     return x, z, yaw, (-dz / n, dx / n)
 
 
+# M6 broadcast camera geometry, shared by _step_broadcast_camera and
+# _step_player_start so both track the same rig. The first pass (height
+# 7.5 m, 130 m back down the straight) put the view ray within ~3 deg of
+# the road plane, so Schlick/Fresnel reflectance off the road material
+# (Roughness 0.92, but still a dielectric) rose toward 1.0 regardless of
+# BaseColor -- the surface mirrored the sky instead of showing its own
+# colour. Raising the rig and pulling the shot in drops the angle between
+# the view ray and the road's surface normal from ~87 deg to ~64 deg,
+# where reflectance falls back under 0.1 (see HANDOFF.md's grazing-angle
+# root-cause entry for the derivation).
+CAMERA_LOOK_AT_ARC_M = 60.0          # cars are on the grid from ~20 m
+CAMERA_ALONG_TRACK_OFFSET_M = 80.0  # back down the straight from the aim point
+CAMERA_LATERAL_OFFSET_M = 18.0      # outside the racing line
+CAMERA_HEIGHT_M = 40.0              # rig height (was 7.5 m)
+CAMERA_AIM_HEIGHT_M = 0.8
+
+
+def _broadcast_camera_pose(unreal, samples: list[dict]):
+    """Location/rotation for the M6 broadcast camera."""
+    cam_arc = CAMERA_LOOK_AT_ARC_M + CAMERA_ALONG_TRACK_OFFSET_M
+    tx, tz, _, (nlx, nlz) = _slice_pose_at(samples, cam_arc)
+    # outside = camera-right of travel = -left normal
+    cam_x = tx - nlx * CAMERA_LATERAL_OFFSET_M
+    cam_z = tz - nlz * CAMERA_LATERAL_OFFSET_M
+    cam_loc = _sim_to_ue(cam_x, cam_z, CAMERA_HEIGHT_M)
+
+    ax, az, _, _ = _slice_pose_at(samples, CAMERA_LOOK_AT_ARC_M)
+    aim = _sim_to_ue(ax, az, CAMERA_AIM_HEIGHT_M)
+    cam_rot = unreal.MathLibrary.find_look_at_rotation(cam_loc, aim)
+    return cam_loc, cam_rot
+
+
 def _step_vehicles_x24(unreal) -> dict:
     """Spawn a 24-car grid on the start/finish straight.
 
@@ -488,26 +520,15 @@ def _step_broadcast_camera(unreal) -> dict:
     We model that literally: a full-frame 16:9 filmback (36.0 x 20.25 mm)
     with a 300 mm focal length -> ~6.9deg horizontal FOV.
 
-    Pose is derived from the road slice: on a rig ~22 m outside the
-    racing line and 7.5 m up, 130 m back down the straight from the grid,
-    looking back at the pack (the classic long-lens broadcast angle).
+    Pose is derived from the road slice: on a rig ~18 m outside the
+    racing line and 40 m up, 80 m back down the straight from the grid,
+    looking back at the pack (the classic long-lens broadcast angle,
+    with the rig height/distance chosen to avoid a grazing-angle view of
+    the road -- see ``_broadcast_camera_pose``).
     ``auto_activate_for_player`` makes it the view in a ``-game`` render.
     """
-    # Derive the pose from the actual road: sit trackside near T1 entry,
-    # outside the corner and up on a rig, looking back down the straight
-    # at approaching cars (the classic long-lens broadcast angle).
     samples = _load_spike_centerline()
-    look_at_arc = 60.0                       # cars are on the grid from ~20 m
-    cam_arc = look_at_arc + 130.0            # 130 m back down the straight
-    tx, tz, _, (nlx, nlz) = _slice_pose_at(samples, cam_arc)
-    # outside = camera-right of travel = -left normal
-    cam_x = tx - nlx * 22.0
-    cam_z = tz - nlz * 22.0
-    cam_loc_ue = _sim_to_ue(cam_x, cam_z, 7.5)
-
-    ax, az, _, _ = _slice_pose_at(samples, look_at_arc)
-    aim_ue = _sim_to_ue(ax, az, 0.8)
-    cam_rot = unreal.MathLibrary.find_look_at_rotation(cam_loc_ue, aim_ue)
+    cam_loc_ue, cam_rot = _broadcast_camera_pose(unreal, samples)
 
     cam = _spawn(unreal, unreal.CineCameraActor)
     cam.set_actor_location_and_rotation(cam_loc_ue, cam_rot, False, False)
@@ -553,7 +574,7 @@ def _step_broadcast_camera(unreal) -> dict:
                         round(cam_loc_ue.z, 1)],
         "rotation_pyr_deg": [round(cam_rot.pitch, 2), round(cam_rot.yaw, 2),
                              round(cam_rot.roll, 2)],
-        "aim_arc_m": look_at_arc,
+        "aim_arc_m": CAMERA_LOOK_AT_ARC_M,
         "focal_length_mm": 300.0,
         "sensor_mm": [36.0, 20.25],
         "effective_h_fov_deg": eff_fov,
@@ -749,16 +770,7 @@ def _step_player_start(unreal) -> dict:
     ``_step_broadcast_camera`` (steps are independent by design).
     """
     samples = _load_spike_centerline()
-    look_at_arc = 60.0
-    cam_arc = look_at_arc + 130.0
-    tx, tz, _, (nlx, nlz) = _slice_pose_at(samples, cam_arc)
-    start_x = tx - nlx * 22.0
-    start_z = tz - nlz * 22.0
-    start_loc = _sim_to_ue(start_x, start_z, 7.5)
-
-    ax, az, _, _ = _slice_pose_at(samples, look_at_arc)
-    aim = _sim_to_ue(ax, az, 0.8)
-    start_rot = unreal.MathLibrary.find_look_at_rotation(start_loc, aim)
+    start_loc, start_rot = _broadcast_camera_pose(unreal, samples)
 
     actor = _spawn(unreal, unreal.PlayerStart)
     actor.set_actor_location_and_rotation(start_loc, start_rot, False, False)

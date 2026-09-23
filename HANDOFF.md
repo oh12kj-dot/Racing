@@ -3822,3 +3822,51 @@ headless run 3 回（build_scene + `-game` HighResShot、各構成）すべて e
 - 次セッション: 放送カメラの高さ/ピッチ再設計（Sonnet 5 で継続可、人間承認不要）。
 
 このセッションはここで一旦停止（ユーザーが別セッションへ切り替え予定）。
+
+---
+
+## 放送カメラのグレージング角修正 — M1/M2 の主ブロッカー解消（2026-09-23・続報4）
+
+**現在地**: 前セッションの次アクション（放送カメラの高さ/ピッチ再設計）を実施。
+`tools/ue_python/build_scene.py` の `_step_broadcast_camera` / `_step_player_start`
+が重複して持っていたカメラ幾何を `_broadcast_camera_pose()` ヘルパへ集約し、
+リグを地上高 `7.5 m → 40.0 m`・ストレート沿いの距離 `130.0 m → 80.0 m`・
+外側オフセット `22.0 m → 18.0 m` に変更（`CAMERA_LOOK_AT_ARC_M` / `aim height` は
+不変）。視線と路面法線の角度は約 87°（ほぼ真横）→ 約 62° へ減少（実測ピッチ
+`-2.9° → -27.53°`）。300 mm レンズ（M6 の判定値）は変更していない。
+
+**実測**: `-game` HighResShot（`spike_camera_fix.png`）で確認——路面は正しい
+アスファルト調のグレー、ガードレールも明確なコントラストで視認できる。修正前
+（露出/光量ではなくグレージング角が真因、前セッションで特定済み）の
+「路面/ガードレールが空と同じ白っぽい色に潰れる」問題は解消した。
+
+**既知の残課題（変更なし）**: `bake_sim_ffi.py` の実カメラ再照準は、リグを
+高く・近くした後も再照準後のフレームが空だけになる事象を確認
+（`spike_ffi_baked_camfix.png`）——M8 の合否には無関係（sim-ffi の実データが
+実アクタを駆動すること自体は `moved_m` 実測で確認済み）。
+
+**commit 対象**: `tools/ue_python/build_scene.py`（カメラ幾何変更・ヘルパ集約）+
+`docs/phase-0.5-results.md`（M1 判定更新・グレージング角修正節・M8 既知課題の
+再確認記録）+ 本ファイル。`build/ue/**`・`ue/Saved/Screenshots/**` は
+`.gitignore` 済みのため commit 対象外（証拠は本ファイル/`docs/phase-0.5-results.md`
+に記述済み）。
+
+**検証**: `crates/**/src/**` 無変更（Rust 側の差分ゼロ、`cargo test`/`clippy`/`fmt`
+対象外）。UE 側は headless run 4 回（build_scene・`-game` HighResShot ×2・
+bake_sim_ffi）すべて exit code 0・`ok: true` を実機で確認。
+
+**次アクション（優先度順）**:
+1. M1/M2 の実写並置判定（人間判定・本セッションでは未実施）。
+2. M5 の本番動画キャプチャ（プロダクションマテリアル + カメラ修正後の状態で
+   本番動画を取得する）。
+3. `bake_sim_ffi.py` のカメラ再照準ロジックの詰め（実グリッド重心が新しい
+   リグ位置/画角のフレーム内に収まるよう調整——見た目の磨き込み・M8 合否には
+   不要）。
+4. 全て揃ったら `docs/phase-0.5-results.md` を M1〜M9 全項目で確定し、
+   TASK-3-11（UE5 続行/Unity 6 Fallback の人間判断ゲート）へ提出する。
+
+**Model / Agent Responsibilities**:
+- Sonnet 5: 放送カメラの高さ/ピッチ再設計・実測確認（本セッション）。
+- 次セッション: M1/M2 実写並置判定・M5 本番動画・`bake_sim_ffi.py` カメラ調整
+  （Sonnet 5 で継続可、人間承認不要。M1/M2 の「遜色ないか」の最終人間判定
+  そのものは人間が行う）。
