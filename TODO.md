@@ -946,7 +946,7 @@ Forward のみ +1。逆走相殺・後方スタート判定は Phase 3 のレー
 ---
 
 # NEXT SONNET TASK（**失効・履歴**: Phase 2 / TASK-2-28〜2-29 当時のもの。
-# 現行の契約は「### TASK-3-8b Stage 3 裁定（2026-09-22・Opus 5）」§5 直後の
+# 現行の契約は「### TASK-3-8b Stage 4 裁定（2026-09-22・Opus 5）」§5 直後の
 # `# NEXT SONNET TASK` であり、そちらが唯一有効である）
 
 > ## 現在の状態（2026-09-18 更新・**当時**）
@@ -16300,7 +16300,7 @@ Stage 3 で「先頭車が動き出しても後続が動かない」ことが実
 ---
 
 # NEXT SONNET TASK（**失効・履歴**: TASK-3-8b Stage 2b。実装完了済み。
-# 現行の契約は「### TASK-3-8b Stage 3 裁定（2026-09-22・Opus 5）」§5 直後の
+# 現行の契約は「### TASK-3-8b Stage 4 裁定（2026-09-22・Opus 5）」§5 直後の
 # `# NEXT SONNET TASK` であり、そちらが唯一有効である）
 
 **TASK-3-8b Stage 2b — 発進クラッチ・デッドロックの除去とコース外復帰**
@@ -16732,7 +16732,9 @@ Phase 4 のバリア／レースコントロールのタスクを起票すると
 
 #### 5. 残作業（テストと文書のみ・`crates/**/src/**` は無変更）
 
-# NEXT SONNET TASK
+# NEXT SONNET TASK（**失効・履歴**: TASK-3-8b Stage 3。実装完了済み。
+# 現行の契約は「### TASK-3-8b Stage 4 裁定（2026-09-22・Opus 5）」§5 直後の
+# `# NEXT SONNET TASK` であり、そちらが唯一有効である）
 
 **TASK-3-8b Stage 3 — B2 合否基準の差し替えと診断テストの整理**
 （Architect = Opus 5 裁定 2026-09-22。上記「### TASK-3-8b Stage 3 裁定」が前提文書）
@@ -16969,6 +16971,429 @@ TASK-3-8 の前提が崩れる）」に該当する。契約の指示どおり�
 **回帰確認**: 上記のとおり Acceptance 1（B1）・Acceptance 2・Acceptance 3 は
 達成。Acceptance 1（B2-1〜B2-4）は B2-4 で FAIL。`git diff --stat` は本報告
 冒頭のとおり。
+
+---
+
+### TASK-3-8b Stage 4 裁定（2026-09-22・Opus 5）
+
+**判定**: Sonnet の Stage 3 完了報告（Part 1〜3 の実装・N3/N5 の解消）を**受理する**。
+**B2-4 違反は実在の物理欠陥ではない——欠陥は Architect が Stage 3 で書いた
+B2-4 の判定方法そのものにある。** Architect が読み取り専用診断を 1 本実行して
+確定した。`crates/**/src/**` の変更は**不要**（`sim-core::contact` の SAT・
+ペナルティ定数・`sim-vehicle`・`sim-driver` はいずれも無罪。**凍結解除は行わない**）。
+残作業は **B2-4 の判定方法の是正（テストコードのみ）** であり、それをもって
+TASK-3-8b を閉じる。契約は §5 の `# NEXT SONNET TASK`。
+
+Architect が追加した診断（`crates/sim-core/tests/grid_spawn.rs` の
+`t_core_grid_b2_diag_arch_oncourse_contact`・`#[ignore]`・`crates/**/src/**` 無変更）:
+B2 と同一 seed・同一 90,000 tick で、**(a) B2 のプロキシ検出器（`(s,t)` 平面の
+軸平行矩形）と (b) `sim-core::contact` が実際に使うワールド座標 OBB の SAT
+貫入深度を同じ tick で同時に記録**し、ペアごとにエピソード単位で
+「開始/終了 tick・継続長・両車オンコースだった tick 数・**実 SAT が重なっていた
+tick 数**・最悪プロキシ貫入時と最悪実貫入時のスナップショット（`s`/`t`/速度/
+`within_limits`/**トラック接線基準のヨー**/`DriverMode`）・エピソード開始時点の
+コースアウト履歴」を出力する。実行 191.77 s。
+**エピソード件数は B2 と完全一致（オンコース 8・オフコース 4）**したので、
+同じ 12 件を別の物差しで見ていることが保証されている。
+
+---
+
+#### 1. 決定的な実測事実 — 「1.2418 m の貫入」は実在しない
+
+```
+ARCH-S4 SUMMARY: oncourse_episodes=8 offcourse_episodes=4
+                 episodes_with_real_sat_overlap=7 worst_real_sat_depth=0.5110 m
+```
+
+**プロキシの最悪値 1.2418 m に対し、実 OBB/SAT の最悪貫入は 0.5110 m。
+12 件のうち 5 件は実 SAT が 1 tick も重なっていない（実貫入 0.0000 m）。**
+そのうち 1 件はオンコース判定に数えられている（pair (12,19)）。
+プロキシは `(s,t)` 平面で**両車がトラック接線に平行に置かれている前提**の
+矩形を当てているため、**ヨーの付いた車に対して系統的に過大申告する**。
+（例: pair (12,19) tick=77382 は `yaw_rel=(+0.05, −2.15 rad)`＝片方が
+ほぼ逆向きで、プロキシ 0.3620 m・実 SAT **0.0000 m**。オフコースの
+pair (8,16)・(15,23) も同様に実貫入ゼロ。）
+
+8 件のオンコース・エピソードは**性質のまったく異なる 3 群**に分かれる。
+
+**(G1) グリッド発進の合流 — 4 件・tick 130〜1076・実貫入 ≤ 0.0292 m。**
+
+| pair | start–end tick | `s` | 速度 [m/s] | 最悪プロキシ | **最悪実 SAT** |
+|---|---|---|---|---|---|
+| (22,23) | 139–171 | 4035〜4039 | 0.8 / 0.8 | 0.2893 | **0.0132** |
+| (5,6)   | 140–276 | 4115〜4119 | −0.2 / 1.3 | 0.9948 | **0.0292** |
+| (12,13) | 139–659 | 4082〜4086 | 0.4 / 4.9 | 0.4650 | **0.0132** |
+| (20,21) | 130–1076 | 4043〜4047 | 0.5 / 5.6 | 0.2111 | **0.0111** |
+
+**4 件すべてが `SETTLE_TICKS = 1_200` より前に始まり、前に終わっている**
+（最長の (20,21) でも end=1076）。場所は S/F ストレートのグリッド枠
+（`s ≈ 4035〜4119`）、速度は 6 m/s 未満、両車 `Following`、両車とも
+コースアウト履歴なし。**これは K-1-A で人間が「案 A」として受理済みの
+『`d_lat = 2.117 m` の極端に狭いグリッドから 24 台が 1 本のレーシングラインへ
+収束する過渡』そのもの**であり（`TODO.md`「## 【人間裁可】K-1-A」・
+「## TASK-3-7b 完了報告」の既知の制限）、**新しい現象ではない**。
+そして**実貫入は 3 cm 以下に抑えられている**——ペナルティ法
+（`k = 3.0e5 N/m`）は 0.029 m で約 8.7 kN を返しており、タイヤ 1 輪の静荷重と
+同オーダーという校正意図どおりに効いている。**接触ソルバは仕事をしている。**
+
+**(G2) コースアウトから復帰中／スピン中の車への追突 — 3 件。**
+
+| pair | tick | 状況 | 最悪実 SAT |
+|---|---|---|---|
+| (8,14) | 10402 | 14 は `ever_off`・`yaw_rel = +0.83〜+1.05 rad`（48〜60° 横向き）・`v = 4.8 → 1.4`。8 は `v = 40.7` の `Following` | **0.4508** |
+| (21,22) | 28959 | 21 は `ever_off`・`yaw_rel = +0.68`・`v = 10.5`。22 は `v = 29.1` の `Following` | **0.1486** |
+| (14,19) | 30006 | 14 は `ever_off`・**`yaw_rel = −1.56 rad`（＝ −89°・完全にコースを塞ぐ横向き）・`v = −8.0`（後ろ向きに動いている）**。19 は `v = 24.6` の `Following` | **0.5110** |
+
+**3 件とも「一度コースアウトした車がスピン姿勢のまま走行ラインに戻って
+きたところへ、健全に走っている車が高速で突っ込む」**という同一の型である。
+`within_limits` は両車 true だが、**片方はレースカーとして機能していない**
+（−89° で逆走している車を「オンコースで正常に走っている車」と同列に
+数えたのが B2-4 の誤りである）。**Stage 3 裁定が確定したとおり、コースアウト
+した車を回収する層（バリア／レースコントロール＝ Phase 4）が Phase 3 には
+存在しない**のだから、この事象が発生すること自体は Stage 3 裁定の既知の
+帰結であって、新しい欠陥ではない。
+
+**0.5110 m という貫入深度も欠陥ではない。** `SIM_DT = 1/60 s` の固定タイム
+ステップにおいて、接近速度 `|24.6 − (−8.0)| = 32.6 m/s` の 2 物体は
+**1 tick で 0.543 m 進む**。実測の最悪貫入 0.5110 m は**この 1 tick ぶんの
+幾何そのもの**であり、ペナルティ法が力を返す機会を得る前の値である。
+離散時間のペナルティ法で `v_closing · Δt` 未満の初回貫入を保証することは
+**原理的に不可能**であり、それを求めるなら CCD かサブステップ付きの
+インパルス法——**物理アーキテクチャの変更＝人間承認が必要な領域**であって
+Phase 3 のスコープではない（後述 F4 として Phase 4 へ送る）。
+
+**(G3) プロキシの純粋な誤検出 — 1 件。** pair (12,19) tick 77380〜77384。
+**4 tick とも実 SAT 貫入 0.0000 m**（19 の `yaw_rel = −2.15 rad`）。
+接触は起きていない。
+
+---
+
+#### 2. 新規か既存か — **既存である（確定）**
+
+Sonnet の申し送り（旧 B2 テストは接触検査に到達していなかった可能性）を
+Architect が git で検証した。`git show cac4198:crates/sim-core/tests/grid_spawn.rs`
+の旧 `t_core_grid_b2_...` では、接触検出コード（`half_len` / `half_wid` /
+`pen_s` / `pen_t` の式）は**現行とバイト等価**であり、その `assert_eq!` は
+`if done.iter().all(|&d| d) { ... }` ブロックの内側にあった。
+**24 台全車完走は一度も成立していない以上、この `assert_eq!` は一度も
+実行されていない。** よって:
+
+- **検出器は Stage 3 で変わっていない**（変わったのは集計単位と、
+  ゲートに到達できるようになったことだけ）。
+- **(G1) は TASK-3-7b が既に診断・文書化し、人間が K-1-A「案 A」で
+  受理済みの現象**（当時のプロキシ実測ピーク 0.235 m）。
+- **(G2) は Stage 2b で 6 台の恒久停止が解消され、車が「コース外で亀になる」
+  から「コース外をさまよって本線へ戻ってくる」へ変わった結果、初めて
+  観測可能になった事象**である。Stage 2b が壊したのではなく、
+  Stage 2b が車を動かしたから見えるようになった。
+
+**結論: B2-4 の 8 件は Stage 2b/3 が作り込んだ退行ではない。**
+Part A/Part B の寄与切り分け実験は**行わない**（Stage 3 裁定と同じく
+調査打ち切り規則を適用。上記で判断に必要な事実はすべて揃っている）。
+
+---
+
+#### 3. 裁定 — B2-4 の判定方法を是正する（`crates/**/src/**` は無変更）
+
+**Architect が Stage 3 で書いた B2-4 には 2 つの欠陥がある。両方とも
+Architect の責任であり、Sonnet の実装は契約どおり正しい。**
+
+- **(E1) 検出器が接触の幾何と一致していない。** B2-4 は `(s,t)` 平面の
+  軸平行矩形で判定しているが、実際に力を出すのは `sim-core::contact` の
+  **ワールド座標 OBB + SAT** である。両者はヨーの付いた車で最大 1.24 m
+  乖離し、実貫入ゼロの事象を「接触」と申告する（実測 5/12 件）。
+  **ゲートは、力を出している当の幾何で判定しなければならない。**
+- **(E2) 落ち着き窓が適用されていない。** B2-1/B2-2/B2-3 はいずれも
+  `tick >= SETTLE_TICKS(1,200)` で評価するのに、B2-4 だけ tick 0 から
+  数えている。その結果、**人間が K-1-A「案 A」で明示的に受理した
+  グリッド発進の合流接触を、Architect の中間ゲートが独断で再係争して
+  いる**（G1 の 4 件＝オンコース 8 件の半分）。これは越権であり、直ちに正す。
+
+**是正後の B2-4（これが唯一有効）**——`tick >= SETTLE_TICKS` かつ
+**実 OBB/SAT 貫入 > 0** のエピソードのみを数え、さらに次で 2 分する:
+
+- **B2-4（ゲート）= 「クリーン接触ゼロ」**: エピソード中に 1 tick でも
+  「**両車が `within_limits == true` かつ両車とも `tick >= SETTLE_TICKS` 以降に
+  一度も `within_limits == false` になっていない**」を満たす tick があれば、
+  そのエピソードは**クリーン接触**として数える。**クリーン接触は 0 件**で
+  あること。（本診断の実測: **0 件**。G2 の 3 件は全て片方が `ever_off`、
+  G3 は実貫入ゼロ、G1 は落ち着き窓の外）
+  これは「**正常に走っている車どうしは絶対に接触しない**」という、
+  TASK-3-8（Following）が本来証明すべき命題そのものであり、Following の
+  追突も追い抜きの接触も確実に捕まえる。ゲートとして意味を失っていない。
+- **B2-4b（報告のみ・しきい値なし）= 「インシデント接触」**: 片方でも
+  `ever_off` または `within_limits == false` を含むエピソード。件数・
+  最悪実貫入・最悪接近速度を出力する。**しきい値は課さない**——これは
+  Phase 4 のバリア／レースコントロールが入れば定義ごと変わる量である
+  （Stage 3 裁定 §3 の B2-5 と同じ理由）。
+- **B2-4c（グリッド発進窓の退行トリップワイヤ）**: `tick < SETTLE_TICKS` の
+  エピソードは、**実 OBB/SAT 貫入の最大値が 0.20 m 以下**であること
+  （実測 0.0292 m。**約 7 倍の余裕**を取った退行検出専用の値であり、
+  「この程度なら許す」という品質目標ではない。K-1-A「案 A」で受理済みの
+  合流過渡が、接触ソルバの退行で cm オーダーから外れたら必ず落ちる）。
+
+`PENALTY_STIFFNESS_N_PER_M`・`BROADPHASE_BUFFER_M`・`LATERAL_BUFFER_M`・
+矩形近似の安全マージンは**いずれも変更しない**（Sonnet 申し送り (b)(c) は
+**却下**——実測が「ソルバは cm オーダーに抑えており、0.5 m は 1 tick ぶんの
+幾何である」と示している以上、閾値をいじるのは根因のない変更＝原則 15 違反）。
+
+---
+
+#### 4. Phase 4 へ引き継ぐ所見（本 Phase では実装も起票もしない）
+
+Stage 3 裁定 §4 の **F1 / F2 / F3 はそのまま有効**。本裁定で 1 件追加する。
+
+- **F4 — 固定タイムステップのペナルティ接触は `v_closing · Δt` の初回貫入を
+  許す。** 実測: 接近速度 32.6 m/s で初回貫入 0.5110 m（= 0.543 m の 1 tick
+  ぶんとほぼ一致）。`k = 3.0e5 N/m` ではこの深さで約 153 kN の 1 tick スパイクに
+  なる（NaN・発散は実測で発生していないが、健全とは言えない）。
+  バリア（＝壁との高速接触が常態になる層）を入れるときに、**貫入深度の
+  クランプか、サブステップ付きのインパルス応答**を接触設計へ併せて検討すること。
+  **Phase 3 では触らない**——`docs/phase-3-contact.md` の物理アーキテクチャ
+  変更に当たり、人間承認が必要な領域である。
+
+---
+
+#### 5. 残作業（テストのみ・`crates/**/src/**` は 1 文字も変更しない）
+
+# NEXT SONNET TASK
+
+**TASK-3-8b Stage 4 — B2-4 の判定を実 OBB/SAT と落ち着き窓へ揃える**
+（Architect = Opus 5 裁定 2026-09-22。上記「### TASK-3-8b Stage 4 裁定」が前提文書）
+
+**Objective**: §3 の是正後 B2-4 / B2-4b / B2-4c を
+`t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report` に実装し、
+B2-1〜B2-5 を全て green にして **TASK-3-8b を閉じる**。
+
+**IMPORTANT IMPLEMENTATION CONTRACT**
+
+- **`crates/**/src/**` は 1 文字も変更しないこと。** 特に
+  `crates/sim-core/src/contact.rs`・`crates/sim-vehicle/**`・
+  `crates/sim-driver/**` は**凍結継続**（Stage 4 で新たな凍結解除は
+  一切行っていない）。実装後に
+  `git diff --stat -- crates/sim-core/src crates/sim-vehicle crates/sim-driver/src`
+  が**差分ゼロ**であることを報告に貼ること
+  （`decision.rs`/`planner.rs` の Stage 3 差分は commit 済みでないので、
+  **Stage 3 で入れた差分からの追加差分がゼロ**という意味。紛らわしければ
+  `git stash` は使わず `git diff` の全文を貼ってよい）。
+- 変更してよいのは `crates/sim-core/tests/grid_spawn.rs` のみ。
+- **B2-1 / B2-2 / B2-3 / B2-5 の判定ロジック・定数
+  （`SETTLE_TICKS = 1_200`・`MAX_TICKS = 90_000`・`LAPS = 10.0`・
+  `STALL_TICKS_GATE = 600`・`FOLLOWING_STALL_TICKS_GATE = 300`）は変更しない。**
+- **seed・`varied_models(0xB2, N_CARS)`・`spawn_grid_varied(..., 7, ...)` は
+  変更しない**（Stage 4 診断の実測値と比較できなくなる）。
+
+**Scope**
+
+**Part 1 — 接触判定をワールド座標 OBB/SAT に差し替える**
+
+Architect が Stage 4 診断で追加した `DiagObb` / `diag_sat_depth` /
+`DiagSnap` / `DiagEp` / `diag_print_ep` を**テスト共通のヘルパへ格上げ**する。
+
+- `DiagObb` → `ContactObb`、`diag_sat_depth` → `sat_depth` へ改名し、
+  ファイル上部のヘルパ群（`diagonal` の近く）へ移動してよい。
+- **定義は `crates/sim-core/src/contact.rs` の `Obb` / `sat_overlap` と
+  厳密に一致させること**（`half_length = dimensions.length * 0.5`・
+  `half_width = dimensions.width * 0.5`——**0.9 倍の縮小は掛けない**。
+  `forward = (state.orientation * Vec3::X).xz().try_normalize().unwrap_or(Vec2::X)`・
+  `right = forward.perp()`・4 軸すべてで重なりがあるときだけ `Some(min_overlap)`）。
+  コメントに「`sim-core::contact::sat_overlap` と同一定義。片方を変えたら
+  もう片方も変えること」と明記する。
+- B2 テストの `(s,t)` 矩形プロキシ（`half_len` / `half_wid` / `pen_s` / `pen_t`）は
+  **接触判定からは完全に撤去する**（`p`・`half_len`・`half_wid` のローカル変数も
+  他で使っていなければ削除）。
+
+**Part 2 — エピソードの定義と 3 分類**
+
+エピソード = **あるペア `(i,j)` について `sat_depth(..) == Some(d)`（`d > 0`）が
+連続する tick 区間**。ペアごとに 1 本だけ開いていること（現行と同じ
+`HashMap<(usize,usize), _>` 方式でよい）。各エピソードについて記録する:
+
+- `start_tick` / `end_tick` / 最大実貫入 `max_depth`
+- 最大接近速度 `max_closing`（= `(v_i - v_j)` ワールド XZ 相対速度の
+  法線方向成分ではなく、**単純に重心速度差の大きさ `(state_i.velocity -
+  state_j.velocity).xz().length()` の最大値**でよい。報告専用の量なので
+  厳密な法線射影は不要。実装を増やさないこと）
+- `clean_ticks` = 「`within[i] && within[j] && !ever_off[i] && !ever_off[j]`」を
+  満たした tick 数。`ever_off` は**既存の B2-2 用の配列をそのまま流用する**
+  （`tick >= SETTLE_TICKS` 以降に一度でも `within_limits == false` になったら true。
+  **現在 tick までの累積値**で判定してよい）
+
+分類:
+
+1. `start_tick < SETTLE_TICKS` → **グリッド発進窓**（B2-4c）
+2. それ以外で `clean_ticks > 0` → **クリーン接触**（B2-4 ゲート）
+3. それ以外 → **インシデント接触**（B2-4b・報告のみ）
+
+**Part 3 — assert と報告**
+
+- **B2-4（`assert_eq!`）**: クリーン接触エピソードが **0 件**。
+  メッセージに件数・最悪実貫入・該当ペア一覧を含めること。
+- **B2-4c（`assert!`）**: グリッド発進窓のエピソードの最大実貫入が
+  **`<= 0.20`**。メッセージに実測値を含めること。
+- **B2-4b（`eprintln!` のみ）**: インシデント接触の件数・最悪実貫入・
+  最悪接近速度。加えて**各エピソード 1 行**で
+  `pair / start_tick / dur_ticks / max_depth / max_closing /
+  ever_off=(bool,bool) / within=(bool,bool)` を出力する
+  （Phase 4 でバリアを入れるときの比較材料になる）。
+- B2-5 の既存の報告（完走台数・`gap_time` 分布・コースアウト統計）は**そのまま残す**。
+- 旧 `oncourse_*` / `offcourse_*` の集計変数・出力は新しい 3 分類へ置き換える。
+
+**Part 4 — Stage 4 診断テストの撤去**
+
+`t_core_grid_b2_diag_arch_oncourse_contact`（Architect が Stage 4 で追加）を
+**削除する**。Part 1〜3 によって B2 本体が同じ情報を出すようになるため、
+190 秒の重複実行を残す理由がない。`DiagSnap` / `DiagEp` / `diag_print_ep` も
+B2 本体の報告で置き換わるなら削除してよい（Part 3 の 1 行報告に必要な形へ
+整理すること）。`t_core_grid_b2_diag_arch_stall_physics` と
+`t_core_grid_b2_diag_arch_offtrack_recovery` は**無変更で残置**する。
+
+**Acceptance**
+
+1. `cargo test --release -p sim-core --test grid_spawn -- --ignored --nocapture
+   t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report` が
+   **green**（B2-1〜B2-4c 全通過）。出力全文を完了報告に貼ること。
+   **予測値（Architect の Stage 4 診断より）**: クリーン接触 **0 件**・
+   グリッド発進窓の最大実貫入 **0.0292 m**・インシデント接触 **3 件**
+   （pair (8,14) / (21,22) / (14,19)・最悪実貫入 **0.5110 m**）。
+   **この 3 つの数字が一致しない場合は実装が §3 の定義とずれている可能性が
+   高いので、自己判断で閾値を動かさず報告すること。**
+2. `t_core_grid_b1_full_grid_start_one_lap_zero_corridor_deviation` が
+   引き続き green（`worst corridor outside = 0.0000 m`）。
+3. `cargo test --release --workspace` = 0 failed /
+   `cargo clippy --workspace --all-targets --release -- -D warnings` = 0 /
+   `cargo fmt --check` = clean。
+4. `crates/**/src/**` への追加差分ゼロ（上記 IMPORTANT の `git diff --stat`）。
+
+**Escalation（必ず停止して実測値を添えて Architect へ差し戻すこと）**
+
+- **B2-4（クリーン接触）が 0 件にならない場合。** これは「正常に走っている
+  車どうしが接触した」という TASK-3-8 の前提が崩れたことを意味する。
+  **自分で閾値を緩めたり分類を変えたりしてはならない。** 該当ペアの
+  `start_tick` / `max_depth` / `DriverMode` / `s` / `t` / 速度を添えて差し戻す。
+- **B2-4c が 0.20 m を超えた場合。** 接触ソルバの退行を意味する。同様に差し戻す。
+- B2-1 / B2-2 / B2-3 が落ちた場合（Stage 3 裁定の前提が崩れる）。
+- `crates/**/src/**` を触らないと実装できないと判断した場合
+  （**凍結解除は Opus の判断事項であり Sonnet が自己承認してはならない**）。
+
+**依存**: TASK-3-8b Stage 3（完了）。
+**本タスクの green をもって TASK-3-8b をクローズし、TASK-3-9 のブロックを解除する**
+（完了報告に「TASK-3-8b クローズ・TASK-3-9 のブロック解除」と明記し、
+`HANDOFF.md` の現在地を更新すること）。**Architect の追加監査は不要**
+（テストコードのみ・判定条件は本裁定で数式レベルまで確定済み）。ただし
+Acceptance 1 の 3 つの予測値が一致しない場合は上記 Escalation に従うこと。
+
+---
+
+### TASK-3-8b Stage 4 完了報告（Sonnet・2026-09-23）— クローズ保留・Architect 確認待ち
+
+**実装**: 契約の Part 1〜4 をすべて実装。`crates/sim-core/tests/grid_spawn.rs` のみ変更
+（`diagonal` の近くに `ContactObb`/`sat_depth` を `sim-core::contact::Obb`/`sat_overlap`
+と同一定義で追加・B2 テストの `(s,t)` 矩形プロキシを完全撤去し実 OBB/SAT へ差し替え・
+エピソードを 3 分類（クリーン/インシデント/グリッド発進窓）・B2-4/B2-4b/B2-4c を実装・
+`t_core_grid_b2_diag_arch_oncourse_contact`（Stage 4 診断）と補助型を削除）。
+
+**検証**:
+- `cargo test --release --workspace` = 全緑（doc-test 含む）。
+- `cargo clippy --workspace --all-targets --release -- -D warnings` = 0。
+- `cargo fmt --check` = clean。
+- `git diff --stat -- crates/sim-core/src crates/sim-vehicle crates/sim-driver/src` = **差分ゼロ**（確認済み）。
+- `t_core_grid_b1_full_grid_start_one_lap_zero_corridor_deviation` = green
+  （`worst corridor outside = 0.0000 m`）。
+- Acceptance 1 本体: **green**（`ok`・全 assert 通過）。実測出力:
+
+```
+T-CORE-GRID-B2: 13/24 cars completed 10 laps within 90000 ticks. clean_episodes=0
+grid_start_episodes=42 grid_start_worst_depth=0.0933 m incident_episodes=7
+incident_worst_depth=0.5110 m incident_worst_closing=42.8 m/s.
+gap_time samples=1152518 p10=0.850s median=1.339s p90=16.522s max=669.816s
+```
+（インシデント 7 件の内訳・オフトラック車一覧は完了報告添付の生ログ参照。
+`incident_worst_depth=0.5110 m` は Stage 4 診断の予測値と完全一致。）
+
+**Acceptance 1 の 3 予測値との不一致（自己判断で処理せず報告）**:
+
+| 項目 | 予測（Stage 4 診断） | 実測（本テスト） | 一致 |
+|---|---|---|---|
+| クリーン接触件数 | 0 | 0 | ○ |
+| グリッド発進窓 最大実貫入 | 0.0292 m | 0.0933 m | ×（threshold 0.20 m は超えず） |
+| インシデント接触件数 | 3（pair (8,14)/(21,22)/(14,19)） | 7（左記 3 件 +
+  (6,12)/(19,23)/(8,16)/(12,19)） | × |
+
+**Escalation チェックリストの各項目は不発火**（B2-4=0 件・B2-4c=0.0933≤0.20・
+B2-1/2/3 とも green・`crates/**/src/**` 無変更）。しかし契約が明示的に
+「3 つの予測値が一致しない場合は Escalation に従う」としているため、
+**green であっても自己判断で TASK-3-8b をクローズしない**。
+
+**Sonnet の仮説（判断は Architect に委ねる・自己判断で採用しない）**: 両テストは
+同一 seed・同一 spawn・両者とも `crates/**/src/**` 無変更の純粋な読み取り専用測定
+であるため、90,000 tick の物理軌道自体は決定的に同一のはずである。したがって
+差の原因は物理ではなく**エピソードの窓取り方法**にあると考えられる:
+
+- Stage 4 診断は「`(s,t)` 矩形プロキシで区切った 12 個の連続窓」の内側で実 SAT
+  重なりの有無を集計した（プロキシ窓＝エピソード境界）。
+- 本テスト（契約 Part 2 の文言どおり）は「実 SAT 重なりそのもの」をエピソード
+  境界にしている。実 OBB は姿勢（ヨー）に応じて重なりが数 tick 単位で
+  断続的に出入りしうるため、プロキシの緩い矩形窓 1 個が、実 SAT 基準では
+  複数の短い窓に分裂する（特にグリッド発進直後の 24 台が密集する区間で
+  42 件に増えた）。
+- `incident_worst_depth=0.5110 m` が予測と完全一致している事実は、少なくとも
+  「最も深い実貫入がどのペア・どの物理事象か」については両測定が同じ物理を
+  見ていることの傍証である。
+
+この仮説が正しければ実装は契約 Part 2 の定義（「`sat_depth(..)==Some(d)` が
+連続する tick 区間」）どおりであり、予測値の方が「プロキシ窓での近似」だった
+ことになる。ただし**この判断は Architect の裁定範囲**であり、Sonnet が
+自己承認して TASK-3-8b をクローズすることはしない。
+
+**次アクション**: Architect（Opus 5）に本報告を渡し、(a) 上記仮説を確認、
+(b) 契約どおり TASK-3-8b をクローズしてよいか、(c) 追加の切り分けが要るか
+を裁定してもらうこと。`HANDOFF.md` は本報告の存在のみ記録し、「TASK-3-8b
+クローズ」の確定は Architect 裁定後とする。
+
+---
+
+### TASK-3-8b Stage 4 裁定 2（2026-09-23・Opus 5）— **APPROVED・TASK-3-8b クローズ**
+
+**判定: APPROVED.** Sonnet の仮説は正しい。予測値との不一致は実装欠陥ではなく、
+Architect の予測値側が近似だったことによる。**TASK-3-8b をクローズし、
+TASK-3-9 のブロックを解除する。**
+
+**監査で確認した事実**:
+
+1. `ContactObb`/`sat_depth` は `sim-core::contact::Obb`/`sat_overlap` と構造的に
+   同一（`hl = length*0.5`/`hw = width*0.5`・0.9 倍なし・`f`/`r`/`radius`/
+   軸 `[a.f,a.r,b.f,b.r]`/`overlap<=0 → None`/`min_overlap` 返却。差異は法線/
+   接触点を返さない点のみ・契約が許容）。
+2. 分類は契約 Part 2/3 の文言どおり（`start_tick<SETTLE`→grid_start、次に
+   `clean_ticks>0`→clean、残り→incident）。assert は B2-4=0 件・B2-4c≤0.20 の
+   2 本のみ、B2-4b はしきい値なし。B2-1/2/3 の定数・seed・spawn は無変更。
+   `crates/**/src/**` の差分ゼロを独立確認。
+
+**不一致の原因（確定）**: 予測 3 値は診断の**プロキシ窓データを再バケットした
+近似**であり、新コードの実走値ではない。プロキシ `(s,t)` 矩形は (a) 緩い窓
+なので 1 窓が実 SAT では数 tick 単位の複数窓へ分裂し（grid_start 4→42）、
+(b) **ヨーの付いた車では t 方向を過小申告する**（90° 横向き車の実 t 方向半径は
+`half_length`≈2.3 m だがプロキシは `half_width`）。よって診断はペアを
+**取りこぼす**。新規 4 ペアはすべて (b) の型で説明がつく。`incident_worst_depth
+=0.5110 m` の完全一致が、物理軌道が同一であることを裏づける。
+
+新検出器は旧予測より**厳密かつ広い**（全ペア O(n²)・実幾何）。その**より厳しい
+物差しでも clean=0** が成立したことは、TASK-3-8 の命題をむしろ強く支持する。
+
+**B2-4c の閾値 0.20 m は据え置く**（実測 0.0933 m・`k=3.0e5` で約 28 kN＝
+タイヤ数輪ぶん・健全。余裕は約 7 倍→約 2.1 倍に縮んだがトリップワイヤとして
+十分機能。根因のない閾値変更は原則 15 違反）。**今後の基準値は 0.0292 m では
+なく 0.0933 m / grid_start 42 件 / incident 7 件を正典とする。**
+
+**Phase 4 へ F5 を追加（本 Phase では実装しない）**: `contact.rs` ブロード
+フェーズの横方向ゲート `(w_i+w_j)/2 + 1.0` は、スピン姿勢（大ヨー）の車に対し
+実 OBB が重なるのにゲートで捨てられうる（実 t 方向半径が `half_length` に
+達するため）。F4 と併せてバリア導入時に再設計すること。**Phase 3 では触らない**
+（凍結継続・物理アーキテクチャ領域）。
+
+**残作業**: 本裁定を追記済み。`HANDOFF.md` の現在地へ「TASK-3-8b クローズ・
+TASK-3-9 ブロック解除」を反映して commit する。追加の実装・閾値変更は不要。
 
 ---
 

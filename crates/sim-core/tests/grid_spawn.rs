@@ -7,8 +7,8 @@
 //!
 //! `crates/sim-race/**` は変更しない。ここは配線とアセット依存の検証のみ。
 
-use sim_core::{DriverMode, DriverModel, RacingLine, Track, VehicleId, World};
-use sim_math::Rng;
+use sim_core::{DriverMode, DriverModel, RacingLine, Track, VehicleEntry, VehicleId, World};
+use sim_math::{Rng, Vec2, Vec3};
 use sim_race::{build_grid, GridSpec};
 use sim_track::load_track;
 use sim_vehicle::VehicleParams;
@@ -102,6 +102,55 @@ fn spawn_grid(
 fn diagonal(p: &VehicleParams) -> f64 {
     let d = &p.dimensions;
     (d.length * d.length + d.width * d.width).sqrt()
+}
+
+/// 水平面（XZ）上の OBB。`crates/sim-core/src/contact.rs` の `Obb` と同一定義。
+/// 片方を変えたらもう片方も変えること。
+struct ContactObb {
+    c: Vec2,
+    f: Vec2,
+    r: Vec2,
+    hl: f64,
+    hw: f64,
+}
+
+impl ContactObb {
+    fn from_entry(e: &VehicleEntry) -> Self {
+        let st = e.vehicle.state();
+        let f = (st.orientation * Vec3::X)
+            .xz()
+            .try_normalize()
+            .unwrap_or(Vec2::X);
+        let d = e.vehicle.params().dimensions;
+        ContactObb {
+            c: st.position.xz(),
+            f,
+            r: f.perp(),
+            hl: d.length * 0.5,
+            hw: d.width * 0.5,
+        }
+    }
+
+    fn radius(&self, axis: Vec2) -> f64 {
+        self.f.dot(axis).abs() * self.hl + self.r.dot(axis).abs() * self.hw
+    }
+}
+
+/// `sim-core::contact::sat_overlap` と同一定義（貫入深度のみ・法線/接触点は不要）。
+/// 片方を変えたらもう片方も変えること。
+fn sat_depth(a: &ContactObb, b: &ContactObb) -> Option<f64> {
+    let delta = b.c - a.c;
+    let mut min_overlap = f64::INFINITY;
+    for axis in [a.f, a.r, b.f, b.r] {
+        let overlap = a.radius(axis) + b.radius(axis) - delta.dot(axis).abs();
+        if overlap <= 0.0 {
+            return None;
+        }
+        if overlap < min_overlap {
+            min_overlap = overlap;
+        }
+    }
+    Some(min_overlap)
 }
 
 /// A 群 — 24 台の全枠が `white_bounds` の内側（車半幅込み）に収まる。
@@ -415,10 +464,6 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
     let models = varied_models(0xB2, N_CARS);
     spawn_grid_varied(&mut world, &coords, 7, &models);
 
-    let p = params();
-    let half_len = p.dimensions.length * 0.5 * 0.9;
-    let half_wid = p.dimensions.width * 0.5 * 0.9;
-
     let track_length = world.track().length();
     let mut prev_s: Vec<f64> = world.vehicles().iter().map(|e| e.coord.s).collect();
     let mut traveled = [0.0_f64; N_CARS];
@@ -435,18 +480,41 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
 
     let mut gap_times: Vec<f64> = Vec::new();
 
+    /// 接触エピソード（`sat_depth(..) == Some(d)`（`d > 0`）が連続する tick 区間）。
     struct Episode {
         start_tick: u64,
-        oncourse: bool,
-        max_pen: f64,
+        end_tick: u64,
+        max_depth: f64,
+        max_closing: f64,
+        clean_ticks: u64,
+        ever_off_at_worst: [bool; 2],
+        within_at_worst: [bool; 2],
+    }
+    /// TASK-3-8b Stage 4 裁定 §3 の 3 分類（B2-4/B2-4b/B2-4c）に振り分ける。
+    fn classify_episode(
+        key: (usize, usize),
+        ep: Episode,
+        settle_ticks: u64,
+        clean: &mut Vec<(usize, usize, Episode)>,
+        incident: &mut Vec<(usize, usize, Episode)>,
+        grid_start: &mut Vec<(usize, usize, Episode)>,
+    ) {
+        if ep.start_tick < settle_ticks {
+            grid_start.push((key.0, key.1, ep));
+        } else if ep.clean_ticks > 0 {
+            clean.push((key.0, key.1, ep));
+        } else {
+            incident.push((key.0, key.1, ep));
+        }
     }
     let mut active: std::collections::HashMap<(usize, usize), Episode> =
         std::collections::HashMap::new();
-    let mut oncourse_episodes: u64 = 0;
-    let mut oncourse_worst_pen = 0.0_f64;
-    let mut offcourse_episodes: u64 = 0;
-    let mut offcourse_worst_pen = 0.0_f64;
-    let mut offcourse_worst_duration_s = 0.0_f64;
+    // B2-4（ゲート）: 落ち着き窓後・クリーン接触（両車 within かつ ever_off でない）。
+    let mut clean_episodes: Vec<(usize, usize, Episode)> = Vec::new();
+    // B2-4b（報告のみ）: 落ち着き窓後・インシデント接触（片方でも ever_off/!within）。
+    let mut incident_episodes: Vec<(usize, usize, Episode)> = Vec::new();
+    // B2-4c（グリッド発進窓のトリップワイヤ）: start_tick < SETTLE_TICKS。
+    let mut grid_start_episodes: Vec<(usize, usize, Episode)> = Vec::new();
 
     for tick in 0..MAX_TICKS {
         world.step_sim_tick();
@@ -502,36 +570,45 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
             }
         }
 
-        // 追突検出（矩形近似・ペアごとの連続重なりエピソード単位）。
+        // 追突検出（実 OBB/SAT・ペアごとの連続重なりエピソード単位）。
+        let obbs: Vec<ContactObb> = vehicles.iter().map(ContactObb::from_entry).collect();
         let mut overlapping_now: std::collections::HashSet<(usize, usize)> =
             std::collections::HashSet::new();
         for i in 0..vehicles.len() {
             for j in (i + 1)..vehicles.len() {
-                let ds = track
-                    .signed_delta_s(vehicles[i].coord.s, vehicles[j].coord.s)
-                    .abs();
-                let dt = (vehicles[i].coord.t - vehicles[j].coord.t).abs();
-                let pen_s = (2.0 * half_len - ds).max(0.0);
-                let pen_t = (2.0 * half_wid - dt).max(0.0);
-                if pen_s > 0.0 && pen_t > 0.0 {
-                    let key = (i, j);
-                    overlapping_now.insert(key);
-                    let pen = pen_s.min(pen_t);
-                    let oncourse_now = within[i] && within[j];
-                    active
-                        .entry(key)
-                        .and_modify(|ep| {
-                            ep.max_pen = ep.max_pen.max(pen);
-                            if oncourse_now {
-                                ep.oncourse = true;
-                            }
-                        })
-                        .or_insert(Episode {
-                            start_tick: tick,
-                            oncourse: oncourse_now,
-                            max_pen: pen,
-                        });
-                }
+                let Some(depth) = sat_depth(&obbs[i], &obbs[j]) else {
+                    continue;
+                };
+                let key = (i, j);
+                overlapping_now.insert(key);
+                let closing = (vehicles[i].vehicle.state().velocity
+                    - vehicles[j].vehicle.state().velocity)
+                    .xz()
+                    .length();
+                let clean_now = within[i] && within[j] && !ever_off[i] && !ever_off[j];
+                active
+                    .entry(key)
+                    .and_modify(|ep| {
+                        ep.end_tick = tick;
+                        if depth > ep.max_depth {
+                            ep.max_depth = depth;
+                            ep.within_at_worst = [within[i], within[j]];
+                            ep.ever_off_at_worst = [ever_off[i], ever_off[j]];
+                        }
+                        ep.max_closing = ep.max_closing.max(closing);
+                        if clean_now {
+                            ep.clean_ticks += 1;
+                        }
+                    })
+                    .or_insert(Episode {
+                        start_tick: tick,
+                        end_tick: tick,
+                        max_depth: depth,
+                        max_closing: closing,
+                        clean_ticks: u64::from(clean_now),
+                        ever_off_at_worst: [ever_off[i], ever_off[j]],
+                        within_at_worst: [within[i], within[j]],
+                    });
             }
         }
         let ended: Vec<(usize, usize)> = active
@@ -541,15 +618,14 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
             .collect();
         for key in ended {
             let ep = active.remove(&key).unwrap();
-            let duration_s = (tick - ep.start_tick) as f64 * sim_core::SIM_DT;
-            if ep.oncourse {
-                oncourse_episodes += 1;
-                oncourse_worst_pen = oncourse_worst_pen.max(ep.max_pen);
-            } else {
-                offcourse_episodes += 1;
-                offcourse_worst_pen = offcourse_worst_pen.max(ep.max_pen);
-                offcourse_worst_duration_s = offcourse_worst_duration_s.max(duration_s);
-            }
+            classify_episode(
+                key,
+                ep,
+                SETTLE_TICKS,
+                &mut clean_episodes,
+                &mut incident_episodes,
+                &mut grid_start_episodes,
+            );
         }
 
         // 車間時間の分布（同一レーン近傍のみ・車速 3 m/s 以上の tick のみ意味を持つ）。
@@ -578,16 +654,15 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
     }
 
     // ループ終端でまだ重なったままのエピソードを確定する。
-    for (_, ep) in active.drain() {
-        let duration_s = (MAX_TICKS - ep.start_tick) as f64 * sim_core::SIM_DT;
-        if ep.oncourse {
-            oncourse_episodes += 1;
-            oncourse_worst_pen = oncourse_worst_pen.max(ep.max_pen);
-        } else {
-            offcourse_episodes += 1;
-            offcourse_worst_pen = offcourse_worst_pen.max(ep.max_pen);
-            offcourse_worst_duration_s = offcourse_worst_duration_s.max(duration_s);
-        }
+    for (key, ep) in active.drain() {
+        classify_episode(
+            key,
+            ep,
+            SETTLE_TICKS,
+            &mut clean_episodes,
+            &mut incident_episodes,
+            &mut grid_start_episodes,
+        );
     }
 
     let finished = done.iter().filter(|&&d| d).count();
@@ -600,13 +675,28 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
         }
     };
 
+    let worst_depth = |eps: &[(usize, usize, Episode)]| -> f64 {
+        eps.iter()
+            .map(|(_, _, ep)| ep.max_depth)
+            .fold(0.0, f64::max)
+    };
+    let grid_start_worst_depth = worst_depth(&grid_start_episodes);
+    let incident_worst_depth = worst_depth(&incident_episodes);
+    let incident_worst_closing = incident_episodes
+        .iter()
+        .map(|(_, _, ep)| ep.max_closing)
+        .fold(0.0, f64::max);
+
     // B2-5: 報告のみ（しきい値なし）。
     eprintln!(
         "T-CORE-GRID-B2: {finished}/{N_CARS} cars completed {LAPS} laps within {MAX_TICKS} ticks. \
-         oncourse_contact_episodes={oncourse_episodes} oncourse_worst_penetration={oncourse_worst_pen:.4} m. \
-         offcourse_contact_episodes={offcourse_episodes} offcourse_worst_penetration={offcourse_worst_pen:.4} m \
-         offcourse_worst_duration={offcourse_worst_duration_s:.2} s. \
+         clean_episodes={} grid_start_episodes={} grid_start_worst_depth={grid_start_worst_depth:.4} m \
+         incident_episodes={} incident_worst_depth={incident_worst_depth:.4} m \
+         incident_worst_closing={incident_worst_closing:.1} m/s. \
          gap_time samples={} p10={:.3}s median={:.3}s p90={:.3}s max={:.3}s",
+        clean_episodes.len(),
+        grid_start_episodes.len(),
+        incident_episodes.len(),
         gap_times.len(),
         pct(0.10),
         pct(0.50),
@@ -621,6 +711,21 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
                 first_off_tick[i], off_limit_ticks[i], max_abs_t[i], done[i]
             );
         }
+    }
+    // B2-4b（報告のみ・しきい値なし）: インシデント接触 1 件 1 行。
+    for (i, j, ep) in &incident_episodes {
+        eprintln!(
+            "T-CORE-GRID-B2 incident pair=({i},{j}) start_tick={} dur_ticks={} max_depth={:.4} m \
+             max_closing={:.1} m/s ever_off=({},{}) within=({},{})",
+            ep.start_tick,
+            ep.end_tick - ep.start_tick,
+            ep.max_depth,
+            ep.max_closing,
+            ep.ever_off_at_worst[0],
+            ep.ever_off_at_worst[1],
+            ep.within_at_worst[0],
+            ep.within_at_worst[1],
+        );
     }
 
     // B2-1: 恒久停止ゼロ（Stage 2b 固定点の退行ガード）。
@@ -649,11 +754,26 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
          続いた車 {following_stalled_ids:?}"
     );
 
-    // B2-4: オンコース同士の追突エピソードはゼロ。
-    assert_eq!(
-        oncourse_episodes, 0,
-        "B2-4 違反: 両車とも within_limits の追突エピソードが {oncourse_episodes} 件 \
-         （worst_penetration={oncourse_worst_pen:.4} m）"
+    // B2-4: クリーン接触ゼロ（正常に走っている車どうしは接触しない、という
+    // TASK-3-8（Following）が証明すべき命題そのもの。自己判断で緩めないこと）。
+    let clean_pairs: Vec<(usize, usize)> =
+        clean_episodes.iter().map(|(i, j, _)| (*i, *j)).collect();
+    assert!(
+        clean_episodes.is_empty(),
+        "B2-4 違反: 落ち着き窓後・両車 within かつ ever_off でないクリーン接触エピソードが \
+         {} 件（worst_depth={:.4} m・該当ペア {clean_pairs:?}）",
+        clean_episodes.len(),
+        worst_depth(&clean_episodes),
+    );
+
+    // B2-4c: グリッド発進窓（tick < SETTLE_TICKS）の実貫入は接触ソルバの退行検出専用
+    // マージン 0.20 m 以下（K-1-A「案 A」で受理済みの合流過渡そのものであり、
+    // 「この程度なら許す」という品質目標ではない）。
+    assert!(
+        grid_start_worst_depth <= 0.20,
+        "B2-4c 違反: グリッド発進窓の実 OBB/SAT 貫入が {grid_start_worst_depth:.4} m \
+         （閾値 0.20 m 超過）。接触ソルバの退行の可能性——自己判断で閾値を動かさず \
+         Architect へ差し戻すこと"
     );
 }
 

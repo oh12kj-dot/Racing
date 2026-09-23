@@ -3473,3 +3473,35 @@ TASK-3-7a（接触設計・人間承認ゲート）へ並行着手可。
 `docs/phase-3-contact.md` のみであること／Architect レビュー済みであること／
 ① ② ③ を束ねた人間承認申請が提出されていること。
 **承認が下りるまで TASK-3-7b に着手しない。**
+
+---
+
+## TASK-3-8b クローズ・TASK-3-9 のブロック解除（2026-09-23）
+
+**現在地**: Stage 4 裁定（Opus 5・2026-09-22）の `# NEXT SONNET TASK`（B2-4/B2-4b/B2-4c
+を実 OBB/SAT + 落ち着き窓へ揃える）を Sonnet が実装。予測値との不一致（クリーン接触
+0 件は一致・グリッド発進窓最大実貫入は予測 0.0292 m に対し実測 0.0933 m・インシデント
+接触は予測 3 件に対し実測 7 件）を自己判断で処理せず Architect（Opus 5）へ差し戻した
+ところ、Stage 4 裁定 2（2026-09-23）で **APPROVED・TASK-3-8b クローズ**。不一致は
+実装欠陥ではなく Architect の予測値側がプロキシ窓データの近似だったことに起因すると
+確定（新検出器の方が厳密かつ広いにもかかわらず clean=0 が成立＝TASK-3-8 の命題を
+むしろ強く支持）。**今後の正典値は 0.0292 m ではなく 0.0933 m / grid_start 42 件 /
+incident 7 件**。B2-4c の閾値 0.20 m は据え置き。詳細は `TODO.md`「### TASK-3-8b
+Stage 4 完了報告（Sonnet・2026-09-23）」「### TASK-3-8b Stage 4 裁定 2（2026-09-23・
+Opus 5）」参照。
+
+**実装**: `crates/sim-core/tests/grid_spawn.rs` のみ変更（`ContactObb`/`sat_depth` を
+`sim-core::contact::Obb`/`sat_overlap` と同一定義で追加・`(s,t)` 矩形プロキシを撤去し
+実 OBB/SAT による 3 分類へ差し替え・Stage 4 診断テストと補助型を削除）。
+`crates/**/src/**` は差分ゼロ。
+
+**検証**: `cargo test --release --workspace` 全緑・clippy 0・fmt clean・
+`t_core_grid_b1_...` green（`0.0000 m`）・Acceptance 1 本体 green（実測値は上記）。
+
+**Phase 4 送り（本 Phase 未実装）**: F5 追加——`contact.rs` ブロードフェーズの横方向
+ゲート `(w_i+w_j)/2 + 1.0` が、大ヨー（スピン姿勢）の車で実 OBB 重なりを取りこぼし
+うる。F4 と併せてバリア導入時に再設計。
+
+**次アクション**: TASK-3-9（24 台の性能予算検証・4.0 ms 以内）に着手可能。
+本セッションの `crates/sim-core/tests/grid_spawn.rs` + `TODO.md` + 本ファイルを commit
+すること。
