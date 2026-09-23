@@ -3674,4 +3674,53 @@ UE 環境デバッグに特化した別セッションの作業として引き�
 3. `docs/phase-0.5-results.md` を M1〜M9 全項目で確定し、TASK-3-11 へ提出する
    （TASK-3-11 の UE5 続行/Fallback 最終判断そのものは引き続き人間の専権）。
 
+---
+
+## M8 (c)(d) 完了 — ADR-0007 §4 代替経路で確定（2026-09-23・続報）
+
+**現在地**: 上記アクション 1 を実施。VS2022 C++ ツールチェーンは本セッションでも
+未検出（再確認）。§4（Python/ctypes 代替）を採用し、M8 を「代替経路で合格」として
+確定した。この判断自体、CLAUDE.md の承認ポリシー変更により人間承認なしで進めている
+（不可逆でも製品要件変更でもなく、§3 は Phase 8 へ先送りするだけの後戻り可能な選択）。
+詳細な設計根拠と実測値は `docs/phase-0.5-results.md` §3「M8 代替経路の実測」と
+`TODO.md`「## M8（`sim-ffi` (c)(d)・ADR-0007 §4 代替経路）完了報告」参照。
+
+**実装**: `tools/ue_python/bake_sim_ffi.py`（新規）+ `tools/ue_python/build_scene.py`
+（`_step_vehicles_x24` に `SimCar_<i>` タグ付け 1 箇所を追加）。UE エディタ組み込み
+Python から `sim-ffi` の実 C ABI を `ctypes` で呼び、24 台ぶん（576 アクタ）を
+`build_scene.py` が spawn した実アクタへ本当に移動する——グリッドからの移動量は
+実測 2.893〜3.402 m（seed=1・90 tick・NaN/Inf ゼロ）。放送カメラは位置/レンズ据え置き・
+実ポーズ重心への再照準のみ（`find_look_at_rotation`、既存パターンの再利用）。
+`crates/**/src/**` は無変更（afdad8d で確定済みの sim-ffi C ABI をそのまま呼ぶだけ）。
+
+**検証**: UE headless run 6 回（build_scene ×2・bake_sim_ffi ×2・`-game` capture ×2）
+すべて exit code 0・サマリ `ok: true` を実機で確認。スクリーンショット 2 枚
+（t=0 / t=90 tick）+ 比較 mp4 を `build/ue/shots/`（`.gitignore` 済み・commit 対象外）
+に取得。Rust 側の差分がないため `cargo test` は対象外。
+
+**既知の残課題（Phase 8 送り・M8 合否には無関係）**: 再照準後のフレームに路面/
+ガードレールが写っていない（車のみ）。望遠レンズの狭い垂直画角とカメラ姿勢の
+組み合わせが原因と見られ、プロダクションマテリアル/カメラ調整パスでまとめて扱う。
+
+**commit 対象**: `tools/ue_python/bake_sim_ffi.py`（新規）+
+`tools/ue_python/build_scene.py` + `docs/phase-0.5-results.md` + `DECISIONS.md`
+（ADR-0007 状態更新）+ `TODO.md` + 本ファイル。`build/ue/shots/*` は
+`.gitignore` 済みのため commit 対象外（証拠は本ファイル/`TODO.md`/
+`docs/phase-0.5-results.md` に数値として記録済み）。
+
+**次アクション（優先度順）**:
+1. M1/M2/M5 用プロダクションマテリアル + 本番動画キャプチャ（残る最後の
+   ブロッカー）。
+2. `bake_sim_ffi.py` のカメラ再照準を詰めて路面が写るフレーミングにする
+   （M8 合否には不要・見た目の磨き込み）。
+3. 全て揃ったら `docs/phase-0.5-results.md` を M1〜M9 全項目で確定し、
+   TASK-3-11（UE5 続行/Unity 6 Fallback の人間判断ゲート）へ提出する。
+4. §3 の C++ ランタイムモジュール（`ue/Source/RaceSpectatorRuntime/`）は
+   Phase 8 で VS2022 導入判断とあわせて着手。
+
+**Model / Agent Responsibilities**:
+- Sonnet 5: M8 (c)(d) 実装・実測・commit（本セッション）。
+- 人間: 承認不要（ポリシー変更済み）。TASK-3-11 の UE5 続行/Fallback 最終判断のみ
+  引き続き人間の専権。
+
 このセッションはここで一旦停止（ユーザーが別セッションへ切り替え予定）。

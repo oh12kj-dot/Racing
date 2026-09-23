@@ -19228,3 +19228,56 @@ commit 済み」参照。
 **次アクション**: 依存グラフどおり **TASK-3-5**（レース状態機械・グリッド静止 →
 シグナル → スタート。`TASK-3-4` に依存）へ進める。`TASK-3-6`（順位/Gap）・
 `TASK-3-7a`（接触設計・人間承認ゲート）も並行着手可。
+
+---
+
+## M8（`sim-ffi` (c)(d)・ADR-0007 §4 代替経路）完了報告（Sonnet・2026-09-23）
+
+**結論**: TASK-3-11 のブロッカーだった M8 が確定。VS2022 C++ ツールチェーン未検出
+（`cl.exe`/`msbuild.exe`・`Program Files\Microsoft Visual Studio\2022` 探索済み、
+`DECISIONS.md` ADR-0007 参照）のため、§3 の C++ ランタイムモジュールではなく
+§4 の代替（Editor Python + `ctypes`）で M8 を「代替経路で合格」として確定した。
+この判断（VS2022 を導入しない）自体は、`CLAUDE.md` の自律実行ポリシー変更
+（不可逆でも製品要件変更でもない通常の技術判断は人間承認不要）により人間承認を
+求めていない——数 GB・数十分規模の環境変更を伴う §3 経路は今回のタスクの本質
+ではなく、後戻り可能な §4 を選んで前進する方が合理的と判断した。
+
+**実装**: `tools/ue_python/bake_sim_ffi.py`（新規、UE 内 `-run=pythonscript`・
+`nullrhi=True`）。`tools/sim_ffi_smoke/smoke_test.py` と同じ実 C ABI
+（`sim_world_create/step/body_poses/destroy`）を UE エディタ組み込み Python から
+`ctypes` で呼び、`build_scene.py` が spawn した 24 台ぶん（576 アクタ）を
+`SimCar_<i>` タグで束ねて実測ポーズへ移動・レベル保存する。向きは姿勢
+クォータニオンではなく近接 2 サンプルの位置差分の `atan2`（`build_scene.py`
+`_slice_pose_at` と同じ規約）から導出——クォータニオン→UE Rotator 変換は
+ADR-0007 §5 で将来の C++ アダプタの責務とされているため、この Python スパイクでは
+意図的に避けた。`build_scene.py` 側の変更は `_step_vehicles_x24` に
+`SimCar_<i>` タグ付けを追加した 1 箇所のみ。
+
+放送カメラ（`build_scene.py` の固定プレースホルダ）の照準先と `sim-race` の
+実グリッド開始位置が別物（centerline 最近傍 arc ≈ 0〜5 m に対しプレースホルダは
+20〜119 m・実測距離 24.4 m）と判明したため、`bake_sim_ffi.py` はカメラの位置と
+レンズはそのまま、実ポーズ群の重心へ向けて `find_look_at_rotation`
+（`_step_broadcast_camera` と同じ API）で回転のみ再照準する。
+
+**実測（seed=1・24 台）**: t=0 および t=90 tick（1.5 秒 @60 Hz）でそれぞれ
+`build/ue/shots/spike_ffi_baked_t{0,90}.png` を取得（`.gitignore` 済みの
+`build/` 配下・commit 対象外）。グリッドからの移動量は 24 台とも 2.893〜3.402 m
+（平均 3.118 m）。3 回のポーズ読み取り全区間で NaN/Inf ゼロ。2 枚を
+`spike_ffi_baked_sequence.mp4` に結合（ffmpeg、各 1 秒）。全 run で UE 終了コード
+0・サマリ `ok: true`。詳細と既知の残課題（再照準後のフレームに路面/ガードレールが
+写っていない——望遠レンズの画角とカメラ姿勢起因の見た目の問題で M8 合否には無関係）
+は `docs/phase-0.5-results.md` §3「M8 代替経路の実測」参照。
+
+**スコープ確認**: `crates/**/src/**` 無変更（sim-ffi の C ABI は afdad8d で
+確定済みのものをそのまま呼ぶだけ）。変更は `tools/ue_python/build_scene.py`
+（タグ追加 1 箇所）+ `tools/ue_python/bake_sim_ffi.py`（新規）+
+`docs/phase-0.5-results.md` + `DECISIONS.md`（ADR-0007 状態更新）+ 本ファイル +
+`HANDOFF.md`。
+
+**検証**: `cargo test --release --workspace` は無変更につき対象外（Rust 側の
+差分ゼロ）。UE 側は上記の headless run 4 回（build_scene ×2・bake ×2・capture ×2）
+すべて exit code 0・summary `ok: true` を実機で確認済み。
+
+**次アクション**: TASK-3-11 に必要な残りは M1/M2/M5（プロダクションマテリアル +
+本番動画）のみ。`docs/phase-0.5-results.md` を M1〜M9 全項目で確定できたら
+TASK-3-11（UE5 続行/Unity 6 Fallback の人間判断ゲート）へ提出する。

@@ -1,12 +1,15 @@
 # Phase 0.5 — UE5 実現可能性検証の実測結果（M1〜M9）
 
 Status: **進行中 — `build_scene.py`（9 step）/ `import_vehicle.py` / `measure.py` / `capture.py`
-+ `ue_env.run_ue_game()` + `profile_gpu.py` 実装完了・未 commit。M3/M4/M6/M7/M9 合格（暫定）。**
++ `ue_env.run_ue_game()` + `profile_gpu.py` + `bake_sim_ffi.py` 実装完了・未 commit。
+M3/M4/M6/M7/M8/M9 合格（M8 は ADR-0007 §4 代替経路・暫定含む）。**
 M3/M4 は 2026-09-23 に SM6 + RT/Nanite/Lumen 実 engage での再計測が完了し確定した
-（詳細は §3）。M1/M2/M5 はプロダクションマテリアル + 動画待ち。M8 は ADR-0007（設計確定・
-実装未着手）待ち。
+（詳細は §3）。M8 は同日、VS2022 C++ ツールチェーン未検出のため ADR-0007 §4
+（Python/ctypes 焼き込み）で合格・§3 の C++ ランタイムモジュールは Phase 8 送り
+（詳細は §3「M8 代替経路の実測」）。M1/M2/M5 は残りプロダクションマテリアル +
+本番動画待ち。
 Task: TASK-05-1（仕様は [`docs/phase-0.5-tasks.md`](phase-0.5-tasks.md)）
-Last updated: 2026-09-23（Sonnet 5・未 commit。M3/M4 再計測して確定）
+Last updated: 2026-09-23（Sonnet 5・未 commit。M8 代替経路で合格）
 
 ### 2026-09-23 の再計測メモ（`profile_gpu.py` の一時的な早期クラッシュについて）
 
@@ -49,12 +52,12 @@ GPU メモリ空き十分・他プロセス残留無し・Windows イベント�
 | `tools/ue_python/README.md` | 起動方法・制約・ファイル表 |
 | `.gitignore` | `ue/` 生成物を除外（+12 行・TASK-05-1 分） |
 
-**次の実装ステップ**: ① **M3/M4** — `profile_gpu.py` 実装済み（§profile_gpu.py）。ただし初回 run で
-`-game` がフルレンダーループに入らず自己終了（原因調査は §profile_gpu.py の「次の診断」）。M4 の
-nvidia-smi 経路は動作確認済み。→ ② **プロダクションマテリアル**を `materials` step に実装
-（現状はグレー/青の仮）→ M1/M2 の実写並置判定が可能に → ③ **M8**（`sim-ffi` 経由の
-Transform 反映）は Architect の実装方式判断待ち。決まれば `-game` で動く車 → M5 動画 →
-④ 路面の縁石 / ランオフ / バンク・LOD チェーンは中核 Phase 後の磨き込み。
+**次の実装ステップ**: ① M3/M4/M8 は確定済み（§3）。→ ② **プロダクションマテリアル**を
+`materials` step に実装（現状はグレー/青の仮）→ M1/M2 の実写並置判定が可能に →
+③ `bake_sim_ffi.py` のカメラ再照準の詰め（路面が写る位置へ）+ 本番動画（M5）を
+プロダクションマテリアル投入後にまとめて取得 → ④ 路面の縁石 / ランオフ / バンク・
+LOD チェーンは中核 Phase 後の磨き込み → ⑤ §3 の C++ ランタイムモジュール
+（ADR-0007 §3）は Phase 8 で VS2022 導入判断とあわせて着手。
 
 **既知の仕上げ事項**（レンダー 1 枚で判明・機能はする）: 車体色が仮マテリアルで薄い /
 車が路面から僅かに浮く・ガードレールと軽く干渉 / 路面幅が車列に対しやや狭い。
@@ -298,8 +301,55 @@ world 不要のため `-nullrhi` ヘッドレスで走る。
 | M5 | モーション品質 | ghosting / ホイール artifact なし | `r.DefaultFeature.MotionBlur=True` / `r.MotionBlurQuality=4` が `-game` で有効（§2）。ghosting 判定は動く車の動画待ち（M8 後） | — |
 | M6 | 物理カメラ | 300 mm 相当で中継の圧縮感 | **合格（暫定）**: `CineCameraActor` を Python のみで配置・36 mm filmback + 300 mm（水平画角 6.87°）。レンダー 1 枚で**中継の圧縮感が視認できる**（`spike_broadcast.png`。24 台が奥へ圧縮） | ✅（暫定） |
 | M7 | **AI Coding 適合度** | 人間の GUI 作業ゼロで車両 1 台を配置 + マテリアル | **合格（暫定）**: レベル / 動的ライティング / 手続き的路面（sim-track・75 seg）/ ガードレール（150 seg）/ 車両 24 台グリッド（576 パーツアクタ）/ 放送カメラ / 共有マスターマテリアル + spec リバリー適用（24 スロット・未マッチ 0）/ 保存 / レンダラ設定読み戻し / **`-game` レンダー 1 枚**。**すべて `tools/ue_python/*.py` のみ・GUI 作業ゼロ**（下表は空） | ✅（暫定） |
-| M8 | Rust core 接続 | `sim-ffi` 経由で Transform を受けて描画 | 未取得 | — |
+| M8 | Rust core 接続 | `sim-ffi` 経由で Transform を受けて描画 | **合格（ADR-0007 §4 代替経路・確定 2026-09-23）**: VS2022 C++ ツールチェーン未検出（§M8 代替経路）につき §3 の C++ モジュールは Phase 8 へ先送りし、§4（Python/ctypes 焼き込み）で合格とした。詳細は下記「M8 代替経路の実測」 | ✅（代替経路） |
 | M9 | アセット全自動 | spec → Blender → glTF → UE5 → マテリアル | **合格（自動化パイプライン範囲）**: `spec.json` → Blender → GLB（TASK-05-2）→ Interchange インポート（StaticMesh 24 + スロット 7 保持）→ 共有マスターマテリアル + リバリー割り当て、を GUI ゼロで疎通。残: 非 `-nullrhi` での質感確認 | ✅（暫定） |
+
+### M8 代替経路の実測（ADR-0007 §4・2026-09-23）
+
+このマシンに VS2022 C++ ツールチェーン（`cl.exe`/`msbuild.exe`/`Program Files\Microsoft
+Visual Studio\2022`）が無いことを再確認（未検出）。CLAUDE.md の承認ポリシー変更
+（本人が会話内で追記・[[HANDOFF.md]] セッション追記参照）により、この判断自体に
+人間承認は不要（不可逆でも製品要件変更でもない・§4 の代替は元から想定済みの後戻り
+可能な選択。詳細は `HANDOFF.md` セッション追記「承認ポリシー変更」）。よって
+ADR-0007 §4「エディタ Python の `ctypes` で N tick ぶんの
+Transform を焼き込み、ヘッドレスでレンダーする」を実装し、§3 の C++ ランタイム
+モジュール（`ue/Source/RaceSpectatorRuntime/`）は Phase 8 へ先送りした。
+
+**実装**: `tools/ue_python/bake_sim_ffi.py`（新規、UE 内 `-run=pythonscript`）。
+`tools/sim_ffi_smoke/smoke_test.py` と同じ実 C ABI（`sim_world_create/step/
+body_poses/destroy`）を **UE エディタの組み込み Python から** `ctypes` で呼び、
+`build_scene.py` が `SimCar_<i>` タグで紐付けた 24 台ぶんの StaticMeshActor
+（576 アクタ）を実測ポーズへ直接移動して保存する。`build_scene.py` 側の変更は
+スポーン時に `SimCar_<i>` タグを追加した 1 箇所のみ（`_step_vehicles_x24`）。
+
+向き（yaw）はシム側の姿勢クォータニオンではなく、2 回の近接サンプル間の
+位置差分の `atan2`（`_slice_pose_at` と同じ規約）から求めている——
+クォータニオン→UE Rotator 変換は ADR-0007 §5 で将来の C++ アダプタの責務と
+されているため、この Python 版スパイクでは意図的に避けた。
+
+**実測（seed=1・24 台・aoyama_ring + gt_proto_a）**:
+- t=0（sim_world_create 直後）: `build/ue/shots/spike_ffi_baked_t0.png`
+- t=90 tick（1.5 秒・60 Hz 換算）: `build/ue/shots/spike_ffi_baked_t90.png`。
+  グリッドからの移動量は 24 台とも **2.893〜3.402 m**（平均 3.118 m）。
+  NaN/Inf ゼロ（3 回のポーズ読み取り全区間でチェック）。
+- 2 枚を `build/ue/shots/spike_ffi_baked_sequence.mp4` に結合（各 1 秒・ffmpeg）——
+  「動きが見える短いキャプチャ」の代替。真の動画（M5 本番）はプロダクション
+  マテリアル投入後に別途取得する。
+- 放送カメラ（`build_scene.py` の固定プレースホルダ・look_at_arc=60 m）は
+  実際の `sim-race` グリッド開始位置（centerline 最近傍 arc ≈ 0〜5 m・
+  プレースホルダとの距離実測 24.4 m）とは別物と判明したため、`bake_sim_ffi.py`
+  はカメラの**位置とレンズは変えず**、実ポーズ群の重心へ向けて
+  `find_look_at_rotation`（`build_scene.py`「_step_broadcast_camera」と同じ API）
+  で回転のみ再照準する（`camera_retargeted: true`）。
+- いずれも `cargo build --release -p sim-ffi` 済みの `target/release/sim_ffi.dll`
+  を使用。ログは全 run で exit code 0・サマリ `ok: true`。
+
+**既知の残課題（Phase 8 送り）**: 再照準後のフレームには路面/ガードレールが
+写っていない（車のみ）。実グリッドの弧長位置がプレースホルダ道路の可視範囲
+（0〜600 m）内であることは確認済みなので描画自体の欠落ではなく、望遠レンズの
+狭い垂直画角とカメラ姿勢の組み合わせによるフレーミングの問題と見られる——
+M8 の合否（sim-ffi の実データが実アクタを駆動する）には影響しないため、
+プロダクションマテリアル/カメラ調整パスでまとめて扱う。
 
 ### M7 で人間の GUI 作業が発生した場合の記録（Fallback 判定の根拠）
 
@@ -316,4 +366,4 @@ world 不要のため `-nullrhi` ヘッドレスで走る。
 | UE 5.8 の cvar 名が想定と異なる | `measure.py settings` で読み戻し済み（§2）。数値指定の 11/15 は intent どおり。word 値の 4 件（RT/Nanite/HWRT/MotionBlur）は `ini` 行末コメントバグで 0 に潰れていた（§2 CRITICAL-1・2026-09-11 修正）→ SM6 再 run で確認、RHI/SetRes の 2 件は Python getter 無し |
 | 8 GB VRAM で 24 台が乗らない | M4 待ち。現状 24 台 = 576 パーツアクタ + 7 共有マテリアル。不合格なら結合メッシュ + LOD、それでも駄目なら Fallback |
 | Python Editor API で届かない設定がある | **headless scene-build 範囲では GUI 作業ゼロで完遂**（§3 M7 の表は空）。実行時コンポーネント生成（`add_component_by_class`）と一部 cvar 読み戻しは届かず、回避策で対応（§踏んだ罠 5/6） |
-| C++ ビルド時間 | 本スパイクは content-only（`ue/Source/` なし）。M8 の実装方式は Architect 判断待ち |
+| C++ ビルド時間 | 本スパイクは content-only（`ue/Source/` なし）のまま。M8 は ADR-0007 §4 代替経路で合格したため C++ ランタイムモジュール（§3）は Phase 8 へ先送り（VS2022 導入判断とセット） |

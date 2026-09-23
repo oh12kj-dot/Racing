@@ -427,8 +427,14 @@ def _step_vehicles_x24(unreal) -> dict:
                 actor.static_mesh_component.set_mobility(
                     unreal.ComponentMobility.MOVABLE
                 )
+                # SimCar_<i> identifies which sim-ffi vehicle index this part
+                # belongs to, independent of the part name (ADR-0007 §3) —
+                # tools/ue_python/bake_sim_ffi.py groups actors by this tag to
+                # move a whole car (all its part actors) together.
+                tags = [unreal.Name(f"SimCar_{idx:02d}")]
                 if is_lod0:
-                    actor.tags = [unreal.Name("LOD0")]
+                    tags.append(unreal.Name("LOD0"))
+                actor.tags = tags
             if is_lod0:
                 lod0.append(f"SpikeCar_{idx:02d}")
             cars += 1
