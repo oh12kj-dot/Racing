@@ -4109,3 +4109,29 @@ TASK-4-1（F5: 接触ブロードフェーズ横ゲートの保守化）を実�
 - Opus 5: Phase 4 スコープ裁定（bounded review・本セッション）。
 - 次セッション: TASK-4-2 着手（Sonnet 5 で継続可、人間承認不要。凍結解除は
   Opus ゲートでのみ）。
+
+---
+
+## TASK-4-2（横方向スタック権限設計）提出・Opus ゲート審査中（Sonnet・2026-09-24）
+
+**現在地**: `docs/phase-4-lateral-authority.md`（新規）を提出した。K-14/K-1-A/K-13
+を「オフセット経路 `Δt(s)`」1 本の設計で統合。オンライン不活性（`Δt≡0` で
+ビット不変）を明示的に設計に組み込み、遷移長下限の数値例（グリッド全幅
+5.5m からの合流が 78m のグリッドストレートで成立・`L_trans≈68.3m`）を
+実測データ（診断テスト `t_core_ai_diag_task4_2_launch_speed_at_78m`）で
+裏付けた。`crates/**/src/**` の diff は空（純加算の診断テスト 1 本のみ）。
+`cargo test --release` 全緑・clippy 0・fmt clean。詳細は `TODO.md`
+「TASK-4-2 提出報告」参照。
+
+Opus へ bounded review を依頼済み（凍結解除範囲の確定・オンライン不活性
+主張の検証・数値例の再計算確認）。**Sonnet は自己承認していない。**
+
+**次アクション**: Opus ゲート裁定を待つ間、逐次で TASK-4-3（空力ウェイク
+設計・スタブ）に着手する（裁定どおり・技術的依存なし）。ゲートが
+APPROVED/APPROVED WITH NOTES なら Architect が TASK-4-4 の実装契約を
+起票するので、そちらへ進む。REJECTED なら本文書の設計を訂正する。
+
+**Model / Agent Responsibilities**:
+- Sonnet 5: 設計文書執筆・診断測定・提出（本セッション）。
+- Opus 5: TASK-4-2 の bounded gate review（本セッション・進行中）。
+- 次セッション: ゲート結果に応じて TASK-4-4 着手 or 設計訂正。
