@@ -17546,6 +17546,34 @@ ADR-0007 §3（UE5 C++ モジュール本体・M8 の (c)(d)）。
 
 ---
 
+## TASK-3-11 クローズ — M1/M2 判定をユーザーが Opus へ委譲（Sonnet・2026-09-24）
+
+**結論**: M1〜M9 全項目確定。**TASK-3-11（Phase 3 Exit・UE5 続行判定）を
+クローズする。推奨: UE5 続行。ADR-0004 Unity 6 Fallback は発動しない。**
+
+**経緯**: `bake_sim_ffi.py` 再実行 + `-game` HighResShot で最新画像を再取得
+したところ、車体プレースホルダ形状・無テクスチャ材質・環境装飾なしのため
+実写並置が不可能と判明。ユーザーへ状況を提示し判断を仰いだところ、ユーザーは
+M1/M2 の具体的な合否判断を Architect (Opus) へ明示的に委譲した（本タスクの
+契約文言「Architect/Sonnet はいずれも決定しない」はユーザー自身の権限内の
+委譲により上書きされた）。
+
+**Opus 判定**: M1 PASS（暫定・パイプライン起因の欠陥なし、観測欠陥は全て
+アセット/装飾/キャプチャ手法起因）。M2 INCONCLUSIVE・非ブロッキングで暫定
+PASS（M3/M4 の Lumen+HW RT engage 実測を根拠。真のちらつき判定はプロダクション
+マテリアル + 動画まで延期）。総合推奨: UE5 続行。
+
+詳細・実測値・Opus 判定全文は `docs/phase-0.5-results.md`「M1/M2 判定 —
+Architect (Opus) への委譲」節 および `HANDOFF.md`
+「M1/M2 判定をユーザーが Opus へ委譲 → TASK-3-11 事実上クローズ」節を参照。
+
+**残課題**: M5 の ghosting/ホイール artifact リアルタイム判定のみ Phase 8
+（ADR-0007 §3 C++ ランタイムモジュール・VS2022 導入時）へ持ち越し。
+
+**次**: Phase 3 を正式クローズし Phase 4（接触/バリア設計、PLAN.md 参照）へ。
+
+---
+
 ## TASK-3-10 完了報告（Sonnet・2026-09-23）
 
 **結論**: Trackside + Chase の 2 カメラモード実装完了。`view-engineering/**` のみ変更

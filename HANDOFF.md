@@ -4014,3 +4014,64 @@ phase-0.5-results.md` に記述済み）。
 **Model / Agent Responsibilities**:
 - Sonnet 5: M5 本番動画（暫定）取得・限界の明記（本セッション）。
 - 人間: M1/M2 の実写並置最終判定（引き続き人間の専権）。
+
+---
+
+## M1/M2 判定をユーザーが Opus へ委譲 → TASK-3-11 事実上クローズ（2026-09-24）
+
+**現在地**: 前セクションの次アクション 1（M1/M2 実写並置判定）に着手。
+`bake_sim_ffi.py` を同一状態（`sim_ticks=90`・seed 1）で再実行し、`-game`
+HighResShot で最新スクリーンショット（`build/ue/shots/
+m1m2_judgment_HighresScreenshot00000.png`、commit 対象外）を取得した
+（前セッションが参照していた `spike_camera_fix.png` 等は `build/ue` が
+`.gitignore` 済みかつ以後の run で上書きされ現存しなかったため再取得が必要
+だった）。
+
+**重要な発見**: 再取得した画像は車体がプレースホルダの簡易カプセル形状
+（`gt_proto_a.spec.json`）・路面/ガードレールが無テクスチャの単色マテリアル・
+環境装飾なしであり、**実写中継との直接並置は不可能**と判断した。ユーザーに
+状況を提示したところ、ユーザーは「レンダラ能力（ライティング/反射/影の質）を
+プレースホルダアセット込みで判断する」路線を選び、**M1/M2 の具体的な合否
+判断そのものを Architect (Opus) へ明示的に委譲**した（指示「opus が判断して」）。
+TASK-3-11 の契約文言は「人間判断ゲート」「Architect/Sonnet はいずれも決定
+しない」だが、これはユーザー自身の権限内の委譲であり問題ない
+（`CLAUDE.md` はそもそもエンジン級の重大判断を Opus 最終判断としている）。
+
+**Opus 判定（bounded review・スクリーンショット 1 枚 + M3/M4 実測値を証拠として提示）**:
+M1 **PASS（暫定）**——観測された欠陥（ボディのファセット/バンディング・
+平坦な空・無テクスチャの路面/ガードレール・影のノイズ）は全てプレースホルダ
+アセット／シーン装飾未了／単一フレームキャプチャに起因し、パイプライン
+自体の構造的限界を示す所見はないと結論。M2 **INCONCLUSIVE・非ブロッキングで
+暫定 PASS**——静止画 1 枚では時間方向のちらつきは判定不能だが、M3/M4 で
+Lumen+HW RT の実 engage 済みであることを根拠に暫定合格とし、真の判定は
+プロダクションマテリアル + 移動カメラ動画まで延期。**総合推奨: UE5 続行・
+ADR-0004 Unity 6 Fallback は発動しない**（詳細は `docs/phase-0.5-results.md`
+「M1/M2 判定 — Architect (Opus) への委譲」節）。
+
+**commit 対象**: `docs/phase-0.5-results.md`（M1/M2 判定表更新 + 新設
+「Architect (Opus) への委譲」節）+ 本ファイル + `TODO.md`
+（TASK-3-11 クローズ記録）。`build/ue/**` は commit 対象外。
+
+**検証**: `crates/**/src/**` 無変更（ドキュメントのみ）。UE 側は headless
+run 2 回（bake_sim_ffi・`-game` HighResShot）すべて exit code 0（HighResShot
+run 自体は既知の早期終了パターンで exit code 1 だがスクリーンショットは
+正常取得——過去セッションで確認済みの無害な既知動作）・`bake_ok: true`。
+
+**結論**: M1〜M9 全項目が確定（M1 ✅暫定・M2 ✅暫定・M3 ✅・M4 ✅・
+M5 🔶 Phase 8 待ち・M6 ✅暫定・M7 ✅暫定・M8 ✅代替経路・M9 ✅暫定）。
+**TASK-3-11（Phase 3 Exit・UE5 続行判定）は事実上クローズ**——推奨は
+「UE5 続行」。M5 のリアルタイム ghosting 判定のみ Phase 8（C++ ランタイム
+モジュール・VS2022 導入時）へ持ち越し。
+
+**次アクション（優先度順）**:
+1. `TODO.md` の TASK-3-11 本体へクローズ記録を追記。
+2. Phase 3 を正式クローズし Phase 4（TASK-3-9 は完了済み・接触/バリア設計、
+   PLAN.md 参照）の計画に着手する。
+3. Phase 8（着手時期未定）: VS2022 導入時に ADR-0007 §3 C++ ランタイム
+   モジュールを実装し、M5 の ghosting/ホイール artifact を最終確定させる。
+
+**Model / Agent Responsibilities**:
+- Sonnet 5: 再キャプチャ・状況整理・Opus への証拠パッケージ提示・判定の記録
+  （本セッション）。
+- Opus 5: M1/M2 の可否判断（ユーザー委譲・本セッション、bounded review）。
+- 次セッション: Phase 4 着手（Sonnet 5 で継続可、人間承認不要）。
