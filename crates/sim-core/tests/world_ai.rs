@@ -8077,3 +8077,30 @@ fn t_core_ai_diag_task233_horizon_step_aliasing() {
          （閾値 0.5 m/s 未満なら二次項として棄却）==="
     );
 }
+
+/// TASK-4-2 §2 の遷移長下限の数値例に使う入力データ（新規の機構診断ではない・
+/// K-1 調査チェーンの再開ではない）。静止発進から 78 m（TASK-3-1b 裁定 §5 の
+/// グリッド最前列〜コーナー入口間隔）走った時点の実測到達速度と、その速度での
+/// `PerformanceEnvelope::max_lat_accel` を 1 回だけ記録する。
+#[test]
+#[ignore = "diagnostic: TASK-4-2 §2 の遷移長数値例 — 78m launch speed"]
+fn t_core_ai_diag_task4_2_launch_speed_at_78m() {
+    let envelope = sim_line::PerformanceEnvelope::from_params(&params());
+    const LAUNCH_DISTANCE_M: f64 = 78.0;
+
+    let mut max_speed = 0.0_f64;
+    run_solo_from_until(
+        1,
+        Some(0.0), // 実グリッド位置（t=0）からの静止発進。
+        GRID_S + LAUNCH_DISTANCE_M,
+        |w| {
+            max_speed = max_speed.max(w.vehicles()[0].vehicle.state().forward_speed());
+        },
+    );
+
+    let a_lat = envelope.max_lat_accel(max_speed, 0.0, 1.0, 1.0);
+    eprintln!(
+        "\n=== TASK-4-2 §2: 静止発進から 78 m 時点の到達速度 = {max_speed:.2} m/s・\
+         その速度での a_lat_avail = {a_lat:.3} m/s² ==="
+    );
+}
