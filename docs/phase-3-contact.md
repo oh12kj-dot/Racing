@@ -368,3 +368,48 @@ Deliverables に「最小 Following（TASK-3-8）」を追加し、Phase 4 Accep
 **結論**: 8.1〜8.3 は全件 APPROVED。TASK-3-7b（車車間接触の実装）と
 TASK-3-8（最小 Following）へ着手してよい。実装後は本文書 §7(ii) の
 テスト一覧・TODO.md の既存契約に基づき Opus 5 が監査する。
+
+## 9. F5 修正（TASK-4-1・2026-09-24）
+
+**背景**: TASK-3-8b Stage 4 裁定 §2 F5。ブロードフェーズの横ゲート
+`t_gate = (width_i + width_j) * 0.5 + LATERAL_BUFFER_M` は車体幅だけで
+候補を切っていた。大ヨー（スピン中・真横向き）の車は `t` 方向の実半径が
+`half_length` 側に達するため、実 OBB が重なっていてもゲートで捨てられ
+SAT に到達しないことがあった。Phase 4 の衝突回避（S-08）はスピン車を
+日常的に扱うため、Phase 4 の最初に塞いだ（TASK-4-1）。
+
+**修正**: `crates/sim-core/src/contact.rs` の横ゲートを、車体幅ではなく
+各車の水平外接円半径 `r = 0.5 * sqrt(length² + width²)` の和 +
+`LATERAL_BUFFER_M` へ変更した（`t_gate = r_i + r_j + LATERAL_BUFFER_M`）。
+外接円は全ヨー角で実 OBB を内包するため保守的。`s_margin`（縦方向ゲート）・
+`sat_overlap`・ペナルティ法（`k`・減衰）・力の適用・候補のソート/dedup は
+一切変更していない。
+
+**不活性性**: ゲートを保守化する変更は候補ペアを**増やすだけ**で、SAT が
+最終判定するため、従来ゲートを通っていたペアの結果は不変。回帰テスト
+（`crates/sim-core/src/contact.rs` の `#[cfg(test)] mod tests`——
+`compute_external_forces` が `pub(crate)` のため `crates/sim-core/tests/`
+からは呼べず、同一クレート内のユニットテストとして置いた）で以下を確認:
+- 旧ゲート以上・外接円ゲート未満（`Δt = 3.2 m`。`gt_proto_a`: 旧ゲート
+  3.05 m・新ゲート 6.146 m・真の SAT 境界 3.385 m）かつ yaw 差 90° の配置で、
+  新ゲートは候補を残し SAT が非ゼロの接触力を返す。
+- 同じ `Δt` で両車とも yaw ≈ 0（通常姿勢）なら、新ゲートでも「重ならない」
+  と正しく判定される（過検出しないことの確認）。
+
+**実測（24 台 10 周・`t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report`）**:
+`clean_episodes=0`・`grid_start_episodes=42`・`grid_start_worst_depth=0.0933 m`・
+`incident_episodes=7`・`incident_worst_depth=0.5110 m` —— **B2-4c の正典値
+（0.0933 m / 42 件 / 7 件 / 0.5110 m）と完全に一致**。このシナリオでは
+旧ゲートが見落としていた高ヨー重なりは発生しなかった（見落としの window
+自体に入る配置が今回の乱数系列では生じなかった）ため、結果は変化しなかった。
+B2-4c の閾値 0.20 m は変更していない。
+
+**性能**: `t_perf_tick_budget_24_cars`（release）で Total(Driver+Physics+Contact)
+median 0.8897 ms・p95 1.0797 ms・max 1.4904 ms。予算 4.0 ms/tick に対し
+十分な余裕を維持。
+
+**検証**: `cargo test --release`（workspace 全体）全緑・`cargo clippy
+--workspace --all-targets --release` 0 警告・`cargo fmt --check` clean。
+`crates/sim-vehicle/**` / `crates/sim-driver/**` / `crates/sim-line/**` の
+diff は空。
+テスト一覧・TODO.md の既存契約に基づき Opus 5 が監査する。

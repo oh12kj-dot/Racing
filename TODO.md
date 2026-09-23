@@ -19429,3 +19429,389 @@ artifact の合否判定には使えない（原理的な限界、Phase 8 の C+
 
 **次アクション**: M1/M2 の実写並置人間判定 → `docs/phase-0.5-results.md`
 確定 → TASK-3-11 提出。
+
+---
+
+# Phase 4 — Following + Traffic Awareness（Architect スコーピング 2026-09-24）
+
+PLAN.md「## Phase 4」の Goal は「車が『前車を認識して走る』」。
+Deliverables はスリップストリーム / ダーティエア / 衝突回避 / Blue Flag /
+周回遅れ処理（Following・車間維持は TASK-3-8 で Phase 3 へ前倒し済み）。
+Acceptance は「高密度トラフィック下でも不自然な車間の詰まり・離れが起きない」。
+対応するシナリオテストは TESTING.md S-02（2 台追走・ダーティエアで詰まりきらない）と
+S-08（衝突回避・二次事故率 < 10%）。**S-03〜S-07（追い抜き・防御・並走）は Phase 5。**
+
+Phase 3 から持ち越した構造課題は 9 件（K-1-A / K-1-G / K-13 / K-14 / F1〜F5）。
+本節はそれらの扱いと Phase 4 の順序を確定する。**以下は Architect の拘束的裁定であり、
+Sonnet は人間・Architect への再確認なしにこの順序で着手してよい**（`CLAUDE.md`
+自律実行ポリシー。凍結解除は下記の Opus ゲートでのみ行う）。
+
+## Phase 4 のスコープ裁定（Architect・実装前に必ず読むこと）
+
+1. **Phase 4 は「横方向スタックの権限設計」から始める。K-14 / K-1-A / K-13 は
+   1 つの設計（TASK-4-2）で同時に扱い、別々に直さない。**
+   3 件は同じ構造的事実の 3 つの症状である——**横方向スタックは基準トラジェクトリ
+   1 本しか追従できない**:
+   - K-14: Pure Pursuit の aim 点は `trajectory.world_at(aim_s)` 固定
+     （`controller.rs:271`）で、`Plan::t_target` はアクチュエータに届かない。
+     `planner.rs:152-154` の重み合成も 3 項すべて `t_ref` で恒等的に `t_ref`。
+   - K-1-A: 基準線から離れた状態（`|track_err|` 大）は「追従誤差」としてしか
+     表現できないため、`delta_cs + delta_hd` がロックの 1.9〜2.5 倍を要求して飽和する
+     （TASK-3-1f 裁定 §2。**グリップではなく操舵機構の飽和**）。
+   - K-13: 横タイヤ使用量を `v²|κ_traj(s)|` で代用しており（`controller.rs:296` /
+     `:451` / `:482` / `:546`）、基準線以外の経路では誤る。
+   **裁定する設計方針（TASK-4-2 はこの方針の詳細設計であって、方針の再選択ではない）**:
+   **「オフセット経路」を第一級の追従対象にする。** Planner は基準線からの横オフセット
+   `Δt(s)` を持つ経路を出力し、Controller の aim 点・フィードフォワード曲率・
+   横使用量推定はすべて**その経路**から取る（K-14・K-13 の解消）。
+   合流・車線変更はオフセット経路の**遷移形状**（遷移長を速度とグリップから下限づけた
+   滑らかな遷移）として Planner が作り、その始点は車の現在横位置とする。
+   こうすれば車は常に「自分の経路のほぼ上」にいて `track_err ≈ 0` であり、
+   K-1-A を生んだ大横誤差 regime にそもそも入らない（TASK-3-1b 裁定 §4 の
+   「意図的オフライン走行では `track_err ≈ 0`」という観察をそのまま設計原理にする）。
+   **TASK-3-1f で却下した (a) 操舵権限配分・(b) `lookahead` の横誤差依存化・
+   (c) 横誤差→スロットル結合は、この方針では不要と見込む。** 再導入は TASK-4-2 の
+   設計文書が数値で必要性を示した場合に限る。
+   **`max_steer_angle` の引き上げ（旧案 C）は引き続き禁止**（リアリズムに逆行・
+   `sim-vehicle` 凍結）。
+2. **オンライン不活性を絶対条件とする。** オフセットが恒等的に 0（`w_overtake =
+   w_defensive = 0`・合流遷移なし）のとき、新スタックは現行スタックと**ビット単位で
+   同一の `ControlInput` 列**を出すこと。これが成立する限り Phase 2 受け入れゲート
+   （G-1〜G-5・51 セル robustness sweep・20 周耐久・ラップタイム創発）と
+   Phase 3 の本体ゲートは**再取得不要**。成立しない設計は REJECT する
+   （旧案 B を却下した理由＝Phase 2 検証資産の全面再取得を、ここで再び払わない）。
+   **既知の罠**: 現行 `t_target` は `TAU_T_TARGET` の指数平滑で `t_ref(s)` に対し
+   常に微小な遅れを持つ（`planner.rs:167`）。aim 点を素朴に `t_target` へ移すと
+   オンラインでもビットが変わる。オフセットは `Δt = t − t_ref` として**別状態で**持ち、
+   `Δt ≡ 0` の経路が既存の `trajectory.world_at` と同一の浮動小数点演算になる
+   構成を設計文書で示すこと。
+3. **K-1-G（グリッド全幅分散）は Phase 4 で拾う。ただし TASK-4-4 の後。**
+   オフセット経路による合流が成立すれば `sim-race` の `Grid` 生成の制約値変更だけで
+   済む小タスクになる。`d_lat ≤ 2.117 m` の Phase 3 恒久制約は **TASK-4-5 が
+   PASS するまで有効**。
+4. **F1（グリップ知覚）は配線を Phase 4R へ送るが、K-13 の設計にスロットを切る。**
+   F1 と K-13 は同じ関数（`traction_throttle_cap` / `tyre_brake_pedal_cap` /
+   `deliverable_brake_decel` と `v_cap`）を触る。2 回開けると Phase 2 ゲートを
+   2 回危険にさらすので、TASK-4-2 の設計ではこれらの関数に**路面グリップ係数 `μ_s`
+   の引数を先に通し、Phase 4 では常に 1.0 を渡す**（`x * 1.0` は IEEE でビット不変）。
+   実グリップを配線しない理由: `SurfaceKind::Kerb` の `grip_multiplier = 0.90`
+   （`sim-track/src/surface.rs`）であり、基準線は縁石を使う（`clamp_limits`）ため
+   **実グリップ配線はオンライン不活性を破る**。オフトラック挙動の設計（バリア・
+   回収）と一緒に Phase 4R で決める（TASK-3-8b Stage 3 裁定 §4 の順序判断を維持）。
+5. **F5（ブロードフェーズ横ゲート）は Phase 4 の最初に直す（TASK-4-1）。**
+   当該コードは `crates/sim-core/src/contact.rs:193`（**凍結クレートではない**）。
+   ゲートを「車体外接円の半径和」へ保守化する変更は候補ペアを**増やすだけ**で、
+   SAT（`sat_overlap`）が最終判定するため、従来重なっていなかったペアの結果は不変
+   ＝**バグが効いていた場面以外はビット不変**。接触モデル（ペナルティ法・`k`・
+   減衰）には一切触れないので `docs/phase-3-contact.md` の物理アーキテクチャ変更には
+   当たらない、と Architect が裁定する。S-08（スピン車の回避）は大ヨーの車を
+   日常的に生むので、衝突回避の前に塞ぐ。
+6. **バリア・オフトラック・レースコントロール（F1 配線 / F2 / F4 / バリア本体 /
+   コース外リタイア）は Phase 4 に入れない。「Phase 4R」として別スライスで
+   スコーピングする。** 理由:
+   (i) PLAN.md Phase 4 の Deliverables にも Acceptance にも無い、
+   (ii) バリアはトラックアセットのスキーマ（`schema_version`）変更・静的形状との接触・
+   F4 のサブステップ／貫入クランプを伴う**物理アーキテクチャ変更**であり、
+   Phase 4 の横方向再設計と同時に開けると回帰の寄与が切り分けられない、
+   (iii) Phase 4 の車は依然ほぼ全時間トラック内にいる（衝突回避と Blue Flag の
+   オフセットは `Corridor::clamp_limits` 内）。
+   **Phase 4R は Phase 5 の前提条件**とする（Phase 5 の並走・接触は逸脱を常態化させる）。
+   TASK-4-9（Phase 4 受け入れ）完了時に Architect が Phase 4R のスコープ裁定を書く。
+   Phase 4 中の暫定規則: **オフトラック挙動（`first_off`・リミット外 tick・最大 `|t|`）
+   にしきい値を課すテストを新設しない**（記録のみ・TASK-3-8b Stage 3 裁定 §3 と同じ扱い）。
+   `sim-race` の `retire_stall_ticks` による停止車リタイアは現行のまま使う。
+7. **F3（Gravel `rolling_resistance = 0.25`）は欠陥ではない。変更禁止**（Phase 4R でも）。
+8. **スリップストリーム／ダーティエアは `sim-vehicle` の空力 API 変更を要する。**
+   `aero_loads(p, orientation, velocity)`（`sim-vehicle/src/aero.rs:26`）は外部の
+   気流環境を受け取る口を持たない。`ContactWrench` 経路（外力）で抗力差を注入する
+   ことは**禁止**——ダウンフォース低減（圧力中心・ピッチ）を表現できず、空力を
+   接触に偽装する設計になる。ARCHITECTURE.md §5「将来拡張: dirty air 係数・
+   スリップストリーム」と「拡張予約 `dirty_air` `slipstream`」に従い、
+   **中立値で完全等価な気流環境入力**を `Vehicle::step` へ足す（TASK-3-7b の
+   `external: &[ContactWrench]` が空スライスで等価だったのと同じ型の変更）。
+   `sim-vehicle` 凍結中のため **TASK-4-3（設計のみ）→ Opus ゲート → TASK-4-6（実装）**。
+   ウェイク係数の計算（前車との相対 `s`・`t`・速度から）は `sim-core` 側に置く
+   （`sim-vehicle` は他車を知らない。原則 4・8 も満たす）。
+9. **凍結の扱い（Phase 4 全体）。**
+   - `crates/sim-vehicle/**`: 凍結継続。解除は TASK-4-6 のみ・TASK-4-3 設計文書に
+     列挙された範囲のみ・Opus 承認後。
+   - `crates/sim-driver/**`: 凍結継続。解除は TASK-4-4（横方向スタック）/
+     TASK-4-7（多車 Perception・衝突回避）/ TASK-4-8（Blue Flag 応答）のみ・
+     各設計文書に列挙された関数のみ・Opus 承認後。**`controller.rs` は TASK-4-4 の
+     承認範囲以外ではビット不変に保つ。**
+   - 承認ゲートは `CLAUDE.md` どおり **Opus が APPROVED / APPROVED WITH NOTES /
+     REJECTED を判定**する（人間承認は不要）。Sonnet は凍結解除を自己承認しない。
+10. **ゲートの形式は Phase 2/3 の規律を踏襲する。** 設計タスクは事前登録の
+    受け入れ述語を持ち、結果を見てから述語・閾値を変えない（原則 15）。
+    単一機構が 2 回の診断で特定できなければ追加診断を起票せず Architect へ返す
+    （TASK-3-1d Architect 裁定 項目 6 の規則 (ii)・TASK-3-1f 裁定 §4 で適用した打ち切り規則を Phase 4 にも適用）。
+    Simulation 予算 **4.0 ms（24 台）** は Phase 4 でも維持する（多車 Perception と
+    ウェイク計算は O(n²) 全ペアにしない・`contact.rs` と同じ sweep-and-prune 型を使う）。
+
+### Phase 4 タスク一覧と依存グラフ
+
+| TASK | 内容 | 種別 | 凍結への影響 | 状態 |
+|---|---|---|---|---|
+| 4-1 | F5: ブロードフェーズ横ゲートの保守化 | 実装（小） | なし（`sim-core`） | **完了（2026-09-24）** |
+| 4-2 | 横方向スタック権限設計（K-14 / K-1-A / K-13 + F1 スロット） | 設計のみ | なし（src 凍結） | **即着手可** |
+| 4-3 | 空力ウェイク設計（スリップストリーム / ダーティエア） | 設計のみ | なし（src 凍結） | 4-2 提出後に着手 |
+| 4-4 | 横方向スタック実装 | 実装 | `sim-driver` 部分解凍 | 4-2 の Opus 承認待ち |
+| 4-5 | K-1-G: グリッド全幅分散 | 実装（小） | なし（`sim-race`） | 4-4 待ち |
+| 4-6 | 空力ウェイク実装 | 実装 | `sim-vehicle` 部分解凍 | 4-3 の Opus 承認待ち |
+| 4-7 | 多車 Perception + 衝突回避（S-08） | 設計→実装 | `sim-driver` 部分解凍 | 4-1・4-4 待ち |
+| 4-8 | Blue Flag / 周回遅れ処理 | 設計→実装 | `sim-race` + `sim-driver` 部分解凍 | 4-7 待ち |
+| 4-9 | Phase 4 受け入れ（S-02 / S-08 / 高密度 / T-RACE-10 / 予算） | 検証 | なし | 4-5〜4-8 待ち |
+
+```
+TASK-4-1 (F5・即着手) ─────────────────────────────────────────┐
+TASK-4-2 (横方向設計) ──[Opus ゲート]──> TASK-4-4 (横方向実装) ──┼──> TASK-4-5 (K-1-G)
+                                               │                  └──> TASK-4-7 (多車知覚+回避) ──> TASK-4-8 (Blue Flag)
+TASK-4-3 (ウェイク設計) ──[Opus ゲート]──> TASK-4-6 (ウェイク実装) ──────────────────────────┐
+                                                                                             └──> TASK-4-9 (受け入れ)
+TASK-4-9 ──> 【Architect】Phase 4R（バリア / F1 配線 / F2 / F4 / コース外リタイア）スコープ裁定 ──> Phase 5
+F3: 変更禁止 / d_lat ≤ 2.117 m: TASK-4-5 PASS まで有効
+```
+
+Sonnet は**逐次**に進めること（4-1 → 4-2 → 4-3。Opus ゲート待ちの間に次の
+即着手可タスクへ進んでよい）。同一資料を読む並列エージェントを起動しない。
+
+---
+
+## TASK-4-1 — F5: 接触ブロードフェーズ横ゲートの保守化（`sim-core` のみ）（Architect 起票 2026-09-24）
+
+# NEXT SONNET TASK
+
+**背景**: `crates/sim-core/src/contact.rs:193` の横ゲート
+`t_gate = (width_i + width_j) * 0.5 + LATERAL_BUFFER_M` は車体幅だけで候補を切る。
+大ヨー（スピン中・真横向き）の車は `t` 方向の実半径が `half_length` 側に達するため、
+実 OBB が重なっていてもゲートで捨てられ、SAT に到達しない（TASK-3-8b Stage 4 裁定 2 の F5）。
+Phase 4 の衝突回避（S-08）はスピン車を日常的に扱うため、先に塞ぐ。
+
+**Objective**: 横ゲートを**全ヨー角で保守的**な判定へ置き換え、真の重なりを
+ゲートが捨てないことを保証する。接触モデル（`sat_overlap`・ペナルティ `k`・減衰・
+力の適用）には触れない。
+
+**Scope**
+
+1. `contact.rs` の横ゲートを、各車の**水平外接円半径**
+   `r = 0.5 * sqrt(length² + width²)`（`params().dimensions`）の和に
+   `LATERAL_BUFFER_M` を足した値へ変更する:
+   `t_gate = r_i + r_j + LATERAL_BUFFER_M`。
+   `r` はループ外で車ごとに 1 回だけ計算する（`obbs` と同じ場所で `Vec<f64>`）。
+   **`s_margin`（縦方向）は変えない**——`max_dim + BROADPHASE_BUFFER_M` は
+   外接円直径（車長 ≒ 5 m で ≒ 5.4 m）以上であり既に保守的であることを、
+   コメントに数値で 1 行残す。
+2. 回帰テスト（`crates/sim-core/tests/` に新規または既存の接触テストへ追加・
+   `#[ignore]` なし）:
+   - **(a) 再現**: 2 台を同じ `s` 近傍に置き、1 台を yaw = π/2（真横）にして
+     `|Δt|` が「旧ゲート以上・外接円ゲート未満」かつ SAT で実際に重なる配置を作る。
+     変更前コードでは接触力が 0、変更後は非ゼロになること（変更前の失敗は
+     報告に記録すれば足り、テストは変更後の期待値で書く）。
+   - **(b) 不活性**: 通常姿勢（yaw ≈ 0）の既存接触シナリオで、接触力列が変更前と
+     ビット一致すること（既存の T-RACE-06 系・`grid_start` 系テストが無変更で緑なら
+     それで足りる）。
+3. 24 台 60 分（T-RACE-10 相当の既存ロングラン）を 1 回実行し、
+   B2-4c の正典値（最大貫入 0.0933 m / grid_start 42 件 / incident 7 件）と比較して
+   報告する。**正典値からの変化は許容する**（捨てられていた実接触が拾われるため）が、
+   変化した場合は増えた接触が大ヨー車を含むペアであることをログで示す。
+   B2-4c の閾値 0.20 m は**変更しない**。
+
+**Constraints**
+
+- `crates/sim-vehicle/**` / `crates/sim-driver/**` / `crates/sim-line/**` の diff を
+  空に保つ（`git diff --stat` で証明する）。
+- `sat_overlap`・接触力計算・`BROADPHASE_BUFFER_M`・`LATERAL_BUFFER_M` の値・
+  候補の `sort_unstable` + `dedup`（決定性の要）は変更しない。
+- 性能: 24 台の Simulation 予算 4.0 ms を超えないこと（既存ベンチで before/after を記録）。
+
+**Acceptance**: `cargo test --release` 全緑・clippy 0・fmt clean。
+(a) が緑。既存テストは 1 本も期待値を変えずに緑。4.0 ms 以内。
+結果を `docs/phase-3-contact.md` 末尾に「F5 修正（TASK-4-1）」として追記。
+
+**触ってよい**: `crates/sim-core/src/contact.rs` / `crates/sim-core/tests/**` /
+`docs/phase-3-contact.md` / `TODO.md`・`HANDOFF.md`（報告）
+**触ってはいけない**: 上記以外の `crates/**/src/**`
+
+**レビュー**: 通常変更（`Sonnet implement → 検証 → self-review → commit`）。
+Opus 監査は不要（Architect が本節で不活性性を裁定済み）。ただし (b) が崩れた
+（既存テストの期待値が変わった）場合は commit せず Architect へ返す。
+
+**依存**: なし（Phase 4 の最初のタスク）
+
+---
+
+## TASK-4-1 完了報告（Sonnet・2026-09-24）
+
+**結論**: F5（ブロードフェーズ横ゲート）修正・完了。`crates/sim-core/src/contact.rs`
+のみ変更（`sim-vehicle`/`sim-driver`/`sim-line` の diff は空）。
+
+**実装**: 横ゲートを車体幅の和から水平外接円半径の和 `r_i + r_j +
+LATERAL_BUFFER_M`（`r = 0.5*sqrt(length²+width²)`）へ置換。`s_margin`・
+`sat_overlap`・ペナルティ法・力の適用は無変更。
+
+**テスト**: `compute_external_forces` が `pub(crate)` のため
+`crates/sim-core/tests/` から直接呼べず、`crates/sim-core/src/contact.rs`
+内の `#[cfg(test)] mod tests` に置いた（契約が指定した設置場所からの
+実装判断としての変更・スコープ外の再設計ではない）。(a) 再現テスト
+（yaw 差 90°・`Δt=3.2m` で旧ゲート未満だが新ゲートは候補を残し SAT が
+非ゼロ力を返す）・(b) 対照テスト（同じ `Δt` で yaw≈0 なら重ならないと
+正しく判定）の 2 本を追加、両方 pass。
+
+**実測**: 24 台 10 周ロングラン（`t_core_grid_b2_ten_laps_...`）で
+B2-4c 正典値（0.0933 m / 42 件 / 7 件 / 0.5110 m）と完全一致——このシナリオ
+では見落とし window に入る配置が発生しなかった。24 台 Simulation 予算
+median 0.89 ms（予算 4.0 ms に対し十分な余裕）。
+
+**検証**: `cargo test --release`（workspace 全体）全緑・clippy 0・fmt clean。
+詳細は `docs/phase-3-contact.md` §9 に記録済み。
+
+**次**: TASK-4-2（横方向スタック権限設計・設計のみ）に進む。
+
+---
+
+## TASK-4-2 — 横方向スタック権限設計：オフセット経路（K-14 / K-1-A / K-13 + F1 スロット）（設計のみ・src 凍結）（Architect 起票 2026-09-24）
+
+**背景**: 裁定 1・2・4。K-1-A の機構（TASK-3-1f §2）・K-14 の所在
+（`controller.rs:271` / `planner.rs:150-173`）・K-13 の所在（`controller.rs:296`・
+`:385`・`:399`・`:451`・`:482`・`:546`）は確定済み。**追加の機構診断は行わない。**
+本タスクは方針（オフセット経路を第一級の追従対象にする）の**詳細設計**であり、
+Opus が凍結解除範囲を確定するための設計文書を作る。
+
+**Objective**: `docs/phase-4-lateral-authority.md`（新規）に、TASK-4-4 がそのまま
+実装できる粒度の設計を書く。**`crates/**/src/**` の変更は禁止。**
+
+**設計文書の必須項目**
+
+1. **表現**: オフセット `Δt` の状態の持ち方（どの構造体・どの tick で更新・
+   `Plan` へどう出すか）。`Plan::t_target` との関係（置換か併存か）。
+   `DriverIntent` の重み合成（`planner.rs:152-154`）を「ターゲット横位置の合成」
+   から「オフセット目標の合成」へ直す方法（Phase 4 時点で `w_overtake` /
+   `w_defensive` の目標値を**誰が**供給するかは TASK-4-7/4-8 の範囲なので、
+   ここでは「外部から目標オフセットを受け取る口」と、それが 0 のときの挙動だけを
+   定める）。
+2. **遷移形状（K-1-A の解消）**: 現在位置から目標オフセットへの遷移の形
+   （例: 5 次多項式 / 滑らかな step）と遷移長 `L_trans` の下限式。下限は
+   (i) 遷移経路の追加横加速度が `a_lat_avail(v)` の一定割合以下、
+   (ii) 遷移中の最大ヘディング変化が一定値以下、を**遷移区間内で到達しうる最高速度**
+   で評価して満たすこと（K-1-A は turn-in 時と turn-back 時の速度が約 2 倍違うことで
+   発症した。発進時の速度で `L_trans` を決めてはならない）。
+   **グリッド最前列からコーナー入口まで 78 m**（TASK-3-1b 裁定 §5）の制約下で、
+   白線全幅（グリッドストレート white 幅 12.66 m）からの合流が成立する数値例を示す。
+   成立しない幅があれば、その幅を K-1-G（TASK-4-5）の制約として明記する。
+3. **K-14（aim 点）**: Pure Pursuit の aim 点をオフセット経路上に置く式。
+   `Δt ≡ 0` で `trajectory.world_at(aim_s, track)` と**同一の演算列**になる構成
+   （裁定 2 の既知の罠＝`t_target` の指数平滑遅れを aim 点へ持ち込まない方法）。
+4. **K-13（横使用量）**: `kappa_traj` を「追従中の経路の曲率」`κ_path` へ置き換える式
+   （`κ_path = κ_traj + Δt 由来の項`。`Δt ≡ 0` で加算項が厳密に 0 になり
+   ビット不変であること）。`delta_ff`・`traction_throttle_cap`・
+   `tyre_brake_pedal_cap`・`trail_brake_factor`・`deliverable_brake_decel` の
+   全呼び出し点を列挙し、それぞれの置換を示す。
+5. **オフセット経路の速度上限**: `speed_profile.v_at(s)` は基準線の曲率で作られている。
+   コーナー内側／外側のオフセット経路では物理限界が異なる。`v_target` 上限の扱い
+   （`κ_path` による局所補正か、保守側クランプか）を決める。T-AI-04
+   （`v_target ≤ speed_profile.v_at(s)`）との関係を明記すること（緩めるなら
+   TESTING.md の改訂案として Opus 判定に回す）。
+6. **F1 スロット（裁定 4）**: 上記 4・5 の関数に `μ_s` 引数を通す形。Phase 4 では
+   呼び出し側が定数 1.0 を渡すことと、それがビット不変である根拠。
+7. **凍結解除範囲の厳密な列挙**: TASK-4-4 で変更するファイル・関数・構造体
+   フィールドの完全なリスト。**リストに無い変更は TASK-4-4 で REJECT 対象。**
+8. **事前登録の受け入れ述語（TASK-4-4 用・結果を見て変えない）**:
+   - **P1（オンライン不活性）**: `Δt ≡ 0` の走行で、既存の Phase 2 ゲート群と
+     Phase 3 本体ゲートの全車状態ハッシュが変更前とビット一致。
+   - **P2（K-1-A）**: TASK-3-1c の帯マップ診断（グリッドストレート・静止発進）を
+     `|e|` = 0〜（上記 2 で成立を示した幅）へ拡張し、全セル spun 0 件・
+     コリドー逸脱 0.000 m。
+   - **P3（K-1-R）**: `t_core_ai_10_offline_spawn` の `#[ignore]` を外して緑
+     （**閾値・判定式・テスト本体は変更禁止**・TASK-3-1c Architect 裁定 §5）。
+   - **P4（K-14）**: 目標オフセット ±3.0 m を直線と中速コーナー（K-7 ヘアピン
+     以外）で保持し、定常横誤差が事前に宣言した値以下。
+   - **P5（K-13）**: P4 の走行中に `traction_throttle_cap` へ入る横使用量推定と
+     実タイヤ横力から逆算した横加速度の乖離が、事前に宣言した値以下。
+   - 各述語の数値しきい値は**設計文書内で宣言してから** TASK-4-4 に入る。
+9. **性能**: 追加演算の 24 台あたりコスト見積もり（予算 4.0 ms）。
+
+**許可する補助作業**: 設計の数値根拠を出すための**純加算の診断テスト**を
+`crates/sim-core/tests/` に `#[ignore]` で追加してよい（既存公開 API のみ使用・
+解析的計算や既存ログの再集計に限る）。`crates/sim-driver/**` 配下の tests も
+凍結範囲なので**追加しない**。
+
+**Constraints**
+
+- `crates/**/src/**` の diff は空（`git diff --stat` で証明）。
+- 旧案 (a)(b)(c) を採る場合は、オフセット経路だけでは P2 が数値的に満たせない
+  ことを設計文書内で示してからにする（裁定 1）。`max_steer_angle` の変更は不可。
+- **Sonnet は自分で APPROVED を出さない。** 設計文書を提出して停止し、
+  Opus ゲートの判定を待つ（その間は TASK-4-3 へ進んでよい）。
+
+**Acceptance（本タスク）**: 設計文書が上記 1〜9 をすべて含む。
+`cargo test --release` 全緑（新規診断は `#[ignore]`）・clippy 0・fmt clean。
+
+**Opus ゲート**: 設計文書・関連 diff（テストのみ）・未解決リスクだけを渡した
+**1 回の bounded Opus レビュー**で APPROVED / APPROVED WITH NOTES / REJECTED を判定。
+APPROVED で TASK-4-4 の `# NEXT SONNET TASK` を Architect が起票する。
+
+**触ってよい**: `docs/phase-4-lateral-authority.md`（新規）/
+`crates/sim-core/tests/**`（純加算・`#[ignore]`）/ `TODO.md`・`HANDOFF.md`
+**触ってはいけない**: すべての `crates/**/src/**`
+
+**依存**: なし（TASK-4-1 と独立。逐次で 4-1 の後に着手）
+
+---
+
+## TASK-4-3 — 空力ウェイク設計：スリップストリーム / ダーティエア（設計のみ・src 凍結）（Architect 起票 2026-09-24・スタブ）
+
+**Objective**: `docs/phase-4-aero-wake.md`（新規）に、(i) `sim-core` が前車との相対
+配置（`signed_delta_s`・`Δt`・相対速度）からウェイク係数（抗力倍率・前後
+ダウンフォース倍率）を計算するモデル、(ii) それを `sim-vehicle` に渡す
+**中立値でビット等価**な入力の形（`Vehicle::step` への引数追加 or 既存引数の拡張。
+裁定 8: `ContactWrench` での注入は禁止）、(iii) 凍結解除範囲の厳密な列挙、
+(iv) Driver が dirty air によるグリップ低下を知覚するか（知覚させるなら K-13 の
+`μ_s` スロットとの関係）、(v) Phase 3 の Following（TASK-3-8 の車間維持・
+追突ゼロ）と T-RACE-10 への影響と再検証計画、(vi) S-02「ダーティエアで距離が
+詰まりきらない」を反証可能にする事前登録述語、(vii) 24 台の計算コスト、を書く。
+モデルの定数は文献値または既存 `AeroParams` からの導出で根拠を示す（S-02 を
+通すための逆算で決めない＝原則 2・3）。
+
+**Opus ゲート** → TASK-4-6（実装・`sim-vehicle` 部分解凍）。
+**依存**: TASK-4-2 提出後（設計者の文脈を逐次で使うため。技術的依存は無い）。
+
+---
+
+## TASK-4-4 〜 TASK-4-9（スタブ・前段の結果を見て Architect が契約を書く）
+
+- **TASK-4-4 — 横方向スタック実装**: TASK-4-2 の APPROVED 範囲のみ
+  `sim-driver` を解凍して実装。受け入れは TASK-4-2 で事前登録した P1〜P5。
+  **P1 が崩れたら commit せず Architect へ返す**（Phase 2 ゲート再取得を
+  Sonnet の判断で始めない）。凍結領域の変更なので commit 前に 1 回の bounded
+  Opus audit。完了時 K-14 / K-1-A / K-13 / K-1-R をクローズ。
+- **TASK-4-5 — K-1-G グリッド全幅分散**: `sim-race` の `Grid` 生成の横方向制約を
+  `d_lat ≤ 2.117 m` から TASK-4-2 §2 で成立を示した幅へ置換（実物同様の
+  スタッガード 2 列を white 幅いっぱいに）。受け入れ: 24 台静止発進・1 周・
+  コリドー逸脱 0.000 m・spun 0（TASK-3-4 B 群と同じ形式）。PASS で Phase 3 の
+  `d_lat` 恒久制約を廃止。
+- **TASK-4-6 — 空力ウェイク実装**: TASK-4-3 の APPROVED 範囲のみ `sim-vehicle` 解凍。
+  受け入れ: 中立値で全既存テストのビット一致・S-02・T-RACE-10・追突ゼロ・4.0 ms。
+  凍結領域・物理アーキテクチャの変更なので commit 前に 1 回の bounded Opus audit。
+- **TASK-4-7 — 多車 Perception + 衝突回避（S-08）**: 現行 Perception は前走車 1 台の
+  `PerceivedGap` のみ。近傍車リスト（前方・側方・`s`/`t`/相対速度/ヨー・遅延と
+  ノイズは既存 Perception と同じ規律）と、前方の低速車・スピン車に対する
+  「減速 + 回避オフセット」（TASK-4-4 のオフセット入力口を使う）を設計→Opus ゲート→実装。
+  AI の出力は `steering/throttle/brake/gear/clutch/drs` のみ（原則 1）。
+  受け入れ: S-08 二次事故率 < 10%・T-RACE-06/08 の専用受け入れテスト
+  （TASK-3-7b の未作成 follow-up をここで回収）。
+- **TASK-4-8 — Blue Flag / 周回遅れ処理**: `sim-race` が `(laps_completed, s)`
+  から「周回遅れにされる車」を判定して旗状態を出し（原則 7・`sim-race` は
+  `World` を知らない＝Phase 3 裁定 1 を維持）、`sim-core` 経由で Driver の知覚へ渡す。
+  被周回車は所定区間内でオフセット退避 + 速度で道を譲る。周回する側は
+  TASK-4-7 の回避を使う（本格的な追い抜きロジックは Phase 5）。
+  受け入れ: 24 台 60 分で周回遅れ処理時の接触ゼロ・Blue Flag 無視（所定区間内に
+  譲らない）件数の記録。
+- **TASK-4-9 — Phase 4 受け入れ**: PLAN.md Phase 4 Acceptance（高密度トラフィックで
+  不自然な詰まり・離れなし——事前登録で定量化してから計測）・S-02・S-08・
+  T-RACE-10・T-AI-08（決定性）・Simulation 予算 4.0 ms。完了後 Architect が
+  **Phase 4R スコープ裁定**を起票する（裁定 6）。
+
+**Phase 4R へ申し送る（Phase 4 では起票も実装もしない）**: F1 配線（実グリップを
+`μ_s` スロットへ）/ F2（`TrackGround::probe` の `t` 外挿上限・`sim-core/src/ground.rs`）/
+F4（高速接触の初回貫入・貫入クランプ or サブステップ）/ バリア本体（アセット
+スキーマ変更を含む）/ コース外リタイア判定 / 回収。F3 は変更禁止。

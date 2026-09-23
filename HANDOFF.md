@@ -4075,3 +4075,37 @@ M5 🔶 Phase 8 待ち・M6 ✅暫定・M7 ✅暫定・M8 ✅代替経路・M9 �
   （本セッション）。
 - Opus 5: M1/M2 の可否判断（ユーザー委譲・本セッション、bounded review）。
 - 次セッション: Phase 4 着手（Sonnet 5 で継続可、人間承認不要）。
+
+---
+
+## Phase 4 スコーピング + TASK-4-1（F5 修正）完了（Sonnet・2026-09-24）
+
+**現在地**: Phase 3 を正式クローズし `PLAN.md` の Current Phase を更新した。
+Opus に Phase 4（Following + Traffic Awareness）のスコープ裁定を bounded
+review で依頼し、`TODO.md` 末尾（`# Phase 4 — Following + Traffic Awareness
+（Architect スコーピング 2026-09-24）`）に着地した。持ち越された 9 件の構造課題
+（K-1-A / K-1-G / K-13 / K-14 / F1〜F5）を、K-14/K-1-A/K-13 を「オフセット経路」
+1 本の設計（TASK-4-2）で同時解決する方針に統合し、F1/F2/F4 とバリア本体は
+「Phase 4R」として Phase 5 の前提条件へ分離した。F5・F3 は Phase 4 で即決着
+（F5 は修正、F3 は変更禁止のまま）。
+
+TASK-4-1（F5: 接触ブロードフェーズ横ゲートの保守化）を実装・完了した。
+`crates/sim-core/src/contact.rs` のみ変更。詳細は `TODO.md`「TASK-4-1 完了報告」
+と `docs/phase-3-contact.md` §9 を参照。
+
+**検証**: `cargo test --release`（workspace 全体）全緑・clippy 0・fmt clean。
+24 台 10 周ロングラン・24 台性能予算（median 0.89ms/4.0ms 予算）も実測確認済み。
+
+**次アクション（優先度順）**:
+1. TASK-4-2（横方向スタック権限設計・設計のみ・`docs/phase-4-lateral-authority.md`
+   新規）に着手する。`crates/**/src/**` は無変更（純加算の診断テストのみ許可）。
+2. TASK-4-2 提出後、逐次で TASK-4-3（空力ウェイク設計・スタブ）に進んでよい
+   （技術的依存はないが、設計者の文脈を逐次で使うため）。
+3. TASK-4-2 提出時は Sonnet 自身が APPROVED を出さず停止し、Opus の bounded
+   review（凍結解除範囲の確定）を待つ。
+
+**Model / Agent Responsibilities**:
+- Sonnet 5: Phase 3 クローズ・PLAN.md 更新・TASK-4-1 実装（本セッション）。
+- Opus 5: Phase 4 スコープ裁定（bounded review・本セッション）。
+- 次セッション: TASK-4-2 着手（Sonnet 5 で継続可、人間承認不要。凍結解除は
+  Opus ゲートでのみ）。

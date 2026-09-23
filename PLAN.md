@@ -3,8 +3,10 @@
 > **再開するときは先に [`HANDOFF.md`](HANDOFF.md) を読むこと。** 現在地・実装済み API・環境・手順が 1 本にまとまっている。
 
 
-Last updated: 2026-09-06
-Current Phase: **Phase 0 — Discovery / Architecture（完了間近）**
+Last updated: 2026-09-24
+Current Phase: **Phase 4 — Following + Traffic Awareness（スコーピング中）**
+（Phase 0〜3 完了。Phase 3 Exit Criteria = UE5 実現可能性検証は TASK-3-11 で
+確定——推奨「UE5 続行」。詳細は `HANDOFF.md` 参照）
 
 ---
 

@@ -154,9 +154,23 @@ pub(crate) fn compute_external_forces(
             d.length.max(d.width)
         })
         .fold(0.0_f64, f64::max);
+    // 縦方向ゲートは変更しない: `s_margin`（車長 ≒4.7m なら ≒6.7m）は
+    // 外接円直径（`sqrt(length²+width²)` ≒5.0m）以上であり既に保守的（TASK-4-1）。
     let s_margin = max_dim + BROADPHASE_BUFFER_M;
 
     let obbs: Vec<Obb> = vehicles.iter().map(Obb::from_entry).collect();
+
+    // 横ゲート用の水平外接円半径（車ごとに 1 回だけ計算）。大ヨー（スピン中）の
+    // 車は `t` 方向の実半径が車体幅ではなく車長側に達するため、車体幅だけで
+    // 切る旧ゲートは真の重なりを見落とす（TASK-3-8b Stage 4 裁定 §2 F5・
+    // TASK-4-1）。外接円は全ヨー角で保守的（実 OBB を必ず内包する）。
+    let bounding_radius: Vec<f64> = vehicles
+        .iter()
+        .map(|e| {
+            let d = e.vehicle.params().dimensions;
+            0.5 * (d.length * d.length + d.width * d.width).sqrt()
+        })
+        .collect();
 
     // `order` に沿った累積弧長（単調非減少）。S/F 跨ぎを含む隣接距離は
     // `signed_delta_s` で符号付きに取り、ソート済みなので非負のはず
@@ -188,9 +202,7 @@ pub(crate) fn compute_external_forces(
             }
             let i = order[k];
             let j = order[j_local];
-            let width_i = vehicles[i].vehicle.params().dimensions.width;
-            let width_j = vehicles[j].vehicle.params().dimensions.width;
-            let t_gate = (width_i + width_j) * 0.5 + LATERAL_BUFFER_M;
+            let t_gate = bounding_radius[i] + bounding_radius[j] + LATERAL_BUFFER_M;
             if (vehicles[i].coord.t - vehicles[j].coord.t).abs() >= t_gate {
                 continue;
             }
@@ -248,4 +260,96 @@ pub(crate) fn compute_external_forces(
     }
 
     out
+}
+
+// TASK-4-1（F5・2026-09-24）回帰テスト。`compute_external_forces` は
+// `pub(crate)` のため `crates/sim-core/tests/` からは呼べない
+// （`VehicleEntry` 自体は公開だが、本関数は crate 外に出していない）。
+// 変更対象そのものを直接検証できるよう、同一クレート内のユニットテストとして置く。
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::f64::consts::FRAC_PI_2;
+    use std::path::PathBuf;
+
+    use sim_track::load_track;
+    use sim_vehicle::{Vehicle, VehicleParams};
+
+    const SPEC_JSON: &str = include_str!("../../../assets/vehicles/gt_proto_a.spec.json");
+
+    fn track() -> Track {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("assets")
+            .join("tracks")
+            .join("aoyama_ring.track.json");
+        load_track(path).expect("bundled circuit loads and validates")
+    }
+
+    fn params() -> VehicleParams {
+        VehicleParams::from_json_str(SPEC_JSON).expect("gt_proto_a.spec.json loads and validates")
+    }
+
+    fn entry_at(x: f64, z: f64, yaw: f64, s: f64, t: f64) -> VehicleEntry {
+        let vehicle = Vehicle::new(params(), Vec3::new(x, 0.3, z), yaw).expect("valid vehicle");
+        VehicleEntry {
+            vehicle,
+            coord: sim_track::TrackCoord::new(s, t),
+            laps_completed: 0,
+            last_crossing: sim_track::LapCrossing::None,
+        }
+    }
+
+    /// (a) 再現: 車体幅だけのゲート（旧実装）は捨てるが、外接円ゲート
+    /// （新実装）は候補として残し、SAT が実際の重なりを検出する配置。
+    ///
+    /// `gt_proto_a`: length=4.72 / width=2.05。
+    /// - 旧 `t_gate` = (2.05+2.05)/2 + 1.0 = 3.05 m
+    /// - 新 `t_gate` = 2 * 0.5*sqrt(4.72² + 2.05²) + 1.0 ≈ 6.146 m
+    /// - 真の SAT 重なり境界（yaw 差 90°）= half_width(1.025) + half_length(2.36) = 3.385 m
+    ///
+    /// `Δt = 3.2 m` は `3.05 < 3.2 < 3.385 < 6.146` を満たすので、旧ゲートでは
+    /// 捨てられ・新ゲートでは候補に残り・SAT では実際に重なる。
+    #[test]
+    fn t_contact_f5_lateral_gate_keeps_high_yaw_overlap_candidate() {
+        let track = track();
+        let s = 100.0;
+        let dt = 3.2;
+        let a = entry_at(0.0, 0.0, 0.0, s, 0.0);
+        let b = entry_at(0.0, dt, FRAC_PI_2, s, dt);
+
+        let forces = compute_external_forces(&track, &[a, b]);
+
+        assert_eq!(
+            forces[0].len(),
+            1,
+            "外接円ゲートは大ヨー車との実重なりを候補として残すはず（車 0）"
+        );
+        assert_eq!(
+            forces[1].len(),
+            1,
+            "外接円ゲートは大ヨー車との実重なりを候補として残すはず（車 1）"
+        );
+        assert!(
+            forces[0][0].force.length() > 0.0 && forces[1][0].force.length() > 0.0,
+            "SAT が実重なりを検出し非ゼロの接触力を出すはず"
+        );
+    }
+
+    /// (a) の対照: 車体を通常姿勢（yaw ≈ 0）に戻すと、同じ `Δt = 3.2 m` は
+    /// 旧ゲート・新ゲートのどちらでも「重ならない」と正しく判定される
+    /// （新ゲートが誤って過検出しないことの確認）。
+    #[test]
+    fn t_contact_f5_lateral_gate_still_rejects_non_overlapping_normal_attitude() {
+        let track = track();
+        let s = 100.0;
+        let dt = 3.2;
+        let a = entry_at(0.0, 0.0, 0.0, s, 0.0);
+        let b = entry_at(0.0, dt, 0.0, s, dt);
+
+        let forces = compute_external_forces(&track, &[a, b]);
+
+        assert!(forces[0].is_empty() && forces[1].is_empty());
+    }
 }
