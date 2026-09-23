@@ -4163,3 +4163,47 @@ APPROVED/APPROVED WITH NOTES なら TASK-4-4、TASK-4-3 なら TASK-4-6 の
 - Sonnet 5: TASK-4-2/4-3 設計文書執筆・提出（本セッション）。
 - Opus 5: 両ゲートの bounded review（本セッション・進行中）。
 - 次セッション: ゲート結果を `TODO.md` で確認し、承認された方から実装に着手。
+
+---
+
+## TASK-4-4 実装完了・P2（K-1-A）不成立で Architect へ返却（Sonnet・2026-09-24）
+
+**現在地**: TASK-4-2 の APPROVED WITH NOTES 契約（`## TASK-4-4`）どおり、
+オフセット経路（`OffsetPath`/`PlanOffset`・quintic 遷移・`kappa_path` 合成・
+`he_stab`/`desired_yaw_rate` の経路相対化・F1 スロット）を実装した。
+`sim-driver`（`planner.rs`/`controller.rs`/`driver.rs`/`lib.rs`）と
+`sim-core/src/world.rs`（`lateral_offset_target`・`set_lateral_offset_target`・
+`DriverObservation::target_offset_m` 配線）のみ変更。`sim-vehicle`/`sim-line`/
+`sim-track`/`sim-math` の diff は空。
+
+**P0/P1 は PASS**（`l_trans(5.5)=68.23m<=78m`・オンライン不活性ハッシュ 3 本
+完全一致・`cargo test --release` workspace 全体が既存 1 本も期待値を変えずに
+全緑・clippy 0・fmt clean）。**P2（K-1-A 帯マップ）が不成立**——
+`e0 ∈ {-4.0,-3.5,-3.0}` の 3 セルで完全スピン（`max|β|=1.5708 rad`）。
+根因調査の結果、K-1-A の原機構（大きな位置誤差での操舵飽和）ではなく、
+**quintic 遷移が誘発する残留ヨーレート/横速度を既存の安定化ゲインが
+減衰しきれず、遷移完了直後から発散する過渡応答の問題**と判明した。
+詳細・再現手順は `TODO.md`「TASK-4-4 P2 不成立の報告」と
+`docs/phase-4-lateral-authority.md` §10 に記録済み。
+
+契約により定数調整・安定化ループへの新規ダンピング項追加は Sonnet の判断で
+行わないため、**ここで停止し Architect の裁定を待つ**。`crates/**/src/**`
+は git commit する（実装自体は完成しており、次の Opus 裁定が改訂の要否・
+方向性を決めるまで作業の土台として保持する）。
+
+**検証**: `cargo test --release`（workspace 全体）全緑・clippy 0・fmt clean
+（P2 の帯マップテストのみ `#[ignore]`・理由に本件を明記）。
+
+**次アクション（優先度順）**:
+1. Opus に TASK-4-4 P2 FAIL の bounded review を依頼し、改訂方針
+   （安定化ゲインへのダンピング追加 / aim 点の先読み方法見直し / 他）を
+   確定してもらう。
+2. 改訂版 TASK-4-4 契約が起票されたら実装し、P2〜P6 を再実行する。
+3. TASK-4-6（空力ウェイク実装）は TASK-4-4 と独立に着手可能
+   （`TODO.md`「## TASK-4-6」参照。ただし `world.rs` を両方触るため、
+   どちらか一方の commit 後にもう一方を進める）。
+
+**Model / Agent Responsibilities**:
+- Sonnet 5: TASK-4-4 実装・P0/P1 実測・P2 診断・報告（本セッション）。
+- 次セッション: Opus へ P2 FAIL の bounded review を依頼 → 改訂契約 →
+  Sonnet が実装を続行。

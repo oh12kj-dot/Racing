@@ -15,7 +15,7 @@ use crate::model::DriverModel;
 use crate::perception::{PerceivedGap, PerceivedSelf};
 use crate::SIM_DT;
 use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile, Trajectory};
-use sim_math::{approach_exponential, clamp, lerp};
+use sim_math::{approach_exponential, clamp, lerp, saturate};
 use sim_track::Track;
 
 /// Planner 1 tick の出力。
@@ -29,6 +29,9 @@ pub struct Plan {
     pub lookahead_m: f64,
     /// 先読み地点の弧長（デバッグ / Engineering View 用）。
     pub aim_s: f64,
+    /// オフセット経路が有効なときの追加情報（TASK-4-4）。`None` は「基準線をそのまま
+    /// 追従」——K-14 以前の挙動と等価。
+    pub offset: Option<PlanOffset>,
 }
 
 impl Plan {
@@ -38,6 +41,7 @@ impl Plan {
             v_target: 0.0,
             lookahead_m: LOOKAHEAD_MIN_M,
             aim_s: 0.0,
+            offset: None,
         }
     }
 }
@@ -99,6 +103,125 @@ const REJOIN_SLOPE: f64 = 3.0;
 /// コース外復帰時の先読み上限 [m]。
 const REJOIN_LOOKAHEAD_MAX_M: f64 = 150.0;
 
+// --- TASK-4-4: オフセット経路（`docs/phase-4-lateral-authority.md` §2・
+// TASK-4-2 Architect ゲート裁定の拘束的是正 1〜11 で確定した式）---
+
+/// 遷移長下限（拘束 (i)・横加速度）の設計マージン。横予算の 4 割を基準線曲率に残す。
+const FRAC_LAT: f64 = 0.6;
+/// 遷移長下限（拘束 (ii)・最大ヘディング変化）の上限 [rad]。
+const HEADING_ADD_MAX_RAD: f64 = 0.15;
+/// `v_peak` を上から抑えるための縦加速度の上界 [m/s²]（TASK-4-2 ゲート裁定 是正 2）。
+const A_LONG_BOUND_MPS2: f64 = 9.81;
+/// 遷移長の下限 [m]。
+const L_TRANS_MIN_M: f64 = 10.0;
+/// quintic ease `f(u) = 10u³-15u⁴+6u⁵` の 1 階微分の最大値（`u=0.5`）。
+const F1_MAX: f64 = 1.875;
+/// quintic ease の 2 階微分の絶対値の最大値（`u=(3∓√3)/6`）。`10/√3`。
+const F2_MAX: f64 = 5.773_502_691_896_258;
+/// spawn 時の横偏差 `e0` をオフセット経路として取り込む下限 [m]。
+/// 既存グリッドの恒久制約 `d_lat <= 2.117 m` の上に置く（TASK-4-2 ゲート裁定 是正 3）。
+const E_CAPTURE_MIN_M: f64 = 2.5;
+/// オフセット経路の横加速度予算利用率（`A_LAT_SAFETY` と同じ系譜の意図的な余裕）。
+const A_LAT_PATH_UTIL: f64 = 0.95;
+
+/// オフセット経路（基準線からの横オフセット `Δt(s)`）。`start_offset` から `target` へ
+/// quintic ease（C2 連続）で遷移する。`TASK-4-4` A-1。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OffsetPath {
+    /// 遷移の始点弧長 [m]。
+    pub start_s: f64,
+    /// 遷移開始時点のオフセット [m]。
+    pub start_offset: f64,
+    /// 遷移の目標オフセット [m]。
+    pub target: f64,
+    /// 遷移長 [m]（開始時に 1 回だけ確定・遷移中は固定）。
+    pub l_trans: f64,
+}
+
+impl OffsetPath {
+    /// 正規化パラメータ `u ∈ [0,1]`。
+    fn u(&self, track: &Track, s: f64) -> f64 {
+        saturate(track.signed_delta_s(self.start_s, s) / self.l_trans)
+    }
+
+    /// `Δt(s)`。
+    pub fn dt(&self, track: &Track, s: f64) -> f64 {
+        let u = self.u(track, s);
+        let a = self.target - self.start_offset;
+        let f = 10.0 * u.powi(3) - 15.0 * u.powi(4) + 6.0 * u.powi(5);
+        self.start_offset + a * f
+    }
+
+    /// `Δt'(s)`。`u` が端でクランプされているときは `0.0`。
+    pub fn dt1(&self, track: &Track, s: f64) -> f64 {
+        let u = self.u(track, s);
+        if u <= 0.0 || u >= 1.0 {
+            return 0.0;
+        }
+        let a = self.target - self.start_offset;
+        (a / self.l_trans) * 30.0 * u * u * (1.0 - u) * (1.0 - u)
+    }
+
+    /// `Δt''(s)`。`u` が端でクランプされているときは `0.0`。
+    pub fn dt2(&self, track: &Track, s: f64) -> f64 {
+        let u = self.u(track, s);
+        if u <= 0.0 || u >= 1.0 {
+            return 0.0;
+        }
+        let a = self.target - self.start_offset;
+        (a / (self.l_trans * self.l_trans)) * 60.0 * u * (1.0 - u) * (1.0 - 2.0 * u)
+    }
+
+    /// 遷移が完了しているか。
+    pub fn is_complete(&self, track: &Track, s: f64) -> bool {
+        track.signed_delta_s(self.start_s, s) >= self.l_trans
+    }
+
+    /// オフセット経路の曲率（平行オフセット項 + `Δt''`。TASK-4-2 ゲート裁定 是正 4）。
+    pub fn kappa_path(&self, track: &Track, trajectory: &Trajectory, s: f64) -> f64 {
+        let kappa = trajectory.curvature_at(s);
+        let dt = self.dt(track, s);
+        kappa / (1.0 - kappa * dt).max(0.5) + self.dt2(track, s)
+    }
+}
+
+/// Planner の出力に添える追加情報（Controller の aim 点・曲率合成に使う）。`TASK-4-4` A-1。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlanOffset {
+    /// このオフセット経路。
+    pub path: OffsetPath,
+    /// aim 点の横位置（クランプ済み）[m]。
+    pub aim_t: f64,
+}
+
+/// 遷移長 `l_trans`（TASK-4-4 A-2）。`a = target - start_offset`。決定論的に固定 3 回反復。
+fn compute_l_trans(a: f64, v0: f64, envelope: &PerformanceEnvelope) -> f64 {
+    let a_abs = a.abs();
+    let mut l = (F1_MAX * a_abs / HEADING_ADD_MAX_RAD.tan()).max(L_TRANS_MIN_M);
+    for _ in 0..3 {
+        let v_pk = (v0 * v0 + 2.0 * A_LONG_BOUND_MPS2 * l).sqrt();
+        let a_av = envelope.max_lat_accel(v_pk, 0.0, 1.0, 1.0);
+        l = l.max((F2_MAX * a_abs * v_pk * v_pk / (FRAC_LAT * a_av)).sqrt());
+    }
+    l
+}
+
+/// 新しい遷移を開始する（TASK-4-4 A-3）。
+fn start_offset_path(
+    s: f64,
+    start_offset: f64,
+    target: f64,
+    v0: f64,
+    envelope: &PerformanceEnvelope,
+) -> OffsetPath {
+    OffsetPath {
+        start_s: s,
+        start_offset,
+        target,
+        l_trans: compute_l_trans(target - start_offset, v0, envelope),
+    }
+}
+
 // その地点で縦（制動）に使える減速度は [`deliverable_brake_decel`]
 // （`crate::controller`）が計算する。
 //
@@ -116,6 +239,8 @@ const REJOIN_LOOKAHEAD_MAX_M: f64 = 150.0;
 pub struct Planner {
     t_target: f64,
     initialised: bool,
+    /// オフセット経路の状態（TASK-4-4）。`None` は逐語の基準線追従。
+    offset: Option<OffsetPath>,
 }
 
 impl Planner {
@@ -142,16 +267,84 @@ impl Planner {
         model: &DriverModel,
         confidence: f64,
         gap: Option<PerceivedGap>,
+        target_offset: f64,
     ) -> Plan {
         let s = track.wrap_s(perceived.s);
+        let t_ref = trajectory.t_at(s);
+
+        // --- 0. オフセット状態遷移（TASK-4-4 A-3。横位置ブロックの前）---
+        if !self.initialised {
+            let e0 = perceived.t - t_ref;
+            self.offset = if e0.abs() > E_CAPTURE_MIN_M {
+                Some(start_offset_path(
+                    s,
+                    e0,
+                    target_offset,
+                    perceived.speed.max(0.0),
+                    envelope,
+                ))
+            } else if target_offset != 0.0 {
+                Some(start_offset_path(
+                    s,
+                    0.0,
+                    target_offset,
+                    perceived.speed.max(0.0),
+                    envelope,
+                ))
+            } else {
+                None
+            };
+        } else {
+            match self.offset {
+                Some(p) if p.is_complete(track, s) => {
+                    if p.target == 0.0 && target_offset == 0.0 {
+                        self.offset = None;
+                    } else if target_offset != p.target {
+                        self.offset = Some(start_offset_path(
+                            s,
+                            p.target,
+                            target_offset,
+                            perceived.speed.max(0.0),
+                            envelope,
+                        ));
+                    }
+                    // それ以外: 保持する（オフセット p.target を保持）。
+                }
+                Some(_) => {
+                    // 遷移中: target_offset の変化を無視する（C2 性の保持）。
+                }
+                None => {
+                    if target_offset != 0.0 {
+                        self.offset = Some(start_offset_path(
+                            s,
+                            0.0,
+                            target_offset,
+                            perceived.speed.max(0.0),
+                            envelope,
+                        ));
+                    }
+                }
+            }
+        }
 
         // --- 1. 横位置 ---
         // Phase 2 は w_reference が支配的（他は 0 に漸近）。合成点は先に作っておく。
-        let t_ref = trajectory.t_at(s);
         let w_sum = (intent.w_reference + intent.w_defensive + intent.w_overtake).max(1e-9);
-        let t_blend =
-            (intent.w_reference * t_ref + intent.w_defensive * t_ref + intent.w_overtake * t_ref)
-                / w_sum;
+        let t_blend = match &self.offset {
+            None => {
+                (intent.w_reference * t_ref
+                    + intent.w_defensive * t_ref
+                    + intent.w_overtake * t_ref)
+                    / w_sum
+            }
+            Some(p) => {
+                let t_path = t_ref + p.dt(track, s);
+                (intent.w_reference * t_path
+                    + intent.w_defensive * t_path
+                    + intent.w_overtake * t_path)
+                    / w_sum
+            }
+        };
         // 最終クランプ（唯一の出口）。防御は white、それ以外は limits（縁石可）。
         let clamped = if intent.mode == DriverMode::Defending {
             corridor.clamp_white(s, t_blend)
@@ -189,7 +382,7 @@ impl Planner {
         // `reachable` が進入速度の妥当な上界であり続ける。
         let skill = lerp(0.80, 1.00, model.braking_skill.clamp(0.0, 1.0));
         // 先読み区間長は直線制動（κ = 0）能力で決める（有限に保つため）。
-        let a_ref = (deliverable_brake_decel(envelope, v, 0.0, model.braking_skill) * skill)
+        let a_ref = (deliverable_brake_decel(envelope, v, 0.0, model.braking_skill, 1.0) * skill)
             .max(A_BRAKE_FLOOR);
         let horizon = clamp(
             v * v / (2.0 * a_ref) + LOOKAHEAD_MARGIN_M,
@@ -203,13 +396,28 @@ impl Planner {
         while d <= horizon {
             let s_i = track.wrap_s(s + d);
             let ds_i = track.signed_delta_s(s, s_i).abs().max(d);
-            let v_i = speed_profile.v_at(s_i);
-            let a_i = (deliverable_brake_decel(
-                envelope,
-                v_i,
-                trajectory.curvature_at(s_i),
-                model.braking_skill,
-            ) * skill)
+            // TASK-4-4 A-4（是正 7）: `Some` のときだけオフセット経路の曲率・速度上限を
+            // 使う。`None` は既存の式を逐語で使う（ビット不変）。
+            let (v_i, kappa_i) = match &self.offset {
+                Some(p) => {
+                    let v_prof_i = speed_profile.v_at(s_i);
+                    let kappa_path_i = p.kappa_path(track, trajectory, s_i);
+                    let kappa_ref_i = trajectory.curvature_at(s_i);
+                    let v_i = if kappa_path_i.abs() > kappa_ref_i.abs() {
+                        v_prof_i.min(
+                            (A_LAT_PATH_UTIL * envelope.max_lat_accel(v_prof_i, 0.0, 1.0, 1.0)
+                                / kappa_path_i.abs())
+                            .sqrt(),
+                        )
+                    } else {
+                        v_prof_i
+                    };
+                    (v_i, kappa_path_i)
+                }
+                None => (speed_profile.v_at(s_i), trajectory.curvature_at(s_i)),
+            };
+            let a_i = (deliverable_brake_decel(envelope, v_i, kappa_i, model.braking_skill, 1.0)
+                * skill)
                 .max(A_BRAKE_FLOOR);
             if a_i < a_min {
                 a_min = a_i;
@@ -226,6 +434,20 @@ impl Planner {
         let v_pace = v_cap * pace_scale;
 
         let mut v_target = v_cap.min(v_cap * corner_margin).min(v_horizon).min(v_pace);
+
+        // TASK-4-4 A-4（是正 5）: オフセット経路の曲率が基準線より大きいときだけ、
+        // その地点で許される横加速度から `v_target` を絞る。`v_cap` 自体は変えない
+        // （T-AI-04 は最終 `clamp` が保つ）。
+        if let Some(p) = &self.offset {
+            let kappa_path = p.kappa_path(track, trajectory, s);
+            let kappa_ref = trajectory.curvature_at(s);
+            if kappa_path.abs() > kappa_ref.abs() {
+                let v_path_lat = (A_LAT_PATH_UTIL * envelope.max_lat_accel(v, 0.0, 1.0, 1.0)
+                    / kappa_path.abs())
+                .sqrt();
+                v_target = v_target.min(v_path_lat);
+            }
+        }
 
         // --- Following: 車間維持のための下方修正のみ（t_target には触れない）---
         //
@@ -287,11 +509,23 @@ impl Planner {
         }
         let aim_s = track.wrap_s(s + lookahead_m);
 
+        // TASK-4-4 A-4（是正 8）: aim 点の横位置はクランプを迂回しない。
+        let offset = self.offset.map(|p| {
+            let aim_t_raw = trajectory.t_at(aim_s) + p.dt(track, aim_s);
+            let aim_t = if intent.mode == DriverMode::Defending {
+                corridor.clamp_white(aim_s, aim_t_raw)
+            } else {
+                corridor.clamp_limits(aim_s, aim_t_raw)
+            };
+            PlanOffset { path: p, aim_t }
+        });
+
         Plan {
             t_target,
             v_target,
             lookahead_m,
             aim_s,
+            offset,
         }
     }
 }

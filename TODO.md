@@ -19555,7 +19555,7 @@ Sonnet は人間・Architect への再確認なしにこの順序で着手して
 | 4-1 | F5: ブロードフェーズ横ゲートの保守化 | 実装（小） | なし（`sim-core`） | **完了（2026-09-24）** |
 | 4-2 | 横方向スタック権限設計（K-14 / K-1-A / K-13 + F1 スロット） | 設計のみ | なし（src 凍結） | **提出済み・Opus ゲート待ち（2026-09-24）** |
 | 4-3 | 空力ウェイク設計（スリップストリーム / ダーティエア） | 設計のみ | なし（src 凍結） | **提出済み・Opus ゲート待ち（2026-09-24）** |
-| 4-4 | 横方向スタック実装 | 実装 | `sim-driver` 部分解凍 | 4-2 の Opus 承認待ち |
+| 4-4 | 横方向スタック実装 | 実装 | `sim-driver` 部分解凍 | **P2 不成立・Architect へ返却中（2026-09-24）** |
 | 4-5 | K-1-G: グリッド全幅分散 | 実装（小） | なし（`sim-race`） | 4-4 待ち |
 | 4-6 | 空力ウェイク実装 | 実装 | `sim-vehicle` 部分解凍 | 4-3 の Opus 承認待ち |
 | 4-7 | 多車 Perception + 衝突回避（S-08） | 設計→実装 | `sim-driver` 部分解凍 | 4-1・4-4 待ち |
@@ -20503,6 +20503,75 @@ Following（`sim-driver`）のどれも変更せず**、commit せずに数値�
 Opus audit**（diff・本契約・G0〜G7 の数値・未解決リスクだけを渡す）。
 
 **依存**: TASK-4-3 裁定（上）。TASK-4-4 の commit 後に着手（`world.rs` の衝突回避）。
+
+---
+
+## TASK-4-4 P2 不成立の報告（Sonnet・2026-09-24）
+
+**結論**: TASK-4-4 の実装（A-1〜A-6・契約どおり）は完了し、**P0・P1 は PASS**
+したが、**P2（K-1-A）が不成立**。契約 §C（「P2/P4/P5 が不成立なら、数値を
+報告して Architect へ返す」「本契約の定数は結果を見て変えない」）に従い、
+ここで停止して Architect へ返す。**`crates/**/src/**` は commit していない**
+（実装コード自体は完成しているが、P2 FAIL を未解決のまま次段階
+——TASK-4-5 以降・凍結解除の確定——へ進まない）。
+
+**実装**: `docs/phase-4-lateral-authority.md` §10 記載の TASK-4-4 A-1〜A-6 を
+契約どおり実装した。`sim-driver`（`planner.rs`/`controller.rs`/`driver.rs`/
+`lib.rs`）と `sim-core/src/world.rs` のみ変更。`sim-vehicle`/`sim-line`/
+`sim-track`/`sim-math` の diff は空（`git diff --stat` で確認済み）。
+
+**P0**: `l_trans(5.5, v0=0) = 68.23 m <= 78 m`。PASS。詳細は設計文書 §10。
+
+**P1（オンライン不活性）**: PASS。`crates/sim-core/tests/task4_4_inactivity.rs`
+（新規）。`git stash` で pristine src（commit `4f60079`）に対しハッシュを
+実測・記録し、実装を復元して再実行——3 シナリオ全てビット完全一致。
+`cargo test --release`（workspace 全体）も 1 本も期待値を変えずに全緑・
+clippy 0・fmt clean。
+
+**P2（K-1-A）**: **不成立**。`GRID_S` に `e0 ∈ [-5.5, +0.7]`
+（0.5 m 刻み・14 セル）で spawn する帯マップのうち、**`e0 ∈ {-4.0, -3.5,
+-3.0}` の 3 セルが完全スピン**（`max|β| = 1.5708 rad`・`limit_bounds` 逸脱
+87〜195 m）。振幅の大小に単調でなく、より大きい振幅（`e0 ∈ [-5.5,-4.5]`）
+・より小さい振幅（`e0 ∈ [-2.5,+0.7]`・捕捉なしの直接経路）は全 PASS——
+中間の 3 セルだけが孤立して FAIL する。
+
+**根因（診断のみ・追加の src 変更なし）**: `e0=-3.5` の詳細トレースで、
+(i) 該当区間の基準線曲率は終始穏やか（`κ_traj≈0.006〜0.008`・実コーナーとの
+共鳴ではない）、(ii) 遷移中に aim 点の先読みが実 `t` を一時的に約 1.06 m
+オーバーシュートさせ、Controller が負側ステアで修正する、(iii) **遷移完了
+（`Plan::offset` が `Some→None` に切り替わる瞬間）の直後からステアの符号が
+反転し、以後単調に増大して発散する**——ことを確認した。曲率フィードフォワード
+自体は遷移完了後 `trajectory.curvature_at` の逐語値に戻るため異常はない。
+**症状は「quintic 遷移が誘発する残留ヨーレート/横速度を、定常追従誤差を
+前提にチューニングされた既存の安定化ゲイン（`K_HEADING`/`K_YAW_DAMP`/
+`loop_gain_scale`）が減衰しきれず発散に転じる」という過渡応答（transient
+response）の問題に見える**——K-1-A の原機構（大きな位置誤差での操舵飽和・
+TASK-3-1f 裁定 §2）とは異なる、遷移の速度/加速度プロファイル自体が
+引き起こす新しい trigger の可能性が高い。詳細トレース（tick 単位の
+`s`/`t`/`t_target`/`steer`/`β`/`kappa_path`）は本セッションのログにのみ存在し
+`TODO.md`/設計文書には転記していない（再現手順は下記で十分）。
+
+**Sonnet が行っていないこと**: `FRAC_LAT`/`HEADING_ADD_MAX_RAD`/
+`A_LONG_BOUND_MPS2` 等の定数調整、安定化ループへの新規ダンピング項の追加、
+遷移形状（quintic ease）の変更——契約で結果を見て変えることを禁じられている。
+`旧案(a)(b)(c)`（TASK-3-1f で却下済み）の再導入もしていない。
+
+**再現手順**: `crates/sim-core/tests/world_ai.rs` の
+`t_core_task4_4_p2_offset_path_band_map_zero_spin_zero_deviation`
+（`#[ignore]`・本節を参照する理由文つき）。
+`cargo test --release -p sim-core --test world_ai -- --ignored --nocapture \
+t_core_task4_4_p2_offset_path_band_map_zero_spin_zero_deviation` で 14 セルの
+帯マップを再現できる（約 4 秒）。
+
+**判断を仰ぐ点**: (a) 既存の安定化ゲイン（`K_HEADING`/`K_YAW_DAMP`/
+`loop_gain_scale`）に、遷移中/直後だけ効く追加ダンピング項を導入するか
+（`crates/sim-driver/src/controller.rs` の追加凍結解除が必要）、
+(b) 遷移完了の判定・aim 点の先読み方法自体を見直すか（例: 完了間際は
+先読みを縮めてオーバーシュートを避ける）、(c) 他の対処——を Architect が
+選定し、新しい `# NEXT SONNET TASK`（TASK-4-4 の改訂版）を起票することを
+求める。
+
+**次**: Sonnet はここで停止する。Opus の bounded review・裁定を待つ。
 
 ---
 

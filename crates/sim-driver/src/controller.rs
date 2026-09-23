@@ -267,8 +267,16 @@ impl Controller {
         let forward_v = Vec3::new(veh_yaw.cos(), 0.0, -veh_yaw.sin());
         let left_v = Vec3::new(-veh_yaw.sin(), 0.0, -veh_yaw.cos());
 
-        // 1-2) aim 点のワールド座標（既存 API。トラジェクトリの `t_at` がラップ済み）。
-        let aim_world = trajectory.world_at(aim_s, track);
+        // 1-2) aim 点のワールド座標。TASK-4-4 A-5: オフセット経路が有効なら Planner が
+        // クランプ済みの横位置（`po.aim_t`）を使う。`None` は既存 API を逐語で呼ぶ
+        // （トラジェクトリの `t_at` がラップ済み）。
+        let aim_world = match &plan.offset {
+            None => trajectory.world_at(aim_s, track),
+            Some(po) => {
+                let f = track.frame_at(aim_s);
+                f.position + f.lateral * po.aim_t
+            }
+        };
         let diff = aim_world - veh_pos;
         let x_v = diff.dot(forward_v);
         let y_v = diff.dot(left_v); // + が左（車両ローカル）
@@ -293,8 +301,13 @@ impl Controller {
         // 51 セル robustness sweep で新規スピン 6 件を引き起こした（TASK-2-26 Phase 1
         // 実装報告）。フィードフォワードに残すのは**タイヤコンプライアンス項のみ**
         // （`delta_pp` が供給しない、要求横加速度に比例したアンダーステア勾配）。
-        let kappa_traj = trajectory.curvature_at(perceived.s);
-        let a_lat_demand = perceived.speed * perceived.speed * kappa_traj;
+        // TASK-4-4 A-5: オフセット経路が有効なら `kappa_path`（平行オフセット項 +
+        // `Δt''`）を使う。`None` は既存の基準線曲率を逐語で使う。
+        let kappa_path = match &plan.offset {
+            None => trajectory.curvature_at(perceived.s),
+            Some(po) => po.path.kappa_path(track, trajectory, perceived.s),
+        };
+        let a_lat_demand = perceived.speed * perceived.speed * kappa_path;
         let delta_ff = clamp(
             K_UNDERSTEER * a_lat_demand,
             -self.max_steer_angle,
@@ -309,8 +322,25 @@ impl Controller {
         // 予見遅延を持ち込むのは誤り（desired yaw rate は decision ではなく stabilisation
         // 量）。Aoyama T3 では両者の差は小さい（基準線が滑らかな R≈90 弧）が、進入曲率
         // ランプが急なヘアピン等では効く。
-        let kappa_stab = trajectory.curvature_at(stabilise.s);
-        let desired_yaw_rate = stabilise.speed * kappa_stab;
+        //
+        // TASK-4-4 A-5（是正 9）: `Some` のときは入力だけを経路相対にする
+        // （`delta_hd`/`delta_cs` の式・ゲインは無変更）。`he_stab` は「基準線
+        // ヘディング」ではなく「オフセット経路のヘディング」を 0 とする heading_error。
+        let (he_stab, desired_yaw_rate) = match &plan.offset {
+            None => {
+                let kappa_stab = trajectory.curvature_at(stabilise.s);
+                (stabilise.heading_error, stabilise.speed * kappa_stab)
+            }
+            Some(po) => {
+                let h = trajectory.heading_offset_at(stabilise.s);
+                let dpsi = (h.tan() + po.path.dt1(track, stabilise.s)).atan() - h;
+                let kappa_path_stab = po.path.kappa_path(track, trajectory, stabilise.s);
+                (
+                    stabilise.heading_error - dpsi,
+                    stabilise.speed * kappa_path_stab,
+                )
+            }
+        };
         // ヨーレート誤差 = 後軸ブレイクアウェイの最速指標。buildup 中は `beta` を約 1/4
         // 周期リードする。`delta_hd` の減衰項と `delta_cs` の位相進み項が共有する。
         let r_err = stabilise.yaw_rate - desired_yaw_rate;
@@ -341,8 +371,7 @@ impl Controller {
         //     必要ヨーレート ≈ speed·κ_stab。それを超える分（`r_err`）だけ減衰する。
         //     Step C: 開ループゲインを速度によらず一定に保つスケジュール（低速で権限 +）。
         let gain_scale = loop_gain_scale(stabilise.speed, self.wheelbase);
-        let delta_hd =
-            -K_HEADING * gain_scale * stabilise.heading_error - K_YAW_DAMP * gain_scale * r_err;
+        let delta_hd = -K_HEADING * gain_scale * he_stab - K_YAW_DAMP * gain_scale * r_err;
 
         // 4) 合成 → 正規化。road-wheel angle は + が左、steer 出力は + が右。
         let delta_target = delta_pp + delta_ff + delta_cs + delta_hd + state.mistake_steer_bias;
@@ -382,10 +411,10 @@ impl Controller {
         };
 
         // タイヤ限界ブレーキフィードフォワード（TASK-2-18・(M2) 是正）。
-        brake_raw = brake_raw.min(self.tyre_brake_pedal_cap(stabilise.speed, kappa_traj));
+        brake_raw = brake_raw.min(self.tyre_brake_pedal_cap(stabilise.speed, kappa_path, 1.0));
 
         // トレイルブレーキング（§6）。下手なドライバーは進入で残せない。
-        brake_raw *= trail_brake_factor(kappa_traj, self.braking_skill);
+        brake_raw *= trail_brake_factor(kappa_path, self.braking_skill);
         brake_raw = saturate(brake_raw + state.mistake_brake_bias);
 
         // スライド中のスロットル絞り。
@@ -396,7 +425,8 @@ impl Controller {
         // スロットル上限を絞る。**`v_target` には一切触らない**（Planner + SpeedProfile が
         // 唯一の権限。ここは「いま何割開けてよいか」だけを決める）。
         // バンク / 標高勾配の補正はしない（二重補正禁止。SpeedProfile の担当）。
-        throttle_raw = throttle_raw.min(self.traction_throttle_cap(stabilise.speed, kappa_traj));
+        throttle_raw =
+            throttle_raw.min(self.traction_throttle_cap(stabilise.speed, kappa_path, 1.0));
 
         // ★構造的保証: ペダルもレート制限を通す。
         let pedal_rate = lerp(3.0, 8.0, self.precision); // [1/s]
@@ -448,14 +478,15 @@ impl Controller {
     /// 縦方向の残り（横力を摩擦円で差し引いたあと）を超えるとき、その比で
     /// スロットル上限を返す（超えないなら `1.0`）。**グリップは低めに、駆動力は
     /// ピークトルクで高めに見積もる**（保守側）。`v_target` は変えない。
-    fn traction_throttle_cap(&self, speed: f64, kappa_traj: f64) -> f64 {
+    fn traction_throttle_cap(&self, speed: f64, kappa_traj: f64, mu_s: f64) -> f64 {
         let v = speed.max(0.0);
 
         // 縦方向に使えるリア軸グリップ [N]。車軸荷重移動 + その地点で横に使う分
-        // （`v²·|κ|`）を摩擦楕円で差し引いたあとの残り。バンク / 路面グリップは
-        // [`SpeedProfile`] の担当なので中立値（0.0 / 1.0）で評価する。
+        // （`v²·|κ|`）を摩擦楕円で差し引いたあとの残り。バンクは [`SpeedProfile`]
+        // の担当なので中立値（0.0）で評価する。路面グリップは `mu_s`
+        // （TASK-4-4 F1 スロット・Phase 4 では常に 1.0）。
         let a_lat = v * v * kappa_traj.abs();
-        let long_avail = self.envelope.rear_axle_long_force(v, 0.0, 1.0, a_lat);
+        let long_avail = self.envelope.rear_axle_long_force(v, 0.0, mu_s, a_lat);
 
         // 現在ギアでフルスロットルが要求する駆動力（ピークトルクで保守的に）。
         let gi = (self.current_gear.max(1) as usize - 1).min(self.gear_ratios.len() - 1);
@@ -478,11 +509,12 @@ impl Controller {
     /// （`sim-vehicle` はブレーキトルクをペダル開度に線形に与えるので、これはモデルの
     /// 反転であってフィットではない）。**`v_target` には一切触らない**
     /// （Planner + SpeedProfile が唯一の権限。ここは「いま何割踏んでよいか」だけを決める）。
-    /// バンク / 路面グリップは [`SpeedProfile`] の担当なので中立値（0.0 / 1.0）で評価する。
-    fn tyre_brake_pedal_cap(&self, speed: f64, kappa_traj: f64) -> f64 {
+    /// バンクは [`SpeedProfile`] の担当なので中立値（0.0）で評価する。路面グリップは
+    /// `mu_s`（TASK-4-4 F1 スロット・Phase 4 では常に 1.0）。
+    fn tyre_brake_pedal_cap(&self, speed: f64, kappa_traj: f64, mu_s: f64) -> f64 {
         let v = speed.max(0.0);
         let a_lat = v * v * kappa_traj.abs();
-        let a_tyre = self.envelope.tyre_brake_decel(v, 0.0, 1.0, a_lat);
+        let a_tyre = self.envelope.tyre_brake_decel(v, 0.0, mu_s, a_lat);
         let a_full = self.envelope.max_brake_decel;
         if a_tyre < a_full && a_full > 1.0e-6 {
             saturate(A_BRAKE_UTIL * a_tyre / a_full)
@@ -548,11 +580,12 @@ pub(crate) fn deliverable_brake_decel(
     v: f64,
     kappa_traj: f64,
     braking_skill: f64,
+    mu_s: f64,
 ) -> f64 {
     let v = v.max(0.0);
     let a_lat = v * v * kappa_traj.abs();
     let a_tyre = env
-        .tyre_brake_decel(v, 0.0, 1.0, a_lat)
+        .tyre_brake_decel(v, 0.0, mu_s, a_lat)
         .min(env.max_brake_decel);
     let drag = 0.5 * AIR_DENSITY * v * v * env.cd_a;
     A_BRAKE_UTIL * a_tyre * trail_brake_factor(kappa_traj, braking_skill.clamp(0.0, 1.0))

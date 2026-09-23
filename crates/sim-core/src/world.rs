@@ -184,6 +184,10 @@ pub struct World {
     override_scratch: Vec<Option<ControlInput>>,
     /// Driver フェーズが読む「同一 tick の全車の真値」（TASK-3-8）。毎 tick 再確保しない。
     neighbour_scratch: Vec<NeighbourTruth>,
+    /// 車ごとの目標横オフセット [m]（TASK-4-4）。`vehicles` と並行・既定 `0.0`。
+    /// シナリオ/テスト用の意図入力であり、AI 出力の直接操作ではない（原則 1 適合）。
+    /// TASK-4-7 で Decision 由来の値へ付け替える可能性がある。
+    lateral_offset_target: Vec<f64>,
     tick: u64,
     sim_tick: u64,
 }
@@ -199,6 +203,7 @@ impl World {
             input_buf: Vec::new(),
             override_scratch: Vec::new(),
             neighbour_scratch: Vec::new(),
+            lateral_offset_target: Vec::new(),
             tick: 0,
             sim_tick: 0,
         }
@@ -245,6 +250,15 @@ impl World {
     #[inline]
     pub fn driver(&self, id: VehicleId) -> Option<&Driver> {
         self.drivers.get(id.0).and_then(|d| d.as_ref())
+    }
+
+    /// 車の目標横オフセット [m] を設定する（TASK-4-4）。シナリオ/テスト用の意図入力
+    /// であり、AI 出力の直接操作ではない（Planner がこれを起点にオフセット経路の
+    /// 遷移を作る。原則 1 適合）。既定は `0.0`。`id` が範囲外なら無視する。
+    pub fn set_lateral_offset_target(&mut self, id: VehicleId, m: f64) {
+        if let Some(slot) = self.lateral_offset_target.get_mut(id.0) {
+            *slot = m;
+        }
     }
 
     /// トラック局所座標で車両を配置する（AI なし・静的つり合いの車高）。
@@ -335,6 +349,7 @@ impl World {
             last_crossing: LapCrossing::None,
         });
         self.drivers.push(driver);
+        self.lateral_offset_target.push(0.0);
         id
     }
 
@@ -426,6 +441,7 @@ impl World {
                 vehicles,
                 drivers,
                 racing_line,
+                lateral_offset_target,
                 ..
             } = &mut *self;
             let track: &Track = track;
@@ -450,6 +466,10 @@ impl World {
                                 state: entry.vehicle.state(),
                                 coord: entry.coord,
                                 neighbours: &neighbours,
+                                target_offset_m: lateral_offset_target
+                                    .get(i)
+                                    .copied()
+                                    .unwrap_or(0.0),
                             };
                             driver.update(&obs)
                         }

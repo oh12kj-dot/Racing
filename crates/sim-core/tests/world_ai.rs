@@ -8104,3 +8104,111 @@ fn t_core_ai_diag_task4_2_launch_speed_at_78m() {
          その速度での a_lat_avail = {a_lat:.3} m/s² ==="
     );
 }
+
+/// TASK-4-4 P0 — `l_trans(|A|, v0=0)` を実 envelope で報告する（着手前チェック）。
+/// `A-2`（是正済みの式）どおり `Planner` が実際に確定する `l_trans` を、静止状態から
+/// `World::set_lateral_offset_target` で目標オフセットを与えて 1 tick 進め、
+/// `Driver::plan().offset` から読み出す（式を再実装しない・実装済みの経路をそのまま使う）。
+#[test]
+#[ignore = "diagnostic: TASK-4-4 P0 — l_trans(|A|, v0=0) の着手前チェック"]
+fn t_core_ai_diag_task4_4_p0_l_trans_report() {
+    for &a in &[2.5_f64, 4.6, 5.5, 6.0] {
+        let mut world = world_with_line();
+        let t0 = line_t(&world, GRID_S);
+        let rng = sim_core::rng::driver_rng(&Rng::from_seed(1), VehicleId(0));
+        let id = world
+            .spawn_with_driver(params(), GRID_S, t0, clean_reference_driver(), rng)
+            .unwrap();
+        world.set_lateral_offset_target(id, a);
+        world.step_sim_tick();
+        let l_trans = world
+            .driver(id)
+            .unwrap()
+            .plan()
+            .offset
+            .expect("target_offset != 0.0 must start a transition")
+            .path
+            .l_trans;
+        eprintln!("=== TASK-4-4 P0: |A|={a:.2} m -> l_trans={l_trans:.2} m ===");
+        if a == 5.5 {
+            assert!(
+                l_trans <= 78.0,
+                "P0 gate: L(5.5) = {l_trans:.2} m must be <= 78 m or return to Architect"
+            );
+        }
+    }
+}
+
+/// TASK-4-4 P2（K-1-A）— TASK-3-1c と同じ driver/seed/until_dist/スピン判定で、
+/// `GRID_S` に `e0 ∈ [-5.5, +0.7]` を 0.5 m 刻み（両端含む）で spawn する
+/// （TASK-4-2 ゲート裁定 是正 1・white 内・`|e0| <= 5.5`）。
+/// **事前宣言した PASS 条件（結果を見てから変えない）**: 全セルで
+/// `spun`（`max|β| > SPIN_BETA_RAD`）が 0 件・`limit_bounds` 逸脱が 0.000 m。
+///
+/// **P2 不成立（2026-09-24・Architect へ返却済み）**: `e0 ∈ {-4.0, -3.5, -3.0}`
+/// の 3 セルが FAIL（`max|β| = 1.5708 rad`＝完全スピン・`worst_out` 87〜195 m）。
+/// 診断の結果、原因は基準線の曲率ではない（該当区間 `κ_traj ≈ 0.006〜0.008` で
+/// 穏やかな区間）。トレースでは、遷移完了直前に aim 点の先読みで一時的な
+/// オーバーシュート（`t` が `t_target` を約 1 m 超過）が生じ、それを打ち消す
+/// ステア（負側）が rebound し、遷移完了直後（`offset: Some→None` の直後）に
+/// 残留ヨーレート/横速度を安定化ループが減衰しきれず、ステアが単調に発散する
+/// （`steer` が±0.5を超えて成長し続ける）——定常状態の追従誤差を仮定した
+/// 既存のゲイン（`K_HEADING`/`K_YAW_DAMP`/`loop_gain_scale`）が、quintic 遷移の
+/// **過渡応答**に対しては damping 不足である可能性が高い。`FRAC_LAT`/
+/// `HEADING_ADD_MAX_RAD` 等の定数調整は契約で禁止されており、Sonnet はここで
+/// 停止して Architect へ返す（`TODO.md`「TASK-4-4 P2 不成立の報告」参照）。
+#[test]
+#[ignore = "TASK-4-4 P2 不成立（3 セル FAIL）。Architect へ返却済み・`TODO.md`\
+            「TASK-4-4 P2 不成立の報告」参照。結果を見て閾値を変えていないので \
+            そのまま保持する。"]
+fn t_core_task4_4_p2_offset_path_band_map_zero_spin_zero_deviation() {
+    let line_world = world_with_line();
+    let trajectory = line_world.racing_line().unwrap().trajectory();
+    let corridor = line_world.racing_line().unwrap().corridor();
+    let envelope = sim_line::PerformanceEnvelope::from_params(&params());
+    let track = line_world.track();
+
+    let seed = 1;
+    let until_dist = 1200.0;
+    let t_ref = trajectory.t_at(track.wrap_s(GRID_S));
+
+    let mut cells: Vec<f64> = Vec::new();
+    let mut e0 = -5.5_f64;
+    while e0 <= 0.5 + 1e-9 {
+        cells.push(e0);
+        e0 += 0.5;
+    }
+    cells.push(0.7);
+
+    println!(
+        "{:>7} {:>8} {:>6} {:>9} {:>10}",
+        "e0", "spawn_t", "spun", "max|beta|", "worst_out"
+    );
+
+    let mut fail_rows: Vec<String> = Vec::new();
+    for &e0 in &cells {
+        let spawn_t = t_ref + e0;
+        let rows = collect_straight_spawn_transient(seed, GRID_S, spawn_t, until_dist);
+        let summary =
+            summarize_grid_spawn_transient("p2", &rows, trajectory, corridor, &envelope, track);
+        let spun = summary.max_abs_sideslip > SPIN_BETA_RAD;
+        println!(
+            "{e0:+7.2} {spawn_t:+8.3} {:>6} {:>9.4} {:>10.4}",
+            spun, summary.max_abs_sideslip, summary.worst_outside
+        );
+        if spun || summary.worst_outside > 0.0 {
+            fail_rows.push(format!(
+                "e0={e0:+.2} spawn_t={spawn_t:+.3} spun={spun} \
+                 max|beta|={:.4} worst_out={:.4} at s={:.1}",
+                summary.max_abs_sideslip, summary.worst_outside, summary.worst_outside_s,
+            ));
+        }
+    }
+
+    assert!(
+        fail_rows.is_empty(),
+        "TASK-4-4 P2 FAIL ({} cell(s)):\n{}",
+        fail_rows.len(),
+        fail_rows.join("\n")
+    );
+}

@@ -44,6 +44,10 @@ pub struct DriverObservation<'a> {
     /// 同一 tick の全車の真値（自車含む・TASK-3-8）。呼び出し側は自車を除く前処理を
     /// 行わず、そのまま渡してよい（[`Perception::update`] のドキュメント参照）。
     pub neighbours: &'a [NeighbourTruth],
+    /// 基準線からの目標横オフセット [m]（TASK-4-4）。AI 出力の直接操作ではなく、
+    /// Planner がこれを起点にオフセット経路の遷移を作る（原則 1 適合）。
+    /// Phase 4 では常に `0.0`（TASK-4-7 で Decision 由来の値へ付け替える可能性あり）。
+    pub target_offset_m: f64,
 }
 
 /// Driver AI 本体。
@@ -149,6 +153,7 @@ impl Driver {
             &self.model,
             self.state.confidence,
             gap,
+            obs.target_offset_m,
         );
         let input = self.controller.update(
             &plan,

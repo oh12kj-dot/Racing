@@ -161,6 +161,7 @@ fn t_drv_02_countersteer_sign_and_throttle_cut() {
                 state: &vs,
                 coord: TrackCoord::new(straight_s, traj_t),
                 neighbours: &[],
+                target_offset_m: 0.0,
             };
             input = d.update(&obs);
         }
@@ -206,6 +207,7 @@ fn t_drv_02_countersteer_sign_and_throttle_cut() {
             state: &vs,
             coord: TrackCoord::new(s, t),
             neighbours: &[],
+            target_offset_m: 0.0,
         };
         let out = d.update(&obs);
         let kap = line.trajectory.curvature_at(s);
@@ -290,6 +292,7 @@ fn t_drv_task226_pure_pursuit_frame_fix() {
                 state: &vs,
                 coord: TrackCoord::new(s0, t),
                 neighbours: &[],
+                target_offset_m: 0.0,
             };
             out = d.update(&obs);
         }
@@ -383,6 +386,7 @@ fn t_drv_03_corridor_clamp_is_the_only_exit() {
                 &DriverModel::balanced(),
                 0.7,
                 None,
+                0.0,
             );
             let (r, l) = if intent.mode == DriverMode::Defending {
                 line.corridor.white_bounds(s)
@@ -439,6 +443,7 @@ fn t_drv_05_performance() {
             state: vs,
             coord: *coord,
             neighbours: &[],
+            target_offset_m: 0.0,
         };
         let _ = d.update(&obs);
     }
@@ -454,6 +459,7 @@ fn t_drv_05_performance() {
             state: vs,
             coord: *coord,
             neighbours: &[],
+            target_offset_m: 0.0,
         };
         sink += d.update(&obs).steer;
     }
@@ -662,6 +668,7 @@ fn t_drv_n5_3_freeair_plan_is_bit_identical_with_or_without_rearward_car() {
             model,
             0.7,
             gap,
+            0.0,
         )
     }
 
