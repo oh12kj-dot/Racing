@@ -59,6 +59,52 @@ const BALANCED_ABILITIES = new Float64Array([
   0.6, 0.6, 0.6, 0.5, 0.5, 1.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.2, 1.0, 0.0,
 ]);
 
+// ---- TASK-3-10: 24 台グリッド + 簡易 Broadcast Camera ----
+//
+// これは検証用の最小構成である。ここで組む能力値・グリッド幾何は
+// sim-race::build_grid の厳密な検証済み実装（crates/sim-core/tests/grid_spawn.rs）を
+// ビット精度で再現するものではない。24 台を無理なく走らせて観戦できれば十分
+// （ADR-0003「デバッグ計測器であり製品レンダラではない」）。
+const NUM_CARS = 24;
+// pace, braking_skill, cornering_skill, racecraft, aggression, consistency,
+// overtaking_skill, defending_skill, wet_skill, tyre_management, risk_tolerance,
+// reaction_time, spatial_awareness, error_rate（DriverModel 宣言順）。
+// 「本物のレースをしているように見える」ため、能力値に小さな分散を持たせる
+// （TODO.md TASK-3-10 の指示どおり、過剰なランダム化はしない）。
+const ABILITY_VARIANTS = [
+  new Float64Array([0.65, 0.65, 0.65, 0.55, 0.6, 1.0, 0.6, 0.55, 0.5, 0.5, 0.55, 0.18, 1.0, 0.0]),
+  new Float64Array([0.55, 0.6, 0.55, 0.5, 0.45, 1.0, 0.45, 0.5, 0.5, 0.5, 0.4, 0.22, 1.0, 0.0]),
+  new Float64Array([0.6, 0.5, 0.6, 0.55, 0.55, 1.0, 0.55, 0.6, 0.5, 0.5, 0.5, 0.2, 1.0, 0.0]),
+  new Float64Array([0.5, 0.55, 0.5, 0.45, 0.4, 1.0, 0.4, 0.45, 0.5, 0.5, 0.35, 0.25, 1.0, 0.0]),
+  new Float64Array([0.62, 0.58, 0.58, 0.5, 0.65, 1.0, 0.65, 0.5, 0.5, 0.5, 0.6, 0.19, 1.0, 0.0]),
+  new Float64Array([0.58, 0.62, 0.62, 0.5, 0.5, 1.0, 0.5, 0.55, 0.5, 0.5, 0.45, 0.21, 1.0, 0.0]),
+];
+// sim-race::grid::ROW_SPACING_FACTOR / crates/sim-core/tests/grid_spawn.rs::D_LAT_M を
+// 参考にした簡易版（本物の build_grid の再実装ではない）。
+const ROW_SPACING_FACTOR = 2.0;
+const D_LAT_M = 2.117;
+
+/**
+ * `start_finish_s` の後方に 2 列千鳥でグリッドを組む（JS のみ・簡易版）。
+ * `sim_race::build_grid` の幾何一致は狙わない（TODO.md TASK-3-10 の指示どおり）。
+ */
+function computeGridSlots(track, carLength, n) {
+  const length = track.length();
+  const sf = track.start_finish_s();
+  const rowSpacing = ROW_SPACING_FACTOR * carLength;
+  const headGap = rowSpacing;
+  const slots = [];
+  for (let i = 0; i < n; i += 1) {
+    const col = i % 2; // 0 = 左, 1 = 右
+    const row = Math.floor(i / 2);
+    const t = col === 0 ? D_LAT_M / 2 : -D_LAT_M / 2;
+    const stagger = col === 1 ? rowSpacing / 2 : 0;
+    const s = (((sf - headGap - row * rowSpacing - stagger) % length) + length) % length;
+    slots.push({ s, t });
+  }
+  return slots;
+}
+
 const overlay = new Overlay(document.getElementById('overlay'));
 
 main().catch((err) => {
@@ -97,18 +143,32 @@ async function main() {
   const specText = await loadVehicleSpecText(VEHICLE_URL);
   const spec = JSON.parse(specText);
   const world = new WasmWorld(json, specText);
-  // S/F ストレート上（バンクほぼ 0）に置く。spawn の姿勢はヨーのみのため
-  // 既知の無害範囲（HANDOFF.md D-1）で運用する。
-  const startS = ((track.start_finish_s() - 30 + data.length) % data.length);
   // Driver AI 車。走行計画を取り付けてから spawn_driver する（TASK-2-3）。
   // set_race_seed は u64 = wasm-bindgen では BigInt。
   world.set_race_seed(1n);
   world.attach_racing_line(RACING_LINE_STEP_M);
-  world.spawn_driver(startS, 0.0, BALANCED_ABILITIES);
+  // TASK-3-10: 24 台グリッド。start_finish_s の後方に 2 列千鳥で並べる（簡易版）。
+  const gridSlots = computeGridSlots(track, spec.dimensions.length, NUM_CARS);
+  for (let i = 0; i < gridSlots.length; i += 1) {
+    const abilities = ABILITY_VARIANTS[i % ABILITY_VARIANTS.length];
+    world.spawn_driver(gridSlots[i].s, gridSlots[i].t, abilities);
+  }
   const hasAi = world.vehicle_count() > 0;
+  const carCount = world.vehicle_count();
 
-  const car = buildVehicle(spec);
-  scene.add(car.group);
+  // N 台ぶんの車両メッシュ。各車体色をわずかに変えて見分けを付ける
+  // （装飾ではなく、24 台の中から個々を識別するための検証用の手当て）。
+  const cars = [];
+  for (let i = 0; i < carCount; i += 1) {
+    const c = buildVehicle(spec);
+    if (c.body?.material?.color) {
+      c.body.material.color.setHSL((i / carCount) % 1, 0.55, 0.42);
+    }
+    scene.add(c.group);
+    cars.push(c);
+  }
+  const car = cars[0]; // 既存の単体車 API との互換用エイリアス。
+  let selectedCarIndex = 0; // チェイスカメラ・テレメトリ・aim マーカーが追う対象。
 
   // レーシングライン（v_target で頂点着色）と AI 目標マーカー。
   const racingLineMesh = buildRacingLineMesh(world);
@@ -166,15 +226,20 @@ async function main() {
       world.step(n, currentInputsFlat());
     }
 
-    applyBodyPose(car.chassis, world.body_poses(), 0);
-    applyWheelPoses(car.wheels, world.wheel_poses(), 0);
-    overlay.setTelemetry(readTelemetry(world, data));
+    const bodyPoses = world.body_poses();
+    const wheelPoses = world.wheel_poses();
+    for (let i = 0; i < cars.length; i += 1) {
+      applyBodyPose(cars[i].chassis, bodyPoses, i);
+      applyWheelPoses(cars[i].wheels, wheelPoses, i);
+    }
+    overlay.setTelemetry(readTelemetry(world, data, selectedCarIndex));
     if (hasAi) {
-      const d = readDriver(world, 0);
+      const d = readDriver(world, selectedCarIndex);
       overlay.setDriver(d);
       updateAimMarkers(aimGroup, d);
     }
-    if (chaseCam) updateChaseCamera();
+    if (cameraMode === 'chase') updateChaseCamera(selectedCarIndex);
+    else if (cameraMode === 'trackside') updateTracksideCamera();
   }
 
   /// v_target を [min,max] で正規化して寒色→暖色に着色した折れ線を作る。
@@ -276,16 +341,71 @@ async function main() {
   }
 
   // ---- チェイスカメラ（車体後方から。OrbitControls と排他）----
-  let chaseCam = false;
-  function updateChaseCamera() {
+  // `cameraMode` は 'orbit' | 'chase' | 'trackside' の3値。既定は既存互換の 'orbit'。
+  let cameraMode = 'orbit';
+  function updateChaseCamera(i = selectedCarIndex) {
     const p = world.body_poses();
-    const pos = new THREE.Vector3(p[0], p[1], p[2]);
-    const q = new THREE.Quaternion(p[3], p[4], p[5], p[6]);
+    const b = i * 7;
+    if (b + 6 >= p.length) return;
+    const pos = new THREE.Vector3(p[b], p[b + 1], p[b + 2]);
+    const q = new THREE.Quaternion(p[b + 3], p[b + 4], p[b + 5], p[b + 6]);
     const back = new THREE.Vector3(-1, 0, 0).applyQuaternion(q); // 車体前方の逆
     const up = new THREE.Vector3(0, 1, 0);
     camera.position.copy(pos).addScaledVector(back, 12).addScaledVector(up, 4.5);
     controls.target.copy(pos);
     controls.update();
+  }
+
+  // ---- トラックサイドカメラ（固定点から、通過する車を追う）----
+  //
+  // 固定点は S/F の反対側（トラック半周先）に置く。位置と向きはすべて
+  // 既存のサンプル済みトラックデータ（data.center/left/right）と
+  // World が既に公開しているテレメトリ（s, t）だけから作る。
+  // sim-core / sim-race にカメラ用の API を足してはいない（CLAUDE.md 原則 4）。
+  const TRACKSIDE_S = (data.startFinishS + data.length * 0.5) % data.length;
+  const TRACKSIDE_STATION = stationIndexAt(data, TRACKSIDE_S);
+  const tracksideFixed = (() => {
+    const i = TRACKSIDE_STATION;
+    const c = new THREE.Vector3(data.center[i * 3], data.center[i * 3 + 1], data.center[i * 3 + 2]);
+    const r = new THREE.Vector3(data.right[i * 3], data.right[i * 3 + 1], data.right[i * 3 + 2]);
+    const outward = r.clone().sub(c);
+    if (outward.lengthSq() > 1e-9) outward.normalize();
+    else outward.set(1, 0, 0);
+    const pos = r.clone().addScaledVector(outward, 10).add(new THREE.Vector3(0, 4, 0));
+    return { pos, center: c };
+  })();
+
+  /// 現在 `TRACKSIDE_S` に最も近い車の添字。`world.telemetry()` の s だけを使う
+  /// （トラック座標の唯一の正は Simulation Core。ここで再計算しない）。
+  function nearestCarToTrackside() {
+    const tele = world.telemetry();
+    const n = tele.length / 25;
+    let best = -1;
+    let bestDist = Infinity;
+    for (let i = 0; i < n; i += 1) {
+      const s = tele[i * 25];
+      let d = Math.abs(s - TRACKSIDE_S);
+      d = Math.min(d, data.length - d); // 周回境界をまたぐ距離
+      if (d < bestDist) {
+        bestDist = d;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  function updateTracksideCamera() {
+    camera.position.copy(tracksideFixed.pos);
+    const nearest = nearestCarToTrackside();
+    let target = tracksideFixed.center;
+    if (nearest >= 0) {
+      const p = world.body_poses();
+      const b = nearest * 7;
+      if (b + 2 < p.length) target = new THREE.Vector3(p[b], p[b + 1], p[b + 2]);
+    }
+    camera.up.set(0, 1, 0);
+    camera.lookAt(target);
+    controls.target.copy(target);
   }
 
   let mode = 'curvature';
@@ -319,8 +439,39 @@ async function main() {
     overlay.setLayers(visibility);
   }
 
+  // ---- カメラモード切り替え（TASK-3-10）----
+  // orbit（既存の自由視点）/ chase（車体追従）/ trackside（固定点から通過を追う）。
+  const CAMERA_MODES = ['orbit', 'chase', 'trackside'];
+  function setCameraMode(next) {
+    if (!CAMERA_MODES.includes(next)) return;
+    cameraMode = next;
+    controls.enabled = cameraMode === 'orbit';
+    if (cameraMode === 'chase') updateChaseCamera(selectedCarIndex);
+    else if (cameraMode === 'trackside') updateTracksideCamera();
+    overlay.setCamera?.(cameraMode, selectedCarIndex);
+  }
+
+  function selectCar(i) {
+    if (carCount <= 0) return;
+    selectedCarIndex = ((i % carCount) + carCount) % carCount;
+    overlay.setCamera?.(cameraMode, selectedCarIndex);
+  }
+
   window.addEventListener('keydown', (event) => {
     const key = event.key.toLowerCase();
+    if (key === 'c') {
+      const idx = CAMERA_MODES.indexOf(cameraMode);
+      setCameraMode(CAMERA_MODES[(idx + 1) % CAMERA_MODES.length]);
+      return;
+    }
+    if (key === '[') {
+      selectCar(selectedCarIndex - 1);
+      return;
+    }
+    if (key === ']') {
+      selectCar(selectedCarIndex + 1);
+      return;
+    }
     const modeEntry = COLOR_MODES.find((m) => m.key === key);
     if (modeEntry) {
       setMode(modeEntry.id);
@@ -405,6 +556,8 @@ async function main() {
     objects,
     world,
     car,
+    cars,
+    carCount,
     // 検証用（読み出しのみ）: 初期化済みモジュールの WasmWorld と、起動時に読んだ
     // 定義 JSON。ネイティブ参照と突き合わせる別の World をブラウザ内で組める。
     WasmWorld,
@@ -412,6 +565,14 @@ async function main() {
     __specText: specText,
     setMode,
     setLayerVisible,
+    setCameraMode,
+    selectCar,
+    get cameraMode() {
+      return cameraMode;
+    },
+    get selectedCarIndex() {
+      return selectedCarIndex;
+    },
     /// `s` [m] の地点を、高さ `height` m から距離 `dist` m で見る。
     focusAt(s, dist = 60, height = 40) {
       const i = stationIndexAt(data, s);
@@ -432,15 +593,22 @@ async function main() {
     stepOnce() {
       if (hasAi) world.step_sim(1, EMPTY_MANUAL);
       else world.step(1, currentInputsFlat());
-      applyBodyPose(car.chassis, world.body_poses(), 0);
-      applyWheelPoses(car.wheels, world.wheel_poses(), 0);
-      overlay.setTelemetry(readTelemetry(world, data));
+      const bodyPoses = world.body_poses();
+      const wheelPoses = world.wheel_poses();
+      for (let i = 0; i < cars.length; i += 1) {
+        applyBodyPose(cars[i].chassis, bodyPoses, i);
+        applyWheelPoses(cars[i].wheels, wheelPoses, i);
+      }
+      overlay.setTelemetry(readTelemetry(world, data, selectedCarIndex));
       if (hasAi) {
-        const d = readDriver(world, 0);
+        const d = readDriver(world, selectedCarIndex);
         overlay.setDriver(d);
         updateAimMarkers(aimGroup, d);
       }
-      return { telemetry: readTelemetry(world, data), driver: readDriver(world, 0) };
+      return {
+        telemetry: readTelemetry(world, data, selectedCarIndex),
+        driver: readDriver(world, selectedCarIndex),
+      };
     },
     /// 暫定スクリプト入力の上書き。指定したキーだけ更新する。
     setInput(partial = {}) {
@@ -457,7 +625,7 @@ async function main() {
     vehicle: {
       bodyPose: (i = 0) => Array.from(world.body_poses()).slice(i * 7, i * 7 + 7),
       wheelPoses: (i = 0) => Array.from(world.wheel_poses()).slice(i * 28, i * 28 + 28),
-      telemetry: () => readTelemetry(world, data),
+      telemetry: (i = 0) => readTelemetry(world, data, i),
     },
     // 検証用（読み出しのみ）。Driver AI と走行計画。
     hasAi,
@@ -467,11 +635,10 @@ async function main() {
       targetSpeed: Array.from(world.sample_target_speed(RACING_LINE_STEP_M)),
       vRange: racingLineMesh ? racingLineMesh.userData.vRange : null,
     }),
-    /// 車体後方からのチェイスカメラ。OrbitControls の手動操作とは排他。
+    /// 車体後方からのチェイスカメラ（既存互換 API）。OrbitControls の手動操作とは排他。
     followCar(on = true) {
-      chaseCam = !!on;
-      if (chaseCam) updateChaseCamera();
-      return chaseCam;
+      setCameraMode(on ? 'chase' : 'orbit');
+      return cameraMode === 'chase';
     },
   };
 }
@@ -501,10 +668,14 @@ function readDriver(world, i) {
   };
 }
 
-/// telemetry() の平坦配列（1 台ぶん 25 要素）を読みやすい形に展開する。
-function readTelemetry(world, data) {
-  const t = world.telemetry();
-  if (t.length < 25) return null;
+/// telemetry() の平坦配列（1 台あたり 25 要素、TELEMETRY_STRIDE）から `i` 台目を
+/// 読みやすい形に展開する。
+const TELEMETRY_STRIDE = 25;
+function readTelemetry(world, data, i = 0) {
+  const flat = world.telemetry();
+  const b0 = i * TELEMETRY_STRIDE;
+  if (flat.length < b0 + TELEMETRY_STRIDE) return null;
+  const t = flat.slice(b0, b0 + TELEMETRY_STRIDE);
   const wheelLabels = ['FL', 'FR', 'RL', 'RR'];
   const wheels = wheelLabels.map((label, k) => {
     const b = 9 + k * 4;
@@ -516,7 +687,9 @@ function readTelemetry(world, data) {
       gripUsage: t[b + 3],
     };
   });
+  const standings = world.standings();
   return {
+    id: i,
     s: t[0],
     t: t[1],
     laps: t[2],
@@ -527,7 +700,7 @@ function readTelemetry(world, data) {
     inThrottle: t[7],
     inBrake: t[8],
     sector: `S${sectorOf(data, t[0]) + 1}`,
-    standing: world.standings()[0] === 0 ? 'P1' : `P${world.standings().indexOf(0) + 1}`,
+    standing: `P${standings.indexOf(i) + 1}`,
     wheels,
   };
 }

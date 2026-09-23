@@ -32,6 +32,7 @@ export class Overlay {
         <div class="section" id="modes"></div>
         <div class="section" id="layers"></div>
       </div>
+      <div id="camera-info">camera: orbit</div>
       <div id="telemetry">車両テレメトリ待機中</div>
       <div id="driver">Driver AI 待機中</div>
       <div id="readout">カーソルを路面に合わせると数値を表示</div>
@@ -43,6 +44,15 @@ export class Overlay {
     this.telemetry = this.root.querySelector('#telemetry');
     this.driver = this.root.querySelector('#driver');
     this.readout = this.root.querySelector('#readout');
+    this.cameraInfo = this.root.querySelector('#camera-info');
+  }
+
+  /// カメラモード表示（TASK-3-10）。`c` でモード切替、`[`/`]` で追従車両を選択。
+  setCamera(mode, selectedCarIndex) {
+    this.cameraInfo.innerHTML =
+      `<span><b>camera</b> ${mode}</span> ` +
+      `<span><b>car</b> #${selectedCarIndex}</span> ` +
+      `<span class="note">[c] mode  [ [ / ] ] car</span>`;
   }
 
   /// Driver AI の内部状態。計測器なので数値だけ（ADR-0003）。

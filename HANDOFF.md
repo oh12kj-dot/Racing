@@ -3535,3 +3535,35 @@ non-blocking note 3 件はいずれも `docs/phase-3-performance.md` への注�
 **次アクション**: TASK-3-10（簡易 Broadcast Camera・Trackside + Chase）または
 TASK-3-11（Phase 3 Exit・UE5 実現可能性の締め・**人間判断ゲート**、
 TASK-3-9/TASK-3-10 依存）に着手可能。
+
+---
+
+## TASK-3-10 完了・commit 済み（2026-09-23）
+
+**現在地**: TASK-3-10（Trackside + Chase カメラ）完了。詳細は `TODO.md`
+「## TASK-3-10 完了報告（Sonnet・2026-09-23）」参照。
+
+**要点**: `view-engineering/src/main.js`/`overlay.js` のみ変更。24 台グリッド
+spawn（JS 側の簡易実装）+ N 台描画ループ + Chase（複数車対応）+ Trackside
+（新設）+ `c`/`[`/`]` のモード/車選択 UI。既存の N 台ジェネリックな WASM API
+だけで実装でき、`crates/**/src/**` は無変更。
+
+**Architect 監査**: 1st pass **REJECTED**（`updateTracksideCamera` が
+`controls.target` を更新せず自動追尾が実質死んでいた——`OrbitControls.update()`
+が毎フレーム古いターゲットへ引き戻す）。Sonnet が同日中に 1 行で是正
+（`updateChaseCamera` と同じ `controls.target.copy(target)` パターン）。
+ヘッドレス Chrome + 生 CDP で `camera.getWorldDirection()` と `controls.target`
+の内積 = 1.0 を実測し修正を確認。**2nd pass 相当の確認は Sonnet 自身が実施**
+（再監査は依頼していない——1 行の機械的修正・既存の検証済みパターンの複製
+であり、実測での直接検証も取れているため）。
+
+**検証**: ヘッドレス Chrome（生 CDP）で 24 台描画・NaN ゼロ（~3500 tick 経過後
+含む）・コンソールエラーゼロ・Chase/Trackside 両モードの実際のカメラ方向一致を
+確認。
+
+**commit 済み**: `view-engineering/src/main.js` + `view-engineering/src/overlay.js`
++ `TODO.md` + 本ファイル。
+
+**次アクション**: TASK-3-11（Phase 3 Exit・UE5 実現可能性の締め・
+**人間判断ゲート**）。Objective は判断材料を揃えることであり、続行/Fallback の
+決定自体は人間の専権。

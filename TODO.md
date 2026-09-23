@@ -17500,6 +17500,42 @@ Architect の推奨（続行 / Fallback）が付されたうえで**人間へ判
 
 ---
 
+## TASK-3-10 完了報告（Sonnet・2026-09-23）
+
+**結論**: Trackside + Chase の 2 カメラモード実装完了。`view-engineering/**` のみ変更
+（`crates/**/src/**` 無変更）。
+
+**実装**: `view-engineering/src/main.js`（24 台グリッド spawn・N 台ぶんの
+`body_poses`/`wheel_poses` 描画ループ・Chase カメラの複数車対応・Trackside カメラ
+新設・`c`/`[`/`]` によるモード/車選択 UI）+ `view-engineering/src/overlay.js`
+（HUD にカメラモード表示を追加）。24 台グリッドは JS 側の簡易実装
+（`sim_race::build_grid` の厳密な形状検証は流用しない——本ビューはデバッグ計測器
+であり製品レンダラではない、ADR-0003）。既存 WASM API（`spawn_driver`/
+`body_poses`/`wheel_poses`/`standings` はすでに N 台ジェネリック）だけで足り、
+`crates/sim-wasm/src/**` を含む Rust 側は無変更。
+
+**Architect 監査（2026-09-23）**: **1st pass REJECTED**（ブロッキング 1 件:
+`updateTracksideCamera` が `camera.lookAt(target)` のみで `controls.target` を
+更新しておらず、毎フレーム無条件に呼ばれる `OrbitControls.update()` が
+古い `controls.target` へカメラを再度向け直してしまい、自動追尾が実質死んでいた
+——スクリーンショットは非黒画面になるため誤って「動作」と見えていた）。
+Sonnet が同日中に是正（`updateChaseCamera` と同じパターンで
+`controls.target.copy(target)` を追加、1 行）。ヘッドレス Chrome + 生 CDP で
+`camera.getWorldDirection()` と `controls.target` への実際の方向一致
+（内積 = 1.0）を直接検証し、修正を確認済み。non-blocking note 3 件
+（`hasAi===false` フォールバックが到達不能になっている点等）は着手不要と判断
+（次 hardening pass 送り）。
+
+**検証**: ヘッドレス Chrome（生 CDP、Playwright 等は未導入のため）で
+24 台描画・NaN ゼロ（約 3500 tick 経過後含む）・コンソールエラーゼロ・
+Chase/Trackside 両モードの実際のカメラ方向一致を確認。
+
+**次アクション**: TASK-3-11（Phase 3 Exit・UE5 実現可能性の締め・**人間判断
+ゲート**）。ただし Objective は「人間が続行/Fallback を判断する材料を揃える」
+ことであり、判断自体は人間の専権——Sonnet/Architect は決定しない。
+
+---
+
 ## Phase 3 タスク依存グラフ
 
 ```
