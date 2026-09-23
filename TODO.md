@@ -17500,52 +17500,49 @@ Architect の推奨（続行 / Fallback）が付されたうえで**人間へ判
 
 ---
 
-## TASK-3-11 着手状況・ブロック中（Sonnet・2026-09-23）
+## TASK-3-11 着手状況・ブロック中（Sonnet・2026-09-23、続報あり）
 
 **結論**: TASK-3-11 自体（人間判断ゲート）にはまだ入れない。前提の TASK-05-1
-（Phase 0.5 M1〜M9 実測、`docs/phase-0.5-results.md`）が未完了で、今回の調査で
-新たなブロッカーが 2 件判明した。
+（Phase 0.5 M1〜M9 実測、`docs/phase-0.5-results.md`）がまだ未完了。ただし本セッション
+内で下記の通り前進した。
 
-**① M8（`sim-ffi`）— 設計は確定・実装は未着手**: `crates/sim-ffi` は依然として
-存在しない（ADR-0005 で「Phase 1B に最小構成」と決めていたが先送りされていた）。
-Architect（Opus 5）に実装方式判断を仰ぎ、**ADR-0007 として確定**（本ファイル末尾
-参照）。API 形（オペークハンドル + `#[repr(C)]` POD・f64・呼び出し側バッファ）・
-crate 境界（`sim-ffi` は `sim-race` を非 dev 依存に持つ）・ビルド方式（cbindgen +
-薄い `ue/Source/RaceSpectatorRuntime/` C++ モジュール）・M8 スパイクの最小スコープ
-まで確定済み。**実装未着手**（次セッションへ `# NEXT SONNET TASK` として引き継ぐ）。
+**① M8（`sim-ffi`）— 設計確定（ADR-0007）→ (a)(b) 実装完了・commit 済み
+（`afdad8d`）**: `crates/sim-ffi`（C-ABI crate）+ `tools/sim_ffi_smoke/smoke_test.py`
+（ctypes スモークテスト）を実装。Opus 監査 **APPROVED WITH NOTES**（ブロッキングなし。
+N1「ヘッダに `extern "C"` ガードがない」は `cbindgen.toml` に `cpp_compat = true` を
+追加してその場で是正・commit 済み。N2〜N6 は non-blocking、C++ モジュール着手時に
+拾う）。`panic = "abort"` と `catch_unwind` の関係は実測で検証済み（release cdylib は
+`catch_unwind` で保護されない——Cargo は per-package `panic="unwind"` を拒否する。
+`lib.rs` 冒頭と各 `catch_unwind` 箇所に正直に明記済み）。
 
-**人間判断が 1 点だけ必要（アーキテクチャ判断ではなく運用判断）**: UE ワークロード込みの
-**Visual Studio 2022 C++ ツールチェーンがこのマシンに入っているか**。2026-09-23
-時点で `cl.exe` / `msbuild.exe` / `Program Files\Microsoft Visual Studio\2022`
-を探索したが**未検出**。入れる場合は ADR-0007 §3 の C++ 経路、入れない/入れられない
-場合は §4 の代替（Python/ctypes で Transform を Level Sequence へ焼き込み・
-C++ 不要）で M8 を「代替経路で合格」とする。**ADR-0007 (a)(b)（`sim-ffi` crate 本体 +
-ctypes スモークテスト）はこの判断と無関係に今すぐ着手可能**。
+**残る作業（ADR-0007 §3・C++ モジュール）は運用判断待ちのまま**: UE ワークロード込みの
+Visual Studio 2022 C++ ツールチェーンがこのマシンに入っていない（`cl.exe` /
+`msbuild.exe` / `Program Files\Microsoft Visual Studio\2022` とも未検出、
+2026-09-23 確認）。導入するか、ADR-0007 §4 の代替（Python/ctypes で Transform を
+Level Sequence へ焼き込み・C++ 不要）で妥協するかは未確定のまま次セッションへ持ち越す。
 
-**② M3/M4（GPU frame time / VRAM）— UE `-game` が新規に早期クラッシュする
-（環境退行の疑い・未解決）**: 2026-09-11 時点で判明していた `DefaultEngine.ini` の
-行末コメントバグは既に修正済みだったため `tools/ue_python/profile_gpu.py` を
-再実行したが、**2 回とも `-game` プロセスが起動 20〜25 秒程度・レベルロード前
-（シェーダオートジェン/モジュールロード中）に exit code 1 で自己終了し、
-`-abslog` が行の途中で途切れる**（正常終了ログが一切無い＝ハードクラッシュに近い
-終了）。2026-09-10 の同じ経路は成功していた（3002 frame の CSV 取得済み）ため、
-**この 13 日の間に何らかの環境退行が起きている**（Windows Update・GPU ドライバ・
-DDC 破損等、原因未特定）。GPU メモリは空き十分（1231/8188 MiB 使用）・
-Chrome や他の UE プロセスの残留も無し。Windows イベントログにも該当時刻の
-明確なクラッシュエントリなし。**再現性あり（2/2 回）・原因未特定・
-これ以上の再試行はコスト対効果が悪いと判断し中断**。次の一手の候補:
-`ue/Saved/Crashes/` の詳細ダンプ解析・GPU ドライバの再確認・`ue/Intermediate/`
-のクリーン再構築・`-d3ddebug` での再現。M1/M2/M5（プロダクションマテリアル + 動画）
-も未着手のまま。
+**② M3/M4（GPU frame time / VRAM）— 解決・合格確定**: `tools/ue_python/profile_gpu.py`
+再実行で直近 2 回連続の早期クラッシュ（起動 20〜25 秒・レベルロード前に exit code 1）
+が発生したが、素の `-game`（CSV プロファイラなし）と `-game` + CSV プロファイラを
+手動で個別に検証したところいずれも正常完走し、その後 `profile_gpu.py` 本体も
+3 回目の実行で正常完走した。**原因は特定できていない（一過性の不具合だった可能性が
+高いが未確定）**。得られた実測値は SM6 + RT/Nanite/Lumen 実 engage 下のもの
+（`LogRendererCore: Ray tracing is enabled` 確認済み・CSV に Nanite/Lumen 列が実在）:
+`GPUTime` p95 **5.30 ms**（予算 14.0 ms・余裕 ×2.6）・VRAM steady_peak **4.56 GB**
+（予算 7.0 GB）。**M3・M4 とも合格（確定）**。詳細は `docs/phase-0.5-results.md` §3。
+再発した場合の切り分け手順（素の `-game` → CSV 追加、の順で二分探索）も同ファイルに
+記録済み。
+
+**未着手のまま残っている**: M1/M2/M5（プロダクションマテリアル + 動画キャプチャ）。
+ADR-0007 §3（UE5 C++ モジュール本体・M8 の (c)(d)）。
 
 **次アクション（優先度順）**:
-1. 人間判断: VS2022 C++ ツールチェーンを入れるか / 代替経路で妥協するか。
-2. （ツールチェーンの結論と独立に）Sonnet: `crates/sim-ffi` 新設 + ctypes
-   スモークテスト（ADR-0007 (a)(b)）。
-3. M3/M4 クラッシュの原因調査（別 Sonnet セッション。UE 環境デバッグの専門作業）。
-4. M1/M2/M5 用プロダクションマテリアル + 動画キャプチャ。
-5. 全て揃った時点で `docs/phase-0.5-results.md` を確定し、TASK-3-11 の
-   人間判断材料として提出する。
+1. 運用判断: VS2022 C++ ツールチェーンを導入するか、ADR-0007 §4 の代替（Python/ctypes
+   焼き込み）で M8 を進めるか。
+2. M1/M2/M5 用プロダクションマテリアル + 動画キャプチャ。
+3. 上記の結論が出た経路で ADR-0007 (c)(d) を実装。
+4. 全て揃った時点で `docs/phase-0.5-results.md` を確定し、TASK-3-11 として
+   人間の続行/Fallback 判断に提出する。
 
 ---
 

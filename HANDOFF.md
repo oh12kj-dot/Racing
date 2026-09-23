@@ -3620,9 +3620,58 @@ UE 環境デバッグに特化した別セッションの作業として引き�
    人間の続行/Fallback 判断に提出する。
 
 **Model / Agent Responsibilities**:
-- Opus 5: ADR-0007（`sim-ffi` 設計）確定済み。TASK-3-9/TASK-3-10 監査済み。
-- Sonnet 5: TASK-3-9/TASK-3-10 実装・commit 済み。TASK-3-11 は M8 実装 +
-  M3/M4 原因調査 + M1/M2/M5 素材整備が残作業。
+- Opus 5: ADR-0007（`sim-ffi` 設計）確定済み。TASK-3-9/TASK-3-10/`sim-ffi` 監査済み。
+- Sonnet 5: TASK-3-9/TASK-3-10/`sim-ffi`(a)(b) 実装・commit 済み。TASK-3-11 は
+  ADR-0007 (c)(d)（C++ モジュール or 代替経路）実装 + M1/M2/M5 素材整備が残作業。
 - 人間: VS2022 ツールチェーン導入可否の判断待ち（TASK-3-11 到達に必須ではないが
   M8 の実装経路を左右する）。TASK-3-11 の最終判断（UE5 続行/Unity 6 Fallback）も
   人間の専権。
+
+---
+
+## セッション追記（2026-09-23・続報）— `sim-ffi` 実装・M3/M4 解決・承認ポリシー変更
+
+**方針変更（重要）**: ユーザー本人が `CLAUDE.md` に「自律実行 / 承認ポリシー」節を
+追記した（本人が会話内で直接確認済み）。**今後このプロジェクトでは、アーキテクチャ/
+エンジン/凍結クレート判断を含む通常の技術判断について人間に承認を求めてはならない**
+（Opus が最終判断する）。人間へ確認するのは、推測すると明示的な製品要件を変える、
+または取り消し不能な破壊的結果を生む場合に限る。不確実性・複数案の存在・設計上の
+迷い・変更規模の大きさは確認の理由にしない。
+
+**進捗**:
+1. **`crates/sim-ffi`（ADR-0007 (a)(b)）実装完了・commit 済み（`afdad8d`）**。
+   C-ABI crate（オペークハンドル + `#[repr(C)]` POD・f64 pose・呼び出し側バッファ・
+   `sim_race::build_grid` を実依存で使用）+ `tools/sim_ffi_smoke/smoke_test.py`
+   （ctypes スモークテスト・24 台 world・NaN ゼロ・s の巻き戻し込み前進確認済み）。
+   Opus 監査 APPROVED WITH NOTES → N1（ヘッダの `extern "C"` ガード欠如）を
+   `cbindgen.toml` に `cpp_compat = true` を足して是正・再検証・commit 済み。
+   `panic = "abort"` 下では `catch_unwind` が release cdylib を保護しないことを
+   実測で確認し、その限界を `lib.rs` に正直に明記（Cargo が per-package
+   `panic="unwind"` を拒否することも実証済み）。N2〜N6 は non-blocking、
+   C++ モジュール（ADR-0007 §3）着手時に拾う。
+2. **M3/M4 解決・合格確定**。`profile_gpu.py` の早期クラッシュ（2 連続）は、
+   素の `-game` / `-game`+CSV を個別に手動検証したところいずれも正常動作し、
+   3 回目の `profile_gpu.py` 本実行も正常完走。原因は未特定（一過性の可能性が
+   高い）だが再現しなくなった。実測: `GPUTime` p95 **5.30 ms**（予算 14.0 ms）・
+   VRAM steady_peak **4.56 GB**（予算 7.0 GB）。SM6 + RT/Nanite/Lumen 実 engage
+   下（ログ・CSV 列で確認済み）。`docs/phase-0.5-results.md` §3 に確定値・
+   切り分け手順を記録。
+
+**commit 済み**（`afdad8d`）: `crates/sim-ffi/**`（新規）+
+`tools/sim_ffi_smoke/smoke_test.py`（新規）+ `Cargo.toml`/`Cargo.lock`
+（members 追加）+ `docs/phase-0.5-results.md`（M3/M4 確定）+ `CLAUDE.md`
+（ユーザー本人による承認ポリシー変更）。
+
+**検証**: `cargo test --release --workspace` 全緑・`cargo clippy --workspace
+--all-targets --release` 0 warnings・`cargo fmt --check` clean。
+`python tools/sim_ffi_smoke/smoke_test.py` 実行確認済み（`ok: true`）。
+
+**次アクション（優先度順）**:
+1. VS2022 C++ ツールチェーンの有無に応じて ADR-0007 §3（C++ モジュール）か
+   §4（Python/ctypes 代替）で M8 (c)(d) を実装する（この判断自体は Opus が
+   最終判断してよい——人間承認は不要な方針に変更済み）。
+2. M1/M2/M5 用プロダクションマテリアル + 動画キャプチャ。
+3. `docs/phase-0.5-results.md` を M1〜M9 全項目で確定し、TASK-3-11 へ提出する
+   （TASK-3-11 の UE5 続行/Fallback 最終判断そのものは引き続き人間の専権）。
+
+このセッションはここで一旦停止（ユーザーが別セッションへ切り替え予定）。
