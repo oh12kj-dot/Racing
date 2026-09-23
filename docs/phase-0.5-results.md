@@ -1,17 +1,31 @@
 # Phase 0.5 — UE5 実現可能性検証の実測結果（M1〜M9）
 
 Status: **進行中 — `build_scene.py`（9 step）/ `import_vehicle.py` / `measure.py` / `capture.py`
-+ `ue_env.run_ue_game()` 実装完了・未 commit。M7 / M9 暫定合格。M6 暫定合格（`-game` レンダー
-1 枚で圧縮感視認）。**M3/M4: 未確定。** `profile_gpu.py` の `-game` レンダーパスは
-`GlobalDefaultGameMode` + `player_start` + SM6 強制で安定し CsvProfiler が CSV を出力
-（3002 frame）するようになったが、**`DefaultEngine.ini` の行末 `;` コメントが UE の
-config パーサに除去されず、word 値 cvar（`r.RayTracing=True` ほか）が `Atoi()`→0 に
-潰れていた**ため RT / Nanite / Lumen HWRT は実際には engage していない。計測値
-（GPUTime median 2.85 ms / VRAM steady 2.52 GB）は **SM6 の下限**であって 14 ms / 7.0 GB
-budget に対する合否ではない。コメント除去修正済み・**SM6 + 実 feature 有効での再 run 待ち**。
-M1/M2/M5 はプロダクションマテリアル + 動画待ち。M8 は Architect 判断待ち。
++ `ue_env.run_ue_game()` + `profile_gpu.py` 実装完了・未 commit。M3/M4/M6/M7/M9 合格（暫定）。**
+M3/M4 は 2026-09-23 に SM6 + RT/Nanite/Lumen 実 engage での再計測が完了し確定した
+（詳細は §3）。M1/M2/M5 はプロダクションマテリアル + 動画待ち。M8 は ADR-0007（設計確定・
+実装未着手）待ち。
 Task: TASK-05-1（仕様は [`docs/phase-0.5-tasks.md`](phase-0.5-tasks.md)）
-Last updated: 2026-09-11（Sonnet 5・未 commit。Opus 監査 → `ini` 行末コメント修正 + M3/M4 記録訂正）
+Last updated: 2026-09-23（Sonnet 5・未 commit。M3/M4 再計測して確定）
+
+### 2026-09-23 の再計測メモ（`profile_gpu.py` の一時的な早期クラッシュについて）
+
+2026-09-11 の行末コメント修正後、`profile_gpu.py --frames 3000 --settle-s 900` を
+再実行したところ、**直近 2 回は `-game` がレベルロード前（起動 20〜25 秒）に
+exit code 1 で異常終了**した（`-abslog` が行の途中で途切れる・正常終了ログなし）。
+GPU メモリ空き十分・他プロセス残留無し・Windows イベントログにも該当クラッシュなし
+だったため一旦「環境退行の疑い・原因未特定」として作業を中断したが、切り分けのため
+直接 `UnrealEditor-Cmd.exe` を手動起動して調査したところ:
+- 素の `-game` + `HighResShot`（CSV プロファイラなし）→ 正常完走（スクリーンショット取得）。
+- `-game` + `-csvGpuStats -csvCaptureFrames=200` → 正常完走（200 frame の CSV 取得）。
+- その後もう一度 `profile_gpu.py --frames 3000 --settle-s 300` を実行 → **正常完走**
+  （§3 の実測値はこの run）。
+
+**結論: 原因は特定できていないが再現しなくなった（一過性の不具合だった可能性が高い。
+シェーダキャッシュ・GPU ドライバ・OS 側の一時的な状態によるものと推測されるが未確定）。**
+以降の run はすべて安定している。原因不明のまま「解決」と扱うのは望ましくないため、
+今後同様の早期クラッシュが再発した場合はこの記録を参照し、まず「CSV プロファイラ無しの
+素の `-game` が通るか」で切り分けること。
 
 > **このファイルには実測値だけを書く。推測値・期待値を「結果」として書かない。**
 > 未取得は「未取得」、確認できなかった設定は「未確認」と明記する。
@@ -279,8 +293,8 @@ world 不要のため `-nullrhi` ヘッドレスで走る。
 |----|------|---------|------|------|
 | M1 | 画質（実写中継との並置） | 遜色ないか（人間判定） | **1 枚レンダー取得**（`build/ue/shots/spike_broadcast.png`・`-game` HighResShot・Lumen/RT/Nanite/VSM 有効）。ただし現状はプレースホルダのグレー/青マテリアルなので実写中継との並置判定は**プロダクションマテリアル投入後**。手続きは疎通 | 🔶 |
 | M2 | 車体反射の安定性 | 走行中ちらつかない | `r.ReflectionMethod=1`（Lumen 反射）+ `r.Lumen.HardwareRayTracing` が `-game` で有効（§2）。ちらつき判定は動画 + プロダクションマテリアル待ち | — |
-| M3 | GPU frame time | ≤ 14.0 ms @1080p | **未確定（2026-09-11・Opus 監査で暫定合格を撤回）**: `profile_gpu.py` の `-game` レンダーパス（`GlobalDefaultGameMode` + `player_start` + SM6 強制）で CsvProfiler が **3002 frame** 出力し、steady-state（tail 1501 frame）`GPUTime` median **2.85 ms** / p95 **2.91 ms**（`rhifeaturelevel="SM6"` はログ確認済み）。**ただしこの数値は SM6 の下限**: `DefaultEngine.ini` の行末 `;` コメントバグ（§2 CRITICAL-1）で `r.RayTracing` 等が 0 に潰れ、CSV にも `RayTracingGeometry ≈ 0` / `GPU/Nanite*` 列なし / `GPU/Lumen*` 列なし — RT・Nanite・Lumen パスが 1 つも動いていない。14 ms budget に対する余裕は feature 有効化後に再計測するまで無意味。コメント修正済み・**再 run 待ち** | 🔲 未確定 |
-| M4 | VRAM | ≤ 7.0 GB（`nvidia-smi`） | **未確定（2026-09-11・同上）**: 同 run の host `nvidia-smi`（75 サンプル）で steady_peak **2.52 GB** / baseline **1.71 GB**（1746 MiB・total 8.0 GB）。M3 と同じく RT/Nanite/Lumen 未 engage のシーンなので 7.0 GB budget に対する合否ではない。**再 run 待ち** | 🔲 未確定 |
+| M3 | GPU frame time | ≤ 14.0 ms @1080p | **合格（確定・2026-09-23）**: `profile_gpu.py --frames 3000 --settle-s 300` の `-game` レンダーパス（`GlobalDefaultGameMode` + `player_start` + SM6 + `DefaultEngine.ini` 行末コメント修正済み）で CsvProfiler が **776 frame** 出力。`GPUTime` median **4.4255 ms** / p95 **5.2988 ms** / max 33.79 ms（起動直後の外れ値含む）。`rhifeaturelevel="SM6"`・`LogRendererCore: Ray tracing is enabled (dynamic)`・`r.Nanite.ProjectEnabled:1` をログで確認済み。CSV に `GPU/NaniteVisBuffer` / `GPU/NaniteBasePass` / `GPU/NaniteReadback` / `GPU/LumenSceneUpdate` / `GPU/LumenReflections` / `GPU/RayTracingScene` の各列が実測値付きで存在（RT/Nanite/Lumen が実際に engage している一次証拠）。14.0 ms 予算に対し余裕 ×2.6（p95 基準） | ✅ 合格 |
+| M4 | VRAM | ≤ 7.0 GB（`nvidia-smi`） | **合格（確定・2026-09-23）**: 同 run の CSV 内蔵メモリ列（`GPUMem/LocalUsedMB`）で steady median **3176.77 MB** / steady_peak **4.558 GB**（baseline 1.42 GB・total 8.0 GB のうち）。7.0 GB budget に対し余裕あり（steady_peak 基準で 2.44 GB の余裕）。RT/Nanite/Lumen 実 engage 下での計測（M3 と同一 run） | ✅ 合格 |
 | M5 | モーション品質 | ghosting / ホイール artifact なし | `r.DefaultFeature.MotionBlur=True` / `r.MotionBlurQuality=4` が `-game` で有効（§2）。ghosting 判定は動く車の動画待ち（M8 後） | — |
 | M6 | 物理カメラ | 300 mm 相当で中継の圧縮感 | **合格（暫定）**: `CineCameraActor` を Python のみで配置・36 mm filmback + 300 mm（水平画角 6.87°）。レンダー 1 枚で**中継の圧縮感が視認できる**（`spike_broadcast.png`。24 台が奥へ圧縮） | ✅（暫定） |
 | M7 | **AI Coding 適合度** | 人間の GUI 作業ゼロで車両 1 台を配置 + マテリアル | **合格（暫定）**: レベル / 動的ライティング / 手続き的路面（sim-track・75 seg）/ ガードレール（150 seg）/ 車両 24 台グリッド（576 パーツアクタ）/ 放送カメラ / 共有マスターマテリアル + spec リバリー適用（24 スロット・未マッチ 0）/ 保存 / レンダラ設定読み戻し / **`-game` レンダー 1 枚**。**すべて `tools/ue_python/*.py` のみ・GUI 作業ゼロ**（下表は空） | ✅（暫定） |

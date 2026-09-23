@@ -1,0 +1,33 @@
+[package]
+name = "sim-ffi"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "C-ABI boundary exposing read-only simulation-core state to native engines (UE5), analogous to sim-wasm for the browser/WASM target."
+
+# `rlib` は `cargo test -p sim-ffi` が DLL を経由せず境界ロジックを直接検証するため
+# （ADR-0007 §3）。`cdylib` が UE5 側にリンクする実体。
+[lib]
+name = "sim_ffi"
+crate-type = ["cdylib", "rlib"]
+
+# 依存は sim-wasm と同型（sim-math/sim-track/sim-core/sim-vehicle/sim-line/sim-driver）
+# に加え、`sim-race` を**通常（非 dev）依存**として持つ（ADR-0007 §2）。
+# 24 台グリッド生成は `sim_race::build_grid`（TASK-3-4 で検証済み）をそのまま使い、
+# 幾何の真実の源を FFI crate 内で二重化しない。
+[dependencies]
+sim-math = { path = "../sim-math" }
+sim-track = { path = "../sim-track" }
+sim-core = { path = "../sim-core" }
+sim-vehicle = { path = "../sim-vehicle" }
+sim-line = { path = "../sim-line", default-features = false }
+sim-driver = { path = "../sim-driver", default-features = false }
+sim-race = { path = "../sim-race" }
+
+# cbindgen はこの crate 専用（ADR-0007 §3: ヘッダは cbindgen で生成・commit し、
+# 再生成 + 差分ゼロを検証する `cargo test` を用意する）。他 crate には追加しない。
+# 通常ビルドではヘッダを再生成しない（`build.rs` にしない）——`cargo build` のたびに
+# cbindgen を走らせるコストを避け、ヘッダ更新は明示的な `cargo test` 経由に限定する。
+[dev-dependencies]
+cbindgen = "0.29"
