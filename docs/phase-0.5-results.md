@@ -16,10 +16,13 @@ M3/M4 は 2026-09-23 に SM6 + RT/Nanite/Lumen 実 engage での再計測が完�
 スタートライン手前（`s≈-40m`）に位置し、路面モデルが `s∈[0,600]` しか
 カバーしていなかったことと判明・**`_load_spike_centerline()` を `s` の負方向へ
 拡張して解消済み**（詳細は §3「M8 代替経路の実測」内の続報5/6）。
-M1/M2 は実写並置判定・M5 は本番動画取得が次アクション。
+続いて 9 フレームの `m5_production_sequence.mp4` を取得したが、各フレームが
+独立した `-game` 起動のため**モーションブラー/ghosting/ホイール artifact の
+判定には使えない**（真の判定は Phase 8 の C++ リアルタイムモジュール待ち。
+詳細は §3「M5 本番動画（暫定）」）。M1/M2 の実写並置人間判定が次アクション。
 Task: TASK-05-1（仕様は [`docs/phase-0.5-tasks.md`](phase-0.5-tasks.md)）
-Last updated: 2026-09-23（Sonnet 5・未 commit。`bake_sim_ffi.py` ベイク画面の
-路面欠落を `_load_spike_centerline()` の負方向拡張で解消）
+Last updated: 2026-09-23（Sonnet 5・未 commit。M5 の 9 フレーム本番動画取得
+（ghosting 判定には未達・限界を明記））
 
 ### 2026-09-23 の再計測メモ（`profile_gpu.py` の一時的な早期クラッシュについて）
 
@@ -388,7 +391,7 @@ world 不要のため `-nullrhi` ヘッドレスで走る。
 | M2 | 車体反射の安定性 | 走行中ちらつかない | `r.ReflectionMethod=1`（Lumen 反射）+ `r.Lumen.HardwareRayTracing` が `-game` で有効（§2）。ちらつき判定は動画待ち。露出を `PostProcessVolume` で固定（下記）したことで少なくとも自動露出の時間変化によるちらつきは経路上排除済み | — |
 | M3 | GPU frame time | ≤ 14.0 ms @1080p | **合格（確定・2026-09-23）**: `profile_gpu.py --frames 3000 --settle-s 300` の `-game` レンダーパス（`GlobalDefaultGameMode` + `player_start` + SM6 + `DefaultEngine.ini` 行末コメント修正済み）で CsvProfiler が **776 frame** 出力。`GPUTime` median **4.4255 ms** / p95 **5.2988 ms** / max 33.79 ms（起動直後の外れ値含む）。`rhifeaturelevel="SM6"`・`LogRendererCore: Ray tracing is enabled (dynamic)`・`r.Nanite.ProjectEnabled:1` をログで確認済み。CSV に `GPU/NaniteVisBuffer` / `GPU/NaniteBasePass` / `GPU/NaniteReadback` / `GPU/LumenSceneUpdate` / `GPU/LumenReflections` / `GPU/RayTracingScene` の各列が実測値付きで存在（RT/Nanite/Lumen が実際に engage している一次証拠）。14.0 ms 予算に対し余裕 ×2.6（p95 基準） | ✅ 合格 |
 | M4 | VRAM | ≤ 7.0 GB（`nvidia-smi`） | **合格（確定・2026-09-23）**: 同 run の CSV 内蔵メモリ列（`GPUMem/LocalUsedMB`）で steady median **3176.77 MB** / steady_peak **4.558 GB**（baseline 1.42 GB・total 8.0 GB のうち）。7.0 GB budget に対し余裕あり（steady_peak 基準で 2.44 GB の余裕）。RT/Nanite/Lumen 実 engage 下での計測（M3 と同一 run） | ✅ 合格 |
-| M5 | モーション品質 | ghosting / ホイール artifact なし | `r.DefaultFeature.MotionBlur=True` / `r.MotionBlurQuality=4` が `-game` で有効（§2）。ghosting 判定は動く車の動画待ち（M8 後） | — |
+| M5 | モーション品質 | ghosting / ホイール artifact なし | `r.DefaultFeature.MotionBlur=True` / `r.MotionBlurQuality=4` が `-game` で有効（§2）。**本番動画（9 フレーム・`m5_production_sequence.mp4`）取得済み**（下記「M5 本番動画（暫定）」）——ただし各フレームが独立した `-game` 起動なのでフレーム間モーションベクタが無く、**ghosting/ホイール artifact の合否判定にはまだ使えない**（真の判定は Phase 8 の C++ リアルタイムモジュール待ち） | 🔶 |
 | M6 | 物理カメラ | 300 mm 相当で中継の圧縮感 | **合格（暫定）**: `CineCameraActor` を Python のみで配置・36 mm filmback + 300 mm（水平画角 6.87°）。レンダー 1 枚で**中継の圧縮感が視認できる**（`spike_broadcast.png`。24 台が奥へ圧縮） | ✅（暫定） |
 | M7 | **AI Coding 適合度** | 人間の GUI 作業ゼロで車両 1 台を配置 + マテリアル | **合格（暫定）**: レベル / 動的ライティング / 手続き的路面（sim-track・75 seg）/ ガードレール（150 seg）/ 車両 24 台グリッド（576 パーツアクタ）/ 放送カメラ / 共有マスターマテリアル + spec リバリー適用（24 スロット・未マッチ 0）/ 保存 / レンダラ設定読み戻し / **`-game` レンダー 1 枚**。**すべて `tools/ue_python/*.py` のみ・GUI 作業ゼロ**（下表は空） | ✅（暫定） |
 | M8 | Rust core 接続 | `sim-ffi` 経由で Transform を受けて描画 | **合格（ADR-0007 §4 代替経路・確定 2026-09-23）**: VS2022 C++ ツールチェーン未検出（§M8 代替経路）につき §3 の C++ モジュールは Phase 8 へ先送りし、§4（Python/ctypes 焼き込み）で合格とした。詳細は下記「M8 代替経路の実測」 | ✅（代替経路） |
@@ -463,6 +466,38 @@ body_poses/destroy`）を **UE エディタの組み込み Python から** `ctyp
 （sim-ffi の実データ駆動そのものは既に合格済み）が、**M5 の本番動画に
 実際に路面が写るようになった**ため、M1/M2/M5 の実写判定材料としての価値が
 上がった。
+
+### M5 本番動画（暫定・2026-09-23・続報7）
+
+**実装**（ホスト側の一時スクリプト `build/ue/capture_sequence.py`・
+commit 対象外——`build/` は `.gitignore` 済み）: `bake_sim_ffi.py` を
+`sim_ticks ∈ {0, 30, 60, 90, 120, 150, 180, 210, 240}`（0〜4 秒・60 Hz 換算）の
+9 通りで独立に実行し、各回で `-game` + `HighResShot` を撮影 → 9 枚を
+`build/ue/shots/m5_frame_NN_tTTTT.png` に保存 → `ffmpeg`（concat demuxer・
+各フレーム 0.5 秒・出力 6 fps）で `build/ue/shots/m5_production_sequence.mp4`
+（1920×1080・約 1.1 MB）へ結合した。
+
+**実測**: 9 回すべて `bake_ok: true` / `capture_ok: true`。t=0→t=240 で
+車列が正しい向き・正しい路面/ガードレールの上で前進する様子が視認できる
+（`m5_frame_04_t0120.png` / `m5_frame_08_t0240.png` で目視確認）。
+
+**この動画で確認できないこと（重要な限界）**: 各フレームは**独立した
+`-game` 起動**でベイクされた 1 枚の静止画であり、UE のフレーム間モーション
+ベクタ（前フレームからの実際の移動量）を一切持たない。したがって
+**モーションブラー・ゴースト・ホイールの回転ブラー artifact は原理的に
+このクリップには現れない**（各フレームは被写体が静止している状態の
+レンダーであり、コマ送りのように見えるだけ）。M5 の合否基準
+（「ghosting/ホイール artifact なし」）を判定するには、**同一の `-game`
+セッション内で毎フレーム実際にアクタを動かし続けるリアルタイム経路**が
+必要——これは ADR-0007 §3 の C++ ランタイムモジュール（Phase 8・VS2022
+導入待ち）の役割であり、現行の §4 Python/ctypes 焼き込みでは原理的に
+提供できない。
+
+**このクリップの価値**: M1（実写並置の下地——路面/ガードレール込みで
+車列が正しく進む様子を人間が確認できる）と、sim-ffi の実データが複数の
+時刻で一貫して正しく描画に反映されることの追加実証。M5 の
+ghosting/ホイール artifact 判定そのものには使えない（表の判定は 🔶
+のまま・Phase 8 待ち）。
 
 ### M7 で人間の GUI 作業が発生した場合の記録（Fallback 判定の根拠）
 

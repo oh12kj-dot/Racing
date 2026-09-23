@@ -3966,3 +3966,51 @@ HighResShot ×2・bake_sim_ffi）すべて exit code 0・`ok: true` を実機で
 - Sonnet 5: `_load_spike_centerline()` の負方向拡張・実測確認（本セッション）。
 - 次セッション: M1/M2 実写並置判定（人間）・M5 本番動画キャプチャ
   （Sonnet 5 で継続可、人間承認不要。M1/M2 の最終判定そのものは人間が行う）。
+
+---
+
+## M5 本番動画（暫定）取得 — ghosting/ホイール artifact 判定には未達（2026-09-23・続報7）
+
+**現在地**: 前セクションの次アクション（M5 本番動画キャプチャ）を実施。
+
+**実装**（ホスト側の一時スクリプト `build/ue/capture_sequence.py`——
+`build/` は `.gitignore` 済みで commit 対象外）: `bake_sim_ffi.py` を
+`sim_ticks ∈ {0,30,60,90,120,150,180,210,240}` の 9 通りで独立に実行し、
+毎回 `-game` + `HighResShot` で静止画を撮影 → `ffmpeg` concat demuxer
+（各フレーム 0.5 秒・6 fps 出力）で `build/ue/shots/m5_production_sequence.mp4`
+（1920×1080・約 1.1 MB）へ結合した。9 回すべて `bake_ok`/`capture_ok` = true。
+
+**確認できたこと**: t=0→t=240（4 秒相当）で車列が正しい路面/ガードレールの
+上を前進する様子が視認できる（`m5_frame_04_t0120.png` / `m5_frame_08_t0240.png`
+で目視確認）。sim-ffi の実データが複数時刻で一貫して描画に反映されることの
+追加実証、および M1（実写並置）の下地として使える。
+
+**重要な限界（自己申告）**: 各フレームは**独立した `-game` 起動**による
+単独ベイクの静止画であり、フレーム間モーションベクタを一切持たない。
+**モーションブラー/ghosting/ホイールの回転ブラー artifact は原理的にこの
+クリップには現れない**——コマ送りのように見えるだけで、M5 の合否基準
+（ghosting/ホイール artifact なし）を判定する材料にはならない。真の判定には
+同一 `-game` セッション内で毎フレーム実際にアクタを動かし続けるリアルタイム
+経路が必要で、これは ADR-0007 §3 の C++ ランタイムモジュール（Phase 8・
+VS2022 導入待ち）の役割——現行の §4 Python/ctypes 焼き込みでは提供できない。
+`docs/phase-0.5-results.md` の M5 判定は 🔶（未確定）のまま。
+
+**commit 対象**: `docs/phase-0.5-results.md`（M5 節・状態更新）+ 本ファイル +
+`TODO.md`。`build/ue/**`（動画・スクリーンショット・一時スクリプト）は
+`.gitignore` 済みのため commit 対象外（数値・所見は本ファイル/`docs/
+phase-0.5-results.md` に記述済み）。
+
+**検証**: `crates/**/src/**` 無変更。UE 側は headless run 18 回（bake ×9・
+`-game` HighResShot ×9）すべて exit code 0・`ok: true`。
+
+**次アクション（優先度順）**:
+1. M1/M2 の実写並置判定（人間判定・未実施——`spike_camera_roadfix_final.png`
+   や `m5_production_sequence.mp4` のフレームが判定材料になる）。
+2. 全て揃ったら（M5 のリアルタイム判定は Phase 8 送りと明記した上で）
+   `docs/phase-0.5-results.md` を確定し TASK-3-11 へ提出する。
+3. Phase 8: ADR-0007 §3 の C++ ランタイムモジュール（VS2022 導入）着手時に、
+   M5 の ghosting/ホイール artifact を正式に再判定する。
+
+**Model / Agent Responsibilities**:
+- Sonnet 5: M5 本番動画（暫定）取得・限界の明記（本セッション）。
+- 人間: M1/M2 の実写並置最終判定（引き続き人間の専権）。

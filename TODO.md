@@ -19385,3 +19385,19 @@ TASK-3-11 提出。
 
 **次アクション**: M1/M2 の実写並置人間判定 → M5 本番動画キャプチャ →
 `docs/phase-0.5-results.md` 確定 → TASK-3-11 提出。
+
+---
+
+## M5 本番動画（暫定）完了報告（Sonnet・2026-09-23・続報7）
+
+9 フレーム（`sim_ticks 0..240`・独立 `-game` 起動）を bake+capture し
+`m5_production_sequence.mp4` へ結合。詳細・限界は `HANDOFF.md`「M5 本番動画
+（暫定）取得」および `docs/phase-0.5-results.md` の該当節参照。
+
+**要旨**: 車列が正しい路面/ガードレール上を前進する様子は視認できたが、
+各フレームが独立ベイクのためモーションベクタが無く、ghosting/ホイール
+artifact の合否判定には使えない（原理的な限界、Phase 8 の C++ リアルタイム
+モジュール待ち）。`docs/phase-0.5-results.md` の M5 は 🔶 のまま。
+
+**次アクション**: M1/M2 の実写並置人間判定 → `docs/phase-0.5-results.md`
+確定 → TASK-3-11 提出。
