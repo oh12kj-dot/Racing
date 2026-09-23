@@ -4135,3 +4135,31 @@ APPROVED/APPROVED WITH NOTES なら Architect が TASK-4-4 の実装契約を
 - Sonnet 5: 設計文書執筆・診断測定・提出（本セッション）。
 - Opus 5: TASK-4-2 の bounded gate review（本セッション・進行中）。
 - 次セッション: ゲート結果に応じて TASK-4-4 着手 or 設計訂正。
+
+---
+
+## TASK-4-3（空力ウェイク設計）提出・Opus ゲート審査中（Sonnet・2026-09-24）
+
+**現在地**: `docs/phase-4-aero-wake.md`（新規）を提出した。`sim-core` が
+最も近い前方車 1 台との相対位置からウェイク係数を計算し、新型
+`AeroWake{cd_mult,cl_front_mult,cl_rear_mult}`（中立値 1.0×3）として
+`Vehicle::step` へ渡す設計。`crates/**/src/**` の diff は空。TASK-4-2 と
+異なり「本番では常にウェイクが非中立」という性質上、Phase 3 ゲートの
+ビット不変は要求せず再検証計画（T-RACE-10・B2-4・Following 再実行）を
+受け入れ基準に含めた。詳細は `TODO.md`「TASK-4-3 提出報告」参照。
+
+TASK-4-2・TASK-4-3 の両方を Opus へ bounded review 依頼済み（並行実行中・
+別々のセクションへ追記するため衝突リスクは低いが、TODO.md 同時書き込みの
+可能性はある——次セッションで両者の裁定が正しく反映されているか確認する
+こと）。
+
+**次アクション**: 両方の Opus ゲート裁定を待つ。TASK-4-2 が
+APPROVED/APPROVED WITH NOTES なら TASK-4-4、TASK-4-3 なら TASK-4-6 の
+実装契約が Architect によって起票される。**現時点でこれ以上 Sonnet が
+着手できる Phase 4 タスクは無い**（TASK-4-5/4-7/4-8/4-9 は 4-4/4-6 待ち）。
+ゲートが REJECTED なら該当設計文書を訂正する。
+
+**Model / Agent Responsibilities**:
+- Sonnet 5: TASK-4-2/4-3 設計文書執筆・提出（本セッション）。
+- Opus 5: 両ゲートの bounded review（本セッション・進行中）。
+- 次セッション: ゲート結果を `TODO.md` で確認し、承認された方から実装に着手。
