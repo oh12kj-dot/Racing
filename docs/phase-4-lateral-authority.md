@@ -646,3 +646,16 @@ Opus の bounded review が使用量上限で中断したため Sonnet が単独
 
 **次**: Opus の bounded review を待つ（残る 3 件の精度超過が実装改善を
 要するか、しきい値の再検討で足りるかの判断）。
+
+### §10.3 — P6（性能）実測（Sonnet・2026-09-24）
+
+`t_perf_tick_budget_24_cars`（release・24 台グリッド標準走行・
+`target_offset` 未指令＝全車 `offset: None`）を再実行:
+
+- Total(Driver+Physics+Contact): median **0.8957 ms**（予算 4.0 ms/tick に対し
+  十分な余裕）。TASK-4-1 時点の記録値（median 0.8897 ms）との差は
+  0.0060 ms——`Option<PlanOffset>` の `None` 分岐オーバーヘッドは実測上
+  無視できる。
+- Physics+Contact only: median 0.8089 ms。
+
+P6 PASS。
