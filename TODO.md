@@ -19281,3 +19281,48 @@ ADR-0007 §5 で将来の C++ アダプタの責務とされているため、�
 **次アクション**: TASK-3-11 に必要な残りは M1/M2/M5（プロダクションマテリアル +
 本番動画）のみ。`docs/phase-0.5-results.md` を M1〜M9 全項目で確定できたら
 TASK-3-11（UE5 続行/Unity 6 Fallback の人間判断ゲート）へ提出する。
+
+---
+
+## 路面/ガードレール露出問題 — 真因特定（露出ではなくカメラ視野角）（Sonnet・2026-09-23・続報）
+
+**現在地**: 前セッションで未解決だった「路面（BaseColor 0.035）とガードレール
+（BaseColor 0.55）がレンダー上でほぼ同じ白っぽい色に潰れる」問題を継続調査。
+
+**バグ修正 1 件・commit 対象**: `tools/ue_python/build_scene.py` の `_step_lighting`
+で `SkyLight` が `real_time_capture=False` のまま spawn されていた——このシーンの
+`SkyAtmosphere` を一度もキャプチャせず、無関係な既定プレースホルダ環境で反射/
+アンビエントを出す実害あるバグ。`real_time_capture=True` に修正。`-game`
+HighResShot で修正前後を比較し、車体陰影・タイヤ/ブレーキ部品のコントラスト・
+ガードレールの視認性が明確に改善したことを確認（修正前は形状情報がほぼ失われた
+パステル調フラット画像だった）。
+
+**前セッションの仮説（露出/光量過大）は誤りと判明**: 追加の切り分け実験 2 件で
+否定した。① 太陽光を 10 lux → 30000 lux（3000 倍）にしてもフレーム全体が完全な
+白飛びになるだけ（露出が線形に反応した証拠であり、路面だけが選択的に暗くなる
+兆候はなかった）。② `SkyLight.intensity` を 1.0 → 0.3 に下げても路面の見た目は
+ピクセル単位でほぼ無変化（`PIL` で road/guardrail/sky/car の 4 点を `getpixel`
+実測——いずれも同系統の青みがかった明るい RGB 値に収束しており、BaseColor の
+違いがそもそも反射色に出ていなかった）。この 2 実験はいずれも `docs/
+phase-0.5-results.md` には残さず（学習用の否定結果のみ・最終コードには両方とも
+反映していない=revert 済み）、本ファイルに経緯として記録する。
+
+**真因**: 放送カメラの**グレージング角**。地上高 7.5 m から 600 m ストレートを
+ほぼ路面法線に対して 90° 近い角度で見ており、この角度では Roughness 0.92 の
+路面でも Fresnel 反射率がほぼ 1.0 に近づき、BaseColor（拡散反射）の値に関係なく
+表面が空をほぼそのまま鏡面反射する——物理的に正しい挙動であり、光量/露出調整
+では解決しない。
+
+**commit 対象**: `tools/ue_python/build_scene.py`（`real_time_capture=True` 修正
+のみ・光量関連のその他変更は効果なしのため revert 済み）+
+`docs/phase-0.5-results.md` + 本ファイル + `HANDOFF.md`。
+
+**検証**: `crates/**/src/**` 無変更（Rust 側の差分ゼロ、`cargo test` 対象外）。
+UE 側は headless run 3 回（build_scene + `-game` HighResShot、各構成 1 回ずつ）
+すべて exit code 0・`ok: true` を実機で確認。スクリーンショットで目視比較済み
+（`ue/Saved/Screenshots/**` は `.gitignore` 済みのため commit 対象外）。
+
+**次アクション**: 放送カメラの高さ/ピッチ再設計（`build_scene.py` の
+`_step_broadcast_camera` + `bake_sim_ffi.py` のカメラ再照準——路面への入射角を
+浅くする、既知の残課題「カメラ再照準」と同一根本原因につき統合して扱う）。
+解決したら M1/M2 の実写並置判定・M5 の本番動画キャプチャへ進む。

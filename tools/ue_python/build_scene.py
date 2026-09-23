@@ -166,6 +166,16 @@ def _step_lighting(unreal) -> dict:
         actor = _spawn(unreal, cls)
         if cls_name == "SkyLight":
             _force_movable(unreal, actor)
+            # A SkyLight defaults to a stale/placeholder captured cubemap
+            # until it recaptures the scene it is actually in. Without
+            # real_time_capture it never sees THIS SkyAtmosphere, so its
+            # ambient term is an unrelated, overbright default — that flat
+            # ambient was swamping material contrast (road vs guardrail
+            # both crushed to the same pastel white) independent of the
+            # PostProcessVolume exposure clamp above, which only affects
+            # the final tonemap gain, not this ambient input to it.
+            sky_light_comp = actor.get_editor_property("light_component")
+            sky_light_comp.set_editor_property("real_time_capture", True)
         spawned.append(cls_name)
 
     # Without a PostProcessVolume, UE's default auto-exposure (histogram
