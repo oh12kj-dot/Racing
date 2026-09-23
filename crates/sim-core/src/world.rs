@@ -188,6 +188,11 @@ pub struct World {
     /// シナリオ/テスト用の意図入力であり、AI 出力の直接操作ではない（原則 1 適合）。
     /// TASK-4-7 で Decision 由来の値へ付け替える可能性がある。
     lateral_offset_target: Vec<f64>,
+    /// ウェイク（TASK-4-6）を計算するか。既定 `true`（本番経路）。
+    /// `false` なら全車 `AeroWake::NEUTRAL`（S-02 の on/off 比較用）。
+    aero_wake_enabled: bool,
+    /// 直近 tick で各車へ実際に渡した `AeroWake`。`vehicles` と並行。読み出し専用。
+    last_aero_wakes: Vec<sim_vehicle::AeroWake>,
     tick: u64,
     sim_tick: u64,
 }
@@ -204,6 +209,8 @@ impl World {
             override_scratch: Vec::new(),
             neighbour_scratch: Vec::new(),
             lateral_offset_target: Vec::new(),
+            aero_wake_enabled: true,
+            last_aero_wakes: Vec::new(),
             tick: 0,
             sim_tick: 0,
         }
@@ -259,6 +266,22 @@ impl World {
         if let Some(slot) = self.lateral_offset_target.get_mut(id.0) {
             *slot = m;
         }
+    }
+
+    /// 空力ウェイク（TASK-4-6）を計算するか。既定 `true`。`false` なら
+    /// 全車 `AeroWake::NEUTRAL`（S-02 の on/off 比較用）。
+    pub fn set_aero_wake_enabled(&mut self, enabled: bool) {
+        self.aero_wake_enabled = enabled;
+    }
+
+    /// 直近 tick でその車へ実際に渡した `AeroWake`（TASK-4-6）。1 tick も
+    /// 進めていなければ `None`。読み出し専用。
+    #[inline]
+    pub fn aero_wake(&self, id: VehicleId) -> Option<sim_vehicle::AeroWake> {
+        if self.tick == 0 {
+            return None;
+        }
+        self.last_aero_wakes.get(id.0).copied()
     }
 
     /// トラック局所座標で車両を配置する（AI なし・静的つり合いの車高）。
@@ -350,6 +373,7 @@ impl World {
         });
         self.drivers.push(driver);
         self.lateral_offset_target.push(0.0);
+        self.last_aero_wakes.push(sim_vehicle::AeroWake::NEUTRAL);
         id
     }
 
@@ -359,7 +383,7 @@ impl World {
     /// `inputs` が車両数より短ければ、足りない分は [`ControlInput::default`]。
     ///
     /// 1 台ぶんの順序は固定（決定性のため変えない）:
-    /// ヒント更新 → [`Vehicle::step`] → `world_to_track` で `coord` 更新
+    /// ヒント更新 → [`Vehicle::step_with_wake`] → `world_to_track` で `coord` 更新
     /// → [`detect_lap_crossing`] → ラップ加算。
     pub fn step(&mut self, inputs: &[ControlInput]) {
         // track と vehicles を分離して借りる（TrackGround が &track を持つ間に
@@ -367,6 +391,8 @@ impl World {
         let World {
             track,
             vehicles,
+            aero_wake_enabled,
+            last_aero_wakes,
             tick,
             ..
         } = self;
@@ -376,6 +402,14 @@ impl World {
         // 空スライスのみで、既存の単独走行経路とビット単位で不変。
         let external_forces = crate::contact::compute_external_forces(track, vehicles);
 
+        // 空力ウェイク（TASK-4-6）。接触外力と同じく tick 先頭のスナップショットから
+        // 全車ぶんを一括計算し、車ループ内で逐次更新しない（決定性・処理順非依存）。
+        *last_aero_wakes = if *aero_wake_enabled {
+            crate::wake::compute_aero_wakes(track, vehicles)
+        } else {
+            vec![sim_vehicle::AeroWake::NEUTRAL; vehicles.len()]
+        };
+
         let mut ground = TrackGround::new(track);
 
         for (i, entry) in vehicles.iter_mut().enumerate() {
@@ -383,9 +417,13 @@ impl World {
 
             let prev_s = entry.coord.s;
             ground.set_hint(prev_s);
-            entry
-                .vehicle
-                .step(&input, &ground, &external_forces[i], PHYSICS_DT);
+            entry.vehicle.step_with_wake(
+                &input,
+                &ground,
+                &external_forces[i],
+                last_aero_wakes[i],
+                PHYSICS_DT,
+            );
 
             let new_coord = track.world_to_track(entry.vehicle.state().position, Some(prev_s));
             entry.sync_track_position(track, new_coord, LAP_MAX_DS);

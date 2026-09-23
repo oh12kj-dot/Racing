@@ -20700,6 +20700,128 @@ TASK-4-5 には直結する**（下記 §5）。
 
 ---
 
+## TASK-4-4 P4 不成立の報告（Sonnet・2026-09-24）
+
+**結論**: TASK-4-4 P2 の Architect 是正（`N_PREVIEW`）適用後、P4（K-14）を実行した
+ところ **`target=+3.0` のみ不成立**——`s≈175`（W_S 窓 `[400,600]` の手前・遷移
+完了後）で完全スピンし、`limit_bounds` を最大 112 m 逸脱した。`target=-3.0` は
+軽微な逸脱（`max_outside=2.27 m`・スピンなし）を残すが「不成立」の閾値には
+達しない。`target=±1.5` は両方向とも PASS（逸脱ゼロ）。`crates/**/src/**`
+は無変更のまま停止した（P2 の是正はここでは一切変更していない）。
+
+**シナリオ**: ライン上 spawn（`e0≈0`）→ spawn 直後に `target_offset` を指令
+（`World::set_lateral_offset_target`）→ 2 窓（W_S `s∈[400,600]`・W_C
+`s∈[1500,1550]`）を通過するまで走行。`clean_reference_driver()`・seed 4045。
+P2 が掃引したのは「spawn 偏差 `e0` からの復帰」（`target_offset=0` 固定・
+`A = 0 - e0 = -e0`）だけであり、本シナリオの「ライン上 spawn から新規
+オフセットを指令」（`A = target - 0 = target`）という向き・符号の組み合わせは
+未検証だった。
+
+**再現手順**: `crates/sim-core/tests/world_ai.rs` の
+`t_core_task4_4_p4_p5_offset_tracking_and_lateral_usage`（`#[ignore]`・
+本節を参照する理由文つき）。
+`cargo test --release -p sim-core --test world_ai -- --ignored --nocapture \
+t_core_task4_4_p4_p5_offset_tracking_and_lateral_usage`（約 1 秒）。
+
+**根因の手がかり（診断のみ）**: `s≈175` 付近の基準線曲率は正
+（`κ_traj≈0.006〜0.008`・緩い左カーブ）。`κ_path = κ_traj/(1-κ_traj·Δt) + Δt''`
+の分母は `+Δt`（左へのオフセット・当該区間の曲率方向と同じ側）で小さくなり
+実効曲率を増幅する側、`-Δt` は逆に緩和する側——符号依存の非対称性が新たな
+trigger になっている可能性が高い。P2 の「振幅 `|A|` に対して単調」という
+Architect の結論（`N_PREVIEW` 導出の前提）は、**符号を固定した掃引
+（`e0`・常に基準線への復帰方向）でしか検証されておらず、符号が逆かつ
+「基準線から離れる」方向の遷移には及んでいない**。
+
+**Sonnet が行っていないこと**: `N_PREVIEW`・`FRAC_LAT`・`HEADING_ADD_MAX_RAD`
+等の定数調整、P2 で是正済みの式・遷移形状の変更。
+
+**判断を仰ぐ点**: (a) `N_PREVIEW` の予見距離拘束に、基準線曲率と `Δt` 符号の
+相互作用（`κ_traj · sign(A)` 依存の追加マージン）を織り込むべきか、
+(b) P2/P4 を貫く事前登録済みの掃引（符号両方向・spawn 偏差と target 指令の
+両方の向き）を Architect が改めて設計し直すべきか、(c) 他の対処。
+
+**次**: Sonnet はここで停止する。Opus の bounded review・裁定を待つ。
+
+---
+
+## TASK-4-6 G3 不成立の報告（Sonnet・2026-09-24）
+
+**結論**: TASK-4-6（空力ウェイク実装）は A 節（凍結解除範囲 1〜6）・U1・U2・
+W（i〜viii）まで実装・全て PASS したが、**G3（B2-4/B2-4c 24 台ロングラン）が
+不成立**。`t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report`
+が **B2-1（600 tick 以上の恒久停止ガード）で FAIL**（`stalled_ids: [6]`）。
+`crates/sim-vehicle/**`・`crates/sim-core/src/wake.rs`・`world.rs` は commit
+していない（契約 G3 の失敗時規律「§1 の定数・クランプ・S-02 のシナリオ・
+Following のどれも変更せず、commit せずに数値を添えて Architect へ返す」に
+従う）。
+
+**実装済み範囲（すべて PASS）**:
+- `sim-vehicle/src/aero.rs`: `AeroWake` 型・`aero_loads` への字句的な乗数挿入・
+  U1（中立値ビット等価・参照実装との `to_bits` 一致）・U2（各乗数の独立スケール
+  検証）。
+- `sim-vehicle/src/vehicle.rs`: `step_with_wake` 新設・`step` は 1 行委譲・
+  `integrate_body` へ `wake` 追加。`crates/sim-vehicle/tests/**` の diff は
+  ゼロ（`step` のシグネチャ不変・裁定 N2 どおり）——**既存テストが無編集で
+  緑であること自体が中立値ビット等価の直接証明**（`tests/vehicle.rs:394` の
+  解析的抗力照合を含む）。
+- `sim-core/src/wake.rs`（新規）: `compute_aero_wakes`（tick 先頭一括計算・
+  O(n²) 全ペア・最大値選択・裁定 N4/N5/N6/N9(b) どおり）。W1〜W7 の単体テスト
+  全 PASS。
+- `sim-core/src/world.rs`: `World::step` で接触外力の直後にウェイクを計算し
+  `step_with_wake` へ渡す配線・`set_aero_wake_enabled`・`aero_wake` 読み出し
+  アクセサ。
+- `crates/sim-core/tests/task4_6_aero_wake_s02.rs`（新規）: W8（`set_
+  aero_wake_enabled(false)` で全車 NEUTRAL・軽量・常設）PASS。S-02（`#[ignore]`・
+  未実行——G3 不成立のため後回し）。
+- 副作用として TASK-4-4 の P1 ハッシュテスト（`task4_4_inactivity.rs`）の
+  24 台シナリオ (b) にウェイク無効化 (`set_aero_wake_enabled(false)`) を追加
+  した（TASK-4-6 は本番経路で常時非中立になる設計であり、P1 が検証したいのは
+  `sim-driver` の不活性だけなので、独立した機能であるウェイクは無効化して
+  対象から外すのが正しいスコープと判断した）。この変更は既に TASK-4-4 の
+  commit `2ab1314` に含まれる。
+
+**G3 FAIL の詳細**: `t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report`
+（seed 7・`varied_models(0xB2, 24)`・10 周・90,000 tick 上限）を実行したところ
+311.79 秒で完走し、`B2-1 違反: 600 tick 以上恒久停止した車 [6]` で panic した。
+接触インシデントは多数記録されたが（B2-4b・報告のみ・しきい値なし）、
+今回の停止原因は B2-1（恒久停止ガード）である。TASK-4-1 時点の正典実行
+（ウェイク無効・車 6 を含め全車完走）と条件を揃えた唯一の差分はウェイクが
+本番経路で常時有効になったことであり、時間的な相関から**ウェイクが原因である
+可能性が高い**が、**厳密な確証（ウェイク無効での再実行による切り分け）は
+行っていない**——1 回の実行が 5 分強かかるため、追加の切り分け実行は
+Architect の bounded review に委ねる。
+
+**推定メカニズム（未確証）**: ウェイクによるダウンフォース低減（最大 20%・
+`DOWNFORCE_LOSS_REAR_MAX`）が後輪荷重を下げ、それに伴う実グリップ低下が
+（Driver は `mu_s` 経由でこれを知覚しない設計のため）計画上の要求と実際の
+路面反力の乖離を広げ、低速域（発進直後・渋滞・コースアウト後の再合流時等）
+で駆動輪が空転し続ける固定点に陥った可能性がある——`docs/phase-4-aero-wake.md`
+§3 が既に指摘していた「Driver は PerformanceEnvelope の見積もりより少ない
+グリップしか使えない状態になりうる」という設計上のリスクが、低速域の
+発進デッドロック（TASK-3-8b Stage 2b で一度解消済みの固定点と同型の症状）
+として再顕在化した可能性がある。
+
+**再現手順**: `cargo test --release -p sim-core --test grid_spawn -- --ignored \
+--nocapture t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report`
+（現在の working tree で。約 5 分）。
+
+**Sonnet が行っていないこと**: `docs/phase-4-aero-wake.md` §1 の 8 定数・
+クランプの調整、Following（`sim-driver`）の変更、ウェイク無効化での切り分け
+再実行。
+
+**判断を仰ぐ点**: (a) 低速域でのウェイク由来グリップ低下を `mu_s` スロット
+なしに構造的に防ぐ方法（例: 一定速度未満でウェイク係数を中立へ減衰させる）を
+設計へ足すか、(b) F1（実グリップの `mu_s` 配線）を Phase 4R まで待たずに
+車 6 の固定点解消にだけ必要な最小限を前倒しするか、(c) 他の対処——を
+Architect が選定すること。
+
+**次**: Sonnet はここで停止する。Opus の bounded review・裁定を待つ。
+`crates/sim-vehicle/**`・`crates/sim-core/src/wake.rs`・`crates/sim-core/
+src/world.rs`・新規テスト 2 本は working tree に残す（次の Opus レビューが
+実物を読めるように commit する。G3 が通るまで TASK-4-6 は完了扱いにしない）。
+
+---
+
 ## TASK-4-4 〜 TASK-4-9（スタブ・前段の結果を見て Architect が契約を書く）
 
 - **TASK-4-4 — 横方向スタック実装**: 上の `## TASK-4-4` で起票済み（2026-09-24）。

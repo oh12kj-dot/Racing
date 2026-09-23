@@ -46,6 +46,7 @@ pub mod state;
 pub mod tyre;
 pub mod vehicle;
 
+pub use aero::AeroWake;
 pub use contact::ContactWrench;
 pub use ground::{FlatGround, GroundHit, GroundProbe};
 pub use input::ControlInput;

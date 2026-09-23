@@ -314,3 +314,57 @@ Architect が判断する。
   許容）、(b) 複数車の重ね合わせをしない簡略化が S-02 のシナリオ（2 台）を
   超えて 24 台実走でどう振る舞うかは TASK-4-6 実測まで未検証、
   (c) `[0.4, 1.0]` のクランプ下限が保守的すぎる/緩すぎる可能性。
+
+---
+
+## §9 — Architect ゲート正誤（Opus・2026-09-24）
+
+`TODO.md`「## TASK-4-3 Architect ゲート裁定」N1〜N9 の要点（実装は本裁定と
+`TODO.md`「## TASK-4-6」契約に従う。本文書と矛盾する箇所は契約が優先）:
+
+- **N1**: 中立値ビット等価性の主張は真だが、根拠の記述（右結合）は誤り
+  （Rust の `*` は左結合）。結論は変わらない——実装は `p.cd`/`p.cl_front`/
+  `p.cl_rear` の直後に `* wake.<mult>` を字句的に挿入するだけとし、括弧の
+  追加・事前計算・`mul_add` を禁止する。
+- **N2（最重要）**: `Vehicle::step` の直接呼び出しは 6 箇所ではなく 33 箇所
+  （凍結クレート内テスト 24 箇所を含む）。**確定する修正**: `step` のシグネチャは
+  変えず、新規 `step_with_wake` へ本体を移し `step` は 1 行委譲にする。
+- **N3**: `ContactWrench` 注入禁止は維持するが、理由（モーメント表現不可）は
+  誤り——正しい理由は物理モデルの複製・tick 内スナップショットのずれ・
+  テレメトリチャネルの汚染。
+- **N4/N5**: 前方車の選び方は「`gap_s` 最小」ではなく「候補全車で `wake_factor`
+  を独立に最大値」。相対速度比 `r_v` を両係数に掛ける。
+- **N6**: 較正例外を撤回。§1 の 8 定数・クランプは TASK-4-6 で固定し、
+  Sonnet は 1 つも変更しない。S-02(b) は非空虚性の hard gate + on/off 比較は
+  報告のみへ組み替える。
+- **N7**: 再検証計画は「再実行して報告」ではなく、B2-4/B2-4c/T-RACE-10/
+  Following/性能を **hard gate** とする。
+- **N8**: 「最も近い 1 台のみ」の簡略化は Phase 4 では許容（N4 の最大値選択で
+  横の車が真後ろの発生源を隠す欠陥は解消済み）。
+- **N9**: 凍結解除範囲は `TODO.md`「## TASK-4-6」契約の列挙で置き換え。
+  ウェイク計算は tick 先頭のスナップショットから一括（車ループ内で逐次更新しない）。
+
+## §10 — TASK-4-6 実装結果・G3 不成立（Sonnet・2026-09-24）
+
+**実装**: `TODO.md`「## TASK-4-6」契約の凍結解除範囲 1〜6 を実装した。
+`AeroWake` 型・`aero_loads` への字句的乗数挿入・`step_with_wake`（`step` は
+1 行委譲）・`sim-core/src/wake.rs`（新規・`compute_aero_wakes`）・
+`World::step` の配線・`set_aero_wake_enabled`/`aero_wake` アクセサ。
+`crates/sim-vehicle/tests/**`・`crates/sim-line/**`・`crates/sim-driver/**`
+の diff はゼロ。
+
+**U1・U2・W（i〜viii）**: 全 PASS（`crates/sim-vehicle/src/aero.rs`・
+`crates/sim-core/src/wake.rs`・`crates/sim-core/tests/
+task4_6_aero_wake_s02.rs` の単体テスト）。
+
+**G3（B2-4/B2-4c 24 台ロングラン）— 不成立**:
+`t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report` が
+B2-1（600 tick 以上の恒久停止ガード）で FAIL（車 6 が恒久停止）。詳細・
+再現手順・推定メカニズムは `TODO.md`「TASK-4-6 G3 不成立の報告」参照。
+
+**commit していない**: `crates/sim-vehicle/**`・`crates/sim-core/src/
+wake.rs`・`crates/sim-core/src/world.rs`・新規テスト 2 本は working tree に
+残したまま——G3 が通るまで TASK-4-6 は完了扱いにしない（契約の失敗時規律
+どおり）。
+
+**次**: Opus の bounded review・裁定を待つ。

@@ -137,9 +137,16 @@ fn scenario_a_hash() -> u64 {
 }
 
 /// (b) 24 台グリッド（B2 構成と同じ手続き・単一の `balanced` モデル）・1 周ぶん。
+///
+/// TASK-4-6（空力ウェイク）は本番経路で常に非中立になる設計（`docs/
+/// phase-4-aero-wake.md` §5・TASK-4-2 とは異なる契約）なので、24 台シナリオは
+/// ウェイクを明示的に無効化する——本テストが検証したいのは
+/// `sim-driver`（オフセット経路）の不活性だけで、`sim-vehicle` の空力ウェイクは
+/// 別の独立した機能であり、ここでの不活性判定の対象ではない。
 fn scenario_b_hash() -> u64 {
     const TICKS: u64 = 12_000;
     let mut world = world_with_line();
+    world.set_aero_wake_enabled(false);
     let coords = build_real_grid(&world, N_CARS);
     let race = Rng::from_seed(7);
     for (i, coord) in coords.iter().enumerate() {

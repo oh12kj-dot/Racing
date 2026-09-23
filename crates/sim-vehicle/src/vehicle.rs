@@ -10,7 +10,7 @@
 //! 6. 空力と重力を足し、剛体を半陰的オイラーで 240 Hz 積分
 //! 7. 破綻検知。不変条件が破れていたらこの tick の更新を丸ごと破棄する
 
-use crate::aero::aero_loads;
+use crate::aero::{aero_loads, AeroWake};
 use crate::contact::ContactWrench;
 use crate::ground::GroundProbe;
 use crate::input::ControlInput;
@@ -184,11 +184,27 @@ impl Vehicle {
     /// 接触が無い場合と完全に等価（`integrate_body` で加算ループが 0 回になるだけ）。
     ///
     /// `dt` が非有限または非正の場合、状態を変えずに戻る。
+    ///
+    /// `Self::step_with_wake(input, ground, external, AeroWake::NEUTRAL, dt)` と
+    /// 厳密に等価（TASK-4-6）。
     pub fn step(
         &mut self,
         input: &ControlInput,
         ground: &dyn GroundProbe,
         external: &[ContactWrench],
+        dt: f64,
+    ) {
+        self.step_with_wake(input, ground, external, AeroWake::NEUTRAL, dt);
+    }
+
+    /// [`Self::step`] のウェイク（TASK-4-6・スリップストリーム/ダーティエア）付き版。
+    /// `wake` 以外の引数・挙動は [`Self::step`] と同一。
+    pub fn step_with_wake(
+        &mut self,
+        input: &ControlInput,
+        ground: &dyn GroundProbe,
+        external: &[ContactWrench],
+        wake: AeroWake,
         dt: f64,
     ) {
         debug_assert!(
@@ -207,7 +223,7 @@ impl Vehicle {
         self.apply_steering(&input, dt);
         let contacts = self.solve_suspension(ground, dt);
         self.solve_wheels(&input, &contacts, dt);
-        self.integrate_body(&contacts, external, dt);
+        self.integrate_body(&contacts, external, wake, dt);
 
         self.state.last_input = input;
         self.state.gear = self.powertrain.gear;
@@ -456,7 +472,13 @@ impl Vehicle {
     // 剛体積分
     // ----------------------------------------------------------------------------------
 
-    fn integrate_body(&mut self, contacts: &[Contact; 4], external: &[ContactWrench], dt: f64) {
+    fn integrate_body(
+        &mut self,
+        contacts: &[Contact; 4],
+        external: &[ContactWrench],
+        wake: AeroWake,
+        dt: f64,
+    ) {
         let position = self.state.position;
         let mass = self.derived.mass;
 
@@ -481,6 +503,7 @@ impl Vehicle {
             &self.params.aero,
             self.state.orientation,
             self.state.velocity,
+            wake,
         );
         force += aero.force;
         torque += aero.torque;

@@ -8098,6 +8098,217 @@ fn t_core_ai_diag_task4_2_launch_speed_at_78m() {
     );
 }
 
+/// TASK-4-4 P4/P5 の評価窓（実行前に宣言・結果を見て変えない。
+/// `docs/phase-4-lateral-authority.md` §10 に転記済み）。
+struct P4Window {
+    name: &'static str,
+    s_start: f64,
+    s_end: f64,
+}
+/// W_S: 直線・長さ 200 m（>= 150 m）・`s ∈ [400, 600]`（`κ_traj ≈ 0`）。
+const W_S: P4Window = P4Window {
+    name: "W_S",
+    s_start: 400.0,
+    s_end: 600.0,
+};
+/// W_C: 中速コーナーの定常部・`s ∈ [1500, 1550]`（`v ≈ 36〜38 m/s`・K-7 ではない）。
+const W_C: P4Window = P4Window {
+    name: "W_C",
+    s_start: 1500.0,
+    s_end: 1550.0,
+};
+
+struct P4Row {
+    s: f64,
+    e: f64,
+    kappa_traj: f64,
+    speed: f64,
+    yaw_rate: f64,
+    spun: bool,
+    outside: f64,
+}
+
+/// `target` を spawn 直後から指令し、両窓を通過するまで走らせて各 tick の
+/// `(s, e=t_actual-(t_ref(s)+target), kappa_traj, speed, yaw_rate, spun, outside)` を集める。
+fn collect_p4_run(seed: u64, target: f64) -> Vec<P4Row> {
+    let mut world = world_with_line();
+    let t0 = line_t(&world, GRID_S);
+    let rng = sim_core::rng::driver_rng(&Rng::from_seed(seed), VehicleId(0));
+    let id = world
+        .spawn_with_driver(params(), GRID_S, t0, clean_reference_driver(), rng)
+        .unwrap();
+    world.set_lateral_offset_target(id, target);
+
+    let mut rows = Vec::new();
+    let until_s = W_C.s_end + 20.0;
+    let max_ticks = 30_000u64;
+    for _ in 0..max_ticks {
+        world.step_sim_tick();
+        let trajectory = world.racing_line().unwrap().trajectory();
+        let corridor = world.racing_line().unwrap().corridor();
+        let e = &world.vehicles()[0];
+        let s = e.coord.s;
+        let truth = reconstruct_truth(&world);
+        let t_ref = trajectory.t_at(s);
+        let kappa_traj = trajectory.curvature_at(s);
+        let (r, l) = corridor.limit_bounds(s);
+        let outside = (r - e.coord.t).max(e.coord.t - l).max(0.0);
+        rows.push(P4Row {
+            s,
+            e: e.coord.t - (t_ref + target),
+            kappa_traj,
+            speed: truth.speed,
+            yaw_rate: truth.yaw_rate,
+            spun: truth.sideslip.abs() > SPIN_BETA_RAD,
+            outside,
+        });
+        if s >= until_s {
+            break;
+        }
+    }
+    rows
+}
+
+fn window_rows<'a>(rows: &'a [P4Row], w: &P4Window) -> Vec<&'a P4Row> {
+    rows.iter()
+        .filter(|r| r.s >= w.s_start && r.s <= w.s_end)
+        .collect()
+}
+
+fn p95_abs(vals: &[f64]) -> f64 {
+    let mut v: Vec<f64> = vals.iter().map(|x| x.abs()).collect();
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    if v.is_empty() {
+        return 0.0;
+    }
+    let idx = ((v.len() as f64) * 0.95) as usize;
+    v[idx.min(v.len() - 1)]
+}
+
+fn mean(vals: &[f64]) -> f64 {
+    vals.iter().sum::<f64>() / vals.len() as f64
+}
+
+/// TASK-4-4 P4（K-14）・P5（K-13）。事前登録した窓（W_S/W_C）・述語（結果を見て変えない）。
+///
+/// **P4 不成立（2026-09-24・Architect へ返却済み）**: `target=+3.0`（ライン上 spawn から
+/// `+3.0 m` オフセットを指令）のみ FAIL——`s≈175`（遷移完了後・W_S 窓の手前）で
+/// 完全スピンし脱線する。`target=-3.0`/`+1.5`/`-1.5` は全て PASS（`-3.0` のみ
+/// 軽微な corridor 逸脱 `max_outside=2.27 m` が残るが、スピンはしない）。
+/// P2（TASK-4-2 ゲート裁定・是正 (iii) `N_PREVIEW`）は「spawn 偏差からの復帰」
+/// （e0 捕捉・`target_offset=0` 固定）だけを掃引しており、本テストの
+/// 「ライン上 spawn から新規オフセットを指令」という向き・符号の組み合わせは
+/// カバーしていなかった。`s≈175` は該当区間の基準線曲率が正
+/// （`κ_traj≈0.006〜0.008`・緩い左カーブ）であり、`+Δt`（左へのオフセット）は
+/// `κ_path = κ_traj/(1-κ_traj·Δt) + Δt''` の分母を小さくして曲率を増幅する
+/// 方向、`-Δt` は逆に緩和する方向——符号依存の非対称性が新たな trigger の
+/// 可能性が高い。詳細は `TODO.md`「TASK-4-4 P4 不成立の報告」参照。
+/// Sonnet は定数・遷移形状を変更していない。
+#[test]
+#[ignore = "TASK-4-4 P4 不成立（target=+3.0 が s≈175 でスピン）。Architect へ返却済み・\
+            `TODO.md`「TASK-4-4 P4 不成立の報告」参照。閾値・窓は変更していない。"]
+fn t_core_task4_4_p4_p5_offset_tracking_and_lateral_usage() {
+    const SEED: u64 = 4045;
+    let baseline = collect_p4_run(SEED, 0.0);
+
+    for &target in &[3.0_f64, -3.0] {
+        let offset_run = collect_p4_run(SEED, target);
+
+        for w in [&W_S, &W_C] {
+            let base_w = window_rows(&baseline, w);
+            let off_w = window_rows(&offset_run, w);
+            assert!(
+                !base_w.is_empty() && !off_w.is_empty(),
+                "{}: empty window",
+                w.name
+            );
+
+            let e_ref: Vec<f64> = base_w.iter().map(|r| r.e).collect();
+            let e_path: Vec<f64> = off_w.iter().map(|r| r.e).collect();
+
+            eprintln!(
+                "DEBUG {} target={target}: off_w rows={} spun={} max_outside={:.2} \
+                 e_path min/max = {:.2}/{:.2}",
+                w.name,
+                off_w.len(),
+                off_w.iter().any(|r| r.spun),
+                off_w.iter().map(|r| r.outside).fold(0.0_f64, f64::max),
+                e_path.iter().cloned().fold(f64::INFINITY, f64::min),
+                e_path.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
+            );
+
+            let p95_ref = p95_abs(&e_ref);
+            let p95_path = p95_abs(&e_path);
+            let mean_ref = mean(&e_ref).abs();
+            let mean_path = mean(&e_path).abs();
+
+            eprintln!(
+                "P4 {} target={target:+.1}: p95|e_path|={p95_path:.4} (p95|e_ref|+0.10={:.4}) \
+                 |mean e_path|={mean_path:.4} (|mean e_ref|+0.10={:.4})",
+                w.name,
+                p95_ref + 0.10,
+                mean_ref + 0.10,
+            );
+
+            assert!(
+                p95_path <= p95_ref + 0.10,
+                "P4 FAIL {} target={target}: p95|e_path|={p95_path:.4} > p95|e_ref|+0.10={:.4}",
+                w.name,
+                p95_ref + 0.10
+            );
+            assert!(
+                mean_path <= mean_ref + 0.10,
+                "P4 FAIL {} target={target}: |mean e_path|={mean_path:.4} > |mean e_ref|+0.10={:.4}",
+                w.name,
+                mean_ref + 0.10
+            );
+            assert!(
+                off_w.iter().all(|r| !r.spun),
+                "P4 FAIL {} target={target}: spin in window",
+                w.name
+            );
+            assert!(
+                off_w.iter().all(|r| r.outside == 0.0),
+                "P4 FAIL {} target={target}: corridor deviation in window",
+                w.name
+            );
+        }
+
+        // --- P5（K-13・報告のみ・W_C のみ）---
+        let base_c = window_rows(&baseline, &W_C);
+        let off_c = window_rows(&offset_run, &W_C);
+        let e_ref: Vec<f64> = base_c
+            .iter()
+            .map(|r| (r.speed * r.speed * r.kappa_traj.abs() - (r.speed * r.yaw_rate).abs()).abs())
+            .collect();
+        let e_offset: Vec<f64> = off_c
+            .iter()
+            .map(|r| {
+                let denom: f64 = (1.0 - r.kappa_traj * target).max(0.5);
+                let kappa_est = r.kappa_traj / denom;
+                (r.speed * r.speed * kappa_est.abs() - (r.speed * r.yaw_rate).abs()).abs()
+            })
+            .collect();
+        let e_offset_naive: Vec<f64> = off_c
+            .iter()
+            .map(|r| (r.speed * r.speed * r.kappa_traj.abs() - (r.speed * r.yaw_rate).abs()).abs())
+            .collect();
+        let e_ref_mean = mean(&e_ref);
+        let e_offset_mean = mean(&e_offset);
+        let e_offset_naive_mean = mean(&e_offset_naive);
+        eprintln!(
+            "P5 target={target:+.1}: E_ref={e_ref_mean:.4} E_offset={e_offset_mean:.4} \
+             (<= E_ref+0.5={:.4}) E_offset(naive kappa_traj)={e_offset_naive_mean:.4}",
+            e_ref_mean + 0.5
+        );
+        assert!(
+            e_offset_mean <= e_ref_mean + 0.5,
+            "P5 FAIL target={target}: E_offset={e_offset_mean:.4} > E_ref+0.5={:.4}",
+            e_ref_mean + 0.5
+        );
+    }
+}
+
 /// TASK-4-4 P0 — `l_trans(|A|, v0=0)` を実 envelope で報告する（着手前チェック）。
 /// `A-2`（是正済みの式）どおり `Planner` が実際に確定する `l_trans` を、静止状態から
 /// `World::set_lateral_offset_target` で目標オフセットを与えて 1 tick 進め、
