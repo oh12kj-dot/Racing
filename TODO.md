@@ -19579,7 +19579,7 @@ Sonnet は**逐次**に進めること（4-1 → 4-2 → 4-3。Opus ゲート待
 
 ## TASK-4-1 — F5: 接触ブロードフェーズ横ゲートの保守化（`sim-core` のみ）（Architect 起票 2026-09-24）
 
-# NEXT SONNET TASK
+# NEXT SONNET TASK（**失効・履歴**: TASK-4-1。実装完了済み。現行は `## TASK-4-4`）
 
 **背景**: `crates/sim-core/src/contact.rs:193` の横ゲート
 `t_gate = (width_i + width_j) * 0.5 + LATERAL_BUFFER_M` は車体幅だけで候補を切る。
@@ -19796,6 +19796,139 @@ TASK-4-4 の `# NEXT SONNET TASK` を起票する。待機中は逐次で TASK-4
 
 ---
 
+## TASK-4-2 Architect ゲート裁定（Opus・2026-09-24）— **APPROVED WITH NOTES（拘束的是正 11 件・TASK-4-4 契約が設計文書に優先）**
+
+**判定対象**: `docs/phase-4-lateral-authority.md`（commit `f5d8673`）・診断テスト
+`t_core_ai_diag_task4_2_launch_speed_at_78m`・凍結ソース `planner.rs` / `controller.rs` /
+`driver.rs` / `decision.rs`（読み取りのみ）。`git show --stat f5d8673` で
+`crates/**/src/**` の diff が空であること・`cargo fmt --check` clean を Architect が確認した。
+
+### 判定: **APPROVED WITH NOTES**
+
+方針（オフセット経路 `Δt(s)` を Controller の第一級追従対象にする・quintic 遷移・
+「`Δt ≡ 0` で既存演算列」の設計規律・凍結解除を `sim-driver` の特定関数に絞る構成）は
+承認する。K-14 / K-1-A / K-13 が「基準線 1 本しか追従できない」という同一構造の症状で
+あるという整理も正しい。ただし**文書をそのまま実装すると、Phase 4 の間オフセット経路が
+一度も有効にならず（下記 3）、P2/P3 は構造的に到達不能、P4 は実行手段が無い（下記 10）**。
+以下の是正は拘束的であり、下の `## TASK-4-4` 契約に織り込み済み。**設計文書と TASK-4-4
+契約が食い違う箇所は契約が優先する。** 是正は Architect が式まで確定させたので、
+設計文書の再提出（REJECTED 差し戻し）は求めない。
+
+### 確認済み（正しい）
+
+1. **quintic 定数**: `f'(u)=30u²(1-u)²` の最大値は `u=0.5` で `1.875`。
+   `f'''(u)=60-360u+360u²=0` → `u=½∓1/(2√3)`（0.2113 / 0.7887）、そこで
+   `u(1-u)=1/6`、`|1-2u|=1/√3` より `|f''|max = 60·(1/6)·(1/√3) = 10/√3 ≈ 5.7735`。**正しい。**
+2. **§2.3 の算術**: 拘束 (i) `sqrt(5.7735·5.5·843.32/8.813) = 55.1 m`、拘束 (ii)
+   `1.875·5.5/tan(0.15) = 10.3125/0.151135 = 68.23 m`（文書の 68.3 は丸め）。算術は正しい。
+3. **診断テスト**: `#[ignore]`・既存公開 API のみ・1 run の最大速度と `max_lat_accel` を
+   1 回出すだけの計測で、K-1 調査の再開ではない。29.04 m/s / 14.688 m/s² の引用とも整合。
+   （ただし下記 2 により、この 29.04 m/s は拘束的な式からは外れ、検算用の参考値に格下げ。）
+4. **マージン**: `FRAC_LAT = 0.6`（横予算の 4 割を基準線曲率に残す）・
+   `HEADING_ADD_MAX_RAD = 0.15`（ロック 0.35〜0.50 rad の 1/3 以下）は、`A_LAT_SAFETY = 0.95`・
+   `CORNER_MARGIN_LOW = 0.93` と同じ「物理限界の下に意図的な余裕」の系譜として妥当。
+   **TASK-4-4 で結果を見て調整することは禁止**（原則 15）。
+5. **F1 スロット（§4）**: リテラル `1.0` を値 `1.0` の引数に置き換えても IEEE754 演算列は
+   不変（Rust は fast-math を使わない）。正しい。
+6. **現在の数値状態での不活性性**: `Decision` の重みは初期値 `1.0/0.0/0.0` で
+   `approach_exponential` の不動点にあり**厳密に** `1.0/0.0/0.0`。`Trajectory::world_at` は
+   `f.position + f.lateral * self.t_at(s)` の 2 演算（`trajectory.rs:274-277`）。
+   したがって文書の「`x + 0.0` / インライン展開でビット不変」は**現時点の数値では成立する**。
+   ただし構造として脆い（下記 6）。
+
+### 拘束的是正
+
+1. **（重大）§2.3「`A = 5.5 m` は安全側」は誤り——白線全幅の合流は成立しない。**
+   `t_ref(GRID_S=40) ≈ +4.6 m`（`world_ai.rs:43`）なので、white 幅内の spawn 位置
+   `t ∈ [-5.30, +5.30]` の基準線からの偏差は `e0 = t - 4.6 ∈ [-9.9, +0.7]`。最悪値は
+   `|e0| ≈ 9.9 m` であって 5.5 m ではない。拘束 (ii) は `L = 12.405·|A|` なので 78 m に
+   収まるのは `|A| ≤ 6.29 m` まで。**結論を反転する: 全幅合流は本設計のマージンでは成立
+   しない。** TASK-4-2 契約項目 2 に従い、成立を示せる幅 **`|e0| ≤ 5.5 m`**（`L ≈ 68.2 m`・
+   78 m に対し約 10 m の安定化余裕）を **K-1-G（TASK-4-5）の制約**として登録する
+   （現行 `d_lat ≤ 2.117 m` からの拡大であって「全幅」ではない）。P2 の範囲もこれに合わせる。
+   `HEADING_ADD_MAX_RAD` を上げて全幅に合わせることは結果からの逆算なので禁止。
+2. **（重大）§2.2 の `v_peak = speed_profile.v_at(start_s + L)` は数値例と矛盾する。**
+   `SpeedProfile` は周回中の限界速度であり、グリッドストレート上では静止発進の到達速度
+   （29 m/s）よりはるかに高い。この規則で実装すると `L` は 78 m を超え、§2.3 の結論が
+   成り立たない。**到達可能速度の上界**で置き換える:
+   `v_pk = sqrt(v0² + 2·A_LONG_BOUND_MPS2·L)`（`A_LONG_BOUND_MPS2 = 9.81`・後輪駆動 GT の
+   縦加速度の上界。実測の静止発進平均は `29.04²/(2·78) = 5.4 m/s²`）。反復回数を固定した
+   決定論的な計算で、`L` は単調非減少（契約 §A-2）。
+3. **（重大・文書に欠落）spawn 時の横偏差を取り込む規則が無い。** 文書では
+   `start_offset` の初期値が 0、Phase 4 の目標は常に 0 なので、**遷移は一度も始まらない**。
+   その結果、K-1-A / K-1-R の車（spawn `|e0|` 大）は今日と同じ「誤差として追従」する経路を
+   走り、P2/P3 は構造的に満たせない。**初回 update で `e0 = perceived.t - t_ref(s)` を
+   取り込む**規則を追加する。ただし全 spawn で取り込むと、ライン上 spawn（`e0 ≈ 1e-12`）
+   や既存グリッド（`|e0| ≤ 2.117`）まで経路が変わって P1 が崩れる。閾値
+   **`E_CAPTURE_MIN_M = 2.5`**（既存グリッド上限 2.117 m の上）を超えたときだけ取り込む。
+   `|e0| ≤ 2.5` は TASK-3-1c で現行機構が成立を示した帯なので、そのまま現行経路を使う。
+4. **（重大）§1.5 の曲率合成は、保持オフセットで K-13 を解かない。**
+   `κ_path = κ_traj + Δt''` は、定常オフセット（P4 の条件そのもの）で `Δt'' = 0` になり
+   補正がゼロになる。内側 +3 m・R 80 m では実曲率が `1/(1-3/80) = +3.9%` 高く、
+   `a_lat ≈ 20 m/s²` なら約 0.8 m/s² の過小評価で、P5 の許容と同じオーダー。
+   平行オフセット項を入れる:
+   `κ_path = κ_traj / max(1 - κ_traj·Δt, 0.5) + Δt''`（`+t` は左・`κ` は左が正なので、
+   左カーブで左へオフセット = 内側 = 曲率増。符号は正しい）。
+5. **（重大）§3 の速度 guard `|κ_traj|/|κ_path|` は直線上で `v_target` を潰す。**
+   グリッドストレートでは `κ_traj ≈ 0`、合流中は `|Δt''| ≈ 0.007 1/m` なので
+   guard ≈ 0.001、`v_target → 0` となり、合流の途中で車が止まる。**横加速度上限へ置き換える**:
+   `v_path_lat = sqrt(A_LAT_PATH_UTIL·max_lat_accel(v,0,1,1) / |κ_path|)`
+   （`|κ_path| > |κ_traj|` のときだけ、`A_LAT_PATH_UTIL = 0.95`）。直線合流中は
+   `sqrt(0.95·14.7/0.007) ≈ 45 m/s` で律速しない。T-AI-04 は最終 `clamp(v_target,0,v_cap)`
+   が無変更なので保たれる（TESTING.md 改訂不要という文書の結論は維持）。
+6. **（最重要・不活性性の保証方法）** 文書の不活性論証は「`x + 0.0 == x`」「インライン展開
+   = `world_at`」という代数的恒等性に依存している。現時点では成立するが脆い。
+   (a) `-0.0 + 0.0 = +0.0` で符号ビットが変わる。
+   (b) `world_at` を複製すると将来 `sim-line` 側の変更で黙って乖離する。
+   (c) 3 項加重平均を `t_ref + Δt` へ「簡約」すると、TASK-4-7/4-8 が重みを動かした
+   瞬間に意味が変わる。
+   **構造的な規則に置き換える: オフセット状態は `Option`。`None` の分岐では既存コードを
+   逐語で実行し（`+ 0.0` を書かない、`trajectory.world_at` をそのまま呼ぶ、3 項式を
+   そのまま使う）、`Some` の分岐だけが新しい式を持つ。** 合流が目標 0 で完了したら
+   `None` に戻る。さらに P1 を「既存テストが緑」から、**変更前の src で記録した全車
+   `ControlInput`＋状態のハッシュ一致**に強化する（既存テストは許容幅付きなので、
+   ビット一致の証明にならない）。
+7. **（重大）先読み走査のリスク (a) は過小評価されている。** `FRAC_LAT = 0.6` を合流に
+   使う区間では、摩擦楕円の縦の残りが `sqrt(1-0.36) = 0.8` 倍になる。先読みが基準線曲率の
+   ままだと、**制動能力を最大約 25% 過大評価**し、合流がブレーキングゾーンと重なると
+   ブレーキングポイントが遅れる。さらに保持オフセットでは `v_i`（先の地点の速度上限）も
+   経路を知らない。文書の「将来の `Δt(s_i)` は一意に定まらない」も誤り: **確定済み遷移の
+   下では `Δt(s_i)` は決定論的**（再ターゲットは遷移完了まで禁止という文書自身の規則による）。
+   → `Some` の分岐では走査にも `κ_path(s_i)` と `v_path_lat(s_i)` を使う（契約 §A-4）。
+8. **aim 点が Corridor クランプを迂回している。** `t_ref(aim_s) + Δt(aim_s)` を
+   クランプせずに狙うと、目標オフセットが limits を超えたときに車をコース外へ誘導する
+   （「`Corridor` のクランプが唯一の出口」という規律に違反する）。→ `aim_t` は Planner で
+   `t_target` と同じクランプ関数（Defending なら white、それ以外は limits）に通す。
+9. **安定化ループが基準線を参照したまま合流と戦う。** `delta_hd` は基準線ヘディングへ、
+   `r_err` は `v·κ_traj` へ引き戻す。合流中の逆向き成分は
+   `0.30·S·0.15 + 0.16·S·v·|Δt''|max ≈ 0.1 rad`（ロックの 20〜30%）。飽和ではないが、
+   K-1-A と同型の「追従対象の食い違い」を残す。→ `Some` の分岐では**入力だけ**を経路相対に
+   する（`delta_hd` / `delta_cs` の式・ゲインは無変更）。
+10. **配線箇所と入力口の誤り。** `Planner::update` / `Controller::update` を呼ぶのは
+    `crates/sim-driver/src/driver.rs:141/153` であって `world.rs` ではない。また文書 §5 の
+    「`world.rs` が常に 0.0 を渡す」では、P4/P5 で ±3 m を指令する手段が無く、述語が
+    実行不能になる。→ 入力口は `DriverObservation::target_offset_m`（`world.rs` は
+    車ごとの値、既定 0.0 を渡し、シナリオ/テスト用 setter を持つ）。§5 の
+    「`Controller::update` に `&Planner` か closure かは実装時に選ぶ」という裁量は
+    **削除**する: `Plan` が `Option<PlanOffset>`（Copy）を運び、
+    **`Controller::update` のシグネチャは無変更**。
+11. **P4/P5 の不良設定。** P4 の `|track_err| = |perceived.t - t_target|` は Planner の
+    平滑化遅れを測っており、追従を測っていない（Controller は `t_target` を使わない。
+    コーナーでは遅れ `τ·v·dt_ref/ds` が 0.5 m 級になりうる）。0.05 m も実測の引用が無く、
+    基準線上の Pure Pursuit 定常誤差がすでにこれを超えている可能性がある。P5 の絶対値
+    1.0 m/s² はバンク・過渡の成分を含む基準線上の乖離そのものを差し引いていない。
+    → どちらも**同一 seed・同一窓の `Δt = 0` 基準走行に対する相対述語**へ置き換える
+    （契約 §P4/§P5。0.10 m・0.5 m/s² の根拠は契約内に記載）。
+
+**軽微**: 文書 §1.5 の「`planner.rs:546`」は `controller.rs:546` の誤記。
+
+### 次
+
+TASK-4-4 を下記 `## TASK-4-4` で起票した（`# NEXT SONNET TASK`）。TASK-4-5 のスタブを
+「`|e0| ≤ 5.5 m`」へ修正した。設計文書の先頭に、本裁定が優先する旨の注記を追加した。
+
+---
+
 ## TASK-4-3 — 空力ウェイク設計：スリップストリーム / ダーティエア（設計のみ・src 凍結）（Architect 起票 2026-09-24・スタブ）
 
 **Objective**: `docs/phase-4-aero-wake.md`（新規）に、(i) `sim-core` が前車との相対
@@ -19867,21 +20000,523 @@ TASK-4-3 の両方が Opus ゲート待ちになったので、Sonnet は次の�
 
 ---
 
+## TASK-4-3 Architect ゲート裁定（Opus・2026-09-24）
+
+**判定: APPROVED WITH NOTES。** 方針（`sim-core` がウェイク係数を計算し、
+`AeroWake` 乗数として `sim-vehicle` の `aero_loads` へ渡す・`ContactWrench`
+注入禁止・Driver には知覚させない）は承認する。ただし文書には**事実誤り 2 件・
+呼び出し元列挙の欠落・較正例外の抜け穴**があり、以下の注記 N1〜N9 は
+**TASK-4-6 契約を拘束する**（文書と矛盾する箇所は本裁定と TASK-4-6 契約が優先。
+TASK-4-6 の最初の作業として文書末尾に §9「Architect ゲート正誤」を追記する）。
+設計のやり直しは不要（修正はすべて本裁定で確定させた）。
+
+実物確認: `aero.rs` 全体・`vehicle.rs:187-210`/`:459-494`・`world.rs:349-380`・
+`contact.rs:129-179`・`sim_math::smoothstep`（`util.rs:55`）・
+`git grep "\.step("`（全クレート）。検証: `cargo fmt --check`・clippy・
+`cargo test --release` を 1 回ずつ実行（結果は末尾）。
+
+1. **中立値ビット等価性 — 主張は真、根拠の記述は誤り（N1）。** Rust の `*` は
+   **左結合**であり、文書 §2.2 の「右結合で `wake.cd_mult` を最後に掛ける」は
+   二重に誤り（`q * p.cd * wake.cd_mult * p.frontal_area` は
+   `((q*cd)*m)*A` で、最後に掛かるのは `frontal_area`）。それでも結論は正しい:
+   有限値 `x` に対し `x * 1.0` は IEEE754 で厳密に `x` なので
+   `((q*cd)*1.0)*A ≡ (q*cd)*A`（既存 `aero.rs:30` と同一の演算列）。
+   `df_front`/`df_rear` も同様。Rust は FMA 縮約を自動で行わないので他に丸めの
+   入り口は無い。**拘束条件**: 既存の式へ `* wake.<mult>` を
+   **`p.cd`/`p.cl_front`/`p.cl_rear` の直後に字句的に挿入するだけ**とし、
+   括弧の追加・`cd*A` の事前計算・`mul_add` 等の再結合を禁止する。
+   `cd`/`cl_*` の他の使用箇所は `sim-line/src/speed.rs:84-86`
+   （`PerformanceEnvelope` の見積もり層）だけで、§3 の設計どおり**変更しない**。
+   `aero.rs` 内の既存単体テスト 3 箇所の `aero_loads` 呼び出しには
+   `AeroWake::NEUTRAL` を足す必要がある（文書は未記載）。係数側の中立経路も
+   確認済み: `smoothstep` は端で `saturate` により厳密に 0/1 を返すため
+   `h = 1 - 1 = 0`・`1.0 - 0.15*0.0 = 1.0` が厳密に成立する。
+   `[0.4, 1.0]` クランプは最大低減 0.20 では発火しない安全ガードとして残してよい。
+
+2. **`Vehicle::step` 呼び出し元の列挙は不完全（N2・最重要）。** 文書 §2.4 は
+   「`vehicle.rs:720` + `envelope_vs_vehicle.rs` 5 箇所」としたが、実測
+   （`git grep -n "\.step(" -- crates/`）で `Vehicle::step` の直接呼び出しは
+   **33 箇所**: `world.rs:373`（1）・`vehicle.rs:720`（1）・
+   `sim-line/tests/envelope_vs_vehicle.rs`（**7**: 208/367/889/993/1067/
+   **2315/2389**）・**`sim-vehicle/tests/scenarios.rs`（7: 47/81/129/186/211/
+   276/284）**・**`sim-vehicle/tests/vehicle.rs`（17: 16/69/106/133/159/249/286/
+   305/386/434/479/522/540/541/542/564/620）**。後二者は凍結クレート内の
+   テストで、文書どおり実装すると TASK-4-6 は想定外のビルド破壊と凍結範囲外の
+   diff を抱える。**確定する修正**: `Vehicle::step` のシグネチャは**変えない**。
+   新たに `Vehicle::step_with_wake(&mut self, input, ground, external,
+   wake: AeroWake, dt)` を追加して現行 `step` の本体をそこへ移し、`step` は
+   `self.step_with_wake(input, ground, external, AeroWake::NEUTRAL, dt)` を呼ぶ
+   1 行の委譲にする。本番経路 `world.rs:373` だけが `step_with_wake` を呼ぶ。
+   これで既存 32 箇所の呼び出しと `sim-vehicle/tests/**`・`sim-line/**` の
+   diff はゼロになり、**それらのテストが無編集で緑であること自体が中立値
+   ビット等価の直接証明になる**（特に `tests/vehicle.rs:394` は抗力を
+   `q * cd * A` で解析的に照合している）。Phase 3 の `external` 追加（24 箇所を
+   更新）とは方針を変えるが、凍結領域の diff 最小化を優先した判断である。
+   原則 8 との関係: `step` と `step_with_wake` は同一の積分実装への 2 つの入口に
+   すぎず、`VehicleState` の書き手は依然として `Vehicle` の step 実装だけである。
+
+3. **`ContactWrench` 注入禁止 — 禁止は維持、理由は誇張（N3）。**
+   §2.3 の「`ContactWrench` はモーメント成分を表現できない」は誤り:
+   `integrate_body:493` は `(c.point - position).cross(c.force)` を加算するので、
+   前後の圧力中心を作用点とする 2 本の wrench でピッチモーメントまで再現できる。
+   禁止の本当の理由は次の 3 点であり、正誤で差し替える:
+   (a) 空力モデル（`AeroParams`・動圧・姿勢）を `sim-vehicle` の外に複製する
+   ことになる（物理の所有者は `sim-vehicle`）、(b) `sim-core` は tick 開始時点の
+   スナップショットでしか計算できず、同じ step 内の `aero_loads` が使う状態とずれる
+   （補正が相殺にならない）、(c) `state.aero_downforce` テレメトリと接触チャネルの
+   意味（接触診断・貫入集計）が汚染される。禁止は裁定 8 どおり有効。
+
+4. **§5 の再検証計画は「再実行して報告」では不十分（N7）。** 本番経路で常に
+   非中立になるのでビット不変を要求しないという整理（TASK-4-2 の P1 とは異なる）は
+   正しい。しかし B2-4 / B2-4c / T-RACE-10 / Following の追突ゼロは Phase 3 の
+   荷重を支える不変条件なので、TASK-4-6 では**すべて commit を止める hard gate**とする
+   （契約 Acceptance G1〜G6）。いずれかが落ちたら**定数を調整せず、Following を
+   触らず**、commit せずに Architect へ返す。
+
+5. **較正例外は抜け穴なので撤回する（N6）。** 文書内の較正例外の範囲が一貫して
+   いない: §1.3 は「`WAKE_FAR_M` だけ・唯一」、§1.4 は拡散率も「これも較正対象」、
+   §1.5 は低減率も「較正対象」、§4(b) は「較正パラメータ」（複数形の文脈）、
+   §8 は「`WAKE_FAR_M` 等」。このままでは後続 session が複数の数値を順に動かして
+   S-02 を通せる。さらに構造的な問題として、§4(b)「平均 `gap_s` が無効時より
+   小さい」は**閉ループの Following 制御（`desired_gap_m` へ車間を追従させる）が
+   ウェイクの効果を打ち消しうる観測量**であり、ウェイクが正しく効いていても差が
+   ≈0 になりうる——そのとき定数をいくら較正しても制御則の補償を追いかけるだけに
+   なる。**裁定**: (i) TASK-4-6 では §1 の 8 定数とクランプ `[0.4,1.0]` を
+   **すべて固定**し、Sonnet は 1 つも変更しない。(ii) S-02(b) を「非空虚性
+   （幾何量・定数非依存）の hard gate」＋「平均車間の on/off 比較は報告のみ」へ
+   組み替える（契約 S-02 参照）。(iii) 将来の再較正は、Architect が別途
+   事前登録した述語付きの独立裁定でのみ行う。原則 15 の例外は設けない。
+
+6. **前方車の選び方（N4）と相対速度の欠落（N5）。** §1.2 は見出しが「最も強い
+   ウェイク源」なのに本文は「`gap_s` 最小の車」で矛盾し、後者では真横に並んだ車
+   （`gap_s ≈ 1 m`・`|gap_t| ≈ 3 m`）が真後ろ 15 m の本当の発生源を隠す。
+   **確定**: 候補 `0 < gap_s < WAKE_FAR_M` の全車について `wake_factor` と
+   `wake_factor_dirty` を**それぞれ独立に最大値**を取る（和は取らない・重ね合わせ
+   はしない）。`contact.rs` の `order` の再利用案（§1.2/§6/§7）は採らない:
+   `order` は `compute_external_forces` の局所変数で外に出ておらず、生の `s` 順
+   ソートなので S/F 跨ぎで巡回の扱いが要る。再利用のために TASK-4-1 直後の
+   `contact.rs` を触る価値は無い。24 台なら全ペア O(n²)（552 回の
+   `signed_delta_s`）で足り、`t_perf_tick_budget_24_cars` で確認する。
+   また、スタブ項目 (i) は「相対速度」を入力に挙げていたが文書はこれを落としており、
+   停止車・スピン車の後ろでも満額のスリップストリームが生じる（TASK-4-7 S-08 で
+   有害）。**確定**: `wake_factor`・`wake_factor_dirty` の両方に速度比
+   `r_v = clamp(|v_lead| / |v_follow|, 0, 1)` を掛ける（`|v_follow| <= 0` なら
+   `r_v = 0`。新しい定数は導入しない）。
+
+7. **「最も近い 1 台のみ」の簡略化（N8）は Phase 4 では許容する。** N4 の
+   最大値選択で「横の車が真後ろの発生源を隠す」欠陥は解消される。重ね合わせを
+   しないことは隊列でのスリップストリームを**過小評価する側**の近似であり、
+   T-RACE-10 / B2-4 は忠実度ではなく頑健性（接触ゼロ・NaN 無し）のゲートなので、
+   この簡略化で再検証が骨抜きになることはない。多重ウェイクは Phase 4R 以降の
+   スコープのまま。
+
+8. **凍結解除範囲（N9）。** §2.4 / §8 の列挙は N2 の欠落のため REJECT 判定の基準に
+   使えない。**TASK-4-6 契約「凍結解除範囲」の列挙で置き換える**。それに無い
+   `crates/sim-vehicle/**` の変更は TASK-4-6 監査で REJECT する。
+
+9. **その他。** (a) S-02 の「ウェイク無効」比較手段は、`World` に公開の
+   トグル `set_aero_wake_enabled(bool)`（既定 `true`）を 1 個足す形で確定する
+   （`sim-core` は非凍結・既定値が本番経路）。(b) ウェイク計算は接触外力と同じく
+   **tick 先頭のスナップショットから全車ぶんを一括計算**し、車ループ内で
+   逐次更新しない（決定性・車の処理順非依存）。(c) `gap_s` は S-02 述語でも
+   `track.signed_delta_s(follower.coord.s, leader.coord.s)`（中心間・真値）で測る。
+
+**検証の確認（Sonnet の主張の追試・各 1 回）**: `cargo fmt --all -- --check` clean・
+`cargo clippy --workspace --all-targets --release -- -D warnings` 0 件・
+`cargo test --release --workspace` 全 40 テストバイナリ `ok`・失敗 0。
+`git status` で `crates/**` の変更なし（`view-engineering/package-lock.json` のみ）。
+提出報告の検証主張は正しい。
+
+**結論**: TASK-4-6 を下の `## TASK-4-6` として `# NEXT SONNET TASK` 起票する
+（`## TASK-4-4` の後ろ）。技術的には TASK-4-2/4-4 と独立（`sim-driver` は TASK-4-6 で
+diff ゼロ）だが、**TASK-4-4 も `sim-core/src/world.rs` を変更するため、着手は
+TASK-4-4 の commit 後に逐次で行う**（同時編集による衝突を避ける。本裁定の
+`world.rs:373` 等の行番号は TASK-4-4 後にずれうるので関数名で読むこと）。
+
+---
+
+## TASK-4-4 — 横方向スタック実装：オフセット経路（`sim-driver` 部分解凍）（Architect 起票 2026-09-24）
+
+# NEXT SONNET TASK
+
+**背景**: TASK-4-2 の設計（`docs/phase-4-lateral-authority.md`）は上の「TASK-4-2 Architect
+ゲート裁定」で APPROVED WITH NOTES。**本契約は設計文書に優先する**（裁定の拘束的是正
+1〜11 を式まで織り込み済み）。文書の §1〜§4 は背景として読み、式は本契約から取ること。
+
+**Objective**: 基準線からの横オフセット `Δt(s)` を持つオフセット経路を導入し、
+K-14（aim 点が `t_target` を無視）・K-1-A（大 spawn 偏差での操舵飽和）・
+K-13（横使用量の代用誤り）・K-1-R（`t_core_ai_10_offline_spawn`）を解消する。
+**オフセット非活性（`None`）の走行は変更前と全車ビット一致**であること。
+
+### A. 実装仕様（この通りに書く。列挙に無い変更は REJECT）
+
+**A-1. 型と状態（`crates/sim-driver/src/planner.rs`）**
+
+- 新規 `pub struct OffsetPath { pub start_s: f64, pub start_offset: f64, pub target: f64, pub l_trans: f64 }`
+  （`#[derive(Clone, Copy, Debug, PartialEq)]`）。メソッド（すべて `&self`・純関数）:
+  - `u(track, s) = saturate(track.signed_delta_s(start_s, s) / l_trans)`
+  - `dt(track, s)  = start_offset + A·f(u)`、`f(u) = 10u³ - 15u⁴ + 6u⁵`
+  - `dt1(track, s) = (A/L)·30u²(1-u)²`、`dt2(track, s) = (A/L²)·60u(1-u)(1-2u)`
+    （`A = target - start_offset`・`L = l_trans`。`u` が 0 または 1 にクランプされた
+    ときは `dt1 = dt2 = 0.0` を返す）
+  - `is_complete(track, s)`（`signed_delta_s(start_s, s) >= l_trans`）
+  - `kappa_path(track, trajectory, s) = κ / max(1.0 - κ·dt(s), 0.5) + dt2(s)`、
+    `κ = trajectory.curvature_at(s)`（裁定 是正 4）
+- 新規 `pub struct PlanOffset { pub path: OffsetPath, pub aim_t: f64 }`（Copy・PartialEq・Debug）。
+- `Plan` にフィールド `pub offset: Option<PlanOffset>` を追加する。`Plan::zeroed()` では `None`。
+- `Planner` にフィールド `offset: Option<OffsetPath>` を追加する（`Default` は `None`）。
+- `crates/sim-driver/src/lib.rs`: `OffsetPath` / `PlanOffset` の `pub use` 追加のみ。
+
+**A-2. 遷移長 `l_trans`（遷移開始時に 1 回だけ計算し、遷移中は固定）**
+
+```
+const FRAC_LAT: f64 = 0.6;
+const HEADING_ADD_MAX_RAD: f64 = 0.15;
+const A_LONG_BOUND_MPS2: f64 = 9.81;   // v_pk を上から抑えるための縦加速度の上界
+const L_TRANS_MIN_M: f64 = 10.0;
+const F1_MAX: f64 = 1.875;              // max f'(u)
+// F2_MAX = 10/√3 ≈ 5.773502691896258（max |f''(u)|）。const 式にできなければリテラルで書き、コメントに導出を残す
+v0 = perceived.speed.max(0.0);  a = |A|
+L  = max(F1_MAX·a / HEADING_ADD_MAX_RAD.tan(), L_TRANS_MIN_M)          // 拘束 (ii)
+3 回ちょうど繰り返す（回数固定＝決定論）:
+    v_pk = sqrt(v0² + 2·A_LONG_BOUND_MPS2·L)
+    a_av = envelope.max_lat_accel(v_pk, 0.0, 1.0, 1.0)
+    L    = max(L, sqrt(F2_MAX·a·v_pk² / (FRAC_LAT·a_av)))               // 拘束 (i)
+```
+
+`speed_profile.v_at(start_s + L)` は**使わない**（裁定 是正 2）。
+
+**A-3. 状態遷移（`Planner::update` の冒頭・横位置ブロックの前）**
+
+`Planner::update` に引数 `target_offset: f64` を**末尾に**追加する。`s`・`t_ref` は既存の変数。
+
+- **初回（`!self.initialised`）**: `e0 = perceived.t - t_ref`。
+  - `|e0| > E_CAPTURE_MIN_M`（`= 2.5`）なら:
+    `self.offset = Some(OffsetPath{ start_s: s, start_offset: e0, target: target_offset, l_trans: A-2 })`
+  - そうでなく `target_offset != 0.0` なら: `start_offset = 0.0` で同様に開始する。
+  - それ以外は `None`。
+- **2 回目以降**:
+  - `Some(p)` で `p.is_complete(s)` のとき:
+    - `p.target == 0.0 && target_offset == 0.0` なら `None` に戻す（逐語経路へ復帰）。
+    - `target_offset != p.target` なら `start_s = s`・`start_offset = p.target` で新しい遷移を開始する。
+    - それ以外は保持する（オフセット `p.target` を保持）。
+  - 遷移中（未完了）は `target_offset` の変化を**無視**する（C2 性の保持・文書 §1.1）。
+  - `None` で `target_offset != 0.0` なら `start_offset = 0.0` で開始する。
+
+**A-4. Planner の分岐（`None` の分岐は既存コードを逐語で実行。`+ 0.0` を書かない）**
+
+- **横位置**: `Some(p)` なら `t_path = t_ref + p.dt(s)` として、既存の 3 項加重式の
+  `t_ref` を 3 箇所とも `t_path` に置き換える（簡約しない）。クランプ・平滑化・
+  再クランプは無変更。
+- **速度（是正 5）**: 既存の `v_target = v_cap.min(...)...` の直後、Following ブロックの前:
+  `Some(p)` かつ `|κp| > |κ_traj(s)|`（`κp = p.kappa_path(s)`）なら
+  `v_target = v_target.min(sqrt(A_LAT_PATH_UTIL·envelope.max_lat_accel(v,0.0,1.0,1.0) / |κp|))`
+  （`A_LAT_PATH_UTIL = 0.95`）。最終 `clamp(v_target, 0.0, v_cap)` は無変更（T-AI-04）。
+- **先読み走査（是正 7）**: ループ内で `Some(p)` のときだけ `κ_i = p.kappa_path(s_i)` と
+  `v_i = v_prof_i.min(sqrt(A_LAT_PATH_UTIL·max_lat_accel(v_prof_i,0,1,1)/|κ_i|))`
+  （`|κ_i| > |κ_traj(s_i)|` のときだけ）を使う。`None` のときは既存の式を逐語で使う。
+  `a_ref`（区間長の決定）は無変更。
+- **aim 横位置（是正 8）**: `aim_s` を計算した後、`Some(p)` なら
+  `aim_t = clamp_white/clamp_limits(aim_s, trajectory.t_at(aim_s) + p.dt(aim_s))`
+  （`t_target` と同じモード分岐）。`Plan.offset = Some(PlanOffset{ path: p, aim_t })`。
+- 平滑化・Following・コース外復帰（`REJOIN_*`）・`lookahead_m` の式は**変更不可**。
+
+**A-5. Controller（`crates/sim-driver/src/controller.rs`）。シグネチャは無変更**
+
+`match plan.offset`。`None` では既存の各行を逐語で実行する。`Some(po)` では次の 4 点だけが変わる:
+
+1. aim 点: `let f = track.frame_at(aim_s); aim_world = f.position + f.lateral * po.aim_t;`
+2. `kappa_path = po.path.kappa_path(track, trajectory, perceived.s)` を、既存の
+   `kappa_traj` の全使用箇所に使う: `a_lat_demand`（`delta_ff`）・
+   `tyre_brake_pedal_cap`・`trail_brake_factor`・`traction_throttle_cap`。
+3. 安定化ループの**入力**（是正 9）:
+   - `h = trajectory.heading_offset_at(stabilise.s)`
+   - `dpsi = (h.tan() + po.path.dt1(track, stabilise.s)).atan() - h`
+   - `he_stab = stabilise.heading_error - dpsi`
+   - `desired_yaw_rate = stabilise.speed * po.path.kappa_path(track, trajectory, stabilise.s)`
+
+   `delta_hd` は `stabilise.heading_error` の代わりに `he_stab` を使う。`r_err` /
+   `delta_cs` / `throttle_slide_cap` の**式・ゲインは無変更**（入力の
+   `desired_yaw_rate` だけが変わる）。
+4. Pure Pursuit の車両ヨー再構成（`veh_yaw = track_tan_yaw + traj_heading + he`）は
+   真のヨーなので**変更しない**。
+
+F1 スロット: `traction_throttle_cap` / `tyre_brake_pedal_cap` / `deliverable_brake_decel` に
+`mu_s: f64` 引数を追加し、内部の `grip` リテラル `1.0`（`:458` / `:485` / `:555`）を
+`mu_s` に置き換える。全呼び出し元は `1.0` を渡す。引数名 `kappa_traj` → `kappa_path` の
+リネームは任意（式は無変更）。
+
+**A-6. 配線**
+
+- `crates/sim-driver/src/driver.rs`: `DriverObservation` に `pub target_offset_m: f64` を追加し、
+  `Driver::update` は `self.planner.update(..., gap, obs.target_offset_m)` とする。それ以外は無変更。
+- `crates/sim-core/src/world.rs`: 車ごとの `lateral_offset_target: f64`（既定 `0.0`）を持ち、
+  `DriverObservation` 構築時（`:445`）に渡す。
+  `pub fn set_lateral_offset_target(&mut self, id: VehicleId, m: f64)` を追加する
+  （doc コメントに「シナリオ/テスト用の意図入力。AI 出力の直接操作ではない
+  （原則 1 適合）。TASK-4-7 で Decision 由来へ付け替える可能性あり」と明記）。
+- `crates/sim-driver/tests/driver.rs`: 5 箇所の `DriverObservation { .. }` に
+  `target_offset_m: 0.0` を追加する。**それ以外の変更は禁止。**
+
+### B. 受け入れ述語（TASK-4-2 で事前登録し、本裁定で確定。結果を見て変えない）
+
+- **P0（実装前の記録）**: src に触る**前に** P1 のハッシュテストを書き、未変更の src で
+  ハッシュ定数を記録する。また、既存の `#[ignore]` なしテストの全 spawn の `|e0|` の最大値を
+  出力し、**2.5 m 未満**であることを確認する（2.5 以上があれば着手せず Architect へ返す）。
+  A-2 の `l_trans` を `v0 = 0` で `|A| ∈ {2.5, 4.6, 5.5, 6.0}` について計算して報告する
+  （実 envelope 値）。**`L(5.5) > 78 m` なら P2 に進まず Architect へ返す。**
+- **P1（オンライン不活性・最重要）**: 新規テスト `crates/sim-core/tests/task4_4_inactivity.rs`
+  （`#[ignore]` なし）。毎 tick・全車について `ControlInput`（steer / throttle / brake / clutch の
+  `to_bits`・gear・drs）と `VehicleState` の position / velocity の `to_bits` を FNV-1a で
+  畳み込む。シナリオは 3 本: (a) 単独・ライン上 spawn・2 周、(b) 24 台グリッド
+  （B2 構成）・1 周、(c) 単独・`e0 = -2.0 m` spawn（閾値未満）・1 周。
+  **P0 で記録した定数と完全一致すること。** 加えて既存の `cargo test --release` が、
+  1 本も期待値を変えずに緑であること。**崩れたら commit せず Architect へ返す**
+  （Phase 2/3 ゲートの再取得を Sonnet の判断で始めない）。
+- **P2（K-1-A）**: TASK-3-1c の帯マップと同じ driver / seed / `until_s` / スピン判定で、
+  `GRID_S` に `e0 ∈ [-5.5, +0.7]` を 0.5 m 刻み（両端を含む）で spawn する
+  （white 内・`|e0| ≤ 5.5`＝裁定 是正 1）。**全セルで spun 0 件・`limit_bounds`
+  逸脱 0.000 m。** release で 60 s 以内なら常設テスト、超えるなら `#[ignore]` にして
+  実行結果を記録する。
+- **P3（K-1-R）**: `t_core_ai_10_offline_spawn` の `#[ignore]` を外して緑。**閾値・判定式・
+  テスト本体の変更は禁止**（`e0 ≈ -4.6` なので A-3 の取り込み経路を通る）。
+- **P4（K-14）**: 窓は**実行前に** `docs/phase-4-lateral-authority.md` §10 へ宣言する:
+  - W_S: 直線、長さ 150 m 以上。
+  - W_C: 中速コーナーの定常部（`v_profile` の窓平均が 25〜45 m/s・K-7 ヘアピンを除く）。
+  - 両窓とも `t_ref ± 3.0` が `clamp_limits` の内側に 0.5 m 以上の余裕で入ること。
+  - 遷移は窓の手前で完了していること。
+
+  ライン上 spawn・同一 seed で `target = +3.0 / -3.0 / 0.0（基準）` を走らせる。
+  `e_path = t_truth - (t_ref(s) + Δt_cmd)`（窓内では `Δt_cmd = ±3.0` の定数）について、
+  各（窓・符号）で次を満たすこと:
+  - `p95|e_path| ≤ p95|e_ref| + 0.10 m`
+  - `|mean e_path| ≤ |mean e_ref| + 0.10 m`
+  - スピン 0・逸脱 0
+
+  0.10 m の根拠: 指令 3.0 m の 1/30・車体半幅 1.025 m の 1/10。K-14 が残っている場合の
+  誤差はメートル級（指令値のオーダー）なので、10 倍以上の分離がある。
+- **P5（K-13）**: P4 の W_C で、`a_meas = |v·ω_y|`（`forward_speed · angular_velocity.y`）と
+  `E = mean|v²|κ_est| - a_meas|` を求める。
+  - オフセット走行: `κ_est = κ_traj/(1-κ_traj·Δt_cmd)`
+  - 基準走行: `κ_est = κ_traj`
+
+  **`E_offset ≤ E_ref + 0.5 m/s²`**（±3.0 とも）。0.5 の根拠: `A_LAT_SAFETY = 0.95` が
+  典型横加速度 20 m/s² に残す余裕 1.0 m/s² の半分。報告のみ（ゲートにしない）として、
+  オフセット走行での `κ_traj` ベースの `E` も並べる（補正が正しい向きに効いていることの確認）。
+- **P6（性能）**: `t_perf_tick_budget_24_cars`（release）を実行し、before/after の
+  median / p95 / max が 4.0 ms 以内であることを報告する。
+
+### C. Constraints
+
+- 変更してよい src は A 節に列挙した箇所のみ: `sim-driver` の `planner.rs` / `controller.rs` /
+  `driver.rs` / `lib.rs`（re-export）、`sim-core/src/world.rs`。
+  `crates/sim-vehicle/**` / `crates/sim-line/**` / `sim-track` / `sim-math` の diff は空
+  （`git diff --stat` で証明する）。
+- `max_steer_angle`・既存ゲイン・`TAU_T_TARGET`・`CORNER_MARGIN_*`・`PACE_*`・`REJOIN_*` は変更不可。
+- 本契約の定数（`FRAC_LAT` / `HEADING_ADD_MAX_RAD` / `A_LONG_BOUND_MPS2` / `L_TRANS_MIN_M` /
+  `E_CAPTURE_MIN_M` / `A_LAT_PATH_UTIL`）と P1〜P6 のしきい値は、**結果を見て変えない**。
+  P2/P4/P5 が不成立なら、数値を報告して Architect へ返す（原則 15）。
+- TASK-3-1f で却下した旧案 (a)(b)(c) は再導入しない（P2 が不成立でも、Architect の裁定が先）。
+
+**触ってよい**: 上記 src・`crates/sim-core/tests/**`・`crates/sim-driver/tests/driver.rs`
+（A-6 の機械的追加のみ）・`docs/phase-4-lateral-authority.md`（§10 追記）・`TODO.md` /
+`HANDOFF.md`（報告）。
+**触ってはいけない**: 上記以外の `crates/**`・`PLAN.md`・`TESTING.md`。
+
+**Acceptance**: P0〜P6・`cargo test --release` 全緑・clippy 0・fmt clean。
+結果は `docs/phase-4-lateral-authority.md` §10「TASK-4-4 実装結果」に記録する。
+
+**レビュー**: 凍結領域の変更なので、commit 前に **1 回の bounded Opus audit**
+（diff・本契約・P0〜P6 の数値・未解決リスクだけを渡す）。
+PASS なら K-14 / K-1-A / K-13 / K-1-R をクローズし、K-1-G の制約を `|e0| ≤ 5.5 m` として
+TASK-4-5 へ渡す。
+
+**依存**: TASK-4-2 裁定（本節の直前）。TASK-4-3 とは独立。
+
+---
+
+## TASK-4-6 — 空力ウェイク実装：スリップストリーム / ダーティエア（`sim-vehicle` 部分解凍）（Architect 起票 2026-09-24）
+
+# NEXT SONNET TASK
+
+**背景**: TASK-4-3 設計（`docs/phase-4-aero-wake.md`）は Opus ゲートで
+APPROVED WITH NOTES（上の「## TASK-4-3 Architect ゲート裁定」N1〜N9）。
+**本契約は設計文書に優先する。** 文書と本契約が食い違う箇所（呼び出し元の扱い・
+前方車の選び方・速度比・較正例外・S-02(b)・`ContactWrench` 禁止の理由）は
+すべて本契約に従う。
+
+**Objective**: `sim-core` が tick 先頭のスナップショットから各車のウェイク係数を
+計算し、`sim_vehicle::AeroWake` 乗数として `aero_loads` に渡す。単独走行・
+既存の車単体テストはビット不変、多車の本番経路ではウェイクが常時有効。
+
+**着手条件**: TASK-4-4 の commit 後（両タスクが `sim-core/src/world.rs` を変更する
+ため逐次）。`world.rs` の行番号は TASK-4-4 でずれうるので関数名で読むこと。
+
+### 凍結解除範囲（厳密・これ以外の `crates/sim-vehicle/**` の変更は監査で REJECT）
+
+1. **`crates/sim-vehicle/src/aero.rs`**
+   - 新規 `pub struct AeroWake { pub cd_mult: f64, pub cl_front_mult: f64,
+     pub cl_rear_mult: f64 }`（`#[derive(Clone, Copy, Debug, PartialEq)]`）と
+     `impl AeroWake { pub const NEUTRAL: AeroWake = { 1.0, 1.0, 1.0 } }`。doc コメント
+     で「中立値でビット等価」の根拠（左結合 + `x * 1.0 == x`）を 2〜3 行書く。
+   - `aero_loads` に末尾引数 `wake: AeroWake` を追加。本体の変更は**次の 3 行だけ**で、
+     既存の式へ字句的に挿入する（括弧追加・事前計算・`mul_add` 禁止・裁定 N1）:
+     ```rust
+     let drag_magnitude = q * p.cd * wake.cd_mult * p.frontal_area;
+     let df_front = q * p.cl_front * wake.cl_front_mult * p.frontal_area;
+     let df_rear = q * p.cl_rear * wake.cl_rear_mult * p.frontal_area;
+     ```
+   - 既存単体テスト 3 本の `aero_loads(...)` 呼び出しへ `AeroWake::NEUTRAL` を追加
+     （判定は変えない）。新規単体テスト U1・U2（下記）をこのファイルに追加。
+2. **`crates/sim-vehicle/src/lib.rs`**: `pub use aero::AeroWake;` の 1 行のみ。
+3. **`crates/sim-vehicle/src/vehicle.rs`**（次の 3 関数のみ）
+   - 新規 `pub fn step_with_wake(&mut self, input: &ControlInput,
+     ground: &dyn GroundProbe, external: &[ContactWrench], wake: AeroWake, dt: f64)`。
+     本体は現行 `step` の本体を**そのまま移す**。違いは `integrate_body` へ `wake` を
+     渡すことだけ。
+   - `step`: シグネチャと doc コメントは不変（doc に「`step_with_wake(..,
+     AeroWake::NEUTRAL, ..)` と厳密に等価」の 1 文を足してよい）。本体は
+     `self.step_with_wake(input, ground, external, AeroWake::NEUTRAL, dt)` の 1 行。
+   - `integrate_body`: 引数 `wake: AeroWake` を追加し、`aero_loads` 呼び出しへ渡す。
+     それ以外の行は不変。
+   - `vehicle.rs:720` の既存 inline テストを含め、他の箇所は無変更。
+4. **`crates/sim-vehicle/tests/**` は diff ゼロ**（`step` のシグネチャを変えないため
+   33 箇所中 32 箇所の既存呼び出しは無編集。裁定 N2）。
+
+### 非凍結側の変更
+
+5. **`crates/sim-core/src/wake.rs`（新規）** と `lib.rs` の `mod wake;`。
+   - 定数（**すべて固定・本タスクでは 1 つも変更しない**・裁定 N6）:
+     `WAKE_NEAR_M = 5.0`・`WAKE_FAR_M = 40.0`・`WAKE_FAR_DIRTY_M = 25.0`・
+     `WAKE_HALF_WIDTH_M0 = 1.2`・`WAKE_SPREAD_RATE = 0.05`・
+     `DRAG_REDUCTION_MAX = 0.15`・`DOWNFORCE_LOSS_FRONT_MAX = 0.10`・
+     `DOWNFORCE_LOSS_REAR_MAX = 0.20`・乗数クランプ `[0.4, 1.0]`。
+     各定数の doc コメントに文書 §1 の根拠を 1 行で引用する。
+   - `pub(crate) fn compute_aero_wakes(track: &Track, vehicles: &[VehicleEntry])
+     -> Vec<AeroWake>`（`contact::compute_external_forces` と同じ形）。
+     `n < 2` なら全車 `NEUTRAL`。各フォロワー `j` について、全 `i ≠ j` を走査
+     （**O(n²) の全ペア走査。`contact.rs` の `order` は再利用しない・`contact.rs` は
+     無変更**・裁定 N4）:
+     ```
+     gap_s = track.signed_delta_s(coord_j.s, coord_i.s)
+     gap_t = coord_i.t - coord_j.t
+     候補条件: gap_s, gap_t が有限 かつ 0 < gap_s < WAKE_FAR_M（それ以外は skip）
+     v_f = |velocity_j|, v_l = |velocity_i|
+     r_v = if v_f > 0 { (v_l / v_f).clamp(0, 1) } else { 0 }        // 裁定 N5
+     sigma = WAKE_HALF_WIDTH_M0 + WAKE_SPREAD_RATE * gap_s
+     g   = 1 - smoothstep(0, sigma, |gap_t|)
+     h   = 1 - smoothstep(WAKE_NEAR_M, WAKE_FAR_M, gap_s)
+     h_d = 1 - smoothstep(WAKE_NEAR_M, WAKE_FAR_DIRTY_M, gap_s)
+     wf   = max over i of (h   * g * r_v)       // 和は取らない
+     wf_d = max over i of (h_d * g * r_v)       // wf と独立に最大値
+     cd_mult       = (1 - DRAG_REDUCTION_MAX       * wf  ).clamp(0.4, 1.0)
+     cl_front_mult = (1 - DOWNFORCE_LOSS_FRONT_MAX * wf_d).clamp(0.4, 1.0)
+     cl_rear_mult  = (1 - DOWNFORCE_LOSS_REAR_MAX  * wf_d).clamp(0.4, 1.0)
+     ```
+     `wf`・`wf_d` の初期値は `0.0`。候補が無ければ乗数は厳密に `1.0`（= `NEUTRAL`）。
+     核計算（1 ペアの `(h*g*r_v, h_d*g*r_v)`）は単体テストできる純関数に切り出す。
+6. **`crates/sim-core/src/world.rs`**
+   - `World::step` で `compute_external_forces` の**直後**に、同じスナップショット
+     から全車ぶんのウェイクを一括計算する（車ループ内で逐次更新しない・裁定 N9(b)）。
+     車ループの `.step(&input, &ground, &external_forces[i], PHYSICS_DT)` を
+     `.step_with_wake(&input, &ground, &external_forces[i], wakes[i], PHYSICS_DT)` へ。
+     `step` の実行順序 doc コメントにウェイク計算を追記する。
+   - `pub fn set_aero_wake_enabled(&mut self, enabled: bool)`（既定 `true`）。
+     `false` なら全車 `AeroWake::NEUTRAL` を渡す（S-02 の on/off 比較用・裁定 N9(a)）。
+   - `pub fn aero_wake(&self, id: VehicleId) -> Option<AeroWake>`: 直近の tick で
+     その車へ実際に渡した値（1 tick も進めていなければ `None`）。読み出し専用。
+   - 上記以外の `world.rs` の変更はしない。
+
+### テスト
+
+- **U1（aero.rs・中立値ビット等価）**: 変更前の `aero_loads` 本体をテスト内に
+  参照実装として複製し、`aero_loads(.., AeroWake::NEUTRAL)` の `force`・`torque`・
+  `downforce` の全成分が `to_bits()` で一致すること。速度 `{0, 0.5, 13.7, 42.0, 88.8}`
+  × 姿勢 3 種（恒等・ヨー 0.7 rad・ピッチ/ロールの小角複合）× 速度方向 2 種以上。
+- **U2（aero.rs・乗数の効き）**: `{0.85, 0.9, 0.8}` で抗力の大きさ・前後
+  ダウンフォースが各乗数倍（相対誤差 1e-12 以下）、トルクが前後力に整合。
+- **W（wake.rs またはクレート内テスト）**: (i) 単独車 → `NEUTRAL`（`to_bits` 一致）、
+  (ii) `gap_s ≥ WAKE_FAR_M` → `NEUTRAL`、(iii) `|gap_t| ≥ sigma` → `NEUTRAL`、
+  (iv) 前方車が S/F 線の向こう側（フォロワー `s ≈ L-10`・リーダー `s ≈ 5`）でも
+  非中立（巡回が効く）、(v) 横並び車（`gap_s = 1 m`・`|gap_t| = 3 m`）と真後ろ
+  15 m の車が同時にいるとき、結果が真後ろ車単独のときと一致（最大値選択）、
+  (vi) リーダー速度 0 → `NEUTRAL`、(vii) リーダー側は `NEUTRAL`（非対称）、
+  (viii) `set_aero_wake_enabled(false)` で全車 `NEUTRAL`。
+- **S-02（`crates/sim-core/tests/` 新規。実行時間が長ければ `#[ignore]` にし、明示実行して
+  結果を記録）**: 2 台・同一 `DriverModel`（TASK-3-8 の Following 受け入れテストと
+  同じドライバー構成）・同一シード。リーダーが前方に並ぶ初期配置は TASK-3-8 の
+  Following テストの配置を流用する。**シナリオのパラメータは初回実行前に確定して
+  テストに固定し、結果を見て変えない。** フォロワーが 6 周を完了するまで走らせ、
+  評価窓 = フォロワーの 1 周目完了〜6 周目完了（5 周）の全物理 tick。
+  ウェイク有効（既定）と無効（`set_aero_wake_enabled(false)`）の 2 回実行。
+  `gap_s = track.signed_delta_s(follower.s, leader.s)`・`gap_t = leader.t - follower.t`
+  （真値・中心間）。
+  - **(a) 下限（hard）**: 有効時、評価窓の全 tick で `gap_s ≥ 6.0`（`FOLLOW_MIN_GAP_M`）。
+  - **(b) 非空虚性（hard・裁定 N6 で組み替え）**: 有効時、評価窓の tick のうち
+    `5.0 ≤ gap_s ≤ 25.0` かつ `|gap_t| ≤ 1.2` を満たす割合が **≥ 0.20**。かつその tick の
+    **≥ 99%** で `aero_wake(follower)` の `cd_mult < 1.0` と `cl_rear_mult < 1.0`。
+    無効時は評価窓の全 tick で `aero_wake(*) == NEUTRAL`（`to_bits` 一致）。
+  - **(c) 接触ゼロ（hard）**: 両ケースとも B2-4 と同じ幾何チェックでクリーン接触エピソード 0 件。
+  - **報告のみ（合否に使わない）**: on/off の `gap_s` の平均・最小・p10、評価窓の平均
+    `cd_mult`/`cl_rear_mult`、両車のラップタイム。平均車間が on で小さくならなくても
+    FAIL ではない（閉ループ Following が効果を打ち消しうるため・裁定 N6）。
+
+### Acceptance（すべて hard gate・1 つでも落ちたら commit しない）
+
+- **G0（凍結側の不変）**: `git diff --stat` で `crates/sim-vehicle/tests/**`・
+  `crates/sim-line/**`・`crates/sim-driver/**` の diff ゼロ。`sim-vehicle` の diff が
+  上記 1〜3 の範囲内。`sim-vehicle`・`sim-line` の既存テストが**無編集で緑**
+  （中立値ビット等価の直接証明。特に `sim-vehicle/tests/vehicle.rs:394` の解析的抗力照合）。
+- **G1**: U1・U2・W（i〜viii）が緑。
+- **G2（既存テストの期待値は 1 本も変えない）**: `cargo test --release --workspace` 全緑・
+  clippy 0（`-D warnings`）・fmt clean。多車テストの期待値がウェイクで変わる場合は
+  **テストを編集せず**、該当テスト名と before/after を添えて Architect へ返す。
+- **G3（B2-4 / B2-4c）**: `t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report`
+  でクリーン接触 0 件・グリッド発進窓の最大貫入 < 0.20 m。旧正典値（0.0933 m /
+  grid_start 42 件 / incident 7 件 / 0.5110 m）と `gap_time` 分布（p10/median/p90/max）の
+  before/after を報告（変化は許容・閾値は不変）。
+- **G4（T-RACE-10）**: `t_race_60min_no_nan_bounded_memory` 緑。
+- **G5（Following 追突ゼロ）**: TASK-3-8 / 3-8b の Following 受け入れテストが無編集で緑。
+- **G6（性能）**: `t_perf_tick_budget_24_cars` の median ≤ 4.0 ms。before/after を記録。
+- **G7（S-02）**: (a)(b)(c) すべて成立。
+
+**失敗時の規律**: いずれかの G が落ちたら、**§1 の定数・クランプ・S-02 のシナリオ・
+Following（`sim-driver`）のどれも変更せず**、commit せずに数値を添えて Architect へ返す。
+較正の例外は存在しない（裁定 N6）。
+
+### Constraints
+
+- `contact.rs`・`sim-line/src/speed.rs`（`PerformanceEnvelope` の見積もり層）は無変更。
+- Driver にウェイクを知覚させない（`mu_s` への配線はしない・文書 §3）。
+- `ContactWrench` 経由のウェイク注入は禁止（裁定 8・N3）。
+- 複数車の重ね合わせ（和）は実装しない（最大値のみ・N4/N8）。
+- `sim-ffi`/`sim-wasm` は `World` 経由なので変更不要（ビューアでもウェイクは既定で有効になる）。
+
+**触ってよい**: 上記 1〜3（`sim-vehicle` の範囲指定部分のみ）・`crates/sim-core/src/wake.rs`（新規）・
+`crates/sim-core/src/lib.rs`（`mod wake;` のみ）・`crates/sim-core/src/world.rs`（上記 6 のみ）・
+`crates/sim-core/tests/**`（新規テスト）・`docs/phase-4-aero-wake.md`
+（**最初に** §9「Architect ゲート正誤」として裁定 N1〜N9 の要点を追記、最後に §10「TASK-4-6 実装結果」）・
+`TODO.md`・`HANDOFF.md`（報告）
+**触ってはいけない**: 上記以外の `crates/**`・`PLAN.md`・`TESTING.md`。
+
+**レビュー**: 凍結領域・物理アーキテクチャの変更なので、commit 前に **1 回の bounded
+Opus audit**（diff・本契約・G0〜G7 の数値・未解決リスクだけを渡す）。
+
+**依存**: TASK-4-3 裁定（上）。TASK-4-4 の commit 後に着手（`world.rs` の衝突回避）。
+
+---
+
 ## TASK-4-4 〜 TASK-4-9（スタブ・前段の結果を見て Architect が契約を書く）
 
-- **TASK-4-4 — 横方向スタック実装**: TASK-4-2 の APPROVED 範囲のみ
-  `sim-driver` を解凍して実装。受け入れは TASK-4-2 で事前登録した P1〜P5。
-  **P1 が崩れたら commit せず Architect へ返す**（Phase 2 ゲート再取得を
-  Sonnet の判断で始めない）。凍結領域の変更なので commit 前に 1 回の bounded
-  Opus audit。完了時 K-14 / K-1-A / K-13 / K-1-R をクローズ。
-- **TASK-4-5 — K-1-G グリッド全幅分散**: `sim-race` の `Grid` 生成の横方向制約を
-  `d_lat ≤ 2.117 m` から TASK-4-2 §2 で成立を示した幅へ置換（実物同様の
-  スタッガード 2 列を white 幅いっぱいに）。受け入れ: 24 台静止発進・1 周・
+- **TASK-4-4 — 横方向スタック実装**: 上の `## TASK-4-4` で起票済み（2026-09-24）。
+- **TASK-4-5 — K-1-G グリッド分散幅の拡大**: `sim-race` の `Grid` 生成の横方向制約を
+  `d_lat ≤ 2.117 m` から **基準線偏差 `|e0| ≤ 5.5 m`**（TASK-4-2 裁定 是正 1。
+  `t_ref(GRID_S) ≈ +4.6` なので white 幅いっぱいではない。全幅（`|e0|` 最大 ≈ 9.9 m）は
+  本設計のマージンで成立を示せていない）へ置換する（スタッガード 2 列）。受け入れ: 24 台静止発進・1 周・
   コリドー逸脱 0.000 m・spun 0（TASK-3-4 B 群と同じ形式）。PASS で Phase 3 の
   `d_lat` 恒久制約を廃止。
-- **TASK-4-6 — 空力ウェイク実装**: TASK-4-3 の APPROVED 範囲のみ `sim-vehicle` 解凍。
-  受け入れ: 中立値で全既存テストのビット一致・S-02・T-RACE-10・追突ゼロ・4.0 ms。
-  凍結領域・物理アーキテクチャの変更なので commit 前に 1 回の bounded Opus audit。
+- **TASK-4-6 — 空力ウェイク実装**: 上の `## TASK-4-6` で起票済み（2026-09-24・
+  TASK-4-3 裁定 APPROVED WITH NOTES）。TASK-4-4 の commit 後に着手。
 - **TASK-4-7 — 多車 Perception + 衝突回避（S-08）**: 現行 Perception は前走車 1 台の
   `PerceivedGap` のみ。近傍車リスト（前方・側方・`s`/`t`/相対速度/ヨー・遅延と
   ノイズは既存 Perception と同じ規律）と、前方の低速車・スピン車に対する

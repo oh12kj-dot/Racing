@@ -1,5 +1,13 @@
 # Phase 4 — 横方向スタック権限設計：オフセット経路（TASK-4-2）
 
+> **Architect ゲート裁定（Opus・2026-09-24）: APPROVED WITH NOTES。** 本文書の §1.1
+> （spawn 偏差の取り込み欠落）・§1.4（aim 点のクランプ）・§1.5（曲率合成・先読み）・
+> §2.2（`v_peak` の規則）・§2.3（「`A=5.5` は安全側」は誤り——全幅合流は不成立、
+> K-1-G 制約は `|e0| ≤ 5.5 m`）・§3（速度 guard）・§5（配線は `driver.rs`・
+> `Controller::update` シグネチャ無変更）・§7（P1/P4/P5）は `TODO.md`
+> 「TASK-4-2 Architect ゲート裁定」で拘束的に是正された。**実装は `TODO.md`
+> `## TASK-4-4` 契約に従うこと（本文書と食い違う箇所は契約が優先）。**
+
 > **本文書はコードを 1 行も含まない。設計のみ。** `crates/**/src/**` は無変更
 > （`git diff --stat` は本文書 + `crates/sim-core/tests/world_ai.rs`
 > の純加算診断 1 本のみ）。TASK-4-4 の実装契約はこの文書が Opus ゲートを
