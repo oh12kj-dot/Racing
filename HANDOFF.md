@@ -4249,3 +4249,36 @@ P2 の是正（`N_PREVIEW`）は「spawn 偏差からの復帰」方向のみ掃
 - Sonnet 5: TASK-4-6 実装・P4/G3 の発見と報告（本セッション）。
 - Opus 5: TASK-4-4 P2 是正（本セッション・完了）。P4/G3 は次の bounded review 待ち。
 - 次セッション: Opus 裁定を確認し改訂を実装。
+
+---
+
+## TASK-4-4 P4 原因訂正 — テストの窓選定不備（Opus レビュー中断のため単独継続・2026-09-24）
+
+**現在地**: TASK-4-4 P4/G3 の bounded review を Opus へ依頼したが、
+**使用量上限（6am Asia/Tokyo にリセット）でレビューが中断**した
+（`Corridor limits bound the car's centre point with no half-width
+margin...` という有望な手がかりを残して停止）。Sonnet が単独でこの手がかりを
+追い、**P4「完全スピン」の原因は当初報告した曲率符号の非対称性ではなく、
+テストのシナリオ設計そのものの不備**（`target` を spawn 直後から一定保持
+する設計で、窓自身だけでなく経路全体の corridor 幅を確認していなかった）
+と判明した。系統的な全経路スキャンで窓を選び直し（W_S: `s∈[2300,2450]`・
+W_C: `s∈[2000,2050]`・`activation_s` から指令）、スピン・逸脱は完全に
+解消（commit `f2d4308`）。`crates/**/src/**` は無変更——是正はテストのみ。
+
+残るのは追従精度しきい値に対する 3 件の僅かな超過（詳細は `TODO.md`
+「TASK-4-4 P4 不成立の報告」追記）。TASK-4-6 G3（24 台ロングランの恒久停止）
+は未着手のまま（Opus レビューが中断したときはまだ P4 の調査中だった）。
+
+**検証**: `cargo test --release`（workspace 全体）全緑・clippy 0・fmt clean。
+
+**次アクション（優先度順）**:
+1. Opus の使用量上限が解除され次第、P4 の残存 3 件の精度超過と TASK-4-6 G3
+   （24 台恒久停止）の bounded review を依頼する。
+2. それまでは Sonnet 単独で進められる作業（TASK-4-4 P6・TASK-4-6 の
+   G3 切り分け診断——ウェイク無効での再実行による確証）を進める。
+
+**Model / Agent Responsibilities**:
+- Sonnet 5: P4 原因の再診断・テスト是正（本セッション・Opus レビュー中断を
+  引き継いで単独継続）。
+- Opus 5: TASK-4-4 P2 是正（完了）。P4 残存 3 件・TASK-4-6 G3 は使用量上限で
+  中断・次回リトライ待ち。
