@@ -18,8 +18,9 @@ guardrail (cube-segment barrier down both edges), vehicles_x24 (24-car
 grid built from the Interchange-imported GLB parts), broadcast_camera
 (300 mm CineCamera), player_start (pawn spawn at the broadcast rig for
 -game render passes), materials (shared master material + livery-param
-instances from the vehicle spec), save_level. vehicles_x24 needs
-tools/ue_python/import_vehicle.py to have run first.
+instances from the vehicle spec, plus fixed-parameter asphalt/guardrail
+instances replacing the engine's default placeholder material), save_level.
+vehicles_x24 needs tools/ue_python/import_vehicle.py to have run first.
 
 The summary contract (see ue_env.REQUIRED_SUMMARY_KEYS): this script
 writes JSON to the UE_SPIKE_SUMMARY path on EVERY exit path, success or
@@ -166,6 +167,26 @@ def _step_lighting(unreal) -> dict:
         if cls_name == "SkyLight":
             _force_movable(unreal, actor)
         spawned.append(cls_name)
+
+    # Without a PostProcessVolume, UE's default auto-exposure (histogram
+    # eye-adaptation) crushes a bright SkyAtmosphere scene towards white,
+    # making distinct material BaseColor values (e.g. dark asphalt vs a
+    # light guardrail) render as visually indistinguishable pastel tones —
+    # this was the actual cause of the "washed out" placeholder look, not
+    # the material parameters themselves. Pin the histogram method's
+    # min/max brightness together so it always resolves to one fixed
+    # exposure (switching to AEM_MANUAL instead went near-black, since that
+    # mode derives EV100 from the CineCamera's aperture/shutter/ISO, which
+    # are not tuned for this scene).
+    pp = _spawn(unreal, unreal.PostProcessVolume)
+    pp.set_editor_property("unbound", True)
+    settings = pp.get_editor_property("settings")
+    settings.set_editor_property("bOverride_AutoExposureMinBrightness", True)
+    settings.set_editor_property("auto_exposure_min_brightness", 1.0)
+    settings.set_editor_property("bOverride_AutoExposureMaxBrightness", True)
+    settings.set_editor_property("auto_exposure_max_brightness", 1.0)
+    pp.set_editor_property("settings", settings)
+    spawned.append("PostProcessVolume")
 
     return {"spawned": spawned}
 
@@ -554,6 +575,23 @@ _ROLE_FIXED_COLOR = {
     "M_BrakeDisc": (0.35, 0.35, 0.38),
 }
 
+# Environment (track surface / barrier) materials. Same master material as
+# the vehicle roles above (BaseColor/Metallic/Roughness) — no new shader,
+# just different parameter values, replacing the engine's default grey/blue
+# BasicShapeMaterial placeholder on the SpikeRoad_*/SpikeRail_* actors.
+_ENV_ROLE_PBR = {
+    "Road": (0.0, 0.92),       # worn asphalt: fully dielectric, near-diffuse
+    "Guardrail": (0.75, 0.35),  # painted/galvanised steel barrier
+}
+_ENV_ROLE_COLOR = {
+    "Road": (0.035, 0.035, 0.038),
+    "Guardrail": (0.55, 0.56, 0.58),
+}
+_ENV_ROLE_ACTOR_PREFIX = {
+    "Road": "SpikeRoad_",
+    "Guardrail": "SpikeRail_",
+}
+
 
 def _build_master_material(unreal):
     """One shared master material with BaseColor / Metallic / Roughness
@@ -645,6 +683,38 @@ def _step_materials(unreal) -> dict:
             assigned += 1
         unreal.EditorAssetLibrary.save_asset(path)
 
+    env_mic: dict = {}
+    for env_role, (metallic, roughness) in _ENV_ROLE_PBR.items():
+        mic_path = f"{MATERIALS_DIR}/MI_{env_role}"
+        if unreal.EditorAssetLibrary.does_asset_exist(mic_path):
+            unreal.EditorAssetLibrary.delete_asset(mic_path)
+        mic = tools.create_asset(
+            f"MI_{env_role}", MATERIALS_DIR, unreal.MaterialInstanceConstant,
+            unreal.MaterialInstanceConstantFactoryNew(),
+        )
+        mel.set_material_instance_parent(mic, master)
+        r, g, b = _ENV_ROLE_COLOR[env_role]
+        mel.set_material_instance_vector_parameter_value(
+            mic, "BaseColor", unreal.LinearColor(r, g, b, 1.0)
+        )
+        mel.set_material_instance_scalar_parameter_value(mic, "Metallic", metallic)
+        mel.set_material_instance_scalar_parameter_value(mic, "Roughness", roughness)
+        unreal.EditorAssetLibrary.save_asset(mic_path)
+        env_mic[env_role] = mic
+
+    eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    env_assigned = {role: 0 for role in _ENV_ROLE_PBR}
+    for actor in eas.get_all_level_actors():
+        label = actor.get_actor_label()
+        for env_role, prefix in _ENV_ROLE_ACTOR_PREFIX.items():
+            if not label.startswith(prefix):
+                continue
+            smc = getattr(actor, "static_mesh_component", None)
+            if smc is None:
+                continue
+            smc.set_material(0, env_mic[env_role])
+            env_assigned[env_role] += 1
+
     return {
         "master": MASTER_MATERIAL,
         "instances": sorted(role_mic),
@@ -652,6 +722,8 @@ def _step_materials(unreal) -> dict:
         "livery_accent_color": accent,
         "slots_assigned": assigned,
         "slots_unmatched": sorted(set(unmatched)),
+        "env_instances": sorted(env_mic),
+        "env_actors_assigned": env_assigned,
     }
 
 

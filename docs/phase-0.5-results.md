@@ -6,10 +6,12 @@ M3/M4/M6/M7/M8/M9 合格（M8 は ADR-0007 §4 代替経路・暫定含む）。
 M3/M4 は 2026-09-23 に SM6 + RT/Nanite/Lumen 実 engage での再計測が完了し確定した
 （詳細は §3）。M8 は同日、VS2022 C++ ツールチェーン未検出のため ADR-0007 §4
 （Python/ctypes 焼き込み）で合格・§3 の C++ ランタイムモジュールは Phase 8 送り
-（詳細は §3「M8 代替経路の実測」）。M1/M2/M5 は残りプロダクションマテリアル +
-本番動画待ち。
+（詳細は §3「M8 代替経路の実測」）。路面/ガードレールのプロダクションマテリアルは
+実装・割当確認済みだが、シーン全体の露出/光量が過大でレンダーが白っぽく潰れる
+問題が未解決（詳細は §3「路面/ガードレール マテリアル + 露出」）。M1/M2/M5 は
+この光量チューニング完了 + 本番動画取得待ち。
 Task: TASK-05-1（仕様は [`docs/phase-0.5-tasks.md`](phase-0.5-tasks.md)）
-Last updated: 2026-09-23（Sonnet 5・未 commit。M8 代替経路で合格）
+Last updated: 2026-09-23（Sonnet 5・未 commit。路面/ガードレールマテリアル + 露出固定を追加、光量チューニングは未完了）
 
 ### 2026-09-23 の再計測メモ（`profile_gpu.py` の一時的な早期クラッシュについて）
 
@@ -52,12 +54,44 @@ GPU メモリ空き十分・他プロセス残留無し・Windows イベント�
 | `tools/ue_python/README.md` | 起動方法・制約・ファイル表 |
 | `.gitignore` | `ue/` 生成物を除外（+12 行・TASK-05-1 分） |
 
-**次の実装ステップ**: ① M3/M4/M8 は確定済み（§3）。→ ② **プロダクションマテリアル**を
-`materials` step に実装（現状はグレー/青の仮）→ M1/M2 の実写並置判定が可能に →
-③ `bake_sim_ffi.py` のカメラ再照準の詰め（路面が写る位置へ）+ 本番動画（M5）を
-プロダクションマテリアル投入後にまとめて取得 → ④ 路面の縁石 / ランオフ / バンク・
-LOD チェーンは中核 Phase 後の磨き込み → ⑤ §3 の C++ ランタイムモジュール
-（ADR-0007 §3）は Phase 8 で VS2022 導入判断とあわせて着手。
+**次の実装ステップ**: ① M3/M4/M8 は確定済み（§3）。→ ② **プロダクションマテリアル**
+（路面/ガードレール）は実装・確認済み（下記節）だが**露出/光量の過大問題が未解決**、
+これが M1/M2 の実写並置判定の残ブロッカー → ③ 露出/光量チューニング後に
+`bake_sim_ffi.py` のカメラ再照準の詰め（路面が写る位置へ）+ 本番動画（M5）を取得 →
+④ 路面の縁石 / ランオフ / バンク・LOD チェーンは中核 Phase 後の磨き込み →
+⑤ §3 の C++ ランタイムモジュール（ADR-0007 §3）は Phase 8 で VS2022 導入判断と
+あわせて着手。
+
+### 路面/ガードレール マテリアル + 露出（2026-09-23・続報）
+
+**実装**（`tools/ue_python/build_scene.py`）:
+- `materials` step を拡張。`M_VehicleMaster`（既存の共有マスターマテリアル、
+  BaseColor/Metallic/Roughness パラメータ）を再利用し、`MI_Road`（BaseColor
+  (0.035, 0.035, 0.038)・Metallic 0・Roughness 0.92 = 経年アスファルト想定）と
+  `MI_Guardrail`（BaseColor (0.55, 0.56, 0.58)・Metallic 0.75・Roughness 0.35 =
+  塗装/亜鉛メッキ鋼想定）を新規作成し、`SpikeRoad_*`/`SpikeRail_*` の各
+  StaticMeshActor に `static_mesh_component.set_material(0, ...)` で割当てた。
+  エンジン既定のグレー/青プレースホルダ（`BasicShapeMaterial`）を置換。
+  headless 実行で `env_actors_assigned = {"Road": 75, "Guardrail": 150}` を
+  確認（新規追加分すべてに割当済み）。
+- `lighting` step に `PostProcessVolume`（`unbound=True`）を追加し、
+  `AutoExposureMinBrightness`/`MaxBrightness` を 1.0 に固定（ヒストグラム式
+  自動露出の時間変化を止める）。
+
+**未解決の問題**: `-game` HighResShot で確認したところ、路面（BaseColor 0.035）
+とガードレール（BaseColor 0.55、約 16 倍明るい）がレンダーではほぼ同じ明るさの
+白っぽい色に潰れ、視覚的に区別できない。マテリアル割当自体はサマリ JSON で
+実測済みなので、原因は**露出ではなくシーン全体の光量が過大**である可能性が高い:
+`AutoExposureMethod` を `AEM_MANUAL`（カメラの絞り/シャッター/ISO 由来の固定露出）
+に切り替えたところレンダーがほぼ真っ黒になった——これは「デフォルトのカメラ設定に
+対して正しい露出はこのシーンでは大幅に暗い側」＝シーン輝度が物理的に見て過大で
+あることを示唆する。一方 `AutoExposureMinBrightness=MaxBrightness=1.0` に固定
+しても見た目は変化しなかった（=自動露出は元々ほぼ 1.0 相当で動作していた）ため、
+露出のクランプそのものは無関係と判断した。次の一手は **太陽（`DirectionalLight`）
+の lux 値・`SkyLight`/`SkyAtmosphere` の強度を明示的に妥当な値へ調整すること**
+（`_step_lighting` は現状すべてデフォルト値のまま spawn しているだけで、
+明るさを一切指定していない）。この光量チューニングは複数回の headless レンダー
+往復を要する反復作業であり、本セッションでは着手のみで完了しなかった。
 
 **既知の仕上げ事項**（レンダー 1 枚で判明・機能はする）: 車体色が仮マテリアルで薄い /
 車が路面から僅かに浮く・ガードレールと軽く干渉 / 路面幅が車列に対しやや狭い。
@@ -294,8 +328,8 @@ world 不要のため `-nullrhi` ヘッドレスで走る。
 
 | ID | 内容 | 合格基準 | 実測 | 判定 |
 |----|------|---------|------|------|
-| M1 | 画質（実写中継との並置） | 遜色ないか（人間判定） | **1 枚レンダー取得**（`build/ue/shots/spike_broadcast.png`・`-game` HighResShot・Lumen/RT/Nanite/VSM 有効）。ただし現状はプレースホルダのグレー/青マテリアルなので実写中継との並置判定は**プロダクションマテリアル投入後**。手続きは疎通 | 🔶 |
-| M2 | 車体反射の安定性 | 走行中ちらつかない | `r.ReflectionMethod=1`（Lumen 反射）+ `r.Lumen.HardwareRayTracing` が `-game` で有効（§2）。ちらつき判定は動画 + プロダクションマテリアル待ち | — |
+| M1 | 画質（実写中継との並置） | 遜色ないか（人間判定） | 路面/ガードレールへプロダクションマテリアル投入済み（下記「路面/ガードレール マテリアル」）。ただし **露出/光量が過大で全体が白っぽく潰れる**問題が未解決（同節）。実写並置判定は**この露出問題の解決後** | 🔶 |
+| M2 | 車体反射の安定性 | 走行中ちらつかない | `r.ReflectionMethod=1`（Lumen 反射）+ `r.Lumen.HardwareRayTracing` が `-game` で有効（§2）。ちらつき判定は動画待ち。露出を `PostProcessVolume` で固定（下記）したことで少なくとも自動露出の時間変化によるちらつきは経路上排除済み | — |
 | M3 | GPU frame time | ≤ 14.0 ms @1080p | **合格（確定・2026-09-23）**: `profile_gpu.py --frames 3000 --settle-s 300` の `-game` レンダーパス（`GlobalDefaultGameMode` + `player_start` + SM6 + `DefaultEngine.ini` 行末コメント修正済み）で CsvProfiler が **776 frame** 出力。`GPUTime` median **4.4255 ms** / p95 **5.2988 ms** / max 33.79 ms（起動直後の外れ値含む）。`rhifeaturelevel="SM6"`・`LogRendererCore: Ray tracing is enabled (dynamic)`・`r.Nanite.ProjectEnabled:1` をログで確認済み。CSV に `GPU/NaniteVisBuffer` / `GPU/NaniteBasePass` / `GPU/NaniteReadback` / `GPU/LumenSceneUpdate` / `GPU/LumenReflections` / `GPU/RayTracingScene` の各列が実測値付きで存在（RT/Nanite/Lumen が実際に engage している一次証拠）。14.0 ms 予算に対し余裕 ×2.6（p95 基準） | ✅ 合格 |
 | M4 | VRAM | ≤ 7.0 GB（`nvidia-smi`） | **合格（確定・2026-09-23）**: 同 run の CSV 内蔵メモリ列（`GPUMem/LocalUsedMB`）で steady median **3176.77 MB** / steady_peak **4.558 GB**（baseline 1.42 GB・total 8.0 GB のうち）。7.0 GB budget に対し余裕あり（steady_peak 基準で 2.44 GB の余裕）。RT/Nanite/Lumen 実 engage 下での計測（M3 と同一 run） | ✅ 合格 |
 | M5 | モーション品質 | ghosting / ホイール artifact なし | `r.DefaultFeature.MotionBlur=True` / `r.MotionBlurQuality=4` が `-game` で有効（§2）。ghosting 判定は動く車の動画待ち（M8 後） | — |

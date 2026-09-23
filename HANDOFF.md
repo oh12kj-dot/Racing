@@ -3723,4 +3723,55 @@ Python から `sim-ffi` の実 C ABI を `ctypes` で呼び、24 台ぶん（576
 - 人間: 承認不要（ポリシー変更済み）。TASK-3-11 の UE5 続行/Fallback 最終判断のみ
   引き続き人間の専権。
 
+---
+
+## 路面/ガードレール マテリアル実装 + 露出問題を発見（未解決）（2026-09-23・続報2）
+
+**現在地**: 上記次アクション 1（M1/M2/M5 用プロダクションマテリアル）に着手。
+`tools/ue_python/build_scene.py` の `materials` step を拡張し、既存の共有
+マスターマテリアル（`M_VehicleMaster`）を再利用して `MI_Road`（アスファルト想定）/
+`MI_Guardrail`（塗装鋼想定）を新規作成、`SpikeRoad_*`/`SpikeRail_*` 全アクタへ
+割当てた（headless 実測: `Road: 75` / `Guardrail: 150`、エラーなし）。
+`lighting` step には `PostProcessVolume`（`unbound`）を追加し自動露出の
+min/max brightness を 1.0 に固定（時間変化によるちらつきの経路を断つ）。
+
+**発見した未解決の問題**: `-game` HighResShot で確認したところ、路面
+（BaseColor 0.035、ほぼ黒）とガードレール（BaseColor 0.55、約 16 倍明るい）が
+レンダー上でほぼ同じ白っぽい明るさに潰れ、肉眼で区別できない。マテリアル割当
+そのものは JSON で実測済みなので原因はここではない。切り分けとして
+`AutoExposureMethod` を `AEM_MANUAL`（カメラ絞り/シャッター/ISO 由来の固定露出）
+に切り替えたところレンダーがほぼ真っ黒になった——デフォルトのカメラ設定に対する
+物理的に正しい露出はこのシーンでは大幅に暗い側にある、つまり**シーン光量が過大**
+という仮説を支持する結果。一方で自動露出を min=max=1.0 に固定しても見た目は
+無変化だったため、露出のクランプ自体は無関係と判断した。**次の一手**は
+`_step_lighting` が spawn している `DirectionalLight`/`SkyLight`/`SkyAtmosphere`
+の強度をすべて既定値のまま使っている点——明示的に妥当な lux 値へ調整すること。
+複数回の headless レンダー往復を要する反復チューニングであり、本セッションでは
+着手のみで完了しなかった。詳細は `docs/phase-0.5-results.md`「路面/ガードレール
+マテリアル + 露出」節参照。
+
+**検証**: `cargo test/clippy/fmt` は対象外（`crates/**` 無変更）。
+`tools/ue_python/build_scene.py` を headless（`-nullrhi`）で 3 回実行し全ステップ
+`ok:true`（うち 1 回は露出を `AEM_MANUAL` にした版で意図的に確認・その後
+min/max brightness 方式へ差し戻し）。`-game` HighResShot によるスクリーンショット
+3 枚で目視確認（`ue/Saved/Screenshots/WindowsEditor/spike_materials.png`、
+`.gitignore` 済みのため commit 対象外）。
+
+**commit 対象**: `tools/ue_python/build_scene.py` + `docs/phase-0.5-results.md` +
+本ファイル。
+
+**次アクション（優先度順）**:
+1. `_step_lighting` の `DirectionalLight`/`SkyLight`/`SkyAtmosphere` 強度を
+   明示的に妥当な値へチューニング（露出クランプでは解決しなかったことを踏まえ、
+   光源側のパラメータを疑う）。複数回の headless レンダー往復が必要。
+2. 光量問題が解決したら M1/M2 の実写並置判定・M5 の本番動画キャプチャへ進む。
+3. `bake_sim_ffi.py` のカメラ再照準を詰めて路面が写るフレーミングにする
+   （M8 合否には不要・見た目の磨き込み）。
+4. 全て揃ったら `docs/phase-0.5-results.md` を M1〜M9 全項目で確定し、
+   TASK-3-11（UE5 続行/Unity 6 Fallback の人間判断ゲート）へ提出する。
+
+**Model / Agent Responsibilities**:
+- Sonnet 5: 路面/ガードレールマテリアル実装・露出問題の発見と切り分け（本セッション）。
+- 次セッション: 光量チューニング（Sonnet 5 で継続可、人間承認不要）。
+
 このセッションはここで一旦停止（ユーザーが別セッションへ切り替え予定）。
