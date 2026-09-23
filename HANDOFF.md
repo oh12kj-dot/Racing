@@ -3918,3 +3918,51 @@ centerline 上で弧長 `s ≈ -40.35 m`（全長 4128.19 m の `4087.84 m` 地�
 - Sonnet 5: 真因の再調査・訂正・診断フィールド追加（本セッション）。
 - 次セッション: `_load_spike_centerline()` の負方向拡張（Sonnet 5 で継続可、
   人間承認不要）。
+
+---
+
+## `_load_spike_centerline()` を負方向へ拡張 — `bake_sim_ffi.py` の路面欠落を解消（2026-09-23・続報6）
+
+**現在地**: 前セクションの次アクション 3（`_load_spike_centerline()` を `s` の
+負方向へ拡張）を実施し、`bake_sim_ffi.py` のベイク画面に路面/ガードレールが
+写らない問題を解消した。
+
+**実装**（`tools/ue_python/build_scene.py`）: `_load_spike_centerline()` に
+`pre_line_m: float = 0.0` パラメータを追加（既定 0.0 で既存の呼び出し元
+——`vehicles_x24`/`broadcast_camera`/`player_start`——は完全に無変更・無影響）。
+内部は `bisect` を使った `_sample_at(s_wrapped)` ヘルパへ書き換え、
+`s % total`（周回コースの全長でラップ）により任意の弧長（負値・全長超も含む）
+を安全にサンプルできるようにした。新定数
+`SPIKE_ROAD_PRE_LINE_M = 130.0`（sim-race の 12 行グリッドが
+`ROW_SPACING_FACTOR(2.0) * car_length(~4.7m) ≈ 9.4 m` 間隔で最大約 113 m
+手前まで届く計算に余裕を持たせた値）を `_step_road_geometry`/
+`_step_guardrail` だけに渡し、路面/ガードレール生成の範囲を
+`s ∈ [-130, 600]` に拡張した。
+
+**実測**: `build_scene.py` 再実行で `road_geometry` が 75→**91 segments**・
+`guardrail` が 150→**182 segments** に増加、`materials` step が全数
+（`Road: 91` / `Guardrail: 182`）に割当済み。`bake_sim_ffi.py` を再実行し
+`-game` HighResShot で確認（`spike_ffi_baked_roadfix.png`）——**実 sim-ffi
+ポーズへ移動した車列の下に、正しいマテリアルの路面とガードレール（白線含む）が
+初めて写った**（前回までは空だけの画像だった）。`build_scene.py` 単体の
+プレースホルダ画面（`spike_camera_roadfix_final.png`）にも回帰なし
+（カメラ幾何・回転値は前セクションと同一であることを確認済み）。
+
+**commit 対象**: `tools/ue_python/build_scene.py`（上記変更）+
+`docs/phase-0.5-results.md`（解決記録）+ 本ファイル + `TODO.md`。
+
+**検証**: `crates/**/src/**` 無変更（Rust 側の差分ゼロ、`cargo test`/`clippy`/
+`fmt` 対象外）。UE 側は headless run 5 回（build_scene ×2・`-game`
+HighResShot ×2・bake_sim_ffi）すべて exit code 0・`ok: true` を実機で確認。
+
+**次アクション（優先度順）**:
+1. M1/M2 の実写並置判定（人間判定・未実施）。
+2. M5 の本番動画キャプチャ（路面欠落が解消したベイク済みシーンで取得可能に
+   なった）。
+3. 全て揃ったら `docs/phase-0.5-results.md` を M1〜M9 全項目で確定し、
+   TASK-3-11（UE5 続行/Unity 6 Fallback の人間判断ゲート）へ提出する。
+
+**Model / Agent Responsibilities**:
+- Sonnet 5: `_load_spike_centerline()` の負方向拡張・実測確認（本セッション）。
+- 次セッション: M1/M2 実写並置判定（人間）・M5 本番動画キャプチャ
+  （Sonnet 5 で継続可、人間承認不要。M1/M2 の最終判定そのものは人間が行う）。

@@ -11,11 +11,15 @@ M3/M4 は 2026-09-23 に SM6 + RT/Nanite/Lumen 実 engage での再計測が完�
 コントラストは大きく改善し、続いて真因の**放送カメラのグレージング角**
 （路面をほぼ真横から見ていたため Fresnel 反射で空をほぼ鏡面反射していた）を
 カメラの高さ/距離の再設計で解消した（詳細は §3「路面/ガードレール マテリアル +
-露出」「放送カメラのグレージング角修正」）。M1/M2 は実写並置判定・M5 は本番動画
-取得が次アクション。
+露出」「放送カメラのグレージング角修正」）。続いて `bake_sim_ffi.py` の
+ベイク済みフレームに路面が写らない別件を調査し、真因は実 `sim-race` グリッドが
+スタートライン手前（`s≈-40m`）に位置し、路面モデルが `s∈[0,600]` しか
+カバーしていなかったことと判明・**`_load_spike_centerline()` を `s` の負方向へ
+拡張して解消済み**（詳細は §3「M8 代替経路の実測」内の続報5/6）。
+M1/M2 は実写並置判定・M5 は本番動画取得が次アクション。
 Task: TASK-05-1（仕様は [`docs/phase-0.5-tasks.md`](phase-0.5-tasks.md)）
-Last updated: 2026-09-23（Sonnet 5・未 commit。放送カメラの高さ/距離を再設計し
-グレージング角によるカメラの路面白飛びを解消）
+Last updated: 2026-09-23（Sonnet 5・未 commit。`bake_sim_ffi.py` ベイク画面の
+路面欠落を `_load_spike_centerline()` の負方向拡張で解消）
 
 ### 2026-09-23 の再計測メモ（`profile_gpu.py` の一時的な早期クラッシュについて）
 
@@ -430,29 +434,35 @@ body_poses/destroy`）を **UE エディタの組み込み Python から** `ctyp
 - いずれも `cargo build --release -p sim-ffi` 済みの `target/release/sim_ffi.dll`
   を使用。ログは全 run で exit code 0・サマリ `ok: true`。
 
-**既知の残課題（Phase 8 送り・2026-09-23 真因特定・続報5）**: 再照準後のフレームには
-路面/ガードレールが写っていない（車のみ）。**前回セッションでの仮説（望遠レンズの
-狭い画角とカメラ姿勢が原因）は誤りだった。** `bake_sim_ffi.py` に一時的な診断出力
-（`camera_diagnostics_m_cm`: `cluster_centroid_m` / `cam_loc_cm` / `aim_loc_cm` /
-`new_rotation_pyr_deg`）を追加して実測したところ、**実 `sim-race` グリッドの重心が
-sim world 座標 `(x=40.24, z=-210.73)` にあり、これは `assets/tracks/aoyama_ring.
-track.json` の centerline 上で弧長 `s ≈ -40.35 m`（= 全長 4128.19 m の
-`4087.84 m` 地点・スタート/フィニッシュラインの手前 40 m）に対応する**ことが判明した
-（最近傍サンプルとの距離 6.09 m・`pts[0]`（`s=0`）との距離 56.0 m——弧長としては
-`s=0` から遠いが、周回コースが閉じているため直線区間上ではユークリッド距離は近い）。
-`build_scene.py` の `_load_spike_centerline()` は **`s ∈ [0, 600]` のみ**を
-サンプルして路面/ガードレールを生成しており、`s < 0`（スタートラインの手前・実際の
-グリッドが位置する区間）の路面はそもそも生成されていない。つまり**カメラの高さ/
-距離/画角をどう調整しても解決しない**——ベイクされた車の真下に路面アクタが
-存在しないことが原因。**次の一手**は `_load_spike_centerline()`
-（および `_step_road_geometry`/`_step_guardrail`）を `s` の負方向（スタートライン
-手前）にも拡張することだが、`vehicles_x24`/`broadcast_camera`/`player_start` の
-既存の `arc_m` 定数（`GRID_START_M`・`CAMERA_LOOK_AT_ARC_M` 等）は現行の
-「サンプル配列の先頭 = `s=0`」という前提に依存しているため、単純な拡張は
-それらの意味をずらしてしまう（要: 拡張分だけ既存定数をオフセットする、または
-路面/ガードレール生成だけ別のサンプル範囲を使う設計）。M8 の合否（sim-ffi の
-実データが実アクタを駆動する）には影響しないため、この路面拡張は次アクション
-（優先度は M1/M2/M5 より低い・Phase 8 相当の磨き込み）としてまとめて扱う。
+**解決済み（2026-09-23・続報6）**: 真因（`_load_spike_centerline()` が
+`s ∈ [0, 600]` のみをサンプルしており、実 `sim-race` グリッドの重心
+`s ≈ -40.35 m`（スタートライン手前）が路面モデルの範囲外だったこと。続報5参照）
+を修正した。`_load_spike_centerline()` に `pre_line_m` パラメータを追加し
+（既定 0.0・既存呼び出し元は無変更で安全）、`_step_road_geometry`/
+`_step_guardrail` だけが新定数 `SPIKE_ROAD_PRE_LINE_M = 130.0`
+（12 行 × `ROW_SPACING_FACTOR(2.0) * car_length(~4.7m) ≈ 9.4 m` = 最大約 113 m
+手前まで届く実グリッドの深さに対する余裕を含む）を渡してこの範囲を
+`s ∈ [-130, 600]` へ拡張する。周回コースの弧長を `total` として
+`s % total` でラップする新ヘルパ `_sample_at()`（`bisect` で区間検索）を追加。
+`vehicles_x24`/`broadcast_camera`/`player_start` は `pre_line_m` 省略（既定 0.0）
+のままなので **既存の `arc_m` 定数の意味は一切変わらない**
+（`_broadcast_camera_pose` の実測値・回転が変更前と同一であることを再実行で確認済み）。
+
+**実測**: `build_scene.py` 再実行で `road_geometry` が **91 segments**
+（旧 75）・`guardrail` が **182 segments**（旧 150）に増加、`materials` step の
+`env_actors_assigned` が `{"Road": 91, "Guardrail": 182}` で全数割当済み。
+`bake_sim_ffi.py` を再実行して `-game` HighResShot で確認
+（`spike_ffi_baked_roadfix.png`）——**実 sim-ffi ポーズへ移動した車列の下に、
+正しいマテリアルの路面とガードレール（白線含む）が初めて写った**（前回まで
+空だけの画像だった）。`build_scene.py` 単体のプレースホルダ画面
+（`spike_camera_roadfix_final.png`）にも回帰なし。
+
+**commit 対象**: `tools/ue_python/build_scene.py`（`_load_spike_centerline`
+の `pre_line_m` パラメータ + `SPIKE_ROAD_PRE_LINE_M` 定数 + 2 箇所の呼び出し
+更新）+ 本節 + `HANDOFF.md`/`TODO.md`。M8 の合否には無関係だった
+（sim-ffi の実データ駆動そのものは既に合格済み）が、**M5 の本番動画に
+実際に路面が写るようになった**ため、M1/M2/M5 の実写判定材料としての価値が
+上がった。
 
 ### M7 で人間の GUI 作業が発生した場合の記録（Fallback 判定の根拠）
 

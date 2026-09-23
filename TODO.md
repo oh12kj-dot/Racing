@@ -19366,3 +19366,22 @@ TASK-3-11 提出。
 
 `tools/ue_python/bake_sim_ffi.py` に診断フィールド（実測用・挙動変更なし）を
 追加した。
+
+---
+
+## `_load_spike_centerline()` 負方向拡張 完了報告（Sonnet・2026-09-23・続報6）
+
+前セッションで特定した真因（実 `sim-race` グリッドがスタートライン手前
+`s≈-40m` に位置し、路面モデルが `s∈[0,600]` しかカバーしていなかったこと）を
+修正。詳細・実測は `HANDOFF.md`「`_load_spike_centerline()` を負方向へ拡張 —
+`bake_sim_ffi.py` の路面欠落を解消」および `docs/phase-0.5-results.md` の
+該当節参照。
+
+**要旨**: `tools/ue_python/build_scene.py::_load_spike_centerline()` に
+`pre_line_m`（既定 0.0、既存呼び出し元は無影響）を追加し、`_step_road_geometry`/
+`_step_guardrail` だけに新定数 `SPIKE_ROAD_PRE_LINE_M=130.0` を渡して
+`s∈[-130,600]` へ拡張。`bake_sim_ffi.py` のベイク画面に路面/ガードレールが
+初めて写ることを実測確認（`spike_ffi_baked_roadfix.png`）。
+
+**次アクション**: M1/M2 の実写並置人間判定 → M5 本番動画キャプチャ →
+`docs/phase-0.5-results.md` 確定 → TASK-3-11 提出。

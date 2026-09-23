@@ -29,6 +29,7 @@ go in details.steps[] so a partial success is still legible.
 """
 from __future__ import annotations
 
+import bisect
 import json
 import math
 import os
@@ -48,6 +49,17 @@ TRACK_JSON = os.path.join(REPO_ROOT, "assets", "tracks", "aoyama_ring.track.json
 SPIKE_ROAD_LENGTH_M = 600.0
 ROAD_SAMPLE_STEP_M = 8.0
 M_TO_CM = 100.0
+
+# The real sim-race starting grid sits BEHIND the start/finish line (a
+# GridSpec with 12 rows at ROW_SPACING_FACTOR=2.0 * car_length ~= 9.4 m
+# reaches back to roughly s = GRID_START_M - 12*9.4 =~ -93 m; measured
+# 24-car cluster centroid at seed=1 was s ~= -40.4 m -- see HANDOFF.md's
+# "bake_sim_ffi.py 路面欠落" entry, 2026-09-23). The road/guardrail
+# surface must cover that range too, or a sim-ffi-baked scene places
+# cars off the modelled pavement. Only _step_road_geometry/_step_guardrail
+# use this; vehicle-grid/camera/player-start arc_m constants are unaffected
+# (see _load_spike_centerline's pre_line_m docstring).
+SPIKE_ROAD_PRE_LINE_M = 130.0
 
 
 def _summary_path() -> str:
@@ -201,41 +213,62 @@ def _step_lighting(unreal) -> dict:
     return {"spawned": spawned}
 
 
-def _load_spike_centerline() -> list[dict]:
+def _load_spike_centerline(pre_line_m: float = 0.0) -> list[dict]:
     """Return the straight + first-corner slice of the Aoyama Ring
     centreline, resampled at ROAD_SAMPLE_STEP_M.
 
     Each element: {"x","z" (metres, sim-math world), "wl","wr" (half
     widths to the left / right edge, metres)}. sim-math y is the up axis
     and is 0 along this stretch, so it is dropped here.
+
+    ``pre_line_m`` extends the sampled range backward (negative arc
+    length, wrapping around the closed lap via modulo) before the
+    nominal s=0 start/finish line, in addition to the forward
+    SPIKE_ROAD_LENGTH_M span. Only the road/guardrail surface generators
+    pass a nonzero value here -- the real sim-race grid sits ~40 m
+    *behind* the line (see HANDOFF.md's "bake_sim_ffi.py 路面欠落" entry,
+    2026-09-23), outside the plain s in [0, 600] slice. Every other
+    caller (vehicle grid, broadcast camera, player start) keeps the
+    default 0.0 so ``samples[0]`` still means ``s=0`` for their
+    ``arc_m``-indexed lookups via ``_slice_pose_at``.
     """
     with open(TRACK_JSON, "r", encoding="utf-8") as fh:
         track = json.load(fh)["track"]
     cl = track["centerline"]
     sections = track["sections"]
 
-    # Cumulative arc length along the raw control points.
+    # Cumulative arc length along the raw control points (closed lap).
     pts = [(p["x"], p["z"]) for p in cl]
     cum = [0.0]
     for i in range(1, len(pts)):
         cum.append(cum[-1] + math.dist(pts[i - 1], pts[i]))
+    total = cum[-1]
+    if pre_line_m + SPIKE_ROAD_LENGTH_M >= total:
+        raise ValueError(
+            f"pre_line_m ({pre_line_m}) + SPIKE_ROAD_LENGTH_M "
+            f"({SPIKE_ROAD_LENGTH_M}) must stay under the full lap length "
+            f"({total:.1f} m) to avoid the slice overlapping itself"
+        )
 
     def _lerp(a, b, f):
         return a + (b - a) * f
 
-    out: list[dict] = []
-    s = 0.0
-    j = 0
-    while s <= SPIKE_ROAD_LENGTH_M and s <= cum[-1]:
-        while j < len(cum) - 2 and cum[j + 1] < s:
-            j += 1
+    def _sample_at(s_wrapped: float) -> dict:
+        s_wrapped = s_wrapped % total
+        j = bisect.bisect_right(cum, s_wrapped) - 1
+        j = max(0, min(j, len(cum) - 2))
         span = cum[j + 1] - cum[j]
-        f = 0.0 if span <= 1e-9 else (s - cum[j]) / span
+        f = 0.0 if span <= 1e-9 else (s_wrapped - cum[j]) / span
         x = _lerp(pts[j][0], pts[j + 1][0], f)
         z = _lerp(pts[j][1], pts[j + 1][1], f)
         wl = _lerp(sections[j]["width_left"], sections[j + 1]["width_left"], f)
         wr = _lerp(sections[j]["width_right"], sections[j + 1]["width_right"], f)
-        out.append({"x": x, "z": z, "wl": wl, "wr": wr})
+        return {"x": x, "z": z, "wl": wl, "wr": wr}
+
+    out: list[dict] = []
+    s = -pre_line_m
+    while s <= SPIKE_ROAD_LENGTH_M:
+        out.append(_sample_at(s))
         s += ROAD_SAMPLE_STEP_M
     return out
 
@@ -266,9 +299,11 @@ def _step_road_geometry(unreal) -> dict:
     StaticMeshActors — one per centreline segment, each positioned at the
     segment midpoint, yawed to the segment tangent, and scaled to
     (segment length x local road width). No plugin, no editor GUI.
-    Kerbs / runoff / banking are later increments.
+    Kerbs / runoff / banking are later increments. Extends back to
+    ``s = -SPIKE_ROAD_PRE_LINE_M`` so the real sim-race grid (which
+    starts behind the line) still sits on modelled pavement.
     """
-    samples = _load_spike_centerline()
+    samples = _load_spike_centerline(pre_line_m=SPIKE_ROAD_PRE_LINE_M)
     if len(samples) < 2:
         raise RuntimeError(f"centreline slice too short: {len(samples)} samples")
 
@@ -307,6 +342,7 @@ def _step_road_geometry(unreal) -> dict:
         "segments": segments,
         "samples": len(samples),
         "length_m": SPIKE_ROAD_LENGTH_M,
+        "pre_line_m": SPIKE_ROAD_PRE_LINE_M,
         "sample_step_m": ROAD_SAMPLE_STEP_M,
         "source": os.path.relpath(TRACK_JSON, REPO_ROOT).replace("\\", "/"),
     }
@@ -322,9 +358,10 @@ GUARDRAIL_EDGE_MARGIN_M = 0.6  # gap from the white line out to the barrier
 def _step_guardrail(unreal) -> dict:
     """A barrier down both edges of the spike road, from the same
     centreline slice: thin upright ``/Engine/BasicShapes/Cube`` segments
-    offset one margin outside the local road width.
+    offset one margin outside the local road width. Extended back by
+    ``SPIKE_ROAD_PRE_LINE_M`` to match ``_step_road_geometry``.
     """
-    samples = _load_spike_centerline()
+    samples = _load_spike_centerline(pre_line_m=SPIKE_ROAD_PRE_LINE_M)
     if len(samples) < 2:
         raise RuntimeError(f"centreline slice too short: {len(samples)} samples")
 
