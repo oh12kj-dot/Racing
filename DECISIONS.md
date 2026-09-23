@@ -501,3 +501,125 @@ TASK-05-2 以降のツールは次の規約に従うこと。
 ADR-0006 は `bpy` API の安定性を理由に LTS を要求していた。
 導入されている **5.2.1 は LTS リリースである**（`bpy.app.version_string` が自己申告）。
 したがって ADR-0006 の LTS 要件は**満たされている**。
+
+---
+
+## ADR-0007: `sim-ffi`（M8・Rust↔UE5 接続）の API 形と実装方式（Opus 5・2026-09-23）
+
+- **Date**: 2026-09-23
+- **Status**: **ACCEPTED**（設計決定。実装は未着手・Sonnet へ委譲）
+
+### 背景
+
+ADR-0005 は `sim-ffi` を「Phase 1B の時点で最小構成を実装」と決めていたが、実際には
+先送りされ、`crates/sim-ffi` は本日時点で**存在しない**。TASK-3-11（Phase 3 Exit・
+人間判断ゲート）は Phase 0.5 の M1〜M9 実測の確定を前提とするが、M8（`sim-ffi` 経由の
+Transform 反映）が未着手のまま残っていたため、Architect（Opus 5）に実装方式の判断を
+仰いだ。
+
+### Decision
+
+**1. API 形**: オペークハンドル + `#[repr(C)]` POD 構造体、呼び出し側が確保した出力
+バッファへ書き込む方式。`sim-wasm` の平坦 `Vec<f64>`（JS の TypedArray には最適）は
+C++ には不向き（手動オフセット演算がバグの温床）なため踏襲しない。
+
+```c
+typedef struct SimWorld SimWorld;
+typedef struct { double position[3]; double orientation[4]; } SimPose;  // quat xyzw
+typedef struct { uint32_t car_index; uint32_t laps; double s, t, speed_mps, rpm; int32_t gear; } SimCarTelemetry;
+
+int32_t  sim_world_create(const char* track_json, const char* vehicle_spec_json,
+                           uint32_t car_count, uint64_t seed, SimWorld** out);
+int32_t  sim_world_step(SimWorld*, uint32_t sim_steps);
+uint32_t sim_world_vehicle_count(const SimWorld*);
+int32_t  sim_world_body_poses (const SimWorld*, SimPose* out, uint32_t cap, uint32_t* written);
+int32_t  sim_world_wheel_poses(const SimWorld*, SimPose* out, uint32_t cap, uint32_t* written); // 4/car
+int32_t  sim_world_telemetry  (const SimWorld*, SimCarTelemetry* out, uint32_t cap, uint32_t* written);
+void     sim_world_destroy(SimWorld*);
+const char* sim_last_error(void); // thread-local・次呼び出しまで有効
+```
+
+Pose は **f64 のまま**（UE5 の Large World Coordinates 下で `FVector`/`FQuat` は
+既に倍精度・`sim-core` もネイティブ f64 のため、無損失かつ直接 memcpy 可能な形）。
+出力バッファは呼び出し側所有（`TArray` を `BeginPlay` で確保し毎 tick 再利用）——
+境界を越えるアロケーションが無いので `sim_free_*` が不要でクロスアロケータ事故もない。
+全ての可失敗呼び出しは `int32_t` ステータスを返し、境界全体を `catch_unwind` で包む
+（Rust の panic が UE プロセス側で UB/abort にならないようにする）。ハンドルは
+**`Sync` ではない**（ゲームスレッド専用）と明文化する。
+
+**座標変換は UE 側の責務のまま**: `sim-ffi` はシミュレーション座標（SI メートル・
+右手系・+Y 上・`+t` が左）をそのまま出す。ハンドネス反転と ×100 cm 変換は
+`build_scene.py` が既に行っている `M_TO_CM` と同様、UE 側の C++ アダプタで行う。
+`sim-ffi` はエンジン非依存のまま保つ（ADR-0004 Fallback＝Unity 6 経路でもある）。
+
+**2. crate 境界と依存**: `crates/sim-ffi`（`crate-type = ["cdylib", "rlib"]`）。
+`sim-math`/`sim-track`/`sim-core`/`sim-vehicle`/`sim-line`/`sim-driver` に加え、
+**`sim-race` を通常（非 dev）依存として持つ**。M8 は「本物の 24 台レース」の実証が
+目的であり、24 台グリッド生成は `sim_race::build_grid`（検証済み）をそのまま使う——
+FFI crate 内で再実装すると幾何の真実の源が二重化する（`sim-core` のテスト専用
+`sim-race` 依存は変更しない。境界を持つのは「バインディング crate」であって
+core ではない、という TASK-3-4 の構造をそのまま踏襲）。**非ブロッキングの申し送り**:
+`sim-wasm` にも同じ非 dev `sim-race` 依存を与え、TASK-3-10 の JS 側簡易グリッドを
+`build_grid` に置き換えることを次 hardening pass で検討する（M8 のスコープ外）。
+
+**3. ビルド/リンク（UE5 Code-First 制約下）**: ヘッダは **cbindgen** で
+`crates/sim-ffi/include/sim_ffi.h` に生成・commit し、再生成 + 差分ゼロを検証する
+`cargo test` を用意する（手動ヘッダ改変を防ぐ）。`cargo build --release -p sim-ffi`
+が `sim_ffi.dll` + インポートライブラリを生成。UE 側は新設の薄い C++ ランタイム
+モジュール `ue/Source/RaceSpectatorRuntime/`（`Build.cs` がインクルードパス・
+インポートライブラリ・`RuntimeDependencies` での DLL 同梱を設定）で、`BeginPlay`
+で world を作り `Tick` で `sim_world_step` を呼び、取得した Transform を
+既存の 24 台 ×24 パーツ `StaticMeshActor` へ書き込む 1 Actor（または
+`AGameModeBase`）のみを持つ。Blueprint ロジックは置かない（ADR-0004-1）。
+
+**これにより `ue/` は content-only から C++ プロジェクトへ変わる**——
+実務コストの増加（MSVC/Visual Studio ビルドツール前提・UE 反復ごとの C++
+コンパイル/リンク時間・`ue/Source/` の追加）ではあるが、**これは ADR-0004（決定 #6
+「UE C++ は存在し薄く保つ」）と ADR-0005（「UE5 側は生成された C ヘッダ経由で
+リンクする」）が既に承認済みの帰結であり、新規のエンジン/言語/フレームワーク変更
+ではない**と Architect として判定する。エンジン変更そのものの再承認は不要。
+
+`build_scene.py` の `vehicles_x24` step は各パーツアクタに車両インデックスの
+タグ（例 `SimCar_<i>`）を付与するよう小さく拡張する必要がある（新規アーキテクチャ
+ではなく既存 step への追記）。
+
+**4. M8 スパイクのスコープ（最小限）**: 完了条件は (a) `sim-ffi` が上記 API で存在し
+`cargo test` green・`unsafe` 境界の hygiene・`rlib` 経由の往復テストがあること、
+(b) ホスト側 Python の `ctypes` スモークテストが 24 台 world を作り・stepし・
+NaN のない単調増加する pose を読めること（**UE5 の C++ が一切無くても検証可能**——
+Sonnet はゲートなしでここから着手できる）、(c) 薄い C++ モジュールが `-game` で
+world を tick し既存 576 パーツアクタを実際に駆動すること、(d) 証拠として
+grid から広がった t>0 の `HighResShot` 1 枚 + 動きが見える短い `-game` キャプチャ +
+NaN ゼロ・正常終了のログ確認。**スコープ外**: ホイールスピンの忠実度・
+描画フレームと sim tick の補間/サブステップ・sim のスレッド分離・カメラ・
+リプレイ・Sequencer/MRQ パイプライン（すべて Phase 8。TASK-3-11 自身の契約どおり）。
+M8 の合格基準は「動作確認」のみ。
+
+**C++ ツールチェーンのゲートを越えられない場合の代替**: (b) に加えて、
+エディタ Python の `ctypes` で N tick ぶんの Transform を Level Sequence の
+トランスフォームトラックへ焼き込み、ヘッドレスでレンダーする。同じ実 C ABI を
+経由し M5 の動画も得られる——これは代替であり本命ではない。
+
+**5. 原則 4 の境界確認**: `sim-core`/`sim-race` 以下のどの crate も、UE5・
+レンダリング・カメラ・UI への新規依存・知識を一切獲得しない。`sim-ffi` は
+`sim-wasm` と同じ「読み取り専用スナップショットを POD にコピーするだけ」の
+純粋な外向きアダプタ（`World::vehicles()` / `Vehicle::wheel_world_transform` /
+`World::standings` を読むだけ）。`VehicleState`（原則 8）・Transform/Position/
+Velocity（原則 1）への書き込みは一切ない——データはレンダラ方向へのみ流れる。
+依存方向は常に `sim-ffi -> {sim-core, sim-race, ...}` であり逆はない。
+
+### 人間承認ゲート
+
+**ここに記載した内容自体はアーキテクチャ変更の再承認を要しない**（`ue/Source/` の
+追加は ADR-0004-6 / ADR-0005 の既承認の帰結として Architect が判定済み）。
+
+**ただし実装着手前に 1 点、人間の判断が必要**（アーキテクチャ判断ではなく運用判断）:
+このマシンに **UE ワークロード込みの Visual Studio 2022 C++ ツールチェーンが入って
+いるか**（2026-09-23 時点で `cl.exe`/`msbuild.exe`・`Program Files\Microsoft Visual
+Studio\2022` を確認したところ**未検出**）。人間が導入を承認する場合は §3 の C++
+モジュール経路を実装する。導入しない/できない場合は §4 の代替（Python/ctypes 焼き込み）
+で M8 を「代替経路で合格」として記録し、C++ 経路は Phase 8 へ先送りする。
+
+上記 (a)(b)（`sim-ffi` crate 本体 + ctypes スモークテスト）はこのゲートに関係なく
+**今日から着手可能**であり、どちらの結論になっても無駄にならない。実装は
+`TODO.md` の `# NEXT SONNET TASK` として次セッションへ引き継ぐ。

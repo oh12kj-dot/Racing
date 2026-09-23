@@ -3567,3 +3567,62 @@ spawn（JS 側の簡易実装）+ N 台描画ループ + Chase（複数車対応
 **次アクション**: TASK-3-11（Phase 3 Exit・UE5 実現可能性の締め・
 **人間判断ゲート**）。Objective は判断材料を揃えることであり、続行/Fallback の
 決定自体は人間の専権。
+
+---
+
+## TASK-3-11 着手・ブロック中（2026-09-23）
+
+**現在地**: TASK-3-9・TASK-3-10 は完了・commit 済み（`1b7f3c2` / `bff4a44`）。
+TASK-3-11（Phase 3 Exit・人間判断ゲート）に着手を試みたが、前提の **TASK-05-1
+（Phase 0.5 M1〜M9 実測、`docs/phase-0.5-results.md`）が未完了**であり、
+今回の調査で新たなブロッカーが 2 件判明した。詳細は `TODO.md`「## TASK-3-11
+着手状況・ブロック中（Sonnet・2026-09-23）」参照。
+
+**① M8（`sim-ffi`）**: `crates/sim-ffi` は依然として存在しない
+（ADR-0005 の「Phase 1B に最小構成」が先送りされたまま）。Architect（Opus 5）に
+実装方式を相談し **ADR-0007 として確定**（`DECISIONS.md` 末尾）。API 形・crate 境界・
+ビルド方式・M8 スパイクの最小スコープまで確定済み・**実装未着手**。
+**人間判断が 1 点必要**: このマシンに UE ワークロード込みの Visual Studio 2022
+C++ ツールチェーンが入っているか（`cl.exe`/`msbuild.exe`/
+`Program Files\Microsoft Visual Studio\2022` を探索したが**未検出**）。入れる場合は
+C++ 経路（`ue/Source/RaceSpectatorRuntime/` 新設）、入れない場合は Python/ctypes
+焼き込みの代替経路で M8 を合格とする。**`sim-ffi` crate 本体 + ctypes スモーク
+テストはこの判断と無関係に今すぐ着手可能**（次セッションへ引き継ぎ）。
+
+**② M3/M4（GPU frame time / VRAM）**: `DefaultEngine.ini` の行末コメントバグ
+（2026-09-11 修正済み）を踏まえ `profile_gpu.py` を再実行したが、**2 回とも
+`-game` が起動 20〜25 秒・レベルロード前に exit code 1 で自己終了**（`-abslog` が
+行の途中で途切れる異常終了）。2026-09-10 の同じ経路は成功していた（3002 frame
+取得済み）ため、**この 13 日間に環境退行が起きている疑い**（原因未特定）。
+GPU メモリ空き十分・他プロセス残留無し・Windows イベントログにも該当クラッシュ
+無し。再現性あり（2/2）・原因未特定のため、これ以上の当てずっぽうの再試行は
+コスト対効果が悪いと判断し中断した。次の一手は `ue/Saved/Crashes/` の詳細ダンプ
+解析・GPU ドライバ確認・`ue/Intermediate/` クリーン再構築・`-d3ddebug` 再現など、
+UE 環境デバッグに特化した別セッションの作業として引き継ぐ。
+
+**未着手のまま残っている**: M1/M2/M5（プロダクションマテリアル + 動画キャプチャ）。
+
+**検証**: TASK-3-9/TASK-3-10 の範囲は前セクション参照。本セクションの作業
+（DECISIONS.md ADR-0007 追記・TODO.md/HANDOFF.md の状況記録）はコード変更を
+伴わない——`cargo test`/`clippy`/`fmt` の再実行は不要。
+
+**commit 対象**: `DECISIONS.md`（ADR-0007 新設）+ `TODO.md` + 本ファイル。
+`ue/**`（`build/ue/*.log` 等の生成物）は `.gitignore` 済みのため commit 対象外。
+
+**次アクション（優先度順、次セッション向け）**:
+1. **人間判断**: VS2022 C++ ツールチェーンを導入するか、Python/ctypes 代替経路で
+   妥協するか（`DECISIONS.md` ADR-0007「人間承認ゲート」節）。
+2. （上記と独立に着手可）Sonnet: `crates/sim-ffi` 新設 + ctypes スモークテスト
+   （ADR-0007 (a)(b)）。`# NEXT SONNET TASK` は次回このファイルとあわせて作成する。
+3. M3/M4 の `-game` クラッシュ原因調査（UE 環境デバッグ専任）。
+4. M1/M2/M5 用プロダクションマテリアル + 動画。
+5. 全て揃ったら `docs/phase-0.5-results.md` を確定し、TASK-3-11 として
+   人間の続行/Fallback 判断に提出する。
+
+**Model / Agent Responsibilities**:
+- Opus 5: ADR-0007（`sim-ffi` 設計）確定済み。TASK-3-9/TASK-3-10 監査済み。
+- Sonnet 5: TASK-3-9/TASK-3-10 実装・commit 済み。TASK-3-11 は M8 実装 +
+  M3/M4 原因調査 + M1/M2/M5 素材整備が残作業。
+- 人間: VS2022 ツールチェーン導入可否の判断待ち（TASK-3-11 到達に必須ではないが
+  M8 の実装経路を左右する）。TASK-3-11 の最終判断（UE5 続行/Unity 6 Fallback）も
+  人間の専権。
