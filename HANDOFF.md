@@ -3505,3 +3505,33 @@ Opus 5）」参照。
 **次アクション**: TASK-3-9（24 台の性能予算検証・4.0 ms 以内）に着手可能。
 本セッションの `crates/sim-core/tests/grid_spawn.rs` + `TODO.md` + 本ファイルを commit
 すること。
+
+---
+
+## TASK-3-9 完了・commit 済み（2026-09-23）
+
+**現在地**: TASK-3-9（24 台の性能予算検証）完了。全 3 基準 PASS、予算超過なし。
+詳細は `TODO.md`「## TASK-3-9 完了報告（Sonnet・2026-09-23）」参照。
+
+**要点**: 24 台・1 Simulation Tick の中央値は **0.8821 ms**（`PLAN.md` 予算 4.0 ms
+に対し余裕 ×4.5）。`RacingLine::generate` は 24 台構成でも構造的に 1 回しか
+呼ばれない（コード検査 + 実行時ポインタ不変性で確認）。60 分（216,000 tick）
+24 台レースは NaN/Inf ゼロ・メモリ定常（7.6〜7.7 MB フラット）で完走。
+
+**実装**: `crates/sim-core/tests/perf_budget.rs`（新規、3 テスト）+
+`docs/phase-3-performance.md`（新規、実測値と検証コマンドを記載）。
+`crates/**/src/**` は無変更（本タスクのスコープ「計測・プロファイルのみ」を
+厳守）。
+
+**Architect 監査（2026-09-23）**: **APPROVED WITH NOTES**。ブロッキング指摘なし。
+non-blocking note 3 件はいずれも `docs/phase-3-performance.md` への注記追記で
+反映済み（テストコード・閾値の変更は不要と判定）。
+
+**検証**: `cargo test --release --workspace` 全緑・clippy 0・fmt clean。
+
+**commit 済み**: `crates/sim-core/tests/perf_budget.rs`（新規）+
+`docs/phase-3-performance.md`（新規）+ `TODO.md` + 本ファイル。
+
+**次アクション**: TASK-3-10（簡易 Broadcast Camera・Trackside + Chase）または
+TASK-3-11（Phase 3 Exit・UE5 実現可能性の締め・**人間判断ゲート**、
+TASK-3-9/TASK-3-10 依存）に着手可能。

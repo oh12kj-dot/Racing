@@ -17420,6 +17420,40 @@ TASK-3-9 ブロック解除」を反映して commit する。追加の実装・
 
 ---
 
+## TASK-3-9 完了報告（Sonnet・2026-09-23）
+
+**結論: 全 3 基準 PASS。予算超過なし・Architect へのエスカレーション不要。**
+
+- §1 24 台・1 Simulation Tick: 中央値 **0.8821 ms**（`PLAN.md` 予算 4.0 ms に対し
+  余裕 ×4.5）。内訳は Total / Physics+Contact のみ（override 計測）/ Driver
+  （差分推定）の 3 値。`sim-race` フェーズは該当なし（`step_sim_tick` の経路に
+  一切現れないことをコード検査で確認）。
+- §2 `RacingLine::generate`: 172.92 ms（1 回・24 台で共有）。24 台（何台でも）で
+  構造的に 1 回しか呼ばれ得ないことをコード検査 + 実行時のポインタ不変性検証の
+  両方で確認。
+- §3 60 分（216,000 tick）24 台レース: NaN/Inf 悉皆チェックでゼロ件。メモリは
+  Working Set サンプリングで開始〜終了まで 7.6〜7.7 MB のフラット（前半/後半
+  増分ともに 0.1 MB）。
+
+**実装**: `crates/sim-core/tests/perf_budget.rs`（新規）+ `docs/phase-3-performance.md`
+（新規）。`crates/**/src/**` は無変更（スコープ厳守）。
+
+**Architect 監査（2026-09-23）**: **APPROVED WITH NOTES**。ブロッキング指摘なし。
+non-blocking note 3 件（① `STATIONARY_HOLD` 計測は大半のサンプルで停止済み隊列を
+測っている点の開示不足／② `neighbours` 構築が override 経路でも走るため Driver
+差分推定がわずかに過小評価になる点／③ メモリ非線形増加の一次証拠は実測値の表で
+あり、テスト内アサーションの閾値は緩やかな線形リークを検出できない場合がある点）
+はいずれも `docs/phase-3-performance.md` へ注記を追記して反映済み。テストコード・
+閾値自体の変更は不要と判定。
+
+**検証**: `cargo test --release --workspace` 全緑・`cargo clippy --workspace
+--all-targets --release` 0 warnings・`cargo fmt --check` clean。
+
+**次アクション**: TASK-3-10（簡易 Broadcast Camera）または TASK-3-11（Phase 3 Exit・
+人間判断ゲート、TASK-3-9/TASK-3-10 依存）に着手可能。
+
+---
+
 ## TASK-3-10 — 簡易 Broadcast Camera（Trackside + Chase）（Architect 起票 2026-09-19）
 
 **Objective**: PLAN.md §19「Phase 8 の一部を Phase 3 へ前倒し」— AI の挙動を
