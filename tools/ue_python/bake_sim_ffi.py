@@ -280,6 +280,7 @@ def _bake(unreal) -> dict:
         None,
     )
     camera_retargeted = False
+    cam_diag: dict = {}
     if cam is not None:
         cx_m = sum(p[0] for p in at_target) / n
         cz_m = sum(p[2] for p in at_target) / n
@@ -289,12 +290,20 @@ def _bake(unreal) -> dict:
         new_rot = unreal.MathLibrary.find_look_at_rotation(cam_loc, aim_ue)
         cam.set_actor_location_and_rotation(cam_loc, new_rot, sweep=False, teleport=True)
         camera_retargeted = True
+        cam_diag = {
+            "cluster_centroid_m": [round(cx_m, 2), round(cy_m, 2), round(cz_m, 2)],
+            "cam_loc_cm": [round(cam_loc.x, 1), round(cam_loc.y, 1), round(cam_loc.z, 1)],
+            "aim_loc_cm": [round(aim_ue.x, 1), round(aim_ue.y, 1), round(aim_ue.z, 1)],
+            "new_rotation_pyr_deg": [round(new_rot.pitch, 2), round(new_rot.yaw, 2),
+                                      round(new_rot.roll, 2)],
+        }
 
     if not les.save_current_level():
         raise RuntimeError("save_current_level() returned False")
 
     return {
         "camera_retargeted": camera_retargeted,
+        "camera_diagnostics_m_cm": cam_diag,
         "car_count": n,
         "sim_ticks": sim_ticks,
         "seed": seed,

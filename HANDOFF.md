@@ -3870,3 +3870,51 @@ bake_sim_ffi）すべて exit code 0・`ok: true` を実機で確認。
 - 次セッション: M1/M2 実写並置判定・M5 本番動画・`bake_sim_ffi.py` カメラ調整
   （Sonnet 5 で継続可、人間承認不要。M1/M2 の「遜色ないか」の最終人間判定
   そのものは人間が行う）。
+
+---
+
+## `bake_sim_ffi.py` の路面欠落 — 真因はカメラではなくロード範囲外だった（2026-09-23・続報5）
+
+**現在地**: 前セクションの既知の残課題（`bake_sim_ffi.py` 再照準後のフレームに
+路面/ガードレールが写らない）を継続調査。**前セッションの仮説（望遠レンズの
+狭い画角とカメラ姿勢の組み合わせが原因）は誤りだった。**
+
+**真因**: `bake_sim_ffi.py` に一時的な診断出力（`camera_diagnostics_m_cm`）を追加し
+実測したところ、実 `sim-race` グリッドの重心が sim world 座標
+`(x=40.24, z=-210.73)` にあり、`assets/tracks/aoyama_ring.track.json` の
+centerline 上で弧長 `s ≈ -40.35 m`（全長 4128.19 m の `4087.84 m` 地点・
+スタート/フィニッシュラインの**手前** 40 m）に対応することが判明した。
+`build_scene.py::_load_spike_centerline()` は `s ∈ [0, 600]` のみをサンプルして
+路面/ガードレールを生成しているため、**実グリッドの位置には路面アクタがそもそも
+存在しない**。カメラの高さ/距離/画角をいくら調整しても解決しない種類の問題
+だった（前セッションの「見た目の磨き込み」という位置づけ自体は変わらないが、
+アプローチの方向が違っていた）。
+
+**変更**: `tools/ue_python/bake_sim_ffi.py` に診断フィールド
+（`camera_diagnostics_m_cm`: 実クラスタ重心・カメラ位置・照準先・再照準後の
+回転）をサマリへ追加した（挙動は変えない・実測のための追加情報のみ）。
+`docs/phase-0.5-results.md`「既知の残課題（Phase 8 送り・真因特定・続報5）」に
+上記の数値と正しい修正方針（`_load_spike_centerline()` を `s` の負方向へ拡張。
+ただし `vehicles_x24`/`broadcast_camera`/`player_start` の既存 `arc_m` 定数が
+「サンプル配列の先頭 = `s=0`」前提に依存しているため、拡張分のオフセット処理か
+路面生成専用の別サンプル範囲が必要）を記録した。
+
+**commit 対象**: `tools/ue_python/bake_sim_ffi.py`（診断フィールド追加のみ）+
+`docs/phase-0.5-results.md`（真因の訂正）+ 本ファイル + `TODO.md`。
+
+**検証**: `crates/**/src/**` 無変更（Rust 側の差分ゼロ）。UE 側は headless run
+2 回（bake_sim_ffi の再実行・診断値の実測）すべて exit code 0・`ok: true`。
+
+**次アクション（優先度順）**:
+1. M1/M2 の実写並置判定（人間判定・未実施）。
+2. M5 の本番動画キャプチャ。
+3. `_load_spike_centerline()` を `s` の負方向（スタートライン手前 ~150 m 程度）へ
+   拡張し、路面/ガードレール生成をそこまでカバーする（既存の `arc_m` 定数の
+   オフセットに注意）。解決すれば `bake_sim_ffi.py` の再照準フレームにも路面が
+   映るようになる見込み。
+4. 全て揃ったら `docs/phase-0.5-results.md` を確定し TASK-3-11 へ提出する。
+
+**Model / Agent Responsibilities**:
+- Sonnet 5: 真因の再調査・訂正・診断フィールド追加（本セッション）。
+- 次セッション: `_load_spike_centerline()` の負方向拡張（Sonnet 5 で継続可、
+  人間承認不要）。

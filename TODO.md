@@ -19347,3 +19347,22 @@ UE 側は headless run 3 回（build_scene + `-game` HighResShot、各構成 1 �
 **次アクション**: M1/M2 の実写並置人間判定 → M5 本番動画キャプチャ →
 `bake_sim_ffi.py` カメラ再照準の詰め → `docs/phase-0.5-results.md` 確定 →
 TASK-3-11 提出。
+
+---
+
+## `bake_sim_ffi.py` 路面欠落の真因訂正（Sonnet・2026-09-23・続報5）
+
+前セッションの仮説（望遠レンズの画角/カメラ姿勢が原因）は誤りだったと判明。
+詳細は `HANDOFF.md`「`bake_sim_ffi.py` の路面欠落 — 真因はカメラではなくロード
+範囲外だった」および `docs/phase-0.5-results.md` の該当節参照。
+
+**要旨**: 実 `sim-race` グリッドの重心は弧長 `s≈-40.35m`（スタートライン手前）に
+あり、`build_scene.py::_load_spike_centerline()` が `s∈[0,600]` のみをサンプル
+しているため、実グリッド位置には路面アクタが存在しない。カメラ調整では解決
+しない。修正には `_load_spike_centerline()` を `s` の負方向へ拡張する必要が
+あるが、`vehicles_x24`/`broadcast_camera`/`player_start` の既存 `arc_m` 定数が
+「サンプル配列の先頭 = s=0」前提に依存しているため設計に注意が必要
+（次アクション 3 として記録）。
+
+`tools/ue_python/bake_sim_ffi.py` に診断フィールド（実測用・挙動変更なし）を
+追加した。
