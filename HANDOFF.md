@@ -4207,3 +4207,45 @@ APPROVED/APPROVED WITH NOTES なら TASK-4-4、TASK-4-3 なら TASK-4-6 の
 - Sonnet 5: TASK-4-4 実装・P0/P1 実測・P2 診断・報告（本セッション）。
 - 次セッション: Opus へ P2 FAIL の bounded review を依頼 → 改訂契約 →
   Sonnet が実装を続行。
+
+---
+
+## TASK-4-4 完了（P0〜P3）・TASK-4-6 実装（G3 FAIL）・新規 P4 不成立（Sonnet+Opus・2026-09-24）
+
+**現在地**: Opus が TASK-4-4 P2 不成立を審査し、`planner.rs` の遷移長へ
+拘束 (iii)（`N_PREVIEW`・予見追従）を追加する修正を適用（commit
+`2ab1314`）。P1・P2（14/14セル）・P3 すべて PASS・workspace 全緑。
+
+続けて TASK-4-6（空力ウェイク実装）を A 節・U1・U2・W1〜W8 まで実装し
+全て PASS（commit `3276305`）。しかし **G3（24 台 B2 ロングラン）が
+B2-1（恒久停止ガード）で FAIL**（車 6 が停止）——ウェイクによる後輪
+ダウンフォース低減が実グリップを下げ、Driver がそれを知覚しない
+（`mu_s` 中立のまま）ことで、TASK-3-8b Stage 2b で一度解消した発進
+デッドロック相当の固定点が再発した可能性が高い（未確証・切り分け未実施）。
+
+さらに TASK-4-4 の P4（K-14）を実行したところ、**`target=+3.0` のみ
+`s≈175` で完全スピン**（`-3.0`/`±1.5` は PASS）という新しい不成立を発見。
+P2 の是正（`N_PREVIEW`）は「spawn 偏差からの復帰」方向のみ掃引しており、
+「ライン上 spawn から新規オフセットを指令」という符号・向きの組み合わせは
+未検証だった。基準線曲率の符号と `Δt` 符号の相互作用が新しい trigger の
+可能性。
+
+両方とも `TODO.md`（「TASK-4-4 P4 不成立の報告」「TASK-4-6 G3 不成立の
+報告」）と該当設計文書に詳細・再現手順を記録し、失敗するテストは
+`#[ignore]` で保持した。Sonnet は定数調整・新規ダンピング項・知覚配線の
+追加を一切行っていない。
+
+**検証**: `cargo test --release`（workspace 全体）全緑（2 件は意図的に
+`#[ignore]`）・clippy 0・fmt clean。
+
+**次アクション（優先度順）**:
+1. Opus へ TASK-4-4 P4・TASK-4-6 G3 の bounded review を依頼する
+   （両方とも背景・再現手順は `TODO.md` に記録済み）。
+2. 裁定に基づき `planner.rs`（P4）・ウェイク/グリップ知覚設計（G3）を
+   改訂し、それぞれの述語を再実行する。
+3. TASK-4-4 の P4（改訂後）・P5・P6、TASK-4-6 の G3〜G7・S-02 が残っている。
+
+**Model / Agent Responsibilities**:
+- Sonnet 5: TASK-4-6 実装・P4/G3 の発見と報告（本セッション）。
+- Opus 5: TASK-4-4 P2 是正（本セッション・完了）。P4/G3 は次の bounded review 待ち。
+- 次セッション: Opus 裁定を確認し改訂を実装。
