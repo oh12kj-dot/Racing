@@ -425,8 +425,9 @@ fn spawn_grid_varied(
 /// （= Phase 4）があって初めて意味を持つものだったと判明したため。本命ゲートを
 /// 「一度もリミットを外れなかった車は全車完走する」へ差し替えた。
 ///
-/// - **B2-1**（Stage 2b 固定点の退行ガード）: tick 1,200 以降、
-///   `|forward_speed| < 0.5 m/s` が 600 tick 以上連続する車が無いこと。
+/// - **B2-1**（Stage 2b 固定点の退行ガード）: tick 1,200 以降、`within_limits == true` の
+///   まま `|forward_speed| < 0.5 m/s` が 600 tick 以上連続する車が無いこと（リミット外の
+///   停止は数えない・TASK-4-6 G3 Architect 第 2 回裁定 2026-09-24）。
 /// - **B2-2**（本命ゲート）: tick 1,200 以降に一度も `within_limits == false`
 ///   にならなかった車は、全車が `MAX_TICKS` 以内に 10 周完走すること。
 /// - **B2-3**（Following 吸収状態の退行ガード・Stage 2a を発火させない裁定の
@@ -536,8 +537,11 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
                 continue;
             }
 
+            // B2-1 はオンコース（`within_limits`）の停止だけを数える（TASK-4-6 G3 Architect
+            // 第 2 回裁定 2026-09-24: B2-2/B2-3/B2-4 と同じスコープ。リミット外の砂利・芝での
+            // 停止はバリア／レースコントロール（Phase 4）の領分で、Stage 2b 固定点ではない）。
             let speed = e.vehicle.state().forward_speed();
-            if speed.abs() < 0.5 {
+            if within[i] && speed.abs() < 0.5 {
                 stall_ticks[i] += 1;
             } else {
                 stall_ticks[i] = 0;
@@ -711,6 +715,18 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
                 first_off_tick[i], off_limit_ticks[i], max_abs_t[i], done[i]
             );
         }
+    }
+    // B2-4（ゲート）の内訳: クリーン接触 1 件 1 行（ゲートが落ちたときの診断用）。
+    for (i, j, ep) in &clean_episodes {
+        eprintln!(
+            "T-CORE-GRID-B2 clean pair=({i},{j}) start_tick={} dur_ticks={} clean_ticks={} \
+             max_depth={:.4} m max_closing={:.1} m/s",
+            ep.start_tick,
+            ep.end_tick - ep.start_tick,
+            ep.clean_ticks,
+            ep.max_depth,
+            ep.max_closing,
+        );
     }
     // B2-4b（報告のみ・しきい値なし）: インシデント接触 1 件 1 行。
     for (i, j, ep) in &incident_episodes {
