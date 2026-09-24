@@ -1,15 +1,19 @@
 //! TASK-4-7b Q0b — B2 非空虚性の実測（src に触る前・停止条件つき診断）。
+//! **再実行版（`## TASK-4-7b Q0b 裁定（Opus・2026-09-24）` 反映後）**。
 //!
 //! `TODO.md` `## TASK-4-7b` 契約 B 節 Q0b。B2（seed 7・`varied_models(0xB2,24)`・
 //! 10 周・静止発進を含む）を**現行 src**（本タスクが `sim-driver`/`sim-core` の
 //! src へ触れる前）で走らせ、毎 tick・全ての自車・他車の組（`|Δs| <= 750 m` の
 //! 前方候補）について、`## TASK-4-7b` A-3 の**進入**述語（正常走行ガード・
 //! 接近ゲート・4-1/4-2/4-3・基準線上の横重なり）を**真値**で評価する。
+//! 4-3 は Q0b 裁定で対象条件 `slow_or_off_in`（リミット外 || `s_dot < STOP_RATIO_THRESHOLD*v_p`）
+//! が追加されている。
 //!
-//! **停止条件**: 進入述語が真なのに、対象車が真値で「異常」
-//! （`|beta| > 0.5`・トラックリミット外・あるいはスタック `s_dot < 0.5*v_profile`）
-//! でなかった件数が 1 件以上あれば、A-2 以降の実装に着手せず Architect へ返す
-//! （しきい値の調整は禁止）。
+//! **停止条件（Q0b 裁定で改訂）**: 進入述語が真の組-tick のうち、対象車が真値で
+//! 「異常」（`|beta| > 0.5`・トラックリミット外・あるいはスタック `s_dot < 0.5*v_profile`）
+//! である tick が、そのヒット tick の ±120 tick（±2.0 s）以内に 1 つも無かったものを
+//! 違反とする。違反が 1 件以上あれば、A-1 以降の実装に着手せず Architect へ返す
+//! （しきい値の調整は禁止）。違反総数は上限なしで数える。
 //!
 //! 本テストは `sim-driver`/`sim-core` の `src/**` を一切変更せずに書ける
 //! **既存の公開 API のみ**で構成する（`World`/`Track`/`RacingLine`/`DriverModel`/
@@ -235,12 +239,43 @@ struct Sample {
     t_dot_line: f64,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HazardType {
+    Type1,
+    Type2,
+    Type3,
+}
+
+/// 進入述語が真だった組-tick 1 件（全類型・上限なし）。Q0b 違反判定の入力。
+#[derive(Clone, Copy)]
+struct Hit {
+    tick: u64,
+    ego: usize,
+    obj: usize,
+    ty: HazardType,
+    s_obj: f64,
+    ratio_s_dot_v_p: f64,
+    yaw_line: f64,
+    t_dot_line: f64,
+}
+
+/// ±`Q0B_EPISODE_TICKS` 以内に `abnormal_ticks`（昇順ソート済み）の要素があるか。
+fn has_abnormal_within(abnormal_ticks: &[u64], tick: u64, window: u64) -> bool {
+    let lo = tick.saturating_sub(window);
+    let hi = tick.saturating_add(window);
+    let start = abnormal_ticks.partition_point(|&t| t < lo);
+    abnormal_ticks
+        .get(start)
+        .is_some_and(|&t| t <= hi)
+}
+
 #[test]
 #[ignore = "TASK-4-7b Q0b: B2 非空虚性の実測診断（release で約 5 分以内）。\
-            `TODO.md`「## TASK-4-7b」B 節 Q0b・停止条件つき。"]
+            `TODO.md`「## TASK-4-7b」B 節 Q0b・停止条件つき。Q0b 裁定反映の再実行版。"]
 fn t_core_task4_7_b2_hazard_census() {
     const LAPS: f64 = 10.0;
     const MAX_TICKS: u64 = 90_000;
+    const Q0B_EPISODE_TICKS: u64 = 120;
 
     let mut world = world_with_line();
     let coords = build_real_grid(&world, N_CARS);
@@ -255,13 +290,18 @@ fn t_core_task4_7_b2_hazard_census() {
     let mut done = [false; N_CARS];
     let mut laps_completed = [0u32; N_CARS];
 
-    // 類型別・周回別（0..=9 + overflow bucket）の真の件数。
+    // 類型別・周回別（0..=9 + overflow bucket）の真の件数（改訂後の 4-3＝slow_or_off_in 込み）。
     let mut by_lap_type: Vec<TypeCounts> = vec![TypeCounts::default(); LAPS as usize + 1];
     let mut total = TypeCounts::default();
-    let mut violations: Vec<Sample> = Vec::new();
+    // 旧 4-3（対象条件なし）が立っていたであろう件数（記録のみ）。
+    let mut total_type3_old: u64 = 0;
     let mut samples: Vec<Sample> = Vec::new();
     const SAMPLE_CAP: usize = 200;
-    const VIOLATION_CAP: usize = 200;
+
+    // 進入述語が真だった組-tick 全件（上限なし）。事後の Q0b 違反判定に使う。
+    let mut hits: Vec<Hit> = Vec::new();
+    // 対象車ごとの「真に異常」だった tick（昇順で push されるので既にソート済み）。
+    let mut abnormal_ticks: Vec<Vec<u64>> = vec![Vec::new(); N_CARS];
 
     let mut tick: u64 = 0;
     while tick < MAX_TICKS && !done.iter().all(|&d| d) {
@@ -285,8 +325,10 @@ fn t_core_task4_7_b2_hazard_census() {
         let trajectory: &Trajectory = line.trajectory();
         let speed_profile: &SpeedProfile = line.speed_profile();
 
-        // 各車の a_plan（自車の braking_skill・自車の s での曲率）を tick ごとに 1 回。
+        // 各車の a_plan（自車の braking_skill・自車の s での曲率）と、自車位置の v_profile、
+        // 真の異常判定を tick ごとに 1 回。
         let mut a_plan = [0.0_f64; N_CARS];
+        let mut v_p_self = [0.0_f64; N_CARS];
         for i in 0..N_CARS {
             let model = world.driver(VehicleId(i)).unwrap().model();
             let kappa_self = trajectory.curvature_at(truths[i].s);
@@ -299,6 +341,13 @@ fn t_core_task4_7_b2_hazard_census() {
                 1.0,
             ) * skill
                 * BRAKE_PLAN_SAFETY;
+            v_p_self[i] = speed_profile.v_at(truths[i].s);
+
+            let stuck = truths[i].s_dot < 0.5 * v_p_self[i];
+            let abnormal = truths[i].sideslip.abs() > 0.5 || !truths[i].within_limits || stuck;
+            if abnormal {
+                abnormal_ticks[i].push(tick);
+            }
         }
 
         for i in 0..N_CARS {
@@ -317,9 +366,10 @@ fn t_core_task4_7_b2_hazard_census() {
                 let s_obj = track.wrap_s(obj.s);
                 let hl_sum = ego.half_length + obj.half_length;
                 let (t_r, t_l) = corridor.limit_bounds(s_obj);
-                let v_p = speed_profile.v_at(s_obj);
+                let v_p = v_p_self[j];
 
-                let normal = t_r <= obj.t && obj.t <= t_l && obj.s_dot >= Q3_NORMAL_RATIO * v_p;
+                let within_corridor = t_r <= obj.t && obj.t <= t_l;
+                let normal = within_corridor && obj.s_dot >= Q3_NORMAL_RATIO * v_p;
                 if normal {
                     continue;
                 }
@@ -339,9 +389,12 @@ fn t_core_task4_7_b2_hazard_census() {
                     yaw_line.abs() > YAW_SPIN_THRESHOLD_RAD || t_dot_line.abs() > T_DOT_SPIN_THRESHOLD_MPS;
                 let a_needed =
                     (v_self - obj.s_dot).max(0.0).powi(2) / (2.0 * (gap - margin).max(0.1));
-                let type3 = a_needed > CLOSING_SAFETY_FACTOR * a_plan[i];
+                let type3_old_cond = a_needed > CLOSING_SAFETY_FACTOR * a_plan[i];
+                // Q0b 裁定: 4-3 の対象条件（進入）。リミット外、または s_dot < STOP_RATIO_THRESHOLD*v_p。
+                let slow_or_off_in = !within_corridor || obj.s_dot < STOP_RATIO_THRESHOLD * v_p;
+                let type3 = slow_or_off_in && type3_old_cond;
 
-                if !(type1 || type2 || type3) {
+                if !(type1 || type2 || type3 || type3_old_cond) {
                     continue;
                 }
 
@@ -354,17 +407,58 @@ fn t_core_task4_7_b2_hazard_census() {
                     continue;
                 }
 
+                // 旧 4-3（対象条件なし）が立っていたであろう件数（記録のみ・overlap 判定は共通）。
+                if type3_old_cond {
+                    total_type3_old += 1;
+                }
+
+                if !(type1 || type2 || type3) {
+                    continue;
+                }
+
+                let ratio_s_dot_v_p = obj.s_dot / v_p.max(1e-6);
+
                 if type1 {
                     by_lap_type[lap_idx].type1 += 1;
                     total.type1 += 1;
+                    hits.push(Hit {
+                        tick,
+                        ego: i,
+                        obj: j,
+                        ty: HazardType::Type1,
+                        s_obj,
+                        ratio_s_dot_v_p,
+                        yaw_line,
+                        t_dot_line,
+                    });
                 }
                 if type2 {
                     by_lap_type[lap_idx].type2 += 1;
                     total.type2 += 1;
+                    hits.push(Hit {
+                        tick,
+                        ego: i,
+                        obj: j,
+                        ty: HazardType::Type2,
+                        s_obj,
+                        ratio_s_dot_v_p,
+                        yaw_line,
+                        t_dot_line,
+                    });
                 }
                 if type3 {
                     by_lap_type[lap_idx].type3 += 1;
                     total.type3 += 1;
+                    hits.push(Hit {
+                        tick,
+                        ego: i,
+                        obj: j,
+                        ty: HazardType::Type3,
+                        s_obj,
+                        ratio_s_dot_v_p,
+                        yaw_line,
+                        t_dot_line,
+                    });
                 }
 
                 if samples.len() < SAMPLE_CAP {
@@ -373,21 +467,7 @@ fn t_core_task4_7_b2_hazard_census() {
                         ego: i,
                         obj: j,
                         s_obj,
-                        ratio_s_dot_v_p: obj.s_dot / v_p.max(1e-6),
-                        yaw_line,
-                        t_dot_line,
-                    });
-                }
-
-                let stuck = obj.s_dot < 0.5 * v_p;
-                let abnormal = obj.sideslip.abs() > 0.5 || !obj.within_limits || stuck;
-                if !abnormal && violations.len() < VIOLATION_CAP {
-                    violations.push(Sample {
-                        tick,
-                        ego: i,
-                        obj: j,
-                        s_obj,
-                        ratio_s_dot_v_p: obj.s_dot / v_p.max(1e-6),
+                        ratio_s_dot_v_p,
                         yaw_line,
                         t_dot_line,
                     });
@@ -397,8 +477,9 @@ fn t_core_task4_7_b2_hazard_census() {
     }
 
     eprintln!(
-        "Q0b census: {tick} ticks, total entries type1={} type2={} type3={}",
-        total.type1, total.type2, total.type3
+        "Q0b census: {tick} ticks, total entries (revised 4-3) type1={} type2={} type3={} \
+         [old 4-3 (no target condition) would have hit {} pair-ticks]",
+        total.type1, total.type2, total.type3, total_type3_old
     );
     for (lap, c) in by_lap_type.iter().enumerate() {
         if c.type1 > 0 || c.type2 > 0 || c.type3 > 0 {
@@ -416,22 +497,52 @@ fn t_core_task4_7_b2_hazard_census() {
         );
     }
 
+    // Q0b 違反判定（裁定で改訂）: ヒットごとに、対象車の異常 tick が ±Q0B_EPISODE_TICKS 以内に
+    // 1 つも無ければ違反。上限なしで数える。
+    let mut violation_total: u64 = 0;
+    let mut violation_by_type = TypeCounts::default();
+    let mut violation_samples: Vec<(Hit, HazardType)> = Vec::new();
+    const VIOLATION_SAMPLE_CAP: usize = 200;
+    for hit in &hits {
+        let ticks = &abnormal_ticks[hit.obj];
+        if !has_abnormal_within(ticks, hit.tick, Q0B_EPISODE_TICKS) {
+            violation_total += 1;
+            match hit.ty {
+                HazardType::Type1 => violation_by_type.type1 += 1,
+                HazardType::Type2 => violation_by_type.type2 += 1,
+                HazardType::Type3 => violation_by_type.type3 += 1,
+            }
+            if violation_samples.len() < VIOLATION_SAMPLE_CAP {
+                violation_samples.push((*hit, hit.ty));
+            }
+        }
+    }
+
     eprintln!(
-        "Q0b STOP CONDITION check: {} entry-true-but-not-abnormal violations found",
-        violations.len()
+        "Q0b STOP CONDITION check (revised): {violation_total} violations found \
+         (type1={} type2={} type3={}); {} total entry-true hits scanned",
+        violation_by_type.type1,
+        violation_by_type.type2,
+        violation_by_type.type3,
+        hits.len()
     );
-    for v in &violations {
+    for (h, ty) in &violation_samples {
+        let ty_name = match ty {
+            HazardType::Type1 => "type1",
+            HazardType::Type2 => "type2",
+            HazardType::Type3 => "type3",
+        };
         eprintln!(
-            "  VIOLATION tick={} ego={} obj={} s_obj={:.1} s_dot/v_p={:.3} yaw_line={:.3} t_dot_line={:.3}",
-            v.tick, v.ego, v.obj, v.s_obj, v.ratio_s_dot_v_p, v.yaw_line, v.t_dot_line
+            "  VIOLATION[{ty_name}] tick={} ego={} obj={} s_obj={:.1} s_dot/v_p={:.3} yaw_line={:.3} t_dot_line={:.3}",
+            h.tick, h.ego, h.obj, h.s_obj, h.ratio_s_dot_v_p, h.yaw_line, h.t_dot_line
         );
     }
 
-    assert!(
-        violations.is_empty(),
-        "Q0b STOP CONDITION: {} pair-ticks had a true A-3 entry predicate for an object car \
-         that was NOT actually abnormal (|beta|<=0.5, within limits, s_dot>=0.5*v_profile). \
-         Per contract, do not proceed to A-2 — report to Architect.",
-        violations.len()
+    assert_eq!(
+        violation_total, 0,
+        "Q0b STOP CONDITION: {violation_total} pair-ticks had a true A-3 entry predicate (revised \
+         4-3) for an object car with no truly-abnormal tick (|beta|>0.5, outside limits, or stuck \
+         s_dot<0.5*v_profile) within +/-{Q0B_EPISODE_TICKS} ticks. Per contract, do not proceed to \
+         A-1 onward — report to Architect."
     );
 }
