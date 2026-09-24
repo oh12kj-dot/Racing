@@ -4381,3 +4381,22 @@ Phase 3 回帰基準としてあえて `2.117` のまま残した（既存 canon
 **Model / Agent Responsibilities**:
 - Sonnet 5: TASK-4-5 実装・検証（本セッション）。
 - 次セッション: TASK-4-7 着手（Sonnet 5・設計は Opus ゲート要否を都度判断）。
+
+---
+
+## TASK-4-7 設計タスク起票（Opus・2026-09-24）
+
+Architect が TASK-4-7（多車 Perception + 衝突回避・S-08）の正式な設計契約を、
+`TODO.md` の `## TASK-4-7 — 多車 Perception + 衝突回避：設計（S-08）` として起票した
+（設計のみ・src 凍結。前例の TASK-3-7a/3-7b に倣い、設計を TASK-4-7a、実装を TASK-4-7b と呼ぶ）。
+事前裁定 R1〜R9 で方針はすでに確定している。主な点は次のとおり:
+- 回避の出力は `Plan` を通る 2 チャネル（`v_target` の下方クランプと TASK-4-4 のオフセット入力口）だけで、
+  `controller.rs` はビット不変
+- 既存の前走車・Following 経路は一字一句そのままで、多車知覚は新しい RNG 系列 `derive("traffic")` を使う
+- 回避はハザード限定で、追い抜きではない
+- TASK-4-4 の遷移機構・定数は変更しない
+
+TASK-4-7b の凍結解除の上限は、契約内の表に列挙してある（`perception.rs` / `decision.rs` /
+`planner.rs` / `driver.rs` / `lib.rs`。`controller.rs` と `sim-vehicle` の差分はゼロ）。
+**次アクション**: Sonnet は契約の必須項目 1〜11 に従って `docs/phase-4-traffic-avoidance.md` を書き、
+提出して Opus ゲートを待つ（待機中は TASK-4-6b の設計を逐次で進めてよい）。
