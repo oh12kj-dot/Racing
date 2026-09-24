@@ -4420,3 +4420,45 @@ diff はゼロ。`NeighbourTruth` を既存構造体へ 6 フィールド追加�
 のみ・未解決リスクだけを渡す）で APPROVED / APPROVED WITH NOTES / REJECTED を
 判定する。APPROVED なら Architect が `## TASK-4-7b` の `# NEXT SONNET TASK` を
 起票する。待機中、Sonnet は TASK-4-6b の設計に逐次で進んでよい。
+
+---
+
+## TASK-4-7a ゲート裁定 APPROVED WITH NOTES・TASK-4-7b 起票（Opus・2026-09-24）
+
+**現在地**: Opus が `docs/phase-4-traffic-avoidance.md` を bounded gate review し、
+**APPROVED WITH NOTES（拘束的是正 16 件）**と判定した（全文は `TODO.md`
+「## TASK-4-7a Architect ゲート裁定」）。`crates/` の diff が空であることを確認済み。
+
+骨格は承認した。承認したのは次の点である。
+- `NeighbourTruth` の拡張（`id` はスロット添字。`World::vehicles` は push のみなので安定）
+- `sim-core` の `s` 順索引
+- 3 類型のハザード判定と横重なり判定
+- `v_target` の下方クランプとオフセット入力口の 2 チャネル
+- `DriverIntent` で回避要求を運ぶこと
+- 発生源つきの調停
+
+主な是正は次のとおり。
+- 退出条件の欠陥: 横回避が追い越す前に解除される。→ 対象 `id` をラッチし、回避しない経路との
+  重なりで保持を判定する。
+- `v_haz` が解除されず、横に避けても手前で止まる。→ 確定済み経路が重なる間だけ効かせる。
+- 凍結中の Decision 遷移ブロックが 30 tick で `Avoiding` を追い出す。→ `prev_mode` を読み、
+  ブロックの後で上書きする。
+- Q3 の構造保証が 1 類型にしか無い。→ 全類型に正常走行ガードを置く。
+- 静止発進での誤起動。→ 進入時だけ接近ゲートを掛ける。
+- 窓 300 m が高速域の停止距離より短い。→ 750 m にする。
+- 前方と後方の枠が共通で、前方のハザードが隠れる。→ 枠を分け、自車は添字で除外する。
+- Decision に判定の入力が無い。→ `HazardContext` を渡す。
+- `compute_l_trans` が private。→ 凍結行の外にラッパーを 1 つだけ追加許可する。
+- Q2 の行列、Q4 / Q5 の定義、試験用スイッチを、契約で事前登録した。
+
+B2 非空虚性を類推で済ませた件は、ゲートをブロックしない。代わりに TASK-4-7b の **Q0b**（src に触る前に
+実測し、誤起動が 1 件でもあれば停止）として義務化した。
+
+**次アクション**:
+1. Sonnet が `TODO.md` `## TASK-4-7b` の `# NEXT SONNET TASK` に着手する。
+   A-0（文書の先頭に注記）→ Q0 → Q0b（停止条件つき）→ A-1〜A-7 → Q1〜Q8 の順。
+2. commit 前に 1 回の bounded Opus audit を受ける（凍結クレートの変更のため）。
+3. TASK-4-6b は TASK-4-7b の着地後に、P0 / Q0 のハッシュを取り直してから着手する。
+
+**Model / Agent Responsibilities**: Opus = 本ゲート裁定（完了）・TASK-4-7b 実装後の監査。
+Sonnet = TASK-4-7b の実装。

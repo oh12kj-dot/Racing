@@ -17156,7 +17156,7 @@ Stage 3 裁定 §4 の **F1 / F2 / F3 はそのまま有効**。本裁定で 1 �
 
 #### 5. 残作業（テストのみ・`crates/**/src/**` は 1 文字も変更しない）
 
-# NEXT SONNET TASK
+# NEXT SONNET TASK（**失効・履歴**: TASK-3-8b Stage 4。TASK-3-8b は 2026-09-23 クローズ。現行は `## TASK-4-7b`）
 
 **TASK-3-8b Stage 4 — B2-4 の判定を実 OBB/SAT と落ち着き窓へ揃える**
 （Architect = Opus 5 裁定 2026-09-22。上記「### TASK-3-8b Stage 4 裁定」が前提文書）
@@ -20137,7 +20137,7 @@ TASK-4-4 の commit 後に逐次で行う**（同時編集による衝突を避�
 
 ## TASK-4-4 — 横方向スタック実装：オフセット経路（`sim-driver` 部分解凍）（Architect 起票 2026-09-24）
 
-# NEXT SONNET TASK
+# NEXT SONNET TASK（**失効・履歴**: TASK-4-4。完了済み。現行は `## TASK-4-7b`）
 
 **背景**: TASK-4-2 の設計（`docs/phase-4-lateral-authority.md`）は上の「TASK-4-2 Architect
 ゲート裁定」で APPROVED WITH NOTES。**本契約は設計文書に優先する**（裁定の拘束的是正
@@ -20337,7 +20337,7 @@ TASK-4-5 へ渡す。
 
 ## TASK-4-6 — 空力ウェイク実装：スリップストリーム / ダーティエア（`sim-vehicle` 部分解凍）（Architect 起票 2026-09-24）
 
-# NEXT SONNET TASK
+# NEXT SONNET TASK（**失効・履歴**: TASK-4-6。実装完了・既定無効で TASK-4-6b 待ち。現行は `## TASK-4-7b`）
 
 **背景**: TASK-4-3 設計（`docs/phase-4-aero-wake.md`）は Opus ゲートで
 APPROVED WITH NOTES（上の「## TASK-4-3 Architect ゲート裁定」N1〜N9）。
@@ -21428,6 +21428,607 @@ TASK-3-8b Stage 2b（「`controller.rs` の §2(i) の 3 点のみ・定数変�
 
 ---
 
+## TASK-4-7a Architect ゲート裁定（Opus・2026-09-24）— **APPROVED WITH NOTES（拘束的是正 16 件・TASK-4-7b 契約が設計文書に優先）**
+
+**判定対象**: `docs/phase-4-traffic-avoidance.md`（commit `1175865`）・上の提出報告・凍結ソース
+（読み取り・スポット検査のみ）: `sim-driver/src/{perception,decision,planner,driver}.rs`・
+`controller.rs:575-592`・`sim-core/src/world.rs:374,440-530`・`sim-line/src/corridor.rs:123`・
+`sim-core/tests/task4_4_inactivity.rs`。`git diff --stat -- crates/` は空で、`1175865` が触るのは
+`TODO.md` / `HANDOFF.md` / 設計文書の 3 ファイルだけであることを Architect が確認した。
+診断テストの追加は無い（契約上は任意）。
+
+### 判定: **APPROVED WITH NOTES**
+
+骨格は承認する。承認する点は次のとおり。
+- `NeighbourTruth` への既存構造体拡張と、本番の構築箇所 1 箇所
+- `sim-core` 側で `s` 順索引を作り、Driver 側で最終的に絞る 2 段構成
+- 3 類型＋横重なり判定
+- 応答を `v_target` の下方クランプとオフセット入力口の 2 チャネルに限ること（R1）
+- `DriverIntent` で回避要求を運ぶこと
+- 発生源つきの調停（R8）
+- 凍結解除の上限表の採用
+
+R1〜R9 を選び直した箇所は無い。ただし**文書をそのまま実装すると、次の不具合が出る**:
+- 横回避は、避け終える前に解除されて元の線（ハザードの真上）へ戻る（下記 3）
+- `v_haz` が最後まで効き、横に避けているのに停止車の手前で止まる（下記 4）
+- 凍結中の Decision 遷移ブロックが 30 tick で `Avoiding` を追い出す（下記 5）
+- Q3 の「構造的な保証」は 1 類型にしか掛かっていない（下記 1）
+- グリッド発進では全車がハザードに見える（下記 2）
+
+是正はすべて局所的で方針を変えないため、Architect が式まで確定させ、下の `## TASK-4-7b` 契約に
+織り込んだ。**設計文書と TASK-4-7b 契約が食い違う箇所は契約が優先する。** 設計文書の再提出
+（REJECTED 差し戻し）は求めない。
+
+**項目 4 の B2 非空虚性を類推で済ませたこと（実測の先送り）について**: 設計段階の判定を
+ブロックする理由にはしない。ただし**先送りをそのまま認めるわけではない**。理由は次のとおり。
+- 類推の中身（「定常追走では比率 0.95 超」）は定常状態しか見ておらず、B2 自身に含まれる
+  **静止発進を見落としている**（下記 2）。類推だけでは不十分だったことの実例である。
+- 是正 1 で Q3 の不変条件を判定式の構造に組み込んだので、残るリスクは「R4 の趣旨に反する
+  誤起動（発進・インシデント周辺）」だけになった。これは実装前の診断で安く測れる。
+
+→ TASK-4-7b の **Q0b**（src に触る前の実測・停止条件つき）として義務化する。
+
+### 確認済み（正しい）
+
+1. **`id` の安定性**: `World::vehicles` を変更しているのは `world.rs:374` の `push` だけで、
+   `remove` / `swap_remove` / `retain` / 再代入は無い。スロット添字は車の生涯を通じて安定。
+   `drivers[i]` と `vehicles[i]` の添字も一致している（`world.rs:497-503`）。**正しい。**
+2. **`yaw_rel` の式**: `track_tan_yaw = (-tangent.z).atan2(tangent.x)` は `driver.rs:190` と
+   同じ規約。`TrackFrame::lateral`（`sim-track/src/coord.rs:45`）・
+   `VehicleParams::dimensions.{length,width}`・`Vehicle::params()` はいずれも既存の API。
+3. **R2 の RNG**: `derive("traffic")` は親の状態を変えないので、既存 4 系列は不変。
+4. **構築箇所**: `NeighbourTruth` は本番 1 箇所＋ tests 3 箇所、`DriverObservation` は本番 1 箇所＋
+   tests 5 箇所（grep で確認）。数は合っている。ただし `DriverIntent` のリテラルが抜けている（是正 14）。
+5. **T-AI-04**: `:499` と `:501` の間に `.min()` を入れても、最終 `clamp` は無変更なので構造的に保たれる。
+6. **Following ゲートの `matches!` 拡張**: `Avoiding` が一度も立たなければビット不変。
+   `engagement` は `decision.rs` の外で使われていない（grep 確認）。`Avoiding` 中に
+   `engagement` が 0 へ漸近しても挙動に影響しない。
+7. **項目 11**: 調停の枠、拡張点、先送りの範囲、「後から着地する側がハッシュを取り直す」手順。**正しい。**
+8. **凍結解除範囲**: 上限表をそのまま採用しており、上限を超えていない。ただし文書の 6(a) は、
+   上限表の外にある 1 点（`compute_l_trans` の可視性）を必要とする。Architect が明示的に 1 点だけ
+   追加許可する（是正 7）。
+9. **性能見積もり**: オーダーは妥当（24 台で追加は数十 μs 以下）。いくつかの項目が抜けているが、
+   結論は変わらない（注記 N2）。
+
+### 拘束的是正
+
+1. **（重大）Q3 の構造保証が 4-1 にしか掛かっていない。** 文書が示したのは
+   `STOP_RATIO 0.5 < 0.8` だけで、4-2（`|t_dot| > 5`）と 4-3（間に合わない接近）は、
+   リミット内を `0.8·v_profile` 以上で走る車でも真になりうる。これでは R4 の「判定式の構造で
+   保証する」を満たさない。
+   → 全類型に先立って **正常走行ガード**を置く:
+   `normal(obj) := t_right(s_obj) ≤ obj.t ≤ t_left(s_obj) && obj.s_dot ≥ Q3_NORMAL_RATIO·v_profile(s_obj)`
+   （`Q3_NORMAL_RATIO = 0.8`・契約 Q3 の値）。`normal(obj)` が真なら、その候補はどの類型でも
+   ハザードにならない。ガードは Decision が実際に使った**認知値**で評価する。Q3 の「0 件」も
+   認知値で数える（構造不変条件）。真値で数えた件数は報告のみとする。
+2. **（重大）静止発進で全車がハザードに見える。** グリッドでは全車の `s_dot ≈ 0 < 0.5·v_profile` で、
+   同じ列の前後の車は横にも重なる。文書の 4-1 では、発進の瞬間に後続車がほぼ全員 `Avoiding` に入り、
+   Q1(c) は tick ≈ 1 で空虚になる。B2 の発進挙動も変わる。
+   → **進入時だけ**、全類型に接近ゲート `v_self − obj.s_dot > V_CLOSE_MIN_MPS` を掛ける
+   （`= 2.0`＝`2·SIGMA_S_DOT_MAX`。最悪の認知ノイズで反転しない幅）。4-1 にはさらに
+   `obj.s_dot < STOP_RATIO_THRESHOLD·v_self` を掛ける（自車から見ても異常に遅いこと）。
+   並んで発進する車同士は、どちらの条件も満たさない。発進で前の車が本当にストールした場合は
+   両方とも真になる。これは Q5 の対象で、正しい。
+3. **（重大）解除の不具合: 横回避が、追い越す前に解除される。** 文書の退出条件
+   「横重なりが不成立」は、回避オフセットが効いた瞬間（自車の `t_plan` が相手から離れた瞬間）に
+   真になる。dwell 0.5 s の後に `Avoiding` を抜けると横目標が消え、遷移完了後に A-3 が元の線、
+   つまり**ハザードの真上**へ戻す。
+   → `Avoiding` は対象車の `id` を**ラッチ**して持つ。保持条件 `hold` は次の 3 つの論理積とする。
+   - (i) ラッチ中の車がまだ抜けていない: `signed_delta_s(s_self, s_obj) ≥ −(REAR_CLEAR_MARGIN_M + hl_sum)`
+   - (ii) その車の退出版ハザード述語が真（是正 5 の表）
+   - (iii) **回避しなかった場合の経路** `t_ref(s_obj) + scenario_offset` と横に重なっている
+     （余裕は `OVERLAP_MARGIN_M + EXIT_OVERLAP_EXTRA_M`・`EXIT_OVERLAP_EXTRA_M = 0.5`）
+
+   ラッチ中の車が `PerceivedTraffic` から消えたら `hold = false`。接近ゲート（是正 2）は
+   **進入にだけ**掛け、保持には掛けない。掛けると、停止車の手前で相対速度が 0 になった瞬間に
+   抜け、加速して再進入する振動が起きる。
+4. **（重大）`v_haz` が解除されず、横に避けても手前で止まる。** 文書では、`Avoiding` の間は
+   `v_haz` が常に `.min()` で効く。横回避を選んでも、停止車に対する停止速度曲線に従って止まってしまう。
+   → `AvoidanceRequest.v_cap: Option<f64>` とする。**確定済みの経路**（前 tick の
+   `Plan.offset` の `path`。`None` なら基準線）が `s_obj` で相手と横に重なる間だけ
+   `Some(v_haz)` とし、重ならなくなったら `None` にする。要求した横目標ではなく
+   **確定済みの経路**で判定するので、A-3 が遷移中の再ターゲットを無視した場合も、減速が自動的に残る。
+5. **（重大）凍結中の Decision 遷移ブロックとの合成が未設計。** `decision.rs:125-151` の `desired`
+   は決して `Avoiding` にならない。`self.mode == Avoiding` で dwell を満たすと、このブロックが
+   無条件に `Following` / `FreeAir` へ戻す。
+   → 合成の手順を契約 A-4 で確定する。
+   1. ブロックの直前で `prev_mode` と `prev_ticks` を読む（状態は変えない）。
+   2. ブロックを逐語で実行する。
+   3. その後に回避ロジックで上書きする。
+      - 進入時: `mode = Avoiding`・`ticks_in_mode = 0`（dwell 免除）。
+      - `hold` の間: `mode = Avoiding`・`ticks_in_mode = prev_ticks + 1`。
+      - `hold` が偽になったら、ブロックの結果に任せる。ブロック自身が dwell 30 tick を課すので、
+        退出の dwell は自動的に守られる。
+
+   ハザードが無ければ上書きは何もしないので、ビット一致する。退出版の述語（ヒステリシス）は
+   全類型について定める（文書は 4-1 しか書いていない）。
+   - 4-1: `s_dot < EXIT_MARGIN·STOP_RATIO·v_profile`
+   - 4-2: `|yaw_line| > YAW_SPIN/EXIT_MARGIN || |t_dot_line| > T_DOT_SPIN/EXIT_MARGIN`
+   - 4-3: `a_needed > CLOSING_SAFETY/EXIT_MARGIN·a_plan`
+   - 正常走行ガード（是正 1）は保持中も有効とする。
+6. **（重大）Decision に判定の入力が無い。** `Decision::update` の引数は
+   `(model, state, perceived, gap)` だけで、`v_profile(s_obj)`・`limit_bounds`・`t_ref`・envelope・
+   確定済みのオフセット経路のどれも無い。文書は「`traffic` 相当の引数を追加」としか書いていない。
+   → 末尾に `traffic: &PerceivedTraffic, ctx: &HazardContext<'_>` を追加する（契約 A-4）。
+   確定済みのオフセット経路は `Driver::last_plan.offset`（前 tick）から渡す。Planner に
+   アクセサは足さない。
+7. **（重大）`compute_l_trans` / `start_offset_path` は private で、しかも凍結行（`:208`・`:222`）の中にある。**
+   `decision.rs` からは呼べない。
+   → **上限表への Architect の追加許可は 1 点だけ**とする: `planner.rs` の `:236` より後
+   （凍結行の外）に、次のラッパーを 1 つ追加する。
+   `pub(crate) fn offset_transition_length(a: f64, v0: f64, reaction_time: f64, envelope: &PerformanceEnvelope) -> f64 { compute_l_trans(a, v0, reaction_time, envelope) }`
+   本体の複製は禁止する（複製すると乖離するため）。
+8. **`v_haz` の `margin` が未定義。** `gap_s` は車体中心間の弧長。
+   → `margin = hl_self + obj.half_length + STOP_BUFFER_M`（`STOP_BUFFER_M = 2.0`）。
+   自車の寸法は、`DriverObservation` の新フィールド `ego_half_length` / `ego_half_width` で渡す
+   （`sim-core` が `VehicleParams::dimensions` から入れる）。
+9. **`a_plan` の定義を契約項目 5 に合わせる。**
+   → `a_plan = deliverable_brake_decel(env, v_self, κ_self, braking_skill, 1.0) · lerp(0.80, 1.00, braking_skill) · BRAKE_PLAN_SAFETY`
+   （`κ_self = trajectory.curvature_at(s_self)`）。
+   - skill 係数は `planner.rs:400` と同じ。文書は落としていた。
+   - `A_BRAKE_FLOOR` の `.max` は付けない。付けると「Controller が出せる量以下」を破りうる。
+   - コーナーで回避する場合は `trail_brake_factor` が効くので、κ を渡す。
+
+   4-3 の `a_needed` は `max(Δv,0)² / (2·max(gap_s − margin, 0.1))` とし、同じ `a_plan` と比べる。
+10. **（重大）`H_HAZ_MAX_M = 300` は高速域の停止距離より短い。**
+    - 契約項目 2 は「`H_HAZ` は自車の停止距離から導く」と定めている。
+    - `v_target` の実測上限は 75.3 m/s（HANDOFF §9）で、そのとき
+      `v²/(2·4) + 20 = 729 m` になる。49 m/s を超えると 300 m のクランプが効き、項目 2 の導出が
+      崩れる。
+    - 文書の「保守的な 4.0 m/s²」は、クランプで打ち消されている。
+
+    → `H_HAZ_MAX_M = CORE_FWD_WINDOW_M = 750.0`。コストは件数の上限で抑えるので、窓長には依存しない。
+11. **（重大）近傍リストの選択で前方のハザードが隠れる／自車除外が誤り／スライスが作れない。**
+    - (a) `|Δs|` 昇順の共通上限（`K = 6`・`sim-core` 16 件）では、密集した後方の車（グリッド・
+      再発進）が枠を埋め、前方の停止車が落ちる。→ 前方と後方で枠を分ける。
+      - Driver 側: `TRAFFIC_K_FWD = 4`（`Δs ≥ 0`・真横を含む）＋ `TRAFFIC_K_REAR = 2`
+      - `sim-core` 側: `CORE_SCAN_CAP_FWD = 12`・`CORE_SCAN_CAP_REAR = 4`
+      - 後方の窓: `CORE_REAR_WINDOW_M = 50.0`（`≥ R_REAR_M`）
+    - (b) 自車の除外を「`signed_delta_s = 0` で自然に落ちる」に頼ってはいけない。真横の車も
+      `Δs = 0` になりうる。→ `sim-core` が**添字 `i` で**自車を除外する。
+    - (c) 循環歩行の結果は `neighbours` の連続部分列にならないので、`&[NeighbourTruth]` を
+      そのまま渡せない。→ `World` が持つ再利用バッファ `traffic_scratch: Vec<NeighbourTruth>` を
+      使う（`neighbour_scratch` と同じ `mem::take` 方式）。車ごとに `clear` してから詰める。
+    - (d) 索引のソートキーは `(s, 添字)` とし、同値の順序を決定論的にする。歩行は最大 `n − 1` 歩で止める。
+12. **認知ノイズが他車の位置に乗っていない。** 既存の規律（`perception.rs:228-244`）では、ノイズは
+    距離（`gap_s`）と速度に乗る。文書は `s_dot` / `t_dot` / `yaw_rel` にしか乗せていない。
+    → スロットごとに 5 成分とする。
+    - `Δs`: `SIGMA_GAP_S_MAX`
+    - `t`: `SIGMA_T_MAX`
+    - 残りの 3 成分: 文書の値のまま
+
+    σ はいずれも `(1 − spatial_awareness)` 倍し、`.max(f64::MIN_POSITIVE)` を付けて**常に**乱数を
+    引く（既存と同じ。σ = 0 でも消費回数が変わらない）。ノイズは**遅延後の**スナップショットに
+    掛ける。1 tick の消費回数は `5 × (遅延後スナップショットの Some の数)` で、順序はスロット順・
+    成分順で固定する。
+13. **横回避の座標系と成立判定。** 文書 6(b) は、絶対値の `t`（`obj.t + w_clear`）と
+    オフセット座標の `current_offset` を混ぜて比べている。`target_offset` は `t_ref(s)` から
+    測る量である。→ 契約 A-4 で次のように確定する。
+    - 側ごとの目標は絶対値 `t` で決め、`lateral_target = target_abs − t_ref(s_obj)` へ変換する。
+    - 余地の検査は `s_obj` と `s_obj + REAR_CLEAR_MARGIN_M + hl_sum` の 2 点の `limit_bounds` で行う。
+    - 成立判定は `gap_s − hl_sum − v_self·preview_delay_s ≥ offset_transition_length(...)`。
+      車長と知覚遅延を含める。
+    - 評価するのは、確定済み経路が遷移中でないとき（`None` または完了済み）だけとする。
+    - ラッチ中で、横目標がまだ決まっていない間は**毎 tick 再評価**する（減速で `l_trans` が縮む）。
+      決めた横目標はラッチが続く間は固定する。
+    - 解除後は `obs.target_offset_m`（シナリオ値）へ戻す。文書 6(c) の「`0.0` へ戻す」は誤り。
+14. **項目 8 と本文の矛盾、および構築箇所の漏れ。**
+    - 項目 8 は `Planner::update` の引数追加と `OffsetSource` の調停を `planner.rs` に置いているが、
+      §7 は `DriverIntent` で運ぶとしている。→ **`DriverIntent` で運び、`Planner::update` の
+      シグネチャは無変更**とする。調停は `driver.rs` にだけ置く。`planner.rs` の変更は、
+      ゲートの拡張・`v_cap` の挿入・是正 7 のラッパーの 3 点だけとする。
+    - `DriverIntent` のリテラル（`driver.rs:102`・`tests/driver.rs:351`・`:360`）が列挙から
+      抜けている。→ `avoidance: None` を追加する。
+15. **4-2 は基準線に対して測る。** トラック接線に対する `t_dot` は、正常な走行ラインの横断でも
+    `v·dt_ref/ds`（シケインでは 5 m/s 級）になり、4-2 の閾値に近い。
+    → `yaw_line = wrap_angle(yaw_rel − h)`・`t_dot_line = t_dot − s_dot·tan(h)`
+    （`h = trajectory.heading_offset_at(s_obj)`）で判定する。全車が同じ基準線を共有しているので
+    意味がある。是正 1 のガードと二重に守る形になる。
+16. **項目 9 の宣言が抜けている。** 契約は次のものを設計文書で宣言するよう求めていたが、
+    文書は「契約本文を唯一の正とし複製しない」として宣言していない。
+    - Q2 のシナリオ行列
+    - Q4 の吹き飛びの上限
+    - Q5 の「再開」の定義
+    - 期待値が変わりうるテストの列挙
+    - Q1(b) の試験用スイッチの仕組み
+
+    → 結果がまだ一つも無い今、Architect が契約 B 節で宣言する（事前登録として有効）。
+    期待値が変わりうるテストの列挙は**空**とする（1 本も変えない）。その唯一の帰結として、
+    `task4_4_inactivity.rs` のシナリオ (b) には、ウェイクの前例と同じ 1 行
+    `world.set_traffic_avoidance_enabled(false);` を足す。定数 `EXPECTED_*` は不変とする。
+
+### 注記（拘束しない）
+
+- **N1**: `s_dot = v·tangent` は、中心線から外れた位置では厳密な `ds/dt` ではない（`1/(1−κt)` 倍の差）。
+  自車の速度（物理速度）と比べる量なので、この定義のほうが整合的である。フィールドの doc コメントに
+  「トラック接線方向の物理速度」と書くこと。
+- **N2**: 性能見積もりから抜けている項目: 真値の拡張で増える `frame_at` × 24 回、候補ごとの
+  `v_at` / `limit_bounds` / `t_at` / `heading_offset_at`、ラッチ中の毎 tick の成立判定
+  （`compute_l_trans` 3 反復 × 最大 2 側）。どれも数十 μs 以下で、結論は変わらない。
+  既存の前走車探索（24×24 の線形走査）は R7 どおり残し、コストを Q7 の報告に添える。
+- **N3（チャタリング）**: 進入時の dwell 免除は、是正 3・5 を入れた上で**許容する**。理由は次のとおり。
+  - ノイズは τ = 0.5 s の低域通過で、1 tick のスパイクが出ない。
+  - 進入には接近ゲートと正常走行ガードが掛かる。
+  - 保持は `id` ラッチと退出ヒステリシスで決まる。
+
+  同じ `id` に退出後 60 tick 以内に再進入した回数を、Q3 で報告する（報告のみ）。
+- **N4（R5 の空白）**: 停止車の直前で減速しきった自車は、`l_trans` が静止時でも約 46 m
+  （`L_TRANS_MIN_M = 10`・`N_PREVIEW` 拘束）あるため、横に抜けられない。「後ろで止まったまま」
+  （blocked）は R5 の範囲では正しい帰結である。ただし件数によっては、短い緊急遷移の別提案が
+  必要になる。→ Q2 / Q5 で数え、停止条件つきで報告する（契約 B 節）。
+
+### 次
+
+TASK-4-7b を下記 `## TASK-4-7b` で起票した（`# NEXT SONNET TASK`）。TASK-4-4 / TASK-4-6 の
+`# NEXT SONNET TASK` 見出しは完了済みのため「失効・履歴」に付け替えた。設計文書の先頭には、
+本裁定が優先する旨の注記を TASK-4-7b の最初の作業として Sonnet が追加する。
+
+---
+
+## TASK-4-7b — 多車 Perception + 衝突回避：実装（`sim-driver` 部分解凍）（Architect 起票 2026-09-24）
+
+# NEXT SONNET TASK
+
+**背景**: TASK-4-7a の設計（`docs/phase-4-traffic-avoidance.md`）は、上の「TASK-4-7a Architect
+ゲート裁定」で APPROVED WITH NOTES となった。**本契約は設計文書に優先する**（拘束的是正 1〜16 を
+式まで織り込み済み）。文書は背景として読み、式と定数は本契約から取ること。
+TASK-4-7 契約の R1〜R9 はすべて有効である。
+
+**Objective**: 多車の近傍知覚（前方・側方・後方）と、ハザード（停止／低速異常・スピン・Following では
+間に合わない接近）に対する「減速＋回避オフセット」を実装する。S-08（二次事故率 < 10%）と
+T-RACE-06 / 08 の専用受け入れテストを成立させる。**ハザードが一度も立たない走行は、変更前と
+全車ビット一致**であること。
+
+### A. 実装仕様（この通りに書く。列挙に無い変更は REJECT）
+
+**A-0. 最初の作業（src に触る前）**: 設計文書の先頭に「TASK-4-7a ゲート裁定（TODO.md）と
+TASK-4-7b 契約が本文書に優先する」旨の注記を追加する。続けて B 節の Q0 / Q0b を実施する。
+
+**A-1. 真値と索引（`crates/sim-core/src/world.rs`・新規 `crates/sim-core/src/traffic.rs`。どちらも非凍結）**
+
+- `NeighbourTruth` の構築（`world.rs:474-480`）を、文書 §1 の式で拡張する（`for (i, entry) in ...enumerate()`）。
+  - 追加フィールド: `id: i as u32`、`s_dot = v·frame.tangent`、`t_dot = v·frame.lateral`、
+    `yaw_rel = wrap_angle(yaw − (−tangent.z).atan2(tangent.x))`、`half_length` / `half_width`
+    （`params().dimensions` の半分）。
+  - 既存の `s` / `t` / `speed` の 3 式は変えない。
+- `World` に次のフィールドを追加する。
+  - `traffic_avoidance_enabled: bool`（既定 `true`）と `pub fn set_traffic_avoidance_enabled(&mut self, enabled: bool)`
+    （doc コメントに「試験用。`false` のとき各 Driver に空の候補を渡す。AI 出力の直接操作ではない」と書く）
+  - 再利用バッファ `traffic_scratch: Vec<NeighbourTruth>` と `traffic_order: Vec<usize>`
+    （`neighbour_scratch` と同じ `mem::take` 方式・tick ごとの新規確保なし）
+- 索引の構築（`traffic.rs`）: `neighbours` を組んだ直後・Driver ループの前に 1 回だけ作る
+  （60 Hz 側。`contact.rs:140-148` の 240 Hz 側のソートは流用しない）。
+  - `order` を `(s, 添字)` の辞書順でソートする（`partial_cmp().unwrap_or(Equal)` の後に `then(a.cmp(&b))`）。
+  - `enabled == false` のときは作らない。
+- 車 `i` の候補（`traffic.rs` の関数）:
+  1. `order` 上の `i` の位置を探す（二分探索、または添字→位置の逆引き表）。
+  2. 前方と後方へ循環歩行する（どちらも最大 `n − 1` 歩）。
+     - 前方: `0 ≤ signed_delta_s(s_i, s_j) ≤ CORE_FWD_WINDOW_M` の間、最大 `CORE_SCAN_CAP_FWD` 件
+     - 後方: `−CORE_REAR_WINDOW_M ≤ Δs < 0` の間、最大 `CORE_SCAN_CAP_REAR` 件
+     - `j == i` は添字で除外する。
+  3. 結果を `traffic_scratch` へ詰める。順序は前方（歩行順）→ 後方（歩行順）とする。
+  - 定数: `CORE_FWD_WINDOW_M = 750.0` / `CORE_REAR_WINDOW_M = 50.0` / `CORE_SCAN_CAP_FWD = 12` /
+    `CORE_SCAN_CAP_REAR = 4`。
+- `DriverObservation` の構築に次の新フィールドを渡す。
+  - `traffic_candidates: &traffic_scratch`（無効時・単独時は空）
+  - `ego_half_length` / `ego_half_width`（自車の `dimensions` の半分）
+- `lib.rs`（sim-core）に `mod traffic;` を追加する（公開 API にはしない）。
+
+**A-2. 近傍車の知覚（`crates/sim-driver/src/perception.rs`。`:186-244` と既存の `Perception` は一字一句不変）**
+
+- `NeighbourTruth` に 6 フィールドを追加する（doc コメント付き。`s_dot` は「トラック接線方向の物理速度」）。
+- 新しい型:
+  - `pub struct PerceivedCar { pub id: u32, pub ds: f64, pub t: f64, pub s_dot: f64, pub t_dot: f64, pub yaw_rel: f64, pub half_length: f64, pub half_width: f64 }`
+  - `pub struct PerceivedTraffic { pub cars: [Option<PerceivedCar>; TRAFFIC_K] }`
+
+  どちらも `Clone, Copy, Debug, PartialEq`。スロット 0..4 は前方（`ds` 昇順）、4..6 は後方（`|ds|` 昇順）。
+- 新しい型 `pub struct TrafficPerception`: 新規の独立した構造体で、既存の `Perception` にはフィールドを
+  足さない。
+  - `new(model, rng)`: 遅延段数と容量は `Perception::new` と同じ式で決める。
+    `VecDeque<[Option<PerceivedCar>; TRAFFIC_K]>` は `with_capacity` で確保する。
+  - ノイズ状態: `[(u32, [f64; 5]); TRAFFIC_K]` と有効数。
+  - σ: 5 成分とも `(1 − spatial_awareness)` 倍する。
+- `pub fn update(&mut self, self_s: f64, self_speed: f64, candidates: &[NeighbourTruth], track: &Track) -> PerceivedTraffic`
+  1. 選択は**真値**で行う。
+     - `ds = track.signed_delta_s(self_s, c.s)`
+     - 前方 `0 ≤ ds ≤ h_haz(self_speed)`、後方 `−R_REAR_M ≤ ds < 0`
+     - `h_haz(v) = clamp(v²/(2·A_HAZ_REF_MPS2) + HAZ_MARGIN_M, H_HAZ_MIN_M, H_HAZ_MAX_M)`
+     - 前方は `(ds, id)`、後方は `(|ds|, id)` の昇順で安定ソートし、先頭 `TRAFFIC_K_FWD` 件 /
+       `TRAFFIC_K_REAR` 件を取る（固定長配列上の挿入ソート・ヒープ確保なし）。
+  2. リングバッファへ `push_front` し、`preview_delay` 段遅れのスナップショットを取り出す
+     （`perception.rs:210-211` と同じ添字計算）。
+  3. スナップショットの `Some` の各スロットについて、スロット順に処理する。
+     - 前 tick のノイズ状態を `id` で探す。無ければ 0 から始める。
+     - 5 成分（`ds`, `t`, `s_dot`, `t_dot`, `yaw_rel` の順）について `rng.normal(0, σ.max(MIN_POSITIVE))` を
+       引き、`approach_exponential(…, PERCEPTION_NOISE_TAU, SIM_DT)` で更新して加算する。
+     - `id` と寸法にはノイズを乗せない。
+     - ノイズ状態の配列は今回のスナップショットの並びで置き換える（窓を出た車は自然に消える）。
+- 定数:
+
+  | 定数 | 値 | 由来 |
+  |---|---|---|
+  | `TRAFFIC_K_FWD` | 4 | 是正 11 |
+  | `TRAFFIC_K_REAR` | 2 | 是正 11 |
+  | `TRAFFIC_K` | 6 | |
+  | `R_REAR_M` | 20.0 | |
+  | `A_HAZ_REF_MPS2` | 4.0 | |
+  | `HAZ_MARGIN_M` | 20.0 | |
+  | `H_HAZ_MIN_M` | 50.0 | |
+  | `H_HAZ_MAX_M` | 750.0 | 是正 10 |
+  | `SIGMA_S_DOT_MAX` | `SIGMA_V_MAX` | |
+  | `SIGMA_T_DOT_MAX` | `0.2·SIGMA_V_MAX` | |
+  | `SIGMA_YAW_REL_MAX` | 0.05 | |
+
+  `Δs` と `t` の σ は既存の `SIGMA_GAP_S_MAX` / `SIGMA_T_MAX` を使う。
+
+**A-3. ハザード述語（`crates/sim-driver/src/decision.rs`・純関数群。TASK-4-8 の拡張点）**
+
+各候補 `c`（認知値）について、次の量を使う。
+- `s_obj = wrap_s(perceived.s + c.ds)`
+- `gap = c.ds`
+- `hl_sum = ego_hl + c.half_length`
+- `(t_r, t_l) = corridor.limit_bounds(s_obj)`
+- `v_p = speed_profile.v_at(s_obj)`
+- `h = trajectory.heading_offset_at(s_obj)`
+- `yaw_line = wrap_angle(c.yaw_rel − h)`
+- `t_dot_line = c.t_dot − c.s_dot·h.tan()`
+
+述語:
+- **ガード（是正 1）**: `normal = t_r ≤ c.t ≤ t_l && c.s_dot ≥ Q3_NORMAL_RATIO·v_p`。`normal` なら、
+  進入・保持とも**偽**。
+- **接近ゲート（是正 2・進入のみ）**: `v_self − c.s_dot > V_CLOSE_MIN_MPS`。
+- **4-1 進入**: `c.s_dot < STOP_RATIO_THRESHOLD·v_p && c.s_dot < STOP_RATIO_THRESHOLD·v_self`。
+  **保持**: `c.s_dot < EXIT_MARGIN·STOP_RATIO_THRESHOLD·v_p`。
+- **4-2 進入**: `|yaw_line| > YAW_SPIN_THRESHOLD_RAD || |t_dot_line| > T_DOT_SPIN_THRESHOLD_MPS`。
+  **保持**: 同じ式で、両しきい値を `EXIT_MARGIN` で**割った**値を使う。
+- **4-3**: `a_needed = max(v_self − c.s_dot, 0)² / (2·max(gap − margin, 0.1))`。
+  進入は `a_needed > CLOSING_SAFETY_FACTOR·a_plan`、保持は `a_needed > CLOSING_SAFETY_FACTOR/EXIT_MARGIN·a_plan`。
+- **横重なり**: `t_pred = clamp(c.t + c.t_dot·gap/max(v_self, 1.0), t_r, t_l)`。
+  - 進入と `v_cap` の判定では、**確定済み経路**の `t_plan = t_ref(s_obj) + committed.map_or(0, |p| p.dt(track, s_obj))` を使う。
+  - 保持では、**回避しない経路** `t_ref(s_obj) + scenario_offset` を使う。
+  - 条件は `|t_plan − t_pred| < ego_hw + c.half_width + OVERLAP_MARGIN_M`。保持ではさらに
+    `+ EXIT_OVERLAP_EXTRA_M` を加える。
+- 共通の量:
+  - `margin = hl_sum + STOP_BUFFER_M`
+  - `a_plan = deliverable_brake_decel(env, v_self, trajectory.curvature_at(perceived.s), braking_skill, 1.0) · lerp(0.80, 1.00, braking_skill) · BRAKE_PLAN_SAFETY`
+    （`A_BRAKE_FLOOR` は付けない）
+  - `d_delay = v_self·preview_delay_s + 0.5·v_self/PEDAL_RATE_MIN_PER_S`
+  - `v_haz = sqrt(max(c.s_dot, 0)² + 2·a_plan·max(gap − margin − d_delay, 0))`
+- 定数（結果を見て変えない）:
+
+  | 定数 | 値 |
+  |---|---|
+  | `STOP_RATIO_THRESHOLD` | 0.5 |
+  | `Q3_NORMAL_RATIO` | 0.8 |
+  | `YAW_SPIN_THRESHOLD_RAD` | 0.5 |
+  | `T_DOT_SPIN_THRESHOLD_MPS` | 5.0 |
+  | `CLOSING_SAFETY_FACTOR` | 0.9 |
+  | `V_CLOSE_MIN_MPS` | 2.0 |
+  | `OVERLAP_MARGIN_M` | 0.3 |
+  | `EXIT_OVERLAP_EXTRA_M` | 0.5 |
+  | `STOP_BUFFER_M` | 2.0 |
+  | `BRAKE_PLAN_SAFETY` | 0.9 |
+  | `PEDAL_RATE_MIN_PER_S` | 3.0 |
+  | `W_CLEAR_MARGIN_M` | 1.0 |
+  | `REAR_CLEAR_MARGIN_M` | 10.0 |
+  | `EXIT_MARGIN` | 1.2 |
+
+  `PEDAL_RATE_MIN_PER_S` は `controller.rs:432-434` の下限 3 を写した値で、`controller.rs` は変更しない。
+
+**A-4. Decision の状態機械（`decision.rs`。`:125-151` と `:162-174` は一字一句不変）**
+
+- 型:
+  - `pub struct AvoidanceRequest { pub v_cap: Option<f64>, pub lateral_target: Option<f64> }`（Copy・PartialEq・Debug）
+  - `DriverIntent` に `pub avoidance: Option<AvoidanceRequest>` を追加する。
+  - `pub struct HazardContext<'a> { track, trajectory, corridor, speed_profile, envelope, committed_offset: Option<OffsetPath>, scenario_offset: f64, ego_half_length: f64, ego_half_width: f64, preview_delay_s: f64 }`
+  - `Decision` に `latch: Option<AvoidLatch { id: u32, lateral_target: Option<f64> }>` を追加する。
+- `update` の末尾に `traffic: &PerceivedTraffic, ctx: &HazardContext<'_>` を追加する。
+- 手順:
+  1. `:125` の直前で `let prev_mode = self.mode; let prev_ticks = self.ticks_in_mode;`（読むだけ）。
+  2. `:125-151` を逐語で実行する。
+  3. **回避の上書き**（`:151` の直後、`engagement` の計算の前）:
+     - `latch` が `Some` かつ `prev_mode == Avoiding` の場合:
+       - `hold`（是正 3 の (i)(ii)(iii)。ラッチ中の `id` が `traffic` に無ければ偽）が真なら、
+         `self.mode = Avoiding`・`self.ticks_in_mode = prev_ticks.saturating_add(1)`。
+       - 偽なら、ステップ 2 の結果のままにする。`self.mode != Avoiding` になったら `latch = None`。
+     - `latch` が `None` の場合: 前方スロットのうち、ガードが偽、接近ゲートが真、進入述語
+       （4-1 / 4-2 / 4-3 のいずれか）が真、横重なり（確定済み経路）が真の候補を探す。
+       あれば `gap` が最小の 1 台（同値なら `id` が小さい方）をラッチし、
+       `self.mode = Avoiding`・`self.ticks_in_mode = 0`（**進入時だけ dwell を免除**）。
+     - ラッチ中に、より近い別の候補が進入条件を満たしたら、ラッチの `id` を付け替える
+       （`mode` / `ticks` は変えない。横目標は、未確定なら再評価し、確定済みなら維持する）。
+  4. **横目標**（ラッチ中で `lateral_target == None`、かつ `committed_offset` が `None` または
+     完了済みのときだけ、毎 tick 評価する）:
+     - `w_clear = ego_hw + c.half_width + W_CLEAR_MARGIN_M`
+     - 左の候補 `tl = c.t + w_clear`、右の候補 `tr = c.t − w_clear`（絶対値の `t`）。
+     - 各側は次の 3 条件をすべて満たすときに成立する。
+       - (i) 2 点 `s_obj` と `s_obj + REAR_CLEAR_MARGIN_M + hl_sum` のどちらでも
+         `limit_bounds` の内側に `ego_hw` 以上の余地がある。
+       - (ii) 他の候補（前方スロットのラッチ以外と、後方スロット）が、その側の目標と横に重ならない
+         （横重なりの式で `t_plan := 目標` として判定）。
+       - (iii) `gap − hl_sum − v_self·preview_delay_s ≥ offset_transition_length(lt − cur, v_self, reaction_time, env)`。
+         ここで `lt = 目標 − t_ref(s_obj)`、`cur` は確定済み経路の現在の目標（`None` なら 0）。
+     - 両側とも成立すれば、`|lt − cur|` が小さい側を選ぶ。同値なら左。
+     - 決まった `lt` は、ラッチが続く間は固定する。どちらの側も成立しなければ `None` のまま
+       （減速のみ）。
+  5. **要求**: `self.mode == Avoiding` なら
+     `avoidance = Some(AvoidanceRequest { v_cap, lateral_target })`。
+     - `v_cap`: ラッチ中の車が**確定済み経路**と横に重なる間は `Some(v_haz)`、重ならなければ `None`。
+     - それ以外のモードでは `avoidance = None`。
+- `engagement` の目標（`self.mode == Following`）は変えない（`Avoiding` 中は 0 へ漸近するが、
+  使われていない）。
+
+**A-5. Planner（`planner.rs`。`:136-236` と `:288-345` は一字一句不変・`update` のシグネチャ不変）**
+
+変更は次の 3 点だけ。
+1. `:486` を `if matches!(intent.mode, DriverMode::Following | DriverMode::Avoiding) {` にする。
+2. `:499` と `:501` の間に
+   `if let Some(req) = intent.avoidance { if let Some(vc) = req.v_cap { v_target = v_target.min(vc); } }`
+   を挿入する。
+3. `:236` の後にラッパー `pub(crate) fn offset_transition_length(...)` を追加する（是正 7・本体は
+   `compute_l_trans` を呼ぶだけ）。
+
+**A-6. Driver の配線（`driver.rs`。`update` の層の順序は不変）**
+
+- `DriverObservation` に次のフィールドを追加する。
+  - `pub traffic_candidates: &'a [NeighbourTruth]`
+  - `pub ego_half_length: f64`
+  - `pub ego_half_width: f64`
+- `Driver` に `traffic: TrafficPerception` を追加する。`Driver::new` で
+  `TrafficPerception::new(&model, rng.derive("traffic"))` とし、既存の `derive` 4 行は動かさない。
+- `perception.update(...)` の直後に
+  `let traffic = self.traffic.update(truth.s, truth.speed, obs.traffic_candidates, obs.track);`
+  を置く。
+- Decision の呼び出しに `&traffic, &HazardContext { ..., committed_offset: self.last_plan.offset.map(|o| o.path), scenario_offset: obs.target_offset_m, preview_delay_s: self.perception.preview_delay_ticks() as f64 * SIM_DT, ... }`
+  を追加する。
+- **調停（R8）**: `let target_offset = match intent.avoidance.and_then(|a| a.lateral_target) { Some(lt) => lt, None => obs.target_offset_m };`
+  （優先順位は Avoidance > Scenario。BlueFlag は `// 予約: TASK-4-8` のコメントで枠だけ残す）。
+  これを `planner.update` の最後の引数に渡す。回避が非活性なら `obs.target_offset_m` がそのまま通る。
+- 読み出しアクセサ `pub fn traffic(&self) -> PerceivedTraffic` を追加する（最後の値を保持）。
+  ラッチ中の `id` は `intent().avoidance` と `intent().mode` から読めるので、それ以外は追加しない。
+- `driver.rs:102` の `DriverIntent` 初期値に `avoidance: None` を追加する。
+- `lib.rs`（sim-driver）: `PerceivedCar` / `PerceivedTraffic` / `TrafficPerception` / `AvoidanceRequest` /
+  `HazardContext` の `pub use` を追加する（`pub use` 以外の変更は禁止）。
+
+**A-7. テストのリテラル（`crates/sim-driver/tests/driver.rs`・機械的な追加のみ）**
+
+- `NeighbourTruth` の 3 箇所（`:601` / `:614` / `:677`）: `id` は小さな一意の整数、`s_dot` は `speed` と
+  同じ値、`t_dot` / `yaw_rel` は `0.0`、寸法は `VehicleParams::default().dimensions` の半分。
+- `DriverObservation` の 5 箇所（`:156` / `:202` / `:287` / `:438` / `:454`）:
+  `traffic_candidates: &[]`、`ego_half_length` / `ego_half_width` は上と同じ値。
+- `DriverIntent` の 2 箇所（`:351` / `:360`）: `avoidance: None`。
+- **それ以外の変更は禁止。**
+
+### B. 受け入れ述語（事前登録。結果を見て変えない）
+
+- **Q0（実装前の記録）**: src に触る**前に**、次のハッシュ定数を記録する（設計文書の新設 §12 へ）。
+  - `task4_4_inactivity.rs` の 3 シナリオ（現行の `EXPECTED_A/B/C` と一致することの確認）
+  - T-AI-08 の決定性テストが使う全車 `ControlInput` ハッシュ
+- **Q0b（B2 非空虚性の実測・src に触る前・停止条件つき）**: 新規の `#[ignore]` 診断
+  `crates/sim-core/tests/task4_7_b2_hazard_census.rs` を追加する（既存の公開 API のみ）。
+  - B2（seed 7・`varied_models(0xB2,24)`・10 周・**静止発進を含む**）を現行 src で走らせる。
+  - 毎 tick、全ての自車・他車の組（`|Δs|` ≤ 750 m の前方）について、A-3 の**進入**述語
+    （ガード・接近ゲート・3 類型・基準線上の横重なり）を**真値**で評価する。
+  - 集計して報告する: 類型別・周回別の真の件数と、`(tick, ego, obj, s_obj, s_dot/v_p, yaw_line, t_dot_line)` の標本。
+  - 対象車が真値で「異常」（`|β| > 0.5`、リミット外、あるいはスタックで `s_dot < 0.5·v_p`）で
+    なかった件数が **1 件以上あれば、A-2 以降に着手せず Architect へ返す**（しきい値を
+    Sonnet が調整することは禁止）。
+  - 残す実行時間の目安は release で 5 分以内。
+- **Q1（非活性時の不変・最重要）**:
+  - (a) `task4_4_inactivity` のシナリオ (a) / (c)（単独）: 回避を**有効**のまま `EXPECTED_A/C` と
+    完全一致する。
+  - (b) シナリオ (b)（24 台）: 本契約で許す唯一のテスト編集として、`world.set_aero_wake_enabled(false);`
+    の隣に `world.set_traffic_avoidance_enabled(false);` を 1 行足す。`EXPECTED_B` と完全一致する。
+  - (c) 新規テスト（`#[ignore]` なし・release で 60 s 以内に収まらなければ `#[ignore]` にして記録）:
+    シナリオ (b) と同じ構成を回避の有効 / 無効で並走させる。`Driver::gap()` 列と `ControlInput` 列が、
+    有効側で最初に `Avoiding` へ入る tick の直前まで一致する（その tick と、入らなかった場合はその旨を報告する）。
+  - 期待値が変わりうる既存テストの事前列挙は**空**。`cargo test --release` は 1 本も期待値を変えずに
+    緑であること。崩れたら commit せず Architect へ返す。
+- **Q2（S-08・二次事故率 < 10%・TESTING.md の値）**: 新規テスト `crates/sim-core/tests/task4_7_s08.rs`
+  （`#[ignore]` 可・実行結果を記録）。
+  - **行列**（3 × 3 × 3 × 2 × 2 = **108 エピソード**）:
+
+    | 軸 | 水準 |
+    |---|---|
+    | 種類 | 停止 / スピン / 低速（`0.3·v_profile` を保持） |
+    | 地点 | 直線 / 制動区間 / 中速コーナー（窓平均 `v_profile` 25〜45 m/s・K-7 を除く） |
+    | 横位置 | ライン上（`t_ref`）/ 部分（`t_ref ± 1.5 m`・符号は地点ごとに固定）/ 路肩（リミット端から `half_width + 0.3 m` 内側） |
+    | 接近側 | `balanced()` / `varied_models` の 1 個体 |
+    | seed | 2 個 |
+
+  - 地点の `s` は、**実行前に**設計文書 §12 へ幾何だけから宣言する（TASK-4-4 P4 と同じ規律）。
+  - **ハザード車の生成**: `spawn` の初期条件と、`step_sim_tick_with_overrides` による `ControlInput` の
+    上書き**だけ**で作る（Transform の直接操作は禁止＝原則 1）。
+    - ハザード車は AI 走行中に `set_lateral_offset_target` で所定の横位置へ寄せておき、地点に達した
+      tick を発生時刻とする。
+    - 停止: 上書き `brake = 1`・`throttle = 0`・`steer` は発生時の値のまま。
+    - スピン: 上書きで実際に `|β| > 0.5` を起こす。入力列は §12 で宣言する。起きなかった
+      エピソードは無効として数え、報告する。
+    - 低速: ハーネスの P 制御（真値から入力を作る）で `0.3·v_profile` を保持する。
+  - **発生時の車間**: 接近車は、発生時の時間車間が `T_ONSET = 4.0 s ± 0.5 s` になるよう、決定論的な
+    式で spawn 位置を決める。範囲外のエピソードは無効として報告する。
+    - 根拠（S-08 の結果から決めていない）: 本設計の式で、35〜75 m/s の全域において R5 が許す
+      2 チャネルの少なくとも一方が運動学的に成立する最小の切りのよい値。
+    - 例: 35 m/s では減速のみで `126 m > 約 109 m`。50 m/s では横で `約 182 m > l_trans 約 130 m`。
+      75 m/s では横で `約 276 m > 約 175 m`。
+    - `T_ONSET = 2.0 s` の同じ行列は**報告のみ**とする（R5 の別提案を検討する材料）。
+  - **二次事故**: 発生から、接近車がハザード車を `+50 m` 追い越すか 20 s 経過するまでの窓で、接近車に
+    次のいずれかが起きたもの。
+    - 接触エピソード（`grid_spawn.rs:484-510` と同じ `sat_depth > 0`）
+    - スピン（`|β| > 0.5`）
+    - `limit_bounds` からの逸脱
+  - **blocked**（N4）: 接近車が窓内で `v < 1 m/s` を 5 s 以上続け、かつハザード車の 30 m 以内の後方に
+    いたエピソード。二次事故には数えず、別に数える。**回避有効で blocked が 10% を超えたら、
+    commit せず Architect へ返す**（短い緊急遷移の別提案を判断する材料）。
+  - **非空虚性**: 同じ行列を回避**無効**で走らせる。全体の二次事故率が 50% 以上、かつ種類ごとに
+    30% 以上であること。満たさなければ、回避を有効にした計測の前に Architect へ返す。
+- **Q3（過剰回避の否定）**: B2（seed 7・`varied_models(0xB2,24)`・10 周）を回避有効で走らせる。
+  - B2-1〜B2-4 がすべて緑であること。
+  - 構造的不変条件: `Avoiding` の全起動について、起動 tick の**認知値**で「対象がリミット内かつ
+    `s_dot ≥ 0.8·v_profile`」だった件数が **0**（1 件でもあればバグ）。
+  - 報告のみ:
+    - 真値で数えた同じ件数
+    - 起動回数（類型別）
+    - 同じ `id` に退出後 60 tick 以内に再進入した回数（N3）
+    - 全車の平均ラップタイムの変化
+- **Q4（T-RACE-06）**: 入力の上書きで**接触エピソードを 100 件以上**作るシナリオ（行列は §12 で
+  事前に宣言する）で、次をすべて満たすこと。
+  - NaN / Inf が 0 件
+  - 「貫通」が 0 件: 重なったまま相対的な前後関係（`signed_delta_s` の符号）が入れ替わり、その間に
+    SAT が一度も分離を返さなかったもの
+  - 「吹き飛び」が 0 件: 次のどちらかに当たるもの
+    - 1 sim tick で `|Δv| > |v_rel,onset| + 3·g·SIM_DT`。根拠: 等質量・反発係数 ≤ 1 の接触が相手に
+      与える速度変化は接近相対速度 `v_rel,onset` を超えない。タイヤ・重力・空力による加速は 3 g 以下。
+    - 1 sim tick の鉛直変位 `|Δy| > 0.10 m`（6 m/s 相当。サスペンションの動特性より 1 桁上）
+  - 最大貫入深さは記録のみ（F4 は Phase 4R）。`contact.rs` は変更しない。
+- **Q5（T-RACE-08）**: 発進時に前列の車を上書きで停止させ、多重衝突を起こす（行列は §12 で宣言する）。
+  - 停止させた車以外の全車が、次のどちらかを満たすこと。
+    - 「再開」: 衝突開始から 60 s 以内に、衝突開始時の `s` から 200 m 以上進む。
+    - 既存 `sim-race` の `retire_stall_ticks` で正常にリタイアする。
+  - 停止させていない車が、スタックでリタイアした件数を**別に報告**する（N4・0 でなければ報告に明記する）。
+- **Q6**: T-RACE-10（24 台 60 分・NaN 0・メモリ定常）が緑（回避有効）。
+- **Q7（性能）**: `t_perf_tick_budget_24_cars` の median / p95 / max が 4.0 ms 以内であること
+  （before / after を報告する）。既存の前走車探索のコストも添える（N2）。
+- **Q8**: T-AI-08（同一 seed でビット一致・Driver の生成順に依存しない）が緑。
+
+### C. Constraints
+
+- 変更してよい src は A 節に列挙した箇所だけ:
+  - `sim-driver` の `perception.rs` / `decision.rs` / `planner.rs`（A-5 の 3 点）/ `driver.rs` / `lib.rs`（`pub use`）
+  - `sim-core` の `world.rs` / 新規 `traffic.rs` / `lib.rs`（`mod` 宣言）
+- 次の範囲は **diff が空であること**（`git diff --stat` で証明する）:
+  - `sim-driver/src/controller.rs` / `model.rs`
+  - `crates/sim-vehicle/**` / `sim-line/**` / `sim-track` / `sim-math` / `sim-race`
+  - `sim-core/src/contact.rs` / `wake.rs` / `ground.rs`
+  - `sim-ffi` / `sim-wasm`（`DriverObservation` を直接組んでいないことを grep で確認済み）
+- A-3 と A-2 の定数、`T_ONSET`、Q0〜Q8 のしきい値は**結果を見て変えない**。不成立なら数値を報告して
+  Architect へ返す。
+- 追い抜き・並走・防御（Phase 5）を回避の名目で入れない。短い緊急遷移は入れない（R5）。
+- ウェイクは既定（無効）のまま評価する（R9）。
+
+**触ってよい**:
+- 上記の src
+- `crates/sim-core/tests/**`（新規テスト。既存テストの編集は Q1(b) の 1 行だけ）
+- `crates/sim-driver/tests/driver.rs`（A-7 の機械的な追加だけ）
+- `docs/phase-4-traffic-avoidance.md`（先頭の注記・§12 の宣言と結果）
+- `TODO.md` / `HANDOFF.md`（報告）
+
+**触ってはいけない**: 上記以外の `crates/**`・`PLAN.md`・`TESTING.md`。
+
+**Acceptance**: Q0〜Q8・`cargo test --release` 全緑・clippy 0・fmt clean。結果は設計文書の §12
+「TASK-4-7b 実装結果」に記録する。
+
+**レビュー**: 凍結クレートの変更なので、commit 前に **1 回の bounded Opus audit** を受ける
+（diff・本契約・Q0〜Q8 の数値・未解決リスクだけを渡す）。PASS なら S-08 / T-RACE-06 / T-RACE-08 を
+クローズし、TASK-4-8（Blue Flag）の契約を起票する。
+
+**着地順（項目 11）**: TASK-4-7b を TASK-4-6b より先に着地させる。TASK-4-6b は、本タスクの commit 後の
+src で P0 / Q0 のハッシュを取り直してから着手する。
+
+**依存**: 上の TASK-4-7a 裁定。TASK-4-1 / 4-4 / 4-5 は完了済み。
+
+---
+
 ## TASK-4-4 〜 TASK-4-9（スタブ・前段の結果を見て Architect が契約を書く）
 
 - **TASK-4-4 — 横方向スタック実装**: 上の `## TASK-4-4` で起票済み（2026-09-24）。
@@ -21450,7 +22051,8 @@ TASK-3-8b Stage 2b（「`controller.rs` の §2(i) の 3 点のみ・定数変�
 - **TASK-4-6 — 空力ウェイク実装**: 上の `## TASK-4-6` で起票済み（2026-09-24・
   TASK-4-3 裁定 APPROVED WITH NOTES）。TASK-4-4 の commit 後に着手。
 - **TASK-4-7 — 多車 Perception + 衝突回避（S-08）**: **設計契約（TASK-4-7a）を上の `## TASK-4-7` で
-  起票済み（2026-09-24）**。実装（TASK-4-7b）は Opus ゲート後に起票。以下は元のスタブ:
+  起票済み（2026-09-24）**。**TASK-4-7a は APPROVED WITH NOTES（是正 16 件）・実装契約
+  `## TASK-4-7b` を起票済み（2026-09-24）**。以下は元のスタブ:
   現行 Perception は前走車 1 台の
   `PerceivedGap` のみ。近傍車リスト（前方・側方・`s`/`t`/相対速度/ヨー・遅延と
   ノイズは既存 Perception と同じ規律）と、前方の低速車・スピン車に対する
