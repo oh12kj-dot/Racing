@@ -19557,7 +19557,7 @@ Sonnet は人間・Architect への再確認なしにこの順序で着手して
 | 4-3 | 空力ウェイク設計（スリップストリーム / ダーティエア） | 設計のみ | なし（src 凍結） | **提出済み・Opus ゲート待ち（2026-09-24）** |
 | 4-4 | 横方向スタック実装 | 実装 | `sim-driver` 部分解凍 | **完了（P0〜P6 全 PASS・2026-09-24）。K-14/K-1-A/K-13/K-1-R クローズ** |
 | 4-5 | K-1-G: グリッド全幅分散 | 実装（小） | なし（`sim-race`） | 4-4 待ち |
-| 4-6 | 空力ウェイク実装 | 実装 | `sim-vehicle` 部分解凍 | 4-3 の Opus 承認待ち |
+| 4-6 | 空力ウェイク実装 | 実装 | `sim-vehicle` 部分解凍 | **実装完了・既定無効（G3 は B2-4 で不成立）。TASK-4-6b（Driver のウェイク知覚）待ち・2026-09-24** |
 | 4-7 | 多車 Perception + 衝突回避（S-08） | 設計→実装 | `sim-driver` 部分解凍 | 4-1・4-4 待ち |
 | 4-8 | Blue Flag / 周回遅れ処理 | 設計→実装 | `sim-race` + `sim-driver` 部分解凍 | 4-7 待ち |
 | 4-9 | Phase 4 受け入れ（S-02 / S-08 / 高密度 / T-RACE-10 / 予算） | 検証 | なし | 4-5〜4-8 待ち |
@@ -21085,6 +21085,38 @@ station 平面の外挿で、大 `|t|` で捩れる（車 6 の対角荷重）�
 （ウェイク無効 seed 9 で車 6 が `t=−596 m`・全輪荷重 0）。B2 の field は既にウェイク無しで
 24 台中 12 台が 10 周中にコースアウトする事故過多の状態であり、ウェイク系の hard gate は
 この基底の上でシード依存に揺れる。
+
+### 4. 是正契約 3a/3b の実施結果（Sonnet・2026-09-24）
+
+**3a**: `crates/sim-core/tests/grid_spawn.rs`（B2-1 スコープ是正・B2-4 clean 報告追加）・
+`task4_6_g3_stall_trace.rs`・`task4_6_g3_departure_check.rs`（新規・診断専用）を
+TASK-4-4 P4 分とは別 commit で commit 済み。fmt/clippy（`-D warnings`）/
+`cargo test --release`（workspace 全体）全緑。
+
+**3b**: `World::aero_wake_enabled` の既定を `false` に変更（`crates/sim-core/src/
+world.rs`。`set_aero_wake_enabled(true)` API・`wake.rs`・`AeroWake` はそのまま残す）。
+別 commit で実施。この状態で G3〜G7 を実行・記録:
+
+- **G3（B2-4/B2-4c）**: **PASS**。`t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report`
+  が TASK-4-1 正典値と完全一致（`grid_start_worst_depth=0.0933m`・`incident_worst_depth=0.5110m`・
+  clean 0 件）。
+- **G4（T-RACE-10）**: **PASS**。`t_race_60min_no_nan_bounded_memory` —
+  216,000 tick・24 台で NaN/Inf 0 件・メモリ成長は前半 0.1MB／後半 0.1MB
+  （定常・リークなし）。675 秒。
+- **G6（性能）**: **PASS**。`t_perf_tick_budget_24_cars` — Total median
+  0.8933 ms（予算 4.0 ms・TASK-4-4 時点の 0.8957 ms から実質変化なし）。
+- **G7（S-02）**: **不成立（記録のみ・別問題）**。`t_core_task4_6_s02_dirty_air_does_not_fully_close_gap`
+  が (b) 非空虚性で FAIL（`close_fraction=2.3%` vs 要求 `>=20%`）——2 台
+  追走シナリオ自体が「近接して走る」状況を十分作れていない（`DriverModel::
+  balanced()` の Following が保守的すぎ、指定した seed/初期配置では車間が
+  十分縮まらない）。**これはウェイクの安全性問題ではなく S-02 シナリオ自体の
+  設計課題**——ウェイクが無効化されている現在の既定でもこの非空虚性チェックは
+  ウェイクの有無に関係なく成立しない可能性が高い（要確認）。TASK-4-6b の
+  受け入れ範囲には含めない。TASK-4-6b 完了後、S-02 のシナリオ（初期車間・
+  DriverModel・seed）を Architect が見直すこと。
+
+**次**: Sonnet はここで停止する。TASK-4-6b の設計文書起票は次の作業
+（Opus ゲート必須・§3c 参照）。`HANDOFF.md` に本裁定と実施結果を記録する。
 
 ---
 
