@@ -150,11 +150,19 @@ impl From<WorldError> for FfiError {
     }
 }
 
-/// TASK-3-4 / TASK-3-9 で検証済みの横方向安全マージン [m]（`e_crit(v=40) = 2.117m`）。
-/// `crates/sim-core/tests/grid_spawn.rs::D_LAT_M` と同一の値。ここで独自の値を
+/// TASK-4-5（K-1-G）で検証済みの横方向安全マージン [m]。
+/// `crates/sim-core/tests/task4_5_grid_widen.rs::E0_MAX_M` と同一の値
+/// （Aoyama Ring の実 S/F ストレート 24 スロット全域を走査し、対称
+/// `d_lat` が全スロットの `white_bounds` に収まる上限 `≈2.767m` から
+/// 安全マージンを引いた値。TASK-4-2 ゲート裁定 是正 1 の
+/// `|e0|<=5.5m` はオフセット経路の**動的**安全性の上限であって、この
+/// 静的な白線幅制約とは別物——後者の方が厳しい）。ここで独自の値を
 /// 発明せず、検証済みの定数をそのまま転記する（グリッド生成ロジックの二重化を避ける
-/// という ADR-0007 の意図を定数レベルでも守る）。
-const D_LAT_M: f64 = 2.117;
+/// という ADR-0007 の意図を定数レベルでも守る）。**`crates/sim-core/tests/
+/// grid_spawn.rs::D_LAT_M`（`2.117`）は Phase 3 の回帰基準としてそのまま
+/// 残っており、もはやこの値と同一ではない**（TASK-3-4/3-9 当時の Phase 3
+/// 恒久制約であって、本 crate の既定はそちらではなく本定数）。
+const D_LAT_M: f64 = 2.6;
 
 /// `car_count` から能力値をばらつかせた [`DriverModel`] を生成する。
 ///
