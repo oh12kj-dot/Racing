@@ -4400,3 +4400,23 @@ TASK-4-7b の凍結解除の上限は、契約内の表に列挙してある（`
 `planner.rs` / `driver.rs` / `lib.rs`。`controller.rs` と `sim-vehicle` の差分はゼロ）。
 **次アクション**: Sonnet は契約の必須項目 1〜11 に従って `docs/phase-4-traffic-avoidance.md` を書き、
 提出して Opus ゲートを待つ（待機中は TASK-4-6b の設計を逐次で進めてよい）。
+
+---
+
+## TASK-4-7a 設計文書提出・Opus ゲート審査待ち（Sonnet・2026-09-24）
+
+`docs/phase-4-traffic-avoidance.md` を新規作成し、契約の項目 1〜11 を全て埋めて
+提出した（全文は `TODO.md`「### TASK-4-7a 提出報告」）。`crates/**/src/**` の
+diff はゼロ。`NeighbourTruth` を既存構造体へ 6 フィールド追加する方式・
+`sim-core` 新規 `traffic.rs` による `s` 順索引（R7）・3 類型のハザード判定 +
+横重なり判定・応答は `v_target` 下方クランプと TASK-4-4 オフセット入力口の
+2 チャネルのみ（R1）・`Avoiding` 進入は dwell 免除／退出は dwell+ヒステリシス
+維持、という設計にした。凍結解除範囲は Architect の上限をそのまま採用（狭める
+提案なし）。上限超過提案なし。B2 の非空虚性（項目 4 の数値例）は TASK-4-5 実測
+からの類推であり、実測ではないと文書内に明記した——実測は TASK-4-7b 実装着手時
+に先送り。
+
+**次アクション**: 人間または Opus が bounded gate review（設計文書・テスト diff
+のみ・未解決リスクだけを渡す）で APPROVED / APPROVED WITH NOTES / REJECTED を
+判定する。APPROVED なら Architect が `## TASK-4-7b` の `# NEXT SONNET TASK` を
+起票する。待機中、Sonnet は TASK-4-6b の設計に逐次で進んでよい。

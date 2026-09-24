@@ -21394,6 +21394,40 @@ TASK-3-8b Stage 2b（「`controller.rs` の §2(i) の 3 点のみ・定数変�
 
 ---
 
+## TASK-4-7a 提出報告（Sonnet・2026-09-24）
+
+`docs/phase-4-traffic-avoidance.md` を新規作成し、契約の項目 1〜11 をすべて埋めた。
+`crates/**/src/**` の diff は空（`git diff --stat -- crates/` で確認済み）。
+新規の診断テストは追加していない（推奨されていた B2 非空虚性の実測は、
+設計文書内で「類推であり実測ではない」と明記したうえで TASK-4-7b 実装着手時の
+準備作業へ先送りした——本タスクの Acceptance はテスト追加を必須にしていない）。
+`cargo test --release` はソース側無変更のため既存の健全な状態のまま
+（前回 commit 時点の green を維持）。
+
+**設計の要点**:
+- `NeighbourTruth` は既存構造体へ 6 フィールド追加（`id`/`s_dot`/`t_dot`/
+  `yaw_rel`/`half_length`/`half_width`）。構築箇所は `world.rs` 1 箇所 +
+  `sim-driver/tests/driver.rs` の 8 リテラル。
+- `sim-core` に新規 `traffic.rs`（非凍結）で `s` 順索引を作り、二分探索 +
+  循環歩行で各 Driver へ粗い候補集合（窓 300 m・打ち切り 16 件）を渡す
+  （R7・既存 `contact.rs` の 240 Hz ソートとは独立）。
+- ハザード判定は 3 類型（停止/低速・スピン・制動間に合わず）+ 横重なり判定。
+  しきい値は Q3 の不変条件（`s_dot >= 0.8*v_profile` で 0 件）に対し
+  安全マージンを取った（`STOP_RATIO_THRESHOLD=0.5`）。
+- 応答は `v_target` の下方クランプ（`planner.rs:499`〜`:501` に挿入）と
+  TASK-4-4 のオフセット入力口（成立判定 → 側選択 → 保持/解除 → 調停）の
+  2 チャネルのみ（R1）。`Avoiding` への進入は `MIN_DWELL_TICKS` を免除
+  （根拠を設計文書 §7 に記載）、退出には dwell + 1.2 倍ヒステリシスを残す。
+- 凍結解除範囲は Architect の上限表をそのまま採用（狭める提案なし）。
+- 性能見積もりは追加コスト一桁〜十数 μs/tick（現状 median 0.89 ms に対し
+  2% 未満）。
+- 上限超過提案なし（短い緊急遷移の必要性を示す数値的根拠が今のところ無い）。
+
+**次**: Sonnet はここで停止する。Opus ゲート待ち（待機中は TASK-4-6b の設計を
+逐次で進めてよい・§ Constraints）。
+
+---
+
 ## TASK-4-4 〜 TASK-4-9（スタブ・前段の結果を見て Architect が契約を書く）
 
 - **TASK-4-4 — 横方向スタック実装**: 上の `## TASK-4-4` で起票済み（2026-09-24）。
