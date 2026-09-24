@@ -4339,3 +4339,45 @@ aero_wake_enabled` の既定を `false` に変更**（Architect 決定）。`wak
   決定（完了・使用量上限で 1 度中断後にリトライで完了）。
 - 次セッション: TASK-4-5 着手（Sonnet 5 で継続可）・TASK-4-6b 設計文書
   起票（Sonnet 5・Opus ゲート必須）。
+
+---
+
+## TASK-4-5 完了（K-1-G・グリッド分散幅の拡大）（Sonnet・2026-09-24）
+
+**現在地**: `sim-race::Grid` の `d_lat` を `2.117m→2.6m` へ拡大した
+（commit `6eabc02`）。当初 TASK-4-2 裁定が示唆した `|e0|≤5.5m` はオフセット
+経路の**動的**安全性の上限であり、実際に効く制約ではなかった——実 S/F
+ストレート 24 スロットの幾何走査で、対称 `d_lat` が全スロットの白線幅に
+収まる上限は `≈2.767m`（先に想定した値よりずっと小さい）と判明したため、
+そこから安全マージンを引いた `2.6m` を採用した。`crates/sim-race/**` は
+無変更（`GridSpec::d_lat` は既存のまま呼び出し側パラメータ）。本番既定
+（`sim-ffi::D_LAT_M`）も更新。新規受け入れテスト（TASK-3-4 B 群形式 +
+スピン判定）PASS。`crates/sim-core/tests/grid_spawn.rs::D_LAT_M` は
+Phase 3 回帰基準としてあえて `2.117` のまま残した（既存 canonical 値との
+比較を壊さないため）。
+
+**検証**: `cargo test --release`（workspace 全体）全緑・clippy 0・fmt clean。
+
+**Phase 4 進捗まとめ（2026-09-24 終了時点）**:
+- TASK-4-1（F5 修正）: 完了。
+- TASK-4-2（横方向スタック設計）: 完了（Opus APPROVED WITH NOTES）。
+- TASK-4-3（空力ウェイク設計）: 完了（Opus APPROVED WITH NOTES）。
+- TASK-4-4（横方向スタック実装）: **完了**（P0〜P6 全 PASS）。K-14/K-1-A/
+  K-13/K-1-R クローズ。
+- TASK-4-5（グリッド分散幅拡大）: **完了**。
+- TASK-4-6（空力ウェイク実装）: 実装完了だが**既定無効**（G3=B2-4 が
+  Driver の知覚欠如で不成立）。TASK-4-6b（設計ゲート必須）待ち。
+- TASK-4-7（多車 Perception + 衝突回避）: 未着手（次の候補）。
+- TASK-4-8（Blue Flag）: TASK-4-7 待ち。
+- TASK-4-9（Phase 4 受け入れ）: 全て待ち。
+
+**次アクション（優先度順）**:
+1. TASK-4-7（多車 Perception + 衝突回避・S-08）の設計に着手する
+   （TASK-4-1/4-4 完了で依存は解消済み）。
+2. TASK-4-6b（Driver のウェイク知覚）の設計文書を起票し Opus ゲートに通す
+   （F1 の前倒しにはしない・別トラック）。
+3. TASK-4-6b 完了後、S-02 のシナリオを Architect が見直す。
+
+**Model / Agent Responsibilities**:
+- Sonnet 5: TASK-4-5 実装・検証（本セッション）。
+- 次セッション: TASK-4-7 着手（Sonnet 5・設計は Opus ゲート要否を都度判断）。
