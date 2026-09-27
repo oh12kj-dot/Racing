@@ -1,8 +1,8 @@
 //! TASK-4-7b Q7 — traffic avoidance の before/after 性能比較。
 //!
-//! Q2 裁定 7 で `traffic_avoidance_enabled` の既定は `false` になった。
-//! `perf_budget.rs::t_perf_tick_budget_24_cars` は `avoidance=true`（重い側・ゲート）と
-//! `avoidance=false`（参考値）の両方を明示して測る（Q2 裁定 7 の 5 で改訂済み）。
+//! `traffic_avoidance_enabled` の既定値（回避既定有効化の裁定・2026-09-27で `true`）に
+//! 依存させず、`perf_budget.rs::t_perf_tick_budget_24_cars` は `avoidance=true`
+//! （重い側・製品既定のゲート）と `avoidance=false`（回帰比較用の参考値）の両方を明示して測る。
 //! 本ファイルは新規テストとして、**同一構成**（B2・24 台・`varied_models`）を
 //! traffic avoidance 有効/無効の両方で測り、before/after を一つのレポートにまとめる。
 //! `crates/**/src/**` は無変更（測定専用）。

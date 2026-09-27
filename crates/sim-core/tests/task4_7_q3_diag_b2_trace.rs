@@ -32,9 +32,9 @@ fn params() -> VehicleParams {
     VehicleParams::from_json_str(SPEC_JSON).expect("gt_proto_a.spec.json loads and validates")
 }
 
-/// Q2 裁定 7 の 5・監査 N-1: `traffic_avoidance_enabled` の既定は `false` になった
-/// （TASK-4-7c で F-4-7-12 是正まで）。この診断ファイルの全関数は回避有効の B2 の
-/// 事象（(3,4)@13986・(17,18)@36356・車 3 のスピン@13966・D-M3′/D-M4）を追うので、
+/// `traffic_avoidance_enabled` の既定値（回避既定有効化の裁定・2026-09-27で `true`）に
+/// 依存させず明示する。この診断ファイルの全関数は回避有効の B2 の事象
+/// （(3,4)@13986・(17,18)@36356・車 3 のスピン@13966・D-M3′/D-M4）を追うので、
 /// ここで明示的に有効化する。
 fn world_with_line() -> World {
     let track = track();

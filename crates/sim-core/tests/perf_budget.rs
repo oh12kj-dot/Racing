@@ -115,8 +115,8 @@ fn spawn_grid_varied(
 
 /// 24 台・能力値ばらつきありのレースワールドを 1 個組み立てる
 /// （`grid_spawn.rs` の B2 テストと同一構成——現実的な負荷での測定にするため）。
-/// Q2 裁定 7: `traffic_avoidance_enabled` は既定 `false` になったので、重い側
-/// （回避有効）を測るテストは明示する。
+/// `traffic_avoidance_enabled` の既定値に依存させず、呼び出し側で明示する
+/// （回避既定有効化の裁定・2026-09-27）。
 fn build_race_world(seed_models: u64, seed_race: u64, avoidance: bool) -> World {
     let mut world = world_with_line();
     world.set_traffic_avoidance_enabled(avoidance);

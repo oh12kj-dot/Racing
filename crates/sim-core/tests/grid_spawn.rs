@@ -449,6 +449,9 @@ fn spawn_grid_varied(
 ///
 /// **Phase 3 の long-run ゲート（約 190〜225 秒）。`#[ignore]` のまま維持する
 /// ——TASK-3-9 の完了前と Phase 3 出荷前に必ず実行すること。**
+/// **役割（回避既定有効化の裁定・2026-09-27）: 回避無効の回帰のゲート（旧正典）。
+/// 製品の既定は回避有効へ切り替わったため、製品既定のゲートは
+/// `t_core_grid_b2_ten_laps_avoidance_enabled` が担う。**
 /// 実行: `cargo test --release -p sim-core --test grid_spawn -- --ignored --nocapture \
 ///  t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report`
 #[test]
@@ -462,6 +465,7 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
 /// 是正前は既知の FAILED（B2-4 = 7・単一の連鎖ではなく密集事故現場での繰り返し崩壊）
 /// だった。閾値・定義は不変（緩めていない）。回避有効時の長時間ゲートなので
 /// 既定のセットには含めない（`#[ignore]` のまま）。
+/// **役割（回避既定有効化の裁定・2026-09-27）: 製品の既定（回避有効）のゲート。**
 #[test]
 #[ignore = "long-running gate (avoidance=on B2, ~190-225s). TASK-4-7c で F-4-7-12 是正済み・B2-4=0で緑。"]
 fn t_core_grid_b2_ten_laps_avoidance_enabled() {

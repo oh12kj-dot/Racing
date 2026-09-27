@@ -250,6 +250,11 @@ fn t_core_race_start_same_seed_is_bit_identical() {
 fn t_core_race_start_reaction_time_flips_order_and_vanishes_when_equal() {
     fn gap_after(pole_rt: f64, p2_rt: f64, post_green_ticks: u64) -> f64 {
         let mut world = world_with_line();
+        // このテストは TASK-3-5 の契約（reaction_time → 発進順位）を検証するもので、
+        // traffic avoidance ロジックとは独立である。回避有効時は F-4-7-13（起動直後の
+        // 誤検出による過剰な速度キャップ）により P2 が窓内で追い越せなくなるため、
+        // ここでは明示的に無効化する（回避既定有効化の裁定・診断・2026-09-28）。
+        world.set_traffic_avoidance_enabled(false);
         let coords = build_real_grid(&world, 2);
         let models = [
             model_with_reaction_time(pole_rt),
@@ -290,5 +295,45 @@ fn t_core_race_start_reaction_time_flips_order_and_vanishes_when_equal() {
         flipped_gap < 0.0,
         "P2's reaction_time advantage must be large enough to actually overtake pole \
          within the test window (flipped_gap={flipped_gap:.3})"
+    );
+}
+
+/// F-4-7-13（回避既定有効化の裁定・診断・2026-09-28）: 起動直後、P2 がまだ pole の
+/// 反応可能範囲外（横 4.5 m・縦 3.6 m）にいる時点で `Avoiding` に入る誤検出が起きる。
+/// `evaluate_lateral_target` の側方判定が pole 位置の基準線 `t_plan` を使い、
+/// P2 自身の現在 `t` を使わないため、物理的に到達し得ない重なりを検出してしまう
+/// （`decision.rs` の 4-1 ハザード判定・詳細は本裁定の Opus 診断記録を参照）。
+/// 結果として P2 は pole の速度へキャップされ続け、7 秒の窓内で追い越せない。
+/// 是正には `sim-driver` の設計変更（Opus 承認）が要るため、現状は `#[ignore]` で
+/// 欠陥として温存する。修正後に `#[ignore]` を外すこと。
+#[test]
+#[ignore = "F-4-7-13: launch false-positive avoidance entry; un-ignore with fix"]
+fn t_core_race_start_reaction_time_overtake_with_avoidance_f_4_7_13() {
+    fn gap_after_avoidance_on(pole_rt: f64, p2_rt: f64, post_green_ticks: u64) -> f64 {
+        let mut world = world_with_line();
+        world.set_traffic_avoidance_enabled(true);
+        let coords = build_real_grid(&world, 2);
+        let models = [
+            model_with_reaction_time(pole_rt),
+            model_with_reaction_time(p2_rt),
+        ];
+        spawn_grid_with_models(&mut world, &coords, 3, &models);
+        let mut rc = race_control_gridded(&world, race_config());
+        for _ in 0..(race_config().countdown_ticks + post_green_ticks) {
+            step_race(&mut world, &mut rc);
+        }
+        let track = world.track();
+        let sf = track.start_finish_s();
+        let pole_progress = track.signed_delta_s(sf, world.vehicles()[0].coord.s);
+        let p2_progress = track.signed_delta_s(sf, world.vehicles()[1].coord.s);
+        pole_progress - p2_progress
+    }
+
+    const WINDOW_TICKS: u64 = 420;
+    let flipped_gap = gap_after_avoidance_on(0.55, 0.0, WINDOW_TICKS);
+    assert!(
+        flipped_gap < 0.0,
+        "F-4-7-13 fixed: P2 should overtake pole within the window even with avoidance on \
+         (flipped_gap={flipped_gap:.3})"
     );
 }

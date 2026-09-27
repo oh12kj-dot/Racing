@@ -48,8 +48,9 @@ fn params() -> VehicleParams {
     VehicleParams::from_json_str(SPEC_JSON).expect("gt_proto_a.spec.json loads and validates")
 }
 
-/// Q2 裁定 7 の 5・監査 N-2: Q0b は回避の実装前の census であり、回避無効が正しい
-/// 構成である。`traffic_avoidance_enabled` の既定（現在 `false`）に依存させず明示する。
+/// 監査 N-2: Q0b は回避の実装前の census であり、回避無効が正しい構成である。
+/// `traffic_avoidance_enabled` の既定値（回避既定有効化の裁定・2026-09-27で `true`）に
+/// 依存させず明示する。本ファイルは TASK-4-7b 実装前の診断であり、着地のゲートではない。
 fn world_with_line() -> World {
     let track = track();
     let mut world = World::new(track);

@@ -198,12 +198,15 @@ pub struct World {
     aero_wake_enabled: bool,
     /// 直近 tick で各車へ実際に渡した `AeroWake`。`vehicles` と並行。読み出し専用。
     last_aero_wakes: Vec<sim_vehicle::AeroWake>,
-    /// 多車 traffic 候補探索（TASK-4-7b）を計算するか。**既定 `false`**（Q2 裁定 6/7:
-    /// 回避有効時の B2-4=7 が Controller 層の複合機構 F-4-7-12 に起因し、
-    /// TASK-4-7c で是正するまで正典のデフォルト挙動を変えない）。`set_traffic_avoidance_enabled(true)`
-    /// で明示的に有効化できる。`false` のときは各 Driver へ空の候補を渡す。試験用の
-    /// スイッチであって AI 出力の直接操作ではない（原則 1 適合。`Driver` は
-    /// `traffic_candidates: &[]` を渡された tick を通常の「近傍車なし」として扱うだけ）。
+    /// 多車 traffic 候補探索（TASK-4-7b）を計算するか。**既定 `true`**（回避既定有効化の
+    /// 裁定・2026-09-27: TASK-4-7c の Cβ＋F-1 で Controller 層の複合機構 F-4-7-12 を
+    /// 是正済み。回避無効では、停止したハザードの後ろで後続が立ち往生する
+    /// （S-08 回避無効・stopped 型 8/8 が `blocked`）——「実際の中継に見える」という
+    /// 目的と両立しないため既定を有効へ切り替えた）。`false` は回帰試験・比較用の
+    /// スイッチで、`set_traffic_avoidance_enabled(false)` で明示的に無効化できる。
+    /// `false` のときは各 Driver へ空の候補を渡す。試験用のスイッチであって AI 出力の
+    /// 直接操作ではない（原則 1 適合。`Driver` は `traffic_candidates: &[]` を渡された
+    /// tick を通常の「近傍車なし」として扱うだけ）。
     traffic_avoidance_enabled: bool,
     /// [`crate::traffic::collect_candidates`] の使い回し出力バッファ。毎 tick 再確保しない
     /// （`neighbour_scratch` と同じ `mem::take` 方式）。
@@ -228,7 +231,7 @@ impl World {
             lateral_offset_target: Vec::new(),
             aero_wake_enabled: false,
             last_aero_wakes: Vec::new(),
-            traffic_avoidance_enabled: false,
+            traffic_avoidance_enabled: true,
             traffic_scratch: Vec::new(),
             traffic_order: Vec::new(),
             tick: 0,
@@ -295,7 +298,8 @@ impl World {
         self.aero_wake_enabled = enabled;
     }
 
-    /// 多車 traffic 候補探索（TASK-4-7b）を計算するか。**既定 `false`**（Q2 裁定 6/7）。試験用。
+    /// 多車 traffic 候補探索（TASK-4-7b）を計算するか。**既定 `true`**（回避既定有効化の
+    /// 裁定・2026-09-27・struct 定義の doc 参照）。`false` は回帰試験・比較用のスイッチ。
     /// `false` のとき各 Driver に空の候補を渡す。AI 出力の直接操作ではない。
     pub fn set_traffic_avoidance_enabled(&mut self, enabled: bool) {
         self.traffic_avoidance_enabled = enabled;
