@@ -193,11 +193,14 @@ fn scenario_c_hash() -> u64 {
 /// せず Architect へ返す**（TASK-4-2 ゲート裁定 是正 6）。
 #[test]
 fn t_core_task4_4_p1_offline_inactivity_matches_pristine_hash() {
-    // `docs/phase-4-lateral-authority.md` §10 に記録した pristine 値
-    // （commit 4f60079・TASK-4-4 着手直前・`git stash` で実測）。
-    const EXPECTED_A: u64 = 0x2a6c_9f0c_a147_8b00;
-    const EXPECTED_B: u64 = 0xc0a6_61f8_2589_8c22;
-    const EXPECTED_C: u64 = 0xf6d4_b6f9_4196_af52;
+    // TASK-4-7c 着地（Cβ + F-1）で再基準化した値。`controller.rs` の Cβ（操舵レート
+    // 制限器の状態フィードバック修正）が全車の操舵計算に効くため、単独走行の (a)(c)
+    // も含め 3 つとも旧 pristine 値（`docs/phase-4-lateral-authority.md` §10・
+    // commit 4f60079）から乖離した。全文は `TODO.md`「## TASK-4-7c Step 2 完了報告」・
+    // 「## TASK-4-7c 着地」参照。旧値は git 履歴（本 commit の直前）で確認できる。
+    const EXPECTED_A: u64 = 0x459a_5faa_115b_f64b;
+    const EXPECTED_B: u64 = 0xe9d3_4454_6a0a_d982;
+    const EXPECTED_C: u64 = 0x9c9c_44cb_a26c_d220;
 
     let a = scenario_a_hash();
     let b = scenario_b_hash();

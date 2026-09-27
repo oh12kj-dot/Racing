@@ -345,6 +345,10 @@ struct EpisodeResult {
     /// Q2 裁定 4（是正 P）: `(tick_rel, d_h, p)` の毎 tick 記録（`onset+1..=window_end`）。
     /// `p(t) = |d_h(t)| < reach(t)`。`late_incursion` の判定に使う。
     p_trace: Vec<(u64, f64, bool)>,
+    /// TASK-4-7c Step 0 (d): 接近車の毎 tick 履歴（tick_rel,brake,steer,throttle,yaw_rate,speed）。
+    approach_hist: Vec<(u64, f64, f64, f64, f64, f64)>,
+    /// TASK-4-7c Step 0 (d): 接近車が最初にスピンした tick_rel。
+    first_spin_onset_rel: Option<u64>,
 }
 
 /// 1 エピソードを構成して走らせる。`avoidance` で有効/無効を切り替える。
@@ -670,6 +674,8 @@ fn run_episode(
             eval_kind: "none",
             eval_hazard_speed: f64::NAN,
             p_trace: Vec::new(),
+            approach_hist: Vec::new(),
+            first_spin_onset_rel: None,
         };
     };
 
@@ -727,6 +733,10 @@ fn run_episode(
     let mut secondary_off_limits = false;
     let mut blocked = false;
     let mut low_speed_run_ticks: u64 = 0;
+    // TASK-4-7c Step 0 (d): 接近車の毎tick履歴（tick_rel,brake,steer,throttle,yaw_rate,speed）
+    // と、最初にスピンした tick_rel。(b) と同じ T-12/T-other 分類に使う。
+    let mut approach_hist: Vec<(u64, f64, f64, f64, f64, f64)> = Vec::new();
+    let mut first_spin_onset_rel: Option<u64> = None;
 
     let mut first_avoiding_tick: Option<u64> = None;
     let mut first_avoiding_v_minus_vcap: Option<f64> = None;
@@ -922,7 +932,25 @@ fn run_episode(
         }
         if beta_of(ap.vehicle.state()).abs() > 0.5 {
             secondary_incident = true;
+            if !secondary_spin {
+                first_spin_onset_rel = Some(w_tick - onset);
+            }
             secondary_spin = true;
+        }
+        {
+            let tick_rel = w_tick - onset;
+            if let Some(d) = world.driver(approach_id) {
+                let input = d.last_input();
+                let st = ap.vehicle.state();
+                approach_hist.push((
+                    tick_rel,
+                    input.brake,
+                    input.steer,
+                    input.throttle,
+                    st.angular_velocity.y,
+                    st.forward_speed(),
+                ));
+            }
         }
         if !track.is_within_limits(ap.coord) {
             secondary_incident = true;
@@ -1016,6 +1044,8 @@ fn run_episode(
         eval_kind,
         eval_hazard_speed,
         p_trace,
+        approach_hist,
+        first_spin_onset_rel,
     }
 }
 
@@ -1261,7 +1291,15 @@ fn t_core_task4_7_s08_matrix() {
     let mut valid_off = 0usize;
     let mut secondary_off = 0usize;
     let mut realized_total = 0usize;
-    let mut realized_secondary = 0usize;
+    // TASK-4-7c Step 2 監査（Opus 裁定 3）: N-2 非空虚性の分子は「二次事故 または
+    // blocked」に改めた。F-1 の後、回避無効の stopped 型はほとんど追突ではなく
+    // 停止（blocked）になる——回避有効のゲートが測る不利益（二次事故 ≤10%・
+    // blocked ≤10%）の和で、回避無効側の非空虚性を判定する。分母・閾値
+    // （全体50%/類型ごと30%）・N-0・N-3・回避有効の主ゲートは変えていない。
+    let mut realized_secondary = 0usize; // 新定義（N-2 のゲートに使う）: 二次事故 || blocked
+    let mut realized_secondary_only = 0usize; // 旧定義（報告専用）: 二次事故のみ
+    let mut realized_blocked_only = 0usize; // 報告専用: blocked のみ（二次事故ではない）
+    let mut realized_both = 0usize; // 報告専用: 二次事故かつ blocked
     let mut by_type_realized_total: std::collections::HashMap<&'static str, usize> =
         std::collections::HashMap::new();
     let mut by_type_realized_secondary: std::collections::HashMap<&'static str, usize> =
@@ -1396,6 +1434,16 @@ fn t_core_task4_7_s08_matrix() {
                 .entry(type_name_of(spec.hazard_type))
                 .or_insert(0) += 1;
             if res.secondary_incident {
+                realized_secondary_only += 1;
+            }
+            if res.blocked {
+                if res.secondary_incident {
+                    realized_both += 1;
+                } else {
+                    realized_blocked_only += 1;
+                }
+            }
+            if res.secondary_incident || res.blocked {
                 realized_secondary += 1;
                 *by_type_realized_secondary
                     .entry(type_name_of(spec.hazard_type))
@@ -1477,6 +1525,7 @@ fn t_core_task4_7_s08_matrix() {
 
     let secondary_rate_off = secondary_off as f64 / valid_off.max(1) as f64;
     let secondary_rate_realized = realized_secondary as f64 / realized_total.max(1) as f64;
+    let secondary_rate_realized_old = realized_secondary_only as f64 / realized_total.max(1) as f64;
     eprintln!(
         "S08 SUMMARY (avoidance=OFF, all lateral, reference only): valid={valid_off} \
          secondary={secondary_off} ({:.1}%)",
@@ -1484,8 +1533,15 @@ fn t_core_task4_7_s08_matrix() {
     );
     eprintln!(
         "S08 SUMMARY (avoidance=OFF, realized collision-config only, non-emptiness \
-         denominator): n={realized_total} secondary={realized_secondary} ({:.1}%)",
+         denominator, new definition=secondary||blocked): n={realized_total} \
+         numerator={realized_secondary} ({:.1}%)",
         secondary_rate_realized * 100.0
+    );
+    eprintln!(
+        "S08 SUMMARY (avoidance=OFF, realized) breakdown: secondary_only={realized_secondary_only} \
+         blocked_only={realized_blocked_only} both={realized_both} \
+         (old definition=secondary_only rate={:.1}%)",
+        secondary_rate_realized_old * 100.0
     );
     let mut per_type_ok = true;
     for &hazard_type in &HAZARD_TYPES {
@@ -1526,13 +1582,18 @@ fn t_core_task4_7_s08_matrix() {
          返すこと。"
     );
 
-    // --- N-1 / N-2: 非空虚性（実現した衝突配置が分母。50%/30% は不変）。 ---
+    // --- N-1 / N-2: 非空虚性（実現した衝突配置が分母。50%/30% は不変）。
+    //     TASK-4-7c Step 2 監査（Opus 裁定 3）: F-1 の後、回避無効の stopped 型は
+    //     追突ではなく停止（blocked）になる。回避有効のゲートが測る不利益
+    //     （二次事故・blocked）の和で非空虚性を判定する——分母・閾値は変えていない。 ---
     assert!(
         secondary_rate_realized >= 0.50 && per_type_ok,
-        "S08 N-2 非空虚性違反: 回避無効・実現した衝突配置での二次事故率が全体 50% 未満、または \
-         分母 1 件以上の類型で 30% 未満（全体={:.1}% n={realized_total}）。ハーネス・定義・\
-         閾値には触れず停止し、Architect へ返すこと。",
-        secondary_rate_realized * 100.0
+        "S08 N-2 非空虚性違反: 回避無効・実現した衝突配置での「二次事故または blocked」率が \
+         全体 50% 未満、または分母 1 件以上の類型で 30% 未満（全体={:.1}% n={realized_total}・\
+         旧定義=二次事故のみでは {:.1}%）。ハーネス・定義・閾値には触れず停止し、Architect へ \
+         返すこと。",
+        secondary_rate_realized * 100.0,
+        secondary_rate_realized_old * 100.0
     );
 
     // --- N-1 が成立: 回避有効の計測とゲートへ進む。 ---
@@ -1671,5 +1732,112 @@ fn t_core_task4_7_s08_matrix() {
         secondary_rate < 0.10,
         "S08 違反: 回避有効での二次事故率が {:.1}%（目標 <10%）。",
         secondary_rate * 100.0
+    );
+}
+
+// ============================================================= TASK-4-7c Step 0 (d)
+// Q2 の M-B 件（低速 braking/corner の遅延侵入プール・回避有効でスピンに至った件）に、
+// `task4_7_q3_diag_b2_trace.rs` の (b) と同じ T-12/T-other 分類を適用する。
+// 判断・修正はしない。既存の `run_episode`/`EpisodeSpec` は変えない
+// （`approach_hist`/`first_spin_onset_rel` の追加のみ・上記参照）。
+
+#[derive(Debug, PartialEq, Eq)]
+enum Step0DClass {
+    T12,
+    TOther,
+}
+
+fn classify_step0d(hist: &[(u64, f64, f64, f64, f64, f64)], onset_rel: u64) -> Step0DClass {
+    // hist の要素は (tick_rel, brake, steer, throttle, yaw_rate, speed)。
+    let window: Vec<&(u64, f64, f64, f64, f64, f64)> = hist
+        .iter()
+        .filter(|r| r.0 < onset_rel && r.0 + 120 >= onset_rel)
+        .collect();
+    let mut longest_run = 0u32;
+    let mut cur_run = 0u32;
+    for r in &window {
+        let (_, brake, steer, _, yaw_rate, speed) = **r;
+        let ok = brake >= 0.3 && steer.abs() >= 0.5 && (speed * yaw_rate).abs() < 2.0;
+        if ok {
+            cur_run += 1;
+            longest_run = longest_run.max(cur_run);
+        } else {
+            cur_run = 0;
+        }
+    }
+    let max_throttle_40 = hist
+        .iter()
+        .filter(|r| r.0 < onset_rel && r.0 + 40 >= onset_rel)
+        .map(|r| r.3)
+        .fold(0.0_f64, f64::max);
+    let mut countersteer_before = false;
+    let mut prev_sign = 0.0_f64;
+    for r in &window {
+        let steer = r.2;
+        if steer.abs() > 0.05 {
+            let sign = steer.signum();
+            if prev_sign != 0.0 && sign != prev_sign {
+                countersteer_before = true;
+            }
+            prev_sign = sign;
+        }
+    }
+    if longest_run >= 20 && max_throttle_40 >= 0.5 && !countersteer_before {
+        Step0DClass::T12
+    } else {
+        Step0DClass::TOther
+    }
+}
+
+#[test]
+#[ignore = "diagnostic: TASK-4-7c Step 0 (d) — T-12/T-other classification for Q2's M-B late-incursion spins"]
+fn t_diag_4_7c_step0_d_mb() {
+    // M-B の母集団 = 低速(Slow)・{braking,corner}・{OnLine,Partial}・接近2・seed2 = 16 spec
+    // （是正Pの遅延侵入プールと同一。Q2裁定7で確認済み）。回避有効で走らせ、
+    // secondary_spin=true になったものを M-B 件として扱う。
+    let specs: Vec<EpisodeSpec> = all_specs()
+        .into_iter()
+        .filter(|s| {
+            s.hazard_type == HazardType::Slow
+                && (s.location == 1 || s.location == 2)
+                && (s.lateral == LateralLevel::OnLine || s.lateral == LateralLevel::Partial)
+        })
+        .collect();
+    assert_eq!(specs.len(), 16, "M-B母集団は16 specのはず");
+
+    let gap_cache = build_gap_cache(T_ONSET_MAIN_S);
+    let mut n_mb = 0usize;
+    let mut n_t12 = 0usize;
+    for spec in &specs {
+        let Some(res) = run_or_invalid(spec, T_ONSET_MAIN_S, true, &gap_cache, "on") else {
+            continue;
+        };
+        if !res.valid_onset || !res.hazard_confirmed || !res.secondary_spin {
+            continue;
+        }
+        n_mb += 1;
+        let Some(onset_rel) = res.first_spin_onset_rel else {
+            eprintln!(
+                "STEP0(d) type={} loc={} lateral={:?} approach={:?} seed={}: secondary_spin=true \
+                 だが first_spin_onset_rel が無い（データ欠陥・報告のみ）",
+                type_name_of(spec.hazard_type), LOCATIONS[spec.location].name, spec.lateral,
+                spec.approach, spec.seed
+            );
+            continue;
+        };
+        let class = classify_step0d(&res.approach_hist, onset_rel);
+        if class == Step0DClass::T12 {
+            n_t12 += 1;
+        }
+        eprintln!(
+            "STEP0(d) type={} loc={} lateral={:?} approach={:?} seed={} onset_rel={} class={:?}",
+            type_name_of(spec.hazard_type), LOCATIONS[spec.location].name, spec.lateral,
+            spec.approach, spec.seed, onset_rel, class
+        );
+    }
+    eprintln!(
+        "STEP0(d) summary: M-B (secondary_spin=true among 16-spec pool) n={n_mb} T-12={n_t12} \
+         T-other={}",
+        n_mb - n_t12
     );
 }

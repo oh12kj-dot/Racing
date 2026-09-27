@@ -108,9 +108,14 @@ const EXIT_OVERLAP_EXTRA_M: f64 = 0.5;
 /// 制動距離マージン [m]（`margin = hl_sum + STOP_BUFFER_M`）。
 const STOP_BUFFER_M: f64 = 2.0;
 /// 計画制動減速度の安全係数。
-const BRAKE_PLAN_SAFETY: f64 = 0.9;
+///
+/// TASK-4-7c F-1（Architect 裁定・Step 1‴）: `planner.rs` の運動学的安全速度上限も
+/// 同じ係数を使うため `pub(crate)` にした。値・意味は変えていない。
+pub(crate) const BRAKE_PLAN_SAFETY: f64 = 0.9;
 /// ペダルレートの下限 [1/s]（`controller.rs` の下限 3 を写した値・`controller.rs` は変更しない）。
-const PEDAL_RATE_MIN_PER_S: f64 = 3.0;
+///
+/// TASK-4-7c F-1（Architect 裁定・Step 1‴）: `planner.rs` からも参照するため `pub(crate)` にした。
+pub(crate) const PEDAL_RATE_MIN_PER_S: f64 = 3.0;
 /// 横目標のクリアランスマージン [m]。
 const W_CLEAR_MARGIN_M: f64 = 1.0;
 /// 横目標評価の後方確認距離 [m]。
@@ -181,6 +186,60 @@ struct CandidateGeom {
     rear_clear_ok: bool,
 }
 
+/// 計画制動減速度 `a_plan`（TASK-4-7c F-1・Architect 裁定 Step 1‴・[`candidate_geom`] から抽出）。
+///
+/// 摩擦楕円の残り（[`deliverable_brake_decel`]）に、スキル由来のマージンと
+/// [`BRAKE_PLAN_SAFETY`] を掛けたもの。`candidate_geom` と `planner.rs` の F-1 が
+/// 同じ式を共有する（ビット不変のリファクタ・式そのものは変えていない）。
+pub(crate) fn plan_brake_accel(
+    envelope: &PerformanceEnvelope,
+    v: f64,
+    curvature: f64,
+    braking_skill: f64,
+) -> f64 {
+    deliverable_brake_decel(envelope, v, curvature, braking_skill, 1.0)
+        * lerp(0.80, 1.00, braking_skill)
+        * BRAKE_PLAN_SAFETY
+}
+
+#[cfg(test)]
+mod plan_brake_accel_tests {
+    use super::*;
+    use sim_vehicle::VehicleParams;
+
+    const SPEC_JSON: &str = include_str!("../../../assets/vehicles/gt_proto_a.spec.json");
+
+    fn envelope() -> PerformanceEnvelope {
+        let params = VehicleParams::from_json_str(SPEC_JSON)
+            .expect("gt_proto_a.spec.json loads and validates");
+        PerformanceEnvelope::from_params(&params)
+    }
+
+    /// U-4（TASK-4-7c Step 2）: `plan_brake_accel` は、抽出前に `candidate_geom` に
+    /// インラインで書かれていた式（`deliverable_brake_decel(...) *
+    /// lerp(0.80,1.00,braking_skill) * BRAKE_PLAN_SAFETY`）とビット単位で一致する。
+    #[test]
+    fn t_f1_u4_plan_brake_accel_matches_inlined_formula_bit_for_bit() {
+        let env = envelope();
+        for v in [0.0, 5.0, 20.0, 30.0, 51.96, 80.0] {
+            for curvature in [0.0, 0.01, -0.02, 0.05] {
+                for skill in [0.0, 0.3, 0.5, 0.8, 1.0] {
+                    let extracted = plan_brake_accel(&env, v, curvature, skill);
+                    let inlined = deliverable_brake_decel(&env, v, curvature, skill, 1.0)
+                        * lerp(0.80, 1.00, skill)
+                        * BRAKE_PLAN_SAFETY;
+                    assert_eq!(
+                        extracted.to_bits(),
+                        inlined.to_bits(),
+                        "v={v} curvature={curvature} skill={skill}: \
+                         extracted={extracted} != inlined={inlined}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 fn candidate_geom(
     c: &PerceivedCar,
     perceived_s: f64,
@@ -199,14 +258,12 @@ fn candidate_geom(
     let in_limits = t_r <= c.t && c.t <= t_l;
     let normal = in_limits && c.s_dot >= Q3_NORMAL_RATIO * v_p;
     let margin = hl_sum + STOP_BUFFER_M;
-    let a_plan = deliverable_brake_decel(
+    let a_plan = plan_brake_accel(
         ctx.envelope,
         v_self,
         ctx.trajectory.curvature_at(perceived_s),
         braking_skill,
-        1.0,
-    ) * lerp(0.80, 1.00, braking_skill)
-        * BRAKE_PLAN_SAFETY;
+    );
     let d_delay = v_self * ctx.preview_delay_s + 0.5 * v_self / PEDAL_RATE_MIN_PER_S;
     // 前車が出しうる制動減速度の上限（Q3 裁定で追加）。全車同一車種なので自車の
     // envelope（直線・skill 1）で代用する。`a_plan` 未満にはしない（旧式より緩くしない）。

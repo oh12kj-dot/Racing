@@ -509,6 +509,31 @@ impl Planner {
             }
         }
 
+        // --- F-1: 運動学的安全速度上限（TASK-4-7c Architect 裁定・Step 1‴）---
+        //
+        // 直上の Following ブロックは車間距離だけを見た比例則で、前走車との接近速度を
+        // 考慮しない。前走車が自分より強く／早く減速したとき、後続車が「まだ車体1台分の
+        // 車間がある」と判断したまま反応せず、後で同じ減速度でしか追いつけない
+        // （F-4-7-12・機構 M-A、TASK-4-7c D-7 で確認：30件中21件がこの機構）。
+        //
+        // ここでは mode に関わらず（FreeAir・Following・Avoiding のいずれでも）、
+        // 「今の相対速度のまま `tau_f` だけ遅れて自分の制動能力 `a_f` で減速を始めても
+        // 前走車の速度 `v_lead` を下回る前に間合いを使い切らないか」を運動学的に検算し、
+        // 満たせない場合だけ `v_target` を上から絞る。decision.rs の mode 遷移・
+        // `MIN_DWELL_TICKS`・`engagement` は変えない（Decision 側の判断はそのまま）。
+        if let Some(g) = gap {
+            let preview_delay_s = (model.reaction_time / SIM_DT).ceil() * SIM_DT;
+            let a_f = crate::decision::plan_brake_accel(
+                envelope,
+                v,
+                trajectory.curvature_at(s),
+                model.braking_skill,
+            )
+            .max(A_BRAKE_FLOOR);
+            let tau_f = preview_delay_s + 0.5 / crate::decision::PEDAL_RATE_MIN_PER_S;
+            v_target = v_target.min(f1_kinematic_v_cap(v, g.gap_s, g.relative_speed, tau_f, a_f));
+        }
+
         if let Some(req) = intent.avoidance {
             if let Some(vc) = req.v_cap {
                 v_target = v_target.min(vc);
@@ -561,5 +586,166 @@ impl Planner {
             aim_s,
             offset,
         }
+    }
+}
+
+/// F-1（TASK-4-7c Architect 裁定・Step 1‴）の運動学的安全速度上限そのもの。
+///
+/// 「今の相対速度のまま `tau_f` だけ遅れて減速度 `a_f` で制動を始めても、
+/// 前走車速度 `v_lead` を下回る前に間合い `gap_s − FOLLOW_MIN_GAP_M` を
+/// 使い切らないか」を表す `v_kin`。`gap_s ≥ FOLLOW_MIN_GAP_M` かつ `v ≤ v_lead`
+/// （追従が定常）なら `v_kin ≥ v_lead` になる（I-1・`t_f1_u1_...` で検証）。
+fn f1_kinematic_v_cap(v: f64, gap_s: f64, relative_speed: f64, tau_f: f64, a_f: f64) -> f64 {
+    let v_lead = (v + relative_speed).max(0.0);
+    let g_eff = gap_s - FOLLOW_MIN_GAP_M - (v - v_lead).max(0.0) * tau_f;
+    (v_lead * v_lead + 2.0 * a_f * g_eff.max(0.0)).sqrt()
+}
+
+#[cfg(test)]
+mod f1_unit_tests {
+    use super::*;
+    use sim_vehicle::VehicleParams;
+
+    const SPEC_JSON: &str = include_str!("../../../assets/vehicles/gt_proto_a.spec.json");
+
+    /// U-1（TASK-4-7c Step 2）: `gap_s >= FOLLOW_MIN_GAP_M` かつ `v <= v_lead`
+    /// （追従が定常）なら `v_kin >= v_lead`——F-1 は定常追従を絞らない（I-1）。
+    #[test]
+    fn t_f1_u1_steady_following_never_capped_below_lead_speed() {
+        for v in [0.0, 10.0, 30.0, 51.96, 70.0] {
+            for rel in [0.0, 0.5, 5.0, 20.0] {
+                // relative_speed >= 0 なので v_lead = v + rel >= v（定常/開いていく間合い）。
+                for gap_s in [FOLLOW_MIN_GAP_M, FOLLOW_MIN_GAP_M + 1.0, 20.0, 100.0, 500.0] {
+                    for a_f in [1.0, 5.0, 12.0] {
+                        for tau_f in [0.2, 0.4, 0.83] {
+                            let v_lead = v + rel;
+                            let v_kin = f1_kinematic_v_cap(v, gap_s, rel, tau_f, a_f);
+                            assert!(
+                                v_kin >= v_lead - 1e-9,
+                                "v={v} rel={rel} gap_s={gap_s} a_f={a_f} tau_f={tau_f}: \
+                                 v_kin={v_kin} < v_lead={v_lead}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// U-3′（TASK-4-7c Step 2 監査・裁定 2）: 正典 60606 相当の数値
+    /// （v=51.96, v_lead=40.05, gap_s=38.30）で F-1 が `v_target` を絞ること
+    /// （`v_kin < v`）を確認する。`a_f`・`tau_f` は手で選んだ代表値ではなく、
+    /// F-1 が実際に使う式（`plan_brake_accel` と `preview_delay_s` の式）から
+    /// 導出する——U-3 の「妥当域での検算」から「F-1 の実式での検算」へ強化した。
+    #[test]
+    fn t_f1_u3_canonical_60606_regression_is_capped() {
+        let params = VehicleParams::from_json_str(SPEC_JSON)
+            .expect("gt_proto_a.spec.json loads and validates");
+        let envelope = PerformanceEnvelope::from_params(&params);
+
+        let v = 51.96_f64;
+        let v_lead = 40.05_f64;
+        let relative_speed = v_lead - v; // < 0（前走車の方が遅い）
+        let gap_s = 38.30_f64;
+        let braking_skill = 0.5_f64;
+        let reaction_time = 0.25_f64;
+
+        // F-1 が実際に使う式そのもの（curvature=0.0・直線）。
+        let a_f = crate::decision::plan_brake_accel(&envelope, v, 0.0, braking_skill)
+            .max(A_BRAKE_FLOOR);
+        let preview_delay_s = (reaction_time / SIM_DT).ceil() * SIM_DT;
+        let tau_f = preview_delay_s + 0.5 / crate::decision::PEDAL_RATE_MIN_PER_S;
+
+        let v_kin = f1_kinematic_v_cap(v, gap_s, relative_speed, tau_f, a_f);
+        assert!(
+            v_kin < v,
+            "F-1 should cap v_target below v={v} for the canonical 60606-like closing \
+             case, got v_kin={v_kin} (a_f={a_f} tau_f={tau_f})"
+        );
+    }
+
+    /// U-3′（Planner::update を直接叩く回帰試験・TASK-4-7c Step 2 監査・裁定 2）:
+    /// 正典 60606 相当の `gap`（`gap_s=38.30`, `relative_speed=40.05-51.96`）を、
+    /// **`mode=FreeAir`**（M-A の実際の失敗モード——`Following` の車間比例則がまだ
+    /// 効かない段階）で渡すと `Plan::v_target < v` になることを確認する。
+    /// `mode=Following` で試すと Following ブロック自身の車間比例則だけで
+    /// `v_target` が絞られてしまい F-1 を素通りする（手動確認で発覚——最初の版の
+    /// 誤り）ため、M-A を実際に再現する `FreeAir` で確認する。
+    /// **F-1 のブロックを一時的に外すと本試験が赤になることを手動で確認済み**
+    /// （外した状態は commit していない。TODO「## TASK-4-7c Step 2 監査対応
+    /// 完了報告」に記録）——実効の回帰防壁は、この試験に加えて正典の B2 ゲート
+    /// （`#[ignore]`、`crates/sim-core/tests/grid_spawn.rs`）である。
+    #[test]
+    fn t_f1_u3_planner_update_caps_v_target_for_canonical_60606_gap() {
+        use crate::decision::{DriverIntent, DriverMode};
+        use crate::perception::{PerceivedGap, PerceivedSelf};
+        use crate::model::DriverModel;
+        use sim_math::Rng;
+        use sim_track::load_track;
+
+        let track_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("assets")
+            .join("tracks")
+            .join("aoyama_ring.track.json");
+        let track = load_track(track_path).expect("bundled circuit loads and validates");
+        let params = VehicleParams::from_json_str(SPEC_JSON)
+            .expect("gt_proto_a.spec.json loads and validates");
+        let half_w = 0.5 * params.dimensions.width;
+        let corridor = Corridor::from_track(&track, 2.0, half_w, 0.20);
+        let trajectory = Trajectory::reference(&corridor, &track, 2.0);
+        let envelope = PerformanceEnvelope::from_params(&params);
+        let speed_profile = SpeedProfile::generate(&trajectory, &track, &envelope, 2.0);
+
+        let v = 51.96_f64;
+        let v_lead = 40.05_f64;
+        let gap = PerceivedGap {
+            gap_s: 38.30,
+            relative_speed: v_lead - v,
+        };
+        let model = DriverModel {
+            reaction_time: 0.25,
+            braking_skill: 0.5,
+            ..DriverModel::balanced()
+        };
+        let intent = DriverIntent {
+            mode: DriverMode::FreeAir,
+            target_gap: 0.4,
+            engagement: 1.0,
+            risk_budget: 0.5,
+            w_reference: 1.0,
+            w_defensive: 0.0,
+            w_overtake: 0.0,
+            avoidance: None,
+        };
+        let perceived = PerceivedSelf {
+            s: 0.0,
+            t: 0.0,
+            speed: v,
+            within_limits: true,
+            ..PerceivedSelf::zeroed()
+        };
+        let mut planner = Planner::new();
+        let plan = planner.update(
+            &intent,
+            &perceived,
+            &trajectory,
+            &corridor,
+            &speed_profile,
+            &track,
+            &envelope,
+            &model,
+            0.7,
+            Some(gap),
+            0.0,
+        );
+        let _ = Rng::from_seed(0); // 本試験は RNG を使わない（F-1 は決定的）。
+        assert!(
+            plan.v_target < v,
+            "Planner::update should cap v_target below v={v} for the canonical \
+             60606-like gap, got v_target={}",
+            plan.v_target
+        );
     }
 }

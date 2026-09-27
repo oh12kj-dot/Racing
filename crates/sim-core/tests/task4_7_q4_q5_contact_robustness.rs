@@ -216,6 +216,11 @@ struct FlingEvent {
     in_contact_episode: bool,
     avoidance_recent: bool,
     stalled: bool,
+    surface: sim_track::SurfaceKind,
+    /// Acceptance 監査 F-1 (3): 裁定 5 の正式な定義（最初のリミット外が、`Avoiding` 中で
+    /// `lateral_target` が `Some`、またはその解除後 120 tick 以内）。代理指標
+    /// （`avoidance_recent`）とは別に算出する。
+    avoidance_caused_r5: bool,
 }
 
 /// Q2 裁定 6（Architect 所見 3）: 貫通の是正条件に使う `min(hw_i, hw_j)`。
@@ -253,12 +258,12 @@ struct Q4Result {
 /// TASK-4-7b Q4 — T-RACE-06 のシナリオ本体（Q2 裁定 6 で述語を是正・`avoidance`/`ticks`
 /// をパラメータ化。回避有効・108000 tick が本番、回避無効・36000 tick が対照）。
 /// `contact.rs` は変更しない（Transform の直接操作もしない・原則 1）。
-fn run_q4_scenario(ticks: u64, avoidance: bool, label: &str) -> Q4Result {
+fn run_q4_scenario(ticks: u64, avoidance: bool, label: &str, race_seed: u64) -> Q4Result {
     let mut world = world_with_line();
     world.set_traffic_avoidance_enabled(avoidance);
     let coords = build_real_grid(&world, N_CARS);
     let models = varied_models(0xC6, N_CARS);
-    spawn_grid_varied(&mut world, &coords, 11, &models);
+    spawn_grid_varied(&mut world, &coords, race_seed, &models);
     let mut rc = race_control_green(&world, race_config());
 
     let mut active: std::collections::HashMap<(usize, usize), ActiveEpisode> =
@@ -292,6 +297,13 @@ fn run_q4_scenario(ticks: u64, avoidance: bool, label: &str) -> Q4Result {
     let mut avoidance_caused_fling_dy: u64 = 0;
     // Q2 裁定 7: `fling_dy_raw`（旧定義）の内訳用の毎イベント記録（報告のみ）。
     let mut fling_events: Vec<FlingEvent> = Vec::new();
+    // Acceptance 監査 F-1 (2): 全実行を通した「リミット外にいた car-tick の総数」。
+    let mut off_limit_car_ticks_total: u64 = 0;
+    // Acceptance 監査 F-1 (3): 裁定 5 の正式な定義用。`Avoiding` 中に `lateral_target=Some`
+    // だった直近 tick。
+    let mut last_lateral_target_some_tick: Vec<Option<u64>> = vec![None; N_CARS];
+    let mut first_off_tick: Vec<Option<u64>> = vec![None; N_CARS];
+    let mut avoidance_caused_r5_flag: Vec<Option<bool>> = vec![None; N_CARS];
 
     for tick in 0..ticks {
         // RaceControl の通常発進手順（is_held）の上に、周期的な強制急制動バーストを
@@ -342,8 +354,22 @@ fn run_q4_scenario(ticks: u64, avoidance: bool, label: &str) -> Q4Result {
 
         for i in 0..vehicles.len() {
             if let Some(d) = world.driver(VehicleId(i)) {
-                if d.intent().mode == sim_core::DriverMode::Avoiding {
+                let intent = d.intent();
+                if intent.mode == sim_core::DriverMode::Avoiding {
                     last_avoiding_tick[i] = Some(tick);
+                    if intent.avoidance.and_then(|a| a.lateral_target).is_some() {
+                        last_lateral_target_some_tick[i] = Some(tick);
+                    }
+                }
+            }
+            let track = world.track();
+            if !track.is_within_limits(vehicles[i].coord) {
+                off_limit_car_ticks_total += 1;
+                if first_off_tick[i].is_none() {
+                    first_off_tick[i] = Some(tick);
+                    avoidance_caused_r5_flag[i] = Some(
+                        last_lateral_target_some_tick[i].is_some_and(|lt| tick.saturating_sub(lt) <= 120),
+                    );
                 }
             }
         }
@@ -384,6 +410,8 @@ fn run_q4_scenario(ticks: u64, avoidance: bool, label: &str) -> Q4Result {
                         avoidance_recent: last_avoiding_tick[i]
                             .is_some_and(|t| tick.saturating_sub(t) <= 120),
                         stalled: stalled_now[i],
+                        surface: track.surface_at(e.coord),
+                        avoidance_caused_r5: avoidance_caused_r5_flag[i].unwrap_or(false),
                     });
                 }
                 let yg_now = y_ground(track, e.vehicle.state().position, Some(e.coord.s));
@@ -529,6 +557,8 @@ fn run_q4_scenario(ticks: u64, avoidance: bool, label: &str) -> Q4Result {
             any_in_contact: bool,
             any_avoidance_recent: bool,
             any_stalled: bool,
+            surfaces: Vec<sim_track::SurfaceKind>,
+            any_avoidance_caused_r5: bool,
         }
         let mut intervals: Vec<FlingInterval> = Vec::new();
         for ev in &fling_events {
@@ -544,6 +574,10 @@ fn run_q4_scenario(ticks: u64, avoidance: bool, label: &str) -> Q4Result {
                     iv.any_in_contact |= ev.in_contact_episode;
                     iv.any_avoidance_recent |= ev.avoidance_recent;
                     iv.any_stalled |= ev.stalled;
+                    if !iv.surfaces.contains(&ev.surface) {
+                        iv.surfaces.push(ev.surface);
+                    }
+                    iv.any_avoidance_caused_r5 |= ev.avoidance_caused_r5;
                 }
                 None => intervals.push(FlingInterval {
                     car: ev.car,
@@ -555,13 +589,16 @@ fn run_q4_scenario(ticks: u64, avoidance: bool, label: &str) -> Q4Result {
                     any_in_contact: ev.in_contact_episode,
                     any_avoidance_recent: ev.avoidance_recent,
                     any_stalled: ev.stalled,
+                    surfaces: vec![ev.surface],
+                    any_avoidance_caused_r5: ev.avoidance_caused_r5,
                 }),
             }
         }
         let off_limits_car_ticks = fling_events.iter().filter(|e| !e.within_limits).count();
         eprintln!(
             "TASK-4-7b Q4[{label}] fling_dy_raw breakdown: {} intervals ({} raw ticks); \
-             off-limits car-ticks among raw fling ticks={off_limits_car_ticks}",
+             off-limits car-ticks among raw fling ticks={off_limits_car_ticks}; \
+             off-limits car-ticks over the WHOLE run={off_limit_car_ticks_total}",
             intervals.len(),
             fling_events.len()
         );
@@ -586,9 +623,11 @@ fn run_q4_scenario(ticks: u64, avoidance: bool, label: &str) -> Q4Result {
                 eprintln!(
                     "TASK-4-7b Q4[{label}] fling_dy_raw top-interval car={} tick=[{},{}] ticks={} \
                      any_off_limits={} max_abs_t={:.2} any_in_contact_episode={} \
-                     any_avoidance_recent={} any_stalled={}",
+                     any_avoidance_recent={} any_stalled={} surfaces={:?} \
+                     any_avoidance_caused_r5={}",
                     iv.car, iv.start, iv.end, iv.ticks, iv.any_off_limits, iv.max_abs_t,
-                    iv.any_in_contact, iv.any_avoidance_recent, iv.any_stalled,
+                    iv.any_in_contact, iv.any_avoidance_recent, iv.any_stalled, iv.surfaces,
+                    iv.any_avoidance_caused_r5,
                 );
             }
         } else {
@@ -596,9 +635,11 @@ fn run_q4_scenario(ticks: u64, avoidance: bool, label: &str) -> Q4Result {
                 eprintln!(
                     "TASK-4-7b Q4[{label}] fling_dy_raw interval car={} tick=[{},{}] ticks={} \
                      any_off_limits={} max_abs_t={:.2} any_in_contact_episode={} \
-                     any_avoidance_recent={} any_stalled={}",
+                     any_avoidance_recent={} any_stalled={} surfaces={:?} \
+                     any_avoidance_caused_r5={}",
                     iv.car, iv.start, iv.end, iv.ticks, iv.any_off_limits, iv.max_abs_t,
-                    iv.any_in_contact, iv.any_avoidance_recent, iv.any_stalled,
+                    iv.any_in_contact, iv.any_avoidance_recent, iv.any_stalled, iv.surfaces,
+                    iv.any_avoidance_caused_r5,
                 );
             }
         }
@@ -618,32 +659,92 @@ fn run_q4_scenario(ticks: u64, avoidance: bool, label: &str) -> Q4Result {
 
 /// TASK-4-7b Q4 行 R（Q2 裁定 7）— `contact.rs` の頑健性そのものの回帰。回避は
 /// `contact.rs` の挙動に影響しないので、この行だけで construction target（エピソード
-/// 100 件以上）を満たせばよい（`avoidance=off・TICKS=36000`）。Q3 裁定 2 の記録
-/// （109 / fling_dy 43 / 0.6581m・旧定義）と一致するはず。
+/// 100 件以上）を満たせばよい（`avoidance=off`）。
+///
+/// F-1 の前の記録（`TICKS=36000`・race_seed=11）: 109 件、fling_dy_raw 43、
+/// max_depth 0.6581 m（Q3 裁定 2・旧定義）。F-1 の後（TASK-4-7c Step 2）: 同じ
+/// `TICKS=36000` でエピソードが 49 件まで減った——後続車が接近速度に運動学的に
+/// 反応するようになり、強制急制動バーストへの追突そのものが減ったため
+/// （`contact.rs` 自体の頑健性の反証ではない。NaN・貫通・fling_dv・fling_dy は
+/// すべて 0 のまま）。
+///
+/// **`TICKS` を延ばす方針は撤回した**（Architect 監査・Step 2 監査対応への裁定・裁定4）:
+/// この試験は決定的（seed 固定）なので `TICKS=108000` で走らせても最初の 36000 tick
+/// の内訳は変わらず、実測は [0,36000)=49 件・[36000,108000)=9 件だった（合計 58 件、
+/// 事前登録の約 147 件を大きく下回った）。接触は隊列が密な序盤に集中し、後半は
+/// 隊列がばらけて追突の機会自体が減る構造だからである。`TICKS` を延ばしても
+/// 独立な標本は増えない。
+///
+/// 代わりに、同じシナリオを独立な `race_seed` 4 本（11・12・13・14。事前登録・
+/// 結果を見て追加/変更しない）で走らせ、`episode_count` を合算する
+/// （下限 100・シナリオ・下限の意味は不変——独立反復の合算は rule of three の
+/// 標本数としてそのまま有効）。`TICKS=36000` に戻す。
+///
+/// 実測（TASK-4-7c 着地）: race_seed=11 は既知値 49 件と完全一致（決定性確認）。
+/// 4 seed 合計 = 223 件（seed 11=49・12=61・13=47・14=66）。
 #[test]
 #[ignore = "long-running stress test (TASK-4-7b Q4 Row R: contact.rs robustness). Run explicitly and record results."]
 fn t_race_06_contact_robustness_row_r_avoidance_off() {
-    const TICKS: u64 = 36_000;
-    let r = run_q4_scenario(TICKS, false, "off");
+    const TICKS: u64 = 36_000; // TASK-4-7c Step 2 監査対応への裁定（裁定4）: 108000から復元。
+    const RACE_SEEDS: [u64; 4] = [11, 12, 13, 14]; // 事前登録・4本合算。
 
+    let mut total_episodes: u64 = 0;
+    let mut total_nan: u64 = 0;
+    let mut total_penetration: u64 = 0;
+    let mut total_fling_dv: u64 = 0;
+    let mut total_fling_dy: u64 = 0;
+
+    for &seed in &RACE_SEEDS {
+        let r = run_q4_scenario(TICKS, false, "off", seed);
+        eprintln!(
+            "TASK-4-7b Q4[off] race_seed={seed}: episodes={} max_depth={:.4} m \
+             fling_dy_raw={}",
+            r.episode_count, r.max_depth_overall, r.fling_dy_raw
+        );
+        if seed == 11 {
+            // 事前登録した決定性の確認: race_seed=11 は単独実行時の既知の値と一致するはず。
+            assert_eq!(
+                r.episode_count, 49,
+                "TASK-4-7b Q4 行 R: race_seed=11 の episode_count が既知値 49 と \
+                 一致しない（決定性が崩れている可能性）。停止して Architect へ返すこと。"
+            );
+        }
+        total_episodes += r.episode_count as u64;
+        total_nan += r.nan_count;
+        total_penetration += r.penetration_count;
+        total_fling_dv += r.fling_dv_count;
+        total_fling_dy += r.fling_dy_count;
+        assert_eq!(r.nan_count, 0, "TASK-4-7b Q4 行 R (seed={seed}): NaN/Inf detected");
+        assert_eq!(
+            r.penetration_count, 0,
+            "TASK-4-7b Q4 行 R (seed={seed}): penetration detected (post-correction gate; \
+             penetration_raw={})",
+            r.penetration_raw
+        );
+        assert_eq!(
+            r.fling_dv_count, 0,
+            "TASK-4-7b Q4 行 R (seed={seed}): velocity fling detected"
+        );
+        assert_eq!(
+            r.fling_dy_count, 0,
+            "TASK-4-7b Q4 行 R (seed={seed}): ground-relative vertical fling detected \
+             post-correction (fling_dy_raw={})",
+            r.fling_dy_raw
+        );
+    }
+
+    eprintln!(
+        "TASK-4-7b Q4[off] TOTAL over {} seeds: episodes={total_episodes} nan={total_nan} \
+         penetration={total_penetration} fling_dv={total_fling_dv} fling_dy={total_fling_dy}",
+        RACE_SEEDS.len()
+    );
     assert!(
-        r.episode_count >= 100,
-        "TASK-4-7b Q4 行 R: scenario must produce >=100 contact episodes, got {} \
+        total_episodes >= 100,
+        "TASK-4-7b Q4 行 R: scenario must produce >=100 contact episodes (summed across \
+         {} independent race seeds), got {} \
          (this is contact.rs's own robustness sample size — do not relax; report to Architect if it trips)",
-        r.episode_count
-    );
-    assert_eq!(r.nan_count, 0, "TASK-4-7b Q4 行 R: NaN/Inf detected");
-    assert_eq!(
-        r.penetration_count, 0,
-        "TASK-4-7b Q4 行 R: penetration detected (post-correction gate; penetration_raw={})",
-        r.penetration_raw
-    );
-    assert_eq!(r.fling_dv_count, 0, "TASK-4-7b Q4 行 R: velocity fling detected");
-    assert_eq!(
-        r.fling_dy_count, 0,
-        "TASK-4-7b Q4 行 R: ground-relative vertical fling detected post-correction \
-         (fling_dy_raw={})",
-        r.fling_dy_raw
+        RACE_SEEDS.len(),
+        total_episodes
     );
 }
 
@@ -655,7 +756,7 @@ fn t_race_06_contact_robustness_row_r_avoidance_off() {
 #[ignore = "long-running stress test (TASK-4-7b Q4 Row A: avoidance regression). Run explicitly and record results."]
 fn t_race_06_contact_robustness_row_a_avoidance_on() {
     const TICKS: u64 = 108_000; // 1800 s（Q2 裁定 6）。
-    let r = run_q4_scenario(TICKS, true, "on");
+    let r = run_q4_scenario(TICKS, true, "on", 11);
 
     assert!(
         r.episode_count >= 30,

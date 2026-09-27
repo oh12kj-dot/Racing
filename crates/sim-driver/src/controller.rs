@@ -392,7 +392,9 @@ impl Controller {
         let rate_limited = move_towards(self.prev_steer, steer_raw, max_steer_rate * SIM_DT);
         self.steer_filt = approach_exponential(self.steer_filt, rate_limited, steer_tau, SIM_DT);
         let steer = self.steer_filt;
-        self.prev_steer = steer;
+        // Cβ（TASK-4-7c 裁定2・裁定6）: レート制限器自身の出力をその状態へ戻す。
+        // 一次遅れ後の値を戻すと、実効レート制限が公称値の約3〜6倍遅くなる（F-4-7-12の主因）。
+        self.prev_steer = rate_limited;
 
         // ================= 縦方向 =================
         let e = plan.v_target - perceived.speed;

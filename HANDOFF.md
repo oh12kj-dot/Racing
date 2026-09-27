@@ -4791,3 +4791,39 @@ commit後は停止せずTASK-4-7cのStep 0へ進む（Architect には Step 0 �
 
 **不変（Controller含む部分解凍の範囲外）**: `decision.rs`・`planner.rs`・`controller.rs`・A-2/A-3の定数・
 是正L・B2-4の閾値と定義・Q2の定義。
+
+## TASK-4-7b/c 完了・commit済み（2026-09-27）
+
+TASK-4-7b（多車 perception + 衝突回避、既定OFF）は `0caabf1`・`2ae5622` で commit 済み。
+
+TASK-4-7c（F-4-7-12是正）は、Step 0〜Step 0‴の診断（controller.rs調査・D-1〜D-7分類・
+seed拡張H′設計）を経て、Opus が Step 1‴ で **Cβ（controller.rs の操舵レート制限器の
+状態フィードバック修正・1行）＋ F-1（planner.rs に運動学的安全速度上限を追加）** の
+設計契約を確定し、実装・監査2ラウンド（Q2 S-08 N-2の定義是正・Q4行RのTICKS方針から
+seed合算への転換・S-02とQ0b hazard censusがmasterでも元から赤だったことの確認）を経て
+着地・commit済み。詳細な診断過程・全裁定文は `TODO.md`「## TASK-4-7c」以降を参照
+（要点はここに集約済みなので通常はTODO側を読み返す必要はない）。
+
+**効果**: 正典B2（seed7・回避無効）と回避有効B2ゲートの両方がB2-4=0（クリーン接触ゼロ）で
+緑に転じた。A-1帰属確認（16本）・H′受け入れ（24本、C0比較）とも強く成立
+（K-7接触23→2、崩壊本数11/12→0/12、ΣN大幅減、lap時間比最大1.00447）。
+
+**再基準化した既定セットのゲート**: `t_core_task4_4_p1_offline_inactivity_matches_pristine_hash`
+の3つの決定的ハッシュ（(a)(b)(c)）は、Cβが全車の操舵計算に効くため旧pristine値から
+乖離し、Cβ+F-1後の値へ再基準化した（`task4_4_inactivity.rs`のEXPECTED_A/B/C）。
+
+**未解決の残存リスク（手当ての範囲外・回避既定有効化の裁定時に証拠として使う）**:
+- M-B（`perception.rs`の同一レーン横フィルタが線外の遅い車を見落とす。F-4-7-15/F-4-7-1
+  系列の引き金として連結。S-08の回避無効・slow・Partial型4件、min_gap 4.1mで再現）。
+- M-C・M-D（低速近接・回避中の追い越し追突、単発、機構未分析）。
+- 4-2（`t_dot_line`単独）がs≈1946で毎周かすめる新規パターン（Cβ由来。Q0b裁定2の
+  「系統的な縁ではない」前提が崩れる。回避は既定無効なので既定ビルドには影響しない）。
+- S-02（空力ウェイクの2台追走シナリオ非空虚性）はmasterでも元々赤（TASK-4-6以来）。
+  F-1でclose帯滞在率が2.3%→1.0%へさらに下がった（gapの中央値44.6→50.5m）が、これは
+  是正の対象ではなく、TASK-4-6b後にArchitectがシナリオを見直す予定のまま。
+- Q0b hazard census（`t_core_task4_7_b2_hazard_census`）はTASK-4-7b実装前の診断で、
+  着地のゲートではない（`#[ignore]`のまま、docstringに経緯を記載済み）。
+
+**次**: 回避機能の既定有効化（`traffic_avoidance_enabled`のdefault）をArchitectに裁定
+してもらう別タスク。証拠はH′の回避有効12本・S-08の回避有効主ゲート（二次事故6.5%・
+blocked1.3%、共に10%未満）・Q4行A・Q7 perfの結果一式（すべてTODO.mdに記録済み）。

@@ -454,22 +454,331 @@ fn spawn_grid_varied(
 #[test]
 #[ignore = "Phase 3 の long-run ゲート（約190〜225秒）。TASK-3-9 完了前・Phase 3 出荷前に必ず実行"]
 fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
-    run_b2_scenario(false);
+    run_b2_scenario(7, false);
 }
 
-/// Q2 裁定 7（(iii)の実施）: 回避有効の B2。**既知の FAILED（B2-4 = 7）。**
-/// 起点は Controller 層の複合機構（F-4-7-12・単一の連鎖ではなく密集事故現場での
-/// 繰り返し崩壊）で、TASK-4-7c で是正するまでは解消しない。閾値・定義は不変
-/// （緩めない）。TASK-4-7c で F-4-7-12 を是正し、これが緑になったら
-/// `traffic_avoidance_enabled` の既定を有効に戻す（「既定の有効化の条件」）。
-/// 失敗する試験は既定のセットに含めない（`#[ignore]` のまま）。
+/// Q2 裁定 7（(iii)の実施）: 回避有効の B2。
+/// TASK-4-7c で F-4-7-12 を是正（Cβ＋F-1）した後は **緑（B2-4 = 0）**。
+/// 是正前は既知の FAILED（B2-4 = 7・単一の連鎖ではなく密集事故現場での繰り返し崩壊）
+/// だった。閾値・定義は不変（緩めていない）。回避有効時の長時間ゲートなので
+/// 既定のセットには含めない（`#[ignore]` のまま）。
 #[test]
-#[ignore = "known FAILED (B2-4=7, F-4-7-12, TASK-4-7c entry gate). Do not add to default set until fixed."]
-fn t_core_grid_b2_ten_laps_avoidance_enabled_known_b2_4_failed() {
-    run_b2_scenario(true);
+#[ignore = "long-running gate (avoidance=on B2, ~190-225s). TASK-4-7c で F-4-7-12 是正済み・B2-4=0で緑。"]
+fn t_core_grid_b2_ten_laps_avoidance_enabled() {
+    run_b2_scenario(7, true);
 }
 
-fn run_b2_scenario(avoidance: bool) {
+/// D-1（TASK-4-7c Step 0′）で `run_b2_scenario` から抜き出す数値。ゲートの assert は
+/// このタプル抽出のためだけに書き換える必要はない——`run_b2_scenario` は元の assert 群を
+/// そのまま保持し、D-1 のハーネス側が `std::panic::catch_unwind` で結果を拾う。
+struct B2D1Metrics {
+    b2_4: usize,
+    spin_episodes: u64,
+    offtrack_onsets: u64,
+    lap_time_median_s: f64,
+    lap_time_mean_s: f64,
+    /// D-5（Step 1′ 裁定 2 所見 2）: 落ち着き窓後の全接触数（クリーン＋インシデント）。
+    total_contacts: usize,
+    /// D-5: `incident_involved_r4` が立った台数。
+    incident_involved_count: usize,
+    /// D-5: 10 周完走した台数。
+    finished_count: usize,
+    /// D-5: B2-1（恒久停止ゼロ）の合否。
+    b2_1_ok: bool,
+    /// D-5: B2-2（オンコース車の完走）の合否。
+    b2_2_ok: bool,
+    /// D-5: B2-3（Following 吸収の退行）の合否。
+    b2_3_ok: bool,
+    /// TASK-4-7c A-1（Step 1‴ 裁定・P-1）: クリーン接触のうち K-7（s∈[3200,3350]）の件数。
+    /// `d3_rows`（既存の D-3 分類、動作は変えない）の `s` から集計するだけの追加集計。
+    k7_clean_contacts: usize,
+    /// TASK-4-7c A-1（P-3・診断用）: クリーン接触のうち M-B 群（s∈[1040,1160]）の件数。
+    mb_zone_clean_contacts: usize,
+}
+
+/// D-3（TASK-4-7c Step 1′ 裁定 2）: 各車の直近 tick の履歴サンプル。
+#[derive(Clone, Copy)]
+struct D3Sample {
+    tick: u64,
+    mode: DriverMode,
+    speed: f64,
+    v_target: f64,
+    throttle: f64,
+    brake: f64,
+    t: f64,
+    beta: f64,
+    s: f64,
+    /// D-7（Step 1′ 裁定 3）。
+    steer: f64,
+}
+const D3_HIST_LEN: usize = 200;
+
+/// D-7: 前の周の基準を引くための、粗い履歴（tick,s,speed,laps）。
+#[derive(Clone, Copy)]
+struct D7LapSample {
+    tick: u64,
+    s: f64,
+    speed: f64,
+    laps: u32,
+}
+const D7_LAPHIST_LEN: usize = 8_000;
+
+/// D-7: 分類 1 件ぶんの結果。
+struct D7Row {
+    rear: usize,
+    front: usize,
+    start_tick: u64,
+    class: &'static str,
+    location_group: &'static str,
+    d_at_tfb: f64,
+    vc_at_tfb: f64,
+    d_over_vr: f64,
+}
+
+/// D-3: B2-4 クリーン接触 1 件ぶんの分類結果。
+struct D3Row {
+    rear: usize,
+    front: usize,
+    start_tick: u64,
+    s: f64,
+    delta_t_at_start: f64,
+    class: &'static str,
+}
+
+/// D-3: 事前登録の分類（量化子は Step 1′ 裁定 2 のとおり）。判断はしない——
+/// 数値どおりに G-lat/G-plan/G-track/G-other へ振り分けるだけ。
+fn classify_d3(
+    i: usize,
+    j: usize,
+    start_tick: u64,
+    hist: &[std::collections::VecDeque<D3Sample>],
+) -> Option<D3Row> {
+    let find_at = |car: usize, tick: u64| -> Option<D3Sample> {
+        hist[car].iter().find(|s| s.tick == tick).copied()
+    };
+    let si = find_at(i, start_tick)?;
+    let sj = find_at(j, start_tick)?;
+    // 前の車 = s が大きいほう（同一トラック上の短い間隔なので符号付き差は使わない）。
+    let (front, rear) = if si.s >= sj.s { (i, j) } else { (j, i) };
+    let delta_t_at_start = (si.t - sj.t).abs();
+
+    let class = if delta_t_at_start >= 1.0 {
+        "G-lat"
+    } else {
+        // 後ろの車の [start-30, start) を調べる。
+        let window: Vec<D3Sample> = hist[rear]
+            .iter()
+            .filter(|s| s.tick < start_tick && s.tick + 30 >= start_tick)
+            .copied()
+            .collect();
+        let g_plan = !window.is_empty()
+            && window.iter().all(|s| s.v_target >= s.speed - 0.5);
+        if g_plan {
+            "G-plan"
+        } else {
+            let slow_count = window
+                .iter()
+                .filter(|s| s.v_target < s.speed - 1.0)
+                .count();
+            let low_brake_count = window.iter().filter(|s| s.brake < 0.3).count();
+            if slow_count >= 20 && low_brake_count >= 10 {
+                "G-track"
+            } else {
+                "G-other"
+            }
+        }
+    };
+
+    Some(D3Row {
+        rear,
+        front,
+        start_tick,
+        s: si.s,
+        delta_t_at_start,
+        class,
+    })
+}
+
+/// D-7（TASK-4-7c Step 1′ 裁定 3）: 縦の十分性による分類。事前登録の量化子どおり。
+/// 判断・手当ての試作はしない。`track` は `signed_delta_s` にだけ使う。
+#[allow(clippy::too_many_arguments)]
+fn classify_d7(
+    rear: usize,
+    front: usize,
+    start_tick: u64,
+    track: &Track,
+    hist: &[std::collections::VecDeque<D3Sample>],
+    lap_hist: &[std::collections::VecDeque<D7LapSample>],
+) -> Option<D7Row> {
+    let samples_in = |car: usize, from: u64, to_excl: u64| -> Vec<D3Sample> {
+        hist[car]
+            .iter()
+            .filter(|s| s.tick >= from && s.tick < to_excl)
+            .copied()
+            .collect()
+    };
+    let at = |car: usize, tick: u64| -> Option<D3Sample> {
+        hist[car].iter().find(|s| s.tick == tick).copied()
+    };
+    let t0 = start_tick;
+    let w_from = t0.saturating_sub(90);
+
+    // 生ログ（[t0-180, t0] 全 tick・両車・全項目）。省かない。
+    for &(car, label) in &[(rear, "R"), (front, "F")] {
+        for s in hist[car].iter().filter(|s| s.tick >= t0.saturating_sub(180) && s.tick <= t0) {
+            eprintln!(
+                "D7-RAW pair=(rear={rear},front={front}) start_tick={t0} car={car}({label}) \
+                 tick={} mode={:?} speed={:.3} v_target={:.3} throttle={:.3} brake={:.3} \
+                 steer={:.3} t={:.3} beta={:.3} s={:.2}",
+                s.tick, s.mode, s.speed, s.v_target, s.throttle, s.brake, s.steer, s.t, s.beta, s.s
+            );
+        }
+    }
+    // d/v_c の毎 tick（[t0-180,t0]）。
+    for tick in t0.saturating_sub(180)..=t0 {
+        if let (Some(sr), Some(sf)) = (at(rear, tick), at(front, tick)) {
+            let d = track.signed_delta_s(sr.s, sf.s);
+            let vc = sr.speed - sf.speed;
+            eprintln!(
+                "D7-RAW pair=(rear={rear},front={front}) start_tick={t0} tick={tick} d={d:.3} v_c={vc:.3}"
+            );
+        }
+    }
+
+    // 前の周の基準 v_F,prev: F の 1 つ前の周の同じ s（最小 |signed_delta_s|）での速度。
+    let sf0 = at(front, t0)?;
+    let cur_laps = lap_hist[front]
+        .iter()
+        .find(|s| s.tick == t0)
+        .map(|s| s.laps)?;
+    let v_f_prev = lap_hist[front]
+        .iter()
+        .filter(|s| s.laps + 1 == cur_laps)
+        .min_by(|a, b| {
+            track
+                .signed_delta_s(a.s, sf0.s)
+                .abs()
+                .partial_cmp(&track.signed_delta_s(b.s, sf0.s).abs())
+                .unwrap()
+        })
+        .map(|s| s.speed);
+
+    // L-front（この順で最初に判定）。
+    let w_f: Vec<D3Sample> = samples_in(front, w_from, t0);
+    let v_f_at_t0m1 = at(front, t0.saturating_sub(1)).map(|s| s.speed);
+    let l_front = v_f_prev
+        .zip(v_f_at_t0m1)
+        .is_some_and(|(prev, now)| now <= prev - 3.0)
+        || w_f.iter().any(|s| s.beta.abs() > 0.3);
+    // 第3の車との接触は判定材料に含めない（D3_HIST_LENの範囲でSAT接触の全ペア情報を
+    // 保持していないため。簡略化——報告で自己申告する）。
+    if l_front {
+        return Some(D7Row {
+            rear,
+            front,
+            start_tick,
+            class: "L-front",
+            location_group: location_group_of(sf0.s),
+            d_at_tfb: f64::NAN,
+            vc_at_tfb: f64::NAN,
+            d_over_vr: f64::NAN,
+        });
+    }
+
+    // t_Fb: W の中で a_F <= -3.0 になる最初の tick。
+    let w_f_sorted: Vec<D3Sample> = {
+        let mut v = w_f.clone();
+        v.sort_by_key(|s| s.tick);
+        v
+    };
+    let mut t_fb: Option<u64> = None;
+    for pair in w_f_sorted.windows(2) {
+        let a_f = (pair[1].speed - pair[0].speed) / sim_core::SIM_DT;
+        if a_f <= -3.0 {
+            t_fb = Some(pair[1].tick);
+            break;
+        }
+    }
+    let Some(t_fb) = t_fb else {
+        return Some(D7Row {
+            rear,
+            front,
+            start_tick,
+            class: "L-noFB",
+            location_group: location_group_of(sf0.s),
+            d_at_tfb: f64::NAN,
+            vc_at_tfb: f64::NAN,
+            d_over_vr: f64::NAN,
+        });
+    };
+
+    let seg_r: Vec<D3Sample> = samples_in(rear, t_fb, t0);
+    let seg_f: Vec<D3Sample> = samples_in(front, t_fb, t0);
+    let mean_a = |seg: &[D3Sample]| -> f64 {
+        let mut accs = Vec::new();
+        for w in seg.windows(2) {
+            accs.push((w[1].speed - w[0].speed) / sim_core::SIM_DT);
+        }
+        if accs.is_empty() {
+            0.0
+        } else {
+            accs.iter().sum::<f64>() / accs.len() as f64
+        }
+    };
+    let d_r = -mean_a(&seg_r);
+    let d_f = -mean_a(&seg_f);
+
+    let at_tfb_r = at(rear, t_fb);
+    let at_tfb_f = at(front, t_fb);
+    let (d_at_tfb, vc_at_tfb, d_over_vr) = match (at_tfb_r, at_tfb_f) {
+        (Some(sr), Some(sf)) => {
+            let d = track.signed_delta_s(sr.s, sf.s);
+            let vc = sr.speed - sf.speed;
+            (d, vc, if sr.speed > 0.1 { d / sr.speed } else { f64::NAN })
+        }
+        _ => (f64::NAN, f64::NAN, f64::NAN),
+    };
+
+    let class = if d_r >= d_f - 0.5 {
+        "L-gap"
+    } else {
+        let n = seg_r.len().max(1);
+        let brake_full_count = seg_r.iter().filter(|s| s.brake >= 0.9).count();
+        if brake_full_count * 2 >= n {
+            "L-grip"
+        } else {
+            let plan_ok_count = seg_r.iter().filter(|s| s.v_target >= s.speed - 0.5).count();
+            if plan_ok_count * 2 >= n {
+                "L-plan"
+            } else {
+                "L-track"
+            }
+        }
+    };
+
+    Some(D7Row {
+        rear,
+        front,
+        start_tick,
+        class,
+        location_group: location_group_of(sf0.s),
+        d_at_tfb,
+        vc_at_tfb,
+        d_over_vr,
+    })
+}
+
+fn location_group_of(s: f64) -> &'static str {
+    if (3200.0..=3350.0).contains(&s) {
+        "K-7"
+    } else if (1100.0..=1200.0).contains(&s) {
+        "s1100-1200"
+    } else {
+        "other"
+    }
+}
+
+fn run_b2_scenario(seed: u64, avoidance: bool) -> B2D1Metrics {
     const LAPS: f64 = 10.0;
     const MAX_TICKS: u64 = 90_000;
     const SETTLE_TICKS: u64 = 1_200;
@@ -483,7 +792,31 @@ fn run_b2_scenario(avoidance: bool) {
     world.set_traffic_avoidance_enabled(avoidance);
     let coords = build_real_grid(&world, N_CARS);
     let models = varied_models(0xB2, N_CARS);
-    spawn_grid_varied(&mut world, &coords, 7, &models);
+    spawn_grid_varied(&mut world, &coords, seed, &models);
+
+    // D-1（TASK-4-7c Step 0′）: (ii)接触の無いスピン episode・(iii)コース外の立ち上がり・
+    // (iv)ラップタイムの追跡用状態。既存の B2-1〜B2-4c のロジックには触れない。
+    let mut d1_within_streak = [0u64; N_CARS];
+    let mut d1_offtrack_onsets: u64 = 0;
+    let mut d1_last_contact_tick: [Option<u64>; N_CARS] = [None; N_CARS];
+    let mut d1_last_spin_episode_tick: [Option<u64>; N_CARS] = [None; N_CARS];
+    let mut d1_spin_episodes: u64 = 0;
+    // D-5 較正: Step 0 (b) の元の数え方（不応期・速度下限なし）を並行して数える。
+    let mut d1_raw_was_spinning: [bool; N_CARS] = [false; N_CARS];
+    let mut d1_raw_spin_onsets: u64 = 0;
+    let mut d1_prev_laps: Vec<u32> = world.vehicles().iter().map(|e| e.laps_completed).collect();
+    let mut d1_last_lap_tick: [u64; N_CARS] = [0; N_CARS];
+    let mut d1_lap_times_s: Vec<f64> = Vec::new();
+
+    // D-3（TASK-4-7c Step 1′ 裁定 2）: 各車の直近 200 tick の履歴（B2-4 クリーン接触の
+    // 判別に使う）。`[start-180, start]` を確実にカバーする長さ。
+    let mut d3_history: Vec<std::collections::VecDeque<D3Sample>> =
+        (0..N_CARS).map(|_| std::collections::VecDeque::with_capacity(D3_HIST_LEN)).collect();
+    let mut d3_rows: Vec<D3Row> = Vec::new();
+    // D-7（Step 1′ 裁定 3）。
+    let mut d7_lap_history: Vec<std::collections::VecDeque<D7LapSample>> =
+        (0..N_CARS).map(|_| std::collections::VecDeque::with_capacity(D7_LAPHIST_LEN)).collect();
+    let mut d7_rows: Vec<D7Row> = Vec::new();
 
     let track_length = world.track().length();
     let mut prev_s: Vec<f64> = world.vehicles().iter().map(|e| e.coord.s).collect();
@@ -591,6 +924,66 @@ fn run_b2_scenario(avoidance: bool) {
                 }
             }
 
+            // D-1 (iv)（D-5 是正）: ラップタイムは tick 0 から毎 tick 追跡する
+            // （SETTLE_TICKS の continue より前）。2〜10 周目だけを対象にする。
+            if e.laps_completed > d1_prev_laps[i] {
+                let lap_ticks = tick - d1_last_lap_tick[i];
+                if (2..=10).contains(&e.laps_completed) {
+                    d1_lap_times_s.push(lap_ticks as f64 * sim_core::SIM_DT);
+                }
+                d1_last_lap_tick[i] = tick;
+                d1_prev_laps[i] = e.laps_completed;
+            }
+
+            // D-3: 履歴を tick 0 から毎 tick 積む（SETTLE_TICKS の continue より前）。
+            {
+                let st = e.vehicle.state();
+                let sp = st.forward_speed();
+                let beta_now = if sp.abs() < 0.5 {
+                    0.0
+                } else {
+                    let v = st.velocity;
+                    let v_fwd = v.dot(st.forward());
+                    let v_right = v.dot(st.right());
+                    v_right.atan2(v_fwd.max(1e-3))
+                };
+                let mode_now = world
+                    .driver(VehicleId(i))
+                    .map(|d| d.intent().mode)
+                    .unwrap_or(DriverMode::FreeAir);
+                let v_target_now = world.driver(VehicleId(i)).map(|d| d.plan().v_target).unwrap_or(0.0);
+                let throttle_now = world.driver(VehicleId(i)).map(|d| d.last_input().throttle).unwrap_or(0.0);
+                let brake_now = world.driver(VehicleId(i)).map(|d| d.last_input().brake).unwrap_or(0.0);
+                let steer_now = world.driver(VehicleId(i)).map(|d| d.last_input().steer).unwrap_or(0.0);
+                let hq = &mut d3_history[i];
+                if hq.len() == D3_HIST_LEN {
+                    hq.pop_front();
+                }
+                hq.push_back(D3Sample {
+                    tick,
+                    mode: mode_now,
+                    speed: sp,
+                    v_target: v_target_now,
+                    throttle: throttle_now,
+                    brake: brake_now,
+                    t: e.coord.t,
+                    beta: beta_now,
+                    s: e.coord.s,
+                    steer: steer_now,
+                });
+                // D-7: 前の周の基準用の粗い履歴（8000 tick）。
+                let lq = &mut d7_lap_history[i];
+                if lq.len() == D7_LAPHIST_LEN {
+                    lq.pop_front();
+                }
+                lq.push_back(D7LapSample {
+                    tick,
+                    s: e.coord.s,
+                    speed: sp,
+                    laps: e.laps_completed,
+                });
+            }
+
             if tick < SETTLE_TICKS {
                 continue;
             }
@@ -617,6 +1010,15 @@ fn run_b2_scenario(avoidance: bool) {
             }
             max_abs_t[i] = max_abs_t[i].max(e.coord.t.abs());
 
+            // D-1 (iii): リミット内を 300 tick 以上続けた後の、最初のリミット外。
+            if within[i] {
+                d1_within_streak[i] += 1;
+            } else {
+                if d1_within_streak[i] >= 300 {
+                    d1_offtrack_onsets += 1;
+                }
+                d1_within_streak[i] = 0;
+            }
             if let Some(drv) = world.driver(VehicleId(i)) {
                 if within[i]
                     && drv.intent().mode == DriverMode::Following
@@ -747,6 +1149,8 @@ fn run_b2_scenario(avoidance: bool) {
             .collect();
         for key in ended {
             let ep = active.remove(&key).unwrap();
+            let start_tick = ep.start_tick;
+            let n_clean_before = clean_episodes.len();
             classify_episode(
                 key,
                 ep,
@@ -755,6 +1159,58 @@ fn run_b2_scenario(avoidance: bool) {
                 &mut incident_episodes,
                 &mut grid_start_episodes,
             );
+            if clean_episodes.len() > n_clean_before {
+                if let Some(row) = classify_d3(key.0, key.1, start_tick, &d3_history) {
+                    if let Some(row7) = classify_d7(
+                        row.rear,
+                        row.front,
+                        start_tick,
+                        track,
+                        &d3_history,
+                        &d7_lap_history,
+                    ) {
+                        d7_rows.push(row7);
+                    }
+                    d3_rows.push(row);
+                }
+            }
+        }
+
+        // D-1 (ii): 接触の無いスピンの episode（車ごとの直前接触・600 tick 不応期）。
+        for i in 0..N_CARS {
+            if overlapping_now.iter().any(|&(a, b)| a == i || b == i) {
+                d1_last_contact_tick[i] = Some(tick);
+            }
+        }
+        if tick >= SETTLE_TICKS {
+            for i in 0..N_CARS {
+                let e = &vehicles[i];
+                let speed = e.vehicle.state().forward_speed();
+                let v = e.vehicle.state().velocity;
+                let beta = if speed.abs() < 0.5 {
+                    0.0
+                } else {
+                    let v_fwd = v.dot(e.vehicle.state().forward());
+                    let v_right = v.dot(e.vehicle.state().right());
+                    v_right.atan2(v_fwd.max(1e-3))
+                };
+                let no_recent_contact =
+                    d1_last_contact_tick[i].is_none_or(|t| tick - t > 60);
+                if within[i] && speed.abs() >= 5.0 && beta.abs() > 0.5 && no_recent_contact {
+                    let refractory_ok =
+                        d1_last_spin_episode_tick[i].is_none_or(|t| tick - t > 600);
+                    if refractory_ok {
+                        d1_spin_episodes += 1;
+                    }
+                    d1_last_spin_episode_tick[i] = Some(tick);
+                }
+                // D-5 較正: Step 0 (b) と同一の rising-edge 定義（速度下限・不応期なし）。
+                let is_spinning_raw = within[i] && beta.abs() > 0.5;
+                if is_spinning_raw && !d1_raw_was_spinning[i] && no_recent_contact {
+                    d1_raw_spin_onsets += 1;
+                }
+                d1_raw_was_spinning[i] = is_spinning_raw;
+            }
         }
 
         // 車間時間の分布（同一レーン近傍のみ・車速 3 m/s 以上の tick のみ意味を持つ）。
@@ -784,6 +1240,8 @@ fn run_b2_scenario(avoidance: bool) {
 
     // ループ終端でまだ重なったままのエピソードを確定する。
     for (key, ep) in active.drain() {
+        let start_tick = ep.start_tick;
+        let n_clean_before = clean_episodes.len();
         classify_episode(
             key,
             ep,
@@ -792,6 +1250,21 @@ fn run_b2_scenario(avoidance: bool) {
             &mut incident_episodes,
             &mut grid_start_episodes,
         );
+        if clean_episodes.len() > n_clean_before {
+            if let Some(row) = classify_d3(key.0, key.1, start_tick, &d3_history) {
+                if let Some(row7) = classify_d7(
+                    row.rear,
+                    row.front,
+                    start_tick,
+                    world.track(),
+                    &d3_history,
+                    &d7_lap_history,
+                ) {
+                    d7_rows.push(row7);
+                }
+                d3_rows.push(row);
+            }
+        }
     }
 
     let finished = done.iter().filter(|&&d| d).count();
@@ -910,16 +1383,98 @@ fn run_b2_scenario(avoidance: bool) {
         );
     }
 
-    // B2-1: 恒久停止ゼロ（Stage 2b 固定点の退行ガード）。
+    // D-1 (iv): ラップタイムの中央値・平均値。ここで先に確定して出力する
+    // （B2-1〜B2-4c の assert が panic しても D-1 の指標が失われないように）。
+    let mut lap_sorted = d1_lap_times_s.clone();
+    lap_sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let lap_time_median_s = if lap_sorted.is_empty() {
+        f64::NAN
+    } else {
+        lap_sorted[lap_sorted.len() / 2]
+    };
+    let lap_time_mean_s = if d1_lap_times_s.is_empty() {
+        f64::NAN
+    } else {
+        d1_lap_times_s.iter().sum::<f64>() / d1_lap_times_s.len() as f64
+    };
+    eprintln!(
+        "T-CORE-GRID-B2 D1[seed={seed} avoidance={avoidance}]: b2_4={} spin_episodes={d1_spin_episodes} \
+         offtrack_onsets={d1_offtrack_onsets} lap_median_s={lap_time_median_s:.3} \
+         lap_mean_s={lap_time_mean_s:.3} lap_n={}",
+        clean_episodes.len(),
+        d1_lap_times_s.len(),
+    );
+    // B2-1〜B2-3 の判定用 ID を先に計算する（D-5: metrics に合否を含めるため）。
     let stalled_ids: Vec<usize> = (0..N_CARS).filter(|&i| stalled_600[i]).collect();
+    let oncourse_not_finished: Vec<usize> =
+        (0..N_CARS).filter(|&i| !ever_off[i] && !done[i]).collect();
+    let following_stalled_ids: Vec<usize> =
+        (0..N_CARS).filter(|&i| following_stalled_300[i]).collect();
+
+    // TASK-4-7c A-1（Step 1‴ 裁定・P-1/P-3）: 既存の D-3 分類（`d3_rows`、動作は変えない）
+    // から場所別の件数を集計するだけ。判定・手当てはしない。
+    let k7_clean_contacts = d3_rows
+        .iter()
+        .filter(|r| (3200.0..=3350.0).contains(&r.s))
+        .count();
+    let mb_zone_clean_contacts = d3_rows
+        .iter()
+        .filter(|r| (1040.0..=1160.0).contains(&r.s))
+        .count();
+
+    let metrics = B2D1Metrics {
+        b2_4: clean_episodes.len(),
+        spin_episodes: d1_spin_episodes,
+        offtrack_onsets: d1_offtrack_onsets,
+        lap_time_median_s,
+        lap_time_mean_s,
+        total_contacts: clean_episodes.len() + incident_episodes.len(),
+        incident_involved_count: incident_involved_r4_ids.len(),
+        finished_count: finished,
+        b2_1_ok: stalled_ids.is_empty(),
+        b2_2_ok: oncourse_not_finished.is_empty(),
+        b2_3_ok: following_stalled_ids.is_empty(),
+        k7_clean_contacts,
+        mb_zone_clean_contacts,
+    };
+    eprintln!(
+        "T-CORE-GRID-B2 D5[seed={seed} avoidance={avoidance}]: total_contacts={} \
+         incident_involved={} finished={}/{N_CARS} b2_1_ok={} b2_2_ok={} b2_3_ok={} \
+         raw_spin_onsets(step0b定義)={d1_raw_spin_onsets}",
+        metrics.total_contacts, metrics.incident_involved_count, metrics.finished_count,
+        metrics.b2_1_ok, metrics.b2_2_ok, metrics.b2_3_ok,
+    );
+    eprintln!(
+        "T-CORE-GRID-B2 A1[seed={seed} avoidance={avoidance}]: k7_clean_contacts={} \
+         mb_zone_clean_contacts={} (P-1/P-3 集計・d3_rows={})",
+        metrics.k7_clean_contacts, metrics.mb_zone_clean_contacts, d3_rows.len(),
+    );
+    // D-3: クリーン接触の分類（判断はしない・数値のみ）。
+    for row in &d3_rows {
+        eprintln!(
+            "T-CORE-GRID-B2 D3[seed={seed} avoidance={avoidance}] pair=(rear={},front={}) \
+             start_tick={} s={:.1} delta_t_at_start={:.3} class={}",
+            row.rear, row.front, row.start_tick, row.s, row.delta_t_at_start, row.class
+        );
+    }
+    // D-7: 縦の十分性による分類（生ログは classify_d7 内で毎 tick 出力済み）。
+    for row in &d7_rows {
+        eprintln!(
+            "T-CORE-GRID-B2 D7[seed={seed} avoidance={avoidance}] pair=(rear={},front={}) \
+             start_tick={} class={} location_group={} d_at_tfb={:.3} vc_at_tfb={:.3} \
+             d_over_vr={:.4}",
+            row.rear, row.front, row.start_tick, row.class, row.location_group,
+            row.d_at_tfb, row.vc_at_tfb, row.d_over_vr,
+        );
+    }
+
+    // B2-1: 恒久停止ゼロ（Stage 2b 固定点の退行ガード）。
     assert!(
         stalled_ids.is_empty(),
         "B2-1 違反: 600 tick 以上恒久停止した車 {stalled_ids:?}"
     );
 
     // B2-2: 一度もコースアウトしていない車は全車完走（本命ゲート）。
-    let oncourse_not_finished: Vec<usize> =
-        (0..N_CARS).filter(|&i| !ever_off[i] && !done[i]).collect();
     assert!(
         oncourse_not_finished.is_empty(),
         "B2-2 違反: 一度もコースアウトしていないのに完走しなかった車 \
@@ -928,8 +1483,6 @@ fn run_b2_scenario(avoidance: bool) {
     );
 
     // B2-3: Following 吸収状態の退行ガード。
-    let following_stalled_ids: Vec<usize> =
-        (0..N_CARS).filter(|&i| following_stalled_300[i]).collect();
     assert!(
         following_stalled_ids.is_empty(),
         "B2-3 違反: オンコースで Following のまま v_target<1.0 が 300 tick 以上 \
@@ -963,6 +1516,78 @@ fn run_b2_scenario(avoidance: bool) {
          （閾値 0.20 m 超過）。接触ソルバの退行の可能性——自己判断で閾値を動かさず \
          Architect へ差し戻すこと"
     );
+
+    metrics
+}
+
+/// TASK-4-7c Step 0′ D-1（`## TASK-4-7c Step 1 裁定 1`）: 正典 B2 を 4 grid seed
+/// （7・11・23・42）＋新規4 seed（5・13・37・211、H′）× 回避有効/無効で走らせ、
+/// B2-4・接触の無いスピン episode・コース外の立ち上がり・ラップタイムを表にする。
+/// `controller.rs`（Cβ）・`planner.rs`（F-1）の効果を、他ビルド（C0）の結果と
+/// 突き合わせて判定する診断ハーネス。着地後は master 自身（Cβ＋F-1）の回帰追跡用。
+/// B2-1〜B2-4c の assert は元のまま保持し、`catch_unwind` で拾う
+/// （回避有効の構成は seed によって B2-4 が非ゼロになりうるので、意図して panic する）。
+#[test]
+#[ignore = "diagnostic: TASK-4-7c Step 0' D-1 counterfactual harness / A-1 attribution check"]
+fn t_diag_4_7c_d1_harness() {
+    const SEEDS: [u64; 8] = [7, 11, 23, 42, 3, 17, 29, 101];
+    for &seed in &SEEDS {
+        for &avoidance in &[true, false] {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                run_b2_scenario(seed, avoidance)
+            }));
+            match result {
+                Ok(m) => {
+                    eprintln!(
+                        "D1-HARNESS seed={seed} avoidance={avoidance} status=ok b2_4={} \
+                         spin_episodes={} offtrack_onsets={} lap_median_s={:.3} lap_mean_s={:.3}",
+                        m.b2_4, m.spin_episodes, m.offtrack_onsets, m.lap_time_median_s,
+                        m.lap_time_mean_s
+                    );
+                }
+                Err(_) => {
+                    eprintln!(
+                        "D1-HARNESS seed={seed} avoidance={avoidance} status=panicked \
+                         (see preceding 'T-CORE-GRID-B2 D1[...]' line for the metrics; \
+                         an assert failed as expected for non-C0/avoidance=on configs)"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// TASK-4-7c H′（Step 1‴ 裁定 5）: 新規 4 seed（5・13・37・211）× 回避有効/無効。
+/// 既存 8 seed は `t_diag_4_7c_d1_harness` が担う（A-1 と兼用）。master 自身
+/// （Cβ+F-1）の同じ 4 seed の値を、着地前の C0（無改造）ベースラインと突き合わせて
+/// H′ を判定した診断ハーネス（`TODO.md`「## TASK-4-7c Step 2 完了報告」参照）。
+#[test]
+#[ignore = "diagnostic: TASK-4-7c H' new-seed harness"]
+fn t_diag_4_7c_h_prime_new_seeds() {
+    const SEEDS: [u64; 4] = [5, 13, 37, 211];
+    for &seed in &SEEDS {
+        for &avoidance in &[true, false] {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                run_b2_scenario(seed, avoidance)
+            }));
+            match result {
+                Ok(m) => {
+                    eprintln!(
+                        "HPRIME-HARNESS seed={seed} avoidance={avoidance} status=ok b2_4={} \
+                         spin_episodes={} offtrack_onsets={} lap_median_s={:.3} lap_mean_s={:.3}",
+                        m.b2_4, m.spin_episodes, m.offtrack_onsets, m.lap_time_median_s,
+                        m.lap_time_mean_s
+                    );
+                }
+                Err(_) => {
+                    eprintln!(
+                        "HPRIME-HARNESS seed={seed} avoidance={avoidance} status=panicked \
+                         (see preceding 'T-CORE-GRID-B2 D1[...]' line for the metrics)"
+                    );
+                }
+            }
+        }
+    }
 }
 
 /// TASK-3-8b Stage 2b — Architect（Opus 5）の深掘り診断。**読み取り専用**。

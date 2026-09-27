@@ -1373,3 +1373,398 @@ fn t_diag_q2r6_dm3p_dm4() {
         100.0 * candidate_then_spin as f64 / candidate_ticks.max(1) as f64
     );
 }
+
+// ============================================================= TASK-4-7c Step 0
+// (b)(c)(e)（`## TASK-4-7c` Step 0）。裁定 7 で撤回された「単一の連鎖」ではなく
+// F-4-7-12 の一般性そのものを調べる。判断・分類の量化子は Step 0 の事前登録どおり
+// 固定する。分類はしない（T-12/T-other の数値を出すだけ）。公開 API のみ。
+// src・定数・grid_spawn.rs には触れない。
+
+/// 水平面 OBB（`grid_spawn.rs::ContactObb`/`sat_depth` と同一定義の複製）。
+struct Step0Obb {
+    c: sim_math::Vec2,
+    f: sim_math::Vec2,
+    r: sim_math::Vec2,
+    hl: f64,
+    hw: f64,
+}
+impl Step0Obb {
+    fn from_entry(e: &sim_core::VehicleEntry) -> Self {
+        let st = e.vehicle.state();
+        let f = (st.orientation * sim_math::Vec3::X)
+            .xz()
+            .try_normalize()
+            .unwrap_or(sim_math::Vec2::X);
+        let d = e.vehicle.params().dimensions;
+        Step0Obb {
+            c: st.position.xz(),
+            f,
+            r: f.perp(),
+            hl: d.length * 0.5,
+            hw: d.width * 0.5,
+        }
+    }
+    fn radius(&self, axis: sim_math::Vec2) -> f64 {
+        self.f.dot(axis).abs() * self.hl + self.r.dot(axis).abs() * self.hw
+    }
+}
+fn step0_sat_overlap(a: &Step0Obb, b: &Step0Obb) -> bool {
+    let delta = b.c - a.c;
+    for axis in [a.f, a.r, b.f, b.r] {
+        let overlap = a.radius(axis) + b.radius(axis) - delta.dot(axis).abs();
+        if overlap <= 0.0 {
+            return false;
+        }
+    }
+    true
+}
+
+#[derive(Clone, Copy, Default)]
+struct Step0Sample {
+    brake: f64,
+    steer: f64,
+    throttle: f64,
+    yaw_rate: f64,
+    speed: f64,
+}
+
+/// (b) の事前登録どおりの分類。
+#[derive(Debug, PartialEq, Eq)]
+enum T12Class {
+    T12,
+    TOther,
+}
+
+/// (b) 1 件ぶんの数値と分類。
+struct SpinOnsetRow {
+    car: usize,
+    tick: u64,
+    mode: sim_core::DriverMode,
+    is_avoiding: bool,
+    ticks_since_avoiding: Option<u64>,
+    longest_run: u32,
+    max_throttle_40: f64,
+    countersteer_before: bool,
+    first_yaw_over_1_steer: Option<f64>,
+    steer_rate_20: f64,
+    class: T12Class,
+}
+
+/// (b)(c)(e) の分類・数値を、`avoidance` 1 通りぶん計算する（90,000 tick 全体）。
+/// 戻り値: (b)の行一覧, (c)の(候補car-tick数, 立ち上がりエピソード数, 60tick以内にスピンした件数)。
+#[allow(clippy::type_complexity)]
+fn run_step0_b_c(avoidance: bool) -> (Vec<SpinOnsetRow>, (u64, u64, u64)) {
+    let mut world = world_with_line();
+    world.set_traffic_avoidance_enabled(avoidance);
+    let coords = build_real_grid(&world, N_CARS);
+    let models = varied_models(0xB2, N_CARS);
+    spawn_grid_varied(&mut world, &coords, 7, &models);
+
+    const MAX_TICKS: u64 = 90_000;
+    const HIST_LEN: usize = 130; // onset-120 まで遡れるだけの余裕。
+
+    let mut hist: Vec<std::collections::VecDeque<Step0Sample>> =
+        (0..N_CARS).map(|_| std::collections::VecDeque::with_capacity(HIST_LEN)).collect();
+    let mut last_contact_tick: Vec<Option<u64>> = vec![None; N_CARS];
+    let mut was_spinning = vec![false; N_CARS];
+    let mut last_avoiding_tick: Vec<Option<u64>> = vec![None; N_CARS];
+    let mut rows: Vec<SpinOnsetRow> = Vec::new();
+
+    // (c) 事前登録の除外条件用の状態。
+    let mut ever_off = vec![false; N_CARS];
+    let mut recent_contact_or_spin: Vec<Option<u64>> = vec![None; N_CARS]; // 直前300tick以内
+    let mut episode_open = vec![false; N_CARS];
+    let mut candidate_car_ticks: u64 = 0;
+    let mut episode_count: u64 = 0;
+    let mut episode_then_spin: u64 = 0;
+    let mut pending_episode: Vec<(usize, u64)> = Vec::new(); // (car, rising_edge_tick)
+
+    for tick in 0..MAX_TICKS {
+        world.step_sim_tick();
+        let track = world.track();
+        let vehicles = world.vehicles();
+        let obbs: Vec<Step0Obb> = vehicles.iter().map(Step0Obb::from_entry).collect();
+
+        // 接触検出（全ペア）。
+        let mut contacted_now = vec![false; N_CARS];
+        for i in 0..N_CARS {
+            for j in (i + 1)..N_CARS {
+                if step0_sat_overlap(&obbs[i], &obbs[j]) {
+                    contacted_now[i] = true;
+                    contacted_now[j] = true;
+                }
+            }
+        }
+
+        for i in 0..N_CARS {
+            let d = world.driver(sim_core::VehicleId(i)).unwrap();
+            let mode_i = d.intent().mode;
+            if mode_i == sim_core::DriverMode::Avoiding {
+                last_avoiding_tick[i] = Some(tick);
+            }
+            let e = &vehicles[i];
+            let within_i = track.is_within_limits(e.coord);
+            if !within_i {
+                ever_off[i] = true;
+            }
+            let st = e.vehicle.state();
+            let speed = st.forward_speed();
+            let beta = if speed.abs() < 0.5 {
+                0.0
+            } else {
+                let v = st.velocity;
+                let v_fwd = v.dot(st.forward());
+                let v_right = v.dot(st.right());
+                v_right.atan2(v_fwd.max(1e-3))
+            };
+            let is_spinning = within_i && beta.abs() > 0.5;
+            let input = d.last_input();
+            let yaw_rate = st.angular_velocity.y;
+
+            if contacted_now[i] {
+                last_contact_tick[i] = Some(tick);
+            }
+            if is_spinning || contacted_now[i] {
+                recent_contact_or_spin[i] = Some(tick);
+            }
+
+            // --- (b): 接触の無いスピンの立ち上がり。 ---
+            if is_spinning && !was_spinning[i] {
+                let no_recent_contact = last_contact_tick[i].is_none_or(|t| tick - t > 60);
+                if no_recent_contact {
+                    let h = &hist[i];
+                    // 最長連続 [onset-120, onset) の run（brake>=0.3 && |steer|>=0.5 &&
+                    // |speed*yaw_rate| < 2.0）。
+                    let mut longest_run = 0u32;
+                    let mut cur_run = 0u32;
+                    for s in h.iter() {
+                        let ok = s.brake >= 0.3
+                            && s.steer.abs() >= 0.5
+                            && (s.speed * s.yaw_rate).abs() < 2.0;
+                        if ok {
+                            cur_run += 1;
+                            longest_run = longest_run.max(cur_run);
+                        } else {
+                            cur_run = 0;
+                        }
+                    }
+                    // onset の 40 tick 前から onset までの throttle 最大値。
+                    let max_throttle_40 = h
+                        .iter()
+                        .rev()
+                        .take(40)
+                        .map(|s| s.throttle)
+                        .fold(0.0_f64, f64::max);
+                    // onset までにカウンターステア（steer の符号反転）があったか。
+                    let mut countersteer_before = false;
+                    let mut prev_sign = 0.0_f64;
+                    for s in h.iter() {
+                        if s.steer.abs() > 0.05 {
+                            let sign = s.steer.signum();
+                            if prev_sign != 0.0 && sign != prev_sign {
+                                countersteer_before = true;
+                            }
+                            prev_sign = sign;
+                        }
+                    }
+                    // |yaw_rate| が初めて 1.0 を超えた tick の |steer|。
+                    let first_yaw_over_1_steer = h
+                        .iter()
+                        .find(|s| s.yaw_rate.abs() > 1.0)
+                        .map(|s| s.steer.abs());
+                    // onset 直前 20 tick の steer の変化率（平均 |Δsteer|/tick）。
+                    let last20: Vec<f64> = h.iter().rev().take(20).map(|s| s.steer).collect();
+                    let steer_rate_20 = if last20.len() >= 2 {
+                        let mut sum = 0.0;
+                        for w in last20.windows(2) {
+                            sum += (w[0] - w[1]).abs();
+                        }
+                        sum / (last20.len() - 1) as f64
+                    } else {
+                        0.0
+                    };
+
+                    let class = if longest_run >= 20
+                        && max_throttle_40 >= 0.5
+                        && !countersteer_before
+                    {
+                        T12Class::T12
+                    } else {
+                        T12Class::TOther
+                    };
+
+                    let ticks_since_avoiding =
+                        last_avoiding_tick[i].map(|t| tick.saturating_sub(t));
+                    rows.push(SpinOnsetRow {
+                        car: i,
+                        tick,
+                        mode: mode_i,
+                        is_avoiding: mode_i == sim_core::DriverMode::Avoiding,
+                        ticks_since_avoiding,
+                        longest_run,
+                        max_throttle_40,
+                        countersteer_before,
+                        first_yaw_over_1_steer,
+                        steer_rate_20,
+                        class,
+                    });
+                }
+            }
+            was_spinning[i] = is_spinning;
+
+            // --- (c): 是正した一般性の集計。 ---
+            let excluded = ever_off[i]
+                || !within_i
+                || recent_contact_or_spin[i].is_some_and(|t| tick.saturating_sub(t) <= 300)
+                || mode_i == sim_core::DriverMode::Avoiding
+                || last_avoiding_tick[i].is_some_and(|t| tick.saturating_sub(t) <= 120)
+                || speed < 1.0;
+            let is_candidate =
+                !excluded && speed < 15.0 && input.steer.abs() >= 0.8 && input.throttle >= 0.5;
+            if is_candidate {
+                if !episode_open[i] {
+                    episode_count += 1;
+                    pending_episode.push((i, tick));
+                }
+                candidate_car_ticks += 1;
+            }
+            episode_open[i] = is_candidate;
+            if is_spinning {
+                let mut k = 0;
+                while k < pending_episode.len() {
+                    if pending_episode[k].0 == i {
+                        episode_then_spin += 1;
+                        pending_episode.remove(k);
+                    } else {
+                        k += 1;
+                    }
+                }
+            }
+
+            // 履歴バッファへ積む。
+            let hq = &mut hist[i];
+            if hq.len() == HIST_LEN {
+                hq.pop_front();
+            }
+            hq.push_back(Step0Sample {
+                brake: input.brake,
+                steer: input.steer,
+                throttle: input.throttle,
+                yaw_rate,
+                speed,
+            });
+        }
+        pending_episode.retain(|&(_, t0)| tick.saturating_sub(t0) <= 60);
+    }
+
+    (rows, (candidate_car_ticks, episode_count, episode_then_spin))
+}
+
+/// (e) 車 6 の最初のコース外の直前 300 tick（原因の記録のみ）。回避有効の B2 で走らせる。
+fn run_step0_e_car6() {
+    let mut world = world_with_line();
+    let coords = build_real_grid(&world, N_CARS);
+    let models = varied_models(0xB2, N_CARS);
+    spawn_grid_varied(&mut world, &coords, 7, &models);
+
+    const MAX_TICKS: u64 = 90_000;
+    const CAR6: usize = 6;
+    let mut first_off: Option<u64> = None;
+    let mut ring: std::collections::VecDeque<(u64, sim_core::DriverMode, f64, f64, f64, f64)> =
+        std::collections::VecDeque::with_capacity(310);
+
+    for tick in 0..MAX_TICKS {
+        world.step_sim_tick();
+        let track = world.track();
+        let d = world.driver(sim_core::VehicleId(CAR6)).unwrap();
+        let plan = d.plan();
+        let entry = &world.vehicles()[CAR6];
+        let within = track.is_within_limits(entry.coord);
+        let input = d.last_input();
+        if ring.len() == 310 {
+            ring.pop_front();
+        }
+        ring.push_back((
+            tick,
+            d.intent().mode,
+            input.throttle,
+            input.brake,
+            input.steer,
+            entry.coord.t - plan.t_target,
+        ));
+        if !within && first_off.is_none() {
+            first_off = Some(tick);
+            break;
+        }
+    }
+
+    eprintln!("STEP0(e) car=6 first_off={first_off:?}");
+    for (tick, mode, throttle, brake, steer, e) in &ring {
+        eprintln!(
+            "STEP0(e) tick={tick} mode={mode:?} throttle={throttle:.3} brake={brake:.3} steer={steer:.3} e={e:.3}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "diagnostic: TASK-4-7c Step 0 (b)(c)(e) — contact-free spin enumeration, corrected generality, car 6 root cause"]
+fn t_diag_4_7c_step0_b_c_e() {
+    // (b)(c) 回避有効。
+    let (rows_on, (cand_on, ep_on, ep_spin_on)) = run_step0_b_c(true);
+    eprintln!("--- STEP0(b) contact-free spin onsets (avoidance=on) ---");
+    for r in &rows_on {
+        eprintln!(
+            "STEP0(b) car={} tick={} mode={:?} is_avoiding={} ticks_since_avoiding={:?} \
+             longest_run={} max_throttle_40={:.3} countersteer_before={} \
+             first_yaw_over_1_steer={:?} steer_rate_20={:.4} class={:?}",
+            r.car, r.tick, r.mode, r.is_avoiding, r.ticks_since_avoiding, r.longest_run,
+            r.max_throttle_40, r.countersteer_before, r.first_yaw_over_1_steer,
+            r.steer_rate_20, r.class,
+        );
+    }
+    let t12_on = rows_on.iter().filter(|r| r.class == T12Class::T12).count();
+    eprintln!(
+        "STEP0(b) summary (avoidance=on): n={} T-12={} T-other={}",
+        rows_on.len(), t12_on, rows_on.len() - t12_on
+    );
+
+    // (c) 回避無効（対照）。
+    let (_, (cand_off, ep_off, ep_spin_off)) = run_step0_b_c(false);
+
+    eprintln!(
+        "STEP0(c) generality (corrected): avoidance=on candidate_car_ticks={cand_on} \
+         episodes={ep_on} episodes_then_spin_within_60={ep_spin_on} ({:.2}%)",
+        100.0 * ep_spin_on as f64 / ep_on.max(1) as f64
+    );
+    eprintln!(
+        "STEP0(c) generality (corrected): avoidance=off candidate_car_ticks={cand_off} \
+         episodes={ep_off} episodes_then_spin_within_60={ep_spin_off} ({:.2}%)",
+        100.0 * ep_spin_off as f64 / ep_off.max(1) as f64
+    );
+
+    // (e) 車 6。
+    run_step0_e_car6();
+}
+
+// ============================================================= TASK-4-7c Step 0′
+// D-2（`## TASK-4-7c Step 1 裁定 1` Step 0′）。実効の操舵レートの照合。
+// 純計算（シミュレーション無し）。src・定数には触れない。
+
+#[test]
+#[ignore = "diagnostic: TASK-4-7c Step 0' D-2 — effective steer rate reconciliation"]
+fn t_diag_4_7c_step0p_d2() {
+    let models = varied_models(0xB2, N_CARS);
+    const SIM_DT: f64 = 1.0 / 60.0;
+    for (i, m) in models.iter().enumerate() {
+        let precision = (0.5 * m.consistency + 0.5 * m.cornering_skill).clamp(0.0, 1.0);
+        let max_steer_rate = 2.5 + (6.0 - 2.5) * precision; // lerp(2.5,6.0,precision)
+        let tau = 0.10 + (0.04 - 0.10) * precision; // lerp(0.10,0.04,precision)
+        let m_step = max_steer_rate * SIM_DT;
+        let k = 1.0 - (-SIM_DT / tau).exp();
+        let p_hat = m_step * k;
+        eprintln!(
+            "STEP0D2 car={i} precision={precision:.4} max_steer_rate={max_steer_rate:.4} \
+             tau={tau:.4} m={m_step:.4} k={k:.4} p_hat={p_hat:.4}"
+        );
+    }
+}
