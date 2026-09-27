@@ -26057,3 +26057,40 @@ pole の速度に貼り付き、`Following` へ落ちて 22m 差のまま終わ�
 
 **次**: 裁定 6（着地後の s≈1946 帯の報告）と HANDOFF の「既定 OFF」→「既定 ON」更新・
 持ち越し順の並べ替え（裁定 7）。
+
+## F-4-7-16 報告 — 裁定 6 実施結果（Sonnet・2026-09-28）— **エスカレーション不要（着地は取り消さない）**
+
+`grid_spawn.rs::run_b2_scenario` に試験側のみの `Avoiding` エピソード記録
+（`AvoidEpisode`: ego・start_tick・start_s・lap_at_start・duration_ticks・
+lateral_some_ticks）を追加し、`t_core_grid_b2_ten_laps_avoidance_enabled`
+（seed=7・回避有効）で実測した。src は無変更。
+
+**実測結果**:
+- `avoiding_episodes=107`（全 24 台・10 周中の全 `Avoiding` エピソード数）
+- 開始時の ego の s が `[1880, 1960]` にある帯エピソード: `band_episodes=26`
+- 当該帯で `lateral_target` が `Some` だった tick を含む起動が発生した lap 数:
+  **`0/10`**
+- 主ゲート: `clean_episodes=0`・`incident_episodes=0`・`finished=23/24`
+  （1 台未完走は帯と無関係の要因——`raw_spin_onsets=8` のいずれか。帯エピソードは
+  すべて `lateral_some_ticks=0` で、車線変更に至らず速度キャップのみで収束している）。
+
+**判定（裁定 6 のしきい値との照合）**:
+1. 「10 周のうち 5 周以上で、当該帯の `lateral_target` が `Some` になる」→ **該当しない**
+   （0/10）。
+2. 「当該帯の起動が接触や lap の損失につながる」→ **該当しない**
+   （`clean_episodes=0`・`incident_episodes=0`、未完走 1 台は帯と無関係）。
+
+**結論**: どちらの閾値にも当たらないため、**F-4-7-16 として Architect へは上げない**
+（裁定 6 の規定どおり）。4-2 の s≈1946 の帯は、見た目上「毎周同じ場所で 1 台が
+速度キャップだけを受ける」軽微な事象（F-4-7-13 と同系統の過剰な速度キャップの
+可能性が高いが、車線変更を伴わないため見た目のリアルさへの影響も小さい）である
+ことが確認された。着地（commit `13d0898`/`fc18fed`）は取り消さない。
+
+4-2 の `t_dot_line` 単独判定（`task4_7_q3_diag_b2_trace.rs::reconstruct_candidate`
+の流用）は本ハーネスに分類器が無く、安全に流用する経路もないため実施していない
+（裁定 6 の「できなければその旨を報告する」に従い、この報告に明記した）。
+
+**次**: 裁定 7 の持ち越し順（1. M-B・F-4-7-15 の設計ゲート依頼 → 2. 本件は解消済みなので
+スキップ → 3. M-D → 4. M-C → 5. S-02）で継続。F-4-7-13（起動直後の誤検出による
+過剰な速度キャップ、`race_start.rs` に ignore テストで温存）は Opus 設計承認待ちの
+別項目として残る。

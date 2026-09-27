@@ -855,6 +855,20 @@ fn run_b2_scenario(seed: u64, avoidance: bool) -> B2D1Metrics {
 
     let mut gap_times: Vec<f64> = Vec::new();
 
+    // F-4-7-16 報告（回避既定有効化の裁定・裁定 6・2026-09-28）: `Avoiding` エピソードの
+    // 記録（試験側のみ・src 不変・報告専用・ゲートではない）。読むのは `Driver::intent()`
+    // の `mode` と `avoidance.lateral_target` だけ。
+    struct AvoidEpisode {
+        ego: usize,
+        start_tick: u64,
+        start_s: f64,
+        lap_at_start: u32,
+        duration_ticks: u64,
+        lateral_some_ticks: u64,
+    }
+    let mut avoid_open: [Option<(u64, f64, u32, u64)>; N_CARS] = [None; N_CARS];
+    let mut avoid_episodes: Vec<AvoidEpisode> = Vec::new();
+
     /// 接触エピソード（`sat_depth(..) == Some(d)`（`d > 0`）が連続する tick 区間）。
     struct Episode {
         start_tick: u64,
@@ -918,13 +932,41 @@ fn run_b2_scenario(seed: u64, avoidance: bool) -> B2D1Metrics {
             // `last_avoiding_tick` / `mode_history` は毎 tick 更新する（Q3 裁定 4・
             // SETTLE_TICKS 前も含む。除外規則がスピン起点判定の時点で正しく効くため）。
             if let Some(drv) = world.driver(VehicleId(i)) {
-                let mode = drv.intent().mode;
+                let intent = *drv.intent();
+                let mode = intent.mode;
                 if mode == DriverMode::Avoiding {
                     last_avoiding_tick[i] = Some(tick);
                 }
                 mode_history[i].push_back(mode);
                 if mode_history[i].len() > Q0B_EPISODE_TICKS as usize {
                     mode_history[i].pop_front();
+                }
+                // F-4-7-16 報告: `Avoiding` の連続区間ごとに開始 tick/s/lap と
+                // `lateral_target` が `Some` だった tick 数を数える。
+                if mode == DriverMode::Avoiding {
+                    let lateral_some = intent.avoidance.and_then(|a| a.lateral_target).is_some();
+                    match &mut avoid_open[i] {
+                        Some((_, _, _, count)) => {
+                            if lateral_some {
+                                *count += 1;
+                            }
+                        }
+                        None => {
+                            avoid_open[i] =
+                                Some((tick, e.coord.s, e.laps_completed, if lateral_some { 1 } else { 0 }));
+                        }
+                    }
+                } else if let Some((start_tick, start_s, lap_at_start, lateral_some_ticks)) =
+                    avoid_open[i].take()
+                {
+                    avoid_episodes.push(AvoidEpisode {
+                        ego: i,
+                        start_tick,
+                        start_s,
+                        lap_at_start,
+                        duration_ticks: tick - start_tick,
+                        lateral_some_ticks,
+                    });
                 }
             }
 
@@ -1242,6 +1284,20 @@ fn run_b2_scenario(seed: u64, avoidance: bool) -> B2D1Metrics {
         }
     }
 
+    // F-4-7-16 報告: ループ終端でまだ `Avoiding` のままの車のエピソードを確定する。
+    for (i, slot) in avoid_open.iter_mut().enumerate() {
+        if let Some((start_tick, start_s, lap_at_start, lateral_some_ticks)) = slot.take() {
+            avoid_episodes.push(AvoidEpisode {
+                ego: i,
+                start_tick,
+                start_s,
+                lap_at_start,
+                duration_ticks: MAX_TICKS - start_tick,
+                lateral_some_ticks,
+            });
+        }
+    }
+
     // ループ終端でまだ重なったままのエピソードを確定する。
     for (key, ep) in active.drain() {
         let start_tick = ep.start_tick;
@@ -1425,6 +1481,54 @@ fn run_b2_scenario(seed: u64, avoidance: bool) -> B2D1Metrics {
         .iter()
         .filter(|r| (1040.0..=1160.0).contains(&r.s))
         .count();
+
+    // F-4-7-16 報告（回避既定有効化の裁定・裁定 6・2026-09-28・着地後の報告。ゲートでは
+    // ない）: 回避有効の B2 について、開始時の ego の s が [1880, 1960] にある
+    // `Avoiding` エピソード（対象車は s≈1946 にいて、自車はその後方 60m 以内から
+    // 起動する）を分けて集計する。
+    if avoidance {
+        const BAND_S_LO: f64 = 1880.0;
+        const BAND_S_HI: f64 = 1960.0;
+        let band_episodes: Vec<&AvoidEpisode> = avoid_episodes
+            .iter()
+            .filter(|e| (BAND_S_LO..=BAND_S_HI).contains(&e.start_s))
+            .collect();
+        // 「10 周のうち 5 周以上で、当該帯の lateral_target が Some になる」の判定用に、
+        // lateral_some_ticks > 0 だった帯エピソードの起動 lap（0-indexed）を集める。
+        let laps_with_band_lateral_some: std::collections::HashSet<u32> = band_episodes
+            .iter()
+            .filter(|e| e.lateral_some_ticks > 0)
+            .map(|e| e.lap_at_start)
+            .collect();
+        eprintln!(
+            "T-CORE-GRID-B2 F-4-7-16[seed={seed}]: avoiding_episodes={} band[{BAND_S_LO},{BAND_S_HI}]_episodes={} \
+             band_laps_with_lateral_some={}/10",
+            avoid_episodes.len(),
+            band_episodes.len(),
+            laps_with_band_lateral_some.len(),
+        );
+        for e in &avoid_episodes {
+            eprintln!(
+                "T-CORE-GRID-B2 F-4-7-16 episode ego={} start_tick={} start_s={:.1} lap_at_start={} \
+                 dur_ticks={} lateral_some_ticks={}",
+                e.ego, e.start_tick, e.start_s, e.lap_at_start, e.duration_ticks, e.lateral_some_ticks,
+            );
+        }
+        // 裁定 6: 4-2 の `t_dot_line` 単独かどうかの分類は `task4_7_q3_diag_b2_trace.rs` の
+        // `reconstruct_candidate` を流用できる場合に限って加える、とされている。本ハーネスに
+        // は同等の分類器が無く、安全に流用する経路もないため、この報告には含めない
+        // （「できなければその旨を報告する」に従う）。接触/lap 損失との相関は、既存ゲート
+        // （B2-4 クリーン接触件数・完走台数）が両方とも問題なしであれば、当該帯の起動が
+        // 接触や lap 損失につながっていないことの代替評価とする。
+        eprintln!(
+            "T-CORE-GRID-B2 F-4-7-16 note: t_dot_line 単独判定は本ハーネスに分類器が無く報告不能。\
+             接触/lap損失の相関は既存ゲート（clean_episodes={} incident_episodes={} finished={}/{N_CARS}）\
+             で代替評価する。",
+            clean_episodes.len(),
+            incident_episodes.len(),
+            finished,
+        );
+    }
 
     let metrics = B2D1Metrics {
         b2_4: clean_episodes.len(),
