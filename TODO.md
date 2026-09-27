@@ -3,9 +3,14 @@
 > **再開するときは先に [`HANDOFF.md`](HANDOFF.md) を読むこと。** 現在地・実装済み API・環境・手順が 1 本にまとまっている。
 
 
-Last updated: 2026-09-10
-Current Phase: **Phase 2 進行中**。TASK-2-1 `4710d63` / 2-2 `ac80e03` / 2-3 `1fd08ca` / **2-4 Phase 1 `54e050a`（Opus APPROVED）**。
-次: TASK-2-4 **Phase 2**（K-1 根治・**人間承認 B 待ち**で着手不可）／ 並行で TASK-05-1 UE5 M3/M4（`profile_gpu.py` 実装済み・`-game` possess 問題を調査中）。
+Last updated: 2026-09-28
+Current Phase: **Phase 4 進行中**。TASK-4-7b/c 完了・commit済み（`0caabf1`/`2ae5622`/`29f50d7`）。
+回避既定有効化の裁定を実施・着地済み（`13d0898`/`fc18fed`/`e57ad06`、詳細は本ファイル末尾
+「## 回避機能の既定有効化の裁定」以降・HANDOFF.md「## 回避既定有効化の裁定 実施・着地済み」）。
+次: 持ち越し優先順 1 位（M-B・F-4-7-15 の perception 設計ゲート依頼）。オープン項目:
+F-4-7-13（起動時誤検出の速度キャップ、Opus 設計承認待ち）。別タスク起票済み・未着手:
+clippy/fmt のツールチェーンドリフト是正（`task_f331d582`）。
+（本行より下は過去の Phase 0〜3 の記録。現在地は上記 3 行と HANDOFF.md を参照）。
 
 ---
 

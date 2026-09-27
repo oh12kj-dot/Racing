@@ -4812,18 +4812,50 @@ seed合算への転換・S-02とQ0b hazard censusがmasterでも元から赤だ�
 の3つの決定的ハッシュ（(a)(b)(c)）は、Cβが全車の操舵計算に効くため旧pristine値から
 乖離し、Cβ+F-1後の値へ再基準化した（`task4_4_inactivity.rs`のEXPECTED_A/B/C）。
 
-**未解決の残存リスク（手当ての範囲外・回避既定有効化の裁定時に証拠として使う）**:
-- M-B（`perception.rs`の同一レーン横フィルタが線外の遅い車を見落とす。F-4-7-15/F-4-7-1
-  系列の引き金として連結。S-08の回避無効・slow・Partial型4件、min_gap 4.1mで再現）。
-- M-C・M-D（低速近接・回避中の追い越し追突、単発、機構未分析）。
-- 4-2（`t_dot_line`単独）がs≈1946で毎周かすめる新規パターン（Cβ由来。Q0b裁定2の
-  「系統的な縁ではない」前提が崩れる。回避は既定無効なので既定ビルドには影響しない）。
-- S-02（空力ウェイクの2台追走シナリオ非空虚性）はmasterでも元々赤（TASK-4-6以来）。
-  F-1でclose帯滞在率が2.3%→1.0%へさらに下がった（gapの中央値44.6→50.5m）が、これは
-  是正の対象ではなく、TASK-4-6b後にArchitectがシナリオを見直す予定のまま。
-- Q0b hazard census（`t_core_task4_7_b2_hazard_census`）はTASK-4-7b実装前の診断で、
-  着地のゲートではない（`#[ignore]`のまま、docstringに経緯を記載済み）。
+**Q0b hazard census**（`t_core_task4_7_b2_hazard_census`）はTASK-4-7b実装前の診断で、
+着地のゲートではない（`#[ignore]`のまま、docstringに経緯を記載済み）。
 
-**次**: 回避機能の既定有効化（`traffic_avoidance_enabled`のdefault）をArchitectに裁定
-してもらう別タスク。証拠はH′の回避有効12本・S-08の回避有効主ゲート（二次事故6.5%・
-blocked1.3%、共に10%未満）・Q4行A・Q7 perfの結果一式（すべてTODO.mdに記録済み）。
+## 回避既定有効化の裁定 実施・着地済み（Opus裁定2026-09-27・Sonnet実施2026-09-28）
+
+**`World::new()` の `traffic_avoidance_enabled` 既定を `false` → `true` に変更。
+commit `13d0898`（本体）・`fc18fed`（TODO.md改行コード修正のみ）・`e57ad06`
+（F-4-7-16報告の追加）。詳細な裁定文・機構・証拠は `TODO.md`
+「## 回避機能の既定有効化の裁定」以降を参照。**
+
+- 決め手: 回避無効では停止ハザードの後ろで後続が恒久的に立ち往生する
+  （S-08回避無効・stopped 8/8がblocked）。sim-ffi/sim-wasmは既定値しか使わない。
+- 既定のセット（`cargo test --release --workspace --no-fail-fast`）は全緑
+  （0 failed）。唯一の赤（`race_start.rs`）はF-4-7-13として下記のとおり分離。
+- gate役の`#[ignore]`（`world_ai.rs`のG-4/G-5）は変更前後でbit-identical
+  （単独走行・回避候補が常に空のため無影響）。
+- `view-engineering/pkg`を再ビルド・ヘッドレスChromeで確認: 24台AI・tick 2400・
+  telemetry NaN 0・描画OK。既存のM5動画・ベイク成果物は回避無効で作成されたもの
+  （再ベイクは別タスク・未着手）。
+- `cargo clippy`/`cargo fmt --check`は変更前のmasterでも同一エラーで失敗する
+  （`rust-toolchain.toml`が`channel = "stable"`でバージョン非固定のため、ローカル
+  rustc/clippyが新しいlintを追加した環境ドリフト。本タスクの差分はゼロ）。
+  別タスクとして起票済み（`task_f331d582`、未着手）。
+
+**新規オープン項目**:
+- **F-4-7-13**（`race_start.rs`実施中に発見・Opus診断済み・要Opus設計承認）:
+  起動直後、まだ物理的に到達し得ない横位置にいる時点で`Avoiding`に誤って入る
+  （`decision.rs`の側方重なり判定がハザード位置の基準線`t_plan`を使い、自車の
+  現在`t`を使わないため）。過剰な速度キャップで、追突リスクではない。デフォルト
+  有効化により全発進シーンで起こり得る。`race_start.rs`に`#[ignore]`テスト
+  `t_core_race_start_reaction_time_overtake_with_avoidance_f_4_7_13`で温存済み
+  （是正後にignoreを外す）。是正案（要Opus承認）はTODO.md参照。
+- **F-4-7-16 は解消済み・エスカレーション不要**: 4-2の`t_dot_line`系のs≈1946帯を
+  試験側報告（`grid_spawn.rs`のAvoidEpisode計測）で実測した結果、当該帯の
+  `Avoiding`起動26件はすべて`lateral_target`が`Some`にならず（0/10周）、
+  接触・lap損失にも繋がっていない（clean_episodes=0・finished=23/24、未完走は
+  帯と無関係）。裁定6のエスカレーション閾値に当たらないため据え置き。
+
+**持ち越しの優先順（裁定7・エスカレーション不要になったF-4-7-16分を除いて更新）**:
+1. M-B と F-4-7-15（`perception.rs`の同一レーン判定が線外の遅い車を見落とす。
+   回避の有効・無効に関係ない。`perception.rs`凍結解除を含むのでOpus設計ゲートが要る）
+2. F-4-7-13（上記・Opus設計承認待ち）
+3. M-D（回避中の追い越しでの接触、seed=29）
+4. M-C
+5. S-02のシナリオ見直し（TASK-4-6b後）
+
+**次**: 上記1（M-B・F-4-7-15の設計ゲート依頼）をArchitectに起票するか、他の優先タスクへ。
