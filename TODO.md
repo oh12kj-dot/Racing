@@ -25981,79 +25981,79 @@ Architectの裁定が「有効化する」ならworld.rsの1行変更＋関連�
 
 - 前回の裁定 3 で「既存の報告の行を出すだけ」と書いたが、その報告は回避有効の B2 のハーネスには実装されていなかった。Q0b 裁定 2 の報告項目は、Q3 の設計時の要求にとどまっていた。証拠を求めるときは、それを出す機構が今どのファイルにあるかを先に確かめる。
 - 挙動の既定値を変える裁定では、「その既定値に暗黙に依存している試験」を先に洗い出し、変更前の基準値を取ることを手順に含める（裁定 3）。
-
-## F-4-7-13 — 回避既定有効化の裁定 実施中に発見（Opus 診断・2026-09-28）
-
-**判定対象**: `race_start.rs::t_core_race_start_reaction_time_flips_order_and_vanishes_when_equal`
-（既定のセット workspace 全体を実行した際の唯一の赤）。
-
-**症状**: 2 台グリッド発進で pole の反応時間を最大 (0.55s)・P2 を最小 (0.0s) にすると、
-回避無効では P2 が 7 秒の窓内で pole を追い越す（`flipped_gap<0`）。回避有効（新既定）
-では追い越せず `flipped_gap=22.287`（正のまま）で assert が落ちる。
-
-**機構（Opus トレース診断）**: 起動直後 tick≈172（グリーン後約0.9秒）、P2 は pole から
-横 4.5m・縦 3.6m 離れた位置で `Avoiding` に誤って入る。`decision.rs` の側方重なり判定
-（`lateral_overlap`/`entry_qualifies` 等）が pole 位置の基準線 `t_plan` を使い、P2 自身の
-現在 `t` を使わないため、物理的に到達し得ない重なりを検出する誤検出。以降 v_cap が
-pole の速度に貼り付き、`Following` へ落ちて 22m 差のまま終わる。追突リスクではなく
-過剰な速度キャップの問題。デフォルト有効化により全発進シーンで起こり得る。
-
-**裁定（Opus・APPROVED WITH NOTES）**:
-1. `race_start.rs` の `gap_after`（既存テストの中のみ・`world_with_line` 自体は変えない）で
-   `set_traffic_avoidance_enabled(false)` を明示。理由: 本テストは TASK-3-5 の契約
-   （reaction_time→発進順位）を検証するもので traffic avoidance ロジックとは独立。
-2. 新規 `#[ignore]` テスト `t_core_race_start_reaction_time_overtake_with_avoidance_f_4_7_13`
-   を追加し、回避有効での欠陥を温存（是正後に ignore を外す）。
-3. `sim-driver` の src は一切変更しない。是正には Opus 設計承認が別途必要。
-
-**是正案（今後・要 Opus 設計承認）**: 重なり判定に P2 が到達し得る横位置
-（`perceived.t` を収束距離で補間した値）を使う。基準線を無条件の到達可能位置として
-扱わない。受け入れ基準: 該当 ignore テストが緑になる／B2-1〜B2-5 は不変で緑／
-自レーン上の停止車の検出は既存どおり機能する（新規陰性テスト）／
-`perception.rs` 凍結を維持／決定的（bit-identical）。
-
-**実装済み**: `crates/sim-core/tests/race_start.rs` に上記 1・2 を適用済み。
-
----
-
-## 回避既定有効化の実施 — 着地報告（Sonnet・2026-09-28）
-
-**裁定「回避機能の既定有効化の裁定（Opus・2026-09-27）」の次アクション 2〜5 を実施。**
-
-1. **基準値取得（変更前 master）**: 唯一のゲート役 `#[ignore]`（`world_ai.rs`
-   `t_core_ai_12_endurance_20_laps`, G-4/G-5）を変更前に実行・記録。
-   `race_start.rs`・`task4_5_grid_widen.rs` には gate 役の `#[ignore]` は無かった
-   （前者はゼロ件・後者は診断専用 1 件のみで対象外）。
-2. **`world.rs` 1 行変更**: `traffic_avoidance_enabled` の既定を `true` に。
-   field doc・`set_traffic_avoidance_enabled` doc を更新。
-3. **試験コメントの改訂**（挙動変更なし）: `perf_budget.rs`・
-   `task4_7_perf_before_after.rs`・`task4_7_q3_diag_b2_trace.rs`・
-   `task4_7_b2_hazard_census.rs` の「既定は false になった」系コメントを
-   「既定値に依存させず明示する」へ改訂。`grid_spawn.rs` の 2 つの B2 ゲートに
-   役割注記（`t_core_grid_b2_ten_laps_avoidance_enabled`=製品既定のゲート、
-   `t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report`=回避無効の
-   回帰ゲート（旧正典））を追加。
-4. **既定のセット実行・分類**: `cargo test --release --workspace --no-fail-fast` で
-   唯一の赤が `race_start.rs`（F-4-7-13、上記参照）。ケース (a) の閾値 assert 赤として
-   Opus へ診断を依頼し、上記の裁定どおりに対応（`false` の固定でも閾値変更でもなく、
-   欠陥を `#[ignore]` で温存する形）。対応後、既定のセットは **全緑**
-   （0 failed・ワークスペース全体）。
-5. **ignore ゲートの前後比較**: `t_core_ai_12_endurance_20_laps`（単独走行・車 1 台の
-   み＝回避候補が常に空）は変更前後で **bit-identical**（G-5 seed=1 の
-   `max_excursion=256.633m at s=3937.5・spun=true` を含め完全一致）。回帰なし。
-6. **製品経路の確認**: `wasm-pack build crates/sim-wasm --target web --out-dir
-   ../../view-engineering/pkg --release` を再ビルド。Engineering View をヘッドレス
-   ブラウザで確認: 24 台 AI・tick 2400 まで進行・全車 telemetry（s/t/speed/headingError
-   等）NaN 0・モード内訳 `FreeAir=9, Following=15`・描画 OK（黒画面なし）。
-   既存の M5 動画・ベイク成果物は回避無効で作成されたものである（再ベイクは別タスク）。
-7. **既知の未解決事項（環境起因・本タスクのスコープ外）**: `cargo clippy --all-targets
-   --release -- -D warnings` と `cargo fmt --check` は変更前の master でも同一エラーで
-   失敗する（`git stash` で確認）。`rust-toolchain.toml` が `channel = "stable"` で
-   バージョン非固定のため、ローカル rustc/clippy（1.95.0）が新しい lint
-   （`items_after_test_module`・`useless_vec`・`needless_range_loop` 等）と rustfmt
-   ルールを追加した結果と見られる。本タスクの差分はゼロ（既存コードにのみ存在）。
-   別タスクとして起票済み（`task_f331d582`）。commit の可否は機能テスト（cargo test）の
-   全緑で判定し、この既存債務でブロックしない。
-
-**次**: 裁定 6（着地後の s≈1946 帯の報告）と HANDOFF の「既定 OFF」→「既定 ON」更新・
-持ち越し順の並べ替え（裁定 7）。
+
+## F-4-7-13 — 回避既定有効化の裁定 実施中に発見（Opus 診断・2026-09-28）
+
+**判定対象**: `race_start.rs::t_core_race_start_reaction_time_flips_order_and_vanishes_when_equal`
+（既定のセット workspace 全体を実行した際の唯一の赤）。
+
+**症状**: 2 台グリッド発進で pole の反応時間を最大 (0.55s)・P2 を最小 (0.0s) にすると、
+回避無効では P2 が 7 秒の窓内で pole を追い越す（`flipped_gap<0`）。回避有効（新既定）
+では追い越せず `flipped_gap=22.287`（正のまま）で assert が落ちる。
+
+**機構（Opus トレース診断）**: 起動直後 tick≈172（グリーン後約0.9秒）、P2 は pole から
+横 4.5m・縦 3.6m 離れた位置で `Avoiding` に誤って入る。`decision.rs` の側方重なり判定
+（`lateral_overlap`/`entry_qualifies` 等）が pole 位置の基準線 `t_plan` を使い、P2 自身の
+現在 `t` を使わないため、物理的に到達し得ない重なりを検出する誤検出。以降 v_cap が
+pole の速度に貼り付き、`Following` へ落ちて 22m 差のまま終わる。追突リスクではなく
+過剰な速度キャップの問題。デフォルト有効化により全発進シーンで起こり得る。
+
+**裁定（Opus・APPROVED WITH NOTES）**:
+1. `race_start.rs` の `gap_after`（既存テストの中のみ・`world_with_line` 自体は変えない）で
+   `set_traffic_avoidance_enabled(false)` を明示。理由: 本テストは TASK-3-5 の契約
+   （reaction_time→発進順位）を検証するもので traffic avoidance ロジックとは独立。
+2. 新規 `#[ignore]` テスト `t_core_race_start_reaction_time_overtake_with_avoidance_f_4_7_13`
+   を追加し、回避有効での欠陥を温存（是正後に ignore を外す）。
+3. `sim-driver` の src は一切変更しない。是正には Opus 設計承認が別途必要。
+
+**是正案（今後・要 Opus 設計承認）**: 重なり判定に P2 が到達し得る横位置
+（`perceived.t` を収束距離で補間した値）を使う。基準線を無条件の到達可能位置として
+扱わない。受け入れ基準: 該当 ignore テストが緑になる／B2-1〜B2-5 は不変で緑／
+自レーン上の停止車の検出は既存どおり機能する（新規陰性テスト）／
+`perception.rs` 凍結を維持／決定的（bit-identical）。
+
+**実装済み**: `crates/sim-core/tests/race_start.rs` に上記 1・2 を適用済み。
+
+---
+
+## 回避既定有効化の実施 — 着地報告（Sonnet・2026-09-28）
+
+**裁定「回避機能の既定有効化の裁定（Opus・2026-09-27）」の次アクション 2〜5 を実施。**
+
+1. **基準値取得（変更前 master）**: 唯一のゲート役 `#[ignore]`（`world_ai.rs`
+   `t_core_ai_12_endurance_20_laps`, G-4/G-5）を変更前に実行・記録。
+   `race_start.rs`・`task4_5_grid_widen.rs` には gate 役の `#[ignore]` は無かった
+   （前者はゼロ件・後者は診断専用 1 件のみで対象外）。
+2. **`world.rs` 1 行変更**: `traffic_avoidance_enabled` の既定を `true` に。
+   field doc・`set_traffic_avoidance_enabled` doc を更新。
+3. **試験コメントの改訂**（挙動変更なし）: `perf_budget.rs`・
+   `task4_7_perf_before_after.rs`・`task4_7_q3_diag_b2_trace.rs`・
+   `task4_7_b2_hazard_census.rs` の「既定は false になった」系コメントを
+   「既定値に依存させず明示する」へ改訂。`grid_spawn.rs` の 2 つの B2 ゲートに
+   役割注記（`t_core_grid_b2_ten_laps_avoidance_enabled`=製品既定のゲート、
+   `t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report`=回避無効の
+   回帰ゲート（旧正典））を追加。
+4. **既定のセット実行・分類**: `cargo test --release --workspace --no-fail-fast` で
+   唯一の赤が `race_start.rs`（F-4-7-13、上記参照）。ケース (a) の閾値 assert 赤として
+   Opus へ診断を依頼し、上記の裁定どおりに対応（`false` の固定でも閾値変更でもなく、
+   欠陥を `#[ignore]` で温存する形）。対応後、既定のセットは **全緑**
+   （0 failed・ワークスペース全体）。
+5. **ignore ゲートの前後比較**: `t_core_ai_12_endurance_20_laps`（単独走行・車 1 台の
+   み＝回避候補が常に空）は変更前後で **bit-identical**（G-5 seed=1 の
+   `max_excursion=256.633m at s=3937.5・spun=true` を含め完全一致）。回帰なし。
+6. **製品経路の確認**: `wasm-pack build crates/sim-wasm --target web --out-dir
+   ../../view-engineering/pkg --release` を再ビルド。Engineering View をヘッドレス
+   ブラウザで確認: 24 台 AI・tick 2400 まで進行・全車 telemetry（s/t/speed/headingError
+   等）NaN 0・モード内訳 `FreeAir=9, Following=15`・描画 OK（黒画面なし）。
+   既存の M5 動画・ベイク成果物は回避無効で作成されたものである（再ベイクは別タスク）。
+7. **既知の未解決事項（環境起因・本タスクのスコープ外）**: `cargo clippy --all-targets
+   --release -- -D warnings` と `cargo fmt --check` は変更前の master でも同一エラーで
+   失敗する（`git stash` で確認）。`rust-toolchain.toml` が `channel = "stable"` で
+   バージョン非固定のため、ローカル rustc/clippy（1.95.0）が新しい lint
+   （`items_after_test_module`・`useless_vec`・`needless_range_loop` 等）と rustfmt
+   ルールを追加した結果と見られる。本タスクの差分はゼロ（既存コードにのみ存在）。
+   別タスクとして起票済み（`task_f331d582`）。commit の可否は機能テスト（cargo test）の
+   全緑で判定し、この既存債務でブロックしない。
+
+**次**: 裁定 6（着地後の s≈1946 帯の報告）と HANDOFF の「既定 OFF」→「既定 ON」更新・
+持ち越し順の並べ替え（裁定 7）。
