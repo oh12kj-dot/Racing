@@ -115,8 +115,11 @@ fn spawn_grid_varied(
 
 /// 24 台・能力値ばらつきありのレースワールドを 1 個組み立てる
 /// （`grid_spawn.rs` の B2 テストと同一構成——現実的な負荷での測定にするため）。
-fn build_race_world(seed_models: u64, seed_race: u64) -> World {
+/// Q2 裁定 7: `traffic_avoidance_enabled` は既定 `false` になったので、重い側
+/// （回避有効）を測るテストは明示する。
+fn build_race_world(seed_models: u64, seed_race: u64, avoidance: bool) -> World {
     let mut world = world_with_line();
+    world.set_traffic_avoidance_enabled(avoidance);
     let coords = build_real_grid(&world, N_CARS);
     let models = varied_models(seed_models, N_CARS);
     spawn_grid_varied(&mut world, &coords, seed_race, &models);
@@ -172,54 +175,66 @@ fn t_perf_tick_budget_24_cars() {
     const WARMUP: usize = 300;
     const SAMPLES: usize = 500;
 
-    // Run 1: Total（Driver + Physics + Contact）。
-    let mut world_total = build_race_world(0xB2, 7);
-    for _ in 0..WARMUP {
-        world_total.step_sim_tick();
-    }
-    let mut total_ms = Vec::with_capacity(SAMPLES);
-    for _ in 0..SAMPLES {
-        let t0 = Instant::now();
-        world_total.step_sim_tick();
-        total_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
-    }
+    // Q2 裁定 7: ゲートは回避有効（重い側）で判定する。回避無効は参考値として併記する。
+    let mut avoidance_off_med = None;
+    for &avoidance in &[true, false] {
+        // Run 1: Total（Driver + Physics + Contact）。
+        let mut world_total = build_race_world(0xB2, 7, avoidance);
+        for _ in 0..WARMUP {
+            world_total.step_sim_tick();
+        }
+        let mut total_ms = Vec::with_capacity(SAMPLES);
+        for _ in 0..SAMPLES {
+            let t0 = Instant::now();
+            world_total.step_sim_tick();
+            total_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
+        }
 
-    // Run 2: Physics+Contact のみ（Driver フェーズをスキップする override）。
-    let mut world_phys = build_race_world(0xB2, 7);
-    for _ in 0..WARMUP {
-        world_phys.step_sim_tick();
+        // Run 2: Physics+Contact のみ（Driver フェーズをスキップする override）。
+        let mut world_phys = build_race_world(0xB2, 7, avoidance);
+        for _ in 0..WARMUP {
+            world_phys.step_sim_tick();
+        }
+        let overrides = vec![Some(STATIONARY_HOLD); N_CARS];
+        let mut phys_ms = Vec::with_capacity(SAMPLES);
+        for _ in 0..SAMPLES {
+            let t0 = Instant::now();
+            world_phys.step_sim_tick_with_overrides(&overrides);
+            phys_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
+        }
+
+        let (t_min, t_med, t_p95, t_max) = stats(&mut total_ms);
+        let (p_min, p_med, p_p95, p_max) = stats(&mut phys_ms);
+        let driver_med = (t_med - p_med).max(0.0);
+
+        eprintln!(
+            "T-PERF-9-1[avoidance={avoidance}] Total(Driver+Physics+Contact) min={t_min:.4} median={t_med:.4} p95={t_p95:.4} max={t_max:.4} ms"
+        );
+        eprintln!(
+            "T-PERF-9-1[avoidance={avoidance}] Physics+Contact only           min={p_min:.4} median={p_med:.4} p95={p_p95:.4} max={p_max:.4} ms"
+        );
+        eprintln!("T-PERF-9-1[avoidance={avoidance}] Driver phase (derived, median-median) = {driver_med:.4} ms");
+
+        if avoidance {
+            eprintln!(
+                "T-PERF-9-1 sim-race phase: N/A - build_grid is a one-time setup cost, not part of step_sim_tick"
+            );
+            eprintln!(
+                "T-PERF-9-1 budget: PLAN.md Phase 0.5 = 4.0 ms/tick (this gate, avoidance=true — the heavier default-off-but-tested path); TODO.md internal target = 3.5 ms/tick (informational only)"
+            );
+            assert!(
+                t_med <= 4.0,
+                "PLAN.md 予算違反: 24 台・1 Simulation Tick（回避有効）の中央値 {t_med:.4} ms が 4.0 ms を超過。\
+                 本タスクのスコープはアルゴリズムの高速化ではない——自己判断で修正せず、\
+                 測定値をそのまま Architect へ報告すること"
+            );
+        } else {
+            avoidance_off_med = Some(t_med);
+        }
     }
-    let overrides = vec![Some(STATIONARY_HOLD); N_CARS];
-    let mut phys_ms = Vec::with_capacity(SAMPLES);
-    for _ in 0..SAMPLES {
-        let t0 = Instant::now();
-        world_phys.step_sim_tick_with_overrides(&overrides);
-        phys_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
-    }
-
-    let (t_min, t_med, t_p95, t_max) = stats(&mut total_ms);
-    let (p_min, p_med, p_p95, p_max) = stats(&mut phys_ms);
-    let driver_med = (t_med - p_med).max(0.0);
-
     eprintln!(
-        "T-PERF-9-1 Total(Driver+Physics+Contact) min={t_min:.4} median={t_med:.4} p95={t_p95:.4} max={t_max:.4} ms"
-    );
-    eprintln!(
-        "T-PERF-9-1 Physics+Contact only           min={p_min:.4} median={p_med:.4} p95={p_p95:.4} max={p_max:.4} ms"
-    );
-    eprintln!("T-PERF-9-1 Driver phase (derived, median-median) = {driver_med:.4} ms");
-    eprintln!(
-        "T-PERF-9-1 sim-race phase: N/A - build_grid is a one-time setup cost, not part of step_sim_tick"
-    );
-    eprintln!(
-        "T-PERF-9-1 budget: PLAN.md Phase 0.5 = 4.0 ms/tick (this gate); TODO.md internal target = 3.5 ms/tick (informational only)"
-    );
-
-    assert!(
-        t_med <= 4.0,
-        "PLAN.md 予算違反: 24 台・1 Simulation Tick の中央値 {t_med:.4} ms が 4.0 ms を超過。\
-         本タスクのスコープはアルゴリズムの高速化ではない——自己判断で修正せず、\
-         測定値をそのまま Architect へ報告すること"
+        "T-PERF-9-1 avoidance=false median (informational, not gated) = {:.4} ms",
+        avoidance_off_med.unwrap()
     );
 }
 
@@ -333,7 +348,8 @@ fn t_race_60min_no_nan_bounded_memory() {
     const TICKS: u64 = 216_000; // 60 min * 60 Hz
     const SAMPLE_EVERY: u64 = 10_000;
 
-    let mut world = build_race_world(0xB2, 7);
+    // Q2 裁定 7: 既定が無効になったので明示する（本試験は回避有効での 60 分安定性を測る）。
+    let mut world = build_race_world(0xB2, 7, true);
     let pid = std::process::id();
 
     let mut mem_samples: Vec<(u64, Option<f64>)> = vec![(0, sample_memory_mb(pid))];

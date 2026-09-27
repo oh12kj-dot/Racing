@@ -30,10 +30,13 @@ mod perception;
 mod planner;
 
 pub use controller::Controller;
-pub use decision::{Decision, DriverIntent, DriverMode};
+pub use decision::{AvoidanceRequest, Decision, DriverIntent, DriverMode, HazardContext};
 pub use driver::{Driver, DriverObservation};
 pub use model::{DriverModel, DriverModelError, DriverState};
-pub use perception::{NeighbourTruth, PerceivedGap, PerceivedSelf, Perception};
+pub use perception::{
+    NeighbourTruth, PerceivedCar, PerceivedGap, PerceivedSelf, PerceivedTraffic, Perception,
+    TrafficPerception, TRAFFIC_K,
+};
 pub use planner::{OffsetPath, Plan, PlanOffset, Planner};
 
 pub use sim_vehicle::ControlInput;

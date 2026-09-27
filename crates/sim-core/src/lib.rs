@@ -26,6 +26,7 @@ mod contact;
 mod ground;
 mod racing_line;
 pub mod rng;
+mod traffic;
 mod wake;
 mod world;
 

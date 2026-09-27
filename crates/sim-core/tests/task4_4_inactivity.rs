@@ -147,6 +147,7 @@ fn scenario_b_hash() -> u64 {
     const TICKS: u64 = 12_000;
     let mut world = world_with_line();
     world.set_aero_wake_enabled(false);
+    world.set_traffic_avoidance_enabled(false);
     let coords = build_real_grid(&world, N_CARS);
     let race = Rng::from_seed(7);
     for (i, coord) in coords.iter().enumerate() {

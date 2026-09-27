@@ -235,6 +235,17 @@ fn start_offset_path(
     }
 }
 
+/// [`compute_l_trans`] の薄いラッパー（TASK-4-7b A-5・是正 7）。`decision.rs` の横目標
+/// 評価（手順 4 (iii)）が、実際に経路を開始せずに遷移長だけを見積もるために使う。
+pub(crate) fn offset_transition_length(
+    delta: f64,
+    v0: f64,
+    reaction_time: f64,
+    envelope: &PerformanceEnvelope,
+) -> f64 {
+    compute_l_trans(delta, v0, reaction_time, envelope)
+}
+
 // その地点で縦（制動）に使える減速度は [`deliverable_brake_decel`]
 // （`crate::controller`）が計算する。
 //
@@ -483,7 +494,7 @@ impl Planner {
         // 下回らせない——先頭車（前走車を持たない車）は本ブロックの対象外なので
         // 通常どおり加速し続け、その動きが「前走車速度」として後続へ伝播すること
         // で行列全体が自然に動き出す（実車の渋滞解消と同じ機構）。
-        if intent.mode == DriverMode::Following {
+        if matches!(intent.mode, DriverMode::Following | DriverMode::Avoiding) {
             if let Some(g) = gap {
                 let desired_gap_m = FOLLOW_MIN_GAP_M + intent.target_gap * v;
                 let gap_error = g.gap_s - desired_gap_m;
@@ -495,6 +506,12 @@ impl Planner {
                     v_follow_raw
                 };
                 v_target = v_target.min(v_follow);
+            }
+        }
+
+        if let Some(req) = intent.avoidance {
+            if let Some(vc) = req.v_cap {
+                v_target = v_target.min(vc);
             }
         }
 

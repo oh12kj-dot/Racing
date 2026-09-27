@@ -162,6 +162,9 @@ fn t_drv_02_countersteer_sign_and_throttle_cut() {
                 coord: TrackCoord::new(straight_s, traj_t),
                 neighbours: &[],
                 target_offset_m: 0.0,
+                traffic_candidates: &[],
+                ego_half_length: 0.5 * params.dimensions.length,
+                ego_half_width: 0.5 * params.dimensions.width,
             };
             input = d.update(&obs);
         }
@@ -208,6 +211,9 @@ fn t_drv_02_countersteer_sign_and_throttle_cut() {
             coord: TrackCoord::new(s, t),
             neighbours: &[],
             target_offset_m: 0.0,
+            traffic_candidates: &[],
+            ego_half_length: 0.5 * params.dimensions.length,
+            ego_half_width: 0.5 * params.dimensions.width,
         };
         let out = d.update(&obs);
         let kap = line.trajectory.curvature_at(s);
@@ -293,6 +299,9 @@ fn t_drv_task226_pure_pursuit_frame_fix() {
                 coord: TrackCoord::new(s0, t),
                 neighbours: &[],
                 target_offset_m: 0.0,
+                traffic_candidates: &[],
+                ego_half_length: 0.5 * params.dimensions.length,
+                ego_half_width: 0.5 * params.dimensions.width,
             };
             out = d.update(&obs);
         }
@@ -356,6 +365,7 @@ fn t_drv_03_corridor_clamp_is_the_only_exit() {
             w_reference: 1e6,
             w_defensive: 0.0,
             w_overtake: 0.0,
+            avoidance: None,
         },
         DriverIntent {
             mode: DriverMode::Defending,
@@ -365,6 +375,7 @@ fn t_drv_03_corridor_clamp_is_the_only_exit() {
             w_reference: 1.0,
             w_defensive: 0.0,
             w_overtake: 0.0,
+            avoidance: None,
         },
     ];
     for intent in intents {
@@ -433,6 +444,9 @@ fn t_drv_05_performance() {
         })
         .collect();
 
+    let ego_half_length = 0.5 * params.dimensions.length;
+    let ego_half_width = 0.5 * params.dimensions.width;
+
     // ウォームアップ。
     for (vs, coord) in &states {
         let obs = DriverObservation {
@@ -444,6 +458,9 @@ fn t_drv_05_performance() {
             coord: *coord,
             neighbours: &[],
             target_offset_m: 0.0,
+            traffic_candidates: &[],
+            ego_half_length,
+            ego_half_width,
         };
         let _ = d.update(&obs);
     }
@@ -460,6 +477,9 @@ fn t_drv_05_performance() {
             coord: *coord,
             neighbours: &[],
             target_offset_m: 0.0,
+            traffic_candidates: &[],
+            ego_half_length,
+            ego_half_width,
         };
         sink += d.update(&obs).steer;
     }
@@ -537,6 +557,24 @@ fn t_drv_06_boundary_structure() {
 /// `aggression` から `confident` を作り、目標車間時間を補間している回帰）。
 #[test]
 fn t_drv_n5_1_target_gap_varies_with_driver_model() {
+    let track = track();
+    let params = params();
+    let line = Line::build(&track, &params);
+    let traffic = PerceivedTraffic {
+        cars: [None; TRAFFIC_K],
+    };
+    let ctx = HazardContext {
+        track: &track,
+        trajectory: &line.trajectory,
+        corridor: &line.corridor,
+        speed_profile: &line.speed,
+        envelope: &line.envelope,
+        committed_offset: None,
+        scenario_offset: 0.0,
+        ego_half_length: 0.5 * params.dimensions.length,
+        ego_half_width: 0.5 * params.dimensions.width,
+        preview_delay_s: 0.0,
+    };
     let state = DriverState {
         confidence: 0.6,
         ticks_since_mistake: u64::MAX / 2,
@@ -564,10 +602,12 @@ fn t_drv_n5_1_target_gap_varies_with_driver_model() {
     // 同一 `PerceivedGap`（ここでは `None`。`target_gap` は gap の有無に依らず
     // 常に有効な値を持つ——`Planner` が `Following` のときだけ実際に使う）。
     let mut d_cautious = Decision::new(Rng::from_seed(1).derive("decision"));
-    let intent_cautious = d_cautious.update(&cautious_model, &state, &perceived, None);
+    let intent_cautious =
+        d_cautious.update(&cautious_model, &state, &perceived, None, &traffic, &ctx);
 
     let mut d_confident = Decision::new(Rng::from_seed(1).derive("decision"));
-    let intent_confident = d_confident.update(&confident_model, &state, &perceived, None);
+    let intent_confident =
+        d_confident.update(&confident_model, &state, &perceived, None, &traffic, &ctx);
 
     assert!(
         (intent_cautious.target_gap - intent_confident.target_gap).abs() > 0.1,
@@ -589,6 +629,9 @@ fn t_drv_n5_2_perception_filters_reject_outside_thresholds() {
         ..DriverModel::balanced()
     };
     let track = track();
+    let params = params();
+    let ego_half_length = 0.5 * params.dimensions.length;
+    let ego_half_width = 0.5 * params.dimensions.width;
     let truth = PerceivedSelf {
         s: 0.0,
         t: 0.0,
@@ -602,6 +645,12 @@ fn t_drv_n5_2_perception_filters_reject_outside_thresholds() {
         s: 50.0,
         t: 2.6,
         speed: 30.0,
+        id: 1,
+        s_dot: 30.0,
+        t_dot: 0.0,
+        yaw_rel: 0.0,
+        half_length: ego_half_length,
+        half_width: ego_half_width,
     };
     let (_, gap_lat) = p_lat.update(&truth, &[neighbour_lat], &track);
     assert!(
@@ -615,6 +664,12 @@ fn t_drv_n5_2_perception_filters_reject_outside_thresholds() {
         s: 130.0,
         t: 0.0,
         speed: 30.0,
+        id: 2,
+        s_dot: 30.0,
+        t_dot: 0.0,
+        yaw_rel: 0.0,
+        half_length: ego_half_length,
+        half_width: ego_half_width,
     };
     let (_, gap_far) = p_far.update(&truth, &[neighbour_far], &track);
     assert!(
@@ -651,7 +706,22 @@ fn t_drv_n5_3_freeair_plan_is_bit_identical_with_or_without_rearward_car() {
             mistake_steer_bias: 0.0,
             mistake_brake_bias: 0.0,
         };
-        let intent = decision.update(model, &state, &perceived, gap);
+        let traffic = PerceivedTraffic {
+            cars: [None; TRAFFIC_K],
+        };
+        let ctx = HazardContext {
+            track,
+            trajectory: &line.trajectory,
+            corridor: &line.corridor,
+            speed_profile: &line.speed,
+            envelope: &line.envelope,
+            committed_offset: None,
+            scenario_offset: 0.0,
+            ego_half_length: 1.0,
+            ego_half_width: 1.0,
+            preview_delay_s: 0.0,
+        };
+        let intent = decision.update(model, &state, &perceived, gap, &traffic, &ctx);
         assert_eq!(
             intent.mode,
             DriverMode::FreeAir,
@@ -678,6 +748,12 @@ fn t_drv_n5_3_freeair_plan_is_bit_identical_with_or_without_rearward_car() {
         s: 50.0,
         t: 0.0,
         speed: 30.0,
+        id: 1,
+        s_dot: 30.0,
+        t_dot: 0.0,
+        yaw_rel: 0.0,
+        half_length: 0.5 * params.dimensions.length,
+        half_width: 0.5 * params.dimensions.width,
     }];
     let plan_with_rear = run(&track, &line, &model, &rearward);
 

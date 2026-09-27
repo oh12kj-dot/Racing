@@ -4,10 +4,16 @@
 //! （遷移先が 1 つしかないだけ）。トラジェクトリ重みは必ず時間平滑化して返す
 //! （ステップ変化は `ARCHITECTURE.md` §12-8 の禁止アンチパターン）。
 
+use crate::controller::deliverable_brake_decel;
 use crate::model::{DriverModel, DriverState};
-use crate::perception::{PerceivedGap, PerceivedSelf};
+use crate::perception::{
+    PerceivedCar, PerceivedGap, PerceivedSelf, PerceivedTraffic, TRAFFIC_K_FWD,
+};
+use crate::planner::{offset_transition_length, OffsetPath};
 use crate::SIM_DT;
-use sim_math::{approach_exponential, lerp, saturate, Rng};
+use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile, Trajectory};
+use sim_math::{approach_exponential, clamp, lerp, saturate, wrap_angle, Rng};
+use sim_track::Track;
 
 /// `ARCHITECTURE.md` §6 のドライバーモード。**enum は全体を定義する**
 /// （後から形式を変えないため）。Phase 2 が生成するのは [`DriverMode::FreeAir`] のみ。
@@ -57,6 +63,8 @@ pub struct DriverIntent {
     pub w_defensive: f64,
     /// 追い抜きラインの重み。Phase 2 は `0.0`。
     pub w_overtake: f64,
+    /// 回避要求（TASK-4-7b）。`self.mode == Avoiding` のときだけ `Some`。
+    pub avoidance: Option<AvoidanceRequest>,
 }
 
 /// トラジェクトリ重みとリスク予算の時間平滑化の時定数 [s]。
@@ -78,6 +86,348 @@ const FOLLOW_ENTER_FACTOR: f64 = 1.0;
 /// `Following` から抜けるしきい値（`ENTER` より大きいヒステリシス）。
 const FOLLOW_EXIT_FACTOR: f64 = 1.5;
 
+// ============================================================= TASK-4-7b A-3/A-4
+// ハザード述語（純関数群）と Decision の回避状態機械。
+
+/// `s_dot < ratio·v_p` の基準比率（4-1 / 4-3 の対象条件・保持で共有）。
+const STOP_RATIO_THRESHOLD: f64 = 0.5;
+/// 正常走行ガードの比率（`normal` 判定）。
+const Q3_NORMAL_RATIO: f64 = 0.8;
+/// 4-2（スピン）の `yaw_line` しきい値 [rad]。
+const YAW_SPIN_THRESHOLD_RAD: f64 = 0.5;
+/// 4-2（スピン）の `t_dot_line` しきい値 [m/s]。
+const T_DOT_SPIN_THRESHOLD_MPS: f64 = 5.0;
+/// 4-3（間に合わない接近）の安全係数。
+const CLOSING_SAFETY_FACTOR: f64 = 0.9;
+/// 接近ゲートの相対速度しきい値 [m/s]（進入のみ）。
+const V_CLOSE_MIN_MPS: f64 = 2.0;
+/// 横重なり判定のマージン [m]（進入）。
+const OVERLAP_MARGIN_M: f64 = 0.3;
+/// 横重なり判定の追加マージン [m]（保持）。
+const EXIT_OVERLAP_EXTRA_M: f64 = 0.5;
+/// 制動距離マージン [m]（`margin = hl_sum + STOP_BUFFER_M`）。
+const STOP_BUFFER_M: f64 = 2.0;
+/// 計画制動減速度の安全係数。
+const BRAKE_PLAN_SAFETY: f64 = 0.9;
+/// ペダルレートの下限 [1/s]（`controller.rs` の下限 3 を写した値・`controller.rs` は変更しない）。
+const PEDAL_RATE_MIN_PER_S: f64 = 3.0;
+/// 横目標のクリアランスマージン [m]。
+const W_CLEAR_MARGIN_M: f64 = 1.0;
+/// 横目標評価の後方確認距離 [m]。
+const REAR_CLEAR_MARGIN_M: f64 = 10.0;
+/// 横目標の実行可能性を走査する刻み [m]（Q2 裁定 4・是正 L）。`planner.rs` の
+/// `HORIZON_STEP_M` と同じ値・同じ根拠（層をまたいだ共有定数は作らない方針）。
+const LAT_FEAS_STEP_M: f64 = 5.0;
+/// 保持側のヒステリシス倍率（4-1 / 4-2 / 4-3 の保持で共有）。
+const EXIT_MARGIN: f64 = 1.2;
+
+/// Decision の回避要求（TASK-4-7b A-4）。`Planner` が `v_cap` / `lateral_target` を
+/// 消費する。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AvoidanceRequest {
+    /// 速度上限 [m/s]（`None` なら制限しない）。
+    pub v_cap: Option<f64>,
+    /// 横目標 [m]（基準線からのオフセット。`None` なら減速のみ）。
+    pub lateral_target: Option<f64>,
+}
+
+/// ハザード評価に要る読み出し専用コンテキスト（TASK-4-7b A-4）。
+pub struct HazardContext<'a> {
+    /// トラック幾何。
+    pub track: &'a Track,
+    /// 目標トラジェクトリ。
+    pub trajectory: &'a Trajectory,
+    /// 走行可能域。
+    pub corridor: &'a Corridor,
+    /// 速度プロファイル。
+    pub speed_profile: &'a SpeedProfile,
+    /// 性能限界。
+    pub envelope: &'a PerformanceEnvelope,
+    /// 確定済みのオフセット経路（Planner の直近の状態）。
+    pub committed_offset: Option<OffsetPath>,
+    /// シナリオ由来の目標オフセット（回避しない経路）。
+    pub scenario_offset: f64,
+    /// 自車半長 [m]。
+    pub ego_half_length: f64,
+    /// 自車半幅 [m]。
+    pub ego_half_width: f64,
+    /// 予見遅延 [s]。
+    pub preview_delay_s: f64,
+}
+
+/// ラッチ中の回避対象（TASK-4-7b A-4）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct AvoidLatch {
+    id: u32,
+    lateral_target: Option<f64>,
+}
+
+/// 候補ごとに 1 度だけ計算する共通量（TASK-4-7b A-3）。
+struct CandidateGeom {
+    s_obj: f64,
+    gap: f64,
+    hl_sum: f64,
+    v_p: f64,
+    yaw_line: f64,
+    t_dot_line: f64,
+    in_limits: bool,
+    normal: bool,
+    margin: f64,
+    a_plan: f64,
+    v_haz: f64,
+    t_pred: f64,
+    /// 是正 3 (i): ラッチ中の車がまだ抜けていない
+    /// （`signed_delta_s(s_self, s_obj) >= -(REAR_CLEAR_MARGIN_M + hl_sum)`）。
+    rear_clear_ok: bool,
+}
+
+fn candidate_geom(
+    c: &PerceivedCar,
+    perceived_s: f64,
+    v_self: f64,
+    braking_skill: f64,
+    ctx: &HazardContext<'_>,
+) -> CandidateGeom {
+    let s_obj = ctx.track.wrap_s(perceived_s + c.ds);
+    let gap = c.ds;
+    let hl_sum = ctx.ego_half_length + c.half_length;
+    let (t_r, t_l) = ctx.corridor.limit_bounds(s_obj);
+    let v_p = ctx.speed_profile.v_at(s_obj);
+    let h = ctx.trajectory.heading_offset_at(s_obj);
+    let yaw_line = wrap_angle(c.yaw_rel - h);
+    let t_dot_line = c.t_dot - c.s_dot * h.tan();
+    let in_limits = t_r <= c.t && c.t <= t_l;
+    let normal = in_limits && c.s_dot >= Q3_NORMAL_RATIO * v_p;
+    let margin = hl_sum + STOP_BUFFER_M;
+    let a_plan = deliverable_brake_decel(
+        ctx.envelope,
+        v_self,
+        ctx.trajectory.curvature_at(perceived_s),
+        braking_skill,
+        1.0,
+    ) * lerp(0.80, 1.00, braking_skill)
+        * BRAKE_PLAN_SAFETY;
+    let d_delay = v_self * ctx.preview_delay_s + 0.5 * v_self / PEDAL_RATE_MIN_PER_S;
+    // 前車が出しうる制動減速度の上限（Q3 裁定で追加）。全車同一車種なので自車の
+    // envelope（直線・skill 1）で代用する。`a_plan` 未満にはしない（旧式より緩くしない）。
+    let a_lead = deliverable_brake_decel(ctx.envelope, c.s_dot.max(0.0), 0.0, 1.0, 1.0).max(a_plan);
+    let v_haz = ((a_plan / a_lead) * (c.s_dot.max(0.0)).powi(2)
+        + 2.0 * a_plan * (gap - margin - d_delay).max(0.0))
+    .sqrt();
+    // Q3 裁定で改訂: 予測がリミットより外へ外挿されることは禁じるが、既に外にいる車は
+    // 実位置のまま扱う（リミット内の車には旧式とビット同一）。
+    let t_pred = clamp(
+        c.t + c.t_dot * gap / v_self.max(1.0),
+        t_r.min(c.t),
+        t_l.max(c.t),
+    );
+    let rear_clear_ok =
+        ctx.track.signed_delta_s(perceived_s, s_obj) >= -(REAR_CLEAR_MARGIN_M + hl_sum);
+    CandidateGeom {
+        s_obj,
+        gap,
+        hl_sum,
+        v_p,
+        yaw_line,
+        t_dot_line,
+        in_limits,
+        normal,
+        margin,
+        a_plan,
+        v_haz,
+        t_pred,
+        rear_clear_ok,
+    }
+}
+
+/// 接近ゲート（是正 2・進入のみ）。
+fn approach_gate(v_self: f64, c: &PerceivedCar) -> bool {
+    v_self - c.s_dot > V_CLOSE_MIN_MPS
+}
+
+fn hazard_4_1_entry(c: &PerceivedCar, g: &CandidateGeom, v_self: f64) -> bool {
+    c.s_dot < STOP_RATIO_THRESHOLD * g.v_p && c.s_dot < STOP_RATIO_THRESHOLD * v_self
+}
+
+fn hazard_4_1_hold(c: &PerceivedCar, g: &CandidateGeom) -> bool {
+    c.s_dot < EXIT_MARGIN * STOP_RATIO_THRESHOLD * g.v_p
+}
+
+fn hazard_4_2_entry(g: &CandidateGeom) -> bool {
+    g.yaw_line.abs() > YAW_SPIN_THRESHOLD_RAD || g.t_dot_line.abs() > T_DOT_SPIN_THRESHOLD_MPS
+}
+
+fn hazard_4_2_hold(g: &CandidateGeom) -> bool {
+    g.yaw_line.abs() > YAW_SPIN_THRESHOLD_RAD / EXIT_MARGIN
+        || g.t_dot_line.abs() > T_DOT_SPIN_THRESHOLD_MPS / EXIT_MARGIN
+}
+
+fn hazard_4_3_entry(c: &PerceivedCar, g: &CandidateGeom, v_self: f64) -> bool {
+    let slow_or_off_in = !g.in_limits || c.s_dot < STOP_RATIO_THRESHOLD * g.v_p;
+    let a_needed = (v_self - c.s_dot).max(0.0).powi(2) / (2.0 * (g.gap - g.margin).max(0.1));
+    // Q3 裁定で追加: 停止余裕の内側（縦に重なって並んでいる車）には 4-3 を立てない
+    // （a_needed の分母の下限 0.1 が「並んでいる」を無限大の制動要求に変換していた）。
+    g.gap > g.margin && slow_or_off_in && a_needed > CLOSING_SAFETY_FACTOR * g.a_plan
+}
+
+fn hazard_4_3_hold(c: &PerceivedCar, g: &CandidateGeom, v_self: f64) -> bool {
+    let slow_or_off_hold = !g.in_limits || c.s_dot < EXIT_MARGIN * STOP_RATIO_THRESHOLD * g.v_p;
+    let a_needed = (v_self - c.s_dot).max(0.0).powi(2) / (2.0 * (g.gap - g.margin).max(0.1));
+    // Q3 裁定で追加（進入と同じ前方条件）。
+    g.gap > g.margin
+        && slow_or_off_hold
+        && a_needed > (CLOSING_SAFETY_FACTOR / EXIT_MARGIN) * g.a_plan
+}
+
+/// 対象車の矩形を基準線の座標で見たときの横方向の半幅（Q3 裁定 3）。`yaw_line = 0`
+/// では `c.half_width` とビット同一（`sin(0)=0, cos(0)=1`）。
+fn w_obj(c: &PerceivedCar, g: &CandidateGeom) -> f64 {
+    c.half_length * g.yaw_line.sin().abs() + c.half_width * g.yaw_line.cos().abs()
+}
+
+fn lateral_overlap(
+    c: &PerceivedCar,
+    g: &CandidateGeom,
+    ego_hw: f64,
+    t_plan: f64,
+    extra: f64,
+) -> bool {
+    (t_plan - g.t_pred).abs() < ego_hw + w_obj(c, g) + OVERLAP_MARGIN_M + extra
+}
+
+/// 進入述語（ガード・接近ゲート・3 類型・横重なり=確定済み経路の合成。TASK-4-7b A-3/A-4）。
+fn entry_qualifies(
+    c: &PerceivedCar,
+    g: &CandidateGeom,
+    v_self: f64,
+    ego_hw: f64,
+    t_plan_committed: f64,
+) -> bool {
+    !g.normal
+        && approach_gate(v_self, c)
+        && (hazard_4_1_entry(c, g, v_self) || hazard_4_2_entry(g) || hazard_4_3_entry(c, g, v_self))
+        && lateral_overlap(c, g, ego_hw, t_plan_committed, 0.0)
+}
+
+/// 保持述語（ガード・是正 3 (i)(ii)(iii)・3 類型・横重なり=回避しない経路の合成。
+/// TASK-4-7b A-4 是正 3）。
+fn hold_qualifies(
+    c: &PerceivedCar,
+    g: &CandidateGeom,
+    v_self: f64,
+    ego_hw: f64,
+    t_plan_scenario: f64,
+) -> bool {
+    !g.normal
+        && g.rear_clear_ok // 是正 3 (i)
+        && (hazard_4_1_hold(c, g) || hazard_4_2_hold(g) || hazard_4_3_hold(c, g, v_self)) // 是正 3 (ii)
+        && lateral_overlap(c, g, ego_hw, t_plan_scenario, EXIT_OVERLAP_EXTRA_M) // 是正 3 (iii)
+}
+
+/// 前方スロットのうち進入条件を満たす、`gap` 最小（同値なら `id` 最小）の候補を探す
+/// （TASK-4-7b A-4・ラッチ取得と再割り当てで共有する）。
+fn find_best_entry_candidate<'a>(
+    traffic: &'a PerceivedTraffic,
+    perceived_s: f64,
+    v_self: f64,
+    braking_skill: f64,
+    ctx: &HazardContext<'_>,
+) -> Option<&'a PerceivedCar> {
+    let mut best: Option<(f64, &PerceivedCar)> = None;
+    for c in traffic.cars[..TRAFFIC_K_FWD].iter().flatten() {
+        let g = candidate_geom(c, perceived_s, v_self, braking_skill, ctx);
+        let t_plan = ctx.trajectory.t_at(g.s_obj)
+            + ctx
+                .committed_offset
+                .map_or(0.0, |p| p.dt(ctx.track, g.s_obj));
+        if entry_qualifies(c, &g, v_self, ctx.ego_half_width, t_plan) {
+            let better = match best {
+                None => true,
+                Some((best_gap, best_c)) => {
+                    g.gap < best_gap || (g.gap == best_gap && c.id < best_c.id)
+                }
+            };
+            if better {
+                best = Some((g.gap, c));
+            }
+        }
+    }
+    best.map(|(_, c)| c)
+}
+
+/// ラッチ中の対象の横目標を評価する（TASK-4-7b A-4 手順 4）。
+#[allow(clippy::too_many_arguments)]
+fn evaluate_lateral_target(
+    c: &PerceivedCar,
+    perceived_s: f64,
+    v_self: f64,
+    reaction_time: f64,
+    braking_skill: f64,
+    ctx: &HazardContext<'_>,
+    traffic: &PerceivedTraffic,
+) -> Option<f64> {
+    let g = candidate_geom(c, perceived_s, v_self, braking_skill, ctx);
+    let w_clear = ctx.ego_half_width + w_obj(c, &g) + W_CLEAR_MARGIN_M;
+    let cur = ctx.committed_offset.map_or(0.0, |p| p.target);
+    let t_ref_obj = ctx.trajectory.t_at(g.s_obj);
+
+    let try_side = |target_t: f64| -> Option<f64> {
+        let lt = target_t - t_ref_obj;
+
+        // (i) Q2 裁定 4 是正 L: 横目標を「運ぶ」全区間で、Planner が実際に置く位置
+        //     t_ref(s) + lt がリミットの内側に ego_hw + W_CLEAR_MARGIN_M 以上の余地を持つ。
+        //     区間 = 自車の現在地 → s2（対象の後方確認点）→ さらに復帰遷移の長さ l_ret。
+        //     Planner は遷移中の目標変化を無視し、完了後に復帰遷移を張るため
+        //     （planner.rs 0. オフセット状態遷移）、lt はこの区間ずっと（一部）運ばれる。
+        //     各 s で許される t は区間（凸）であり、経路上の Δt は cur/scenario と lt の間を単調に
+        //     動くので、lt の点ごとの判定で経路全体を覆う。
+        let s2 = ctx.track.wrap_s(g.s_obj + REAR_CLEAR_MARGIN_M + g.hl_sum);
+        let l_ret = offset_transition_length(ctx.scenario_offset - lt, v_self, reaction_time, ctx.envelope);
+        let span = ctx.track.signed_delta_s(perceived_s, s2).max(0.0) + l_ret;
+        let n = (span / LAT_FEAS_STEP_M).ceil() as usize;
+        let m = ctx.ego_half_width + W_CLEAR_MARGIN_M;
+        for k in 0..=n {
+            let s_check = ctx.track.wrap_s(perceived_s + (k as f64 * LAT_FEAS_STEP_M).min(span));
+            let (r, l) = ctx.corridor.limit_bounds(s_check);
+            let t_car = ctx.trajectory.t_at(s_check) + lt;
+            if !(r + m <= t_car && t_car <= l - m) {
+                return None;
+            }
+        }
+        // (ii) 他の候補（ラッチ以外の全スロット）が目標と横重ならない。
+        for other in traffic.cars.iter().flatten() {
+            if other.id == c.id {
+                continue;
+            }
+            let og = candidate_geom(other, perceived_s, v_self, braking_skill, ctx);
+            if lateral_overlap(other, &og, ctx.ego_half_width, target_t, 0.0) {
+                return None;
+            }
+        }
+        // (iii) 遷移長が gap に収まる。
+        let l_trans = offset_transition_length(lt - cur, v_self, reaction_time, ctx.envelope);
+        if g.gap - g.hl_sum - v_self * ctx.preview_delay_s < l_trans {
+            return None;
+        }
+        Some(lt)
+    };
+
+    let tl = c.t + w_clear;
+    let tr = c.t - w_clear;
+    match (try_side(tl), try_side(tr)) {
+        (Some(l), Some(r)) => {
+            if (l - cur).abs() <= (r - cur).abs() {
+                Some(l)
+            } else {
+                Some(r)
+            }
+        }
+        (Some(l), None) => Some(l),
+        (None, Some(r)) => Some(r),
+        (None, None) => None,
+    }
+}
+
 /// Decision 層の状態機械。
 pub struct Decision {
     mode: DriverMode,
@@ -88,6 +438,8 @@ pub struct Decision {
     w_overtake: f64,
     engagement: f64,
     rng: Rng,
+    /// 回避ラッチ（TASK-4-7b A-4）。
+    latch: Option<AvoidLatch>,
 }
 
 impl Decision {
@@ -102,6 +454,7 @@ impl Decision {
             w_overtake: 0.0,
             engagement: 0.0,
             rng,
+            latch: None,
         }
     }
 
@@ -121,7 +474,12 @@ impl Decision {
         state: &DriverState,
         perceived: &PerceivedSelf,
         gap: Option<PerceivedGap>,
+        traffic: &PerceivedTraffic,
+        ctx: &HazardContext<'_>,
     ) -> DriverIntent {
+        let prev_mode = self.mode;
+        let prev_ticks = self.ticks_in_mode;
+
         // --- 目標車間（DriverModel から創発。定数で一律の車間を与えない）---
         let confident =
             saturate(0.5 * model.racecraft + 0.3 * model.risk_tolerance + 0.2 * model.aggression);
@@ -149,6 +507,127 @@ impl Decision {
         } else {
             self.ticks_in_mode = self.ticks_in_mode.saturating_add(1);
         }
+
+        // --- 回避の上書き（TASK-4-7b A-4・`engagement` の計算の前）---
+        let v_self = perceived.speed.max(0.0);
+        let braking_skill = model.braking_skill;
+
+        if self.latch.is_some() && prev_mode == DriverMode::Avoiding {
+            let hold = self
+                .latch
+                .and_then(|latch| {
+                    traffic
+                        .cars
+                        .iter()
+                        .flatten()
+                        .find(|c| c.id == latch.id)
+                        .map(|c| (latch, c))
+                })
+                .is_some_and(|(_latch, c)| {
+                    let g = candidate_geom(c, perceived.s, v_self, braking_skill, ctx);
+                    let t_plan_scenario = ctx.trajectory.t_at(g.s_obj) + ctx.scenario_offset;
+                    hold_qualifies(c, &g, v_self, ctx.ego_half_width, t_plan_scenario)
+                });
+            if hold {
+                self.mode = DriverMode::Avoiding;
+                self.ticks_in_mode = prev_ticks.saturating_add(1);
+            }
+            if self.mode != DriverMode::Avoiding {
+                self.latch = None;
+            }
+        }
+
+        if self.latch.is_none() {
+            if let Some(c) =
+                find_best_entry_candidate(traffic, perceived.s, v_self, braking_skill, ctx)
+            {
+                self.latch = Some(AvoidLatch {
+                    id: c.id,
+                    lateral_target: None,
+                });
+                self.mode = DriverMode::Avoiding;
+                self.ticks_in_mode = 0;
+            }
+        } else if self.mode == DriverMode::Avoiding {
+            // 是正 3 契約: 「より近い別の候補」だけに付け替える。`find_best_entry_candidate`
+            // は進入条件を満たす最小 gap の候補を返すだけで、それがラッチ中の対象より
+            // 遠いことがある（ラッチ中の対象は保持のゆるい閾値でまだ有効なのに、
+            // 進入水準を満たさなくなっている場合）。そのケースで無条件に付け替えると、
+            // 実際に一番近いハザードから目を離してしまう（v_cap/横目標が遠い方の車に
+            // 向いてしまう）——これが B2-4 で観測された接触の原因だった。
+            let current_gap = self
+                .latch
+                .and_then(|latch| traffic.cars.iter().flatten().find(|c| c.id == latch.id))
+                .map(|c| c.ds);
+            if let Some(c) =
+                find_best_entry_candidate(traffic, perceived.s, v_self, braking_skill, ctx)
+            {
+                let closer = match current_gap {
+                    Some(cur) => c.ds < cur,
+                    None => true, // ラッチ中の対象がもう traffic に見えないなら付け替える。
+                };
+                if closer {
+                    if let Some(latch) = &mut self.latch {
+                        latch.id = c.id;
+                    }
+                }
+            }
+        }
+
+        if self.mode == DriverMode::Avoiding {
+            let committed_ready = match ctx.committed_offset {
+                None => true,
+                Some(p) => p.is_complete(ctx.track, ctx.track.wrap_s(perceived.s)),
+            };
+            if committed_ready {
+                if let Some(latch) = self.latch {
+                    if latch.lateral_target.is_none() {
+                        if let Some(c) = traffic.cars.iter().flatten().find(|c| c.id == latch.id) {
+                            let lt = evaluate_lateral_target(
+                                c,
+                                perceived.s,
+                                v_self,
+                                model.reaction_time,
+                                braking_skill,
+                                ctx,
+                                traffic,
+                            );
+                            if let Some(l) = &mut self.latch {
+                                l.lateral_target = lt;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let avoidance = if self.mode == DriverMode::Avoiding {
+            self.latch.map(|latch| {
+                let v_cap = traffic
+                    .cars
+                    .iter()
+                    .flatten()
+                    .find(|c| c.id == latch.id)
+                    .and_then(|c| {
+                        let g = candidate_geom(c, perceived.s, v_self, braking_skill, ctx);
+                        let t_plan_committed = ctx.trajectory.t_at(g.s_obj)
+                            + ctx
+                                .committed_offset
+                                .map_or(0.0, |p| p.dt(ctx.track, g.s_obj));
+                        if lateral_overlap(c, &g, ctx.ego_half_width, t_plan_committed, 0.0) {
+                            Some(g.v_haz)
+                        } else {
+                            None
+                        }
+                    });
+                AvoidanceRequest {
+                    v_cap,
+                    lateral_target: latch.lateral_target,
+                }
+            })
+        } else {
+            None
+        };
 
         let engagement_target = if self.mode == DriverMode::Following {
             1.0
@@ -181,6 +660,7 @@ impl Decision {
             w_reference: self.w_reference,
             w_defensive: self.w_defensive,
             w_overtake: self.w_overtake,
+            avoidance,
         }
     }
 }

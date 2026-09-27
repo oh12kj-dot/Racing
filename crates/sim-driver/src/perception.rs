@@ -13,7 +13,7 @@
 //! を使って適用する。
 
 use crate::SIM_DT;
-use sim_math::{approach_exponential, Rng};
+use sim_math::{approach_exponential, clamp, Rng};
 use sim_track::Track;
 use std::collections::VecDeque;
 
@@ -67,6 +67,18 @@ pub struct NeighbourTruth {
     pub t: f64,
     /// 前進速度 [m/s]。
     pub speed: f64,
+    /// 車両識別子（`sim-core::World` の `VehicleId` と同じ添字。TASK-4-7b）。
+    pub id: u32,
+    /// トラック接線方向の物理速度成分 `v·tangent` [m/s]（TASK-4-7b）。
+    pub s_dot: f64,
+    /// トラック横方向の物理速度成分 `v·lateral` [m/s]（+t が左。TASK-4-7b）。
+    pub t_dot: f64,
+    /// トラック接線に対する車体ヨー相対角 [rad]（TASK-4-7b）。
+    pub yaw_rel: f64,
+    /// 車体半長 [m]（`dimensions.length` の半分。TASK-4-7b）。
+    pub half_length: f64,
+    /// 車体半幅 [m]（`dimensions.width` の半分。TASK-4-7b）。
+    pub half_width: f64,
 }
 
 /// 認知された前走車との関係。前走車が存在しない（他に車がいない）場合は `None`。
@@ -259,5 +271,236 @@ impl Perception {
     /// 遅延なしの最新の真値。安定化経路の生成元（短遅延は消費側が適用する）。
     pub fn latest(&self) -> PerceivedSelf {
         self.latest
+    }
+}
+
+// ============================================================= TASK-4-7b A-2
+// 多車 traffic 知覚。既存の `Perception` / `NeighbourTruth` の選択ロジック
+// （前走車 1 台・:186-244）とは完全に独立した新しい経路。
+
+/// 前方 traffic 候補の最大スロット数。
+pub(crate) const TRAFFIC_K_FWD: usize = 4;
+/// 後方 traffic 候補の最大スロット数。
+const TRAFFIC_K_REAR: usize = 2;
+/// traffic 候補の総スロット数（前方 + 後方）。
+pub const TRAFFIC_K: usize = TRAFFIC_K_FWD + TRAFFIC_K_REAR;
+/// 後方候補の探索窓 [m]。
+const R_REAR_M: f64 = 20.0;
+/// 前方探索窓 `h_haz(v)` の基準減速度 [m/s²]。
+const A_HAZ_REF_MPS2: f64 = 4.0;
+/// `h_haz(v)` のマージン項 [m]。
+const HAZ_MARGIN_M: f64 = 20.0;
+/// `h_haz(v)` の下限 [m]。
+const H_HAZ_MIN_M: f64 = 50.0;
+/// `h_haz(v)` の上限 [m]。
+const H_HAZ_MAX_M: f64 = 750.0;
+/// `spatial_awareness = 0` のときの `s_dot` 認知誤差の標準偏差 [m/s]。
+const SIGMA_S_DOT_MAX: f64 = SIGMA_V_MAX;
+/// `spatial_awareness = 0` のときの `t_dot` 認知誤差の標準偏差 [m/s]。
+const SIGMA_T_DOT_MAX: f64 = 0.2 * SIGMA_V_MAX;
+/// `spatial_awareness = 0` のときの `yaw_rel` 認知誤差の標準偏差 [rad]。
+const SIGMA_YAW_REL_MAX: f64 = 0.05;
+
+/// 他車 1 台ぶんの認知値（TASK-4-7b）。**真値ではない**（`TrafficPerception::update`
+/// が遅延 + 認知誤差を入れる）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PerceivedCar {
+    /// 車両識別子（[`NeighbourTruth::id`] と同じ）。ノイズは乗せない。
+    pub id: u32,
+    /// 自車からの符号付き弧長差 [m]（[`Track::signed_delta_s`]。前方が正）。
+    pub ds: f64,
+    /// トラック局所横位置 `t` [m]（+t が左）。
+    pub t: f64,
+    /// トラック接線方向の物理速度 [m/s]。
+    pub s_dot: f64,
+    /// トラック横方向の物理速度 [m/s]。
+    pub t_dot: f64,
+    /// トラック接線に対する車体ヨー相対角 [rad]。
+    pub yaw_rel: f64,
+    /// 車体半長 [m]。ノイズは乗せない。
+    pub half_length: f64,
+    /// 車体半幅 [m]。ノイズは乗せない。
+    pub half_width: f64,
+}
+
+/// 認知された traffic（TASK-4-7b）。スロット `0..TRAFFIC_K_FWD` は前方（`ds` 昇順）、
+/// `TRAFFIC_K_FWD..TRAFFIC_K` は後方（`|ds|` 昇順）。存在しないスロットは `None`。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PerceivedTraffic {
+    /// スロット配列。
+    pub cars: [Option<PerceivedCar>; TRAFFIC_K],
+}
+
+/// `arr`（昇順ソート済み固定長）へ `cand` を `key` の昇順で挿入する。容量を超える分は
+/// 捨てる。ヒープ確保なし（挿入ソート・スワップのみ）。
+fn insert_sorted(
+    arr: &mut [Option<PerceivedCar>],
+    cand: PerceivedCar,
+    key: impl Fn(&PerceivedCar) -> (f64, u32),
+) {
+    let cap = arr.len();
+    if cap == 0 {
+        return;
+    }
+    let k = key(&cand);
+    let mut i = 0;
+    while i < cap {
+        match arr[i] {
+            Some(existing) if key(&existing) <= k => i += 1,
+            _ => break,
+        }
+    }
+    if i >= cap {
+        return;
+    }
+    let mut j = cap - 1;
+    while j > i {
+        arr[j] = arr[j - 1];
+        j -= 1;
+    }
+    arr[i] = Some(cand);
+}
+
+/// 前方探索窓 `h_haz(v)`（TASK-4-7b A-2）。
+fn h_haz(v: f64) -> f64 {
+    clamp(
+        v * v / (2.0 * A_HAZ_REF_MPS2) + HAZ_MARGIN_M,
+        H_HAZ_MIN_M,
+        H_HAZ_MAX_M,
+    )
+}
+
+/// リングバッファ遅延 + 低域ノイズで [`PerceivedTraffic`] を作る（TASK-4-7b A-2）。
+/// 既存の [`Perception`] / [`PerceivedGap`] とは独立の新しい経路——`Perception` には
+/// フィールドを足さない。
+pub struct TrafficPerception {
+    buffer: VecDeque<[Option<PerceivedCar>; TRAFFIC_K]>,
+    capacity: usize,
+    preview_delay: usize,
+    rng: Rng,
+    sigma_ds: f64,
+    sigma_t: f64,
+    sigma_s_dot: f64,
+    sigma_t_dot: f64,
+    sigma_yaw_rel: f64,
+    /// 前 tick のノイズ低域通過状態。`(id, [ds, t, s_dot, t_dot, yaw_rel])`。
+    noise: [(u32, [f64; 5]); TRAFFIC_K],
+    noise_len: usize,
+}
+
+impl TrafficPerception {
+    /// `rng` は `Driver::new` が `derive("traffic")` で用意した系列。
+    ///
+    /// 遅延段数と容量は [`Perception::new`] と同じ式で決める。
+    pub fn new(model: &crate::DriverModel, rng: Rng) -> TrafficPerception {
+        let preview_delay = (model.reaction_time / SIM_DT).ceil().max(0.0) as usize;
+        let stabilisation_delay = (STABILISATION_DELAY_S / SIM_DT).ceil() as usize;
+        let capacity = preview_delay.max(stabilisation_delay) + 2;
+        let aware = model.spatial_awareness.clamp(0.0, 1.0);
+        TrafficPerception {
+            buffer: VecDeque::with_capacity(capacity),
+            capacity,
+            preview_delay,
+            rng,
+            sigma_ds: (1.0 - aware) * SIGMA_GAP_S_MAX,
+            sigma_t: (1.0 - aware) * SIGMA_T_MAX,
+            sigma_s_dot: (1.0 - aware) * SIGMA_S_DOT_MAX,
+            sigma_t_dot: (1.0 - aware) * SIGMA_T_DOT_MAX,
+            sigma_yaw_rel: (1.0 - aware) * SIGMA_YAW_REL_MAX,
+            noise: [(0, [0.0; 5]); TRAFFIC_K],
+            noise_len: 0,
+        }
+    }
+
+    /// 真値を 1 tick 押し込み、遅延 + 低域ノイズを入れた [`PerceivedTraffic`] を返す。
+    ///
+    /// `self_s` / `self_speed` は自車の認知（予見経路）状態から呼び出し側が渡す真値。
+    /// `candidates` は呼び出し側（`sim-core`）の traffic 索引が組んだ、その tick の
+    /// 自車の候補（traffic avoidance が無効・または単独時は空）。
+    pub fn update(
+        &mut self,
+        self_s: f64,
+        self_speed: f64,
+        candidates: &[NeighbourTruth],
+        track: &Track,
+    ) -> PerceivedTraffic {
+        // 1. 選択（真値）。
+        let h = h_haz(self_speed);
+        let mut fwd: [Option<PerceivedCar>; TRAFFIC_K_FWD] = [None; TRAFFIC_K_FWD];
+        let mut rear: [Option<PerceivedCar>; TRAFFIC_K_REAR] = [None; TRAFFIC_K_REAR];
+        for c in candidates {
+            let ds = track.signed_delta_s(self_s, c.s);
+            let car = PerceivedCar {
+                id: c.id,
+                ds,
+                t: c.t,
+                s_dot: c.s_dot,
+                t_dot: c.t_dot,
+                yaw_rel: c.yaw_rel,
+                half_length: c.half_length,
+                half_width: c.half_width,
+            };
+            if ds >= 0.0 && ds <= h {
+                insert_sorted(&mut fwd, car, |p| (p.ds, p.id));
+            } else if (-R_REAR_M..0.0).contains(&ds) {
+                insert_sorted(&mut rear, car, |p| (-p.ds, p.id));
+            }
+        }
+        let mut selected: [Option<PerceivedCar>; TRAFFIC_K] = [None; TRAFFIC_K];
+        selected[..TRAFFIC_K_FWD].copy_from_slice(&fwd);
+        selected[TRAFFIC_K_FWD..].copy_from_slice(&rear);
+
+        // 2. リングバッファへ push_front し、preview_delay 段遅れのスナップショットを取る。
+        self.buffer.push_front(selected);
+        while self.buffer.len() > self.capacity {
+            self.buffer.pop_back();
+        }
+        let idx = self.preview_delay.min(self.buffer.len().saturating_sub(1));
+        let snapshot = self.buffer[idx];
+
+        // 3. スロット順にノイズを適用。ノイズ状態は今回のスナップショットの並びで置き換える。
+        let mut new_noise: [(u32, [f64; 5]); TRAFFIC_K] = [(0, [0.0; 5]); TRAFFIC_K];
+        let mut new_noise_len = 0usize;
+        let mut out: [Option<PerceivedCar>; TRAFFIC_K] = [None; TRAFFIC_K];
+        for (slot, maybe_car) in snapshot.iter().enumerate() {
+            let Some(car) = maybe_car else { continue };
+            let mut state = self.noise[..self.noise_len]
+                .iter()
+                .find(|(id, _)| *id == car.id)
+                .map(|(_, s)| *s)
+                .unwrap_or([0.0; 5]);
+
+            let targets = [
+                self.rng.normal(0.0, self.sigma_ds.max(f64::MIN_POSITIVE)),
+                self.rng.normal(0.0, self.sigma_t.max(f64::MIN_POSITIVE)),
+                self.rng
+                    .normal(0.0, self.sigma_s_dot.max(f64::MIN_POSITIVE)),
+                self.rng
+                    .normal(0.0, self.sigma_t_dot.max(f64::MIN_POSITIVE)),
+                self.rng
+                    .normal(0.0, self.sigma_yaw_rel.max(f64::MIN_POSITIVE)),
+            ];
+            for k in 0..5 {
+                state[k] = approach_exponential(state[k], targets[k], PERCEPTION_NOISE_TAU, SIM_DT);
+            }
+
+            out[slot] = Some(PerceivedCar {
+                id: car.id,
+                ds: car.ds + state[0],
+                t: car.t + state[1],
+                s_dot: car.s_dot + state[2],
+                t_dot: car.t_dot + state[3],
+                yaw_rel: car.yaw_rel + state[4],
+                half_length: car.half_length,
+                half_width: car.half_width,
+            });
+
+            new_noise[new_noise_len] = (car.id, state);
+            new_noise_len += 1;
+        }
+        self.noise = new_noise;
+        self.noise_len = new_noise_len;
+
+        PerceivedTraffic { cars: out }
     }
 }

@@ -454,13 +454,33 @@ fn spawn_grid_varied(
 #[test]
 #[ignore = "Phase 3 の long-run ゲート（約190〜225秒）。TASK-3-9 完了前・Phase 3 出荷前に必ず実行"]
 fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
+    run_b2_scenario(false);
+}
+
+/// Q2 裁定 7（(iii)の実施）: 回避有効の B2。**既知の FAILED（B2-4 = 7）。**
+/// 起点は Controller 層の複合機構（F-4-7-12・単一の連鎖ではなく密集事故現場での
+/// 繰り返し崩壊）で、TASK-4-7c で是正するまでは解消しない。閾値・定義は不変
+/// （緩めない）。TASK-4-7c で F-4-7-12 を是正し、これが緑になったら
+/// `traffic_avoidance_enabled` の既定を有効に戻す（「既定の有効化の条件」）。
+/// 失敗する試験は既定のセットに含めない（`#[ignore]` のまま）。
+#[test]
+#[ignore = "known FAILED (B2-4=7, F-4-7-12, TASK-4-7c entry gate). Do not add to default set until fixed."]
+fn t_core_grid_b2_ten_laps_avoidance_enabled_known_b2_4_failed() {
+    run_b2_scenario(true);
+}
+
+fn run_b2_scenario(avoidance: bool) {
     const LAPS: f64 = 10.0;
     const MAX_TICKS: u64 = 90_000;
     const SETTLE_TICKS: u64 = 1_200;
     const STALL_TICKS_GATE: u32 = 600;
     const FOLLOWING_STALL_TICKS_GATE: u32 = 300;
+    // Q3 裁定 4: スピン起点の除外規則（回避を解いてから 120 tick 以内は起点にしない）。
+    const Q0B_EPISODE_TICKS: u64 = 120;
 
     let mut world = world_with_line();
+    // Q2 裁定 7: 既定が無効になったので明示する。
+    world.set_traffic_avoidance_enabled(avoidance);
     let coords = build_real_grid(&world, N_CARS);
     let models = varied_models(0xB2, N_CARS);
     spawn_grid_varied(&mut world, &coords, 7, &models);
@@ -478,6 +498,23 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
     let mut max_abs_t = [0.0_f64; N_CARS];
     let mut following_low_vtarget_ticks = [0u32; N_CARS];
     let mut following_stalled_300 = [false; N_CARS];
+    // B2-4 精密化（Q3 裁定 3）: 「インシデントに巻き込まれた」sticky フラグ。
+    // off-limits／ever_off／既に incident_involved な相手と接触した車に立てる
+    // （伝播する。`ever_off` と同じ「一度立ったら戻らない」規律）。
+    // 裁定 3 の定義（伝播のみ）と裁定 4 の定義（伝播 + スピン起点）を別々の配列で
+    // 並行して追跡する。ゲートに使うのは裁定 4（`incident_involved_r4`）。
+    let mut incident_involved_r3 = [false; N_CARS];
+    let mut incident_involved_r4 = [false; N_CARS];
+    // Q3 裁定 4: スピン起点の除外規則に使う（回避中／解除後 120 tick 以内は起点にしない）。
+    let mut last_avoiding_tick: [Option<u64>; N_CARS] = [None; N_CARS];
+    // 直前 120 tick の `mode` 集合（報告専用）。
+    let mut mode_history: Vec<std::collections::VecDeque<DriverMode>> = (0..N_CARS)
+        .map(|_| std::collections::VecDeque::new())
+        .collect();
+    // 報告専用: スピン起点として立った車 (tick, car, s, |beta|, 直前120tickのmode集合)。
+    let mut spin_origin_log: Vec<(u64, usize, f64, f64, Vec<DriverMode>)> = Vec::new();
+    // 報告専用: 除外規則でスピン起点にならなかった件数と一覧。
+    let mut spin_origin_excluded: Vec<(u64, usize, f64, u64)> = Vec::new();
 
     let mut gap_times: Vec<f64> = Vec::new();
 
@@ -487,11 +524,19 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
         end_tick: u64,
         max_depth: f64,
         max_closing: f64,
+        /// 旧定義（`within && !ever_off`）でクリーンだった tick 数。報告専用（Q3 裁定 3）。
         clean_ticks: u64,
+        /// 裁定 3 の定義（旧定義 && !incident_involved_r3・伝播のみ）でクリーンだった
+        /// tick 数。報告専用（Q3 裁定 4 でゲートは裁定 4 の定義に切り替わった）。
+        clean_ticks_r3: u64,
+        /// 裁定 4 の定義（旧定義 && !incident_involved_r4・伝播 + スピン起点）でクリーン
+        /// だった tick 数。**ゲートはこちらを使う**（Q3 裁定 4・最終）。
+        clean_ticks_r4: u64,
         ever_off_at_worst: [bool; 2],
         within_at_worst: [bool; 2],
     }
     /// TASK-3-8b Stage 4 裁定 §3 の 3 分類（B2-4/B2-4b/B2-4c）に振り分ける。
+    /// `clean_ticks_r4`（Q3 裁定 4・最終の定義）でゲートを判定する。
     fn classify_episode(
         key: (usize, usize),
         ep: Episode,
@@ -502,7 +547,7 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
     ) {
         if ep.start_tick < settle_ticks {
             grid_start.push((key.0, key.1, ep));
-        } else if ep.clean_ticks > 0 {
+        } else if ep.clean_ticks_r4 > 0 {
             clean.push((key.0, key.1, ep));
         } else {
             incident.push((key.0, key.1, ep));
@@ -531,6 +576,19 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
             prev_s[i] = e.coord.s;
             if traveled[i] >= track_length * LAPS {
                 done[i] = true;
+            }
+
+            // `last_avoiding_tick` / `mode_history` は毎 tick 更新する（Q3 裁定 4・
+            // SETTLE_TICKS 前も含む。除外規則がスピン起点判定の時点で正しく効くため）。
+            if let Some(drv) = world.driver(VehicleId(i)) {
+                let mode = drv.intent().mode;
+                if mode == DriverMode::Avoiding {
+                    last_avoiding_tick[i] = Some(tick);
+                }
+                mode_history[i].push_back(mode);
+                if mode_history[i].len() > Q0B_EPISODE_TICKS as usize {
+                    mode_history[i].pop_front();
+                }
             }
 
             if tick < SETTLE_TICKS {
@@ -572,6 +630,47 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
                     following_stalled_300[i] = true;
                 }
             }
+
+            // B2-4 精密化・裁定 4（最終）: incident_involved の起点にスピン
+            // （`|beta| > 0.5`）を加える。回避中、または回避を解いてから
+            // Q0B_EPISODE_TICKS 以内にスピンした車は起点にしない（回避が誘発した
+            // スピンはゲート対象のまま残す）。「スタック」は起点にしない
+            // （4-1 の対象そのもので、既存の伝播で扱う）。
+            let v = e.vehicle.state().velocity;
+            let speed = e.vehicle.state().forward_speed();
+            let beta = if speed.abs() < 0.5 {
+                0.0
+            } else {
+                let v_fwd = v.dot(e.vehicle.state().forward());
+                let v_right = v.dot(e.vehicle.state().right());
+                v_right.atan2(v_fwd.max(1e-3))
+            };
+            if within[i] && beta.abs() > 0.5 {
+                let recently_avoiding = last_avoiding_tick[i]
+                    .is_some_and(|t| tick.saturating_sub(t) <= Q0B_EPISODE_TICKS);
+                if !recently_avoiding {
+                    if !incident_involved_r4[i] {
+                        let modes: Vec<DriverMode> = {
+                            let mut seen = Vec::new();
+                            for &m in &mode_history[i] {
+                                if !seen.contains(&m) {
+                                    seen.push(m);
+                                }
+                            }
+                            seen
+                        };
+                        spin_origin_log.push((tick, i, e.coord.s, beta.abs(), modes));
+                    }
+                    incident_involved_r4[i] = true;
+                } else {
+                    spin_origin_excluded.push((
+                        tick,
+                        i,
+                        beta.abs(),
+                        last_avoiding_tick[i].map_or(u64::MAX, |t| tick.saturating_sub(t)),
+                    ));
+                }
+            }
         }
 
         // 追突検出（実 OBB/SAT・ペアごとの連続重なりエピソード単位）。
@@ -590,6 +689,14 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
                     .xz()
                     .length();
                 let clean_now = within[i] && within[j] && !ever_off[i] && !ever_off[j];
+                // 裁定 3 の定義: 旧定義に加えて、どちらの車も incident_involved_r3 で
+                // ないこと（伝播のみ。off-limits/ever_off/既に involved な相手）。
+                let clean_now_r3 =
+                    clean_now && !incident_involved_r3[i] && !incident_involved_r3[j];
+                // 裁定 4 の定義（最終・ゲートが使う）: 裁定 3 に加えて、スピン起点の
+                // 伝播も含む incident_involved_r4 を使う。
+                let clean_now_r4 =
+                    clean_now && !incident_involved_r4[i] && !incident_involved_r4[j];
                 active
                     .entry(key)
                     .and_modify(|ep| {
@@ -603,6 +710,12 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
                         if clean_now {
                             ep.clean_ticks += 1;
                         }
+                        if clean_now_r3 {
+                            ep.clean_ticks_r3 += 1;
+                        }
+                        if clean_now_r4 {
+                            ep.clean_ticks_r4 += 1;
+                        }
                     })
                     .or_insert(Episode {
                         start_tick: tick,
@@ -610,9 +723,21 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
                         max_depth: depth,
                         max_closing: closing,
                         clean_ticks: u64::from(clean_now),
+                        clean_ticks_r3: u64::from(clean_now_r3),
+                        clean_ticks_r4: u64::from(clean_now_r4),
                         ever_off_at_worst: [ever_off[i], ever_off[j]],
                         within_at_worst: [within[i], within[j]],
                     });
+                // 伝播: このペアの接触がそれぞれの定義で「クリーンでない」なら、
+                // 両車ともそれぞれの incident_involved を立てる。
+                if !clean_now_r3 {
+                    incident_involved_r3[i] = true;
+                    incident_involved_r3[j] = true;
+                }
+                if !clean_now_r4 {
+                    incident_involved_r4[i] = true;
+                    incident_involved_r4[j] = true;
+                }
             }
         }
         let ended: Vec<(usize, usize)> = active
@@ -691,12 +816,33 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
         .map(|(_, _, ep)| ep.max_closing)
         .fold(0.0, f64::max);
 
+    // 旧定義／裁定 3／裁定 4 それぞれのクリーン件数を、裁定 4 で分類した 2 バケツ
+    // （clean_episodes/incident_episodes、どちらも落ち着き窓後）を横断して数え直す
+    // （継続性のための報告専用・Q3 裁定 3/4）。
+    let old_clean_count = clean_episodes
+        .iter()
+        .chain(incident_episodes.iter())
+        .filter(|(_, _, ep)| ep.clean_ticks > 0)
+        .count();
+    let r3_clean_count = clean_episodes
+        .iter()
+        .chain(incident_episodes.iter())
+        .filter(|(_, _, ep)| ep.clean_ticks_r3 > 0)
+        .count();
+    let incident_involved_r3_ids: Vec<usize> =
+        (0..N_CARS).filter(|&i| incident_involved_r3[i]).collect();
+    let incident_involved_r4_ids: Vec<usize> =
+        (0..N_CARS).filter(|&i| incident_involved_r4[i]).collect();
+
     // B2-5: 報告のみ（しきい値なし）。
     eprintln!(
         "T-CORE-GRID-B2: {finished}/{N_CARS} cars completed {LAPS} laps within {MAX_TICKS} ticks. \
-         clean_episodes={} grid_start_episodes={} grid_start_worst_depth={grid_start_worst_depth:.4} m \
+         clean_episodes={} (old definition={old_clean_count}, ruling-3={r3_clean_count}) \
+         grid_start_episodes={} grid_start_worst_depth={grid_start_worst_depth:.4} m \
          incident_episodes={} incident_worst_depth={incident_worst_depth:.4} m \
-         incident_worst_closing={incident_worst_closing:.1} m/s. \
+         incident_worst_closing={incident_worst_closing:.1} m/s \
+         incident_involved_r3_cars={incident_involved_r3_ids:?} \
+         incident_involved_r4_cars={incident_involved_r4_ids:?}. \
          gap_time samples={} p10={:.3}s median={:.3}s p90={:.3}s max={:.3}s",
         clean_episodes.len(),
         grid_start_episodes.len(),
@@ -716,13 +862,33 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
             );
         }
     }
+    // Q3 裁定 4: スピン起点として立った車（tick・s・|beta|・直前 120 tick の mode 集合）。
+    for (tick, i, s, beta_abs, modes) in &spin_origin_log {
+        eprintln!(
+            "T-CORE-GRID-B2 spin_origin car={i} tick={tick} s={s:.1} |beta|={beta_abs:.3} \
+             recent_modes={modes:?}"
+        );
+    }
+    // Q3 裁定 4: 除外規則でスピン起点にならなかった件数と一覧（先頭 20 件）。
+    eprintln!(
+        "T-CORE-GRID-B2 spin_origin_excluded count={}",
+        spin_origin_excluded.len()
+    );
+    for (tick, i, beta_abs, ticks_since_avoiding) in spin_origin_excluded.iter().take(20) {
+        eprintln!(
+            "T-CORE-GRID-B2 spin_origin_excluded car={i} tick={tick} |beta|={beta_abs:.3} \
+             ticks_since_avoiding={ticks_since_avoiding}"
+        );
+    }
     // B2-4（ゲート）の内訳: クリーン接触 1 件 1 行（ゲートが落ちたときの診断用）。
     for (i, j, ep) in &clean_episodes {
         eprintln!(
-            "T-CORE-GRID-B2 clean pair=({i},{j}) start_tick={} dur_ticks={} clean_ticks={} \
-             max_depth={:.4} m max_closing={:.1} m/s",
+            "T-CORE-GRID-B2 clean pair=({i},{j}) start_tick={} dur_ticks={} clean_ticks_r4={} \
+             clean_ticks_r3={} clean_ticks_old={} max_depth={:.4} m max_closing={:.1} m/s",
             ep.start_tick,
             ep.end_tick - ep.start_tick,
+            ep.clean_ticks_r4,
+            ep.clean_ticks_r3,
             ep.clean_ticks,
             ep.max_depth,
             ep.max_closing,
@@ -772,12 +938,18 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
 
     // B2-4: クリーン接触ゼロ（正常に走っている車どうしは接触しない、という
     // TASK-3-8（Following）が証明すべき命題そのもの。自己判断で緩めないこと）。
+    // 精密化後（Q3 裁定 4・最終）: 両車が within・!ever_off・!incident_involved_r4
+    // （伝播 + 回避無関係のスピン起点）のときだけ「クリーン」。しきい値 0 件は不変
+    // ——このゲートが落ちたら定義をさらに変えず、起点つきで停止して報告すること
+    // （これ以上のゲート定義の変更は認められていない）。
     let clean_pairs: Vec<(usize, usize)> =
         clean_episodes.iter().map(|(i, j, _)| (*i, *j)).collect();
     assert!(
         clean_episodes.is_empty(),
-        "B2-4 違反: 落ち着き窓後・両車 within かつ ever_off でないクリーン接触エピソードが \
-         {} 件（worst_depth={:.4} m・該当ペア {clean_pairs:?}）",
+        "B2-4 違反: 落ち着き窓後・両車 within・!ever_off・!incident_involved_r4 の \
+         クリーン接触エピソード（Q3 裁定 4・最終定義）が {} 件（旧定義では {old_clean_count} 件・\
+         裁定 3 では {r3_clean_count} 件・worst_depth={:.4} m・該当ペア {clean_pairs:?}・\
+         incident_involved_r4_cars={incident_involved_r4_ids:?}）",
         clean_episodes.len(),
         worst_depth(&clean_episodes),
     );

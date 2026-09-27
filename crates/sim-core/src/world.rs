@@ -14,7 +14,7 @@ use sim_driver::{
     Driver, DriverModel, DriverModelError, DriverObservation, NeighbourTruth,
     PHYSICS_TICKS_PER_SIM_TICK,
 };
-use sim_math::{Rng, Vec3};
+use sim_math::{wrap_angle, Rng, Vec3};
 use sim_track::{detect_lap_crossing, LapCrossing, Track, TrackCoord};
 use sim_vehicle::{ControlInput, Vehicle, VehicleParams, VehicleParamsError, PHYSICS_DT};
 
@@ -198,6 +198,18 @@ pub struct World {
     aero_wake_enabled: bool,
     /// 直近 tick で各車へ実際に渡した `AeroWake`。`vehicles` と並行。読み出し専用。
     last_aero_wakes: Vec<sim_vehicle::AeroWake>,
+    /// 多車 traffic 候補探索（TASK-4-7b）を計算するか。**既定 `false`**（Q2 裁定 6/7:
+    /// 回避有効時の B2-4=7 が Controller 層の複合機構 F-4-7-12 に起因し、
+    /// TASK-4-7c で是正するまで正典のデフォルト挙動を変えない）。`set_traffic_avoidance_enabled(true)`
+    /// で明示的に有効化できる。`false` のときは各 Driver へ空の候補を渡す。試験用の
+    /// スイッチであって AI 出力の直接操作ではない（原則 1 適合。`Driver` は
+    /// `traffic_candidates: &[]` を渡された tick を通常の「近傍車なし」として扱うだけ）。
+    traffic_avoidance_enabled: bool,
+    /// [`crate::traffic::collect_candidates`] の使い回し出力バッファ。毎 tick 再確保しない
+    /// （`neighbour_scratch` と同じ `mem::take` 方式）。
+    traffic_scratch: Vec<NeighbourTruth>,
+    /// [`crate::traffic::build_order`] の使い回し索引バッファ。毎 tick 再確保しない。
+    traffic_order: Vec<usize>,
     tick: u64,
     sim_tick: u64,
 }
@@ -216,6 +228,9 @@ impl World {
             lateral_offset_target: Vec::new(),
             aero_wake_enabled: false,
             last_aero_wakes: Vec::new(),
+            traffic_avoidance_enabled: false,
+            traffic_scratch: Vec::new(),
+            traffic_order: Vec::new(),
             tick: 0,
             sim_tick: 0,
         }
@@ -278,6 +293,12 @@ impl World {
     /// （ウェイクのテスト・TASK-4-6b の受け入れ検証用）。
     pub fn set_aero_wake_enabled(&mut self, enabled: bool) {
         self.aero_wake_enabled = enabled;
+    }
+
+    /// 多車 traffic 候補探索（TASK-4-7b）を計算するか。**既定 `false`**（Q2 裁定 6/7）。試験用。
+    /// `false` のとき各 Driver に空の候補を渡す。AI 出力の直接操作ではない。
+    pub fn set_traffic_avoidance_enabled(&mut self, enabled: bool) {
+        self.traffic_avoidance_enabled = enabled;
     }
 
     /// 直近 tick でその車へ実際に渡した `AeroWake`（TASK-4-6）。1 tick も
@@ -471,13 +492,36 @@ impl World {
         let mut neighbours = std::mem::take(&mut self.neighbour_scratch);
         neighbours.clear();
         neighbours.reserve(self.vehicles.len());
-        for entry in &self.vehicles {
+        for (i, entry) in self.vehicles.iter().enumerate() {
+            let s = self.track.wrap_s(entry.coord.s);
+            let frame = self.track.frame_at(s);
+            let v = entry.vehicle.state().velocity;
+            let dims = entry.vehicle.params().dimensions;
             neighbours.push(NeighbourTruth {
-                s: self.track.wrap_s(entry.coord.s),
+                id: i as u32,
+                s,
                 t: entry.coord.t,
                 speed: entry.vehicle.state().forward_speed(),
+                s_dot: v.dot(frame.tangent),
+                t_dot: v.dot(frame.lateral),
+                yaw_rel: wrap_angle(
+                    entry.vehicle.state().yaw() - (-frame.tangent.z).atan2(frame.tangent.x),
+                ),
+                half_length: dims.length * 0.5,
+                half_width: dims.width * 0.5,
             });
         }
+
+        // traffic 索引（TASK-4-7b A-1）。neighbours を組んだ直後・Driver ループの前に
+        // 1 回だけ作る（60 Hz 側。`contact.rs` の 240 Hz sweep-and-prune ソートとは独立）。
+        let traffic_enabled = self.traffic_avoidance_enabled;
+        let mut traffic_order = std::mem::take(&mut self.traffic_order);
+        if traffic_enabled {
+            crate::traffic::build_order(&mut traffic_order, &neighbours);
+        } else {
+            traffic_order.clear();
+        }
+        let mut traffic_scratch = std::mem::take(&mut self.traffic_scratch);
 
         {
             let World {
@@ -502,6 +546,18 @@ impl World {
                                 .as_ref()
                                 .expect("racing line present when a driver exists");
                             let entry = &vehicles[i];
+                            if traffic_enabled {
+                                crate::traffic::collect_candidates(
+                                    i,
+                                    &traffic_order,
+                                    &neighbours,
+                                    track,
+                                    &mut traffic_scratch,
+                                );
+                            } else {
+                                traffic_scratch.clear();
+                            }
+                            let dims = entry.vehicle.params().dimensions;
                             let obs = DriverObservation {
                                 track,
                                 corridor: line.corridor(),
@@ -514,6 +570,9 @@ impl World {
                                     .get(i)
                                     .copied()
                                     .unwrap_or(0.0),
+                                traffic_candidates: &traffic_scratch,
+                                ego_half_length: dims.length * 0.5,
+                                ego_half_width: dims.width * 0.5,
                             };
                             driver.update(&obs)
                         }
@@ -532,6 +591,8 @@ impl World {
         self.sim_tick += 1;
         self.input_buf = inputs;
         self.neighbour_scratch = neighbours;
+        self.traffic_order = traffic_order;
+        self.traffic_scratch = traffic_scratch;
     }
 
     /// AI を持たない車へ手動入力を与えつつ 1 Simulation Tick 進める。

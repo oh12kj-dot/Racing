@@ -48,9 +48,12 @@ fn params() -> VehicleParams {
     VehicleParams::from_json_str(SPEC_JSON).expect("gt_proto_a.spec.json loads and validates")
 }
 
+/// Q2 裁定 7 の 5・監査 N-2: Q0b は回避の実装前の census であり、回避無効が正しい
+/// 構成である。`traffic_avoidance_enabled` の既定（現在 `false`）に依存させず明示する。
 fn world_with_line() -> World {
     let track = track();
     let mut world = World::new(track);
+    world.set_traffic_avoidance_enabled(false);
     let line = RacingLine::generate(world.track(), &params(), RacingLine::DEFAULT_STEP_M);
     world.attach_racing_line(line);
     world
@@ -144,7 +147,9 @@ fn deliverable_brake_decel(
     use ctrl_consts::{A_BRAKE_UTIL, KAPPA_TRAIL, TRAIL_MIN};
     let v = v.max(0.0);
     let a_lat = v * v * kappa_traj.abs();
-    let a_tyre = env.tyre_brake_decel(v, 0.0, mu_s, a_lat).min(env.max_brake_decel);
+    let a_tyre = env
+        .tyre_brake_decel(v, 0.0, mu_s, a_lat)
+        .min(env.max_brake_decel);
     let drag = 0.5 * AIR_DENSITY * v * v * env.cd_a;
     let trail = lerp(1.0, TRAIL_MIN, saturate(kappa_traj.abs() / KAPPA_TRAIL));
     let reduction = (1.0 - trail) * lerp(1.0, 0.6, braking_skill.clamp(0.0, 1.0));
@@ -264,9 +269,7 @@ fn has_abnormal_within(abnormal_ticks: &[u64], tick: u64, window: u64) -> bool {
     let lo = tick.saturating_sub(window);
     let hi = tick.saturating_add(window);
     let start = abnormal_ticks.partition_point(|&t| t < lo);
-    abnormal_ticks
-        .get(start)
-        .is_some_and(|&t| t <= hi)
+    abnormal_ticks.get(start).is_some_and(|&t| t <= hi)
 }
 
 #[test]
@@ -385,8 +388,8 @@ fn t_core_task4_7_b2_hazard_census() {
 
                 let type1 = obj.s_dot < STOP_RATIO_THRESHOLD * v_p
                     && obj.s_dot < STOP_RATIO_THRESHOLD * v_self;
-                let type2 =
-                    yaw_line.abs() > YAW_SPIN_THRESHOLD_RAD || t_dot_line.abs() > T_DOT_SPIN_THRESHOLD_MPS;
+                let type2 = yaw_line.abs() > YAW_SPIN_THRESHOLD_RAD
+                    || t_dot_line.abs() > T_DOT_SPIN_THRESHOLD_MPS;
                 let a_needed =
                     (v_self - obj.s_dot).max(0.0).powi(2) / (2.0 * (gap - margin).max(0.1));
                 let type3_old_cond = a_needed > CLOSING_SAFETY_FACTOR * a_plan[i];
@@ -402,7 +405,8 @@ fn t_core_task4_7_b2_hazard_census() {
                 // committed offset は常に無=基準線そのもの）。
                 let t_plan = trajectory.t_at(s_obj);
                 let t_pred = (obj.t + obj.t_dot * gap / v_self.max(1.0)).clamp(t_r, t_l);
-                let overlap = (t_plan - t_pred).abs() < ego.half_width + obj.half_width + OVERLAP_MARGIN_M;
+                let overlap =
+                    (t_plan - t_pred).abs() < ego.half_width + obj.half_width + OVERLAP_MARGIN_M;
                 if !overlap {
                     continue;
                 }

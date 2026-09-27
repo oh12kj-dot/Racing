@@ -5,9 +5,12 @@
 //! `&` で受け取るのみで、書き換える経路を作らない。
 
 use crate::controller::Controller;
-use crate::decision::{Decision, DriverIntent};
+use crate::decision::{Decision, DriverIntent, HazardContext};
 use crate::model::{DriverModel, DriverModelError, DriverState};
-use crate::perception::{NeighbourTruth, PerceivedGap, PerceivedSelf, Perception};
+use crate::perception::{
+    NeighbourTruth, PerceivedGap, PerceivedSelf, PerceivedTraffic, Perception, TrafficPerception,
+    TRAFFIC_K,
+};
 use crate::planner::{Plan, Planner};
 use crate::SIM_DT;
 use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile, Trajectory};
@@ -48,6 +51,13 @@ pub struct DriverObservation<'a> {
     /// Planner がこれを起点にオフセット経路の遷移を作る（原則 1 適合）。
     /// Phase 4 では常に `0.0`（TASK-4-7 で Decision 由来の値へ付け替える可能性あり）。
     pub target_offset_m: f64,
+    /// 自車の traffic 候補（TASK-4-7b）。`sim-core` の traffic 索引が組む。無効時・
+    /// 単独時は空スライス。
+    pub traffic_candidates: &'a [NeighbourTruth],
+    /// 自車半長 [m]（TASK-4-7b）。
+    pub ego_half_length: f64,
+    /// 自車半幅 [m]（TASK-4-7b）。
+    pub ego_half_width: f64,
 }
 
 /// Driver AI 本体。
@@ -56,6 +66,7 @@ pub struct Driver {
     state: DriverState,
     envelope: PerformanceEnvelope,
     perception: Perception,
+    traffic: TrafficPerception,
     decision: Decision,
     planner: Planner,
     controller: Controller,
@@ -68,6 +79,7 @@ pub struct Driver {
     last_plan: Plan,
     last_perceived: PerceivedSelf,
     last_gap: Option<PerceivedGap>,
+    last_traffic: PerceivedTraffic,
     last_input: ControlInput,
 }
 
@@ -75,8 +87,9 @@ impl Driver {
     /// `VehicleParams` から [`PerformanceEnvelope`] を内部で 1 度だけ導出する。
     ///
     /// `rng` は「このドライバー個体の」系列（呼び出し側が `race.derive("driver:NN")`
-    /// などで用意する）。ここから `derive` で 4 本の副系列へ分ける。**`update` の中では
-    /// `derive` を呼ばない**（派生順非依存なので生成順序を変えても系列は一致する。T-AI-08）。
+    /// などで用意する）。ここから `derive` で 5 本の副系列へ分ける（TASK-4-7b で
+    /// `"traffic"` を追加）。**`update` の中では `derive` を呼ばない**（派生順非依存なので
+    /// 生成順序を変えても系列は一致する。T-AI-08）。
     pub fn new(
         model: DriverModel,
         params: &VehicleParams,
@@ -84,6 +97,7 @@ impl Driver {
     ) -> Result<Driver, DriverModelError> {
         model.validate()?;
         let perception = Perception::new(&model, rng.derive("perception"));
+        let traffic = TrafficPerception::new(&model, rng.derive("traffic"));
         let decision = Decision::new(rng.derive("decision"));
         let controller = Controller::new(&model, params);
         let stab_capacity = perception.stabilisation_delay_ticks() + 1;
@@ -92,6 +106,7 @@ impl Driver {
             state: DriverState::initial(),
             envelope: PerformanceEnvelope::from_params(params),
             perception,
+            traffic,
             decision,
             planner: Planner::new(),
             controller,
@@ -107,10 +122,14 @@ impl Driver {
                 w_reference: 1.0,
                 w_defensive: 0.0,
                 w_overtake: 0.0,
+                avoidance: None,
             },
             last_plan: Plan::zeroed(),
             last_perceived: PerceivedSelf::zeroed(),
             last_gap: None,
+            last_traffic: PerceivedTraffic {
+                cars: [None; TRAFFIC_K],
+            },
             last_input: ControlInput::default(),
         })
     }
@@ -127,6 +146,10 @@ impl Driver {
         // ここで一緒に生成する——decision/planner には認知後の `gap` だけを渡し、
         // `obs.neighbours`（生の他車真値）を直接渡さない（原則 4・5・§8.2 承認範囲）。
         let (perceived, gap) = self.perception.update(&truth, obs.neighbours, obs.track);
+        // Traffic 知覚（TASK-4-7b）: 既存の Perception/gap とは独立の新しい経路。
+        let traffic = self
+            .traffic
+            .update(truth.s, truth.speed, obs.traffic_candidates, obs.track);
         // 安定化経路: 遅延 0 の最新真値を短いバッファに通す（0.08 s 相当）。
         self.stab_buffer.push_front(self.perception.latest());
         while self.stab_buffer.len() > self.stab_capacity {
@@ -139,9 +162,32 @@ impl Driver {
         let stabilise = self.stab_buffer[stab_idx];
 
         // Decision → Planner → Controller。
-        let intent = self
-            .decision
-            .update(&self.model, &self.state, &perceived, gap);
+        let hazard_ctx = HazardContext {
+            track: obs.track,
+            trajectory: obs.trajectory,
+            corridor: obs.corridor,
+            speed_profile: obs.speed_profile,
+            envelope: &self.envelope,
+            committed_offset: self.last_plan.offset.map(|o| o.path),
+            scenario_offset: obs.target_offset_m,
+            ego_half_length: obs.ego_half_length,
+            ego_half_width: obs.ego_half_width,
+            preview_delay_s: self.perception.preview_delay_ticks() as f64 * SIM_DT,
+        };
+        let intent = self.decision.update(
+            &self.model,
+            &self.state,
+            &perceived,
+            gap,
+            &traffic,
+            &hazard_ctx,
+        );
+        // 調停（R8）: Avoidance > Scenario（BlueFlag は予約: TASK-4-8）。回避が非活性なら
+        // `obs.target_offset_m` がそのまま通る（原則 1 適合・AI 出力の直接操作ではない）。
+        let target_offset = match intent.avoidance.and_then(|a| a.lateral_target) {
+            Some(lt) => lt,
+            None => obs.target_offset_m,
+        };
         let plan = self.planner.update(
             &intent,
             &perceived,
@@ -153,7 +199,7 @@ impl Driver {
             &self.model,
             self.state.confidence,
             gap,
-            obs.target_offset_m,
+            target_offset,
         );
         let input = self.controller.update(
             &plan,
@@ -176,6 +222,7 @@ impl Driver {
         self.last_plan = plan;
         self.last_perceived = perceived;
         self.last_gap = gap;
+        self.last_traffic = traffic;
         self.last_input = input;
         input
     }
@@ -257,6 +304,11 @@ impl Driver {
     /// 直近の認知された前走車との関係（読み出し・TASK-3-8）。
     pub fn gap(&self) -> Option<PerceivedGap> {
         self.last_gap
+    }
+    /// 直近の認知された traffic（読み出し・TASK-4-7b）。ラッチ中の `id` は
+    /// `intent().avoidance` と `intent().mode` から読める。
+    pub fn traffic(&self) -> PerceivedTraffic {
+        self.last_traffic
     }
     /// 直近の出力（読み出し）。
     pub fn last_input(&self) -> ControlInput {
