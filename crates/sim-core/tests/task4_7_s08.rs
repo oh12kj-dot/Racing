@@ -1841,3 +1841,47 @@ fn t_diag_4_7c_step0_d_mb() {
         n_mb - n_t12
     );
 }
+
+/// A-1（M-B 再現・2026-09-28）: 回避無効・`slow`・`straight`・`Partial`
+/// （横にずれた低速車）の 4 件（接近側 2 モデル × seed 2 個）は、`min_gap_m≈4.1m`
+/// で二次接触する（`perception.rs` の同一レーン判定が生の `t` を異なる `s` 位置の
+/// まま比較しているため、レースラインが横に振れる区間でガードが外れる）。
+///
+/// **是正は REJECTED（Opus 監査・2026-09-28）**: トラジェクトリ基準オフセット化
+/// （`e = t - trajectory.t_at(s)`）を試したが、H′（12 seed × 回避有効/無効）の
+/// 母集団評価で B2-4 が悪化し（Σb2_4: 0→520、seed 11 で B2-1/2/3 すべて FAIL・
+/// 完走 0/24）、代替のフレーム（自車の計画オフセットを足す V2）も同様に悪化した
+/// （Σb2_4: 0→17、spin episodes 大幅増）。`decision.rs`/`planner.rs` の Cβ+F-1 調整は
+/// 既存の生 `t` ゲートと共進化しており、単独では安全なレバーではないと判定された。
+/// M-B は F-4-7-15 系列の未解決項目として残す（詳細は `TODO.md`
+/// 「## M-B / F-4-7-15 是正 REJECTED」参照）。本テストは M-B の再現を記録するだけの
+/// 診断で、ゲートではない（数値を出すだけで assert しない。是正を試みる際の
+/// 回帰確認に使う）。
+#[test]
+#[ignore = "known-open M-B reproducer (F-4-7-15); e-frame fix REJECTED 2026-09-28, see TODO"]
+fn t_core_task4_7_s08_a1_mb_slow_partial_straight_reproducer() {
+    let cache = build_gap_cache(T_ONSET_MAIN_S);
+    let mut checked = 0usize;
+    for &approach in &APPROACH_KINDS {
+        for &seed in &SEEDS {
+            let spec = EpisodeSpec {
+                hazard_type: HazardType::Slow,
+                location: 0, // "straight"
+                lateral: LateralLevel::Partial,
+                approach,
+                seed,
+            };
+            let Some(res) = run_or_invalid(&spec, T_ONSET_MAIN_S, false, &cache, "off") else {
+                eprintln!("A-1: approach={approach:?} seed={seed}: hazard not reached (INVALID)");
+                continue;
+            };
+            eprintln!(
+                "A-1: approach={approach:?} seed={seed} valid_onset={} hazard_confirmed={} \
+                 secondary_contact={} min_gap_m={:.2}",
+                res.valid_onset, res.hazard_confirmed, res.secondary_contact, res.min_gap_m,
+            );
+            checked += 1;
+        }
+    }
+    eprintln!("A-1: checked {checked}/4 declared slow/Partial/straight cases");
+}

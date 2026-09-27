@@ -4850,12 +4850,27 @@ commit `13d0898`（本体）・`fc18fed`（TODO.md改行コード修正のみ）
   接触・lap損失にも繋がっていない（clean_episodes=0・finished=23/24、未完走は
   帯と無関係）。裁定6のエスカレーション閾値に当たらないため据え置き。
 
-**持ち越しの優先順（裁定7・エスカレーション不要になったF-4-7-16分を除いて更新）**:
-1. M-B と F-4-7-15（`perception.rs`の同一レーン判定が線外の遅い車を見落とす。
-   回避の有効・無効に関係ない。`perception.rs`凍結解除を含むのでOpus設計ゲートが要る）
-2. F-4-7-13（上記・Opus設計承認待ち）
+## M-B / F-4-7-15 是正 REJECTED（Opus監査・2026-09-28）
+
+`perception.rs`の同一レーン判定をトラジェクトリ基準オフセット（`e = t - trajectory.t_at(s)`）
+へ変える設計契約をOpusが承認・Sonnetが実装した。単体テスト（A-1〜A-4）は緑で、
+S-08の回避無効slow/Partial 4件は4/4接触→0/4に解消した。しかし着地前のbounded
+Opus audit（H′・12 seed×回避有効/無効の母集団評価）で**是正版はB2-4を悪化させた**
+（Σb2_4: 0→520・seed 11で完走0/24・B2-1/2/3全FAIL）。代替フレーム（V2）も悪化。
+`decision.rs`/`planner.rs`のCβ+F-1は既存の生`t`ゲートと共進化しており、単独の
+ゲート変更は安全なレバーではないと判定し**REJECTED**。`perception.rs`・`driver.rs`は
+HEADへ戻した（一度もcommitされていない）。`task4_4_inactivity.rs`のhashは
+rebaseしない（変更が無かったことになるため）。
+
+診断だけを残した: `task4_7_s08.rs`の`t_core_task4_7_s08_a1_mb_slow_partial_straight_reproducer`
+（`#[ignore]`・assertなし・数値記録のみ）。次候補: K-7（ヘアピン内側）のFollowing/F-1が
+`s`で距離を測るため世界距離を`(1−κt)`倍過小評価する機構（詳細はTODO.md参照）。
+
+**持ち越しの優先順（更新）**:
+1. M-B は F-4-7-15 系列の未解決項目として残る（今回REJECTED・新設計待ち）
+2. F-4-7-13（`race_start.rs`のignoreテストで温存済み・Opus設計承認待ち）
 3. M-D（回避中の追い越しでの接触、seed=29）
 4. M-C
 5. S-02のシナリオ見直し（TASK-4-6b後）
 
-**次**: 上記1（M-B・F-4-7-15の設計ゲート依頼）をArchitectに起票するか、他の優先タスクへ。
+**次**: 上記1（M-B・F-4-7-15）は新設計待ちで保留。上記2（F-4-7-13）の設計ゲート依頼か、他の優先タスクへ。
