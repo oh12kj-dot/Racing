@@ -1024,7 +1024,10 @@ fn t_diag_q2r5_dm1_dm3_b2_chain() {
         Some((si, ei)) => {
             let seg = &e_hist[si..=ei];
             let n = seg.len();
-            let brake_ge = seg.iter().filter(|&&(_, _, brake, _)| brake >= 0.45).count();
+            let brake_ge = seg
+                .iter()
+                .filter(|&&(_, _, brake, _)| brake >= 0.45)
+                .count();
             let binding_true = seg.iter().filter(|&&(_, _, _, b)| b).count();
             eprintln!(
                 "DM1 R-classification: window tick {}..={} n={n} brake>=0.45: {brake_ge}/{n} \
@@ -1225,7 +1228,15 @@ fn t_diag_q2r6_dm3p_dm4() {
             };
             let a_lat = speed * yaw_rate;
             let input = d.last_input();
-            stage2_rows.push((tick, input.throttle, input.steer, speed, yaw_rate, beta, a_lat));
+            stage2_rows.push((
+                tick,
+                input.throttle,
+                input.steer,
+                speed,
+                yaw_rate,
+                beta,
+                a_lat,
+            ));
             if !throttle_crossed_03 && input.throttle > 0.3 {
                 throttle_crossed_03 = true;
                 eprintln!(
@@ -1277,9 +1288,9 @@ fn t_diag_q2r6_dm3p_dm4() {
 
     // --- D-M3′ スピン区間（全 24 台・窓 [13900,15300]）。 ---
     eprintln!("--- D-M3' spin intervals in [13900,15300] ---");
-    for i in 0..N_CARS {
-        if !spin_intervals[i].is_empty() {
-            eprintln!("DM3' car={i} spin_intervals={:?}", spin_intervals[i]);
+    for (i, intervals) in spin_intervals.iter().enumerate() {
+        if !intervals.is_empty() {
+            eprintln!("DM3' car={i} spin_intervals={intervals:?}");
         }
     }
 
@@ -1299,7 +1310,9 @@ fn t_diag_q2r6_dm3p_dm4() {
         let prev_lap_rows: Vec<&Car3Sample> = car3_trace
             .iter()
             .filter(|r| {
-                r.laps + 1 == incident_lap && r.s >= first.s.min(last.s) && r.s <= first.s.max(last.s)
+                r.laps + 1 == incident_lap
+                    && r.s >= first.s.min(last.s)
+                    && r.s <= first.s.max(last.s)
             })
             .collect();
         eprintln!(
@@ -1452,17 +1465,18 @@ fn run_step0_b_c(avoidance: bool) -> (Vec<SpinOnsetRow>, (u64, u64, u64)) {
     const MAX_TICKS: u64 = 90_000;
     const HIST_LEN: usize = 130; // onset-120 まで遡れるだけの余裕。
 
-    let mut hist: Vec<std::collections::VecDeque<Step0Sample>> =
-        (0..N_CARS).map(|_| std::collections::VecDeque::with_capacity(HIST_LEN)).collect();
+    let mut hist: Vec<std::collections::VecDeque<Step0Sample>> = (0..N_CARS)
+        .map(|_| std::collections::VecDeque::with_capacity(HIST_LEN))
+        .collect();
     let mut last_contact_tick: Vec<Option<u64>> = vec![None; N_CARS];
-    let mut was_spinning = vec![false; N_CARS];
+    let mut was_spinning = [false; N_CARS];
     let mut last_avoiding_tick: Vec<Option<u64>> = vec![None; N_CARS];
     let mut rows: Vec<SpinOnsetRow> = Vec::new();
 
     // (c) 事前登録の除外条件用の状態。
-    let mut ever_off = vec![false; N_CARS];
+    let mut ever_off = [false; N_CARS];
     let mut recent_contact_or_spin: Vec<Option<u64>> = vec![None; N_CARS]; // 直前300tick以内
-    let mut episode_open = vec![false; N_CARS];
+    let mut episode_open = [false; N_CARS];
     let mut candidate_car_ticks: u64 = 0;
     let mut episode_count: u64 = 0;
     let mut episode_then_spin: u64 = 0;
@@ -1475,7 +1489,7 @@ fn run_step0_b_c(avoidance: bool) -> (Vec<SpinOnsetRow>, (u64, u64, u64)) {
         let obbs: Vec<Step0Obb> = vehicles.iter().map(Step0Obb::from_entry).collect();
 
         // 接触検出（全ペア）。
-        let mut contacted_now = vec![false; N_CARS];
+        let mut contacted_now = [false; N_CARS];
         for i in 0..N_CARS {
             for j in (i + 1)..N_CARS {
                 if step0_sat_overlap(&obbs[i], &obbs[j]) {
@@ -1573,14 +1587,12 @@ fn run_step0_b_c(avoidance: bool) -> (Vec<SpinOnsetRow>, (u64, u64, u64)) {
                         0.0
                     };
 
-                    let class = if longest_run >= 20
-                        && max_throttle_40 >= 0.5
-                        && !countersteer_before
-                    {
-                        T12Class::T12
-                    } else {
-                        T12Class::TOther
-                    };
+                    let class =
+                        if longest_run >= 20 && max_throttle_40 >= 0.5 && !countersteer_before {
+                            T12Class::T12
+                        } else {
+                            T12Class::TOther
+                        };
 
                     let ticks_since_avoiding =
                         last_avoiding_tick[i].map(|t| tick.saturating_sub(t));
@@ -1646,7 +1658,10 @@ fn run_step0_b_c(avoidance: bool) -> (Vec<SpinOnsetRow>, (u64, u64, u64)) {
         pending_episode.retain(|&(_, t0)| tick.saturating_sub(t0) <= 60);
     }
 
-    (rows, (candidate_car_ticks, episode_count, episode_then_spin))
+    (
+        rows,
+        (candidate_car_ticks, episode_count, episode_then_spin),
+    )
 }
 
 /// (e) 車 6 の最初のコース外の直前 300 tick（原因の記録のみ）。回避有効の B2 で走らせる。
@@ -1706,15 +1721,25 @@ fn t_diag_4_7c_step0_b_c_e() {
             "STEP0(b) car={} tick={} mode={:?} is_avoiding={} ticks_since_avoiding={:?} \
              longest_run={} max_throttle_40={:.3} countersteer_before={} \
              first_yaw_over_1_steer={:?} steer_rate_20={:.4} class={:?}",
-            r.car, r.tick, r.mode, r.is_avoiding, r.ticks_since_avoiding, r.longest_run,
-            r.max_throttle_40, r.countersteer_before, r.first_yaw_over_1_steer,
-            r.steer_rate_20, r.class,
+            r.car,
+            r.tick,
+            r.mode,
+            r.is_avoiding,
+            r.ticks_since_avoiding,
+            r.longest_run,
+            r.max_throttle_40,
+            r.countersteer_before,
+            r.first_yaw_over_1_steer,
+            r.steer_rate_20,
+            r.class,
         );
     }
     let t12_on = rows_on.iter().filter(|r| r.class == T12Class::T12).count();
     eprintln!(
         "STEP0(b) summary (avoidance=on): n={} T-12={} T-other={}",
-        rows_on.len(), t12_on, rows_on.len() - t12_on
+        rows_on.len(),
+        t12_on,
+        rows_on.len() - t12_on
     );
 
     // (c) 回避無効（対照）。

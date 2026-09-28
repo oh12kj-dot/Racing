@@ -368,7 +368,8 @@ fn run_q4_scenario(ticks: u64, avoidance: bool, label: &str, race_seed: u64) -> 
                 if first_off_tick[i].is_none() {
                     first_off_tick[i] = Some(tick);
                     avoidance_caused_r5_flag[i] = Some(
-                        last_lateral_target_some_tick[i].is_some_and(|lt| tick.saturating_sub(lt) <= 120),
+                        last_lateral_target_some_tick[i]
+                            .is_some_and(|lt| tick.saturating_sub(lt) <= 120),
                     );
                 }
             }
@@ -417,9 +418,9 @@ fn run_q4_scenario(ticks: u64, avoidance: bool, label: &str, race_seed: u64) -> 
                 let yg_now = y_ground(track, e.vehicle.state().position, Some(e.coord.s));
                 match (prev_y_ground[i], yg_now) {
                     (Some(prev_g), Some(now_g)) => {
-                        let dy_ground =
-                            ((e.vehicle.state().position.y - now_g) - (prev_pos[i].y - prev_g))
-                                .abs();
+                        let dy_ground = ((e.vehicle.state().position.y - now_g)
+                            - (prev_pos[i].y - prev_g))
+                            .abs();
                         if dy_ground > 0.10 {
                             fling_dy_count += 1;
                             let within = track.is_within_limits(e.coord);
@@ -611,22 +612,30 @@ fn run_q4_scenario(ticks: u64, avoidance: bool, label: &str, race_seed: u64) -> 
                 e.1 += iv.ticks;
             }
             let mut by_car_sorted: Vec<_> = by_car.into_iter().collect();
-            by_car_sorted.sort_by(|a, b| b.1 .1.cmp(&a.1 .1));
+            by_car_sorted.sort_by_key(|b| std::cmp::Reverse(b.1 .1));
             for (car, (n_intervals, n_ticks)) in &by_car_sorted {
                 eprintln!(
                     "TASK-4-7b Q4[{label}] fling_dy_raw by-car car={car}: intervals={n_intervals} ticks={n_ticks}"
                 );
             }
             let mut top = intervals;
-            top.sort_by(|a, b| b.ticks.cmp(&a.ticks));
+            top.sort_by_key(|b| std::cmp::Reverse(b.ticks));
             for iv in top.iter().take(20) {
                 eprintln!(
                     "TASK-4-7b Q4[{label}] fling_dy_raw top-interval car={} tick=[{},{}] ticks={} \
                      any_off_limits={} max_abs_t={:.2} any_in_contact_episode={} \
                      any_avoidance_recent={} any_stalled={} surfaces={:?} \
                      any_avoidance_caused_r5={}",
-                    iv.car, iv.start, iv.end, iv.ticks, iv.any_off_limits, iv.max_abs_t,
-                    iv.any_in_contact, iv.any_avoidance_recent, iv.any_stalled, iv.surfaces,
+                    iv.car,
+                    iv.start,
+                    iv.end,
+                    iv.ticks,
+                    iv.any_off_limits,
+                    iv.max_abs_t,
+                    iv.any_in_contact,
+                    iv.any_avoidance_recent,
+                    iv.any_stalled,
+                    iv.surfaces,
                     iv.any_avoidance_caused_r5,
                 );
             }
@@ -637,8 +646,16 @@ fn run_q4_scenario(ticks: u64, avoidance: bool, label: &str, race_seed: u64) -> 
                      any_off_limits={} max_abs_t={:.2} any_in_contact_episode={} \
                      any_avoidance_recent={} any_stalled={} surfaces={:?} \
                      any_avoidance_caused_r5={}",
-                    iv.car, iv.start, iv.end, iv.ticks, iv.any_off_limits, iv.max_abs_t,
-                    iv.any_in_contact, iv.any_avoidance_recent, iv.any_stalled, iv.surfaces,
+                    iv.car,
+                    iv.start,
+                    iv.end,
+                    iv.ticks,
+                    iv.any_off_limits,
+                    iv.max_abs_t,
+                    iv.any_in_contact,
+                    iv.any_avoidance_recent,
+                    iv.any_stalled,
+                    iv.surfaces,
                     iv.any_avoidance_caused_r5,
                 );
             }
@@ -709,12 +726,15 @@ fn t_race_06_contact_robustness_row_r_avoidance_off() {
                  一致しない（決定性が崩れている可能性）。停止して Architect へ返すこと。"
             );
         }
-        total_episodes += r.episode_count as u64;
+        total_episodes += r.episode_count;
         total_nan += r.nan_count;
         total_penetration += r.penetration_count;
         total_fling_dv += r.fling_dv_count;
         total_fling_dy += r.fling_dy_count;
-        assert_eq!(r.nan_count, 0, "TASK-4-7b Q4 行 R (seed={seed}): NaN/Inf detected");
+        assert_eq!(
+            r.nan_count, 0,
+            "TASK-4-7b Q4 行 R (seed={seed}): NaN/Inf detected"
+        );
         assert_eq!(
             r.penetration_count, 0,
             "TASK-4-7b Q4 行 R (seed={seed}): penetration detected (post-correction gate; \
@@ -770,7 +790,10 @@ fn t_race_06_contact_robustness_row_a_avoidance_on() {
         "TASK-4-7b Q4 行 A: penetration detected (post-correction gate; penetration_raw={})",
         r.penetration_raw
     );
-    assert_eq!(r.fling_dv_count, 0, "TASK-4-7b Q4 行 A: velocity fling detected");
+    assert_eq!(
+        r.fling_dv_count, 0,
+        "TASK-4-7b Q4 行 A: velocity fling detected"
+    );
     assert_eq!(
         r.fling_dy_count, 0,
         "TASK-4-7b Q4 行 A: ground-relative vertical fling detected post-correction \

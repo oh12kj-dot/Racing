@@ -226,7 +226,11 @@ fn line_hold_steer(world: &World, hazard_id: VehicleId, lateral_offset: f64) -> 
     let t_t = trajectory.t_at(s_t) + lateral_offset;
     let target = track.track_to_world(TrackCoord::new(s_t, t_t));
 
-    let f = st.forward().xz().try_normalize().unwrap_or(sim_math::Vec2::X);
+    let f = st
+        .forward()
+        .xz()
+        .try_normalize()
+        .unwrap_or(sim_math::Vec2::X);
     let r = st.right().xz().try_normalize().unwrap_or(f.perp());
     let d = target.xz() - st.position.xz();
     let alpha = (-d.dot(r)).atan2(d.dot(f));
@@ -258,7 +262,13 @@ fn hazard_brake_cap(world: &World, hazard_id: VehicleId, env: &PerformanceEnvelo
 
 /// Q2 裁定 3（是正 F）: 実現した衝突配置の判定に使う `d_h`（基準線からのハザードの
 /// 実横位置）と `reach`（ハザードの向きを考慮した占有幅の半分）。
-fn realized_d_h_reach(track: &Track, trajectory: &sim_line::Trajectory, hz_s: f64, hz_t: f64, hz_forward: sim_math::Vec3) -> (f64, f64) {
+fn realized_d_h_reach(
+    track: &Track,
+    trajectory: &sim_line::Trajectory,
+    hz_s: f64,
+    hz_t: f64,
+    hz_forward: sim_math::Vec3,
+) -> (f64, f64) {
     let s_wrapped = track.wrap_s(hz_s);
     let d_h = hz_t - trajectory.t_at(s_wrapped);
     let tangent = track.frame_at(s_wrapped).tangent;
@@ -462,7 +472,12 @@ fn calibrate_gap_m(
 /// 走る間の `(s, forward_speed)` を記録する。この周は `s` がほぼ単調に増える
 /// （ラップ境界の巻き直しは周の最後にしか起きない）ので、`s` でソート済みの
 /// 列として扱い、`v_ref_at` は単純な区間線形補間でよい。
-fn build_solo_trace(loc: &Location, approach_model: DriverModel, seed: u64, gap_m: f64) -> Vec<(f64, f64)> {
+fn build_solo_trace(
+    loc: &Location,
+    approach_model: DriverModel,
+    seed: u64,
+    gap_m: f64,
+) -> Vec<(f64, f64)> {
     let mut world = world_with_line();
     let (approach_spawn_s, approach_t0) = {
         let line = world.racing_line().unwrap();
@@ -883,8 +898,7 @@ fn run_episode(
             if let Some(d) = world.driver(approach_id) {
                 if d.intent().mode == DriverMode::Following {
                     first_following_tick_rel = Some(w_tick - onset);
-                    first_following_gap_m =
-                        Some(track.signed_delta_s(ap.coord.s, hz.coord.s));
+                    first_following_gap_m = Some(track.signed_delta_s(ap.coord.s, hz.coord.s));
                 }
             }
         }
@@ -963,7 +977,12 @@ fn run_episode(
             let trajectory = world.racing_line().unwrap().trajectory();
             let (d_h_now, reach_now) =
                 realized_d_h_reach(track, trajectory, hz.coord.s, hz.coord.t, hz_forward);
-            incident_snap = Some((tick_rel, d_h_now, reach_now, hz.vehicle.state().forward_speed()));
+            incident_snap = Some((
+                tick_rel,
+                d_h_now,
+                reach_now,
+                hz.vehicle.state().forward_speed(),
+            ));
         }
 
         // blocked: v<1m/s が 5s 以上・ハザード車の 30m 以内後方。
@@ -1319,8 +1338,8 @@ fn t_core_task4_7_s08_matrix() {
     // 旧定義（遅延侵入を無効にしない）の対照集計 — 是正 P 自己点検用。
     let mut late_incursion_low_speed_corner_braking = 0usize; // 期待 16。
     let mut late_incursion_straight = 0usize; // 期待 0。
-    // Q2 裁定 4（是正 P・新 N-3）: 直線の宣言衝突配置 16 件（非スピン x OnLine/Partial x
-    // 接近 2 x seed 2）が全件とも有効かつ実現した衝突配置か。`(spec説明, ok)`。
+                                              // Q2 裁定 4（是正 P・新 N-3）: 直線の宣言衝突配置 16 件（非スピン x OnLine/Partial x
+                                              // 接近 2 x seed 2）が全件とも有効かつ実現した衝突配置か。`(spec説明, ok)`。
     let mut straight_declared_collision_check: Vec<(String, bool)> = Vec::new();
 
     for (spec_idx, spec) in specs.iter().enumerate() {
@@ -1417,7 +1436,9 @@ fn t_core_task4_7_s08_matrix() {
         if res.secondary_incident {
             secondary_off += 1;
         }
-        *cross_table.entry((spec.lateral, res.realized_collision)).or_insert(0) += 1;
+        *cross_table
+            .entry((spec.lateral, res.realized_collision))
+            .or_insert(0) += 1;
         by_type_d_h
             .entry(type_name_of(spec.hazard_type))
             .or_default()
@@ -1612,14 +1633,54 @@ fn t_core_task4_7_s08_matrix() {
     let mut old_def_secondary = 0usize;
     // 是正 L 自己点検（Q2 裁定 4 の 4）: M-L の 8 spec（location=braking のみ）。
     let m_l_specs: [(HazardType, LateralLevel, ApproachKind, u64); 8] = [
-        (HazardType::Stopped, LateralLevel::OnLine, ApproachKind::Balanced, 1),
-        (HazardType::Stopped, LateralLevel::OnLine, ApproachKind::Varied, 1),
-        (HazardType::Stopped, LateralLevel::Partial, ApproachKind::Balanced, 1),
-        (HazardType::Stopped, LateralLevel::Partial, ApproachKind::Balanced, 2),
-        (HazardType::Stopped, LateralLevel::Partial, ApproachKind::Varied, 2),
-        (HazardType::Slow, LateralLevel::OnLine, ApproachKind::Balanced, 1),
-        (HazardType::Slow, LateralLevel::OnLine, ApproachKind::Varied, 1),
-        (HazardType::Slow, LateralLevel::Partial, ApproachKind::Balanced, 2),
+        (
+            HazardType::Stopped,
+            LateralLevel::OnLine,
+            ApproachKind::Balanced,
+            1,
+        ),
+        (
+            HazardType::Stopped,
+            LateralLevel::OnLine,
+            ApproachKind::Varied,
+            1,
+        ),
+        (
+            HazardType::Stopped,
+            LateralLevel::Partial,
+            ApproachKind::Balanced,
+            1,
+        ),
+        (
+            HazardType::Stopped,
+            LateralLevel::Partial,
+            ApproachKind::Balanced,
+            2,
+        ),
+        (
+            HazardType::Stopped,
+            LateralLevel::Partial,
+            ApproachKind::Varied,
+            2,
+        ),
+        (
+            HazardType::Slow,
+            LateralLevel::OnLine,
+            ApproachKind::Balanced,
+            1,
+        ),
+        (
+            HazardType::Slow,
+            LateralLevel::OnLine,
+            ApproachKind::Varied,
+            1,
+        ),
+        (
+            HazardType::Slow,
+            LateralLevel::Partial,
+            ApproachKind::Balanced,
+            2,
+        ),
     ];
     let mut m_l_check: Vec<(String, bool)> = Vec::new();
 
@@ -1701,8 +1762,7 @@ fn t_core_task4_7_s08_matrix() {
     let mut secondary_2s = 0usize;
     let mut valid_2s = 0usize;
     for spec in &specs {
-        let Some(res) = run_or_invalid(spec, T_ONSET_REPORT_S, true, &gap_cache_2s, "on_2s")
-        else {
+        let Some(res) = run_or_invalid(spec, T_ONSET_REPORT_S, true, &gap_cache_2s, "on_2s") else {
             continue;
         };
         if !res.valid_onset || !res.hazard_confirmed {
@@ -1820,8 +1880,11 @@ fn t_diag_4_7c_step0_d_mb() {
             eprintln!(
                 "STEP0(d) type={} loc={} lateral={:?} approach={:?} seed={}: secondary_spin=true \
                  だが first_spin_onset_rel が無い（データ欠陥・報告のみ）",
-                type_name_of(spec.hazard_type), LOCATIONS[spec.location].name, spec.lateral,
-                spec.approach, spec.seed
+                type_name_of(spec.hazard_type),
+                LOCATIONS[spec.location].name,
+                spec.lateral,
+                spec.approach,
+                spec.seed
             );
             continue;
         };
@@ -1831,8 +1894,13 @@ fn t_diag_4_7c_step0_d_mb() {
         }
         eprintln!(
             "STEP0(d) type={} loc={} lateral={:?} approach={:?} seed={} onset_rel={} class={:?}",
-            type_name_of(spec.hazard_type), LOCATIONS[spec.location].name, spec.lateral,
-            spec.approach, spec.seed, onset_rel, class
+            type_name_of(spec.hazard_type),
+            LOCATIONS[spec.location].name,
+            spec.lateral,
+            spec.approach,
+            spec.seed,
+            onset_rel,
+            class
         );
     }
     eprintln!(
