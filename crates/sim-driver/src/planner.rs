@@ -651,8 +651,8 @@ mod f1_unit_tests {
         let reaction_time = 0.25_f64;
 
         // F-1 が実際に使う式そのもの（curvature=0.0・直線）。
-        let a_f = crate::decision::plan_brake_accel(&envelope, v, 0.0, braking_skill)
-            .max(A_BRAKE_FLOOR);
+        let a_f =
+            crate::decision::plan_brake_accel(&envelope, v, 0.0, braking_skill).max(A_BRAKE_FLOOR);
         let preview_delay_s = (reaction_time / SIM_DT).ceil() * SIM_DT;
         let tau_f = preview_delay_s + 0.5 / crate::decision::PEDAL_RATE_MIN_PER_S;
 
@@ -678,8 +678,8 @@ mod f1_unit_tests {
     #[test]
     fn t_f1_u3_planner_update_caps_v_target_for_canonical_60606_gap() {
         use crate::decision::{DriverIntent, DriverMode};
-        use crate::perception::{PerceivedGap, PerceivedSelf};
         use crate::model::DriverModel;
+        use crate::perception::{PerceivedGap, PerceivedSelf};
         use sim_math::Rng;
         use sim_track::load_track;
 

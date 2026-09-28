@@ -447,12 +447,19 @@ fn evaluate_lateral_target(
         //     各 s で許される t は区間（凸）であり、経路上の Δt は cur/scenario と lt の間を単調に
         //     動くので、lt の点ごとの判定で経路全体を覆う。
         let s2 = ctx.track.wrap_s(g.s_obj + REAR_CLEAR_MARGIN_M + g.hl_sum);
-        let l_ret = offset_transition_length(ctx.scenario_offset - lt, v_self, reaction_time, ctx.envelope);
+        let l_ret = offset_transition_length(
+            ctx.scenario_offset - lt,
+            v_self,
+            reaction_time,
+            ctx.envelope,
+        );
         let span = ctx.track.signed_delta_s(perceived_s, s2).max(0.0) + l_ret;
         let n = (span / LAT_FEAS_STEP_M).ceil() as usize;
         let m = ctx.ego_half_width + W_CLEAR_MARGIN_M;
         for k in 0..=n {
-            let s_check = ctx.track.wrap_s(perceived_s + (k as f64 * LAT_FEAS_STEP_M).min(span));
+            let s_check = ctx
+                .track
+                .wrap_s(perceived_s + (k as f64 * LAT_FEAS_STEP_M).min(span));
             let (r, l) = ctx.corridor.limit_bounds(s_check);
             let t_car = ctx.trajectory.t_at(s_check) + lt;
             if !(r + m <= t_car && t_car <= l - m) {
