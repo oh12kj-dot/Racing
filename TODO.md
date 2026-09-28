@@ -7,8 +7,9 @@ Last updated: 2026-09-28
 Current Phase: **Phase 4 進行中**。TASK-4-7b/c 完了・commit済み（`0caabf1`/`2ae5622`/`29f50d7`）。
 回避既定有効化の裁定を実施・着地済み（`13d0898`/`fc18fed`/`e57ad06`）。
 F-4-7-17（起動時誤検出の速度キャップ）着地済み（`5749896`）。
+M-C・M-Dは再検証で非再現・除外済み。clippy/fmtのツールチェーンドリフトは是正済み
+（`003b908`/`f6db49a`。clippy 0・fmt clean・全緑を確認）。
 次: 持ち越し優先順 1 位（M-B・F-4-7-15 の perception 設計ゲート依頼、REJECTED 済みにつき新設計待ち）。
-別タスク起票済み・未着手: clippy/fmt のツールチェーンドリフト是正（`task_f331d582`）。
 （本行より下は過去の Phase 0〜3 の記録。現在地は上記と HANDOFF.md を参照）。
 
 ---
@@ -26154,6 +26155,15 @@ seed=7 と seed=29 を含む 7 seed）で、両シードとも回避有効・無
 1. M-B は F-4-7-15 系列の未解決項目として残る（REJECTED 済み・新設計待ち）
 2. S-02 のシナリオ見直し（TASK-4-6b 後）
 
-現時点で「新規設計が必要」な項目は M-B のみ。他に着手可能な次タスクが無ければ、
-別タスク化済みの clippy/fmt ツールチェーンドリフト是正（`task_f331d582`）へ進む
-か、TASK-05-1（UE5）等の他系列へ移ってよい。
+現時点で「新規設計が必要」な項目は M-B のみ。
+
+## clippy/fmt ツールチェーンドリフト 是正完了（Sonnet・2026-09-28・commit `003b908`/`f6db49a`）
+
+`task_f331d582` の内容を実施。`sim-core` テストの clippy 指摘（`unnecessary_sort_by`・
+`unnecessary_cast`・`useless_vec`・`needless_range_loop`）を修正し、`cargo fmt` を
+ワークスペース全体に実行（`sim-driver` の `decision.rs`/`planner.rs` を含む・純粋な
+空白/改行のみで意味変更なしと差分確認済み）。クリーンな `cargo clean` 後の再ビルドで
+`cargo clippy --all-targets --release -- -D warnings` 0 エラー・`cargo fmt --check`
+差分なし・`cargo test --release --workspace` 全緑・`race_start.rs`/B2 両ゲートとも
+既存の基準値と完全一致を確認。他に着手可能な次タスクが無ければ、TASK-05-1（UE5）
+等の他系列へ移ってよい。
