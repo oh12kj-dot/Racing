@@ -298,16 +298,14 @@ fn t_core_race_start_reaction_time_flips_order_and_vanishes_when_equal() {
     );
 }
 
-/// F-4-7-17（回避既定有効化の裁定・診断・2026-09-28）: 起動直後、P2 がまだ pole の
-/// 反応可能範囲外（横 4.5 m・縦 3.6 m）にいる時点で `Avoiding` に入る誤検出が起きる。
-/// `evaluate_lateral_target` の側方判定が pole 位置の基準線 `t_plan` を使い、
-/// P2 自身の現在 `t` を使わないため、物理的に到達し得ない重なりを検出してしまう
-/// （`decision.rs` の 4-1 ハザード判定・詳細は本裁定の Opus 診断記録を参照）。
-/// 結果として P2 は pole の速度へキャップされ続け、7 秒の窓内で追い越せない。
-/// 是正には `sim-driver` の設計変更（Opus 承認）が要るため、現状は `#[ignore]` で
-/// 欠陥として温存する。修正後に `#[ignore]` を外すこと。
+/// F-4-7-17（回避既定有効化の裁定・診断・2026-09-28。機構は Opus が再診断して訂正・
+/// 是正済み）: 起動直後、P2 と pole が縦に重なって並んだ瞬間（`gap <= hl_sum`）に
+/// 4-1（低速車）が誤って `Avoiding` に入っていた。縦に重なって並んでいる車は、
+/// 減速しても横の接触を防げず、ego をその車の速度へ貼り付けるだけになる
+/// （4-3 にはすでに `g.gap > g.margin` として同じ原則が適用されていたが、4-1 には
+/// 抜けていた）。`decision.rs::hazard_4_1_entry` に `g.gap > g.hl_sum` を追加して
+/// 是正した（Opus 設計承認・H′ 母集団検証・S-08 行列・B2 ゲートいずれも無影響を確認済み）。
 #[test]
-#[ignore = "F-4-7-17: launch false-positive avoidance entry; un-ignore with fix"]
 fn t_core_race_start_reaction_time_overtake_with_avoidance_f_4_7_17() {
     fn gap_after_avoidance_on(pole_rt: f64, p2_rt: f64, post_green_ticks: u64) -> f64 {
         let mut world = world_with_line();

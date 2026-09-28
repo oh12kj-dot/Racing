@@ -302,8 +302,16 @@ fn approach_gate(v_self: f64, c: &PerceivedCar) -> bool {
     v_self - c.s_dot > V_CLOSE_MIN_MPS
 }
 
+/// F-4-7-17（Opus 診断・是正・2026-09-28）: `g.gap > g.hl_sum` を追加した。すでに
+/// 縦に重なって並んでいる車（`gap <= hl_sum`）には 4-1 を立てない——そのような車は
+/// 減速しても横の接触を防げず、ego をその車の速度へ貼り付けるだけになる
+/// （発進直後、千鳥配置のグリッドで隣接車と縦に並んだ瞬間に誤って `Avoiding` へ
+/// 入り、7 秒の追い越し窓内で追い越せなくなっていた）。4-3 にはすでに同じ原則が
+/// `g.gap > g.margin` として適用されている（Q3 裁定）が、4-1 には抜けていた。
 fn hazard_4_1_entry(c: &PerceivedCar, g: &CandidateGeom, v_self: f64) -> bool {
-    c.s_dot < STOP_RATIO_THRESHOLD * g.v_p && c.s_dot < STOP_RATIO_THRESHOLD * v_self
+    g.gap > g.hl_sum
+        && c.s_dot < STOP_RATIO_THRESHOLD * g.v_p
+        && c.s_dot < STOP_RATIO_THRESHOLD * v_self
 }
 
 fn hazard_4_1_hold(c: &PerceivedCar, g: &CandidateGeom) -> bool {
@@ -719,5 +727,76 @@ impl Decision {
             w_overtake: self.w_overtake,
             avoidance,
         }
+    }
+}
+
+#[cfg(test)]
+mod hazard_4_1_entry_tests {
+    use super::*;
+
+    fn car(s_dot: f64) -> PerceivedCar {
+        PerceivedCar {
+            id: 1,
+            ds: 10.0,
+            t: 0.0,
+            s_dot,
+            t_dot: 0.0,
+            yaw_rel: 0.0,
+            half_length: 2.36,
+            half_width: 1.0,
+        }
+    }
+
+    fn geom(gap: f64, hl_sum: f64, v_p: f64, yaw_line: f64) -> CandidateGeom {
+        CandidateGeom {
+            s_obj: 10.0,
+            gap,
+            hl_sum,
+            v_p,
+            yaw_line,
+            t_dot_line: 0.0,
+            in_limits: true,
+            normal: false,
+            margin: hl_sum + 2.0,
+            a_plan: 6.0,
+            v_haz: v_p,
+            t_pred: 0.0,
+            rear_clear_ok: true,
+        }
+    }
+
+    /// F-4-7-17: すでに縦に重なって並んでいる低速車（`gap <= hl_sum`）には
+    /// 4-1 を立てない——減速しても横の接触を防げず、ego をその速度へ貼り付ける
+    /// だけになるため（発進直後、グリッド千鳥配置の隣接車と並んだ瞬間の誤検出）。
+    #[test]
+    fn t_f_4_7_17_u1_overlapping_slow_car_does_not_enter() {
+        let c = car(1.0); // v_p=10 の 0.5 未満で 4-1 条件自体は満たす
+        let g = geom(4.72 - 0.5, 4.72, 10.0, 0.0); // gap < hl_sum
+        assert!(
+            !hazard_4_1_entry(&c, &g, 20.0),
+            "gap <= hl_sum の低速車は 4-1 に入ってはならない（F-4-7-17）"
+        );
+    }
+
+    /// 境界: `gap` が `hl_sum` をわずかに超えれば、4-1 は通常どおり入る。
+    #[test]
+    fn t_f_4_7_17_u2_just_clear_slow_car_enters() {
+        let c = car(1.0);
+        let g = geom(4.72 + 0.5, 4.72, 10.0, 0.0); // gap > hl_sum
+        assert!(
+            hazard_4_1_entry(&c, &g, 20.0),
+            "gap > hl_sum まで回復すれば 4-1 は通常どおり入る"
+        );
+    }
+
+    /// F-4-7-17 の変更は 4-2（スピン）には影響しない: 縦に重なっていても
+    /// （`gap <= hl_sum`）、大きな `yaw_line` を持つ車には 4-2 が立つ。
+    #[test]
+    fn t_f_4_7_17_u3_overlapping_spin_car_still_enters_via_4_2() {
+        let g = geom(4.72 - 0.5, 4.72, 10.0, 0.8); // gap < hl_sum, yaw 0.8 > しきい値
+        assert!(
+            hazard_4_2_entry(&g),
+            "4-2（スピン）は gap <= hl_sum でも通常どおり入るべき（F-4-7-17は4-1のみを変更）"
+        );
     }
 }
