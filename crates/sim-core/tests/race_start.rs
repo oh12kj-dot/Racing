@@ -251,7 +251,7 @@ fn t_core_race_start_reaction_time_flips_order_and_vanishes_when_equal() {
     fn gap_after(pole_rt: f64, p2_rt: f64, post_green_ticks: u64) -> f64 {
         let mut world = world_with_line();
         // このテストは TASK-3-5 の契約（reaction_time → 発進順位）を検証するもので、
-        // traffic avoidance ロジックとは独立である。回避有効時は F-4-7-13（起動直後の
+        // traffic avoidance ロジックとは独立である。回避有効時は F-4-7-17（起動直後の
         // 誤検出による過剰な速度キャップ）により P2 が窓内で追い越せなくなるため、
         // ここでは明示的に無効化する（回避既定有効化の裁定・診断・2026-09-28）。
         world.set_traffic_avoidance_enabled(false);
@@ -298,7 +298,7 @@ fn t_core_race_start_reaction_time_flips_order_and_vanishes_when_equal() {
     );
 }
 
-/// F-4-7-13（回避既定有効化の裁定・診断・2026-09-28）: 起動直後、P2 がまだ pole の
+/// F-4-7-17（回避既定有効化の裁定・診断・2026-09-28）: 起動直後、P2 がまだ pole の
 /// 反応可能範囲外（横 4.5 m・縦 3.6 m）にいる時点で `Avoiding` に入る誤検出が起きる。
 /// `evaluate_lateral_target` の側方判定が pole 位置の基準線 `t_plan` を使い、
 /// P2 自身の現在 `t` を使わないため、物理的に到達し得ない重なりを検出してしまう
@@ -307,8 +307,8 @@ fn t_core_race_start_reaction_time_flips_order_and_vanishes_when_equal() {
 /// 是正には `sim-driver` の設計変更（Opus 承認）が要るため、現状は `#[ignore]` で
 /// 欠陥として温存する。修正後に `#[ignore]` を外すこと。
 #[test]
-#[ignore = "F-4-7-13: launch false-positive avoidance entry; un-ignore with fix"]
-fn t_core_race_start_reaction_time_overtake_with_avoidance_f_4_7_13() {
+#[ignore = "F-4-7-17: launch false-positive avoidance entry; un-ignore with fix"]
+fn t_core_race_start_reaction_time_overtake_with_avoidance_f_4_7_17() {
     fn gap_after_avoidance_on(pole_rt: f64, p2_rt: f64, post_green_ticks: u64) -> f64 {
         let mut world = world_with_line();
         world.set_traffic_avoidance_enabled(true);
@@ -333,7 +333,7 @@ fn t_core_race_start_reaction_time_overtake_with_avoidance_f_4_7_13() {
     let flipped_gap = gap_after_avoidance_on(0.55, 0.0, WINDOW_TICKS);
     assert!(
         flipped_gap < 0.0,
-        "F-4-7-13 fixed: P2 should overtake pole within the window even with avoidance on \
+        "F-4-7-17 fixed: P2 should overtake pole within the window even with avoidance on \
          (flipped_gap={flipped_gap:.3})"
     );
 }
