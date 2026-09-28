@@ -15,7 +15,7 @@ use crate::perception::PerceivedSelf;
 use crate::planner::Plan;
 use crate::SIM_DT;
 use sim_line::{PerformanceEnvelope, Trajectory};
-use sim_math::{approach_exponential, clamp, lerp, move_towards, saturate, smoothstep, Rng};
+use sim_math::{approach_exponential, clamp, lerp, move_towards, saturate, smoothstep, Rng, Vec3};
 use sim_track::Track;
 use sim_vehicle::{ControlInput, VehicleParams};
 
@@ -75,6 +75,17 @@ const K_BRAKE: f64 = 1.4;
 const BRAKE_SCALE_MS: f64 = 8.0;
 /// ペダル・スロットルのデッドバンド [m/s]（ヒステリシス付き）。
 const DEADBAND_MS: f64 = 0.3;
+/// タイヤ限界ブレーキキャップの利用率係数（TASK-2-22/2-23・(N1) 是正）。
+///
+/// `tyre_brake_decel` は複合荷重下で実測 3〜6%（TASK-2-22 §2 の `rho_corr(k)`
+/// 実測レンジ 0.937〜0.970）楽観（過大評価）であり、キャップをそのまま
+/// `a_tyre/a_full` に置くと前輪ロックの崖に近づきすぎる（TASK-2-20 §1
+/// `f_cliff(30)=0.988`）。`A_LAT_SAFETY`（`sim-line`・横方向・0.95）に
+/// 対称な縦方向の余裕として導入する。**`A_BRAKE_SAFETY` という識別子は
+/// 再利用しない**（TASK-2-15/2-17 で「恒久的に不要」と裁定したタイヤモデル誤差
+/// 補正とは別物——あちらは前後軸間の配分誤差、こちらは複合荷重下の意図的な
+/// 後退——であり、名前を再利用すると監査履歴が混線する）。
+const A_BRAKE_UTIL: f64 = 0.95;
 /// トレイルブレーキングの最小残し割合。
 const TRAIL_MIN: f64 = 0.35;
 /// トレイルブレーキングが効き始めるトラジェクトリ曲率 [1/m]。
@@ -224,16 +235,42 @@ impl Controller {
     ) -> ControlInput {
         // ================= 横方向 =================
         // 1) Pure Pursuit。aim 点を車両ローカルへ写して曲率を作る。
+        //
+        // TASK-2-26 §3: 幾何を厳密に再構成する。旧実装は aim 点のトラック系成分
+        // `(lon, lat)`（`lon`=弧長・`lat`=トラック横オフセット差）を `he`（トラジェクトリ
+        // 接線基準のヨー誤差）**だけ**で回転していたが、トラック系→車両系の回転角は
+        // `he + atan(dt_ref/ds)`（トラジェクトリ接線がトラック接線からずれている分）
+        // でなければならない。この項の欠落が直線区間の定常横オフセットと K-7 の
+        // 曲率追従不足を同時に生んでいた（Architect 裁定 TASK-2-25/2-26）。
         let he = perceived.heading_error;
         // Planner がクランプ済みの aim_s を渡すが、ラップ済みであることをここでも保証する。
         let aim_s = track.wrap_s(plan.aim_s);
-        let aim_t = trajectory.t_at(aim_s);
-        let lon = plan.lookahead_m.max(1e-3);
-        let lat = aim_t - perceived.t; // + が左
-        let x_v = he.cos() * lon + he.sin() * lat;
-        let y_v = -he.sin() * lon + he.cos() * lat; // + が左（車両ローカル）
+
+        // 1-1) 車両のワールド位置・ワールドヨーを真値（perceived）から再構成する。
+        //      ヨーの再構成は `driver.rs::assemble_truth` の逆演算
+        //      （`heading_error = yaw - track_tan_yaw - traj_heading`）。
+        let veh_frame = track.frame_at(perceived.s);
+        let veh_pos = veh_frame.position + veh_frame.lateral * perceived.t;
+        let track_tan_yaw = (-veh_frame.tangent.z).atan2(veh_frame.tangent.x);
+        let traj_heading = trajectory.heading_offset_at(perceived.s);
+        let veh_yaw = track_tan_yaw + traj_heading + he;
+        // 車両ローカル前方/左方向（水平面 XZ・+Y 上・右手系。`sim_vehicle::VehicleState`
+        // の `yaw()`＝`atan2(-forward.z, forward.x)` と同じ規約）。
+        let forward_v = Vec3::new(veh_yaw.cos(), 0.0, -veh_yaw.sin());
+        let left_v = Vec3::new(-veh_yaw.sin(), 0.0, -veh_yaw.cos());
+
+        // 1-2) aim 点のワールド座標（既存 API。トラジェクトリの `t_at` がラップ済み）。
+        let aim_world = trajectory.world_at(aim_s, track);
+        let diff = aim_world - veh_pos;
+        let x_v = diff.dot(forward_v);
+        let y_v = diff.dot(left_v); // + が左（車両ローカル）
         let alpha = y_v.atan2(x_v.max(1e-3));
-        let delta_pp = (2.0 * self.wheelbase * alpha.sin()).atan2(plan.lookahead_m.max(1e-3));
+
+        // 1-3) Pure Pursuit の分母は弦長（`δ = atan(2L·sinα / L_chord)` の定義どおり）。
+        //      弧長 `plan.lookahead_m` ではない（K-7 のような高曲率区間では両者が
+        //      大きく乖離する）。
+        let chord = (x_v * x_v + y_v * y_v).sqrt().max(1e-3);
+        let delta_pp = (2.0 * self.wheelbase * alpha.sin()).atan2(chord);
 
         // 2) 曲率フィードフォワード（トラジェクトリ曲率。センターライン曲率は使わない）。
         //
@@ -329,6 +366,9 @@ impl Controller {
             LongMode::Coast => (0.0, 0.0),
         };
 
+        // タイヤ限界ブレーキフィードフォワード（TASK-2-18・(M2) 是正）。
+        brake_raw = brake_raw.min(self.tyre_brake_pedal_cap(stabilise.speed, kappa_traj));
+
         // トレイルブレーキング（§6）。下手なドライバーは進入で残せない。
         let trail = lerp(1.0, TRAIL_MIN, saturate(kappa_traj.abs() / KAPPA_TRAIL));
         let reduction = (1.0 - trail) * lerp(1.0, 0.6, self.braking_skill);
@@ -395,6 +435,27 @@ impl Controller {
 
         if drive_full > long_avail && drive_full > 1.0 {
             saturate(long_avail / drive_full)
+        } else {
+            1.0
+        }
+    }
+
+    /// タイヤ限界ブレーキフィードフォワード（TASK-2-18・(M2) 是正）。
+    ///
+    /// 速度誤差の比例制御だけではペダルが 1.0 に張り付いて前輪をロックさせる。
+    /// タイヤが受け止められる減速度 `tyre_brake_decel` を、ペダル全開が発生させる
+    /// 減速度 `max_brake_decel` で割ると「タイヤ限界をちょうど使い切る開度」になる
+    /// （`sim-vehicle` はブレーキトルクをペダル開度に線形に与えるので、これはモデルの
+    /// 反転であってフィットではない）。**`v_target` には一切触らない**
+    /// （Planner + SpeedProfile が唯一の権限。ここは「いま何割踏んでよいか」だけを決める）。
+    /// バンク / 路面グリップは [`SpeedProfile`] の担当なので中立値（0.0 / 1.0）で評価する。
+    fn tyre_brake_pedal_cap(&self, speed: f64, kappa_traj: f64) -> f64 {
+        let v = speed.max(0.0);
+        let a_lat = v * v * kappa_traj.abs();
+        let a_tyre = self.envelope.tyre_brake_decel(v, 0.0, 1.0, a_lat);
+        let a_full = self.envelope.max_brake_decel;
+        if a_tyre < a_full && a_full > 1.0e-6 {
+            saturate(A_BRAKE_UTIL * a_tyre / a_full)
         } else {
             1.0
         }

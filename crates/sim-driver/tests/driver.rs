@@ -11,6 +11,7 @@ mod common;
 
 use common::*;
 use sim_driver::*;
+use sim_line::Trajectory;
 use sim_math::Rng;
 use sim_track::TrackCoord;
 use sim_vehicle::{ControlInput, VehicleState, WheelIndex, WheelState};
@@ -223,6 +224,87 @@ fn t_drv_02_countersteer_sign_and_throttle_cut() {
         steer_at_right_corner > 0.02,
         "right corner steer {:.3} not right",
         steer_at_right_corner
+    );
+}
+
+// ================================================================= TASK-2-26
+/// TASK-2-26 §5-1（Architect 差し替え後の受け入れ基準・追加条件 A 込み）:
+/// `Trajectory::linear_for_test`（`t(s)=slope·s`・曲率恒等ゼロ）上で Pure Pursuit の
+/// フレーム整合是正を検証する。
+///
+/// ケース 1（`he=0`・ライン上）: 是正後は aim 点への角度 `alpha≈0`（`delta_pp≈0`）
+/// となり、定常 `steer` はほぼ 0 に収束するはず（直線クラスタの定常オフセットが
+/// 消えたことの直接確認。旧実装ではここで `alpha=atan(slope)≠0` の恒常的な誤操舵が
+/// 出ていた）。
+///
+/// ケース 2（Architect 追加条件 A・`he=0`・ラインより右へ既知量ずれる）: 回転項の
+/// 符号を取り違えた実装はケース 1 だけでは検出できないため追加する。是正後も
+/// 追従誤差そのものには正しく反応し、`alpha>0`（左へ戻す要求）→ 負の `steer`
+/// （出力規約は `+が右`）を出すはず。
+#[test]
+fn t_drv_task226_pure_pursuit_frame_fix() {
+    let track = track();
+    let params = params();
+    let line = Line::build(&track, &params); // corridor / speed_profile のみ使う（trajectory は合成に差し替え）。
+
+    // 曲率ゼロ・傾き一定（dt/ds=0.05）の合成トラジェクトリ。QP を経由しないので
+    // 他のテストの計測系列に影響しない。`s0=300` はトラック自体が真に直線
+    // （`frame_at(s).curvature≈0`）な区間 `s∈[240,649)` の内側——トラック自体が
+    // 曲がっていると `world_at` 経由のワールド経路がこの合成 `t(s)=slope·s` でも
+    // 直線にならず `alpha=0` の前提が崩れるため、実測で確認した区間を使う。
+    // `t0=9.0 m` は当該区間のトラック実幅内（`s=300` は幅 ±8.0 m・`within_limits`
+    // は t=9 でも true と実測済み・kerb 込みの許容ゾーン）。
+    let slope = 0.03_f64;
+    let traj = Trajectory::linear_for_test(&track, LINE_STEP_M, slope);
+
+    let s0 = 300.0_f64;
+    let t0 = traj.t_at(s0);
+    let frame = track.frame_at(s0);
+    let track_yaw = (-frame.tangent.z).atan2(frame.tangent.x);
+    let traj_heading0 = traj.heading_offset_at(s0);
+    // he=0 になるよう車体ヨーを設定（`assemble_truth` の逆演算: yaw = track_tan_yaw + traj_heading + he）。
+    let vehicle_yaw = track_yaw + traj_heading0;
+
+    let model = DriverModel {
+        error_rate: 0.0,
+        consistency: 1.0,
+        spatial_awareness: 1.0,
+        ..DriverModel::balanced()
+    };
+
+    let run_steady = |t: f64| -> f64 {
+        let mut d = Driver::new(model, &params, driver_rng(0xD226, 0)).unwrap();
+        let vs = synthetic_state_v(vehicle_yaw, 40.0);
+        let mut out = ControlInput::default();
+        // 知覚遅延（balanced() は 0.25 s ≈ 15 tick）+ steer フィルタが定常化するのに
+        // 十分な tick 数（T-DRV-02 の 90 の 2 倍。開ループの一定入力なので過剰でも安全）。
+        for _ in 0..180 {
+            let obs = DriverObservation {
+                track: &track,
+                corridor: &line.corridor,
+                trajectory: &traj,
+                speed_profile: &line.speed,
+                state: &vs,
+                coord: TrackCoord::new(s0, t),
+            };
+            out = d.update(&obs);
+        }
+        out.steer
+    };
+
+    // ケース 1: ライン上（he=0, t=t0）→ 定常 steer はほぼ 0。
+    let steer_on_line = run_steady(t0);
+    assert!(
+        steer_on_line.abs() < 0.01,
+        "TASK-2-26: on-line steady steer should be ~0 after the frame fix, got {steer_on_line:.5}"
+    );
+
+    // ケース 2（Architect 追加条件 A）: ラインより右（t=t0-d）→ 左へ戻す負の steer。
+    let d_offset = 1.0_f64;
+    let steer_offset_right = run_steady(t0 - d_offset);
+    assert!(
+        steer_offset_right < -0.01,
+        "TASK-2-26 cond A: displaced right should demand a leftward (negative) steer, got {steer_offset_right:.5}"
     );
 }
 

@@ -26,8 +26,6 @@ const MISTAKE_RATE_HZ: f64 = 0.30;
 const MISTAKE_STEER_SIGMA: f64 = 0.010;
 /// ミス発生時のブレーキバイアスの標準偏差（`0..1` 相当）。
 const MISTAKE_BRAKE_SIGMA: f64 = 0.05;
-/// 車体ヨー誤差を測る前後差分の間隔 [m]。
-const HEADING_DIFF_M: f64 = 1.0;
 
 /// 1 tick の観測。**すべて読み出し専用の借用**。
 pub struct DriverObservation<'a> {
@@ -174,10 +172,9 @@ impl Driver {
         // 車体ヨー誤差 = 車体ヨー − トラック接線ヨー − トラジェクトリ接線オフセット。
         let frame = obs.track.frame_at(s);
         let track_tan_yaw = (-frame.tangent.z).atan2(frame.tangent.x);
-        let dt_ds = (obs.trajectory.t_at(s + HEADING_DIFF_M)
-            - obs.trajectory.t_at(s - HEADING_DIFF_M))
-            / (2.0 * HEADING_DIFF_M);
-        let traj_heading = dt_ds.atan();
+        // TASK-2-26 §3-6: `Trajectory::heading_offset_at` に一本化（Controller の
+        // Pure Pursuit 変換と定義を共有する）。旧・逐語インライン式とビット一致。
+        let traj_heading = obs.trajectory.heading_offset_at(s);
         let heading_error = wrap_angle(obs.state.yaw() - track_tan_yaw - traj_heading);
 
         // 車体スリップ角 beta。+ で「速度ベクトルが車体前方の右側」= 逆操舵は右（road angle 負）。
