@@ -1914,19 +1914,28 @@ fn t_diag_4_7c_step0_d_mb() {
 /// （横にずれた低速車）の 4 件（接近側 2 モデル × seed 2 個）は、`min_gap_m≈4.1m`
 /// で二次接触する（`perception.rs` の同一レーン判定が生の `t` を異なる `s` 位置の
 /// まま比較しているため、レースラインが横に振れる区間でガードが外れる）。
+/// `corner`/`Partial` でも同様に 4/4 が再現する（`min_gap_m≈4.75〜5.03m`）ことを
+/// Opus の再評価（2026-09-29）で確認済み。
 ///
-/// **是正は REJECTED（Opus 監査・2026-09-28）**: トラジェクトリ基準オフセット化
-/// （`e = t - trajectory.t_at(s)`）を試したが、H′（12 seed × 回避有効/無効）の
-/// 母集団評価で B2-4 が悪化し（Σb2_4: 0→520、seed 11 で B2-1/2/3 すべて FAIL・
-/// 完走 0/24）、代替のフレーム（自車の計画オフセットを足す V2）も同様に悪化した
-/// （Σb2_4: 0→17、spin episodes 大幅増）。`decision.rs`/`planner.rs` の Cβ+F-1 調整は
-/// 既存の生 `t` ゲートと共進化しており、単独では安全なレバーではないと判定された。
-/// M-B は F-4-7-15 系列の未解決項目として残す（詳細は `TODO.md`
-/// 「## M-B / F-4-7-15 是正 REJECTED」参照）。本テストは M-B の再現を記録するだけの
-/// 診断で、ゲートではない（数値を出すだけで assert しない。是正を試みる際の
-/// 回帰確認に使う）。
+/// **是正は REJECTED（Opus 監査・2026-09-28・再評価 2026-09-29）**: トラジェクトリ
+/// 基準オフセット化（`e = t - trajectory.t_at(s)`）を試したが、H′（12 seed ×
+/// 回避有効/無効）の母集団評価で B2-4 が悪化し（Σb2_4: 0→520、seed 11 で
+/// B2-1/2/3 すべて FAIL・完走 0/24）、代替のフレーム（V2）も同様に悪化した。
+/// **再評価（2026-09-29）**: `decision.rs`/`driver.rs` 側だけで直す狭い代替案も
+/// 検討したが、いずれも Following/F-1 が消費する gap の入力自体を広げるもので、
+/// 却下された是正と同じレバーを場所だけ変えるだけと判定された。一方、**回避有効
+/// （製品既定）では straight・corner の Partial 計 8/8 が二次接触ゼロ**であることを
+/// 確認した——回避有効時は `PerceivedTraffic`（同一レーン判定なし・4-1/4-3 述語）
+/// だけが働き、`perception.rs` のこのバグは経路に入らない。M-B は**回避無効
+/// （回帰試験・比較用の構成）限定の既知の制約**として、持ち越し優先順から除外する。
+/// 再オープン条件（TODO.md参照）: 回避有効で contact が出て、かつ (a) mode が
+/// Following でないか F-1 の gap が None、(b) 前走車がトラジェクトリ座標系で
+/// 同一レーン内、(c) いずれの 4-x ハザードも立っていない、の 3 条件がすべて成立
+/// した場合のみ。詳細は `TODO.md`「## M-B / F-4-7-15 再評価」参照。本テストは
+/// M-B（回避無効側）の再現を記録するだけの診断で、ゲートではない（数値を出すだけで
+/// assert しない）。
 #[test]
-#[ignore = "known-open M-B reproducer (F-4-7-15); e-frame fix REJECTED 2026-09-28, see TODO"]
+#[ignore = "known limitation: avoidance-OFF only (M-B/F-4-7-15); default avoidance-ON unaffected, see TODO"]
 fn t_core_task4_7_s08_a1_mb_slow_partial_straight_reproducer() {
     let cache = build_gap_cache(T_ONSET_MAIN_S);
     let mut checked = 0usize;

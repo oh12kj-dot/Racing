@@ -4868,13 +4868,17 @@ rebaseしない（変更が無かったことになるため）。
 ゲート（seed=7・seed=29を含む）で両方とも`total_contacts=0`。Cβ+F-1の着地が
 副次的に解消したと判断（追加fixなし。詳細はTODO.md参照）。
 
+**M-B/F-4-7-15 は再評価の結果REJECTED**（Opus・2026-09-29・decision.rs/driver.rs側の
+狭い代替案も検討したが却下。詳細はTODO.md「## M-B / F-4-7-15 再評価」参照）:
+M-B: avoidance-OFF限定（straight+corner Partial 計8/8接触）。製品既定の
+avoidance-ONでは0/24（無影響）。再オープン条件はTODO.md参照。
+
 **持ち越しの優先順（更新）**:
-1. M-B は F-4-7-15 系列の未解決項目として残る（REJECTED・新設計待ち）
-2. S-02のシナリオ見直し（TASK-4-6b後）
+1. S-02のシナリオ見直し（TASK-4-6b後）
 
 **clippy/fmtドリフトは是正済み**（Sonnet・2026-09-28・commit `003b908`/`f6db49a`）:
 `cargo clean`後の完全再ビルドでclippy 0エラー・fmt差分なし・全テスト緑を確認
 （`sim-driver`のfmt整形は純粋な空白差分のみ・意味変更なし）。
 
-**次**: 上記1（M-B・F-4-7-15）は新設計待ちで保留。他に着手可能な次タスクが無ければ
-TASK-05-1（UE5）系列へ。
+**次**: Phase 4のtraffic-avoidance系列に新規設計が必要な項目は無し。他に着手可能な
+次タスクが無ければTASK-05-1（UE5）系列へ。
