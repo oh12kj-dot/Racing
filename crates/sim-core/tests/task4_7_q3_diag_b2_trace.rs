@@ -1094,12 +1094,8 @@ fn t_diag_q2r6_dm3p_dm4() {
         tick: u64,
         s: f64,
         laps: u32,
-        speed: f64,
         v_target: f64,
-        brake: f64,
-        steer: f64,
         e: f64,
-        yaw_rate: f64,
     }
     let mut car3_trace: Vec<Car3Sample> = Vec::new();
 
@@ -1203,19 +1199,12 @@ fn t_diag_q2r6_dm3p_dm4() {
             let plan = d.plan();
             let entry = &vehicles[3];
             let s = track.wrap_s(entry.coord.s);
-            let speed = entry.vehicle.state().forward_speed();
-            let yaw_rate = entry.vehicle.state().angular_velocity.y;
-            let input = d.last_input();
             car3_trace.push(Car3Sample {
                 tick,
                 s,
                 laps: entry.laps_completed,
-                speed,
                 v_target: plan.v_target,
-                brake: input.brake,
-                steer: input.steer,
                 e: entry.coord.t - plan.t_target,
-                yaw_rate,
             });
         }
 
