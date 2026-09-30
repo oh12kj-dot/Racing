@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use sim_core::{DriverModel, RacingLine, Track, VehicleEntry, VehicleId, World};
 use sim_math::{Rng, Vec2, Vec3};
-use sim_track::load_track;
+use sim_track::{load_track, CrossSection, TrackDefinition};
 use sim_vehicle::VehicleParams;
 
 const SPEC_JSON: &str = include_str!("../../../assets/vehicles/gt_proto_a.spec.json");
@@ -28,6 +28,8 @@ const WINDOW_START_LAP: u32 = 1;
 const MAX_TICKS: u64 = 200_000;
 
 const FOLLOW_MIN_GAP_M: f64 = 6.0; // `sim-driver::planner::FOLLOW_MIN_GAP_M` と同値。
+const CIRCLE_RADIUS_M: f64 = 60.0;
+const CIRCLE_POINTS: usize = 24;
 
 fn track() -> Track {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -49,6 +51,49 @@ fn world_with_line() -> World {
     let line = RacingLine::generate(world.track(), &params(), RacingLine::DEFAULT_STEP_M);
     world.attach_racing_line(line);
     world
+}
+
+/// S-02 再設計の固定した一定曲率フィクスチャ。実アセットを置き換えず、既存の
+/// Track/RacingLine 生成経路だけを通す。
+fn circle_world_with_line() -> World {
+    let centerline = (0..CIRCLE_POINTS)
+        .map(|i| {
+            let a = std::f64::consts::TAU * i as f64 / CIRCLE_POINTS as f64;
+            Vec3::new(CIRCLE_RADIUS_M * a.cos(), 0.0, CIRCLE_RADIUS_M * a.sin())
+        })
+        .collect();
+    let track = Track::build(&TrackDefinition {
+        name: "s02-constant-curvature".to_string(),
+        centerline,
+        sections: vec![CrossSection::default(); CIRCLE_POINTS],
+        closed: true,
+        sector_splits: vec![1.0 / 3.0, 2.0 / 3.0],
+        start_finish: 0.0,
+    })
+    .expect("S-02 circle builds");
+    let mut world = World::new(track);
+    let line = RacingLine::generate(world.track(), &params(), RacingLine::DEFAULT_STEP_M);
+    world.attach_racing_line(line);
+    world
+}
+
+fn close_following_driver() -> DriverModel {
+    DriverModel {
+        pace: 0.6,
+        braking_skill: 1.0,
+        cornering_skill: 1.0,
+        racecraft: 1.0,
+        aggression: 1.0,
+        consistency: 1.0,
+        overtaking_skill: 0.5,
+        defending_skill: 0.5,
+        wet_skill: 0.5,
+        tyre_management: 0.5,
+        risk_tolerance: 1.0,
+        reaction_time: 0.20,
+        spatial_awareness: 1.0,
+        error_rate: 0.0,
+    }
 }
 
 /// `sim-core::contact::Obb`/`sat_overlap` と同一定義（貫入深度のみ）。
@@ -211,6 +256,103 @@ fn run_scenario(seed: u64, wake_enabled: bool) -> RunResult {
     }
 }
 
+fn run_circle_scenario(seed: u64, wake_enabled: bool) -> RunResult {
+    // Same runner semantics as the legacy scenario, but a frozen 12 m start and
+    // deterministic close-following model.  It intentionally uses no override.
+    let mut world = circle_world_with_line();
+    world.set_aero_wake_enabled(wake_enabled);
+    let race = Rng::from_seed(seed);
+    let follower_s = 40.0;
+    let leader_s = follower_s + 12.0;
+    let line = world.racing_line().unwrap();
+    let follower_t = line.trajectory().t_at(follower_s);
+    let leader_t = line.trajectory().t_at(leader_s);
+    let leader_id = world
+        .spawn_with_driver(
+            params(),
+            leader_s,
+            leader_t,
+            close_following_driver(),
+            sim_core::rng::driver_rng(&race, VehicleId(0)),
+        )
+        .unwrap();
+    let follower_id = world
+        .spawn_with_driver(
+            params(),
+            follower_s,
+            follower_t,
+            close_following_driver(),
+            sim_core::rng::driver_rng(&race, VehicleId(1)),
+        )
+        .unwrap();
+    let mut gap_s = Vec::new();
+    let mut gap_t = Vec::new();
+    let mut cd_mult = Vec::new();
+    let mut cl_rear_mult = Vec::new();
+    let mut contact = false;
+    let mut start = None;
+    let mut follower_laps = 0;
+    let mut leader_laps = 0;
+    let mut follower_time = 0;
+    let mut leader_time = 0;
+    for tick in 0..MAX_TICKS {
+        world.step_sim_tick();
+        let follower = &world.vehicles()[follower_id.0];
+        let leader = &world.vehicles()[leader_id.0];
+        if follower.laps_completed != follower_laps {
+            if follower_laps == 0 {
+                follower_time = tick;
+            }
+            follower_laps = follower.laps_completed;
+            if follower_laps == WINDOW_START_LAP {
+                start.get_or_insert(tick);
+            }
+        }
+        if leader.laps_completed != leader_laps {
+            if leader_laps == 0 {
+                leader_time = tick;
+            }
+            leader_laps = leader.laps_completed;
+        }
+        if start.is_some() {
+            gap_s.push(
+                world
+                    .track()
+                    .signed_delta_s(follower.coord.s, leader.coord.s),
+            );
+            gap_t.push(leader.coord.t - follower.coord.t);
+            let w = world.aero_wake(follower_id).unwrap();
+            cd_mult.push(w.cd_mult);
+            cl_rear_mult.push(w.cl_rear_mult);
+            if sat_depth(
+                &ContactObb::from_entry(follower),
+                &ContactObb::from_entry(leader),
+            )
+            .is_some()
+            {
+                contact = true;
+            }
+        }
+        if follower_laps >= FOLLOWER_LAPS {
+            break;
+        }
+    }
+    assert!(
+        follower_laps >= FOLLOWER_LAPS,
+        "circle follower did not complete {FOLLOWER_LAPS} laps"
+    );
+    assert!(!gap_s.is_empty(), "circle collected no evaluation ticks");
+    RunResult {
+        gap_s,
+        gap_t,
+        cd_mult,
+        cl_rear_mult,
+        clean_contact_episode: contact,
+        follower_lap_time_ticks: follower_time,
+        leader_lap_time_ticks: leader_time,
+    }
+}
+
 /// W8 — `set_aero_wake_enabled(false)` で全車 `NEUTRAL`（TASK-4-6 契約「テスト」節）。
 /// 軽量（数 tick）なので通常のテストスイートで毎回実行する。
 #[test]
@@ -246,6 +388,96 @@ fn t_core_task4_6_w8_disabled_wake_is_neutral_for_all_cars() {
             assert_eq!(w.cl_rear_mult.to_bits(), 1.0_f64.to_bits());
         }
     }
+}
+
+#[test]
+fn t_core_task4_6_s02_circle_static_feasibility() {
+    let world = circle_world_with_line();
+    let line = world.racing_line().unwrap();
+    let mut max_speed = 0.0_f64;
+    let mut min_t = f64::INFINITY;
+    let mut max_t = f64::NEG_INFINITY;
+    for i in 0..720 {
+        let s = world.track().length() * i as f64 / 720.0;
+        let k = line.trajectory().curvature_at(s);
+        let t = line.trajectory().t_at(s);
+        let v = line.speed_profile().v_at(s);
+        assert!(
+            k.is_finite() && t.is_finite() && v.is_finite(),
+            "non-finite circle line at {s}"
+        );
+        assert!(
+            (k.abs() - 1.0 / CIRCLE_RADIUS_M).abs() < 0.01,
+            "circle curvature drift at {s}: {k}"
+        );
+        min_t = min_t.min(t);
+        max_t = max_t.max(t);
+        max_speed = max_speed.max(v);
+    }
+    eprintln!("S-02 circle static: t=[{min_t:.4}, {max_t:.4}], vmax={max_speed:.3}");
+    assert!(
+        max_t - min_t < 0.25,
+        "circle lateral-position variation too large: [{min_t}, {max_t}]"
+    );
+    assert!(
+        max_speed <= 47.5,
+        "circle speed {max_speed:.3} m/s exceeds close-band feasibility bound"
+    );
+}
+
+#[test]
+#[ignore = "S-02 circle baseline: run wake-off before wake-on and record result."]
+fn t_diag_task4_6_s02_circle_wake_off_baseline() {
+    let off = run_circle_scenario(402, false);
+    let min_gap = off.gap_s.iter().copied().fold(f64::INFINITY, f64::min);
+    let close = off
+        .gap_s
+        .iter()
+        .zip(&off.gap_t)
+        .filter(|(s, t)| **s >= 5.0 && **s <= 25.0 && t.abs() <= 1.2)
+        .count();
+    let share = close as f64 / off.gap_s.len() as f64;
+    assert!(
+        min_gap >= FOLLOW_MIN_GAP_M,
+        "INVALID_BASELINE: min gap={min_gap:.3}"
+    );
+    assert!(!off.clean_contact_episode, "INVALID_BASELINE: contact");
+    assert!(
+        share >= 0.20,
+        "INVALID_BASELINE: close share={:.1}%",
+        share * 100.0
+    );
+    assert!(off.cd_mult.iter().all(|x| x.to_bits() == 1.0_f64.to_bits()));
+    assert!(off
+        .cl_rear_mult
+        .iter()
+        .all(|x| x.to_bits() == 1.0_f64.to_bits()));
+}
+
+#[test]
+#[ignore = "S-02 circle acceptance: run after the recorded wake-off baseline."]
+fn t_core_task4_6_s02_circle_wake_on_is_safe_and_observed() {
+    let on = run_circle_scenario(402, true);
+    let min_gap = on.gap_s.iter().copied().fold(f64::INFINITY, f64::min);
+    let mut close = 0usize;
+    let mut waked = 0usize;
+    for i in 0..on.gap_s.len() {
+        if (5.0..=25.0).contains(&on.gap_s[i]) && on.gap_t[i].abs() <= 1.2 {
+            close += 1;
+            if on.cd_mult[i] < 1.0 && on.cl_rear_mult[i] < 1.0 {
+                waked += 1;
+            }
+        }
+    }
+    let share = close as f64 / on.gap_s.len() as f64;
+    assert!(min_gap >= FOLLOW_MIN_GAP_M, "S-02(a): min gap={min_gap:.3}");
+    assert!(!on.clean_contact_episode, "S-02(c): contact");
+    assert!(share >= 0.20, "S-02(b): close share={:.1}%", share * 100.0);
+    assert!(
+        waked as f64 / close as f64 >= 0.99,
+        "S-02(b): wake coverage={:.1}%",
+        waked as f64 / close as f64 * 100.0
+    );
 }
 
 #[test]

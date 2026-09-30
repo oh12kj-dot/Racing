@@ -111,3 +111,12 @@ contact, finite completion, and neutral multipliers. Only then may the same
 wake-on run check the unchanged safety and 99% wake-coverage predicates. A
 failure of this single candidate permanently leaves S-02 diagnostic/pending;
 it does not authorise a radius, seed, model, or threshold search.
+
+## Constant-curvature result
+
+The static fixture gate passed: racing-line lateral position was -4.5252 to
+-4.5211 m (constant inner-line offset), and its maximum speed was 27.851 m/s.
+The wake-off feasibility gate and the same wake-on acceptance run both passed.
+The production model and wake constants remain unchanged. The new test remains
+ignored because it is an explicit, long-form scenario acceptance; the former
+Aoyama S-02 remains a separate failing diagnostic rather than being rewritten.
