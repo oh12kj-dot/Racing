@@ -412,6 +412,13 @@ impl World {
     /// ヒント更新 → [`Vehicle::step_with_wake`] → `world_to_track` で `coord` 更新
     /// → [`detect_lap_crossing`] → ラップ加算。
     pub fn step(&mut self, inputs: &[ControlInput]) {
+        self.step_observed(inputs, &mut |_, _, _, _| {});
+    }
+
+    fn step_observed<F>(&mut self, inputs: &[ControlInput], observer: &mut F)
+    where
+        F: FnMut(u64, &Track, &[VehicleEntry], &[sim_vehicle::AeroWake]),
+    {
         // track と vehicles を分離して借りる（TrackGround が &track を持つ間に
         // vehicles を可変で回すため）。
         let World {
@@ -437,6 +444,8 @@ impl World {
         };
 
         let mut ground = TrackGround::new(track);
+
+        observer(*tick, track, vehicles, last_aero_wakes);
 
         for (i, entry) in vehicles.iter_mut().enumerate() {
             let input = inputs.get(i).copied().unwrap_or_default();
@@ -465,6 +474,18 @@ impl World {
         self.step_sim_tick_with(&[]);
     }
 
+    /// Advance a normal simulation tick while observing each physics tick's
+    /// initial geometry and the exact wake multipliers about to be applied.
+    /// Both borrowed slices use VehicleId indexing. The callback runs four times,
+    /// before any vehicle advances; its tick is the zero-based physics tick.
+    /// A callback panic aborts stepping. Intended for read-only diagnostics.
+    pub fn step_sim_tick_observed<F>(&mut self, mut observer: F)
+    where
+        F: FnMut(u64, &Track, &[VehicleEntry], &[sim_vehicle::AeroWake]),
+    {
+        self.step_sim_tick_manual_observed(&[], &mut observer);
+    }
+
     /// `overrides[i] == Some(input)` の車は、この sim tick は `input` をそのまま適用し
     /// **Driver フェーズを実行しない**（`Driver::update` を呼ばない = Driver の内部状態も
     /// 乱数系列も進まない）。`None`（または `overrides` が短い）は従来どおり
@@ -479,6 +500,16 @@ impl World {
     /// override で呼び出しを飛ばした tick 数は `overrides` の履歴が決める決定的な量
     /// なので、同一 seed 列・同一 override 列 → 完全再現は保たれる。
     pub fn step_sim_tick_with_overrides(&mut self, overrides: &[Option<ControlInput>]) {
+        self.step_sim_tick_overrides_observed(overrides, &mut |_, _, _, _| {});
+    }
+
+    fn step_sim_tick_overrides_observed<F>(
+        &mut self,
+        overrides: &[Option<ControlInput>],
+        observer: &mut F,
+    ) where
+        F: FnMut(u64, &Track, &[VehicleEntry], &[sim_vehicle::AeroWake]),
+    {
         // 入力バッファをいったん取り出す（Driver フェーズで &mut drivers と
         // &vehicles / &track を同時に借りるため、self からフィールドを分けて借りる）。
         let mut inputs = std::mem::take(&mut self.input_buf);
@@ -594,7 +625,7 @@ impl World {
 
         // 物理フェーズ: 同じ ControlInput を PHYSICS_TICKS_PER_SIM_TICK 物理 tick 保持する。
         for _ in 0..PHYSICS_TICKS_PER_SIM_TICK {
-            self.step(&inputs);
+            self.step_observed(&inputs, observer);
         }
 
         self.sim_tick += 1;
@@ -610,6 +641,13 @@ impl World {
     /// [`World::step_sim_tick_with_overrides`] への薄いラッパ（AI なし車に
     /// `Some(manual[i])`、AI 車に `None` を渡す）。挙動はビット一致。
     pub fn step_sim_tick_with(&mut self, manual: &[ControlInput]) {
+        self.step_sim_tick_manual_observed(manual, &mut |_, _, _, _| {});
+    }
+
+    fn step_sim_tick_manual_observed<F>(&mut self, manual: &[ControlInput], observer: &mut F)
+    where
+        F: FnMut(u64, &Track, &[VehicleEntry], &[sim_vehicle::AeroWake]),
+    {
         let mut overrides = std::mem::take(&mut self.override_scratch);
         overrides.clear();
         overrides.reserve(self.vehicles.len());
@@ -621,7 +659,7 @@ impl World {
             });
         }
 
-        self.step_sim_tick_with_overrides(&overrides);
+        self.step_sim_tick_overrides_observed(&overrides, observer);
 
         self.override_scratch = overrides;
     }
@@ -641,5 +679,62 @@ impl World {
             })
         });
         ids
+    }
+}
+
+#[cfg(test)]
+mod observer_tests {
+    use super::*;
+
+    #[test]
+    fn physical_observer_pairs_input_geometry_with_applied_wake() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json");
+        let mut world = World::new(sim_track::load_track(path).unwrap());
+        let params = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt_proto_a.spec.json"
+        ))
+        .unwrap();
+        world.spawn(params.clone(), 52.0, 0.0).unwrap();
+        world.spawn(params, 40.0, 0.0).unwrap();
+        for entry in &mut world.vehicles {
+            let state = entry.vehicle.state();
+            entry.vehicle = Vehicle::new_with_velocity(
+                entry.vehicle.params().clone(),
+                state.position,
+                state.yaw(),
+                state.forward() * 20.0,
+            )
+            .unwrap();
+        }
+        let mut previous_output = world.vehicles().iter().map(|e| e.coord).collect::<Vec<_>>();
+        for _ in 0..8 {
+            let expected_tick = world.tick();
+            let mut supplied = Vec::new();
+            world.step_observed(&[], &mut |tick, track, cars, wakes| {
+                assert_eq!(tick, expected_tick);
+                assert_eq!(
+                    cars.iter().map(|e| e.coord).collect::<Vec<_>>(),
+                    previous_output
+                );
+                let computed = crate::wake::compute_aero_wakes(track, cars);
+                for (actual, expected) in wakes.iter().zip(computed) {
+                    assert_eq!(actual.cd_mult.to_bits(), expected.cd_mult.to_bits());
+                    assert_eq!(
+                        actual.cl_front_mult.to_bits(),
+                        expected.cl_front_mult.to_bits()
+                    );
+                    assert_eq!(
+                        actual.cl_rear_mult.to_bits(),
+                        expected.cl_rear_mult.to_bits()
+                    );
+                }
+                supplied = wakes.to_vec();
+            });
+            assert_eq!(supplied, world.last_aero_wakes);
+            let next_output = world.vehicles().iter().map(|e| e.coord).collect::<Vec<_>>();
+            assert_ne!(previous_output, next_output, "fixture must move");
+            previous_output = next_output;
+        }
     }
 }

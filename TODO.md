@@ -3,7 +3,7 @@
 > **再開するときは先に [`HANDOFF.md`](HANDOFF.md) を読むこと。** 現在地・実装済み API・環境・手順が 1 本にまとまっている。
 
 
-Last updated: 2026-09-29
+Last updated: 2026-09-30
 Current Phase: **Phase 4 進行中**。TASK-4-7b/c 完了・commit済み（`0caabf1`/`2ae5622`/`29f50d7`）。
 回避既定有効化の裁定を実施・着地済み（`13d0898`/`fc18fed`/`e57ad06`）。
 F-4-7-17（起動時誤検出の速度キャップ）着地済み（`5749896`）。
@@ -12,7 +12,7 @@ M-C・M-Dは再検証で非再現・除外済み。M-B/F-4-7-15は再評価の�
 本ファイル「## M-B / F-4-7-15 再評価」参照）。clippy/fmtのツールチェーンドリフト
 は是正済み（`003b908`/`f6db49a`）。
 次: Phase 4 の traffic-avoidance 系列に新規設計が必要な項目は無し。持ち越しは
-S-02（TASK-4-6b 後）のみ。他に着手可能なタスクが無ければ TASK-05-1（UE5）等へ。
+S-02 は一定曲率円形条件で受け入れPASS（物理tickのgeometry/wake時刻整合まで検証済み）。旧Aoyama診断は保持。次の候補は TASK-05-1（UE5）等。最新の根拠と限定範囲はHANDOFF末尾・docs/phase-4-aero-wake-s02.mdを参照。
 （本行より下は過去の Phase 0〜3 の記録。現在地は上記と HANDOFF.md を参照）。
 
 ---

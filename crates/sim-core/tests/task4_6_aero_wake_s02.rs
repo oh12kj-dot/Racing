@@ -290,13 +290,30 @@ fn run_circle_scenario(seed: u64, wake_enabled: bool) -> RunResult {
     let mut cd_mult = Vec::new();
     let mut cl_rear_mult = Vec::new();
     let mut contact = false;
-    let mut start = None;
     let mut follower_laps = 0;
     let mut leader_laps = 0;
     let mut follower_time = 0;
     let mut leader_time = 0;
     for tick in 0..MAX_TICKS {
-        world.step_sim_tick();
+        world.step_sim_tick_observed(|_, track, entries, wakes| {
+            let follower = &entries[follower_id.0];
+            let leader = &entries[leader_id.0];
+            if (WINDOW_START_LAP..FOLLOWER_LAPS).contains(&follower.laps_completed) {
+                gap_s.push(track.signed_delta_s(follower.coord.s, leader.coord.s));
+                gap_t.push(leader.coord.t - follower.coord.t);
+                let w = wakes[follower_id.0];
+                cd_mult.push(w.cd_mult);
+                cl_rear_mult.push(w.cl_rear_mult);
+                if sat_depth(
+                    &ContactObb::from_entry(follower),
+                    &ContactObb::from_entry(leader),
+                )
+                .is_some()
+                {
+                    contact = true;
+                }
+            }
+        });
         let follower = &world.vehicles()[follower_id.0];
         let leader = &world.vehicles()[leader_id.0];
         for (id, entry) in [(follower_id, follower), (leader_id, leader)] {
@@ -338,34 +355,12 @@ fn run_circle_scenario(seed: u64, wake_enabled: bool) -> RunResult {
                 follower_time = tick;
             }
             follower_laps = follower.laps_completed;
-            if follower_laps == WINDOW_START_LAP {
-                start.get_or_insert(tick);
-            }
         }
         if leader.laps_completed != leader_laps {
             if leader_laps == 0 {
                 leader_time = tick;
             }
             leader_laps = leader.laps_completed;
-        }
-        if start.is_some() {
-            gap_s.push(
-                world
-                    .track()
-                    .signed_delta_s(follower.coord.s, leader.coord.s),
-            );
-            gap_t.push(leader.coord.t - follower.coord.t);
-            let w = world.aero_wake(follower_id).unwrap();
-            cd_mult.push(w.cd_mult);
-            cl_rear_mult.push(w.cl_rear_mult);
-            if sat_depth(
-                &ContactObb::from_entry(follower),
-                &ContactObb::from_entry(leader),
-            )
-            .is_some()
-            {
-                contact = true;
-            }
         }
         if follower_laps >= FOLLOWER_LAPS {
             break;
@@ -461,6 +456,70 @@ fn t_core_task4_6_s02_circle_static_feasibility() {
         max_speed <= 47.5,
         "circle speed {max_speed:.3} m/s exceeds close-band feasibility bound"
     );
+}
+
+#[test]
+fn t_core_task4_6_observer_preserves_normal_ai_steps() {
+    for enabled in [false, true] {
+        let setup = || {
+            let mut world = circle_world_with_line();
+            world.set_aero_wake_enabled(enabled);
+            for (i, s) in [52.0, 40.0].into_iter().enumerate() {
+                let t = world.racing_line().unwrap().trajectory().t_at(s);
+                world
+                    .spawn_with_driver(
+                        params(),
+                        s,
+                        t,
+                        close_following_driver(),
+                        sim_core::rng::driver_rng(&Rng::from_seed(402), VehicleId(i)),
+                    )
+                    .unwrap();
+            }
+            world
+        };
+        let mut ordinary = setup();
+        let mut observed = setup();
+        for _ in 0..120 {
+            let initial: Vec<_> = ordinary.vehicles().iter().map(|e| e.coord).collect();
+            let mut calls = 0;
+            let first_tick = observed.tick();
+            observed.step_sim_tick_observed(|tick, _, cars, wakes| {
+                assert_eq!(tick, first_tick + calls);
+                assert_eq!(cars.len(), wakes.len());
+                if calls == 0 {
+                    assert_eq!(cars.iter().map(|e| e.coord).collect::<Vec<_>>(), initial);
+                }
+                if !enabled {
+                    for w in wakes {
+                        assert_eq!(w.cd_mult.to_bits(), 1.0_f64.to_bits());
+                        assert_eq!(w.cl_front_mult.to_bits(), 1.0_f64.to_bits());
+                        assert_eq!(w.cl_rear_mult.to_bits(), 1.0_f64.to_bits());
+                    }
+                }
+                calls += 1;
+            });
+            assert_eq!(calls, 4);
+            ordinary.step_sim_tick();
+            assert_eq!(ordinary.tick(), observed.tick());
+            assert_eq!(ordinary.sim_tick(), observed.sim_tick());
+            for i in 0..2 {
+                assert_eq!(
+                    ordinary.vehicles()[i].vehicle.state(),
+                    observed.vehicles()[i].vehicle.state()
+                );
+                assert_eq!(ordinary.vehicles()[i].coord, observed.vehicles()[i].coord);
+                assert_eq!(
+                    ordinary.vehicles()[i].laps_completed,
+                    observed.vehicles()[i].laps_completed
+                );
+                assert_eq!(
+                    ordinary.aero_wake(VehicleId(i)),
+                    observed.aero_wake(VehicleId(i))
+                );
+            }
+        }
+    }
 }
 
 #[test]

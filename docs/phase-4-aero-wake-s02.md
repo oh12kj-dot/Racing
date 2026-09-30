@@ -1,6 +1,6 @@
 # S-02 — close-following wake scenario redesign
 
-Status: rejected candidate / redesign required (2026-09-30).  This document replaces neither
+Status: aligned circle acceptance passed (2026-09-30). This document replaces neither
 the fixed wake physics nor the TASK-4-6b braking contract.  It defines only the
 test harness needed to make S-02 a non-vacuous closed-loop observation.
 
@@ -114,23 +114,43 @@ it does not authorise a radius, seed, model, or threshold search.
 
 ## Constant-curvature result
 
+### Bounded observer contract
+
+The read-only design judgment permits `world.rs` to add
+`step_sim_tick_observed(FnMut(u64, &Track, &[VehicleEntry], &[AeroWake]))` and
+private shared stepping helpers. This is the sole exception to the previous
+production-API prohibition. No stored telemetry, copied snapshots or World
+fields are added. The observer runs after wake computation and before any
+vehicle advances, borrowing the same wake buffer passed to `step_with_wake`.
+Existing public step/manual/override methods use a no-op observer through the
+same helpers. Driver remains 60 Hz and inputs remain held for four physics
+ticks. Callback panic aborts stepping.
+
+The circle coverage runner now samples geometry and applied wake at each
+240 Hz boundary. Evaluation membership is determined from the callback's
+follower lap count, `1 <= laps_completed < 6`. The 20% close share, 99% wake
+coverage and 6 m gap floor are unchanged. Static, off/on and measurement
+repeatability tests pass with this aligned sampling. Observed and ordinary
+seeded AI runs match VehicleState, coordinates, laps, wakes and tick counters
+for 120 simulation ticks under both wake settings; callback count/order and
+initial geometry plus disabled neutrality are checked.
+
 Integration: workspace release tests passed on `85be1b4`. A normal test now
 compares every recorded gap, lateral-gap, cd/rear-cl sample bitwise across two
 runs for both wake settings, plus first-lap times and the contact flag. It
-passes; this establishes recorded-measurement repeatability, not complete
-vehicle-state equality. Full contract acceptance remains pending explicit
-finite/on-course/both-car completion checks and physical-tick alignment of
-the gap/wake coverage measurements.
+passes; this establishes recorded-measurement repeatability. Normal versus
+observed AI stepping also passes the VehicleState/coordinate comparison.
 
 Follow-up: the circle runner now asserts finite position, velocity, angular
 velocity, coordinates, engine rpm, downforce and forward speed, zero physics
 recovery, and centre-point containment within road widths on every simulation
 tick. Both cars must complete six laps. All four circle tests and targeted
 clippy pass. This is 60 Hz centre containment, not full-body 240 Hz containment.
-The remaining acceptance gap is physical-tick alignment; `World` currently
-exposes only the wake applied by its final physics step, without that step's
-input geometry. An observer/API design is required by this contract before
-that stronger coverage claim can be accepted.
+The observer exception above closes physical-tick alignment. Its focused
+test recomputes wake from callback geometry, checks multiplier bits and the
+retained applied buffer, and verifies moving geometry against the preceding
+physical output. The workspace release suite passes with the shared stepping
+implementation; the subsequently added focused unit test also passes.
 
 The static fixture gate passed: racing-line lateral position was -4.5252 to
 -4.5211 m (constant inner-line offset), and its maximum speed was 27.851 m/s.
