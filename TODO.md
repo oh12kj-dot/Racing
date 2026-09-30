@@ -26235,3 +26235,7 @@ corner/Partialでも回避無効なら4/4再現することが新たに判明（
 - `cargo test --release --workspace --no-fail-fast`、`cargo clippy --workspace --all-targets --release -- -D warnings`、
   `cargo fmt --all -- --check` は、既定 `true` への切替後にも通過。
 - `World::new()` の `aero_wake_enabled` は `true` に戻した。wake-off は既存の明示 setter を使う回帰・比較経路として保持する。
+
+## S-02 シナリオ再設計 — 候補不成立（2026-09-30）
+
+既存 S-02 の近接帯 `[5,25]m` は `balanced()` の速度依存目標車間（0.65 s）と整合せず、現 HEAD の wake-on は 1.3% だった。新たに、初期 12m・同一の決定的 clean close-following DriverModel（0.4 s 目標車間端点）という固定候補を作り、**wake-off を先に**測定したが close 帯は **1.7%**（要求20%）で `INVALID_BASELINE`。結果を見た seed・初期車間・能力値・閾値・wake 定数の調整はしていない。候補のテスト変更は撤回し、`docs/phase-4-aero-wake-s02.md` に失敗を記録した。次はこの新証拠に基づく限定再設計判断であり、パラメータ探索は禁止。

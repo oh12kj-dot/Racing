@@ -4897,3 +4897,7 @@ B2-1〜B2-4/B2-4c PASS。変更前に seed 7・回避有効で失敗した B2-4=
 回帰・比較構成として残す。
 
 **次**: S-02 のシナリオ見直しを、TASK-4-6b 完了後の設計タスクとして起票する。
+
+## S-02 シナリオ再設計 — 候補不成立（2026-09-30）
+
+既存 S-02 は close 帯 `[5,25]m` を十分に訪れず、現 HEAD (`0bcadb4`) の wake-on では 1.3%。固定候補（初期 12m、同一 clean close-following DriverModel、通常の World tick）を wake-off から検証したが 1.7%/20% で `INVALID_BASELINE`。閾値・seed・モデル・物理定数を結果に合わせて変更せず、候補のテスト変更は撤回済み。設計記録は `docs/phase-4-aero-wake-s02.md`。次はパラメータ探索ではない限定再設計判断。
