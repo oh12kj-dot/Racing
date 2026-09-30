@@ -455,6 +455,31 @@ fn t_diag_task4_6_s02_circle_wake_off_baseline() {
 }
 
 #[test]
+fn t_core_task4_6_s02_circle_measurements_are_bitwise_repeatable() {
+    for enabled in [false, true] {
+        let first = run_circle_scenario(402, enabled);
+        let second = run_circle_scenario(402, enabled);
+        for (a, b) in [
+            (&first.gap_s, &second.gap_s),
+            (&first.gap_t, &second.gap_t),
+            (&first.cd_mult, &second.cd_mult),
+            (&first.cl_rear_mult, &second.cl_rear_mult),
+        ] {
+            assert_eq!(a.len(), b.len());
+            for (index, (a, b)) in a.iter().zip(b).enumerate() {
+                assert_eq!(a.to_bits(), b.to_bits(), "wake={enabled}, sample={index}");
+            }
+        }
+        assert_eq!(first.clean_contact_episode, second.clean_contact_episode);
+        assert_eq!(
+            first.follower_lap_time_ticks,
+            second.follower_lap_time_ticks
+        );
+        assert_eq!(first.leader_lap_time_ticks, second.leader_lap_time_ticks);
+    }
+}
+
+#[test]
 #[ignore = "S-02 circle acceptance: run after the recorded wake-off baseline."]
 fn t_core_task4_6_s02_circle_wake_on_is_safe_and_observed() {
     let on = run_circle_scenario(402, true);
