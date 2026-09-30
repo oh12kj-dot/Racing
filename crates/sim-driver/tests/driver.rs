@@ -165,6 +165,7 @@ fn t_drv_02_countersteer_sign_and_throttle_cut() {
                 traffic_candidates: &[],
                 ego_half_length: 0.5 * params.dimensions.length,
                 ego_half_width: 0.5 * params.dimensions.width,
+                own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
             };
             input = d.update(&obs);
         }
@@ -214,6 +215,7 @@ fn t_drv_02_countersteer_sign_and_throttle_cut() {
             traffic_candidates: &[],
             ego_half_length: 0.5 * params.dimensions.length,
             ego_half_width: 0.5 * params.dimensions.width,
+            own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
         };
         let out = d.update(&obs);
         let kap = line.trajectory.curvature_at(s);
@@ -302,6 +304,7 @@ fn t_drv_task226_pure_pursuit_frame_fix() {
                 traffic_candidates: &[],
                 ego_half_length: 0.5 * params.dimensions.length,
                 ego_half_width: 0.5 * params.dimensions.width,
+                own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
             };
             out = d.update(&obs);
         }
@@ -398,6 +401,7 @@ fn t_drv_03_corridor_clamp_is_the_only_exit() {
                 0.7,
                 None,
                 0.0,
+                sim_vehicle::AeroWake::NEUTRAL,
             );
             let (r, l) = if intent.mode == DriverMode::Defending {
                 line.corridor.white_bounds(s)
@@ -461,6 +465,7 @@ fn t_drv_05_performance() {
             traffic_candidates: &[],
             ego_half_length,
             ego_half_width,
+            own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
         };
         let _ = d.update(&obs);
     }
@@ -480,6 +485,7 @@ fn t_drv_05_performance() {
             traffic_candidates: &[],
             ego_half_length,
             ego_half_width,
+            own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
         };
         sink += d.update(&obs).steer;
     }
@@ -574,6 +580,7 @@ fn t_drv_n5_1_target_gap_varies_with_driver_model() {
         ego_half_length: 0.5 * params.dimensions.length,
         ego_half_width: 0.5 * params.dimensions.width,
         preview_delay_s: 0.0,
+        own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
     };
     let state = DriverState {
         confidence: 0.6,
@@ -720,6 +727,7 @@ fn t_drv_n5_3_freeair_plan_is_bit_identical_with_or_without_rearward_car() {
             ego_half_length: 1.0,
             ego_half_width: 1.0,
             preview_delay_s: 0.0,
+            own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
         };
         let intent = decision.update(model, &state, &perceived, gap, &traffic, &ctx);
         assert_eq!(
@@ -739,6 +747,7 @@ fn t_drv_n5_3_freeair_plan_is_bit_identical_with_or_without_rearward_car() {
             0.7,
             gap,
             0.0,
+            sim_vehicle::AeroWake::NEUTRAL,
         )
     }
 

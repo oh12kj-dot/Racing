@@ -17,6 +17,7 @@ use crate::SIM_DT;
 use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile, Trajectory};
 use sim_math::{approach_exponential, clamp, lerp, saturate};
 use sim_track::Track;
+use sim_vehicle::AeroWake;
 
 /// Planner 1 tick の出力。
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -292,6 +293,7 @@ impl Planner {
         confidence: f64,
         gap: Option<PerceivedGap>,
         target_offset: f64,
+        own_aero_wake: AeroWake,
     ) -> Plan {
         let s = track.wrap_s(perceived.s);
         let t_ref = trajectory.t_at(s);
@@ -523,11 +525,12 @@ impl Planner {
         // `MIN_DWELL_TICKS`・`engagement` は変えない（Decision 側の判断はそのまま）。
         if let Some(g) = gap {
             let preview_delay_s = (model.reaction_time / SIM_DT).ceil() * SIM_DT;
-            let a_f = crate::decision::plan_brake_accel(
+            let a_f = crate::decision::plan_brake_accel_with_wake(
                 envelope,
                 v,
                 trajectory.curvature_at(s),
                 model.braking_skill,
+                own_aero_wake,
             )
             .max(A_BRAKE_FLOOR);
             let tau_f = preview_delay_s + 0.5 / crate::decision::PEDAL_RATE_MIN_PER_S;
@@ -739,6 +742,7 @@ mod f1_unit_tests {
             0.7,
             Some(gap),
             0.0,
+            AeroWake::NEUTRAL,
         );
         let _ = Rng::from_seed(0); // 本試験は RNG を使わない（F-1 は決定的）。
         assert!(

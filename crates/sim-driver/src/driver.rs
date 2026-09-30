@@ -16,6 +16,7 @@ use crate::SIM_DT;
 use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile, Trajectory};
 use sim_math::{wrap_angle, Rng, Vec3};
 use sim_track::{Track, TrackCoord};
+use sim_vehicle::AeroWake;
 use sim_vehicle::{ControlInput, VehicleParams, VehicleState, WheelIndex};
 use std::collections::VecDeque;
 
@@ -58,6 +59,9 @@ pub struct DriverObservation<'a> {
     pub ego_half_length: f64,
     /// 自車半幅 [m]（TASK-4-7b）。
     pub ego_half_width: f64,
+    /// 直前の物理 tick で自車へ実際に渡されたウェイク。TASK-4-6b では
+    /// 縦方向の制動能力だけがこれを読む。
+    pub own_aero_wake: AeroWake,
 }
 
 /// Driver AI 本体。
@@ -173,6 +177,7 @@ impl Driver {
             ego_half_length: obs.ego_half_length,
             ego_half_width: obs.ego_half_width,
             preview_delay_s: self.perception.preview_delay_ticks() as f64 * SIM_DT,
+            own_aero_wake: obs.own_aero_wake,
         };
         let intent = self.decision.update(
             &self.model,
@@ -200,6 +205,7 @@ impl Driver {
             self.state.confidence,
             gap,
             target_offset,
+            obs.own_aero_wake,
         );
         let input = self.controller.update(
             &plan,
@@ -209,6 +215,7 @@ impl Driver {
             obs.track,
             &self.state,
             &mut self.rng_precision,
+            obs.own_aero_wake,
         );
 
         // confidence / ミス更新（次 tick 以降に効く。真値で判定する）。

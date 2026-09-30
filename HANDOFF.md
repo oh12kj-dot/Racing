@@ -4882,3 +4882,18 @@ avoidance-ONでは0/24（無影響）。再オープン条件はTODO.md参照。
 
 **次**: Phase 4のtraffic-avoidance系列に新規設計が必要な項目は無し。他に着手可能な
 次タスクが無ければTASK-05-1（UE5）系列へ。
+
+## TASK-4-6b 完了 — Driver wake awareness（2026-09-30）
+
+自車に実適用された `AeroWake` を Driver の縦制動能力だけへ配線した。
+`Planner` の F-1、`Decision` の自車制動推定、`Controller` のブレーキ上限が同じ
+制動専用 envelope を使う。横方向 `mu_s`・操舵・トラクション・ウェイク物理の定数・
+S-02 は変更していない。低速（`<0.5 m/s`）の wake は中立にする。
+
+**受け入れ**: wake-on B2（seed 7/8/9 × 回避有効/無効）は全6構成で
+B2-1〜B2-4/B2-4c PASS。変更前に seed 7・回避有効で失敗した B2-4=2 は 0 件。
+既定 `true` への切替後も workspace release tests、clippy `-D warnings`、fmt は全緑。
+`World::new()` の `aero_wake_enabled` は製品既定 `true`、wake-off は明示 setter の
+回帰・比較構成として残す。
+
+**次**: S-02 のシナリオ見直しを、TASK-4-6b 完了後の設計タスクとして起票する。

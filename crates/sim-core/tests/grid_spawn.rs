@@ -457,7 +457,7 @@ fn spawn_grid_varied(
 #[test]
 #[ignore = "Phase 3 の long-run ゲート（約190〜225秒）。TASK-3-9 完了前・Phase 3 出荷前に必ず実行"]
 fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
-    run_b2_scenario(7, false);
+    run_b2_scenario(7, false, false);
 }
 
 /// Q2 裁定 7（(iii)の実施）: 回避有効の B2。
@@ -469,7 +469,7 @@ fn t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report() {
 #[test]
 #[ignore = "long-running gate (avoidance=on B2, ~190-225s). TASK-4-7c で F-4-7-12 是正済み・B2-4=0で緑。"]
 fn t_core_grid_b2_ten_laps_avoidance_enabled() {
-    run_b2_scenario(7, true);
+    run_b2_scenario(7, true, false);
 }
 
 /// D-1（TASK-4-7c Step 0′）で `run_b2_scenario` から抜き出す数値。ゲートの assert は
@@ -789,7 +789,7 @@ fn location_group_of(s: f64) -> &'static str {
     }
 }
 
-fn run_b2_scenario(seed: u64, avoidance: bool) -> B2D1Metrics {
+fn run_b2_scenario(seed: u64, avoidance: bool, wake_enabled: bool) -> B2D1Metrics {
     const LAPS: f64 = 10.0;
     const MAX_TICKS: u64 = 90_000;
     const SETTLE_TICKS: u64 = 1_200;
@@ -799,8 +799,9 @@ fn run_b2_scenario(seed: u64, avoidance: bool) -> B2D1Metrics {
     const Q0B_EPISODE_TICKS: u64 = 120;
 
     let mut world = world_with_line();
-    // Q2 裁定 7: 既定が無効になったので明示する。
+    // 回避とウェイクの両方を明示し、World の既定値に依存しない。
     world.set_traffic_avoidance_enabled(avoidance);
+    world.set_aero_wake_enabled(wake_enabled);
     let coords = build_real_grid(&world, N_CARS);
     let models = varied_models(0xB2, N_CARS);
     spawn_grid_varied(&mut world, &coords, seed, &models);
@@ -1677,7 +1678,7 @@ fn t_diag_4_7c_d1_harness() {
     for &seed in &SEEDS {
         for &avoidance in &[true, false] {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                run_b2_scenario(seed, avoidance)
+                run_b2_scenario(seed, avoidance, false)
             }));
             match result {
                 Ok(m) => {
@@ -1714,7 +1715,7 @@ fn t_diag_4_7c_h_prime_new_seeds() {
     for &seed in &SEEDS {
         for &avoidance in &[true, false] {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                run_b2_scenario(seed, avoidance)
+                run_b2_scenario(seed, avoidance, false)
             }));
             match result {
                 Ok(m) => {
@@ -1737,6 +1738,43 @@ fn t_diag_4_7c_h_prime_new_seeds() {
             }
         }
     }
+}
+
+/// TASK-4-6b Step 0: current-HEAD wake-on baseline.  This is intentionally
+/// diagnostic: the pre-awareness wake-on B2 result is evidence, not a gate.
+/// Keep B2's assertions intact and record each configuration via catch_unwind.
+#[test]
+#[ignore = "diagnostic: TASK-4-6b wake-on baseline (seeds 7/8/9 x avoidance on/off)"]
+fn t_diag_4_6b_wake_on_baseline() {
+    for &seed in &[7_u64, 8, 9] {
+        for &avoidance in &[true, false] {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                run_b2_scenario(seed, avoidance, true)
+            }));
+            match result {
+                Ok(m) => eprintln!(
+                    "WAKE-BASELINE seed={seed} avoidance={avoidance} status=ok b2_4={} \
+                     spin_episodes={} offtrack_onsets={} lap_median_s={:.3} lap_mean_s={:.3}",
+                    m.b2_4,
+                    m.spin_episodes,
+                    m.offtrack_onsets,
+                    m.lap_time_median_s,
+                    m.lap_time_mean_s,
+                ),
+                Err(_) => eprintln!(
+                    "WAKE-BASELINE seed={seed} avoidance={avoidance} status=panicked \
+                     (see preceding T-CORE-GRID-B2 output for metrics)"
+                ),
+            }
+        }
+    }
+}
+
+/// TASK-4-6b: wake awareness の最初の受け入れ再現（seed 7 / 製品回避有効）。
+#[test]
+#[ignore = "diagnostic: TASK-4-6b wake-aware seed-7 acceptance probe"]
+fn t_diag_4_6b_wake_aware_seed7_avoidance_on() {
+    run_b2_scenario(7, true, true);
 }
 
 /// TASK-3-8b Stage 2b — Architect（Opus 5）の深掘り診断。**読み取り専用**。

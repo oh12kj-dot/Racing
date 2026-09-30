@@ -17,7 +17,7 @@ use crate::SIM_DT;
 use sim_line::{PerformanceEnvelope, Trajectory};
 use sim_math::{approach_exponential, clamp, lerp, move_towards, saturate, smoothstep, Rng, Vec3};
 use sim_track::Track;
-use sim_vehicle::{ControlInput, VehicleParams, AIR_DENSITY};
+use sim_vehicle::{AeroWake, ControlInput, VehicleParams, AIR_DENSITY};
 
 /// 逆操舵が立ち上がる車体スリップ角の基準 [rad]。`cornering_skill` でスケールする。
 const BETA_LIMIT_RAD: f64 = 0.12;
@@ -85,7 +85,7 @@ const DEADBAND_MS: f64 = 0.3;
 /// 再利用しない**（TASK-2-15/2-17 で「恒久的に不要」と裁定したタイヤモデル誤差
 /// 補正とは別物——あちらは前後軸間の配分誤差、こちらは複合荷重下の意図的な
 /// 後退——であり、名前を再利用すると監査履歴が混線する）。
-const A_BRAKE_UTIL: f64 = 0.95;
+pub(crate) const A_BRAKE_UTIL: f64 = 0.95;
 /// トレイルブレーキングの最小残し割合。
 const TRAIL_MIN: f64 = 0.35;
 /// トレイルブレーキングが効き始めるトラジェクトリ曲率 [1/m]。
@@ -240,6 +240,7 @@ impl Controller {
         track: &Track,
         state: &DriverState,
         rng: &mut Rng,
+        own_aero_wake: AeroWake,
     ) -> ControlInput {
         // ================= 横方向 =================
         // 1) Pure Pursuit。aim 点を車両ローカルへ写して曲率を作る。
@@ -413,7 +414,12 @@ impl Controller {
         };
 
         // タイヤ限界ブレーキフィードフォワード（TASK-2-18・(M2) 是正）。
-        brake_raw = brake_raw.min(self.tyre_brake_pedal_cap(stabilise.speed, kappa_path, 1.0));
+        brake_raw = brake_raw.min(self.tyre_brake_pedal_cap(
+            stabilise.speed,
+            kappa_path,
+            1.0,
+            own_aero_wake,
+        ));
 
         // トレイルブレーキング（§6）。下手なドライバーは進入で残せない。
         brake_raw *= trail_brake_factor(kappa_path, self.braking_skill);
@@ -513,10 +519,17 @@ impl Controller {
     /// （Planner + SpeedProfile が唯一の権限。ここは「いま何割踏んでよいか」だけを決める）。
     /// バンクは [`SpeedProfile`] の担当なので中立値（0.0）で評価する。路面グリップは
     /// `mu_s`（TASK-4-4 F1 スロット・Phase 4 では常に 1.0）。
-    fn tyre_brake_pedal_cap(&self, speed: f64, kappa_traj: f64, mu_s: f64) -> f64 {
+    fn tyre_brake_pedal_cap(&self, speed: f64, kappa_traj: f64, mu_s: f64, wake: AeroWake) -> f64 {
         let v = speed.max(0.0);
         let a_lat = v * v * kappa_traj.abs();
-        let a_tyre = self.envelope.tyre_brake_decel(v, 0.0, mu_s, a_lat);
+        let a_tyre = if wake == AeroWake::NEUTRAL {
+            self.envelope.tyre_brake_decel(v, 0.0, mu_s, a_lat)
+        } else {
+            let adjusted = crate::braking::adjusted_envelope(&self.envelope, wake);
+            self.envelope
+                .tyre_brake_decel(v, 0.0, mu_s, a_lat)
+                .min(adjusted.tyre_brake_decel(v, 0.0, mu_s, a_lat))
+        };
         let a_full = self.envelope.max_brake_decel;
         if a_tyre < a_full && a_full > 1.0e-6 {
             saturate(A_BRAKE_UTIL * a_tyre / a_full)

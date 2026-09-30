@@ -188,13 +188,9 @@ pub struct World {
     /// シナリオ/テスト用の意図入力であり、AI 出力の直接操作ではない（原則 1 適合）。
     /// TASK-4-7 で Decision 由来の値へ付け替える可能性がある。
     lateral_offset_target: Vec<f64>,
-    /// ウェイク（TASK-4-6）を計算するか。**既定 `false`**（TASK-4-6 G3 Architect
-    /// 第 2 回裁定・2026-09-24: Driver がウェイクを知覚しないまま制動計画を立てるため
-    /// （`docs/phase-4-aero-wake.md` §3 の設計判断）、後続車が実際のダウンフォース
-    /// 低下より強く制動してスピン→接触する事象が発生し G3（B2-4）が不成立だった。
-    /// TASK-4-6b（Driver のウェイク知覚）が G3 を満たすまで本番既定は無効のまま。
-    /// `set_aero_wake_enabled(true)` で明示的に有効化できる（`wake.rs`/`AeroWake` は
-    /// そのまま残る）。
+    /// ウェイク（TASK-4-6）を計算するか。**既定 `true`**（TASK-4-6b・2026-09-30:
+    /// Driver は自車へ実適用された wake を縦方向の制動能力へ反映する）。`false` は
+    /// 回帰試験・比較用のスイッチで、`wake.rs`/`AeroWake` はそのまま保持する。
     aero_wake_enabled: bool,
     /// 直近 tick で各車へ実際に渡した `AeroWake`。`vehicles` と並行。読み出し専用。
     last_aero_wakes: Vec<sim_vehicle::AeroWake>,
@@ -229,7 +225,7 @@ impl World {
             override_scratch: Vec::new(),
             neighbour_scratch: Vec::new(),
             lateral_offset_target: Vec::new(),
-            aero_wake_enabled: false,
+            aero_wake_enabled: true,
             last_aero_wakes: Vec::new(),
             traffic_avoidance_enabled: true,
             traffic_scratch: Vec::new(),
@@ -291,9 +287,8 @@ impl World {
         }
     }
 
-    /// 空力ウェイク（TASK-4-6）を計算するか。**既定 `false`**（TASK-4-6b の G3
-    /// 成立まで・struct 定義の doc 参照）。`true` で明示的に有効化する
-    /// （ウェイクのテスト・TASK-4-6b の受け入れ検証用）。
+    /// 空力ウェイク（TASK-4-6）を計算するか。**既定 `true`**。`false` は
+    /// 回帰試験・比較用に明示する（struct 定義の doc 参照）。
     pub fn set_aero_wake_enabled(&mut self, enabled: bool) {
         self.aero_wake_enabled = enabled;
     }
@@ -534,6 +529,8 @@ impl World {
                 drivers,
                 racing_line,
                 lateral_offset_target,
+                aero_wake_enabled,
+                last_aero_wakes,
                 ..
             } = &mut *self;
             let track: &Track = track;
@@ -577,6 +574,14 @@ impl World {
                                 traffic_candidates: &traffic_scratch,
                                 ego_half_length: dims.length * 0.5,
                                 ego_half_width: dims.width * 0.5,
+                                own_aero_wake: if *aero_wake_enabled {
+                                    last_aero_wakes
+                                        .get(i)
+                                        .copied()
+                                        .unwrap_or(sim_vehicle::AeroWake::NEUTRAL)
+                                } else {
+                                    sim_vehicle::AeroWake::NEUTRAL
+                                },
                             };
                             driver.update(&obs)
                         }

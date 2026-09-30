@@ -32,6 +32,8 @@ const DOWNFORCE_LOSS_REAR_MAX: f64 = 0.20;
 /// 構造的に保証する安全ガード）。同 §1.5。
 const WAKE_MULT_MIN: f64 = 0.4;
 const WAKE_MULT_MAX: f64 = 1.0;
+/// 空力荷重が実質的に消える低速では wake を中立に保つ（TASK-4-6b）。
+const V_WAKE_MIN_MPS: f64 = 0.5;
 
 /// 1 ペア（フォロワー・車 `i`）ぶんの `(wake_factor, wake_factor_dirty)`。
 /// 単体テストしやすいよう核計算を分離する（契約 5）。
@@ -39,7 +41,7 @@ fn pair_wake_factor(gap_s: f64, gap_t: f64, v_follow: f64, v_lead: f64) -> (f64,
     if !(gap_s.is_finite() && gap_t.is_finite() && gap_s > 0.0 && gap_s < WAKE_FAR_M) {
         return (0.0, 0.0);
     }
-    let r_v = if v_follow > 0.0 {
+    let r_v = if v_follow.is_finite() && v_lead.is_finite() && v_follow >= V_WAKE_MIN_MPS {
         (v_lead / v_follow).clamp(0.0, 1.0)
     } else {
         0.0

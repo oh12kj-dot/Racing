@@ -14,6 +14,7 @@ use crate::SIM_DT;
 use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile, Trajectory};
 use sim_math::{approach_exponential, clamp, lerp, saturate, wrap_angle, Rng};
 use sim_track::Track;
+use sim_vehicle::AeroWake;
 
 /// `ARCHITECTURE.md` §6 のドライバーモード。**enum は全体を定義する**
 /// （後から形式を変えないため）。Phase 2 が生成するのは [`DriverMode::FreeAir`] のみ。
@@ -158,6 +159,8 @@ pub struct HazardContext<'a> {
     pub ego_half_width: f64,
     /// 予見遅延 [s]。
     pub preview_delay_s: f64,
+    /// 自車に実適用されたウェイク（TASK-4-6b）。制動能力だけに用いる。
+    pub own_aero_wake: AeroWake,
 }
 
 /// ラッチ中の回避対象（TASK-4-7b A-4）。
@@ -191,13 +194,25 @@ struct CandidateGeom {
 /// 摩擦楕円の残り（[`deliverable_brake_decel`]）に、スキル由来のマージンと
 /// [`BRAKE_PLAN_SAFETY`] を掛けたもの。`candidate_geom` と `planner.rs` の F-1 が
 /// 同じ式を共有する（ビット不変のリファクタ・式そのものは変えていない）。
+#[cfg(test)]
 pub(crate) fn plan_brake_accel(
     envelope: &PerformanceEnvelope,
     v: f64,
     curvature: f64,
     braking_skill: f64,
 ) -> f64 {
-    deliverable_brake_decel(envelope, v, curvature, braking_skill, 1.0)
+    plan_brake_accel_with_wake(envelope, v, curvature, braking_skill, AeroWake::NEUTRAL)
+}
+
+/// TASK-4-6b: 自車に実適用されたウェイクを制動能力だけへ反映する版。
+pub(crate) fn plan_brake_accel_with_wake(
+    envelope: &PerformanceEnvelope,
+    v: f64,
+    curvature: f64,
+    braking_skill: f64,
+    wake: AeroWake,
+) -> f64 {
+    crate::braking::deliverable_brake_decel(envelope, v, curvature, braking_skill, 1.0, wake)
         * lerp(0.80, 1.00, braking_skill)
         * BRAKE_PLAN_SAFETY
 }
@@ -258,11 +273,12 @@ fn candidate_geom(
     let in_limits = t_r <= c.t && c.t <= t_l;
     let normal = in_limits && c.s_dot >= Q3_NORMAL_RATIO * v_p;
     let margin = hl_sum + STOP_BUFFER_M;
-    let a_plan = plan_brake_accel(
+    let a_plan = plan_brake_accel_with_wake(
         ctx.envelope,
         v_self,
         ctx.trajectory.curvature_at(perceived_s),
         braking_skill,
+        ctx.own_aero_wake,
     );
     let d_delay = v_self * ctx.preview_delay_s + 0.5 * v_self / PEDAL_RATE_MIN_PER_S;
     // 前車が出しうる制動減速度の上限（Q3 裁定で追加）。全車同一車種なので自車の

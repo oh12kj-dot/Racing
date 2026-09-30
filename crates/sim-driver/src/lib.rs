@@ -56,3 +56,4 @@ fn sim_dt_matches_physics_dt() {
     let composed = sim_vehicle::PHYSICS_DT * PHYSICS_TICKS_PER_SIM_TICK as f64;
     assert!((composed - SIM_DT).abs() < 1e-15, "{composed} != {SIM_DT}");
 }
+mod braking;

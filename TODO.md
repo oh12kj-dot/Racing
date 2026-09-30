@@ -26212,3 +26212,26 @@ corner/Partialでも回避無効なら4/4再現することが新たに判明（
 差分なし・`cargo test --release --workspace` 全緑・`race_start.rs`/B2 両ゲートとも
 既存の基準値と完全一致を確認。他に着手可能な次タスクが無ければ、TASK-05-1（UE5）
 等の他系列へ移ってよい。
+
+---
+
+## TASK-4-6b — Driver のウェイク知覚（設計ゲート通過・2026-09-30）
+
+`docs/phase-4-wake-awareness.md` を本タスクの拘束的な設計契約とする。自車に実適用された
+`AeroWake` を Driver の**縦方向制動能力だけ**へ配線する。横方向 `mu_s`・操舵・
+トラクション・ウェイク物理の 8 定数・S-02 は範囲外である。
+
+### 次アクション
+
+1. 現 HEAD の wake-on B2 seed 7/8/9 を、回避有効/無効の両方で測定し基準値にする。
+2. 契約の許可範囲だけを一因ずつ実装し、単体テストで中立値不変性と制動経路の一貫性を確認する。
+3. B2-1〜B2-4/B2-4c、Following、T-RACE-10、性能、workspace、clippy、fmt を実行する。
+4. すべて緑のときのみウェイク既定を `true` に戻す。赤なら既定 `false` のまま、閾値・物理定数・分類を変えずに停止する。
+
+### 実施結果（2026-09-30）
+
+- wake-on B2（seed 7/8/9 × 回避有効/無効）は全 6 構成で B2-1〜B2-4/B2-4c を通過。
+  変更前に seed 7・回避有効であった B2-4=2 は 0 になった。
+- `cargo test --release --workspace --no-fail-fast`、`cargo clippy --workspace --all-targets --release -- -D warnings`、
+  `cargo fmt --all -- --check` は、既定 `true` への切替後にも通過。
+- `World::new()` の `aero_wake_enabled` は `true` に戻した。wake-off は既存の明示 setter を使う回帰・比較経路として保持する。
