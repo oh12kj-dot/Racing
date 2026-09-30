@@ -4900,6 +4900,8 @@ B2-1〜B2-4/B2-4c PASS。変更前に seed 7・回避有効で失敗した B2-4=
 
 ## S-02 現在地（2026-09-30）
 
+追加検証: 円形runnerに毎sim tickの有限状態・physics recovery=0・車体中心の道路幅内判定、両車6周完走を追加。円形4テストと対象clippyはPASS。残作業は物理tick先頭geometryと適用wakeの時刻整合を観測する限定設計。道路内判定は60Hz・車体中心であり、車体全体/240Hzの保証ではない。
+
 一定曲率の半径60mフィクスチャを `85be1b4` で追加。静的成立性、wake-off baseline、wake-on の既存安全・被覆述語は通過し、workspace release suite も通過した。wake-on/off の gap・横車間・記録済み cd/rear-cl 全サンプルと初周時間・接触フラグを再実行間でビット比較する通常テストを追加して PASS。これは記録した観測量の再現性であり、全 VehicleState のビット比較ではない。
 
 旧 Aoyama の診断は近接帯1.3%で未成立のまま保持。円形の被覆検査も sim tick 終了時 gap と最後の物理tickの wake を組にしており、物理tick単位の時刻一致は未検証。S-02全契約の完了判定には、この計測境界と finite/on-course・両車完走の明示チェックを補う必要がある。設計記録: `docs/phase-4-aero-wake-s02.md`。

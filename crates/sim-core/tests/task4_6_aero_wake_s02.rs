@@ -299,6 +299,40 @@ fn run_circle_scenario(seed: u64, wake_enabled: bool) -> RunResult {
         world.step_sim_tick();
         let follower = &world.vehicles()[follower_id.0];
         let leader = &world.vehicles()[leader_id.0];
+        for (id, entry) in [(follower_id, follower), (leader_id, leader)] {
+            let state = entry.vehicle.state();
+            let frame = world.track().frame_at(entry.coord.s);
+            assert!(
+                [
+                    entry.coord.s,
+                    entry.coord.t,
+                    state.position.x,
+                    state.position.y,
+                    state.position.z,
+                    state.velocity.x,
+                    state.velocity.y,
+                    state.velocity.z,
+                    state.angular_velocity.x,
+                    state.angular_velocity.y,
+                    state.angular_velocity.z,
+                    state.engine_rpm,
+                    state.aero_downforce,
+                    state.forward_speed()
+                ]
+                .iter()
+                .all(|x| x.is_finite()),
+                "non-finite state: car={id:?}, tick={tick}"
+            );
+            assert_eq!(
+                state.recovered_steps, 0,
+                "recovered physics: car={id:?}, tick={tick}"
+            );
+            assert!(
+                entry.coord.t >= -frame.width_right && entry.coord.t <= frame.width_left,
+                "off course: car={id:?}, tick={tick}, t={}",
+                entry.coord.t
+            );
+        }
         if follower.laps_completed != follower_laps {
             if follower_laps == 0 {
                 follower_time = tick;
@@ -342,6 +376,10 @@ fn run_circle_scenario(seed: u64, wake_enabled: bool) -> RunResult {
         "circle follower did not complete {FOLLOWER_LAPS} laps"
     );
     assert!(!gap_s.is_empty(), "circle collected no evaluation ticks");
+    assert!(
+        leader_laps >= FOLLOWER_LAPS,
+        "circle leader did not complete {FOLLOWER_LAPS} laps (got {leader_laps})"
+    );
     RunResult {
         gap_s,
         gap_t,

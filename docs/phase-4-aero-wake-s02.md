@@ -122,6 +122,16 @@ vehicle-state equality. Full contract acceptance remains pending explicit
 finite/on-course/both-car completion checks and physical-tick alignment of
 the gap/wake coverage measurements.
 
+Follow-up: the circle runner now asserts finite position, velocity, angular
+velocity, coordinates, engine rpm, downforce and forward speed, zero physics
+recovery, and centre-point containment within road widths on every simulation
+tick. Both cars must complete six laps. All four circle tests and targeted
+clippy pass. This is 60 Hz centre containment, not full-body 240 Hz containment.
+The remaining acceptance gap is physical-tick alignment; `World` currently
+exposes only the wake applied by its final physics step, without that step's
+input geometry. An observer/API design is required by this contract before
+that stronger coverage claim can be accepted.
+
 The static fixture gate passed: racing-line lateral position was -4.5252 to
 -4.5211 m (constant inner-line offset), and its maximum speed was 27.851 m/s.
 The wake-off feasibility gate and the same wake-on acceptance run both passed.
