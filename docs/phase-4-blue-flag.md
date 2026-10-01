@@ -3,6 +3,8 @@
 Status: Stage A authority contract frozen and implemented (2026-10-01);
 Stage B1 signal transport is frozen and implemented; B2 yielding and
 Stage C acceptance remain unfrozen.
+The B2 feasibility observation requires a design change before behavior freeze;
+see [evidence and next gate](phase-4-blue-flag-feasibility.md).
 
 ## Objective and stages
 

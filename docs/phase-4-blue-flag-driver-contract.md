@@ -1,7 +1,7 @@
 # TASK-4-8 Stage B contract (2026-10-01)
 
 B1 below is frozen and implemented: discrete signal transport and read-only
-telemetry only. B2 maneuver behavior is a candidate, NOT FROZEN, NOT IMPLEMENTED.
+telemetry only. B2 is DESIGN CHANGE REQUIRED, NOT FROZEN, NOT IMPLEMENTED.
 Stage C 24-car/60-minute acceptance remains unexecuted. B1 cannot satisfy yielding
 or TASK-4-8 acceptance. Requested design model: gpt-6.1-sol, medium; actual runtime
 model/effort metadata was unavailable, so no independently verified identity claim.
@@ -129,6 +129,14 @@ with warnings denied and the focused 12 Driver unit/4 transport integration
 tests pass; fmt/diff checks pass. Ignored diagnostics/long gates were not run.
 
 ## B2: maneuver candidate and bounded evidence gate
+
+The first bounded observation is complete. See [measured evidence](phase-4-blue-flag-feasibility.md)
+and [engineering judgment](phase-4-blue-flag-feasibility-judgment.md).
+The current candidate cannot freeze. Immediate transfer of decision ownership
+to Avoidance must be distinguished from instantaneous zero lateral motion:
+nonzero current gradient cannot vanish while preserving C1/C2. A reserved
+forward-settling continuation is the next bounded design question. The wording
+below describes unresolved candidate requirements, not permission to implement.
 
 The present APIs cannot enforce complete priority. `planner.rs` ignores target
 changes while OffsetPath is incomplete, preserving C2 continuity. Selecting a

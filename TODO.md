@@ -12,12 +12,13 @@ M-C・M-Dは再検証で非再現・除外済み。M-B/F-4-7-15は再評価の�
 本ファイル「## M-B / F-4-7-15 再評価」参照）。clippy/fmtのツールチェーンドリフト
 は是正済み（`003b908`/`f6db49a`）。
 S-02 は一定曲率円形条件で受け入れPASS（物理tickのgeometry/wake時刻整合まで検証済み）。旧Aoyama診断は保持。
-次: **TASK-4-8 B2（Driver退避）の幾何/中断成立性観測と契約固定**。AとB1旗信号伝達は実装済み。TASK-4-9 の統合受け入れはその後。
+次: **TASK-4-8 B2の前向きC2引継ぎ候補の限定観測**。初回census完了、DESIGN CHANGE REQUIRED / NOT FROZEN。AとB1は実装済み。TASK-4-9 の統合受け入れはその後。
 TASK-05-1 は2026-09-24の後続記録で暫定受け入れ済み。M2/M5 の描画判定は Phase 8 持ち越しであり、旧スパイクを再開する根拠にはしない。
 再開手順・検証範囲はHANDOFF.md、Aの固定契約とB/Cの未凍結範囲はdocs/phase-4-blue-flag.mdを参照。
 Aはsim-race release 56 tests PASS。初期outlap/SFの誤発行を実RaceTimingで再現・修正。両車timing_startedまで発行保留。
 B1は遅延/失効/telemetryのみ。pre-editノイズありtraceは旗なし/旗あり双方でbitwise一致。B2退避は未凍結・未実装。
-次の限定censusとC2中断設計はdocs/phase-4-blue-flag-driver-contract.md参照。Cの24台60分受け入れは未実行。TASK-4-8全体を完了扱いしない。
+初回観測/判断/次の限定問いはdocs/phase-4-blue-flag-feasibility.mdとphase-4-blue-flag-feasibility-judgment.mdを参照。瞬時横移動停止と即時ownership移譲を区別する。
+Cの24台60分受け入れは未実行。TASK-4-8全体を完了扱いしない。
 （本行より下は過去の裁定・作業記録。現在地は上記とHANDOFF.mdを参照）。
 
 ---

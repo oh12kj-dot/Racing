@@ -1,0 +1,81 @@
+{
+  "base_head": "7a57e1012e52409b31ce5cdc460e0615fd497ae3",
+  "date": "2026-10-01",
+  "command": "cargo test --release -p sim-driver blue_flag_b2_feasibility_census -- --ignored --nocapture",
+  "toolchain": "rustc 1.95.0 (59807616e 2026-04-14)",
+  "interpretation": "READ_ONLY_OBSERVATION / NOT_B2_ACCEPTANCE",
+  "starts": 2897,
+  "configurations": 18,
+  "raw_rows": 52146,
+  "replay_sha256_match": true,
+  "files": [
+    {
+      "path": "assets/tracks/aoyama_ring.track.json",
+      "sha256": "a88a8f301e81415e7961421c0fa34275ea74c581757b0db96d7e573f3905990e"
+    },
+    {
+      "path": "assets/vehicles/gt_proto_a.spec.json",
+      "sha256": "78faed0aba2d9b48800b69842eaa712060bd9d4bddfe17d4ccff1f56acc06a06"
+    },
+    {
+      "path": "crates/sim-driver/src/blue_flag_feasibility.rs",
+      "sha256": "ddddbe020a19cf5f2657266f94097252d57bf234824ebfd8b4130a41950c0ceb"
+    },
+    {
+      "path": "crates/sim-driver/src/lib.rs",
+      "sha256": "db2759e1f1d11cfcc83e6cc6d9eb078e6261a052e68169514158508831450541"
+    },
+    {
+      "path": "crates/sim-driver/src/planner.rs",
+      "sha256": "a731727efd55864214c96a0c1dd0ecec95e438d0e7e288b00995cbd1a0e71b58"
+    },
+    {
+      "path": "crates/sim-driver/src/controller.rs",
+      "sha256": "6a912a40392b7b9b01bc573342b78027f9cfff7c98243c3044bbcb364c4298f0"
+    },
+    {
+      "path": "crates/sim-core/src/racing_line.rs",
+      "sha256": "42f7b374c9f5fd37d645b8285b465696cfe7bbb6995a7beb9b213d442ff512a6"
+    },
+    {
+      "path": "crates/sim-line/src/corridor.rs",
+      "sha256": "c7424130697fc8feefabd7c3cb94424530cab9682c21beb359dad4d289b30bd3"
+    },
+    {
+      "path": "crates/sim-line/src/trajectory.rs",
+      "sha256": "fb6e8ea3fdae5b12f82c9762791ca70cf8070675901e02ca7e6716aabf51a383"
+    },
+    {
+      "path": "crates/sim-line/src/speed.rs",
+      "sha256": "5f821c20e00ad070beccd02db28971e0f520156826e92fb08142596bec644471"
+    },
+    {
+      "path": "crates/sim-track/src/track.rs",
+      "sha256": "a470e5bb51a71d5b8b680436c3274cadb5098f9d4c6cfcba86be06a8cdea9468"
+    },
+    {
+      "path": "crates/sim-math/src/spline.rs",
+      "sha256": "5f960ecff4d726d50c8074e059e139ffa9e2299bf787131de23a536c2594957d"
+    },
+    {
+      "path": "rust-toolchain.toml",
+      "sha256": "a6a0bbd29ffaa8182dc22d1d9149709f1091e47df40ed96eb8a78a711c66a4ce"
+    },
+    {
+      "path": "Cargo.lock",
+      "sha256": "2845e0595d3bd84a387fe25c1f29ff145d3eb5296a7d8bba2817f55be8b1fae1"
+    },
+    {
+      "path": "target/blue-flag-b2-feasibility/raw.csv",
+      "sha256": "6bb2c32003b8a2491c8ed373cd071a4b6d7de1256893f0031e6e780788c614e5"
+    },
+    {
+      "path": "docs/evidence/blue-flag-b2-feasibility/summary.txt",
+      "sha256": "8c9a96ba64da6a5b0f3daa1e5dc2c1922b3b22a84759af6b4faa33aad1d60bd9"
+    },
+    {
+      "path": "docs/evidence/blue-flag-b2-feasibility/handover.csv",
+      "sha256": "fe71e48fbd4b7a72e1419c604842468cd35d36d22007448751deef0c89edf4bd"
+    }
+  ]
+}

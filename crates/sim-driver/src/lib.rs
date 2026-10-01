@@ -23,6 +23,8 @@
 #![warn(missing_docs)]
 
 mod blue_flag;
+#[cfg(all(test, feature = "serde"))]
+mod blue_flag_feasibility;
 mod controller;
 mod decision;
 mod driver;
