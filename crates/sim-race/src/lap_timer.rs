@@ -153,6 +153,13 @@ impl LapTimer {
         self.laps_completed
     }
 
+    /// Whether the existing timing epoch has started: initialization/resync
+    /// on S/F, or completion of the initial outlap. This is read-only and
+    /// does not imply a confirmed complete lap or a valid lap time.
+    pub fn has_started(&self) -> bool {
+        self.started
+    }
+
     /// 直近に確定したラップタイム。
     pub fn last_lap(&self) -> Option<&LapTime> {
         self.last_lap.as_ref()

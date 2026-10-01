@@ -12,10 +12,11 @@ M-C・M-Dは再検証で非再現・除外済み。M-B/F-4-7-15は再評価の�
 本ファイル「## M-B / F-4-7-15 再評価」参照）。clippy/fmtのツールチェーンドリフト
 は是正済み（`003b908`/`f6db49a`）。
 S-02 は一定曲率円形条件で受け入れPASS（物理tickのgeometry/wake時刻整合まで検証済み）。旧Aoyama診断は保持。
-次: **TASK-4-8（Blue Flag / 周回遅れ処理）の設計**。TASK-4-9 の統合受け入れはその後。
+次: **TASK-4-8 B（Driver退避）の契約固定**。Aの旗判定は実装済み。TASK-4-9 の統合受け入れはその後。
 TASK-05-1 は2026-09-24の後続記録で暫定受け入れ済み。M2/M5 の描画判定は Phase 8 持ち越しであり、旧スパイクを再開する根拠にはしない。
-再開手順・検証範囲はHANDOFF.md、次の設計案はdocs/phase-4-blue-flag.mdを参照。
-最初にAの保持/解除/再発行・座標/進捗異常の境界を固定し、sim-raceの旗判定のみ実装する。Bの退避方針は未凍結。
+再開手順・検証範囲はHANDOFF.md、Aの固定契約とB/Cの未凍結範囲はdocs/phase-4-blue-flag.mdを参照。
+Aはsim-race release 56 tests PASS。初期outlap/SFの誤発行を実RaceTimingで再現・修正。両車timing_startedまで発行保留。
+Bの退避方針は未凍結・未実装。Cの24台60分Blue Flag受け入れは未実行。TASK-4-8全体を完了扱いしない。
 （本行より下は過去の裁定・作業記録。現在地は上記とHANDOFF.mdを参照）。
 
 ---
