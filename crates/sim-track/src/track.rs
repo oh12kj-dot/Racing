@@ -248,6 +248,19 @@ impl Track {
         self.length
     }
 
+    /// Read-only cached frame/section partitions for opt-in geometry diagnostics.
+    #[cfg(feature = "observation")]
+    #[doc(hidden)]
+    pub fn geometry_knots_for_observation(&self) -> Vec<f64> {
+        let mut knots = self.frame_s.clone();
+        knots.extend(self.control_s.iter().copied());
+        knots.push(0.0);
+        knots.push(self.length);
+        knots.sort_by(f64::total_cmp);
+        knots.dedup();
+        knots
+    }
+
     /// 閉曲線か。
     #[inline]
     pub fn is_closed(&self) -> bool {

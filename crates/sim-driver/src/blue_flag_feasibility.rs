@@ -6,7 +6,7 @@ use sim_vehicle::VehicleParams;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-fn points(track: &Track, trajectory: &Trajectory) -> Vec<f64> {
+pub(super) fn points(track: &Track, trajectory: &Trajectory) -> Vec<f64> {
     let length = track.length();
     let count = Trajectory::station_count_for_test(track, 2.0);
     assert_eq!(trajectory.length(), length);
@@ -19,7 +19,7 @@ fn points(track: &Track, trajectory: &Trajectory) -> Vec<f64> {
     points
 }
 
-fn offsets(start: f64, span: f64, stations: &[f64], length: f64) -> Vec<f64> {
+pub(super) fn offsets(start: f64, span: f64, stations: &[f64], length: f64) -> Vec<f64> {
     let mut offsets = vec![0.0, span];
     offsets.extend((0..(span / 5.0).ceil() as usize).map(|i| i as f64 * 5.0));
     for &s in stations {
@@ -61,7 +61,7 @@ fn hold_coefficients(y: f64, d: f64, dd: f64, span: f64) -> [f64; 6] {
     let c = 0.5 * dd * span * span;
     [y, b, c, -6.0 * b - 3.0 * c, 8.0 * b + 3.0 * c, -3.0 * b - c]
 }
-fn eval(a: &[f64; 6], u: f64, order: usize) -> f64 {
+pub(super) fn eval(a: &[f64; 6], u: f64, order: usize) -> f64 {
     let mut out = 0.0;
     for (i, &coefficient) in a.iter().enumerate().skip(order) {
         let factor = (0..order).fold(1.0, |f, j| f * (i - j) as f64);

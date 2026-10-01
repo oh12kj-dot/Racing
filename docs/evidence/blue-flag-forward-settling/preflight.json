@@ -1,0 +1,117 @@
+{
+  "base_head": "ced4d8ee5114177f51d8702c665352a7fc85a83b",
+  "candidate_count": 2503008,
+  "profiles": 7392,
+  "phases": [
+    0.25,
+    0.5,
+    0.75
+  ],
+  "spans": [
+    0.25,
+    0.5,
+    1,
+    2
+  ],
+  "endpoints": [
+    0.125,
+    0.25,
+    0.5,
+    1
+  ],
+  "scalar_intervals": "UNSUPPORTED_REJECTED",
+  "body_intervals": "UNSUPPORTED_REJECTED",
+  "rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
+  "reused_exact_certificates": "Binary64 profile input and exact helper SHA256 unchanged; copied complete corrected certificates",
+  "files": [
+    {
+      "path": "docs/phase-4-blue-flag-forward-settling.md",
+      "sha256": "b017c4354fdc470ed4973fbb393359a668080a1a92fd159e0c2257999a6a46f2"
+    },
+    {
+      "path": "crates/sim-driver/src/blue_flag_settling.rs",
+      "sha256": "68c1d2d8f601c2b18785416023efbb0cae8395ac152c8230ef7a8c35072b001d"
+    },
+    {
+      "path": "crates/sim-driver/src/blue_flag_feasibility.rs",
+      "sha256": "bdd5fbd0448b0e9d49850972be6d90ac61fad4c088728dedb4cc2a09654bebfc"
+    },
+    {
+      "path": "crates/sim-driver/src/lib.rs",
+      "sha256": "a2cb5ba34aba0bafb5b0d59b12b492f016cc04986a0038f469f850e543971c41"
+    },
+    {
+      "path": "crates/sim-driver/Cargo.toml",
+      "sha256": "74155cdb3016d12c0a67e8aa08f2ce9b1a584584ee4e6a6add79211431913df5"
+    },
+    {
+      "path": "crates/sim-track/src/track.rs",
+      "sha256": "2b090751e094fa55bd9357c4b548381610463de5465b8c955f508fdd003de996"
+    },
+    {
+      "path": "crates/sim-track/Cargo.toml",
+      "sha256": "1fa4bf19cb5be028445ef2784810ab403431e91031275d114c8332eadb385a9f"
+    },
+    {
+      "path": "crates/sim-line/src/trajectory.rs",
+      "sha256": "fb6e8ea3fdae5b12f82c9762791ca70cf8070675901e02ca7e6716aabf51a383"
+    },
+    {
+      "path": "crates/sim-line/src/corridor.rs",
+      "sha256": "c7424130697fc8feefabd7c3cb94424530cab9682c21beb359dad4d289b30bd3"
+    },
+    {
+      "path": "crates/sim-line/src/speed.rs",
+      "sha256": "5f821c20e00ad070beccd02db28971e0f520156826e92fb08142596bec644471"
+    },
+    {
+      "path": "crates/sim-line/src/lib.rs",
+      "sha256": "975901c2003268ee08ff3cdbda8e5b506b90b255021b751abc1f60c123323dc9"
+    },
+    {
+      "path": "crates/sim-math/src/spline.rs",
+      "sha256": "5f960ecff4d726d50c8074e059e139ffa9e2299bf787131de23a536c2594957d"
+    },
+    {
+      "path": "crates/sim-driver/src/planner.rs",
+      "sha256": "a731727efd55864214c96a0c1dd0ecec95e438d0e7e288b00995cbd1a0e71b58"
+    },
+    {
+      "path": "tools/blue_flag_settling_exact.py",
+      "sha256": "378a065d81ee435b74d95ef753fade25c6505507bac8837b919c5a9745919b79"
+    },
+    {
+      "path": "tools/verify_blue_flag_settling.py",
+      "sha256": "27f2d94d40fb860e044849ca5fd3676e2e525257ec22b43d2cca9d8d450d2e64"
+    },
+    {
+      "path": "assets/tracks/aoyama_ring.track.json",
+      "sha256": "a88a8f301e81415e7961421c0fa34275ea74c581757b0db96d7e573f3905990e"
+    },
+    {
+      "path": "assets/vehicles/gt_proto_a.spec.json",
+      "sha256": "78faed0aba2d9b48800b69842eaa712060bd9d4bddfe17d4ccff1f56acc06a06"
+    },
+    {
+      "path": "Cargo.lock",
+      "sha256": "2845e0595d3bd84a387fe25c1f29ff145d3eb5296a7d8bba2817f55be8b1fae1"
+    },
+    {
+      "path": "rust-toolchain.toml",
+      "sha256": "a6a0bbd29ffaa8182dc22d1d9149709f1091e47df40ed96eb8a78a711c66a4ce"
+    },
+    {
+      "path": "target/blue-flag-forward-settling/profiles.csv",
+      "sha256": "1eca90a4548afa8b944db42093846ddf2c7b56c7f79083605cacc749a6c6a26f"
+    },
+    {
+      "path": "target/blue-flag-forward-settling/certificates.csv",
+      "sha256": "fb09060a07616b630d1b0987162b2966233a5dd52900e6f3e8ed59a060333b31"
+    },
+    {
+      "path": "target/blue-flag-forward-settling/roots.csv",
+      "sha256": "eec499320aa09267bd676ba04823c959c7a8af2fb434da7746ffda45b7d6ef18"
+    }
+  ],
+  "tracked_diff_sha256": "ea2a883d720e19322ccfbe578d978bcca4374963cba9f9d7325608217f842cc8"
+}

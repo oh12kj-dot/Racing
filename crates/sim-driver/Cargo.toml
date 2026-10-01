@@ -21,3 +21,5 @@ sim-line = { path = "../sim-line", default-features = false }
 # --no-default-features で serde/serde_json の外部依存が落ちる（WASM / FFI 向け）。
 default = ["serde"]
 serde = ["sim-track/serde", "sim-vehicle/serde", "sim-line/serde"]
+# Read-only geometry diagnostics, explicitly opted in; no Driver behavior change.
+observation = ["serde", "sim-track/observation"]

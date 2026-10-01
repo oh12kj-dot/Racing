@@ -1,0 +1,287 @@
+{
+  "date": "2026-10-02",
+  "status": "COMPLETE_BOUNDED_OBSERVATION_NO_GEOMETRY_CERTIFICATE",
+  "b2_frozen": false,
+  "reserved_c2_ownership_proven": false,
+  "population": {
+    "starts": 2897,
+    "candidates_per_search": 16,
+    "searches": 156438,
+    "profiles": 7392,
+    "candidates": 2503008,
+    "configurations": 18,
+    "phases": 3
+  },
+  "source_identity": {
+    "base_head": "ced4d8ee5114177f51d8702c665352a7fc85a83b",
+    "candidate_count": 2503008,
+    "profiles": 7392,
+    "phases": [
+      0.25,
+      0.5,
+      0.75
+    ],
+    "spans": [
+      0.25,
+      0.5,
+      1,
+      2
+    ],
+    "endpoints": [
+      0.125,
+      0.25,
+      0.5,
+      1
+    ],
+    "scalar_intervals": "UNSUPPORTED_REJECTED",
+    "body_intervals": "UNSUPPORTED_REJECTED",
+    "rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
+    "reused_exact_certificates": "Binary64 profile input and exact helper SHA256 unchanged; copied complete corrected certificates",
+    "files": [
+      {
+        "path": "docs/phase-4-blue-flag-forward-settling.md",
+        "sha256": "b017c4354fdc470ed4973fbb393359a668080a1a92fd159e0c2257999a6a46f2"
+      },
+      {
+        "path": "crates/sim-driver/src/blue_flag_settling.rs",
+        "sha256": "68c1d2d8f601c2b18785416023efbb0cae8395ac152c8230ef7a8c35072b001d"
+      },
+      {
+        "path": "crates/sim-driver/src/blue_flag_feasibility.rs",
+        "sha256": "bdd5fbd0448b0e9d49850972be6d90ac61fad4c088728dedb4cc2a09654bebfc"
+      },
+      {
+        "path": "crates/sim-driver/src/lib.rs",
+        "sha256": "a2cb5ba34aba0bafb5b0d59b12b492f016cc04986a0038f469f850e543971c41"
+      },
+      {
+        "path": "crates/sim-driver/Cargo.toml",
+        "sha256": "74155cdb3016d12c0a67e8aa08f2ce9b1a584584ee4e6a6add79211431913df5"
+      },
+      {
+        "path": "crates/sim-track/src/track.rs",
+        "sha256": "2b090751e094fa55bd9357c4b548381610463de5465b8c955f508fdd003de996"
+      },
+      {
+        "path": "crates/sim-track/Cargo.toml",
+        "sha256": "1fa4bf19cb5be028445ef2784810ab403431e91031275d114c8332eadb385a9f"
+      },
+      {
+        "path": "crates/sim-line/src/trajectory.rs",
+        "sha256": "fb6e8ea3fdae5b12f82c9762791ca70cf8070675901e02ca7e6716aabf51a383"
+      },
+      {
+        "path": "crates/sim-line/src/corridor.rs",
+        "sha256": "c7424130697fc8feefabd7c3cb94424530cab9682c21beb359dad4d289b30bd3"
+      },
+      {
+        "path": "crates/sim-line/src/speed.rs",
+        "sha256": "5f821c20e00ad070beccd02db28971e0f520156826e92fb08142596bec644471"
+      },
+      {
+        "path": "crates/sim-line/src/lib.rs",
+        "sha256": "975901c2003268ee08ff3cdbda8e5b506b90b255021b751abc1f60c123323dc9"
+      },
+      {
+        "path": "crates/sim-math/src/spline.rs",
+        "sha256": "5f960ecff4d726d50c8074e059e139ffa9e2299bf787131de23a536c2594957d"
+      },
+      {
+        "path": "crates/sim-driver/src/planner.rs",
+        "sha256": "a731727efd55864214c96a0c1dd0ecec95e438d0e7e288b00995cbd1a0e71b58"
+      },
+      {
+        "path": "tools/blue_flag_settling_exact.py",
+        "sha256": "378a065d81ee435b74d95ef753fade25c6505507bac8837b919c5a9745919b79"
+      },
+      {
+        "path": "tools/verify_blue_flag_settling.py",
+        "sha256": "27f2d94d40fb860e044849ca5fd3676e2e525257ec22b43d2cca9d8d450d2e64"
+      },
+      {
+        "path": "assets/tracks/aoyama_ring.track.json",
+        "sha256": "a88a8f301e81415e7961421c0fa34275ea74c581757b0db96d7e573f3905990e"
+      },
+      {
+        "path": "assets/vehicles/gt_proto_a.spec.json",
+        "sha256": "78faed0aba2d9b48800b69842eaa712060bd9d4bddfe17d4ccff1f56acc06a06"
+      },
+      {
+        "path": "Cargo.lock",
+        "sha256": "2845e0595d3bd84a387fe25c1f29ff145d3eb5296a7d8bba2817f55be8b1fae1"
+      },
+      {
+        "path": "rust-toolchain.toml",
+        "sha256": "a6a0bbd29ffaa8182dc22d1d9149709f1091e47df40ed96eb8a78a711c66a4ce"
+      },
+      {
+        "path": "target/blue-flag-forward-settling/profiles.csv",
+        "sha256": "1eca90a4548afa8b944db42093846ddf2c7b56c7f79083605cacc749a6c6a26f"
+      },
+      {
+        "path": "target/blue-flag-forward-settling/certificates.csv",
+        "sha256": "fb09060a07616b630d1b0987162b2966233a5dd52900e6f3e8ed59a060333b31"
+      },
+      {
+        "path": "target/blue-flag-forward-settling/roots.csv",
+        "sha256": "eec499320aa09267bd676ba04823c959c7a8af2fb434da7746ffda45b7d6ef18"
+      }
+    ],
+    "tracked_diff_sha256": "ea2a883d720e19322ccfbe578d978bcca4374963cba9f9d7325608217f842cc8"
+  },
+  "outputs": [
+    {
+      "path": "target\\blue-flag-forward-settling\\raw.csv",
+      "sha256": "7e5743948250c573d5089ce90eb3de6bbce2cd87380b391093405486060ba169"
+    },
+    {
+      "path": "target\\blue-flag-forward-settling\\summary.csv",
+      "sha256": "1af2611b8e3d8487586c184830159292fe7dc85a0376a996724785a63eda18c4"
+    },
+    {
+      "path": "target\\blue-flag-forward-settling\\searches.csv",
+      "sha256": "001354a778c4f89153097c327fcffa664639f8f0a3e125aea62dbbe8093e753b"
+    },
+    {
+      "path": "target\\blue-flag-forward-settling\\profiles.csv",
+      "sha256": "1eca90a4548afa8b944db42093846ddf2c7b56c7f79083605cacc749a6c6a26f"
+    },
+    {
+      "path": "target\\blue-flag-forward-settling\\certificates.csv",
+      "sha256": "fb09060a07616b630d1b0987162b2966233a5dd52900e6f3e8ed59a060333b31"
+    },
+    {
+      "path": "target\\blue-flag-forward-settling\\roots.csv",
+      "sha256": "eec499320aa09267bd676ba04823c959c7a8af2fb434da7746ffda45b7d6ef18"
+    }
+  ],
+  "raw_bytes": 3123853672,
+  "replay": {
+    "status": "PASS_UNCHANGED_REPLAY_SHA256",
+    "files": [
+      {
+        "name": "raw.csv",
+        "sha256": "7e5743948250c573d5089ce90eb3de6bbce2cd87380b391093405486060ba169",
+        "match": true
+      },
+      {
+        "name": "summary.csv",
+        "sha256": "1af2611b8e3d8487586c184830159292fe7dc85a0376a996724785a63eda18c4",
+        "match": true
+      },
+      {
+        "name": "searches.csv",
+        "sha256": "001354a778c4f89153097c327fcffa664639f8f0a3e125aea62dbbe8093e753b",
+        "match": true
+      },
+      {
+        "name": "profiles.csv",
+        "sha256": "1eca90a4548afa8b944db42093846ddf2c7b56c7f79083605cacc749a6c6a26f",
+        "match": true
+      },
+      {
+        "name": "certificates.csv",
+        "sha256": "fb09060a07616b630d1b0987162b2966233a5dd52900e6f3e8ed59a060333b31",
+        "match": true
+      },
+      {
+        "name": "roots.csv",
+        "sha256": "eec499320aa09267bd676ba04823c959c7a8af2fb434da7746ffda45b7d6ef18",
+        "match": true
+      }
+    ]
+  },
+  "results": {
+    "total": 2503008,
+    "ideal_nonreversal": 1280460,
+    "algebra_pass": 0,
+    "sampled_screen_pass": 0,
+    "polynomial_pass": 0,
+    "ideal_plus_sampled_screen": 472976,
+    "center_fail": 1233055,
+    "yaw_box_fail": 1244399,
+    "denom_fail": 0,
+    "heading_fail": 138919,
+    "actual_fail": 669183,
+    "planner_fail": 669442,
+    "rounded_fail": 1738760,
+    "rounded_uncertified": 710420,
+    "proven_algebra_fail": 2297806,
+    "scalar_uncertified": 2503008,
+    "body_uncertified": 2503008
+  },
+  "search_outcomes": {
+    "ALL_PROVEN_FAIL": 73688,
+    "NO_CERTIFICATE": 82750
+  },
+  "review": {
+    "requested_effort": "medium",
+    "requested_model": "gpt-6.1-sol",
+    "judgment": "Bounded observation complete; reserved C2 ownership not proven; endpoint/evaluator contract next",
+    "finding": "P2 duplicate roots fixed with regression; regenerated under corrected identity",
+    "runtime_model_confirmed": false,
+    "runtime_effort_confirmed": false,
+    "runtime_metadata": "UNAVAILABLE"
+  },
+  "checks": {
+    "fmt": "PASS",
+    "workspace_default_ignored": 95,
+    "track_observation_passed": 31,
+    "diff_check": "PASS",
+    "driver_observation_passed": 23,
+    "driver_observation_ignored": 3,
+    "no_default_features_release": "PASS",
+    "long_acceptance": "NOT_EXECUTED",
+    "release_clippy": "PASS_WARNINGS_DENIED",
+    "workspace_default_passed": 312,
+    "workspace_default_failed": 0
+  },
+  "rejected_attempts": [
+    {
+      "directory": "target/blue-flag-forward-settling-root-duplication-aborted",
+      "status": "NOT_ACCEPTED_INCOMPLETE",
+      "reason": "Duplicate root brackets after global deflation",
+      "files": [
+        {
+          "path": "target\\blue-flag-forward-settling-root-duplication-aborted\\preflight.json",
+          "bytes": 3718,
+          "sha256": "4489d54f0abe9b9ace8d1f2f6df5e05c97ca7fd4a6a5e3ff75161584e0705c8d"
+        },
+        {
+          "path": "target\\blue-flag-forward-settling-root-duplication-aborted\\raw.csv",
+          "bytes": 727622348,
+          "sha256": "3738081dd35957d43d66aa63899135912ad8733dd0c2a4f59235bcfe54633972"
+        },
+        {
+          "path": "target\\blue-flag-forward-settling-root-duplication-aborted\\blue_flag_settling_exact-rejected.py",
+          "bytes": 9795,
+          "sha256": "c7d0156ea261a689dcbffb484a2f05927ce9c11ca381abc0356e8cf4c1f4f0e7"
+        }
+      ]
+    },
+    {
+      "directory": "target/blue-flag-forward-settling-partition-aborted",
+      "status": "NOT_ACCEPTED_INCOMPLETE",
+      "reason": "Actual station operation order and prefix extrema coverage",
+      "files": [
+        {
+          "path": "target\\blue-flag-forward-settling-partition-aborted\\preflight.json",
+          "bytes": 3870,
+          "sha256": "e3563db6740e15f4566301542e6e02bb65a9e9cf21f13951a298f3d574c572e7"
+        },
+        {
+          "path": "target\\blue-flag-forward-settling-partition-aborted\\raw.csv",
+          "bytes": 2761505176,
+          "sha256": "462e379d7820f5eb6e823e252fad353689f49c0d2c5a9bccf29d74236e124420"
+        },
+        {
+          "path": "target\\blue-flag-forward-settling-partition-aborted\\blue_flag_settling-partitions-rejected.rs",
+          "bytes": 27569,
+          "sha256": "594e56631c2baf63ca724b8730548e0d40c161668c974320a6f35c43e7f6dc77"
+        }
+      ]
+    }
+  ],
+  "first_incomplete_certificate_attempt": "Preserved under root-duplication-aborted; no raw output before identity failure",
+  "full_geometry_certificates": 0
+}
