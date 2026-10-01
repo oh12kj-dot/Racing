@@ -4900,6 +4900,10 @@ B2-1〜B2-4/B2-4c PASS。変更前に seed 7・回避有効で失敗した B2-4=
 
 ## S-02 現在地（2026-09-30）
 
+**次タスクの訂正（2026-10-01）**: TASK-4-8（Blue Flag / 周回遅れ処理）がスタブのまま未実装。次はこの設計、その後TASK-4-9の統合受け入れ。TASK-05-1は2026-09-24の後続判定で暫定受け入れ済み。M2/M5のリアルタイム描画判定はPhase8へ持ち越している。
+
+TASK-4-8設計案: `docs/phase-4-blue-flag.md`。旗判定→Driver退避→24台60分受け入れの3段階。最初に旗判定のretention/reissue/progress境界を固定し、sim-race内で実装する。退避の数値方針は未凍結であり、旗判定だけでTASK-4-8を完了扱いにしない。
+
 S-02円形受け入れPASS。限定した `step_sim_tick_observed` を実装し、物理tick先頭geometryとそのtickに適用するwakeを同時観測。240Hzへ揃えたclose/coverage・gap下限の述語、wake-off baseline、再現性、通常AI経路との状態比較、wake再計算/適用バッファ比較、対象clippyとworkspace release suiteはPASS。毎sim tickの有限状態・physics recovery=0・車体中心の道路幅内判定、両車6周完走もPASS。道路内判定は60Hz・車体中心。
 
 一定曲率の半径60mフィクスチャを `85be1b4` で追加。静的成立性、wake-off baseline、wake-on の既存安全・被覆述語は通過し、workspace release suite も通過した。wake-on/off の gap・横車間・記録済み cd/rear-cl 全サンプルと初周時間・接触フラグを再実行間でビット比較する通常テストを追加して PASS。これは記録した観測量の再現性であり、全 VehicleState のビット比較ではない。
