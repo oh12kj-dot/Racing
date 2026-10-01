@@ -3,8 +3,9 @@
 > **再開するときは先に [`HANDOFF.md`](HANDOFF.md) を読むこと。** 現在地・実装済み API・環境・手順が 1 本にまとまっている。
 
 
-Last updated: 2026-09-24
-Current Phase: **Phase 4 — Following + Traffic Awareness（スコーピング中）**
+Last updated: 2026-10-01
+Current Phase: **Phase 4 — Following + Traffic Awareness（TASK-4-8設計）**
+TASK-4-6bとS-02円形条件の受け入れは完了。次はBlue Flagの旗判定設計固定・実装、退避方針固定・実装、TASK-4-9統合受け入れ。詳細な現在状態はHANDOFF.md、設計案はdocs/phase-4-blue-flag.md。
 （Phase 0〜3 完了。Phase 3 Exit Criteria = UE5 実現可能性検証は TASK-3-11 で
 確定——推奨「UE5 続行」。詳細は `HANDOFF.md` 参照）
 
