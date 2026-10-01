@@ -22,6 +22,7 @@
 #![deny(unsafe_code)]
 #![warn(missing_docs)]
 
+mod blue_flag;
 mod controller;
 mod decision;
 mod driver;
@@ -29,6 +30,7 @@ mod model;
 mod perception;
 mod planner;
 
+pub use blue_flag::{BlueFlagReason, BlueFlagSignal, BlueFlagStatus};
 pub use controller::Controller;
 pub use decision::{AvoidanceRequest, Decision, DriverIntent, DriverMode, HazardContext};
 pub use driver::{Driver, DriverObservation};

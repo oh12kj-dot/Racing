@@ -4,6 +4,7 @@
 //! （`sim-vehicle` の `Vehicle::step` と同じ規律）。[`sim_vehicle::VehicleState`] は
 //! `&` で受け取るのみで、書き換える経路を作らない。
 
+use crate::blue_flag::{BlueFlagSignal, BlueFlagStatus, BlueFlagTransport};
 use crate::controller::Controller;
 use crate::decision::{Decision, DriverIntent, HazardContext};
 use crate::model::{DriverModel, DriverModelError, DriverState};
@@ -33,6 +34,10 @@ const MISTAKE_BRAKE_SIGMA: f64 = 0.05;
 
 /// 1 tick の観測。**すべて読み出し専用の借用**。
 pub struct DriverObservation<'a> {
+    /// Absolute simulation decision tick, shared with authority orchestration.
+    pub sim_tick: u64,
+    /// Discrete authority refresh; transport only until maneuver policy is frozen.
+    pub blue_flag: Option<BlueFlagSignal>,
     /// トラック幾何。
     pub track: &'a Track,
     /// 走行可能域。
@@ -66,6 +71,7 @@ pub struct DriverObservation<'a> {
 
 /// Driver AI 本体。
 pub struct Driver {
+    blue_flag: BlueFlagTransport,
     model: DriverModel,
     state: DriverState,
     envelope: PerformanceEnvelope,
@@ -106,6 +112,7 @@ impl Driver {
         let controller = Controller::new(&model, params);
         let stab_capacity = perception.stabilisation_delay_ticks() + 1;
         Ok(Driver {
+            blue_flag: BlueFlagTransport::new(perception.preview_delay_ticks()),
             model,
             state: DriverState::initial(),
             envelope: PerformanceEnvelope::from_params(params),
@@ -144,6 +151,7 @@ impl Driver {
     /// 真値の組み立て → `Perception::update` → Decision → Planner → Controller
     /// → confidence / ミス更新 → 返却。
     pub fn update(&mut self, obs: &DriverObservation<'_>) -> ControlInput {
+        self.blue_flag.update(obs.sim_tick, obs.blue_flag);
         let truth = self.assemble_truth(obs);
 
         // Perception: 予見経路（遅延 + 低域ノイズ）。前走車の認知（TASK-3-8）も
@@ -291,6 +299,10 @@ impl Driver {
     /// 能力値（読み出し）。
     pub fn model(&self) -> &DriverModel {
         &self.model
+    }
+    /// Latest discrete authority perception; no yielding/compliance assertion.
+    pub fn blue_flag_status(&self) -> BlueFlagStatus {
+        self.blue_flag.status()
     }
     /// 動的状態（読み出し）。
     pub fn driver_state(&self) -> &DriverState {

@@ -154,6 +154,8 @@ fn t_drv_02_countersteer_sign_and_throttle_cut() {
         for _ in 0..90 {
             let vs = synthetic_state(track_yaw, sideslip, yr);
             let obs = DriverObservation {
+                sim_tick: 0,
+                blue_flag: None,
                 track: &track,
                 corridor: &line.corridor,
                 trajectory: &line.trajectory,
@@ -204,6 +206,8 @@ fn t_drv_02_countersteer_sign_and_throttle_cut() {
         let v = line.speed.v_at(s);
         let vs = synthetic_state_v(yaw, v);
         let obs = DriverObservation {
+            sim_tick: 0,
+            blue_flag: None,
             track: &track,
             corridor: &line.corridor,
             trajectory: &line.trajectory,
@@ -293,6 +297,8 @@ fn t_drv_task226_pure_pursuit_frame_fix() {
         // 十分な tick 数（T-DRV-02 の 90 の 2 倍。開ループの一定入力なので過剰でも安全）。
         for _ in 0..180 {
             let obs = DriverObservation {
+                sim_tick: 0,
+                blue_flag: None,
                 track: &track,
                 corridor: &line.corridor,
                 trajectory: &traj,
@@ -454,6 +460,8 @@ fn t_drv_05_performance() {
     // ウォームアップ。
     for (vs, coord) in &states {
         let obs = DriverObservation {
+            sim_tick: 0,
+            blue_flag: None,
             track: &track,
             corridor: &line.corridor,
             trajectory: &line.trajectory,
@@ -474,6 +482,8 @@ fn t_drv_05_performance() {
     let mut sink = 0.0;
     for (vs, coord) in &states {
         let obs = DriverObservation {
+            sim_tick: 0,
+            blue_flag: None,
             track: &track,
             corridor: &line.corridor,
             trajectory: &line.trajectory,

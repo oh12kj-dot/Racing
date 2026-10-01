@@ -1,7 +1,8 @@
 # TASK-4-8 — Blue Flag / lapping
 
 Status: Stage A authority contract frozen and implemented (2026-10-01);
-Stage B yielding and Stage C acceptance remain unfrozen.
+Stage B1 signal transport is frozen and implemented; B2 yielding and
+Stage C acceptance remain unfrozen.
 
 ## Objective and stages
 
@@ -241,7 +242,15 @@ Runtime model/effort metadata was unavailable; this is requested configuration
 evidence, not independently verified actual-model or post-implementation review.
 This evidence covers authority only. B/C and TASK-4-8 completion remain open.
 
-## B: Driver/core yielding (not implementation-ready)
+## B: Driver/core signal transport and yielding
+
+The scoped [Stage B contract](phase-4-blue-flag-driver-contract.md) freezes
+B1 discrete signal transport/perception delay/read-only telemetry only. B1
+must leave all control outputs and existing RNG behavior bitwise unchanged.
+B2 maneuver behavior is NOT FROZEN: existing incomplete OffsetPath cannot
+honor a new target, and capped traffic is insufficient whole-maneuver coverage.
+The linked contract specifies the bounded geometry/interruption observations,
+candidate rules and preregistration required before B2 implementation.
 
 App/test orchestration translates authority output to a Driver-owned discrete
 signal via World; core does not import race types. Signal contains passer,

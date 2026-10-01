@@ -1,0 +1,352 @@
+//! B1 transport regression against a frozen pre-transport control/state trace.
+use sim_core::{
+    BlueFlagInputError, BlueFlagReason, BlueFlagSignal, DriverModel, RacingLine, VehicleId, World,
+};
+use sim_math::Rng;
+use sim_track::load_track;
+use sim_vehicle::VehicleParams;
+use std::path::PathBuf;
+
+fn world() -> World {
+    let track = load_track(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json"),
+    )
+    .unwrap();
+    let params = VehicleParams::from_json_str(include_str!(
+        "../../../assets/vehicles/gt_proto_a.spec.json"
+    ))
+    .unwrap();
+    let mut world = World::new(track);
+    world.attach_racing_line(RacingLine::generate(
+        world.track(),
+        &params,
+        RacingLine::DEFAULT_STEP_M,
+    ));
+    for i in 0..2 {
+        let s = world
+            .track()
+            .wrap_s(world.track().start_finish_s() - 30.0 - i as f64 * 40.0);
+        let t = world.racing_line().unwrap().trajectory().t_at(s);
+        world
+            .spawn_with_driver(
+                params.clone(),
+                s,
+                t,
+                DriverModel {
+                    error_rate: 1.0,
+                    consistency: 0.5,
+                    ..DriverModel::balanced()
+                },
+                Rng::from_seed(8497).derive(&format!("driver:{i}")),
+            )
+            .unwrap();
+    }
+    world
+}
+
+fn trace_hash(world: &World, hash: &mut u64) {
+    for (i, entry) in world.vehicles().iter().enumerate() {
+        let driver = world.driver(VehicleId(i)).unwrap();
+        let sample = format!(
+            "{:?}|{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
+            entry.vehicle.state(),
+            entry.coord,
+            entry.laps_completed,
+            driver.last_input(),
+            driver.intent(),
+            driver.plan(),
+            driver.perceived(),
+            driver.traffic(),
+            driver.driver_state(),
+            driver.gap()
+        );
+        for byte in sample.bytes() {
+            *hash = (*hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+        }
+    }
+}
+
+#[test]
+fn frozen_pre_b1_trace() {
+    let mut world = world();
+    let mut hash = 0xcbf29ce484222325;
+    for _ in 0..600 {
+        world.step_sim_tick();
+        trace_hash(&world, &mut hash);
+    }
+    // Captured on HEAD 8d49779 before production transport code was edited.
+    assert_eq!(hash, 0x9ac0a1b58ed05100);
+}
+
+#[test]
+fn refreshed_signals_preserve_frozen_noise_sensitive_trace() {
+    let mut world = world();
+    let mut hash = 0xcbf29ce484222325;
+    for tick in 0..600 {
+        world
+            .set_blue_flags(&[
+                Some(BlueFlagSignal {
+                    passer: 1,
+                    episode: 1,
+                    issue_tick: 0,
+                    valid_tick: tick,
+                }),
+                None,
+            ])
+            .unwrap();
+        world.step_sim_tick();
+        trace_hash(&world, &mut hash);
+    }
+    assert_eq!(hash, 0x9ac0a1b58ed05100);
+    assert_eq!(
+        world
+            .driver(VehicleId(0))
+            .unwrap()
+            .blue_flag_status()
+            .reason,
+        BlueFlagReason::AwaitingBehavior
+    );
+}
+
+#[test]
+fn world_batch_fail_clear_retry_and_override_expiry() {
+    let mut world = world();
+    let signal = BlueFlagSignal {
+        passer: 1,
+        episode: 1,
+        issue_tick: 0,
+        valid_tick: 0,
+    };
+    assert_eq!(world.set_blue_flags(&[]), Err(BlueFlagInputError::Count));
+    assert_eq!(
+        world.set_blue_flags(&[
+            Some(BlueFlagSignal {
+                passer: 0,
+                ..signal
+            }),
+            None
+        ]),
+        Err(BlueFlagInputError::Passer(0))
+    );
+    assert_eq!(
+        world.set_blue_flags(&[
+            Some(BlueFlagSignal {
+                episode: 0,
+                ..signal
+            }),
+            None
+        ]),
+        Err(BlueFlagInputError::Episode(0))
+    );
+    assert_eq!(
+        world.set_blue_flags(&[
+            Some(BlueFlagSignal {
+                valid_tick: 1,
+                ..signal
+            }),
+            None
+        ]),
+        Err(BlueFlagInputError::Tick(0))
+    );
+    world.set_blue_flags(&[Some(signal), None]).unwrap();
+    // Invalid later slot must clear the already staged earlier slot atomically.
+    assert_eq!(
+        world.set_blue_flags(&[
+            Some(signal),
+            Some(BlueFlagSignal {
+                passer: 1,
+                ..signal
+            })
+        ]),
+        Err(BlueFlagInputError::Passer(1))
+    );
+    world.step_sim_tick();
+    assert_eq!(
+        world
+            .driver(VehicleId(0))
+            .unwrap()
+            .blue_flag_status()
+            .current,
+        None
+    );
+    world
+        .set_blue_flags(&[
+            Some(BlueFlagSignal {
+                valid_tick: 1,
+                ..signal
+            }),
+            None,
+        ])
+        .unwrap();
+    world.step_sim_tick();
+    assert_eq!(
+        world
+            .driver(VehicleId(0))
+            .unwrap()
+            .blue_flag_status()
+            .reason,
+        BlueFlagReason::PendingPerception
+    );
+    world.step_sim_tick_with_overrides(&[Some(sim_core::STATIONARY_HOLD), None]);
+    world.step_sim_tick();
+    assert_eq!(
+        world
+            .driver(VehicleId(0))
+            .unwrap()
+            .blue_flag_status()
+            .reason,
+        BlueFlagReason::Expired
+    );
+}
+
+#[test]
+fn real_timing_authority_to_driver_transport() {
+    use sim_math::Vec3;
+    use sim_race::{BlueFlagAuthority, BlueFlagCar, BlueFlagConfig, RaceTiming};
+    use sim_track::{CrossSection, Track, TrackDefinition};
+    let n = 24;
+    let track = Track::build(&TrackDefinition {
+        name: "B1 transport circle".into(),
+        centerline: (0..n)
+            .map(|i| {
+                let a = std::f64::consts::TAU * i as f64 / n as f64;
+                Vec3::new(60.0 * a.cos(), 0.0, 60.0 * a.sin())
+            })
+            .collect(),
+        sections: vec![CrossSection::default(); n],
+        closed: true,
+        sector_splits: vec![1.0 / 3.0, 2.0 / 3.0],
+        start_finish: 0.3,
+    })
+    .unwrap();
+    let params = VehicleParams::from_json_str(include_str!(
+        "../../../assets/vehicles/gt_proto_a.spec.json"
+    ))
+    .unwrap();
+    let mut world = World::new(track);
+    world.attach_racing_line(RacingLine::generate(
+        world.track(),
+        &params,
+        RacingLine::DEFAULT_STEP_M,
+    ));
+    let sf = world.track().start_finish_s();
+    let reference = world.racing_line().unwrap().trajectory().t_at(sf);
+    let model = DriverModel {
+        reaction_time: 0.2,
+        spatial_awareness: 1.0,
+        error_rate: 0.0,
+        consistency: 1.0,
+        ..DriverModel::balanced()
+    };
+    world
+        .spawn_with_driver(params.clone(), sf, reference, model, Rng::from_seed(7))
+        .unwrap();
+    world
+        .spawn_with_driver(params, sf, reference + 3.0, model, Rng::from_seed(8))
+        .unwrap();
+    let mut timing = RaceTiming::new(world.track(), 2);
+    let mut authority = BlueFlagAuthority::new(
+        world.track(),
+        2,
+        BlueFlagConfig {
+            approach_m: 100.0,
+            retention_m: 150.0,
+            release_clearance_m: 20.0,
+            max_progress_m: 5.0,
+        },
+    )
+    .unwrap();
+    let mut first = None;
+    let mut received = None;
+    for _ in 0..3600 {
+        let tick = world.sim_tick();
+        for (i, entry) in world.vehicles().iter().enumerate() {
+            timing.update(i, world.track(), entry.coord.s, tick, 5.0);
+        }
+        let cars: Vec<_> = world
+            .vehicles()
+            .iter()
+            .enumerate()
+            .map(|(i, entry)| BlueFlagCar {
+                confirmed_laps: timing.timer(i).laps_completed(),
+                timing_started: timing.timer(i).has_started(),
+                s: entry.coord.s,
+                eligible: true,
+            })
+            .collect();
+        if tick == 1 {
+            // Reconcile the initial physical projection (~9e-11m backward for
+            // the held car) explicitly before lapping. Keep A's exact reverse
+            // highwater rule; no epsilon or runtime reanchor loop is introduced.
+            authority.reanchor(tick, &cars).unwrap();
+        } else {
+            authority.update(tick, &cars).unwrap();
+        }
+        let flags = authority.flags();
+        let batch: Vec<_> = flags
+            .iter()
+            .map(|flag| {
+                flag.map(|f| BlueFlagSignal {
+                    passer: u32::try_from(f.passer).unwrap(),
+                    episode: f.episode,
+                    issue_tick: f.issue_tick,
+                    valid_tick: tick,
+                })
+            })
+            .collect();
+        if let Some(signal) = batch[1] {
+            first.get_or_insert((tick, signal.episode));
+        }
+        world.set_blue_flags(&batch).unwrap();
+        if first.is_none() {
+            // Establish an actual lap deficit; two equally paced cars never lap.
+            // After issue, resume the target Driver for its full perception delay.
+            world.step_sim_tick_with_overrides(&[None, Some(sim_core::STATIONARY_HOLD)]);
+        } else {
+            world.step_sim_tick();
+        }
+        let status = world.driver(VehicleId(1)).unwrap().blue_flag_status();
+        if let Some(signal) = status.perceived {
+            received = Some((tick, signal));
+            break;
+        }
+    }
+    eprintln!(
+        "B1 fixture timing: laps={:?}, first={first:?}, received={received:?}",
+        (
+            timing.timer(0).laps_completed(),
+            timing.timer(1).laps_completed()
+        )
+    );
+    let (issue, episode) = first.expect("fixture must issue actual authority signal");
+    let (tick, signal) = received.expect("fixture must deliver actual delayed authority signal");
+    assert_eq!(signal.episode, episode);
+    assert_eq!(tick, issue + 12);
+    world.set_blue_flags(&[None, None]).unwrap();
+    world.step_sim_tick();
+    assert_eq!(
+        world
+            .driver(VehicleId(1))
+            .unwrap()
+            .blue_flag_status()
+            .reason,
+        BlueFlagReason::Invalidated
+    );
+    // Reanchor produces a whole absent batch, never an inferred lingering flag.
+    let cars: Vec<_> = world
+        .vehicles()
+        .iter()
+        .enumerate()
+        .map(|(i, entry)| BlueFlagCar {
+            confirmed_laps: timing.timer(i).laps_completed(),
+            timing_started: timing.timer(i).has_started(),
+            s: entry.coord.s,
+            eligible: true,
+        })
+        .collect();
+    authority.reanchor(world.sim_tick(), &cars).unwrap();
+    assert!(authority.flags().iter().all(Option::is_none));
+    assert!(authority.update(world.sim_tick() + 1, &[]).is_err());
+    assert!(authority.flags().iter().all(Option::is_none));
+}

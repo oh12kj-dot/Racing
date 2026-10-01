@@ -11,7 +11,7 @@
 use crate::ground::TrackGround;
 use crate::racing_line::RacingLine;
 use sim_driver::{
-    Driver, DriverModel, DriverModelError, DriverObservation, NeighbourTruth,
+    BlueFlagSignal, Driver, DriverModel, DriverModelError, DriverObservation, NeighbourTruth,
     PHYSICS_TICKS_PER_SIM_TICK,
 };
 use sim_math::{wrap_angle, Rng, Vec3};
@@ -165,12 +165,26 @@ impl From<DriverModelError> for WorldError {
     }
 }
 
+/// Rejected whole-batch discrete authority input; stored flags are cleared.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlueFlagInputError {
+    /// Batch length differs from fixed vehicle identities.
+    Count,
+    /// Passer for this yielding index is self or outside the world.
+    Passer(usize),
+    /// Episode for this yielding index is zero.
+    Episode(usize),
+    /// Issue/refresh clock for this yielding index is inconsistent.
+    Tick(usize),
+}
+
 /// 固定タイムステップのシミュレーション世界。
 ///
 /// トラックを所有し、複数の車両を [`sim_vehicle::PHYSICS_DT`] で進める。
 /// レンダリング / カメラ / UI は知らない。**乱数状態を保持しない**
 /// （Driver の乱数系列は呼び出し側が作って [`World::spawn_with_driver`] へ渡す）。
 pub struct World {
+    blue_flags: Vec<Option<BlueFlagSignal>>,
     track: Track,
     vehicles: Vec<VehicleEntry>,
     /// `vehicles` と**並行**な Driver 列。AI を持たない車は `None`。
@@ -217,6 +231,7 @@ impl World {
     /// トラックを渡して空の世界を作る。
     pub fn new(track: Track) -> Self {
         World {
+            blue_flags: Vec::new(),
             track,
             vehicles: Vec::new(),
             drivers: Vec::new(),
@@ -285,6 +300,38 @@ impl World {
         if let Some(slot) = self.lateral_offset_target.get_mut(id.0) {
             *slot = m;
         }
+    }
+
+    /// Replace the entire discrete authority batch for the next Driver tick.
+    /// Invalid batches clear every stored signal. Core does not infer race flags.
+    pub fn set_blue_flags(
+        &mut self,
+        flags: &[Option<BlueFlagSignal>],
+    ) -> Result<(), BlueFlagInputError> {
+        let result = (|| {
+            if flags.len() != self.vehicles.len() {
+                return Err(BlueFlagInputError::Count);
+            }
+            for (i, flag) in flags.iter().enumerate() {
+                if let Some(flag) = flag {
+                    if flag.passer as usize >= self.vehicles.len() || flag.passer as usize == i {
+                        return Err(BlueFlagInputError::Passer(i));
+                    }
+                    if flag.episode == 0 {
+                        return Err(BlueFlagInputError::Episode(i));
+                    }
+                    if flag.issue_tick > flag.valid_tick || flag.valid_tick != self.sim_tick {
+                        return Err(BlueFlagInputError::Tick(i));
+                    }
+                }
+            }
+            Ok(())
+        })();
+        match result {
+            Ok(()) => self.blue_flags.copy_from_slice(flags),
+            Err(_) => self.blue_flags.fill(None),
+        }
+        result
     }
 
     /// 空力ウェイク（TASK-4-6）を計算するか。**既定 `true`**。`false` は
@@ -398,6 +445,7 @@ impl World {
             last_crossing: LapCrossing::None,
         });
         self.drivers.push(driver);
+        self.blue_flags.push(None);
         self.lateral_offset_target.push(0.0);
         self.last_aero_wakes.push(sim_vehicle::AeroWake::NEUTRAL);
         id
@@ -562,6 +610,8 @@ impl World {
                 lateral_offset_target,
                 aero_wake_enabled,
                 last_aero_wakes,
+                blue_flags,
+                sim_tick,
                 ..
             } = &mut *self;
             let track: &Track = track;
@@ -591,6 +641,8 @@ impl World {
                             }
                             let dims = entry.vehicle.params().dimensions;
                             let obs = DriverObservation {
+                                sim_tick: *sim_tick,
+                                blue_flag: blue_flags[i],
                                 track,
                                 corridor: line.corridor(),
                                 trajectory: line.trajectory(),
