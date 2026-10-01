@@ -1,20 +1,20 @@
 # HANDOFF.md — 再開用の現在状態
 
 更新: 2026-10-01。作業場所: C:\AI\App_Dev\Racing。
-更新前HEAD: `7a57e10`。文書自身のcommitは `git log -1` で確認する。
+更新前HEAD: `b2a0508`。文書自身のcommitは `git log -1` で確認する。
 
 ## 再開点
 
 Phase 4 進行中。TASK-4-8 の **A（旗判定）は設計固定・実装済み**。
 **B1（旗信号伝達）は設計固定・実装済み**。B2の初回観測は完了し、**DESIGN CHANGE REQUIRED / NOT FROZEN**。
-次は **前向きに収束するC2引継ぎ候補の限定観測**。
+前向きC2収束候補の事前登録文書を作成済み。次は **固定した有限探索のtest-only実装・観測**。
 [観測と証拠](docs/phase-4-blue-flag-feasibility.md)・[判断](docs/phase-4-blue-flag-feasibility-judgment.md)を参照。
 Driver退避・production旗生成配線とCの長時間受け入れは未実装/未実行。TASK-4-8全体は未完了。
 
-1. 即時Avoidance ownership移譲と瞬時横移動停止を区別する候補設計を作る。非ゼロ勾配でC1/C2を維持した瞬時停止は不可能。同一offset着地のHermiteは追加移動/逆向き勾配を生む。
-2. 現在の移動方向側にterminal refugeを置く、有限endpoint/span探索を実行前に登録する。元の18構成・phase .25/.5/.75を保持。解なしを保持し、範囲/seed/余裕を結果で調整しない。
-3. 非逆転・C2端点・多項式極値・車体/道路内・unfloored denominator・heading/全経路曲率を評価。actual bankとPlanner bank0/sign1の両envelopeを別々に記録。合成幾何区間は保守的にboundするか棄却する。
-4. その後に完全遅延交通/coverage、到達可能不確実性、有限hold、authority数値、B2閉ループ契約を固定。production退避を先に実装しない。Cはさらに後の事前登録/長時間受け入れ。
+1. [前向き収束の事前登録](docs/phase-4-blue-flag-forward-settling.md)に従ってtest-only診断を実装。2,897開始点×18構成×3位相×16候補 = 2,503,008候補を全件記録。H/L={.25,.5,1,2}、D/(width+1)={.125,.25,.5,1}。範囲・閾値・算術予算は実行後に調整しない。
+2. offset C2と基準/world経路C2を区別する。基準はC1、production合成曲率は微分幾何曲率そのものではない。非逆転・厳密多項式極値・unfloored denominator・両envelope・区間評価・終端5mプローブを別々に記録。
+3. ALGEBRA_PASS / SAMPLED_SCREEN_PASS / CERTIFIED_GEOMETRY_CANDIDATEを分離。production whole-footprint world_to_trackの保守的enclosureがない場合はBODY_UNCERTIFIED。全候補失敗と証明不足を区別する。新規観測は未実行。
+4. その後に完全遅延交通/coverage、到達可能不確実性、有限hold、authority数値、B2閉ループ契約を固定。production退避を先に実装しない。Cはさらに後。
 
 ## 直近の実装と証拠
 
@@ -36,6 +36,8 @@ Driver退避・production旗生成配線とCの長時間受け入れは未実装
 [S-02証拠と限定範囲](docs/phase-4-aero-wake-s02.md): 円形条件での受け入れ。旧Aoyama診断は近接帯1.3%で未成立のまま保持。
 道路内判定は60Hz・車体中心。全車体/連続時間/実コース一般安全性・dirty-air単独の効果は証明していない。
 
+- 今回の再開: 旧manifestの全記録hashが一致、sim-driver release21 PASS/診断1 ignored。新規変更は事前登録と引継ぎ文書のみ。Sol Mediumを明示要求したがruntime実モデル/effort情報は非公開。新しい探索の実装・実行・独立受け入れは未完了。
+
 ## 保持する境界と持ち越し
 
 - sim-raceの依存はsim-math/sim-trackのみ。sim-raceとsim-coreの相互依存を追加しない。旗信号の翻訳は配線層。
@@ -47,7 +49,7 @@ Driver退避・production旗生成配線とCの長時間受け入れは未実装
 
 ## Gitと再開時の確認
 
-更新開始時: master、worktree clean、origin/masterに対しahead117/behind698。fetchしていないためremoteの最新状態は未確認。push/merge未実施。
+更新開始時: master、worktree clean、origin/masterに対しahead118/behind698。fetchしていないためremoteの最新状態は未確認。push/merge未実施。
 既存の分岐を勝手にreset/rebaseしない。再開時は `git status --short --branch` と `git log -3 --oneline` を確認。
 
 対象release testsから始め、統合境界でworkspace release suite、clippy、fmtを実行。ignoreされた旧診断を通常suiteのPASSだけで受け入れ済みにしない。
