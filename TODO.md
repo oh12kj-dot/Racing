@@ -12,7 +12,9 @@ B2未凍結/未実装、reserved-C2-ownershipは未証明。[限定判断](docs/
 - [x] R5B test-only実装と合成検証（crates/sim-driver/src/blue_flag_r5b.rs、cfg(test, observation)）。
 - [x] R5B algebra観測の事前登録 → [登録](docs/phase-4-blue-flag-r5b-observation.md)。
 - [x] R5B algebra観測の実装・実行・結果文書 → [結果](docs/phase-4-blue-flag-r5b-results.md)。profile 3,084/7,392・候補1,042,920/2,503,008がR5B_PASS、全156,438探索に通過あり、乖離0。幾何証明ではない。
-- [ ] 合成scalar/envelopeとproduction whole-footprint投影のinterval enclosureを成立させる。
+- [x] 合成scalar enclosure契約＋事前登録 → [契約](docs/phase-4-blue-flag-scalar-enclosure.md)。D3でbody gateを「footprint包含（tube bound）」と「production投影はreference/車輪接地点のみ」に再定義。
+- [ ] scalar enclosure実装・合成検証・Opus D1健全性監査・R5B_PASS 1,042,920候補の観測（NEXT SONNET TASK）。
+- [ ] footprint包含（frame-map tube bound）と投影整合性の契約・観測。
 - [ ] 幾何/完全遅延traffic/到達可能不確実性/有限hold/authority数値を含むB2閉ループ契約固定。
 - [ ] B2 production退避・旗生成配線実装と検証。
 - [ ] Stage C事前登録・長時間受け入れ。その後TASK-4-9統合受け入れ。
@@ -24,7 +26,16 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-次は Opus による合成scalar/envelopeとwhole-footprint投影のinterval enclosure設計（R5b::enclose()をoffset入力に使う）。実装は設計契約確定後。
+[scalar enclosure契約](docs/phase-4-blue-flag-scalar-enclosure.md)を全文どおり実装する（cfg(test, observation)、sim-driver）。Sonnet high。
+
+IMPORTANT IMPLEMENTATION CONTRACT:
+- 包含対象はproductionが計算する値。同一演算順・同一分岐の自然interval拡張、演算ごと外向き丸め（既存up/down）。
+- sin/cos/atan/powiはTB1（≤4ulp）で拡幅し単調区間でのみ評価。TB1は参照格子で整合確認（証明扱いしない）。
+- 跨ぐ分岐は和集合。index/floorは登録済みknot（trajectory/corridor station、±1m、frame 0.5m、section、seam）で分割。
+- settlingのoffsetはR5B評価器アルゴリズムのinterval拡張（enclose()はgateに使わない）。prefixはOffsetPathのinterval拡張。
+- a_plannerは点値、a_actualはaxle反復4回込みのinterval拡張、k∋0なら3符号の最小。
+- 予算は12段/4096 leaf不変。CERTIFIED/PROVEN_FAIL/UNCERTIFIEDのみ、epsilon禁止。BODY_UNCERTIFIED/full_certificate=false維持。
+- まず合成検証まで実装してcommitし停止（asset runはOpus D1監査後）。productionと既存観測は不変。
 
 ## M-B / F-4-7-15 再評価
 

@@ -11,7 +11,7 @@ B2退避は DESIGN CHANGE REQUIRED / NOT FROZEN / NOT IMPLEMENTED。
 2,897開始点×18構成×3位相×16候補 = 2,503,008候補。探索条件・閾値は不変。
 元の開始点集合を保持し、サンプルには実際の補間stationと±1m-heading/frame/section/seam境界を含める。
 
-1. [R5B algebra観測](docs/phase-4-blue-flag-r5b-results.md)完了（test-only、algebraのみ）。次はOpusが合成scalar/envelopeとwhole-footprint投影のinterval enclosureを設計（`R5b::enclose()`が入力）。過去の条件・数値を調整しない。
+1. [R5B algebra観測](docs/phase-4-blue-flag-r5b-results.md)完了。[scalar enclosure契約](docs/phase-4-blue-flag-scalar-enclosure.md)確定（production計算値の自然interval拡張、TB1=超越関数≤4ulpを明示仮定）。D3: body gateはfootprint包含（tube bound）とproduction投影点（reference/車輪）の整合性へ再定義、別契約。次はTODOのNEXT SONNET TASK→Opus D1監査→asset run。過去の条件・数値を調整しない。
 2. R5B通過はoffset algebraの前提のみ。健全なscalar/footprint enclosureが未成立で、reserved-C2-ownershipは未証明。production退避を先に実装しない。
 3. 幾何の後に完全遅延traffic/coverage、到達可能不確実性、reservation/revalidation、有限hold/return、authority数値、B2閉ループ契約。Stage Cの長時間受け入れはさらに後。
 
