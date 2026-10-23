@@ -5,6 +5,8 @@
 //! No epsilon applies to them; the 1e-10 threshold bounds only the initial
 //! C2 handover jump, which is computed exactly with error-free transforms.
 
+mod observation;
+
 /// Registered numerical-consistency threshold for the handover jump (u units).
 const JUMP_LIMIT: f64 = 1e-10;
 

@@ -1,7 +1,7 @@
 # HANDOFF.md — 現在状態
 
 更新: 2026-10-23。作業場所: C:\AI\App_Dev\Racing。
-更新開始HEAD: 38f233b。文書自身のcommitは git log -1 で確認。
+更新開始HEAD: df62770。文書自身のcommitは git log -1 で確認。
 
 ## 再開点
 
@@ -11,14 +11,15 @@ B2退避は DESIGN CHANGE REQUIRED / NOT FROZEN / NOT IMPLEMENTED。
 2,897開始点×18構成×3位相×16候補 = 2,503,008候補。探索条件・閾値は不変。
 元の開始点集合を保持し、サンプルには実際の補間stationと±1m-heading/frame/section/seam境界を含める。
 
-1. [R5B契約](docs/phase-4-blue-flag-offset-representation.md)のtest-only実装＋合成検証は完了（`blue_flag_r5b.rs`、cfg(test, observation)、10テスト）。次はR5B asset観測の新規日付付き事前登録（Opus設計、同一母集団・16対）。過去の条件・数値を調整しない。
-2. その後にも合成scalar/envelopeとproduction whole-footprint投影の健全なinterval enclosureが必要。reserved-C2-ownershipは未証明。production退避を先に実装しない。
+1. [R5B algebra観測](docs/phase-4-blue-flag-r5b-results.md)完了（test-only、algebraのみ）。次はOpusが合成scalar/envelopeとwhole-footprint投影のinterval enclosureを設計（`R5b::enclose()`が入力）。過去の条件・数値を調整しない。
+2. R5B通過はoffset algebraの前提のみ。健全なscalar/footprint enclosureが未成立で、reserved-C2-ownershipは未証明。production退避を先に実装しない。
 3. 幾何の後に完全遅延traffic/coverage、到達可能不確実性、reservation/revalidation、有限hold/return、authority数値、B2閉ループ契約。Stage Cの長時間受け入れはさらに後。
 
 ## 証拠と限界
 
 - [証拠manifest](docs/evidence/blue-flag-forward-settling/manifest.json)・[全件照合](docs/evidence/blue-flag-forward-settling/verification.json)・[再現一致](docs/evidence/blue-flag-forward-settling/replay.json)。2,503,008行/156,438探索を両runで照合、全6出力SHA256一致。raw/厳密証明表/first-completeはtarget/blue-flag-forward-settling。
 - Fraction/Sturmで7,392種類の入力を厳密検証。候補単位で理想非逆転1,280,460、理想＋数値screen472,976、厳密ALGEBRA/全幾何証明0。uniform評価誤差enclosureの境界接触未解決と、実際の丸め多項式terminal逆転を区別。負勾配をepsilonでPASSにしない。
+- [R5B証拠](docs/evidence/blue-flag-r5b/manifest.json)・独立Fraction照合PASS・未改変再現SHA256一致。R5B_PASS: profile 3,084/7,392、候補1,042,920/2,503,008（全て旧ideal非逆転に含まれ乖離0）、POLYGON_REJECT 1,460,088（うち旧ideal真237,540は位相0.75の保守的棄却）、JUMP/SPAN reject 0、全156,438探索に通過あり。評価器整合違反0。geometry証明ではない。
 - SCALAR_UNCERTIFIED / BODY_UNCERTIFIEDを全候補で保持。whole-footprintのproduction world_to_trackと合成scalar/envelopeのinterval extensionは未実装。全幾何証明は出せない。
 - offset C2と基準/world経路C2を区別する。基準はC1、Planner合成曲率はworld曲線の微分幾何曲率そのものではない。終端5mプローブはpassing/hold policyではない。
 - 棄却試行はtargetのroot-duplication-aborted/partition-abortedにNOT ACCEPTEDとして保存。元SHA256一致の拒否ソース・入力・途中rawを保持。[詳細とhash](docs/evidence/blue-flag-forward-settling/manifest.json)。

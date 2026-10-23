@@ -1,0 +1,40 @@
+{
+  "status": "PASS_INDEPENDENT_EXACT_VERIFICATION",
+  "profiles": 7392,
+  "profile_fields_compared": 118272,
+  "candidates": 2503008,
+  "searches": 156438,
+  "profile_outcomes": {
+    "R5B_PASS": 3084,
+    "R5B_POLYGON_REJECT": 4308,
+    "R5B_JUMP_REJECT": 0,
+    "R5B_SPAN_INVALID": 0
+  },
+  "candidate_outcomes": {
+    "R5B_PASS": 1042920,
+    "R5B_POLYGON_REJECT": 1460088,
+    "R5B_JUMP_REJECT": 0,
+    "R5B_SPAN_INVALID": 0
+  },
+  "max_exact_j1_over_pass": 1.739099057433893e-15,
+  "max_exact_j2_over_pass": 1.5903944827755355e-14,
+  "reporting_value_not_correctly_rounded_profiles": 0,
+  "files": [
+    {
+      "name": "preflight.json",
+      "sha256": "a9b8887f286b7eb67f0cb083fcfb523cd7c5611dfdba2fa06546e3f529168ec6"
+    },
+    {
+      "name": "profiles-r5b.csv",
+      "sha256": "ce01b7ed2968a28532738d531db08ac059e47667f3a3c3b6054be854644e5b0a"
+    },
+    {
+      "name": "candidates-r5b.csv",
+      "sha256": "2dafe0021ad76904cb68a97b0cd661eb54484cd94f0281e105c34a168fbb8411"
+    },
+    {
+      "name": "summary.json",
+      "sha256": "9f736c72b1f69faa2b38d38387427c94bc89105de5dbc56958748c6ee1385e5e"
+    }
+  ]
+}
