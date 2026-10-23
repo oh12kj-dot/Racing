@@ -62,6 +62,8 @@ pub(crate) fn meet(a: Iv, b: Iv) -> Option<Iv> {
 // exact result needs no widening: it already equals both the production float and
 // the exact real value. Every inexact result is widened outward by one ulp.
 
+const TINY: f64 = 1.0e-280;
+
 fn two_sum(a: f64, b: f64) -> (f64, f64) {
     let s = a + b;
     let bb = s - a;
@@ -80,7 +82,8 @@ fn add_ends(a: f64, b: f64) -> (f64, f64) {
 
 fn mul_ends(a: f64, b: f64) -> (f64, f64) {
     let p = a * b;
-    if !p.is_finite() || a.mul_add(b, -p) == 0.0 {
+    // Below this magnitude the fma residual itself may round, so exactness is not trusted.
+    if !p.is_finite() || a == 0.0 || b == 0.0 || (p.abs() >= TINY && a.mul_add(b, -p) == 0.0) {
         (p, p)
     } else {
         (down(p), up(p))
@@ -89,7 +92,10 @@ fn mul_ends(a: f64, b: f64) -> (f64, f64) {
 
 fn div_ends(a: f64, b: f64) -> (f64, f64) {
     let q = a / b;
-    if !q.is_finite() || (-q).mul_add(b, a) == 0.0 {
+    if !q.is_finite()
+        || a == 0.0
+        || (q.abs() >= TINY && a.abs() >= TINY && (-q).mul_add(b, a) == 0.0)
+    {
         (q, q)
     } else {
         (down(q), up(q))
@@ -229,8 +235,11 @@ pub(crate) fn widen(a: Iv, n: u32) -> Iv {
     norm(lo, hi)
 }
 
+// The libm endpoint value is within TB1 of the exact endpoint, and an interior
+// libm result is within TB1 of an exact value inside the exact endpoint range, so
+// enclosing every interior production result needs twice TB1 around endpoint values.
 fn widen_val(lo: f64, hi: f64) -> Iv {
-    widen(norm(lo, hi), TB1_ULPS)
+    widen(norm(lo, hi), 2 * TB1_ULPS)
 }
 
 // ---- TB1 transcendental functions ----

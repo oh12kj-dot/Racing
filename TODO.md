@@ -27,6 +27,8 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
+Opus D1監査 2026-10-24: APPROVED WITH NOTES。是正済み: TB1はlibm端点値の周りに2×4ulp（内部点のlibm結果を包含するため）、FMA残差の正確性判定は|x|<1e-280で不信任（0は正確）。tan TB1扱い・exact結果非拡幅・sampled乖離をflag出力（非abort、結果文書で全件説明）は承認。
+
 Opus D1健全性監査が通過した後に限り、[scalar enclosure契約](docs/phase-4-blue-flag-scalar-enclosure.md)のasset observationを実行する（Sonnet medium。実装は変更しない）。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
