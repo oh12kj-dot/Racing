@@ -27,15 +27,7 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-Opus D1監査 2026-10-24: APPROVED WITH NOTES。是正済み: TB1はlibm端点値の周りに2×4ulp（内部点のlibm結果を包含するため）、FMA残差の正確性判定は|x|<1e-280で不信任（0は正確）。tan TB1扱い・exact結果非拡幅・sampled乖離をflag出力（非abort、結果文書で全件説明）は承認。
-
-Opus D1健全性監査が通過した後に限り、[scalar enclosure契約](docs/phase-4-blue-flag-scalar-enclosure.md)のasset observationを実行する（Sonnet medium。実装は変更しない）。
-
-IMPORTANT IMPLEMENTATION CONTRACT:
-- 監査前に実行しない。監査指摘は修正→合成検証再実行。契約文書(SHA256 fcf94bb7…)・母集団・予算(12段/4096)・閾値は不変。
-- `cargo test --release -p sim-driver --features observation blue_flag_scalar_observation -- --ignored --nocapture`（出力target/blue-flag-scalar、SCALAR_OUT/SCALAR_THREADS）。入力identity: candidates-r5b.csv 2dafe002…、raw.csv 7e574394…。不一致・欠落は中止。
-- 未改変再実行1回でoutput-hashes.jsonのSHA256一致を確認。6時間超過は停止して報告（母集団・予算を縮めない）。
-- 結果文書＋compact evidenceをdocsへ。BODY_UNCERTIFIED/full_certificate=false維持。サンプル失敗が証明済みgate内にある場合は実装誤りとして報告。
+次はOpusによるfootprint包含（frame map Φ(σ,τ)のtube/local-inverse bound、1m clearance）とproduction投影整合性（reference/車輪接地点のみ）の契約設計。対象はSCALAR_CERTIFIED 403,023候補。
 
 ## M-B / F-4-7-15 再評価
 
