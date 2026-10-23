@@ -1,7 +1,7 @@
 # HANDOFF.md — 現在状態
 
-更新: 2026-10-02。作業場所: C:\AI\App_Dev\Racing。
-更新開始HEAD: ced4d8e。文書自身のcommitは git log -1 で確認。
+更新: 2026-10-23。作業場所: C:\AI\App_Dev\Racing。
+更新開始HEAD: 38f233b。文書自身のcommitは git log -1 で確認。
 
 ## 再開点
 
@@ -11,7 +11,7 @@ B2退避は DESIGN CHANGE REQUIRED / NOT FROZEN / NOT IMPLEMENTED。
 2,897開始点×18構成×3位相×16候補 = 2,503,008候補。探索条件・閾値は不変。
 元の開始点集合を保持し、サンプルには実際の補間stationと±1m-heading/frame/section/seam境界を含める。
 
-1. [限定判断](docs/phase-4-blue-flag-forward-settling-judgment.md)の次の前提を設計: 端点・非逆転・範囲を境界接触まで証明できる表現と実評価器の契約。現行uniform誤差boundでは端点接触を証明できない。過去の条件・数値を調整しない。
+1. [R5B契約](docs/phase-4-blue-flag-offset-representation.md)（Opus設計済み）: Bernstein制御点P3=P4=P5=Y bitwise、単調制御多角形の厳密比較証明、clamp付きde Casteljau評価器、初期導関数jumpは厳密記録。次はTODOのNEXT SONNET TASK（test-only実装＋合成検証）、その後に新規事前登録で有限観測。過去の条件・数値を調整しない。
 2. その後にも合成scalar/envelopeとproduction whole-footprint投影の健全なinterval enclosureが必要。reserved-C2-ownershipは未証明。production退避を先に実装しない。
 3. 幾何の後に完全遅延traffic/coverage、到達可能不確実性、reservation/revalidation、有限hold/return、authority数値、B2閉ループ契約。Stage Cの長時間受け入れはさらに後。
 
