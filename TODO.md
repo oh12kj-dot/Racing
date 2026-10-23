@@ -10,7 +10,8 @@ B2未凍結/未実装、reserved-C2-ownershipは未証明。[限定判断](docs/
 
 - [x] 端点・非逆転・範囲を境界接触まで証明できるoffset表現と実評価器の契約を設計 → [R5B契約](docs/phase-4-blue-flag-offset-representation.md)。
 - [x] R5B test-only実装と合成検証（crates/sim-driver/src/blue_flag_r5b.rs、cfg(test, observation)）。
-- [ ] R5Bで同一母集団・16対の新規日付付き事前登録 → 有限観測。
+- [x] R5B algebra観測の事前登録 → [登録](docs/phase-4-blue-flag-r5b-observation.md)。
+- [ ] R5B algebra観測の実装・実行・結果文書（NEXT SONNET TASK）。
 - [ ] 合成scalar/envelopeとproduction whole-footprint投影のinterval enclosureを成立させる。
 - [ ] 幾何/完全遅延traffic/到達可能不確実性/有限hold/authority数値を含むB2閉ループ契約固定。
 - [ ] B2 production退避・旗生成配線実装と検証。
@@ -23,7 +24,15 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-次は R5B asset観測の新規日付付き事前登録（Opus設計）。
+[R5B algebra観測の事前登録](docs/phase-4-blue-flag-r5b-observation.md)を全文どおり実装・実行する（test-only、`#[ignore]`、feature=observation）。
+
+IMPORTANT IMPLEMENTATION CONTRACT:
+- 入力は閉じた観測のprofiles.csv/raw.csvのみ。manifestのSHA256・件数・17桁round-tripを先に検証し、失敗は全体abort。
+- span妥当性は旧行のproof_failureから継承。R5b::buildはmax_span=+∞。
+- Python Fraction独立照合を全7,392 profileで一致させる。評価器整合性違反は実装エラー。
+- 全候補SCALAR_UNCERTIFIED/BODY_UNCERTIFIED/full_certificate=false。sampled screen名を流用しない。
+- 定数・閾値・格子を結果に合わせて変更しない。1回の無変更再生成でSHA256一致を確認。
+- 結果文書docs/phase-4-blue-flag-r5b-results.mdとdocs/evidence/blue-flag-r5b/を作成。
 
 ## M-B / F-4-7-15 再評価
 
