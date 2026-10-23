@@ -11,8 +11,8 @@ B2退避は DESIGN CHANGE REQUIRED / NOT FROZEN / NOT IMPLEMENTED。
 2,897開始点×18構成×3位相×16候補 = 2,503,008候補。探索条件・閾値は不変。
 元の開始点集合を保持し、サンプルには実際の補間stationと±1m-heading/frame/section/seam境界を含める。
 
-1. [scalar enclosure契約](docs/phase-4-blue-flag-scalar-enclosure.md)をsim-driver test-onlyで実装・合成検証済み（crates/sim-driver/src/blue_flag_scalar/、production点評価との整合・TB1参照格子・PROVEN_FAIL/予算UNCERTIFIED構成例）。asset runは#[ignore]で未実行。次はOpus D1健全性監査（TB1 4ulp解釈・exact無拡幅・tan追加・予算計数・分岐和集合/分割）→TODOのNEXT SONNET TASK。D3: body gateはfootprint包含（tube bound）とproduction投影点整合へ別契約。過去の条件・数値を調整しない。
-2. R5B通過はoffset algebraの前提のみ。健全なscalar/footprint enclosureが未成立で、reserved-C2-ownershipは未証明。production退避を先に実装しない。
+1. [scalar enclosure観測](docs/phase-4-blue-flag-scalar-results.md)完了（D1監査済み、TB1=超越関数≤4ulp仮定、replay一致）。R5B_PASS 1,042,920中SCALAR_CERTIFIED 403,023。次はOpusがfootprint包含（tube bound）と投影点整合性の契約を設計（scalar契約D3）。過去の条件・数値を調整しない。
+2. R5B/scalar通過はoffset algebraと合成scalarの前提のみ。footprint包含が未成立で、reserved-C2-ownershipは未証明。production退避を先に実装しない。
 3. 幾何の後に完全遅延traffic/coverage、到達可能不確実性、reservation/revalidation、有限hold/return、authority数値、B2閉ループ契約。Stage Cの長時間受け入れはさらに後。
 
 ## 証拠と限界
