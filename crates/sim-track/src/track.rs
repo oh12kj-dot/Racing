@@ -261,6 +261,13 @@ impl Track {
         knots
     }
 
+    /// Read-only frame table `(frame_s, frame_banking)` for opt-in interval diagnostics.
+    #[cfg(feature = "observation")]
+    #[doc(hidden)]
+    pub fn frame_banking_table_for_observation(&self) -> (&[f64], &[f64]) {
+        (&self.frame_s, &self.frame_banking)
+    }
+
     /// 閉曲線か。
     #[inline]
     pub fn is_closed(&self) -> bool {

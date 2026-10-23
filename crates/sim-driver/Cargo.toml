@@ -22,4 +22,4 @@ sim-line = { path = "../sim-line", default-features = false }
 default = ["serde"]
 serde = ["sim-track/serde", "sim-vehicle/serde", "sim-line/serde"]
 # Read-only geometry diagnostics, explicitly opted in; no Driver behavior change.
-observation = ["serde", "sim-track/observation"]
+observation = ["serde", "sim-track/observation", "sim-line/observation"]

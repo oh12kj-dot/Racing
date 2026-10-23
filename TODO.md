@@ -1,6 +1,6 @@
 # TODO.md — 現在実行するタスク
 
-更新: 2026-10-23。まず[HANDOFF](HANDOFF.md)を読む。
+更新: 2026-10-24。まず[HANDOFF](HANDOFF.md)を読む。
 現在: Phase4 / TASK-4-8 B2。A/B1実装済み。
 [有限観測](docs/phase-4-blue-flag-forward-settling-results.md)は2,503,008候補の全件照合と全6出力の未改変SHA256再現まで完了。
 B2未凍結/未実装、reserved-C2-ownershipは未証明。[限定判断](docs/phase-4-blue-flag-forward-settling-judgment.md)を次の設計入口とする。
@@ -13,7 +13,8 @@ B2未凍結/未実装、reserved-C2-ownershipは未証明。[限定判断](docs/
 - [x] R5B algebra観測の事前登録 → [登録](docs/phase-4-blue-flag-r5b-observation.md)。
 - [x] R5B algebra観測の実装・実行・結果文書 → [結果](docs/phase-4-blue-flag-r5b-results.md)。profile 3,084/7,392・候補1,042,920/2,503,008がR5B_PASS、全156,438探索に通過あり、乖離0。幾何証明ではない。
 - [x] 合成scalar enclosure契約＋事前登録 → [契約](docs/phase-4-blue-flag-scalar-enclosure.md)。D3でbody gateを「footprint包含（tube bound）」と「production投影はreference/車輪接地点のみ」に再定義。
-- [ ] scalar enclosure実装・合成検証・Opus D1健全性監査・R5B_PASS 1,042,920候補の観測（NEXT SONNET TASK）。
+- [x] scalar enclosure実装＋合成検証（cfg(test, observation): crates/sim-driver/src/blue_flag_scalar/、32 PASS・asset run用#[ignore]ハーネス1）。TB1参照格子・production点評価整合・PROVEN_FAIL/予算UNCERTIFIED構成例。asset run未実行。
+- [ ] Opus D1健全性監査（TB1 4ulp解釈・exact無拡幅・tan追加・予算計数・分岐和集合/分割）→ R5B_PASS 1,042,920候補のscalar観測（NEXT SONNET TASK）。
 - [ ] footprint包含（frame-map tube bound）と投影整合性の契約・観測。
 - [ ] 幾何/完全遅延traffic/到達可能不確実性/有限hold/authority数値を含むB2閉ループ契約固定。
 - [ ] B2 production退避・旗生成配線実装と検証。
@@ -26,16 +27,13 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-[scalar enclosure契約](docs/phase-4-blue-flag-scalar-enclosure.md)を全文どおり実装する（cfg(test, observation)、sim-driver）。Sonnet high。
+Opus D1健全性監査が通過した後に限り、[scalar enclosure契約](docs/phase-4-blue-flag-scalar-enclosure.md)のasset observationを実行する（Sonnet medium。実装は変更しない）。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
-- 包含対象はproductionが計算する値。同一演算順・同一分岐の自然interval拡張、演算ごと外向き丸め（既存up/down）。
-- sin/cos/atan/powiはTB1（≤4ulp）で拡幅し単調区間でのみ評価。TB1は参照格子で整合確認（証明扱いしない）。
-- 跨ぐ分岐は和集合。index/floorは登録済みknot（trajectory/corridor station、±1m、frame 0.5m、section、seam）で分割。
-- settlingのoffsetはR5B評価器アルゴリズムのinterval拡張（enclose()はgateに使わない）。prefixはOffsetPathのinterval拡張。
-- a_plannerは点値、a_actualはaxle反復4回込みのinterval拡張、k∋0なら3符号の最小。
-- 予算は12段/4096 leaf不変。CERTIFIED/PROVEN_FAIL/UNCERTIFIEDのみ、epsilon禁止。BODY_UNCERTIFIED/full_certificate=false維持。
-- まず合成検証まで実装してcommitし停止（asset runはOpus D1監査後）。productionと既存観測は不変。
+- 監査前に実行しない。監査指摘は修正→合成検証再実行。契約文書(SHA256 fcf94bb7…)・母集団・予算(12段/4096)・閾値は不変。
+- `cargo test --release -p sim-driver --features observation blue_flag_scalar_observation -- --ignored --nocapture`（出力target/blue-flag-scalar、SCALAR_OUT/SCALAR_THREADS）。入力identity: candidates-r5b.csv 2dafe002…、raw.csv 7e574394…。不一致・欠落は中止。
+- 未改変再実行1回でoutput-hashes.jsonのSHA256一致を確認。6時間超過は停止して報告（母集団・予算を縮めない）。
+- 結果文書＋compact evidenceをdocsへ。BODY_UNCERTIFIED/full_certificate=false維持。サンプル失敗が証明済みgate内にある場合は実装誤りとして報告。
 
 ## M-B / F-4-7-15 再評価
 

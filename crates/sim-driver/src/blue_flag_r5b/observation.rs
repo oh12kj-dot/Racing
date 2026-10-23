@@ -147,13 +147,13 @@ impl Sha256 {
     }
 }
 
-fn sha256_bytes(data: &[u8]) -> String {
+pub(crate) fn sha256_bytes(data: &[u8]) -> String {
     let mut s = Sha256::new();
     s.update(data);
     s.finish()
 }
 
-fn sha256_file(path: &Path) -> Result<String, String> {
+pub(crate) fn sha256_file(path: &Path) -> Result<String, String> {
     let mut f = File::open(path).map_err(|e| format!("open {}: {e}", path.display()))?;
     let mut s = Sha256::new();
     let mut buf = vec![0u8; 4 << 20];
@@ -444,7 +444,7 @@ fn agg_json(a: &Agg) -> String {
     )
 }
 
-fn jstr(s: &str) -> String {
+pub(crate) fn jstr(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
@@ -475,7 +475,7 @@ struct Config {
     provenance: bool,
 }
 
-fn run_git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
+pub(crate) fn run_git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     let o = Command::new("git")
         .arg("-C")
         .arg(root)
@@ -542,7 +542,7 @@ fn preflight(cfg: &Config, hashes: (&str, &str)) -> Result<String, String> {
     Ok(format!("{{{}}}\n", f.join(",")))
 }
 
-fn g17(x: f64) -> String {
+pub(crate) fn g17(x: f64) -> String {
     format!("{x:.17e}")
 }
 

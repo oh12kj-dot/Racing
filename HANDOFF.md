@@ -1,7 +1,7 @@
 # HANDOFF.md — 現在状態
 
-更新: 2026-10-23。作業場所: C:\AI\App_Dev\Racing。
-更新開始HEAD: df62770。文書自身のcommitは git log -1 で確認。
+更新: 2026-10-24。作業場所: C:\AI\App_Dev\Racing。
+更新開始HEAD: 6886799。文書自身のcommitは git log -1 で確認。
 
 ## 再開点
 
@@ -11,7 +11,7 @@ B2退避は DESIGN CHANGE REQUIRED / NOT FROZEN / NOT IMPLEMENTED。
 2,897開始点×18構成×3位相×16候補 = 2,503,008候補。探索条件・閾値は不変。
 元の開始点集合を保持し、サンプルには実際の補間stationと±1m-heading/frame/section/seam境界を含める。
 
-1. [R5B algebra観測](docs/phase-4-blue-flag-r5b-results.md)完了。[scalar enclosure契約](docs/phase-4-blue-flag-scalar-enclosure.md)確定（production計算値の自然interval拡張、TB1=超越関数≤4ulpを明示仮定）。D3: body gateはfootprint包含（tube bound）とproduction投影点（reference/車輪）の整合性へ再定義、別契約。次はTODOのNEXT SONNET TASK→Opus D1監査→asset run。過去の条件・数値を調整しない。
+1. [scalar enclosure契約](docs/phase-4-blue-flag-scalar-enclosure.md)をsim-driver test-onlyで実装・合成検証済み（crates/sim-driver/src/blue_flag_scalar/、production点評価との整合・TB1参照格子・PROVEN_FAIL/予算UNCERTIFIED構成例）。asset runは#[ignore]で未実行。次はOpus D1健全性監査（TB1 4ulp解釈・exact無拡幅・tan追加・予算計数・分岐和集合/分割）→TODOのNEXT SONNET TASK。D3: body gateはfootprint包含（tube bound）とproduction投影点整合へ別契約。過去の条件・数値を調整しない。
 2. R5B通過はoffset algebraの前提のみ。健全なscalar/footprint enclosureが未成立で、reserved-C2-ownershipは未証明。production退避を先に実装しない。
 3. 幾何の後に完全遅延traffic/coverage、到達可能不確実性、reservation/revalidation、有限hold/return、authority数値、B2閉ループ契約。Stage Cの長時間受け入れはさらに後。
 
@@ -20,12 +20,12 @@ B2退避は DESIGN CHANGE REQUIRED / NOT FROZEN / NOT IMPLEMENTED。
 - [証拠manifest](docs/evidence/blue-flag-forward-settling/manifest.json)・[全件照合](docs/evidence/blue-flag-forward-settling/verification.json)・[再現一致](docs/evidence/blue-flag-forward-settling/replay.json)。2,503,008行/156,438探索を両runで照合、全6出力SHA256一致。raw/厳密証明表/first-completeはtarget/blue-flag-forward-settling。
 - Fraction/Sturmで7,392種類の入力を厳密検証。候補単位で理想非逆転1,280,460、理想＋数値screen472,976、厳密ALGEBRA/全幾何証明0。uniform評価誤差enclosureの境界接触未解決と、実際の丸め多項式terminal逆転を区別。負勾配をepsilonでPASSにしない。
 - [R5B証拠](docs/evidence/blue-flag-r5b/manifest.json)・独立Fraction照合PASS・未改変再現SHA256一致。R5B_PASS: profile 3,084/7,392、候補1,042,920/2,503,008（全て旧ideal非逆転に含まれ乖離0）、POLYGON_REJECT 1,460,088（うち旧ideal真237,540は位相0.75の保守的棄却）、JUMP/SPAN reject 0、全156,438探索に通過あり。評価器整合違反0。geometry証明ではない。
-- SCALAR_UNCERTIFIED / BODY_UNCERTIFIEDを全候補で保持。whole-footprintのproduction world_to_trackと合成scalar/envelopeのinterval extensionは未実装。全幾何証明は出せない。
+- 閉じた観測ではSCALAR_UNCERTIFIED / BODY_UNCERTIFIEDを全候補で保持。合成scalar/envelopeのinterval extensionはtest-only実装済み（asset未観測）、whole-footprint world_to_trackは未実装。全幾何証明は出せない。
 - offset C2と基準/world経路C2を区別する。基準はC1、Planner合成曲率はworld曲線の微分幾何曲率そのものではない。終端5mプローブはpassing/hold policyではない。
 - 棄却試行はtargetのroot-duplication-aborted/partition-abortedにNOT ACCEPTEDとして保存。元SHA256一致の拒否ソース・入力・途中rawを保持。[詳細とhash](docs/evidence/blue-flag-forward-settling/manifest.json)。
 - 根重複P2・station演算順・prefix極値点の是正と回帰確認済み。探索条件は不変。詳細な修正履歴は結果文書/棄却証拠へ分離。
 - requested gpt-6.1-sol / Medium。runtime実モデル/effort情報は非公開。実モデル確認済みSolレビューとは記録しない。
-- driver observation release23 PASS/診断3 ignored、track observation release31 PASS、workspace既定312 PASS/95 ignored。対象clippy warnings denied、fmt、diff check、driver no-default-features release check PASS。長時間ゲート未実行。
+- driver observation release 62 PASS/ignored 5（scalar新規32 PASS＋ignored1）、sim-line/sim-track observation PASS。対象clippy warnings denied、fmt、diff check、driver no-default-features release check PASS。長時間ゲート未実行。
 
 ## 保持する境界
 

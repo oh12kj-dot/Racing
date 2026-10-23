@@ -5,7 +5,7 @@
 //! No epsilon applies to them; the 1e-10 threshold bounds only the initial
 //! C2 handover jump, which is computed exactly with error-free transforms.
 
-mod observation;
+pub(crate) mod observation;
 
 /// Registered numerical-consistency threshold for the handover jump (u units).
 const JUMP_LIMIT: f64 = 1e-10;
@@ -267,7 +267,7 @@ pub fn jumps(p: &[f64; 6], h: f64, d: f64, e: f64) -> (Expansion, Expansion) {
 // ---- outward-rounded intervals ----
 
 // Workspace MSRV is 1.85; f64::next_up/next_down are stable only from 1.86.
-fn up(x: f64) -> f64 {
+pub(crate) fn up(x: f64) -> f64 {
     if x.is_nan() || x == f64::INFINITY {
         x
     } else if x == 0.0 {
@@ -278,7 +278,7 @@ fn up(x: f64) -> f64 {
         f64::from_bits(x.to_bits() - 1)
     }
 }
-fn down(x: f64) -> f64 {
+pub(crate) fn down(x: f64) -> f64 {
     -up(-x)
 }
 

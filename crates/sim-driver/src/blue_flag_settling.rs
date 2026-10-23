@@ -9,9 +9,9 @@ use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::PathBuf;
 
-const SPANS: [f64; 4] = [0.25, 0.5, 1.0, 2.0];
-const ENDS: [f64; 4] = [0.125, 0.25, 0.5, 1.0];
-const PHASES: [f64; 3] = [0.25, 0.5, 0.75];
+pub(crate) const SPANS: [f64; 4] = [0.25, 0.5, 1.0, 2.0];
+pub(crate) const ENDS: [f64; 4] = [0.125, 0.25, 0.5, 1.0];
+pub(crate) const PHASES: [f64; 3] = [0.25, 0.5, 0.75];
 const TOTAL: usize = 2_503_008;
 
 fn root() -> PathBuf {
@@ -21,17 +21,17 @@ fn output() -> PathBuf {
     root().join("target/blue-flag-forward-settling")
 }
 
-struct Fixture {
-    track: Track,
-    params: VehicleParams,
-    corridor: Corridor,
-    trajectory: Trajectory,
-    envelope: PerformanceEnvelope,
-    starts: Vec<f64>,
-    knots: Vec<f64>,
+pub(crate) struct Fixture {
+    pub(crate) track: Track,
+    pub(crate) params: VehicleParams,
+    pub(crate) corridor: Corridor,
+    pub(crate) trajectory: Trajectory,
+    pub(crate) envelope: PerformanceEnvelope,
+    pub(crate) starts: Vec<f64>,
+    pub(crate) knots: Vec<f64>,
 }
 impl Fixture {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let track = load_track(root().join("assets/tracks/aoyama_ring.track.json")).unwrap();
         let params = VehicleParams::from_json_str(include_str!(
             "../../../assets/vehicles/gt_proto_a.spec.json"
@@ -65,17 +65,24 @@ impl Fixture {
 }
 
 #[derive(Clone)]
-struct Candidate {
-    y: f64,
-    d: f64,
-    e: f64,
-    end: f64,
-    span: f64,
-    side: f64,
+pub(crate) struct Candidate {
+    pub(crate) y: f64,
+    pub(crate) d: f64,
+    pub(crate) e: f64,
+    pub(crate) end: f64,
+    pub(crate) span: f64,
+    pub(crate) side: f64,
     a: [f64; 6],
 }
 impl Candidate {
-    fn new(path: &OffsetPath, track: &Track, s: f64, span: f64, delta: f64, side: f64) -> Self {
+    pub(crate) fn new(
+        path: &OffsetPath,
+        track: &Track,
+        s: f64,
+        span: f64,
+        delta: f64,
+        side: f64,
+    ) -> Self {
         let y = path.dt(track, s);
         let d = path.dt1(track, s);
         let e = path.dt2(track, s);
