@@ -31,9 +31,15 @@ uniform評価誤差boundで端点接触を証明できない問題と、実際�
 scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/閾値/asset/seed/数値予算を結果に合わせて変更しない。
 全幾何証明・B2凍結・TASK-4-8完了は未達。
 
-# NEXT: Opus裁定待ち（B2 fixtures v4）
+# NEXT SONNET TASK
 
-Sonnet実装タスクなし。[結果v4](docs/phase-4-blue-flag-b2-fixture-results-v4.md)の3 FAIL（#3 hazard較正のAvoidance開始位置、#5 passerが前に出ない、#6 Geometry deferral未観測）と、passerがFollowingでyielderを追従し続ける問題（corridorは初tickのpasser `t`基準、passerは後で同じ走行線へ移動）をOpusが扱う。全PASSではないためStage C事前登録には進まない。再試行・定数調整はしない。
+Opus裁定（v4）: Amendment 5。[B2契約 Amendment 5](docs/phase-4-blue-flag-b2-hybrid.md)を実装し、fixtures v5（event-relative trigger）を先にcommitしてから1回だけ実行する。Sonnet high。
+
+IMPORTANT IMPLEMENTATION CONTRACT:
+- pass corridorは基準trajectory T(s)±(Σ半幅+1m)。yield targetは回廊外の最寄り定数offset＋0.1m（|q|≥Σ半幅+1.1m）。side規則・tie左・latch不変。gate Tのpasser免除も同回廊。
+- s_dead再計算（v_sep latch時）は承認済み。
+- fixtures v5: #3 Outward開始30tick後にspeed-only hazard、#4 Hold開始60tick後に選択側レーンへlateral hazard、#5 passerがrelease clearance前方に出て480tick後までrelease保留、#6 yielderがヘアピン入口150m手前以内かつpasser範囲内でのみ配信しDeferred(Geometry)を要求。他はv4どおり。
+- no-signal bitwise・新規RNG禁止・優先順位・既存gate不変。結果を見て変更しない。失敗は証拠付き報告。全pass時はOpus reviewへ。
 
 ## 別件（B2外）
 
