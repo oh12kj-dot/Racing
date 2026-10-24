@@ -31,6 +31,8 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
+Opus判断（B2-1報告 2026-10-24）: (1) G用knotはsim-trackにread-onlyの公開`Track::geometry_knots()`（既存observation版と同一内容、cfg無し）を追加してGeometryCtxへ渡す。既存APIはbitwise不変。(2) d==0かつe==0の未完了pathへのAvoidance割り込みは現在yの定数offset path（owner Avoidance）へ置換する（B2-3で実装）。(3) driverのowner tag配線は承認。
+
 [B2ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)のB2-2（完全遅延traffic snapshot・gate T・`world_to_track_checked`）を実装する。Sonnet high。
 B2-1の成果を再利用する: `lateral.rs`（`LateralPath`/`PathOwner`/`SettlingPath`、`GeometryCtx`・`check_geometry`＝gate G、`plan_settling`）、`r5b.rs`。
 
