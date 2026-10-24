@@ -3,7 +3,7 @@
 更新: 2026-10-24。まず[HANDOFF](HANDOFF.md)を読む。
 現在: Phase4 / TASK-4-8 B2。A/B1実装済み。
 [有限観測](docs/phase-4-blue-flag-forward-settling-results.md)は2,503,008候補の全件照合と全6出力の未改変SHA256再現まで完了。
-B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（ADR-0008）、B2-1〜B2-3実装済み。fixture初回結果は4/11 PASS（[結果](docs/phase-4-blue-flag-b2-fixture-results.md)）。reserved-C2-ownershipは未証明。
+B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（ADR-0008）、B2-1〜B2-3実装済み、Amendment 2実装済み（448ea2d）。fixture初回(v1)は4/11 PASS（[結果](docs/phase-4-blue-flag-b2-fixture-results.md)）、v2（事前登録e089303）は1/11 PASS・10 FAIL（[結果v2](docs/phase-4-blue-flag-b2-fixture-results-v2.md)）。reserved-C2-ownershipは未証明。
 過去の全文・裁定はGit ced4d8e:TODO.mdに保存。
 
 ## TASK-4-8 — 次の作業
@@ -21,7 +21,8 @@ B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（
 - [x] B2-1 planner/path層（owner-aware `LateralPath`、production R5B `r5b.rs`、割り込みsettling、gate G、no-signal golden）。`lateral.rs`/`r5b.rs`/`tests/no_signal_golden.rs`。
 - [x] B2-2 完全遅延traffic snapshot・gate T・G knot配線・`Track::geometry_knots`/`world_to_track_checked`。`snapshot.rs`/`traffic_gate.rs`/`Driver::traffic_snapshot()`、no-signal golden不変。
 - [x] B2-3 状態機械（`crates/sim-driver/src/yielding.rs`）・速度cap・配線とauthority値const・monitor（`crates/sim-core/tests/blue_flag_b2/`）。実装245d9cb。gate Tは各予測時刻でuncertainty（契約Amendment）。
-- [ ] B2 fixture 11種: 事前登録590c940、初回実行は4 PASS（#2,#4,#9,#11 `ACCEPTED_BY_TEST (ADR-0008)`）/ 7 FAIL（再試行・調整なし）→ [結果](docs/phase-4-blue-flag-b2-fixture-results.md)。7失敗の扱いはOpus判断。
+- [x] B2 Amendment 2実装（448ea2d: LowSpeed/PasserNotClosing・time-to-contact・hold窓・return deadline・exemption telemetry）。no-signal bitwise維持。
+- [ ] B2 fixture 11種: v1は事前登録590c940・初回4 PASS/7 FAIL（[結果](docs/phase-4-blue-flag-b2-fixture-results.md)、保持）。v2は事前登録e089303・1回実行で #11のみPASS（`ACCEPTED_BY_TEST (ADR-0008)`）/ 10 FAIL（episode開始0件、7件はhairpinでwheel投影未収束のmonitor停止）→ [結果v2](docs/phase-4-blue-flag-b2-fixture-results-v2.md)。再試行・調整なし。扱いはOpus判断。
 - [ ] B2 production退避・旗生成配線実装と検証。
 - [ ] Stage C事前登録・長時間受け入れ。その後TASK-4-9統合受け入れ。
 
@@ -32,14 +33,11 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-[B2契約 Amendment 2](docs/phase-4-blue-flag-b2-hybrid.md)を実装し、fixtures v2を事前commitしてから1回だけ実行する。Sonnet high。
-
-IMPORTANT IMPLEMENTATION CONTRACT:
-- 追加条件: closing≥0.5m/s（PasserNotClosing）、time-to-contact≤L_out/v+2s、hold窓≥L_out+d_hold+L_ret+5m（Deferred(Geometry)）、ego/passer速度≥15m/s（Deferred(LowSpeed)）。
-- Return deadline s_dead: passer免除なしのT通過で即Return、passer縦重なり中のみHold+0.80 cap、それ以外で可行窓を越えてHoldしない。
-- passer免除のtoggle回数をtelemetryで計測し結果文書に記載（hysteresisは追加しない）。
-- fixtures v2（11名、warm-up≤25s、passer 40–80m後方、合計≤120s、seed/位置固定）を別commitで先に登録。v1証拠は保持し混ぜない。結果を見て変更しない。
-- no-signal bitwise・新規RNG禁止・優先順位・既存gate不変。失敗は調整せず証拠付きで報告。
+なし（Opus判断待ち）。Amendment 2実装とfixtures v2の1回実行は完了（e089303 / 448ea2d）。Opusが[結果v2](docs/phase-4-blue-flag-b2-fixture-results-v2.md)の未解決点を裁定するまでSonnetは着手しない:
+- time-to-contact条件とgate Tの二次不確実性が閉速度<約10m/sで両立しない（掃引: 12m/s未満は開始不能）。
+- 事前登録monitorがhairpinのwheel投影未収束（8反復、flag-freeでも発生）で停止する／episode未開始でmonitor窓が閉じない。
+- deadlineでreturn pathも不可行な場合、頻出するNoSide、forced returnの扱い。
+裁定後、必要ならAmendment 3＋fixtures v3を事前登録→1回実行。全PASSならOpus独立review→Stage C事前登録。
 
 ## M-B / F-4-7-15 再評価
 

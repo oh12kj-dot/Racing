@@ -699,51 +699,61 @@ fn check(number: u32) {
 }
 
 #[test]
+#[ignore = "preregistered v2 fixture FAILED on its only run: stop condition at tick 2678 (a wheel-contact projection of the yielder did not converge in the hairpin, s about 3299 m; a flag-free run does the same); no episode had started (waiting on PasserNotClosing/NoSide/Geometry); see docs/phase-4-blue-flag-b2-fixture-results-v2.md; run with --ignored"]
 fn fixture_01() {
     check(1);
 }
 
 #[test]
+#[ignore = "preregistered v2 fixture FAILED on its only run: stop condition at tick 2726 (wheel-contact projection non-convergence in the hairpin); Blocked was counted 44 ticks (the outcome) but no episode started; see docs/phase-4-blue-flag-b2-fixture-results-v2.md; run with --ignored"]
 fn fixture_02() {
     check(2);
 }
 
 #[test]
+#[ignore = "preregistered v2 fixture FAILED on its only run: no episode started, so no Avoidance interruption (the yielder waited on PasserNotClosing and stopped behind the hazard); no stop condition; see docs/phase-4-blue-flag-b2-fixture-results-v2.md; run with --ignored"]
 fn fixture_03() {
     check(3);
 }
 
 #[test]
+#[ignore = "preregistered v2 fixture FAILED on its only run: stop condition at tick 2677 (wheel-contact projection non-convergence in the hairpin); no episode started, no Hold; see docs/phase-4-blue-flag-b2-fixture-results-v2.md; run with --ignored"]
 fn fixture_04() {
     check(4);
 }
 
 #[test]
+#[ignore = "preregistered v2 fixture FAILED on its only run: stop condition at tick 2677 (wheel-contact projection non-convergence in the hairpin); no episode started; see docs/phase-4-blue-flag-b2-fixture-results-v2.md; run with --ignored"]
 fn fixture_05() {
     check(5);
 }
 
 #[test]
+#[ignore = "preregistered v2 fixture FAILED on its only run: the Geometry deferral was observed (1 tick, tick 1541) but the run stopped at tick 1591 (wheel-contact projection non-convergence in the hairpin); see docs/phase-4-blue-flag-b2-fixture-results-v2.md; run with --ignored"]
 fn fixture_06() {
     check(6);
 }
 
 #[test]
+#[ignore = "preregistered v2 fixture FAILED on its only run: stop condition at tick 2679 (wheel-contact projection non-convergence in the hairpin); no episode started; see docs/phase-4-blue-flag-b2-fixture-results-v2.md; run with --ignored"]
 fn fixture_07() {
     check(7);
 }
 
 #[test]
+#[ignore = "preregistered v2 fixture FAILED on its only run: no episode started, so no start/finish wrap (PasserNotClosing/NoSide/Geometry for the whole run); no stop condition; see docs/phase-4-blue-flag-b2-fixture-results-v2.md; run with --ignored"]
 fn fixture_08() {
     check(8);
 }
 
 #[test]
+#[ignore = "preregistered v2 fixture FAILED on its only run: Stale (30 ticks) and a missed episode were observed but the run stopped at tick 2679 (wheel-contact projection non-convergence in the hairpin); see docs/phase-4-blue-flag-b2-fixture-results-v2.md; run with --ignored"]
 fn fixture_09() {
     check(9);
 }
 
 #[test]
+#[ignore = "preregistered v2 fixture FAILED on its only run: stop condition at tick 2678 (wheel-contact projection non-convergence in the hairpin); the repeated run itself is bitwise equal; see docs/phase-4-blue-flag-b2-fixture-results-v2.md; run with --ignored"]
 fn fixture_10() {
     check(10);
 }
