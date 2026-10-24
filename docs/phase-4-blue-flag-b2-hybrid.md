@@ -411,3 +411,26 @@ changes.
 Fixtures v7 = v6 + these two changes. Commit v7 before the run. If all 11 pass,
 the next steps are the bounded independent Opus review and then the Stage C
 preregistration.
+
+## Amendment 8 (2026-10-25, Opus, after fixtures v7 run 1): disposition of #8
+
+[v7](phase-4-blue-flag-b2-fixture-results-v7.md): 10 PASS and 1 FAIL (#8). There was no
+contact and no in-window monitor event, and the minimum realised clearance was
+1.24 m. In #8 the yielder correctly deferred (Geometry, then NoSide) through the
+section before S/F, and started after the seam. The geometry before S/F on
+Aoyama does not admit a yield window under the final rules, so a closed-loop
+seam-spanning episode cannot be forced there deterministically. No further
+fixture iteration is made.
+
+Seam station arithmetic is covered by three sources:
+
+- the unit tests (gate T and planner seam cases)
+- v3 #8 (an episode crossed the seam under the Amendment 3 rules)
+- v4 #8 (an episode crossed the seam under the Amendment 4 rules)
+
+Under the final Amendment 5 rules, the closed-loop seam crossing is
+**not yet demonstrated**. Stage C must report how many episodes span the seam.
+If it reports zero, that remains an explicitly uncovered item, not a pass.
+v7 #8 stays FAIL in its results.
+
+B2 behaviour now proceeds to the bounded independent Opus review.
