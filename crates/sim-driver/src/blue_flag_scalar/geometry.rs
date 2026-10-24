@@ -88,6 +88,27 @@ pub(crate) fn wrap_pairs(length: f64, x: Iv) -> Vec<Pair> {
     out
 }
 
+/// Production `Track::frame_bracket` index for a wrapped `s` on a frame table `frame_s`.
+pub(super) fn frame_idx_in(frame_s: &[f64], s: f64) -> usize {
+    let n = frame_s.len();
+    let raw_idx = (s / 0.5).floor();
+    let mut idx = if raw_idx.is_finite() && raw_idx > 0.0 {
+        raw_idx as usize
+    } else {
+        0
+    };
+    if idx > n - 2 {
+        idx = n - 2;
+    }
+    while idx + 1 < n - 1 && frame_s[idx + 1] < s {
+        idx += 1;
+    }
+    while idx > 0 && frame_s[idx] > s {
+        idx -= 1;
+    }
+    idx
+}
+
 /// Production `Stations::wrap_index`.
 fn wrap_index(i: i64, n: usize) -> usize {
     let n = n as i64;
@@ -289,23 +310,7 @@ impl Geo {
 
     /// Production `Track::frame_bracket` index for a wrapped `s`.
     fn frame_idx(&self, s: f64) -> usize {
-        let n = self.frame_s.len();
-        let raw_idx = (s / 0.5).floor();
-        let mut idx = if raw_idx.is_finite() && raw_idx > 0.0 {
-            raw_idx as usize
-        } else {
-            0
-        };
-        if idx > n - 2 {
-            idx = n - 2;
-        }
-        while idx + 1 < n - 1 && self.frame_s[idx + 1] < s {
-            idx += 1;
-        }
-        while idx > 0 && self.frame_s[idx] > s {
-            idx -= 1;
-        }
-        idx
+        frame_idx_in(&self.frame_s, s)
     }
 
     /// `Track::frame_at(s).banking` (linear frame-table interpolation).

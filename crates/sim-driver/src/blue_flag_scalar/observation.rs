@@ -92,15 +92,15 @@ impl<'a> Population<'a> {
         }
     }
 
-    fn groups(&self) -> usize {
+    pub(super) fn groups(&self) -> usize {
         self.configs.len() * self.phases.len() * self.starts.len()
     }
 
-    fn cell_count(&self) -> usize {
+    pub(super) fn cell_count(&self) -> usize {
         self.configs.len() * self.phases.len()
     }
 
-    fn group(&self, gi: usize) -> Result<Group, String> {
+    pub(super) fn group(&self, gi: usize) -> Result<Group, String> {
         let per_cfg = self.phases.len() * self.starts.len();
         let ci = gi / per_cfg;
         let rem = gi % per_cfg;
@@ -145,17 +145,17 @@ impl<'a> Population<'a> {
     }
 }
 
-struct Group {
-    index: usize,
-    cell: usize,
-    v: f64,
-    rt: f64,
-    side: f64,
-    phase: f64,
-    start: f64,
-    path: OffsetPath,
-    s: f64,
-    cands: Vec<Candidate>,
+pub(super) struct Group {
+    pub(super) index: usize,
+    pub(super) cell: usize,
+    pub(super) v: f64,
+    pub(super) rt: f64,
+    pub(super) side: f64,
+    pub(super) phase: f64,
+    pub(super) start: f64,
+    pub(super) path: OffsetPath,
+    pub(super) s: f64,
+    pub(super) cands: Vec<Candidate>,
 }
 
 // ---- inputs ----
@@ -412,7 +412,7 @@ fn category(acc: &GateAcc) -> String {
     }
 }
 
-fn scalar_header() -> String {
+pub(super) fn scalar_header() -> String {
     let mut h = String::from(
         "id,search,v,rt,side,phase,start_s,span,end,scalar_interval_status,body_interval_status,full_certificate",
     );

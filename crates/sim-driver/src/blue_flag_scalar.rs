@@ -29,6 +29,10 @@
 //!   and leaf) and is shared across the segments prefix, settling, probe in that
 //!   order; a node passes (fails) only if every wrap pair passes (fails).
 //!
+mod body;
+mod body_observation;
+#[cfg(test)]
+mod body_tests;
 mod envelope;
 mod gates;
 mod geometry;

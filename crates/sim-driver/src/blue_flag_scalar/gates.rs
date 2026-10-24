@@ -302,6 +302,23 @@ pub(super) fn eval_pair(ctx: &Ctx, src: &Source, x: Iv, w: Iv) -> (NodeEval, Det
     (out, det)
 }
 
+/// Footprint pose quantities of one `(unwrapped x, wrapped w)` pair: the enclosures
+/// of `T + q` and `h_total = atan(tan(h) + q_s)`, replaying the offset sources,
+/// `t_at`, `heading` and the TB1 functions exactly as [`eval_pair`] does.
+pub(super) fn pose_pair(ctx: &Ctx, src: &Source, x: Iv, w: Iv) -> Result<(Iv, Iv), String> {
+    let geo = ctx.geo;
+    let o: Offs = match src {
+        Source::Path(p) => path_offsets(p, geo.length, w),
+        Source::Settling(r) => r5b_offsets(r, x)?,
+        Source::Probe(y) => Offs::constant(*y),
+    };
+    let t = geo.t_at(w);
+    let (_, h) = geo.heading(w);
+    let t_center = add(t, o.q);
+    let h_total = atan_tb1(add(tan_tb1(h), o.qs));
+    Ok((t_center, h_total))
+}
+
 /// Gate enclosures for an unwrapped interval: all wrap pairs must pass to pass,
 /// all must fail to fail (a sliver pair created only by outward rounding of a
 /// lap boundary can then never produce a false failure).

@@ -11,7 +11,7 @@ B2退避は DESIGN CHANGE REQUIRED / NOT FROZEN / NOT IMPLEMENTED。
 2,897開始点×18構成×3位相×16候補 = 2,503,008候補。探索条件・閾値は不変。
 元の開始点集合を保持し、サンプルには実際の補間stationと±1m-heading/frame/section/seam境界を含める。
 
-1. [scalar観測](docs/phase-4-blue-flag-scalar-results.md)完了（SCALAR_CERTIFIED 403,023）。[footprint包含契約](docs/phase-4-blue-flag-footprint-containment.md)確定: frame map理想preimageのslice証明、投影整合性はB2閉ループruntime monitorへ。次はTODOのNEXT SONNET TASK→Opus F2監査→観測。過去の条件・数値を調整しない。
+1. [scalar観測](docs/phase-4-blue-flag-scalar-results.md)完了（SCALAR_CERTIFIED 403,023）。[footprint包含契約](docs/phase-4-blue-flag-footprint-containment.md)確定、test-only実装と合成検証は完了（blue_flag_scalar/body*.rs、`blue_flag_body_observation`は#[ignore]、asset未実行）。次はOpus F2監査（手順1〜3）→TODOのNEXT SONNET TASK（観測）。投影整合性はB2閉ループruntime monitorへ。過去の条件・数値を調整しない。
 2. R5B/scalar通過はoffset algebraと合成scalarの前提のみ。footprint包含が未成立で、reserved-C2-ownershipは未証明。production退避を先に実装しない。
 3. 幾何の後に完全遅延traffic/coverage、到達可能不確実性、reservation/revalidation、有限hold/return、authority数値、B2閉ループ契約。Stage Cの長時間受け入れはさらに後。
 
@@ -25,7 +25,7 @@ B2退避は DESIGN CHANGE REQUIRED / NOT FROZEN / NOT IMPLEMENTED。
 - 棄却試行はtargetのroot-duplication-aborted/partition-abortedにNOT ACCEPTEDとして保存。元SHA256一致の拒否ソース・入力・途中rawを保持。[詳細とhash](docs/evidence/blue-flag-forward-settling/manifest.json)。
 - 根重複P2・station演算順・prefix極値点の是正と回帰確認済み。探索条件は不変。詳細な修正履歴は結果文書/棄却証拠へ分離。
 - requested gpt-6.1-sol / Medium。runtime実モデル/effort情報は非公開。実モデル確認済みSolレビューとは記録しない。
-- driver observation release 62 PASS/ignored 5（scalar新規32 PASS＋ignored1）、sim-line/sim-track observation PASS。対象clippy warnings denied、fmt、diff check、driver no-default-features release check PASS。長時間ゲート未実行。
+- driver observation release 86 PASS/ignored 6（scalar新規32＋body新規24 PASS、各ignored1）、sim-line/sim-track observation PASS。対象clippy warnings denied、fmt、diff check PASS。body合成: SCALAR_CERTIFIED相当の合成115候補で平均26ms/中央値6ms（asset未実行）。長時間ゲート未実行。
 
 ## 保持する境界
 

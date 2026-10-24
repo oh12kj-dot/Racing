@@ -268,6 +268,19 @@ impl Track {
         (&self.frame_s, &self.frame_banking)
     }
 
+    /// Read-only frame table `(frame_s, position, tangent, lateral)` for opt-in
+    /// frame-map interval diagnostics (the tables `frame_at` interpolates).
+    #[cfg(feature = "observation")]
+    #[doc(hidden)]
+    pub fn frame_geometry_table_for_observation(&self) -> (&[f64], &[Vec3], &[Vec3], &[Vec3]) {
+        (
+            &self.frame_s,
+            &self.frame_pos,
+            &self.frame_tangent,
+            &self.frame_lateral,
+        )
+    }
+
     /// 閉曲線か。
     #[inline]
     pub fn is_closed(&self) -> bool {
