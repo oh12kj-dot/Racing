@@ -1337,7 +1337,9 @@ fn check(number: u32) {
 // The preregistered v7 run was executed once, explicitly (`--include-ignored`, with
 // `B2_WRITE_EVIDENCE`), after the spec commit (docs/phase-4-blue-flag-b2-fixture-results-v7.md),
 // and once more ("run 2", `B2_EVIDENCE_DIR=blue-flag-b2-fixtures-v7-run2`) on the Amendment 9
-// behaviour (docs/phase-4-blue-flag-b2-fixture-results-v7-run2.md).
+// behaviour (docs/phase-4-blue-flag-b2-fixture-results-v7-run2.md), and a third time
+// ("run 3", `B2_EVIDENCE_DIR=blue-flag-b2-fixtures-v7-run3`) on the Amendment 10 behaviour
+// (docs/phase-4-blue-flag-b2-fixture-results-v7-run3.md).
 // The fixture that failed on it (8) stays ignored with its reason; the others run in the normal
 // suite (deterministic; no evidence is written unless `B2_WRITE_EVIDENCE` is set).
 #[test]
