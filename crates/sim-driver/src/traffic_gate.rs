@@ -13,17 +13,24 @@
 //!   maneuver length (including any hold probe the caller appends). `tau` only sets
 //!   the end of the checked horizon: ego times `x` run over `[0, tau]`, and after the
 //!   planned path ends the ego keeps its final constant offset at constant speed.
-//! - **Uncertainty (contract Amendment 2026-10-24).** It is evaluated at each
+//! - **Uncertainty (contract Amendments 2026-10-24).** It is evaluated at each
 //!   prediction time `t = age + x`, measured from the snapshot sample tick:
-//!   `U_s(t) = 1/2 * 9.81 * t^2` longitudinally and `U_t(t) = 1/2 * 2.0 * t^2`
-//!   laterally. It is not the full-horizon `tau` at every sample.
+//!   `U_s(t) = 1/2 * 2.0 * t^2` longitudinally (Amendment 3: the relative longitudinal
+//!   allowance, symmetric with the lateral one; the earlier unbounded relative 1 g made
+//!   gate T and any close-range trigger mutually exclusive) and
+//!   `U_t(t) = 1/2 * 2.0 * t^2` laterally. It is not the full-horizon `tau` at every
+//!   sample. Revalidation every tick and Avoidance are the backstop for hard braking.
 //! - **Conflict.** At some ego time `|ds| <= hl_ego + hl_car + 10 m + U_s` and
 //!   `|dt| <= hw_ego + hw_car + 1 m + U_t`, with `hl`/`hw` the half length/width
 //!   projected on the track axes by each body's yaw. Both comparisons are inclusive.
 //!   All station differences use [`sim_track::Track::signed_delta_s`].
 //! - **Passer exemption.** The passer is skipped at an ego time only while its
 //!   predicted `t` is inside its own pass corridor and the ego's `t` at that same time
-//!   is outside it.
+//!   is outside it. During an outward move the ego is inside the corridor until it
+//!   leaves it, so the passer conflicts exactly when its predicted gap
+//!   `gap(t) = gap0 - closing t - 1/2 * 2.0 * t^2` reaches the sum of the projected
+//!   half lengths plus 10 m before the ego leaves the corridor (Amendment 3, item 3;
+//!   `passer_gap_at`).
 //!
 //! The ego is sampled once per simulation tick of ego time (and at the exact end of
 //! the maneuver), so at the worst relative speed (about 100 m/s) it moves under 2 m
@@ -33,8 +40,9 @@ use crate::lateral::{GeometryCtx, LateralPath};
 use crate::snapshot::{SnapshotIssue, TrafficSnapshot};
 use crate::SIM_DT;
 
-/// Longitudinal acceleration allowance of the uncertainty box [m/s^2].
-pub(crate) const LON_ACCEL_ALLOWANCE: f64 = 9.81;
+/// Longitudinal (relative) acceleration allowance of the uncertainty box [m/s^2]
+/// (Amendment 3, item 2: symmetric with the lateral allowance).
+pub(crate) const LON_ACCEL_ALLOWANCE: f64 = 2.0;
 /// Lateral acceleration allowance of the uncertainty box [m/s^2].
 pub(crate) const LAT_ACCEL_ALLOWANCE: f64 = 2.0;
 /// Longitudinal margin added to the sum of projected half lengths [m].
@@ -150,6 +158,16 @@ pub(crate) struct TrafficQuery<'a> {
     /// Reaction time added to the horizon [s].
     pub reaction_time: f64,
     pub passer: Option<PassCorridor>,
+}
+
+/// Predicted station gap of a passer behind the ego at prediction time `t` [m]
+/// (Amendment 3, item 3): `gap0 - closing t - 1/2 * LON_ACCEL_ALLOWANCE * t^2`, with
+/// `gap0` the gap at the snapshot sample and `closing` the passer's speed minus the
+/// ego's. Gate T's longitudinal difference of a passer in its own lane equals minus this
+/// value.
+#[cfg(test)]
+pub(crate) fn passer_gap_at(gap0: f64, closing: f64, t: f64) -> f64 {
+    gap0 - closing * t - 0.5 * LON_ACCEL_ALLOWANCE * t * t
 }
 
 /// Half length and half width of a body of half dimensions `(hl, hw)` yawed by
@@ -582,10 +600,12 @@ mod tests {
         assert_eq!(check(yawed), TrafficReason::Ok);
     }
 
-    /// Contract Amendment 2026-10-24: the uncertainty box is evaluated at each
+    /// Contract Amendments 2026-10-24: the uncertainty box is evaluated at each
     /// prediction time `t = age + x` from the snapshot sample tick, not at the
-    /// full horizon `tau` for every sample. A car that moves with the ego keeps a
-    /// fixed offset, so it conflicts exactly when `U(t)` has grown past the gap.
+    /// full horizon `tau` for every sample, and the longitudinal allowance is the
+    /// relative 2.0 m/s^2 of Amendment 3 (`U_s(t) = t^2`). A car that moves with the
+    /// ego keeps a fixed offset, so it conflicts exactly when `U(t)` has grown past
+    /// the gap.
     #[test]
     fn uncertainty_grows_with_the_prediction_time() {
         let fx = Fx::new();
@@ -598,15 +618,16 @@ mod tests {
         // well under the slack used below (the yaw is tiny here).
         let base_s = fx.length / 2.0 + 2.4 + LON_MARGIN_M;
         let tol = SIM_DT + 0.02;
-        for (extra, age_ticks) in [(1.5_f64, 0usize), (12.0, 0), (4.0, 6)] {
+        assert_eq!(LON_ACCEL_ALLOWANCE, 2.0);
+        for (extra, age_ticks) in [(1.5_f64, 0usize), (6.0, 0), (4.0, 6)] {
             let snap = snapshot_of(&[car(1, 100.0 + base_s + extra, t0, v)], age_ticks);
             let age = age_ticks as f64 * SIM_DT;
             let r = check_traffic(&fx.ctx(), &query(&snap, &path, 100.0, length, v, reaction));
             assert!((r.tau - tau).abs() < 1e-12);
-            // First prediction time t with 0.5*9.81*t^2 >= extra, as ego time x = t - age.
+            // First prediction time t with 0.5*2.0*t^2 >= extra, as ego time x = t - age.
             // The car moves with the ego, but its sample is `age` older: the gap grew by v*age.
             let gap = extra + v * age;
-            let x_expected = ((2.0 * gap / 9.81).sqrt() - age).max(0.0);
+            let x_expected = ((2.0 * gap / LON_ACCEL_ALLOWANCE).sqrt() - age).max(0.0);
             assert_eq!(
                 r.reason,
                 TrafficReason::Conflict { car: 1 },
@@ -619,11 +640,11 @@ mod tests {
             );
             // Never the full-horizon reading: the box at the conflict is the small one.
             let lead = age + x;
-            assert!((r.uncertainty_s - 0.5 * 9.81 * lead * lead).abs() < 1e-9);
-            assert!(r.uncertainty_s < 0.5 * 9.81 * tau * tau / 2.0);
+            assert!((r.uncertainty_s - 0.5 * LON_ACCEL_ALLOWANCE * lead * lead).abs() < 1e-9);
+            assert!(r.uncertainty_s < 0.5 * LON_ACCEL_ALLOWANCE * tau * tau);
         }
         // Beyond the largest box of the horizon (t = age + tau) there is no conflict.
-        let us_end = 0.5 * 9.81 * tau * tau;
+        let us_end = 0.5 * LON_ACCEL_ALLOWANCE * tau * tau;
         let snap = snapshot_of(&[car(1, 100.0 + base_s + us_end + 1.0, t0, v)], 0);
         let r = check_traffic(&fx.ctx(), &query(&snap, &path, 100.0, length, v, reaction));
         assert!(r.pass(), "{r:?}");
@@ -631,9 +652,9 @@ mod tests {
             (r.uncertainty_s - us_end).abs() < 1e-9,
             "last sample is tau"
         );
-        // A car inside the full-horizon box (about 55 m) but outside the box of the
+        // A car inside the full-horizon box (about 11 m) but outside the box of the
         // early samples is found only later in time.
-        let snap = snapshot_of(&[car(1, 100.0 + base_s + 20.0, t0, v)], 0);
+        let snap = snapshot_of(&[car(1, 100.0 + base_s + 8.0, t0, v)], 0);
         let r = check_traffic(&fx.ctx(), &query(&snap, &path, 100.0, length, v, reaction));
         assert!(r.conflict_time.unwrap() > 1.5, "{r:?}");
 
@@ -661,6 +682,124 @@ mod tests {
         let r = check_traffic(&fx.ctx(), &query(&snap, &path, 100.0, length, v, reaction));
         assert!(r.pass(), "{r:?}");
         assert!((r.uncertainty_t - tau * tau).abs() < 1e-9);
+    }
+
+    /// Amendment 3, item 2: the relative longitudinal allowance is the lateral one,
+    /// `1/2 * 2.0 * t^2`, so a car at the same distance beyond the thresholds in either
+    /// axis conflicts at the same prediction time.
+    #[test]
+    fn the_longitudinal_and_lateral_allowances_are_the_same_function_of_time() {
+        let fx = Fx::new();
+        let v = 20.0;
+        let (length, reaction) = (60.0, 0.35);
+        let path = fx.hold(100.0, 0.0);
+        let t0 = fx.trajectory.t_at(100.0);
+        let base_s = fx.length / 2.0 + 2.4 + LON_MARGIN_M;
+        let base_t = fx.width / 2.0 + 0.95 + LAT_MARGIN_M;
+        let tol = SIM_DT + 0.02;
+        for extra in [0.25_f64, 1.0, 4.0, 9.0] {
+            let along = snapshot_of(&[car(1, 100.0 + base_s + extra, t0, v)], 0);
+            let r_s = check_traffic(&fx.ctx(), &query(&along, &path, 100.0, length, v, reaction));
+            let beside = snapshot_of(&[car(1, 100.0, t0 + base_t + extra, v)], 0);
+            let r_t = check_traffic(
+                &fx.ctx(),
+                &query(&beside, &path, 100.0, length, v, reaction),
+            );
+            let (x_s, x_t) = (r_s.conflict_time.unwrap(), r_t.conflict_time.unwrap());
+            assert!((x_s - extra.sqrt()).abs() <= tol, "{extra}: {x_s}");
+            assert!((x_t - extra.sqrt()).abs() <= tol, "{extra}: {x_t}");
+            assert!((x_s - x_t).abs() <= tol);
+        }
+        // The old unbounded relative 1 g would have found a car 6 m beyond the box at
+        // 1.1 s; the 2.0 m/s^2 allowance reaches it only at sqrt(6) = 2.45 s.
+        let along = snapshot_of(&[car(1, 100.0 + base_s + 6.0, t0, v)], 0);
+        let r = check_traffic(&fx.ctx(), &query(&along, &path, 100.0, length, v, reaction));
+        assert!(r.conflict_time.unwrap() > 2.0, "{r:?}");
+    }
+
+    /// Amendment 3, item 3: during an outward move the ego is inside the passer's pass
+    /// corridor until it leaves it, and the passer is a conflict exactly when
+    /// `gap(t) = gap0 - closing t - 1/2 * 2.0 * t^2` reaches the sum of the projected
+    /// half lengths plus 10 m before that moment. Afterwards the passer is exempt.
+    #[test]
+    fn the_passer_conflicts_during_the_outward_move_by_the_gap_formula() {
+        let fx = Fx::new();
+        let v = 40.0;
+        let start = 400.0; // the long straight: the reference line is flat
+        let t0 = fx.trajectory.t_at(start);
+        let (q, l_trans) = (6.0, 80.0);
+        let path = LateralPath::Offset(OffsetPath {
+            start_s: start,
+            start_offset: 0.0,
+            target: q,
+            l_trans,
+        });
+        let corridor = PassCorridor::around(7, t0, fx.width / 2.0, 0.95);
+        // The ego time at which the outward path leaves the corridor (on the gate's grid).
+        let exit = (0..)
+            .map(|k| k as f64 * SIM_DT)
+            .find(|x| {
+                let s = fx.track.wrap_s(start + v * x);
+                let t = fx.trajectory.t_at(s) + path.dt(&fx.track, s);
+                !(corridor.lo < t && t < corridor.hi)
+            })
+            .unwrap();
+        assert!(exit > 0.5 && exit < 2.5, "exit {exit}");
+        let limit = fx.length / 2.0 + 2.4 + LON_MARGIN_M;
+        let run = |gap0: f64, closing: f64| {
+            let passer = car(7, start - gap0, t0, v + closing);
+            let snap = snapshot_of(&[passer], 0);
+            let mut q = query(&snap, &path, start, l_trans + 5.0, v, 0.35);
+            q.passer = Some(corridor);
+            check_traffic(&fx.ctx(), &q)
+        };
+        for closing in [3.0_f64, 1.0, 0.0, -0.5] {
+            // gap(t) is concave: its least value before `exit` is at t = 0 or t = exit.
+            let boundary = limit + (closing * exit + exit * exit).max(0.0);
+            assert!(
+                (passer_gap_at(boundary, closing, exit) - limit).abs() < 1e-9
+                    || passer_gap_at(boundary, closing, 0.0) == limit
+            );
+            // Above the boundary the passer never reaches the margin before the exit.
+            let clear = run(boundary + 1.5, closing);
+            assert_eq!(clear.reason, TrafficReason::Ok, "{closing}: {clear:?}");
+            assert_eq!(clear.passer_exempt_now, Some(false));
+            // Below it the margin is reached before the exit.
+            let hit = run(boundary - 1.5, closing);
+            assert_eq!(
+                hit.reason,
+                TrafficReason::Conflict { car: 7 },
+                "{closing}: {hit:?}"
+            );
+            let x = hit.conflict_time.unwrap();
+            assert!(x <= exit + SIM_DT, "conflict at {x} after the exit {exit}");
+            assert!(
+                passer_gap_at(boundary - 1.5, closing, x) <= limit + 0.5,
+                "{closing}"
+            );
+        }
+        // The formula itself.
+        assert_eq!(passer_gap_at(50.0, 3.0, 0.0), 50.0);
+        assert!((passer_gap_at(50.0, 3.0, 2.0) - (50.0 - 6.0 - 4.0)).abs() < 1e-12);
+        assert!((passer_gap_at(50.0, -0.5, 2.0) - (50.0 + 1.0 - 4.0)).abs() < 1e-12);
+        // A passer that would be inside the margin only after the exit is exempt: the same
+        // car with the ego path already outside the corridor never conflicts.
+        let outside = LateralPath::Offset(OffsetPath {
+            start_s: start,
+            start_offset: q,
+            target: q,
+            l_trans: 10.0,
+        });
+        let passer = car(7, start - 12.0, t0, v + 3.0);
+        let snap = snapshot_of(&[passer], 0);
+        let mut qry = query(&snap, &outside, start, 60.0, v, 0.35);
+        qry.passer = Some(corridor);
+        assert_eq!(check_traffic(&fx.ctx(), &qry).reason, TrafficReason::Ok);
+        qry.passer = None;
+        assert_eq!(
+            check_traffic(&fx.ctx(), &qry).reason,
+            TrafficReason::Conflict { car: 7 }
+        );
     }
 
     #[test]
@@ -718,14 +857,14 @@ mod tests {
         // Car 1 is far ahead and static: reached only late in the maneuver.
         // Car 9 travels with the ego, inside the box from the start.
         let snap = snapshot_of(
-            &[car(1, 200.0 + 110.0, t0, 0.0), car(9, 200.0 + 12.0, t0, v)],
+            &[car(1, 200.0 + 80.0, t0, 0.0), car(9, 200.0 + 12.0, t0, v)],
             0,
         );
         let r = check_traffic(&fx.ctx(), &query(&snap, &path, 200.0, 60.0, v, 0.0));
         assert_eq!(r.reason, TrafficReason::Conflict { car: 9 });
         assert_eq!(r.conflict_time, Some(0.0));
         // Without car 9, car 1 is found later in time.
-        let snap = snapshot_of(&[car(1, 200.0 + 110.0, t0, 0.0)], 0);
+        let snap = snapshot_of(&[car(1, 200.0 + 80.0, t0, 0.0)], 0);
         let r = check_traffic(&fx.ctx(), &query(&snap, &path, 200.0, 60.0, v, 0.0));
         assert_eq!(r.reason, TrafficReason::Conflict { car: 1 });
         assert!(r.conflict_time.unwrap() > 1.0);

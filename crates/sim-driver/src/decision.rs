@@ -77,7 +77,7 @@ const MIN_DWELL_TICKS: u64 = 30;
 /// 目標車間時間 [s]。`racecraft`/`risk_tolerance`/`aggression` が低いドライバー
 /// （慎重）の値。TASK-3-8: 車間は `DriverModel` から創発させる（`CLAUDE.md` 原則 3・
 /// 定数で一律の車間を与えてはならない）ため、これ自体は「能力 0 側の端点」にすぎない。
-const TARGET_GAP_TIME_CAUTIOUS_S: f64 = 0.9;
+pub(crate) const TARGET_GAP_TIME_CAUTIOUS_S: f64 = 0.9;
 /// 同（能力 1 側・自信のあるドライバーはより短い車間で追走する）。
 const TARGET_GAP_TIME_CONFIDENT_S: f64 = 0.4;
 /// 車間距離の下限 [m]（`v -> 0` でも車間時間だけに頼らないための床。速度 0 の
@@ -86,7 +86,7 @@ pub(crate) const MIN_GAP_M: f64 = 6.0;
 /// `Following` へ入るしきい値（目標車間に対する倍率）。
 const FOLLOW_ENTER_FACTOR: f64 = 1.0;
 /// `Following` から抜けるしきい値（`ENTER` より大きいヒステリシス）。
-const FOLLOW_EXIT_FACTOR: f64 = 1.5;
+pub(crate) const FOLLOW_EXIT_FACTOR: f64 = 1.5;
 
 // ============================================================= TASK-4-7b A-3/A-4
 // ハザード述語（純関数群）と Decision の回避状態機械。

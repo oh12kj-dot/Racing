@@ -30,30 +30,38 @@
 //! - `ReturnBlocked` is reported whenever any of the three return conditions is
 //!   missing.
 //!
-//! Amendment 2 (2026-10-24, `docs/phase-4-blue-flag-b2-hybrid.md`):
-//! - Initiation also needs the ego and passer snapshot speeds to be at least
-//!   [`MIN_REGIME_SPEED_MPS`] (`Deferred(LowSpeed)`), a closing speed of at least
-//!   [`MIN_CLOSING_MPS`] (`Pending(PasserNotClosing)`), a time to contact of at most
-//!   `L_out / v + 2 s` (reported as `Pending(PasserNotClosing)` too and counted in
-//!   [`YieldCounters::ttc_waits`], because the amendment names no reason for it) and a
-//!   feasible constant-offset window of at least `L_out + d_hold + L_ret + 5 m`
-//!   (`Deferred(Geometry)`). `Sigma lengths` is read as the sum of the projected half
-//!   lengths of ego and passer, as everywhere else in the contract.
-//! - Return deadline: the hold gate G over `L_ret + 5 m` failing means the end of the
-//!   feasible constant-offset window is within `L_ret + 5 m`, which is exactly
-//!   `s >= s_dead` (the window end minus `L_ret` minus 5 m). From there the Return
-//!   starts as soon as the return path passes G and gate T **without the passer
-//!   exemption**; otherwise the Hold continues (cap 0.80, `HoldGeometryLimited`) only
-//!   while the passer overlaps longitudinally within the sum of the projected half
-//!   lengths plus 10 m. With no overlap the machine does not hold past the window: it
-//!   starts the Return anyway (a "forced" Return, counted in
-//!   [`YieldCounters::forced_returns`]) and does not interrupt that Return on a gate T
-//!   failure (holding again would defeat the rule); Avoidance still interrupts it.
+//! Amendment 3 (2026-10-24, `docs/phase-4-blue-flag-b2-hybrid.md`), which replaces the
+//! closing, time-to-contact, hold-window and return-deadline rules of Amendment 2:
+//! - Trigger: the passer is behind the ego, not slower than the ego by more than
+//!   [`MAX_PASSER_SLOWER_MPS`], and `gap <= D_init(v)` with
+//!   `D_init = FOLLOW_EXIT_FACTOR * (MIN_GAP_M + TARGET_GAP_TIME_CAUTIOUS_S * v) +
+//!   sum of the projected half lengths` (the Driver's own Following constants). The ego
+//!   and the passer snapshot speeds must also be at least [`MIN_REGIME_SPEED_MPS`]
+//!   (`Deferred(LowSpeed)`). Waiting for either condition is `Pending(PasserNotClosing)`
+//!   (counted in [`YieldCounters::range_waits`] / [`YieldCounters::slower_waits`]).
+//! - Stations at initiation (`Tick::stations`): `s_r` is the latest station of the
+//!   contiguous constant-offset window from which the return path passes gate G,
+//!   `d_pass` the distance until the passer is alongside and `d_clear` the distance for an
+//!   alongside passer to finish passing under the 0.80 cap. The maneuver starts only if
+//!   `L_out + d_pass + d_clear <= s_r - s0` (`Deferred(Geometry)` otherwise) and
+//!   `s_dead = s_r - d_clear`.
+//! - Hold: the ordinary Return conditions apply at any time. From `s_dead` on the cap is
+//!   0.80. At `s_dead`, a passer that does not overlap longitudinally and a return that
+//!   passes gate T **without the passer exemption** start a Return (a "deadline" Return);
+//!   otherwise the Hold continues to `s_r`, where the Return starts regardless (a "forced"
+//!   Return, which gate T no longer hands back to a settling hold; Avoidance still
+//!   interrupts it). The machine never holds beyond `s_r` (Avoidance, which owns the path
+//!   while it is active, is the only exception).
+//! - Gate T (`traffic_gate.rs`): the relative longitudinal allowance is
+//!   `1/2 * 2.0 * t^2`; the passer is a conflict during Outward exactly when its
+//!   predicted gap falls below the half-length margin before the ego leaves the pass
+//!   corridor (gate T's exemption starts once the ego path is outside the corridor).
 //! - Telemetry only: the passer exemption of the Hold gate T is observed every Hold tick
 //!   and its toggles are counted ([`YieldCounters::hold_exempt_toggles`]). There is no
 //!   hysteresis.
 
 use crate::blue_flag::{BlueFlagReason, BlueFlagStatus};
+use crate::decision::{FOLLOW_EXIT_FACTOR, MIN_GAP_M, TARGET_GAP_TIME_CAUTIOUS_S};
 use crate::lateral::{
     check_geometry, GeometryCtx, KnotTable, LateralPath, PathOwner, SettlingOutcome, PROBE_M,
 };
@@ -83,21 +91,71 @@ const HOLD_PATH_SPAN_M: f64 = 10.0;
 /// target exactly on the edge would flip the exemption on rounding. Engineering
 /// choice for numerical robustness, fixed before any closed-loop run.
 const CLEAR_MARGIN_M: f64 = 0.1;
-/// Smallest closing speed (passer minus ego, along `s`) that starts a maneuver [m/s]
-/// (Amendment 2, item 1).
-pub(crate) const MIN_CLOSING_MPS: f64 = 0.5;
-/// Slack added to `L_out / v` in the time-to-contact condition [s] (Amendment 2).
-pub(crate) const TTC_MARGIN_S: f64 = 2.0;
+/// The passer may be slower than the ego by at most this much and still start a
+/// maneuver [m/s] (Amendment 3, item 1; inclusive).
+pub(crate) const MAX_PASSER_SLOWER_MPS: f64 = 0.5;
 /// Both snapshot speeds must be at least this for constant-velocity prediction to be
-/// valid [m/s] (Amendment 2, item 2).
+/// valid [m/s] (Amendment 2, item 2, kept by Amendment 3).
 pub(crate) const MIN_REGIME_SPEED_MPS: f64 = 15.0;
-/// The authority's release clearance of the production authority values [m]. The Driver
-/// does not know the authority; the value is the one fixed in the contract table.
-pub(crate) const RELEASE_CLEARANCE_M: f64 = 20.0;
+/// Extra length beyond the sum of the projected half lengths that an alongside passer
+/// needs to finish passing, in `d_clear` [m] (Amendment 3, item 4).
+const CLEAR_EXTRA_M: f64 = 30.0;
+/// Distance step of the backward search for the return station `s_r` [m].
+const RETURN_SEARCH_STEP_M: f64 = 1.0;
+/// Length step of the forward search for the end of the constant-offset window [m].
+const WINDOW_STEP_M: f64 = 5.0;
 
-/// Feasible constant-offset window the initiation needs [m]: `L_out + d_hold + L_ret + 5 m`.
-pub(crate) fn required_window(l_out: f64, d_hold: f64, l_ret: f64) -> f64 {
-    l_out + d_hold + l_ret + PROBE_M
+/// The Following exit range of the Driver for speed `v` [m]:
+/// `FOLLOW_EXIT_FACTOR * (MIN_GAP_M + TARGET_GAP_TIME_CAUTIOUS_S * v)`.
+pub(crate) fn follow_exit_range(v: f64) -> f64 {
+    FOLLOW_EXIT_FACTOR * (MIN_GAP_M + TARGET_GAP_TIME_CAUTIOUS_S * v)
+}
+
+/// `D_init(v)`: the trigger range [m], the Following exit range plus the sum of the
+/// projected half lengths (Amendment 3, item 1).
+pub(crate) fn init_range(v: f64, half_lengths: f64) -> f64 {
+    follow_exit_range(v) + half_lengths
+}
+
+/// Whether the passer, `gap` behind (centre to centre), is inside the trigger range.
+/// Inclusive; NaN is not in range.
+pub(crate) fn in_init_range(gap: f64, v: f64, half_lengths: f64) -> bool {
+    gap <= init_range(v, half_lengths)
+}
+
+/// Whether the passer is slower than the ego by more than [`MAX_PASSER_SLOWER_MPS`].
+/// `closing` is the passer speed minus the ego speed; exactly 0.5 m/s slower is allowed
+/// and NaN is refused.
+pub(crate) fn passer_too_slow(closing: f64) -> bool {
+    closing.is_nan() || closing < -MAX_PASSER_SLOWER_MPS
+}
+
+/// `d_pass`: the distance the ego covers at the capped speed `0.90 v` until the passer
+/// is alongside [m] (Amendment 3, item 4):
+/// `v_cap (gap - sum of half lengths) / (v - v_cap + max(closing, 0))`. A passer that
+/// already overlaps longitudinally needs no distance.
+pub(crate) fn pass_distance(speed: f64, gap: f64, half_lengths: f64, closing: f64) -> f64 {
+    let v_cap = CAP_YIELD * speed;
+    let relative = speed - v_cap + closing.max(0.0);
+    if relative.is_nan() || relative <= 0.0 {
+        return f64::INFINITY;
+    }
+    v_cap * (gap - half_lengths).max(0.0) / relative
+}
+
+/// `d_clear`: the distance an alongside passer needs to finish passing under the 0.80
+/// cap [m] (Amendment 3, item 4): `0.80 v (sum of half lengths + 30 m) / (0.20 v)`.
+pub(crate) fn clear_distance(speed: f64, half_lengths: f64) -> f64 {
+    let relative = (1.0 - CAP_HOLD_LIMITED) * speed;
+    if relative.is_nan() || relative <= 0.0 {
+        return f64::INFINITY;
+    }
+    CAP_HOLD_LIMITED * speed * (half_lengths + CLEAR_EXTRA_M) / relative
+}
+
+/// The window rule `L_out + d_pass + d_clear <= s_r - s0` (inclusive; NaN fails).
+pub(crate) fn window_fits(l_out: f64, d_pass: f64, d_clear: f64, return_distance: f64) -> bool {
+    l_out + d_pass + d_clear <= return_distance
 }
 
 /// Whether the passer overlaps the ego longitudinally: its station differs by at most the
@@ -106,29 +164,26 @@ pub(crate) fn passer_overlaps(delta_s: f64, ego_half_length: f64, passer_half_le
     delta_s.abs() <= ego_half_length + passer_half_length + PASSER_AHEAD_MARGIN_M
 }
 
-/// Predicted time to longitudinal contact [s]:
-/// `(gap - sum of projected half lengths - 10 m) / closing` (Amendment 2, item 1). May be
-/// negative when the cars already overlap longitudinally.
-pub(crate) fn time_to_contact(gap: f64, half_lengths: f64, closing: f64) -> f64 {
-    (gap - half_lengths - PASSER_AHEAD_MARGIN_M) / closing
-}
-
-/// Largest time to contact that still starts the maneuver [s]: `L_out / v + 2 s`.
-pub(crate) fn time_to_contact_limit(l_out: f64, speed: f64) -> f64 {
-    l_out / speed + TTC_MARGIN_S
-}
-
-/// Distance the ego covers at the capped speed while the passer drives past [m]
-/// (Amendment 2, item 1): `d_hold = v_cap (gap + sum of half lengths + 10 m +
-/// release_clearance) / (v_passer - v_cap)` with `v_cap = 0.90 v`. Infinite when the
-/// passer is not faster than the capped ego.
-pub(crate) fn hold_distance(speed: f64, gap: f64, half_lengths: f64, passer_speed: f64) -> f64 {
-    let v_cap = CAP_YIELD * speed;
-    let relative = passer_speed - v_cap;
-    if relative.is_nan() || relative <= 0.0 {
-        return f64::INFINITY;
-    }
-    v_cap * (gap + half_lengths + PASSER_AHEAD_MARGIN_M + RELEASE_CLEARANCE_M) / relative
+/// The stations of one episode, fixed at initiation (Amendment 3, item 4), as distances
+/// along the track from the initiation station `s0` (perceived, wrapped).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Stations {
+    /// Initiation station `s0` (wrapped) [m].
+    pub s0: f64,
+    /// `s_r - s0`: the latest return station, from which the return path passes gate G [m].
+    pub to_return: f64,
+    /// `s_dead - s0 = (s_r - s0) - d_clear` [m].
+    pub to_deadline: f64,
+    /// `d_pass` [m].
+    pub d_pass: f64,
+    /// `d_clear` [m].
+    pub d_clear: f64,
+    /// End of the contiguous constant-offset window minus `s0` [m].
+    pub to_window_end: f64,
+    /// `s_r` (wrapped station) [m].
+    pub s_r: f64,
+    /// `s_dead` (wrapped station) [m].
+    pub s_dead: f64,
 }
 
 /// Which side of the passer the ego yields to. `Left` is `+t`.
@@ -167,8 +222,9 @@ pub enum YieldReason {
     HoldGeometryLimited,
     /// No registered settling certifies; the existing path continues.
     SettlingUnavailable,
-    /// The passer's closing speed is below 0.5 m/s (or its time to contact is still too
-    /// long): the maneuver waits (Pending, Amendment 2).
+    /// The passer is not yet within `D_init(v)` or is slower than the ego by more than
+    /// 0.5 m/s: the maneuver waits (Pending, Amendment 3; the name is kept from
+    /// Amendment 2).
     PasserNotClosing,
     /// The ego or the passer is slower than 15 m/s, outside the valid regime of the
     /// constant-velocity prediction (Amendment 2).
@@ -240,14 +296,16 @@ pub struct YieldCounters {
     pub settlings_installed: u32,
     /// Hold ticks on which the return was blocked after the authority released.
     pub return_blocked_after_release: u32,
-    /// Ticks spent waiting only because the time to contact was still too long
-    /// (also counted under [`YieldReason::PasserNotClosing`]).
-    pub ttc_waits: u32,
-    /// Returns started at the return deadline with gate T passing without the passer
-    /// exemption.
+    /// Ticks spent waiting because the passer was farther than `D_init(v)` (also counted
+    /// under [`YieldReason::PasserNotClosing`]).
+    pub range_waits: u32,
+    /// Ticks spent waiting because the passer was slower than the ego by more than
+    /// 0.5 m/s (also counted under [`YieldReason::PasserNotClosing`]).
+    pub slower_waits: u32,
+    /// Returns started at or after `s_dead` with the passer not overlapping and gate T
+    /// passing without the passer exemption.
     pub deadline_returns: u32,
-    /// Returns started because the Hold could not continue past the feasible window
-    /// and the passer did not overlap (gate T was not required).
+    /// Returns started because the Hold reached `s_r` (gate T was not required).
     pub forced_returns: u32,
     /// Hold ticks on which gate T exempted the passer (telemetry, Amendment 2 item 4).
     pub hold_exempt_ticks: u32,
@@ -281,6 +339,10 @@ pub struct YieldStatus {
     pub episode: Option<u64>,
     /// Current speed-cap factor (`1.0` is no cap).
     pub cap_factor: f64,
+    /// `s_r` of the latched episode (wrapped station) [m].
+    pub return_station: Option<f64>,
+    /// `s_dead` of the latched episode (wrapped station) [m].
+    pub deadline_station: Option<f64>,
     /// Counters.
     pub counters: YieldCounters,
 }
@@ -294,6 +356,8 @@ impl Default for YieldStatus {
             passer: None,
             episode: None,
             cap_factor: 1.0,
+            return_station: None,
+            deadline_station: None,
             counters: YieldCounters::default(),
         }
     }
@@ -340,6 +404,7 @@ struct Latch {
     side: YieldSide,
     passer: u32,
     episode: u64,
+    stations: Stations,
 }
 
 /// The state machine. One per Driver.
@@ -540,6 +605,75 @@ impl<'a> Tick<'a> {
         best
     }
 
+    /// The stations of an episode (Amendment 3, item 4), or `None` when the maneuver does
+    /// not fit: `L_out + d_pass + d_clear <= s_r - s0` fails, the outward path fails
+    /// gate G, or no station of the constant-offset window allows a return that passes
+    /// gate G.
+    ///
+    /// The constant-offset window is the outward path plus its 5 m probe, extended in 5 m
+    /// steps while gate G holds for the constant offset. `s_r` is the latest station of
+    /// that window (searched backward in 1 m steps) from which the return path of
+    /// `scenario_offset - q` passes gate G over its length plus the probe.
+    fn stations(
+        &self,
+        cand: &Candidate,
+        gap: f64,
+        half_lengths: f64,
+        closing: f64,
+    ) -> Option<Stations> {
+        let track = self.i.track;
+        let path = LateralPath::Offset(cand.path);
+        let l_out = cand.path.l_trans;
+        let first = l_out + PROBE_M;
+        if !check_geometry(&self.ctx, self.v, &path, self.s, first).pass {
+            return None;
+        }
+        let mut end = first;
+        while end + WINDOW_STEP_M <= track.length()
+            && check_geometry(&self.ctx, self.v, &path, self.s + end, WINDOW_STEP_M).pass
+        {
+            end += WINDOW_STEP_M;
+        }
+        let d_pass = pass_distance(self.v, gap, half_lengths, closing);
+        let d_clear = clear_distance(self.v, half_lengths);
+        let needed = l_out + d_pass + d_clear;
+        if !(needed.is_finite() && needed <= end) {
+            return None;
+        }
+        let scenario = self.i.scenario_offset;
+        let l_ret = self.transition_length(scenario - cand.q);
+        let mut dist = end;
+        let to_return = loop {
+            let ret = LateralPath::Offset(OffsetPath {
+                start_s: track.wrap_s(self.s + dist),
+                start_offset: cand.q,
+                target: scenario,
+                l_trans: l_ret,
+            });
+            if check_geometry(&self.ctx, self.v, &ret, self.s + dist, l_ret + PROBE_M).pass {
+                break dist;
+            }
+            dist -= RETURN_SEARCH_STEP_M;
+            if dist < needed {
+                return None;
+            }
+        };
+        if !window_fits(l_out, d_pass, d_clear, to_return) {
+            return None;
+        }
+        let to_deadline = to_return - d_clear;
+        Some(Stations {
+            s0: self.s,
+            to_return,
+            to_deadline,
+            d_pass,
+            d_clear,
+            to_window_end: end,
+            s_r: track.wrap_s(self.s + to_return),
+            s_dead: track.wrap_s(self.s + to_deadline),
+        })
+    }
+
     /// Start offset the Planner would use, or `None` when a path is still moving.
     fn start_offset(&self, planner: &Planner) -> Option<f64> {
         match planner.lateral_path() {
@@ -576,6 +710,8 @@ impl YieldMachine {
             passer: self.latch.map(|l| l.passer),
             episode: self.latch.map(|l| l.episode),
             cap_factor: self.cap_factor,
+            return_station: self.latch.map(|l| l.stations.s_r),
+            deadline_station: self.latch.map(|l| l.stations.s_dead),
             counters: self.counters,
         }
     }
@@ -776,42 +912,33 @@ impl YieldMachine {
         if t.v < MIN_REGIME_SPEED_MPS || passer.s_dot < MIN_REGIME_SPEED_MPS {
             return self.defer(YieldReason::LowSpeed);
         }
-        // Amendment 2, item 1: the passer must be closing.
+        // Amendment 3, item 1: the passer must not be slower than the ego by more than
+        // 0.5 m/s ...
         let closing = passer.s_dot - t.v;
-        if closing.is_nan() || closing < MIN_CLOSING_MPS {
+        if passer_too_slow(closing) {
+            self.counters.slower_waits = self.counters.slower_waits.saturating_add(1);
+            return self.pend(YieldReason::PasserNotClosing);
+        }
+        // ... and must be inside the Following exit range plus the half lengths.
+        let (ego_pl, _) = t.ego_extents();
+        let (car_pl, _) =
+            projected_half_extents(passer.half_length, passer.half_width, passer.yaw_rel);
+        let half_lengths = ego_pl + car_pl;
+        if !in_init_range(behind, t.v, half_lengths) {
+            self.counters.range_waits = self.counters.range_waits.saturating_add(1);
             return self.pend(YieldReason::PasserNotClosing);
         }
         let corridor = t.pass_corridor(&passer);
         let Some(cand) = t.choose_side(&corridor, start_offset) else {
             return self.defer(YieldReason::NoSide);
         };
-        // Amendment 2, item 1: initiate only when the contact is near enough.
-        let (ego_pl, _) = t.ego_extents();
-        let (car_pl, _) =
-            projected_half_extents(passer.half_length, passer.half_width, passer.yaw_rel);
-        let half_lengths = ego_pl + car_pl;
-        if time_to_contact(behind, half_lengths, closing)
-            > time_to_contact_limit(cand.path.l_trans, t.v)
-        {
-            self.counters.ttc_waits = self.counters.ttc_waits.saturating_add(1);
-            return self.pend(YieldReason::PasserNotClosing);
-        }
-        // Amendment 2, item 1: a long enough feasible constant-offset window (this
-        // contains the previous check of the outward path plus its 5 m probe).
+        // Amendment 3, item 4: the stations (this contains the check of the outward path
+        // plus its 5 m probe).
+        let Some(stations) = t.stations(&cand, behind, half_lengths, closing) else {
+            return self.defer(YieldReason::Geometry);
+        };
         let path = LateralPath::Offset(cand.path);
         let length = cand.path.l_trans + PROBE_M;
-        let l_ret = t.transition_length(t.i.scenario_offset - cand.q);
-        let required = required_window(
-            cand.path.l_trans,
-            hold_distance(t.v, behind, half_lengths, passer.s_dot),
-            l_ret,
-        );
-        let window_ok = required.is_finite()
-            && required <= t.i.track.length()
-            && t.geometry_ok(&path, required);
-        if !window_ok {
-            return self.defer(YieldReason::Geometry);
-        }
         match t.traffic(&path, length, Some(passer.id)).0 {
             Gate::Ok => {}
             Gate::Blocked => return self.defer(YieldReason::Blocked),
@@ -823,6 +950,7 @@ impl YieldMachine {
             side: cand.side,
             passer: passer.id,
             episode: perceived.episode,
+            stations,
         });
         self.waiting_episode = None;
         self.ended_since = None;
@@ -1015,31 +1143,34 @@ impl YieldMachine {
             return Some(scenario);
         }
 
-        if g_ok {
-            self.note(YieldReason::ReturnBlocked);
-            if ended {
-                self.counters.return_blocked_after_release =
-                    self.counters.return_blocked_after_release.saturating_add(1);
-            }
-            self.hold_limited = false;
-            return keep;
-        }
+        // Amendment 3, item 4: the stations of the episode, as distances from `s0`.
+        let travelled = t.i.track.wrap_s(t.s - latch.stations.s0);
+        let past_return = travelled >= latch.stations.to_return;
+        let past_deadline = travelled >= latch.stations.to_deadline;
 
-        // Return deadline (Amendment 2, item 3): the end of the feasible constant-offset
-        // window is within `L_ret + 5 m`, i.e. `s >= s_dead`. The passer is then an
-        // ordinary car for gate T.
-        if ret_g() && matches!(t.traffic(&ret_path, length, None).0, Gate::Ok) {
-            self.counters.deadline_returns = self.counters.deadline_returns.saturating_add(1);
+        // At `s_r` the Return starts regardless; the Hold never continues beyond it.
+        if past_return {
+            self.counters.forced_returns = self.counters.forced_returns.saturating_add(1);
+            self.forced_return = true;
             self.state = YieldState::Return;
             self.hold_limited = false;
             return Some(scenario);
         }
-        // Otherwise the Hold may continue past the window only while the passer overlaps
-        // longitudinally (within the sum of the projected half lengths plus 10 m).
-        let overlaps = passer.zip(passer_pl).is_some_and(|(p, car_pl)| {
-            passer_overlaps(t.i.track.signed_delta_s(t.s, p.s), ego_pl, car_pl)
-        });
-        if overlaps {
+
+        if past_deadline {
+            // From `s_dead` on the cap is 0.80. A passer that does not overlap
+            // longitudinally lets the car return as soon as gate T passes with no passer
+            // exemption (the passer is then an ordinary car); otherwise the Hold goes on
+            // to `s_r`.
+            let overlaps = passer.zip(passer_pl).is_some_and(|(p, car_pl)| {
+                passer_overlaps(t.i.track.signed_delta_s(t.s, p.s), ego_pl, car_pl)
+            });
+            if !overlaps && ret_g() && matches!(t.traffic(&ret_path, length, None).0, Gate::Ok) {
+                self.counters.deadline_returns = self.counters.deadline_returns.saturating_add(1);
+                self.state = YieldState::Return;
+                self.hold_limited = false;
+                return Some(scenario);
+            }
             self.note(YieldReason::ReturnBlocked);
             if ended {
                 self.counters.return_blocked_after_release =
@@ -1049,12 +1180,19 @@ impl YieldMachine {
             self.note(YieldReason::HoldGeometryLimited);
             return keep;
         }
-        // No overlap: the machine never holds past the feasible window.
-        self.counters.forced_returns = self.counters.forced_returns.saturating_add(1);
-        self.forced_return = true;
-        self.state = YieldState::Return;
-        self.hold_limited = false;
-        Some(scenario)
+
+        // Before `s_dead`: keep the offset. A constant-offset gate G that fails ahead
+        // lowers the cap (rule 5), and there is no blind timeout.
+        self.note(YieldReason::ReturnBlocked);
+        if ended {
+            self.counters.return_blocked_after_release =
+                self.counters.return_blocked_after_release.saturating_add(1);
+        }
+        self.hold_limited = !g_ok;
+        if !g_ok {
+            self.note(YieldReason::HoldGeometryLimited);
+        }
+        keep
     }
 
     /// Passer-exemption telemetry (Amendment 2, item 4): counts the Hold ticks with and
@@ -1836,7 +1974,15 @@ mod tests {
                 break;
             }
         }
-        assert_eq!(sim.state(), YieldState::Hold);
+        // The flag is kept: the ordinary return conditions are missing, so the Hold goes
+        // on (ReturnBlocked) until s_dead at the earliest (Amendment 3).
+        if sim.state() != YieldState::Hold {
+            assert!(
+                travelled(&sim) >= stations_of(&sim).to_deadline,
+                "left the Hold at {} before s_dead",
+                travelled(&sim)
+            );
+        }
         assert!(kept > 0, "ReturnBlocked was never reported");
         assert!(sim.status().counters.count(YieldReason::ReturnBlocked) >= kept);
         // The release is perceived after the delay, then the return starts.
@@ -1846,57 +1992,8 @@ mod tests {
         assert!(back, "{:?}", sim.status());
     }
 
-    #[test]
-    fn a_limited_hold_geometry_lowers_the_cap_to_the_hold_limited_factor_with_the_same_ramp() {
-        let fx = Fx::new();
-        let mut sim = passer_sim(&fx);
-        let hold = sim.run_until(600, |s| s.state() == YieldState::Hold);
-        assert!(hold);
-        // Let the cap reach 0.90 first.
-        let settled = sim.run_until(600, |s| s.status().cap_factor == CAP_YIELD);
-        assert!(settled, "cap never reached {CAP_YIELD}: {:?}", sim.status());
-        // Keep the flag and put the held car on a tight stretch at high speed.
-        sim.ego_s = 1880.0;
-        sim.ego_v = 45.0;
-        // The passer is 8 m behind: it overlaps longitudinally, so the Hold may continue.
-        sim.cars[0].s = 1880.0 - 8.0;
-        sim.cars[0].v = 45.0;
-        let mut prev = sim.status().cap_factor;
-        let mut limited = false;
-        for _ in 0..600 {
-            sim.step_with(Some(BlueFlagSignal {
-                passer: 1,
-                episode: 1,
-                issue_tick: 0,
-                valid_tick: sim.tick,
-            }));
-            let st = sim.status();
-            let v_prof = fx.speed_profile.v_at(fx.track.wrap_s(sim.last_perceived.s));
-            assert!(
-                (st.cap_factor - prev).abs() * v_prof / SIM_DT <= CAP_RAMP_MPS2 + 1e-6,
-                "ramp exceeded"
-            );
-            prev = st.cap_factor;
-            if st.note == Some(YieldReason::HoldGeometryLimited) {
-                limited = true;
-            }
-            if st.cap_factor == CAP_HOLD_LIMITED {
-                break;
-            }
-        }
-        assert!(limited, "HoldGeometryLimited never reported");
-        assert_eq!(sim.status().cap_factor, CAP_HOLD_LIMITED);
-        assert!(
-            sim.status()
-                .counters
-                .count(YieldReason::HoldGeometryLimited)
-                > 0
-        );
-        assert_eq!(sim.state(), YieldState::Hold, "no blind timeout, no abort");
-    }
-
     // ------------------------------------------------------------------
-    // Amendment 2 (2026-10-24)
+    // Amendment 2 items kept by Amendment 3, and Amendment 3 (2026-10-24)
     // ------------------------------------------------------------------
 
     /// Steps until the machine leaves the perception delay and returns its state.
@@ -1913,6 +2010,14 @@ mod tests {
         sim.state()
     }
 
+    fn next_up(x: f64) -> f64 {
+        f64::from_bits(x.to_bits() + 1)
+    }
+
+    fn next_down(x: f64) -> f64 {
+        f64::from_bits(x.to_bits() - 1)
+    }
+
     #[test]
     fn the_new_reasons_have_dense_indices_and_counters() {
         assert_eq!(YieldReason::COUNT, 14);
@@ -1927,14 +2032,14 @@ mod tests {
     fn the_speed_regime_boundary_is_15_mps_for_both_cars() {
         let fx = Fx::new();
         // Ego just under 15 m/s: LowSpeed, however fast the passer is.
-        let mut sim = Sim::new(&fx, STRAIGHT_S, 14.9).with_passer(80.0, 60.0);
+        let mut sim = Sim::new(&fx, STRAIGHT_S, 14.9).with_passer(30.0, 60.0);
         assert_eq!(
             after_delay(&mut sim),
             YieldState::Deferred(YieldReason::LowSpeed)
         );
         assert_eq!(sim.status().counters.count(YieldReason::LowSpeed), 1);
         // Ego exactly 15 m/s: the regime holds, the machine goes on to the next gates.
-        let mut sim = Sim::new(&fx, STRAIGHT_S, 15.0).with_passer(80.0, 60.0);
+        let mut sim = Sim::new(&fx, STRAIGHT_S, 15.0).with_passer(30.0, 60.0);
         let state = after_delay(&mut sim);
         assert_ne!(
             state,
@@ -1942,14 +2047,14 @@ mod tests {
             "{state:?}"
         );
         assert_eq!(sim.status().counters.count(YieldReason::LowSpeed), 0);
-        // Passer just under 15 m/s: LowSpeed (it precedes the closing check).
-        let mut sim = Sim::new(&fx, STRAIGHT_S, 45.0).with_passer(80.0, 14.9);
+        // Passer just under 15 m/s: LowSpeed (it precedes the slower and range checks).
+        let mut sim = Sim::new(&fx, STRAIGHT_S, 45.0).with_passer(60.0, 14.9);
         assert_eq!(
             after_delay(&mut sim),
             YieldState::Deferred(YieldReason::LowSpeed)
         );
-        // Passer exactly 15 m/s: not LowSpeed; it does not close on a 45 m/s ego.
-        let mut sim = Sim::new(&fx, STRAIGHT_S, 45.0).with_passer(80.0, 15.0);
+        // Passer exactly 15 m/s: not LowSpeed; it is slower than a 45 m/s ego.
+        let mut sim = Sim::new(&fx, STRAIGHT_S, 45.0).with_passer(60.0, 15.0);
         assert_eq!(
             after_delay(&mut sim),
             YieldState::Pending(YieldReason::PasserNotClosing)
@@ -1957,74 +2062,520 @@ mod tests {
         assert_eq!(sim.status().counters.count(YieldReason::LowSpeed), 0);
     }
 
+    // ---- Amendment 3, item 1: the trigger -------------------------------------------
+
     #[test]
-    fn the_closing_speed_boundary_is_half_a_metre_per_second() {
+    fn the_trigger_range_is_the_following_exit_range_plus_the_half_lengths_inclusive() {
+        // The Driver's own constants, not copies.
+        for v in [15.0_f64, 30.0, 45.0] {
+            let follow = FOLLOW_EXIT_FACTOR * (MIN_GAP_M + TARGET_GAP_TIME_CAUTIOUS_S * v);
+            assert_eq!(follow_exit_range(v), follow);
+            assert_eq!(init_range(v, 5.0), follow + 5.0);
+            let d = init_range(v, 5.0);
+            // Exactly on D_init: in range. One ulp beyond: out.
+            assert!(in_init_range(d, v, 5.0));
+            assert!(in_init_range(next_down(d), v, 5.0));
+            assert!(!in_init_range(next_up(d), v, 5.0));
+        }
+        // D_init(40) = 1.5 * (6 + 0.9 * 40) = 63 plus 5.
+        assert!((init_range(40.0, 5.0) - 68.0).abs() < 1e-12);
+        assert!(!in_init_range(f64::NAN, 40.0, 5.0));
+        // The range grows with speed and with the half lengths.
+        assert!(init_range(45.0, 5.0) > init_range(30.0, 5.0));
+        assert!(init_range(30.0, 6.0) > init_range(30.0, 5.0));
+    }
+
+    #[test]
+    fn the_passer_may_be_slower_by_exactly_half_a_metre_per_second() {
+        assert!(!passer_too_slow(0.0));
+        assert!(!passer_too_slow(3.0));
+        assert!(!passer_too_slow(-0.5));
+        // One ulp toward zero is allowed, one ulp slower is not (bit patterns of a negative
+        // number grow with its magnitude).
+        assert!(!passer_too_slow(f64::from_bits((-0.5_f64).to_bits() - 1)));
+        assert!(passer_too_slow(f64::from_bits((-0.5_f64).to_bits() + 1)));
+        assert!(passer_too_slow(-0.5000001));
+        assert!(passer_too_slow(f64::NAN));
+    }
+
+    #[test]
+    fn the_machine_waits_for_the_range_and_for_a_passer_that_is_not_much_slower() {
         let fx = Fx::new();
-        // 0.49 m/s: pending, and it is the closing condition (not the time to contact).
-        let mut sim = Sim::new(&fx, STRAIGHT_S, 45.0).with_passer(16.0, 45.49);
+        // Slower by exactly 0.5 m/s (44.5 against 45.0 is exact): not a slower wait.
+        let mut sim = Sim::new(&fx, STRAIGHT_S, 45.0).with_passer(40.0, 44.5);
+        let state = after_delay(&mut sim);
+        assert_ne!(
+            state,
+            YieldState::Pending(YieldReason::PasserNotClosing),
+            "{:?}",
+            sim.status()
+        );
+        assert_eq!(sim.status().counters.slower_waits, 0);
+        // Slower by 0.51 m/s: waits, and it is the slower condition.
+        let mut sim = Sim::new(&fx, STRAIGHT_S, 45.0).with_passer(40.0, 44.49);
         assert_eq!(
             after_delay(&mut sim),
             YieldState::Pending(YieldReason::PasserNotClosing)
         );
         let c = sim.status().counters;
-        assert_eq!(
-            (c.count(YieldReason::PasserNotClosing), c.ttc_waits),
-            (1, 0)
-        );
-        // Exactly 0.5 m/s (45.5 - 45.0 is exact): the closing condition holds. The passer is
-        // already within the contact margin, so the time to contact is not a reason to wait.
-        let mut sim = Sim::new(&fx, STRAIGHT_S, 45.0).with_passer(16.0, 45.5);
-        let state = after_delay(&mut sim);
-        assert!(
-            !matches!(state, YieldState::Pending(YieldReason::PasserNotClosing)),
-            "{state:?}"
-        );
-        assert_eq!(
-            sim.status().counters.count(YieldReason::PasserNotClosing),
-            0
-        );
-        // A receding or equal-speed passer is never closing.
-        for passer_v in [45.0, 40.0] {
-            let mut sim = Sim::new(&fx, STRAIGHT_S, 45.0).with_passer(30.0, passer_v);
-            assert_eq!(
-                after_delay(&mut sim),
-                YieldState::Pending(YieldReason::PasserNotClosing)
-            );
-        }
-    }
-
-    #[test]
-    fn time_to_contact_and_its_limit_are_inclusive_at_the_boundary() {
-        // (gap - 5 - 10) / 2 = 4.0 s and 100 / 50 + 2 = 4.0 s: exactly the limit.
-        let ttc = time_to_contact(23.0, 5.0, 2.0);
-        assert_eq!(ttc, 4.0);
-        assert_eq!(time_to_contact_limit(100.0, 50.0), 4.0);
-        assert!(ttc <= time_to_contact_limit(100.0, 50.0));
-        // A hair farther: waits.
-        assert!(time_to_contact(23.000001, 5.0, 2.0) > time_to_contact_limit(100.0, 50.0));
-        // Overlapping already: a negative time to contact never waits.
-        assert!(time_to_contact(10.0, 5.0, 2.0) < 0.0);
-        // The limit shrinks with speed (shorter transition time) and grows with length.
-        assert!(time_to_contact_limit(100.0, 25.0) > time_to_contact_limit(100.0, 50.0));
-    }
-
-    #[test]
-    fn the_initiation_waits_until_the_time_to_contact_is_short_enough() {
-        let fx = Fx::new();
-        // 110 m behind and 15 m/s faster: the contact is about 6 s away.
-        let mut sim = passer_sim(&fx);
-        let waited = after_delay(&mut sim);
-        assert_eq!(waited, YieldState::Pending(YieldReason::PasserNotClosing));
-        let went = sim.run_until(300, |s| s.state() == YieldState::Outward);
+        assert_eq!((c.slower_waits, c.range_waits), (1, 0), "{c:?}");
+        assert_eq!(c.count(YieldReason::PasserNotClosing), 1);
+        // A faster passer far outside D_init waits for the range and starts the maneuver
+        // when the delayed gap reaches D_init (not before, not much later).
+        let d_init = init_range(45.0, 2.0 * fx.half_length);
+        let mut sim = Sim::new(&fx, STRAIGHT_S, 45.0).with_passer(110.0, 60.0);
+        let went = sim.run_until(600, |s| s.state() == YieldState::Outward);
         assert!(went, "{:?}", sim.status());
         let c = sim.status().counters;
-        assert!(c.ttc_waits > 0, "{c:?}");
-        // Every wait was a time-to-contact wait: the closing speed was always enough.
-        assert_eq!(c.ttc_waits, c.count(YieldReason::PasserNotClosing));
-        // It started well before the cars touch.
-        assert!(!sim.overlap());
-        let gap = fx.track.signed_delta_s(sim.cars[0].s, sim.ego_s);
-        assert!(gap > 2.0 * fx.half_length, "gap {gap}");
+        assert!(c.range_waits > 30, "{c:?}");
+        assert_eq!(c.slower_waits, 0);
+        assert_eq!(c.count(YieldReason::PasserNotClosing), c.range_waits);
+        // The snapshot is DELAY ticks old: the passer was 15 m/s * 0.2 s = 3 m farther.
+        let real_gap = fx.track.signed_delta_s(sim.cars[0].s, sim.ego_s);
+        let delayed_gap = real_gap + (60.0 - 45.0) * (DELAY as f64) * SIM_DT;
+        // One tick moves the gap by 0.25 m, so the start is within one tick of D_init.
+        assert!(
+            delayed_gap <= d_init + 0.26 && delayed_gap > d_init - 1.0,
+            "gap {delayed_gap} vs D_init {d_init}"
+        );
+    }
+
+    // ---- Amendment 3, item 4: stations ------------------------------------------------
+
+    #[test]
+    fn the_pass_and_clear_distances_follow_the_formulas() {
+        // v = 40: v_cap = 36; gap 50, half lengths 5, closing +2: 36 * 45 / (4 + 2) = 270.
+        assert!((pass_distance(40.0, 50.0, 5.0, 2.0) - 270.0).abs() < 1e-9);
+        // A passer that is not closing counts as closing 0: 36 * 45 / 4 = 405 (also for a
+        // slower passer).
+        assert!((pass_distance(40.0, 50.0, 5.0, 0.0) - 405.0).abs() < 1e-9);
+        assert_eq!(
+            pass_distance(40.0, 50.0, 5.0, -0.5),
+            pass_distance(40.0, 50.0, 5.0, 0.0)
+        );
+        // A passer that already overlaps (gap below the half lengths) needs no distance.
+        assert_eq!(pass_distance(40.0, 3.0, 5.0, 2.0), 0.0);
+        // Monotone: farther passers and slower closing need more distance.
+        assert!(pass_distance(40.0, 60.0, 5.0, 2.0) > pass_distance(40.0, 50.0, 5.0, 2.0));
+        assert!(pass_distance(40.0, 50.0, 5.0, 1.0) > pass_distance(40.0, 50.0, 5.0, 2.0));
+        // d_clear = 0.80 v (half lengths + 30) / (0.20 v) = 4 (half lengths + 30).
+        assert!((clear_distance(40.0, 5.0) - 140.0).abs() < 1e-9);
+        assert!((clear_distance(25.0, 5.0) - 140.0).abs() < 1e-9);
+        assert!(clear_distance(40.0, 6.0) > clear_distance(40.0, 5.0));
+        assert_eq!(clear_distance(0.0, 5.0), f64::INFINITY);
+        assert_eq!(pass_distance(f64::NAN, 50.0, 5.0, 0.0), f64::INFINITY);
+    }
+
+    #[test]
+    fn the_window_rule_is_inclusive_at_the_return_station() {
+        assert!(window_fits(100.0, 270.0, 140.0, 510.0));
+        assert!(!window_fits(100.0, 270.0, 140.0, next_down(510.0)));
+        assert!(window_fits(100.0, 270.0, 140.0, next_up(510.0)));
+        assert!(!window_fits(100.0, f64::INFINITY, 140.0, 1.0e9));
+        assert!(!window_fits(100.0, f64::NAN, 140.0, 1.0e9));
+    }
+
+    /// Runs `f` on a `Tick` of the harness' fixture at station `s` and speed `v` with the
+    /// scenario offset `scenario_offset`.
+    fn with_tick<R>(
+        fx: &Fx,
+        s: f64,
+        v: f64,
+        scenario_offset: f64,
+        f: impl FnOnce(&Tick<'_>) -> R,
+    ) -> R {
+        let table = KnotTable::for_corridor(&fx.track, &fx.corridor);
+        let snap_fn = || TrafficSnapshot::incomplete(0, SnapshotIssue::SampleMissing);
+        let perceived = PerceivedSelf {
+            s,
+            t: fx.trajectory.t_at(s),
+            speed: v,
+            ..PerceivedSelf::zeroed()
+        };
+        let input = YieldInput {
+            tick: 0,
+            signal: BlueFlagStatus::default(),
+            delay_ticks: DELAY,
+            avoidance_active: false,
+            track: &fx.track,
+            corridor: &fx.corridor,
+            trajectory: &fx.trajectory,
+            speed_profile: &fx.speed_profile,
+            envelope: &fx.envelope,
+            perceived: &perceived,
+            snapshot: &snap_fn,
+            reaction_time: fx.model.reaction_time,
+            ego_half_length: fx.half_length,
+            ego_half_width: fx.half_width,
+            scenario_offset,
+        };
+        let ctx = GeometryCtx::from_table(
+            &fx.track,
+            &fx.corridor,
+            &fx.trajectory,
+            &fx.envelope,
+            2.0 * fx.half_length,
+            2.0 * fx.half_width,
+            &table,
+        );
+        let t = Tick {
+            i: &input,
+            ctx,
+            s: fx.track.wrap_s(s),
+            v,
+            snapshot: TrafficSnapshot::incomplete(0, SnapshotIssue::SampleMissing),
+        };
+        f(&t)
+    }
+
+    #[test]
+    fn the_stations_are_the_latest_return_in_the_window_and_obey_the_window_rule() {
+        let fx = Fx::new();
+        let v = 45.0;
+        let (gap, hl, closing) = (40.0, 4.8, 2.0);
+        with_tick(&fx, STRAIGHT_S, v, 0.0, |t| {
+            let line = fx.trajectory.t_at(t.s);
+            let corridor = PassCorridor {
+                id: 1,
+                lo: line - 3.0,
+                hi: line + 3.0,
+            };
+            let cand = t.choose_side(&corridor, 0.0).expect("a side exists");
+            let st = t
+                .stations(&cand, gap, hl, closing)
+                .expect("fits on the long straight");
+            let l_out = cand.path.l_trans;
+            // The definitions.
+            assert_eq!(st.s0, t.s);
+            assert_eq!(st.d_pass, pass_distance(v, gap, hl, closing));
+            assert_eq!(st.d_clear, clear_distance(v, hl));
+            assert_eq!(st.to_deadline, st.to_return - st.d_clear);
+            assert!(window_fits(l_out, st.d_pass, st.d_clear, st.to_return));
+            assert!(st.to_return <= st.to_window_end);
+            assert_eq!(st.s_r, fx.track.wrap_s(st.s0 + st.to_return));
+            assert_eq!(st.s_dead, fx.track.wrap_s(st.s0 + st.to_deadline));
+            // The window ends where the constant offset stops passing gate G.
+            let hold = LateralPath::Offset(cand.path);
+            assert!(!check_geometry(&t.ctx, v, &hold, t.s + st.to_window_end, WINDOW_STEP_M).pass);
+            // s_r is the latest station: its return passes G, every later one fails.
+            let l_ret = t.transition_length(0.0 - cand.q);
+            let ret_at = |dist: f64| {
+                let ret = LateralPath::Offset(OffsetPath {
+                    start_s: fx.track.wrap_s(t.s + dist),
+                    start_offset: cand.q,
+                    target: 0.0,
+                    l_trans: l_ret,
+                });
+                check_geometry(&t.ctx, v, &ret, t.s + dist, l_ret + PROBE_M).pass
+            };
+            assert!(ret_at(st.to_return));
+            let mut dist = st.to_return + RETURN_SEARCH_STEP_M;
+            while dist <= st.to_window_end {
+                assert!(!ret_at(dist), "a later station {dist} also passes");
+                dist += RETURN_SEARCH_STEP_M;
+            }
+            // The window rule at its boundary: d_pass grows 9 m per metre of gap at
+            // closing 0 (v_cap / (v - v_cap) = 9), so a gap this much larger than the
+            // boundary one does not fit, and one this much smaller does.
+            let gap_star = hl + (st.to_return - l_out - st.d_clear) / 9.0;
+            assert!(t.stations(&cand, gap_star - 0.2, hl, 0.0).is_some());
+            assert!(t.stations(&cand, gap_star + 0.2, hl, 0.0).is_none());
+            // The station of the return does not depend on the gap while it fits.
+            let again = t.stations(&cand, gap_star - 0.2, hl, 0.0).unwrap();
+            assert_eq!(again.to_return, st.to_return);
+            // A very far passer never fits; so does a stretch where the window is short.
+            assert!(t.stations(&cand, 400.0, hl, 0.0).is_none());
+        });
+        // Where the left offset has run out of track the window is shorter than the
+        // maneuver: no stations.
+        with_tick(&fx, 800.0, v, 0.0, |t| {
+            let line = fx.trajectory.t_at(t.s);
+            let corridor = PassCorridor {
+                id: 1,
+                lo: line - 3.0,
+                hi: line + 3.0,
+            };
+            let cand = t.choose_side(&corridor, 0.0).expect("a side exists");
+            assert!(t.stations(&cand, gap, hl, closing).is_none());
+        });
+    }
+
+    #[test]
+    fn a_window_that_is_too_short_defers_with_geometry_and_a_long_one_initiates() {
+        let fx = Fx::new();
+        // 60 m behind and 15 m/s faster at the start of the long straight: it fits.
+        let mut sim = Sim::new(&fx, STRAIGHT_S, 45.0).with_passer(60.0, 60.0);
+        assert_eq!(after_delay(&mut sim), YieldState::Outward);
+        // 440 m later the constant-offset window ends before the maneuver does.
+        let mut sim = Sim::new(&fx, 800.0, 45.0).with_passer(60.0, 60.0);
+        assert_eq!(
+            after_delay(&mut sim),
+            YieldState::Deferred(YieldReason::Geometry)
+        );
+        assert_eq!(sim.status().counters.count(YieldReason::Geometry), 1);
+        // The flip is monotone along the straight: once the window is too short the
+        // maneuver is not initiated farther on.
+        let mut seen_geometry = false;
+        let mut s = STRAIGHT_S;
+        while s <= 900.0 {
+            let mut sim = Sim::new(&fx, s, 45.0).with_passer(60.0, 60.0);
+            let state = after_delay(&mut sim);
+            if state == YieldState::Deferred(YieldReason::Geometry) {
+                seen_geometry = true;
+            } else if seen_geometry && state == YieldState::Outward {
+                panic!("start {s}: {state:?} after a Geometry deferral");
+            }
+            s += 20.0;
+        }
+        assert!(seen_geometry);
+    }
+
+    #[test]
+    fn the_status_reports_the_stations_of_the_latched_episode() {
+        let fx = Fx::new();
+        let mut sim = passer_sim(&fx);
+        assert_eq!(sim.status().return_station, None);
+        assert_eq!(sim.status().deadline_station, None);
+        assert!(sim.run_until(600, |s| s.state() == YieldState::Outward));
+        let st = sim.machine.latch.unwrap().stations;
+        let status = sim.status();
+        assert_eq!(status.return_station, Some(st.s_r));
+        assert_eq!(status.deadline_station, Some(st.s_dead));
+        assert!(st.s_dead < st.s_r);
+        // The stations are fixed at initiation and cleared with the latch.
+        assert!(sim.run_until(1800, |s| s.status().counters.episodes_completed == 1));
+        assert_eq!(sim.status().return_station, None);
+        assert_eq!(sim.status().deadline_station, None);
+    }
+
+    // ---- Amendment 3, item 4: the Hold against the stations -----------------------------
+
+    fn stations_of(sim: &Sim<'_>) -> Stations {
+        sim.machine.latch.expect("an episode is latched").stations
+    }
+
+    /// Distance travelled from the initiation station at the last perceived station.
+    fn travelled(sim: &Sim<'_>) -> f64 {
+        sim.fx
+            .track
+            .wrap_s(sim.last_perceived.s - stations_of(sim).s0)
+    }
+
+    /// A slow passer (0.5 m/s slower) 40 m behind: the maneuver starts, the passer never
+    /// gets alongside, and the Hold reaches `s_dead`.
+    fn slow_passer_hold(fx: &Fx) -> Sim<'_> {
+        let mut sim = Sim::new(fx, STRAIGHT_S, 45.0).with_passer(40.0, 44.5);
+        assert!(sim.run_until(600, |s| s.state() == YieldState::Hold));
+        sim
+    }
+
+    #[test]
+    fn at_s_dead_a_non_overlapping_passer_and_a_clear_gate_t_start_the_return() {
+        let fx = Fx::new();
+        let mut sim = slow_passer_hold(&fx);
+        let st = stations_of(&sim);
+        assert!(st.to_deadline > 0.0 && st.to_deadline < st.to_return);
+        let mut prev_travelled = travelled(&sim);
+        let mut started = None;
+        for _ in 0..3000 {
+            sim.step();
+            let d = travelled(&sim);
+            if sim.state() == YieldState::Return {
+                started = Some((prev_travelled, d));
+                break;
+            }
+            assert_eq!(sim.state(), YieldState::Hold, "travelled {d}");
+            prev_travelled = d;
+        }
+        let (before, at) = started.expect("the deadline Return never started");
+        // The Return starts on the first tick at or after s_dead, not earlier.
+        assert!(before < st.to_deadline, "{before} vs {}", st.to_deadline);
+        assert!(at >= st.to_deadline && at < st.to_return, "{at}");
+        let c = sim.status().counters;
+        assert_eq!((c.deadline_returns, c.forced_returns), (1, 0), "{c:?}");
+        // Until s_dead the Hold was not limited (the flag is kept, the return blocked).
+        assert!(sim.status().cap_factor >= CAP_YIELD - 1e-12);
+        assert!(c.count(YieldReason::ReturnBlocked) > 0);
+        assert_eq!(c.count(YieldReason::HoldGeometryLimited), 0, "{c:?}");
+    }
+
+    #[test]
+    fn past_s_dead_a_blocked_return_holds_with_the_limited_cap_until_s_r_then_returns() {
+        let fx = Fx::new();
+        let mut sim = slow_passer_hold(&fx);
+        let st = stations_of(&sim);
+        // Stopped cars on the line (the lane the ego returns to), one every 30 m from 60 m
+        // beyond s_dead to past s_r: whatever the station, one of them is 60 m to 90 m
+        // ahead, where the return path is nearly back on the line, so gate T finds a
+        // conflict on the return path with or without the passer exemption for the rest
+        // of the Hold. The Hold lane itself is 6.5 m away from them.
+        let blockers = 9;
+        for k in 0..blockers {
+            let s = fx
+                .track
+                .wrap_s(st.s0 + st.to_deadline + 60.0 + 30.0 * k as f64);
+            sim.cars.push(Car {
+                id: 2 + k,
+                s,
+                t: fx.trajectory.t_at(s),
+                v: 0.0,
+                follow_line: false,
+            });
+        }
+        sim.declared_count = Some(2 + blockers);
+        let mut limited_before_return = false;
+        let mut return_at = None;
+        for _ in 0..3000 {
+            sim.step();
+            let d = travelled(&sim);
+            let status = sim.status();
+            if status.state == YieldState::Return {
+                return_at = Some(d);
+                break;
+            }
+            assert_eq!(status.state, YieldState::Hold, "travelled {d}");
+            // Never Hold beyond s_r.
+            assert!(
+                d < st.to_return,
+                "holding at {d} beyond s_r {}",
+                st.to_return
+            );
+            if d >= st.to_deadline {
+                // The Hold past s_dead is limited and reports it.
+                assert_eq!(status.note, Some(YieldReason::HoldGeometryLimited), "{d}");
+                limited_before_return = true;
+            }
+        }
+        let at = return_at.expect("the Return never started");
+        assert!(limited_before_return);
+        // A forced Return: on the first tick at or after s_r.
+        assert!(
+            at >= st.to_return && at < st.to_return + 3.0,
+            "{at} vs {st:?} {:?}",
+            sim.status()
+        );
+        let c = sim.status().counters;
+        assert_eq!((c.deadline_returns, c.forced_returns), (0, 1), "{c:?}");
+        assert!(c.count(YieldReason::HoldGeometryLimited) > 0);
+        // The cap was lowered to 0.80 with the same ramp before the Return released it.
+        assert!(sim.status().cap_factor <= CAP_YIELD);
+        // A forced Return is not handed back to a settling hold by gate T.
+        for _ in 0..200 {
+            sim.step();
+            if matches!(sim.state(), YieldState::Idle) {
+                break;
+            }
+            assert!(!matches!(
+                sim.state(),
+                YieldState::Interrupted | YieldState::Settling
+            ));
+        }
+        let c = sim.status().counters;
+        assert_eq!(
+            (c.interrupts_traffic, c.settlings_installed),
+            (0, 0),
+            "{c:?}"
+        );
+    }
+
+    #[test]
+    fn an_overlapping_passer_keeps_the_limited_cap_until_s_r_and_no_deadline_return_starts() {
+        let fx = Fx::new();
+        let mut sim = slow_passer_hold(&fx);
+        let st = stations_of(&sim);
+        assert!(sim.run_until(600, |s| s.status().cap_factor == CAP_YIELD));
+        // Place the held car 60 m before s_dead and the passer alongside, 8 m behind and
+        // as fast as the ego: it overlaps longitudinally for the rest of the episode.
+        let ego_s = st.s0 + st.to_deadline - 60.0;
+        sim.ego_s = ego_s;
+        sim.cars[0].s = ego_s - 8.0;
+        sim.cars[0].v = 45.0;
+        sim.cars[0].t = fx.trajectory.t_at(ego_s);
+        sim.cars[0].follow_line = true;
+        let mut return_at = None;
+        let mut limited_ticks = 0;
+        for _ in 0..3000 {
+            sim.step();
+            let d = travelled(&sim);
+            let status = sim.status();
+            if status.state == YieldState::Return {
+                return_at = Some(d);
+                break;
+            }
+            assert_eq!(status.state, YieldState::Hold, "travelled {d}");
+            assert!(d < st.to_return, "holding at {d} beyond s_r");
+            if status.note == Some(YieldReason::HoldGeometryLimited) {
+                // Never before s_dead (the 12 ticks of stale snapshot excepted by the
+                // distance between the placement and s_dead).
+                assert!(d >= st.to_deadline, "limited at {d} before s_dead");
+                limited_ticks += 1;
+            }
+        }
+        let at = return_at.expect("the Return never started");
+        assert!(at >= st.to_return && at < st.to_return + 3.0, "{at}");
+        assert!(limited_ticks > 0);
+        let c = sim.status().counters;
+        assert_eq!((c.deadline_returns, c.forced_returns), (0, 1), "{c:?}");
+    }
+
+    #[test]
+    fn the_cap_ramp_to_the_limited_factor_never_exceeds_the_ramp_limit() {
+        // The same ramp as for the first cap: at most 2.0 m/s^2 of the profile speed.
+        let mut machine = YieldMachine::new();
+        machine.cap_factor = CAP_YIELD;
+        let v_profile = 60.0;
+        let mut ticks = 0;
+        while machine.cap_factor != CAP_HOLD_LIMITED {
+            let before = machine.cap_factor;
+            machine.ramp_cap(CAP_HOLD_LIMITED, v_profile);
+            assert!(machine.cap_factor < before, "the cap must decrease");
+            assert!((before - machine.cap_factor) * v_profile / SIM_DT <= CAP_RAMP_MPS2 + 1e-9);
+            ticks += 1;
+            assert!(ticks < 1000);
+        }
+        // 0.10 * 60 m/s at 2.0 m/s^2 is 3 s: 180 ticks (181 with the rounding of the step).
+        assert!((180..=181).contains(&ticks), "{ticks}");
+        // ... and back up with the same ramp.
+        machine.ramp_cap(CAP_YIELD, v_profile);
+        assert!(
+            (machine.cap_factor - CAP_HOLD_LIMITED) * v_profile / SIM_DT <= CAP_RAMP_MPS2 + 1e-9
+        );
+    }
+
+    #[test]
+    fn the_cap_only_decreases_during_a_limited_hold_and_stays_in_range() {
+        let fx = Fx::new();
+        let mut sim = slow_passer_hold(&fx);
+        let st = stations_of(&sim);
+        assert!(sim.run_until(600, |s| s.status().cap_factor == CAP_YIELD));
+        let ego_s = st.s0 + st.to_deadline - 20.0;
+        sim.ego_s = ego_s;
+        sim.cars[0].s = ego_s - 8.0;
+        sim.cars[0].v = 45.0;
+        sim.cars[0].t = fx.trajectory.t_at(ego_s);
+        sim.cars[0].follow_line = true;
+        let mut prev = sim.status().cap_factor;
+        let mut lowered = false;
+        for _ in 0..400 {
+            sim.step();
+            let status = sim.status();
+            if status.state != YieldState::Hold {
+                break;
+            }
+            let v_prof = fx.speed_profile.v_at(fx.track.wrap_s(sim.last_perceived.s));
+            assert!(
+                status.cap_factor <= prev + 1e-12,
+                "the cap rose in a limited hold"
+            );
+            assert!(
+                (prev - status.cap_factor) * v_prof / SIM_DT <= CAP_RAMP_MPS2 + 1e-6,
+                "ramp exceeded"
+            );
+            assert!(status.cap_factor >= CAP_HOLD_LIMITED - 1e-12);
+            lowered |= status.cap_factor < CAP_YIELD;
+            prev = status.cap_factor;
+        }
+        assert!(lowered, "the limited hold never lowered the cap");
     }
 
     #[test]
@@ -2038,164 +2589,6 @@ mod tests {
         assert_eq!(
             passer_overlaps(14.0, 2.0, 2.0),
             passer_overlaps(-14.0, 2.0, 2.0)
-        );
-    }
-
-    #[test]
-    fn the_hold_distance_and_the_required_window_follow_the_formula() {
-        // v = 50 -> v_cap = 45; (30 + 5 + 10 + 20) = 65; passer 60 -> 45 * 65 / 15 = 195.
-        assert_eq!(hold_distance(50.0, 30.0, 5.0, 60.0), 195.0);
-        assert_eq!(
-            required_window(100.0, 195.0, 110.0),
-            100.0 + 195.0 + 110.0 + 5.0
-        );
-        // A passer not faster than the capped ego never passes: infinite.
-        assert_eq!(hold_distance(50.0, 30.0, 5.0, 45.0), f64::INFINITY);
-        assert_eq!(hold_distance(50.0, 30.0, 5.0, 40.0), f64::INFINITY);
-        // Just faster than the capped ego: huge but finite; monotone in the passer speed.
-        let slow = hold_distance(50.0, 30.0, 5.0, 45.0 + 1e-3);
-        assert!(slow.is_finite() && slow > hold_distance(50.0, 30.0, 5.0, 46.0));
-        assert!(hold_distance(50.0, 60.0, 5.0, 60.0) > hold_distance(50.0, 30.0, 5.0, 60.0));
-    }
-
-    #[test]
-    fn a_window_that_is_too_short_defers_with_geometry_and_a_long_one_initiates() {
-        let fx = Fx::new();
-        // The same cars, 80 m behind and 15 m/s faster: the long straight (the left offset
-        // stays feasible to about 1040 m) holds the maneuver ...
-        let mut sim = Sim::new(&fx, STRAIGHT_S, 45.0).with_passer(80.0, 60.0);
-        assert_eq!(after_delay(&mut sim), YieldState::Outward);
-        // ... 340 m later the window ends before the maneuver does.
-        let mut sim = Sim::new(&fx, 700.0, 45.0).with_passer(80.0, 60.0);
-        assert_eq!(
-            after_delay(&mut sim),
-            YieldState::Deferred(YieldReason::Geometry)
-        );
-        assert_eq!(sim.status().counters.count(YieldReason::Geometry), 1);
-        // The flip is monotone along the straight: once the window is too short the maneuver is
-        // not initiated farther on.
-        let mut seen_geometry = false;
-        let mut s = STRAIGHT_S;
-        while s <= 800.0 {
-            let mut sim = Sim::new(&fx, s, 45.0).with_passer(80.0, 60.0);
-            let state = after_delay(&mut sim);
-            if state == YieldState::Deferred(YieldReason::Geometry) {
-                seen_geometry = true;
-            } else if seen_geometry && state == YieldState::Outward {
-                panic!("start {s}: {state:?} after a Geometry deferral");
-            }
-            s += 20.0;
-        }
-        assert!(seen_geometry);
-    }
-
-    /// A Hold reached on the straight, then moved to `ego_s` at `ego_v` with the passer at
-    /// `passer_s`, the flag kept. Returns the simulation after `ticks` further ticks and
-    /// the sequence of `(tick, state+note)` changes.
-    fn relocated_hold<'a>(
-        fx: &'a Fx,
-        ego_s: f64,
-        ego_v: f64,
-        passer_s: f64,
-        stopped_car: Option<f64>,
-        ticks: usize,
-    ) -> (Sim<'a>, Vec<(usize, String)>) {
-        let mut sim = passer_sim(fx);
-        assert!(sim.run_until(600, |s| s.state() == YieldState::Hold));
-        assert!(sim.run_until(600, |s| s.status().cap_factor == CAP_YIELD));
-        sim.ego_s = ego_s;
-        sim.ego_v = ego_v;
-        sim.cars[0].s = passer_s;
-        // The passer keeps the ego's original lane (the reference line at the new place).
-        sim.cars[0].t = fx.trajectory.t_at(ego_s);
-        sim.cars[0].follow_line = true;
-        if let Some(ahead) = stopped_car {
-            sim.cars.push(Car {
-                id: 2,
-                s: ego_s + ahead,
-                t: fx.trajectory.t_at(ego_s + ahead),
-                v: 0.0,
-                follow_line: false,
-            });
-            sim.declared_count = Some(3);
-        }
-        let mut log: Vec<(usize, String)> = Vec::new();
-        for k in 0..ticks {
-            sim.step_with(Some(BlueFlagSignal {
-                passer: 1,
-                episode: 1,
-                issue_tick: 0,
-                valid_tick: sim.tick,
-            }));
-            let st = sim.status();
-            let label = format!("{:?}+{:?}", st.state, st.note);
-            if log.last().map(|l| &l.1) != Some(&label) {
-                log.push((k, label));
-            }
-        }
-        (sim, log)
-    }
-
-    #[test]
-    fn at_the_return_deadline_the_car_returns_when_gate_t_passes_without_the_exemption() {
-        let fx = Fx::new();
-        // 960 m: the left offset runs out of track within the return length + 5 m, the return
-        // itself is feasible, and the passer is 400 m behind (no conflict even without the
-        // exemption).
-        let (sim, log) = relocated_hold(&fx, 960.0, 35.0, 560.0, None, 150);
-        let c = sim.status().counters;
-        assert_eq!((c.deadline_returns, c.forced_returns), (1, 0), "{log:?}");
-        assert!(log.iter().any(|(_, l)| l.starts_with("Return")), "{log:?}");
-        // The passer was not ahead and the flag was kept: the ordinary return conditions
-        // could not have started it.
-        assert!(c.hold_exempt_ticks > 0);
-        // Earlier on the straight the same passer position does not start a Return.
-        let (sim, log) = relocated_hold(&fx, 600.0, 35.0, 200.0, None, 150);
-        let c = sim.status().counters;
-        assert_eq!((c.deadline_returns, c.forced_returns), (0, 0), "{log:?}");
-        assert_eq!(sim.state(), YieldState::Hold);
-    }
-
-    #[test]
-    fn past_the_window_the_hold_continues_only_while_the_passer_overlaps() {
-        let fx = Fx::new();
-        // The overlap limit is the sum of the projected half lengths plus 10 m (about 15 m).
-        // The passer 8 m behind overlaps: it cannot be ignored, the Hold is limited and
-        // slows the car (cap 0.80) instead of returning.
-        let (sim, log) = relocated_hold(&fx, 960.0, 35.0, 952.0, None, 40);
-        let c = sim.status().counters;
-        assert_eq!(sim.state(), YieldState::Hold, "{log:?}");
-        assert_eq!((c.deadline_returns, c.forced_returns), (0, 0), "{log:?}");
-        assert!(
-            log.iter().any(|(_, l)| l.contains("HoldGeometryLimited")),
-            "{log:?}"
-        );
-        assert!(c.count(YieldReason::HoldGeometryLimited) > 0);
-        // 24 m behind does not overlap, but gate T without the exemption still sees the
-        // passer: the machine does not hold past the window, it returns (forced).
-        let (sim, log) = relocated_hold(&fx, 960.0, 35.0, 936.0, None, 40);
-        let c = sim.status().counters;
-        assert_eq!((c.deadline_returns, c.forced_returns), (0, 1), "{log:?}");
-        assert!(log.iter().any(|(_, l)| l.starts_with("Return")), "{log:?}");
-        assert!(
-            !log.iter().any(|(_, l)| l.contains("HoldGeometryLimited")),
-            "{log:?}"
-        );
-    }
-
-    #[test]
-    fn a_forced_return_is_not_handed_back_to_a_settling_hold() {
-        let fx = Fx::new();
-        // A stopped car on the return path blocks gate T, the passer is 24 m behind (no
-        // overlap): the return is forced and gate T does not interrupt it afterwards.
-        let (sim, log) = relocated_hold(&fx, 960.0, 35.0, 936.0, Some(60.0), 200);
-        let c = sim.status().counters;
-        assert_eq!(c.forced_returns, 1, "{log:?}");
-        assert_eq!(c.interrupts_traffic, 0, "{log:?}");
-        assert_eq!(c.settlings_installed, 0, "{log:?}");
-        assert!(
-            c.episodes_completed == 1 || sim.state() == YieldState::Return,
-            "{log:?}"
         );
     }
 
