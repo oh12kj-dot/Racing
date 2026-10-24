@@ -8,5 +8,6 @@ pub mod spec_v3;
 pub mod spec_v4;
 pub mod spec_v5;
 pub mod spec_v6;
+pub mod spec_v7;
 pub mod wiring;
 pub mod wiring_v5;
