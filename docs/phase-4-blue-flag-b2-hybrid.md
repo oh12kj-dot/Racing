@@ -393,3 +393,21 @@ No behaviour rule changes in this amendment.
   This is a tracked risk.
 
 Fixtures v6 = v5 + the three changes above. Commit v6 before the run.
+
+## Amendment 7 (2026-10-24, Opus, after fixtures v6 run 1): fixture corrections only
+
+[v6](phase-4-blue-flag-b2-fixture-results-v6.md) is retained: 9 PASS and 2 FAIL. There
+was no contact and no in-window monitor event, and the minimum realised limit
+clearance was 1.13 m. Both failures are fixture defects, so no behaviour rule
+changes.
+
+- **#3:** v6 implemented "current lane" as the yielder's offset from the
+  trajectory. The text meant the **absolute t at the trigger tick**. v7 uses
+  that absolute t.
+- **#8:** the episode concluded about 330 m after delivery, before the seam. v7
+  delivers when the yielder is between L−400 m and L−250 m, so the outward,
+  hold and return span the seam.
+
+Fixtures v7 = v6 + these two changes. Commit v7 before the run. If all 11 pass,
+the next steps are the bounded independent Opus review and then the Stage C
+preregistration.
