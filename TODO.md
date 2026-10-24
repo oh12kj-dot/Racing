@@ -3,7 +3,7 @@
 更新: 2026-10-24。まず[HANDOFF](HANDOFF.md)を読む。
 現在: Phase4 / TASK-4-8 B2。A/B1実装済み。
 [有限観測](docs/phase-4-blue-flag-forward-settling-results.md)は2,503,008候補の全件照合と全6出力の未改変SHA256再現まで完了。
-B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（ADR-0008）、B2-1〜B2-3、Amendment 2（448ea2d）、Amendment 3（cdae4d0）実装済み。fixture v1は4/11 PASS、v2は1/11 PASS、v3（事前登録d0ca176）は4/11 PASS・7 FAIL（[結果v3](docs/phase-4-blue-flag-b2-fixture-results-v3.md)、v1/v2は[v1](docs/phase-4-blue-flag-b2-fixture-results.md)・[v2](docs/phase-4-blue-flag-b2-fixture-results-v2.md)に保持）。reserved-C2-ownershipは未証明。
+B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（ADR-0008）、B2-1〜B2-3、Amendment 2（448ea2d）、Amendment 3（cdae4d0）実装済み。Amendment 4（ea9a1ef）実装済み。fixture v1は4/11 PASS、v2は1/11、v3は4/11、v4（事前登録f58f6a5）は8/11 PASS・3 FAIL（[結果v4](docs/phase-4-blue-flag-b2-fixture-results-v4.md)、[v3](docs/phase-4-blue-flag-b2-fixture-results-v3.md)、v1/v2は[v1](docs/phase-4-blue-flag-b2-fixture-results.md)・[v2](docs/phase-4-blue-flag-b2-fixture-results-v2.md)に保持）。reserved-C2-ownershipは未証明。
 過去の全文・裁定はGit ced4d8e:TODO.mdに保存。
 
 ## TASK-4-8 — 次の作業
@@ -22,7 +22,7 @@ B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（
 - [x] B2-2 完全遅延traffic snapshot・gate T・G knot配線・`Track::geometry_knots`/`world_to_track_checked`。`snapshot.rs`/`traffic_gate.rs`/`Driver::traffic_snapshot()`、no-signal golden不変。
 - [x] B2-3 状態機械（`crates/sim-driver/src/yielding.rs`）・速度cap・配線とauthority値const・monitor（`crates/sim-core/tests/blue_flag_b2/`）。実装245d9cb。gate Tは各予測時刻でuncertainty（契約Amendment）。
 - [x] B2 Amendment 2実装（448ea2d: LowSpeed/PasserNotClosing・time-to-contact・hold窓・return deadline・exemption telemetry）。no-signal bitwise維持。
-- [ ] B2 fixture 11種: v1（590c940）4 PASS/7 FAIL、v2（e089303）1 PASS/10 FAIL（いずれも保持）。v3（事前登録d0ca176、v2の#8のみ再配置）は1回実行で #6/#8/#9/#11 PASS（`ACCEPTED_BY_TEST (ADR-0008)`）、#1/#2/#3/#4/#5/#7/#10 FAIL → [結果v3](docs/phase-4-blue-flag-b2-fixture-results-v3.md)。episodeは開始・完了（deadline Return）したが、監視停止窓の終端条件（「Idle＋cap解除」）が旗保持中は成立せず、完了後のhairpin車輪投影非収束で6件が停止。また被追越車が並ばない（実測closing +1〜+1.8 m/s、capがyielder速度を下げない）ため#4/#5の場面に未到達、#3はOutward完了後にAvoidance。再試行・調整なし。扱いはOpus判断。
+- [ ] B2 fixture 11種: v1（590c940）4 PASS/7 FAIL、v2（e089303）1 PASS/10 FAIL、v3（d0ca176）4 PASS/7 FAIL（いずれも保持）。Amendment 4（速度cap=v_sep基準の絶対速度、停止窓=episode結論）を ea9a1ef で実装、v4（事前登録f58f6a5、v3＋窓定義＋#3/#4 hazard再配置）を1回実行: #1/#2/#4/#7/#8/#9/#10/#11 PASS（`ACCEPTED_BY_TEST (ADR-0008)`）、#3/#5/#6 FAIL → [結果v4](docs/phase-4-blue-flag-b2-fixture-results-v4.md)。窓内monitor違反0・接触0。capは効く（yielder 47→38.5 m/s）が、passerがFollowingでyielderを先行車として追従し続け（passer t≈−6、yielder Hold t≈−6.4、|Δt|<2.5）、追い越し完了は#6（hairpin）/#3（hazard制動）のみ。他はdeadline Returnで後方27〜35m。#3はhazardのAvoidance開始がHold内（較正がyielderの横位置を考慮せず）、#5はpasserが前に出ず、#6はGeometry deferral未観測。再試行・調整なし。扱いはOpus判断。
 - [ ] B2 production退避・旗生成配線実装と検証。
 - [ ] Stage C事前登録・長時間受け入れ。その後TASK-4-9統合受け入れ。
 
@@ -31,16 +31,9 @@ uniform評価誤差boundで端点接触を証明できない問題と、実際�
 scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/閾値/asset/seed/数値予算を結果に合わせて変更しない。
 全幾何証明・B2凍結・TASK-4-8完了は未達。
 
-# NEXT SONNET TASK
+# NEXT: Opus裁定待ち（B2 fixtures v4）
 
-[B2契約 Amendment 4](docs/phase-4-blue-flag-b2-hybrid.md)を実装し、fixtures v4を先にcommitしてから1回だけ実行する。Sonnet high。
-
-IMPORTANT IMPLEMENTATION CONTRACT:
-- 速度capは分離達成tickで知覚速度v_sepをlatchし、min(既存,0.90·v_sep)（s_dead以降/HoldGeometryLimitedは0.80·v_sep）、ramp 2.0m/s²不変。d_pass/d_clearはv=v_sep。
-- Avoidance中のs_r超えHoldは優先権例外として許容、解除後にReturn規則へ復帰。
-- fixture停止窓はepisode結論（completed/missed/cancel）まで。v4はv3＋窓定義＋#3（Outward中hazard）/#4（選択側レーンのHold中hazard）再配置、v3観測timing使用を明記。
-- no-signal bitwise・新規RNG禁止・優先順位・既存gate不変。結果を見て変更しない。失敗は証拠付き報告。
-- 全pass時はOpus reviewへ。
+Sonnet実装タスクなし。[結果v4](docs/phase-4-blue-flag-b2-fixture-results-v4.md)の3 FAIL（#3 hazard較正のAvoidance開始位置、#5 passerが前に出ない、#6 Geometry deferral未観測）と、passerがFollowingでyielderを追従し続ける問題（corridorは初tickのpasser `t`基準、passerは後で同じ走行線へ移動）をOpusが扱う。全PASSではないためStage C事前登録には進まない。再試行・定数調整はしない。
 
 ## 別件（B2外）
 
