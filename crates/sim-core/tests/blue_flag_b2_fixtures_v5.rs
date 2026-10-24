@@ -1173,70 +1173,64 @@ fn check(number: u32) {
     }
 }
 
-// The preregistered v5 run is executed once, explicitly (`--include-ignored`), after the
-// implementation commit. Until then the tests are ignored so that no suite run executes it.
+// The preregistered v5 run was executed once, explicitly (`--include-ignored`), after the
+// implementation commit (docs/phase-4-blue-flag-b2-fixture-results-v5.md). The three fixtures that
+// failed on it stay ignored with their reason; the others run in the normal suite (the run is
+// deterministic and writes no evidence unless `B2_WRITE_EVIDENCE` is set).
 #[test]
-#[ignore = "preregistered v5 fixture: executed once, explicitly, after the implementation commit"]
 fn fixture_01() {
     check(1);
 }
 
 #[test]
-#[ignore = "preregistered v5 fixture: executed once, explicitly, after the implementation commit"]
 fn fixture_02() {
     check(2);
 }
 
 #[test]
-#[ignore = "preregistered v5 fixture: executed once, explicitly, after the implementation commit"]
+#[ignore = "preregistered v5 fixture FAILED on its only run: outcome AvoidanceInterruption not observed (the hazard appeared on the reference line at tick 1545 while the yielder was already 1 m to 4 m left of it; the yielder's Avoidance never became active, AvoidanceActive 0 ticks and interrupts_avoidance 0, the passer was the car that avoided); no stop condition; see docs/phase-4-blue-flag-b2-fixture-results-v5.md; run with --ignored"]
 fn fixture_03() {
     check(3);
 }
 
 #[test]
-#[ignore = "preregistered v5 fixture: executed once, explicitly, after the implementation commit"]
 fn fixture_04() {
     check(4);
 }
 
 #[test]
-#[ignore = "preregistered v5 fixture: executed once, explicitly, after the implementation commit"]
 fn fixture_05() {
     check(5);
 }
 
 #[test]
-#[ignore = "preregistered v5 fixture: executed once, explicitly, after the implementation commit"]
+#[ignore = "preregistered v5 fixture FAILED on its only run: outcome Deferral(Geometry) not observed (delivered at tick 1450 at s 3263 m; NoSide 238 ticks and LowSpeed 248 ticks instead, Geometry 0 ticks; the first episode started at tick 2546 after the hairpin and completed with a pass); no stop condition; see docs/phase-4-blue-flag-b2-fixture-results-v5.md; run with --ignored"]
 fn fixture_06() {
     check(6);
 }
 
 #[test]
-#[ignore = "preregistered v5 fixture: executed once, explicitly, after the implementation commit"]
 fn fixture_07() {
     check(7);
 }
 
 #[test]
-#[ignore = "preregistered v5 fixture: executed once, explicitly, after the implementation commit"]
+#[ignore = "preregistered v5 fixture FAILED on its only run: outcome SfWrap not observed (Deferred(Geometry) for 456 ticks and NoSide for 119 ticks before the seam; the first Outward started at tick 2090 at s 222 m, after the seam, wrap_crossed false); no stop condition; see docs/phase-4-blue-flag-b2-fixture-results-v5.md; run with --ignored"]
 fn fixture_08() {
     check(8);
 }
 
 #[test]
-#[ignore = "preregistered v5 fixture: executed once, explicitly, after the implementation commit"]
 fn fixture_09() {
     check(9);
 }
 
 #[test]
-#[ignore = "preregistered v5 fixture: executed once, explicitly, after the implementation commit"]
 fn fixture_10() {
     check(10);
 }
 
 #[test]
-#[ignore = "preregistered v5 fixture: executed once, explicitly, after the implementation commit"]
 fn fixture_11() {
     check(11);
 }

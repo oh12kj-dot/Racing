@@ -3,7 +3,7 @@
 更新: 2026-10-24。まず[HANDOFF](HANDOFF.md)を読む。
 現在: Phase4 / TASK-4-8 B2。A/B1実装済み。
 [有限観測](docs/phase-4-blue-flag-forward-settling-results.md)は2,503,008候補の全件照合と全6出力の未改変SHA256再現まで完了。
-B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（ADR-0008）、B2-1〜B2-3、Amendment 2（448ea2d）、Amendment 3（cdae4d0）実装済み。Amendment 4（ea9a1ef）実装済み。fixture v1は4/11 PASS、v2は1/11、v3は4/11、v4（事前登録f58f6a5）は8/11 PASS・3 FAIL（[結果v4](docs/phase-4-blue-flag-b2-fixture-results-v4.md)、[v3](docs/phase-4-blue-flag-b2-fixture-results-v3.md)、v1/v2は[v1](docs/phase-4-blue-flag-b2-fixture-results.md)・[v2](docs/phase-4-blue-flag-b2-fixture-results-v2.md)に保持）。reserved-C2-ownershipは未証明。
+B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（ADR-0008）、B2-1〜B2-3、Amendment 2（448ea2d）、Amendment 3（cdae4d0）、Amendment 4（ea9a1ef）、Amendment 5（c642e98: 通過回廊=基準trajectory周り）実装済み。fixture v1は4/11 PASS、v2は1/11、v3は4/11、v4は8/11、v5（事前登録2caefa6、event-relative trigger）は8/11 PASS・3 FAIL（[結果v5](docs/phase-4-blue-flag-b2-fixture-results-v5.md)、[v4](docs/phase-4-blue-flag-b2-fixture-results-v4.md)、[v3](docs/phase-4-blue-flag-b2-fixture-results-v3.md)、v1/v2は[v1](docs/phase-4-blue-flag-b2-fixture-results.md)・[v2](docs/phase-4-blue-flag-b2-fixture-results-v2.md)に保持）。reserved-C2-ownershipは未証明。
 過去の全文・裁定はGit ced4d8e:TODO.mdに保存。
 
 ## TASK-4-8 — 次の作業
@@ -23,6 +23,7 @@ B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（
 - [x] B2-3 状態機械（`crates/sim-driver/src/yielding.rs`）・速度cap・配線とauthority値const・monitor（`crates/sim-core/tests/blue_flag_b2/`）。実装245d9cb。gate Tは各予測時刻でuncertainty（契約Amendment）。
 - [x] B2 Amendment 2実装（448ea2d: LowSpeed/PasserNotClosing・time-to-contact・hold窓・return deadline・exemption telemetry）。no-signal bitwise維持。
 - [ ] B2 fixture 11種: v1（590c940）4 PASS/7 FAIL、v2（e089303）1 PASS/10 FAIL、v3（d0ca176）4 PASS/7 FAIL（いずれも保持）。Amendment 4（速度cap=v_sep基準の絶対速度、停止窓=episode結論）を ea9a1ef で実装、v4（事前登録f58f6a5、v3＋窓定義＋#3/#4 hazard再配置）を1回実行: #1/#2/#4/#7/#8/#9/#10/#11 PASS（`ACCEPTED_BY_TEST (ADR-0008)`）、#3/#5/#6 FAIL → [結果v4](docs/phase-4-blue-flag-b2-fixture-results-v4.md)。窓内monitor違反0・接触0。capは効く（yielder 47→38.5 m/s）が、passerがFollowingでyielderを先行車として追従し続け（passer t≈−6、yielder Hold t≈−6.4、|Δt|<2.5）、追い越し完了は#6（hairpin）/#3（hazard制動）のみ。他はdeadline Returnで後方27〜35m。#3はhazardのAvoidance開始がHold内（較正がyielderの横位置を考慮せず）、#5はpasserが前に出ず、#6はGeometry deferral未観測。再試行・調整なし。扱いはOpus判断。
+  v5（c642e98、事前登録2caefa6、1回実行、[結果v5](docs/phase-4-blue-flag-b2-fixture-results-v5.md)）: #1/#2/#4/#5/#7/#9/#10/#11 PASS、#3/#6/#8 FAIL（outcomeのみ、窓内monitor違反0・接触0）。passerは#1/#2/#5/#6/#7/#8でHold中FreeAirのまま追い越し（v4はFollowing固着）。#3はhazardがline上でyielderは既に1〜4m左のためAvoidance不発、#6はNoSide/LowSpeedがGeometryより先（Geometry 0 tick）、#8はGeometry deferralがseam前に続きOutwardがseam後でwrapせず。再試行・調整なし。
 - [ ] B2 production退避・旗生成配線実装と検証。
 - [ ] Stage C事前登録・長時間受け入れ。その後TASK-4-9統合受け入れ。
 
@@ -33,13 +34,14 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-Opus裁定（v4）: Amendment 5。[B2契約 Amendment 5](docs/phase-4-blue-flag-b2-hybrid.md)を実装し、fixtures v5（event-relative trigger）を先にcommitしてから1回だけ実行する。Sonnet high。
+なし。Opus裁定待ち（v5は8/11 PASS・3 FAILのため、Opus reviewとStage C事前登録へは進まない）。
 
-IMPORTANT IMPLEMENTATION CONTRACT:
-- pass corridorは基準trajectory T(s)±(Σ半幅+1m)。yield targetは回廊外の最寄り定数offset＋0.1m（|q|≥Σ半幅+1.1m）。side規則・tie左・latch不変。gate Tのpasser免除も同回廊。
-- s_dead再計算（v_sep latch時）は承認済み。
-- fixtures v5: #3 Outward開始30tick後にspeed-only hazard、#4 Hold開始60tick後に選択側レーンへlateral hazard、#5 passerがrelease clearance前方に出て480tick後までrelease保留、#6 yielderがヘアピン入口150m手前以内かつpasser範囲内でのみ配信しDeferred(Geometry)を要求。他はv4どおり。
-- no-signal bitwise・新規RNG禁止・優先順位・既存gate不変。結果を見て変更しない。失敗は証拠付き報告。全pass時はOpus reviewへ。
+Opus裁定の論点（[結果v5](docs/phase-4-blue-flag-b2-fixture-results-v5.md)の証拠に基づく。調整・再試行は裁定まで行わない）:
+- #3: hazardを基準線上に置くと、回廊外（1〜4m左）のyielderにはAvoidanceが立たない。「Outward中のAvoidance割り込み」を再現する配置・trigger（例: yielderの現在laneに置く、近距離に置く）をv6で再登録するか、契約の述語を変えるか。
+- #6: 不適合geometryではNoSide/LowSpeedが先に出る（Geometryは0 tick）。述語をDeferral(any of Geometry/NoSide/LowSpeed)等へ変えるか、Geometry deferralが出る位置を再登録するか。
+- #8: seam手前のGeometry deferralが長く、Outwardがseam後。wrapを含む配置の再登録（窓がseamを跨ぐ位置）または述語の見直し。
+- #4: Hold lane上のhazardでyielderがlineへ戻り、passerがFollowingのまま追い越しは次episode。deadline Returnで完了（PASS）だが、passer追い越しの扱いは裁定事項。
+- 実offsetは指令+3.15mに対し+3.3〜+4.2m（過渡overshootと定常+0.15〜0.35m）。
 
 ## 別件（B2外）
 
