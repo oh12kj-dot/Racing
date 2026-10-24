@@ -326,3 +326,38 @@ occurred inside any Outward…Return window.
    - #5 keeps its late-release setup.
 
    Commit v4 before the run. v1–v3 results are retained and not merged.
+
+## Amendment 5 (2026-10-24, Opus, after fixtures v4 run 1)
+
+[v4 run 1](phase-4-blue-flag-b2-fixture-results-v4.md) is retained: 8 PASS and 3 FAIL.
+The cap binds and no contact or in-window monitor event occurred. However, the
+passer stayed in Following with the yielder as its lead. Evidence: the corridor
+was latched around the passer's first-tick t (+1.7 m), the passer then returned
+to the racing line (t≈−6), the yielder held at t≈−6.4, so |Δt|=1.5 m was below
+the 2.5 m lead filter.
+
+1. **Pass corridor (rule 1 replaced).** The passer is expected on the racing
+   line, so the pass corridor is `T(s) ± (Σ projected half widths + 1 m)`
+   around the **reference trajectory**, not around the passer's instantaneous t.
+   - The yield target is the nearest constant offset outside that corridor,
+     plus the 0.1 m margin: `|q| ≥ Σ half widths + 1.1 m`. This is the same
+     magnitude as the offline-certified target `side·(width + 1 m)`.
+   - `|q|` also exceeds the 2.5 m Following lead filter for equal cars, by
+     construction.
+   - The side rule, the tie-to-left rule and latching are unchanged.
+   - The passer exemption in gate T uses the same reference corridor.
+2. **`s_dead` recomputed at the `v_sep` latch:** accepted (Amendment 4 item 1
+   reading).
+3. **Fixtures v5: event-relative triggers.** v3/v4 placed hazards from observed
+   timing, which goes stale whenever behaviour changes. In v5 the fixture's
+   own events are triggered by machine state, deterministically, within ≤120 s:
+   - **#3:** a speed-only hazard appears 30 ticks after the yielder enters Outward.
+   - **#4:** a lateral hazard appears in the chosen side's lane 60 ticks after
+     Hold begins.
+   - **#5:** the authority release is withheld until the passer has been ahead
+     of the yielder by the release clearance for 480 ticks.
+   - **#6:** flags are delivered only when the yielder is within 150 m before the
+     hairpin entry, with the passer in range. An expected `Deferred(Geometry)`
+     must then be counted.
+   - All other fixtures are v4 as is. Commit v5 before the run. v1–v4 results
+     are retained and not merged.
