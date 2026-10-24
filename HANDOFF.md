@@ -6,12 +6,12 @@
 ## 再開点
 
 Phase4 / TASK-4-8。A旗判定とB1信号伝達は固定・実装済み。
-B2退避は DESIGN CHANGE REQUIRED / NOT FROZEN / NOT IMPLEMENTED。
+B2退避はハイブリッド契約で凍結（ADR-0008）、B2-3まで実装済み。fixture 11種は4 PASS / 7 FAIL（未調整）でOpus review待ち。
 [前向きC2収束の有限観測](docs/phase-4-blue-flag-forward-settling-results.md)は全件照合・未改変再現まで完了。
 2,897開始点×18構成×3位相×16候補 = 2,503,008候補。探索条件・閾値は不変。
 元の開始点集合を保持し、サンプルには実際の補間stationと±1m-heading/frame/section/seam境界を含める。
 
-1. ユーザー方針（2026-10-24 完成優先の中間案）→ [ADR-0008](DECISIONS.md)と[B2ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md): algebraは実行時R5B厳密、幾何は実行時sampled＋オフライン証明（D3 400,440）、閉ループは試験＋runtime monitor。B2-1/B2-2完了（owner-aware `LateralPath`・production R5B・割り込みsettling・gate G・no-signal golden／完全遅延traffic snapshot `Driver::traffic_snapshot()`・gate T `traffic_gate.rs`・G knot配線・`Track::geometry_knots`/`world_to_track_checked`）。次はB2-3（状態機械・速度cap・配線・monitor）→11 fixture→Opus review→Stage C。
+1. ユーザー方針（2026-10-24 完成優先の中間案）→ [ADR-0008](DECISIONS.md)と[B2ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md): algebraは実行時R5B厳密、幾何は実行時sampled＋オフライン証明（D3 400,440）、閉ループは試験＋runtime monitor。B2-1/B2-2/B2-3実装済み（B2-3は245d9cb: `yielding.rs`の状態機械・速度cap・authority値const＋配線・monitor）。gate Tは各予測時刻でuncertainty。fixture 11種は事前登録590c940、初回実行4 PASS（#2,#4,#9,#11）/ 7 FAIL（passerが抜けずHoldが長引きコーナーで車輪がlimits外へ等）→ [結果](docs/phase-4-blue-flag-b2-fixture-results.md)。次はOpusのreviewと失敗7件の扱いの判断→Stage C事前登録。調整・再試行はしない。
 2. 試験受け入れ項目はACCEPTED_BY_TEST (ADR-0008)と明記。no-signal bitwise・CRITICAL不変条件は維持。
 3. 幾何の後に完全遅延traffic/coverage、到達可能不確実性、reservation/revalidation、有限hold/return、authority数値、B2閉ループ契約。Stage Cの長時間受け入れはさらに後。
 
