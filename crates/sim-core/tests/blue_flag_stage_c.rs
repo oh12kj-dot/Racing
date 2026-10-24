@@ -1,11 +1,24 @@
-//! TASK-4-8 Stage C (`docs/phase-4-blue-flag-stage-c.md`). At this commit the file only
-//! carries the registered identity and its self-checks; the long runner is added by a
-//! later commit, after the identity commit and before the (single) run.
+//! TASK-4-8 Stage C (`docs/phase-4-blue-flag-stage-c.md`): the registered identity and
+//! its self-checks (committed first, alone) and the long closed-loop runner (added after
+//! the identity commit, before the single run). The runner tests are `#[ignore]`d.
+//!
+//! - `stage_c_run`: the one run (seed `identity::RACE_SEED`, 60 simulated minutes);
+//!   refuses to start if its evidence already exists.
+//! - `stage_c_replay`: the one bitwise replay; compares digest and summary with the run.
+//! - `stage_c_smoke`: a harness check with a different seed (`SMOKE_SEED`) and a shorter
+//!   duration, written to another evidence directory; it is not a Stage C result.
 
+#[path = "blue_flag_b2/mod.rs"]
+mod blue_flag_b2;
 #[path = "blue_flag_stage_c/mod.rs"]
 mod blue_flag_stage_c;
 
-use blue_flag_stage_c::identity;
+use blue_flag_stage_c::{identity, runner};
+
+const EVIDENCE_DIR: &str = "blue-flag-stage-c";
+const SMOKE_DIR: &str = "blue-flag-stage-c-smoke";
+/// Harness-check seed (not the registered seed).
+const SMOKE_SEED: u64 = 0x5C00_FFFF;
 
 #[test]
 fn sha256_matches_the_standard_test_vectors() {
@@ -68,4 +81,114 @@ fn print_current_identity_hashes() {
 fn the_registered_hashes_match_the_working_tree() {
     let bad = identity::registered_hash_mismatches();
     assert!(bad.is_empty(), "{bad:#?}");
+}
+
+fn require_registered_sources() {
+    let bad = identity::registered_hash_mismatches();
+    assert!(
+        bad.is_empty(),
+        "the sources are not the registered ones: {bad:#?}"
+    );
+}
+
+fn without_wall_clock(summary: &str) -> String {
+    summary
+        .lines()
+        .filter(|l| !l.starts_with("wall_seconds") && !l.starts_with("label "))
+        .collect::<Vec<_>>()
+        .join(
+            "
+",
+        )
+}
+
+/// The one Stage C run.
+#[test]
+#[ignore = "Stage C: 60 simulated minutes, one run only (target/blue-flag-stage-c)"]
+fn stage_c_run() {
+    require_registered_sources();
+    assert!(
+        runner::read_digest(EVIDENCE_DIR, "run").is_none(),
+        "the Stage C run already exists: one run only"
+    );
+    let result = runner::run(&runner::RunOptions {
+        seed: identity::RACE_SEED,
+        ticks: identity::DURATION_SIM_TICKS,
+        dir: EVIDENCE_DIR,
+        label: "run",
+    });
+    println!("{}", result.summary);
+    assert_eq!(
+        result.verdict_before_replay, "PASS_PENDING_REPLAY",
+        "stop: {:?}",
+        result.stop
+    );
+}
+
+/// The one bitwise replay of the Stage C run.
+#[test]
+#[ignore = "Stage C: bitwise replay of the run (target/blue-flag-stage-c)"]
+fn stage_c_replay() {
+    require_registered_sources();
+    let (digest, ticks) = runner::read_digest(EVIDENCE_DIR, "run").expect("the run exists");
+    assert!(
+        runner::read_digest(EVIDENCE_DIR, "replay").is_none(),
+        "the Stage C replay already exists: one replay only"
+    );
+    let result = runner::run(&runner::RunOptions {
+        seed: identity::RACE_SEED,
+        ticks: identity::DURATION_SIM_TICKS,
+        dir: EVIDENCE_DIR,
+        label: "replay",
+    });
+    let first = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target")
+            .join(EVIDENCE_DIR)
+            .join("run.summary.txt"),
+    )
+    .expect("run summary");
+    let identical_digest =
+        format!("{:#018x}", result.digest) == digest && result.ticks_run == ticks;
+    let identical_summary = without_wall_clock(&first) == without_wall_clock(&result.summary);
+    let text = format!(
+        "run digest {digest} ticks {ticks}
+replay digest {:#018x} ticks {}
+         digest identical {identical_digest}
+summary identical (wall clock excluded)          {identical_summary}
+",
+        result.digest, result.ticks_run
+    );
+    runner::write_text(EVIDENCE_DIR, "replay_comparison.txt", &text);
+    println!("{text}");
+    assert!(identical_digest && identical_summary, "the replay differs");
+}
+
+/// A harness check (different seed, shorter, other evidence directory). Not a Stage C
+/// result; `STAGE_C_SMOKE_TICKS` selects the number of sim ticks (default 3600).
+#[test]
+#[ignore = "harness check with a different seed; not a Stage C result"]
+fn stage_c_smoke() {
+    let ticks = std::env::var("STAGE_C_SMOKE_TICKS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(3600);
+    // `STAGE_C_SMOKE_SEED` selects another harness-check seed (never the registered one).
+    let seed = std::env::var("STAGE_C_SMOKE_SEED")
+        .ok()
+        .and_then(|v| u64::from_str_radix(v.trim_start_matches("0x"), 16).ok())
+        .unwrap_or(SMOKE_SEED);
+    assert_ne!(
+        seed,
+        identity::RACE_SEED,
+        "the smoke test never uses the registered seed"
+    );
+    let label: &'static str = Box::leak(format!("smoke_{seed:x}").into_boxed_str());
+    let result = runner::run(&runner::RunOptions {
+        seed,
+        ticks,
+        dir: SMOKE_DIR,
+        label,
+    });
+    println!("{}", result.summary);
 }
