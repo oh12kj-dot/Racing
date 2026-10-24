@@ -434,3 +434,41 @@ If it reports zero, that remains an explicitly uncovered item, not a pass.
 v7 #8 stays FAIL in its results.
 
 B2 behaviour now proceeds to the bounded independent Opus review.
+
+## Amendment 9 (2026-10-25, Opus, after the independent review: REJECTED, 1 blocking)
+
+The review found that a forced Return at `s_r` relied on Avoidance as a
+backstop. Avoidance ignores cars that overlap longitudinally (decision.rs
+hazards require `gap > hl_sum` / `gap > margin`, and perception only looks
+forward). An alongside car is therefore unprotected. Replacements:
+
+1. **No lateral Return into an overlapping car.** At `s_r`, and at any later
+   tick, a Return starts only if no car overlaps longitudinally (within
+   Σ projected half lengths + 10 m) on the return side, and gate G (at the
+   current speed) and gate T pass. There is no unconditional forced Return.
+   While a car overlaps beyond `s_r`, three things apply:
+   - Keep the constant offset. Gate G remains valid up to `window_end`, and
+     `window_end ≥ s_r + L_ret` by construction.
+   - Lower the cap toward `0.60·v_sep` at a ramp of up to **6.0 m/s²**, so that
+     ego drops behind. That ramp is below the 9.81 m/s² longitudinal bound and
+     within deliverable braking.
+   - Re-evaluate the Return every tick. G is speed-dependent, so it may
+     pass again at the lower speed.
+
+   If `window_end − 5 m` is reached while the car still overlaps, keep the
+   offset, take the cap to `0.50·v_sep` at the same ramp, and report
+   `HoldBeyondWindow`. This is a residual risk that is counted and reported in
+   Stage C; it is not hidden.
+2. **Gate-T settling switch kept for every Return**, including deadline Returns.
+3. **Window bound:** `window_end − s0 < L/2` (Note 3, wrap safety).
+4. **Overlap cap:** any longitudinal overlap during Hold applies the 0.80 cap,
+   with or without `s_dead` (Note 4, which clarifies the intent of Amendment 3).
+5. **Notes 2 and 5:** Stage C reports `SettlingUnavailable` and
+   `interrupts_traffic` per episode. `race_car_count` stays the World vehicle
+   count, and must become the true race count if World ever filters cars.
+
+Verification: unit tests cover the review scenario (an overlapping passer at
+`s_r` must not trigger a Return), the 6.0 m/s² ramp and `HoldBeyondWindow`.
+The v7 fixtures are then re-run unchanged as "v7 run 2" under this amendment.
+Run 1 is retained. After that, a bounded Opus recheck of blocking finding 1
+follows, then Stage C.
