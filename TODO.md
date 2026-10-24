@@ -35,11 +35,19 @@ uniform評価誤差boundで端点接触を証明できない問題と、実際�
 scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/閾値/asset/seed/数値予算を結果に合わせて変更しない。
 全幾何証明・B2凍結・TASK-4-8完了は未達。
 
-# NEXT
+# NEXT SONNET TASK
 
-TASK-4-8 Blue Flag: Stage C PASS（ACCEPTED_BY_TEST、ADR-0008）→ [結果](docs/phase-4-blue-flag-stage-c-results.md)。露出は1 episodeと薄い。次はPLANのTASK-4-9統合受け入れ（Opus設計から）。
+[前輪lock release契約](docs/phase-4-lock-release.md)を実装する（sim-driver、Opus承認済み）。Sonnet high。その後TASK-4-9統合受け入れのOpus事前登録へ。
+
+IMPORTANT IMPLEMENTATION CONTRACT:
+- perceived front |slip|>0.15かつv>8m/sのDriver tickでbrake=0.70·brake_cmd（非累積、既存cap/rate limitの後、下げるのみ）。tactile delay 3 Driver tick。定数は確認run後に調整しない。
+- DriverObservationへ前輪slip ratio（真値read-only）を追加。新規RNG禁止、出力はcontrolsのみ。
+- 変わったdigest/golden/acceptance hashを旧→新で全列挙し再凍結。旧証拠文書は書き換えない。
+- car5 replica再実行でdeparture消失とlock onset減少を確認。workspace test・fmt・clippy・diff check。
 
 ## 別件（B2外）
+
+- 診断済み（7b1f4e7, e67998d, e18e67b）: Stage C窓外のteleport/wheel out/非収束はcar5の縁石上前輪lockによるヘアピン逸脱86sが原因、B2以前から。lock releaseで対処中。world_to_trackはoff-track |κt|>1で固定点反復が2周期発散（damped Newton fallback候補、未実装）。
 
 - [ ] Stage C窓外でteleport 117件・wheel out 18,790 car-tick・投影非収束多数（青旗非帰属）。上記ヘアピン非収束と合わせevidence-firstで調査。
 
