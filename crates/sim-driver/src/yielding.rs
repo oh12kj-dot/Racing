@@ -102,6 +102,18 @@
 //!   station arithmetic, `window_end - s0 < L / 2`).
 //! - Any longitudinal overlap during the Hold applies the 0.80 cap, with or without
 //!   `s_dead`.
+//!
+//! Amendment 10 (2026-10-25, the Opus recheck of the review's blocking finding): beyond
+//! `s_r` with no car overlapping on the return side (the passer included) and the return
+//! path failing gate G, the hold is bounded:
+//! - The cap target is `0.50 * v_sep` at up to [`CAP_RAMP_OVERLAP_MPS2`] (G's envelope
+//!   terms are speed dependent) and the Return is re-evaluated every tick.
+//! - At `window_end - 5 m`, with gate T passing (no passer exemption), the Return starts
+//!   even though G still fails and is counted ([`YieldReason::LateReturnGeometry`],
+//!   [`YieldCounters::late_return_geometry`]). Gate T and the return-side overlap check
+//!   are never bypassed.
+//! - If gate T fails there, the offset and the cap are kept and
+//!   [`YieldReason::HoldBeyondWindow`] is reported.
 
 use crate::blue_flag::{BlueFlagReason, BlueFlagStatus};
 use crate::decision::{FOLLOW_EXIT_FACTOR, MIN_GAP_M, TARGET_GAP_TIME_CAUTIOUS_S};
@@ -237,6 +249,9 @@ enum HoldCap {
     Overlap,
     /// `0.50 * v_sep`: the overlap persists at `window_end - 5 m`.
     BeyondWindow,
+    /// `0.50 * v_sep`: beyond `s_r` with the side clear, but gate G fails on the return
+    /// path (Amendment 10).
+    GeometryInfeasible,
 }
 
 impl HoldCap {
@@ -245,16 +260,42 @@ impl HoldCap {
             HoldCap::Yield => CAP_YIELD,
             HoldCap::Limited => CAP_HOLD_LIMITED,
             HoldCap::Overlap => CAP_OVERLAP,
-            HoldCap::BeyondWindow => CAP_BEYOND_WINDOW,
+            HoldCap::BeyondWindow | HoldCap::GeometryInfeasible => CAP_BEYOND_WINDOW,
         }
     }
 
     /// Largest decrease rate of the cap toward this factor [m/s^2].
     fn down_rate(self) -> f64 {
         match self {
-            HoldCap::Overlap | HoldCap::BeyondWindow => CAP_RAMP_OVERLAP_MPS2,
+            HoldCap::Overlap | HoldCap::BeyondWindow | HoldCap::GeometryInfeasible => {
+                CAP_RAMP_OVERLAP_MPS2
+            }
             HoldCap::Yield | HoldCap::Limited => CAP_RAMP_MPS2,
         }
+    }
+}
+
+/// What a Hold beyond `s_r` does when no car overlaps on the return side and only gate G
+/// fails on the return path (Amendment 10).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BeyondGeometry {
+    /// Keep the offset, lower the cap toward `0.50 * v_sep`, re-evaluate every tick.
+    CapAndReevaluate,
+    /// `window_end - 5 m`, gate T passes: start the Return although G fails.
+    LateReturn,
+    /// `window_end - 5 m`, gate T fails: keep the offset and the cap, report it.
+    HoldBeyondWindow,
+}
+
+/// The Amendment 10 rule. `t_passes` is evaluated only at the end of the window; gate T and
+/// the return-side overlap check (a precondition of this rule) are never bypassed.
+fn beyond_geometry_rule(at_window_end: bool, t_passes: impl FnOnce() -> bool) -> BeyondGeometry {
+    if !at_window_end {
+        BeyondGeometry::CapAndReevaluate
+    } else if t_passes() {
+        BeyondGeometry::LateReturn
+    } else {
+        BeyondGeometry::HoldBeyondWindow
     }
 }
 
@@ -326,11 +367,14 @@ pub enum YieldReason {
     /// A car still overlaps longitudinally on the return side at `window_end - 5 m`: the
     /// offset is kept beyond the validated window (Amendment 9; a counted residual risk).
     HoldBeyondWindow,
+    /// A Return started at `window_end - 5 m` although gate G still fails on the return
+    /// path (Amendment 10; gate T passed and no car overlapped on the return side).
+    LateReturnGeometry,
 }
 
 impl YieldReason {
     /// Number of reasons (the length of [`YieldCounters::reasons`]).
-    pub const COUNT: usize = 15;
+    pub const COUNT: usize = 16;
 
     /// Dense index of the reason, in declaration order.
     pub fn index(self) -> usize {
@@ -350,6 +394,7 @@ impl YieldReason {
             YieldReason::PasserNotClosing => 12,
             YieldReason::LowSpeed => 13,
             YieldReason::HoldBeyondWindow => 14,
+            YieldReason::LateReturnGeometry => 15,
         }
     }
 }
@@ -406,6 +451,9 @@ pub struct YieldCounters {
     /// Returns started at or after `s_r` (Amendment 9: only with no car overlapping on the
     /// return side and gates G and T passing; there is no unconditional Return).
     pub late_returns: u32,
+    /// Returns started at `window_end - 5 m` with gate G still failing (Amendment 10; also
+    /// counted in [`Self::late_returns`]).
+    pub late_return_geometry: u32,
     /// Hold ticks on which gate T exempted the passer (telemetry, Amendment 2 item 4).
     pub hold_exempt_ticks: u32,
     /// Hold ticks on which gate T did not exempt the passer.
@@ -865,6 +913,7 @@ impl YieldMachine {
     /// most severe one set during the tick.
     fn note(&mut self, reason: YieldReason) {
         let rank = |r: YieldReason| match r {
+            YieldReason::LateReturnGeometry => 6,
             YieldReason::HoldBeyondWindow => 5,
             YieldReason::HoldGeometryLimited => 4,
             YieldReason::Blocked => 3,
@@ -1332,11 +1381,9 @@ impl YieldMachine {
             let passer_overlaps = passer.zip(passer_pl).is_some_and(|(p, car_pl)| {
                 passer_overlaps(t.i.track.signed_delta_s(t.s, p.s), ego_pl, car_pl)
             });
-            if !passer_overlaps
-                && !overlap.on_return_side
-                && ret_g()
-                && matches!(t.traffic(&ret_path, length, None).0, Gate::Ok)
-            {
+            let side_clear = !passer_overlaps && !overlap.on_return_side;
+            let ret_g_ok = side_clear && ret_g();
+            if ret_g_ok && matches!(t.traffic(&ret_path, length, None).0, Gate::Ok) {
                 if past_return {
                     self.counters.late_returns = self.counters.late_returns.saturating_add(1);
                 } else {
@@ -1346,6 +1393,39 @@ impl YieldMachine {
                 self.state = YieldState::Return;
                 self.hold_cap = HoldCap::Yield;
                 return Some(scenario);
+            }
+            // Amendment 10: beyond `s_r` with the side clear and only gate G failing on the
+            // return path, the hold is bounded (cap, then a late Return behind gate T).
+            if past_return && side_clear && !ret_g_ok {
+                let rule = beyond_geometry_rule(at_window_end, || {
+                    matches!(t.traffic(&ret_path, length, None).0, Gate::Ok)
+                });
+                match rule {
+                    BeyondGeometry::LateReturn => {
+                        self.counters.late_returns = self.counters.late_returns.saturating_add(1);
+                        self.counters.late_return_geometry =
+                            self.counters.late_return_geometry.saturating_add(1);
+                        self.note(YieldReason::LateReturnGeometry);
+                        self.state = YieldState::Return;
+                        self.hold_cap = HoldCap::Yield;
+                        return Some(scenario);
+                    }
+                    BeyondGeometry::HoldBeyondWindow => {
+                        self.note(YieldReason::ReturnBlocked);
+                        self.note(YieldReason::HoldBeyondWindow);
+                        self.hold_cap = HoldCap::BeyondWindow;
+                    }
+                    BeyondGeometry::CapAndReevaluate => {
+                        self.note(YieldReason::ReturnBlocked);
+                        self.note(YieldReason::HoldGeometryLimited);
+                        self.hold_cap = HoldCap::GeometryInfeasible;
+                    }
+                }
+                if ended {
+                    self.counters.return_blocked_after_release =
+                        self.counters.return_blocked_after_release.saturating_add(1);
+                }
+                return keep;
             }
             self.note(YieldReason::ReturnBlocked);
             if ended {
@@ -2250,8 +2330,9 @@ mod tests {
 
     #[test]
     fn the_new_reasons_have_dense_indices_and_counters() {
-        assert_eq!(YieldReason::COUNT, 15);
+        assert_eq!(YieldReason::COUNT, 16);
         assert_eq!(YieldReason::HoldBeyondWindow.index(), 14);
+        assert_eq!(YieldReason::LateReturnGeometry.index(), 15);
         assert_eq!(YieldReason::PasserNotClosing.index(), 12);
         assert_eq!(YieldReason::LowSpeed.index(), 13);
         let counters = YieldCounters::default();
@@ -2880,6 +2961,233 @@ mod tests {
             returned_after_overlap > 0,
             "no run returned after an overlap beyond s_r"
         );
+    }
+
+    // ---- Amendment 10: a hold beyond s_r whose return geometry stays infeasible --------
+
+    /// One tick of the Amendment 10 harness: the flag is kept alive and the ego speed
+    /// follows the cap (as a driver executing the Planner's `v_target` would).
+    fn step_following_cap(sim: &mut Sim<'_>) {
+        let sig = Some(BlueFlagSignal {
+            passer: 1,
+            episode: 1,
+            issue_tick: 0,
+            valid_tick: sim.tick,
+        });
+        sim.step_with(sig);
+        if let Some(cap) = sim.last_out.cap {
+            sim.ego_v = sim.ego_v.min(cap);
+        }
+    }
+
+    /// The held car, just beyond `s_r`, at speed `v` (gate G fails on the return path for
+    /// `v` >= about 66 m/s), the passer 100 m behind and 1 m/s slower. Returns the sim, the
+    /// guard station `window_end - 5 m` as a distance from `s0`, and the hold offset.
+    fn geometry_hold(fx: &Fx, v: f64) -> (Sim<'_>, f64, f64) {
+        let mut sim = slow_passer_hold(fx);
+        let st = stations_of(&sim);
+        assert!(sim.run_until(600, |s| s.status().cap_speed == Some(CAP_YIELD * 45.0)));
+        let hold_offset = sim.planner.lateral_path().unwrap().1.target();
+        sim.ego_s = st.s0 + st.to_return + 2.0;
+        sim.ego_v = v;
+        sim.cars[0].s = sim.ego_s - 100.0;
+        sim.cars[0].v = v - 1.0;
+        (sim, st.to_window_end - WINDOW_END_GUARD_M, hold_offset)
+    }
+
+    /// Beyond `s_r`, with the side clear and gate G failing on the return path, the cap
+    /// target is `0.50 v_sep` at up to 6.0 m/s^2, the offset is kept and no Return starts
+    /// before `window_end - 5 m`; at the guard, with gate T passing, the Return starts and
+    /// is counted as `LateReturnGeometry`.
+    #[test]
+    fn a_failing_return_geometry_caps_toward_0_50_and_returns_late_at_the_window_end() {
+        let fx = Fx::new();
+        let (mut sim, guard, hold_offset) = geometry_hold(&fx, 80.0);
+        let mut prev = sim.status().cap_speed.unwrap();
+        let mut capped = 0;
+        let mut fast_steps = 0;
+        let mut min_cap = prev;
+        let mut returned_at = None;
+        for _ in 0..400 {
+            step_following_cap(&mut sim);
+            let d = travelled(&sim);
+            let status = sim.status();
+            if status.state == YieldState::Return {
+                returned_at = Some(d);
+                break;
+            }
+            assert_eq!(status.state, YieldState::Hold, "travelled {d}");
+            assert!(d < guard + 1.0, "the hold went on past the guard: {d}");
+            assert_eq!(
+                sim.planner.lateral_path().unwrap().1.target(),
+                hold_offset,
+                "the offset changed at {d}"
+            );
+            let cap = status.cap_speed.unwrap();
+            assert!(
+                (prev - cap) / SIM_DT <= CAP_RAMP_OVERLAP_MPS2 + 1e-6,
+                "the cap fell faster than 6.0 m/s^2 at {d}"
+            );
+            assert!(cap >= CAP_BEYOND_WINDOW * 45.0 - 1e-12);
+            fast_steps += usize::from((prev - cap) / SIM_DT > CAP_RAMP_MPS2 + 1e-6);
+            if sim.machine.hold_cap == HoldCap::GeometryInfeasible {
+                capped += 1;
+                assert_eq!(status.note, Some(YieldReason::HoldGeometryLimited));
+            }
+            assert_eq!(status.counters.late_return_geometry, 0);
+            assert_eq!(status.counters.count(YieldReason::HoldBeyondWindow), 0);
+            min_cap = min_cap.min(cap);
+            prev = cap;
+        }
+        let at = returned_at.expect("the late Return never started");
+        // The Return starts on the first tick at or after the guard (not earlier).
+        assert!(at >= guard && at < guard + 1.0, "{at} vs {guard}");
+        assert!(capped > 10, "{capped}");
+        // The faster 6.0 m/s^2 ramp is used (the 2.0 m/s^2 ramp would be far slower).
+        assert!(fast_steps > 10, "{fast_steps}");
+        assert!(min_cap < CAP_YIELD * 45.0 - 3.0, "{min_cap}");
+        let c = sim.status().counters;
+        assert_eq!((c.late_return_geometry, c.late_returns), (1, 1), "{c:?}");
+        assert_eq!(c.deadline_returns, 0);
+        assert_eq!(c.count(YieldReason::LateReturnGeometry), 1);
+        assert_eq!(c.count(YieldReason::HoldBeyondWindow), 0);
+        assert_eq!(sim.status().note, Some(YieldReason::LateReturnGeometry));
+    }
+
+    /// Gate T is never bypassed: at the guard with G failing and T failing (the passer
+    /// closes in), the offset and the cap are kept and `HoldBeyondWindow` is reported; the
+    /// Return starts only after T passes again.
+    #[test]
+    fn a_failing_gate_t_at_the_window_end_keeps_the_hold_and_reports_hold_beyond_window() {
+        let fx = Fx::new();
+        let (mut sim, guard, hold_offset) = geometry_hold(&fx, 70.0);
+        let mut beyond = 0;
+        let mut returned_at = None;
+        let mut prev = sim.status().cap_speed.unwrap();
+        for _ in 0..400 {
+            step_following_cap(&mut sim);
+            let d = travelled(&sim);
+            let status = sim.status();
+            if status.state == YieldState::Return {
+                returned_at = Some(d);
+                break;
+            }
+            assert_eq!(status.state, YieldState::Hold, "travelled {d}");
+            assert_eq!(
+                sim.planner.lateral_path().unwrap().1.target(),
+                hold_offset,
+                "the offset changed at {d}"
+            );
+            let cap = status.cap_speed.unwrap();
+            assert!((prev - cap) / SIM_DT <= CAP_RAMP_OVERLAP_MPS2 + 1e-6);
+            assert!(cap >= CAP_BEYOND_WINDOW * 45.0 - 1e-12);
+            prev = cap;
+            if status.note == Some(YieldReason::HoldBeyondWindow) {
+                assert!(d >= guard, "{d} vs {guard}");
+                assert_eq!(sim.machine.hold_cap, HoldCap::BeyondWindow);
+                beyond += 1;
+                assert_eq!(
+                    status.counters.count(YieldReason::HoldBeyondWindow),
+                    beyond,
+                    "one count per tick"
+                );
+                assert_eq!(status.counters.late_return_geometry, 0);
+            } else {
+                assert!(d < guard, "{d}: {:?}", status.note);
+            }
+        }
+        assert!(beyond > 5, "gate T never failed at the guard ({beyond})");
+        let at = returned_at.expect("the Return never started");
+        assert!(at > guard + 1.0, "{at} vs {guard}");
+        let c = sim.status().counters;
+        assert_eq!((c.late_return_geometry, c.late_returns), (1, 1), "{c:?}");
+        assert_eq!(c.count(YieldReason::HoldBeyondWindow), beyond);
+    }
+
+    /// G depends on the speed: when the cap lowers the speed so that the return path
+    /// passes before the guard, the ordinary late Return starts (not `LateReturnGeometry`).
+    #[test]
+    fn a_return_geometry_that_recovers_at_the_lower_speed_returns_before_the_window_end() {
+        let fx = Fx::new();
+        let (mut sim, guard, _) = geometry_hold(&fx, 62.0);
+        let mut capped = 0;
+        let mut returned_at = None;
+        for _ in 0..400 {
+            step_following_cap(&mut sim);
+            if sim.state() == YieldState::Return {
+                returned_at = Some(travelled(&sim));
+                break;
+            }
+            capped += usize::from(sim.machine.hold_cap == HoldCap::GeometryInfeasible);
+        }
+        let at = returned_at.expect("the Return never started");
+        assert!(at < guard, "{at} vs {guard}");
+        assert!(capped > 0, "gate G never failed");
+        let c = sim.status().counters;
+        assert_eq!((c.late_returns, c.late_return_geometry), (1, 0), "{c:?}");
+        assert_eq!(c.count(YieldReason::LateReturnGeometry), 0);
+    }
+
+    /// The return-side overlap check is never bypassed: with G failing and the passer
+    /// alongside, no Return starts while the passer overlaps, including at the guard.
+    #[test]
+    fn the_late_geometry_return_never_starts_into_an_overlapping_car() {
+        let fx = Fx::new();
+        let (mut sim, _, _) = geometry_hold(&fx, 80.0);
+        // The passer alongside (8 m behind, as fast as the ego) for as long as it can.
+        sim.cars[0].s = sim.ego_s - 8.0;
+        sim.cars[0].v = 80.0;
+        sim.cars[0].t = fx.trajectory.t_at(sim.ego_s);
+        sim.cars[0].follow_line = true;
+        let ds_min = 2.0 * fx.half_length;
+        let mut overlap_ticks = 0;
+        let mut returned = false;
+        for _ in 0..400 {
+            step_following_cap(&mut sim);
+            let ds = fx.track.signed_delta_s(sim.ego_s, sim.cars[0].s).abs();
+            if sim.state() == YieldState::Return {
+                // The perceived picture lags by the delay; the true gap is larger by then.
+                assert!(ds > ds_min, "returned with the passer alongside ({ds} m)");
+                returned = true;
+                break;
+            }
+            if ds <= ds_min {
+                overlap_ticks += 1;
+            }
+            assert_eq!(sim.state(), YieldState::Hold);
+            assert_eq!(sim.status().counters.late_return_geometry, 0);
+        }
+        assert!(overlap_ticks > 0, "the passer was never alongside");
+        assert!(returned, "the Return never started");
+    }
+
+    #[test]
+    fn the_beyond_geometry_rule_branches() {
+        use std::cell::Cell;
+        // Before the guard gate T is not even asked, whatever it would say.
+        let asked = Cell::new(false);
+        assert_eq!(
+            beyond_geometry_rule(false, || {
+                asked.set(true);
+                true
+            }),
+            BeyondGeometry::CapAndReevaluate
+        );
+        assert!(!asked.get());
+        assert_eq!(
+            beyond_geometry_rule(true, || true),
+            BeyondGeometry::LateReturn
+        );
+        assert_eq!(
+            beyond_geometry_rule(true, || false),
+            BeyondGeometry::HoldBeyondWindow
+        );
+        assert_eq!(HoldCap::GeometryInfeasible.factor(), CAP_BEYOND_WINDOW);
+        assert_eq!(
+            HoldCap::GeometryInfeasible.down_rate(),
+            CAP_RAMP_OVERLAP_MPS2
+        );
+        assert_eq!(YieldReason::LateReturnGeometry.index(), 15);
     }
 
     #[test]
