@@ -81,6 +81,8 @@ fn run(
     let mut t = line.trajectory.t_at(s) + lateral_error;
     let mut lead_s = lead.map(|(gap, _)| s0 + gap);
     let dt = SIM_DT;
+    let delay = (d.model().reaction_time / SIM_DT).ceil().max(0.0) as u64;
+    let mut snapshot_ticks = 0usize;
     for tick in 0..ticks {
         let frame = track.frame_at(s);
         let yaw = (-frame.tangent.z).atan2(frame.tangent.x) + line.trajectory.heading_offset_at(s);
@@ -109,6 +111,8 @@ fn run(
             state: &vs,
             coord: TrackCoord::new(track.wrap_s(s), t),
             neighbours: &neighbours,
+            ego_id: 0,
+            race_car_count: 1 + neighbours.len() as u32,
             target_offset_m: script(tick),
             traffic_candidates: &neighbours,
             ego_half_length: 0.5 * params.dimensions.length,
@@ -116,6 +120,17 @@ fn run(
             own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
         };
         let out = d.update(&obs);
+        // The full delayed snapshot (B2-2) is built every tick without touching any
+        // hashed output: it is complete from `delay` ticks on and exactly that old.
+        let snap = d.traffic_snapshot();
+        if (tick as u64) < delay {
+            assert_eq!(snap.issue(), Some(SnapshotIssue::SampleMissing));
+        } else {
+            assert!(snap.is_complete(), "tick {tick}: {:?}", snap.issue());
+            assert_eq!(snap.sample_tick(), Some(tick as u64 - delay));
+            assert_eq!(snap.cars().len(), usize::from(lead.is_some()));
+            snapshot_ticks += 1;
+        }
         for x in [out.steer, out.throttle, out.brake, out.clutch] {
             h.f(x);
         }
@@ -159,6 +174,7 @@ fn run(
             *ls += lv * dt;
         }
     }
+    assert_eq!(snapshot_ticks as u64, ticks as u64 - delay);
     Run {
         digest: h.0,
         offset_ticks,

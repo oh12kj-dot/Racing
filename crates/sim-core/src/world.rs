@@ -650,6 +650,8 @@ impl World {
                                 state: entry.vehicle.state(),
                                 coord: entry.coord,
                                 neighbours: &neighbours,
+                                ego_id: i as u32,
+                                race_car_count: neighbours.len() as u32,
                                 target_offset_m: lateral_offset_target
                                     .get(i)
                                     .copied()

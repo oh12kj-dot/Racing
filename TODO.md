@@ -19,7 +19,7 @@ B2未凍結/未実装、reserved-C2-ownershipは未証明。[限定判断](docs/
 - [ ] Opus F2監査（手順1〜3の健全性）→ 403,023候補観測（NEXT SONNET TASK）。
 - [x] B2閉ループ契約（ハイブリッド、ADR-0008）→ [契約](docs/phase-4-blue-flag-b2-hybrid.md)。
 - [x] B2-1 planner/path層（owner-aware `LateralPath`、production R5B `r5b.rs`、割り込みsettling、gate G、no-signal golden）。`lateral.rs`/`r5b.rs`/`tests/no_signal_golden.rs`。
-- [ ] B2-2 完全遅延traffic snapshot・gate G/T・world_to_track_checked。
+- [x] B2-2 完全遅延traffic snapshot・gate T・G knot配線・`Track::geometry_knots`/`world_to_track_checked`。`snapshot.rs`/`traffic_gate.rs`/`Driver::traffic_snapshot()`、no-signal golden不変。
 - [ ] B2-3 状態機械・速度cap・配線・authority値・monitor → シナリオfixture11 → Opus review。
 - [ ] B2 production退避・旗生成配線実装と検証。
 - [ ] Stage C事前登録・長時間受け入れ。その後TASK-4-9統合受け入れ。
@@ -31,20 +31,31 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-Opus判断（B2-1報告 2026-10-24）: (1) G用knotはsim-trackにread-onlyの公開`Track::geometry_knots()`（既存observation版と同一内容、cfg無し）を追加してGeometryCtxへ渡す。既存APIはbitwise不変。(2) d==0かつe==0の未完了pathへのAvoidance割り込みは現在yの定数offset path（owner Avoidance）へ置換する（B2-3で実装）。(3) driverのowner tag配線は承認。
+[B2ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)のB2-3（状態機械・速度cap・配線・authority値・monitor）と、その後の11シナリオfixtureを実装する。Sonnet high。
+Opus判断（B2-1報告 2026-10-24）(2): d==0かつe==0の未完了pathへのAvoidance割り込みは、現在yの定数offset path（owner Avoidance）へ置換する（本タスクで実装）。
+B2-1/B2-2の成果を再利用する: `lateral.rs`（`LateralPath`/`PathOwner`/`SettlingPath`、`GeometryCtx::with_track_knots`・`check_geometry`＝gate G、`plan_settling`、`Planner::interrupt_with_settling`/`lateral_path`）、`traffic_gate.rs`（`check_traffic`＝gate T、`TrafficQuery`/`PassCorridor`/`TrafficReason`）、`snapshot.rs`＋`Driver::traffic_snapshot()`（完全遅延snapshot）、`Track::world_to_track_checked`。`DriverObservation`は`ego_id`/`race_car_count`を持つ。
 
-[B2ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)のB2-2（完全遅延traffic snapshot・gate T・`world_to_track_checked`）を実装する。Sonnet high。
-B2-1の成果を再利用する: `lateral.rs`（`LateralPath`/`PathOwner`/`SettlingPath`、`GeometryCtx`・`check_geometry`＝gate G、`plan_settling`）、`r5b.rs`。
+実装順（各段階で下記verificationを通す）:
+1. 状態機械（Driver所有・ラッチ）: `Idle → Pending(reason) → Outward → Hold → Return → Idle`、分岐`Interrupted → Settling → Hold`、`Deferred(reason)`。契約の規則1〜7（側と目標、初期化gate、Outward、速度削減、Hold、Return、Avoidance割り込み）を契約どおりに実装する。側・passer・episodeは開始から復帰完了までラッチし、実現性喪失はdefer/interruptでありside切替ではない。全deferral理由（blocked, coverage, geometry, stale, avoidance, ReturnBlocked, HoldGeometryLimited, SettlingUnavailable）を列挙型で外へ読める。
+2. 速度cap: `min(既存制限, 0.90·v_profile(s))`。perceived achieved separation（egoのtがpass corridor外）の後にだけ開始し、cap低下は2.0 m/s²以下のramp。Return開始後は同じrampで解除。HoldGeometryLimitedでは`0.80·v_profile`へ同じrampで下げる。盲目的なtimeoutは置かない。
+3. 優先順位: active Avoidance > BlueFlag > Scenario。`Driver`の調停（owner tag配線は承認済み）へBlueFlagを接続する。
+4. 配線とauthority値（app/test orchestrationのみ。sim-coreはsim-raceの型を知らない）: `approach_m=300`、`retention_m=400`、`release_clearance_m=20`、`max_progress_m=100`。
+5. runtime monitor（observation feature・test。挙動は変えない）: flagged/yielding車について、毎tick、reference/車輪接地点射影の収束（`world_to_track_checked`、`|g|<=1e-9`）、全輪limits内、全車と非接触、非有限・recovery・teleportなし。
+6. fixture 11種（契約「Scenario fixtures」の一覧どおり）。**seed・開始位置を記したfixture fileを最初の実行より前にcommitする。seedの再試行は禁止**。各fixtureは120 sim秒以内・240/60 Hz・Aoyama/gt_proto_a・既定wake/avoidance。正のfixtureは検査付きreturnを含む≥1 genuine episodeを完了する。blocked系は名指しのdeferral/interruptionを示す。接触・非有限・recovery/teleport・monitor違反で停止。結果に`ACCEPTED_BY_TEST (ADR-0008)`を付す。
+7. fixture通過後、Opusの境界付き独立review（interruption・traffic・priority）を依頼する。Stage C事前登録はその後（本タスク外）。
+
+B2-2実装上の解釈（変更しない。閉ループ不成立は設計変更であり定数調整ではない）:
+- gate Tの不確実性boxは契約どおり1つのhorizon τ=残り長/v+reaction_timeで固定し、全sample時刻に同じ±½·9.81·τ²/±½·2.0·τ²を使う（保守的）。予測はsnapshotのsample tickからの経過（age+ego時刻）で進める。
+- passer免除は時刻ごと: passerの予測tがcorridor（閉区間）内、かつ同時刻のego tがcorridorの開区間外のときだけ。
+- 速度が1 m/s未満、非有限入力、sample数過大は`Incomplete(InvalidInput)`（defer）。snapshotはノイズ無しの遅延真値（RNG無し）。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
-- 別個の完全snapshot: 自車をIDで除く全他車、既存perception delayだけ遅延、exact sample tick付き、race car countで上限。欠落・重複・無効・overflowはincompleteとし、理由別にdefer。
-- 既存のavoidance perception（`TrafficPerception`/`Perception`/gap）には一切触れない。no-signal時のDriver出力はHEADとbitwise一致（`tests/no_signal_golden.rs`＋既存suite）。新規RNG禁止。
-- 値は契約どおり固定: 予測はconstant s-speed・constant t-rate、horizon τ=(残りmaneuver長)/v+reaction_time、不確実性は縦±½·9.81·τ²・横±½·2.0·τ²、conflictは「投影半長和+10m（縦）・投影半幅和+1m（横）」以内でego planned pathと同時刻に重なること。passer例外はpasserが自身のpass corridor内かつego pathがcorridor外にあるときのみ。Tは毎tick再検証。結果で定数を調整しない。
-- gate GはB2-1の`check_geometry`をそのまま再利用（outward/hold/returnの検査）。幾何ゲートの定義を変えない。
-- `Track::world_to_track_checked`は新規関数で(coord, converged, iterations)を返す（収束は`|g|≤1e-9`）。既存`world_to_track`は逐語でビット不変（同一性試験を追加）。
-- 状態機械・速度cap・配線・authority値・monitorはB2-3（本タスク外）。`crates/sim-vehicle/**`は触らない。
+- no-signal（`blue_flag: None`）のDriver出力・RNG streamは全既存test/seedでHEADとbitwise一致（`tests/no_signal_golden.rs`＋`blue_flag_transport.rs`＋既存suite）。新規RNG禁止。固定タイムステップ・`wrap_s`/`signed_delta_s`一本化・AIはsteering/throttle/brake/gear/clutch/drsのみ。
+- 優先順位はAvoidance > BlueFlag > Scenario。既存のAvoidance/Following/F-1/wake/envelope/rate-limit/pedal制約を弱めない。avoidance perception（`TrafficPerception`/`Perception`/gap）に触れない。
+- 契約の定数（authority値、gate G/T、0.90/0.80、2.0 m/s² ramp）は結果を見て調整しない。fixtureのseed・開始位置を結果に合わせて変更しない。
+- `crates/sim-vehicle/**`は触らない。`sim-core`はsim-raceの型を知らない。旗翻訳は配線層。
 
-検証: `cargo test --release`（workspace全体）、`-p sim-driver --features observation`、fmt、`clippy --workspace --all-targets -D warnings`（sim-driver observation含む）、`git diff --check`。
+検証: `cargo test --release`（workspace全体）、`-p sim-driver --features observation`、`-p sim-track --features observation`、fmt、`clippy --workspace --all-targets -D warnings`（observation含む）、`git diff --check`。
 
 ## M-B / F-4-7-15 再評価
 

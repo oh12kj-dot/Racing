@@ -248,10 +248,11 @@ impl Track {
         self.length
     }
 
-    /// Read-only cached frame/section partitions for opt-in geometry diagnostics.
-    #[cfg(feature = "observation")]
-    #[doc(hidden)]
-    pub fn geometry_knots_for_observation(&self) -> Vec<f64> {
+    /// Sorted, deduplicated stations of the cached road-geometry partitions: every
+    /// frame-table sample, every section control point, `0` and the lap length.
+    /// Read-only; sampling these stations captures every point where the
+    /// interpolated frame or section data changes slope.
+    pub fn geometry_knots(&self) -> Vec<f64> {
         let mut knots = self.frame_s.clone();
         knots.extend(self.control_s.iter().copied());
         knots.push(0.0);
@@ -259,6 +260,14 @@ impl Track {
         knots.sort_by(f64::total_cmp);
         knots.dedup();
         knots
+    }
+
+    /// Read-only cached frame/section partitions for opt-in geometry diagnostics.
+    /// Same content as [`Track::geometry_knots`].
+    #[cfg(feature = "observation")]
+    #[doc(hidden)]
+    pub fn geometry_knots_for_observation(&self) -> Vec<f64> {
+        self.geometry_knots()
     }
 
     /// Read-only frame table `(frame_s, frame_banking)` for opt-in interval diagnostics.
@@ -377,6 +386,31 @@ impl Track {
         let f = self.frame_at(s);
         let t = (p - f.position).dot(f.lateral);
         TrackCoord::new(s, t)
+    }
+
+    /// [`Track::world_to_track`] と同じ射影に収束情報を添えた監視用の変種。
+    ///
+    /// 返り値は `(座標, 収束したか, 補正反復回数)`。座標は `world_to_track` と
+    /// ビット単位で一致する（ループは逐語の複製。既存関数は変更しない）。
+    /// 「収束」は最終 `s` での `|g| = |(position - p)·tangent| <= 1e-9`
+    /// （非有限値は収束と見なさない）。反復回数は適用した補正ステップ数（0..=8）。
+    pub fn world_to_track_checked(&self, p: Vec3, hint: Option<f64>) -> (TrackCoord, bool, u32) {
+        let mut s = self.centerline.closest_s(p, hint);
+        let max_step = Self::FRAME_SPACING_M * 8.0;
+        let mut iterations = 0u32;
+        for _ in 0..8 {
+            let f = self.frame_at(s);
+            let g = (f.position - p).dot(f.tangent);
+            if g.abs() <= 1.0e-9 {
+                break;
+            }
+            s = self.wrap_s(s + clamp(-g, -max_step, max_step));
+            iterations += 1;
+        }
+        let f = self.frame_at(s);
+        let g = (f.position - p).dot(f.tangent);
+        let t = (p - f.position).dot(f.lateral);
+        (TrackCoord::new(s, t), g.abs() <= 1.0e-9, iterations)
     }
 
     /// `s` を `[0, length)` へ正規化する。ラップ処理は必ずこれを通す。

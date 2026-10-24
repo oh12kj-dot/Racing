@@ -39,7 +39,7 @@ pub use world::{
 // 下流が同じ型で会話できるよう、依存 crate の主要型を再エクスポートする。
 pub use sim_driver::{
     BlueFlagReason, BlueFlagSignal, BlueFlagStatus, Driver, DriverMode, DriverModel,
-    DriverModelError, SIM_DT,
+    DriverModelError, SnapshotIssue, TrafficSnapshot, SIM_DT,
 };
 pub use sim_line::{Corridor, SpeedProfile, Trajectory};
 pub use sim_track::{LapCrossing, Track, TrackCoord, TrackFrame};

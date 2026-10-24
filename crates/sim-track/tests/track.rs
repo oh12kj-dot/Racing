@@ -960,3 +960,107 @@ fn performance_smoke_build_time_and_memory() {
         "frame table memory too large: {approx_bytes} bytes"
     );
 }
+
+// ---------------------------------------------------------------------------
+// world_to_track_checked / geometry_knots（TASK-4-8 B2-2）
+// ---------------------------------------------------------------------------
+
+/// 密な点群で `world_to_track_checked` の座標が `world_to_track` とビット一致し、
+/// 実軌道近傍の点では収束と報告される。
+#[test]
+fn world_to_track_checked_matches_world_to_track_bitwise() {
+    for track in [build_circle_track(100.0, 64), build_complex_track()] {
+        let l = track.length();
+        let mut compared = 0usize;
+        let mut converged = 0usize;
+        for i in 0..400 {
+            let s = l * i as f64 / 400.0 + 0.173 * (i % 7) as f64;
+            for t in [-9.0, -3.1, -0.4, 0.0, 0.7, 2.9, 8.5] {
+                for lift in [0.0, 0.35] {
+                    let mut p = track.track_to_world(TrackCoord::new(track.wrap_s(s), t));
+                    p.y += lift;
+                    for hint in [
+                        None,
+                        Some(track.wrap_s(s)),
+                        Some(track.wrap_s(s + 1.3)),
+                        Some(track.wrap_s(s - 6.0)),
+                    ] {
+                        let a = track.world_to_track(p, hint);
+                        let (b, ok, iters) = track.world_to_track_checked(p, hint);
+                        assert_eq!(a.s.to_bits(), b.s.to_bits(), "s at {s} {t} {hint:?}");
+                        assert_eq!(a.t.to_bits(), b.t.to_bits(), "t at {s} {t} {hint:?}");
+                        assert!(iters <= 8);
+                        compared += 1;
+                        converged += usize::from(ok);
+                    }
+                }
+            }
+        }
+        assert_eq!(compared, 400 * 7 * 2 * 4);
+        assert!(
+            converged * 10 > compared * 9,
+            "near-track points converge: {converged}/{compared}"
+        );
+    }
+}
+
+/// 収束しない入力は `converged == false` で報告され、座標は `world_to_track` と
+/// ビット一致のまま返る。
+#[test]
+fn world_to_track_checked_reports_non_convergence() {
+    let track = build_circle_track(100.0, 64);
+    // Non-finite input never reports convergence.
+    for p in [
+        Vec3::new(f64::NAN, 0.0, 0.0),
+        Vec3::new(1.0, f64::INFINITY, 2.0),
+    ] {
+        let a = track.world_to_track(p, Some(10.0));
+        let (b, ok, iters) = track.world_to_track_checked(p, Some(10.0));
+        assert!(!ok, "{p:?}");
+        assert_eq!(iters, 8, "{p:?}");
+        assert_eq!(a.s.to_bits(), b.s.to_bits());
+        assert_eq!(a.t.to_bits(), b.t.to_bits());
+    }
+    // A point whose projection cannot settle within the 8 clamped steps: the
+    // centre of a tight circle is equidistant from every centreline point.
+    let tight = build_circle_track(6.0, 48);
+    let centre = Vec3::new(0.0, 0.0, 0.0);
+    let (b, ok, iters) = tight.world_to_track_checked(centre, Some(1.0));
+    let a = tight.world_to_track(centre, Some(1.0));
+    assert_eq!(
+        (a.s.to_bits(), a.t.to_bits()),
+        (b.s.to_bits(), b.t.to_bits())
+    );
+    assert!(!ok && iters == 8, "converged={ok} iterations={iters}");
+    // A converged point reports few iterations and `true`.
+    let p = track.track_to_world(TrackCoord::new(50.0, 2.0));
+    let (_, ok, iters) = track.world_to_track_checked(p, Some(50.0));
+    assert!(ok && iters <= 8);
+}
+
+/// `geometry_knots` is sorted, unique, covers 0 and the lap length, and contains
+/// every frame sample and section control point.
+#[test]
+fn geometry_knots_are_sorted_unique_and_cover_the_lap() {
+    let track = build_complex_track();
+    let knots = track.geometry_knots();
+    assert!(knots.windows(2).all(|w| w[0] < w[1]));
+    assert_eq!(knots[0], 0.0);
+    assert_eq!(*knots.last().unwrap(), track.length());
+    assert!(knots.len() as f64 >= track.length() / Track::FRAME_SPACING_M);
+    for k in [0.0, 0.5, 100.0, 100.5] {
+        assert!(knots.binary_search_by(|x| x.total_cmp(&k)).is_ok(), "{k}");
+    }
+    assert_eq!(knots, track.geometry_knots(), "deterministic");
+}
+
+#[cfg(feature = "observation")]
+#[test]
+fn geometry_knots_equals_the_observation_version() {
+    for track in [build_circle_track(100.0, 64), build_complex_track()] {
+        let a = track.geometry_knots();
+        let b = track.geometry_knots_for_observation();
+        assert_eq!(a.len(), b.len());
+        assert!(a.iter().zip(&b).all(|(x, y)| x.to_bits() == y.to_bits()));
+    }
+}

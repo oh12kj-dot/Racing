@@ -344,6 +344,30 @@ impl<'a> GeometryCtx<'a> {
         }
     }
 
+    /// The production construction (TASK-4-8 B2-2): the corridor stations and their
+    /// +-1 m neighbours plus every frame-table and section knot of the road
+    /// geometry ([`Track::geometry_knots`]).
+    pub(crate) fn with_track_knots(
+        track: &'a Track,
+        corridor: &'a Corridor,
+        trajectory: &'a Trajectory,
+        envelope: &'a PerformanceEnvelope,
+        vehicle_length: f64,
+        vehicle_width: f64,
+        station_step_m: f64,
+    ) -> Self {
+        Self::new(
+            track,
+            corridor,
+            trajectory,
+            envelope,
+            vehicle_length,
+            vehicle_width,
+            station_step_m,
+            &track.geometry_knots(),
+        )
+    }
+
     /// Distances from `start_s` (wrapped) over `[0, length]` where gate G samples
     /// `path`: both ends, the 5 m grid, crossed knots and the path's stationary
     /// points.
@@ -1257,6 +1281,65 @@ mod tests {
         assert!(!check_geometry(&ctx, 20.0, &bad, start, 35.0).pass);
         assert!(!check_geometry(&ctx, f64::NAN, &good, start, len).pass);
         assert!(!check_geometry(&ctx, 20.0, &good, start, f64::INFINITY).pass);
+    }
+
+    /// The production context carries the track's frame and section knots on top of
+    /// the corridor stations, so crossed knots become samples; adding samples can only
+    /// tighten a verdict, never relax it.
+    #[test]
+    fn track_knots_extend_the_sample_set_and_only_tighten_the_gate() {
+        let fx = Fx::new();
+        let plain = fx.ctx();
+        let knotted = GeometryCtx::with_track_knots(
+            &fx.track,
+            &fx.corridor,
+            &fx.trajectory,
+            &fx.envelope,
+            fx.length,
+            fx.width,
+            STEP_M,
+        );
+        // Frame knots (0.5 m) and corridor knots are all present.
+        let knots = fx.track.geometry_knots();
+        for k in &knots {
+            let w = fx.track.wrap_s(*k);
+            assert!(knotted.knots.binary_search_by(|x| x.total_cmp(&w)).is_ok());
+        }
+        assert!(knotted.knots.len() > plain.knots.len());
+        let start = fx.track.length() - 20.0; // across the seam
+        let p = LateralPath::Offset(fx.outward(start, 1.0, 30.0));
+        let len = p.span() + PROBE_M;
+        let a = knotted.sample_distances(&p, fx.track.wrap_s(start), len);
+        let b = plain.sample_distances(&p, fx.track.wrap_s(start), len);
+        assert!(b.iter().all(|d| a.iter().any(|x| (x - d).abs() < 1e-9)));
+        assert!(a.len() as f64 >= len / Track::FRAME_SPACING_M);
+        // Every road-geometry knot inside the interval is a sample, across the seam too.
+        let lap = fx.track.length();
+        let from = fx.track.wrap_s(start);
+        let mut crossed = 0;
+        for k in &knots {
+            let d = (k - from).rem_euclid(lap);
+            if d <= len {
+                crossed += 1;
+                assert!(a.iter().any(|x| (x - d).abs() < 1e-6), "knot at {d}");
+            }
+        }
+        assert!(crossed as f64 >= len / Track::FRAME_SPACING_M - 1.0);
+        for k in 0..28 {
+            let st = k as f64 * (fx.track.length() / 28.0) + 3.7;
+            for side in [-1.0, 1.0] {
+                let p = LateralPath::Offset(fx.outward(st, side, 35.0));
+                let len = p.span() + PROBE_M;
+                let with = check_geometry(&knotted, 35.0, &p, st, len);
+                let without = check_geometry(&plain, 35.0, &p, st, len);
+                assert!(with.points > without.points);
+                assert!(!with.pass || without.pass, "knots cannot relax a verdict");
+                assert!(with.min_denominator <= without.min_denominator);
+                assert!(with.max_heading_add >= without.max_heading_add);
+                assert!(with.max_envelope_ratio >= without.max_envelope_ratio);
+                assert!(with.min_body_clearance <= without.min_body_clearance);
+            }
+        }
     }
 
     #[test]

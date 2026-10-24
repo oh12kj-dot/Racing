@@ -14,6 +14,7 @@ use crate::perception::{
     TRAFFIC_K,
 };
 use crate::planner::{Plan, Planner};
+use crate::snapshot::{SnapshotBuffer, TrafficSnapshot};
 use crate::SIM_DT;
 use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile, Trajectory};
 use sim_math::{wrap_angle, Rng, Vec3};
@@ -54,6 +55,13 @@ pub struct DriverObservation<'a> {
     /// 同一 tick の全車の真値（自車含む・TASK-3-8）。呼び出し側は自車を除く前処理を
     /// 行わず、そのまま渡してよい（[`Perception::update`] のドキュメント参照）。
     pub neighbours: &'a [NeighbourTruth],
+    /// This car's identity among the race cars (`NeighbourTruth::id` of the ego).
+    /// Used only to exclude the ego from the full delayed traffic snapshot
+    /// (TASK-4-8 B2-2); it does not influence any existing output.
+    pub ego_id: u32,
+    /// Number of cars in the race, the bound and coverage target of the full
+    /// delayed traffic snapshot (TASK-4-8 B2-2).
+    pub race_car_count: u32,
     /// 基準線からの目標横オフセット [m]（TASK-4-4）。AI 出力の直接操作ではなく、
     /// Planner がこれを起点にオフセット経路の遷移を作る（原則 1 適合）。
     /// Phase 4 では常に `0.0`（TASK-4-7 で Decision 由来の値へ付け替える可能性あり）。
@@ -78,6 +86,10 @@ pub struct Driver {
     envelope: PerformanceEnvelope,
     perception: Perception,
     traffic: TrafficPerception,
+    /// Full all-car delayed snapshot ring (B2-2). Separate from `traffic`; draws no
+    /// random numbers and is read only through [`Driver::traffic_snapshot`].
+    snapshots: SnapshotBuffer,
+    last_sim_tick: u64,
     decision: Decision,
     planner: Planner,
     controller: Controller,
@@ -112,13 +124,16 @@ impl Driver {
         let decision = Decision::new(rng.derive("decision"));
         let controller = Controller::new(&model, params);
         let stab_capacity = perception.stabilisation_delay_ticks() + 1;
+        let preview_delay = perception.preview_delay_ticks();
         Ok(Driver {
-            blue_flag: BlueFlagTransport::new(perception.preview_delay_ticks()),
+            blue_flag: BlueFlagTransport::new(preview_delay),
             model,
             state: DriverState::initial(),
             envelope: PerformanceEnvelope::from_params(params),
             perception,
             traffic,
+            snapshots: SnapshotBuffer::new(preview_delay),
+            last_sim_tick: 0,
             decision,
             planner: Planner::new(),
             controller,
@@ -153,6 +168,10 @@ impl Driver {
     /// → confidence / ミス更新 → 返却。
     pub fn update(&mut self, obs: &DriverObservation<'_>) -> ControlInput {
         self.blue_flag.update(obs.sim_tick, obs.blue_flag);
+        // Full delayed traffic snapshot (B2-2): store-only, no RNG, no output effect.
+        self.snapshots
+            .push(obs.sim_tick, obs.ego_id, obs.race_car_count, obs.neighbours);
+        self.last_sim_tick = obs.sim_tick;
         let truth = self.assemble_truth(obs);
 
         // Perception: 予見経路（遅延 + 低域ノイズ）。前走車の認知（TASK-3-8）も
@@ -337,6 +356,13 @@ impl Driver {
     /// `intent().avoidance` と `intent().mode` から読める。
     pub fn traffic(&self) -> PerceivedTraffic {
         self.last_traffic
+    }
+    /// The full delayed all-car traffic snapshot for the latest decision tick
+    /// (TASK-4-8 B2-2): every other car as it was exactly `preview_delay` ticks
+    /// earlier, with explicit completeness. Read-only; independent of
+    /// [`Driver::traffic`].
+    pub fn traffic_snapshot(&self) -> TrafficSnapshot {
+        self.snapshots.snapshot(self.last_sim_tick)
     }
     /// 直近の出力（読み出し）。
     pub fn last_input(&self) -> ControlInput {

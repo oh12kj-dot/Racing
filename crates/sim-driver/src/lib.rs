@@ -39,6 +39,8 @@ mod model;
 mod perception;
 mod planner;
 mod r5b;
+mod snapshot;
+mod traffic_gate;
 
 pub use blue_flag::{BlueFlagReason, BlueFlagSignal, BlueFlagStatus};
 pub use controller::Controller;
@@ -51,6 +53,7 @@ pub use perception::{
     TrafficPerception, TRAFFIC_K,
 };
 pub use planner::{OffsetPath, Plan, PlanOffset, Planner};
+pub use snapshot::{SnapshotIssue, TrafficSnapshot};
 
 pub use sim_vehicle::ControlInput;
 
