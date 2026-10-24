@@ -36,10 +36,11 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-次は有界Opus再確認: Amendment 9（b3626c4）が独立reviewのblocking finding 1（s_rでのforced Returnが並走車へ横Returnし得る）を解消したかを確認する。evidence package: `git show b3626c4`、[Amendment 9](docs/phase-4-blue-flag-b2-hybrid.md)、[v7 run 2結果](docs/phase-4-blue-flag-b2-fixture-results-v7-run2.md)（10/11 PASS、#8のみFAIL＝run 1と同原因、窓内monitor違反0・接触0、HoldBeyondWindow/SettlingUnavailable/interrupts_traffic全0）。確認後、問題なければStage C事前登録（seam跨ぎepisode数・HoldBeyondWindow・SettlingUnavailable・interrupts_trafficをepisode別に報告）。
+Opus recheck: blocking 1 解消。[Amendment 10](docs/phase-4-blue-flag-b2-hybrid.md)（s_r超え・重なり無し・return G不通過→cap 0.50·v_sep、window_end−5mでT通過ならLateReturnGeometryでReturn、T不通過ならHoldBeyondWindow）を実装→v7 run 3→[Stage C事前登録](docs/phase-4-blue-flag-stage-c.md)のidentity file単独commit→Stage C 1回＋bitwise replay→結果文書。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
-- 挙動コードはOpus再確認が指摘するまで変更しない。v1–v7（run 1/2含む）の証拠・事前登録は保持し、結果を見てfixtureを調整しない。
+- gate Tとreturn側overlap検査は決してbypassしない。no-signal bitwise・新規RNG禁止・CRITICAL不変。
+- Stage Cはidentity file単独commit後に1回のみ。結果を見て設定・seed・定数を変えない。失敗は証拠保存しOpus裁定へ。
 
 ## 別件（B2外）
 

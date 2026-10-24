@@ -472,3 +472,26 @@ Verification: unit tests cover the review scenario (an overlapping passer at
 The v7 fixtures are then re-run unchanged as "v7 run 2" under this amendment.
 Run 1 is retained. After that, a bounded Opus recheck of blocking finding 1
 follows, then Stage C.
+
+## Amendment 10 (2026-10-25, Opus recheck of blocking finding 1)
+
+Recheck of `b3626c4` with [v7 run 2](phase-4-blue-flag-b2-fixture-results-v7-run2.md)
+(10 PASS; #8 as dispositioned). Finding 1 is **resolved**: a Return never starts
+into a car that overlaps on the return side. One residual gap remains, which
+the implementer reported: beyond `s_r`, once the overlap has cleared, the
+return path's gate G can still fail. The car then holds with no bound. Rule:
+
+- Beyond `s_r`, with no overlap and the return path failing G, ramp the cap
+  toward `0.50·v_sep` at up to 6.0 m/s², because G's envelope terms are
+  speed-dependent. Re-evaluate every tick.
+- At `window_end − 5 m`, with no overlap and gate T passing, start the Return
+  even if G still fails, and count it as `LateReturnGeometry`. Rejoining the
+  racing line inside the corridor is the lower risk compared with holding the
+  offset past the feasible window. Gate T and the return-side overlap check
+  are **never** bypassed.
+- If T fails at that point, keep the offset and the cap, and report
+  `HoldBeyondWindow`.
+
+Stage C reports both `LateReturnGeometry` and `HoldBeyondWindow`. After this
+rule and its unit tests, the v7 fixtures run once more ("run 3"), then Stage C
+follows under [its preregistration](phase-4-blue-flag-stage-c.md).
