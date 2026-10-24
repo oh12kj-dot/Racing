@@ -14,7 +14,8 @@ B2未凍結/未実装、reserved-C2-ownershipは未証明。[限定判断](docs/
 - [x] R5B algebra観測の実装・実行・結果文書 → [結果](docs/phase-4-blue-flag-r5b-results.md)。profile 3,084/7,392・候補1,042,920/2,503,008がR5B_PASS、全156,438探索に通過あり、乖離0。幾何証明ではない。
 - [x] 合成scalar enclosure契約＋事前登録 → [契約](docs/phase-4-blue-flag-scalar-enclosure.md)。D3でbody gateを「footprint包含（tube bound）」と「production投影はreference/車輪接地点のみ」に再定義。
 - [x] scalar enclosure実装・Opus D1監査（APPROVED WITH NOTES、是正53ac54a）・観測 → [結果](docs/phase-4-blue-flag-scalar-results.md)。R5B_PASS 1,042,920中SCALAR_CERTIFIED 403,023 / PROVEN_FAIL 639,875 / UNCERTIFIED 22、86,638探索に証明あり、未改変replay一致。
-- [ ] footprint包含（frame-map tube bound）と投影整合性の契約・観測。
+- [x] footprint包含契約＋事前登録 → [契約](docs/phase-4-blue-flag-footprint-containment.md)。F3: production投影整合性はB2閉ループのper-tick runtime monitorへ割当。
+- [ ] footprint包含実装・合成検証 → Opus F2監査 → 403,023候補観測（NEXT SONNET TASK）。
 - [ ] 幾何/完全遅延traffic/到達可能不確実性/有限hold/authority数値を含むB2閉ループ契約固定。
 - [ ] B2 production退避・旗生成配線実装と検証。
 - [ ] Stage C事前登録・長時間受け入れ。その後TASK-4-9統合受け入れ。
@@ -26,7 +27,14 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-次はOpusによるfootprint包含（frame map Φ(σ,τ)のtube/local-inverse bound、1m clearance）とproduction投影整合性（reference/車輪接地点のみ）の契約設計（scalar契約D3）。対象はSCALAR_CERTIFIED 403,023候補。
+[footprint包含契約](docs/phase-4-blue-flag-footprint-containment.md)を全文どおり実装する（cfg(test, observation)、sim-driver、blue_flag_scalarのinterval/D1基盤を再利用）。Sonnet high。
+
+IMPORTANT IMPLEMENTATION CONTRACT:
+- 証明対象はframe-table frame map Φ(σ,τ)上の理想preimage（g(σ;P)=(Pf−P)·Tf=0）。production world_to_trackのsolverを包含しようとしない。
+- F2の手順1（∂g/∂σ>0）・2（窓端符号）・3（slice、E·Tf∌0、η全域の超集合）・4（inclusive、epsilon禁止）を全て満たした場合のみBODY_CERTIFIED。
+- frame_at（position lerp、tangent normalize、Gram–Schmidt lateral）とTf'はD1規則でinterval拡張。必要なframe tableはcfg(feature="observation")のread-only accessorのみ。
+- 窓±8m、station leaf 4096/候補、σ 12段は固定。BODY_FAIL_INDICATEDは診断名のみ。
+- 合成検証まで実装してcommitし停止（asset runはOpus F2監査後）。productionと既存観測は不変。
 
 ## M-B / F-4-7-15 再評価
 
