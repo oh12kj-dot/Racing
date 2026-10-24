@@ -11,8 +11,8 @@ B2退避は DESIGN CHANGE REQUIRED / NOT FROZEN / NOT IMPLEMENTED。
 2,897開始点×18構成×3位相×16候補 = 2,503,008候補。探索条件・閾値は不変。
 元の開始点集合を保持し、サンプルには実際の補間stationと±1m-heading/frame/section/seam境界を含める。
 
-1. [scalar観測](docs/phase-4-blue-flag-scalar-results.md)完了（SCALAR_CERTIFIED 403,023）。[footprint包含契約](docs/phase-4-blue-flag-footprint-containment.md)確定、test-only実装と合成検証は完了（blue_flag_scalar/body*.rs、`blue_flag_body_observation`は#[ignore]、asset未実行）。次はOpus F2監査（手順1〜3）→TODOのNEXT SONNET TASK（観測）。投影整合性はB2閉ループruntime monitorへ。過去の条件・数値を調整しない。
-2. R5B/scalar通過はoffset algebraと合成scalarの前提のみ。footprint包含が未成立で、reserved-C2-ownershipは未証明。production退避を先に実装しない。
+1. [footprint観測](docs/phase-4-blue-flag-body-results.md)完了: R5B→scalar→bodyの3段でCERTIFIED_GEOMETRY_CANDIDATE_D3 400,440（固定速度・traffic無し・登録開始点のみ、TB1仮定、投影整合性はruntime monitorへ）。次はB2閉ループ契約（Opus）。過去の条件・数値を調整しない。
+2. 幾何候補は安全機会ではない。traffic/不確実性/reservation/hold/authorityが未設計で、production退避を先に実装しない。
 3. 幾何の後に完全遅延traffic/coverage、到達可能不確実性、reservation/revalidation、有限hold/return、authority数値、B2閉ループ契約。Stage Cの長時間受け入れはさらに後。
 
 ## 証拠と限界

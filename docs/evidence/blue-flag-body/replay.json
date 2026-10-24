@@ -1,0 +1,38 @@
+{
+  "status": "PASS_UNCHANGED_REPLAY_SHA256",
+  "note": "preflight.json differs only in the recorded output directory field \"out\"; all result outputs match",
+  "first_seconds": 1814,
+  "replay_seconds": 1920,
+  "files": [
+    {
+      "name": "body.csv",
+      "sha256": "ee65faeecf21aaa0a3b741b84d2cca79444494bd5b36552601ed770269b5172d",
+      "replay_sha256": "ee65faeecf21aaa0a3b741b84d2cca79444494bd5b36552601ed770269b5172d",
+      "match": true
+    },
+    {
+      "name": "not-evaluated.csv",
+      "sha256": "64e72508ff802ffdf085aa8abcec516e113ce0103081a3dcdc6d3516b4855dce",
+      "replay_sha256": "64e72508ff802ffdf085aa8abcec516e113ce0103081a3dcdc6d3516b4855dce",
+      "match": true
+    },
+    {
+      "name": "output-hashes.json",
+      "sha256": "e56050fa1d4c16286aaab7aaacc8c27d4a024ab99dd153a427851a1d0294691c",
+      "replay_sha256": "e56050fa1d4c16286aaab7aaacc8c27d4a024ab99dd153a427851a1d0294691c",
+      "match": true
+    },
+    {
+      "name": "preflight.json",
+      "sha256": "6087c6ef8a09c25cd32ef8057ab1fe2f41e4a17ab0068f3e1aba1642eb0ece0c",
+      "replay_sha256": "fcfaa49e8c7836ab9b1f927bcd186be68323756110c34ae3b96f72034682d484",
+      "match": false
+    },
+    {
+      "name": "summary.json",
+      "sha256": "579812b59356f4e631598a17419a896343db4c7d3ab6173559239dc7e8387550",
+      "replay_sha256": "579812b59356f4e631598a17419a896343db4c7d3ab6173559239dc7e8387550",
+      "match": true
+    }
+  ]
+}

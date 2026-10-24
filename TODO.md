@@ -28,16 +28,7 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-Opus F2監査 2026-10-24: APPROVED WITH NOTES。是正: 手順1のρ境界をE,N正規直交を仮定しないhl|E|+hw|N|へ。knot連続性（exact lerp map、seam frameはbit一致）・dd affine下界・slice超集合・skip条件・窓端符号は承認。
-
-Opus F2監査（手順1〜3）の承認後に限り、[footprint包含契約](docs/phase-4-blue-flag-footprint-containment.md)の事前登録観測を実行する（`blue_flag_body_observation`、403,023 SCALAR_CERTIFIED候補）。実装は完了済み。Sonnet medium。
-
-IMPORTANT IMPLEMENTATION CONTRACT:
-- 実行前にpreflightで契約文書SHA256（4b328bb1…）・scalar.csv SHA256（docs/evidence/blue-flag-scalar/output-hashes.json）・HEAD・clean diffを記録。不一致は即中止。
-- `BODY_OUT`は絶対パス必須（相対は拒否）。既定は`<repo>/target/blue-flag-body`。未改変replayを1回実行し、全出力のSHA256を比較。
-- 6時間を超えたら停止して報告。母集団・窓±8m・station leaf 4096/候補・σ 12段・閾値・assetをチューニング/縮小しない。
-- BODY_FAIL_INDICATEDは診断名のみ（不通過の証明ではない）。CERTIFIED_GEOMETRY_CANDIDATE_D3は安全な機会ではない（F3: production投影整合性はB2閉ループruntime monitor）。
-- 結果文書・compact evidence（docs/evidence/blue-flag-body）を作成。productionと既存観測は不変。
+幾何前提は観測上成立（D3）。次はOpusによるB2閉ループ契約設計（完全遅延traffic/coverage、到達可能不確実性、reservation/revalidation、有限hold/return、authority数値、F3投影runtime monitor）。範囲を縮小する場合はユーザー方針を確認（2026-10-24に証明厳密度と完成速度の優先度を提示済み）。
 
 ## M-B / F-4-7-15 再評価
 
