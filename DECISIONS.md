@@ -627,3 +627,34 @@ VS2022 C++ ツールチェーンの有無は当初「実装着手前に人間の
 上記 (a)(b)（`sim-ffi` crate 本体 + ctypes スモークテスト）は commit 済み（`afdad8d`）。
 (c)(d)（§4 代替経路: `tools/ue_python/bake_sim_ffi.py` による実アクタ駆動 + 証拠キャプチャ）
 も実装・実測完了。
+
+## ADR-0008: Blue Flag B2 はハイブリッド受け入れ（幾何は証明、閉ループは試験）とする（Opus・2026-10-24）
+
+**決定（ユーザー方針 2026-10-24「完成を優先した中間案」に基づく）**:
+B2 退避の受け入れ根拠を二層に分ける。
+
+1. **経路 algebra は実行時に厳密**: forward settling は R5B 表現（Bernstein、P3=P4=P5=Y、
+   二進64比較のみの単調制御多角形証明）を production でも使い、証明失敗の候補は使わない。
+2. **経路幾何は実行時サンプル検査＋オフライン証明済み集合**: 登録開始点では
+   R5B→scalar→footprint の 3 段で `CERTIFIED_GEOMETRY_CANDIDATE_D3` 400,440 件
+   （`docs/phase-4-blue-flag-body-results.md`）。実行時の任意開始点は既存 5m サンプル＋
+   端点/極値での幾何 gate とし、区間証明を要求しない。
+3. **閉ループ（traffic・予測・hold/return・優先権）は試験で受け入れ**: 事前登録した
+   シナリオ fixture と Stage C（24 台・60 分）、および per-tick runtime monitor
+   （world_to_track 収束・接地点 within-limits・接触・containment）。
+
+**理由**: 閉ループ全体（任意の将来操舵/加速に対する到達可能集合）の区間証明は
+完成時期を大きく遅らせる一方、観戦シミュレータの目的には試験＋監視で足りる。
+最も危険な「経路そのものの逆戻り/はみ出し」は証明側に残す。
+
+**変更されない**: CLAUDE.md §5 CRITICAL 不変条件、決定性、no-signal 時の bitwise 同一、
+既存 Avoidance/Following/wake/envelope gate。過去の観測結果と失敗は保持する。
+
+**後で挽回する方法**: runtime monitor の違反ログと Stage C 証拠を残し、
+受け入れ根拠が「試験」である項目を契約に明記する。後日、オフライン区間証明器
+（`blue_flag_scalar` / `body`）を実走行で選ばれた経路に適用して監査できる。
+
+**置き換え**: `docs/phase-4-blue-flag-driver-contract.md` の「B2 凍結前に完全幾何証明・
+到達可能不確実性の証明を要する」要件と、最終 B2 の独立 Sol review 要件
+（実モデル確認不可）を、本 ADR と `docs/phase-4-blue-flag-b2-hybrid.md` の
+bounded independent Opus review に置き換える。

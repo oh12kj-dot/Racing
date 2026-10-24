@@ -17,7 +17,10 @@ B2未凍結/未実装、reserved-C2-ownershipは未証明。[限定判断](docs/
 - [x] footprint包含契約＋事前登録 → [契約](docs/phase-4-blue-flag-footprint-containment.md)。F3: production投影整合性はB2閉ループのper-tick runtime monitorへ割当。
 - [x] footprint包含の実装・合成検証（crates/sim-driver/src/blue_flag_scalar/body*.rs、cfg(test, observation)。FrameMap区間拡張、F2手順1〜4、観測ハーネス `blue_flag_body_observation` は#[ignore]）。
 - [ ] Opus F2監査（手順1〜3の健全性）→ 403,023候補観測（NEXT SONNET TASK）。
-- [ ] 幾何/完全遅延traffic/到達可能不確実性/有限hold/authority数値を含むB2閉ループ契約固定。
+- [x] B2閉ループ契約（ハイブリッド、ADR-0008）→ [契約](docs/phase-4-blue-flag-b2-hybrid.md)。
+- [ ] B2-1 planner/path層（owner-aware、R5B settling差し替え、no-signal bitwise）。
+- [ ] B2-2 完全遅延traffic snapshot・gate G/T・world_to_track_checked。
+- [ ] B2-3 状態機械・速度cap・配線・authority値・monitor → シナリオfixture11 → Opus review。
 - [ ] B2 production退避・旗生成配線実装と検証。
 - [ ] Stage C事前登録・長時間受け入れ。その後TASK-4-9統合受け入れ。
 
@@ -28,7 +31,15 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-幾何前提は観測上成立（D3）。次はOpusによるB2閉ループ契約設計（完全遅延traffic/coverage、到達可能不確実性、reservation/revalidation、有限hold/return、authority数値、F3投影runtime monitor）。範囲を縮小する場合はユーザー方針を確認（2026-10-24に証明厳密度と完成速度の優先度を提示済み）。
+[B2ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)のB2-1（planner/path層）を実装する。Sonnet high。
+
+IMPORTANT IMPLEMENTATION CONTRACT:
+- no-signal時はDriver出力・RNG・全既存testがHEADとbitwise一致。新規RNG禁止。CLAUDE.md §5不変。
+- lateral pathはowner-aware（BlueFlag/Avoidance/Scenario）。BlueFlag外の既存Planner分岐は不変。
+- Avoidance割り込み時はR5B forward settlingへ置換: 登録16対を登録順に試し、R5B厳密証明＋sampled G通過の最初を採用、無ければ既存OffsetPath継続（SettlingUnavailable）。
+- R5Bはblue_flag_r5bのロジックをproduction moduleへ（test-only版は残す・挙動同一を試験）。
+- handoverの(y,d,e)連続性をJ1/J2 bound内で試験。sim-vehicleは触らない。
+- 状態機械・traffic・速度capはB2-2/B2-3で実装（本タスク外）。
 
 ## M-B / F-4-7-15 再評価
 
