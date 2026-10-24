@@ -34,14 +34,17 @@ mod blue_flag_settling;
 mod controller;
 mod decision;
 mod driver;
+mod lateral;
 mod model;
 mod perception;
 mod planner;
+mod r5b;
 
 pub use blue_flag::{BlueFlagReason, BlueFlagSignal, BlueFlagStatus};
 pub use controller::Controller;
 pub use decision::{AvoidanceRequest, Decision, DriverIntent, DriverMode, HazardContext};
 pub use driver::{Driver, DriverObservation};
+pub use lateral::{LateralPath, PathOwner, SettlingPath};
 pub use model::{DriverModel, DriverModelError, DriverState};
 pub use perception::{
     NeighbourTruth, PerceivedCar, PerceivedGap, PerceivedSelf, PerceivedTraffic, Perception,

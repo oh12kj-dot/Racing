@@ -11,6 +11,7 @@
 
 use crate::controller::deliverable_brake_decel;
 use crate::decision::{DriverIntent, DriverMode};
+use crate::lateral::{plan_settling, GeometryCtx, LateralPath, PathOwner, SettlingOutcome};
 use crate::model::DriverModel;
 use crate::perception::{PerceivedGap, PerceivedSelf};
 use crate::SIM_DT;
@@ -198,8 +199,14 @@ impl OffsetPath {
 /// Planner の出力に添える追加情報（Controller の aim 点・曲率合成に使う）。`TASK-4-4` A-1。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PlanOffset {
-    /// このオフセット経路。
+    /// このオフセット経路。`lateral` が [`LateralPath::Offset`] のときは `lateral` の
+    /// 経路そのもの（従来の読み手と同一）。R5B settling のときは同じ始点・端点・長さの
+    /// 記述用 [`OffsetPath`]（値の評価には `lateral` を使うこと）。
     pub path: OffsetPath,
+    /// 実際に評価される横経路（TASK-4-8 B2-1・owner-aware）。
+    pub lateral: LateralPath,
+    /// `lateral` の所有者。
+    pub owner: PathOwner,
     /// aim 点の横位置（クランプ済み）[m]。
     pub aim_t: f64,
 }
@@ -264,14 +271,54 @@ pub(crate) fn offset_transition_length(
 pub struct Planner {
     t_target: f64,
     initialised: bool,
-    /// オフセット経路の状態（TASK-4-4）。`None` は逐語の基準線追従。
-    offset: Option<OffsetPath>,
+    /// 横経路の状態（TASK-4-4・TASK-4-8 B2-1）。`None` は逐語の基準線追従。
+    /// `Some(LateralPath::Offset(_))` は従来の `Option<OffsetPath>` と同一に扱う。
+    lateral: Option<LateralPath>,
+    /// `lateral` の所有者（タグのみ。値の評価には影響しない）。
+    owner: PathOwner,
+    /// 次に新規開始する [`OffsetPath`] へ付ける所有者（既定は Scenario）。
+    target_owner: PathOwner,
 }
 
 impl Planner {
     /// 構築する（平滑化状態は最初の update で初期化される）。
     pub fn new() -> Planner {
         Planner::default()
+    }
+
+    /// 以後に新規開始する [`OffsetPath`] へ付ける所有者を設定する。タグのみで、
+    /// 経路の値・Planner の分岐には影響しない。
+    pub fn set_target_owner(&mut self, owner: PathOwner) {
+        self.target_owner = owner;
+    }
+
+    /// 現在の横経路とその所有者（なければ `None`）。
+    pub fn lateral_path(&self) -> Option<(PathOwner, LateralPath)> {
+        self.lateral.map(|p| (self.owner, p))
+    }
+
+    /// 横経路への割り込み（TASK-4-8 B2-1）。`s` は現在の（認知）弧長、`speed` は
+    /// 幾何ゲート G の速度。現在の経路が未完で横速度が非ゼロなら、登録された 16 組
+    /// `(H, D)` を登録順に試し、R5B 厳密証明と標本化ゲート G を通った最初の組を
+    /// R5B settling として採用する（所有者は `owner`）。通る組が無ければ既存経路を
+    /// そのまま続け [`SettlingOutcome::SettlingUnavailable`] を返す。
+    #[allow(dead_code)] // B2-3 の状態機械が呼ぶ。それまでは試験のみ。
+    pub(crate) fn interrupt_with_settling(
+        &mut self,
+        ctx: &GeometryCtx<'_>,
+        s: f64,
+        speed: f64,
+        owner: PathOwner,
+    ) -> SettlingOutcome {
+        let Some(active) = self.lateral else {
+            return SettlingOutcome::NotNeeded;
+        };
+        let outcome = plan_settling(ctx, &active, s, speed);
+        if let SettlingOutcome::Settling(choice) = outcome {
+            self.lateral = Some(LateralPath::Settling(choice.path));
+            self.owner = owner;
+        }
+        outcome
     }
 
     /// 1 tick 分の [`Plan`] を作る。順序（横位置 → 目標速度 → 先読み距離）を変えないこと。
@@ -299,43 +346,53 @@ impl Planner {
         let t_ref = trajectory.t_at(s);
 
         // --- 0. オフセット状態遷移（TASK-4-4 A-3。横位置ブロックの前）---
+        // `Offset` 経路の分岐は従来と逐語で同じ。R5B settling は完了するまで目標変化を
+        // 無視し（遷移中と同じ）、完了したら等価な定数オフセットの完了済み経路として
+        // 既存の完了済み経路規則に従う。
         if !self.initialised {
             let e0 = perceived.t - t_ref;
-            self.offset = if e0.abs() > E_CAPTURE_MIN_M {
-                Some(start_offset_path(
+            self.lateral = if e0.abs() > E_CAPTURE_MIN_M {
+                Some(LateralPath::Offset(start_offset_path(
                     s,
                     e0,
                     target_offset,
                     perceived.speed.max(0.0),
                     model.reaction_time,
                     envelope,
-                ))
+                )))
             } else if target_offset != 0.0 {
-                Some(start_offset_path(
+                Some(LateralPath::Offset(start_offset_path(
                     s,
                     0.0,
                     target_offset,
                     perceived.speed.max(0.0),
                     model.reaction_time,
                     envelope,
-                ))
+                )))
             } else {
                 None
             };
+            self.owner = self.target_owner;
         } else {
-            match self.offset {
-                Some(p) if p.is_complete(track, s) => {
+            if let Some(LateralPath::Settling(sp)) = self.lateral {
+                if sp.is_complete(track, s) {
+                    self.lateral = Some(LateralPath::Offset(sp.hold_path()));
+                }
+            }
+            match self.lateral {
+                Some(LateralPath::Offset(p)) if p.is_complete(track, s) => {
                     if p.target == 0.0 && target_offset == 0.0 {
-                        self.offset = None;
+                        self.lateral = None;
                     } else if target_offset != p.target {
-                        self.offset = Some(start_offset_path(
+                        self.lateral = Some(LateralPath::Offset(start_offset_path(
                             s,
                             p.target,
                             target_offset,
                             perceived.speed.max(0.0),
                             model.reaction_time,
                             envelope,
-                        ));
+                        )));
+                        self.owner = self.target_owner;
                     }
                     // それ以外: 保持する（オフセット p.target を保持）。
                 }
@@ -344,14 +401,15 @@ impl Planner {
                 }
                 None => {
                     if target_offset != 0.0 {
-                        self.offset = Some(start_offset_path(
+                        self.lateral = Some(LateralPath::Offset(start_offset_path(
                             s,
                             0.0,
                             target_offset,
                             perceived.speed.max(0.0),
                             model.reaction_time,
                             envelope,
-                        ));
+                        )));
+                        self.owner = self.target_owner;
                     }
                 }
             }
@@ -360,7 +418,7 @@ impl Planner {
         // --- 1. 横位置 ---
         // Phase 2 は w_reference が支配的（他は 0 に漸近）。合成点は先に作っておく。
         let w_sum = (intent.w_reference + intent.w_defensive + intent.w_overtake).max(1e-9);
-        let t_blend = match &self.offset {
+        let t_blend = match &self.lateral {
             None => {
                 (intent.w_reference * t_ref
                     + intent.w_defensive * t_ref
@@ -428,7 +486,7 @@ impl Planner {
             let ds_i = track.signed_delta_s(s, s_i).abs().max(d);
             // TASK-4-4 A-4（是正 7）: `Some` のときだけオフセット経路の曲率・速度上限を
             // 使う。`None` は既存の式を逐語で使う（ビット不変）。
-            let (v_i, kappa_i) = match &self.offset {
+            let (v_i, kappa_i) = match &self.lateral {
                 Some(p) => {
                     let v_prof_i = speed_profile.v_at(s_i);
                     let kappa_path_i = p.kappa_path(track, trajectory, s_i);
@@ -468,7 +526,7 @@ impl Planner {
         // TASK-4-4 A-4（是正 5）: オフセット経路の曲率が基準線より大きいときだけ、
         // その地点で許される横加速度から `v_target` を絞る。`v_cap` 自体は変えない
         // （T-AI-04 は最終 `clamp` が保つ）。
-        if let Some(p) = &self.offset {
+        if let Some(p) = &self.lateral {
             let kappa_path = p.kappa_path(track, trajectory, s);
             let kappa_ref = trajectory.curvature_at(s);
             if kappa_path.abs() > kappa_ref.abs() {
@@ -572,14 +630,20 @@ impl Planner {
         let aim_s = track.wrap_s(s + lookahead_m);
 
         // TASK-4-4 A-4（是正 8）: aim 点の横位置はクランプを迂回しない。
-        let offset = self.offset.map(|p| {
+        let owner = self.owner;
+        let offset = self.lateral.map(|p| {
             let aim_t_raw = trajectory.t_at(aim_s) + p.dt(track, aim_s);
             let aim_t = if intent.mode == DriverMode::Defending {
                 corridor.clamp_white(aim_s, aim_t_raw)
             } else {
                 corridor.clamp_limits(aim_s, aim_t_raw)
             };
-            PlanOffset { path: p, aim_t }
+            PlanOffset {
+                path: p.as_offset_path(),
+                lateral: p,
+                owner,
+                aim_t,
+            }
         });
 
         Plan {

@@ -5,11 +5,12 @@
 //! （ステップ変化は `ARCHITECTURE.md` §12-8 の禁止アンチパターン）。
 
 use crate::controller::deliverable_brake_decel;
+use crate::lateral::LateralPath;
 use crate::model::{DriverModel, DriverState};
 use crate::perception::{
     PerceivedCar, PerceivedGap, PerceivedSelf, PerceivedTraffic, TRAFFIC_K_FWD,
 };
-use crate::planner::{offset_transition_length, OffsetPath};
+use crate::planner::offset_transition_length;
 use crate::SIM_DT;
 use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile, Trajectory};
 use sim_math::{approach_exponential, clamp, lerp, saturate, wrap_angle, Rng};
@@ -150,7 +151,7 @@ pub struct HazardContext<'a> {
     /// 性能限界。
     pub envelope: &'a PerformanceEnvelope,
     /// 確定済みのオフセット経路（Planner の直近の状態）。
-    pub committed_offset: Option<OffsetPath>,
+    pub committed_offset: Option<LateralPath>,
     /// シナリオ由来の目標オフセット（回避しない経路）。
     pub scenario_offset: f64,
     /// 自車半長 [m]。
@@ -449,7 +450,7 @@ fn evaluate_lateral_target(
 ) -> Option<f64> {
     let g = candidate_geom(c, perceived_s, v_self, braking_skill, ctx);
     let w_clear = ctx.ego_half_width + w_obj(c, &g) + W_CLEAR_MARGIN_M;
-    let cur = ctx.committed_offset.map_or(0.0, |p| p.target);
+    let cur = ctx.committed_offset.map_or(0.0, |p| p.target());
     let t_ref_obj = ctx.trajectory.t_at(g.s_obj);
 
     let try_side = |target_t: f64| -> Option<f64> {

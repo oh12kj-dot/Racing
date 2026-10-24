@@ -11,7 +11,7 @@ B2退避は DESIGN CHANGE REQUIRED / NOT FROZEN / NOT IMPLEMENTED。
 2,897開始点×18構成×3位相×16候補 = 2,503,008候補。探索条件・閾値は不変。
 元の開始点集合を保持し、サンプルには実際の補間stationと±1m-heading/frame/section/seam境界を含める。
 
-1. ユーザー方針（2026-10-24 完成優先の中間案）→ [ADR-0008](DECISIONS.md)と[B2ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md): algebraは実行時R5B厳密、幾何は実行時sampled＋オフライン証明（D3 400,440）、閉ループは試験＋runtime monitor。次はB2-1→B2-2→B2-3→fixture→Opus review→Stage C。
+1. ユーザー方針（2026-10-24 完成優先の中間案）→ [ADR-0008](DECISIONS.md)と[B2ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md): algebraは実行時R5B厳密、幾何は実行時sampled＋オフライン証明（D3 400,440）、閉ループは試験＋runtime monitor。B2-1完了（owner-aware `LateralPath`・production R5B・割り込みsettling・gate G・no-signal golden）。次はB2-2（完全遅延traffic/gate T/`world_to_track_checked`）→B2-3→fixture→Opus review→Stage C。
 2. 試験受け入れ項目はACCEPTED_BY_TEST (ADR-0008)と明記。no-signal bitwise・CRITICAL不変条件は維持。
 3. 幾何の後に完全遅延traffic/coverage、到達可能不確実性、reservation/revalidation、有限hold/return、authority数値、B2閉ループ契約。Stage Cの長時間受け入れはさらに後。
 

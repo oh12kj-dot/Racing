@@ -18,7 +18,7 @@ B2未凍結/未実装、reserved-C2-ownershipは未証明。[限定判断](docs/
 - [x] footprint包含の実装・合成検証（crates/sim-driver/src/blue_flag_scalar/body*.rs、cfg(test, observation)。FrameMap区間拡張、F2手順1〜4、観測ハーネス `blue_flag_body_observation` は#[ignore]）。
 - [ ] Opus F2監査（手順1〜3の健全性）→ 403,023候補観測（NEXT SONNET TASK）。
 - [x] B2閉ループ契約（ハイブリッド、ADR-0008）→ [契約](docs/phase-4-blue-flag-b2-hybrid.md)。
-- [ ] B2-1 planner/path層（owner-aware、R5B settling差し替え、no-signal bitwise）。
+- [x] B2-1 planner/path層（owner-aware `LateralPath`、production R5B `r5b.rs`、割り込みsettling、gate G、no-signal golden）。`lateral.rs`/`r5b.rs`/`tests/no_signal_golden.rs`。
 - [ ] B2-2 完全遅延traffic snapshot・gate G/T・world_to_track_checked。
 - [ ] B2-3 状態機械・速度cap・配線・authority値・monitor → シナリオfixture11 → Opus review。
 - [ ] B2 production退避・旗生成配線実装と検証。
@@ -31,15 +31,18 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-[B2ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)のB2-1（planner/path層）を実装する。Sonnet high。
+[B2ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)のB2-2（完全遅延traffic snapshot・gate T・`world_to_track_checked`）を実装する。Sonnet high。
+B2-1の成果を再利用する: `lateral.rs`（`LateralPath`/`PathOwner`/`SettlingPath`、`GeometryCtx`・`check_geometry`＝gate G、`plan_settling`）、`r5b.rs`。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
-- no-signal時はDriver出力・RNG・全既存testがHEADとbitwise一致。新規RNG禁止。CLAUDE.md §5不変。
-- lateral pathはowner-aware（BlueFlag/Avoidance/Scenario）。BlueFlag外の既存Planner分岐は不変。
-- Avoidance割り込み時はR5B forward settlingへ置換: 登録16対を登録順に試し、R5B厳密証明＋sampled G通過の最初を採用、無ければ既存OffsetPath継続（SettlingUnavailable）。
-- R5Bはblue_flag_r5bのロジックをproduction moduleへ（test-only版は残す・挙動同一を試験）。
-- handoverの(y,d,e)連続性をJ1/J2 bound内で試験。sim-vehicleは触らない。
-- 状態機械・traffic・速度capはB2-2/B2-3で実装（本タスク外）。
+- 別個の完全snapshot: 自車をIDで除く全他車、既存perception delayだけ遅延、exact sample tick付き、race car countで上限。欠落・重複・無効・overflowはincompleteとし、理由別にdefer。
+- 既存のavoidance perception（`TrafficPerception`/`Perception`/gap）には一切触れない。no-signal時のDriver出力はHEADとbitwise一致（`tests/no_signal_golden.rs`＋既存suite）。新規RNG禁止。
+- 値は契約どおり固定: 予測はconstant s-speed・constant t-rate、horizon τ=(残りmaneuver長)/v+reaction_time、不確実性は縦±½·9.81·τ²・横±½·2.0·τ²、conflictは「投影半長和+10m（縦）・投影半幅和+1m（横）」以内でego planned pathと同時刻に重なること。passer例外はpasserが自身のpass corridor内かつego pathがcorridor外にあるときのみ。Tは毎tick再検証。結果で定数を調整しない。
+- gate GはB2-1の`check_geometry`をそのまま再利用（outward/hold/returnの検査）。幾何ゲートの定義を変えない。
+- `Track::world_to_track_checked`は新規関数で(coord, converged, iterations)を返す（収束は`|g|≤1e-9`）。既存`world_to_track`は逐語でビット不変（同一性試験を追加）。
+- 状態機械・速度cap・配線・authority値・monitorはB2-3（本タスク外）。`crates/sim-vehicle/**`は触らない。
+
+検証: `cargo test --release`（workspace全体）、`-p sim-driver --features observation`、fmt、`clippy --workspace --all-targets -D warnings`（sim-driver observation含む）、`git diff --check`。
 
 ## M-B / F-4-7-15 再評価
 

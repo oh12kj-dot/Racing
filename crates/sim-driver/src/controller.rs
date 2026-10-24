@@ -306,7 +306,7 @@ impl Controller {
         // `Δt''`）を使う。`None` は既存の基準線曲率を逐語で使う。
         let kappa_path = match &plan.offset {
             None => trajectory.curvature_at(perceived.s),
-            Some(po) => po.path.kappa_path(track, trajectory, perceived.s),
+            Some(po) => po.lateral.kappa_path(track, trajectory, perceived.s),
         };
         let a_lat_demand = perceived.speed * perceived.speed * kappa_path;
         let delta_ff = clamp(
@@ -334,8 +334,8 @@ impl Controller {
             }
             Some(po) => {
                 let h = trajectory.heading_offset_at(stabilise.s);
-                let dpsi = (h.tan() + po.path.dt1(track, stabilise.s)).atan() - h;
-                let kappa_path_stab = po.path.kappa_path(track, trajectory, stabilise.s);
+                let dpsi = (h.tan() + po.lateral.dt1(track, stabilise.s)).atan() - h;
+                let kappa_path_stab = po.lateral.kappa_path(track, trajectory, stabilise.s);
                 (
                     stabilise.heading_error - dpsi,
                     stabilise.speed * kappa_path_stab,

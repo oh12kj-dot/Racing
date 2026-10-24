@@ -7,6 +7,7 @@
 use crate::blue_flag::{BlueFlagSignal, BlueFlagStatus, BlueFlagTransport};
 use crate::controller::Controller;
 use crate::decision::{Decision, DriverIntent, HazardContext};
+use crate::lateral::PathOwner;
 use crate::model::{DriverModel, DriverModelError, DriverState};
 use crate::perception::{
     NeighbourTruth, PerceivedGap, PerceivedSelf, PerceivedTraffic, Perception, TrafficPerception,
@@ -180,7 +181,7 @@ impl Driver {
             corridor: obs.corridor,
             speed_profile: obs.speed_profile,
             envelope: &self.envelope,
-            committed_offset: self.last_plan.offset.map(|o| o.path),
+            committed_offset: self.last_plan.offset.map(|o| o.lateral),
             scenario_offset: obs.target_offset_m,
             ego_half_length: obs.ego_half_length,
             ego_half_width: obs.ego_half_width,
@@ -201,6 +202,14 @@ impl Driver {
             Some(lt) => lt,
             None => obs.target_offset_m,
         };
+        // 新規開始する横経路の所有者タグ（値・分岐には影響しない。TASK-4-8 B2-1）。
+        self.planner.set_target_owner(
+            if intent.avoidance.and_then(|a| a.lateral_target).is_some() {
+                PathOwner::Avoidance
+            } else {
+                PathOwner::Scenario
+            },
+        );
         let plan = self.planner.update(
             &intent,
             &perceived,
