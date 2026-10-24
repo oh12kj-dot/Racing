@@ -31,6 +31,8 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
+Opus判断（B2-2報告）: gate Tの不確実性は各予測時刻t（sample tick起点）で±½·9.81·t²/±½·2.0·t²とする（契約Amendment 2026-10-24）。B2-3の最初にtraffic_gateを修正し境界testを更新。passer免除のper-sample解釈・開始時刻・InvalidInput扱いは承認。
+
 [B2ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)のB2-3（状態機械・速度cap・配線・authority値・monitor）と、その後の11シナリオfixtureを実装する。Sonnet high。
 Opus判断（B2-1報告 2026-10-24）(2): d==0かつe==0の未完了pathへのAvoidance割り込みは、現在yの定数offset path（owner Avoidance）へ置換する（本タスクで実装）。
 B2-1/B2-2の成果を再利用する: `lateral.rs`（`LateralPath`/`PathOwner`/`SettlingPath`、`GeometryCtx::with_track_knots`・`check_geometry`＝gate G、`plan_settling`、`Planner::interrupt_with_settling`/`lateral_path`）、`traffic_gate.rs`（`check_traffic`＝gate T、`TrafficQuery`/`PassCorridor`/`TrafficReason`）、`snapshot.rs`＋`Driver::traffic_snapshot()`（完全遅延snapshot）、`Track::world_to_track_checked`。`DriverObservation`は`ego_id`/`race_car_count`を持つ。

@@ -101,6 +101,14 @@ interrupts; it never switches side.
   horizon `τ = (remaining maneuver length)/v + reaction_time`.
 - **Uncertainty:** ±½·9.81·τ² longitudinally, and ±½·2.0·τ² laterally (a
   2 m/s² lateral-acceleration allowance).
+  **Amendment (2026-10-24, Opus, before any closed-loop run):** the
+  uncertainty is evaluated at each prediction time t, measured from the
+  snapshot sample tick: ±½·9.81·t² and ±½·2.0·t². The bound is not the
+  full-horizon τ at every sample. τ only sets the horizon end. This reading is
+  the reachable set the formula intended. The full-horizon reading would give
+  a lateral box of about ±10–16 m at every time, which spans the whole road
+  and makes yielding impossible by construction. The correction comes from
+  analysing the formula, not from observed outcomes.
 - **Conflict:** a car conflicts when its uncertain box comes within the sum of
   projected half lengths + 10 m longitudinally, and the sum of projected half
   widths + 1 m laterally, of ego's planned path at the same time.
