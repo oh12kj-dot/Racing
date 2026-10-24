@@ -192,8 +192,8 @@ fn state_name(st: &YieldStatus) -> String {
         "{:?}{}{}",
         st.state,
         st.note.map(|n| format!("+{n:?}")).unwrap_or_default(),
-        if st.cap_factor < 1.0 {
-            format!(" cap={:.3}", st.cap_factor)
+        if let Some(cap) = st.cap_speed {
+            format!(" cap={cap:.3}")
         } else {
             String::new()
         }
@@ -343,7 +343,7 @@ fn run(fx: &FixtureV2) -> Run {
         if concluded_tick.is_none()
             && status.counters.episodes_completed >= 1
             && status.state == YieldState::Idle
-            && status.cap_factor >= 1.0
+            && status.cap_speed.is_none()
         {
             concluded_tick = Some(tick);
             writeln!(log, "tick {tick}: episode concluded (Idle, cap released)").unwrap();

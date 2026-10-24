@@ -282,9 +282,9 @@ pub struct Planner {
     owner: PathOwner,
     /// 次に新規開始する [`OffsetPath`] へ付ける所有者（既定は Scenario）。
     target_owner: PathOwner,
-    /// BlueFlag speed cap (`v_target <= factor * v_profile(s)`). `None` is no cap
+    /// BlueFlag absolute speed cap [m/s] (`v_target <= speed_cap`). `None` is no cap
     /// (the default, bitwise unchanged). Only the B2-3 state machine sets it.
-    speed_cap_factor: Option<f64>,
+    speed_cap: Option<f64>,
 }
 
 impl Planner {
@@ -299,12 +299,12 @@ impl Planner {
         self.target_owner = owner;
     }
 
-    /// Sets the BlueFlag speed cap factor. `None` (default) or a factor of `1.0` or
-    /// more is no cap; `Some(f)` limits `v_target` to `f * speed_profile.v_at(s)`
-    /// (a `min` with the existing limits). The ramp of the factor belongs to the
-    /// caller (the state machine).
-    pub(crate) fn set_speed_cap_factor(&mut self, factor: Option<f64>) {
-        self.speed_cap_factor = factor;
+    /// Sets the BlueFlag absolute speed cap [m/s] (B2 Amendment 4). `None` (default) is
+    /// no cap; `Some(v)` limits `v_target` to `v` (a `min` with the existing limits;
+    /// the final clamp to the speed profile still applies). The ramp of the cap belongs
+    /// to the caller (the state machine).
+    pub(crate) fn set_speed_cap(&mut self, cap: Option<f64>) {
+        self.speed_cap = cap;
     }
 
     /// 現在の横経路とその所有者（なければ `None`）。
@@ -628,9 +628,10 @@ impl Planner {
             }
         }
 
-        // BlueFlag speed cap (B2-3). `None` does nothing (no-signal stays bitwise).
-        if let Some(f) = self.speed_cap_factor {
-            v_target = v_target.min(f * v_cap);
+        // BlueFlag speed cap (B2 Amendment 4): an absolute speed. `None` does nothing
+        // (no-signal stays bitwise).
+        if let Some(cap) = self.speed_cap {
+            v_target = v_target.min(cap);
         }
 
         v_target = clamp(v_target, 0.0, v_cap); // ★構造的保証・省略禁止（T-AI-04）。

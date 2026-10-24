@@ -255,8 +255,8 @@ fn state_name(st: &YieldStatus) -> String {
         "{:?}{}{}",
         st.state,
         st.note.map(|n| format!("+{n:?}")).unwrap_or_default(),
-        if st.cap_factor < 1.0 {
-            format!(" cap={:.3}", st.cap_factor)
+        if let Some(cap) = st.cap_speed {
+            format!(" cap={cap:.3}")
         } else {
             String::new()
         }
@@ -408,7 +408,7 @@ fn run(fx: &FixtureV3) -> Run {
         if concluded_tick.is_none()
             && status.counters.episodes_completed >= 1
             && status.state == YieldState::Idle
-            && status.cap_factor >= 1.0
+            && status.cap_speed.is_none()
         {
             concluded_tick = Some(tick);
             writeln!(log, "tick {tick}: episode concluded (Idle, cap released)").unwrap();
@@ -814,6 +814,7 @@ fn fixture_05() {
 }
 
 #[test]
+#[ignore = "PASSED on its only v3 run at cdae4d0 (Geometry counted 417 ticks, docs/phase-4-blue-flag-b2-fixture-results-v3.md); superseded by the Amendment 4 speed cap (contract Amendment 4): the cap lets the passer pass, the first episode returns early and the Geometry deferral is no longer reached (Geometry 0 ticks on re-run at the Amendment 4 implementation). The v3 verdict is retained in the results document; the v4 run is separate; run with --ignored"]
 fn fixture_06() {
     check(6);
 }

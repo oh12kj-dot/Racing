@@ -59,6 +59,27 @@
 //! - Telemetry only: the passer exemption of the Hold gate T is observed every Hold tick
 //!   and its toggles are counted ([`YieldCounters::hold_exempt_toggles`]). There is no
 //!   hysteresis.
+//!
+//! Amendment 4 (2026-10-24, `docs/phase-4-blue-flag-b2-hybrid.md`), which replaces the
+//! speed-cap reference `0.90 * v_profile(s)` of the original rules:
+//! - The cap is an **absolute speed**. `v_sep` is the ego's perceived speed on the first
+//!   tick on which separation is achieved (the ego is outside the pass corridor), latched
+//!   for the episode. From then on the Planner's `v_target` is limited to
+//!   `min(existing limits, cap)` with `cap` ramping from `v_sep` down to
+//!   `0.90 * v_sep` (`0.80 * v_sep` from `s_dead` or while the hold geometry is limited),
+//!   by at most [`CAP_RAMP_MPS2`] of cap decrease per second. After the Return begins the
+//!   cap is released by the equal ramp (increase) and dropped once it no longer binds
+//!   (it reaches the speed profile). The old cap did not bind on straights, where the
+//!   profile is the top-speed limit.
+//! - `d_pass` and `d_clear` use `v_sep`. `v_sep` does not exist at initiation, so the
+//!   initiation gate evaluates the window rule with the perceived speed at initiation
+//!   (the only estimate of `v_sep` there is); at the tick `v_sep` is latched `d_pass` and
+//!   `d_clear` are recomputed with `v_sep` and `s_dead = s_r - d_clear` is updated. `s_r`
+//!   and the initiation decision are not revisited.
+//! - Avoidance owns the lateral motion while it is active, also in a Hold beyond `s_r`
+//!   (the documented priority exception); the Hold's Return rules (the ordinary Return,
+//!   the deadline, the forced Return at `s_r`) apply again from the first tick after
+//!   Avoidance is released.
 
 use crate::blue_flag::{BlueFlagReason, BlueFlagStatus};
 use crate::decision::{FOLLOW_EXIT_FACTOR, MIN_GAP_M, TARGET_GAP_TIME_CAUTIOUS_S};
@@ -75,9 +96,9 @@ use crate::SIM_DT;
 use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile, Trajectory};
 use sim_track::Track;
 
-/// Speed-cap factor after separation is achieved: `0.90 * v_profile(s)`.
+/// Speed-cap factor after separation is achieved: the cap is `0.90 * v_sep`.
 pub(crate) const CAP_YIELD: f64 = 0.90;
-/// Speed-cap factor while the hold geometry is limited: `0.80 * v_profile(s)`.
+/// Speed-cap factor while the hold geometry is limited: the cap is `0.80 * v_sep`.
 pub(crate) const CAP_HOLD_LIMITED: f64 = 0.80;
 /// Largest rate of decrease (and release) of the cap [m/s^2].
 pub(crate) const CAP_RAMP_MPS2: f64 = 2.0;
@@ -337,8 +358,12 @@ pub struct YieldStatus {
     pub passer: Option<u32>,
     /// Latched episode.
     pub episode: Option<u64>,
-    /// Current speed-cap factor (`1.0` is no cap).
-    pub cap_factor: f64,
+    /// Current absolute speed cap [m/s] (`None` is no cap). Ramping up toward its release
+    /// after the Return began counts as a cap until it no longer binds.
+    pub cap_speed: Option<f64>,
+    /// `v_sep` of the latched episode: the perceived speed on the tick separation was
+    /// first achieved [m/s] (`None` before that and after the episode).
+    pub v_sep: Option<f64>,
     /// `s_r` of the latched episode (wrapped station) [m].
     pub return_station: Option<f64>,
     /// `s_dead` of the latched episode (wrapped station) [m].
@@ -355,7 +380,8 @@ impl Default for YieldStatus {
             side: None,
             passer: None,
             episode: None,
-            cap_factor: 1.0,
+            cap_speed: None,
+            v_sep: None,
             return_station: None,
             deadline_station: None,
             counters: YieldCounters::default(),
@@ -388,7 +414,7 @@ pub(crate) struct YieldInput<'a> {
 pub(crate) struct YieldOutput {
     /// Target offset for the Planner (owner BlueFlag) unless Avoidance overrides it.
     pub target: Option<f64>,
-    /// Planner speed-cap factor (`None` is no cap).
+    /// Planner absolute speed cap [m/s] (`None` is no cap).
     pub cap: Option<f64>,
 }
 
@@ -412,7 +438,10 @@ pub(crate) struct YieldMachine {
     state: YieldState,
     note: Option<YieldReason>,
     latch: Option<Latch>,
-    cap_factor: f64,
+    /// Current absolute speed cap [m/s]; `None` is no cap.
+    cap_speed: Option<f64>,
+    /// Perceived speed on the tick separation was first achieved (Amendment 4).
+    v_sep: Option<f64>,
     /// Perceived achieved separation was reached: the cap is active.
     cap_started: bool,
     /// The hold geometry is limited: the cap target is lowered.
@@ -690,7 +719,8 @@ impl YieldMachine {
             state: YieldState::Idle,
             note: None,
             latch: None,
-            cap_factor: 1.0,
+            cap_speed: None,
+            v_sep: None,
             cap_started: false,
             hold_limited: false,
             ended_since: None,
@@ -709,7 +739,8 @@ impl YieldMachine {
             side: self.latch.map(|l| l.side),
             passer: self.latch.map(|l| l.passer),
             episode: self.latch.map(|l| l.episode),
-            cap_factor: self.cap_factor,
+            cap_speed: self.cap_speed,
+            v_sep: self.v_sep,
             return_station: self.latch.map(|l| l.stations.s_r),
             deadline_station: self.latch.map(|l| l.stations.s_dead),
             counters: self.counters,
@@ -755,7 +786,7 @@ impl YieldMachine {
         let quiet = i.signal.current.is_none() && i.signal.reason == BlueFlagReason::None;
         if quiet
             && matches!(self.state, YieldState::Idle)
-            && self.cap_factor >= 1.0
+            && self.cap_speed.is_none()
             && self.waiting_episode.is_none()
         {
             return YieldOutput::NONE;
@@ -811,42 +842,59 @@ impl YieldMachine {
             YieldState::Interrupted | YieldState::Settling => self.settling(&t, planner),
         };
 
-        // Speed cap: ramp toward the target of the (possibly new) state.
-        let cap_target = match self.state {
-            YieldState::Outward
-            | YieldState::Hold
-            | YieldState::Interrupted
-            | YieldState::Settling
-                if self.cap_started =>
-            {
-                if self.hold_limited {
-                    CAP_HOLD_LIMITED
-                } else {
-                    CAP_YIELD
-                }
-            }
-            _ => 1.0,
+        // Speed cap (Amendment 4): an absolute speed, `factor * v_sep` once separation was
+        // achieved, ramped toward the target of the (possibly new) state; no target
+        // (the Return began, or no separation yet) releases it by the equal ramp.
+        let cap_target = match (self.state, self.v_sep) {
+            (
+                YieldState::Outward
+                | YieldState::Hold
+                | YieldState::Interrupted
+                | YieldState::Settling,
+                Some(v_sep),
+            ) if self.cap_started => Some(if self.hold_limited {
+                CAP_HOLD_LIMITED * v_sep
+            } else {
+                CAP_YIELD * v_sep
+            }),
+            _ => None,
         };
         let v_prof = i.speed_profile.v_at(t.s);
-        self.ramp_cap(cap_target, v_prof);
-        if matches!(self.state, YieldState::Idle) && self.cap_factor >= 1.0 {
+        self.ramp_cap(cap_target, v_prof, t.v);
+        if matches!(self.state, YieldState::Idle) && self.cap_speed.is_none() {
             self.cap_started = false;
             self.hold_limited = false;
+            self.v_sep = None;
         }
         YieldOutput {
             target,
-            cap: (self.cap_factor < 1.0).then_some(self.cap_factor),
+            cap: self.cap_speed,
         }
     }
 
-    fn ramp_cap(&mut self, target: f64, v_profile: f64) {
-        let max_step = CAP_RAMP_MPS2 * SIM_DT / v_profile.max(1.0);
-        let diff = target - self.cap_factor;
-        self.cap_factor = if diff.abs() <= max_step {
-            target
-        } else {
-            (self.cap_factor + diff.signum() * max_step).clamp(0.0, 1.0)
-        };
+    /// Moves the absolute cap toward `target` by at most [`CAP_RAMP_MPS2`] per second.
+    /// A cap that starts is anchored at `v_sep` (the speed at the tick it is latched, or
+    /// `v_now` when there is none), so its first value does not limit the ego. With no
+    /// target the cap rises by the same ramp and is dropped once it reaches
+    /// `v_profile`, where it can no longer bind (`v_target <= v_profile`).
+    fn ramp_cap(&mut self, target: Option<f64>, v_profile: f64, v_now: f64) {
+        let max_step = CAP_RAMP_MPS2 * SIM_DT;
+        match (target, self.cap_speed) {
+            (Some(tg), cap) => {
+                let cur = cap.unwrap_or_else(|| self.v_sep.unwrap_or(v_now));
+                let diff = tg - cur;
+                self.cap_speed = Some(if diff.abs() <= max_step {
+                    tg
+                } else {
+                    cur + diff.signum() * max_step
+                });
+            }
+            (None, Some(cur)) => {
+                let next = cur + max_step;
+                self.cap_speed = (next < v_profile).then_some(next);
+            }
+            (None, None) => {}
+        }
     }
 
     // ------------------------------------------------------------------
@@ -955,6 +1003,7 @@ impl YieldMachine {
         self.waiting_episode = None;
         self.ended_since = None;
         self.cap_started = false;
+        self.v_sep = None;
         self.hold_limited = false;
         self.forced_return = false;
         self.last_exempt = None;
@@ -1000,7 +1049,29 @@ impl YieldMachine {
         let ego_t = t.i.perceived.t;
         if ego_t <= c.lo || ego_t >= c.hi {
             self.cap_started = true;
+            self.latch_v_sep(t, passer);
         }
+    }
+
+    /// Latches `v_sep`, the ego's perceived speed on the tick separation is first
+    /// achieved, and recomputes `d_pass`, `d_clear` and `s_dead` with it (Amendment 4,
+    /// item 1). `s_r` and the decision to start the maneuver are not revisited.
+    fn latch_v_sep(&mut self, t: &Tick<'_>, passer: &NeighbourTruth) {
+        self.v_sep = Some(t.v);
+        let Some(latch) = self.latch.as_mut() else {
+            return;
+        };
+        let (ego_pl, _) = t.ego_extents();
+        let (car_pl, _) =
+            projected_half_extents(passer.half_length, passer.half_width, passer.yaw_rel);
+        let half_lengths = ego_pl + car_pl;
+        let behind = -t.i.track.signed_delta_s(t.s, passer.s);
+        let closing = passer.s_dot - t.v;
+        let st = &mut latch.stations;
+        st.d_pass = pass_distance(t.v, behind, half_lengths, closing);
+        st.d_clear = clear_distance(t.v, half_lengths);
+        st.to_deadline = st.to_return - st.d_clear;
+        st.s_dead = t.i.track.wrap_s(st.s0 + st.to_deadline);
     }
 
     /// Replaces the active path (rule 7). Returns whether a path was installed.
@@ -1465,7 +1536,7 @@ mod tests {
                 None => (self.scenario_offset, PathOwner::Scenario),
             };
             self.planner.set_target_owner(owner);
-            self.planner.set_speed_cap_factor(out.cap);
+            self.planner.set_speed_cap(out.cap);
             let intent = DriverIntent {
                 mode: DriverMode::FreeAir,
                 target_gap: 0.5,
@@ -1562,10 +1633,10 @@ mod tests {
         let fx = Fx::new();
         let mut sim = passer_sim(&fx);
         let mut seen: Vec<YieldState> = Vec::new();
-        let mut prev_cap = 1.0_f64;
+        let mut prev_cap: Option<f64> = None;
         let mut cap_started_tick = None;
         let mut sides = Vec::new();
-        let mut min_cap = 1.0_f64;
+        let mut min_cap = f64::INFINITY;
         let mut prev_state = sim.state();
         for k in 0..1800 {
             sim.step();
@@ -1575,19 +1646,22 @@ mod tests {
                 prev_state = st.state;
             }
             sides.push(st.side);
-            // The cap never decreases or increases faster than 2.0 m/s^2.
-            let v_prof = fx.speed_profile.v_at(fx.track.wrap_s(sim.last_perceived.s));
-            let rate = (st.cap_factor - prev_cap).abs() * v_prof / SIM_DT;
-            assert!(rate <= CAP_RAMP_MPS2 + 1e-6, "tick {k}: cap rate {rate}");
-            if st.cap_factor < 1.0 && cap_started_tick.is_none() {
-                cap_started_tick = Some(k);
+            // The cap never decreases or increases faster than 2.0 m/s^2 (a new cap
+            // starts at v_sep minus one step).
+            if let Some(cap) = st.cap_speed {
+                let before = prev_cap.unwrap_or(st.v_sep.expect("a cap needs v_sep"));
+                let rate = (cap - before).abs() / SIM_DT;
+                assert!(rate <= CAP_RAMP_MPS2 + 1e-6, "tick {k}: cap rate {rate}");
+                if cap_started_tick.is_none() {
+                    cap_started_tick = Some(k);
+                }
+                min_cap = min_cap.min(cap);
             }
-            prev_cap = st.cap_factor;
-            min_cap = min_cap.min(st.cap_factor);
+            prev_cap = st.cap_speed;
             assert!(!sim.overlap(), "contact at tick {k} in {:?}", st.state);
             if st.state == YieldState::Idle
                 && st.counters.episodes_completed == 1
-                && st.cap_factor == 1.0
+                && st.cap_speed.is_none()
             {
                 break;
             }
@@ -1616,10 +1690,13 @@ mod tests {
             latched.iter().all(|s| **s == YieldSide::Left),
             "{latched:?}"
         );
-        // The cap started after separation, stayed at or above 0.90 and was released.
+        // The cap started after separation at v_sep (the ego holds 45 m/s here), stayed at
+        // or above 0.90 v_sep and was released.
         assert!(cap_started_tick.is_some(), "cap never started");
-        assert!(min_cap >= CAP_YIELD - 1e-12, "min cap {min_cap}");
-        assert_eq!(st.cap_factor, 1.0);
+        assert!(min_cap >= CAP_YIELD * 45.0 - 1e-9, "min cap {min_cap}");
+        assert!(min_cap < 45.0, "min cap {min_cap}");
+        assert_eq!(st.cap_speed, None);
+        assert_eq!(st.v_sep, None);
         assert!(
             sim.planner.lateral_path().is_none()
                 || sim.planner.lateral_path().unwrap().1.target() == 0.0
@@ -2394,7 +2471,7 @@ mod tests {
         let c = sim.status().counters;
         assert_eq!((c.deadline_returns, c.forced_returns), (1, 0), "{c:?}");
         // Until s_dead the Hold was not limited (the flag is kept, the return blocked).
-        assert!(sim.status().cap_factor >= CAP_YIELD - 1e-12);
+        assert!(sim.status().cap_speed.unwrap() >= CAP_YIELD * 45.0 - 1e-9);
         assert!(c.count(YieldReason::ReturnBlocked) > 0);
         assert_eq!(c.count(YieldReason::HoldGeometryLimited), 0, "{c:?}");
     }
@@ -2458,7 +2535,7 @@ mod tests {
         assert_eq!((c.deadline_returns, c.forced_returns), (0, 1), "{c:?}");
         assert!(c.count(YieldReason::HoldGeometryLimited) > 0);
         // The cap was lowered to 0.80 with the same ramp before the Return released it.
-        assert!(sim.status().cap_factor <= CAP_YIELD);
+        assert!(sim.status().cap_speed.unwrap() <= CAP_YIELD * 45.0 + 1e-9);
         // A forced Return is not handed back to a settling hold by gate T.
         for _ in 0..200 {
             sim.step();
@@ -2483,7 +2560,7 @@ mod tests {
         let fx = Fx::new();
         let mut sim = slow_passer_hold(&fx);
         let st = stations_of(&sim);
-        assert!(sim.run_until(600, |s| s.status().cap_factor == CAP_YIELD));
+        assert!(sim.run_until(600, |s| s.status().cap_speed == Some(CAP_YIELD * 45.0)));
         // Place the held car 60 m before s_dead and the passer alongside, 8 m behind and
         // as fast as the ego: it overlaps longitudinally for the rest of the episode.
         let ego_s = st.s0 + st.to_deadline - 60.0;
@@ -2519,27 +2596,145 @@ mod tests {
     }
 
     #[test]
-    fn the_cap_ramp_to_the_limited_factor_never_exceeds_the_ramp_limit() {
-        // The same ramp as for the first cap: at most 2.0 m/s^2 of the profile speed.
+    fn the_cap_ramp_to_the_limited_cap_never_exceeds_the_ramp_limit() {
+        // The same ramp as for the first cap: at most 2.0 m/s^2 of cap decrease.
         let mut machine = YieldMachine::new();
-        machine.cap_factor = CAP_YIELD;
-        let v_profile = 60.0;
+        let v_sep = 60.0;
+        machine.v_sep = Some(v_sep);
+        machine.cap_speed = Some(CAP_YIELD * v_sep);
+        let (yield_cap, limited_cap) = (CAP_YIELD * v_sep, CAP_HOLD_LIMITED * v_sep);
+        let v_profile = 80.0;
         let mut ticks = 0;
-        while machine.cap_factor != CAP_HOLD_LIMITED {
-            let before = machine.cap_factor;
-            machine.ramp_cap(CAP_HOLD_LIMITED, v_profile);
-            assert!(machine.cap_factor < before, "the cap must decrease");
-            assert!((before - machine.cap_factor) * v_profile / SIM_DT <= CAP_RAMP_MPS2 + 1e-9);
+        while machine.cap_speed != Some(limited_cap) {
+            let before = machine.cap_speed.unwrap();
+            machine.ramp_cap(Some(limited_cap), v_profile, v_sep);
+            let after = machine.cap_speed.unwrap();
+            assert!(after < before, "the cap must decrease");
+            assert!((before - after) / SIM_DT <= CAP_RAMP_MPS2 + 1e-9);
             ticks += 1;
             assert!(ticks < 1000);
         }
-        // 0.10 * 60 m/s at 2.0 m/s^2 is 3 s: 180 ticks (181 with the rounding of the step).
+        // (0.90 - 0.80) * 60 m/s = 6 m/s at 2.0 m/s^2 is 3 s: 180 ticks (181 with the
+        // rounding of the step).
         assert!((180..=181).contains(&ticks), "{ticks}");
         // ... and back up with the same ramp.
-        machine.ramp_cap(CAP_YIELD, v_profile);
+        machine.ramp_cap(Some(yield_cap), v_profile, v_sep);
+        assert!((machine.cap_speed.unwrap() - limited_cap) / SIM_DT <= CAP_RAMP_MPS2 + 1e-9);
+    }
+
+    #[test]
+    fn a_new_cap_starts_at_v_sep_and_ramps_down_from_the_current_speed() {
+        let mut machine = YieldMachine::new();
+        machine.v_sep = Some(50.0);
+        // No cap yet: the first value is v_sep minus one ramp step, never below that.
+        machine.ramp_cap(Some(CAP_YIELD * 50.0), 70.0, 50.0);
+        let first = machine.cap_speed.unwrap();
         assert!(
-            (machine.cap_factor - CAP_HOLD_LIMITED) * v_profile / SIM_DT <= CAP_RAMP_MPS2 + 1e-9
+            (50.0 - first - CAP_RAMP_MPS2 * SIM_DT).abs() < 1e-12,
+            "{first}"
         );
+        // It reaches the target and stays there.
+        for _ in 0..400 {
+            machine.ramp_cap(Some(CAP_YIELD * 50.0), 70.0, 50.0);
+        }
+        assert_eq!(machine.cap_speed, Some(CAP_YIELD * 50.0));
+    }
+
+    #[test]
+    fn the_release_ramps_up_equally_and_drops_the_cap_when_it_no_longer_binds() {
+        let mut machine = YieldMachine::new();
+        machine.v_sep = Some(50.0);
+        machine.cap_speed = Some(45.0);
+        let v_profile = 52.0;
+        let mut prev = 45.0;
+        let mut ticks = 0;
+        while let Some(c) = machine.cap_speed {
+            assert!(c <= v_profile, "a cap above the profile must be dropped");
+            assert!((c - prev) / SIM_DT <= CAP_RAMP_MPS2 + 1e-9);
+            prev = c;
+            machine.ramp_cap(None, v_profile, 50.0);
+            ticks += 1;
+            assert!(ticks < 1000);
+        }
+        // 7 m/s at 2.0 m/s^2 is 3.5 s: 210 ticks (the step that would reach the profile
+        // drops the cap).
+        assert!((209..=211).contains(&ticks), "{ticks}");
+        // No cap and no target stays free.
+        machine.ramp_cap(None, v_profile, 50.0);
+        assert_eq!(machine.cap_speed, None);
+    }
+
+    #[test]
+    fn v_sep_is_latched_once_and_recomputes_the_stations() {
+        let fx = Fx::new();
+        let mut sim = Sim::new(&fx, STRAIGHT_S, 45.0).with_passer(40.0, 44.5);
+        assert!(sim.run_until(600, |s| s.state() == YieldState::Outward));
+        let at_initiation = stations_of(&sim);
+        assert_eq!(sim.status().v_sep, None, "no separation at the first tick");
+        assert!(sim.run_until(600, |s| s.status().v_sep.is_some()));
+        let v_sep = sim.status().v_sep.unwrap();
+        // The ego holds 45 m/s, so v_sep is that perceived speed.
+        assert_eq!(v_sep, 45.0);
+        let latched = stations_of(&sim);
+        // The ego speed did not change, so d_clear (a function of v and the half lengths
+        // only) is the one of the initiation.
+        assert!((latched.d_clear - at_initiation.d_clear).abs() < 1e-9);
+        assert!((latched.to_deadline - (latched.to_return - latched.d_clear)).abs() < 1e-12);
+        assert_eq!(latched.s_r, at_initiation.s_r);
+        // A changed perceived speed later does not move v_sep or the stations.
+        sim.ego_v = 40.0;
+        sim.run_until(300, |_| false);
+        assert_eq!(sim.status().v_sep, Some(45.0));
+        assert_eq!(stations_of(&sim).d_clear, latched.d_clear);
+        assert_eq!(stations_of(&sim).to_deadline, latched.to_deadline);
+    }
+
+    #[test]
+    fn d_pass_and_d_clear_are_functions_of_the_speed_they_get() {
+        let l = 9.0;
+        // d_clear = 0.80 v (L + 30) / (0.20 v) = 4 (L + 30): independent of v ...
+        assert!((clear_distance(40.0, l) - clear_distance(50.0, l)).abs() < 1e-9);
+        // ... d_pass is not.
+        assert!(pass_distance(40.0, 50.0, l, 1.0) < pass_distance(50.0, 50.0, l, 1.0));
+        let (v_sep, gap, closing) = (42.0, 55.0, 1.2);
+        let expected = 0.90 * v_sep * (gap - l) / (v_sep - 0.90 * v_sep + closing);
+        assert!((pass_distance(v_sep, gap, l, closing) - expected).abs() < 1e-12);
+    }
+
+    /// The cap limits the Planner's `v_target` as an absolute speed (not a factor of the
+    /// speed profile), and an episode without a cap leaves `v_target` untouched.
+    #[test]
+    fn the_cap_limits_the_plan_speed_as_an_absolute_speed() {
+        let fx = Fx::new();
+        let mut sim = passer_sim(&fx);
+        let mut bound = 0;
+        let mut free_ticks = 0;
+        for _ in 0..900 {
+            sim.step();
+            let plan = sim.last_plan.unwrap();
+            let v_prof = fx.speed_profile.v_at(fx.track.wrap_s(sim.last_perceived.s));
+            match sim.status().cap_speed {
+                Some(cap) => {
+                    assert!(
+                        plan.v_target <= cap + 1e-12,
+                        "{} vs cap {cap}",
+                        plan.v_target
+                    );
+                    // The cap is far below the profile on the straight: it is the binding
+                    // limit and v_target equals it (a 0.90 v_profile factor would not).
+                    if cap < v_prof - 1.0 {
+                        assert_eq!(plan.v_target, cap);
+                        bound += 1;
+                    }
+                }
+                None => {
+                    assert_eq!(plan.v_target, plan.v_target.min(v_prof));
+                    free_ticks += 1;
+                }
+            }
+        }
+        assert!(bound > 100, "the cap never bound ({bound} ticks)");
+        assert!(free_ticks > 0);
     }
 
     #[test]
@@ -2547,14 +2742,15 @@ mod tests {
         let fx = Fx::new();
         let mut sim = slow_passer_hold(&fx);
         let st = stations_of(&sim);
-        assert!(sim.run_until(600, |s| s.status().cap_factor == CAP_YIELD));
+        let (yield_cap, limited_cap) = (CAP_YIELD * 45.0, CAP_HOLD_LIMITED * 45.0);
+        assert!(sim.run_until(600, |s| s.status().cap_speed == Some(yield_cap)));
         let ego_s = st.s0 + st.to_deadline - 20.0;
         sim.ego_s = ego_s;
         sim.cars[0].s = ego_s - 8.0;
         sim.cars[0].v = 45.0;
         sim.cars[0].t = fx.trajectory.t_at(ego_s);
         sim.cars[0].follow_line = true;
-        let mut prev = sim.status().cap_factor;
+        let mut prev = sim.status().cap_speed.unwrap();
         let mut lowered = false;
         for _ in 0..400 {
             sim.step();
@@ -2562,20 +2758,50 @@ mod tests {
             if status.state != YieldState::Hold {
                 break;
             }
-            let v_prof = fx.speed_profile.v_at(fx.track.wrap_s(sim.last_perceived.s));
+            let cap = status.cap_speed.expect("a Hold with separation has a cap");
+            assert!(cap <= prev + 1e-12, "the cap rose in a limited hold");
             assert!(
-                status.cap_factor <= prev + 1e-12,
-                "the cap rose in a limited hold"
-            );
-            assert!(
-                (prev - status.cap_factor) * v_prof / SIM_DT <= CAP_RAMP_MPS2 + 1e-6,
+                (prev - cap) / SIM_DT <= CAP_RAMP_MPS2 + 1e-6,
                 "ramp exceeded"
             );
-            assert!(status.cap_factor >= CAP_HOLD_LIMITED - 1e-12);
-            lowered |= status.cap_factor < CAP_YIELD;
-            prev = status.cap_factor;
+            assert!(cap >= limited_cap - 1e-12);
+            lowered |= cap < yield_cap;
+            prev = cap;
         }
         assert!(lowered, "the limited hold never lowered the cap");
+    }
+
+    /// Amendment 4, item 2: Avoidance owns the lateral motion in a Hold also beyond `s_r`
+    /// (no Return is forced meanwhile); after its release the Return rules apply again.
+    #[test]
+    fn avoidance_in_a_hold_beyond_s_r_is_allowed_and_the_return_rules_resume_after_it() {
+        let fx = Fx::new();
+        let mut sim = slow_passer_hold(&fx);
+        let st = stations_of(&sim);
+        // Put the held car just before s_r, then keep Avoidance active across it.
+        let ego_s = st.s0 + st.to_return - 4.0;
+        sim.ego_s = ego_s;
+        sim.cars[0].s = ego_s - 40.0;
+        sim.cars[0].t = fx.trajectory.t_at(ego_s);
+        sim.avoidance_active = true;
+        for _ in 0..200 {
+            sim.step();
+        }
+        assert!(
+            travelled(&sim) > st.to_return + 10.0,
+            "the ego did not pass s_r: {}",
+            travelled(&sim)
+        );
+        // Still in the Hold, reporting Avoidance, with no forced Return counted.
+        assert_eq!(sim.state(), YieldState::Hold);
+        assert_eq!(sim.status().note, Some(YieldReason::AvoidanceActive));
+        assert_eq!(sim.status().counters.forced_returns, 0);
+        // Released: the next tick applies the Return rules, which at or beyond s_r start
+        // the (forced) Return.
+        sim.avoidance_active = false;
+        sim.step();
+        assert_eq!(sim.state(), YieldState::Return);
+        assert_eq!(sim.status().counters.forced_returns, 1);
     }
 
     #[test]

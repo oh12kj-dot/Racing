@@ -255,7 +255,7 @@ impl Driver {
         };
         // 新規開始する横経路の所有者タグ（値・分岐には影響しない。TASK-4-8 B2-1）。
         self.planner.set_target_owner(target_owner);
-        self.planner.set_speed_cap_factor(yield_out.cap);
+        self.planner.set_speed_cap(yield_out.cap);
         let plan = self.planner.update(
             &intent,
             &perceived,
