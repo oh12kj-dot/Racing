@@ -511,7 +511,12 @@ fn eval_piece(c: &PieceCtx, idx: usize, wc: Iv) -> PieceRes {
     let et = v_dot(p.e, fp.dt);
     let nt = v_dot(p.n, fp.dt);
     let dd = sub(sub(add(pt_, at), mul(c.xi0, et)), mul(c.hiv, nt));
-    let dn = sub(pt_, mul(add(v_norm(a), pt(c.prm.rho)), v_norm(fp.dt)));
+    // |xi E + eta N| <= hl |E| + hw |N| holds without assuming E, N exactly orthonormal.
+    let reach = add(
+        mul(pt(c.prm.hl), v_norm(p.e)),
+        mul(pt(c.prm.hw), v_norm(p.n)),
+    );
+    let dn = sub(pt_, mul(add(v_norm(a), reach), v_norm(fp.dt)));
     let lb_d = if bounded(dd) {
         dd.lo
     } else {

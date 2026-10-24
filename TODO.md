@@ -28,6 +28,8 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
+Opus F2監査 2026-10-24: APPROVED WITH NOTES。是正: 手順1のρ境界をE,N正規直交を仮定しないhl|E|+hw|N|へ。knot連続性（exact lerp map、seam frameはbit一致）・dd affine下界・slice超集合・skip条件・窓端符号は承認。
+
 Opus F2監査（手順1〜3）の承認後に限り、[footprint包含契約](docs/phase-4-blue-flag-footprint-containment.md)の事前登録観測を実行する（`blue_flag_body_observation`、403,023 SCALAR_CERTIFIED候補）。実装は完了済み。Sonnet medium。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
