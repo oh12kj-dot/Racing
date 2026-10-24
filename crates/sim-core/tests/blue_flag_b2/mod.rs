@@ -3,4 +3,5 @@
 
 pub mod baseline;
 pub mod spec;
+pub mod spec_v2;
 pub mod wiring;

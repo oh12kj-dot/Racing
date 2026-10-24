@@ -636,6 +636,7 @@ fn fixture_01() {
 }
 
 #[test]
+#[ignore = "v1 fixture, passed at 245d9cb (run 1); it starts from rest, outside the Amendment 2 regime (the Driver defers with LowSpeed / PasserNotClosing and never reaches the registered outcome); superseded by the v2 fixtures (blue_flag_b2_fixtures_v2.rs); run 1 evidence is kept in docs/phase-4-blue-flag-b2-fixture-results.md; run with --ignored"]
 fn fixture_02() {
     check(2);
 }
@@ -647,6 +648,7 @@ fn fixture_03() {
 }
 
 #[test]
+#[ignore = "v1 fixture, passed at 245d9cb (run 1); it starts from rest, outside the Amendment 2 regime (the Driver defers with LowSpeed / PasserNotClosing and never reaches the registered outcome); superseded by the v2 fixtures (blue_flag_b2_fixtures_v2.rs); run 1 evidence is kept in docs/phase-4-blue-flag-b2-fixture-results.md; run with --ignored"]
 fn fixture_04() {
     check(4);
 }

@@ -79,11 +79,13 @@ fn frozen_pre_b1_trace() {
     assert_eq!(hash, 0x9ac0a1b58ed05100);
 }
 
-/// B2-3: a refreshed signal now reaches the Driver's yielding state machine, so the
-/// flagged car legitimately leaves the no-signal trace (`frozen_pre_b1_trace`, which
-/// is unchanged). This test re-freezes the signal-carrying trace at B2-3: the run is
-/// deterministic, differs from the no-signal trace, and the transport status is still
-/// the accepted refresh.
+/// B2-3: a refreshed signal reaches the Driver's yielding state machine. Amendment 2
+/// (2026-10-24) keeps the machine from acting outside its valid regime (speeds of at
+/// least 15 m/s, a closing passer, a long enough window), and the cars of this world
+/// start from rest, so the flagged car legitimately stays on the no-signal trace
+/// (`frozen_pre_b1_trace`). The run is deterministic, the transport status is still the
+/// accepted refresh, and the state machine has counted the deferral that kept it
+/// passive.
 fn refreshed_signals_trace() -> (u64, World) {
     let mut world = world();
     let mut hash = 0xcbf29ce484222325;
@@ -110,20 +112,20 @@ fn refreshed_signals_reach_the_state_machine_deterministically() {
     let (hash, world) = refreshed_signals_trace();
     let (again, _) = refreshed_signals_trace();
     assert_eq!(hash, again, "the run is deterministic");
-    assert_ne!(
-        hash, 0x9ac0a1b58ed05100,
-        "the signal changes the flagged car"
+    // A machine that defers changes no Driver output: the trace is the no-signal one.
+    assert_eq!(hash, 0x9ac0a1b58ed05100);
+    let status = world.driver(VehicleId(0)).unwrap().blue_flag_status();
+    assert_eq!(status.reason, BlueFlagReason::AwaitingBehavior);
+    // The signal did reach the state machine: it was perceived and deferred.
+    let counters = status.yielding.counters;
+    assert!(
+        counters.count(sim_core::YieldReason::PerceptionDelay) > 0
+            && counters.reasons.iter().sum::<u32>()
+                > counters.count(sim_core::YieldReason::PerceptionDelay),
+        "{:?}",
+        status.yielding
     );
-    // Re-frozen at B2-3 (the no-signal trace above is the pre-B1 value).
-    assert_eq!(hash, 0xb4501d8e43e0ade8);
-    assert_eq!(
-        world
-            .driver(VehicleId(0))
-            .unwrap()
-            .blue_flag_status()
-            .reason,
-        BlueFlagReason::AwaitingBehavior
-    );
+    assert_eq!(counters.episodes_started, 0);
 }
 
 #[test]

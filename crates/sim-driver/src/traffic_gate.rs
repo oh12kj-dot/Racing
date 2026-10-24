@@ -109,6 +109,10 @@ pub(crate) struct TrafficReport {
     pub cars: usize,
     /// Ego time of the conflict [s from now].
     pub conflict_time: Option<f64>,
+    /// Whether the passer exemption applies at ego time 0 (telemetry only: it never
+    /// changes the verdict). `None` without a passer corridor or without the passer
+    /// in the snapshot.
+    pub passer_exempt_now: Option<bool>,
 }
 
 impl TrafficReport {
@@ -121,6 +125,7 @@ impl TrafficReport {
             samples: 0,
             cars: 0,
             conflict_time: None,
+            passer_exempt_now: None,
         }
     }
 
@@ -218,15 +223,29 @@ pub(crate) fn check_traffic(ctx: &GeometryCtx<'_>, query: &TrafficQuery<'_>) -> 
         }
         let (ego_pl, ego_pw) = projected_half_extents(ego_hl, ego_hw, yaw);
         report.samples += 1;
+        let exemption = |car: &crate::perception::NeighbourTruth| {
+            let t_car = car.t + car.t_dot * lead;
+            query.passer.is_some_and(|p| {
+                p.id == car.id && p.lo <= t_car && t_car <= p.hi && !(p.lo < t_ego && t_ego < p.hi)
+            })
+        };
+        if k == 0 {
+            // Telemetry for the exemption-toggle counter, taken before any early return.
+            if let Some(p) = query.passer {
+                report.passer_exempt_now = query
+                    .snapshot
+                    .cars()
+                    .iter()
+                    .find(|c| c.id == p.id)
+                    .map(exemption);
+            }
+        }
         for car in query.snapshot.cars() {
             let s_car = track.wrap_s(car.s + car.s_dot * lead);
             let t_car = car.t + car.t_dot * lead;
             let (car_pl, car_pw) =
                 projected_half_extents(car.half_length, car.half_width, car.yaw_rel);
-            let exempt = query.passer.is_some_and(|p| {
-                p.id == car.id && p.lo <= t_car && t_car <= p.hi && !(p.lo < t_ego && t_ego < p.hi)
-            });
-            if exempt {
+            if exemption(car) {
                 continue;
             }
             let ds = track.signed_delta_s(s_ego, s_car);
@@ -804,6 +823,52 @@ mod tests {
         assert_eq!(
             run(-f64::from_bits(2.0f64.to_bits() - 1), 0.0, passer),
             TrafficReason::Conflict { car: 7 }
+        );
+    }
+
+    /// The exemption telemetry (Amendment 2, item 4) reports the exemption state at ego
+    /// time 0 without changing any verdict, also when another car ends the check first.
+    #[test]
+    fn exemption_telemetry_reports_the_state_at_ego_time_zero() {
+        let fx = Fx::new();
+        let path = fx.centre_at_zero();
+        let passer = car(7, 0.0, -2.0, 0.0);
+        let snap = snapshot_of(&[passer], 0);
+        let report = |snap: &TrafficSnapshot, corridor: Option<PassCorridor>| {
+            let mut q = query(snap, &path, 0.0, 0.0, 20.0, 0.0);
+            q.passer = corridor;
+            check_traffic(&fx.ctx(), &q)
+        };
+        let c = |lo: f64, hi: f64| Some(PassCorridor { id: 7, lo, hi });
+        // No corridor: nothing to report.
+        assert_eq!(report(&snap, None).passer_exempt_now, None);
+        // Ego t = 0 on `hi` is outside the corridor: exempt.
+        let r = report(&snap, c(-5.0, 0.0));
+        assert_eq!(
+            (r.reason, r.passer_exempt_now),
+            (TrafficReason::Ok, Some(true))
+        );
+        // A hair inside: no exemption, and the verdict is the conflict.
+        let r = report(&snap, c(-5.0, 1e-300));
+        assert_eq!(
+            (r.reason, r.passer_exempt_now),
+            (TrafficReason::Conflict { car: 7 }, Some(false))
+        );
+        // A corridor for a car that is not in the snapshot.
+        let mut q = query(&snap, &path, 0.0, 0.0, 20.0, 0.0);
+        q.passer = Some(PassCorridor {
+            id: 99,
+            lo: -5.0,
+            hi: 0.0,
+        });
+        assert_eq!(check_traffic(&fx.ctx(), &q).passer_exempt_now, None);
+        // Another car (lower id) ends the check first: the passer state is still known.
+        let blocker = car(1, 0.0, 0.0, 0.0);
+        let snap2 = snapshot_of(&[blocker, passer], 0);
+        let r = report(&snap2, c(-5.0, 0.0));
+        assert_eq!(
+            (r.reason, r.passer_exempt_now),
+            (TrafficReason::Conflict { car: 1 }, Some(true))
         );
     }
 
