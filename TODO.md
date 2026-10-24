@@ -27,7 +27,8 @@ B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（
   v6（事前登録7b81b60、1回実行、[結果v6](docs/phase-4-blue-flag-b2-fixture-results-v6.md)）: #1/#2/#4/#5/#6/#7/#9/#10/#11 PASS、#3/#8 FAIL（outcomeのみ、窓内monitor違反0・接触0）。#3はspecのYielderLane（基準trajectory相対offset維持）がOutward開始30tick時のq≈+0.5mを保存しhazardがt −5.55（走行線付近、yielderはt −1.54→−2.6）に出現、Avoidance不発（Amendment文言は「その時点のt」）。#8は配信は意図通り（tick 805, s 3539、L 4139.1）だがepisodeがs 3938で完結しseam手前約200m、wrap_crossed false。#6は改訂述語でPASS（hairpin出口s 3400まで開始なし、NoSide 238）。窓内最小limit clearance: #3 1.13m、#5 1.24m、#4 1.50m、#6 1.60m、#2 1.62m、#1/#7/#8 2.6m超。再試行・調整なし。
   v5（c642e98、事前登録2caefa6、1回実行、[結果v5](docs/phase-4-blue-flag-b2-fixture-results-v5.md)）: #1/#2/#4/#5/#7/#9/#10/#11 PASS、#3/#6/#8 FAIL（outcomeのみ、窓内monitor違反0・接触0）。passerは#1/#2/#5/#6/#7/#8でHold中FreeAirのまま追い越し（v4はFollowing固着）。#3はhazardがline上でyielderは既に1〜4m左のためAvoidance不発、#6はNoSide/LowSpeedがGeometryより先（Geometry 0 tick）、#8はGeometry deferralがseam前に続きOutwardがseam後でwrapせず。再試行・調整なし。
 - [ ] B2 production退避・旗生成配線実装と検証。
-- [ ] Stage C事前登録・長時間受け入れ。その後TASK-4-9統合受け入れ。
+- [x] Stage C事前登録・長時間受け入れ → PASS（ACCEPTED_BY_TEST）。
+- [ ] TASK-4-9統合受け入れ。
 
 契約: [Blue Flag](docs/phase-4-blue-flag.md)、[保持する事前登録](docs/phase-4-blue-flag-forward-settling.md)。
 uniform評価誤差boundで端点接触を証明できない問題と、実際の丸めterminal逆転を混同しない。

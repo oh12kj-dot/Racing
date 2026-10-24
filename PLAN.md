@@ -5,7 +5,7 @@
 
 Last updated: 2026-10-02
 Current Phase: **Phase 4 — Following + Traffic Awareness（TASK-4-8設計）**
-TASK-4-6bとS-02円形条件の受け入れは完了。Blue Flag A旗判定/B1信号伝達は実装済み。B2前向きC2有限観測は全件照合・未改変再現まで完了（docs/phase-4-blue-flag-forward-settling-results.md）。次は端点保持表現/実評価の証明契約、その後に幾何区間証明・退避契約固定/実装、TASK-4-9統合受け入れ。B2は未凍結。詳細な現在状態はHANDOFF.md、設計案はdocs/phase-4-blue-flag.md。
+TASK-4-6bとS-02円形条件の受け入れは完了。Blue Flag（TASK-4-8）はA/B1/B2（ADR-0008ハイブリッド受け入れ）とStage C（24台60分、ACCEPTED_BY_TEST）まで完了（docs/phase-4-blue-flag-stage-c-results.md）。次はTASK-4-9統合受け入れ。詳細な現在状態はHANDOFF.md。
 （Phase 0〜3 完了。Phase 3 Exit Criteria = UE5 実現可能性検証は TASK-3-11 で
 確定——推奨「UE5 続行」。詳細は `HANDOFF.md` 参照）
 
