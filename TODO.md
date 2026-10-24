@@ -34,15 +34,13 @@ uniform評価誤差boundで端点接触を証明できない問題と、実際�
 scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/閾値/asset/seed/数値予算を結果に合わせて変更しない。
 全幾何証明・B2凍結・TASK-4-8完了は未達。
 
-# NEXT SONNET TASK
+# NEXT
 
-Opus recheck: blocking 1 解消。[Amendment 10](docs/phase-4-blue-flag-b2-hybrid.md)（s_r超え・重なり無し・return G不通過→cap 0.50·v_sep、window_end−5mでT通過ならLateReturnGeometryでReturn、T不通過ならHoldBeyondWindow）を実装→v7 run 3→[Stage C事前登録](docs/phase-4-blue-flag-stage-c.md)のidentity file単独commit→Stage C 1回＋bitwise replay→結果文書。
-
-IMPORTANT IMPLEMENTATION CONTRACT:
-- gate Tとreturn側overlap検査は決してbypassしない。no-signal bitwise・新規RNG禁止・CRITICAL不変。
-- Stage Cはidentity file単独commit後に1回のみ。結果を見て設定・seed・定数を変えない。失敗は証拠保存しOpus裁定へ。
+TASK-4-8 Blue Flag: Stage C PASS（ACCEPTED_BY_TEST、ADR-0008）→ [結果](docs/phase-4-blue-flag-stage-c-results.md)。露出は1 episodeと薄い。次はPLANのTASK-4-9統合受け入れ（Opus設計から）。
 
 ## 別件（B2外）
+
+- [ ] Stage C窓外でteleport 117件・wheel out 18,790 car-tick・投影非収束多数（青旗非帰属）。上記ヘアピン非収束と合わせevidence-firstで調査。
 
 - [ ] 青旗なしでもヘアピン（s≈3,300m、v≈17m/s）で車輪接地点のworld_to_trackが8反復で非収束（v2 fixture証拠）。sim-core ground/sim-trackの既存挙動。evidence-firstで別途調査。
 
