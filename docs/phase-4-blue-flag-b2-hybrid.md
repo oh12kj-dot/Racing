@@ -290,3 +290,39 @@ is kept):
 6. **Fixtures v3.** These are v2 with only fixture 8 re-placed so that its
    passer is not slower at delivery. Commit them before the run. v2 results are
    retained and not merged.
+
+## Amendment 4 (2026-10-24, Opus, after fixtures v3 run 1)
+
+[v3 run 1](phase-4-blue-flag-b2-fixture-results-v3.md) is retained as is: 4 PASS and 7 FAIL.
+Episodes started, held and returned with no contact, and no monitor event
+occurred inside any Outward…Return window.
+
+1. **Speed cap reference (behaviour defect).** The cap `0.90·v_profile` did not
+   bind on straights. There the profile is the top-speed limit, and both cars
+   are still power-limited and accelerating (the yielder went from 49.8 to
+   52.4 m/s). Code evidence confirms the passer is free once ego is outside the
+   pass corridor: its Following lead filter is `|Δt| < 2.5 m`, below the
+   corridor's ~3 m. The missing piece is therefore that ego does not slow
+   down. Replacement: latch `v_sep`, ego's perceived speed at the tick when
+   separation is first achieved. The cap is `min(existing, 0.90·v_sep)` after
+   separation and `min(existing, 0.80·v_sep)` from `s_dead` or under
+   `HoldGeometryLimited`, with the same ramps. `d_pass` and `d_clear` keep their
+   formulas, with v = `v_sep`.
+2. **Avoidance during Hold beyond `s_r`.** Accepted as the documented priority
+   exception: Avoidance owns lateral motion. B2 resumes its Return rules when
+   Avoidance releases.
+3. **Fixture stop window (spec defect).** The window ends at episode conclusion:
+   a completed Return (`episodes_completed` increments), a missed episode or a
+   cancellation. It does not end at "Idle with cap released", because a still
+   flagged car re-enters Pending.
+4. **Fixtures v4.** These are v3 with the window definition of item 3, and with
+   hazards in #3 and #4 re-placed.
+   - #3 puts its hazard inside the Outward interval.
+   - #4 puts its hazard in the lane of the side chosen by the deterministic side
+     rule, during Hold.
+   - These placements use v3-observed timing and side. This is stated openly:
+     the placements make the named interruption paths reachable. They do not
+     alter any pass/fail predicate.
+   - #5 keeps its late-release setup.
+
+   Commit v4 before the run. v1–v3 results are retained and not merged.

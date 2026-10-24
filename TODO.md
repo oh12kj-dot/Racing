@@ -33,11 +33,14 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-なし。Opus裁定待ち（v3結果の扱い）。裁定論点（[結果v3](docs/phase-4-blue-flag-b2-fixture-results-v3.md)の所見）:
-- 監視停止窓の終端を「episodes_completedの増加（Return完了）」に改めるか（spec_v3は「Idle＋cap解除」と登録。旗保持中は到達しない）。
-- 被追越車が並ばない件（passerはFollowing間隔38〜55 mのまま、実測closingは+1〜+1.8 m/s、`d_pass`の前提は0.1v+closing）。capが0.90×v_profileでyielder実速度を下げていない。
-- Avoidance優先中のHoldがs_rを超える（#3）、fixture #3/#4のハザード位置とyielder側（Right）の前提。
-- 全PASS後に: Opus review → Stage C事前登録。
+[B2契約 Amendment 4](docs/phase-4-blue-flag-b2-hybrid.md)を実装し、fixtures v4を先にcommitしてから1回だけ実行する。Sonnet high。
+
+IMPORTANT IMPLEMENTATION CONTRACT:
+- 速度capは分離達成tickで知覚速度v_sepをlatchし、min(既存,0.90·v_sep)（s_dead以降/HoldGeometryLimitedは0.80·v_sep）、ramp 2.0m/s²不変。d_pass/d_clearはv=v_sep。
+- Avoidance中のs_r超えHoldは優先権例外として許容、解除後にReturn規則へ復帰。
+- fixture停止窓はepisode結論（completed/missed/cancel）まで。v4はv3＋窓定義＋#3（Outward中hazard）/#4（選択側レーンのHold中hazard）再配置、v3観測timing使用を明記。
+- no-signal bitwise・新規RNG禁止・優先順位・既存gate不変。結果を見て変更しない。失敗は証拠付き報告。
+- 全pass時はOpus reviewへ。
 
 ## 別件（B2外）
 
