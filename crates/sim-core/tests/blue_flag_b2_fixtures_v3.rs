@@ -784,61 +784,58 @@ fn check(number: u32) {
 }
 
 #[test]
-#[ignore = "preregistered v3 fixture: its one run is made with --ignored"]
+#[ignore = "preregistered v3 fixture FAILED on its only run: stop condition at tick 2678 (wheel-contact projection non-convergence in the hairpin, yielder s = 3297 m), 303 ticks after the episode's Return completed at tick 2375 (the stop window never closed because the registered close condition (Idle again with the cap released) is not met while the flag is still held); the episode itself ran Outward to Return with deadline Return and no monitor event; see docs/phase-4-blue-flag-b2-fixture-results-v3.md; run with --ignored"]
 fn fixture_01() {
     check(1);
 }
 
 #[test]
-#[ignore = "preregistered v3 fixture: its one run is made with --ignored"]
+#[ignore = "preregistered v3 fixture FAILED on its only run: stop condition at tick 2718 (wheel-contact projection non-convergence in the hairpin) after the episode completed at tick 2402 (the stop window never closed because the registered close condition (Idle again with the cap released) is not met while the flag is still held); Blocked was counted 242 ticks (the outcome); see docs/phase-4-blue-flag-b2-fixture-results-v3.md; run with --ignored"]
 fn fixture_02() {
     check(2);
 }
 
 #[test]
-#[ignore = "preregistered v3 fixture: its one run is made with --ignored"]
+#[ignore = "preregistered v3 fixture FAILED on its only run: outcome AvoidanceInterruption not observed (the Outward ended at tick 1709, Avoidance became active during the Hold at tick 1981 and the yielder stood behind the hazard at s = 3174 m, past s_r = 3149 m, for the rest of the run; interrupts_avoidance 0); no stop condition; see docs/phase-4-blue-flag-b2-fixture-results-v3.md; run with --ignored"]
 fn fixture_03() {
     check(3);
 }
 
 #[test]
-#[ignore = "preregistered v3 fixture: its one run is made with --ignored"]
+#[ignore = "preregistered v3 fixture FAILED on its only run: stop condition at tick 2677 (wheel-contact projection non-convergence in the hairpin) after the episode completed at tick 2373 (the stop window never closed because the registered close condition (Idle again with the cap released) is not met while the flag is still held); the outcome AvoidanceDuringHold was not observed either (side Right, the Return at tick 2215 precedes the hazard at 3250 m); see docs/phase-4-blue-flag-b2-fixture-results-v3.md; run with --ignored"]
 fn fixture_04() {
     check(4);
 }
 
 #[test]
-#[ignore = "preregistered v3 fixture: its one run is made with --ignored"]
+#[ignore = "preregistered v3 fixture FAILED on its only run: stop condition at tick 2677 (wheel-contact projection non-convergence in the hairpin) after the episode completed at tick 2375 (the stop window never closed because the registered close condition (Idle again with the cap released) is not met while the flag is still held); the outcome BlockedReturn was not observed either (the passer never got ahead, the Return was the deadline Return at tick 2217, the authority never released); see docs/phase-4-blue-flag-b2-fixture-results-v3.md; run with --ignored"]
 fn fixture_05() {
     check(5);
 }
 
 #[test]
-#[ignore = "preregistered v3 fixture: its one run is made with --ignored"]
 fn fixture_06() {
     check(6);
 }
 
 #[test]
-#[ignore = "preregistered v3 fixture: its one run is made with --ignored"]
+#[ignore = "preregistered v3 fixture FAILED on its only run: stop condition at tick 2679 (wheel-contact projection non-convergence in the hairpin) after the episode completed at tick 2376 (the stop window never closed because the registered close condition (Idle again with the cap released) is not met while the flag is still held); the latched passer equals the authority's first passer (0); see docs/phase-4-blue-flag-b2-fixture-results-v3.md; run with --ignored"]
 fn fixture_07() {
     check(7);
 }
 
 #[test]
-#[ignore = "preregistered v3 fixture: its one run is made with --ignored"]
 fn fixture_08() {
     check(8);
 }
 
 #[test]
-#[ignore = "preregistered v3 fixture: its one run is made with --ignored"]
 fn fixture_09() {
     check(9);
 }
 
 #[test]
-#[ignore = "preregistered v3 fixture: its one run is made with --ignored"]
+#[ignore = "preregistered v3 fixture FAILED on its only run: stop condition at tick 2678 (as fixture 1; the stop window never closed because the registered close condition (Idle again with the cap released) is not met while the flag is still held); the two runs themselves are bitwise equal (digest, ticks, status); see docs/phase-4-blue-flag-b2-fixture-results-v3.md; run with --ignored"]
 fn fixture_10() {
     check(10);
 }

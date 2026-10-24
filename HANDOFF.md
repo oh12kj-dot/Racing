@@ -6,12 +6,12 @@
 ## 再開点
 
 Phase4 / TASK-4-8。A旗判定とB1信号伝達は固定・実装済み。
-B2退避はハイブリッド契約で凍結（ADR-0008）、B2-3とAmendment 2まで実装済み。fixtures v1は4 PASS / 7 FAIL、v2は1 PASS / 10 FAIL（いずれも未調整）でOpus裁定待ち。
+B2退避はハイブリッド契約で凍結（ADR-0008）、B2-3とAmendment 2・3まで実装済み。fixtures v1は4 PASS / 7 FAIL、v2は1 PASS / 10 FAIL、v3は4 PASS / 7 FAIL（いずれも未調整）でOpus裁定待ち。
 [前向きC2収束の有限観測](docs/phase-4-blue-flag-forward-settling-results.md)は全件照合・未改変再現まで完了。
 2,897開始点×18構成×3位相×16候補 = 2,503,008候補。探索条件・閾値は不変。
 元の開始点集合を保持し、サンプルには実際の補間stationと±1m-heading/frame/section/seam境界を含める。
 
-1. ユーザー方針（2026-10-24 完成優先の中間案）→ [ADR-0008](DECISIONS.md)と[B2ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md): algebraは実行時R5B厳密、幾何は実行時sampled＋オフライン証明（D3 400,440）、閉ループは試験＋runtime monitor。B2-1/B2-2/B2-3実装済み（B2-3は245d9cb: `yielding.rs`の状態機械・速度cap・authority値const＋配線・monitor）。gate Tは各予測時刻でuncertainty。fixture v1は事前登録590c940、初回4 PASS / 7 FAIL → [結果](docs/phase-4-blue-flag-b2-fixture-results.md)（保持）。Amendment 2（閉速度≥0.5・time-to-contact・hold窓・速度域15m/s・return deadline・免除toggle計測）を448ea2dで実装、fixtures v2を事前登録e089303（warm-up25s）→1回実行: #11のみPASS、10 FAIL（episode開始0件。7件はhairpinのwheel投影未収束monitorで停止、flag-freeでも再現）→ [結果v2](docs/phase-4-blue-flag-b2-fixture-results-v2.md)。要点: time-to-contact条件とgate Tの不確実性は閉速度<約10m/sで両立しない。次はOpus裁定（Amendment 3/fixtures v3）→全PASSならreview→Stage C事前登録。調整・再試行はしない。
+1. ユーザー方針（2026-10-24 完成優先の中間案）→ [ADR-0008](DECISIONS.md)と[B2ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md): algebraは実行時R5B厳密、幾何は実行時sampled＋オフライン証明（D3 400,440）、閉ループは試験＋runtime monitor。B2-1/B2-2/B2-3実装済み（B2-3は245d9cb: `yielding.rs`の状態機械・速度cap・authority値const＋配線・monitor）。gate Tは各予測時刻でuncertainty。fixture v1は事前登録590c940、初回4 PASS / 7 FAIL → [結果](docs/phase-4-blue-flag-b2-fixture-results.md)（保持）。Amendment 2（閉速度≥0.5・time-to-contact・hold窓・速度域15m/s・return deadline・免除toggle計測）を448ea2dで実装、fixtures v2を事前登録e089303（warm-up25s）→1回実行: #11のみPASS、10 FAIL（episode開始0件。7件はhairpinのwheel投影未収束monitorで停止、flag-freeでも再現）→ [結果v2](docs/phase-4-blue-flag-b2-fixture-results-v2.md)。要点: time-to-contact条件とgate Tの不確実性は閉速度<約10m/sで両立しない。Amendment 3（trigger=Following範囲、s_r/s_dead、gate T縦reach ±t²）を cdae4d0 で実装し、fixtures v3（事前登録d0ca176、#8のみ再配置）を1回実行: #6/#8/#9/#11 PASS、#1/#2/#3/#4/#5/#7/#10 FAIL → [結果v3](docs/phase-4-blue-flag-b2-fixture-results-v3.md)。episodeは開始・完了したが、監視停止窓が閉じず（旗保持中はIdle＋cap解除に到達しない）完了後のhairpin投影非収束で6件停止、被追越車が並ばず#4/#5の場面に未到達。次はOpus裁定→全PASSならreview→Stage C事前登録。調整・再試行はしない。
 2. 試験受け入れ項目はACCEPTED_BY_TEST (ADR-0008)と明記。no-signal bitwise・CRITICAL不変条件は維持。
 3. 幾何の後に完全遅延traffic/coverage、到達可能不確実性、reservation/revalidation、有限hold/return、authority数値、B2閉ループ契約。Stage Cの長時間受け入れはさらに後。
 
