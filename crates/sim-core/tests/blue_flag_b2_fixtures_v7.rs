@@ -1247,8 +1247,13 @@ fn write_log(r: &Run, number: u32) {
     if std::env::var_os("B2_WRITE_EVIDENCE").is_none() {
         return;
     }
-    let dir =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/blue-flag-b2-fixtures-v7");
+    // `B2_EVIDENCE_DIR` (a directory name below `target/`) selects another evidence
+    // directory, so a later run (v7 run 2) does not overwrite the evidence of run 1.
+    let name =
+        std::env::var("B2_EVIDENCE_DIR").unwrap_or_else(|_| "blue-flag-b2-fixtures-v7".to_string());
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target")
+        .join(name);
     std::fs::create_dir_all(&dir).expect("log dir");
     let file = dir.join(format!("{number:02}_{}.log", r.name));
     std::fs::write(file, &r.log).expect("write log");
@@ -1330,7 +1335,9 @@ fn check(number: u32) {
 }
 
 // The preregistered v7 run was executed once, explicitly (`--include-ignored`, with
-// `B2_WRITE_EVIDENCE`), after the spec commit (docs/phase-4-blue-flag-b2-fixture-results-v7.md).
+// `B2_WRITE_EVIDENCE`), after the spec commit (docs/phase-4-blue-flag-b2-fixture-results-v7.md),
+// and once more ("run 2", `B2_EVIDENCE_DIR=blue-flag-b2-fixtures-v7-run2`) on the Amendment 9
+// behaviour (docs/phase-4-blue-flag-b2-fixture-results-v7-run2.md).
 // The fixture that failed on it (8) stays ignored with its reason; the others run in the normal
 // suite (deterministic; no evidence is written unless `B2_WRITE_EVIDENCE` is set).
 #[test]
@@ -1369,7 +1376,7 @@ fn fixture_07() {
 }
 
 #[test]
-#[ignore = "preregistered v7 fixture FAILED on its only run: outcome SfWrap not observed (delivered at tick 1218 at s 3739.6 m, L 4139.1 m; Deferred(Geometry)/NoSide until the first Outward at tick 2090 s 222.3 m, after the seam; the episode concluded at tick 2753 s 619.5 m, wrap_crossed false); no stop condition; see docs/phase-4-blue-flag-b2-fixture-results-v7.md; run with --ignored"]
+#[ignore = "preregistered v7 fixture FAILED on run 1 and again on run 2 (Amendment 9 behaviour): outcome SfWrap not observed (delivered at tick 1218 at s 3739.6 m, L 4139.1 m; Deferred(Geometry)/NoSide until the first Outward at tick 2090 s 222.3 m, after the seam; the episode concluded at tick 2753 s 619.5 m in run 1 and 2755 in run 2, wrap_crossed false); no stop condition; see docs/phase-4-blue-flag-b2-fixture-results-v7.md and docs/phase-4-blue-flag-b2-fixture-results-v7-run2.md; run with --ignored"]
 fn fixture_08() {
     check(8);
 }
