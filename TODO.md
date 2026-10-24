@@ -33,11 +33,18 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-なし（Opus判断待ち）。Amendment 2実装とfixtures v2の1回実行は完了（e089303 / 448ea2d）。Opusが[結果v2](docs/phase-4-blue-flag-b2-fixture-results-v2.md)の未解決点を裁定するまでSonnetは着手しない:
-- time-to-contact条件とgate Tの二次不確実性が閉速度<約10m/sで両立しない（掃引: 12m/s未満は開始不能）。
-- 事前登録monitorがhairpinのwheel投影未収束（8反復、flag-freeでも発生）で停止する／episode未開始でmonitor窓が閉じない。
-- deadlineでreturn pathも不可行な場合、頻出するNoSide、forced returnの扱い。
-裁定後、必要ならAmendment 3＋fixtures v3を事前登録→1回実行。全PASSならOpus独立review→Stage C事前登録。
+[B2契約 Amendment 3](docs/phase-4-blue-flag-b2-hybrid.md)を実装し、fixtures v3（v2の#8のみ再配置）を先にcommitしてから1回だけ実行する。Sonnet high。
+
+IMPORTANT IMPLEMENTATION CONTRACT:
+- trigger: gap≤D_init(v)=FOLLOW_EXIT_FACTOR·(MIN_GAP_M+TARGET_GAP_TIME_CAUTIOUS_S·v)+Σ半長（既存定数を参照、複製しない）、passerが後方かつego−0.5m/s以上。closing/TTC条件は削除。LowSpeed維持。
+- gate T縦reachは各時刻t で±½·2.0·t²。Outward中のpasserはgap(t)=gap0−closing·t−½·2.0·t²<Σ半長+10mが回廊離脱前に起きる場合のみconflict。
+- 開始時にs_r/d_pass/d_clearを計算しL_out+d_pass+d_clear≤s_r−s0でなければDeferred(Geometry)、s_dead=s_r−d_clear。s_r以遠でHoldしない。
+- monitor停止条件はOutward開始〜Return完了のみ。窓外の車輪投影非収束は計数のみ。
+- no-signal bitwise・新規RNG禁止・優先順位・既存gate不変。結果を見て変更しない。失敗は証拠付き報告。
+
+## 別件（B2外）
+
+- [ ] 青旗なしでもヘアピン（s≈3,300m、v≈17m/s）で車輪接地点のworld_to_trackが8反復で非収束（v2 fixture証拠）。sim-core ground/sim-trackの既存挙動。evidence-firstで別途調査。
 
 ## M-B / F-4-7-15 再評価
 

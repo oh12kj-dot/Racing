@@ -236,3 +236,57 @@ design corrections; no constant above is retuned.
    - Seeds and positions are fixed in the file.
 
    Run 1 evidence and spec.rs v1 are kept. v2 results are not merged with v1.
+
+## Amendment 3 (2026-10-24, Opus, after fixtures v2 run 1)
+
+[v2 run 1](phase-4-blue-flag-b2-fixture-results-v2.md) is retained as is: 1 PASS and 10 FAIL,
+with no episode started. The user chose to keep the lateral-yield design. Root causes,
+derived from the reported evidence and code, not from tuning:
+
+- (a) A passer behind a slightly slower car is in **Following**. It holds
+  ~`FOLLOW_EXIT_FACTOR·(MIN_GAP_M + TARGET_GAP_TIME_CAUTIOUS_S·v)` (44–54 m was
+  observed) and never closes to the time-to-contact range. Time-to-contact
+  therefore cannot be the trigger.
+- (b) The ±½·9.81·t² longitudinal reach assumes an unbounded *relative* 1 g.
+  This makes gate T and any close-range trigger mutually exclusive.
+- (c) The overlap Hold could still continue past the feasible geometry (run 1
+  wheel-out).
+
+Replacements (Amendment 2 items 1, 3 and gate T uncertainty; every other rule
+is kept):
+
+1. **Trigger.** Replace the closing and time-to-contact conditions with
+   `gap ≤ D_init(v) = FOLLOW_EXIT_FACTOR·(MIN_GAP_M + TARGET_GAP_TIME_CAUTIOUS_S·v)
+   + Σ projected half lengths`, reusing the existing Driver constants. Also
+   require the passer to be behind and not slower than ego by more than 0.5 m/s.
+   The `LowSpeed` (15 m/s) rule stays.
+2. **Gate T reach.** The relative longitudinal allowance is ±½·2.0·t² at each
+   prediction time t, symmetric with the lateral 2.0 m/s². Revalidation every
+   tick and the existing Avoidance remain the backstop for hard braking.
+   Corner entries are already excluded by gate G.
+3. **Passer during Outward.** The passer is a conflict only if
+   `gap(t) = gap0 − closing·t − ½·2.0·t²` falls below Σ half lengths + 10 m
+   before ego leaves the pass corridor.
+4. **Hold window and deadline.** At initiation, compute three stations:
+   - `s_r`: the latest station in the window from which the return OffsetPath
+     passes gate G.
+   - `d_pass = v_cap·(gap − Σ half lengths)/(v − v_cap + max(closing, 0))`,
+     with `v_cap = 0.90·v`. This is the distance until the passer is alongside.
+   - `d_clear = 0.80·v·(Σ lengths + 30 m)/(0.20·v)`. This is the distance for an
+     alongside passer to finish passing under the 0.80 cap.
+
+   Require `L_out + d_pass + d_clear ≤ s_r − s0`. Otherwise report
+   `Deferred(Geometry)`. Then set `s_dead = s_r − d_clear`.
+   - At `s_dead`, if the passer has not overlapped, Return when gate T (no passer
+     exemption) passes. Otherwise hold, with the 0.80 cap, until `s_r`.
+   - While the passer overlaps, keep the 0.80 cap.
+   - At `s_r`, Return regardless, with Avoidance as the backstop. Hold never
+     continues beyond `s_r`.
+5. **Monitor window.** Stop conditions apply from Outward start through return
+   completion. Wheel-projection non-convergence outside that window is counted
+   only. It is a separate pre-existing production finding: flag-free hairpin
+   wheel contact needs more than 8 iterations. It is tracked in TODO, not part
+   of B2.
+6. **Fixtures v3.** These are v2 with only fixture 8 re-placed so that its
+   passer is not slower at delivery. Commit them before the run. v2 results are
+   retained and not merged.
