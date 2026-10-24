@@ -32,15 +32,14 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-Opus判断待ち（Sonnet作業なし）。B2-3実装（245d9cb）とfixture初回結果（[結果](docs/phase-4-blue-flag-b2-fixture-results.md)）が揃った。
+[B2契約 Amendment 2](docs/phase-4-blue-flag-b2-hybrid.md)を実装し、fixtures v2を事前commitしてから1回だけ実行する。Sonnet high。
 
-1. Opusの境界付き独立review（interruption・traffic・priority）と、失敗7 fixtureの扱い（シナリオ再設計＝事前登録の変更か、契約へのHold規則追加か）を判断する。
-   主な論点: (a) passerが15 s以上抜けずHoldが最初のコーナーまで続き、定数offsetのHoldでPlanner `clamp_limits`により車輪がlimitsを出る（`HoldGeometryLimited`は速度capを下げるだけ）。(b) 停止発進直後の定数速度予測でgate Tが通り、v=1.8 m/sでOutwardが始まる。(c) 実装解釈: corridor margin 0.1 m、corridorを毎tick passerのsnapshot `t`から再構成、gate Tのego時刻を`[0, tau]`へ拡張しsnapshot ageだけego位置を進める、release知覚にperception delay、fixtureのstart_laps（mid-race開始）。
-2. fixtureが通った後にStage C事前登録（24台・60分・identity固定）。それまでStage Cへ進まない。
-
-不変: no-signal出力のbitwise（golden/`frozen_pre_b1_trace`/fixture #11はHEAD 03b6504と一致）、新規RNG禁止、契約定数（authority値・gate G/T・0.90/0.80・2.0 m/s²）は結果で調整しない、fixtureのseed・位置・述語は変更しない。
-
-検証: `cargo test --release`（失敗7 fixtureは`#[ignore]`、`-- --include-ignored`で再現）、`-p sim-driver --features observation`、`-p sim-track --features observation`、fmt、`clippy --workspace --all-targets -D warnings`（observation含む）、`git diff --check`。
+IMPORTANT IMPLEMENTATION CONTRACT:
+- 追加条件: closing≥0.5m/s（PasserNotClosing）、time-to-contact≤L_out/v+2s、hold窓≥L_out+d_hold+L_ret+5m（Deferred(Geometry)）、ego/passer速度≥15m/s（Deferred(LowSpeed)）。
+- Return deadline s_dead: passer免除なしのT通過で即Return、passer縦重なり中のみHold+0.80 cap、それ以外で可行窓を越えてHoldしない。
+- passer免除のtoggle回数をtelemetryで計測し結果文書に記載（hysteresisは追加しない）。
+- fixtures v2（11名、warm-up≤25s、passer 40–80m後方、合計≤120s、seed/位置固定）を別commitで先に登録。v1証拠は保持し混ぜない。結果を見て変更しない。
+- no-signal bitwise・新規RNG禁止・優先順位・既存gate不変。失敗は調整せず証拠付きで報告。
 
 ## M-B / F-4-7-15 再評価
 

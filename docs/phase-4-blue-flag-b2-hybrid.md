@@ -192,3 +192,47 @@ results. That label is not a proof.
 3. **B2-3, the state machine, speed cap, wiring and authority values in the
    app/test orchestration, and monitors.** Then the scenario fixtures and the
    Opus review, followed by the Stage C preregistration and run.
+
+## Amendment 2 (2026-10-24, Opus, after fixture run 1)
+
+The [fixture run 1](phase-4-blue-flag-b2-fixture-results.md) is retained as is: 4 PASS and 7 FAIL.
+It exposed two contract defects and one fixture-design defect. These changes are
+design corrections; no constant above is retuned.
+
+1. **Timing of initiation.** The contract let Outward start as soon as a flag
+   arrived (300 m approach). With a realistic lapping closing speed of 2–3 m/s,
+   the car then held its offset into corners. New initiation conditions:
+   - **Closing:** the passer's closing speed, from the snapshot, must be at
+     least 0.5 m/s. If it is not, report `Pending(PasserNotClosing)`.
+   - **Time to contact:** the passer's predicted time to longitudinal contact,
+     `(gap − Σ projected half lengths − 10 m)/closing`, must be at most
+     `L_out/v + 2.0 s`.
+   - **Hold window:** the contiguous window where a constant offset is
+     feasible (gate G) must be at least `L_out + d_hold + L_ret + 5 m`, where
+     `d_hold = v_cap·(gap + Σ lengths + 10 m + release_clearance)/(v_passer − v_cap)`
+     and `v_cap = 0.90·v`. If the window is too short, report
+     `Deferred(Geometry)` and wait for a longer section.
+2. **Valid speed regime.** Constant-velocity prediction is not valid during
+   launch. Both ego and passer snapshot speeds must be at least 15 m/s
+   (`Deferred(LowSpeed)`).
+3. **Return deadline.** Let `s_dead` be the end of the feasible constant-offset
+   window minus `L_ret` minus 5 m. At `s_dead`, Return as soon as gate T
+   passes with **no passer exemption** (the passer is then an ordinary car).
+   Otherwise, only while the passer overlaps longitudinally (within Σ half
+   lengths + 10 m), keep Hold with the 0.80 cap and report
+   `HoldGeometryLimited`. Hold never continues past the feasible window
+   without that overlap.
+4. **Passer-corridor flicker:** the run 1 explanation is inferred, not measured.
+   Measure the exemption toggling in run 2 telemetry first. A hysteresis rule
+   requires evidence and a further amendment.
+5. **Implementation choices accepted:** the 0.1 m `CLEAR_MARGIN_M` and credited
+   start laps.
+6. **Fixtures v2.** The run 1 fixtures start from rest, outside the regime for
+   lapping. A new fixture file v2 is committed before run 2:
+   - The same 11 named scenarios.
+   - Flags are delivered only after a flag-free warm-up of at most 25 s.
+   - At delivery the passer is placed or developed within 40–80 m behind.
+   - The total is at most 120 s.
+   - Seeds and positions are fixed in the file.
+
+   Run 1 evidence and spec.rs v1 are kept. v2 results are not merged with v1.
