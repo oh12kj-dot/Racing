@@ -8,6 +8,12 @@ use sim_vehicle::VehicleParams;
 use std::path::PathBuf;
 
 fn world() -> World {
+    world_from(-30.0)
+}
+
+/// Two cars, the first `first_s_from_sf` metres past the start/finish line and the second
+/// 40 m behind it, both at rest.
+fn world_from(first_s_from_sf: f64) -> World {
     let track = load_track(
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../assets/tracks/aoyama_ring.track.json"),
@@ -26,7 +32,7 @@ fn world() -> World {
     for i in 0..2 {
         let s = world
             .track()
-            .wrap_s(world.track().start_finish_s() - 30.0 - i as f64 * 40.0);
+            .wrap_s(world.track().start_finish_s() + first_s_from_sf - i as f64 * 40.0);
         let t = world.racing_line().unwrap().trajectory().t_at(s);
         world
             .spawn_with_driver(
@@ -79,46 +85,53 @@ fn frozen_pre_b1_trace() {
     assert_eq!(hash, 0x9ac0a1b58ed05100);
 }
 
-/// B2-3: a refreshed signal reaches the Driver's yielding state machine. Amendment 3
-/// (2026-10-24) triggers the maneuver for a passer within the Following exit range once
-/// both cars are at least 15 m/s, which these two cars (40 m apart, launching together)
-/// reach within the run, so the flagged car legitimately leaves the no-signal trace
-/// (`frozen_pre_b1_trace`, which is unchanged). The run is deterministic, the transport
-/// status is the accepted refresh, and the state machine started an episode.
-fn refreshed_signals_trace() -> (u64, World) {
-    let mut world = world();
+/// The trace of `world` with the flag for car 0 refreshed on every tick (or never).
+fn refreshed_signals_trace_of(mut world: World, flagged: bool) -> (u64, World) {
     let mut hash = 0xcbf29ce484222325;
     for tick in 0..600 {
-        world
-            .set_blue_flags(&[
-                Some(BlueFlagSignal {
-                    passer: 1,
-                    episode: 1,
-                    issue_tick: 0,
-                    valid_tick: tick,
-                }),
-                None,
-            ])
-            .unwrap();
+        if flagged {
+            world
+                .set_blue_flags(&[
+                    Some(BlueFlagSignal {
+                        passer: 1,
+                        episode: 1,
+                        issue_tick: 0,
+                        valid_tick: tick,
+                    }),
+                    None,
+                ])
+                .unwrap();
+        }
         world.step_sim_tick();
         trace_hash(&world, &mut hash);
     }
     (hash, world)
 }
 
+const EXPECTED_STRAIGHT_LAUNCH_HASH: u64 = 0xfca7601119a1e674;
+
+/// Start of the second launch layout: on the long straight (350 m to 900 m).
+const STRAIGHT_LAUNCH_S: f64 = 300.0;
+
+/// B2-3: a refreshed signal reaches the Driver's yielding state machine. Amendment 3
+/// (2026-10-24) triggers the maneuver for a passer within the Following exit range once
+/// both cars are at least 15 m/s, which these two cars (40 m apart, launching together on
+/// the long straight) reach within the run, so the flagged car legitimately leaves the
+/// no-signal trace of the same layout. The run is deterministic, the transport status is
+/// the accepted refresh, and the state machine started an episode.
 #[test]
 fn refreshed_signals_reach_the_state_machine_deterministically() {
-    let (hash, world) = refreshed_signals_trace();
-    let (again, _) = refreshed_signals_trace();
+    let (hash, world) = refreshed_signals_trace_of(world_from(STRAIGHT_LAUNCH_S), true);
+    let (again, _) = refreshed_signals_trace_of(world_from(STRAIGHT_LAUNCH_S), true);
     assert_eq!(hash, again, "the run is deterministic");
-    assert_ne!(
-        hash, 0x9ac0a1b58ed05100,
-        "the signal changes the flagged car"
-    );
+    let (no_signal, _) = refreshed_signals_trace_of(world_from(STRAIGHT_LAUNCH_S), false);
+    assert_ne!(hash, no_signal, "the signal changes the flagged car");
     // Re-frozen at B2-3, unchanged by Amendment 3 and re-frozen at Amendment 4 (the speed
-    // cap is now an absolute speed and binds on the straight; the no-signal trace above is the
-    // pre-B1 value).
-    assert_eq!(hash, 0x75d579fd6c1a4bf2);
+    // cap is now an absolute speed and binds on the straight). Amendment 5 (the pass
+    // corridor around the reference trajectory) moved this test to a launch on the long
+    // straight: from the first corner, the layout of the no-signal trace below, the
+    // maneuver is now deferred (see the next test) and the trace stays the no-signal one.
+    assert_eq!(hash, EXPECTED_STRAIGHT_LAUNCH_HASH);
     let status = world.driver(VehicleId(0)).unwrap().blue_flag_status();
     assert_eq!(status.reason, BlueFlagReason::AwaitingBehavior);
     // The signal reached the state machine: it was perceived and acted on.
@@ -129,6 +142,27 @@ fn refreshed_signals_reach_the_state_machine_deterministically() {
         status.yielding
     );
     assert_eq!(counters.episodes_started, 1);
+}
+
+/// Amendment 5: from the first corner the target outside the reference-line corridor does
+/// not fit (Geometry / NoSide deferrals), the maneuver never starts, and a deferral leaves
+/// every Driver output bitwise identical to the frozen no-signal trace.
+#[test]
+fn a_deferred_maneuver_leaves_the_flagged_trace_unchanged() {
+    let (hash, world) = refreshed_signals_trace_of(self::world(), true);
+    assert_eq!(hash, 0x9ac0a1b58ed05100, "the frozen pre-B1 trace");
+    let status = world.driver(VehicleId(0)).unwrap().blue_flag_status();
+    assert_eq!(status.reason, BlueFlagReason::AwaitingBehavior);
+    let counters = status.yielding.counters;
+    assert_eq!(counters.episodes_started, 0, "{:?}", status.yielding);
+    assert!(counters.count(sim_core::YieldReason::PerceptionDelay) > 0);
+    assert!(
+        counters.count(sim_core::YieldReason::Geometry)
+            + counters.count(sim_core::YieldReason::NoSide)
+            > 0,
+        "{:?}",
+        status.yielding
+    );
 }
 
 #[test]

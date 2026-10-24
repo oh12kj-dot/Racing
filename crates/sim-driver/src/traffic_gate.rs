@@ -24,9 +24,11 @@
 //!   `|dt| <= hw_ego + hw_car + 1 m + U_t`, with `hl`/`hw` the half length/width
 //!   projected on the track axes by each body's yaw. Both comparisons are inclusive.
 //!   All station differences use [`sim_track::Track::signed_delta_s`].
-//! - **Passer exemption.** The passer is skipped at an ego time only while its
-//!   predicted `t` is inside its own pass corridor and the ego's `t` at that same time
-//!   is outside it. During an outward move the ego is inside the corridor until it
+//! - **Passer exemption.** The pass corridor is `T(s) +- half` around the reference
+//!   trajectory (Amendment 5, item 1). The passer is skipped at an ego time only while
+//!   its predicted offset from the trajectory (at its own predicted station) is inside
+//!   the corridor and the ego's offset at that same time is outside it. During an
+//!   outward move the ego is inside the corridor until it
 //!   leaves it, so the passer conflicts exactly when its predicted gap
 //!   `gap(t) = gap0 - closing t - 1/2 * 2.0 * t^2` reaches the sum of the projected
 //!   half lengths plus 10 m before the ego leaves the corridor (Amendment 3, item 3;
@@ -55,29 +57,43 @@ pub(crate) const MIN_SPEED_MPS: f64 = 1.0;
 /// Upper bound on ego time samples; beyond it the input is rejected.
 const MAX_STEPS: f64 = 200_000.0;
 
-/// The passer's pass corridor in track `t` (closed interval) and its identity.
+/// The passer's pass corridor and its identity (contract Amendment 5, item 1).
+///
+/// The passer is expected on the racing line, so the corridor is built around the
+/// **reference trajectory**, not around the passer's instantaneous `t`: at station `s` it
+/// is `T(s) +- half` (closed), with `half` the sum of both projected half widths plus 1 m.
+/// In terms of the offset `q = t - T(s)` from the trajectory it is the constant interval
+/// `[-half, half]`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct PassCorridor {
     pub id: u32,
-    pub lo: f64,
-    pub hi: f64,
+    /// Half width of the corridor around the reference trajectory [m].
+    pub half: f64,
 }
 
 impl PassCorridor {
-    /// The passer's perceived `t` plus or minus the sum of both projected half widths
-    /// and 1 m.
+    /// `half = ego projected half width + passer projected half width + 1 m`.
     pub(crate) fn around(
         id: u32,
-        passer_t: f64,
         ego_projected_half_width: f64,
         passer_projected_half_width: f64,
     ) -> Self {
-        let half = ego_projected_half_width + passer_projected_half_width + LAT_MARGIN_M;
         Self {
             id,
-            lo: passer_t - half,
-            hi: passer_t + half,
+            half: ego_projected_half_width + passer_projected_half_width + LAT_MARGIN_M,
         }
+    }
+
+    /// Whether a body at trajectory offset `q` is inside the (closed) corridor.
+    pub(crate) fn contains(&self, q: f64) -> bool {
+        q.abs() <= self.half
+    }
+
+    /// Whether a body at trajectory offset `q` is outside the corridor. The boundary
+    /// counts as outside (the open interior is the only "inside" for the ego); NaN is not
+    /// outside, so a NaN offset never earns the exemption.
+    pub(crate) fn clears(&self, q: f64) -> bool {
+        q.abs() >= self.half
     }
 }
 
@@ -202,7 +218,7 @@ pub(crate) fn check_traffic(ctx: &GeometryCtx<'_>, query: &TrafficQuery<'_>) -> 
         && query.start_s.is_finite()
         && query
             .passer
-            .is_none_or(|p| p.lo.is_finite() && p.hi.is_finite() && p.lo <= p.hi))
+            .is_none_or(|p| p.half.is_finite() && p.half >= 0.0))
     {
         return invalid;
     }
@@ -242,9 +258,15 @@ pub(crate) fn check_traffic(ctx: &GeometryCtx<'_>, query: &TrafficQuery<'_>) -> 
         let (ego_pl, ego_pw) = projected_half_extents(ego_hl, ego_hw, yaw);
         report.samples += 1;
         let exemption = |car: &crate::perception::NeighbourTruth| {
-            let t_car = car.t + car.t_dot * lead;
             query.passer.is_some_and(|p| {
-                p.id == car.id && p.lo <= t_car && t_car <= p.hi && !(p.lo < t_ego && t_ego < p.hi)
+                if p.id != car.id {
+                    return false;
+                }
+                // The passer's offset from the reference trajectory at its own predicted
+                // station, and the ego's offset from it at the ego station (path offset).
+                let s_car = track.wrap_s(car.s + car.s_dot * lead);
+                let q_car = car.t + car.t_dot * lead - ctx.trajectory.t_at(s_car);
+                p.contains(q_car) && p.clears(q)
             })
         };
         if k == 0 {
@@ -502,16 +524,11 @@ mod tests {
             assert_eq!(reason(&fx, &q), incomplete, "{start} {len} {v} {rt}");
         }
         let mut q = query(&snap, &path, 0.0, 30.0, 20.0, 0.35);
-        q.passer = Some(PassCorridor {
-            id: 1,
-            lo: 2.0,
-            hi: 1.0,
-        });
+        q.passer = Some(PassCorridor { id: 1, half: -1.0 });
         assert_eq!(reason(&fx, &q), incomplete);
         q.passer = Some(PassCorridor {
             id: 1,
-            lo: f64::NAN,
-            hi: 1.0,
+            half: f64::NAN,
         });
         assert_eq!(reason(&fx, &q), incomplete);
         // A valid input on the same snapshot is answered.
@@ -734,14 +751,13 @@ mod tests {
             target: q,
             l_trans,
         });
-        let corridor = PassCorridor::around(7, t0, fx.width / 2.0, 0.95);
+        let corridor = PassCorridor::around(7, fx.width / 2.0, 0.95);
         // The ego time at which the outward path leaves the corridor (on the gate's grid).
         let exit = (0..)
             .map(|k| k as f64 * SIM_DT)
             .find(|x| {
                 let s = fx.track.wrap_s(start + v * x);
-                let t = fx.trajectory.t_at(s) + path.dt(&fx.track, s);
-                !(corridor.lo < t && t < corridor.hi)
+                corridor.clears(path.dt(&fx.track, s))
             })
             .unwrap();
         assert!(exit > 0.5 && exit < 2.5, "exit {exit}");
@@ -888,7 +904,7 @@ mod tests {
         // The passer runs 8 m behind the ego, in the ego's original lane.
         let passer = car(7, start - 8.0, t0, v);
         let other = car(8, start - 8.0, t0, v);
-        let corridor = PassCorridor::around(7, t0, ego_pw, car_pw);
+        let corridor = PassCorridor::around(7, ego_pw, car_pw);
         let run = |offset: f64, cars: &[NeighbourTruth], corridor: Option<PassCorridor>| {
             let path = fx.hold(start, offset);
             let snap = snapshot_of(cars, 0);
@@ -897,7 +913,7 @@ mod tests {
             check_traffic(&fx.ctx(), &q).reason
         };
         // Offset 4 m: the ego is outside the corridor (its half span is under 3.5 m).
-        assert!(corridor.hi - t0 < 4.0 - 0.5);
+        assert!(corridor.half < 4.0 - 0.5);
         assert_eq!(
             run(4.0, &[passer], None),
             TrafficReason::Conflict { car: 7 }
@@ -913,10 +929,10 @@ mod tests {
             run(0.0, &[passer], Some(corridor)),
             TrafficReason::Conflict { car: 7 }
         );
-        // The passer outside its own corridor: no exemption.
-        let shifted = PassCorridor::around(7, t0 + 12.0, ego_pw, car_pw);
+        // The passer outside its own corridor (12 m off the reference line): no exemption.
+        let off_line = car(7, start - 8.0, t0 + 12.0, v);
         assert_eq!(
-            run(4.0, &[passer], Some(shifted)),
+            run(4.0, &[off_line], Some(corridor)),
             TrafficReason::Conflict { car: 7 }
         );
         // The exemption belongs to the passer's id only.
@@ -931,38 +947,62 @@ mod tests {
     }
 
     /// The corridor is a closed interval for the passer, and the ego counts as
-    /// outside on its boundary.
+    /// outside on its boundary. The corridor is `T(s) +- half`: the offsets are measured
+    /// from the reference trajectory.
     #[test]
     fn passer_exemption_boundaries() {
         let fx = Fx::new();
-        let path = fx.centre_at_zero(); // ego t is exactly 0.0 at s = 0
+        let t0 = fx.trajectory.t_at(0.0);
         let reaction = 0.0; // one sample at ego time 0, no uncertainty
-        let run = |lo: f64, hi: f64, p: NeighbourTruth| {
+                            // `ego_q`: the ego's offset from the trajectory (a hold path); the passer's own
+                            // offset is what the gate computes from its `t`.
+        let run = |half: f64, ego_q: f64, p: NeighbourTruth| {
+            let path = fx.hold(0.0, ego_q);
+            assert_eq!(path.dt(&fx.track, 0.0), ego_q, "the hold offset is exact");
             let snap = snapshot_of(&[p], 0);
             let mut q = query(&snap, &path, 0.0, 0.0, 20.0, reaction);
-            q.passer = Some(PassCorridor { id: 7, lo, hi });
+            q.passer = Some(PassCorridor { id: 7, half });
             check_traffic(&fx.ctx(), &q).reason
         };
-        let passer = car(7, 0.0, -2.0, 0.0);
-        // Ego t = 0 sits on `hi`: outside, so the passer inside [lo, hi] is exempt.
-        assert_eq!(run(-5.0, 0.0, passer), TrafficReason::Ok);
+        let passer = car(7, 0.0, t0 + 1.0, 0.0);
+        // Ego offset 3.0 sits on `half`: outside, so the passer inside is exempt.
+        assert_eq!(run(3.0, 3.0, passer), TrafficReason::Ok);
         // A hair inside the corridor: the ego is within it, no exemption.
         assert_eq!(
-            run(-5.0, 1e-300, passer),
+            run(next_up(3.0), 3.0, passer),
             TrafficReason::Conflict { car: 7 }
         );
         // The same on the low side.
-        assert_eq!(run(0.0, 5.0, car(7, 0.0, 2.0, 0.0)), TrafficReason::Ok);
+        let low = car(7, 0.0, t0 - 1.0, 0.0);
+        assert_eq!(run(3.0, -3.0, low), TrafficReason::Ok);
         assert_eq!(
-            run(-1e-300, 5.0, car(7, 0.0, 2.0, 0.0)),
+            run(next_up(3.0), -3.0, low),
             TrafficReason::Conflict { car: 7 }
         );
         // The passer on the corridor edge is inside (closed); a hair outside is not.
-        assert_eq!(run(-2.0, 0.0, passer), TrafficReason::Ok);
+        let edge = car(7, 0.0, t0 + 4.9, 0.0);
+        let qe = edge.t - t0;
+        assert_eq!(run(qe, 5.0, edge), TrafficReason::Ok);
         assert_eq!(
-            run(-f64::from_bits(2.0f64.to_bits() - 1), 0.0, passer),
+            run(f64::from_bits(qe.to_bits() - 1), 5.0, edge),
             TrafficReason::Conflict { car: 7 }
         );
+        // The corridor follows the reference line: the same offsets give the same
+        // verdicts at another station, where the line runs elsewhere.
+        let s2 = 1500.0;
+        let t2 = fx.trajectory.t_at(s2);
+        assert!((t2 - t0).abs() > 1.0, "the reference line differs here");
+        let path = fx.hold(s2, 3.0);
+        let p2 = car(7, s2, t2 + 1.0, 0.0);
+        let snap = snapshot_of(&[p2], 0);
+        let mut q = query(&snap, &path, s2, 0.0, 20.0, reaction);
+        q.passer = Some(PassCorridor { id: 7, half: 3.0 });
+        assert_eq!(reason(&fx, &q), TrafficReason::Ok);
+        q.passer = Some(PassCorridor {
+            id: 7,
+            half: next_up(3.0),
+        });
+        assert_eq!(reason(&fx, &q), TrafficReason::Conflict { car: 7 });
     }
 
     /// The exemption telemetry (Amendment 2, item 4) reports the exemption state at ego
@@ -970,41 +1010,38 @@ mod tests {
     #[test]
     fn exemption_telemetry_reports_the_state_at_ego_time_zero() {
         let fx = Fx::new();
-        let path = fx.centre_at_zero();
-        let passer = car(7, 0.0, -2.0, 0.0);
+        let t0 = fx.trajectory.t_at(0.0);
+        let path = fx.hold(0.0, 3.0); // the ego stands 3 m from the line
+        let passer = car(7, 0.0, t0 + 1.0, 0.0);
         let snap = snapshot_of(&[passer], 0);
         let report = |snap: &TrafficSnapshot, corridor: Option<PassCorridor>| {
             let mut q = query(snap, &path, 0.0, 0.0, 20.0, 0.0);
             q.passer = corridor;
             check_traffic(&fx.ctx(), &q)
         };
-        let c = |lo: f64, hi: f64| Some(PassCorridor { id: 7, lo, hi });
+        let c = |half: f64| Some(PassCorridor { id: 7, half });
         // No corridor: nothing to report.
         assert_eq!(report(&snap, None).passer_exempt_now, None);
-        // Ego t = 0 on `hi` is outside the corridor: exempt.
-        let r = report(&snap, c(-5.0, 0.0));
+        // Ego offset 3.0 on `half` is outside the corridor: exempt.
+        let r = report(&snap, c(3.0));
         assert_eq!(
             (r.reason, r.passer_exempt_now),
             (TrafficReason::Ok, Some(true))
         );
         // A hair inside: no exemption, and the verdict is the conflict.
-        let r = report(&snap, c(-5.0, 1e-300));
+        let r = report(&snap, c(next_up(3.0)));
         assert_eq!(
             (r.reason, r.passer_exempt_now),
             (TrafficReason::Conflict { car: 7 }, Some(false))
         );
         // A corridor for a car that is not in the snapshot.
         let mut q = query(&snap, &path, 0.0, 0.0, 20.0, 0.0);
-        q.passer = Some(PassCorridor {
-            id: 99,
-            lo: -5.0,
-            hi: 0.0,
-        });
+        q.passer = Some(PassCorridor { id: 99, half: 3.0 });
         assert_eq!(check_traffic(&fx.ctx(), &q).passer_exempt_now, None);
         // Another car (lower id) ends the check first: the passer state is still known.
-        let blocker = car(1, 0.0, 0.0, 0.0);
+        let blocker = car(1, 0.0, t0 + 3.0, 0.0);
         let snap2 = snapshot_of(&[blocker, passer], 0);
-        let r = report(&snap2, c(-5.0, 0.0));
+        let r = report(&snap2, c(3.0));
         assert_eq!(
             (r.reason, r.passer_exempt_now),
             (TrafficReason::Conflict { car: 1 }, Some(true))
@@ -1012,9 +1049,16 @@ mod tests {
     }
 
     #[test]
-    fn pass_corridor_is_the_perceived_t_plus_minus_widths_and_margin() {
-        let c = PassCorridor::around(4, 1.5, 0.9, 1.0);
+    fn pass_corridor_is_the_reference_line_plus_minus_widths_and_margin() {
+        let c = PassCorridor::around(4, 0.9, 1.0);
         assert_eq!(c.id, 4);
-        assert_eq!((c.lo, c.hi), (1.5 - 2.9, 1.5 + 2.9));
+        assert_eq!(c.half, 0.9 + 1.0 + 1.0);
+        // Closed for a passer, open for the ego: the boundary counts as outside.
+        assert!(c.contains(c.half) && c.contains(-c.half) && c.contains(0.0));
+        assert!(!c.contains(next_up(c.half)));
+        assert!(c.clears(c.half) && c.clears(-c.half) && c.clears(next_up(c.half)));
+        assert!(!c.clears(0.0) && !c.clears(f64::from_bits(c.half.to_bits() - 1)));
+        // NaN is neither inside for a passer nor outside for the ego.
+        assert!(!c.contains(f64::NAN) && !c.clears(f64::NAN));
     }
 }

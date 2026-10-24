@@ -18,10 +18,12 @@
 //! stays bitwise identical to the pre-B2 behaviour.
 //!
 //! Interpretations fixed here (none tuned from outcomes):
-//! - Pass corridor: the passer's snapshot `t` plus or minus the sum of the projected
-//!   half widths and 1 m ([`PassCorridor::around`]). A side's offset is the smallest
-//!   (largest) constant offset that puts the ego path outside the corridor at the
-//!   stations where the maneuver starts, ends its transition and ends its probe.
+//! - Pass corridor (Amendment 5, which replaces the passer-`t` corridor of the original
+//!   rule 1): the **reference trajectory** `T(s)` plus or minus the sum of the projected
+//!   half widths and 1 m ([`PassCorridor::around`]), because the passer is expected on
+//!   the racing line. In offsets from the trajectory it is the constant interval
+//!   `[-half, half]`. A side's offset is the nearest constant offset outside it plus
+//!   [`CLEAR_MARGIN_M`]: `+-(half + 0.1 m)`, i.e. `|q| >= sum of half widths + 1.1 m`.
 //! - `|Δt|` of the side rule is the offset change from the current completed offset.
 //! - The ego's predicted station for gate T is its perceived station advanced by the
 //!   snapshot age (the perceived state and the snapshot are samples of the same
@@ -59,6 +61,12 @@
 //! - Telemetry only: the passer exemption of the Hold gate T is observed every Hold tick
 //!   and its toggles are counted ([`YieldCounters::hold_exempt_toggles`]). There is no
 //!   hysteresis.
+//!
+//! Amendment 5 (2026-10-24, `docs/phase-4-blue-flag-b2-hybrid.md`), which replaces the
+//! pass corridor around the passer's instantaneous `t` by the corridor around the
+//! reference trajectory (see above): the yield target, the separation latch of `v_sep`
+//! and gate T's passer exemption all use it. The side rule (smaller offset change, tie to
+//! the left), the latch and every other rule are unchanged.
 //!
 //! Amendment 4 (2026-10-24, `docs/phase-4-blue-flag-b2-hybrid.md`), which replaces the
 //! speed-cap reference `0.90 * v_profile(s)` of the original rules:
@@ -106,11 +114,12 @@ pub(crate) const CAP_RAMP_MPS2: f64 = 2.0;
 const PASSER_AHEAD_MARGIN_M: f64 = 10.0;
 /// Length of the synthetic constant-offset path used to revalidate a hold [m].
 const HOLD_PATH_SPAN_M: f64 = 10.0;
-/// The side offset is placed this far beyond the pass-corridor edge [m]. The corridor
-/// is rebuilt every tick from projected half widths that change by centimetres with
-/// the yaw, and gate T's passer exemption needs the ego path strictly outside it; a
-/// target exactly on the edge would flip the exemption on rounding. Engineering
-/// choice for numerical robustness, fixed before any closed-loop run.
+/// The side offset is placed this far beyond the pass-corridor edge [m] (Amendment 5:
+/// `|q| >= sum of half widths + 1.1 m`). The corridor is rebuilt every tick from projected
+/// half widths that change by centimetres with the yaw, and gate T's passer exemption
+/// needs the ego path strictly outside it; a target exactly on the edge would flip the
+/// exemption on rounding. Engineering choice for numerical robustness, fixed before any
+/// closed-loop run.
 const CLEAR_MARGIN_M: f64 = 0.1;
 /// The passer may be slower than the ego by at most this much and still start a
 /// maneuver [m/s] (Amendment 3, item 1; inclusive).
@@ -509,7 +518,7 @@ impl<'a> Tick<'a> {
         let (_, ego_pw) = self.ego_extents();
         let (_, car_pw) =
             projected_half_extents(passer.half_length, passer.half_width, passer.yaw_rel);
-        PassCorridor::around(passer.id, passer.t, ego_pw, car_pw)
+        PassCorridor::around(passer.id, ego_pw, car_pw)
     }
 
     /// Gate T for `path` over `length` metres from the perceived station.
@@ -563,36 +572,18 @@ impl<'a> Tick<'a> {
     }
 
     /// Offset (relative to the trajectory) and transition length of the side's
-    /// candidate that clears `corridor` at the key stations of the maneuver.
+    /// candidate (Amendment 5, item 1): the nearest constant offset outside the corridor
+    /// around the reference trajectory, plus [`CLEAR_MARGIN_M`], so `|q| = half + 0.1 m`.
     fn side_offset(
         &self,
         side: YieldSide,
         corridor: &PassCorridor,
         start_offset: f64,
     ) -> (f64, f64) {
-        let track = self.i.track;
-        let traj = self.i.trajectory;
-        let fold = |l: f64| {
-            let stations = [self.s, self.s + l, self.s + l + PROBE_M];
-            let mut q = match side {
-                YieldSide::Left => f64::NEG_INFINITY,
-                YieldSide::Right => f64::INFINITY,
-            };
-            for st in stations {
-                let t_ref = traj.t_at(track.wrap_s(st));
-                q = match side {
-                    YieldSide::Left => q.max(corridor.hi + CLEAR_MARGIN_M - t_ref),
-                    YieldSide::Right => q.min(corridor.lo - CLEAR_MARGIN_M - t_ref),
-                };
-            }
-            q
+        let q = match side {
+            YieldSide::Left => corridor.half + CLEAR_MARGIN_M,
+            YieldSide::Right => -(corridor.half + CLEAR_MARGIN_M),
         };
-        let mut l = self.transition_length(0.0);
-        let mut q = fold(l);
-        for _ in 0..3 {
-            l = self.transition_length(q - start_offset);
-            q = fold(l);
-        }
         // The Planner computes the length from the target it is handed.
         (q, self.transition_length(q - start_offset))
     }
@@ -1034,7 +1025,8 @@ impl YieldMachine {
         t.i.tick.saturating_sub(since) >= t.i.delay_ticks as u64
     }
 
-    /// Latches perceived achieved separation: the ego is outside the pass corridor.
+    /// Latches perceived achieved separation: the ego is outside the pass corridor around
+    /// the reference trajectory (its offset from the trajectory is at least `half`).
     fn update_separation(&mut self, t: &Tick<'_>) {
         if self.cap_started {
             return;
@@ -1046,8 +1038,8 @@ impl YieldMachine {
             return;
         };
         let c = t.pass_corridor(passer);
-        let ego_t = t.i.perceived.t;
-        if ego_t <= c.lo || ego_t >= c.hi {
+        let ego_q = t.i.perceived.t - t.i.trajectory.t_at(t.s);
+        if c.clears(ego_q) {
             self.cap_started = true;
             self.latch_v_sep(t, passer);
         }
@@ -1942,19 +1934,11 @@ mod tests {
             v: 45.0,
             snapshot: TrafficSnapshot::incomplete(0, SnapshotIssue::SampleMissing),
         };
-        let wide = PassCorridor {
-            id: 1,
-            lo: -50.0,
-            hi: 50.0,
-        };
+        let wide = PassCorridor { id: 1, half: 50.0 };
         assert!(t.choose_side(&wide, 0.0).is_none());
         // A normal corridor on the straight has a left candidate (the right edge is
-        // outside the track limits for a passer on the reference line).
-        let on_line = PassCorridor {
-            id: 1,
-            lo: fx.trajectory.t_at(t.s) - 3.0,
-            hi: fx.trajectory.t_at(t.s) + 3.0,
-        };
+        // outside the track limits: the reference line sits at t = -6.48 there).
+        let on_line = PassCorridor { id: 1, half: 3.0 };
         let cand = t.choose_side(&on_line, 0.0).expect("a side exists");
         assert_eq!(cand.side, YieldSide::Left);
         assert!(cand.q > 0.0);
@@ -1965,65 +1949,102 @@ mod tests {
         );
     }
 
+    /// Amendment 5, item 1: the candidates are `+-(half + 0.1 m)` around the reference
+    /// trajectory (the same magnitude on both sides); the smaller offset change wins and
+    /// an exact tie goes to the left.
     #[test]
     fn the_nearer_side_wins_and_a_tie_goes_left() {
         let fx = Fx::new();
-        // Mirror the on-line passer to the other side of the lane: the right side is
-        // the nearer one when the ego stands on the left of the corridor centre.
-        let mut sim = Sim::new(&fx, STRAIGHT_S, 45.0);
-        let _ = sim.run_until(20, |_| false);
-        let table = KnotTable::for_corridor(&fx.track, &fx.corridor);
-        let snap_fn = || TrafficSnapshot::incomplete(0, SnapshotIssue::SampleMissing);
-        let input = YieldInput {
-            tick: 0,
-            signal: BlueFlagStatus::default(),
-            delay_ticks: DELAY,
-            avoidance_active: false,
-            track: &fx.track,
-            corridor: &fx.corridor,
-            trajectory: &fx.trajectory,
-            speed_profile: &fx.speed_profile,
-            envelope: &fx.envelope,
-            perceived: &sim.last_perceived,
-            snapshot: &snap_fn,
-            reaction_time: fx.model.reaction_time,
-            ego_half_length: fx.half_length,
-            ego_half_width: fx.half_width,
-            scenario_offset: 0.0,
-        };
-        let ctx = GeometryCtx::from_table(
-            &fx.track,
-            &fx.corridor,
-            &fx.trajectory,
-            &fx.envelope,
-            2.0 * fx.half_length,
-            2.0 * fx.half_width,
-            &table,
-        );
-        let t = Tick {
-            i: &input,
-            ctx,
-            s: fx.track.wrap_s(sim.last_perceived.s),
-            v: 45.0,
-            snapshot: TrafficSnapshot::incomplete(0, SnapshotIssue::SampleMissing),
-        };
-        // On the straight the line sits at t = -6.48. A corridor of [-6.05, 0.05] can be
-        // cleared on both sides inside the limits (-9 .. +9): +6.53 m to the left or
-        // +0.43 m to the right of the line.
-        let centre = PassCorridor {
-            id: 1,
-            lo: -6.05,
-            hi: 0.05,
-        };
-        let from_line = t.choose_side(&centre, 0.0).expect("a side exists");
-        let from_left = t.choose_side(&centre, 5.0).expect("a side exists");
-        assert_eq!(from_line.side, YieldSide::Right);
-        assert_eq!(from_left.side, YieldSide::Left);
+        let corridor = PassCorridor { id: 1, half: 3.0 };
+        // A station where both sides fit inside the limits (the line is near the middle).
+        let mut found = 0;
+        let mut s = 0.0;
+        while s < fx.track.length() {
+            let probe = with_tick(&fx, s, 45.0, 0.0, |t| {
+                let at = |start: f64| t.choose_side(&corridor, start).map(|c| (c.side, c.q));
+                (at(0.0), at(-4.0), at(4.0))
+            });
+            if let (Some((tie, q_tie)), Some((from_right, q_r)), Some((from_left, q_l))) = probe {
+                if from_right == YieldSide::Right && from_left == YieldSide::Left {
+                    found += 1;
+                    // Both sides are at the same magnitude: half + the 0.1 m margin.
+                    assert_eq!(q_r, -(3.0 + CLEAR_MARGIN_M));
+                    assert_eq!(q_l, 3.0 + CLEAR_MARGIN_M);
+                    // From the line the changes are equal: the tie goes to the left.
+                    assert_eq!((tie, q_tie), (YieldSide::Left, 3.0 + CLEAR_MARGIN_M));
+                }
+            }
+            s += 25.0;
+        }
+        assert!(found > 3, "stations with both sides feasible: {found}");
         // Strict comparison: an exact tie keeps the first (left) candidate.
         assert!(is_nearer(1.4, 1.5));
         assert!(!is_nearer(1.5, 1.5));
         assert!(!is_nearer(-1.5, 1.5));
         assert!(is_nearer(-1.4, 1.5));
+    }
+
+    /// The corridor half width of the harness' cars at station `s` (both bodies have the
+    /// fixture's dimensions and the harness' ego has no heading error).
+    fn harness_half(fx: &Fx, s: f64) -> f64 {
+        let yaw = fx.trajectory.heading_offset_at(fx.track.wrap_s(s));
+        let (_, ego_pw) = projected_half_extents(fx.half_length, fx.half_width, yaw);
+        ego_pw + fx.half_width + 1.0
+    }
+
+    /// Amendment 5, item 1: the pass corridor is built around the reference trajectory, so
+    /// the yield target is `+-(half + 0.1 m)` from it whatever lateral position the passer
+    /// has, and the separation latch looks at the ego's offset from the trajectory.
+    #[test]
+    fn the_target_and_the_separation_latch_follow_the_reference_trajectory() {
+        let fx = Fx::new();
+        let mut targets = Vec::new();
+        for passer_dt in [-1.0, 0.0, 1.7] {
+            let mut sim = passer_sim(&fx);
+            sim.cars[0].t += passer_dt;
+            let mut first_target = None;
+            let mut latched = false;
+            let mut prev_q = 0.0_f64;
+            let mut prev_half = 0.0_f64;
+            for _ in 0..1500 {
+                sim.step();
+                if first_target.is_none() && sim.state() == YieldState::Outward {
+                    first_target = sim.last_out.target;
+                }
+                let p = sim.last_perceived;
+                let q = p.t - fx.trajectory.t_at(fx.track.wrap_s(p.s));
+                let half = harness_half(&fx, p.s);
+                if !latched && sim.status().v_sep.is_some() {
+                    latched = true;
+                    // The ego is outside the corridor around the line on the latch tick and
+                    // inside it on the tick before (the passer's own t plays no part).
+                    assert!(q.abs() >= half, "{passer_dt}: |q| {} half {half}", q.abs());
+                    assert!(
+                        prev_q.abs() < prev_half,
+                        "{passer_dt}: {prev_q} {prev_half}"
+                    );
+                }
+                prev_q = q;
+                prev_half = half;
+                if sim.state() == YieldState::Hold {
+                    break;
+                }
+            }
+            assert!(latched, "{passer_dt}: separation was never latched");
+            let q = first_target.expect("the maneuver starts");
+            let half = harness_half(&fx, STRAIGHT_S);
+            // |q| >= sum of the half widths + 1.1 m, at the nearest: half + 0.1.
+            assert!(q.abs() >= 2.0 * fx.half_width + 1.1 - 1e-9, "{q}");
+            assert!(
+                (q.abs() - (half + CLEAR_MARGIN_M)).abs() < 0.01,
+                "{q} {half}"
+            );
+            targets.push(q.to_bits());
+        }
+        assert!(
+            targets.iter().all(|t| *t == targets[0]),
+            "the target does not depend on the passer's t: {targets:?}"
+        );
     }
 
     #[test]
@@ -2311,12 +2332,7 @@ mod tests {
         let v = 45.0;
         let (gap, hl, closing) = (40.0, 4.8, 2.0);
         with_tick(&fx, STRAIGHT_S, v, 0.0, |t| {
-            let line = fx.trajectory.t_at(t.s);
-            let corridor = PassCorridor {
-                id: 1,
-                lo: line - 3.0,
-                hi: line + 3.0,
-            };
+            let corridor = PassCorridor { id: 1, half: 3.0 };
             let cand = t.choose_side(&corridor, 0.0).expect("a side exists");
             let st = t
                 .stations(&cand, gap, hl, closing)
@@ -2366,12 +2382,7 @@ mod tests {
         // Where the left offset has run out of track the window is shorter than the
         // maneuver: no stations.
         with_tick(&fx, 800.0, v, 0.0, |t| {
-            let line = fx.trajectory.t_at(t.s);
-            let corridor = PassCorridor {
-                id: 1,
-                lo: line - 3.0,
-                hi: line + 3.0,
-            };
+            let corridor = PassCorridor { id: 1, half: 3.0 };
             let cand = t.choose_side(&corridor, 0.0).expect("a side exists");
             assert!(t.stations(&cand, gap, hl, closing).is_none());
         });

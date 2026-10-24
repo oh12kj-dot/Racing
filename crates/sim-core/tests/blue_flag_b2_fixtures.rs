@@ -568,6 +568,12 @@ fn verdict(fixture: &Fixture, r: &Run) -> Result<String, String> {
 }
 
 fn write_log(r: &Run, number: u32) {
+    // The evidence of a preregistered run is kept: later runs of this suite (for example
+    // the workspace tests, which run the current behaviour) do not overwrite it unless
+    // `B2_WRITE_EVIDENCE` is set.
+    if std::env::var_os("B2_WRITE_EVIDENCE").is_none() {
+        return;
+    }
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/blue-flag-b2-fixtures");
     std::fs::create_dir_all(&dir).expect("log dir");
     let file = dir.join(format!("{number:02}_{}.log", r.name));
