@@ -34,14 +34,12 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-なし。Opus裁定待ち（v5は8/11 PASS・3 FAILのため、Opus reviewとStage C事前登録へは進まない）。
+Opus裁定（v5）: [Amendment 6](docs/phase-4-blue-flag-b2-hybrid.md)。挙動規則は変更なし、fixture v6（#3 hazardをyielderの現レーンへ、#6述語{Geometry,NoSide}＋hairpin内Outward無し、#8 L−600〜L−400 mで配信）を先にcommitし1回だけ実行。全passならOpus独立reviewへ。
 
-Opus裁定の論点（[結果v5](docs/phase-4-blue-flag-b2-fixture-results-v5.md)の証拠に基づく。調整・再試行は裁定まで行わない）:
-- #3: hazardを基準線上に置くと、回廊外（1〜4m左）のyielderにはAvoidanceが立たない。「Outward中のAvoidance割り込み」を再現する配置・trigger（例: yielderの現在laneに置く、近距離に置く）をv6で再登録するか、契約の述語を変えるか。
-- #6: 不適合geometryではNoSide/LowSpeedが先に出る（Geometryは0 tick）。述語をDeferral(any of Geometry/NoSide/LowSpeed)等へ変えるか、Geometry deferralが出る位置を再登録するか。
-- #8: seam手前のGeometry deferralが長く、Outwardがseam後。wrapを含む配置の再登録（窓がseamを跨ぐ位置）または述語の見直し。
-- #4: Hold lane上のhazardでyielderがlineへ戻り、passerがFollowingのまま追い越しは次episode。deadline Returnで完了（PASS）だが、passer追い越しの扱いは裁定事項。
-- 実offsetは指令+3.15mに対し+3.3〜+4.2m（過渡overshootと定常+0.15〜0.35m）。
+IMPORTANT IMPLEMENTATION CONTRACT:
+- 挙動コードは変更しない（fixture/runnerのみ）。
+- v6 specを単独commit後に実行、結果を見て変更しない。v1–v5証拠は保持。
+- 結果文書v6、TODO/HANDOFF更新。
 
 ## 別件（B2外）
 

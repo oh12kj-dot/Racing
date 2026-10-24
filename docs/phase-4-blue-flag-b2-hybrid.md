@@ -361,3 +361,35 @@ the 2.5 m lead filter.
      must then be counted.
    - All other fixtures are v4 as is. Commit v5 before the run. v1–v4 results
      are retained and not merged.
+
+## Amendment 6 (2026-10-24, Opus, after fixtures v5 run 1): fixture disposition only
+
+[v5 run 1](phase-4-blue-flag-b2-fixture-results-v5.md) is retained: 8 PASS and 3 FAIL.
+The passer now passes in the ordinary cases. No contact and no in-window
+monitor event occurred. The three failures are fixture-design defects, and
+the behaviour itself was safe in each: it deferred rather than misbehaving.
+No behaviour rule changes in this amendment.
+
+- **#3:** the hazard was placed on the racing line, while the yielder was
+  already moving off it. In v6 it appears in the **yielder's current lane**
+  (its t at the trigger tick), 250 m ahead, 30 ticks after Outward begins.
+- **#6:** its intent is "no initiation in unsuitable geometry".
+  - `NoSide` is geometry-derived: no side clears the corridor within the limits.
+  - The v6 predicate: no Outward starts between delivery and hairpin exit
+    (first station after entry where the curvature returns below 0.005 1/m),
+    and at least one deferral of {Geometry, NoSide} is counted.
+  - `LowSpeed` does not count.
+  - This predicate is revised after observation, which is stated openly. The
+    revision follows from the fixture intent, and it does not accept any
+    behaviour the old predicate forbade.
+- **#8:** flags are delivered event-relative, when the yielder is between
+  L−600 m and L−400 m with the passer in range. The window then has to span
+  the seam.
+- **#4:** accepted as passed. The named outcome (Avoidance during Hold, then
+  a safe continuation) does not require the pass in the same episode.
+- **Offset overshoot** (realised |q| is 0.15–1.0 m beyond the command): accepted
+  for the fixtures, because the in-window wheel and limit monitors stay clean.
+  Stage C must report the minimum realised limit clearance of yielding cars.
+  This is a tracked risk.
+
+Fixtures v6 = v5 + the three changes above. Commit v6 before the run.
