@@ -211,6 +211,10 @@ pub struct PlanOffset {
     pub aim_t: f64,
 }
 
+/// Length of the constant-offset path that replaces a just-started path on
+/// interruption (Opus decision 2, B2) [m].
+const CONSTANT_HOLD_SPAN_M: f64 = 1.0;
+
 /// 遷移長 `l_trans`（TASK-4-4 A-2）。`a = target - start_offset`。決定論的に固定 3 回反復。
 /// 拘束 (iii)（予見追従・`N_PREVIEW`）は TASK-4-4 P2 Architect 裁定で追加。
 fn compute_l_trans(a: f64, v0: f64, reaction_time: f64, envelope: &PerformanceEnvelope) -> f64 {
@@ -278,6 +282,9 @@ pub struct Planner {
     owner: PathOwner,
     /// 次に新規開始する [`OffsetPath`] へ付ける所有者（既定は Scenario）。
     target_owner: PathOwner,
+    /// BlueFlag speed cap (`v_target <= factor * v_profile(s)`). `None` is no cap
+    /// (the default, bitwise unchanged). Only the B2-3 state machine sets it.
+    speed_cap_factor: Option<f64>,
 }
 
 impl Planner {
@@ -292,6 +299,14 @@ impl Planner {
         self.target_owner = owner;
     }
 
+    /// Sets the BlueFlag speed cap factor. `None` (default) or a factor of `1.0` or
+    /// more is no cap; `Some(f)` limits `v_target` to `f * speed_profile.v_at(s)`
+    /// (a `min` with the existing limits). The ramp of the factor belongs to the
+    /// caller (the state machine).
+    pub(crate) fn set_speed_cap_factor(&mut self, factor: Option<f64>) {
+        self.speed_cap_factor = factor;
+    }
+
     /// 現在の横経路とその所有者（なければ `None`）。
     pub fn lateral_path(&self) -> Option<(PathOwner, LateralPath)> {
         self.lateral.map(|p| (self.owner, p))
@@ -302,7 +317,6 @@ impl Planner {
     /// `(H, D)` を登録順に試し、R5B 厳密証明と標本化ゲート G を通った最初の組を
     /// R5B settling として採用する（所有者は `owner`）。通る組が無ければ既存経路を
     /// そのまま続け [`SettlingOutcome::SettlingUnavailable`] を返す。
-    #[allow(dead_code)] // B2-3 の状態機械が呼ぶ。それまでは試験のみ。
     pub(crate) fn interrupt_with_settling(
         &mut self,
         ctx: &GeometryCtx<'_>,
@@ -314,9 +328,22 @@ impl Planner {
             return SettlingOutcome::NotNeeded;
         };
         let outcome = plan_settling(ctx, &active, s, speed);
-        if let SettlingOutcome::Settling(choice) = outcome {
-            self.lateral = Some(LateralPath::Settling(choice.path));
-            self.owner = owner;
+        match outcome {
+            SettlingOutcome::Settling(choice) => {
+                self.lateral = Some(LateralPath::Settling(choice.path));
+                self.owner = owner;
+            }
+            SettlingOutcome::Constant { offset } => {
+                // The path has just started (d = e = 0): hold the current offset.
+                self.lateral = Some(LateralPath::Offset(OffsetPath {
+                    start_s: ctx.track.wrap_s(s),
+                    start_offset: offset,
+                    target: offset,
+                    l_trans: CONSTANT_HOLD_SPAN_M,
+                }));
+                self.owner = owner;
+            }
+            SettlingOutcome::NotNeeded | SettlingOutcome::SettlingUnavailable => {}
         }
         outcome
     }
@@ -599,6 +626,11 @@ impl Planner {
             if let Some(vc) = req.v_cap {
                 v_target = v_target.min(vc);
             }
+        }
+
+        // BlueFlag speed cap (B2-3). `None` does nothing (no-signal stays bitwise).
+        if let Some(f) = self.speed_cap_factor {
+            v_target = v_target.min(f * v_cap);
         }
 
         v_target = clamp(v_target, 0.0, v_cap); // ★構造的保証・省略禁止（T-AI-04）。

@@ -15,6 +15,7 @@ use crate::perception::{
 };
 use crate::planner::{Plan, Planner};
 use crate::snapshot::{SnapshotBuffer, TrafficSnapshot};
+use crate::yielding::{YieldInput, YieldMachine};
 use crate::SIM_DT;
 use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile, Trajectory};
 use sim_math::{wrap_angle, Rng, Vec3};
@@ -89,6 +90,8 @@ pub struct Driver {
     /// Full all-car delayed snapshot ring (B2-2). Separate from `traffic`; draws no
     /// random numbers and is read only through [`Driver::traffic_snapshot`].
     snapshots: SnapshotBuffer,
+    /// Blue-flag yielding state machine (B2-3). Idle and inert without a signal.
+    yielding: YieldMachine,
     last_sim_tick: u64,
     decision: Decision,
     planner: Planner,
@@ -133,6 +136,7 @@ impl Driver {
             perception,
             traffic,
             snapshots: SnapshotBuffer::new(preview_delay),
+            yielding: YieldMachine::new(),
             last_sim_tick: 0,
             decision,
             planner: Planner::new(),
@@ -215,20 +219,43 @@ impl Driver {
             &traffic,
             &hazard_ctx,
         );
-        // 調停（R8）: Avoidance > Scenario（BlueFlag は予約: TASK-4-8）。回避が非活性なら
+        // BlueFlag yielding state machine (B2-3). Without a signal it is Idle and
+        // returns `YieldOutput::NONE` without touching anything.
+        let snapshots = &self.snapshots;
+        let sim_tick = obs.sim_tick;
+        let snapshot_fn = move || snapshots.snapshot(sim_tick);
+        let yield_out = self.yielding.step(
+            &YieldInput {
+                tick: obs.sim_tick,
+                signal: self.blue_flag.status(),
+                delay_ticks: self.perception.preview_delay_ticks(),
+                avoidance_active: intent.avoidance.is_some(),
+                track: obs.track,
+                corridor: obs.corridor,
+                trajectory: obs.trajectory,
+                speed_profile: obs.speed_profile,
+                envelope: &self.envelope,
+                perceived: &perceived,
+                snapshot: &snapshot_fn,
+                reaction_time: self.model.reaction_time,
+                ego_half_length: obs.ego_half_length,
+                ego_half_width: obs.ego_half_width,
+                scenario_offset: obs.target_offset_m,
+            },
+            &mut self.planner,
+        );
+        // 調停（R8）: Avoidance > BlueFlag > Scenario。どちらも非活性なら
         // `obs.target_offset_m` がそのまま通る（原則 1 適合・AI 出力の直接操作ではない）。
-        let target_offset = match intent.avoidance.and_then(|a| a.lateral_target) {
-            Some(lt) => lt,
-            None => obs.target_offset_m,
+        let (target_offset, target_owner) = match intent.avoidance.and_then(|a| a.lateral_target) {
+            Some(lt) => (lt, PathOwner::Avoidance),
+            None => match yield_out.target {
+                Some(t) => (t, PathOwner::BlueFlag),
+                None => (obs.target_offset_m, PathOwner::Scenario),
+            },
         };
         // 新規開始する横経路の所有者タグ（値・分岐には影響しない。TASK-4-8 B2-1）。
-        self.planner.set_target_owner(
-            if intent.avoidance.and_then(|a| a.lateral_target).is_some() {
-                PathOwner::Avoidance
-            } else {
-                PathOwner::Scenario
-            },
-        );
+        self.planner.set_target_owner(target_owner);
+        self.planner.set_speed_cap_factor(yield_out.cap);
         let plan = self.planner.update(
             &intent,
             &perceived,
@@ -330,7 +357,10 @@ impl Driver {
     }
     /// Latest discrete authority perception; no yielding/compliance assertion.
     pub fn blue_flag_status(&self) -> BlueFlagStatus {
-        self.blue_flag.status()
+        BlueFlagStatus {
+            yielding: self.yielding.status(),
+            ..self.blue_flag.status()
+        }
     }
     /// 動的状態（読み出し）。
     pub fn driver_state(&self) -> &DriverState {

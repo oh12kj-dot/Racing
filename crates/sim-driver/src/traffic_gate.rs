@@ -10,11 +10,13 @@
 //!   its constant speed `v` along `s` and follows the planned lateral path, so its
 //!   station is `start_s + v x` and its `t` is the trajectory `t` plus the path offset.
 //! - **Horizon.** `tau = length / v + reaction_time`, where `length` is the remaining
-//!   maneuver length (including any hold probe the caller appends).
-//! - **Uncertainty.** `U_s = 1/2 * 9.81 * tau^2` longitudinally and
-//!   `U_t = 1/2 * 2.0 * tau^2` laterally. The contract gives one box per horizon, so
-//!   `tau` (not a shorter elapsed time) sizes it at every ego time. That is the
-//!   conservative reading; it is not tuned.
+//!   maneuver length (including any hold probe the caller appends). `tau` only sets
+//!   the end of the checked horizon: ego times `x` run over `[0, tau]`, and after the
+//!   planned path ends the ego keeps its final constant offset at constant speed.
+//! - **Uncertainty (contract Amendment 2026-10-24).** It is evaluated at each
+//!   prediction time `t = age + x`, measured from the snapshot sample tick:
+//!   `U_s(t) = 1/2 * 9.81 * t^2` longitudinally and `U_t(t) = 1/2 * 2.0 * t^2`
+//!   laterally. It is not the full-horizon `tau` at every sample.
 //! - **Conflict.** At some ego time `|ds| <= hl_ego + hl_car + 10 m + U_s` and
 //!   `|dt| <= hw_ego + hw_car + 1 m + U_t`, with `hl`/`hw` the half length/width
 //!   projected on the track axes by each body's yaw. Both comparisons are inclusive.
@@ -26,9 +28,6 @@
 //! The ego is sampled once per simulation tick of ego time (and at the exact end of
 //! the maneuver), so at the worst relative speed (about 100 m/s) it moves under 2 m
 //! between samples, well under the smallest conflict window.
-
-// Consumed by the B2-3 state machine; until it is wired it is exercised by tests only.
-#![allow(dead_code)]
 
 use crate::lateral::{GeometryCtx, LateralPath};
 use crate::snapshot::{SnapshotIssue, TrafficSnapshot};
@@ -100,9 +99,9 @@ pub(crate) struct TrafficReport {
     pub reason: TrafficReason,
     /// Horizon `length / v + reaction_time` [s] (0 when not computed).
     pub tau: f64,
-    /// Longitudinal uncertainty half extent [m].
+    /// Longitudinal uncertainty half extent at the last checked prediction time [m].
     pub uncertainty_s: f64,
-    /// Lateral uncertainty half extent [m].
+    /// Lateral uncertainty half extent at the last checked prediction time [m].
     pub uncertainty_t: f64,
     /// Ego time samples examined.
     pub samples: usize,
@@ -126,6 +125,7 @@ impl TrafficReport {
     }
 
     /// Gate T passed.
+    #[cfg(test)]
     pub(crate) fn pass(&self) -> bool {
         self.reason == TrafficReason::Ok
     }
@@ -185,10 +185,8 @@ pub(crate) fn check_traffic(ctx: &GeometryCtx<'_>, query: &TrafficQuery<'_>) -> 
     }
     let maneuver_time = length / v;
     let tau = maneuver_time + reaction;
-    let uncertainty_s = 0.5 * LON_ACCEL_ALLOWANCE * tau * tau;
-    let uncertainty_t = 0.5 * LAT_ACCEL_ALLOWANCE * tau * tau;
-    let steps = (maneuver_time / SIM_DT).ceil();
-    if !(uncertainty_s.is_finite() && uncertainty_t.is_finite() && steps <= MAX_STEPS) {
+    let steps = (tau / SIM_DT).ceil();
+    if !(tau.is_finite() && steps <= MAX_STEPS) {
         return invalid;
     }
     let steps = steps as usize;
@@ -199,12 +197,16 @@ pub(crate) fn check_traffic(ctx: &GeometryCtx<'_>, query: &TrafficQuery<'_>) -> 
 
     let mut report = TrafficReport::new(TrafficReason::Ok);
     report.tau = tau;
-    report.uncertainty_s = uncertainty_s;
-    report.uncertainty_t = uncertainty_t;
     report.cars = query.snapshot.cars().len();
 
     for k in 0..=steps {
-        let x = (k as f64 * SIM_DT).min(maneuver_time);
+        let x = (k as f64 * SIM_DT).min(tau);
+        // Prediction time from the snapshot sample tick, and the reachable-set boxes at it.
+        let lead = age + x;
+        let uncertainty_s = 0.5 * LON_ACCEL_ALLOWANCE * lead * lead;
+        let uncertainty_t = 0.5 * LAT_ACCEL_ALLOWANCE * lead * lead;
+        report.uncertainty_s = uncertainty_s;
+        report.uncertainty_t = uncertainty_t;
         let s_ego = track.wrap_s(start + v * x);
         let q = query.path.dt(track, s_ego);
         let slope = query.path.dt1(track, s_ego);
@@ -217,7 +219,6 @@ pub(crate) fn check_traffic(ctx: &GeometryCtx<'_>, query: &TrafficQuery<'_>) -> 
         let (ego_pl, ego_pw) = projected_half_extents(ego_hl, ego_hw, yaw);
         report.samples += 1;
         for car in query.snapshot.cars() {
-            let lead = age + x;
             let s_car = track.wrap_s(car.s + car.s_dot * lead);
             let t_car = car.t + car.t_dot * lead;
             let (car_pl, car_pw) =
@@ -562,41 +563,85 @@ mod tests {
         assert_eq!(check(yawed), TrafficReason::Ok);
     }
 
-    /// The horizon, the uncertainty boxes and the predicted motion, with a car that
-    /// moves with the ego so its relative offset stays fixed.
+    /// Contract Amendment 2026-10-24: the uncertainty box is evaluated at each
+    /// prediction time `t = age + x` from the snapshot sample tick, not at the
+    /// full horizon `tau` for every sample. A car that moves with the ego keeps a
+    /// fixed offset, so it conflicts exactly when `U(t)` has grown past the gap.
     #[test]
-    fn uncertainty_follows_the_horizon() {
+    fn uncertainty_grows_with_the_prediction_time() {
         let fx = Fx::new();
         let v = 20.0;
         let (length, reaction) = (60.0, 0.35);
         let tau = length / v + reaction;
-        let us = 0.5 * 9.81 * tau * tau;
         let path = fx.hold(100.0, 0.0);
-        // Ego and car half lengths, plus the margin; the projected extents differ from
-        // these by well under the 1.5 m bracket used below (the yaw is tiny here).
-        let base_s = fx.length / 2.0 + 2.4 + LON_MARGIN_M + us;
-        for (offset, expect_conflict) in [(base_s - 1.5, true), (base_s + 1.5, false)] {
-            let snap = snapshot_of(&[car(1, 100.0 + offset, fx.trajectory.t_at(100.0), v)], 0);
-            let q = query(&snap, &path, 100.0, length, v, reaction);
-            let r = check_traffic(&fx.ctx(), &q);
+        let t0 = fx.trajectory.t_at(100.0);
+        // Half lengths plus the margin; the projected extents differ from these by
+        // well under the slack used below (the yaw is tiny here).
+        let base_s = fx.length / 2.0 + 2.4 + LON_MARGIN_M;
+        let tol = SIM_DT + 0.02;
+        for (extra, age_ticks) in [(1.5_f64, 0usize), (12.0, 0), (4.0, 6)] {
+            let snap = snapshot_of(&[car(1, 100.0 + base_s + extra, t0, v)], age_ticks);
+            let age = age_ticks as f64 * SIM_DT;
+            let r = check_traffic(&fx.ctx(), &query(&snap, &path, 100.0, length, v, reaction));
             assert!((r.tau - tau).abs() < 1e-12);
-            assert!((r.uncertainty_s - us).abs() < 1e-9);
-            assert!((r.uncertainty_t - tau * tau).abs() < 1e-9);
-            assert_eq!(r.pass(), !expect_conflict, "offset {offset} {r:?}");
+            // First prediction time t with 0.5*9.81*t^2 >= extra, as ego time x = t - age.
+            // The car moves with the ego, but its sample is `age` older: the gap grew by v*age.
+            let gap = extra + v * age;
+            let x_expected = ((2.0 * gap / 9.81).sqrt() - age).max(0.0);
+            assert_eq!(
+                r.reason,
+                TrafficReason::Conflict { car: 1 },
+                "{extra} {r:?}"
+            );
+            let x = r.conflict_time.unwrap();
+            assert!(
+                (x - x_expected).abs() <= tol,
+                "x {x} vs {x_expected} ({extra})"
+            );
+            // Never the full-horizon reading: the box at the conflict is the small one.
+            let lead = age + x;
+            assert!((r.uncertainty_s - 0.5 * 9.81 * lead * lead).abs() < 1e-9);
+            assert!(r.uncertainty_s < 0.5 * 9.81 * tau * tau / 2.0);
         }
-        // The lateral box grows with the horizon as well (a short stretch keeps the
-        // reference line flat). U_t = tau^2 here.
+        // Beyond the largest box of the horizon (t = age + tau) there is no conflict.
+        let us_end = 0.5 * 9.81 * tau * tau;
+        let snap = snapshot_of(&[car(1, 100.0 + base_s + us_end + 1.0, t0, v)], 0);
+        let r = check_traffic(&fx.ctx(), &query(&snap, &path, 100.0, length, v, reaction));
+        assert!(r.pass(), "{r:?}");
+        assert!(
+            (r.uncertainty_s - us_end).abs() < 1e-9,
+            "last sample is tau"
+        );
+        // A car inside the full-horizon box (about 55 m) but outside the box of the
+        // early samples is found only later in time.
+        let snap = snapshot_of(&[car(1, 100.0 + base_s + 20.0, t0, v)], 0);
+        let r = check_traffic(&fx.ctx(), &query(&snap, &path, 100.0, length, v, reaction));
+        assert!(r.conflict_time.unwrap() > 1.5, "{r:?}");
+
+        // Laterally: U_t(t) = t^2 (2.0 m/s^2 allowance), a short stretch keeps the
+        // reference line flat. A car beside the ego conflicts when t^2 >= extra.
         let (length, reaction) = (5.0, 3.0);
         let tau = length / v + reaction;
-        let ut = tau * tau;
-        let base_t = fx.width / 2.0 + 0.95 + LAT_MARGIN_M + ut;
-        for (dt, expect_conflict) in [(base_t - 1.0, true), (base_t + 1.0, false)] {
-            let t0 = fx.trajectory.t_at(100.0);
-            let snap = snapshot_of(&[car(1, 100.0, t0 + dt, v)], 0);
-            let q = query(&snap, &path, 100.0, length, v, reaction);
-            let r = check_traffic(&fx.ctx(), &q);
-            assert_eq!(r.pass(), !expect_conflict, "dt {dt} {r:?}");
+        let base_t = fx.width / 2.0 + 0.95 + LAT_MARGIN_M;
+        for extra in [1.0_f64, 4.0] {
+            let snap = snapshot_of(&[car(1, 100.0, t0 + base_t + extra, v)], 0);
+            let r = check_traffic(&fx.ctx(), &query(&snap, &path, 100.0, length, v, reaction));
+            assert_eq!(
+                r.reason,
+                TrafficReason::Conflict { car: 1 },
+                "{extra} {r:?}"
+            );
+            let x = r.conflict_time.unwrap();
+            assert!(
+                (x - extra.sqrt()).abs() <= tol,
+                "x {x} vs {} ({extra})",
+                extra.sqrt()
+            );
         }
+        let snap = snapshot_of(&[car(1, 100.0, t0 + base_t + tau * tau + 1.0, v)], 0);
+        let r = check_traffic(&fx.ctx(), &query(&snap, &path, 100.0, length, v, reaction));
+        assert!(r.pass(), "{r:?}");
+        assert!((r.uncertainty_t - tau * tau).abs() < 1e-9);
     }
 
     #[test]
@@ -654,7 +699,7 @@ mod tests {
         // Car 1 is far ahead and static: reached only late in the maneuver.
         // Car 9 travels with the ego, inside the box from the start.
         let snap = snapshot_of(
-            &[car(1, 200.0 + 110.0, t0, 0.0), car(9, 200.0 + 30.0, t0, v)],
+            &[car(1, 200.0 + 110.0, t0, 0.0), car(9, 200.0 + 12.0, t0, v)],
             0,
         );
         let r = check_traffic(&fx.ctx(), &query(&snap, &path, 200.0, 60.0, v, 0.0));
@@ -667,7 +712,7 @@ mod tests {
         assert!(r.conflict_time.unwrap() > 1.0);
         // At the same time the lowest id is reported.
         let snap = snapshot_of(
-            &[car(6, 200.0 + 20.0, t0, v), car(3, 200.0 + 25.0, t0, v)],
+            &[car(6, 200.0 + 12.0, t0, v), car(3, 200.0 + 13.0, t0, v)],
             0,
         );
         let r = check_traffic(&fx.ctx(), &query(&snap, &path, 200.0, 60.0, v, 0.0));
@@ -733,7 +778,7 @@ mod tests {
     fn passer_exemption_boundaries() {
         let fx = Fx::new();
         let path = fx.centre_at_zero(); // ego t is exactly 0.0 at s = 0
-        let reaction = 3.0;
+        let reaction = 0.0; // one sample at ego time 0, no uncertainty
         let run = |lo: f64, hi: f64, p: NeighbourTruth| {
             let snap = snapshot_of(&[p], 0);
             let mut q = query(&snap, &path, 0.0, 0.0, 20.0, reaction);

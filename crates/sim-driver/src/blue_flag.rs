@@ -1,4 +1,5 @@
 //! Discrete authority transport only; no yielding or control policy.
+use crate::yielding::YieldStatus;
 use std::collections::VecDeque;
 
 /// A refresh valid for one simulation tick in a shared authority/Driver clock.
@@ -32,7 +33,7 @@ pub enum BlueFlagReason {
 }
 
 /// Read-only latest signal state, independent of the existing AI pipeline.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BlueFlagStatus {
     /// Accepted current refresh.
     pub current: Option<BlueFlagSignal>,
@@ -40,6 +41,10 @@ pub struct BlueFlagStatus {
     pub perceived: Option<BlueFlagSignal>,
     /// Latest-step reason.
     pub reason: BlueFlagReason,
+    /// Yielding state machine (B2-3): state, reason, latched side/passer/episode and
+    /// counters. Read-only; the transport itself leaves it at its default and
+    /// [`crate::Driver::blue_flag_status`] fills it in.
+    pub yielding: YieldStatus,
 }
 
 impl Default for BlueFlagStatus {
@@ -48,6 +53,7 @@ impl Default for BlueFlagStatus {
             current: None,
             perceived: None,
             reason: BlueFlagReason::None,
+            yielding: YieldStatus::default(),
         }
     }
 }
@@ -147,6 +153,7 @@ impl BlueFlagTransport {
             } else {
                 BlueFlagReason::PendingPerception
             },
+            yielding: YieldStatus::default(),
         };
     }
 }

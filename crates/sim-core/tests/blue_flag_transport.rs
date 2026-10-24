@@ -79,8 +79,12 @@ fn frozen_pre_b1_trace() {
     assert_eq!(hash, 0x9ac0a1b58ed05100);
 }
 
-#[test]
-fn refreshed_signals_preserve_frozen_noise_sensitive_trace() {
+/// B2-3: a refreshed signal now reaches the Driver's yielding state machine, so the
+/// flagged car legitimately leaves the no-signal trace (`frozen_pre_b1_trace`, which
+/// is unchanged). This test re-freezes the signal-carrying trace at B2-3: the run is
+/// deterministic, differs from the no-signal trace, and the transport status is still
+/// the accepted refresh.
+fn refreshed_signals_trace() -> (u64, World) {
     let mut world = world();
     let mut hash = 0xcbf29ce484222325;
     for tick in 0..600 {
@@ -98,7 +102,20 @@ fn refreshed_signals_preserve_frozen_noise_sensitive_trace() {
         world.step_sim_tick();
         trace_hash(&world, &mut hash);
     }
-    assert_eq!(hash, 0x9ac0a1b58ed05100);
+    (hash, world)
+}
+
+#[test]
+fn refreshed_signals_reach_the_state_machine_deterministically() {
+    let (hash, world) = refreshed_signals_trace();
+    let (again, _) = refreshed_signals_trace();
+    assert_eq!(hash, again, "the run is deterministic");
+    assert_ne!(
+        hash, 0x9ac0a1b58ed05100,
+        "the signal changes the flagged car"
+    );
+    // Re-frozen at B2-3 (the no-signal trace above is the pre-B1 value).
+    assert_eq!(hash, 0xb4501d8e43e0ade8);
     assert_eq!(
         world
             .driver(VehicleId(0))

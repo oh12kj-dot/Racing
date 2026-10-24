@@ -119,6 +119,11 @@ impl Corridor {
         self.interp(&self.white, s)
     }
 
+    /// ステーション数（>= 4）。ステーション間隔は `length / count`。
+    pub fn station_count(&self) -> usize {
+        self.stations.count
+    }
+
     /// 縁石を含む track-limits の回廊境界 `(t_right, t_left)`。線形補間。
     pub fn limit_bounds(&self, s: f64) -> (f64, f64) {
         self.interp(&self.limits, s)

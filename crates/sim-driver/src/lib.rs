@@ -41,6 +41,7 @@ mod planner;
 mod r5b;
 mod snapshot;
 mod traffic_gate;
+mod yielding;
 
 pub use blue_flag::{BlueFlagReason, BlueFlagSignal, BlueFlagStatus};
 pub use controller::Controller;
@@ -54,6 +55,7 @@ pub use perception::{
 };
 pub use planner::{OffsetPath, Plan, PlanOffset, Planner};
 pub use snapshot::{SnapshotIssue, TrafficSnapshot};
+pub use yielding::{YieldCounters, YieldReason, YieldSide, YieldState, YieldStatus};
 
 pub use sim_vehicle::ControlInput;
 

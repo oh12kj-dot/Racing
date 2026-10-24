@@ -9,14 +9,11 @@
 //! Nothing here draws random numbers, and nothing here runs unless a caller asks:
 //! with no interruption the Planner only dispatches to [`OffsetPath`] unchanged.
 
-// The gate G and the interruption search are consumed by B2-2/B2-3; until they are
-// wired they are exercised by tests only.
-#![allow(dead_code)]
-
 use crate::planner::OffsetPath;
 use crate::r5b::{R5b, R5bOutcome};
 use sim_line::{Corridor, PerformanceEnvelope, Trajectory};
 use sim_track::Track;
+use std::borrow::Cow;
 
 /// Who owns the active lateral path. Priority is Avoidance > BlueFlag > Scenario;
 /// the arbitration itself belongs to the B2-3 state machine.
@@ -69,6 +66,7 @@ impl SettlingPath {
         self.r5b.h
     }
 
+    #[cfg(test)]
     pub(crate) fn r5b(&self) -> &R5b {
         &self.r5b
     }
@@ -302,7 +300,40 @@ pub(crate) struct GeometryCtx<'a> {
     station_step: f64,
     /// Sorted partition points in `[0, length)`: corridor/trajectory stations and
     /// their +-1 m neighbours, plus the caller's extra knots.
+    knots: Cow<'a, [f64]>,
+}
+
+/// The partition points of a [`GeometryCtx`], built once and shared so that the
+/// per-tick state machine does not rebuild and sort them (B2-3).
+pub(crate) struct KnotTable {
+    station_step: f64,
     knots: Vec<f64>,
+}
+
+impl KnotTable {
+    /// `count` corridor stations (>= 4) plus the extra knots.
+    pub(crate) fn with_count(track: &Track, count: usize, extra_knots: &[f64]) -> Self {
+        let count = count.max(4);
+        let station_step = track.length() / count as f64;
+        let mut knots: Vec<f64> = Vec::with_capacity(3 * count + extra_knots.len());
+        for i in 0..count {
+            let s = i as f64 * station_step;
+            knots.extend([s, track.wrap_s(s - 1.0), track.wrap_s(s + 1.0)]);
+        }
+        knots.extend(extra_knots.iter().map(|&k| track.wrap_s(k)));
+        knots.sort_by(f64::total_cmp);
+        knots.dedup();
+        Self {
+            station_step,
+            knots,
+        }
+    }
+
+    /// The production table: the corridor's own stations plus every frame-table and
+    /// section knot of the road geometry ([`Track::geometry_knots`]).
+    pub(crate) fn for_corridor(track: &Track, corridor: &Corridor) -> Self {
+        Self::with_count(track, corridor.station_count(), &track.geometry_knots())
+    }
 }
 
 impl<'a> GeometryCtx<'a> {
@@ -310,6 +341,7 @@ impl<'a> GeometryCtx<'a> {
     /// built with (the Driver's line step). `extra_knots` are further partition
     /// points of the road geometry (e.g. frame/section knots); the sampled gate
     /// always includes the corridor stations and +-1 m around them.
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         track: &'a Track,
@@ -321,17 +353,8 @@ impl<'a> GeometryCtx<'a> {
         station_step_m: f64,
         extra_knots: &[f64],
     ) -> Self {
-        let length = track.length();
-        let count = (length / station_step_m).ceil().max(4.0);
-        let station_step = length / count;
-        let mut knots: Vec<f64> = Vec::with_capacity(3 * count as usize + extra_knots.len());
-        for i in 0..count as usize {
-            let s = i as f64 * station_step;
-            knots.extend([s, track.wrap_s(s - 1.0), track.wrap_s(s + 1.0)]);
-        }
-        knots.extend(extra_knots.iter().map(|&k| track.wrap_s(k)));
-        knots.sort_by(f64::total_cmp);
-        knots.dedup();
+        let count = (track.length() / station_step_m).ceil().max(4.0) as usize;
+        let table = KnotTable::with_count(track, count, extra_knots);
         Self {
             track,
             corridor,
@@ -339,14 +362,37 @@ impl<'a> GeometryCtx<'a> {
             envelope,
             vehicle_length,
             vehicle_width,
-            station_step,
-            knots,
+            station_step: table.station_step,
+            knots: Cow::Owned(table.knots),
+        }
+    }
+
+    /// A context over a shared [`KnotTable`] (no allocation, no sort).
+    pub(crate) fn from_table(
+        track: &'a Track,
+        corridor: &'a Corridor,
+        trajectory: &'a Trajectory,
+        envelope: &'a PerformanceEnvelope,
+        vehicle_length: f64,
+        vehicle_width: f64,
+        table: &'a KnotTable,
+    ) -> Self {
+        Self {
+            track,
+            corridor,
+            trajectory,
+            envelope,
+            vehicle_length,
+            vehicle_width,
+            station_step: table.station_step,
+            knots: Cow::Borrowed(&table.knots),
         }
     }
 
     /// The production construction (TASK-4-8 B2-2): the corridor stations and their
     /// +-1 m neighbours plus every frame-table and section knot of the road
     /// geometry ([`Track::geometry_knots`]).
+    #[cfg(test)]
     pub(crate) fn with_track_knots(
         track: &'a Track,
         corridor: &'a Corridor,
@@ -437,6 +483,7 @@ pub(crate) struct PointGates {
 }
 
 impl PointGates {
+    #[cfg(test)]
     pub(crate) fn passes(&self) -> bool {
         self.denominator >= DENOMINATOR_LIMIT
             && self.heading_add <= HEADING_ADD_LIMIT_RAD
@@ -603,8 +650,15 @@ pub(crate) struct SettlingChoice {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum SettlingOutcome {
     /// No lateral path is active or it already finished, or its lateral velocity is
-    /// exactly zero: there is no motion to settle and the path is left untouched.
+    /// exactly zero with a non-zero acceleration: nothing is replaced.
     NotNeeded,
+    /// The incomplete path has `d == 0 && e == 0` (its very start): there is no
+    /// motion to settle, so the caller replaces it with a constant-offset path at
+    /// the current offset (Opus decision 2, B2-1 report 2026-10-24).
+    Constant {
+        /// The current offset `y`, held.
+        offset: f64,
+    },
     /// The first of the 16 registered pairs that certifies.
     Settling(SettlingChoice),
     /// None of the 16 pairs certifies: the existing path continues.
@@ -633,7 +687,11 @@ pub(crate) fn plan_settling(
         return SettlingOutcome::SettlingUnavailable;
     }
     if d == 0.0 {
-        return SettlingOutcome::NotNeeded;
+        return if e == 0.0 {
+            SettlingOutcome::Constant { offset: y }
+        } else {
+            SettlingOutcome::NotNeeded
+        };
     }
     let side = d.signum();
     let l = active.span();
@@ -964,7 +1022,9 @@ mod tests {
                     unavailable += 1;
                     assert_eq!(first, None);
                 }
-                SettlingOutcome::NotNeeded => panic!("scan phases are mid-transition"),
+                SettlingOutcome::NotNeeded | SettlingOutcome::Constant { .. } => {
+                    panic!("scan phases are mid-transition")
+                }
             }
         }
         // The scan must exercise the ordering, not just the first pair.
@@ -1037,10 +1097,13 @@ mod tests {
             plan_settling(&ctx, &active, done, 35.0),
             SettlingOutcome::NotNeeded
         );
-        // Exactly zero lateral velocity (at the start of the ease): left untouched.
+        // Exactly zero lateral velocity and acceleration (the very start of the
+        // ease): replaced by a constant offset at the current value (Opus decision 2).
         assert_eq!(
             plan_settling(&ctx, &active, 200.0, 35.0),
-            SettlingOutcome::NotNeeded
+            SettlingOutcome::Constant {
+                offset: p.start_offset
+            }
         );
     }
 
@@ -1095,6 +1158,38 @@ mod tests {
             SettlingOutcome::NotNeeded
         );
         assert_eq!(planner.lateral_path(), None);
+    }
+
+    /// Opus decision 2 (B2-1 report): an interruption at the very start of a path
+    /// (`d == 0 && e == 0`) replaces it with a constant offset at the current value,
+    /// owned by the interrupter, which completes and is then held like any path.
+    #[test]
+    fn interruption_at_the_very_start_holds_the_current_offset() {
+        let fx = Fx::new();
+        let ctx = fx.ctx();
+        let start = 40.0 + fx.track.start_finish_s();
+        let mut planner = Planner::new();
+        planner.set_target_owner(PathOwner::BlueFlag);
+        let _ = fx.tick(&mut planner, start, 30.0, -3.05);
+        let (_, active) = planner.lateral_path().unwrap();
+        assert!(!active.is_complete(&fx.track, start));
+        let y = active.dt(&fx.track, start);
+        let outcome = planner.interrupt_with_settling(&ctx, start, 30.0, PathOwner::Avoidance);
+        assert_eq!(outcome, SettlingOutcome::Constant { offset: y });
+        let (owner, path) = planner.lateral_path().unwrap();
+        assert_eq!(owner, PathOwner::Avoidance);
+        let LateralPath::Offset(c) = path else {
+            panic!("a constant offset path is installed");
+        };
+        assert_eq!(
+            (c.start_offset.to_bits(), c.target.to_bits()),
+            (y.to_bits(), y.to_bits())
+        );
+        assert_eq!(path.dt1(&fx.track, start), 0.0);
+        assert_eq!(path.dt2(&fx.track, start), 0.0);
+        // It completes after its span, so a later target change is honoured.
+        let later = fx.track.wrap_s(start + c.l_trans + 0.5);
+        assert!(path.is_complete(&fx.track, later));
     }
 
     /// Install, ignore target changes until complete, then hold exactly `Y`.
