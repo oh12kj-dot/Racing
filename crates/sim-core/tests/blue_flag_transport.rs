@@ -115,9 +115,10 @@ fn refreshed_signals_reach_the_state_machine_deterministically() {
         hash, 0x9ac0a1b58ed05100,
         "the signal changes the flagged car"
     );
-    // Re-frozen at B2-3 and unchanged by Amendment 3 (the no-signal trace above is the
+    // Re-frozen at B2-3, unchanged by Amendment 3 and re-frozen at Amendment 4 (the speed
+    // cap is now an absolute speed and binds on the straight; the no-signal trace above is the
     // pre-B1 value).
-    assert_eq!(hash, 0xb4501d8e43e0ade8);
+    assert_eq!(hash, 0x75d579fd6c1a4bf2);
     let status = world.driver(VehicleId(0)).unwrap().blue_flag_status();
     assert_eq!(status.reason, BlueFlagReason::AwaitingBehavior);
     // The signal reached the state machine: it was perceived and acted on.
