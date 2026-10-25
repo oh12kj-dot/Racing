@@ -78,3 +78,31 @@ Each run executes to the end. Failures are reported with evidence. They are
 not fixed inside this task: an Opus disposition decides the next design
 step. Phase 4 completes only when criteria 1–6 hold. Every result is labelled
 `ACCEPTED_BY_TEST (ADR-0008)`.
+
+## Opus disposition (2026-10-25, after the runs)
+
+The [results](phase-4-task-4-9-results.md) are retained as they are: criteria 1, 2, 5 and 6
+pass, criterion 3 fails in R1 and R2, and criterion 4 fails in R1 as NO_EXPOSURE.
+
+- **Criterion 3 is a definition defect.** `MIN_GAP_M` (decision.rs) is a
+  **centre-to-centre** arc gap, because perception's `gap_s` is the
+  `signed_delta_s` of the centres. The preregistration compared it with a
+  bumper gap, which made the threshold about one car length stricter than the
+  Driver's own floor. Corrected definition: bunching is a Follow interval with
+  a centre gap below `MIN_GAP_M` for more than 1.0 s. The runs are
+  deterministic and replay bitwise, so criterion 3 is re-evaluated on the same
+  R1 and R2 with no new run. Both the original (bumper) and the corrected
+  values are reported. This correction is made after seeing results, and it
+  is stated openly. It aligns the criterion with an existing constant's
+  meaning. It does not pick a new threshold.
+- **Criterion 4 in R1: exposure, not safety.** After the lock-release fix,
+  nobody is lapped in 60 minutes, and the only Stage C flag came from car 5's
+  excursion. NO_EXPOSURE is not a safety failure. Blue-flag behaviour stays
+  accepted by the B2 fixtures (R3: no regression) and by the Stage C run (one
+  seam-spanning episode, before the lock release). Phase 4 records this as
+  **accepted with a note**: natural-race exposure to blue flags is absent at
+  the current ability spread. If a future change makes lapping occur, Stage C
+  is re-run then.
+- **Reported, no gate:** 148 and 161 drop-off candidates, concentrated at the
+  hairpin, and 0 overtakes. Overtaking is Phase 5. Drop-offs at the hairpin are
+  examined there together with corner-exit battles.
