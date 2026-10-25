@@ -51,14 +51,12 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-**Opus裁定待ち**（P5-1g結果。stop rule（Amendment 6 項目5）はgap述語PASSのため未発動）:
-1. P3の読み: 事前登録の操作的定義（0.9485 FAIL）か、Amendment文言どおり全Pressureコーナーtick（0.9521 PASS）か。
-2. B2 fixture 4（v5/v6/v7）の回帰: 通過車がPressure＋Setupでyielderの後ろに留まりHoldがhairpinまで続く。Pressure抑制（旗通過車）／fixture再登録／world_to_track別修正のどれか。
-3. 直線の速度欠損（攻撃車が自車free-air速度の0.942、v_used=v_free）の原因未検証。
-PASS後の既定（P5-2 Commit精緻化）は上記裁定後。結果を見て定数・述語を変えない。
+[Phase 5 Amendment 7](docs/phase-5-engagement.md): (1) 周回遅れ相手（確定周回が自車より少ない）にはEngagementしない、(2) world_to_trackの非収束時のみdamped Newton fallback（別commit、収束済みはbitwise不変）、(3) R1/R2のPressure最小中心車間3.7–4.1m事象の横offset・最小bumper clearance確認。Sonnet high。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
-- 新規RNG禁止、CRITICAL不変、Pressure外のFollowing不変。変わったdigestは旧→新。結果を見て定数を変えない。
+- 順序: item 2単独でB2 fixtures v5–v7 #4が再びpassすることを確認→item 3追加→再確認。
+- laps情報はrace公開データ（authority配線と同源）、無ければread-onlyのlaps_downをobservationへ追加。新規RNG禁止、CRITICAL不変。
+- 変わったdigestは旧→新で列挙。整列（|Δt|<幅）かつ中心車間<車長は重なり→blockingとして報告。結果を見て定数を変えない。
 
 ## 別件（B2外）
 

@@ -380,3 +380,51 @@ Rationale: this separates a physically grounded behaviour (pressure by a faster
 car) from a predictive decision (when to attempt the pass). The evidence shows
 the prediction was the gate that kept failing. Phase 4's Following is
 unchanged outside Pressure.
+
+## Amendment 7 (2026-10-25, Opus ruling after P5-1g)
+
+The [P5-1g results](phase-5-p5-1g-results.md) are retained.
+
+**The redesign worked for its main goal.** Pressure is entered on held-up
+evidence, and the gap reached `g_close` + 5 m within 0.48 lap (P2 PASS). It went
+as low as 8.43 m, and slipstream became real (`cd_mult` minimum 0.873). There
+was no contact. Rulings:
+
+1. **P3: the preregistered reading counts → FAIL** (0.9485 against 0.95,
+   corner ticks outside the hold band). The literal reading (0.9521) is
+   reported but does not override the spec. Physical interpretation: a car
+   held at the lead's pace through a corner exits at the lead's speed. Both
+   cars are power-limited on the straight, so that exit deficit persists along
+   the straight (attacker 0.942 of free air) and the gap reopens. This is the
+   real-racing reason attackers *back off before the last corner* to gain exit
+   speed. That tactic is Setup's ARCHITECTURE meaning ("前コーナー脱出で
+   有利を作る") and belongs to P5-2, not to more P5-1 amendments. P5-1 is
+   closed as **PASS on the close-following goal, FAIL on P3**, with the exit
+   deficit handed to P5-2.
+2. **B2 fixture #4 regression (blocking, fix now).** The passer in Pressure and
+   Setup aligned itself to the yielding car's off-line offset and stayed behind
+   it, so the yield could not work. Lapping is public race information: the
+   timing screen shows it. Rule: **no Engagement against an opponent whose
+   confirmed laps are lower than ego's**. The passer keeps Phase 4 behaviour
+   there (Following / Avoidance / B2). The value is read from the same
+   race-public data the authority wiring uses. If the Driver has no such input
+   yet, a read-only per-car `laps_down` flag is added to the observation.
+3. **`world_to_track` fallback (Opus-approved sim-track change, separate
+   commit).** After the existing 8 fixed-point steps, if `|g| > 1e−9`, continue
+   with up to 8 damped Newton steps `s −= g / max(1 − κt, 0.25)` with the same
+   4 m clamp. Converged cases stay bitwise unchanged, because the fallback only
+   runs when the current loop did not converge. This removes the known
+   hairpin and off-track non-convergence (diag 7b1f4e7), which is the stop
+   condition that fixture #4 tripped. Re-freeze the affected digests and list
+   them. The fixture #4 regression must be resolved by item 2 on its own.
+   Verify that with item 2 alone first, then add item 3.
+4. **Minimum-gap safety check.** The races reached a 3.66–4.14 m centre gap in
+   Pressure. Report the lateral offset and the minimum bumper clearance at
+   those events. Two cars aligned laterally (|Δt| < width) at a centre gap below
+   the car length would be an overlap. That must be confirmed impossible, or
+   reported as a blocking finding.
+
+Verification: unit tests for item 2 and item 3; B2 fixtures v5–v7 #4 pass again
+(item 2, then items 2+3); the full workspace; the TASK-4-9 R1/R2 report with
+the item 4 analysis. Then P5-2 (Commit with exit-speed Setup) is designed by
+Opus.
