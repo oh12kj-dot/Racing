@@ -16,15 +16,19 @@ struct Fx {
     half_length: f64,
     half_width: f64,
     model: DriverModel,
-    /// A lead speed 6 m/s below the mean potential speed of the ego on the long
-    /// straight: a positive potential gain at a gap of 20 m.
+    /// A lead speed 6 m/s below the ego's: the rig holds the ego up by 6 m/s
+    /// (`v_target_free - v_target_used`), a positive gain at a gap of 20 m.
     slow: f64,
-    /// A lead speed above every potential speed of the ego: no potential closing.
+    /// A lead speed above the ego's: the Following term never binds, no deficit.
     fast: f64,
 }
 
-/// The confidence the rig feeds the machine.
+/// The confidence the Planner tests feed.
 const CONFIDENCE: f64 = 0.5;
+/// The ego speed of the rig [m/s].
+const EGO_V: f64 = 50.0;
+/// The free target speed the rig reports [m/s] (`v_target_free`).
+const FREE_V_TARGET: f64 = 60.0;
 
 impl Fx {
     fn new() -> Fx {
@@ -40,18 +44,6 @@ impl Fx {
             reaction_time: 0.2,
             ..DriverModel::balanced()
         };
-        let st = next_straight(&track, &speed_profile, STRAIGHT_S);
-        let mean_potential = potential_closing(
-            &track,
-            &speed_profile,
-            &model,
-            CONFIDENCE,
-            STRAIGHT_S,
-            st.length_m,
-            0.0,
-        );
-        let fast =
-            crate::planner::potential_speed(speed_profile.max_v(), &model, CONFIDENCE) + 10.0;
         Fx {
             track,
             corridor,
@@ -61,8 +53,8 @@ impl Fx {
             half_length: 0.5 * params.dimensions.length,
             half_width: 0.5 * params.dimensions.width,
             model,
-            slow: mean_potential - 6.0,
-            fast,
+            slow: EGO_V - 6.0,
+            fast: EGO_V + 6.0,
         }
     }
 }
@@ -80,6 +72,7 @@ struct Rig<'a> {
 }
 
 /// One tick's inputs.
+#[derive(Clone)]
 struct Tk {
     mode: DriverMode,
     suppressed: bool,
@@ -90,6 +83,8 @@ struct Tk {
     cars: Vec<(u32, f64, f64, f64)>,
     /// Perceived gap to the first car (`None` omits it).
     gap: bool,
+    /// Held-up deficit the ego's Planner reports: `v_target_free - v_target_used` [m/s].
+    held_up: f64,
 }
 
 impl Tk {
@@ -99,9 +94,11 @@ impl Tk {
             suppressed: false,
             ego_s: STRAIGHT_S,
             ego_q: 0.0,
-            ego_v: 50.0,
+            ego_v: EGO_V,
             cars: vec![(1, STRAIGHT_S + lead_gap, lead_q, lead_v)],
             gap: true,
+            // The Following term binds exactly when the lead is slower than the ego.
+            held_up: (EGO_V - lead_v).max(0.0),
         }
     }
 }
@@ -178,7 +175,7 @@ impl<'a> Rig<'a> {
                 model: &self.model,
                 ego_half_length: fx.half_length,
                 ego_half_width: fx.half_width,
-                confidence: CONFIDENCE,
+                target_speeds: (FREE_V_TARGET, FREE_V_TARGET - k.held_up),
             },
             &self.planner,
         );
@@ -440,8 +437,13 @@ fn setup_leaves_on_non_positive_gain_only_after_its_dwell() {
     rig.run(&good, FOLLOW_MIN_TICKS + ASSESS_MIN_DWELL_TICKS + 2);
     assert_eq!(rig.phase(), Some(EngagementPhase::Setup));
     let setup_at = rig.machine.belief().unwrap().phase_entered_at;
-    // The lead pulls away: the gain is non-positive from now on.
-    let bad = Tk::following(20.0, 0.0, fx.fast);
+    // The ego reaches the braking zone: the straight has length zero, so the gain is
+    // non-positive from now on (the held-up deficit window is unchanged).
+    let st = next_straight(&fx.track, &fx.speed_profile, STRAIGHT_S);
+    let s_brake = STRAIGHT_S + st.length_m + 2.0 * STRAIGHT_STEP_M;
+    let mut bad = Tk::following(6.0, 0.0, fx.slow);
+    bad.ego_s = s_brake;
+    bad.cars = vec![(1, s_brake + 6.0, 0.0, fx.slow)];
     while rig.tick < setup_at + SETUP_MIN_DWELL_TICKS {
         rig.step(&bad);
         assert_eq!(
@@ -708,101 +710,143 @@ fn setup_reissues_the_target_only_when_the_leads_line_moves() {
     assert!((got - (1.5 + REISSUE_M + 0.1)).abs() < 1e-9, "{got}");
 }
 
-// ------------------------------------------------- Amendment 1: potential pace
+// ------------------------------------------------- Amendment 2: held-up closing
 
-/// Independent reference of the potential closing: the same sampling written out.
-fn reference_closing(fx: &Fx, model: &DriverModel, s0: f64, length: f64, v_lead: f64) -> f64 {
-    let n = (length / STRAIGHT_STEP_M).round() as usize;
-    let at = |s: f64| {
-        let v = fx.speed_profile.v_at(fx.track.wrap_s(s));
-        (v.min(v * crate::planner::corner_margin(model))
-            .min(v * crate::planner::pace_scale(model, CONFIDENCE))
-            - v_lead)
-            .max(0.0)
-    };
-    let mut sum = 0.0;
-    for k in 0..n {
-        let d = k as f64 * STRAIGHT_STEP_M;
-        sum += 0.5 * (at(s0 + d) + at(s0 + d + STRAIGHT_STEP_M));
+#[test]
+fn held_up_deficit_is_the_floored_difference_of_the_free_and_the_used_target() {
+    assert_eq!(held_up_deficit((60.0, 54.0)), 6.0);
+    assert_eq!(held_up_deficit((60.0, 60.0)), 0.0);
+    // Never negative.
+    assert_eq!(held_up_deficit((54.0, 60.0)), 0.0);
+    assert_eq!(held_up_deficit((f64::NAN, 1.0)), 0.0);
+    assert_eq!(held_up_deficit((f64::INFINITY, 1.0)), 0.0);
+}
+
+#[test]
+fn held_up_window_is_the_mean_of_the_last_five_seconds() {
+    assert_eq!(CLOSING_WINDOW_TICKS, 300);
+    let mut w = HeldUpWindow::new();
+    assert_eq!(w.mean(), 0.0);
+    w.push(2.0);
+    w.push(4.0);
+    assert_eq!(w.sample_count(), 2);
+    assert_eq!(w.mean(), 3.0);
+    // Fill beyond the window: only the last 300 samples count.
+    for _ in 0..CLOSING_WINDOW_TICKS {
+        w.push(1.0);
     }
-    sum / n as f64
-}
-
-fn closing_of(fx: &Fx, model: &DriverModel, length: f64, v_lead: f64) -> f64 {
-    potential_closing(
-        &fx.track,
-        &fx.speed_profile,
-        model,
-        CONFIDENCE,
-        STRAIGHT_S,
-        length,
-        v_lead,
-    )
-}
-
-#[test]
-fn potential_closing_is_the_straight_mean_of_the_floored_speed_difference() {
-    let fx = Fx::new();
-    let st = next_straight(&fx.track, &fx.speed_profile, STRAIGHT_S);
-    for v_lead in [0.0, 30.0, fx.slow, 60.0, fx.fast] {
-        let c = closing_of(&fx, &fx.model, st.length_m, v_lead);
-        let r = reference_closing(&fx, &fx.model, STRAIGHT_S, st.length_m, v_lead);
-        assert!((c - r).abs() < 1e-12, "v_lead {v_lead}: {c} vs {r}");
+    assert_eq!(w.sample_count(), CLOSING_WINDOW_TICKS);
+    assert_eq!(w.mean(), 1.0);
+    // 150 old samples of 5.0 followed by 150 of 0.0.
+    w.clear();
+    for _ in 0..150 {
+        w.push(5.0);
     }
-    // A lead faster than every potential speed: no closing, never negative.
-    assert_eq!(closing_of(&fx, &fx.model, st.length_m, fx.fast), 0.0);
-    // Monotone in the lead speed.
-    let c0 = closing_of(&fx, &fx.model, st.length_m, fx.slow);
-    let c3 = closing_of(&fx, &fx.model, st.length_m, fx.slow + 3.0);
-    let c6 = closing_of(&fx, &fx.model, st.length_m, fx.slow + 6.0);
-    assert!(c0 > c3 && c3 > c6 && c6 > 0.0, "{c0} {c3} {c6}");
-    // The floor matters: with a lead inside the speed range of the straight, the floored
-    // mean exceeds the plain mean difference (the part where the lead is faster counts
-    // as zero, not as negative).
-    let plain = closing_of(&fx, &fx.model, st.length_m, 0.0) - (fx.slow + 6.0);
-    let floored = closing_of(&fx, &fx.model, st.length_m, fx.slow + 6.0);
-    assert!(floored > plain + 1e-9, "{floored} vs {plain}");
-    // No straight: nothing to close over.
-    assert_eq!(closing_of(&fx, &fx.model, 0.0, 10.0), 0.0);
+    for _ in 0..150 {
+        w.push(0.0);
+    }
+    assert!((w.mean() - 2.5).abs() < 1e-12, "{}", w.mean());
+    // One more zero evicts the oldest 5.0.
+    w.push(0.0);
+    assert!(
+        (w.mean() - 5.0 * 149.0 / 300.0).abs() < 1e-12,
+        "{}",
+        w.mean()
+    );
+    w.clear();
+    assert_eq!(w.sample_count(), 0);
+    assert_eq!(w.mean(), 0.0);
 }
 
 #[test]
-fn potential_closing_expresses_the_pace_difference_of_the_two_cars() {
+fn assess_closing_is_the_held_up_mean_of_the_last_five_seconds_of_following() {
     let fx = Fx::new();
-    let st = next_straight(&fx.track, &fx.speed_profile, STRAIGHT_S);
-    let pace0 = DriverModel {
-        pace: 0.0,
-        ..fx.model
+    let mut rig = Rig::new(&fx);
+    // 450 ticks held up by 3 m/s, then 150 ticks free: the last 300 hold 150 of each.
+    let held = Tk {
+        held_up: 3.0,
+        ..Tk::following(20.0, 0.0, fx.slow)
     };
-    let pace1 = DriverModel {
-        pace: 1.0,
-        ..fx.model
+    let free = Tk {
+        held_up: 0.0,
+        ..Tk::following(20.0, 0.0, fx.slow)
     };
-    // The lead drives at the mean potential speed of a pace-0 car on the straight. A
-    // pace-1 ego has a larger potential closing than a pace-0 one.
-    let v_lead = closing_of(&fx, &pace0, st.length_m, 0.0);
-    let c0 = closing_of(&fx, &pace0, st.length_m, v_lead);
-    let c1 = closing_of(&fx, &pace1, st.length_m, v_lead);
-    assert!(c1 > c0, "{c1} vs {c0}");
-    assert!(c1 > 0.0);
+    rig.run(&held, 450);
+    let c = rig.machine.status().estimate.expect("estimate").closing;
+    assert!((c - 3.0).abs() < 1e-12, "{c}");
+    rig.run(&free, 150);
+    let c = rig.machine.status().estimate.expect("estimate").closing;
+    assert!((c - 1.5).abs() < 1e-12, "{c}");
+    // The gain uses exactly this closing term.
+    let e = rig.machine.status().estimate.unwrap();
+    assert_eq!(e.gain, (e.closing + e.benefit) * e.straight_s - e.needed);
 }
 
 #[test]
-fn assess_closing_is_potential_not_the_measured_closing_speed() {
+fn assess_closing_ignores_the_measured_closing_speed_and_the_lead_speed() {
     let fx = Fx::new();
-    // Same lead speed, three different own speeds, hence three different measured
-    // closing speeds: the estimate's closing is the same.
+    // The same held-up deficit with three different own and lead speeds (hence three
+    // different measured closing speeds): the estimate's closing is the same.
     let mut seen = Vec::new();
-    for ego_v in [fx.slow, fx.slow + 8.0, fx.slow - 8.0] {
+    for (ego_v, lead_v) in [
+        (EGO_V, fx.slow),
+        (EGO_V + 8.0, fx.slow),
+        (EGO_V - 8.0, 30.0),
+    ] {
         let mut rig = Rig::new(&fx);
-        let mut k = Tk::following(20.0, 0.0, fx.slow);
+        let mut k = Tk::following(20.0, 0.0, lead_v);
         k.ego_v = ego_v;
+        k.held_up = 4.0;
         rig.run(&k, FOLLOW_MIN_TICKS + 2);
         seen.push(rig.machine.status().estimate.expect("estimate").closing);
     }
-    assert!(seen[0] > 0.0, "{seen:?}");
+    assert!((seen[0] - 4.0).abs() < 1e-12, "{seen:?}");
     assert_eq!(seen[0], seen[1]);
     assert_eq!(seen[0], seen[2]);
+    // Without a deficit the closing is zero even for a much slower lead.
+    let mut rig = Rig::new(&fx);
+    let mut k = Tk::following(20.0, 0.0, 10.0);
+    k.held_up = 0.0;
+    rig.run(&k, FOLLOW_MIN_TICKS + 2);
+    assert_eq!(rig.machine.status().estimate.unwrap().closing, 0.0);
+}
+
+#[test]
+fn the_held_up_window_restarts_with_a_new_lead_and_when_following_is_lost() {
+    let fx = Fx::new();
+    // A new lead.
+    let mut rig = Rig::new(&fx);
+    let held = Tk {
+        held_up: 5.0,
+        ..Tk::following(20.0, 0.0, fx.slow)
+    };
+    rig.run(&held, FOLLOW_MIN_TICKS + 5);
+    assert!(rig.machine.status().estimate.unwrap().closing > 4.9);
+    let mut other = Tk {
+        held_up: 0.0,
+        ..Tk::following(20.0, 0.0, fx.slow)
+    };
+    other.cars = vec![
+        (2, STRAIGHT_S + 15.0, 0.0, fx.slow),
+        (1, STRAIGHT_S + 20.0, 0.0, fx.slow),
+    ];
+    rig.run(&other, FOLLOW_MIN_TICKS + 5);
+    assert_eq!(rig.machine.status().estimate.unwrap().closing, 0.0);
+    // Losing Following (free air) forgets the old deficits too.
+    let mut rig = Rig::new(&fx);
+    rig.run(&held, FOLLOW_MIN_TICKS + 5);
+    let air = Tk {
+        mode: DriverMode::FreeAir,
+        ..held.clone()
+    };
+    rig.step(&air);
+    assert_eq!(rig.machine.belief(), None);
+    let freeing = Tk {
+        held_up: 0.0,
+        ..Tk::following(20.0, 0.0, fx.slow)
+    };
+    rig.run(&freeing, FOLLOW_MIN_TICKS + 5);
+    assert_eq!(rig.machine.status().estimate.unwrap().closing, 0.0);
 }
 
 #[test]
@@ -834,10 +878,22 @@ fn the_slipstream_benefit_is_evaluated_at_the_setup_gap() {
     assert_eq!(off.benefit, 0.0);
 }
 
-// ------------------------------------------------------ Amendment 1: close-up
+// ------------------------------------------------------ Amendment 2: close-up
+
+/// A tick in the braking zone behind the long straight (profile decreasing: section
+/// `corner`, straight length zero), the lead 6 m ahead.
+fn braking_zone_tick(fx: &Fx) -> Tk {
+    let st = next_straight(&fx.track, &fx.speed_profile, STRAIGHT_S);
+    let s_brake = STRAIGHT_S + st.length_m + 2.0 * STRAIGHT_STEP_M;
+    // (The lead stays 6 m ahead: the racing line swings laterally in the braking zone.)
+    let mut braking = Tk::following(6.0, 0.0, fx.slow);
+    braking.ego_s = s_brake;
+    braking.cars = vec![(1, s_brake + 6.0, 0.0, fx.slow)];
+    braking
+}
 
 #[test]
-fn setup_on_the_straight_requests_the_closeup_gap_cap_and_releases_it_at_the_braking_point() {
+fn setup_requests_the_closeup_gap_cap_in_every_section_until_it_is_left() {
     let fx = Fx::new();
     let mut rig = Rig::new(&fx);
     let k = Tk::following(20.0, 0.0, fx.slow);
@@ -855,25 +911,34 @@ fn setup_on_the_straight_requests_the_closeup_gap_cap_and_releases_it_at_the_bra
     }
     let closeup = rig.machine.status().counters.closeup_ticks;
     assert!(closeup >= 11, "{closeup}");
-    // At the braking point the straight has length zero: the normal target is restored
-    // even though the phase is still Setup (its dwell has not elapsed).
-    let st = next_straight(&fx.track, &fx.speed_profile, STRAIGHT_S);
-    let s_brake = STRAIGHT_S + st.length_m + 2.0 * STRAIGHT_STEP_M;
-    // (The lead stays 6 m ahead: the racing line swings laterally in the braking zone.)
-    let mut braking = Tk::following(6.0, 0.0, fx.slow);
-    braking.ego_s = s_brake;
-    braking.cars = vec![(1, s_brake + 6.0, 0.0, fx.slow)];
-    let out = rig.step(&braking);
-    assert_eq!(rig.phase(), Some(EngagementPhase::Setup));
-    assert_eq!(rig.machine.status().estimate.unwrap().straight_m, 0.0);
-    assert_eq!(out.follow_gap_time_cap, None);
-    assert_eq!(rig.machine.status().counters.closeup_ticks, closeup);
+    // The braking point does not release the cap: in the braking zone (straight length
+    // zero) the phase is still Setup until its dwell has elapsed and the cap stays.
+    let braking = braking_zone_tick(&fx);
+    let setup_at = rig.machine.belief().unwrap().phase_entered_at;
+    let mut released_at = None;
+    for _ in 0..(2 * SETUP_MIN_DWELL_TICKS) {
+        let out = rig.step(&braking);
+        assert_eq!(rig.machine.status().estimate.unwrap().straight_m, 0.0);
+        match rig.phase() {
+            Some(EngagementPhase::Setup) => {
+                assert_eq!(out.follow_gap_time_cap, Some(SETUP_GAP_TIME_S));
+            }
+            _ => {
+                released_at.get_or_insert(rig.tick - 1);
+                assert_eq!(out.follow_gap_time_cap, None);
+            }
+        }
+    }
+    // It is released on the tick Setup is left (the dwell elapsed), and not before.
+    assert_eq!(released_at, Some(setup_at + SETUP_MIN_DWELL_TICKS));
+    assert!(rig.machine.status().counters.closeup_ticks > closeup + 10);
+    assert_eq!(rig.machine.status().counters.setup_exits_gain, 1);
 }
 
 #[test]
 fn the_closeup_cap_is_never_requested_outside_setup() {
     let fx = Fx::new();
-    // Assess only (a faster lead): never a cap.
+    // Assess only (a faster lead, no deficit): never a cap.
     let mut rig = Rig::new(&fx);
     let fast = Tk::following(20.0, 0.0, fx.fast);
     for _ in 0..300 {
@@ -898,6 +963,11 @@ fn the_closeup_cap_is_never_requested_outside_setup() {
         ..Tk::following(20.0, 0.0, fx.slow)
     };
     assert_eq!(rig.step(&free).follow_gap_time_cap, None);
+    // Losing the lead (it leaves the lane) drops the cap too.
+    let mut rig = Rig::new(&fx);
+    rig.run(&slow, FOLLOW_MIN_TICKS + ASSESS_MIN_DWELL_TICKS + 2);
+    let gone = Tk::following(20.0, 3.0, fx.slow);
+    assert_eq!(rig.step(&gone).follow_gap_time_cap, None);
 }
 
 /// The Planner's Following target gap under the cap: a car whose gap is below its normal
@@ -960,4 +1030,74 @@ fn the_planner_follows_at_min_of_the_normal_and_the_setup_gap() {
         target(Some(SETUP_GAP_TIME_S), 0.2).to_bits(),
         target(None, 0.2).to_bits()
     );
+}
+
+/// `Planner::target_speeds` (Amendment 2): `v_target_used` is the returned target and
+/// `v_target_free` the target without the Following gap term.
+#[test]
+fn the_planner_reports_the_free_and_the_used_target() {
+    let fx = Fx::new();
+    let v = 40.0;
+    let run = |mode: DriverMode, gap_m: f64, cap: Option<f64>| -> (Planner, f64) {
+        let mut planner = Planner::new();
+        planner.set_follow_gap_time_cap(cap);
+        let perceived = PerceivedSelf {
+            s: STRAIGHT_S,
+            t: fx.trajectory.t_at(STRAIGHT_S),
+            speed: v,
+            ..PerceivedSelf::zeroed()
+        };
+        let plan = planner.update(
+            &crate::decision::DriverIntent {
+                mode,
+                target_gap: 0.6,
+                engagement: 1.0,
+                risk_budget: 0.5,
+                w_reference: 1.0,
+                w_defensive: 0.0,
+                w_overtake: 0.0,
+                avoidance: None,
+            },
+            &perceived,
+            &fx.trajectory,
+            &fx.corridor,
+            &fx.speed_profile,
+            &fx.track,
+            &fx.envelope,
+            &fx.model,
+            CONFIDENCE,
+            Some(PerceivedGap {
+                gap_s: gap_m,
+                relative_speed: 0.0,
+            }),
+            0.0,
+            sim_vehicle::AeroWake::NEUTRAL,
+        );
+        (planner, plan.v_target)
+    };
+    assert_eq!(Planner::new().target_speeds(), (0.0, 0.0));
+    // The gap (24 m) is inside the normal target (30 m): the Following term binds.
+    let (p, used) = run(DriverMode::Following, 24.0, None);
+    let (free, reported_used) = p.target_speeds();
+    assert_eq!(reported_used.to_bits(), used.to_bits());
+    assert!(free > used + 1.0, "free {free} vs used {used}");
+    // The free target is what every other term gives: the same car in FreeAir (no
+    // Following term at all) targets exactly that.
+    let (_, in_free_air) = run(DriverMode::FreeAir, 24.0, None);
+    assert_eq!(free.to_bits(), in_free_air.to_bits());
+    // The Setup cap changes the used target but not the free one.
+    let (pc, used_capped) = run(DriverMode::Following, 24.0, Some(SETUP_GAP_TIME_S));
+    assert_eq!(pc.target_speeds().0.to_bits(), free.to_bits());
+    assert_eq!(pc.target_speeds().1.to_bits(), used_capped.to_bits());
+    assert_ne!(used_capped.to_bits(), used.to_bits());
+    // A gap far beyond the target: the Following term does not bind, free == used.
+    let (pf, far_used) = run(DriverMode::Following, 150.0, None);
+    assert_eq!(pf.target_speeds().0.to_bits(), far_used.to_bits());
+    assert_eq!(pf.target_speeds().1.to_bits(), far_used.to_bits());
+    // free >= used always.
+    for (m, g) in [(DriverMode::Following, 8.0), (DriverMode::FreeAir, 24.0)] {
+        let (pp, _) = run(m, g, None);
+        let (f, u) = pp.target_speeds();
+        assert!(f >= u, "{f} {u}");
+    }
 }

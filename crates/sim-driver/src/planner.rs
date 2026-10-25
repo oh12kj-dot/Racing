@@ -290,6 +290,11 @@ pub struct Planner {
     /// Only the engagement machine sets it, and only the target gap of the existing
     /// Following controller changes.
     follow_gap_time_cap: Option<f64>,
+    /// `(v_target_free, v_target_used)` of the latest [`Planner::update`] [m/s]
+    /// (Phase 5 Amendment 2). `v_target_used` is the returned `Plan::v_target`;
+    /// `v_target_free` is the same target without the Following term. Read-only
+    /// telemetry: nothing in the Planner reads it.
+    last_target_speeds: (f64, f64),
 }
 
 /// Corner margin of the driver model (fraction of the profile speed, `cornering_skill`).
@@ -306,16 +311,6 @@ pub(crate) fn corner_margin(model: &DriverModel) -> f64 {
 pub(crate) fn pace_scale(model: &DriverModel, confidence: f64) -> f64 {
     lerp(PACE_SCALE_MIN, PACE_SCALE_MAX, model.pace.clamp(0.0, 1.0))
         * lerp(0.97, 1.00, confidence.clamp(0.0, 1.0))
-}
-
-/// The speed a driver with this model targets on a straight where nothing but its own
-/// abilities limits it: the speed-profile speed `v_profile` scaled by the corner margin
-/// and the pace scale, exactly the terms the Planner's `v_target` takes before the
-/// braking horizon and Following (Phase 5 Assess, Amendment 1).
-pub(crate) fn potential_speed(v_profile: f64, model: &DriverModel, confidence: f64) -> f64 {
-    v_profile
-        .min(v_profile * corner_margin(model))
-        .min(v_profile * pace_scale(model, confidence))
 }
 
 impl Planner {
@@ -343,6 +338,15 @@ impl Planner {
     /// `min(intent.target_gap, c)`. The Following controller itself is unchanged.
     pub(crate) fn set_follow_gap_time_cap(&mut self, cap: Option<f64>) {
         self.follow_gap_time_cap = cap;
+    }
+
+    /// `(v_target_free, v_target_used)` of the latest `update` [m/s] (Phase 5 Amendment
+    /// 2). `v_target_used` is the actual `Plan::v_target`; `v_target_free` is the target
+    /// that every term except the Following gap term would give (the same braking
+    /// horizon, pace, corner margin, F-1, Avoidance and speed-cap terms). Always
+    /// `v_target_free >= v_target_used`. `(0, 0)` before the first update.
+    pub fn target_speeds(&self) -> (f64, f64) {
+        self.last_target_speeds
     }
 
     /// 現在の横経路とその所有者（なければ `None`）。
@@ -614,6 +618,9 @@ impl Planner {
         // 下回らせない——先頭車（前走車を持たない車）は本ブロックの対象外なので
         // 通常どおり加速し続け、その動きが「前走車速度」として後続へ伝播すること
         // で行列全体が自然に動き出す（実車の渋滞解消と同じ機構）。
+        // `v_free` mirrors every `v_target` term except this Following one (Phase 5
+        // Amendment 2: read-only, never feeds back into `v_target`).
+        let mut v_free = v_target;
         if matches!(intent.mode, DriverMode::Following | DriverMode::Avoiding) {
             if let Some(g) = gap {
                 let target_gap_time = match self.follow_gap_time_cap {
@@ -656,12 +663,15 @@ impl Planner {
             )
             .max(A_BRAKE_FLOOR);
             let tau_f = preview_delay_s + 0.5 / crate::decision::PEDAL_RATE_MIN_PER_S;
-            v_target = v_target.min(f1_kinematic_v_cap(v, g.gap_s, g.relative_speed, tau_f, a_f));
+            let v_f1 = f1_kinematic_v_cap(v, g.gap_s, g.relative_speed, tau_f, a_f);
+            v_target = v_target.min(v_f1);
+            v_free = v_free.min(v_f1);
         }
 
         if let Some(req) = intent.avoidance {
             if let Some(vc) = req.v_cap {
                 v_target = v_target.min(vc);
+                v_free = v_free.min(vc);
             }
         }
 
@@ -669,9 +679,12 @@ impl Planner {
         // (no-signal stays bitwise).
         if let Some(cap) = self.speed_cap {
             v_target = v_target.min(cap);
+            v_free = v_free.min(cap);
         }
 
         v_target = clamp(v_target, 0.0, v_cap); // ★構造的保証・省略禁止（T-AI-04）。
+        v_free = clamp(v_free, 0.0, v_cap);
+        self.last_target_speeds = (v_free, v_target);
 
         // --- 3. 先読み距離 ---
         // TASK-2-5 Round 2（Architect 裁定 2026-09-11）: Pure Pursuit 弦カット

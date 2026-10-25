@@ -206,8 +206,9 @@ fn t_core_task4_4_p1_offline_inactivity_matches_pristine_hash() {
     //
     // Phase 5 Amendment 1 (docs/phase-5-p5-1b-results.md): (b) is a 24-car grid whose
     // followers now reach Setup and close up; (a) and (c) are single cars and did not
-    // change. The previous (b) was 0x50b1_c5b9_37b3_dc83.
-    const EXPECTED_B: u64 = 0x46b5_9889_4750_55ed;
+    // change. The previous (b) was 0x50b1_c5b9_37b3_dc83. Re-frozen for Phase 5
+    // Amendment 2 (docs/phase-5-p5-1c-results.md); the P5-1b value was 0x46b5_9889_4750_55ed.
+    const EXPECTED_B: u64 = 0x68af_0b5a_1dd0_1ccf;
     const EXPECTED_C: u64 = 0xd79f_cabe_4fed_3c1c;
 
     let a = scenario_a_hash();

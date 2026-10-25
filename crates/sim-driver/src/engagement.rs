@@ -34,14 +34,18 @@
 //!   line is within [`LINE_TOL_M`] of the lead's it does not move, so the present
 //!   `|Delta t|`; beyond it Setup moves onto the lead's line, so zero (a larger
 //!   present offset must not hide the benefit that Setup is there to obtain).
-//! * **Potential closing speed** (Amendment 1). Following keeps the gap and sheds the
-//!   measured closing speed, so the measured closing speed cannot be the input. The
-//!   closing term is the mean over the next straight of
-//!   `max(0, v_ego(s) - v_lead_perceived)`, where `v_ego(s)` is the ego's own speed on
-//!   the profile including its abilities ([`crate::planner::potential_speed`]: the
-//!   corner margin and the `pace` scale) and `v_lead_perceived` the perceived lead
-//!   speed. It expresses the vehicle-performance difference of the two cars.
-//! * **Gain.** `(closing + benefit) * straight_time - needed`, with the potential closing
+//! * **Held-up closing speed** (Amendment 2, replacing the potential closing of
+//!   Amendment 1). Following keeps the gap and sheds the measured closing speed, so the
+//!   measured closing speed cannot be the input, and comparing the ego's potential with
+//!   the lead's current speed overestimates what the cars can realise (the lead
+//!   accelerates too). The closing term is the ego's own held-up deficit: the mean, over
+//!   the last [`CLOSING_WINDOW_TICKS`] (5 s) of Following the same lead, of
+//!   `max(0, v_target_free - v_target_used)` of its own Planner (the target without the
+//!   Following gap term against the actual target; [`crate::Planner::target_speeds`],
+//!   sampled from the previous Planner update). It is non-zero only while the Following
+//!   term binds, and uses only the ego's own planner signals: nothing about the lead's
+//!   intent.
+//! * **Gain.** `(closing + benefit) * straight_time - needed`, with the held-up closing
 //!   speed above and `needed = gap + hl_ego + hl_lead + margin_commit` at the present
 //!   gap (`margin_commit = 5 m + 10 m (1 - aggression)`, unchanged). With the
 //!   centre-to-centre gap, `gap + hl_ego + hl_lead` is exactly the contract's "bumper
@@ -53,12 +57,13 @@
 //!   `hw_ego + hw_lead + 1 m`), a minimum Assess dwell, and, when the lead's line is
 //!   more than [`LINE_TOL_M`] away, an Engagement offset path that passes gate G and
 //!   gate T. Otherwise it stays in Assess.
-//! * **Close-up in Setup** (Amendment 1). While in Setup on the straight (the speed
-//!   profile does not decrease right here), the engagement output asks the Planner to
-//!   cap the Following time gap at [`SETUP_GAP_TIME_S`] (0.30 s), i.e. the Following
-//!   target gap becomes `min(normal target, g_setup)`. At the braking point (straight
-//!   length zero), or when Setup is left or suppressed, the cap is released. Only the
-//!   target gap of the existing Following controller changes.
+//! * **Close-up in Setup** (Amendment 2). While in Setup, in any section of the track
+//!   (straight, braking zone, corner), the engagement output asks the Planner to cap the
+//!   Following time gap at [`SETUP_GAP_TIME_S`] (0.30 s), i.e. the Following target gap
+//!   becomes `min(normal target, g_setup)` (the `MIN_GAP_M` floor stays). The cap is
+//!   released only when Setup is left (gain, suppression, lost Following or lead; Commit
+//!   is slice P5-2), not at a braking point. Only the target gap of the existing
+//!   Following controller changes.
 //! * **Setup behaviour.** The lateral target is the lead's offset from the
 //!   reference trajectory, so that `|Delta t|` to the lead's line is at most
 //!   [`LINE_TOL_M`] (re-issued when the lead's line moves by more than
@@ -183,8 +188,8 @@ pub struct EngagementCounters {
 /// The numbers behind one gain evaluation.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GainEstimate {
-    /// Potential closing speed: the mean over the next straight of
-    /// `max(0, v_ego(s) - v_lead_perceived)` [m/s].
+    /// Held-up closing speed: the mean over the last 5 s of Following of
+    /// `max(0, v_target_free - v_target_used)` [m/s].
     pub closing: f64,
     /// Wake factor `w` at the Setup gap and the realised separation (`0..1`).
     pub wake_factor: f64,
@@ -340,34 +345,79 @@ pub fn setup_gap(v: f64) -> f64 {
     MIN_GAP_M + SETUP_GAP_TIME_S * v.max(0.0)
 }
 
-/// Potential closing speed over the next straight (Amendment 1): the mean over the
-/// straight of `max(0, v_ego(s) - v_lead)`, sampled at the scan step of
-/// [`next_straight`] (each step contributes the mean of its end points). `v_ego(s)` is
-/// [`crate::planner::potential_speed`] of the reference profile. Zero for a straight of
-/// length zero.
-pub fn potential_closing(
-    track: &Track,
-    profile: &SpeedProfile,
-    model: &DriverModel,
-    confidence: f64,
-    s0: f64,
-    straight_m: f64,
-    v_lead: f64,
-) -> f64 {
-    let n = (straight_m / STRAIGHT_STEP_M).round() as usize;
-    if n == 0 {
-        return 0.0;
+/// Length of the held-up window [ticks] (Amendment 2: 5 s at the 60 Hz Driver tick).
+pub const CLOSING_WINDOW_TICKS: usize = 300;
+
+/// The ego's held-up deficit of one tick (Amendment 2): `max(0, v_target_free -
+/// v_target_used)` [m/s], from [`crate::Planner::target_speeds`] as `(free, used)`.
+/// Non-finite inputs give zero.
+pub fn held_up_deficit(target_speeds: (f64, f64)) -> f64 {
+    let (free, used) = target_speeds;
+    let d = free - used;
+    if d.is_finite() {
+        d.max(0.0)
+    } else {
+        0.0
     }
-    let closing_at = |s: f64| {
-        (crate::planner::potential_speed(profile.v_at(track.wrap_s(s)), model, confidence) - v_lead)
-            .max(0.0)
-    };
-    let mut sum = 0.0;
-    for k in 0..n {
-        let d = k as f64 * STRAIGHT_STEP_M;
-        sum += 0.5 * (closing_at(s0 + d) + closing_at(s0 + d + STRAIGHT_STEP_M));
+}
+
+/// The last [`CLOSING_WINDOW_TICKS`] held-up deficits of the ego while Following one
+/// lead (a ring buffer). The mean is the Assess closing term (Amendment 2).
+#[derive(Clone, Debug)]
+pub struct HeldUpWindow {
+    samples: [f64; CLOSING_WINDOW_TICKS],
+    len: usize,
+    head: usize,
+}
+
+impl HeldUpWindow {
+    /// An empty window.
+    pub fn new() -> Self {
+        Self {
+            samples: [0.0; CLOSING_WINDOW_TICKS],
+            len: 0,
+            head: 0,
+        }
     }
-    sum / n as f64
+
+    /// Forgets every sample.
+    pub fn clear(&mut self) {
+        self.len = 0;
+        self.head = 0;
+    }
+
+    /// Number of samples held (at most [`CLOSING_WINDOW_TICKS`]).
+    #[cfg(test)]
+    pub(crate) fn sample_count(&self) -> usize {
+        self.len
+    }
+
+    /// Adds the deficit of one tick, dropping the oldest when the window is full.
+    pub fn push(&mut self, deficit: f64) {
+        self.samples[self.head] = deficit;
+        self.head = (self.head + 1) % CLOSING_WINDOW_TICKS;
+        self.len = (self.len + 1).min(CLOSING_WINDOW_TICKS);
+    }
+
+    /// Mean of the held samples [m/s] (zero when empty). Summed oldest to newest, so the
+    /// value depends only on the samples in the window.
+    pub fn mean(&self) -> f64 {
+        if self.len == 0 {
+            return 0.0;
+        }
+        let start = (self.head + CLOSING_WINDOW_TICKS - self.len) % CLOSING_WINDOW_TICKS;
+        let mut sum = 0.0;
+        for k in 0..self.len {
+            sum += self.samples[(start + k) % CLOSING_WINDOW_TICKS];
+        }
+        sum / self.len as f64
+    }
+}
+
+impl Default for HeldUpWindow {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /// Inputs of [`estimate_gain`].
@@ -375,7 +425,7 @@ pub fn potential_closing(
 pub struct GainInputs {
     /// Perceived centre-to-centre gap [m] (enters the needed distance).
     pub gap_s: f64,
-    /// Potential closing speed over the straight [m/s] ([`potential_closing`]).
+    /// Held-up closing speed [m/s] ([`HeldUpWindow::mean`]).
     pub closing: f64,
     /// Perceived lead speed [m/s].
     pub v_lead: f64,
@@ -451,8 +501,9 @@ pub(crate) struct EngagementInput<'a> {
     pub model: &'a DriverModel,
     pub ego_half_length: f64,
     pub ego_half_width: f64,
-    /// The driver's confidence (enters the pace scale of its potential speed).
-    pub confidence: f64,
+    /// `(v_target_free, v_target_used)` of the ego's latest Planner update [m/s]
+    /// ([`crate::Planner::target_speeds`]).
+    pub target_speeds: (f64, f64),
 }
 
 /// What the Driver applies for this tick.
@@ -460,7 +511,7 @@ pub(crate) struct EngagementInput<'a> {
 pub(crate) struct EngagementOutput {
     /// Target offset for the Planner (owner Engagement) unless a higher owner wins.
     pub target: Option<f64>,
-    /// Cap of the Planner's Following time gap [s] (Setup close-up, Amendment 1).
+    /// Cap of the Planner's Following time gap [s] (Setup close-up, Amendment 2).
     pub follow_gap_time_cap: Option<f64>,
 }
 
@@ -484,6 +535,8 @@ pub(crate) struct EngagementMachine {
     estimate: Option<GainEstimate>,
     counters: EngagementCounters,
     table: Option<KnotTable>,
+    /// Held-up deficits of the current Following run with one lead (Amendment 2).
+    held_up: HeldUpWindow,
 }
 
 impl EngagementMachine {
@@ -495,6 +548,7 @@ impl EngagementMachine {
             estimate: None,
             counters: EngagementCounters::default(),
             table: None,
+            held_up: HeldUpWindow::new(),
         }
     }
 
@@ -517,6 +571,7 @@ impl EngagementMachine {
         }
         self.follow = None;
         self.latched = None;
+        self.held_up.clear();
     }
 
     /// One machine step. Called once per Driver tick, before `Planner::update`.
@@ -570,10 +625,13 @@ impl EngagementMachine {
                     self.counters.beliefs_dropped = self.counters.beliefs_dropped.saturating_add(1);
                 }
                 self.latched = None;
+                self.held_up.clear();
                 self.follow = Some((lead.id, i.tick));
                 i.tick
             }
         };
+        // Held-up window (Amendment 2): one sample per tick of Following this lead.
+        self.held_up.push(held_up_deficit(i.target_speeds));
         if self.belief.is_none() {
             if i.tick.saturating_sub(since) < FOLLOW_MIN_TICKS {
                 return NONE;
@@ -603,15 +661,7 @@ impl EngagementMachine {
             (lead.t - i.perceived.t).abs()
         };
         let v_lead = (v + gap.relative_speed).max(0.0);
-        let closing = potential_closing(
-            track,
-            i.speed_profile,
-            i.model,
-            i.confidence,
-            s,
-            straight.length_m,
-            v_lead,
-        );
+        let closing = self.held_up.mean();
         let estimate = estimate_gain(&GainInputs {
             gap_s: gap.gap_s,
             closing,
@@ -669,9 +719,9 @@ impl EngagementMachine {
         let in_setup = self
             .belief
             .is_some_and(|b| b.phase == EngagementPhase::Setup);
-        // Close-up (Amendment 1): in Setup, on the straight only; released at the braking
-        // point.
-        let closeup = in_setup && straight.length_m > 0.0;
+        // Close-up (Amendment 2): throughout Setup, in any section; released only when
+        // Setup is left.
+        let closeup = in_setup;
         if closeup {
             self.counters.closeup_ticks = self.counters.closeup_ticks.saturating_add(1);
         }

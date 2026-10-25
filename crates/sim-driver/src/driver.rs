@@ -273,7 +273,7 @@ impl Driver {
                 model: &self.model,
                 ego_half_length: obs.ego_half_length,
                 ego_half_width: obs.ego_half_width,
-                confidence: self.state.confidence,
+                target_speeds: self.planner.target_speeds(),
             },
             &self.planner,
         );
@@ -288,7 +288,7 @@ impl Driver {
         // 新規開始する横経路の所有者タグ（値・分岐には影響しない。TASK-4-8 B2-1）。
         self.planner.set_target_owner(target_owner);
         self.planner.set_speed_cap(yield_out.cap);
-        // Setup close-up (Phase 5 Amendment 1): a cap of the Following target gap time.
+        // Setup close-up (Phase 5 Amendment 2): a cap of the Following target gap time.
         self.planner
             .set_follow_gap_time_cap(engagement_out.follow_gap_time_cap);
         let plan = self.planner.update(
@@ -447,6 +447,13 @@ impl Driver {
     pub fn last_input(&self) -> ControlInput {
         self.last_input
     }
+    /// `(v_target_free, v_target_used)` of the latest Planner update [m/s] (Phase 5
+    /// Amendment 2): the target without the Following gap term, and the actual target.
+    /// Read-only.
+    pub fn target_speeds(&self) -> (f64, f64) {
+        self.planner.target_speeds()
+    }
+
     /// This driver's engagement belief (Phase 5, ADR-0009), if any. Read-only; built
     /// only from this driver's delayed perception.
     pub fn engagement(&self) -> Option<EngagementBelief> {

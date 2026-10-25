@@ -7,6 +7,11 @@
 //! here tunes a behaviour and nothing is written into the attacker's Driver.
 //!
 //! Evidence goes to `target/phase5-p5-1/` when `P5_WRITE_EVIDENCE` is set.
+//!
+//! **SUPERSEDED HISTORY (Amendment 2).** This scripted fixture was run once in P5-1 and its
+//! evidence is kept. Since Amendment 1/2 changed Assess and Setup it is retired: it stays
+//! `#[ignore]`d and is not re-registered. The unscripted fixtures P5-1b and P5-1c replace
+//! it.
 
 #[path = "blue_flag_b2/mod.rs"]
 mod blue_flag_b2;
@@ -442,7 +447,7 @@ fn write_log(r: &Run, verdict_line: &str) {
 // `P5_WRITE_EVIDENCE`), after the implementation commit; its result is in
 // `docs/phase-5-p5-1-results.md`. The attribute below records that state.
 #[test]
-#[ignore = "preregistered P5-1 fixture: run once explicitly, see docs/phase-5-p5-1-results.md"]
+#[ignore = "SUPERSEDED history (Phase 5 Amendment 2): scripted P5-1 fixture, run once, see docs/phase-5-p5-1-results.md; replaced by P5-1c"]
 fn p5_1_slow_car_straight() {
     let a = run();
     let b = run();
