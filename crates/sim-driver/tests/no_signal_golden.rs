@@ -118,6 +118,7 @@ fn run(
             ego_half_length: 0.5 * params.dimensions.length,
             ego_half_width: 0.5 * params.dimensions.width,
             own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
+            laps_completed: &[],
         };
         let out = d.update(&obs);
         // The full delayed snapshot (B2-2) is built every tick without touching any

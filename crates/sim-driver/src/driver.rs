@@ -79,6 +79,11 @@ pub struct DriverObservation<'a> {
     /// 直前の物理 tick で自車へ実際に渡されたウェイク。TASK-4-6b では
     /// 縦方向の制動能力だけがこれを読む。
     pub own_aero_wake: AeroWake,
+    /// Confirmed laps of every race car, indexed by `NeighbourTruth::id` (race-public
+    /// timing data, Phase 5 Amendment 7). Read only to tell whether an opponent is a lap
+    /// down (`laps_completed[id] < laps_completed[ego_id]`); an empty slice or a missing
+    /// index means unknown, which counts as not lapped.
+    pub laps_completed: &'a [u32],
 }
 
 /// Driver AI 本体。
@@ -274,6 +279,13 @@ impl Driver {
                 ego_half_length: obs.ego_half_length,
                 ego_half_width: obs.ego_half_width,
                 held_up_speeds: self.planner.held_up_speeds(),
+                opponent_laps_down: &|id| match (
+                    obs.laps_completed.get(obs.ego_id as usize),
+                    obs.laps_completed.get(id as usize),
+                ) {
+                    (Some(ego), Some(other)) => other < ego,
+                    _ => false,
+                },
             },
             &self.planner,
         );

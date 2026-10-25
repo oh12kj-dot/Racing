@@ -347,6 +347,9 @@ pub const FIXTURES: [Fixture; 11] = [
         // 0x75ec373f12de3e49 (this scenario again equals the pre-Phase-5 trace).
         // Re-frozen for Phase 5 Amendment 6 (docs/phase-5-p5-1g-results.md); the P5-1f value was
         // 0x2ac1702d75660de0 (this scenario equalled the pre-Phase-5 trace until then).
-        expect: Expect::HeadBitwise(0x10c4e88dc751d065),
+        // Re-frozen for Phase 5 Amendment 7 (docs/phase-5-amendment-7-results.md): no Engagement
+        // against a lapped opponent; the P5-1g value was 0x10c4e88dc751d065 (the flag-free
+        // trace again equals the pre-Phase-5 one).
+        expect: Expect::HeadBitwise(0x2ac1702d75660de0),
     },
 ];

@@ -660,6 +660,9 @@ pub(crate) struct EngagementInput<'a> {
     /// ([`crate::Planner::held_up_speeds`]): the target with the ordinary Following law,
     /// which in Pressure is the counterfactual (Amendment 6, item 1).
     pub held_up_speeds: (f64, f64),
+    /// Race-public timing: whether the car with this id has confirmed fewer laps than the
+    /// ego (Amendment 7). Engagement never targets such an opponent.
+    pub opponent_laps_down: &'a dyn Fn(u32) -> bool,
 }
 
 /// What the Driver applies for this tick.
@@ -808,6 +811,10 @@ impl EngagementMachine {
                     self.drop_belief();
                     return NONE;
                 };
+                if (i.opponent_laps_down)(tracked.id) {
+                    self.drop_belief();
+                    return NONE;
+                }
                 if nearest.is_some() {
                     self.lost_since = None;
                 } else {
@@ -833,6 +840,12 @@ impl EngagementMachine {
                     self.drop_belief();
                     return NONE;
                 };
+                // A lapped car is not an Engagement opponent (Amendment 7); the passer
+                // keeps the Phase 4 behaviour (Following / Avoidance / blue-flag yield).
+                if (i.opponent_laps_down)(lead.id) {
+                    self.drop_belief();
+                    return NONE;
+                }
                 let since = match self.follow {
                     Some((id, since)) if id == lead.id => since,
                     _ => {

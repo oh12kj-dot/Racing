@@ -89,6 +89,8 @@ struct Tk {
     /// Overrides the perceived gap (the snapshot positions stay): a perception-only change
     /// of the gap the gain uses, so a car can be moved out of reach without leaving the lane.
     perceived_gap: Option<f64>,
+    /// The opponent's confirmed laps are below the ego's (Amendment 7).
+    lapped: bool,
 }
 
 impl Tk {
@@ -104,6 +106,7 @@ impl Tk {
             // The Following term binds exactly when the lead is slower than the ego.
             held_up: (EGO_V - lead_v).max(0.0),
             perceived_gap: None,
+            lapped: false,
         }
     }
 }
@@ -200,6 +203,7 @@ impl<'a> Rig<'a> {
                 ego_half_length: fx.half_length,
                 ego_half_width: fx.half_width,
                 held_up_speeds: (FREE_V_TARGET, FREE_V_TARGET - k.held_up),
+                opponent_laps_down: &|_| k.lapped,
             },
             &self.planner,
         );
@@ -1809,4 +1813,53 @@ fn in_pressure_the_held_up_speeds_carry_the_following_law_counterfactual() {
         let (a, b) = p.held_up_speeds();
         assert!(a >= b, "gap {gap}: {a} {b}");
     }
+}
+
+// ------------------------------------------------- Amendment 7: lapped opponents
+
+#[test]
+fn a_lapped_lead_never_starts_an_engagement() {
+    let fx = Fx::new();
+    // The same held-up lead: not lapped enters Assess and Pressure, lapped never does.
+    let mut rig = Rig::new(&fx);
+    rig.run(&Tk::following(20.0, 0.0, fx.slow), PRESSURE_AT + 2);
+    assert!(rig.phase().is_some_and(EngagementPhase::in_pressure));
+    let lapped = Tk {
+        lapped: true,
+        ..Tk::following(20.0, 0.0, fx.slow)
+    };
+    let mut rig = Rig::new(&fx);
+    for _ in 0..(3 * PRESSURE_AT) {
+        let out = rig.step(&lapped);
+        assert_eq!(out.target, None);
+        assert_eq!(out.pressure_hold, None);
+        assert_eq!(out.pressure_lead, None);
+    }
+    assert_eq!(rig.machine.belief(), None);
+    assert_eq!(rig.machine.status().counters, EngagementCounters::default());
+}
+
+#[test]
+fn a_belief_ends_when_its_opponent_is_lapped_and_no_new_one_forms() {
+    let fx = Fx::new();
+    let mut rig = rig_in_pressure(&fx);
+    let lapped = Tk {
+        lapped: true,
+        ..Tk::following(20.0, 0.0, fx.slow)
+    };
+    let out = rig.step(&lapped);
+    assert_eq!(rig.machine.belief(), None);
+    assert_eq!(out.target, None);
+    assert_eq!(out.pressure_hold, None);
+    assert_eq!(out.pressure_lead, None);
+    assert_eq!(rig.machine.status().counters.beliefs_dropped, 1);
+    // While it stays lapped nothing forms again.
+    for _ in 0..(2 * PRESSURE_AT) {
+        rig.step(&lapped);
+    }
+    assert_eq!(rig.machine.belief(), None);
+    // The flag is per opponent and per tick: once it is no longer lapped a fresh run starts.
+    let not_lapped = Tk::following(20.0, 0.0, fx.slow);
+    rig.run(&not_lapped, PRESSURE_AT + 2);
+    assert!(rig.phase().is_some_and(EngagementPhase::in_pressure));
 }

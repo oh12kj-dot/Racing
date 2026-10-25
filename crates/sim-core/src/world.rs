@@ -198,6 +198,12 @@ pub struct World {
     override_scratch: Vec<Option<ControlInput>>,
     /// Driver フェーズが読む「同一 tick の全車の真値」（TASK-3-8）。毎 tick 再確保しない。
     neighbour_scratch: Vec<NeighbourTruth>,
+    /// Scratch of confirmed laps per car for the observation (Phase 5 Amendment 7).
+    laps_scratch: Vec<u32>,
+    /// Laps credited to each car before the World's own crossing count (a mid-race
+    /// start, as the authority wiring's `start_laps`). Default `0`; read-only input to
+    /// the Driver observation's confirmed laps (Phase 5 Amendment 7).
+    lap_credit: Vec<u32>,
     /// 車ごとの目標横オフセット [m]（TASK-4-4）。`vehicles` と並行・既定 `0.0`。
     /// シナリオ/テスト用の意図入力であり、AI 出力の直接操作ではない（原則 1 適合）。
     /// TASK-4-7 で Decision 由来の値へ付け替える可能性がある。
@@ -239,6 +245,8 @@ impl World {
             input_buf: Vec::new(),
             override_scratch: Vec::new(),
             neighbour_scratch: Vec::new(),
+            laps_scratch: Vec::new(),
+            lap_credit: Vec::new(),
             lateral_offset_target: Vec::new(),
             aero_wake_enabled: true,
             last_aero_wakes: Vec::new(),
@@ -306,6 +314,17 @@ impl World {
     pub fn set_lateral_offset_target(&mut self, id: VehicleId, m: f64) {
         if let Some(slot) = self.lateral_offset_target.get_mut(id.0) {
             *slot = m;
+        }
+    }
+
+    /// Credits car `id` with `laps` confirmed laps before the World's own crossing count
+    /// (a mid-race start, the same credit the authority wiring uses). Race-public timing
+    /// data only: it feeds the Driver observation's `laps_completed` (so a car can tell a
+    /// lapped opponent) and nothing else; it does not touch `VehicleEntry::laps_completed`
+    /// or the standings. Out-of-range `id` is ignored.
+    pub fn set_lap_credit(&mut self, id: VehicleId, laps: u32) {
+        if let Some(slot) = self.lap_credit.get_mut(id.0) {
+            *slot = laps;
         }
     }
 
@@ -453,6 +472,7 @@ impl World {
         });
         self.drivers.push(driver);
         self.blue_flags.push(None);
+        self.lap_credit.push(0);
         self.lateral_offset_target.push(0.0);
         self.last_aero_wakes.push(sim_vehicle::AeroWake::NEUTRAL);
         id
@@ -599,6 +619,16 @@ impl World {
 
         // traffic 索引（TASK-4-7b A-1）。neighbours を組んだ直後・Driver ループの前に
         // 1 回だけ作る（60 Hz 側。`contact.rs` の 240 Hz sweep-and-prune ソートとは独立）。
+        // Confirmed laps per car (race-public timing data; Phase 5 Amendment 7).
+        let mut laps_scratch = std::mem::take(&mut self.laps_scratch);
+        laps_scratch.clear();
+        laps_scratch.extend(
+            self.vehicles
+                .iter()
+                .zip(&self.lap_credit)
+                .map(|(e, credit)| e.laps_completed + credit),
+        );
+
         let traffic_enabled = self.traffic_avoidance_enabled;
         let mut traffic_order = std::mem::take(&mut self.traffic_order);
         if traffic_enabled {
@@ -674,6 +704,7 @@ impl World {
                                 } else {
                                     sim_vehicle::AeroWake::NEUTRAL
                                 },
+                                laps_completed: &laps_scratch,
                             };
                             driver.update(&obs)
                         }
@@ -692,6 +723,7 @@ impl World {
         self.sim_tick += 1;
         self.input_buf = inputs;
         self.neighbour_scratch = neighbours;
+        self.laps_scratch = laps_scratch;
         self.traffic_order = traffic_order;
         self.traffic_scratch = traffic_scratch;
     }

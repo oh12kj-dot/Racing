@@ -188,6 +188,7 @@ impl Sim {
                 ego_half_length: dims.length * 0.5,
                 ego_half_width: dims.width * 0.5,
                 own_aero_wake: wake,
+                laps_completed: &[],
             };
             inputs.push(self.drivers[i].update(&obs));
         }

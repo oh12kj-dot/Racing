@@ -170,6 +170,7 @@ fn t_drv_02_countersteer_sign_and_throttle_cut() {
                 ego_half_length: 0.5 * params.dimensions.length,
                 ego_half_width: 0.5 * params.dimensions.width,
                 own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
+                laps_completed: &[],
             };
             input = d.update(&obs);
         }
@@ -224,6 +225,7 @@ fn t_drv_02_countersteer_sign_and_throttle_cut() {
             ego_half_length: 0.5 * params.dimensions.length,
             ego_half_width: 0.5 * params.dimensions.width,
             own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
+            laps_completed: &[],
         };
         let out = d.update(&obs);
         let kap = line.trajectory.curvature_at(s);
@@ -317,6 +319,7 @@ fn t_drv_task226_pure_pursuit_frame_fix() {
                 ego_half_length: 0.5 * params.dimensions.length,
                 ego_half_width: 0.5 * params.dimensions.width,
                 own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
+                laps_completed: &[],
             };
             out = d.update(&obs);
         }
@@ -482,6 +485,7 @@ fn t_drv_05_performance() {
             ego_half_length,
             ego_half_width,
             own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
+            laps_completed: &[],
         };
         let _ = d.update(&obs);
     }
@@ -506,6 +510,7 @@ fn t_drv_05_performance() {
             ego_half_length,
             ego_half_width,
             own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
+            laps_completed: &[],
         };
         sink += d.update(&obs).steer;
     }
@@ -858,6 +863,7 @@ fn t_drv_lock_release_front_slip_scales_brake_only() {
                     ego_half_length: 0.5 * params.dimensions.length,
                     ego_half_width: 0.5 * params.dimensions.width,
                     own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
+                    laps_completed: &[],
                 };
                 d.update(&obs)
             })

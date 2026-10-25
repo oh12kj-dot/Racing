@@ -355,7 +355,9 @@ pub const FIXTURES_V6: [FixtureV6; 11] = [
         // 0xdd13ba2acb424b8a.
         // Re-frozen for Phase 5 Amendment 6 (docs/phase-5-p5-1g-results.md); the P5-1f value was
         // 0x0678d5149006a867.
-        Expect::HeadBitwise(0x52971ddf9f14c3e4),
+        // Re-frozen for Phase 5 Amendment 7 (docs/phase-5-amendment-7-results.md); the P5-1g
+        // value was 0x52971ddf9f14c3e4.
+        Expect::HeadBitwise(0xe02740c412a5ad08),
         AT_WARMUP,
         None,
         Release::Authority,

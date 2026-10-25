@@ -230,6 +230,7 @@ fn run(
                 own_aero_wake: w
                     .aero_wake(VehicleId(i))
                     .unwrap_or(sim_vehicle::AeroWake::NEUTRAL),
+                laps_completed: &[],
             };
             let mut inp = d.update(&obs);
             if hold && n == 2 {

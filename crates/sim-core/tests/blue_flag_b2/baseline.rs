@@ -59,6 +59,8 @@ pub fn build_world(fixture: &Fixture) -> World {
             )
             .expect("spawn");
         assert_eq!(id, VehicleId(i));
+        // The confirmed laps the authority wiring credits (Phase 5 Amendment 7).
+        world.set_lap_credit(id, car.start_laps);
     }
     world
 }
