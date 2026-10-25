@@ -335,7 +335,9 @@ pub const FIXTURES_V3: [FixtureV3; 11] = [
         // Re-frozen again for Phase 5 Amendment 1 (docs/phase-5-p5-1b-results.md): the
         // following car now reaches Setup; the previous value was 0xe02740c412a5ad08. Re-frozen for
         // Phase 5 Amendment 2 (docs/phase-5-p5-1c-results.md); the P5-1b value was 0x0747160457faa3e5.
-        Expect::HeadBitwise(0x64b582ff43e002d9),
+        // Re-frozen for Phase 5 Amendment 3 (docs/phase-5-p5-1d-results.md); the P5-1c value was
+        // 0x64b582ff43e002d9.
+        Expect::HeadBitwise(0xdd13ba2acb424b8a),
         false,
     ),
 ];

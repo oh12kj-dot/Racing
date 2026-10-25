@@ -85,6 +85,9 @@ struct Tk {
     gap: bool,
     /// Held-up deficit the ego's Planner reports: `v_target_free - v_target_used` [m/s].
     held_up: f64,
+    /// Overrides the perceived gap (the snapshot positions stay): a perception-only change
+    /// of the gap the gain uses, so a car can be moved out of reach without leaving the lane.
+    perceived_gap: Option<f64>,
 }
 
 impl Tk {
@@ -99,6 +102,24 @@ impl Tk {
             gap: true,
             // The Following term binds exactly when the lead is slower than the ego.
             held_up: (EGO_V - lead_v).max(0.0),
+            perceived_gap: None,
+        }
+    }
+}
+
+impl Tk {
+    fn with_lead_q(mut self, q: f64) -> Tk {
+        self.cars[0].2 = q;
+        self
+    }
+
+    /// The ego at station `s` (on the reference line, `EGO_V`), the lead `gap` m ahead on
+    /// the line with the speed `lead_v`.
+    fn at(s: f64, gap: f64, lead_v: f64) -> Tk {
+        Tk {
+            ego_s: s,
+            cars: vec![(1, s + gap, 0.0, lead_v)],
+            ..Tk::following(gap, 0.0, lead_v)
         }
     }
 }
@@ -156,7 +177,9 @@ impl<'a> Rig<'a> {
             ..PerceivedSelf::zeroed()
         };
         let gap = (k.gap && !k.cars.is_empty()).then(|| PerceivedGap {
-            gap_s: track.signed_delta_s(k.ego_s, k.cars[0].1),
+            gap_s: k
+                .perceived_gap
+                .unwrap_or_else(|| track.signed_delta_s(k.ego_s, k.cars[0].1)),
             relative_speed: k.cars[0].3 - k.ego_v,
         });
         let out = self.machine.step(
@@ -196,6 +219,32 @@ impl<'a> Rig<'a> {
 
     fn phase(&self) -> Option<EngagementPhase> {
         self.machine.belief().map(|b| b.phase)
+    }
+
+    /// Drives the ego from `from` to `to` at `EGO_V`, one tick per `EGO_V * SIM_DT`, with the
+    /// lead `gap` m ahead at `lead_v` (perceived at `perceived_gap` when given). Calls `each(rig, s, out)` after every tick; stops
+    /// early when it returns `false`. Returns the last station.
+    fn drive(
+        &mut self,
+        from: f64,
+        to: f64,
+        gap: f64,
+        perceived_gap: Option<f64>,
+        lead_v: f64,
+        mut each: impl FnMut(&Rig<'a>, f64, EngagementOutput) -> bool,
+    ) -> f64 {
+        let mut s = from;
+        while s < to {
+            let out = self.step(&Tk {
+                perceived_gap,
+                ..Tk::at(s, gap, lead_v)
+            });
+            if !each(self, s, out) {
+                break;
+            }
+            s += EGO_V * SIM_DT;
+        }
+        s
     }
 }
 
@@ -429,21 +478,180 @@ fn setup_requests_a_checked_target_toward_the_leads_line() {
     assert_eq!(c.gate_g_blocked + c.gate_t_blocked + c.gate_incomplete, 0);
 }
 
+/// Enters Setup on the long straight (station 400 m); the latched straight is the one
+/// after the coming corner (about 1005 m to 1390 m). Returns the rig.
+fn rig_in_setup(fx: &Fx) -> Rig<'_> {
+    let mut rig = Rig::new(fx);
+    rig.run(
+        &Tk::following(20.0, 0.0, fx.slow),
+        FOLLOW_MIN_TICKS + ASSESS_MIN_DWELL_TICKS + 2,
+    );
+    assert_eq!(rig.phase(), Some(EngagementPhase::Setup));
+    rig
+}
+
 #[test]
-fn setup_leaves_on_non_positive_gain_only_after_its_dwell() {
+fn target_straight_is_the_one_after_the_next_braking_point() {
     let fx = Fx::new();
+    let cur = next_straight(&fx.track, &fx.speed_profile, STRAIGHT_S);
+    let t = target_straight(&fx.track, &fx.speed_profile, STRAIGHT_S).expect("a target");
+    // Never the partly consumed current straight: it begins beyond its braking point.
+    assert!(t.to_start_m > cur.length_m, "{t:?} {cur:?}");
+    assert_eq!(t.start_s, fx.track.wrap_s(STRAIGHT_S + t.to_start_m));
+    // The profile decreases at the braking point and does not decrease at the start.
+    let v = |d: f64| fx.speed_profile.v_at(fx.track.wrap_s(STRAIGHT_S + d));
+    assert!(v(cur.length_m + STRAIGHT_STEP_M) < v(cur.length_m) - BRAKE_DROP_EPS_MPS);
+    assert!(v(t.to_start_m + STRAIGHT_STEP_M) >= v(t.to_start_m) - BRAKE_DROP_EPS_MPS);
+    assert!(v(t.to_start_m - STRAIGHT_STEP_M) > v(t.to_start_m) + BRAKE_DROP_EPS_MPS);
+    // Its length and time are those of the next straight from its start.
+    assert_eq!(
+        t.straight,
+        next_straight(&fx.track, &fx.speed_profile, t.start_s)
+    );
+    assert!(t.straight.length_m > 300.0);
+    // Inside the braking zone the target is the same straight (the corner is not skipped).
+    let in_zone = fx
+        .track
+        .wrap_s(STRAIGHT_S + cur.length_m + 2.0 * STRAIGHT_STEP_M);
+    let z = target_straight(&fx.track, &fx.speed_profile, in_zone).expect("a target");
+    assert_eq!(z.start_s, t.start_s);
+    // Inside the latched straight itself the target is the next one, not this one.
+    let inside = fx.track.wrap_s(t.start_s + 2.0 * STRAIGHT_STEP_M);
+    let n = target_straight(&fx.track, &fx.speed_profile, inside).expect("a target");
+    assert_ne!(n.start_s, t.start_s);
+}
+
+#[test]
+fn setup_entry_latches_the_straight_after_the_corner() {
+    let fx = Fx::new();
+    let rig = rig_in_setup(&fx);
+    let t = target_straight(&fx.track, &fx.speed_profile, STRAIGHT_S).unwrap();
+    let l = rig.machine.latch.expect("latch at Setup entry");
+    assert_eq!(l.to_start, t.to_start_m);
+    assert_eq!(l.to_end, t.to_start_m + t.straight.length_m);
+    assert_eq!(l.straight, t.straight);
+    assert!(!l.arrived && !l.decided);
+    // The estimate refers to the latched straight, and the corner is its braking point.
+    let st = rig.machine.status();
+    assert_eq!(st.estimate.unwrap().straight_m, t.straight.length_m);
+    assert_eq!(
+        st.belief.unwrap().corner,
+        Some(fx.track.wrap_s(t.start_s + t.straight.length_m))
+    );
+}
+
+#[test]
+fn setup_persists_through_the_braking_zone_and_the_corner_with_the_closeup() {
+    let fx = Fx::new();
+    let mut rig = rig_in_setup(&fx);
+    let l = rig.machine.latch.unwrap();
+    let start = fx.track.wrap_s(STRAIGHT_S + l.to_start);
+    let mut corner_ticks = 0;
+    // The lead keeps the gain positive (held up by 6 m/s): up to the latched start.
+    rig.drive(STRAIGHT_S, start - 1.0, 6.0, None, fx.slow, |r, s, out| {
+        assert_eq!(r.phase(), Some(EngagementPhase::Setup), "s={s}");
+        assert_eq!(out.follow_gap_time_cap, Some(SETUP_GAP_TIME_S), "s={s}");
+        let v = |x: f64| fx.speed_profile.v_at(fx.track.wrap_s(x));
+        if v(s + STRAIGHT_STEP_M) < v(s) - BRAKE_DROP_EPS_MPS {
+            corner_ticks += 1;
+        }
+        true
+    });
+    assert!(corner_ticks > 10, "braking-zone ticks: {corner_ticks}");
+    let c = rig.machine.status().counters;
+    assert_eq!(c.setup_entries, 1);
+    assert_eq!(c.setup_exits_gain + c.setup_exits_straight_end, 0);
+}
+
+#[test]
+fn setup_is_re_evaluated_only_at_the_latched_straight_start() {
+    let fx = Fx::new();
+    let mut rig = rig_in_setup(&fx);
+    let l = rig.machine.latch.unwrap();
+    let start = fx.track.wrap_s(STRAIGHT_S + l.to_start);
+    // The lead is 100 m ahead from now on: the gain is non-positive on every tick, but
+    // Setup is not re-evaluated before the latched straight starts.
+    let mut exit_at = None;
+    rig.drive(
+        STRAIGHT_S,
+        start + 40.0,
+        6.0,
+        Some(100.0),
+        fx.slow,
+        |r, s, out| {
+            if r.phase() == Some(EngagementPhase::Setup) {
+                assert!(r.machine.status().estimate.unwrap().gain <= 0.0, "s={s}");
+                assert_eq!(out.follow_gap_time_cap, Some(SETUP_GAP_TIME_S));
+                true
+            } else {
+                exit_at = Some(s);
+                false
+            }
+        },
+    );
+    let s_exit = exit_at.expect("Setup ends at the latched start");
+    assert!(
+        s_exit >= start && s_exit < start + 2.0,
+        "left at {s_exit}, start {start}"
+    );
+    assert_eq!(rig.phase(), Some(EngagementPhase::Assess));
+    let c = rig.machine.status().counters;
+    assert_eq!((c.setup_exits_gain, c.setup_exits_straight_end), (1, 0));
+    assert!(rig.machine.latch.is_none());
+    assert_eq!(rig.machine.status().requested_offset, None);
+}
+
+#[test]
+fn setup_stays_at_the_latched_start_with_a_positive_gain_and_ends_with_the_straight() {
+    let fx = Fx::new();
+    let mut rig = rig_in_setup(&fx);
+    let l = rig.machine.latch.unwrap();
+    let start = fx.track.wrap_s(STRAIGHT_S + l.to_start);
+    let end = fx.track.wrap_s(STRAIGHT_S + l.to_end);
+    let mut left_at = None;
+    rig.drive(STRAIGHT_S, end + 40.0, 6.0, None, fx.slow, |r, s, out| {
+        if r.phase() == Some(EngagementPhase::Setup) {
+            assert_eq!(out.follow_gap_time_cap, Some(SETUP_GAP_TIME_S));
+            assert!(s < end + 2.0, "still in Setup beyond the straight at {s}");
+            true
+        } else {
+            left_at = Some(s);
+            assert_eq!(out.follow_gap_time_cap, None);
+            false
+        }
+    });
+    let s_left = left_at.expect("Setup ends when the latched straight is left");
+    assert!(
+        s_left >= end && s_left < end + 2.0,
+        "left at {s_left}, end {end}"
+    );
+    assert!(start < end);
+    assert_eq!(rig.phase(), Some(EngagementPhase::Assess));
+    let c = rig.machine.status().counters;
+    assert_eq!((c.setup_exits_gain, c.setup_exits_straight_end), (0, 1));
+    assert!(rig.machine.latch.is_none());
+}
+
+#[test]
+fn the_setup_dwell_delays_the_exit_at_the_latched_start() {
+    let fx = Fx::new();
+    // Enter Setup in the braking zone just before the latched start.
+    let t = target_straight(&fx.track, &fx.speed_profile, STRAIGHT_S).unwrap();
+    let s0 = fx
+        .track
+        .wrap_s(STRAIGHT_S + t.to_start_m - 3.0 * STRAIGHT_STEP_M);
     let mut rig = Rig::new(&fx);
-    let good = Tk::following(20.0, 0.0, fx.slow);
-    rig.run(&good, FOLLOW_MIN_TICKS + ASSESS_MIN_DWELL_TICKS + 2);
+    rig.run(
+        &Tk::at(s0, 6.0, fx.slow),
+        FOLLOW_MIN_TICKS + ASSESS_MIN_DWELL_TICKS + 2,
+    );
     assert_eq!(rig.phase(), Some(EngagementPhase::Setup));
     let setup_at = rig.machine.belief().unwrap().phase_entered_at;
-    // The ego reaches the braking zone: the straight has length zero, so the gain is
-    // non-positive from now on (the held-up deficit window is unchanged).
-    let st = next_straight(&fx.track, &fx.speed_profile, STRAIGHT_S);
-    let s_brake = STRAIGHT_S + st.length_m + 2.0 * STRAIGHT_STEP_M;
-    let mut bad = Tk::following(6.0, 0.0, fx.slow);
-    bad.ego_s = s_brake;
-    bad.cars = vec![(1, s_brake + 6.0, 0.0, fx.slow)];
+    // Arrive at the latched start with a non-positive gain (lead 100 m ahead).
+    let bad = Tk {
+        perceived_gap: Some(100.0),
+        ..Tk::at(fx.track.wrap_s(s0 + 3.2 * STRAIGHT_STEP_M), 6.0, fx.slow)
+    };
     while rig.tick < setup_at + SETUP_MIN_DWELL_TICKS {
         rig.step(&bad);
         assert_eq!(
@@ -460,8 +668,37 @@ fn setup_leaves_on_non_positive_gain_only_after_its_dwell() {
     assert_eq!(b.phase_entered_at, rig.tick - 1);
     assert_eq!(rig.machine.status().counters.setup_exits_gain, 1);
     // And the Assess dwell applies again before a new Setup.
-    rig.step(&good);
+    rig.step(&Tk::at(s0, 6.0, fx.slow));
     assert_eq!(rig.phase(), Some(EngagementPhase::Assess));
+}
+
+#[test]
+fn suppression_and_lost_following_end_a_latched_setup_in_the_corner() {
+    let fx = Fx::new();
+    // Mid-corner (profile decreasing): suppression, a lost mode and a lost lead end Setup
+    // and the latch; the cap goes with it.
+    for case in 0..3 {
+        let mut rig = rig_in_setup(&fx);
+        let l = rig.machine.latch.unwrap();
+        let s = fx
+            .track
+            .wrap_s(STRAIGHT_S + l.to_start - 3.0 * STRAIGHT_STEP_M);
+        rig.step(&Tk::at(s, 6.0, fx.slow));
+        assert_eq!(rig.phase(), Some(EngagementPhase::Setup));
+        let mut end = Tk::at(s, 6.0, fx.slow);
+        end.suppressed = case == 0;
+        if case == 1 {
+            end.mode = DriverMode::FreeAir;
+        }
+        if case == 2 {
+            end = end.with_lead_q(3.0);
+        }
+        let out = rig.step(&end);
+        assert_eq!(out.follow_gap_time_cap, None, "case {case}");
+        assert_eq!(out.target, None);
+        assert!(rig.machine.latch.is_none(), "case {case}");
+        assert_ne!(rig.phase(), Some(EngagementPhase::Setup), "case {case}");
+    }
 }
 
 #[test]
@@ -550,34 +787,34 @@ fn a_higher_priority_owner_suppresses_setup() {
 }
 
 #[test]
-fn a_near_braking_point_blocks_setup() {
+fn a_short_target_straight_blocks_setup() {
     let fx = Fx::new();
-    let st = next_straight(&fx.track, &fx.speed_profile, STRAIGHT_S);
-    // 40 m before the braking point: less than L_out + d_setup.
-    let s = STRAIGHT_S + st.length_m - 40.0;
+    // Station 2900 m: the next straight after the coming corner is a 5 m plateau of the
+    // profile (far shorter than L_out + d_setup, and with a gain that cannot be positive).
+    let t = target_straight(&fx.track, &fx.speed_profile, 2900.0).unwrap();
+    assert!(t.straight.length_m <= 20.0, "{t:?}");
     let mut rig = Rig::new(&fx);
-    let mut k = Tk::following(20.0, 0.0, fx.slow);
-    k.ego_s = s;
-    k.cars = vec![(1, s + 20.0, 0.0, fx.slow)];
+    let k = Tk::at(2900.0, 20.0, fx.slow);
     rig.run(&k, FOLLOW_MIN_TICKS + ASSESS_MIN_DWELL_TICKS + 20);
     assert_eq!(rig.phase(), Some(EngagementPhase::Assess));
-    let c = rig.machine.status().counters;
-    assert_eq!(c.setup_entries, 0);
-    // Either the gain is non-positive on the short remainder or the braking point
-    // is too near; with 40 m left the gain cannot be positive.
-    assert!(rig.machine.status().estimate.unwrap().straight_m <= 40.0);
+    assert_eq!(rig.machine.status().counters.setup_entries, 0);
+    assert!(rig.machine.status().estimate.unwrap().gain <= 0.0);
+    // The estimate refers to the target straight, not to the straight the ego is on.
+    assert_eq!(
+        rig.machine.status().estimate.unwrap().straight_m,
+        t.straight.length_m
+    );
 }
 
 #[test]
-fn braking_point_wait_is_counted_when_gain_is_positive_but_the_point_is_near() {
+fn braking_point_wait_is_counted_when_gain_is_positive_but_the_target_straight_is_short() {
     let fx = Fx::new();
-    // A huge closing speed makes the gain positive even on a short remainder.
-    let st = next_straight(&fx.track, &fx.speed_profile, STRAIGHT_S);
-    let s = STRAIGHT_S + st.length_m - 60.0;
+    // A huge held-up deficit makes the gain positive even on a 5 m target straight.
     let mut rig = Rig::new(&fx);
-    let mut k = Tk::following(10.0, 0.0, 10.0);
-    k.ego_s = s;
-    k.cars = vec![(1, s + 10.0, 0.0, 10.0)];
+    let k = Tk {
+        held_up: 400.0,
+        ..Tk::at(2900.0, 10.0, 10.0)
+    };
     rig.run(&k, FOLLOW_MIN_TICKS + ASSESS_MIN_DWELL_TICKS + 10);
     let est = rig.machine.status().estimate.unwrap();
     assert!(est.gain > 0.0, "{est:?}");
@@ -880,18 +1117,6 @@ fn the_slipstream_benefit_is_evaluated_at_the_setup_gap() {
 
 // ------------------------------------------------------ Amendment 2: close-up
 
-/// A tick in the braking zone behind the long straight (profile decreasing: section
-/// `corner`, straight length zero), the lead 6 m ahead.
-fn braking_zone_tick(fx: &Fx) -> Tk {
-    let st = next_straight(&fx.track, &fx.speed_profile, STRAIGHT_S);
-    let s_brake = STRAIGHT_S + st.length_m + 2.0 * STRAIGHT_STEP_M;
-    // (The lead stays 6 m ahead: the racing line swings laterally in the braking zone.)
-    let mut braking = Tk::following(6.0, 0.0, fx.slow);
-    braking.ego_s = s_brake;
-    braking.cars = vec![(1, s_brake + 6.0, 0.0, fx.slow)];
-    braking
-}
-
 #[test]
 fn setup_requests_the_closeup_gap_cap_in_every_section_until_it_is_left() {
     let fx = Fx::new();
@@ -911,27 +1136,40 @@ fn setup_requests_the_closeup_gap_cap_in_every_section_until_it_is_left() {
     }
     let closeup = rig.machine.status().counters.closeup_ticks;
     assert!(closeup >= 11, "{closeup}");
-    // The braking point does not release the cap: in the braking zone (straight length
-    // zero) the phase is still Setup until its dwell has elapsed and the cap stays.
-    let braking = braking_zone_tick(&fx);
-    let setup_at = rig.machine.belief().unwrap().phase_entered_at;
-    let mut released_at = None;
-    for _ in 0..(2 * SETUP_MIN_DWELL_TICKS) {
-        let out = rig.step(&braking);
-        assert_eq!(rig.machine.status().estimate.unwrap().straight_m, 0.0);
-        match rig.phase() {
-            Some(EngagementPhase::Setup) => {
+    // The braking point does not release the cap: in the braking zone and the corner the
+    // phase is still Setup (latched on the straight after the corner) and the cap stays.
+    let l = rig.machine.latch.unwrap();
+    let start = fx.track.wrap_s(STRAIGHT_S + l.to_start);
+    let mut zone_ticks = 0;
+    rig.drive(STRAIGHT_S, start - 1.0, 6.0, None, fx.slow, |r, _, out| {
+        assert_eq!(r.phase(), Some(EngagementPhase::Setup));
+        assert_eq!(out.follow_gap_time_cap, Some(SETUP_GAP_TIME_S));
+        zone_ticks += 1;
+        true
+    });
+    assert!(zone_ticks > 100);
+    assert!(rig.machine.status().counters.closeup_ticks > closeup + 100);
+    // It is released on the tick Setup is left, and not before: the lead goes 100 m ahead
+    // (non-positive gain) and Setup ends at the latched straight's start.
+    let mut released = false;
+    rig.drive(
+        start - 1.0,
+        start + 10.0,
+        6.0,
+        Some(100.0),
+        fx.slow,
+        |r, _, out| {
+            if r.phase() == Some(EngagementPhase::Setup) {
                 assert_eq!(out.follow_gap_time_cap, Some(SETUP_GAP_TIME_S));
-            }
-            _ => {
-                released_at.get_or_insert(rig.tick - 1);
+                true
+            } else {
                 assert_eq!(out.follow_gap_time_cap, None);
+                released = true;
+                false
             }
-        }
-    }
-    // It is released on the tick Setup is left (the dwell elapsed), and not before.
-    assert_eq!(released_at, Some(setup_at + SETUP_MIN_DWELL_TICKS));
-    assert!(rig.machine.status().counters.closeup_ticks > closeup + 10);
+        },
+    );
+    assert!(released);
     assert_eq!(rig.machine.status().counters.setup_exits_gain, 1);
 }
 

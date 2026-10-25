@@ -23,6 +23,17 @@
 //!   decreasing right now the straight has length zero. The straight time is
 //!   `sum(h / v_profile)` over the run, so it uses the reference speed profile and
 //!   not a constant.
+//! * **Target straight** (Amendment 3). Assess and Setup evaluate the gain for the next full
+//!   straight that begins after the next braking point ([`target_straight`]), never for
+//!   the partly consumed current one. At Setup entry it is latched by its start station
+//!   (distance from the entry station, accumulated per tick with `signed_delta_s`). Setup
+//!   persists through the braking zone and the corner and is re-evaluated only when the
+//!   latched start is reached: it stays when the gain for the latched straight is positive
+//!   (and the 1.0 s minimum dwell allows leaving otherwise), else it returns to Assess.
+//!   Leaving the latched straight (its braking point, the Commit decision point of P5-2)
+//!   without a Commit returns to Assess. Abort, suppression and lost Following end Setup
+//!   anywhere. The Setup entry length test (`L_out + d_setup`) applies to the target
+//!   straight.
 //! * **Slipstream estimate.** The wake model of `sim-core/src/wake.rs` is mirrored
 //!   (constants `SLIPSTREAM_*`, checked bit-for-bit against `wake.rs` by a test in
 //!   `sim-core`). Its drag multiplier `cd_mult = 1 - 0.15 w` at the Setup gap and the
@@ -160,8 +171,12 @@ pub struct EngagementCounters {
     pub assess_entries: u32,
     /// Times Setup was entered.
     pub setup_entries: u32,
-    /// Times Setup was left because the gain became non-positive.
+    /// Times Setup was left at the latched straight's start because the gain for it was
+    /// non-positive (Amendment 3).
     pub setup_exits_gain: u32,
+    /// Times Setup was left because the latched straight ended without a Commit
+    /// (Amendment 3).
+    pub setup_exits_straight_end: u32,
     /// Times a belief was dropped because Following or the lead was lost, or the
     /// lead changed.
     pub beliefs_dropped: u32,
@@ -338,6 +353,59 @@ pub fn next_straight(track: &Track, profile: &SpeedProfile, s0: f64) -> Straight
         length_m: length,
         time_s: time,
     }
+}
+
+/// The target straight of Amendment 3: the next full straight that begins after the next
+/// braking point.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TargetStraight {
+    /// Station where the straight begins (wrapped) [m].
+    pub start_s: f64,
+    /// Distance from the evaluation station to `start_s` along the track [m].
+    pub to_start_m: f64,
+    /// The straight itself (length and time from `start_s`).
+    pub straight: Straight,
+}
+
+/// The target straight from `s0` (Amendment 3, items 1 and 2). The next braking point is the
+/// first station at or after `s0` where the profile decreases (`s0` itself when it is
+/// decreasing there); the straight begins where the profile stops decreasing after it and
+/// runs to the next braking point. The partly consumed current straight is never the target.
+/// `None` when the profile never decreases within a lap.
+pub fn target_straight(track: &Track, profile: &SpeedProfile, s0: f64) -> Option<TargetStraight> {
+    let steps = (track.length() / STRAIGHT_STEP_M).ceil() as usize;
+    let decreasing = |x: f64| {
+        profile.v_at(track.wrap_s(s0 + x + STRAIGHT_STEP_M))
+            < profile.v_at(track.wrap_s(s0 + x)) - BRAKE_DROP_EPS_MPS
+    };
+    let mut x = 0.0;
+    let mut found = false;
+    for _ in 0..steps {
+        if decreasing(x) {
+            found = true;
+            break;
+        }
+        x += STRAIGHT_STEP_M;
+    }
+    if !found {
+        return None;
+    }
+    // Past the braking zone and the corner: the first station where it stops decreasing.
+    for _ in 0..steps {
+        if !decreasing(x) {
+            break;
+        }
+        x += STRAIGHT_STEP_M;
+    }
+    if decreasing(x) {
+        return None;
+    }
+    let start_s = track.wrap_s(s0 + x);
+    Some(TargetStraight {
+        start_s,
+        to_start_m: x,
+        straight: next_straight(track, profile, start_s),
+    })
 }
 
 /// The Setup gap `g_setup = MIN_GAP_M + 0.30 s * v` (centre gap) [m] at the speed `v`.
@@ -525,6 +593,28 @@ enum Gates {
     Incomplete,
 }
 
+/// The target straight latched at Setup entry (Amendment 3, item 2) and the progress along
+/// the track since then. Progress is accumulated from `signed_delta_s` per tick, so lap
+/// wrapping stays with the track.
+#[derive(Clone, Copy, Debug)]
+struct Latch {
+    /// Station of the previous tick [m].
+    s_prev: f64,
+    /// Distance travelled since Setup entry [m].
+    travelled: f64,
+    /// Distance from the entry station to the latched straight's start [m].
+    to_start: f64,
+    /// Distance from the entry station to the end (braking point) of the latched straight
+    /// [m].
+    to_end: f64,
+    /// The latched straight (length and time from its start).
+    straight: Straight,
+    /// The latched straight's start has been reached.
+    arrived: bool,
+    /// The re-evaluation at the start found a positive gain: Setup stays on the straight.
+    decided: bool,
+}
+
 /// The per-driver engagement state machine (attacker Assess and Setup).
 pub(crate) struct EngagementMachine {
     /// `(lead id, tick the current Following run with it began)`.
@@ -537,6 +627,8 @@ pub(crate) struct EngagementMachine {
     table: Option<KnotTable>,
     /// Held-up deficits of the current Following run with one lead (Amendment 2).
     held_up: HeldUpWindow,
+    /// The latched target straight while in Setup (Amendment 3).
+    latch: Option<Latch>,
 }
 
 impl EngagementMachine {
@@ -549,6 +641,7 @@ impl EngagementMachine {
             counters: EngagementCounters::default(),
             table: None,
             held_up: HeldUpWindow::new(),
+            latch: None,
         }
     }
 
@@ -572,6 +665,7 @@ impl EngagementMachine {
         self.follow = None;
         self.latched = None;
         self.held_up.clear();
+        self.latch = None;
     }
 
     /// One machine step. Called once per Driver tick, before `Planner::update`.
@@ -585,6 +679,7 @@ impl EngagementMachine {
         if i.suppressed {
             self.counters.suppressed_ticks = self.counters.suppressed_ticks.saturating_add(1);
             self.latched = None;
+            self.latch = None;
             if let Some(b) = &mut self.belief {
                 if b.phase == EngagementPhase::Setup {
                     b.phase = EngagementPhase::Assess;
@@ -625,6 +720,7 @@ impl EngagementMachine {
                     self.counters.beliefs_dropped = self.counters.beliefs_dropped.saturating_add(1);
                 }
                 self.latched = None;
+                self.latch = None;
                 self.held_up.clear();
                 self.follow = Some((lead.id, i.tick));
                 i.tick
@@ -651,10 +747,28 @@ impl EngagementMachine {
         let q_lead = lead.t - i.trajectory.t_at(track.wrap_s(lead.s));
         let q_self = i.perceived.t - i.trajectory.t_at(s);
 
-        // Gain over the next straight. The lateral separation entering the wake is the
-        // one Setup would realise: within the tolerance the ego does not move, so the
-        // present separation; beyond it Setup moves onto the lead's line (zero).
-        let straight = next_straight(track, i.speed_profile, s);
+        // Gain over the target straight (Amendment 3): in Assess the next full straight
+        // after the next braking point, in Setup the one latched at entry. The lateral
+        // separation entering the wake is the one Setup would realise: within the
+        // tolerance the ego does not move, so the present separation; beyond it Setup
+        // moves onto the lead's line (zero).
+        let in_setup_now = self
+            .belief
+            .is_some_and(|b| b.phase == EngagementPhase::Setup)
+            && self.latch.is_some();
+        let target = if in_setup_now {
+            None
+        } else {
+            target_straight(track, i.speed_profile, s)
+        };
+        let straight = match (&self.latch, target) {
+            (Some(l), _) if in_setup_now => l.straight,
+            (_, Some(t)) => t.straight,
+            _ => Straight {
+                length_m: 0.0,
+                time_s: 0.0,
+            },
+        };
         let realised_gap_t = if (q_lead - q_self).abs() > LINE_TOL_M {
             0.0
         } else {
@@ -674,7 +788,13 @@ impl EngagementMachine {
             straight,
         });
         self.estimate = Some(estimate);
-        let corner = (straight.length_m > 0.0).then(|| track.wrap_s(s + straight.length_m));
+        // The braking point that ends the target straight (the Commit decision point).
+        let corner = if in_setup_now {
+            self.latch
+                .map(|l| track.wrap_s(s + (l.to_end - l.travelled)))
+        } else {
+            target.map(|t| track.wrap_s(t.start_s + t.straight.length_m))
+        };
         let phase = {
             let b = self.belief.as_mut().expect("belief exists here");
             b.corner = corner;
@@ -686,12 +806,14 @@ impl EngagementMachine {
         match phase {
             EngagementPhase::Assess => {
                 self.counters.assess_ticks = self.counters.assess_ticks.saturating_add(1);
-                if dwell >= ASSESS_MIN_DWELL_TICKS && estimate.gain > 0.0 {
+                if let Some(target) =
+                    target.filter(|_| dwell >= ASSESS_MIN_DWELL_TICKS && estimate.gain > 0.0)
+                {
                     let delta_out = i.ego_half_width + lead.half_width + LAT_MARGIN_M;
                     let l_out =
                         offset_transition_length(delta_out, v, i.model.reaction_time, i.envelope);
-                    if straight.length_m >= l_out + d_setup(i.model.overtaking_skill) {
-                        self.try_enter_setup(i, planner, &snapshot, &lead, q_lead, q_self);
+                    if target.straight.length_m >= l_out + d_setup(i.model.overtaking_skill) {
+                        self.try_enter_setup(i, planner, &snapshot, &lead, q_lead, target);
                     } else {
                         self.counters.braking_point_waits =
                             self.counters.braking_point_waits.saturating_add(1);
@@ -700,12 +822,7 @@ impl EngagementMachine {
             }
             EngagementPhase::Setup => {
                 self.counters.setup_ticks = self.counters.setup_ticks.saturating_add(1);
-                if dwell >= SETUP_MIN_DWELL_TICKS && estimate.gain <= 0.0 {
-                    self.set_phase(EngagementPhase::Assess, i.tick);
-                    self.latched = None;
-                    self.counters.setup_exits_gain =
-                        self.counters.setup_exits_gain.saturating_add(1);
-                } else {
+                if self.advance_latch(s, track, estimate.gain, dwell, i.tick) {
                     self.maintain_line(i, planner, &snapshot, &lead, q_lead, q_self);
                 }
             }
@@ -738,8 +855,57 @@ impl EngagementMachine {
         }
     }
 
-    fn enter_setup(&mut self, tick: u64) {
+    /// Leaves Setup for Assess and forgets the latch and the issued target.
+    fn leave_setup(&mut self, tick: u64) {
+        self.set_phase(EngagementPhase::Assess, tick);
+        self.latched = None;
+        self.latch = None;
+    }
+
+    /// Setup bookkeeping of one tick (Amendment 3, items 2 and 3): progress along the
+    /// track, the single re-evaluation at the latched straight's start and the exit when
+    /// that straight is left without a Commit. Returns whether the machine stays in Setup.
+    fn advance_latch(&mut self, s: f64, track: &Track, gain: f64, dwell: u64, tick: u64) -> bool {
+        let Some(mut l) = self.latch else {
+            self.leave_setup(tick);
+            return false;
+        };
+        l.travelled += track.signed_delta_s(l.s_prev, s);
+        l.s_prev = s;
+        if !l.arrived && l.travelled >= l.to_start {
+            l.arrived = true;
+        }
+        if l.arrived && !l.decided {
+            if gain > 0.0 {
+                l.decided = true;
+            } else if dwell >= SETUP_MIN_DWELL_TICKS {
+                self.leave_setup(tick);
+                self.counters.setup_exits_gain = self.counters.setup_exits_gain.saturating_add(1);
+                return false;
+            }
+        }
+        if l.arrived && l.travelled >= l.to_end {
+            self.leave_setup(tick);
+            self.counters.setup_exits_straight_end =
+                self.counters.setup_exits_straight_end.saturating_add(1);
+            return false;
+        }
+        self.latch = Some(l);
+        true
+    }
+
+    fn enter_setup(&mut self, tick: u64, s: f64, target: TargetStraight) {
         self.set_phase(EngagementPhase::Setup, tick);
+        // Latch the target straight by its start station (Amendment 3, item 2).
+        self.latch = Some(Latch {
+            s_prev: s,
+            travelled: 0.0,
+            to_start: target.to_start_m,
+            to_end: target.to_start_m + target.straight.length_m,
+            straight: target.straight,
+            arrived: false,
+            decided: false,
+        });
         self.counters.setup_entries = self.counters.setup_entries.saturating_add(1);
     }
 
@@ -752,17 +918,19 @@ impl EngagementMachine {
         snapshot: &TrafficSnapshot,
         lead: &NeighbourTruth,
         q_lead: f64,
-        q_self: f64,
+        target: TargetStraight,
     ) {
+        let track_s = i.track.wrap_s(i.perceived.s);
+        let q_self = i.perceived.t - i.trajectory.t_at(track_s);
         if (q_lead - q_self).abs() <= LINE_TOL_M {
-            self.enter_setup(i.tick);
+            self.enter_setup(i.tick, track_s, target);
             return;
         }
         match self.check_request(i, planner, snapshot, lead, q_lead) {
             Gates::Pass => {
                 self.latched = Some(q_lead);
                 self.counters.lateral_requests = self.counters.lateral_requests.saturating_add(1);
-                self.enter_setup(i.tick);
+                self.enter_setup(i.tick, track_s, target);
             }
             other => self.count_gate(other),
         }
