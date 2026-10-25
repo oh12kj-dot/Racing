@@ -290,6 +290,7 @@ impl Driver {
         self.planner.set_speed_cap(yield_out.cap);
         // Setup close-up (Phase 5 Amendment 2): a cap of the Following target gap time.
         self.planner.set_setup_hold(engagement_out.setup_hold);
+        self.planner.set_setup_lead(engagement_out.setup_lead);
         let plan = self.planner.update(
             &intent,
             &perceived,

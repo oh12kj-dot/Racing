@@ -210,6 +210,7 @@ impl<'a> Rig<'a> {
         let mut out = EngagementOutput {
             target: None,
             setup_hold: None,
+            setup_lead: None,
         };
         for _ in 0..ticks {
             out = self.step(k);
@@ -673,64 +674,199 @@ fn the_setup_dwell_delays_the_exit_at_the_latched_start() {
 }
 
 #[test]
-fn suppression_and_lost_following_end_a_latched_setup_in_the_corner() {
+fn suppression_ends_a_latched_setup_in_the_corner() {
     let fx = Fx::new();
-    // Mid-corner (profile decreasing): suppression, a lost mode and a lost lead end Setup
-    // and the latch; the cap goes with it.
-    for case in 0..3 {
+    // Mid-corner (profile decreasing): suppression ends Setup and the latch; the cap goes
+    // with it.
+    let mut rig = rig_in_setup(&fx);
+    let l = rig.machine.latch.unwrap();
+    let s = fx
+        .track
+        .wrap_s(STRAIGHT_S + l.to_start - 3.0 * STRAIGHT_STEP_M);
+    rig.step(&Tk::at(s, 6.0, fx.slow));
+    assert_eq!(rig.phase(), Some(EngagementPhase::Setup));
+    let mut end = Tk::at(s, 6.0, fx.slow);
+    end.suppressed = true;
+    let out = rig.step(&end);
+    assert_eq!(out.setup_hold, None);
+    assert_eq!(out.setup_lead, None);
+    assert_eq!(out.target, None);
+    assert!(rig.machine.latch.is_none());
+    assert_ne!(rig.phase(), Some(EngagementPhase::Setup));
+}
+
+/// Amendment 5 item 1: Setup keeps its opponent through a loss of the Following mode, of
+/// the perceived gap, of the lane and a cut-in, in the corner too, and keeps the
+/// longitudinal rule with the gap and speed of the latched opponent from the snapshot.
+#[test]
+fn setup_survives_the_loss_of_the_following_mode_and_tracks_the_opponent() {
+    let fx = Fx::new();
+    for case in 0..4 {
         let mut rig = rig_in_setup(&fx);
         let l = rig.machine.latch.unwrap();
         let s = fx
             .track
             .wrap_s(STRAIGHT_S + l.to_start - 3.0 * STRAIGHT_STEP_M);
-        rig.step(&Tk::at(s, 6.0, fx.slow));
+        rig.step(&Tk::at(s, 9.0, fx.slow));
         assert_eq!(rig.phase(), Some(EngagementPhase::Setup));
-        let mut end = Tk::at(s, 6.0, fx.slow);
-        end.suppressed = case == 0;
+        let dropped = rig.machine.status().counters.beliefs_dropped;
+        let mut k = Tk::at(s, 9.0, fx.slow);
+        match case {
+            // The Decision mode left Following (the perceived gap may still exist).
+            0 => k.mode = DriverMode::FreeAir,
+            // No perceived gap at all.
+            1 => {
+                k.mode = DriverMode::FreeAir;
+                k.gap = false;
+            }
+            // The opponent moved out of the lane.
+            2 => k = k.with_lead_q(3.0),
+            // A closer car cut in front of the opponent (the Following lead changes).
+            _ => k.cars.insert(0, (2, s + 4.0, 0.0, fx.slow)),
+        }
+        for _ in 0..30 {
+            let out = rig.step(&k);
+            assert_eq!(rig.phase(), Some(EngagementPhase::Setup), "case {case}");
+            assert_eq!(out.setup_hold, Some(SETUP_GAP_TIME_S), "case {case}");
+            // The latched opponent (car 1), not the cut-in car: 9 m ahead, `slow`.
+            let lead = out.setup_lead.expect("the opponent gap");
+            assert!((lead.gap_s - 9.0).abs() < 1e-9, "case {case}: {lead:?}");
+            assert!(
+                (lead.relative_speed - (fx.slow - EGO_V)).abs() < 1e-9,
+                "case {case}: {lead:?}"
+            );
+        }
+        assert_eq!(
+            rig.machine.status().counters.beliefs_dropped,
+            dropped,
+            "case {case}"
+        );
+        assert_eq!(rig.machine.belief().unwrap().opponent, 1, "case {case}");
+        if case != 3 {
+            assert!(
+                rig.machine
+                    .status()
+                    .counters
+                    .tracked_without_following_ticks
+                    >= 30
+            );
+        }
+    }
+}
+
+/// Amendment 5 item 1: a gap above `FOLLOW_SEARCH_MAX_M`, an opponent no longer ahead and
+/// an opponent gone from the snapshot each end Setup (and drop the belief); exactly 120 m
+/// does not.
+#[test]
+fn setup_ends_when_the_opponent_is_beyond_120_m_behind_or_gone() {
+    let fx = Fx::new();
+    for case in 0..4 {
+        let mut rig = rig_in_setup(&fx);
+        let l = rig.machine.latch.unwrap();
+        let s = fx
+            .track
+            .wrap_s(STRAIGHT_S + l.to_start - 3.0 * STRAIGHT_STEP_M);
+        let mut k = Tk::at(s, 9.0, fx.slow);
+        k.mode = DriverMode::FreeAir;
+        k.gap = false;
+        match case {
+            0 => k.cars[0].1 = s + FOLLOW_SEARCH_MAX_M + 1.0,
+            1 => k.cars[0].1 = s + FOLLOW_SEARCH_MAX_M,
+            2 => k.cars[0].1 = s - 5.0,
+            _ => k.cars[0].0 = 7,
+        }
+        let out = rig.step(&k);
         if case == 1 {
-            end.mode = DriverMode::FreeAir;
+            assert_eq!(rig.phase(), Some(EngagementPhase::Setup));
+            assert_eq!(out.setup_hold, Some(SETUP_GAP_TIME_S));
+            continue;
         }
-        if case == 2 {
-            end = end.with_lead_q(3.0);
-        }
-        let out = rig.step(&end);
         assert_eq!(out.setup_hold, None, "case {case}");
-        assert_eq!(out.target, None);
+        assert_eq!(out.setup_lead, None, "case {case}");
+        assert_eq!(out.target, None, "case {case}");
+        assert_eq!(rig.machine.belief(), None, "case {case}");
         assert!(rig.machine.latch.is_none(), "case {case}");
-        assert_ne!(rig.phase(), Some(EngagementPhase::Setup), "case {case}");
+        assert_eq!(
+            rig.machine.status().counters.beliefs_dropped,
+            1,
+            "case {case}"
+        );
     }
 }
 
 #[test]
-fn losing_following_or_the_lead_drops_the_belief_immediately() {
+fn assess_keeps_its_opponent_through_a_following_loss_for_ten_seconds() {
     let fx = Fx::new();
-    let k = Tk::following(20.0, 0.0, fx.slow);
-    // Mode is no longer Following.
-    let mut rig = Rig::new(&fx);
-    rig.run(&k, FOLLOW_MIN_TICKS + 5);
-    assert!(rig.machine.belief().is_some());
+    // A faster lead: Assess stays Assess (no gain), so only the persistence rule is tested.
+    let k = Tk::following(40.0, 0.0, fx.fast);
     let free = Tk {
         mode: DriverMode::FreeAir,
-        ..Tk::following(20.0, 0.0, fx.slow)
+        ..k.clone()
     };
-    assert_eq!(rig.step(&free).target, None);
-    assert_eq!(rig.machine.belief(), None);
-    assert_eq!(rig.machine.status().counters.beliefs_dropped, 1);
-    // The perceived gap is gone.
+    let no_gap = Tk {
+        mode: DriverMode::FreeAir,
+        gap: false,
+        ..k.clone()
+    };
+    for lost in [&free, &no_gap] {
+        let mut rig = Rig::new(&fx);
+        rig.run(&k, FOLLOW_MIN_TICKS + 5);
+        let b0 = rig.machine.belief().expect("belief");
+        assert_eq!(b0.phase, EngagementPhase::Assess);
+        // Kept for ASSESS_PERSIST_TICKS ticks after the first lost tick ...
+        for n in 0..=ASSESS_PERSIST_TICKS {
+            assert_eq!(rig.step(lost).target, None);
+            assert_eq!(
+                rig.machine.belief().map(|b| (b.opponent, b.phase)),
+                Some((1, EngagementPhase::Assess)),
+                "tick {n} after the loss"
+            );
+        }
+        assert_eq!(rig.machine.status().counters.beliefs_dropped, 0);
+        // ... dropped on the next one.
+        rig.step(lost);
+        assert_eq!(rig.machine.belief(), None);
+        assert_eq!(rig.machine.status().counters.beliefs_dropped, 1);
+    }
+    // Regaining Following within the window restarts the count.
     let mut rig = Rig::new(&fx);
     rig.run(&k, FOLLOW_MIN_TICKS + 5);
-    let no_gap = Tk {
+    rig.run(&free, ASSESS_PERSIST_TICKS - 10);
+    rig.run(&k, 5);
+    rig.run(&free, ASSESS_PERSIST_TICKS - 10);
+    assert!(rig.machine.belief().is_some());
+    // A gap above 120 m ends it at once; a driver without a belief that is out of
+    // Following creates none.
+    let mut rig = Rig::new(&fx);
+    rig.run(&k, FOLLOW_MIN_TICKS + 5);
+    let mut far = free.clone();
+    far.cars[0].1 = STRAIGHT_S + FOLLOW_SEARCH_MAX_M + 1.0;
+    rig.step(&far);
+    assert_eq!(rig.machine.belief(), None);
+    let mut rig = Rig::new(&fx);
+    rig.run(&free, 200);
+    assert_eq!(rig.machine.belief(), None);
+    assert_eq!(rig.machine.status().counters.assess_entries, 0);
+}
+
+/// Amendment 5 item 3: Assess that lost Following can enter Setup on a positive gain (the
+/// opponent comes from the snapshot, there is no Following mode).
+#[test]
+fn assess_without_following_can_enter_setup() {
+    let fx = Fx::new();
+    let mut rig = Rig::new(&fx);
+    rig.run(&Tk::following(20.0, 0.0, fx.slow), FOLLOW_MIN_TICKS + 5);
+    assert_eq!(rig.phase(), Some(EngagementPhase::Assess));
+    // The Following mode is lost; the lead is slow and close: the gain is positive.
+    let near = Tk {
+        mode: DriverMode::FreeAir,
         gap: false,
         ..Tk::following(20.0, 0.0, fx.slow)
     };
-    rig.step(&no_gap);
-    assert_eq!(rig.machine.belief(), None);
-    // The lead leaves the lane (3.0 m away): no lead in the snapshot.
-    let mut rig = Rig::new(&fx);
-    rig.run(&k, FOLLOW_MIN_TICKS + 5);
-    let gone = Tk::following(20.0, 3.0, fx.slow);
-    rig.step(&gone);
-    assert_eq!(rig.machine.belief(), None);
+    let out = rig.run(&near, ASSESS_MIN_DWELL_TICKS + 5);
+    assert_eq!(rig.phase(), Some(EngagementPhase::Setup));
+    assert_eq!(out.setup_hold, Some(SETUP_GAP_TIME_S));
+    assert!((out.setup_lead.unwrap().gap_s - 20.0).abs() < 1e-9);
 }
 
 #[test]
@@ -1074,9 +1210,11 @@ fn the_held_up_window_restarts_with_a_new_lead_and_when_following_is_lost() {
     rig.run(&held, FOLLOW_MIN_TICKS + 5);
     let air = Tk {
         mode: DriverMode::FreeAir,
+        held_up: 0.0,
         ..held.clone()
     };
-    rig.step(&air);
+    // Assess keeps the opponent for ASSESS_PERSIST_TICKS; once it is dropped, the window is empty.
+    rig.run(&air, ASSESS_PERSIST_TICKS + 2);
     assert_eq!(rig.machine.belief(), None);
     let freeing = Tk {
         held_up: 0.0,
@@ -1193,18 +1331,19 @@ fn the_closeup_cap_is_never_requested_outside_setup() {
         ..Tk::following(20.0, 0.0, fx.slow)
     };
     assert_eq!(rig.step(&supp).setup_hold, None);
-    // Losing Following drops the belief and the cap.
+    // Losing the Following mode keeps the belief, Setup and the cap (Amendment 5).
     let mut rig = Rig::new(&fx);
     rig.run(&slow, FOLLOW_MIN_TICKS + ASSESS_MIN_DWELL_TICKS + 2);
     let free = Tk {
         mode: DriverMode::FreeAir,
         ..Tk::following(20.0, 0.0, fx.slow)
     };
-    assert_eq!(rig.step(&free).setup_hold, None);
-    // Losing the lead (it leaves the lane) drops the cap too.
+    assert_eq!(rig.step(&free).setup_hold, Some(SETUP_GAP_TIME_S));
+    // Losing the lead (it goes beyond 120 m) drops the cap.
     let mut rig = Rig::new(&fx);
     rig.run(&slow, FOLLOW_MIN_TICKS + ASSESS_MIN_DWELL_TICKS + 2);
-    let gone = Tk::following(20.0, 3.0, fx.slow);
+    let mut gone = Tk::following(20.0, 0.0, fx.slow);
+    gone.cars[0].1 = STRAIGHT_S + FOLLOW_SEARCH_MAX_M + 1.0;
     assert_eq!(rig.step(&gone).setup_hold, None);
 }
 
@@ -1260,7 +1399,7 @@ fn the_setup_target_is_the_min_of_free_f1_and_hold() {
     let setup = Some(SETUP_GAP_TIME_S);
     // Hold binds: inside the band, lead at the ego's speed.
     for (gap, rel) in [(g_setup + 2.0, 0.0), (g_setup - 3.0, 0.0), (g_setup, 0.0)] {
-        let base = planner_target(&fx, setup, DriverMode::FreeAir, gap, rel);
+        let base = planner_target(&fx, None, DriverMode::FreeAir, gap, rel);
         let hold = (v + rel) + 0.6 * (gap - g_setup);
         let used = planner_target(&fx, setup, DriverMode::Following, gap, rel);
         assert!(hold < base, "hold must bind: {hold} vs {base}");
@@ -1269,7 +1408,7 @@ fn the_setup_target_is_the_min_of_free_f1_and_hold() {
     // Far from g_setup the hold is inactive: the attacker drives at its own pace, which
     // is higher than the normal Following target (gap 24 m inside the 30 m target).
     let own = planner_target(&fx, setup, DriverMode::Following, 24.0 + 1.0e-9, 0.0);
-    let base = planner_target(&fx, setup, DriverMode::FreeAir, 24.0 + 1.0e-9, 0.0);
+    let base = planner_target(&fx, None, DriverMode::FreeAir, 24.0 + 1.0e-9, 0.0);
     assert_eq!(own.to_bits(), base.to_bits());
     let normal = planner_target(&fx, None, DriverMode::Following, 24.0, 0.0);
     assert!((normal - v).abs() < 1e-9, "{normal}");
@@ -1287,7 +1426,7 @@ fn the_setup_hold_activation_boundary_is_inclusive() {
     assert_eq!(at.to_bits(), (v + 0.6 * 5.0_f64).to_bits(), "{at}");
     let just_over = edge + 1.0e-9;
     let over = planner_target(&fx, setup, DriverMode::Following, just_over, 0.0);
-    let base = planner_target(&fx, setup, DriverMode::FreeAir, just_over, 0.0);
+    let base = planner_target(&fx, None, DriverMode::FreeAir, just_over, 0.0);
     assert_eq!(over.to_bits(), base.to_bits());
     assert!(over > at + 0.5, "{over} vs {at}");
 }
@@ -1301,17 +1440,89 @@ fn the_f1_cap_binds_in_setup() {
     // Ego 40 m/s, lead 5 m/s, gap 22 m (g_setup 18 m): hold = 5 + 0.6 * 4 = 7.4 m/s.
     let (gap, rel) = (22.0, -35.0);
     let hold = 5.0 + 0.6 * (gap - 18.0);
-    let f1_only = planner_target(&fx, setup, DriverMode::FreeAir, gap, rel);
+    let f1_only = planner_target(&fx, None, DriverMode::FreeAir, gap, rel);
     let used = planner_target(&fx, setup, DriverMode::Following, gap, rel);
     assert!(f1_only < 40.0, "F-1 must cap this closing: {f1_only}");
     assert_eq!(used.to_bits(), f1_only.min(hold).to_bits());
     // A closing case where F-1 is strictly below the hold target.
     let (gap, rel) = (20.0, -40.0);
     let hold = 0.6 * (gap - 18.0);
-    let f1_only = planner_target(&fx, setup, DriverMode::FreeAir, gap, rel);
+    let f1_only = planner_target(&fx, None, DriverMode::FreeAir, gap, rel);
     let used = planner_target(&fx, setup, DriverMode::Following, gap, rel);
     assert!(f1_only < hold, "F-1 {f1_only} must bind below hold {hold}");
     assert_eq!(used.to_bits(), f1_only.to_bits());
+}
+
+/// Amendment 5 item 2: the Setup rule applies in every Decision mode, and its `v_lead` and
+/// gap come from the Setup opponent (`set_setup_lead`) when given, not from the perceived
+/// gap; F-1 also caps against the opponent.
+#[test]
+fn the_setup_rule_applies_in_every_mode_with_the_opponent_gap() {
+    let fx = Fx::new();
+    let v = 40.0;
+    let g_setup = MIN_GAP_M + SETUP_GAP_TIME_S * v; // 18 m
+    let setup = Some(SETUP_GAP_TIME_S);
+    // The mode does not matter for the Setup target (FreeAir, Following).
+    for (gap, rel) in [(g_setup + 2.0, 0.0), (g_setup - 3.0, -2.0)] {
+        let hold = ((v + rel) + 0.6 * (gap - g_setup)).max(0.0);
+        let following = planner_target(&fx, setup, DriverMode::Following, gap, rel);
+        let free = planner_target(&fx, setup, DriverMode::FreeAir, gap, rel);
+        assert_eq!(free.to_bits(), following.to_bits(), "gap {gap} rel {rel}");
+        assert_eq!(free.to_bits(), hold.to_bits(), "gap {gap} rel {rel}");
+    }
+    // With a Setup opponent the hold uses its gap and speed; the perceived gap (far, a
+    // different car) does not bind it. FreeAir has no Following term of its own.
+    let run = |mode: DriverMode, perceived: Option<PerceivedGap>, lead: Option<PerceivedGap>| {
+        let mut planner = Planner::new();
+        planner.set_setup_hold(setup);
+        planner.set_setup_lead(lead);
+        let p = PerceivedSelf {
+            s: STRAIGHT_S,
+            t: fx.trajectory.t_at(STRAIGHT_S),
+            speed: v,
+            ..PerceivedSelf::zeroed()
+        };
+        planner
+            .update(
+                &crate::decision::DriverIntent {
+                    mode,
+                    target_gap: 0.6,
+                    engagement: 1.0,
+                    risk_budget: 0.5,
+                    w_reference: 1.0,
+                    w_defensive: 0.0,
+                    w_overtake: 0.0,
+                    avoidance: None,
+                },
+                &p,
+                &fx.trajectory,
+                &fx.corridor,
+                &fx.speed_profile,
+                &fx.track,
+                &fx.envelope,
+                &fx.model,
+                CONFIDENCE,
+                perceived,
+                0.0,
+                sim_vehicle::AeroWake::NEUTRAL,
+            )
+            .v_target
+    };
+    let opp = PerceivedGap {
+        gap_s: g_setup + 2.0,
+        relative_speed: -3.0,
+    };
+    let hold = (v - 3.0) + 0.6 * 2.0;
+    for mode in [DriverMode::FreeAir, DriverMode::Following] {
+        // No perceived gap at all: the opponent alone gives the hold.
+        assert_eq!(run(mode, None, Some(opp)).to_bits(), hold.to_bits());
+        // A far perceived gap (another car) is overridden by the opponent.
+        let far = PerceivedGap {
+            gap_s: 90.0,
+            relative_speed: 10.0,
+        };
+        assert_eq!(run(mode, Some(far), Some(opp)).to_bits(), hold.to_bits());
+    }
 }
 
 /// Outside Setup (`None`) Following is bitwise the normal law, whatever the time-gap

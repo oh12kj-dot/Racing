@@ -69,14 +69,25 @@
 //!   more than [`LINE_TOL_M`] away, an Engagement offset path that passes gate G and
 //!   gate T. Otherwise it stays in Assess.
 //! * **Setup pace** (Amendment 4, superseding the Amendment 2 time-gap cap). While in
-//!   Setup, in any section of the track, the engagement output asks the Planner to
-//!   replace its Following term by `min(F-1 kinematic cap, v_hold)`, with
+//!   Setup, in any section of the track and in any Decision mode (Amendment 5), the
+//!   engagement output asks the Planner to replace its Following term by `min(F-1 kinematic cap, v_hold)`, with
 //!   `v_hold = v_lead + 0.6 (gap - g_setup)` only when `gap <= g_setup + 5 m` (else no
-//!   bound). `g_setup = MIN_GAP_M + SETUP_GAP_TIME_S * v`. The attacker therefore
+//!   bound), with `v_lead` and the gap of the latched opponent
+//!   ([`EngagementOutput::setup_lead`]). `g_setup = MIN_GAP_M + SETUP_GAP_TIME_S * v`. The attacker therefore
 //!   drives at its own pace until it is within 5 m of `g_setup`; every other cap stays
 //!   min-composed. It is released only when Setup is left (gain, suppression, lost
-//!   Following or lead; Commit is slice P5-2), not at a braking point. Outside Setup
-//!   Following is unchanged.
+//!   the opponent or suppression; Commit is slice P5-2), not at a braking point. Outside
+//!   Setup Following is unchanged.
+//! * **Opponent ownership** (Amendment 5). Once a belief exists its opponent is latched. In
+//!   Setup it is tracked by id from the delayed snapshot ([`track_opponent`]) while it is
+//!   ahead with a centre gap of at most [`FOLLOW_SEARCH_MAX_M`], whatever the Decision
+//!   mode, the perceived gap or the opponent's lane; the gap and speed then come from the
+//!   snapshot (the perceived gap is used only while the Following lead is the opponent).
+//!   Setup ends on a gap above 120 m, an opponent no longer ahead (or gone), suppression
+//!   and the straight rules of Amendment 3, not on a Following-mode loss. Assess keeps its
+//!   opponent through a Following loss for [`ASSESS_PERSIST_TICKS`] (10 s, counted from the
+//!   first lost tick, restarted when Setup is left) under the same gap condition, so it can
+//!   enter Setup again; a different Following lead drops an Assess belief as before.
 //! * **Setup behaviour.** The lateral target is the lead's offset from the
 //!   reference trajectory, so that `|Delta t|` to the lead's line is at most
 //!   [`LINE_TOL_M`] (re-issued when the lead's line moves by more than
@@ -84,8 +95,8 @@
 //!   G and T first. Gate T excludes the lead itself: Setup stays behind it and the
 //!   Following layer owns that separation.
 //! * **Dwell.** Assess before Setup: [`ASSESS_MIN_DWELL_TICKS`] (0.5 s). Setup before
-//!   leaving on `gain <= 0`: [`SETUP_MIN_DWELL_TICKS`] (1.0 s). Losing the lead or
-//!   Following ends the belief immediately; a higher-priority lateral owner
+//!   leaving on `gain <= 0`: [`SETUP_MIN_DWELL_TICKS`] (1.0 s). A belief whose opponent is
+//!   lost (see above) is dropped immediately; a higher-priority lateral owner
 //!   (Avoidance, BlueFlag) suppresses Setup immediately (back to Assess).
 //!
 //! Nothing here draws a random number or writes a vehicle state: the only output is
@@ -200,6 +211,9 @@ pub struct EngagementCounters {
     pub snapshot_incomplete: u32,
     /// Ticks on which the Setup close-up (Following gap time cap) was requested.
     pub closeup_ticks: u32,
+    /// Ticks on which the opponent was tracked from the delayed snapshot while the driver
+    /// was not in Following mode (Amendment 5, items 1 and 3).
+    pub tracked_without_following_ticks: u32,
 }
 
 /// The numbers behind one gain evaluation.
@@ -261,6 +275,9 @@ pub const STRAIGHT_STEP_M: f64 = 5.0;
 /// A drop of the speed profile over one scan step larger than this marks the braking
 /// point [m/s] (numerical tolerance only).
 pub const BRAKE_DROP_EPS_MPS: f64 = 1.0e-6;
+/// Ticks Assess keeps its opponent after the Following mode is lost (10 s at the 60 Hz
+/// Driver tick; Amendment 5, item 3).
+pub const ASSESS_PERSIST_TICKS: u64 = 600;
 /// Setup time gap [s] (Amendment 1): `g_setup = MIN_GAP_M + SETUP_GAP_TIME_S * v`.
 pub const SETUP_GAP_TIME_S: f64 = 0.30;
 /// Floor of the profile speed used for the straight time [m/s].
@@ -551,6 +568,21 @@ pub fn find_lead<'a>(
     best.map(|(_, n)| n)
 }
 
+/// The latched opponent in the delayed snapshot (Amendment 5, item 1): by id, ahead of the
+/// ego and with a centre gap of at most [`FOLLOW_SEARCH_MAX_M`]. No lane condition: Setup
+/// moves onto the opponent's line and keeps it through corners.
+pub fn track_opponent<'a>(
+    snapshot: &'a TrafficSnapshot,
+    track: &Track,
+    s: f64,
+    id: u32,
+) -> Option<&'a NeighbourTruth> {
+    snapshot.cars().iter().find(|n| {
+        let d = track.signed_delta_s(s, n.s);
+        n.id == id && d > 0.0 && d <= FOLLOW_SEARCH_MAX_M
+    })
+}
+
 // ------------------------------------------------------------------- machine
 
 /// Everything one machine step reads. All of it is already available to the Driver.
@@ -584,6 +616,10 @@ pub(crate) struct EngagementOutput {
     /// Setup time gap [s] while in Setup (Amendment 4): switches the Planner's Following
     /// term to the Setup hold target.
     pub setup_hold: Option<f64>,
+    /// The latched opponent's centre gap and relative speed while in Setup (Amendment 5,
+    /// item 2): what the Setup longitudinal rule uses when the driver is not in Following
+    /// mode (the Planner then has no Following term of its own).
+    pub setup_lead: Option<PerceivedGap>,
 }
 
 /// Result of checking a candidate Engagement path.
@@ -632,6 +668,9 @@ pub(crate) struct EngagementMachine {
     held_up: HeldUpWindow,
     /// The latched target straight while in Setup (Amendment 3).
     latch: Option<Latch>,
+    /// Tick of the first tick of the current run without a Following lead (Amendment 5);
+    /// Assess drops its belief [`ASSESS_PERSIST_TICKS`] after it.
+    lost_since: Option<u64>,
 }
 
 impl EngagementMachine {
@@ -645,6 +684,7 @@ impl EngagementMachine {
             table: None,
             held_up: HeldUpWindow::new(),
             latch: None,
+            lost_since: None,
         }
     }
 
@@ -669,6 +709,7 @@ impl EngagementMachine {
         self.latched = None;
         self.held_up.clear();
         self.latch = None;
+        self.lost_since = None;
     }
 
     /// One machine step. Called once per Driver tick, before `Planner::update`.
@@ -676,6 +717,7 @@ impl EngagementMachine {
         const NONE: EngagementOutput = EngagementOutput {
             target: None,
             setup_hold: None,
+            setup_lead: None,
         };
         self.estimate = None;
 
@@ -691,10 +733,13 @@ impl EngagementMachine {
             }
             return NONE;
         }
-        let Some(gap) = i.gap.filter(|_| i.mode == DriverMode::Following) else {
+        // The Following mode with a perceived lead. Without it a belief is not dropped at
+        // once (Amendment 5): its opponent is tracked from the delayed snapshot.
+        let perceived_gap = i.gap.filter(|_| i.mode == DriverMode::Following);
+        if perceived_gap.is_none() && self.belief.is_none() {
             self.drop_belief();
             return NONE;
-        };
+        }
         let snapshot = (i.snapshot)();
         if let Some(issue) = snapshot.issue() {
             // A missing sample is the normal start-up state; any other issue is a
@@ -710,41 +755,92 @@ impl EngagementMachine {
         let track = i.track;
         let s = track.wrap_s(i.perceived.s);
         let v = i.perceived.speed.max(0.0);
-        let Some(lead) = find_lead(&snapshot, track, s, i.perceived.t).copied() else {
-            self.drop_belief();
-            return NONE;
-        };
+        // The Following lead of the delayed snapshot (only while the mode is Following).
+        let nearest = perceived_gap.and_then(|_| find_lead(&snapshot, track, s, i.perceived.t));
+        let nearest = nearest.copied();
 
-        // Same-lead continuity.
-        let since = match self.follow {
-            Some((id, since)) if id == lead.id => since,
-            _ => {
-                if self.belief.take().is_some() {
-                    self.counters.beliefs_dropped = self.counters.beliefs_dropped.saturating_add(1);
+        let lead: NeighbourTruth = match self.belief {
+            // An existing belief keeps its opponent: in Setup always (Amendment 5, item 1),
+            // in Assess unless the Following lead is a different car (the old rule).
+            Some(b)
+                if b.phase == EngagementPhase::Setup
+                    || nearest.is_none_or(|n| n.id == b.opponent) =>
+            {
+                let tracked = nearest
+                    .filter(|n| n.id == b.opponent)
+                    .or_else(|| track_opponent(&snapshot, track, s, b.opponent).copied());
+                let Some(tracked) = tracked else {
+                    self.drop_belief();
+                    return NONE;
+                };
+                if nearest.is_some() {
+                    self.lost_since = None;
+                } else {
+                    let lost = *self.lost_since.get_or_insert(i.tick);
+                    if b.phase == EngagementPhase::Assess
+                        && i.tick.saturating_sub(lost) > ASSESS_PERSIST_TICKS
+                    {
+                        self.drop_belief();
+                        return NONE;
+                    }
+                    self.counters.tracked_without_following_ticks = self
+                        .counters
+                        .tracked_without_following_ticks
+                        .saturating_add(1);
                 }
-                self.latched = None;
-                self.latch = None;
-                self.held_up.clear();
-                self.follow = Some((lead.id, i.tick));
-                i.tick
+                self.held_up.push(held_up_deficit(i.target_speeds));
+                tracked
+            }
+            // No belief yet (or Assess with a different Following lead): same-lead
+            // continuity and the 1.0 s Following run.
+            _ => {
+                let Some(lead) = nearest else {
+                    self.drop_belief();
+                    return NONE;
+                };
+                let since = match self.follow {
+                    Some((id, since)) if id == lead.id => since,
+                    _ => {
+                        if self.belief.take().is_some() {
+                            self.counters.beliefs_dropped =
+                                self.counters.beliefs_dropped.saturating_add(1);
+                        }
+                        self.latched = None;
+                        self.latch = None;
+                        self.held_up.clear();
+                        self.lost_since = None;
+                        self.follow = Some((lead.id, i.tick));
+                        i.tick
+                    }
+                };
+                // Held-up window (Amendment 2): one sample per tick of Following this lead.
+                self.held_up.push(held_up_deficit(i.target_speeds));
+                if self.belief.is_none() {
+                    if i.tick.saturating_sub(since) < FOLLOW_MIN_TICKS {
+                        return NONE;
+                    }
+                    self.belief = Some(EngagementBelief {
+                        role: EngagementRole::Attacker,
+                        opponent: lead.id,
+                        phase: EngagementPhase::Assess,
+                        side: None,
+                        corner: None,
+                        phase_entered_at: i.tick,
+                    });
+                    self.counters.assess_entries = self.counters.assess_entries.saturating_add(1);
+                }
+                lead
             }
         };
-        // Held-up window (Amendment 2): one sample per tick of Following this lead.
-        self.held_up.push(held_up_deficit(i.target_speeds));
-        if self.belief.is_none() {
-            if i.tick.saturating_sub(since) < FOLLOW_MIN_TICKS {
-                return NONE;
-            }
-            self.belief = Some(EngagementBelief {
-                role: EngagementRole::Attacker,
-                opponent: lead.id,
-                phase: EngagementPhase::Assess,
-                side: None,
-                corner: None,
-                phase_entered_at: i.tick,
-            });
-            self.counters.assess_entries = self.counters.assess_entries.saturating_add(1);
-        }
+        // The gap to the opponent: the perceived one while the Following lead is the
+        // opponent; otherwise the centre gap and speed of the delayed snapshot.
+        let gap = match perceived_gap {
+            Some(g) if nearest.is_some_and(|n| n.id == lead.id) => g,
+            _ => PerceivedGap {
+                gap_s: track.signed_delta_s(s, lead.s),
+                relative_speed: lead.speed - v,
+            },
+        };
 
         // The lead's line and the ego's line as offsets from the reference trajectory.
         let q_lead = lead.t - i.trajectory.t_at(track.wrap_s(lead.s));
@@ -848,6 +944,7 @@ impl EngagementMachine {
         EngagementOutput {
             target: if in_setup { self.latched } else { None },
             setup_hold: closeup.then_some(SETUP_GAP_TIME_S),
+            setup_lead: closeup.then_some(gap),
         }
     }
 
@@ -863,6 +960,8 @@ impl EngagementMachine {
         self.set_phase(EngagementPhase::Assess, tick);
         self.latched = None;
         self.latch = None;
+        // Assess starts a fresh persistence window (Amendment 5, item 3).
+        self.lost_since = None;
     }
 
     /// Setup bookkeeping of one tick (Amendment 3, items 2 and 3): progress along the

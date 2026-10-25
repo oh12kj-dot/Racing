@@ -290,6 +290,10 @@ pub struct Planner {
     /// unchanged). `Some(c)` replaces the Following term by
     /// `min(F-1 kinematic cap, v_hold)` with `g_setup = FOLLOW_MIN_GAP_M + c * v`.
     setup_hold: Option<f64>,
+    /// The Setup opponent's centre gap and relative speed (Amendment 5, item 2), set with
+    /// `setup_hold`. The Setup rule uses it (else the perceived `gap`) in every driver
+    /// mode, and F-1 also caps against it.
+    setup_lead: Option<PerceivedGap>,
     /// `(v_target_free, v_target_used)` of the latest [`Planner::update`] [m/s]
     /// (Phase 5 Amendment 2). `v_target_used` is the returned `Plan::v_target`;
     /// `v_target_free` is the same target without the Following term. Read-only
@@ -338,6 +342,13 @@ impl Planner {
     /// [`setup_hold_speed`]) with `g_setup = FOLLOW_MIN_GAP_M + c * v`.
     pub(crate) fn set_setup_hold(&mut self, time_gap: Option<f64>) {
         self.setup_hold = time_gap;
+    }
+
+    /// Sets the Setup opponent's gap (Amendment 5, item 2); only read while the Setup time
+    /// gap is set. While in Setup the hold rule applies in every Decision mode and takes its
+    /// `v_lead` and gap from this value (the perceived `gap` when `None`).
+    pub(crate) fn set_setup_lead(&mut self, lead: Option<PerceivedGap>) {
+        self.setup_lead = lead;
     }
 
     /// `(v_target_free, v_target_used)` of the latest `update` [m/s] (Phase 5 Amendment
@@ -621,25 +632,25 @@ impl Planner {
         // `v_free` mirrors every `v_target` term except this Following one (Phase 5
         // Amendment 2: read-only, never feeds back into `v_target`).
         let mut v_free = v_target;
-        if matches!(intent.mode, DriverMode::Following | DriverMode::Avoiding) {
+        // Setup (Amendment 4, 5): in every mode the Following term is replaced by the hold
+        // target of the latched opponent; the F-1 kinematic cap below keeps the stopping
+        // guarantee.
+        let setup_lead = self.setup_hold.and(self.setup_lead.or(gap));
+        if let (Some(c), Some(g)) = (self.setup_hold, setup_lead) {
+            let v_lead = (v + g.relative_speed).max(0.0);
+            v_target = v_target.min(setup_hold_speed(v_lead, g.gap_s, c, v));
+        } else if matches!(intent.mode, DriverMode::Following | DriverMode::Avoiding) {
             if let Some(g) = gap {
-                if let Some(c) = self.setup_hold {
-                    // Setup (Amendment 4): the Following term is replaced by the hold
-                    // target; the F-1 kinematic cap below keeps the stopping guarantee.
-                    let v_lead = (v + g.relative_speed).max(0.0);
-                    v_target = v_target.min(setup_hold_speed(v_lead, g.gap_s, c, v));
+                let desired_gap_m = FOLLOW_MIN_GAP_M + intent.target_gap * v;
+                let gap_error = g.gap_s - desired_gap_m;
+                let v_lead = (v + g.relative_speed).max(0.0);
+                let v_follow_raw = (v_lead + FOLLOW_GAP_GAIN * gap_error).max(0.0);
+                let v_follow = if g.gap_s > FOLLOW_MIN_GAP_M {
+                    v_follow_raw.max(v_lead)
                 } else {
-                    let desired_gap_m = FOLLOW_MIN_GAP_M + intent.target_gap * v;
-                    let gap_error = g.gap_s - desired_gap_m;
-                    let v_lead = (v + g.relative_speed).max(0.0);
-                    let v_follow_raw = (v_lead + FOLLOW_GAP_GAIN * gap_error).max(0.0);
-                    let v_follow = if g.gap_s > FOLLOW_MIN_GAP_M {
-                        v_follow_raw.max(v_lead)
-                    } else {
-                        v_follow_raw
-                    };
-                    v_target = v_target.min(v_follow);
-                }
+                    v_follow_raw
+                };
+                v_target = v_target.min(v_follow);
             }
         }
 
@@ -655,7 +666,8 @@ impl Planner {
         // 前走車の速度 `v_lead` を下回る前に間合いを使い切らないか」を運動学的に検算し、
         // 満たせない場合だけ `v_target` を上から絞る。decision.rs の mode 遷移・
         // `MIN_DWELL_TICKS`・`engagement` は変えない（Decision 側の判断はそのまま）。
-        if let Some(g) = gap {
+        // Setup では Setup の相手（`setup_lead`）に対しても検算する（Amendment 5）。
+        if gap.is_some() || setup_lead.is_some() {
             let preview_delay_s = (model.reaction_time / SIM_DT).ceil() * SIM_DT;
             let a_f = crate::decision::plan_brake_accel_with_wake(
                 envelope,
@@ -666,9 +678,11 @@ impl Planner {
             )
             .max(A_BRAKE_FLOOR);
             let tau_f = preview_delay_s + 0.5 / crate::decision::PEDAL_RATE_MIN_PER_S;
-            let v_f1 = f1_kinematic_v_cap(v, g.gap_s, g.relative_speed, tau_f, a_f);
-            v_target = v_target.min(v_f1);
-            v_free = v_free.min(v_f1);
+            for g in [gap, setup_lead].into_iter().flatten() {
+                let v_f1 = f1_kinematic_v_cap(v, g.gap_s, g.relative_speed, tau_f, a_f);
+                v_target = v_target.min(v_f1);
+                v_free = v_free.min(v_f1);
+            }
         }
 
         if let Some(req) = intent.avoidance {
