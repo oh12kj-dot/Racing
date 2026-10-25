@@ -5,9 +5,9 @@
 
 ## 再開点
 
-**Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）。** Phase 5 は P5-1d まで実装（fixture P2/P3 FAIL）。次は物理的到達可能性の診断（[契約](docs/phase-5-engagement.md) Amendment 3、TODO の NEXT）。
+**Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）。** Phase 5 は P5-1e まで実装（fixture P2/P3 FAIL）。次は Opus 裁定（[契約](docs/phase-5-engagement.md) Amendment 4 項目3、TODO の NEXT）。
 
-1. Phase 5: P5-1（cc8ef36）〜P5-1d（実装1cef86a、[結果](docs/phase-5-p5-1d-results.md)）まで実装。P5-1d（Amendment 3: 次の完全な直線をlatchしSetupをコーナーを通して継続）はfixture **P2/P3 FAIL**（P1/P4/P5/P6/P7 PASS）: Setup 5 phase・コーナー9 tickのみ、latch直線の開始に到達0回、全phaseで車間拡大（最小Setup車間20.05 m、g_setup 12.5 m）、先行車が攻撃車より速くFollowing喪失。R1 Setup 122回・R2 107回、rear-end 0、criterion 3（centre）0。digest再凍結: B2 fixture11、task4_4(b)、TASK-4-9 R1 0x7edefd6b1c96ae50 / R2 0x47b282b651fc617c。**次**: Amendment 3 項目6の物理的到達可能性の有界診断（TODOのNEXT）。P5-2精緻化はその後。
+1. Phase 5: P5-1（cc8ef36）〜P5-1e（実装f9d3f1f、[結果](docs/phase-5-p5-1e-results.md)）まで実装。P5-1e（Amendment 4: Setup中のみ v_target=min(v_free, F-1 cap, v_hold)）はfixture **P2/P3 FAIL**（P1/P4/P5/P6/P7 PASS）: Setup 5 phase・1409 tick、最小Setup車間20.06 m（g_setup 12.5 m）、全phaseで車間拡大。v_hold は一度も効かず v_target は攻撃車速度を8〜12 m/s上回る＝目標速度は律速でない。各Setup進入で先行車が攻撃車より2.6〜4.0 m/s速い。R1 Setup 122回・R2 107回、rear-end 0、criterion 3（centre）0、overtake 0。digest再凍結: task4_4(b) 0xee04ed74250d4ee4、TASK-4-9 R1 0x42b72a65b861746d / R2 0x9cc5dc73fa92850f（B2 fixture 11不変）。**次**: Opus裁定（TODOのNEXT）。P5-2精緻化はfixture PASS後。
    旧: TASK-4-9（[結果](docs/phase-4-task-4-9-results.md)）は判定1/2/5/6 PASS、判定3は補正定義（centre gap < MIN_GAP_M が1.0s超）で R1・R2とも0違反（digest 0xdab04941c998818a / 0x0e88d7da74a3e848）。
 2. note: 判定4 R1 は NO_EXPOSURE（旗0、周回遅れなし）。青旗は B2 fixtures と Stage C で受け入れ済み。周回遅れが発生するようになったら Stage C を再実行。
 3. Phase 5 材料: drop-off候補148/161（ヘアピンs≈3280に集中）、overtake 0、car22→21 ヘアピン出口は centre gap 約9-15m / 約13m/s。

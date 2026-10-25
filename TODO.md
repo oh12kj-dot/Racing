@@ -1,7 +1,7 @@
 # TODO.md — 現在実行するタスク
 
 更新: 2026-10-25。まず[HANDOFF](HANDOFF.md)を読む。
-現在: **Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）**。以下のTASK-4-8/B2記述は履歴（Phase 4内で完了）。Phase 5は P5-1・P5-1b・P5-1c・P5-1d 実装済み（P5-1b/1c/1d の fixture は P2/P3 FAIL）、次は物理的到達可能性の診断（下記、Amendment 3 項目6）。
+現在: **Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）**。以下のTASK-4-8/B2記述は履歴（Phase 4内で完了）。Phase 5は P5-1・P5-1b・P5-1c・P5-1d・P5-1e 実装済み（P5-1b/1c/1d/1e の fixture は P2/P3 FAIL）、次は Opus 裁定（下記）。
 [有限観測](docs/phase-4-blue-flag-forward-settling-results.md)は2,503,008候補の全件照合と全6出力の未改変SHA256再現まで完了。
 B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（ADR-0008）、B2-1〜B2-3、Amendment 2（448ea2d）、Amendment 3（cdae4d0）、Amendment 4（ea9a1ef）、Amendment 5（c642e98: 通過回廊=基準trajectory周り）実装済み。fixture v1は4/11 PASS、v2は1/11、v3は4/11、v4は8/11、v5（事前登録2caefa6、event-relative trigger）は8/11 PASS・3 FAIL、v6（事前登録7b81b60、Amendment 6）は9/11 PASS・2 FAIL、v7（事前登録777660d、Amendment 7）は10/11 PASS・1 FAIL（[結果v7](docs/phase-4-blue-flag-b2-fixture-results-v7.md)、[結果v6](docs/phase-4-blue-flag-b2-fixture-results-v6.md)、[v5](docs/phase-4-blue-flag-b2-fixture-results-v5.md)、[v4](docs/phase-4-blue-flag-b2-fixture-results-v4.md)、[v3](docs/phase-4-blue-flag-b2-fixture-results-v3.md)、v1/v2は[v1](docs/phase-4-blue-flag-b2-fixture-results.md)・[v2](docs/phase-4-blue-flag-b2-fixture-results-v2.md)に保持）。reserved-C2-ownershipは未証明。
 過去の全文・裁定はGit ced4d8e:TODO.mdに保存。
@@ -44,13 +44,11 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 - [x] P5-1c（Amendment 2、実装8ea33ef、fixture事前登録4cc6494・1回実行）: Setup全区間のclose-up（目標車間min(通常,g_setup)）＋Assess closing=held-up deficit。**fixture FAIL**（P2/P3。Setup 445 tickは全て直線、最小車間20.46 m）。→ [結果](docs/phase-5-p5-1c-results.md)。
 - [x] P5-1d（Amendment 3 項目1〜4、実装1cef86a、fixture事前登録c3d21aa・1回実行）: gainを「次の制動点の後の次の完全な直線」で評価しSetup進入時にlatch、Setupはコーナーを通して継続しlatch直線の開始でのみ再評価。**fixture FAIL**（P2/P3。P1/P4/P5/P6/P7 PASS）。Setup 5 phase・1413 tick（コーナー9 tick）、latch直線の開始に到達0回、全phaseで車間拡大、最小Setup車間20.05 m（g_setup 12.5 m）。R1 Setup 122回・R2 107回、rear-end 0、criterion 3（centre）0。再凍結: B2 fixture11（v1・v2〜v7）、task4_4(b)、TASK-4-9 R1/R2。→ [結果](docs/phase-5-p5-1d-results.md)。**次は物理的到達可能性の診断（下記）**。
 
+- [x] P5-1e（Amendment 4 項目1、実装f9d3f1f、fixture事前登録0b46f80・1回実行）: Setup中のみFollowing項を v_target=min(v_free, F-1 cap, v_hold)（v_hold=v_lead+0.6·(gap−g_setup)、gap≤g_setup+5mのみ）へ置換、0.30s capは廃止。**fixture FAIL**（P2/P3。P1/P4/P5/P6/P7 PASS）。Setup 5 phase・1409 tick（コーナー9）、最小Setup車間20.06 m（g_setup 12.5 m）、全phaseで車間拡大。v_hold は一度も効かず、v_target は攻撃車速度を8〜12 m/s上回る（目標は律速でない）。各Setup進入で先行車が攻撃車より2.6〜4.0 m/s速い。R1 Setup 122回・R2 107回、rear-end 0、criterion 3（centre）0、overtake 0。再凍結: task4_4(b)、TASK-4-9 R1/R2（B2 fixture 11は不変）。→ [結果](docs/phase-5-p5-1e-results.md)。
+
 # NEXT SONNET TASK
 
-[Phase 5 Amendment 4](docs/phase-5-engagement.md)（P5-1e）: Setup中のみFollowing縦則を v_target=min(v_free, f1_kinematic_v_cap, v_hold)（v_hold=v_lead+0.6·(gap−g_setup)、gap≤g_setup+5mのときのみ）へ置換。Setup外のFollowingは不変。fixture P5-1eを先にcommitし1回実行。Sonnet high。
-
-IMPORTANT IMPLEMENTATION CONTRACT:
-- 他のcap（コーナー、envelope、wake、lock release、青旗cap）はmin合成のまま。Amendment 2の0.30s capは置換。
-- 新規RNG禁止、CRITICAL不変。変わったdigestは旧→新で列挙。TASK-4-9 R1/R2を報告（scratch runnerは削除）。結果を見て定数を変えない。
+**Opus 裁定待ち**（[Amendment 4](docs/phase-5-engagement.md) 項目3: P2/P3 が未達のため、新しい evidence なしに追加 amendment は行わない）。P5-1e は目標速度が律速でないことを示した（v_target が攻撃車速度を大きく上回る）。裁定の論点: 攻撃車が Setup 進入時に先行車より遅い理由（スロットル則・横移動・パワートレイン）の有界診断の要否、またはゲイン定義の見直し。P5-2 の精緻化（Commit）は P5-1 系 fixture が PASS してから。
 
 ## 別件（B2外）
 
