@@ -46,12 +46,11 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-[Phase 5 Amendment 3 項目6](docs/phase-5-engagement.md): P5-1dはP2/P3 FAIL（[結果](docs/phase-5-p5-1d-results.md)）。挙動は変えず、**物理的到達可能性の有界診断**を行う。問い: この先行車の後ろで、攻撃車は物理的に `g_setup` へ到達できるか（能力、dirty-airによるダウンフォース損失、コーナー速度の観点）。
-Opusが診断の設計と判定を担当（Opus medium）、Sonnetは計測の実装。観測のみ（production挙動・digest不変）。結果を見て定数を変えない。診断前に追加の挙動amendmentをしない。
+[Phase 5 Amendment 4](docs/phase-5-engagement.md)（P5-1e）: Setup中のみFollowing縦則を v_target=min(v_free, f1_kinematic_v_cap, v_hold)（v_hold=v_lead+0.6·(gap−g_setup)、gap≤g_setup+5mのときのみ）へ置換。Setup外のFollowingは不変。fixture P5-1eを先にcommitし1回実行。Sonnet high。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
-- 新規RNG禁止、CRITICAL不変、sim-vehicle凍結。診断はcfg(test)またはtests配下のみ。
-- 材料: P5-1d fixtureの5 Setup phaseでlead速度 > 攻撃車速度（entryで27.1 vs 24.6 m/s、43.3 vs 39.9 m/s）、gapは全phaseで拡大、Setup前にFollowing喪失。
+- 他のcap（コーナー、envelope、wake、lock release、青旗cap）はmin合成のまま。Amendment 2の0.30s capは置換。
+- 新規RNG禁止、CRITICAL不変。変わったdigestは旧→新で列挙。TASK-4-9 R1/R2を報告（scratch runnerは削除）。結果を見て定数を変えない。
 
 ## 別件（B2外）
 

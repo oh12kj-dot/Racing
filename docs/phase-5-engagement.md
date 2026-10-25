@@ -240,3 +240,39 @@ evaluated on the wrong straight.
    `g_setup` behind this lead at all (abilities, dirty-air downforce loss and
    corner speeds). That diagnostic comes before any further behaviour
    amendment.
+
+## Amendment 4 (2026-10-25, Opus, after P5-1d and the reachability diagnostic)
+
+[P5-1d](phase-5-p5-1d-results.md) is retained: FAIL on P2 and P3. The
+[reachability diagnostic](../crates/sim-core/tests/diag_p5_reachability.rs) (4cc1db0)
+shows the attacker **can** reach `g_setup`:
+
+- It is 5.6% faster in free air, mostly through corner speed.
+- A free-pace shadow closes at +2.2 m/s on straights.
+- Wake on and wake off give identical gap traces.
+
+The limiter is the Following longitudinal law,
+`v_target = min(v_free, v_lead + 0.6·(gap − target))`, combined with the
+proportional throttle law (≈2.3·(v_target − v)/v). Together they cut straight
+acceleration from about 1.33 to 0.65–0.92 m/s², so the gap reopens on every
+straight. Changing only the target gap, as Amendments 1–3 did, cannot remove
+that.
+
+1. **Setup longitudinal target.** While in Setup, the Planner's Following term
+   is replaced by
+   `v_target = min(v_free, f1_kinematic_v_cap(...), v_hold)`.
+   - `f1_kinematic_v_cap` is the existing F-1 cap (planner.rs), which keeps the
+     stopping-distance guarantee.
+   - `v_hold = v_lead + 0.6·(gap − g_setup)` only when `gap ≤ g_setup + 5 m`,
+     and +∞ otherwise.
+   - All other caps (corner, envelope, wake, lock release, blue-flag cap) stay
+     min-composed as before.
+   - Outside Setup, Following is **unchanged**, so Phase 4 acceptance is
+     preserved. The 0.30 s time-gap cap of Amendment 2 is superseded by this
+     rule.
+2. **Fixture P5-1e.** P5-1d's setup and predicates. Commit it before the run.
+   Also report the TASK-4-9 R1/R2 numbers (Setup counts, minimum centre gap in
+   Setup, contacts by kind, rear-end outside windows, criterion 3 centre),
+   without thresholds.
+3. **If P2 or P3 still fail**, report with traces. No further amendment is made
+   without new evidence.
