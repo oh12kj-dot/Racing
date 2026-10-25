@@ -5,9 +5,10 @@
 
 ## 再開点
 
-**Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）。** 次は Opus が Phase 5 の Design Contract を確定する（[PLAN](PLAN.md)、TODO の NEXT）。
+**Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）。** Phase 5 は P5-1 実装・fixture PASS。次は Opus が P5-1 結果をレビューし P5-2 契約を精緻化する（[契約](docs/phase-5-engagement.md)、TODO の NEXT）。
 
-1. TASK-4-9（[結果](docs/phase-4-task-4-9-results.md)）: 判定1/2/5/6 PASS。判定3は補正定義（centre-to-centre gap < MIN_GAP_M が1.0s超）で R1・R2とも0違反 PASS（bumper定義の旧結果は保持。再実行のdigestは登録値 0xdab04941c998818a / 0x0e88d7da74a3e848 と一致）。
+1. P5-1（cc8ef36、[結果](docs/phase-5-p5-1-results.md)）: EngagementBelief/Log と Attacker Assess/Setup を実装、2台直線fixture PASS、digest再凍結なし（TASK-4-9 R1/R2 も不変）。**要Opus判断**: 自然な追従ではgain<0でSetup到達不能（60分レースでSetup 0回）、fixtureはlead減速の台本のみで到達。
+   旧: TASK-4-9（[結果](docs/phase-4-task-4-9-results.md)）は判定1/2/5/6 PASS、判定3は補正定義（centre gap < MIN_GAP_M が1.0s超）で R1・R2とも0違反（digest 0xdab04941c998818a / 0x0e88d7da74a3e848）。
 2. note: 判定4 R1 は NO_EXPOSURE（旗0、周回遅れなし）。青旗は B2 fixtures と Stage C で受け入れ済み。周回遅れが発生するようになったら Stage C を再実行。
 3. Phase 5 材料: drop-off候補148/161（ヘアピンs≈3280に集中）、overtake 0、car22→21 ヘアピン出口は centre gap 約9-15m / 約13m/s。
 

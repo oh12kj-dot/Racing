@@ -1,7 +1,7 @@
 # TODO.md — 現在実行するタスク
 
 更新: 2026-10-25。まず[HANDOFF](HANDOFF.md)を読む。
-現在: **Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）**。以下のTASK-4-8/B2記述は履歴（Phase 4内で完了）。次はPhase 5。
+現在: **Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）**。以下のTASK-4-8/B2記述は履歴（Phase 4内で完了）。Phase 5は P5-1 完了、次はOpusによるP5-2精緻化（下記）。
 [有限観測](docs/phase-4-blue-flag-forward-settling-results.md)は2,503,008候補の全件照合と全6出力の未改変SHA256再現まで完了。
 B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（ADR-0008）、B2-1〜B2-3、Amendment 2（448ea2d）、Amendment 3（cdae4d0）、Amendment 4（ea9a1ef）、Amendment 5（c642e98: 通過回廊=基準trajectory周り）実装済み。fixture v1は4/11 PASS、v2は1/11、v3は4/11、v4は8/11、v5（事前登録2caefa6、event-relative trigger）は8/11 PASS・3 FAIL、v6（事前登録7b81b60、Amendment 6）は9/11 PASS・2 FAIL、v7（事前登録777660d、Amendment 7）は10/11 PASS・1 FAIL（[結果v7](docs/phase-4-blue-flag-b2-fixture-results-v7.md)、[結果v6](docs/phase-4-blue-flag-b2-fixture-results-v6.md)、[v5](docs/phase-4-blue-flag-b2-fixture-results-v5.md)、[v4](docs/phase-4-blue-flag-b2-fixture-results-v4.md)、[v3](docs/phase-4-blue-flag-b2-fixture-results-v3.md)、v1/v2は[v1](docs/phase-4-blue-flag-b2-fixture-results.md)・[v2](docs/phase-4-blue-flag-b2-fixture-results-v2.md)に保持）。reserved-C2-ownershipは未証明。
 過去の全文・裁定はGit ced4d8e:TODO.mdに保存。
@@ -36,16 +36,14 @@ uniform評価誤差boundで端点接触を証明できない問題と、実際�
 scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/閾値/asset/seed/数値予算を結果に合わせて変更しない。
 全幾何証明・B2凍結・TASK-4-8完了は未達。
 
+## Phase 5
+
+- [x] P5-1: EngagementBelief/EngagementLog、Attacker Assess/Setup（cc8ef36）。2台直線fixture（事前登録7460ee0、1回実行）PASS。digest再凍結なし。→ [結果](docs/phase-5-p5-1-results.md)。
+  **要Opus判断**: 自然な追従ではgainが正にならずSetupに入れない（10構成の最大 -18.7〜-29.1 m、TASK-4-9 R1/R2の60分でSetup 0回）。fixtureはlead減速の台本でのみ到達（gain +0.19 m）。
+
 # NEXT SONNET TASK
 
-Phase 5開始。[Engagement契約](docs/phase-5-engagement.md)のスライスP5-1（EngagementBelief/EngagementLog型、Attacker Assess/Setupのみ＝スリップストリーム位置取り、lateral commit無し）を実装する。Sonnet high。
-
-IMPORTANT IMPLEMENTATION CONTRACT:
-- ADR-0009: beliefは各ドライバーの遅延知覚のみから。EngagementLogは導出のみでdriverへ戻さない。
-- 優先順位 Avoidance > BlueFlag > Engagement > Scenario。lateral移動はLateralPath（owner Engagement）経由のみ、gate G/T通過必須。
-- Assess: 同一leadをFollowing≥1.0s、次直線のgain評価（closing＋slipstream×直線長 vs gap+Σ長+margin_commit）。Setup: leadの線へ|Δt|≤1.0m。dwell/定数は契約D2/D5のとおり固定。
-- 新規RNG禁止、CRITICAL不変。Engagement機会の無い車は従来どおり（golden）。変わったdigestは旧→新で列挙。
-- 2台直線fixture（Setup進入と|Δt|縮小）を先にcommitしてから実行。結果を見て定数を変えない。
+**NEXT = Opus が P5-1 結果をレビューし、P5-2（Commit/Alongside/Resolve/Aborted、S-03）の契約を精緻化する。** 特に [結果](docs/phase-5-p5-1-results.md) の「Deviations and questions for Opus」（Setup到達性、gate Tのlead除外、Assess dwell、gain定義）。Sonnet向けタスクはその後に本節へ書く。
 
 ## 別件（B2外）
 
