@@ -203,7 +203,11 @@ fn t_core_task4_4_p1_offline_inactivity_matches_pristine_hash() {
     // ブレーキ中の前輪スリップが 0.15 を超える区間があり 3 つとも変化した。旧値:
     // (a) 0x459a_5faa_115b_f64b, (b) 0xe9d3_4454_6a0a_d982, (c) 0x9c9c_44cb_a26c_d220。
     const EXPECTED_A: u64 = 0xd408_984b_7cde_2fdd;
-    const EXPECTED_B: u64 = 0x50b1_c5b9_37b3_dc83;
+    //
+    // Phase 5 Amendment 1 (docs/phase-5-p5-1b-results.md): (b) is a 24-car grid whose
+    // followers now reach Setup and close up; (a) and (c) are single cars and did not
+    // change. The previous (b) was 0x50b1_c5b9_37b3_dc83.
+    const EXPECTED_B: u64 = 0x46b5_9889_4750_55ed;
     const EXPECTED_C: u64 = 0xd79f_cabe_4fed_3c1c;
 
     let a = scenario_a_hash();

@@ -340,6 +340,8 @@ pub const FIXTURES: [Fixture; 11] = [
         fault: Fault::None,
         // Recorded at 03b6504 (the commit before the B2 state machine) with the same
         // flag-free runner: the FNV-1a digest of every tick of both cars' full state.
-        expect: Expect::HeadBitwise(0x2ac1702d75660de0),
+        // Re-frozen for Phase 5 Amendment 1 (docs/phase-5-p5-1b-results.md): the
+        // following car now reaches Setup; the previous value was 0x2ac1702d75660de0.
+        expect: Expect::HeadBitwise(0x9771ab0abc5c0b6f),
     },
 ];

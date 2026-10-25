@@ -25,28 +25,40 @@
 //!   not a constant.
 //! * **Slipstream estimate.** The wake model of `sim-core/src/wake.rs` is mirrored
 //!   (constants `SLIPSTREAM_*`, checked bit-for-bit against `wake.rs` by a test in
-//!   `sim-core`). Its drag multiplier `cd_mult = 1 - 0.15 w` at the perceived gap and
+//!   `sim-core`). Its drag multiplier `cd_mult = 1 - 0.15 w` at the Setup gap and the
 //!   lateral separation gives, for a drag-dominated constant-power car, the speed
-//!   benefit `v (cd_mult^(-1/3) - 1)`. It is evaluated at the current separation
-//!   (the wake only grows as the gap closes, so this is a floor of the benefit
-//!   in the model) and is not capped by the profile headroom. The lateral
+//!   benefit `v (cd_mult^(-1/3) - 1)`. (Amendment 1) It is evaluated at the **Setup
+//!   gap** `g_setup = MIN_GAP_M + 0.30 s * v` (centre gap), the gap Setup closes up to,
+//!   and not at the present gap, and is not capped by the profile headroom. The lateral
 //!   separation entering the wake is the one Setup would realise: while the ego's
 //!   line is within [`LINE_TOL_M`] of the lead's it does not move, so the present
 //!   `|Delta t|`; beyond it Setup moves onto the lead's line, so zero (a larger
 //!   present offset must not hide the benefit that Setup is there to obtain).
-//! * **Gain.** `(closing + benefit) * straight_time - needed`, with the perceived
-//!   closing speed `-relative_speed` and
-//!   `needed = gap + hl_ego + hl_lead + margin_commit`
-//!   (`margin_commit = 5 m + 10 m (1 - aggression)`). With the centre-to-centre gap,
-//!   `gap + hl_ego + hl_lead` is exactly the contract's "bumper gap + sum of the
-//!   lengths": the distance the ego's centre must gain for its rear to clear the
-//!   lead's front.
+//! * **Potential closing speed** (Amendment 1). Following keeps the gap and sheds the
+//!   measured closing speed, so the measured closing speed cannot be the input. The
+//!   closing term is the mean over the next straight of
+//!   `max(0, v_ego(s) - v_lead_perceived)`, where `v_ego(s)` is the ego's own speed on
+//!   the profile including its abilities ([`crate::planner::potential_speed`]: the
+//!   corner margin and the `pace` scale) and `v_lead_perceived` the perceived lead
+//!   speed. It expresses the vehicle-performance difference of the two cars.
+//! * **Gain.** `(closing + benefit) * straight_time - needed`, with the potential closing
+//!   speed above and `needed = gap + hl_ego + hl_lead + margin_commit` at the present
+//!   gap (`margin_commit = 5 m + 10 m (1 - aggression)`, unchanged). With the
+//!   centre-to-centre gap, `gap + hl_ego + hl_lead` is exactly the contract's "bumper
+//!   gap + sum of the lengths": the distance the ego's centre must gain for its rear to
+//!   clear the lead's front.
 //! * **Setup entry.** `gain > 0`, the next braking point at least
 //!   `L_out(v) + d_setup` ahead (`d_setup = 60 m - 30 m overtaking_skill`;
 //!   `L_out` is the offset transition length of one pass-corridor half width,
 //!   `hw_ego + hw_lead + 1 m`), a minimum Assess dwell, and, when the lead's line is
 //!   more than [`LINE_TOL_M`] away, an Engagement offset path that passes gate G and
 //!   gate T. Otherwise it stays in Assess.
+//! * **Close-up in Setup** (Amendment 1). While in Setup on the straight (the speed
+//!   profile does not decrease right here), the engagement output asks the Planner to
+//!   cap the Following time gap at [`SETUP_GAP_TIME_S`] (0.30 s), i.e. the Following
+//!   target gap becomes `min(normal target, g_setup)`. At the braking point (straight
+//!   length zero), or when Setup is left or suppressed, the cap is released. Only the
+//!   target gap of the existing Following controller changes.
 //! * **Setup behaviour.** The lateral target is the lead's offset from the
 //!   reference trajectory, so that `|Delta t|` to the lead's line is at most
 //!   [`LINE_TOL_M`] (re-issued when the lead's line moves by more than
@@ -62,7 +74,7 @@
 //! an optional lateral offset target for the Planner (owner
 //! [`crate::PathOwner::Engagement`]).
 
-use crate::decision::DriverMode;
+use crate::decision::{DriverMode, MIN_GAP_M};
 use crate::lateral::{check_geometry, GeometryCtx, KnotTable, LateralPath, PROBE_M};
 use crate::model::DriverModel;
 use crate::perception::{
@@ -164,14 +176,17 @@ pub struct EngagementCounters {
     pub path_busy: u32,
     /// Ticks on which the delayed snapshot was incomplete.
     pub snapshot_incomplete: u32,
+    /// Ticks on which the Setup close-up (Following gap time cap) was requested.
+    pub closeup_ticks: u32,
 }
 
 /// The numbers behind one gain evaluation.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GainEstimate {
-    /// Perceived closing speed `-relative_speed` [m/s].
+    /// Potential closing speed: the mean over the next straight of
+    /// `max(0, v_ego(s) - v_lead_perceived)` [m/s].
     pub closing: f64,
-    /// Wake factor `w` at the perceived separation (`0..1`).
+    /// Wake factor `w` at the Setup gap and the realised separation (`0..1`).
     pub wake_factor: f64,
     /// Slipstream speed benefit estimate [m/s].
     pub benefit: f64,
@@ -224,6 +239,8 @@ pub const STRAIGHT_STEP_M: f64 = 5.0;
 /// A drop of the speed profile over one scan step larger than this marks the braking
 /// point [m/s] (numerical tolerance only).
 pub const BRAKE_DROP_EPS_MPS: f64 = 1.0e-6;
+/// Setup time gap [s] (Amendment 1): `g_setup = MIN_GAP_M + SETUP_GAP_TIME_S * v`.
+pub const SETUP_GAP_TIME_S: f64 = 0.30;
 /// Floor of the profile speed used for the straight time [m/s].
 const STRAIGHT_SPEED_FLOOR_MPS: f64 = 1.0;
 
@@ -318,13 +335,50 @@ pub fn next_straight(track: &Track, profile: &SpeedProfile, s0: f64) -> Straight
     }
 }
 
+/// The Setup gap `g_setup = MIN_GAP_M + 0.30 s * v` (centre gap) [m] at the speed `v`.
+pub fn setup_gap(v: f64) -> f64 {
+    MIN_GAP_M + SETUP_GAP_TIME_S * v.max(0.0)
+}
+
+/// Potential closing speed over the next straight (Amendment 1): the mean over the
+/// straight of `max(0, v_ego(s) - v_lead)`, sampled at the scan step of
+/// [`next_straight`] (each step contributes the mean of its end points). `v_ego(s)` is
+/// [`crate::planner::potential_speed`] of the reference profile. Zero for a straight of
+/// length zero.
+pub fn potential_closing(
+    track: &Track,
+    profile: &SpeedProfile,
+    model: &DriverModel,
+    confidence: f64,
+    s0: f64,
+    straight_m: f64,
+    v_lead: f64,
+) -> f64 {
+    let n = (straight_m / STRAIGHT_STEP_M).round() as usize;
+    if n == 0 {
+        return 0.0;
+    }
+    let closing_at = |s: f64| {
+        (crate::planner::potential_speed(profile.v_at(track.wrap_s(s)), model, confidence) - v_lead)
+            .max(0.0)
+    };
+    let mut sum = 0.0;
+    for k in 0..n {
+        let d = k as f64 * STRAIGHT_STEP_M;
+        sum += 0.5 * (closing_at(s0 + d) + closing_at(s0 + d + STRAIGHT_STEP_M));
+    }
+    sum / n as f64
+}
+
 /// Inputs of [`estimate_gain`].
 #[derive(Clone, Copy, Debug)]
 pub struct GainInputs {
-    /// Perceived centre-to-centre gap [m].
+    /// Perceived centre-to-centre gap [m] (enters the needed distance).
     pub gap_s: f64,
-    /// Perceived lead speed minus own speed [m/s].
-    pub relative_speed: f64,
+    /// Potential closing speed over the straight [m/s] ([`potential_closing`]).
+    pub closing: f64,
+    /// Perceived lead speed [m/s].
+    pub v_lead: f64,
     /// Perceived own speed [m/s].
     pub v_self: f64,
     /// Perceived lateral separation to the lead [m] (absolute).
@@ -341,14 +395,13 @@ pub struct GainInputs {
 
 /// The straight gain of the contract.
 pub fn estimate_gain(i: &GainInputs) -> GainEstimate {
-    let closing = -i.relative_speed;
-    let v_lead = i.v_self + i.relative_speed;
-    let wake_factor = slipstream_wake_factor(i.gap_s, i.gap_t, i.v_self, v_lead);
+    // The benefit is that of the Setup gap, the gap Setup closes up to (Amendment 1).
+    let wake_factor = slipstream_wake_factor(setup_gap(i.v_self), i.gap_t, i.v_self, i.v_lead);
     let benefit = slipstream_speed_benefit(i.v_self, wake_factor);
     let needed = i.gap_s + i.hl_self + i.hl_lead + margin_commit(i.aggression);
-    let gain = (closing + benefit) * i.straight.time_s - needed;
+    let gain = (i.closing + benefit) * i.straight.time_s - needed;
     GainEstimate {
-        closing,
+        closing: i.closing,
         wake_factor,
         benefit,
         straight_m: i.straight.length_m,
@@ -398,6 +451,8 @@ pub(crate) struct EngagementInput<'a> {
     pub model: &'a DriverModel,
     pub ego_half_length: f64,
     pub ego_half_width: f64,
+    /// The driver's confidence (enters the pace scale of its potential speed).
+    pub confidence: f64,
 }
 
 /// What the Driver applies for this tick.
@@ -405,6 +460,8 @@ pub(crate) struct EngagementInput<'a> {
 pub(crate) struct EngagementOutput {
     /// Target offset for the Planner (owner Engagement) unless a higher owner wins.
     pub target: Option<f64>,
+    /// Cap of the Planner's Following time gap [s] (Setup close-up, Amendment 1).
+    pub follow_gap_time_cap: Option<f64>,
 }
 
 /// Result of checking a candidate Engagement path.
@@ -464,7 +521,10 @@ impl EngagementMachine {
 
     /// One machine step. Called once per Driver tick, before `Planner::update`.
     pub(crate) fn step(&mut self, i: &EngagementInput<'_>, planner: &Planner) -> EngagementOutput {
-        const NONE: EngagementOutput = EngagementOutput { target: None };
+        const NONE: EngagementOutput = EngagementOutput {
+            target: None,
+            follow_gap_time_cap: None,
+        };
         self.estimate = None;
 
         if i.suppressed {
@@ -542,9 +602,20 @@ impl EngagementMachine {
         } else {
             (lead.t - i.perceived.t).abs()
         };
+        let v_lead = (v + gap.relative_speed).max(0.0);
+        let closing = potential_closing(
+            track,
+            i.speed_profile,
+            i.model,
+            i.confidence,
+            s,
+            straight.length_m,
+            v_lead,
+        );
         let estimate = estimate_gain(&GainInputs {
             gap_s: gap.gap_s,
-            relative_speed: gap.relative_speed,
+            closing,
+            v_lead,
             v_self: v,
             gap_t: realised_gap_t,
             hl_self: i.ego_half_length,
@@ -595,15 +666,18 @@ impl EngagementMachine {
             | EngagementPhase::Aborted => {}
         }
 
+        let in_setup = self
+            .belief
+            .is_some_and(|b| b.phase == EngagementPhase::Setup);
+        // Close-up (Amendment 1): in Setup, on the straight only; released at the braking
+        // point.
+        let closeup = in_setup && straight.length_m > 0.0;
+        if closeup {
+            self.counters.closeup_ticks = self.counters.closeup_ticks.saturating_add(1);
+        }
         EngagementOutput {
-            target: if self
-                .belief
-                .is_some_and(|b| b.phase == EngagementPhase::Setup)
-            {
-                self.latched
-            } else {
-                None
-            },
+            target: if in_setup { self.latched } else { None },
+            follow_gap_time_cap: closeup.then_some(SETUP_GAP_TIME_S),
         }
     }
 

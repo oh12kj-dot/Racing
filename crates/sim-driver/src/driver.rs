@@ -273,6 +273,7 @@ impl Driver {
                 model: &self.model,
                 ego_half_length: obs.ego_half_length,
                 ego_half_width: obs.ego_half_width,
+                confidence: self.state.confidence,
             },
             &self.planner,
         );
@@ -287,6 +288,9 @@ impl Driver {
         // 新規開始する横経路の所有者タグ（値・分岐には影響しない。TASK-4-8 B2-1）。
         self.planner.set_target_owner(target_owner);
         self.planner.set_speed_cap(yield_out.cap);
+        // Setup close-up (Phase 5 Amendment 1): a cap of the Following target gap time.
+        self.planner
+            .set_follow_gap_time_cap(engagement_out.follow_gap_time_cap);
         let plan = self.planner.update(
             &intent,
             &perceived,

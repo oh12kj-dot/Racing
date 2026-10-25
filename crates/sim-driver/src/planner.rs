@@ -285,6 +285,37 @@ pub struct Planner {
     /// BlueFlag absolute speed cap [m/s] (`v_target <= speed_cap`). `None` is no cap
     /// (the default, bitwise unchanged). Only the B2-3 state machine sets it.
     speed_cap: Option<f64>,
+    /// Phase 5 Setup close-up (Amendment 1): an upper bound of the Following time gap
+    /// [s] (`target gap time <= cap`). `None` is no cap (the default, bitwise unchanged).
+    /// Only the engagement machine sets it, and only the target gap of the existing
+    /// Following controller changes.
+    follow_gap_time_cap: Option<f64>,
+}
+
+/// Corner margin of the driver model (fraction of the profile speed, `cornering_skill`).
+pub(crate) fn corner_margin(model: &DriverModel) -> f64 {
+    lerp(
+        CORNER_MARGIN_LOW,
+        CORNER_MARGIN_HIGH,
+        model.cornering_skill.clamp(0.0, 1.0),
+    )
+}
+
+/// Pace scale of the driver model (fraction of the profile speed, `pace` and
+/// `confidence`).
+pub(crate) fn pace_scale(model: &DriverModel, confidence: f64) -> f64 {
+    lerp(PACE_SCALE_MIN, PACE_SCALE_MAX, model.pace.clamp(0.0, 1.0))
+        * lerp(0.97, 1.00, confidence.clamp(0.0, 1.0))
+}
+
+/// The speed a driver with this model targets on a straight where nothing but its own
+/// abilities limits it: the speed-profile speed `v_profile` scaled by the corner margin
+/// and the pace scale, exactly the terms the Planner's `v_target` takes before the
+/// braking horizon and Following (Phase 5 Assess, Amendment 1).
+pub(crate) fn potential_speed(v_profile: f64, model: &DriverModel, confidence: f64) -> f64 {
+    v_profile
+        .min(v_profile * corner_margin(model))
+        .min(v_profile * pace_scale(model, confidence))
 }
 
 impl Planner {
@@ -305,6 +336,13 @@ impl Planner {
     /// to the caller (the state machine).
     pub(crate) fn set_speed_cap(&mut self, cap: Option<f64>) {
         self.speed_cap = cap;
+    }
+
+    /// Sets the Setup close-up cap of the Following time gap [s] (Amendment 1). `None`
+    /// (default) is no cap; `Some(c)` makes the Following target gap time
+    /// `min(intent.target_gap, c)`. The Following controller itself is unchanged.
+    pub(crate) fn set_follow_gap_time_cap(&mut self, cap: Option<f64>) {
+        self.follow_gap_time_cap = cap;
     }
 
     /// 現在の横経路とその所有者（なければ `None`）。
@@ -485,11 +523,7 @@ impl Planner {
         let v_cap = speed_profile.v_at(s); // 物理限界。T-AI-04 の上限。
                                            // TASK-2-5: `v_cap` は車軸荷重移動込みで物理的に正しい。残すのはドライバー
                                            // モデル由来のマージンだけ（低スキルほど大きい・曲率で重み付けはしない）。
-        let corner_margin = lerp(
-            CORNER_MARGIN_LOW,
-            CORNER_MARGIN_HIGH,
-            model.cornering_skill.clamp(0.0, 1.0),
-        );
+        let corner_margin = corner_margin(model);
 
         // 先読み区間で後退パスを局所再現。ブレーキングポイントは「探さず」に導く。
         // PDC-6: 計画減速度は地点ごとの摩擦楕円の残り（[`plan_brake_decel`]）。
@@ -544,8 +578,7 @@ impl Planner {
             d += HORIZON_STEP_M;
         }
 
-        let pace_scale = lerp(PACE_SCALE_MIN, PACE_SCALE_MAX, model.pace.clamp(0.0, 1.0))
-            * lerp(0.97, 1.00, confidence.clamp(0.0, 1.0));
+        let pace_scale = pace_scale(model, confidence);
         let v_pace = v_cap * pace_scale;
 
         let mut v_target = v_cap.min(v_cap * corner_margin).min(v_horizon).min(v_pace);
@@ -583,7 +616,11 @@ impl Planner {
         // で行列全体が自然に動き出す（実車の渋滞解消と同じ機構）。
         if matches!(intent.mode, DriverMode::Following | DriverMode::Avoiding) {
             if let Some(g) = gap {
-                let desired_gap_m = FOLLOW_MIN_GAP_M + intent.target_gap * v;
+                let target_gap_time = match self.follow_gap_time_cap {
+                    Some(cap) => intent.target_gap.min(cap),
+                    None => intent.target_gap,
+                };
+                let desired_gap_m = FOLLOW_MIN_GAP_M + target_gap_time * v;
                 let gap_error = g.gap_s - desired_gap_m;
                 let v_lead = (v + g.relative_speed).max(0.0);
                 let v_follow_raw = (v_lead + FOLLOW_GAP_GAIN * gap_error).max(0.0);

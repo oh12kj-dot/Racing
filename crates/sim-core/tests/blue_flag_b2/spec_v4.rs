@@ -380,7 +380,9 @@ pub const FIXTURES_V4: [FixtureV4; 11] = [
         // 0x2ac1702d75660de0 there): FNV-1a digest of every tick of all cars.
         // Re-frozen for the front-lock release (docs/phase-4-lock-release-results.md);
         // the pre-release value was 0x2c948728897a46db.
-        Expect::HeadBitwise(0xe02740c412a5ad08),
+        // Re-frozen again for Phase 5 Amendment 1 (docs/phase-5-p5-1b-results.md): the
+        // following car now reaches Setup; the previous value was 0xe02740c412a5ad08.
+        Expect::HeadBitwise(0x0747160457faa3e5),
         false,
     ),
 ];
