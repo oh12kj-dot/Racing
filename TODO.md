@@ -1,7 +1,7 @@
 # TODO.md — 現在実行するタスク
 
 更新: 2026-10-25。まず[HANDOFF](HANDOFF.md)を読む。
-現在: **Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）**。以下のTASK-4-8/B2記述は履歴（Phase 4内で完了）。Phase 5は P5-1・P5-1b・P5-1c・P5-1d・P5-1e・P5-1f 実装済み（P5-1b/1c/1d/1e/1f の fixture は P2/P3 FAIL）、次は Opus 裁定（下記）。
+現在: **Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）**。以下のTASK-4-8/B2記述は履歴（Phase 4内で完了）。Phase 5は P5-1〜P5-1g 実装済み（P5-1b〜1f の fixture は P2/P3 FAIL、P5-1g は gap述語 PASS・P3のみ FAIL）、次は Opus 裁定（下記）。
 [有限観測](docs/phase-4-blue-flag-forward-settling-results.md)は2,503,008候補の全件照合と全6出力の未改変SHA256再現まで完了。
 B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（ADR-0008）、B2-1〜B2-3、Amendment 2（448ea2d）、Amendment 3（cdae4d0）、Amendment 4（ea9a1ef）、Amendment 5（c642e98: 通過回廊=基準trajectory周り）実装済み。fixture v1は4/11 PASS、v2は1/11、v3は4/11、v4は8/11、v5（事前登録2caefa6、event-relative trigger）は8/11 PASS・3 FAIL、v6（事前登録7b81b60、Amendment 6）は9/11 PASS・2 FAIL、v7（事前登録777660d、Amendment 7）は10/11 PASS・1 FAIL（[結果v7](docs/phase-4-blue-flag-b2-fixture-results-v7.md)、[結果v6](docs/phase-4-blue-flag-b2-fixture-results-v6.md)、[v5](docs/phase-4-blue-flag-b2-fixture-results-v5.md)、[v4](docs/phase-4-blue-flag-b2-fixture-results-v4.md)、[v3](docs/phase-4-blue-flag-b2-fixture-results-v3.md)、v1/v2は[v1](docs/phase-4-blue-flag-b2-fixture-results.md)・[v2](docs/phase-4-blue-flag-b2-fixture-results-v2.md)に保持）。reserved-C2-ownershipは未証明。
 過去の全文・裁定はGit ced4d8e:TODO.mdに保存。
@@ -47,15 +47,18 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 - [x] P5-1e（Amendment 4 項目1、実装f9d3f1f、fixture事前登録0b46f80・1回実行）: Setup中のみFollowing項を v_target=min(v_free, F-1 cap, v_hold)（v_hold=v_lead+0.6·(gap−g_setup)、gap≤g_setup+5mのみ）へ置換、0.30s capは廃止。**fixture FAIL**（P2/P3。P1/P4/P5/P6/P7 PASS）。Setup 5 phase・1409 tick（コーナー9）、最小Setup車間20.06 m（g_setup 12.5 m）、全phaseで車間拡大。v_hold は一度も効かず、v_target は攻撃車速度を8〜12 m/s上回る（目標は律速でない）。各Setup進入で先行車が攻撃車より2.6〜4.0 m/s速い。R1 Setup 122回・R2 107回、rear-end 0、criterion 3（centre）0、overtake 0。再凍結: task4_4(b)、TASK-4-9 R1/R2（B2 fixture 11は不変）。→ [結果](docs/phase-5-p5-1e-results.md)。
 
 - [x] P5-1f（Amendment 5 項目1〜4、実装ba61214、fixture事前登録0e3e813・1回実行）: Setupはopponentをlatchしfull snapshotから中心車間≤120mの間追跡（Following mode喪失では終了しない）、Setup縦則は全区間・全mode（opponentのv_lead/gap）、Assessも120m以内なら10sまで保持。**fixture FAIL**（P2/P3。P1/P4/P5/P6/P7 PASS）。Setup 1 phase・819 tick（コーナー17）、latch直線の終端で終了、最小Setup車間20.17 m（g_setup 12.6 m）、車間20→36 m。自車free-air速度比（Setup、直線/コーナー）: 攻撃車 0.948/0.931、先行車 0.999/1.000。R1 Setup 104回・R2 115回、rear-end 0、criterion 3（centre）0、overtake 0。再凍結: task4_4(b)、B2 fixture 11 v2–v7、TASK-4-9 R1/R2。→ [結果](docs/phase-5-p5-1f-results.md)。
+- [x] P5-1g（Amendment 6 項目1〜3、実装b5039dc、fixture事前登録2a376d4・1回実行・360 s）: 新Attacker phase `Pressure`（held-up証拠＝直近5sでFollowing項binding≥50%で進入、gain予測なし、全区間でv_target=min(v_free, F-1 cap, v_hold)、g_close=MIN_GAP_M+(0.20+0.20(1−aggression))s·v、Pressure中はcounterfactual Following lawでheld-upを測る）、Setupは直線上のPressure sub-state（gate G/T）、gain gate削除（見積りはtelemetry）。**fixture FAIL（P3のみ）**: P1/P2/P4/P5/P6 PASS。P2: 進入から47.5 s・1996 m（0.48周）でgap 17.25 m ≤ g_close+5 m（余裕0.008 m）、Pressure最小gap 8.43 m、ただし直線ごとに30〜44 mへ再拡大（攻撃車は直線で自車free-air速度の0.942、v_used=v_free）。P3: 事前登録の操作的定義（hold帯外のPressureコーナーtick）で平均0.9485 < 0.95、全Pressureコーナーtickの平均（Amendment文言どおり）は0.9521。R1 Pressure 29回/R2 32回、rear-end 0、criterion 3（centre）0、overtake 0。再凍結: task4_4(b)、B2 fixture 11 v1・v2–v7、TASK-4-9 R1/R2。**回帰**: B2 fixture 4（v5/v6/v7）が停止条件（hairpinの既知world_to_track非収束がmonitor窓内に入る）で FAIL。→ [結果](docs/phase-5-p5-1g-results.md)。
 
 # NEXT SONNET TASK
 
-[Phase 5 Amendment 6（Opus再設計）](docs/phase-5-engagement.md)（P5-1g）: Attackerに`Pressure`を追加。held-up証拠（直近5sでFollowing項binding≥50%）で進入、gain予測なし。Pressure中は全区間でv_target=min(v_free, F-1 cap, v_hold)、g_close=MIN_GAP_M+(0.20+0.20·(1−aggression))s·v。gain評価はCommit（P5-2）へ移しAssess→Setupのgain gateは削除。fixture P5-1gを先にcommitし1回実行。Sonnet high。
+**Opus裁定待ち**（P5-1g結果。stop rule（Amendment 6 項目5）はgap述語PASSのため未発動）:
+1. P3の読み: 事前登録の操作的定義（0.9485 FAIL）か、Amendment文言どおり全Pressureコーナーtick（0.9521 PASS）か。
+2. B2 fixture 4（v5/v6/v7）の回帰: 通過車がPressure＋Setupでyielderの後ろに留まりHoldがhairpinまで続く。Pressure抑制（旗通過車）／fixture再登録／world_to_track別修正のどれか。
+3. 直線の速度欠損（攻撃車が自車free-air速度の0.942、v_used=v_free）の原因未検証。
+PASS後の既定（P5-2 Commit精緻化）は上記裁定後。結果を見て定数・述語を変えない。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
-- 離脱: held-up<20%が10s、gap>120m、opponent非前方、suppression。opponent追跡はAmendment 5。Setupの横移動はPressure内の直線でgate G/T経由。
 - 新規RNG禁止、CRITICAL不変、Pressure外のFollowing不変。変わったdigestは旧→新。結果を見て定数を変えない。
-- P5-1gがgap述語で不合格ならそれ以上amendしない（ユーザーへ報告）。
 
 ## 別件（B2外）
 
