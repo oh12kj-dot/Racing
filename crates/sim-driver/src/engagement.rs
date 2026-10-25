@@ -1,6 +1,7 @@
-//! Phase 5 engagement, slice P5-1 (`docs/phase-5-engagement.md`, ADR-0009):
-//! the per-driver [`EngagementBelief`] and the attacker's **Assess** and **Setup**
-//! phases (slipstream positioning with no lateral commit).
+//! Phase 5 engagement (`docs/phase-5-engagement.md`, ADR-0009): the per-driver
+//! [`EngagementBelief`] and the attacker's **Assess** and **Pressure** phases, with the
+//! lateral **Setup** line move as a sub-state of Pressure on straights (slices P5-1 to
+//! P5-1g; Amendment 6).
 //!
 //! # Per-driver belief (ADR-0009)
 //!
@@ -15,92 +16,72 @@
 //!   width (the same rule as [`crate::Perception::update`], applied to the delayed
 //!   snapshot so that the opponent has an identity). "Following the same lead for at
 //!   least 1.0 s" is the driver being in [`DriverMode::Following`] with that lead for
-//!   [`FOLLOW_MIN_TICKS`] ticks.
-//! * **Next straight.** From the perceived station, along the reference speed
-//!   profile, the run on which the profile does not decrease (scanned every
-//!   [`STRAIGHT_STEP_M`]). The first station where it decreases by more than
-//!   [`BRAKE_DROP_EPS_MPS`] is the **next braking point** (`corner`); if the profile is
-//!   decreasing right now the straight has length zero. The straight time is
-//!   `sum(h / v_profile)` over the run, so it uses the reference speed profile and
-//!   not a constant.
-//! * **Target straight** (Amendment 3). Assess and Setup evaluate the gain for the next full
-//!   straight that begins after the next braking point ([`target_straight`]), never for
-//!   the partly consumed current one. At Setup entry it is latched by its start station
-//!   (distance from the entry station, accumulated per tick with `signed_delta_s`). Setup
-//!   persists through the braking zone and the corner and is re-evaluated only when the
-//!   latched start is reached: it stays when the gain for the latched straight is positive
-//!   (and the 1.0 s minimum dwell allows leaving otherwise), else it returns to Assess.
-//!   Leaving the latched straight (its braking point, the Commit decision point of P5-2)
-//!   without a Commit returns to Assess. Abort, suppression and lost Following end Setup
-//!   anywhere. The Setup entry length test (`L_out + d_setup`) applies to the target
-//!   straight.
-//! * **Slipstream estimate.** The wake model of `sim-core/src/wake.rs` is mirrored
-//!   (constants `SLIPSTREAM_*`, checked bit-for-bit against `wake.rs` by a test in
-//!   `sim-core`). Its drag multiplier `cd_mult = 1 - 0.15 w` at the Setup gap and the
-//!   lateral separation gives, for a drag-dominated constant-power car, the speed
-//!   benefit `v (cd_mult^(-1/3) - 1)`. (Amendment 1) It is evaluated at the **Setup
-//!   gap** `g_setup = MIN_GAP_M + 0.30 s * v` (centre gap), the gap Setup closes up to,
-//!   and not at the present gap, and is not capped by the profile headroom. The lateral
-//!   separation entering the wake is the one Setup would realise: while the ego's
-//!   line is within [`LINE_TOL_M`] of the lead's it does not move, so the present
-//!   `|Delta t|`; beyond it Setup moves onto the lead's line, so zero (a larger
-//!   present offset must not hide the benefit that Setup is there to obtain).
-//! * **Held-up closing speed** (Amendment 2, replacing the potential closing of
-//!   Amendment 1). Following keeps the gap and sheds the measured closing speed, so the
-//!   measured closing speed cannot be the input, and comparing the ego's potential with
-//!   the lead's current speed overestimates what the cars can realise (the lead
-//!   accelerates too). The closing term is the ego's own held-up deficit: the mean, over
-//!   the last [`CLOSING_WINDOW_TICKS`] (5 s) of Following the same lead, of
-//!   `max(0, v_target_free - v_target_used)` of its own Planner (the target without the
-//!   Following gap term against the actual target; [`crate::Planner::target_speeds`],
-//!   sampled from the previous Planner update). It is non-zero only while the Following
-//!   term binds, and uses only the ego's own planner signals: nothing about the lead's
-//!   intent.
-//! * **Gain.** `(closing + benefit) * straight_time - needed`, with the held-up closing
-//!   speed above and `needed = gap + hl_ego + hl_lead + margin_commit` at the present
-//!   gap (`margin_commit = 5 m + 10 m (1 - aggression)`, unchanged). With the
-//!   centre-to-centre gap, `gap + hl_ego + hl_lead` is exactly the contract's "bumper
-//!   gap + sum of the lengths": the distance the ego's centre must gain for its rear to
-//!   clear the lead's front.
-//! * **Setup entry.** `gain > 0`, the next braking point at least
-//!   `L_out(v) + d_setup` ahead (`d_setup = 60 m - 30 m overtaking_skill`;
-//!   `L_out` is the offset transition length of one pass-corridor half width,
-//!   `hw_ego + hw_lead + 1 m`), a minimum Assess dwell, and, when the lead's line is
-//!   more than [`LINE_TOL_M`] away, an Engagement offset path that passes gate G and
-//!   gate T. Otherwise it stays in Assess.
-//! * **Setup pace** (Amendment 4, superseding the Amendment 2 time-gap cap). While in
-//!   Setup, in any section of the track and in any Decision mode (Amendment 5), the
-//!   engagement output asks the Planner to replace its Following term by `min(F-1 kinematic cap, v_hold)`, with
-//!   `v_hold = v_lead + 0.6 (gap - g_setup)` only when `gap <= g_setup + 5 m` (else no
-//!   bound), with `v_lead` and the gap of the latched opponent
-//!   ([`EngagementOutput::setup_lead`]). `g_setup = MIN_GAP_M + SETUP_GAP_TIME_S * v`. The attacker therefore
-//!   drives at its own pace until it is within 5 m of `g_setup`; every other cap stays
-//!   min-composed. It is released only when Setup is left (gain, suppression, lost
-//!   the opponent or suppression; Commit is slice P5-2), not at a braking point. Outside
-//!   Setup Following is unchanged.
+//!   [`FOLLOW_MIN_TICKS`] ticks; it creates the Assess belief.
+//! * **Held up** (Amendment 6, item 1). On one tick the Following term is *binding* when
+//!   the target of the ordinary Following law is below the free target
+//!   (`v_target_following < v_target_free`, [`crate::Planner::held_up_speeds`]). The
+//!   free target carries every other term (braking horizon, pace, corner margin, the
+//!   F-1 cap, Avoidance, speed cap), so the F-1 cap alone is not "held up". Outside
+//!   Pressure the Following target is the actual target. Inside Pressure the Following law
+//!   is replaced by the Pressure rule, so the Planner evaluates the **counterfactual**
+//!   Following law every tick (with the Pressure opponent's gap and the Decision target
+//!   gap, in any Decision mode) and the binding is measured against that: "would the
+//!   ordinary law have held me up". The evidence is the fraction of binding ticks in the
+//!   last [`CLOSING_WINDOW_TICKS`] (5 s) of the same lead ([`HeldUpWindow::bound_fraction`];
+//!   the window restarts with a new lead and counts only once it holds 5 s).
+//! * **Pressure** (Amendment 6). Entered from Assess when the held-up fraction is at least
+//!   [`PRESSURE_ENTER_FRACTION`] (50%) after the Assess dwell; no gain prediction is
+//!   involved. Left when the fraction stays below [`PRESSURE_EXIT_FRACTION`] (20%) for
+//!   [`PRESSURE_CALM_TICKS`] (10 s) consecutive ticks (back to Assess), on suppression
+//!   (Avoidance or blue flag; back to Assess), and, with the belief dropped, when the
+//!   opponent is more than 120 m away, no longer ahead or gone.
+//! * **Pressure pace** (Amendment 6, item 2; Amendments 4 and 5). While in Pressure, in any
+//!   section and in any Decision mode, the engagement output asks the Planner to replace
+//!   its Following term by `min(F-1 kinematic cap, v_hold)`, with
+//!   `v_hold = v_lead + 0.6 (gap - g_close)` only when `gap <= g_close + 5 m` (else no
+//!   bound) and `v_lead` and the gap of the latched opponent
+//!   ([`EngagementOutput::pressure_lead`]); `g_close = MIN_GAP_M + T_close v` with
+//!   `T_close = 0.20 s + 0.20 s (1 - aggression)` ([`close_gap`]). Every other cap stays
+//!   min-composed. Outside Pressure Following is unchanged.
 //! * **Opponent ownership** (Amendment 5). Once a belief exists its opponent is latched. In
-//!   Setup it is tracked by id from the delayed snapshot ([`track_opponent`]) while it is
-//!   ahead with a centre gap of at most [`FOLLOW_SEARCH_MAX_M`], whatever the Decision
+//!   Pressure it is tracked by id from the delayed snapshot ([`track_opponent`]) while it
+//!   is ahead with a centre gap of at most [`FOLLOW_SEARCH_MAX_M`], whatever the Decision
 //!   mode, the perceived gap or the opponent's lane; the gap and speed then come from the
 //!   snapshot (the perceived gap is used only while the Following lead is the opponent).
-//!   Setup ends on a gap above 120 m, an opponent no longer ahead (or gone), suppression
-//!   and the straight rules of Amendment 3, not on a Following-mode loss. Assess keeps its
-//!   opponent through a Following loss for [`ASSESS_PERSIST_TICKS`] (10 s, counted from the
-//!   first lost tick, restarted when Setup is left) under the same gap condition, so it can
-//!   enter Setup again; a different Following lead drops an Assess belief as before.
-//! * **Setup behaviour.** The lateral target is the lead's offset from the
-//!   reference trajectory, so that `|Delta t|` to the lead's line is at most
-//!   [`LINE_TOL_M`] (re-issued when the lead's line moves by more than
-//!   [`REISSUE_M`] from the issued target). Every issued target is checked with gates
-//!   G and T first. Gate T excludes the lead itself: Setup stays behind it and the
-//!   Following layer owns that separation.
-//! * **Dwell.** Assess before Setup: [`ASSESS_MIN_DWELL_TICKS`] (0.5 s). Setup before
-//!   leaving on `gain <= 0`: [`SETUP_MIN_DWELL_TICKS`] (1.0 s). A belief whose opponent is
-//!   lost (see above) is dropped immediately; a higher-priority lateral owner
-//!   (Avoidance, BlueFlag) suppresses Setup immediately (back to Assess).
+//!   Assess keeps its opponent through a Following loss for [`ASSESS_PERSIST_TICKS`] (10 s,
+//!   counted from the first lost tick, restarted when Pressure is left) under the same gap
+//!   condition; a different Following lead drops an Assess belief.
+//! * **Setup sub-state** (Amendment 6, item 3). In Pressure on a straight (the reference
+//!   speed profile is not decreasing at the station; [`next_straight`]) whose remaining
+//!   length is at least `L_out + d_setup` (`d_setup = 60 m - 30 m overtaking_skill`;
+//!   `L_out` is the offset transition length of one pass-corridor half width), the machine
+//!   enters Setup. Setup's lateral target is the lead's offset from the reference
+//!   trajectory, so that `|Delta t|` to the lead's line is at most [`LINE_TOL_M`]
+//!   (re-issued when the lead's line moves by more than [`REISSUE_M`] from the issued
+//!   target). Every issued target is checked with gates G and T first; gate T excludes the
+//!   lead itself. Setup ends at the straight's braking point (back to Pressure, the target
+//!   released), on suppression and with Pressure.
+//! * **Next straight / target straight.** From the perceived station, along the reference
+//!   speed profile, the run on which the profile does not decrease (scanned every
+//!   [`STRAIGHT_STEP_M`]). The first station where it decreases by more than
+//!   [`BRAKE_DROP_EPS_MPS`] is the **next braking point**; if the profile is decreasing
+//!   right now the straight has length zero. The **target straight** ([`target_straight`])
+//!   is the next full straight after the next braking point; it is the straight of the
+//!   gain telemetry and the `corner` of the belief.
+//! * **Slipstream estimate and gain (telemetry only).** The wake model of
+//!   `sim-core/src/wake.rs` is mirrored (constants `SLIPSTREAM_*`, checked bit-for-bit
+//!   against `wake.rs` by a test in `sim-core`). The gain is
+//!   `(closing + benefit) * straight_time - needed` with the held-up closing speed (the
+//!   mean of the held-up deficit over the last 5 s), the slipstream benefit at the Setup
+//!   gap `MIN_GAP_M + 0.30 s v`, and `needed = gap + hl_ego + hl_lead + margin_commit`.
+//!   Since Amendment 6 it no longer gates anything: it is kept as telemetry for the
+//!   Commit decision of P5-2.
+//! * **Dwell.** Assess before Pressure: [`ASSESS_MIN_DWELL_TICKS`] (0.5 s). A belief whose
+//!   opponent is lost is dropped immediately; a higher-priority lateral owner (Avoidance,
+//!   BlueFlag) suppresses Pressure and Setup immediately (back to Assess).
 //!
-//! Nothing here draws a random number or writes a vehicle state: the only output is
-//! an optional lateral offset target for the Planner (owner
+//! Nothing here draws a random number or writes a vehicle state: the only outputs are the
+//! Pressure hold request and an optional lateral offset target for the Planner (owner
 //! [`crate::PathOwner::Engagement`]).
 
 use crate::decision::{DriverMode, MIN_GAP_M};
@@ -127,13 +108,18 @@ pub enum EngagementRole {
     Defender,
 }
 
-/// Engagement phases (ARCHITECTURE section 7). Only `Assess` and `Setup` are
-/// reachable in slice P5-1.
+/// Engagement phases (ARCHITECTURE section 7). Only `Assess`, `Pressure` and its `Setup`
+/// sub-state are reachable (slices P5-1 and P5-1g).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EngagementPhase {
-    /// Evaluating the next straight.
+    /// Following the same lead; waiting for held-up evidence (Amendment 6).
     Assess,
-    /// Holding the slipstream, aligned with the lead's line.
+    /// Held up by the lead: closing up everywhere on the lap (Amendment 6). The
+    /// longitudinal rule is the Pressure rule; the lateral line is the reference line.
+    Pressure,
+    /// A sub-state of [`EngagementPhase::Pressure`] on a straight (Amendment 6, item 3):
+    /// Pressure plus the lateral move onto the lead's line (gates G and T). Everything the
+    /// Pressure phase does applies; see [`EngagementPhase::in_pressure`].
     Setup,
     /// Pulling out (slice P5-2).
     Commit,
@@ -143,6 +129,13 @@ pub enum EngagementPhase {
     Resolve,
     /// Pass abandoned (slice P5-2).
     Aborted,
+}
+
+impl EngagementPhase {
+    /// Whether the Pressure rule applies: `Pressure` and its `Setup` sub-state.
+    pub fn in_pressure(self) -> bool {
+        matches!(self, EngagementPhase::Pressure | EngagementPhase::Setup)
+    }
 }
 
 /// Side chosen for the pass (slice P5-2; always `None` in P5-1).
@@ -178,27 +171,37 @@ pub struct EngagementBelief {
 pub struct EngagementCounters {
     /// Ticks spent in Assess.
     pub assess_ticks: u32,
-    /// Ticks spent in Setup.
+    /// Ticks spent in Pressure, including its Setup sub-state (Amendment 6).
+    pub pressure_ticks: u32,
+    /// Ticks spent in the Setup sub-state.
     pub setup_ticks: u32,
     /// Times a belief was created (Assess entered from nothing).
     pub assess_entries: u32,
-    /// Times Setup was entered.
+    /// Times Pressure was entered from Assess on held-up evidence.
+    pub pressure_entries: u32,
+    /// Times Pressure was left because the held-up evidence stayed below the exit fraction
+    /// for the calm time (back to Assess).
+    pub pressure_exits_released: u32,
+    /// Times the Setup sub-state was entered.
     pub setup_entries: u32,
-    /// Times Setup was left at the latched straight's start because the gain for it was
-    /// non-positive (Amendment 3).
-    pub setup_exits_gain: u32,
-    /// Times Setup was left because the latched straight ended without a Commit
-    /// (Amendment 3).
+    /// Times the Setup sub-state was left at the straight's braking point (back to
+    /// Pressure; the Commit decision point of P5-2).
     pub setup_exits_straight_end: u32,
-    /// Times a belief was dropped because Following or the lead was lost, or the
-    /// lead changed.
+    /// Times a belief was dropped because the opponent was lost (gap above 120 m, no
+    /// longer ahead, gone), the Following lead changed, or the Assess persistence ran out.
     pub beliefs_dropped: u32,
     /// Ticks on which a higher-priority lateral owner suppressed the machine.
     pub suppressed_ticks: u32,
-    /// Ticks with a positive gain but a braking point nearer than `L_out + d_setup`.
+    /// Ticks on a straight in Pressure where the remaining straight was shorter than
+    /// `L_out + d_setup`, so the Setup line move was not started.
     pub braking_point_waits: u32,
     /// Engagement offset targets issued (each passed gates G and T).
     pub lateral_requests: u32,
+    /// Held Engagement lines released because the lead's line had left the tolerance
+    /// without a new checked target replacing them.
+    pub lines_released_stale: u32,
+    /// Held Engagement lines released because the held offset failed gate G ahead.
+    pub lines_released_gate_g: u32,
     /// Candidate paths rejected by gate G.
     pub gate_g_blocked: u32,
     /// Candidate paths rejected by gate T.
@@ -209,8 +212,6 @@ pub struct EngagementCounters {
     pub path_busy: u32,
     /// Ticks on which the delayed snapshot was incomplete.
     pub snapshot_incomplete: u32,
-    /// Ticks on which the Setup close-up (Following gap time cap) was requested.
-    pub closeup_ticks: u32,
     /// Ticks on which the opponent was tracked from the delayed snapshot while the driver
     /// was not in Following mode (Amendment 5, items 1 and 3).
     pub tracked_without_following_ticks: u32,
@@ -247,6 +248,11 @@ pub struct EngagementStatus {
     pub requested_offset: Option<f64>,
     /// Counters.
     pub counters: EngagementCounters,
+    /// Fraction of the last 5 s on which the Following law bound (`None` until the window
+    /// holds 5 s of the same lead).
+    pub held_up_fraction: Option<f64>,
+    /// Consecutive ticks on which the fraction was below the exit fraction (Pressure).
+    pub calm_ticks: u64,
 }
 
 // ----------------------------------------------------------------- constants
@@ -255,8 +261,17 @@ pub struct EngagementStatus {
 pub const FOLLOW_MIN_TICKS: u64 = 60;
 /// Minimum Assess dwell before Setup may be entered (0.5 s).
 pub const ASSESS_MIN_DWELL_TICKS: u64 = 30;
-/// Minimum Setup dwell before it may be left on `gain <= 0` (1.0 s).
-pub const SETUP_MIN_DWELL_TICKS: u64 = 60;
+/// Held-up fraction of the last 5 s at or above which Assess enters Pressure (Amendment 6,
+/// item 1).
+pub const PRESSURE_ENTER_FRACTION: f64 = 0.5;
+/// Held-up fraction below which Pressure counts a tick as calm (Amendment 6, item 1).
+pub const PRESSURE_EXIT_FRACTION: f64 = 0.20;
+/// Consecutive calm ticks that end Pressure (10 s at the 60 Hz Driver tick).
+pub const PRESSURE_CALM_TICKS: u64 = 600;
+/// Close-up time gap base [s]: `T_close = 0.20 s + 0.20 s (1 - aggression)` (Amendment 6).
+pub const PRESSURE_GAP_TIME_BASE_S: f64 = 0.20;
+/// Close-up time gap aggression span [s].
+pub const PRESSURE_GAP_TIME_SPAN_S: f64 = 0.20;
 /// Tolerated `|Delta t|` between the ego's and the lead's line [m] (contract D2).
 pub const LINE_TOL_M: f64 = 1.0;
 /// A latched Engagement target is re-issued when the lead's line is more than this
@@ -270,6 +285,9 @@ pub const MARGIN_COMMIT_SPAN_M: f64 = 10.0;
 pub const D_SETUP_BASE_M: f64 = 60.0;
 /// `d_setup` overtaking-skill span [m] (contract D5).
 pub const D_SETUP_SPAN_M: f64 = 30.0;
+/// Transition length of the constant-offset path that gate G checks for a held line [m]
+/// (any positive value: start and target offsets coincide).
+const HELD_LINE_L_TRANS_M: f64 = 1.0;
 /// Scan step of the straight [m] (the Planner's `HORIZON_STEP_M`).
 pub const STRAIGHT_STEP_M: f64 = 5.0;
 /// A drop of the speed profile over one scan step larger than this marks the braking
@@ -427,7 +445,20 @@ pub fn target_straight(track: &Track, profile: &SpeedProfile, s0: f64) -> Option
     })
 }
 
-/// The Setup gap `g_setup = MIN_GAP_M + 0.30 s * v` (centre gap) [m] at the speed `v`.
+/// The Pressure close-up time gap `T_close = 0.20 s + 0.20 s (1 - aggression)` [s]
+/// (Amendment 6, item 2).
+pub fn close_gap_time(aggression: f64) -> f64 {
+    PRESSURE_GAP_TIME_BASE_S + PRESSURE_GAP_TIME_SPAN_S * (1.0 - aggression.clamp(0.0, 1.0))
+}
+
+/// The Pressure close-up gap `g_close = MIN_GAP_M + T_close * v` (centre gap) [m] at the
+/// speed `v` (Amendment 6, item 2).
+pub fn close_gap(v: f64, aggression: f64) -> f64 {
+    MIN_GAP_M + close_gap_time(aggression) * v.max(0.0)
+}
+
+/// The Setup gap `g_setup = MIN_GAP_M + 0.30 s * v` (centre gap) [m] at the speed `v`. Only
+/// the gain telemetry (the slipstream benefit at the Setup gap) still uses it.
 pub fn setup_gap(v: f64) -> f64 {
     MIN_GAP_M + SETUP_GAP_TIME_S * v.max(0.0)
 }
@@ -455,6 +486,8 @@ pub struct HeldUpWindow {
     samples: [f64; CLOSING_WINDOW_TICKS],
     len: usize,
     head: usize,
+    /// Number of held samples with a positive deficit (the Following term bound).
+    bound: usize,
 }
 
 impl HeldUpWindow {
@@ -464,6 +497,7 @@ impl HeldUpWindow {
             samples: [0.0; CLOSING_WINDOW_TICKS],
             len: 0,
             head: 0,
+            bound: 0,
         }
     }
 
@@ -471,6 +505,7 @@ impl HeldUpWindow {
     pub fn clear(&mut self) {
         self.len = 0;
         self.head = 0;
+        self.bound = 0;
     }
 
     /// Number of samples held (at most [`CLOSING_WINDOW_TICKS`]).
@@ -481,9 +516,27 @@ impl HeldUpWindow {
 
     /// Adds the deficit of one tick, dropping the oldest when the window is full.
     pub fn push(&mut self, deficit: f64) {
+        if self.len == CLOSING_WINDOW_TICKS && self.samples[self.head] > 0.0 {
+            self.bound -= 1;
+        }
+        if deficit > 0.0 {
+            self.bound += 1;
+        }
         self.samples[self.head] = deficit;
         self.head = (self.head + 1) % CLOSING_WINDOW_TICKS;
         self.len = (self.len + 1).min(CLOSING_WINDOW_TICKS);
+    }
+
+    /// Number of held samples on which the Following term bound (deficit above zero).
+    pub fn bound_count(&self) -> usize {
+        self.bound
+    }
+
+    /// Fraction of the last [`CLOSING_WINDOW_TICKS`] (5 s) on which the Following term bound
+    /// (`v_target_used < v_target_free`), or `None` until the window holds 5 s of samples
+    /// (Amendment 6, item 1).
+    pub fn bound_fraction(&self) -> Option<f64> {
+        (self.len == CLOSING_WINDOW_TICKS).then(|| self.bound as f64 / CLOSING_WINDOW_TICKS as f64)
     }
 
     /// Mean of the held samples [m/s] (zero when empty). Summed oldest to newest, so the
@@ -603,9 +656,10 @@ pub(crate) struct EngagementInput<'a> {
     pub model: &'a DriverModel,
     pub ego_half_length: f64,
     pub ego_half_width: f64,
-    /// `(v_target_free, v_target_used)` of the ego's latest Planner update [m/s]
-    /// ([`crate::Planner::target_speeds`]).
-    pub target_speeds: (f64, f64),
+    /// `(v_target_free, v_target_following)` of the ego's latest Planner update [m/s]
+    /// ([`crate::Planner::held_up_speeds`]): the target with the ordinary Following law,
+    /// which in Pressure is the counterfactual (Amendment 6, item 1).
+    pub held_up_speeds: (f64, f64),
 }
 
 /// What the Driver applies for this tick.
@@ -613,13 +667,13 @@ pub(crate) struct EngagementInput<'a> {
 pub(crate) struct EngagementOutput {
     /// Target offset for the Planner (owner Engagement) unless a higher owner wins.
     pub target: Option<f64>,
-    /// Setup time gap [s] while in Setup (Amendment 4): switches the Planner's Following
-    /// term to the Setup hold target.
-    pub setup_hold: Option<f64>,
-    /// The latched opponent's centre gap and relative speed while in Setup (Amendment 5,
-    /// item 2): what the Setup longitudinal rule uses when the driver is not in Following
-    /// mode (the Planner then has no Following term of its own).
-    pub setup_lead: Option<PerceivedGap>,
+    /// Close-up time gap `T_close` [s] while in Pressure (Amendment 6, item 2): switches the
+    /// Planner's Following term to the Pressure hold target.
+    pub pressure_hold: Option<f64>,
+    /// The latched opponent's centre gap and relative speed while in Pressure (Amendment 5,
+    /// item 2): what the Pressure longitudinal rule uses when the driver is not in
+    /// Following mode (the Planner then has no Following term of its own).
+    pub pressure_lead: Option<PerceivedGap>,
 }
 
 /// Result of checking a candidate Engagement path.
@@ -632,29 +686,8 @@ enum Gates {
     Incomplete,
 }
 
-/// The target straight latched at Setup entry (Amendment 3, item 2) and the progress along
-/// the track since then. Progress is accumulated from `signed_delta_s` per tick, so lap
-/// wrapping stays with the track.
-#[derive(Clone, Copy, Debug)]
-struct Latch {
-    /// Station of the previous tick [m].
-    s_prev: f64,
-    /// Distance travelled since Setup entry [m].
-    travelled: f64,
-    /// Distance from the entry station to the latched straight's start [m].
-    to_start: f64,
-    /// Distance from the entry station to the end (braking point) of the latched straight
-    /// [m].
-    to_end: f64,
-    /// The latched straight (length and time from its start).
-    straight: Straight,
-    /// The latched straight's start has been reached.
-    arrived: bool,
-    /// The re-evaluation at the start found a positive gain: Setup stays on the straight.
-    decided: bool,
-}
-
-/// The per-driver engagement state machine (attacker Assess and Setup).
+/// The per-driver engagement state machine (attacker Assess, Pressure and its Setup
+/// sub-state).
 pub(crate) struct EngagementMachine {
     /// `(lead id, tick the current Following run with it began)`.
     follow: Option<(u32, u64)>,
@@ -664,13 +697,14 @@ pub(crate) struct EngagementMachine {
     estimate: Option<GainEstimate>,
     counters: EngagementCounters,
     table: Option<KnotTable>,
-    /// Held-up deficits of the current Following run with one lead (Amendment 2).
+    /// Held-up deficits of the current run with one lead (Amendments 2 and 6).
     held_up: HeldUpWindow,
-    /// The latched target straight while in Setup (Amendment 3).
-    latch: Option<Latch>,
     /// Tick of the first tick of the current run without a Following lead (Amendment 5);
     /// Assess drops its belief [`ASSESS_PERSIST_TICKS`] after it.
     lost_since: Option<u64>,
+    /// Consecutive Pressure ticks on which the held-up fraction was below
+    /// [`PRESSURE_EXIT_FRACTION`] (Amendment 6, item 1).
+    calm_ticks: u64,
 }
 
 impl EngagementMachine {
@@ -683,8 +717,8 @@ impl EngagementMachine {
             counters: EngagementCounters::default(),
             table: None,
             held_up: HeldUpWindow::new(),
-            latch: None,
             lost_since: None,
+            calm_ticks: 0,
         }
     }
 
@@ -698,6 +732,8 @@ impl EngagementMachine {
             estimate: self.estimate,
             requested_offset: self.latched,
             counters: self.counters,
+            held_up_fraction: self.held_up.bound_fraction(),
+            calm_ticks: self.calm_ticks,
         }
     }
 
@@ -708,27 +744,29 @@ impl EngagementMachine {
         self.follow = None;
         self.latched = None;
         self.held_up.clear();
-        self.latch = None;
         self.lost_since = None;
+        self.calm_ticks = 0;
     }
 
     /// One machine step. Called once per Driver tick, before `Planner::update`.
     pub(crate) fn step(&mut self, i: &EngagementInput<'_>, planner: &Planner) -> EngagementOutput {
         const NONE: EngagementOutput = EngagementOutput {
             target: None,
-            setup_hold: None,
-            setup_lead: None,
+            pressure_hold: None,
+            pressure_lead: None,
         };
         self.estimate = None;
 
         if i.suppressed {
             self.counters.suppressed_ticks = self.counters.suppressed_ticks.saturating_add(1);
             self.latched = None;
-            self.latch = None;
+            self.calm_ticks = 0;
             if let Some(b) = &mut self.belief {
-                if b.phase == EngagementPhase::Setup {
+                if b.phase.in_pressure() {
                     b.phase = EngagementPhase::Assess;
                     b.phase_entered_at = i.tick;
+                    // Assess starts a fresh persistence window (Amendment 5, item 3).
+                    self.lost_since = None;
                 }
             }
             return NONE;
@@ -760,12 +798,9 @@ impl EngagementMachine {
         let nearest = nearest.copied();
 
         let lead: NeighbourTruth = match self.belief {
-            // An existing belief keeps its opponent: in Setup always (Amendment 5, item 1),
+            // An existing belief keeps its opponent: in Pressure always (Amendment 5, item 1),
             // in Assess unless the Following lead is a different car (the old rule).
-            Some(b)
-                if b.phase == EngagementPhase::Setup
-                    || nearest.is_none_or(|n| n.id == b.opponent) =>
-            {
+            Some(b) if b.phase.in_pressure() || nearest.is_none_or(|n| n.id == b.opponent) => {
                 let tracked = nearest
                     .filter(|n| n.id == b.opponent)
                     .or_else(|| track_opponent(&snapshot, track, s, b.opponent).copied());
@@ -788,7 +823,7 @@ impl EngagementMachine {
                         .tracked_without_following_ticks
                         .saturating_add(1);
                 }
-                self.held_up.push(held_up_deficit(i.target_speeds));
+                self.held_up.push(held_up_deficit(i.held_up_speeds));
                 tracked
             }
             // No belief yet (or Assess with a different Following lead): same-lead
@@ -806,15 +841,15 @@ impl EngagementMachine {
                                 self.counters.beliefs_dropped.saturating_add(1);
                         }
                         self.latched = None;
-                        self.latch = None;
                         self.held_up.clear();
                         self.lost_since = None;
+                        self.calm_ticks = 0;
                         self.follow = Some((lead.id, i.tick));
                         i.tick
                     }
                 };
-                // Held-up window (Amendment 2): one sample per tick of Following this lead.
-                self.held_up.push(held_up_deficit(i.target_speeds));
+                // Held-up window (Amendments 2 and 6): one sample per tick of this lead.
+                self.held_up.push(held_up_deficit(i.held_up_speeds));
                 if self.belief.is_none() {
                     if i.tick.saturating_sub(since) < FOLLOW_MIN_TICKS {
                         return NONE;
@@ -846,28 +881,18 @@ impl EngagementMachine {
         let q_lead = lead.t - i.trajectory.t_at(track.wrap_s(lead.s));
         let q_self = i.perceived.t - i.trajectory.t_at(s);
 
-        // Gain over the target straight (Amendment 3): in Assess the next full straight
-        // after the next braking point, in Setup the one latched at entry. The lateral
-        // separation entering the wake is the one Setup would realise: within the
-        // tolerance the ego does not move, so the present separation; beyond it Setup
-        // moves onto the lead's line (zero).
-        let in_setup_now = self
-            .belief
-            .is_some_and(|b| b.phase == EngagementPhase::Setup)
-            && self.latch.is_some();
-        let target = if in_setup_now {
-            None
-        } else {
-            target_straight(track, i.speed_profile, s)
-        };
-        let straight = match (&self.latch, target) {
-            (Some(l), _) if in_setup_now => l.straight,
-            (_, Some(t)) => t.straight,
-            _ => Straight {
+        // Gain telemetry over the target straight (Amendment 3 definition; since
+        // Amendment 6 it gates nothing). The lateral separation entering the wake is the one
+        // Setup would realise: within the tolerance the ego does not move, so the present
+        // separation; beyond it Setup moves onto the lead's line (zero).
+        let target = target_straight(track, i.speed_profile, s);
+        let straight = target.map_or(
+            Straight {
                 length_m: 0.0,
                 time_s: 0.0,
             },
-        };
+            |t| t.straight,
+        );
         let realised_gap_t = if (q_lead - q_self).abs() > LINE_TOL_M {
             0.0
         } else {
@@ -887,64 +912,62 @@ impl EngagementMachine {
             straight,
         });
         self.estimate = Some(estimate);
-        // The braking point that ends the target straight (the Commit decision point).
-        let corner = if in_setup_now {
-            self.latch
-                .map(|l| track.wrap_s(s + (l.to_end - l.travelled)))
-        } else {
-            target.map(|t| track.wrap_s(t.start_s + t.straight.length_m))
-        };
         let phase = {
             let b = self.belief.as_mut().expect("belief exists here");
-            b.corner = corner;
+            // The braking point that ends the target straight (the Commit decision point).
+            b.corner = target.map(|t| track.wrap_s(t.start_s + t.straight.length_m));
             b.phase
         };
         let entered = self.belief.as_ref().map_or(i.tick, |b| b.phase_entered_at);
         let dwell = i.tick.saturating_sub(entered);
+        let fraction = self.held_up.bound_fraction();
 
         match phase {
             EngagementPhase::Assess => {
                 self.counters.assess_ticks = self.counters.assess_ticks.saturating_add(1);
-                if let Some(target) =
-                    target.filter(|_| dwell >= ASSESS_MIN_DWELL_TICKS && estimate.gain > 0.0)
+                // Held-up evidence alone (Amendment 6, item 1): no gain prediction.
+                if dwell >= ASSESS_MIN_DWELL_TICKS
+                    && fraction.is_some_and(|f| f >= PRESSURE_ENTER_FRACTION)
                 {
-                    let delta_out = i.ego_half_width + lead.half_width + LAT_MARGIN_M;
-                    let l_out =
-                        offset_transition_length(delta_out, v, i.model.reaction_time, i.envelope);
-                    if target.straight.length_m >= l_out + d_setup(i.model.overtaking_skill) {
-                        self.try_enter_setup(i, planner, &snapshot, &lead, q_lead, target);
-                    } else {
-                        self.counters.braking_point_waits =
-                            self.counters.braking_point_waits.saturating_add(1);
-                    }
+                    self.set_phase(EngagementPhase::Pressure, i.tick);
+                    self.calm_ticks = 0;
+                    self.counters.pressure_entries =
+                        self.counters.pressure_entries.saturating_add(1);
                 }
             }
-            EngagementPhase::Setup => {
-                self.counters.setup_ticks = self.counters.setup_ticks.saturating_add(1);
-                if self.advance_latch(s, track, estimate.gain, dwell, i.tick) {
-                    self.maintain_line(i, planner, &snapshot, &lead, q_lead, q_self);
+            EngagementPhase::Pressure | EngagementPhase::Setup => {
+                self.counters.pressure_ticks = self.counters.pressure_ticks.saturating_add(1);
+                if phase == EngagementPhase::Setup {
+                    self.counters.setup_ticks = self.counters.setup_ticks.saturating_add(1);
+                }
+                // The held-up evidence below the exit fraction for the calm time ends Pressure.
+                if fraction.is_some_and(|f| f < PRESSURE_EXIT_FRACTION) {
+                    self.calm_ticks = self.calm_ticks.saturating_add(1);
+                } else {
+                    self.calm_ticks = 0;
+                }
+                if self.calm_ticks >= PRESSURE_CALM_TICKS {
+                    self.leave_pressure(i.tick);
+                    self.counters.pressure_exits_released =
+                        self.counters.pressure_exits_released.saturating_add(1);
+                } else {
+                    self.step_setup(i, planner, &snapshot, &lead, phase, q_lead, q_self);
                 }
             }
-            // Later slices; unreachable in P5-1.
+            // Later slices; unreachable.
             EngagementPhase::Commit
             | EngagementPhase::Alongside
             | EngagementPhase::Resolve
             | EngagementPhase::Aborted => {}
         }
 
-        let in_setup = self
-            .belief
-            .is_some_and(|b| b.phase == EngagementPhase::Setup);
-        // Setup pace (Amendment 4): throughout Setup, in any section; released only when
-        // Setup is left.
-        let closeup = in_setup;
-        if closeup {
-            self.counters.closeup_ticks = self.counters.closeup_ticks.saturating_add(1);
-        }
+        let (in_pressure, in_setup) = self.belief.map_or((false, false), |b| {
+            (b.phase.in_pressure(), b.phase == EngagementPhase::Setup)
+        });
         EngagementOutput {
             target: if in_setup { self.latched } else { None },
-            setup_hold: closeup.then_some(SETUP_GAP_TIME_S),
-            setup_lead: closeup.then_some(gap),
+            pressure_hold: in_pressure.then(|| close_gap_time(i.model.aggression)),
+            pressure_lead: in_pressure.then_some(gap),
         }
     }
 
@@ -955,92 +978,62 @@ impl EngagementMachine {
         }
     }
 
-    /// Leaves Setup for Assess and forgets the latch and the issued target.
-    fn leave_setup(&mut self, tick: u64) {
+    /// Leaves Pressure (and Setup) for Assess and forgets the issued target.
+    fn leave_pressure(&mut self, tick: u64) {
         self.set_phase(EngagementPhase::Assess, tick);
         self.latched = None;
-        self.latch = None;
+        self.calm_ticks = 0;
         // Assess starts a fresh persistence window (Amendment 5, item 3).
         self.lost_since = None;
     }
 
-    /// Setup bookkeeping of one tick (Amendment 3, items 2 and 3): progress along the
-    /// track, the single re-evaluation at the latched straight's start and the exit when
-    /// that straight is left without a Commit. Returns whether the machine stays in Setup.
-    fn advance_latch(&mut self, s: f64, track: &Track, gain: f64, dwell: u64, tick: u64) -> bool {
-        let Some(mut l) = self.latch else {
-            self.leave_setup(tick);
-            return false;
-        };
-        l.travelled += track.signed_delta_s(l.s_prev, s);
-        l.s_prev = s;
-        if !l.arrived && l.travelled >= l.to_start {
-            l.arrived = true;
-        }
-        if l.arrived && !l.decided {
-            if gain > 0.0 {
-                l.decided = true;
-            } else if dwell >= SETUP_MIN_DWELL_TICKS {
-                self.leave_setup(tick);
-                self.counters.setup_exits_gain = self.counters.setup_exits_gain.saturating_add(1);
-                return false;
-            }
-        }
-        if l.arrived && l.travelled >= l.to_end {
-            self.leave_setup(tick);
-            self.counters.setup_exits_straight_end =
-                self.counters.setup_exits_straight_end.saturating_add(1);
-            return false;
-        }
-        self.latch = Some(l);
-        true
-    }
-
-    fn enter_setup(&mut self, tick: u64, s: f64, target: TargetStraight) {
-        self.set_phase(EngagementPhase::Setup, tick);
-        // Latch the target straight by its start station (Amendment 3, item 2).
-        self.latch = Some(Latch {
-            s_prev: s,
-            travelled: 0.0,
-            to_start: target.to_start_m,
-            to_end: target.to_start_m + target.straight.length_m,
-            straight: target.straight,
-            arrived: false,
-            decided: false,
-        });
-        self.counters.setup_entries = self.counters.setup_entries.saturating_add(1);
-    }
-
-    /// Assess to Setup: no path when the lead's line is within the tolerance;
-    /// otherwise the Engagement path must pass gates G and T.
-    fn try_enter_setup(
+    /// The Setup sub-state of Pressure (Amendment 6, item 3): on a straight with room for
+    /// the line move, enter Setup and keep `|Delta t|` to the lead's line within the
+    /// tolerance through gates G and T; leave it at the straight's braking point.
+    #[allow(clippy::too_many_arguments)]
+    fn step_setup(
         &mut self,
         i: &EngagementInput<'_>,
         planner: &Planner,
         snapshot: &TrafficSnapshot,
         lead: &NeighbourTruth,
+        phase: EngagementPhase,
         q_lead: f64,
-        target: TargetStraight,
+        q_self: f64,
     ) {
-        let track_s = i.track.wrap_s(i.perceived.s);
-        let q_self = i.perceived.t - i.trajectory.t_at(track_s);
-        if (q_lead - q_self).abs() <= LINE_TOL_M {
-            self.enter_setup(i.tick, track_s, target);
+        let track = i.track;
+        let s = track.wrap_s(i.perceived.s);
+        let v = i.perceived.speed.max(0.0);
+        // Remaining length of the straight under the ego (zero when the profile is
+        // decreasing right here: the braking zone and the corner).
+        let remaining = next_straight(track, i.speed_profile, s).length_m;
+        if phase == EngagementPhase::Setup {
+            if remaining <= 0.0 {
+                // The braking point (the Commit decision point of P5-2): back to Pressure.
+                self.set_phase(EngagementPhase::Pressure, i.tick);
+                self.latched = None;
+                self.counters.setup_exits_straight_end =
+                    self.counters.setup_exits_straight_end.saturating_add(1);
+            } else {
+                self.maintain_line(i, planner, snapshot, lead, q_lead, q_self, remaining);
+            }
             return;
         }
-        match self.check_request(i, planner, snapshot, lead, q_lead) {
-            Gates::Pass => {
-                self.latched = Some(q_lead);
-                self.counters.lateral_requests = self.counters.lateral_requests.saturating_add(1);
-                self.enter_setup(i.tick, track_s, target);
-            }
-            other => self.count_gate(other),
+        if remaining <= 0.0 {
+            return;
+        }
+        let delta_out = i.ego_half_width + lead.half_width + LAT_MARGIN_M;
+        let l_out = offset_transition_length(delta_out, v, i.model.reaction_time, i.envelope);
+        if remaining >= l_out + d_setup(i.model.overtaking_skill) {
+            self.try_enter_setup(i, planner, snapshot, lead, q_lead, q_self);
+        } else {
+            self.counters.braking_point_waits = self.counters.braking_point_waits.saturating_add(1);
         }
     }
 
-    /// Setup: keep `|Delta t|` to the lead's line within the tolerance by issuing a
-    /// checked target when the line has moved away.
-    fn maintain_line(
+    /// Pressure to Setup: no path when the lead's line is within the tolerance; otherwise
+    /// the Engagement path must pass gates G and T.
+    fn try_enter_setup(
         &mut self,
         i: &EngagementInput<'_>,
         planner: &Planner,
@@ -1049,6 +1042,84 @@ impl EngagementMachine {
         q_lead: f64,
         q_self: f64,
     ) {
+        if (q_lead - q_self).abs() <= LINE_TOL_M {
+            self.set_phase(EngagementPhase::Setup, i.tick);
+            self.counters.setup_entries = self.counters.setup_entries.saturating_add(1);
+            return;
+        }
+        match self.check_request(i, planner, snapshot, lead, q_lead) {
+            Gates::Pass => {
+                self.latched = Some(q_lead);
+                self.counters.lateral_requests = self.counters.lateral_requests.saturating_add(1);
+                self.set_phase(EngagementPhase::Setup, i.tick);
+                self.counters.setup_entries = self.counters.setup_entries.saturating_add(1);
+            }
+            other => self.count_gate(other),
+        }
+    }
+
+    /// Gate G over the held offset `q`: the constant offset from the ego's station over the
+    /// distance a release needs (the transition back to the reference line plus the probe),
+    /// but not beyond the end of the straight (`remaining`). The reference line drifts
+    /// across the track, so an offset that was inside the limits when it was issued can leave
+    /// them later.
+    fn held_line_clear(&mut self, i: &EngagementInput<'_>, q: f64, remaining: f64) -> bool {
+        let track = i.track;
+        let s = track.wrap_s(i.perceived.s);
+        let v = i.perceived.speed.max(0.0);
+        let l_release = offset_transition_length(q, v, i.model.reaction_time, i.envelope);
+        let length = (l_release + PROBE_M).min(remaining.max(0.0));
+        let path = LateralPath::Offset(OffsetPath {
+            start_s: s,
+            start_offset: q,
+            target: q,
+            l_trans: HELD_LINE_L_TRANS_M,
+        });
+        let table = self
+            .table
+            .take()
+            .unwrap_or_else(|| KnotTable::for_corridor(track, i.corridor));
+        let ctx = GeometryCtx::from_table(
+            track,
+            i.corridor,
+            i.trajectory,
+            i.envelope,
+            2.0 * i.ego_half_length,
+            2.0 * i.ego_half_width,
+            &table,
+        );
+        let pass = check_geometry(&ctx, v, &path, s, length).pass;
+        self.table = Some(table);
+        pass
+    }
+
+    /// Setup: keep `|Delta t|` to the lead's line within the tolerance by issuing a
+    /// checked target when the line has moved away. A held line is released (the Planner
+    /// then returns to the reference line, which is inside the corridor) when the lead's
+    /// line has left the tolerance without a new checked target having replaced it, or when
+    /// the held offset would leave the track ahead (gate G).
+    #[allow(clippy::too_many_arguments)]
+    fn maintain_line(
+        &mut self,
+        i: &EngagementInput<'_>,
+        planner: &Planner,
+        snapshot: &TrafficSnapshot,
+        lead: &NeighbourTruth,
+        q_lead: f64,
+        q_self: f64,
+        remaining: f64,
+    ) {
+        if let Some(l) = self.latched {
+            if (q_lead - l).abs() > LINE_TOL_M {
+                self.latched = None;
+                self.counters.lines_released_stale =
+                    self.counters.lines_released_stale.saturating_add(1);
+            } else if !self.held_line_clear(i, l, remaining) {
+                self.latched = None;
+                self.counters.lines_released_gate_g =
+                    self.counters.lines_released_gate_g.saturating_add(1);
+            }
+        }
         let (reference, threshold) = match self.latched {
             Some(l) => (l, REISSUE_M),
             None => (q_self, LINE_TOL_M),

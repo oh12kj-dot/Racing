@@ -285,20 +285,27 @@ pub struct Planner {
     /// BlueFlag absolute speed cap [m/s] (`v_target <= speed_cap`). `None` is no cap
     /// (the default, bitwise unchanged). Only the B2-3 state machine sets it.
     speed_cap: Option<f64>,
-    /// Phase 5 Setup longitudinal target (Amendment 4): the Setup time gap [s] while the
-    /// engagement machine is in Setup, `None` otherwise (the default, bitwise
-    /// unchanged). `Some(c)` replaces the Following term by
-    /// `min(F-1 kinematic cap, v_hold)` with `g_setup = FOLLOW_MIN_GAP_M + c * v`.
-    setup_hold: Option<f64>,
-    /// The Setup opponent's centre gap and relative speed (Amendment 5, item 2), set with
-    /// `setup_hold`. The Setup rule uses it (else the perceived `gap`) in every driver
-    /// mode, and F-1 also caps against it.
-    setup_lead: Option<PerceivedGap>,
+    /// Phase 5 Pressure longitudinal target (Amendment 6, item 2): the close-up time gap
+    /// `T_close` [s] while the engagement machine is in Pressure, `None` otherwise (the
+    /// default, bitwise unchanged). `Some(c)` replaces the Following term by
+    /// `min(F-1 kinematic cap, v_hold)` with `g_close = FOLLOW_MIN_GAP_M + c * v`.
+    pressure_hold: Option<f64>,
+    /// The Pressure opponent's centre gap and relative speed (Amendment 5, item 2), set
+    /// with `pressure_hold`. The Pressure rule uses it (else the perceived `gap`) in every
+    /// driver mode, and F-1 also caps against it.
+    pressure_lead: Option<PerceivedGap>,
     /// `(v_target_free, v_target_used)` of the latest [`Planner::update`] [m/s]
     /// (Phase 5 Amendment 2). `v_target_used` is the returned `Plan::v_target`;
     /// `v_target_free` is the same target without the Following term. Read-only
     /// telemetry: nothing in the Planner reads it.
     last_target_speeds: (f64, f64),
+    /// `(v_target_free, v_target_following)` of the latest update [m/s] (Amendment 6,
+    /// item 1): the target with the ordinary Following law of the perceived (or Pressure)
+    /// opponent in place of the Pressure rule. Outside Pressure it is bitwise
+    /// `last_target_speeds`; in Pressure, where the Following law is replaced, it is what
+    /// the Following law would have given, so "held up" stays measurable. Read-only
+    /// telemetry.
+    last_held_up_speeds: (f64, f64),
 }
 
 /// Corner margin of the driver model (fraction of the profile speed, `cornering_skill`).
@@ -337,18 +344,28 @@ impl Planner {
         self.speed_cap = cap;
     }
 
-    /// Sets the Setup time gap [s] (Amendment 4). `None` (default) leaves Following
-    /// unchanged; `Some(c)` replaces the Following term by the Setup hold target (see
-    /// [`setup_hold_speed`]) with `g_setup = FOLLOW_MIN_GAP_M + c * v`.
-    pub(crate) fn set_setup_hold(&mut self, time_gap: Option<f64>) {
-        self.setup_hold = time_gap;
+    /// Sets the Pressure close-up time gap `T_close` [s] (Amendment 6, item 2). `None`
+    /// (default) leaves Following unchanged; `Some(c)` replaces the Following term by the
+    /// Pressure hold target (see [`pressure_hold_speed`]) with
+    /// `g_close = FOLLOW_MIN_GAP_M + c * v`.
+    pub(crate) fn set_pressure_hold(&mut self, time_gap: Option<f64>) {
+        self.pressure_hold = time_gap;
     }
 
-    /// Sets the Setup opponent's gap (Amendment 5, item 2); only read while the Setup time
-    /// gap is set. While in Setup the hold rule applies in every Decision mode and takes its
-    /// `v_lead` and gap from this value (the perceived `gap` when `None`).
-    pub(crate) fn set_setup_lead(&mut self, lead: Option<PerceivedGap>) {
-        self.setup_lead = lead;
+    /// Sets the Pressure opponent's gap (Amendment 5, item 2); only read while the Pressure
+    /// time gap is set. In Pressure the hold rule applies in every Decision mode and takes
+    /// its `v_lead` and gap from this value (the perceived `gap` when `None`).
+    pub(crate) fn set_pressure_lead(&mut self, lead: Option<PerceivedGap>) {
+        self.pressure_lead = lead;
+    }
+
+    /// `(v_target_free, v_target_following)` of the latest `update` [m/s] (Amendment 6,
+    /// item 1): `v_target_following` is the target the ordinary Following law would give
+    /// (the used target outside Pressure, bitwise; in Pressure the counterfactual with the
+    /// Pressure opponent's gap and the Decision target gap). The Following term "binds"
+    /// when it is below the free target. `(0, 0)` before the first update.
+    pub fn held_up_speeds(&self) -> (f64, f64) {
+        self.last_held_up_speeds
     }
 
     /// `(v_target_free, v_target_used)` of the latest `update` [m/s] (Phase 5 Amendment
@@ -632,26 +649,35 @@ impl Planner {
         // `v_free` mirrors every `v_target` term except this Following one (Phase 5
         // Amendment 2: read-only, never feeds back into `v_target`).
         let mut v_free = v_target;
-        // Setup (Amendment 4, 5): in every mode the Following term is replaced by the hold
-        // target of the latched opponent; the F-1 kinematic cap below keeps the stopping
-        // guarantee.
-        let setup_lead = self.setup_hold.and(self.setup_lead.or(gap));
-        if let (Some(c), Some(g)) = (self.setup_hold, setup_lead) {
+        // `v_cf`: the same target with the ordinary Following law (Amendment 6, item 1).
+        // Outside Pressure it is `v_target` itself (every later `min` is applied to both).
+        let mut v_cf = v_target;
+        // Pressure (Amendment 6, item 2; Amendment 5): in every mode the Following term is
+        // replaced by the hold target of the latched opponent; the F-1 kinematic cap below
+        // keeps the stopping guarantee.
+        let pressure_lead = self.pressure_hold.and(self.pressure_lead.or(gap));
+        let following_law = |g: PerceivedGap| {
+            let desired_gap_m = FOLLOW_MIN_GAP_M + intent.target_gap * v;
+            let gap_error = g.gap_s - desired_gap_m;
             let v_lead = (v + g.relative_speed).max(0.0);
-            v_target = v_target.min(setup_hold_speed(v_lead, g.gap_s, c, v));
-        } else if matches!(intent.mode, DriverMode::Following | DriverMode::Avoiding) {
-            if let Some(g) = gap {
-                let desired_gap_m = FOLLOW_MIN_GAP_M + intent.target_gap * v;
-                let gap_error = g.gap_s - desired_gap_m;
-                let v_lead = (v + g.relative_speed).max(0.0);
-                let v_follow_raw = (v_lead + FOLLOW_GAP_GAIN * gap_error).max(0.0);
-                let v_follow = if g.gap_s > FOLLOW_MIN_GAP_M {
-                    v_follow_raw.max(v_lead)
-                } else {
-                    v_follow_raw
-                };
-                v_target = v_target.min(v_follow);
+            let v_follow_raw = (v_lead + FOLLOW_GAP_GAIN * gap_error).max(0.0);
+            if g.gap_s > FOLLOW_MIN_GAP_M {
+                v_follow_raw.max(v_lead)
+            } else {
+                v_follow_raw
             }
+        };
+        if let (Some(c), Some(g)) = (self.pressure_hold, pressure_lead) {
+            let v_lead = (v + g.relative_speed).max(0.0);
+            v_target = v_target.min(pressure_hold_speed(v_lead, g.gap_s, c, v));
+            v_cf = v_cf.min(following_law(g));
+        } else {
+            if matches!(intent.mode, DriverMode::Following | DriverMode::Avoiding) {
+                if let Some(g) = gap {
+                    v_target = v_target.min(following_law(g));
+                }
+            }
+            v_cf = v_target;
         }
 
         // --- F-1: 運動学的安全速度上限（TASK-4-7c Architect 裁定・Step 1‴）---
@@ -666,8 +692,8 @@ impl Planner {
         // 前走車の速度 `v_lead` を下回る前に間合いを使い切らないか」を運動学的に検算し、
         // 満たせない場合だけ `v_target` を上から絞る。decision.rs の mode 遷移・
         // `MIN_DWELL_TICKS`・`engagement` は変えない（Decision 側の判断はそのまま）。
-        // Setup では Setup の相手（`setup_lead`）に対しても検算する（Amendment 5）。
-        if gap.is_some() || setup_lead.is_some() {
+        // Pressure では Pressure の相手（`pressure_lead`）に対しても検算する（Amendment 5, 6）。
+        if gap.is_some() || pressure_lead.is_some() {
             let preview_delay_s = (model.reaction_time / SIM_DT).ceil() * SIM_DT;
             let a_f = crate::decision::plan_brake_accel_with_wake(
                 envelope,
@@ -678,9 +704,10 @@ impl Planner {
             )
             .max(A_BRAKE_FLOOR);
             let tau_f = preview_delay_s + 0.5 / crate::decision::PEDAL_RATE_MIN_PER_S;
-            for g in [gap, setup_lead].into_iter().flatten() {
+            for g in [gap, pressure_lead].into_iter().flatten() {
                 let v_f1 = f1_kinematic_v_cap(v, g.gap_s, g.relative_speed, tau_f, a_f);
                 v_target = v_target.min(v_f1);
+                v_cf = v_cf.min(v_f1);
                 v_free = v_free.min(v_f1);
             }
         }
@@ -688,6 +715,7 @@ impl Planner {
         if let Some(req) = intent.avoidance {
             if let Some(vc) = req.v_cap {
                 v_target = v_target.min(vc);
+                v_cf = v_cf.min(vc);
                 v_free = v_free.min(vc);
             }
         }
@@ -696,12 +724,15 @@ impl Planner {
         // (no-signal stays bitwise).
         if let Some(cap) = self.speed_cap {
             v_target = v_target.min(cap);
+            v_cf = v_cf.min(cap);
             v_free = v_free.min(cap);
         }
 
         v_target = clamp(v_target, 0.0, v_cap); // ★構造的保証・省略禁止（T-AI-04）。
+        v_cf = clamp(v_cf, 0.0, v_cap);
         v_free = clamp(v_free, 0.0, v_cap);
         self.last_target_speeds = (v_free, v_target);
+        self.last_held_up_speeds = (v_free, v_cf);
 
         // --- 3. 先読み距離 ---
         // TASK-2-5 Round 2（Architect 裁定 2026-09-11）: Pure Pursuit 弦カット
@@ -756,17 +787,17 @@ impl Planner {
     }
 }
 
-/// Setup hold half-width above `g_setup` [m] (Amendment 4): the hold acts only when the
-/// centre gap is at most `g_setup + SETUP_HOLD_BAND_M`.
-const SETUP_HOLD_BAND_M: f64 = 5.0;
+/// Pressure hold half-width above `g_close` [m] (Amendment 6): the hold acts only when
+/// the centre gap is at most `g_close + PRESSURE_HOLD_BAND_M`.
+const PRESSURE_HOLD_BAND_M: f64 = 5.0;
 
-/// Setup longitudinal hold target (Amendment 4): `v_lead + FOLLOW_GAP_GAIN *
-/// (gap - g_setup)` when `gap <= g_setup + SETUP_HOLD_BAND_M` (inclusive), `+inf`
-/// otherwise, with `g_setup = FOLLOW_MIN_GAP_M + time_gap * v`.
-fn setup_hold_speed(v_lead: f64, gap_s: f64, time_gap: f64, v: f64) -> f64 {
-    let g_setup = FOLLOW_MIN_GAP_M + time_gap * v.max(0.0);
-    if gap_s <= g_setup + SETUP_HOLD_BAND_M {
-        v_lead + FOLLOW_GAP_GAIN * (gap_s - g_setup)
+/// Pressure longitudinal hold target (Amendment 6, item 2): `v_lead + FOLLOW_GAP_GAIN *
+/// (gap - g_close)` when `gap <= g_close + PRESSURE_HOLD_BAND_M` (inclusive), `+inf`
+/// otherwise, with `g_close = FOLLOW_MIN_GAP_M + time_gap * v`.
+fn pressure_hold_speed(v_lead: f64, gap_s: f64, time_gap: f64, v: f64) -> f64 {
+    let g_close = FOLLOW_MIN_GAP_M + time_gap * v.max(0.0);
+    if gap_s <= g_close + PRESSURE_HOLD_BAND_M {
+        v_lead + FOLLOW_GAP_GAIN * (gap_s - g_close)
     } else {
         f64::INFINITY
     }

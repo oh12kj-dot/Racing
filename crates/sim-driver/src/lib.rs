@@ -50,15 +50,16 @@ pub use controller::Controller;
 pub use decision::{AvoidanceRequest, Decision, DriverIntent, DriverMode, HazardContext};
 pub use driver::{Driver, DriverObservation};
 pub use engagement::{
-    d_setup, estimate_gain, find_lead, held_up_deficit, margin_commit, next_straight,
-    slipstream_cd_mult, slipstream_speed_benefit, slipstream_wake_factor, target_straight,
-    EngagementBelief, EngagementCounters, EngagementPhase, EngagementRole, EngagementSide,
-    EngagementStatus, GainEstimate, GainInputs, HeldUpWindow, Straight, TargetStraight,
-    ASSESS_MIN_DWELL_TICKS, BRAKE_DROP_EPS_MPS, CLOSING_WINDOW_TICKS, D_SETUP_BASE_M,
-    D_SETUP_SPAN_M, FOLLOW_MIN_TICKS, LINE_TOL_M, MARGIN_COMMIT_BASE_M, MARGIN_COMMIT_SPAN_M,
-    REISSUE_M, SETUP_MIN_DWELL_TICKS, SLIPSTREAM_DRAG_REDUCTION_MAX, SLIPSTREAM_FAR_M,
-    SLIPSTREAM_HALF_WIDTH_M0, SLIPSTREAM_MULT_MAX, SLIPSTREAM_MULT_MIN, SLIPSTREAM_NEAR_M,
-    SLIPSTREAM_SPREAD_RATE, SLIPSTREAM_V_MIN_MPS, STRAIGHT_STEP_M,
+    close_gap, close_gap_time, d_setup, estimate_gain, find_lead, held_up_deficit, margin_commit,
+    next_straight, slipstream_cd_mult, slipstream_speed_benefit, slipstream_wake_factor,
+    target_straight, EngagementBelief, EngagementCounters, EngagementPhase, EngagementRole,
+    EngagementSide, EngagementStatus, GainEstimate, GainInputs, HeldUpWindow, Straight,
+    TargetStraight, ASSESS_MIN_DWELL_TICKS, BRAKE_DROP_EPS_MPS, CLOSING_WINDOW_TICKS,
+    D_SETUP_BASE_M, D_SETUP_SPAN_M, FOLLOW_MIN_TICKS, LINE_TOL_M, MARGIN_COMMIT_BASE_M,
+    MARGIN_COMMIT_SPAN_M, PRESSURE_CALM_TICKS, PRESSURE_ENTER_FRACTION, PRESSURE_EXIT_FRACTION,
+    PRESSURE_GAP_TIME_BASE_S, PRESSURE_GAP_TIME_SPAN_S, REISSUE_M, SLIPSTREAM_DRAG_REDUCTION_MAX,
+    SLIPSTREAM_FAR_M, SLIPSTREAM_HALF_WIDTH_M0, SLIPSTREAM_MULT_MAX, SLIPSTREAM_MULT_MIN,
+    SLIPSTREAM_NEAR_M, SLIPSTREAM_SPREAD_RATE, SLIPSTREAM_V_MIN_MPS, STRAIGHT_STEP_M,
 };
 pub use lateral::{LateralPath, PathOwner, SettlingPath};
 pub use model::{DriverModel, DriverModelError, DriverState};

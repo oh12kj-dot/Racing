@@ -94,7 +94,7 @@ pub struct Driver {
     snapshots: SnapshotBuffer,
     /// Blue-flag yielding state machine (B2-3). Idle and inert without a signal.
     yielding: YieldMachine,
-    /// Phase 5 engagement belief (attacker Assess/Setup, P5-1). Inert (no output, no
+    /// Phase 5 engagement belief (attacker Assess/Pressure/Setup). Inert (no output, no
     /// state touched) unless the driver is Following a lead.
     engagement: EngagementMachine,
     last_sim_tick: u64,
@@ -254,7 +254,7 @@ impl Driver {
             },
             &mut self.planner,
         );
-        // Phase 5 engagement (P5-1): attacker Assess/Setup. Suppressed whenever a
+        // Phase 5 engagement (P5-1g): attacker Assess/Pressure/Setup. Suppressed whenever a
         // higher-priority lateral owner is active or could become so (Avoidance, any
         // non-Idle blue-flag state).
         let engagement_out = self.engagement.step(
@@ -273,7 +273,7 @@ impl Driver {
                 model: &self.model,
                 ego_half_length: obs.ego_half_length,
                 ego_half_width: obs.ego_half_width,
-                target_speeds: self.planner.target_speeds(),
+                held_up_speeds: self.planner.held_up_speeds(),
             },
             &self.planner,
         );
@@ -288,9 +288,9 @@ impl Driver {
         // 新規開始する横経路の所有者タグ（値・分岐には影響しない。TASK-4-8 B2-1）。
         self.planner.set_target_owner(target_owner);
         self.planner.set_speed_cap(yield_out.cap);
-        // Setup close-up (Phase 5 Amendment 2): a cap of the Following target gap time.
-        self.planner.set_setup_hold(engagement_out.setup_hold);
-        self.planner.set_setup_lead(engagement_out.setup_lead);
+        // Pressure close-up (Phase 5 Amendment 6): the Pressure longitudinal rule replaces Following.
+        self.planner.set_pressure_hold(engagement_out.pressure_hold);
+        self.planner.set_pressure_lead(engagement_out.pressure_lead);
         let plan = self.planner.update(
             &intent,
             &perceived,
