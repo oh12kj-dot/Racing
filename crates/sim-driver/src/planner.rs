@@ -285,11 +285,11 @@ pub struct Planner {
     /// BlueFlag absolute speed cap [m/s] (`v_target <= speed_cap`). `None` is no cap
     /// (the default, bitwise unchanged). Only the B2-3 state machine sets it.
     speed_cap: Option<f64>,
-    /// Phase 5 Setup close-up (Amendment 1): an upper bound of the Following time gap
-    /// [s] (`target gap time <= cap`). `None` is no cap (the default, bitwise unchanged).
-    /// Only the engagement machine sets it, and only the target gap of the existing
-    /// Following controller changes.
-    follow_gap_time_cap: Option<f64>,
+    /// Phase 5 Setup longitudinal target (Amendment 4): the Setup time gap [s] while the
+    /// engagement machine is in Setup, `None` otherwise (the default, bitwise
+    /// unchanged). `Some(c)` replaces the Following term by
+    /// `min(F-1 kinematic cap, v_hold)` with `g_setup = FOLLOW_MIN_GAP_M + c * v`.
+    setup_hold: Option<f64>,
     /// `(v_target_free, v_target_used)` of the latest [`Planner::update`] [m/s]
     /// (Phase 5 Amendment 2). `v_target_used` is the returned `Plan::v_target`;
     /// `v_target_free` is the same target without the Following term. Read-only
@@ -333,11 +333,11 @@ impl Planner {
         self.speed_cap = cap;
     }
 
-    /// Sets the Setup close-up cap of the Following time gap [s] (Amendment 1). `None`
-    /// (default) is no cap; `Some(c)` makes the Following target gap time
-    /// `min(intent.target_gap, c)`. The Following controller itself is unchanged.
-    pub(crate) fn set_follow_gap_time_cap(&mut self, cap: Option<f64>) {
-        self.follow_gap_time_cap = cap;
+    /// Sets the Setup time gap [s] (Amendment 4). `None` (default) leaves Following
+    /// unchanged; `Some(c)` replaces the Following term by the Setup hold target (see
+    /// [`setup_hold_speed`]) with `g_setup = FOLLOW_MIN_GAP_M + c * v`.
+    pub(crate) fn set_setup_hold(&mut self, time_gap: Option<f64>) {
+        self.setup_hold = time_gap;
     }
 
     /// `(v_target_free, v_target_used)` of the latest `update` [m/s] (Phase 5 Amendment
@@ -623,20 +623,23 @@ impl Planner {
         let mut v_free = v_target;
         if matches!(intent.mode, DriverMode::Following | DriverMode::Avoiding) {
             if let Some(g) = gap {
-                let target_gap_time = match self.follow_gap_time_cap {
-                    Some(cap) => intent.target_gap.min(cap),
-                    None => intent.target_gap,
-                };
-                let desired_gap_m = FOLLOW_MIN_GAP_M + target_gap_time * v;
-                let gap_error = g.gap_s - desired_gap_m;
-                let v_lead = (v + g.relative_speed).max(0.0);
-                let v_follow_raw = (v_lead + FOLLOW_GAP_GAIN * gap_error).max(0.0);
-                let v_follow = if g.gap_s > FOLLOW_MIN_GAP_M {
-                    v_follow_raw.max(v_lead)
+                if let Some(c) = self.setup_hold {
+                    // Setup (Amendment 4): the Following term is replaced by the hold
+                    // target; the F-1 kinematic cap below keeps the stopping guarantee.
+                    let v_lead = (v + g.relative_speed).max(0.0);
+                    v_target = v_target.min(setup_hold_speed(v_lead, g.gap_s, c, v));
                 } else {
-                    v_follow_raw
-                };
-                v_target = v_target.min(v_follow);
+                    let desired_gap_m = FOLLOW_MIN_GAP_M + intent.target_gap * v;
+                    let gap_error = g.gap_s - desired_gap_m;
+                    let v_lead = (v + g.relative_speed).max(0.0);
+                    let v_follow_raw = (v_lead + FOLLOW_GAP_GAIN * gap_error).max(0.0);
+                    let v_follow = if g.gap_s > FOLLOW_MIN_GAP_M {
+                        v_follow_raw.max(v_lead)
+                    } else {
+                        v_follow_raw
+                    };
+                    v_target = v_target.min(v_follow);
+                }
             }
         }
 
@@ -736,6 +739,22 @@ impl Planner {
             aim_s,
             offset,
         }
+    }
+}
+
+/// Setup hold half-width above `g_setup` [m] (Amendment 4): the hold acts only when the
+/// centre gap is at most `g_setup + SETUP_HOLD_BAND_M`.
+const SETUP_HOLD_BAND_M: f64 = 5.0;
+
+/// Setup longitudinal hold target (Amendment 4): `v_lead + FOLLOW_GAP_GAIN *
+/// (gap - g_setup)` when `gap <= g_setup + SETUP_HOLD_BAND_M` (inclusive), `+inf`
+/// otherwise, with `g_setup = FOLLOW_MIN_GAP_M + time_gap * v`.
+fn setup_hold_speed(v_lead: f64, gap_s: f64, time_gap: f64, v: f64) -> f64 {
+    let g_setup = FOLLOW_MIN_GAP_M + time_gap * v.max(0.0);
+    if gap_s <= g_setup + SETUP_HOLD_BAND_M {
+        v_lead + FOLLOW_GAP_GAIN * (gap_s - g_setup)
+    } else {
+        f64::INFINITY
     }
 }
 

@@ -289,8 +289,7 @@ impl Driver {
         self.planner.set_target_owner(target_owner);
         self.planner.set_speed_cap(yield_out.cap);
         // Setup close-up (Phase 5 Amendment 2): a cap of the Following target gap time.
-        self.planner
-            .set_follow_gap_time_cap(engagement_out.follow_gap_time_cap);
+        self.planner.set_setup_hold(engagement_out.setup_hold);
         let plan = self.planner.update(
             &intent,
             &perceived,

@@ -209,7 +209,7 @@ impl<'a> Rig<'a> {
     fn run(&mut self, k: &Tk, ticks: u64) -> EngagementOutput {
         let mut out = EngagementOutput {
             target: None,
-            follow_gap_time_cap: None,
+            setup_hold: None,
         };
         for _ in 0..ticks {
             out = self.step(k);
@@ -550,7 +550,7 @@ fn setup_persists_through_the_braking_zone_and_the_corner_with_the_closeup() {
     // The lead keeps the gain positive (held up by 6 m/s): up to the latched start.
     rig.drive(STRAIGHT_S, start - 1.0, 6.0, None, fx.slow, |r, s, out| {
         assert_eq!(r.phase(), Some(EngagementPhase::Setup), "s={s}");
-        assert_eq!(out.follow_gap_time_cap, Some(SETUP_GAP_TIME_S), "s={s}");
+        assert_eq!(out.setup_hold, Some(SETUP_GAP_TIME_S), "s={s}");
         let v = |x: f64| fx.speed_profile.v_at(fx.track.wrap_s(x));
         if v(s + STRAIGHT_STEP_M) < v(s) - BRAKE_DROP_EPS_MPS {
             corner_ticks += 1;
@@ -581,7 +581,7 @@ fn setup_is_re_evaluated_only_at_the_latched_straight_start() {
         |r, s, out| {
             if r.phase() == Some(EngagementPhase::Setup) {
                 assert!(r.machine.status().estimate.unwrap().gain <= 0.0, "s={s}");
-                assert_eq!(out.follow_gap_time_cap, Some(SETUP_GAP_TIME_S));
+                assert_eq!(out.setup_hold, Some(SETUP_GAP_TIME_S));
                 true
             } else {
                 exit_at = Some(s);
@@ -611,12 +611,12 @@ fn setup_stays_at_the_latched_start_with_a_positive_gain_and_ends_with_the_strai
     let mut left_at = None;
     rig.drive(STRAIGHT_S, end + 40.0, 6.0, None, fx.slow, |r, s, out| {
         if r.phase() == Some(EngagementPhase::Setup) {
-            assert_eq!(out.follow_gap_time_cap, Some(SETUP_GAP_TIME_S));
+            assert_eq!(out.setup_hold, Some(SETUP_GAP_TIME_S));
             assert!(s < end + 2.0, "still in Setup beyond the straight at {s}");
             true
         } else {
             left_at = Some(s);
-            assert_eq!(out.follow_gap_time_cap, None);
+            assert_eq!(out.setup_hold, None);
             false
         }
     });
@@ -694,7 +694,7 @@ fn suppression_and_lost_following_end_a_latched_setup_in_the_corner() {
             end = end.with_lead_q(3.0);
         }
         let out = rig.step(&end);
-        assert_eq!(out.follow_gap_time_cap, None, "case {case}");
+        assert_eq!(out.setup_hold, None, "case {case}");
         assert_eq!(out.target, None);
         assert!(rig.machine.latch.is_none(), "case {case}");
         assert_ne!(rig.phase(), Some(EngagementPhase::Setup), "case {case}");
@@ -1125,14 +1125,14 @@ fn setup_requests_the_closeup_gap_cap_in_every_section_until_it_is_left() {
     // Assess: no cap.
     let out = rig.run(&k, FOLLOW_MIN_TICKS + 2);
     assert_eq!(rig.phase(), Some(EngagementPhase::Assess));
-    assert_eq!(out.follow_gap_time_cap, None);
+    assert_eq!(out.setup_hold, None);
     // Setup on the straight: the cap is the Setup gap time, every tick.
     let out = rig.run(&k, ASSESS_MIN_DWELL_TICKS + 1);
     assert_eq!(rig.phase(), Some(EngagementPhase::Setup));
-    assert_eq!(out.follow_gap_time_cap, Some(SETUP_GAP_TIME_S));
+    assert_eq!(out.setup_hold, Some(SETUP_GAP_TIME_S));
     assert_eq!(SETUP_GAP_TIME_S, 0.30);
     for _ in 0..10 {
-        assert_eq!(rig.step(&k).follow_gap_time_cap, Some(SETUP_GAP_TIME_S));
+        assert_eq!(rig.step(&k).setup_hold, Some(SETUP_GAP_TIME_S));
     }
     let closeup = rig.machine.status().counters.closeup_ticks;
     assert!(closeup >= 11, "{closeup}");
@@ -1143,7 +1143,7 @@ fn setup_requests_the_closeup_gap_cap_in_every_section_until_it_is_left() {
     let mut zone_ticks = 0;
     rig.drive(STRAIGHT_S, start - 1.0, 6.0, None, fx.slow, |r, _, out| {
         assert_eq!(r.phase(), Some(EngagementPhase::Setup));
-        assert_eq!(out.follow_gap_time_cap, Some(SETUP_GAP_TIME_S));
+        assert_eq!(out.setup_hold, Some(SETUP_GAP_TIME_S));
         zone_ticks += 1;
         true
     });
@@ -1160,10 +1160,10 @@ fn setup_requests_the_closeup_gap_cap_in_every_section_until_it_is_left() {
         fx.slow,
         |r, _, out| {
             if r.phase() == Some(EngagementPhase::Setup) {
-                assert_eq!(out.follow_gap_time_cap, Some(SETUP_GAP_TIME_S));
+                assert_eq!(out.setup_hold, Some(SETUP_GAP_TIME_S));
                 true
             } else {
-                assert_eq!(out.follow_gap_time_cap, None);
+                assert_eq!(out.setup_hold, None);
                 released = true;
                 false
             }
@@ -1180,19 +1180,19 @@ fn the_closeup_cap_is_never_requested_outside_setup() {
     let mut rig = Rig::new(&fx);
     let fast = Tk::following(20.0, 0.0, fx.fast);
     for _ in 0..300 {
-        assert_eq!(rig.step(&fast).follow_gap_time_cap, None);
+        assert_eq!(rig.step(&fast).setup_hold, None);
     }
     assert_eq!(rig.machine.status().counters.closeup_ticks, 0);
     // Setup, then suppressed by a higher-priority owner: the cap is released at once.
     let mut rig = Rig::new(&fx);
     let slow = Tk::following(20.0, 0.0, fx.slow);
     let out = rig.run(&slow, FOLLOW_MIN_TICKS + ASSESS_MIN_DWELL_TICKS + 2);
-    assert_eq!(out.follow_gap_time_cap, Some(SETUP_GAP_TIME_S));
+    assert_eq!(out.setup_hold, Some(SETUP_GAP_TIME_S));
     let supp = Tk {
         suppressed: true,
         ..Tk::following(20.0, 0.0, fx.slow)
     };
-    assert_eq!(rig.step(&supp).follow_gap_time_cap, None);
+    assert_eq!(rig.step(&supp).setup_hold, None);
     // Losing Following drops the belief and the cap.
     let mut rig = Rig::new(&fx);
     rig.run(&slow, FOLLOW_MIN_TICKS + ASSESS_MIN_DWELL_TICKS + 2);
@@ -1200,36 +1200,30 @@ fn the_closeup_cap_is_never_requested_outside_setup() {
         mode: DriverMode::FreeAir,
         ..Tk::following(20.0, 0.0, fx.slow)
     };
-    assert_eq!(rig.step(&free).follow_gap_time_cap, None);
+    assert_eq!(rig.step(&free).setup_hold, None);
     // Losing the lead (it leaves the lane) drops the cap too.
     let mut rig = Rig::new(&fx);
     rig.run(&slow, FOLLOW_MIN_TICKS + ASSESS_MIN_DWELL_TICKS + 2);
     let gone = Tk::following(20.0, 3.0, fx.slow);
-    assert_eq!(rig.step(&gone).follow_gap_time_cap, None);
+    assert_eq!(rig.step(&gone).setup_hold, None);
 }
 
-/// The Planner's Following target gap under the cap: a car whose gap is below its normal
-/// target but above the Setup gap holds the lead's speed without the cap and closes up
-/// (a higher target speed) with it. Only the target gap changes.
-#[test]
-fn the_planner_follows_at_min_of_the_normal_and_the_setup_gap() {
-    let fx = Fx::new();
-    let v = 40.0;
-    // Normal target gap time 0.6 s (desired 30 m); Setup 0.30 s (desired 18 m); the gap
-    // is 24 m, between the two. The lead has the ego's speed.
-    let target = |cap: Option<f64>, time_gap: f64| -> f64 {
-        let mut planner = Planner::new();
-        planner.set_follow_gap_time_cap(cap);
-        let perceived = PerceivedSelf {
-            s: STRAIGHT_S,
-            t: fx.trajectory.t_at(STRAIGHT_S),
-            speed: v,
-            ..PerceivedSelf::zeroed()
-        };
-        let plan = planner.update(
+/// One `Planner::update` of the fixture straight at ego speed 40 m/s, a normal Following
+/// target gap time of 0.6 s, a perceived lead gap `gap_m` and relative speed `rel`.
+fn planner_target(fx: &Fx, setup: Option<f64>, mode: DriverMode, gap_m: f64, rel: f64) -> f64 {
+    let mut planner = Planner::new();
+    planner.set_setup_hold(setup);
+    let perceived = PerceivedSelf {
+        s: STRAIGHT_S,
+        t: fx.trajectory.t_at(STRAIGHT_S),
+        speed: 40.0,
+        ..PerceivedSelf::zeroed()
+    };
+    planner
+        .update(
             &crate::decision::DriverIntent {
-                mode: DriverMode::Following,
-                target_gap: time_gap,
+                mode,
+                target_gap: 0.6,
                 engagement: 1.0,
                 risk_budget: 0.5,
                 w_reference: 1.0,
@@ -1246,28 +1240,109 @@ fn the_planner_follows_at_min_of_the_normal_and_the_setup_gap() {
             &fx.model,
             CONFIDENCE,
             Some(PerceivedGap {
-                gap_s: 24.0,
-                relative_speed: 0.0,
+                gap_s: gap_m,
+                relative_speed: rel,
             }),
             0.0,
             sim_vehicle::AeroWake::NEUTRAL,
-        );
-        plan.v_target
-    };
-    let normal = target(None, 0.6);
-    let capped = target(Some(SETUP_GAP_TIME_S), 0.6);
-    // Without the cap the gap is inside the normal target: hold the lead's speed.
+        )
+        .v_target
+}
+
+/// Amendment 4 composition in Setup: `v_target = min(v_free, F-1, v_hold)`. A FreeAir
+/// update of the same state carries every term except the Following one (F-1 applies in
+/// any mode), so the Setup target is exactly `min(that, v_hold)`.
+#[test]
+fn the_setup_target_is_the_min_of_free_f1_and_hold() {
+    let fx = Fx::new();
+    let v = 40.0;
+    let g_setup = MIN_GAP_M + SETUP_GAP_TIME_S * v; // 18 m
+    let setup = Some(SETUP_GAP_TIME_S);
+    // Hold binds: inside the band, lead at the ego's speed.
+    for (gap, rel) in [(g_setup + 2.0, 0.0), (g_setup - 3.0, 0.0), (g_setup, 0.0)] {
+        let base = planner_target(&fx, setup, DriverMode::FreeAir, gap, rel);
+        let hold = (v + rel) + 0.6 * (gap - g_setup);
+        let used = planner_target(&fx, setup, DriverMode::Following, gap, rel);
+        assert!(hold < base, "hold must bind: {hold} vs {base}");
+        assert_eq!(used.to_bits(), hold.to_bits(), "gap {gap} rel {rel}");
+    }
+    // Far from g_setup the hold is inactive: the attacker drives at its own pace, which
+    // is higher than the normal Following target (gap 24 m inside the 30 m target).
+    let own = planner_target(&fx, setup, DriverMode::Following, 24.0 + 1.0e-9, 0.0);
+    let base = planner_target(&fx, setup, DriverMode::FreeAir, 24.0 + 1.0e-9, 0.0);
+    assert_eq!(own.to_bits(), base.to_bits());
+    let normal = planner_target(&fx, None, DriverMode::Following, 24.0, 0.0);
     assert!((normal - v).abs() < 1e-9, "{normal}");
-    // With it the gap is outside the Setup target: a higher target speed (closing up).
-    assert!(capped > normal + 1.0, "{capped} vs {normal}");
-    // The cap only lowers the time gap: a cap above the normal target changes nothing,
-    // bitwise, and neither does a cap equal to it.
-    assert_eq!(target(Some(1.0), 0.6).to_bits(), normal.to_bits());
-    assert_eq!(target(Some(0.6), 0.6).to_bits(), normal.to_bits());
-    assert_eq!(
-        target(Some(SETUP_GAP_TIME_S), 0.2).to_bits(),
-        target(None, 0.2).to_bits()
-    );
+    assert!(own > normal + 1.0, "{own} vs {normal}");
+}
+
+/// The hold activates at `gap <= g_setup + 5 m` (inclusive) and not beyond it.
+#[test]
+fn the_setup_hold_activation_boundary_is_inclusive() {
+    let fx = Fx::new();
+    let v = 40.0;
+    let edge = MIN_GAP_M + SETUP_GAP_TIME_S * v + 5.0; // 23 m
+    let setup = Some(SETUP_GAP_TIME_S);
+    let at = planner_target(&fx, setup, DriverMode::Following, edge, 0.0);
+    assert_eq!(at.to_bits(), (v + 0.6 * 5.0_f64).to_bits(), "{at}");
+    let just_over = edge + 1.0e-9;
+    let over = planner_target(&fx, setup, DriverMode::Following, just_over, 0.0);
+    let base = planner_target(&fx, setup, DriverMode::FreeAir, just_over, 0.0);
+    assert_eq!(over.to_bits(), base.to_bits());
+    assert!(over > at + 0.5, "{over} vs {at}");
+}
+
+/// The F-1 kinematic cap still binds in Setup: a fast closing on a slow lead, with the
+/// gap beyond `g_setup` (so `v_hold` would allow more than the lead's speed).
+#[test]
+fn the_f1_cap_binds_in_setup() {
+    let fx = Fx::new();
+    let setup = Some(SETUP_GAP_TIME_S);
+    // Ego 40 m/s, lead 5 m/s, gap 22 m (g_setup 18 m): hold = 5 + 0.6 * 4 = 7.4 m/s.
+    let (gap, rel) = (22.0, -35.0);
+    let hold = 5.0 + 0.6 * (gap - 18.0);
+    let f1_only = planner_target(&fx, setup, DriverMode::FreeAir, gap, rel);
+    let used = planner_target(&fx, setup, DriverMode::Following, gap, rel);
+    assert!(f1_only < 40.0, "F-1 must cap this closing: {f1_only}");
+    assert_eq!(used.to_bits(), f1_only.min(hold).to_bits());
+    // A closing case where F-1 is strictly below the hold target.
+    let (gap, rel) = (20.0, -40.0);
+    let hold = 0.6 * (gap - 18.0);
+    let f1_only = planner_target(&fx, setup, DriverMode::FreeAir, gap, rel);
+    let used = planner_target(&fx, setup, DriverMode::Following, gap, rel);
+    assert!(f1_only < hold, "F-1 {f1_only} must bind below hold {hold}");
+    assert_eq!(used.to_bits(), f1_only.to_bits());
+}
+
+/// Outside Setup (`None`) Following is bitwise the normal law, whatever the time-gap
+/// target; the Setup mode changes only the Setup result.
+#[test]
+fn following_outside_setup_is_bitwise_unchanged() {
+    let fx = Fx::new();
+    let v = 40.0;
+    for (gap, rel) in [
+        (10.0, 0.0),
+        (24.0, 0.0),
+        (30.0, 2.0),
+        (60.0, -5.0),
+        (150.0, 0.0),
+    ] {
+        let used = planner_target(&fx, None, DriverMode::Following, gap, rel);
+        // The reference law, written out (the pre-Amendment-4 Following term).
+        let v_lead = (v + rel).max(0.0);
+        let raw = (v_lead + 0.6 * (gap - (MIN_GAP_M + 0.6 * v))).max(0.0);
+        let follow = if gap > MIN_GAP_M {
+            raw.max(v_lead)
+        } else {
+            raw
+        };
+        let base = planner_target(&fx, None, DriverMode::FreeAir, gap, rel);
+        assert_eq!(
+            used.to_bits(),
+            base.min(follow).to_bits(),
+            "gap {gap} rel {rel}"
+        );
+    }
 }
 
 /// `Planner::target_speeds` (Amendment 2): `v_target_used` is the returned target and
@@ -1278,7 +1353,7 @@ fn the_planner_reports_the_free_and_the_used_target() {
     let v = 40.0;
     let run = |mode: DriverMode, gap_m: f64, cap: Option<f64>| -> (Planner, f64) {
         let mut planner = Planner::new();
-        planner.set_follow_gap_time_cap(cap);
+        planner.set_setup_hold(cap);
         let perceived = PerceivedSelf {
             s: STRAIGHT_S,
             t: fx.trajectory.t_at(STRAIGHT_S),
@@ -1323,7 +1398,7 @@ fn the_planner_reports_the_free_and_the_used_target() {
     // Following term at all) targets exactly that.
     let (_, in_free_air) = run(DriverMode::FreeAir, 24.0, None);
     assert_eq!(free.to_bits(), in_free_air.to_bits());
-    // The Setup cap changes the used target but not the free one.
+    // The Setup hold changes the used target but not the free one.
     let (pc, used_capped) = run(DriverMode::Following, 24.0, Some(SETUP_GAP_TIME_S));
     assert_eq!(pc.target_speeds().0.to_bits(), free.to_bits());
     assert_eq!(pc.target_speeds().1.to_bits(), used_capped.to_bits());

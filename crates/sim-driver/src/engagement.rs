@@ -68,13 +68,15 @@
 //!   `hw_ego + hw_lead + 1 m`), a minimum Assess dwell, and, when the lead's line is
 //!   more than [`LINE_TOL_M`] away, an Engagement offset path that passes gate G and
 //!   gate T. Otherwise it stays in Assess.
-//! * **Close-up in Setup** (Amendment 2). While in Setup, in any section of the track
-//!   (straight, braking zone, corner), the engagement output asks the Planner to cap the
-//!   Following time gap at [`SETUP_GAP_TIME_S`] (0.30 s), i.e. the Following target gap
-//!   becomes `min(normal target, g_setup)` (the `MIN_GAP_M` floor stays). The cap is
-//!   released only when Setup is left (gain, suppression, lost Following or lead; Commit
-//!   is slice P5-2), not at a braking point. Only the target gap of the existing
-//!   Following controller changes.
+//! * **Setup pace** (Amendment 4, superseding the Amendment 2 time-gap cap). While in
+//!   Setup, in any section of the track, the engagement output asks the Planner to
+//!   replace its Following term by `min(F-1 kinematic cap, v_hold)`, with
+//!   `v_hold = v_lead + 0.6 (gap - g_setup)` only when `gap <= g_setup + 5 m` (else no
+//!   bound). `g_setup = MIN_GAP_M + SETUP_GAP_TIME_S * v`. The attacker therefore
+//!   drives at its own pace until it is within 5 m of `g_setup`; every other cap stays
+//!   min-composed. It is released only when Setup is left (gain, suppression, lost
+//!   Following or lead; Commit is slice P5-2), not at a braking point. Outside Setup
+//!   Following is unchanged.
 //! * **Setup behaviour.** The lateral target is the lead's offset from the
 //!   reference trajectory, so that `|Delta t|` to the lead's line is at most
 //!   [`LINE_TOL_M`] (re-issued when the lead's line moves by more than
@@ -579,8 +581,9 @@ pub(crate) struct EngagementInput<'a> {
 pub(crate) struct EngagementOutput {
     /// Target offset for the Planner (owner Engagement) unless a higher owner wins.
     pub target: Option<f64>,
-    /// Cap of the Planner's Following time gap [s] (Setup close-up, Amendment 2).
-    pub follow_gap_time_cap: Option<f64>,
+    /// Setup time gap [s] while in Setup (Amendment 4): switches the Planner's Following
+    /// term to the Setup hold target.
+    pub setup_hold: Option<f64>,
 }
 
 /// Result of checking a candidate Engagement path.
@@ -672,7 +675,7 @@ impl EngagementMachine {
     pub(crate) fn step(&mut self, i: &EngagementInput<'_>, planner: &Planner) -> EngagementOutput {
         const NONE: EngagementOutput = EngagementOutput {
             target: None,
-            follow_gap_time_cap: None,
+            setup_hold: None,
         };
         self.estimate = None;
 
@@ -836,7 +839,7 @@ impl EngagementMachine {
         let in_setup = self
             .belief
             .is_some_and(|b| b.phase == EngagementPhase::Setup);
-        // Close-up (Amendment 2): throughout Setup, in any section; released only when
+        // Setup pace (Amendment 4): throughout Setup, in any section; released only when
         // Setup is left.
         let closeup = in_setup;
         if closeup {
@@ -844,7 +847,7 @@ impl EngagementMachine {
         }
         EngagementOutput {
             target: if in_setup { self.latched } else { None },
-            follow_gap_time_cap: closeup.then_some(SETUP_GAP_TIME_S),
+            setup_hold: closeup.then_some(SETUP_GAP_TIME_S),
         }
     }
 
