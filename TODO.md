@@ -1,7 +1,7 @@
 # TODO.md — 現在実行するタスク
 
 更新: 2026-10-25。まず[HANDOFF](HANDOFF.md)を読む。
-現在: **Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）**。以下のTASK-4-8/B2記述は履歴（Phase 4内で完了）。Phase 5は P5-1〜P5-1g 実装済み（P5-1b〜1f の fixture は P2/P3 FAIL、P5-1g は gap述語 PASS・P3のみ FAIL）、次は Opus 裁定（下記）。
+現在: **Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）**。以下のTASK-4-8/B2記述は履歴（Phase 4内で完了）。Phase 5は P5-1〜P5-1g 実装済み（P5-1g は gap述語 PASS・P3のみ FAIL）、Amendment 7（周回遅れ除外・world_to_track Newton fallback・最小車間確認）実装・検証済み。次は Opus による P5-2（Commit＋脱出速度 Setup）設計（下記）。
 [有限観測](docs/phase-4-blue-flag-forward-settling-results.md)は2,503,008候補の全件照合と全6出力の未改変SHA256再現まで完了。
 B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（ADR-0008）、B2-1〜B2-3、Amendment 2（448ea2d）、Amendment 3（cdae4d0）、Amendment 4（ea9a1ef）、Amendment 5（c642e98: 通過回廊=基準trajectory周り）実装済み。fixture v1は4/11 PASS、v2は1/11、v3は4/11、v4は8/11、v5（事前登録2caefa6、event-relative trigger）は8/11 PASS・3 FAIL、v6（事前登録7b81b60、Amendment 6）は9/11 PASS・2 FAIL、v7（事前登録777660d、Amendment 7）は10/11 PASS・1 FAIL（[結果v7](docs/phase-4-blue-flag-b2-fixture-results-v7.md)、[結果v6](docs/phase-4-blue-flag-b2-fixture-results-v6.md)、[v5](docs/phase-4-blue-flag-b2-fixture-results-v5.md)、[v4](docs/phase-4-blue-flag-b2-fixture-results-v4.md)、[v3](docs/phase-4-blue-flag-b2-fixture-results-v3.md)、v1/v2は[v1](docs/phase-4-blue-flag-b2-fixture-results.md)・[v2](docs/phase-4-blue-flag-b2-fixture-results-v2.md)に保持）。reserved-C2-ownershipは未証明。
 過去の全文・裁定はGit ced4d8e:TODO.mdに保存。
@@ -49,14 +49,11 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 - [x] P5-1f（Amendment 5 項目1〜4、実装ba61214、fixture事前登録0e3e813・1回実行）: Setupはopponentをlatchしfull snapshotから中心車間≤120mの間追跡（Following mode喪失では終了しない）、Setup縦則は全区間・全mode（opponentのv_lead/gap）、Assessも120m以内なら10sまで保持。**fixture FAIL**（P2/P3。P1/P4/P5/P6/P7 PASS）。Setup 1 phase・819 tick（コーナー17）、latch直線の終端で終了、最小Setup車間20.17 m（g_setup 12.6 m）、車間20→36 m。自車free-air速度比（Setup、直線/コーナー）: 攻撃車 0.948/0.931、先行車 0.999/1.000。R1 Setup 104回・R2 115回、rear-end 0、criterion 3（centre）0、overtake 0。再凍結: task4_4(b)、B2 fixture 11 v2–v7、TASK-4-9 R1/R2。→ [結果](docs/phase-5-p5-1f-results.md)。
 - [x] P5-1g（Amendment 6 項目1〜3、実装b5039dc、fixture事前登録2a376d4・1回実行・360 s）: 新Attacker phase `Pressure`（held-up証拠＝直近5sでFollowing項binding≥50%で進入、gain予測なし、全区間でv_target=min(v_free, F-1 cap, v_hold)、g_close=MIN_GAP_M+(0.20+0.20(1−aggression))s·v、Pressure中はcounterfactual Following lawでheld-upを測る）、Setupは直線上のPressure sub-state（gate G/T）、gain gate削除（見積りはtelemetry）。**fixture FAIL（P3のみ）**: P1/P2/P4/P5/P6 PASS。P2: 進入から47.5 s・1996 m（0.48周）でgap 17.25 m ≤ g_close+5 m（余裕0.008 m）、Pressure最小gap 8.43 m、ただし直線ごとに30〜44 mへ再拡大（攻撃車は直線で自車free-air速度の0.942、v_used=v_free）。P3: 事前登録の操作的定義（hold帯外のPressureコーナーtick）で平均0.9485 < 0.95、全Pressureコーナーtickの平均（Amendment文言どおり）は0.9521。R1 Pressure 29回/R2 32回、rear-end 0、criterion 3（centre）0、overtake 0。再凍結: task4_4(b)、B2 fixture 11 v1・v2–v7、TASK-4-9 R1/R2。**回帰**: B2 fixture 4（v5/v6/v7）が停止条件（hairpinの既知world_to_track非収束がmonitor窓内に入る）で FAIL。→ [結果](docs/phase-5-p5-1g-results.md)。
 
-# NEXT SONNET TASK
+- [x] Phase 5 Amendment 7（実装f9ef608・e64fe9d、[結果](docs/phase-5-amendment-7-results.md)）: (1) 確定周回が自車より少ない相手にはEngagementしない（`DriverObservation::laps_completed`＋`World::set_lap_credit`）、単独でB2 fixtures v5–v7 #4がPASSへ復帰。(2) `world_to_track` は固定点8回で未収束のときだけdamped Newton最大8回（収束済みはbitwise不変、ヘアピンのコース外点が収束）。(3) TASK-4-9 R1/R2最終コード: rear-end 0、criterion 3（centre）0、overtake 0、Pressure最小中心車間4.14/3.66mは横offset 4.6〜5.3m・bumper clearance 1.4〜1.7mで**重なりなし（blocking 0）**、整列かつ中心車間<車長はスタート30 s内の既知接触のみ。再凍結: task4_4 (a)(b)(c)、B2 fixture 11 v1 `0x2ac1702d75660de0` / v2–v7 `0x82d473146badbe1b`、R1 `0x14a68666975649cd` / R2 `0x4ca28e6b5f97c22d`。
 
-[Phase 5 Amendment 7](docs/phase-5-engagement.md): (1) 周回遅れ相手（確定周回が自車より少ない）にはEngagementしない、(2) world_to_trackの非収束時のみdamped Newton fallback（別commit、収束済みはbitwise不変）、(3) R1/R2のPressure最小中心車間3.7–4.1m事象の横offset・最小bumper clearance確認。Sonnet high。
+# NEXT
 
-IMPORTANT IMPLEMENTATION CONTRACT:
-- 順序: item 2単独でB2 fixtures v5–v7 #4が再びpassすることを確認→item 3追加→再確認。
-- laps情報はrace公開データ（authority配線と同源）、無ければread-onlyのlaps_downをobservationへ追加。新規RNG禁止、CRITICAL不変。
-- 変わったdigestは旧→新で列挙。整列（|Δt|<幅）かつ中心車間<車長は重なり→blockingとして報告。結果を見て定数を変えない。
+**Opus: P5-2（Commit＋脱出速度Setup）の設計契約。** 入力: [Amendment 7](docs/phase-5-engagement.md)（P5-1はclose-following目標PASS、P3 FAIL。直線での脱出速度欠損＝「前コーナー手前で引いて脱出速度を稼ぐ」はP5-2の範囲）、[P5-1g結果](docs/phase-5-p5-1g-results.md)、[Amendment 7結果](docs/phase-5-amendment-7-results.md)。確定後にSonnetへ実装タスクを渡す。
 
 ## 別件（B2外）
 
