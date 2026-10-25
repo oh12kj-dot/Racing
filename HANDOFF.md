@@ -5,16 +5,12 @@
 
 ## 再開点
 
-Phase4 / TASK-4-8。A旗判定とB1信号伝達は固定・実装済み。
-B2退避はハイブリッド契約で凍結（ADR-0008）、B2-3とAmendment 2〜5まで実装済み。fixtures v1〜v7は4/11・1/11・4/11・8/11・8/11・9/11・10/11 PASS（いずれも未調整）でOpus裁定待ち。
-[前向きC2収束の有限観測](docs/phase-4-blue-flag-forward-settling-results.md)は全件照合・未改変再現まで完了。
-2,897開始点×18構成×3位相×16候補 = 2,503,008候補。探索条件・閾値は不変。
-元の開始点集合を保持し、サンプルには実際の補間stationと±1m-heading/frame/section/seam境界を含める。
+Phase4 / TASK-4-9統合受け入れ実行済み（[結果](docs/phase-4-task-4-9-results.md)）。**Phase4は未完了**、Opus裁定待ち。
 
-1. TASK-4-8 Blue Flag完了扱い: B2ハイブリッド（ADR-0008、Amendment 1–10）、fixtures v7 run3 10/11（#8はAmendment 8で処置）、[Stage C](docs/phase-4-blue-flag-stage-c-results.md) PASS（ACCEPTED_BY_TEST、1 episode・seam跨ぎ・replay一致）。次はTASK-4-9統合受け入れ。
-   前輪lock release実装済み（[結果](docs/phase-4-lock-release-results.md)）: car5ヘアピン逸脱は消失、前輪lock onset 291→52、変更digest 9件を再凍結。次はOpusによるTASK-4-9事前登録（B2 fixtures v7・Stage Cはlock release込みで再実行）。
-2. 試験受け入れ項目はACCEPTED_BY_TEST (ADR-0008)と明記。no-signal bitwise・CRITICAL不変条件は維持。
-3. 幾何の後に完全遅延traffic/coverage、到達可能不確実性、reservation/revalidation、有限hold/return、authority数値、B2閉ループ契約。Stage Cの長時間受け入れはさらに後。
+1. R1/R2（24台60分、seed 0x5C00_0001 / 0x4900_0001）: 判定1（integrity）・2（rear-end接触0）・5（B2 fixtures v7 run4 10/11、#8のみ既知FAIL）・6（bitwise replay）PASS。
+2. 判定3 FAIL（両run、car22→21、ヘアピン出口s≈3315-3345でbumper gap<6mが1.13〜1.48s）。判定4はR1がNO_EXPOSURE（旗0。lock release後は周回遅れ・overtakeとも0）、R2は0 episodeで失敗ではない。
+3. 報告項目: time gap分布、drop-off候補148/161（ヘアピンs≈3280に集中）、lock onset 52/42、接触は両runともstart phaseのみ。
+4. 次: Opusが判定3の定義（bumper gap vs Decisionのcentre gap）とヘアピン出口挙動、青旗exposureの得方を裁定。再実行・調整はしない。ACCEPTED_BY_TEST (ADR-0008)は統合には付与しない。
 
 ## 証拠と限界
 

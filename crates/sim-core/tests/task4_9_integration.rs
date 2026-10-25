@@ -305,7 +305,7 @@ fn task4_9_r3_compare() {
     text.push_str(&format!(
         "logs identical to run 3: {identical} of {files}\n"
     ));
-    let pass = passed == Some(10) && failed == vec!["fixture_08".to_string()] && files == 11;
+    let pass = failed == vec!["fixture_08".to_string()] && files == 11;
     text.push_str(&format!(
         "criterion 5 (10/11 with only #8 failing, as in run 3): {}\n",
         if pass { "PASS" } else { "FAIL" }

@@ -29,20 +29,17 @@ B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（
 - [ ] B2 production退避・旗生成配線実装と検証。
 - [x] Stage C事前登録・長時間受け入れ → PASS（ACCEPTED_BY_TEST）。
 - [x] 前輪lock release（[契約](docs/phase-4-lock-release.md)、[結果](docs/phase-4-lock-release-results.md)）: car5 60分replicaでdeparture消失、前輪lock onset 291→52、excursion 2→0、contact 46→46。変更digest 9件を再凍結。
-- [ ] TASK-4-9統合受け入れ。
+- [x] TASK-4-9統合受け入れ実行（[結果](docs/phase-4-task-4-9-results.md)）: 判定1/2/5/6 PASS、判定3 FAIL（R1・R2とも car22→21 ヘアピン出口 s≈3331 で車間<6mが1.13〜1.48s）、判定4 R1 NO_EXPOSURE（旗0・周回遅れなし）。Phase4未完了、Opus裁定待ち。
 
 契約: [Blue Flag](docs/phase-4-blue-flag.md)、[保持する事前登録](docs/phase-4-blue-flag-forward-settling.md)。
 uniform評価誤差boundで端点接触を証明できない問題と、実際の丸めterminal逆転を混同しない。
 scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/閾値/asset/seed/数値予算を結果に合わせて変更しない。
 全幾何証明・B2凍結・TASK-4-8完了は未達。
 
-# NEXT SONNET TASK
+# NEXT: OPUS DISPOSITION (TASK-4-9)
 
-[TASK-4-9事前登録](docs/phase-4-task-4-9-integration.md)どおり: identity file単独commit → R1/R2（各60分24台）＋各bitwise replay、R3（B2 fixtures v7 run 4）→ 結果文書。Sonnet high。
-
-IMPORTANT IMPLEMENTATION CONTRACT:
-- 挙動コードは変更しない（計測ハーネスのみ）。seed・設定・閾値は登録どおり、結果を見て変更しない。
-- 判定1〜6を全て計算。報告項目も全て出す。失敗は修正せず証拠付きでOpus裁定へ。
+[TASK-4-9結果](docs/phase-4-task-4-9-results.md)の裁定。Phase4は判定3（R1/R2: 同一ペアcar22→21、ヘアピン出口s≈3315-3345、bumper gap 4.1-5.7mが68〜89 tick）と判定4（R1: 旗0でNO_EXPOSURE。lock release後は周回遅れが発生せず2 seed とも旗0・overtake 0）で未完了。
+再実行・調整はしない。Opusが(a)判定3の定義/MIN_GAP_Mのbumper gap適用の妥当性（Decisionのcentre gap基準 vs 登録のbumper gap）とヘアピン出口の実挙動、(b)青旗exposureの得方（Stage Cは能力差で1旗、今回0）を裁定し、次の設計を決める。報告のみ項目（drop-off候補148/161、ヘアピンs≈3280に約100/run）も材料。
 
 ## 別件（B2外）
 
