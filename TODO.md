@@ -1,7 +1,7 @@
 # TODO.md — 現在実行するタスク
 
 更新: 2026-10-25。まず[HANDOFF](HANDOFF.md)を読む。
-現在: **Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）**。以下のTASK-4-8/B2記述は履歴（Phase 4内で完了）。Phase 5は P5-1 完了、次はOpusによるP5-2精緻化（下記）。
+現在: **Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）**。以下のTASK-4-8/B2記述は履歴（Phase 4内で完了）。Phase 5は P5-1・P5-1b 実装済み（P5-1b fixture は P2/P3 FAIL）、次はOpusによるP5-1b裁定とP5-2精緻化（下記）。
 [有限観測](docs/phase-4-blue-flag-forward-settling-results.md)は2,503,008候補の全件照合と全6出力の未改変SHA256再現まで完了。
 B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（ADR-0008）、B2-1〜B2-3、Amendment 2（448ea2d）、Amendment 3（cdae4d0）、Amendment 4（ea9a1ef）、Amendment 5（c642e98: 通過回廊=基準trajectory周り）実装済み。fixture v1は4/11 PASS、v2は1/11、v3は4/11、v4は8/11、v5（事前登録2caefa6、event-relative trigger）は8/11 PASS・3 FAIL、v6（事前登録7b81b60、Amendment 6）は9/11 PASS・2 FAIL、v7（事前登録777660d、Amendment 7）は10/11 PASS・1 FAIL（[結果v7](docs/phase-4-blue-flag-b2-fixture-results-v7.md)、[結果v6](docs/phase-4-blue-flag-b2-fixture-results-v6.md)、[v5](docs/phase-4-blue-flag-b2-fixture-results-v5.md)、[v4](docs/phase-4-blue-flag-b2-fixture-results-v4.md)、[v3](docs/phase-4-blue-flag-b2-fixture-results-v3.md)、v1/v2は[v1](docs/phase-4-blue-flag-b2-fixture-results.md)・[v2](docs/phase-4-blue-flag-b2-fixture-results-v2.md)に保持）。reserved-C2-ownershipは未証明。
 過去の全文・裁定はGit ced4d8e:TODO.mdに保存。
@@ -39,16 +39,13 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 ## Phase 5
 
 - [x] P5-1: EngagementBelief/EngagementLog、Attacker Assess/Setup（cc8ef36）。2台直線fixture（事前登録7460ee0、1回実行）PASS。digest再凍結なし。→ [結果](docs/phase-5-p5-1-results.md)。
-  **要Opus判断**: 自然な追従ではgainが正にならずSetupに入れない（10構成の最大 -18.7〜-29.1 m、TASK-4-9 R1/R2の60分でSetup 0回）。fixtureはlead減速の台本でのみ到達（gain +0.19 m）。
+  自然な追従ではgainが正にならずSetupに入れなかった（10構成の最大 -18.7〜-29.1 m、TASK-4-9 R1/R2の60分でSetup 0回）→ Amendment 1。
+- [x] P5-1b（Amendment 1 項目1・2、実装fab5523、fixture事前登録e942175・1回実行）: Assess=潜在pace差、Setup中の目標車間=min(通常,g_setup=MIN_GAP_M+0.30s·v)。**fixture FAIL**（P2/P3: Setup中の最小車間20.48 m > 通常目標19.40 m。P1/P4/P5/P6 PASS）。Setup進入はfixture 7回・R1 106回・R2 103回。再凍結: B2 fixture11（v1・v2〜v7）、task4_4(b)、TASK-4-9 R1/R2のdigest。→ [結果](docs/phase-5-p5-1b-results.md)。**要Opus判断**。
 
-# NEXT SONNET TASK
+# NEXT (Opus)
 
-[Phase 5 Amendment 1](docs/phase-5-engagement.md)（P5-1b）を実装: Assessのclosingを潜在pace差（自車速度profile−lead知覚速度の直線平均、負は0）へ、slipstream便益はg_setup=MIN_GAP_M+0.30s·vで評価、Setup中の直線ではFollowing目標車間をmin(通常,g_setup)へ。fixture P5-1b（無脚本2台、lead pace0/attacker pace1、120s）を先にcommitして1回実行。Sonnet high。
-
-IMPORTANT IMPLEMENTATION CONTRACT:
-- 縦制御は既存Following controllerのまま目標車間だけ変更。制動点到達で通常目標へ戻す。
-- gate T: Setupはlead除外、Commitはlead非除外（P5-2）。新規RNG禁止、CRITICAL不変。
-- 変わったdigestは旧→新で列挙。TASK-4-9 R1/R2のSetup進入数を報告（閾値なし）。結果を見て定数を変えない。
+P5-1b の fixture 失敗（P2/P3）の裁定と P5-2 の精緻化。[結果](docs/phase-5-p5-1b-results.md)の「Deviations and questions for Opus」6件に答える。
+要点: Amendment 1 の項目1・2（潜在pace差のAssess、Setupの目標車間min(通常,g_setup)）は実装済みでSetupに入れるようになったが、車間が目標より大きい（34〜42 m）ためキャップは効かず、加速制約で詰まらない。潜在closingは約22 m/sに対し実測≈0。
 
 ## 別件（B2外）
 
