@@ -38,9 +38,11 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-Opus: TASK-4-9統合受け入れの事前登録（B2 fixtures v7・Stage Cをlock release込みで再実行する基準、非収束は|g|>1e-6 mで数える）。Opus high。事前登録後にSonnetが実行する。
+[TASK-4-9事前登録](docs/phase-4-task-4-9-integration.md)どおり: identity file単独commit → R1/R2（各60分24台）＋各bitwise replay、R3（B2 fixtures v7 run 4）→ 結果文書。Sonnet high。
 
-前提: 前輪lock releaseは実装済み（`crates/sim-driver/src/lock_release.rs`）。定数（0.15/0.70/8 m/s/3 tick）は固定で調整しない。
+IMPORTANT IMPLEMENTATION CONTRACT:
+- 挙動コードは変更しない（計測ハーネスのみ）。seed・設定・閾値は登録どおり、結果を見て変更しない。
+- 判定1〜6を全て計算。報告項目も全て出す。失敗は修正せず証拠付きでOpus裁定へ。
 
 ## 別件（B2外）
 
