@@ -42,10 +42,14 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
   自然な追従ではgainが正にならずSetupに入れなかった（10構成の最大 -18.7〜-29.1 m、TASK-4-9 R1/R2の60分でSetup 0回）→ Amendment 1。
 - [x] P5-1b（Amendment 1 項目1・2、実装fab5523、fixture事前登録e942175・1回実行）: Assess=潜在pace差、Setup中の目標車間=min(通常,g_setup=MIN_GAP_M+0.30s·v)。**fixture FAIL**（P2/P3: Setup中の最小車間20.48 m > 通常目標19.40 m。P1/P4/P5/P6 PASS）。Setup進入はfixture 7回・R1 106回・R2 103回。再凍結: B2 fixture11（v1・v2〜v7）、task4_4(b)、TASK-4-9 R1/R2のdigest。→ [結果](docs/phase-5-p5-1b-results.md)。**要Opus判断**。
 
-# NEXT (Opus)
+# NEXT SONNET TASK
 
-P5-1b の fixture 失敗（P2/P3）の裁定と P5-2 の精緻化。[結果](docs/phase-5-p5-1b-results.md)の「Deviations and questions for Opus」6件に答える。
-要点: Amendment 1 の項目1・2（潜在pace差のAssess、Setupの目標車間min(通常,g_setup)）は実装済みでSetupに入れるようになったが、車間が目標より大きい（34〜42 m）ためキャップは効かず、加速制約で詰まらない。潜在closingは約22 m/sに対し実測≈0。
+[Phase 5 Amendment 2](docs/phase-5-engagement.md)（P5-1c）: Setup中は全区間でFollowing目標車間時間=min(通常,0.30s)（MIN_GAP_M床）、Setup離脱でのみ解除。Assess closing=直近5sのFollowing中のmax(0,v_target_free−v_target_used)平均。fixture P5-1cを先にcommitし1回実行。Sonnet high。
+
+IMPORTANT IMPLEMENTATION CONTRACT:
+- 縦制御は既存Following controller、変更は目標車間だけ。自車planner信号のみ使用（leadの意図を使わない）。
+- 新規RNG禁止、CRITICAL不変。変わったdigestは旧→新で列挙。P5-1脚本fixtureはsuperseded履歴として保持。
+- TASK-4-9 R1/R2でSetup数・Setup中最小中心車間・接触種別を報告（閾値なし）。結果を見て定数を変えない。
 
 ## 別件（B2外）
 

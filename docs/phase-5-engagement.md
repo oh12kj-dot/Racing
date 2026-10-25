@@ -163,3 +163,47 @@ That is a design defect of the Assess input, not a tuning issue.
      threshold.
 
    Commit the fixture before the run. The scripted P5-1 fixture stays as it is.
+
+## Amendment 2 (2026-10-25, Opus, after P5-1b)
+
+[P5-1b](phase-5-p5-1b-results.md) is retained: P1, P4, P5 and P6 passed, P2 and
+P3 failed. Two defects, both traced to evidence:
+
+- (a) **The close-up was confined to the straight.** On the straight both cars
+  are acceleration-limited, and the gap (34–42 m) exceeds the normal target, so
+  a lower target gap cannot act. ARCHITECTURE §7 defines Setup as "前コーナー
+  脱出で有利を作る / スリップストリーム位置取り", which places the close-up in
+  the **preceding corner and its exit**, not on the straight.
+- (b) **The potential closing compared ego's potential with the lead's current
+  speed.** That gave ≈22 m/s, against ≈0 realised. The lead also accelerates.
+
+Replacements:
+
+1. **Close-up throughout Setup.** While in Setup, in any section, the Following
+   target-gap time is `min(normal, 0.30 s)`, with the existing `MIN_GAP_M`
+   floor. Dirty-air penalties remain physical. The cap ends on leaving Setup
+   (Commit in P5-2, Abort, suppression or lost Following), not at a braking
+   point.
+2. **Held-up closing.** Assess closing is ego's own held-up deficit: the mean,
+   over the last 5 s of Following, of `max(0, v_target_free − v_target_used)`.
+   It is non-zero only while the Following term binds. This uses only ego's own
+   planner signals, so no knowledge of the lead's intent is needed. The
+   slipstream benefit stays at `g_setup`, and `margin_commit` is unchanged.
+3. **Answers to the P5-1b questions:**
+   - `v_ego` with corner margin and confidence: confirmed.
+   - The TASK-4-9 re-evaluation literals stay as history and are not
+     re-registered.
+   - The scripted P5-1 fixture is retired as superseded history: it stays
+     ignored and its evidence is kept.
+4. **Fixture P5-1c.** Same setup as P5-1b (unscripted, lead pace 0, attacker
+   pace 1, 120 s). Predicates:
+   - at least one Setup entry
+   - during Setup, a centre gap of `g_setup + 5 m` or less is reached at some
+     point (any section), and the centre gap at the next straight's start is
+     below the normal target
+   - `cd_mult` below 1.0 in Setup
+   - no contact
+   - repeatable
+
+   Commit it before the run. Also report the TASK-4-9 R1/R2 Setup counts, the
+   minimum centre gap in Setup and contacts by kind, without thresholds.
