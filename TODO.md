@@ -44,12 +44,12 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-[Phase 5 Amendment 2](docs/phase-5-engagement.md)（P5-1c）: Setup中は全区間でFollowing目標車間時間=min(通常,0.30s)（MIN_GAP_M床）、Setup離脱でのみ解除。Assess closing=直近5sのFollowing中のmax(0,v_target_free−v_target_used)平均。fixture P5-1cを先にcommitし1回実行。Sonnet high。
+[Phase 5 Amendment 3](docs/phase-5-engagement.md)（P5-1d）: gainは「次の制動点の後に始まる次の完全な直線」で評価し、Setup進入時にその直線をlatch。Setupはコーナーを通して継続し、latch直線の開始で再評価。fixture P5-1d（P5-1c＋「コーナーtickを含むSetup phase≥1」）を先にcommitし1回実行。Sonnet high。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
-- 縦制御は既存Following controller、変更は目標車間だけ。自車planner信号のみ使用（leadの意図を使わない）。
-- 新規RNG禁止、CRITICAL不変。変わったdigestは旧→新で列挙。P5-1脚本fixtureはsuperseded履歴として保持。
-- TASK-4-9 R1/R2でSetup数・Setup中最小中心車間・接触種別を報告（閾値なし）。結果を見て定数を変えない。
+- 縦制御は既存Following、変更は目標車間とSetupの評価対象だけ。新規RNG禁止、CRITICAL不変。
+- 変わったdigestは旧→新で列挙。TASK-4-9 R1/R2報告（閾値なし、scratch runnerは使用後削除）。結果を見て定数を変えない。
+- P5-1dがP2/P3で再度不合格なら挙動を変えず物理的到達可能性の診断へ（Amendment 3 item 6）。
 
 ## 別件（B2外）
 

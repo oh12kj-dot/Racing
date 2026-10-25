@@ -207,3 +207,36 @@ Replacements:
 
    Commit it before the run. Also report the TASK-4-9 R1/R2 Setup counts, the
    minimum centre gap in Setup and contacts by kind, without thresholds.
+
+## Amendment 3 (2026-10-25, Opus, after P5-1c)
+
+[P5-1c](phase-5-p5-1c-results.md) is retained: FAIL on P2 and P3. Every Setup
+tick was on a straight. Setup ended there when the gain on the **remaining**
+straight dropped to ≤ 0, so the close-up never reached a corner. The gain was
+evaluated on the wrong straight.
+
+1. **Target straight.** Assess and Setup evaluate the gain for the **target
+   straight**: the next full straight that begins after the next braking point.
+   While still on a straight, that is the straight after the upcoming corner.
+   It is never the partly consumed current straight. Its length and time come
+   from the reference speed profile, as before.
+2. **Latch.** At Setup entry the target straight is latched by its start
+   station. Setup persists through the braking zone and the corner. It is
+   re-evaluated only at the latched straight's start.
+   - At that point it either stays in Setup (the gain for the latched straight
+     is still positive) or returns to Assess.
+   - The braking point at that straight's end is the Commit decision point
+     (P5-2).
+   - Leaving the latched straight without Commit returns to Assess.
+3. **Exits.** Abort, suppression or lost Following end Setup anywhere, as
+   before. The 1.0 s minimum dwell remains.
+4. **Close-up.** The close-up (Amendment 2) therefore applies through the
+   corner before the latched straight.
+5. **Fixture P5-1d.** P5-1c's setup and predicates, plus one: at least one
+   Setup phase contains corner ticks (speed profile decreasing). Commit it
+   before the run. Report TASK-4-9 R1/R2 without thresholds.
+6. **Cycle limit.** If P5-1d also fails P2 or P3, the next step is a bounded
+   diagnostic. The question is whether the attacker can physically reach
+   `g_setup` behind this lead at all (abilities, dirty-air downforce loss and
+   corner speeds). That diagnostic comes before any further behaviour
+   amendment.
