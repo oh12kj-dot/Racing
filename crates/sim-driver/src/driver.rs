@@ -7,6 +7,7 @@
 use crate::blue_flag::{BlueFlagSignal, BlueFlagStatus, BlueFlagTransport};
 use crate::controller::Controller;
 use crate::decision::{Decision, DriverIntent, HazardContext};
+use crate::engagement::{EngagementBelief, EngagementInput, EngagementMachine, EngagementStatus};
 use crate::lateral::PathOwner;
 use crate::lock_release::LockRelease;
 use crate::model::{DriverModel, DriverModelError, DriverState};
@@ -93,6 +94,9 @@ pub struct Driver {
     snapshots: SnapshotBuffer,
     /// Blue-flag yielding state machine (B2-3). Idle and inert without a signal.
     yielding: YieldMachine,
+    /// Phase 5 engagement belief (attacker Assess/Setup, P5-1). Inert (no output, no
+    /// state touched) unless the driver is Following a lead.
+    engagement: EngagementMachine,
     last_sim_tick: u64,
     decision: Decision,
     planner: Planner,
@@ -141,6 +145,7 @@ impl Driver {
             traffic,
             snapshots: SnapshotBuffer::new(preview_delay),
             yielding: YieldMachine::new(),
+            engagement: EngagementMachine::new(),
             last_sim_tick: 0,
             decision,
             planner: Planner::new(),
@@ -249,15 +254,36 @@ impl Driver {
             },
             &mut self.planner,
         );
-        // 調停（R8）: Avoidance > BlueFlag > Scenario。どちらも非活性なら
-        // `obs.target_offset_m` がそのまま通る（原則 1 適合・AI 出力の直接操作ではない）。
-        let (target_offset, target_owner) = match intent.avoidance.and_then(|a| a.lateral_target) {
-            Some(lt) => (lt, PathOwner::Avoidance),
-            None => match yield_out.target {
-                Some(t) => (t, PathOwner::BlueFlag),
-                None => (obs.target_offset_m, PathOwner::Scenario),
+        // Phase 5 engagement (P5-1): attacker Assess/Setup. Suppressed whenever a
+        // higher-priority lateral owner is active or could become so (Avoidance, any
+        // non-Idle blue-flag state).
+        let engagement_out = self.engagement.step(
+            &EngagementInput {
+                tick: obs.sim_tick,
+                mode: intent.mode,
+                suppressed: intent.avoidance.is_some() || self.yielding.is_active(),
+                gap,
+                perceived: &perceived,
+                snapshot: &snapshot_fn,
+                track: obs.track,
+                corridor: obs.corridor,
+                trajectory: obs.trajectory,
+                speed_profile: obs.speed_profile,
+                envelope: &self.envelope,
+                model: &self.model,
+                ego_half_length: obs.ego_half_length,
+                ego_half_width: obs.ego_half_width,
             },
-        };
+            &self.planner,
+        );
+        // 調停（R8）: Avoidance > BlueFlag > Engagement > Scenario。いずれも非活性なら
+        // `obs.target_offset_m` がそのまま通る（原則 1 適合・AI 出力の直接操作ではない）。
+        let (target_offset, target_owner) = arbitrate_lateral(
+            intent.avoidance.and_then(|a| a.lateral_target),
+            yield_out.target,
+            engagement_out.target,
+            obs.target_offset_m,
+        );
         // 新規開始する横経路の所有者タグ（値・分岐には影響しない。TASK-4-8 B2-1）。
         self.planner.set_target_owner(target_owner);
         self.planner.set_speed_cap(yield_out.cap);
@@ -416,5 +442,73 @@ impl Driver {
     /// 直近の出力（読み出し）。
     pub fn last_input(&self) -> ControlInput {
         self.last_input
+    }
+    /// This driver's engagement belief (Phase 5, ADR-0009), if any. Read-only; built
+    /// only from this driver's delayed perception.
+    pub fn engagement(&self) -> Option<EngagementBelief> {
+        self.engagement.belief()
+    }
+    /// Engagement telemetry: the belief, the latest gain estimate, the issued offset
+    /// target and the counters. Read-only.
+    pub fn engagement_status(&self) -> EngagementStatus {
+        self.engagement.status()
+    }
+}
+
+/// Lateral target arbitration (Phase 5): Avoidance > BlueFlag > Engagement >
+/// Scenario. The first present target wins; the scenario target is the fallback.
+pub(crate) fn arbitrate_lateral(
+    avoidance: Option<f64>,
+    blue_flag: Option<f64>,
+    engagement: Option<f64>,
+    scenario: f64,
+) -> (f64, PathOwner) {
+    match avoidance {
+        Some(lt) => (lt, PathOwner::Avoidance),
+        None => match blue_flag {
+            Some(t) => (t, PathOwner::BlueFlag),
+            None => match engagement {
+                Some(t) => (t, PathOwner::Engagement),
+                None => (scenario, PathOwner::Scenario),
+            },
+        },
+    }
+}
+
+#[cfg(test)]
+mod arbitration_tests {
+    use super::*;
+
+    #[test]
+    fn priority_is_avoidance_blue_flag_engagement_scenario() {
+        let all = arbitrate_lateral(Some(1.0), Some(2.0), Some(3.0), 4.0);
+        assert_eq!(all, (1.0, PathOwner::Avoidance));
+        let no_avoidance = arbitrate_lateral(None, Some(2.0), Some(3.0), 4.0);
+        assert_eq!(no_avoidance, (2.0, PathOwner::BlueFlag));
+        let engagement = arbitrate_lateral(None, None, Some(3.0), 4.0);
+        assert_eq!(engagement, (3.0, PathOwner::Engagement));
+        let scenario = arbitrate_lateral(None, None, None, 4.0);
+        assert_eq!(scenario, (4.0, PathOwner::Scenario));
+    }
+
+    #[test]
+    fn lower_owners_never_override_higher_ones() {
+        // Every present subset: the winner is the highest-priority present one.
+        for mask in 0u8..8 {
+            let a = (mask & 1 != 0).then_some(10.0);
+            let b = (mask & 2 != 0).then_some(20.0);
+            let e = (mask & 4 != 0).then_some(30.0);
+            let (t, owner) = arbitrate_lateral(a, b, e, 40.0);
+            let expect = if a.is_some() {
+                (10.0, PathOwner::Avoidance)
+            } else if b.is_some() {
+                (20.0, PathOwner::BlueFlag)
+            } else if e.is_some() {
+                (30.0, PathOwner::Engagement)
+            } else {
+                (40.0, PathOwner::Scenario)
+            };
+            assert_eq!((t, owner), expect, "mask {mask:03b}");
+        }
     }
 }

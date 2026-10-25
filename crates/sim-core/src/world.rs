@@ -293,6 +293,13 @@ impl World {
         self.drivers.get(id.0).and_then(|d| d.as_ref())
     }
 
+    /// The engagement log (Phase 5, ADR-0009): every driver's current
+    /// [`sim_driver::EngagementBelief`], derived from the read-only beliefs when
+    /// called. Nothing is stored and nothing is fed back to any driver.
+    pub fn engagement_log(&self) -> crate::engagement::EngagementLog {
+        crate::engagement::EngagementLog::derive(self)
+    }
+
     /// 車の目標横オフセット [m] を設定する（TASK-4-4）。シナリオ/テスト用の意図入力
     /// であり、AI 出力の直接操作ではない（Planner がこれを起点にオフセット経路の
     /// 遷移を作る。原則 1 適合）。既定は `0.0`。`id` が範囲外なら無視する。

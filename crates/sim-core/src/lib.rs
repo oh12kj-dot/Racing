@@ -23,6 +23,7 @@
 #![warn(missing_docs)]
 
 mod contact;
+mod engagement;
 mod ground;
 mod racing_line;
 pub mod rng;
@@ -30,6 +31,7 @@ mod traffic;
 mod wake;
 mod world;
 
+pub use engagement::{EngagementLog, EngagementLogEntry};
 pub use ground::TrackGround;
 pub use racing_line::RacingLine;
 pub use world::{
@@ -39,8 +41,9 @@ pub use world::{
 // 下流が同じ型で会話できるよう、依存 crate の主要型を再エクスポートする。
 pub use sim_driver::{
     BlueFlagReason, BlueFlagSignal, BlueFlagStatus, Driver, DriverMode, DriverModel,
-    DriverModelError, SnapshotIssue, TrafficSnapshot, YieldCounters, YieldReason, YieldSide,
-    YieldState, YieldStatus, SIM_DT,
+    DriverModelError, EngagementBelief, EngagementCounters, EngagementPhase, EngagementRole,
+    EngagementSide, EngagementStatus, SnapshotIssue, TrafficSnapshot, YieldCounters, YieldReason,
+    YieldSide, YieldState, YieldStatus, SIM_DT,
 };
 pub use sim_line::{Corridor, SpeedProfile, Trajectory};
 pub use sim_track::{LapCrossing, Track, TrackCoord, TrackFrame};

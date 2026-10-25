@@ -877,6 +877,12 @@ impl YieldMachine {
         }
     }
 
+    /// The machine is not Idle (a blue-flag signal is pending, deferred or being
+    /// acted on). Used by the Phase 5 engagement to yield the lateral path.
+    pub(crate) fn is_active(&self) -> bool {
+        !matches!(self.state, YieldState::Idle)
+    }
+
     pub(crate) fn status(&self) -> YieldStatus {
         YieldStatus {
             state: self.state,

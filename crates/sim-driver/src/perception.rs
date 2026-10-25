@@ -107,7 +107,7 @@ const SIGMA_GAP_V_MAX: f64 = 1.0;
 /// （`d_lat = 2.117 m`）より狭く取り、**発進直後は別レーンとして扱う**——
 /// レースラインへ収束して初めて「前走車」として検出される（TASK-3-8。
 /// `d_lat` 自体をここへ持ち込まない——`sim-driver` はグリッド幾何を知らない）。
-const SAME_LANE_HALF_WIDTH_M: f64 = 2.5;
+pub(crate) const SAME_LANE_HALF_WIDTH_M: f64 = 2.5;
 /// 前走車探索の距離上限 [m]。**これを超える候補は「前走車」として扱わない**。
 ///
 /// **これは周回差の誤検出を防ぐものではない**（`Track::signed_delta_s` が
@@ -118,7 +118,7 @@ const SAME_LANE_HALF_WIDTH_M: f64 = 2.5;
 /// 反例により撤回された）。上限の理由は単純に**距離のスケール**——
 /// Following はこの距離感（数十 m）でしか意味を持たないため、明らかに
 /// 無関係な遠方の車を候補から外すためのものにすぎない。
-const FOLLOW_SEARCH_MAX_M: f64 = 120.0;
+pub(crate) const FOLLOW_SEARCH_MAX_M: f64 = 120.0;
 
 /// リングバッファ遅延 + 低域ノイズで [`PerceivedSelf`] を作る。
 pub struct Perception {

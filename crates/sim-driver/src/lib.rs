@@ -34,6 +34,7 @@ mod blue_flag_settling;
 mod controller;
 mod decision;
 mod driver;
+mod engagement;
 mod lateral;
 mod lock_release;
 mod model;
@@ -48,6 +49,16 @@ pub use blue_flag::{BlueFlagReason, BlueFlagSignal, BlueFlagStatus};
 pub use controller::Controller;
 pub use decision::{AvoidanceRequest, Decision, DriverIntent, DriverMode, HazardContext};
 pub use driver::{Driver, DriverObservation};
+pub use engagement::{
+    d_setup, estimate_gain, find_lead, margin_commit, next_straight, slipstream_cd_mult,
+    slipstream_speed_benefit, slipstream_wake_factor, EngagementBelief, EngagementCounters,
+    EngagementPhase, EngagementRole, EngagementSide, EngagementStatus, GainEstimate, GainInputs,
+    Straight, ASSESS_MIN_DWELL_TICKS, BRAKE_DROP_EPS_MPS, D_SETUP_BASE_M, D_SETUP_SPAN_M,
+    FOLLOW_MIN_TICKS, LINE_TOL_M, MARGIN_COMMIT_BASE_M, MARGIN_COMMIT_SPAN_M, REISSUE_M,
+    SETUP_MIN_DWELL_TICKS, SLIPSTREAM_DRAG_REDUCTION_MAX, SLIPSTREAM_FAR_M,
+    SLIPSTREAM_HALF_WIDTH_M0, SLIPSTREAM_MULT_MAX, SLIPSTREAM_MULT_MIN, SLIPSTREAM_NEAR_M,
+    SLIPSTREAM_SPREAD_RATE, SLIPSTREAM_V_MIN_MPS, STRAIGHT_STEP_M,
+};
 pub use lateral::{LateralPath, PathOwner, SettlingPath};
 pub use model::{DriverModel, DriverModelError, DriverState};
 pub use perception::{

@@ -15,8 +15,9 @@ use sim_line::{Corridor, PerformanceEnvelope, Trajectory};
 use sim_track::Track;
 use std::borrow::Cow;
 
-/// Who owns the active lateral path. Priority is Avoidance > BlueFlag > Scenario;
-/// the arbitration itself belongs to the B2-3 state machine.
+/// Who owns the active lateral path. Priority is Avoidance > BlueFlag > Engagement >
+/// Scenario (Phase 5, `docs/phase-5-engagement.md`); the arbitration itself lives in
+/// `Driver::update`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PathOwner {
     /// Scenario / grid-spawn target offset (production behaviour before B2).
@@ -26,6 +27,8 @@ pub enum PathOwner {
     Avoidance,
     /// Blue-flag yielding maneuver.
     BlueFlag,
+    /// Phase 5 engagement (attacker Setup alignment with the lead's line).
+    Engagement,
 }
 
 /// R5B forward settling: a certified quintic Bernstein continuation from the
