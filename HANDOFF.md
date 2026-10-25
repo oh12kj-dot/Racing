@@ -12,6 +12,7 @@ B2退避はハイブリッド契約で凍結（ADR-0008）、B2-3とAmendment 2�
 元の開始点集合を保持し、サンプルには実際の補間stationと±1m-heading/frame/section/seam境界を含める。
 
 1. TASK-4-8 Blue Flag完了扱い: B2ハイブリッド（ADR-0008、Amendment 1–10）、fixtures v7 run3 10/11（#8はAmendment 8で処置）、[Stage C](docs/phase-4-blue-flag-stage-c-results.md) PASS（ACCEPTED_BY_TEST、1 episode・seam跨ぎ・replay一致）。次はTASK-4-9統合受け入れ。
+   前輪lock release実装済み（[結果](docs/phase-4-lock-release-results.md)）: car5ヘアピン逸脱は消失、前輪lock onset 291→52、変更digest 9件を再凍結。次はOpusによるTASK-4-9事前登録（B2 fixtures v7・Stage Cはlock release込みで再実行）。
 2. 試験受け入れ項目はACCEPTED_BY_TEST (ADR-0008)と明記。no-signal bitwise・CRITICAL不変条件は維持。
 3. 幾何の後に完全遅延traffic/coverage、到達可能不確実性、reservation/revalidation、有限hold/return、authority数値、B2閉ループ契約。Stage Cの長時間受け入れはさらに後。
 

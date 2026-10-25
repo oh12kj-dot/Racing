@@ -35,6 +35,7 @@ mod controller;
 mod decision;
 mod driver;
 mod lateral;
+mod lock_release;
 mod model;
 mod perception;
 mod planner;

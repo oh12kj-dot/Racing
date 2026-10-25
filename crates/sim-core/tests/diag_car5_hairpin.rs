@@ -8,6 +8,14 @@
 //! Output: `$DIAG_OUT` (default `target/diag-car5.txt`).
 //! Run: `cargo test --release -p sim-core --test diag_car5_hairpin -- --ignored --nocapture`.
 
+#![allow(
+    clippy::needless_range_loop,
+    clippy::useless_vec,
+    clippy::type_complexity,
+    clippy::neg_cmp_op_on_partial_ord,
+    clippy::unnecessary_map_or
+)] // read-only diagnostic harness; style lints are not worth restructuring it
+
 #[path = "blue_flag_stage_c/identity.rs"]
 #[allow(dead_code)]
 mod id;

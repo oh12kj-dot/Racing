@@ -198,9 +198,13 @@ fn t_core_task4_4_p1_offline_inactivity_matches_pristine_hash() {
     // も含め 3 つとも旧 pristine 値（`docs/phase-4-lateral-authority.md` §10・
     // commit 4f60079）から乖離した。全文は `TODO.md`「## TASK-4-7c Step 2 完了報告」・
     // 「## TASK-4-7c 着地」参照。旧値は git 履歴（本 commit の直前）で確認できる。
-    const EXPECTED_A: u64 = 0x459a_5faa_115b_f64b;
-    const EXPECTED_B: u64 = 0xe9d3_4454_6a0a_d982;
-    const EXPECTED_C: u64 = 0x9c9c_44cb_a26c_d220;
+    //
+    // 前輪 lock release（`docs/phase-4-lock-release.md`）で再々基準化。単独走行でも
+    // ブレーキ中の前輪スリップが 0.15 を超える区間があり 3 つとも変化した。旧値:
+    // (a) 0x459a_5faa_115b_f64b, (b) 0xe9d3_4454_6a0a_d982, (c) 0x9c9c_44cb_a26c_d220。
+    const EXPECTED_A: u64 = 0xd408_984b_7cde_2fdd;
+    const EXPECTED_B: u64 = 0x50b1_c5b9_37b3_dc83;
+    const EXPECTED_C: u64 = 0xd79f_cabe_4fed_3c1c;
 
     let a = scenario_a_hash();
     let b = scenario_b_hash();

@@ -28,6 +28,7 @@ B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（
   v5（c642e98、事前登録2caefa6、1回実行、[結果v5](docs/phase-4-blue-flag-b2-fixture-results-v5.md)）: #1/#2/#4/#5/#7/#9/#10/#11 PASS、#3/#6/#8 FAIL（outcomeのみ、窓内monitor違反0・接触0）。passerは#1/#2/#5/#6/#7/#8でHold中FreeAirのまま追い越し（v4はFollowing固着）。#3はhazardがline上でyielderは既に1〜4m左のためAvoidance不発、#6はNoSide/LowSpeedがGeometryより先（Geometry 0 tick）、#8はGeometry deferralがseam前に続きOutwardがseam後でwrapせず。再試行・調整なし。
 - [ ] B2 production退避・旗生成配線実装と検証。
 - [x] Stage C事前登録・長時間受け入れ → PASS（ACCEPTED_BY_TEST）。
+- [x] 前輪lock release（[契約](docs/phase-4-lock-release.md)、[結果](docs/phase-4-lock-release-results.md)）: car5 60分replicaでdeparture消失、前輪lock onset 291→52、excursion 2→0、contact 46→46。変更digest 9件を再凍結。
 - [ ] TASK-4-9統合受け入れ。
 
 契約: [Blue Flag](docs/phase-4-blue-flag.md)、[保持する事前登録](docs/phase-4-blue-flag-forward-settling.md)。
@@ -37,17 +38,13 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-[前輪lock release契約](docs/phase-4-lock-release.md)を実装する（sim-driver、Opus承認済み）。Sonnet high。その後TASK-4-9統合受け入れのOpus事前登録へ。
+Opus: TASK-4-9統合受け入れの事前登録（B2 fixtures v7・Stage Cをlock release込みで再実行する基準、非収束は|g|>1e-6 mで数える）。Opus high。事前登録後にSonnetが実行する。
 
-IMPORTANT IMPLEMENTATION CONTRACT:
-- perceived front |slip|>0.15かつv>8m/sのDriver tickでbrake=0.70·brake_cmd（非累積、既存cap/rate limitの後、下げるのみ）。tactile delay 3 Driver tick。定数は確認run後に調整しない。
-- DriverObservationへ前輪slip ratio（真値read-only）を追加。新規RNG禁止、出力はcontrolsのみ。
-- 変わったdigest/golden/acceptance hashを旧→新で全列挙し再凍結。旧証拠文書は書き換えない。
-- car5 replica再実行でdeparture消失とlock onset減少を確認。workspace test・fmt・clippy・diff check。
+前提: 前輪lock releaseは実装済み（`crates/sim-driver/src/lock_release.rs`）。定数（0.15/0.70/8 m/s/3 tick）は固定で調整しない。
 
 ## 別件（B2外）
 
-- 診断済み（7b1f4e7, e67998d, e18e67b）: Stage C窓外のteleport/wheel out/非収束はcar5の縁石上前輪lockによるヘアピン逸脱86sが原因、B2以前から。lock releaseで対処中。world_to_trackはoff-track |κt|>1で固定点反復が2周期発散（damped Newton fallback候補、未実装）。
+- 診断済み（7b1f4e7, e67998d, e18e67b）: Stage C窓外のteleport/wheel out/非収束はcar5の縁石上前輪lockによるヘアピン逸脱86sが原因、B2以前から。lock releaseで対処済み（逸脱消失、Stage Cの再実行はTASK-4-9）。world_to_trackはoff-track |κt|>1で固定点反復が2周期発散（damped Newton fallback候補、未実装）。
 
 - [ ] Stage C窓外でteleport 117件・wheel out 18,790 car-tick・投影非収束多数（青旗非帰属）。上記ヘアピン非収束と合わせevidence-firstで調査。
 

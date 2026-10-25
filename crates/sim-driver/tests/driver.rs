@@ -807,3 +807,115 @@ fn t_drv_n5_3_freeair_plan_is_bit_identical_with_or_without_rearward_car() {
         "aim_s differs with a rearward-only car present"
     );
 }
+
+// ================================================================= lock release
+
+/// 前輪 lock release（`docs/phase-4-lock-release.md`）の `Driver` 結線テスト。
+///
+/// 前輪スリップは **ブレーキ出力にしか** 効かない。同一入力列で前輪スリップだけ
+/// 違う 2 台を回し、(1) スリップなしと、後輪のみスリップの出力が bit 一致、
+/// (2) 前輪が lock（|κ|=0.9）なら定常で出力が厳密に 0.70 倍（非累積）、
+/// (3) steer / throttle は不変、を確認する。
+#[test]
+fn t_drv_lock_release_front_slip_scales_brake_only() {
+    let track = track();
+    let params = params();
+    let line = Line::build(&track, &params);
+    let traj = Trajectory::linear_for_test(&track, LINE_STEP_M, 0.0);
+    let s0 = 300.0_f64;
+    let t0 = traj.t_at(s0);
+    let frame = track.frame_at(s0);
+    let yaw = (-frame.tangent.z).atan2(frame.tangent.x) + traj.heading_offset_at(s0);
+    let model = DriverModel {
+        error_rate: 0.0,
+        consistency: 1.0,
+        ..DriverModel::balanced()
+    };
+
+    // 速度 80 m/s は v_target を大きく超える → ブレーキ要求（タイヤ限界キャップ内）。
+    let run = |slips: [f64; 4]| -> Vec<ControlInput> {
+        let mut d = Driver::new(model, &params, driver_rng(0x10CC, 0)).unwrap();
+        let mut vs = synthetic_state_v(yaw, 80.0);
+        for &w in &WheelIndex::ALL {
+            vs.wheels[w as usize].slip_ratio = slips[w as usize];
+        }
+        (0..180)
+            .map(|k| {
+                let obs = DriverObservation {
+                    sim_tick: k,
+                    blue_flag: None,
+                    track: &track,
+                    corridor: &line.corridor,
+                    trajectory: &traj,
+                    speed_profile: &line.speed,
+                    state: &vs,
+                    coord: TrackCoord::new(s0, t0),
+                    neighbours: &[],
+                    ego_id: 0,
+                    race_car_count: 1,
+                    target_offset_m: 0.0,
+                    traffic_candidates: &[],
+                    ego_half_length: 0.5 * params.dimensions.length,
+                    ego_half_width: 0.5 * params.dimensions.width,
+                    own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
+                };
+                d.update(&obs)
+            })
+            .collect()
+    };
+
+    let free = run([0.0; 4]);
+    let rear_only = run([0.0, 0.0, -1.0, -1.0]);
+    let fl_lock = run([-0.9, 0.0, 0.0, 0.0]);
+    let fr_lock = run([0.0, 0.9, 0.0, 0.0]);
+
+    let settled_brake = free[179].brake;
+    assert!(
+        settled_brake > 0.2,
+        "precondition: the scenario must demand braking, got {settled_brake}"
+    );
+    for k in 0..180 {
+        // Rear-wheel slip never releases the brake.
+        assert_eq!(
+            free[k].brake.to_bits(),
+            rear_only[k].brake.to_bits(),
+            "tick {k}"
+        );
+        // The release touches the brake pedal only.
+        for (lk, name) in [(&fl_lock, "FL"), (&fr_lock, "FR")] {
+            assert_eq!(
+                free[k].steer.to_bits(),
+                lk[k].steer.to_bits(),
+                "{name} steer {k}"
+            );
+            assert_eq!(
+                free[k].throttle.to_bits(),
+                lk[k].throttle.to_bits(),
+                "{name} thr {k}"
+            );
+            assert!(
+                lk[k].brake <= free[k].brake,
+                "{name} brake raised at tick {k}"
+            );
+        }
+    }
+    // The tactile delay: the first three Driver ticks are never released.
+    for k in 0..3 {
+        assert_eq!(
+            free[k].brake.to_bits(),
+            fl_lock[k].brake.to_bits(),
+            "tick {k}"
+        );
+    }
+    // Steady state: exactly 0.70 x the unreleased pedal (non-compounding), either front wheel.
+    for k in 120..180 {
+        for lk in [&fl_lock, &fr_lock] {
+            assert!(
+                (lk[k].brake - 0.70 * free[k].brake).abs() < 1e-12,
+                "tick {k}: {} vs 0.7*{}",
+                lk[k].brake,
+                free[k].brake
+            );
+        }
+    }
+}

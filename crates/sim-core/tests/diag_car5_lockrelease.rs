@@ -12,6 +12,14 @@
 //! `DIAG_OUT` (default target/diag-lockrelease.txt).
 //! Run: `cargo test --release -p sim-core --test diag_car5_lockrelease -- --ignored --nocapture`.
 
+#![allow(
+    clippy::needless_range_loop,
+    clippy::useless_vec,
+    clippy::type_complexity,
+    clippy::neg_cmp_op_on_partial_ord,
+    clippy::unnecessary_map_or
+)] // read-only diagnostic harness; style lints are not worth restructuring it
+
 #[path = "blue_flag_stage_c/identity.rs"]
 #[allow(dead_code)]
 mod id;
@@ -159,7 +167,10 @@ impl Sim {
             let cands = candidates(i, &order, &neighbours, track);
             let entry = &self.world.vehicles()[i];
             let dims = entry.vehicle.params().dimensions;
-            let wake = self.world.aero_wake(VehicleId(i)).unwrap_or(AeroWake::NEUTRAL);
+            let wake = self
+                .world
+                .aero_wake(VehicleId(i))
+                .unwrap_or(AeroWake::NEUTRAL);
             let obs = DriverObservation {
                 sim_tick: tick,
                 blue_flag: None,
@@ -189,7 +200,10 @@ impl Sim {
                     continue;
                 }
                 let st = self.world.vehicles()[i].vehicle.state();
-                let slip = st.wheels[0].slip_ratio.abs().max(st.wheels[1].slip_ratio.abs());
+                let slip = st.wheels[0]
+                    .slip_ratio
+                    .abs()
+                    .max(st.wheels[1].slip_ratio.abs());
                 applied[i] = filter(i, tick, inputs[i], slip, st.forward_speed());
             }
             self.world.step(&applied);
@@ -242,10 +256,16 @@ fn candidates(
 }
 
 fn env_u64(k: &str, d: u64) -> u64 {
-    std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d)
+    std::env::var(k)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(d)
 }
 fn env_f64(k: &str, d: f64) -> f64 {
-    std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d)
+    std::env::var(k)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(d)
 }
 
 fn obb_overlap(a: &sim_core::VehicleEntry, b: &sim_core::VehicleEntry) -> bool {
@@ -255,12 +275,7 @@ fn obb_overlap(a: &sim_core::VehicleEntry, b: &sim_core::VehicleEntry) -> bool {
     if (d.x * d.x + d.z * d.z).sqrt() > da.length + db.length {
         return false;
     }
-    let axes = |yaw: f64| {
-        (
-            (yaw.cos(), -yaw.sin()),
-            (-yaw.sin(), -yaw.cos()),
-        )
-    };
+    let axes = |yaw: f64| ((yaw.cos(), -yaw.sin()), (-yaw.sin(), -yaw.cos()));
     let (fa, la) = axes(sa.yaw());
     let (fb, lb) = axes(sb.yaw());
     let ext = |dim: &sim_vehicle::Dimensions, ax: (f64, f64), f: (f64, f64), l: (f64, f64)| {
@@ -283,7 +298,9 @@ fn diag_lockrelease() {
     let mode = std::env::var("DIAG_MODE").unwrap_or_else(|_| "none".into());
     let ticks = env_u64("DIAG_TICKS", 162_500);
     let b_from = env_u64("DIAG_B_FROM", 162_200);
-    let b_all = std::env::var("DIAG_B_CARS").map(|v| v == "all").unwrap_or(false);
+    let b_all = std::env::var("DIAG_B_CARS")
+        .map(|v| v == "all")
+        .unwrap_or(false);
     let b_thr = env_f64("DIAG_B_THRESH", 0.15);
     let b_gain = env_f64("DIAG_B_GAIN", 0.7);
     let a_from = env_u64("DIAG_A_FROM", 162_225);
@@ -356,7 +373,10 @@ fn diag_lockrelease() {
                     let (center, _) = e.vehicle.wheel_world_transform(*wi);
                     let contact = center - st.up() * e.vehicle.params().tyre_radius(*wi);
                     let c = track.world_to_track(contact, Some(e.coord.s));
-                    if matches!(track.surface_at(c), SurfaceKind::Grass | SurfaceKind::Gravel) {
+                    if matches!(
+                        track.surface_at(c),
+                        SurfaceKind::Grass | SurfaceKind::Gravel
+                    ) {
                         off = true;
                     }
                 }
@@ -455,7 +475,10 @@ fn diag_lockrelease() {
         out,
         "all-car mean lap={:.3} ; mean of per-car first10 means={:.3}",
         mean(&all, usize::MAX),
-        laps.iter().map(|l| mean(l, 10)).filter(|x| x.is_finite()).sum::<f64>()
+        laps.iter()
+            .map(|l| mean(l, 10))
+            .filter(|x| x.is_finite())
+            .sum::<f64>()
             / laps.iter().filter(|l| !l.is_empty()).count().max(1) as f64
     );
     std::fs::write(&out_path, &out).unwrap();
@@ -502,7 +525,8 @@ fn diag_lockrelease_equivalence() {
     let race = sim_math::Rng::from_seed(id::RACE_SEED);
     for (i, c) in coords.iter().enumerate() {
         let rng = sim_core::rng::driver_rng(&race, VehicleId(i));
-        w.spawn_with_driver(params(), c.s, c.t, models[i], rng).unwrap();
+        w.spawn_with_driver(params(), c.s, c.t, models[i], rng)
+            .unwrap();
     }
     let reaction: Vec<f64> = models.iter().map(|m| m.reaction_time).collect();
     let mut rc = RaceControl::new(
@@ -522,7 +546,10 @@ fn diag_lockrelease_equivalence() {
         let snaps: Vec<CarSnapshot> = w
             .vehicles()
             .iter()
-            .map(|e| CarSnapshot { laps: e.laps_completed, s: e.coord.s })
+            .map(|e| CarSnapshot {
+                laps: e.laps_completed,
+                s: e.coord.s,
+            })
             .collect();
         rc.update(tick, &snaps);
         let ov: Vec<Option<ControlInput>> = (0..N)
@@ -540,7 +567,10 @@ fn diag_lockrelease_equivalence() {
         assert_eq!(a.position.x.to_bits(), b.position.x.to_bits(), "car {i} x");
         assert_eq!(a.position.z.to_bits(), b.position.z.to_bits(), "car {i} z");
         assert_eq!(a.velocity.x.to_bits(), b.velocity.x.to_bits(), "car {i} vx");
-        assert_eq!(sim.world.vehicles()[i].laps_completed, w.vehicles()[i].laps_completed);
+        assert_eq!(
+            sim.world.vehicles()[i].laps_completed,
+            w.vehicles()[i].laps_completed
+        );
     }
     println!("equivalence OK after {n} sim ticks");
 }

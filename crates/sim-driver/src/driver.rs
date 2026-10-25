@@ -8,6 +8,7 @@ use crate::blue_flag::{BlueFlagSignal, BlueFlagStatus, BlueFlagTransport};
 use crate::controller::Controller;
 use crate::decision::{Decision, DriverIntent, HazardContext};
 use crate::lateral::PathOwner;
+use crate::lock_release::LockRelease;
 use crate::model::{DriverModel, DriverModelError, DriverState};
 use crate::perception::{
     NeighbourTruth, PerceivedGap, PerceivedSelf, PerceivedTraffic, Perception, TrafficPerception,
@@ -96,6 +97,9 @@ pub struct Driver {
     decision: Decision,
     planner: Planner,
     controller: Controller,
+    /// Front-lock release (tactile delay line + rule). Applied to the finished
+    /// Controller brake only; draws no random numbers.
+    lock_release: LockRelease,
     stab_buffer: VecDeque<PerceivedSelf>,
     stab_capacity: usize,
     rng_mistake: Rng,
@@ -141,6 +145,7 @@ impl Driver {
             decision,
             planner: Planner::new(),
             controller,
+            lock_release: LockRelease::new(),
             stab_buffer: VecDeque::with_capacity(stab_capacity),
             stab_capacity,
             rng_mistake: rng.derive("mistake"),
@@ -270,7 +275,7 @@ impl Driver {
             target_offset,
             obs.own_aero_wake,
         );
-        let input = self.controller.update(
+        let mut input = self.controller.update(
             &plan,
             &perceived,
             &stabilise,
@@ -280,6 +285,20 @@ impl Driver {
             &mut self.rng_precision,
             obs.own_aero_wake,
         );
+        // Front-lock release (docs/phase-4-lock-release.md): the driver feels a front
+        // lock-up (true slip, read-only from the state, 3-tick tactile delay) and lifts
+        // the pedal. Applied after every Controller cap / rate limit; only lowers.
+        let front_slip = obs.state.wheels[WheelIndex::FrontLeft as usize]
+            .slip_ratio
+            .abs()
+            .max(
+                obs.state.wheels[WheelIndex::FrontRight as usize]
+                    .slip_ratio
+                    .abs(),
+            );
+        input.brake = self
+            .lock_release
+            .apply(front_slip, stabilise.speed, input.brake);
 
         // confidence / ミス更新（次 tick 以降に効く。真値で判定する）。
         let clean = truth.within_limits

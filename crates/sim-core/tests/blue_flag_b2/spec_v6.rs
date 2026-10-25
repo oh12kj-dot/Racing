@@ -344,7 +344,9 @@ pub const FIXTURES_V6: [FixtureV6; 11] = [
         0xB2_1001,
         &LAPPING,
         Fault::None,
-        Expect::HeadBitwise(0x2c948728897a46db),
+        // Re-frozen for the front-lock release (docs/phase-4-lock-release-results.md);
+        // the pre-release value was 0x2c948728897a46db.
+        Expect::HeadBitwise(0xe02740c412a5ad08),
         AT_WARMUP,
         None,
         Release::Authority,

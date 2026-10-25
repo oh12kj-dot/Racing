@@ -378,7 +378,9 @@ pub const FIXTURES_V4: [FixtureV4; 11] = [
         // Recorded at 03b6504 (the commit before the B2 state machine) with the v1 flag-free
         // runner (`baseline::run_flag_free_digest`, which also reproduces the v1 value
         // 0x2ac1702d75660de0 there): FNV-1a digest of every tick of all cars.
-        Expect::HeadBitwise(0x2c948728897a46db),
+        // Re-frozen for the front-lock release (docs/phase-4-lock-release-results.md);
+        // the pre-release value was 0x2c948728897a46db.
+        Expect::HeadBitwise(0xe02740c412a5ad08),
         false,
     ),
 ];

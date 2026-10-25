@@ -43,12 +43,15 @@ fn run_newton(track: &Track, mut s: f64, p: Vec3, n: usize) -> Vec<f64> {
 #[ignore]
 fn diag_projection_synth() {
     let track = load_track(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/tracks/aoyama_ring.track.json"),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json"),
     )
     .unwrap();
     let s0 = 3340.0;
     println!("kappa({s0}) = {:.4}", track.frame_at(s0).curvature);
-    for &t in &[2.0, 4.0, 6.0, 8.0, 12.0, -7.0, -20.0, -31.0, -37.0, -60.0, -100.0] {
+    for &t in &[
+        2.0, 4.0, 6.0, 8.0, 12.0, -7.0, -20.0, -31.0, -37.0, -60.0, -100.0,
+    ] {
         let p = track.track_to_world(TrackCoord::new(s0, t));
         // production path: hint = s0 - 0.5 (previous tick), 8 corrections after closest_s
         let c = track.world_to_track(p, Some(s0 - 0.5));
