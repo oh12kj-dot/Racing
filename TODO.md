@@ -48,7 +48,11 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-**Opus 裁定待ち**（[Amendment 4](docs/phase-5-engagement.md) 項目3: P2/P3 が未達のため、新しい evidence なしに追加 amendment は行わない）。P5-1e は目標速度が律速でないことを示した（v_target が攻撃車速度を大きく上回る）。裁定の論点: 攻撃車が Setup 進入時に先行車より遅い理由（スロットル則・横移動・パワートレイン）の有界診断の要否、またはゲイン定義の見直し。P5-2 の精緻化（Commit）は P5-1 系 fixture が PASS してから。
+[Phase 5 Amendment 5](docs/phase-5-engagement.md)（P5-1f）: Setupはopponentをlatchしfull snapshotから中心車間≤120mの間追跡（Following mode喪失では終了しない）、Setup縦則は全区間、Assessも120m以内なら10sまでopponent保持。Setup phaseごとに両車の自車free-air速度比を計測。fixture P5-1fを先にcommitし1回実行。Sonnet high。
+
+IMPORTANT IMPLEMENTATION CONTRACT:
+- Setup終了: gap>120m・opponentが前方でない・suppression・Amendment 3の直線規則のみ。新規RNG禁止、CRITICAL不変、Setup外のFollowing不変。
+- 変わったdigestは旧→新で列挙。TASK-4-9 R1/R2報告（scratch runner削除）。結果を見て定数を変えない。
 
 ## 別件（B2外）
 

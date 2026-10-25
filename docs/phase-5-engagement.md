@@ -276,3 +276,39 @@ that.
    without thresholds.
 3. **If P2 or P3 still fail**, report with traces. No further amendment is made
    without new evidence.
+
+## Amendment 5 (2026-10-25, Opus, after P5-1e)
+
+[P5-1e](phase-5-p5-1e-results.md) is retained: FAIL on P2 and P3. New evidence:
+
+- In Setup, `v_used = v_free`, so the Setup target was never the limiter.
+- Setup entries happen only on straights (1400 of 1409 ticks). At every entry
+  the lead was already 2.6–4.0 m/s faster.
+- The attacker had been held by the ordinary Following law through the
+  preceding corner, in Assess. That law costs the corner-speed advantage the
+  diagnostic measured (6–11% higher minimum corner speeds).
+- Four of five Setup phases ended by **lost Following / belief drop**. The gap
+  grew past the Following exit range, so Setup could never reach the corner
+  where the attacker is faster.
+
+1. **Setup owns its opponent.** Once Setup is entered, the opponent is latched
+   and tracked from the full delayed snapshot while the centre gap is at most
+   `FOLLOW_SEARCH_MAX_M` (120 m). Losing the Following *mode* no longer ends
+   Setup. These still end it:
+   - the gap exceeding 120 m
+   - the opponent no longer ahead
+   - suppression (Avoidance or Blue Flag)
+   - the latched-straight rules of Amendment 3
+2. **Setup's longitudinal rule** (Amendment 4) applies in every section,
+   corners and braking zones included. That is where the attacker's pace
+   advantage lies.
+3. **Assess persistence.** In the same way, Assess keeps its opponent through
+   a Following-mode loss while the gap is at most 120 m, for up to 10 s, so it
+   can re-enter Setup on the next target straight.
+4. **Instrumentation.** Report, per Setup phase, the attacker's and the lead's
+   speed relative to each car's own free-air speed at the same station. Use
+   the free-air laps from `diag_p5_reachability`. This settles whether any
+   residual straight-line deficit remains.
+5. **Fixture P5-1f.** P5-1e's setup and predicates. Commit it before the run.
+   If P2 or P3 still fail, the instrumentation above is the evidence for
+   the next ruling.
