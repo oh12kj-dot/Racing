@@ -43,7 +43,12 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-**NEXT = Opus が P5-1 結果をレビューし、P5-2（Commit/Alongside/Resolve/Aborted、S-03）の契約を精緻化する。** 特に [結果](docs/phase-5-p5-1-results.md) の「Deviations and questions for Opus」（Setup到達性、gate Tのlead除外、Assess dwell、gain定義）。Sonnet向けタスクはその後に本節へ書く。
+[Phase 5 Amendment 1](docs/phase-5-engagement.md)（P5-1b）を実装: Assessのclosingを潜在pace差（自車速度profile−lead知覚速度の直線平均、負は0）へ、slipstream便益はg_setup=MIN_GAP_M+0.30s·vで評価、Setup中の直線ではFollowing目標車間をmin(通常,g_setup)へ。fixture P5-1b（無脚本2台、lead pace0/attacker pace1、120s）を先にcommitして1回実行。Sonnet high。
+
+IMPORTANT IMPLEMENTATION CONTRACT:
+- 縦制御は既存Following controllerのまま目標車間だけ変更。制動点到達で通常目標へ戻す。
+- gate T: Setupはlead除外、Commitはlead非除外（P5-2）。新規RNG禁止、CRITICAL不変。
+- 変わったdigestは旧→新で列挙。TASK-4-9 R1/R2のSetup進入数を報告（閾値なし）。結果を見て定数を変えない。
 
 ## 別件（B2外）
 

@@ -120,3 +120,46 @@ amendment.
 Every scenario fixture is committed before its run. Evidence-first handling of
 failures applies, and no constant is tuned after results. Acceptance is by test
 (TESTING.md scenario criteria). Every result states that it is not a proof.
+
+## Amendment 1 (2026-10-25, Opus, after P5-1)
+
+The [P5-1 results](phase-5-p5-1-results.md) are retained: the scripted fixture
+passed, and there was no re-freeze. Evidence: unscripted Following never
+produces a positive gain (−19 to −29 m over 10 configurations, and no Setup
+entry in the TASK-4-9 races). Following keeps the gap at ~0.75 s, which is
+beyond the wake's effective range. The closing speed it leaves is ≈0, so
+neither the slipstream benefit nor the measured closing can be positive.
+That is a design defect of the Assess input, not a tuning issue.
+
+1. **Potential pace.** Assess uses a *potential* closing speed in place of the
+   Following-limited one:
+   - The closing term is `mean over the next straight of max(0,
+     v_profile_ego(s) − v_lead_perceived)`. This is ego's own speed profile,
+     including its `pace` ability, so it expresses
+     `vehicle_performance_delta`.
+   - The slipstream benefit is evaluated at the **Setup gap**
+     `g_setup = MIN_GAP_M + 0.30 s·v` (centre gap), not at the current gap.
+   - `margin_commit` is unchanged.
+2. **Close-up in Setup.** While in Setup and on the straight (speed profile not
+   decreasing ahead), the Following target gap becomes
+   `min(normal target, g_setup)`. Leaving the straight, at the braking point,
+   restores the normal target. Longitudinal control stays inside the existing
+   Following controller; only its target gap changes.
+3. **Answers to the P5-1 questions:**
+   - Gate T excludes the lead in Setup. In Commit the lead is **not** exempt:
+     lateral clearance to the lead is required.
+   - Wake lateral separation is 0 beyond 1.0 m: confirmed.
+   - The 0.5 s Assess dwell applies on every entry.
+   - EngagementLog is derived on demand: confirmed.
+4. **Fixture P5-1b.** An **unscripted** two-car run with no scripted brake
+   event:
+   - The lead has `pace` 0 and the attacker `pace` 1, with both other
+     abilities as in P5-1.
+   - It runs for 120 s.
+   - Predicates: at least one Setup entry; in Setup the centre gap falls below
+     the normal target and reaches `g_setup` + 5 m or less on a straight;
+     `cd_mult` in Setup is below 1.0; no contact.
+   - Also report the Setup entry count in TASK-4-9 R1 and R2, without a
+     threshold.
+
+   Commit the fixture before the run. The scripted P5-1 fixture stays as it is.
