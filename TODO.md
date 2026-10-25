@@ -50,7 +50,12 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-Opus裁定待ち（[Amendment 5](docs/phase-5-engagement.md) 項目5）: P5-1f も P2/P3 FAIL。根拠は[P5-1f結果](docs/phase-5-p5-1f-results.md)の free-air 速度比（Setup中の攻撃車は自車free-airの約95%、先行車は約100%）。裁定が出るまで挙動を変更しない。
+[Phase 5 Amendment 6（Opus再設計）](docs/phase-5-engagement.md)（P5-1g）: Attackerに`Pressure`を追加。held-up証拠（直近5sでFollowing項binding≥50%）で進入、gain予測なし。Pressure中は全区間でv_target=min(v_free, F-1 cap, v_hold)、g_close=MIN_GAP_M+(0.20+0.20·(1−aggression))s·v。gain評価はCommit（P5-2）へ移しAssess→Setupのgain gateは削除。fixture P5-1gを先にcommitし1回実行。Sonnet high。
+
+IMPORTANT IMPLEMENTATION CONTRACT:
+- 離脱: held-up<20%が10s、gap>120m、opponent非前方、suppression。opponent追跡はAmendment 5。Setupの横移動はPressure内の直線でgate G/T経由。
+- 新規RNG禁止、CRITICAL不変、Pressure外のFollowing不変。変わったdigestは旧→新。結果を見て定数を変えない。
+- P5-1gがgap述語で不合格ならそれ以上amendしない（ユーザーへ報告）。
 
 ## 別件（B2外）
 

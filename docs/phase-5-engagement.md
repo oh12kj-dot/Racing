@@ -312,3 +312,71 @@ that.
 5. **Fixture P5-1f.** P5-1e's setup and predicates. Commit it before the run.
    If P2 or P3 still fail, the instrumentation above is the evidence for
    the next ruling.
+
+## Amendment 6: Opus redesign proposal after six P5-1 failures (2026-10-25)
+
+The user asked that Opus propose a solution if failures continue. P5-1b through
+P5-1f failed on the same predicates (the gap never reaches `g_setup`). The
+evidence converges:
+
+- **The faster car has the speed.** It is 5.6% faster in free air, with 6–11%
+  higher minimum corner speeds (diag 4cc1db0).
+- **Assess holds it back in the corners.** It is held by the ordinary Following
+  law there. P5-1f entered Setup at **0.861** of its own free-air speed, at a
+  straight start right after such a corner. It then only recovered toward
+  0.989 along the straight, with `v_used = v_free`, while the lead ran at
+  0.999.
+- **Setup never starts early enough.** It is gated by a *predicted pass gain*
+  on a straight, so it starts at straight entry when the deficit is already
+  built in. The gain estimate is noisy, which made Setup rare: one phase in
+  120 s in P5-1f.
+
+**Diagnosis of the design.** "Close up behind a slower car" and "decide to
+attempt a pass" are different decisions. The contract bundled both into
+Setup's predicted-gain gate. A real driver who is held up applies pressure
+everywhere on the lap first, at the closest safe distance and especially in
+corners. Only after that does a pass opportunity appear.
+
+**Proposal (supersedes Amendments 1–5 for the entry into close following;
+their safety pieces are kept):**
+
+1. **New Attacker phase `Pressure`,** between Assess and Commit. Setup becomes
+   a sub-state of Pressure on the target straight.
+   - **Enter:** after held-up evidence alone. The Following term must bind
+     (`v_target_used < v_target_free`) for at least 50% of the last 5 s, with
+     the same lead. **No gain prediction is involved.**
+   - **Leave:** when the held-up evidence stays below 20% for 10 s, the gap
+     exceeds 120 m, the opponent is no longer ahead, or Avoidance or Blue Flag
+     suppresses it.
+2. **Longitudinal rule in Pressure, everywhere** (corners, braking zones and
+   straights): `v_target = min(v_free, f1_kinematic_v_cap, v_hold)`, where
+   `v_hold = v_lead + 0.6·(gap − g_close)` applies when `gap ≤ g_close + 5 m`.
+   - `g_close = MIN_GAP_M + T_close·v`, with
+     `T_close = 0.20 s + 0.20 s·(1 − aggression)`. This replaces `g_setup`.
+   - Opponent tracking is as in Amendment 5.
+   - The F-1 cap keeps the stopping-distance guarantee.
+   - Dirty air stays physical, so following through fast corners is naturally
+     harder.
+3. **The gain estimate moves to Commit only (P5-2).** At each braking point
+   in Pressure, Commit is evaluated using the realised closing and the
+   slipstream in the preceding straight. The Assess→Setup gain gate is
+   deleted. Setup's lateral move to the lead's line (|Δt| ≤ 1 m) happens on
+   straights within Pressure, through gates G and T.
+4. **Fixture P5-1g.** The same two-car setup. Predicates:
+   - Pressure is entered.
+   - Within 2 laps of entry the centre gap reaches `g_close` + 5 m or less.
+   - The attacker's corner speed ratio to its own free-air speed in Pressure is
+     at least 0.95.
+   - `cd_mult` is below 1 on a straight.
+   - No contact, and the run is repeatable.
+
+   Also report the TASK-4-9 R1/R2 results: Pressure counts, minimum gaps,
+   rear-end and contacts by kind.
+5. **Stop rule.** If P5-1g fails its gap predicate, the **user is informed
+   before any further amendment**. Opus will then present options, including
+   accepting a simpler overtaking model.
+
+Rationale: this separates a physically grounded behaviour (pressure by a faster
+car) from a predictive decision (when to attempt the pass). The evidence shows
+the prediction was the gate that kept failing. Phase 4's Following is
+unchanged outside Pressure.
