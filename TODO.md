@@ -1,7 +1,7 @@
 # TODO.md — 現在実行するタスク
 
 更新: 2026-10-25。まず[HANDOFF](HANDOFF.md)を読む。
-現在: Phase4 / TASK-4-8 B2。A/B1実装済み。
+現在: **Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）**。以下のTASK-4-8/B2記述は履歴（Phase 4内で完了）。次はPhase 5。
 [有限観測](docs/phase-4-blue-flag-forward-settling-results.md)は2,503,008候補の全件照合と全6出力の未改変SHA256再現まで完了。
 B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（ADR-0008）、B2-1〜B2-3、Amendment 2（448ea2d）、Amendment 3（cdae4d0）、Amendment 4（ea9a1ef）、Amendment 5（c642e98: 通過回廊=基準trajectory周り）実装済み。fixture v1は4/11 PASS、v2は1/11、v3は4/11、v4は8/11、v5（事前登録2caefa6、event-relative trigger）は8/11 PASS・3 FAIL、v6（事前登録7b81b60、Amendment 6）は9/11 PASS・2 FAIL、v7（事前登録777660d、Amendment 7）は10/11 PASS・1 FAIL（[結果v7](docs/phase-4-blue-flag-b2-fixture-results-v7.md)、[結果v6](docs/phase-4-blue-flag-b2-fixture-results-v6.md)、[v5](docs/phase-4-blue-flag-b2-fixture-results-v5.md)、[v4](docs/phase-4-blue-flag-b2-fixture-results-v4.md)、[v3](docs/phase-4-blue-flag-b2-fixture-results-v3.md)、v1/v2は[v1](docs/phase-4-blue-flag-b2-fixture-results.md)・[v2](docs/phase-4-blue-flag-b2-fixture-results-v2.md)に保持）。reserved-C2-ownershipは未証明。
 過去の全文・裁定はGit ced4d8e:TODO.mdに保存。
@@ -29,17 +29,17 @@ B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（
 - [ ] B2 production退避・旗生成配線実装と検証。
 - [x] Stage C事前登録・長時間受け入れ → PASS（ACCEPTED_BY_TEST）。
 - [x] 前輪lock release（[契約](docs/phase-4-lock-release.md)、[結果](docs/phase-4-lock-release-results.md)）: car5 60分replicaでdeparture消失、前輪lock onset 291→52、excursion 2→0、contact 46→46。変更digest 9件を再凍結。
-- [x] TASK-4-9統合受け入れ実行（[結果](docs/phase-4-task-4-9-results.md)）: 判定1/2/5/6 PASS、判定3 FAIL（R1・R2とも car22→21 ヘアピン出口 s≈3331 で車間<6mが1.13〜1.48s）、判定4 R1 NO_EXPOSURE（旗0・周回遅れなし）。Phase4未完了、Opus裁定待ち。
+- [x] TASK-4-9統合受け入れ（[結果](docs/phase-4-task-4-9-results.md)）: 判定1/2/5/6 PASS、判定3は補正定義（centre gap）でR1・R2とも0違反PASS（bumper定義の旧結果は保持。digest登録値と一致）、判定4 R1はNO_EXPOSURE（Opus裁定でnote付き受け入れ）。Phase 4 ACCEPTED WITH NOTE。
 
 契約: [Blue Flag](docs/phase-4-blue-flag.md)、[保持する事前登録](docs/phase-4-blue-flag-forward-settling.md)。
 uniform評価誤差boundで端点接触を証明できない問題と、実際の丸めterminal逆転を混同しない。
 scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/閾値/asset/seed/数値予算を結果に合わせて変更しない。
 全幾何証明・B2凍結・TASK-4-8完了は未達。
 
-# NEXT: OPUS DISPOSITION (TASK-4-9)
+# NEXT: OPUS PHASE 5 DESIGN CONTRACT
 
-[TASK-4-9結果](docs/phase-4-task-4-9-results.md)の裁定。Phase4は判定3（R1/R2: 同一ペアcar22→21、ヘアピン出口s≈3315-3345、bumper gap 4.1-5.7mが68〜89 tick）と判定4（R1: 旗0でNO_EXPOSURE。lock release後は周回遅れが発生せず2 seed とも旗0・overtake 0）で未完了。
-再実行・調整はしない。Opusが(a)判定3の定義/MIN_GAP_Mのbumper gap適用の妥当性（Decisionのcentre gap基準 vs 登録のbumper gap）とヘアピン出口の実挙動、(b)青旗exposureの得方（Stage Cは能力差で1旗、今回0）を裁定し、次の設計を決める。報告のみ項目（drop-off候補148/161、ヘアピンs≈3280に約100/run）も材料。
+Phase 4完了（note: 青旗の自然レースexposureなし。周回遅れが発生するようになったらStage Cを再実行）。次はOpusがPhase 5（Overtaking + Defending + Side-by-side、[PLAN](PLAN.md)）のDesign Contractを確定する。
+材料: TASK-4-9報告項目（drop-off候補148/161はヘアピンs≈3280に集中、overtake 0、Attacking未実装）。ヘアピン出口のdrop-offはPhase 5でコーナー出口バトルと併せて検討。
 
 ## 別件（B2外）
 

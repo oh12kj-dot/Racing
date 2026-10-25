@@ -4,8 +4,8 @@
 
 
 Last updated: 2026-10-02
-Current Phase: **Phase 4 — Following + Traffic Awareness（TASK-4-8設計）**
-TASK-4-6bとS-02円形条件の受け入れは完了。Blue Flag（TASK-4-8）はA/B1/B2（ADR-0008ハイブリッド受け入れ）とStage C（24台60分、ACCEPTED_BY_TEST）まで完了（docs/phase-4-blue-flag-stage-c-results.md）。次はTASK-4-9統合受け入れ。詳細な現在状態はHANDOFF.md。
+Current Phase: **Phase 5 — Overtaking + Defending + Side-by-side（次: Opus が Design Contract を確定）**
+Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）。TASK-4-9統合受け入れは判定1/2/3(補正: centre gap)/5/6 PASS。判定4 R1 は NO_EXPOSURE（自然レースで旗が出ない。周回遅れなし）で、周回遅れが発生するようになったら Stage C を再実行する（docs/phase-4-task-4-9-results.md）。詳細な現在状態はHANDOFF.md。
 （Phase 0〜3 完了。Phase 3 Exit Criteria = UE5 実現可能性検証は TASK-3-11 で
 確定——推奨「UE5 続行」。詳細は `HANDOFF.md` 参照）
 

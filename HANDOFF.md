@@ -5,12 +5,11 @@
 
 ## 再開点
 
-Phase4 / TASK-4-9統合受け入れ実行済み（[結果](docs/phase-4-task-4-9-results.md)）。**Phase4は未完了**、Opus裁定待ち。
+**Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）。** 次は Opus が Phase 5 の Design Contract を確定する（[PLAN](PLAN.md)、TODO の NEXT）。
 
-1. R1/R2（24台60分、seed 0x5C00_0001 / 0x4900_0001）: 判定1（integrity）・2（rear-end接触0）・5（B2 fixtures v7 run4 10/11、#8のみ既知FAIL）・6（bitwise replay）PASS。
-2. 判定3 FAIL（両run、car22→21、ヘアピン出口s≈3315-3345でbumper gap<6mが1.13〜1.48s）。判定4はR1がNO_EXPOSURE（旗0。lock release後は周回遅れ・overtakeとも0）、R2は0 episodeで失敗ではない。
-3. 報告項目: time gap分布、drop-off候補148/161（ヘアピンs≈3280に集中）、lock onset 52/42、接触は両runともstart phaseのみ。
-4. 次: Opusが判定3の定義（bumper gap vs Decisionのcentre gap）とヘアピン出口挙動、青旗exposureの得方を裁定。再実行・調整はしない。ACCEPTED_BY_TEST (ADR-0008)は統合には付与しない。
+1. TASK-4-9（[結果](docs/phase-4-task-4-9-results.md)）: 判定1/2/5/6 PASS。判定3は補正定義（centre-to-centre gap < MIN_GAP_M が1.0s超）で R1・R2とも0違反 PASS（bumper定義の旧結果は保持。再実行のdigestは登録値 0xdab04941c998818a / 0x0e88d7da74a3e848 と一致）。
+2. note: 判定4 R1 は NO_EXPOSURE（旗0、周回遅れなし）。青旗は B2 fixtures と Stage C で受け入れ済み。周回遅れが発生するようになったら Stage C を再実行。
+3. Phase 5 材料: drop-off候補148/161（ヘアピンs≈3280に集中）、overtake 0、car22→21 ヘアピン出口は centre gap 約9-15m / 約13m/s。
 
 ## 証拠と限界
 

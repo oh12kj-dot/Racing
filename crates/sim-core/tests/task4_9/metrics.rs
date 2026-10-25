@@ -296,6 +296,9 @@ pub struct TickObs {
     pub lead: Option<usize>,
     /// Bumper-to-bumper gap to `lead` [m] (meaningful when `lead` is `Some`).
     pub gap_m: f64,
+    /// Centre-to-centre arc gap to `lead` [m] (the perception `gap_s` definition; the
+    /// corrected criterion 3 compares this with `MIN_GAP_M`).
+    pub centre_gap_m: f64,
     pub speed: f64,
     pub excluded: bool,
     pub excluded_follower_only: bool,
@@ -335,6 +338,12 @@ pub struct Bunch {
     pub start_tick: u64,
     pub start_s: f64,
     pub ticks: u64,
+}
+
+/// Corrected criterion 3 predicate: the centre-to-centre arc gap is below `MIN_GAP_M`
+/// (`MIN_GAP_M` of `decision.rs` is compared with perception's centre `gap_s`).
+pub fn centre_below_min_gap(centre_gap_m: f64) -> bool {
+    centre_gap_m < id::MIN_GAP_M
 }
 
 #[derive(Default, Clone, Copy, Debug)]
@@ -382,6 +391,29 @@ struct Open {
     min_gap: f64,
     run: RunCounter,
     run_fo: RunCounter,
+    run_c: RunCounter,
+    run_c_fo: RunCounter,
+    cstat: CentreStat,
+}
+
+/// Centre-gap statistics of one Follow interval (non-excluded ticks), reported for the
+/// corrected criterion 3.
+#[derive(Clone, Copy, Debug)]
+pub struct CentreStat {
+    pub follower: usize,
+    pub lead: usize,
+    pub start_tick: u64,
+    pub end_tick: u64,
+    pub start_s: f64,
+    pub n: u64,
+    pub centre_sum: f64,
+    pub centre_min: f64,
+    pub speed_sum: f64,
+    /// Bumper gap over follower speed (speed above 1 m/s), summed.
+    pub timegap_sum: f64,
+    pub timegap_n: u64,
+    /// Centre gap over follower speed (speed above 1 m/s), summed.
+    pub centre_timegap_sum: f64,
 }
 
 /// Results shared by the trackers of all followers.
@@ -395,6 +427,12 @@ pub struct Aggregates {
     pub bunches: Vec<Bunch>,
     /// Sensitivity: follower-only exclusion.
     pub bunches_follower_only: Vec<Bunch>,
+    /// Corrected criterion 3 (centre gap, pair-based exclusion).
+    pub centre_bunches: Vec<Bunch>,
+    /// Corrected criterion 3, sensitivity: follower-only exclusion.
+    pub centre_bunches_follower_only: Vec<Bunch>,
+    /// Centre-gap statistics of every closed Follow interval.
+    pub centre_stats: Vec<CentreStat>,
     pub follow_ticks: u64,
     pub follow_ticks_excluded: u64,
     pub wake_all: (u64, f64, f64),
@@ -409,6 +447,9 @@ impl Default for Aggregates {
             intervals: Vec::new(),
             bunches: Vec::new(),
             bunches_follower_only: Vec::new(),
+            centre_bunches: Vec::new(),
+            centre_bunches_follower_only: Vec::new(),
+            centre_stats: Vec::new(),
             follow_ticks: 0,
             follow_ticks_excluded: 0,
             wake_all: (0, 0.0, f64::INFINITY),
@@ -443,6 +484,9 @@ impl FollowTracker {
 
     fn close(&mut self, end_tick: u64, end: EndClass, drop_off: bool, agg: &mut Aggregates) {
         let o = self.open.take().expect("an open interval");
+        let mut cs = o.cstat;
+        cs.end_tick = end_tick;
+        agg.centre_stats.push(cs);
         agg.intervals.push(Interval {
             follower: self.follower,
             lead: o.lead,
@@ -495,6 +539,22 @@ impl FollowTracker {
                 min_gap: f64::INFINITY,
                 run: RunCounter::default(),
                 run_fo: RunCounter::default(),
+                run_c: RunCounter::default(),
+                run_c_fo: RunCounter::default(),
+                cstat: CentreStat {
+                    follower: self.follower,
+                    lead,
+                    start_tick: o.tick,
+                    end_tick: o.tick,
+                    start_s: o.s,
+                    n: 0,
+                    centre_sum: 0.0,
+                    centre_min: f64::INFINITY,
+                    speed_sum: 0.0,
+                    timegap_sum: 0.0,
+                    timegap_n: 0,
+                    centre_timegap_sum: 0.0,
+                },
             });
         }
         let open = self.open.as_mut().expect("open");
@@ -511,15 +571,35 @@ impl FollowTracker {
             o.s,
             &mut agg.bunches_follower_only,
         );
+        let below_c = centre_below_min_gap(o.centre_gap_m);
+        open.run_c_fo.tick(
+            below_c && !o.excluded_follower_only,
+            who,
+            o.tick,
+            o.s,
+            &mut agg.centre_bunches_follower_only,
+        );
         if o.excluded {
             agg.follow_ticks_excluded += 1;
             open.run = RunCounter::default();
+            open.run_c = RunCounter::default();
             if o.speed > 1.0 {
                 agg.timegap_excluded_ticks += 1;
             }
             return;
         }
         open.run.tick(below, who, o.tick, o.s, &mut agg.bunches);
+        open.run_c
+            .tick(below_c, who, o.tick, o.s, &mut agg.centre_bunches);
+        open.cstat.n += 1;
+        open.cstat.centre_sum += o.centre_gap_m;
+        open.cstat.centre_min = open.cstat.centre_min.min(o.centre_gap_m);
+        open.cstat.speed_sum += o.speed;
+        if o.speed > 1.0 {
+            open.cstat.timegap_sum += o.gap_m / o.speed;
+            open.cstat.centre_timegap_sum += o.centre_gap_m / o.speed;
+            open.cstat.timegap_n += 1;
+        }
         open.n += 1;
         let delta = o.gap_m - open.mean;
         open.mean += delta / open.n as f64;
@@ -817,6 +897,7 @@ mod tests {
             avoiding: false,
             lead: Some(7),
             gap_m: 20.0,
+            centre_gap_m: 25.0,
             speed: 30.0,
             excluded: false,
             excluded_follower_only: false,
@@ -841,6 +922,69 @@ mod tests {
         }
         tr.finish(gaps.len() as u64, &mut agg);
         agg
+    }
+
+    fn run_centre_gaps(gaps: &[f64], excluded_at: &[u64]) -> Aggregates {
+        let mut agg = Aggregates::default();
+        let mut tr = FollowTracker::new(3);
+        for (i, g) in gaps.iter().enumerate() {
+            let mut o = obs(i as u64);
+            o.centre_gap_m = *g;
+            o.excluded = excluded_at.contains(&(i as u64));
+            tr.step(&o, &mut agg);
+        }
+        tr.finish(gaps.len() as u64, &mut agg);
+        agg
+    }
+
+    #[test]
+    fn centre_gap_bunching_needs_more_than_1_s_below_6_m_of_centre_gap() {
+        let mut gaps = vec![20.0; 10];
+        gaps.extend(vec![5.9; 60]);
+        gaps.extend(vec![20.0; 10]);
+        assert!(run_centre_gaps(&gaps, &[]).centre_bunches.is_empty());
+        let mut gaps = vec![20.0; 10];
+        gaps.extend(vec![5.9; 61]);
+        gaps.extend(vec![20.0; 10]);
+        let agg = run_centre_gaps(&gaps, &[]);
+        assert_eq!(agg.centre_bunches.len(), 1);
+        assert_eq!(agg.centre_bunches[0].ticks, 61);
+        assert_eq!(agg.centre_bunches[0].start_tick, 10);
+        // The bumper-gap metric (gap_m = 20 throughout) is independent.
+        assert!(agg.bunches.is_empty());
+    }
+
+    #[test]
+    fn centre_gap_of_exactly_6_m_is_not_below_and_exclusion_breaks_the_run() {
+        assert!(!centre_below_min_gap(6.0));
+        assert!(centre_below_min_gap(5.999));
+        assert!(run_centre_gaps(&vec![6.0; 500], &[])
+            .centre_bunches
+            .is_empty());
+        let gaps = vec![5.0; 100];
+        assert_eq!(run_centre_gaps(&gaps, &[]).centre_bunches.len(), 1);
+        let agg = run_centre_gaps(&gaps, &[50]);
+        assert!(agg.centre_bunches.is_empty());
+        assert_eq!(agg.centre_bunches_follower_only.len(), 1);
+    }
+
+    #[test]
+    fn a_bumper_violation_is_not_a_centre_violation_when_the_centre_gap_is_large() {
+        // Bumper gap 5 m (below 6) but centre gap 10 m: original fails, corrected passes.
+        let mut agg = Aggregates::default();
+        let mut tr = FollowTracker::new(3);
+        for i in 0..100u64 {
+            let mut o = obs(i);
+            o.gap_m = 5.0;
+            o.centre_gap_m = 10.0;
+            tr.step(&o, &mut agg);
+        }
+        tr.finish(100, &mut agg);
+        assert_eq!(agg.bunches.len(), 1);
+        assert!(agg.centre_bunches.is_empty());
+        assert_eq!(agg.centre_stats.len(), 1);
+        assert_eq!(agg.centre_stats[0].n, 100);
+        assert!((agg.centre_stats[0].centre_min - 10.0).abs() < 1e-12);
     }
 
     #[test]

@@ -157,6 +157,49 @@ fn replay_once(run_label: &'static str, label: &'static str, seed: u64, require_
     println!("{text}");
 }
 
+/// Criterion 3 re-evaluation (Opus disposition): the registered run is repeated bitwise
+/// (new label, no registered evidence is touched) so that the corrected centre-gap metric
+/// can be evaluated; the digest must equal the registered one.
+fn c3_reeval(label: &'static str, seed: u64, registered_digest: u64, require_exposure: bool) {
+    // Every registered hash except the preregistration document itself, which received the
+    // appended Opus disposition after the runs (the simulation sources are unchanged).
+    let bad: Vec<String> = identity::registered_hash_mismatches()
+        .into_iter()
+        .filter(|m| !m.starts_with("docs/phase-4-task-4-9-integration.md"))
+        .collect();
+    assert!(
+        bad.is_empty(),
+        "the sources are not the registered ones: {bad:#?}"
+    );
+    let result = runner::run(&runner::RunOptions {
+        seed,
+        ticks: identity::DURATION_SIM_TICKS,
+        dir: identity::EVIDENCE_DIR,
+        label,
+        require_exposure,
+    });
+    println!("{}", result.summary);
+    println!(
+        "C3REEVAL {label} digest {:#018x} registered {registered_digest:#018x} equal {}",
+        result.digest,
+        result.digest == registered_digest
+    );
+    assert_eq!(result.digest, registered_digest);
+    assert_eq!(result.ticks_run, identity::DURATION_SIM_TICKS);
+}
+
+#[test]
+#[ignore = "TASK-4-9 criterion 3 re-evaluation of R1 (target/task4-9/r1_c3)"]
+fn task4_9_r1_c3_reeval() {
+    c3_reeval("r1_c3", identity::SEED_R1, 0xdab0_4941_c998_818a, true);
+}
+
+#[test]
+#[ignore = "TASK-4-9 criterion 3 re-evaluation of R2 (target/task4-9/r2_c3)"]
+fn task4_9_r2_c3_reeval() {
+    c3_reeval("r2_c3", identity::SEED_R2, 0x0e88_d7da_74a3_e848, false);
+}
+
 /// R1: the Stage C configuration, seed `0x5C00_0001`, blue flags wired.
 #[test]
 #[ignore = "TASK-4-9 R1: 60 simulated minutes, one run only (target/task4-9)"]

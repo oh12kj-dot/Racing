@@ -177,3 +177,50 @@ behaviour digests that were re-frozen. No outcome changed. No regression.
 ## Verification
 
 `cargo test --release --workspace` passes (520 passed, 0 failed, 153 ignored, including the flag-free digests, i.e. Stage C criterion 5), `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `git diff --check` pass.
+
+## Criterion 3 re-evaluation (corrected definition)
+
+2026-10-25, after the [Opus disposition](phase-4-task-4-9-integration.md). The sections above are unchanged.
+Definition (Opus disposition): bunching is a Follow interval (same Follow-interval definition, same excluded windows,
+same lead rule) whose **centre-to-centre** arc gap (`signed_delta_s` of the centres, as perception's `gap_s`) stays
+below `MIN_GAP_M` (6 m) for more than 1.0 s continuously. The correction was made after seeing the results; it aligns
+the criterion with the meaning of an existing constant and picks no new threshold. The original bumper-gap result is
+kept unchanged above (1 violation each in R1 and R2).
+
+Method: the harness gained an additional metric (`centre_below_min_gap`, `centre_bunches`, per-interval `CentreStat`,
+unit-tested; the original bumper metric is untouched) and `task4_9_r1_c3_reeval` / `task4_9_r2_c3_reeval` (ignored).
+R1 and R2 were re-run exactly as registered (seeds `0x5C00_0001`, `0x4900_0001`, 216,000 ticks, same wiring) into
+`target/task4-9/r1_c3*`, `r2_c3*`; the registered evidence was not touched. All registered hashes other than the
+preregistration document (which received the appended disposition) were checked before each run.
+
+| | R1 | R2 |
+|---|---|---|
+| run digest | `0xdab04941c998818a` = registered | `0x0e88d7da74a3e848` = registered |
+| ticks | 216000 | 216000 |
+| criterion 3, original (bumper gap) | 1 violation (89 ticks, 1.48 s) | 1 violation (68 ticks, 1.13 s) |
+| **criterion 3, corrected (centre gap)** | **0 violations (longest 0 ticks) PASS** | **0 violations (longest 0 ticks) PASS** |
+| corrected, follower-only exclusion sensitivity | 0 | 0 |
+
+Car 22 behind car 21, hairpin-exit Follow intervals (s about 3311-3316; non-excluded ticks; time gap = bumper gap /
+follower speed, centre time gap = centre gap / follower speed):
+
+| Run | Interval (ticks) | Role | Centre gap mean / min [m] | Follower speed mean [m/s] | Time gap [s] (bumper / centre) |
+|---|---|---|---|---|---|
+| R1 | 24589-24706 | the original violation | 9.84 / 8.87 | 13.21 | 0.394 / 0.757 |
+| R2 | 42792-42903 | the original violation | 10.39 / 9.48 | 13.14 | 0.439 / 0.803 |
+| R1 | other car 22 / 21 hairpin intervals (5 in total in the window) | | 9.84-13.17 / 8.87-12.37 | 13.16-13.58 | 0.394-0.629 / 0.757-0.979 |
+| R2 | other car 22 / 21 hairpin intervals (5 in total in the window) | | 10.39-15.41 / 9.48-14.92 | 13.14-13.90 | 0.439-0.773 / 0.803-1.115 |
+
+The minimum centre gap in the previously failing intervals is 8.87 m (R1) and 9.48 m (R2), 2.9-3.5 m above
+`MIN_GAP_M`: the cars follow at about 13 m/s with the Decision's own floor respected. The earlier failure was the
+definition applying a centre-gap constant to a bumper gap (about one car length stricter). Full per-interval lines are in
+`target/task4-9/r1_c3.summary.txt` and `r2_c3.summary.txt`.
+
+### Overall verdict
+
+Criteria 1, 2, 3 (corrected), 5 and 6 pass; criterion 4 in R1 is `NO_EXPOSURE` (no flag, nobody lapped), which the
+disposition records as exposure, not safety.
+
+**Phase 4 ACCEPTED WITH NOTE (ACCEPTED_BY_TEST, ADR-0008): blue-flag natural-race exposure absent (criterion 4 R1
+NO_EXPOSURE).** If a future change makes lapping occur, Stage C is re-run then. Drop-off candidates (148 / 161, at the
+hairpin) and 0 overtakes are reported without a gate and go to Phase 5.

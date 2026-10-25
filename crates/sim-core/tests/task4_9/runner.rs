@@ -818,6 +818,7 @@ pub fn run(opts: &RunOptions) -> RunResult {
                 avoiding: avoiding[i],
                 lead: lead_id,
                 gap_m,
+                centre_gap_m: lead.map_or(f64::NAN, |(_, centre)| centre),
                 speed: e.vehicle.state().forward_speed(),
                 excluded: excl_pair,
                 excluded_follower_only: excl_fo,
@@ -1214,6 +1215,55 @@ pub fn run(opts: &RunOptions) -> RunResult {
             b.start_s,
             b.ticks,
             b.ticks as f64 / 60.0
+        )
+        .unwrap();
+    }
+    writeln!(
+        s,
+        "criterion 3 corrected (CENTRE arc gap below {} m for more than {} s): violations {}          (longest {} ticks); follower-only exclusion sensitivity {}",
+        id::MIN_GAP_M,
+        id::BUNCHING_MAX_S,
+        agg.centre_bunches.len(),
+        agg.centre_bunches.iter().map(|b| b.ticks).max().unwrap_or(0),
+        agg.centre_bunches_follower_only.len()
+    )
+    .unwrap();
+    for b in agg.centre_bunches.iter().take(100) {
+        writeln!(
+            s,
+            "  car {} behind {} from tick {} s={:.1} for {} ticks ({:.2} s)",
+            b.follower,
+            b.lead,
+            b.start_tick,
+            b.start_s,
+            b.ticks,
+            b.ticks as f64 / 60.0
+        )
+        .unwrap();
+    }
+    writeln!(
+        s,
+        "centre-gap detail of the Follow intervals of car 22 behind 21 with s in [3300, 3350]:"
+    )
+    .unwrap();
+    for c in agg
+        .centre_stats
+        .iter()
+        .filter(|c| c.follower == 22 && c.lead == 21 && (3300.0..=3350.0).contains(&c.start_s))
+    {
+        let n = c.n.max(1) as f64;
+        writeln!(
+            s,
+            "  ticks {}-{} start_s {:.1} samples {} centre gap mean {:.2} min {:.2} m, follower speed mean {:.2} m/s,              time gap bumper/speed mean {:.3} s, centre/speed mean {:.3} s",
+            c.start_tick,
+            c.end_tick,
+            c.start_s,
+            c.n,
+            c.centre_sum / n,
+            c.centre_min,
+            c.speed_sum / n,
+            c.timegap_sum / c.timegap_n.max(1) as f64,
+            c.centre_timegap_sum / c.timegap_n.max(1) as f64
         )
         .unwrap();
     }
