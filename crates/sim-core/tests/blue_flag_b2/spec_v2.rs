@@ -317,8 +317,9 @@ pub const FIXTURES_V2: [FixtureV2; 11] = [
         // Re-frozen for Phase 5 Amendment 6 (docs/phase-5-p5-1g-results.md); the P5-1f value was
         // 0x0678d5149006a867.
         // Re-frozen for Phase 5 Amendment 7 (docs/phase-5-amendment-7-results.md); the P5-1g
-        // value was 0x52971ddf9f14c3e4.
-        Expect::HeadBitwise(0xe02740c412a5ad08),
+        // value was 0x52971ddf9f14c3e4. Re-frozen again for the world_to_track Newton
+        // fallback (Amendment 7 item 3); the item 2 value was 0xe02740c412a5ad08.
+        Expect::HeadBitwise(0x82d473146badbe1b),
         false,
     ),
 ];

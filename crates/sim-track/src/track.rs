@@ -370,8 +370,29 @@ impl Track {
         f.position + f.lateral * c.t
     }
 
+    /// 固定点反復（8 回）が収束しなかった射影だけを続けて詰める減衰 Newton 法
+    /// （Phase 5 Amendment 7）。`s -= g / max(1 - kappa t, 0.25)`、ステップ幅は固定点
+    /// 反復と同じ `max_step` で制限、最大 8 回。入力 `s` で `|g| <= 1e-9` ならそのまま
+    /// 返す（収束済みの結果はビット単位で不変）。非有限の `g` も触らない。
+    fn newton_fallback(&self, p: Vec3, mut s: f64, max_step: f64) -> f64 {
+        for _ in 0..8 {
+            let f = self.frame_at(s);
+            let g = (f.position - p).dot(f.tangent);
+            if g.abs() <= 1.0e-9 || !g.is_finite() {
+                break;
+            }
+            let t = (p - f.position).dot(f.lateral);
+            let slope = (1.0 - f.curvature * t).max(0.25);
+            s = self.wrap_s(s + clamp(-g / slope, -max_step, max_step));
+        }
+        s
+    }
+
     /// ワールド座標 -> トラック座標。
     /// `hint` に前 tick の `s` を渡すこと（毎 tick 全車で呼ばれる）。
+    ///
+    /// 固定点反復（8 回）で `|g| <= 1e-9` に収束しなかった場合だけ、減衰 Newton 法で
+    /// 最大 8 回続ける（Phase 5 Amendment 7。ヘアピンのコース外点など）。
     pub fn world_to_track(&self, p: Vec3, hint: Option<f64>) -> TrackCoord {
         let mut s = self.centerline.closest_s(p, hint);
         let max_step = Self::FRAME_SPACING_M * 8.0;
@@ -383,6 +404,7 @@ impl Track {
             }
             s = self.wrap_s(s + clamp(-g, -max_step, max_step));
         }
+        s = self.newton_fallback(p, s, max_step);
         let f = self.frame_at(s);
         let t = (p - f.position).dot(f.lateral);
         TrackCoord::new(s, t)
@@ -391,9 +413,10 @@ impl Track {
     /// [`Track::world_to_track`] と同じ射影に収束情報を添えた監視用の変種。
     ///
     /// 返り値は `(座標, 収束したか, 補正反復回数)`。座標は `world_to_track` と
-    /// ビット単位で一致する（ループは逐語の複製。既存関数は変更しない）。
+    /// ビット単位で一致する（固定点ループは逐語の複製、Newton fallback は共通）。
     /// 「収束」は最終 `s` での `|g| = |(position - p)·tangent| <= 1e-9`
-    /// （非有限値は収束と見なさない）。反復回数は適用した補正ステップ数（0..=8）。
+    /// （非有限値は収束と見なさない）。反復回数は適用した固定点の補正ステップ数
+    /// （0..=8。従来どおり。Newton fallback のステップは数えない）。
     pub fn world_to_track_checked(&self, p: Vec3, hint: Option<f64>) -> (TrackCoord, bool, u32) {
         let mut s = self.centerline.closest_s(p, hint);
         let max_step = Self::FRAME_SPACING_M * 8.0;
@@ -407,6 +430,7 @@ impl Track {
             s = self.wrap_s(s + clamp(-g, -max_step, max_step));
             iterations += 1;
         }
+        let s = self.newton_fallback(p, s, max_step);
         let f = self.frame_at(s);
         let g = (f.position - p).dot(f.tangent);
         let t = (p - f.position).dot(f.lateral);
@@ -472,3 +496,6 @@ impl Track {
         self.start_finish_s
     }
 }
+
+#[cfg(test)]
+mod projection_tests;

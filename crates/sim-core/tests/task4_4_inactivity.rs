@@ -202,7 +202,11 @@ fn t_core_task4_4_p1_offline_inactivity_matches_pristine_hash() {
     // 前輪 lock release（`docs/phase-4-lock-release.md`）で再々基準化。単独走行でも
     // ブレーキ中の前輪スリップが 0.15 を超える区間があり 3 つとも変化した。旧値:
     // (a) 0x459a_5faa_115b_f64b, (b) 0xe9d3_4454_6a0a_d982, (c) 0x9c9c_44cb_a26c_d220。
-    const EXPECTED_A: u64 = 0xd408_984b_7cde_2fdd;
+    // Phase 5 Amendment 7 item 3 (world_to_track Newton fallback, docs/phase-5-amendment-7-results.md):
+    // wheel contact points of the lone cars in the hairpin that the fixed-point loop left unconverged
+    // are now refined, so (a), (b) and (c) all changed. Previous values: (a) 0xd408_984b_7cde_2fdd,
+    // (b) 0x02ad_8ad8_e3a7_dab0 (item 2), (c) 0xd79f_cabe_4fed_3c1c.
+    const EXPECTED_A: u64 = 0x95f2_3024_7865_c568;
     //
     // Phase 5 Amendment 1 (docs/phase-5-p5-1b-results.md): (b) is a 24-car grid whose
     // followers now reach Setup and close up; (a) and (c) are single cars and did not
@@ -216,8 +220,8 @@ fn t_core_task4_4_p1_offline_inactivity_matches_pristine_hash() {
     // (docs/phase-5-p5-1g-results.md); the P5-1f value was 0x7077_a7d7_44c6_411d.
     // Re-frozen for Phase 5 Amendment 7 (docs/phase-5-amendment-7-results.md); the P5-1g value
     // was 0xe454_5237_898e_5bf5.
-    const EXPECTED_B: u64 = 0x02ad_8ad8_e3a7_dab0;
-    const EXPECTED_C: u64 = 0xd79f_cabe_4fed_3c1c;
+    const EXPECTED_B: u64 = 0x8607_2814_de76_7b47;
+    const EXPECTED_C: u64 = 0x584b_9010_c234_f1be;
 
     let a = scenario_a_hash();
     let b = scenario_b_hash();
