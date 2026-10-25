@@ -36,10 +36,16 @@ uniform評価誤差boundで端点接触を証明できない問題と、実際�
 scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/閾値/asset/seed/数値予算を結果に合わせて変更しない。
 全幾何証明・B2凍結・TASK-4-8完了は未達。
 
-# NEXT: OPUS PHASE 5 DESIGN CONTRACT
+# NEXT SONNET TASK
 
-Phase 4完了（note: 青旗の自然レースexposureなし。周回遅れが発生するようになったらStage Cを再実行）。次はOpusがPhase 5（Overtaking + Defending + Side-by-side、[PLAN](PLAN.md)）のDesign Contractを確定する。
-材料: TASK-4-9報告項目（drop-off候補148/161はヘアピンs≈3280に集中、overtake 0、Attacking未実装）。ヘアピン出口のdrop-offはPhase 5でコーナー出口バトルと併せて検討。
+Phase 5開始。[Engagement契約](docs/phase-5-engagement.md)のスライスP5-1（EngagementBelief/EngagementLog型、Attacker Assess/Setupのみ＝スリップストリーム位置取り、lateral commit無し）を実装する。Sonnet high。
+
+IMPORTANT IMPLEMENTATION CONTRACT:
+- ADR-0009: beliefは各ドライバーの遅延知覚のみから。EngagementLogは導出のみでdriverへ戻さない。
+- 優先順位 Avoidance > BlueFlag > Engagement > Scenario。lateral移動はLateralPath（owner Engagement）経由のみ、gate G/T通過必須。
+- Assess: 同一leadをFollowing≥1.0s、次直線のgain評価（closing＋slipstream×直線長 vs gap+Σ長+margin_commit）。Setup: leadの線へ|Δt|≤1.0m。dwell/定数は契約D2/D5のとおり固定。
+- 新規RNG禁止、CRITICAL不変。Engagement機会の無い車は従来どおり（golden）。変わったdigestは旧→新で列挙。
+- 2台直線fixture（Setup進入と|Δt|縮小）を先にcommitしてから実行。結果を見て定数を変えない。
 
 ## 別件（B2外）
 

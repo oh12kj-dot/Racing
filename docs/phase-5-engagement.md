@@ -1,0 +1,122 @@
+# Phase 5 — Engagement design contract (Overtaking / Defending / Side-by-side)
+
+2026-10-25. **OPUS DESIGN CONTRACT: APPROVED for slice P5-1. Later slices are
+approved in outline and are refined per slice.** This contract unfreezes
+`crates/sim-driver/**` for the Engagement behaviour only. `crates/sim-vehicle/**`
+stays frozen. ARCHITECTURE.md §7 is refined by ADR-0009 (DECISIONS.md).
+
+## Starting facts (Phase 4 evidence)
+
+- **No passing today.** The 24-car 60-minute races produce **0 overtakes**.
+  Followers hold a time gap of about 0.75 s and never attempt a pass.
+- **Slipstream and dirty air exist** (`sim-core/src/wake.rs`: `cd_mult`,
+  `cl_front_mult`/`cl_rear_mult`). Followers already see `cl_front_mult` down
+  to 0.90.
+- **Owner-aware lateral path** (`lateral.rs`, from B2): `OffsetPath` /
+  R5B settling, owner tag, interruption, geometry gate G (`check_geometry`)
+  and traffic gate T (`check_traffic`). It is reused rather than duplicated.
+- **Priority** is Avoidance > BlueFlag > Scenario. Phase 5 inserts Engagement:
+  **Avoidance > BlueFlag > Engagement > Scenario**.
+
+## Must preserve
+
+- CLAUDE.md §5 invariants. AI outputs are controls only. No lap-time
+  randomisation. Fixed step and determinism. Station math goes through
+  `wrap_s`/`signed_delta_s`. Ranking is unchanged.
+- Abilities shape behaviour only through thresholds and accuracy (ARCHITECTURE
+  §6 table). No ability changes `v_max` directly.
+- No new RNG stream. Existing perception noise may be reused, but no new
+  draws are added to existing streams unless a slice contract says so.
+- Lateral motion only through `LateralPath` transitions, with heading ≤ .15 rad.
+  Instantaneous lateral jumps are impossible by construction (S-03 criterion).
+- Existing Following, wake, Avoidance, B2, envelope, rate-limit and lock-release
+  behaviour. A car with no engagement opportunity behaves exactly as before.
+  That is bitwise when no slice changes it, and the slice says so explicitly.
+
+## D1 — Engagement is a per-driver belief (ADR-0009)
+
+ARCHITECTURE §7 describes a *shared* Engagement object, but also requires
+independent perception for attacker and defender ("片方の誤認から接触が
+創発しうる"). These conflict: a shared mutable object leaks one driver's
+intent to the other. Decision:
+
+- Each Driver holds its own `EngagementBelief { role: Attacker|Defender,
+  opponent: CarId, phase, side, corner, phase_entered_at }`. It is built only
+  from that driver's delayed perception.
+- A world-level `EngagementLog` (for telemetry and the future Director) is
+  **derived** from both drivers' read-only beliefs every tick. It is never fed
+  back to any driver.
+- Phases are `Assess / Setup / Commit / Alongside / Resolve / Aborted`, as in
+  ARCHITECTURE. Each phase has a minimum dwell (hysteresis). Dwells are fixed per
+  slice.
+
+## D2 — Attacker phases (outline)
+
+| Phase | Enter | Behaviour | Leave |
+|---|---|---|---|
+| Assess | in Following on the same lead for ≥ 1.0 s | evaluate the next straight: predicted gain from closing speed with slipstream over the straight, compared with the needed distance `gap + Σ lengths + margin_commit` | Setup if the gain is positive; FreeAir/Following if the lead is lost |
+| Setup | gain > 0 and the next braking point ≥ `L_out(v) + d_setup` ahead | hold the slipstream: stay behind with \|Δt\| ≤ 1.0 m of the lead's line | Commit at the pull-out point; back to Assess if the gain becomes ≤ 0 |
+| Commit | remaining distance to braking ≥ `L_out(v)`, side space ≥ width + margin, gates G and T pass (lead not exempt) | OffsetPath to the chosen side (inside of the next corner preferred, then outside), owner Engagement | Alongside on overlap; Aborted if space is lost before overlap (R5B settling) |
+| Alongside | \|Δs\| < Σ half lengths | space obligation (D4); the planner's offset-curvature speed profile sets the braking point | Resolve when ahead by Σ half lengths + 5 m, or Aborted when behind by the same |
+| Resolve | ahead | checked return to the line (gates G and T, B2 Return machinery) | FreeAir |
+| Aborted | — | checked return behind the lead, then Following | Assess after a minimum dwell of 3.0 s |
+
+## D3 — Defender (outline; slice P5-3)
+
+- **Trigger:** an attacker is perceived behind within the following range and
+  closing.
+- **1 move rule:** at most **one** defensive lateral move per straight, toward
+  the inside of the next corner. There is no move while its own brake is
+  above 0.2 or inside the braking zone. There is no move toward an attacker
+  that already overlaps. Returning toward the racing line is allowed once.
+- **Space:** when alongside, the defender leaves the space set by D4.
+
+## D4 — Space obligation when alongside (slice P5-4)
+
+Both cars keep `|t_self − t_other| ≥ Σ projected half widths + s_min`, where
+`s_min = 0.5 m + 0.5 m·(1 − risk_tolerance)`. Neither car may push the other
+beyond `limit_bounds` minus the yaw-projected half width.
+
+- The inside car takes the inside offset line.
+- The outside car keeps its offset to the corner exit.
+- Each returns to the line through the checked return when it is clear.
+
+## D5 — Ability mapping (engineering values, fixed per slice before runs)
+
+| Ability | Effect |
+|---|---|
+| `aggression` | `margin_commit = 5 m + 10 m·(1 − aggression)` |
+| `racecraft` | abort sensitivity: abort Commit if side space drops below width + `1.0·(1 − racecraft)` m before overlap |
+| `defending_skill` | defend trigger range factor `0.8 + 0.4·defending_skill` |
+| `overtaking_skill` | `d_setup = 60 m − 30 m·overtaking_skill` |
+| `risk_tolerance` | `s_min` (D4) |
+
+These values are design choices, not results. Changes require a dated
+amendment.
+
+## Slices and acceptance
+
+- **P5-1 (this contract, detailed):** EngagementBelief and EngagementLog
+  types; Attacker **Assess** and **Setup** only, which means slipstream
+  positioning with no lateral commit. Telemetry is part of the slice.
+  - Setup may set a lateral target only toward the lead's line (|Δt| ≤ 1.0 m),
+    through an owner-Engagement OffsetPath. Gates G/T must pass, otherwise it
+    stays in Assess.
+  - Tests:
+    - unit tests for the phase logic, dwell and the gain evaluation
+    - a two-car straight fixture where the follower enters Setup and lowers
+      its |Δt| to the lead
+    - no change in behaviour when no lead is followed (golden tests)
+    - re-frozen digests listed old → new
+- **P5-2:** Commit / Alongside / Resolve / Aborted on straights, to meet
+  **S-03**: a straight pass using slipstream, through Assess→Setup→Commit,
+  with no instantaneous lateral move.
+- **P5-3:** Defender with the 1 move rule, to meet **S-06**.
+- **P5-4:** corner battles, inside and outside, with space obligation, to meet
+  **S-04** (contact rate < 15%), **S-05** and **S-07**.
+- **P5-5:** race-level acceptance. It is preregistered then, and re-runs S-08,
+  B2 v7 and the TASK-4-9 criteria with overtakes allowed.
+
+Every scenario fixture is committed before its run. Evidence-first handling of
+failures applies, and no constant is tuned after results. Acceptance is by test
+(TESTING.md scenario criteria). Every result states that it is not a proof.

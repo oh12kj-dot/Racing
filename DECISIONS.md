@@ -658,3 +658,16 @@ B2 退避の受け入れ根拠を二層に分ける。
 到達可能不確実性の証明を要する」要件と、最終 B2 の独立 Sol review 要件
 （実モデル確認不可）を、本 ADR と `docs/phase-4-blue-flag-b2-hybrid.md` の
 bounded independent Opus review に置き換える。
+
+## ADR-0009: Engagement は共有オブジェクトではなく各ドライバーの belief とする（Opus・2026-10-25）
+
+**決定**: ARCHITECTURE §7 の `Engagement` 共有オブジェクトを、各 Driver が自分の遅延知覚
+だけから作る `EngagementBelief` に置き換える。world レベルの `EngagementLog` は両者の
+belief から毎 tick 読み取り専用で導出し、テレメトリ／将来の Director にのみ使い、
+どのドライバーにも戻さない。
+
+**理由**: §7 自身が「Attacker / Defender は独立に Perception を持つ（片方の誤認から接触が
+創発しうる）」を要求しており、共有可変オブジェクトは一方の意図を他方へ漏らすため矛盾する。
+
+**影響**: フェーズ名（Assess/Setup/Commit/Alongside/Resolve/Aborted）・遷移入力・能力値の
+作用先は §7 のまま。契約: `docs/phase-5-engagement.md`。
