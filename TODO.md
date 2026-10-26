@@ -58,10 +58,11 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-Opus の裁定待ち。P5-2c が FAIL（車種差があっても Pressure の目標速度 cap が直線の速度差を使わせず Commit の tow 条件に届かない）。次スライスは Opus の再設計提案（braking-zone pass: 制動区間での追い抜き、[契約](docs/phase-5-car-variation.md) Out of scope の A）。Opus 契約が出るまで実装しない。
+[Controller縦制御契約](docs/controller-throttle-law.md): throttle=saturate(e/2.0 m/s)（全開は目標より2 m/s以上遅いとき）、F-1 capは接近中または最小車間+5m以内のときのみbinding。全hash再凍結（旧→新）、行動assertionが落ちたら停止報告。free-air表（前後）、Phase 4再受け入れ（TASK-4-9 R1/R2、B2 v7、S-08）、P5-2c run 2と混合24台レース。Sonnet high。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
-- 新規RNG禁止、CRITICAL不変。sim-vehicle凍結。車種specの値は結果を見て変えない。既存digest/goldenは不変であること（変われば停止して報告）。
+- brake則・deadband・traction/slide/pedal rate/lock release/tyre brake capは不変。sim-vehicle不変。新規RNG禁止、CRITICAL不変。
+- 行動assertion（hash以外）は変更しない。落ちたら停止。定数は結果を見て変えない。
 
 ## 別件（B2外）
 
