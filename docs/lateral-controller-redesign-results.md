@@ -223,3 +223,85 @@ three 60-minute runs (criteria 1 to 4), B2 v9 and the P5-2c fixture.
 2. B2 v9: #3 (hazard placement relative to the yielder's path) and #8 (seam delivery with a slower passer) remain open
    fixture-design items.
 3. S-08 N-2 stop and P5-2c run 2 (P1 only) as in section 9.
+
+## 12. After the corner-gap amendment (Phase 5 Amendment 8 and refinement, 2026-10-27)
+
+Opus: [Amendment 8 and refinement](phase-5-engagement.md). Implementation commit 2a38a07: the extra hold gap
+`c_corner t_corner` for every corner (no `leads_to_pass_straight` gate), with `t_corner` the largest over the current
+corner run and every run whose start lies in `[s, s + v T_OPEN]` (`T_OPEN` = 2.0 s), rising at once and falling at most
+2.0 m/s (state per engagement, reset when Pressure was not stepped on the previous tick). The first single-point version
+flapped between 18.5 m and 27.4 m at the junction of adjacent runs and broke the zero-tolerance grid test
+(`t_core_grid_b1_full_grid_start_one_lap_zero_corridor_deviation`); with the refinement that test passes unchanged.
+
+### 12.1 Re-freeze (hash only; the value was confirmed by running the test before it was changed)
+
+Workspace `cargo test --release --workspace --no-fail-fast`: one failure, `task4_4_inactivity` scenario (b); all
+behavioural assertions pass unchanged (grid_spawn zero-tolerance included). fmt, clippy `-D warnings` and
+`git diff --check` clean; sim-driver engagement unit tests 93 passed (4 new: span maximum against an independent
+brute force over the whole lap, no flap across adjacent runs with the 2.0 m/s limit, release at exactly 2.0 m/s, rise at
+once when the span reaches a corner).
+
+| Test | Previous | New |
+|---|---|---|
+| `task4_4_inactivity` (b) | `0x6c88039ac6861727` (7820504716219389735) | `0xf37f22b70e88319f` (17545780842876907935) |
+
+B2 fixture 11 (`0xb25915785a9b626b`), the transport traces and `no_signal_golden` are unchanged.
+
+### 12.2 B2 fixtures v10 (10a1bb4 spec, one run)
+
+[Results](phase-4-blue-flag-b2-fixture-results-v10.md): **10 of 11 pass**; #3 now passes (hazard on the yielder's
+candidate lane: Avoidance interruption 1, settling 1, episode completed); **#8 fails**: the realised pass ends 180 m before
+the seam (the passer gains 10 m/s to 26 m/s on the capped yielder), although the passer is closing at the delivery and
+the rule's `s_r`/`s_dead` lie past the seam. Monitors clean in every fixture.
+
+### 12.3 Re-acceptance (scratch runner copy of the TASK-4-9 harness, deleted after; evidence in `target/reaccept-a8/`)
+
+24 cars, 3600 s; mixed field = `variants::mixed_field_params`; seeds R1 `0x5C00_0001`, R2 and mixed `0x4900_0001`. The
+scratch runner reports in addition the centre gap of Pressure followers while the profile is decreasing at their station
+(a corner). Reference column: after the F-1 / Commit fixes, before this amendment (section 10).
+
+| | R1 | R2 | Mixed 24-car |
+|---|---|---|---|
+| digest | `0x40caaca167343197` | `0xe692d56d8241feba` | `0x266c32873a1ca3bb` |
+| criterion 1 integrity | PASS | **FAIL**: 3 wheel points beyond the limit by more than 1 m (worst -1.0011 m, car 21, tick 24685, s 280.3; rear-right) | **FAIL**: 14 wheel points (worst -1.0345 m, car 21, tick 30128, s 280.2; ticks 30121 to 30134) |
+| criterion 2 rear-end outside excluded windows | PASS (0) | PASS (0) | PASS (0) |
+| criterion 3 bumper gap < 6 m for more than 1 s | **FAIL**: 1 interval (car 11 behind 10, tick 5084, s 3269.0, 65 ticks); the centre-gap version: 0 | **FAIL**: 1 interval (car 20 behind 19, tick 33949, s 3330.2, 77 ticks); centre-gap version 0 | PASS (0) |
+| criterion 4 | PASS (flags 70, started 2, completed 2) | PASS (flags 68, 2/2) | PASS (flags 50, 5/5) |
+| contacts by kind [ticks / runs] | start-phase 1582/120, rear-end 0, side 28/8 (cars 18-19, ticks 5531 to 5589, s 3183 to 3205, excluded), other 0 | start-phase 1022/53, rear-end 0, side 0, other 0 | start-phase 871/49, rear-end 0, side 0, other 2/1 (cars 22-23, tick 17443, s 3306.8, excluded) |
+| overtakes after the start | 2 (car 0 passes cars 23 and 22) | 1 | 5 |
+| Commit / completed / aborts / AbortLate | 7 / 0 / 7 / 0 | 1 / 0 / 1 / 0 | 10 / 0 / 10 / 0 |
+| min centre gap of a Pressure follower in a corner | 8.67 m (tick 5115, car 11 behind 10, s 3266.1); 121 car-ticks below 12 m of 29,694 | 9.20 m (tick 33992, car 20 behind 19, s 3325.5); 47 of 32,601 | 11.87 m (tick 16336, car 9 behind 8, s 3349.7); 3 of 35,209 |
+| reference (before this amendment) | criteria 1, 2, 4 PASS, 3 FAIL; Commit 15 | criteria 1 to 4 PASS; Commit 16 | criteria 1, 4 PASS, 2 and 3 FAIL (the tick 60239 touch); Commit 26 |
+
+Evidence (no change made):
+
+- **The target of the amendment is met**: no rear-end contact outside the start-phase windows in any of the three fields,
+  and the mixed-field touch is gone (criteria 2 and 3 pass there). Attempts fall (Commit 15/16/26 to 7/1/10); no
+  completed pass, as before.
+- **Criterion 3 fails in the hairpin for R1 and R2.** The bumper gap is below 6 m for 1.08 s and 1.28 s at s 3269 and
+  3330 while the centre gap stays above 6 m (the corrected criterion has 0 violations): followers in Pressure arrive at the
+  hairpin at an 8.7 m to 9.2 m centre gap, i.e. a bumper gap of about 4 m to 4.5 m (car length 4.72 m).
+- **Criterion 1 fails by 1 mm to 35 mm beyond the 1 m limit** in R2 (3 wheel points) and the mixed field (14 wheel points)
+  on the same car (21) at the same place (s 275 to 285, the exit of the last corner onto the main straight), rear-right
+  wheel; R1 has 0. No recovery, no non-finite state, no Suspect crossing. Not diagnosed.
+- Contacts: all contacts in the three runs are inside the excluded start-phase windows (the early first lap).
+
+### 12.4 Stability specification and P5-2c
+
+- **Stability specification** (`controller_high_speed_lateral_stability_spec`): 22 of 22 cases PASS.
+- **P5-2c fixture, run 4** (one run, `target/phase5-p5-2c/fixture_run4.log`; run 3 saved as `fixture_run3.log`, identical
+  to run 2 byte for byte): **FAIL on P1 and now also P4.** P1: Commit 1, abort 1 (AbortedToPressure), completions 0
+  (commit_not_in_tow 4,906, gain short 2,155, too late 151 of 7,213 evaluations). **P4 NoContact: the two cars overlap at
+  tick 9889** in the hairpin (lead s 3289, v 22 m/s at tick 9840, attacker 8.6 m (centre) behind at 29.6 m/s; at tick 9730 the
+  attacker, 22.2 m behind, requested an extra gap of 12.97 m with `c_corner` 4.03 m/s and was at 58.6 m/s against the
+  lead's 51.3 m/s). Runs 2 and 3 had no contact (P4 held).
+
+### 12.5 Open items for the Opus ruling (updates section 11)
+
+1. The three 60-minute fields do not all pass criteria 1 and 2 (R2 and mixed fail criterion 1 by up to 35 mm; criterion
+   3 fails in the hairpin for R1/R2): Opus ruling before the independent audit.
+2. P5-2c run 4 has a hairpin contact (P4) that runs 2 and 3 did not: the extra gap is requested (12.97 m) but the
+   follower arrives 7.3 m/s faster at a 22 m gap; the late perception of the lead (`gap=None` until 11 m at -20 m/s in the
+   grid test) is recorded and unchanged.
+3. B2 v10 #8 (seam-spanning episode) is not demonstrable by placement; Stage C reports the count.
+4. S-08 N-2 stop as in section 9.

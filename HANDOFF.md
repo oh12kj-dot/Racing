@@ -1,13 +1,13 @@
 # HANDOFF.md — 現在状態
 
-更新: 2026-10-26。作業場所: C:\AI\App_Dev\Racing。
+更新: 2026-10-27。作業場所: C:\AI\App_Dev\Racing。
 更新開始HEAD: 6886799。文書自身のcommitは git log -1 で確認。
 
 ## 再開点
 
-**Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）。** Phase 5 は P5-1g＋Amendment 7、P5-2＋Amendment 1 まで実装・検証済み。fixture P5-2a・P5-2b・P5-2c は全てFAIL。**次は混合24台ヘアピン接触のOpus裁定（TODO の NEXT）、その後に独立Opus audit**。
+**Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）。** Phase 5 は P5-1g＋Amendment 7、P5-2＋Amendment 1 まで実装・検証済み。fixture P5-2a・P5-2b・P5-2c は全てFAIL。**次はAmendment 8再受入の未達（R2/混合の基準1、R1/R2の基準3、P5-2c P4）のOpus裁定（TODO の NEXT）、その後に独立Opus audit**。
 
-1. **横制御再設計（Amendment 2、bb19dd0）＋F-1 lead減速・Commit span gate（8941d41）はcommit済み**（[結果](docs/lateral-controller-redesign-results.md) §10）。hash再凍結済み・workspace 657 PASS。R1/R2は基準1〜4 PASS、混合24台は基準2のみFAIL: ヘアピン（tick 60239、car 16-17、s 3292、depth 0.028 m）の後追い接触。**原因診断済み（修正なし）**: Pressure/Setupの0.46 s車間followerがleadと同地点・同減速度で0.4 s遅れて制動、車間27.4→4.7 m。`c_corner t_corner`=21.6 mの追加車間は`engagement.rs:1720`の`leads_to_pass_straight`ゲートと`corner_run`の開始位置（制動後）で要求されない。B2 fixtures v9は9/11 PASS（#3 hazard配置、#8 seam delivery が未達、[v9結果](docs/phase-4-blue-flag-b2-fixture-results-v9.md)）。**次は Opus 裁定（TODO の NEXT）→ 実装・再受け入れ → 独立Opus audit**。S-08はN-2停止（参照木も同じ）、P5-2c run 2はP1のみFAIL。
+1. **コーナー車間Amendment 8＋refinementを実装・commit済み（2a38a07）**: Pressure/Setupは全コーナーで`c_corner t_corner`の追加車間（`s..s+v·2.0 s`内の全corner runの最大、増加は即時・減少は2.0 m/s以下）。[再受入§12](docs/lateral-controller-redesign-results.md)。後追い接触は3 field（R1/R2/混合）で0、混合のヘアピン接触は解消。task4_4 (b)のみ再凍結（`0xf37f22b70e88319f`）、workspaceの行動assertion不変。B2 fixtures v10は10/11（#3 PASS、#8 FAIL: パスが2コーナー手前で完了、[v10結果](docs/phase-4-blue-flag-b2-fixture-results-v10.md)）。**未達**: R2・混合の基準1（car 21 s≈280の後右輪が1〜35 mm超過）、R1・R2の基準3（ヘアピンのbumper gap、centre gapは0違反）、P5-2c run 4でヘアピン接触（P4、run 2/3は無し）。安定仕様22/22 PASS。**次は Opus 裁定（TODO の NEXT）→ 独立Opus audit**。
    前: 車種差（ADR-0010、実装b0a6d68、[結果](docs/phase-5-car-variation-results.md)）: spec gt_proto_b/c/d と World のspec別走行計画。fixture P5-2a/2b/2c は FAIL（[P5-2b結果](docs/phase-5-p5-2b-results.md)）。
 2. note: 判定4 R1 は NO_EXPOSURE（旗0、周回遅れなし）。青旗は B2 fixtures と Stage C で受け入れ済み。周回遅れが発生するようになったら Stage C を再実行。
 3. Phase 5 材料: drop-off候補148/161（ヘアピンs≈3280に集中）、overtake 0、car22→21 ヘアピン出口は centre gap 約9-15m / 約13m/s。
