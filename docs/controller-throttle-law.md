@@ -146,3 +146,37 @@ gain grows ∝ 1/L_d², and the steering lag and rate limit add phase loss.
    workspace (including B2 v7 #3), stop and report. Opus then decides with
    the user. Options include a lower-speed vehicle class or reverting the
    throttle fix.
+
+## Amendment 3 (2026-10-26, Opus, user-approved option 1): lateral demand in the traction cap
+
+The Amendment 2 search found no configuration that meets the spec
+(42cd91a). Its new evidence:
+
+- The fixture_03 divergence is **power-on**: cleared at throttle ≤0.6, not
+  at ≥0.8.
+- `traction_throttle_cap` evaluates the friction ellipse with the
+  **reference** curvature `kappa_traj`, which is ≈0 on a straight. A lane
+  change at full throttle therefore saturates the rear axle.
+
+The user chose this fix on 2026-10-26.
+
+1. **Change.** The traction cap's lateral term uses
+   `a_lat = max(v²·|kappa_path|, |a_lat_perceived|)`.
+   - `kappa_path` is the curvature of the path actually followed (offset path
+     incl. Δt'', the same value the steering feedforward uses).
+   - `a_lat_perceived` is the perceived lateral acceleration (|v·yaw_rate|,
+     from the existing perceived self, at its existing delay).
+   - The rest of the formula, `rear_axle_long_force` and the drive-force
+     estimate are unchanged. With no offset path and |v·r| ≤ v²|κ_traj|, the
+     result equals the old cap exactly.
+2. **Allowed in addition.** The Amendment 2 levers (a) and (b) only if the
+   spec still fails with item 1 alone. Record the result of item 1 alone
+   first.
+3. **Spec criterion 2 for the settle case.** Overshoot is measured as the
+   implementer defined it. If it is the only failing criterion and every
+   other criterion passes, it is reported for a separate Opus ruling. The
+   70 m/s criteria stay unrelaxed.
+4. **Verification.** As in Amendment 2 step 3–4: the spec, the workspace
+   (behavioural assertions incl. B2 v7 #3 and the T-AI tests), the re-freeze
+   table, then re-acceptance. That covers the free-air table, TASK-4-9 R1/R2,
+   B2 v7 run 5, the S-08 summary, P5-2c run 2 and the mixed 24-car race.
