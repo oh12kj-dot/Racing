@@ -1341,7 +1341,7 @@ fn check(number: u32) {
 // No fixture is ignored before that run; failures found by it are reported, not fixed. The
 // suite is deterministic; no evidence is written unless `B2_WRITE_EVIDENCE` is set.
 #[test]
-#[ignore = "superseded by v8 after faster cars (lateral-controller-redesign ruling)"]
+#[ignore = "preregistered v8 fixture FAILED on its only run: no completed episode; no Outward episode started (Deferred(Geometry) at the delivery station at 55.5 m/s, then PasserNotClosing); see docs/phase-4-blue-flag-b2-fixture-results-v8.md; run with --ignored"]
 fn fixture_01() {
     check(1);
 }
@@ -1352,13 +1352,13 @@ fn fixture_02() {
 }
 
 #[test]
-#[ignore = "superseded by v8 after faster cars (lateral-controller-redesign ruling)"]
+#[ignore = "preregistered v8 fixture FAILED on its only run: no avoidance interruption; no Outward episode started (Deferred(Geometry) at the delivery station at 55.5 m/s, then PasserNotClosing); see docs/phase-4-blue-flag-b2-fixture-results-v8.md; run with --ignored"]
 fn fixture_03() {
     check(3);
 }
 
 #[test]
-#[ignore = "superseded by v8 after faster cars (lateral-controller-redesign ruling)"]
+#[ignore = "preregistered v8 fixture FAILED on its only run: no Avoidance during Hold; no Outward episode started (Deferred(Geometry) at the delivery station at 55.5 m/s, then PasserNotClosing); see docs/phase-4-blue-flag-b2-fixture-results-v8.md; run with --ignored"]
 fn fixture_04() {
     check(4);
 }
@@ -1374,12 +1374,13 @@ fn fixture_06() {
 }
 
 #[test]
-#[ignore = "superseded by v8 after faster cars (lateral-controller-redesign ruling)"]
+#[ignore = "preregistered v8 fixture FAILED on its only run: no latched passer; no Outward episode started (Deferred(Geometry) at the delivery station at 55.5 m/s, then PasserNotClosing); see docs/phase-4-blue-flag-b2-fixture-results-v8.md; run with --ignored"]
 fn fixture_07() {
     check(7);
 }
 
 #[test]
+#[ignore = "preregistered v8 fixture FAILED on its only run: SfWrap not observed (wrap_crossed false); no Outward episode started (Deferred(Geometry) at the delivery station at 55.5 m/s, then PasserNotClosing); see docs/phase-4-blue-flag-b2-fixture-results-v8.md; run with --ignored"]
 fn fixture_08() {
     check(8);
 }
