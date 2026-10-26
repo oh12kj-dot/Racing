@@ -9,6 +9,7 @@
 //! Nothing here draws random numbers, and nothing here runs unless a caller asks:
 //! with no interruption the Planner only dispatches to [`OffsetPath`] unchanged.
 
+use crate::lateral_control::LateralGains;
 use crate::planner::OffsetPath;
 use crate::r5b::{R5b, R5bOutcome};
 use sim_line::{Corridor, PerformanceEnvelope, Trajectory};
@@ -635,6 +636,11 @@ pub(crate) fn check_geometry(
 // Interruption: R5B forward settling
 // ---------------------------------------------------------------------------
 
+/// Time-scale separation between the settling time `H / v` and the slowest designed
+/// closed-loop lateral mode `1 / omega_n_min` (Amendment 2 item 3; a standard design
+/// ratio, fixed).
+pub(crate) const SETTLE_TIME_SEPARATION: f64 = 2.5;
+
 /// Registered span multipliers `H / L` (outer loop of the search).
 pub(crate) const SETTLING_SPANS: [f64; 4] = [0.25, 0.5, 1.0, 2.0];
 /// Registered endpoint multipliers `D / (vehicle width + 1 m)` (inner loop).
@@ -672,11 +678,19 @@ pub(crate) enum SettlingOutcome {
 /// replaces `active` at station `s` (current offset state `(y, d, e)` read from the
 /// path, side = sign of `d`, `Y = y + side * D`). The first pair whose exact R5B
 /// certificate passes and whose sampled gate G passes over `H + 5 m` is returned.
+///
+/// Above [`crate::controller::BLEND_V_LO_MS`] (where the model-based lateral law is
+/// blended in) a pair is admitted only if it leaves the car time to settle within its
+/// designed bandwidth: `H / v >= SETTLE_TIME_SEPARATION / omega_n_min(v)`, with
+/// `omega_n_min` the slowest closed-loop lateral mode of the car's own designed gain table
+/// (`bandwidth`; `None` applies no constraint). The registered order is kept; infeasible
+/// pairs are only skipped (`docs/lateral-controller-redesign.md`, Amendment 2 item 3).
 pub(crate) fn plan_settling(
     ctx: &GeometryCtx<'_>,
     active: &LateralPath,
     s: f64,
     v: f64,
+    bandwidth: Option<&LateralGains>,
 ) -> SettlingOutcome {
     let track = ctx.track;
     let s = track.wrap_s(s);
@@ -699,6 +713,14 @@ pub(crate) fn plan_settling(
     let side = d.signum();
     let l = active.span();
     let width_step = ctx.vehicle_width + 1.0;
+    // Minimum settling time [s] at this speed; `None` at or below the blend start (no
+    // constraint).
+    let t_settle_min = match bandwidth {
+        Some(g) if v > crate::controller::BLEND_V_LO_MS => {
+            Some(SETTLE_TIME_SEPARATION / g.omega_n_min(v))
+        }
+        _ => None,
+    };
     for (span_index, hm) in SETTLING_SPANS.iter().enumerate() {
         for (end_index, dm) in SETTLING_ENDS.iter().enumerate() {
             let h = hm * l;
@@ -712,6 +734,16 @@ pub(crate) fn plan_settling(
                 && h + PROBE_M < track.length() / 2.0)
             {
                 continue;
+            }
+            // Bandwidth feasibility; a NaN requirement fails closed.
+            if let Some(t_min) = t_settle_min {
+                let feasible = matches!(
+                    (h / v).partial_cmp(&t_min),
+                    Some(std::cmp::Ordering::Greater | std::cmp::Ordering::Equal)
+                );
+                if !feasible {
+                    continue;
+                }
             }
             let r5b = R5b::build(0.0, y, d, e, end, h, side, f64::MAX);
             let Some(path) = SettlingPath::new(s, r5b) else {
@@ -958,7 +990,7 @@ mod tests {
                     for phase in [0.25, 0.5, 0.75] {
                         let s = fx.track.wrap_s(start + phase * p.l_trans);
                         let active = LateralPath::Offset(p);
-                        let outcome = plan_settling(&ctx, &active, s, v);
+                        let outcome = plan_settling(&ctx, &active, s, v, None);
                         out.push(Case {
                             active,
                             s,
@@ -1088,6 +1120,62 @@ mod tests {
         assert!(n >= 60, "settling cases: {n}");
     }
 
+    /// Amendment 2 item 3: with the car's own designed table, above the blend start a
+    /// pair is admitted only if `H / v >= 2.5 / omega_n_min(v)`; the registered order is
+    /// kept (the result is the first *feasible* certified pair); at or below the blend
+    /// start the constraint is not applied (bitwise the unconstrained search).
+    #[test]
+    fn plan_settling_bandwidth_constraint_filters_by_settling_time_and_keeps_order() {
+        use crate::controller::steer_tau_s;
+        use crate::lateral_control::SingleTrack;
+        let fx = Fx::new();
+        let ctx = fx.ctx();
+        let params = VehicleParams::from_json_str(SPEC_JSON).expect("spec loads");
+        let gains = LateralGains::shared(
+            &SingleTrack::from_params(&params, steer_tau_s(0.5)),
+            crate::SIM_DT,
+        );
+        // At or below the blend start the table is ignored.
+        for c in scan(&fx, &[35.0, 45.0]) {
+            let with = plan_settling(&ctx, &c.active, c.s, c.v, Some(&gains));
+            assert_eq!(with, c.outcome, "v={}", c.v);
+        }
+        // Above it, every admitted pair meets the bound, and the choice is the first
+        // feasible pair of the unconstrained registered order.
+        let mut differs = 0;
+        let mut feasible_kept = 0;
+        for v in [50.0, 60.0, 75.0] {
+            let t_min = SETTLE_TIME_SEPARATION / gains.omega_n_min(v);
+            for c in scan(&fx, &[v]) {
+                let with = plan_settling(&ctx, &c.active, c.s, v, Some(&gains));
+                match (c.outcome, with) {
+                    (SettlingOutcome::Settling(a), SettlingOutcome::Settling(b)) => {
+                        let h = |x: SettlingChoice| SETTLING_SPANS[x.span_index] * c.active.span();
+                        assert!(h(b) / v >= t_min, "v={v}: H/v {} < {t_min}", h(b) / v);
+                        assert!(
+                            (b.span_index, b.end_index) >= (a.span_index, a.end_index),
+                            "registered order violated"
+                        );
+                        if h(a) / v >= t_min {
+                            assert_eq!(a, b, "feasible first pair must be kept");
+                            feasible_kept += 1;
+                        } else {
+                            differs += 1;
+                        }
+                    }
+                    (SettlingOutcome::Settling(a), SettlingOutcome::SettlingUnavailable) => {
+                        // Allowed only when no later pair is both certified and feasible.
+                        let _ = a;
+                        differs += 1;
+                    }
+                    (x, y) => assert_eq!(x, y, "v={v}"),
+                }
+            }
+        }
+        assert!(differs > 0, "the bound never bit: the test is vacuous");
+        assert!(feasible_kept > 0, "no feasible first pair was kept");
+    }
+
     #[test]
     fn plan_settling_not_needed_cases() {
         let fx = Fx::new();
@@ -1097,13 +1185,13 @@ mod tests {
         // Completed path: nothing to settle.
         let done = 200.0 + p.l_trans + 1.0;
         assert_eq!(
-            plan_settling(&ctx, &active, done, 35.0),
+            plan_settling(&ctx, &active, done, 35.0, None),
             SettlingOutcome::NotNeeded
         );
         // Exactly zero lateral velocity and acceleration (the very start of the
         // ease): replaced by a constant offset at the current value (Opus decision 2).
         assert_eq!(
-            plan_settling(&ctx, &active, 200.0, 35.0),
+            plan_settling(&ctx, &active, 200.0, 35.0, None),
             SettlingOutcome::Constant {
                 offset: p.start_offset
             }

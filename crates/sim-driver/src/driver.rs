@@ -141,6 +141,8 @@ impl Driver {
         let traffic = TrafficPerception::new(&model, rng.derive("traffic"));
         let decision = Decision::new(rng.derive("decision"));
         let controller = Controller::new(&model, params);
+        let mut planner = Planner::new();
+        planner.set_settle_bandwidth(controller.lateral_gains());
         let stab_capacity = perception.stabilisation_delay_ticks() + 1;
         let preview_delay = perception.preview_delay_ticks();
         Ok(Driver {
@@ -155,7 +157,7 @@ impl Driver {
             engagement: EngagementMachine::new(),
             last_sim_tick: 0,
             decision,
-            planner: Planner::new(),
+            planner,
             controller,
             lock_release: LockRelease::new(),
             stab_buffer: VecDeque::with_capacity(stab_capacity),

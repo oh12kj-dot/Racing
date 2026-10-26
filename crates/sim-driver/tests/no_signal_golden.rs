@@ -187,7 +187,10 @@ fn run(
 // Digests recorded from the unmodified HEAD.
 const GOLDEN_SCENARIO: u64 = 0xe107_d2e6_e309_02cc;
 const GOLDEN_CAPTURE: u64 = 0x2e8b_b6ad_0c83_64ce;
-const GOLDEN_AVOIDANCE: u64 = 0x4962_3099_6160_40ea;
+// Re-frozen 2026-10-26 (controller redesign): the throttle law (`docs/controller-throttle-law.md`)
+// changes the pedal bits when a lead car holds `v_target` near `v` (old 0x4962_3099_6160_40ea;
+// with the old throttle law restored the old digest is reproduced).
+const GOLDEN_AVOIDANCE: u64 = 0xad6c_69b4_9566_ac2d;
 
 #[test]
 fn no_signal_scenario_offsets_match_head() {

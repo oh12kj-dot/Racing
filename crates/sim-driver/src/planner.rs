@@ -12,6 +12,7 @@
 use crate::controller::deliverable_brake_decel;
 use crate::decision::{DriverIntent, DriverMode};
 use crate::lateral::{plan_settling, GeometryCtx, LateralPath, PathOwner, SettlingOutcome};
+use crate::lateral_control::LateralGains;
 use crate::model::DriverModel;
 use crate::perception::{PerceivedGap, PerceivedSelf};
 use crate::SIM_DT;
@@ -19,6 +20,7 @@ use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile, Trajectory};
 use sim_math::{approach_exponential, clamp, lerp, saturate};
 use sim_track::Track;
 use sim_vehicle::AeroWake;
+use std::sync::Arc;
 
 /// Planner 1 tick の出力。
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -99,7 +101,7 @@ const _: () = assert!(crate::decision::MIN_GAP_M == FOLLOW_MIN_GAP_M);
 /// 車間誤差 [m] を目標速度の補正 [m/s] へ変換する比例ゲイン [1/s]。
 const FOLLOW_GAP_GAIN: f64 = 0.6;
 /// コース外復帰で先読み延長を始める基準線からの横ズレ [m]。
-const REJOIN_LAT_THRESHOLD_M: f64 = 3.0;
+pub(crate) const REJOIN_LAT_THRESHOLD_M: f64 = 3.0;
 /// コース外復帰の進入勾配（縦 : 横）。`atan(1/3) ≈ 18.4°` の浅い角度で戻す。
 const REJOIN_SLOPE: f64 = 3.0;
 /// コース外復帰時の先読み上限 [m]。
@@ -313,6 +315,11 @@ pub struct Planner {
     /// the Following law would have given, so "held up" stays measurable. Read-only
     /// telemetry.
     last_held_up_speeds: (f64, f64),
+    /// The car's own designed lateral gain table (spec, precision). When set,
+    /// [`Planner::interrupt_with_settling`] bounds the settling time by its closed-loop
+    /// bandwidth above the blend start speed (Amendment 2 item 3). `None` (the default) is
+    /// unconstrained.
+    settle_bandwidth: Option<Arc<LateralGains>>,
 }
 
 /// Corner margin of the driver model (fraction of the profile speed, `cornering_skill`).
@@ -335,6 +342,12 @@ impl Planner {
     /// 構築する（平滑化状態は最初の update で初期化される）。
     pub fn new() -> Planner {
         Planner::default()
+    }
+
+    /// settling の所要時間を縛る、この車自身の設計済みゲイン表を設定する
+    /// （`Driver::new` が `Controller` の表を渡す。未設定は制約なし）。
+    pub(crate) fn set_settle_bandwidth(&mut self, gains: Arc<LateralGains>) {
+        self.settle_bandwidth = Some(gains);
     }
 
     /// 以後に新規開始する [`OffsetPath`] へ付ける所有者を設定する。タグのみで、
@@ -416,7 +429,7 @@ impl Planner {
         let Some(active) = self.lateral else {
             return SettlingOutcome::NotNeeded;
         };
-        let outcome = plan_settling(ctx, &active, s, speed);
+        let outcome = plan_settling(ctx, &active, s, speed, self.settle_bandwidth.as_deref());
         match outcome {
             SettlingOutcome::Settling(choice) => {
                 self.lateral = Some(LateralPath::Settling(choice.path));
@@ -739,6 +752,12 @@ impl Planner {
             .max(A_BRAKE_FLOOR);
             let tau_f = preview_delay_s + 0.5 / crate::decision::PEDAL_RATE_MIN_PER_S;
             for g in [gap_f1, pressure_lead].into_iter().flatten() {
+                // F-1 is a stopping guarantee, not a speed target: it binds only when ego is
+                // closing or the gap is already inside the guarantee zone
+                // (`docs/controller-throttle-law.md`, Change 2).
+                if !f1_binds(v, g.gap_s, g.relative_speed, tau_f) {
+                    continue;
+                }
                 let v_f1 = f1_kinematic_v_cap(v, g.gap_s, g.relative_speed, tau_f, a_f);
                 v_target = v_target.min(v_f1);
                 v_cf = v_cf.min(v_f1);
@@ -847,6 +866,19 @@ fn f1_kinematic_v_cap(v: f64, gap_s: f64, relative_speed: f64, tau_f: f64, a_f: 
     let v_lead = (v + relative_speed).max(0.0);
     let g_eff = gap_s - FOLLOW_MIN_GAP_M - (v - v_lead).max(0.0) * tau_f;
     (v_lead * v_lead + 2.0 * a_f * g_eff.max(0.0)).sqrt()
+}
+
+/// F-1 の保証域の外側余白 [m]（`docs/controller-throttle-law.md`、固定工学値）。
+const F1_GUARANTEE_MARGIN_M: f64 = 5.0;
+
+/// F-1 の cap が `v_target` を制限してよいか。接近中（`v > v_lead`）か、間合いが
+/// `FOLLOW_MIN_GAP_M + (v − v_lead)⁺·tau_f + 5 m` 以内のときだけ true。
+/// それ以外（ego が前走車より遅い/同速で十分離れている）は F-1 は速度目標にならない。
+/// 式 [`f1_kinematic_v_cap`] 自体は不変。
+fn f1_binds(v: f64, gap_s: f64, relative_speed: f64, tau_f: f64) -> bool {
+    let v_lead = (v + relative_speed).max(0.0);
+    let closing = (v - v_lead).max(0.0);
+    v > v_lead || gap_s <= FOLLOW_MIN_GAP_M + closing * tau_f + F1_GUARANTEE_MARGIN_M
 }
 
 #[cfg(test)]
@@ -996,5 +1028,35 @@ mod f1_unit_tests {
              60606-like gap, got v_target={}",
             plan.v_target
         );
+    }
+
+    /// 契約 Change 2: F-1 は接近中、または保証域（`6 + (v−v_lead)⁺·tau_f + 5` m）以内のときだけ binding。
+    #[test]
+    fn t_f1_binds_only_when_closing_or_inside_the_guarantee_zone() {
+        let tau_f = 0.4;
+        // 接近中（v > v_lead）は距離によらず binding。
+        assert!(f1_binds(50.0, 200.0, -3.0, tau_f));
+        assert!(f1_binds(50.0, 40.0, -0.01, tau_f));
+        // 同速/離れていく: 11 m 超なら binding しない（旧 F-1 は 35〜40 m で車間を律速していた）。
+        assert!(!f1_binds(50.0, 11.5, 0.0, tau_f));
+        assert!(!f1_binds(50.0, 38.0, 2.0, tau_f));
+        assert!(!f1_binds(30.0, 100.0, 5.0, tau_f));
+        // 保証域（ego が遅い/同速でも gap ≤ 6 + 5 = 11 m）は binding。境界を含む。
+        assert!(f1_binds(50.0, 11.0, 0.0, tau_f));
+        assert!(f1_binds(50.0, 8.0, 3.0, tau_f));
+        assert!(f1_binds(50.0, FOLLOW_MIN_GAP_M, 4.0, tau_f));
+    }
+
+    /// 陰性: binding する/しないにかかわらず式 `f1_kinematic_v_cap` は不変
+    /// （接近中の cap は従来どおり v を下回れる）。
+    #[test]
+    fn t_f1_formula_unchanged_and_still_guarantees_when_closing() {
+        // v=50, 前走 40, gap 38.3: binds かつ cap < v（正典 60606 型の接近）。
+        let (v, rel, gap, tau_f, a_f) = (50.0, -10.0, 38.3, 0.4, 5.0);
+        assert!(f1_binds(v, gap, rel, tau_f));
+        let g_eff = gap - FOLLOW_MIN_GAP_M - 10.0 * tau_f;
+        let expect = (40.0_f64 * 40.0 + 2.0 * a_f * g_eff).sqrt();
+        assert_eq!(f1_kinematic_v_cap(v, gap, rel, tau_f, a_f), expect);
+        assert!(expect < v);
     }
 }

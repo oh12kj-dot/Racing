@@ -350,6 +350,8 @@ pub const FIXTURES: [Fixture; 11] = [
         // Re-frozen for Phase 5 Amendment 7 (docs/phase-5-amendment-7-results.md): no Engagement
         // against a lapped opponent; the P5-1g value was 0x10c4e88dc751d065 (the flag-free
         // trace again equals the pre-Phase-5 one).
-        expect: Expect::HeadBitwise(0x2ac1702d75660de0),
+        expect: // Re-frozen for the lateral controller redesign Amendment 2
+        // (docs/lateral-controller-redesign-results.md); the previous value was 0x2ac1702d75660de0.
+        Expect::HeadBitwise(0x4caa2075d3846eff),
     },
 ];

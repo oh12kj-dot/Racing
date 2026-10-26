@@ -1,4 +1,10 @@
-//! Controller 層 — Pure Pursuit + 曲率フィードフォワード + 逆操舵 + 縦方向 + 変速。
+//! Controller 層 — 横制御（旧則 + モデルベース則のブレンド）+ 逆操舵 + 縦方向 + 変速。
+//!
+//! 横指令は `docs/lateral-controller-redesign.md`（Amendment 2）の速度スケジュール・ブレンド
+//! `δ = (1 − w)·δ_old + w·δ_new`、`w = smoothstep(45, 55, v_stabilise)`。`δ_old` は redesign
+//! 前の Pure Pursuit + ヘディング/ヨー減衰（`w = 0` ではビット同一）、`δ_new` は設計モデルの
+//! 曲率フィードフォワード + 速度スケジュール LQR（`lateral_control.rs`）。コース外復帰
+//! （rejoin）の間は常に旧則。
 //!
 //! **構造的保証（省略禁止）**: steer / throttle / brake の 3 系統はすべて
 //! [`move_towards`] を通してから出力する（T-AI-02 / 受け入れ基準 11）。
@@ -10,6 +16,7 @@
 //! - 逆操舵は滑りと逆符号（`beta` + すなわちオーバーステア気味 → road angle は右=負）。
 //! - 出力 [`ControlInput::steer`] は **+ が右** なので `steer = -delta_road / max_steer_angle`。
 
+use crate::lateral_control::{LateralGains, SingleTrack, SENSE_DELAY_TICKS};
 use crate::model::{DriverModel, DriverState};
 use crate::perception::PerceivedSelf;
 use crate::planner::Plan;
@@ -18,6 +25,7 @@ use sim_line::{PerformanceEnvelope, Trajectory};
 use sim_math::{approach_exponential, clamp, lerp, move_towards, saturate, smoothstep, Rng, Vec3};
 use sim_track::Track;
 use sim_vehicle::{AeroWake, ControlInput, VehicleParams, AIR_DENSITY};
+use std::sync::Arc;
 
 /// 逆操舵が立ち上がる車体スリップ角の基準 [rad]。`cornering_skill` でスケールする。
 const BETA_LIMIT_RAD: f64 = 0.12;
@@ -67,8 +75,27 @@ const GAIN_SCHED_SCALE_MAX: f64 = 1.6;
 /// 実車のアンダーステア勾配は 0.001〜0.003 rad/(m/s²) 程度。ダウンフォース込みの
 /// このマシンはやや低めから。TASK-2-3 で実物理に合わせて調整する。
 const K_UNDERSTEER: f64 = 0.0018;
-/// スロットル P ゲイン（速度誤差 [m/s] / 実効速度 [m/s]）。
-const K_THROTTLE: f64 = 2.2;
+/// スロットル全開に達する速度誤差 [m/s]（`docs/controller-throttle-law.md`）。
+///
+/// Throttle モードで `v_target − v ≥ E_FULL_MS` なら全開、その内側は誤差に線形。
+/// 実ドライバーは目標より十分遅いとき全開にする（旧 P 則 `2.2·e/max(v,5)` は
+/// 50 m/s で誤差 ~23 m/s が無いと全開にならず、定常速度が目標より大きく下がった）。
+/// 既存の速度追従許容（デッドバンド 0.3 m/s）と同オーダーの固定工学値で、結果から調整しない。
+const E_FULL_MS: f64 = 2.0;
+/// LQR 入力の線形域ガード（`docs/lateral-controller-redesign.md`）: 横偏差 [m]。
+/// コース外復帰の閾値（`planner::REJOIN_LAT_THRESHOLD_M`）に合わせる。
+const STATE_CLAMP_EY_M: f64 = 3.0;
+/// 旧則 → モデルベース則のブレンドが始まる安定化速度 [m/s]（Amendment 2 項目 1・固定値）。
+/// これ以下では横指令は旧則のビット同一。
+pub(crate) const BLEND_V_LO_MS: f64 = 45.0;
+/// ブレンドが完了する（モデルベース則のみ）安定化速度 [m/s]。
+const BLEND_V_HI_MS: f64 = 55.0;
+/// LQR 入力の線形域ガード: 経路相対ヘディング誤差 [rad]。
+const STATE_CLAMP_EPSI_RAD: f64 = 0.6;
+/// LQR 入力の線形域ガード: 横偏差変化率 [m/s]。
+const STATE_CLAMP_EYD_MPS: f64 = 10.0;
+/// LQR 入力の線形域ガード: ヨーレート誤差 [rad/s]。
+const STATE_CLAMP_EPSID_RADPS: f64 = 1.5;
 /// ブレーキ P ゲイン。
 const K_BRAKE: f64 = 1.4;
 /// ブレーキ誤差の正規化スケール [m/s]。
@@ -145,7 +172,7 @@ fn loop_gain_scale(v: f64, wheelbase: f64) -> f64 {
     clamp(s, GAIN_SCHED_SCALE_MIN, GAIN_SCHED_SCALE_MAX)
 }
 
-/// 操舵の腕の一次遅れ時定数 [s]（precision 依存）。横制御の設計モデルの `τ_s` と共有する。
+/// 操舵の腕の一次遅れ時定数 [s]（precision 依存）。設計モデルの `τ_s` と共有する。
 pub(crate) fn steer_tau_s(precision: f64) -> f64 {
     lerp(0.10, 0.04, precision)
 }
@@ -161,6 +188,18 @@ enum LongMode {
     Coast,
     Throttle,
     Brake,
+}
+
+/// 縦方向のペダル要求 `(throttle, brake)`（モード別）。`e = v_target − v` [m/s]。
+///
+/// Throttle: `saturate(e / E_FULL_MS)`（速度に依存しない。全開は目標より 2 m/s 以上遅いとき）。
+/// Brake 則・デッドバンド・ヒステリシスは不変（モード遷移は呼び出し側）。
+fn longitudinal_demand(mode: LongMode, e: f64) -> (f64, f64) {
+    match mode {
+        LongMode::Throttle => (saturate(e / E_FULL_MS), 0.0),
+        LongMode::Brake => (0.0, saturate(K_BRAKE * (-e) / BRAKE_SCALE_MS)),
+        LongMode::Coast => (0.0, 0.0),
+    }
 }
 
 /// Controller 層の状態。
@@ -195,11 +234,21 @@ pub struct Controller {
     gear_dwell: u32,
     min_gear_dwell: u32,
     stall_ticks: u32,
+    // --- 横制御（設計モデル + LQR ゲイン表。`lateral_control.rs`）---
+    /// spec・precision ごとのゲイン表（プロセス内で共有）。
+    lateral: Arc<LateralGains>,
+    /// 舵角推定 `δ̂`（road wheel [rad]、+ が左）。モデルの第 5 状態。
+    delta_hat: f64,
+    /// `x5 = δ̂ − δ_ff` の履歴（`[0]` が今 tick、`[d]` が `d` tick 前）。
+    x5_hist: [f64; SENSE_DELAY_TICKS + 1],
+    /// 入力履歴 `u = δ_applied − δ_ff`（`[0]` が 1 tick 前）。
+    u_hist: [f64; SENSE_DELAY_TICKS],
 }
 
 impl Controller {
     /// `model` からゲイン、`params` から車両定数を写して構築する。
     pub fn new(model: &DriverModel, params: &VehicleParams) -> Controller {
+        let precision = model.precision().clamp(0.0, 1.0);
         Controller {
             wheelbase: params.dimensions.wheelbase,
             max_steer_angle: params.steering.max_steer_angle,
@@ -215,7 +264,7 @@ impl Controller {
                 .map(|pt| pt[1])
                 .fold(0.0_f64, f64::max),
             driveline_eff: params.drivetrain.driveline_efficiency,
-            precision: model.precision().clamp(0.0, 1.0),
+            precision,
             cornering_skill: model.cornering_skill.clamp(0.0, 1.0),
             braking_skill: model.braking_skill.clamp(0.0, 1.0),
             consistency: model.consistency.clamp(0.0, 1.0),
@@ -229,7 +278,19 @@ impl Controller {
             gear_dwell: u32::MAX / 2,
             min_gear_dwell: (MIN_GEAR_DWELL_S / SIM_DT).ceil() as u32,
             stall_ticks: 0,
+            lateral: LateralGains::shared(
+                &SingleTrack::from_params(params, steer_tau_s(precision)),
+                SIM_DT,
+            ),
+            delta_hat: 0.0,
+            x5_hist: [0.0; SENSE_DELAY_TICKS + 1],
+            u_hist: [0.0; SENSE_DELAY_TICKS],
         }
+    }
+
+    /// この車自身の設計済み横ゲイン表（spec・precision ごと、プロセス内共有）。
+    pub(crate) fn lateral_gains(&self) -> Arc<LateralGains> {
+        Arc::clone(&self.lateral)
     }
 
     /// 現在ギア（読み出し）。
@@ -253,90 +314,24 @@ impl Controller {
         own_aero_wake: AeroWake,
     ) -> ControlInput {
         // ================= 横方向 =================
-        // 1) Pure Pursuit。aim 点を車両ローカルへ写して曲率を作る。
-        //
-        // TASK-2-26 §3: 幾何を厳密に再構成する。旧実装は aim 点のトラック系成分
-        // `(lon, lat)`（`lon`=弧長・`lat`=トラック横オフセット差）を `he`（トラジェクトリ
-        // 接線基準のヨー誤差）**だけ**で回転していたが、トラック系→車両系の回転角は
-        // `he + atan(dt_ref/ds)`（トラジェクトリ接線がトラック接線からずれている分）
-        // でなければならない。この項の欠落が直線区間の定常横オフセットと K-7 の
-        // 曲率追従不足を同時に生んでいた（Architect 裁定 TASK-2-25/2-26）。
-        let he = perceived.heading_error;
-        // Planner がクランプ済みの aim_s を渡すが、ラップ済みであることをここでも保証する。
-        let aim_s = track.wrap_s(plan.aim_s);
+        // 設計契約 `docs/lateral-controller-redesign.md`（Amendment 2）: 横指令は
+        //   δ = (1 − w)·δ_old + w·δ_new + δ_cs（逆操舵）+ ミスのバイアス + ノイズ、
+        //   w = smoothstep(45, 55, v_stabilise)
+        // `δ_old` は redesign 前の Pure Pursuit + 曲率 FF + ヘディング/ヨー減衰（`legacy_terms`）、
+        // `δ_new` は遅れ補償つき曲率 FF + 速度スケジュール LQR（予測器つき）。`w = 0`（45 m/s 以下・
+        // コース外復帰中）の指令は旧則のビット同一。予測器・LQR の状態は `w` によらず毎 tick
+        // 更新する（ブレンド域で連続）。
 
-        // 1-1) 車両のワールド位置・ワールドヨーを真値（perceived）から再構成する。
-        //      ヨーの再構成は `driver.rs::assemble_truth` の逆演算
-        //      （`heading_error = yaw - track_tan_yaw - traj_heading`）。
-        let veh_frame = track.frame_at(perceived.s);
-        let veh_pos = veh_frame.position + veh_frame.lateral * perceived.t;
-        let track_tan_yaw = (-veh_frame.tangent.z).atan2(veh_frame.tangent.x);
-        let traj_heading = trajectory.heading_offset_at(perceived.s);
-        let veh_yaw = track_tan_yaw + traj_heading + he;
-        // 車両ローカル前方/左方向（水平面 XZ・+Y 上・右手系。`sim_vehicle::VehicleState`
-        // の `yaw()`＝`atan2(-forward.z, forward.x)` と同じ規約）。
-        let forward_v = Vec3::new(veh_yaw.cos(), 0.0, -veh_yaw.sin());
-        let left_v = Vec3::new(-veh_yaw.sin(), 0.0, -veh_yaw.cos());
-
-        // 1-2) aim 点のワールド座標。TASK-4-4 A-5: オフセット経路が有効なら Planner が
-        // クランプ済みの横位置（`po.aim_t`）を使う。`None` は既存 API を逐語で呼ぶ
-        // （トラジェクトリの `t_at` がラップ済み）。
-        let aim_world = match &plan.offset {
-            None => trajectory.world_at(aim_s, track),
-            Some(po) => {
-                let f = track.frame_at(aim_s);
-                f.position + f.lateral * po.aim_t
-            }
-        };
-        let diff = aim_world - veh_pos;
-        let x_v = diff.dot(forward_v);
-        let y_v = diff.dot(left_v); // + が左（車両ローカル）
-        let alpha = y_v.atan2(x_v.max(1e-3));
-
-        // 1-3) Pure Pursuit の分母は弦長（`δ = atan(2L·sinα / L_chord)` の定義どおり）。
-        //      弧長 `plan.lookahead_m` ではない（K-7 のような高曲率区間では両者が
-        //      大きく乖離する）。
-        let chord = (x_v * x_v + y_v * y_v).sqrt().max(1e-3);
-        let delta_pp = (2.0 * self.wheelbase * alpha.sin()).atan2(chord);
-
-        // 2) アンダーステア勾配フィードフォワード（TASK-2-26 Phase B）。
-        //
-        // 旧: `atan(L·κ) + K_UNDERSTEER·a_lat`。Ackermann 項 `atan(L·κ)` はスリップ角ゼロの
-        // プラント（TASK-2-2 の運動学自転車）でだけ正しく、実タイヤでは高速コーナーで
-        // 舵不足になる（`δ = L/R + K_us·a_lat`）ため足していた（TASK-2-3 PDC-5）。
-        // **TASK-2-26 §3 が Pure Pursuit（`delta_pp`）を厳密な幾何再構成にしたことで、
-        // `delta_pp` 自体が完全な運動学的 Ackermann 角 `L·κ` を供給するようになった**
-        // （Architect 裁定・TASK-2-26 Phase 2/TASK-2-27 Phase A: K-7 頂点で実測
-        // `delta_pp ≈ 1.10·L·κ`）。`atan(L·κ)` をここに残すと**曲率権限が二重供給**され、
-        // K-7 全域で +0.1〜0.2 rad（フルロックの 20〜45%）の持続的な切り増しを生み、
-        // 51 セル robustness sweep で新規スピン 6 件を引き起こした（TASK-2-26 Phase 1
-        // 実装報告）。フィードフォワードに残すのは**タイヤコンプライアンス項のみ**
-        // （`delta_pp` が供給しない、要求横加速度に比例したアンダーステア勾配）。
-        // TASK-4-4 A-5: オフセット経路が有効なら `kappa_path`（平行オフセット項 +
-        // `Δt''`）を使う。`None` は既存の基準線曲率を逐語で使う。
+        // 縦方向の制動・トラクション上限用の曲率（予見経路 = 遅延した知覚の `s`）。
+        // TASK-4-4 A-5: オフセット経路が有効なら `kappa_path`（平行オフセット項 + `Δt''`）。
         let kappa_path = match &plan.offset {
             None => trajectory.curvature_at(perceived.s),
             Some(po) => po.lateral.kappa_path(track, trajectory, perceived.s),
         };
-        let a_lat_demand = perceived.speed * perceived.speed * kappa_path;
-        let delta_ff = clamp(
-            K_UNDERSTEER * a_lat_demand,
-            -self.max_steer_angle,
-            self.max_steer_angle,
-        );
 
-        // 目標ヨーレート（レーシングライン基準）。**安定化経路の s** で曲率を評価する。
-        //
-        // TASK-2-4 Phase 2 step (0): `kappa_traj` は予見経路の `perceived.s`
-        // （`reaction_time` 遅延・既定 0.20 s）由来。これはフィードフォワード
-        // （`delta_ff`）には適切だが、`delta_hd` / `delta_cs` は安定化ループの一部なので
-        // 予見遅延を持ち込むのは誤り（desired yaw rate は decision ではなく stabilisation
-        // 量）。Aoyama T3 では両者の差は小さい（基準線が滑らかな R≈90 弧）が、進入曲率
-        // ランプが急なヘアピン等では効く。
-        //
-        // TASK-4-4 A-5（是正 9）: `Some` のときは入力だけを経路相対にする
-        // （`delta_hd`/`delta_cs` の式・ゲインは無変更）。`he_stab` は「基準線
-        // ヘディング」ではなく「オフセット経路のヘディング」を 0 とする heading_error。
+        // 目標ヨーレート（追従経路基準）と経路相対ヘディング誤差。**安定化経路の s** で評価する
+        // （予見遅延を持ち込まない）。`Some` のときは「基準線ヘディング」ではなく
+        // 「オフセット経路のヘディング」を 0 とする（TASK-4-4 A-5 是正 9）。
         let (he_stab, desired_yaw_rate) = match &plan.offset {
             None => {
                 let kappa_stab = trajectory.curvature_at(stabilise.s);
@@ -352,11 +347,11 @@ impl Controller {
                 )
             }
         };
-        // ヨーレート誤差 = 後軸ブレイクアウェイの最速指標。buildup 中は `beta` を約 1/4
-        // 周期リードする。`delta_hd` の減衰項と `delta_cs` の位相進み項が共有する。
+        // ヨーレート誤差 = 後軸ブレイクアウェイの最速指標。LQR の状態 `ė_ψ`、旧則の減衰項、
+        // `delta_cs` の位相進み項が共有する。
         let r_err = stabilise.yaw_rate - desired_yaw_rate;
 
-        // 3) 逆操舵（TASK-1B-1 C-1 対策・必須）。安定化経路の beta を使う。
+        // 逆操舵（TASK-1B-1 C-1 対策・必須）。安定化経路の beta を使う。
         //
         // TASK-2-4 Phase 2 step (1): (i) 位相進み — `beta` に `LEAD_TAU · r_err` を足して
         // 位相を進める（`r_err` は buildup 中 `beta` と同符号 = T3 診断で実測確認）。
@@ -377,15 +372,81 @@ impl Controller {
         let excess = (beta.abs() - beta_lim).max(0.0);
         let throttle_slide_cap = 1.0 - SLIDE_CUT_DEPTH * saturate(excess / beta_lim);
 
-        // 3b) ヘディング / ヨーレート安定化（安定化経路 = 短遅延）。
-        //     heading_error + = 車体が目標より左 → 右へ戻す（road angle 負）。
-        //     必要ヨーレート ≈ speed·κ_stab。それを超える分（`r_err`）だけ減衰する。
-        //     Step C: 開ループゲインを速度によらず一定に保つスケジュール（低速で権限 +）。
-        let gain_scale = loop_gain_scale(stabilise.speed, self.wheelbase);
-        let delta_hd = -K_HEADING * gain_scale * he_stab - K_YAW_DAMP * gain_scale * r_err;
+        // 設計モデルのフィードフォワード: `δ_ff = (L + K_us·v²)·κ`。κ は追従経路の
+        // `s + v·τ_δ(v)` での値（`τ_δ = steer_tau + ラック + σ/v` = 操舵・タイヤの遅れを先取り）。
+        // 計画経路はドライバー自身の計画なので知覚遅延なしで引ける（Amendment 1 項目 2）:
+        // 起点は安定化経路の `s`。
+        let v_s = stabilise.speed.max(0.0);
+        let s_ff = track.wrap_s(stabilise.s + v_s * self.lateral.model.lag_time(v_s));
+        let kappa_ff = match &plan.offset {
+            None => trajectory.curvature_at(s_ff),
+            Some(po) => po.lateral.kappa_path(track, trajectory, s_ff),
+        };
+        let delta_ff = clamp(
+            (self.wheelbase + K_UNDERSTEER * v_s * v_s) * kappa_ff,
+            -self.max_steer_angle,
+            self.max_steer_angle,
+        );
+
+        // 舵角推定 `δ̂`（モデルの状態）と、それを `δ_ff` 基準に直した状態 `x5 = δ̂ − δ_ff`。
+        // 安定化遅延ぶん古い値を使う（観測と同じ時刻）。`w` によらず毎 tick 更新する。
+        self.x5_hist.rotate_right(1);
+        self.x5_hist[0] = self.delta_hat - delta_ff;
+
+        let rejoin = !perceived.within_limits
+            && (perceived.t - plan.t_target).abs() > crate::planner::REJOIN_LAT_THRESHOLD_M;
+        let w = if rejoin {
+            0.0
+        } else {
+            smoothstep(BLEND_V_LO_MS, BLEND_V_HI_MS, stabilise.speed)
+        };
+        let delta_target = if w == 0.0 {
+            // 旧則そのもの。加算順も redesign 前と同じ（`pp + ff + cs + hd + bias`）。
+            let (delta_pp_ff, delta_hd) = self.legacy_terms(
+                plan, perceived, stabilise, trajectory, track, he_stab, r_err, kappa_path,
+            );
+            delta_pp_ff + delta_cs + delta_hd + state.mistake_steer_bias
+        } else {
+            // 状態（追従経路基準・+ が左）: `e_y`、`ė_y = v·(e_ψ − β)`、`e_ψ`、`ė_ψ = r − v·κ`。
+            // 線形域のガード（コース外復帰より内側の極端な状態でゲイン × 誤差が暴れない）として
+            // 状態を飽和させる。
+            let mut t_path = trajectory.t_at(stabilise.s);
+            if let Some(po) = &plan.offset {
+                t_path += po.lateral.dt(track, stabilise.s);
+                // 先読み点でコリドーのクランプが効いているときは、その分だけ追従経路をずらす
+                // （従来の Pure Pursuit は `aim_t`（クランプ済み）を狙っていた）。
+                let aim_s = track.wrap_s(plan.aim_s);
+                t_path += po.aim_t - (trajectory.t_at(aim_s) + po.lateral.dt(track, aim_s));
+            }
+            let e_y = clamp(stabilise.t - t_path, -STATE_CLAMP_EY_M, STATE_CLAMP_EY_M);
+            let e_psi = clamp(he_stab, -STATE_CLAMP_EPSI_RAD, STATE_CLAMP_EPSI_RAD);
+            let e_y_dot = clamp(
+                stabilise.speed * (he_stab - stabilise.sideslip),
+                -STATE_CLAMP_EYD_MPS,
+                STATE_CLAMP_EYD_MPS,
+            );
+            let e_psi_dot = clamp(r_err, -STATE_CLAMP_EPSID_RADPS, STATE_CLAMP_EPSID_RADPS);
+            let x_meas = [
+                e_y,
+                e_y_dot,
+                e_psi,
+                e_psi_dot,
+                self.x5_hist[SENSE_DELAY_TICKS],
+            ];
+            let delta_fb = self.lateral.at(v_s).feedback(&x_meas, &self.u_hist);
+            let delta_new = delta_ff + delta_fb;
+            let delta_core = if w >= 1.0 {
+                delta_new
+            } else {
+                let (delta_pp_ff, delta_hd) = self.legacy_terms(
+                    plan, perceived, stabilise, trajectory, track, he_stab, r_err, kappa_path,
+                );
+                (1.0 - w) * (delta_pp_ff + delta_hd) + w * delta_new
+            };
+            delta_core + delta_cs + state.mistake_steer_bias
+        };
 
         // 4) 合成 → 正規化。road-wheel angle は + が左、steer 出力は + が右。
-        let delta_target = delta_pp + delta_ff + delta_cs + delta_hd + state.mistake_steer_bias;
         let mut steer_raw = clamp(-delta_target / self.max_steer_angle, -1.0, 1.0);
 
         // 入力精度ノイズ（「原因」にのみ作用。低域に落としてから足す）。
@@ -407,6 +468,15 @@ impl Controller {
         // 一次遅れ後の値を戻すと、実効レート制限が公称値の約3〜6倍遅くなる（F-4-7-12の主因）。
         self.prev_steer = rate_limited;
 
+        // 設計モデルの状態を進める: 実際に出した（レート制限後の）舵角指令 `δ_applied` が
+        // 集中アクチュエータ（腕 + ラック + σ/v）を通って `δ̂` になる。予測用の入力履歴は
+        // `δ_ff` 基準（`u = δ_applied − δ_ff`）で保持する。
+        let delta_applied = -rate_limited * self.max_steer_angle;
+        let lag = (-SIM_DT / self.lateral.model.lag_time(v_s)).exp();
+        self.delta_hat = lag * self.delta_hat + (1.0 - lag) * delta_applied;
+        self.u_hist.rotate_right(1);
+        self.u_hist[0] = delta_applied - delta_ff;
+
         // ================= 縦方向 =================
         let e = plan.v_target - perceived.speed;
         // デッドバンド + ヒステリシス。
@@ -417,11 +487,7 @@ impl Controller {
             LongMode::Coast if e < -DEADBAND_MS => LongMode::Brake,
             other => other,
         };
-        let (mut throttle_raw, mut brake_raw) = match self.long_mode {
-            LongMode::Throttle => (saturate(K_THROTTLE * e / perceived.speed.max(5.0)), 0.0),
-            LongMode::Brake => (0.0, saturate(K_BRAKE * (-e) / BRAKE_SCALE_MS)),
-            LongMode::Coast => (0.0, 0.0),
-        };
+        let (mut throttle_raw, mut brake_raw) = longitudinal_demand(self.long_mode, e);
 
         // タイヤ限界ブレーキフィードフォワード（TASK-2-18・(M2) 是正）。
         brake_raw = brake_raw.min(self.tyre_brake_pedal_cap(
@@ -443,8 +509,15 @@ impl Controller {
         // スロットル上限を絞る。**`v_target` には一切触らない**（Planner + SpeedProfile が
         // 唯一の権限。ここは「いま何割開けてよいか」だけを決める）。
         // バンク / 標高勾配の補正はしない（二重補正禁止。SpeedProfile の担当）。
-        throttle_raw =
-            throttle_raw.min(self.traction_throttle_cap(stabilise.speed, kappa_path, 1.0));
+        // 横需要は経路曲率に加え、知覚した実ヨーレート（`|v·r|`）の大きいほうを使う
+        // （docs/controller-throttle-law.md Amendment 3: 計画が予見しない横需要 =
+        // 発達中の振動もリア軸の縦グリップから差し引く）。
+        throttle_raw = throttle_raw.min(self.traction_throttle_cap(
+            stabilise.speed,
+            kappa_path,
+            stabilise.yaw_rate,
+            1.0,
+        ));
 
         // ★構造的保証: ペダルもレート制限を通す。
         let pedal_rate = lerp(3.0, 8.0, self.precision); // [1/s]
@@ -490,20 +563,80 @@ impl Controller {
         }
     }
 
+    /// 旧則（redesign 前の横指令）の 2 項 `(δ_pp + δ_ff, δ_hd)`。
+    ///
+    /// Pure Pursuit（幾何の厳密再構成）+ アンダーステア勾配 FF と、ヘディング/ヨーレート
+    /// 減衰（安定化経路・速度スケジュール付き）。式は redesign 前のコードの逐語の写しで、
+    /// 呼び出し側が `(pp + ff) + cs + hd + bias` の順で足すと旧コードとビット同一になる。
+    /// 状態を持たない。
+    #[allow(clippy::too_many_arguments)]
+    fn legacy_terms(
+        &self,
+        plan: &Plan,
+        perceived: &PerceivedSelf,
+        stabilise: &PerceivedSelf,
+        trajectory: &Trajectory,
+        track: &Track,
+        he_stab: f64,
+        r_err: f64,
+        kappa_path: f64,
+    ) -> (f64, f64) {
+        // 1) Pure Pursuit。aim 点を車両ローカルへ写して曲率を作る。
+        //
+        // TASK-2-26 §3: 幾何を厳密に再構成する。トラック系→車両系の回転角は
+        // `he + atan(dt_ref/ds)`（トラジェクトリ接線がトラック接線からずれている分）。
+        let he = perceived.heading_error;
+        let aim_s = track.wrap_s(plan.aim_s);
+        let veh_frame = track.frame_at(perceived.s);
+        let veh_pos = veh_frame.position + veh_frame.lateral * perceived.t;
+        let track_tan_yaw = (-veh_frame.tangent.z).atan2(veh_frame.tangent.x);
+        let traj_heading = trajectory.heading_offset_at(perceived.s);
+        let veh_yaw = track_tan_yaw + traj_heading + he;
+        let forward_v = Vec3::new(veh_yaw.cos(), 0.0, -veh_yaw.sin());
+        let left_v = Vec3::new(-veh_yaw.sin(), 0.0, -veh_yaw.cos());
+        let aim_world = match &plan.offset {
+            None => trajectory.world_at(aim_s, track),
+            Some(po) => {
+                let f = track.frame_at(aim_s);
+                f.position + f.lateral * po.aim_t
+            }
+        };
+        let diff = aim_world - veh_pos;
+        let x_v = diff.dot(forward_v);
+        let y_v = diff.dot(left_v);
+        let alpha = y_v.atan2(x_v.max(1e-3));
+        // 弦長が分母（`δ = atan(2L·sinα / L_chord)`）。
+        let chord = (x_v * x_v + y_v * y_v).sqrt().max(1e-3);
+        let delta_pp = (2.0 * self.wheelbase * alpha.sin()).atan2(chord);
+
+        // 2) アンダーステア勾配フィードフォワード（タイヤコンプライアンス項のみ）。
+        let a_lat_demand = perceived.speed * perceived.speed * kappa_path;
+        let delta_ff = clamp(
+            K_UNDERSTEER * a_lat_demand,
+            -self.max_steer_angle,
+            self.max_steer_angle,
+        );
+
+        // 3) ヘディング / ヨーレート安定化（安定化経路）。開ループゲインの速度スケジュール付き。
+        let gain_scale = loop_gain_scale(stabilise.speed, self.wheelbase);
+        let delta_hd = -K_HEADING * gain_scale * he_stab - K_YAW_DAMP * gain_scale * r_err;
+        (delta_pp + delta_ff, delta_hd)
+    }
+
     /// トラクション制限フィードフォワード（PDC-3）。
     ///
     /// フルスロットルで現在ギアが要求する駆動力が、リアタイヤのグリップ円の
     /// 縦方向の残り（横力を摩擦円で差し引いたあと）を超えるとき、その比で
     /// スロットル上限を返す（超えないなら `1.0`）。**グリップは低めに、駆動力は
     /// ピークトルクで高めに見積もる**（保守側）。`v_target` は変えない。
-    fn traction_throttle_cap(&self, speed: f64, kappa_traj: f64, mu_s: f64) -> f64 {
+    fn traction_throttle_cap(&self, speed: f64, kappa_path: f64, yaw_rate: f64, mu_s: f64) -> f64 {
         let v = speed.max(0.0);
 
         // 縦方向に使えるリア軸グリップ [N]。車軸荷重移動 + その地点で横に使う分
-        // （`v²·|κ|`）を摩擦楕円で差し引いたあとの残り。バンクは [`SpeedProfile`]
+        // （`max(v²·|κ_path|, |v·r|)`）を摩擦楕円で差し引いたあとの残り。バンクは [`SpeedProfile`]
         // の担当なので中立値（0.0）で評価する。路面グリップは `mu_s`
         // （TASK-4-4 F1 スロット・Phase 4 では常に 1.0）。
-        let a_lat = v * v * kappa_traj.abs();
+        let a_lat = traction_lateral_accel(v, kappa_path, yaw_rate);
         let long_avail = self.envelope.rear_axle_long_force(v, 0.0, mu_s, a_lat);
 
         // 現在ギアでフルスロットルが要求する駆動力（ピークトルクで保守的に）。
@@ -615,4 +748,161 @@ pub(crate) fn deliverable_brake_decel(
     let drag = 0.5 * AIR_DENSITY * v * v * env.cd_a;
     A_BRAKE_UTIL * a_tyre * trail_brake_factor(kappa_traj, braking_skill.clamp(0.0, 1.0))
         + drag / env.mass_kg
+}
+
+/// トラクション上限が差し引く横加速度 [m/s²] = `max(v²·|κ_path|, |v·r|)`。
+/// 計画経路の横需要と、知覚した実横加速度（ヨーレート由来）の大きいほう。
+fn traction_lateral_accel(speed: f64, kappa_path: f64, yaw_rate: f64) -> f64 {
+    let v = speed.max(0.0);
+    (v * v * kappa_path.abs()).max((v * yaw_rate).abs())
+}
+
+#[cfg(all(test, feature = "serde"))]
+mod traction_cap_tests {
+    use super::*;
+
+    fn controller() -> Controller {
+        let params = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt_proto_a.spec.json"
+        ))
+        .expect("gt_proto_a loads");
+        let mut c = Controller::new(&DriverModel::balanced(), &params);
+        c.current_gear = 6;
+        c
+    }
+
+    /// `|v·r| ≤ v²|κ|` のとき旧式（`v²|κ|` のみ）と一致する。
+    #[test]
+    fn equals_old_cap_when_yaw_demand_is_not_larger() {
+        let c = controller();
+        let (v, kappa) = (60.0, 0.004);
+        let r = 0.5 * v * kappa; // |v·r| = 0.5·v²κ
+        for r in [0.0, r, -r, v * kappa, -v * kappa] {
+            let old = {
+                let a = v * v * f64::abs(kappa);
+                let avail = c.envelope.rear_axle_long_force(v, 0.0, 1.0, a);
+                let gi = c.current_gear as usize - 1;
+                let full =
+                    c.peak_drive_torque * c.gear_ratios[gi] * c.final_drive * c.driveline_eff
+                        / c.tyre_radius;
+                if full > avail {
+                    saturate(avail / full)
+                } else {
+                    1.0
+                }
+            };
+            assert_eq!(c.traction_throttle_cap(v, kappa, r, 1.0), old, "r={r}");
+        }
+    }
+
+    /// `|v·r|` が大きければ上限は下がり（sign 対称）、上げることはない。
+    #[test]
+    fn lowers_cap_when_yaw_demand_is_larger_and_never_raises() {
+        let c = controller();
+        let (v, kappa) = (60.0, 0.0);
+        let base = c.traction_throttle_cap(v, kappa, 0.0, 1.0);
+        let mut prev = base;
+        for r in [0.02, 0.05, 0.1, 0.2, 0.4] {
+            let cap = c.traction_throttle_cap(v, kappa, r, 1.0);
+            assert!(cap <= prev + 1e-12, "r={r} cap={cap} prev={prev}");
+            assert_eq!(
+                cap,
+                c.traction_throttle_cap(v, kappa, -r, 1.0),
+                "sign symmetric"
+            );
+            prev = cap;
+        }
+        assert!(
+            prev < base,
+            "large |v·r| must lower the cap: {prev} vs {base}"
+        );
+        // 経路曲率が支配する側でも、ヨーレートが小さければ値は変わらない。
+        for (k, r) in [(0.01, 0.1), (0.005, 0.0)] {
+            let with = c.traction_throttle_cap(v, k, r, 1.0);
+            let kappa_only = c.traction_throttle_cap(v, k, 0.0, 1.0);
+            assert_eq!(with, kappa_only, "k={k} r={r}");
+        }
+    }
+
+    #[test]
+    fn lateral_accel_is_the_larger_of_the_two_terms() {
+        assert_eq!(traction_lateral_accel(50.0, 0.002, 0.0), 5.0);
+        assert_eq!(traction_lateral_accel(50.0, 0.002, 0.2), 10.0);
+        assert_eq!(traction_lateral_accel(50.0, -0.002, -0.2), 10.0);
+        assert_eq!(traction_lateral_accel(-5.0, 0.01, 0.3), 0.0);
+    }
+}
+
+#[cfg(test)]
+mod longitudinal_law_tests {
+    use super::*;
+
+    /// 契約 `docs/controller-throttle-law.md` 検証 1: 目標より `E_FULL_MS` 以上遅ければ
+    /// 速度によらず全開（旧 P 則は 50 m/s で e ≥ 23 m/s が必要だった）。
+    #[test]
+    fn throttle_is_flat_out_when_two_ms_or_more_below_target() {
+        for e in [2.0, 2.5, 10.0, 50.0] {
+            assert_eq!(
+                longitudinal_demand(LongMode::Throttle, e),
+                (1.0, 0.0),
+                "e={e}"
+            );
+        }
+    }
+
+    /// (DEADBAND, E_FULL) の内側は誤差に線形（傾き 1/E_FULL、速度に依存しない）。
+    #[test]
+    fn throttle_is_linear_inside_the_last_two_ms() {
+        for e in [0.31, 0.5, 1.0, 1.5, 1.99] {
+            let (thr, brk) = longitudinal_demand(LongMode::Throttle, e);
+            assert!((thr - e / 2.0).abs() < 1e-12, "e={e} thr={thr}");
+            assert_eq!(brk, 0.0);
+            assert!(thr < 1.0);
+        }
+        // 負の誤差（モードがまだ Throttle の履歴域内）は 0 に飽和。
+        assert_eq!(longitudinal_demand(LongMode::Throttle, -0.2).0, 0.0);
+    }
+
+    /// Brake 経路・Coast は不変（`saturate(K_BRAKE·(−e)/BRAKE_SCALE_MS)`）。
+    #[test]
+    fn brake_path_and_coast_are_unchanged() {
+        for e in [-0.4, -1.0, -4.0, -8.0, -30.0] {
+            let (thr, brk) = longitudinal_demand(LongMode::Brake, e);
+            assert_eq!(thr, 0.0);
+            assert_eq!(brk, saturate(1.4 * (-e) / 8.0), "e={e}");
+        }
+        assert_eq!(longitudinal_demand(LongMode::Coast, 5.0), (0.0, 0.0));
+    }
+
+    /// 不変条件（陰性）: e の小さい高速域で旧 P 則と違い、`e = 1 m/s` は速度に関わらず 0.5。
+    #[test]
+    fn throttle_demand_does_not_depend_on_speed() {
+        // 旧則 2.2·1/50 = 0.044、新則 0.5。
+        assert!((longitudinal_demand(LongMode::Throttle, 1.0).0 - 0.5).abs() < 1e-12);
+    }
+}
+
+#[cfg(test)]
+mod blend_tests {
+    use super::*;
+
+    /// ブレンド重み `w = smoothstep(45, 55, v)`: 45 m/s 以下で厳密に 0、55 m/s 以上で厳密に 1、
+    /// 間は単調で `(0, 1)`（Amendment 2 項目 1 の固定定数）。
+    #[test]
+    fn blend_weight_is_exactly_zero_below_45_and_one_above_55() {
+        assert_eq!((BLEND_V_LO_MS, BLEND_V_HI_MS), (45.0, 55.0));
+        for v in [-3.0, 0.0, 20.0, 44.999, 45.0] {
+            assert_eq!(smoothstep(BLEND_V_LO_MS, BLEND_V_HI_MS, v), 0.0, "v={v}");
+        }
+        for v in [55.0, 55.001, 70.0, 90.0] {
+            assert_eq!(smoothstep(BLEND_V_LO_MS, BLEND_V_HI_MS, v), 1.0, "v={v}");
+        }
+        let mut prev = 0.0;
+        for i in 1..100 {
+            let w = smoothstep(BLEND_V_LO_MS, BLEND_V_HI_MS, 45.0 + 0.1 * f64::from(i));
+            assert!(w > prev && w < 1.0, "i={i} w={w}");
+            prev = w;
+        }
+        assert!((smoothstep(BLEND_V_LO_MS, BLEND_V_HI_MS, 50.0) - 0.5).abs() < 1e-12);
+    }
 }

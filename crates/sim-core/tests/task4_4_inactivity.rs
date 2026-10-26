@@ -206,24 +206,24 @@ fn t_core_task4_4_p1_offline_inactivity_matches_pristine_hash() {
     // wheel contact points of the lone cars in the hairpin that the fixed-point loop left unconverged
     // are now refined, so (a), (b) and (c) all changed. Previous values: (a) 0xd408_984b_7cde_2fdd,
     // (b) 0x02ad_8ad8_e3a7_dab0 (item 2), (c) 0xd79f_cabe_4fed_3c1c.
-    const EXPECTED_A: u64 = 0x95f2_3024_7865_c568;
-    //
-    // Phase 5 Amendment 1 (docs/phase-5-p5-1b-results.md): (b) is a 24-car grid whose
-    // followers now reach Setup and close up; (a) and (c) are single cars and did not
-    // change. The previous (b) was 0x50b1_c5b9_37b3_dc83. Re-frozen for Phase 5
-    // Amendment 2 (docs/phase-5-p5-1c-results.md); the P5-1b value was 0x46b5_9889_4750_55ed.
-    // Re-frozen for Phase 5 Amendment 3 (docs/phase-5-p5-1d-results.md); the P5-1c value was
-    // 0x68af_0b5a_1dd0_1ccf. Re-frozen for Phase 5 Amendment 4
-    // (docs/phase-5-p5-1e-results.md); the P5-1d value was 0x535e_e14f_69de_ef7b.
-    // Re-frozen for Phase 5 Amendment 5 (docs/phase-5-p5-1f-results.md); the P5-1e value was
-    // 0xee04_ed74_250d_4ee4. Re-frozen for Phase 5 Amendment 6
-    // (docs/phase-5-p5-1g-results.md); the P5-1f value was 0x7077_a7d7_44c6_411d.
-    // Re-frozen for Phase 5 Amendment 7 (docs/phase-5-amendment-7-results.md); the P5-1g value
-    // was 0xe454_5237_898e_5bf5. Re-frozen for Phase 5 P5-2 (docs/phase-5-p5-2a-results.md);
-    // the Amendment 7 value was 0x8607_2814_de76_7b47. Re-frozen for Phase 5 P5-2 Amendment 1
-    // (docs/phase-5-p5-2b-results.md); the P5-2 value was 0xc03b_b4d3_7507_8d5c.
-    const EXPECTED_B: u64 = 0x8239_a4f7_919a_7db3;
-    const EXPECTED_C: u64 = 0x584b_9010_c234_f1be;
+    const EXPECTED_A: u64 = 0x2bbc_031c_4c3b_08aa; // lateral redesign Amendment 2; previous 0x95f2_3024_7865_c568
+                                                   //
+                                                   // Phase 5 Amendment 1 (docs/phase-5-p5-1b-results.md): (b) is a 24-car grid whose
+                                                   // followers now reach Setup and close up; (a) and (c) are single cars and did not
+                                                   // change. The previous (b) was 0x50b1_c5b9_37b3_dc83. Re-frozen for Phase 5
+                                                   // Amendment 2 (docs/phase-5-p5-1c-results.md); the P5-1b value was 0x46b5_9889_4750_55ed.
+                                                   // Re-frozen for Phase 5 Amendment 3 (docs/phase-5-p5-1d-results.md); the P5-1c value was
+                                                   // 0x68af_0b5a_1dd0_1ccf. Re-frozen for Phase 5 Amendment 4
+                                                   // (docs/phase-5-p5-1e-results.md); the P5-1d value was 0x535e_e14f_69de_ef7b.
+                                                   // Re-frozen for Phase 5 Amendment 5 (docs/phase-5-p5-1f-results.md); the P5-1e value was
+                                                   // 0xee04_ed74_250d_4ee4. Re-frozen for Phase 5 Amendment 6
+                                                   // (docs/phase-5-p5-1g-results.md); the P5-1f value was 0x7077_a7d7_44c6_411d.
+                                                   // Re-frozen for Phase 5 Amendment 7 (docs/phase-5-amendment-7-results.md); the P5-1g value
+                                                   // was 0xe454_5237_898e_5bf5. Re-frozen for Phase 5 P5-2 (docs/phase-5-p5-2a-results.md);
+                                                   // the Amendment 7 value was 0x8607_2814_de76_7b47. Re-frozen for Phase 5 P5-2 Amendment 1
+                                                   // (docs/phase-5-p5-2b-results.md); the P5-2 value was 0xc03b_b4d3_7507_8d5c.
+    const EXPECTED_B: u64 = 0xbe7e_d3f1_051a_97ef; // lateral redesign Amendment 2; previous 0x8239_a4f7_919a_7db3
+    const EXPECTED_C: u64 = 0xeabd_f31e_7fc4_6e82; // lateral redesign Amendment 2; previous 0x584b_9010_c234_f1be
 
     let a = scenario_a_hash();
     let b = scenario_b_hash();

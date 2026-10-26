@@ -873,6 +873,7 @@ fn check(number: u32) {
 }
 
 #[test]
+#[ignore = "superseded by v8 after faster cars (lateral-controller-redesign ruling)"]
 fn fixture_01() {
     check(1);
 }
@@ -907,6 +908,7 @@ fn fixture_06() {
 }
 
 #[test]
+#[ignore = "superseded by v8 after faster cars (lateral-controller-redesign ruling)"]
 fn fixture_07() {
     check(7);
 }

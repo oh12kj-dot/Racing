@@ -344,7 +344,9 @@ pub const FIXTURES_V3: [FixtureV3; 11] = [
         // Re-frozen for Phase 5 Amendment 7 (docs/phase-5-amendment-7-results.md); the P5-1g
         // value was 0x52971ddf9f14c3e4. Re-frozen again for the world_to_track Newton
         // fallback (Amendment 7 item 3); the item 2 value was 0xe02740c412a5ad08.
-        Expect::HeadBitwise(0x82d473146badbe1b),
+        // Re-frozen for the lateral controller redesign Amendment 2
+        // (docs/lateral-controller-redesign-results.md); the previous value was 0x82d473146badbe1b.
+        Expect::HeadBitwise(0x98b12850ae8011ff),
         false,
     ),
 ];

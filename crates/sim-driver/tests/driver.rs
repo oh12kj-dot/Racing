@@ -925,3 +925,72 @@ fn t_drv_lock_release_front_slip_scales_brake_only() {
         }
     }
 }
+
+// ============================================== lateral blend (Amendment 2)
+/// 契約 `docs/lateral-controller-redesign.md` Amendment 2 項目 1: 安定化速度が
+/// 45 m/s 以下では、操舵指令は redesign 前（HEAD a1fb79a）の旧則と**ビット同一**。
+///
+/// 開ループの合成シナリオ（速度は 44 m/s で頭打ち、横ずれ・ヨー誤差・スリップ・
+/// オフセット経路つき）で `Driver::update` の `steer` 全 tick の FNV-1a を取り、
+/// 旧コード（HEAD）で記録した値と照合する。値は旧コードで 1 回だけ記録し、変更しない。
+#[test]
+fn t_drv_lateral_command_is_bitwise_head_at_or_below_45() {
+    fn fnv(h: &mut u64, x: u64) {
+        for b in x.to_le_bytes() {
+            *h ^= u64::from(b);
+            *h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    let track = track();
+    let params = params();
+    let line = Line::build(&track, &params);
+    let models = [
+        DriverModel::balanced(),
+        DriverModel {
+            consistency: 0.2,
+            cornering_skill: 0.3,
+            error_rate: 0.8,
+            ..DriverModel::balanced()
+        },
+    ];
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for (mi, model) in models.iter().enumerate() {
+        let mut d = Driver::new(*model, &params, driver_rng(77, mi as u32)).unwrap();
+        const N: usize = 4000;
+        for i in 0..N {
+            let s = track.length() * (i as f64 / N as f64);
+            let frame = track.frame_at(s);
+            let phase = i as f64;
+            let yaw = (-frame.tangent.z).atan2(frame.tangent.x) + 0.03 * (0.011 * phase).sin();
+            let v = line.speed.v_at(s).min(44.0);
+            let vs = if i % 7 == 0 {
+                synthetic_state(yaw, 0.15 * (0.05 * phase).sin(), 0.2 * (0.03 * phase).sin())
+            } else {
+                synthetic_state_v(yaw, v)
+            };
+            let t = line.trajectory.t_at(s) + 1.2 * (0.013 * phase).sin();
+            let obs = DriverObservation {
+                sim_tick: i as u64,
+                blue_flag: None,
+                track: &track,
+                corridor: &line.corridor,
+                trajectory: &line.trajectory,
+                speed_profile: &line.speed,
+                state: &vs,
+                coord: TrackCoord::new(s, t),
+                neighbours: &[],
+                ego_id: 0,
+                race_car_count: 1,
+                target_offset_m: if (i / 500) % 2 == 1 { 3.0 } else { 0.0 },
+                traffic_candidates: &[],
+                ego_half_length: 0.5 * params.dimensions.length,
+                ego_half_width: 0.5 * params.dimensions.width,
+                own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
+                laps_completed: &[],
+            };
+            fnv(&mut h, d.update(&obs).steer.to_bits());
+        }
+    }
+    println!("lateral golden hash: {h:#018x}");
+    assert_eq!(h, 0xb5fa_29af_bd05_b38a, "steer drifted from the HEAD law");
+}

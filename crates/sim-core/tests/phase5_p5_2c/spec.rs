@@ -122,6 +122,7 @@ pub const LEAD_VARIANT: Variant = 2;
 /// `DriverModel` is `balanced()` with `error_rate = 0`, except where noted.
 #[derive(Clone, Copy, Debug)]
 pub struct CarSpec {
+    #[allow(dead_code)]
     pub name: &'static str,
     /// Vehicle variant of the car.
     pub variant: Variant,
@@ -155,11 +156,15 @@ pub const ATTACKER: CarSpec = CarSpec {
 };
 
 /// `cd_mult` below which the attacker counts as being in the slipstream at a Commit tick (P2).
+#[allow(dead_code)]
 pub const CD_MULT_COMMIT_MAX: f64 = 0.95;
 /// Largest `heading_add` on any tick [rad] (P3; `HEADING_ADD_LIMIT_RAD` of the lateral gate G).
+#[allow(dead_code)]
 pub const HEADING_ADD_MAX_RAD: f64 = 0.15;
 /// Scan step of the section test [m] (`STRAIGHT_STEP_M` of `engagement.rs`).
+#[allow(dead_code)]
 pub const PROFILE_STEP_M: f64 = 5.0;
 /// Decrease of the profile over the step that marks a corner [m/s]
 /// (`BRAKE_DROP_EPS_MPS` of `engagement.rs`).
+#[allow(dead_code)]
 pub const PROFILE_DROP_EPS_MPS: f64 = 1.0e-6;

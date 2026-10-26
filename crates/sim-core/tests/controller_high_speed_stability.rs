@@ -669,7 +669,6 @@ fn run_spec() -> (String, Vec<String>) {
 }
 
 #[test]
-#[ignore = "preregistered; fails on the pre-fix tree (60 and 70 m/s, settling cases), un-ignored with the controller fix"]
 fn controller_high_speed_lateral_stability_spec() {
     let (table, failures) = run_spec();
     println!("{table}");

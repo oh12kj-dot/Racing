@@ -1178,6 +1178,7 @@ fn check(number: u32) {
 // failed on it stay ignored with their reason; the others run in the normal suite (the run is
 // deterministic and writes no evidence unless `B2_WRITE_EVIDENCE` is set).
 #[test]
+#[ignore = "superseded by v8 after faster cars (lateral-controller-redesign ruling)"]
 fn fixture_01() {
     check(1);
 }
@@ -1194,6 +1195,7 @@ fn fixture_03() {
 }
 
 #[test]
+#[ignore = "superseded by v8 after faster cars (lateral-controller-redesign ruling)"]
 fn fixture_04() {
     check(4);
 }
@@ -1210,6 +1212,7 @@ fn fixture_06() {
 }
 
 #[test]
+#[ignore = "superseded by v8 after faster cars (lateral-controller-redesign ruling)"]
 fn fixture_07() {
     check(7);
 }

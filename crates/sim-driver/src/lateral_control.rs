@@ -6,11 +6,14 @@
 //! 1. [`SingleTrack`]: spec（[`VehicleParams`]）と速度 `v` から線形単一トラックモデルを
 //!    決定的に組む。状態は `x = [e_y, ė_y, e_ψ, ė_ψ, δ]`（経路に対する横偏差・その変化率・
 //!    ヘディング誤差・その変化率・路面舵角。+ が左）、入力は舵角指令 `u`（road wheel [rad]）。
+//!    積分状態は持たない（Amendment 2 項目 2: 持続コーナーの横偏差は 45 m/s 以下の旧則が担う）。
 //! 2. [`zoh`]: `SIM_DT` での厳密な零次ホールド離散化（スケーリング + 固定項数テイラー +
 //!    固定回数の二乗化による行列指数。データ依存の打ち切りなし）。
 //! 3. [`dlqr`]: 離散 Riccati 反復（固定許容誤差・固定反復上限・f64）。
 //! 4. [`LateralGains`]: 速度グリッド `v = 5…80 m/s`（2.5 m/s 刻み）のゲイン表。実行時は
-//!    速度で線形補間する。spec と precision ごとに 1 回だけ計算し、プロセス内で共有する。
+//!    速度で線形補間する。spec と precision ごと（= モデルのビット列ごと）にプロセス内で
+//!    共有し、各グリッド行は初回使用時に 1 回だけ計算する（行は入力だけの純関数なので、
+//!    どのスレッド・どの順で作っても同じビット列）。
 //!
 //! # モデルのパラメータ（すべて既存のコード・パラメータから）
 //!
@@ -53,7 +56,6 @@
 
 // 固定サイズ行列カーネルは添字 (i, j, k) 形式のほうが式と対応して読める。
 #![allow(clippy::needless_range_loop)]
-#![allow(dead_code)] // M1: not yet wired into the controller (removed in M2)
 use sim_vehicle::{VehicleParams, AIR_DENSITY, GRAVITY};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -67,6 +69,7 @@ pub(crate) const SENSE_DELAY_TICKS: usize = 5;
 /// ゲイン表の最小速度 [m/s]。これ未満は最小グリッドのゲインで頭打ち。
 pub(crate) const GRID_V_MIN: f64 = 5.0;
 /// ゲイン表の最大速度 [m/s]。
+#[cfg(test)]
 pub(crate) const GRID_V_MAX: f64 = 80.0;
 /// グリッド刻み [m/s]。
 pub(crate) const GRID_DV: f64 = 2.5;
@@ -197,6 +200,7 @@ pub(crate) struct Lqr {
     /// フィードバックゲイン（`u = −K·x`）。
     pub k: [f64; N],
     /// Riccati 解 `P`。
+    #[allow(dead_code)] // テストが Riccati 残差の検証に使う
     pub p: Mat<N>,
     /// 反復回数。
     pub iterations: usize,
@@ -420,6 +424,107 @@ impl SingleTrack {
 // ゲイン表
 // ---------------------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------------------
+// 固有値（設計判定・settling の所要時間の下限。固定初期値・固定上限で決定的）
+// ---------------------------------------------------------------------------------------
+
+/// 複素数（固有値用の最小限）。
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Cplx(pub f64, pub f64);
+
+impl Cplx {
+    fn add(self, o: Cplx) -> Cplx {
+        Cplx(self.0 + o.0, self.1 + o.1)
+    }
+    fn sub(self, o: Cplx) -> Cplx {
+        Cplx(self.0 - o.0, self.1 - o.1)
+    }
+    fn mul(self, o: Cplx) -> Cplx {
+        Cplx(self.0 * o.0 - self.1 * o.1, self.0 * o.1 + self.1 * o.0)
+    }
+    fn div(self, o: Cplx) -> Cplx {
+        let d = o.0 * o.0 + o.1 * o.1;
+        Cplx(
+            (self.0 * o.0 + self.1 * o.1) / d,
+            (self.1 * o.0 - self.0 * o.1) / d,
+        )
+    }
+    pub(crate) fn abs(self) -> f64 {
+        self.0.hypot(self.1)
+    }
+    pub(crate) fn arg(self) -> f64 {
+        self.1.atan2(self.0)
+    }
+}
+
+/// Faddeev–LeVerrier: 特性多項式 `λ^N + c_{N−1} λ^{N−1} + … + c0` の係数（`c[0..N]`、最高次は 1）。
+fn char_poly(a: &Mat<N>) -> [f64; N] {
+    let mut coef = [0.0; N + 1];
+    coef[N] = 1.0;
+    let mut m = [[0.0; N]; N];
+    for k in 1..=N {
+        // M_k = A·M_{k−1} + c_{N−k+1}·I
+        let mut next = mat_mul(a, &m);
+        for (i, row) in next.iter_mut().enumerate() {
+            row[i] += coef[N - k + 1];
+        }
+        m = next;
+        let am = mat_mul(a, &m);
+        let tr: f64 = (0..N).map(|i| am[i][i]).sum();
+        coef[N - k] = -tr / k as f64;
+    }
+    let mut out = [0.0; N];
+    out.copy_from_slice(&coef[..N]);
+    out
+}
+
+/// 固有値（Durand–Kerner。固定初期値・固定反復上限）と、根の最大残差 `|p(z)|`。
+pub(crate) fn eigenvalues(a: &Mat<N>) -> ([Cplx; N], f64) {
+    let c = char_poly(a);
+    let eval = |z: Cplx| {
+        let mut r = Cplx(1.0, 0.0);
+        for i in (0..N).rev() {
+            r = r.mul(z).add(Cplx(c[i], 0.0));
+        }
+        r
+    };
+    let radius = 1.0 + c.iter().map(|x| x.abs()).fold(0.0_f64, f64::max);
+    let mut z = [Cplx(0.0, 0.0); N];
+    for (i, zi) in z.iter_mut().enumerate() {
+        let ang = 0.4 + std::f64::consts::TAU * i as f64 / N as f64;
+        *zi = Cplx(0.5 * radius * ang.cos(), 0.5 * radius * ang.sin());
+    }
+    for _ in 0..2000 {
+        let mut worst = 0.0_f64;
+        for i in 0..N {
+            let mut den = Cplx(1.0, 0.0);
+            for j in 0..N {
+                if i != j {
+                    den = den.mul(z[i].sub(z[j]));
+                }
+            }
+            let step = eval(z[i]).div(den);
+            z[i] = z[i].sub(step);
+            worst = worst.max(step.abs());
+        }
+        if worst < 1e-14 {
+            break;
+        }
+    }
+    let residual = z.iter().map(|&zi| eval(zi).abs()).fold(0.0_f64, f64::max);
+    (z, residual)
+}
+
+/// 離散極 `z` の最遅極（`|s|` 最小）の自然角周波数 [rad/s]（`s = ln z / dt`）。
+fn slowest_natural_frequency(z: &[Cplx; N], dt: f64) -> f64 {
+    let mut w_dom = f64::INFINITY;
+    for zi in z {
+        let (re, im) = (zi.abs().ln() / dt, zi.arg() / dt);
+        w_dom = w_dom.min(re.hypot(im));
+    }
+    w_dom
+}
+
 /// 1 速度点ぶんの遅延補償済みゲイン。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct GainRow {
@@ -429,6 +534,13 @@ pub(crate) struct GainRow {
     pub k_pred: [f64; N],
     /// `c_m = K·Φ^m·Γ`（`u(k−1−m)` に掛ける。`m = 0..d`）。
     pub c: [f64; SENSE_DELAY_TICKS],
+    /// Riccati が許容誤差以内に収束したか。
+    pub converged: bool,
+    /// Riccati の反復回数。
+    pub iterations: usize,
+    /// 閉ループ（`Φ − Γ·K`）の最遅極の自然角周波数 `ω_n,min` [rad/s]。
+    /// 設計判定の `ω_dominant` と同じ定義（Amendment 2 項目 3: settling の所要時間の下限）。
+    pub omega_dom: f64,
 }
 
 impl GainRow {
@@ -441,6 +553,7 @@ impl GainRow {
         for i in 0..SENSE_DELAY_TICKS {
             r.c[i] = a.c[i] + (b.c[i] - a.c[i]) * t;
         }
+        r.omega_dom = a.omega_dom + (b.omega_dom - a.omega_dom) * t;
         r
     }
 
@@ -457,16 +570,16 @@ impl GainRow {
 }
 
 /// 速度グリッド上のゲイン表（spec + precision ごとに 1 つ）。
+///
+/// 各行は初回アクセス時に [`OnceLock`] で 1 回だけ計算する。行は `(model, dt, i)` だけの
+/// 純関数（他の行・順序・スレッドに依存しない）なので、結果はビット列まで決定的。
 #[derive(Debug)]
 pub(crate) struct LateralGains {
     /// 設計に使ったモデル。
     pub model: SingleTrack,
-    /// グリッド点ごとのゲイン。`rows[i]` は `v = GRID_V_MIN + i·GRID_DV`。
-    pub rows: Vec<GainRow>,
-    /// 全グリッドで Riccati が収束したか。
-    pub converged: bool,
-    /// 全グリッドの最大反復回数。
-    pub max_iterations: usize,
+    dt: f64,
+    /// グリッド点ごとのゲイン（遅延初期化）。`rows[i]` は `v = GRID_V_MIN + i·GRID_DV`。
+    rows: Vec<OnceLock<GainRow>>,
 }
 
 /// グリッド点 `i` の速度 [m/s]。
@@ -474,41 +587,47 @@ pub(crate) fn grid_speed(i: usize) -> f64 {
     GRID_V_MIN + GRID_DV * i as f64
 }
 
-impl LateralGains {
-    /// 設計モデルからゲイン表を計算する（キャッシュなし）。
-    pub(crate) fn compute(model: &SingleTrack, dt: f64) -> LateralGains {
-        let mut rows = Vec::with_capacity(GRID_LEN);
-        let mut converged = true;
-        let mut max_iterations = 0;
-        for i in 0..GRID_LEN {
-            let v = grid_speed(i);
-            let (phi, gamma) = model.discrete(v, dt);
-            let lqr = dlqr(&phi, &gamma, &Q_DIAG, R_WEIGHT);
-            converged &= lqr.converged;
-            max_iterations = max_iterations.max(lqr.iterations);
-            // `K·Φ^m` を m = 0..d で作る。`c_m = K·Φ^m·Γ`、`k_pred = K·Φ^d`。
-            let mut k_phi = lqr.k;
-            let mut c = [0.0; SENSE_DELAY_TICKS];
-            for cm in c.iter_mut() {
-                *cm = dot(&k_phi, &gamma);
-                k_phi = row_times_mat(&k_phi, &phi);
-            }
-            rows.push(GainRow {
-                k: lqr.k,
-                k_pred: k_phi,
-                c,
-            });
+/// グリッド点 `i` のゲイン行を計算する（純関数）。
+fn compute_row(model: &SingleTrack, dt: f64, i: usize) -> GainRow {
+    let v = grid_speed(i);
+    let (phi, gamma) = model.discrete(v, dt);
+    let lqr = dlqr(&phi, &gamma, &Q_DIAG, R_WEIGHT);
+    // `K·Φ^m` を m = 0..d で作る。`c_m = K·Φ^m·Γ`、`k_pred = K·Φ^d`。
+    let mut k_phi = lqr.k;
+    let mut c = [0.0; SENSE_DELAY_TICKS];
+    for cm in c.iter_mut() {
+        *cm = dot(&k_phi, &gamma);
+        k_phi = row_times_mat(&k_phi, &phi);
+    }
+    let mut closed = phi;
+    for i in 0..N {
+        for j in 0..N {
+            closed[i][j] -= gamma[i] * lqr.k[j];
         }
+    }
+    let (poles, _) = eigenvalues(&closed);
+    GainRow {
+        k: lqr.k,
+        k_pred: k_phi,
+        c,
+        converged: lqr.converged,
+        iterations: lqr.iterations,
+        omega_dom: slowest_natural_frequency(&poles, dt),
+    }
+}
+
+impl LateralGains {
+    /// 設計モデルからゲイン表を作る（キャッシュなし。行は使われるまで計算しない）。
+    pub(crate) fn compute(model: &SingleTrack, dt: f64) -> LateralGains {
         LateralGains {
             model: *model,
-            rows,
-            converged,
-            max_iterations,
+            dt,
+            rows: (0..GRID_LEN).map(|_| OnceLock::new()).collect(),
         }
     }
 
-    /// プロセス内キャッシュつきで取得する。結果はキャッシュの有無に依存しない
-    /// （同じ入力から同じビット列を計算する純関数）。
+    /// プロセス内キャッシュつきで取得する。結果はキャッシュの有無・構築順・スレッドに
+    /// 依存しない（行は同じ入力から同じビット列を計算する純関数）。
     pub(crate) fn shared(model: &SingleTrack, dt: f64) -> Arc<LateralGains> {
         static CACHE: OnceLock<Mutex<HashMap<[u64; 14], Arc<LateralGains>>>> = OnceLock::new();
         let mut key = [0_u64; 14];
@@ -516,12 +635,16 @@ impl LateralGains {
         key[13] = dt.to_bits();
         let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
         let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(g) = guard.get(&key) {
-            return Arc::clone(g);
-        }
-        let g = Arc::new(LateralGains::compute(model, dt));
-        guard.insert(key, Arc::clone(&g));
-        g
+        Arc::clone(
+            guard
+                .entry(key)
+                .or_insert_with(|| Arc::new(LateralGains::compute(model, dt))),
+        )
+    }
+
+    /// グリッド点 `i` のゲイン行（初回のみ計算）。
+    pub(crate) fn row(&self, i: usize) -> &GainRow {
+        self.rows[i].get_or_init(|| compute_row(&self.model, self.dt, i))
     }
 
     /// 速度 `v` での補間ゲイン（グリッド範囲外は端のゲインで頭打ち）。
@@ -529,7 +652,29 @@ impl LateralGains {
         let pos = ((v - GRID_V_MIN) / GRID_DV).clamp(0.0, (GRID_LEN - 1) as f64);
         let i = (pos.floor() as usize).min(GRID_LEN - 2);
         let t = pos - i as f64;
-        GainRow::lerp(&self.rows[i], &self.rows[i + 1], t)
+        GainRow::lerp(self.row(i), self.row(i + 1), t)
+    }
+
+    /// 速度 `v` での閉ループ最遅極の自然角周波数 `ω_n,min(v)` [rad/s]（グリッド間は線形補間、
+    /// 範囲外は端で頭打ち）。ゲインの補間 [`LateralGains::at`] と同じ位置・重み。
+    pub(crate) fn omega_n_min(&self, v: f64) -> f64 {
+        let pos = ((v - GRID_V_MIN) / GRID_DV).clamp(0.0, (GRID_LEN - 1) as f64);
+        let i = (pos.floor() as usize).min(GRID_LEN - 2);
+        let t = pos - i as f64;
+        let (a, b) = (self.row(i).omega_dom, self.row(i + 1).omega_dom);
+        a + (b - a) * t
+    }
+
+    /// 全行を計算し、全グリッドで Riccati が収束したかと最大反復回数を返す（テスト用）。
+    #[cfg(test)]
+    pub(crate) fn convergence(&self) -> (bool, usize) {
+        let mut ok = true;
+        let mut it = 0;
+        for i in 0..GRID_LEN {
+            ok &= self.row(i).converged;
+            it = it.max(self.row(i).iterations);
+        }
+        (ok, it)
     }
 }
 
@@ -564,92 +709,13 @@ mod tests {
         SingleTrack::from_params(&load(spec), steer_tau_s(precision))
     }
 
-    // ---- 複素数と固有値（テスト専用）----
+    // ---- 固有値（本体の `eigenvalues` に残差の検証を足す）----
 
-    #[derive(Clone, Copy, Debug)]
-    struct C(f64, f64);
-    impl C {
-        fn add(self, o: C) -> C {
-            C(self.0 + o.0, self.1 + o.1)
-        }
-        fn sub(self, o: C) -> C {
-            C(self.0 - o.0, self.1 - o.1)
-        }
-        fn mul(self, o: C) -> C {
-            C(self.0 * o.0 - self.1 * o.1, self.0 * o.1 + self.1 * o.0)
-        }
-        fn div(self, o: C) -> C {
-            let d = o.0 * o.0 + o.1 * o.1;
-            C(
-                (self.0 * o.0 + self.1 * o.1) / d,
-                (self.1 * o.0 - self.0 * o.1) / d,
-            )
-        }
-        fn abs(self) -> f64 {
-            self.0.hypot(self.1)
-        }
-        fn arg(self) -> f64 {
-            self.1.atan2(self.0)
-        }
-    }
+    type C = Cplx;
 
-    /// Faddeev–LeVerrier: 特性多項式 `λ^5 + c4 λ^4 + … + c0` の係数（`c[0..5]`、最高次は 1）。
-    fn char_poly(a: &Mat<N>) -> [f64; N] {
-        let mut coef = [0.0; N + 1];
-        coef[N] = 1.0;
-        let mut m = [[0.0; N]; N];
-        for k in 1..=N {
-            // M_k = A·M_{k−1} + c_{N−k+1}·I
-            let mut next = mat_mul(a, &m);
-            for (i, row) in next.iter_mut().enumerate() {
-                row[i] += coef[N - k + 1];
-            }
-            m = next;
-            let am = mat_mul(a, &m);
-            let tr: f64 = (0..N).map(|i| am[i][i]).sum();
-            coef[N - k] = -tr / k as f64;
-        }
-        let mut out = [0.0; N];
-        out.copy_from_slice(&coef[..N]);
-        out
-    }
-
-    /// Durand–Kerner（固定初期値・固定上限）。
     fn eigenvalues(a: &Mat<N>) -> [C; N] {
-        let c = char_poly(a);
-        let eval = |z: C| {
-            let mut r = C(1.0, 0.0);
-            for i in (0..N).rev() {
-                r = r.mul(z).add(C(c[i], 0.0));
-            }
-            r
-        };
-        let radius = 1.0 + c.iter().map(|x| x.abs()).fold(0.0_f64, f64::max);
-        let mut z = [C(0.0, 0.0); N];
-        for (i, zi) in z.iter_mut().enumerate() {
-            let ang = 0.4 + std::f64::consts::TAU * i as f64 / N as f64;
-            *zi = C(0.5 * radius * ang.cos(), 0.5 * radius * ang.sin());
-        }
-        for _ in 0..2000 {
-            let mut worst = 0.0_f64;
-            for i in 0..N {
-                let mut den = C(1.0, 0.0);
-                for j in 0..N {
-                    if i != j {
-                        den = den.mul(z[i].sub(z[j]));
-                    }
-                }
-                let step = eval(z[i]).div(den);
-                z[i] = z[i].sub(step);
-                worst = worst.max(step.abs());
-            }
-            if worst < 1e-14 {
-                break;
-            }
-        }
-        for zi in z {
-            assert!(eval(zi).abs() < 1e-9, "root residual {:?}", eval(zi));
-        }
+        let (z, residual) = super::eigenvalues(a);
+        assert!(residual < 1e-9, "root residual {residual}");
         z
     }
 
@@ -785,8 +851,11 @@ mod tests {
         assert!(b[4] > 0.0 && b[..4].iter().all(|x| *x == 0.0));
         let g1 = LateralGains::compute(&m, SIM_DT);
         let g2 = LateralGains::compute(&m, SIM_DT);
-        assert_eq!(g1.rows, g2.rows);
-        assert_eq!(*LateralGains::shared(&m, SIM_DT).rows, g1.rows);
+        let g3 = LateralGains::shared(&m, SIM_DT);
+        for i in 0..GRID_LEN {
+            assert_eq!(g1.row(i), g2.row(i));
+            assert_eq!(g1.row(i), g3.row(i));
+        }
     }
 
     /// アクチュエータ時定数 `τ_δ` は precision と `σ/v` で決まる（低速ほど長い）。
@@ -861,17 +930,22 @@ mod tests {
             for precision in PRECISIONS {
                 let g = LateralGains::compute(&model(spec, precision), SIM_DT);
                 assert!(
-                    g.converged,
+                    g.convergence().0,
                     "{spec} p={precision}: Riccati did not converge"
                 );
                 for i in 0..GRID_LEN {
                     let v = grid_speed(i);
                     let (phi, gamma) = g.model.discrete(v, SIM_DT);
-                    let z = eigenvalues(&closed_loop(&phi, &gamma, &g.rows[i].k));
+                    let z = eigenvalues(&closed_loop(&phi, &gamma, &g.row(i).k));
                     let (zeta, w_dom) = modal_metrics(&z);
                     assert!(
                         zeta >= 0.6,
                         "{spec} p={precision} v={v}: zeta {zeta:.3} < 0.6 ({z:?})"
+                    );
+                    assert_eq!(
+                        g.row(i).omega_dom,
+                        w_dom,
+                        "{spec} p={precision} v={v}: table omega_dom differs from the design check"
                     );
                     worst_zeta = worst_zeta.min(zeta);
                     if v >= 40.0 {
@@ -893,16 +967,19 @@ mod tests {
     #[test]
     #[ignore = "prints the design-check table for the results document"]
     fn design_table() {
-        println!("spec precision v zeta_min omega_dominant poles(s-plane)");
+        println!("spec precision v zeta_min omega_dominant riccati_iterations");
         for spec in SPECS {
             for precision in PRECISIONS {
                 let g = LateralGains::compute(&model(spec, precision), SIM_DT);
                 for i in 0..GRID_LEN {
                     let v = grid_speed(i);
                     let (phi, gamma) = g.model.discrete(v, SIM_DT);
-                    let z = eigenvalues(&closed_loop(&phi, &gamma, &g.rows[i].k));
+                    let z = eigenvalues(&closed_loop(&phi, &gamma, &g.row(i).k));
                     let (zeta, w) = modal_metrics(&z);
-                    println!("{spec} {precision} {v:.1} {zeta:.3} {w:.3}");
+                    println!(
+                        "{spec} {precision} {v:.1} {zeta:.3} {w:.3} {}",
+                        g.row(i).iterations
+                    );
                 }
             }
         }
@@ -919,7 +996,7 @@ mod tests {
         for i in [2usize, 10, 22] {
             let v = grid_speed(i);
             let (phi, gamma) = m.discrete(v, SIM_DT);
-            let row = &g.rows[i];
+            let row = g.row(i);
             let mut x = [0.4, -0.2, 0.03, 0.05, 0.01]; // 任意の初期状態
             let mut xs: Vec<[f64; N]> = Vec::new(); // x(0..)
             let mut us: Vec<f64> = Vec::new(); // u(0..)
@@ -966,14 +1043,29 @@ mod tests {
     fn interpolation_is_exact_at_grid_and_clamped_outside() {
         let g = LateralGains::compute(&model("a", 0.5), SIM_DT);
         for i in [0usize, 7, 30] {
-            assert_eq!(g.at(grid_speed(i)).k_pred, g.rows[i].k_pred);
+            assert_eq!(g.at(grid_speed(i)).k_pred, g.row(i).k_pred);
         }
-        assert_eq!(g.at(1.0).k_pred, g.rows[0].k_pred);
-        assert_eq!(g.at(200.0).c, g.rows[GRID_LEN - 1].c);
+        assert_eq!(g.at(1.0).k_pred, g.row(0).k_pred);
+        assert_eq!(g.at(200.0).c, g.row(GRID_LEN - 1).c);
         let mid = g.at(0.5 * (grid_speed(10) + grid_speed(11)));
-        let lo = g.rows[10].k_pred[2].min(g.rows[11].k_pred[2]);
-        let hi = g.rows[10].k_pred[2].max(g.rows[11].k_pred[2]);
+        let lo = g.row(10).k_pred[2].min(g.row(11).k_pred[2]);
+        let hi = g.row(10).k_pred[2].max(g.row(11).k_pred[2]);
         assert!(mid.k_pred[2] >= lo - 1e-15 && mid.k_pred[2] <= hi + 1e-15);
+    }
+
+    /// `ω_n,min(v)`: グリッド点では表の値と一致し、中間は両端の間、範囲外は端で頭打ち。
+    #[test]
+    fn omega_n_min_interpolates_and_is_clamped() {
+        let g = LateralGains::compute(&model("a", 0.5), SIM_DT);
+        for i in [0usize, 7, 30] {
+            assert_eq!(g.omega_n_min(grid_speed(i)), g.row(i).omega_dom);
+        }
+        assert_eq!(g.omega_n_min(1.0), g.row(0).omega_dom);
+        assert_eq!(g.omega_n_min(200.0), g.row(GRID_LEN - 1).omega_dom);
+        let (lo, hi) = (g.row(20).omega_dom, g.row(21).omega_dom);
+        let mid = g.omega_n_min(0.5 * (grid_speed(20) + grid_speed(21)));
+        assert!(mid >= lo.min(hi) - 1e-12 && mid <= lo.max(hi) + 1e-12);
+        assert!(g.row(GRID_LEN - 1).omega_dom.is_finite() && g.row(GRID_LEN - 1).omega_dom > 0.0);
     }
 
     // ---- 操舵レート制限の下での実行可能性（R の選定基準・設計判定の補助）----
