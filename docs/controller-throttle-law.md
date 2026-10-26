@@ -180,3 +180,11 @@ The user chose this fix on 2026-10-26.
    (behavioural assertions incl. B2 v7 #3 and the T-AI tests), the re-freeze
    table, then re-acceptance. That covers the free-air table, TASK-4-9 R1/R2,
    B2 v7 run 5, the S-08 summary, P5-2c run 2 and the mixed 24-car race.
+
+**Correction (same day).** Code check: the cap is already called with
+`kappa_path`, at controller.rs:450. Its parameter name `kappa_traj` is
+misleading. The planned lateral demand of an offset path is therefore
+already included. The effective addition of item 1 is the **perceived** lateral
+acceleration term `|v·yaw_rate|`, which captures a lateral demand the plan does
+not predict: the developing oscillation. Rename the parameter to
+`kappa_path`. Item 1 is otherwise unchanged.
