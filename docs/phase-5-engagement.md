@@ -556,3 +556,58 @@ is the reviewer-style finding from unit tests.
 5. **Fixture P5-2b.** P5-2a's setup and predicates. Commit it before the run.
    This is the second attempt under the stop rule: if P5-2b fails, Opus
    proposes a redesign before any further amendment.
+
+## Opus redesign proposal after P5-2b (stop rule, 2026-10-26)
+
+[P5-2b](phase-5-p5-2b-results.md) is retained: FAIL on P1/P2, with 0 commits in
+the fixture and in both races. 96.8–98.1% of Commit evaluations were outside
+the tow. That is the second P5-2 failure, so no further amendment is made
+without this proposal.
+
+**Diagnosis across P5-1 and P5-2.** The cars have identical power and drag.
+The attacker's whole pace advantage (5.6%) comes from **corners and braking**:
+
+- It closes about 65 m per lap there.
+- It carries about 4 m/s more into corners and brakes later.
+
+On straights both cars are power-limited. Each time the attacker follows
+closely through a corner, it exits at about the lead's speed. Dirty air
+(`cl` loss up to 10%) costs it a little more. From there it **cannot** hold the
+tow: it averages 0.943 of its free-air speed on straights, against 0.9995 for
+the lead, and the gap reopens to 30–44 m. The slipstream (up to 15% drag
+reduction) is too weak to overcome that. This is physics, not a decision
+bug. **In this vehicle and track model a straight-line pass between equal
+cars is not physically available.** In real racing this is why passes between
+equal cars happen under braking, and why series add DRS.
+
+**Proposal (recommended: A + B):**
+
+- **A — Make the braking-zone pass the primary overtake (reorder Phase 5).**
+  The attacker's real advantage is used where it exists.
+  - From Pressure, on the approach to a corner, it pulls out of the tow onto the
+    inside line.
+  - It brakes at its own (later) inside-line braking point.
+  - It completes the pass at corner entry or mid-corner.
+  - This needs the space obligation (D4), so the defender does not turn in on
+    an attacker alongside. The defender's awareness of an alongside car is
+    required first: perception of a car alongside, not only ahead.
+
+  The work merges P5-2's Commit/Alongside/Resolve/Abort machinery (kept) with
+  P5-4. S-04 (contact rate < 15%) becomes the next acceptance. The risk is
+  higher: corner contacts are possible. The mitigation is D4, Avoidance and
+  the space-check gates.
+- **B — Validate the existing straight-line machinery (S-03) with a genuine
+  straight-line delta.** A vehicle-data variant `gt_proto_b` gets +5% engine
+  power and no code change. Different cars are a legitimate racing condition
+  (BoP/classes), and abilities still never change `v_max`, which is
+  CLAUDE/ARCHITECTURE-compliant. The fixture P5-2c is preregistered with
+  attacker = `gt_proto_b`. This shows that the P5-2 pull-out → alongside →
+  resolve chain works when the physics allows it.
+- **C (not recommended): strengthen the slipstream model** (raise the
+  `wake.rs` constants). It would change accepted Phase 4 physics (S-02) and
+  would be calibration toward a desired outcome.
+- **D (fallback): accept "no straight passes between equal cars"** and do A
+  only.
+
+The user decides the scope trade-off between B, which adds a vehicle variant,
+and D. A is needed in every case.
