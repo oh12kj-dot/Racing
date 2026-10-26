@@ -43,6 +43,31 @@
 //! and the references `t0`, event, and windows are unchanged, so a controller that is only
 //! stable for small excitations fails the excited variant.
 //!
+//! # Settling-interruption cases (added before any controller change, Amendment 2)
+//!
+//! The gains-only search passed 19/20 cases and still failed B2 fixture 3, which spins at
+//! ~51 m/s after an Avoidance-owned R5B settling interrupts the blue-flag Outward
+//! `OffsetPath`. One case per v in {50, 60} reproduces that excitation with the production
+//! `Driver` and no injected path or steering (`Case::Settle`):
+//!
+//! - Start `s = 300 m` on the reference trajectory at the held speed `v`.
+//! - A blue-flag signal (passer car 1, episode 1) is fed every tick; car 1 is a fabricated
+//!   passer on the reference line 25 m behind, 1 m/s faster. The production yielding state
+//!   machine starts an Outward `OffsetPath` (transition length 148 m at 60 m/s).
+//! - `SETTLE_HAZARD_TICKS` = 30 ticks after the first Outward tick (`HAZARD_OUTWARD_TICKS`
+//!   of the B2 fixtures) a stationary car 2 appears 250 m ahead (`HAZARD_AHEAD_M`), on the
+//!   lane the Outward path plans for that station (the committed path's target), so the
+//!   production Avoidance interrupts the Outward path with an R5B settling (the first
+//!   registered pair, span `0.25 L`, is chosen: 37 m at 60 m/s). The Avoidance then hands
+//!   the lateral target back and a new `OffsetPath` follows the settling.
+//! - The event is the first tick whose plan is a `LateralPath::Settling`; `t0` is the end of
+//!   that settling (`start_s + span`), as for the offset cases. The record ends at `t0 + 3.5 s`.
+//!
+//! Criteria 1, 3 and 4 are exactly those below (planned `t` is the active path's). Criterion 2
+//! (overshoot) is the excess of the realised `t` beyond the target of the path active at that
+//! sample, in the direction that path moves (the settling terminal offset, then the target of
+//! the following path), measured from the event.
+//!
 //! # Speed hold (no public `v_target` hook exists)
 //!
 //! `Planner` has no public hook that pins `v_target`, and `SpeedProfile` has no constructor
@@ -76,7 +101,10 @@
 //!    case: from the start), and `|body slip| < 0.1 rad` at every such sample (spin check).
 
 use sim_core::{RacingLine, Track, TrackGround};
-use sim_driver::{Driver, DriverModel, DriverObservation, SIM_DT};
+use sim_driver::{
+    BlueFlagSignal, Driver, DriverModel, DriverObservation, LateralPath, NeighbourTruth,
+    YieldState, SIM_DT,
+};
 use sim_math::{Quat, Rng, Vec3};
 use sim_track::load_track;
 use sim_vehicle::{AeroWake, ControlInput, Vehicle, VehicleParams, WheelIndex, PHYSICS_DT};
@@ -90,6 +118,16 @@ const START_S_STEP_M: f64 = 300.0;
 /// Start of the "excited" offset cases (see the module docs).
 const START_S_EXCITED_M: f64 = 245.0;
 const START_S_HEADING_M: f64 = 330.0;
+/// Start of the settling-interruption cases (see the module docs).
+const START_S_SETTLE_M: f64 = 300.0;
+/// The hazard appears this many ticks after the yielder's first Outward tick
+/// (`HAZARD_OUTWARD_TICKS` of the B2 fixtures) ...
+const SETTLE_HAZARD_TICKS: u64 = 30;
+/// ... this far ahead of the car, at the car's absolute `t` (`HAZARD_AHEAD_M`).
+const SETTLE_HAZARD_AHEAD_M: f64 = 250.0;
+/// The fabricated passer's initial station gap behind the car [m] and its speed excess [m/s].
+const SETTLE_PASSER_GAP_M: f64 = 25.0;
+const SETTLE_PASSER_EXCESS_MPS: f64 = 1.0;
 const END_S_LIMIT_M: f64 = 975.0;
 const EVENT_DELAY_TICKS: u64 = 20;
 const SETTLE_S: f64 = 3.0;
@@ -105,6 +143,9 @@ enum Case {
     StepLeft,
     StepRight,
     Heading,
+    /// A blue-flag Outward `OffsetPath` interrupted by an Avoidance-owned R5B settling
+    /// (the B2 fixture 3 excitation; see the module docs).
+    Settle,
 }
 
 impl Case {
@@ -113,13 +154,14 @@ impl Case {
             Case::StepLeft => "step+2.0",
             Case::StepRight => "step-2.0",
             Case::Heading => "head+0.05",
+            Case::Settle => "settle",
         }
     }
     fn step(self) -> f64 {
         match self {
             Case::StepLeft => STEP_M,
             Case::StepRight => -STEP_M,
-            Case::Heading => 0.0,
+            Case::Heading | Case::Settle => 0.0,
         }
     }
 }
@@ -134,6 +176,9 @@ struct Sample {
     slip: f64,
     wheels_in: bool,
     v: f64,
+    /// Settle case: excess of the realised `t` beyond the active path's target, in the
+    /// direction that path moves (the per-path "overshoot beyond the target").
+    over: f64,
 }
 
 struct Record {
@@ -194,7 +239,9 @@ fn run_case(line: &RacingLine, v_hold: f64, case: Case, excited: bool) -> Result
             0.0,
         ),
         Case::Heading => (START_S_HEADING_M, 0.0, 0.0, HEADING_RAD),
+        Case::Settle => (START_S_SETTLE_M, 0.0, 0.0, 0.0),
     };
+    let settle = matches!(case, Case::Settle);
     let frame = track.frame_at(start_s);
     let t_start = traj.t_at(start_s) + base;
     let yaw =
@@ -228,30 +275,84 @@ fn run_case(line: &RacingLine, v_hold: f64, case: Case, excited: bool) -> Result
     let mut path: Option<(f64, f64)> = None; // (start_s, span) of the production step OffsetPath
     let mut t0: Option<f64> = None;
     let mut tick: u64 = 0;
+    // Settle case: fabricated traffic. Car 1 is a passer on the reference line behind the car
+    // (faster by `SETTLE_PASSER_EXCESS_MPS`), car 2 is a stationary hazard that is parked far
+    // away until `SETTLE_HAZARD_TICKS` after the first Outward tick, then appears
+    // `SETTLE_HAZARD_AHEAD_M` ahead at the car's absolute `t`.
+    let mut outward_tick: Option<u64> = None;
+    let mut hazard: Option<(f64, f64)> = None;
+    let car_half = (dims.length * 0.5, dims.width * 0.5);
     loop {
         let stepped = event_tick.is_some_and(|e| tick >= e);
         let offset_cmd = if stepped { base + step } else { base };
-        let neighbours: [sim_driver::NeighbourTruth; 0] = [];
+        let mut traffic: Vec<NeighbourTruth> = Vec::new();
+        if settle {
+            let ps = track.wrap_s(
+                start_s - SETTLE_PASSER_GAP_M
+                    + (v_hold + SETTLE_PASSER_EXCESS_MPS) * tick as f64 * SIM_DT,
+            );
+            traffic.push(NeighbourTruth {
+                s: ps,
+                t: traj.t_at(ps),
+                speed: v_hold + SETTLE_PASSER_EXCESS_MPS,
+                id: 1,
+                s_dot: v_hold + SETTLE_PASSER_EXCESS_MPS,
+                t_dot: 0.0,
+                yaw_rel: 0.0,
+                half_length: car_half.0,
+                half_width: car_half.1,
+            });
+            if hazard.is_none() && outward_tick.is_some_and(|o| tick >= o + SETTLE_HAZARD_TICKS) {
+                let hs = track.wrap_s(coord.s + SETTLE_HAZARD_AHEAD_M);
+                let lane = driver.plan().offset.map_or(0.0, |o| o.lateral.target());
+                hazard = Some((hs, traj.t_at(hs) + lane));
+            }
+            let (hs, ht) = hazard.unwrap_or((track.wrap_s(start_s + 1500.0), 0.0));
+            traffic.push(NeighbourTruth {
+                s: hs,
+                t: ht,
+                speed: 0.0,
+                id: 2,
+                s_dot: 0.0,
+                t_dot: 0.0,
+                yaw_rel: 0.0,
+                half_length: car_half.0,
+                half_width: car_half.1,
+            });
+        }
+        let neighbours: &[NeighbourTruth] = &traffic;
+        let signal = settle.then_some(BlueFlagSignal {
+            passer: 1,
+            episode: 1,
+            issue_tick: 0,
+            valid_tick: tick,
+        });
         let obs = DriverObservation {
             sim_tick: tick,
-            blue_flag: None,
+            blue_flag: signal,
             track: &track,
             corridor: line.corridor(),
             trajectory: traj,
             speed_profile: line.speed_profile(),
             state: vehicle.state(),
             coord,
-            neighbours: &neighbours,
+            neighbours,
             ego_id: 0,
-            race_car_count: 1,
+            race_car_count: if settle { 3 } else { 1 },
             target_offset_m: offset_cmd,
-            traffic_candidates: &neighbours,
+            traffic_candidates: neighbours,
             ego_half_length: dims.length * 0.5,
             ego_half_width: dims.width * 0.5,
             own_aero_wake: AeroWake::NEUTRAL,
-            laps_completed: &[0],
+            laps_completed: if settle { &[0, 0, 0] } else { &[0] },
         };
         let drv = driver.update(&obs);
+        if settle
+            && outward_tick.is_none()
+            && driver.blue_flag_status().yielding.state == YieldState::Outward
+        {
+            outward_tick = Some(tick);
+        }
         let v = vehicle.state().forward_speed();
         let e = v_hold - v;
         integ = (integ + e * SIM_DT).clamp(-0.6, 0.6);
@@ -280,9 +381,19 @@ fn run_case(line: &RacingLine, v_hold: f64, case: Case, excited: bool) -> Result
         let plan = *driver.plan();
         let t_ref = traj.t_at(s);
         let time_now = tick as f64 * SIM_DT;
+        let mut over = 0.0;
         let planned_t = match &plan.offset {
             Some(o) => {
-                if event_tick.is_none() && o.lateral.is_complete(&track, s) {
+                if settle {
+                    let tgt = o.lateral.target();
+                    let from = o.lateral.dt(&track, o.lateral.start_s());
+                    over = (tgt - from).signum() * (coord.t - (t_ref + tgt));
+                    if path.is_none() && matches!(o.lateral, LateralPath::Settling(_)) {
+                        path = Some((o.lateral.start_s(), o.lateral.span()));
+                        event_tick = Some(tick);
+                        event_time = tick as f64 * SIM_DT;
+                    }
+                } else if event_tick.is_none() && o.lateral.is_complete(&track, s) {
                     event_tick = Some(tick + EVENT_DELAY_TICKS);
                     event_time = (tick + EVENT_DELAY_TICKS) as f64 * SIM_DT;
                 }
@@ -297,6 +408,20 @@ fn run_case(line: &RacingLine, v_hold: f64, case: Case, excited: bool) -> Result
             }
             None => t_ref,
         };
+        if settle && std::env::var("HS_TRACE").is_ok() && tick % 6 == 0 {
+            let y = driver.blue_flag_status().yielding;
+            println!(
+                "tick={tick} s={s:.0} t={:+.2} state={:?} note={:?} path={} mode={:?}",
+                coord.t,
+                y.state,
+                y.note,
+                match &plan.offset {
+                    Some(o) => format!("{:?}/{:.0}", o.lateral.target(), o.lateral.span()),
+                    None => "none".to_string(),
+                },
+                driver.intent().mode
+            );
+        }
         let target_t = t_ref + if stepped { base + step } else { base };
         let slip = st
             .velocity
@@ -319,6 +444,7 @@ fn run_case(line: &RacingLine, v_hold: f64, case: Case, excited: bool) -> Result
             slip,
             wheels_in,
             v: st.forward_speed(),
+            over,
         });
 
         if t0.is_none() {
@@ -419,6 +545,11 @@ fn evaluate(case: Case, rec: &Record) -> Outcome {
                 .map(|s| sgn * (s.t - s.target_t))
                 .fold(0.0_f64, f64::max)
         }
+        Case::Settle => samples
+            .iter()
+            .filter(|s| s.time >= rec.event_time)
+            .map(|s| s.over)
+            .fold(0.0_f64, f64::max),
         Case::Heading => {
             let first = samples
                 .iter()
@@ -485,13 +616,17 @@ fn run_spec() -> (String, Vec<String>) {
     let mut table = String::new();
     let mut failures = Vec::new();
     for &v in &SPEEDS_MPS {
-        for (case, excited) in [
+        let mut cases = vec![
             (Case::StepLeft, false),
             (Case::StepRight, false),
             (Case::Heading, false),
             (Case::StepLeft, true),
             (Case::StepRight, true),
-        ] {
+        ];
+        if v == 50.0 || v == 60.0 {
+            cases.push((Case::Settle, false));
+        }
+        for (case, excited) in cases {
             let name = format!(
                 "v={v:.0} {}{}",
                 case.name(),
@@ -530,7 +665,7 @@ fn run_spec() -> (String, Vec<String>) {
 }
 
 #[test]
-#[ignore = "preregistered; fails on the pre-schedule tree (60 and 70 m/s), un-ignored with the gain schedule"]
+#[ignore = "preregistered; fails on the pre-fix tree (60 and 70 m/s, settling cases), un-ignored with the controller fix"]
 fn controller_high_speed_lateral_stability_spec() {
     let (table, failures) = run_spec();
     println!("{table}");
@@ -540,7 +675,7 @@ fn controller_high_speed_lateral_stability_spec() {
     );
 }
 
-/// Diagnostic dump of one case (`HS_V`, `HS_CASE` = L | R | H). Not part of the spec.
+/// Diagnostic dump of one case (`HS_V`, `HS_CASE` = L | R | H | S). Not part of the spec.
 #[test]
 #[ignore = "diagnostic dump"]
 fn hs_dump() {
@@ -551,6 +686,7 @@ fn hs_dump() {
     let case = match std::env::var("HS_CASE").unwrap().as_str() {
         "L" => Case::StepLeft,
         "R" => Case::StepRight,
+        "S" => Case::Settle,
         _ => Case::Heading,
     };
     let excited = std::env::var("HS_EXC").is_ok();
@@ -559,8 +695,8 @@ fn hs_dump() {
     for (i, x) in rec.samples.iter().enumerate() {
         if i % 6 == 0 {
             println!(
-                "{:.2} s={:.0} t={:+.2} plan={:+.2} tgt={:+.2} r={:+.3} slip={:+.3} v={:.1} in={}",
-                x.time, x.s, x.t, x.planned_t, x.target_t, x.yaw_rate, x.slip, x.v, x.wheels_in
+                "{:.2} s={:.0} t={:+.2} plan={:+.2} tgt={:+.2} r={:+.3} slip={:+.3} v={:.1} in={} over={:+.2}",
+                x.time, x.s, x.t, x.planned_t, x.target_t, x.yaw_rate, x.slip, x.v, x.wheels_in, x.over
             );
         }
     }
