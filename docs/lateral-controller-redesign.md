@@ -300,3 +300,34 @@ Fixes (approved):
 Verification: unit tests for 1 and 2. Then re-run TASK-4-9 R1/R2, the mixed
 field, B2 v8, P5-2c and the stability spec. All of these failures are reported,
 not tuned.
+
+## Ruling after the F-1 / Commit fixes (2026-10-27, Opus)
+
+Evidence from the uncommitted tree (scratchpad `fixR`), full 60-minute runs:
+
+- **R1 and R2 pass criteria 1–4.** There are 0 wheel-outs and 0 rear-end
+  contacts, and blue-flag episodes now complete in natural races (1/1 and 1/1).
+- **The mixed field passes criteria 1, 3 and 4,** and **criterion 2 fails
+  narrowly.** That is one 6-tick, 0.028 m rear-end at the hairpin, between cars
+  16 and 17 in FreeAir/Following (not Pressure).
+- **Before these fixes** there were 157–425 rear-end ticks and up to 825k
+  wheel-outs.
+- **The stability spec passes 22/22.**
+
+1. **Commit the fixes** with the re-freeze table: the six hash rows reported.
+   - B2 v6–v8 fixture #6 fails its *delivery precondition*. The passer now
+     brakes earlier, so it is 82–117 m behind and never inside the 40–80 m
+     window while the yielder is in s 3125–3275. That is a fixture placement
+     consequence of the intended F-1 change, not a behaviour defect.
+   - Mark these #6 runs `#[ignore]` as superseded by fixtures v9, and keep the
+     earlier results as history.
+2. **Fixtures v9.** Re-place #1, #3, #4, #6 and #7 so that each initiation
+   precondition is reachable under the current speeds. Choose the delivery
+   station from the rule's own geometry window (gates G and T plus the hold
+   window), computed with flag-free calibration only. Predicates are
+   unchanged. Commit v9 before its run.
+3. **Mixed-field rear-end.** Before the race-level acceptance is closed, run a
+   bounded diagnostic of the 0.028 m hairpin touch: cars 16 and 17, tick 60239,
+   s 3292. Do not accept it as residual without a cause.
+4. **Then the independent Opus audit** of the whole controller and Engagement
+   change set. It includes the w = 1 light-damping mismatch.
