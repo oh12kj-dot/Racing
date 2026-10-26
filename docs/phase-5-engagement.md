@@ -644,3 +644,19 @@ Rule (supersedes P5-2 contract item 2 where they differ):
 Verification: unit tests. Then TASK-4-9 R1/R2 and the mixed field (criteria
 1–4 plus counts), B2 v10, P5-2c, and the stability spec. Failures are
 reported, not tuned. Then the independent Opus audit follows.
+
+**Amendment 8 refinement (2026-10-27, Opus).** The first implementation
+evaluated a single look-ahead point `s + v·T_OPEN`. As that point crossed
+between adjacent decreasing profile runs, the extra gap flapped between 18.5
+and 27.4 m tick to tick. The target speed flapped with it, and in the 24-car
+grid test a fast following car touched the erratic Pressure car (zero-
+tolerance corridor breach, 0.02 m). The test is **not** rebased. Rule:
+
+- `exit_extra = max(c_corner·t_corner)` over **every** corner run whose start
+  lies in `[s, s + v·T_OPEN]`, and the current run, if the car is in one.
+- The extra gap may **increase immediately** but may **decrease** by at most
+  2.0 m per second, so the hold target changes smoothly.
+
+Constants are fixed here. The late perception of a lead by the following car
+(`gap=None` until 11 m at −20 m/s) is recorded for the audit and not changed
+here.
