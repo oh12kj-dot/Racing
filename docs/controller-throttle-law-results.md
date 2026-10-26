@@ -126,3 +126,117 @@ unchanged.
 - Redefine criterion 2 of the settle case (finding 2) and the 70 m/s excited case
   separately from the stability question.
 - Lower-speed vehicle class, or revert the throttle fix (Amendment 2 item 3).
+
+---
+
+# Amendment 3 item 1: results (STOP RULE again)
+
+2026-10-26. Implemented as specified in `docs/controller-throttle-law.md` Amendment 3 (with
+its "Correction"), run on top of the uncommitted throttle fix, then reverted (see the end).
+**Outcome: STOP RULE.** No configuration passes the spec, so only this record is committed;
+`controller.rs` / `planner.rs` are left as the throttle fix only (uncommitted, 114 / 7).
+
+## 7. The change that was tested
+
+`traction_throttle_cap(speed, kappa_path, yaw_rate, mu_s)`: parameter renamed
+`kappa_traj` to `kappa_path`; the lateral term subtracted from the rear axle is
+`a_lat = max(v²·|kappa_path|, |v·r|)` with `r = stabilise.yaw_rate`, the same perceived
+self (short stabilise delay) that already supplies the cap's `speed`. The call passes
+the `kappa_path` it already passed. Everything else is unchanged. Unit tests added
+(`controller::traction_cap_tests`, 3 tests, all pass): the cap equals the old formula
+exactly when `|v·r| <= v²|kappa|` (r = 0, ±0.5·v·kappa, ±v·kappa); the cap is non-increasing in
+`|r|`, sign-symmetric, strictly lower for large `|r|`, and never above the old cap; the
+`max` helper (including negative speed clamped to 0). The patch is not committed (the stop
+rule keeps the tree at the throttle fix only).
+
+## 8. Spec, item 1 alone (22 cases, 6 fail)
+
+Identical to the throttle-fix-only tree, value for value (overshoot 0.899 / 0.763 / 1.142 /
+0.548 / 1.256 / 0.507 m, tracking 0.376 / 0.489 m, slip 0.168 / 1.460 rad). The spec holds
+the speed with a P+I law at part throttle, so the traction cap (a throttle upper bound at
+full-throttle demand) never binds in it: the spec result is **bitwise independent of item 1**.
+That is why every spec result of the Amendment 2 search (section 3) carries over to this
+configuration unchanged; the table below re-ran a sample to confirm it.
+
+| case | result | failing criterion (value) |
+|---|---|---|
+| 40 step+2.0 / step-2.0 / head+0.05 / step+2.0 excited / step-2.0 excited | PASS (5) | |
+| 50 step+2.0 / step-2.0 / head+0.05 / step+2.0 excited / step-2.0 excited | PASS (5) | |
+| 50 settle | FAIL | overshoot 0.899 m |
+| 60 step+2.0 / step-2.0 / head+0.05 / step-2.0 excited | PASS (4) | |
+| 60 step+2.0 excited | FAIL | overshoot 0.763 m |
+| 60 settle | FAIL | overshoot 1.142 m |
+| 70 step+2.0 | FAIL | overshoot 0.548 m, tracking 0.376 m |
+| 70 step-2.0 / head+0.05 | PASS (2) | |
+| 70 step+2.0 excited | FAIL | divergence (amps 0.631 to 1.250), overshoot 1.256 m, tracking 0.489 m, slip 0.168 rad |
+| 70 step-2.0 excited | FAIL | divergence (amps 0.762 to 2.421), overshoot 0.507 m, tracking 5.2 m, spin (slip 1.460 rad) |
+
+Item 3 does not apply: the settle criterion 2 is not the only failing criterion (the
+70 m/s cases and `60 step+2.0 excited` fail at criteria that item 3 does not cover and the
+70 m/s criteria stay unrelaxed).
+
+## 9. B2 v7 fixture_03 with item 1
+
+Before (throttle fix only): FAIL, minimum limit clearance -0.240 m at tick 4471 (s 503.7),
+yaw rate growing 0.5 to 2.1 rad/s after the settling.
+
+After item 1: **still FAIL**, but the divergence is gone and the failure moved. Stop condition
+at tick 5202 (s 1017.8, state Return): `wheel_out_of_limits = 1`, **minimum limit clearance
+-0.0029 m**. In the diag trace (tick 4253-4553) the yaw-rate peaks now decay (about 0.68,
+0.53, 0.46, 0.34 rad/s per half-cycle, speed 49-52 m/s, throttle limited to about 0.57
+while the oscillation is active) instead of growing. The remaining 2.9 mm is a later
+single wheel-out of the Return state about 540 m after the manoeuvre; the cause was not
+investigated (outside the bounded task).
+
+## 10. Amendment 2 levers on top of item 1
+
+Spec results are those of section 8 plus the lever (the spec ignores item 1, section 8);
+fixture_03 observed with item 1 active. Temporary env-var hooks (removed). `slope` as in
+section 3 (`T(v) = 0.45 + slope·(v-45)⁺`, clamp 120 m); schedule A = multipliers on
+`K_HEADING` 1.0 / 1.1 and `K_YAW_DAMP` 0.8 / 0.72 at 60 / 70 m/s, linear from 1.0 at 48.
+
+| configuration | spec fails | fixture_03 |
+|---|---|---|
+| item 1 alone | 6/22 | -0.0029 m FAIL |
+| (a) slope 0.0025 | 7/22 | -0.0010 m FAIL |
+| (a) slope 0.005 | 9/22 | PASS |
+| (a) slope 0.01 | 9/22 | -0.0238 m FAIL |
+| (b) schedule A | 3/22 (50 settle, 60 settle, 70 step+2.0 excited) | FAIL (no Avoidance interruption: the scenario does not arise) |
+| (a)+(b) schedule A + slope 0.005 | 7/22 | PASS (+1.127 m) |
+
+(The slope counts differ by one from section 3 for 0.0025 (8 there) and 0.01 (10 there);
+the two hooks are slightly different implementations of the same formula, and the search was
+not repeated.) The only configuration that passes the 70 m/s excited case does not exist:
+every row fails the spec, as in the Amendment 2 search (3,000 random samples of (a)+(b) with
+no pass; the spec is independent of item 1). (c) is inert (section 3). No configuration
+meets the spec.
+
+## 11. Workspace with item 1 (not a commit candidate)
+
+`cargo test --release --workspace --no-fail-fast`, item 1 on the throttle fix. Failures are
+only: B2 v7 fixture_03 (above) and the frozen-hash tests: `fixture_11` in each of
+`blue_flag_b2_fixtures`, `_v2` to `_v7`, `blue_flag_transport` (`frozen_pre_b1_trace`,
+`a_deferred_maneuver_leaves_the_flagged_trace_unchanged`,
+`refreshed_signals_reach_the_state_machine_deterministically`), `task4_4_inactivity`
+(`t_core_task4_4_p1_offline_inactivity_matches_pristine_hash`) and `no_signal_golden`
+(`no_signal_avoidance_matches_head`). All of the hash failures are re-freeze items. The
+re-freeze table was not produced (no commit); re-acceptance was not run.
+
+## 12. State left behind
+
+- Commit: this document only.
+- `controller.rs` / `planner.rs`: the throttle fix only, uncommitted (114 insertions,
+  7 deletions), item 1 removed. The item 1 version of `controller.rs` is kept outside
+  the repo at the session scratchpad (`controller_item1_full.rs`, not part of the repository).
+- `crates/sim-core/tests/diag_b2_fx3_highspeed.rs` kept untracked (diagnostic).
+
+## 13. Options for the Opus ruling (not decided here)
+
+- The throttle cap now removes the fixture_03 divergence (growth to decay, -0.240 to
+  -0.0029 m). The remaining -2.9 mm is a different, later event (Return state at s 1017.8).
+  Opus may rule on whether it is investigated as a separate cause or accepted as a
+  fixture-level result.
+- The spec cannot pass with the allowed levers; the 70 m/s excited cases and the
+  60 m/s excited / settle overshoot depend on the structure of the lateral loop, not on the
+  throttle. Options: redefine the spec criteria or its excitation for those cases, a
+  lower-speed vehicle class, or revert the throttle fix.
