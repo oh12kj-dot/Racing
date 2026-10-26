@@ -170,3 +170,44 @@ Outcome:
 6. **Stop rule.** If the settle overshoot or a behavioural test still fails
    after items 1–4, stop and report with evidence. Opus then decides whether
    the settle excitation is achievable with the abrupt R5B shortest span.
+
+## Amendment 2 (2026-10-26, Opus, after M2b stop)
+
+The spec is now 21/22: only the 60 m/s settle fails, with 0.555 m overshoot.
+The new law fails four behavioural tests, and every one of them is at **low to
+medium speed and near the tyre limit**:
+
+- P4/P5 offset tracking at about 31 m/s in counter-steer;
+- two grid-start tests;
+- race-start ordering.
+
+With the HEAD lateral law plus the throttle and traction fixes, the P4/P5 test
+passes. Reading: the linear-tyre LQR is right where the old law is unstable
+(high speed, small lateral acceleration). It is worse where the old law was
+tuned over many tasks (limit cornering at lower speed).
+
+1. **Speed-scheduled blend.**
+   `δ = (1 − w)·δ_old + w·δ_new`, with `w = smoothstep(45, 55, v_stabilise)`.
+   - `δ_old` is the HEAD law (pure pursuit plus heading and yaw terms).
+   - `δ_new` is the model-based law (feedforward plus predictor-LQR feedback).
+   - At w = 0 the lateral command is **bitwise the HEAD law**. The predictor
+     and LQR states keep updating so the blend is continuous. Counter-steer,
+     noise, bias and the actuator are shared and unchanged.
+2. **Integral action removed.** Its purpose, the corner offset, now falls under
+   the old law. The model reverts to the M2 5-state LQR with the predictor,
+   which passed the design check. Without it, M2b measured the 60 m/s settle at
+   0.508 m.
+3. **Settle feasibility derived from the designed bandwidth.** In
+   `plan_settling`, a registered (H,D) pair is admissible only if
+   `H / v ≥ T_settle_min(v) = 2.5 / ω_n,min(v)`.
+   - `ω_n,min(v)` is the slowest closed-loop lateral-mode natural frequency of
+     the designed gain table at v, for the car's own spec and precision.
+   - Below 45 m/s, where w = 0, the constraint is not applied, so behaviour is
+     unchanged there.
+   - This keeps the registered search order and only filters infeasible pairs.
+   - The 2.5 time-scale separation is a standard design ratio, fixed here. It
+     is not chosen from results.
+4. **Verification** is as before: spec 22/22, all behavioural tests and the
+   design check. The B2 fixtures: classify each failing fixture as either a
+   delivery precondition (handled by v8 re-placement) or behaviour (stop and
+   report).

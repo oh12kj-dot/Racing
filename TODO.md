@@ -58,11 +58,11 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-[横制御再設計 Amendment 1](docs/lateral-controller-redesign.md): 作業ツリーのM2配線を基に、(1)∫e_y積分（Bryson 1/(0.5m·s)²、±2m·s clamp、経路変更でreset、逆操舵/limit外で凍結）を状態に追加し設計判定を再実行、(2)feedforward κはstabilise s+v·τ_δで評価、(3)仕様基準1の許容帯（A_{j+1}>1.05A_j+0.02）を先にcommit、(4)gain tableをprocess-wide決定的cacheへ（t_drv_05不変で合格）。合格後にcommit→B2 fixtures v8（配信前提のみ再配置）→再受け入れ。Sonnet high。
+[横制御再設計 Amendment 2](docs/lateral-controller-redesign.md): δ=(1−w)δ_old+wδ_new（w=smoothstep(45,55,v)、w=0でHEAD則とbitwise同一）、積分は削除（M2の5状態LQR＋predictorへ戻す）、plan_settlingで45 m/s超はH/v≥2.5/ω_n,min(v)の対のみ許可。spec 22/22・全行動test・設計判定→commit→B2 fixture失敗を前提/挙動に分類（前提はv8、挙動は停止）→再受け入れ。Sonnet high。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
-- Q/Rは既定（Bryson）＋積分重みのみ追加、spec/レース結果で選び直さない。settle overshoot≤0.5mは緩めない。
-- 行動assertionは変更しない。不合格なら停止報告。sim-vehicleはread-only、新規RNG禁止、CRITICAL不変。
+- 定数（45/55 m/s、2.5）は固定、結果で変えない。行動assertionは変更しない。不合格は停止報告。
+- sim-vehicleはread-only、新規RNG禁止、CRITICAL不変。
 
 ## 別件（B2外）
 
