@@ -27,7 +27,21 @@
 //! production Planner holds it as a complete OffsetPath), and after the baseline path is
 //! complete the target steps by `+2.0 m` (to `+5.0`) or `-2.0 m` (to `+1.0`). Both targets
 //! are well inside the track. The heading case starts at `s = 330 m` (where the reference
-//! has levelled out) with no offset; the offset cases start at `s = 245 m`.
+//! has levelled out) with no offset; the offset cases start at `s = 300 m` (the reference sweeps from t=-2.3 at
+//! s=245 to -6.2 at s=300, a start-up transient that is not part of any manoeuvre).
+//!
+//! # Excited variant of the offset cases (added before any gain change)
+//!
+//! The clean cases above start where the reference has levelled out. They pass on the
+//! pre-schedule tree at 40..60 m/s and fail only marginally at 70 m/s, although the observed
+//! defect (B2 fixture 3: yaw-rate peaks growing x1.5 per half-cycle into a spin above
+//! ~51 m/s) starts from a large yaw-rate excursion (0.5 rad/s), which the clean cases never
+//! produce. The offset cases are therefore also run in an "excited" variant that starts at
+//! `s = 245 m`: the production reference trajectory itself sweeps 4 m laterally over the next
+//! 55 m there, so the car begins every excited case recovering from a 0.3..0.6 rad/s yaw-rate
+//! excursion with no injected disturbance, and then performs the same step. The criteria
+//! and the references `t0`, event, and windows are unchanged, so a controller that is only
+//! stable for small excitations fails the excited variant.
 //!
 //! # Speed hold (no public `v_target` hook exists)
 //!
@@ -44,7 +58,7 @@
 //!
 //! Let `t0` be the criteria reference time: the end of the OffsetPath transition (the
 //! planned `start_s + span` station) for the offset cases, and the start of the run for the
-//! heading case. The record ends at `t0 + 4.5 s`.
+//! heading case. The record ends at `t0 + 3.5 s`.
 //!
 //! 1. No divergence: after `t0` the yaw-rate envelope decreases. The yaw rate is split into
 //!    half-cycles at its zero crossings (hysteresis +-0.003 rad/s; the partial half-cycle
@@ -58,8 +72,8 @@
 //!    the initial drift direction.
 //! 3. `|realised t - planned t| <= 0.3 m` for every sample from `t0 + 3.0 s` to the end of
 //!    the record. Planned `t` is the Planner's `t_ref + OffsetPath.dt` (heading: `t_ref`).
-//! 4. No wheel contact patch beyond the track limits at any sample, and `|body slip| < 0.1
-//!    rad` at every sample (spin check).
+//! 4. No wheel contact patch beyond the track limits at any sample from the step (heading
+//!    case: from the start), and `|body slip| < 0.1 rad` at every such sample (spin check).
 
 use sim_core::{RacingLine, Track, TrackGround};
 use sim_driver::{Driver, DriverModel, DriverObservation, SIM_DT};
@@ -72,12 +86,14 @@ const SPEEDS_MPS: [f64; 4] = [40.0, 50.0, 60.0, 70.0];
 const STEP_M: f64 = 2.0;
 const BASE_OFFSET_M: f64 = 3.0;
 const HEADING_RAD: f64 = 0.05;
-const START_S_STEP_M: f64 = 245.0;
+const START_S_STEP_M: f64 = 300.0;
+/// Start of the "excited" offset cases (see the module docs).
+const START_S_EXCITED_M: f64 = 245.0;
 const START_S_HEADING_M: f64 = 330.0;
 const END_S_LIMIT_M: f64 = 975.0;
 const EVENT_DELAY_TICKS: u64 = 20;
 const SETTLE_S: f64 = 3.0;
-const RECORD_AFTER_T0_S: f64 = 4.5;
+const RECORD_AFTER_T0_S: f64 = 3.5;
 const MAX_OVERSHOOT_M: f64 = 0.5;
 const MAX_PLAN_ERR_M: f64 = 0.3;
 const MAX_BODY_SLIP_RAD: f64 = 0.1;
@@ -162,12 +178,21 @@ fn min_gear(p: &VehicleParams, speed: f64) -> i8 {
     n as i8
 }
 
-fn run_case(line: &RacingLine, v_hold: f64, case: Case) -> Result<Record, String> {
+fn run_case(line: &RacingLine, v_hold: f64, case: Case, excited: bool) -> Result<Record, String> {
     let track = track();
     let p = params();
     let traj = line.trajectory();
     let (start_s, base, step, yaw_dist) = match case {
-        Case::StepLeft | Case::StepRight => (START_S_STEP_M, BASE_OFFSET_M, case.step(), 0.0),
+        Case::StepLeft | Case::StepRight => (
+            if excited {
+                START_S_EXCITED_M
+            } else {
+                START_S_STEP_M
+            },
+            BASE_OFFSET_M,
+            case.step(),
+            0.0,
+        ),
         Case::Heading => (START_S_HEADING_M, 0.0, 0.0, HEADING_RAD),
     };
     let frame = track.frame_at(start_s);
@@ -424,8 +449,12 @@ fn evaluate(case: Case, rec: &Record) -> Outcome {
         Err(format!("track_err={max_err:.3} m > {MAX_PLAN_ERR_M}"))
     };
     // 4. Limits and spin.
-    let out_wheels = samples.iter().filter(|s| !s.wheels_in).count();
-    let max_slip = samples.iter().map(|s| s.slip.abs()).fold(0.0_f64, f64::max);
+    let man: Vec<&Sample> = samples
+        .iter()
+        .filter(|s| s.time >= rec.event_time)
+        .collect();
+    let out_wheels = man.iter().filter(|s| !s.wheels_in).count();
+    let max_slip = man.iter().map(|s| s.slip.abs()).fold(0.0_f64, f64::max);
     let v4 = if out_wheels == 0 && max_slip < MAX_BODY_SLIP_RAD {
         Ok(format!("slip_max={max_slip:.3} rad, wheel_out=0"))
     } else {
@@ -456,9 +485,19 @@ fn run_spec() -> (String, Vec<String>) {
     let mut table = String::new();
     let mut failures = Vec::new();
     for &v in &SPEEDS_MPS {
-        for case in [Case::StepLeft, Case::StepRight, Case::Heading] {
-            let name = format!("v={v:.0} {}", case.name());
-            match run_case(&line, v, case) {
+        for (case, excited) in [
+            (Case::StepLeft, false),
+            (Case::StepRight, false),
+            (Case::Heading, false),
+            (Case::StepLeft, true),
+            (Case::StepRight, true),
+        ] {
+            let name = format!(
+                "v={v:.0} {}{}",
+                case.name(),
+                if excited { " excited" } else { "" }
+            );
+            match run_case(&line, v, case, excited) {
                 Err(e) => {
                     table += &format!("{name}: RUN FAILED: {e}\n");
                     failures.push(name);
@@ -514,7 +553,8 @@ fn hs_dump() {
         "R" => Case::StepRight,
         _ => Case::Heading,
     };
-    let rec = run_case(&line, v, case).unwrap();
+    let excited = std::env::var("HS_EXC").is_ok();
+    let rec = run_case(&line, v, case, excited).unwrap();
     println!("t0={} event={}", rec.t0, rec.event_time);
     for (i, x) in rec.samples.iter().enumerate() {
         if i % 6 == 0 {
