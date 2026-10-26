@@ -89,7 +89,9 @@
 //!    half-cycles at its zero crossings (hysteresis +-0.003 rad/s; the partial half-cycle
 //!    that straddles `t0` is dropped for the offset cases); `P_k` is the peak `|r|` of
 //!    half-cycle `k`; the cycle amplitude is `A_j = max(P_2j, P_2j+1)`. Violation if any
-//!    `A_(j+1) > max(A_j, 0.05 rad/s)`.
+//!    `A_(j+1) > max(1.05 * A_j + 0.02 rad/s, 0.05 rad/s)` (growth is only counted beyond a
+//!    tolerance band of 5 % + 0.02 rad/s, which separates numerical near-neutrality from
+//!    growth; lateral-controller-redesign Amendment 1 item 3).
 //! 2. Lateral overshoot <= 0.5 m beyond the target. Offset cases: the target is the stepped
 //!    scenario offset `t_ref(s) + base + step`; overshoot is the largest excess of the
 //!    realised `t` past it in the step direction after the step. Heading case: the target is
@@ -136,6 +138,8 @@ const MAX_OVERSHOOT_M: f64 = 0.5;
 const MAX_PLAN_ERR_M: f64 = 0.3;
 const MAX_BODY_SLIP_RAD: f64 = 0.1;
 const YAW_FLOOR: f64 = 0.05;
+const AMP_GROWTH: f64 = 1.05;
+const AMP_BAND: f64 = 0.02;
 const YAW_HYST: f64 = 0.003;
 
 #[derive(Clone, Copy, Debug)]
@@ -527,7 +531,7 @@ fn evaluate(case: Case, rec: &Record) -> Outcome {
         .collect();
     let mut v1: Result<String, String> = Ok(format!("amps={amps:.3?}"));
     for w in amps.windows(2) {
-        if w[1] > w[0].max(YAW_FLOOR) {
+        if w[1] > (AMP_GROWTH * w[0] + AMP_BAND).max(YAW_FLOOR) {
             v1 = Err(format!(
                 "yaw-rate cycle amplitude grew {:.3} -> {:.3} (amps={amps:.3?})",
                 w[0], w[1]
