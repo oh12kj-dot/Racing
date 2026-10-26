@@ -660,3 +660,33 @@ tolerance corridor breach, 0.02 m). The test is **not** rebased. Rule:
 Constants are fixed here. The late perception of a lead by the following car
 (`gap=None` until 11 m at −20 m/s) is recorded for the audit and not changed
 here.
+
+## Amendment 9 (2026-10-27, Opus, after the corner-gap re-acceptance)
+
+Results at 885c7f6 (`lateral-controller-redesign-results.md` §12):
+
+- **Rear-end contacts are 0** in R1, R2 and the mixed field. Criterion 3 passes
+  on the accepted centre-gap definition.
+- **Criterion 1 fails narrowly in R2 and mixed.** Car 21's rear-right wheel is
+  1.001–1.035 m beyond the limit at s≈280 (corner exit onto the long straight).
+  This is not yet diagnosed.
+- **P5-2c fails P4 with a new contact in the hairpin.** The attacker, 7.3 m/s
+  faster at a 22 m gap entering the braking zone, could not shed the closing
+  speed. The F-1 cap bound only once the perceived lead deceleration crossed
+  2 m/s². That estimate lags by the perception delay plus the 0.2 s window, and
+  by then the required deceleration exceeds the tyre limit.
+
+1. **Braking-zone guarantee.** When ego's own speed profile decreases within the
+   next `v·T_OPEN`, and ego is **not laterally clear** of the lead, F-1 assumes the
+   worst case `a_lead = a_f`: the lead may brake as hard as ego can.
+   - The cap is then `v_cap² = v_lead² + 2·0.5·g_eff`, so ego cannot carry more
+     than a marginal speed excess into a corner behind a car it would hit.
+   - "Laterally clear" means |Δt| ≥ Σ projected half widths + `s_min`. In that
+     case the existing (perceived-deceleration) F-1 applies, which keeps the
+     P5-4 braking-zone duels possible.
+2. **Diagnose** car 21's exit at s≈280 (R2 tick 24685, mixed tick 30128). Record
+   the cause and a minimal fix candidate, but do not change it in the same
+   commit as item 1 (one causal variable at a time).
+3. Then re-run R1, R2, the mixed field, P5-2c and B2 v10. #8 stays FAIL as
+   recorded: it is a fixture limit, because no flag-free seam-crossing layout
+   exists.

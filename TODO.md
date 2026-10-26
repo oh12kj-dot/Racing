@@ -58,10 +58,10 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-**Opus裁定待ち**（実装なし）。[Phase 5 Amendment 8＋refinement](docs/phase-5-engagement.md)は実装済み（2a38a07）、再受入結果は[§12](docs/lateral-controller-redesign-results.md)。後追い接触は3 fieldで0（混合24台のヘアピン接触は解消）。未達: R2・混合の基準1（car 21、s≈280、後右輪が制限を1〜35 mm超過）、R1・R2の基準3（ヘアピンのbumper gap 65/77 tick、centre gapは違反0）、P5-2c run 4でヘアピン接触（P4）が新規、B2 v10 #8（seamまたぎ）は配置では実証不可（10/11）。Opusが上記の扱いを裁定してから、独立Opus監査。
+[Phase 5 Amendment 9](docs/phase-5-engagement.md): (1)自車profileが次のv·T_OPEN内で減速し、かつleadから横に離れていない時はF-1をa_lead=a_f（最悪想定）で評価、(2)car21のs≈280出口wide（R2 tick 24685、mixed tick 30128）を診断のみ、(3)R1/R2/混合・P5-2c・B2 v10を再実行。Sonnet high。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
-- T_OPEN=2.0s・解放2.0 m/sは固定、c_cornerは実測のまま。行動assertion不変、新規RNG禁止、CRITICAL不変、sim-vehicle不変。不合格は証拠付き報告（調整しない）。
+- 1と2は別commit（1変数ずつ）。行動assertion不変、新規RNG禁止、CRITICAL不変、sim-vehicle不変。結果を見て定数を変えない。
 
 ## 別件（B2外）
 
