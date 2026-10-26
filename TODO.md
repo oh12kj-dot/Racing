@@ -58,12 +58,11 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-[横制御再設計契約](docs/lateral-controller-redesign.md)を実装: 単一トラック線形モデル（spec別、速度別）＋離散LQRゲイン表（5–80 m/s）＋遅れ補償feedforward、feedbackはstabilise推定。PP幾何項とdelta_hdを置換、逆操舵・ノイズ・actuator・rejoinは維持。throttle修正とitem-1 traction capを同梱。受け入れ1〜5。Sonnet high。
+[横制御再設計 Amendment 1](docs/lateral-controller-redesign.md): 作業ツリーのM2配線を基に、(1)∫e_y積分（Bryson 1/(0.5m·s)²、±2m·s clamp、経路変更でreset、逆操舵/limit外で凍結）を状態に追加し設計判定を再実行、(2)feedforward κはstabilise s+v·τ_δで評価、(3)仕様基準1の許容帯（A_{j+1}>1.05A_j+0.02）を先にcommit、(4)gain tableをprocess-wide決定的cacheへ（t_drv_05不変で合格）。合格後にcommit→B2 fixtures v8（配信前提のみ再配置）→再受け入れ。Sonnet high。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
-- 設計判定（全速度でζ≥0.6、40 m/s超でω_n≤2π·1Hz）testとモデル生成testを先にcommit。Q/Rは設計判定で一度だけ選び記録、spec/レース結果で選び直さない。
-- 設計判定合格でspec不合格なら停止報告（モデル不足→Opus改訂）。70 m/s基準は緩めない。
-- 行動assertionは変更しない。sim-vehicleはread-only。新規RNG禁止、CRITICAL不変。実装後に独立Opus監査。
+- Q/Rは既定（Bryson）＋積分重みのみ追加、spec/レース結果で選び直さない。settle overshoot≤0.5mは緩めない。
+- 行動assertionは変更しない。不合格なら停止報告。sim-vehicleはread-only、新規RNG禁止、CRITICAL不変。
 
 ## 別件（B2外）
 

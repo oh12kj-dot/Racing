@@ -113,3 +113,60 @@ is no longer the sum of a geometric pursuit and ad-hoc damping terms.
 - One bounded independent Opus audit follows after implementation and
   verification. This is a high-impact control change across every subsystem
   that drives.
+
+## Amendment 1 (2026-10-26, Opus, after M2 stop)
+
+Model and LQR are committed in 472d76a (design check passes, worst ζ 0.636).
+The M2 wiring is uncommitted, with backups in the scratchpad `m2bak`.
+Outcome:
+
+- **Spec: 20/22.** All 70 m/s, excited and heading cases pass, with no spin or
+  divergence. Only the settle overshoot fails: 0.72 m at 50 m/s and 0.84 m at
+  60 m/s, against a 0.5 m limit.
+- **Behavioural failures:**
+  - a steady-state path offset in a sustained wide corner (P4/P5 offset test);
+  - two marginal grid-start limits (0.09 m corridor, |β| 0.5001);
+  - cold `Driver::new` at 1.77 ms against a 1 ms limit.
+- **B2 v4–v7 fixtures** fail their *delivery precondition* (gap 82.8 m, allowed
+  40–80). That is a fixture-placement precondition invalidated by faster
+  cars, not a controller fault.
+- **The predictor deviation is accepted.** Feedback through a 5-tick state
+  predictor compensates the 0.08 s stabilise delay, and it is exact on the
+  nominal model. Leaving the delay out of the design was shown to be
+  unstable.
+
+**Model revision (the missing dynamics):**
+
+1. **Integral action.** Augment the LQR state with `∫e_y`:
+   - its weight follows Bryson, `1/(0.5 m·s)²`;
+   - anti-windup clamp at ±2 m·s;
+   - reset to 0 when the followed path changes owner or target;
+   - frozen while the counter-steer gate is active or the car is outside the
+     limits.
+
+   The design check is re-run with the augmented state and must keep ζ ≥ 0.6
+   and the ω limit. This removes the steady-state corner offset without
+   relying on the linear feedforward.
+2. **Feedforward timing.** κ for the feedforward is taken from the planned
+   path at **stabilise s + v·τ_δ**. The planned path is the driver's own plan
+   and is known without perception delay. Preview and decisions keep the
+   reaction-time-delayed perception.
+3. **Spec criterion 1 robustness.** "Envelope decreasing" is evaluated with a
+   tolerance band. Successive amplitudes count as non-decreasing only if
+   `A_(j+1) > A_j·1.05 + 0.02 rad/s`, which separates numerical
+   near-neutrality (0.069 → 0.070) from growth. This is fixed now, before the
+   M2b run. The other criteria are unchanged, including the settle overshoot
+   ≤ 0.5 m.
+4. **Cold-start cost.** Build the gain table once per (spec name, precision)
+   in a process-wide deterministic cache. Alternatively use a doubling
+   (structured) Riccati solver. The values must be bitwise identical,
+   whichever thread or order builds them. `t_drv_05_performance` is a
+   behavioural test, so it must pass unchanged.
+5. **B2 fixture preconditions.** After the controller lands, the v7 fixtures'
+   delivery windows are invalid by construction (the cars are faster).
+   Fixtures **v8** re-place the cars only so that the registered delivery
+   precondition holds; predicates are unchanged. They are committed before
+   their run, and v1–v7 results stay as history.
+6. **Stop rule.** If the settle overshoot or a behavioural test still fails
+   after items 1–4, stop and report with evidence. Opus then decides whether
+   the settle excitation is achievable with the abrupt R5B shortest span.
