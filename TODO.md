@@ -58,11 +58,12 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-[Controller契約 Amendment 2](docs/controller-throttle-law.md): 仕様に50/60 m/sのsettling割り込みケースを追加してcommit→(a)45 m/s超でpreview時間を線形増加（≤45 m/sはbitwise不変、LOOKAHEAD_MAXは75 m/sまで非binding）、(b)gain schedule、(c)必要時のみsettling span≥0.5s·v。仕様＋workspace（B2 v7 #3含む）合格でthrottle修正と同時commit→再受け入れ。Sonnet high。
+[横制御再設計契約](docs/lateral-controller-redesign.md)を実装: 単一トラック線形モデル（spec別、速度別）＋離散LQRゲイン表（5–80 m/s）＋遅れ補償feedforward、feedbackはstabilise推定。PP幾何項とdelta_hdを置換、逆操舵・ノイズ・actuator・rejoinは維持。throttle修正とitem-1 traction capを同梱。受け入れ1〜5。Sonnet high。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
-- 70 m/s基準は緩めない。試した構成と結果を全記録。行動assertionは変更しない。
-- 不合格なら停止報告（Opusがユーザーと判断）。新規RNG禁止、CRITICAL不変、sim-vehicle不変。
+- 設計判定（全速度でζ≥0.6、40 m/s超でω_n≤2π·1Hz）testとモデル生成testを先にcommit。Q/Rは設計判定で一度だけ選び記録、spec/レース結果で選び直さない。
+- 設計判定合格でspec不合格なら停止報告（モデル不足→Opus改訂）。70 m/s基準は緩めない。
+- 行動assertionは変更しない。sim-vehicleはread-only。新規RNG禁止、CRITICAL不変。実装後に独立Opus監査。
 
 ## 別件（B2外）
 
