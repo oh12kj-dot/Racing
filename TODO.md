@@ -1,7 +1,7 @@
 # TODO.md — 現在実行するタスク
 
 更新: 2026-10-25。まず[HANDOFF](HANDOFF.md)を読む。
-現在: **Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）**。以下のTASK-4-8/B2記述は履歴（Phase 4内で完了）。Phase 5は P5-1〜P5-1g 実装済み（P5-1g は gap述語 PASS・P3のみ FAIL）、Amendment 7（周回遅れ除外・world_to_track Newton fallback・最小車間確認）実装・検証済み。次は Opus による P5-2（Commit＋脱出速度 Setup）設計（下記）。
+現在: **Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）**。以下のTASK-4-8/B2記述は履歴（Phase 4内で完了）。Phase 5は P5-1〜P5-1g 実装済み（P5-1g は gap述語 PASS・P3のみ FAIL）、Amendment 7（周回遅れ除外・world_to_track Newton fallback・最小車間確認）実装・検証済み。P5-2（実装9f7f57c）実装済み、fixture P5-2a は初回FAIL（下記）。次は Opus の裁定。
 [有限観測](docs/phase-4-blue-flag-forward-settling-results.md)は2,503,008候補の全件照合と全6出力の未改変SHA256再現まで完了。
 B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（ADR-0008）、B2-1〜B2-3、Amendment 2（448ea2d）、Amendment 3（cdae4d0）、Amendment 4（ea9a1ef）、Amendment 5（c642e98: 通過回廊=基準trajectory周り）実装済み。fixture v1は4/11 PASS、v2は1/11、v3は4/11、v4は8/11、v5（事前登録2caefa6、event-relative trigger）は8/11 PASS・3 FAIL、v6（事前登録7b81b60、Amendment 6）は9/11 PASS・2 FAIL、v7（事前登録777660d、Amendment 7）は10/11 PASS・1 FAIL（[結果v7](docs/phase-4-blue-flag-b2-fixture-results-v7.md)、[結果v6](docs/phase-4-blue-flag-b2-fixture-results-v6.md)、[v5](docs/phase-4-blue-flag-b2-fixture-results-v5.md)、[v4](docs/phase-4-blue-flag-b2-fixture-results-v4.md)、[v3](docs/phase-4-blue-flag-b2-fixture-results-v3.md)、v1/v2は[v1](docs/phase-4-blue-flag-b2-fixture-results.md)・[v2](docs/phase-4-blue-flag-b2-fixture-results-v2.md)に保持）。reserved-C2-ownershipは未証明。
 過去の全文・裁定はGit ced4d8e:TODO.mdに保存。
@@ -51,15 +51,11 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 - [x] Phase 5 Amendment 7（実装f9ef608・e64fe9d、[結果](docs/phase-5-amendment-7-results.md)）: (1) 確定周回が自車より少ない相手にはEngagementしない（`DriverObservation::laps_completed`＋`World::set_lap_credit`）、単独でB2 fixtures v5–v7 #4がPASSへ復帰。(2) `world_to_track` は固定点8回で未収束のときだけdamped Newton最大8回（収束済みはbitwise不変、ヘアピンのコース外点が収束）。(3) TASK-4-9 R1/R2最終コード: rear-end 0、criterion 3（centre）0、overtake 0、Pressure最小中心車間4.14/3.66mは横offset 4.6〜5.3m・bumper clearance 1.4〜1.7mで**重なりなし（blocking 0）**、整列かつ中心車間<車長はスタート30 s内の既知接触のみ。再凍結: task4_4 (a)(b)(c)、B2 fixture 11 v1 `0x2ac1702d75660de0` / v2–v7 `0x82d473146badbe1b`、R1 `0x14a68666975649cd` / R2 `0x4ca28e6b5f97c22d`。
 
+- [x] P5-2（straight-line pass、実装9f7f57c、fixture事前登録8a1b2be・1回実行、[結果](docs/phase-5-p5-2a-results.md)）: pass straight・exit setup（g_exit=g_close+c_corner·t_corner）・Commit（実測closing_1s＋slipstream、gate G/T lead非免除）・Alongside・Resolve・Abort/AbortLate・telemetry・単体テスト実装。**P5-2a FAIL（P1/P2）**: 2台fixtureでCommit 0回（評価13249 tickの97%が gain不足、gate T 20、path busy 178）。P3〜P6 PASS（heading_add最大0.0456、接触0、AbortLate 0、再現一致）。R1/R2: Commit 66/67、完走0・Alongside 0・全てabort（AbortLate 0、接触・rear-end 0、criterion 3 centre 0）。トレースではCommit後に車間が31.8→52.6 mへ開く（コーナー脱出の一過性closing 3.4 m/sをCommit時に測定、pull-out後はwake外でリードより1〜2 m/s遅い）。再凍結: task4_4 (b) `0xc03bb4d375078d5c`、R1 `0xdc6c8f84e1cc04cd` / R2 `0x29e6a160cb6fd16f`（B2 fixture 11は不変）。**2回目の不合格でOpus再設計（ユーザー指示）。**
+
 # NEXT SONNET TASK
 
-[P5-2契約](docs/phase-5-engagement.md)（末尾「P5-2 contract」）を実装: pass straight判定、exit setup（g_exit=g_close+c_corner·t_corner、実測closingのみ）、Commit（実測closing_1s＋slipstreamで制動点前に完了可能、側方・gate G/T（lead非免除））、Alongside、Resolve（checked return）、Abort（abort station、v_lead−2 m/sへlift、重なり中は戻らない）。fixture P5-2aを先にcommitし1回実行。Sonnet high。
-
-IMPORTANT IMPLEMENTATION CONTRACT:
-- 直線上で制動点前に完了する追い抜きのみ。ブレーキング勝負・防御は対象外。横移動はLateralPath経由のみ（heading ≤.15）。
-- 優先順位 Avoidance > BlueFlag > Engagement > Scenario、周回遅れ相手は除外。新規RNG禁止、CRITICAL不変。
-- 定数は契約どおり固定、結果を見て変えない。変わったdigestは旧→新で列挙。TASK-4-9 R1/R2報告（scratch runner削除）。
-- P5-2aが2回不合格ならOpusが再設計を提案（ユーザー指示）。
+P5-2a は初回FAIL（[結果](docs/phase-5-p5-2a-results.md)）。次はOpusの裁定（Commit条件の測定量・gate T lead非免除の窓・Abortの扱い）。裁定後に契約を更新して再実装・再fixture。再不合格ならOpusが再設計を提案（ユーザー指示）。
 
 ## 別件（B2外）
 
