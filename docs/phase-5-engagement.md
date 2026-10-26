@@ -518,3 +518,41 @@ not tuned after results.
 
 **Stop rule (from the user's instruction).** If P5-2a fails twice, Opus
 proposes a redesign before any further amendment, as was done for P5-1.
+
+## P5-2 Amendment 1 (2026-10-26, Opus ruling after P5-2a, first failure)
+
+[P5-2a](phase-5-p5-2a-results.md) is retained: FAIL on P1/P2 (0 commits in the
+fixture). R1 and R2 had 66 and 67 commits, all aborted from behind, with 0
+contacts. The evidence points to two contract defects:
+
+- (a) **Commit far outside the tow.** All race commits came at a gap of about
+  34 m, from a transient corner-exit `closing_1s` of about 3.4 m/s. After the
+  pull-out, `cd_mult` was 1.0 and the gap grew (31.8 → 52.6 m). A straight
+  pass needs the tow: real attackers pull out **late, from the slipstream**.
+- (b) **Gate T treated the lead like ordinary traffic.** It used Σ half
+  lengths **+ 10 m** longitudinally, so it refused the very pull-out from
+  close behind (a 30 m gap was refused) that a pass requires. That left a
+  40–46 m window, which is outside the wake.
+
+Also, an Abort with a 2 m/s lift cannot clear an overlap before braking. This
+is the reviewer-style finding from unit tests.
+
+1. **Tow condition.** Commit additionally requires `gap ≤ g_close + 5 m`
+   (centre), measured, on the pass straight.
+2. **Gain from measured closing only.** The condition becomes
+   `(gap − Σ half lengths) + 2·Σ half lengths + 5 m ≤ closing_1s·t_brake − margin_commit`.
+   `Δv_slip` is dropped from the condition: while in the tow, `closing_1s`
+   already contains the tow's effect, and the benefit fades on pull-out. It is
+   kept as telemetry only.
+3. **Gate T for the lead during Commit and Alongside.** For the latched lead
+   only, the longitudinal conflict margin is Σ projected half lengths, with no
+   +10 m. The lateral margin is Σ projected half widths + `s_min`. The
+   per-time reach model is unchanged. All other cars keep the standard gate T.
+4. **Abort timing.** The abort station is moved earlier by `d_drop = v·t_drop`,
+   with `t_drop = (2·Σ half lengths + 5 m)/(5 m/s)`. The Abort lift becomes
+   `v_lead − 5 m/s`, with the same 6.0 m/s² ramp, so an overlapping attacker
+   drops behind before `s_brake − L_ret − 5 m`. The never-return-while-
+   overlapping rule is unchanged.
+5. **Fixture P5-2b.** P5-2a's setup and predicates. Commit it before the run.
+   This is the second attempt under the stop rule: if P5-2b fails, Opus
+   proposes a redesign before any further amendment.

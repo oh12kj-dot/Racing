@@ -55,7 +55,12 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-P5-2a は初回FAIL（[結果](docs/phase-5-p5-2a-results.md)）。次はOpusの裁定（Commit条件の測定量・gate T lead非免除の窓・Abortの扱い）。裁定後に契約を更新して再実装・再fixture。再不合格ならOpusが再設計を提案（ユーザー指示）。
+[P5-2 Amendment 1](docs/phase-5-engagement.md): Commitにtow条件（gap≤g_close+5m）、gain条件はclosing_1sのみ（Δv_slipはtelemetry）、latched leadへのgate T縦marginをΣ半長（+10m無し）・横Σ半幅+s_min、abort stationをd_drop=v·(2Σ半長+5m)/(5m/s)だけ前倒しliftをv_lead−5m/s。fixture P5-2bを先にcommitし1回実行（stop ruleの2回目）。Sonnet high。
+
+IMPORTANT IMPLEMENTATION CONTRACT:
+- lead以外の車のgate Tは標準のまま。重なり中は戻らない規則不変。新規RNG禁止、CRITICAL不変。
+- 定数は契約どおり、結果を見て変えない。変わったdigestは旧→新で列挙。R1/R2報告（scratch runner削除）。
+- P5-2bが不合格ならamendせずOpus再設計提案へ。
 
 ## 別件（B2外）
 
