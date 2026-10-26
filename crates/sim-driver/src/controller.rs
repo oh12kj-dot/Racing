@@ -145,6 +145,16 @@ fn loop_gain_scale(v: f64, wheelbase: f64) -> f64 {
     clamp(s, GAIN_SCHED_SCALE_MIN, GAIN_SCHED_SCALE_MAX)
 }
 
+/// 操舵の腕の一次遅れ時定数 [s]（precision 依存）。横制御の設計モデルの `τ_s` と共有する。
+pub(crate) fn steer_tau_s(precision: f64) -> f64 {
+    lerp(0.10, 0.04, precision)
+}
+
+/// 操舵レート制限 [1/s]（正規化操舵 `-1..1` に対して。precision 依存）。
+pub(crate) fn max_steer_rate_per_s(precision: f64) -> f64 {
+    lerp(2.5, 6.0, precision)
+}
+
 /// 縦方向のモード（デッドバンドのヒステリシス用）。
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LongMode {
@@ -388,8 +398,8 @@ impl Controller {
         //    max_steer_rate / STEER_TAU は precision に依存（§6）。
         //    VehicleParams::steering.time_constant は「ラックの機構遅れ」であって
         //    「ドライバーの腕」ではない。役割が違うので二重補正ではない。
-        let max_steer_rate = lerp(2.5, 6.0, self.precision); // [1/s]
-        let steer_tau = lerp(0.10, 0.04, self.precision); // [s]
+        let max_steer_rate = max_steer_rate_per_s(self.precision); // [1/s]
+        let steer_tau = steer_tau_s(self.precision); // [s]
         let rate_limited = move_towards(self.prev_steer, steer_raw, max_steer_rate * SIM_DT);
         self.steer_filt = approach_exponential(self.steer_filt, rate_limited, steer_tau, SIM_DT);
         let steer = self.steer_filt;

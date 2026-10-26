@@ -1,0 +1,1027 @@
+//! 横制御の設計モデル — 単一トラック線形モデル + 離散 LQR ゲイン表
+//! （`docs/lateral-controller-redesign.md`、Opus 設計契約 APPROVED 2026-10-26）。
+//!
+//! # 構成
+//!
+//! 1. [`SingleTrack`]: spec（[`VehicleParams`]）と速度 `v` から線形単一トラックモデルを
+//!    決定的に組む。状態は `x = [e_y, ė_y, e_ψ, ė_ψ, δ]`（経路に対する横偏差・その変化率・
+//!    ヘディング誤差・その変化率・路面舵角。+ が左）、入力は舵角指令 `u`（road wheel [rad]）。
+//! 2. [`zoh`]: `SIM_DT` での厳密な零次ホールド離散化（スケーリング + 固定項数テイラー +
+//!    固定回数の二乗化による行列指数。データ依存の打ち切りなし）。
+//! 3. [`dlqr`]: 離散 Riccati 反復（固定許容誤差・固定反復上限・f64）。
+//! 4. [`LateralGains`]: 速度グリッド `v = 5…80 m/s`（2.5 m/s 刻み）のゲイン表。実行時は
+//!    速度で線形補間する。spec と precision ごとに 1 回だけ計算し、プロセス内で共有する。
+//!
+//! # モデルのパラメータ（すべて既存のコード・パラメータから）
+//!
+//! - **軸コーナリングスティフネス** `C_α = Σ_wheels μ_eff(Fz)·Fz·B_y·C_y`。Magic Formula
+//!   `F_y = −μ·Fz·sin(C_y·atan(B_y·α))` の小スリップ傾き（`sim_vehicle::tyre::step_tyre` と
+//!   同一式、`sin(C·atan(B·α)) ≈ B·C·α`）。`Fz` は 1 輪あたり（軸荷重の半分）で、
+//!   静的軸荷重に速度 `v` でのダウンフォース `½ρv²·CL·A` を足したもの。`μ_eff` は荷重感度つき
+//!   （`PerformanceEnvelope::wheel_mu` / `sim_vehicle::tyre::effective_mu` と同一式の写し）。
+//! - **質量・重心**: `mass.total_kg`、前軸荷重配分 `distribution_front`（`b = L·dist_front`、
+//!   `a = L − b`）。
+//! - **ヨー慣性** `Iz = k_yaw·m·(length² + width²)/12`（`sim_vehicle` の `Derived` と同じ近似）。
+//! - **タイヤ緩和**: 緩和長 `σ = tyre.relaxation_length` による一次遅れ時定数 `σ/v`。
+//! - **操舵アクチュエータ**: 一次遅れ。時定数は `steer_tau`（ドライバーの腕、precision 依存）
+//!   + `steering.time_constant`（ラック）の和。
+//!
+//! # 近似（記録済み）
+//!
+//! - 5 状態に収めるため、タイヤ緩和 `σ/v` は前輪側だけを操舵アクチュエータの時定数へ足した
+//!   **集中定数** `τ_δ(v) = steer_tau + rack_tc + σ/v` として入れる（後輪の緩和は省略）。
+//!   前後別の緩和を持つ 7 状態モデルでの頑健性は設計時に別途確認した
+//!   （`docs/lateral-controller-redesign-results.md`）。
+//! - 速度 `v` はモデル内で一定とする（グリッド点ごとに凍結）。
+//! - 安定化経路の遅延（`STABILISATION_DELAY_S` = 0.08 s = [`SENSE_DELAY_TICKS`] tick）は
+//!   **状態予測**で補償する（下記）。
+//!
+//! # 遅延補償（状態予測）
+//!
+//! フィードバックは `SENSE_DELAY_TICKS = d` tick 古い観測 `x(k−d)` から作る。遅延を無視して
+//! LQR を適用すると閉ループが不安定になる（設計時の数値確認: `ζ < 0`）ため、
+//! `x̂(k) = Φ^d·x(k−d) + Σ_{j<d} Φ^{d−1−j}·Γ·u(k−d+j)` を使う。`u(k−d..k−1)` は
+//! 自分が実際に出した（レート制限後の）入力で、コントローラが保持している。
+//! `u_fb = −K·x̂` はスカラー係数だけで書ける:
+//! `u_fb = −(K·Φ^d)·x(k−d) − Σ_m (K·Φ^m·Γ)·u(k−1−m)`。この表を速度グリッドで持つ。
+//! 名目モデルでは閉ループ固有値が `Φ − Γ·K` の固有値と d 個の 0 になる。
+//!
+//! # 重み（設計時に 1 回だけ選定・以後変更しない）
+//!
+//! [`Q_DIAG`] / [`R_WEIGHT`] は Bryson の規則（許容値の逆二乗）。理由と設計判定は
+//! `docs/lateral-controller-redesign-results.md`。**spec や race の結果で選び直さない。**
+
+// 固定サイズ行列カーネルは添字 (i, j, k) 形式のほうが式と対応して読める。
+#![allow(clippy::needless_range_loop)]
+#![allow(dead_code)] // M1: not yet wired into the controller (removed in M2)
+use sim_vehicle::{VehicleParams, AIR_DENSITY, GRAVITY};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
+
+/// 状態数。
+pub(crate) const N: usize = 5;
+/// 安定化経路の遅延 tick 数 `ceil(0.08 s / SIM_DT)`（`perception::STABILISATION_DELAY_S`）。
+/// 一致は [`tests::sense_delay_matches_perception`] が検証する。
+pub(crate) const SENSE_DELAY_TICKS: usize = 5;
+
+/// ゲイン表の最小速度 [m/s]。これ未満は最小グリッドのゲインで頭打ち。
+pub(crate) const GRID_V_MIN: f64 = 5.0;
+/// ゲイン表の最大速度 [m/s]。
+pub(crate) const GRID_V_MAX: f64 = 80.0;
+/// グリッド刻み [m/s]。
+pub(crate) const GRID_DV: f64 = 2.5;
+/// グリッド点数。
+pub(crate) const GRID_LEN: usize = 31;
+
+/// 状態重み `Q = diag(q_y, q_ẏ, q_ψ, q_ψ̇, 0)`（Bryson: 許容値 1 m, 3 m/s, 0.1 rad, 0.5 rad/s）。
+pub(crate) const Q_DIAG: [f64; N] = [
+    1.0, // 1/(1.0 m)^2
+    1.0 / (3.0 * 3.0),
+    1.0 / (0.1 * 0.1),
+    1.0 / (0.5 * 0.5),
+    0.0,
+];
+/// 入力重み `R`（Bryson: 設計舵角 0.08 rad）。
+pub(crate) const R_WEIGHT: f64 = 1.0 / (0.08 * 0.08);
+
+/// Riccati 反復の相対許容誤差。
+const RICCATI_TOL: f64 = 1.0e-12;
+/// Riccati 反復の上限回数（打ち切り時も決定的に同じ結果を返す）。
+const RICCATI_MAX_ITERS: usize = 20_000;
+/// 速度 0 近傍でモデルを作らないための下限 [m/s]。
+const MODEL_V_MIN: f64 = 1.0;
+
+type Mat<const M: usize> = [[f64; M]; M];
+
+// ---------------------------------------------------------------------------------------
+// 線形代数（固定サイズ・決定的）
+// ---------------------------------------------------------------------------------------
+
+fn mat_mul<const M: usize>(a: &Mat<M>, b: &Mat<M>) -> Mat<M> {
+    let mut c = [[0.0; M]; M];
+    for i in 0..M {
+        for k in 0..M {
+            let aik = a[i][k];
+            for j in 0..M {
+                c[i][j] += aik * b[k][j];
+            }
+        }
+    }
+    c
+}
+
+/// 行列指数 `exp(A)`。無限大ノルムが 0.5 未満になるまで 2 で割り、20 項のテイラー展開を
+/// 取ってから同じ回数だけ二乗する（項数・回数はデータ依存ではなくノルムのみに依存）。
+pub(crate) fn expm<const M: usize>(a: &Mat<M>) -> Mat<M> {
+    let norm = a
+        .iter()
+        .map(|row| row.iter().map(|x| x.abs()).sum::<f64>())
+        .fold(0.0_f64, f64::max);
+    let mut squarings = 0_u32;
+    let mut scaled_norm = norm;
+    while scaled_norm >= 0.5 {
+        scaled_norm *= 0.5;
+        squarings += 1;
+    }
+    let scale = 0.5_f64.powi(squarings as i32);
+    let mut x = *a;
+    for row in x.iter_mut() {
+        for e in row.iter_mut() {
+            *e *= scale;
+        }
+    }
+    let mut result = [[0.0; M]; M];
+    let mut term = [[0.0; M]; M];
+    for i in 0..M {
+        result[i][i] = 1.0;
+        term[i][i] = 1.0;
+    }
+    for n in 1..=20 {
+        term = mat_mul(&term, &x);
+        let inv = 1.0 / n as f64;
+        for i in 0..M {
+            for j in 0..M {
+                term[i][j] *= inv;
+                result[i][j] += term[i][j];
+            }
+        }
+    }
+    for _ in 0..squarings {
+        result = mat_mul(&result, &result);
+    }
+    result
+}
+
+/// 連続系 `ẋ = A·x + B·u` の `dt` 零次ホールド離散化 `(Φ, Γ)`。
+pub(crate) fn zoh(a: &Mat<N>, b: &[f64; N], dt: f64) -> (Mat<N>, [f64; N]) {
+    let mut m = [[0.0; N + 1]; N + 1];
+    for i in 0..N {
+        for j in 0..N {
+            m[i][j] = a[i][j] * dt;
+        }
+        m[i][N] = b[i] * dt;
+    }
+    let e = expm(&m);
+    let mut phi = [[0.0; N]; N];
+    let mut gamma = [0.0; N];
+    for i in 0..N {
+        for j in 0..N {
+            phi[i][j] = e[i][j];
+        }
+        gamma[i] = e[i][N];
+    }
+    (phi, gamma)
+}
+
+fn mat_vec(a: &Mat<N>, x: &[f64; N]) -> [f64; N] {
+    let mut y = [0.0; N];
+    for i in 0..N {
+        for j in 0..N {
+            y[i] += a[i][j] * x[j];
+        }
+    }
+    y
+}
+
+fn dot(a: &[f64; N], b: &[f64; N]) -> f64 {
+    let mut s = 0.0;
+    for i in 0..N {
+        s += a[i] * b[i];
+    }
+    s
+}
+
+/// 離散 LQR の結果。
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Lqr {
+    /// フィードバックゲイン（`u = −K·x`）。
+    pub k: [f64; N],
+    /// Riccati 解 `P`。
+    pub p: Mat<N>,
+    /// 反復回数。
+    pub iterations: usize,
+    /// 許容誤差以内に収束したか。
+    pub converged: bool,
+}
+
+/// 単入力離散 LQR（`J = Σ xᵀQx + R·u²`）。Riccati 反復を固定許容誤差・固定上限で回す。
+pub(crate) fn dlqr(phi: &Mat<N>, gamma: &[f64; N], q_diag: &[f64; N], r: f64) -> Lqr {
+    let mut p = [[0.0; N]; N];
+    for i in 0..N {
+        p[i][i] = q_diag[i];
+    }
+    let mut iterations = 0;
+    let mut converged = false;
+    while iterations < RICCATI_MAX_ITERS {
+        iterations += 1;
+        // `PΓ`、`s = R + ΓᵀPΓ`、`g = ΓᵀPΦ`（行ベクトル）。
+        let pg = mat_vec(&p, gamma);
+        let s = r + dot(gamma, &pg);
+        let mut g = [0.0; N];
+        for j in 0..N {
+            for i in 0..N {
+                g[j] += pg[i] * phi[i][j]; // (PΓ)ᵀΦ（P は対称）
+            }
+        }
+        // `P' = Q + ΦᵀPΦ − gᵀg/s`。
+        let mut pphi = [[0.0; N]; N];
+        for i in 0..N {
+            for j in 0..N {
+                for k in 0..N {
+                    pphi[i][j] += p[i][k] * phi[k][j];
+                }
+            }
+        }
+        let mut next = [[0.0; N]; N];
+        for i in 0..N {
+            for j in 0..N {
+                let mut v = 0.0;
+                for k in 0..N {
+                    v += phi[k][i] * pphi[k][j];
+                }
+                next[i][j] = v - g[i] * g[j] / s;
+            }
+            next[i][i] += q_diag[i];
+        }
+        // 対称化（丸め誤差で非対称が育つのを防ぐ）。
+        let mut diff = 0.0_f64;
+        let mut mag = 1.0_f64;
+        for i in 0..N {
+            for j in i..N {
+                let v = 0.5 * (next[i][j] + next[j][i]);
+                next[i][j] = v;
+                next[j][i] = v;
+            }
+        }
+        for i in 0..N {
+            for j in 0..N {
+                diff = diff.max((next[i][j] - p[i][j]).abs());
+                mag = mag.max(next[i][j].abs());
+            }
+        }
+        p = next;
+        if diff <= RICCATI_TOL * mag {
+            converged = true;
+            break;
+        }
+    }
+    let pg = mat_vec(&p, gamma);
+    let s = r + dot(gamma, &pg);
+    let mut k = [0.0; N];
+    for j in 0..N {
+        for i in 0..N {
+            k[j] += pg[i] * phi[i][j];
+        }
+        k[j] /= s;
+    }
+    Lqr {
+        k,
+        p,
+        iterations,
+        converged,
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// 単一トラックモデル
+// ---------------------------------------------------------------------------------------
+
+/// spec から決定的に決まる単一トラックモデル（速度は [`SingleTrack::continuous`] の引数）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SingleTrack {
+    /// 総質量 [kg]。
+    pub mass: f64,
+    /// ヨー慣性 [kg m²]。
+    pub iz: f64,
+    /// 重心〜前軸 [m]。
+    pub a: f64,
+    /// 重心〜後軸 [m]。
+    pub b: f64,
+    /// 前軸の静的荷重配分。
+    pub dist_front: f64,
+    /// 前軸ダウンフォース係数 × 面積 [m²]。
+    pub cl_a_front: f64,
+    /// 後軸ダウンフォース係数 × 面積 [m²]。
+    pub cl_a_rear: f64,
+    /// 基準摩擦係数。
+    pub mu0: f64,
+    /// 荷重感度係数。
+    pub load_sensitivity: f64,
+    /// 荷重感度の基準荷重 [N]。
+    pub fz_nominal: f64,
+    /// `B_y · C_y`。
+    pub by_cy: f64,
+    /// タイヤ緩和長 [m]。
+    pub sigma: f64,
+    /// 操舵アクチュエータ（腕 + ラック）の時定数 [s]。
+    pub tau_act: f64,
+}
+
+impl SingleTrack {
+    /// spec と操舵アクチュエータ時定数 `tau_act = steer_tau + steering.time_constant` から組む。
+    pub(crate) fn from_params(p: &VehicleParams, steer_tau: f64) -> SingleTrack {
+        let m = p.mass.total_kg;
+        let d = &p.dimensions;
+        let b = d.wheelbase * p.mass.distribution_front;
+        let a = d.wheelbase - b;
+        let frontal = p.aero.frontal_area;
+        SingleTrack {
+            mass: m,
+            iz: p.mass.k_yaw * m * (d.length * d.length + d.width * d.width) / 12.0,
+            a,
+            b,
+            dist_front: p.mass.distribution_front,
+            cl_a_front: p.aero.cl_front * frontal,
+            cl_a_rear: p.aero.cl_rear * frontal,
+            mu0: p.tyre.mu0,
+            load_sensitivity: p.tyre.load_sensitivity,
+            fz_nominal: p.tyre.nominal_load.unwrap_or(m * GRAVITY * 0.25),
+            by_cy: p.tyre.by * p.tyre.cy,
+            sigma: p.tyre.relaxation_length,
+            tau_act: steer_tau + p.steering.time_constant,
+        }
+    }
+
+    /// 1 輪の小スリップ横力傾き `μ_eff(Fz)·Fz·B_y·C_y` [N/rad]。
+    fn wheel_slope(&self, fz: f64) -> f64 {
+        let ratio = fz / self.fz_nominal;
+        let denom = 1.0 + self.load_sensitivity * (ratio - 1.0);
+        let sensitivity = (1.0 / denom.max(0.2)).clamp(0.2, 2.0);
+        self.mu0 * sensitivity * fz * self.by_cy
+    }
+
+    /// 速度 `v` での軸コーナリングスティフネス `(C_f, C_r)` [N/rad]（両輪の和）。
+    pub(crate) fn axle_stiffness(&self, v: f64) -> (f64, f64) {
+        let q = 0.5 * AIR_DENSITY * v * v;
+        let w = self.mass * GRAVITY;
+        let fz_f = (w * self.dist_front + q * self.cl_a_front).max(0.0);
+        let fz_r = (w * (1.0 - self.dist_front) + q * self.cl_a_rear).max(0.0);
+        (
+            2.0 * self.wheel_slope(0.5 * fz_f),
+            2.0 * self.wheel_slope(0.5 * fz_r),
+        )
+    }
+
+    /// 集中アクチュエータ時定数 `τ_δ(v) = steer_tau + rack_tc + σ/v` [s]。
+    pub(crate) fn lag_time(&self, v: f64) -> f64 {
+        self.tau_act + self.sigma / v.max(MODEL_V_MIN)
+    }
+
+    /// 速度 `v` での連続時間モデル `(A, B)`。
+    pub(crate) fn continuous(&self, v: f64) -> (Mat<N>, [f64; N]) {
+        let v = v.max(MODEL_V_MIN);
+        let (cf, cr) = self.axle_stiffness(v);
+        let (m, iz, a, b) = (self.mass, self.iz, self.a, self.b);
+        let tau = self.lag_time(v);
+        let mut am = [[0.0; N]; N];
+        am[0][1] = 1.0;
+        am[1][1] = -(cf + cr) / (m * v);
+        am[1][2] = (cf + cr) / m;
+        am[1][3] = (-a * cf + b * cr) / (m * v);
+        am[1][4] = cf / m;
+        am[2][3] = 1.0;
+        am[3][1] = -(a * cf - b * cr) / (iz * v);
+        am[3][2] = (a * cf - b * cr) / iz;
+        am[3][3] = -(a * a * cf + b * b * cr) / (iz * v);
+        am[3][4] = a * cf / iz;
+        am[4][4] = -1.0 / tau;
+        let mut bm = [0.0; N];
+        bm[4] = 1.0 / tau;
+        (am, bm)
+    }
+
+    /// 速度 `v` での離散モデル `(Φ, Γ)`。
+    pub(crate) fn discrete(&self, v: f64, dt: f64) -> (Mat<N>, [f64; N]) {
+        let (a, b) = self.continuous(v);
+        zoh(&a, &b, dt)
+    }
+
+    /// キャッシュ用キー（モデルの全 f64 のビット列）。
+    fn key(&self) -> [u64; 13] {
+        [
+            self.mass.to_bits(),
+            self.iz.to_bits(),
+            self.a.to_bits(),
+            self.b.to_bits(),
+            self.dist_front.to_bits(),
+            self.cl_a_front.to_bits(),
+            self.cl_a_rear.to_bits(),
+            self.mu0.to_bits(),
+            self.load_sensitivity.to_bits(),
+            self.fz_nominal.to_bits(),
+            self.by_cy.to_bits(),
+            self.sigma.to_bits(),
+            self.tau_act.to_bits(),
+        ]
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// ゲイン表
+// ---------------------------------------------------------------------------------------
+
+/// 1 速度点ぶんの遅延補償済みゲイン。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct GainRow {
+    /// 遅延なしの LQR ゲイン `K`（設計判定・テスト用）。
+    pub k: [f64; N],
+    /// `K·Φ^d`（`x(k−d)` に掛ける）。
+    pub k_pred: [f64; N],
+    /// `c_m = K·Φ^m·Γ`（`u(k−1−m)` に掛ける。`m = 0..d`）。
+    pub c: [f64; SENSE_DELAY_TICKS],
+}
+
+impl GainRow {
+    fn lerp(a: &GainRow, b: &GainRow, t: f64) -> GainRow {
+        let mut r = *a;
+        for i in 0..N {
+            r.k[i] = a.k[i] + (b.k[i] - a.k[i]) * t;
+            r.k_pred[i] = a.k_pred[i] + (b.k_pred[i] - a.k_pred[i]) * t;
+        }
+        for i in 0..SENSE_DELAY_TICKS {
+            r.c[i] = a.c[i] + (b.c[i] - a.c[i]) * t;
+        }
+        r
+    }
+
+    /// 遅延補償つきフィードバック `u_fb = −(K·Φ^d)·x(k−d) − Σ c_m·u(k−1−m)`。
+    ///
+    /// `x_meas` は `d` tick 古い観測（`δ` 成分は自分の予測履歴）、`u_hist[m] = u(k−1−m)`。
+    pub(crate) fn feedback(&self, x_meas: &[f64; N], u_hist: &[f64; SENSE_DELAY_TICKS]) -> f64 {
+        let mut s = dot(&self.k_pred, x_meas);
+        for m in 0..SENSE_DELAY_TICKS {
+            s += self.c[m] * u_hist[m];
+        }
+        -s
+    }
+}
+
+/// 速度グリッド上のゲイン表（spec + precision ごとに 1 つ）。
+#[derive(Debug)]
+pub(crate) struct LateralGains {
+    /// 設計に使ったモデル。
+    pub model: SingleTrack,
+    /// グリッド点ごとのゲイン。`rows[i]` は `v = GRID_V_MIN + i·GRID_DV`。
+    pub rows: Vec<GainRow>,
+    /// 全グリッドで Riccati が収束したか。
+    pub converged: bool,
+    /// 全グリッドの最大反復回数。
+    pub max_iterations: usize,
+}
+
+/// グリッド点 `i` の速度 [m/s]。
+pub(crate) fn grid_speed(i: usize) -> f64 {
+    GRID_V_MIN + GRID_DV * i as f64
+}
+
+impl LateralGains {
+    /// 設計モデルからゲイン表を計算する（キャッシュなし）。
+    pub(crate) fn compute(model: &SingleTrack, dt: f64) -> LateralGains {
+        let mut rows = Vec::with_capacity(GRID_LEN);
+        let mut converged = true;
+        let mut max_iterations = 0;
+        for i in 0..GRID_LEN {
+            let v = grid_speed(i);
+            let (phi, gamma) = model.discrete(v, dt);
+            let lqr = dlqr(&phi, &gamma, &Q_DIAG, R_WEIGHT);
+            converged &= lqr.converged;
+            max_iterations = max_iterations.max(lqr.iterations);
+            // `K·Φ^m` を m = 0..d で作る。`c_m = K·Φ^m·Γ`、`k_pred = K·Φ^d`。
+            let mut k_phi = lqr.k;
+            let mut c = [0.0; SENSE_DELAY_TICKS];
+            for cm in c.iter_mut() {
+                *cm = dot(&k_phi, &gamma);
+                k_phi = row_times_mat(&k_phi, &phi);
+            }
+            rows.push(GainRow {
+                k: lqr.k,
+                k_pred: k_phi,
+                c,
+            });
+        }
+        LateralGains {
+            model: *model,
+            rows,
+            converged,
+            max_iterations,
+        }
+    }
+
+    /// プロセス内キャッシュつきで取得する。結果はキャッシュの有無に依存しない
+    /// （同じ入力から同じビット列を計算する純関数）。
+    pub(crate) fn shared(model: &SingleTrack, dt: f64) -> Arc<LateralGains> {
+        static CACHE: OnceLock<Mutex<HashMap<[u64; 14], Arc<LateralGains>>>> = OnceLock::new();
+        let mut key = [0_u64; 14];
+        key[..13].copy_from_slice(&model.key());
+        key[13] = dt.to_bits();
+        let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+        let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(g) = guard.get(&key) {
+            return Arc::clone(g);
+        }
+        let g = Arc::new(LateralGains::compute(model, dt));
+        guard.insert(key, Arc::clone(&g));
+        g
+    }
+
+    /// 速度 `v` での補間ゲイン（グリッド範囲外は端のゲインで頭打ち）。
+    pub(crate) fn at(&self, v: f64) -> GainRow {
+        let pos = ((v - GRID_V_MIN) / GRID_DV).clamp(0.0, (GRID_LEN - 1) as f64);
+        let i = (pos.floor() as usize).min(GRID_LEN - 2);
+        let t = pos - i as f64;
+        GainRow::lerp(&self.rows[i], &self.rows[i + 1], t)
+    }
+}
+
+fn row_times_mat(r: &[f64; N], m: &Mat<N>) -> [f64; N] {
+    let mut out = [0.0; N];
+    for j in 0..N {
+        for i in 0..N {
+            out[j] += r[i] * m[i][j];
+        }
+    }
+    out
+}
+
+#[cfg(all(test, feature = "serde"))]
+mod tests {
+    use super::*;
+    use crate::controller::{max_steer_rate_per_s, steer_tau_s};
+    use crate::SIM_DT;
+    use std::path::PathBuf;
+
+    const SPECS: [&str; 4] = ["a", "b", "c", "d"];
+    const PRECISIONS: [f64; 3] = [0.0, 0.5, 1.0];
+
+    fn load(spec: &str) -> VehicleParams {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../assets/vehicles/gt_proto_{spec}.spec.json"));
+        VehicleParams::from_json_str(&std::fs::read_to_string(path).expect("spec readable"))
+            .expect("spec loads")
+    }
+
+    fn model(spec: &str, precision: f64) -> SingleTrack {
+        SingleTrack::from_params(&load(spec), steer_tau_s(precision))
+    }
+
+    // ---- 複素数と固有値（テスト専用）----
+
+    #[derive(Clone, Copy, Debug)]
+    struct C(f64, f64);
+    impl C {
+        fn add(self, o: C) -> C {
+            C(self.0 + o.0, self.1 + o.1)
+        }
+        fn sub(self, o: C) -> C {
+            C(self.0 - o.0, self.1 - o.1)
+        }
+        fn mul(self, o: C) -> C {
+            C(self.0 * o.0 - self.1 * o.1, self.0 * o.1 + self.1 * o.0)
+        }
+        fn div(self, o: C) -> C {
+            let d = o.0 * o.0 + o.1 * o.1;
+            C(
+                (self.0 * o.0 + self.1 * o.1) / d,
+                (self.1 * o.0 - self.0 * o.1) / d,
+            )
+        }
+        fn abs(self) -> f64 {
+            self.0.hypot(self.1)
+        }
+        fn arg(self) -> f64 {
+            self.1.atan2(self.0)
+        }
+    }
+
+    /// Faddeev–LeVerrier: 特性多項式 `λ^5 + c4 λ^4 + … + c0` の係数（`c[0..5]`、最高次は 1）。
+    fn char_poly(a: &Mat<N>) -> [f64; N] {
+        let mut coef = [0.0; N + 1];
+        coef[N] = 1.0;
+        let mut m = [[0.0; N]; N];
+        for k in 1..=N {
+            // M_k = A·M_{k−1} + c_{N−k+1}·I
+            let mut next = mat_mul(a, &m);
+            for (i, row) in next.iter_mut().enumerate() {
+                row[i] += coef[N - k + 1];
+            }
+            m = next;
+            let am = mat_mul(a, &m);
+            let tr: f64 = (0..N).map(|i| am[i][i]).sum();
+            coef[N - k] = -tr / k as f64;
+        }
+        let mut out = [0.0; N];
+        out.copy_from_slice(&coef[..N]);
+        out
+    }
+
+    /// Durand–Kerner（固定初期値・固定上限）。
+    fn eigenvalues(a: &Mat<N>) -> [C; N] {
+        let c = char_poly(a);
+        let eval = |z: C| {
+            let mut r = C(1.0, 0.0);
+            for i in (0..N).rev() {
+                r = r.mul(z).add(C(c[i], 0.0));
+            }
+            r
+        };
+        let radius = 1.0 + c.iter().map(|x| x.abs()).fold(0.0_f64, f64::max);
+        let mut z = [C(0.0, 0.0); N];
+        for (i, zi) in z.iter_mut().enumerate() {
+            let ang = 0.4 + std::f64::consts::TAU * i as f64 / N as f64;
+            *zi = C(0.5 * radius * ang.cos(), 0.5 * radius * ang.sin());
+        }
+        for _ in 0..2000 {
+            let mut worst = 0.0_f64;
+            for i in 0..N {
+                let mut den = C(1.0, 0.0);
+                for j in 0..N {
+                    if i != j {
+                        den = den.mul(z[i].sub(z[j]));
+                    }
+                }
+                let step = eval(z[i]).div(den);
+                z[i] = z[i].sub(step);
+                worst = worst.max(step.abs());
+            }
+            if worst < 1e-14 {
+                break;
+            }
+        }
+        for zi in z {
+            assert!(eval(zi).abs() < 1e-9, "root residual {:?}", eval(zi));
+        }
+        z
+    }
+
+    fn closed_loop(phi: &Mat<N>, gamma: &[f64; N], k: &[f64; N]) -> Mat<N> {
+        let mut a = *phi;
+        for i in 0..N {
+            for j in 0..N {
+                a[i][j] -= gamma[i] * k[j];
+            }
+        }
+        a
+    }
+
+    /// 閉ループ固有値の `(ζ_min, ω_dominant)`。`ζ_min` は全複素対、`ω_dominant` は
+    /// 最も遅い極（`|s|` 最小）の自然角周波数 [rad/s]。
+    fn modal_metrics(z: &[C; N]) -> (f64, f64) {
+        let mut zeta_min = f64::INFINITY;
+        let mut w_dom = f64::INFINITY;
+        for zi in z {
+            let (re, im) = (zi.abs().ln() / SIM_DT, zi.arg() / SIM_DT);
+            let wn = re.hypot(im);
+            w_dom = w_dom.min(wn);
+            if im.abs() > 1e-9 {
+                zeta_min = zeta_min.min(-re / wn);
+            }
+        }
+        (zeta_min, w_dom)
+    }
+
+    #[test]
+    fn sense_delay_matches_perception() {
+        let d = (crate::perception::STABILISATION_DELAY_S / SIM_DT).ceil() as usize;
+        assert_eq!(SENSE_DELAY_TICKS, d);
+        assert_eq!(
+            GRID_LEN,
+            ((GRID_V_MAX - GRID_V_MIN) / GRID_DV).round() as usize + 1
+        );
+    }
+
+    // ---- モデル生成 ----
+
+    /// 行列指数: 回転生成子の厳密解（`exp([[0,-θ],[θ,0]])`）と、スケーリング境界を跨ぐ大きさでの
+    /// 半分割ステップとの合成（`exp(A) = exp(A/2)²`）。
+    #[test]
+    fn expm_matches_known_solutions() {
+        let theta = 3.0_f64;
+        let mut a = [[0.0; 3]; 3];
+        a[0][1] = -theta;
+        a[1][0] = theta;
+        let e = expm(&a);
+        assert!((e[0][0] - theta.cos()).abs() < 1e-13);
+        assert!((e[1][0] - theta.sin()).abs() < 1e-13);
+        assert!((e[2][2] - 1.0).abs() < 1e-15);
+        // exp(A) = exp(A/2)^2
+        let mut half = a;
+        for row in half.iter_mut() {
+            for x in row.iter_mut() {
+                *x *= 0.5;
+            }
+        }
+        let eh = expm(&half);
+        let e2 = mat_mul(&eh, &eh);
+        for i in 0..3 {
+            for j in 0..3 {
+                assert!((e[i][j] - e2[i][j]).abs() < 1e-12, "({i},{j})");
+            }
+        }
+    }
+
+    /// ZOH: 二重積分器 `ẍ = u`（`dt`）は `Φ = [[1,dt],[0,1]]`、`Γ = [dt²/2, dt]`。
+    #[test]
+    fn zoh_of_double_integrator_is_exact() {
+        let mut a = [[0.0; N]; N];
+        a[0][1] = 1.0;
+        let mut b = [0.0; N];
+        b[1] = 1.0;
+        let (phi, gamma) = zoh(&a, &b, SIM_DT);
+        assert!((phi[0][1] - SIM_DT).abs() < 1e-15);
+        assert!((phi[0][0] - 1.0).abs() < 1e-15 && (phi[1][1] - 1.0).abs() < 1e-15);
+        assert!((gamma[0] - 0.5 * SIM_DT * SIM_DT).abs() < 1e-15);
+        assert!((gamma[1] - SIM_DT).abs() < 1e-15);
+    }
+
+    /// 軸スティフネスは Magic Formula の小スリップ傾き（有限差分）と一致し、
+    /// ダウンフォースで速度とともに増える。
+    #[test]
+    fn axle_stiffness_matches_magic_formula_slope_and_grows_with_downforce() {
+        let p = load("a");
+        let m = SingleTrack::from_params(&p, 0.1);
+        let wheel_fy = |fz: f64, alpha: f64| {
+            let nominal = p
+                .tyre
+                .nominal_load
+                .unwrap_or(p.mass.total_kg * GRAVITY * 0.25);
+            let ratio = fz / nominal;
+            let den = 1.0 + p.tyre.load_sensitivity * (ratio - 1.0);
+            let mu = p.tyre.mu0 * (1.0 / den.max(0.2)).clamp(0.2, 2.0);
+            mu * fz * (p.tyre.cy * (p.tyre.by * alpha).atan()).sin()
+        };
+        for v in [10.0, 40.0, 70.0] {
+            let q = 0.5 * AIR_DENSITY * v * v;
+            let w = p.mass.total_kg * GRAVITY;
+            let fz_f = w * p.mass.distribution_front + q * p.aero.cl_front * p.aero.frontal_area;
+            let h = 1e-7;
+            let slope = 2.0 * (wheel_fy(0.5 * fz_f, h) - wheel_fy(0.5 * fz_f, -h)) / (2.0 * h);
+            let (cf, _) = m.axle_stiffness(v);
+            assert!(
+                (cf - slope).abs() / slope < 1e-6,
+                "v={v} cf={cf} fd={slope}"
+            );
+        }
+        let (cf0, cr0) = m.axle_stiffness(10.0);
+        let (cf1, cr1) = m.axle_stiffness(70.0);
+        assert!(cf1 > cf0 && cr1 > cr0);
+    }
+
+    /// 構造: 単一トラックの慣性・軸距・A/B の符号と、決定性（同じ入力で同じビット列）。
+    #[test]
+    fn model_structure_and_determinism() {
+        let m = model("a", 0.5);
+        assert!((m.a + m.b - 2.75).abs() < 1e-12);
+        assert!((m.b - 2.75 * 0.45).abs() < 1e-12);
+        let expected_iz = 1.05 * 1245.0 * (4.72_f64 * 4.72 + 2.05 * 2.05) / 12.0;
+        assert!((m.iz - expected_iz).abs() < 1e-9);
+        let (a, b) = m.continuous(40.0);
+        assert_eq!(a[0][1], 1.0);
+        assert_eq!(a[2][3], 1.0);
+        assert!(a[1][1] < 0.0 && a[3][3] < 0.0 && a[4][4] < 0.0);
+        assert!(
+            a[1][4] > 0.0 && a[3][4] > 0.0,
+            "road angle drives yaw and lateral"
+        );
+        assert!(b[4] > 0.0 && b[..4].iter().all(|x| *x == 0.0));
+        let g1 = LateralGains::compute(&m, SIM_DT);
+        let g2 = LateralGains::compute(&m, SIM_DT);
+        assert_eq!(g1.rows, g2.rows);
+        assert_eq!(*LateralGains::shared(&m, SIM_DT).rows, g1.rows);
+    }
+
+    /// アクチュエータ時定数 `τ_δ` は precision と `σ/v` で決まる（低速ほど長い）。
+    #[test]
+    fn lag_time_has_relaxation_term() {
+        let m = model("a", 0.0);
+        let p = load("a");
+        let tau = |v: f64| m.lag_time(v);
+        assert!(
+            (tau(30.0) - (0.10 + p.steering.time_constant + p.tyre.relaxation_length / 30.0)).abs()
+                < 1e-12
+        );
+        assert!(tau(10.0) > tau(60.0));
+        assert!(model("a", 1.0).tau_act < m.tau_act);
+    }
+
+    // ---- LQR ----
+
+    /// Riccati: 全グリッドで収束し、`P` が代数 Riccati 方程式を満たし、`K = (R+ΓᵀPΓ)⁻¹ΓᵀPΦ`、
+    /// 閉ループは安定（スペクトル半径 < 1）。
+    #[test]
+    fn riccati_converges_and_satisfies_the_equation() {
+        for spec in SPECS {
+            let m = model(spec, 0.5);
+            for i in [0, 4, 14, 30] {
+                let v = grid_speed(i);
+                let (phi, gamma) = m.discrete(v, SIM_DT);
+                let lqr = dlqr(&phi, &gamma, &Q_DIAG, R_WEIGHT);
+                assert!(lqr.converged, "{spec} v={v}: {} iterations", lqr.iterations);
+                assert!(lqr.iterations < RICCATI_MAX_ITERS / 2);
+                // 残差 P − (Q + ΦᵀPΦ − gᵀg/s)
+                let pg = mat_vec(&lqr.p, &gamma);
+                let s = R_WEIGHT + dot(&gamma, &pg);
+                let g = row_times_mat(&pg, &phi);
+                let mut worst = 0.0_f64;
+                for r in 0..N {
+                    for c in 0..N {
+                        let mut v2 = 0.0;
+                        for k in 0..N {
+                            for l in 0..N {
+                                v2 += phi[k][r] * lqr.p[k][l] * phi[l][c];
+                            }
+                        }
+                        v2 += if r == c { Q_DIAG[r] } else { 0.0 } - g[r] * g[c] / s;
+                        worst = worst.max((lqr.p[r][c] - v2).abs() / lqr.p[r][c].abs().max(1.0));
+                    }
+                }
+                assert!(worst < 1e-9, "{spec} v={v}: Riccati residual {worst}");
+                for (kj, gj) in lqr.k.iter().zip(g.iter()) {
+                    assert!((kj - gj / s).abs() < 1e-9);
+                }
+                let z = eigenvalues(&closed_loop(&phi, &gamma, &lqr.k));
+                assert!(
+                    z.iter().all(|zi| zi.abs() < 1.0),
+                    "{spec} v={v}: unstable {z:?}"
+                );
+            }
+        }
+    }
+
+    // ---- 設計判定（受け入れ 2）----
+
+    /// 設計判定: spec A–D × precision {0, 0.5, 1} × 全グリッド速度で、閉ループ（`Φ − Γ·K`、
+    /// 遅延補償つき実装の名目固有値と一致）の
+    /// (i) 全複素極対の減衰比 `ζ ≥ 0.6`、(ii) `v ≥ 40 m/s` で最遅（路線追従）モードの
+    /// 自然角周波数 `ω_n ≤ 2π·1.0 rad/s`。
+    #[test]
+    fn design_check_damping_and_bandwidth_at_every_grid_speed() {
+        let mut worst_zeta = f64::INFINITY;
+        let mut worst_w = 0.0_f64;
+        for spec in SPECS {
+            for precision in PRECISIONS {
+                let g = LateralGains::compute(&model(spec, precision), SIM_DT);
+                assert!(
+                    g.converged,
+                    "{spec} p={precision}: Riccati did not converge"
+                );
+                for i in 0..GRID_LEN {
+                    let v = grid_speed(i);
+                    let (phi, gamma) = g.model.discrete(v, SIM_DT);
+                    let z = eigenvalues(&closed_loop(&phi, &gamma, &g.rows[i].k));
+                    let (zeta, w_dom) = modal_metrics(&z);
+                    assert!(
+                        zeta >= 0.6,
+                        "{spec} p={precision} v={v}: zeta {zeta:.3} < 0.6 ({z:?})"
+                    );
+                    worst_zeta = worst_zeta.min(zeta);
+                    if v >= 40.0 {
+                        assert!(
+                            w_dom <= std::f64::consts::TAU * 1.0,
+                            "{spec} p={precision} v={v}: omega_n {w_dom:.3} > 2pi"
+                        );
+                        worst_w = worst_w.max(w_dom);
+                    }
+                }
+            }
+        }
+        println!(
+            "design check: worst zeta {worst_zeta:.4}, worst omega_n(v>=40) {worst_w:.4} rad/s"
+        );
+    }
+
+    /// 設計判定の表（結果文書用）。`cargo test -p sim-driver design_table -- --ignored --nocapture`。
+    #[test]
+    #[ignore = "prints the design-check table for the results document"]
+    fn design_table() {
+        println!("spec precision v zeta_min omega_dominant poles(s-plane)");
+        for spec in SPECS {
+            for precision in PRECISIONS {
+                let g = LateralGains::compute(&model(spec, precision), SIM_DT);
+                for i in 0..GRID_LEN {
+                    let v = grid_speed(i);
+                    let (phi, gamma) = g.model.discrete(v, SIM_DT);
+                    let z = eigenvalues(&closed_loop(&phi, &gamma, &g.rows[i].k));
+                    let (zeta, w) = modal_metrics(&z);
+                    println!("{spec} {precision} {v:.1} {zeta:.3} {w:.3}");
+                }
+            }
+        }
+    }
+
+    // ---- 遅延補償 ----
+
+    /// 名目モデルでの遅延補償の厳密性: 古い観測 + 自分の入力履歴から作ったフィードバックは、
+    /// 遅延のない `−K·x(k)` と一致する（`Φ`・`Γ` の指数と履歴の添字を検証する）。
+    #[test]
+    fn delay_compensation_equals_undelayed_state_feedback() {
+        let m = model("a", 0.5);
+        let g = LateralGains::compute(&m, SIM_DT);
+        for i in [2usize, 10, 22] {
+            let v = grid_speed(i);
+            let (phi, gamma) = m.discrete(v, SIM_DT);
+            let row = &g.rows[i];
+            let mut x = [0.4, -0.2, 0.03, 0.05, 0.01]; // 任意の初期状態
+            let mut xs: Vec<[f64; N]> = Vec::new(); // x(0..)
+            let mut us: Vec<f64> = Vec::new(); // u(0..)
+            let mut checked = 0;
+            for k in 0..60 {
+                xs.push(x);
+                if k >= SENSE_DELAY_TICKS {
+                    let x_meas = xs[k - SENSE_DELAY_TICKS];
+                    let mut u_hist = [0.0; SENSE_DELAY_TICKS];
+                    for (mm, uh) in u_hist.iter_mut().enumerate() {
+                        *uh = us[k - 1 - mm];
+                    }
+                    let u_pred = row.feedback(&x_meas, &u_hist);
+                    let u_true = -dot(&row.k, &x);
+                    assert!(
+                        (u_pred - u_true).abs() < 1e-9,
+                        "v={v} k={k}: pred {u_pred} vs {u_true}"
+                    );
+                    checked += 1;
+                }
+                // 開ループの入力（外乱）+ 実際のフィードバックで閉ループ（名目）。
+                let u = if k >= SENSE_DELAY_TICKS {
+                    let x_meas = xs[k - SENSE_DELAY_TICKS];
+                    let mut u_hist = [0.0; SENSE_DELAY_TICKS];
+                    for (mm, uh) in u_hist.iter_mut().enumerate() {
+                        *uh = us[k - 1 - mm];
+                    }
+                    row.feedback(&x_meas, &u_hist)
+                } else {
+                    0.02 * (k as f64 * 0.7).sin() // 初期の入力履歴（任意）
+                };
+                us.push(u);
+                let px = mat_vec(&phi, &x);
+                for j in 0..N {
+                    x[j] = px[j] + gamma[j] * u;
+                }
+            }
+            assert!(checked > 40);
+        }
+    }
+
+    /// 補間: グリッド点では表と一致し、中間は両端の間に入り、範囲外は端で頭打ち。
+    #[test]
+    fn interpolation_is_exact_at_grid_and_clamped_outside() {
+        let g = LateralGains::compute(&model("a", 0.5), SIM_DT);
+        for i in [0usize, 7, 30] {
+            assert_eq!(g.at(grid_speed(i)).k_pred, g.rows[i].k_pred);
+        }
+        assert_eq!(g.at(1.0).k_pred, g.rows[0].k_pred);
+        assert_eq!(g.at(200.0).c, g.rows[GRID_LEN - 1].c);
+        let mid = g.at(0.5 * (grid_speed(10) + grid_speed(11)));
+        let lo = g.rows[10].k_pred[2].min(g.rows[11].k_pred[2]);
+        let hi = g.rows[10].k_pred[2].max(g.rows[11].k_pred[2]);
+        assert!(mid.k_pred[2] >= lo - 1e-15 && mid.k_pred[2] <= hi + 1e-15);
+    }
+
+    // ---- 操舵レート制限の下での実行可能性（R の選定基準・設計判定の補助）----
+
+    /// 名目線形モデル + 遅延補償 + 操舵レート制限（ドライバーの `max_steer_rate`）で、
+    /// 1 m の横偏差と 0.05 rad のヘディング誤差から収束する（レート制限で発散しない）。
+    /// `R` は「LQR 指令がレート制限内で実行できる」ように選んだ（結果文書参照）。
+    #[test]
+    fn closed_loop_with_steer_rate_limit_converges_from_nominal_disturbances() {
+        let p = load("a");
+        let delta_max = p.steering.max_steer_angle;
+        for precision in [0.0, 1.0] {
+            let m = SingleTrack::from_params(&p, steer_tau_s(precision));
+            let g = LateralGains::compute(&m, SIM_DT);
+            let max_rate = max_steer_rate_per_s(precision) * delta_max; // [rad/s]
+            for v in [10.0, 20.0, 40.0, 70.0] {
+                for x0 in [
+                    [1.0, 0.0, 0.0, 0.0, 0.0],
+                    [0.0, 0.0, 0.05, 0.0, 0.0],
+                    [0.0, 0.0, 0.0, 0.3, 0.0],
+                ] {
+                    let (phi, gamma) = m.discrete(v, SIM_DT);
+                    let row = g.at(v);
+                    let mut x = x0;
+                    let mut xs = vec![x; SENSE_DELAY_TICKS + 1];
+                    let mut u_hist = [0.0; SENSE_DELAY_TICKS];
+                    let mut prev = 0.0_f64;
+                    let mut peak = 0.0_f64;
+                    for _ in 0..(5.0 / SIM_DT) as usize {
+                        xs.insert(0, x);
+                        xs.truncate(SENSE_DELAY_TICKS + 1);
+                        let u = row.feedback(&xs[SENSE_DELAY_TICKS], &u_hist);
+                        let u = u.clamp(prev - max_rate * SIM_DT, prev + max_rate * SIM_DT);
+                        prev = u;
+                        u_hist.rotate_right(1);
+                        u_hist[0] = u;
+                        let px = mat_vec(&phi, &x);
+                        for j in 0..N {
+                            x[j] = px[j] + gamma[j] * u;
+                        }
+                        peak = peak.max(x[0].abs());
+                    }
+                    assert!(
+                        x[0].abs() < 0.05 && x[2].abs() < 0.01 && peak < 2.0,
+                        "p={precision} v={v} x0={x0:?}: final {x:?} peak {peak}"
+                    );
+                }
+            }
+        }
+    }
+}

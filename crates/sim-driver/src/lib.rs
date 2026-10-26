@@ -36,6 +36,7 @@ mod decision;
 mod driver;
 mod engagement;
 mod lateral;
+mod lateral_control;
 mod lock_release;
 mod model;
 mod perception;
