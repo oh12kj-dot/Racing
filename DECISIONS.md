@@ -671,3 +671,14 @@ belief から毎 tick 読み取り専用で導出し、テレメトリ／将来�
 
 **影響**: フェーズ名（Assess/Setup/Commit/Alongside/Resolve/Aborted）・遷移入力・能力値の
 作用先は §7 のまま。契約: `docs/phase-5-engagement.md`。
+
+## ADR-0010: 車種（性能）差を spec データで導入する（Opus・2026-10-26）
+
+**決定**: 全車同一 `gt_proto_a` の前提をやめ、BoP 規模の性能差を持つ車両 spec
+（`gt_proto_b/c/d`）を追加し、車ごとに自 spec の `RacingLine`/`SpeedProfile` を使う。
+`sim-vehicle` は変更しない（データのみ）。単一 spec の World は従来とビット同一。
+
+**理由**: 実レースでは同クラスでもエンジン・空力トリム・重量の違いで直線速度と加速が
+異なる。同一性能車同士では直線追い抜きが物理的に成立しない（P5-2a/2b 証拠）ことは
+シミュレータの再現度不足であり、能力値で v_max を変えることは ARCHITECTURE §6 で禁止。
+ユーザー承認 2026-10-26。契約: `docs/phase-5-car-variation.md`。

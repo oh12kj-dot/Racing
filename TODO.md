@@ -54,9 +54,14 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 - [x] P5-2（straight-line pass、実装9f7f57c、fixture事前登録8a1b2be・1回実行、[結果](docs/phase-5-p5-2a-results.md)）: pass straight・exit setup（g_exit=g_close+c_corner·t_corner）・Commit（実測closing_1s＋slipstream、gate G/T lead非免除）・Alongside・Resolve・Abort/AbortLate・telemetry・単体テスト実装。**P5-2a FAIL（P1/P2）**: 2台fixtureでCommit 0回（評価13249 tickの97%が gain不足、gate T 20、path busy 178）。P3〜P6 PASS（heading_add最大0.0456、接触0、AbortLate 0、再現一致）。R1/R2: Commit 66/67、完走0・Alongside 0・全てabort（AbortLate 0、接触・rear-end 0、criterion 3 centre 0）。トレースではCommit後に車間が31.8→52.6 mへ開く（コーナー脱出の一過性closing 3.4 m/sをCommit時に測定、pull-out後はwake外でリードより1〜2 m/s遅い）。再凍結: task4_4 (b) `0xc03bb4d375078d5c`、R1 `0xdc6c8f84e1cc04cd` / R2 `0x29e6a160cb6fd16f`（B2 fixture 11は不変）。**2回目の不合格でOpus再設計（ユーザー指示）。**
 - [x] P5-2 Amendment 1（実装3f94120、fixture P5-2b事前登録39e3041・1回実行、[結果](docs/phase-5-p5-2b-results.md)）: Commitにtow条件（gap≤g_close+5m）、gainはclosing_1sのみ、latched leadのgate T（縦Σ半長・横Σ半幅+s_min）、abort stationをd_drop前倒し・lift v_lead−5。**P5-2b FAIL（P1/P2、2回目）**: 2台fixtureでCommit 0回（評価13249 tickの96.8%がtow外、gain不足226、距離不足203、gate Tへ到達0）。P3〜P6 PASS（heading_add最大0.0456、接触0、AbortLate 0、再現一致）。R1/R2もCommit 0（tow外98.1%）、overtake 0、接触はstart-phaseのみ、criterion 3 centre 0。再凍結: task4_4 (b) `0x8239a4f7919a7db3`、R1 `0x22ad887f9d5015b2` / R2 `0xa001cf04f9e6cb7a`（B2 fixture 11は不変）。**stop ruleによりOpus再設計提案へ。**
 
-# NEXT
+# NEXT SONNET TASK
 
-P5-2b不合格（stop rule 2回目）→ [Opus再設計提案](docs/phase-5-engagement.md)（末尾）: 同一車同士の直線追い抜きはこの車両/コースモデルでは物理的に成立しない。推奨A（ブレーキング勝負を主たる追い抜きへ、D4 space obligation込み、S-04）＋B（エンジン出力+5%の車両バリアントgt_proto_bでS-03機構を検証）。ユーザー判断待ち（B採用かDか）。
+[車種差契約](docs/phase-5-car-variation.md)（ADR-0010）を実装: spec gt_proto_b/c/d追加、World内のspec別RacingLine cache（単一specはbitwise不変）、自spec profileをDriverへ。検証1〜5（free-air表、混合24台60分、fixture P5-2cを先にcommit）。Sonnet high。
+
+IMPORTANT IMPLEMENTATION CONTRACT:
+- sim-vehicleは変更しない（specデータのみ）。値は契約表どおり、結果を見て変えない。
+- 全gt_proto_aのWorldで既存digest/goldenは全て不変であること（変われば停止して報告）。
+- 新規RNG禁止、CRITICAL不変。混合レースの閾値は基準1・2のみ、追い抜き数は報告のみ。
 
 ## 別件（B2外）
 
