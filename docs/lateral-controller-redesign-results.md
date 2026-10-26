@@ -137,3 +137,89 @@ Pass attempts now start but none completes; the attempts abort to Pressure.
 3. S-08 stops at N-2 on both the redesign and the reference tree.
 4. P5-2c run 2: P1 only.
 5. Independent Opus audit of the lateral redesign (TODO NEXT).
+
+## 10. After the F-1 lead-deceleration and Commit-span fixes (2026-10-27)
+
+Opus ruling: "Ruling after the F-1 / Commit fixes" in [lateral-controller-redesign.md](lateral-controller-redesign.md).
+
+### 10.1 Re-freeze (commit 8941d41)
+
+Hash-only changes (the behavioural effects were verified by the 60-minute R1/R2/mixed runs; workspace 657 passed, 0
+failed, 192 ignored; fmt, clippy `-D warnings`, `git diff --check` clean).
+
+| Test | Previous | New |
+|---|---|---|
+| B2 v1 `fixture_11` | `0x4caa2075d3846eff` | `0xc811ae8b0fea1f14` (14416495794480357140) |
+| B2 v2 to v8 `fixture_11` | `0x98b12850ae8011ff` | `0xb25915785a9b626b` (12851326618338812523) |
+| `blue_flag_transport` `frozen_pre_b1_trace`, `a_deferred_maneuver_leaves_the_flagged_trace_unchanged` | `0xc9a23b6e349097ab` | `0x3e092147db7b910f` (4470140697650630927) |
+| `blue_flag_transport` `refreshed_signals_reach_the_state_machine_deterministically` | `0x2e00811bc3c9231a` | `0x88b1c0cac0823aab` (9849865837081672363) |
+| `task4_4_inactivity` (b) | `0xbe7e_d3f1_051a_97ef` | `0x6c88039ac6861727` |
+| `no_signal_golden` `no_signal_avoidance_matches_head` | `0xad6c_69b4_9566_ac2d` | `0xeee7627d153d2dc1` |
+
+B2 v6, v7, v8 fixture #6 are `#[ignore]`d as superseded by v9 (predicates untouched; earlier results are history).
+
+### 10.2 B2 fixtures v9 (a019346 spec, one run)
+
+[Results](phase-4-blue-flag-b2-fixture-results-v9.md): **9 of 11 pass** (#1, #2, #4, #5, #6, #7, #9, #10, #11); #3 and #8
+fail. Re-placement from the rule's own geometry window, flag-free (passer 35 m closer for #1/#3/#4/#7 and the delivery at
+tick 1300; passer 50 m closer for #6). Initiation now happens in #1, #4, #7 (Outward, Hold, Return, completed), and #6
+passes with no Outward before the hairpin exit. **#3 does not reach its Avoidance-interruption scenario**: the episode
+completes, but the hazard (the yielder's absolute `t` at the trigger tick, 250 m ahead) lies 4 m beside the outward/hold
+path, so Avoidance never becomes active; the hazard geometry was outside the ruling's re-placement list. #8 fails as in v8
+(delivery with the passer 3.7 m/s slower).
+
+### 10.3 Mixed-field rear-end touch (tick 60239, cars 16 and 17, s 3292.0, depth 0.028 m): diagnosis, no fix
+
+Method: seed 0x4900_0001, mixed field (variants), scratch runner as before, re-run to tick 60300 (identical digest path:
+the touch reproduces at tick 60239, cars 16-17), per-tick trace of both cars and temporary stderr instrumentation of the
+Planner and the Engagement exit setup (reverted; diff kept in the scratch directory). No source change is kept.
+
+Cars: car 16 is the lead (variant 0, FreeAir), car 17 the follower (variant 1: torque x1.03, Cd x0.95, Cl x0.94, mass
+1250 kg; intent Following, **Engagement phase Setup until tick 60109, then Pressure**; the ruling's "not Pressure" presumably
+refers to the Driver mode: the Pressure hold applies to Setup too, `in_pressure`). Pressure hold time gap 0.271 s.
+
+| Quantity | Value |
+|---|---|
+| Straight before the hairpin (ticks 60036 to 60060) | both at 58.4 to 59.5 m/s, centre gap 27.5 m (0.46 s), the follower closes 0.4 to 0.5 m/s; hold `ph_speed` = inf (gap 27.47 m > `g_close` + 5 m = 27.05 m, not binding); Following law not applied (Pressure replaces it), `v_target` 63.3 to 63.6 m/s |
+| Lead brake onset | tick 60069 to 60072 at s 3192 to 3194 (v 59.2), brake pedal 0.36 to 0.70, deceleration 19.6 m/s2 (0.33 m/s per tick) at peak, 16.4 m/s2 average to 17.0 m/s at s 3291. Normal hairpin braking: no lock release, no pedal spike, same pedal range (0.5 to 0.7) as the follower |
+| Follower brake onset | throttle off at tick 60096 to 60099 at **s 3191**: the same station as the lead's onset (3 m earlier), **24 to 27 ticks (0.4 to 0.45 s) later**, from 60.6 m/s |
+| Perception (Planner uses perceived, 0.33 s old state) | perceived relative speed -2.39 m/s at 60096 while the true one is -9.4 m/s; `a_lead` (12-tick history) 7.2 at 60096, 16.6 at 60102, 19.7 at 60108 |
+| F-1 | binds from the start (closing) but `v_f1` 64.8 > `v_target` 63.6 until 60096; from 60102 `a_lead` (16.6 to 19.7) >= `a_f` 17.9: `a_net` = floor 0.5, so `v_f1` = perceived lead speed + 0.15 (e.g. 53.9 at v 60.6, tick 60108). It asks for the follower to be at the lead's speed at once; the follower brakes at the same 19 m/s2 as the lead (pedal 0.7), so the relative speed is not recovered |
+| Relative speed | 9 to 10 m/s from tick 60120 (true), 7 to 9 m/s until 60239; the centre gap falls 27.4 m (60060), 26.0 (60090), 21.3 (60120), 16.7 (60150), 12.3 (60180), 8.2 (60210), 4.7 (60239) |
+| Speed at equal station | follower minus lead: +1.4 m/s at s 3182, +2.3 at 3214 and 3251, +3.5 at 3283 (lead 19.8, follower 24.7) |
+| Contact | the follower's brake pedal falls to 0.33 as the hairpin turn-in loads the tyres (steer -0.09 rad, q -2.3 m; planned `a_f` 11 m/s2): 22.0 m/s at tick 60239 against its own `v_target` 15.4 m/s; the lead releases at tick 60239 (v 17.5 and accelerating from 60240) while the follower is still at 22.0 m/s: 4.7 m centre gap = body length |
+
+**Cause.** Both cars brake at the same station with the same deceleration; the follower at a Pressure hold gap of 0.46 s
+starts 0.4 s later, so its time offset to the lead persists through the whole braking: the gap loss is about
+`h * (v_entry - v_corner)` = 0.4 s x (59 - 17 m/s) = 17 m, measured 22.7 m (27.4 to 4.7 m). The engagement already measures
+this: `c_corner` = 6.76 m/s (mean closing speed in Pressure corners with the hold not binding, last 20 s) and the corner's
+`t_corner` = 3.2 s, i.e. an extra hold gap `c_corner * t_corner` = 21.6 m, almost exactly the loss. But the extra gap is never requested here
+(`g_exit_extra` 0.00 throughout), for two reasons found by instrumentation:
+
+1. `engagement.rs:1720` (`exit_setup`): `exit_extra = c_corner * t_corner` is set only `if leads_to_pass_straight`; the
+   hairpin exit (s 3308 to 3311) leads to no pass straight (`leads_to_pass_straight` = false on every tick).
+2. `engagement.rs:1702` (`exit_setup`): `corner_run(...)` returns `None` until the profile decreases at the perceived
+   station (first `Some` at tick 60110, s 3186), i.e. after the braking has started; a gap cannot open during the braking
+   (both cars at the pedal limit), so the extra gap would have to be in force on the straight before the braking point.
+
+Contributing: `planner.rs:746` (pressure hold replaces the Following law in Setup/Pressure, so the follower's `v_target`
+is not limited to the lead's speed on the straight), and the F-1 `a_net` floor (`planner.rs:935`: `a_f - a_lead` < 0.5 when the
+lead brakes harder than the follower plans, so F-1 cannot demand more than "the lead's speed at once").
+
+**Minimal fix candidate (not applied; an Engagement contract change, Opus decision):** (a) request the extra hold gap
+`c_corner * t_corner` for every corner the Pressure/Setup car approaches (drop the `leads_to_pass_straight` gate for the
+extra gap; keep it for the exit-setup pass logic), and (b) apply it from a look-ahead before the corner's braking point,
+`corner_run` evaluated at `s + v * t_open` with `t_open` the time the P hold needs to open the extra gap (to be sized in the contract:
+the P hold opens a 21.6 m gap error over a few seconds), not at the perceived station. Predicted effect on this event: hold gap 27.4 m + 21.6 m
+= 49 m before the braking point, so the 22.7 m loss leaves about 26 m. Cost: more standoff in Pressure before every
+corner (less attempt pressure; pass straights are untouched when exit setup already applies); the digests of every
+Pressure run change. Verification plan: re-run mixed to tick 60300 (contact at 60239 absent, min centre gap > 6 m), then the
+three 60-minute runs (criteria 1 to 4), B2 v9 and the P5-2c fixture.
+
+## 11. Open items for the Opus disposition (updates section 9)
+
+1. Opus ruling on the mixed-field touch (candidate in 10.3), then the independent audit of the whole controller and
+   Engagement change set (including the w = 1 light-damping mismatch).
+2. B2 v9: #3 (hazard placement relative to the yielder's path) and #8 (seam delivery with a slower passer) remain open
+   fixture-design items.
+3. S-08 N-2 stop and P5-2c run 2 (P1 only) as in section 9.
