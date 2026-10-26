@@ -204,19 +204,16 @@ impl<'a> Rig<'a> {
                 ego_half_width: fx.half_width,
                 held_up_speeds: (FREE_V_TARGET, FREE_V_TARGET - k.held_up),
                 opponent_laps_down: &|_| k.lapped,
+                scenario_offset: 0.0,
             },
-            &self.planner,
+            &mut self.planner,
         );
         self.tick += 1;
         out
     }
 
     fn run(&mut self, k: &Tk, ticks: u64) -> EngagementOutput {
-        let mut out = EngagementOutput {
-            target: None,
-            pressure_hold: None,
-            pressure_lead: None,
-        };
+        let mut out = EngagementOutput::NONE;
         for _ in 0..ticks {
             out = self.step(k);
         }
@@ -1862,4 +1859,1216 @@ fn a_belief_ends_when_its_opponent_is_lapped_and_no_new_one_forms() {
     let not_lapped = Tk::following(20.0, 0.0, fx.slow);
     rig.run(&not_lapped, PRESSURE_AT + 2);
     assert!(rig.phase().is_some_and(EngagementPhase::in_pressure));
+}
+
+// ======================================================= P5-2: straight-line pass
+
+/// The contract's pure formulas (`docs/phase-5-engagement.md`, P5-2 contract).
+#[test]
+fn the_commit_numbers_follow_the_contract() {
+    // s_min = 0.5 m + 0.5 m (1 - risk_tolerance), clamped.
+    assert_eq!(s_min(1.0), 0.5);
+    assert_eq!(s_min(0.0), 1.0);
+    assert_eq!(s_min(0.5), 0.75);
+    assert_eq!(s_min(2.0), s_min(1.0));
+    assert_eq!(s_min(-1.0), s_min(0.0));
+    // d_complete = 2 sum(hl) + 5 m.
+    assert_eq!(d_complete(4.72), 2.0 * 4.72 + 5.0);
+    // required = (gap - sum(hl)) + d_complete.
+    assert_eq!(
+        required_gain(30.0, 4.72),
+        (30.0 - 4.72) + (2.0 * 4.72 + 5.0)
+    );
+    // predicted = (closing + dv_slip) t_brake - margin.
+    assert_eq!(predicted_gain(5.0, 1.0, 8.0, 10.0), 38.0);
+    // The comparison is inclusive; NaN is never reachable.
+    assert!(gain_reachable(10.0, 10.0));
+    assert!(!gain_reachable(10.0 + 1.0e-12, 10.0));
+    assert!(!gain_reachable(f64::NAN, 10.0));
+    assert!(!gain_reachable(10.0, f64::NAN));
+}
+
+#[test]
+fn the_abort_cap_ramps_down_at_six_and_stops_at_the_lead_speed_minus_two() {
+    let v_lead = 40.0;
+    let mut cap = 50.0;
+    let mut prev = cap;
+    for n in 0..200 {
+        cap = abort_cap_next(cap, v_lead);
+        assert!(cap <= prev, "the cap never rises (tick {n})");
+        let step = prev - cap;
+        assert!(
+            step <= ABORT_RAMP_MPS2 * SIM_DT + 1e-12,
+            "ramp {step} at tick {n}"
+        );
+        assert!(cap >= v_lead - ABORT_LIFT_MPS, "tick {n}: {cap}");
+        prev = cap;
+    }
+    assert_eq!(cap, v_lead - 2.0);
+    // The first step is exactly the ramp.
+    assert_eq!(
+        abort_cap_next(50.0, v_lead).to_bits(),
+        (50.0 - ABORT_RAMP_MPS2 * SIM_DT).to_bits()
+    );
+    // The cap never goes below zero for a stopped lead.
+    assert_eq!(abort_cap_next(0.05, 0.0), 0.0);
+}
+
+#[test]
+fn the_sample_ring_has_a_mean_only_after_n_samples_and_keeps_the_last_n() {
+    let mut r = SampleRing::<4>::new();
+    for x in [1.0, 2.0, 3.0] {
+        r.push(x);
+        assert_eq!(r.full_mean(), None);
+    }
+    r.push(4.0);
+    assert_eq!(r.full_mean(), Some(2.5));
+    r.push(8.0);
+    assert_eq!(r.full_mean(), Some((2.0 + 3.0 + 4.0 + 8.0) / 4.0));
+    r.clear();
+    assert_eq!(r.full_mean(), None);
+}
+
+#[test]
+fn a_pass_straight_is_a_straight_at_least_twice_the_end_transition_length() {
+    let fx = Fx::new();
+    let (mut some, mut short, mut none_zone) = (0, 0, 0);
+    let mut s = 0.0;
+    while s < fx.track.length() {
+        let rem = next_straight(&fx.track, &fx.speed_profile, s).length_m;
+        let ps = pass_straight(
+            &fx.track,
+            &fx.speed_profile,
+            &fx.envelope,
+            fx.model.reaction_time,
+            fx.half_width,
+            s,
+        );
+        match ps {
+            Some(p) => {
+                some += 1;
+                assert!(rem > 0.0);
+                assert!(p.total_m >= 2.0 * p.l_out_end, "s={s}");
+                assert_eq!(p.remaining_m, rem);
+                assert!(p.total_m >= p.remaining_m);
+            }
+            None if rem > 0.0 => short += 1,
+            None => none_zone += 1,
+        }
+        s += 5.0;
+    }
+    // Aoyama has long straights, short ones and braking zones.
+    assert!(
+        some > 100 && short > 0 && none_zone > 0,
+        "{some} {short} {none_zone}"
+    );
+    // The long straight of the tests is a pass straight; a braking zone never is.
+    assert!(pass_straight(
+        &fx.track,
+        &fx.speed_profile,
+        &fx.envelope,
+        0.2,
+        fx.half_width,
+        400.0
+    )
+    .is_some());
+    assert!(pass_straight(
+        &fx.track,
+        &fx.speed_profile,
+        &fx.envelope,
+        0.2,
+        fx.half_width,
+        3300.0
+    )
+    .is_none());
+    // The L_out is that of the nominal offset 2 hw + 1 m at the end speed.
+    let p = pass_straight(
+        &fx.track,
+        &fx.speed_profile,
+        &fx.envelope,
+        0.2,
+        fx.half_width,
+        400.0,
+    )
+    .unwrap();
+    let l = offset_transition_length(2.0 * fx.half_width + 1.0, p.v_end, 0.2, &fx.envelope);
+    assert_eq!(p.l_out_end.to_bits(), l.to_bits());
+}
+
+#[test]
+fn a_corner_run_is_the_decreasing_run_of_the_profile_and_t_corner_its_profile_time() {
+    let fx = Fx::new();
+    // The hairpin braking zone and corner of Aoyama around 3300 m.
+    let run = corner_run(&fx.track, &fx.speed_profile, 3300.0).expect("corner");
+    assert!(run.t_corner > 1.0 && run.t_corner < 10.0, "{run:?}");
+    // Every station of the run gives the same corner; the exit is where the profile stops
+    // decreasing.
+    let exit = run.exit_s;
+    let again = corner_run(&fx.track, &fx.speed_profile, fx.track.wrap_s(exit - 5.0));
+    assert_eq!(again.map(|r| r.exit_s), Some(exit));
+    assert!(corner_run(&fx.track, &fx.speed_profile, exit).is_none());
+    let v0 = fx.speed_profile.v_at(exit);
+    let v1 = fx
+        .speed_profile
+        .v_at(fx.track.wrap_s(exit + STRAIGHT_STEP_M));
+    assert!(v1 >= v0 - BRAKE_DROP_EPS_MPS);
+    // The time is the sum of the 5 m steps over the run at the mean profile speed.
+    let mut t = 0.0;
+    let mut x = fx.track.wrap_s(3300.0);
+    // Walk back to the start of the run.
+    while corner_run(&fx.track, &fx.speed_profile, fx.track.wrap_s(x - 5.0)).is_some() {
+        x = fx.track.wrap_s(x - 5.0);
+    }
+    while fx.track.signed_delta_s(x, exit) > 0.0 {
+        let a = fx.speed_profile.v_at(x);
+        let b = fx.speed_profile.v_at(fx.track.wrap_s(x + 5.0));
+        t += 5.0 / (0.5 * (a + b)).max(1.0);
+        x = fx.track.wrap_s(x + 5.0);
+    }
+    assert!((t - run.t_corner).abs() < 1e-9, "{t} vs {}", run.t_corner);
+    // On a straight there is no corner run.
+    assert!(corner_run(&fx.track, &fx.speed_profile, 400.0).is_none());
+}
+
+#[test]
+fn the_inside_of_the_next_corner_follows_the_curvature_at_its_slowest_station() {
+    let fx = Fx::new();
+    let (mut left, mut right) = (0, 0);
+    let mut s = 0.0;
+    while s < fx.track.length() {
+        let rem = next_straight(&fx.track, &fx.speed_profile, s).length_m;
+        if rem > 0.0 {
+            let brake = fx.track.wrap_s(s + rem);
+            let side = corner_inside_side(&fx.track, &fx.speed_profile, &fx.trajectory, brake);
+            // Find the slowest station of the decreasing run independently.
+            let mut apex = brake;
+            let mut x = brake;
+            while corner_run(&fx.track, &fx.speed_profile, x).is_some() {
+                x = fx.track.wrap_s(x + 5.0);
+                if fx.speed_profile.v_at(x) < fx.speed_profile.v_at(apex) {
+                    apex = x;
+                }
+            }
+            let expect = if fx.trajectory.curvature_at(apex) < 0.0 {
+                EngagementSide::Right
+            } else {
+                EngagementSide::Left
+            };
+            assert_eq!(side, expect, "braking point {brake}");
+            match side {
+                EngagementSide::Left => left += 1,
+                EngagementSide::Right => right += 1,
+            }
+        }
+        s += 25.0;
+    }
+    assert!(
+        left > 0 && right > 0,
+        "Aoyama has left and right corners: {left} {right}"
+    );
+}
+
+// ---------------------------------------------------------------- exit setup
+
+/// Pressure entered at the corner station `s` (a lead `gap` ahead at `lead_v`, ego at
+/// `EGO_V`), then `ticks` more ticks.
+fn corner_rig(fx: &Fx, s: f64, gap: f64, lead_v: f64, ticks: u64) -> (Rig<'_>, EngagementOutput) {
+    let mut rig = Rig::new(fx);
+    let k = Tk::at(s, gap, lead_v);
+    let out = rig.run(&k, PRESSURE_AT + ticks);
+    (rig, out)
+}
+
+#[test]
+fn the_exit_setup_adds_c_corner_times_t_corner_in_a_corner_before_a_pass_straight() {
+    let fx = Fx::new();
+    // The corner at 2000 m leads onto the 800 m straight (a pass straight): t_corner 0.54 s.
+    let run = corner_run(&fx.track, &fx.speed_profile, 2000.0).expect("corner");
+    assert!(pass_straight(
+        &fx.track,
+        &fx.speed_profile,
+        &fx.envelope,
+        fx.model.reaction_time,
+        fx.half_width,
+        run.exit_s
+    )
+    .is_some());
+    // Closing 6 m/s with the hold not binding (gap 40 m > g_close + 5 m).
+    let (rig, out) = corner_rig(&fx, 2000.0, 40.0, EGO_V - 6.0, 10);
+    assert!(rig.phase().is_some_and(EngagementPhase::in_pressure));
+    let st = rig.machine.status();
+    assert!((st.c_corner - 6.0).abs() < 1e-9, "{}", st.c_corner);
+    assert!((st.g_exit_extra - 6.0 * run.t_corner).abs() < 1e-9);
+    assert_eq!(out.pressure_extra_gap.to_bits(), st.g_exit_extra.to_bits());
+    assert!(out.pressure_extra_gap > 3.0);
+}
+
+#[test]
+fn the_exit_setup_is_zero_without_a_sample_and_the_behaviour_is_that_of_p5_1g() {
+    let fx = Fx::new();
+    // The hold binding (gap 20 m <= g_close + 5 m): no sample, c_corner 0, no extra.
+    let (rig, out) = corner_rig(&fx, 2000.0, 20.0, EGO_V - 6.0, 10);
+    assert!(rig.phase().is_some_and(EngagementPhase::in_pressure));
+    assert_eq!(rig.machine.status().c_corner, 0.0);
+    assert_eq!(out.pressure_extra_gap, 0.0);
+    // On a straight the corner window is untouched and the extra stays 0.
+    let (rig, out) = corner_rig(&fx, STRAIGHT_S, 40.0, EGO_V - 6.0, 10);
+    assert_eq!(rig.machine.status().c_corner, 0.0);
+    assert_eq!(out.pressure_extra_gap, 0.0);
+    // A negative realised closing (the lead is faster) is not an advantage: c_corner >= 0.
+    let (rig, out) = corner_rig(&fx, 2000.0, 40.0, EGO_V + 3.0, 10);
+    // The lead is faster than the ego, so the ego is never held up: no Pressure at all.
+    assert!(!rig.phase().is_some_and(EngagementPhase::in_pressure));
+    assert_eq!(out.pressure_extra_gap, 0.0);
+}
+
+#[test]
+fn the_exit_setup_applies_only_before_a_pass_straight() {
+    let fx = Fx::new();
+    // The corner at 1800 m leads onto the short straight between two corners (100 m), which
+    // is not a pass straight.
+    let run = corner_run(&fx.track, &fx.speed_profile, 1800.0).expect("corner");
+    assert!(pass_straight(
+        &fx.track,
+        &fx.speed_profile,
+        &fx.envelope,
+        fx.model.reaction_time,
+        fx.half_width,
+        run.exit_s
+    )
+    .is_none());
+    let (rig, out) = corner_rig(&fx, 1800.0, 30.0, EGO_V - 6.0, 10);
+    // The samples are taken (c_corner is the realised closing) but no extra gap is asked for.
+    assert!((rig.machine.status().c_corner - 6.0).abs() < 1e-9);
+    assert_eq!(out.pressure_extra_gap, 0.0);
+    assert_eq!(rig.machine.status().g_exit_extra, 0.0);
+}
+
+#[test]
+fn the_c_corner_window_is_the_last_twenty_seconds() {
+    let fx = Fx::new();
+    let (mut rig, _) = corner_rig(&fx, 2000.0, 40.0, EGO_V - 6.0, 10);
+    assert!((rig.machine.status().c_corner - 6.0).abs() < 1e-9);
+    // A closing of 2 m/s from now on (still not binding).
+    let k2 = Tk::at(2000.0, 40.0, EGO_V - 2.0);
+    rig.run(&k2, CORNER_WINDOW_TICKS);
+    // The window still holds the very last 6 m/s sample: 1200 ticks back is inclusive.
+    assert!(rig.machine.status().c_corner > 2.0 + 1.0e-6);
+    rig.step(&k2);
+    assert!((rig.machine.status().c_corner - 2.0).abs() < 1e-9);
+}
+
+// ---------------------------------------------------------------------- Commit
+
+/// A closed-loop-lite rig for a straight pass: the machine's output drives a real Planner
+/// (which executes the lateral paths) and the ego advances at a scripted speed along the
+/// Planner's offset. The lead keeps a scripted speed and line.
+struct PassSim<'a> {
+    rig: Rig<'a>,
+    s: f64,
+    ego_v: f64,
+    lead_s: f64,
+    lead_q: f64,
+    lead_v: f64,
+    /// Other cars `(id, s, q, v)`, advanced at their speed.
+    extra: Vec<(u32, f64, f64, f64)>,
+    /// The ego obeys the abort cap (its speed follows `min(speed, cap)`).
+    obey_cap: bool,
+    suppressed: bool,
+    lapped: bool,
+    last_out: EngagementOutput,
+    max_heading_add: f64,
+    max_step_q: f64,
+    prev_q: f64,
+    phases: Vec<EngagementPhase>,
+}
+
+impl<'a> PassSim<'a> {
+    /// Pressure is entered with the ego fixed at `s` (a lead `gap` ahead at `lead_v`), then the
+    /// ego moves at `EGO_V`.
+    fn new(fx: &'a Fx, s: f64, gap: f64, lead_v: f64) -> PassSim<'a> {
+        let mut rig = Rig::new(fx);
+        rig.run(&Tk::at(s, gap, lead_v), PRESSURE_AT);
+        PassSim {
+            rig,
+            s,
+            ego_v: EGO_V,
+            lead_s: s + gap,
+            lead_q: 0.0,
+            lead_v,
+            extra: Vec::new(),
+            obey_cap: true,
+            suppressed: false,
+            lapped: false,
+            last_out: EngagementOutput::NONE,
+            max_heading_add: 0.0,
+            max_step_q: 0.0,
+            prev_q: 0.0,
+            phases: Vec::new(),
+        }
+    }
+
+    fn q(&self) -> f64 {
+        let fx = self.rig.fx;
+        self.rig
+            .planner
+            .lateral_path()
+            .map_or(0.0, |(_, p)| p.dt(&fx.track, fx.track.wrap_s(self.s)))
+    }
+
+    fn phase(&self) -> Option<EngagementPhase> {
+        self.rig.phase()
+    }
+
+    fn counters(&self) -> EngagementCounters {
+        self.rig.machine.status().counters
+    }
+
+    fn attempt(&self) -> PassAttempt {
+        *self.rig.machine.attempts().last().expect("an attempt")
+    }
+
+    /// One decision tick.
+    fn tick(&mut self) -> EngagementOutput {
+        let fx = self.rig.fx;
+        let track = &fx.track;
+        let s = track.wrap_s(self.s);
+        let q = self.q();
+        let ego_t = fx.trajectory.t_at(s) + q;
+        let lead_t = fx.trajectory.t_at(track.wrap_s(self.lead_s)) + self.lead_q;
+        let ahead = track.signed_delta_s(s, self.lead_s) > 0.0;
+        let in_lane = ahead && (ego_t - lead_t).abs() < SAME_LANE_HALF_WIDTH_M;
+        let mut cars = vec![(1, self.lead_s, self.lead_q, self.lead_v)];
+        cars.extend(self.extra.iter().copied());
+        let k = Tk {
+            mode: if in_lane {
+                DriverMode::Following
+            } else {
+                DriverMode::FreeAir
+            },
+            suppressed: self.suppressed,
+            ego_s: self.s,
+            ego_q: q,
+            ego_v: self.ego_v,
+            cars,
+            gap: in_lane,
+            held_up: if in_lane {
+                (self.ego_v - self.lead_v).max(0.0)
+            } else {
+                0.0
+            },
+            perceived_gap: None,
+            lapped: self.lapped,
+        };
+        let out = self.rig.step(&k);
+        // Hand the output to the Planner as the Driver does.
+        let pl = &mut self.rig.planner;
+        pl.set_pressure_hold(out.pressure_hold);
+        pl.set_pressure_lead(out.pressure_lead);
+        pl.set_pressure_extra_gap(out.pressure_extra_gap);
+        pl.set_pass_pace(out.pass_pace);
+        pl.set_speed_cap(out.speed_cap);
+        pl.set_target_owner(if out.target.is_some() {
+            crate::lateral::PathOwner::Engagement
+        } else {
+            crate::lateral::PathOwner::Scenario
+        });
+        let perceived = PerceivedSelf {
+            s,
+            t: ego_t,
+            speed: self.ego_v,
+            within_limits: true,
+            ..PerceivedSelf::zeroed()
+        };
+        let gap = in_lane.then(|| PerceivedGap {
+            gap_s: track.signed_delta_s(s, self.lead_s),
+            relative_speed: self.lead_v - self.ego_v,
+        });
+        let plan = pl.update(
+            &crate::decision::DriverIntent {
+                mode: k.mode,
+                target_gap: 0.5,
+                engagement: 0.0,
+                risk_budget: 0.5,
+                w_reference: 1.0,
+                w_defensive: 0.0,
+                w_overtake: 0.0,
+                avoidance: None,
+            },
+            &perceived,
+            &fx.trajectory,
+            &fx.corridor,
+            &fx.speed_profile,
+            track,
+            &fx.envelope,
+            &fx.model,
+            CONFIDENCE,
+            gap,
+            out.target.unwrap_or(0.0),
+            sim_vehicle::AeroWake::NEUTRAL,
+        );
+        if let Some(off) = plan.offset {
+            let h = fx.trajectory.heading_offset_at(s);
+            let add = ((h.tan() + off.lateral.dt1(track, s)).atan() - h).abs();
+            self.max_heading_add = self.max_heading_add.max(add);
+        }
+        // Advance.
+        if self.obey_cap {
+            if let Some(cap) = out.speed_cap {
+                self.ego_v = self.ego_v.min(cap);
+            }
+        }
+        self.s = track.wrap_s(self.s + self.ego_v * SIM_DT);
+        self.lead_s = track.wrap_s(self.lead_s + self.lead_v * SIM_DT);
+        for e in &mut self.extra {
+            e.1 = track.wrap_s(e.1 + e.3 * SIM_DT);
+        }
+        let q_now = self.q();
+        self.max_step_q = self.max_step_q.max((q_now - self.prev_q).abs());
+        self.prev_q = q_now;
+        if let Some(ph) = self.phase() {
+            if self.phases.last() != Some(&ph) {
+                self.phases.push(ph);
+            }
+        }
+        self.last_out = out;
+        out
+    }
+
+    /// Ticks until `done` or `max` ticks.
+    fn until(&mut self, max: u64, mut done: impl FnMut(&PassSim<'a>) -> bool) -> bool {
+        for _ in 0..max {
+            self.tick();
+            if done(self) {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// A lead 42 m ahead at 44 m/s (the ego at 50 m/s closes by 6 m/s) on the long straight
+/// (560 m to the braking point): every Commit condition holds on the first Pressure tick.
+const COMMIT_GAP: f64 = 42.0;
+const COMMIT_LEAD_V: f64 = EGO_V - 6.0;
+
+#[test]
+fn a_commit_is_issued_when_the_gain_a_side_and_gates_g_and_t_allow_it() {
+    let fx = Fx::new();
+    let mut sim = PassSim::new(&fx, STRAIGHT_S, COMMIT_GAP, COMMIT_LEAD_V);
+    let out = sim.tick();
+    assert_eq!(sim.phase(), Some(EngagementPhase::Commit));
+    let c = sim.counters();
+    assert_eq!((c.commits, c.commit_evaluations), (1, 1));
+    let a = sim.attempt();
+    let hl_sum = 2.0 * fx.half_length;
+    // The numbers behind the decision are the contract's.
+    assert_eq!(
+        a.required_gain.to_bits(),
+        required_gain(COMMIT_GAP, hl_sum).to_bits()
+    );
+    assert!(gain_reachable(a.required_gain, a.predicted_gain));
+    assert!((a.closing_1s - 6.0).abs() < 1e-9, "{}", a.closing_1s);
+    assert!(a.dv_slip >= 0.0 && a.dv_slip < 2.0, "{}", a.dv_slip);
+    let margin = margin_commit(fx.model.aggression);
+    let t_brake = a.d_brake / EGO_V;
+    assert_eq!(
+        a.predicted_gain.to_bits(),
+        predicted_gain(a.closing_1s, a.dv_slip, t_brake, margin).to_bits()
+    );
+    // The distance rule: d_brake >= L_out + d_complete.
+    assert!(a.d_brake >= a.l_out + d_complete(hl_sum), "{a:?}");
+    // The side is the lead's line plus or minus (projected half widths + s_min).
+    let q = out.target.expect("pull-out target");
+    let d_lat = 2.0 * fx.half_width + s_min(fx.model.risk_tolerance);
+    assert!((q.abs() - d_lat).abs() < 1e-9, "q {q} vs {d_lat}");
+    let side = if q > 0.0 {
+        EngagementSide::Left
+    } else {
+        EngagementSide::Right
+    };
+    assert_eq!(a.side, side);
+    assert_eq!(sim.rig.machine.belief().unwrap().side, Some(side));
+    // Both sides have room on this straight: the inside of the next corner.
+    let brake = fx.track.wrap_s(STRAIGHT_S + a.d_brake);
+    assert_eq!(
+        side,
+        corner_inside_side(&fx.track, &fx.speed_profile, &fx.trajectory, brake)
+    );
+    // Pressure's rule is off; the lateral target is the only request.
+    assert_eq!(out.pressure_hold, None);
+    let info = sim.rig.machine.status().pass.expect("latched pass");
+    assert_eq!(info.q_target, q);
+    assert!(!info.interrupted && !info.returning);
+}
+
+#[test]
+fn no_commit_while_the_required_gain_exceeds_the_predicted_gain() {
+    let fx = Fx::new();
+    // A gap of 70 m with the same closing: required 80 m against a predicted ~50 m.
+    let mut sim = PassSim::new(&fx, STRAIGHT_S, 70.0, COMMIT_LEAD_V);
+    for _ in 0..30 {
+        sim.tick();
+    }
+    let c = sim.counters();
+    assert_eq!(c.commits, 0);
+    assert!(c.commit_gain_short > 0 && c.commit_evaluations >= c.commit_gain_short);
+    assert!(sim.phase().is_some_and(EngagementPhase::in_pressure));
+    // A lead as fast as the ego (no closing) never reaches it either.
+    let mut sim = PassSim::new(&fx, STRAIGHT_S, COMMIT_GAP, EGO_V - 0.5);
+    for _ in 0..30 {
+        sim.tick();
+    }
+    assert_eq!(sim.counters().commits, 0);
+}
+
+#[test]
+fn no_commit_without_the_distance_to_the_braking_point() {
+    let fx = Fx::new();
+    let end = STRAIGHT_S + next_straight(&fx.track, &fx.speed_profile, STRAIGHT_S).length_m;
+    let hl_sum = 2.0 * fx.half_length;
+    // Closing 30 m/s with a lead 12 m ahead makes the gain trivially reachable, so only the
+    // distance can refuse.
+    let fast = EGO_V - 30.0;
+    // (a) Closer to the braking point than d_complete (14.2 m).
+    assert!(8.0 < d_complete(hl_sum));
+    let mut sim = PassSim::new(&fx, end - 8.0, 12.0, fast);
+    sim.tick();
+    let c = sim.counters();
+    assert_eq!(c.commits, 0);
+    assert!(c.commit_too_late > 0, "{c:?}");
+    // (b) Beyond d_complete but with less than L_out + d_complete.
+    let mut sim = PassSim::new(&fx, end - 100.0, 12.0, fast);
+    sim.tick();
+    let c = sim.counters();
+    assert_eq!(c.commits, 0);
+    assert!(c.commit_short_after_side > 0, "{c:?}");
+    assert_eq!(c.commit_too_late, 0);
+    // (c) The boundary is L_out + d_complete: just beyond it the (gate-passing) pull-out may
+    // start; just short of it the distance refuses.
+    let k_end = end;
+    let l_out = {
+        let mut probe = PassSim::new(&fx, k_end - 100.0, 12.0, fast);
+        probe.tick();
+        // The pull-out would start from the ego's offset 0 toward q = lead line +- d_lat.
+        let d_lat = 2.0 * fx.half_width + s_min(fx.model.risk_tolerance);
+        offset_transition_length(d_lat, EGO_V, fx.model.reaction_time, &fx.envelope)
+    };
+    let need = l_out + d_complete(hl_sum);
+    // Beyond it the distance does not refuse.
+    let mut far = PassSim::new(&fx, end - (need + 8.0), 12.0, fast);
+    far.tick();
+    assert_eq!(far.counters().commit_short_after_side, 0);
+    let mut short = PassSim::new(&fx, end - (need - 8.0), 12.0, fast);
+    short.tick();
+    assert_eq!(
+        short.counters().commit_short_after_side,
+        1,
+        "{:?} need {need}",
+        short.counters()
+    );
+    assert_eq!(short.counters().commits, 0);
+}
+
+#[test]
+fn no_commit_in_a_corner_or_on_a_short_straight() {
+    let fx = Fx::new();
+    // The hairpin and the short straight after it are not pass straights.
+    for s in [3300.0, 3450.0, 1900.0] {
+        let mut sim = PassSim::new(&fx, s, COMMIT_GAP, EGO_V - 30.0);
+        for _ in 0..5 {
+            sim.tick();
+        }
+        let c = sim.counters();
+        assert_eq!((c.commits, c.commit_evaluations), (0, 0), "s={s}");
+    }
+}
+
+#[test]
+fn gate_t_does_not_exempt_the_lead_in_the_commit() {
+    let fx = Fx::new();
+    // Gain reachable, but the lead at 30 m closing at 6 m/s reaches the longitudinal box of
+    // the pull-out before the ego has moved out of the uncertainty box: gate T refuses with
+    // the lead included.
+    let mut sim = PassSim::new(&fx, STRAIGHT_S, 30.0, COMMIT_LEAD_V);
+    for _ in 0..5 {
+        sim.tick();
+    }
+    let c = sim.counters();
+    assert_eq!(c.commits, 0);
+    assert!(c.commit_gate_t_blocked > 0, "{c:?}");
+    assert_eq!(c.commit_gain_short, 0);
+    assert_eq!(c.commit_gate_g_blocked, 0);
+    // Only the gap differs from the committing scenario: the lead is what blocks.
+    let mut sim = PassSim::new(&fx, STRAIGHT_S, COMMIT_GAP, COMMIT_LEAD_V);
+    sim.tick();
+    assert_eq!(sim.counters().commits, 1);
+}
+
+#[test]
+fn the_commit_takes_the_only_side_with_room_even_when_the_other_is_the_inside() {
+    let fx = Fx::new();
+    let end = STRAIGHT_S + next_straight(&fx.track, &fx.speed_profile, STRAIGHT_S).length_m;
+    let inside = corner_inside_side(
+        &fx.track,
+        &fx.speed_profile,
+        &fx.trajectory,
+        fx.track.wrap_s(end),
+    );
+    // Put the lead near the limit on the inside, so the inside side has no room.
+    let sign = if inside == EngagementSide::Left {
+        1.0
+    } else {
+        -1.0
+    };
+    let lead_s = STRAIGHT_S + COMMIT_GAP;
+    let (right, left) = fx.corridor.limit_bounds(lead_s);
+    let edge = if sign > 0.0 { left } else { right };
+    let q_wide = edge - fx.trajectory.t_at(lead_s) - sign * 0.2;
+    let mut rig = Rig::new(&fx);
+    let mut k = Tk::at(STRAIGHT_S, COMMIT_GAP, COMMIT_LEAD_V);
+    k.cars[0].2 = q_wide;
+    // The ego sits 1.5 m from the lead's line toward the middle (inside the lane filter).
+    k.ego_q = q_wide - sign * 1.5;
+    let out = rig.run(&k, PRESSURE_AT + 1);
+    let c = rig.machine.status().counters;
+    // The side away from the edge is the one that has room.
+    if c.commits == 1 {
+        let a = rig.machine.attempts()[0];
+        let want = if sign > 0.0 {
+            EngagementSide::Right
+        } else {
+            EngagementSide::Left
+        };
+        assert_eq!(a.side, want, "the inside has no room: {out:?}");
+    } else {
+        // The pull-out may still be refused by a gate; then it must say which.
+        assert!(
+            c.commit_gate_g_blocked + c.commit_gate_t_blocked + c.commit_no_side > 0,
+            "{c:?}"
+        );
+    }
+}
+
+// ------------------------------------------------- Alongside, Resolve and the return
+
+#[test]
+fn a_full_pass_runs_commit_alongside_resolve_and_a_checked_return() {
+    let fx = Fx::new();
+    let mut sim = PassSim::new(&fx, STRAIGHT_S, COMMIT_GAP, COMMIT_LEAD_V);
+    let done = sim.until(60 * 40, |s| s.counters().passes_completed == 1);
+    assert!(
+        done,
+        "the pass completes: {:?} {:?}",
+        sim.phases,
+        sim.counters()
+    );
+    // Phases in order.
+    let order: Vec<EngagementPhase> = sim.phases.iter().copied().filter(|p| p.in_pass()).collect();
+    assert_eq!(
+        order,
+        vec![
+            EngagementPhase::Commit,
+            EngagementPhase::Alongside,
+            EngagementPhase::Resolve
+        ]
+    );
+    let a = sim.attempt();
+    assert_eq!(a.outcome, Some(PassOutcome::Completed));
+    assert!(a.alongside_tick.unwrap() > a.commit_tick);
+    assert!(a.resolve_tick.unwrap() > a.alongside_tick.unwrap());
+    assert!(a.return_tick.unwrap() >= a.resolve_tick.unwrap());
+    assert!(a.end_tick.unwrap() > a.return_tick.unwrap());
+    assert_eq!((a.abort_tick, a.abort_late), (None, false));
+    let c = sim.counters();
+    assert_eq!((c.commits, c.aborts, c.aborts_late), (1, 0, 0));
+    // The belief ended without a drop; the ego is ahead on the racing line again.
+    assert_eq!(sim.rig.machine.belief(), None);
+    assert_eq!(c.beliefs_dropped, 0);
+    assert!(sim.q().abs() < 1e-9, "q {}", sim.q());
+    // The lateral motion was always a LateralPath within the heading limit, in small steps.
+    assert!(sim.max_heading_add <= 0.15, "{}", sim.max_heading_add);
+    assert!(sim.max_step_q < 0.12, "{}", sim.max_step_q);
+    // The lead is behind the ego.
+    assert!(fx.track.signed_delta_s(sim.s, sim.lead_s) < 0.0);
+}
+
+#[test]
+fn the_phase_changes_happen_at_the_contract_distances() {
+    let fx = Fx::new();
+    let mut sim = PassSim::new(&fx, STRAIGHT_S, COMMIT_GAP, COMMIT_LEAD_V);
+    let hl_sum = 2.0 * fx.half_length;
+    sim.tick();
+    assert_eq!(sim.phase(), Some(EngagementPhase::Commit));
+    // Commit lasts until the cars overlap: gap <= sum(hl).
+    sim.until(60 * 20, |s| s.phase() != Some(EngagementPhase::Commit));
+    assert_eq!(sim.phase(), Some(EngagementPhase::Alongside));
+    let gap = fx.track.signed_delta_s(sim.s, sim.lead_s);
+    assert!(gap <= hl_sum && gap > hl_sum - 1.0, "gap {gap}");
+    // Alongside lasts until ahead by sum(hl) + 5 m.
+    sim.until(60 * 20, |s| s.phase() != Some(EngagementPhase::Alongside));
+    assert_eq!(sim.phase(), Some(EngagementPhase::Resolve));
+    let gap = fx.track.signed_delta_s(sim.s, sim.lead_s);
+    assert!(
+        gap <= -(hl_sum + RESOLVE_AHEAD_MARGIN_M) && gap > -(hl_sum + RESOLVE_AHEAD_MARGIN_M) - 1.0,
+        "gap {gap}"
+    );
+}
+
+#[test]
+fn the_alongside_offset_is_held_and_the_return_waits_for_gate_t_and_the_overlap_rule() {
+    let fx = Fx::new();
+    let mut sim = PassSim::new(&fx, STRAIGHT_S, COMMIT_GAP, COMMIT_LEAD_V);
+    sim.tick();
+    let q_target = sim.rig.machine.status().pass.unwrap().q_target;
+    sim.until(60 * 20, |s| s.phase() == Some(EngagementPhase::Resolve));
+    // In Resolve the side is still held (target = q_target) until the return is approved.
+    assert_eq!(sim.last_out.target, Some(q_target));
+    assert_eq!(sim.counters().returns_started, 0);
+    // The lead is still within sum(pl) + 10 m behind, and gate T refuses (lead not exempt):
+    // the return is not approved at the Resolve tick. It is approved only later, once the
+    // lead is far enough behind.
+    sim.until(60 * 20, |s| s.counters().returns_started == 1);
+    let gap = fx.track.signed_delta_s(sim.s, sim.lead_s);
+    assert!(
+        gap < -(2.0 * fx.half_length + RESOLVE_AHEAD_MARGIN_M),
+        "the return waited: gap {gap}"
+    );
+    let a = sim.attempt();
+    assert!(a.return_tick.unwrap() > a.resolve_tick.unwrap());
+    // From the approval on, the target is released to the scenario offset (the racing line).
+    assert_eq!(sim.last_out.target, None);
+}
+
+#[test]
+fn a_car_beside_on_the_return_side_stops_the_return_from_starting() {
+    let fx = Fx::new();
+    let mut sim = PassSim::new(&fx, STRAIGHT_S, COMMIT_GAP, COMMIT_LEAD_V);
+    sim.until(60 * 20, |s| s.phase() == Some(EngagementPhase::Resolve));
+    // A third car alongside the ego, on the racing line (the return side), at its speed.
+    let (s_ego, v) = (sim.s, sim.ego_v);
+    sim.extra.push((2, s_ego - 3.0, 0.0, v));
+    for _ in 0..240 {
+        sim.tick();
+        // Keep it alongside the ego as it moves (same speed, fixed offset behind).
+        sim.extra[0].1 = fx.track.wrap_s(sim.s - 3.0);
+    }
+    assert_eq!(sim.phase(), Some(EngagementPhase::Resolve));
+    assert_eq!(
+        sim.counters().returns_started,
+        0,
+        "never return into a car beside"
+    );
+    assert_eq!(
+        sim.last_out.target,
+        Some(sim.rig.machine.status().pass.unwrap().q_target)
+    );
+    // It drops away: the return starts.
+    sim.extra.clear();
+    let ok = sim.until(60 * 10, |s| s.counters().returns_started == 1);
+    assert!(ok);
+}
+
+#[test]
+fn a_gate_t_failure_on_the_moving_path_installs_a_settling_and_holds_the_settled_offset() {
+    let fx = Fx::new();
+    let mut sim = PassSim::new(&fx, STRAIGHT_S, COMMIT_GAP, COMMIT_LEAD_V);
+    sim.tick();
+    assert_eq!(sim.phase(), Some(EngagementPhase::Commit));
+    let q_target = sim.rig.machine.status().pass.unwrap().q_target;
+    // Let the pull-out move a little.
+    for _ in 0..20 {
+        sim.tick();
+    }
+    assert!(sim.q().abs() > 0.01 && sim.q().abs() < q_target.abs());
+    // A slow third car appears on the target line 30 m ahead of the ego.
+    let s_ego = sim.s;
+    sim.extra.push((2, s_ego + 30.0, q_target, 20.0));
+    sim.tick();
+    let c = sim.counters();
+    assert_eq!(c.settlings, 1, "{c:?}");
+    assert_eq!(sim.attempt().settlings, 1);
+    let info = sim.rig.machine.status().pass.unwrap();
+    assert!(info.interrupted);
+    // The Planner holds the settled offset: the target handed on is that offset, not the
+    // original side, and no unchecked new path to q_target starts when the settling ends.
+    let held = sim.last_out.target.expect("hold target");
+    assert!(held.abs() < q_target.abs() + 1.0e-9);
+    for _ in 0..240 {
+        sim.tick();
+    }
+    let (_, path) = sim.rig.planner.lateral_path().expect("a path");
+    assert!(path.is_complete(&fx.track, fx.track.wrap_s(sim.s)));
+    assert!(
+        (path.target() - held).abs() < 1.0,
+        "target {} held {held}",
+        path.target()
+    );
+    assert!(
+        path.target().abs() < q_target.abs() - 0.01,
+        "no unchecked resume"
+    );
+    assert!(sim.max_heading_add <= 0.15);
+}
+
+// ----------------------------------------------------------------------- Abort
+
+/// A pass whose lead keeps pace from the Commit on: the closing is gone, the cars never
+/// overlap and the ego is still behind at the abort station.
+fn aborting_sim_behind(fx: &Fx) -> PassSim<'_> {
+    let mut sim = PassSim::new(fx, STRAIGHT_S, COMMIT_GAP, COMMIT_LEAD_V);
+    sim.tick();
+    assert_eq!(sim.phase(), Some(EngagementPhase::Commit));
+    sim.lead_v = sim.ego_v;
+    sim
+}
+
+/// A pass whose lead keeps pace once the cars are side by side: the ego never gets ahead,
+/// so it is still alongside at the abort station.
+fn aborting_sim(fx: &Fx) -> PassSim<'_> {
+    let mut sim = PassSim::new(fx, STRAIGHT_S, COMMIT_GAP, COMMIT_LEAD_V);
+    sim.tick();
+    assert_eq!(sim.phase(), Some(EngagementPhase::Commit));
+    sim.until(60 * 20, |s| s.phase() == Some(EngagementPhase::Alongside));
+    assert_eq!(sim.phase(), Some(EngagementPhase::Alongside));
+    // The lead speeds up to the ego's speed: nobody gains on anybody.
+    sim.lead_v = sim.ego_v;
+    sim
+}
+
+#[test]
+fn the_abort_happens_at_the_abort_station_and_lifts_to_the_lead_speed_minus_two() {
+    let fx = Fx::new();
+    let mut sim = aborting_sim_behind(&fx);
+    let info = sim.rig.machine.status().pass.unwrap();
+    let ok = sim.until(60 * 40, |s| s.phase() == Some(EngagementPhase::Aborted));
+    assert!(ok, "{:?}", sim.counters());
+    // The abort station: s_brake - L_ret - 5 m.
+    let d_brake = fx.track.signed_delta_s(sim.s, info.s_brake);
+    assert!(
+        d_brake <= info.l_ret + ABORT_STATION_MARGIN_M
+            && d_brake > info.l_ret + ABORT_STATION_MARGIN_M - 2.0,
+        "d_brake {d_brake} l_ret {}",
+        info.l_ret
+    );
+    let c = sim.counters();
+    assert_eq!((c.aborts, c.aborts_late), (1, 0));
+    // The cap starts at the present speed and ramps to v_lead - 2 m/s at 6 m/s^2.
+    let first = sim.last_out.speed_cap.expect("cap");
+    assert!(
+        (EGO_V - ABORT_RAMP_MPS2 * SIM_DT - 1e-9..=EGO_V).contains(&first),
+        "{first}"
+    );
+    let mut prev = first;
+    for _ in 0..120 {
+        let out = sim.tick();
+        let cap = out.speed_cap.expect("cap while Aborted");
+        assert!(cap <= prev + 1e-12 && prev - cap <= ABORT_RAMP_MPS2 * SIM_DT + 1e-9);
+        assert!(cap >= sim.lead_v - ABORT_LIFT_MPS - 1e-9);
+        prev = cap;
+    }
+    assert!((prev - (sim.lead_v - ABORT_LIFT_MPS)).abs() < 1e-9);
+    // The Pressure rule and the pass pace are off while Aborted.
+    assert_eq!(sim.last_out.pressure_hold, None);
+}
+
+#[test]
+fn the_abort_returns_behind_never_while_overlapping_and_resumes_pressure_after_three_seconds() {
+    let fx = Fx::new();
+    let mut sim = aborting_sim_behind(&fx);
+    // Never approve a return while the lead overlaps (sum(pl) + 10 m).
+    let overlap_m = 2.0 * fx.half_length + 10.0;
+    let mut returned_at_gap = None;
+    let mut pressure_at = None;
+    for _ in 0..60 * 60 {
+        let before = sim.counters().returns_started;
+        sim.tick();
+        if sim.counters().returns_started > before {
+            returned_at_gap = Some(fx.track.signed_delta_s(sim.s, sim.lead_s));
+        }
+        if sim.phase() == Some(EngagementPhase::Pressure) {
+            pressure_at = Some(sim.rig.tick - 1);
+            break;
+        }
+    }
+    let gap = returned_at_gap.expect("a checked return behind the lead");
+    assert!(
+        gap > overlap_m,
+        "the return started with the lead {gap} m ahead"
+    );
+    let a = sim.attempt();
+    let at = pressure_at.expect("back to Pressure");
+    assert!(
+        at - a.abort_tick.unwrap() >= ABORT_DWELL_TICKS,
+        "dwell {} ticks",
+        at - a.abort_tick.unwrap()
+    );
+    assert_eq!(a.outcome, Some(PassOutcome::AbortedToPressure));
+    assert!(!a.abort_late);
+    // The cap is gone and the lateral state is back on the racing line.
+    assert_eq!(sim.last_out.speed_cap, None);
+    assert!(sim.q().abs() < 1e-9);
+    assert!(sim.rig.machine.status().pass.is_none());
+    assert!(sim.max_heading_add <= 0.15);
+    assert_eq!(sim.counters().aborts_late, 0);
+}
+
+#[test]
+fn an_abort_never_returns_while_the_opponent_overlaps_on_the_return_side() {
+    let fx = Fx::new();
+    let mut sim = aborting_sim(&fx);
+    // Side by side at the abort station: no return may start while the overlap lasts.
+    sim.obey_cap = false;
+    let ok = sim.until(60 * 40, |s| s.phase() == Some(EngagementPhase::Aborted));
+    assert!(ok);
+    let overlap_m = 2.0 * fx.half_length + 10.0;
+    for _ in 0..120 {
+        sim.tick();
+        let gap = fx.track.signed_delta_s(sim.s, sim.lead_s);
+        if gap.abs() <= overlap_m {
+            assert_eq!(
+                sim.counters().returns_started,
+                0,
+                "returned while overlapping"
+            );
+        }
+    }
+    assert_eq!(sim.counters().returns_started, 0);
+    assert!(!sim.rig.machine.status().pass.unwrap().returning);
+    // The held target is still the pass side.
+    let q = sim.rig.machine.status().pass.unwrap().q_target;
+    assert_eq!(sim.last_out.target, Some(q));
+}
+
+#[test]
+fn an_overlap_that_persists_to_the_braking_point_is_counted_as_abort_late_once() {
+    let fx = Fx::new();
+    let mut sim = aborting_sim(&fx);
+    // The ego ignores the cap (a car that cannot lift): the overlap persists.
+    sim.obey_cap = false;
+    sim.until(60 * 40, |s| s.phase() == Some(EngagementPhase::Aborted));
+    let info = sim.rig.machine.status().pass.unwrap();
+    assert_eq!(
+        sim.counters().aborts_late,
+        0,
+        "not late at the abort station"
+    );
+    // Run through the braking point of the straight and beyond.
+    sim.until(60 * 30, |s| {
+        fx.track.signed_delta_s(s.s, info.s_brake) < -20.0
+    });
+    let c = sim.counters();
+    assert_eq!(c.aborts_late, 1, "{c:?}");
+    assert!(sim.attempt().abort_late);
+    // It is counted once per attempt, not once per tick.
+    for _ in 0..60 {
+        sim.tick();
+    }
+    assert_eq!(sim.counters().aborts_late, 1);
+    assert_eq!(c.aborts, 1);
+}
+
+// ------------------------------------------- priority and lapped opponents
+
+#[test]
+fn a_higher_priority_owner_ends_a_pass_and_releases_every_request() {
+    let fx = Fx::new();
+    for phase_goal in [EngagementPhase::Commit, EngagementPhase::Alongside] {
+        let mut sim = PassSim::new(&fx, STRAIGHT_S, COMMIT_GAP, COMMIT_LEAD_V);
+        sim.until(60 * 20, |s| s.phase() == Some(phase_goal));
+        assert_eq!(sim.phase(), Some(phase_goal));
+        sim.suppressed = true;
+        let out = sim.tick();
+        assert_eq!(out, EngagementOutput::NONE, "{phase_goal:?}");
+        assert_eq!(sim.phase(), Some(EngagementPhase::Assess));
+        let c = sim.counters();
+        assert_eq!((c.passes_dropped, c.passes_completed), (1, 0));
+        assert_eq!(sim.attempt().outcome, Some(PassOutcome::Suppressed));
+        assert!(sim.rig.machine.status().pass.is_none());
+        assert_eq!(sim.rig.machine.belief().unwrap().side, None);
+    }
+    // An abort cap is released too.
+    let mut sim = aborting_sim_behind(&fx);
+    sim.until(60 * 40, |s| s.phase() == Some(EngagementPhase::Aborted));
+    assert!(sim.last_out.speed_cap.is_some());
+    sim.suppressed = true;
+    let out = sim.tick();
+    assert_eq!(out.speed_cap, None);
+    assert_eq!(out.target, None);
+}
+
+#[test]
+fn a_pass_against_a_car_that_becomes_lapped_ends_and_never_restarts() {
+    let fx = Fx::new();
+    let mut sim = PassSim::new(&fx, STRAIGHT_S, COMMIT_GAP, COMMIT_LEAD_V);
+    sim.until(60 * 20, |s| s.phase() == Some(EngagementPhase::Alongside));
+    sim.lapped = true;
+    let out = sim.tick();
+    assert_eq!(out, EngagementOutput::NONE);
+    assert_eq!(sim.rig.machine.belief(), None);
+    assert_eq!(sim.attempt().outcome, Some(PassOutcome::Lost));
+    assert_eq!(sim.counters().passes_dropped, 1);
+    for _ in 0..PRESSURE_AT {
+        sim.tick();
+    }
+    assert_eq!(sim.counters().commits, 1);
+}
+
+// ---------------------------------------------- the Planner's pass pace and extra gap
+
+/// One `Planner::update` at 40 m/s in `mode` with the lead `gap_m` ahead closing at `closing`
+/// m/s, with `pass_pace`.
+fn pass_target_speed(fx: &Fx, pace: Option<bool>, mode: DriverMode, gap_m: f64, rel: f64) -> f64 {
+    let mut planner = Planner::new();
+    planner.set_pass_pace(pace);
+    let perceived = PerceivedSelf {
+        s: STRAIGHT_S,
+        t: fx.trajectory.t_at(STRAIGHT_S),
+        speed: 40.0,
+        ..PerceivedSelf::zeroed()
+    };
+    planner
+        .update(
+            &crate::decision::DriverIntent {
+                mode,
+                target_gap: 0.6,
+                engagement: 1.0,
+                risk_budget: 0.5,
+                w_reference: 1.0,
+                w_defensive: 0.0,
+                w_overtake: 0.0,
+                avoidance: None,
+            },
+            &perceived,
+            &fx.trajectory,
+            &fx.corridor,
+            &fx.speed_profile,
+            &fx.track,
+            &fx.envelope,
+            &fx.model,
+            CONFIDENCE,
+            Some(PerceivedGap {
+                gap_s: gap_m,
+                relative_speed: rel,
+            }),
+            0.0,
+            sim_vehicle::AeroWake::NEUTRAL,
+        )
+        .v_target
+}
+
+#[test]
+fn the_pass_pace_drops_the_following_law_and_f1_only_when_laterally_clear() {
+    let fx = Fx::new();
+    // A lead 25 m ahead at 30 m/s (ego 40): the Following law holds the ego to its speed and
+    // F-1 caps the closing.
+    let (gap, rel) = (25.0, -10.0);
+    let following = pass_target_speed(&fx, None, DriverMode::Following, gap, rel);
+    let free_f1 = pass_target_speed(&fx, None, DriverMode::FreeAir, gap, rel);
+    let not_clear = pass_target_speed(&fx, Some(false), DriverMode::Following, gap, rel);
+    let clear = pass_target_speed(&fx, Some(true), DriverMode::Following, gap, rel);
+    let no_gap_at_all = {
+        // The same update without any perceived gap: the free speed.
+        let mut p = Planner::new();
+        p.update(
+            &crate::decision::DriverIntent {
+                mode: DriverMode::FreeAir,
+                target_gap: 0.6,
+                engagement: 1.0,
+                risk_budget: 0.5,
+                w_reference: 1.0,
+                w_defensive: 0.0,
+                w_overtake: 0.0,
+                avoidance: None,
+            },
+            &PerceivedSelf {
+                s: STRAIGHT_S,
+                t: fx.trajectory.t_at(STRAIGHT_S),
+                speed: 40.0,
+                ..PerceivedSelf::zeroed()
+            },
+            &fx.trajectory,
+            &fx.corridor,
+            &fx.speed_profile,
+            &fx.track,
+            &fx.envelope,
+            &fx.model,
+            CONFIDENCE,
+            None,
+            0.0,
+            sim_vehicle::AeroWake::NEUTRAL,
+        )
+        .v_target
+    };
+    // Without a pass pace the Following law binds (below F-1 alone).
+    assert!(following < free_f1, "{following} vs {free_f1}");
+    // Not laterally clear: no Following law, the F-1 cap stays.
+    assert_eq!(not_clear.to_bits(), free_f1.to_bits());
+    // Laterally clear: nothing against the lead at all.
+    assert_eq!(clear.to_bits(), no_gap_at_all.to_bits());
+    assert!(clear > not_clear);
+}
+
+#[test]
+fn the_pressure_hold_gap_includes_the_exit_setup_extra() {
+    // v_hold = v_lead + 0.6 (gap - g_close - extra); the band moves with g_close + extra.
+    let fx = Fx::new();
+    let v = 40.0;
+    let g_close = MIN_GAP_M + T_CLOSE * v;
+    let target = |extra: f64, gap: f64| {
+        let mut planner = Planner::new();
+        planner.set_pressure_hold(Some(T_CLOSE));
+        planner.set_pressure_extra_gap(extra);
+        let perceived = PerceivedSelf {
+            s: STRAIGHT_S,
+            t: fx.trajectory.t_at(STRAIGHT_S),
+            speed: v,
+            ..PerceivedSelf::zeroed()
+        };
+        planner
+            .update(
+                &crate::decision::DriverIntent {
+                    mode: DriverMode::Following,
+                    target_gap: 0.6,
+                    engagement: 1.0,
+                    risk_budget: 0.5,
+                    w_reference: 1.0,
+                    w_defensive: 0.0,
+                    w_overtake: 0.0,
+                    avoidance: None,
+                },
+                &perceived,
+                &fx.trajectory,
+                &fx.corridor,
+                &fx.speed_profile,
+                &fx.track,
+                &fx.envelope,
+                &fx.model,
+                CONFIDENCE,
+                Some(PerceivedGap {
+                    gap_s: gap,
+                    relative_speed: 0.0,
+                }),
+                0.0,
+                sim_vehicle::AeroWake::NEUTRAL,
+            )
+            .v_target
+    };
+    // Zero extra is bitwise the P5-1g rule.
+    assert_eq!(
+        target(0.0, g_close + 2.0).to_bits(),
+        (v + 0.6 * 2.0).to_bits()
+    );
+    // A 6 m extra gap: the same gap is 4 m inside the new g_close and the hold is lower.
+    assert_eq!(
+        target(6.0, g_close + 2.0).to_bits(),
+        (v + 0.6 * (2.0 - 6.0)).to_bits()
+    );
+    // The activation band moves with it (inclusive).
+    let edge = g_close + 6.0 + HOLD_BAND_M;
+    assert_eq!(
+        target(6.0, edge).to_bits(),
+        (v + 0.6 * HOLD_BAND_M).to_bits()
+    );
+    assert!(target(6.0, edge + 1.0e-9) > target(6.0, edge) + 0.5);
 }

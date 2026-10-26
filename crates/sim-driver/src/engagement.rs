@@ -80,22 +80,62 @@
 //!   opponent is lost is dropped immediately; a higher-priority lateral owner (Avoidance,
 //!   BlueFlag) suppresses Pressure and Setup immediately (back to Assess).
 //!
+//! # Straight-line pass (slice P5-2; "P5-2 contract" of `docs/phase-5-engagement.md`)
+//!
+//! A pass is completed on a **pass straight** before its braking point; there are no braking
+//! duels and no defending. Every trigger is a *measured* quantity of the driver's own
+//! perception.
+//!
+//! * **Pass straight** ([`pass_straight`]). A run of the reference speed profile that does not
+//!   decrease and whose length is at least `2 L_out(v_end)`, `L_out` the offset transition
+//!   length of the nominal pass offset `2 half_width + 1 m` at the profile speed at the
+//!   straight's end. Track data and the car's own width only.
+//! * **Exit setup.** In Pressure, in the corner (the decreasing run of the profile) that leads
+//!   onto a pass straight, the hold gap is `g_exit = g_close + c_corner t_corner`.
+//!   `c_corner` is the mean realised closing speed over the last [`CORNER_WINDOW_TICKS`] (20 s)
+//!   of Pressure corner ticks on which the hold was not binding (0 without a sample);
+//!   `t_corner` is the time from the corner's braking point to its exit along the profile.
+//!   With `c_corner = 0` the behaviour is that of P5-1g.
+//! * **Commit.** Evaluated every tick in Pressure on a pass straight while the distance to the
+//!   braking point `d_brake >= L_out + d_complete`, `d_complete = 2 sum(hl) + 5 m`. Commit when
+//!   `(gap - sum(hl)) + d_complete <= (closing_1s + dv_slip) t_brake - margin_commit`, a side
+//!   exists, gates G and T pass with the lead *not* exempt. Side: the lead's line plus or minus
+//!   `sum(projected half widths) + s_min`; the side with room (constant-offset body gate G),
+//!   the inside of the next corner when both have room.
+//! * **Alongside.** From the longitudinal overlap (`gap <= sum(hl)`), the offset is held at the
+//!   latched side; speed is free pace; the F-1 cap against the lead is dropped while the cars
+//!   are laterally clear. Gate T is revalidated on the moving path; a failure installs an R5B
+//!   settling and the machine holds at the settled offset until a checked return.
+//! * **Resolve.** Ahead of the lead by `sum(hl) + 5 m` with `d_brake >= L_ret`: a checked
+//!   return to the racing line (no overlapping car on the return side, gate G and gate T with
+//!   no exemption). The pass is complete when the return is complete.
+//! * **Abort.** At the abort station (`d_brake <= L_ret + 5 m`) without Resolve's condition: the
+//!   cap becomes `v_lead - 2 m/s` (6 m/s^2 ramp), the car returns behind the lead by a checked
+//!   return and goes back to Pressure after a 3 s dwell. Overlap that persists to the braking
+//!   point is counted as `AbortLate`.
+//!
 //! Nothing here draws a random number or writes a vehicle state: the only outputs are the
-//! Pressure hold request and an optional lateral offset target for the Planner (owner
-//! [`crate::PathOwner::Engagement`]).
+//! Pressure hold request, an optional lateral offset target for the Planner (owner
+//! [`crate::PathOwner::Engagement`]), the pass pace request and an abort speed cap.
 
 use crate::decision::{DriverMode, MIN_GAP_M};
-use crate::lateral::{check_geometry, GeometryCtx, KnotTable, LateralPath, PROBE_M};
+use crate::lateral::{
+    check_geometry, GeometryCtx, KnotTable, LateralPath, PathOwner, SettlingOutcome, PROBE_M,
+};
 use crate::model::DriverModel;
 use crate::perception::{
     NeighbourTruth, PerceivedGap, PerceivedSelf, FOLLOW_SEARCH_MAX_M, SAME_LANE_HALF_WIDTH_M,
 };
 use crate::planner::{offset_transition_length, OffsetPath, Planner};
 use crate::snapshot::{SnapshotIssue, TrafficSnapshot};
-use crate::traffic_gate::{check_traffic, TrafficQuery, TrafficReason, LAT_MARGIN_M};
+use crate::traffic_gate::{
+    check_traffic, projected_half_extents, TrafficQuery, TrafficReason, LAT_MARGIN_M,
+};
+use crate::yielding::passer_overlaps;
 use crate::SIM_DT;
 use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile, Trajectory};
 use sim_track::Track;
+use std::collections::VecDeque;
 
 // ---------------------------------------------------------------- belief types
 
@@ -108,8 +148,9 @@ pub enum EngagementRole {
     Defender,
 }
 
-/// Engagement phases (ARCHITECTURE section 7). Only `Assess`, `Pressure` and its `Setup`
-/// sub-state are reachable (slices P5-1 and P5-1g).
+/// Engagement phases (ARCHITECTURE section 7). `Assess`, `Pressure` with its `Setup`
+/// sub-state (slices P5-1 and P5-1g) and the straight-line pass phases `Commit`, `Alongside`,
+/// `Resolve` and `Aborted` (slice P5-2) are reachable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EngagementPhase {
     /// Following the same lead; waiting for held-up evidence (Amendment 6).
@@ -121,13 +162,13 @@ pub enum EngagementPhase {
     /// Pressure plus the lateral move onto the lead's line (gates G and T). Everything the
     /// Pressure phase does applies; see [`EngagementPhase::in_pressure`].
     Setup,
-    /// Pulling out (slice P5-2).
+    /// Pulling out (slice P5-2): from the Commit decision until the cars overlap.
     Commit,
-    /// Side by side (slice P5-2).
+    /// Side by side (slice P5-2): the cars overlap longitudinally; the offset is held.
     Alongside,
-    /// Returning to the line after the pass (slice P5-2).
+    /// Ahead of the opponent: the checked return to the racing line (slice P5-2).
     Resolve,
-    /// Pass abandoned (slice P5-2).
+    /// Pass abandoned (slice P5-2): lifting, checked return behind the opponent, dwell.
     Aborted,
 }
 
@@ -136,9 +177,20 @@ impl EngagementPhase {
     pub fn in_pressure(self) -> bool {
         matches!(self, EngagementPhase::Pressure | EngagementPhase::Setup)
     }
+
+    /// Whether the phase is one of the pass phases of slice P5-2.
+    pub fn in_pass(self) -> bool {
+        matches!(
+            self,
+            EngagementPhase::Commit
+                | EngagementPhase::Alongside
+                | EngagementPhase::Resolve
+                | EngagementPhase::Aborted
+        )
+    }
 }
 
-/// Side chosen for the pass (slice P5-2; always `None` in P5-1).
+/// Side chosen for the pass (slice P5-2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EngagementSide {
     /// Pass on the left (`+t`).
@@ -215,6 +267,108 @@ pub struct EngagementCounters {
     /// Ticks on which the opponent was tracked from the delayed snapshot while the driver
     /// was not in Following mode (Amendment 5, items 1 and 3).
     pub tracked_without_following_ticks: u32,
+    /// Commit decisions (a pull-out target was issued; P5-2).
+    pub commits: u32,
+    /// Passes completed: the checked return after Resolve finished (P5-2).
+    pub passes_completed: u32,
+    /// Aborts (P5-2).
+    pub aborts: u32,
+    /// Aborts whose overlap persisted to the braking point (`AbortLate`; P5-2).
+    pub aborts_late: u32,
+    /// R5B settling interruptions installed by the pass phases (P5-2).
+    pub settlings: u32,
+    /// Interruption requests for which no settling certified (P5-2).
+    pub settling_unavailable: u32,
+    /// Checked returns started in Resolve or Aborted (P5-2).
+    pub returns_started: u32,
+    /// Resolve ticks at or past the braking point with the return not started (P5-2).
+    pub resolve_late_ticks: u32,
+    /// Pass attempts ended by suppression or by losing the opponent (P5-2).
+    pub passes_dropped: u32,
+    /// Pressure ticks on a pass straight where the Commit conditions were evaluated (P5-2).
+    /// The following counters say which condition stopped the Commit on a tick.
+    pub commit_evaluations: u32,
+    /// Ticks with too little distance to the braking point (`d_brake < d_complete`).
+    pub commit_too_late: u32,
+    /// Ticks without a full 1 s closing window.
+    pub commit_no_closing: u32,
+    /// Ticks on which the required gain exceeded the predicted gain.
+    pub commit_gain_short: u32,
+    /// Ticks on which neither side had room.
+    pub commit_no_side: u32,
+    /// Ticks on which the distance to the braking point was below `L_out + d_complete`.
+    pub commit_short_after_side: u32,
+    /// Ticks on which gate G blocked the pull-out.
+    pub commit_gate_g_blocked: u32,
+    /// Ticks on which gate T blocked the pull-out.
+    pub commit_gate_t_blocked: u32,
+    /// Ticks on which gate T could not judge.
+    pub commit_gate_incomplete: u32,
+    /// Ticks on which a moving path prevented the pull-out.
+    pub commit_path_busy: u32,
+}
+
+/// How a pass attempt ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PassOutcome {
+    /// The checked return after the pass finished.
+    Completed,
+    /// Aborted at the abort station; the car went back to Pressure.
+    AbortedToPressure,
+    /// A higher-priority lateral owner took over.
+    Suppressed,
+    /// The opponent was lost (or lapped) or the snapshot was incomplete.
+    Lost,
+}
+
+/// Telemetry of one pass attempt (from the Commit decision to its end). Read-only: nothing
+/// reads it back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PassAttempt {
+    /// The opponent's car id.
+    pub opponent: u32,
+    /// The side of the pass.
+    pub side: EngagementSide,
+    /// Decision tick of the Commit.
+    pub commit_tick: u64,
+    /// Perceived ego station at the Commit [m].
+    pub commit_s: f64,
+    /// Centre gap to the opponent at the Commit [m].
+    pub commit_gap: f64,
+    /// Realised closing speed over the last 1 s [m/s].
+    pub closing_1s: f64,
+    /// Slipstream benefit estimate at the current gap [m/s].
+    pub dv_slip: f64,
+    /// Required gain `(gap - sum(hl)) + d_complete` [m].
+    pub required_gain: f64,
+    /// Predicted gain `(closing_1s + dv_slip) t_brake - margin_commit` [m].
+    pub predicted_gain: f64,
+    /// Distance to the braking point at the Commit [m].
+    pub d_brake: f64,
+    /// Pull-out transition length `L_out` [m].
+    pub l_out: f64,
+    /// Return transition length `L_ret` [m].
+    pub l_ret: f64,
+    /// `c_corner` at the Commit [m/s].
+    pub c_corner: f64,
+    /// The exit-setup extra gap `c_corner t_corner` of the last corner before the Commit [m].
+    pub g_exit_extra: f64,
+    /// Tick of the Alongside phase.
+    pub alongside_tick: Option<u64>,
+    /// Tick of the Resolve phase.
+    pub resolve_tick: Option<u64>,
+    /// Tick of the Abort.
+    pub abort_tick: Option<u64>,
+    /// The overlap persisted to the braking point after an Abort.
+    pub abort_late: bool,
+    /// Tick the checked return started.
+    pub return_tick: Option<u64>,
+    /// Tick the attempt ended.
+    pub end_tick: Option<u64>,
+    /// How it ended.
+    pub outcome: Option<PassOutcome>,
+    /// R5B settling interruptions during the attempt.
+    pub settlings: u32,
 }
 
 /// The numbers behind one gain evaluation.
@@ -253,6 +407,35 @@ pub struct EngagementStatus {
     pub held_up_fraction: Option<f64>,
     /// Consecutive ticks on which the fraction was below the exit fraction (Pressure).
     pub calm_ticks: u64,
+    /// Realised closing speed over the last 1 s (`None` until the window holds 1 s) [m/s].
+    pub closing_1s: Option<f64>,
+    /// `c_corner`: the mean realised closing speed in Pressure corners while the hold was not
+    /// binding, last 20 s [m/s] (0 without a sample).
+    pub c_corner: f64,
+    /// The extra hold gap `c_corner t_corner` requested this tick [m] (0 outside the exit
+    /// setup).
+    pub g_exit_extra: f64,
+    /// The latched pass while a pass phase is active.
+    pub pass: Option<PassInfo>,
+}
+
+/// The latched pass of a Commit (read-only telemetry).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PassInfo {
+    /// The side of the pass.
+    pub side: EngagementSide,
+    /// Offset from the reference trajectory held beside the opponent [m].
+    pub q_target: f64,
+    /// Station of the braking point that ends the pass straight (wrapped) [m].
+    pub s_brake: f64,
+    /// Latched return transition length [m].
+    pub l_ret: f64,
+    /// The pass is interrupted (R5B settling) and holds the settled offset.
+    pub interrupted: bool,
+    /// The checked return has started.
+    pub returning: bool,
+    /// The current abort speed cap [m/s].
+    pub abort_cap: Option<f64>,
 }
 
 // ----------------------------------------------------------------- constants
@@ -300,6 +483,36 @@ pub const ASSESS_PERSIST_TICKS: u64 = 600;
 pub const SETUP_GAP_TIME_S: f64 = 0.30;
 /// Floor of the profile speed used for the straight time [m/s].
 const STRAIGHT_SPEED_FLOOR_MPS: f64 = 1.0;
+
+// --- P5-2 constants (fixed by the contract; not tuned after results) ---
+
+/// Ticks of the realised-closing window of the Commit decision (1 s at 60 Hz).
+pub const CLOSING_1S_TICKS: usize = 60;
+/// Ticks of the `c_corner` window (20 s at 60 Hz).
+pub const CORNER_WINDOW_TICKS: u64 = 1200;
+/// `d_complete = 2 sum(hl) + D_COMPLETE_MARGIN_M` [m].
+pub const D_COMPLETE_MARGIN_M: f64 = 5.0;
+/// Resolve: ahead of the opponent by `sum(hl) + RESOLVE_AHEAD_MARGIN_M` [m].
+pub const RESOLVE_AHEAD_MARGIN_M: f64 = 5.0;
+/// The abort station is `s_brake - L_ret - ABORT_STATION_MARGIN_M` [m].
+pub const ABORT_STATION_MARGIN_M: f64 = 5.0;
+/// The abort cap is `v_lead - ABORT_LIFT_MPS` [m/s].
+pub const ABORT_LIFT_MPS: f64 = 2.0;
+/// The abort cap decreases at most this fast [m/s^2].
+pub const ABORT_RAMP_MPS2: f64 = 6.0;
+/// Minimum dwell of the Aborted phase before Pressure resumes (3 s at 60 Hz).
+pub const ABORT_DWELL_TICKS: u64 = 180;
+/// `s_min = S_MIN_BASE_M + S_MIN_SPAN_M (1 - risk_tolerance)` (contract D4, D5) [m].
+pub const S_MIN_BASE_M: f64 = 0.5;
+/// `s_min` risk-tolerance span [m].
+pub const S_MIN_SPAN_M: f64 = 0.5;
+/// The cars are laterally clear (the F-1 cap against the opponent is dropped) when the
+/// distance between the projected bodies is at least this [m]. It is `S_MIN_BASE_M`, the
+/// smallest space the pass keeps.
+pub const LATERAL_CLEAR_MARGIN_M: f64 = 0.5;
+/// Added to twice the half width for the nominal pass offset of the pass-straight test [m]
+/// (`LAT_MARGIN_M`, the largest `s_min`).
+const PASS_STRAIGHT_MARGIN_M: f64 = 1.0;
 
 /// Mirror of `sim-core/src/wake.rs` `DRAG_REDUCTION_MAX`.
 pub const SLIPSTREAM_DRAG_REDUCTION_MAX: f64 = 0.15;
@@ -621,6 +834,233 @@ pub fn find_lead<'a>(
     best.map(|(_, n)| n)
 }
 
+/// `s_min = 0.5 m + 0.5 m (1 - risk_tolerance)` (contract D4, D5) [m].
+pub fn s_min(risk_tolerance: f64) -> f64 {
+    S_MIN_BASE_M + S_MIN_SPAN_M * (1.0 - risk_tolerance.clamp(0.0, 1.0))
+}
+
+/// `d_complete = 2 sum(hl) + 5 m` (P5-2 contract, item 3) [m].
+pub fn d_complete(half_lengths: f64) -> f64 {
+    2.0 * half_lengths + D_COMPLETE_MARGIN_M
+}
+
+/// The required gain of the Commit condition (P5-2 contract, item 3):
+/// `(gap - sum(hl)) + d_complete` [m]. `gap` is the centre gap.
+pub fn required_gain(gap: f64, half_lengths: f64) -> f64 {
+    (gap - half_lengths) + d_complete(half_lengths)
+}
+
+/// The predicted gain of the Commit condition (P5-2 contract, item 3):
+/// `(closing_1s + dv_slip) t_brake - margin_commit` [m].
+pub fn predicted_gain(closing_1s: f64, dv_slip: f64, t_brake: f64, margin_commit: f64) -> f64 {
+    (closing_1s + dv_slip) * t_brake - margin_commit
+}
+
+/// Whether the required gain is reachable: `required <= predicted` (inclusive; NaN is not).
+pub fn gain_reachable(required: f64, predicted: f64) -> bool {
+    required <= predicted
+}
+
+/// A pass straight under the ego (P5-2 contract, item 1).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PassStraight {
+    /// Whole length of the straight (the run behind the station plus the run ahead) [m].
+    pub total_m: f64,
+    /// Distance from the station to the braking point [m].
+    pub remaining_m: f64,
+    /// Reference speed profile at the end of the straight [m/s].
+    pub v_end: f64,
+    /// `L_out(v_end)` [m].
+    pub l_out_end: f64,
+}
+
+/// Distance behind `s` over which the profile does not decrease (it rises or stays flat up to
+/// `s`), scanned in [`STRAIGHT_STEP_M`] steps, at most one lap.
+fn run_behind(track: &Track, profile: &SpeedProfile, s: f64) -> f64 {
+    let steps = (track.length() / STRAIGHT_STEP_M).ceil() as usize;
+    let mut back = 0.0;
+    for _ in 0..steps {
+        let v1 = profile.v_at(track.wrap_s(s - back));
+        let v0 = profile.v_at(track.wrap_s(s - back - STRAIGHT_STEP_M));
+        if v1 < v0 - BRAKE_DROP_EPS_MPS {
+            break;
+        }
+        back += STRAIGHT_STEP_M;
+    }
+    back
+}
+
+/// The pass straight under station `s`, or `None` when the profile is decreasing at `s` or the
+/// straight is shorter than `2 L_out(v_end)`. `L_out` is the offset transition length of the
+/// nominal pass offset `2 half_width + 1 m` at the profile speed at the end of the straight.
+/// Track data and the car's own width only (P5-2 contract, item 1).
+pub fn pass_straight(
+    track: &Track,
+    profile: &SpeedProfile,
+    envelope: &PerformanceEnvelope,
+    reaction_time: f64,
+    ego_half_width: f64,
+    s: f64,
+) -> Option<PassStraight> {
+    let remaining = next_straight(track, profile, s).length_m;
+    if remaining <= 0.0 {
+        return None;
+    }
+    let total = run_behind(track, profile, s) + remaining;
+    let v_end = profile.v_at(track.wrap_s(s + remaining));
+    let delta = 2.0 * ego_half_width + PASS_STRAIGHT_MARGIN_M;
+    let l_out_end = offset_transition_length(delta, v_end, reaction_time, envelope);
+    (total >= 2.0 * l_out_end).then_some(PassStraight {
+        total_m: total,
+        remaining_m: remaining,
+        v_end,
+        l_out_end,
+    })
+}
+
+/// The corner (the decreasing run of the profile) under station `s` and what leads out of it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CornerRun {
+    /// Time from the corner's braking point to its exit along the profile [s].
+    pub t_corner: f64,
+    /// Station of the corner's exit, where the next straight begins (wrapped) [m].
+    pub exit_s: f64,
+}
+
+/// The decreasing run of the reference profile containing `s`, or `None` when the profile is
+/// not decreasing at `s` (P5-2 contract, item 2). `t_corner` is the profile time from the
+/// run's start (the braking point) to its end (the corner exit).
+pub fn corner_run(track: &Track, profile: &SpeedProfile, s: f64) -> Option<CornerRun> {
+    let steps = (track.length() / STRAIGHT_STEP_M).ceil() as usize;
+    let decreasing = |x: f64| {
+        profile.v_at(track.wrap_s(x + STRAIGHT_STEP_M))
+            < profile.v_at(track.wrap_s(x)) - BRAKE_DROP_EPS_MPS
+    };
+    if !decreasing(s) {
+        return None;
+    }
+    let mut start = s;
+    for _ in 0..steps {
+        if !decreasing(start - STRAIGHT_STEP_M) {
+            break;
+        }
+        start -= STRAIGHT_STEP_M;
+    }
+    let mut end = s;
+    for _ in 0..steps {
+        if !decreasing(end) {
+            break;
+        }
+        end += STRAIGHT_STEP_M;
+    }
+    let mut t = 0.0;
+    let mut x = start;
+    while x < end {
+        let v0 = profile.v_at(track.wrap_s(x));
+        let v1 = profile.v_at(track.wrap_s(x + STRAIGHT_STEP_M));
+        t += STRAIGHT_STEP_M / (0.5 * (v0 + v1)).max(STRAIGHT_SPEED_FLOOR_MPS);
+        x += STRAIGHT_STEP_M;
+    }
+    Some(CornerRun {
+        t_corner: t,
+        exit_s: track.wrap_s(end),
+    })
+}
+
+/// The side of the inside of the corner that follows the braking point at station `s_brake`:
+/// the curvature of the reference trajectory at the slowest station of the decreasing run
+/// (left curvature is positive, the inside is the left, `+t`). Left when the curvature is zero.
+pub fn corner_inside_side(
+    track: &Track,
+    profile: &SpeedProfile,
+    trajectory: &Trajectory,
+    s_brake: f64,
+) -> EngagementSide {
+    let steps = (track.length() / STRAIGHT_STEP_M).ceil() as usize;
+    let decreasing = |x: f64| {
+        profile.v_at(track.wrap_s(x + STRAIGHT_STEP_M))
+            < profile.v_at(track.wrap_s(x)) - BRAKE_DROP_EPS_MPS
+    };
+    let mut apex = track.wrap_s(s_brake);
+    let mut v_min = profile.v_at(apex);
+    let mut x = 0.0;
+    for _ in 0..steps {
+        if !decreasing(s_brake + x) {
+            break;
+        }
+        x += STRAIGHT_STEP_M;
+        let v = profile.v_at(track.wrap_s(s_brake + x));
+        if v < v_min {
+            v_min = v;
+            apex = track.wrap_s(s_brake + x);
+        }
+    }
+    if trajectory.curvature_at(apex) < 0.0 {
+        EngagementSide::Right
+    } else {
+        EngagementSide::Left
+    }
+}
+
+/// The abort speed cap one tick later: it decreases from `cap` toward `v_lead - 2 m/s` by at
+/// most [`ABORT_RAMP_MPS2`], and never below the target (P5-2 contract, item 6).
+pub fn abort_cap_next(cap: f64, v_lead: f64) -> f64 {
+    let target = (v_lead - ABORT_LIFT_MPS).max(0.0);
+    (cap - ABORT_RAMP_MPS2 * SIM_DT).max(target)
+}
+
+/// Ring of the last `N` samples of a scalar (a fixed window with a running mean).
+#[derive(Clone, Debug)]
+pub struct SampleRing<const N: usize> {
+    samples: [f64; N],
+    len: usize,
+    head: usize,
+}
+
+impl<const N: usize> SampleRing<N> {
+    /// An empty ring.
+    pub fn new() -> Self {
+        Self {
+            samples: [0.0; N],
+            len: 0,
+            head: 0,
+        }
+    }
+
+    /// Forgets every sample.
+    pub fn clear(&mut self) {
+        self.len = 0;
+        self.head = 0;
+    }
+
+    /// Adds a sample, dropping the oldest when full.
+    pub fn push(&mut self, x: f64) {
+        self.samples[self.head] = x;
+        self.head = (self.head + 1) % N;
+        self.len = (self.len + 1).min(N);
+    }
+
+    /// The mean of the last `N` samples, or `None` until the ring holds `N` (summed oldest to
+    /// newest).
+    pub fn full_mean(&self) -> Option<f64> {
+        if self.len < N {
+            return None;
+        }
+        let start = (self.head + N - self.len) % N;
+        let mut sum = 0.0;
+        for k in 0..self.len {
+            sum += self.samples[(start + k) % N];
+        }
+        Some(sum / N as f64)
+    }
+}
+
+impl<const N: usize> Default for SampleRing<N> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// The latched opponent in the delayed snapshot (Amendment 5, item 1): by id, ahead of the
 /// ego and with a centre gap of at most [`FOLLOW_SEARCH_MAX_M`]. No lane condition: Setup
 /// moves onto the opponent's line and keeps it through corners.
@@ -634,6 +1074,21 @@ pub fn track_opponent<'a>(
         let d = track.signed_delta_s(s, n.s);
         n.id == id && d > 0.0 && d <= FOLLOW_SEARCH_MAX_M
     })
+}
+
+/// The opponent of a pass in the delayed snapshot, by id, ahead or behind within
+/// [`FOLLOW_SEARCH_MAX_M`] (P5-2): once the ego is alongside or ahead the opponent is no longer
+/// "ahead".
+pub fn track_opponent_any<'a>(
+    snapshot: &'a TrafficSnapshot,
+    track: &Track,
+    s: f64,
+    id: u32,
+) -> Option<&'a NeighbourTruth> {
+    snapshot
+        .cars()
+        .iter()
+        .find(|n| n.id == id && track.signed_delta_s(s, n.s).abs() <= FOLLOW_SEARCH_MAX_M)
 }
 
 // ------------------------------------------------------------------- machine
@@ -663,6 +1118,9 @@ pub(crate) struct EngagementInput<'a> {
     /// Race-public timing: whether the car with this id has confirmed fewer laps than the
     /// ego (Amendment 7). Engagement never targets such an opponent.
     pub opponent_laps_down: &'a dyn Fn(u32) -> bool,
+    /// The scenario's lateral offset target [m]: where the checked return of a pass or an
+    /// abort goes (the racing line, 0, unless a scenario target is set).
+    pub scenario_offset: f64,
 }
 
 /// What the Driver applies for this tick.
@@ -677,6 +1135,26 @@ pub(crate) struct EngagementOutput {
     /// item 2): what the Pressure longitudinal rule uses when the driver is not in
     /// Following mode (the Planner then has no Following term of its own).
     pub pressure_lead: Option<PerceivedGap>,
+    /// Extra gap added to `g_close` in Pressure [m] (P5-2 exit setup: `c_corner t_corner`).
+    pub pressure_extra_gap: f64,
+    /// Pass pace (P5-2): `Some(f1_clear)` while the perceived Following gap is the pass
+    /// opponent in Commit, Alongside or Aborted. The Planner drops the Following law for that
+    /// gap and, when `f1_clear`, the F-1 cap against it.
+    pub pass_pace: Option<bool>,
+    /// The abort speed cap [m/s] (P5-2): `v_target <= cap` in the Aborted phase.
+    pub speed_cap: Option<f64>,
+}
+
+impl EngagementOutput {
+    /// No request.
+    pub(crate) const NONE: EngagementOutput = EngagementOutput {
+        target: None,
+        pressure_hold: None,
+        pressure_lead: None,
+        pressure_extra_gap: 0.0,
+        pass_pace: None,
+        speed_cap: None,
+    };
 }
 
 /// Result of checking a candidate Engagement path.
@@ -689,13 +1167,36 @@ enum Gates {
     Incomplete,
 }
 
-/// The per-driver engagement state machine (attacker Assess, Pressure and its Setup
-/// sub-state).
+/// Mirror of the Planner's Pressure hold half-band above `g_close` [m]
+/// (`planner.rs` `PRESSURE_HOLD_BAND_M`): outside it the hold is not binding.
+const HOLD_BAND_M: f64 = 5.0;
+
+/// The latched state of one pass attempt (P5-2).
+#[derive(Clone, Copy, Debug)]
+struct PassState {
+    side: EngagementSide,
+    /// Offset from the reference trajectory held beside the opponent [m].
+    q_target: f64,
+    /// Station of the braking point ending the pass straight (wrapped) [m].
+    s_brake: f64,
+    /// Return transition length latched at the Commit [m].
+    l_ret: f64,
+    /// An R5B settling interrupted the path: hold the settled offset until a checked return.
+    interrupted: bool,
+    /// The checked return has been approved (the target released to the scenario offset).
+    returning: bool,
+    return_tick: Option<u64>,
+    abort_cap: Option<f64>,
+    abort_tick: Option<u64>,
+}
+
+/// The per-driver engagement state machine (attacker Assess, Pressure with its Setup
+/// sub-state, and the straight-line pass phases).
 pub(crate) struct EngagementMachine {
     /// `(lead id, tick the current Following run with it began)`.
     follow: Option<(u32, u64)>,
     belief: Option<EngagementBelief>,
-    /// The issued Engagement offset target (relative to the trajectory).
+    /// The issued Engagement offset target (relative to the trajectory), Setup only.
     latched: Option<f64>,
     estimate: Option<GainEstimate>,
     counters: EngagementCounters,
@@ -708,6 +1209,21 @@ pub(crate) struct EngagementMachine {
     /// Consecutive Pressure ticks on which the held-up fraction was below
     /// [`PRESSURE_EXIT_FRACTION`] (Amendment 6, item 1).
     calm_ticks: u64,
+    /// Realised closing speed (ego speed minus opponent speed) of the last second.
+    closing: SampleRing<CLOSING_1S_TICKS>,
+    /// `(tick, closing)` of the Pressure corner ticks of the last 20 s on which the hold was
+    /// not binding (P5-2 exit setup).
+    corner_closing: VecDeque<(u64, f64)>,
+    c_corner: f64,
+    /// The exit-setup extra gap requested this tick [m].
+    exit_extra: f64,
+    /// The latest exit-setup extra gap that was positive (telemetry of the attempt).
+    last_exit_extra: f64,
+    pass: Option<PassState>,
+    attempts: Vec<PassAttempt>,
+    /// The opponent is laterally clear of the ego this tick (pass phases).
+    lateral_clear: bool,
+    last_tick: u64,
 }
 
 impl EngagementMachine {
@@ -722,11 +1238,25 @@ impl EngagementMachine {
             held_up: HeldUpWindow::new(),
             lost_since: None,
             calm_ticks: 0,
+            closing: SampleRing::new(),
+            corner_closing: VecDeque::new(),
+            c_corner: 0.0,
+            exit_extra: 0.0,
+            last_exit_extra: 0.0,
+            pass: None,
+            attempts: Vec::new(),
+            lateral_clear: false,
+            last_tick: 0,
         }
     }
 
     pub(crate) fn belief(&self) -> Option<EngagementBelief> {
         self.belief
+    }
+
+    /// The pass attempts so far (read-only telemetry).
+    pub(crate) fn attempts(&self) -> &[PassAttempt] {
+        &self.attempts
     }
 
     pub(crate) fn status(&self) -> EngagementStatus {
@@ -737,37 +1267,81 @@ impl EngagementMachine {
             counters: self.counters,
             held_up_fraction: self.held_up.bound_fraction(),
             calm_ticks: self.calm_ticks,
+            closing_1s: self.closing.full_mean(),
+            c_corner: self.c_corner,
+            g_exit_extra: self.exit_extra,
+            pass: self.pass.map(|p| PassInfo {
+                side: p.side,
+                q_target: p.q_target,
+                s_brake: p.s_brake,
+                l_ret: p.l_ret,
+                interrupted: p.interrupted,
+                returning: p.returning,
+                abort_cap: p.abort_cap,
+            }),
         }
     }
 
-    fn drop_belief(&mut self) {
-        if self.belief.take().is_some() {
-            self.counters.beliefs_dropped = self.counters.beliefs_dropped.saturating_add(1);
-        }
+    /// Forgets the belief and everything derived from it, without counting a drop.
+    fn clear_belief(&mut self) {
+        self.belief = None;
         self.follow = None;
         self.latched = None;
         self.held_up.clear();
+        self.closing.clear();
+        self.corner_closing.clear();
+        self.c_corner = 0.0;
+        self.exit_extra = 0.0;
+        self.last_exit_extra = 0.0;
         self.lost_since = None;
         self.calm_ticks = 0;
     }
 
+    fn drop_belief(&mut self) {
+        let had_belief = self.belief.is_some();
+        self.end_pass(PassOutcome::Lost, self.last_tick);
+        if had_belief {
+            self.counters.beliefs_dropped = self.counters.beliefs_dropped.saturating_add(1);
+        }
+        self.clear_belief();
+    }
+
+    /// Ends the pass attempt in progress (if any) with `outcome`.
+    fn end_pass(&mut self, outcome: PassOutcome, tick: u64) {
+        if self.pass.take().is_none() {
+            return;
+        }
+        if matches!(outcome, PassOutcome::Suppressed | PassOutcome::Lost) {
+            self.counters.passes_dropped = self.counters.passes_dropped.saturating_add(1);
+        }
+        if let Some(a) = self.attempts.last_mut() {
+            a.outcome = Some(outcome);
+            a.end_tick = Some(tick);
+        }
+    }
+
     /// One machine step. Called once per Driver tick, before `Planner::update`.
-    pub(crate) fn step(&mut self, i: &EngagementInput<'_>, planner: &Planner) -> EngagementOutput {
-        const NONE: EngagementOutput = EngagementOutput {
-            target: None,
-            pressure_hold: None,
-            pressure_lead: None,
-        };
+    pub(crate) fn step(
+        &mut self,
+        i: &EngagementInput<'_>,
+        planner: &mut Planner,
+    ) -> EngagementOutput {
+        const NONE: EngagementOutput = EngagementOutput::NONE;
         self.estimate = None;
+        self.last_tick = i.tick;
+        self.exit_extra = 0.0;
+        self.lateral_clear = false;
 
         if i.suppressed {
             self.counters.suppressed_ticks = self.counters.suppressed_ticks.saturating_add(1);
             self.latched = None;
             self.calm_ticks = 0;
+            self.end_pass(PassOutcome::Suppressed, i.tick);
             if let Some(b) = &mut self.belief {
-                if b.phase.in_pressure() {
+                if b.phase.in_pressure() || b.phase.in_pass() {
                     b.phase = EngagementPhase::Assess;
                     b.phase_entered_at = i.tick;
+                    b.side = None;
                     // Assess starts a fresh persistence window (Amendment 5, item 3).
                     self.lost_since = None;
                 }
@@ -801,12 +1375,20 @@ impl EngagementMachine {
         let nearest = nearest.copied();
 
         let lead: NeighbourTruth = match self.belief {
-            // An existing belief keeps its opponent: in Pressure always (Amendment 5, item 1),
-            // in Assess unless the Following lead is a different car (the old rule).
-            Some(b) if b.phase.in_pressure() || nearest.is_none_or(|n| n.id == b.opponent) => {
-                let tracked = nearest
-                    .filter(|n| n.id == b.opponent)
-                    .or_else(|| track_opponent(&snapshot, track, s, b.opponent).copied());
+            // An existing belief keeps its opponent: in Pressure and the pass phases always
+            // (Amendment 5, item 1), in Assess unless the Following lead is a different car
+            // (the old rule).
+            Some(b)
+                if b.phase != EngagementPhase::Assess
+                    || nearest.is_none_or(|n| n.id == b.opponent) =>
+            {
+                let tracked = nearest.filter(|n| n.id == b.opponent).or_else(|| {
+                    if b.phase.in_pass() {
+                        track_opponent_any(&snapshot, track, s, b.opponent).copied()
+                    } else {
+                        track_opponent(&snapshot, track, s, b.opponent).copied()
+                    }
+                });
                 let Some(tracked) = tracked else {
                     self.drop_belief();
                     return NONE;
@@ -855,6 +1437,8 @@ impl EngagementMachine {
                         }
                         self.latched = None;
                         self.held_up.clear();
+                        self.closing.clear();
+                        self.corner_closing.clear();
                         self.lost_since = None;
                         self.calm_ticks = 0;
                         self.follow = Some((lead.id, i.tick));
@@ -881,14 +1465,18 @@ impl EngagementMachine {
             }
         };
         // The gap to the opponent: the perceived one while the Following lead is the
-        // opponent; otherwise the centre gap and speed of the delayed snapshot.
+        // opponent; otherwise the centre gap and speed of the delayed snapshot (negative
+        // once the ego is ahead of it).
+        let nearest_is_lead = perceived_gap.is_some() && nearest.is_some_and(|n| n.id == lead.id);
         let gap = match perceived_gap {
-            Some(g) if nearest.is_some_and(|n| n.id == lead.id) => g,
+            Some(g) if nearest_is_lead => g,
             _ => PerceivedGap {
                 gap_s: track.signed_delta_s(s, lead.s),
                 relative_speed: lead.speed - v,
             },
         };
+        // The realised closing speed of this tick (P5-2): the ego's speed minus the opponent's.
+        self.closing.push(-gap.relative_speed);
 
         // The lead's line and the ego's line as offsets from the reference trajectory.
         let q_lead = lead.t - i.trajectory.t_at(track.wrap_s(lead.s));
@@ -964,23 +1552,51 @@ impl EngagementMachine {
                     self.counters.pressure_exits_released =
                         self.counters.pressure_exits_released.saturating_add(1);
                 } else {
-                    self.step_setup(i, planner, &snapshot, &lead, phase, q_lead, q_self);
+                    self.exit_setup(i, gap, v);
+                    if !self.try_commit(i, planner, &snapshot, &lead, gap, v) {
+                        self.step_setup(i, planner, &snapshot, &lead, phase, q_lead, q_self);
+                    }
                 }
             }
-            // Later slices; unreachable.
             EngagementPhase::Commit
             | EngagementPhase::Alongside
             | EngagementPhase::Resolve
-            | EngagementPhase::Aborted => {}
+            | EngagementPhase::Aborted => {
+                self.step_pass(i, planner, &snapshot, &lead);
+            }
         }
 
-        let (in_pressure, in_setup) = self.belief.map_or((false, false), |b| {
-            (b.phase.in_pressure(), b.phase == EngagementPhase::Setup)
-        });
+        let phase_now = self.belief.map(|b| b.phase);
+        let in_pressure = phase_now.is_some_and(EngagementPhase::in_pressure);
+        let target = match phase_now {
+            Some(EngagementPhase::Setup) => self.latched,
+            Some(p) if p.in_pass() => self.pass_target(planner),
+            _ => None,
+        };
+        // The Planner's perceived gap (not mode-gated) is the pass opponent: free its speed from
+        // the Following law, and from its F-1 cap while laterally clear.
+        let pass_pace = match phase_now {
+            Some(
+                EngagementPhase::Commit | EngagementPhase::Alongside | EngagementPhase::Aborted,
+            ) if i.gap.is_some()
+                && find_lead(&snapshot, track, s, i.perceived.t)
+                    .is_some_and(|n| n.id == lead.id) =>
+            {
+                Some(self.lateral_clear)
+            }
+            _ => None,
+        };
+        let speed_cap = match phase_now {
+            Some(EngagementPhase::Aborted) => self.pass.and_then(|p| p.abort_cap),
+            _ => None,
+        };
         EngagementOutput {
-            target: if in_setup { self.latched } else { None },
+            target,
             pressure_hold: in_pressure.then(|| close_gap_time(i.model.aggression)),
             pressure_lead: in_pressure.then_some(gap),
+            pressure_extra_gap: if in_pressure { self.exit_extra } else { 0.0 },
+            pass_pace,
+            speed_cap,
         }
     }
 
@@ -998,6 +1614,551 @@ impl EngagementMachine {
         self.calm_ticks = 0;
         // Assess starts a fresh persistence window (Amendment 5, item 3).
         self.lost_since = None;
+    }
+
+    /// Runs `f` with a gate G context built from the machine's cached knot table.
+    fn with_ctx<R>(&mut self, i: &EngagementInput<'_>, f: impl FnOnce(&GeometryCtx<'_>) -> R) -> R {
+        let table = self
+            .table
+            .take()
+            .unwrap_or_else(|| KnotTable::for_corridor(i.track, i.corridor));
+        let ctx = GeometryCtx::from_table(
+            i.track,
+            i.corridor,
+            i.trajectory,
+            i.envelope,
+            2.0 * i.ego_half_length,
+            2.0 * i.ego_half_width,
+            &table,
+        );
+        let r = f(&ctx);
+        drop(ctx);
+        self.table = Some(table);
+        r
+    }
+
+    // ------------------------------------------------------------ exit setup (P5-2)
+
+    /// Samples the closing speed of Pressure corner ticks on which the hold is not binding
+    /// and sets this tick's exit-setup extra gap (P5-2 contract, item 2): in the corner that
+    /// leads onto a pass straight, `c_corner t_corner`.
+    fn exit_setup(&mut self, i: &EngagementInput<'_>, gap: PerceivedGap, v: f64) {
+        let tick = i.tick;
+        while self
+            .corner_closing
+            .front()
+            .is_some_and(|&(t, _)| tick.saturating_sub(t) > CORNER_WINDOW_TICKS)
+        {
+            self.corner_closing.pop_front();
+        }
+        let s = i.track.wrap_s(i.perceived.s);
+        let Some(run) = corner_run(i.track, i.speed_profile, s) else {
+            self.update_c_corner();
+            return;
+        };
+        let not_binding = gap.gap_s > close_gap(v, i.model.aggression) + HOLD_BAND_M;
+        if not_binding {
+            self.corner_closing.push_back((tick, -gap.relative_speed));
+        }
+        self.update_c_corner();
+        let leads_to_pass_straight = pass_straight(
+            i.track,
+            i.speed_profile,
+            i.envelope,
+            i.model.reaction_time,
+            i.ego_half_width,
+            run.exit_s,
+        )
+        .is_some();
+        if leads_to_pass_straight {
+            self.exit_extra = self.c_corner * run.t_corner;
+            self.last_exit_extra = self.exit_extra;
+        }
+    }
+
+    /// `c_corner`: the mean realised closing speed of the samples, at least 0 (0 without a
+    /// sample). Summed oldest to newest.
+    fn update_c_corner(&mut self) {
+        if self.corner_closing.is_empty() {
+            self.c_corner = 0.0;
+            return;
+        }
+        let mut sum = 0.0;
+        for &(_, c) in &self.corner_closing {
+            sum += c;
+        }
+        self.c_corner = (sum / self.corner_closing.len() as f64).max(0.0);
+    }
+
+    // ------------------------------------------------------------------ Commit (P5-2)
+
+    /// The Commit decision (P5-2 contract, item 3). Returns whether the pull-out was issued.
+    #[allow(clippy::too_many_arguments)]
+    fn try_commit(
+        &mut self,
+        i: &EngagementInput<'_>,
+        planner: &Planner,
+        snapshot: &TrafficSnapshot,
+        lead: &NeighbourTruth,
+        gap: PerceivedGap,
+        v: f64,
+    ) -> bool {
+        let track = i.track;
+        let s = track.wrap_s(i.perceived.s);
+        let Some(ps) = pass_straight(
+            track,
+            i.speed_profile,
+            i.envelope,
+            i.model.reaction_time,
+            i.ego_half_width,
+            s,
+        ) else {
+            return false;
+        };
+        let c = &mut self.counters;
+        c.commit_evaluations = c.commit_evaluations.saturating_add(1);
+        let hl_sum = i.ego_half_length + lead.half_length;
+        let d_brake = ps.remaining_m;
+        if d_brake < d_complete(hl_sum) {
+            c.commit_too_late = c.commit_too_late.saturating_add(1);
+            return false;
+        }
+        let Some(closing_1s) = self.closing.full_mean() else {
+            self.counters.commit_no_closing = self.counters.commit_no_closing.saturating_add(1);
+            return false;
+        };
+        let v_lead = (v + gap.relative_speed).max(0.0);
+        let gap_t = (lead.t - i.perceived.t).abs();
+        let dv_slip =
+            slipstream_speed_benefit(v, slipstream_wake_factor(gap.gap_s, gap_t, v, v_lead));
+        let t_brake = d_brake / v.max(STRAIGHT_SPEED_FLOOR_MPS);
+        let margin = margin_commit(i.model.aggression);
+        let required = required_gain(gap.gap_s, hl_sum);
+        let predicted = predicted_gain(closing_1s, dv_slip, t_brake, margin);
+        if !gain_reachable(required, predicted) {
+            self.counters.commit_gain_short = self.counters.commit_gain_short.saturating_add(1);
+            return false;
+        }
+
+        // The Planner starts a new path only from a finished one (or none).
+        let start_offset = match planner.lateral_path() {
+            None => 0.0,
+            Some((_, p)) if p.is_complete(track, s) => p.target(),
+            Some(_) => {
+                self.counters.commit_path_busy = self.counters.commit_path_busy.saturating_add(1);
+                return false;
+            }
+        };
+        // Side: the lead's line plus or minus the projected half widths and `s_min`.
+        let ego_yaw = i.perceived.heading_error + i.trajectory.heading_offset_at(s);
+        let (_, ego_pw) = projected_half_extents(i.ego_half_length, i.ego_half_width, ego_yaw);
+        let (_, lead_pw) = projected_half_extents(lead.half_length, lead.half_width, lead.yaw_rel);
+        let d_lat = ego_pw + lead_pw + s_min(i.model.risk_tolerance);
+        let q_lead = lead.t - i.trajectory.t_at(track.wrap_s(lead.s));
+        let s_brake = track.wrap_s(s + d_brake);
+        let inside = corner_inside_side(track, i.speed_profile, i.trajectory, s_brake);
+        let room_len = |l_out: f64| (l_out + d_complete(hl_sum) + PROBE_M).min(d_brake);
+        let mut rooms = [None, None];
+        for (k, (side, sign)) in [(EngagementSide::Left, 1.0), (EngagementSide::Right, -1.0)]
+            .into_iter()
+            .enumerate()
+        {
+            let q = q_lead + sign * d_lat;
+            let l_out =
+                offset_transition_length(q - start_offset, v, i.model.reaction_time, i.envelope);
+            let hold = LateralPath::Offset(OffsetPath {
+                start_s: s,
+                start_offset: q,
+                target: q,
+                l_trans: HELD_LINE_L_TRANS_M,
+            });
+            let ok = q.is_finite()
+                && l_out.is_finite()
+                && self.with_ctx(i, |ctx| {
+                    check_geometry(ctx, v, &hold, s, room_len(l_out)).body_ok
+                });
+            if ok {
+                rooms[k] = Some((side, q, l_out));
+            }
+        }
+        let chosen = match rooms {
+            [Some(l), Some(r)] => Some(if inside == EngagementSide::Left { l } else { r }),
+            [Some(x), None] | [None, Some(x)] => Some(x),
+            [None, None] => None,
+        };
+        let Some((side, q_target, l_out)) = chosen else {
+            self.counters.commit_no_side = self.counters.commit_no_side.saturating_add(1);
+            return false;
+        };
+        if d_brake < l_out + d_complete(hl_sum) {
+            self.counters.commit_short_after_side =
+                self.counters.commit_short_after_side.saturating_add(1);
+            return false;
+        }
+        // Gates G and T, with the opponent not exempt.
+        match self.check_request(i, planner, snapshot, lead, q_target, true) {
+            Gates::Pass => {}
+            Gates::PathBusy => {
+                self.counters.commit_path_busy = self.counters.commit_path_busy.saturating_add(1);
+                return false;
+            }
+            Gates::GeometryBlocked => {
+                self.counters.commit_gate_g_blocked =
+                    self.counters.commit_gate_g_blocked.saturating_add(1);
+                return false;
+            }
+            Gates::TrafficBlocked => {
+                self.counters.commit_gate_t_blocked =
+                    self.counters.commit_gate_t_blocked.saturating_add(1);
+                return false;
+            }
+            Gates::Incomplete => {
+                self.counters.commit_gate_incomplete =
+                    self.counters.commit_gate_incomplete.saturating_add(1);
+                return false;
+            }
+        }
+
+        let l_ret = offset_transition_length(
+            i.scenario_offset - q_target,
+            v,
+            i.model.reaction_time,
+            i.envelope,
+        );
+        self.latched = None;
+        self.pass = Some(PassState {
+            side,
+            q_target,
+            s_brake,
+            l_ret,
+            interrupted: false,
+            returning: false,
+            return_tick: None,
+            abort_cap: None,
+            abort_tick: None,
+        });
+        if let Some(b) = &mut self.belief {
+            b.side = Some(side);
+        }
+        self.set_phase(EngagementPhase::Commit, i.tick);
+        self.counters.commits = self.counters.commits.saturating_add(1);
+        {
+            self.attempts.push(PassAttempt {
+                opponent: lead.id,
+                side,
+                commit_tick: i.tick,
+                commit_s: s,
+                commit_gap: gap.gap_s,
+                closing_1s,
+                dv_slip,
+                required_gain: required,
+                predicted_gain: predicted,
+                d_brake,
+                l_out,
+                l_ret,
+                c_corner: self.c_corner,
+                g_exit_extra: self.last_exit_extra,
+                alongside_tick: None,
+                resolve_tick: None,
+                abort_tick: None,
+                abort_late: false,
+                return_tick: None,
+                end_tick: None,
+                outcome: None,
+                settlings: 0,
+            });
+        }
+        true
+    }
+
+    // --------------------------------------------------- Alongside, Resolve, Abort (P5-2)
+
+    /// The target the Planner is handed in the pass phases: the latched side while the pass
+    /// runs, the settled offset after an interruption, `None` (the scenario offset, the racing
+    /// line) once the checked return is approved.
+    fn pass_target(&self, planner: &Planner) -> Option<f64> {
+        let p = self.pass?;
+        if p.returning {
+            None
+        } else if p.interrupted {
+            Some(planner.lateral_path().map_or(0.0, |(_, x)| x.target()))
+        } else {
+            Some(p.q_target)
+        }
+    }
+
+    /// Gate T over the moving path with the opponent not exempt; on a failure the path is
+    /// interrupted by an R5B settling (owner Engagement) and the pass holds the settled
+    /// offset. Returns whether a settling or constant hold was installed.
+    fn revalidate_moving_path(
+        &mut self,
+        i: &EngagementInput<'_>,
+        planner: &mut Planner,
+        snapshot: &TrafficSnapshot,
+        pass: &mut PassState,
+    ) -> bool {
+        let track = i.track;
+        let s = track.wrap_s(i.perceived.s);
+        let v = i.perceived.speed.max(0.0);
+        let Some((_, path)) = planner.lateral_path() else {
+            return false;
+        };
+        if path.is_complete(track, s) {
+            return false;
+        }
+        let done = track.signed_delta_s(path.start_s(), s);
+        let length = (path.span() - done).max(0.0) + PROBE_M;
+        let age = snapshot.age_ticks().unwrap_or(0) as f64 * SIM_DT;
+        let ok = self.with_ctx(i, |ctx| {
+            check_traffic(
+                ctx,
+                &TrafficQuery {
+                    snapshot,
+                    path: &path,
+                    start_s: track.wrap_s(s + v * age),
+                    length,
+                    speed: v,
+                    reaction_time: i.model.reaction_time,
+                    passer: None,
+                },
+            )
+            .reason
+                == TrafficReason::Ok
+        });
+        if ok {
+            return false;
+        }
+        let outcome = self.with_ctx(i, |ctx| {
+            planner.interrupt_with_settling(ctx, s, v, PathOwner::Engagement)
+        });
+        match outcome {
+            SettlingOutcome::Settling(_) | SettlingOutcome::Constant { .. } => {
+                self.counters.settlings = self.counters.settlings.saturating_add(1);
+                if let Some(a) = self.attempts.last_mut() {
+                    a.settlings = a.settlings.saturating_add(1);
+                }
+                pass.interrupted = true;
+                pass.returning = false;
+                true
+            }
+            SettlingOutcome::SettlingUnavailable => {
+                self.counters.settling_unavailable =
+                    self.counters.settling_unavailable.saturating_add(1);
+                false
+            }
+            SettlingOutcome::NotNeeded => false,
+        }
+    }
+
+    /// The checked return: no car of the snapshot overlaps longitudinally on the return side
+    /// (the B2 Amendment 9 rule: sum of the projected half lengths plus 10 m), gate G over the
+    /// return path and gate T over it with every car, the opponent included, not exempt.
+    fn return_ok(
+        &mut self,
+        i: &EngagementInput<'_>,
+        snapshot: &TrafficSnapshot,
+        hold: f64,
+        v: f64,
+    ) -> bool {
+        let track = i.track;
+        let s = track.wrap_s(i.perceived.s);
+        let target = i.scenario_offset;
+        let diff = target - hold;
+        if diff.abs() < 1e-9 {
+            // Already on the target offset: there is nothing to return.
+            return true;
+        }
+        let ego_yaw = i.perceived.heading_error + i.trajectory.heading_offset_at(s);
+        let (ego_pl, ego_pw) = projected_half_extents(i.ego_half_length, i.ego_half_width, ego_yaw);
+        for car in snapshot.cars() {
+            let (car_pl, car_pw) =
+                projected_half_extents(car.half_length, car.half_width, car.yaw_rel);
+            if !passer_overlaps(track.signed_delta_s(s, car.s), ego_pl, car_pl) {
+                continue;
+            }
+            // On the return side: not wholly beyond the ego on the opposite side.
+            let dt = car.t - i.perceived.t;
+            if diff.signum() * dt > -(ego_pw + car_pw) {
+                return false;
+            }
+        }
+        let l_ret = offset_transition_length(diff, v, i.model.reaction_time, i.envelope);
+        let path = LateralPath::Offset(OffsetPath {
+            start_s: s,
+            start_offset: hold,
+            target,
+            l_trans: l_ret,
+        });
+        let length = l_ret + PROBE_M;
+        let age = snapshot.age_ticks().unwrap_or(0) as f64 * SIM_DT;
+        self.with_ctx(i, |ctx| {
+            check_geometry(ctx, v, &path, s, length).pass
+                && check_traffic(
+                    ctx,
+                    &TrafficQuery {
+                        snapshot,
+                        path: &path,
+                        start_s: track.wrap_s(s + v * age),
+                        length,
+                        speed: v,
+                        reaction_time: i.model.reaction_time,
+                        passer: None,
+                    },
+                )
+                .reason
+                    == TrafficReason::Ok
+        })
+    }
+
+    /// One tick of Commit, Alongside, Resolve or Aborted.
+    fn step_pass(
+        &mut self,
+        i: &EngagementInput<'_>,
+        planner: &mut Planner,
+        snapshot: &TrafficSnapshot,
+        lead: &NeighbourTruth,
+    ) {
+        let tick = i.tick;
+        let Some(mut p) = self.pass else {
+            // A pass phase without a latched pass cannot happen; recover into Pressure.
+            self.set_phase(EngagementPhase::Pressure, tick);
+            return;
+        };
+        let track = i.track;
+        let s = track.wrap_s(i.perceived.s);
+        let v = i.perceived.speed.max(0.0);
+        let ego_yaw = i.perceived.heading_error + i.trajectory.heading_offset_at(s);
+        let (ego_pl, ego_pw) = projected_half_extents(i.ego_half_length, i.ego_half_width, ego_yaw);
+        let (lead_pl, lead_pw) =
+            projected_half_extents(lead.half_length, lead.half_width, lead.yaw_rel);
+        let ds = track.signed_delta_s(s, lead.s);
+        let hl_sum = i.ego_half_length + lead.half_length;
+        let d_brake = track.signed_delta_s(s, p.s_brake);
+        self.lateral_clear =
+            (lead.t - i.perceived.t).abs() >= ego_pw + lead_pw + LATERAL_CLEAR_MARGIN_M;
+        let ahead = ds <= -(hl_sum + RESOLVE_AHEAD_MARGIN_M);
+        let at_abort_station = d_brake <= p.l_ret + ABORT_STATION_MARGIN_M;
+        let mut phase = self.belief.map_or(EngagementPhase::Pressure, |b| b.phase);
+
+        // Gate T on a moving path (the opponent not exempt). After an interruption the
+        // settling runs to completion unchallenged, as in B2; a checked return clears it.
+        if !p.interrupted {
+            self.revalidate_moving_path(i, planner, snapshot, &mut p);
+        }
+
+        match phase {
+            EngagementPhase::Commit => {
+                if ds <= hl_sum {
+                    phase = EngagementPhase::Alongside;
+                    self.set_phase(phase, tick);
+                    if let Some(a) = self.attempts.last_mut() {
+                        a.alongside_tick = Some(tick);
+                    }
+                } else if at_abort_station {
+                    phase = self.begin_abort(&mut p, tick, v);
+                }
+            }
+            EngagementPhase::Alongside => {
+                if ahead && d_brake >= p.l_ret {
+                    phase = EngagementPhase::Resolve;
+                    self.set_phase(phase, tick);
+                    if let Some(a) = self.attempts.last_mut() {
+                        a.resolve_tick = Some(tick);
+                    }
+                } else if at_abort_station {
+                    phase = self.begin_abort(&mut p, tick, v);
+                }
+            }
+            _ => {}
+        }
+
+        if phase == EngagementPhase::Aborted {
+            let cap = p.abort_cap.unwrap_or(v);
+            p.abort_cap = Some(abort_cap_next(cap, lead.speed));
+            // AbortLate: the overlap persists to the braking point.
+            let late = self.attempts.last().is_some_and(|a| a.abort_late);
+            if d_brake <= 0.0 && !late && passer_overlaps(ds, ego_pl, lead_pl) {
+                self.counters.aborts_late = self.counters.aborts_late.saturating_add(1);
+                if let Some(a) = self.attempts.last_mut() {
+                    a.abort_late = true;
+                }
+            }
+        }
+
+        let mut finished = None;
+        if matches!(phase, EngagementPhase::Resolve | EngagementPhase::Aborted) {
+            if phase == EngagementPhase::Resolve && !p.returning && d_brake <= 0.0 {
+                self.counters.resolve_late_ticks =
+                    self.counters.resolve_late_ticks.saturating_add(1);
+            }
+            if !p.returning {
+                let hold = match planner.lateral_path() {
+                    None => Some(0.0),
+                    Some((_, x)) if x.is_complete(track, s) => Some(x.target()),
+                    Some(_) => None,
+                };
+                if let Some(hold) = hold {
+                    if self.return_ok(i, snapshot, hold, v) {
+                        p.returning = true;
+                        p.interrupted = false;
+                        p.return_tick = Some(tick);
+                        self.counters.returns_started =
+                            self.counters.returns_started.saturating_add(1);
+                        if let Some(a) = self.attempts.last_mut() {
+                            a.return_tick = Some(tick);
+                        }
+                    }
+                }
+            } else if p.return_tick.is_some_and(|t| tick > t) {
+                let done = match planner.lateral_path() {
+                    None => i.scenario_offset == 0.0,
+                    Some((_, x)) => x.is_complete(track, s) && x.target() == i.scenario_offset,
+                };
+                if done {
+                    finished = Some(phase);
+                }
+            }
+        }
+
+        match finished {
+            Some(EngagementPhase::Resolve) => {
+                self.counters.passes_completed = self.counters.passes_completed.saturating_add(1);
+                self.pass = Some(p);
+                self.end_pass(PassOutcome::Completed, tick);
+                // The opponent is behind now: the belief ends (no drop is counted).
+                self.clear_belief();
+                return;
+            }
+            Some(_)
+                if p.abort_tick
+                    .is_some_and(|t| tick.saturating_sub(t) >= ABORT_DWELL_TICKS) =>
+            {
+                self.pass = Some(p);
+                self.end_pass(PassOutcome::AbortedToPressure, tick);
+                if let Some(b) = &mut self.belief {
+                    b.side = None;
+                }
+                self.set_phase(EngagementPhase::Pressure, tick);
+                self.calm_ticks = 0;
+                return;
+            }
+            _ => {}
+        }
+        self.pass = Some(p);
+    }
+
+    /// Starts the Abort: the cap starts at the present speed, the pass stays latched.
+    fn begin_abort(&mut self, p: &mut PassState, tick: u64, v: f64) -> EngagementPhase {
+        p.abort_cap = Some(v);
+        p.abort_tick = Some(tick);
+        p.returning = false;
+        p.return_tick = None;
+        self.counters.aborts = self.counters.aborts.saturating_add(1);
+        if let Some(a) = self.attempts.last_mut() {
+            a.abort_tick = Some(tick);
+        }
+        self.set_phase(EngagementPhase::Aborted, tick);
+        EngagementPhase::Aborted
     }
 
     /// The Setup sub-state of Pressure (Amendment 6, item 3): on a straight with room for
@@ -1060,7 +2221,7 @@ impl EngagementMachine {
             self.counters.setup_entries = self.counters.setup_entries.saturating_add(1);
             return;
         }
-        match self.check_request(i, planner, snapshot, lead, q_lead) {
+        match self.check_request(i, planner, snapshot, lead, q_lead, false) {
             Gates::Pass => {
                 self.latched = Some(q_lead);
                 self.counters.lateral_requests = self.counters.lateral_requests.saturating_add(1);
@@ -1140,7 +2301,7 @@ impl EngagementMachine {
         if (q_lead - reference).abs() <= threshold {
             return;
         }
-        match self.check_request(i, planner, snapshot, lead, q_lead) {
+        match self.check_request(i, planner, snapshot, lead, q_lead, false) {
             Gates::Pass => {
                 self.latched = Some(q_lead);
                 self.counters.lateral_requests = self.counters.lateral_requests.saturating_add(1);
@@ -1173,6 +2334,7 @@ impl EngagementMachine {
         snapshot: &TrafficSnapshot,
         lead: &NeighbourTruth,
         q_target: f64,
+        include_lead: bool,
     ) -> Gates {
         let track = i.track;
         let s = track.wrap_s(i.perceived.s);
@@ -1213,12 +2375,19 @@ impl EngagementMachine {
         let outcome = if !check_geometry(&ctx, v, &path, s, length).pass {
             Gates::GeometryBlocked
         } else {
-            let others = snapshot.without_car(lead.id);
+            // Setup excludes the lead (it moves onto its line); the Commit does not (P5-2).
+            let without_lead;
+            let others: &TrafficSnapshot = if include_lead {
+                snapshot
+            } else {
+                without_lead = snapshot.without_car(lead.id);
+                &without_lead
+            };
             let age = snapshot.age_ticks().unwrap_or(0) as f64 * SIM_DT;
             let report = check_traffic(
                 &ctx,
                 &TrafficQuery {
-                    snapshot: &others,
+                    snapshot: others,
                     path: &path,
                     start_s: track.wrap_s(s + v * age),
                     length,

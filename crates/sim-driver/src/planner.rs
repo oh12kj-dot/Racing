@@ -294,6 +294,13 @@ pub struct Planner {
     /// with `pressure_hold`. The Pressure rule uses it (else the perceived `gap`) in every
     /// driver mode, and F-1 also caps against it.
     pressure_lead: Option<PerceivedGap>,
+    /// Extra gap added to `g_close` in the Pressure hold [m] (P5-2 exit setup,
+    /// `c_corner t_corner`). 0 (the default) is bitwise unchanged.
+    pressure_extra_gap: f64,
+    /// Pass pace (P5-2): `Some(f1_clear)` while the perceived Following gap is the car being
+    /// passed. The Following law is not applied to that gap and, when `f1_clear`, neither is the
+    /// F-1 cap. `None` (the default) is bitwise unchanged.
+    pass_pace: Option<bool>,
     /// `(v_target_free, v_target_used)` of the latest [`Planner::update`] [m/s]
     /// (Phase 5 Amendment 2). `v_target_used` is the returned `Plan::v_target`;
     /// `v_target_free` is the same target without the Following term. Read-only
@@ -357,6 +364,18 @@ impl Planner {
     /// its `v_lead` and gap from this value (the perceived `gap` when `None`).
     pub(crate) fn set_pressure_lead(&mut self, lead: Option<PerceivedGap>) {
         self.pressure_lead = lead;
+    }
+
+    /// Sets the extra gap added to `g_close` in the Pressure hold [m] (P5-2 exit setup). 0
+    /// leaves the Pressure rule as it was.
+    pub(crate) fn set_pressure_extra_gap(&mut self, extra: f64) {
+        self.pressure_extra_gap = extra;
+    }
+
+    /// Sets the pass pace (P5-2): `Some(f1_clear)` frees the speed from the Following law of
+    /// the perceived gap (the car being passed) and, with `f1_clear`, from its F-1 cap.
+    pub(crate) fn set_pass_pace(&mut self, pace: Option<bool>) {
+        self.pass_pace = pace;
     }
 
     /// `(v_target_free, v_target_following)` of the latest `update` [m/s] (Amendment 6,
@@ -669,12 +688,21 @@ impl Planner {
         };
         if let (Some(c), Some(g)) = (self.pressure_hold, pressure_lead) {
             let v_lead = (v + g.relative_speed).max(0.0);
-            v_target = v_target.min(pressure_hold_speed(v_lead, g.gap_s, c, v));
+            v_target = v_target.min(pressure_hold_speed(
+                v_lead,
+                g.gap_s,
+                c,
+                v,
+                self.pressure_extra_gap,
+            ));
             v_cf = v_cf.min(following_law(g));
         } else {
             if matches!(intent.mode, DriverMode::Following | DriverMode::Avoiding) {
                 if let Some(g) = gap {
-                    v_target = v_target.min(following_law(g));
+                    // Pass pace (P5-2): the car being passed is not followed.
+                    if self.pass_pace.is_none() {
+                        v_target = v_target.min(following_law(g));
+                    }
                 }
             }
             v_cf = v_target;
@@ -693,7 +721,13 @@ impl Planner {
         // 満たせない場合だけ `v_target` を上から絞る。decision.rs の mode 遷移・
         // `MIN_DWELL_TICKS`・`engagement` は変えない（Decision 側の判断はそのまま）。
         // Pressure では Pressure の相手（`pressure_lead`）に対しても検算する（Amendment 5, 6）。
-        if gap.is_some() || pressure_lead.is_some() {
+        // Pass pace (P5-2): while laterally clear of the car being passed, its F-1 cap is dropped.
+        let gap_f1 = if self.pass_pace == Some(true) {
+            None
+        } else {
+            gap
+        };
+        if gap_f1.is_some() || pressure_lead.is_some() {
             let preview_delay_s = (model.reaction_time / SIM_DT).ceil() * SIM_DT;
             let a_f = crate::decision::plan_brake_accel_with_wake(
                 envelope,
@@ -704,7 +738,7 @@ impl Planner {
             )
             .max(A_BRAKE_FLOOR);
             let tau_f = preview_delay_s + 0.5 / crate::decision::PEDAL_RATE_MIN_PER_S;
-            for g in [gap, pressure_lead].into_iter().flatten() {
+            for g in [gap_f1, pressure_lead].into_iter().flatten() {
                 let v_f1 = f1_kinematic_v_cap(v, g.gap_s, g.relative_speed, tau_f, a_f);
                 v_target = v_target.min(v_f1);
                 v_cf = v_cf.min(v_f1);
@@ -794,8 +828,8 @@ const PRESSURE_HOLD_BAND_M: f64 = 5.0;
 /// Pressure longitudinal hold target (Amendment 6, item 2): `v_lead + FOLLOW_GAP_GAIN *
 /// (gap - g_close)` when `gap <= g_close + PRESSURE_HOLD_BAND_M` (inclusive), `+inf`
 /// otherwise, with `g_close = FOLLOW_MIN_GAP_M + time_gap * v`.
-fn pressure_hold_speed(v_lead: f64, gap_s: f64, time_gap: f64, v: f64) -> f64 {
-    let g_close = FOLLOW_MIN_GAP_M + time_gap * v.max(0.0);
+fn pressure_hold_speed(v_lead: f64, gap_s: f64, time_gap: f64, v: f64, extra_gap: f64) -> f64 {
+    let g_close = FOLLOW_MIN_GAP_M + time_gap * v.max(0.0) + extra_gap;
     if gap_s <= g_close + PRESSURE_HOLD_BAND_M {
         v_lead + FOLLOW_GAP_GAIN * (gap_s - g_close)
     } else {

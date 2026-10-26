@@ -7,7 +7,9 @@
 use crate::blue_flag::{BlueFlagSignal, BlueFlagStatus, BlueFlagTransport};
 use crate::controller::Controller;
 use crate::decision::{Decision, DriverIntent, HazardContext};
-use crate::engagement::{EngagementBelief, EngagementInput, EngagementMachine, EngagementStatus};
+use crate::engagement::{
+    EngagementBelief, EngagementInput, EngagementMachine, EngagementStatus, PassAttempt,
+};
 use crate::lateral::PathOwner;
 use crate::lock_release::LockRelease;
 use crate::model::{DriverModel, DriverModelError, DriverState};
@@ -286,8 +288,9 @@ impl Driver {
                     (Some(ego), Some(other)) => other < ego,
                     _ => false,
                 },
+                scenario_offset: obs.target_offset_m,
             },
-            &self.planner,
+            &mut self.planner,
         );
         // 調停（R8）: Avoidance > BlueFlag > Engagement > Scenario。いずれも非活性なら
         // `obs.target_offset_m` がそのまま通る（原則 1 適合・AI 出力の直接操作ではない）。
@@ -299,10 +302,18 @@ impl Driver {
         );
         // 新規開始する横経路の所有者タグ（値・分岐には影響しない。TASK-4-8 B2-1）。
         self.planner.set_target_owner(target_owner);
-        self.planner.set_speed_cap(yield_out.cap);
+        // The abort cap of an engagement pass is min-composed with the blue-flag cap.
+        self.planner
+            .set_speed_cap(match (yield_out.cap, engagement_out.speed_cap) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            });
         // Pressure close-up (Phase 5 Amendment 6): the Pressure longitudinal rule replaces Following.
         self.planner.set_pressure_hold(engagement_out.pressure_hold);
         self.planner.set_pressure_lead(engagement_out.pressure_lead);
+        self.planner
+            .set_pressure_extra_gap(engagement_out.pressure_extra_gap);
+        self.planner.set_pass_pace(engagement_out.pass_pace);
         let plan = self.planner.update(
             &intent,
             &perceived,
@@ -475,6 +486,11 @@ impl Driver {
     /// target and the counters. Read-only.
     pub fn engagement_status(&self) -> EngagementStatus {
         self.engagement.status()
+    }
+    /// The straight-line pass attempts of this driver so far (Phase 5 P5-2). Read-only
+    /// telemetry; nothing reads it back.
+    pub fn pass_attempts(&self) -> &[PassAttempt] {
+        self.engagement.attempts()
     }
 }
 

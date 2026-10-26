@@ -42,8 +42,8 @@ pub use world::{
 pub use sim_driver::{
     BlueFlagReason, BlueFlagSignal, BlueFlagStatus, Driver, DriverMode, DriverModel,
     DriverModelError, EngagementBelief, EngagementCounters, EngagementPhase, EngagementRole,
-    EngagementSide, EngagementStatus, SnapshotIssue, TrafficSnapshot, YieldCounters, YieldReason,
-    YieldSide, YieldState, YieldStatus, SIM_DT,
+    EngagementSide, EngagementStatus, PassAttempt, PassInfo, PassOutcome, SnapshotIssue,
+    TrafficSnapshot, YieldCounters, YieldReason, YieldSide, YieldState, YieldStatus, SIM_DT,
 };
 pub use sim_line::{Corridor, SpeedProfile, Trajectory};
 pub use sim_track::{LapCrossing, Track, TrackCoord, TrackFrame};
