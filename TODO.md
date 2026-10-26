@@ -56,18 +56,12 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 - [x] 車種差（ADR-0010、実装b0a6d68、[結果](docs/phase-5-car-variation-results.md)）: spec gt_proto_b/c/d、World内spec別RacingLine cache、混合フィールドhelper。単一specのWorld・既存digest/goldenは不変（全workspace PASS、R2 0xa001cf04f9e6cb7a一致）。free-air: B pace1の直線最高速 +1.0 m/s、B pace1対C pace0は4.9 m/s差。混合24台60分（seed 0x4900_0001）: 基準1・2 PASS、基準3 centre 0違反、overtake 0、Commit 0（tow外98.0%）。**fixture P5-2c（事前登録1f4155e・1回実行）FAIL（P1/P2）**: Commit 0回、評価12,762 tickの96.6%がtow外、attackerは自車free-air比0.935で走り直線のgapが拡大（27→41 m）。P3〜P6 PASS。再試行・調整なし。
 
-# NEXT
+# NEXT SONNET TASK
 
-F-1 lead減速＋Commit span gate は8941d41でcommit済み・再凍結済み（workspace 657 PASS）。B2 fixtures v9は9/11 PASS（#3: hazardがyielder経路の横4 m、#8: seam delivery、[v9結果](docs/phase-4-blue-flag-b2-fixture-results-v9.md)）。混合24台のヘアピン接触（tick 60239、car 16-17、s 3292、depth 0.028 m）は原因診断済み・修正未実施（[結果§10.3](docs/lateral-controller-redesign-results.md)）。
-
-1. **Opus裁定: 混合24台のヘアピン後追い接触**。原因: Pressure/Setupで0.46 s車間のfollowerが、leadと同じ地点・同じ減速度で0.4 s遅れて制動し、車間27.4→4.7 mを失う（h·Δv）。`c_corner t_corner`=6.76×3.2=21.6 mの追加車間が既にあるが、`engagement.rs:1720`の`leads_to_pass_straight`ゲートでヘアピンには要求されず、`corner_run`も制動開始後にしかSomeにならない。最小修正候補（Opus判断）: 全コーナー接近でextra gapを要求し、制動点の手前（`s+v·t_open`）から適用。
-2. 裁定後、Sonnetが実装→mixed tick 60300再現確認→R1/R2/mixed 60分3本→B2 v9・P5-2c。
-3. その後、制御器全体とEngagement変更セット（w=1軽減衰不整合を含む）の**独立Opus監査**。
-4. B2 v10: #3（hazardをyielder経路基準に配置）と#8（seam deliveryで遅いpasser）のfixture設計はOpus判断。
+[Phase 5 Amendment 8](docs/phase-5-engagement.md): Pressure/Setupのhold gapを全コーナーでg_close+c_corner·t_corner、corner_runはs+v·2.0sで先読み。B2 fixtures v10（#3 hazardをyielderの実経路上、#8 passerが配信時に接近中）を先にcommit。unit test→R1/R2・混合・B2 v10・P5-2c・安定仕様。その後独立Opus監査。Sonnet high。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
-- 定数は契約どおり固定、結果を見て変えない。行動assertion不変。新規RNG禁止、CRITICAL不変、sim-vehicle不変。
-- w=1横則の軽減衰振動は変更しない（独立監査で扱う）。不合格は証拠付き報告。
+- T_OPEN=2.0sは固定、c_cornerは実測のまま。行動assertion不変、新規RNG禁止、CRITICAL不変、sim-vehicle不変。不合格は証拠付き報告。
 
 ## 別件（B2外）
 

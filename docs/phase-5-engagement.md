@@ -611,3 +611,36 @@ equal cars happen under braking, and why series add DRS.
 
 The user decides the scope trade-off between B, which adds a vehicle variant,
 and D. A is needed in every case.
+
+## Amendment 8 (2026-10-27, Opus): corner gap for every corner in Pressure
+
+The diagnosis of the mixed-field hairpin touch (`lateral-controller-redesign-results.md`
+§11) found this sequence:
+
+- The follower in Setup/Pressure held a 0.46 s gap into a corner where it is
+  faster (`c_corner` 6.76 m/s, `t_corner` 3.2 s).
+- Its perceived lead speed lagged (−2.4 against −9.4 m/s relative). Both cars
+  braked at the same rate, so a 9–10 m/s difference lasted through the whole
+  braking zone and closed 22.7 m.
+- The existing exit-setup extra gap `c_corner·t_corner` (21.6 m, almost exactly
+  the loss) was never requested. It applied only to corners leading onto a
+  pass straight, and `corner_run` was evaluated only from the braking point,
+  when no gap can be opened any more.
+
+Rule (supersedes P5-2 contract item 2 where they differ):
+
+1. In Pressure and Setup, the hold gap is `g_close + c_corner·t_corner` for
+   **every** corner ahead, not only those leading to a pass straight.
+2. The corner is detected **ahead** of time. `corner_run` is evaluated at
+   `s + v·T_OPEN`, with `T_OPEN = 2.0 s` (fixed), so that the gap is opened before
+   the braking point.
+3. `c_corner` remains the measured value. With no measurement (0) the rule is
+   inert, as before.
+4. Fixtures v10: re-place #3 and #8 from the rule's own geometry, flag-free
+   only, with predicates unchanged. In #3 the hazard must lie on the yielder's
+   actual Outward/Hold path, and in #8 the passer must be closing at delivery.
+   Commit v10 before its run.
+
+Verification: unit tests. Then TASK-4-9 R1/R2 and the mixed field (criteria
+1–4 plus counts), B2 v10, P5-2c, and the stability spec. Failures are
+reported, not tuned. Then the independent Opus audit follows.
