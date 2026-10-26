@@ -1369,6 +1369,7 @@ fn fixture_05() {
 }
 
 #[test]
+#[ignore = "superseded by v9: delivery precondition unreachable after F-1 lead-deceleration fix (ruling 2026-10-27)"]
 fn fixture_06() {
     check(6);
 }

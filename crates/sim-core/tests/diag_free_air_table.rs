@@ -118,7 +118,8 @@ fn free_air_table() {
         .collect();
     let is_straight = |s: f64| straight[(tr.wrap_s(s)).floor() as usize % n];
     // Longest continuous straight (no wrap across s=0 handling: scan twice around).
-    let (mut best_len, mut best_start, mut run_len, mut run_start) = (0usize, 0usize, 0usize, 0usize);
+    let (mut best_len, mut best_start, mut run_len, mut run_start) =
+        (0usize, 0usize, 0usize, 0usize);
     for k in 0..2 * n {
         if straight[k % n] {
             if run_len == 0 {
@@ -133,7 +134,10 @@ fn free_air_table() {
             run_len = 0;
         }
     }
-    let (ls0, ls1) = (best_start as f64 % len, (best_start + best_len) as f64 % len);
+    let (ls0, ls1) = (
+        best_start as f64 % len,
+        (best_start + best_len) as f64 % len,
+    );
     println!("longest straight: s {ls0:.0} .. {ls1:.0} ({best_len} m)");
     let in_longest = |s: f64| {
         let rel = (tr.wrap_s(s) - ls0).rem_euclid(len);

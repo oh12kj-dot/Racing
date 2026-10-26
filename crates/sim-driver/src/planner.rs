@@ -320,6 +320,50 @@ pub struct Planner {
     /// bandwidth above the blend start speed (Amendment 2 item 3). `None` (the default) is
     /// unconstrained.
     settle_bandwidth: Option<Arc<LateralGains>>,
+    /// Perceived lead-speed history for the F-1 lead deceleration (race-level regression
+    /// ruling): slot 0 is the perceived Following gap, slot 1 the Pressure opponent.
+    /// Deterministic ring buffers, no RNG.
+    lead_history: [LeadSpeedHistory; 2],
+}
+
+/// Window of the perceived lead-deceleration estimate [ticks] (0.2 s at 60 Hz).
+const LEAD_ACCEL_WINDOW_TICKS: usize = 12;
+/// A decelerating lead binds F-1 from this deceleration [m/s^2] (race-level regression ruling).
+const F1_LEAD_DECEL_BIND_MPS2: f64 = 2.0;
+/// Floor of the net closing deceleration `a_f - a_lead` in the F-1 cap [m/s^2].
+const F1_NET_DECEL_FLOOR_MPS2: f64 = 0.5;
+
+/// Ring buffer of the perceived lead speed `v + relative_speed` over the last
+/// [`LEAD_ACCEL_WINDOW_TICKS`] ticks. The perceived deceleration of the lead is the drop of
+/// that speed over the window, which is the ego perceived acceleration plus the derivative of
+/// the relative speed. No estimate (0) until the window is full.
+#[derive(Clone, Copy, Debug, Default)]
+struct LeadSpeedHistory {
+    v_lead: [f64; LEAD_ACCEL_WINDOW_TICKS + 1],
+    head: usize,
+    len: usize,
+}
+
+impl LeadSpeedHistory {
+    fn clear(&mut self) {
+        self.head = 0;
+        self.len = 0;
+    }
+
+    /// Records this tick's perceived lead speed and returns the perceived lead deceleration
+    /// [m/s^2], `>= 0` (a lead that does not slow down gives exactly 0).
+    fn push(&mut self, v_lead: f64) -> f64 {
+        let n = LEAD_ACCEL_WINDOW_TICKS + 1;
+        self.v_lead[self.head] = v_lead;
+        self.head = (self.head + 1) % n;
+        self.len = (self.len + 1).min(n);
+        if self.len < n {
+            return 0.0;
+        }
+        // `head` now points at the oldest sample (LEAD_ACCEL_WINDOW_TICKS ticks ago).
+        let oldest = self.v_lead[self.head];
+        ((oldest - v_lead) / (LEAD_ACCEL_WINDOW_TICKS as f64 * SIM_DT)).max(0.0)
+    }
 }
 
 /// Corner margin of the driver model (fraction of the profile speed, `cornering_skill`).
@@ -740,6 +784,15 @@ impl Planner {
         } else {
             gap
         };
+        // Perceived lead deceleration per source (race-level regression ruling): updated every
+        // tick, cleared while the source is absent.
+        let mut a_leads = [0.0_f64; 2];
+        for (k, src) in [gap_f1, pressure_lead].into_iter().enumerate() {
+            match src {
+                Some(g) => a_leads[k] = self.lead_history[k].push((v + g.relative_speed).max(0.0)),
+                None => self.lead_history[k].clear(),
+            }
+        }
         if gap_f1.is_some() || pressure_lead.is_some() {
             let preview_delay_s = (model.reaction_time / SIM_DT).ceil() * SIM_DT;
             let a_f = crate::decision::plan_brake_accel_with_wake(
@@ -751,14 +804,16 @@ impl Planner {
             )
             .max(A_BRAKE_FLOOR);
             let tau_f = preview_delay_s + 0.5 / crate::decision::PEDAL_RATE_MIN_PER_S;
-            for g in [gap_f1, pressure_lead].into_iter().flatten() {
+            for (g, a_lead) in [gap_f1, pressure_lead].into_iter().zip(a_leads) {
+                let Some(g) = g else { continue };
                 // F-1 is a stopping guarantee, not a speed target: it binds only when ego is
-                // closing or the gap is already inside the guarantee zone
-                // (`docs/controller-throttle-law.md`, Change 2).
-                if !f1_binds(v, g.gap_s, g.relative_speed, tau_f) {
+                // closing, the gap is already inside the guarantee zone, or the lead is
+                // braking hard (`docs/controller-throttle-law.md`, Change 2; race-level
+                // regression ruling in `docs/lateral-controller-redesign.md`).
+                if !f1_binds(v, g.gap_s, g.relative_speed, tau_f, a_lead) {
                     continue;
                 }
-                let v_f1 = f1_kinematic_v_cap(v, g.gap_s, g.relative_speed, tau_f, a_f);
+                let v_f1 = f1_kinematic_v_cap(v, g.gap_s, g.relative_speed, tau_f, a_f, a_lead);
                 v_target = v_target.min(v_f1);
                 v_cf = v_cf.min(v_f1);
                 v_free = v_free.min(v_f1);
@@ -862,10 +917,23 @@ fn pressure_hold_speed(v_lead: f64, gap_s: f64, time_gap: f64, v: f64, extra_gap
 /// 前走車速度 `v_lead` を下回る前に間合い `gap_s − FOLLOW_MIN_GAP_M` を
 /// 使い切らないか」を表す `v_kin`。`gap_s ≥ FOLLOW_MIN_GAP_M` かつ `v ≤ v_lead`
 /// （追従が定常）なら `v_kin ≥ v_lead` になる（I-1・`t_f1_u1_...` で検証）。
-fn f1_kinematic_v_cap(v: f64, gap_s: f64, relative_speed: f64, tau_f: f64, a_f: f64) -> f64 {
+///
+/// 前走車の知覚減速度 `a_lead`（>= 0 [m/s^2]、直近 0.2 s の知覚速度履歴）を織り込む:
+/// `v_cap^2 = v_lead^2 + 2 max(a_f - a_lead, 0.5) g_eff`。前走車が自車と同じだけ強く
+/// 減速するなら、自車は前走車より速いままではいられない。`a_lead = 0`（前走車が減速
+/// しない）では従来式とビット一致（`a_f >= A_BRAKE_FLOOR > 0.5`）。
+fn f1_kinematic_v_cap(
+    v: f64,
+    gap_s: f64,
+    relative_speed: f64,
+    tau_f: f64,
+    a_f: f64,
+    a_lead: f64,
+) -> f64 {
     let v_lead = (v + relative_speed).max(0.0);
     let g_eff = gap_s - FOLLOW_MIN_GAP_M - (v - v_lead).max(0.0) * tau_f;
-    (v_lead * v_lead + 2.0 * a_f * g_eff.max(0.0)).sqrt()
+    let a_net = (a_f - a_lead).max(F1_NET_DECEL_FLOOR_MPS2);
+    (v_lead * v_lead + 2.0 * a_net * g_eff.max(0.0)).sqrt()
 }
 
 /// F-1 の保証域の外側余白 [m]（`docs/controller-throttle-law.md`、固定工学値）。
@@ -874,11 +942,13 @@ const F1_GUARANTEE_MARGIN_M: f64 = 5.0;
 /// F-1 の cap が `v_target` を制限してよいか。接近中（`v > v_lead`）か、間合いが
 /// `FOLLOW_MIN_GAP_M + (v − v_lead)⁺·tau_f + 5 m` 以内のときだけ true。
 /// それ以外（ego が前走車より遅い/同速で十分離れている）は F-1 は速度目標にならない。
-/// 式 [`f1_kinematic_v_cap`] 自体は不変。
-fn f1_binds(v: f64, gap_s: f64, relative_speed: f64, tau_f: f64) -> bool {
+/// 加えて前走車が `F1_LEAD_DECEL_BIND_MPS2` 以上で減速している（知覚）ときも true。
+fn f1_binds(v: f64, gap_s: f64, relative_speed: f64, tau_f: f64, a_lead: f64) -> bool {
     let v_lead = (v + relative_speed).max(0.0);
     let closing = (v - v_lead).max(0.0);
-    v > v_lead || gap_s <= FOLLOW_MIN_GAP_M + closing * tau_f + F1_GUARANTEE_MARGIN_M
+    v > v_lead
+        || gap_s <= FOLLOW_MIN_GAP_M + closing * tau_f + F1_GUARANTEE_MARGIN_M
+        || a_lead >= F1_LEAD_DECEL_BIND_MPS2
 }
 
 #[cfg(test)]
@@ -899,7 +969,7 @@ mod f1_unit_tests {
                     for a_f in [1.0, 5.0, 12.0] {
                         for tau_f in [0.2, 0.4, 0.83] {
                             let v_lead = v + rel;
-                            let v_kin = f1_kinematic_v_cap(v, gap_s, rel, tau_f, a_f);
+                            let v_kin = f1_kinematic_v_cap(v, gap_s, rel, tau_f, a_f, 0.0);
                             assert!(
                                 v_kin >= v_lead - 1e-9,
                                 "v={v} rel={rel} gap_s={gap_s} a_f={a_f} tau_f={tau_f}: \
@@ -936,7 +1006,7 @@ mod f1_unit_tests {
         let preview_delay_s = (reaction_time / SIM_DT).ceil() * SIM_DT;
         let tau_f = preview_delay_s + 0.5 / crate::decision::PEDAL_RATE_MIN_PER_S;
 
-        let v_kin = f1_kinematic_v_cap(v, gap_s, relative_speed, tau_f, a_f);
+        let v_kin = f1_kinematic_v_cap(v, gap_s, relative_speed, tau_f, a_f, 0.0);
         assert!(
             v_kin < v,
             "F-1 should cap v_target below v={v} for the canonical 60606-like closing \
@@ -1035,16 +1105,16 @@ mod f1_unit_tests {
     fn t_f1_binds_only_when_closing_or_inside_the_guarantee_zone() {
         let tau_f = 0.4;
         // 接近中（v > v_lead）は距離によらず binding。
-        assert!(f1_binds(50.0, 200.0, -3.0, tau_f));
-        assert!(f1_binds(50.0, 40.0, -0.01, tau_f));
+        assert!(f1_binds(50.0, 200.0, -3.0, tau_f, 0.0));
+        assert!(f1_binds(50.0, 40.0, -0.01, tau_f, 0.0));
         // 同速/離れていく: 11 m 超なら binding しない（旧 F-1 は 35〜40 m で車間を律速していた）。
-        assert!(!f1_binds(50.0, 11.5, 0.0, tau_f));
-        assert!(!f1_binds(50.0, 38.0, 2.0, tau_f));
-        assert!(!f1_binds(30.0, 100.0, 5.0, tau_f));
+        assert!(!f1_binds(50.0, 11.5, 0.0, tau_f, 0.0));
+        assert!(!f1_binds(50.0, 38.0, 2.0, tau_f, 0.0));
+        assert!(!f1_binds(30.0, 100.0, 5.0, tau_f, 0.0));
         // 保証域（ego が遅い/同速でも gap ≤ 6 + 5 = 11 m）は binding。境界を含む。
-        assert!(f1_binds(50.0, 11.0, 0.0, tau_f));
-        assert!(f1_binds(50.0, 8.0, 3.0, tau_f));
-        assert!(f1_binds(50.0, FOLLOW_MIN_GAP_M, 4.0, tau_f));
+        assert!(f1_binds(50.0, 11.0, 0.0, tau_f, 0.0));
+        assert!(f1_binds(50.0, 8.0, 3.0, tau_f, 0.0));
+        assert!(f1_binds(50.0, FOLLOW_MIN_GAP_M, 4.0, tau_f, 0.0));
     }
 
     /// 陰性: binding する/しないにかかわらず式 `f1_kinematic_v_cap` は不変
@@ -1053,10 +1123,182 @@ mod f1_unit_tests {
     fn t_f1_formula_unchanged_and_still_guarantees_when_closing() {
         // v=50, 前走 40, gap 38.3: binds かつ cap < v（正典 60606 型の接近）。
         let (v, rel, gap, tau_f, a_f) = (50.0, -10.0, 38.3, 0.4, 5.0);
-        assert!(f1_binds(v, gap, rel, tau_f));
+        assert!(f1_binds(v, gap, rel, tau_f, 0.0));
         let g_eff = gap - FOLLOW_MIN_GAP_M - 10.0 * tau_f;
         let expect = (40.0_f64 * 40.0 + 2.0 * a_f * g_eff).sqrt();
-        assert_eq!(f1_kinematic_v_cap(v, gap, rel, tau_f, a_f), expect);
+        assert_eq!(f1_kinematic_v_cap(v, gap, rel, tau_f, a_f, 0.0), expect);
         assert!(expect < v);
+    }
+    /// Race-level regression ruling: with the lead braking as hard as ego can (`a_lead =
+    /// a_f`) at matched speed, the cap is `sqrt(v_lead^2 + 2 * 0.5 * g_eff)`, i.e. about
+    /// `v_lead`; the floor `0.5` keeps it from collapsing below `v_lead`.
+    #[test]
+    fn t_f1_cap_with_lead_braking_at_a_f_is_about_v_lead() {
+        let (v, rel, gap, tau_f, a_f) = (50.0, 0.0, 31.0, 0.4, 12.0);
+        let cap = f1_kinematic_v_cap(v, gap, rel, tau_f, a_f, a_f);
+        let g_eff = gap - FOLLOW_MIN_GAP_M;
+        assert_eq!(cap, (v * v + 2.0 * F1_NET_DECEL_FLOOR_MPS2 * g_eff).sqrt());
+        assert!(cap >= v && cap < v + 0.3, "cap={cap}");
+        // A lead braking harder than ego can brake gives the same floor, not less.
+        assert_eq!(f1_kinematic_v_cap(v, gap, rel, tau_f, a_f, 2.0 * a_f), cap);
+        // Without the lead deceleration the cap is far above the lead speed (the failure).
+        assert!(f1_kinematic_v_cap(v, gap, rel, tau_f, a_f, 0.0) > v + 5.0);
+        // A milder lead deceleration lies in between (monotone in a_lead).
+        let mid = f1_kinematic_v_cap(v, gap, rel, tau_f, a_f, 6.0);
+        assert!(mid > cap && mid < f1_kinematic_v_cap(v, gap, rel, tau_f, a_f, 0.0));
+    }
+
+    /// A lead that does not decelerate leaves the formula exactly as it was.
+    #[test]
+    fn t_f1_cap_with_constant_lead_is_bitwise_the_previous_formula() {
+        for v in [10.0_f64, 30.0, 51.96] {
+            for rel in [-8.0_f64, -1.0, 0.0, 3.0] {
+                for gap in [7.0_f64, 20.0, 38.3, 120.0] {
+                    for a_f in [A_BRAKE_FLOOR, 5.0, 17.0] {
+                        let v_lead = (v + rel).max(0.0);
+                        let g_eff = gap - FOLLOW_MIN_GAP_M - (v - v_lead).max(0.0) * 0.4;
+                        let old = (v_lead * v_lead + 2.0 * a_f * g_eff.max(0.0)).sqrt();
+                        assert_eq!(f1_kinematic_v_cap(v, gap, rel, 0.4, a_f, 0.0), old);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The lead deceleration of `>= 2 m/s^2` binds F-1 although ego is neither closing nor
+    /// near; just below 2 does not.
+    #[test]
+    fn t_f1_binds_when_lead_decelerates_at_least_2() {
+        let tau_f = 0.4;
+        assert!(!f1_binds(50.0, 31.0, 0.0, tau_f, 0.0));
+        assert!(!f1_binds(50.0, 31.0, 0.0, tau_f, 1.99));
+        assert!(f1_binds(50.0, 31.0, 0.0, tau_f, 2.0));
+        assert!(f1_binds(50.0, 100.0, 3.0, tau_f, 8.0));
+    }
+
+    /// The history estimates the perceived lead deceleration over exactly 0.2 s and is
+    /// zero for a lead that holds or gains speed, before the window is full, and after a clear.
+    #[test]
+    fn t_lead_speed_history_estimates_deceleration_over_0_2_s() {
+        let mut h = LeadSpeedHistory::default();
+        let a = 7.5;
+        let mut last = 0.0;
+        for k in 0..40 {
+            let v_lead = 50.0 - a * k as f64 * SIM_DT;
+            last = h.push(v_lead);
+            if k < LEAD_ACCEL_WINDOW_TICKS {
+                assert_eq!(last, 0.0, "k={k}: no estimate before the window is full");
+            }
+        }
+        assert!((last - a).abs() < 1e-9, "estimated {last}");
+        h.clear();
+        assert_eq!(h.push(10.0), 0.0);
+        let mut h = LeadSpeedHistory::default();
+        for k in 0..40 {
+            assert_eq!(h.push(40.0 + 3.0 * k as f64 * SIM_DT), 0.0);
+        }
+        let mut h = LeadSpeedHistory::default();
+        for _ in 0..40 {
+            assert_eq!(h.push(33.3), 0.0);
+        }
+        assert!((LEAD_ACCEL_WINDOW_TICKS as f64 * SIM_DT - 0.2).abs() < 1e-12);
+    }
+
+    /// Planner level: at matched speed and a 31 m gap, a lead braking at ego's own maximum
+    /// brake deceleration holds `v_target` at about `v_lead`, while the same state with a
+    /// lead that holds its speed is unconstrained by F-1.
+    #[test]
+    fn t_f1_planner_lead_braking_at_matched_speed_caps_v_target() {
+        use crate::decision::{DriverIntent, DriverMode};
+        use crate::model::DriverModel;
+        use crate::perception::{PerceivedGap, PerceivedSelf};
+        use sim_track::load_track;
+
+        let track_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("assets")
+            .join("tracks")
+            .join("aoyama_ring.track.json");
+        let track = load_track(track_path).expect("bundled circuit loads and validates");
+        let params = VehicleParams::from_json_str(SPEC_JSON)
+            .expect("gt_proto_a.spec.json loads and validates");
+        let half_w = 0.5 * params.dimensions.width;
+        let corridor = Corridor::from_track(&track, 2.0, half_w, 0.20);
+        let trajectory = Trajectory::reference(&corridor, &track, 2.0);
+        let envelope = PerformanceEnvelope::from_params(&params);
+        let speed_profile = SpeedProfile::generate(&trajectory, &track, &envelope, 2.0);
+        let model = DriverModel {
+            reaction_time: 0.25,
+            braking_skill: 0.5,
+            ..DriverModel::balanced()
+        };
+        let intent = DriverIntent {
+            mode: DriverMode::FreeAir,
+            target_gap: 0.4,
+            engagement: 1.0,
+            risk_budget: 0.5,
+            w_reference: 1.0,
+            w_defensive: 0.0,
+            w_overtake: 0.0,
+            avoidance: None,
+        };
+        let v0 = 40.0_f64;
+        let run = |s: f64, a_brake: f64| -> (f64, f64) {
+            let mut planner = Planner::new();
+            let mut out = (0.0, 0.0);
+            for k in 0..30 {
+                let v = (v0 - a_brake * k as f64 * SIM_DT).max(0.0);
+                let perceived = PerceivedSelf {
+                    s,
+                    t: 0.0,
+                    speed: v,
+                    within_limits: true,
+                    ..PerceivedSelf::zeroed()
+                };
+                let plan = planner.update(
+                    &intent,
+                    &perceived,
+                    &trajectory,
+                    &corridor,
+                    &speed_profile,
+                    &track,
+                    &envelope,
+                    &model,
+                    0.7,
+                    Some(PerceivedGap {
+                        gap_s: 31.0,
+                        relative_speed: 0.0,
+                    }),
+                    0.0,
+                    AeroWake::NEUTRAL,
+                );
+                out = (v, plan.v_target);
+            }
+            out
+        };
+        // The point on the track where the profile leaves the most room above v0.
+        let s_star = (0..400)
+            .map(|i| i as f64 * 10.0)
+            .max_by(|a, b| {
+                run(*a, 0.0)
+                    .1
+                    .partial_cmp(&run(*b, 0.0).1)
+                    .expect("finite targets")
+            })
+            .expect("non-empty scan");
+        let (v_hold, t_hold) = run(s_star, 0.0);
+        assert!(
+            t_hold > v_hold + 2.0,
+            "free target {t_hold} vs speed {v_hold}: no room"
+        );
+        let a_f = crate::decision::plan_brake_accel(&envelope, v0, 0.0, model.braking_skill)
+            .max(A_BRAKE_FLOOR);
+        let (v_brk, t_brk) = run(s_star, a_f);
+        // The cap is sqrt(v^2 + 2 * 0.5 * 25) = about v + 0.3 (v_lead == v, matched speed).
+        assert!(
+            t_brk <= v_brk + 0.5,
+            "lead braking at a_f: v_target {t_brk} should be about v_lead {v_brk}"
+        );
     }
 }

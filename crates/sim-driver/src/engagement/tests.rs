@@ -2667,6 +2667,89 @@ fn the_commit_takes_the_only_side_with_room_even_when_the_other_is_the_inside() 
     }
 }
 
+/// A fixture whose reference line is `t = slope * s` (zero curvature) on the same corridor,
+/// profile and car: the line drifts toward the left limit along the straight.
+fn drifting_fx(slope: f64) -> Fx {
+    let mut fx = Fx::new();
+    fx.trajectory = Trajectory::linear_for_test(&fx.track, 2.0, slope);
+    fx
+}
+
+#[test]
+fn a_side_must_keep_the_body_inside_the_limits_over_the_whole_span_to_the_braking_point() {
+    // Race-level regression ruling: the reference line drifts left by 0.005 m per m, so the
+    // inside (left) side has room for the first ~200 m but its hold leaves `limit - 1 m`
+    // before the braking point; the right side keeps room all along.
+    let fx = drifting_fx(0.005);
+    let end = STRAIGHT_S + next_straight(&fx.track, &fx.speed_profile, STRAIGHT_S).length_m;
+    let inside = corner_inside_side(
+        &fx.track,
+        &fx.speed_profile,
+        &fx.trajectory,
+        fx.track.wrap_s(end),
+    );
+    assert_eq!(
+        inside,
+        EngagementSide::Left,
+        "the inside is the drifting side"
+    );
+    let mut sim = PassSim::new(&fx, STRAIGHT_S, COMMIT_GAP, COMMIT_LEAD_V);
+    let out = sim.tick();
+    assert_eq!(
+        sim.phase(),
+        Some(EngagementPhase::Commit),
+        "{:?}",
+        sim.counters()
+    );
+    let a = sim.attempt();
+    assert_eq!(
+        a.side,
+        EngagementSide::Right,
+        "the left hold leaves the limits ahead"
+    );
+    assert!(out.target.expect("target") < 0.0);
+    // The left hold really leaves `limit - 1 m` after the old probe length.
+    let q_left = 2.0 * fx.half_width + s_min(fx.model.risk_tolerance);
+    let t_end = fx.trajectory.t_at(end) + q_left + fx.half_width + 1.0;
+    assert!(t_end > fx.corridor.limit_bounds(end).1, "{t_end}");
+    let probe_end = STRAIGHT_S + a.l_out + d_complete(2.0 * fx.half_length) + PROBE_M;
+    let t_probe = fx.trajectory.t_at(probe_end) + q_left + fx.half_width + 1.0;
+    assert!(t_probe < fx.corridor.limit_bounds(probe_end).1, "{t_probe}");
+
+    // With no drift both sides pass the span: the inside (left) side is taken.
+    let flat = Fx::new();
+    let mut base = PassSim::new(&flat, STRAIGHT_S, COMMIT_GAP, COMMIT_LEAD_V);
+    base.tick();
+    assert_eq!(base.attempt().side, EngagementSide::Left);
+}
+
+#[test]
+fn gate_g_on_the_remaining_span_is_revalidated_every_tick_and_a_failure_aborts() {
+    let fx = Fx::new();
+    // The line later drifts by 0.01 m per m: the held offset would leave the limits ahead.
+    let bad = drifting_fx(0.01);
+    let mut sim = PassSim::new(&fx, STRAIGHT_S, COMMIT_GAP, COMMIT_LEAD_V);
+    sim.tick();
+    assert_eq!(sim.phase(), Some(EngagementPhase::Commit));
+    // Negative control: unchanged geometry keeps the pass going tick after tick.
+    for _ in 0..120 {
+        sim.tick();
+        assert_eq!(sim.counters().commit_span_aborts, 0);
+        assert!(matches!(
+            sim.phase(),
+            Some(EngagementPhase::Commit | EngagementPhase::Alongside)
+        ));
+    }
+    assert_eq!(sim.counters().aborts, 0);
+    // The geometry ahead changes: gate G fails on the remaining span, the pass aborts.
+    sim.rig.fx = &bad;
+    sim.tick();
+    let c = sim.counters();
+    assert_eq!((c.commit_span_aborts, c.aborts), (1, 1), "{c:?}");
+    assert_eq!(sim.phase(), Some(EngagementPhase::Aborted));
+    assert!(sim.attempt().abort_tick.is_some());
+}
+
 // ------------------------------------------------- Alongside, Resolve and the return
 
 /// The Commit scenario with the lead dropping back by 10 m/s once the pull-out has finished

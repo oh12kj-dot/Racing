@@ -222,7 +222,7 @@ fn t_core_task4_4_p1_offline_inactivity_matches_pristine_hash() {
                                                    // was 0xe454_5237_898e_5bf5. Re-frozen for Phase 5 P5-2 (docs/phase-5-p5-2a-results.md);
                                                    // the Amendment 7 value was 0x8607_2814_de76_7b47. Re-frozen for Phase 5 P5-2 Amendment 1
                                                    // (docs/phase-5-p5-2b-results.md); the P5-2 value was 0xc03b_b4d3_7507_8d5c.
-    const EXPECTED_B: u64 = 0xbe7e_d3f1_051a_97ef; // lateral redesign Amendment 2; previous 0x8239_a4f7_919a_7db3
+    const EXPECTED_B: u64 = 0x6c88_039a_c686_1727; // F-1/Commit fixes; previous 0xbe7e_d3f1_051a_97ef (Amendment 2 value; before that 0x8239_a4f7_919a_7db3)
     const EXPECTED_C: u64 = 0xeabd_f31e_7fc4_6e82; // lateral redesign Amendment 2; previous 0x584b_9010_c234_f1be
 
     let a = scenario_a_hash();

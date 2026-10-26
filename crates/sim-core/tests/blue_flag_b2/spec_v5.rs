@@ -484,7 +484,9 @@ pub const FIXTURES_V5: [FixtureV5; 11] = [
         // fallback (Amendment 7 item 3); the item 2 value was 0xe02740c412a5ad08.
         // Re-frozen for the lateral controller redesign Amendment 2
         // (docs/lateral-controller-redesign-results.md); the previous value was 0x82d473146badbe1b.
-        Expect::HeadBitwise(0x98b12850ae8011ff),
+        // Re-frozen for the F-1 lead-deceleration and Commit span fixes (docs/lateral-controller-redesign-results.md);
+        // the previous value was 0x98b12850ae8011ff.
+        Expect::HeadBitwise(0xb25915785a9b626b),
         AT_WARMUP,
         None,
         Release::Authority,

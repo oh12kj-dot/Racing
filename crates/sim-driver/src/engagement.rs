@@ -314,6 +314,9 @@ pub struct EngagementCounters {
     pub commit_gate_incomplete: u32,
     /// Ticks on which a moving path prevented the pull-out.
     pub commit_path_busy: u32,
+    /// Aborts of Commit or Alongside because gate G failed on the remaining span to the
+    /// braking point (race-level regression ruling).
+    pub commit_span_aborts: u32,
 }
 
 /// How a pass attempt ended.
@@ -1805,7 +1808,6 @@ impl EngagementMachine {
         let q_lead = lead.t - i.trajectory.t_at(track.wrap_s(lead.s));
         let s_brake = track.wrap_s(s + d_brake);
         let inside = corner_inside_side(track, i.speed_profile, i.trajectory, s_brake);
-        let room_len = |l_out: f64| (l_out + d_complete(hl_sum) + PROBE_M).min(d_brake);
         let mut rooms = [None, None];
         for (k, (side, sign)) in [(EngagementSide::Left, 1.0), (EngagementSide::Right, -1.0)]
             .into_iter()
@@ -1814,17 +1816,22 @@ impl EngagementMachine {
             let q = q_lead + sign * d_lat;
             let l_out =
                 offset_transition_length(q - start_offset, v, i.model.reaction_time, i.envelope);
-            let hold = LateralPath::Offset(OffsetPath {
-                start_s: s,
-                start_offset: q,
-                target: q,
-                l_trans: HELD_LINE_L_TRANS_M,
-            });
+            // Race-level regression ruling: a side is admissible only if the path to `q`
+            // (the transition, then the hold at `q`) passes gate G, including the body inside
+            // `limit_bounds - 1 m`, over the whole remaining span to the braking point.
             let ok = q.is_finite()
                 && l_out.is_finite()
-                && self.with_ctx(i, |ctx| {
-                    check_geometry(ctx, v, &hold, s, room_len(l_out)).body_ok
-                });
+                && self.span_clear(
+                    i,
+                    LateralPath::Offset(OffsetPath {
+                        start_s: s,
+                        start_offset,
+                        target: q,
+                        l_trans: l_out,
+                    }),
+                    v,
+                    d_brake,
+                );
             if ok {
                 rooms[k] = Some((side, q, l_out));
             }
@@ -1935,6 +1942,21 @@ impl EngagementMachine {
         }
     }
 
+    /// Gate G over `path` from the ego's station to the braking point `span` ahead (the whole
+    /// remaining Commit/Alongside span; race-level regression ruling).
+    fn span_clear(
+        &mut self,
+        i: &EngagementInput<'_>,
+        path: LateralPath,
+        v: f64,
+        span: f64,
+    ) -> bool {
+        let s = i.track.wrap_s(i.perceived.s);
+        self.with_ctx(i, |ctx| {
+            check_geometry(ctx, v, &path, s, span.max(0.0)).pass
+        })
+    }
+
     /// Gate T over the moving path with the opponent not exempt; on a failure the path is
     /// interrupted by an R5B settling (owner Engagement) and the pass holds the settled
     /// offset. Returns whether a settling or constant hold was installed.
@@ -1978,6 +2000,19 @@ impl EngagementMachine {
         if ok {
             return false;
         }
+        self.interrupt_pass_path(i, planner, pass)
+    }
+
+    /// Interrupts the pass's moving path with an R5B settling (owner Engagement), and the pass
+    /// then holds the settled offset. Returns whether a settling or constant hold was installed.
+    fn interrupt_pass_path(
+        &mut self,
+        i: &EngagementInput<'_>,
+        planner: &mut Planner,
+        pass: &mut PassState,
+    ) -> bool {
+        let s = i.track.wrap_s(i.perceived.s);
+        let v = i.perceived.speed.max(0.0);
         let outcome = self.with_ctx(i, |ctx| {
             planner.interrupt_with_settling(ctx, s, v, PathOwner::Engagement)
         });
@@ -2100,6 +2135,23 @@ impl EngagementMachine {
             let lead_gate = matches!(phase, EngagementPhase::Commit | EngagementPhase::Alongside)
                 .then(|| lead_margin(i, lead));
             self.revalidate_moving_path(i, planner, snapshot, &mut p, lead_gate);
+        }
+
+        // Gate G is revalidated on every tick of Commit and Alongside over the whole remaining
+        // span to the braking point (race-level regression ruling). The held or moving path
+        // that would leave `limit_bounds - 1 m` aborts the pass: an R5B settling interrupts a
+        // moving path (the existing machinery), then the Abort and its checked return.
+        if matches!(phase, EngagementPhase::Commit | EngagementPhase::Alongside) && !p.returning {
+            if let Some((_, path)) = planner.lateral_path() {
+                if !self.span_clear(i, path, v, d_brake) {
+                    self.counters.commit_span_aborts =
+                        self.counters.commit_span_aborts.saturating_add(1);
+                    if !p.interrupted && !path.is_complete(track, s) {
+                        self.interrupt_pass_path(i, planner, &mut p);
+                    }
+                    phase = self.begin_abort(&mut p, tick, v);
+                }
+            }
         }
 
         match phase {
