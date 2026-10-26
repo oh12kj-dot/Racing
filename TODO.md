@@ -1,7 +1,7 @@
 # TODO.md — 現在実行するタスク
 
 更新: 2026-10-25。まず[HANDOFF](HANDOFF.md)を読む。
-現在: **Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）**。以下のTASK-4-8/B2記述は履歴（Phase 4内で完了）。Phase 5は P5-1〜P5-1g 実装済み（P5-1g は gap述語 PASS・P3のみ FAIL）、Amendment 7（周回遅れ除外・world_to_track Newton fallback・最小車間確認）実装・検証済み。P5-2（実装9f7f57c）実装済み、fixture P5-2a は初回FAIL（下記）。次は Opus の裁定。
+現在: **Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）**。以下のTASK-4-8/B2記述は履歴（Phase 4内で完了）。Phase 5は P5-1〜P5-1g 実装済み（P5-1g は gap述語 PASS・P3のみ FAIL）、Amendment 7（周回遅れ除外・world_to_track Newton fallback・最小車間確認）実装・検証済み。P5-2（実装9f7f57c）・Amendment 1（実装3f94120）実装済み、fixture P5-2a/P5-2b は2回ともFAIL（下記）。次は Opus の再設計提案（stop rule）。
 [有限観測](docs/phase-4-blue-flag-forward-settling-results.md)は2,503,008候補の全件照合と全6出力の未改変SHA256再現まで完了。
 B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（ADR-0008）、B2-1〜B2-3、Amendment 2（448ea2d）、Amendment 3（cdae4d0）、Amendment 4（ea9a1ef）、Amendment 5（c642e98: 通過回廊=基準trajectory周り）実装済み。fixture v1は4/11 PASS、v2は1/11、v3は4/11、v4は8/11、v5（事前登録2caefa6、event-relative trigger）は8/11 PASS・3 FAIL、v6（事前登録7b81b60、Amendment 6）は9/11 PASS・2 FAIL、v7（事前登録777660d、Amendment 7）は10/11 PASS・1 FAIL（[結果v7](docs/phase-4-blue-flag-b2-fixture-results-v7.md)、[結果v6](docs/phase-4-blue-flag-b2-fixture-results-v6.md)、[v5](docs/phase-4-blue-flag-b2-fixture-results-v5.md)、[v4](docs/phase-4-blue-flag-b2-fixture-results-v4.md)、[v3](docs/phase-4-blue-flag-b2-fixture-results-v3.md)、v1/v2は[v1](docs/phase-4-blue-flag-b2-fixture-results.md)・[v2](docs/phase-4-blue-flag-b2-fixture-results-v2.md)に保持）。reserved-C2-ownershipは未証明。
 過去の全文・裁定はGit ced4d8e:TODO.mdに保存。
@@ -52,15 +52,11 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 - [x] Phase 5 Amendment 7（実装f9ef608・e64fe9d、[結果](docs/phase-5-amendment-7-results.md)）: (1) 確定周回が自車より少ない相手にはEngagementしない（`DriverObservation::laps_completed`＋`World::set_lap_credit`）、単独でB2 fixtures v5–v7 #4がPASSへ復帰。(2) `world_to_track` は固定点8回で未収束のときだけdamped Newton最大8回（収束済みはbitwise不変、ヘアピンのコース外点が収束）。(3) TASK-4-9 R1/R2最終コード: rear-end 0、criterion 3（centre）0、overtake 0、Pressure最小中心車間4.14/3.66mは横offset 4.6〜5.3m・bumper clearance 1.4〜1.7mで**重なりなし（blocking 0）**、整列かつ中心車間<車長はスタート30 s内の既知接触のみ。再凍結: task4_4 (a)(b)(c)、B2 fixture 11 v1 `0x2ac1702d75660de0` / v2–v7 `0x82d473146badbe1b`、R1 `0x14a68666975649cd` / R2 `0x4ca28e6b5f97c22d`。
 
 - [x] P5-2（straight-line pass、実装9f7f57c、fixture事前登録8a1b2be・1回実行、[結果](docs/phase-5-p5-2a-results.md)）: pass straight・exit setup（g_exit=g_close+c_corner·t_corner）・Commit（実測closing_1s＋slipstream、gate G/T lead非免除）・Alongside・Resolve・Abort/AbortLate・telemetry・単体テスト実装。**P5-2a FAIL（P1/P2）**: 2台fixtureでCommit 0回（評価13249 tickの97%が gain不足、gate T 20、path busy 178）。P3〜P6 PASS（heading_add最大0.0456、接触0、AbortLate 0、再現一致）。R1/R2: Commit 66/67、完走0・Alongside 0・全てabort（AbortLate 0、接触・rear-end 0、criterion 3 centre 0）。トレースではCommit後に車間が31.8→52.6 mへ開く（コーナー脱出の一過性closing 3.4 m/sをCommit時に測定、pull-out後はwake外でリードより1〜2 m/s遅い）。再凍結: task4_4 (b) `0xc03bb4d375078d5c`、R1 `0xdc6c8f84e1cc04cd` / R2 `0x29e6a160cb6fd16f`（B2 fixture 11は不変）。**2回目の不合格でOpus再設計（ユーザー指示）。**
+- [x] P5-2 Amendment 1（実装3f94120、fixture P5-2b事前登録39e3041・1回実行、[結果](docs/phase-5-p5-2b-results.md)）: Commitにtow条件（gap≤g_close+5m）、gainはclosing_1sのみ、latched leadのgate T（縦Σ半長・横Σ半幅+s_min）、abort stationをd_drop前倒し・lift v_lead−5。**P5-2b FAIL（P1/P2、2回目）**: 2台fixtureでCommit 0回（評価13249 tickの96.8%がtow外、gain不足226、距離不足203、gate Tへ到達0）。P3〜P6 PASS（heading_add最大0.0456、接触0、AbortLate 0、再現一致）。R1/R2もCommit 0（tow外98.1%）、overtake 0、接触はstart-phaseのみ、criterion 3 centre 0。再凍結: task4_4 (b) `0x8239a4f7919a7db3`、R1 `0x22ad887f9d5015b2` / R2 `0xa001cf04f9e6cb7a`（B2 fixture 11は不変）。**stop ruleによりOpus再設計提案へ。**
 
 # NEXT SONNET TASK
 
-[P5-2 Amendment 1](docs/phase-5-engagement.md): Commitにtow条件（gap≤g_close+5m）、gain条件はclosing_1sのみ（Δv_slipはtelemetry）、latched leadへのgate T縦marginをΣ半長（+10m無し）・横Σ半幅+s_min、abort stationをd_drop=v·(2Σ半長+5m)/(5m/s)だけ前倒しliftをv_lead−5m/s。fixture P5-2bを先にcommitし1回実行（stop ruleの2回目）。Sonnet high。
-
-IMPORTANT IMPLEMENTATION CONTRACT:
-- lead以外の車のgate Tは標準のまま。重なり中は戻らない規則不変。新規RNG禁止、CRITICAL不変。
-- 定数は契約どおり、結果を見て変えない。変わったdigestは旧→新で列挙。R1/R2報告（scratch runner削除）。
-- P5-2bが不合格ならamendせずOpus再設計提案へ。
+**Opus 再設計提案（stop rule）**: P5-2b（P5-2 Amendment 1）が不合格。Sonnet は amend せず、Opus の再設計提案を待つ。材料は[P5-2b結果](docs/phase-5-p5-2b-results.md)と[P5-2a結果](docs/phase-5-p5-2a-results.md)。
 
 ## 別件（B2外）
 

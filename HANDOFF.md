@@ -5,9 +5,10 @@
 
 ## 再開点
 
-**Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）。** Phase 5 は P5-1g＋Amendment 7 まで実装・検証済み。P5-2（直線パス）は実装9f7f57cまで完了、**fixture P5-2a は初回FAIL。次は Opus の裁定**（[結果](docs/phase-5-p5-2a-results.md)、TODO の NEXT）。
+**Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）。** Phase 5 は P5-1g＋Amendment 7、P5-2＋Amendment 1 まで実装・検証済み。**fixture P5-2a・P5-2b は2回ともFAIL。stop rule により次は Opus の再設計提案**（[P5-2b結果](docs/phase-5-p5-2b-results.md)、TODO の NEXT）。
 
-1. Phase 5 P5-2（実装9f7f57c、fixture事前登録8a1b2be、[結果](docs/phase-5-p5-2a-results.md)）: 2台fixtureはCommit 0回でFAIL（P1/P2、P3〜P6はPASS）。評価13249 tickの97%が gain不足。24台R1/R2はCommit 66/67だが全てabort（Alongside 0、AbortLate 0、接触0）。トレース: Commit時のclosing_1s（コーナー脱出の一過性）はpull-out後に維持されず、車間が31.8→52.6 mへ開く。gate T（lead非免除）とgainの窓は狭い（closing 6 m/sで車間40〜46 mのみ）。再凍結: task4_4 (b) 0xc03bb4d375078d5c、R1 0xdc6c8f84e1cc04cd / R2 0x29e6a160cb6fd16f。2回目の不合格でOpus再設計。
+1. Phase 5 P5-2 Amendment 1（実装3f94120、fixture事前登録39e3041、[結果](docs/phase-5-p5-2b-results.md)）: 2台fixtureはCommit 0回でFAIL（P1/P2、P3〜P6はPASS）。評価13249 tickの96.8%がtow外（gap>g_close+5m）、gain不足226、距離不足203。攻撃車は直線で自車free-air速度の0.943でleadに離され、直線ではtowを保てない。24台R1/R2もCommit 0（tow外98.1%）、overtake 0、接触はstart-phaseのみ。gate Tのlead専用margin・前倒しabort stationは実走で未発動（単体テストのみ）。再凍結: task4_4 (b) 0x8239a4f7919a7db3、R1 0x22ad887f9d5015b2 / R2 0xa001cf04f9e6cb7a。2回目の不合格のため、amendせずOpus再設計提案を待つ。
+   前（P5-2a, 実装9f7f57c, [結果](docs/phase-5-p5-2a-results.md)）: 2台fixtureCommit 0回、R1/R2はCommit 66/67で全てabort（Commitはtow外の約34 mで一過性closingによる）。
    前: Phase 5: P5-1g（実装b5039dc、[結果](docs/phase-5-p5-1g-results.md)）は gap述語PASS・P3のみFAIL（Opusが事前登録の読みでFAIL確定、直線の脱出速度欠損はP5-2へ）。Amendment 7（実装 f9ef608 周回遅れ除外 / e64fe9d world_to_track Newton fallback、[結果](docs/phase-5-amendment-7-results.md)）: 周回遅れ相手にはEngagementしない（観測 `laps_completed`＋`World::set_lap_credit`）でB2 fixtures v5–v7 #4がPASS復帰、`world_to_track` は未収束時のみdamped Newton（収束済みbitwise不変）。TASK-4-9 R1/R2最終コード: rear-end 0、criterion 3（centre）0、overtake 0、Pressure最小中心車間4.14/3.66mは横offset 4.6〜5.3m・clearance 1.4〜1.7mで重なりなし（blocking 0）。再凍結: task4_4 (a) 0x95f230247865c568 / (b) 0x86072814de767b47 / (c) 0x584b9010c234f1be、B2 fixture 11 v1 0x2ac1702d75660de0 / v2–v7 0x82d473146badbe1b、R1 0x14a68666975649cd / R2 0x4ca28e6b5f97c22d。
    旧: TASK-4-9（[結果](docs/phase-4-task-4-9-results.md)）は判定1/2/5/6 PASS、判定3は補正定義（centre gap < MIN_GAP_M が1.0s超）で R1・R2とも0違反。
 2. note: 判定4 R1 は NO_EXPOSURE（旗0、周回遅れなし）。青旗は B2 fixtures と Stage C で受け入れ済み。周回遅れが発生するようになったら Stage C を再実行。
