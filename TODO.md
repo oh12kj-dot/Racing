@@ -58,12 +58,11 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-[Controller契約 Amendment 1](docs/controller-throttle-law.md): 作業ツリーの未commit throttle修正を保持したまま、横インナーループのgain scheduleを事前登録の安定仕様（40/50/60/70 m/sで±2m offset stepと0.05rad heading外乱: 発散なし、overshoot≤0.5m、3s以内に|誤差|≤0.3m、limit外なし、spin無し）を満たすよう設計→throttle修正と同時にcommit（全再凍結表）→元契約の手順5再受け入れ。Sonnet high。
+[Controller契約 Amendment 2](docs/controller-throttle-law.md): 仕様に50/60 m/sのsettling割り込みケースを追加してcommit→(a)45 m/s超でpreview時間を線形増加（≤45 m/sはbitwise不変、LOOKAHEAD_MAXは75 m/sまで非binding）、(b)gain schedule、(c)必要時のみsettling span≥0.5s·v。仕様＋workspace（B2 v7 #3含む）合格でthrottle修正と同時commit→再受け入れ。Sonnet high。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
-- 変更可はloop_gain_scaleと高速域のK_HEADING/K_YAW_DAMP速度依存のみ。速度capで隠さない。
-- 安定仕様テストをgain変更前に先にcommit（仕様の事前登録）。試したscheduleと結果を全記録。
-- 行動assertion（T-AI-02等、B2 v7 #3含む）は変更しない。新規RNG禁止、CRITICAL不変、sim-vehicle不変。
+- 70 m/s基準は緩めない。試した構成と結果を全記録。行動assertionは変更しない。
+- 不合格なら停止報告（Opusがユーザーと判断）。新規RNG禁止、CRITICAL不変、sim-vehicle不変。
 
 ## 別件（B2外）
 

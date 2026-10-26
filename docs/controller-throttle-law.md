@@ -110,3 +110,39 @@ every lateral move at speed. The fix is in the controller, not a speed cap.
    re-freeze table, once the specification and the workspace pass, including
    B2 v7 #3. Then continue with step 5 (re-acceptance) of the original
    contract.
+
+## Amendment 2 (2026-10-26, Opus): structural high-speed fix allowed
+
+The gains-only search (spec commits d1b4b36/5e6d784, controller unchanged) shows:
+
+- The two inner-loop gains leave only a narrow valley. At 70 m/s the outer
+  path-following mode is only ≈0.15 damped.
+- The best schedule passes 19/20 spec cases and still fails fixture_03, which
+  spins at ≈51 m/s after a 32 m Avoidance settling interruption.
+
+A structural cause is consistent with this. The pure-pursuit preview is
+`3 m + 0.45 s·v`, clamped to `LOOKAHEAD_MAX_M = 45 m`. At 70 m/s that is
+0.49 s of preview, short for a driver at that speed. PP's effective lateral
+gain grows ∝ 1/L_d², and the steering lag and rate limit add phase loss.
+
+1. **Spec, as amended by the implementer, accepted.** Use the baseline
+   offset, the s=300/330 starts and the excited variants. Add **one** case
+   per v ∈ {50, 60}: an OffsetPath interrupted by an R5B settling with the
+   shortest registered span. This is the fixture_03 excitation. Criteria are
+   unchanged, and **the 70 m/s criteria are not relaxed**. Commit the
+   addition before any change.
+2. **Allowed changes, in order of preference.**
+   - **(a) Speed-scheduled preview.** `LOOKAHEAD_TIME_S` is unchanged up to
+     45 m/s and rises linearly above it. `LOOKAHEAD_MAX_M` is raised so that
+     the clamp does not bind below 75 m/s. The low-speed and cornering
+     behaviour (≤45 m/s) is therefore bitwise unchanged.
+   - **(b) The inner-loop gain schedule (Amendment 1).**
+   - **(c) Settling start smoothness:** require the R5B settling span to be
+     ≥ 0.5 s·v, by rejecting shorter registered pairs at that speed.
+
+   (c) is a lateral.rs change, allowed only if (a)+(b) cannot pass the
+   settling case. Record every configuration tried with its spec result.
+3. **Stop rule.** If no configuration in (a)+(b)+(c) meets the spec and the
+   workspace (including B2 v7 #3), stop and report. Opus then decides with
+   the user. Options include a lower-speed vehicle class or reverting the
+   throttle fix.
