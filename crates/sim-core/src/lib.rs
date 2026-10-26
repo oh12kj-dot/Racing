@@ -28,6 +28,7 @@ mod ground;
 mod racing_line;
 pub mod rng;
 mod traffic;
+pub mod variants;
 mod wake;
 mod world;
 

@@ -192,6 +192,11 @@ pub struct World {
     drivers: Vec<Option<Driver>>,
     /// 起動時に 1 回だけ生成して取り付ける走行計画。
     racing_line: Option<RacingLine>,
+    /// 車種別の走行計画 cache（`VehicleParams::name` をキーとする。ADR-0010）。既定は空で、
+    /// 空の間は全車が `racing_line` を使う（単一 spec の World は従来とビット同一）。
+    spec_lines: Vec<(String, RacingLine)>,
+    /// `vehicles` と並行。`Some(k)` ならその車の Driver は `spec_lines[k]` を使う。
+    car_line: Vec<Option<usize>>,
     /// Driver フェーズが書き、物理フェーズが読む入力バッファ。毎 tick 再確保しない。
     input_buf: Vec<ControlInput>,
     /// [`World::step_sim_tick_with`] が overrides 配列を組み立てるための使い回しバッファ。
@@ -242,6 +247,8 @@ impl World {
             vehicles: Vec::new(),
             drivers: Vec::new(),
             racing_line: None,
+            spec_lines: Vec::new(),
+            car_line: Vec::new(),
             input_buf: Vec::new(),
             override_scratch: Vec::new(),
             neighbour_scratch: Vec::new(),
@@ -293,6 +300,43 @@ impl World {
     #[inline]
     pub fn racing_line(&self) -> Option<&RacingLine> {
         self.racing_line.as_ref()
+    }
+
+    /// 車種（`VehicleParams::name`）別の走行計画を登録する（ADR-0010）。
+    ///
+    /// 同名の登録は置き換える。名前が登録済みの車種の車は [`World::spawn_with_driver`] で
+    /// この計画を使い、未登録の車種は [`World::attach_racing_line`] の計画を使う。
+    /// スポーン済みの車がいない状態で呼ぶこと。
+    pub fn attach_spec_racing_line(&mut self, spec_name: &str, line: RacingLine) {
+        if let Some(slot) = self.spec_lines.iter_mut().find(|(n, _)| n == spec_name) {
+            slot.1 = line;
+        } else {
+            self.spec_lines.push((spec_name.to_owned(), line));
+        }
+    }
+
+    /// 4 車種（[`crate::variants`]）の走行計画を A, B, C, D の順に生成して取り付ける。
+    ///
+    /// 既定の走行計画（`attach_racing_line`）には A の計画を使い、B/C/D を車種別 cache へ
+    /// 登録する。混合フィールド用（単一 spec の World はこれを呼ばない）。
+    pub fn attach_variant_racing_lines(&mut self, step_m: f64) {
+        let a = crate::variants::variant_params(0);
+        let line_a = RacingLine::generate(&self.track, &a, step_m);
+        self.attach_racing_line(line_a);
+        self.spec_lines.clear();
+        for k in 1..crate::variants::VARIANT_COUNT {
+            let p = crate::variants::variant_params(k);
+            let line = RacingLine::generate(&self.track, &p, step_m);
+            self.attach_spec_racing_line(&p.name, line);
+        }
+    }
+
+    /// その車の Driver が使う走行計画（車種別 cache、無ければ既定）。
+    pub fn racing_line_of(&self, id: VehicleId) -> Option<&RacingLine> {
+        match self.car_line.get(id.0).copied().flatten() {
+            Some(k) => Some(&self.spec_lines[k].1),
+            None => self.racing_line.as_ref(),
+        }
     }
 
     /// AI を持つ車の直近の [`Driver`]（読み出しのみ）。
@@ -410,13 +454,16 @@ impl World {
         model: DriverModel,
         rng: Rng,
     ) -> Result<VehicleId, WorldError> {
-        if self.racing_line.is_none() {
+        let spec_line = self.spec_lines.iter().position(|(n, _)| *n == params.name);
+        if self.racing_line.is_none() && spec_line.is_none() {
             return Err(WorldError::NoRacingLine);
         }
         // Driver::new は PerformanceEnvelope / Controller に params を要するので先に複製する。
         let driver = Driver::new(model, &params, rng)?;
         let (vehicle, coord) = self.build_vehicle(params, start_s, start_t)?;
-        Ok(self.push_entry(vehicle, coord, Some(driver)))
+        let id = self.push_entry(vehicle, coord, Some(driver));
+        self.car_line[id.0] = spec_line;
+        Ok(id)
     }
 
     /// スポーン座標を検証し、静的つり合いの車高で [`Vehicle`] を構築する。
@@ -471,6 +518,7 @@ impl World {
             last_crossing: LapCrossing::None,
         });
         self.drivers.push(driver);
+        self.car_line.push(None);
         self.blue_flags.push(None);
         self.lap_credit.push(0);
         self.lateral_offset_target.push(0.0);
@@ -644,6 +692,8 @@ impl World {
                 vehicles,
                 drivers,
                 racing_line,
+                spec_lines,
+                car_line,
                 lateral_offset_target,
                 aero_wake_enabled,
                 last_aero_wakes,
@@ -661,9 +711,12 @@ impl World {
                         Some(driver) => {
                             // AI 付きの車が存在するなら racing_line は必ず取り付け済み
                             // （spawn_with_driver が保証する）。防御的に unwrap しない。
-                            let line = racing_line
-                                .as_ref()
-                                .expect("racing line present when a driver exists");
+                            let line = match car_line[i] {
+                                Some(k) => &spec_lines[k].1,
+                                None => racing_line
+                                    .as_ref()
+                                    .expect("racing line present when a driver exists"),
+                            };
                             let entry = &vehicles[i];
                             if traffic_enabled {
                                 crate::traffic::collect_candidates(
