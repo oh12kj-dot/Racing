@@ -5,13 +5,10 @@
 
 ## 再開点
 
-**Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）。** Phase 5 は P5-1g＋Amendment 7、P5-2＋Amendment 1 まで実装・検証済み。**fixture P5-2a・P5-2b・P5-2c は全てFAIL。次は Opus の裁定（braking-zone pass 提案）**（[P5-2b結果](docs/phase-5-p5-2b-results.md)、TODO の NEXT）。
+**Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）。** Phase 5 は P5-1g＋Amendment 7、P5-2＋Amendment 1 まで実装・検証済み。fixture P5-2a・P5-2b・P5-2c は全てFAIL。**次は横制御再設計の独立Opus audit（TODO の NEXT）**。
 
-1. 車種差（ADR-0010、実装b0a6d68、[結果](docs/phase-5-car-variation-results.md)）: spec gt_proto_b/c/d と World のspec別走行計画を実装。単一specの既存digestは全て不変。混合24台60分（seed 0x4900_0001）は基準1・2 PASS・追い抜き0・Commit 0。**fixture P5-2c（attacker B pace1 / lead C pace0、事前登録1f4155e）はCommit 0回でFAIL（P1/P2）**: spec差はあるが攻撃車は自車free-air比0.935で走りtow外のまま。次はOpusの裁定と次スライス（braking-zone pass）。
-   前: Phase 5 P5-2 Amendment 1（実装3f94120、fixture事前登録39e3041、[結果](docs/phase-5-p5-2b-results.md)）: 2台fixtureはCommit 0回でFAIL（P1/P2、P3〜P6はPASS）。評価13249 tickの96.8%がtow外（gap>g_close+5m）、gain不足226、距離不足203。攻撃車は直線で自車free-air速度の0.943でleadに離され、直線ではtowを保てない。24台R1/R2もCommit 0（tow外98.1%）、overtake 0、接触はstart-phaseのみ。gate Tのlead専用margin・前倒しabort stationは実走で未発動（単体テストのみ）。再凍結: task4_4 (b) 0x8239a4f7919a7db3、R1 0x22ad887f9d5015b2 / R2 0xa001cf04f9e6cb7a。2回目の不合格のため、amendせずOpus再設計提案を待つ。
-   前（P5-2a, 実装9f7f57c, [結果](docs/phase-5-p5-2a-results.md)）: 2台fixtureCommit 0回、R1/R2はCommit 66/67で全てabort（Commitはtow外の約34 mで一過性closingによる）。
-   前: Phase 5: P5-1g（実装b5039dc、[結果](docs/phase-5-p5-1g-results.md)）は gap述語PASS・P3のみFAIL（Opusが事前登録の読みでFAIL確定、直線の脱出速度欠損はP5-2へ）。Amendment 7（実装 f9ef608 周回遅れ除外 / e64fe9d world_to_track Newton fallback、[結果](docs/phase-5-amendment-7-results.md)）: 周回遅れ相手にはEngagementしない（観測 `laps_completed`＋`World::set_lap_credit`）でB2 fixtures v5–v7 #4がPASS復帰、`world_to_track` は未収束時のみdamped Newton（収束済みbitwise不変）。TASK-4-9 R1/R2最終コード: rear-end 0、criterion 3（centre）0、overtake 0、Pressure最小中心車間4.14/3.66mは横offset 4.6〜5.3m・clearance 1.4〜1.7mで重なりなし（blocking 0）。再凍結: task4_4 (a) 0x95f230247865c568 / (b) 0x86072814de767b47 / (c) 0x584b9010c234f1be、B2 fixture 11 v1 0x2ac1702d75660de0 / v2–v7 0x82d473146badbe1b、R1 0x14a68666975649cd / R2 0x4ca28e6b5f97c22d。
-   旧: TASK-4-9（[結果](docs/phase-4-task-4-9-results.md)）は判定1/2/5/6 PASS、判定3は補正定義（centre gap < MIN_GAP_M が1.0s超）で R1・R2とも0違反。
+1. **横制御再設計（Amendment 2、実装bb19dd0）はcommit済み・独立Opus audit待ち**（[結果](docs/lateral-controller-redesign-results.md)）。δ=(1−w)δ_old+wδ_new、w=smoothstep(45,55 m/s)、≤45 m/sはHEAD則とbitwise。spec 22/22・設計判定・行動test・全workspace PASS、free-air全8セル速い。hash再凍結済み（旧→新表は結果文書）。**再受け入れは未達**: TASK-4-9 R1/R2・混合24台は基準1・2 FAIL（ヘアピン進入の追突、s≈430 Commit pass中の縁外オーバーシュート）、R1は停止車で基準4もFAIL、B2 v8は5/11 FAIL（非initiation、[v8結果](docs/phase-4-blue-flag-b2-fixture-results-v8.md)）、S-08はN-2停止（参照木も同じ）、P5-2c run 2はP1のみFAIL（Commit 4、完走0）。修正せず報告のみ。次は Opus audit と裁定（TODO の NEXT）。
+   前: 車種差（ADR-0010、実装b0a6d68、[結果](docs/phase-5-car-variation-results.md)）: spec gt_proto_b/c/d と World のspec別走行計画。fixture P5-2c（事前登録1f4155e）run 1 はCommit 0でFAIL。P5-2a/2b も FAIL（[P5-2b結果](docs/phase-5-p5-2b-results.md)）。Opus の braking-zone pass 提案を待っていた。
 2. note: 判定4 R1 は NO_EXPOSURE（旗0、周回遅れなし）。青旗は B2 fixtures と Stage C で受け入れ済み。周回遅れが発生するようになったら Stage C を再実行。
 3. Phase 5 材料: drop-off候補148/161（ヘアピンs≈3280に集中）、overtake 0、car22→21 ヘアピン出口は centre gap 約9-15m / 約13m/s。
 

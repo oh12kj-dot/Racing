@@ -1,6 +1,6 @@
 # TODO.md — 現在実行するタスク
 
-更新: 2026-10-25。まず[HANDOFF](HANDOFF.md)を読む。
+更新: 2026-10-26。まず[HANDOFF](HANDOFF.md)を読む。
 現在: **Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）**。以下のTASK-4-8/B2記述は履歴（Phase 4内で完了）。Phase 5は P5-1〜P5-1g 実装済み（P5-1g は gap述語 PASS・P3のみ FAIL）、Amendment 7（周回遅れ除外・world_to_track Newton fallback・最小車間確認）実装・検証済み。P5-2（実装9f7f57c）・Amendment 1（実装3f94120）実装済み、fixture P5-2a/P5-2b は2回ともFAIL（下記）。次は Opus の再設計提案（stop rule）。
 [有限観測](docs/phase-4-blue-flag-forward-settling-results.md)は2,503,008候補の全件照合と全6出力の未改変SHA256再現まで完了。
 B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（ADR-0008）、B2-1〜B2-3、Amendment 2（448ea2d）、Amendment 3（cdae4d0）、Amendment 4（ea9a1ef）、Amendment 5（c642e98: 通過回廊=基準trajectory周り）実装済み。fixture v1は4/11 PASS、v2は1/11、v3は4/11、v4は8/11、v5（事前登録2caefa6、event-relative trigger）は8/11 PASS・3 FAIL、v6（事前登録7b81b60、Amendment 6）は9/11 PASS・2 FAIL、v7（事前登録777660d、Amendment 7）は10/11 PASS・1 FAIL（[結果v7](docs/phase-4-blue-flag-b2-fixture-results-v7.md)、[結果v6](docs/phase-4-blue-flag-b2-fixture-results-v6.md)、[v5](docs/phase-4-blue-flag-b2-fixture-results-v5.md)、[v4](docs/phase-4-blue-flag-b2-fixture-results-v4.md)、[v3](docs/phase-4-blue-flag-b2-fixture-results-v3.md)、v1/v2は[v1](docs/phase-4-blue-flag-b2-fixture-results.md)・[v2](docs/phase-4-blue-flag-b2-fixture-results-v2.md)に保持）。reserved-C2-ownershipは未証明。
@@ -56,13 +56,13 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 - [x] 車種差（ADR-0010、実装b0a6d68、[結果](docs/phase-5-car-variation-results.md)）: spec gt_proto_b/c/d、World内spec別RacingLine cache、混合フィールドhelper。単一specのWorld・既存digest/goldenは不変（全workspace PASS、R2 0xa001cf04f9e6cb7a一致）。free-air: B pace1の直線最高速 +1.0 m/s、B pace1対C pace0は4.9 m/s差。混合24台60分（seed 0x4900_0001）: 基準1・2 PASS、基準3 centre 0違反、overtake 0、Commit 0（tow外98.0%）。**fixture P5-2c（事前登録1f4155e・1回実行）FAIL（P1/P2）**: Commit 0回、評価12,762 tickの96.6%がtow外、attackerは自車free-air比0.935で走り直線のgapが拡大（27→41 m）。P3〜P6 PASS。再試行・調整なし。
 
-# NEXT SONNET TASK
+# NEXT
 
-[横制御再設計 Amendment 2](docs/lateral-controller-redesign.md): δ=(1−w)δ_old+wδ_new（w=smoothstep(45,55,v)、w=0でHEAD則とbitwise同一）、積分は削除（M2の5状態LQR＋predictorへ戻す）、plan_settlingで45 m/s超はH/v≥2.5/ω_n,min(v)の対のみ許可。spec 22/22・全行動test・設計判定→commit→B2 fixture失敗を前提/挙動に分類（前提はv8、挙動は停止）→再受け入れ。Sonnet high。
+**横制御再設計（Amendment 2、実装bb19dd0）の独立 Opus audit（1回、bounded）**。evidence: [設計・裁定](docs/lateral-controller-redesign.md)、[結果](docs/lateral-controller-redesign-results.md)、[B2 v8結果](docs/phase-4-blue-flag-b2-fixture-results-v8.md)。
 
-IMPORTANT IMPLEMENTATION CONTRACT:
-- 定数（45/55 m/s、2.5）は固定、結果で変えない。行動assertionは変更しない。不合格は停止報告。
-- sim-vehicleはread-only、新規RNG禁止、CRITICAL不変。
+- 受け入れ: spec 22/22・設計判定・≤45 m/s bitwise・行動test・free-air（全8セル速い、ヘアピン周回平均 −0.95% 以内）は PASS。再凍結済み（旧→新表は結果文書）。
+- 未達（Opus裁定待ち。修正は裁定後）: (1) TASK-4-9 R1/R2・混合24台の基準1・2が FAIL（ヘアピン進入 s≈3250–3350 の追突、Commit pass 中の s≈430 での縁外オーバーシュート、R1 は停止車13で基準4も FAIL）。(2) B2 v8: 5/11 FAIL（#1/#3/#4/#7 非initiation: v7配信駅でも 55.5 m/s で Geometry 不成立、#8 は v7 同様）。(3) S-08 は N-2 で停止（throttle-fix参照木でも同一）。(4) P5-2c run 2 は P1 のみ FAIL（Commit 4、完走0）。
+- 制約: sim-vehicle は read-only、新規RNG禁止、CRITICAL不変。定数（45/55 m/s、2.5）と行動assertionは結果で変えない。
 
 ## 別件（B2外）
 

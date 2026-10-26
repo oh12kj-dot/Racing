@@ -1,0 +1,139 @@
+# Lateral controller redesign: results
+
+2026-10-26. Contract and rulings: [lateral-controller-redesign.md](lateral-controller-redesign.md) (Amendment 2 and
+"Ruling after Amendment 2 verification"). Implementation commit `bb19dd0`; B2 fixtures v8 spec `b480af6`, v8 results
+`5e9e827`. `crates/sim-vehicle/**` was not touched. Failures below are reported with evidence and were not fixed
+(the ruling and the task say they go to an Opus disposition).
+
+## 1. Design as committed
+
+- Command: `delta = (1 - w) * delta_old + w * delta_new`, `w = smoothstep(45, 55 m/s, v)`. At `v <= 45 m/s` (`w = 0`)
+  the command is bitwise the HEAD law (golden test over 8,000 ticks).
+- `delta_new`: the 5-state LQR plus delay predictor (the model-based law of the design check); the integral state is
+  removed. `plan_settling` allows above 45 m/s only the `(H, v)` pairs with `H/v >= 2.5/omega_n,min(v)`
+  (`Planner::set_settle_bandwidth`, wired in `Driver::new`).
+- The throttle-law fix and the lateral-aware traction cap (item 1 of `controller-throttle-law.md`) are part of the
+  same change set. The constants (45, 55, 2.5) are the fixed ones of the contract and were not tuned on results.
+
+## 2. Spec and design check
+
+- Stability spec `controller_high_speed_stability.rs` (un-ignored): **22/22 PASS** (v = 40, 50, 60, 70 m/s: steps,
+  heading offset, excited steps, settle; including 70 m/s, not relaxed; yaw_max at most 0.533 rad/s, speeds held).
+- Design check (`lateral_control.rs`, specs A to D x precision {0, 0.5, 1}, every grid speed): PASS, worst zeta 0.636,
+  worst omega_n 2.95 rad/s.
+- Bitwise HEAD law at <= 45 m/s: PASS (`no_signal_golden`). All behavioural workspace assertions pass (P4/P5, grid
+  start, race start, T-AI, `t_drv_05`).
+
+## 3. Re-freeze (hash tests only; each value confirmed by running the test before it was changed)
+
+| Test | Previous | New |
+|---|---|---|
+| `blue_flag_b2_fixtures` fixture 11 (v1) | `0x2ac1702d75660de0` | `0x4caa2075d3846eff` |
+| `blue_flag_b2_fixtures_v2` to `_v7` fixture 11 | `0x82d473146badbe1b` | `0x98b12850ae8011ff` |
+| `task4_4_inactivity` (a) | `0x95f230247865c568` | `0x2bbc031c4c3b08aa` |
+| `task4_4_inactivity` (b) | `0x8239a4f7919a7db3` | `0xbe7ed3f1051a97ef` |
+| `task4_4_inactivity` (c) | `0x584b9010c234f1be` | `0xeabdf31e7fc46e82` |
+| `blue_flag_transport` `frozen_pre_b1_trace`, `a_deferred_maneuver_leaves_the_flagged_trace_unchanged` | `0x9ac0a1b58ed05100` | `0xc9a23b6e349097ab` |
+| `blue_flag_transport` `refreshed_signals_reach_the_state_machine_deterministically` | `0xfca7601119a1e674` | `0x2e00811bc3c9231a` |
+
+B2 v4 to v7 fixtures #1, #3, #4, #7 fail only by non-initiation (episodes started 0) and are `#[ignore]`d as superseded by
+v8 with predicates unchanged (v4: #1, #7; v5, v6: #1, #4, #7; v7: #1, #3, #4, #7). The five pre-existing dead-code errors
+of `phase5_p5_2c/spec.rs` got `#[allow(dead_code)]`. After the commit: `cargo test --release --workspace` has 0 failures.
+
+## 4. Free-air table (Aoyama, solo, 3 laps after the first crossing, pace 0 / 1)
+
+Reference: the throttle-fix free-air table (same code with the old lateral law). New values are from
+`diag_free_air_table` on `bb19dd0`; hairpin minimum is the minimum speed within +-100 m of s = 3310 m.
+
+| spec pace | best lap new / ref [s] | lap delta | hairpin min (best lap) new / ref [m/s] | delta | hairpin min, 3-lap mean new / ref | delta |
+|---|---|---|---|---|---|---|
+| A 0 | 91.333 / 91.383 | -0.05% | 12.97 / 13.36 | **-2.92%** | 13.240 / 13.287 | -0.35% |
+| A 1 | 86.867 / 87.017 | -0.17% | 14.19 / 14.23 | -0.28% | 14.307 / 14.290 | +0.12% |
+| B 0 | 90.983 / 91.067 | -0.09% | 13.38 / 13.20 | +1.36% | 13.307 / 13.247 | +0.45% |
+| B 1 | 86.683 / 86.950 | -0.31% | 14.19 / 14.12 | +0.50% | 14.190 / 14.103 | +0.61% |
+| C 0 | 91.367 / 91.417 | -0.05% | 13.31 / 13.17 | +1.06% | 13.347 / 13.327 | +0.15% |
+| C 1 | 86.817 / 86.900 | -0.10% | 13.89 / 14.20 | **-2.18%** | 14.197 / 14.333 | -0.95% |
+| D 0 | 91.317 / 91.350 | -0.04% | 13.17 / 13.31 | -1.05% | 13.180 / 13.253 | -0.55% |
+| D 1 | 86.833 / 86.867 | -0.04% | 14.17 / 14.32 | -1.05% | 14.320 / 14.397 | -0.53% |
+
+Lap time is faster in all 8 cells (0.04% to 0.31%). The straight peak speeds are 62.2 to 68.5 m/s (reference 62.2 to
+68.6). **Hairpin criterion (ruling item 1):** applied as written to the best-lap cell, A0 (-2.92%) and C1 (-2.18%) fail the
+2% limit and this is recorded as a FAIL of that measure, non-blocking by the ruling (the hairpin minimum lies in the
+`w = 0` region, which is bitwise the HEAD law; the lap-to-lap spread is 2% to 4%, so the single-lap measure is
+noise-dominated). On the lap mean, the future measure, the worst cell is C1 at -0.95%, inside the 2% limit.
+
+## 5. B2 fixtures v8 (one run)
+
+[Results](phase-4-blue-flag-b2-fixture-results-v8.md). Delivery tick 1388 (yielder at s 2431.6 m; its speed is the
+55.5 m/s profile speed, not the 46.8 m/s of v7, which cannot be matched by placement). **6/11 PASS (#2, #5, #6, #9, #10,
+#11); #1, #3, #4, #7 FAIL by non-initiation (episodes started 0): `Deferred(Geometry)` already at s 2446.5 m, 55.8 m/s,
+then `PasserNotClosing`; #3 does not reach its Avoidance-interruption scenario (the hazard is never spawned); #8 FAIL
+as in v7.** Monitors in windows: 0; contacts 0.
+
+## 6. Re-acceptance (scratch runner copy of the TASK-4-9 harness, deleted after; evidence in `target/reaccept-lateral/`)
+
+The scratch runner is the TASK-4-9 runner (24 cars, 3600 s) with the engagement counters summed over cars; the mixed field
+uses `variants::mixed_field_params(i)` (A/B/C/D by `i mod 4`) and `attach_variant_racing_lines`. Reference values are the
+pre-redesign ones of [TASK-4-9](phase-4-task-4-9-results.md) and [car variation](phase-5-car-variation-results.md).
+
+| | R1 (seed `0x5C00_0001`) | R2 (seed `0x4900_0001`) | Mixed 24-car (seed `0x4900_0001`) |
+|---|---|---|---|
+| digest | `0x7f20b3ee260064d0` | `0x6563924eded2215a` | `0x154d726d34da0873` |
+| criterion 1 integrity | **FAIL**: wheel points > 1 m beyond the limits 825,151 (209,234 car-ticks, worst -196.6 m, car 13, tick 129532); recoveries 0, non-finite 0, Suspect crossings 2 | **FAIL**: 6,792 (3,571 car-ticks, worst -2.15 m, car 2, tick 38752, s 810.5) | **FAIL**: 1,306 (743 car-ticks, worst -2.54 m, car 19, tick 149670, s 2729.1) |
+| criterion 2 rear-end outside excluded windows | **FAIL**: 260 ticks (42 runs) | **FAIL**: 425 ticks (65 runs) | **FAIL**: 157 ticks (29 runs) |
+| criterion 3, centre gap | 1 violation (longest 116 ticks) | 0 | 0 |
+| criterion 3, bumper gap (reported) | 104 (longest 245) | 119 (longest 359) | 105 (longest 236) |
+| criterion 4 | **FAIL** (flags 405, episodes started 0; R1 needs >= 1 flag and >= 1 completed Return); attributable contact 0, in-window monitor events 0 | PASS (flags 1, episodes 0; zero episodes is not a failure) | PASS (flags 0) |
+| contacts: start-phase / rear-end / side / other [ticks] | 1560 / 287 / 0 / 284 | 1479 / 425 / 0 / 2 | 1354 / 157 / 9 / 45 |
+| overtakes (position swaps of near pairs, after the start) | 871 (299 of the 300 listed are passes of the stopped car 13) | 0 | 0 |
+| Commit / completed passes / aborts / AbortLate | 84 / 0 / 84 / 0 | 87 / 0 / 87 / 0 | 99 / 0 / 98 / 0 (1 dropped) |
+| pre-redesign reference | criteria 1, 2 PASS, centre 0, flags 0 (NO_EXPOSURE), Commit 0 | criteria 1, 2 PASS, centre 0, Commit 0, digest `0xa001cf04f9e6cb7a` | criteria 1, 2 PASS, centre 0, Commit 0, overtake 0 |
+
+Evidence (not a fix, no change made):
+
+- **Rear-end contacts.** Every rear-end contact outside the excluded windows is at the hairpin entry (s 3250 to 3350 m):
+  R2 65/65, mixed 29/29, R1 40/42. Examples: R2 tick 5046 cars 13-14 s 3283.3, depth 0.100 m (modes FreeAir/Following);
+  mixed tick 5274 cars 16-17 s 3295.4, depth 0.001 m. The cars arrive faster at the braking zone: the
+  free-air straight peak is 62 to 69 m/s with the change set (throttle-fix and lateral redesign), against 52 to 57 m/s and a
+  full-throttle fraction of 0 on the tree before `bb19dd0` (measured with the same diagnostic). The redesign itself changes
+  lap time by at most 0.31% against the throttle-fix reference (section 4).
+- **R1 wreck.** After the rear-end contact at the hairpin, car 13 is stopped (v about -1 m/s) at s about 3385 m from tick
+  about 10,900 and is passed by the other 23 cars repeatedly (871 swaps); 405 blue flags are issued to it, all episodes
+  missed (the flagged passers never get a yield episode); it ends up 196 m beyond the limits at tick 129532.
+- **Off-limits wheel events.** The first integrity event in R1 and R2 is the same: car 2 at s about 430 m (R1 tick 6342,
+  R2 tick 38332). A dump of R2 car 2 (ticks 38100 to 38400) shows it in a Phase 5 Commit pass (side Left) at 45 to 55 m/s
+  with throttle 1.0, track coordinate t going from -1 to -10.2 over 160 m (the right limit is about -9), steering
+  -0.03 to -0.08 with a positive yaw rate while it still drifts right: a lateral overshoot of the offset path at
+  `w` near 1.
+- **R1/R2 TASK-4-9 and the 24-car field are therefore not re-accepted**: criteria 1 and 2 fail in all three fields and
+  criterion 4 fails in R1. The pre-redesign values pass.
+
+## 7. S-08 and P5-2c
+
+- **S-08 matrix** (`t_core_task4_7_s08_matrix`, 201 s): stops at the registered non-vacuity gate **N-2** (avoidance off,
+  realised collisions: secondary or blocked 50.0%, n = 16, a per-type share below 30%): the harness says to stop and return
+  to the Architect. The N-0 speed realisation is 1.000 at straight/braking/corner (n = 36/32/27) and the declared-collision
+  straight pool is 16/16. **The throttle-fix reference tree (old lateral law) stops at the same gate with the same numbers**
+  (50.0% n = 16; pools 36/34/30), so the stop is not caused by the redesign; the avoidance-on matrix did not run on either
+  tree.
+- **P5-2c fixture, run 2** (one run, evidence `target/phase5-p5-2c/fixture.log`, run 1 kept as `fixture_run1.log`):
+  **FAIL on P1 only** (no completed pass). P2 now holds (min Commit cd_mult 0.880 over 1,351 ticks), P3 (max `heading_add`
+  0.0727 rad), P4 (no contact), P5 (AbortLate 0) and P6 (repeatable) hold. Commits 4 (run 1: 0), aborts 4 (all
+  AbortedToPressure), passes completed 0; evaluations 9,908: not in tow 4,684 (47%; run 1: 96.6%), gain short 4,900,
+  gate T blocked 143, too late 172. Attacker/lead free-air ratio on straights 0.9512 / 0.9998 (run 1: 0.9353 / 0.9994).
+
+## 8. Phase 5 numbers
+
+Commit (R1 / R2 / mixed): 84 / 87 / 99; completed passes 0 in all; aborts 84 / 87 / 98; AbortLate 0. P5-2c: Commit 4,
+completed 0, AbortLate 0. Before the redesign the same runs had Commit 0 in R2 and the mixed field (not in tow 96.6% to 98.1%).
+Pass attempts now start but none completes; the attempts abort to Pressure.
+
+## 9. Open items for the Opus disposition
+
+1. Re-acceptance criteria 1 and 2 fail in R1, R2 and the mixed field (hairpin-entry rear-end contacts; an off-limits
+   lateral overshoot at s about 430 m during a Commit pass).
+2. B2 v8: 5/11 fail by non-initiation; the placement-only correction did not reproduce the v7 conditions (the speed
+   differs; Geometry is already infeasible at the v7 delivery station).
+3. S-08 stops at N-2 on both the redesign and the reference tree.
+4. P5-2c run 2: P1 only.
+5. Independent Opus audit of the lateral redesign (TODO NEXT).
