@@ -90,6 +90,12 @@
 //!   decrease and whose length is at least `2 L_out(v_end)`, `L_out` the offset transition
 //!   length of the nominal pass offset `2 half_width + 1 m` at the profile speed at the
 //!   straight's end. Track data and the car's own width only.
+//! * **Corner gap (Amendment 8).** In Pressure and Setup, for every corner (the decreasing run
+//!   of the profile) the hold gap is `g_exit = g_close + c_corner t_corner`; it is no longer
+//!   limited to corners that lead onto a pass straight. The extra uses the largest `t_corner`
+//!   over the corner the car is in and every corner whose start lies in `[s, s + v T_OPEN]`
+//!   (`T_OPEN` = 2 s), so that it is opened before the braking point. It rises at once and
+//!   falls at most [`EXTRA_GAP_RELEASE_MPS`]. The rest of this item is as P5-2:
 //! * **Exit setup.** In Pressure, in the corner (the decreasing run of the profile) that leads
 //!   onto a pass straight, the hold gap is `g_exit = g_close + c_corner t_corner`.
 //!   `c_corner` is the mean realised closing speed over the last [`CORNER_WINDOW_TICKS`] (20 s)
@@ -501,6 +507,12 @@ const STRAIGHT_SPEED_FLOOR_MPS: f64 = 1.0;
 pub const CLOSING_1S_TICKS: usize = 60;
 /// Ticks of the `c_corner` window (20 s at 60 Hz).
 pub const CORNER_WINDOW_TICKS: u64 = 1200;
+/// Look-ahead time of the corner detection for the extra hold gap [s] (Phase 5 Amendment 8,
+/// fixed).
+pub const T_OPEN_S: f64 = 2.0;
+/// Maximum release rate of the extra hold gap [m/s] (Amendment 8 refinement, fixed). The gap
+/// increases immediately and decreases at most this fast.
+pub const EXTRA_GAP_RELEASE_MPS: f64 = 2.0;
 /// `d_complete = 2 sum(hl) + D_COMPLETE_MARGIN_M` [m].
 pub const D_COMPLETE_MARGIN_M: f64 = 5.0;
 /// Resolve: ahead of the opponent by `sum(hl) + RESOLVE_AHEAD_MARGIN_M` [m].
@@ -1003,6 +1015,29 @@ pub fn corner_run(track: &Track, profile: &SpeedProfile, s: f64) -> Option<Corne
     })
 }
 
+/// The largest `t_corner` over the corner the car is in at `s` (if any) and every corner run
+/// whose start lies in `[s, s + horizon]` (Phase 5 Amendment 8 refinement). 0 when there is none.
+pub fn max_corner_time_ahead(track: &Track, profile: &SpeedProfile, s: f64, horizon: f64) -> f64 {
+    let decreasing = |x: f64| {
+        profile.v_at(track.wrap_s(x + STRAIGHT_STEP_M))
+            < profile.v_at(track.wrap_s(x)) - BRAKE_DROP_EPS_MPS
+    };
+    let mut best = corner_run(track, profile, s).map_or(0.0, |r| r.t_corner);
+    let n = (horizon.max(0.0) / STRAIGHT_STEP_M).floor() as usize;
+    let mut prev = decreasing(s);
+    for k in 1..=n {
+        let x = track.wrap_s(s + k as f64 * STRAIGHT_STEP_M);
+        let cur = decreasing(x);
+        if cur && !prev {
+            if let Some(run) = corner_run(track, profile, x) {
+                best = best.max(run.t_corner);
+            }
+        }
+        prev = cur;
+    }
+    best
+}
+
 /// The side of the inside of the corner that follows the braking point at station `s_brake`:
 /// the curvature of the reference trajectory at the slowest station of the decreasing run
 /// (left curvature is positive, the inside is the left, `+t`). Left when the curvature is zero.
@@ -1264,6 +1299,10 @@ pub(crate) struct EngagementMachine {
     c_corner: f64,
     /// The exit-setup extra gap requested this tick [m].
     exit_extra: f64,
+    /// The extra gap with the release rate limit applied, and the tick it was last updated
+    /// (Amendment 8 refinement).
+    extra_smooth: f64,
+    extra_tick: Option<u64>,
     /// The latest exit-setup extra gap that was positive (telemetry of the attempt).
     last_exit_extra: f64,
     pass: Option<PassState>,
@@ -1289,6 +1328,8 @@ impl EngagementMachine {
             corner_closing: VecDeque::new(),
             c_corner: 0.0,
             exit_extra: 0.0,
+            extra_smooth: 0.0,
+            extra_tick: None,
             last_exit_extra: 0.0,
             pass: None,
             attempts: Vec::new(),
@@ -1339,6 +1380,8 @@ impl EngagementMachine {
         self.corner_closing.clear();
         self.c_corner = 0.0;
         self.exit_extra = 0.0;
+        self.extra_smooth = 0.0;
+        self.extra_tick = None;
         self.last_exit_extra = 0.0;
         self.lost_since = None;
         self.calm_ticks = 0;
@@ -1687,8 +1730,10 @@ impl EngagementMachine {
     // ------------------------------------------------------------ exit setup (P5-2)
 
     /// Samples the closing speed of Pressure corner ticks on which the hold is not binding
-    /// and sets this tick's exit-setup extra gap (P5-2 contract, item 2): in the corner that
-    /// leads onto a pass straight, `c_corner t_corner`.
+    /// and sets this tick's extra hold gap (Phase 5 Amendment 8): `c_corner t_corner` for
+    /// **every** corner ahead, the corner detected at the look-ahead station
+    /// `s + v T_OPEN`, so that the gap is opened before the braking point. The closing-speed
+    /// samples are still taken in the corner the car is actually in (at `s`).
     fn exit_setup(&mut self, i: &EngagementInput<'_>, gap: PerceivedGap, v: f64) {
         let tick = i.tick;
         while self
@@ -1699,26 +1744,29 @@ impl EngagementMachine {
             self.corner_closing.pop_front();
         }
         let s = i.track.wrap_s(i.perceived.s);
-        let Some(run) = corner_run(i.track, i.speed_profile, s) else {
-            self.update_c_corner();
-            return;
-        };
-        let not_binding = gap.gap_s > close_gap(v, i.model.aggression) + HOLD_BAND_M;
-        if not_binding {
-            self.corner_closing.push_back((tick, -gap.relative_speed));
+        if corner_run(i.track, i.speed_profile, s).is_some() {
+            let not_binding = gap.gap_s > close_gap(v, i.model.aggression) + HOLD_BAND_M;
+            if not_binding {
+                self.corner_closing.push_back((tick, -gap.relative_speed));
+            }
         }
         self.update_c_corner();
-        let leads_to_pass_straight = pass_straight(
-            i.track,
-            i.speed_profile,
-            i.envelope,
-            i.model.reaction_time,
-            i.ego_half_width,
-            run.exit_s,
-        )
-        .is_some();
-        if leads_to_pass_straight {
-            self.exit_extra = self.c_corner * run.t_corner;
+        // The raw request: the largest c_corner t_corner over the current run and every run
+        // that starts within the look-ahead span. It may rise at once and falls at most at
+        // `EXTRA_GAP_RELEASE_MPS` (state per engagement; reset when Pressure was not stepped on
+        // the previous tick).
+        let t_max = max_corner_time_ahead(i.track, i.speed_profile, s, v.max(0.0) * T_OPEN_S);
+        let raw = self.c_corner * t_max;
+        let continuous = self.extra_tick.is_some_and(|t| t + 1 == tick);
+        let floor = if continuous {
+            self.extra_smooth - EXTRA_GAP_RELEASE_MPS * SIM_DT
+        } else {
+            0.0
+        };
+        self.extra_smooth = raw.max(floor).max(0.0);
+        self.extra_tick = Some(tick);
+        self.exit_extra = self.extra_smooth;
+        if self.exit_extra > 0.0 {
             self.last_exit_extra = self.exit_extra;
         }
     }

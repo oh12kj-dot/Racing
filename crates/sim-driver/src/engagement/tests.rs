@@ -2079,10 +2079,41 @@ fn corner_rig(fx: &Fx, s: f64, gap: f64, lead_v: f64, ticks: u64) -> (Rig<'_>, E
     (rig, out)
 }
 
+/// The first station of the decreasing run that contains `s` (steps of `STRAIGHT_STEP_M`).
+fn corner_start(fx: &Fx, s: f64) -> f64 {
+    let mut x = s;
+    while corner_run(
+        &fx.track,
+        &fx.speed_profile,
+        fx.track.wrap_s(x - STRAIGHT_STEP_M),
+    )
+    .is_some()
+    {
+        x -= STRAIGHT_STEP_M;
+    }
+    fx.track.wrap_s(x)
+}
+
+/// The braking points (first stations of the decreasing runs) of the lap, in order.
+fn corner_starts(fx: &Fx) -> Vec<f64> {
+    let mut v = Vec::new();
+    let mut x = 0.0;
+    while x < fx.track.length() {
+        let prev = fx.track.wrap_s(x - STRAIGHT_STEP_M);
+        if corner_run(&fx.track, &fx.speed_profile, x).is_some()
+            && corner_run(&fx.track, &fx.speed_profile, prev).is_none()
+        {
+            v.push(x);
+        }
+        x += STRAIGHT_STEP_M;
+    }
+    v
+}
+
 #[test]
-fn the_exit_setup_adds_c_corner_times_t_corner_in_a_corner_before_a_pass_straight() {
+fn the_extra_gap_is_c_corner_times_t_corner_for_the_corner_at_the_look_ahead_station() {
     let fx = Fx::new();
-    // The corner at 2000 m leads onto the 800 m straight (a pass straight): t_corner 0.54 s.
+    // The corner at 2000 m leads onto the 800 m straight (a pass straight).
     let run = corner_run(&fx.track, &fx.speed_profile, 2000.0).expect("corner");
     assert!(pass_straight(
         &fx.track,
@@ -2093,14 +2124,182 @@ fn the_exit_setup_adds_c_corner_times_t_corner_in_a_corner_before_a_pass_straigh
         run.exit_s
     )
     .is_some());
-    // Closing 6 m/s with the hold not binding (gap 40 m > g_close + 5 m).
-    let (rig, out) = corner_rig(&fx, 2000.0, 40.0, EGO_V - 6.0, 10);
+    // Closing 6 m/s with the hold not binding (gap 40 m > g_close + 5 m): the samples are
+    // taken in the corner the car is in.
+    let (mut rig, _) = corner_rig(&fx, 2000.0, 40.0, EGO_V - 6.0, 10);
     assert!(rig.phase().is_some_and(EngagementPhase::in_pressure));
+    assert!((rig.machine.status().c_corner - 6.0).abs() < 1e-9);
+    // Ahead of the corner by v T_OPEN: the extra gap is requested before the braking point.
+    let s_pre = fx.track.wrap_s(2000.0 - EGO_V * T_OPEN_S);
+    assert!(corner_run(&fx.track, &fx.speed_profile, s_pre).is_none());
+    let out = rig.run(&Tk::at(s_pre, 40.0, EGO_V - 6.0), 1);
     let st = rig.machine.status();
     assert!((st.c_corner - 6.0).abs() < 1e-9, "{}", st.c_corner);
     assert!((st.g_exit_extra - 6.0 * run.t_corner).abs() < 1e-9);
     assert_eq!(out.pressure_extra_gap.to_bits(), st.g_exit_extra.to_bits());
     assert!(out.pressure_extra_gap > 3.0);
+}
+
+#[test]
+fn the_extra_gap_applies_to_a_corner_that_does_not_lead_onto_a_pass_straight() {
+    let fx = Fx::new();
+    // The corner at 1800 m leads onto the short straight between two corners (100 m), which
+    // is not a pass straight: Amendment 8 asks for the extra gap all the same.
+    let run = corner_run(&fx.track, &fx.speed_profile, 1800.0).expect("corner");
+    assert!(pass_straight(
+        &fx.track,
+        &fx.speed_profile,
+        &fx.envelope,
+        fx.model.reaction_time,
+        fx.half_width,
+        run.exit_s
+    )
+    .is_none());
+    let (mut rig, _) = corner_rig(&fx, 1800.0, 30.0, EGO_V - 6.0, 10);
+    assert!((rig.machine.status().c_corner - 6.0).abs() < 1e-9);
+    let start = corner_start(&fx, 1800.0);
+    let s_pre = fx.track.wrap_s(start - EGO_V * T_OPEN_S + STRAIGHT_STEP_M);
+    // The look-ahead lands one step inside the corner: its own `t_corner` applies.
+    let at = corner_run(
+        &fx.track,
+        &fx.speed_profile,
+        fx.track.wrap_s(s_pre + EGO_V * T_OPEN_S),
+    )
+    .expect("look-ahead corner");
+    let out = rig.run(&Tk::at(s_pre, 30.0, EGO_V - 6.0), 1);
+    assert!(out.pressure_extra_gap > 1.0, "{}", out.pressure_extra_gap);
+    assert!((out.pressure_extra_gap - 6.0 * at.t_corner).abs() < 1e-9);
+    assert!((rig.machine.status().g_exit_extra - out.pressure_extra_gap).abs() < 1e-12);
+}
+
+/// A corner whose braking point has nothing but straight in the `v T_OPEN` span before it:
+/// `(start, s_far, s_in)` with the span at `s_far` just missing the start and the span at `s_in`
+/// just containing it.
+fn isolated_corner(fx: &Fx) -> (f64, f64, f64) {
+    let h = EGO_V * T_OPEN_S;
+    for cs in corner_starts(fx) {
+        let s_far = fx.track.wrap_s(cs - h - STRAIGHT_STEP_M);
+        let s_in = fx.track.wrap_s(cs - h + STRAIGHT_STEP_M);
+        if max_corner_time_ahead(&fx.track, &fx.speed_profile, s_far, h) == 0.0
+            && max_corner_time_ahead(&fx.track, &fx.speed_profile, s_in, h) > 0.0
+        {
+            // The rig must reach Pressure there and sample the closing speed.
+            let (rig, _) = corner_rig(fx, cs, 40.0, EGO_V - 6.0, 10);
+            if (rig.machine.status().c_corner - 6.0).abs() < 1e-9 {
+                return (cs, s_far, s_in);
+            }
+        }
+    }
+    panic!("no isolated corner");
+}
+
+#[test]
+fn the_extra_gap_is_not_requested_when_the_span_misses_the_corner_and_then_rises_at_once() {
+    let fx = Fx::new();
+    let (start, s_far, s_in) = isolated_corner(&fx);
+    let (mut rig, _) = corner_rig(&fx, start, 40.0, EGO_V - 6.0, 10);
+    assert!((rig.machine.status().c_corner - 6.0).abs() < 1e-9);
+    // Once the release has run out nothing is requested while the span misses the corner.
+    let out = rig.run(&Tk::at(s_far, 40.0, EGO_V - 6.0), 400);
+    assert_eq!(out.pressure_extra_gap, 0.0);
+    assert!((rig.machine.status().c_corner - 6.0).abs() < 1e-9);
+    // One step later the corner start is inside the span: the extra rises at once.
+    let run = corner_run(&fx.track, &fx.speed_profile, start).expect("corner");
+    let out = rig.run(&Tk::at(s_in, 40.0, EGO_V - 6.0), 1);
+    assert!((out.pressure_extra_gap - 6.0 * run.t_corner).abs() < 1e-9);
+}
+
+#[test]
+fn the_extra_gap_takes_the_largest_corner_time_over_the_span() {
+    let fx = Fx::new();
+    let h = EGO_V * T_OPEN_S;
+    let mut s = 0.0;
+    let mut multi = 0;
+    while s < fx.track.length() {
+        let got = max_corner_time_ahead(&fx.track, &fx.speed_profile, s, h);
+        // Independent: the largest run time of every decreasing grid station in [s, s + h].
+        let mut want: f64 = 0.0;
+        let mut starts = Vec::new();
+        let mut x = 0.0;
+        while x <= h {
+            if let Some(r) = corner_run(&fx.track, &fx.speed_profile, fx.track.wrap_s(s + x)) {
+                want = want.max(r.t_corner);
+                if !starts.iter().any(|e: &f64| (e - r.exit_s).abs() < 1e-9) {
+                    starts.push(r.exit_s);
+                }
+            }
+            x += STRAIGHT_STEP_M;
+        }
+        assert!((got - want).abs() < 1e-12, "s {s}: {got} {want}");
+        if starts.len() >= 2 {
+            multi += 1;
+        }
+        s += STRAIGHT_STEP_M;
+    }
+    assert!(
+        multi > 0,
+        "Aoyama has spans that hold more than one corner run"
+    );
+}
+
+#[test]
+fn the_extra_gap_does_not_flap_between_adjacent_corner_runs() {
+    let fx = Fx::new();
+    let h = EGO_V * T_OPEN_S;
+    // Two braking points closer than the span, so that adjacent runs cross the window together.
+    let starts = corner_starts(&fx);
+    let n = starts.len();
+    let first = (0..n)
+        .find(|&k| {
+            let d = fx.track.wrap_s(starts[(k + 1) % n] - starts[k]);
+            d < h + 2.0 * STRAIGHT_STEP_M
+        })
+        .expect("adjacent corners");
+    let cs = starts[first];
+    let (mut rig, _) = corner_rig(&fx, cs, 40.0, EGO_V - 6.0, 10);
+    assert!((rig.machine.status().c_corner - 6.0).abs() < 1e-9);
+    let mut s = fx.track.wrap_s(cs - 3.0 * h);
+    let mut prev: Option<f64> = None;
+    let mut prev_raw: Option<f64> = None;
+    let (mut worst_drop, mut worst_raw_drop) = (0.0f64, 0.0f64);
+    for _ in 0..((6.0 * h / (EGO_V * SIM_DT)) as usize) {
+        let out = rig.run(&Tk::at(s, 40.0, EGO_V - 6.0), 1);
+        let raw = 6.0 * max_corner_time_ahead(&fx.track, &fx.speed_profile, s, h);
+        assert!(out.pressure_extra_gap + 1e-9 >= raw, "s {s}");
+        if let (Some(p), Some(pr)) = (prev, prev_raw) {
+            worst_drop = worst_drop.max(p - out.pressure_extra_gap);
+            worst_raw_drop = worst_raw_drop.max(pr - raw);
+        }
+        prev = Some(out.pressure_extra_gap);
+        prev_raw = Some(raw);
+        s = fx.track.wrap_s(s + EGO_V * SIM_DT);
+    }
+    assert!(
+        worst_drop <= EXTRA_GAP_RELEASE_MPS * SIM_DT + 1e-9,
+        "worst drop {worst_drop}"
+    );
+    // The raw request itself steps down between runs; the release limit is what holds it.
+    assert!(worst_raw_drop > worst_drop, "{worst_raw_drop} {worst_drop}");
+}
+
+#[test]
+fn the_extra_gap_releases_at_two_metres_per_second() {
+    let fx = Fx::new();
+    let (start, s_far, _) = isolated_corner(&fx);
+    let (mut rig, out) = corner_rig(&fx, start, 40.0, EGO_V - 6.0, 10);
+    let mut prev = out.pressure_extra_gap;
+    assert!(prev > 2.0, "{prev}");
+    // Move to a station with no corner in the span: the extra falls linearly, never faster.
+    let mut ticks = 0;
+    while prev > 0.0 {
+        let out = rig.run(&Tk::at(s_far, 40.0, EGO_V - 6.0), 1);
+        let expect = (prev - EXTRA_GAP_RELEASE_MPS * SIM_DT).max(0.0);
+        assert!((out.pressure_extra_gap - expect).abs() < 1e-12);
+        prev = out.pressure_extra_gap;
+        ticks += 1;
+        assert!(ticks < 1000);
+    }
+    assert!(ticks > 30, "{ticks}");
 }
 
 #[test]
@@ -2120,28 +2319,6 @@ fn the_exit_setup_is_zero_without_a_sample_and_the_behaviour_is_that_of_p5_1g() 
     // The lead is faster than the ego, so the ego is never held up: no Pressure at all.
     assert!(!rig.phase().is_some_and(EngagementPhase::in_pressure));
     assert_eq!(out.pressure_extra_gap, 0.0);
-}
-
-#[test]
-fn the_exit_setup_applies_only_before_a_pass_straight() {
-    let fx = Fx::new();
-    // The corner at 1800 m leads onto the short straight between two corners (100 m), which
-    // is not a pass straight.
-    let run = corner_run(&fx.track, &fx.speed_profile, 1800.0).expect("corner");
-    assert!(pass_straight(
-        &fx.track,
-        &fx.speed_profile,
-        &fx.envelope,
-        fx.model.reaction_time,
-        fx.half_width,
-        run.exit_s
-    )
-    .is_none());
-    let (rig, out) = corner_rig(&fx, 1800.0, 30.0, EGO_V - 6.0, 10);
-    // The samples are taken (c_corner is the realised closing) but no extra gap is asked for.
-    assert!((rig.machine.status().c_corner - 6.0).abs() < 1e-9);
-    assert_eq!(out.pressure_extra_gap, 0.0);
-    assert_eq!(rig.machine.status().g_exit_extra, 0.0);
 }
 
 #[test]
