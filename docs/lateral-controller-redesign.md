@@ -250,3 +250,53 @@ Results (working tree, `m4bak`):
    - Commit v8 before its run.
 3. **Proceed.** Commit the change set with the re-freeze table. Then run v8 and
    the re-acceptance, then the independent Opus audit.
+
+## Race-level regression ruling (2026-10-27, Opus)
+
+Re-acceptance at 8272748 failed criteria 1 and 2 in R1, R2 and the mixed
+field. The variant diagnostic (scratchpad `diagR/notes.md`, R2 to 800 s)
+attributes the failures:
+
+- **(A) Hairpin rear-ends.** These are not caused by the lateral blend or by
+  Change 2.
+  - Mechanism: in Pressure the attacker follows at about 31 m and 59 m/s into
+    the braking zone. It brakes at its own (faster) speed-profile point, 11 m
+    later than the lead, and both cars are at the tyre limit (~17 m/s²). It
+    hits the lead at about 5 m/s closing.
+  - The F-1 cap cannot help. It assumes the lead holds its speed, so at a
+    31 m gap with matched speed it never binds. It has no term for the
+    lead's own deceleration.
+  - Disabling the Pressure hold and Commit (N8) removes the rear-ends even
+    with the new throttle.
+- **(B) Off-limits excursions.** These come from Commit.
+  - The pull-out target was −8.40 m against a ±9.0 limit, so the body was
+    beyond the limit even if tracked perfectly.
+  - Gate G was evaluated only about 200 m ahead at Commit, while the car held
+    Commit for 950 ticks without re-checking.
+  - A lightly damped lateral transient at w = 1 amplified the error to 1.8 m.
+
+Fixes (approved):
+
+1. **F-1 with lead deceleration** (`planner.rs`, every mode). The kinematic
+   guarantee uses the lead's **perceived deceleration** `a_lead`, from the
+   perceived relative-speed history over the last 0.2 s:
+   `v_cap² = v_lead² + 2·max(a_f − a_lead, 0.5 m/s²)·g_eff`.
+   - When the lead brakes as hard as ego can, ego may not stay faster than the
+     lead.
+   - The cap keeps the existing binding condition (Change 2), but the
+     condition now also counts "lead decelerating at ≥ 2 m/s²".
+   - Constants are fixed here.
+2. **Commit admissibility and revalidation** (P5-2, `engagement.rs`).
+   - A side is admissible only if the target offset keeps the yaw-projected
+     body inside `limit_bounds` minus 1 m over the **entire** remaining
+     Commit/Alongside span, up to the braking point (gate G over that span).
+   - Gate G is revalidated every tick on the remaining span. A failure aborts
+     the Commit through R5B settling.
+3. **Tracked for the independent audit, not changed here.** The w = 1 lateral
+   law shows a lightly damped ±0.2 m, 1.7 s oscillation of a car on the
+   racing line at 55–58 m/s. That does not match the design check
+   (ζ ≥ 0.636). The audit is asked to explain the model and plant mismatch.
+
+Verification: unit tests for 1 and 2. Then re-run TASK-4-9 R1/R2, the mixed
+field, B2 v8, P5-2c and the stability spec. All of these failures are reported,
+not tuned.

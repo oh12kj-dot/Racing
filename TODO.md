@@ -56,13 +56,13 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 - [x] 車種差（ADR-0010、実装b0a6d68、[結果](docs/phase-5-car-variation-results.md)）: spec gt_proto_b/c/d、World内spec別RacingLine cache、混合フィールドhelper。単一specのWorld・既存digest/goldenは不変（全workspace PASS、R2 0xa001cf04f9e6cb7a一致）。free-air: B pace1の直線最高速 +1.0 m/s、B pace1対C pace0は4.9 m/s差。混合24台60分（seed 0x4900_0001）: 基準1・2 PASS、基準3 centre 0違反、overtake 0、Commit 0（tow外98.0%）。**fixture P5-2c（事前登録1f4155e・1回実行）FAIL（P1/P2）**: Commit 0回、評価12,762 tickの96.6%がtow外、attackerは自車free-air比0.935で走り直線のgapが拡大（27→41 m）。P3〜P6 PASS。再試行・調整なし。
 
-# NEXT
+# NEXT SONNET TASK
 
-**横制御再設計（Amendment 2、実装bb19dd0）の独立 Opus audit（1回、bounded）**。evidence: [設計・裁定](docs/lateral-controller-redesign.md)、[結果](docs/lateral-controller-redesign-results.md)、[B2 v8結果](docs/phase-4-blue-flag-b2-fixture-results-v8.md)。
+[Race-level regression ruling](docs/lateral-controller-redesign.md)（末尾）: (1)F-1にlead知覚減速度を入れる v_cap²=v_lead²+2·max(a_f−a_lead,0.5)·g_eff、binding条件に「lead減速≥2 m/s²」を追加（全mode）、(2)Commitの側方許容をbraking pointまでの全区間でbody inside limit−1mに、gate Gを毎tick再検証し失敗でR5B settling abort。unit test→TASK-4-9 R1/R2・混合・B2 v8・P5-2c・安定仕様を再実行。Sonnet high。
 
-- 受け入れ: spec 22/22・設計判定・≤45 m/s bitwise・行動test・free-air（全8セル速い、ヘアピン周回平均 −0.95% 以内）は PASS。再凍結済み（旧→新表は結果文書）。
-- 未達（Opus裁定待ち。修正は裁定後）: (1) TASK-4-9 R1/R2・混合24台の基準1・2が FAIL（ヘアピン進入 s≈3250–3350 の追突、Commit pass 中の s≈430 での縁外オーバーシュート、R1 は停止車13で基準4も FAIL）。(2) B2 v8: 5/11 FAIL（#1/#3/#4/#7 非initiation: v7配信駅でも 55.5 m/s で Geometry 不成立、#8 は v7 同様）。(3) S-08 は N-2 で停止（throttle-fix参照木でも同一）。(4) P5-2c run 2 は P1 のみ FAIL（Commit 4、完走0）。
-- 制約: sim-vehicle は read-only、新規RNG禁止、CRITICAL不変。定数（45/55 m/s、2.5）と行動assertionは結果で変えない。
+IMPORTANT IMPLEMENTATION CONTRACT:
+- 定数は契約どおり固定、結果を見て変えない。行動assertion不変。新規RNG禁止、CRITICAL不変、sim-vehicle不変。
+- w=1横則の軽減衰振動は変更しない（独立監査で扱う）。不合格は証拠付き報告。
 
 ## 別件（B2外）
 
