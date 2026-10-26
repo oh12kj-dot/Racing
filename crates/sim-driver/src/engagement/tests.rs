@@ -1879,8 +1879,8 @@ fn the_commit_numbers_follow_the_contract() {
         required_gain(30.0, 4.72),
         (30.0 - 4.72) + (2.0 * 4.72 + 5.0)
     );
-    // predicted = (closing + dv_slip) t_brake - margin.
-    assert_eq!(predicted_gain(5.0, 1.0, 8.0, 10.0), 38.0);
+    // predicted = closing t_brake - margin (Amendment 1: no slipstream term).
+    assert_eq!(predicted_gain(5.0, 8.0, 10.0), 30.0);
     // The comparison is inclusive; NaN is never reachable.
     assert!(gain_reachable(10.0, 10.0));
     assert!(!gain_reachable(10.0 + 1.0e-12, 10.0));
@@ -1889,7 +1889,7 @@ fn the_commit_numbers_follow_the_contract() {
 }
 
 #[test]
-fn the_abort_cap_ramps_down_at_six_and_stops_at_the_lead_speed_minus_two() {
+fn the_abort_cap_ramps_down_at_six_and_stops_at_the_lead_speed_minus_five() {
     let v_lead = 40.0;
     let mut cap = 50.0;
     let mut prev = cap;
@@ -1904,7 +1904,7 @@ fn the_abort_cap_ramps_down_at_six_and_stops_at_the_lead_speed_minus_two() {
         assert!(cap >= v_lead - ABORT_LIFT_MPS, "tick {n}: {cap}");
         prev = cap;
     }
-    assert_eq!(cap, v_lead - 2.0);
+    assert_eq!(cap, v_lead - 5.0);
     // The first step is exactly the ramp.
     assert_eq!(
         abort_cap_next(50.0, v_lead).to_bits(),
@@ -2347,10 +2347,13 @@ impl<'a> PassSim<'a> {
     }
 }
 
-/// A lead 42 m ahead at 44 m/s (the ego at 50 m/s closes by 6 m/s) on the long straight
-/// (560 m to the braking point): every Commit condition holds on the first Pressure tick.
-const COMMIT_GAP: f64 = 42.0;
-const COMMIT_LEAD_V: f64 = EGO_V - 6.0;
+/// A lead 25 m ahead at 45.6 m/s (the ego at 50 m/s closes by 4.4 m/s) on the long straight
+/// (560 m to the braking point): every Commit condition holds on the first Pressure tick. The
+/// gap is inside the tow (`g_close + 5 m` = 26 m at 50 m/s for the balanced driver); at the
+/// rig's 50 m/s gate T's horizon leaves a narrow window (about 1 m of gap, 0.3 m/s of closing).
+const COMMIT_GAP: f64 = 25.0;
+const COMMIT_CLOSING: f64 = 4.4;
+const COMMIT_LEAD_V: f64 = EGO_V - COMMIT_CLOSING;
 
 #[test]
 fn a_commit_is_issued_when_the_gain_a_side_and_gates_g_and_t_allow_it() {
@@ -2368,13 +2371,17 @@ fn a_commit_is_issued_when_the_gain_a_side_and_gates_g_and_t_allow_it() {
         required_gain(COMMIT_GAP, hl_sum).to_bits()
     );
     assert!(gain_reachable(a.required_gain, a.predicted_gain));
-    assert!((a.closing_1s - 6.0).abs() < 1e-9, "{}", a.closing_1s);
+    assert!(
+        (a.closing_1s - COMMIT_CLOSING).abs() < 1e-9,
+        "{}",
+        a.closing_1s
+    );
     assert!(a.dv_slip >= 0.0 && a.dv_slip < 2.0, "{}", a.dv_slip);
     let margin = margin_commit(fx.model.aggression);
     let t_brake = a.d_brake / EGO_V;
     assert_eq!(
         a.predicted_gain.to_bits(),
-        predicted_gain(a.closing_1s, a.dv_slip, t_brake, margin).to_bits()
+        predicted_gain(a.closing_1s, t_brake, margin).to_bits()
     );
     // The distance rule: d_brake >= L_out + d_complete.
     assert!(a.d_brake >= a.l_out + d_complete(hl_sum), "{a:?}");
@@ -2405,14 +2412,15 @@ fn a_commit_is_issued_when_the_gain_a_side_and_gates_g_and_t_allow_it() {
 #[test]
 fn no_commit_while_the_required_gain_exceeds_the_predicted_gain() {
     let fx = Fx::new();
-    // A gap of 70 m with the same closing: required 80 m against a predicted ~50 m.
-    let mut sim = PassSim::new(&fx, STRAIGHT_S, 70.0, COMMIT_LEAD_V);
+    // In the tow, with a closing of 2 m/s: required 34.7 m against a predicted 12.4 m.
+    let mut sim = PassSim::new(&fx, STRAIGHT_S, COMMIT_GAP, EGO_V - 2.0);
     for _ in 0..30 {
         sim.tick();
     }
     let c = sim.counters();
     assert_eq!(c.commits, 0);
     assert!(c.commit_gain_short > 0 && c.commit_evaluations >= c.commit_gain_short);
+    assert_eq!(c.commit_not_in_tow, 0);
     assert!(sim.phase().is_some_and(EngagementPhase::in_pressure));
     // A lead as fast as the ego (no closing) never reaches it either.
     let mut sim = PassSim::new(&fx, STRAIGHT_S, COMMIT_GAP, EGO_V - 0.5);
@@ -2420,6 +2428,96 @@ fn no_commit_while_the_required_gain_exceeds_the_predicted_gain() {
         sim.tick();
     }
     assert_eq!(sim.counters().commits, 0);
+}
+
+/// P5-2 Amendment 1, item 2: the gain condition is the measured closing only. At a closing of
+/// 3.5 m/s the old formula `(closing + dv_slip) t_brake - margin` (39.8 m against 34.7 m
+/// required) would commit; the amended `closing t_brake - margin` (29.2 m) refuses. The
+/// slipstream benefit stays in the telemetry of an attempt that does commit.
+#[test]
+fn the_gain_condition_uses_the_measured_closing_only() {
+    let fx = Fx::new();
+    let hl_sum = 2.0 * fx.half_length;
+    let closing = 3.5;
+    let v_lead = EGO_V - closing;
+    let dv_slip = slipstream_speed_benefit(
+        EGO_V,
+        slipstream_wake_factor(COMMIT_GAP, 0.0, EGO_V, v_lead),
+    );
+    assert!(dv_slip > 0.5, "the benefit is real: {dv_slip}");
+    let d_brake = next_straight(&fx.track, &fx.speed_profile, STRAIGHT_S).length_m;
+    let t_brake = d_brake / EGO_V;
+    let margin = margin_commit(fx.model.aggression);
+    let required = required_gain(COMMIT_GAP, hl_sum);
+    assert!(
+        required <= (closing + dv_slip) * t_brake - margin,
+        "old rule commits"
+    );
+    assert!(required > closing * t_brake - margin, "new rule refuses");
+    let mut sim = PassSim::new(&fx, STRAIGHT_S, COMMIT_GAP, v_lead);
+    for _ in 0..10 {
+        sim.tick();
+    }
+    let c = sim.counters();
+    assert_eq!(
+        (c.commits, c.commit_not_in_tow, c.commit_gate_t_blocked),
+        (0, 0, 0)
+    );
+    assert!(c.commit_gain_short >= 10, "{c:?}");
+    // The attempt that commits carries dv_slip as telemetry, not in the prediction.
+    let mut sim = PassSim::new(&fx, STRAIGHT_S, COMMIT_GAP, COMMIT_LEAD_V);
+    sim.tick();
+    let a = sim.attempt();
+    assert!(a.dv_slip > 0.5, "{}", a.dv_slip);
+    assert_eq!(
+        a.predicted_gain.to_bits(),
+        (a.closing_1s * (a.d_brake / EGO_V) - margin).to_bits()
+    );
+}
+
+/// P5-2 Amendment 1, item 1: Commit requires the centre gap to be at most `g_close + 5 m`.
+#[test]
+fn no_commit_outside_the_tow_and_the_boundary_is_inclusive() {
+    let fx = Fx::new();
+    let limit = close_gap(EGO_V, fx.model.aggression) + TOW_MARGIN_M;
+    assert!((limit - 26.0).abs() < 1e-9, "{limit}");
+    assert!(in_tow(limit, EGO_V, fx.model.aggression));
+    assert!(in_tow(limit - 1.0e-9, EGO_V, fx.model.aggression));
+    assert!(!in_tow(limit + 1.0e-9, EGO_V, fx.model.aggression));
+    assert!(!in_tow(f64::NAN, EGO_V, fx.model.aggression));
+    // The limit follows the speed through g_close = MIN_GAP_M + T_close v.
+    let at30 = close_gap(30.0, 0.5) + TOW_MARGIN_M;
+    assert!(in_tow(at30, 30.0, 0.5) && !in_tow(at30 + 0.1, 30.0, 0.5));
+    // Just outside the tow: 0.5 m too far. A closing of 30 m/s would make the gain trivial, so
+    // only the tow refuses, before any other condition is counted.
+    let mut out = PassSim::new(&fx, STRAIGHT_S, limit + 0.5, EGO_V - 30.0);
+    out.tick();
+    let c = out.counters();
+    assert_eq!((c.commits, c.commit_not_in_tow), (0, 1), "{c:?}");
+    assert_eq!(
+        (
+            c.commit_gain_short,
+            c.commit_gate_t_blocked,
+            c.commit_gate_g_blocked,
+            c.commit_no_side
+        ),
+        (0, 0, 0, 0)
+    );
+    // Just inside: the tow does not refuse (another condition may).
+    let mut inside = PassSim::new(&fx, STRAIGHT_S, limit - 0.5, EGO_V - 30.0);
+    inside.tick();
+    assert_eq!(inside.counters().commit_not_in_tow, 0);
+    // A gap of 70 m with a healthy closing used to be a gain question; now it is the tow.
+    let mut far = PassSim::new(&fx, STRAIGHT_S, 70.0, COMMIT_LEAD_V);
+    for _ in 0..30 {
+        far.tick();
+    }
+    let c = far.counters();
+    assert_eq!(
+        (c.commits, c.commit_not_in_tow, c.commit_gain_short),
+        (0, 30, 0),
+        "{c:?}"
+    );
 }
 
 #[test]
@@ -2485,24 +2583,43 @@ fn no_commit_in_a_corner_or_on_a_short_straight() {
 }
 
 #[test]
-fn gate_t_does_not_exempt_the_lead_in_the_commit() {
+fn gate_t_still_judges_the_lead_in_the_commit_but_with_the_lead_margins() {
     let fx = Fx::new();
-    // Gain reachable, but the lead at 30 m closing at 6 m/s reaches the longitudinal box of
-    // the pull-out before the ego has moved out of the uncertainty box: gate T refuses with
-    // the lead included.
-    let mut sim = PassSim::new(&fx, STRAIGHT_S, 30.0, COMMIT_LEAD_V);
+    // Gain reachable and in the tow, but the lead at 22 m closing at 6 m/s reaches the
+    // longitudinal box (sum of the half lengths plus the per-time reach) within the pull-out:
+    // gate T refuses with the lead included.
+    let mut sim = PassSim::new(&fx, STRAIGHT_S, 22.0, EGO_V - 6.0);
     for _ in 0..5 {
         sim.tick();
     }
     let c = sim.counters();
     assert_eq!(c.commits, 0);
     assert!(c.commit_gate_t_blocked > 0, "{c:?}");
-    assert_eq!(c.commit_gain_short, 0);
+    assert_eq!((c.commit_gain_short, c.commit_not_in_tow), (0, 0));
     assert_eq!(c.commit_gate_g_blocked, 0);
-    // Only the gap differs from the committing scenario: the lead is what blocks.
+    // Only the speed differs from the committing scenario: the lead is what blocks.
     let mut sim = PassSim::new(&fx, STRAIGHT_S, COMMIT_GAP, COMMIT_LEAD_V);
     sim.tick();
     assert_eq!(sim.counters().commits, 1);
+}
+
+/// P5-2 Amendment 1, item 3: the lead's margin is the sum of the projected half lengths (the
+/// standard gate adds 10 m), every other car keeps the standard gate. A second car placed
+/// just behind the lead is refused by the standard margin where the lead alone commits.
+#[test]
+fn the_lead_margins_apply_to_the_lead_only() {
+    let fx = Fx::new();
+    let mut alone = PassSim::new(&fx, STRAIGHT_S, COMMIT_GAP, COMMIT_LEAD_V);
+    alone.tick();
+    assert_eq!(alone.counters().commits, 1);
+    let mut with_other = PassSim::new(&fx, STRAIGHT_S, COMMIT_GAP, COMMIT_LEAD_V);
+    with_other
+        .extra
+        .push((2, STRAIGHT_S + COMMIT_GAP - 8.0, 0.0, COMMIT_LEAD_V));
+    with_other.tick();
+    let c = with_other.counters();
+    assert_eq!(c.commits, 0, "{c:?}");
+    assert!(c.commit_gate_t_blocked > 0, "{c:?}");
 }
 
 #[test]
@@ -2552,10 +2669,30 @@ fn the_commit_takes_the_only_side_with_room_even_when_the_other_is_the_inside() 
 
 // ------------------------------------------------- Alongside, Resolve and the return
 
+/// The Commit scenario with the lead dropping back by 10 m/s once the pull-out has finished
+/// (what the tow and the clear air give a real attacker): the pass runs well before the abort
+/// station, and no settling interrupts the pull-out.
+fn passing_sim(fx: &Fx) -> PassSim<'_> {
+    let mut sim = PassSim::new(fx, STRAIGHT_S, COMMIT_GAP, COMMIT_LEAD_V);
+    sim.tick();
+    assert_eq!(sim.phase(), Some(EngagementPhase::Commit));
+    let track = &fx.track;
+    let moved = sim.until(60 * 10, |s| {
+        s.rig
+            .planner
+            .lateral_path()
+            .is_some_and(|(_, p)| p.is_complete(track, track.wrap_s(s.s)))
+    });
+    assert!(moved, "the pull-out finishes");
+    assert_eq!(sim.counters().settlings, 0);
+    sim.lead_v = EGO_V - 10.0;
+    sim
+}
+
 #[test]
 fn a_full_pass_runs_commit_alongside_resolve_and_a_checked_return() {
     let fx = Fx::new();
-    let mut sim = PassSim::new(&fx, STRAIGHT_S, COMMIT_GAP, COMMIT_LEAD_V);
+    let mut sim = passing_sim(&fx);
     let done = sim.until(60 * 40, |s| s.counters().passes_completed == 1);
     assert!(
         done,
@@ -2596,9 +2733,8 @@ fn a_full_pass_runs_commit_alongside_resolve_and_a_checked_return() {
 #[test]
 fn the_phase_changes_happen_at_the_contract_distances() {
     let fx = Fx::new();
-    let mut sim = PassSim::new(&fx, STRAIGHT_S, COMMIT_GAP, COMMIT_LEAD_V);
+    let mut sim = passing_sim(&fx);
     let hl_sum = 2.0 * fx.half_length;
-    sim.tick();
     assert_eq!(sim.phase(), Some(EngagementPhase::Commit));
     // Commit lasts until the cars overlap: gap <= sum(hl).
     sim.until(60 * 20, |s| s.phase() != Some(EngagementPhase::Commit));
@@ -2618,8 +2754,7 @@ fn the_phase_changes_happen_at_the_contract_distances() {
 #[test]
 fn the_alongside_offset_is_held_and_the_return_waits_for_gate_t_and_the_overlap_rule() {
     let fx = Fx::new();
-    let mut sim = PassSim::new(&fx, STRAIGHT_S, COMMIT_GAP, COMMIT_LEAD_V);
-    sim.tick();
+    let mut sim = passing_sim(&fx);
     let q_target = sim.rig.machine.status().pass.unwrap().q_target;
     sim.until(60 * 20, |s| s.phase() == Some(EngagementPhase::Resolve));
     // In Resolve the side is still held (target = q_target) until the return is approved.
@@ -2643,7 +2778,7 @@ fn the_alongside_offset_is_held_and_the_return_waits_for_gate_t_and_the_overlap_
 #[test]
 fn a_car_beside_on_the_return_side_stops_the_return_from_starting() {
     let fx = Fx::new();
-    let mut sim = PassSim::new(&fx, STRAIGHT_S, COMMIT_GAP, COMMIT_LEAD_V);
+    let mut sim = passing_sim(&fx);
     sim.until(60 * 20, |s| s.phase() == Some(EngagementPhase::Resolve));
     // A third car alongside the ego, on the racing line (the return side), at its speed.
     let (s_ego, v) = (sim.s, sim.ego_v);
@@ -2711,6 +2846,29 @@ fn a_gate_t_failure_on_the_moving_path_installs_a_settling_and_holds_the_settled
     assert!(sim.max_heading_add <= 0.15);
 }
 
+/// P5-2 Amendment 1, item 3: while the pull-out still moves in Commit, the lead is judged
+/// with the margin `sum(projected hl)` (no +10 m). With the lead held 12 m ahead at the ego's
+/// speed (inside the standard `sum(hl) + 10 m` = 19.4 m, outside `sum(hl)` = 4.7 m) the
+/// standard margin would interrupt the pull-out with a settling; the lead margin does not.
+#[test]
+fn revalidation_in_commit_judges_the_lead_with_the_lead_margins() {
+    let fx = Fx::new();
+    let mut sim = PassSim::new(&fx, STRAIGHT_S, COMMIT_GAP, COMMIT_LEAD_V);
+    sim.tick();
+    assert_eq!(sim.phase(), Some(EngagementPhase::Commit));
+    // Hold the closing at zero so the lead stays at a fixed distance inside the standard
+    // margin (sum(hl) + 10 m = 19.4 m) but outside the lead margin (sum(hl) = 4.7 m + reach).
+    sim.lead_v = sim.ego_v;
+    sim.lead_s = fx.track.wrap_s(sim.s + 12.0);
+    for _ in 0..90 {
+        sim.tick();
+        sim.lead_s = fx.track.wrap_s(sim.s + 12.0);
+    }
+    let c = sim.counters();
+    assert_eq!(c.settlings, 0, "{c:?}");
+    assert!(!sim.rig.machine.status().pass.unwrap().interrupted);
+}
+
 // ----------------------------------------------------------------------- Abort
 
 /// A pass whose lead keeps pace from the Commit on: the closing is gone, the cars never
@@ -2737,23 +2895,28 @@ fn aborting_sim(fx: &Fx) -> PassSim<'_> {
 }
 
 #[test]
-fn the_abort_happens_at_the_abort_station_and_lifts_to_the_lead_speed_minus_two() {
+fn the_abort_happens_at_the_abort_station_and_lifts_to_the_lead_speed_minus_five() {
     let fx = Fx::new();
     let mut sim = aborting_sim_behind(&fx);
     let info = sim.rig.machine.status().pass.unwrap();
     let ok = sim.until(60 * 40, |s| s.phase() == Some(EngagementPhase::Aborted));
     assert!(ok, "{:?}", sim.counters());
-    // The abort station: s_brake - L_ret - 5 m.
-    let d_brake = fx.track.signed_delta_s(sim.s, info.s_brake);
+    // The abort station: s_brake - L_ret - 5 m - d_drop, d_drop = v (2 sum(hl) + 5 m) / 5 m/s
+    // (P5-2 Amendment 1, item 4). The decision is taken before the tick's advance, so the
+    // position after the tick is one step (50/60 m) further on.
+    let hl_sum = 2.0 * fx.half_length;
+    let d_drop = EGO_V * (2.0 * hl_sum + 5.0) / 5.0;
+    assert!((d_drop - 144.4).abs() < 0.5, "{d_drop}");
+    let station = info.l_ret + ABORT_STATION_MARGIN_M + d_drop;
+    let d_brake = fx.track.signed_delta_s(sim.s, info.s_brake) + EGO_V * SIM_DT;
     assert!(
-        d_brake <= info.l_ret + ABORT_STATION_MARGIN_M
-            && d_brake > info.l_ret + ABORT_STATION_MARGIN_M - 2.0,
-        "d_brake {d_brake} l_ret {}",
+        d_brake <= station + 1e-9 && d_brake > station - 1.0,
+        "d_brake {d_brake} station {station} l_ret {}",
         info.l_ret
     );
     let c = sim.counters();
     assert_eq!((c.aborts, c.aborts_late), (1, 0));
-    // The cap starts at the present speed and ramps to v_lead - 2 m/s at 6 m/s^2.
+    // The cap starts at the present speed and ramps to v_lead - 5 m/s at 6 m/s^2.
     let first = sim.last_out.speed_cap.expect("cap");
     assert!(
         (EGO_V - ABORT_RAMP_MPS2 * SIM_DT - 1e-9..=EGO_V).contains(&first),
@@ -2770,6 +2933,76 @@ fn the_abort_happens_at_the_abort_station_and_lifts_to_the_lead_speed_minus_two(
     assert!((prev - (sim.lead_v - ABORT_LIFT_MPS)).abs() < 1e-9);
     // The Pressure rule and the pass pace are off while Aborted.
     assert_eq!(sim.last_out.pressure_hold, None);
+}
+
+/// P5-2 Amendment 1, item 4: the pure formulas of the earlier abort station.
+#[test]
+fn the_abort_drop_time_and_distance_follow_the_amendment() {
+    // t_drop = (2 sum(hl) + 5 m) / (5 m/s).
+    assert_eq!(abort_drop_time(4.72), (2.0 * 4.72 + 5.0) / 5.0);
+    assert_eq!(abort_drop_time(0.0), 1.0);
+    // d_drop = v t_drop, never negative.
+    assert_eq!(
+        abort_drop_distance(50.0, 4.72),
+        50.0 * abort_drop_time(4.72)
+    );
+    assert_eq!(abort_drop_distance(0.0, 4.72), 0.0);
+    assert_eq!(abort_drop_distance(-3.0, 4.72), 0.0);
+    // The constants of the amendment.
+    assert_eq!((ABORT_LIFT_MPS, ABORT_RAMP_MPS2), (5.0, 6.0));
+    assert_eq!((ABORT_STATION_MARGIN_M, TOW_MARGIN_M), (5.0, 5.0));
+}
+
+/// The abort does not start before the station: a pass that is still going (the closing
+/// holds) is not aborted at the old station either; a pass that is behind at the new station
+/// aborts there and not one tick earlier.
+#[test]
+fn the_abort_does_not_start_before_the_earlier_station() {
+    let fx = Fx::new();
+    let mut sim = aborting_sim_behind(&fx);
+    let info = sim.rig.machine.status().pass.unwrap();
+    let hl_sum = 2.0 * fx.half_length;
+    loop {
+        sim.tick();
+        // The decision is taken before the tick's advance.
+        let d_brake = fx.track.signed_delta_s(sim.s, info.s_brake) + EGO_V * SIM_DT;
+        let station = info.l_ret + ABORT_STATION_MARGIN_M + abort_drop_distance(EGO_V, hl_sum);
+        if sim.phase() == Some(EngagementPhase::Aborted) {
+            assert!(d_brake <= station);
+            break;
+        }
+        assert!(
+            d_brake > station,
+            "not aborted at {d_brake} (station {station})"
+        );
+        assert!(d_brake > 0.0);
+    }
+}
+
+/// P5-2 Amendment 1, item 4: an attacker still alongside at the new abort station lifts
+/// and is no longer overlapping (the return rule: sum of the half lengths plus 10 m) before
+/// the old station `s_brake - L_ret - 5 m`.
+#[test]
+fn an_attacker_alongside_at_the_abort_station_drops_behind_before_the_old_station() {
+    let fx = Fx::new();
+    let mut sim = aborting_sim(&fx);
+    let info = sim.rig.machine.status().pass.unwrap();
+    assert!(sim.until(60 * 40, |s| s.phase() == Some(EngagementPhase::Aborted)));
+    let hl_sum = 2.0 * fx.half_length;
+    let overlap_m = hl_sum + 10.0;
+    // At the abort the cars overlap (the ego alongside, lead ahead by less than sum(hl)).
+    let gap = fx.track.signed_delta_s(sim.s, sim.lead_s);
+    assert!(gap < overlap_m, "overlapping at the abort: {gap}");
+    let old_station = info.l_ret + ABORT_STATION_MARGIN_M;
+    assert!(sim.until(60 * 20, |s| {
+        fx.track.signed_delta_s(s.s, info.s_brake) <= old_station
+    }));
+    let gap = fx.track.signed_delta_s(sim.s, sim.lead_s);
+    assert!(
+        gap > overlap_m,
+        "behind and clear at the old station: {gap}"
+    );
+    assert_eq!(sim.counters().aborts_late, 0);
 }
 
 #[test]

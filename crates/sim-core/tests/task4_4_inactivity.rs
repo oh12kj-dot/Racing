@@ -220,8 +220,9 @@ fn t_core_task4_4_p1_offline_inactivity_matches_pristine_hash() {
     // (docs/phase-5-p5-1g-results.md); the P5-1f value was 0x7077_a7d7_44c6_411d.
     // Re-frozen for Phase 5 Amendment 7 (docs/phase-5-amendment-7-results.md); the P5-1g value
     // was 0xe454_5237_898e_5bf5. Re-frozen for Phase 5 P5-2 (docs/phase-5-p5-2a-results.md);
-    // the Amendment 7 value was 0x8607_2814_de76_7b47.
-    const EXPECTED_B: u64 = 0xc03b_b4d3_7507_8d5c;
+    // the Amendment 7 value was 0x8607_2814_de76_7b47. Re-frozen for Phase 5 P5-2 Amendment 1
+    // (docs/phase-5-p5-2b-results.md); the P5-2 value was 0xc03b_b4d3_7507_8d5c.
+    const EXPECTED_B: u64 = 0x8239_a4f7_919a_7db3;
     const EXPECTED_C: u64 = 0x584b_9010_c234_f1be;
 
     let a = scenario_a_hash();

@@ -98,8 +98,12 @@
 //!   With `c_corner = 0` the behaviour is that of P5-1g.
 //! * **Commit.** Evaluated every tick in Pressure on a pass straight while the distance to the
 //!   braking point `d_brake >= L_out + d_complete`, `d_complete = 2 sum(hl) + 5 m`. Commit when
-//!   `(gap - sum(hl)) + d_complete <= (closing_1s + dv_slip) t_brake - margin_commit`, a side
-//!   exists, gates G and T pass with the lead *not* exempt. Side: the lead's line plus or minus
+//!   the car is in the tow (`gap <= g_close + 5 m`, centre gap; P5-2 Amendment 1),
+//!   `(gap - sum(hl)) + d_complete <= closing_1s t_brake - margin_commit` (`dv_slip` is
+//!   telemetry only), a side exists, gates G and T pass with the lead *not* exempt (for the
+//!   lead, gate T uses `sum(projected hl)` longitudinally and `sum(projected hw) + s_min`
+//!   laterally, with the standard per-time reach; every other car keeps the standard gate).
+//!   Side: the lead's line plus or minus
 //!   `sum(projected half widths) + s_min`; the side with room (constant-offset body gate G),
 //!   the inside of the next corner when both have room.
 //! * **Alongside.** From the longitudinal overlap (`gap <= sum(hl)`), the offset is held at the
@@ -109,8 +113,9 @@
 //! * **Resolve.** Ahead of the lead by `sum(hl) + 5 m` with `d_brake >= L_ret`: a checked
 //!   return to the racing line (no overlapping car on the return side, gate G and gate T with
 //!   no exemption). The pass is complete when the return is complete.
-//! * **Abort.** At the abort station (`d_brake <= L_ret + 5 m`) without Resolve's condition: the
-//!   cap becomes `v_lead - 2 m/s` (6 m/s^2 ramp), the car returns behind the lead by a checked
+//! * **Abort.** At the abort station (`d_brake <= L_ret + 5 m + d_drop`, `d_drop = v t_drop`,
+//!   `t_drop = (2 sum(hl) + 5 m) / (5 m/s)`) without Resolve's condition: the
+//!   cap becomes `v_lead - 5 m/s` (6 m/s^2 ramp), the car returns behind the lead by a checked
 //!   return and goes back to Pressure after a 3 s dwell. Overlap that persists to the braking
 //!   point is counted as `AbortLate`.
 //!
@@ -129,7 +134,7 @@ use crate::perception::{
 use crate::planner::{offset_transition_length, OffsetPath, Planner};
 use crate::snapshot::{SnapshotIssue, TrafficSnapshot};
 use crate::traffic_gate::{
-    check_traffic, projected_half_extents, TrafficQuery, TrafficReason, LAT_MARGIN_M,
+    check_traffic, projected_half_extents, LeadMargin, TrafficQuery, TrafficReason, LAT_MARGIN_M,
 };
 use crate::yielding::passer_overlaps;
 use crate::SIM_DT;
@@ -292,6 +297,9 @@ pub struct EngagementCounters {
     pub commit_too_late: u32,
     /// Ticks without a full 1 s closing window.
     pub commit_no_closing: u32,
+    /// Ticks on which the centre gap was above `g_close + 5 m` (not in the tow; P5-2
+    /// Amendment 1).
+    pub commit_not_in_tow: u32,
     /// Ticks on which the required gain exceeded the predicted gain.
     pub commit_gain_short: u32,
     /// Ticks on which neither side had room.
@@ -494,10 +502,17 @@ pub const CORNER_WINDOW_TICKS: u64 = 1200;
 pub const D_COMPLETE_MARGIN_M: f64 = 5.0;
 /// Resolve: ahead of the opponent by `sum(hl) + RESOLVE_AHEAD_MARGIN_M` [m].
 pub const RESOLVE_AHEAD_MARGIN_M: f64 = 5.0;
-/// The abort station is `s_brake - L_ret - ABORT_STATION_MARGIN_M` [m].
+/// The abort station is `s_brake - L_ret - ABORT_STATION_MARGIN_M - d_drop` [m]
+/// (`d_drop` from [`abort_drop_distance`]; P5-2 Amendment 1).
 pub const ABORT_STATION_MARGIN_M: f64 = 5.0;
-/// The abort cap is `v_lead - ABORT_LIFT_MPS` [m/s].
-pub const ABORT_LIFT_MPS: f64 = 2.0;
+/// The abort cap is `v_lead - ABORT_LIFT_MPS` [m/s] (P5-2 Amendment 1: 5 m/s).
+pub const ABORT_LIFT_MPS: f64 = 5.0;
+/// `t_drop = (2 sum(hl) + 5 m) / ABORT_DROP_RATE_MPS`: the time a car overlapping the lead
+/// needs to drop back at this relative speed [m/s] (P5-2 Amendment 1).
+pub const ABORT_DROP_RATE_MPS: f64 = 5.0;
+/// The Commit's tow condition: the centre gap is at most `g_close + TOW_MARGIN_M` [m]
+/// (P5-2 Amendment 1).
+pub const TOW_MARGIN_M: f64 = 5.0;
 /// The abort cap decreases at most this fast [m/s^2].
 pub const ABORT_RAMP_MPS2: f64 = 6.0;
 /// Minimum dwell of the Aborted phase before Pressure resumes (3 s at 60 Hz).
@@ -850,10 +865,28 @@ pub fn required_gain(gap: f64, half_lengths: f64) -> f64 {
     (gap - half_lengths) + d_complete(half_lengths)
 }
 
-/// The predicted gain of the Commit condition (P5-2 contract, item 3):
-/// `(closing_1s + dv_slip) t_brake - margin_commit` [m].
-pub fn predicted_gain(closing_1s: f64, dv_slip: f64, t_brake: f64, margin_commit: f64) -> f64 {
-    (closing_1s + dv_slip) * t_brake - margin_commit
+/// The predicted gain of the Commit condition (P5-2 Amendment 1, item 2):
+/// `closing_1s t_brake - margin_commit` [m]. The slipstream benefit is not part of it: in the
+/// tow the measured closing already contains it, and it fades on the pull-out.
+pub fn predicted_gain(closing_1s: f64, t_brake: f64, margin_commit: f64) -> f64 {
+    closing_1s * t_brake - margin_commit
+}
+
+/// The tow condition of the Commit (P5-2 Amendment 1, item 1): the measured centre gap is at
+/// most `g_close + 5 m` (inclusive; NaN is not in the tow).
+pub fn in_tow(gap: f64, v: f64, aggression: f64) -> bool {
+    gap <= close_gap(v, aggression) + TOW_MARGIN_M
+}
+
+/// `t_drop = (2 sum(hl) + 5 m) / 5 m/s` (P5-2 Amendment 1, item 4) [s].
+pub fn abort_drop_time(half_lengths: f64) -> f64 {
+    d_complete(half_lengths) / ABORT_DROP_RATE_MPS
+}
+
+/// `d_drop = v t_drop`: how much earlier than `L_ret + 5 m` before the braking point the
+/// abort station lies (P5-2 Amendment 1, item 4) [m].
+pub fn abort_drop_distance(v: f64, half_lengths: f64) -> f64 {
+    v.max(0.0) * abort_drop_time(half_lengths)
 }
 
 /// Whether the required gain is reachable: `required <= predicted` (inclusive; NaN is not).
@@ -1002,8 +1035,8 @@ pub fn corner_inside_side(
     }
 }
 
-/// The abort speed cap one tick later: it decreases from `cap` toward `v_lead - 2 m/s` by at
-/// most [`ABORT_RAMP_MPS2`], and never below the target (P5-2 contract, item 6).
+/// The abort speed cap one tick later: it decreases from `cap` toward `v_lead - 5 m/s` by at
+/// most [`ABORT_RAMP_MPS2`], and never below the target (P5-2 contract item 6, Amendment 1).
 pub fn abort_cap_next(cap: f64, v_lead: f64) -> f64 {
     let target = (v_lead - ABORT_LIFT_MPS).max(0.0);
     (cap - ABORT_RAMP_MPS2 * SIM_DT).max(target)
@@ -1155,6 +1188,17 @@ impl EngagementOutput {
         pass_pace: None,
         speed_cap: None,
     };
+}
+
+/// Gate T's margins for the latched lead during Commit and Alongside (P5-2 Amendment 1,
+/// item 3): longitudinally the sum of the projected half lengths alone (no +10 m), laterally
+/// the sum of the projected half widths plus `s_min`. The per-time reach is unchanged.
+fn lead_margin(i: &EngagementInput<'_>, lead: &NeighbourTruth) -> LeadMargin {
+    LeadMargin {
+        id: lead.id,
+        lon_margin: 0.0,
+        lat_margin: s_min(i.model.risk_tolerance),
+    }
 }
 
 /// Result of checking a candidate Engagement path.
@@ -1723,6 +1767,10 @@ impl EngagementMachine {
             c.commit_too_late = c.commit_too_late.saturating_add(1);
             return false;
         }
+        if !in_tow(gap.gap_s, v, i.model.aggression) {
+            self.counters.commit_not_in_tow = self.counters.commit_not_in_tow.saturating_add(1);
+            return false;
+        }
         let Some(closing_1s) = self.closing.full_mean() else {
             self.counters.commit_no_closing = self.counters.commit_no_closing.saturating_add(1);
             return false;
@@ -1734,7 +1782,7 @@ impl EngagementMachine {
         let t_brake = d_brake / v.max(STRAIGHT_SPEED_FLOOR_MPS);
         let margin = margin_commit(i.model.aggression);
         let required = required_gain(gap.gap_s, hl_sum);
-        let predicted = predicted_gain(closing_1s, dv_slip, t_brake, margin);
+        let predicted = predicted_gain(closing_1s, t_brake, margin);
         if !gain_reachable(required, predicted) {
             self.counters.commit_gain_short = self.counters.commit_gain_short.saturating_add(1);
             return false;
@@ -1896,6 +1944,7 @@ impl EngagementMachine {
         planner: &mut Planner,
         snapshot: &TrafficSnapshot,
         pass: &mut PassState,
+        lead: Option<LeadMargin>,
     ) -> bool {
         let track = i.track;
         let s = track.wrap_s(i.perceived.s);
@@ -1920,6 +1969,7 @@ impl EngagementMachine {
                     speed: v,
                     reaction_time: i.model.reaction_time,
                     passer: None,
+                    lead,
                 },
             )
             .reason
@@ -2003,6 +2053,7 @@ impl EngagementMachine {
                         speed: v,
                         reaction_time: i.model.reaction_time,
                         passer: None,
+                        lead: None,
                     },
                 )
                 .reason
@@ -2037,13 +2088,18 @@ impl EngagementMachine {
         self.lateral_clear =
             (lead.t - i.perceived.t).abs() >= ego_pw + lead_pw + LATERAL_CLEAR_MARGIN_M;
         let ahead = ds <= -(hl_sum + RESOLVE_AHEAD_MARGIN_M);
-        let at_abort_station = d_brake <= p.l_ret + ABORT_STATION_MARGIN_M;
+        let at_abort_station =
+            d_brake <= p.l_ret + ABORT_STATION_MARGIN_M + abort_drop_distance(v, hl_sum);
         let mut phase = self.belief.map_or(EngagementPhase::Pressure, |b| b.phase);
 
         // Gate T on a moving path (the opponent not exempt). After an interruption the
         // settling runs to completion unchallenged, as in B2; a checked return clears it.
         if !p.interrupted {
-            self.revalidate_moving_path(i, planner, snapshot, &mut p);
+            // During Commit and Alongside the lead has its own, tighter margins (P5-2
+            // Amendment 1, item 3); in Resolve and Aborted the standard gate T applies.
+            let lead_gate = matches!(phase, EngagementPhase::Commit | EngagementPhase::Alongside)
+                .then(|| lead_margin(i, lead));
+            self.revalidate_moving_path(i, planner, snapshot, &mut p, lead_gate);
         }
 
         match phase {
@@ -2394,6 +2450,7 @@ impl EngagementMachine {
                     speed: v,
                     reaction_time: i.model.reaction_time,
                     passer: None,
+                    lead: include_lead.then(|| lead_margin(i, lead)),
                 },
             );
             match report.reason {

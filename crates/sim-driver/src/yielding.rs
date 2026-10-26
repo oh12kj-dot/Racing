@@ -666,6 +666,7 @@ impl<'a> Tick<'a> {
                 speed: self.v,
                 reaction_time: self.i.reaction_time,
                 passer: corridor,
+                lead: None,
             },
         );
         let gate = match report.reason {

@@ -50,22 +50,22 @@ pub use controller::Controller;
 pub use decision::{AvoidanceRequest, Decision, DriverIntent, DriverMode, HazardContext};
 pub use driver::{Driver, DriverObservation};
 pub use engagement::{
-    abort_cap_next, close_gap, close_gap_time, corner_inside_side, corner_run, d_complete, d_setup,
-    estimate_gain, find_lead, gain_reachable, held_up_deficit, margin_commit, next_straight,
-    pass_straight, predicted_gain, required_gain, s_min, slipstream_cd_mult,
-    slipstream_speed_benefit, slipstream_wake_factor, target_straight, track_opponent_any,
-    CornerRun, EngagementBelief, EngagementCounters, EngagementPhase, EngagementRole,
-    EngagementSide, EngagementStatus, GainEstimate, GainInputs, HeldUpWindow, PassAttempt,
-    PassInfo, PassOutcome, PassStraight, SampleRing, Straight, TargetStraight, ABORT_DWELL_TICKS,
-    ABORT_LIFT_MPS, ABORT_RAMP_MPS2, ABORT_STATION_MARGIN_M, ASSESS_MIN_DWELL_TICKS,
-    BRAKE_DROP_EPS_MPS, CLOSING_1S_TICKS, CLOSING_WINDOW_TICKS, CORNER_WINDOW_TICKS,
-    D_COMPLETE_MARGIN_M, D_SETUP_BASE_M, D_SETUP_SPAN_M, FOLLOW_MIN_TICKS, LATERAL_CLEAR_MARGIN_M,
-    LINE_TOL_M, MARGIN_COMMIT_BASE_M, MARGIN_COMMIT_SPAN_M, PRESSURE_CALM_TICKS,
-    PRESSURE_ENTER_FRACTION, PRESSURE_EXIT_FRACTION, PRESSURE_GAP_TIME_BASE_S,
-    PRESSURE_GAP_TIME_SPAN_S, REISSUE_M, RESOLVE_AHEAD_MARGIN_M, SLIPSTREAM_DRAG_REDUCTION_MAX,
-    SLIPSTREAM_FAR_M, SLIPSTREAM_HALF_WIDTH_M0, SLIPSTREAM_MULT_MAX, SLIPSTREAM_MULT_MIN,
-    SLIPSTREAM_NEAR_M, SLIPSTREAM_SPREAD_RATE, SLIPSTREAM_V_MIN_MPS, STRAIGHT_STEP_M, S_MIN_BASE_M,
-    S_MIN_SPAN_M,
+    abort_cap_next, abort_drop_distance, abort_drop_time, close_gap, close_gap_time,
+    corner_inside_side, corner_run, d_complete, d_setup, estimate_gain, find_lead, gain_reachable,
+    held_up_deficit, in_tow, margin_commit, next_straight, pass_straight, predicted_gain,
+    required_gain, s_min, slipstream_cd_mult, slipstream_speed_benefit, slipstream_wake_factor,
+    target_straight, track_opponent_any, CornerRun, EngagementBelief, EngagementCounters,
+    EngagementPhase, EngagementRole, EngagementSide, EngagementStatus, GainEstimate, GainInputs,
+    HeldUpWindow, PassAttempt, PassInfo, PassOutcome, PassStraight, SampleRing, Straight,
+    TargetStraight, ABORT_DROP_RATE_MPS, ABORT_DWELL_TICKS, ABORT_LIFT_MPS, ABORT_RAMP_MPS2,
+    ABORT_STATION_MARGIN_M, ASSESS_MIN_DWELL_TICKS, BRAKE_DROP_EPS_MPS, CLOSING_1S_TICKS,
+    CLOSING_WINDOW_TICKS, CORNER_WINDOW_TICKS, D_COMPLETE_MARGIN_M, D_SETUP_BASE_M, D_SETUP_SPAN_M,
+    FOLLOW_MIN_TICKS, LATERAL_CLEAR_MARGIN_M, LINE_TOL_M, MARGIN_COMMIT_BASE_M,
+    MARGIN_COMMIT_SPAN_M, PRESSURE_CALM_TICKS, PRESSURE_ENTER_FRACTION, PRESSURE_EXIT_FRACTION,
+    PRESSURE_GAP_TIME_BASE_S, PRESSURE_GAP_TIME_SPAN_S, REISSUE_M, RESOLVE_AHEAD_MARGIN_M,
+    SLIPSTREAM_DRAG_REDUCTION_MAX, SLIPSTREAM_FAR_M, SLIPSTREAM_HALF_WIDTH_M0, SLIPSTREAM_MULT_MAX,
+    SLIPSTREAM_MULT_MIN, SLIPSTREAM_NEAR_M, SLIPSTREAM_SPREAD_RATE, SLIPSTREAM_V_MIN_MPS,
+    STRAIGHT_STEP_M, S_MIN_BASE_M, S_MIN_SPAN_M, TOW_MARGIN_M,
 };
 pub use lateral::{LateralPath, PathOwner, SettlingPath};
 pub use model::{DriverModel, DriverModelError, DriverState};
