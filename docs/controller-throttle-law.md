@@ -68,3 +68,45 @@ history.
    the mixed 24-car race (seed `0x4900_0001`). Report overtakes, commits,
    aborts, `AbortLate` and contacts by kind. No threshold applies beyond
    criteria 1–2.
+
+## Amendment 1 (2026-10-26, Opus): high-speed lateral stability
+
+Under the throttle fix, B2 v7 fixture_03 fails (wheel out by 0.24 m). The
+diagnostic (untracked `diag_b2_fx3_highspeed.rs`) finds a **latent lateral
+instability** that the old throttle droop hid:
+
+- The yaw/heading loop diverges at about 1 Hz above ≈51 m/s during a lateral
+  manoeuvre. Yaw-rate peaks grow ×1.5 per half-cycle, ending in a spin.
+- The plan kept 11 m of clearance and the Avoidance target was sane, so
+  neither caused it.
+- Speed is the variable that decides it: capped at ≤51 m/s it is stable, at
+  51–53 m/s it spins.
+- `controller.rs` already notes "1 Hz yaw divergence at 50 m/s"
+  (`K_HEADING`, `K_YAW_DAMP`, `loop_gain_scale`, `GAIN_SCHED_V_REF = 48`).
+
+Cars now reach 62–69 m/s, so this is a blocking realism and safety defect for
+every lateral move at speed. The fix is in the controller, not a speed cap.
+
+1. **Stability specification (preregistered before any gain change).** On the
+   longest straight (s 240–982) of Aoyama, for v ∈ {40, 50, 60, 70} m/s
+   (held with a constant `v_target`), apply a lateral offset target step of
+   ±2.0 m (OffsetPath with the production transition length) and separately
+   a 0.05 rad heading disturbance. Each case must satisfy all of:
+   - no divergence: the yaw-rate envelope decreases after the first peak;
+   - lateral overshoot ≤ 0.5 m beyond the target;
+   - |realised − planned t| ≤ 0.3 m within 3.0 s of the transition's end;
+   - no wheel beyond the limits and no spin (|body slip| < 0.1 rad).
+
+   The existing T-AI-02 steering-smoothness tests, and every other
+   behavioural test, must keep passing.
+2. **Design freedom.** Implementation may change only the lateral inner-loop
+   gain schedule: `loop_gain_scale` and its high-speed fall-off, plus the
+   `K_HEADING`/`K_YAW_DAMP` speed dependence. That means a high-speed fall-off
+   of the heading gain relative to yaw damping, keeping the existing
+   structure. Gains are chosen **to meet the preregistered specification**.
+   This is controller design against a spec, not tuning to a race outcome.
+   Each tried schedule and its spec result is recorded.
+3. **Commit.** Commit throttle fix + lateral schedule together, with the full
+   re-freeze table, once the specification and the workspace pass, including
+   B2 v7 #3. Then continue with step 5 (re-acceptance) of the original
+   contract.

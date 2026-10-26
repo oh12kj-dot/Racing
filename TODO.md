@@ -58,11 +58,12 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-[Controller縦制御契約](docs/controller-throttle-law.md): throttle=saturate(e/2.0 m/s)（全開は目標より2 m/s以上遅いとき）、F-1 capは接近中または最小車間+5m以内のときのみbinding。全hash再凍結（旧→新）、行動assertionが落ちたら停止報告。free-air表（前後）、Phase 4再受け入れ（TASK-4-9 R1/R2、B2 v7、S-08）、P5-2c run 2と混合24台レース。Sonnet high。
+[Controller契約 Amendment 1](docs/controller-throttle-law.md): 作業ツリーの未commit throttle修正を保持したまま、横インナーループのgain scheduleを事前登録の安定仕様（40/50/60/70 m/sで±2m offset stepと0.05rad heading外乱: 発散なし、overshoot≤0.5m、3s以内に|誤差|≤0.3m、limit外なし、spin無し）を満たすよう設計→throttle修正と同時にcommit（全再凍結表）→元契約の手順5再受け入れ。Sonnet high。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
-- brake則・deadband・traction/slide/pedal rate/lock release/tyre brake capは不変。sim-vehicle不変。新規RNG禁止、CRITICAL不変。
-- 行動assertion（hash以外）は変更しない。落ちたら停止。定数は結果を見て変えない。
+- 変更可はloop_gain_scaleと高速域のK_HEADING/K_YAW_DAMP速度依存のみ。速度capで隠さない。
+- 安定仕様テストをgain変更前に先にcommit（仕様の事前登録）。試したscheduleと結果を全記録。
+- 行動assertion（T-AI-02等、B2 v7 #3含む）は変更しない。新規RNG禁止、CRITICAL不変、sim-vehicle不変。
 
 ## 別件（B2外）
 
