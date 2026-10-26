@@ -211,3 +211,42 @@ tuned over many tasks (limit cornering at lower speed).
    design check. The B2 fixtures: classify each failing fixture as either a
    delivery precondition (handled by v8 re-placement) or behaviour (stop and
    report).
+
+## Ruling after Amendment 2 verification (2026-10-26, Opus)
+
+Results (working tree, `m4bak`):
+
+- **Spec 22/22** (60 m/s settle passes).
+- **Design check passes** (worst ζ 0.636).
+- **Bitwise HEAD law at ≤45 m/s**, golden over 8,000 ticks.
+- **All workspace behavioural assertions pass:** P4/P5, the grid-start tests,
+  race start, T-AI and `t_drv_05`.
+- **Free-air lap time is faster in all 8 cells**, by 0.04–0.31%.
+
+1. **Hairpin criterion.** Applied as written to the best-lap cell, A0 (−2.92%)
+   and C1 (−2.18%) **fail** the 2% limit. This is recorded as a FAIL of that
+   measure. Its cause is established, not assumed:
+   - The hairpin minimum speed (13–14 m/s) lies entirely in the w = 0 region,
+     where the lateral command is **bitwise the HEAD law** (golden test).
+   - Within each tree the lap-to-lap spread of hairpin minimum speed is
+     0.2–0.5 m/s, which is 2–4%. That exceeds the 2% threshold, so the
+     single-lap measure is noise-dominated. Both failing cells are best-lap
+     picks on outlier laps.
+   - The criterion's intent was "no cornering regression". Its primary
+     measure, lap time, passes in every cell.
+
+   The failure is therefore **non-blocking**. Future cornering-regression
+   checks use the mean over laps.
+2. **B2 v4–v7 non-initiation: fixture placement.** The registered gap and speed
+   precondition holds, but faster cars put the delivery point at a different
+   track location (about 58 m/s at s≈2537, against 46.8 m/s at s≈2431 when v7
+   was calibrated). The yielder then defers on geometry for the rest of the
+   90 s. The throttle-fix reference tree shows the identical delivery state,
+   so the blend is not the cause.
+   - **v8:** re-place the delivery so the yielder's station and speed at
+     delivery match the v7 calibration conditions under the new speeds. Use
+     flag-free calibration only; predicates are unchanged.
+   - Fixture #3 must again reach its Avoidance-interruption scenario.
+   - Commit v8 before its run.
+3. **Proceed.** Commit the change set with the re-freeze table. Then run v8 and
+   the re-acceptance, then the independent Opus audit.
