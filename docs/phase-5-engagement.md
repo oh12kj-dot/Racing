@@ -428,3 +428,93 @@ Verification: unit tests for item 2 and item 3; B2 fixtures v5–v7 #4 pass agai
 (item 2, then items 2+3); the full workspace; the TASK-4-9 R1/R2 report with
 the item 4 analysis. Then P5-2 (Commit with exit-speed Setup) is designed by
 Opus.
+
+## P5-2 contract (2026-10-26, Opus): straight-line pass, S-03
+
+**Scope.** A pass completed **on a straight, before its braking point**. There
+are no braking duels in this slice: no inside or outside attack into a corner
+(that is P5-4) and no defending (that is P5-3). This keeps the slice inside
+what the Phase 4 safety machinery already covers. The defender's Following
+lane filter (|Δt| < 2.5 m) ignores an attacker that is ≥3 m aside. Gates G and
+T and the B2 checked-return machinery are reused.
+
+Lessons from P5-1 are binding here. Every trigger uses **measured** quantities
+from ego's own perception. No gate depends on a predicted gain that cannot be
+observed.
+
+1. **Pass straight.** A straight (speed profile non-decreasing) whose length is
+   at least `2·L_out(v_end)`, where `L_out` is `offset_transition_length` at the
+   straight's end speed. This leaves room for a pull-out and a return. It is
+   computed from track data only.
+2. **Exit setup (the back-off tactic).** In Pressure, in the corner that leads
+   onto a pass straight, the hold gap is `g_exit = g_close + c_corner·t_corner`
+   instead of `g_close`.
+   - `c_corner` is ego's **realised** closing speed in corners during the last
+     20 s of Pressure while the hold was not binding. It is perceived, and 0 if
+     there is no sample.
+   - `t_corner` is the time from that corner's braking point to its exit along
+     ego's own profile.
+   - The aim is to reach the corner exit still closing instead of stuck at the
+     lead's speed (P5-1g P3: the exit deficit). With `c_corner = 0` the
+     behaviour is identical to P5-1g.
+3. **Commit (pull-out decision).** It is evaluated each tick on a pass straight,
+   in Pressure, while the distance to the braking point is at least
+   `L_out + d_complete`, with `d_complete = 2·Σ half lengths + 5 m`. Commit when
+   all three hold:
+   - The required gain is reachable:
+     `(gap − Σ half lengths) + 2·Σ half lengths + 5 m ≤ (closing_1s + Δv_slip)·t_brake − margin_commit`.
+     - `closing_1s` is the realised closing over the last 1 s.
+     - `Δv_slip` is the existing slipstream benefit estimate at the current gap.
+     - `t_brake` is the distance to the braking point divided by v.
+     - `margin_commit` is from D5 (aggression).
+   - A side exists. The target offset is the lead's perceived t ± (Σ projected
+     half widths + `s_min`). The side with room within `limit_bounds` is used,
+     and if both have room, the side of the next corner's inside. Gates G and T
+     must pass, with **the lead not exempt**.
+   - Avoidance, Blue Flag and lapped-opponent suppression are all inactive.
+4. **Alongside on the straight.** The lateral offset is held (latched side) and
+   the speed is free pace (`min(v_free, other caps)`). The F-1 cap is not
+   applied against the lead while laterally clear. Gate T is revalidated every
+   tick. A T failure triggers an R5B settling interruption, as in B2.
+5. **Resolve.** When ego is ahead of the lead by `Σ half lengths + 5 m` *and*
+   the distance to the braking point is at least `L_ret`, start a checked return
+   to the racing line. This uses the B2 Return gates G and T with no exemption
+   for the passed car. The pass is complete when the return is complete.
+6. **Abort.** At the **abort station** `s_brake − L_ret − 5 m`, Abort if
+   Resolve's condition is not met.
+   - Ego lifts: its cap becomes `v_lead − 2 m/s` with a 6.0 m/s² ramp.
+   - It returns **behind** the lead with a checked return. It must not return
+     while overlapping (the B2 Amendment 9 rule).
+   - It then goes back to Pressure after a 3 s dwell.
+
+   A braking duel is never entered. If the overlap persists into the braking
+   zone, the existing Avoidance and F-1 logic are the backstop. That case is
+   counted as `AbortLate`, and every `AbortLate` is reported.
+7. **Telemetry.** Phase, side, `closing_1s`, `Δv_slip`, the required and
+   predicted gain at Commit, and `c_corner`/`g_exit`. Counters: commits,
+   completed passes, aborts, `AbortLate`, settlings.
+
+**Acceptance (S-03, TESTING.md).** "スリップストリームを使い、
+Assess→Setup→Commit を経て成立。瞬間的な横移動なし". Fixture P5-2a, committed
+before it runs:
+
+- **Setup:** the same two cars as P5-1g (lead pace 0, attacker pace 1), 360 s,
+  unscripted.
+- **Predicates:**
+  - ≥1 completed pass (a lead change by passing), through
+    Pressure → Commit → Alongside → Resolve.
+  - `cd_mult` < 0.95 at some Commit-phase tick.
+  - Lateral motion only through `LateralPath`, with heading_add ≤ .15 rad on
+    every tick.
+  - No contact, and 0 `AbortLate`.
+  - Repeatable.
+- **Race-level report** (TASK-4-9 R1/R2, no thresholds): overtakes, commits,
+  aborts, `AbortLate`, contacts by kind, rear-end outside windows, criterion 3
+  centre.
+
+Constants: `d_complete`, the abort station formula, the `v_lead − 2 m/s` lift,
+the 3 s dwell, and `margin_commit`/`s_min` from D5. They are fixed here and
+not tuned after results.
+
+**Stop rule (from the user's instruction).** If P5-2a fails twice, Opus
+proposes a redesign before any further amendment, as was done for P5-1.

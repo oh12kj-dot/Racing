@@ -51,9 +51,15 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 - [x] Phase 5 Amendment 7（実装f9ef608・e64fe9d、[結果](docs/phase-5-amendment-7-results.md)）: (1) 確定周回が自車より少ない相手にはEngagementしない（`DriverObservation::laps_completed`＋`World::set_lap_credit`）、単独でB2 fixtures v5–v7 #4がPASSへ復帰。(2) `world_to_track` は固定点8回で未収束のときだけdamped Newton最大8回（収束済みはbitwise不変、ヘアピンのコース外点が収束）。(3) TASK-4-9 R1/R2最終コード: rear-end 0、criterion 3（centre）0、overtake 0、Pressure最小中心車間4.14/3.66mは横offset 4.6〜5.3m・bumper clearance 1.4〜1.7mで**重なりなし（blocking 0）**、整列かつ中心車間<車長はスタート30 s内の既知接触のみ。再凍結: task4_4 (a)(b)(c)、B2 fixture 11 v1 `0x2ac1702d75660de0` / v2–v7 `0x82d473146badbe1b`、R1 `0x14a68666975649cd` / R2 `0x4ca28e6b5f97c22d`。
 
-# NEXT
+# NEXT SONNET TASK
 
-**Opus: P5-2（Commit＋脱出速度Setup）の設計契約。** 入力: [Amendment 7](docs/phase-5-engagement.md)（P5-1はclose-following目標PASS、P3 FAIL。直線での脱出速度欠損＝「前コーナー手前で引いて脱出速度を稼ぐ」はP5-2の範囲）、[P5-1g結果](docs/phase-5-p5-1g-results.md)、[Amendment 7結果](docs/phase-5-amendment-7-results.md)。確定後にSonnetへ実装タスクを渡す。
+[P5-2契約](docs/phase-5-engagement.md)（末尾「P5-2 contract」）を実装: pass straight判定、exit setup（g_exit=g_close+c_corner·t_corner、実測closingのみ）、Commit（実測closing_1s＋slipstreamで制動点前に完了可能、側方・gate G/T（lead非免除））、Alongside、Resolve（checked return）、Abort（abort station、v_lead−2 m/sへlift、重なり中は戻らない）。fixture P5-2aを先にcommitし1回実行。Sonnet high。
+
+IMPORTANT IMPLEMENTATION CONTRACT:
+- 直線上で制動点前に完了する追い抜きのみ。ブレーキング勝負・防御は対象外。横移動はLateralPath経由のみ（heading ≤.15）。
+- 優先順位 Avoidance > BlueFlag > Engagement > Scenario、周回遅れ相手は除外。新規RNG禁止、CRITICAL不変。
+- 定数は契約どおり固定、結果を見て変えない。変わったdigestは旧→新で列挙。TASK-4-9 R1/R2報告（scratch runner削除）。
+- P5-2aが2回不合格ならOpusが再設計を提案（ユーザー指示）。
 
 ## 別件（B2外）
 
