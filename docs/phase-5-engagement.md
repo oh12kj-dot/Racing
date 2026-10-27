@@ -690,3 +690,32 @@ Results at 885c7f6 (`lateral-controller-redesign-results.md` §12):
 3. Then re-run R1, R2, the mixed field, P5-2c and B2 v10. #8 stays FAIL as
    recorded: it is a fixture limit, because no flag-free seam-crossing layout
    exists.
+
+**Amendment 9 correction (2026-10-27, Opus), replacing item 1.** As written,
+item 1 capped any aligned follower at about `v_lead` whenever a corner was
+within 2 s, whatever the gap (`v_cap² = v_lead² + 2·0.5·g_eff`). About 35% of
+the lap meets that trigger, so even passers 100 m behind could not close. It
+broke B2 delivery preconditions and one grid-start spin test (stopped
+uncommitted; scratchpad `a9`). That formula was wrong: assuming the lead brakes
+as hard as ego does **not** require ego to stay at the lead's speed. It requires
+ego's stopping distance, including its reaction lag, to fit inside the lead's
+stopping distance plus the gap. That is the standard responsibility-sensitive
+longitudinal safe distance:
+
+`v_cap² = v_lead² + 2·a_f·(gap − FOLLOW_MIN_GAP_M − v·tau_f)`,
+
+where `tau_f` is the existing F-1 reaction term (preview delay plus pedal
+lag). The bound holds when the lead brakes at `a_f` while ego reacts `tau_f`
+later.
+
+- It applies whenever ego is **not laterally clear** of the lead, in every
+  section and with no corner trigger, for both the Following and Pressure
+  leads.
+- It is min-composed with the existing F-1. When laterally clear, only the
+  existing F-1 applies.
+- At equal speeds it binds only when `gap < 6 m + v·tau_f`. At large gaps it
+  never binds, so closing from far behind is unaffected.
+- In the P5-2c case (29.6 against 22 m/s at 22 m) it binds before the braking
+  zone, at about 26.9 m/s.
+
+Item 2 (the s≈280 diagnosis) and item 3 are unchanged.
