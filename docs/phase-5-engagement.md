@@ -719,3 +719,22 @@ later.
   zone, at about 26.9 m/s.
 
 Item 2 (the s≈280 diagnosis) and item 3 are unchanged.
+
+**Amendment 9 second correction (2026-10-27, Opus): a latent Avoidance latch defect.**
+With the safe-distance rule, the 24-car grid start deadlocked at the hairpin.
+The diagnostic shows that Avoidance can keep its hazard latch on a car that is
+now **behind** ego (`ds < 0`) after ego has passed it. The car ahead then caps
+its speed at about 0.97× that rear car's speed. Meanwhile the passed car
+follows it under the safe-distance cap, and both speeds decay to 0. The latch
+code is unchanged since Phase 4, and HEAD only avoids the deadlock because the
+field arrives faster.
+
+1. **Fix (`decision.rs`, Avoidance hold).** Release the latch when the latched
+   car is entirely behind ego, `ds < −Σ projected half lengths`. A car
+   entirely behind is not a forward hazard; the rear car's own driver owns that
+   separation. A car still overlapping alongside keeps the latch.
+2. **Order, one variable per commit.**
+   - Commit A is the latch fix alone, on HEAD: workspace behavioural tests
+     pass, plus the re-freeze table.
+   - Commit B is the safe-distance rule on top.
+   - If commit A alone changes any behavioural result, stop and report.

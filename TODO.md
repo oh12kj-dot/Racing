@@ -58,10 +58,10 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-[Phase 5 Amendment 9](docs/phase-5-engagement.md): (1)自車profileが次のv·T_OPEN内で減速し、かつleadから横に離れていない時はF-1をa_lead=a_f（最悪想定）で評価、(2)car21のs≈280出口wide（R2 tick 24685、mixed tick 30128）を診断のみ、(3)R1/R2/混合・P5-2c・B2 v10を再実行。Sonnet high。
+[Phase 5 Amendment 9 second correction](docs/phase-5-engagement.md): commit A＝Avoidance latchを「latch対象が完全に後方（ds<−Σ半長）」で解除（HEAD上単独）、commit B＝RSS安全距離（作業ツリーのstep1_v2）。その後s≈280診断とR1/R2/混合・P5-2c・B2 v10再実行。Sonnet high。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
-- 1と2は別commit（1変数ずつ）。行動assertion不変、新規RNG禁止、CRITICAL不変、sim-vehicle不変。結果を見て定数を変えない。
+- 1変数ずつcommit。行動assertion不変、新規RNG禁止、CRITICAL不変、sim-vehicle不変。結果を見て定数を変えない。不合格は停止報告。
 
 ## 別件（B2外）
 
