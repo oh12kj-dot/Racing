@@ -305,3 +305,93 @@ Evidence (no change made):
    grid test) is recorded and unchanged.
 3. B2 v10 #8 (seam-spanning episode) is not demonstrable by placement; Stage C reports the count.
 4. S-08 N-2 stop as in section 9.
+
+## 13. After the Avoidance latch release and the safe-distance rule (Phase 5 Amendment 9 and second correction, 2026-10-27)
+
+Opus: [Amendment 9, correction and second correction](phase-5-engagement.md). Two commits, one causal variable each:
+`8c61886` (the latch release alone, on the previous HEAD) and `b95eb9c` (the responsibility-sensitive safe distance on top).
+
+### 13.1 Commit A: Avoidance latch release (decision.rs)
+
+The Avoidance hold releases the latch when the latched car is entirely behind ego, `ds < -(ego half length + projected
+half length of the car)`. A new unit test covers the boundary (alongside, overlapping, just clear, yawed car). Workspace
+(`--no-fail-fast`): 708 passed, 1 failed; all behavioural assertions pass unchanged.
+
+| Test | Previous | New |
+|---|---|---|
+| `no_signal_golden` avoidance | `0xeee7627d153d2dc1` | `0x5191e80f93207c3d` |
+
+Hash only: the scenario (a stopped car at 90 m) now releases the latch once it is passed. B2 fixture 11, the transport
+traces, `task4_4_inactivity` and `grid_spawn` are unchanged by commit A alone.
+
+### 13.2 Commit B: safe distance (planner.rs, engagement.rs, driver.rs)
+
+`v_cap^2 = v_lead^2 + 2 a_f (gap - FOLLOW_MIN_GAP - v tau_f)` for an aligned (not laterally clear) Following or Pressure
+lead, min-composed with the existing F-1. Workspace: 713 passed, 0 failed after the re-freeze below; before it 15 hash
+failures and no behavioural failure (`grid_spawn` passes unchanged, the B2 delivery preconditions pass). fmt, clippy
+`-D warnings` and `git diff --check` clean.
+
+| Test | Previous | New |
+|---|---|---|
+| B2 fixture 11 v1 (`spec.rs`) | `0xc811ae8b0fea1f14` | `0x25db7823282a3dae` |
+| B2 fixture 11 v2 to v10 (`spec_v2..v10.rs`) | `0xb25915785a9b626b` | `0xd097ec5b2fef835d` |
+| `blue_flag_transport` frozen pre-B1 trace (2 tests) | `0x3e092147db7b910f` | `0xf9b60dc25683ce45` |
+| `blue_flag_transport` straight launch | `0x88b1c0cac0823aab` | `0x716da2c1228a1046` |
+| `task4_4_inactivity` (b) | `0xf37f22b70e88319f` | `0x0d1f8d39e8bea616` |
+| `no_signal_golden` avoidance | `0x5191e80f93207c3d` | `0xe7a91209359f1f78` |
+
+### 13.3 B2 fixtures v10, run 2 (`B2_WRITE_EVIDENCE=1 B2_EVIDENCE_DIR=blue-flag-b2-fixtures-v10-run2`)
+
+**10 of 11 pass; #8 fails as in run 1**: Outward at tick 903 (s 3606.6), Return from tick 1387 (s 3860), the episode
+concluded at tick 1573 (s about 3960), 180 m before the seam, `wrap_crossed` false. Monitors in the stop window: 0 violations,
+0 contacts in every fixture; smallest limit clearance 0.87 m (#3), then 1.22 m (#10). Evidence in
+`target/blue-flag-b2-fixtures-v10-run2/`.
+
+### 13.4 P5-2c run 5 (`P5_WRITE_EVIDENCE=1`, evidence `target/phase5-p5-2c/fixture_run5.log`; runs 1 to 4 kept)
+
+**FAIL on P1 and P2; P4 (no contact) holds** (run 4 had the hairpin contact). Commit 0: 8,011 evaluations, 7,859
+`commit_not_in_tow`, 152 too late; Pressure 15,959 ticks, 4 entries, Setup 25 entries, aborts 0. P3, P5, P6 pass.
+
+### 13.5 Re-acceptance (scratch runner copy of the TASK-4-9 harness, deleted after; evidence `target/reaccept-a9/`)
+
+Seeds and fields as in section 12.3. Reference column: section 12.3 (before this change).
+
+| | R1 | R2 | Mixed 24-car |
+|---|---|---|---|
+| digest | `0x2db6646c40d7973f` (a second full run reproduces it) | `0x0961968a48dd3684` | `0x932c729a904b6ba9` |
+| criterion 1 integrity | **FAIL**: 662,034 wheel points beyond the limit by more than 1 m (166,409 car-ticks), 1 Suspect lap crossing; first: car 18, tick 5692, s 3241 (hairpin), then car 2 (tick 159870, worst -113.4 m, s 2787) | **PASS** (0) | **FAIL**: 24 wheel points (worst -1.0929 m, car 21, tick 30032, s 277.2, rear-right; ticks 30020 to 30043) |
+| criterion 2 rear-end outside excluded windows | PASS (0) | PASS (0) | PASS (0) |
+| criterion 3 bumper gap < 6 m for more than 1 s | FAIL (2 intervals, longest 130 ticks); **centre gap: 0** | FAIL (2 intervals, longest 107 ticks); **centre gap: 0** | PASS (0) |
+| criterion 4 | **FAIL**: flags 497, episodes 11/11 (8 ordinary or deadline), attributable contact ticks 114 (15 runs), in-window monitor events 6,265 | PASS (flags 79, 3/3) | PASS (flags 37, 8/8) |
+| contacts by kind [ticks / runs] | start-phase 1063/115, rear-end 189/10, side 186/17, other 17/2 (all inside excluded windows); of these 114 ticks are blue-flag attributable | start-phase 961/54, rear-end 0, side 42/6 (cars 19-20, ticks 5639 to 5778, s 3195 to 3235, Avoiding/Avoiding, excluded), other 0 | start-phase 943/54, rear-end 0, side 0, other 0 |
+| contact locations (outside the start) | hairpin s 3195 to 3235 (cars 19-20, tick 5722); s 290 to 305 (cars 2-23, 3-23, tick 114048/114120); s 637 to 799 (cars 9-11, 9-13, 9-14, ticks 115754 to 116648); s 2543 to 2584 (cars 1-21, 2-21, ticks 148681 to 148863; rear-end) | hairpin only (above) | none |
+| overtakes after the start | 722 (a pile-up of passes in the stuck hairpin queue, e.g. cars 19, 20, 21 pass the stopped car 18 at s 3300) | 5 | 7 |
+| Commit / completed / aborts / AbortLate | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 1 / 0 / 1 / 0 |
+| min centre gap of a Pressure follower in a corner | 0.02 m (tick 8873, car 19 behind 18, s 3292.9; 2,303 of 24,263 car-ticks below 12 m) | 9.97 m (tick 39575, car 21 behind 19, s 3349.7); 18 of 20,603 below 12 m | 13.40 m (tick 34002, car 21 behind 20, s 3349.8); 0 of 28,622 |
+| reference (section 12.3) | criteria 1, 2, 4 PASS, 3 FAIL (centre 0); Commit 7 | criteria 2, 4 PASS, 1 and 3 FAIL; Commit 1 | criteria 2, 3, 4 PASS, 1 FAIL; Commit 10 |
+
+Evidence (no change made, no tuning):
+
+- **Criterion 1 in R2 now passes**; the s about 280 excursion remains in the mixed field only (24 points, up to 1.09 m).
+  Rear-end contacts outside the excluded windows are 0 in all three fields (criterion 2 PASS).
+- **R1 regressed with commit B** (not with commit A). At tick 5690 on the commit A tree car 18 is in FreeAir at t -5.6,
+  15.6 m/s and criterion 1 passes through tick 5800. On the commit B tree cars 17 to 20 enter the hairpin in a chain
+  of Avoiding states (gaps 15 to 25 m at 27 to 37 m/s); car 17 brakes from 27 to 6 m/s, car 18 runs to t -8.2 (beyond
+  the limit) and stops (v 0) at s 3242 from tick 5692; the flag authority later issues episodes to the cars queued
+  behind it (e.g. tick 9364, car 18 itself at v -0.9). Car 2 reaches t -116 m at s 2781 (v about 2 m/s, FreeAir,
+  stationary off the track) before tick 159700. The attributable blue-flag contacts at s 2543 to 2584 are a BlueFlag
+  Hold lane (car 21, t -7.9 to -8.4, 23 to 25 m/s) with car 1 (Avoiding, 34 to 29 m/s, gap 1 m). R2 and the mixed field
+  do not show the hairpin chain. The mechanism inside the hairpin chain is not proven (only the attribution to commit B
+  and the sequence are recorded).
+- **Criterion 3**: the centre-gap version has 0 violations in all three fields; the bumper version fails in R1 and R2 as before.
+- **The s about 280 excursion (mixed, car 21)**, diagnosed without a change (the requested item 2): car 21 is an
+  Engagement attacker (Following, gap about 30 m) whose Engagement-owned alignment path sweeps it from t +3 (s 154) to
+  t -7.5 (s 238) at 43 m/s, a lateral speed of about 6.7 m/s, towards the lead's line next to the right limit. At about tick
+  29975 the opponent is dropped (gap 112 m, FreeAir) and the path becomes a Scenario-owned settling that starts
+  from t -7.5 with the outward lateral velocity. The target t is clamped to -8.0 (limit -9.0 with a 1.0 m clearance), but the
+  car reaches t -9.21 (a tracking overshoot of about 1.3 m beyond the clamped target), so the rear-right wheel is 1.09 m
+  beyond the limit from s 268 to 285. In R2 the sweep ends earlier or does not occur. Fix candidates (not applied, not
+  tested): (a) bound the lateral rate of an Engagement alignment path at high speed (a longer transition), (b)
+  clamp the Engagement and settling target with an extra clearance that grows with the lateral speed at the release.
+- **Open items**: R1 criteria 1 and 4 fail (a hairpin jam on the commit B tree); the mixed field criterion 1 fails by 0.09 m
+  through the Engagement sweep; the P5-2c fixture still fails P1/P2 (Commit never reached, 98% outside the tow) but P4 holds.

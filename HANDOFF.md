@@ -5,9 +5,9 @@
 
 ## 再開点
 
-**Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）。** Phase 5 は P5-1g＋Amendment 7、P5-2＋Amendment 1 まで実装・検証済み。fixture P5-2a・P5-2b・P5-2c は全てFAIL。**次はAmendment 8再受入の未達（R2/混合の基準1、R1/R2の基準3、P5-2c P4）のOpus裁定（TODO の NEXT）、その後に独立Opus audit**。
+**Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）。** Phase 5 は P5-1g＋Amendment 7、P5-2＋Amendment 1 まで実装・検証済み。fixture P5-2a・P5-2b・P5-2c は全てFAIL。**次はAmendment 9再受入の未達（R1の基準1・4、混合の基準1、P5-2c P1/P2）のOpus裁定（TODO の NEXT）、その後に独立Opus audit**。
 
-1. **コーナー車間Amendment 8＋refinementを実装・commit済み（2a38a07）**: Pressure/Setupは全コーナーで`c_corner t_corner`の追加車間（`s..s+v·2.0 s`内の全corner runの最大、増加は即時・減少は2.0 m/s以下）。[再受入§12](docs/lateral-controller-redesign-results.md)。後追い接触は3 field（R1/R2/混合）で0、混合のヘアピン接触は解消。task4_4 (b)のみ再凍結（`0xf37f22b70e88319f`）、workspaceの行動assertion不変。B2 fixtures v10は10/11（#3 PASS、#8 FAIL: パスが2コーナー手前で完了、[v10結果](docs/phase-4-blue-flag-b2-fixture-results-v10.md)）。**未達**: R2・混合の基準1（car 21 s≈280の後右輪が1〜35 mm超過）、R1・R2の基準3（ヘアピンのbumper gap、centre gapは0違反）、P5-2c run 4でヘアピン接触（P4、run 2/3は無し）。安定仕様22/22 PASS。**次は Opus 裁定（TODO の NEXT）→ 独立Opus audit**。
+1. **Avoidance latch解除（8c61886）と安全距離（b95eb9c）を実装・commit済み**（Amendment 9＋第2訂正）。latchは「完全に後方（ds<−Σ半長）」で解除、安全距離は整列したlead（Following/Pressure）に `v_cap²=v_lead²+2a_f(gap−FOLLOW_MIN_GAP−vτ_f)` を適用。workspace 713 PASS（行動assertion不変、grid_spawn PASS）、digest再凍結は[§13](docs/lateral-controller-redesign-results.md)。B2 v10 run 2は10/11（#8のみFAIL）。再受入: **R2は基準1・2・4 PASS、3はbumper定義のみFAIL（centre gap 0）。混合は基準1のみFAIL**（car 21 s≈277、最大1.09 m、Engagement alignment pathの高速横移動後のsettling overshoot、未修正）。**R1は基準1・4 FAIL: commit B由来のヘアピンAvoiding連鎖でcar 18がコース外停止、混雑とblue-flag接触（commit A単独ではPASS）。P5-2c run 5は P1/P2 FAIL、P4保持。次は Opus 裁定（TODO の NEXT）→ 独立Opus audit。**
    前: 車種差（ADR-0010、実装b0a6d68、[結果](docs/phase-5-car-variation-results.md)）: spec gt_proto_b/c/d と World のspec別走行計画。fixture P5-2a/2b/2c は FAIL（[P5-2b結果](docs/phase-5-p5-2b-results.md)）。
 2. note: 判定4 R1 は NO_EXPOSURE（旗0、周回遅れなし）。青旗は B2 fixtures と Stage C で受け入れ済み。周回遅れが発生するようになったら Stage C を再実行。
 3. Phase 5 材料: drop-off候補148/161（ヘアピンs≈3280に集中）、overtake 0、car22→21 ヘアピン出口は centre gap 約9-15m / 約13m/s。

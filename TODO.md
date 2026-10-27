@@ -58,7 +58,7 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-[Phase 5 Amendment 9 second correction](docs/phase-5-engagement.md): commit A＝Avoidance latchを「latch対象が完全に後方（ds<−Σ半長）」で解除（HEAD上単独）、commit B＝RSS安全距離（作業ツリーのstep1_v2）。その後s≈280診断とR1/R2/混合・P5-2c・B2 v10再実行。Sonnet high。
+**Opus 裁定待ち（実装しない）**: [再受入§13](docs/lateral-controller-redesign-results.md)。latch解除（8c61886）と安全距離（b95eb9c）を実装・再凍結済み。R2は基準1〜4のうち3のみbumper定義でFAIL（centre gap 0違反）、混合は基準1のみFAIL（car 21 s≈277、最大1.09 m、原因＝Engagement alignment path の高速横移動後の settling overshoot、修正候補は§13）。**R1は基準1・4がFAIL（safe distance 側でヘアピンのAvoiding連鎖→car 18がコース外停止、以後の混雑・blue-flag接触）。P5-2c run 5は P1/P2 FAIL、P4 は保持。B2 v10 run 2は10/11（#8のみFAIL）。** 判断対象: (1) R1ヘアピン連鎖の機序診断と対処方針（commit A単独ではR1基準1がPASSのためcommit Bが原因）、(2) s≈280のEngagement path是正、(3) その後に独立Opus audit。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
 - 1変数ずつcommit。行動assertion不変、新規RNG禁止、CRITICAL不変、sim-vehicle不変。結果を見て定数を変えない。不合格は停止報告。
