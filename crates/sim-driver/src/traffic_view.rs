@@ -1,5 +1,3 @@
-#![allow(dead_code)] // M1 of ADR-0011 S2: wired in by the next commit.
-
 //! [`TrafficView`] — the one perception channel for other cars (ADR-0011 §1).
 //!
 //! Built every Driver tick from the delayed all-car [`TrafficSnapshot`]: exactly the
@@ -34,7 +32,7 @@ pub struct TrafficView {
 
 impl TrafficView {
     /// A view without data (before the first tick).
-    pub(crate) fn empty() -> TrafficView {
+    pub fn empty() -> TrafficView {
         TrafficView {
             snapshot: TrafficSnapshot::incomplete(0, crate::SnapshotIssue::SampleMissing),
             ego_s: 0.0,

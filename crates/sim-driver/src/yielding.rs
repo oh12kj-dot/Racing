@@ -666,7 +666,6 @@ impl<'a> Tick<'a> {
                 speed: self.v,
                 reaction_time: self.i.reaction_time,
                 passer: corridor,
-                lead: None,
             },
         );
         let gate = match report.reason {
@@ -1542,7 +1541,7 @@ mod tests {
     use crate::planner::Plan;
     use crate::snapshot::SnapshotBuffer;
     use sim_track::load_track;
-    use sim_vehicle::{AeroWake, VehicleParams};
+    use sim_vehicle::VehicleParams;
 
     const SPEC_JSON: &str = include_str!("../../../assets/vehicles/gt_proto_a.spec.json");
     /// Perception delay of the harness (reaction 0.2 s).
@@ -1746,11 +1745,6 @@ mod tests {
             let intent = DriverIntent {
                 mode: DriverMode::FreeAir,
                 target_gap: 0.5,
-                engagement: 0.0,
-                risk_budget: 0.5,
-                w_reference: 1.0,
-                w_defensive: 0.0,
-                w_overtake: 0.0,
                 avoidance: None,
             };
             let plan = self.planner.update(
@@ -1763,9 +1757,9 @@ mod tests {
                 &fx.envelope,
                 &fx.model,
                 0.7,
-                None,
+                &crate::interaction::Interaction::none(8.0, 0.4),
+                &crate::interaction::GapLaw { h: 0.5, extra: 0.0 },
                 target,
-                AeroWake::NEUTRAL,
             );
             // Ideal tracking with the delay lag: the lateral position follows the path
             // at the perceived station.

@@ -344,7 +344,7 @@ fn run_case(line: &RacingLine, v_hold: f64, case: Case, excited: bool) -> Result
             ego_id: 0,
             race_car_count: if settle { 3 } else { 1 },
             target_offset_m: offset_cmd,
-            traffic_candidates: neighbours,
+            avoidance_enabled: true,
             ego_half_length: dims.length * 0.5,
             ego_half_width: dims.width * 0.5,
             own_aero_wake: AeroWake::NEUTRAL,

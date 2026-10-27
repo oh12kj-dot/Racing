@@ -174,20 +174,6 @@ pub(crate) struct TrafficQuery<'a> {
     /// Reaction time added to the horizon [s].
     pub reaction_time: f64,
     pub passer: Option<PassCorridor>,
-    /// Own margins for one car (the Engagement's latched lead during Commit and Alongside).
-    pub lead: Option<LeadMargin>,
-}
-
-/// Replacement conflict margins for one car (P5-2 Amendment 1, item 3): they replace
-/// [`LON_MARGIN_M`] and [`LAT_MARGIN_M`] for that car only. The per-time uncertainty
-/// (`U_s`, `U_t`) is unchanged, and every other car keeps the standard margins.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct LeadMargin {
-    pub id: u32,
-    /// Longitudinal margin added to the sum of projected half lengths [m].
-    pub lon_margin: f64,
-    /// Lateral margin added to the sum of projected half widths [m].
-    pub lat_margin: f64,
 }
 
 /// Predicted station gap of a passer behind the ego at prediction time `t` [m]
@@ -232,13 +218,7 @@ pub(crate) fn check_traffic(ctx: &GeometryCtx<'_>, query: &TrafficQuery<'_>) -> 
         && query.start_s.is_finite()
         && query
             .passer
-            .is_none_or(|p| p.half.is_finite() && p.half >= 0.0)
-        && query
-            .lead
-            .is_none_or(|l| l.lon_margin.is_finite() && l.lon_margin >= 0.0)
-        && query
-            .lead
-            .is_none_or(|l| l.lat_margin.is_finite() && l.lat_margin >= 0.0))
+            .is_none_or(|p| p.half.is_finite() && p.half >= 0.0))
     {
         return invalid;
     }
@@ -310,12 +290,8 @@ pub(crate) fn check_traffic(ctx: &GeometryCtx<'_>, query: &TrafficQuery<'_>) -> 
             }
             let ds = track.signed_delta_s(s_ego, s_car);
             let dt = t_car - t_ego;
-            let (lon_margin, lat_margin) = match query.lead {
-                Some(l) if l.id == car.id => (l.lon_margin, l.lat_margin),
-                _ => (LON_MARGIN_M, LAT_MARGIN_M),
-            };
-            let limit_s = ego_pl + car_pl + lon_margin + uncertainty_s;
-            let limit_t = ego_pw + car_pw + lat_margin + uncertainty_t;
+            let limit_s = ego_pl + car_pl + LON_MARGIN_M + uncertainty_s;
+            let limit_t = ego_pw + car_pw + LAT_MARGIN_M + uncertainty_t;
             // NaN compares false everywhere, so it would pass: fail closed instead.
             if !(ds.is_finite() && dt.is_finite() && limit_s.is_finite() && limit_t.is_finite()) {
                 return invalid;
@@ -457,7 +433,6 @@ mod tests {
             speed,
             reaction_time: reaction,
             passer: None,
-            lead: None,
         }
     }
 
@@ -640,120 +615,6 @@ mod tests {
         assert_eq!(check(yawed), hit);
         yawed.t = next_up(wide);
         assert_eq!(check(yawed), TrafficReason::Ok);
-    }
-
-    /// P5-2 Amendment 1, item 3: the lead margins replace the standard ones for that car only.
-    /// With one sample and no uncertainty the thresholds are the projected half-extent sums plus
-    /// the margin in use; the comparisons stay inclusive.
-    #[test]
-    fn the_lead_margins_replace_the_standard_ones_for_the_lead_only() {
-        let fx = Fx::new();
-        let path = fx.centre_at_zero();
-        let (ego_l, ego_w) = ego_extents(&fx);
-        let (car_l, car_w) = projected_half_extents(2.4, 0.95, 0.0);
-        let s_min = 0.75;
-        let lead = LeadMargin {
-            id: 1,
-            lon_margin: 0.0,
-            lat_margin: s_min,
-        };
-        let limit_s = ego_l + car_l;
-        let limit_t = ego_w + car_w + s_min;
-        let check = |cars: &[NeighbourTruth], lead: Option<LeadMargin>| {
-            let snap = snapshot_of(cars, 0);
-            let mut q = query(&snap, &path, 0.0, 0.0, 20.0, 0.0);
-            q.lead = lead;
-            check_traffic(&fx.ctx(), &q).reason
-        };
-        let hit = TrafficReason::Conflict { car: 1 };
-        // Longitudinal: no +10 m. Exactly on the sum of the half lengths conflicts, an ulp
-        // beyond does not; the standard margin would still conflict at 5 m beyond.
-        assert_eq!(check(&[car(1, limit_s, 0.0, 0.0)], Some(lead)), hit);
-        assert_eq!(
-            check(&[car(1, next_up(limit_s), 0.0, 0.0)], Some(lead)),
-            TrafficReason::Ok
-        );
-        assert_eq!(check(&[car(1, limit_s + 5.0, 0.0, 0.0)], None), hit);
-        assert_eq!(
-            check(&[car(1, limit_s + 5.0, 0.0, 0.0)], Some(lead)),
-            TrafficReason::Ok
-        );
-        // Lateral: sum of the half widths plus s_min (the standard 1 m is replaced).
-        assert_eq!(check(&[car(1, 0.0, limit_t, 0.0)], Some(lead)), hit);
-        assert_eq!(check(&[car(1, 0.0, -limit_t, 0.0)], Some(lead)), hit);
-        assert_eq!(
-            check(&[car(1, 0.0, next_up(limit_t), 0.0)], Some(lead)),
-            TrafficReason::Ok
-        );
-        // 0.1 m beyond s_min but inside the standard 1 m: only the standard gate conflicts.
-        assert_eq!(check(&[car(1, 0.0, limit_t + 0.1, 0.0)], None), hit);
-        assert_eq!(
-            check(&[car(1, 0.0, limit_t + 0.1, 0.0)], Some(lead)),
-            TrafficReason::Ok
-        );
-        // Another car with the same state keeps the standard margins even when a lead is set.
-        let other = |id: u32, s: f64| {
-            let mut c = car(id, s, 0.0, 0.0);
-            c.id = id;
-            c
-        };
-        let lead2 = LeadMargin { id: 2, ..lead };
-        assert_eq!(
-            check(
-                &[other(1, limit_s + 5.0), car(2, 900.0, 0.0, 0.0)],
-                Some(lead2)
-            ),
-            hit
-        );
-        // With both cars present, the lead is judged tight and the other one standard.
-        let both = [other(1, limit_s + 5.0), other(2, limit_s + 5.0)];
-        assert_eq!(check(&both, Some(lead)), TrafficReason::Conflict { car: 2 });
-        // The per-time reach is unchanged: the uncertainty still grows as t^2 for the lead.
-        let snap = snapshot_of(&[car(1, limit_s + 3.0, 0.0, 20.0)], 0);
-        let q = TrafficQuery {
-            lead: Some(lead),
-            ..query(&snap, &path, 0.0, 40.0, 20.0, 0.35)
-        };
-        let r = check_traffic(&fx.ctx(), &q);
-        assert_eq!(
-            r.reason, hit,
-            "3 m beyond the sum is reached once U_s(t) >= 3 m"
-        );
-        let t_hit = r.conflict_time.expect("time");
-        assert!(
-            (0.5 * LON_ACCEL_ALLOWANCE * t_hit * t_hit - 3.0).abs() < 0.1,
-            "{t_hit}"
-        );
-    }
-
-    #[test]
-    fn invalid_lead_margins_fail_closed() {
-        let fx = Fx::new();
-        let path = fx.centre_at_zero();
-        let snap = snapshot_of(&[car(1, 400.0, 0.0, 30.0)], 0);
-        let incomplete = TrafficReason::Incomplete(TrafficIncomplete::InvalidInput);
-        for (lon, lat) in [
-            (-0.1, 0.5),
-            (0.0, -0.5),
-            (f64::NAN, 0.5),
-            (0.0, f64::NAN),
-            (f64::INFINITY, 0.5),
-        ] {
-            let mut q = query(&snap, &path, 0.0, 30.0, 20.0, 0.35);
-            q.lead = Some(LeadMargin {
-                id: 1,
-                lon_margin: lon,
-                lat_margin: lat,
-            });
-            assert_eq!(reason(&fx, &q), incomplete, "{lon} {lat}");
-        }
-        let mut q = query(&snap, &path, 0.0, 30.0, 20.0, 0.35);
-        q.lead = Some(LeadMargin {
-            id: 1,
-            lon_margin: 0.0,
-            lat_margin: 0.5,
-        });
-        assert_eq!(reason(&fx, &q), TrafficReason::Ok);
     }
 
     /// Contract Amendments 2026-10-24: the uncertainty box is evaluated at each

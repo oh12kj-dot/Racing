@@ -219,21 +219,12 @@ pub struct World {
     aero_wake_enabled: bool,
     /// 直近 tick で各車へ実際に渡した `AeroWake`。`vehicles` と並行。読み出し専用。
     last_aero_wakes: Vec<sim_vehicle::AeroWake>,
-    /// 多車 traffic 候補探索（TASK-4-7b）を計算するか。**既定 `true`**（回避既定有効化の
-    /// 裁定・2026-09-27: TASK-4-7c の Cβ＋F-1 で Controller 層の複合機構 F-4-7-12 を
-    /// 是正済み。回避無効では、停止したハザードの後ろで後続が立ち往生する
-    /// （S-08 回避無効・stopped 型 8/8 が `blocked`）——「実際の中継に見える」という
-    /// 目的と両立しないため既定を有効へ切り替えた）。`false` は回帰試験・比較用の
-    /// スイッチで、`set_traffic_avoidance_enabled(false)` で明示的に無効化できる。
-    /// `false` のときは各 Driver へ空の候補を渡す。試験用のスイッチであって AI 出力の
-    /// 直接操作ではない（原則 1 適合。`Driver` は `traffic_candidates: &[]` を渡された
-    /// tick を通常の「近傍車なし」として扱うだけ）。
+    /// Avoidance（緊急回避の横移動。ADR-0011 §4）を許すか。**既定 `true`**（回避既定有効化の
+    /// 裁定・2026-09-27: 回避無効では、停止したハザードの後ろで後続が立ち往生する）。`false`
+    /// は回帰試験・比較用のスイッチで、`set_traffic_avoidance_enabled(false)` で明示的に
+    /// 無効化できる。縦の相互作用則（他車に当たらない速度）は無効にならない。試験用の
+    /// スイッチであって AI 出力の直接操作ではない（原則 1 適合）。
     traffic_avoidance_enabled: bool,
-    /// [`crate::traffic::collect_candidates`] の使い回し出力バッファ。毎 tick 再確保しない
-    /// （`neighbour_scratch` と同じ `mem::take` 方式）。
-    traffic_scratch: Vec<NeighbourTruth>,
-    /// [`crate::traffic::build_order`] の使い回し索引バッファ。毎 tick 再確保しない。
-    traffic_order: Vec<usize>,
     tick: u64,
     sim_tick: u64,
 }
@@ -258,8 +249,6 @@ impl World {
             aero_wake_enabled: true,
             last_aero_wakes: Vec::new(),
             traffic_avoidance_enabled: true,
-            traffic_scratch: Vec::new(),
-            traffic_order: Vec::new(),
             tick: 0,
             sim_tick: 0,
         }
@@ -410,9 +399,8 @@ impl World {
         self.aero_wake_enabled = enabled;
     }
 
-    /// 多車 traffic 候補探索（TASK-4-7b）を計算するか。**既定 `true`**（回避既定有効化の
-    /// 裁定・2026-09-27・struct 定義の doc 参照）。`false` は回帰試験・比較用のスイッチ。
-    /// `false` のとき各 Driver に空の候補を渡す。AI 出力の直接操作ではない。
+    /// Avoidance（緊急回避の横移動）を許すか。**既定 `true`**（struct 定義の doc 参照）。
+    /// `false` は回帰試験・比較用のスイッチで、AI 出力の直接操作ではない。
     pub fn set_traffic_avoidance_enabled(&mut self, enabled: bool) {
         self.traffic_avoidance_enabled = enabled;
     }
@@ -665,8 +653,6 @@ impl World {
             });
         }
 
-        // traffic 索引（TASK-4-7b A-1）。neighbours を組んだ直後・Driver ループの前に
-        // 1 回だけ作る（60 Hz 側。`contact.rs` の 240 Hz sweep-and-prune ソートとは独立）。
         // Confirmed laps per car (race-public timing data; Phase 5 Amendment 7).
         let mut laps_scratch = std::mem::take(&mut self.laps_scratch);
         laps_scratch.clear();
@@ -677,14 +663,7 @@ impl World {
                 .map(|(e, credit)| e.laps_completed + credit),
         );
 
-        let traffic_enabled = self.traffic_avoidance_enabled;
-        let mut traffic_order = std::mem::take(&mut self.traffic_order);
-        if traffic_enabled {
-            crate::traffic::build_order(&mut traffic_order, &neighbours);
-        } else {
-            traffic_order.clear();
-        }
-        let mut traffic_scratch = std::mem::take(&mut self.traffic_scratch);
+        let avoidance_enabled = self.traffic_avoidance_enabled;
 
         {
             let World {
@@ -718,17 +697,6 @@ impl World {
                                     .expect("racing line present when a driver exists"),
                             };
                             let entry = &vehicles[i];
-                            if traffic_enabled {
-                                crate::traffic::collect_candidates(
-                                    i,
-                                    &traffic_order,
-                                    &neighbours,
-                                    track,
-                                    &mut traffic_scratch,
-                                );
-                            } else {
-                                traffic_scratch.clear();
-                            }
                             let dims = entry.vehicle.params().dimensions;
                             let obs = DriverObservation {
                                 sim_tick: *sim_tick,
@@ -746,7 +714,7 @@ impl World {
                                     .get(i)
                                     .copied()
                                     .unwrap_or(0.0),
-                                traffic_candidates: &traffic_scratch,
+                                avoidance_enabled,
                                 ego_half_length: dims.length * 0.5,
                                 ego_half_width: dims.width * 0.5,
                                 own_aero_wake: if *aero_wake_enabled {
@@ -777,8 +745,6 @@ impl World {
         self.input_buf = inputs;
         self.neighbour_scratch = neighbours;
         self.laps_scratch = laps_scratch;
-        self.traffic_order = traffic_order;
-        self.traffic_scratch = traffic_scratch;
     }
 
     /// AI を持たない車へ手動入力を与えつつ 1 Simulation Tick 進める。

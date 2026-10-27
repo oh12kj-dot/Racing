@@ -138,44 +138,6 @@ mod tests {
         }
     }
 
-    /// The driver's slipstream estimate (Phase 5, `sim_driver::engagement`) mirrors
-    /// the wake model: constants and the factor are bit-equal to this file's.
-    #[test]
-    fn t_wake_phase5_driver_estimate_mirrors_the_model() {
-        assert_eq!(
-            sim_driver::SLIPSTREAM_DRAG_REDUCTION_MAX,
-            DRAG_REDUCTION_MAX
-        );
-        assert_eq!(sim_driver::SLIPSTREAM_NEAR_M, WAKE_NEAR_M);
-        assert_eq!(sim_driver::SLIPSTREAM_FAR_M, WAKE_FAR_M);
-        assert_eq!(sim_driver::SLIPSTREAM_HALF_WIDTH_M0, WAKE_HALF_WIDTH_M0);
-        assert_eq!(sim_driver::SLIPSTREAM_SPREAD_RATE, WAKE_SPREAD_RATE);
-        assert_eq!(sim_driver::SLIPSTREAM_V_MIN_MPS, V_WAKE_MIN_MPS);
-        assert_eq!(sim_driver::SLIPSTREAM_MULT_MIN, WAKE_MULT_MIN);
-        assert_eq!(sim_driver::SLIPSTREAM_MULT_MAX, WAKE_MULT_MAX);
-        let mut n = 0;
-        for gap_s in [-1.0, 0.0, 3.0, 5.0, 12.5, 20.0, 39.9, 40.0, 60.0] {
-            for gap_t in [-3.0, -1.0, -0.2, 0.0, 0.5, 1.0, 2.5] {
-                for (vf, vl) in [
-                    (0.0, 10.0),
-                    (0.4, 50.0),
-                    (50.0, 50.0),
-                    (50.0, 40.0),
-                    (40.0, 55.0),
-                ] {
-                    let (w, _) = pair_wake_factor(gap_s, gap_t, vf, vl);
-                    let e = sim_driver::slipstream_wake_factor(gap_s, gap_t, vf, vl);
-                    assert_eq!(w.to_bits(), e.to_bits(), "{gap_s} {gap_t} {vf} {vl}");
-                    // And the multiplier the car receives is the estimate's.
-                    let cd = (1.0 - DRAG_REDUCTION_MAX * w).clamp(WAKE_MULT_MIN, WAKE_MULT_MAX);
-                    assert_eq!(cd.to_bits(), sim_driver::slipstream_cd_mult(e).to_bits());
-                    n += 1;
-                }
-            }
-        }
-        assert_eq!(n, 9 * 7 * 5);
-    }
-
     /// (i) 単独車 → NEUTRAL。
     #[test]
     fn t_wake_w1_solo_car_is_neutral() {

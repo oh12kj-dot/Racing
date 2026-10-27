@@ -108,9 +108,7 @@ fn t_core_task4_7_q1c_avoidance_activation_bit_match() {
                         entry.coord.t,
                         d.intent().avoidance,
                         traffic
-                            .cars
-                            .iter()
-                            .flatten()
+                            .relative_cars(world_on.track())
                             .map(|c| format!(
                                 "id={} ds={:.2} t={:.2} sdot={:.2} tdot={:.2}",
                                 c.id, c.ds, c.t, c.s_dot, c.t_dot
