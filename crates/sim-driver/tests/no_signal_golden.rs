@@ -191,7 +191,8 @@ const GOLDEN_CAPTURE: u64 = 0x2e8b_b6ad_0c83_64ce;
 // changes the pedal bits when a lead car holds `v_target` near `v` (old 0x4962_3099_6160_40ea;
 // with the old throttle law restored the old digest is reproduced).
 // Re-frozen for the F-1 lead-deceleration and Commit span fixes; previous 0xad6c_69b4_9566_ac2d.
-const GOLDEN_AVOIDANCE: u64 = 0xeee7_627d_153d_2dc1;
+// Re-frozen for the Avoidance latch release (car entirely behind); previous 0xeee7_627d_153d_2dc1.
+const GOLDEN_AVOIDANCE: u64 = 0x5191_e80f_9320_7c3d;
 
 #[test]
 fn no_signal_scenario_offsets_match_head() {

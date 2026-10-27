@@ -11,6 +11,7 @@ use crate::perception::{
     PerceivedCar, PerceivedGap, PerceivedSelf, PerceivedTraffic, TRAFFIC_K_FWD,
 };
 use crate::planner::offset_transition_length;
+use crate::traffic_gate::projected_half_extents;
 use crate::SIM_DT;
 use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile, Trajectory};
 use sim_math::{approach_exponential, clamp, lerp, saturate, wrap_angle, Rng};
@@ -377,6 +378,13 @@ fn lateral_overlap(
     (t_plan - g.t_pred).abs() < ego_hw + w_obj(c, g) + OVERLAP_MARGIN_M + extra
 }
 
+/// Whether `c` is entirely behind ego: `ds < -(Σ projected half lengths)`
+/// (Amendment 9 second correction; the Avoidance latch is released for such a car).
+fn entirely_behind(c: &PerceivedCar, ego_half_length: f64) -> bool {
+    let (lead_hl, _) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+    c.ds < -(ego_half_length + lead_hl)
+}
+
 /// 進入述語（ガード・接近ゲート・3 類型・横重なり=確定済み経路の合成。TASK-4-7b A-3/A-4）。
 fn entry_qualifies(
     c: &PerceivedCar,
@@ -613,6 +621,11 @@ impl Decision {
                         .map(|c| (latch, c))
                 })
                 .is_some_and(|(_latch, c)| {
+                    // Amendment 9 second correction: a car entirely behind ego is not a
+                    // forward hazard; its own driver owns that separation. Release.
+                    if entirely_behind(c, ctx.ego_half_length) {
+                        return false;
+                    }
                     let g = candidate_geom(c, perceived.s, v_self, braking_skill, ctx);
                     let t_plan_scenario = ctx.trajectory.t_at(g.s_obj) + ctx.scenario_offset;
                     hold_qualifies(c, &g, v_self, ctx.ego_half_width, t_plan_scenario)
@@ -751,6 +764,46 @@ impl Decision {
             w_overtake: self.w_overtake,
             avoidance,
         }
+    }
+}
+
+#[cfg(test)]
+mod entirely_behind_tests {
+    use super::*;
+
+    fn car(ds: f64, yaw_rel: f64) -> PerceivedCar {
+        PerceivedCar {
+            id: 1,
+            ds,
+            t: 0.0,
+            s_dot: 0.0,
+            t_dot: 0.0,
+            yaw_rel,
+            half_length: 2.36,
+            half_width: 1.0,
+        }
+    }
+
+    /// The latch releases only once the car is clear behind ego by the summed half
+    /// lengths; alongside (overlapping) and ahead cars keep it.
+    #[test]
+    fn t_a9_latch_release_entirely_behind_boundary() {
+        let ego_hl = 2.36;
+        let sum = ego_hl + 2.36;
+        assert!(!entirely_behind(&car(10.0, 0.0), ego_hl), "ahead");
+        assert!(!entirely_behind(&car(0.0, 0.0), ego_hl), "alongside");
+        assert!(
+            !entirely_behind(&car(-(sum - 0.01), 0.0), ego_hl),
+            "still overlapping"
+        );
+        assert!(
+            entirely_behind(&car(-(sum + 0.01), 0.0), ego_hl),
+            "just clear behind"
+        );
+        // Yawed car projects a different half length onto the track axis.
+        let (hl, _) = projected_half_extents(2.36, 1.0, 1.2);
+        assert!(!entirely_behind(&car(-(ego_hl + hl - 0.01), 1.2), ego_hl));
+        assert!(entirely_behind(&car(-(ego_hl + hl + 0.01), 1.2), ego_hl));
     }
 }
 
