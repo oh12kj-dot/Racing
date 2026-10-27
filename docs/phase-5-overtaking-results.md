@@ -83,3 +83,72 @@ the nominal zeta >= 0.6 at v = 5 is not reachable by any weights. Per the contra
 work stopped before the controller wiring, the spec, the workspace run and P5-A1. Needs an Opus ruling on: the
 speed domain of the criteria (gains act only at v >= 45), the robust zeta criterion or the stiffness range, or a
 different structure (for example a lower-order predictor or a gain-scheduled `K` with explicit robustness).
+
+## P5-A prerequisites: side clearance (N6) and ego prediction with tracking error
+
+2026-10-28, commit `2175d5b`. Both P5-A prerequisites are in. Item 2 (lateral robustness) was accepted for the
+nominal grip by the third P5-A2 ruling; grip robustness moved to Phase 7.
+
+**What changed.**
+
+- **Side clearance** (`interaction.rs::side_clearance_target`, wired in `driver.rs` before `planner.update`).
+  A car with `|ds| < Σ half lengths + 2 m` is a lateral keep-out. The lateral target keeps
+  `|t - t_other| >= Σ yaw-projected half widths + 0.6 m`, on the side the ego is on (`ego_t >= t_other` is left).
+  Ego yaw is the perceived heading error. Only the target is clamped, so the Planner enters it through an
+  OffsetPath. A target that already satisfies every bound is returned unchanged.
+- **Ego prediction with tracking error** (Opus ruling 2026-10-28, `PathCtx::predicted_ego_t`). With an active
+  OffsetPath, `t_e(s_c) = t_path(s_c) + e_track * max(0, 1 - Δs/L_conv)`, with `e_track = t_ego - t_path(s_ego)` and
+  `L_conv = transition_len(|e_track|)`. On the path (`e_track = 0`) the result is the path value, bitwise. Without
+  a path the existing convergence rule is kept literally.
+- **Cause of the ruling.** The race-start diagnosis found that a 0.2 to 0.7 m side-clearance path was started while
+  P2 was still 2.1 m off the line. The old rule treated P2 as already on the path, put the pole car in its path at
+  a negative bumper gap and delayed the launch by about 80 ticks.
+
+**Tests.** New unit tests: the prediction is bitwise the path value on the path, the error decays linearly to the
+path off it (including a zero transition length), and the race-start geometry (the pole car is not in P2's path
+while P2 is off the new path, and is in it with the ego on the path). The two `race_start` tests pass with their
+assertions unchanged. The workspace passes (`--no-fail-fast`). The solo digests are bitwise unchanged
+(`no_signal_golden` scenario and capture, `task4_4` (a) and (c)). fmt, `clippy -D warnings` and `diff --check`
+are clean.
+
+**Re-frozen multi-car digests** (the only two that changed; the B2 fixtures v1 to v11, the transport and the
+other goldens are unchanged):
+
+| digest | before | after |
+|---|---|---|
+| `task4_4_inactivity` (b) | `0x8f2aaf4bbd4456f4` | `0x3c46d9c498c4547e` |
+| `no_signal_golden` avoidance (stopped car 90 m, 2 cars) | `0xe8ff07a852fc2b2a` | `0x944686d1f2c1b5d6` |
+
+**TASK-4-9 R1, R2 and the mixed field** (scratch runner, untracked and deleted: the registered harness plus the
+`mixed` option, the deadlock monitor and the Pressure counters; criteria and metric code unchanged; 216,000 ticks,
+24 cars, blue flags wired; seeds R1 `0x5C00_0001`, R2 and mixed `0x4900_0001`). Evidence
+`target/s5-p5a/{r1,r2,mixed}.{summary.txt,log,digest}`.
+
+| | R1 | R2 | Mixed |
+|---|---|---|---|
+| digest | `0xe4be138f5ca63b89` | `0xe0df14afad79c7f3` | `0xa6bc98af5e00cae9` |
+| 1 integrity | PASS | PASS | PASS |
+| 2 rear-end outside excluded windows | PASS (0 ticks) | PASS (0) | PASS (0) |
+| 3 bunching, centre gap | PASS (0 violations) | PASS (0) | PASS (0) |
+| 4 blue flag | `NO_EXPOSURE` (flags 32, started 0; the accepted S3 note) | PASS (flags 31, started 0) | PASS (flags 29, started 0) |
+| deadlock (< 2 m/s for > 300 ticks, on track, not held) | 0; slowest 10.45 m/s at s 3340.5 | 0; 10.92 m/s | 0; 11.86 m/s |
+| contacts, all kinds (start phase / rear-end / side / other) | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+| Pressure entries | 214 (car 21: 115, car 2: 56) | 209 (car 21: 124, car 2: 57) | 174 (car 21: 119, car 17: 33) |
+| min Pressure-follower bumper gap (>= 2.0 m) | 12.36 m (tick 16778, car 21 behind 20, s 3291.4, `\|dt\|` 5.1 m); 0 ticks below 2.0 | 12.83 m (`\|dt\|` 5.3 m) | 9.40 m (tick 3959, car 21 behind 20, s 1897.7, `\|dt\|` 1.9 m) |
+| overtakes | 0 | 0 | 0 |
+| laps per car / retirements | 40 to 41 / 0 | 40 to 41 / 0 | 40 to 41 / 0 |
+
+Start-phase contacts: the ADR-0011 audit runs had 344 / 273 / 278 ticks (R1 / R2 / mixed, side axis, depth below
+0.03 m, inside the excluded window); with side clearance there are none in any run. Blue flags are issued (32 / 31 /
+29) but none reaches Outward (`PasserNotClosing` dominant, about 52,000 R1 ticks), the unchanged S3 pattern.
+Overtakes stay 0: no attack behaviour exists yet (P5-B).
+
+**B2 fixtures v11** (unchanged runner, `B2_WRITE_EVIDENCE=1 B2_EVIDENCE_DIR=blue-flag-b2-fixtures-v11-p5a`):
+10 of 11 PASS, #8 (`start_finish_wrap`) fails as in v10 and v11 (the known fixture limit: `wrap_crossed` false),
+0 contacts, 0 monitor events in any window. Fixtures 1 to 7, 9, 10 and 11 pass.
+
+**Deviations.** (1) The no-path branch of `predicted_ego_t` keeps the old convergence rule as written (error measured
+against `t_plan(s_c)`, not `t_plan(s_ego)`); the ruling's single formula would differ from it on a curved line, and
+the prerequisite is to leave that case unchanged. (2) The TASK-4-9 runner is a scratch copy, as in the ADR-0011
+audit, because the registered harness refuses the changed sources; the digests above are current-code digests and
+are not re-registered.

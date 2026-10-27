@@ -57,7 +57,7 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-[P5-A2第3裁定](docs/phase-5-overtaking.md)（末尾）: 剛性×0.8/×0.6の時間領域testは情報扱い（#[ignore]に結果を記載）でcommit。Phase 5の受け入れ範囲は公称タイヤ剛性。続けてP5-A1 side clearance→R1/R2/混合・B2 v11。Sonnet high。
+P5-A前提（side clearance、egoの追従誤差つき予測、横剛性は公称のみ）完了（[結果](docs/phase-5-overtaking-results.md)末尾）。**次はP5-B: attack / alongside / complete / abort**（[設計](docs/phase-5-overtaking.md) P5-B）。Opus設計契約を先に確定してから Sonnet high で実装。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
 - 1台走行digest bitwise不変、行動assertion不変、新規RNG禁止、CRITICAL不変、sim-vehicle不変。
