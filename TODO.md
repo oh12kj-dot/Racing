@@ -57,8 +57,7 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT
 
-[Phase 5追い抜き run 2（[結果](docs/phase-5-overtaking-results.md) 末尾、実装4c41554）]: Amendment 1実装後もS-03/S-04/レースは**2回目のFAIL**（stop rule）。攻撃は始まるようになった（S-03 12回、S-04 8回）がAlongside 0・完走0で全てAbort。原因の証拠: トリガ時の中心車間が30〜56 m（Pressure目標車間＋5 m）で、引き出し後は`v_G`が解除されても車間が縮まらず（Abort時31.9〜51.7 m）、abort stationまでに半車身オーバーラップに到達できない。レース: R1 criterion 1 FAIL（攻撃外の被追い越し車が最大4.74 mコース外）、mixed criteria 2〜4 FAIL（21/22のヘアピン接触、攻撃phase外）、R2のみPASS。ワークスペース緑・multi-car digest再凍結なし・B2 v11 10/11。
-**次: Opusによる再設計提案（stop rule）。定数・設計の追加amendmentは提案前に行わない。**
+P5-B（追い抜き）は2回不合格でstop rule適用、master上はrevert済み（811c62c、P5-A後の受け入れ済み状態）。Opus再設計提案: RSS（先行車が常に最大制動しうる想定）はPressure車間を約20m以上に強制し接近戦を不可能にする。先行車の予測挙動（共通の速度profileと観測pace）に基づく安全上限＋異常時のみ最悪想定、という方針の採否をユーザー判断待ち。
 
 ## 別件（B2外）
 
