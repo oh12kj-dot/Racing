@@ -195,3 +195,57 @@ Code deleted in the commit "chore: delete history-only observation code and supe
   `diag_projection_synth`; `task4_6_g3_{causation_check,departure_check,stall_trace}`,
   `task4_7_b2_hazard_census`, `task4_7_q3_diag_b2_trace`,
   `task4_7_s08_geometry_scan`; `controller_high_speed_stability::hs_dump`.
+
+## S2 status (2026-10-27, stopped by the stop rule)
+
+- **M1 is committed** (bda2ba8): TrafficView and the path-relative lead.
+- **M2 is unaccepted.** It sits on branch `wip/adr-0011-s2` (59d8442): the full
+  §1–§7 work, with 1,233 lines added and 7,808 removed.
+- **On that branch the solo invariant holds bitwise.** Five integration tests
+  fail:
+  - **race_start (×2):** P2 never passes. Grid slots sit ±2.117 m from the
+    line, so a 0.5 m in-path margin puts the pole car in P2's path.
+  - **task4_5 B1:** a spin.
+  - **B2 v10 #7:** contact, depth 0.004 m.
+  - **B2 v10 #5:** zero blocked ticks.
+
+  Setting the margin to 0.0 fixed task4_5 B1 and #7 but not the others. That
+  result is not kept.
+- **Open Opus question.** The in-path definition must use the other car's
+  predicted lateral motion, plus a margin consistent with grid spacing, rather
+  than a static margin against `t_plan`. Also open: how to treat race-start
+  passing without a lateral move. Decide before resuming S2.
+- Notes are in the scratchpad `s2/notes.md`.
+
+## Ruling on the in-path definition (2026-10-27, Opus), replacing §2's test
+
+The static test `|t_c − t_plan(s_c)| < (w_ego + w_c)/2 + 0.5 m` compares the other
+car with ego's *target* line, not with where ego will actually be. On the grid
+(columns ±2.117 m, cars 2.05 m wide), every car converging onto the line was
+therefore "behind" the car in the other column, and race-start passing
+became impossible. The 0.5 m margin also exceeded the clearance used
+everywhere else.
+
+**Replacement (fixed constants):**
+
+1. **Ego's predicted lateral position** at the other car's station:
+   `t_e(s_c) = t_ego + (t_plan(s_c) − t_ego)·min(1, Δs/L_conv)`, where
+   `Δs = signed_delta_s(s_ego, s_c)` and `L_conv` is the existing production
+   `offset_transition_length` for `|t_plan − t_ego|` at the current speed.
+   With an active OffsetPath, `t_e` is that path's value at `s_c`, which is
+   exact.
+2. **Other car's predicted lateral position** at the time ego reaches it:
+   `t_c' = t_c + clamp(ṫ_c·Δt, ±1.0 m)`, with `Δt = Δs/max(v_ego − v_c, 1 m/s)`
+   capped at 2 s. Both values come from the TrafficView.
+3. **In path** iff `|t_c' − t_e(s_c)| < (w_ego + w_c)/2 + 0.3 m`. The 0.3 m is
+   the existing Avoidance entry clearance, so one value is used everywhere.
+4. **The safety bound v_S** is applied to in-path cars, and also to any car whose
+   *current* lateral interval overlaps ego's with that margin. Physical overlap
+   now always counts, whatever the prediction says.
+
+**Resume S2 on `wip/adr-0011-s2`** with this test.
+
+- If B2 v10 #5 still shows zero blocked ticks, diagnose it before any change:
+  compare the TrafficView's noisy passer estimate with the exact one in the
+  return gate.
+- The race-start tests keep their existing assertions.

@@ -56,13 +56,9 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 - [x] 車種差（ADR-0010、実装b0a6d68、[結果](docs/phase-5-car-variation-results.md)）: spec gt_proto_b/c/d、World内spec別RacingLine cache、混合フィールドhelper。単一specのWorld・既存digest/goldenは不変（全workspace PASS、R2 0xa001cf04f9e6cb7a一致）。free-air: B pace1の直線最高速 +1.0 m/s、B pace1対C pace0は4.9 m/s差。混合24台60分（seed 0x4900_0001）: 基準1・2 PASS、基準3 centre 0違反、overtake 0、Commit 0（tow外98.0%）。**fixture P5-2c（事前登録1f4155e・1回実行）FAIL（P1/P2）**: Commit 0回、評価12,762 tickの96.6%がtow外、attackerは自車free-air比0.935で走り直線のgapが拡大（27→41 m）。P3〜P6 PASS。再試行・調整なし。
 
-# NEXT SONNET TASK
+# NEXT
 
-[相互作用モデル再設計（ADR-0011）](docs/interaction-model.md)のS2: `TrafficView`＋単一相互作用則（§3）＋Avoidance（§4）/Engagement（§5）の縮小＋production削除（§7）。S1（履歴専用のテスト・観測コード削除、挙動ゼロ変更、全digest不変）は完了済み（削除一覧は同文書 "S1 removed paths"）。続いてS3（受け入れ＋独立Opus監査）。
-
-IMPORTANT IMPLEMENTATION CONTRACT:
-- 契約は [docs/interaction-model.md](docs/interaction-model.md) の§1〜§7と受け入れ1〜5。単一車digest（task4_4 (a)(c)、free-air表）はbitwise不変。
-- 新規RNG禁止、CRITICAL不変、sim-vehicle不変。基準未達はevidence付きで報告し、調整しない。
+ADR-0011 S2停止中: M1はmaster（bda2ba8）、M2はブランチwip/adr-0011-s2（未受け入れ、5件の統合test不合格）。次はOpusがin-path定義（他車の予測横運動＋グリッド間隔と整合するmargin）を決めてからS2再開。詳細は[interaction-model.md](docs/interaction-model.md)「S2 status」。
 
 ## 別件（B2外）
 
