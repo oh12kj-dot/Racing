@@ -161,7 +161,7 @@ fn the_attack_offset_is_a_clearance_beside_the_lead_from_the_reference_line() {
 }
 
 #[test]
-fn gate_g_holds_a_pull_out_on_a_straight_and_refuses_one_off_the_track() {
+fn gate_g_judges_the_realised_path_so_a_target_beyond_the_limit_is_contained_by_the_clamp() {
     let fx = fx();
     // Any straight station well before a zone.
     let s = (0..(fx.track.length() / 5.0) as usize)
@@ -181,13 +181,117 @@ fn gate_g_holds_a_pull_out_on_a_straight_and_refuses_one_off_the_track() {
         1.9,
         &table,
     );
-    let path = |offset: f64| OffsetPath {
+    let speed = |x: f64| fx.profile.v_at(fx.track.wrap_s(x));
+    let path = |offset: f64, l_trans: f64| OffsetPath {
         start_s: s,
         start_offset: 0.0,
         target: offset,
-        l_trans: 100.0,
+        l_trans,
     };
-    assert!(attack_geometry_ok(&ctx, 60.0, &path(2.5), s, 200.0));
-    assert!(!attack_geometry_ok(&ctx, 60.0, &path(40.0), s, 200.0));
-    assert!(!attack_geometry_ok(&ctx, f64::NAN, &path(2.5), s, 200.0));
+    let ok =
+        |v: f64, p: &OffsetPath, len: f64| attack_geometry_ok(&ctx, v, &speed, p, s, len, 105.0);
+    assert!(ok(60.0, &path(2.5, 100.0), 200.0));
+    // A target 1 m beyond the left limit is realised at the limit: containment is the clamp, so
+    // the gate no longer refuses it (the old body-clearance test did).
+    let (_, left) = fx.corridor.limit_bounds(s + 300.0);
+    let beyond = left - fx.trajectory.t_at(fx.track.wrap_s(s + 300.0)) + 1.0;
+    assert!(
+        attack_geometry_ok(&ctx, 60.0, &speed, &path(beyond, 500.0), s, 600.0, 0.0),
+        "offset {beyond}"
+    );
+    // A target 40 m away is a violent realised move (the clamp engages with the path already
+    // steep): refused by the heading gate.
+    assert!(!ok(60.0, &path(40.0, 100.0), 200.0));
+    // The realised line must still be gentle: a 2.5 m move in 10 m is a heading change over
+    // 0.15 rad.
+    assert!(!ok(60.0, &path(2.5, 10.0), 200.0));
+    // A non-finite speed fails closed.
+    assert!(!ok(f64::NAN, &path(2.5, 100.0), 200.0));
+}
+
+#[test]
+fn the_realised_path_equals_the_offset_path_where_the_clamp_is_inactive() {
+    use crate::lateral::check_geometry_realised;
+    let fx = fx();
+    let table = crate::lateral::KnotTable::for_corridor(&fx.track, &fx.corridor);
+    let ctx = GeometryCtx::from_table(
+        &fx.track,
+        &fx.corridor,
+        &fx.trajectory,
+        &fx.envelope,
+        4.8,
+        1.9,
+        &table,
+    );
+    let speed = |x: f64| fx.profile.v_at(fx.track.wrap_s(x));
+    // A small offset from a reference line that is well inside the limits is never clamped:
+    // the report's heading and denominator equal the plain gate's.
+    let mut compared = 0;
+    for k in 0..(fx.track.length() / 50.0) as usize {
+        let s = k as f64 * 50.0;
+        let path = LateralPath::Offset(OffsetPath {
+            start_s: s,
+            start_offset: 0.0,
+            target: 0.2,
+            l_trans: 80.0,
+        });
+        let plain = crate::lateral::check_geometry(&ctx, 40.0, &path, s, 120.0);
+        let real = check_geometry_realised(&ctx, 40.0, &speed, &path, s, 120.0, 0.0);
+        if plain.body_ok {
+            compared += 1;
+            assert_eq!(plain.max_heading_add, real.max_heading_add, "s {s}");
+            assert_eq!(plain.min_denominator, real.min_denominator, "s {s}");
+        }
+    }
+    assert!(compared > 10);
+}
+
+#[test]
+fn the_realised_line_on_the_inside_of_a_corner_is_the_inside_limit() {
+    // A deep inside target through a corner is clamped to the limit; gate G holds it as long as
+    // the clamped line is gentle (heading, denominator), where the constant-offset body test
+    // refused every such corner.
+    let fx = fx();
+    let table = crate::lateral::KnotTable::for_corridor(&fx.track, &fx.corridor);
+    let ctx = GeometryCtx::from_table(
+        &fx.track,
+        &fx.corridor,
+        &fx.trajectory,
+        &fx.envelope,
+        4.8,
+        1.9,
+        &table,
+    );
+    let speed = |x: f64| fx.profile.v_at(fx.track.wrap_s(x));
+    let mut passed = 0;
+    let mut total = 0;
+    for k in 0..(fx.track.length() / 5.0) as usize {
+        let s = k as f64 * 5.0;
+        let a = braking_ahead(&fx.track, &fx.profile, s);
+        let (Some(d0), Some(d1)) = (a.start, a.end) else {
+            continue;
+        };
+        if a.in_zone || d0 > 200.0 || !on_straight(&fx.track, &fx.trajectory, &a, s) {
+            continue;
+        }
+        let c = corner_ahead(&fx.track, &fx.trajectory, s, d0, d1);
+        if c.inside_sign == 0.0 {
+            continue;
+        }
+        total += 1;
+        let path = OffsetPath {
+            start_s: s,
+            start_offset: 0.0,
+            target: c.inside_sign * 2.5,
+            l_trans: 80.0,
+        };
+        if attack_geometry_ok(&ctx, 60.0, &speed, &path, s, c.exit + HOLD_PROBE_M, 85.0) {
+            passed += 1;
+        }
+    }
+    assert!(total > 20, "{total} straight stations before a corner");
+    assert!(
+        passed * 2 > total,
+        "the realised inside line passes at most stations: {passed} of {total}"
+    );
 }

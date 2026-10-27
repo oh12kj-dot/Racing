@@ -53,8 +53,8 @@ impl Fx {
         (0..(self.track.length() / 5.0) as usize).map(|k| k as f64 * 5.0)
     }
 
-    /// Gate G for the attack line `sign * 2.5 m` from the reference line (a lead on the
-    /// racing line) at `s`, as the machine checks it: the transition and the hold to the
+    /// Gate G (realised path) for the attack line `sign * 2.5 m` from the reference line (a
+    /// lead on the racing line) at `s`, as the machine checks it: the transition and the hold to the
     /// corner exit, with an abort station ahead.
     fn side_passes(&self, s: f64, sign: f64) -> bool {
         use crate::lateral::{GeometryCtx, KnotTable};
@@ -86,11 +86,13 @@ impl Fx {
             && attack_geometry_ok(
                 &ctx,
                 V,
+                &|x| self.profile.v_at(self.track.wrap_s(x)),
                 &path,
                 s,
                 (c.exit + HOLD_PROBE_M)
                     .min(SPAN_MAX_M)
                     .max(l + HOLD_PROBE_M),
+                l + HOLD_PROBE_M,
             )
     }
 
@@ -681,8 +683,9 @@ fn an_abort_keeps_the_side_while_overlapping_then_returns_behind_and_dwells() {
     at.cars[0].1 = sum_hl + ABORT_RETURN_MARGIN_M - 0.1;
     r.step(&at);
     assert_eq!(r.m.target_offset(), Some(offset), "still overlapping");
-    // Behind it by the half lengths plus 2 m, but the lead sits in gate T's box: refused.
-    at.cars[0].1 = sum_hl + ABORT_RETURN_MARGIN_M;
+    // Behind it by the half lengths plus 2 m (a hair more: the perceived gap is rounded), but
+    // the lead sits in gate T's box: refused.
+    at.cars[0].1 = sum_hl + ABORT_RETURN_MARGIN_M + 1e-6;
     r.step(&at);
     assert_eq!(
         r.m.target_offset(),
@@ -706,6 +709,107 @@ fn an_abort_keeps_the_side_while_overlapping_then_returns_behind_and_dwells() {
     assert_eq!(r.m.target_offset(), None);
     assert_eq!(r.m.status().counters.completions, 0);
     assert_eq!(r.m.status().counters.aborts, 1);
+}
+
+/// A braking-pass attack (trigger (b)) in a tow, and the scene it began in.
+fn braking_attack(fx: &Fx) -> (Run<'_>, Scene, f64) {
+    let s = fx.braking_station();
+    let sc = Scene::tow(s, 14.0, 0.0);
+    let mut r = Run::new(fx);
+    r.reach_pressure(&sc);
+    for _ in 0..600 {
+        r.m.corner_closing.push_back((r.tick, 2.0));
+        r.step(&sc);
+        if r.phase().is_some_and(|p| p.in_attack()) {
+            break;
+        }
+    }
+    assert_eq!(r.m.status().attack_kind, Some(AttackKind::Braking));
+    let offset = r.m.target_offset().unwrap();
+    (r, sc, offset)
+}
+
+#[test]
+fn a_braking_pass_aborts_at_the_braking_point_not_before_the_corner_exit() {
+    let fx = Fx::new();
+    let (r, sc, _) = braking_attack(&fx);
+    let a = braking_ahead(&fx.track, &fx.profile, sc.ego_s);
+    let (d_start, d_end) = (a.start.unwrap(), a.end.unwrap());
+    let st = r.m.attack.unwrap();
+    // The abort station is the braking point, not `s_brake_exit - L_ret - 5 m`.
+    assert!((st.abort_remaining - d_start).abs() < 1e-9, "{st:?}");
+    assert!(st.abort_remaining < d_end - 10.0);
+    // The corner exit is further than the zone end.
+    assert!(st.exit_remaining >= d_end);
+}
+
+#[test]
+fn a_braking_pass_needs_a_half_car_overlap_by_the_braking_point() {
+    let fx = Fx::new();
+    // Half a car of overlap at the braking point keeps the attack.
+    let (mut r, sc, offset) = braking_attack(&fx);
+    let d = r.m.attack.unwrap().abort_remaining;
+    let mut at = sc.clone();
+    at.ego_s = fx.track.wrap_s(sc.ego_s + d + 1.0);
+    at.lateral = held(&fx, &at, offset);
+    at.cars[0].1 = 2.0 * HL - HL - 1e-6;
+    r.step(&at);
+    assert_eq!(r.phase(), Some(EngagementPhase::Alongside));
+    assert_eq!(r.m.status().counters.aborts, 0);
+    // Just short of half a car: Abort.
+    let (mut r, sc, offset) = braking_attack(&fx);
+    let d = r.m.attack.unwrap().abort_remaining;
+    let mut at = sc.clone();
+    at.ego_s = fx.track.wrap_s(sc.ego_s + d + 1.0);
+    at.lateral = held(&fx, &at, offset);
+    at.cars[0].1 = 2.0 * HL - HL + 0.01;
+    r.step(&at);
+    assert_eq!(r.phase(), Some(EngagementPhase::Abort));
+    assert_eq!(r.m.status().counters.aborts, 1);
+    // Before the braking point nothing aborts, however far the lead is.
+    let (mut r, sc, offset) = braking_attack(&fx);
+    let d = r.m.attack.unwrap().abort_remaining;
+    let mut before = sc.clone();
+    before.ego_s = fx.track.wrap_s(sc.ego_s + 0.5 * d);
+    before.lateral = held(&fx, &before, offset);
+    before.cars[0].1 = 40.0;
+    r.step(&before);
+    assert_eq!(r.phase(), Some(EngagementPhase::Attack));
+}
+
+#[test]
+fn an_aborted_braking_pass_stays_on_the_inside_line_until_the_corner_exit() {
+    let fx = Fx::new();
+    let (mut r, sc, offset) = braking_attack(&fx);
+    let d = r.m.attack.unwrap().abort_remaining;
+    let mut at = sc.clone();
+    at.ego_s = fx.track.wrap_s(sc.ego_s + d + 1.0);
+    at.lateral = held(&fx, &at, offset);
+    // Not half-overlapped at the braking point: Abort.
+    at.cars[0].1 = 2.0 * HL + 1.0;
+    r.step(&at);
+    assert_eq!(r.phase(), Some(EngagementPhase::Abort));
+    // The lead is far enough ahead for the return to pass its checks, yet the line is kept
+    // through the corner.
+    at.cars[0].1 = 60.0;
+    for _ in 0..5 {
+        r.step(&at);
+        assert_eq!(r.m.target_offset(), Some(offset), "inside line kept");
+    }
+    assert!(r.m.attack.unwrap().exit_remaining > 0.0);
+    // Past the corner exit the checked return releases the target, and the dwell starts.
+    let exit = r.m.attack.unwrap().exit_remaining;
+    let mut after = at.clone();
+    after.ego_s = fx.track.wrap_s(at.ego_s + exit + 1.0);
+    after.lateral = held(&fx, &after, offset);
+    r.step(&after);
+    assert_eq!(r.m.target_offset(), None, "returned after the corner");
+    assert_eq!(r.phase(), Some(EngagementPhase::Abort));
+    assert!(r.m.attack.unwrap().returned_at.is_some());
+    for _ in 0..ABORT_DWELL_TICKS {
+        r.step(&after);
+    }
+    assert_eq!(r.phase(), Some(EngagementPhase::Pressure));
 }
 
 #[test]

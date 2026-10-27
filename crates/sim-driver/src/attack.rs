@@ -17,15 +17,22 @@
 //! * **Attack target.** `t_att = t_lead +- (sum of the projected half widths + 0.6 m)`,
 //!   expressed as an offset from the ego's reference trajectory at the lead's station, so the
 //!   [`crate::planner::OffsetPath`] holds a constant offset from the racing line.
-//! * **Gate G (attack).** The sampled geometry gate over the transition and the hold to the
-//!   corner exit: the yaw-projected body stays 1 m inside `limit_bounds`, the offset
-//!   denominator `1 - kappa q >= 0.5` and `|heading_add| <= 0.15 rad`. The envelope ratio is
-//!   not part of it: the Planner's offset-path lateral cap gives the inside line its tighter
-//!   corner speed.
+//! * **Attack line (Amendment 1).** The realised path: `t_att(s) = clamp_limits(t_ref(s) +
+//!   offset(s))`, exactly what the Planner drives. On the inside of a corner it runs up to the
+//!   corridor's inside limit.
+//! * **Gate G (attack).** The sampled geometry gate on that realised path over the transition
+//!   and the hold to the corner exit: containment is the corridor clamp itself (there is no
+//!   body-clearance test), the offset denominator `1 - kappa q >= 0.5` and
+//!   `|heading_add| <= 0.15 rad` hold over the span, and the curvature/envelope ratio holds over
+//!   the transition and its probe at `min(v, reference speed)`; beyond it the Planner's
+//!   offset-path lateral cap sets the corner speed.
+//! * **Abort station.** Trigger (a): `s_brake_exit - L_ret - 5 m`. Trigger (b): the braking
+//!   point (the clamped attack line meets the lead's racing line at the apex, so the pass
+//!   needs a half-car overlap by then).
 //! * **Gate T (attack).** Gate T over the transition plus the hold probe against every car
 //!   except the latched lead (side clearance governs that one).
 
-use crate::lateral::{check_geometry, GeometryCtx, LateralPath, PROBE_M};
+use crate::lateral::{check_geometry_realised, GeometryCtx, LateralPath, PROBE_M};
 use crate::planner::OffsetPath;
 use crate::snapshot::TrafficSnapshot;
 use crate::traffic_gate::{check_traffic, TrafficQuery, TrafficReason};
@@ -173,17 +180,29 @@ pub(crate) fn attack_offset(
     t_lead + sign * required - trajectory.t_at(track.wrap_s(s_lead))
 }
 
-/// Gate G for the attack path `path` from `s` over `length` metres: body inside the limits
-/// with the 1 m clearance, offset denominator and heading change.
+/// Gate G for the attack path `path` from `s` over `length` metres, evaluated on the path the
+/// Planner realises (the corridor clamp applied, [`check_geometry_realised`]): offset
+/// denominator and heading change over `length`, and the curvature/envelope ratio over the first
+/// `envelope_length` metres. `speed_at(s)` is the reference speed profile.
 pub(crate) fn attack_geometry_ok(
     ctx: &GeometryCtx<'_>,
     v: f64,
+    speed_at: &dyn Fn(f64) -> f64,
     path: &OffsetPath,
     s: f64,
     length: f64,
+    envelope_length: f64,
 ) -> bool {
-    let r = check_geometry(ctx, v, &LateralPath::Offset(*path), s, length);
-    r.body_ok && r.denominator_ok && r.heading_ok && r.points > 0
+    check_geometry_realised(
+        ctx,
+        v,
+        speed_at,
+        &LateralPath::Offset(*path),
+        s,
+        length,
+        envelope_length,
+    )
+    .pass
 }
 
 /// Gate T for `path` over `length` metres against the snapshot (already without any car

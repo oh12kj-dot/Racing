@@ -631,6 +631,92 @@ pub(crate) fn check_geometry(
     report
 }
 
+/// Step of the finite differences of the realised (clamped) offset [m].
+const REALISED_FD_M: f64 = 2.5;
+
+/// Gate G for a path as the Planner **realises** it (Phase 5 Amendment 1): the lateral target
+/// is `clamp_limits(s, t_ref + q)`, so on the stations where the clamp is active the offset
+/// the car drives is `q_eff = clamp(t_ref + q) - t_ref`, not `q`.
+///
+/// * Containment is the clamp itself: there is no body-clearance gate.
+/// * Where the clamp is inactive the path's own `(q, q', q'')` are used (bitwise the values of
+///   [`check_geometry`]); where it is active they are central differences of `q_eff`.
+/// * The denominator `1 - K q_eff >= 0.5` and the heading change `<= 0.15 rad` hold at every
+///   sample over `length`.
+/// * The curvature/envelope ratio holds over the first `envelope_length` metres (the transition
+///   and its probe, where the speed cannot adapt), at `min(v, speed_at(s))`; beyond it the
+///   Planner's offset-path lateral cap sets the speed.
+pub(crate) fn check_geometry_realised(
+    ctx: &GeometryCtx<'_>,
+    v: f64,
+    speed_at: &dyn Fn(f64) -> f64,
+    path: &LateralPath,
+    start_s: f64,
+    length: f64,
+    envelope_length: f64,
+) -> GateReport {
+    let start = ctx.track.wrap_s(start_s);
+    let mut report = GateReport {
+        pass: false,
+        denominator_ok: true,
+        heading_ok: true,
+        envelope_ok: true,
+        body_ok: true,
+        min_denominator: f64::INFINITY,
+        max_heading_add: 0.0,
+        max_envelope_ratio: 0.0,
+        min_body_clearance: f64::INFINITY,
+        points: 0,
+    };
+    if !(length.is_finite() && length >= 0.0 && v.is_finite() && start.is_finite()) {
+        report.denominator_ok = false;
+        report.heading_ok = false;
+        report.envelope_ok = false;
+        return report;
+    }
+    let q_eff = |x: f64| -> f64 {
+        let x = ctx.track.wrap_s(x);
+        let t_ref = ctx.trajectory.t_at(x);
+        let (right, left) = ctx.corridor.limit_bounds(x);
+        sim_math::clamp(t_ref + path.dt(ctx.track, x), right, left) - t_ref
+    };
+    for dist in ctx.sample_distances(path, start, length) {
+        let s = ctx.track.wrap_s(start + dist);
+        let q_path = path.dt(ctx.track, s);
+        let t_ref = ctx.trajectory.t_at(s);
+        let (right, left) = ctx.corridor.limit_bounds(s);
+        let raw = t_ref + q_path;
+        let (q, d, e) = if raw >= right && raw <= left {
+            (q_path, path.dt1(ctx.track, s), path.dt2(ctx.track, s))
+        } else {
+            let (m, c, p) = (q_eff(s - REALISED_FD_M), q_eff(s), q_eff(s + REALISED_FD_M));
+            (
+                c,
+                (p - m) / (2.0 * REALISED_FD_M),
+                (p - 2.0 * c + m) / (REALISED_FD_M * REALISED_FD_M),
+            )
+        };
+        let v_eval = v.max(0.0).min(speed_at(s).max(0.0));
+        let g = point_gates(ctx, v_eval, s, q, d, e);
+        report.denominator_ok &= g.denominator >= DENOMINATOR_LIMIT;
+        report.heading_ok &= g.heading_add <= HEADING_ADD_LIMIT_RAD;
+        if dist <= envelope_length {
+            report.envelope_ok &= g.envelope_ratio <= 1.0;
+            if g.envelope_ratio.is_nan() || g.envelope_ratio > report.max_envelope_ratio {
+                report.max_envelope_ratio = g.envelope_ratio;
+            }
+        }
+        report.min_denominator = report.min_denominator.min(g.denominator);
+        if g.heading_add.is_nan() || g.heading_add > report.max_heading_add {
+            report.max_heading_add = g.heading_add;
+        }
+        report.points += 1;
+    }
+    report.pass =
+        report.denominator_ok && report.heading_ok && report.envelope_ok && report.points > 0;
+    report
+}
+
 // ---------------------------------------------------------------------------
 // Interruption: R5B forward settling
 // ---------------------------------------------------------------------------

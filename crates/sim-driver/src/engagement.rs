@@ -54,10 +54,14 @@
 //!   own profile on its own line.
 //! * **Complete** (ego ahead by `sum of half lengths + 3 m`): a checked return to the racing
 //!   line (gates G and T, no exemption for the passed car).
-//! * **Abort** at the abort station `s_brake_exit - L_ret - 5 m`, if neither Complete nor a
-//!   half-car overlap holds (and from then on every tick): the ego keeps its side while it
-//!   overlaps and returns behind the lead once the lead is `sum of half lengths + 2 m` ahead
-//!   (checked); a 3 s dwell later it is back in Pressure.
+//! * **Abort** at the abort station, if neither Complete nor a half-car overlap holds (and from
+//!   then on every tick). The station is `s_brake_exit - L_ret - 5 m` for trigger (a) and the
+//!   braking point for trigger (b) (Amendment 1). The ego keeps its side while it overlaps and
+//!   returns behind the lead once the lead is `sum of half lengths + 2 m` ahead (checked); after
+//!   a braking pass it stays on the inside line through the corner and returns after the corner
+//!   exit. A 3 s dwell later it is back in Pressure.
+//! * **Attack line (Amendment 1).** Gate G evaluates the path the Planner realises: the
+//!   corridor-clamped offset line ([`crate::attack`]).
 //! * There is no defending behaviour in this slice.
 //!
 //! Nothing here draws a random number or writes a vehicle state. The outputs are the Pressure
@@ -461,6 +465,8 @@ struct AttackState {
     offset: f64,
     /// Distance still to travel to the abort station [m]; the station is reached at `<= 0`.
     abort_remaining: f64,
+    /// Distance still to travel to the exit of the corner the attack is aimed at [m].
+    exit_remaining: f64,
     /// Station of the previous attack tick (wrapped) [m].
     last_s: f64,
     /// Tick on which the checked return after an Abort was issued.
@@ -907,7 +913,12 @@ impl EngagementMachine {
                 env.reaction_time,
                 env.envelope,
             );
-            let d_abort = d_end - l_ret - ABORT_STATION_MARGIN_M;
+            // Trigger (a): late in the braking zone, with room for the return. Trigger (b):
+            // the braking point, where the clamped attack line meets the lead's racing line.
+            let d_abort = match kind {
+                AttackKind::Straight => d_end - l_ret - ABORT_STATION_MARGIN_M,
+                AttackKind::Braking => d_start,
+            };
             let path = OffsetPath {
                 start_s: s,
                 start_offset: q_hold,
@@ -916,7 +927,17 @@ impl EngagementMachine {
             };
             let length = span.max(l_trans + HOLD_PROBE_M);
             let geometry = d_abort > 0.0
-                && self.with_ctx(i, env, |ctx| attack_geometry_ok(ctx, v, &path, s, length));
+                && self.with_ctx(i, env, |ctx| {
+                    attack_geometry_ok(
+                        ctx,
+                        v,
+                        &|x| i.speed_profile.v_at(track.wrap_s(x)),
+                        &path,
+                        s,
+                        length,
+                        l_trans + HOLD_PROBE_M,
+                    )
+                });
             if !geometry {
                 geometry_blocked = true;
                 continue;
@@ -953,6 +974,7 @@ impl EngagementMachine {
             kind,
             offset,
             abort_remaining: d_abort,
+            exit_remaining: corner.exit,
             last_s: s,
             returned_at: None,
         });
@@ -1003,8 +1025,15 @@ impl EngagementMachine {
         let length = l_ret + HOLD_PROBE_M;
         let snapshot = i.view.snapshot();
         self.with_ctx(i, env, |ctx| {
-            attack_geometry_ok(ctx, v, &path, s, length)
-                && traffic_ok(ctx, snapshot, &path, s, v, length, env.reaction_time)
+            attack_geometry_ok(
+                ctx,
+                v,
+                &|x| i.speed_profile.v_at(track.wrap_s(x)),
+                &path,
+                s,
+                length,
+                0.0,
+            ) && traffic_ok(ctx, snapshot, &path, s, v, length, env.reaction_time)
         })
     }
 
@@ -1017,7 +1046,9 @@ impl EngagementMachine {
         };
         let track = i.track;
         let s = track.wrap_s(i.perceived.s);
-        st.abort_remaining -= track.signed_delta_s(st.last_s, s);
+        let advance = track.signed_delta_s(st.last_s, s);
+        st.abort_remaining -= advance;
+        st.exit_remaining -= advance;
         st.last_s = s;
         let (opp_hl, _) = projected_half_extents(opp.half_length, opp.half_width, opp.yaw_rel);
         let sum_hl = env.ego_half_length + opp_hl;
@@ -1075,6 +1106,11 @@ impl EngagementMachine {
                         self.extra_tick = None;
                         return self.pressure_request(true, opp.id);
                     }
+                } else if st.kind == AttackKind::Braking && st.exit_remaining > 0.0 {
+                    // Braking pass given up at the braking point: stay on the inside line
+                    // behind the lead through the corner (`v_S` binds once it is in path);
+                    // the checked return runs after the corner exit.
+                    self.target = Some(st.offset);
                 } else if ds >= sum_hl + ABORT_RETURN_MARGIN_M {
                     if self.checked_return(i, env) {
                         st.returned_at = Some(i.tick);
