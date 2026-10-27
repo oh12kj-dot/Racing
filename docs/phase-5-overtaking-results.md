@@ -40,3 +40,46 @@ unchanged): all 8 PASS (overshoot 0.13-0.31 m, tracking error 0.02-0.21 m, body 
 
 The contract stop rule applies: the lateral model is revised by Opus before any attack move at
 speed. Side clearance (P5-A1) was not started.
+
+## P5-A2 ruling items 1 and 2: seven-state LQR design: FAIL, stopped
+
+2026-10-27. Nothing was committed to the controller: the design was implemented and evaluated in the
+working tree and then reverted (patch kept outside the repo). No simulation was run for weight selection.
+
+**Item 1 (design on `[e_y, e_y', e_psi, e_psi', delta, xi_f, xi_r]`).** `xi = F/C_alpha` is the relaxed
+axle slip angle (`xi' = (v/sigma)(alpha - xi)`, front and rear separately); the actuator is `tau_act` only; the
+5-tick predictor uses `K*Phi^d`; the controller estimates `xi_hat` with the exact discrete model rows
+(`Phi_xi`, `Gamma_xi`) from the delayed measured states, `delta_hat` and its own inputs. Q is unchanged on the
+first four states and 0 on the rest; R is unchanged. Unit checks passed (the augmented loop reproduces the
+`Phi - Gamma*K` poles plus the estimator modes; `xi_hat` equals the true `xi` on the nominal plant).
+
+| criterion | result |
+|---|---|
+| robust zeta (x0.6 / 0.7 / 0.8 / 0.9 / 1.0), all grid speeds | 0.319 / 0.336 / 0.359 / 0.365 / 0.347 (required 0.45) |
+| robust zeta, v >= 40 only | 0.319 / 0.336 / 0.359 / 0.398 / 0.638 |
+| nominal zeta, all grid speeds | 0.3465 at v = 5 (required 0.6); v >= 40: 0.638 |
+| max abs(z) | 0.9912 (stable) |
+
+At v = 5 the open-loop plant has two tyre-relaxation pairs (abs(z) 0.87, wn 22-25 rad/s, zeta 0.35-0.37). They
+are unchanged in closed loop: the cost does not see them and the input reaches them only through `tau_act`.
+Weights on delta/xi do not remove them (best nominal zeta over the search below: 0.378).
+At v = 80 and stiffness x0.6 the binding poles are the delay-predictor poles (abs(z) 0.42, wn 164, zeta 0.32;
+abs(z) 0.50, zeta 0.42) and a slow pair (abs(z) 0.969, wn 5.3, zeta 0.35).
+
+**Item 2 (one re-weighting by the design criterion only).** The search is `weight_search` in the discarded
+patch: single-factor sweeps (x0.1 to x100 for each of q_y, q_ydot, q_psi, q_psidot, R: best robust zeta 0.333),
+then 1500 log-uniform random samples over all eight weights (q_delta, q_xi_f, q_xi_r allowed to be 0) within
++-2 decades, then coordinate descent on the margin `min(nominal/0.6, robust/0.45, 2*pi/omega_max)`.
+
+- All grid speeds: 0 of 1500 feasible; best margin 0.63 (nominal 0.378, robust 0.288).
+- Restricted to v >= 40 m/s (where the table is applied; this is already a change of the criterion): best random
+  margin 0.98 (robust 0.441) at R x42 and q_y x0.02; coordinate descent then drives the gains to zero
+  (omega_n 0.04-0.07 rad/s, robust zeta 0.84-0.95), which is a null controller, not a design.
+- With a lower bound on the slowest mode (v >= 40, baseline slowest omega_n 2.64 rad/s): floor 100% gives robust
+  zeta 0.397, 70% gives 0.415, 50% gives 0.416 (all below 0.45, nominal 0.70-0.72).
+
+So the robust zeta >= 0.45 at stiffness x0.6 with a 5-tick delay is reachable only by giving up bandwidth, and
+the nominal zeta >= 0.6 at v = 5 is not reachable by any weights. Per the contract (re-weight once, then stop) the
+work stopped before the controller wiring, the spec, the workspace run and P5-A1. Needs an Opus ruling on: the
+speed domain of the criteria (gains act only at v >= 45), the robust zeta criterion or the stiffness range, or a
+different structure (for example a lower-order predictor or a gain-scheduled `K` with explicit robustness).
