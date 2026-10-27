@@ -1326,7 +1326,7 @@ mod tests {
     /// 頑健性設計判定: spec A–D × precision {0, 0.5, 1} × 全グリッド速度 × 軸スティフネス
     /// ×{0.6, 0.7, 0.8, 0.9, 1.0} の 7 状態プラントで、拡張閉ループが安定かつ全複素極対 `ζ ≥ 0.45`。
     #[test]
-    #[ignore = "FAILS (Phase 5 P5-A2): worst zeta 0.31-0.35 vs required 0.45; see docs/phase-5-overtaking-results.md. Un-ignore after the Opus lateral-model revision"]
+    #[ignore = "informative per third ruling 2026-10-28: 7-state eigen bound zeta>=0.45 not met (0.31-0.35); superseded by time-domain by_x0_8/by_x0_6 tests; Phase 7 prerequisite"]
     fn robustness_design_check_seven_state_plant_stiffness_sweep() {
         const SCALES: [f64; 5] = [0.6, 0.7, 0.8, 0.9, 1.0];
         let mut worst: [(f64, String); 5] = std::array::from_fn(|_| (f64::INFINITY, String::new()));

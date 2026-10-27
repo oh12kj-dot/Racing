@@ -243,7 +243,13 @@ fn min_gear(p: &VehicleParams, speed: f64) -> i8 {
     n as i8
 }
 
-fn run_case(line: &RacingLine, v_hold: f64, case: Case, excited: bool) -> Result<Record, String> {
+fn run_case(
+    line: &RacingLine,
+    v_hold: f64,
+    case: Case,
+    excited: bool,
+    by_scale: f64,
+) -> Result<Record, String> {
     let track = track();
     let p = params();
     let traj = line.trajectory();
@@ -270,7 +276,12 @@ fn run_case(line: &RacingLine, v_hold: f64, case: Case, excited: bool) -> Result
         (-frame.tangent.z).atan2(frame.tangent.x) + traj.heading_offset_at(start_s) + yaw_dist;
     let pos = frame.position + frame.lateral * t_start + Vec3::Y * p.mass.cg_height;
     let fwd = Quat::from_axis_angle(Vec3::Y, yaw) * Vec3::X;
-    let mut vehicle = Vehicle::new_with_velocity(p.clone(), pos, yaw, fwd * v_hold)
+    // Plant mismatch (second ruling on P5-A2): only the physical `Vehicle` gets the scaled
+    // lateral stiffness `By`. `p` (nominal) still feeds the Driver, so its controller model
+    // (and the racing line above) is designed on the nominal spec.
+    let mut plant = p.clone();
+    plant.tyre.by *= by_scale;
+    let mut vehicle = Vehicle::new_with_velocity(plant, pos, yaw, fwd * v_hold)
         .map_err(|e| format!("vehicle: {e:?}"))?;
 
     let model = DriverModel {
@@ -631,7 +642,12 @@ fn evaluate(case: Case, rec: &Record) -> Outcome {
 }
 
 /// Runs every case, returns the table and the failing case names.
-fn run_spec() -> (String, Vec<String>) {
+///
+/// `by_scale` multiplies the physical vehicle's lateral Magic Formula stiffness `By` (the
+/// Driver keeps the nominal spec). `gated` lists the criteria (indices into the verdicts:
+/// 0 divergence, 1 overshoot, 2 tracking, 3 limits/spin) that decide failure; the others are
+/// reported only (`INFO`).
+fn run_spec(by_scale: f64, gated: &[usize]) -> (String, Vec<String>) {
     let t = track();
     let p = params();
     let line = RacingLine::generate(&t, &p, RacingLine::DEFAULT_STEP_M);
@@ -657,7 +673,7 @@ fn run_spec() -> (String, Vec<String>) {
                 case.name(),
                 if excited { " excited" } else { "" }
             );
-            match run_case(&line, v, case, excited) {
+            match run_case(&line, v, case, excited, by_scale) {
                 Err(e) => {
                     table += &format!("{name}: RUN FAILED: {e}\n");
                     failures.push(name);
@@ -666,9 +682,14 @@ fn run_spec() -> (String, Vec<String>) {
                     let o = evaluate(case, &rec);
                     let labels = ["divergence", "overshoot", "tracking", "limits/spin"];
                     let mut bad: Vec<String> = Vec::new();
-                    for (l, r) in labels.iter().zip(o.verdicts.iter()) {
+                    let mut info: Vec<String> = Vec::new();
+                    for (i, (l, r)) in labels.iter().zip(o.verdicts.iter()).enumerate() {
                         if let Err(m) = r {
-                            bad.push(format!("{l}: {m}"));
+                            if gated.contains(&i) {
+                                bad.push(format!("{l}: {m}"));
+                            } else {
+                                info.push(format!("{l}: {m}"));
+                            }
                         }
                     }
                     let status = if bad.is_empty() { "PASS" } else { "FAIL" };
@@ -678,6 +699,9 @@ fn run_spec() -> (String, Vec<String>) {
                     }
                     for b in &bad {
                         table += &format!("    BAD {b}\n");
+                    }
+                    for b in &info {
+                        table += &format!("    INFO (not gated) {b}\n");
                     }
                     if !bad.is_empty() {
                         failures.push(name);
@@ -691,10 +715,38 @@ fn run_spec() -> (String, Vec<String>) {
 
 #[test]
 fn controller_high_speed_lateral_stability_spec() {
-    let (table, failures) = run_spec();
+    let (table, failures) = run_spec(1.0, &[0, 1, 2, 3]);
     println!("{table}");
     assert!(
         failures.is_empty(),
         "high-speed lateral stability spec failed for: {failures:?}\n{table}"
+    );
+}
+
+/// Time-domain lateral robustness (second ruling on P5-A2, `docs/phase-5-overtaking.md`): the
+/// full 30-case spec on a physical vehicle whose lateral Magic Formula stiffness `By` is
+/// x0.8, every criterion gated. Data-only change of the plant; the Driver is still built from
+/// the nominal spec.
+#[test]
+#[ignore = "informative per third ruling 2026-10-28: x0.8 24/30 pass (overshoot <=0.579 m vs 0.5, tracking <=0.333 m vs 0.3); Phase 7 prerequisite (grip perception)"]
+fn controller_high_speed_lateral_stability_spec_by_x0_8() {
+    let (table, failures) = run_spec(0.8, &[0, 1, 2, 3]);
+    println!("{table}");
+    assert!(
+        failures.is_empty(),
+        "spec at By x0.8 failed for: {failures:?}\n{table}"
+    );
+}
+
+/// As above at By x0.6: only no divergence (criterion 1) and no spin / wheel out (criterion
+/// 4) are gated. Overshoot and tracking are reported in the table, not gated.
+#[test]
+#[ignore = "informative per third ruling 2026-10-28: x0.6 right 4-6 m steps at 50-60 m/s leave the track (5 gated fails); Phase 7 prerequisite (grip perception)"]
+fn controller_high_speed_lateral_stability_spec_by_x0_6() {
+    let (table, failures) = run_spec(0.6, &[0, 3]);
+    println!("{table}");
+    assert!(
+        failures.is_empty(),
+        "spec at By x0.6 (divergence/spin/wheel-out) failed for: {failures:?}\n{table}"
     );
 }
