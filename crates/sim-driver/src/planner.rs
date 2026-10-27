@@ -324,6 +324,10 @@ pub struct Planner {
     /// ruling): slot 0 is the perceived Following gap, slot 1 the Pressure opponent.
     /// Deterministic ring buffers, no RNG.
     lead_history: [LeadSpeedHistory; 2],
+    /// Whether ego is **not** laterally clear of each F-1 source (Amendment 9 correction): slot 0
+    /// the perceived Following gap, slot 1 the Pressure opponent. Only the Driver sets it;
+    /// `false` (the default) is the behaviour before Amendment 9.
+    lead_overlapping: [bool; 2],
 }
 
 /// Window of the perceived lead-deceleration estimate [ticks] (0.2 s at 60 Hz).
@@ -427,6 +431,15 @@ impl Planner {
     /// leaves the Pressure rule as it was.
     pub(crate) fn set_pressure_extra_gap(&mut self, extra: f64) {
         self.pressure_extra_gap = extra;
+    }
+
+    /// Sets whether ego is **not** laterally clear of the Following lead and of the Pressure
+    /// opponent (`|dt| < sum(projected half widths) + s_min` against the car). While true, F-1
+    /// is min-composed with the responsibility-sensitive safe distance (Amendment 9
+    /// correction). When the Pressure opponent is the Following gap itself, the caller passes
+    /// the same value for both.
+    pub(crate) fn set_lead_overlapping(&mut self, following: bool, pressure: bool) {
+        self.lead_overlapping = [following, pressure];
     }
 
     /// Sets the pass pace (P5-2): `Some(f1_clear)` frees the speed from the Following law of
@@ -804,8 +817,17 @@ impl Planner {
             )
             .max(A_BRAKE_FLOOR);
             let tau_f = preview_delay_s + 0.5 / crate::decision::PEDAL_RATE_MIN_PER_S;
-            for (g, a_lead) in [gap_f1, pressure_lead].into_iter().zip(a_leads) {
+            for (k, (g, a_lead)) in [gap_f1, pressure_lead].into_iter().zip(a_leads).enumerate() {
                 let Some(g) = g else { continue };
+                // Responsibility-sensitive safe distance (Amendment 9 correction): while ego is
+                // not laterally clear of this lead, ego's reaction-lagged stopping distance must
+                // fit in the lead's stopping distance plus the gap, in every section.
+                if self.lead_overlapping[k] {
+                    let v_rss = rss_safe_speed_cap(v, g.gap_s, g.relative_speed, tau_f, a_f);
+                    v_target = v_target.min(v_rss);
+                    v_cf = v_cf.min(v_rss);
+                    v_free = v_free.min(v_rss);
+                }
                 // F-1 is a stopping guarantee, not a speed target: it binds only when ego is
                 // closing, the gap is already inside the guarantee zone, or the lead is
                 // braking hard (`docs/controller-throttle-law.md`, Change 2; race-level
@@ -934,6 +956,16 @@ fn f1_kinematic_v_cap(
     let g_eff = gap_s - FOLLOW_MIN_GAP_M - (v - v_lead).max(0.0) * tau_f;
     let a_net = (a_f - a_lead).max(F1_NET_DECEL_FLOOR_MPS2);
     (v_lead * v_lead + 2.0 * a_net * g_eff.max(0.0)).sqrt()
+}
+
+/// Responsibility-sensitive longitudinal safe-distance cap (Amendment 9 correction):
+/// `v_cap^2 = v_lead^2 + 2 a_f (gap - FOLLOW_MIN_GAP_M - v tau_f)`, the bracket clamped at 0.
+/// It holds when the lead brakes at `a_f` while ego reacts `tau_f` later. Applied only while
+/// ego is not laterally clear of the lead, min-composed with the existing F-1.
+fn rss_safe_speed_cap(v: f64, gap_s: f64, relative_speed: f64, tau_f: f64, a_f: f64) -> f64 {
+    let v_lead = (v + relative_speed).max(0.0);
+    let room = (gap_s - FOLLOW_MIN_GAP_M - v.max(0.0) * tau_f).max(0.0);
+    (v_lead * v_lead + 2.0 * a_f * room).sqrt()
 }
 
 /// F-1 の保証域の外側余白 [m]（`docs/controller-throttle-law.md`、固定工学値）。
@@ -1300,5 +1332,203 @@ mod f1_unit_tests {
             t_brk <= v_brk + 0.5,
             "lead braking at a_f: v_target {t_brk} should be about v_lead {v_brk}"
         );
+    }
+
+    fn rss_world() -> (sim_track::Track, Trajectory) {
+        let track_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("assets")
+            .join("tracks")
+            .join("aoyama_ring.track.json");
+        let track = sim_track::load_track(track_path).expect("bundled circuit loads and validates");
+        let params = VehicleParams::from_json_str(SPEC_JSON)
+            .expect("gt_proto_a.spec.json loads and validates");
+        let corridor = Corridor::from_track(&track, 2.0, 0.5 * params.dimensions.width, 0.20);
+        let trajectory = Trajectory::reference(&corridor, &track, 2.0);
+        (track, trajectory)
+    }
+
+    /// Amendment 9 correction: at equal speeds the safe-distance cap binds only when
+    /// `gap < FOLLOW_MIN_GAP_M + v tau_f`, and never at a large gap.
+    #[test]
+    fn t_rss_cap_equal_speeds_binds_only_inside_min_gap_plus_v_tau() {
+        let (v, tau_f, a_f) = (40.0_f64, 0.5, 8.0);
+        let threshold = FOLLOW_MIN_GAP_M + v * tau_f;
+        // Inside: the bracket is clamped at 0, so the cap is exactly the lead speed.
+        assert!(rss_safe_speed_cap(v, threshold - 1.0, 0.0, tau_f, a_f) <= v + 1e-9);
+        assert!(rss_safe_speed_cap(v, 0.0, 0.0, tau_f, a_f) <= v + 1e-9);
+        // Just beyond the threshold the cap rises above the lead speed.
+        assert!(rss_safe_speed_cap(v, threshold + 1.0, 0.0, tau_f, a_f) > v);
+        // Large gap: far above any plausible speed.
+        assert!(rss_safe_speed_cap(v, 300.0, 0.0, tau_f, a_f) > v + 30.0);
+    }
+
+    /// The P5-2c case: 29.6 m/s against 22 m/s at a 22 m gap.
+    #[test]
+    fn t_rss_cap_p5_2c_case_matches_the_closed_form() {
+        let (v, v_lead, gap, tau_f, a_f) = (29.6_f64, 22.0_f64, 22.0_f64, 0.5, 8.0);
+        let cap = rss_safe_speed_cap(v, gap, v_lead - v, tau_f, a_f);
+        let expect =
+            (v_lead * v_lead + 2.0 * a_f * (gap - FOLLOW_MIN_GAP_M - v * tau_f).max(0.0)).sqrt();
+        assert!((cap - expect).abs() < 1e-12, "{cap} vs {expect}");
+        assert!(cap < v, "the cap binds against the faster follower");
+        // A negative bracket clamps at 0: exactly the lead speed.
+        let clamped = rss_safe_speed_cap(v, 10.0, v_lead - v, tau_f, a_f);
+        assert_eq!(clamped.to_bits(), v_lead.to_bits());
+    }
+
+    /// Planner level: the cap is applied only while ego is not laterally clear; laterally
+    /// clear (the default) leaves F-1 alone.
+    #[test]
+    fn t_rss_cap_applies_only_when_not_laterally_clear() {
+        use crate::decision::{DriverIntent, DriverMode};
+        use crate::model::DriverModel;
+        use crate::perception::{PerceivedGap, PerceivedSelf};
+
+        let (track, trajectory) = rss_world();
+        let params = VehicleParams::from_json_str(SPEC_JSON)
+            .expect("gt_proto_a.spec.json loads and validates");
+        let corridor = Corridor::from_track(&track, 2.0, 0.5 * params.dimensions.width, 0.20);
+        let envelope = PerformanceEnvelope::from_params(&params);
+        let speed_profile = SpeedProfile::generate(&trajectory, &track, &envelope, 2.0);
+        let model = DriverModel {
+            reaction_time: 0.25,
+            braking_skill: 0.5,
+            ..DriverModel::balanced()
+        };
+        let intent = DriverIntent {
+            mode: DriverMode::FreeAir,
+            target_gap: 0.4,
+            engagement: 1.0,
+            risk_budget: 0.5,
+            w_reference: 1.0,
+            w_defensive: 0.0,
+            w_overtake: 0.0,
+            avoidance: None,
+        };
+        let v0 = 40.0_f64;
+        let run = |s: f64, overlap: (bool, bool), pressure: bool, gap: f64| -> f64 {
+            let mut planner = Planner::new();
+            planner.set_lead_overlapping(overlap.0, overlap.1);
+            if pressure {
+                planner.set_pressure_hold(Some(0.3));
+            }
+            let mut out = 0.0;
+            for _ in 0..30 {
+                let perceived = PerceivedSelf {
+                    s,
+                    t: 0.0,
+                    speed: v0,
+                    within_limits: true,
+                    ..PerceivedSelf::zeroed()
+                };
+                let plan = planner.update(
+                    &intent,
+                    &perceived,
+                    &trajectory,
+                    &corridor,
+                    &speed_profile,
+                    &track,
+                    &envelope,
+                    &model,
+                    0.7,
+                    Some(PerceivedGap {
+                        gap_s: gap,
+                        relative_speed: 0.0,
+                    }),
+                    0.0,
+                    AeroWake::NEUTRAL,
+                );
+                out = plan.v_target;
+            }
+            out
+        };
+        // A station where the free target leaves room above the lead speed.
+        let s0 = (0..400)
+            .map(|i| i as f64 * 10.0)
+            .find(|&s| run(s, (false, false), false, 100.0) > v0 + 2.0)
+            .expect("a station with room above the lead speed");
+        // Close gap, matched speed: the cap binds only when not laterally clear.
+        let clear = run(s0, (false, false), false, 15.0);
+        let overlapping = run(s0, (true, true), false, 15.0);
+        assert!(
+            overlapping <= v0 + 0.5,
+            "overlapping at 15 m: {overlapping} should be about v_lead {v0}"
+        );
+        assert!(overlapping < clear, "{overlapping} vs {clear}");
+        // Pressure: the Pressure flag (slot 1) caps the same way.
+        let p_over = run(s0, (true, true), true, 15.0);
+        assert!(p_over <= v0 + 0.5, "{p_over}");
+        // Large gap: never binds, bitwise equal to the laterally clear run.
+        assert_eq!(
+            run(s0, (true, true), false, 250.0).to_bits(),
+            run(s0, (false, false), false, 250.0).to_bits()
+        );
+    }
+
+    /// Laterally clear means `|dt| >= sum(projected half widths) + s_min` (Amendment 9).
+    #[test]
+    fn t_lead_laterally_clear_is_the_half_width_sum_plus_s_min() {
+        use crate::engagement::lead_laterally_clear;
+        use crate::perception::{NeighbourTruth, PerceivedSelf};
+
+        let (track, trajectory) = rss_world();
+        let ego = PerceivedSelf {
+            s: 0.0,
+            t: 0.0,
+            speed: 40.0,
+            within_limits: true,
+            ..PerceivedSelf::zeroed()
+        };
+        let lead_at = |t: f64| NeighbourTruth {
+            s: 30.0,
+            t,
+            speed: 40.0,
+            id: 1,
+            s_dot: 40.0,
+            t_dot: 0.0,
+            yaw_rel: 0.0,
+            half_length: 2.5,
+            half_width: 1.0,
+        };
+        // Both half widths 1.0 (yaw 0, so up to the trajectory heading offset), s_min 0.75:
+        // the threshold is about 2.75 m.
+        assert!(!lead_laterally_clear(
+            &track,
+            &trajectory,
+            &ego,
+            2.5,
+            1.0,
+            0.75,
+            &lead_at(0.0)
+        ));
+        assert!(!lead_laterally_clear(
+            &track,
+            &trajectory,
+            &ego,
+            2.5,
+            1.0,
+            0.75,
+            &lead_at(2.0)
+        ));
+        assert!(lead_laterally_clear(
+            &track,
+            &trajectory,
+            &ego,
+            2.5,
+            1.0,
+            0.75,
+            &lead_at(3.5)
+        ));
+        assert!(lead_laterally_clear(
+            &track,
+            &trajectory,
+            &ego,
+            2.5,
+            1.0,
+            0.75,
+            &lead_at(-3.5)
+        ));
     }
 }

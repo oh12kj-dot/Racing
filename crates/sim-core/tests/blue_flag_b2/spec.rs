@@ -353,7 +353,8 @@ pub const FIXTURES: [Fixture; 11] = [
         expect: // Re-frozen for the lateral controller redesign Amendment 2
         // (docs/lateral-controller-redesign-results.md); the previous value was 0x2ac1702d75660de0.
         // Re-frozen for the F-1 lead-deceleration and Commit span fixes (docs/lateral-controller-redesign-results.md);
-        // the previous value was 0x4caa2075d3846eff.
-        Expect::HeadBitwise(0xc811ae8b0fea1f14),
+        // the previous value was 0x4caa2075d3846eff. Re-frozen for Phase 5 Amendment 9 (safe distance);
+        // the previous value was 0xc811ae8b0fea1f14.
+        Expect::HeadBitwise(0x25db7823282a3dae),
     },
 ];

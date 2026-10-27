@@ -869,6 +869,25 @@ pub fn s_min(risk_tolerance: f64) -> f64 {
     S_MIN_BASE_M + S_MIN_SPAN_M * (1.0 - risk_tolerance.clamp(0.0, 1.0))
 }
 
+/// Whether ego is laterally clear of `lead` (Phase 5 Amendment 9 correction): the lateral
+/// distance is at least the sum of the projected half widths plus `s_min` [m]. A car that is
+/// not clear is one ego would hit if it carried its speed into a braking zone.
+pub(crate) fn lead_laterally_clear(
+    track: &Track,
+    trajectory: &Trajectory,
+    perceived: &PerceivedSelf,
+    ego_half_length: f64,
+    ego_half_width: f64,
+    s_min: f64,
+    lead: &NeighbourTruth,
+) -> bool {
+    let s = track.wrap_s(perceived.s);
+    let ego_yaw = perceived.heading_error + trajectory.heading_offset_at(s);
+    let (_, ego_pw) = projected_half_extents(ego_half_length, ego_half_width, ego_yaw);
+    let (_, lead_pw) = projected_half_extents(lead.half_length, lead.half_width, lead.yaw_rel);
+    (lead.t - perceived.t).abs() >= ego_pw + lead_pw + s_min
+}
+
 /// `d_complete = 2 sum(hl) + 5 m` (P5-2 contract, item 3) [m].
 pub fn d_complete(half_lengths: f64) -> f64 {
     2.0 * half_lengths + D_COMPLETE_MARGIN_M
@@ -1208,6 +1227,9 @@ pub(crate) struct EngagementOutput {
     pub pressure_lead: Option<PerceivedGap>,
     /// Extra gap added to `g_close` in Pressure [m] (P5-2 exit setup: `c_corner t_corner`).
     pub pressure_extra_gap: f64,
+    /// Ego is not laterally clear of the Pressure opponent (Amendment 9, item 1); `false`
+    /// outside Pressure.
+    pub pressure_overlapping: bool,
     /// Pass pace (P5-2): `Some(f1_clear)` while the perceived Following gap is the pass
     /// opponent in Commit, Alongside or Aborted. The Planner drops the Following law for that
     /// gap and, when `f1_clear`, the F-1 cap against it.
@@ -1223,6 +1245,7 @@ impl EngagementOutput {
         pressure_hold: None,
         pressure_lead: None,
         pressure_extra_gap: 0.0,
+        pressure_overlapping: false,
         pass_pace: None,
         speed_cap: None,
     };
@@ -1685,6 +1708,16 @@ impl EngagementMachine {
             pressure_hold: in_pressure.then(|| close_gap_time(i.model.aggression)),
             pressure_lead: in_pressure.then_some(gap),
             pressure_extra_gap: if in_pressure { self.exit_extra } else { 0.0 },
+            pressure_overlapping: in_pressure
+                && !lead_laterally_clear(
+                    track,
+                    i.trajectory,
+                    i.perceived,
+                    i.ego_half_length,
+                    i.ego_half_width,
+                    s_min(i.model.risk_tolerance),
+                    &lead,
+                ),
             pass_pace,
             speed_cap,
         }
