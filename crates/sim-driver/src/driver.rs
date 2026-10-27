@@ -6,19 +6,18 @@
 
 use crate::blue_flag::{BlueFlagSignal, BlueFlagStatus, BlueFlagTransport};
 use crate::controller::Controller;
-use crate::decision::{Decision, DriverIntent, HazardContext};
+use crate::decision::{time_gap, Decision, DriverIntent, HazardContext};
 use crate::engagement::{
-    EngagementBelief, EngagementInput, EngagementMachine, EngagementStatus, PassAttempt,
+    EngagementBelief, EngagementInput, EngagementMachine, EngagementStatus, Pressure,
 };
+use crate::interaction::{assess, brake_accel, pressure_time_gap, reaction_lag, GapLaw, PathCtx};
 use crate::lateral::PathOwner;
 use crate::lock_release::LockRelease;
 use crate::model::{DriverModel, DriverModelError, DriverState};
-use crate::perception::{
-    NeighbourTruth, PerceivedGap, PerceivedSelf, PerceivedTraffic, Perception, TrafficPerception,
-    TRAFFIC_K,
-};
+use crate::perception::{NeighbourTruth, PerceivedGap, PerceivedSelf, Perception};
 use crate::planner::{Plan, Planner};
 use crate::snapshot::{SnapshotBuffer, TrafficSnapshot};
+use crate::traffic_view::TrafficView;
 use crate::yielding::{YieldInput, YieldMachine};
 use crate::SIM_DT;
 use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile, Trajectory};
@@ -58,11 +57,10 @@ pub struct DriverObservation<'a> {
     /// 呼び出し側（TASK-2-3 では `sim-core`）が `world_to_track` で求めた真値。
     pub coord: TrackCoord,
     /// 同一 tick の全車の真値（自車含む・TASK-3-8）。呼び出し側は自車を除く前処理を
-    /// 行わず、そのまま渡してよい（[`Perception::update`] のドキュメント参照）。
+    /// 行わず、そのまま渡してよい（遅延スナップショットが自車を ID で除く）。
     pub neighbours: &'a [NeighbourTruth],
     /// This car's identity among the race cars (`NeighbourTruth::id` of the ego).
-    /// Used only to exclude the ego from the full delayed traffic snapshot
-    /// (TASK-4-8 B2-2); it does not influence any existing output.
+    /// Used to exclude the ego from the full delayed traffic snapshot.
     pub ego_id: u32,
     /// Number of cars in the race, the bound and coverage target of the full
     /// delayed traffic snapshot (TASK-4-8 B2-2).
@@ -71,9 +69,9 @@ pub struct DriverObservation<'a> {
     /// Planner がこれを起点にオフセット経路の遷移を作る（原則 1 適合）。
     /// Phase 4 では常に `0.0`（TASK-4-7 で Decision 由来の値へ付け替える可能性あり）。
     pub target_offset_m: f64,
-    /// 自車の traffic 候補（TASK-4-7b）。`sim-core` の traffic 索引が組む。無効時・
-    /// 単独時は空スライス。
-    pub traffic_candidates: &'a [NeighbourTruth],
+    /// Whether Avoidance (the lateral emergency move) may start. `false` leaves the
+    /// longitudinal interaction law on and only switches the evasive move off.
+    pub avoidance_enabled: bool,
     /// 自車半長 [m]（TASK-4-7b）。
     pub ego_half_length: f64,
     /// 自車半幅 [m]（TASK-4-7b）。
@@ -95,15 +93,16 @@ pub struct Driver {
     state: DriverState,
     envelope: PerformanceEnvelope,
     perception: Perception,
-    traffic: TrafficPerception,
-    /// Full all-car delayed snapshot ring (B2-2). Separate from `traffic`; draws no
-    /// random numbers and is read only through [`Driver::traffic_snapshot`].
+    /// Full all-car delayed snapshot ring (B2-2): the exact source of the noisy
+    /// [`TrafficView`]; draws no random numbers.
     snapshots: SnapshotBuffer,
     /// Blue-flag yielding state machine (B2-3). Idle and inert without a signal.
     yielding: YieldMachine,
-    /// Phase 5 engagement belief (attacker Assess/Pressure/Setup). Inert (no output, no
+    /// Phase 5 engagement belief (attacker Assess/Pressure). Inert (no output, no
     /// state touched) unless the driver is Following a lead.
     engagement: EngagementMachine,
+    /// The Pressure request of the previous tick (applied to the next tick's gap law).
+    pressure: Option<Pressure>,
     last_sim_tick: u64,
     decision: Decision,
     planner: Planner,
@@ -120,7 +119,7 @@ pub struct Driver {
     last_plan: Plan,
     last_perceived: PerceivedSelf,
     last_gap: Option<PerceivedGap>,
-    last_traffic: PerceivedTraffic,
+    last_view: TrafficView,
     last_input: ControlInput,
 }
 
@@ -128,8 +127,8 @@ impl Driver {
     /// `VehicleParams` から [`PerformanceEnvelope`] を内部で 1 度だけ導出する。
     ///
     /// `rng` は「このドライバー個体の」系列（呼び出し側が `race.derive("driver:NN")`
-    /// などで用意する）。ここから `derive` で 5 本の副系列へ分ける（TASK-4-7b で
-    /// `"traffic"` を追加）。**`update` の中では `derive` を呼ばない**（派生順非依存なので
+    /// などで用意する）。ここから `derive` で 3 本の副系列へ分ける。他車の認知ノイズは
+    /// `"perception"` 系列から引く（新しい系列は作らない）。**`update` の中では `derive` を呼ばない**（派生順非依存なので
     /// 生成順序を変えても系列は一致する。T-AI-08）。
     pub fn new(
         model: DriverModel,
@@ -138,8 +137,7 @@ impl Driver {
     ) -> Result<Driver, DriverModelError> {
         model.validate()?;
         let perception = Perception::new(&model, rng.derive("perception"));
-        let traffic = TrafficPerception::new(&model, rng.derive("traffic"));
-        let decision = Decision::new(rng.derive("decision"));
+        let decision = Decision::new();
         let controller = Controller::new(&model, params);
         let mut planner = Planner::new();
         planner.set_settle_bandwidth(controller.lateral_gains());
@@ -151,10 +149,10 @@ impl Driver {
             state: DriverState::initial(),
             envelope: PerformanceEnvelope::from_params(params),
             perception,
-            traffic,
             snapshots: SnapshotBuffer::new(preview_delay),
             yielding: YieldMachine::new(),
             engagement: EngagementMachine::new(),
+            pressure: None,
             last_sim_tick: 0,
             decision,
             planner,
@@ -167,19 +165,12 @@ impl Driver {
             last_intent: DriverIntent {
                 mode: crate::DriverMode::FreeAir,
                 target_gap: 0.0,
-                engagement: 0.0,
-                risk_budget: 0.5,
-                w_reference: 1.0,
-                w_defensive: 0.0,
-                w_overtake: 0.0,
                 avoidance: None,
             },
             last_plan: Plan::zeroed(),
             last_perceived: PerceivedSelf::zeroed(),
             last_gap: None,
-            last_traffic: PerceivedTraffic {
-                cars: [None; TRAFFIC_K],
-            },
+            last_view: TrafficView::empty(),
             last_input: ControlInput::default(),
         })
     }
@@ -197,14 +188,15 @@ impl Driver {
         self.last_sim_tick = obs.sim_tick;
         let truth = self.assemble_truth(obs);
 
-        // Perception: 予見経路（遅延 + 低域ノイズ）。前走車の認知（TASK-3-8）も
-        // ここで一緒に生成する——decision/planner には認知後の `gap` だけを渡し、
-        // `obs.neighbours`（生の他車真値）を直接渡さない（原則 4・5・§8.2 承認範囲）。
-        let (perceived, gap) = self.perception.update(&truth, obs.neighbours, obs.track);
-        // Traffic 知覚（TASK-4-7b）: 既存の Perception/gap とは独立の新しい経路。
-        let traffic = self
-            .traffic
-            .update(truth.s, truth.speed, obs.traffic_candidates, obs.track);
+        // Perception: 予見経路（遅延 + 低域ノイズ）。他車は遅延済みスナップショットから
+        // 作る唯一の認知経路 `TrafficView` だけ（ADR-0011 §1）。自車のノイズに続けて、同じ
+        // 乱数系列から車 ID 昇順に車ごとのノイズを引く（他車ゼロなら乱数消費ゼロ）。
+        let perceived = self.perception.update(&truth);
+        let view = {
+            let raw = self.snapshots.snapshot(obs.sim_tick);
+            self.perception
+                .observe_traffic(&raw, perceived.s, obs.track)
+        };
         // 安定化経路: 遅延 0 の最新真値を短いバッファに通す（0.08 s 相当）。
         self.stab_buffer.push_front(self.perception.latest());
         while self.stab_buffer.len() > self.stab_capacity {
@@ -216,6 +208,48 @@ impl Driver {
             .min(self.stab_buffer.len().saturating_sub(1));
         let stabilise = self.stab_buffer[stab_idx];
 
+        // 他車との相互作用（ADR-0011 §2, §3）: 計画経路上（in-path）の先行車と安全上限
+        // `v_S`、車間調整則（Pressure なら時間車間と追加車間が変わる）。
+        let s_p = obs.track.wrap_s(perceived.s);
+        let v_p = perceived.speed.max(0.0);
+        let committed_offset = self.last_plan.offset.map(|o| o.lateral);
+        let a_brake = brake_accel(
+            &self.envelope,
+            v_p,
+            obs.trajectory.curvature_at(s_p),
+            self.model.braking_skill,
+            obs.own_aero_wake,
+        );
+        let tau = reaction_lag(self.model.reaction_time);
+        let interaction = {
+            let planned_t = |s: f64| {
+                obs.trajectory.t_at(s) + committed_offset.map_or(0.0, |p| p.dt(obs.track, s))
+            };
+            assess(
+                view.relative_cars(obs.track),
+                v_p,
+                a_brake,
+                tau,
+                &PathCtx {
+                    track: obs.track,
+                    ego_s: perceived.s,
+                    ego_half_length: obs.ego_half_length,
+                    ego_half_width: obs.ego_half_width,
+                    planned_t: &planned_t,
+                },
+            )
+        };
+        let law = match (self.pressure, interaction.lead) {
+            (Some(p), Some(lead)) if lead.id == p.opponent => GapLaw {
+                h: pressure_time_gap(self.model.aggression, tau),
+                extra: p.extra_gap,
+            },
+            _ => GapLaw {
+                h: time_gap(&self.model),
+                extra: 0.0,
+            },
+        };
+
         // Decision → Planner → Controller。
         let hazard_ctx = HazardContext {
             track: obs.track,
@@ -223,26 +257,25 @@ impl Driver {
             corridor: obs.corridor,
             speed_profile: obs.speed_profile,
             envelope: &self.envelope,
-            committed_offset: self.last_plan.offset.map(|o| o.lateral),
+            committed_offset,
             scenario_offset: obs.target_offset_m,
             ego_half_length: obs.ego_half_length,
             ego_half_width: obs.ego_half_width,
             preview_delay_s: self.perception.preview_delay_ticks() as f64 * SIM_DT,
-            own_aero_wake: obs.own_aero_wake,
+            avoidance_enabled: obs.avoidance_enabled,
         };
         let intent = self.decision.update(
             &self.model,
-            &self.state,
             &perceived,
-            gap,
-            &traffic,
+            &view,
+            &interaction,
+            &law,
             &hazard_ctx,
         );
         // BlueFlag yielding state machine (B2-3). Without a signal it is Idle and
         // returns `YieldOutput::NONE` without touching anything.
-        let snapshots = &self.snapshots;
-        let sim_tick = obs.sim_tick;
-        let snapshot_fn = move || snapshots.snapshot(sim_tick);
+        let view_snapshot = view.snapshot();
+        let snapshot_fn = || view_snapshot.clone();
         let yield_out = self.yielding.step(
             &YieldInput {
                 tick: obs.sim_tick,
@@ -263,59 +296,37 @@ impl Driver {
             },
             &mut self.planner,
         );
-        // Phase 5 engagement (P5-1g): attacker Assess/Pressure/Setup. Suppressed whenever a
+        // Engagement (ADR-0011 §5): attacker Assess/Pressure only. Suppressed whenever a
         // higher-priority lateral owner is active or could become so (Avoidance, any
-        // non-Idle blue-flag state).
-        let engagement_out = self.engagement.step(
-            &EngagementInput {
-                tick: obs.sim_tick,
-                mode: intent.mode,
-                suppressed: intent.avoidance.is_some() || self.yielding.is_active(),
-                gap,
-                perceived: &perceived,
-                snapshot: &snapshot_fn,
-                track: obs.track,
-                corridor: obs.corridor,
-                trajectory: obs.trajectory,
-                speed_profile: obs.speed_profile,
-                envelope: &self.envelope,
-                model: &self.model,
-                ego_half_length: obs.ego_half_length,
-                ego_half_width: obs.ego_half_width,
-                held_up_speeds: self.planner.held_up_speeds(),
-                opponent_laps_down: &|id| match (
-                    obs.laps_completed.get(obs.ego_id as usize),
-                    obs.laps_completed.get(id as usize),
-                ) {
-                    (Some(ego), Some(other)) => other < ego,
-                    _ => false,
-                },
-                scenario_offset: obs.target_offset_m,
+        // non-Idle blue-flag state). Its request applies to the next tick's gap law.
+        self.pressure = self.engagement.step(&EngagementInput {
+            tick: obs.sim_tick,
+            mode: intent.mode,
+            lead: interaction.lead.map(|l| l.id),
+            suppressed: intent.avoidance.is_some() || self.yielding.is_active(),
+            view: &view,
+            perceived: &perceived,
+            track: obs.track,
+            speed_profile: obs.speed_profile,
+            gap_speeds: self.planner.gap_speeds(),
+            opponent_laps_down: &|id| match (
+                obs.laps_completed.get(obs.ego_id as usize),
+                obs.laps_completed.get(id as usize),
+            ) {
+                (Some(ego), Some(other)) => other < ego,
+                _ => false,
             },
-            &mut self.planner,
-        );
-        // 調停（R8）: Avoidance > BlueFlag > Engagement > Scenario。いずれも非活性なら
+        });
+        // 調停（R8）: Avoidance > BlueFlag > Scenario。いずれも非活性なら
         // `obs.target_offset_m` がそのまま通る（原則 1 適合・AI 出力の直接操作ではない）。
         let (target_offset, target_owner) = arbitrate_lateral(
             intent.avoidance.and_then(|a| a.lateral_target),
             yield_out.target,
-            engagement_out.target,
             obs.target_offset_m,
         );
         // 新規開始する横経路の所有者タグ（値・分岐には影響しない。TASK-4-8 B2-1）。
         self.planner.set_target_owner(target_owner);
-        // The abort cap of an engagement pass is min-composed with the blue-flag cap.
-        self.planner
-            .set_speed_cap(match (yield_out.cap, engagement_out.speed_cap) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (a, b) => a.or(b),
-            });
-        // Pressure close-up (Phase 5 Amendment 6): the Pressure longitudinal rule replaces Following.
-        self.planner.set_pressure_hold(engagement_out.pressure_hold);
-        self.planner.set_pressure_lead(engagement_out.pressure_lead);
-        self.planner
-            .set_pressure_extra_gap(engagement_out.pressure_extra_gap);
-        self.planner.set_pass_pace(engagement_out.pass_pace);
+        self.planner.set_speed_cap(yield_out.cap);
         let plan = self.planner.update(
             &intent,
             &perceived,
@@ -326,9 +337,9 @@ impl Driver {
             &self.envelope,
             &self.model,
             self.state.confidence,
-            gap,
+            &interaction,
+            &law,
             target_offset,
-            obs.own_aero_wake,
         );
         let mut input = self.controller.update(
             &plan,
@@ -365,8 +376,11 @@ impl Driver {
         self.last_intent = intent;
         self.last_plan = plan;
         self.last_perceived = perceived;
-        self.last_gap = gap;
-        self.last_traffic = traffic;
+        self.last_gap = interaction.lead.map(|l| PerceivedGap {
+            gap_s: l.ds,
+            relative_speed: l.speed - perceived.speed,
+        });
+        self.last_view = view;
         self.last_input = input;
         input
     }
@@ -452,19 +466,19 @@ impl Driver {
     pub fn perceived(&self) -> &PerceivedSelf {
         &self.last_perceived
     }
-    /// 直近の認知された前走車との関係（読み出し・TASK-3-8）。
+    /// 直近の in-path の先行車との関係（読み出しのみの要約・TASK-3-8）。制御はこれを読まない。
     pub fn gap(&self) -> Option<PerceivedGap> {
         self.last_gap
     }
-    /// 直近の認知された traffic（読み出し・TASK-4-7b）。ラッチ中の `id` は
-    /// `intent().avoidance` と `intent().mode` から読める。
-    pub fn traffic(&self) -> PerceivedTraffic {
-        self.last_traffic
+    /// 直近の認知された他車（読み出し・ADR-0011 §1）。遅延済みスナップショットに認知
+    /// ノイズを足した、他車の唯一の認知経路。
+    pub fn traffic(&self) -> &TrafficView {
+        &self.last_view
     }
     /// The full delayed all-car traffic snapshot for the latest decision tick
     /// (TASK-4-8 B2-2): every other car as it was exactly `preview_delay` ticks
-    /// earlier, with explicit completeness. Read-only; independent of
-    /// [`Driver::traffic`].
+    /// earlier, with explicit completeness, **without** perception noise. Read-only;
+    /// [`Driver::traffic`] is the noisy view of the same data.
     pub fn traffic_snapshot(&self) -> TrafficSnapshot {
         self.snapshots.snapshot(self.last_sim_tick)
     }
@@ -472,46 +486,30 @@ impl Driver {
     pub fn last_input(&self) -> ControlInput {
         self.last_input
     }
-    /// `(v_target_free, v_target_used)` of the latest Planner update [m/s] (Phase 5
-    /// Amendment 2): the target without the Following gap term, and the actual target.
-    /// Read-only.
-    pub fn target_speeds(&self) -> (f64, f64) {
-        self.planner.target_speeds()
-    }
-
     /// This driver's engagement belief (Phase 5, ADR-0009), if any. Read-only; built
     /// only from this driver's delayed perception.
     pub fn engagement(&self) -> Option<EngagementBelief> {
         self.engagement.belief()
     }
-    /// Engagement telemetry: the belief, the latest gain estimate, the issued offset
-    /// target and the counters. Read-only.
+    /// Engagement telemetry: the belief, the held-up evidence, `c_corner` and the
+    /// counters. Read-only.
     pub fn engagement_status(&self) -> EngagementStatus {
         self.engagement.status()
     }
-    /// The straight-line pass attempts of this driver so far (Phase 5 P5-2). Read-only
-    /// telemetry; nothing reads it back.
-    pub fn pass_attempts(&self) -> &[PassAttempt] {
-        self.engagement.attempts()
-    }
 }
 
-/// Lateral target arbitration (Phase 5): Avoidance > BlueFlag > Engagement >
-/// Scenario. The first present target wins; the scenario target is the fallback.
+/// Lateral target arbitration: Avoidance > BlueFlag > Scenario. The first present
+/// target wins; the scenario target is the fallback.
 pub(crate) fn arbitrate_lateral(
     avoidance: Option<f64>,
     blue_flag: Option<f64>,
-    engagement: Option<f64>,
     scenario: f64,
 ) -> (f64, PathOwner) {
     match avoidance {
         Some(lt) => (lt, PathOwner::Avoidance),
         None => match blue_flag {
             Some(t) => (t, PathOwner::BlueFlag),
-            None => match engagement {
-                Some(t) => (t, PathOwner::Engagement),
-                None => (scenario, PathOwner::Scenario),
-            },
+            None => (scenario, PathOwner::Scenario),
         },
     }
 }
@@ -521,35 +519,32 @@ mod arbitration_tests {
     use super::*;
 
     #[test]
-    fn priority_is_avoidance_blue_flag_engagement_scenario() {
-        let all = arbitrate_lateral(Some(1.0), Some(2.0), Some(3.0), 4.0);
-        assert_eq!(all, (1.0, PathOwner::Avoidance));
-        let no_avoidance = arbitrate_lateral(None, Some(2.0), Some(3.0), 4.0);
-        assert_eq!(no_avoidance, (2.0, PathOwner::BlueFlag));
-        let engagement = arbitrate_lateral(None, None, Some(3.0), 4.0);
-        assert_eq!(engagement, (3.0, PathOwner::Engagement));
-        let scenario = arbitrate_lateral(None, None, None, 4.0);
-        assert_eq!(scenario, (4.0, PathOwner::Scenario));
-    }
-
-    #[test]
-    fn lower_owners_never_override_higher_ones() {
+    fn priority_is_avoidance_blue_flag_scenario() {
+        assert_eq!(
+            arbitrate_lateral(Some(1.0), Some(2.0), 4.0),
+            (1.0, PathOwner::Avoidance)
+        );
+        assert_eq!(
+            arbitrate_lateral(None, Some(2.0), 4.0),
+            (2.0, PathOwner::BlueFlag)
+        );
+        assert_eq!(
+            arbitrate_lateral(None, None, 4.0),
+            (4.0, PathOwner::Scenario)
+        );
         // Every present subset: the winner is the highest-priority present one.
-        for mask in 0u8..8 {
+        for mask in 0u8..4 {
             let a = (mask & 1 != 0).then_some(10.0);
             let b = (mask & 2 != 0).then_some(20.0);
-            let e = (mask & 4 != 0).then_some(30.0);
-            let (t, owner) = arbitrate_lateral(a, b, e, 40.0);
+            let (t, owner) = arbitrate_lateral(a, b, 40.0);
             let expect = if a.is_some() {
                 (10.0, PathOwner::Avoidance)
             } else if b.is_some() {
                 (20.0, PathOwner::BlueFlag)
-            } else if e.is_some() {
-                (30.0, PathOwner::Engagement)
             } else {
                 (40.0, PathOwner::Scenario)
             };
-            assert_eq!((t, owner), expect, "mask {mask:03b}");
+            assert_eq!((t, owner), expect, "mask {mask:02b}");
         }
     }
 }

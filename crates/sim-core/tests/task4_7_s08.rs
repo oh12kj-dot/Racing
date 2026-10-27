@@ -754,7 +754,7 @@ fn run_episode(
     let mut first_spin_onset_rel: Option<u64> = None;
 
     let mut first_avoiding_tick: Option<u64> = None;
-    let mut first_avoiding_v_minus_vcap: Option<f64> = None;
+    let first_avoiding_v_minus_vcap: Option<f64> = None;
     let mut first_following_tick_rel: Option<u64> = None;
     let mut first_following_gap_m: Option<f64> = None;
     let mut min_gap_m: f64 = f64::INFINITY;
@@ -884,12 +884,8 @@ fn run_episode(
             if let Some(d) = world.driver(approach_id) {
                 if d.intent().mode == DriverMode::Avoiding {
                     first_avoiding_tick = Some(w_tick);
-                    let v_self = ap.vehicle.state().forward_speed();
-                    first_avoiding_v_minus_vcap = d
-                        .intent()
-                        .avoidance
-                        .and_then(|a| a.v_cap)
-                        .map(|vc| v_self - vc);
+                    // The Avoidance speed cap `v_cap` is gone (ADR-0011 §4): the
+                    // `first_avoiding_v_minus_vcap` column stays `None`.
                 }
             }
         }

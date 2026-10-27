@@ -13,7 +13,7 @@ use common::*;
 use sim_driver::*;
 use sim_line::Trajectory;
 use sim_math::Rng;
-use sim_track::{Track, TrackCoord};
+use sim_track::TrackCoord;
 use sim_vehicle::{ControlInput, VehicleState, WheelIndex, WheelState};
 
 // ================================================================= T-DRV-01
@@ -28,7 +28,6 @@ fn t_drv_01_perception_delay_stage_count() {
         let expect = (rt / SIM_DT).ceil() as usize;
         let mut p = Perception::new(&m, Rng::from_seed(1).derive("perception"));
         assert_eq!(p.preview_delay_ticks(), expect, "rt = {rt}");
-        let track = track();
 
         // インパルス: しばらく s = 0、次の tick だけ s = 100。
         let base = PerceivedSelf {
@@ -38,11 +37,11 @@ fn t_drv_01_perception_delay_stage_count() {
         let mut base = base;
         base.within_limits = true;
         for _ in 0..40 {
-            let _ = p.update(&base, &[], &track);
+            let _ = p.update(&base);
         }
         let mut spike = base;
         spike.s = 100.0;
-        let (out, _) = p.update(&spike, &[], &track);
+        let out = p.update(&spike);
         // spatial_awareness = 1.0 なのでノイズは 0。s はノイズを載せていない。
         if expect == 0 {
             assert!(
@@ -55,13 +54,13 @@ fn t_drv_01_perception_delay_stage_count() {
                 "spike arrived early (rt = {rt})"
             );
             for k in 1..expect {
-                let (mid, _) = p.update(&base, &[], &track);
+                let mid = p.update(&base);
                 assert!(
                     (mid.s - 0.0).abs() < 1e-9,
                     "spike arrived at stage {k} < {expect}"
                 );
             }
-            let (arrive, _) = p.update(&base, &[], &track);
+            let arrive = p.update(&base);
             assert!(
                 (arrive.s - 100.0).abs() < 1e-9,
                 "spike did not arrive at stage {expect}"
@@ -166,7 +165,7 @@ fn t_drv_02_countersteer_sign_and_throttle_cut() {
                 ego_id: 0,
                 race_car_count: 1,
                 target_offset_m: 0.0,
-                traffic_candidates: &[],
+                avoidance_enabled: true,
                 ego_half_length: 0.5 * params.dimensions.length,
                 ego_half_width: 0.5 * params.dimensions.width,
                 own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
@@ -221,7 +220,7 @@ fn t_drv_02_countersteer_sign_and_throttle_cut() {
             ego_id: 0,
             race_car_count: 1,
             target_offset_m: 0.0,
-            traffic_candidates: &[],
+            avoidance_enabled: true,
             ego_half_length: 0.5 * params.dimensions.length,
             ego_half_width: 0.5 * params.dimensions.width,
             own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
@@ -315,7 +314,7 @@ fn t_drv_task226_pure_pursuit_frame_fix() {
                 ego_id: 0,
                 race_car_count: 1,
                 target_offset_m: 0.0,
-                traffic_candidates: &[],
+                avoidance_enabled: true,
                 ego_half_length: 0.5 * params.dimensions.length,
                 ego_half_width: 0.5 * params.dimensions.width,
                 own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
@@ -378,21 +377,11 @@ fn t_drv_03_corridor_clamp_is_the_only_exit() {
         DriverIntent {
             mode: DriverMode::FreeAir,
             target_gap: 0.0,
-            engagement: 0.0,
-            risk_budget: 1.0,
-            w_reference: 1e6,
-            w_defensive: 0.0,
-            w_overtake: 0.0,
             avoidance: None,
         },
         DriverIntent {
-            mode: DriverMode::Defending,
+            mode: DriverMode::Following,
             target_gap: 0.0,
-            engagement: 0.0,
-            risk_budget: 0.0,
-            w_reference: 1.0,
-            w_defensive: 0.0,
-            w_overtake: 0.0,
             avoidance: None,
         },
     ];
@@ -414,15 +403,11 @@ fn t_drv_03_corridor_clamp_is_the_only_exit() {
                 &envelope,
                 &DriverModel::balanced(),
                 0.7,
-                None,
+                &Interaction::none(8.0, 0.4),
+                &GapLaw { h: 0.6, extra: 0.0 },
                 0.0,
-                sim_vehicle::AeroWake::NEUTRAL,
             );
-            let (r, l) = if intent.mode == DriverMode::Defending {
-                line.corridor.white_bounds(s)
-            } else {
-                line.corridor.limit_bounds(s)
-            };
+            let (r, l) = line.corridor.limit_bounds(s);
             assert!(
                 plan.t_target <= l + 1e-6 && plan.t_target >= r - 1e-6,
                 "Planner t_target {:.3} escaped [{r:.3},{l:.3}] at s={s:.0} mode={:?}",
@@ -481,7 +466,7 @@ fn t_drv_05_performance() {
             ego_id: 0,
             race_car_count: 1,
             target_offset_m: 0.0,
-            traffic_candidates: &[],
+            avoidance_enabled: true,
             ego_half_length,
             ego_half_width,
             own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
@@ -506,7 +491,7 @@ fn t_drv_05_performance() {
             ego_id: 0,
             race_car_count: 1,
             target_offset_m: 0.0,
-            traffic_candidates: &[],
+            avoidance_enabled: true,
             ego_half_length,
             ego_half_width,
             own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
@@ -591,9 +576,9 @@ fn t_drv_n5_1_target_gap_varies_with_driver_model() {
     let track = track();
     let params = params();
     let line = Line::build(&track, &params);
-    let traffic = PerceivedTraffic {
-        cars: [None; TRAFFIC_K],
-    };
+    let view = TrafficView::empty();
+    let interaction = Interaction::none(8.0, 0.4);
+    let law = GapLaw { h: 0.6, extra: 0.0 };
     let ctx = HazardContext {
         track: &track,
         trajectory: &line.trajectory,
@@ -605,13 +590,7 @@ fn t_drv_n5_1_target_gap_varies_with_driver_model() {
         ego_half_length: 0.5 * params.dimensions.length,
         ego_half_width: 0.5 * params.dimensions.width,
         preview_delay_s: 0.0,
-        own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
-    };
-    let state = DriverState {
-        confidence: 0.6,
-        ticks_since_mistake: u64::MAX / 2,
-        mistake_steer_bias: 0.0,
-        mistake_brake_bias: 0.0,
+        avoidance_enabled: true,
     };
     let perceived = PerceivedSelf {
         speed: 30.0,
@@ -631,15 +610,20 @@ fn t_drv_n5_1_target_gap_varies_with_driver_model() {
         ..DriverModel::balanced()
     };
 
-    // 同一 `PerceivedGap`（ここでは `None`。`target_gap` は gap の有無に依らず
-    // 常に有効な値を持つ——`Planner` が `Following` のときだけ実際に使う）。
-    let mut d_cautious = Decision::new(Rng::from_seed(1).derive("decision"));
+    // 他車なし（`target_gap` は先行車の有無に依らず常に有効な値を持つ）。
+    let mut d_cautious = Decision::new();
     let intent_cautious =
-        d_cautious.update(&cautious_model, &state, &perceived, None, &traffic, &ctx);
+        d_cautious.update(&cautious_model, &perceived, &view, &interaction, &law, &ctx);
 
-    let mut d_confident = Decision::new(Rng::from_seed(1).derive("decision"));
-    let intent_confident =
-        d_confident.update(&confident_model, &state, &perceived, None, &traffic, &ctx);
+    let mut d_confident = Decision::new();
+    let intent_confident = d_confident.update(
+        &confident_model,
+        &perceived,
+        &view,
+        &interaction,
+        &law,
+        &ctx,
+    );
 
     assert!(
         (intent_cautious.target_gap - intent_confident.target_gap).abs() > 0.1,
@@ -650,167 +634,79 @@ fn t_drv_n5_1_target_gap_varies_with_driver_model() {
     );
 }
 
-/// N5-2: `perception.rs` の前走車探索フィルタの境界外で `gap == None` になることを
-/// 確認する——`SAME_LANE_HALF_WIDTH_M = 2.5 m`（`|Δt| = 2.6 m` は前走車として
-/// 検出されない）と `FOLLOW_SEARCH_MAX_M = 120 m`（`Δs = 130 m` は検出されない）。
+/// N5-3: 後方の車と、隣のレーンで計画経路の外にいる車（in-path でない車）が
+/// いても、`Driver` の出力が他車なしの場合と完全に一致し、モードも `FreeAir` のまま
+/// であることを確認する（ADR-0011 §2: in-path でない車は速度を制限しない）。
+/// 認知ノイズは `spatial_awareness = 1` で 0 にしてある。
 #[test]
-fn t_drv_n5_2_perception_filters_reject_outside_thresholds() {
-    let model = DriverModel {
-        reaction_time: 0.0,
-        spatial_awareness: 1.0,
-        ..DriverModel::balanced()
-    };
-    let track = track();
-    let params = params();
-    let ego_half_length = 0.5 * params.dimensions.length;
-    let ego_half_width = 0.5 * params.dimensions.width;
-    let truth = PerceivedSelf {
-        s: 0.0,
-        t: 0.0,
-        speed: 30.0,
-        ..PerceivedSelf::zeroed()
-    };
-
-    // 横方向: |Δt| = 2.6 m > SAME_LANE_HALF_WIDTH_M (2.5 m)。
-    let mut p_lat = Perception::new(&model, Rng::from_seed(2).derive("perception"));
-    let neighbour_lat = NeighbourTruth {
-        s: 50.0,
-        t: 2.6,
-        speed: 30.0,
-        id: 1,
-        s_dot: 30.0,
-        t_dot: 0.0,
-        yaw_rel: 0.0,
-        half_length: ego_half_length,
-        half_width: ego_half_width,
-    };
-    let (_, gap_lat) = p_lat.update(&truth, &[neighbour_lat], &track);
-    assert!(
-        gap_lat.is_none(),
-        "|Δt|=2.6m should be outside SAME_LANE_HALF_WIDTH_M and not detected as a leader"
-    );
-
-    // 縦方向: Δs = 130 m > FOLLOW_SEARCH_MAX_M (120 m)。
-    let mut p_far = Perception::new(&model, Rng::from_seed(2).derive("perception"));
-    let neighbour_far = NeighbourTruth {
-        s: 130.0,
-        t: 0.0,
-        speed: 30.0,
-        id: 2,
-        s_dot: 30.0,
-        t_dot: 0.0,
-        yaw_rel: 0.0,
-        half_length: ego_half_length,
-        half_width: ego_half_width,
-    };
-    let (_, gap_far) = p_far.update(&truth, &[neighbour_far], &track);
-    assert!(
-        gap_far.is_none(),
-        "Δs=130m should be outside FOLLOW_SEARCH_MAX_M and not detected as a leader"
-    );
-}
-
-/// N5-3: `neighbours: &[]` を渡した場合と、後方にのみ車がいる `neighbours` を
-/// 渡した場合で、`Plan` が完全に一致することを確認する（`Track::signed_delta_s`
-/// の符号フィルタ `d > 0.0` が後方車を除外することの回帰）。
-#[test]
-fn t_drv_n5_3_freeair_plan_is_bit_identical_with_or_without_rearward_car() {
+fn t_drv_n5_3_out_of_path_cars_do_not_change_the_outputs() {
     let track = track();
     let params = params();
     let line = Line::build(&track, &params);
-    let model = DriverModel::balanced();
-
-    fn run(track: &Track, line: &Line, model: &DriverModel, neighbours: &[NeighbourTruth]) -> Plan {
-        let mut perception = Perception::new(model, Rng::from_seed(3).derive("perception"));
-        let mut decision = Decision::new(Rng::from_seed(3).derive("decision"));
-        let mut planner = Planner::new();
-
-        let truth = PerceivedSelf {
-            s: 100.0,
-            t: 0.0,
-            speed: 30.0,
-            ..PerceivedSelf::zeroed()
-        };
-        let (perceived, gap) = perception.update(&truth, neighbours, track);
-        let state = DriverState {
-            confidence: 0.6,
-            ticks_since_mistake: u64::MAX / 2,
-            mistake_steer_bias: 0.0,
-            mistake_brake_bias: 0.0,
-        };
-        let traffic = PerceivedTraffic {
-            cars: [None; TRAFFIC_K],
-        };
-        let ctx = HazardContext {
-            track,
-            trajectory: &line.trajectory,
-            corridor: &line.corridor,
-            speed_profile: &line.speed,
-            envelope: &line.envelope,
-            committed_offset: None,
-            scenario_offset: 0.0,
-            ego_half_length: 1.0,
-            ego_half_width: 1.0,
-            preview_delay_s: 0.0,
-            own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
-        };
-        let intent = decision.update(model, &state, &perceived, gap, &traffic, &ctx);
-        assert_eq!(
-            intent.mode,
-            DriverMode::FreeAir,
-            "a rearward-only neighbour must not trigger Following"
-        );
-        planner.update(
-            &intent,
-            &perceived,
-            &line.trajectory,
-            &line.corridor,
-            &line.speed,
-            track,
-            &line.envelope,
-            model,
-            0.7,
-            gap,
-            0.0,
-            sim_vehicle::AeroWake::NEUTRAL,
-        )
-    }
-
-    let plan_alone = run(&track, &line, &model, &[]);
-    // s=50 は自車（s=100）より後方 -> `signed_delta_s(100, 50) < 0` で除外されるはず。
-    let rearward = [NeighbourTruth {
-        s: 50.0,
-        t: 0.0,
+    let model = DriverModel {
+        spatial_awareness: 1.0,
+        error_rate: 0.0,
+        consistency: 1.0,
+        ..DriverModel::balanced()
+    };
+    let s0 = 300.0_f64;
+    let t0 = line.trajectory.t_at(s0);
+    let frame = track.frame_at(s0);
+    let yaw = (-frame.tangent.z).atan2(frame.tangent.x) + line.trajectory.heading_offset_at(s0);
+    let vs = synthetic_state_v(yaw, 30.0);
+    let (hl, hw) = (
+        0.5 * params.dimensions.length,
+        0.5 * params.dimensions.width,
+    );
+    let car = |id: u32, ds: f64, dt: f64| NeighbourTruth {
+        s: track.wrap_s(s0 + ds),
+        t: t0 + dt,
         speed: 30.0,
-        id: 1,
+        id,
         s_dot: 30.0,
         t_dot: 0.0,
         yaw_rel: 0.0,
-        half_length: 0.5 * params.dimensions.length,
-        half_width: 0.5 * params.dimensions.width,
-    }];
-    let plan_with_rear = run(&track, &line, &model, &rearward);
+        half_length: hl,
+        half_width: hw,
+    };
 
-    assert_eq!(
-        plan_alone.t_target.to_bits(),
-        plan_with_rear.t_target.to_bits(),
-        "t_target differs with a rearward-only car present"
-    );
-    assert_eq!(
-        plan_alone.v_target.to_bits(),
-        plan_with_rear.v_target.to_bits(),
-        "v_target differs with a rearward-only car present"
-    );
-    assert_eq!(
-        plan_alone.lookahead_m.to_bits(),
-        plan_with_rear.lookahead_m.to_bits(),
-        "lookahead_m differs with a rearward-only car present"
-    );
-    assert_eq!(
-        plan_alone.aim_s.to_bits(),
-        plan_with_rear.aim_s.to_bits(),
-        "aim_s differs with a rearward-only car present"
-    );
+    let run = |others: &[NeighbourTruth]| -> Vec<(ControlInput, Plan, DriverMode)> {
+        let mut d = Driver::new(model, &params, driver_rng(0x5A3, 0)).unwrap();
+        (0..120)
+            .map(|k| {
+                let obs = DriverObservation {
+                    sim_tick: k,
+                    blue_flag: None,
+                    track: &track,
+                    corridor: &line.corridor,
+                    trajectory: &line.trajectory,
+                    speed_profile: &line.speed,
+                    state: &vs,
+                    coord: TrackCoord::new(s0, t0),
+                    neighbours: others,
+                    ego_id: 0,
+                    race_car_count: 1 + others.len() as u32,
+                    target_offset_m: 0.0,
+                    avoidance_enabled: true,
+                    ego_half_length: hl,
+                    ego_half_width: hw,
+                    own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
+                    laps_completed: &[],
+                };
+                let out = d.update(&obs);
+                (out, *d.plan(), d.intent().mode)
+            })
+            .collect()
+    };
+
+    let alone = run(&[]);
+    // Behind in the same lane, and 40 m ahead but 6 m to the side (outside the path).
+    let around = run(&[car(1, -30.0, 0.0), car(2, 40.0, 6.0)]);
+    for (k, (a, b)) in alone.iter().zip(&around).enumerate() {
+        assert_eq!(a.0, b.0, "ControlInput differs at tick {k}");
+        assert_eq!(a.1, b.1, "Plan differs at tick {k}");
+        assert_eq!(b.2, DriverMode::FreeAir, "tick {k}");
+    }
 }
 
 // ================================================================= lock release
@@ -859,7 +755,7 @@ fn t_drv_lock_release_front_slip_scales_brake_only() {
                     ego_id: 0,
                     race_car_count: 1,
                     target_offset_m: 0.0,
-                    traffic_candidates: &[],
+                    avoidance_enabled: true,
                     ego_half_length: 0.5 * params.dimensions.length,
                     ego_half_width: 0.5 * params.dimensions.width,
                     own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
@@ -982,7 +878,7 @@ fn t_drv_lateral_command_is_bitwise_head_at_or_below_45() {
                 ego_id: 0,
                 race_car_count: 1,
                 target_offset_m: if (i / 500) % 2 == 1 { 3.0 } else { 0.0 },
-                traffic_candidates: &[],
+                avoidance_enabled: true,
                 ego_half_length: 0.5 * params.dimensions.length,
                 ego_half_width: 0.5 * params.dimensions.width,
                 own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,

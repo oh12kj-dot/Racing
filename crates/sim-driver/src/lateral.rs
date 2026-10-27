@@ -16,9 +16,8 @@ use sim_line::{Corridor, PerformanceEnvelope, Trajectory};
 use sim_track::Track;
 use std::borrow::Cow;
 
-/// Who owns the active lateral path. Priority is Avoidance > BlueFlag > Engagement >
-/// Scenario (Phase 5, `docs/phase-5-engagement.md`); the arbitration itself lives in
-/// `Driver::update`.
+/// Who owns the active lateral path. Priority is Avoidance > BlueFlag > Scenario; the
+/// arbitration itself lives in `Driver::update`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PathOwner {
     /// Scenario / grid-spawn target offset (production behaviour before B2).
@@ -28,8 +27,6 @@ pub enum PathOwner {
     Avoidance,
     /// Blue-flag yielding maneuver.
     BlueFlag,
-    /// Phase 5 engagement (attacker Setup alignment with the lead's line).
-    Engagement,
 }
 
 /// R5B forward settling: a certified quintic Bernstein continuation from the
@@ -771,7 +768,7 @@ mod tests {
     use crate::planner::{offset_transition_length, Plan, Planner};
     use sim_line::SpeedProfile;
     use sim_track::load_track;
-    use sim_vehicle::{AeroWake, VehicleParams};
+    use sim_vehicle::VehicleParams;
 
     const SPEC_JSON: &str = include_str!("../../../assets/vehicles/gt_proto_a.spec.json");
     const STEP_M: f64 = 2.0;
@@ -840,11 +837,6 @@ mod tests {
             let intent = DriverIntent {
                 mode: DriverMode::FreeAir,
                 target_gap: 0.4,
-                engagement: 1.0,
-                risk_budget: 0.5,
-                w_reference: 1.0,
-                w_defensive: 0.0,
-                w_overtake: 0.0,
                 avoidance: None,
             };
             let perceived = PerceivedSelf {
@@ -864,9 +856,9 @@ mod tests {
                 &self.envelope,
                 &DriverModel::balanced(),
                 0.7,
-                None,
+                &crate::interaction::Interaction::none(8.0, 0.4),
+                &crate::interaction::GapLaw { h: 0.6, extra: 0.0 },
                 target,
-                AeroWake::NEUTRAL,
             )
         }
 

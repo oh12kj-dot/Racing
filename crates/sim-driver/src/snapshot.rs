@@ -104,15 +104,6 @@ impl TrafficSnapshot {
         &self.cars
     }
 
-    /// A copy without the car `id` (completeness and the issue are kept). Used by the
-    /// Phase 5 Setup gate T, where the lead is the car being followed and its
-    /// longitudinal separation is the Following layer's job.
-    pub(crate) fn without_car(&self, id: u32) -> TrafficSnapshot {
-        let mut copy = self.clone();
-        copy.cars.retain(|c| c.id != id);
-        copy
-    }
-
     /// A copy whose cars are `f` of the originals (same order, completeness and issue).
     /// Used to build the noisy [`crate::TrafficView`].
     pub(crate) fn map_cars(

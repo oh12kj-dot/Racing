@@ -1,5 +1,3 @@
-#![allow(dead_code)] // M1 of ADR-0011 S2: wired in by the next commit.
-
 //! The path-relative car relation and the one longitudinal interaction law
 //! (ADR-0011 §2 and §3).
 //!
@@ -22,8 +20,11 @@
 
 use crate::perception::PerceivedCar;
 use crate::traffic_gate::projected_half_extents;
-use sim_math::clamp;
+use crate::SIM_DT;
+use sim_line::PerformanceEnvelope;
+use sim_math::{clamp, lerp};
 use sim_track::Track;
+use sim_vehicle::AeroWake;
 
 /// Bumper gap kept at standstill [m].
 pub(crate) const D0_M: f64 = 2.0;
@@ -31,9 +32,6 @@ pub(crate) const D0_M: f64 = 2.0;
 pub(crate) const GAP_GAIN: f64 = 0.6;
 /// Extra lateral margin of the in-path test [m].
 pub(crate) const IN_PATH_MARGIN_M: f64 = 0.5;
-/// Following region: `v_G` is active while `g < FOLLOW_EXIT_FACTOR g_des` once entered
-/// (it is entered at `g < g_des`).
-pub(crate) const FOLLOW_EXIT_FACTOR: f64 = 1.5;
 /// Pressure time gap `h = 0.20 s + 0.20 s (1 - aggression)` (floored by `tau + 0.1 s`).
 pub(crate) const PRESSURE_H_BASE_S: f64 = 0.20;
 /// Aggression span of the Pressure time gap [s].
@@ -48,6 +46,34 @@ const LOOK_MARGIN_M: f64 = 20.0;
 const LOOK_MIN_M: f64 = 50.0;
 /// Longest look-ahead [m].
 const LOOK_MAX_M: f64 = 750.0;
+
+/// Safety factor of the planned braking deceleration.
+const BRAKE_PLAN_SAFETY: f64 = 0.9;
+/// Lowest planned braking deceleration [m/s^2].
+const A_BRAKE_FLOOR_MPS2: f64 = 1.0;
+/// Pedal rate lower bound [1/s] (the Controller's lower bound of the pedal rate).
+const PEDAL_RATE_MIN_PER_S: f64 = 3.0;
+
+/// The ego's planned braking deceleration at speed `v`: what the friction ellipse leaves
+/// (with the wake the ego was given), the skill margin and the planning safety, at least
+/// 1 m/s^2.
+pub(crate) fn brake_accel(
+    envelope: &PerformanceEnvelope,
+    v: f64,
+    curvature: f64,
+    braking_skill: f64,
+    wake: AeroWake,
+) -> f64 {
+    (crate::braking::deliverable_brake_decel(envelope, v, curvature, braking_skill, 1.0, wake)
+        * lerp(0.80, 1.00, braking_skill)
+        * BRAKE_PLAN_SAFETY)
+        .max(A_BRAKE_FLOOR_MPS2)
+}
+
+/// `tau`: the perception delay (whole ticks) plus half a pedal-rate time constant [s].
+pub(crate) fn reaction_lag(reaction_time: f64) -> f64 {
+    (reaction_time / SIM_DT).ceil() * SIM_DT + 0.5 / PEDAL_RATE_MIN_PER_S
+}
 
 /// How far ahead cars are considered [m]: `v^2 / (2 * 4 m/s^2) + 20 m` within 50..750 m.
 pub(crate) fn look_ahead(v: f64) -> f64 {
@@ -86,7 +112,7 @@ pub struct Interaction {
 
 impl Interaction {
     /// No car in path.
-    pub(crate) const fn none(a_brake: f64, tau: f64) -> Interaction {
+    pub const fn none(a_brake: f64, tau: f64) -> Interaction {
         Interaction {
             lead: None,
             v_safe: f64::INFINITY,

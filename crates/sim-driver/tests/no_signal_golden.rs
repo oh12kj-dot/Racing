@@ -114,7 +114,7 @@ fn run(
             ego_id: 0,
             race_car_count: 1 + neighbours.len() as u32,
             target_offset_m: script(tick),
-            traffic_candidates: &neighbours,
+            avoidance_enabled: true,
             ego_half_length: 0.5 * params.dimensions.length,
             ego_half_width: 0.5 * params.dimensions.width,
             own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
@@ -159,7 +159,9 @@ fn run(
         }
         let intent = *d.intent();
         h.put(intent.mode as u64);
-        h.f(intent.engagement);
+        // The engagement weight of the removed intent field (always 0.0 when nothing is
+        // followed): hashed as a constant so the solo digests stay comparable to HEAD.
+        h.f(0.0);
         if intent.avoidance.is_some() {
             avoiding_ticks += 1;
         }
@@ -192,7 +194,10 @@ const GOLDEN_CAPTURE: u64 = 0x2e8b_b6ad_0c83_64ce;
 // with the old throttle law restored the old digest is reproduced).
 // Re-frozen for the F-1 lead-deceleration and Commit span fixes; previous 0xad6c_69b4_9566_ac2d.
 // Re-frozen for the Avoidance latch release (car entirely behind); previous 0xeee7_627d_153d_2dc1.
-const GOLDEN_AVOIDANCE: u64 = 0x5191_e80f_9320_7c3d;
+// Re-frozen for ADR-0011 S2 (one perception channel and one longitudinal law; Avoidance
+// without a speed rule); previous 0x5191_e80f_9320_7c3d. The two solo digests above are
+// unchanged: with no car in path the Driver output is bitwise the free-air output.
+const GOLDEN_AVOIDANCE: u64 = 0xd76a_18ca_e952_d79d;
 
 #[test]
 fn no_signal_scenario_offsets_match_head() {
