@@ -180,3 +180,33 @@ error, and it is corrected here, before any result-driven change.
    - A ×0.8 failure stops the work for an Opus decision.
 3. **Then P5-A1** (side clearance) continues as specified, followed by the race
    runs.
+
+## Third ruling on P5-A2 (2026-10-28, Opus): accept with a recorded envelope
+
+Time-domain robustness on the real vehicle, where only the plant's tyre `By`
+is scaled and the driver model stays nominal:
+
+- **×0.8: 24/30 pass.** The six failures are small:
+  - overshoot 0.505–0.579 m against a 0.5 m limit (settle and ±6 m at 50–60 m/s);
+  - tracking 0.318–0.333 m against a 0.3 m limit (70 m/s, −2 m).
+  - No divergence or spin.
+- **×0.6:** right-hand 4–6 m steps run wide and leave the track. The car
+  cannot physically follow a production-length lane change with 40% less
+  lateral stiffness while its planner assumes nominal grip.
+
+**Ruling.**
+
+1. The gates are **not** relaxed, so ×0.8 is recorded as FAIL with the margins
+   above. The ×0.8 and ×0.6 tests are committed as informative (`#[ignore]`
+   with the result in the reason).
+2. **The cause is planning, not the control law.** The planner plans lane
+   changes for grip it does not have. Every race in this project runs the
+   nominal plant, so this mismatch does not occur in any Phase 5 acceptance
+   run.
+3. **Grip-mismatch robustness becomes a requirement of Phase 7** (weather and
+   dynamic track): the driver must perceive grip, and the planner must scale
+   transition lengths and speed with it. It is recorded in TODO as a Phase 7
+   prerequisite.
+4. **The Phase 5 envelope** is nominal tyre stiffness (the simulator's actual
+   condition). The nominal spec passes 30/30, so P5-A2 is accepted for that
+   envelope. P5-A1 continues.

@@ -57,12 +57,14 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-[P5-A2第2裁定](docs/phase-5-overtaking.md)（末尾）: 現行5状態制御を維持し、頑健性はtest専用車両spec（横剛性By×0.8/×0.6）で30ケース安定仕様を時間領域で確認（×0.8全合格、×0.6は発散・spin・はみ出し無し）。合格後P5-A1 side clearance→R1/R2/混合・B2 v11。Sonnet high。
+[P5-A2第3裁定](docs/phase-5-overtaking.md)（末尾）: 剛性×0.8/×0.6の時間領域testは情報扱い（#[ignore]に結果を記載）でcommit。Phase 5の受け入れ範囲は公称タイヤ剛性。続けてP5-A1 side clearance→R1/R2/混合・B2 v11。Sonnet high。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
-- sim-vehicleコード不変（specデータのみ）。×0.8不合格なら停止。1台走行digest bitwise不変、行動assertion不変、新規RNG禁止、CRITICAL不変。
+- 1台走行digest bitwise不変、行動assertion不変、新規RNG禁止、CRITICAL不変、sim-vehicle不変。
 
 ## 別件（B2外）
+
+- [ ] Phase 7前提: グリップ不一致への頑健性（横剛性×0.8で30ケース中6件が僅差不合格、×0.6で右4–6m車線変更がコース外）。ドライバーのグリップ知覚とplannerの遷移長・速度のグリップ依存化が必要（docs/phase-5-overtaking.md 第3裁定）。
 
 - [ ] sim-race BlueFlagAuthority: 停止車がS/F線上で4µm後退するとexact highwater規則（travel>=highwater）で恒久的に対象外になる（ADR-0011 S2でblue_flag_transportの実時間fixtureにtick1500再anchorを追加して回避）。Stage A凍結契約の再検討が必要（Opus）。
 
