@@ -265,3 +265,109 @@ over the transition plus the probe only, not the whole span (a gate T over secon
 `t^2` uncertainty would refuse almost every state in a 24-car field). (3) The race-level runner is a scratch copy; the
 digests are current-code digests, not re-registered. (4) Stop rule: this is the first failure of items 2, 3 and 5;
 the cause above is a design question, so an Opus ruling is requested before any amendment.
+
+## P5-B run 2 (Amendment 1 implemented, 2026-10-28)
+
+Implementation `4c41554` (Amendment 1 items 1 to 3). Fixtures S-03 and S-04 re-run once with the preregistered specs
+unchanged (`20fb7d9`, evidence `target/phase5-p5b/`), then the race-level runs. **Result: acceptance items 2, 3 and 5
+FAIL again, and item 4 (S-07) is again vacuous. This is the second failure of items 2, 3 and 5, so the stop rule
+applies: an Opus redesign proposal comes before any further amendment.** No constant was tuned after any result.
+
+### What changed (interpretations made before the run)
+
+- **Attack line = realised path.** `lateral::check_geometry_realised` evaluates gate G on
+  `clamp_limits(t_ref + q) - t_ref`, the target the Planner drives. Where the clamp is inactive the path's own
+  `(q, q', q'')` are used (bitwise the old values); where it is active they are central differences (2.5 m) of the
+  clamped offset. Containment is the clamp itself; the body-clearance (`limit_bounds - 1 m`) test is removed for
+  attacks and for the checked return. The offset denominator (`>= 0.5`) and the heading change (`<= 0.15 rad`) hold
+  over the span to the corner exit. The curvature/envelope ratio holds over the transition and its 5 m probe at
+  `min(v, reference speed)`; beyond it the Planner's offset-path lateral cap sets the speed, as before. Gate T is
+  unchanged. The return check uses heading and denominator only.
+- **Abort station.** Trigger (b): the braking point (distance to the start of the braking zone). Trigger (a):
+  unchanged. After a braking-pass Abort the ego keeps the inside line (`target = offset`) until the corner exit, then
+  the checked return runs (it still needs the lead `sum of half lengths + 2 m` ahead, gate T on every car), then the
+  3 s dwell.
+- Unit tests: gate G on the realised path (containment by the clamp, the heading gate, equality with the plain gate
+  where the clamp is inactive, the inside line passing at most straight stations before a corner), and for the machine
+  the braking abort station, the half-car rule at it, and the inside-line hold to the corner exit.
+
+### Workspace (item 1) and B2 (item 6)
+
+`cargo test --release --workspace --no-fail-fast`: 57 binaries, no failure; behavioural tests unchanged (two unit tests
+of the machine changed only for the removed body gate and a float-equality margin). Solo digests bitwise unchanged.
+**No multi-car digest changed, so there is no re-freeze table.** fmt, `clippy -D warnings` and `git diff --check` are
+clean. B2 fixtures v11: 10 of 11 (#8 is the known fixture limit), no regression.
+
+### S-03 and S-04 (items 2, 3, 4), run 2
+
+| | S-03 (`gt_proto_b` pace 1 vs `gt_proto_c` pace 0, seed `0x5B000003`) | S-04 (`gt_proto_a` pace 1 vs pace 0, seed `0x5B000004`) |
+|---|---|---|
+| verdict | **FAIL** (S03-P1 only) | **FAIL** (S04-P1 only) |
+| attack episodes (trigger a / b) | 12 (6 / 6) | 8 (3 / 5) |
+| Alongside entries | **0** | **0** |
+| completed passes | **0** | **0** |
+| aborts / attacks_suppressed counter | 9 / 11 | 8 / 8 |
+| contact / contact episodes | none | 0 of 8 episodes (rate 0 < 0.15) |
+| heading_add max | 0.0900 (limit 0.15) | not gated |
+| `side_blocked_geometry` / traffic | 0 / 0 | 61 / 0 |
+| Pressure entries | 30 | 23 |
+
+The Amendment did what it was meant to do at the gate: attacks now start (run 1: 0 and 0). They do not become passes.
+Per episode, the attack starts with a centre gap of **18 to 56 m** (S-03 30.9 to 52.2 m, S-04 18.0 to 56.5 m; all but
+one at least 30 m), because the tow condition is `g_des + 5 m` with the Pressure law's `g_des` (the regulated gap at
+60 m/s plus the corner extra gap). The measured closing at the trigger is 1.0 to 4.1 m/s for trigger (a); trigger (b)
+fires on the corner closing (`c_corner` 1.0 to 8.8 m/s) while `closing_1s` is between -4.1 and +0.0 m/s. After the
+pull-out the ego leaves the lead's path, `v_G` releases, and the gap does not close: the centre gap at the abort is
+31.9 to 51.7 m (one hairpin episode: 18.7 m). The Abort comes 0.15 to 4.9 s after the trigger (S-03 episode 1: trigger
+tick 1222 with a centre gap of 41.7 m, Abort at tick 1350 with 40.1 m). Closing a gap of 30 m or more at 1 to 4 m/s
+takes at least 7 s, so no episode reaches a half-car overlap by its abort station, and none reaches Alongside. The
+abort station itself (the braking point for (b)) is not the limiting factor: the gap at the trigger is. Evidence
+`target/phase5-p5b/{s03_straight_pass,s04_braking_pass}.log` (`episode N:` lines).
+
+### Race level (item 5), run 2: TASK-4-9 R1, R2, mixed (scratch runner, deleted)
+
+The registered harness plus the `mixed` option, the deadlock monitor and the attack counters; criteria and metric code
+unchanged; 216,000 ticks, 24 cars, blue flags wired; seeds R1 `0x5C000001`, R2 and mixed `0x49000001`. The digests
+differ from run 1 (attacks now happen).
+
+| | R1 | R2 | Mixed |
+|---|---|---|---|
+| digest | `0x4b20c949da142c1c` | `0x4f0aafa987b43eb5` | `0xb8c018acbe1c01c0` |
+| 1 integrity | **FAIL** (wheel points > 1 m beyond the limits: 606 wheel-ticks, 185 car-ticks) | PASS | PASS |
+| 2 rear-end outside excluded windows | PASS (0) | PASS (0) | **FAIL** (34 ticks, 9 runs) |
+| 3 bunching | PASS (centre 0) | PASS (centre 0) | **FAIL** (bumper definition: 2 intervals, longest 92 ticks; centre definition 0) |
+| 4 blue flag | PASS (flags 25, started 0) | PASS (flags 32, started 0) | **FAIL** (attributable contact 50 ticks, 6 runs) |
+| deadlock (< 2 m/s for > 300 ticks) | 0; slowest 12.04 m/s | 0; 10.49 m/s | 0; slowest 3.24 m/s (tick 200011, car 21, s 3297.7, hairpin) |
+| Pressure entries | 115 | 203 | 242 |
+| attacks (a / b) | 24 (0 / 24) | 40 (1 / 39) | 61 (22 / 39) |
+| Alongside / completions / aborts | **0 / 0 / 17** | **0 / 0 / 31** | **0 / 0 / 50** |
+| attacks_suppressed counter | 24 | 40 | 61 |
+| `side_blocked_geometry` / traffic | 12 / 27 | 51 / 52 | 131 / 109 |
+| overtakes (after start) | 2 (2) | 0 (0) | 1 (1) |
+| contacts, all kinds (start / rear-end / side / other, ticks) | 0 / 0 / 0 / 7 | 0 / 0 / 0 / 0 | 0 / 34 / 228 / 14 |
+| contacts during Attack/Alongside/Complete/Abort | 0 of 24 episodes | 0 of 40 | 0 of 61 |
+
+Item 5 fails: no attack completes, so the overtakes that exist are incidental (R1: car 21 passes car 20 at tick 3402
+and car 22 passes car 20 at tick 3583; mixed: car 22 passes car 21 at tick 200134), and criteria 1 (R1) and 2 to 4
+(mixed) fail. The 15% contact-rate predicate passes trivially (no contact in any attack phase).
+
+**Race-level regressions (evidence, cause not isolated).**
+
+- R1 criterion 1: car 20 (phase Assess, never in an attack) is at 20 to 25 m/s at s 1550 to 1640 and runs out to
+  t = -12 m (worst 4.74 m beyond the limit at tick 3507, s 1622.9) while car 21 and then car 22 pass it. The P5-A
+  baseline had no such points and a different field at the same tick (cars 2 and 18 had each made one attack entry
+  before tick 3300, so the fields had already diverged). The mechanism is consistent with the P5-A side clearance
+  pushing the passed car right while the passer moves back toward its racing line, but this was not isolated.
+- Mixed criteria 2 to 4: the rear-end and attributable contacts are between cars 21 and 22 at the hairpin (s 3336 to
+  3375). Car 21 is the attacker with 42 attack entries and 34 aborts by tick 151500; at ticks 151500 to 151800 it is in
+  Pressure (not in an attack phase) at 6 to 16 m/s at the apex, with car 22 closing from 36 m to 1.5 m in 150 ticks. No
+  contact is inside an attack phase, and the P5-A mixed run had none. Whether the repeated pull-out and Abort at hairpin
+  braking points (34 aborts for one car) contributes is the question for the redesign.
+
+### Deviations and notes
+
+(1) Gate G's envelope ratio is evaluated over the transition and probe at `min(v, reference speed)`; the return check
+omits it (Amendment text: "existing heading, curvature/envelope and denominator gates"). (2) The race runner is a
+scratch copy, deleted; its digests are current-code digests, not re-registered. (3) Two diagnostic reruns (R1 to 3,700
+ticks, mixed to 152,000 ticks) only printed per-car phases and positions; they are prefixes of the same deterministic
+runs and changed no code. (4) Stop rule: this is the second failure of items 2, 3 and 5.

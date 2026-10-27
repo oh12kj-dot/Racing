@@ -55,12 +55,10 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 - [x] 車種差（ADR-0010、実装b0a6d68、[結果](docs/phase-5-car-variation-results.md)）: spec gt_proto_b/c/d、World内spec別RacingLine cache、混合フィールドhelper。単一specのWorld・既存digest/goldenは不変（全workspace PASS、R2 0xa001cf04f9e6cb7a一致）。free-air: B pace1の直線最高速 +1.0 m/s、B pace1対C pace0は4.9 m/s差。混合24台60分（seed 0x4900_0001）: 基準1・2 PASS、基準3 centre 0違反、overtake 0、Commit 0（tow外98.0%）。**fixture P5-2c（事前登録1f4155e・1回実行）FAIL（P1/P2）**: Commit 0回、評価12,762 tickの96.6%がtow外、attackerは自車free-air比0.935で走り直線のgapが拡大（27→41 m）。P3〜P6 PASS。再試行・調整なし。
 
-# NEXT SONNET TASK
+# NEXT
 
-[Phase 5追い抜き Amendment 1](docs/phase-5-overtaking.md): attack lineはcorridor clamp後の実際の経路、gate Gはその経路を評価（limit−1mの定数offset検査を削除）、trigger (b)のabort stationは制動点。S-03/S-04/レースを再実行（2回目、不合格ならOpus再設計提案）。Sonnet high。
-
-IMPORTANT IMPLEMENTATION CONTRACT:
-- 定数は契約どおり、結果を見て変えない。1台走行digest bitwise不変、行動assertion不変、新規RNG禁止、CRITICAL不変、sim-vehicle不変。
+[Phase 5追い抜き run 2（[結果](docs/phase-5-overtaking-results.md) 末尾、実装4c41554）]: Amendment 1実装後もS-03/S-04/レースは**2回目のFAIL**（stop rule）。攻撃は始まるようになった（S-03 12回、S-04 8回）がAlongside 0・完走0で全てAbort。原因の証拠: トリガ時の中心車間が30〜56 m（Pressure目標車間＋5 m）で、引き出し後は`v_G`が解除されても車間が縮まらず（Abort時31.9〜51.7 m）、abort stationまでに半車身オーバーラップに到達できない。レース: R1 criterion 1 FAIL（攻撃外の被追い越し車が最大4.74 mコース外）、mixed criteria 2〜4 FAIL（21/22のヘアピン接触、攻撃phase外）、R2のみPASS。ワークスペース緑・multi-car digest再凍結なし・B2 v11 10/11。
+**次: Opusによる再設計提案（stop rule）。定数・設計の追加amendmentは提案前に行わない。**
 
 ## 別件（B2外）
 

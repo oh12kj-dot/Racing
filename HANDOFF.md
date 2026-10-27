@@ -5,10 +5,10 @@
 
 ## 再開点
 
-**Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）。** Phase 5 は P5-1g＋Amendment 7、P5-2＋Amendment 1、車種差（ADR-0010）まで実装・検証済みで、fixture P5-2a/b/c は全てFAIL。**次は下記1の土台の上での追い抜きスライスのOpus設計（TODO の NEXT）**。
+**Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）。** Phase 5 は P5-1g＋Amendment 7、P5-2＋Amendment 1、車種差（ADR-0010）まで実装・検証済みで、fixture P5-2a/b/c は全てFAIL。**次は下記1の追い抜きスライスのOpus再設計提案（TODO の NEXT）**。
 
 1. **ADR-0011 相互作用モデル（[docs/interaction-model.md](docs/interaction-model.md)）: ACCEPTED_BY_TEST（R1 criterion 4 の NO_EXPOSURE は note 付き）、独立監査 APPROVED WITH NOTES、監査修正 N1〜N5・N7 を実装・検証済み（コード 7d1d8e8）。** [検証結果](docs/interaction-model-results.md)（末尾）: workspace全PASS、単独走行digestはbitwise不変、5つのdigestを再凍結。B2 fixtures は v11（10/11、#5を再配置、#8は既知のfixture限界）で、v10は削除。R1/R2/混合60分は完全性・rear-end・bunching（centre）・デッドロック・Pressure条件（最小Pressure車間9.4〜12.1 m）すべてPASS、接触はスタート局面のみ、overtake 0、青旗は旗27〜34でOutward 0。
-   **P5-A前提は完了（2175d5b）。P5-B（attack/alongside/complete/abort）は73b5392で実装、fixture S-03/S-04（事前登録20fb7d9、1回実行）とR1/R2/mixedを実行、いずれもFAIL: 攻撃は一度も始まらなかった（overtake 0、digestはP5-Aと同一）。** 原因: 攻撃条件は1241/998回成立したが全てゲートG（コーナー出口までの2.5 m横オフセット保持）で拒否。レーシングラインがリミット近くを通り、直線506地点中で通るのは左26%・右12%のみ（[結果](docs/phase-5-overtaking-results.md)末尾）。ワークスペース緑、solo bitwise、multi-car digest再凍結なし、B2 v11 10/11。**次はOpus裁定（ゲートGのspanまたは攻撃ライン設計）。裁定前に定数を調整しない。**
+   **P5-A前提は完了（2175d5b）。P5-B（attack/alongside/complete/abort）は73b5392、Amendment 1（実現経路でgate G、制動点abort）は4c41554で実装。run 1・run 2とも fixture S-03/S-04（事前登録20fb7d9）とR1/R2/mixedがFAIL（stop rule到達、[結果](docs/phase-5-overtaking-results.md)末尾）。** run 2: 攻撃は始まる（S-03 12回、S-04 8回、R1/R2/mixed 24/40/61回）がAlongside 0・完走0・全Abort。トリガ時の中心車間30〜56 mで引き出し後も縮まらず、abort stationまでに半車身オーバーラップに届かない。レースでR1 criterion 1（攻撃外の被追い越し車がコース外）とmixed criteria 2〜4（21/22のヘアピン接触、攻撃phase外）が劣化、R2のみPASS。ワークスペース緑、solo bitwise、multi-car digest再凍結なし、B2 v11 10/11。**次はOpusの再設計提案（stop rule）。提案前に定数・設計を調整しない。**
 2. note: 青旗は B2 fixtures と Stage C で受け入れ済み。24台R1ではNO_EXPOSURE（PasserNotClosing支配、旗31・開始0）。時間ベースtrigger（`yielding.rs`）は将来案、authority値は事前登録のため未適用。
 3. Phase 5 材料: drop-off候補はヘアピンs≈3280に集中、overtake 0、car22→21 ヘアピン出口は centre gap 約9-15m / 約13m/s（S3時点）。スタート局面の接触ticksは側方クリアランスで344/273/278 tick→0になった。
 
