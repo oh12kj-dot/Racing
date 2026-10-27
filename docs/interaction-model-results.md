@@ -127,3 +127,32 @@ Net: 45,727 lines removed. The S2 delta alone (against `bda2ba8`) is in [interac
    (Phase 4 ACCEPTED WITH NOTE). The S3 criteria do not carry that note, so the strict reading is FAIL and the
    disposition is left to Opus. The B2 behaviour itself is exercised by the B2 v10 fixtures (10/11 as before).
 3. S-02 legacy dirty-air is a pre-existing FAIL of a superseded scenario; the circle gate passes.
+
+## Opus ruling on S3 (2026-10-27)
+
+- **Items 1–3 (safety and interaction): PASS** in R1, R2 and the mixed field.
+  - Integrity, rear-end and centre-gap bunching all pass.
+  - There are no deadlocks.
+  - Pressure entered 204–226 times, with a minimum follower bumper gap of
+    10.1–13.0 m against the 2 m required.
+  - Contacts occurred in the start phase only.
+- **Long gates:** grid_spawn B2, S-02 (circle), S-08 (2.8% against the 10%
+  gate) and B2 v10 (10/11, #8 the known limit) all PASS. The legacy S-02
+  dirty-air test fails identically at e1b69f8; it is superseded and vacuous.
+- **Criterion 4 / Stage C in R1: NO_EXPOSURE, not a safety failure.** The
+  diagnostic (scratchpad `s3/diag_b2.md`) shows two causes:
+  - **Range.** The passer never comes within D_init of a yielder: its
+    sustained closing is 0.2–0.5 m/s, and flags are issued at hairpin
+    geometry. That holds on 100% of the PasserNotClosing ticks.
+  - **Timing.** The first flag comes 22 minutes later than at e1b69f8, leaving
+    10 minutes, against completed windows of 333–1,148 s at e1b69f8.
+
+  This is not caused by v_G: the passer is FreeAir on 98% of flagged ticks.
+  There are 0 attributable contacts and 0 in-window monitor events. As for
+  Phase 4, this is **accepted with a note**: natural-race exposure to the
+  blue-flag manoeuvre is too low to observe in 60 minutes at the current pace
+  spread. The behaviour itself is covered by B2 v10. A time-based trigger
+  (`yielding.rs:1130`) is recorded as a future design option. It is not
+  applied here, because the authority values are preregistered.
+- **Verdict:** ADR-0011 is `ACCEPTED_BY_TEST (ADR-0008)` with the exposure note.
+  A bounded independent Opus audit follows.
