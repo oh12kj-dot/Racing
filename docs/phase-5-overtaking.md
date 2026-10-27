@@ -110,3 +110,41 @@ Fixtures are committed before their runs. Failures are reported with
 evidence, and no constant is tuned after results. A bounded independent Opus
 audit follows. Stop rule: two failures of the same acceptance item mean an
 Opus redesign proposal before any further amendment.
+
+## Ruling on P5-A2 (2026-10-27, Opus): revise the lateral design model
+
+The robustness check (14f8ff2, results in `phase-5-overtaking-results.md`)
+fails: the worst ζ is 0.31–0.35 against the required 0.45. It fails **even
+with nominal stiffness**, and the slow-poles-only column fails too. The loop
+stays stable (max |z| 0.991), and all eight large-step spec cases pass, with
+overshoot ≤ 0.31 m.
+
+The cause is structural model mismatch:
+
+- The LQR is designed on a 5-state model that lumps front relaxation into the
+  actuator and ignores rear relaxation.
+- The 7-state plant relaxes the front and rear forces separately.
+- This matches the unexplained light damping at w = 1 (N8: ±0.2 m at 1.7 s,
+  a slow mode).
+
+**Revision.**
+
+1. **Design on the 7-state model.** The model is
+   `[e_y, ė_y, e_ψ, ė_ψ, δ, F_f, F_r]` with front and rear relaxation `σ/v`,
+   the actuator `τ_act` and the 5-tick delay predictor.
+   - The Q weights on the first four states are unchanged.
+   - The tyre-force states get weight 0, and R is unchanged.
+   - The controller then needs F_f and F_r estimates. They are produced by
+     the deterministic model predictor from measured δ and the states, so no
+     new sensor is needed.
+2. **Re-weighting is allowed only if (1) still misses ζ ≥ 0.45.** Q/R may then be
+   re-chosen once, by the design criterion only (robust ζ ≥ 0.45 across
+   ×0.6–1.0, nominal ζ ≥ 0.6, ω limit). They are never chosen from simulation
+   results.
+3. **Acceptance for P5-A2.** The robustness check and the nominal design check
+   both pass. The stability spec passes 30/30, including the eight large-step
+   cases. The workspace is green, with the solo invariant bitwise **only below
+   45 m/s**, where w = 0 and the old law applies. Single-car digests may change
+   at higher speed; that is expected and is re-frozen with the table, and
+   free-air lap times must stay within 0.5%.
+4. Then P5-A1 (side clearance) continues as specified.
