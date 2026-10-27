@@ -195,3 +195,24 @@ Code deleted in the commit "chore: delete history-only observation code and supe
   `diag_projection_synth`; `task4_6_g3_{causation_check,departure_check,stall_trace}`,
   `task4_7_b2_hazard_census`, `task4_7_q3_diag_b2_trace`,
   `task4_7_s08_geometry_scan`; `controller_high_speed_stability::hs_dump`.
+
+## S2 status (2026-10-27, stopped by the stop rule)
+
+- **M1 is committed** (bda2ba8): TrafficView and the path-relative lead.
+- **M2 is unaccepted.** It sits on branch `wip/adr-0011-s2` (59d8442): the full
+  §1–§7 work, with 1,233 lines added and 7,808 removed.
+- **On that branch the solo invariant holds bitwise.** Five integration tests
+  fail:
+  - **race_start (×2):** P2 never passes. Grid slots sit ±2.117 m from the
+    line, so a 0.5 m in-path margin puts the pole car in P2's path.
+  - **task4_5 B1:** a spin.
+  - **B2 v10 #7:** contact, depth 0.004 m.
+  - **B2 v10 #5:** zero blocked ticks.
+
+  Setting the margin to 0.0 fixed task4_5 B1 and #7 but not the others. That
+  result is not kept.
+- **Open Opus question.** The in-path definition must use the other car's
+  predicted lateral motion, plus a margin consistent with grid spacing, rather
+  than a static margin against `t_plan`. Also open: how to treat race-start
+  passing without a lateral move. Decide before resuming S2.
+- Notes are in the scratchpad `s2/notes.md`.
