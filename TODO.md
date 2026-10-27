@@ -55,15 +55,12 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 - [x] 車種差（ADR-0010、実装b0a6d68、[結果](docs/phase-5-car-variation-results.md)）: spec gt_proto_b/c/d、World内spec別RacingLine cache、混合フィールドhelper。単一specのWorld・既存digest/goldenは不変（全workspace PASS、R2 0xa001cf04f9e6cb7a一致）。free-air: B pace1の直線最高速 +1.0 m/s、B pace1対C pace0は4.9 m/s差。混合24台60分（seed 0x4900_0001）: 基準1・2 PASS、基準3 centre 0違反、overtake 0、Commit 0（tow外98.0%）。**fixture P5-2c（事前登録1f4155e・1回実行）FAIL（P1/P2）**: Commit 0回、評価12,762 tickの96.6%がtow外、attackerは自車free-air比0.935で走り直線のgapが拡大（27→41 m）。P3〜P6 PASS。再試行・調整なし。
 
-# NEXT（Opus設計）
+# NEXT SONNET TASK
 
-**Phase 5 追い抜きスライスの設計契約（Opus、ADR-0011 の土台の上）。** ADR-0011 は ACCEPTED_BY_TEST（R1 criterion 4 の NO_EXPOSURE は note 付き）、独立監査 APPROVED WITH NOTES、監査修正 N1〜N5・N7 は検証済み（[結果](docs/interaction-model-results.md) 末尾、B2 fixtures v11 10/11）。overtake は 0 のまま。
+[Phase 5追い抜き契約](docs/phase-5-overtaking.md)のP5-A: (1)side clearance（縦重なり車に対し|Δt|≥Σyaw投影半幅+0.6mを全ドライバーの横目標に適用、OffsetPath経由、自車幅もyaw投影）、(2)横制御頑健性（剛性×0.6–1.0＋7状態緩和でζ≥0.45の設計判定、4m/6m stepを50/60 m/sで仕様追加）。2が不合格なら停止。Sonnet high。
 
-前提（このスライスの設計に含める。blocking）:
-- N6: 並走車への側方クリアランス、ヨーを考慮した自車幅。
-- N8: w = 1 での軽い横方向ダンピング。安定性仕様に頑健性チェック（剛性 ×0.6〜1.0、7状態緩和モデル）と 60 m/s・4〜6 m ステップを追加。
-
-設計に含める制約: AI は steering/throttle/brake/gear/clutch/drs のみ出力、乱数は原因側のみ、順位は (laps_completed, s)、固定ステップ、sim-vehicle/sim-driver の凍結境界は Opus 契約で扱う。決定済みの結果は変更しない（再凍結は報告）。
+IMPORTANT IMPLEMENTATION CONTRACT:
+- 1台走行digest bitwise不変、行動assertion不変、新規RNG禁止、CRITICAL不変、sim-vehicle不変。定数は契約どおり。
 
 ## 別件（B2外）
 

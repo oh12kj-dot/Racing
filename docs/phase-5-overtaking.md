@@ -1,0 +1,112 @@
+# Phase 5 overtaking on the ADR-0011 interaction base
+
+2026-10-27. **OPUS DESIGN CONTRACT: APPROVED.** This unfreezes
+`crates/sim-driver/**` for this scope. `crates/sim-vehicle/**` stays frozen.
+
+It supersedes the P5-2 straight-pass machinery in `phase-5-engagement.md`,
+which was deleted under ADR-0011. That document remains as history; its
+lessons are binding here:
+
+- triggers use measured quantities, never a predicted gain;
+- the attacker's advantage is real but situational: corner and braking pace,
+  and straight-line delta from car variants and slipstream;
+- no special exemptions.
+
+## Base properties used
+
+These come from `interaction-model.md`:
+
+- **A lateral move takes ego out of the lead's path.** That alone releases
+  `v_S`/`v_G` against that car, so no pass-specific speed hack is needed.
+- **Avoidance** is emergency only and has priority. Lateral ownership order:
+  Avoidance > BlueFlag > Engagement > Scenario.
+- **Pressure** already brings a faster car to `g_des` behind the lead.
+
+## P5-A prerequisites (audit N6 and N8)
+
+1. **Side clearance (N6, applies to every driver, which makes it the space
+   obligation D4).**
+   - Any car with longitudinal overlap `|ds| < Σ half lengths + 2 m` is a
+     lateral keep-out.
+   - The Planner clamps its lateral target so that
+     `|t_self − t_other| ≥ Σ yaw-projected half widths + s_side`, with
+     `s_side = 0.6 m`, always on the side ego is currently on.
+   - The clamp enters through an OffsetPath transition, never as a step.
+   - Ego's own width is yaw-projected, as the other car's already is.
+   - A defender therefore cannot turn in on an attacker alongside, and an
+     attacker cannot squeeze the defender.
+2. **Lateral robustness (N8).**
+   - Add a robustness design check: closed-loop poles stay ζ ≥ 0.45 with
+     cornering stiffness ×0.6–1.0 and the 7-state relaxation model.
+   - Add stability-spec cases: a 4 m and a 6 m OffsetPath step at 50 and
+     60 m/s, with the same criteria as the existing cases.
+   - If either fails, stop. Opus revises the lateral model before any attack
+     move at speed.
+
+## P5-B attack, measured and physical
+
+Phases: `Assess → Pressure → Attack → Alongside → Complete | Abort`.
+
+1. **Attack trigger** (in Pressure, opponent latched, all conditions on a
+   fresh complete TrafficView):
+   - **In the tow:** bumper gap ≤ `g_des + 5 m`.
+   - **One of:**
+     - (a) **Straight pass:** on a straight with measured `closing_1s ≥ 1.0 m/s`;
+     - (b) **Braking pass:** the next braking point is within `v·T_OPEN`, and
+       the measured corner closing `c_corner ≥ 1.0 m/s`.
+   - **Side available:** `t_att = t_lead ± (Σ half widths + s_side)`.
+     - Prefer the inside of the next corner, then the other side.
+     - The target must keep the body inside `limit_bounds − 1 m` over the
+       span to the exit of the next corner (gate G).
+     - Gate T must pass against every car except the latched lead, which is
+       governed by side clearance.
+   - Aggression scales only the hysteresis. The minimum Attack dwell is
+     `1.5 s − 1.0 s·aggression` before the next re-trigger.
+2. **Move:** an OffsetPath to `t_att` with the production transition length,
+   owner Engagement.
+3. **Alongside** (longitudinal overlap with the lead):
+   - The side clearance (P5-A1) governs both cars.
+   - Speeds come from each car's own profile on its own line. The planner's
+     offset-path lateral cap gives the inside line its tighter corner speed.
+   - Neither car is in the other's path.
+4. **Complete:** ego is ahead by `Σ half lengths + 3 m`. Then a checked return
+   to the racing line runs, with gate T and no exemption for the passed car.
+   The passed car's `v_S`/`v_G` resume automatically once ego is in its path
+   ahead.
+5. **Abort:** at the abort station `s_brake_exit − L_ret − 5 m`, abort if
+   neither Complete nor at least half-car overlap holds.
+   - Ego keeps its side while overlapping, then returns behind the lead once
+     `ds < −(Σ half lengths + 2 m)`.
+   - There is no lift rule: `v_S` binds automatically once ego is back in
+     path.
+   - After a 3 s dwell, ego returns to Pressure.
+6. **Defender:** there is no defending behaviour in this slice (P5-3). The lead
+   only obeys side clearance.
+
+## Acceptance (preregistered, all required)
+
+1. **Workspace:** green, with behavioural tests unchanged, the solo invariant
+   bitwise, and the stability spec including the P5-A2 cases.
+2. **S-03 straight pass:** two cars, attacker `gt_proto_b` pace 1 against lead
+   `gt_proto_c` pace 0, 360 s, unscripted.
+   - At least one completed pass by trigger (a).
+   - No contact.
+   - Lateral motion only through paths, with heading ≤ 0.15 rad.
+3. **S-04 braking pass:** two cars, `gt_proto_a` pace 1 against `gt_proto_a`
+   pace 0, 360 s.
+   - At least one completed pass by trigger (b).
+   - Contacts in fewer than 15% of Attack episodes.
+4. **S-07 side by side:** every Alongside episode that reaches a corner ends in
+   Complete or Abort with no contact.
+5. **Race level:** TASK-4-9 R1, R2 and the mixed field.
+   - Criteria 1–3 pass.
+   - No deadlock.
+   - Overtakes after the start phase above 0.
+   - Contacts during Attack/Alongside in fewer than 15% of Attack episodes.
+   - Reported: overtakes, attacks, completions, aborts, and contacts by kind.
+6. **B2 v11:** no regression (at least 10/11).
+
+Fixtures are committed before their runs. Failures are reported with
+evidence, and no constant is tuned after results. A bounded independent Opus
+audit follows. Stop rule: two failures of the same acceptance item mean an
+Opus redesign proposal before any further amendment.
