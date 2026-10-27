@@ -57,10 +57,10 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-[Phase 5追い抜き契約](docs/phase-5-overtaking.md)のP5-A: (1)side clearance（縦重なり車に対し|Δt|≥Σyaw投影半幅+0.6mを全ドライバーの横目標に適用、OffsetPath経由、自車幅もyaw投影）、(2)横制御頑健性（剛性×0.6–1.0＋7状態緩和でζ≥0.45の設計判定、4m/6m stepを50/60 m/sで仕様追加）。2が不合格なら停止。Sonnet high。
+[P5-A2第2裁定](docs/phase-5-overtaking.md)（末尾）: 現行5状態制御を維持し、頑健性はtest専用車両spec（横剛性By×0.8/×0.6）で30ケース安定仕様を時間領域で確認（×0.8全合格、×0.6は発散・spin・はみ出し無し）。合格後P5-A1 side clearance→R1/R2/混合・B2 v11。Sonnet high。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
-- 1台走行digest bitwise不変、行動assertion不変、新規RNG禁止、CRITICAL不変、sim-vehicle不変。定数は契約どおり。
+- sim-vehicleコード不変（specデータのみ）。×0.8不合格なら停止。1台走行digest bitwise不変、行動assertion不変、新規RNG禁止、CRITICAL不変。
 
 ## 別件（B2外）
 

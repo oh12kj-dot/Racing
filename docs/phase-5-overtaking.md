@@ -148,3 +148,35 @@ The cause is structural model mismatch:
    at higher speed; that is expected and is re-frozen with the table, and
    free-air lap times must stay within 0.5%.
 4. Then P5-A1 (side clearance) continues as specified.
+
+## Second ruling on P5-A2 (2026-10-27, Opus): the criterion was ill-posed, use a time-domain robustness test
+
+The 7-state redesign (`phase-5-overtaking-results.md`, 50182fa; patch kept in
+the scratchpad) shows that the eigenvalue criterion I set cannot be met by
+any non-degenerate controller:
+
+- At v = 5 the binding poles are the plant's own tyre-relaxation pairs. No
+  weights reach them, and the blend never uses this law at v = 5 (w = 0
+  below 45 m/s).
+- ζ ≥ 0.45 at stiffness ×0.6 with the 5-tick delay is reachable only by
+  giving up bandwidth.
+- Meanwhile the *actual* closed loop passes every time-domain stability case,
+  including 4–6 m steps at 50–60 m/s, with ≤ 0.31 m overshoot.
+
+The eigenvalue bound therefore over-specified the requirement. That was my
+error, and it is corrected here, before any result-driven change.
+
+1. **The current 5-state controller stays.** The 7-state design is not adopted.
+   The eigen analysis is recorded as information: closed-loop ζ is about
+   0.35–0.40 against the 7-state plant, which explains N8's light damping as a
+   known, bounded characteristic.
+2. **Robustness acceptance is time-domain** on the real nonlinear vehicle:
+   - Run the full 30-case stability spec with **test-only vehicle spec copies**
+     whose lateral Magic Formula stiffness `By` is ×0.8 and ×0.6. This is data
+     only; sim-vehicle code is unchanged.
+   - ×0.8 must pass all criteria.
+   - ×0.6 must show no divergence, no spin and no wheel out (criteria 1 and 4).
+     Its overshoot and tracking are reported, not gated.
+   - A ×0.8 failure stops the work for an Opus decision.
+3. **Then P5-A1** (side clearance) continues as specified, followed by the race
+   runs.
