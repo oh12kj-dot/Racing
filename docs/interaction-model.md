@@ -358,3 +358,25 @@ Failures are reported, not tuned.
   its run.
 - If #5 cannot be placed so that a closing passer exists without scripting,
   report it as a fixture limit, as with #8.
+
+## Ruling: ego prediction with tracking error (2026-10-28, Opus)
+
+The diagnosis (scratchpad `p5a/launch_diag.md`) found a latent flaw in the
+in-path ruling's item 1. With an active OffsetPath, `t_e(s_c)` returned the
+path's value as if ego were already on it. During the side-clearance race-start
+case, a 0.2–0.7 m path was started while P2 was still 2.1 m off that line. The
+pole car was then judged in path at a negative bumper gap, so `v_S` was 0 and
+P2's launch was delayed by about 80 ticks.
+
+**Replacement (continuous, no threshold):**
+`t_e(s_c) = t_path(s_c) + e_track·max(0, 1 − Δs/L_conv)`, where
+`e_track = t_ego − t_path(s_ego)` and `L_conv` is the existing production
+transition length.
+
+- Without a path, `t_path` is `t_plan` and the formula reduces to the existing
+  convergence rule.
+- On the path, `e_track = 0` and the result is the path value (bitwise:
+  `+ 0.0`).
+
+It lands together with P5-A1 side clearance. The race-start tests keep their
+assertions.
