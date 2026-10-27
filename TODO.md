@@ -62,6 +62,8 @@ ADR-0011 S2完了（master、merge: ADR-0011 S2）。次は**S3受け入れ実�
 
 ## 別件（B2外）
 
+- [ ] sim-race BlueFlagAuthority: 停止車がS/F線上で4µm後退するとexact highwater規則（travel>=highwater）で恒久的に対象外になる（ADR-0011 S2でblue_flag_transportの実時間fixtureにtick1500再anchorを追加して回避）。Stage A凍結契約の再検討が必要（Opus）。
+
 - 診断済み（7b1f4e7, e67998d, e18e67b）: Stage C窓外のteleport/wheel out/非収束はcar5の縁石上前輪lockによるヘアピン逸脱86sが原因、B2以前から。lock releaseで対処済み（逸脱消失、Stage Cの再実行はTASK-4-9）。world_to_trackはoff-track |κt|>1で固定点反復が2周期発散（damped Newton fallback候補、未実装）。
 
 - [ ] Stage C窓外でteleport 117件・wheel out 18,790 car-tick・投影非収束多数（青旗非帰属）。上記ヘアピン非収束と合わせevidence-firstで調査。
