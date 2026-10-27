@@ -192,8 +192,7 @@ const GOLDEN_CAPTURE: u64 = 0x2e8b_b6ad_0c83_64ce;
 // with the old throttle law restored the old digest is reproduced).
 // Re-frozen for the F-1 lead-deceleration and Commit span fixes; previous 0xad6c_69b4_9566_ac2d.
 // Re-frozen for the Avoidance latch release (car entirely behind); previous 0xeee7_627d_153d_2dc1.
-// Re-frozen for the RSS safe distance (Phase 5 Amendment 9); previous 0x5191_e80f_9320_7c3d.
-const GOLDEN_AVOIDANCE: u64 = 0xe7a9_1209_359f_1f78;
+const GOLDEN_AVOIDANCE: u64 = 0x5191_e80f_9320_7c3d;
 
 #[test]
 fn no_signal_scenario_offsets_match_head() {

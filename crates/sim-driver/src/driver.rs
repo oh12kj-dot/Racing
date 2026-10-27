@@ -8,8 +8,7 @@ use crate::blue_flag::{BlueFlagSignal, BlueFlagStatus, BlueFlagTransport};
 use crate::controller::Controller;
 use crate::decision::{Decision, DriverIntent, HazardContext};
 use crate::engagement::{
-    find_lead, lead_laterally_clear, s_min, EngagementBelief, EngagementInput, EngagementMachine,
-    EngagementStatus, PassAttempt,
+    EngagementBelief, EngagementInput, EngagementMachine, EngagementStatus, PassAttempt,
 };
 use crate::lateral::PathOwner;
 use crate::lock_release::LockRelease;
@@ -317,38 +316,6 @@ impl Driver {
         self.planner
             .set_pressure_extra_gap(engagement_out.pressure_extra_gap);
         self.planner.set_pass_pace(engagement_out.pass_pace);
-        // Safe-distance cap (Amendment 9 correction): is ego laterally clear of the
-        // Following lead (the delayed snapshot's car by the perception rule)? Unknown counts
-        // as not clear.
-        let following_overlapping = gap.is_some() && {
-            let snapshot = snapshot_fn();
-            snapshot.issue().is_some()
-                || find_lead(
-                    &snapshot,
-                    obs.track,
-                    obs.track.wrap_s(perceived.s),
-                    perceived.t,
-                )
-                .is_none_or(|lead| {
-                    !lead_laterally_clear(
-                        obs.track,
-                        obs.trajectory,
-                        &perceived,
-                        obs.ego_half_length,
-                        obs.ego_half_width,
-                        s_min(self.model.risk_tolerance),
-                        lead,
-                    )
-                })
-        };
-        self.planner.set_lead_overlapping(
-            following_overlapping,
-            if engagement_out.pressure_lead.is_some() {
-                engagement_out.pressure_overlapping
-            } else {
-                following_overlapping
-            },
-        );
         let plan = self.planner.update(
             &intent,
             &perceived,
