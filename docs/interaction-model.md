@@ -249,3 +249,47 @@ everywhere else.
   compare the TrafficView's noisy passer estimate with the exact one in the
   return gate.
 - The race-start tests keep their existing assertions.
+
+## S2 result (2026-10-27)
+
+S2 is **accepted and merged** (`feat: unify car interaction ...`, then `merge: ADR-0011 S2`).
+
+**In-path change.** `interaction.rs` implements the ruling: the ego's predicted
+lateral position `t_e(s_c)` (the offset path's value if one is active, else the
+convergence towards `t_plan` over the production `offset_transition_length`), the
+other car's drift `t_c' = t_c + clamp(ṫ_c Δt, ±1 m)` with `Δt = Δs / max(v_ego − v_c, 1)`
+capped at 2 s, and the margin 0.3 m. `v_S` also applies to any car whose current
+lateral interval overlaps the ego's. The lead (gap regulation) needs the predicted
+in-path test. The Avoidance latch's own static test (committed and return lines)
+keeps its 0.5 m margin (`LATCH_IN_PATH_MARGIN_M`), unchanged from the M2 branch.
+
+**Results.** Workspace `--no-fail-fast`: no failure. Solo invariant bitwise:
+`task4_4` (a) `0x2bbc031c4c3b08aa`, (c) `0xeabdf31e7fc46e82`, and the `sim-driver`
+golden scenario/capture digests (`0xe107d2e6e30902cc`, `0x2e8bb6ad0c8364ce`). Required
+integration tests unchanged-passing: core, race_start (5), grid_spawn, task4_5 (B1
+included), world_ai, blue_flag_traffic_snapshot, controller stability,
+classification_equivalence, phase5_variants, B2 v10 (#5 and #7 pass; #8 stays a known,
+ignored fixture limit).
+
+**Re-frozen digests (old to new).**
+
+| Test | Old | New |
+|---|---|---|
+| `task4_4_inactivity` (b) | `0xf37f22b70e88319f` | `0xaa8fa0aba7ffca0b` |
+| `blue_flag_transport` frozen pre-B1 trace (2 tests) | `0x3e092147db7b910f` | `0xd9d313fca69f0754` |
+| `blue_flag_transport` straight launch | `0x88b1c0cac0823aab` | `0x6529d026b9523d2d` |
+| B2 v10 `fixture_11` flag-free baseline | `0xb25915785a9b626b` | `0x3da150341f7beb3e` |
+| `sim-driver` avoidance golden | `0x5191e80f93207c3d` | `0xd76a18cae952d79d` |
+
+**Fixture fix (not a behaviour change).** `blue_flag_transport::real_timing_authority_to_driver_transport`
+failed its precondition (no authority signal in four laps). Evidence: the held car sits
+on the start/finish line; the free car's first drive-past displaces it by about 1 mm
+(wake force) and it settles 4 micrometres backward, then jitters at the 1e-10 m level
+for about 100 ticks. The authority's exact highwater rule (`travel >= highwater`)
+disables a car that has moved backward, for good. The test now makes one more explicit
+`reanchor` at tick 1500 (free car 150 m behind, no episode active), like the one it
+already makes at tick 1.
+
+**Size.** Against the M1 commit (`bda2ba8`), `crates/`: 25 files changed, 1,444
+insertions, 7,845 deletions.
+

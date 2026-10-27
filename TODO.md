@@ -58,7 +58,7 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT
 
-ADR-0011 S2停止中: M1はmaster（bda2ba8）、M2はブランチwip/adr-0011-s2（未受け入れ、5件の統合test不合格）。次はOpusがin-path定義（他車の予測横運動＋グリッド間隔と整合するmargin）を決めてからS2再開。詳細は[interaction-model.md](docs/interaction-model.md)「S2 status」。
+ADR-0011 S2完了（master、merge: ADR-0011 S2）。次は**S3受け入れ実行**（[interaction-model.md](docs/interaction-model.md)の受け入れ基準: TASK-4-9 R1/R2/混合60分、grid_spawn B2十周・S-02・S-08・Stage C構成、その後に独立Opus監査）。基準未達は証拠付きで報告し、調整しない。
 
 ## 別件（B2外）
 
