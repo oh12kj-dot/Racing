@@ -72,3 +72,6 @@ accelerating straight.
 `blue_flag_b2_fixtures_v10`: 25 passed, 1 ignored (#8, with the reason above), as the repository convention for a failed
 preregistered fixture. v10 is the current B2 record: 10/11, with #8 open (not demonstrated; Stage C reports the
 seam-spanning episodes).
+
+Superseded by [v11](phase-4-blue-flag-b2-fixture-results-v11.md) (2026-10-27): after the ADR-0011 audit fixes #5 is
+re-placed. The v10 runner and spec were removed from the tree (git history, 97da73d^).

@@ -1406,7 +1406,7 @@ fn fixture_07() {
 }
 
 #[test]
-#[ignore = "preregistered v10 fixture FAILED on its only run: SfWrap not observed (wrap_crossed false); the episode started at the calibrated delivery (Outward tick 903, s 3606.6, passer closing +2.3 m/s) but the passer, closing at +10 to +26 m/s against the capped yielder, finished the pass early: Return from s 3860 (tick 1387), concluded at tick 1573 (s about 3960), 180 m before the seam; see docs/phase-4-blue-flag-b2-fixture-results-v10.md; run with --ignored"]
+#[ignore = "preregistered fixture FAILED on its v10 and v11 runs: SfWrap not observed (wrap_crossed false); v11: Outward tick 902 (s 3606.5), Return tick 1392 (s 3864), episode concluded tick 1578 (s about 3963), 176 m before the seam; see docs/phase-4-blue-flag-b2-fixture-results-v11.md; run with --ignored"]
 fn fixture_08() {
     check(8);
 }

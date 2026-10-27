@@ -3,6 +3,5 @@
 
 pub mod baseline;
 pub mod spec;
-pub mod spec_v10;
 pub mod spec_v11;
 pub mod wiring;

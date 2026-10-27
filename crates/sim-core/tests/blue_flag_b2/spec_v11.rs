@@ -12,8 +12,9 @@
 //! # v11 = v10 + a re-placement of fixture 5
 //!
 //! Everything but the start layout and delivery tick of fixture 5 is a verbatim copy of v10
-//! (`spec_v10.rs`): seeds, abilities, the other fixtures' layouts, delivery rules and ticks,
-//! release rules, durations, predicates (`Expect`, `Outcome6`) and monitors. The predicate of
+//! (`spec_v10.rs`, removed when v11 superseded it; see git history): seeds, abilities, the
+//! other fixtures' layouts, delivery rules and ticks, release rules, durations, predicates
+//! (`Expect`, `Outcome6`) and monitors. The predicate of
 //! fixture 5 (`BlockedReturn`: Hold with `ReturnBlocked` for at least 30 ticks while the
 //! passer is at least 30 m ahead, then the episode completes) and its release rule
 //! (`WithheldAfterClearance`, 480 ticks) are unchanged.
