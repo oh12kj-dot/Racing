@@ -216,3 +216,36 @@ Code deleted in the commit "chore: delete history-only observation code and supe
   than a static margin against `t_plan`. Also open: how to treat race-start
   passing without a lateral move. Decide before resuming S2.
 - Notes are in the scratchpad `s2/notes.md`.
+
+## Ruling on the in-path definition (2026-10-27, Opus), replacing §2's test
+
+The static test `|t_c − t_plan(s_c)| < (w_ego + w_c)/2 + 0.5 m` compares the other
+car with ego's *target* line, not with where ego will actually be. On the grid
+(columns ±2.117 m, cars 2.05 m wide), every car converging onto the line was
+therefore "behind" the car in the other column, and race-start passing
+became impossible. The 0.5 m margin also exceeded the clearance used
+everywhere else.
+
+**Replacement (fixed constants):**
+
+1. **Ego's predicted lateral position** at the other car's station:
+   `t_e(s_c) = t_ego + (t_plan(s_c) − t_ego)·min(1, Δs/L_conv)`, where
+   `Δs = signed_delta_s(s_ego, s_c)` and `L_conv` is the existing production
+   `offset_transition_length` for `|t_plan − t_ego|` at the current speed.
+   With an active OffsetPath, `t_e` is that path's value at `s_c`, which is
+   exact.
+2. **Other car's predicted lateral position** at the time ego reaches it:
+   `t_c' = t_c + clamp(ṫ_c·Δt, ±1.0 m)`, with `Δt = Δs/max(v_ego − v_c, 1 m/s)`
+   capped at 2 s. Both values come from the TrafficView.
+3. **In path** iff `|t_c' − t_e(s_c)| < (w_ego + w_c)/2 + 0.3 m`. The 0.3 m is
+   the existing Avoidance entry clearance, so one value is used everywhere.
+4. **The safety bound v_S** is applied to in-path cars, and also to any car whose
+   *current* lateral interval overlaps ego's with that margin. Physical overlap
+   now always counts, whatever the prediction says.
+
+**Resume S2 on `wip/adr-0011-s2`** with this test.
+
+- If B2 v10 #5 still shows zero blocked ticks, diagnose it before any change:
+  compare the TrafficView's noisy passer estimate with the exact one in the
+  return gate.
+- The race-start tests keep their existing assertions.
