@@ -1,0 +1,173 @@
+# Car interaction model: holistic redesign (replaces the patched rule stack)
+
+2026-10-27. **OPUS DESIGN CONTRACT: APPROVED (ADR-0011).** This is the user's
+instruction of 2026-10-27: delete everything unnecessary, no patchwork, and
+redesign as a whole. It unfreezes `crates/sim-driver/**` for the scope below.
+`crates/sim-vehicle/**` stays frozen. Base: HEAD e1b69f8 (safe-distance
+reverted, latch release kept). The inventory is in the scratchpad
+`redesign/inventory.md`.
+
+## Why
+
+Five longitudinal rules each answer "do not hit the car ahead":
+
+- the Following law;
+- the Pressure hold (+ extra corner gap);
+- F-1 (+ lead deceleration, binding gate);
+- Avoidance `v_haz`;
+- yield/abort caps.
+
+They read three different perception channels (a noisy Following gap, noisy
+hazard slots and an exact snapshot), so they can disagree about the same car.
+Lateral "lane" membership is a fixed ±2.5 m filter, unrelated to the planned
+path. Every fix to one rule moved the failure to another. That happened six
+times in Phase 5, culminating in the R1 hairpin pile-up.
+
+## Design
+
+### 1. One perception channel for other cars: `TrafficView`
+
+It is built every Driver tick from the delayed all-car snapshot:
+
+- exact perception delay, self excluded;
+- the existing per-car perception noise model, driven by `spatial_awareness`;
+- the existing forward/rear ranges.
+
+Every consumer reads it: interaction, Avoidance, Engagement, Yield and gates
+G/T. The separate Following-gap channel and the hazard-slot channel are
+**deleted**. There is no new RNG stream: noise draws come from the existing
+Perception stream in a fixed per-car order.
+
+### 2. Path-relative relation
+
+A car c ahead (0 < ds ≤ horizon) is **in path** if
+`|t_c − t_plan(s_c)| < (w_ego + w_c)/2 + 0.5 m`. Here `t_plan` is ego's planned
+lateral position (the followed path, including any offset path) at c's
+station, and the widths are yaw-projected. The **lead** is the nearest
+in-path car. Cars not in path never limit ego's speed. Moving out of path
+(a pull-out, an evasive move, a yield) therefore *structurally* releases the
+car-following constraints. No special exemptions are needed.
+
+### 3. One longitudinal interaction law
+
+`v_int = min over in-path cars of v_S(c)`, further limited for the lead by
+`v_G`.
+
+- **Safety bound (hard, every in-path car).** This is the responsibility-
+  sensitive safe distance:
+  `v_S = sqrt(v_c² + 2·a_b·max(0, g − d0 − v·τ))`.
+  - `g` is the bumper gap (`signed_delta_s` minus the half lengths).
+  - `d0 = 2.0 m`.
+  - `a_b` is ego's deliverable braking at the current speed (the existing
+    `plan_brake_accel_with_wake`). The lead is assumed able to brake as hard.
+  - `τ` is the perception delay plus pedal lag (the existing `tau_f`).
+- **Gap regulation (soft, lead only).**
+  `v_G = v_c + k·(g − g_des)`, with `k = 0.6 s⁻¹`.
+  - It is active while `g < 1.5·g_des`, the Following region, with the existing
+    hysteresis: enter at `g < g_des`.
+  - `g_des = d0 + h·v`.
+  - `h` is the driver's following time gap `lerp(0.9, 0.4, confident)` (the
+    existing ability mapping).
+  - In Pressure, `h = max(0.20 + 0.20·(1 − aggression), τ + 0.1)`.
+  - Also in Pressure, `g_des += c_corner·t_corner`. That is the measured corner
+    closing over the max corner time in `[s, s + 2v]`. It rises at once and
+    falls at most 2 m/s.
+- **Composition.**
+  `v_target = min(free target, v_int, v_G (lead), yield speed cap)`, then
+  clamp. The free target is the profile, pace, corner margin and the offset-
+  path lateral cap, unchanged. The Controller is unchanged.
+- **Driver mode.** It is Following iff `v_G` is active. Held-up evidence (for
+  Pressure entry) is the fraction of the last 5 s in which `v_G < v_free`.
+- **Solo invariant.** With no car in path, `v_target` is **bitwise** today's
+  free-air value.
+
+### 4. Avoidance: lateral only, emergency only
+
+- **Trigger:** an in-path car for which satisfying `v_S` would need more than
+  `0.9·a_b`, or the existing stopped (4-1) or spinning (4-2) predicates within
+  stopping distance.
+- **Action:** the existing `evaluate_lateral_target` evasive path, latched per
+  episode.
+- **Release:** the car is no longer in path along the evasive path, or it is
+  entirely behind.
+- **Avoidance has no speed rule of its own:** `v_haz` is deleted. Braking comes
+  from `v_S`, which stops binding once the evasive path takes ego out of path.
+
+### 5. Engagement: Pressure only (base for later slices)
+
+- **Entry:** Assess, then Pressure on held-up evidence (≥50% of the last 5 s,
+  same lead).
+- **Exit:** held-up below 20% for 10 s, the gap above 120 m, or the opponent no
+  longer ahead, lapped or suppressed.
+- **Effect:** Pressure changes only `h` and `g_des` (§3). The opponent is
+  latched from `TrafficView`.
+- **Deleted:**
+  - the Setup line move;
+  - Commit, Alongside, Resolve and Abort;
+  - pass straight, tow, the gain estimate, target straight, the abort cap,
+    `pass_pace`, `PassState`/`PassAttempt`/`PassInfo`;
+  - the `held_up` counterfactual (replaced by the `v_G` fraction).
+
+  Overtaking is redesigned later as lateral moves on this base: a pull-out
+  leaves the path, so the lead stops limiting ego.
+
+### 6. Blue Flag B2
+
+The B2 behaviour (accepted under ADR-0008) is kept: state machine, gates G/T
+and its ego speed caps. It now reads `TrafficView`. Its lead-related braking
+comes from §3.
+
+### 7. Deletions beyond the replaced rules
+
+- **Production:**
+  - duplicated gap constants (`MIN_GAP_M`/`FOLLOW_MIN_GAP_M`, `HOLD_BAND`,
+    `TOW_MARGIN`, `F1_GUARANTEE_MARGIN`);
+  - the never-consumed `DriverIntent.risk_budget` and `.engagement`, the
+    risk jitter, and `Decision.rng` if then unused;
+  - `w_defensive`/`w_overtake`, and the unreachable `Defending` branches;
+  - `EngagementRole::Defender`, until P5-3;
+  - test-only counters not used by any acceptance test.
+
+  The `DriverMode` enum stays complete (ARCHITECTURE §6).
+- **Test/history** (git history and docs/evidence keep the record):
+  - the observation chain (`blue_flag_scalar/**`, the test-only
+    `blue_flag_r5b.rs` copy plus observation, `blue_flag_settling.rs`,
+    `blue_flag_feasibility.rs`), the `observation` features and their accessors;
+  - B2 fixture runners and specs v1–v9 (v10 made self-contained);
+  - all Phase 5 fixtures (p5_1 … p5_2c);
+  - `diag_*` and the other diagnostic or scratch tests;
+  - unit tests of deleted functions.
+
+  Production R5B (`r5b.rs`) stays.
+
+## Acceptance (preregistered; all required)
+
+1. **Workspace:** default `cargo test --release --workspace` is green.
+   Integration behaviour tests pass unchanged: `core`, `race_start`,
+   `grid_spawn` (A1–A4, B1), `world_ai`, `blue_flag_traffic_snapshot`,
+   `no_signal`, and the stability spec 22/22. Hash tests may be re-frozen,
+   with an old → new table. A unit test may be deleted only together with the
+   function it tests, and each deletion is listed.
+2. **Solo invariant:** the single-car digests (`task4_4` (a) and (c), and the
+   free-air lap tables) are **bitwise unchanged**.
+3. **TASK-4-9 R1, R2 and the mixed field (60 min each):** criteria 1–4 PASS
+   (criterion 3 on the centre gap). In addition:
+   - no deadlock: no on-track car slower than 2 m/s for more than 5 s outside
+     the start phase;
+   - Pressure entries above 0;
+   - minimum bumper gap of a Pressure follower ≥ `d0`.
+4. **Long gates:** `grid_spawn` B2 ten-lap, S-02, S-08 (gate result no worse than
+   before), and the Stage C configuration (criteria). The B2 fixtures v10 must
+   pass at least 10/11, with #8 a known fixture limit.
+5. **Size:** report the lines removed and added.
+
+## Process
+
+- **S1:** delete the test/history code only (no behaviour change; all
+  digests bitwise unchanged).
+- **S2:** add `TrafficView`, the interaction law and the Avoidance and
+  Engagement reductions, together with the production deletions.
+- **S3:** run the acceptance, then a bounded independent Opus audit.
+
+If a criterion fails, report it with evidence; nothing is tuned. A design
+question goes to Opus.
