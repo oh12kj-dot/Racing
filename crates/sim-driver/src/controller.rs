@@ -490,16 +490,24 @@ impl Controller {
         let (mut throttle_raw, mut brake_raw) = longitudinal_demand(self.long_mode, e);
 
         // タイヤ限界ブレーキフィードフォワード（TASK-2-18・(M2) 是正）。
-        brake_raw = brake_raw.min(self.tyre_brake_pedal_cap(
-            stabilise.speed,
-            kappa_path,
-            1.0,
-            own_aero_wake,
-        ));
+        let brake_cap = self.tyre_brake_pedal_cap(stabilise.speed, kappa_path, 1.0, own_aero_wake);
+        brake_raw = brake_raw.min(brake_cap);
 
         // トレイルブレーキング（§6）。下手なドライバーは進入で残せない。
         brake_raw *= trail_brake_factor(kappa_path, self.braking_skill);
         brake_raw = saturate(brake_raw + state.mistake_brake_bias);
+
+        // 安全上限 `v_S` を超えているときの制動フィードフォワード（ADR-0011 監査 N1）。
+        // 比例則（`K_BRAKE·e / BRAKE_SCALE_MS`）は小さな速度誤差では `a_b` を出さないので、
+        // 安全距離の保証（`a_b` で止まれる）が成り立たない。`a_b` を出すペダル開度
+        // （ペダルは制動トルクに線形）を下限とする。上限は従来どおりタイヤ限界キャップ。
+        // `None`（`v <= v_S`、単独走行は常にこちら）では何も変えない。
+        if let Some(a_b) = plan.safe_brake_decel {
+            let a_full = self.envelope.max_brake_decel;
+            if a_full > 1.0e-6 {
+                brake_raw = brake_raw.max(saturate(a_b / a_full).min(brake_cap));
+            }
+        }
 
         // スライド中のスロットル絞り。
         throttle_raw = throttle_raw.min(throttle_slide_cap);
@@ -904,5 +912,148 @@ mod blend_tests {
             prev = w;
         }
         assert!((smoothstep(BLEND_V_LO_MS, BLEND_V_HI_MS, 50.0) - 0.5).abs() < 1e-12);
+    }
+}
+
+#[cfg(all(test, feature = "serde"))]
+mod safe_brake_tests {
+    use super::*;
+    use sim_line::{Corridor, SpeedProfile};
+    use sim_track::load_track;
+
+    /// A nearly straight stretch of Aoyama (about 350 m to 900 m).
+    const STRAIGHT_S: f64 = 500.0;
+
+    struct Fx {
+        controller: Controller,
+        track: Track,
+        trajectory: Trajectory,
+    }
+
+    fn fx() -> Fx {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json");
+        let track = load_track(path).expect("bundled circuit loads");
+        let params = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt_proto_a.spec.json"
+        ))
+        .expect("gt_proto_a loads");
+        let corridor = Corridor::from_track(&track, 2.0, 0.5 * params.dimensions.width, 0.20);
+        let trajectory = Trajectory::reference(&corridor, &track, 2.0);
+        // Only to prove the line builds; the Controller does not read the profile.
+        let envelope = PerformanceEnvelope::from_params(&params);
+        let _ = SpeedProfile::generate(&trajectory, &track, &envelope, 2.0);
+        Fx {
+            controller: Controller::new(&DriverModel::balanced(), &params),
+            track,
+            trajectory,
+        }
+    }
+
+    /// Runs 90 ticks at speed `v` with the target `v - 0.1` (inside the dead band, so the
+    /// proportional law asks for no brake) and returns the last brake pedal.
+    fn settle_brake(fx: &mut Fx, v: f64, safe_brake_decel: Option<f64>) -> f64 {
+        let perceived = PerceivedSelf {
+            s: STRAIGHT_S,
+            speed: v,
+            ..PerceivedSelf::zeroed()
+        };
+        let mut plan = Plan::zeroed();
+        plan.v_target = v - 0.1;
+        plan.safe_brake_decel = safe_brake_decel;
+        let mut rng = Rng::from_seed(7);
+        let state = DriverState::initial();
+        let mut brake = 0.0;
+        for _ in 0..90 {
+            brake = fx
+                .controller
+                .update(
+                    &plan,
+                    &perceived,
+                    &perceived,
+                    &fx.trajectory,
+                    &fx.track,
+                    &state,
+                    &mut rng,
+                    AeroWake::NEUTRAL,
+                )
+                .brake;
+        }
+        brake
+    }
+
+    #[test]
+    fn without_a_violated_bound_the_brake_law_is_unchanged() {
+        let mut f = fx();
+        assert_eq!(settle_brake(&mut f, 50.0, None), 0.0);
+    }
+
+    /// N1: `v > v_S` commands the pedal that yields `a_b` even when the speed error is
+    /// inside the dead band, and never more than the tyre cap.
+    #[test]
+    fn a_violated_bound_commands_the_pedal_for_a_b() {
+        let mut f = fx();
+        let v = 50.0;
+        let a_full = f.controller.envelope.max_brake_decel;
+        let cap = f
+            .controller
+            .tyre_brake_pedal_cap(v, 0.0, 1.0, AeroWake::NEUTRAL);
+        let a_b = 0.5 * a_full * cap;
+        let brake = settle_brake(&mut f, v, Some(a_b));
+        assert!(
+            (brake - a_b / a_full).abs() < 1e-9,
+            "brake {brake} vs a_b/a_full {}",
+            a_b / a_full
+        );
+        assert!(brake > 0.2, "a clearly positive pedal: {brake}");
+    }
+
+    /// N1: the tyre brake cap stays the ceiling of the feed-forward.
+    #[test]
+    fn the_feed_forward_never_exceeds_the_tyre_cap() {
+        let mut f = fx();
+        let v = 50.0;
+        let cap = f
+            .controller
+            .tyre_brake_pedal_cap(v, 0.0, 1.0, AeroWake::NEUTRAL);
+        // A deceleration far above anything the tyres deliver.
+        let brake = settle_brake(&mut f, v, Some(1.0e3));
+        assert!(brake <= cap + 1e-12, "brake {brake} > cap {cap}");
+        assert!((brake - cap).abs() < 1e-9, "saturates at the cap: {brake}");
+    }
+
+    /// N1: the feed-forward is a floor; a harder proportional demand is kept.
+    #[test]
+    fn the_proportional_law_still_wins_when_it_asks_for_more() {
+        let mut f = fx();
+        let v = 50.0;
+        let perceived = PerceivedSelf {
+            s: STRAIGHT_S,
+            speed: v,
+            ..PerceivedSelf::zeroed()
+        };
+        let mut plan = Plan::zeroed();
+        plan.v_target = v - 12.0; // e = -12: K_BRAKE e / 8 saturates the pedal
+        plan.safe_brake_decel = Some(1.0);
+        let mut rng = Rng::from_seed(7);
+        let state = DriverState::initial();
+        let mut brake = 0.0;
+        for _ in 0..90 {
+            brake = f
+                .controller
+                .update(
+                    &plan,
+                    &perceived,
+                    &perceived,
+                    &f.trajectory,
+                    &f.track,
+                    &state,
+                    &mut rng,
+                    AeroWake::NEUTRAL,
+                )
+                .brake;
+        }
+        let floor = 1.0 / f.controller.envelope.max_brake_decel;
+        assert!(brake > floor + 0.3, "{brake} vs feed-forward floor {floor}");
     }
 }

@@ -5,7 +5,10 @@
 //! 緊急回避の横移動（`evaluate_lateral_target`）が効いている状態である。Avoidance は
 //! **横だけ**で、速度の規則を持たない（制動は `v_S` が受け持つ。ADR-0011 §4）。
 
-use crate::interaction::{bumper_gap, in_path, look_ahead, required_decel, GapLaw, Interaction};
+use crate::interaction::{
+    bumper_gap, look_ahead, predicted_drift, required_decel, GapLaw, Interaction, PathCtx,
+    HOLD_EXTRA_MARGIN_M, IN_PATH_MARGIN_M,
+};
 use crate::lateral::LateralPath;
 use crate::model::DriverModel;
 use crate::perception::{PerceivedCar, PerceivedSelf};
@@ -67,9 +70,10 @@ const MIN_DWELL_TICKS: u64 = 30;
 pub(crate) const TARGET_GAP_TIME_CAUTIOUS_S: f64 = 0.9;
 /// 同（能力 1 側・自信のあるドライバーはより短い車間で追走する）。
 const TARGET_GAP_TIME_CONFIDENT_S: f64 = 0.4;
-/// ブルーフラッグの発動距離（`yielding.rs`）が使う、中心間の車間の下限 [m]。
-/// 相互作用則の車間は包括的な bumper 間隔 `D0_M` で、これとは別の量。
-pub(crate) const MIN_GAP_M: f64 = 6.0;
+/// ブルーフラッグの発動距離（`yielding.rs::follow_exit_range`）の基準車間 [m]。
+/// 事前登録済みの authority 値なので値は変えない。Driver の `Following` の目標車間は
+/// `D0_M + h v`（`interaction.rs`）で、これとは別の量。ブルーフラッグ専用。
+pub(crate) const BLUE_FLAG_INIT_GAP_M: f64 = 6.0;
 /// `Following` へ入るしきい値（目標車間に対する倍率）。
 const FOLLOW_ENTER_FACTOR: f64 = 1.0;
 /// `Following` から抜けるしきい値（`ENTER` より大きいヒステリシス）。
@@ -88,8 +92,6 @@ const T_DOT_SPIN_THRESHOLD_MPS: f64 = 5.0;
 const CLOSING_SAFETY_FACTOR: f64 = 0.9;
 /// 横重なり判定のマージン [m]（4-1 / 4-2 後の横目標の重なり判定）。
 const OVERLAP_MARGIN_M: f64 = 0.3;
-/// 保持の in-path 判定の追加マージン [m]。
-const EXIT_OVERLAP_EXTRA_M: f64 = 0.5;
 /// 横目標のクリアランスマージン [m]。
 const W_CLEAR_MARGIN_M: f64 = 1.0;
 /// 横目標評価の後方確認距離 [m]。
@@ -169,12 +171,9 @@ fn candidate_geom(
     let h = ctx.trajectory.heading_offset_at(s_obj);
     let yaw_line = wrap_angle(c.yaw_rel - h);
     let t_dot_line = c.t_dot - c.s_dot * h.tan();
-    // 予測がリミットより外へ外挿されることは禁じるが、既に外にいる車は実位置のまま扱う。
-    let t_pred = clamp(
-        c.t + c.t_dot * gap / v_self.max(1.0),
-        t_r.min(c.t),
-        t_l.max(c.t),
-    );
+    // 横予測は in-path 判定と同じ（クランプ付き）ドリフト（`predicted_drift`）。予測が
+    // リミットより外へ外挿されることは禁じるが、既に外にいる車は実位置のまま扱う。
+    let t_pred = clamp(c.t + predicted_drift(c, v_self), t_r.min(c.t), t_l.max(c.t));
     CandidateGeom {
         s_obj,
         gap,
@@ -263,36 +262,36 @@ fn entirely_behind(c: &PerceivedCar, ego_half_length: f64) -> bool {
     c.ds < -(ego_half_length + lead_hl)
 }
 
-/// 進入: 前方の in-path 車（確定済み経路上）で緊急（ADR-0011 §4）。
+/// 進入: 前方の in-path 車（確定済み経路上。`PathCtx::relation` の予測 in-path または
+/// 現在の横重なり、マージン 0.3 m）で緊急（ADR-0011 §4、監査 N4）。
 fn entry_qualifies(
     c: &PerceivedCar,
     g: &CandidateGeom,
     v_self: f64,
-    t_plan_committed: f64,
+    entry_path: &PathCtx<'_>,
     ia: &Interaction,
     ctx: &HazardContext<'_>,
 ) -> bool {
+    let (in_path, overlapping) = entry_path.relation(c);
     c.ds >= 0.0
-        && in_path(c, t_plan_committed, ctx.ego_half_width)
+        && (in_path || overlapping)
         && emergency_entry(c, g, v_self, ctx.ego_half_length, ia)
 }
 
-/// 保持: 全車の後方に抜け切っておらず、戻り線（回避しない経路）でも in-path（ヒステリシス
-/// 付き）で、並走中か緊急が続く。
+/// 保持: 全車の後方に抜け切っておらず、戻り線（回避しない経路）に対する `relation`
+/// （マージン 0.3 + 0.2 m のヒステリシス）で in-path または重なりで、並走中か緊急が続く。
 fn hold_qualifies(
     c: &PerceivedCar,
     g: &CandidateGeom,
     v_self: f64,
-    t_plan_scenario: f64,
+    return_path: &PathCtx<'_>,
     ia: &Interaction,
     ctx: &HazardContext<'_>,
 ) -> bool {
     let alongside = bumper_gap(c, ctx.ego_half_length) <= 0.0;
-    in_path(
-        c,
-        t_plan_scenario,
-        ctx.ego_half_width + EXIT_OVERLAP_EXTRA_M,
-    ) && (alongside || emergency_hold(c, g, v_self, ctx.ego_half_length, ia))
+    let (in_path, overlapping) =
+        return_path.relation_with_margin(c, IN_PATH_MARGIN_M + HOLD_EXTRA_MARGIN_M);
+    (in_path || overlapping) && (alongside || emergency_hold(c, g, v_self, ctx.ego_half_length, ia))
 }
 
 /// 前方の候補のうち進入条件を満たす、`ds` 最小（同値なら `id` 最小）の車を探す
@@ -301,6 +300,7 @@ fn find_best_entry_candidate(
     view: &TrafficView,
     perceived_s: f64,
     v_self: f64,
+    entry_path: &PathCtx<'_>,
     ia: &Interaction,
     ctx: &HazardContext<'_>,
 ) -> Option<PerceivedCar> {
@@ -311,11 +311,7 @@ fn find_best_entry_candidate(
             continue;
         }
         let g = candidate_geom(&c, perceived_s, v_self, ctx);
-        let t_plan = ctx.trajectory.t_at(g.s_obj)
-            + ctx
-                .committed_offset
-                .map_or(0.0, |p| p.dt(ctx.track, g.s_obj));
-        if entry_qualifies(&c, &g, v_self, t_plan, ia, ctx) {
+        if entry_qualifies(&c, &g, v_self, entry_path, ia, ctx) {
             let better = match best {
                 None => true,
                 Some(b) => c.ds < b.ds || (c.ds == b.ds && c.id < b.id),
@@ -465,6 +461,31 @@ impl Decision {
         let v_self = perceived.speed.max(0.0);
         let target_gap_time = time_gap(model);
 
+        // 横の in-path 判定の文脈（一つの予測器 `PathCtx::relation`、監査 N4）: 進入は
+        // 確定済みの経路、保持は戻り線（回避しない経路）に対して測る。
+        let committed = ctx.committed_offset;
+        let entry_planned =
+            |s: f64| ctx.trajectory.t_at(s) + committed.map_or(0.0, |p| p.dt(ctx.track, s));
+        let return_planned = |s: f64| ctx.trajectory.t_at(s) + ctx.scenario_offset;
+        let transition_len =
+            |delta: f64| offset_transition_length(delta, v_self, model.reaction_time, ctx.envelope);
+        let entry_path = PathCtx {
+            track: ctx.track,
+            ego_s: perceived.s,
+            ego_t: perceived.t,
+            ego_speed: v_self,
+            ego_half_length: ctx.ego_half_length,
+            ego_half_width: ctx.ego_half_width,
+            planned_t: &entry_planned,
+            offset_active: committed.is_some(),
+            transition_len: &transition_len,
+        };
+        let return_path = PathCtx {
+            planned_t: &return_planned,
+            offset_active: false,
+            ..entry_path
+        };
+
         // --- モード遷移: 先行車が g_des 圏内なら Following（デッドバンド + 最小滞在）---
         let g_des = law.desired_gap(v_self);
         let desired = match interaction.lead {
@@ -493,8 +514,7 @@ impl Decision {
                         return false;
                     }
                     let g = candidate_geom(&c, perceived.s, v_self, ctx);
-                    let t_plan_scenario = ctx.trajectory.t_at(g.s_obj) + ctx.scenario_offset;
-                    hold_qualifies(&c, &g, v_self, t_plan_scenario, interaction, ctx)
+                    hold_qualifies(&c, &g, v_self, &return_path, interaction, ctx)
                 });
             if hold {
                 self.mode = DriverMode::Avoiding;
@@ -508,7 +528,16 @@ impl Decision {
         if self.latch.is_none() {
             if let Some(c) = ctx
                 .avoidance_enabled
-                .then(|| find_best_entry_candidate(view, perceived.s, v_self, interaction, ctx))
+                .then(|| {
+                    find_best_entry_candidate(
+                        view,
+                        perceived.s,
+                        v_self,
+                        &entry_path,
+                        interaction,
+                        ctx,
+                    )
+                })
                 .flatten()
             {
                 self.latch = Some(AvoidLatch {
@@ -525,7 +554,8 @@ impl Decision {
                 .latch
                 .and_then(|latch| view.car(latch.id, ctx.track))
                 .map(|c| c.ds);
-            if let Some(c) = find_best_entry_candidate(view, perceived.s, v_self, interaction, ctx)
+            if let Some(c) =
+                find_best_entry_candidate(view, perceived.s, v_self, &entry_path, interaction, ctx)
             {
                 let closer = match current_ds {
                     Some(cur) => c.ds < cur,
@@ -659,6 +689,7 @@ mod emergency_tests {
             v_safe: f64::INFINITY,
             a_brake: 8.0,
             tau: 0.4,
+            stale_cap: None,
         }
     }
 
@@ -775,19 +806,206 @@ mod emergency_tests {
         let c = car(look_ahead(v) + 10.0, 40.0);
         assert!(!emergency_entry(&c, &geom(&c, 60.0, 0.9), v, EGO_HL, &ia));
     }
+}
 
-    /// The hold needs the car in the path of the return line and not behind.
+/// Avoidance entry and hold use the same lateral predictor as the interaction law
+/// (`PathCtx::relation`, ADR-0011 audit N4): entry 0.3 m, hold 0.3 + 0.2 m, and the
+/// lateral-target check drifts the other car by the same clamped prediction.
+#[cfg(all(test, feature = "serde"))]
+mod avoidance_path_tests {
+    use super::*;
+    use crate::perception::NeighbourTruth;
+    use crate::snapshot::SnapshotBuffer;
+    use crate::traffic_view::TrafficNoise;
+    use sim_math::Rng;
+    use sim_track::load_track;
+    use sim_vehicle::VehicleParams;
+
+    const S: f64 = 500.0;
+    const V: f64 = 40.0;
+    const STOPPED_DS: f64 = 80.0;
+    const CAR_HW: f64 = 0.95;
+
+    struct Fx {
+        track: Track,
+        corridor: Corridor,
+        trajectory: Trajectory,
+        speed_profile: SpeedProfile,
+        envelope: PerformanceEnvelope,
+        half_length: f64,
+        half_width: f64,
+    }
+
+    fn fx() -> Fx {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json");
+        let track = load_track(path).expect("bundled circuit loads");
+        let params = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt_proto_a.spec.json"
+        ))
+        .expect("gt_proto_a loads");
+        let corridor = Corridor::from_track(&track, 2.0, 0.5 * params.dimensions.width, 0.20);
+        let trajectory = Trajectory::reference(&corridor, &track, 2.0);
+        let envelope = PerformanceEnvelope::from_params(&params);
+        let speed_profile = SpeedProfile::generate(&trajectory, &track, &envelope, 2.0);
+        Fx {
+            track,
+            corridor,
+            trajectory,
+            speed_profile,
+            envelope,
+            half_length: 0.5 * params.dimensions.length,
+            half_width: 0.5 * params.dimensions.width,
+        }
+    }
+
+    impl Fx {
+        fn ctx(&self) -> HazardContext<'_> {
+            HazardContext {
+                track: &self.track,
+                trajectory: &self.trajectory,
+                corridor: &self.corridor,
+                speed_profile: &self.speed_profile,
+                envelope: &self.envelope,
+                committed_offset: None,
+                scenario_offset: 0.0,
+                ego_half_length: self.half_length,
+                ego_half_width: self.half_width,
+                preview_delay_s: 0.0,
+                avoidance_enabled: true,
+            }
+        }
+
+        /// The ego on the reference line at `S`, and a view with one car `STOPPED_DS`
+        /// ahead at the lateral offset `dt` from the line (stopped, `t_dot` as given).
+        fn view(&self, dt: f64, t_dot: f64) -> (PerceivedSelf, TrafficView) {
+            let t_line = self.trajectory.t_at(S);
+            let ego = PerceivedSelf {
+                s: S,
+                t: t_line,
+                speed: V,
+                within_limits: true,
+                ..PerceivedSelf::zeroed()
+            };
+            let s_car = self.track.wrap_s(S + STOPPED_DS);
+            let car = NeighbourTruth {
+                s: s_car,
+                t: self.trajectory.t_at(s_car) + dt,
+                speed: 0.0,
+                id: 1,
+                s_dot: 0.0,
+                t_dot,
+                yaw_rel: 0.0,
+                half_length: 2.4,
+                half_width: CAR_HW,
+            };
+            let mut buf = SnapshotBuffer::new(0);
+            buf.push(1, 0, 2, &[car]);
+            let view = TrafficNoise::new([0.0; 5]).perceive(
+                &buf.snapshot(1),
+                S,
+                &self.track,
+                &mut Rng::from_seed(1),
+            );
+            (ego, view)
+        }
+
+        fn step(&self, d: &mut Decision, dt: f64) -> DriverMode {
+            let (ego, view) = self.view(dt, 0.0);
+            let ia = Interaction::none(8.0, 0.4);
+            let law = GapLaw { h: 0.6, extra: 0.0 };
+            d.update(
+                &DriverModel::balanced(),
+                &ego,
+                &view,
+                &ia,
+                &law,
+                &self.ctx(),
+            )
+            .mode
+        }
+    }
+
+    /// The lateral clearance at which the stopped car leaves the in-path relation.
+    fn edge(fx: &Fx) -> f64 {
+        fx.half_width + CAR_HW
+    }
+
+    /// Entry: 0.3 m clearance (the old static test used 0.5 m).
     #[test]
-    fn hold_requires_the_car_in_the_return_path() {
-        let ia = ia();
-        let c = car(20.0, 0.0);
-        let g = geom(&c, 60.0, 0.0);
-        // in_path on the return line (t_plan = 0) with the extra margin.
-        assert!(in_path(&c, 0.0, 0.95 + EXIT_OVERLAP_EXTRA_M));
-        assert!(emergency_hold(&c, &g, 20.0, EGO_HL, &ia));
-        // Out of the return line's path: lateral 3.5 m.
-        let mut off = c;
-        off.t = 3.6;
-        assert!(!in_path(&off, 0.0, 0.95 + EXIT_OVERLAP_EXTRA_M));
+    fn entry_uses_the_relation_clearance() {
+        let fx = fx();
+        let e = edge(&fx);
+        let mode = |dt: f64| fx.step(&mut Decision::new(), dt);
+        assert_eq!(mode(e + IN_PATH_MARGIN_M - 0.02), DriverMode::Avoiding);
+        assert_eq!(mode(-(e + IN_PATH_MARGIN_M - 0.02)), DriverMode::Avoiding);
+        // Between 0.3 m and the old 0.5 m: not in path, no emergency move.
+        assert_eq!(mode(e + IN_PATH_MARGIN_M + 0.05), DriverMode::FreeAir);
+        assert_eq!(mode(e + 0.45), DriverMode::FreeAir);
+    }
+
+    /// Hold: 0.3 + 0.2 m. A car between the entry and the hold clearance keeps an
+    /// engaged Avoidance; beyond the hold clearance releases it.
+    #[test]
+    fn hold_has_a_hysteresis_of_the_extra_margin() {
+        let fx = fx();
+        let e = edge(&fx);
+        let engaged = || {
+            let mut d = Decision::new();
+            assert_eq!(fx.step(&mut d, 0.0), DriverMode::Avoiding);
+            d
+        };
+        // The mode dwell (30 ticks) delays a release, so run well past it.
+        let run = |d: &mut Decision, dt: f64| {
+            let mut m = DriverMode::Avoiding;
+            for _ in 0..(MIN_DWELL_TICKS + 5) {
+                m = fx.step(d, dt);
+            }
+            m
+        };
+        // In the band between the entry and the hold clearance the car is still held.
+        let mut d = engaged();
+        assert_eq!(
+            run(&mut d, e + IN_PATH_MARGIN_M + 0.5 * HOLD_EXTRA_MARGIN_M),
+            DriverMode::Avoiding,
+            "inside the hold clearance"
+        );
+        // Beyond 0.3 + 0.2 m: released.
+        let mut d = engaged();
+        assert_ne!(
+            run(&mut d, e + IN_PATH_MARGIN_M + HOLD_EXTRA_MARGIN_M + 0.05),
+            DriverMode::Avoiding,
+            "outside the hold clearance"
+        );
+    }
+
+    /// The lateral-target check drifts the other car by the shared clamped prediction.
+    #[test]
+    fn the_lateral_target_drift_is_the_clamped_prediction() {
+        let fx = fx();
+        let ctx = fx.ctx();
+        let t_line = fx.trajectory.t_at(S);
+        for t_dot in [-50.0, -0.2, 0.0, 0.3, 50.0] {
+            let (ego, view) = fx.view(0.0, t_dot);
+            let c = view.car(1, &fx.track).unwrap();
+            let g = candidate_geom(&c, ego.s, V, &ctx);
+            let drift = g.t_pred - c.t;
+            assert!(
+                (drift - predicted_drift(&c, V)).abs() < 1e-12,
+                "t_dot {t_dot}"
+            );
+            assert!(drift.abs() <= 1.0 + 1e-12, "t_dot {t_dot}: drift {drift}");
+        }
+        // 50 m/s sideways does not extrapolate to the limit any more (the old drift
+        // was t_dot * gap / v = 100 m, clipped only by the limits).
+        let (ego, view) = fx.view(0.0, -50.0);
+        let c = view.car(1, &fx.track).unwrap();
+        let g = candidate_geom(&c, ego.s, V, &ctx);
+        assert!(
+            (g.t_pred - (c.t - 1.0)).abs() < 1e-9,
+            "{} vs {}",
+            g.t_pred,
+            t_line
+        );
     }
 }

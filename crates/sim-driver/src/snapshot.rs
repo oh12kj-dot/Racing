@@ -104,6 +104,20 @@ impl TrafficSnapshot {
         &self.cars
     }
 
+    /// [`TrafficSnapshot::map_cars`] for data held for `ticks` more ticks: `now_tick` and
+    /// the sample tick advance together, so the snapshot's age is unchanged (the cars
+    /// themselves are moved on by `f`).
+    pub(crate) fn advanced(
+        &self,
+        ticks: u64,
+        f: impl FnMut(&NeighbourTruth) -> NeighbourTruth,
+    ) -> TrafficSnapshot {
+        let mut out = self.map_cars(f);
+        out.now_tick = out.now_tick.saturating_add(ticks);
+        out.sample_tick = out.sample_tick.map(|t| t.saturating_add(ticks));
+        out
+    }
+
     /// A copy whose cars are `f` of the originals (same order, completeness and issue).
     /// Used to build the noisy [`crate::TrafficView`].
     pub(crate) fn map_cars(

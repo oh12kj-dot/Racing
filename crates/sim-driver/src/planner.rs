@@ -36,6 +36,10 @@ pub struct Plan {
     /// オフセット経路が有効なときの追加情報（TASK-4-4）。`None` は「基準線をそのまま
     /// 追従」——K-14 以前の挙動と等価。
     pub offset: Option<PlanOffset>,
+    /// 安全上限 `v_S` を現在速度が超えているときの制動減速度 `a_b` [m/s^2]
+    /// （ADR-0011 監査 N1）。Controller はこの減速度を出すペダルをフィードフォワードで
+    /// 踏む（タイヤ限界キャップが上限）。`None` は超えていない（単独走行は常に `None`）。
+    pub safe_brake_decel: Option<f64>,
 }
 
 impl Plan {
@@ -46,6 +50,7 @@ impl Plan {
             lookahead_m: LOOKAHEAD_MIN_M,
             aim_s: 0.0,
             offset: None,
+            safe_brake_decel: None,
         }
     }
 }
@@ -574,14 +579,18 @@ impl Planner {
         // `v_int` は in-path の全車の安全上限 `v_S` の最小（hard）。`v_G` は先行車だけの
         // 車間調整（soft）で、`Following`（と回避中）のときだけ効く。in-path の車がいなければ
         // どちらも `+inf` で、`v_target` は単独走行の値とビット一致する。
+        // `v_G` は `Following` のときだけ（監査 N5。回避中は安全上限だけが速度を制限する）。
+        // 不完全な TrafficView が保持時間を超えたときは `stale_cap`（知覚速度）で頭打ち（監査 N3）。
         let v_free_base = v_target;
         let v_gap = match interaction.lead {
-            Some(lead) if matches!(intent.mode, DriverMode::Following | DriverMode::Avoiding) => {
-                law.speed(&lead, v).max(0.0)
-            }
+            Some(lead) if intent.mode == DriverMode::Following => law.speed(&lead, v).max(0.0),
             _ => f64::INFINITY,
         };
-        v_target = v_target.min(interaction.v_safe).min(v_gap);
+        v_target = v_target
+            .min(interaction.v_safe)
+            .min(v_gap)
+            .min(interaction.stale_cap.unwrap_or(f64::INFINITY));
+        let safe_brake_decel = (v > interaction.v_safe).then_some(interaction.a_brake);
 
         // BlueFlag speed cap (B2 Amendment 4): an absolute speed. `None` does nothing
         // (no-signal stays bitwise).
@@ -640,6 +649,138 @@ impl Planner {
             lookahead_m,
             aim_s,
             offset,
+            safe_brake_decel,
         }
+    }
+}
+
+#[cfg(all(test, feature = "serde"))]
+mod interaction_law_tests {
+    use super::*;
+    use crate::interaction::Lead;
+    use sim_track::load_track;
+    use sim_vehicle::VehicleParams;
+
+    struct Fx {
+        track: Track,
+        corridor: Corridor,
+        trajectory: Trajectory,
+        envelope: PerformanceEnvelope,
+        speed_profile: SpeedProfile,
+    }
+
+    fn fx() -> Fx {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json");
+        let track = load_track(path).expect("bundled circuit loads");
+        let params = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt_proto_a.spec.json"
+        ))
+        .expect("gt_proto_a loads");
+        let corridor = Corridor::from_track(&track, 2.0, 0.5 * params.dimensions.width, 0.20);
+        let trajectory = Trajectory::reference(&corridor, &track, 2.0);
+        let envelope = PerformanceEnvelope::from_params(&params);
+        let speed_profile = SpeedProfile::generate(&trajectory, &track, &envelope, 2.0);
+        Fx {
+            track,
+            corridor,
+            trajectory,
+            envelope,
+            speed_profile,
+        }
+    }
+
+    const S: f64 = 500.0;
+    const V: f64 = 40.0;
+
+    fn plan(fx: &Fx, mode: DriverMode, interaction: &Interaction) -> Plan {
+        let intent = DriverIntent {
+            mode,
+            target_gap: 0.6,
+            avoidance: None,
+        };
+        let perceived = PerceivedSelf {
+            s: S,
+            t: fx.trajectory.t_at(S),
+            speed: V,
+            within_limits: true,
+            ..PerceivedSelf::zeroed()
+        };
+        Planner::new().update(
+            &intent,
+            &perceived,
+            &fx.trajectory,
+            &fx.corridor,
+            &fx.speed_profile,
+            &fx.track,
+            &fx.envelope,
+            &DriverModel::balanced(),
+            0.7,
+            interaction,
+            &GapLaw { h: 0.6, extra: 0.0 },
+            0.0,
+        )
+    }
+
+    fn with_lead() -> Interaction {
+        Interaction {
+            lead: Some(Lead {
+                id: 1,
+                gap: 30.0,
+                ds: 34.8,
+                speed: 20.0,
+            }),
+            ..Interaction::none(8.0, 0.4)
+        }
+    }
+
+    /// N5: the gap regulation `v_G` limits the speed only in Following. In Avoiding (and
+    /// FreeAir) the safety bound alone limits it.
+    #[test]
+    fn gap_regulation_applies_only_in_following() {
+        let fx = fx();
+        let ia = with_lead();
+        let law = GapLaw { h: 0.6, extra: 0.0 };
+        let lead = ia.lead.unwrap();
+        let v_g = law.speed(&lead, V);
+        assert!(v_g < V, "the scenario is binding: v_G = {v_g}");
+        let following = plan(&fx, DriverMode::Following, &ia).v_target;
+        assert!((following - v_g).abs() < 1e-9, "{following} vs {v_g}");
+        let free = plan(&fx, DriverMode::FreeAir, &Interaction::none(8.0, 0.4)).v_target;
+        for mode in [DriverMode::Avoiding, DriverMode::FreeAir] {
+            let v = plan(&fx, mode, &ia).v_target;
+            assert_eq!(v.to_bits(), free.to_bits(), "{mode:?}: no v_G, no v_S");
+        }
+    }
+
+    /// N3: the fail-open cap keeps the speed target at or below the perceived speed.
+    #[test]
+    fn the_stale_cap_limits_the_target_to_the_perceived_speed() {
+        let fx = fx();
+        let free = plan(&fx, DriverMode::FreeAir, &Interaction::none(8.0, 0.4)).v_target;
+        assert!(free > V + 1.0, "the free target is above the speed: {free}");
+        let capped = Interaction {
+            stale_cap: Some(V),
+            ..Interaction::none(8.0, 0.4)
+        };
+        let v = plan(&fx, DriverMode::FreeAir, &capped).v_target;
+        assert!(v <= V, "{v}");
+    }
+
+    /// N1: the plan carries `a_b` exactly when the speed is above the safety bound.
+    #[test]
+    fn the_plan_requests_the_safe_brake_only_above_the_bound() {
+        let fx = fx();
+        let at = |v_safe: f64| {
+            let ia = Interaction {
+                v_safe,
+                ..Interaction::none(7.5, 0.4)
+            };
+            plan(&fx, DriverMode::FreeAir, &ia).safe_brake_decel
+        };
+        assert_eq!(at(f64::INFINITY), None);
+        assert_eq!(at(V + 0.01), None);
+        assert_eq!(at(V), None, "at the bound: not above it");
+        assert_eq!(at(V - 0.01), Some(7.5));
     }
 }

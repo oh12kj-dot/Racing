@@ -36,8 +36,9 @@
 //! closing, time-to-contact, hold-window and return-deadline rules of Amendment 2:
 //! - Trigger: the passer is behind the ego, not slower than the ego by more than
 //!   [`MAX_PASSER_SLOWER_MPS`], and `gap <= D_init(v)` with
-//!   `D_init = FOLLOW_EXIT_FACTOR * (MIN_GAP_M + TARGET_GAP_TIME_CAUTIOUS_S * v) +
-//!   sum of the projected half lengths` (the Driver's own Following constants). The ego
+//!   `D_init = FOLLOW_EXIT_FACTOR * (BLUE_FLAG_INIT_GAP_M + TARGET_GAP_TIME_CAUTIOUS_S * v) +
+//!   sum of the projected half lengths` (preregistered blue-flag constants; not the
+//!   Driver's Following exit, see [`follow_exit_range`]). The ego
 //!   and the passer snapshot speeds must also be at least [`MIN_REGIME_SPEED_MPS`]
 //!   (`Deferred(LowSpeed)`). Waiting for either condition is `Pending(PasserNotClosing)`
 //!   (counted in [`YieldCounters::range_waits`] / [`YieldCounters::slower_waits`]).
@@ -116,7 +117,7 @@
 //!   [`YieldReason::HoldBeyondWindow`] is reported.
 
 use crate::blue_flag::{BlueFlagReason, BlueFlagStatus};
-use crate::decision::{FOLLOW_EXIT_FACTOR, MIN_GAP_M, TARGET_GAP_TIME_CAUTIOUS_S};
+use crate::decision::{BLUE_FLAG_INIT_GAP_M, FOLLOW_EXIT_FACTOR, TARGET_GAP_TIME_CAUTIOUS_S};
 use crate::lateral::{
     check_geometry, GeometryCtx, KnotTable, LateralPath, PathOwner, SettlingOutcome, PROBE_M,
 };
@@ -172,10 +173,15 @@ const RETURN_SEARCH_STEP_M: f64 = 1.0;
 /// Length step of the forward search for the end of the constant-offset window [m].
 const WINDOW_STEP_M: f64 = 5.0;
 
-/// The Following exit range of the Driver for speed `v` [m]:
-/// `FOLLOW_EXIT_FACTOR * (MIN_GAP_M + TARGET_GAP_TIME_CAUTIOUS_S * v)`.
+/// The blue-flag trigger base range for speed `v` [m]:
+/// `FOLLOW_EXIT_FACTOR * (BLUE_FLAG_INIT_GAP_M + TARGET_GAP_TIME_CAUTIOUS_S * v)`.
+///
+/// This is a preregistered blue-flag quantity (ADR-0008). It is **not** the Driver's
+/// Following exit range: since ADR-0011 the Driver leaves Following at
+/// `FOLLOW_EXIT_FACTOR * g_des` with `g_des = D0_M + h v` (`Decision::update`), with the
+/// driver's own time gap `h`.
 pub(crate) fn follow_exit_range(v: f64) -> f64 {
-    FOLLOW_EXIT_FACTOR * (MIN_GAP_M + TARGET_GAP_TIME_CAUTIOUS_S * v)
+    FOLLOW_EXIT_FACTOR * (BLUE_FLAG_INIT_GAP_M + TARGET_GAP_TIME_CAUTIOUS_S * v)
 }
 
 /// `D_init(v)`: the trigger range [m], the Following exit range plus the sum of the
@@ -2381,7 +2387,8 @@ mod tests {
     fn the_trigger_range_is_the_following_exit_range_plus_the_half_lengths_inclusive() {
         // The Driver's own constants, not copies.
         for v in [15.0_f64, 30.0, 45.0] {
-            let follow = FOLLOW_EXIT_FACTOR * (MIN_GAP_M + TARGET_GAP_TIME_CAUTIOUS_S * v);
+            let follow =
+                FOLLOW_EXIT_FACTOR * (BLUE_FLAG_INIT_GAP_M + TARGET_GAP_TIME_CAUTIOUS_S * v);
             assert_eq!(follow_exit_range(v), follow);
             assert_eq!(init_range(v, 5.0), follow + 5.0);
             let d = init_range(v, 5.0);

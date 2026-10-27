@@ -38,6 +38,11 @@ const MISTAKE_STEER_SIGMA: f64 = 0.010;
 /// ミス発生時のブレーキバイアスの標準偏差（`0..1` 相当）。
 const MISTAKE_BRAKE_SIGMA: f64 = 0.05;
 
+/// How long the last complete [`TrafficView`] is kept, dead reckoned, while the delayed
+/// snapshot is incomplete [ticks] (1.0 s; ADR-0011 audit N3). After that the speed target
+/// is capped at the perceived speed until a complete view returns.
+const VIEW_HOLD_TICKS: u32 = (1.0 / SIM_DT + 0.5) as u32;
+
 /// 1 tick の観測。**すべて読み出し専用の借用**。
 pub struct DriverObservation<'a> {
     /// Absolute simulation decision tick, shared with authority orchestration.
@@ -121,6 +126,11 @@ pub struct Driver {
     last_gap: Option<PerceivedGap>,
     last_view: TrafficView,
     last_input: ControlInput,
+    /// Whether a complete view has been seen (before that, an incomplete snapshot is only
+    /// the delay buffer filling up and nothing is held or capped).
+    view_seen_complete: bool,
+    /// Consecutive ticks the delayed snapshot has been incomplete since a complete one.
+    view_lost_ticks: u32,
 }
 
 impl Driver {
@@ -172,6 +182,8 @@ impl Driver {
             last_gap: None,
             last_view: TrafficView::empty(),
             last_input: ControlInput::default(),
+            view_seen_complete: false,
+            view_lost_ticks: 0,
         })
     }
 
@@ -192,11 +204,15 @@ impl Driver {
         // 作る唯一の認知経路 `TrafficView` だけ（ADR-0011 §1）。自車のノイズに続けて、同じ
         // 乱数系列から車 ID 昇順に車ごとのノイズを引く（他車ゼロなら乱数消費ゼロ）。
         let perceived = self.perception.update(&truth);
-        let view = {
+        let fresh_view = {
             let raw = self.snapshots.snapshot(obs.sim_tick);
             self.perception
                 .observe_traffic(&raw, perceived.s, obs.track)
         };
+        let v_p = perceived.speed.max(0.0);
+        // 不完全なスナップショットは最後の完全な view を保持し（定速の推測航法、最長 1.0 s）、
+        // それを超えたら知覚速度で速度目標を頭打ちにする（監査 N3。fail-open の是正）。
+        let (view, stale_cap) = self.hold_view(fresh_view, perceived.s, v_p, obs.track);
         // 安定化経路: 遅延 0 の最新真値を短いバッファに通す（0.08 s 相当）。
         self.stab_buffer.push_front(self.perception.latest());
         while self.stab_buffer.len() > self.stab_capacity {
@@ -211,7 +227,6 @@ impl Driver {
         // 他車との相互作用（ADR-0011 §2, §3）: 計画経路上（in-path）の先行車と安全上限
         // `v_S`、車間調整則（Pressure なら時間車間と追加車間が変わる）。
         let s_p = obs.track.wrap_s(perceived.s);
-        let v_p = perceived.speed.max(0.0);
         let committed_offset = self.last_plan.offset.map(|o| o.lateral);
         let a_brake = brake_accel(
             &self.envelope,
@@ -220,8 +235,16 @@ impl Driver {
             self.model.braking_skill,
             obs.own_aero_wake,
         );
+        // 直線の制動能力（`a_ref`）: 見る範囲（assess の horizon、監査 N2）を決める。
+        let a_brake_straight = brake_accel(
+            &self.envelope,
+            v_p,
+            0.0,
+            self.model.braking_skill,
+            obs.own_aero_wake,
+        );
         let tau = reaction_lag(self.model.reaction_time);
-        let interaction = {
+        let mut interaction = {
             let planned_t = |s: f64| {
                 obs.trajectory.t_at(s) + committed_offset.map_or(0.0, |p| p.dt(obs.track, s))
             };
@@ -232,6 +255,7 @@ impl Driver {
                 view.relative_cars(obs.track),
                 v_p,
                 a_brake,
+                a_brake_straight,
                 tau,
                 &PathCtx {
                     track: obs.track,
@@ -246,6 +270,7 @@ impl Driver {
                 },
             )
         };
+        interaction.stale_cap = stale_cap;
         let law = match (self.pressure, interaction.lead) {
             (Some(p), Some(lead)) if lead.id == p.opponent => GapLaw {
                 h: pressure_time_gap(self.model.aggression, tau),
@@ -390,6 +415,37 @@ impl Driver {
         self.last_view = view;
         self.last_input = input;
         input
+    }
+
+    /// The view the consumers read this tick and the fail-open cap (ADR-0011 audit N3).
+    ///
+    /// A complete `fresh` view is used as is. While the delayed snapshot is incomplete, the
+    /// previous tick's view is kept and moved on by constant-speed dead reckoning for at
+    /// most [`VIEW_HOLD_TICKS`]; after that the (empty) incomplete view is used and the
+    /// speed target is capped at the perceived speed `v` until a complete view returns.
+    /// Before the first complete view (the delay buffer filling at the start) nothing is
+    /// held and nothing is capped, so a solo run is bitwise unchanged.
+    fn hold_view(
+        &mut self,
+        fresh: TrafficView,
+        ego_s: f64,
+        v: f64,
+        track: &Track,
+    ) -> (TrafficView, Option<f64>) {
+        if fresh.is_complete() {
+            self.view_seen_complete = true;
+            self.view_lost_ticks = 0;
+            return (fresh, None);
+        }
+        if !self.view_seen_complete {
+            return (fresh, None);
+        }
+        self.view_lost_ticks = self.view_lost_ticks.saturating_add(1);
+        if self.view_lost_ticks <= VIEW_HOLD_TICKS && self.last_view.is_complete() {
+            (self.last_view.dead_reckoned_one_tick(ego_s, track), None)
+        } else {
+            (fresh, Some(v))
+        }
     }
 
     /// [`sim_vehicle::VehicleState`] と `coord` から「真値の [`PerceivedSelf`]」を組む。
@@ -553,5 +609,97 @@ mod arbitration_tests {
             };
             assert_eq!((t, owner), expect, "mask {mask:02b}");
         }
+    }
+}
+
+#[cfg(all(test, feature = "serde"))]
+mod view_hold_tests {
+    use super::*;
+    use crate::traffic_view::TrafficNoise;
+    use sim_track::load_track;
+
+    fn track() -> Track {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json");
+        load_track(path).expect("bundled circuit loads")
+    }
+
+    fn driver() -> Driver {
+        let params = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt_proto_a.spec.json"
+        ))
+        .expect("gt_proto_a loads");
+        Driver::new(DriverModel::balanced(), &params, Rng::from_seed(3)).expect("model valid")
+    }
+
+    fn truth(id: u32, s: f64, s_dot: f64) -> NeighbourTruth {
+        NeighbourTruth {
+            s,
+            t: 0.0,
+            speed: s_dot,
+            id,
+            s_dot,
+            t_dot: 0.0,
+            yaw_rel: 0.0,
+            half_length: 2.4,
+            half_width: 0.95,
+        }
+    }
+
+    /// A complete view with one car, or an incomplete one (the sample is missing).
+    fn view(track: &Track, complete: bool, ego_s: f64) -> TrafficView {
+        let mut buf = SnapshotBuffer::new(if complete { 0 } else { 5 });
+        buf.push(10, 0, 2, &[truth(1, 300.0, 40.0)]);
+        let raw = buf.snapshot(10);
+        assert_eq!(raw.is_complete(), complete);
+        TrafficNoise::new([0.0; 5]).perceive(&raw, ego_s, track, &mut Rng::from_seed(1))
+    }
+
+    /// N3: a lost snapshot keeps the last complete view, dead reckoned at constant
+    /// speed, for 1.0 s; afterwards the cap is the perceived speed until a complete view
+    /// returns.
+    #[test]
+    fn a_lost_view_is_held_for_one_second_then_capped() {
+        let track = track();
+        let mut d = driver();
+        // Before any complete view the delay buffer is just filling: nothing held or capped.
+        let (v0, cap0) = d.hold_view(view(&track, false, 100.0), 100.0, 30.0, &track);
+        assert!(!v0.is_complete() && cap0.is_none());
+
+        let (first, cap) = d.hold_view(view(&track, true, 100.0), 100.0, 30.0, &track);
+        assert!(first.is_complete() && cap.is_none());
+        d.last_view = first.clone();
+
+        // Held ticks 1..=60: the car (40 m/s) moves on by 40/60 m per tick, the view
+        // refers to the ego's current station, and nothing is capped.
+        for k in 1..=VIEW_HOLD_TICKS {
+            let ego_s = 100.0 + k as f64;
+            let (held, cap) = d.hold_view(view(&track, false, ego_s), ego_s, 30.0, &track);
+            assert!(held.is_complete(), "tick {k}");
+            assert_eq!(cap, None, "tick {k}");
+            let c = held.cars()[0];
+            assert!(
+                (c.s - (300.0 + 40.0 * k as f64 / 60.0)).abs() < 1e-9,
+                "tick {k}: s = {}",
+                c.s
+            );
+            assert_eq!(held.ego_s(), ego_s);
+            d.last_view = held;
+        }
+
+        // Tick 61: the hold has expired. No cars, and v_target is capped at the speed.
+        let (lost, cap) = d.hold_view(view(&track, false, 200.0), 200.0, 30.0, &track);
+        assert!(!lost.is_complete() && lost.cars().is_empty());
+        assert_eq!(cap, Some(30.0));
+        d.last_view = lost;
+        let (_, cap) = d.hold_view(view(&track, false, 201.0), 201.0, 31.5, &track);
+        assert_eq!(cap, Some(31.5), "the cap follows the perceived speed");
+
+        // A complete view clears the cap and restarts the hold clock.
+        let (back, cap) = d.hold_view(view(&track, true, 202.0), 202.0, 31.5, &track);
+        assert!(back.is_complete() && cap.is_none());
+        d.last_view = back;
+        let (held, cap) = d.hold_view(view(&track, false, 203.0), 203.0, 31.5, &track);
+        assert!(held.is_complete() && cap.is_none());
     }
 }

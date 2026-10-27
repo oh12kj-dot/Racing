@@ -64,7 +64,7 @@ pub const EVIDENCE_DIR: &str = "task4-9";
 /// Start phase: the first 30 s after the green flag.
 pub const START_PHASE_S: f64 = 30.0;
 /// Criterion 3: a Follow interval fails if its bumper gap stays below this for longer
-/// than `BUNCHING_MAX_S` continuously (`MIN_GAP_M` of `decision.rs`).
+/// than `BUNCHING_MAX_S` continuously (the preregistered 6 m, formerly `decision.rs::MIN_GAP_M`, now `BLUE_FLAG_INIT_GAP_M`).
 pub const MIN_GAP_M: f64 = 6.0;
 pub const BUNCHING_MAX_S: f64 = 1.0;
 /// Criterion 1: a wheel contact point more than this beyond the limits fails.

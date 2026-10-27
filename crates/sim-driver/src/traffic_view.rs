@@ -54,6 +54,20 @@ impl TrafficView {
         self.snapshot.cars()
     }
 
+    /// This view held for one more tick (ADR-0011 audit N3): every car moves on along the
+    /// track at its perceived speed (constant-speed dead reckoning, lateral position
+    /// held), and the view refers to the ego's current station `ego_s`. The snapshot age
+    /// is unchanged, so the gates read it as a view of the same delay.
+    pub(crate) fn dead_reckoned_one_tick(&self, ego_s: f64, track: &Track) -> TrafficView {
+        TrafficView {
+            snapshot: self.snapshot.advanced(1, |c| NeighbourTruth {
+                s: track.wrap_s(c.s + c.s_dot * SIM_DT),
+                ..*c
+            }),
+            ego_s,
+        }
+    }
+
     /// The ego's perceived station the relative quantities refer to [m].
     pub fn ego_s(&self) -> f64 {
         self.ego_s

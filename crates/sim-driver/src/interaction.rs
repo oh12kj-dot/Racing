@@ -40,8 +40,8 @@ pub(crate) const D0_M: f64 = 2.0;
 pub(crate) const GAP_GAIN: f64 = 0.6;
 /// Lateral clearance of the in-path test [m] (the Avoidance entry clearance).
 pub(crate) const IN_PATH_MARGIN_M: f64 = 0.3;
-/// Lateral margin of the Avoidance latch's static test [m].
-pub(crate) const LATCH_IN_PATH_MARGIN_M: f64 = 0.5;
+/// Extra lateral clearance of the Avoidance hold test (hysteresis over the entry) [m].
+pub(crate) const HOLD_EXTRA_MARGIN_M: f64 = 0.2;
 /// The most a car's lateral drift is extrapolated [m].
 const PREDICT_DRIFT_MAX_M: f64 = 1.0;
 /// The longest horizon of the lateral extrapolation [s].
@@ -100,6 +100,16 @@ pub(crate) fn look_ahead(v: f64) -> f64 {
     )
 }
 
+/// How far ahead the law considers cars [m]: the look-ahead, or the straight-line
+/// stopping distance `d0 + v tau + v^2 / (2 a_b,straight)` if that is longer, at most
+/// 750 m (ADR-0011 audit N2). A closing car outside the stopping distance cannot violate
+/// the bound yet, but one inside it must already be seen.
+pub(crate) fn assess_horizon(v: f64, tau: f64, a_brake_straight: f64) -> f64 {
+    let v = v.max(0.0);
+    let stop = D0_M + v * tau + v * v / (2.0 * a_brake_straight.max(A_BRAKE_FLOOR_MPS2));
+    look_ahead(v).max(stop).min(LOOK_MAX_M)
+}
+
 /// The lead: the nearest in-path car ahead.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lead {
@@ -124,6 +134,9 @@ pub struct Interaction {
     pub a_brake: f64,
     /// `tau`: perception delay plus pedal lag [s].
     pub tau: f64,
+    /// Fail-open cap [m/s]: set while the TrafficView has been incomplete for longer than
+    /// the hold time (ADR-0011 audit N3). The speed target then stays at or below it.
+    pub stale_cap: Option<f64>,
 }
 
 impl Interaction {
@@ -134,6 +147,7 @@ impl Interaction {
             v_safe: f64::INFINITY,
             a_brake,
             tau,
+            stale_cap: None,
         }
     }
 }
@@ -182,13 +196,16 @@ impl PathCtx<'_> {
     /// `(in_path, overlapping_now)` for `c` (see the module documentation). The ahead
     /// condition is the caller's.
     pub(crate) fn relation(&self, c: &PerceivedCar) -> (bool, bool) {
+        self.relation_with_margin(c, IN_PATH_MARGIN_M)
+    }
+
+    /// [`PathCtx::relation`] with the lateral clearance `margin` [m] (the Avoidance hold
+    /// uses the entry clearance plus [`HOLD_EXTRA_MARGIN_M`]).
+    pub(crate) fn relation_with_margin(&self, c: &PerceivedCar, margin: f64) -> (bool, bool) {
         let (_, hw_c) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
-        let reach = self.ego_half_width + hw_c + IN_PATH_MARGIN_M;
+        let reach = self.ego_half_width + hw_c + margin;
         let t_e = self.predicted_ego_t(c.ds);
-        let dt = (c.ds / (self.ego_speed - c.s_dot).max(PREDICT_CLOSURE_MIN_MPS))
-            .clamp(0.0, PREDICT_TIME_MAX_S);
-        let drift = (c.t_dot * dt).clamp(-PREDICT_DRIFT_MAX_M, PREDICT_DRIFT_MAX_M);
-        let predicted = (c.t + drift - t_e).abs() < reach;
+        let predicted = (c.t + predicted_drift(c, self.ego_speed) - t_e).abs() < reach;
         let overlapping = (c.t - self.ego_t).abs() < reach;
         (predicted, overlapping)
     }
@@ -200,11 +217,14 @@ impl PathCtx<'_> {
     }
 }
 
-/// Static test against a planned line: `|t_c - t_plan| < hw_ego + hw_c(projected) + 0.5 m`
-/// (the Avoidance latch's entry and hold tests on the committed and the return line).
-pub(crate) fn in_path(c: &PerceivedCar, t_plan_at_c: f64, ego_half_width: f64) -> bool {
-    let (_, hw_c) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
-    (c.t - t_plan_at_c).abs() < ego_half_width + hw_c + LATCH_IN_PATH_MARGIN_M
+/// The car's lateral drift until the ego reaches it [m]: `t_dot_c dt` with
+/// `dt = ds / max(v_ego - v_c, 1 m/s)` capped at 2 s, clamped to +-1 m. The one lateral
+/// predictor of the in-path relation, the Avoidance entry and hold, and the lateral-target
+/// check.
+pub(crate) fn predicted_drift(c: &PerceivedCar, ego_speed: f64) -> f64 {
+    let dt =
+        (c.ds / (ego_speed - c.s_dot).max(PREDICT_CLOSURE_MIN_MPS)).clamp(0.0, PREDICT_TIME_MAX_S);
+    (c.t_dot * dt).clamp(-PREDICT_DRIFT_MAX_M, PREDICT_DRIFT_MAX_M)
 }
 
 /// Bumper gap `ds - hl_ego - hl_c(projected)` [m].
@@ -259,15 +279,17 @@ pub(crate) fn pressure_time_gap(aggression: f64, tau: f64) -> f64 {
 }
 
 /// The lead and the safety bound over the perceived cars (`cars` in any order).
-/// `v` is the ego's perceived speed.
+/// `v` is the ego's perceived speed, `a_brake_straight` the straight-line braking that
+/// sets the horizon ([`assess_horizon`]).
 pub(crate) fn assess(
     cars: impl Iterator<Item = PerceivedCar>,
     v: f64,
     a_brake: f64,
+    a_brake_straight: f64,
     tau: f64,
     ctx: &PathCtx<'_>,
 ) -> Interaction {
-    let horizon = look_ahead(v);
+    let horizon = assess_horizon(v, tau, a_brake_straight);
     let mut out = Interaction::none(a_brake, tau);
     let mut lead_ds = f64::INFINITY;
     for c in cars {
@@ -345,7 +367,7 @@ mod tests {
             offset_active: false,
             transition_len: &|_| 5.0,
         };
-        assess(cars.iter().copied(), v, 8.0, 0.4, &ctx)
+        assess(cars.iter().copied(), v, 8.0, 8.0, 0.4, &ctx)
     }
 
     fn run(cars: &[PerceivedCar], planned: &dyn Fn(f64) -> f64, v: f64) -> Interaction {
@@ -384,7 +406,14 @@ mod tests {
                     offset_active: false,
                     transition_len: &|_| 50.0,
                 };
-                let out = assess(std::iter::once(car(1, ds, car_t, 0.0)), 0.0, 8.0, 0.4, &ctx);
+                let out = assess(
+                    std::iter::once(car(1, ds, car_t, 0.0)),
+                    0.0,
+                    8.0,
+                    8.0,
+                    0.4,
+                    &ctx,
+                );
                 assert_eq!(out.lead, None, "ego_t {ego_t} ds {ds}");
                 assert_eq!(out.v_safe, f64::INFINITY);
             }
@@ -440,7 +469,7 @@ mod tests {
             offset_active: true,
             transition_len: &|_| 1e9,
         };
-        let out = assess(std::iter::once(c), 40.0, 8.0, 0.4, &ctx);
+        let out = assess(std::iter::once(c), 40.0, 8.0, 8.0, 0.4, &ctx);
         assert_eq!(out.lead, None);
         // The same plan without the offset flag converges slowly and is not exact:
         // here the ego starts on the car's line and 1e9 m of convergence keeps it there.
@@ -449,7 +478,7 @@ mod tests {
             offset_active: false,
             ..ctx
         };
-        let out = assess(std::iter::once(c), 40.0, 8.0, 0.4, &ctx);
+        let out = assess(std::iter::once(c), 40.0, 8.0, 8.0, 0.4, &ctx);
         assert!(out.lead.is_some());
     }
 
@@ -588,6 +617,89 @@ mod tests {
         // tau + 0.1 floors it.
         assert!((pressure_time_gap(1.0, 0.45) - 0.55).abs() < 1e-12);
         assert!((pressure_time_gap(5.0, 0.0) - 0.20).abs() < 1e-12);
+    }
+
+    /// N2: the horizon is the longer of the look-ahead and the straight-line stopping
+    /// distance `d0 + v tau + v^2 / (2 a_b,straight)`, at most 750 m.
+    #[test]
+    fn assess_horizon_covers_the_stopping_distance() {
+        let (v, tau) = (60.0, 0.4);
+        // Strong brakes: the look-ahead (470 m) is the longer one.
+        let strong = 8.0;
+        assert!(D0_M + v * tau + v * v / (2.0 * strong) < look_ahead(v));
+        assert_eq!(assess_horizon(v, tau, strong), look_ahead(v));
+        // Weak brakes: exactly the stopping distance.
+        let weak = 3.5;
+        let stop = D0_M + v * tau + v * v / (2.0 * weak);
+        assert!(stop > look_ahead(v));
+        assert_eq!(assess_horizon(v, tau, weak).to_bits(), stop.to_bits());
+        // Capped at 750 m.
+        assert_eq!(assess_horizon(90.0, tau, weak), 750.0);
+        // A standstill keeps the minimum look-ahead.
+        assert_eq!(assess_horizon(0.0, tau, weak), 50.0);
+    }
+
+    /// N2: a closing car between the look-ahead and the stopping distance is seen only
+    /// when the braking is weak enough for the stopping distance to reach it.
+    #[test]
+    fn assess_sees_a_car_inside_the_stopping_distance_beyond_the_look_ahead() {
+        let track = track();
+        let ctx = PathCtx {
+            track: &track,
+            ego_s: 1000.0,
+            ego_t: 0.0,
+            ego_speed: 60.0,
+            ego_half_length: EGO_HL,
+            ego_half_width: EGO_HW,
+            planned_t: &|_| 0.0,
+            offset_active: false,
+            transition_len: &|_| 5.0,
+        };
+        let stopped = car(1, 500.0, 0.0, 0.0);
+        assert!(500.0 > look_ahead(60.0));
+        let weak = assess(std::iter::once(stopped), 60.0, 3.5, 3.5, 0.4, &ctx);
+        assert!(weak.lead.is_some() && weak.v_safe.is_finite());
+        let strong = assess(std::iter::once(stopped), 60.0, 8.0, 8.0, 0.4, &ctx);
+        assert_eq!(strong.lead, None);
+    }
+
+    /// N4: one lateral predictor. The drift is clamped to +-1 m and 2 s, and the hold
+    /// clearance is the entry clearance plus the hysteresis.
+    #[test]
+    fn the_drift_is_clamped_and_the_hold_margin_adds_hysteresis() {
+        let mut c = car(1, 80.0, 0.0, 0.0);
+        c.t_dot = -50.0;
+        assert_eq!(predicted_drift(&c, 40.0), -PREDICT_DRIFT_MAX_M);
+        c.t_dot = 0.2; // dt = 80 / 40 = 2 s (the cap)
+        assert!((predicted_drift(&c, 40.0) - 0.4).abs() < 1e-12);
+        c.ds = -5.0; // behind: no extrapolation
+        assert_eq!(predicted_drift(&c, 40.0), 0.0);
+
+        let track = track();
+        let ctx = PathCtx {
+            track: &track,
+            ego_s: 1000.0,
+            ego_t: 0.0,
+            ego_speed: 40.0,
+            ego_half_length: EGO_HL,
+            ego_half_width: EGO_HW,
+            planned_t: &|_| 0.0,
+            offset_active: false,
+            transition_len: &|_| 5.0,
+        };
+        let edge = EGO_HW + 0.95 + IN_PATH_MARGIN_M;
+        let between = car(1, 60.0, edge + 0.5 * HOLD_EXTRA_MARGIN_M, 0.0);
+        assert_eq!(ctx.relation(&between), (false, false), "outside the entry");
+        assert_eq!(
+            ctx.relation_with_margin(&between, IN_PATH_MARGIN_M + HOLD_EXTRA_MARGIN_M),
+            (true, true),
+            "inside the hold clearance"
+        );
+        let outside = car(1, 60.0, edge + 1.5 * HOLD_EXTRA_MARGIN_M, 0.0);
+        assert_eq!(
+            ctx.relation_with_margin(&outside, IN_PATH_MARGIN_M + HOLD_EXTRA_MARGIN_M),
+            (false, false)
+        );
     }
 
     #[test]

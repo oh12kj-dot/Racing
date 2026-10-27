@@ -1390,6 +1390,7 @@ fn fixture_04() {
 }
 
 #[test]
+#[ignore = "superseded by v11 #5: path-sensitive to N5 (ruling 2026-10-27)"]
 fn fixture_05() {
     check(5);
 }

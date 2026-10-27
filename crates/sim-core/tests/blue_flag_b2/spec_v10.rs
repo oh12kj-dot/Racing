@@ -467,7 +467,7 @@ pub const FIXTURES_V10: [FixtureV10; 11] = [
         Fault::None,
         // The v8 value (re-frozen for the F-1 lead-deceleration and Commit span fixes,
         // docs/lateral-controller-redesign-results.md; the previous value was 0x98b12850ae8011ff). ADR-0011 S2 re-froze it from 0xb25915785a9b626b.
-        Expect::HeadBitwise(0x3da150341f7beb3e),
+        Expect::HeadBitwise(0xe0f8897df0eff156),
         AT_WARMUP,
         None,
         Release::Authority,
