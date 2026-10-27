@@ -293,3 +293,52 @@ already makes at tick 1.
 **Size.** Against the M1 commit (`bda2ba8`), `crates/`: 25 files changed, 1,444
 insertions, 7,845 deletions.
 
+
+## Audit result and fixes (2026-10-27, Opus)
+
+The independent audit returned **APPROVED WITH NOTES**. Nothing is blocking:
+the design is coherent and deterministic, and the CRITICAL invariants hold.
+The rule is Opus finding, then Sonnet fix, then Sonnet verification.
+
+**Fix now (one change set):**
+
+- **N1 (brake law vs. the `a_b` assumption).** When `v > v_safe` (the bound is
+  violated or binding), the Controller commands the brake pedal that yields
+  `a_b`. That is a feed-forward from the existing tyre brake cap, which stays
+  the ceiling, and it is floored by the current proportional law. The
+  guarantee then holds with the brake actually achievable after `tau`.
+- **N2 (horizon vs. braking capacity).** The assess horizon becomes
+  `max(look_ahead(v), d0 + v·tau + v²/(2·a_b,straight))`, capped at 750 m.
+  `a_b,straight` is the straight-line deliverable braking, the same as the
+  planner's `a_ref`.
+- **N3 (fail-open).** While the TrafficView is incomplete, the last complete
+  view is kept, aged by dead reckoning at constant speed for at most 1.0 s.
+  After that, `v_target` is capped at the current perceived speed until a
+  complete view returns.
+- **N4 (one lateral predictor).** Avoidance entry and hold use `PathCtx::relation`,
+  which means in path or currently overlapping, with the ruling's 0.3 m.
+  Hold keeps +0.2 m of hysteresis, so 0.5 m in total. The lateral-target
+  drift uses the same clamped prediction.
+- **N5.** Gap regulation `v_G` applies only in Following. In Avoiding, the
+  safety bound alone limits speed.
+- **N7.** `MIN_GAP_M` becomes the blue-flag-only `BLUE_FLAG_INIT_GAP_M` (value
+  unchanged, because the authority values are preregistered). The stale doc
+  on `follow_exit_range` is corrected.
+
+**Deferred to the overtaking slice (recorded, blocking for it):**
+
+- **N6:** side clearance for alongside cars, and ego width adjusted for yaw.
+- **N8:** light lateral damping at w = 1. Add a robustness design check
+  (stiffness ×0.6–1.0 with the 7-state relaxation model) and a 4–6 m step
+  case at 60 m/s to the stability spec.
+
+**Verification.**
+
+- The workspace passes with behavioural tests unchanged and the solo
+  invariant bitwise. N1 may change single-car digests only if a lone car
+  would ever be at `v > v_safe`, which needs another car; any change is
+  reported.
+- TASK-4-9 R1, R2 and the mixed field (criteria 1–3 plus the extras), and B2
+  v10 at 10/11 or better.
+
+Failures are reported, not tuned.

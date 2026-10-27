@@ -56,10 +56,12 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 - [x] 車種差（ADR-0010、実装b0a6d68、[結果](docs/phase-5-car-variation-results.md)）: spec gt_proto_b/c/d、World内spec別RacingLine cache、混合フィールドhelper。単一specのWorld・既存digest/goldenは不変（全workspace PASS、R2 0xa001cf04f9e6cb7a一致）。free-air: B pace1の直線最高速 +1.0 m/s、B pace1対C pace0は4.9 m/s差。混合24台60分（seed 0x4900_0001）: 基準1・2 PASS、基準3 centre 0違反、overtake 0、Commit 0（tow外98.0%）。**fixture P5-2c（事前登録1f4155e・1回実行）FAIL（P1/P2）**: Commit 0回、評価12,762 tickの96.6%がtow外、attackerは自車free-air比0.935で走り直線のgapが拡大（27→41 m）。P3〜P6 PASS。再試行・調整なし。
 
-# NEXT
+# NEXT SONNET TASK
 
-ADR-0011 S3受け入れ実行済み（[結果](docs/interaction-model-results.md)、HEAD cdea869、調整なし）: **NOT ACCEPTED_BY_TEST**。R1/R2/混合60分の基準1〜3・デッドロック0・Pressure進入>0・Pressure追従の最小車間≥2m（10.1〜13.0m）・接触はstart-phaseのみ、grid_spawn B2十周2本・S-02円形・S-08（二次事故2.8%）・B2 v10（10/11、#8既知）はPASS。**未達は1点のみ: 24台で青旗episodeがOutwardに入らない（NO_EXPOSURE）**。R1基準4とStage C構成（旗31・episode開始0、27件がOutward前にMissed、PasserNotClosing支配、接触・monitor 0、replay一致）。サイズ crates/ 103ファイル +2,293/−48,020。
-次は**この未達（NO_EXPOSURE）のOpus裁定**、受理されれば独立Opus監査（ADR-0011）。調整しない。
+[ADR-0011監査の修正](docs/interaction-model.md)（末尾「Audit result and fixes」）: N1（v>v_safe時にa_bを出すブレーキfeedforward）、N2（horizon拡張）、N3（不完全view時の保持→速度cap）、N4（Avoidanceもin-path判定を共有）、N5（v_GはFollowingのみ）、N7（定数改名・doc修正）。workspace＋R1/R2/混合＋B2 v10で検証。N6/N8は追い抜きスライスの前提として保持。Sonnet high。
+
+IMPORTANT IMPLEMENTATION CONTRACT:
+- 1台走行のdigestはbitwise不変（変われば報告）。行動assertion不変、新規RNG禁止、CRITICAL不変、sim-vehicle不変。結果を見て定数を変えない。
 
 ## 別件（B2外）
 
