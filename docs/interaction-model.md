@@ -342,3 +342,19 @@ The rule is Opus finding, then Sonnet fix, then Sonnet verification.
   v10 at 10/11 or better.
 
 Failures are reported, not tuned.
+
+**Ruling on B2 v10 #5 after the audit fixes (2026-10-27, Opus).**
+
+- The fixes keep the solo invariant bitwise and pass every behavioural test
+  except B2 v10 #5 (`blocked_return`).
+- The single-variable toggles isolate N5 ("v_G only in Following"). With N5
+  the passer follows the yielder with −1.6 m/s closing, so the trigger is
+  never met inside the 90 s. There are no contacts and no monitor events.
+- N5 is the contract's coherent design (Avoidance has no speed rule but the
+  safety bound), so it stays.
+- #5 is path-sensitive to the passer's trajectory. It is re-placed in
+  **fixtures v11**: re-place #5 only, from the rule's own trigger geometry,
+  with flag-free calibration and the predicate unchanged. Commit v11 before
+  its run.
+- If #5 cannot be placed so that a closing passer exists without scripting,
+  report it as a fixture limit, as with #8.
