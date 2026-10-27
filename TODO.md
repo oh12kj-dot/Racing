@@ -57,7 +57,9 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-P5-A前提（side clearance、egoの追従誤差つき予測、横剛性は公称のみ）完了（[結果](docs/phase-5-overtaking-results.md)末尾）。**次はP5-B: attack / alongside / complete / abort**（[設計](docs/phase-5-overtaking.md) P5-B）。Opus設計契約を先に確定してから Sonnet high で実装。
+P5-B（attack / alongside / complete / abort、実装73b5392）を実装・検証した（[結果](docs/phase-5-overtaking-results.md)末尾）。**受け入れ2・3・5はFAIL、4は空疎にPASS**: S-03/S-04は攻撃0回、R1/R2/mixedもovertake 0（digestはP5-Aと同一）。原因は証拠付きで特定済み: 攻撃条件は1241/998回成立したが、全てゲートG（コーナー出口までの横オフセット保持）で拒否された（直線506地点中、左26%・右12%しか通らない。レーシングラインがリミット近くを通るため、2.5 m保持がコーナーでコース外になる）。ワークスペース緑、solo bitwise、multi-car digest再凍結なし、B2 v11 10/11。
+
+**次は Opus 裁定**（定数は結果後に調整しない。停止規則どおり修正前に裁定）: ゲートGのspan（コーナー出口まで vs 中止地点まで）、または攻撃ラインがコーナー前にレーシングラインへ戻る設計。裁定後にfixtureを再事前登録して再実行。全て通れば独立Opus監査。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
 - 1台走行digest bitwise不変、行動assertion不変、新規RNG禁止、CRITICAL不変、sim-vehicle不変。

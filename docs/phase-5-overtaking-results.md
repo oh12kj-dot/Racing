@@ -152,3 +152,116 @@ against `t_plan(s_c)`, not `t_plan(s_ego)`); the ruling's single formula would d
 the prerequisite is to leave that case unchanged. (2) The TASK-4-9 runner is a scratch copy, as in the ADR-0011
 audit, because the registered harness refuses the changed sources; the digests above are current-code digests and
 are not re-registered.
+
+## P5-B: attack, alongside, complete, abort (2026-10-28)
+
+Implementation `73b5392` (phases `Assess → Pressure → Attack → Alongside → Complete | Abort`, contract items 1 to 6).
+Fixtures S-03 and S-04 (spec and runner `20fb7d9`, run once afterwards), then the race-level runs. **Result:
+acceptance items 2, 3 and 5 FAIL, and item 4 (S-07) passes only vacuously. No attack ever started, in any run.** No
+constant was tuned after any result. Items 1 and 6 hold.
+
+### Implementation (what the contract left open)
+
+`crates/sim-driver/src/attack.rs` (pure geometry) and `engagement.rs` (phases). The Driver arbitrates the lateral
+target as Avoidance > BlueFlag > Engagement > Scenario (`PathOwner::Engagement`); the P5-A side clearance still
+clamps whatever the owner. Interpretations made before any run:
+
+- **Braking zone** = a run of the reference speed profile that decreases over the 5 m scan step; `s_brake_exit` is the
+  end of that run. **Corner exit** = the first station after it from which the reference curvature stays below
+  0.002 /m for 30 m. **Inside** = the sign of the curvature at its largest magnitude from the zone start to the exit.
+  **Straight** = not in a braking zone and `|kappa| < 0.002`.
+- **closing_1s** = mean of `v - v_lead` over the last 60 Assess/Pressure ticks (perceived). Trigger (a) uses it,
+  trigger (b) uses `c_corner`; both need `>= 1.0 m/s`. The tow uses the Pressure law's `g_des` (with the extra gap).
+- **Gate G (attack)** = `check_geometry` body, denominator and heading gates over the transition and the constant
+  offset held **to the corner exit** (the envelope ratio is left to the Planner's offset-path lateral cap).
+  **Gate T** = the transition plus the 5 m probe, every car except the latched lead. Both read the same noisy view
+  as the Driver.
+- The Attack dwell is the time spent in Pressure before the next trigger. The abort station must be ahead of the ego
+  at the trigger (an attack that would abort on its first tick is not started). The abort test (neither Complete nor a
+  half-car overlap, `ds > sum of half lengths - min half length`) runs at the station and on every later tick. An
+  Abort that ends with the lead `sum of half lengths + 2 m` ahead returns by the same checked return as Complete
+  (gate T on every car, the lead included), then dwells 3 s; an Abort that ends with the ego `sum of half lengths +
+  3 m` ahead is Complete. Suppression by Avoidance/BlueFlag or loss of the opponent/view ends the attack with the
+  target released (counted separately: `attacks_suppressed`, `attacks_lost`).
+- Unit tests: 14 for the machine (`engagement/attack_tests.rs`, every rule and its negative case) and 6 for the
+  geometry (`attack/tests.rs`).
+
+### Workspace and invariants (item 1)
+
+`cargo test --release --workspace --no-fail-fast`: 57 test binaries, no failure; behavioural tests unchanged. Solo
+digests bitwise unchanged. **No multi-car digest changed, so there is no re-freeze table** (no attack starts in the
+tests that hash multi-car runs). fmt, clippy `-D warnings` and `git diff --check` are clean.
+
+### S-03 and S-04 (items 2, 3, 4), one run each
+
+| | S-03 straight pass (`gt_proto_b` pace 1 vs `gt_proto_c` pace 0, seed `0x5B000003`) | S-04 braking pass (`gt_proto_a` pace 1 vs pace 0, seed `0x5B000004`) |
+|---|---|---|
+| verdict | **FAIL** | **FAIL** |
+| attack episodes (triggers a / b) | 0 (0 / 0) | 0 (0 / 0) |
+| completed passes | 0 | 0 |
+| contact / contact episodes | none (no overlap tick) | none (0 of 0 episodes; the rate predicate needs at least one) |
+| heading_add max | 0.0000 (the engagement never started a path) | 0.0000 |
+| S-07 Alongside episodes (reaching a corner) | 0 (0), vacuous | 0 (0), vacuous |
+| Pressure entries / ticks | 20 / 6735 | 11 / 7007 |
+| `side_blocked_geometry` / `side_blocked_traffic` | **1241 / 0** | **998 / 0** |
+
+Failed predicates: S03-P1 (`PassByTriggerA`), S04-P1 (`PassByTriggerB`) and S04-P2 (`ContactRate`, no episode).
+Repeatability, no contact and the lateral predicate hold trivially. Evidence: `target/phase5-p5b/{s03_straight_pass,
+s04_braking_pass}.log`.
+
+**Cause (evidence).** The trigger conditions (Pressure, dwell, tow, `closing_1s` or `c_corner`, fresh view, free
+Planner) were met 1241 and 998 times, and **every one was refused by gate G over the span to the corner exit**
+(`side_blocked_geometry`); gate T was never reached. The racing line of Aoyama runs close to the limits (it keeps only
+0.57 m of body clearance above the 1 m margin at its tightest, and `t` is about -6.3 m on the long straight, 0.7 m
+from the right limit), and the attack line is a **constant** offset of 2.5 m from it, held through the corner. A
+read-only survey over all 506 straight stations that precede a braking zone (offset path to the corner exit at 60 m/s,
+lead on its racing line) gives:
+
+| side | passes gate G to the corner exit | first failure before the braking zone | inside the braking zone | after the zone, before the exit |
+|---|---|---|---|---|
+| left (+t) | 130 | 33 | 68 | 275 |
+| right (-t) | 59 | 265 | 84 | 98 |
+
+So gate G over the whole span passes at 26% (left) and 12% (right) of the stations, and the fixtures' Pressure/tow
+states (where `closing_1s` or `c_corner` reach 1 m/s) fall at stations where it does not. The constant-offset hold
+through the corner is what fails (the racing line is on the inside kerb at the apex and at the exit, so 2.5 m further
+in, or out, leaves the limits). Whether "the span to the exit of the next corner" is meant to be shortened (for example
+to the abort station, after which the return begins), or the attack line is meant to rejoin the racing line before the
+corner, is a design question for Opus. Nothing was changed.
+
+A second observation for the braking pass (b): the abort station `s_brake_exit - L_ret - 5 m` lies before the zone
+start whenever the braking point is nearer than about `L_ret` (about 140 m at 60 m/s), so a (b) attack that passes
+gate G would have to reach a half-car overlap within roughly the first 60 to 100 m of its pull-out.
+
+### Race level (item 5): TASK-4-9 R1, R2 and mixed (scratch runner, deleted)
+
+Registered harness plus the `mixed` option, the deadlock monitor and the attack counters; criteria unchanged; 216,000
+ticks, 24 cars, blue flags wired; seeds R1 `0x5C000001`, R2 and mixed `0x49000001`. The digests are **identical to
+the P5-A table**: nothing changed because no car ever attacked.
+
+| | R1 | R2 | Mixed |
+|---|---|---|---|
+| digest | `0xe4be138f5ca63b89` | `0xe0df14afad79c7f3` | `0xa6bc98af5e00cae9` |
+| criteria 1 / 2 / 3 / 4 | PASS x4 (flags 32, started 0) | PASS x4 (flags 31) | PASS x4 (flags 29) |
+| deadlock | 0; slowest 10.45 m/s | 0; 10.92 m/s | 0; 11.86 m/s |
+| Pressure entries | 214 | 209 | 174 |
+| attacks / alongside / completions / aborts | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+| `side_blocked_geometry` / traffic | 3003 / 0 | 3481 / 0 | 7006 / 0 |
+| overtakes (after start) | **0 (0)** | **0 (0)** | **0 (0)** |
+| contacts, all kinds | 0 | 0 | 0 |
+| contacts during Attack/Alongside, per Attack episode | n/a (0 episodes) | n/a | n/a |
+
+Item 5 fails on "overtakes after the start phase above 0" (and the 15% predicate has no episode). Criteria 1 to 3 and
+the deadlock check pass.
+
+### B2 fixtures v11 (item 6)
+
+Unchanged runner: 10 of 11 (fixtures 1 to 7, 9, 10, 11 pass; #8 is the known fixture limit). No regression.
+
+### Deviations and notes
+
+(1) The abort station must lie ahead at the trigger (a precondition added before any run). (2) Gate T is evaluated
+over the transition plus the probe only, not the whole span (a gate T over seconds of constant-speed prediction with
+`t^2` uncertainty would refuse almost every state in a 24-car field). (3) The race-level runner is a scratch copy; the
+digests are current-code digests, not re-registered. (4) Stop rule: this is the first failure of items 2, 3 and 5;
+the cause above is a design question, so an Opus ruling is requested before any amendment.
