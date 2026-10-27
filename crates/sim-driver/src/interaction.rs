@@ -181,7 +181,21 @@ impl PathCtx<'_> {
         let s_c = self.track.wrap_s(self.ego_s + ds);
         let t_plan = (self.planned_t)(s_c);
         if self.offset_active {
-            return t_plan;
+            // Tracking error (ruling 2026-10-28): the ego is not necessarily on the path
+            // yet. The error `e_track = t_ego - t_path(s_ego)` decays over the production
+            // transition length. On the path (`e_track = 0`) the result is exactly the
+            // path value.
+            let e_track = self.ego_t - (self.planned_t)(self.track.wrap_s(self.ego_s));
+            if e_track == 0.0 {
+                return t_plan;
+            }
+            let l_conv = (self.transition_len)(e_track.abs());
+            let remaining = if l_conv > 0.0 {
+                (1.0 - ds / l_conv).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            return t_plan + e_track * remaining;
         }
         let delta = t_plan - self.ego_t;
         let l_conv = (self.transition_len)(delta.abs());
@@ -278,6 +292,66 @@ pub(crate) fn pressure_time_gap(aggression: f64, tau: f64) -> f64 {
         .max(tau + PRESSURE_H_TAU_MARGIN_S)
 }
 
+/// Lateral gap kept to a car alongside, over the sum of the yaw-projected half widths [m]
+/// (Phase 5 P5-A1 side clearance).
+pub(crate) const SIDE_CLEARANCE_M: f64 = 0.6;
+/// Longitudinal margin over the sum of the half lengths inside which a car is a lateral
+/// keep-out [m].
+pub(crate) const SIDE_KEEP_OUT_LONG_MARGIN_M: f64 = 2.0;
+
+/// The ego's own body for the side clearance: half dimensions and the yaw relative to the
+/// track axes (the width is yaw-projected exactly as the other car's is).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct EgoBody {
+    /// Half length [m].
+    pub half_length: f64,
+    /// Half width [m].
+    pub half_width: f64,
+    /// Body yaw relative to the track tangent [rad].
+    pub yaw_rel: f64,
+}
+
+/// Side clearance (N6, the space obligation D4): clamps the ego's lateral target `t_target`
+/// (track-local, [m]) so that it keeps `|t - t_other| >= Σ yaw-projected half widths +
+/// SIDE_CLEARANCE_M` to every car in longitudinal overlap
+/// (`|ds| < Σ half lengths + SIDE_KEEP_OUT_LONG_MARGIN_M`), always on the side the ego is
+/// currently on (`ego_t >= t_other` is left). Left-side cars give a lower bound, right-side
+/// cars an upper bound; if the two cross (squeezed between cars) the target is the
+/// midpoint. A target that already satisfies every bound is returned unchanged
+/// (bitwise), so it has no effect without overlapping cars.
+///
+/// The clamp only changes the *target*; the Planner starts an `OffsetPath` transition to it,
+/// so the ego is never moved by a step.
+pub(crate) fn side_clearance_target(
+    cars: impl Iterator<Item = PerceivedCar>,
+    ego: &EgoBody,
+    ego_t: f64,
+    t_target: f64,
+) -> f64 {
+    let (ego_hl, ego_hw) = projected_half_extents(ego.half_length, ego.half_width, ego.yaw_rel);
+    let mut lower = f64::NEG_INFINITY;
+    let mut upper = f64::INFINITY;
+    for c in cars {
+        let (c_hl, c_hw) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+        if c.ds.abs() >= ego_hl + c_hl + SIDE_KEEP_OUT_LONG_MARGIN_M {
+            continue;
+        }
+        let required = ego_hw + c_hw + SIDE_CLEARANCE_M;
+        if ego_t >= c.t {
+            lower = lower.max(c.t + required);
+        } else {
+            upper = upper.min(c.t - required);
+        }
+    }
+    if t_target >= lower && t_target <= upper {
+        return t_target;
+    }
+    if lower > upper {
+        return 0.5 * (lower + upper);
+    }
+    t_target.clamp(lower, upper)
+}
+
 /// The lead and the safety bound over the perceived cars (`cars` in any order).
 /// `v` is the ego's perceived speed, `a_brake_straight` the straight-line braking that
 /// sets the horizon ([`assess_horizon`]).
@@ -368,6 +442,95 @@ mod tests {
             transition_len: &|_| 5.0,
         };
         assess(cars.iter().copied(), v, 8.0, 8.0, 0.4, &ctx)
+    }
+
+    fn ego_body() -> EgoBody {
+        EgoBody {
+            half_length: EGO_HL,
+            half_width: EGO_HW,
+            yaw_rel: 0.0,
+        }
+    }
+
+    /// Required lateral distance to a straight, same-size car: 0.95 + 0.95 + 0.6.
+    const REQUIRED_M: f64 = 2.5;
+
+    #[test]
+    fn side_clearance_stops_a_defender_turning_in_on_a_car_alongside() {
+        // The attacker is alongside on the right (t = -3), the defender at t = 0 wants to move
+        // to t = -2 (towards it): the target stays on its own side, 2.5 m off the attacker.
+        let attacker = car(1, 0.0, -3.0, 50.0);
+        let t = side_clearance_target([attacker].into_iter(), &ego_body(), 0.0, -2.0);
+        assert!((t - (-3.0 + REQUIRED_M)).abs() < 1e-12, "{t}");
+        // A target already clear of it is left alone, bitwise.
+        let clear = -0.4;
+        let t = side_clearance_target([attacker].into_iter(), &ego_body(), 0.0, clear);
+        assert_eq!(t.to_bits(), clear.to_bits());
+    }
+
+    #[test]
+    fn side_clearance_stops_an_attacker_squeezing_the_defender() {
+        // The attacker (ego, t = -3) is on the right of the defender at t = 0 and wants to
+        // move in to t = -1: it stays 2.5 m to the right.
+        let defender = car(2, 1.0, 0.0, 50.0);
+        let t = side_clearance_target([defender].into_iter(), &ego_body(), -3.0, -1.0);
+        assert!((t - (0.0 - REQUIRED_M)).abs() < 1e-12, "{t}");
+        // On the left of the defender the clamp is the mirror image.
+        let t = side_clearance_target([defender].into_iter(), &ego_body(), 3.0, 1.0);
+        assert!((t - REQUIRED_M).abs() < 1e-12, "{t}");
+    }
+
+    #[test]
+    fn side_clearance_has_no_effect_without_longitudinal_overlap() {
+        // Σ half lengths + 2 m = 6.8 m: a car 6.8 m or more away is no keep-out.
+        for ds in [6.8, 30.0, -6.8, -30.0] {
+            let other = car(1, ds, -0.5, 50.0);
+            for target in [-0.7, 0.0, 1.3] {
+                let t = side_clearance_target([other].into_iter(), &ego_body(), 0.0, target);
+                assert_eq!(t.to_bits(), target.to_bits(), "ds {ds} target {target}");
+            }
+        }
+        // Just inside the keep-out it applies (a car behind counts as well).
+        let other = car(1, -6.7, -0.5, 50.0);
+        let t = side_clearance_target([other].into_iter(), &ego_body(), 0.0, -0.7);
+        assert!((t - (-0.5 + REQUIRED_M)).abs() < 1e-12, "{t}");
+        // No car at all.
+        let t = side_clearance_target(std::iter::empty(), &ego_body(), 0.0, 0.123);
+        assert_eq!(t.to_bits(), 0.123_f64.to_bits());
+    }
+
+    #[test]
+    fn side_clearance_projects_both_widths_by_the_yaw() {
+        let mut other = car(1, 0.0, -4.0, 50.0);
+        other.yaw_rel = 0.5;
+        let ego = EgoBody {
+            yaw_rel: -0.3,
+            ..ego_body()
+        };
+        let (_, hw_o) = projected_half_extents(other.half_length, other.half_width, 0.5);
+        let (_, hw_e) = projected_half_extents(EGO_HL, EGO_HW, -0.3);
+        assert!(hw_o > 0.95 && hw_e > 0.95);
+        let t = side_clearance_target([other].into_iter(), &ego, 0.0, -3.0);
+        assert!(
+            (t - (-4.0 + hw_o + hw_e + SIDE_CLEARANCE_M)).abs() < 1e-12,
+            "{t}"
+        );
+    }
+
+    #[test]
+    fn side_clearance_between_two_cars_centres_when_the_bounds_cross() {
+        // Cars at t = +3 and t = -3 alongside leave the corridor [-0.5, 0.5].
+        let left = car(1, 0.0, 3.0, 50.0);
+        let right = car(2, 0.0, -3.0, 50.0);
+        // Ego at 0.2 is left of the right car (lower bound -0.5) and right of the left car
+        // (upper bound 0.5): both satisfied by 0.0, so a target of 0.0 is unchanged.
+        let t = side_clearance_target([left, right].into_iter(), &ego_body(), 0.2, 0.0);
+        assert_eq!(t.to_bits(), 0.0_f64.to_bits());
+        // Squeezed (cars at +1.5 and -1.5): lower 1.0 > upper -1.0 -> midpoint.
+        let left = car(1, 0.0, 1.5, 50.0);
+        let right = car(2, 0.0, -1.5, 50.0);
+        let t = side_clearance_target([left, right].into_iter(), &ego_body(), 0.0, 0.7);
+        assert_eq!(t, 0.0);
     }
 
     fn run(cars: &[PerceivedCar], planned: &dyn Fn(f64) -> f64, v: f64) -> Interaction {
@@ -480,6 +643,79 @@ mod tests {
         };
         let out = assess(std::iter::once(c), 40.0, 8.0, 8.0, 0.4, &ctx);
         assert!(out.lead.is_some());
+    }
+
+    fn offset_ctx<'a>(
+        track: &'a Track,
+        ego_t: f64,
+        planned_t: &'a dyn Fn(f64) -> f64,
+        transition_len: &'a dyn Fn(f64) -> f64,
+    ) -> PathCtx<'a> {
+        PathCtx {
+            track,
+            ego_s: 1000.0,
+            ego_t,
+            ego_speed: 0.0,
+            ego_half_length: EGO_HL,
+            ego_half_width: EGO_HW,
+            planned_t,
+            offset_active: true,
+            transition_len,
+        }
+    }
+
+    /// Ruling 2026-10-28: on the path the prediction is the path value, bitwise.
+    #[test]
+    fn prediction_on_the_path_is_bitwise_the_path_value() {
+        let track = track();
+        let planned = |s: f64| 0.37 + 0.013 * (s - 1000.0) + 1e-3 * (s * 0.1).sin();
+        let len = |d: f64| 20.0 + 3.0 * d;
+        let ego_t = planned(1000.0);
+        let ctx = offset_ctx(&track, ego_t, &planned, &len);
+        for ds in [-3.0, 0.0, 0.5, 4.72, 17.0, 60.0, 400.0] {
+            let want = planned(track.wrap_s(1000.0 + ds));
+            assert_eq!(ctx.predicted_ego_t(ds).to_bits(), want.to_bits(), "ds {ds}");
+        }
+    }
+
+    /// Off the path the tracking error decays linearly over the transition length.
+    #[test]
+    fn prediction_off_the_path_decays_to_the_path() {
+        let track = track();
+        let planned = |_s: f64| 0.4;
+        let len = |_d: f64| 35.0;
+        let ctx = offset_ctx(&track, -2.52, &planned, &len);
+        assert!((ctx.predicted_ego_t(0.0) - -2.52).abs() < 1e-12);
+        assert!((ctx.predicted_ego_t(17.5) - (0.4 - 2.92 * 0.5)).abs() < 1e-12);
+        assert_eq!(ctx.predicted_ego_t(35.0), 0.4);
+        assert_eq!(ctx.predicted_ego_t(200.0), 0.4);
+        // Monotone toward the path.
+        let mut prev = f64::NEG_INFINITY;
+        for i in 0..=40 {
+            let t = ctx.predicted_ego_t(i as f64);
+            assert!(t >= prev);
+            prev = t;
+        }
+        // A zero transition length means no remaining error ahead of the ego.
+        let zero = |_d: f64| 0.0;
+        let ctx = offset_ctx(&track, -2.52, &planned, &zero);
+        assert_eq!(ctx.predicted_ego_t(1.0), 0.4);
+    }
+
+    /// Race-start geometry: P2 sits 2.1 m off a fresh side-clearance path and the pole
+    /// car is 4.7 m ahead and 2.3 m to the left of the track centre. The ego is not
+    /// there yet, so the pole car is not in its path (the path alone would say it is).
+    #[test]
+    fn a_pole_car_is_not_in_path_while_the_ego_is_still_off_the_new_path() {
+        let track = track();
+        let planned = |s: f64| -0.40 + 0.13 * (s - 1000.0);
+        let len = |_d: f64| 35.5;
+        let pole = car(0, 4.72, 2.31, 0.0);
+        let ctx = offset_ctx(&track, -2.52, &planned, &len);
+        assert!(!ctx.relation(&pole).0);
+        // Same geometry with the ego on the path: the old behaviour (in path).
+        let on = offset_ctx(&track, -0.40, &planned, &len);
+        assert!(on.relation(&pole).0);
     }
 
     #[test]

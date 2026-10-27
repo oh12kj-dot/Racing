@@ -197,7 +197,9 @@ const GOLDEN_CAPTURE: u64 = 0x2e8b_b6ad_0c83_64ce;
 // Re-frozen for ADR-0011 S2 (one perception channel and one longitudinal law; Avoidance
 // without a speed rule); previous 0x5191_e80f_9320_7c3d. The two solo digests above are
 // unchanged: with no car in path the Driver output is bitwise the free-air output.
-const GOLDEN_AVOIDANCE: u64 = 0xe8ff_07a8_52fc_2b2a;
+// Re-frozen for P5-A side clearance (two cars: the stopped car is a lateral keep-out while
+// alongside); previous 0xe8ff_07a8_52fc_2b2a. The solo digests are unchanged.
+const GOLDEN_AVOIDANCE: u64 = 0x9446_86d1_f2c1_b5d6;
 
 #[test]
 fn no_signal_scenario_offsets_match_head() {

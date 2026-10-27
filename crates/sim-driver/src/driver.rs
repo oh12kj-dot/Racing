@@ -10,7 +10,10 @@ use crate::decision::{time_gap, Decision, DriverIntent, HazardContext};
 use crate::engagement::{
     EngagementBelief, EngagementInput, EngagementMachine, EngagementStatus, Pressure,
 };
-use crate::interaction::{assess, brake_accel, pressure_time_gap, reaction_lag, GapLaw, PathCtx};
+use crate::interaction::{
+    assess, brake_accel, pressure_time_gap, reaction_lag, side_clearance_target, EgoBody, GapLaw,
+    PathCtx,
+};
 use crate::lateral::PathOwner;
 use crate::lock_release::LockRelease;
 use crate::model::{DriverModel, DriverModelError, DriverState};
@@ -356,6 +359,29 @@ impl Driver {
             yield_out.target,
             obs.target_offset_m,
         );
+        // Side clearance (Phase 5 P5-A1, audit N6): whoever owns the lateral target, it keeps
+        // the side clearance to every car in longitudinal overlap, on the side the ego is on.
+        // Only the target is clamped (the Planner enters it through an OffsetPath); without an
+        // overlapping car the target is returned unchanged.
+        let target_offset = {
+            let t_ref = obs.trajectory.t_at(s_p);
+            let wanted = t_ref + target_offset;
+            let clamped = side_clearance_target(
+                view.relative_cars(obs.track),
+                &EgoBody {
+                    half_length: obs.ego_half_length,
+                    half_width: obs.ego_half_width,
+                    yaw_rel: perceived.heading_error,
+                },
+                perceived.t,
+                wanted,
+            );
+            if clamped == wanted {
+                target_offset
+            } else {
+                clamped - t_ref
+            }
+        };
         // 新規開始する横経路の所有者タグ（値・分岐には影響しない。TASK-4-8 B2-1）。
         self.planner.set_target_owner(target_owner);
         self.planner.set_speed_cap(yield_out.cap);
