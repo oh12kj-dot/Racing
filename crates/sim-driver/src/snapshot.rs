@@ -104,6 +104,14 @@ impl TrafficSnapshot {
         &self.cars
     }
 
+    /// A copy without the car `id` (same completeness, issue and age). Gate T of an
+    /// attack leaves out the latched lead, which side clearance governs instead.
+    pub(crate) fn without_car(&self, id: u32) -> TrafficSnapshot {
+        let mut out = self.clone();
+        out.cars.retain(|c| c.id != id);
+        out
+    }
+
     /// [`TrafficSnapshot::map_cars`] for data held for `ticks` more ticks: `now_tick` and
     /// the sample tick advance together, so the snapshot's age is unchanged (the cars
     /// themselves are moved on by `f`).
