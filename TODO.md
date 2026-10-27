@@ -58,7 +58,8 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT
 
-ADR-0011 S2完了（master、merge: ADR-0011 S2）。次は**S3受け入れ実行**（[interaction-model.md](docs/interaction-model.md)の受け入れ基準: TASK-4-9 R1/R2/混合60分、grid_spawn B2十周・S-02・S-08・Stage C構成、その後に独立Opus監査）。基準未達は証拠付きで報告し、調整しない。
+ADR-0011 S3受け入れ実行済み（[結果](docs/interaction-model-results.md)、HEAD cdea869、調整なし）: **NOT ACCEPTED_BY_TEST**。R1/R2/混合60分の基準1〜3・デッドロック0・Pressure進入>0・Pressure追従の最小車間≥2m（10.1〜13.0m）・接触はstart-phaseのみ、grid_spawn B2十周2本・S-02円形・S-08（二次事故2.8%）・B2 v10（10/11、#8既知）はPASS。**未達は1点のみ: 24台で青旗episodeがOutwardに入らない（NO_EXPOSURE）**。R1基準4とStage C構成（旗31・episode開始0、27件がOutward前にMissed、PasserNotClosing支配、接触・monitor 0、replay一致）。サイズ crates/ 103ファイル +2,293/−48,020。
+次は**この未達（NO_EXPOSURE）のOpus裁定**、受理されれば独立Opus監査（ADR-0011）。調整しない。
 
 ## 別件（B2外）
 
