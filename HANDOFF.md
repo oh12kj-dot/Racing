@@ -1,15 +1,16 @@
 # HANDOFF.md — 現在状態
 
 更新: 2026-10-27。作業場所: C:\AI\App_Dev\Racing。
-更新開始HEAD: 6886799。文書自身のcommitは git log -1 で確認。
+更新開始HEAD: a909097。文書自身のcommitは git log -1 で確認。
 
 ## 再開点
 
-**Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）。** Phase 5 は P5-1g＋Amendment 7、P5-2＋Amendment 1 まで実装・検証済み。fixture P5-2a・P5-2b・P5-2c は全てFAIL。**次は下記1のS3未達（NO_EXPOSURE）のOpus裁定（TODO の NEXT）**。
+**Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）。** Phase 5 は P5-1g＋Amendment 7、P5-2＋Amendment 1、車種差（ADR-0010）まで実装・検証済みで、fixture P5-2a/b/c は全てFAIL。**次は下記1の土台の上での追い抜きスライスのOpus設計（TODO の NEXT）**。
 
-1. **ADR-0011 相互作用モデル再設計（[docs/interaction-model.md](docs/interaction-model.md)）: S1・S2・S3実行済み。** S3は[結果](docs/interaction-model-results.md)のとおり **NOT ACCEPTED_BY_TEST**（調整なし）。R1/R2/混合60分はrear-end・bunching（centre）・デッドロック・Pressure条件すべてPASS、長時間ゲート（grid_spawn B2、S-02円形、S-08、B2 v10 10/11）もPASS。**未達は1点: 24台で青旗episodeがOutwardに入らない（R1基準4とStage C構成がNO_EXPOSURE、旗31・開始0、PasserNotClosing支配、接触0）。次はそのOpus裁定、受理後に独立Opus監査**（TODO の NEXT）。
-2. note: 判定4 R1 は NO_EXPOSURE（旗0、周回遅れなし）。青旗は B2 fixtures と Stage C で受け入れ済み。周回遅れが発生するようになったら Stage C を再実行。
-3. Phase 5 材料: drop-off候補148/161（ヘアピンs≈3280に集中）、overtake 0、car22→21 ヘアピン出口は centre gap 約9-15m / 約13m/s。
+1. **ADR-0011 相互作用モデル（[docs/interaction-model.md](docs/interaction-model.md)）: ACCEPTED_BY_TEST（R1 criterion 4 の NO_EXPOSURE は note 付き）、独立監査 APPROVED WITH NOTES、監査修正 N1〜N5・N7 を実装・検証済み（コード 7d1d8e8）。** [検証結果](docs/interaction-model-results.md)（末尾）: workspace全PASS、単独走行digestはbitwise不変、5つのdigestを再凍結。B2 fixtures は v11（10/11、#5を再配置、#8は既知のfixture限界）で、v10は削除。R1/R2/混合60分は完全性・rear-end・bunching（centre）・デッドロック・Pressure条件（最小Pressure車間9.4〜12.1 m）すべてPASS、接触はスタート局面のみ、overtake 0、青旗は旗27〜34でOutward 0。
+   **未実装（追い抜きスライスの前提・blocking）: N6 並走車への側方クリアランス＋ヨー考慮の自車幅、N8 w=1 の軽い横ダンピング＋頑健性チェック。**
+2. note: 青旗は B2 fixtures と Stage C で受け入れ済み。24台R1ではNO_EXPOSURE（PasserNotClosing支配、旗31・開始0）。時間ベースtrigger（`yielding.rs`）は将来案、authority値は事前登録のため未適用。
+3. Phase 5 材料: drop-off候補はヘアピンs≈3280に集中、overtake 0、car22→21 ヘアピン出口は centre gap 約9-15m / 約13m/s（S3時点）。スタート局面の接触ticksはS3より増加（344/273/278 tick、深さ0.03 m未満、除外窓内）。
 
 ## 証拠と限界
 

@@ -156,3 +156,77 @@ Net: 45,727 lines removed. The S2 delta alone (against `bda2ba8`) is in [interac
   applied here, because the authority values are preregistered.
 - **Verdict:** ADR-0011 is `ACCEPTED_BY_TEST (ADR-0008)` with the exposure note.
   A bounded independent Opus audit follows.
+
+
+# ADR-0011 audit fixes: verification (2026-10-27)
+
+Code: `7d1d8e8` (N1 to N5 and N7 of "Audit result and fixes" in [interaction-model.md](interaction-model.md)).
+Each run below was made once, nothing tuned or retried. N6 and N8 are not part of this change.
+
+## Verdict
+
+The fixes keep the solo invariant bitwise and every behavioural test passes (workspace `--no-fail-fast`: no failure;
+fmt, clippy `-D warnings` and diff-check clean). The one behavioural casualty, B2 v10 #5, is re-placed in fixtures v11
+(10/11, #8 the known fixture limit). R1, R2 and the mixed field pass criteria 1 to 3, the deadlock and the Pressure
+extras; R1 criterion 4 is still `NO_EXPOSURE` (the accepted note of the S3 ruling).
+
+## Re-frozen digests (old to new)
+
+| Test | Old | New |
+|---|---|---|
+| `sim-driver` avoidance golden (stopped car 90 m, 2 cars) | `0xd76a18cae952d79d` | `0xe8ff07a852fc2b2a` |
+| `task4_4_inactivity` (b) | `0xaa8fa0aba7ffca0b` | `0x8f2aaf4bbd4456f4` |
+| `blue_flag_transport` frozen pre-B1 trace (2 tests) | `0xd9d313fca69f0754` | `0x5689a371b498a76f` |
+| `blue_flag_transport` straight launch (refreshed signals) | `0x6529d026b9523d2d` | `0xc5c00dc915602d3e` |
+| B2 fixture 11 flag-free baseline | `0x3da150341f7beb3e` | `0xe0f8897df0eff156` |
+
+Unchanged: `task4_4` (a) and (c), the `sim-driver` no-signal scenario and capture goldens (solo, bitwise).
+The registered TASK-4-9 digests are not re-registered (see Method).
+
+## B2 fixtures
+
+v10 #5 (`blocked_return`, passer 90 m behind) no longer has a closing passer after N5 (-1.6 m/s, no trigger in 90 s,
+no contact, no monitor event; ruling in interaction-model.md). Re-placed in v11 from the existing closing-passer layout
+of fixtures 1, 3, 4, 7 (flag-free only, predicate unchanged): **10 of 11 PASS**, #8 fails as in v10, 0 contacts or
+monitor events. [Results v11](phase-4-blue-flag-b2-fixture-results-v11.md). The v10 runner and spec are removed.
+
+## TASK-4-9 R1, R2 and the mixed field
+
+Method as in S3 above: a scratch copy of the harness (untracked, deleted before the commit), criteria and metric code
+unchanged, plus the `mixed` option and the extras (deadlock, Pressure counters, Pressure-follower gap), run on `7d1d8e8`
+with seeds R1 `0x5C00_0001`, R2 and mixed `0x4900_0001`; 216,000 ticks, 24 cars, blue flags wired (about 8.5 min each,
+three in parallel). Evidence: `target/s3-audit/{r1,r2,mixed}.{summary.txt,log,digest}`. The digests below are the
+current-code digests; the registered R1/R2 digests are not re-registered.
+
+| | R1 | R2 | Mixed |
+|---|---|---|---|
+| digest | `0x8493cd3977fb43a5` | `0x25f792b2d57e602e` | `0xec3b83d43705acf8` |
+| 1 integrity | PASS | PASS | PASS |
+| 2 rear-end outside excluded windows | PASS (0 ticks) | PASS (0) | PASS (0) |
+| 3 bunching, **centre gap** < 6 m for > 1 s | PASS (0 violations, longest 0 ticks) | PASS (0) | PASS (0) |
+| 3 bunching, bumper gap (history) | 0 | 0 | 0 |
+| 4 blue flag | **`NO_EXPOSURE`**: flags 31, started 0, completed 0 (missed 27) | PASS (flags 34, started 0, missed 30; zero episodes reported) | PASS (flags 27, started 0, missed 24) |
+| deadlock (on-track, not held, < 2 m/s for > 5 s) | 0; slowest on-track car 10.22 m/s at s 3342.7 | 0; 10.04 m/s at s 3333.9 | 0; 10.09 m/s at s 3341.9 |
+| Pressure entries | 202 (car 21: 113, car 2: 51) | 216 (car 21: 128, car 2: 59) | 189 (car 21: 136, car 17: 30) |
+| Pressure samples (opponent ahead) | 47,543 | 54,354 | 64,499 |
+| min bumper gap of a Pressure follower, any lateral offset (>= 2.0 m required) | 9.38 m (tick 11550, car 21 behind 20, s 3352.5, \|dt\| 3.3 m) | 9.55 m (tick 5838, car 19 behind 18, s 3312.3, \|dt\| 1.8 m) | 12.09 m (tick 16772, car 21 behind 20, s 3297.3, \|dt\| 4.9 m) |
+| same lane (\|dt\| < 2.5 m) | 11.00 m | 9.55 m | 12.13 m |
+| ticks below 2.0 m | 0 | 0 | 0 |
+| overtakes | 0 | 0 | 0 |
+| laps per car / retirements | 40 to 41 / 0 | 40 to 41 / 0 | 40 to 41 / 0 |
+
+Contacts by kind (all start phase, on the start straight at s 4077 to 4132, side axis, depth at most 0.026 m, inside
+the excluded start window, no attributable contact, no monitor event in any window):
+
+| Kind | R1 | R2 | Mixed |
+|---|---|---|---|
+| start phase | 344 ticks, 8 runs | 273 ticks, 8 runs | 278 ticks, 6 runs |
+| rear-end / side / other | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
+
+Against the S3 runs (99 / 38 / 39 start-phase contact ticks in 4 / 2 / 2 runs) the start-phase contact count is higher
+(more pairs: cars 6-7 and 13-14 now touch as well, always at depth below 0.03 m, ticks 247 to 351 after the green flag at
+120). Reported, not investigated here; they are outside the criteria's windows.
+
+Observations. Blue flags: 31 / 34 / 27 issued, none reaches Outward (the S3 pattern, `PasserNotClosing`
+dominant); the exposure note of the S3 ruling stands. Overtakes stay 0 (no overtaking behaviour exists yet, the next
+slice). Laps per car are unchanged at 40 to 41.

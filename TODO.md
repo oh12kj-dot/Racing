@@ -1,6 +1,5 @@
 # TODO.md — 現在実行するタスク
-
-更新: 2026-10-26。まず[HANDOFF](HANDOFF.md)を読む。
+更新: 2026-10-27。まず[HANDOFF](HANDOFF.md)を読む。
 現在: **Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）**。以下のTASK-4-8/B2記述は履歴（Phase 4内で完了）。Phase 5は P5-1〜P5-1g 実装済み（P5-1g は gap述語 PASS・P3のみ FAIL）、Amendment 7（周回遅れ除外・world_to_track Newton fallback・最小車間確認）実装・検証済み。P5-2（実装9f7f57c）・Amendment 1（実装3f94120）実装済み、fixture P5-2a/P5-2b は2回ともFAIL（下記）。次は Opus の再設計提案（stop rule）。
 [有限観測](docs/phase-4-blue-flag-forward-settling-results.md)は2,503,008候補の全件照合と全6出力の未改変SHA256再現まで完了。
 B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（ADR-0008）、B2-1〜B2-3、Amendment 2（448ea2d）、Amendment 3（cdae4d0）、Amendment 4（ea9a1ef）、Amendment 5（c642e98: 通過回廊=基準trajectory周り）実装済み。fixture v1は4/11 PASS、v2は1/11、v3は4/11、v4は8/11、v5（事前登録2caefa6、event-relative trigger）は8/11 PASS・3 FAIL、v6（事前登録7b81b60、Amendment 6）は9/11 PASS・2 FAIL、v7（事前登録777660d、Amendment 7）は10/11 PASS・1 FAIL（[結果v7](docs/phase-4-blue-flag-b2-fixture-results-v7.md)、[結果v6](docs/phase-4-blue-flag-b2-fixture-results-v6.md)、[v5](docs/phase-4-blue-flag-b2-fixture-results-v5.md)、[v4](docs/phase-4-blue-flag-b2-fixture-results-v4.md)、[v3](docs/phase-4-blue-flag-b2-fixture-results-v3.md)、v1/v2は[v1](docs/phase-4-blue-flag-b2-fixture-results.md)・[v2](docs/phase-4-blue-flag-b2-fixture-results-v2.md)に保持）。reserved-C2-ownershipは未証明。
@@ -56,12 +55,15 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 - [x] 車種差（ADR-0010、実装b0a6d68、[結果](docs/phase-5-car-variation-results.md)）: spec gt_proto_b/c/d、World内spec別RacingLine cache、混合フィールドhelper。単一specのWorld・既存digest/goldenは不変（全workspace PASS、R2 0xa001cf04f9e6cb7a一致）。free-air: B pace1の直線最高速 +1.0 m/s、B pace1対C pace0は4.9 m/s差。混合24台60分（seed 0x4900_0001）: 基準1・2 PASS、基準3 centre 0違反、overtake 0、Commit 0（tow外98.0%）。**fixture P5-2c（事前登録1f4155e・1回実行）FAIL（P1/P2）**: Commit 0回、評価12,762 tickの96.6%がtow外、attackerは自車free-air比0.935で走り直線のgapが拡大（27→41 m）。P3〜P6 PASS。再試行・調整なし。
 
-# NEXT SONNET TASK
+# NEXT（Opus設計）
 
-[ADR-0011監査の修正](docs/interaction-model.md)（末尾「Audit result and fixes」）: N1（v>v_safe時にa_bを出すブレーキfeedforward）、N2（horizon拡張）、N3（不完全view時の保持→速度cap）、N4（Avoidanceもin-path判定を共有）、N5（v_GはFollowingのみ）、N7（定数改名・doc修正）。workspace＋R1/R2/混合＋B2 v10で検証。N6/N8は追い抜きスライスの前提として保持。Sonnet high。
+**Phase 5 追い抜きスライスの設計契約（Opus、ADR-0011 の土台の上）。** ADR-0011 は ACCEPTED_BY_TEST（R1 criterion 4 の NO_EXPOSURE は note 付き）、独立監査 APPROVED WITH NOTES、監査修正 N1〜N5・N7 は検証済み（[結果](docs/interaction-model-results.md) 末尾、B2 fixtures v11 10/11）。overtake は 0 のまま。
 
-IMPORTANT IMPLEMENTATION CONTRACT:
-- 1台走行のdigestはbitwise不変（変われば報告）。行動assertion不変、新規RNG禁止、CRITICAL不変、sim-vehicle不変。結果を見て定数を変えない。
+前提（このスライスの設計に含める。blocking）:
+- N6: 並走車への側方クリアランス、ヨーを考慮した自車幅。
+- N8: w = 1 での軽い横方向ダンピング。安定性仕様に頑健性チェック（剛性 ×0.6〜1.0、7状態緩和モデル）と 60 m/s・4〜6 m ステップを追加。
+
+設計に含める制約: AI は steering/throttle/brake/gear/clutch/drs のみ出力、乱数は原因側のみ、順位は (laps_completed, s)、固定ステップ、sim-vehicle/sim-driver の凍結境界は Opus 契約で扱う。決定済みの結果は変更しない（再凍結は報告）。
 
 ## 別件（B2外）
 
