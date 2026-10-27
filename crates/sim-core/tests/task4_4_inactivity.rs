@@ -222,7 +222,7 @@ fn t_core_task4_4_p1_offline_inactivity_matches_pristine_hash() {
                                                    // was 0xe454_5237_898e_5bf5. Re-frozen for Phase 5 P5-2 (docs/phase-5-p5-2a-results.md);
                                                    // the Amendment 7 value was 0x8607_2814_de76_7b47. Re-frozen for Phase 5 P5-2 Amendment 1
                                                    // (docs/phase-5-p5-2b-results.md); the P5-2 value was 0xc03b_b4d3_7507_8d5c.
-    const EXPECTED_B: u64 = 0xf37f_22b7_0e88_319f; // Phase 5 Amendment 8 (corner gap, span max + release); previous 0x6c88_039a_c686_1727 (F-1/Commit fixes); before that 0xbe7e_d3f1_051a_97ef
+    const EXPECTED_B: u64 = 0xaa8f_a0ab_a7ff_ca0b; // ADR-0011 S2; previous 0xf37f_22b7_0e88_319f
     const EXPECTED_C: u64 = 0xeabd_f31e_7fc4_6e82; // lateral redesign Amendment 2; previous 0x584b_9010_c234_f1be
 
     let a = scenario_a_hash();

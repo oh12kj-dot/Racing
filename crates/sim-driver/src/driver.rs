@@ -15,7 +15,7 @@ use crate::lateral::PathOwner;
 use crate::lock_release::LockRelease;
 use crate::model::{DriverModel, DriverModelError, DriverState};
 use crate::perception::{NeighbourTruth, PerceivedGap, PerceivedSelf, Perception};
-use crate::planner::{Plan, Planner};
+use crate::planner::{offset_transition_length, Plan, Planner};
 use crate::snapshot::{SnapshotBuffer, TrafficSnapshot};
 use crate::traffic_view::TrafficView;
 use crate::yielding::{YieldInput, YieldMachine};
@@ -225,6 +225,9 @@ impl Driver {
             let planned_t = |s: f64| {
                 obs.trajectory.t_at(s) + committed_offset.map_or(0.0, |p| p.dt(obs.track, s))
             };
+            let transition_len = |delta: f64| {
+                offset_transition_length(delta, v_p, self.model.reaction_time, &self.envelope)
+            };
             assess(
                 view.relative_cars(obs.track),
                 v_p,
@@ -233,9 +236,13 @@ impl Driver {
                 &PathCtx {
                     track: obs.track,
                     ego_s: perceived.s,
+                    ego_t: perceived.t,
+                    ego_speed: v_p,
                     ego_half_length: obs.ego_half_length,
                     ego_half_width: obs.ego_half_width,
                     planned_t: &planned_t,
+                    offset_active: committed_offset.is_some(),
+                    transition_len: &transition_len,
                 },
             )
         };

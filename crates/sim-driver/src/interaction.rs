@@ -1,12 +1,20 @@
 //! The path-relative car relation and the one longitudinal interaction law
 //! (ADR-0011 §2 and §3).
 //!
-//! A car `c` ahead (`0 < ds <= horizon`) is **in path** when
-//! `|t_c - t_plan(s_c)| < w_ego/2 + w_c/2 + 0.5 m`: `t_plan` is the ego's planned
-//! lateral position (the followed path, including any offset path) at the car's
-//! station and the widths are yaw-projected. The **lead** is the nearest in-path car.
-//! A car that is not in path never limits the ego's speed, so a pull-out, an evasive
-//! move or a yield releases every car-following constraint structurally.
+//! A car `c` ahead (`0 < ds <= horizon`) is **in path** when the ego's *predicted*
+//! lateral position at the car's station and the car's *predicted* lateral position when
+//! the ego reaches it come within the half-width sum plus 0.3 m:
+//!
+//! * `t_e(s_c)`: the ego's offset path value at `s_c` if one is active, otherwise the
+//!   convergence `t_ego + (t_plan - t_ego) min(1, ds / L_conv)` towards the planned line
+//!   (`L_conv` is the production offset transition length for `|t_plan - t_ego|`);
+//! * `t_c' = t_c + clamp(t_dot_c dt, +-1 m)` with `dt = ds / max(v_ego - v_c, 1)`
+//!   capped at 2 s.
+//!
+//! The **lead** is the nearest in-path car. The safety bound also covers a car whose
+//! *current* lateral interval overlaps the ego's (with the same margin): physical overlap
+//! always counts. A car that is not in path never limits the ego's speed, so a pull-out,
+//! an evasive move or a yield releases every car-following constraint structurally.
 //!
 //! The law has two bounds:
 //!
@@ -30,8 +38,16 @@ use sim_vehicle::AeroWake;
 pub(crate) const D0_M: f64 = 2.0;
 /// Gap regulation gain `k` [1/s].
 pub(crate) const GAP_GAIN: f64 = 0.6;
-/// Extra lateral margin of the in-path test [m].
-pub(crate) const IN_PATH_MARGIN_M: f64 = 0.5;
+/// Lateral clearance of the in-path test [m] (the Avoidance entry clearance).
+pub(crate) const IN_PATH_MARGIN_M: f64 = 0.3;
+/// Lateral margin of the Avoidance latch's static test [m].
+pub(crate) const LATCH_IN_PATH_MARGIN_M: f64 = 0.5;
+/// The most a car's lateral drift is extrapolated [m].
+const PREDICT_DRIFT_MAX_M: f64 = 1.0;
+/// The longest horizon of the lateral extrapolation [s].
+const PREDICT_TIME_MAX_S: f64 = 2.0;
+/// The smallest closing speed used to turn a gap into a time [m/s].
+const PREDICT_CLOSURE_MIN_MPS: f64 = 1.0;
 /// Pressure time gap `h = 0.20 s + 0.20 s (1 - aggression)` (floored by `tau + 0.1 s`).
 pub(crate) const PRESSURE_H_BASE_S: f64 = 0.20;
 /// Aggression span of the Pressure time gap [s].
@@ -128,20 +144,53 @@ pub(crate) struct PathCtx<'a> {
     pub track: &'a Track,
     /// Ego station (perceived) [m].
     pub ego_s: f64,
+    /// Ego lateral position (perceived, track-local) [m].
+    pub ego_t: f64,
+    /// Ego speed along the track [m/s].
+    pub ego_speed: f64,
     /// Ego half length [m].
     pub ego_half_length: f64,
     /// Ego half width [m].
     pub ego_half_width: f64,
-    /// The ego's planned lateral position `t_plan(s)` at a (wrapped) station [m].
+    /// The ego's planned lateral position `t_plan(s)` at a (wrapped) station [m]
+    /// (the followed line including any committed offset path).
     pub planned_t: &'a dyn Fn(f64) -> f64,
+    /// Whether an offset path is active, so `planned_t` is where the ego will be.
+    pub offset_active: bool,
+    /// The production transition length for a lateral change of `|delta|` [m].
+    pub transition_len: &'a dyn Fn(f64) -> f64,
 }
 
 impl PathCtx<'_> {
-    /// Whether `c` is in path (see the module documentation). The ahead condition is
-    /// the caller's.
-    pub(crate) fn in_path(&self, c: &PerceivedCar) -> bool {
-        let s_c = self.track.wrap_s(self.ego_s + c.ds);
-        in_path(c, (self.planned_t)(s_c), self.ego_half_width)
+    /// The ego's predicted lateral position at the station `ds` ahead [m].
+    fn predicted_ego_t(&self, ds: f64) -> f64 {
+        let s_c = self.track.wrap_s(self.ego_s + ds);
+        let t_plan = (self.planned_t)(s_c);
+        if self.offset_active {
+            return t_plan;
+        }
+        let delta = t_plan - self.ego_t;
+        let l_conv = (self.transition_len)(delta.abs());
+        let frac = if l_conv > 0.0 {
+            (ds / l_conv).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        self.ego_t + delta * frac
+    }
+
+    /// `(in_path, overlapping_now)` for `c` (see the module documentation). The ahead
+    /// condition is the caller's.
+    pub(crate) fn relation(&self, c: &PerceivedCar) -> (bool, bool) {
+        let (_, hw_c) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+        let reach = self.ego_half_width + hw_c + IN_PATH_MARGIN_M;
+        let t_e = self.predicted_ego_t(c.ds);
+        let dt = (c.ds / (self.ego_speed - c.s_dot).max(PREDICT_CLOSURE_MIN_MPS))
+            .clamp(0.0, PREDICT_TIME_MAX_S);
+        let drift = (c.t_dot * dt).clamp(-PREDICT_DRIFT_MAX_M, PREDICT_DRIFT_MAX_M);
+        let predicted = (c.t + drift - t_e).abs() < reach;
+        let overlapping = (c.t - self.ego_t).abs() < reach;
+        (predicted, overlapping)
     }
 
     /// Bumper gap to `c` [m]: the arc-length difference less both half lengths (the
@@ -151,10 +200,11 @@ impl PathCtx<'_> {
     }
 }
 
-/// `|t_c - t_plan| < hw_ego + hw_c(projected) + 0.5 m`.
+/// Static test against a planned line: `|t_c - t_plan| < hw_ego + hw_c(projected) + 0.5 m`
+/// (the Avoidance latch's entry and hold tests on the committed and the return line).
 pub(crate) fn in_path(c: &PerceivedCar, t_plan_at_c: f64, ego_half_width: f64) -> bool {
     let (_, hw_c) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
-    (c.t - t_plan_at_c).abs() < ego_half_width + hw_c + IN_PATH_MARGIN_M
+    (c.t - t_plan_at_c).abs() < ego_half_width + hw_c + LATCH_IN_PATH_MARGIN_M
 }
 
 /// Bumper gap `ds - hl_ego - hl_c(projected)` [m].
@@ -221,12 +271,17 @@ pub(crate) fn assess(
     let mut out = Interaction::none(a_brake, tau);
     let mut lead_ds = f64::INFINITY;
     for c in cars {
-        if !(c.ds > 0.0 && c.ds <= horizon && ctx.in_path(&c)) {
+        if !(c.ds > 0.0 && c.ds <= horizon) {
+            continue;
+        }
+        let (in_path, overlapping) = ctx.relation(&c);
+        if !(in_path || overlapping) {
             continue;
         }
         let gap = ctx.bumper_gap(&c);
         out.v_safe = out.v_safe.min(safe_speed(c.s_dot, gap, v, a_brake, tau));
-        if c.ds < lead_ds || (c.ds == lead_ds && out.lead.is_some_and(|l| c.id < l.id)) {
+        if in_path && (c.ds < lead_ds || (c.ds == lead_ds && out.lead.is_some_and(|l| c.id < l.id)))
+        {
             lead_ds = c.ds;
             out.lead = Some(Lead {
                 id: c.id,
@@ -271,27 +326,131 @@ mod tests {
         }
     }
 
-    fn run(cars: &[PerceivedCar], planned: &dyn Fn(f64) -> f64, v: f64) -> Interaction {
+    /// Ego at `ego_t` with speed `v`, planning the line `planned`; no offset path.
+    fn run_at(
+        cars: &[PerceivedCar],
+        planned: &dyn Fn(f64) -> f64,
+        ego_t: f64,
+        v: f64,
+    ) -> Interaction {
         let track = track();
         let ctx = PathCtx {
             track: &track,
             ego_s: 1000.0,
+            ego_t,
+            ego_speed: v,
             ego_half_length: EGO_HL,
             ego_half_width: EGO_HW,
             planned_t: planned,
+            offset_active: false,
+            transition_len: &|_| 5.0,
         };
         assess(cars.iter().copied(), v, 8.0, 0.4, &ctx)
     }
 
+    fn run(cars: &[PerceivedCar], planned: &dyn Fn(f64) -> f64, v: f64) -> Interaction {
+        // The ego is already on its planned line at the car's station.
+        run_at(cars, planned, planned(1000.0), v)
+    }
+
     #[test]
-    fn in_path_boundary_is_the_summed_half_widths_plus_half_a_metre() {
+    fn in_path_boundary_is_the_summed_half_widths_plus_the_entry_clearance() {
         let edge = EGO_HW + 0.95 + IN_PATH_MARGIN_M;
-        assert!(in_path(&car(1, 20.0, edge - 1e-9, 0.0), 0.0, EGO_HW));
-        assert!(!in_path(&car(1, 20.0, edge, 0.0), 0.0, EGO_HW));
-        assert!(in_path(&car(1, 20.0, -(edge - 1e-9), 0.0), 0.0, EGO_HW));
+        let lead = |t: f64| run(&[car(1, 20.0, t, 0.0)], &|_| 0.0, 30.0).lead.is_some();
+        assert!(lead(edge - 1e-9));
+        assert!(!lead(edge));
+        assert!(lead(-(edge - 1e-9)));
         // The planned lateral position moves the window.
-        assert!(in_path(&car(1, 20.0, 3.0, 0.0), 3.0, EGO_HW));
-        assert!(!in_path(&car(1, 20.0, 0.0, 0.0), 3.0, EGO_HW));
+        let planned = |t: f64| run(&[car(1, 20.0, t, 0.0)], &|_| 3.0, 30.0).lead.is_some();
+        assert!(planned(3.0));
+        assert!(!planned(0.0));
+    }
+
+    #[test]
+    fn grid_columns_are_not_in_path_of_each_other() {
+        // Slots at +-2.117 m, cars 1.9 m wide: 4.23 m apart, the ego on its own column
+        // converging to the line (t_plan = 0) over 50 m.
+        let track = track();
+        for (ego_t, car_t) in [(-2.117, 2.117), (2.117, -2.117)] {
+            for ds in [8.0, 16.0, 30.0] {
+                let ctx = PathCtx {
+                    track: &track,
+                    ego_s: 1000.0,
+                    ego_t,
+                    ego_speed: 0.0,
+                    ego_half_length: EGO_HL,
+                    ego_half_width: EGO_HW,
+                    planned_t: &|_| 0.0,
+                    offset_active: false,
+                    transition_len: &|_| 50.0,
+                };
+                let out = assess(std::iter::once(car(1, ds, car_t, 0.0)), 0.0, 8.0, 0.4, &ctx);
+                assert_eq!(out.lead, None, "ego_t {ego_t} ds {ds}");
+                assert_eq!(out.v_safe, f64::INFINITY);
+            }
+        }
+    }
+
+    #[test]
+    fn a_converging_car_with_closure_is_in_path() {
+        // The car drifts towards the ego's line at 1 m/s and the ego closes at 20 m/s:
+        // after 1 s the car has moved 1 m.
+        let mut c = car(1, 20.0, 2.6, 10.0);
+        c.t_dot = -1.0;
+        assert!(run(&[c], &|_| 0.0, 30.0).lead.is_some());
+        // Without the drift it is clear (2.6 > 0.95 + 0.95 + 0.3).
+        let mut still = c;
+        still.t_dot = 0.0;
+        assert_eq!(run(&[still], &|_| 0.0, 30.0).lead, None);
+        // The extrapolation is clamped at 1 m.
+        let mut far = car(1, 20.0, 3.4, 10.0);
+        far.t_dot = -50.0;
+        assert_eq!(run(&[far], &|_| 0.0, 30.0).lead, None, "3.4 - 1.0 > 2.2");
+    }
+
+    #[test]
+    fn physical_overlap_always_bounds_the_speed() {
+        // The ego plans a line far to the left and the car drifts away, so the
+        // prediction clears it, yet it overlaps the ego's current interval.
+        let mut c = car(1, 6.0, 0.0, 0.0);
+        c.t_dot = 3.0;
+        let out = run_at(&[c], &|_| 6.0, 0.0, 10.0);
+        assert!(
+            out.v_safe.is_finite(),
+            "an overlapping car bounds the speed"
+        );
+        assert_eq!(out.lead, None, "but it is not the gap-regulation lead");
+        // Clear of both the prediction and the current interval: nothing.
+        let clear = car(2, 6.0, -4.0, 0.0);
+        assert_eq!(run_at(&[clear], &|_| 6.0, 0.0, 10.0).v_safe, f64::INFINITY);
+    }
+
+    #[test]
+    fn an_active_offset_path_is_exact() {
+        let track = track();
+        let c = car(1, 30.0, 0.0, 0.0);
+        let ctx = PathCtx {
+            track: &track,
+            ego_s: 1000.0,
+            ego_t: 3.0,
+            ego_speed: 40.0,
+            ego_half_length: EGO_HL,
+            ego_half_width: EGO_HW,
+            planned_t: &|_| 3.0,
+            offset_active: true,
+            transition_len: &|_| 1e9,
+        };
+        let out = assess(std::iter::once(c), 40.0, 8.0, 0.4, &ctx);
+        assert_eq!(out.lead, None);
+        // The same plan without the offset flag converges slowly and is not exact:
+        // here the ego starts on the car's line and 1e9 m of convergence keeps it there.
+        let ctx = PathCtx {
+            ego_t: 0.0,
+            offset_active: false,
+            ..ctx
+        };
+        let out = assess(std::iter::once(c), 40.0, 8.0, 0.4, &ctx);
+        assert!(out.lead.is_some());
     }
 
     #[test]
@@ -313,9 +472,9 @@ mod tests {
         let edge = EGO_HW + hw + IN_PATH_MARGIN_M;
         let mut probe = *c;
         probe.t = edge - 1e-9;
-        assert!(in_path(&probe, 0.0, EGO_HW));
+        assert!(run(&[probe], &|_| 0.0, 30.0).lead.is_some());
         probe.t = edge + 1e-9;
-        assert!(!in_path(&probe, 0.0, EGO_HW));
+        assert!(run(&[probe], &|_| 0.0, 30.0).lead.is_none());
         edge
     }
 
@@ -341,11 +500,12 @@ mod tests {
         let cars = [car(1, 30.0, 0.0, 0.0)];
         let on_line = run(&cars, &|_| 0.0, 40.0);
         assert!(on_line.lead.is_some() && on_line.v_safe < f64::INFINITY);
-        // An offset path that moves the ego one car width plus margin to the side.
+        // A line that moves the ego one car width plus margin to the side, with the ego
+        // already there: released.
         let pulled_out = run(&cars, &|_| 3.0, 40.0);
         assert_eq!(pulled_out.lead, None);
         assert_eq!(pulled_out.v_safe, f64::INFINITY);
-        // A path that passes through the car's station in transit still counts it.
+        // A line that passes through the car's station in transit still counts it.
         let transit = run(&cars, &|_| 1.0, 40.0);
         assert!(transit.lead.is_some());
     }

@@ -83,7 +83,7 @@ fn frozen_pre_b1_trace() {
     }
     // Captured on HEAD 8d49779 before production transport code was edited.
     // Re-frozen for the lateral controller redesign Amendment 2; previous 0x9ac0a1b58ed05100.
-    assert_eq!(hash, 0x3e092147db7b910f); // F-1/Commit fixes; previous 0xc9a23b6e349097ab
+    assert_eq!(hash, 0xd9d313fca69f0754); // ADR-0011 S2; previous 0x3e092147db7b910f
 }
 
 /// The trace of `world` with the flag for car 0 refreshed on every tick (or never).
@@ -110,7 +110,7 @@ fn refreshed_signals_trace_of(mut world: World, flagged: bool) -> (u64, World) {
 }
 
 // Re-frozen for the lateral controller redesign Amendment 2; previous 0xfca7601119a1e674.
-const EXPECTED_STRAIGHT_LAUNCH_HASH: u64 = 0x88b1c0cac0823aab; // F-1/Commit fixes; previous 0x2e00811bc3c9231a
+const EXPECTED_STRAIGHT_LAUNCH_HASH: u64 = 0x6529d026b9523d2d; // ADR-0011 S2; previous 0x88b1c0cac0823aab
 
 /// Start of the second launch layout: on the long straight (350 m to 900 m).
 const STRAIGHT_LAUNCH_S: f64 = 300.0;
@@ -153,7 +153,7 @@ fn refreshed_signals_reach_the_state_machine_deterministically() {
 fn a_deferred_maneuver_leaves_the_flagged_trace_unchanged() {
     let (hash, world) = refreshed_signals_trace_of(self::world(), true);
     // Re-frozen for the lateral controller redesign Amendment 2; previous 0x9ac0a1b58ed05100.
-    assert_eq!(hash, 0x3e092147db7b910f, "the frozen pre-B1 trace"); // F-1/Commit fixes; previous 0xc9a23b6e349097ab
+    assert_eq!(hash, 0xd9d313fca69f0754, "the frozen pre-B1 trace"); // ADR-0011 S2; previous 0x3e092147db7b910f
     let status = world.driver(VehicleId(0)).unwrap().blue_flag_status();
     assert_eq!(status.reason, BlueFlagReason::AwaitingBehavior);
     let counters = status.yielding.counters;
@@ -316,6 +316,8 @@ fn real_timing_authority_to_driver_transport() {
         },
     )
     .unwrap();
+    // The free car is then ~150 m behind the held one (outside the 100 m approach).
+    const RECONCILE_BEFORE_SECOND_APPROACH_TICK: u64 = 1500;
     let mut first = None;
     let mut received = None;
     for _ in 0..3600 {
@@ -334,10 +336,15 @@ fn real_timing_authority_to_driver_transport() {
                 eligible: true,
             })
             .collect();
-        if tick == 1 {
+        if tick == 1 || tick == RECONCILE_BEFORE_SECOND_APPROACH_TICK {
             // Reconcile the initial physical projection (~9e-11m backward for
             // the held car) explicitly before lapping. Keep A's exact reverse
             // highwater rule; no epsilon or runtime reanchor loop is introduced.
+            // One more explicit reconcile follows the free car's first drive-past
+            // (tick ~1000), which leaves the held car jittering at the 1e-10 m level
+            // for ~100 ticks and then at rest; the sign of that residue is incidental
+            // to the pass dynamics and, under the exact highwater rule, a backward
+            // residue would otherwise disable the held car for good.
             authority.reanchor(tick, &cars).unwrap();
         } else {
             authority.update(tick, &cars).unwrap();
