@@ -985,6 +985,404 @@ mod tests {
         }
     }
 
+    // ---- 頑健性設計判定（Phase 5 P5-A2、audit N8）----
+    //
+    // 公称 5 状態 LQR ゲイン（遅延補償つき実装そのまま）を、より詳細なプラント上で閉じる:
+    // 7 状態 `[e_y, ė_y, e_ψ, ė_ψ, δ, F_f, F_r]`（前軸・後軸の横力に別々の一次緩和 `σ/v`、
+    // 操舵アクチュエータは腕 + ラックのみ）、軸コーナリングスティフネスは公称の ×0.6…1.0。
+    // コントローラは公称モデルのまま（`x̂` 予測・`δ̂`・入力履歴を含む）。拡張系
+    // （プラント 7 + 観測遅延線 4d + δ̂ 履歴 d+1 + 入力履歴 d）の固有値から ζ を取る。
+
+    /// 7 状態プラントの連続時間モデル（`stiffness_scale` は軸スティフネスの倍率）。
+    fn plant7_continuous(m: &SingleTrack, v: f64, stiffness_scale: f64) -> (Mat<7>, [f64; 7]) {
+        let (cf, cr) = m.axle_stiffness(v);
+        let (cf, cr) = (cf * stiffness_scale, cr * stiffness_scale);
+        let (mass, iz, a, b, sigma) = (m.mass, m.iz, m.a, m.b, m.sigma);
+        let mut am = [[0.0; 7]; 7];
+        am[0][1] = 1.0;
+        am[1][5] = 1.0 / mass;
+        am[1][6] = 1.0 / mass;
+        am[2][3] = 1.0;
+        am[3][5] = a / iz;
+        am[3][6] = -b / iz;
+        am[4][4] = -1.0 / m.tau_act;
+        // F_f' = (v/σ)(−F_f + C_f(δ − ė_y/v + e_ψ − a ė_ψ/v))
+        am[5][5] = -v / sigma;
+        am[5][4] = v / sigma * cf;
+        am[5][1] = -cf / sigma;
+        am[5][2] = v / sigma * cf;
+        am[5][3] = -a * cf / sigma;
+        // F_r' = (v/σ)(−F_r + C_r(e_ψ − ė_y/v + b ė_ψ/v))
+        am[6][6] = -v / sigma;
+        am[6][2] = v / sigma * cr;
+        am[6][1] = -cr / sigma;
+        am[6][3] = b * cr / sigma;
+        let mut bm = [0.0; 7];
+        bm[4] = 1.0 / m.tau_act;
+        (am, bm)
+    }
+
+    fn zoh7(a: &Mat<7>, b: &[f64; 7], dt: f64) -> (Vec<Vec<f64>>, Vec<f64>) {
+        let mut mm = [[0.0; 8]; 8];
+        for i in 0..7 {
+            for j in 0..7 {
+                mm[i][j] = a[i][j] * dt;
+            }
+            mm[i][7] = b[i] * dt;
+        }
+        let e = expm(&mm);
+        let phi = (0..7).map(|i| (0..7).map(|j| e[i][j]).collect()).collect();
+        let gamma = (0..7).map(|i| e[i][7]).collect();
+        (phi, gamma)
+    }
+
+    /// 拡張閉ループ行列。プラントの先頭 4 状態が `[e_y, ė_y, e_ψ, ė_ψ]`。
+    /// 状態順: プラント `P` | 観測遅延線 `y(k−1..k−d)`（4 つずつ）| `δ̂(k..k−d)` | `u(k−1..k−d)`。
+    fn augmented_closed_loop(
+        phi: &[Vec<f64>],
+        gamma: &[f64],
+        row: &GainRow,
+        lag: f64,
+    ) -> Vec<Vec<f64>> {
+        let (p, d) = (gamma.len(), SENSE_DELAY_TICKS);
+        let n = p + 4 * d + (d + 1) + d;
+        let (iy, idl, iu) = (p, p + 4 * d, p + 4 * d + d + 1);
+        let mut ru = vec![0.0; n]; // u(k) = ru · state
+        for i in 0..4 {
+            ru[iy + 4 * (d - 1) + i] = -row.k_pred[i];
+        }
+        ru[idl + d] = -row.k_pred[4];
+        for mm in 0..d {
+            ru[iu + mm] = -row.c[mm];
+        }
+        let mut a = vec![vec![0.0; n]; n];
+        for i in 0..p {
+            a[i][..p].copy_from_slice(&phi[i]);
+            for j in 0..n {
+                a[i][j] += gamma[i] * ru[j];
+            }
+        }
+        for i in 0..4 {
+            a[iy + i][i] = 1.0;
+        }
+        for j in 1..d {
+            for i in 0..4 {
+                a[iy + 4 * j + i][iy + 4 * (j - 1) + i] = 1.0;
+            }
+        }
+        a[idl][idl] = lag;
+        for j in 0..n {
+            a[idl][j] += (1.0 - lag) * ru[j];
+        }
+        for j in 1..=d {
+            a[idl + j][idl + j - 1] = 1.0;
+        }
+        a[iu][..n].copy_from_slice(&ru);
+        for mm in 1..d {
+            a[iu + mm][iu + mm - 1] = 1.0;
+        }
+        a
+    }
+
+    fn cconj(z: C) -> C {
+        Cplx(z.0, -z.1)
+    }
+    fn cscale(z: C, s: f64) -> C {
+        Cplx(z.0 * s, z.1 * s)
+    }
+    fn csqrt(z: C) -> C {
+        let r = z.abs();
+        let re = ((r + z.0) * 0.5).max(0.0).sqrt();
+        let im = ((r - z.0) * 0.5).max(0.0).sqrt();
+        Cplx(re, if z.1 < 0.0 { -im } else { im })
+    }
+
+    /// 一般実行列の固有値（Gauss 相似による Hessenberg 化 + 複素単一シフト QR、Givens 回転）。
+    /// 固定の収束条件・反復上限（超過は panic）で決定的。
+    fn eig_general(a: &[Vec<f64>]) -> Vec<C> {
+        let n = a.len();
+        let mut h: Vec<Vec<f64>> = a.to_vec();
+        for m in 1..n.saturating_sub(1) {
+            let mut x = 0.0_f64;
+            let mut i = m;
+            for j in m..n {
+                if h[j][m - 1].abs() > x.abs() {
+                    x = h[j][m - 1];
+                    i = j;
+                }
+            }
+            if i != m {
+                for j in (m - 1)..n {
+                    let t = h[i][j];
+                    h[i][j] = h[m][j];
+                    h[m][j] = t;
+                }
+                for row in h.iter_mut() {
+                    row.swap(i, m);
+                }
+            }
+            if x != 0.0 {
+                for i in (m + 1)..n {
+                    let mut y = h[i][m - 1];
+                    if y != 0.0 {
+                        y /= x;
+                        h[i][m - 1] = y;
+                        for j in m..n {
+                            let t = h[m][j];
+                            h[i][j] -= y * t;
+                        }
+                        for row in h.iter_mut() {
+                            let t = row[i];
+                            row[m] += y * t;
+                        }
+                    }
+                }
+            }
+        }
+        let mut c: Vec<Vec<C>> = (0..n)
+            .map(|i| {
+                (0..n)
+                    .map(|j| {
+                        if i > j + 1 {
+                            Cplx(0.0, 0.0)
+                        } else {
+                            Cplx(h[i][j], 0.0)
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
+        let mut eig = Vec::with_capacity(n);
+        let mut hi = n;
+        let mut iter = 0;
+        while hi > 0 {
+            if hi == 1 {
+                eig.push(c[0][0]);
+                break;
+            }
+            let mut l = hi - 1;
+            while l > 0 {
+                let s = c[l - 1][l - 1].abs() + c[l][l].abs();
+                if c[l][l - 1].abs() <= 1e-14 * s + 1e-300 {
+                    c[l][l - 1] = Cplx(0.0, 0.0);
+                    break;
+                }
+                l -= 1;
+            }
+            if l == hi - 1 {
+                eig.push(c[hi - 1][hi - 1]);
+                hi -= 1;
+                iter = 0;
+                continue;
+            }
+            iter += 1;
+            assert!(iter < 2000, "QR did not converge");
+            let (pa, pb, pc, pd) = (
+                c[hi - 2][hi - 2],
+                c[hi - 2][hi - 1],
+                c[hi - 1][hi - 2],
+                c[hi - 1][hi - 1],
+            );
+            let mu = if iter % 11 == 10 {
+                Cplx(pd.0 + pc.abs(), pd.1)
+            } else {
+                let half = cscale(pa.sub(pd), 0.5);
+                let disc = csqrt(half.mul(half).add(pb.mul(pc)));
+                let mean = cscale(pa.add(pd), 0.5);
+                let (c1, c2) = (mean.add(disc), mean.sub(disc));
+                if c1.sub(pd).abs() <= c2.sub(pd).abs() {
+                    c1
+                } else {
+                    c2
+                }
+            };
+            for i in l..hi {
+                c[i][i] = c[i][i].sub(mu);
+            }
+            let mut rots: Vec<(C, C)> = Vec::with_capacity(hi - l);
+            for k in l..hi - 1 {
+                let (x, y) = (c[k][k], c[k + 1][k]);
+                let r = x.abs().hypot(y.abs());
+                let (cc, ss) = if r == 0.0 {
+                    (Cplx(1.0, 0.0), Cplx(0.0, 0.0))
+                } else {
+                    (cscale(x, 1.0 / r), cscale(y, 1.0 / r))
+                };
+                for j in k..hi {
+                    let (u, w) = (c[k][j], c[k + 1][j]);
+                    c[k][j] = cconj(cc).mul(u).add(cconj(ss).mul(w));
+                    c[k + 1][j] = cc.mul(w).sub(ss.mul(u));
+                }
+                rots.push((cc, ss));
+            }
+            for k in l..hi - 1 {
+                let (cc, ss) = rots[k - l];
+                for i in l..=k + 1 {
+                    let (u, w) = (c[i][k], c[i][k + 1]);
+                    c[i][k] = u.mul(cc).add(w.mul(ss));
+                    c[i][k + 1] = w.mul(cconj(cc)).sub(u.mul(cconj(ss)));
+                }
+            }
+            for i in l..hi {
+                c[i][i] = c[i][i].add(mu);
+            }
+        }
+        eig
+    }
+
+    const ZERO_CLUSTER_RADIUS: f64 = 0.2;
+
+    /// 離散極の `(ζ_min, 最大 |z|)`。遅延線の零固有値（重根なので数値的に |z| ≲ 0.1 に散る）として、|z| < 0.2（約 −1.6/SIM_DT より速い極）は除く。
+    fn robust_metrics(poles: &[C], min_radius: f64) -> (f64, f64) {
+        let mut zeta_min = f64::INFINITY;
+        let mut rho = 0.0_f64;
+        for zi in poles {
+            rho = rho.max(zi.abs());
+            if zi.abs() < min_radius {
+                continue;
+            }
+            let (re, im) = (zi.abs().ln() / SIM_DT, zi.arg() / SIM_DT);
+            if im.abs() > 1e-9 {
+                zeta_min = zeta_min.min(-re / re.hypot(im));
+            }
+        }
+        (zeta_min, rho)
+    }
+
+    fn to_vec(m: &Mat<N>) -> Vec<Vec<f64>> {
+        m.iter().map(|r| r.to_vec()).collect()
+    }
+
+    /// 固有値ソルバの検証: 既知の根を持つコンパニオン行列。
+    #[test]
+    fn eig_general_recovers_known_roots() {
+        let roots = [
+            Cplx(0.5, 0.0),
+            Cplx(0.8, 0.3),
+            Cplx(0.8, -0.3),
+            Cplx(-0.4, 0.0),
+            Cplx(0.9, 0.1),
+            Cplx(0.9, -0.1),
+        ];
+        let mut poly = vec![Cplx(1.0, 0.0)]; // 係数（高次→低次）
+        for r in roots {
+            let mut next = vec![Cplx(0.0, 0.0); poly.len() + 1];
+            for (i, c) in poly.iter().enumerate() {
+                next[i] = next[i].add(*c);
+                next[i + 1] = next[i + 1].sub(c.mul(r));
+            }
+            poly = next;
+        }
+        let n = roots.len();
+        let mut a = vec![vec![0.0; n]; n];
+        for j in 0..n {
+            a[0][j] = -poly[j + 1].0;
+        }
+        for i in 1..n {
+            a[i][i - 1] = 1.0;
+        }
+        let eig = eig_general(&a);
+        for r in roots {
+            let best = eig
+                .iter()
+                .map(|e| e.sub(r).abs())
+                .fold(f64::INFINITY, f64::min);
+            assert!(best < 1e-9, "root {r:?} not found ({best})");
+        }
+    }
+
+    /// 拡張系の構成の検証: 公称 5 状態プラントで閉じると、拡張系の固有値は
+    /// `Φ − Γ·K` の固有値 + `δ̂` のモード（実極 `lag`）+ 零（遅延線）だけになる。
+    #[test]
+    fn augmented_system_reproduces_nominal_poles() {
+        for (spec, i) in [("a", 8usize), ("c", 14), ("b", 24), ("d", 30)] {
+            let m = model(spec, 0.5);
+            let g = LateralGains::compute(&m, SIM_DT);
+            let v = grid_speed(i);
+            let (phi, gamma) = m.discrete(v, SIM_DT);
+            let lag = (-SIM_DT / m.lag_time(v)).exp();
+            let aug = augmented_closed_loop(&to_vec(&phi), &gamma, g.row(i), lag);
+            let poles = eig_general(&aug);
+            let nominal = eigenvalues(&closed_loop(&phi, &gamma, &g.row(i).k));
+            for z in nominal.iter() {
+                let best = poles
+                    .iter()
+                    .map(|p| p.sub(*z).abs())
+                    .fold(f64::INFINITY, f64::min);
+                assert!(
+                    best < 1e-6,
+                    "{spec} v={v}: nominal pole {z:?} missing ({best})"
+                );
+            }
+            for p in &poles {
+                let known = nominal.iter().any(|z| z.sub(*p).abs() < 1e-6)
+                    || (p.sub(Cplx(lag, 0.0))).abs() < 1e-6
+                    || p.abs() < ZERO_CLUSTER_RADIUS;
+                assert!(known, "{spec} v={v}: unexpected pole {p:?}");
+            }
+        }
+    }
+
+    /// 頑健性設計判定: spec A–D × precision {0, 0.5, 1} × 全グリッド速度 × 軸スティフネス
+    /// ×{0.6, 0.7, 0.8, 0.9, 1.0} の 7 状態プラントで、拡張閉ループが安定かつ全複素極対 `ζ ≥ 0.45`。
+    #[test]
+    #[ignore = "FAILS (Phase 5 P5-A2): worst zeta 0.31-0.35 vs required 0.45; see docs/phase-5-overtaking-results.md. Un-ignore after the Opus lateral-model revision"]
+    fn robustness_design_check_seven_state_plant_stiffness_sweep() {
+        const SCALES: [f64; 5] = [0.6, 0.7, 0.8, 0.9, 1.0];
+        let mut worst: [(f64, String); 5] = std::array::from_fn(|_| (f64::INFINITY, String::new()));
+        let mut worst_rho = 0.0_f64;
+        // 診断（判定には使わない）: 遅い極（|z| ≥ 0.7）だけの最小 ζ、v ≥ 40 m/s だけの最小 ζ。
+        let mut worst_slow = [f64::INFINITY; 5];
+        let mut worst_fast_speed = [f64::INFINITY; 5];
+        let mut failures: Vec<String> = Vec::new();
+        for spec in SPECS {
+            for precision in PRECISIONS {
+                let m = model(spec, precision);
+                let g = LateralGains::compute(&m, SIM_DT);
+                for i in 0..GRID_LEN {
+                    let v = grid_speed(i);
+                    let lag = (-SIM_DT / m.lag_time(v)).exp();
+                    for (si, scale) in SCALES.iter().enumerate() {
+                        let (a7, b7) = plant7_continuous(&m, v, *scale);
+                        let (phi, gamma) = zoh7(&a7, &b7, SIM_DT);
+                        let aug = augmented_closed_loop(&phi, &gamma, g.row(i), lag);
+                        let poles = eig_general(&aug);
+                        let (zeta, rho) = robust_metrics(&poles, ZERO_CLUSTER_RADIUS);
+                        worst_rho = worst_rho.max(rho);
+                        worst_slow[si] = worst_slow[si].min(robust_metrics(&poles, 0.7).0);
+                        if v >= 40.0 {
+                            worst_fast_speed[si] = worst_fast_speed[si].min(zeta);
+                        }
+                        let tag = format!("{spec} p={precision} v={v}");
+                        if zeta < worst[si].0 {
+                            worst[si] = (zeta, tag.clone());
+                        }
+                        if zeta < 0.45 || rho >= 1.0 {
+                            failures
+                                .push(format!("{tag} scale={scale}: zeta {zeta:.3} rho {rho:.4}"));
+                        }
+                    }
+                }
+            }
+        }
+        for (si, scale) in SCALES.iter().enumerate() {
+            println!(
+                "robustness: stiffness x{scale}: worst zeta {:.4} at {} (v>=40: {:.4}; poles |z|>=0.7 only: {:.4})",
+                worst[si].0, worst[si].1, worst_fast_speed[si], worst_slow[si]
+            );
+        }
+        println!(
+            "robustness: max |z| {worst_rho:.5}; failures {}",
+            failures.len()
+        );
+        assert!(
+            failures.is_empty(),
+            "{} robustness failures, first: {:?}",
+            failures.len(),
+            &failures[..failures.len().min(8)]
+        );
+    }
+
     // ---- 遅延補償 ----
 
     /// 名目モデルでの遅延補償の厳密性: 古い観測 + 自分の入力履歴から作ったフィードバックは、

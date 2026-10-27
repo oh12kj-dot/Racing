@@ -68,6 +68,14 @@
 //! sample, in the direction that path moves (the settling terminal offset, then the target of
 //! the following path), measured from the event.
 //!
+//! # Large-step cases (added before any lateral-model change, Phase 5 P5-A2)
+//!
+//! One clean-start case per step in {+4, -4, +6, -6} m at v in {50, 60} m/s (8 cases), with the
+//! criteria below unchanged. The baseline scenario offset stays `+3.0 m` except where a right
+//! step would leave the track: the baseline is `max(3.0, |step| - 1.0)` for a right step
+//! (`+5.0 m` for -6 m), so the post-step target is `t_ref + base + step` >= `-7.5 m` (limits
+//! +-9 m). This is the same kind of geometry adaptation as for the +-2 m cases.
+//!
 //! # Speed hold (no public `v_target` hook exists)
 //!
 //! `Planner` has no public hook that pins `v_target`, and `SpeedProfile` has no constructor
@@ -115,6 +123,9 @@ use std::path::PathBuf;
 const SPEEDS_MPS: [f64; 4] = [40.0, 50.0, 60.0, 70.0];
 const STEP_M: f64 = 2.0;
 const BASE_OFFSET_M: f64 = 3.0;
+/// Large-step cases (Phase 5 P5-A2, `docs/phase-5-overtaking.md`): signed sizes [m], run at 50
+/// and 60 m/s from the clean start with the criteria below unchanged.
+const LARGE_STEPS_M: [f64; 4] = [4.0, -4.0, 6.0, -6.0];
 const HEADING_RAD: f64 = 0.05;
 const START_S_STEP_M: f64 = 300.0;
 /// Start of the "excited" offset cases (see the module docs).
@@ -146,6 +157,9 @@ const YAW_HYST: f64 = 0.003;
 enum Case {
     StepLeft,
     StepRight,
+    /// A signed offset step of the given size [m] (Phase 5 P5-A2 large-step cases; see the
+    /// module docs).
+    Step(f64),
     Heading,
     /// A blue-flag Outward `OffsetPath` interrupted by an Avoidance-owned R5B settling
     /// (the B2 fixture 3 excitation; see the module docs).
@@ -153,18 +167,20 @@ enum Case {
 }
 
 impl Case {
-    fn name(self) -> &'static str {
+    fn name(self) -> String {
         match self {
-            Case::StepLeft => "step+2.0",
-            Case::StepRight => "step-2.0",
-            Case::Heading => "head+0.05",
-            Case::Settle => "settle",
+            Case::StepLeft => "step+2.0".to_string(),
+            Case::StepRight => "step-2.0".to_string(),
+            Case::Step(x) => format!("step{x:+.1}"),
+            Case::Heading => "head+0.05".to_string(),
+            Case::Settle => "settle".to_string(),
         }
     }
     fn step(self) -> f64 {
         match self {
             Case::StepLeft => STEP_M,
             Case::StepRight => -STEP_M,
+            Case::Step(x) => x,
             Case::Heading | Case::Settle => 0.0,
         }
     }
@@ -232,13 +248,15 @@ fn run_case(line: &RacingLine, v_hold: f64, case: Case, excited: bool) -> Result
     let p = params();
     let traj = line.trajectory();
     let (start_s, base, step, yaw_dist) = match case {
-        Case::StepLeft | Case::StepRight => (
+        Case::StepLeft | Case::StepRight | Case::Step(_) => (
             if excited {
                 START_S_EXCITED_M
             } else {
                 START_S_STEP_M
             },
-            BASE_OFFSET_M,
+            // The baseline keeps the post-step target inside the track for right steps larger
+            // than 4 m (target t = t_ref + base + step >= -7.5 m).
+            BASE_OFFSET_M.max(-case.step() - 1.0),
             case.step(),
             0.0,
         ),
@@ -541,7 +559,7 @@ fn evaluate(case: Case, rec: &Record) -> Outcome {
     }
     // 2. Overshoot.
     let over = match case {
-        Case::StepLeft | Case::StepRight => {
+        Case::StepLeft | Case::StepRight | Case::Step(_) => {
             let sgn = case.step().signum();
             samples
                 .iter()
@@ -629,6 +647,9 @@ fn run_spec() -> (String, Vec<String>) {
         ];
         if v == 50.0 || v == 60.0 {
             cases.push((Case::Settle, false));
+            for step in LARGE_STEPS_M {
+                cases.push((Case::Step(step), false));
+            }
         }
         for (case, excited) in cases {
             let name = format!(
