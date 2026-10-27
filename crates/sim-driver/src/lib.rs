@@ -23,14 +23,6 @@
 #![warn(missing_docs)]
 
 mod blue_flag;
-#[cfg(all(test, feature = "serde"))]
-mod blue_flag_feasibility;
-#[cfg(all(test, feature = "observation"))]
-mod blue_flag_r5b;
-#[cfg(all(test, feature = "observation"))]
-mod blue_flag_scalar;
-#[cfg(all(test, feature = "observation"))]
-mod blue_flag_settling;
 mod controller;
 mod decision;
 mod driver;

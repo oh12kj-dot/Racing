@@ -262,34 +262,6 @@ impl Track {
         knots
     }
 
-    /// Read-only cached frame/section partitions for opt-in geometry diagnostics.
-    /// Same content as [`Track::geometry_knots`].
-    #[cfg(feature = "observation")]
-    #[doc(hidden)]
-    pub fn geometry_knots_for_observation(&self) -> Vec<f64> {
-        self.geometry_knots()
-    }
-
-    /// Read-only frame table `(frame_s, frame_banking)` for opt-in interval diagnostics.
-    #[cfg(feature = "observation")]
-    #[doc(hidden)]
-    pub fn frame_banking_table_for_observation(&self) -> (&[f64], &[f64]) {
-        (&self.frame_s, &self.frame_banking)
-    }
-
-    /// Read-only frame table `(frame_s, position, tangent, lateral)` for opt-in
-    /// frame-map interval diagnostics (the tables `frame_at` interpolates).
-    #[cfg(feature = "observation")]
-    #[doc(hidden)]
-    pub fn frame_geometry_table_for_observation(&self) -> (&[f64], &[Vec3], &[Vec3], &[Vec3]) {
-        (
-            &self.frame_s,
-            &self.frame_pos,
-            &self.frame_tangent,
-            &self.frame_lateral,
-        )
-    }
-
     /// 閉曲線か。
     #[inline]
     pub fn is_closed(&self) -> bool {

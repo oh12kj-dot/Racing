@@ -129,19 +129,6 @@ impl Corridor {
         self.interp(&self.limits, s)
     }
 
-    /// Read-only cached track-limits table for opt-in interval diagnostics:
-    /// `(length, station step, station count, (t_right, t_left) per station)`.
-    #[cfg(feature = "observation")]
-    #[doc(hidden)]
-    pub fn limit_table_for_observation(&self) -> (f64, f64, usize, &[(f64, f64)]) {
-        (
-            self.stations.length,
-            self.stations.step,
-            self.stations.count,
-            &self.limits,
-        )
-    }
-
     /// `t` を白線内へクランプする。
     pub fn clamp_white(&self, s: f64, t: f64) -> f64 {
         let (r, l) = self.white_bounds(s);

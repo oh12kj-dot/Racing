@@ -270,20 +270,6 @@ impl Trajectory {
         self.stations.lerp_periodic(&self.curvature, s)
     }
 
-    /// Read-only cached tables for opt-in interval diagnostics:
-    /// `(length, station step, station count, lateral t, curvature)`.
-    #[cfg(feature = "observation")]
-    #[doc(hidden)]
-    pub fn tables_for_observation(&self) -> (f64, f64, usize, &[f64], &[f64]) {
-        (
-            self.stations.length,
-            self.stations.step,
-            self.stations.count,
-            &self.lateral,
-            &self.curvature,
-        )
-    }
-
     /// トラジェクトリ上のワールド座標。
     pub fn world_at(&self, s: f64, track: &Track) -> Vec3 {
         let f = track.frame_at(s);

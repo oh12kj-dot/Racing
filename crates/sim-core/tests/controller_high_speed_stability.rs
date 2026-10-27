@@ -677,30 +677,3 @@ fn controller_high_speed_lateral_stability_spec() {
         "high-speed lateral stability spec failed for: {failures:?}\n{table}"
     );
 }
-
-/// Diagnostic dump of one case (`HS_V`, `HS_CASE` = L | R | H | S). Not part of the spec.
-#[test]
-#[ignore = "diagnostic dump"]
-fn hs_dump() {
-    let t = track();
-    let p = params();
-    let line = RacingLine::generate(&t, &p, RacingLine::DEFAULT_STEP_M);
-    let v: f64 = std::env::var("HS_V").unwrap().parse().unwrap();
-    let case = match std::env::var("HS_CASE").unwrap().as_str() {
-        "L" => Case::StepLeft,
-        "R" => Case::StepRight,
-        "S" => Case::Settle,
-        _ => Case::Heading,
-    };
-    let excited = std::env::var("HS_EXC").is_ok();
-    let rec = run_case(&line, v, case, excited).unwrap();
-    println!("t0={} event={}", rec.t0, rec.event_time);
-    for (i, x) in rec.samples.iter().enumerate() {
-        if i % 6 == 0 {
-            println!(
-                "{:.2} s={:.0} t={:+.2} plan={:+.2} tgt={:+.2} r={:+.3} slip={:+.3} v={:.1} in={} over={:+.2}",
-                x.time, x.s, x.t, x.planned_t, x.target_t, x.yaw_rate, x.slip, x.v, x.wheels_in, x.over
-            );
-        }
-    }
-}

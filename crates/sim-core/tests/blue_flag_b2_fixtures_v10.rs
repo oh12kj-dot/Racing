@@ -39,7 +39,7 @@ use blue_flag_b2::spec_v10::{
     HAIRPIN_ENTRY_S_M, HAIRPIN_STATION_STEP_M, HAZARD_SKILL, MAX_TOTAL_S, PATH_LANE_MARGIN_M,
     WARMUP_TICKS, WARMUP_TICKS_V8, WARMUP_TICKS_V9,
 };
-use blue_flag_b2::wiring_v5::WiringV5;
+use blue_flag_b2::wiring::WiringV5;
 use sim_core::{
     LapCrossing, Track, TrackCoord, VehicleEntry, VehicleId, World, YieldReason, YieldSide,
     YieldState, YieldStatus, STATIONARY_HOLD,
@@ -1523,54 +1523,6 @@ fn fixtures_respect_the_duration_limit_and_the_warm_up_rule() {
         }
     }
     assert_eq!(FIXTURES_V10.len(), 11);
-}
-
-/// v10 is v9 with only fixtures 3 (hazard lane) and 8 (start layout, delivery window)
-/// changed: seeds, predicates, releases, faults, the other hazards and every other fixture
-/// are the v9 ones.
-#[test]
-fn v10_differs_from_v9_only_in_fixtures_3_and_8() {
-    use blue_flag_b2::spec_v9::FIXTURES_V9;
-    let dbg = |x: &dyn std::fmt::Debug| {
-        format!("{x:?}")
-            .replace("HazardEvent10", "HazardEvent")
-            .replace("HazardEvent8", "HazardEvent")
-    };
-    for (a, b) in FIXTURES_V9.iter().zip(FIXTURES_V10.iter()) {
-        let k = a.base.number;
-        assert_eq!(k, b.base.number);
-        assert_eq!(a.base.name, b.base.name, "fixture {k}");
-        assert_eq!(a.base.race_seed, b.base.race_seed, "fixture {k}");
-        assert_eq!(a.base.duration_s, b.base.duration_s, "fixture {k}");
-        assert_eq!(a.base.deliver_flags, b.base.deliver_flags, "fixture {k}");
-        assert_eq!(a.base.expect, b.base.expect, "fixture {k}");
-        assert_eq!(a.base.fault, b.base.fault, "fixture {k}");
-        assert_eq!(a.release, b.release, "fixture {k}");
-        assert_eq!(a.outcome, b.outcome, "fixture {k}");
-        match k {
-            3 => {
-                // Same trigger, distance, cars and delivery; the lane (and the name) differ.
-                let (ha, hb) = (a.hazard.unwrap(), b.hazard.unwrap());
-                assert_eq!(ha.trigger, hb.trigger);
-                assert_eq!(ha.ahead_m, hb.ahead_m);
-                assert_eq!(format!("{:?}", ha.lane), "YielderAbsoluteT");
-                assert_eq!(hb.lane, HazardLane10::YielderPathLane);
-                assert_eq!(dbg(&a.base.cars), dbg(&b.base.cars));
-                assert_eq!(dbg(&a.delivery), dbg(&b.delivery));
-            }
-            8 => {
-                // The start layout and the delivery window change; nothing else.
-                assert!(a.hazard.is_none() && b.hazard.is_none());
-                assert_ne!(dbg(&a.base.cars), dbg(&b.base.cars));
-                assert_ne!(dbg(&a.delivery), dbg(&b.delivery));
-            }
-            _ => {
-                assert_eq!(dbg(&a.hazard), dbg(&b.hazard), "fixture {k}");
-                assert_eq!(dbg(&a.base.cars), dbg(&b.base.cars), "fixture {k}");
-                assert_eq!(dbg(&a.delivery), dbg(&b.delivery), "fixture {k}");
-            }
-        }
-    }
 }
 
 /// The v9 calibration (spec_v9 header): flag-free, at the delivery tick the passer of

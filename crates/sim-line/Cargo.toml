@@ -19,5 +19,3 @@ sim-vehicle = { path = "../sim-vehicle", default-features = false }
 # --no-default-features で依存が sim-math 相当まで軽くなる（WASM / FFI 向け）。
 default = ["serde"]
 serde = ["sim-track/serde", "sim-vehicle/serde"]
-# Read-only table accessors for opt-in geometry diagnostics; no behaviour change.
-observation = []

@@ -10,9 +10,8 @@
 //! is the error term of [`two_prod`], which is part of the exact certificate and
 //! never runs in the evaluator.
 //!
-//! This is an independent production copy of the logic in the test-only
-//! `blue_flag_r5b` module. A test (feature `observation`) compares the two
-//! bitwise, so the observation results continue to describe this module.
+//! The test-only observation copy of this logic was deleted (ADR-0011 S1);
+//! git history and docs/evidence keep its observation record.
 
 /// Registered numerical-consistency threshold for the handover jump (u units).
 const JUMP_LIMIT: f64 = 1e-10;
@@ -366,87 +365,5 @@ mod tests {
                 assert!(qs_u.is_finite());
             }
         }
-    }
-
-    /// The production module and the test-only `blue_flag_r5b` module (whose
-    /// observation results are on record) agree bitwise: control points, outcome,
-    /// both jumps and the evaluator in value, slope and curvature.
-    #[cfg(feature = "observation")]
-    #[test]
-    fn production_equals_test_only_bitwise() {
-        use crate::blue_flag_r5b as t;
-        let mut g = Lcg(0xb2_0001);
-        let mut compared = 0;
-        let mut outcomes = [0usize; 4];
-        for i in 0..4000 {
-            let side = if i % 2 == 0 { 1.0 } else { -1.0 };
-            // Mix ideal-feasible samples with arbitrary (often rejected) inputs.
-            let (y, d, e, yy, h) = if i % 4 < 2 {
-                sample(&mut g, side)
-            } else {
-                (
-                    (g.next() * 2.0 - 1.0) * 10.0,
-                    (g.next() * 2.0 - 1.0) * 0.3,
-                    (g.next() * 2.0 - 1.0) * 0.05,
-                    (g.next() * 2.0 - 1.0) * 10.0,
-                    0.5 + g.next() * 40.0,
-                )
-            };
-            let s0 = g.next() * 100.0;
-            let a = R5b::build(s0, y, d, e, yy, h, side, 50.0);
-            let b = t::R5b::build(s0, y, d, e, yy, h, side, 50.0);
-            let code = |o: R5bOutcome| match o {
-                R5bOutcome::Pass => 0,
-                R5bOutcome::PolygonReject => 1,
-                R5bOutcome::JumpReject => 2,
-                R5bOutcome::SpanInvalid => 3,
-            };
-            let tcode = |o: t::R5bOutcome| match o {
-                t::R5bOutcome::Pass => 0,
-                t::R5bOutcome::PolygonReject => 1,
-                t::R5bOutcome::JumpReject => 2,
-                t::R5bOutcome::SpanInvalid => 3,
-            };
-            assert_eq!(code(a.outcome), tcode(b.outcome), "outcome i={i}");
-            outcomes[code(a.outcome)] += 1;
-            assert_eq!(
-                (a.s0.to_bits(), a.h.to_bits()),
-                (b.s0.to_bits(), b.h.to_bits())
-            );
-            for k in 0..6 {
-                assert_eq!(a.p[k].to_bits(), b.p[k].to_bits(), "P{k} i={i}");
-            }
-            assert_eq!(a.j1.to_bits(), b.j1.to_bits(), "j1 i={i}");
-            assert_eq!(a.j2.to_bits(), b.j2.to_bits(), "j2 i={i}");
-            let (ja, jb) = (jumps(&a.p, h, d, e), t::jumps(&b.p, h, d, e));
-            assert_eq!(ja.0.approx().to_bits(), jb.0.approx().to_bits());
-            assert_eq!(ja.1.approx().to_bits(), jb.1.approx().to_bits());
-            for u in grid().into_iter().step_by(7) {
-                let (x, y2) = (a.eval_u(u), b.eval_u(u));
-                assert_eq!(x.0.to_bits(), y2.0.to_bits(), "q u={u}");
-                assert_eq!(x.1.to_bits(), y2.1.to_bits(), "q_u u={u}");
-                assert_eq!(x.2.to_bits(), y2.2.to_bits(), "q_uu u={u}");
-                let s = s0 + u * h;
-                let (x, y2) = (a.eval(s), b.eval(s));
-                assert_eq!(x.0.to_bits(), y2.0.to_bits());
-                assert_eq!(x.1.to_bits(), y2.1.to_bits());
-                assert_eq!(x.2.to_bits(), y2.2.to_bits());
-            }
-            // Terminal branch and just beyond it.
-            for s in [s0 + h, s0 + h * 1.5, s0 - 1.0] {
-                let (x, y2) = (a.eval(s), b.eval(s));
-                assert_eq!(
-                    (x.0.to_bits(), x.1.to_bits(), x.2.to_bits()),
-                    (y2.0.to_bits(), y2.1.to_bits(), y2.2.to_bits())
-                );
-            }
-            compared += 1;
-        }
-        assert_eq!(compared, 4000);
-        assert!(outcomes[0] > 1000, "enough Pass cases: {outcomes:?}");
-        assert!(
-            outcomes[1] > 100,
-            "enough PolygonReject cases: {outcomes:?}"
-        );
     }
 }

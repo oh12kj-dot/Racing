@@ -1053,14 +1053,3 @@ fn geometry_knots_are_sorted_unique_and_cover_the_lap() {
     }
     assert_eq!(knots, track.geometry_knots(), "deterministic");
 }
-
-#[cfg(feature = "observation")]
-#[test]
-fn geometry_knots_equals_the_observation_version() {
-    for track in [build_circle_track(100.0, 64), build_complex_track()] {
-        let a = track.geometry_knots();
-        let b = track.geometry_knots_for_observation();
-        assert_eq!(a.len(), b.len());
-        assert!(a.iter().zip(&b).all(|(x, y)| x.to_bits() == y.to_bits()));
-    }
-}

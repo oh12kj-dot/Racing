@@ -7,7 +7,7 @@
 
 **Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）。** Phase 5 は P5-1g＋Amendment 7、P5-2＋Amendment 1 まで実装・検証済み。fixture P5-2a・P5-2b・P5-2c は全てFAIL。**次はAmendment 9再受入の未達（R1の基準1・4、混合の基準1、P5-2c P1/P2）のOpus裁定（TODO の NEXT）、その後に独立Opus audit**。
 
-1. **Avoidance latch解除（8c61886）と安全距離（b95eb9c）を実装・commit済み**（Amendment 9＋第2訂正）。latchは「完全に後方（ds<−Σ半長）」で解除、安全距離は整列したlead（Following/Pressure）に `v_cap²=v_lead²+2a_f(gap−FOLLOW_MIN_GAP−vτ_f)` を適用。workspace 713 PASS（行動assertion不変、grid_spawn PASS）、digest再凍結は[§13](docs/lateral-controller-redesign-results.md)。B2 v10 run 2は10/11（#8のみFAIL）。再受入: **R2は基準1・2・4 PASS、3はbumper定義のみFAIL（centre gap 0）。混合は基準1のみFAIL**（car 21 s≈277、最大1.09 m、Engagement alignment pathの高速横移動後のsettling overshoot、未修正）。**R1は基準1・4 FAIL: commit B由来のヘアピンAvoiding連鎖でcar 18がコース外停止、混雑とblue-flag接触（commit A単独ではPASS）。P5-2c run 5は P1/P2 FAIL、P4保持。次は Opus 裁定（TODO の NEXT）→ 独立Opus audit。**
+1. **ADR-0011 相互作用モデル再設計（[docs/interaction-model.md](docs/interaction-model.md)）: S1完了**（履歴専用テスト・観測コード・B2 v1–v9・Phase 5 fixture・diag削除、挙動変更なし、残存テスト結果は全て同一: 603 PASS）。**次はS2**（TrafficView＋単一相互作用則＋production削除、TODO の NEXT）、その後S3（受け入れ＋独立Opus監査）。直前の状態: Avoidance latch解除（8c61886）は有効、安全距離（b95eb9c）は revert 済み。R1/R2/混合の再受入未達（基準1・4等）は S2 の再設計で扱う。
    前: 車種差（ADR-0010、実装b0a6d68、[結果](docs/phase-5-car-variation-results.md)）: spec gt_proto_b/c/d と World のspec別走行計画。fixture P5-2a/2b/2c は FAIL（[P5-2b結果](docs/phase-5-p5-2b-results.md)）。
 2. note: 判定4 R1 は NO_EXPOSURE（旗0、周回遅れなし）。青旗は B2 fixtures と Stage C で受け入れ済み。周回遅れが発生するようになったら Stage C を再実行。
 3. Phase 5 材料: drop-off候補148/161（ヘアピンs≈3280に集中）、overtake 0、car22→21 ヘアピン出口は centre gap 約9-15m / 約13m/s。

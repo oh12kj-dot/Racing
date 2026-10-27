@@ -68,18 +68,111 @@
 //! length of 90 m to 100 m: the episode is still open when the yielder crosses the seam.
 
 use super::spec::{CarSpec, Expect, Fault, Fixture, Hold, Role};
-#[allow(unused_imports)]
-pub use super::spec_v5::{
-    HazardTrigger, Release, DELIVERY_GAP_MAX_M, DELIVERY_GAP_MIN_M, DELIVERY_SPEED_MIN_MPS,
-    HAIRPIN_ENTRY_S_M, HAIRPIN_WINDOW_M, HAZARD_AHEAD_M, HAZARD_HOLD_TICKS, HAZARD_OUTWARD_TICKS,
-    HAZARD_SKILL, MAX_TOTAL_S, RELEASE_WITHHELD_TICKS, TOTAL_S, WARMUP_S, WARMUP_TICKS,
-};
 
-#[allow(unused_imports)]
-pub use super::spec_v6::{Delivery6, Outcome6, HAIRPIN_CURVATURE_LIMIT, HAIRPIN_STATION_STEP_M};
+/// Flag-free warm-up [s] and its length in decision ticks.
+pub const WARMUP_S: f64 = 25.0;
+pub const WARMUP_TICKS: u64 = 1500;
+/// Total simulated time per fixture [s] (at most 120).
+pub const TOTAL_S: f64 = 90.0;
+pub const MAX_TOTAL_S: f64 = 120.0;
+/// Passer distance behind the yielder at delivery [m].
+pub const DELIVERY_GAP_MIN_M: f64 = 40.0;
+pub const DELIVERY_GAP_MAX_M: f64 = 80.0;
+/// Both speeds at delivery [m/s].
+pub const DELIVERY_SPEED_MIN_MPS: f64 = 15.0;
 
-#[allow(unused_imports)]
-pub use super::spec_v8::{SEAM_WINDOW_FROM_M, SEAM_WINDOW_TO_M, WARMUP_TICKS_V8};
+/// A hazard appears this many ticks after the yielder was first observed in Outward
+/// (fixture 3).
+pub const HAZARD_OUTWARD_TICKS: u64 = 30;
+/// A hazard appears this many ticks after the yielder was first observed in Hold
+/// (fixture 4).
+pub const HAZARD_HOLD_TICKS: u64 = 60;
+/// A hazard appears this far ahead of the yielder's station [m].
+pub const HAZARD_AHEAD_M: f64 = 250.0;
+/// The late release keeps the flag this many ticks after the authority dropped it with
+/// the passer ahead (fixture 5).
+pub const RELEASE_WITHHELD_TICKS: u64 = 480;
+/// The hairpin entry station [m] (see the module documentation).
+pub const HAIRPIN_ENTRY_S_M: f64 = 3275.0;
+/// Fixture 6 delivers only while the yielder is at most this far before the hairpin
+/// entry [m].
+pub const HAIRPIN_WINDOW_M: f64 = 150.0;
+
+/// The event that makes a hazard car appear.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum HazardTrigger {
+    /// This many ticks after the yielder was first observed in `Outward`.
+    TicksAfterOutward(u64),
+    /// This many ticks after the yielder was first observed in `Hold`.
+    TicksAfterHold(u64),
+}
+
+impl HazardTrigger {
+    /// The decision tick at whose start the hazard appears, given the ticks on which the
+    /// yielder was first observed in Outward and in Hold; `None` until the event happened.
+    pub const fn due_tick(
+        self,
+        first_outward: Option<u64>,
+        first_hold: Option<u64>,
+    ) -> Option<u64> {
+        match (self, first_outward, first_hold) {
+            (HazardTrigger::TicksAfterOutward(n), Some(t), _) => Some(t + n),
+            (HazardTrigger::TicksAfterHold(n), _, Some(t)) => Some(t + n),
+            _ => None,
+        }
+    }
+}
+
+/// How the authority's release reaches the yielder.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Release {
+    /// As the authority decides.
+    Authority,
+    /// Withheld for this many ticks after the authority dropped the flag while the passer
+    /// was ahead of the yielder.
+    WithheldAfterClearance { ticks: u64 },
+}
+
+/// The skill and laps of a hazard car, as every obstacle (`obstacle`).
+pub const HAZARD_SKILL: (f64, f64, f64) = (0.5, 0.5, 0.5);
+
+/// The hairpin exit: the first station after the entry where the reference curvature is
+/// below this [1/m].
+pub const HAIRPIN_CURVATURE_LIMIT: f64 = 0.005;
+/// The reference-trajectory station grid [m] on which the hairpin exit is searched.
+pub const HAIRPIN_STATION_STEP_M: f64 = 25.0;
+
+/// When the flag is first delivered to the yielder.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Delivery6 {
+    /// At the first decision tick at or after this tick on which the authority has a flag
+    /// for the yielder (the v4 rule).
+    AtTick(u64),
+    /// On the first tick with a flag, the yielder's station in `[from_s, to_s]` and the
+    /// delivery precondition satisfied (the v5 fixture 6 rule).
+    YielderInWindow { from_s: f64, to_s: f64 },
+    /// As `YielderInWindow` with `[L - from_m, L - to_m]`, `L` the track length (v6
+    /// fixture 8).
+    YielderBeforeSeam { from_m: f64, to_m: f64 },
+}
+
+/// The predicate family of a fixture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome6 {
+    /// The named outcome `base.expect` (the v1 to v5 predicates).
+    Base,
+    /// Fixture 6: no Outward start between the delivery and the hairpin exit, and at least
+    /// one deferral tick of `Geometry` or `NoSide`.
+    NoInitiationInHairpin,
+}
+
+/// Fixture 8 delivers when the yielder is between `L - SEAM_WINDOW_FROM_M` and
+/// `L - SEAM_WINDOW_TO_M` [m] (Amendment 7: 400 and 250).
+pub const SEAM_WINDOW_FROM_M: f64 = 400.0;
+pub const SEAM_WINDOW_TO_M: f64 = 250.0;
+
+/// The v8 delivery tick of the tick-rule fixtures (v7: `WARMUP_TICKS` = 1500).
+pub const WARMUP_TICKS_V8: u64 = 1388;
 
 /// Fixture 8 (v10) delivers when the yielder is between `L - SEAM_WINDOW10_FROM_M` and
 /// `L - SEAM_WINDOW10_TO_M` [m] (v9: 400 and 250).

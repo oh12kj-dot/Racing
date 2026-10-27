@@ -58,12 +58,11 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-[相互作用モデル再設計（ADR-0011）](docs/interaction-model.md)のS1: 履歴専用のテスト・観測コードを削除（挙動変更なし、全digest bitwise不変）。続いてS2（TrafficView＋単一相互作用則＋Avoidance/Engagement縮小＋production削除）、S3（受け入れ＋独立Opus監査）。
+[相互作用モデル再設計（ADR-0011）](docs/interaction-model.md)のS2: `TrafficView`＋単一相互作用則（§3）＋Avoidance（§4）/Engagement（§5）の縮小＋production削除（§7）。S1（履歴専用のテスト・観測コード削除、挙動ゼロ変更、全digest不変）は完了済み（削除一覧は同文書 "S1 removed paths"）。続いてS3（受け入れ＋独立Opus監査）。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
-- S1は挙動ゼロ変更: 全hash/digestが不変であること。変われば停止。
-- 削除対象と保持対象は契約§7と受け入れ1の一覧どおり。docs/evidenceは保持、参照文書には削除commitを注記。
-- 新規RNG禁止、CRITICAL不変、sim-vehicle不変。
+- 契約は [docs/interaction-model.md](docs/interaction-model.md) の§1〜§7と受け入れ1〜5。単一車digest（task4_4 (a)(c)、free-air表）はbitwise不変。
+- 新規RNG禁止、CRITICAL不変、sim-vehicle不変。基準未達はevidence付きで報告し、調整しない。
 
 ## 別件（B2外）
 

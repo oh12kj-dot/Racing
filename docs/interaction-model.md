@@ -171,3 +171,27 @@ comes from §3.
 
 If a criterion fails, report it with evidence; nothing is tuned. A design
 question goes to Opus.
+
+## S1 removed paths
+
+Code deleted in the commit "chore: delete history-only observation code and superseded fixtures (ADR-0011 S1)"; the result docs under `docs/` and
+`docs/evidence/` that describe it are kept as the record.
+
+- `crates/sim-driver/src/`: `blue_flag_scalar.rs`, `blue_flag_scalar/**`,
+  `blue_flag_r5b.rs`, `blue_flag_r5b/**`, `blue_flag_settling.rs`,
+  `blue_flag_feasibility.rs`; the `r5b.rs` test `production_equals_test_only_bitwise`.
+- `observation` features of `sim-driver`, `sim-track`, `sim-line`, and the
+  accessors `Track::{geometry_knots_for_observation, frame_banking_table_for_observation,
+  frame_geometry_table_for_observation}`, `Corridor::limit_table_for_observation`,
+  `Trajectory::tables_for_observation`, and the track test
+  `geometry_knots_equals_the_observation_version`.
+- `crates/sim-core/tests/`: `blue_flag_b2_fixtures.rs` and `_v2` to `_v9`;
+  `blue_flag_b2/spec_v2` to `spec_v9` and the old `wiring` (v10 now holds the
+  items it re-exported; `wiring_v5` became `wiring`); the v10 test
+  `v10_differs_from_v9_only_in_fixtures_3_and_8`.
+- `phase5_p5_1`, `_1b` to `_1g`, `_2a` to `_2c` runners and their spec directories.
+- `diag_car5_hairpin`, `diag_car5_lockrelease`, `diag_free_air_table`,
+  `diag_p5_reachability`, `diag_p5_straight_limiter`, `diag_projection_stage_c`,
+  `diag_projection_synth`; `task4_6_g3_{causation_check,departure_check,stall_trace}`,
+  `task4_7_b2_hazard_census`, `task4_7_q3_diag_b2_trace`,
+  `task4_7_s08_geometry_scan`; `controller_high_speed_stability::hs_dump`.

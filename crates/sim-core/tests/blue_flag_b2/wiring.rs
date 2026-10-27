@@ -1,11 +1,11 @@
-//! Orchestration wiring for the B2 blue-flag fixtures (TASK-4-8).
-//!
-//! `sim-core` does not know the `sim-race` authority; this layer reads the World's
-//! cars, advances `RaceTiming` and `BlueFlagAuthority` on the shared decision clock and
-//! translates the authority's flags into `BlueFlagSignal`s for `World::set_blue_flags`.
-//! The production authority values are fixed here as a named constant, before any
-//! closed-loop run (`docs/phase-4-blue-flag-b2-hybrid.md`, "Production authority
-//! values").
+//! Orchestration wiring of the B2 blue-flag fixtures (TASK-4-8): timing plus authority, with
+//! one addition: the fixture may have
+//! more cars than the World holds on a given tick, because a hazard car is spawned when a
+//! machine event happens. The authority has a fixed car count, so the cars that do not
+//! exist yet and the hazard cars themselves are reported to it as **ineligible ghosts**
+//! (constant station, zero laps): the authority never uses an ineligible car as a passer
+//! or a yielder, and a hazard car is not a race participant. The batch handed to the World
+//! has one entry per car the World holds.
 
 use sim_core::{BlueFlagSignal, World};
 use sim_race::{BlueFlagAuthority, BlueFlagCar, BlueFlagConfig, BlueFlagError, RaceTiming};
@@ -21,54 +21,71 @@ pub const PRODUCTION_BLUE_FLAG_CONFIG: BlueFlagConfig = BlueFlagConfig {
 /// Largest per-tick movement `RaceTiming` accepts before it resynchronises [m].
 const TIMING_MAX_DS_M: f64 = 5.0;
 
-/// Timing plus authority for one World.
-pub struct Wiring {
-    /// Laps each car is credited with at the start of the fixture (a mid-race start).
+pub struct WiringV5 {
+    /// Laps each race car is credited with at the start; cars at or beyond its length are
+    /// ghosts.
     start_laps: Vec<u32>,
+    /// Number of identities the authority tracks (race cars plus the hazard).
+    total: usize,
     timing: RaceTiming,
     authority: BlueFlagAuthority,
     /// Authority errors seen so far (each clears the batch for that tick).
     pub errors: Vec<(u64, BlueFlagError)>,
 }
 
-impl Wiring {
-    /// `start_laps[i]` is the lap count car `i` is credited with at the start of the
-    /// fixture, with its timing epoch already started: the fixtures begin mid-race,
-    /// so a lapping situation does not need a hundred simulated seconds of laps first.
-    pub fn new(world: &World, start_laps: Vec<u32>) -> Result<Wiring, BlueFlagError> {
-        let n = world.vehicles().len();
-        assert_eq!(start_laps.len(), n);
-        Ok(Wiring {
+impl WiringV5 {
+    /// `start_laps[i]` is the lap credit of race car `i`; `total` is the number of
+    /// identities (race cars plus hazard cars that may appear), `total >= start_laps.len()`.
+    pub fn new(
+        world: &World,
+        start_laps: Vec<u32>,
+        total: usize,
+    ) -> Result<WiringV5, BlueFlagError> {
+        assert!(total >= start_laps.len() && total >= world.vehicles().len());
+        Ok(WiringV5 {
             start_laps,
-            timing: RaceTiming::new(world.track(), n),
-            authority: BlueFlagAuthority::new(world.track(), n, PRODUCTION_BLUE_FLAG_CONFIG)?,
+            total,
+            timing: RaceTiming::new(world.track(), total),
+            authority: BlueFlagAuthority::new(world.track(), total, PRODUCTION_BLUE_FLAG_CONFIG)?,
             errors: Vec::new(),
         })
     }
 
-    /// Confirmed laps of `car`: the credited start laps plus the timing count.
+    /// Confirmed laps of race car `car`: the credited start laps plus the timing count.
     pub fn laps(&self, car: usize) -> u32 {
-        self.start_laps[car] + self.timing.timer(car).laps_completed()
+        self.start_laps.get(car).copied().unwrap_or(0) + self.timing.timer(car).laps_completed()
     }
 
-    /// One decision tick (`world.sim_tick()` is the authority clock). The batch is
-    /// indexed by the yielding car and carries `valid_tick == tick`.
+    fn is_race_car(&self, i: usize) -> bool {
+        i < self.start_laps.len()
+    }
+
+    /// One decision tick (`world.sim_tick()` is the authority clock). The batch has one
+    /// entry per car the World holds and carries `valid_tick == tick`.
     pub fn signals(&mut self, world: &World) -> Vec<Option<BlueFlagSignal>> {
         let tick = world.sim_tick();
+        let held = world.vehicles().len();
         for (i, entry) in world.vehicles().iter().enumerate() {
-            self.timing
-                .update(i, world.track(), entry.coord.s, tick, TIMING_MAX_DS_M);
+            if self.is_race_car(i) {
+                self.timing
+                    .update(i, world.track(), entry.coord.s, tick, TIMING_MAX_DS_M);
+            }
         }
-        let cars: Vec<BlueFlagCar> = world
-            .vehicles()
-            .iter()
-            .enumerate()
-            .map(|(i, entry)| BlueFlagCar {
-                confirmed_laps: self.laps(i),
-                // The fixtures start mid-race: every timing epoch has started.
-                timing_started: true,
-                s: entry.coord.s,
-                eligible: true,
+        let cars: Vec<BlueFlagCar> = (0..self.total)
+            .map(|i| match world.vehicles().get(i) {
+                Some(entry) if self.is_race_car(i) => BlueFlagCar {
+                    confirmed_laps: self.laps(i),
+                    // The fixtures start mid-race: every timing epoch has started.
+                    timing_started: true,
+                    s: entry.coord.s,
+                    eligible: true,
+                },
+                _ => BlueFlagCar {
+                    confirmed_laps: 0,
+                    timing_started: true,
+                    s: 0.0,
+                    eligible: false,
+                },
             })
             .collect();
         let result = if tick == 1 {
@@ -84,6 +101,7 @@ impl Wiring {
         self.authority
             .flags()
             .iter()
+            .take(held)
             .map(|flag| {
                 flag.map(|f| BlueFlagSignal {
                     passer: u32::try_from(f.passer).expect("passer index fits u32"),
