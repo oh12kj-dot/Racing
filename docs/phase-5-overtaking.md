@@ -210,3 +210,38 @@ is scaled and the driver model stays nominal:
 4. **The Phase 5 envelope** is nominal tyre stiffness (the simulator's actual
    condition). The nominal spec passes 30/30, so P5-A2 is accepted for that
    envelope. P5-A1 continues.
+
+## Amendment 1 (2026-10-28, Opus, after the first P5-B run)
+
+[Results](phase-5-overtaking-results.md): there were 0 attacks in S-03, S-04 and the races.
+All tow-and-closing trigger evaluations were refused by gate G, because the
+contract checked a **constant 2.5 m offset from the racing line, held to the
+corner exit**, against `limit_bounds − 1 m`. The racing line hugs the limits,
+so that constant-offset line leaves the track in every corner.
+
+The Planner never drives that line anyway: it clamps every lateral target to
+the corridor (`planner.rs:486,494`; `Corridor::from_track(…, half width, 0.20)`).
+The check evaluated a path no car would drive.
+
+1. **The attack line is the realised one.**
+   `t_att(s) = clamp_corridor(t_ref(s) + offset_att)`, exactly what the Planner
+   drives. On the inside of a corner, that means up to the corridor's inside
+   limit, which is the real inside line.
+2. **Gate G for the attack** evaluates that realised path:
+   - containment is the corridor clamp itself, with the corridor's 0.20 m
+     safety, the same as every car's racing line;
+   - plus the existing heading, curvature/envelope and denominator gates.
+
+   The `limit_bounds − 1 m` constant-offset test is removed for attacks. Gate
+   T is unchanged.
+3. **Conflict at the apex.** Where the clamped attack line meets the lead's
+   racing line, the pass needs the attacker **alongside** before that station.
+   Side clearance (P5-A1) then forces the lead wide. If the attacker is not at
+   least half-car overlapped by the braking point, the attack aborts. For
+   trigger (b), the abort station is **the braking point** instead of
+   `s_brake_exit − L_ret − 5 m`. The attacker then stays on its inside line
+   behind the lead (`v_S` binds once it is in path) and returns to the racing
+   line after the corner, through the checked return.
+4. Everything else is unchanged. This is the first failure of acceptance items
+   2, 3 and 5. A second failure of any of them triggers an Opus redesign
+   proposal.
