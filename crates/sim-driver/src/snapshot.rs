@@ -112,6 +112,22 @@ impl TrafficSnapshot {
         copy.cars.retain(|c| c.id != id);
         copy
     }
+
+    /// A copy whose cars are `f` of the originals (same order, completeness and issue).
+    /// Used to build the noisy [`crate::TrafficView`].
+    pub(crate) fn map_cars(
+        &self,
+        f: impl FnMut(&NeighbourTruth) -> NeighbourTruth,
+    ) -> TrafficSnapshot {
+        TrafficSnapshot {
+            now_tick: self.now_tick,
+            sample_tick: self.sample_tick,
+            ego_id: self.ego_id,
+            race_car_count: self.race_car_count,
+            issue: self.issue,
+            cars: self.cars.iter().map(f).collect(),
+        }
+    }
 }
 
 /// One stored sample: the truth list of one decision tick, bounded by the race

@@ -94,7 +94,7 @@ pub struct PerceivedGap {
 pub(crate) const STABILISATION_DELAY_S: f64 = 0.08;
 /// 認知誤差ノイズの低域通過時定数 [s]。白色ノイズを直接足すと操舵が振動して
 /// T-AI-02 に落ちるため、必ずこの時定数で低域に落としてから使う。
-const PERCEPTION_NOISE_TAU: f64 = 0.5;
+pub(crate) const PERCEPTION_NOISE_TAU: f64 = 0.5;
 /// `spatial_awareness = 0` のときの `t` の認知誤差の標準偏差 [m]。
 const SIGMA_T_MAX: f64 = 0.25;
 /// `spatial_awareness = 0` のときの `speed` の認知誤差の標準偏差 [m/s]。

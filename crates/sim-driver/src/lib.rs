@@ -27,6 +27,7 @@ mod controller;
 mod decision;
 mod driver;
 mod engagement;
+mod interaction;
 mod lateral;
 mod lateral_control;
 mod lock_release;
@@ -36,6 +37,7 @@ mod planner;
 mod r5b;
 mod snapshot;
 mod traffic_gate;
+mod traffic_view;
 mod yielding;
 
 pub use blue_flag::{BlueFlagReason, BlueFlagSignal, BlueFlagStatus};
