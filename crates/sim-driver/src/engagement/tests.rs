@@ -127,7 +127,6 @@ impl<'a> Run<'a> {
                 (50.0, f64::INFINITY)
             },
             opponent_laps_down: &|_| t.laps_down,
-            attack: None,
         });
         self.tick += 1;
         out
