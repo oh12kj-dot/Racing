@@ -407,3 +407,16 @@ are reported with evidence.
   - Recheck only for a blocking finding.
 
 **Verdict:** APPROVED for implementation, subject to the P0 gate.
+
+## P0 result (2026-10-29, measurement only)
+
+Each fixture car was run solo for 360 s with the fixture seed (scratch harness, not committed). Laps are listed
+after the first crossing.
+
+| Fixture | Lead (variant, pace) | Lead laps [s] | Lead vmax | Attacker (variant, pace) | Attacker laps [s] | Attacker vmax | Attacker faster by |
+|---|---|---|---|---|---|---|---|
+| S-03 | `gt_proto_c`, 0 | 92.18 / 91.38 / 91.37 | 62.3 m/s | `gt_proto_b`, 1 | 87.02 / 86.68 / 86.68 / 86.72 | 68.8 m/s | 5.31 % |
+| S-04 | `gt_proto_a`, 0 | 92.10 / 91.28 / 91.37 | 63.1 m/s | `gt_proto_a`, 1 | 87.28 / 86.93 / 86.93 / 86.92 | 67.7 m/s | 4.99 % |
+
+Both fixtures are well posed (≥ 1.0 %). The attackers are about 4.6 s per lap faster, yet the old machine made 0
+passes. This is consistent with §1: the surplus is held behind the lead, not converted.
