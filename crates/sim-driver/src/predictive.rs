@@ -8,13 +8,15 @@
 //! * a **pace estimate** `p_c` per car: the exponential mean (3.0 s) of the ratio of the
 //!   car's perceived speed to the reference speed profile at its station, clamped to
 //!   `[0.80, 1.05]`, initialised at 1.0 when the car first appears;
-//! * the **expected speed** `v_c,exp(s) = min(p_c v_ref(s), v_c + a_acc dt)` and the
+//! * the **expected speed** `v_c,exp(s) = min(p_c min_W v_ref, v_c + a_acc dt)` over the
+//!   anticipation window `W(s, v) = [s - 30 m, s + v T_early]` (Amendment 1) and the
 //!   predicted lead trajectory (0.1 s steps over 6 s);
 //! * the **expected-behaviour bound** `v_P`: the largest ego speed (24 bisection steps over
 //!   `[0, v_cap]`) whose predicted trajectory keeps the predicted bumper gap at or above
 //!   `d_pred = 1.0 m` to the predicted lead for the whole horizon;
-//! * the **anomaly fallback**: a car that brakes much harder than its profile implies, is far
-//!   below its pace, satisfies the stop or spin predicates (4-1 / 4-2), or is outside the
+//! * the **anomaly fallback**: a car that brakes much harder than the profile requires
+//!   anywhere in its window, is far below its windowed pace (not during the first 30 s of
+//!   the race), satisfies the stop or spin predicates (4-1 / 4-2), or is outside the
 //!   track limits is anomalous; the flag is latched until it has been clear for 2.0 s. For an
 //!   anomalous car the worst-case `v_S` applies (and the Avoidance emergency trigger of
 //!   [`crate::decision`] is evaluated against it as before).
@@ -52,10 +54,76 @@ pub(crate) const ANOMALY_DECEL_TICKS: u32 = 6;
 pub(crate) const ANOMALY_SLOW_RATIO: f64 = 0.85;
 /// How long an anomaly must have been clear before the latch is released [ticks] (2.0 s).
 pub(crate) const ANOMALY_CLEAR_TICKS: u32 = 120;
+/// Distance behind the car that the anticipation window reaches [m] (Amendment 1).
+pub(crate) const WINDOW_BEHIND_M: f64 = 30.0;
+/// How early a driver starts braking before the profile's braking point [s]; the window
+/// reaches `v T_early` ahead of the car (Amendment 1).
+pub(crate) const T_EARLY_S: f64 = 1.0;
+/// Largest spacing of the samples of the window [m] (the profile's own grid is 2 m).
+const WINDOW_STEP_M: f64 = 2.0;
 /// Half-width of the central difference of the profile slope [m].
 const PROFILE_SLOPE_HALF_M: f64 = 2.5;
 /// Lowest reference speed used in a ratio [m/s].
 const V_REF_FLOOR_MPS: f64 = 1.0;
+/// Drop of the profile inside the window that still counts as non-decreasing [m/s].
+const NONDECREASING_TOL_MPS: f64 = 1.0e-3;
+
+/// What the profile does over the anticipation window of a car.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct WindowStats {
+    /// Lowest reference speed over the window [m/s].
+    pub min_v: f64,
+    /// Largest deceleration the profile requires anywhere in the window [m/s^2] (>= 0).
+    pub max_decel: f64,
+    /// Whether the profile is non-decreasing over the whole window.
+    pub non_decreasing: bool,
+}
+
+/// Samples of the window `W(s, v) = [s - 30 m, s + v T_early]`: the station of the first
+/// sample and the spacing (at most [`WINDOW_STEP_M`]; both ends are sampled), and the count.
+fn window_samples(s: f64, v: f64) -> (f64, f64, usize) {
+    let start = s - WINDOW_BEHIND_M;
+    let len = WINDOW_BEHIND_M + v.max(0.0) * T_EARLY_S;
+    let n = ((len / WINDOW_STEP_M).ceil() as usize).max(1);
+    (start, len / n as f64, n)
+}
+
+/// Lowest reference speed over the anticipation window of a car at `s` with speed `v`
+/// (`W` wraps through the track's station math).
+pub(crate) fn window_min_v(profile: &SpeedProfile, track: &Track, s: f64, v: f64) -> f64 {
+    let (start, step, n) = window_samples(s, v);
+    (0..=n)
+        .map(|i| profile.v_at(track.wrap_s(start + step * i as f64)))
+        .fold(f64::INFINITY, f64::min)
+        .max(V_REF_FLOOR_MPS)
+}
+
+/// The profile over the anticipation window of a car at `s` with speed `v`.
+pub(crate) fn window_stats(profile: &SpeedProfile, track: &Track, s: f64, v: f64) -> WindowStats {
+    let (start, step, n) = window_samples(s, v);
+    let mut min_v = f64::INFINITY;
+    let mut max_decel = 0.0_f64;
+    let mut running_max = f64::NEG_INFINITY;
+    let mut non_decreasing = true;
+    for i in 0..=n {
+        let st = start + step * i as f64;
+        let vr = profile.v_at(track.wrap_s(st));
+        min_v = min_v.min(vr);
+        if vr < running_max - NONDECREASING_TOL_MPS {
+            non_decreasing = false;
+        }
+        running_max = running_max.max(vr);
+        let slope = (profile.v_at(track.wrap_s(st + PROFILE_SLOPE_HALF_M))
+            - profile.v_at(track.wrap_s(st - PROFILE_SLOPE_HALF_M)))
+            / (2.0 * PROFILE_SLOPE_HALF_M);
+        max_decel = max_decel.max(-vr * slope);
+    }
+    WindowStats {
+        min_v: min_v.max(V_REF_FLOOR_MPS),
+        max_decel,
+        non_decreasing,
+    }
+}
 
 /// Per-car state of one observer.
 #[derive(Clone, Copy, Debug)]
@@ -160,29 +228,25 @@ impl LeadModel {
             let v_ref = ctx.profile.v_at(s_abs).max(V_REF_FLOOR_MPS);
             let v_c = c.s_dot.max(0.0);
 
-            // Pace estimate.
-            let alpha = 1.0 - (-SIM_DT / PACE_TAU_S).exp();
-            st.pace = (st.pace + alpha * (v_c / v_ref - st.pace)).clamp(PACE_MIN, PACE_MAX);
+            // Pace estimate: updated only where the profile does not fall over the window,
+            // so a braking lead does not drag it down.
+            let w = window_stats(ctx.profile, ctx.track, s_abs, v_c);
+            if w.non_decreasing {
+                let alpha = 1.0 - (-SIM_DT / PACE_TAU_S).exp();
+                st.pace = (st.pace + alpha * (v_c / v_ref - st.pace)).clamp(PACE_MIN, PACE_MAX);
+            }
 
-            // Deceleration beyond what the expected profile implies.
+            // Deceleration beyond what the profile requires anywhere in the window.
             let a_obs = st.prev_speed.map_or(0.0, |p| (p - c.s_dot) / SIM_DT);
             st.prev_speed = Some(c.s_dot);
-            let slope = (ctx
-                .profile
-                .v_at(ctx.track.wrap_s(s_abs + PROFILE_SLOPE_HALF_M))
-                - ctx
-                    .profile
-                    .v_at(ctx.track.wrap_s(s_abs - PROFILE_SLOPE_HALF_M)))
-                / (2.0 * PROFILE_SLOPE_HALF_M);
-            let a_expected = (-st.pace * v_c * slope).max(0.0);
-            if a_obs - a_expected > ANOMALY_DECEL_EXCESS_MPS2 {
+            if a_obs - w.max_decel > ANOMALY_DECEL_EXCESS_MPS2 {
                 st.decel_ticks = st.decel_ticks.saturating_add(1);
             } else {
                 st.decel_ticks = 0;
             }
 
             let hard_brake = st.decel_ticks >= ANOMALY_DECEL_TICKS;
-            let too_slow = v_c < ANOMALY_SLOW_RATIO * st.pace * v_ref;
+            let too_slow = v_c < ANOMALY_SLOW_RATIO * st.pace * w.min_v;
             let stop_spin = stop_or_spin(&c, ctx.ego_s, ctx.ego_speed, ctx.hazard);
             let outside = !ctx.track.is_within_limits(TrackCoord::new(s_abs, c.t));
             if hard_brake || too_slow || stop_spin || outside {
@@ -223,8 +287,8 @@ pub(crate) struct PredictCtx<'a> {
 }
 
 /// The predicted lead trajectory: travelled arc length `x_c(t_k)` [m] at `t_k = k dt`,
-/// `k = 0..=steps`. The expected speed is `min(p_c v_ref(s), v_acc)` with `v_acc` the speed
-/// reached by accelerating from `v_c` with the envelope's longitudinal acceleration at the
+/// `k = 0..=steps`. The expected speed is `min(p_c min_W v_ref, v_acc)` over the anticipation
+/// window `W` of the lead's current predicted speed, with `v_acc` the speed reached by accelerating from `v_c` with the envelope's longitudinal acceleration at the
 /// lead's own speed and curvature (never negative).
 pub(crate) fn lead_trajectory(
     ctx: &PredictCtx<'_>,
@@ -235,9 +299,13 @@ pub(crate) fn lead_trajectory(
 ) -> [f64; PREDICT_STEPS + 1] {
     let mut x = [0.0; PREDICT_STEPS + 1];
     let mut v_acc = v_c.max(0.0);
+    let mut v_cur = v_c.max(0.0);
     for k in 0..PREDICT_STEPS {
         let s = track.wrap_s(s0 + x[k]);
-        let v_exp = (pace * ctx.profile.v_at(s)).min(v_acc).max(0.0);
+        let v_exp = (pace * window_min_v(ctx.profile, track, s, v_cur))
+            .min(v_acc)
+            .max(0.0);
+        v_cur = v_exp;
         x[k + 1] = x[k] + v_exp * PREDICT_STEP_S;
         let a_acc = ctx
             .envelope

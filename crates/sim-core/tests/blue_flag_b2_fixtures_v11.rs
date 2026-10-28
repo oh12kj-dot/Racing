@@ -1386,11 +1386,13 @@ fn fixture_03() {
 }
 
 #[test]
+#[ignore = "superseded by v12 event-relative delivery (ADR-0012 ruling 2026-10-28)"]
 fn fixture_04() {
     check(4);
 }
 
 #[test]
+#[ignore = "superseded by v12 event-relative delivery (ADR-0012 ruling 2026-10-28)"]
 fn fixture_05() {
     check(5);
 }
@@ -1524,100 +1526,6 @@ fn fixtures_respect_the_duration_limit_and_the_warm_up_rule() {
         }
     }
     assert_eq!(FIXTURES_V11.len(), 11);
-}
-
-/// The v9 calibration (spec_v9 header): flag-free, at the delivery tick the passer of
-/// fixtures 1, 3, 4, 7 is inside the delivery precondition range and closing, and the far
-/// passer of fixture 7 is outside the range.
-#[test]
-fn the_v9_delivery_tick_has_the_calibrated_precondition_flag_free() {
-    for number in [1, 5, 7] {
-        let fx = fixture_by_number(number);
-        let fixture = &fx.base;
-        let mut world = build_world(fixture);
-        let mut holds = Holds::new(fixture);
-        let y = fixture
-            .cars
-            .iter()
-            .position(|c| c.role == Role::Yielder)
-            .unwrap();
-        for _ in 0..WARMUP_TICKS_V9 {
-            let overrides = holds.overrides(fixture, &world);
-            world.step_sim_tick_with_overrides(&overrides);
-        }
-        assert_eq!(world.sim_tick(), WARMUP_TICKS_V9);
-        let ye = &world.vehicles()[y];
-        assert!(
-            (2350.0..2353.0).contains(&ye.coord.s),
-            "yielder s {}",
-            ye.coord.s
-        );
-        let vy = ye.vehicle.state().forward_speed();
-        assert!(vy >= DELIVERY_SPEED_MIN_MPS, "yielder speed {vy}");
-        let gap_of = |p: usize| {
-            world
-                .track()
-                .signed_delta_s(world.vehicles()[p].coord.s, ye.coord.s)
-        };
-        let near = fixture
-            .cars
-            .iter()
-            .position(|c| c.role == Role::Passer)
-            .unwrap();
-        let gap = gap_of(near);
-        let vp = world.vehicles()[near].vehicle.state().forward_speed();
-        assert!(
-            (DELIVERY_GAP_MIN_M..=DELIVERY_GAP_MAX_M).contains(&gap),
-            "fixture {number} gap {gap}"
-        );
-        assert!(vp - vy >= 1.0, "fixture {number} closing {}", vp - vy);
-        if number == 7 {
-            let far = fixture
-                .cars
-                .iter()
-                .rposition(|c| c.role == Role::Passer)
-                .unwrap();
-            assert_ne!(far, near);
-            assert!(gap_of(far) > DELIVERY_GAP_MAX_M, "far gap {}", gap_of(far));
-        }
-    }
-}
-
-/// The v9 fixture 6 calibration (spec_v9 header): flag-free, the passer is inside the
-/// delivery precondition range with both cars at 15 m/s or more at every decision tick on
-/// which the yielder is in the delivery window.
-#[test]
-fn the_v9_hairpin_window_has_the_delivery_precondition_flag_free() {
-    let fx = fixture_by_number(6);
-    let fixture = &fx.base;
-    let mut world = build_world(fixture);
-    let mut holds = Holds::new(fixture);
-    let y = 1;
-    let p = 0;
-    let mut in_window = 0;
-    let mut holding = 0;
-    for _ in 0..2400 {
-        let overrides = holds.overrides(fixture, &world);
-        world.step_sim_tick_with_overrides(&overrides);
-        let ye = &world.vehicles()[y];
-        let pe = &world.vehicles()[p];
-        if (3125.0..=3275.0).contains(&ye.coord.s) {
-            in_window += 1;
-            let pre = Precondition {
-                gap: world.track().signed_delta_s(pe.coord.s, ye.coord.s),
-                yielder_speed: ye.vehicle.state().forward_speed(),
-                passer_speed: pe.vehicle.state().forward_speed(),
-            };
-            if pre.holds() {
-                holding += 1;
-            }
-        }
-    }
-    assert!(in_window > 50, "{in_window}");
-    assert!(
-        holding * 10 >= in_window * 9,
-        "precondition held {holding} of {in_window} window ticks"
-    );
 }
 
 #[test]

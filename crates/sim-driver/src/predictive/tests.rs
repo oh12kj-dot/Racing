@@ -412,6 +412,7 @@ fn rig_on_flat(fx: &Fx) -> Rig<'_> {
     let s = fx.flat_station(300.0);
     let mut rig = Rig::new(fx, s);
     rig.ego_speed = fx.profile.v_at(s);
+    // Past the first 30 s of the race: the speed criterion is active.
     rig
 }
 
@@ -684,4 +685,234 @@ fn no_car_in_path_gives_no_bound_and_no_worst_case() {
     assert_eq!(ia.lead, None);
     assert_eq!(ia.v_safe, f64::INFINITY);
     assert_eq!(ia.worst_case, WorstCase::NONE);
+}
+
+// ------------------------------------------------- anticipation window (Amendment 1)
+
+/// The lowest sample of the profile on a fine grid over `[from, to]` (wrapped).
+fn fine_min(fx: &Fx, from: f64, to: f64) -> f64 {
+    let n = ((to - from) / 0.25).ceil() as usize;
+    (0..=n)
+        .map(|i| {
+            fx.profile
+                .v_at(fx.track.wrap_s(from + (to - from) * i as f64 / n as f64))
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
+#[test]
+fn the_window_reaches_thirty_metres_back_and_one_second_ahead_through_the_seam() {
+    let fx = Fx::new();
+    let len = fx.track.length();
+    // Includes the start/finish seam: s = 10 m reaches back to len - 20 m.
+    for (s, v) in [
+        (10.0, 50.0),
+        (len - 5.0, 60.0),
+        (len - 40.0, 70.0),
+        (500.0, 30.0),
+    ] {
+        let got = window_min_v(&fx.profile, &fx.track, s, v);
+        let want = fine_min(&fx, s - WINDOW_BEHIND_M, s + v * T_EARLY_S);
+        assert!(got >= want - 1e-9, "s {s}: {got} below the minimum {want}");
+        assert!(got <= want + 0.3, "s {s}: {got} vs {want}");
+        let st = window_stats(&fx.profile, &fx.track, s, v);
+        assert_eq!(st.min_v.to_bits(), got.to_bits());
+    }
+    // 30 m back and v * 1 s ahead: probe with the global low point.
+    let s_low = (0..(len / 2.0) as usize)
+        .map(|k| k as f64 * 2.0)
+        .min_by(|a, b| fx.profile.v_at(*a).total_cmp(&fx.profile.v_at(*b)))
+        .unwrap();
+    let low = fx.profile.v_at(s_low);
+    let at = |s: f64, v: f64| window_min_v(&fx.profile, &fx.track, s, v);
+    assert!(
+        (at(s_low + 28.0, 0.0) - low).abs() < 1e-6,
+        "28 m behind is inside"
+    );
+    assert!(at(s_low + 36.0, 0.0) > low + 1e-6, "36 m behind is outside");
+    assert!(
+        (at(s_low - 38.0, 40.0) - low).abs() < 1e-6,
+        "1 s ahead at 40 m/s reaches 40 m"
+    );
+    assert!(at(s_low - 46.0, 40.0) > low + 1e-6, "46 m ahead is outside");
+}
+
+#[test]
+fn a_lead_after_a_braking_zone_is_expected_at_the_windowed_minimum() {
+    let fx = Fx::new();
+    let brk = fx.braking_station(15.0, 150.0);
+    // The lowest profile speed within 200 m after the braking point.
+    let s_low = (0..100)
+        .map(|k| fx.track.wrap_s(brk + 2.0 * k as f64))
+        .min_by(|a, b| fx.profile.v_at(*a).total_cmp(&fx.profile.v_at(*b)))
+        .unwrap();
+    let low = fx.profile.v_at(s_low);
+    let model = LeadModel::new();
+    let pc = fx.pred(&model);
+    // 10 m past the minimum: the 30 m behind still count, so the lead is not expected to
+    // speed up beyond the minimum although the exact-station profile is higher.
+    let s0 = fx.track.wrap_s(s_low + 10.0);
+    let x = lead_trajectory(&pc, &fx.track, s0, low, 1.0);
+    let v1 = (x[1] - x[0]) / PREDICT_STEP_S;
+    assert!(v1 <= low + 1e-9, "{v1} vs {low}");
+}
+
+#[test]
+fn a_lead_before_a_braking_zone_is_expected_to_slow_one_second_early() {
+    let fx = Fx::new();
+    let brk = fx.braking_station(15.0, 150.0);
+    let model = LeadModel::new();
+    let pc = fx.pred(&model);
+    let mut found = false;
+    for k in 0..40 {
+        let s = fx.track.wrap_s(brk - 60.0 + 3.0 * k as f64);
+        let v = fx.profile.v_at(s);
+        let wmin = window_min_v(&fx.profile, &fx.track, s, v);
+        if wmin < v - 1.0 {
+            let x = lead_trajectory(&pc, &fx.track, s, v, 1.0);
+            let v1 = (x[1] - x[0]) / PREDICT_STEP_S;
+            assert!(v1 <= wmin + 1e-9, "{v1} vs window minimum {wmin}");
+            assert!(v1 < v - 0.9);
+            found = true;
+        }
+    }
+    assert!(
+        found,
+        "the window must reach lower values before a braking zone"
+    );
+}
+
+#[test]
+fn the_pace_is_not_updated_where_the_profile_falls_over_the_window() {
+    let fx = Fx::new();
+    let brk = fx.braking_station(15.0, 150.0);
+    let mut rig = Rig::new(&fx, brk);
+    let ds = 60.0;
+    let s_car = fx.track.wrap_s(brk + ds);
+    let st = window_stats(&fx.profile, &fx.track, s_car, 40.0);
+    assert!(
+        !st.non_decreasing,
+        "the test station must have a falling profile in its window"
+    );
+    // A car much slower than the profile: the pace stays at 1.0 here.
+    let v = 0.9 * fx.profile.v_at(s_car);
+    for _ in 0..300 {
+        rig.step(&[car(1, ds, v)]);
+    }
+    assert_eq!(rig.model.pace(1), 1.0);
+    // Where the profile does not fall over the window the pace updates.
+    let s_up = (0..(fx.track.length() / 5.0) as usize)
+        .map(|k| k as f64 * 5.0)
+        .find(|&s| {
+            let st = window_stats(&fx.profile, &fx.track, s, 30.0);
+            st.non_decreasing && fx.profile.v_at(s) > 10.0
+        })
+        .expect("a rising or flat stretch exists");
+    let mut up = Rig::new(&fx, fx.track.wrap_s(s_up - 60.0));
+    let v = 0.9 * fx.profile.v_at(s_up);
+    for _ in 0..300 {
+        up.step(&[car(1, 60.0, v)]);
+    }
+    assert!(up.model.pace(1) < 1.0);
+}
+
+/// Whether the 4-1 / 4-2 predicates are quiet for a car `ds` ahead of an ego at `ego_s` with
+/// the speed `v` (a car with no lateral motion where the line itself moves sideways can
+/// trip 4-2; these tests are about the deceleration and speed criteria only).
+fn quiet(fx: &Fx, ego_s: f64, ds: f64, v: f64) -> bool {
+    let hz = fx.hazard();
+    !stop_or_spin(&car(1, ds, v), ego_s, 40.0, &hz)
+}
+
+#[test]
+fn braking_the_window_requires_is_normal_but_a_sudden_stop_far_from_one_is_not() {
+    let fx = Fx::new();
+    let brk = fx.braking_station(15.0, 150.0);
+    // A station shortly before the braking point: the window reaches the braking zone, and
+    // the 4-1 / 4-2 predicates stay quiet while the car slows down.
+    let (s_car, v0, w) = (0..12)
+        .map(|k| fx.track.wrap_s(brk - 55.0 + 5.0 * k as f64))
+        .filter_map(|s| {
+            let v0 = fx.profile.v_at(s);
+            let w = window_stats(&fx.profile, &fx.track, s, v0);
+            let ego = fx.track.wrap_s(s - 60.0);
+            (w.max_decel > 4.0 && quiet(&fx, ego, 60.0, v0) && quiet(&fx, ego, 60.0, 0.8 * v0))
+                .then_some((s, v0, w))
+        })
+        .next()
+        .expect("a calm station before a braking zone");
+    let run = |extra: f64, ticks: u32| {
+        let mut rig = Rig::new(&fx, fx.track.wrap_s(s_car - 60.0));
+        let mut c = car(1, 60.0, v0);
+        for _ in 0..30 {
+            rig.step(&[c]);
+        }
+        let mut ever = false;
+        for _ in 0..ticks {
+            c.s_dot -= (w.max_decel + extra) * SIM_DT;
+            rig.step(&[c]);
+            ever |= rig.model.is_anomalous(1);
+        }
+        ever
+    };
+    // a_exp,max + 2.5 m/s^2 is normal (an early start); + 4.0 m/s^2 is an anomaly.
+    assert!(!run(2.5, 20));
+    assert!(run(4.0, ANOMALY_DECEL_TICKS + 2));
+    // On a flat stretch the window requires almost nothing, so a full brake (10 m/s^2,
+    // `hard_braking_is_an_anomaly_after_one_tenth_of_a_second`) is far above a_exp,max + 3.
+    let flat = fx.flat_station(300.0);
+    let w = window_stats(&fx.profile, &fx.track, fx.track.wrap_s(flat + 60.0), 60.0);
+    assert!(w.max_decel < 1.0, "flat stretch: {}", w.max_decel);
+}
+
+#[test]
+fn the_speed_criterion_is_active_from_tick_zero() {
+    // Amendment 1 ruling: no start-phase suspension; a standing start is the
+    // worst-case regime.
+    let fx = Fx::new();
+    let mut rig = rig_on_flat(&fx);
+    assert_eq!(rig.tick, 0);
+    let v_ref = rig.v_ref(60.0);
+    rig.step(&[car(1, 60.0, 0.6 * v_ref)]);
+    assert!(rig.model.is_anomalous(1), "speed anomaly at tick 0");
+    // Negative control: a car at the profile speed is not anomalous at tick 0.
+    let mut rig = rig_on_flat(&fx);
+    let v_ref = rig.v_ref(60.0);
+    rig.step(&[car(1, 60.0, v_ref)]);
+    assert!(!rig.model.is_anomalous(1), "normal car at tick 0");
+}
+
+#[test]
+fn the_speed_criterion_is_relative_to_the_windowed_minimum() {
+    let fx = Fx::new();
+    let brk = fx.braking_station(15.0, 150.0);
+    // A station inside the braking zone where the window minimum is well below the
+    // exact-station profile, and the predicates are quiet for the test speeds.
+    let (ds, v_ref_here, wmin) = (0..400)
+        .map(|k| {
+            let ds = 40.0 + 2.0 * k as f64;
+            let s = fx.track.wrap_s(brk + ds);
+            (
+                ds,
+                fx.profile.v_at(s),
+                window_min_v(&fx.profile, &fx.track, s, 40.0),
+            )
+        })
+        .find(|(ds, v, m)| {
+            0.85 * *v > 0.95 * *m + 0.5
+                && quiet(&fx, brk, *ds, 0.95 * *m)
+                && quiet(&fx, brk, *ds, 0.6 * *m)
+        })
+        .expect("a braking-zone sample");
+    // A car at 0.95 of the windowed minimum is below 0.85 of the exact profile, but it is
+    // following the braking profile: not anomalous.
+    let mut rig = Rig::new(&fx, brk);
+    let v = 0.95 * wmin;
+    assert!(v < 0.85 * v_ref_here);
+    rig.step(&[car(1, ds, v)]);
+    assert!(!rig.model.is_anomalous(1));
+    // 0.6 of the windowed minimum is anomalous.
+    let mut rig = Rig::new(&fx, brk);
+    rig.step(&[car(1, ds, 0.6 * wmin)]);
+    assert!(rig.model.is_anomalous(1));
 }
