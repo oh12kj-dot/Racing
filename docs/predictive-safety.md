@@ -159,3 +159,39 @@ expected to be rare, and the minimum Pressure gaps.
      is removed.
 3. **Proceed:** the workspace (re-freeze the hash rows), the anomaly fixture,
    the PB-1 acceptance runs and B2 v12.
+
+## Amendment 2 (2026-10-29, Opus, after the Amendment 1 runs)
+
+[Results](predictive-safety-results.md), Amendment 1 section:
+
+- Contacts are 0 of every kind, and criteria 1–3 pass.
+- Pressure gaps fell to 4.9–5.5 m, the intended effect.
+- The anomaly fixture passes.
+- Open issues:
+  - **(a)** Deceleration anomalies still cause about 83% of latches; some car
+    is latched on 72–77% of observer ticks.
+  - **(b)** B2 v12 #4/#5: a lapping passer sits at its *normal* following gap
+    (43–46 m, closing about −0.5 m/s), so the yield never triggers.
+  - **(c)** No blue flags were issued in the 60-minute races.
+
+1. **(a) Deceleration estimate from a fit, not a difference.** The perceived
+   speeds carry low-pass noise of about 1 m/s. A per-tick derivative held for
+   0.1 s turns that noise into false decelerations.
+   - The lead's deceleration becomes the **least-squares slope of its perceived
+     speed over the last 0.2 s** (12 ticks).
+   - Evidence first: in the same task, count deceleration-anomaly onsets over
+     R1's first 300 s with the old and the new estimator. Adopt the new one
+     only if onsets fall and the anomaly fixture still detects within its
+     preregistered bound.
+   - If onsets do not fall, stop: noise is then not the cause.
+2. **(b) Lapping approach.** When the in-path lead is a lapped car (fewer
+   confirmed laps, from the race-public data Engagement already uses), the
+   gap regulation uses the Pressure time gap `h_press` instead of the normal
+   following gap.
+   - A lapping car closes on a backmarker; it does not settle behind it.
+   - Safety is still `v_P`/`v_S`.
+   - This also makes natural-race lapping reach the blue-flag trigger range.
+3. **(c)** No action beyond (b). Blue-flag exposure is reported again after (b).
+
+Re-run: the workspace (re-freezes), the anomaly fixture, B2 v12 (run 2,
+unchanged spec), and TASK-4-9 R1/R2/mixed with the same metrics.
