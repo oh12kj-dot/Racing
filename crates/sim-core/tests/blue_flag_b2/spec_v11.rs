@@ -501,7 +501,8 @@ pub const FIXTURES_V11: [FixtureV11; 11] = [
         // docs/lateral-controller-redesign-results.md; the previous value was 0x98b12850ae8011ff). ADR-0011 S2 re-froze it from 0xb25915785a9b626b.
         // Re-frozen for ADR-0012 PB-1 (predictive safety bound); the previous value was 0xe0f8897df0eff156.
         // Re-frozen for ADR-0012 Amendment 1 (anticipation window); the previous value was 0xcf0d59c88c4fbbca.
-        Expect::HeadBitwise(0xb95dfed3f85464ec),
+        // Re-frozen for ADR-0012 Amendment 2 (lapping approach); the previous value was 0xb95dfed3f85464ec.
+        Expect::HeadBitwise(0xad5c65fc8df74db3),
         AT_WARMUP,
         None,
         Release::Authority,

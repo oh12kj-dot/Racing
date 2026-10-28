@@ -95,6 +95,39 @@ pub struct DriverObservation<'a> {
     pub laps_completed: &'a [u32],
 }
 
+/// Whether car `id` is a lap down of the ego (`laps_completed[id] < laps_completed[ego_id]`);
+/// unknown (an empty slice or a missing index) counts as not lapped.
+pub(crate) fn lapped_by(laps_completed: &[u32], ego_id: u32, id: u32) -> bool {
+    match (
+        laps_completed.get(ego_id as usize),
+        laps_completed.get(id as usize),
+    ) {
+        (Some(ego), Some(other)) => other < ego,
+        _ => false,
+    }
+}
+
+/// The ego's gap regulation law. The Pressure time gap applies behind the Engagement
+/// opponent and, in the lapping approach (ADR-0012 Amendment 2), behind a lapped in-path
+/// lead: a car that laps a backmarker closes up on it instead of settling at the normal
+/// following gap. Safety stays `v_P` / `v_S`. Otherwise the normal following gap.
+pub(crate) fn select_gap_law(
+    model: &DriverModel,
+    pressure: Option<Pressure>,
+    lead: Option<u32>,
+    lapped: &dyn Fn(u32) -> bool,
+) -> GapLaw {
+    match (pressure, lead) {
+        (Some(p), Some(id)) if id == p.opponent => GapLaw {
+            h: pressure_time_gap(model.aggression),
+        },
+        (_, Some(id)) if lapped(id) => GapLaw {
+            h: pressure_time_gap(model.aggression),
+        },
+        _ => GapLaw { h: time_gap(model) },
+    }
+}
+
 /// Driver AI 本体。
 pub struct Driver {
     blue_flag: BlueFlagTransport,
@@ -313,14 +346,15 @@ impl Driver {
             )
         };
         interaction.stale_cap = stale_cap;
-        let law = match (self.pressure, interaction.lead) {
-            (Some(p), Some(lead)) if lead.id == p.opponent => GapLaw {
-                h: pressure_time_gap(self.model.aggression),
-            },
-            _ => GapLaw {
-                h: time_gap(&self.model),
-            },
-        };
+        // The gap law (see [`select_gap_law`]); lapped = fewer confirmed laps, the race-public
+        // data Engagement reads.
+        let lead_lapped = |id: u32| lapped_by(obs.laps_completed, obs.ego_id, id);
+        let law = select_gap_law(
+            &self.model,
+            self.pressure,
+            interaction.lead.map(|l| l.id),
+            &lead_lapped,
+        );
 
         // Decision → Planner → Controller。
         let intent = self.decision.update(
@@ -368,13 +402,7 @@ impl Driver {
             track: obs.track,
             speed_profile: obs.speed_profile,
             gap_speeds: self.planner.gap_speeds(),
-            opponent_laps_down: &|id| match (
-                obs.laps_completed.get(obs.ego_id as usize),
-                obs.laps_completed.get(id as usize),
-            ) {
-                (Some(ego), Some(other)) => other < ego,
-                _ => false,
-            },
+            opponent_laps_down: &lead_lapped,
         });
         // 調停（R8）: Avoidance > BlueFlag > Scenario。いずれも非活性なら
         // `obs.target_offset_m` がそのまま通る（原則 1 適合・AI 出力の直接操作ではない）。
@@ -629,6 +657,51 @@ pub(crate) fn arbitrate_lateral(
             Some(t) => (t, PathOwner::BlueFlag),
             None => (scenario, PathOwner::Scenario),
         },
+    }
+}
+
+#[cfg(test)]
+mod gap_law_tests {
+    use super::*;
+
+    fn h_of(pressure: Option<Pressure>, lead: Option<u32>, laps: &[u32], ego: u32) -> f64 {
+        let m = DriverModel::balanced();
+        select_gap_law(&m, pressure, lead, &|id| lapped_by(laps, ego, id)).h
+    }
+
+    #[test]
+    fn lapped_needs_fewer_confirmed_laps_and_unknown_is_not_lapped() {
+        let laps = [5, 4, 5, 6];
+        assert!(lapped_by(&laps, 0, 1));
+        assert!(!lapped_by(&laps, 0, 2), "same lap");
+        assert!(!lapped_by(&laps, 0, 3), "a lap ahead");
+        assert!(!lapped_by(&laps, 0, 9), "missing index");
+        assert!(!lapped_by(&[], 0, 1), "empty slice");
+        assert!(!lapped_by(&laps, 9, 1), "missing ego index");
+    }
+
+    #[test]
+    fn a_lapped_lead_gets_the_pressure_gap_and_a_same_lap_lead_the_normal_one() {
+        let m = DriverModel::balanced();
+        let normal = time_gap(&m);
+        let press = pressure_time_gap(m.aggression);
+        assert!(press < normal, "the premise: pressure is the closer gap");
+        let laps = [5, 4, 5];
+        assert_eq!(h_of(None, Some(1), &laps, 0), press, "lapped lead");
+        assert_eq!(h_of(None, Some(2), &laps, 0), normal, "same-lap lead");
+        assert_eq!(h_of(None, None, &laps, 0), normal, "no lead");
+        // Unknown laps: not lapped.
+        assert_eq!(h_of(None, Some(1), &[], 0), normal);
+    }
+
+    #[test]
+    fn the_engagement_opponent_keeps_the_pressure_gap() {
+        let m = DriverModel::balanced();
+        let press = pressure_time_gap(m.aggression);
+        let p = Some(Pressure { opponent: 2 });
+        assert_eq!(h_of(p, Some(2), &[5, 5, 5], 0), press);
+        // Pressure on another car does not change the gap behind this lead.
+        assert_eq!(h_of(p, Some(1), &[5, 5, 5], 0), time_gap(&m));
     }
 }
 
