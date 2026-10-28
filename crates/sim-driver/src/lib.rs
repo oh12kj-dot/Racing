@@ -37,6 +37,7 @@ mod perception;
 mod planner;
 mod predictive;
 mod r5b;
+mod rejoin;
 mod snapshot;
 mod traffic_gate;
 mod traffic_view;

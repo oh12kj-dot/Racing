@@ -15,6 +15,7 @@ use crate::interaction::{
     GapLaw, PathCtx,
 };
 use crate::lateral::{engagement_bounds, PathOwner};
+use crate::rejoin::{Rejoin, RejoinInput};
 use crate::lock_release::LockRelease;
 use crate::model::{DriverModel, DriverModelError, DriverState};
 use crate::perception::{NeighbourTruth, PerceivedGap, PerceivedSelf, Perception};
@@ -155,6 +156,8 @@ pub struct Driver {
     /// Front-lock release (tactile delay line + rule). Applied to the finished
     /// Controller brake only; draws no random numbers.
     lock_release: LockRelease,
+    /// REJOIN-1 off-track rejoin (Phase 5 Amendment 4 §4).
+    rejoin: Rejoin,
     stab_buffer: VecDeque<PerceivedSelf>,
     stab_capacity: usize,
     rng_mistake: Rng,
@@ -210,6 +213,7 @@ impl Driver {
             planner,
             controller,
             lock_release: LockRelease::new(),
+            rejoin: Rejoin::default(),
             stab_buffer: VecDeque::with_capacity(stab_capacity),
             stab_capacity,
             rng_mistake: rng.derive("mistake"),
@@ -367,6 +371,19 @@ impl Driver {
             &law,
             &hazard_ctx,
         );
+        // REJOIN-1: off the track (or spun at low speed) the rejoin owns the steering and caps
+        // the speed. `None` without an entry condition (bitwise unchanged).
+        let rejoin_cmd = self.rejoin.update(
+            &RejoinInput {
+                perceived: &perceived,
+                track: obs.track,
+                corridor: obs.corridor,
+                trajectory: obs.trajectory,
+                half_length: obs.ego_half_length,
+                half_width: obs.ego_half_width,
+            },
+            view.relative_cars(obs.track),
+        );
         // BlueFlag yielding state machine (B2-3). Without a signal it is Idle and
         // returns `YieldOutput::NONE` without touching anything.
         let view_snapshot = view.snapshot();
@@ -457,7 +474,17 @@ impl Driver {
         };
         // 新規開始する横経路の所有者タグ（値・分岐には影響しない。TASK-4-8 B2-1）。
         self.planner.set_target_owner(target_owner);
-        self.planner.set_speed_cap(yield_out.cap);
+        self.planner.set_speed_cap(match rejoin_cmd {
+            Some(c) => Some(yield_out.cap.map_or(c.speed_cap, |y| y.min(c.speed_cap))),
+            None => yield_out.cap,
+        });
+        let intent = match rejoin_cmd {
+            Some(_) => DriverIntent {
+                mode: crate::DriverMode::Recovering,
+                ..intent
+            },
+            None => intent,
+        };
         let plan = self.planner.update(
             &intent,
             &perceived,
@@ -496,6 +523,9 @@ impl Driver {
         input.brake = self
             .lock_release
             .apply(front_slip, stabilise.speed, input.brake);
+        if let Some(c) = rejoin_cmd {
+            input.steer = c.steer;
+        }
 
         // confidence / ミス更新（次 tick 以降に効く。真値で判定する）。
         let clean = truth.within_limits
@@ -615,6 +645,10 @@ impl Driver {
     /// 動的状態（読み出し）。
     pub fn driver_state(&self) -> &DriverState {
         &self.state
+    }
+    /// Whether the REJOIN-1 off-track rejoin is active, and how many rejoins have started.
+    pub fn rejoin_status(&self) -> (bool, u32) {
+        (self.rejoin.active(), self.rejoin.episodes)
     }
     /// 直近の意図（読み出し）。
     pub fn intent(&self) -> &DriverIntent {
