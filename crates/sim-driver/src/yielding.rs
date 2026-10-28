@@ -164,7 +164,7 @@ const CLEAR_MARGIN_M: f64 = 0.1;
 pub(crate) const MAX_PASSER_SLOWER_MPS: f64 = 0.5;
 /// Both snapshot speeds must be at least this for constant-velocity prediction to be
 /// valid [m/s] (Amendment 2, item 2, kept by Amendment 3).
-pub(crate) const MIN_REGIME_SPEED_MPS: f64 = 15.0;
+pub const MIN_REGIME_SPEED_MPS: f64 = 15.0;
 /// Extra length beyond the sum of the projected half lengths that an alongside passer
 /// needs to finish passing, in `d_clear` [m] (Amendment 3, item 4).
 const CLEAR_EXTRA_M: f64 = 30.0;
@@ -192,14 +192,14 @@ pub(crate) fn init_range(v: f64, half_lengths: f64) -> f64 {
 
 /// Whether the passer, `gap` behind (centre to centre), is inside the trigger range.
 /// Inclusive; NaN is not in range.
-pub(crate) fn in_init_range(gap: f64, v: f64, half_lengths: f64) -> bool {
+pub fn in_init_range(gap: f64, v: f64, half_lengths: f64) -> bool {
     gap <= init_range(v, half_lengths)
 }
 
 /// Whether the passer is slower than the ego by more than [`MAX_PASSER_SLOWER_MPS`].
 /// `closing` is the passer speed minus the ego speed; exactly 0.5 m/s slower is allowed
 /// and NaN is refused.
-pub(crate) fn passer_too_slow(closing: f64) -> bool {
+pub fn passer_too_slow(closing: f64) -> bool {
     closing.is_nan() || closing < -MAX_PASSER_SLOWER_MPS
 }
 

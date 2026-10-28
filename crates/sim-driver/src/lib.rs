@@ -58,7 +58,9 @@ pub use perception::{NeighbourTruth, PerceivedCar, PerceivedGap, PerceivedSelf, 
 pub use planner::{OffsetPath, Plan, PlanOffset, Planner};
 pub use predictive::PredictiveStatus;
 pub use snapshot::{SnapshotIssue, TrafficSnapshot};
+pub use traffic_gate::projected_half_extents;
 pub use traffic_view::TrafficView;
+pub use yielding::{in_init_range, passer_too_slow, MIN_REGIME_SPEED_MPS};
 pub use yielding::{YieldCounters, YieldReason, YieldSide, YieldState, YieldStatus};
 
 pub use sim_vehicle::ControlInput;

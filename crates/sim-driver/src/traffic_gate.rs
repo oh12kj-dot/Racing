@@ -188,7 +188,7 @@ pub(crate) fn passer_gap_at(gap0: f64, closing: f64, t: f64) -> f64 {
 
 /// Half length and half width of a body of half dimensions `(hl, hw)` yawed by
 /// `yaw` relative to the track axes, projected on those axes.
-pub(crate) fn projected_half_extents(hl: f64, hw: f64, yaw: f64) -> (f64, f64) {
+pub fn projected_half_extents(hl: f64, hw: f64, yaw: f64) -> (f64, f64) {
     let (sin, cos) = (yaw.sin().abs(), yaw.cos().abs());
     (hl * cos + hw * sin, hl * sin + hw * cos)
 }
