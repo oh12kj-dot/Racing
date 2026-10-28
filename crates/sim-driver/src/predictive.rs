@@ -204,6 +204,35 @@ impl LeadModel {
         self.state(id).is_some_and(|s| s.anomalous)
     }
 
+    /// Test hook: latches the anomaly flag of `id` (a car the model has seen or not).
+    #[cfg(test)]
+    pub(crate) fn force_anomalous(&mut self, id: u32) {
+        let i = id as usize;
+        if self.cars.len() <= i {
+            self.cars.resize(i + 1, None);
+        }
+        let mut st = self.cars[i].unwrap_or(CarState {
+            pace: 1.0,
+            prev_speed: None,
+            decel_ticks: 0,
+            anomalous: false,
+            clear_ticks: 0,
+            onset_reason: 0,
+        });
+        st.anomalous = true;
+        self.cars[i] = Some(st);
+    }
+
+    /// Test hook: sets the pace estimate of `id` (clamped like the estimate itself).
+    #[cfg(test)]
+    pub(crate) fn force_pace(&mut self, id: u32, pace: f64) {
+        self.force_anomalous(id);
+        if let Some(Some(st)) = self.cars.get_mut(id as usize) {
+            st.anomalous = false;
+            st.pace = pace.clamp(PACE_MIN, PACE_MAX);
+        }
+    }
+
     /// Telemetry.
     pub(crate) fn status(&self) -> PredictiveStatus {
         PredictiveStatus {
@@ -349,6 +378,12 @@ pub(crate) fn lead_trajectory(
 /// The smallest predicted bumper gap over the horizon [m] when the ego, now at `ego_s` with
 /// the speed `u`, holds `u` for `tau` and then follows the lower of braking at `a_brake` and
 /// its own profile, against the predicted lead trajectory `xc` (`gap` is the bumper gap now).
+///
+/// Only the prediction steps `k >= k_from` count (`k = 0` is now, with the gap `gap`; step `k`
+/// is the time `k dt`). `k_from = 0` is the whole horizon and is bitwise the function before the
+/// committed pass (Phase 5 redesign §2.3); a later `k_from` is the window after the lead has
+/// reached a conflict station ([`conflict_bound`]). An empty window (`k_from` beyond the
+/// horizon) gives `+inf`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn min_predicted_gap(
     ctx: &PredictCtx<'_>,
@@ -359,9 +394,10 @@ pub(crate) fn min_predicted_gap(
     a_brake: f64,
     tau: f64,
     u: f64,
+    k_from: usize,
 ) -> f64 {
     let mut x = 0.0_f64;
-    let mut min_gap = gap;
+    let mut min_gap = if k_from == 0 { gap } else { f64::INFINITY };
     for k in 0..PREDICT_STEPS {
         let t = k as f64 * PREDICT_STEP_S;
         let v_e = if t < tau {
@@ -372,7 +408,9 @@ pub(crate) fn min_predicted_gap(
                 .min(ctx.profile.v_at(track.wrap_s(ego_s + x)))
         };
         x += v_e * PREDICT_STEP_S;
-        min_gap = min_gap.min(gap + xc[k + 1] - x);
+        if k + 1 >= k_from {
+            min_gap = min_gap.min(gap + xc[k + 1] - x);
+        }
     }
     min_gap
 }
@@ -397,7 +435,66 @@ pub(crate) fn expected_bound(
     let g_req = D_PRED_M.min(gap);
     let v_cap = ctx.profile.v_at(track.wrap_s(ego_s));
     let feasible =
-        |u: f64| min_predicted_gap(ctx, track, ego_s, &xc, gap, a_brake, tau, u) >= g_req;
+        |u: f64| min_predicted_gap(ctx, track, ego_s, &xc, gap, a_brake, tau, u, 0) >= g_req;
+    if feasible(v_cap) {
+        return f64::INFINITY;
+    }
+    let (mut lo, mut hi) = (0.0_f64, v_cap);
+    for _ in 0..BISECT_ITERS {
+        let mid = 0.5 * (lo + hi);
+        if feasible(mid) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+
+/// The first prediction step `k_x` at which the predicted lead trajectory `xc` (travelled arc
+/// length from the lead's station now) has reached `dx` metres, the distance from the lead to
+/// the conflict station along the track; `0` when the lead is already there (`dx <= 0`) and
+/// `None` when it does not get there within the horizon.
+pub(crate) fn conflict_step(xc: &[f64; PREDICT_STEPS + 1], dx: f64) -> Option<usize> {
+    if dx <= 0.0 {
+        return Some(0);
+    }
+    xc.iter().position(|&x| x >= dx)
+}
+
+/// The conflict bound `v_X` [m/s] (Phase 5 redesign §2.3): the largest current ego speed `u` in
+/// `[0, v_cap]` (24 bisection steps) for which `gap + xc[k] - x_e[k] >= g_req` holds for every
+/// prediction step `k >= k_x`, where `k_x` is the first step at which the predicted lead has
+/// reached the conflict station `s_x` (a wrapped station) and `x_e` is the ego's predicted
+/// trajectory of [`min_predicted_gap`]. `g_req = min(d_pred, max(gap, 0))`. `+inf` when the
+/// lead does not reach `s_x` within the horizon, or when `v_cap` is feasible.
+///
+/// It is a bound against a lead the ego is *not* in path of (the ego is on the attack line): it
+/// only guarantees that, if the ego is not alongside by the time the lead reaches `s_x`, it can
+/// be behind it there. The caller composes it with `min`, so it can only lower a speed.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn conflict_bound(
+    ctx: &PredictCtx<'_>,
+    track: &Track,
+    ego_s: f64,
+    c: &PerceivedCar,
+    gap: f64,
+    s_x: f64,
+    a_brake: f64,
+    tau: f64,
+) -> f64 {
+    let s_c = track.wrap_s(ego_s + c.ds);
+    let xc = lead_trajectory(ctx, track, s_c, c.s_dot, ctx.model.pace(c.id));
+    let Some(k_x) = conflict_step(&xc, track.signed_delta_s(s_c, s_x)) else {
+        return f64::INFINITY;
+    };
+    let g_req = D_PRED_M.min(gap.max(0.0));
+    let v_cap = ctx.profile.v_at(track.wrap_s(ego_s));
+    // Step 0 is the gap now, which `u` cannot change (and which a half-overlapped, negative
+    // gap could never satisfy); only the predicted steps count.
+    let k_from = k_x.max(1);
+    let feasible =
+        |u: f64| min_predicted_gap(ctx, track, ego_s, &xc, gap, a_brake, tau, u, k_from) >= g_req;
     if feasible(v_cap) {
         return f64::INFINITY;
     }

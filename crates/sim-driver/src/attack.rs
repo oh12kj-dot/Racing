@@ -8,8 +8,6 @@
 //! * **Braking zone.** A run of the reference speed profile that decreases over the 5 m scan
 //!   step (the same test as the Pressure corner time). `brake_start` is its first station,
 //!   `brake_end` the station where it stops decreasing (`s_brake_exit`).
-//! * **Straight.** The ego is not inside a braking zone and the reference line's curvature at
-//!   its station is below [`KAPPA_STRAIGHT`] (`R > 500 m`).
 //! * **Corner exit.** The first station after `brake_end` from which the reference line's
 //!   curvature stays below [`KAPPA_STRAIGHT`] for [`CORNER_EXIT_STRAIGHT_M`]. The **inside** of
 //!   the corner is the side of the curvature at its largest magnitude between `brake_start`
@@ -26,9 +24,12 @@
 //!   `|heading_add| <= 0.15 rad` hold over the span, and the curvature/envelope ratio holds over
 //!   the transition and its probe at `min(v, reference speed)`; beyond it the Planner's
 //!   offset-path lateral cap sets the corner speed.
-//! * **Abort station.** Trigger (a): `s_brake_exit - L_ret - 5 m`. Trigger (b): the braking
-//!   point (the clamped attack line meets the lead's racing line at the apex, so the pass
-//!   needs a half-car overlap by then).
+//! * **Conflict station `s_x`** (redesign §2.2 item 5, the abort station of every attack): the
+//!   first station of `[s_brake(C), s_exit(C) + HOLD_PROBE_M]`, scanned every [`SCAN_STEP_M`],
+//!   where the realised attack line and the lead's expected line are closer than the
+//!   required lateral distance ([`conflict_station`]); `s_exit + HOLD_PROBE_M` when they never are.
+//! * **Two wide.** Over `[s_x, s_exit]` the track-limit width holds both cars side by side
+//!   ([`two_wide_ok`]).
 //! * **Gate T (attack).** Gate T over the transition plus the hold probe against every car
 //!   except the latched lead (side clearance governs that one).
 
@@ -157,7 +158,9 @@ pub(crate) fn corner_ahead(
     CornerAhead { exit, inside_sign }
 }
 
-/// Whether the reference line at `s` is straight and the ego is outside a braking zone.
+/// Whether the reference line at `s` is straight and the ego is outside a braking zone. Test
+/// fixtures only: the committed pass has no straight/braking trigger (redesign §3).
+#[cfg(test)]
 pub(crate) fn on_straight(
     track: &Track,
     trajectory: &Trajectory,
@@ -232,6 +235,74 @@ pub(crate) fn traffic_ok(
         },
     );
     report.reason == TrafficReason::Ok
+}
+
+/// Extra width over the two car bodies and the side clearance that a corner needs for two cars
+/// to run side by side [m]: 2 x (0.5 m body-aware engagement margin + 0.2 m corridor safety).
+pub(crate) const W_TWO_EXTRA_M: f64 = 1.4;
+
+/// The conflict station `s_x` of an attack as a distance from the ego station `s` [m]: the
+/// first distance `d` in `[d_from, d_to]`, stepping [`SCAN_STEP_M`] from `d_from`, at which the
+/// realised attack line `t_attack(x)` and the lead's expected line `t_lead(x)` (both functions of
+/// the wrapped station `x = wrap_s(s + d)`) are closer than `required`; `d_to` when they never
+/// are. Station math goes through `track.wrap_s`, so a scan across the lap boundary is the same
+/// scan.
+pub(crate) fn conflict_station(
+    track: &Track,
+    s: f64,
+    d_from: f64,
+    d_to: f64,
+    required: f64,
+    t_attack: &dyn Fn(f64) -> f64,
+    t_lead: &dyn Fn(f64) -> f64,
+) -> f64 {
+    let mut k = 0usize;
+    loop {
+        let d = d_from + k as f64 * SCAN_STEP_M;
+        if d > d_to {
+            return d_to;
+        }
+        let x = track.wrap_s(s + d);
+        if (t_attack(x) - t_lead(x)).abs() < required {
+            return d;
+        }
+        k += 1;
+    }
+}
+
+/// Track-limit width that two cars need side by side [m]: both bodies, the side clearance
+/// and [`W_TWO_EXTRA_M`].
+pub(crate) fn two_wide_width(ego_half_width: f64, opp_half_width: f64, clearance: f64) -> f64 {
+    2.0 * (ego_half_width + opp_half_width) + clearance + W_TWO_EXTRA_M
+}
+
+/// Two-wide check: over the distances `[d_x, d_exit]` from the ego station `s` (stepping
+/// [`SCAN_STEP_M`] from `d_x`, both ends sampled) the track-limit width `width_at(x)` (the
+/// limits, not the racing corridor; `x` is the wrapped station) is at least `needed`. An empty
+/// range (`d_x > d_exit`: the lines never converge) passes.
+pub(crate) fn two_wide_ok(
+    track: &Track,
+    s: f64,
+    d_x: f64,
+    d_exit: f64,
+    needed: f64,
+    width_at: &dyn Fn(f64) -> f64,
+) -> bool {
+    if d_x > d_exit {
+        return true;
+    }
+    let mut k = 0usize;
+    loop {
+        let d = d_x + k as f64 * SCAN_STEP_M;
+        if d >= d_exit {
+            break;
+        }
+        if width_at(track.wrap_s(s + d)) < needed {
+            return false;
+        }
+        k += 1;
+    }
+    width_at(track.wrap_s(s + d_exit)) >= needed
 }
 
 /// Hold probe appended to the attack transition when gate T and gate G look ahead [m].

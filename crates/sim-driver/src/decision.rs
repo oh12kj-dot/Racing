@@ -711,6 +711,8 @@ mod emergency_tests {
             // The tests below describe the worst-case closing test: every car is covered
             // by the worst-case bound.
             worst_case: WorstCase::ALL,
+            v_x: f64::INFINITY,
+            v_safe_car: None,
         }
     }
 

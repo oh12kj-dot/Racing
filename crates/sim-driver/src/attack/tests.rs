@@ -309,7 +309,10 @@ fn engagement_targets_keep_the_body_half_a_metre_inside_the_limits_and_others_ar
         let s = k as f64 * 25.0;
         let (right, left) = fx.corridor.limit_bounds(s);
         let (er, el) = engagement_bounds(&fx.corridor, s, hw);
-        assert!(left - right > 2.0 * (hw + 0.5), "fixture corridor wide enough at s {s}");
+        assert!(
+            left - right > 2.0 * (hw + 0.5),
+            "fixture corridor wide enough at s {s}"
+        );
         assert!((er - (right + hw + 0.5)).abs() < 1e-12 && (el - (left - hw - 0.5)).abs() < 1e-12);
         // Beyond the limit on either side: the engagement target keeps the body 0.5 m inside
         // it, any other owner's centre stops at the limit.
@@ -344,8 +347,144 @@ fn a_side_clamped_target_stops_at_the_limit_bound_and_tags_only_scenario() {
         assert!((t - (left - hw - 0.5)).abs() < 1e-12, "s {s}: {t}");
         // Inside the bounds: unchanged; other owners keep their tag.
         let mid = 0.5 * (right + left);
-        for owner in [PathOwner::Avoidance, PathOwner::BlueFlag, PathOwner::Engagement] {
+        for owner in [
+            PathOwner::Avoidance,
+            PathOwner::BlueFlag,
+            PathOwner::Engagement,
+        ] {
             assert_eq!(side_clamped(&fx.corridor, s, hw, mid, owner), (mid, owner));
         }
     }
+}
+
+// ---------------------------------------------------- conflict station and two-wide (U3, U4)
+
+/// U3: lines that cross give the first scanned station below `required`; parallel lines give
+/// the end of the scan; the result is the same scan across the lap boundary.
+#[test]
+fn the_conflict_station_is_the_first_scanned_station_below_the_required_distance() {
+    let fx = fx();
+    let track = &fx.track;
+    let l = track.length();
+    // The attack line starts 4.0 m from the lead's and closes at 0.02 m per metre; the lead
+    // keeps its line (t = 0). Distance `d` from the ego is read back from the station.
+    let crossing = |s0: f64| {
+        let d_of = move |x: f64| Track::signed_delta_s(track, s0, x);
+        let t_attack = move |x: f64| 4.0 - 0.02 * d_of(x);
+        let t_lead = |_x: f64| 0.0;
+        conflict_station(track, s0, 100.0, 600.0, 2.5, &t_attack, &t_lead)
+    };
+    // |4 - 0.02 d| < 2.5 first at d > 75 m: the scan starts at 100 m and finds it at once.
+    assert_eq!(crossing(1000.0), 100.0);
+    // From the other side: the lines only meet below 2.5 m after d = 175 m, scanned every 5 m
+    // from 100 m: 175 m is exactly 2.5 m (not below), 180 m is the first.
+    let late = |s0: f64| {
+        let d_of = move |x: f64| Track::signed_delta_s(track, s0, x);
+        let t_attack = move |x: f64| 6.0 - 0.02 * d_of(x);
+        let t_lead = |_x: f64| 0.0;
+        conflict_station(track, s0, 100.0, 600.0, 2.5, &t_attack, &t_lead)
+    };
+    let d = late(1000.0);
+    assert!((d - 180.0).abs() < 1e-9, "{d}");
+    // Parallel lines (3.0 m apart, 2.5 m required) never conflict: the end of the scan.
+    let parallel = |_x: f64| 3.0;
+    let flat = |_x: f64| 0.0;
+    assert_eq!(
+        conflict_station(track, 1000.0, 100.0, 600.0, 2.5, &parallel, &flat),
+        600.0
+    );
+    // The same function of distance across the lap boundary: an ego 60 m before the end of the
+    // lap sees the identical scan (the stations wrap through `wrap_s`).
+    for s0 in [l - 60.0, l - 0.5, 0.0, 17.0] {
+        assert_eq!(late(s0), d, "s0 {s0}");
+        assert_eq!(crossing(s0), 100.0, "s0 {s0}");
+    }
+    // The station found is a wrapped station: s0 + d wraps.
+    let s0 = l - 60.0;
+    assert!(track.wrap_s(s0 + d) < l && track.wrap_s(s0 + d) >= 0.0);
+}
+
+/// U4: two wide. The needed width is the two bodies, the side clearance and 1.4 m.
+#[test]
+fn a_corner_that_cannot_hold_two_cars_is_not_two_wide() {
+    let fx = fx();
+    let track = &fx.track;
+    let needed = two_wide_width(0.95, 0.95, 0.6);
+    assert!((needed - (2.0 * 1.9 + 0.6 + W_TWO_EXTRA_M)).abs() < 1e-12);
+    // A 14 m corner passes.
+    assert!(two_wide_ok(track, 500.0, 50.0, 300.0, needed, &|_| 14.0));
+    // A corner 0.1 m below the threshold fails, wherever in the range it is narrow.
+    assert!(!two_wide_ok(track, 500.0, 50.0, 300.0, needed, &|_| needed - 0.1));
+    assert!(two_wide_ok(track, 500.0, 50.0, 300.0, needed, &|_| needed));
+    let narrow_at = |d: f64| {
+        move |x: f64| {
+            if (Track::signed_delta_s(track, 500.0, x) - d).abs() < 0.5 {
+                needed - 0.1
+            } else {
+                14.0
+            }
+        }
+    };
+    assert!(
+        !two_wide_ok(track, 500.0, 50.0, 300.0, needed, &narrow_at(50.0)),
+        "first station"
+    );
+    assert!(
+        !two_wide_ok(track, 500.0, 50.0, 300.0, needed, &narrow_at(175.0)),
+        "middle"
+    );
+    assert!(
+        !two_wide_ok(track, 500.0, 50.0, 300.0, needed, &narrow_at(300.0)),
+        "exit"
+    );
+    // Outside [s_x, s_exit] it does not matter.
+    assert!(two_wide_ok(
+        track,
+        500.0,
+        50.0,
+        300.0,
+        needed,
+        &narrow_at(45.0)
+    ));
+    assert!(two_wide_ok(
+        track,
+        500.0,
+        50.0,
+        300.0,
+        needed,
+        &narrow_at(305.0)
+    ));
+    // Lines that never converge (s_x beyond the exit): nothing to check.
+    assert!(two_wide_ok(track, 500.0, 310.0, 300.0, needed, &|_| 1.0));
+    // Across the lap boundary.
+    let l = track.length();
+    assert!(!two_wide_ok(
+        track,
+        l - 100.0,
+        50.0,
+        300.0,
+        needed,
+        &|_| needed - 0.1
+    ));
+    assert!(two_wide_ok(track, l - 100.0, 50.0, 300.0, needed, &|_| {
+        14.0
+    }));
+    // The bundled circuit holds two cars through every corner of the braking zones, with the
+    // limits (not the racing corridor) as the width.
+    let mut checked = 0;
+    for k in 0..(l / 5.0) as usize {
+        let s = k as f64 * 5.0;
+        let a = braking_ahead(track, &fx.profile, s);
+        let (Some(d0), Some(d1)) = (a.start, a.end) else {
+            continue;
+        };
+        let c = corner_ahead(track, &fx.trajectory, s, d0, d1);
+        let width = |x: f64| {
+            let (right, left) = fx.corridor.limit_bounds(x);
+            left - right
+        };
+        assert!(two_wide_ok(track, s, d0, c.exit, needed, &width), "s {s}");
+        checked += 1;
+    }
+    assert!(checked > 0);
 }

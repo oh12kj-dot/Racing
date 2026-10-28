@@ -149,7 +149,7 @@ struct Episode {
     start_gap: f64,
     start_att_v: f64,
     start_lead_v: f64,
-    closing_1s: Option<f64>,
+    a_str: Option<f64>,
     c_corner: f64,
     offset: Option<f64>,
     alongside_tick: Option<u64>,
@@ -313,13 +313,13 @@ fn run(fx: &Fixture) -> Run {
             writeln!(
                 log,
                 "tick {tick:5} ({:6.2}s): attacker {:?} opponent {:?} mode {:?} gap(true) {gap:.2} \
-                 closing_1s {:?} c_corner {:.3} target {:?} att s={:.1} t={:+.2} \
+                 a_str {:?} c_corner {:.3} target {:?} att s={:.1} t={:+.2} \
                  v={:.1} lead s={:.1} t={:+.2} v={:.1}",
                 tick as f64 / 60.0,
                 phase,
                 status.belief.map(|b| b.opponent),
                 drv.intent().mode,
-                status.closing_1s.map(|c| (c * 100.0).round() / 100.0),
+                status.a_str.map(|c| (c * 100.0).round() / 100.0),
                 status.c_corner,
                 status.target_offset,
                 att.coord.s,
@@ -343,7 +343,7 @@ fn run(fx: &Fixture) -> Run {
                     start_gap: gap,
                     start_att_v: att.vehicle.state().forward_speed(),
                     start_lead_v: lead.vehicle.state().forward_speed(),
-                    closing_1s: status.closing_1s,
+                    a_str: status.a_str,
                     c_corner: status.c_corner,
                     offset: status.target_offset,
                     alongside_tick: None,
@@ -373,14 +373,14 @@ fn run(fx: &Fixture) -> Run {
                 };
                 writeln!(
                     log,
-                    "tick {tick}: episode ended {:?} kind {:?} started {} (gap {:.2}, attacker v                      {:.1}, lead v {:.1}, closing_1s {:?}, c_corner {:.3}, offset {:?}) true gap                      {gap:.2}",
+                    "tick {tick}: episode ended {:?} kind {:?} started {} (gap {:.2}, attacker v                      {:.1}, lead v {:.1}, a_str {:?}, c_corner {:.3}, offset {:?}) true gap                      {gap:.2}",
                     e.outcome,
                     e.kind,
                     e.start_tick,
                     e.start_gap,
                     e.start_att_v,
                     e.start_lead_v,
-                    e.closing_1s,
+                    e.a_str,
                     e.c_corner,
                     e.offset
                 )

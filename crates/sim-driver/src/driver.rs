@@ -146,6 +146,9 @@ pub struct Driver {
     engagement: EngagementMachine,
     /// The Pressure request of the previous tick (applied to the next tick's gap law).
     pressure: Option<Pressure>,
+    /// The binding limiter of the previous tick was the engagement opponent's bound (the input
+    /// of the advantage `A_str`; Phase 5 redesign §2.1).
+    opp_bound: bool,
     /// Pace estimates and anomaly flags of the other cars (ADR-0012). Built from the
     /// driver's own TrafficView only; draws no random numbers.
     lead_model: LeadModel,
@@ -207,6 +210,7 @@ impl Driver {
             yielding: YieldMachine::new(),
             engagement: EngagementMachine::new(),
             pressure: None,
+            opp_bound: false,
             lead_model: LeadModel::new(),
             last_sim_tick: 0,
             decision,
@@ -319,6 +323,15 @@ impl Driver {
                 },
             );
         }
+        let pred_ctx = PredictCtx {
+            model: &self.lead_model,
+            profile: obs.speed_profile,
+            envelope: &self.envelope,
+            trajectory: obs.trajectory,
+        };
+        // The conflict bound of an armed committed pass (Phase 5 redesign §2.3), from the
+        // engagement state of the previous tick; `None` without a running attack.
+        let conflict = self.engagement.conflict();
         let mut interaction = {
             let planned_t = |s: f64| {
                 obs.trajectory.t_at(s) + committed_offset.map_or(0.0, |p| p.dt(obs.track, s))
@@ -343,12 +356,8 @@ impl Driver {
                     offset_active: committed_offset.is_some(),
                     transition_len: &transition_len,
                 },
-                Some(&PredictCtx {
-                    model: &self.lead_model,
-                    profile: obs.speed_profile,
-                    envelope: &self.envelope,
-                    trajectory: obs.trajectory,
-                }),
+                Some(&pred_ctx),
+                conflict.as_ref(),
             )
         };
         interaction.stale_cap = stale_cap;
@@ -427,6 +436,7 @@ impl Driver {
             track: obs.track,
             speed_profile: obs.speed_profile,
             gap_speeds: self.planner.gap_speeds(),
+            opp_bound: self.opp_bound,
             opponent_laps_down: &lead_lapped,
             attack: Some(AttackEnv {
                 corridor: obs.corridor,
@@ -440,6 +450,9 @@ impl Driver {
                 scenario_offset: obs.target_offset_m,
                 lateral: self.planner.lateral_path(),
                 view_fresh,
+                pred: &pred_ctx,
+                a_brake,
+                tau,
             }),
         });
         // 調停（R8）: Avoidance > BlueFlag > Engagement > Scenario。いずれも非活性なら
@@ -503,6 +516,29 @@ impl Driver {
             &law,
             target_offset,
         );
+        {
+            // The binding limiter of this tick (read by the next tick's engagement step): the
+            // minimum of the safety bound and the gap regulation, below the free target, and
+            // from the engagement opponent. And the ticks on which `v_X` itself binds.
+            let (v_free, v_gap) = self.planner.gap_speeds();
+            let opp = self.engagement.belief().map(|b| b.opponent);
+            let v_lim = interaction.v_safe.min(v_gap);
+            self.opp_bound = opp.is_some_and(|o| {
+                v_lim < v_free
+                    && if interaction.v_safe <= v_gap {
+                        interaction.v_safe_car == Some(o)
+                    } else {
+                        interaction.lead.is_some_and(|l| l.id == o)
+                    }
+            });
+            if interaction.v_x.is_finite()
+                && interaction.v_x <= interaction.v_safe
+                && interaction.v_x < v_free
+                && interaction.v_x <= v_gap
+            {
+                self.engagement.note_v_x_binding();
+            }
+        }
         let mut input = self.controller.update(
             &plan,
             &perceived,

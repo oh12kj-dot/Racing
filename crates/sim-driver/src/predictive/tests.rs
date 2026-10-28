@@ -306,7 +306,7 @@ fn the_bound_is_tight_and_never_asks_for_more_room_than_exists() {
         let bound = expected_bound(&pc, &fx.track, s, &c, gap, A_BRAKE, TAU);
         let xc = lead_trajectory(&pc, &fx.track, fx.track.wrap_s(s + c.ds), v_lead, 1.0);
         let g_req = D_PRED_M.min(gap);
-        let at = |u: f64| min_predicted_gap(&pc, &fx.track, s, &xc, gap, A_BRAKE, TAU, u);
+        let at = |u: f64| min_predicted_gap(&pc, &fx.track, s, &xc, gap, A_BRAKE, TAU, u, 0);
         if bound.is_infinite() {
             // No restriction: the ego's own profile speed is already fine.
             assert!(at(fx.profile.v_at(s)) >= g_req, "gap {gap}");
@@ -608,6 +608,7 @@ fn a_normal_car_is_bounded_by_vp_and_an_anomalous_one_by_the_worst_case_vs() {
         TAU,
         &ctx,
         Some(&pc),
+        None,
     );
     assert_eq!(ia.lead.map(|l| l.id), Some(1));
     assert!(!ia.worst_case.contains(1), "a normal car is not worst case");
@@ -627,6 +628,7 @@ fn a_normal_car_is_bounded_by_vp_and_an_anomalous_one_by_the_worst_case_vs() {
         TAU,
         &ctx,
         Some(&pc),
+        None,
     );
     assert!(ia.worst_case.contains(1));
     assert_eq!(
@@ -642,6 +644,7 @@ fn a_normal_car_is_bounded_by_vp_and_an_anomalous_one_by_the_worst_case_vs() {
         A_BRAKE,
         TAU,
         &ctx,
+        None,
         None,
     );
     assert!(ia.worst_case.contains(1) && ia.worst_case.contains(99));
@@ -681,6 +684,7 @@ fn no_car_in_path_gives_no_bound_and_no_worst_case() {
         TAU,
         &ctx,
         Some(&pc),
+        None,
     );
     assert_eq!(ia.lead, None);
     assert_eq!(ia.v_safe, f64::INFINITY);
@@ -915,4 +919,294 @@ fn the_speed_criterion_is_relative_to_the_windowed_minimum() {
     let mut rig = Rig::new(&fx, brk);
     rig.step(&[car(1, ds, 0.6 * wmin)]);
     assert!(rig.model.is_anomalous(1));
+}
+
+// ------------------------------------------------- the conflict bound (redesign §2.3)
+
+use crate::interaction::{conflict_speed, ConflictReq};
+
+/// The original `min_predicted_gap` (before the `k_from` argument), kept as the reference of
+/// the bitwise check.
+#[allow(clippy::too_many_arguments)]
+fn min_predicted_gap_reference(
+    ctx: &PredictCtx<'_>,
+    track: &Track,
+    ego_s: f64,
+    xc: &[f64; PREDICT_STEPS + 1],
+    gap: f64,
+    a_brake: f64,
+    tau: f64,
+    u: f64,
+) -> f64 {
+    let mut x = 0.0_f64;
+    let mut min_gap = gap;
+    for k in 0..PREDICT_STEPS {
+        let t = k as f64 * PREDICT_STEP_S;
+        let v_e = if t < tau {
+            u
+        } else {
+            (u - a_brake * (t - tau))
+                .max(0.0)
+                .min(ctx.profile.v_at(track.wrap_s(ego_s + x)))
+        };
+        x += v_e * PREDICT_STEP_S;
+        min_gap = min_gap.min(gap + xc[k + 1] - x);
+    }
+    min_gap
+}
+
+/// U6: `min_predicted_gap` with `k_from = 0` is bitwise the function before the committed pass,
+/// on a sweep of stations, gaps, lead speeds and ego speeds (including braking zones).
+#[test]
+fn min_predicted_gap_with_k_from_zero_is_bitwise_the_original() {
+    let fx = Fx::new();
+    let model = LeadModel::new();
+    let pc = fx.pred(&model);
+    let mut n = 0;
+    for k in 0..40 {
+        let s = fx.track.wrap_s(k as f64 * (fx.track.length() / 40.0));
+        for gap in [-1.0, 0.5, 4.0, 25.0] {
+            for lead_speed in [20.0, 45.0, 60.0] {
+                let xc = lead_trajectory(
+                    &pc,
+                    &fx.track,
+                    fx.track.wrap_s(s + gap + 5.0),
+                    lead_speed,
+                    1.0,
+                );
+                for u in [0.0, 12.5, 33.3, 47.0, 66.0] {
+                    let new = min_predicted_gap(&pc, &fx.track, s, &xc, gap, A_BRAKE, TAU, u, 0);
+                    let old =
+                        min_predicted_gap_reference(&pc, &fx.track, s, &xc, gap, A_BRAKE, TAU, u);
+                    assert_eq!(new.to_bits(), old.to_bits(), "s {s} gap {gap} u {u}");
+                    n += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(n, 40 * 4 * 3 * 5);
+    // A later window never lowers the minimum, and an empty one is +inf.
+    let s = fx.flat_station(500.0);
+    let xc = lead_trajectory(&pc, &fx.track, fx.track.wrap_s(s + 20.0), 50.0, 1.0);
+    let all = min_predicted_gap(&pc, &fx.track, s, &xc, 10.0, A_BRAKE, TAU, 55.0, 0);
+    let late = min_predicted_gap(&pc, &fx.track, s, &xc, 10.0, A_BRAKE, TAU, 55.0, 30);
+    assert!(late >= all);
+    assert!(min_predicted_gap(
+        &pc,
+        &fx.track,
+        s,
+        &xc,
+        10.0,
+        A_BRAKE,
+        TAU,
+        55.0,
+        PREDICT_STEPS + 1
+    )
+    .is_infinite());
+}
+
+/// A scripted scene: the station `z0` where a hard braking zone starts after a fast straight;
+/// the lead is 100 m before `z0`, the ego `gap` (bumper) behind it, both at the profile speed.
+struct Script {
+    ego_s: f64,
+    lead: PerceivedCar,
+    gap: f64,
+    v: f64,
+    z0: f64,
+}
+
+fn script(fx: &Fx, gap: f64) -> Script {
+    let decreasing = |s: f64| {
+        fx.profile.v_at(fx.track.wrap_s(s + 5.0)) < fx.profile.v_at(fx.track.wrap_s(s)) - 1e-6
+    };
+    let z0 = (0..(fx.track.length() / 5.0) as usize)
+        .map(|k| k as f64 * 5.0)
+        .find(|&s| {
+            !decreasing(s - 5.0)
+                && decreasing(s)
+                && fx.profile.v_at(fx.track.wrap_s(s - 150.0)) > 55.0
+                && fx.profile.v_at(fx.track.wrap_s(s + 200.0))
+                    < 0.7 * fx.profile.v_at(fx.track.wrap_s(s - 150.0))
+        })
+        .expect("a hard braking zone after a fast straight");
+    let lead_s = fx.track.wrap_s(z0 - 100.0);
+    let ds = gap + 2.0 * EGO_HL;
+    let ego_s = fx.track.wrap_s(lead_s - ds);
+    let v = fx.profile.v_at(ego_s);
+    let lead = car(1, ds, fx.profile.v_at(lead_s));
+    Script {
+        ego_s,
+        lead,
+        gap,
+        v,
+        z0,
+    }
+}
+
+/// U5: the conflict bound is the largest `u` that keeps the predicted gap from the step at which
+/// the lead reaches `s_x`. Scripted lead braking into the zone: with `v_X` the predicted gap
+/// from `k_x` on stays at least `D_PRED_M`; with the ego at its profile speed (no `v_X`) the
+/// same script predicts a gap below it.
+#[test]
+fn the_conflict_bound_keeps_the_predicted_gap_from_the_step_the_lead_reaches_the_station() {
+    let fx = Fx::new();
+    let model = LeadModel::new();
+    let pc = fx.pred(&model);
+    let sc = script(&fx, 6.0);
+    let s_x = fx.track.wrap_s(sc.z0 + 120.0);
+    let s_c = fx.track.wrap_s(sc.ego_s + sc.lead.ds);
+    let xc = lead_trajectory(&pc, &fx.track, s_c, sc.lead.s_dot, 1.0);
+    let k_x =
+        conflict_step(&xc, fx.track.signed_delta_s(s_c, s_x)).expect("reached in the horizon");
+    assert!(k_x > 0 && k_x <= PREDICT_STEPS, "k_x = {k_x}");
+    let v_x = conflict_bound(
+        &pc, &fx.track, sc.ego_s, &sc.lead, sc.gap, s_x, A_BRAKE, TAU,
+    );
+    let v_cap = fx.profile.v_at(sc.ego_s);
+    assert!(
+        v_x.is_finite() && v_x > 0.0 && v_x < v_cap,
+        "v_X {v_x} v_cap {v_cap}"
+    );
+    let g_req = D_PRED_M.min(sc.gap.max(0.0));
+    let from =
+        |u: f64| min_predicted_gap(&pc, &fx.track, sc.ego_s, &xc, sc.gap, A_BRAKE, TAU, u, k_x);
+    // Feasible at the bound, and not above it (the bound is tight).
+    assert!(from(v_x) >= g_req, "{} at v_X {v_x}", from(v_x));
+    assert!(from(v_x + 0.05) < g_req, "a faster ego violates it");
+    // Negative: without v_X (the ego carries its profile speed) the gap falls below D_PRED.
+    assert!(from(v_cap) < D_PRED_M, "no bound: {}", from(v_cap));
+    // The steps before the lead reaches the station are not constrained: the bound against
+    // the same lead for the whole horizon is lower or equal.
+    assert!(expected_bound(&pc, &fx.track, sc.ego_s, &sc.lead, sc.gap, A_BRAKE, TAU) <= v_x);
+}
+
+#[test]
+fn the_conflict_bound_is_monotone_infinite_beyond_the_horizon_and_the_plain_bound_behind_the_lead()
+{
+    let fx = Fx::new();
+    let model = LeadModel::new();
+    let pc = fx.pred(&model);
+    let sc = script(&fx, 6.0);
+    let s_c = fx.track.wrap_s(sc.ego_s + sc.lead.ds);
+    let xc = lead_trajectory(&pc, &fx.track, s_c, sc.lead.s_dot, 1.0);
+    // Monotone in u: a faster ego never has a larger predicted gap from any window start.
+    for k_from in [1, 20, 40, 60] {
+        let mut prev = f64::INFINITY;
+        for i in 0..=70 {
+            let g = min_predicted_gap(
+                &pc, &fx.track, sc.ego_s, &xc, sc.gap, A_BRAKE, TAU, i as f64, k_from,
+            );
+            assert!(g <= prev + 1e-9, "k_from {k_from} u {i}: {g} > {prev}");
+            prev = g;
+        }
+    }
+    // The lead does not reach a station 2 km ahead within 6 s: +inf.
+    let far = fx.track.wrap_s(s_c + 2000.0);
+    assert!(conflict_step(&xc, 2000.0).is_none());
+    assert!(
+        conflict_bound(&pc, &fx.track, sc.ego_s, &sc.lead, sc.gap, far, A_BRAKE, TAU).is_infinite()
+    );
+    // A station the lead has already passed: every predicted step counts, the same bound as
+    // the plain expected-behaviour bound (bitwise: the gap now never binds).
+    let behind = fx.track.wrap_s(s_c - 10.0);
+    assert_eq!(
+        conflict_step(&xc, fx.track.signed_delta_s(s_c, behind)),
+        Some(0)
+    );
+    let plain = expected_bound(&pc, &fx.track, sc.ego_s, &sc.lead, sc.gap, A_BRAKE, TAU);
+    let at_pass = conflict_bound(
+        &pc, &fx.track, sc.ego_s, &sc.lead, sc.gap, behind, A_BRAKE, TAU,
+    );
+    assert_eq!(at_pass.to_bits(), plain.to_bits());
+    // A bumper gap that is negative (half-overlapped) never makes the bound zero by itself.
+    let overlapped = conflict_bound(
+        &pc, &fx.track, sc.ego_s, &sc.lead, -1.0, behind, A_BRAKE, TAU,
+    );
+    assert!(overlapped > 0.0);
+}
+
+/// The composition of `v_X` into `v_safe` (redesign §2.3): the latched opponent is bounded
+/// whether or not it is in path; the result can only lower `v_safe`; a car that is not the
+/// opponent, a car behind and the absence of a request change nothing, bitwise.
+#[test]
+fn the_conflict_bound_is_composed_into_v_safe_with_min_and_only_for_the_latched_opponent() {
+    let fx = Fx::new();
+    let model = LeadModel::new();
+    let pc = fx.pred(&model);
+    let sc = script(&fx, 6.0);
+    let ctx = path_ctx(&fx, sc.ego_s, sc.v);
+    let s_x = fx.track.wrap_s(sc.z0 + 120.0);
+    let req = ConflictReq { opp_id: 1, s_x };
+    // The opponent is on the attack line's side: 3.5 m off, so not in path.
+    let mut side = sc.lead;
+    side.t = 3.5;
+    let run = |cars: &[PerceivedCar], req: Option<&ConflictReq>| {
+        assess_with(
+            cars.iter().copied(),
+            sc.v,
+            A_BRAKE,
+            A_BRAKE,
+            TAU,
+            &ctx,
+            Some(&pc),
+            req,
+        )
+    };
+    let without = run(&[side], None);
+    assert_eq!(without.lead, None);
+    assert_eq!(without.v_safe, f64::INFINITY);
+    assert_eq!(without.v_x, f64::INFINITY);
+    assert_eq!(without.v_safe_car, None);
+    let with = run(&[side], Some(&req));
+    let expect = conflict_speed(
+        &pc, &fx.track, sc.ego_s, EGO_HL, &side, s_x, sc.v, A_BRAKE, TAU,
+    );
+    assert!(
+        expect.is_finite() && expect < sc.v,
+        "the premise: the bound binds ({expect})"
+    );
+    assert_eq!(with.v_safe.to_bits(), expect.to_bits());
+    assert_eq!(with.v_x.to_bits(), expect.to_bits());
+    assert_eq!(with.v_safe_car, Some(1));
+    assert_eq!(with.lead, None, "v_X makes no lead");
+    // Another car's id: nothing.
+    let other = ConflictReq { opp_id: 7, s_x };
+    assert_eq!(run(&[side], Some(&other)).v_safe, f64::INFINITY);
+    // A car no longer ahead: nothing (the waiver's job).
+    let mut behind = side;
+    behind.ds = -10.0;
+    assert_eq!(run(&[behind], Some(&req)).v_safe, f64::INFINITY);
+    // Composed with min: an in-path car with a lower bound keeps its own; v_X never raises.
+    let blocker = car(2, 8.0, 5.0);
+    let both = run(&[side, blocker], Some(&req));
+    let alone = run(&[blocker], None);
+    assert!(both.v_safe <= alone.v_safe && both.v_safe <= with.v_safe);
+    assert_eq!(
+        both.v_safe.to_bits(),
+        alone.v_safe.min(with.v_safe).to_bits()
+    );
+    // The in-path result without a matching request is bitwise the same.
+    let in_path = run(&[sc.lead], None);
+    let in_path_req = run(&[sc.lead], Some(&ConflictReq { opp_id: 9, s_x }));
+    assert_eq!(in_path.v_safe.to_bits(), in_path_req.v_safe.to_bits());
+}
+
+#[test]
+fn an_anomalous_opponent_gets_the_worst_case_bound_as_if_it_were_in_path() {
+    let fx = Fx::new();
+    let mut rig = rig_on_flat(&fx);
+    let v = rig.ego_speed;
+    let braking = car(1, 30.0, 0.5 * rig.v_ref(30.0));
+    rig.step(&[braking]);
+    assert!(rig.model.is_anomalous(1));
+    let pc = fx.pred(&rig.model);
+    let gap = 30.0 - 2.0 * EGO_HL;
+    let s_x = fx.track.wrap_s(rig.ego_s + 200.0);
+    let got = conflict_speed(
+        &pc, &fx.track, rig.ego_s, EGO_HL, &braking, s_x, v, A_BRAKE, TAU,
+    );
+    assert_eq!(
+        got.to_bits(),
+        safe_speed(braking.s_dot, gap, v, A_BRAKE, TAU).to_bits()
+    );
 }

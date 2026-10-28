@@ -29,8 +29,8 @@
 //! * **Effect.** Pressure changes only the gap regulation of the interaction law
 //!   ([`crate::interaction`]): the time gap `h` (`pressure_time_gap`). The corner extra gap
 //!   `c_corner t_corner` of the earlier design is deleted (ADR-0012 §5): the predicted lead
-//!   trajectory covers a lead that is slower in corners. `c_corner` is kept as a measurement
-//!   only (the attack trigger of the redesigned overtaking reads it): the mean realised
+//!   trajectory covers a lead that is slower in corners. `c_corner` is a measurement
+//!   (the advantage `A_cor` of the committed pass): the mean realised
 //!   closing speed over the last [`CORNER_WINDOW_TICKS`] (20 s) of Pressure corner ticks on
 //!   which the regulation was not binding.
 //! * **Opponent ownership.** Once a belief exists its opponent is latched; in Pressure it is
@@ -38,14 +38,31 @@
 //!   Following loss for [`ASSESS_PERSIST_TICKS`] (10 s); a different Following lead drops an
 //!   Assess belief.
 //!
-//! # Attack (P5-B)
+//! # Attack (P5-B, the committed pass of `docs/phase-5-overtaking-redesign.md`)
 //!
-//! * **Trigger** (Pressure, the minimum Attack dwell `1.5 s - 1.0 s * aggression` spent in
-//!   Pressure, a fresh complete view, the Planner free to start a path): the bumper gap is at
-//!   most `g_des + 5 m` (the Pressure law's desired gap), and **either** (a) the ego is on a
-//!   straight with the measured `closing_1s >= 1.0 m/s` (the mean of `v - v_lead` over the last
-//!   1 s), **or** (b) the next braking point is within `v * T_OPEN` and the measured
-//!   `c_corner >= 1.0 m/s`; and a side is available ([`crate::attack`]).
+//! * **Advantage `A`** (replaces the measured closing): `A = max(A_str, A_cor)`. `A_str` is the
+//!   mean over the last 1 s ([`CLOSING_1S_TICKS`]) of the held surplus `max(v_free - v, 0)`,
+//!   counted only on ticks on which the binding limiter of the previous tick was the
+//!   opponent's bound (`v_P`/`v_S`/`v_G` of the latched lead; other ticks contribute 0);
+//!   `v_free` is the Planner's free target ([`crate::Planner::gap_speeds`]). `A_cor` is
+//!   `c_corner`. The [`AttackKind`] only labels the larger source.
+//! * **Commit** (Pressure, the minimum Attack dwell `1.5 s - 1.0 s * aggression` spent in
+//!   Pressure, a fresh complete view, the Planner free to start a path): (1) the bumper gap is
+//!   in `(0, g_des + 5 m]` (the tow); (2) `A >= A_MIN_MPS`; (3) the ego is not in a braking zone
+//!   and the next braking point is at `d_start` in `[l_trans + v T_COMMIT_MIN, v T_COMMIT_MAX]`;
+//!   (4) a side (the inside of the corner first) passes gate G on the realised path and gate T
+//!   against every car except the lead; (5) the conflict station `s_x` exists
+//!   ([`crate::attack::conflict_station`]); (6) the corner is two wide from `s_x` to its exit
+//!   ([`crate::attack::two_wide_ok`]); (7) the conflict bound `v_X` evaluated now is at least
+//!   `v` (committing never demands braking). Each refusal is counted by its reason.
+//! * **Conflict bound `v_X`** ([`crate::predictive::conflict_bound`]): armed from the commit; it
+//!   restores the guarantee that leaving the lead's path removes, that if the ego is not alongside
+//!   when the lead reaches `s_x` it can be behind it there. It is waived while the ego is at
+//!   least half a car overlapped (`ds <= sum_hl - hl_min`) and re-armed only at `ds > sum_hl`; it is
+//!   disarmed at Complete, once the Abort's checked return has released the target, and with the
+//!   belief. [`EngagementMachine::conflict`] hands it to the interaction law, which composes it
+//!   into `v_safe` with `min` (it can only lower a speed). An anomalous lead aborts the pass at once
+//!   and `v_X` is then the worst-case `v_S` against its bumper gap.
 //! * **Move.** The target is a constant offset from the reference line, so the Planner starts an
 //!   [`crate::planner::OffsetPath`] with the production transition length; the owner is
 //!   [`crate::PathOwner::Engagement`]. The Pressure gap law stays on the lead until the ego
@@ -53,13 +70,11 @@
 //! * **Alongside** (bumper gap <= 0): side clearance governs both cars; speeds are each car's
 //!   own profile on its own line.
 //! * **Complete** (ego ahead by `sum of half lengths + 3 m`): a checked return to the racing
-//!   line (gates G and T, no exemption for the passed car).
-//! * **Abort** at the abort station, if neither Complete nor a half-car overlap holds (and from
-//!   then on every tick). The station is `s_brake_exit - L_ret - 5 m` for trigger (a) and the
-//!   braking point for trigger (b) (Amendment 1). The ego keeps its side while it overlaps and
-//!   returns behind the lead once the lead is `sum of half lengths + 2 m` ahead (checked, gate
-//!   T), for both triggers (Amendment 2: no offset is held across a changing reference). A 3 s
-//!   dwell later it is back in Pressure.
+//!   line (gates G and T; Amendment 3 exempts cars entirely ahead).
+//! * **Abort** at the conflict station `s_x` (every attack), and on every tick after it, if
+//!   neither Complete nor a half-car overlap holds. The ego keeps its side while it overlaps
+//!   and returns behind the lead once the lead is `sum of half lengths + 2 m` ahead (checked, gate
+//!   T). A 3 s dwell later it is back in Pressure.
 //! * **Engagement targets (Amendment 2).** Attack, alongside and return targets are clamped to
 //!   the corridor limits minus 0.5 m ([`crate::lateral::ENGAGEMENT_LIMIT_MARGIN_M`]).
 //! * **Attack line (Amendment 1).** Gate G evaluates the path the Planner realises: the
@@ -71,14 +86,15 @@
 //! offset the Driver arbitrates (below Avoidance and Blue Flag, above the scenario offset).
 
 use crate::attack::{
-    attack_geometry_ok, attack_offset, braking_ahead, corner_ahead, on_straight, traffic_ok,
-    HOLD_PROBE_M, SPAN_MAX_M,
+    attack_geometry_ok, attack_offset, braking_ahead, conflict_station, corner_ahead, traffic_ok,
+    two_wide_ok, two_wide_width, HOLD_PROBE_M, SPAN_MAX_M,
 };
 use crate::decision::DriverMode;
-use crate::interaction::{bumper_gap, D0_M, SIDE_CLEARANCE_M};
+use crate::interaction::{bumper_gap, conflict_speed, ConflictReq, D0_M, SIDE_CLEARANCE_M};
 use crate::lateral::{GeometryCtx, KnotTable, LateralPath, PathOwner};
 use crate::perception::{PerceivedCar, PerceivedSelf};
-use crate::planner::{offset_transition_length, OffsetPath};
+use crate::planner::{clamp_target, offset_transition_length, OffsetPath};
+use crate::predictive::PredictCtx;
 use crate::traffic_gate::projected_half_extents;
 use crate::traffic_view::TrafficView;
 use crate::SIM_DT;
@@ -125,12 +141,13 @@ impl EngagementPhase {
     }
 }
 
-/// Which trigger started an attack.
+/// The source of the measured advantage `A` an attack committed on (a label for counters and
+/// fixtures; there is no separate trigger path).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AttackKind {
-    /// (a) On a straight with measured closing.
+    /// `A_str >= A_cor`: the held surplus behind the lead.
     Straight,
-    /// (b) Within `v * T_OPEN` of the braking point with measured corner closing.
+    /// `A_cor > A_str`: the realised closing in the corners.
     Braking,
 }
 
@@ -149,7 +166,7 @@ pub struct EngagementBelief {
 }
 
 /// Telemetry counters of the engagement machine.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EngagementCounters {
     /// Ticks spent in Assess.
     pub assess_ticks: u32,
@@ -172,9 +189,9 @@ pub struct EngagementCounters {
     pub view_incomplete: u32,
     /// Attacks started (Pressure to Attack).
     pub attack_entries: u32,
-    /// Attacks started by trigger (a), the straight pass.
+    /// Attacks committed with the label `Straight` (`A_str >= A_cor`).
     pub attack_straight_entries: u32,
-    /// Attacks started by trigger (b), the braking pass.
+    /// Attacks committed with the label `Braking` (`A_cor > A_str`).
     pub attack_braking_entries: u32,
     /// Times Alongside was entered.
     pub alongside_entries: u32,
@@ -193,14 +210,27 @@ pub struct EngagementCounters {
     pub alongside_ticks: u32,
     /// Ticks on which a checked return was refused (gate G, gate T or a moving path).
     pub return_blocked_ticks: u32,
-    /// Trigger evaluations on which every side failed gate G (or its abort station was not
-    /// ahead).
+    /// Commit evaluations refused for gate G (`geometry`): the furthest check any side reached.
     pub side_blocked_geometry: u32,
-    /// Trigger evaluations on which a side that passed gate G failed gate T.
+    /// Commit evaluations refused for gate T (`traffic`): the furthest check any side reached.
     pub side_blocked_traffic: u32,
-    /// Attack admissions refused because the overlap is not reachable before the abort
-    /// station at the measured closing speed (Amendment 5 §1).
-    pub overlap_unreachable: u32,
+    /// Commit evaluations refused because the bumper gap was outside the tow (`not_in_tow`).
+    pub refused_not_in_tow: u32,
+    /// Commit evaluations refused because the advantage `A` was below `A_MIN_MPS`
+    /// (`no_advantage`).
+    pub refused_no_advantage: u32,
+    /// Commit evaluations refused by the commit window (`window`).
+    pub refused_window: u32,
+    /// Commit evaluations refused because the corner cannot hold two cars (`not_two_wide`).
+    pub refused_not_two_wide: u32,
+    /// Commit evaluations refused because committing would demand braking
+    /// (`bailout_infeasible`: `v_X < v`).
+    pub refused_bailout_infeasible: u32,
+    /// Ticks on which the conflict bound `v_X` was the binding speed limit.
+    pub v_x_binding_ticks: u32,
+    /// The smallest bumper gap to the opponent [m] while in Abort with less than a half-car
+    /// overlap (`None` without such a tick).
+    pub abort_min_gap_m: Option<f64>,
 }
 
 /// Read-only telemetry of the engagement machine.
@@ -223,9 +253,9 @@ pub struct EngagementStatus {
     pub target_offset: Option<f64>,
     /// The trigger of the current attack, if one is running.
     pub attack_kind: Option<AttackKind>,
-    /// `closing_1s`: the mean of `v - v_opponent` over the last second of Assess/Pressure
-    /// (`None` until the second is full) [m/s].
-    pub closing_1s: Option<f64>,
+    /// `A_str`: the held surplus over the last second of Assess/Pressure (`None` until the second
+    /// is full) [m/s].
+    pub a_str: Option<f64>,
 }
 
 // ----------------------------------------------------------------- constants
@@ -248,8 +278,6 @@ pub const ASSESS_PERSIST_TICKS: u64 = 600;
 pub const OPPONENT_RANGE_M: f64 = 120.0;
 /// Ticks of the `c_corner` window (20 s at 60 Hz).
 pub const CORNER_WINDOW_TICKS: u64 = 1200;
-/// Look-ahead time of the braking pass trigger [s].
-pub(crate) const T_OPEN_S: f64 = 2.0;
 /// Scan step of the corner detection [m] (the Planner's `HORIZON_STEP_M`).
 const STRAIGHT_STEP_M: f64 = 5.0;
 /// A drop of the speed profile over one scan step larger than this marks a corner [m/s]
@@ -260,11 +288,15 @@ const STRAIGHT_SPEED_FLOOR_MPS: f64 = 1.0;
 
 /// The attack needs the bumper gap within this much of the desired gap (the tow) [m].
 pub const TOW_MARGIN_M: f64 = 5.0;
-/// Measured closing speed (`closing_1s` on a straight, `c_corner` for a braking pass) at or
-/// above which an attack may start [m/s].
-pub const CLOSING_TRIGGER_MPS: f64 = 1.0;
-/// Ticks of the `closing_1s` measurement (1 s).
+/// Measured advantage `A = max(A_str, A_cor)` at or above which an attack may commit [m/s].
+pub const A_MIN_MPS: f64 = 1.0;
+/// Ticks of the `A_str` measurement (1 s).
 pub const CLOSING_1S_TICKS: usize = 60;
+/// The next braking point must be at least this many seconds away, beyond the transition, to
+/// commit [s].
+pub const T_COMMIT_MIN_S: f64 = 1.0;
+/// The next braking point must be at most this many seconds away to commit [s].
+pub const T_COMMIT_MAX_S: f64 = 6.0;
 /// Minimum Attack dwell in Pressure at aggression 0 [s]; it falls by `1.0 s * aggression`.
 pub const ATTACK_DWELL_BASE_S: f64 = 1.5;
 /// Aggression span of the Attack dwell [s].
@@ -277,34 +309,8 @@ pub const ABORT_RETURN_MARGIN_M: f64 = 2.0;
 /// Gate T of the checked return ignores a car this far beyond the half lengths ahead of the
 /// ego (Amendment 3) [m].
 pub const RETURN_AHEAD_MARGIN_M: f64 = 2.0;
-/// The abort station lies this far before the start of the return that ends at the braking
-/// exit [m].
-pub const ABORT_STATION_MARGIN_M: f64 = 5.0;
 /// Ticks of the dwell after an Abort return before Pressure resumes (3 s).
 pub const ABORT_DWELL_TICKS: u64 = 180;
-/// Allowance of the predicted overlap at the abort station (Amendment 5 §1) [m].
-pub const E_ADMIT_M: f64 = 2.0;
-
-/// Attack admission (Phase 5 Amendment 5 §1): at the current closing speed, the ego reaches
-/// an overlap with the lead before the abort station. `ds0` is the centre gap to the lead,
-/// `closing` the measured closing speed (`closing_1s`, floored at 0), `d_abort` the distance to
-/// the abort station the attack would get. The predicted centre gap at the station
-/// `ds0 - c * d_abort / max(v, 1)` must be at most `sum_hl - hl_min + E_ADMIT_M`.
-pub(crate) fn overlap_reachable(
-    ds0: f64,
-    closing: f64,
-    d_abort: f64,
-    v: f64,
-    ego_half_length: f64,
-    opp_half_length: f64,
-) -> bool {
-    let t_ab = d_abort / v.max(1.0);
-    let c = closing.max(0.0);
-    let sum_hl = ego_half_length + opp_half_length;
-    let hl_min = ego_half_length.min(opp_half_length);
-    ds0 - c * t_ab <= sum_hl - hl_min + E_ADMIT_M
-}
-
 /// Minimum Attack dwell in Pressure [ticks] for `aggression` (clamped to 0..1).
 pub fn attack_dwell_ticks(aggression: f64) -> u64 {
     let s = ATTACK_DWELL_BASE_S - ATTACK_DWELL_SPAN_S * aggression.clamp(0.0, 1.0);
@@ -424,6 +430,13 @@ pub(crate) struct AttackEnv<'a> {
     pub lateral: Option<(PathOwner, LateralPath)>,
     /// The view of this tick is the fresh complete one, not a held, dead-reckoned one.
     pub view_fresh: bool,
+    /// The lead model of the predictive safety layer (pace, anomaly flags) and the profile,
+    /// envelope and trajectory it predicts with: the conflict bound `v_X` reads it.
+    pub pred: &'a PredictCtx<'a>,
+    /// The ego's deliverable braking `a_b` [m/s^2] (ADR-0012).
+    pub a_brake: f64,
+    /// `tau`: the perception delay plus the pedal lag [s].
+    pub tau: f64,
 }
 
 /// Everything one machine step reads. All of it is already available to the Driver.
@@ -440,8 +453,13 @@ pub(crate) struct EngagementInput<'a> {
     pub track: &'a Track,
     pub speed_profile: &'a SpeedProfile,
     /// `(v_free, v_gap)` of the ego's latest Planner update [m/s]
-    /// ([`crate::Planner::gap_speeds`]).
+    /// ([`crate::Planner::gap_speeds`]). `v_free` is the free target the advantage `A_str`
+    /// measures the held surplus against.
     pub gap_speeds: (f64, f64),
+    /// The binding limiter of the previous tick was the latched opponent's bound
+    /// (`v_P`/`v_S`/`v_G`): the minimum of the safety bound and the gap regulation was below
+    /// `v_free` and came from the opponent.
+    pub opp_bound: bool,
     /// Race-public timing: whether the car with this id has confirmed fewer laps than the
     /// ego. Engagement never targets such an opponent.
     pub opponent_laps_down: &'a dyn Fn(u32) -> bool,
@@ -462,8 +480,13 @@ struct AttackState {
     kind: AttackKind,
     /// Offset from the reference line the attack holds [m].
     offset: f64,
-    /// Distance still to travel to the abort station [m]; the station is reached at `<= 0`.
+    /// Distance still to travel to the conflict station (the abort station) [m]; the station is
+    /// reached at `<= 0`.
     abort_remaining: f64,
+    /// The conflict station `s_x` (wrapped) [m].
+    s_x: f64,
+    /// The conflict bound `v_X` is armed (see the module documentation).
+    armed: bool,
     /// Station of the previous attack tick (wrapped) [m].
     last_s: f64,
     /// Tick on which the checked return after an Abort was issued.
@@ -488,8 +511,9 @@ pub(crate) struct EngagementMachine {
     /// regulation was not binding.
     corner_closing: VecDeque<(u64, f64)>,
     c_corner: f64,
-    /// `v - v_opponent` of the last [`CLOSING_1S_TICKS`] ticks of Assess/Pressure.
-    closing: VecDeque<f64>,
+    /// The held surplus `max(v_free - v, 0)` of the last [`CLOSING_1S_TICKS`] ticks of
+    /// Assess/Pressure on which the opponent's bound was binding (0 on the others).
+    surplus: VecDeque<f64>,
     /// The running attack (a belief in an attack phase has one).
     attack: Option<AttackState>,
     /// The lateral target offset asked for this tick.
@@ -509,7 +533,7 @@ impl EngagementMachine {
             calm_ticks: 0,
             corner_closing: VecDeque::new(),
             c_corner: 0.0,
-            closing: VecDeque::with_capacity(CLOSING_1S_TICKS),
+            surplus: VecDeque::with_capacity(CLOSING_1S_TICKS),
             attack: None,
             target: None,
             table: None,
@@ -534,7 +558,7 @@ impl EngagementMachine {
             c_corner: self.c_corner,
             target_offset: self.target,
             attack_kind: self.attack.map(|a| a.kind),
-            closing_1s: self.closing_1s(),
+            a_str: self.a_str(),
         }
     }
 
@@ -544,7 +568,7 @@ impl EngagementMachine {
         self.follow = None;
         self.held_up.clear();
         self.corner_closing.clear();
-        self.closing.clear();
+        self.surplus.clear();
         self.c_corner = 0.0;
         self.lost_since = None;
         self.calm_ticks = 0;
@@ -589,7 +613,7 @@ impl EngagementMachine {
                 self.set_phase(EngagementPhase::Assess, i.tick);
                 // Assess starts a fresh persistence window.
                 self.lost_since = None;
-                self.closing.clear();
+                self.surplus.clear();
             }
             return None;
         }
@@ -674,7 +698,7 @@ impl EngagementMachine {
                         }
                         self.held_up.clear();
                         self.corner_closing.clear();
-                        self.closing.clear();
+                        self.surplus.clear();
                         self.lost_since = None;
                         self.calm_ticks = 0;
                         self.follow = Some((lead.id, i.tick));
@@ -700,10 +724,14 @@ impl EngagementMachine {
 
         let phase = self.belief.map_or(EngagementPhase::Assess, |b| b.phase);
         if !phase.in_attack() {
-            if self.closing.len() == CLOSING_1S_TICKS {
-                self.closing.pop_front();
+            if self.surplus.len() == CLOSING_1S_TICKS {
+                self.surplus.pop_front();
             }
-            self.closing.push_back(v - opponent.s_dot);
+            self.surplus.push_back(if i.opp_bound {
+                (i.gap_speeds.0 - v).max(0.0)
+            } else {
+                0.0
+            });
         }
         let entered = self.belief.map_or(i.tick, |b| b.phase_entered_at);
         let dwell = i.tick.saturating_sub(entered);
@@ -783,10 +811,24 @@ impl EngagementMachine {
         };
     }
 
-    /// `closing_1s`: the mean of `v - v_opponent` over the last second, once it holds 1 s.
-    fn closing_1s(&self) -> Option<f64> {
-        (self.closing.len() == CLOSING_1S_TICKS)
-            .then(|| self.closing.iter().sum::<f64>() / CLOSING_1S_TICKS as f64)
+    /// `A_str`: the mean held surplus over the last second, once it holds 1 s.
+    fn a_str(&self) -> Option<f64> {
+        (self.surplus.len() == CLOSING_1S_TICKS)
+            .then(|| self.surplus.iter().sum::<f64>() / CLOSING_1S_TICKS as f64)
+    }
+
+    /// The conflict bound request while `v_X` is armed (a committed pass is running).
+    pub(crate) fn conflict(&self) -> Option<ConflictReq> {
+        let (b, st) = (self.belief?, self.attack?);
+        st.armed.then_some(ConflictReq {
+            opp_id: b.opponent,
+            s_x: st.s_x,
+        })
+    }
+
+    /// Counts a tick on which the conflict bound was the binding speed limit.
+    pub(crate) fn note_v_x_binding(&mut self) {
+        self.counters.v_x_binding_ticks = self.counters.v_x_binding_ticks.saturating_add(1);
     }
 
     /// Runs `f` with the gate context of the ego (the knot table is built once).
@@ -814,8 +856,9 @@ impl EngagementMachine {
         out
     }
 
-    /// The attack trigger (module documentation). Enters Attack with the first side that
-    /// passes gates G and T; the lateral target is then the side's offset.
+    /// The commit (module documentation, §2.2 of the redesign). Enters Attack with the first
+    /// side that passes every check; the lateral target is then the side's offset. A refusal is
+    /// counted by its reason and does not start the dwell.
     fn try_attack(&mut self, i: &EngagementInput<'_>, opp: &PerceivedCar, v: f64, dwell: u64) {
         let Some(env) = i.attack.as_ref() else {
             return;
@@ -831,30 +874,37 @@ impl EngagementMachine {
             Some((_, p)) if p.is_complete(track, s) => p.target(),
             Some(_) => return,
         };
-        // In the tow.
+        // (1) In the tow.
         let gap = bumper_gap(opp, env.ego_half_length);
         let g_des = D0_M + env.pressure_h * v;
         if !(gap > 0.0 && gap <= g_des + TOW_MARGIN_M) {
+            self.counters.refused_not_in_tow = self.counters.refused_not_in_tow.saturating_add(1);
             return;
         }
-        let Some(closing_1s) = self.closing_1s() else {
+        // (2) The measured advantage `A = max(A_str, A_cor)`; its larger source is the label.
+        let a_str = self.a_str();
+        let a_cor = self.c_corner;
+        let advantage = a_str.map_or(0.0, |a| a.max(a_cor));
+        if a_str.is_none() || advantage < A_MIN_MPS {
+            self.counters.refused_no_advantage =
+                self.counters.refused_no_advantage.saturating_add(1);
             return;
+        }
+        let kind = if a_str.is_some_and(|a| a >= a_cor) {
+            AttackKind::Straight
+        } else {
+            AttackKind::Braking
         };
+        // (3) The commit window: not in a braking zone, the next braking point in reach.
         let ahead = braking_ahead(track, i.speed_profile, s);
         let (Some(d_start), Some(d_end)) = (ahead.start, ahead.end) else {
+            self.counters.refused_window = self.counters.refused_window.saturating_add(1);
             return;
         };
-        let straight =
-            on_straight(track, env.trajectory, &ahead, s) && closing_1s >= CLOSING_TRIGGER_MPS;
-        let braking =
-            !ahead.in_zone && d_start <= v * T_OPEN_S && self.c_corner >= CLOSING_TRIGGER_MPS;
-        let kind = if straight {
-            AttackKind::Straight
-        } else if braking {
-            AttackKind::Braking
-        } else {
+        if ahead.in_zone || d_start > v * T_COMMIT_MAX_S {
+            self.counters.refused_window = self.counters.refused_window.saturating_add(1);
             return;
-        };
+        }
         // Side available: the inside of the next corner first, then the other side.
         let corner = corner_ahead(track, env.trajectory, s, d_start, d_end);
         let order = if corner.inside_sign < 0.0 {
@@ -866,26 +916,18 @@ impl EngagementMachine {
         let required = env.ego_half_width + opp_hw + SIDE_CLEARANCE_M;
         let s_lead = track.wrap_s(s + opp.ds);
         let span = (corner.exit + HOLD_PROBE_M).min(SPAN_MAX_M);
+        let d_to = corner.exit + HOLD_PROBE_M;
         let snapshot = i.view.snapshot().without_car(opp.id);
-        let mut geometry_blocked = false;
-        let mut traffic_blocked = false;
+        let mut worst = Refusal::None;
         let mut chosen = None;
         for sign in order {
             let offset = attack_offset(env.trajectory, track, s_lead, opp.t, sign, required);
             let l_trans =
                 offset_transition_length(offset - q_hold, v, env.reaction_time, env.envelope);
-            let l_ret = offset_transition_length(
-                env.scenario_offset - offset,
-                v,
-                env.reaction_time,
-                env.envelope,
-            );
-            // Trigger (a): late in the braking zone, with room for the return. Trigger (b):
-            // the braking point, where the clamped attack line meets the lead's racing line.
-            let d_abort = match kind {
-                AttackKind::Straight => d_end - l_ret - ABORT_STATION_MARGIN_M,
-                AttackKind::Braking => d_start,
-            };
+            if d_start < l_trans + v * T_COMMIT_MIN_S {
+                worst = worst.max(Refusal::Window);
+                continue;
+            }
             let path = OffsetPath {
                 start_s: s,
                 start_offset: q_hold,
@@ -893,20 +935,19 @@ impl EngagementMachine {
                 l_trans,
             };
             let length = span.max(l_trans + HOLD_PROBE_M);
-            let geometry = d_abort > 0.0
-                && self.with_ctx(i, env, |ctx| {
-                    attack_geometry_ok(
-                        ctx,
-                        v,
-                        &|x| i.speed_profile.v_at(track.wrap_s(x)),
-                        &path,
-                        s,
-                        length,
-                        l_trans + HOLD_PROBE_M,
-                    )
-                });
+            let geometry = self.with_ctx(i, env, |ctx| {
+                attack_geometry_ok(
+                    ctx,
+                    v,
+                    &|x| i.speed_profile.v_at(track.wrap_s(x)),
+                    &path,
+                    s,
+                    length,
+                    l_trans + HOLD_PROBE_M,
+                )
+            });
             if !geometry {
-                geometry_blocked = true;
+                worst = worst.max(Refusal::Geometry);
                 continue;
             }
             let traffic = self.with_ctx(i, env, |ctx| {
@@ -921,31 +962,75 @@ impl EngagementMachine {
                 )
             });
             if !traffic {
-                traffic_blocked = true;
+                worst = worst.max(Refusal::Traffic);
                 continue;
             }
-            chosen = Some((offset, d_abort));
+            // (5) The conflict station: where the realised attack line meets the lead's
+            // expected line (the corridor-clamped racing line shifted by the lead's lateral
+            // offset); the end of the corner and its probe when it never does.
+            let t_shift = opp.t - env.trajectory.t_at(s_lead);
+            let t_attack = |x: f64| {
+                clamp_target(
+                    env.corridor,
+                    Some(env.ego_half_width),
+                    x,
+                    env.trajectory.t_at(x) + path.dt(track, x),
+                )
+            };
+            let t_lead = |x: f64| {
+                env.corridor
+                    .clamp_limits(x, env.trajectory.t_at(x) + t_shift)
+            };
+            let d_x = conflict_station(track, s, d_start, d_to, required, &t_attack, &t_lead);
+            // (6) Two wide from the conflict station to the corner exit (track limits).
+            let needed = two_wide_width(env.ego_half_width, opp_hw, SIDE_CLEARANCE_M);
+            let width = |x: f64| {
+                let (right, left) = env.corridor.limit_bounds(x);
+                left - right
+            };
+            if !two_wide_ok(track, s, d_x, corner.exit, needed, &width) {
+                worst = worst.max(Refusal::NotTwoWide);
+                continue;
+            }
+            // (7) Bail-out feasible: `v_X` now never demands braking.
+            let s_x = track.wrap_s(s + d_x);
+            let v_x = conflict_speed(
+                env.pred,
+                track,
+                i.perceived.s,
+                env.ego_half_length,
+                opp,
+                s_x,
+                v,
+                env.a_brake,
+                env.tau,
+            );
+            if v_x < v {
+                worst = worst.max(Refusal::Bailout);
+                continue;
+            }
+            chosen = Some((offset, d_x, s_x));
             break;
         }
-        let Some((offset, d_abort)) = chosen else {
-            if traffic_blocked {
-                self.counters.side_blocked_traffic =
-                    self.counters.side_blocked_traffic.saturating_add(1);
-            } else if geometry_blocked {
-                self.counters.side_blocked_geometry =
-                    self.counters.side_blocked_geometry.saturating_add(1);
-            }
+        let Some((offset, d_x, s_x)) = chosen else {
+            let c = &mut self.counters;
+            let n = match worst {
+                Refusal::None => return,
+                Refusal::Window => &mut c.refused_window,
+                Refusal::Geometry => &mut c.side_blocked_geometry,
+                Refusal::Traffic => &mut c.side_blocked_traffic,
+                Refusal::NotTwoWide => &mut c.refused_not_two_wide,
+                Refusal::Bailout => &mut c.refused_bailout_infeasible,
+            };
+            *n = n.saturating_add(1);
             return;
         };
-        let (opp_hl, _) = projected_half_extents(opp.half_length, opp.half_width, opp.yaw_rel);
-        if !overlap_reachable(opp.ds, closing_1s, d_abort, v, env.ego_half_length, opp_hl) {
-            self.counters.overlap_unreachable = self.counters.overlap_unreachable.saturating_add(1);
-            return;
-        }
         self.attack = Some(AttackState {
             kind,
             offset,
-            abort_remaining: d_abort,
+            abort_remaining: d_x,
+            s_x,
+            armed: true,
             last_s: s,
             returned_at: None,
         });
@@ -1034,10 +1119,23 @@ impl EngagementMachine {
         let ds = opp.ds;
         let mut phase = self.belief.map_or(EngagementPhase::Attack, |b| b.phase);
 
+        // The conflict bound `v_X`: waived while at least a half-car overlapped, re-armed only
+        // at a positive bumper gap (`ds > sum_hl`); never again after Complete or once the
+        // Abort's checked return has released the target.
+        if st.returned_at.is_some()
+            || phase == EngagementPhase::Complete
+            || (st.armed && ds <= sum_hl - hl_min)
+        {
+            st.armed = false;
+        } else if !st.armed && ds > sum_hl {
+            st.armed = true;
+        }
+
         // Ahead by the pass distance: Complete, from Attack, Alongside or Abort.
         if phase != EngagementPhase::Complete && ds <= -(sum_hl + COMPLETE_MARGIN_M) {
             phase = EngagementPhase::Complete;
             self.set_phase(phase, i.tick);
+            st.armed = false;
         }
         match phase {
             EngagementPhase::Attack | EngagementPhase::Alongside => {
@@ -1052,9 +1150,11 @@ impl EngagementMachine {
                 } else {
                     self.counters.alongside_ticks = self.counters.alongside_ticks.saturating_add(1);
                 }
-                // At the abort station, and every tick after it: abort unless Complete (above)
-                // or at least a half-car overlap holds.
-                if st.abort_remaining <= 0.0 && ds > sum_hl - hl_min {
+                // An anomalous opponent ends the pass at once. At the conflict station, and
+                // every tick after it: abort unless Complete (above) or at least a half-car
+                // overlap holds.
+                let anomalous = env.pred.model.is_anomalous(opp.id);
+                if anomalous || (st.abort_remaining <= 0.0 && ds > sum_hl - hl_min) {
                     phase = EngagementPhase::Abort;
                     self.set_phase(phase, i.tick);
                     self.counters.aborts = self.counters.aborts.saturating_add(1);
@@ -1078,15 +1178,16 @@ impl EngagementMachine {
                         self.set_phase(EngagementPhase::Pressure, i.tick);
                         self.attack = None;
                         self.held_up.clear();
-                        self.closing.clear();
+                        self.surplus.clear();
                         self.calm_ticks = 0;
                         return self.pressure_request(true, opp.id);
                     }
                 } else if ds >= sum_hl + ABORT_RETURN_MARGIN_M {
-                    // Behind the lead by the return margin (both triggers): the checked return
-                    // to the lead's line, gate T included.
+                    // Behind the lead by the return margin: the checked return to the lead's
+                    // line, gate T included.
                     if self.checked_return(i, env) {
                         st.returned_at = Some(i.tick);
+                        st.armed = false;
                     } else {
                         self.counters.return_blocked_ticks =
                             self.counters.return_blocked_ticks.saturating_add(1);
@@ -1100,9 +1201,26 @@ impl EngagementMachine {
             }
             EngagementPhase::Assess | EngagementPhase::Pressure => {}
         }
+        if phase == EngagementPhase::Abort && ds > sum_hl - hl_min {
+            // Not half-overlapped in an Abort: the realised bumper gap to the opponent.
+            let g = ds - sum_hl;
+            let m = &mut self.counters.abort_min_gap_m;
+            *m = Some(m.map_or(g, |x| x.min(g)));
+        }
         self.attack = Some(st);
         self.pressure_request(phase != EngagementPhase::Complete, opp.id)
     }
+}
+
+/// The furthest commit check a side reached before it was refused (for the counters).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Refusal {
+    None,
+    Window,
+    Geometry,
+    Traffic,
+    NotTwoWide,
+    Bailout,
 }
 
 fn phase_is_pressure(b: Option<EngagementBelief>) -> bool {

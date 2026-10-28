@@ -29,7 +29,7 @@
 //! `tau` the perception delay plus the pedal lag.
 
 use crate::perception::PerceivedCar;
-use crate::predictive::{expected_bound, PredictCtx};
+use crate::predictive::{conflict_bound, expected_bound, PredictCtx};
 use crate::traffic_gate::projected_half_extents;
 use crate::SIM_DT;
 use sim_line::PerformanceEnvelope;
@@ -142,6 +142,11 @@ pub struct Interaction {
     /// The cars whose worst-case bound `v_S` covers this tick (anomalous cars, ADR-0012 §3).
     /// The Avoidance emergency trigger evaluates the worst-case closing test for them only.
     pub(crate) worst_case: WorstCase,
+    /// The conflict bound `v_X` of the committed pass in force this tick (`+inf` without one;
+    /// Phase 5 redesign §2.3). Already part of `v_safe`.
+    pub(crate) v_x: f64,
+    /// The car whose bound is the minimum of `v_safe` (`None` without a bound).
+    pub(crate) v_safe_car: Option<u32>,
 }
 
 /// A small set of car ids covered by the worst-case bound: up to [`WorstCase::CAP`] ids, or
@@ -198,7 +203,44 @@ impl Interaction {
             tau,
             stale_cap: None,
             worst_case: WorstCase::NONE,
+            v_x: f64::INFINITY,
+            v_safe_car: None,
         }
+    }
+}
+
+/// The conflict bound requested by the engagement machine while the committed pass is armed
+/// (Phase 5 redesign §2.3): the latched opponent and the conflict station `s_x` (wrapped
+/// station [m]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ConflictReq {
+    /// The latched opponent's car id.
+    pub opp_id: u32,
+    /// The conflict station (the abort station of the pass) [m].
+    pub s_x: f64,
+}
+
+/// `v_X` against the opponent `c` for the conflict station `req.s_x` [m/s] (`+inf` when it
+/// asks for nothing): the predictive conflict bound ([`conflict_bound`]) for a normal opponent,
+/// the worst-case `v_S` against its bumper gap for an anomalous one (as if it were in path).
+/// It is only ever composed with `min`, so it can only lower a speed.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn conflict_speed(
+    pred: &PredictCtx<'_>,
+    track: &Track,
+    ego_s: f64,
+    ego_half_length: f64,
+    c: &PerceivedCar,
+    s_x: f64,
+    v: f64,
+    a_brake: f64,
+    tau: f64,
+) -> f64 {
+    let gap = bumper_gap(c, ego_half_length);
+    if pred.model.is_anomalous(c.id) {
+        safe_speed(c.s_dot, gap, v, a_brake, tau)
+    } else {
+        conflict_bound(pred, track, ego_s, c, gap, s_x, a_brake, tau)
     }
 }
 
@@ -432,11 +474,15 @@ pub(crate) fn assess(
     tau: f64,
     ctx: &PathCtx<'_>,
 ) -> Interaction {
-    assess_with(cars, v, a_brake, a_brake_straight, tau, ctx, None)
+    assess_with(cars, v, a_brake, a_brake_straight, tau, ctx, None, None)
 }
 
 /// [`assess`] with the predictive safety bound (ADR-0012): a normal car is bounded by the
 /// expected-behaviour bound `v_P`, an anomalous one (or every car without `pred`) by `v_S`.
+/// With a `conflict` request (and `pred`) the conflict bound `v_X` of the latched opponent
+/// (which need not be in path: the ego is on the attack line) is also composed into `v_safe`
+/// with `min`; without one nothing here differs from the call before the committed pass.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn assess_with(
     cars: impl Iterator<Item = PerceivedCar>,
     v: f64,
@@ -445,6 +491,7 @@ pub(crate) fn assess_with(
     tau: f64,
     ctx: &PathCtx<'_>,
     pred: Option<&PredictCtx<'_>>,
+    conflict: Option<&ConflictReq>,
 ) -> Interaction {
     let horizon = assess_horizon(v, tau, a_brake_straight);
     let mut out = Interaction::none(a_brake, tau);
@@ -453,6 +500,28 @@ pub(crate) fn assess_with(
     }
     let mut lead_ds = f64::INFINITY;
     for c in cars {
+        if let (Some(req), Some(p)) = (conflict, pred) {
+            // The latched opponent of an armed committed pass, in path or not. A car that is
+            // no longer ahead has nothing to conflict about (the waiver releases the bound).
+            if c.id == req.opp_id && c.ds > 0.0 {
+                let v_x = conflict_speed(
+                    p,
+                    ctx.track,
+                    ctx.ego_s,
+                    ctx.ego_half_length,
+                    &c,
+                    req.s_x,
+                    v,
+                    a_brake,
+                    tau,
+                );
+                out.v_x = out.v_x.min(v_x);
+                if v_x < out.v_safe {
+                    out.v_safe_car = Some(c.id);
+                }
+                out.v_safe = out.v_safe.min(v_x);
+            }
+        }
         if !(c.ds > 0.0 && c.ds <= horizon) {
             continue;
         }
@@ -470,6 +539,9 @@ pub(crate) fn assess_with(
                 safe_speed(c.s_dot, gap, v, a_brake, tau)
             }
         };
+        if bound < out.v_safe {
+            out.v_safe_car = Some(c.id);
+        }
         out.v_safe = out.v_safe.min(bound);
         if in_path && (c.ds < lead_ds || (c.ds == lead_ds && out.lead.is_some_and(|l| c.id < l.id)))
         {

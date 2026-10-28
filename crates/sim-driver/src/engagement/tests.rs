@@ -123,6 +123,7 @@ impl<'a> Run<'a> {
             } else {
                 (50.0, f64::INFINITY)
             },
+            opp_bound: t.bound,
             opponent_laps_down: &|_| t.laps_down,
             attack: None,
         });
@@ -364,6 +365,59 @@ fn c_corner_is_measured_in_pressure_corners_and_requests_no_extra_gap() {
         st.step(on_straight);
     }
     assert!((st.m.status().c_corner - 8.0).abs() < 1e-9);
+}
+
+/// U1 (redesign §6): `A_str` is the mean over the last second of the held surplus
+/// `max(v_free - v, 0)`, counted only on ticks on which the opponent's bound was binding.
+#[test]
+fn a_str_counts_only_the_ticks_bound_by_the_opponent() {
+    let fx = Fx::new();
+    // Held at the lead's speed with `v_free = v + 2`: 2.0.
+    let held = Tick {
+        v: 48.0,
+        bound: true,
+        ..straight(&fx)
+    };
+    let mut st = Run::new(&fx);
+    st.reach_pressure();
+    for _ in 0..CLOSING_1S_TICKS {
+        st.step(Tick {
+            lead: Some(1),
+            ..held
+        });
+    }
+    assert!((st.m.status().a_str.unwrap() - 2.0).abs() < 1e-12);
+    // The same surplus with the profile binding (not the opponent): 0.
+    let mut st = Run::new(&fx);
+    st.reach_pressure();
+    let profile_bound = Tick {
+        bound: false,
+        ..held
+    };
+    for _ in 0..CLOSING_1S_TICKS {
+        st.step(Tick {
+            lead: Some(1),
+            ..profile_bound
+        });
+    }
+    assert_eq!(st.m.status().a_str, Some(0.0));
+    // Half the second bound by the opponent, half not: the mean is 1.0. A speed above
+    // `v_free` contributes 0 (never negative).
+    let mut st = Run::new(&fx);
+    st.reach_pressure();
+    for k in 0..CLOSING_1S_TICKS {
+        let t = if k % 2 == 0 { held } else { profile_bound };
+        st.step(Tick { lead: Some(1), ..t });
+    }
+    assert!((st.m.status().a_str.unwrap() - 1.0).abs() < 1e-12);
+    for _ in 0..CLOSING_1S_TICKS {
+        st.step(Tick {
+            lead: Some(1),
+            v: 60.0,
+            ..held
+        });
+    }
+    assert_eq!(st.m.status().a_str, Some(0.0));
 }
 
 #[test]
