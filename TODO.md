@@ -55,9 +55,12 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 - [x] 車種差（ADR-0010、実装b0a6d68、[結果](docs/phase-5-car-variation-results.md)）: spec gt_proto_b/c/d、World内spec別RacingLine cache、混合フィールドhelper。単一specのWorld・既存digest/goldenは不変（全workspace PASS、R2 0xa001cf04f9e6cb7a一致）。free-air: B pace1の直線最高速 +1.0 m/s、B pace1対C pace0は4.9 m/s差。混合24台60分（seed 0x4900_0001）: 基準1・2 PASS、基準3 centre 0違反、overtake 0、Commit 0（tow外98.0%）。**fixture P5-2c（事前登録1f4155e・1回実行）FAIL（P1/P2）**: Commit 0回、評価12,762 tickの96.6%がtow外、attackerは自車free-air比0.935で走り直線のgapが拡大（27→41 m）。P3〜P6 PASS。再試行・調整なし。
 
-# NEXT SONNET TASK
+# NEXT: Opus 裁定（ADR-0012 Amendment 1 受け入れ結果）
 
-[ADR-0012 Amendment 1](docs/predictive-safety.md): 予測窓W=[s−30m, s+v·1.0s]で期待速度・減速度異常・速度異常を評価、p_cはprofile非減少区間のみ更新、開始30sは速度異常を停止。異常fixture再実行→PB-1受け入れ再実行（異常latch率と最小Pressure車間を報告）。Sonnet high。
+[ADR-0012 Amendment 1](docs/predictive-safety.md)（予測窓W、実装19c89ec、項目5は撤回）の受け入れは[結果](docs/predictive-safety-results.md)（末尾）。**ゲートは一部未達、latchは稀にならず → PB-2へ進まず Opus 裁定。**
+- 通過: 異常fixture（T0+21 tick、接触0）、R1/R2/mixed の基準1〜3・デッドロック0・全種接触0（スタート含む）、grid_spawn B2 on/off、S-08 2.8%（不変）、最小Pressureバンパー車間 R1/R2/mixed 5.55/5.20/4.90 m（従来10.9/10.9/2.8）。
+- 未達: B2 fixtures 8/11（v12: #4/#5はPasserNotClosingで不開始、#8は既知限界。要10/11）。異常latch: onset 約5.5万/run（従来約20万）、観測者tickの72〜77%で誰かがlatch（従来99.9%）、decel基準が83%。**R1/R2/mixedで青旗0本**（従来25〜33本、基準4はNO_EXPOSURE/ゼロepisode報告）。
+- 裁定してほしい点: (1) decel異常の定義（通常制動でなおonset）、(2) B2 fixture #4/#5 の前提（Amendment 1で追従者が閉じない）の扱い、(3) 青旗露出ゼロの扱い。その後 PB-2（攻撃機構 73b5392+4c41554 復元、追い越しrun 3）。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
 - 定数固定、結果を見て変えない。1台走行digest bitwise不変、行動assertion不変、新規RNG禁止、CRITICAL不変、sim-vehicle不変。

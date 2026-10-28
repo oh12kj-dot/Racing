@@ -153,3 +153,115 @@ the anomaly criteria of section 3 of the contract as written, measured on the co
 - Detection latency is judged after the follower's perception delay (section 2); measured from the physical brake
   onset it is 21 ticks (0.35 s).
 - The scratch acceptance runner is deleted; its code is not committed.
+
+---
+
+# Acceptance after Amendment 1 (anticipation window)
+
+2026-10-28/29. Code: `19c89ec` (Amendment 1 items 1 to 4; item 5, the 30 s start suspension, was withdrawn by the
+Opus ruling because it alone caused the task4_5 B1 grid spin and the B2 v11 #1 loss) plus read-only telemetry
+(`PredictiveStatus::{onsets_by_reason, latched_by_reason}`, no behaviour change). The anomaly fixture is the
+preregistered one, unchanged. Every run was made **once**; nothing was tuned or retried.
+
+## Verdict
+
+**Not all gates pass, and the stated expectation (rare anomaly latches) is not met.**
+
+- Races (R1, R2, mixed): criteria 1 to 3 PASS, no deadlock, **contacts 0 of every kind** (including the start phase),
+  rear-end outside the windows 0, centre-gap bunching 0. The smallest bumper gap of a Pressure follower fell from
+  10.9 m / 10.9 m / 2.8 m to **5.55 m / 5.20 m / 4.90 m** (R1 / R2 / mixed); 0 ticks below 2.0 m and below `d_pred` 1.0 m.
+- Anomaly latches are still not rare: the onsets fell from about 199,900 to about 55,000 per run, and the share of
+  observer-car pair ticks that are latched is 7.2 to 7.6%, but some car is latched in the view of a driver on
+  **72 to 77%** of observer ticks (it was 99.9%). The deceleration criterion still sets 83% of the latches.
+- **Gate failure: B2 fixtures, 8 of 11** (at least 10/11 required). v12 (event-relative delivery) passes 8/11; #4 and #5
+  fail on `PasserNotClosing` (no episode starts) and #8 is the known fixture limit
+  ([v12 results](phase-4-blue-flag-b2-fixture-results-v12.md)).
+- Blue flags: **no flag was issued in any of the three 60 min runs** (it was 32, 33 and 25 flags before). R1 criterion 4
+  therefore stays `NO_EXPOSURE` (flags 0, was flags 32 / started 0); R2 and mixed report zero episodes.
+- Next: an Opus ruling (TODO NEXT). PB-2 is not started.
+
+## 1. Workspace and hashes
+
+`cargo test --release --workspace --no-fail-fast` before the re-freeze: all behavioural tests green except the B2 v11
+fixtures #4 and #5 (non-initiation) and the two tick-pinned v9 calibration tests; the two hash rows below failed as
+expected. After the re-freeze: green. fmt, clippy `-D warnings` and `git diff --check` clean. Single-car digests are
+bitwise unchanged (task4_4 (a), (c), driver golden, `no_signal_golden`); task4_5 B1 passes.
+
+| Hash | Old | New |
+|---|---|---|
+| B2 fixtures v11/v12, #11 flag-free baseline (`spec_v11.rs`, `spec_v12.rs`) | `0xcf0d59c88c4fbbca` | `0xb95dfed3f85464ec` |
+| task4_4 inactivity (b), 24-car grid (`task4_4_inactivity.rs`) | `0xdf72906a87474b67` | `0xed8c1b6ffa7f66aa` |
+
+Tests removed with the v11 calibration they tested: `the_v9_delivery_tick_has_the_calibrated_precondition_flag_free` and
+`the_v9_hairpin_window_has_the_delivery_precondition_flag_free`. v11 #4 and #5 are `#[ignore]`d (superseded by v12).
+
+## 2. Anomaly fixture (`predictive_safety_fixture.rs`, seed `0xAD000012`)
+
+| Predicate | Result |
+|---|---|
+| F-P0 Triggered, lead not already anomalous | PASS (T0 = tick 487) |
+| F-P1 NoContact | PASS (smallest `sep` after T0 6.19 m; the follower avoided laterally) |
+| F-P2 detected within 0.2 s of the perceivable onset | PASS (T0 + 21 ticks = delay 15 + 6; limit 15 + 12) |
+| F-P3 Repeatable | PASS (`0x43a8a8516ac9073c` twice) |
+
+Before T0 the Pressure follower held 19.96 m (T0 differs from the PB-1 run because the Pressure timing changed). The
+final status was `onsets_by_reason [1, 1, 0, 0]`: one onset before T0 and the lead's brake detected by the deceleration
+criterion.
+
+## 3. TASK-4-9 R1, R2 and the mixed field (60 min each)
+
+Method as in the PB-1 run (scratch runner, untracked and deleted; criteria and metric code unchanged; seeds R1
+`0x5C00_0001`, R2 and mixed `0x4900_0001`), plus the per-reason latch counters.
+
+| | R1 | R2 | Mixed |
+|---|---|---|---|
+| digest | `0x1052a733b4721f66` | `0xd6445f9ba2b13fae` | `0x6cb03fad47cc8cc1` |
+| 1 integrity | PASS | PASS | PASS |
+| 2 rear-end outside excluded windows | PASS (0) | PASS (0) | PASS (0) |
+| 3 bunching, centre gap < 6 m for > 1 s | PASS (0) | PASS (0) | PASS (0) |
+| 4 blue flag | `NO_EXPOSURE`: flags 0 (was 32) | zero episodes, flags 0 (was 33) | zero episodes, flags 0 (was 25) |
+| deadlock | 0; slowest on-track car 9.57 m/s | 0; 10.44 m/s | 0; 10.00 m/s |
+| contacts (start / rear-end / side / other) | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+| overtakes | 0 | 0 | 0 |
+| laps per car / retirements | 40 to 41 / 0 | 40 to 41 / 0 | 40 to 41 / 0 |
+| anomaly onsets (all observers) | 55,077 | 55,053 | 58,090 |
+| by first criterion [decel, speed, stop/spin, outside] | [45,580, 3,356, 6,141, 0] | [44,633, 4,101, 6,319, 0] | [46,147, 5,391, 6,552, 0] |
+| observer-car pair ticks latched (of 119.2 M) | 8,639,190 (7.25%) | 8,594,759 (7.21%) | 9,043,285 (7.58%) |
+| of which set by [decel, speed, stop/spin] | [6.78 M, 0.97 M, 0.89 M] | [6.60 M, 1.09 M, 0.91 M] | [6.86 M, 1.24 M, 0.94 M] |
+| observer ticks with some car latched (of 5.184 M) | 3,757,980 (72.5%) | 3,717,914 (71.7%) | 3,987,721 (76.9%) |
+| Pressure entries / samples | 533 / 366,031 | 570 / 385,465 | 546 / 395,305 |
+| **min bumper gap of a Pressure follower** | **5.55 m** (tick 183077, car 17 behind 16, s 3325.8, \|dt\| 0.50 m, 14.1 m/s) | **5.20 m** (tick 113273, car 18 behind 17, s 3353.8, \|dt\| 2.11 m) | **4.90 m** (tick 5774, car 21 behind 20, s 3353.7, \|dt\| 2.43 m) |
+| ticks below 2.0 m / below `d_pred` 1.0 m | 0 / 0 | 0 / 0 | 0 / 0 |
+
+All minimum gaps are at the hairpin exit (s 3325 to 3354, 14 to 16 m/s), the same place as before. The start-phase
+contacts of the pre-PB-1 runs are 0. The authority issued no blue flag in any run: with 24 cars bunched in one train and
+no overtakes, no car approaches a lapped car inside the approach range.
+
+## 4. Long gates
+
+| Gate | Result |
+|---|---|
+| `grid_spawn` B2 ten-lap, varied abilities (avoidance off) | PASS: 24/24 cars, 10 laps, 0 contacts, 0 grid-start and incident episodes (436 s) |
+| `grid_spawn` B2 ten-lap, avoidance enabled | PASS: 24/24, 0 contacts; grid-start episodes 2, worst depth 0.0163 m (identical to the PB-1 run) (448 s) |
+| S-08 matrix | PASS: avoidance on, T_ONSET 4.0 s: 108 episodes, valid 72, secondary 2 (**2.8%**, identical to the previous result), blocked 0; by type stopped 0/32, slow 2/16, spin 0/24 |
+| B2 fixtures (v12) | **FAIL: 8/11** (#4, #5, #8); v11 is equivalent (#4 and #5 fail on non-initiation, #8 is a known limit) |
+
+## 5. Findings for the ruling
+
+1. **The anticipation window removed about 72% of the latches but not the cause class.** 83% of the 55 k onsets per run
+   are still the deceleration criterion (about 0.6 onsets per second per observer; one per 36 s per observer-car pair),
+   which is far from rare. A lead may now decelerate at the profile's own deceleration plus 3 m/s^2; ordinary braking
+   still exceeds it.
+2. **Pressure gaps now shrink** (10.9 m to 5.2 m / 5.6 m in R1 / R2), with 0 contacts of any kind, so the safety bound
+   itself behaves; the remaining worst-case regime sits at the hairpin exit.
+3. **Blue-flag exposure disappeared** (0 flags in 60 min, was 25 to 33): followers hold station behind the car ahead, so
+   the field stays one train and nobody closes on a lapped car. B2 #4 and #5 fail for the same reason in a two-car
+   setting: the passer follows the same-speed yielder at 43 to 46 m with closing at or below -0.5 m/s, so the yielder
+   machine never starts an episode (`PasserNotClosing`).
+
+## Deviations and notes
+
+- Item 5 of Amendment 1 was implemented first and then removed per the ruling; the commit contains items 1 to 4 only.
+- Read-only telemetry was added to `PredictiveStatus` after the code commit so that the latch reasons could be reported;
+  it only counts. All runs reported here include it.
+- The scratch acceptance runner is deleted; its code is not committed.

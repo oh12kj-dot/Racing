@@ -138,6 +138,9 @@ struct CarState {
     anomalous: bool,
     /// Consecutive ticks the anomaly conditions have been clear while latched.
     clear_ticks: u32,
+    /// The criterion that set the latch (telemetry): 0 deceleration, 1 speed, 2 stop or
+    /// spin, 3 outside the limits.
+    onset_reason: u8,
 }
 
 /// Read-only telemetry of the lead model.
@@ -149,6 +152,11 @@ pub struct PredictiveStatus {
     pub last_onset: Option<(u32, u64)>,
     /// Number of cars whose anomaly flag is currently latched.
     pub anomalous_now: u32,
+    /// Rising edges by the first true criterion: deceleration, speed, 4-1 / 4-2 stop or
+    /// spin, outside the track limits.
+    pub onsets_by_reason: [u32; 4],
+    /// Currently latched cars by the criterion that set the latch (same order).
+    pub latched_by_reason: [u32; 4],
 }
 
 /// What the lead model reads on each update.
@@ -171,6 +179,7 @@ pub(crate) struct UpdateCtx<'a> {
 pub(crate) struct LeadModel {
     cars: Vec<Option<CarState>>,
     onsets: u32,
+    onsets_by_reason: [u32; 4],
     last_onset: Option<(u32, u64)>,
 }
 
@@ -180,6 +189,7 @@ impl LeadModel {
         LeadModel {
             cars: Vec::new(),
             onsets: 0,
+            onsets_by_reason: [0; 4],
             last_onset: None,
         }
     }
@@ -200,6 +210,14 @@ impl LeadModel {
             anomaly_onsets: self.onsets,
             last_onset: self.last_onset,
             anomalous_now: self.cars.iter().flatten().filter(|s| s.anomalous).count() as u32,
+            onsets_by_reason: self.onsets_by_reason,
+            latched_by_reason: {
+                let mut by = [0u32; 4];
+                for s in self.cars.iter().flatten().filter(|s| s.anomalous) {
+                    by[s.onset_reason as usize] += 1;
+                }
+                by
+            },
         }
     }
 
@@ -223,6 +241,7 @@ impl LeadModel {
                 decel_ticks: 0,
                 anomalous: false,
                 clear_ticks: 0,
+                onset_reason: 0,
             });
             let s_abs = ctx.track.wrap_s(ctx.ego_s + c.ds);
             let v_ref = ctx.profile.v_at(s_abs).max(V_REF_FLOOR_MPS);
@@ -251,6 +270,17 @@ impl LeadModel {
             let outside = !ctx.track.is_within_limits(TrackCoord::new(s_abs, c.t));
             if hard_brake || too_slow || stop_spin || outside {
                 if !st.anomalous {
+                    st.onset_reason = if hard_brake {
+                        0
+                    } else if too_slow {
+                        1
+                    } else if stop_spin {
+                        2
+                    } else {
+                        3
+                    };
+                    let r = st.onset_reason as usize;
+                    self.onsets_by_reason[r] = self.onsets_by_reason[r].saturating_add(1);
                     self.onsets = self.onsets.saturating_add(1);
                     self.last_onset = Some((c.id, ctx.tick));
                 }

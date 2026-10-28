@@ -1418,13 +1418,13 @@ fn fixture_03() {
 }
 
 #[test]
-#[ignore = "superseded by v12 event-relative delivery (ADR-0012 ruling 2026-10-28)"]
+#[ignore = "preregistered fixture FAILED its v12 run: the passer never closes (PasserNotClosing), no episode starts; see docs/phase-4-blue-flag-b2-fixture-results-v12.md; run with --include-ignored"]
 fn fixture_04() {
     check(4);
 }
 
 #[test]
-#[ignore = "superseded by v12 event-relative delivery (ADR-0012 ruling 2026-10-28)"]
+#[ignore = "preregistered fixture FAILED its v12 run: the passer never closes (PasserNotClosing), no episode starts; see docs/phase-4-blue-flag-b2-fixture-results-v12.md; run with --include-ignored"]
 fn fixture_05() {
     check(5);
 }
@@ -1440,7 +1440,7 @@ fn fixture_07() {
 }
 
 #[test]
-#[ignore = "preregistered fixture FAILED on its v10 and v11 runs: SfWrap not observed (wrap_crossed false); see docs/phase-4-blue-flag-b2-fixture-results-v11.md; the v12 run executes it with --include-ignored"]
+#[ignore = "preregistered fixture FAILED on its v10 and v11 runs: SfWrap not observed (wrap_crossed false); see docs/phase-4-blue-flag-b2-fixture-results-v11.md; also FAILED its v12 run; see docs/phase-4-blue-flag-b2-fixture-results-v12.md; run with --include-ignored"]
 fn fixture_08() {
     check(8);
 }
