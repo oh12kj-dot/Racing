@@ -194,6 +194,12 @@ struct Run {
     avoid_entries: Vec<String>,
     attack_entries: u32,
     abort_min_gap_m: Option<f64>,
+    /// Information (Amendment 1 item 3 ruling): Attack ticks, and those on which `v_G` binds
+    /// with the opponent out of path by at least `required` (centre |dt| >= Σ half widths +
+    /// 0.6 m), with the mean closing speed on them.
+    attack_ticks: u64,
+    vg_out_of_path: u64,
+    vg_out_closing_sum: f64,
 }
 
 fn in_zone(profile: &sim_core::SpeedProfile, track: &sim_core::Track, s: f64) -> bool {
@@ -223,6 +229,9 @@ fn run(fx: &Fixture) -> Run {
         avoid_entries: Vec::new(),
         attack_entries: 0,
         abort_min_gap_m: None,
+        attack_ticks: 0,
+        vg_out_of_path: 0,
+        vg_out_closing_sum: 0.0,
     };
     let mut prev_modes = [sim_core::DriverMode::FreeAir; 2];
     let mut prev_phase: Option<EngagementPhase> = None;
@@ -347,6 +356,20 @@ fn run(fx: &Fixture) -> Run {
             prev_phase = phase;
         }
 
+        if phase == Some(EngagementPhase::Attack) {
+            r.attack_ticks += 1;
+            let (_, v_gap) = drv.gap_speeds();
+            let required = 0.5
+                * (att.vehicle.params().dimensions.width + lead.vehicle.params().dimensions.width)
+                + 0.6;
+            if (drv.plan().v_target - v_gap).abs() < 1e-9
+                && (att.coord.t - lead.coord.t).abs() >= required
+            {
+                r.vg_out_of_path += 1;
+                r.vg_out_closing_sum +=
+                    att.vehicle.state().forward_speed() - lead.vehicle.state().forward_speed();
+            }
+        }
         // S04-P2 and AB.
         if sep <= 0.0 && status.belief.is_some() && r.engaged_contact.is_none() {
             r.engaged_contact = Some(format!("tick {tick}: contact in phase {phase:?}"));
@@ -487,6 +510,15 @@ fn run(fx: &Fixture) -> Run {
         }
     }
     writeln!(log, "attacker engagement counters: {}", r.counters).unwrap();
+    writeln!(
+        log,
+        "v_G out of path (information): {} of {} Attack ticks ({:.2} %), mean closing {:.2} m/s",
+        r.vg_out_of_path,
+        r.attack_ticks,
+        100.0 * r.vg_out_of_path as f64 / (r.attack_ticks.max(1)) as f64,
+        r.vg_out_closing_sum / (r.vg_out_of_path.max(1)) as f64
+    )
+    .unwrap();
     if !d3.is_empty() {
         let mut v = d3.clone();
         v.sort_by(f64::total_cmp);

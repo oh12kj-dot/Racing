@@ -701,6 +701,11 @@ impl Driver {
     pub fn driver_state(&self) -> &DriverState {
         &self.state
     }
+    /// `(v_free, v_gap)` of the latest Planner update [m/s] (read-only telemetry; see
+    /// `Planner::gap_speeds`).
+    pub fn gap_speeds(&self) -> (f64, f64) {
+        self.planner.gap_speeds()
+    }
     /// Whether the REJOIN-1 off-track rejoin is active, and how many rejoins have started.
     pub fn rejoin_status(&self) -> (bool, u32) {
         (self.rejoin.active(), self.rejoin.episodes)
