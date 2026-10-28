@@ -1,26 +1,29 @@
 # HANDOFF.md — 現在状態
 
 更新: 2026-10-29。作業場所: C:\AI\App_Dev\Racing。
-更新開始HEAD: 3aa116d。文書自身のcommitは git log -1 で確認。
+更新開始HEAD: 72ef089。文書自身のcommitは git log -1 で確認。
 
 ## 再開点
 
-**Phase 4 完了（ACCEPTED WITH NOTE, ADR-0008）。Phase 5 追い抜きは再設計の実装待ち。**
+**Phase 4 完了（ACCEPTED WITH NOTE, ADR-0008）。Phase 5 追い抜きは停止中（ユーザー判断待ち）。**
 
-- 安全層は受け入れ済み: ADR-0011 相互作用モデル、ADR-0012 予測ベース安全（[docs/predictive-safety.md](docs/predictive-safety.md)）、B2 v13 10/11（#8 既知限界）。
-- PB-2（攻撃機構の復元）は run 3・run 4 とも不合格で stop rule 到達（[結果](docs/phase-5-overtaking-results.md) 末尾）。
-  - Amendments 2〜5 は [docs/phase-5-overtaking.md](docs/phase-5-overtaking.md) 末尾:
-    - 車体考慮の engagement clamp
-    - 到達可能 overlap による admission
-    - 追従者側の side clearance look-ahead と limit bound
-    - SideClearance 遷移の再ターゲット
-  - REJOIN-1（コース外復帰、[docs/rejoin.md](docs/rejoin.md)）は実装済みで fixture 4/4 PASS。
-  - run 4 のレース R1/R2/mixed は基準1〜4すべて PASS、接触は全種0。ただし追い抜き0、S-03/S-04 FAIL。
-- **次: Opus 再設計「committed pass」**（[docs/phase-5-overtaking-redesign.md](docs/phase-5-overtaking-redesign.md)、APPROVED）の実装。
-  - P0（単独ペース）PASS: 攻撃車が5.0〜5.3%速い。
-  - 手順は同文書 §7。U → W（bitwise）→ F fixtures 事前登録・実行 → Opus 監査 → R races。
-  - 2回不合格 rule は再カウント。2回目はユーザー判断。
-- 青旗: 24台60分では露出なし（note 付き受け入れ）。
+- 安全層は受け入れ済み:
+  - ADR-0011 相互作用モデル
+  - ADR-0012 予測ベース安全
+  - B2 v13 10/11
+  - REJOIN-1（[docs/rejoin.md](docs/rejoin.md)）
+- run 4（PB-2）のレースは基準1〜4すべて PASS、接触は全種0、追い抜き0。
+- Opus 再設計「committed pass」（[docs/phase-5-overtaking-redesign.md](docs/phase-5-overtaking-redesign.md)）:
+  - P0 PASS（攻撃車は単独で 5.0〜5.3% 速い）。
+  - 実装は db72eb5、Amendment 1（exit setup）は bcc6c73。
+  - run 1・run 2 とも S-03/S-04 FAIL（完了パス0）、S-09/S-10 PASS、接触0（[結果](docs/phase-5-overtaking-results.md) 末尾）。
+  - 2回不合格で stop rule。
+- run 2 で見えた原因: setup で車間を最大 +20 m 広げる一方、commit 条件の tow（g_des+5 m、setup 加算なし）は維持された。そのため exit commit が not_in_tow で拒否される（Amendment 1 の仕様内の衝突）。
+- **次はユーザー判断。** Opus が挙げた候補:
+  1. 凍結 sim-vehicle に DRS 効果を入れる。
+  2. ペースモデルを変える。
+  3. tow/setup 衝突の解消を例外的に1回認める。
+  4. 追い抜きを保留して他 phase へ進む。
 
 ## 証拠と限界
 

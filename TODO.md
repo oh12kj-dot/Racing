@@ -57,25 +57,7 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-Phase 5 追い抜き再設計「committed pass」を実装する（[docs/phase-5-overtaking-redesign.md](docs/phase-5-overtaking-redesign.md)、Opus APPROVED、P0 PASS）。手順は同文書 §7。
-
-1. §2・§3 を実装する: 実測 advantage A、commit 窓、conflict station s_x、two-wide、conflict bound v_X とその arming/waiver、abort station = s_x。旧 trigger/admission は削除する。
-2. U 単体テストを書く。
-3. W: workspace 緑。solo・no-signal は bitwise。攻撃 entry のない hash の変化は欠陥として扱う。
-4. F fixtures（S-03/S-04/S-07、新規 S-09/S-10）を事前登録・commit してから実行する。
-5. 有界 Opus 監査（§8）。
-6. R: R1/R2/mixed で完了パス ≥5、overtake ≥5、攻撃 phase 接触 0、基準1〜4。
-7. B2 v13 ≥10/11、grid、REJOIN を確認する。
-8. 結果を「Redesign run 1」として記録する。
-
-Sonnet high。
-
-IMPORTANT IMPLEMENTATION CONTRACT:
-- 定数は固定する。結果を見て変えない。
-- 1台走行の digest は bitwise 不変。行動 assertion は不変。
-- 新規 RNG は禁止。CRITICAL は不変。sim-vehicle は不変。
-- v_X は速度を下げる方向にしか働かない。
-- 失敗1回で Opus amendment 1回まで。2回目はユーザー判断。
+**停止中: Phase 5 追い抜き再設計は2回不合格（stop rule）。ユーザー判断待ち**（HANDOFF の候補1〜4）。判断が出るまで driver の追い抜きは変更しない。
 
 ## 別件（B2外）
 

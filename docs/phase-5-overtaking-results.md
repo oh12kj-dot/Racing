@@ -510,3 +510,27 @@ solo and no-signal runs are bitwise unchanged.
 
   The attacker's lap advantage of 5 % is made in the corners and is lost behind the lead before the 1–6 s commit
   window.
+
+## Redesign run 2, fixtures (2026-10-29, Amendment 1 exit setup, bcc6c73 plus the logging in 72ef089)
+
+**Failure 2 of the redesign.** Under the stop rule (redesign §6, Amendment 1), Phase 5 overtaking work in the driver
+stops, and the next step is the user's decision. The audit, races, B2 v13 and grid runs of run 2 were not started.
+
+**Fixtures.**
+
+| Fixture | Result | Digest | Detail |
+|---|---|---|---|
+| S-03 | FAIL (S03-P1) | `0x69fbf50e3fe600fc` | setups 23, expired 15; refused not in tow 2,550; 1 commit (Straight), aborted, 0 alongside, 0 completions; `abort_min_gap_m` 15.5; 0 contacts |
+| S-04 | FAIL (S04-P1) | `0xbb72bb537b429d16` | setups 20, expired 12; refused not in tow 2,622; 1 commit (Braking), aborted, 0 alongside, 0 completions; `abort_min_gap_m` 0.87; 0 contacts |
+| S-09 | PASS | `0x9a08bda93f990e4a` | 0 attacks, 0 contacts |
+| S-10 | PASS | `0x899c83e7ca0b056c` | 0 attacks, 0 contacts |
+
+Avoiding entries during Attack and Abort: 0 in every fixture.
+
+`v_G` binding with the opponent out of path: 0 of 396 Attack ticks in S-03, 0 of 354 in S-04. The item 3 reopen
+condition does not hold.
+
+**Observed cause.** The setup widens the desired gap by up to 20 m before C0. Amendment 1 kept the §2.2 tow check
+unchanged, on `g_des + TOW_MARGIN_M` without the setup extra. So, after C0, the attacker usually sits outside the
+tow window during the 3 s exit-commit window, and the commit is refused as `not_in_tow` (2,550 / 2,622 refusals).
+That conflict lies in the amendment as specified, not in the implementation, so it is reported here, not changed.
