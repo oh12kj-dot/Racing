@@ -121,7 +121,11 @@ fn run(
             laps_completed: &[],
         };
         let out = d.update(&obs);
-        assert_eq!(d.rejoin_status(), (false, 0), "tick {tick}: the harness stays inside the limits");
+        assert_eq!(
+            d.rejoin_status(),
+            (false, 0),
+            "tick {tick}: the harness stays inside the limits"
+        );
         // The full delayed snapshot (B2-2) is built every tick without touching any
         // hashed output: it is complete from `delay` ticks on and exactly that old.
         let snap = d.traffic_snapshot();

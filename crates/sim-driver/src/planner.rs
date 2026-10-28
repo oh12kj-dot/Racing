@@ -772,7 +772,13 @@ mod interaction_law_tests {
     }
 
     /// One Planner tick at `s` with the request `(owner, offset)`; returns the path held after it.
-    fn step(fx: &Fx, pl: &mut Planner, s: f64, owner: PathOwner, offset: f64) -> Option<(PathOwner, OffsetPath)> {
+    fn step(
+        fx: &Fx,
+        pl: &mut Planner,
+        s: f64,
+        owner: PathOwner,
+        offset: f64,
+    ) -> Option<(PathOwner, OffsetPath)> {
         let intent = DriverIntent {
             mode: DriverMode::FreeAir,
             target_gap: 0.6,
@@ -834,7 +840,10 @@ mod interaction_law_tests {
         let (_, p1) = step(&fx, &mut pl, S + 5.0, PathOwner::SideClearance, -2.4).unwrap();
         assert_eq!(p1, p0, "0.4 m: not re-targeted");
         let (o, p2) = step(&fx, &mut pl, S + 10.0, PathOwner::SideClearance, -2.6).unwrap();
-        assert_eq!((o, p2.target, p2.start_s), (PathOwner::SideClearance, -2.6, S + 10.0));
+        assert_eq!(
+            (o, p2.target, p2.start_s),
+            (PathOwner::SideClearance, -2.6, S + 10.0)
+        );
     }
 
     /// T3 (negative): Engagement, BlueFlag and Scenario transitions still ignore a changed
@@ -842,7 +851,11 @@ mod interaction_law_tests {
     #[test]
     fn other_owners_still_ignore_a_changed_request_during_a_transition() {
         let fx = fx();
-        for owner in [PathOwner::Engagement, PathOwner::BlueFlag, PathOwner::Scenario] {
+        for owner in [
+            PathOwner::Engagement,
+            PathOwner::BlueFlag,
+            PathOwner::Scenario,
+        ] {
             let mut pl = Planner::new();
             let (_, p0) = step(&fx, &mut pl, S, owner, -2.0).unwrap();
             let (o1, p1) = step(&fx, &mut pl, S + 5.0, owner, 1.5).unwrap();

@@ -85,7 +85,8 @@ fn psi(w: &World, i: usize) -> f64 {
 
 fn within(w: &World, i: usize) -> bool {
     let e = &w.vehicles()[i];
-    w.track().is_within_limits(TrackCoord::new(e.coord.s, e.coord.t))
+    w.track()
+        .is_within_limits(TrackCoord::new(e.coord.s, e.coord.t))
 }
 
 struct Obb {
@@ -214,7 +215,10 @@ fn run_released(w: &mut World) -> Outcome {
                 break;
             }
         }
-        if o.rejoined_after.is_some() && o.traffic_ahead_at.is_some() && k > o.rejoined_after.unwrap() + 120 {
+        if o.rejoined_after.is_some()
+            && o.traffic_ahead_at.is_some()
+            && k > o.rejoined_after.unwrap() + 120
+        {
             break;
         }
     }
@@ -247,8 +251,13 @@ fn solo(heading: f64) -> Outcome {
 
 fn assert_rejoined(o: &Outcome, label: &str) {
     assert!(o.rejoin_started >= 1, "{label}: the rejoin started");
-    let k = o.rejoined_after.unwrap_or_else(|| panic!("{label}: never rejoined"));
-    assert!(k <= REJOIN_DEADLINE_TICKS, "{label}: rejoined after {k} ticks");
+    let k = o
+        .rejoined_after
+        .unwrap_or_else(|| panic!("{label}: never rejoined"));
+    assert!(
+        k <= REJOIN_DEADLINE_TICKS,
+        "{label}: rejoined after {k} ticks"
+    );
     assert!(!o.contact, "{label}: contact");
     println!("{label}: rejoined {k} ticks after the release");
 }
@@ -285,8 +294,10 @@ fn rejoin_waits_for_traffic_approaching_from_behind() {
         "entered the limits at {entered} before the traffic car was ahead at {ahead}"
     );
     let k = o.rejoined_after.expect("rejoined");
-    assert!(k <= ahead + REJOIN_DEADLINE_TICKS, "rejoined {k} ticks, traffic ahead at {ahead}");
+    assert!(
+        k <= ahead + REJOIN_DEADLINE_TICKS,
+        "rejoined {k} ticks, traffic ahead at {ahead}"
+    );
     assert!(!o.contact, "contact");
     println!("traffic: ahead at {ahead}, entered at {entered}, rejoined at {k}");
 }
-

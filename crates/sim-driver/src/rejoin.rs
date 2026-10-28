@@ -218,7 +218,12 @@ mod tests {
         }
     }
 
-    fn step(fx: &Fx, r: &mut Rejoin, p: &PerceivedSelf, cars: &[PerceivedCar]) -> Option<RejoinCommand> {
+    fn step(
+        fx: &Fx,
+        r: &mut Rejoin,
+        p: &PerceivedSelf,
+        cars: &[PerceivedCar],
+    ) -> Option<RejoinCommand> {
         r.update(
             &RejoinInput {
                 perceived: p,
@@ -257,7 +262,10 @@ mod tests {
         // 10 m outside on the right, aligned: the aim is to the left, a left (negative) steer.
         let p = self_at(&fx, s, right - 10.0, 0.0, 0.0);
         let c = step(&fx, &mut r, &p, &[]).expect("starts");
-        assert!(c.steer < 0.0 && c.speed_cap == REJOIN_SPEED_CAP_MPS && !c.blocked, "{c:?}");
+        assert!(
+            c.steer < 0.0 && c.speed_cap == REJOIN_SPEED_CAP_MPS && !c.blocked,
+            "{c:?}"
+        );
         assert_eq!(r.episodes, 1);
     }
 
@@ -300,7 +308,10 @@ mod tests {
         };
         assert!(step(&fx, &mut r, &p, &[behind]).unwrap().blocked);
         // 160 m back is beyond the gate.
-        let far = PerceivedCar { ds: -160.0, ..behind };
+        let far = PerceivedCar {
+            ds: -160.0,
+            ..behind
+        };
         assert!(!step(&fx, &mut r, &p, &[far]).unwrap().blocked);
     }
 }

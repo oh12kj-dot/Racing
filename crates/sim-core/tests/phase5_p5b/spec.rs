@@ -189,8 +189,16 @@ pub const S09: Fixture = Fixture {
     seed: S09_SEED,
     lead_variant: 0,
     attacker_variant: 0,
-    lead: CarSpec { name: "lead", s_from_sf_m: LEAD.s_from_sf_m, ..EQUAL },
-    attacker: CarSpec { name: "attacker", s_from_sf_m: ATTACKER.s_from_sf_m, ..EQUAL },
+    lead: CarSpec {
+        name: "lead",
+        s_from_sf_m: LEAD.s_from_sf_m,
+        ..EQUAL
+    },
+    attacker: CarSpec {
+        name: "attacker",
+        s_from_sf_m: ATTACKER.s_from_sf_m,
+        ..EQUAL
+    },
 };
 
 /// S-10 (redesign §6 F, negative): `gt_proto_a` pace 0 (the follower) behind `gt_proto_a`
@@ -200,8 +208,16 @@ pub const S10: Fixture = Fixture {
     seed: S10_SEED,
     lead_variant: 0,
     attacker_variant: 0,
-    lead: CarSpec { name: "lead", skill: (1.0, 1.0, 1.0), ..LEAD },
-    attacker: CarSpec { name: "attacker", skill: (0.0, 1.0, 1.0), ..ATTACKER },
+    lead: CarSpec {
+        name: "lead",
+        skill: (1.0, 1.0, 1.0),
+        ..LEAD
+    },
+    attacker: CarSpec {
+        name: "attacker",
+        skill: (0.0, 1.0, 1.0),
+        ..ATTACKER
+    },
 };
 
 /// S-03: `gt_proto_b` attacker against a `gt_proto_c` lead.

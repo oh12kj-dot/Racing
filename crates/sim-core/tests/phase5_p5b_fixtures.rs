@@ -23,8 +23,7 @@ use sim_core::{
 use sim_math::{Rng, Vec2, Vec3};
 use sim_track::load_track;
 use spec::{
-    CarSpec, Fixture, DURATION_S, HEADING_ADD_MAX_RAD,
-    PROFILE_DROP_EPS_MPS, PROFILE_STEP_M,
+    CarSpec, Fixture, DURATION_S, HEADING_ADD_MAX_RAD, PROFILE_DROP_EPS_MPS, PROFILE_STEP_M,
 };
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -53,9 +52,12 @@ fn build_world(fx: &Fixture) -> World {
     let mut world = World::new(track);
     world.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
     let race = Rng::from_seed(fx.seed);
-    for (i, (car, variant)) in [(&fx.lead, fx.lead_variant), (&fx.attacker, fx.attacker_variant)]
-        .into_iter()
-        .enumerate()
+    for (i, (car, variant)) in [
+        (&fx.lead, fx.lead_variant),
+        (&fx.attacker, fx.attacker_variant),
+    ]
+    .into_iter()
+    .enumerate()
     {
         let s = world
             .track()
@@ -290,8 +292,9 @@ fn run(fx: &Fixture) -> Run {
                 x += 5.0;
             }
             if d_brake.is_some() {
-                let hl = 0.5 * (att.vehicle.params().dimensions.length
-                    + lead.vehicle.params().dimensions.length);
+                let hl = 0.5
+                    * (att.vehicle.params().dimensions.length
+                        + lead.vehicle.params().dimensions.length);
                 let h_press = 0.20 + 0.20 * (1.0 - fx.attacker.aggression);
                 d3.push(gap - hl - (2.0 + h_press * v + 5.0));
             }
@@ -350,7 +353,11 @@ fn run(fx: &Fixture) -> Run {
         }
         {
             let modes = [
-                world.driver(VehicleId(LEAD_ID)).expect("lead").intent().mode,
+                world
+                    .driver(VehicleId(LEAD_ID))
+                    .expect("lead")
+                    .intent()
+                    .mode,
                 drv.intent().mode,
             ];
             let in_ab = matches!(
@@ -563,7 +570,10 @@ fn verdict(which: Which, a: &Run, b: &Run) -> Result<String, String> {
     if !a.avoid_entries.is_empty() {
         failures.push(format!("AB AbortSafety: {}", a.avoid_entries.join(", ")));
     }
-    if a.episodes.iter().any(|e| e.abort_tick.is_some() && e.contact) {
+    if a.episodes
+        .iter()
+        .any(|e| e.abort_tick.is_some() && e.contact)
+    {
         failures.push("AB AbortSafety: contact during an Abort episode".to_string());
     }
     let no_contact = |failures: &mut Vec<String>, label: &str| {
@@ -627,7 +637,10 @@ fn verdict(which: Which, a: &Run, b: &Run) -> Result<String, String> {
         }
         Which::S10 => {
             if a.attack_entries != 0 {
-                failures.push(format!("S10-P1 NoAttack: {} attack entries", a.attack_entries));
+                failures.push(format!(
+                    "S10-P1 NoAttack: {} attack entries",
+                    a.attack_entries
+                ));
             }
             no_contact(&mut failures, "P2");
             repeatable(&mut failures, "P3");
