@@ -385,3 +385,78 @@ report to Opus before run 4.
   - the REJOIN-1 fixtures green;
   - the grid test green.
 - **If run 4 fails any acceptance item, stop.** Opus writes a redesign proposal, with no further amendment cycles.
+
+## Amendment 5 (2026-10-29, Opus, after the Amendment 4 diagnostics)
+
+The diagnostics ran on 95e14bb in a separate worktree. The telemetry was read-only, and S-04 behaved identically
+with and without it.
+
+**Diagnostic evidence.**
+
+- **D1, S-04.** 4 straight attacks. Entry centre gaps were 17 to 23 m. Over the attack ticks, the profile was the
+  binding limiter on 81.7% and the opponent on 17.6%. The side clamp was active on 2.1%. Mean closing was
+  −0.45 m/s. Trigger (b) never reached `kind`: the try outcomes were not in the tow 1,092 and braking point beyond
+  `v·T_OPEN` 223.
+- **D1, R2, ticks 0 to 54,000.** 20 attacks (5 by (a), 15 by (b)). Entry gaps were 20 to 31 m, and the mean
+  `ds_min` was 23.6 m; no attack came closer than 8 m. The profile bound on 78.7% of attack ticks and the opponent
+  on 17.6%. The side clamp was active on 0%. Mean closing was 0.33 m/s.
+- **D2, R1.** Avoiding sets no lateral target. Car 21 returns to its racing line onto car 20's line while closing
+  from behind. The side clearance acts only from longitudinal overlap, which comes after the contact at tick 5463.
+  It then steps car 20's target from −5.6 to −9.9, past the limits, which leads to full lock and car 20 leaving the
+  track.
+- **§2 and D4, R2 car 22.** The owner was Scenario. At tick 27318 in the hairpin, the side clamp changed the target
+  by −2.67 m. The Planner started a 92.6 m OffsetPath and ignored the clamp's release about 40 ticks later. Through
+  the exit the reference line swings by 9 m, so the target ran to the limit and the wheel ended 1.78 m beyond it.
+  Front slip stayed at or below 0.085.
+
+**§1 Attack admission: predicted overlap at the abort station.**
+
+- This applies to both triggers, after every existing check: `t_ab = D_ab / max(v, 1)`,
+  `c = max(closing_1s, 0)`. Admit only if `ds0 − c·t_ab ≤ Σhl − hl_min + E_ADMIT_M`, with `E_ADMIT_M = 2.0`.
+- A refusal is counted as `overlap_unreachable` and does not start the dwell.
+- The tow window, `T_OPEN_S`, `TOW_MARGIN_M` and the other constants are unchanged.
+- D3 is logged for information in S-04: the gap minus the tow window on the ticks where `d_brake ≤ v·T_OPEN`.
+
+**§2 Side clearance: the follower carries the obligation, and the target is limit-bounded.**
+
+- **(i) Look-ahead for cars ahead.** A car ahead (ds > 0) is also included when all three hold:
+  - closing `v_ego − v_c > 0.5 m/s`;
+  - `ds < Σhl + SIDE_KEEP_OUT_LONG_MARGIN_M + closing·T_SIDE_LOOK_S`, with `T_SIDE_LOOK_S = 2.0`;
+  - `|t_ego − t_c| ≥ Σ projected half widths`.
+
+  A car directly in path is left to the longitudinal law.
+- **(ii) Limit bound.** For every owner, the target after the side clamp is clamped to the body-aware bounds of
+  Amendment 4 §1. The limit bound wins over a side bound that lies beyond it.
+- **(iii) No rate limit.**
+
+**§3 Stale clamp-made transitions (D4: rule (a)).**
+
+- **Owner tag.** `PathOwner::SideClearance` tags a target only when the arbitrated owner is Scenario and the side
+  clamp changed it.
+- **Re-targeting.** While a SideClearance-owned transition runs, the Planner starts a new OffsetPath in two cases:
+  - the request differs from the path target by more than `SIDE_RETARGET_EPS_M = 0.5`;
+  - the request owner is no longer SideClearance.
+
+  The new path starts at the current station from the realised offset. It uses the existing transition length and
+  takes the new owner.
+- **Unchanged.** Scenario, B2 and Engagement transitions stay bitwise unchanged. Engagement and B2 targets changed
+  by the clamp are not re-targeted: their owners already re-check them through the checked return and gate T.
+- **Tests:**
+  - T1: clamp then release. The path target becomes the released offset within one tick, with a continuous offset
+    (< 1e-9).
+  - T2: 0.4 m does not re-target; 0.6 m does.
+  - T3, negative: Engagement and B2 transitions still ignore a changed request.
+  - T4: the existing fixtures and the grid test are green and bitwise.
+
+**§4** REJOIN-1 proceeds as Amendment 4 §4.
+
+**§5 Run 4.** Amendment 4 §5 applies, plus:
+
+- unit tests for §1 and §2(i)/(ii), each with a negative case:
+  - an attack with no closing is refused;
+  - a follower directly in path is not pushed sideways;
+  - a target squeezed against the limit stops at the limit bound;
+- the D3 log;
+- the R2 car 22 window checked under criterion 1.
+
+**If run 4 fails, that is failure 2:** stop, and Opus writes a redesign proposal.
