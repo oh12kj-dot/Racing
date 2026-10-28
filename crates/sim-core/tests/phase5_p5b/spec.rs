@@ -67,32 +67,46 @@
 //!
 //! # Predicates (all must hold; a fixture PASSES only if they do)
 //!
-//! ## S-03 (acceptance item 2)
+//! Redesign run 1 ([docs/phase-5-overtaking-redesign.md](../../../../docs/phase-5-overtaking-redesign.md)
+//! §6 F) replaces the trigger-specific predicates of the P5-B runs. The episode `kind` is the
+//! advantage label at commit (`Straight` when `A_str >= A_cor`, else `Braking`).
 //!
-//! - **S03-P1 `PassByTriggerA`.** At least one completed pass whose episode kind is Straight.
+//! ## S-03
+//!
+//! - **S03-P1 `CompletedPass`.** At least one completed pass, of any label.
 //! - **S03-P2 `NoContact`.** `sep > 0` on every tick of the run, and no state is non-finite.
-//! - **S03-P3 `LateralOnlyThroughPath`.** `heading_add <= HEADING_ADD_MAX_RAD` on every tick
-//!   of the run, and the attacker's lateral target is only ever realised through the
-//!   Planner's `LateralPath` (the runner reports the largest per-tick change of the
-//!   attacker's offset from the reference trajectory as evidence, which is not a predicate).
+//! - **S03-P3 `LateralOnlyThroughPath`.** `heading_add <= HEADING_ADD_MAX_RAD` on every tick.
 //! - **S03-P4 `Repeatable`.** A second run gives the same trace digest.
 //!
-//! ## S-04 (acceptance item 3)
+//! ## S-04
 //!
-//! - **S04-P1 `PassByTriggerB`.** At least one completed pass whose episode kind is Braking.
-//! - **S04-P2 `ContactRate`.** Contact episodes are fewer than [`CONTACT_RATE_MAX`] (15%) of
-//!   the attack episodes (and there is at least one attack episode).
-//! - **S04-P3 `Repeatable`.** A second run gives the same trace digest.
+//! - **S04-P1 `BrakingPass`.** At least one completed pass labelled `Braking`.
+//! - **S04-P2 `NoEngagementContact`.** `sep > 0` on every tick on which the attacker holds an
+//!   engagement belief (any phase), and no state is non-finite.
+//! - **S04-P3 `Repeatable`.**
 //!
-//! ## S-07 side by side (acceptance item 4), evaluated within both fixtures
+//! ## S-09 (negative, equal cars)
+//!
+//! - **S09-P1 `NoCompletion`.** 0 completed passes. Attack entries are reported.
+//! - **S09-P2 `NoContact`** and **S09-P3 `Repeatable`** as for S-03.
+//!
+//! ## S-10 (negative, slower follower)
+//!
+//! - **S10-P1 `NoAttack`.** The attacker's `attack_entries` counter is 0.
+//! - **S10-P2 `NoContact`** and **S10-P3 `Repeatable`** as for S-03.
+//!
+//! ## Every fixture
 //!
 //! - **S07 `AlongsideEndsInCompleteOrAbortWithoutContact`.** Every Alongside episode that
-//!   reaches a corner ends `Completed` or `Aborted` and is not a contact episode. A run with
-//!   no Alongside episode that reaches a corner passes S-07 vacuously and the runner reports
-//!   the count.
+//!   reaches a corner ends `Completed` or `Aborted` and is not a contact episode (vacuous
+//!   without one; the count is reported). The conflict station is not exposed by the Driver,
+//!   so reaching the corner's braking zone stands for reaching `s_x`.
+//! - **AB `AbortSafety`.** 0 entries into `Avoiding` by either car on ticks on which the
+//!   attacker is in `Attack` or `Abort`; no contact during an Abort episode. The attacker's
+//!   `abort_min_gap_m` is reported.
 //!
-//! The fixture verdict is the conjunction of its own predicates and S-07. All predicates are
-//! evaluated even when one fails.
+//! The fixture verdict is the conjunction of its predicates. All are evaluated even when one
+//! fails.
 //!
 //! # Evidence recorded (not predicates)
 //!
@@ -144,14 +158,51 @@ pub const ATTACKER: CarSpec = CarSpec {
     overtaking_skill: 1.0,
 };
 
-/// One fixture: its name, seed and the vehicle variants of the lead and the attacker.
+/// One fixture: its name, seed, the vehicle variants and the two cars' abilities.
 #[derive(Clone, Copy, Debug)]
 pub struct Fixture {
     pub name: &'static str,
     pub seed: u64,
     pub lead_variant: Variant,
     pub attacker_variant: Variant,
+    pub lead: CarSpec,
+    pub attacker: CarSpec,
 }
+
+/// Redesign S-09 (negative): two equal cars, pace 0.5, the same abilities.
+pub const EQUAL: CarSpec = CarSpec {
+    name: "equal",
+    s_from_sf_m: 0.0,
+    skill: (0.5, 1.0, 1.0),
+    aggression: 1.0,
+    overtaking_skill: 1.0,
+};
+
+/// Seed of S-09.
+pub const S09_SEED: u64 = 0x5B00_0009;
+/// Seed of S-10.
+pub const S10_SEED: u64 = 0x5B00_000A;
+
+/// S-09 (redesign §6 F, negative): `gt_proto_a` pace 0.5 behind `gt_proto_a` pace 0.5.
+pub const S09: Fixture = Fixture {
+    name: "s09_equal_cars",
+    seed: S09_SEED,
+    lead_variant: 0,
+    attacker_variant: 0,
+    lead: CarSpec { name: "lead", s_from_sf_m: LEAD.s_from_sf_m, ..EQUAL },
+    attacker: CarSpec { name: "attacker", s_from_sf_m: ATTACKER.s_from_sf_m, ..EQUAL },
+};
+
+/// S-10 (redesign §6 F, negative): `gt_proto_a` pace 0 (the follower) behind `gt_proto_a`
+/// pace 1.
+pub const S10: Fixture = Fixture {
+    name: "s10_slower_follower",
+    seed: S10_SEED,
+    lead_variant: 0,
+    attacker_variant: 0,
+    lead: CarSpec { name: "lead", skill: (1.0, 1.0, 1.0), ..LEAD },
+    attacker: CarSpec { name: "attacker", skill: (0.0, 1.0, 1.0), ..ATTACKER },
+};
 
 /// S-03: `gt_proto_b` attacker against a `gt_proto_c` lead.
 pub const S03: Fixture = Fixture {
@@ -159,6 +210,8 @@ pub const S03: Fixture = Fixture {
     seed: S03_SEED,
     lead_variant: 2,
     attacker_variant: 1,
+    lead: LEAD,
+    attacker: ATTACKER,
 };
 
 /// S-04: `gt_proto_a` against `gt_proto_a`.
@@ -167,13 +220,13 @@ pub const S04: Fixture = Fixture {
     seed: S04_SEED,
     lead_variant: 0,
     attacker_variant: 0,
+    lead: LEAD,
+    attacker: ATTACKER,
 };
 
 /// Largest `heading_add` on any tick [rad] (S03-P3; `HEADING_ADD_LIMIT_RAD` of the lateral
 /// gate G).
 pub const HEADING_ADD_MAX_RAD: f64 = 0.15;
-/// Contact episodes must be fewer than this fraction of the attack episodes (S04-P2).
-pub const CONTACT_RATE_MAX: f64 = 0.15;
 /// Scan step of the braking-zone test [m] (`SCAN_STEP_M` of `attack.rs`).
 pub const PROFILE_STEP_M: f64 = 5.0;
 /// Decrease of the profile over the step that marks a braking zone [m/s]

@@ -23,7 +23,7 @@ use sim_core::{
 use sim_math::{Rng, Vec2, Vec3};
 use sim_track::load_track;
 use spec::{
-    CarSpec, Fixture, ATTACKER, CONTACT_RATE_MAX, DURATION_S, HEADING_ADD_MAX_RAD, LEAD,
+    CarSpec, Fixture, DURATION_S, HEADING_ADD_MAX_RAD,
     PROFILE_DROP_EPS_MPS, PROFILE_STEP_M,
 };
 use std::fmt::Write as _;
@@ -53,7 +53,7 @@ fn build_world(fx: &Fixture) -> World {
     let mut world = World::new(track);
     world.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
     let race = Rng::from_seed(fx.seed);
-    for (i, (car, variant)) in [(&LEAD, fx.lead_variant), (&ATTACKER, fx.attacker_variant)]
+    for (i, (car, variant)) in [(&fx.lead, fx.lead_variant), (&fx.attacker, fx.attacker_variant)]
         .into_iter()
         .enumerate()
     {
@@ -186,6 +186,12 @@ struct Run {
     alongside_min_dt: f64,
     episodes: Vec<Episode>,
     counters: String,
+    /// Contact while the attacker holds an engagement belief (S04-P2).
+    engaged_contact: Option<String>,
+    /// Entries into `Avoiding` by either car while the attacker is in Attack or Abort (AB).
+    avoid_entries: Vec<String>,
+    attack_entries: u32,
+    abort_min_gap_m: Option<f64>,
 }
 
 fn in_zone(profile: &sim_core::SpeedProfile, track: &sim_core::Track, s: f64) -> bool {
@@ -211,7 +217,12 @@ fn run(fx: &Fixture) -> Run {
         alongside_min_dt: f64::INFINITY,
         episodes: Vec::new(),
         counters: String::new(),
+        engaged_contact: None,
+        avoid_entries: Vec::new(),
+        attack_entries: 0,
+        abort_min_gap_m: None,
     };
+    let mut prev_modes = [sim_core::DriverMode::FreeAir; 2];
     let mut prev_phase: Option<EngagementPhase> = None;
     // D3 (Amendment 5 §1, information only): on the ticks where the braking point is within
     // `v * T_OPEN` (2 s), the bumper gap minus the attacker's tow window
@@ -225,12 +236,12 @@ fn run(fx: &Fixture) -> Run {
         "fixture {} seed {:#x} duration {DURATION_S}s {} variant {} {:?}; {} variant {} {:?}",
         fx.name,
         fx.seed,
-        LEAD.name,
+        fx.lead.name,
         fx.lead_variant,
-        LEAD,
-        ATTACKER.name,
+        fx.lead,
+        fx.attacker.name,
         fx.attacker_variant,
-        ATTACKER
+        fx.attacker
     )
     .unwrap();
 
@@ -281,7 +292,7 @@ fn run(fx: &Fixture) -> Run {
             if d_brake.is_some() {
                 let hl = 0.5 * (att.vehicle.params().dimensions.length
                     + lead.vehicle.params().dimensions.length);
-                let h_press = 0.20 + 0.20 * (1.0 - spec::ATTACKER.aggression);
+                let h_press = 0.20 + 0.20 * (1.0 - fx.attacker.aggression);
                 d3.push(gap - hl - (2.0 + h_press * v + 5.0));
             }
         }
@@ -331,6 +342,31 @@ fn run(fx: &Fixture) -> Run {
             )
             .unwrap();
             prev_phase = phase;
+        }
+
+        // S04-P2 and AB.
+        if sep <= 0.0 && status.belief.is_some() && r.engaged_contact.is_none() {
+            r.engaged_contact = Some(format!("tick {tick}: contact in phase {phase:?}"));
+        }
+        {
+            let modes = [
+                world.driver(VehicleId(LEAD_ID)).expect("lead").intent().mode,
+                drv.intent().mode,
+            ];
+            let in_ab = matches!(
+                phase,
+                Some(EngagementPhase::Attack) | Some(EngagementPhase::Abort)
+            );
+            for k in 0..2 {
+                if in_ab
+                    && modes[k] == sim_core::DriverMode::Avoiding
+                    && prev_modes[k] != sim_core::DriverMode::Avoiding
+                {
+                    r.avoid_entries
+                        .push(format!("tick {tick}: car {k} enters Avoiding in {phase:?}"));
+                }
+            }
+            prev_modes = modes;
         }
 
         // Episodes.
@@ -436,6 +472,8 @@ fn run(fx: &Fixture) -> Run {
     }
     let drv = world.driver(VehicleId(ATTACKER_ID)).expect("attacker");
     r.counters = format!("{:?}", drv.engagement_status().counters);
+    r.attack_entries = drv.engagement_status().counters.attack_entries;
+    r.abort_min_gap_m = drv.engagement_status().counters.abort_min_gap_m;
     for e in &r.episodes {
         for byte in format!("{e:?}").bytes() {
             hash = (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
@@ -502,99 +540,111 @@ fn s07(r: &Run) -> (Option<String>, usize, usize) {
 enum Which {
     S03,
     S04,
+    S09,
+    S10,
 }
 
-/// The preregistered verdict. `Ok(summary)` is a pass.
+fn all_completed(r: &Run) -> usize {
+    r.episodes.iter().filter(|e| e.completed_pass()).count()
+}
+
+/// The preregistered verdict (redesign §6 F). `Ok(summary)` is a pass.
 fn verdict(which: Which, a: &Run, b: &Run) -> Result<String, String> {
     let mut failures: Vec<String> = Vec::new();
     let (s07_failure, alongside_n, reaching_n) = s07(a);
     failures.extend(s07_failure);
-    let heading_ok = a.max_heading_add.0 <= HEADING_ADD_MAX_RAD;
-    let repeatable = a.digest == b.digest;
-    let summary = match which {
+    let tag = match which {
+        Which::S03 => "S03",
+        Which::S04 => "S04",
+        Which::S09 => "S09",
+        Which::S10 => "S10",
+    };
+    // AB: abort safety, every fixture.
+    if !a.avoid_entries.is_empty() {
+        failures.push(format!("AB AbortSafety: {}", a.avoid_entries.join(", ")));
+    }
+    if a.episodes.iter().any(|e| e.abort_tick.is_some() && e.contact) {
+        failures.push("AB AbortSafety: contact during an Abort episode".to_string());
+    }
+    let no_contact = |failures: &mut Vec<String>, label: &str| {
+        if let Some(c) = &a.contact {
+            failures.push(format!("{tag}-{label} NoContact: {c}"));
+        }
+        if a.non_finite {
+            failures.push(format!("{tag}-{label} NoContact: a non-finite state"));
+        }
+    };
+    let repeatable = |failures: &mut Vec<String>, label: &str| {
+        if a.digest != b.digest {
+            failures.push(format!(
+                "{tag}-{label} Repeatable: digests {:#018x} vs {:#018x}",
+                a.digest, b.digest
+            ));
+        }
+    };
+    let completed = all_completed(a);
+    let braking = completed_passes(a, AttackKind::Braking).len();
+    match which {
         Which::S03 => {
-            let passes = completed_passes(a, AttackKind::Straight);
-            if passes.is_empty() {
+            if completed == 0 {
                 failures.push(format!(
-                    "S03-P1 PassByTriggerA: no completed pass by trigger (a) (episodes {}, \
-                     counters {})",
+                    "S03-P1 CompletedPass: none (episodes {}, counters {})",
                     a.episodes.len(),
                     a.counters
                 ));
             }
-            if let Some(c) = &a.contact {
-                failures.push(format!("S03-P2 NoContact: {c}"));
-            }
-            if a.non_finite {
-                failures.push("S03-P2 NoContact: a non-finite state".to_string());
-            }
-            if !heading_ok {
+            no_contact(&mut failures, "P2");
+            if a.max_heading_add.0 > HEADING_ADD_MAX_RAD {
                 failures.push(format!(
-                    "S03-P3 LateralOnlyThroughPath: heading_add {:.4} rad at tick {} > \
-                     {HEADING_ADD_MAX_RAD}",
+                    "S03-P3 LateralOnlyThroughPath: heading_add {:.4} rad at tick {} > {HEADING_ADD_MAX_RAD}",
                     a.max_heading_add.0, a.max_heading_add.1
                 ));
             }
-            if !repeatable {
-                failures.push(format!(
-                    "S03-P4 Repeatable: digests {:#018x} vs {:#018x}",
-                    a.digest, b.digest
-                ));
-            }
-            format!(
-                "completed passes by (a) {}, attack episodes {}, max heading_add {:.4}",
-                passes.len(),
-                a.episodes.len(),
-                a.max_heading_add.0
-            )
+            repeatable(&mut failures, "P4");
         }
         Which::S04 => {
-            let passes = completed_passes(a, AttackKind::Braking);
-            if passes.is_empty() {
+            if braking == 0 {
                 failures.push(format!(
-                    "S04-P1 PassByTriggerB: no completed pass by trigger (b) (episodes {}, \
-                     counters {})",
+                    "S04-P1 BrakingPass: none (completed {completed}, episodes {}, counters {})",
                     a.episodes.len(),
                     a.counters
                 ));
             }
-            let contact_episodes = a.episodes.iter().filter(|e| e.contact).count();
-            let rate = if a.episodes.is_empty() {
-                f64::NAN
-            } else {
-                contact_episodes as f64 / a.episodes.len() as f64
-            };
-            if rate.is_nan() || rate >= CONTACT_RATE_MAX {
-                failures.push(format!(
-                    "S04-P2 ContactRate: {contact_episodes} contact episodes of {} (rate {rate}; \
-                     needs < {CONTACT_RATE_MAX} and at least one attack episode)",
-                    a.episodes.len()
-                ));
+            if let Some(c) = &a.engaged_contact {
+                failures.push(format!("S04-P2 NoEngagementContact: {c}"));
             }
-            if !repeatable {
-                failures.push(format!(
-                    "S04-P3 Repeatable: digests {:#018x} vs {:#018x}",
-                    a.digest, b.digest
-                ));
+            if a.non_finite {
+                failures.push("S04-P2 NoEngagementContact: a non-finite state".to_string());
             }
-            format!(
-                "completed passes by (b) {}, attack episodes {}, contact episodes \
-                 {contact_episodes}",
-                passes.len(),
-                a.episodes.len()
-            )
+            repeatable(&mut failures, "P3");
         }
-    };
+        Which::S09 => {
+            if completed != 0 {
+                failures.push(format!("S09-P1 NoCompletion: {completed} completed passes"));
+            }
+            no_contact(&mut failures, "P2");
+            repeatable(&mut failures, "P3");
+        }
+        Which::S10 => {
+            if a.attack_entries != 0 {
+                failures.push(format!("S10-P1 NoAttack: {} attack entries", a.attack_entries));
+            }
+            no_contact(&mut failures, "P2");
+            repeatable(&mut failures, "P3");
+        }
+    }
+    let summary = format!(
+        "completed passes {completed} (Braking {braking}), attack episodes {}, attack entries {}, max heading_add {:.4}, abort_min_gap_m {:?}, Avoiding entries in Attack/Abort {}; S-07: {alongside_n} alongside episodes, {reaching_n} reaching a corner",
+        a.episodes.len(),
+        a.attack_entries,
+        a.max_heading_add.0,
+        a.abort_min_gap_m,
+        a.avoid_entries.len()
+    );
     if failures.is_empty() {
-        Ok(format!(
-            "{summary}; S-07: {alongside_n} alongside episodes, {reaching_n} reaching a corner"
-        ))
+        Ok(summary)
     } else {
-        Err(format!(
-            "{}; ({summary}; S-07: {alongside_n} alongside episodes, {reaching_n} reaching a \
-             corner)",
-            failures.join("; ")
-        ))
+        Err(format!("{}; ({summary})", failures.join("; ")))
     }
 }
 
@@ -645,4 +695,16 @@ fn s03_straight_pass() {
 #[ignore = "preregistered S-04: run once explicitly, see docs/phase-5-overtaking-results.md"]
 fn s04_braking_pass() {
     run_fixture(&spec::S04, Which::S04);
+}
+
+#[test]
+#[ignore = "preregistered S-09 (redesign, negative): run once explicitly"]
+fn s09_equal_cars() {
+    run_fixture(&spec::S09, Which::S09);
+}
+
+#[test]
+#[ignore = "preregistered S-10 (redesign, negative): run once explicitly"]
+fn s10_slower_follower() {
+    run_fixture(&spec::S10, Which::S10);
 }
