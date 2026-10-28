@@ -290,3 +290,98 @@ into cars that are alongside or close behind.
    lever would be a lateral-rate-aware margin, which needs an Opus decision.
 
 Then run the PB-2 commit and run 3.
+
+## Amendment 4 (2026-10-29, Opus, after run 3 on PB-2)
+
+[Run 3 results](phase-5-overtaking-results.md). **Failure 1 of 2 on the PB-2 base.**
+
+**Classification.**
+
+1. **Criterion 1 while Engagement owns the path (mixed, probably R2) is a PB-2 design defect** from Amendment 2.
+   `engagement_bounds` pulls the point-wise limits in for the car centre, so the wheels sit about 0.5 m outside by
+   construction. Amendment 2 compared a centre margin with a wheel criterion.
+2. **Zero completions and S-04 (no trigger (b) entry) are not yet diagnosed.** The races have 0 Alongside entries:
+   in 369 attacks the attacker never overlapped the lead. Several causes remain possible:
+   - the opponent's speed bound still binds;
+   - the side-clearance clamp;
+   - admission;
+   - trigger refusal.
+
+   There is no amendment without D1 (§3).
+3. **The R1 Avoidance side contact is a latent gap of the safety layer, not PB-2.** No car was in Attack, and the
+   contact is inside an excluded window. It is not patched without D2 (§3).
+4. **The R1 stranded car is a latent gap, not PB-2:** no off-track rejoin exists. Criteria are not weakened, so it
+   blocks acceptance and gets its own task (§4).
+
+**§1 Body-aware engagement clamp (mandatory).**
+
+- `engagement_bounds(corridor, s, half_width) = (right + half_width + 0.5, left − half_width − 0.5)`. If the
+  range is empty, use its midpoint.
+- `half_width` is ego's static half width.
+- The same function serves `clamp_target` and gate G containment.
+- The racing line and other owners are unchanged.
+- The wheels then sit 0.5 m inside the limit, leaving 1.5 m of tracking budget before criterion 1.
+
+**§2 R2 attribution.** Trace R2 car 22 at s 3399. If Engagement was not its lateral owner at the breach, stop and
+report to Opus before run 4.
+
+**§3 Diagnostics on 95e14bb.** These are scratch-only instrumentation.
+
+- **D1.** Collect it for every Attack episode in S-04, and in R2 over ticks 0 to 54,000.
+  - Per episode:
+    - the entry trigger;
+    - ds at entry and ds_min;
+    - the mean closing speed;
+    - |t_ego − t_opp| at the abort station.
+  - Per tick:
+    - the binding speed limiter: (a) the profile, (b) the gap law or predictive bound against the opponent, (c)
+      the same against another car, or (d) the yield cap;
+    - whether `side_clearance_target` changed the engagement target.
+  - Also collect S-04 trigger (b) refusal reasons per evaluation.
+
+  Decision rules (Opus rules on the result):
+  - (b) binds in more than 30% of Attack ticks → the opponent's bound is not released on the attack line.
+  - The side-clearance clamp is active in more than 30% of Attack ticks → the attack line is blocked laterally.
+  - Otherwise, mean closing below 0.5 m/s with ds_min ≥ Σ half lengths → admission is too lax. Amendment 5 then
+    requires a predicted overlap at the abort station on entry.
+- **D2.** Collect it for R1 ticks 5280 to 5530, cars 19 to 22:
+  - the avoidance lateral target;
+  - the arbitrated owner;
+  - the wanted and clamped targets (`side_clearance_target`);
+  - t_ref, t and steer.
+
+  Outcomes:
+  - The clearance is satisfied by the target but violated by the committed path → Amendment 5 extends the
+    clearance to the swept path.
+  - The clamp is absent or wrong → a bug fix under evidence first.
+
+**§4 Off-track rejoin (task REJOIN-1, before run 4).** Minimal contract:
+
+- **Entry:** a perceived wheel more than 1 m beyond `limit_bounds`, or |heading error| > 60° at v < 15 m/s.
+- **While active:**
+  - Speed cap 10 m/s.
+  - Steer toward a rejoin point at s + max(20 m, 2·|Δt|), at the nearest `engagement_bounds` edge. Use the
+    vehicle-frame bearing with a 10° hysteresis band, so the lock does not alternate.
+  - Do not cross back inside the limit while gate T reports a car within 150 m behind on the rejoin path; hold at
+    10 m/s or less outside.
+- **Exit:** inside the limits with |heading error| < 15° for 1 s.
+- **Outputs:** the permitted controls only.
+- **Fixtures:**
+  - Start 10 m outside the limits at heading errors of 0°, 90° and 180°. Each must be back within the limits in
+    30 s, with 0 contacts.
+  - One fixture with approaching traffic: the rejoin is delayed until the traffic passes.
+
+**§5 Run 4 preregistration.**
+
+- **Unchanged:**
+  - S-03 and S-04;
+  - R1, R2 and mixed (60 min, 24 cars);
+  - criteria 1 to 4. Criterion 3 is the centre-gap predicate, and the legacy bumper label is removed from the
+    runner.
+  - the overtaking acceptance of this document.
+- **Added:**
+  - a unit test that no engagement-owned target lies beyond the body-aware bounds;
+  - criterion 1 car-ticks broken down by lateral owner;
+  - the REJOIN-1 fixtures green;
+  - the grid test green.
+- **If run 4 fails any acceptance item, stop.** Opus writes a redesign proposal, with no further amendment cycles.

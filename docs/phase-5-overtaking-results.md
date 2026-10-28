@@ -371,3 +371,49 @@ omits it (Amendment text: "existing heading, curvature/envelope and denominator 
 scratch copy, deleted; its digests are current-code digests, not re-registered. (3) Two diagnostic reruns (R1 to 3,700
 ticks, mixed to 152,000 ticks) only printed per-car phases and positions; they are prefixes of the same deterministic
 runs and changed no code. (4) Stop rule: this is the second failure of items 2, 3 and 5.
+
+## Run 3 (2026-10-29, PB-2 on the predictive base, commit 95e14bb)
+
+Failure 1 of 2 on the PB-2 base ([Amendment 4](phase-5-overtaking.md#amendment-4-2026-10-29-opus-after-run-3-on-pb-2)).
+
+The workspace was green before the run, including the zero-tolerance grid test. Amendment 3 needed no hash
+re-freeze.
+
+**Fixtures.**
+
+| Fixture | Result | Digest | Detail |
+|---|---|---|---|
+| S-03 | PASS | `0x2c3d7395a5812a9d` | 17 attack episodes (6 straight, 11 braking); 1 completion by (a); 16 aborts; 0 contacts; max heading_add 0.0694 |
+| S-04 | FAIL (S04-P1) | `0xa5a8d1bc1654a3bf` | 4 episodes, all trigger (a) straight entries, 0 braking entries; 1 completion by (a), 3 aborts |
+
+**Races (60 min, 24 cars).**
+
+| | R1 | R2 | mixed |
+|---|---|---|---|
+| digest | `0x89728cf66ae1511b` | `0xc87aa7c3d673f53f` | `0x18e8eb356c1a9edb` |
+| criterion 1 integrity | FAIL (842,306 wheel-ticks, stranded car) | FAIL (148 car-ticks, worst 1.78 m) | FAIL (521 car-ticks, worst 2.34 m) |
+| criterion 2 rear-end outside windows | FAIL (24 ticks, 1 run) | PASS | PASS |
+| criterion 3, centre gap < 6 m for > 1 s | PASS (0) | PASS (0) | PASS (0) |
+| criterion 4 blue flag | PASS (372 flags, 0 episodes) | PASS (0 flags) | PASS (0 flags) |
+| attack entries (straight / braking) | 80 (14 / 66) | 120 (34 / 86) | 143 (32 / 111) |
+| completions / aborts / suppressed | 0 / 74 / 20 | 0 / 105 / 35 | 0 / 130 / 48 |
+| alongside entries | 0 | 0 | 0 |
+| return_blocked ticks | 6,881 | 8,235 | 8,359 |
+| side_blocked geometry / traffic | 1,290 / 5,422 | 1,764 / 6,431 | 1,056 / 4,557 |
+| contacts during Attack/Alongside/Complete/Abort | 0 | 0 | 0 |
+| min Pressure bumper gap | n/a | 5.2 m | n/a |
+
+The scratch runner printed criterion 3 with the legacy bumper-gap predicate (FAIL in all three runs). The
+preregistered centre-gap predicate, the one PB-1 reported, has 0 violations.
+
+**Traces (deterministic prefixes, observation only).**
+
+- **Mixed criterion 1.** Car 21 in Attack against car 20 drives out to t = −9.95 at s 2585 to 2615, at 58 to
+  59 m/s, with |steer| < 0.035. It is tracking its target, not losing control. The engagement clamp puts the car
+  centre 0.5 m inside the point-wise limit, so the wheels are about 0.5 m outside it by construction.
+- **R1.** At ticks 5286 to 5289, cars 19 to 22 enter Avoiding at 59 m/s in the braking zone into the corner at
+  s ≈ 3270 to 3300. No car is in Attack, and car 20 has no engagement belief. Car 21 drifts right from t −3.1 to
+  −5.4 while car 20 holds the right edge at t −6.6. At tick 5463 they make contact, of kind other, depth 0.083 m,
+  inside an excluded window. Both commit full right lock at 20 m/s. Car 20 leaves the limits at tick 5526 and never
+  rejoins: it alternates full lock with throttle 0.5 and clutch 0.6, and ends 215 m off track. The later contacts
+  (ticks 145,417 to 145,731, cars 19, 21 and 22) occur at that place.
