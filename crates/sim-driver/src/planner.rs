@@ -293,6 +293,9 @@ pub struct Planner {
     /// bandwidth above the blend start speed (Amendment 2 item 3). `None` (the default) is
     /// unconstrained.
     settle_bandwidth: Option<Arc<LateralGains>>,
+    /// The car's static half width [m] for the body-aware engagement clamp (Phase 5
+    /// Amendment 4 §1). `Driver::new` sets it; the default 0 clamps the centre only.
+    ego_half_width: f64,
 }
 
 /// Corner margin of the driver model (fraction of the profile speed, `cornering_skill`).
@@ -321,6 +324,12 @@ impl Planner {
     /// （`Driver::new` が `Controller` の表を渡す。未設定は制約なし）。
     pub(crate) fn set_settle_bandwidth(&mut self, gains: Arc<LateralGains>) {
         self.settle_bandwidth = Some(gains);
+    }
+
+    /// 車の静的半幅 [m] を設定する（engagement 所有目標の車体考慮クランプ用。
+    /// `Driver::new` が車両諸元から渡す）。
+    pub(crate) fn set_ego_half_width(&mut self, half_width: f64) {
+        self.ego_half_width = half_width;
     }
 
     /// 以後に新規開始する [`OffsetPath`] へ付ける所有者を設定する。タグのみで、
@@ -487,7 +496,8 @@ impl Planner {
         // 最終クランプ（唯一の出口）。縁石可の limits。
         // Engagement-owned paths (attack, alongside, return) clamp to the limits minus the
         // engagement margin (Phase 5 Amendment 2); every other owner clamps to the limits.
-        let engaged = self.lateral.is_some() && self.owner == PathOwner::Engagement;
+        let engaged = (self.lateral.is_some() && self.owner == PathOwner::Engagement)
+            .then_some(self.ego_half_width);
         let clamped = clamp_target(corridor, engaged, s, t_path);
         if !self.initialised {
             self.t_target = clamped;
@@ -637,9 +647,11 @@ impl Planner {
 
         // TASK-4-4 A-4（是正 8）: aim 点の横位置はクランプを迂回しない。
         let owner = self.owner;
+        let aim_engaged = (owner == PathOwner::Engagement).then_some(self.ego_half_width);
         let offset = self.lateral.map(|p| {
             let aim_t_raw = trajectory.t_at(aim_s) + p.dt(track, aim_s);
-            let aim_t = clamp_target(corridor, owner == PathOwner::Engagement, aim_s, aim_t_raw);
+            let engaged = aim_engaged;
+            let aim_t = clamp_target(corridor, engaged, aim_s, aim_t_raw);
             PlanOffset {
                 path: p.as_offset_path(),
                 lateral: p,
@@ -659,11 +671,11 @@ impl Planner {
     }
 }
 
-/// The final lateral clamp: the corridor's track limits, or (for an engagement-owned path) the
-/// limits pulled in by the engagement margin.
-pub(crate) fn clamp_target(corridor: &Corridor, engaged: bool, s: f64, t: f64) -> f64 {
-    if engaged {
-        let (right, left) = engagement_bounds(corridor, s);
+/// The final lateral clamp: the corridor's track limits, or (for an engagement-owned path,
+/// `engaged = Some(half_width)`) the body-aware engagement bounds.
+pub(crate) fn clamp_target(corridor: &Corridor, engaged: Option<f64>, s: f64, t: f64) -> f64 {
+    if let Some(half_width) = engaged {
+        let (right, left) = engagement_bounds(corridor, s, half_width);
         clamp(t, right, left)
     } else {
         corridor.clamp_limits(s, t)

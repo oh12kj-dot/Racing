@@ -634,20 +634,19 @@ pub(crate) fn check_geometry(
 /// Step of the finite differences of the realised (clamped) offset [m].
 const REALISED_FD_M: f64 = 2.5;
 
-/// Extra margin inside the corridor limits for the targets the engagement owns (attack,
-/// alongside, return), beyond the corridor's own 0.20 m safety [m] (Phase 5 Amendment 2). It
+/// Margin between the car's body and the track limits for the targets the engagement owns
+/// (attack, alongside, return) [m] (Phase 5 Amendment 2, body-aware since Amendment 4). It
 /// exceeds the measured tracking error of 0.3 m on a long held offset.
 pub(crate) const ENGAGEMENT_LIMIT_MARGIN_M: f64 = 0.5;
 
-/// The `(right, left)` bounds an engagement-owned target is clamped to: the corridor limits
-/// pulled in by [`ENGAGEMENT_LIMIT_MARGIN_M`] (the middle when the corridor is narrower than
-/// twice the margin).
-pub(crate) fn engagement_bounds(corridor: &Corridor, s: f64) -> (f64, f64) {
+/// The `(right, left)` bounds an engagement-owned target (the car centre) is clamped to: the
+/// point-wise corridor limits pulled in by the car's static `half_width` plus
+/// [`ENGAGEMENT_LIMIT_MARGIN_M`], so the wheels stay that margin inside the limits (Phase 5
+/// Amendment 4 §1). The middle when the corridor is too narrow.
+pub(crate) fn engagement_bounds(corridor: &Corridor, s: f64, half_width: f64) -> (f64, f64) {
     let (right, left) = corridor.limit_bounds(s);
-    let (lo, hi) = (
-        right + ENGAGEMENT_LIMIT_MARGIN_M,
-        left - ENGAGEMENT_LIMIT_MARGIN_M,
-    );
+    let inset = half_width + ENGAGEMENT_LIMIT_MARGIN_M;
+    let (lo, hi) = (right + inset, left - inset);
     if lo <= hi {
         (lo, hi)
     } else {
@@ -700,14 +699,14 @@ pub(crate) fn check_geometry_realised(
     let q_eff = |x: f64| -> f64 {
         let x = ctx.track.wrap_s(x);
         let t_ref = ctx.trajectory.t_at(x);
-        let (right, left) = engagement_bounds(ctx.corridor, x);
+        let (right, left) = engagement_bounds(ctx.corridor, x, 0.5 * ctx.vehicle_width);
         sim_math::clamp(t_ref + path.dt(ctx.track, x), right, left) - t_ref
     };
     for dist in ctx.sample_distances(path, start, length) {
         let s = ctx.track.wrap_s(start + dist);
         let q_path = path.dt(ctx.track, s);
         let t_ref = ctx.trajectory.t_at(s);
-        let (right, left) = engagement_bounds(ctx.corridor, s);
+        let (right, left) = engagement_bounds(ctx.corridor, s, 0.5 * ctx.vehicle_width);
         let raw = t_ref + q_path;
         let (q, d, e) = if raw >= right && raw <= left {
             (q_path, path.dt1(ctx.track, s), path.dt2(ctx.track, s))

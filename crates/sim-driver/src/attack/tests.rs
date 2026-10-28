@@ -297,24 +297,30 @@ fn the_realised_line_on_the_inside_of_a_corner_is_the_inside_limit() {
 }
 
 #[test]
-fn engagement_targets_are_clamped_half_a_metre_inside_the_limits_and_others_are_not() {
+fn engagement_targets_keep_the_body_half_a_metre_inside_the_limits_and_others_are_not() {
+    // Phase 5 Amendment 4 §1: the car centre is clamped to the limits pulled in by its static
+    // half width plus 0.5 m, so no engagement-owned target puts a wheel beyond the limits.
     use crate::lateral::{engagement_bounds, ENGAGEMENT_LIMIT_MARGIN_M};
     use crate::planner::clamp_target;
     let fx = fx();
     assert_eq!(ENGAGEMENT_LIMIT_MARGIN_M, 0.5);
+    let hw = 0.95;
     for k in 0..(fx.track.length() / 25.0) as usize {
         let s = k as f64 * 25.0;
         let (right, left) = fx.corridor.limit_bounds(s);
-        let (er, el) = engagement_bounds(&fx.corridor, s);
-        assert!((er - (right + 0.5)).abs() < 1e-12 && (el - (left - 0.5)).abs() < 1e-12);
-        // Beyond the limit on either side: the engagement target stops 0.5 m short of it, any
-        // other owner's at the limit.
-        assert!((clamp_target(&fx.corridor, true, s, left + 3.0) - (left - 0.5)).abs() < 1e-12);
-        assert!((clamp_target(&fx.corridor, true, s, right - 3.0) - (right + 0.5)).abs() < 1e-12);
-        assert_eq!(clamp_target(&fx.corridor, false, s, left + 3.0), left);
-        assert_eq!(clamp_target(&fx.corridor, false, s, right - 3.0), right);
-        // Inside the margin nothing changes.
+        let (er, el) = engagement_bounds(&fx.corridor, s, hw);
+        assert!(left - right > 2.0 * (hw + 0.5), "fixture corridor wide enough at s {s}");
+        assert!((er - (right + hw + 0.5)).abs() < 1e-12 && (el - (left - hw - 0.5)).abs() < 1e-12);
+        // Beyond the limit on either side: the engagement target keeps the body 0.5 m inside
+        // it, any other owner's centre stops at the limit.
+        for raw in [left + 3.0, right - 3.0, left, right, left - hw, right + hw] {
+            let t = clamp_target(&fx.corridor, Some(hw), s, raw);
+            assert!(t + hw <= left - 0.5 + 1e-12 && t - hw >= right + 0.5 - 1e-12);
+        }
+        assert_eq!(clamp_target(&fx.corridor, None, s, left + 3.0), left);
+        assert_eq!(clamp_target(&fx.corridor, None, s, right - 3.0), right);
+        // Inside the bounds nothing changes.
         let mid = 0.5 * (right + left);
-        assert_eq!(clamp_target(&fx.corridor, true, s, mid), mid);
+        assert_eq!(clamp_target(&fx.corridor, Some(hw), s, mid), mid);
     }
 }

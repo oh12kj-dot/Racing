@@ -191,6 +191,7 @@ impl Driver {
         let controller = Controller::new(&model, params);
         let mut planner = Planner::new();
         planner.set_settle_bandwidth(controller.lateral_gains());
+        planner.set_ego_half_width(0.5 * params.dimensions.width);
         let stab_capacity = perception.stabilisation_delay_ticks() + 1;
         let preview_delay = perception.preview_delay_ticks();
         Ok(Driver {
