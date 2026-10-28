@@ -245,3 +245,27 @@ The check evaluated a path no car would drive.
 4. Everything else is unchanged. This is the first failure of acceptance items
    2, 3 and 5. A second failure of any of them triggers an Opus redesign
    proposal.
+
+## Amendment 2 (2026-10-29, Opus, PB-2 on the predictive base)
+
+When the attack machinery was restored (staged, uncommitted; scratchpad
+`pb2`), the full-width grid test broke: car 17 ended 0.136 m beyond the limit.
+
+The trace shows the cause. A braking-pass Abort held its inside offset
+(−5.9 m) "until the corner exit" for more than 650 ticks (about 450 m). Over
+that distance the reference line moved 7.7 m, so the clamped target ran to the
+corridor edge, and the car tracked about 0.3 m wide of it. Two defects:
+
+1. **Abort behaviour is unified for both triggers, and the corner-exit hold is
+   removed.** Keep the current side only while longitudinally overlapping the
+   lead. Once behind by `Σ half lengths + 2 m`, start the checked return to the
+   lead's line, with gate T. `v_P`/`v_S` bind automatically once ego is back in
+   path. This is the simpler rule, and it never holds an offset across a
+   changing reference.
+2. **Engagement-owned targets get a margin.** Attack, Alongside and return
+   targets are clamped to the corridor limits **minus 0.5 m**, beyond the
+   corridor's 0.20 m safety. 0.5 m exceeds the measured tracking error of
+   0.3 m. The racing line and other owners are unchanged.
+
+The grid test keeps its zero tolerance. Then: workspace, re-freeze, the PB-2
+commit and run 3 as planned.
