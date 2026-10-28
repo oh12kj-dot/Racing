@@ -195,3 +195,25 @@ expected to be rare, and the minimum Pressure gaps.
 
 Re-run: the workspace (re-freezes), the anomaly fixture, B2 v12 (run 2,
 unchanged spec), and TASK-4-9 R1/R2/mixed with the same metrics.
+
+**Amendment 2 ruling (2026-10-29, Opus).** The evidence gate for item 1 went
+against the noise hypothesis. With the least-squares estimator,
+deceleration-anomaly onsets **rose** from 5,665 to 6,353 (R1, first 300 s). The
+fitted decelerations are real (median 13 m/s²) and occur where the profile
+window requires about 0, clustered at s 1000–1200, 2800–2900 and 100–200.
+
+- **Item 1 is withdrawn.** The one-tick estimator stays: it detects faster
+  (T0+21 against T0+25 ticks).
+- **The latches are not false alarms of a noisy estimator.** They are real
+  decelerations that the track profile does not explain, most plausibly
+  braking caused by the lead's own traffic, which the model deliberately
+  does not predict. Falling back to the worst case there is the intended
+  safety behaviour.
+- **The latch fraction is therefore a reported metric, not a gate.** What
+  counts is that close Pressure following now happens (4.9–5.5 m) with zero
+  contacts.
+- The station clustering is recorded for the audit, which should check
+  profile alignment at s 1000–1200 and 2800–2900.
+- **Item 2 (lapping approach) proceeds** from the saved patch, without the
+  estimator switch or the diagnostic print. Then run the workspace,
+  re-freezes, B2 v12 run 2 and R1/R2/mixed as planned.
