@@ -213,6 +213,10 @@ fn run(fx: &Fixture) -> Run {
         counters: String::new(),
     };
     let mut prev_phase: Option<EngagementPhase> = None;
+    // D3 (Amendment 5 §1, information only): on the ticks where the braking point is within
+    // `v * T_OPEN` (2 s), the bumper gap minus the attacker's tow window
+    // `D0 + h_press * v + TOW_MARGIN` (2 m, `0.20 + 0.20 (1 - aggression)` s, 5 m).
+    let mut d3: Vec<f64> = Vec::new();
     let mut prev_q: Option<f64> = None;
     let mut prev_counters = sim_core::EngagementCounters::default();
     let mut current: Option<Episode> = None;
@@ -260,6 +264,27 @@ fn run(fx: &Fixture) -> Run {
             .racing_line_of(VehicleId(ATTACKER_ID))
             .expect("racing line");
         let gap = track.signed_delta_s(att.coord.s, lead.coord.s);
+        {
+            let v = att.vehicle.state().forward_speed().max(0.0);
+            let prof = own_line.speed_profile();
+            let mut d_brake = None;
+            let mut x = 0.0;
+            while x < (v * 2.0).max(5.0) {
+                let a = prof.v_at(track.wrap_s(att.coord.s + x));
+                let b = prof.v_at(track.wrap_s(att.coord.s + x + 5.0));
+                if b < a - 1.0e-6 {
+                    d_brake = Some(x);
+                    break;
+                }
+                x += 5.0;
+            }
+            if d_brake.is_some() {
+                let hl = 0.5 * (att.vehicle.params().dimensions.length
+                    + lead.vehicle.params().dimensions.length);
+                let h_press = 0.20 + 0.20 * (1.0 - spec::ATTACKER.aggression);
+                d3.push(gap - hl - (2.0 + h_press * v + 5.0));
+            }
+        }
         let phase = status.belief.map(|b| b.phase);
         let attacking = phase.is_some_and(EngagementPhase::in_attack);
         let c = status.counters;
@@ -417,6 +442,21 @@ fn run(fx: &Fixture) -> Run {
         }
     }
     writeln!(log, "attacker engagement counters: {}", r.counters).unwrap();
+    if !d3.is_empty() {
+        let mut v = d3.clone();
+        v.sort_by(f64::total_cmp);
+        let inside = v.iter().filter(|&&x| x <= 0.0).count();
+        writeln!(
+            log,
+            "D3 (information): ticks with the braking point within v*T_OPEN {}; bumper gap minus tow window min {:.1} median {:.1} max {:.1} m; inside the tow {}",
+            v.len(),
+            v[0],
+            v[v.len() / 2],
+            v[v.len() - 1],
+            inside
+        )
+        .unwrap();
+    }
     writeln!(log, "digest {hash:#018x}").unwrap();
     r.digest = hash;
     r.log = log;
