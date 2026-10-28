@@ -34,14 +34,28 @@ pub const REJOIN_HYSTERESIS_BEARING_RAD: f64 = 170.0 * std::f64::consts::PI / 18
 pub const REJOIN_EXIT_HEADING_RAD: f64 = 15.0 * std::f64::consts::PI / 180.0;
 /// ... for this many ticks (1 s).
 pub const REJOIN_EXIT_TICKS: u32 = 60;
+/// Rear wheelspin traction limit while rejoining: above this driven-wheel slip ratio the
+/// throttle ceiling falls by `REJOIN_TC_DOWN` per tick, below it it recovers by
+/// `REJOIN_TC_UP` up to `REJOIN_TC_MAX` (a low-grip run-off spins the rear wheels at the
+/// Controller's launch throttle, which takes all lateral grip).
+pub const REJOIN_TC_SLIP: f64 = 1.0;
+const REJOIN_TC_DOWN: f64 = 0.05;
+const REJOIN_TC_UP: f64 = 0.01;
+const REJOIN_TC_MAX: f64 = 0.5;
+const REJOIN_TC_MIN: f64 = 0.05;
+/// Clutch ceiling while rejoining (`0` engaged): the Controller's launch bite (0.6) passes
+/// too little torque against a run-off's rolling resistance, so the car stalls in place.
+pub const REJOIN_CLUTCH_MAX: f64 = 0.3;
 
 /// What the rejoin imposes this tick.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct RejoinCommand {
-    /// Steering command in [-1, 1] (positive left).
+    /// Steering command in [-1, 1] (`ControlInput` convention: positive right).
     pub steer: f64,
     /// Speed cap [m/s].
     pub speed_cap: f64,
+    /// Throttle ceiling (traction limit) in [0, 1].
+    pub throttle_cap: f64,
     /// Crossing back is held by gate T.
     pub blocked: bool,
 }
@@ -53,6 +67,8 @@ pub(crate) struct Rejoin {
     clear_ticks: u32,
     /// Turn direction kept while the aim is behind (`+1` left, `-1` right, `0` none yet).
     turn: f64,
+    /// Current throttle ceiling of the traction limit.
+    throttle_cap: f64,
     /// Number of rejoin episodes started (telemetry).
     pub episodes: u32,
 }
@@ -65,6 +81,8 @@ pub(crate) struct RejoinInput<'a> {
     pub trajectory: &'a Trajectory,
     pub half_length: f64,
     pub half_width: f64,
+    /// Largest driven (rear) wheel slip ratio, felt like the front lock of `lock_release`.
+    pub rear_slip: f64,
 }
 
 impl Rejoin {
@@ -95,6 +113,7 @@ impl Rejoin {
             self.active = true;
             self.clear_ticks = 0;
             self.turn = 0.0;
+            self.throttle_cap = REJOIN_TC_MAX;
             self.episodes = self.episodes.saturating_add(1);
         }
         // Exit: inside the limits and nearly aligned for 1 s.
@@ -139,15 +158,149 @@ impl Rejoin {
         if bearing.abs() <= REJOIN_HYSTERESIS_BEARING_RAD || self.turn == 0.0 {
             self.turn = if bearing >= 0.0 { 1.0 } else { -1.0 };
         }
+        // A bearing to the left (positive) needs a left (negative) steering command.
         let steer = if bearing.abs() > REJOIN_HYSTERESIS_BEARING_RAD {
-            self.turn
+            -self.turn
         } else {
-            clamp(bearing / REJOIN_FULL_LOCK_BEARING_RAD, -1.0, 1.0)
+            clamp(-bearing / REJOIN_FULL_LOCK_BEARING_RAD, -1.0, 1.0)
+        };
+        self.throttle_cap = if i.rear_slip > REJOIN_TC_SLIP {
+            (self.throttle_cap - REJOIN_TC_DOWN).max(REJOIN_TC_MIN)
+        } else {
+            (self.throttle_cap + REJOIN_TC_UP).min(REJOIN_TC_MAX)
         };
         Some(RejoinCommand {
             steer,
             speed_cap: REJOIN_SPEED_CAP_MPS,
+            throttle_cap: self.throttle_cap,
             blocked,
         })
+    }
+}
+
+#[cfg(all(test, feature = "serde"))]
+mod tests {
+    use super::*;
+    use sim_track::load_track;
+    use sim_vehicle::VehicleParams;
+
+    struct Fx {
+        track: Track,
+        corridor: Corridor,
+        trajectory: Trajectory,
+    }
+
+    fn fx() -> Fx {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json");
+        let track = load_track(path).expect("bundled circuit loads");
+        let params = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt_proto_a.spec.json"
+        ))
+        .expect("gt_proto_a loads");
+        let corridor = Corridor::from_track(&track, 2.0, 0.5 * params.dimensions.width, 0.20);
+        let trajectory = Trajectory::reference(&corridor, &track, 2.0);
+        Fx {
+            track,
+            corridor,
+            trajectory,
+        }
+    }
+
+    fn self_at(fx: &Fx, s: f64, t: f64, speed: f64, heading_error: f64) -> PerceivedSelf {
+        PerceivedSelf {
+            s,
+            t,
+            speed,
+            heading_error,
+            within_limits: fx.track.is_within_limits(sim_track::TrackCoord::new(s, t)),
+            ..PerceivedSelf::zeroed()
+        }
+    }
+
+    fn step(fx: &Fx, r: &mut Rejoin, p: &PerceivedSelf, cars: &[PerceivedCar]) -> Option<RejoinCommand> {
+        r.update(
+            &RejoinInput {
+                perceived: p,
+                track: &fx.track,
+                corridor: &fx.corridor,
+                trajectory: &fx.trajectory,
+                half_length: 2.4,
+                half_width: 0.95,
+                rear_slip: 0.0,
+            },
+            cars.iter().copied(),
+        )
+    }
+
+    #[test]
+    fn on_the_racing_line_nothing_starts() {
+        let fx = fx();
+        let mut r = Rejoin::default();
+        for k in 0..200 {
+            let s = k as f64 * 20.0;
+            let p = self_at(&fx, s, fx.trajectory.t_at(s), 50.0, 0.0);
+            assert_eq!(step(&fx, &mut r, &p, &[]), None, "s {s}");
+        }
+        assert_eq!(r, Rejoin::default(), "no state change on track");
+        // A large heading error at speed is not the low-speed spin condition.
+        let p = self_at(&fx, 100.0, fx.trajectory.t_at(100.0), 30.0, 1.2);
+        assert_eq!(step(&fx, &mut r, &p, &[]), None);
+    }
+
+    #[test]
+    fn outside_the_limits_it_steers_back_and_caps_the_speed() {
+        let fx = fx();
+        let s = 360.0;
+        let (right, _) = fx.corridor.limit_bounds(s);
+        let mut r = Rejoin::default();
+        // 10 m outside on the right, aligned: the aim is to the left, a left (negative) steer.
+        let p = self_at(&fx, s, right - 10.0, 0.0, 0.0);
+        let c = step(&fx, &mut r, &p, &[]).expect("starts");
+        assert!(c.steer < 0.0 && c.speed_cap == REJOIN_SPEED_CAP_MPS && !c.blocked, "{c:?}");
+        assert_eq!(r.episodes, 1);
+    }
+
+    #[test]
+    fn behind_the_aim_the_turn_direction_is_held() {
+        let fx = fx();
+        let s = 360.0;
+        let (right, _) = fx.corridor.limit_bounds(s);
+        let mut r = Rejoin::default();
+        // Facing backwards (the aim almost dead astern): one direction, kept as the bearing
+        // crosses +-180 deg, so the lock does not alternate.
+        let traj = fx.trajectory.heading_offset_at(s);
+        let mut first = None;
+        for k in 0..20 {
+            let psi = std::f64::consts::PI - 0.1 + 0.01 * k as f64;
+            let p = self_at(&fx, s, right - 10.0, 0.0, wrap_angle(psi - traj));
+            let c = step(&fx, &mut r, &p, &[]).unwrap();
+            let sign = c.steer.signum();
+            assert_eq!(c.steer.abs(), 1.0);
+            assert_eq!(*first.get_or_insert(sign), sign, "k {k}");
+        }
+    }
+
+    #[test]
+    fn a_car_behind_keeps_the_ego_outside() {
+        let fx = fx();
+        let s = 360.0;
+        let (right, _) = fx.corridor.limit_bounds(s);
+        let mut r = Rejoin::default();
+        let p = self_at(&fx, s, right - 10.0, 0.0, 0.0);
+        let behind = PerceivedCar {
+            id: 1,
+            ds: -100.0,
+            t: 0.0,
+            s_dot: 50.0,
+            t_dot: 0.0,
+            yaw_rel: 0.0,
+            half_length: 2.4,
+            half_width: 0.95,
+        };
+        assert!(step(&fx, &mut r, &p, &[behind]).unwrap().blocked);
+        // 160 m back is beyond the gate.
+        let far = PerceivedCar { ds: -160.0, ..behind };
+        assert!(!step(&fx, &mut r, &p, &[far]).unwrap().blocked);
     }
 }

@@ -29,10 +29,16 @@ off the track. No off-track behaviour existed; `DriverMode::Recovering` was decl
   track.
 - **Steering.** The aim point's bearing in the vehicle frame is
   `wrap(atan2(Δt_aim, Δs_aim) − psi)`, positive to the left. The command is
-  `steer = clamp(bearing / 30°, −1, 1)`, where positive steer is left. Hysteresis: while
+  `steer = clamp(−bearing / 30°, −1, 1)`. `ControlInput` steer is positive to the right. Hysteresis: while
   `|bearing| > 170°`, the previous turn direction is kept. This stops the full-lock
   alternation seen at 180°.
 - **Speed.** The Planner's absolute speed cap is `min(yield cap, 10 m/s)`.
+- **Traction on the run-off.** Gravel has grip 0.35 and rolling resistance 0.25. The
+  Controller's launch output either spins the rear wheels or stalls the car there:
+  - The driven-wheel slip ratio is read from the state, the way `lock_release` feels the
+    front lock. Above a slip ratio of 1.0 the throttle ceiling falls by 0.05 per tick, and
+    below it the ceiling recovers by 0.01, within [0.05, 0.5].
+  - The clutch is capped at 0.3 (engaged = 0) instead of the launch bite of 0.6.
 - **Mode.** The intent's mode is `Recovering`.
 - **Exit.** Inside the limits with `|psi_traj| < 15°` for 60 ticks (1 s). Normal modes then
   resume.
@@ -49,3 +55,36 @@ then releases it. Pass: back within the limits (and the rejoin finished) within 
 The traffic fixture adds a second car approaching on track from behind. The off-track car
 must not enter the limits before the approaching car has passed. It must rejoin within 30 s
 of that, with 0 contacts.
+
+## First-run record (2026-10-29)
+
+The first runs failed, and the evidence led to four fixes. None of them changes a pass
+criterion.
+
+1. **Steering sign bug.** `ControlInput` steer is positive to the right. Steer +0.89 turned
+   the car right while the aim was to its left. Both the rejoin and the fixture's scripted
+   turn were fixed.
+2. **Rear wheelspin.** With a slip ratio around 10, the yaw no longer followed the
+   steering: the car spun under opposite lock. The traction limit above fixes it.
+3. **Stall on gravel.** A 0.15 traction threshold stalled the car at walking pace.
+   - A capability measurement showed that gravel is not the limit. With open-loop throttle
+     0.5 and clutch 0.3 the car covers 127 m in 20 s, reaching 16.7 m/s at slip 0.06.
+   - The launch bite of 0.6 was the limit. This led to the clutch ceiling and to the 1.0
+     threshold.
+   - Raising the throttle ceiling to 1.0 made the case worse (2,360 ticks against 1,622),
+     so it was reverted.
+4. **Harness fixes.**
+   - Under an override the Driver does not run, so the scripted turn now sets every control.
+   - The turn drifts the car sideways, so the spawn offset is corrected until the turn ends
+     within 0.5 m of the registered 10 m.
+
+**Results.**
+
+| Fixture | Rejoined after release |
+|---|---|
+| Heading 0° | 826 ticks |
+| Heading −90° (away from the track) | 1,205 ticks |
+| Heading 180° | 941 ticks |
+| Traffic | the car entered the limits at tick 806, after the traffic car was ahead at tick 408, and rejoined at 881 |
+
+All four are under the 1,800-tick deadline, with 0 contacts.

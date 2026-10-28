@@ -279,7 +279,9 @@ fn t_drv_task226_pure_pursuit_frame_fix() {
     let slope = 0.03_f64;
     let traj = Trajectory::linear_for_test(&track, LINE_STEP_M, slope);
 
-    let s0 = 300.0_f64;
+    // `s0 = 250` (t0 = 7.5 m): the body stays inside the limits (REJOIN-1 starts once a wheel is
+    // more than 1 m beyond them; at s0 = 300 the centre sat on the limit line, t0 = 9.0 m).
+    let s0 = 250.0_f64;
     let t0 = traj.t_at(s0);
     let frame = track.frame_at(s0);
     let track_yaw = (-frame.tangent.z).atan2(frame.tangent.x);
@@ -723,7 +725,9 @@ fn t_drv_lock_release_front_slip_scales_brake_only() {
     let params = params();
     let line = Line::build(&track, &params);
     let traj = Trajectory::linear_for_test(&track, LINE_STEP_M, 0.0);
-    let s0 = 300.0_f64;
+    // `s0 = 250` (t0 = 7.5 m): the body stays inside the limits (REJOIN-1 starts once a wheel is
+    // more than 1 m beyond them; at s0 = 300 the centre sat on the limit line, t0 = 9.0 m).
+    let s0 = 250.0_f64;
     let t0 = traj.t_at(s0);
     let frame = track.frame_at(s0);
     let yaw = (-frame.tangent.z).atan2(frame.tangent.x) + traj.heading_offset_at(s0);

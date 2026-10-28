@@ -381,6 +381,10 @@ impl Driver {
                 trajectory: obs.trajectory,
                 half_length: obs.ego_half_length,
                 half_width: obs.ego_half_width,
+                rear_slip: obs.state.wheels[WheelIndex::RearLeft as usize]
+                    .slip_ratio
+                    .abs()
+                    .max(obs.state.wheels[WheelIndex::RearRight as usize].slip_ratio.abs()),
             },
             view.relative_cars(obs.track),
         );
@@ -525,6 +529,8 @@ impl Driver {
             .apply(front_slip, stabilise.speed, input.brake);
         if let Some(c) = rejoin_cmd {
             input.steer = c.steer;
+            input.throttle = input.throttle.min(c.throttle_cap);
+            input.clutch = input.clutch.min(crate::rejoin::REJOIN_CLUTCH_MAX);
         }
 
         // confidence / ミス更新（次 tick 以降に効く。真値で判定する）。

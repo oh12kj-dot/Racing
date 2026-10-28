@@ -121,6 +121,7 @@ fn run(
             laps_completed: &[],
         };
         let out = d.update(&obs);
+        assert_eq!(d.rejoin_status(), (false, 0), "tick {tick}: the harness stays inside the limits");
         // The full delayed snapshot (B2-2) is built every tick without touching any
         // hashed output: it is complete from `delay` ticks on and exactly that old.
         let snap = d.traffic_snapshot();
@@ -188,7 +189,9 @@ fn run(
 
 // Digests recorded from the unmodified HEAD.
 const GOLDEN_SCENARIO: u64 = 0xe107_d2e6_e309_02cc;
-const GOLDEN_CAPTURE: u64 = 0x2e8b_b6ad_0c83_64ce;
+// Re-frozen for REJOIN-1: the spawn error is 3.0 m (4.0 m put the centre beyond the limit and
+// started the rejoin in this kinematic harness); previous 0x2e8b_b6ad_0c83_64ce.
+const GOLDEN_CAPTURE: u64 = 0x6c80_5189_cc9b_b896;
 // Re-frozen 2026-10-26 (controller redesign): the throttle law (`docs/controller-throttle-law.md`)
 // changes the pedal bits when a lead car holds `v_target` near `v` (old 0x4962_3099_6160_40ea;
 // with the old throttle law restored the old digest is reproduced).
@@ -230,7 +233,9 @@ fn no_signal_scenario_offsets_match_head() {
 
 #[test]
 fn no_signal_spawn_capture_matches_head() {
-    let r = run(0xB2_02, 1800, 4.0, |_| 0.0, None);
+    // 3.0 m (above the 2.5 m capture threshold): at 4.0 m the spawn put the centre beyond the
+    // left limit, which starts REJOIN-1 in this kinematic harness.
+    let r = run(0xB2_02, 1800, 3.0, |_| 0.0, None);
     println!(
         "capture digest={:#018x} offsets={}",
         r.digest, r.offset_ticks

@@ -23,8 +23,9 @@ const REJOIN_DEADLINE_TICKS: u64 = 1800;
 const TRAFFIC_BEHIND_M: f64 = 120.0;
 /// Heading tolerance of the scripted turn [rad].
 const TURN_TOL_RAD: f64 = 5.0_f64 * std::f64::consts::PI / 180.0;
-/// Scripted turn: throttle ceiling and the speed below which the stop is complete.
-const TURN_THROTTLE_MAX: f64 = 0.3;
+/// Scripted turn: throttle, clutch, and the speed below which the stop is complete.
+const TURN_THROTTLE: f64 = 0.5;
+const TURN_CLUTCH: f64 = 0.3;
 const STOP_SPEED_MPS: f64 = 0.3;
 
 fn world() -> World {
@@ -144,13 +145,15 @@ fn scripted_turn(w: &mut World, target: f64) {
                 break;
             }
             assert!(k < 5999, "scripted turn did not reach {target}");
-            let last = w.driver(VehicleId(0)).unwrap().last_input();
+            // The Driver does not run under an override, so the turn sets every control.
             let mut ov: Vec<Option<ControlInput>> = (0..n).map(|i| Some(hold(w, i))).collect();
             ov[0] = Some(ControlInput {
-                steer: -1.0,
-                throttle: last.throttle.clamp(0.15, TURN_THROTTLE_MAX),
+                steer: 1.0, // full right lock (`ControlInput`: +1 is right)
+                throttle: TURN_THROTTLE,
                 brake: 0.0,
-                ..last
+                clutch: TURN_CLUTCH,
+                gear: 1,
+                drs: false,
             });
             w.step_sim_tick_with_overrides(&ov);
         }
@@ -218,14 +221,28 @@ fn run_released(w: &mut World) -> Outcome {
     o
 }
 
+/// The released state: `OUTSIDE_M` outside the right limit at `heading`. The scripted turn
+/// drifts the car sideways, so the spawn offset is corrected (deterministically, up to ten
+/// trials) until the turn ends within 0.5 m of the registered position.
 fn solo(heading: f64) -> Outcome {
-    let mut w = world();
-    let s = straight_station(&w);
-    let (right, _) = w.racing_line().unwrap().corridor().limit_bounds(s);
-    spawn(&mut w, s, right - OUTSIDE_M, 0);
-    scripted_turn(&mut w, heading);
-    assert!(!within(&w, 0), "the car starts outside the limits");
-    run_released(&mut w)
+    let probe = world();
+    let s = straight_station(&probe);
+    let (right, _) = probe.racing_line().unwrap().corridor().limit_bounds(s);
+    let goal = right - OUTSIDE_M;
+    let mut t0 = goal;
+    for trial in 0..10 {
+        let mut w = world();
+        spawn(&mut w, s, t0, 0);
+        scripted_turn(&mut w, heading);
+        let t_end = w.vehicles()[0].coord.t;
+        if (t_end - goal).abs() < 0.5 {
+            assert!(!within(&w, 0), "the car starts outside the limits");
+            println!("heading {heading:.3}: released at t {t_end:.2} (goal {goal:.2}) after {trial} corrections");
+            return run_released(&mut w);
+        }
+        t0 += goal - t_end;
+    }
+    panic!("the scripted turn could not be placed at {goal}");
 }
 
 fn assert_rejoined(o: &Outcome, label: &str) {
@@ -272,3 +289,4 @@ fn rejoin_waits_for_traffic_approaching_from_behind() {
     assert!(!o.contact, "contact");
     println!("traffic: ahead at {ahead}, entered at {entered}, rejoined at {k}");
 }
+
