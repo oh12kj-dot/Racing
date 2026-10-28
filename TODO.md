@@ -1,5 +1,5 @@
 # TODO.md — 現在実行するタスク
-更新: 2026-10-28。まず[HANDOFF](HANDOFF.md)を読む。
+更新: 2026-10-29。まず[HANDOFF](HANDOFF.md)を読む。
 現在: **Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）**。以下のTASK-4-8/B2記述は履歴（Phase 4内で完了）。Phase 5は P5-1〜P5-1g 実装済み（P5-1g は gap述語 PASS・P3のみ FAIL）、Amendment 7（周回遅れ除外・world_to_track Newton fallback・最小車間確認）実装・検証済み。P5-2（実装9f7f57c）・Amendment 1（実装3f94120）実装済み、fixture P5-2a/P5-2b は2回ともFAIL（下記）。次は Opus の再設計提案（stop rule）。
 [有限観測](docs/phase-4-blue-flag-forward-settling-results.md)は2,503,008候補の全件照合と全6出力の未改変SHA256再現まで完了。
 B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（ADR-0008）、B2-1〜B2-3、Amendment 2（448ea2d）、Amendment 3（cdae4d0）、Amendment 4（ea9a1ef）、Amendment 5（c642e98: 通過回廊=基準trajectory周り）実装済み。fixture v1は4/11 PASS、v2は1/11、v3は4/11、v4は8/11、v5（事前登録2caefa6、event-relative trigger）は8/11 PASS・3 FAIL、v6（事前登録7b81b60、Amendment 6）は9/11 PASS・2 FAIL、v7（事前登録777660d、Amendment 7）は10/11 PASS・1 FAIL（[結果v7](docs/phase-4-blue-flag-b2-fixture-results-v7.md)、[結果v6](docs/phase-4-blue-flag-b2-fixture-results-v6.md)、[v5](docs/phase-4-blue-flag-b2-fixture-results-v5.md)、[v4](docs/phase-4-blue-flag-b2-fixture-results-v4.md)、[v3](docs/phase-4-blue-flag-b2-fixture-results-v3.md)、v1/v2は[v1](docs/phase-4-blue-flag-b2-fixture-results.md)・[v2](docs/phase-4-blue-flag-b2-fixture-results-v2.md)に保持）。reserved-C2-ownershipは未証明。
@@ -57,10 +57,25 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-(1) [B2 fixtures v13](docs/predictive-safety.md)（末尾の裁定）: 配信条件をproduction trigger述語（yielding.rs in_init_range＋passer後方・遅くない判定）を直接呼ぶ形にし先にcommit→1回実行→≥10/11ならv11/v12削除。(2) PB-2: 追い抜き機構（73b5392＋4c41554、Amendment 1込み）を予測安全の土台に復元し、S-03/S-04/レースの追い抜き受け入れをrun 3として実行（2回不合格ruleはこの土台で再カウント）。Sonnet high。
+Phase 5 追い抜き再設計「committed pass」を実装する（[docs/phase-5-overtaking-redesign.md](docs/phase-5-overtaking-redesign.md)、Opus APPROVED、P0 PASS）。手順は同文書 §7。
+
+1. §2・§3 を実装する: 実測 advantage A、commit 窓、conflict station s_x、two-wide、conflict bound v_X とその arming/waiver、abort station = s_x。旧 trigger/admission は削除する。
+2. U 単体テストを書く。
+3. W: workspace 緑。solo・no-signal は bitwise。攻撃 entry のない hash の変化は欠陥として扱う。
+4. F fixtures（S-03/S-04/S-07、新規 S-09/S-10）を事前登録・commit してから実行する。
+5. 有界 Opus 監査（§8）。
+6. R: R1/R2/mixed で完了パス ≥5、overtake ≥5、攻撃 phase 接触 0、基準1〜4。
+7. B2 v13 ≥10/11、grid、REJOIN を確認する。
+8. 結果を「Redesign run 1」として記録する。
+
+Sonnet high。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
-- 定数固定、結果を見て変えない。1台走行digest bitwise不変、行動assertion不変、新規RNG禁止、CRITICAL不変、sim-vehicle不変。
+- 定数は固定する。結果を見て変えない。
+- 1台走行の digest は bitwise 不変。行動 assertion は不変。
+- 新規 RNG は禁止。CRITICAL は不変。sim-vehicle は不変。
+- v_X は速度を下げる方向にしか働かない。
+- 失敗1回で Opus amendment 1回まで。2回目はユーザー判断。
 
 ## 別件（B2外）
 
