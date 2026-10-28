@@ -142,7 +142,7 @@ impl Fx {
             let Some(d0) = a.start else {
                 continue;
             };
-            if a.in_zone || !(100.0..=V * T_COMMIT_MAX_S).contains(&d0) {
+            if a.in_zone || !(100.0..=600.0).contains(&d0) {
                 continue;
             }
             let inside = self.inside_sign(s);
@@ -190,6 +190,11 @@ struct Scene {
     opp_bound: bool,
     /// The ego's deliverable braking [m/s^2].
     a_brake: f64,
+    /// The ego's and the lead's half widths [m].
+    ego_hw: f64,
+    lead_hw: f64,
+    /// The ego's track-local lateral position [m].
+    ego_t: f64,
 }
 
 impl Scene {
@@ -206,6 +211,9 @@ impl Scene {
             v_free: V + 2.0,
             opp_bound: true,
             a_brake: A_BRAKE,
+            ego_hw: HW,
+            lead_hw: HW,
+            ego_t: 0.0,
         }
     }
 }
@@ -229,9 +237,22 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// A machine already in Pressure on car 1 (entered long ago), so a scene is evaluated
-    /// for the commit as soon as its `A_str` window is full.
+    /// A machine already in Pressure on car 1 (entered long ago), inside the exit commit
+    /// window of a setup (C0's exit was reached at tick 1000), so a scene is evaluated for the
+    /// commit as soon as its `A_str` window is full.
     fn in_pressure(fx: &'a Fx) -> Run<'a> {
+        let mut r = Run::pressure_only(fx);
+        r.m.setup = Some(SetupState {
+            extra_m: 0.0,
+            exit_remaining: 0.0,
+            last_s: 0.0,
+            exit_tick: Some(1000),
+        });
+        r
+    }
+
+    /// A machine in Pressure on car 1 (entered long ago) with no setup.
+    fn pressure_only(fx: &'a Fx) -> Run<'a> {
         let mut r = Run::new(fx);
         r.m.belief = Some(EngagementBelief {
             role: EngagementRole::Attacker,
@@ -249,7 +270,13 @@ impl<'a> Run<'a> {
         let cars: Vec<NeighbourTruth> = sc
             .cars
             .iter()
-            .map(|&(id, ds, t, speed)| fx.lead_car(id, sc.ego_s, ds, t, speed))
+            .map(|&(id, ds, t, speed)| {
+                let mut c = fx.lead_car(id, sc.ego_s, ds, t, speed);
+                if id == 1 {
+                    c.half_width = sc.lead_hw;
+                }
+                c
+            })
             .collect();
         let mut buf = SnapshotBuffer::new(0);
         buf.push(self.tick, 0, cars.len() as u32 + 1, &cars);
@@ -261,6 +288,7 @@ impl<'a> Run<'a> {
         );
         let perceived = PerceivedSelf {
             s: sc.ego_s,
+            t: sc.ego_t,
             speed: sc.v,
             ..PerceivedSelf::zeroed()
         };
@@ -290,7 +318,7 @@ impl<'a> Run<'a> {
                 aggression: AGGRESSION,
                 pressure_h: 0.3,
                 ego_half_length: HL,
-                ego_half_width: HW,
+                ego_half_width: sc.ego_hw,
                 scenario_offset: 0.0,
                 lateral: sc.lateral,
                 view_fresh: sc.fresh,
@@ -362,8 +390,14 @@ fn the_attack_dwell_falls_with_aggression() {
 fn the_commit_starts_an_attack_after_the_dwell_in_pressure() {
     let fx = Fx::new();
     let sc = commit_scene(&fx);
-    let mut r = Run::new(&fx);
-    let entered = r.reach_pressure(&sc);
+    // Pressure was (re)entered now with a full `A_str` window: the first commit tick is exactly
+    // one dwell later.
+    let mut r = Run::in_pressure(&fx);
+    r.m.belief.as_mut().unwrap().phase_entered_at = r.tick;
+    for _ in 0..CLOSING_1S_TICKS {
+        r.m.surplus.push_back(2.0);
+    }
+    let entered = r.tick;
     let began = r
         .run_for(&sc, 600)
         .expect("the conditions hold: an attack starts");
@@ -586,13 +620,12 @@ fn the_corner_advantage_commits_with_the_braking_label() {
     assert_eq!(r.m.status().attack_kind, Some(AttackKind::Straight));
 }
 
-/// U2: the commit window. The next braking point must be at `d_start` in
-/// `[l_trans + v * 1.0, v * 6.0]`.
+/// U2 (Amendment 1): the commit window of the exit commit is `d_start(C1) >= l_trans + v * 1.0`
+/// with no upper bound (the 1-6 s window is deleted).
 #[test]
-fn the_commit_window_is_l_trans_plus_one_second_to_six_seconds() {
+fn the_exit_commit_window_has_a_lower_edge_and_no_upper_bound() {
     let fx = Fx::new();
     let lo = fx.l_trans() + V * T_COMMIT_MIN_S;
-    let hi = V * T_COMMIT_MAX_S;
     let refused = |s: f64| {
         let sc = Scene::tow(s, 22.0, 2.0);
         let (r, began) = attack_run(&fx, &sc);
@@ -615,16 +648,22 @@ fn the_commit_window_is_l_trans_plus_one_second_to_six_seconds() {
         .station_with_start(lo + 1.0, lo + 9.0)
         .expect("a station just inside the lower edge");
     assert!(admitted_window(s), "d_start above l_trans + v * 1.0");
-    // Above the upper edge.
-    let s = fx
-        .station_with_start(hi + 1.0, hi + 9.0)
-        .expect("a station just beyond six seconds");
-    assert!(refused(s), "d_start above 6 v");
-    // Just inside it.
-    let s = fx
-        .station_with_start(hi - 9.0, hi - 1.0)
-        .expect("a station just inside six seconds");
-    assert!(admitted_window(s), "d_start below 6 v");
+    // Far beyond the old six-second bound (6 v = 360 m): no upper bound, and such an exit
+    // commit starts an attack.
+    let beyond = fx.stations().find(|&s| {
+        let a = braking_ahead(&fx.track, &fx.profile, s);
+        !a.in_zone
+            && a.start
+                .is_some_and(|d| d > V * T_EXIT_COMMIT_S * 2.0 + 20.0 && d <= 600.0)
+            && attack_run(&fx, &Scene::tow(s, 22.0, 2.0)).1.is_some()
+    });
+    let s = beyond.expect("an exit commit with the braking point beyond six seconds starts");
+    let a = braking_ahead(&fx.track, &fx.profile, s);
+    assert!(
+        a.start.unwrap() > V * 6.0,
+        "d_start {:?} beyond 6 v",
+        a.start
+    );
 }
 
 #[test]
@@ -674,8 +713,7 @@ fn gate_g_picks_the_side_with_room_and_refuses_when_neither_has() {
             let a = braking_ahead(&fx.track, &fx.profile, s);
             let inside = fx.inside_sign(s);
             !a.in_zone
-                && a.start
-                    .is_some_and(|d| (100.0..=V * T_COMMIT_MAX_S).contains(&d))
+                && a.start.is_some_and(|d| (100.0..=600.0).contains(&d))
                 && !fx.side_passes(s, inside)
                 && !fx.side_passes(s, -inside)
         })
@@ -915,11 +953,19 @@ fn an_abort_keeps_the_side_while_overlapping_then_returns_behind_and_dwells() {
     at.lateral = held(&fx, &at, offset);
     let sum_hl = 2.0 * HL;
     at.cars[0].1 = sum_hl + 1.0;
+    // On the attack line the cars are 2.5 m apart laterally: beside each other, no bumper gap
+    // is recorded (Amendment 1 item 4).
+    let lead_t = fx.trajectory.t_at(fx.track.wrap_s(at.ego_s + at.cars[0].1));
+    at.ego_t = lead_t + offset;
     r.step(&at);
     assert_eq!(r.phase(), Some(EngagementPhase::Abort));
-    // The realised bumper gap after the station is recorded.
+    assert_eq!(r.m.status().counters.abort_min_gap_m, None);
+    // A tick on which the bodies overlap laterally records the realised bumper gap.
+    at.ego_t = lead_t;
+    r.step(&at);
     let g = r.m.status().counters.abort_min_gap_m.expect("recorded");
     assert!((g - 1.0).abs() < 1e-6, "{g}");
+    at.ego_t = lead_t + offset;
     // The bound stays armed through the Abort while the lead is ahead.
     assert!(r.m.conflict().is_some());
     // The lead is ahead by less than the half lengths plus 2 m: it still overlaps, the
@@ -994,7 +1040,8 @@ fn the_conflict_bound_is_waived_at_a_half_car_overlap_and_rearmed_only_at_a_posi
     r.step(&at);
     assert!(!armed(&r), "half a car overlapped");
     // Hysteresis: deeper, level, and up to a hair short of a positive bumper gap: still waived.
-    for ds in [0.0, sum_hl - HL + 0.01, sum_hl - 0.01, sum_hl] {
+    // (A hair short of `sum_hl`: the perceived gap is rounded.)
+    for ds in [0.0, sum_hl - HL + 0.01, sum_hl - 0.01, sum_hl - 1e-6] {
         at.cars[0].1 = ds;
         r.step(&at);
         assert!(!armed(&r), "waived at ds {ds}");
@@ -1138,4 +1185,257 @@ fn a_commit_that_would_demand_braking_is_refused_as_bailout_infeasible() {
     let mut r = Run::in_pressure(&fx);
     r.model.force_pace(1, 0.8);
     assert!(r.run_for(&strong, 100).is_some());
+}
+
+// ------------------------------------------------ exit setup and exit commit (Amendment 1)
+
+impl Fx {
+    /// The C0 (next corner) and C1 (the corner after it) geometry from `s`, as the setup reads
+    /// it: `(d_start0, exit0, d_start1_from_exit0, exit1_from_exit0)`, or `None` without a
+    /// braking zone, inside one.
+    fn corners_from(&self, s: f64) -> Option<(f64, f64, f64, f64)> {
+        let a = braking_ahead(&self.track, &self.profile, s);
+        if a.in_zone {
+            return None;
+        }
+        let (d0, d1) = (a.start?, a.end?);
+        let c0 = corner_ahead(&self.track, &self.trajectory, s, d0, d1);
+        let s1 = self.track.wrap_s(s + c0.exit);
+        let a1 = braking_ahead(&self.track, &self.profile, s1);
+        let (e0, e1) = (a1.start?, a1.end?);
+        let c1 = corner_ahead(&self.track, &self.trajectory, s1, e0, e1);
+        Some((d0, c0.exit, e0, c1.exit))
+    }
+
+    /// The narrowest track-limit width over C1 as the setup scans it.
+    fn c1_width(&self, s: f64) -> Option<f64> {
+        let (_, x0, e0, ex1) = self.corners_from(s)?;
+        let mut w = f64::INFINITY;
+        let mut d = x0 + e0;
+        while d <= x0 + ex1 {
+            let (r, l) = self.corridor.limit_bounds(self.track.wrap_s(s + d));
+            w = w.min(l - r);
+            d += 5.0;
+        }
+        Some(w)
+    }
+
+    /// A station (5 m grid) within `v * T_SETUP_S` of C0's braking point (but outside the zone)
+    /// where `pred(c1 width)` holds.
+    fn setup_station_where(&self, pred: impl Fn(f64) -> bool) -> Option<f64> {
+        self.stations().find(|&s| {
+            self.corners_from(s)
+                .is_some_and(|(d0, ..)| d0 > 20.0 && d0 <= V * T_SETUP_S)
+                && self.c1_width(s).is_some_and(&pred)
+        })
+    }
+}
+
+/// One setup step: the corner advantage `a_cor` is injected as a `c_corner` sample.
+fn setup_step(r: &mut Run<'_>, sc: &Scene, a_cor: f64) {
+    r.m.corner_closing.push_back((r.tick, a_cor));
+    r.step(sc);
+}
+
+fn t_c0(fx: &Fx, s: f64) -> f64 {
+    let (d0, ..) = fx.corners_from(s).unwrap();
+    corner_time(&fx.track, &fx.profile, fx.track.wrap_s(s + d0)).expect("C0 is a corner")
+}
+
+/// U7: the setup gap is applied only with `A_cor >= 1` and is `0.8 A_cor t_C0` up to 20 m.
+#[test]
+fn the_setup_adds_a_gap_only_with_a_corner_advantage_and_caps_it() {
+    let fx = Fx::new();
+    let s = fx
+        .setup_station_where(|_| true)
+        .expect("a station within four seconds of a corner");
+    let sc = Scene::tow(s, 22.0, 2.0);
+    let t = t_c0(&fx, s);
+    // A_cor = 2: entered, extra = 0.8 * 2 * t_C0 (uncapped here).
+    let mut r = Run::pressure_only(&fx);
+    for _ in 0..3 {
+        setup_step(&mut r, &sc, 2.0);
+    }
+    let want = SETUP_FRACTION * 2.0 * t;
+    assert!(want < G_SETUP_MAX_EXTRA_M, "premise: t_C0 {t} s");
+    assert_eq!(r.m.status().counters.setup_entries, 1);
+    assert!(
+        (r.m.setup_extra_gap() - want).abs() < 1e-9,
+        "{}",
+        r.m.setup_extra_gap()
+    );
+    assert_eq!(r.m.status().setup_extra_gap_m, r.m.setup_extra_gap());
+    // A_cor = 1.0 (the edge) enters, 0.9 does not.
+    let mut r1 = Run::pressure_only(&fx);
+    setup_step(&mut r1, &sc, A_MIN_MPS);
+    assert_eq!(r1.m.status().counters.setup_entries, 1);
+    let mut r0 = Run::pressure_only(&fx);
+    for _ in 0..3 {
+        setup_step(&mut r0, &sc, 0.9);
+    }
+    assert_eq!(r0.m.status().counters.setup_entries, 0);
+    assert_eq!(
+        r0.m.setup_extra_gap(),
+        0.0,
+        "no corner advantage: no extra gap"
+    );
+    // A large advantage is capped at 20 m.
+    let mut rc = Run::pressure_only(&fx);
+    setup_step(&mut rc, &sc, 100.0);
+    assert!(SETUP_FRACTION * 100.0 * t > G_SETUP_MAX_EXTRA_M);
+    assert_eq!(rc.m.setup_extra_gap(), G_SETUP_MAX_EXTRA_M);
+    // Too far from C0's braking point (beyond four seconds): no setup.
+    let far = fx
+        .stations()
+        .find(|&x| {
+            fx.corners_from(x)
+                .is_some_and(|(d0, ..)| d0 > V * T_SETUP_S + 10.0 && d0 < 600.0)
+        })
+        .expect("a station far from the next corner");
+    let mut rf = Run::pressure_only(&fx);
+    setup_step(&mut rf, &Scene::tow(far, 22.0, 2.0), 2.0);
+    assert_eq!(rf.m.status().counters.setup_entries, 0);
+    // Inside a braking zone: no setup either.
+    let zone = fx
+        .stations()
+        .find(|&x| braking_ahead(&fx.track, &fx.profile, x).in_zone)
+        .expect("a braking zone");
+    let mut rz = Run::pressure_only(&fx);
+    setup_step(&mut rz, &Scene::tow(zone, 22.0, 2.0), 2.0);
+    assert_eq!(rz.m.status().counters.setup_entries, 0);
+    // The setup is a Pressure sub-state: suppression ends it.
+    let mut sup = sc.clone();
+    sup.suppressed = true;
+    setup_step(&mut r, &sup, 2.0);
+    assert_eq!(r.m.setup_extra_gap(), 0.0);
+    setup_step(&mut r, &sc, 2.0);
+    assert_eq!(
+        r.m.status().counters.setup_entries,
+        1,
+        "not Pressure: no new setup"
+    );
+}
+
+/// U8: no setup unless C1 can hold two cars. With 3.25 m half widths the needed width is 15 m:
+/// a 17 m C1 passes, a 14 m C1 does not (counted).
+#[test]
+fn no_setup_without_a_two_wide_next_corner() {
+    let fx = Fx::new();
+    let wide = fx
+        .setup_station_where(|w| w > 16.0)
+        .expect("a station before a wide C1");
+    let narrow = fx
+        .setup_station_where(|w| w < 15.0)
+        .expect("a station before a 14 m C1");
+    let run = |s: f64| {
+        let mut sc = Scene::tow(s, 22.0, 2.0);
+        sc.ego_hw = 3.25;
+        sc.lead_hw = 3.25;
+        let mut r = Run::pressure_only(&fx);
+        for _ in 0..3 {
+            setup_step(&mut r, &sc, 2.0);
+        }
+        r.m.status().counters
+    };
+    let c = run(wide);
+    assert_eq!((c.setup_entries, c.refused_setup_not_two_wide), (1, 0));
+    let c = run(narrow);
+    assert_eq!(
+        (c.setup_entries, c.refused_setup_not_two_wide > 0),
+        (0, true)
+    );
+}
+
+/// U9: the extra gap lasts to C0's exit, the exit commit window runs `T_EXIT_COMMIT_S` from
+/// it, and an expired setup returns to Pressure with a restarted dwell (`setup_expired`).
+#[test]
+fn the_setup_ends_at_the_exit_and_expires_after_the_exit_commit_window() {
+    let fx = Fx::new();
+    let s = fx
+        .setup_station_where(|_| true)
+        .expect("a station within four seconds of a corner");
+    let (_, exit0, ..) = fx.corners_from(s).unwrap();
+    let mut sc = Scene::tow(s, 22.0, 2.0);
+    let mut r = Run::pressure_only(&fx);
+    for _ in 0..3 {
+        setup_step(&mut r, &sc, 2.0);
+    }
+    assert!(r.m.setup_extra_gap() > 0.0);
+    // Before the exit the gap stays.
+    sc.ego_s = fx.track.wrap_s(s + exit0 - 5.0);
+    setup_step(&mut r, &sc, 2.0);
+    assert!(r.m.setup_extra_gap() > 0.0);
+    // At the exit it is released; nothing is admitted (the lead is out of the tow), so the
+    // window runs.
+    sc.ego_s = fx.track.wrap_s(s + exit0 + 1.0);
+    sc.cars[0].1 = 60.0;
+    setup_step(&mut r, &sc, 2.0);
+    assert_eq!(r.m.setup_extra_gap(), 0.0, "released at C0's exit");
+    assert!(r.m.setup.is_some());
+    let window = (T_EXIT_COMMIT_S / SIM_DT).round() as u64;
+    for _ in 0..(window - 1) {
+        setup_step(&mut r, &sc, 2.0);
+        assert!(r.m.setup.is_some(), "still inside the window");
+    }
+    assert_eq!(r.m.status().counters.setup_expired, 0);
+    setup_step(&mut r, &sc, 2.0);
+    assert_eq!(r.m.status().counters.setup_expired, 1, "expired after 3 s");
+    assert_eq!(r.phase(), Some(EngagementPhase::Pressure));
+    assert_eq!(
+        r.m.belief().unwrap().phase_entered_at,
+        r.tick - 1,
+        "the dwell restarts"
+    );
+    assert_eq!(r.m.status().counters.attack_entries, 0);
+    assert!(r.m.status().counters.refused_not_in_tow > 0);
+}
+
+/// The exit commit is the only commit path: with every commit condition holding, nothing starts
+/// without a setup. Through a real setup (entry, C0's exit) the exit commit starts the attack
+/// on C1 and ends the setup.
+#[test]
+fn only_an_exit_commit_starts_an_attack() {
+    let fx = Fx::new();
+    // No setup, every §2.2 condition holding (the default commit scene): no attack.
+    let sc = commit_scene(&fx);
+    let mut r = Run::pressure_only(&fx);
+    for _ in 0..200 {
+        r.step(&sc);
+    }
+    assert_eq!(r.m.status().counters.attack_entries, 0);
+    assert!(r.m.setup.is_none());
+    // The flow: setup at a station before C0, the ego then drives to the exit of C0.
+    let flows = |s: f64| -> Option<Run<'_>> {
+        let (_, exit0, ..) = fx.corners_from(s)?;
+        let mut sc = Scene::tow(s, 22.0, 2.0);
+        let mut r = Run::pressure_only(&fx);
+        for _ in 0..(CLOSING_1S_TICKS + 5) {
+            setup_step(&mut r, &sc, 2.0);
+        }
+        r.m.setup?;
+        sc.ego_s = fx.track.wrap_s(s + exit0 + 1.0);
+        for _ in 0..30 {
+            setup_step(&mut r, &sc, 2.0);
+            if r.phase() == Some(EngagementPhase::Attack) {
+                return Some(r);
+            }
+        }
+        None
+    };
+    let (s, r) = fx
+        .stations()
+        .filter(|&s| {
+            fx.corners_from(s)
+                .is_some_and(|(d0, ..)| d0 > 20.0 && d0 <= V * T_SETUP_S)
+        })
+        .find_map(|s| flows(s).map(|r| (s, r)))
+        .expect("an exit commit starts somewhere on the circuit");
+    let c = r.m.status().counters;
+    assert_eq!(
+        (c.setup_entries, c.attack_entries, c.setup_expired),
+        (1, 1, 0),
+        "s {s}"
+    );
+    assert!(r.m.setup.is_none(), "the commit ends the setup");
+    assert!(r.m.conflict().is_some(), "v_X is armed as for any commit");
 }

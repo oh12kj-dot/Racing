@@ -1764,7 +1764,7 @@ mod tests {
                 &fx.model,
                 0.7,
                 &crate::interaction::Interaction::none(8.0, 0.4),
-                &crate::interaction::GapLaw { h: 0.5 },
+                &crate::interaction::GapLaw { h: 0.5, extra: 0.0 },
                 target,
             );
             // Ideal tracking with the delay lag: the lateral position follows the path

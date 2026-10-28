@@ -112,20 +112,28 @@ pub(crate) fn lapped_by(laps_completed: &[u32], ego_id: u32, id: u32) -> bool {
 /// opponent and, in the lapping approach (ADR-0012 Amendment 2), behind a lapped in-path
 /// lead: a car that laps a backmarker closes up on it instead of settling at the normal
 /// following gap. Safety stays `v_P` / `v_S`. Otherwise the normal following gap.
+/// `setup_extra` [m] is the exit setup's extra desired gap behind the engagement opponent
+/// (redesign Amendment 1); it applies to that arm only.
 pub(crate) fn select_gap_law(
     model: &DriverModel,
     pressure: Option<Pressure>,
     lead: Option<u32>,
     lapped: &dyn Fn(u32) -> bool,
+    setup_extra: f64,
 ) -> GapLaw {
     match (pressure, lead) {
         (Some(p), Some(id)) if id == p.opponent => GapLaw {
             h: pressure_time_gap(model.aggression),
+            extra: setup_extra,
         },
         (_, Some(id)) if lapped(id) => GapLaw {
             h: pressure_time_gap(model.aggression),
+            extra: 0.0,
         },
-        _ => GapLaw { h: time_gap(model) },
+        _ => GapLaw {
+            h: time_gap(model),
+            extra: 0.0,
+        },
     }
 }
 
@@ -369,6 +377,7 @@ impl Driver {
             self.pressure,
             interaction.lead.map(|l| l.id),
             &lead_lapped,
+            self.engagement.setup_extra_gap(),
         );
 
         // Decision → Planner → Controller。
@@ -787,7 +796,7 @@ mod gap_law_tests {
 
     fn h_of(pressure: Option<Pressure>, lead: Option<u32>, laps: &[u32], ego: u32) -> f64 {
         let m = DriverModel::balanced();
-        select_gap_law(&m, pressure, lead, &|id| lapped_by(laps, ego, id)).h
+        select_gap_law(&m, pressure, lead, &|id| lapped_by(laps, ego, id), 0.0).h
     }
 
     #[test]
@@ -813,6 +822,36 @@ mod gap_law_tests {
         assert_eq!(h_of(None, None, &laps, 0), normal, "no lead");
         // Unknown laps: not lapped.
         assert_eq!(h_of(None, Some(1), &[], 0), normal);
+    }
+
+    /// The setup's extra gap applies behind the engagement opponent only and only lowers the
+    /// gap-regulation speed `v_G`.
+    #[test]
+    fn the_setup_extra_gap_applies_to_the_engagement_opponent_only_and_lowers_v_g() {
+        let m = DriverModel::balanced();
+        let p = Some(Pressure { opponent: 2 });
+        let none = |id| select_gap_law(&m, p, Some(id), &|_| false, 0.0);
+        let with = |id| select_gap_law(&m, p, Some(id), &|_| false, 12.0);
+        assert_eq!(with(2).extra, 12.0);
+        assert_eq!(with(3), none(3), "another lead: no extra gap");
+        assert_eq!(none(2).extra, 0.0);
+        let lead = crate::interaction::Lead {
+            id: 2,
+            gap: 30.0,
+            ds: 35.0,
+            speed: 50.0,
+        };
+        let (a, b) = (none(2), with(2));
+        assert!((b.desired_gap(60.0) - a.desired_gap(60.0) - 12.0).abs() < 1e-9);
+        assert!(
+            b.speed(&lead, 60.0) < a.speed(&lead, 60.0),
+            "only lowers v_G"
+        );
+        // No pressure request: the setup extra is not applied.
+        assert_eq!(
+            select_gap_law(&m, None, Some(2), &|_| false, 12.0).extra,
+            0.0
+        );
     }
 
     #[test]

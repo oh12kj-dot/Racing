@@ -362,12 +362,15 @@ pub(crate) fn required_decel(v_c: f64, gap: f64, v: f64, tau: f64) -> f64 {
 pub struct GapLaw {
     /// Following time gap [s].
     pub h: f64,
+    /// Extra desired gap [m] (the exit setup of the committed pass, Phase 5 redesign
+    /// Amendment 1: it only lowers the speed). 0 outside a setup.
+    pub extra: f64,
 }
 
 impl GapLaw {
-    /// `g_des = d0 + h v` [m].
+    /// `g_des = d0 + h v + extra` [m].
     pub fn desired_gap(&self, v: f64) -> f64 {
-        D0_M + self.h * v.max(0.0)
+        D0_M + self.h * v.max(0.0) + self.extra
     }
 
     /// `v_G = v_c + k (g - g_des)` [m/s] (not clamped).
@@ -1028,7 +1031,7 @@ mod tests {
 
     #[test]
     fn gap_law_regulates_around_the_desired_gap() {
-        let law = GapLaw { h: 0.6 };
+        let law = GapLaw { h: 0.6, extra: 0.0 };
         let v = 40.0;
         let g_des = law.desired_gap(v);
         assert_eq!(g_des, D0_M + 0.6 * v);

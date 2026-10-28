@@ -406,7 +406,7 @@ fn t_drv_03_corridor_clamp_is_the_only_exit() {
                 &DriverModel::balanced(),
                 0.7,
                 &Interaction::none(8.0, 0.4),
-                &GapLaw { h: 0.6 },
+                &GapLaw { h: 0.6, extra: 0.0 },
                 0.0,
             );
             let (r, l) = line.corridor.limit_bounds(s);
@@ -580,7 +580,7 @@ fn t_drv_n5_1_target_gap_varies_with_driver_model() {
     let line = Line::build(&track, &params);
     let view = TrafficView::empty();
     let interaction = Interaction::none(8.0, 0.4);
-    let law = GapLaw { h: 0.6 };
+    let law = GapLaw { h: 0.6, extra: 0.0 };
     let ctx = HazardContext {
         track: &track,
         trajectory: &line.trajectory,
