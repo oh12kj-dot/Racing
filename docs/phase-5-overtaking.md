@@ -269,3 +269,24 @@ corridor edge, and the car tracked about 0.3 m wide of it. Two defects:
 
 The grid test keeps its zero tolerance. Then: workspace, re-freeze, the PB-2
 commit and run 3 as planned.
+
+## Amendment 3 (2026-10-29, Opus)
+
+With Amendment 2 the grid test breach fell from 0.136 m to 0.018 m but did not
+vanish. The trace shows the remaining cause: the Abort's checked return was
+blocked by gate T on every one of more than 600 ticks, because gate T counts
+the **lead, 12–23 m ahead**, as a conflict. Returning *behind* a car that is
+entirely ahead is ordinary following: the predictive/worst-case speed bound
+regulates it once ego is in that car's path. Gate T's job is lateral merges
+into cars that are alongside or close behind.
+
+1. **Engagement checked returns** (Abort and Complete). Gate T ignores cars
+   entirely ahead of ego, with `ds ≥ Σ projected half lengths + 2 m`. Cars
+   alongside or behind keep the full gate T. B2 returns are unchanged, because
+   their accepted contract is separate.
+2. Everything else in Amendment 2 stays: the unified Abort and the 0.5 m
+   margin.
+3. If the zero-tolerance grid test still fails, stop with the trace. The next
+   lever would be a lateral-rate-aware margin, which needs an Opus decision.
+
+Then run the PB-2 commit and run 3.
