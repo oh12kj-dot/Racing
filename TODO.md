@@ -55,13 +55,12 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 - [x] 車種差（ADR-0010、実装b0a6d68、[結果](docs/phase-5-car-variation-results.md)）: spec gt_proto_b/c/d、World内spec別RacingLine cache、混合フィールドhelper。単一specのWorld・既存digest/goldenは不変（全workspace PASS、R2 0xa001cf04f9e6cb7a一致）。free-air: B pace1の直線最高速 +1.0 m/s、B pace1対C pace0は4.9 m/s差。混合24台60分（seed 0x4900_0001）: 基準1・2 PASS、基準3 centre 0違反、overtake 0、Commit 0（tow外98.0%）。**fixture P5-2c（事前登録1f4155e・1回実行）FAIL（P1/P2）**: Commit 0回、評価12,762 tickの96.6%がtow外、attackerは自車free-air比0.935で走り直線のgapが拡大（27→41 m）。P3〜P6 PASS。再試行・調整なし。
 
-# NEXT: Opus 裁定（PB-1 の所見）→ PB-2
+# NEXT SONNET TASK
 
-[予測ベース安全（ADR-0012）](docs/predictive-safety.md) PB-1 は実装（4937420）・受け入れ実行済み（[結果](docs/predictive-safety-results.md)）。事前登録項目はすべて PASS（workspace緑・単独走行bitwise・再凍結2件、異常fixture PASS、R1/R2/mixed の判定1〜3・デッドロック0・rear-end 0・長時間ゲート）。R1 判定4 は従来の NO_EXPOSURE。
+[ADR-0012 Amendment 1](docs/predictive-safety.md): 予測窓W=[s−30m, s+v·1.0s]で期待速度・減速度異常・速度異常を評価、p_cはprofile非減少区間のみ更新、開始30sは速度異常を停止。異常fixture再実行→PB-1受け入れ再実行（異常latch率と最小Pressure車間を報告）。Sonnet high。
 
-**所見（期待未達）**: Pressure 追従車の最小車間は R1 10.88 m / R2 10.85 m（従来 9.4〜12.1 m、場所も同じヘアピン出口）で縮まらなかった（mixed は 12.09→2.78 m）。anomaly が1走行あたり約20万回成立し、全車の視界で99.9% の tick にどれかの車が latch されている。診断（R1 先頭300 s、計装は revert 済み）では減速超過条件が 8.6% の observer-car-tick で成立し、うち約6割は profile が制動を示さない位置（profile の制動点より早く制動）。コーナー手前の通常制動が異常扱いされ、v_S が最も効く場所で効き続けている。
-
-次: Opus が異常検出基準（contract §3 の減速超過・速度比）の扱いを裁定する。裁定後に PB-2（73b5392 + 4c41554 の攻撃機構を復元し run 3: S-03/S-04 と `phase-5-overtaking.md` のレース受け入れ、停止規則を再起動、独立 Opus 監査）。定数は結果を見て変えない。
+IMPORTANT IMPLEMENTATION CONTRACT:
+- 定数固定、結果を見て変えない。1台走行digest bitwise不変、行動assertion不変、新規RNG禁止、CRITICAL不変、sim-vehicle不変。
 
 ## 別件（B2外）
 

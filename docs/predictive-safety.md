@@ -101,3 +101,38 @@ including Amendment 1) on this base. Run S-03, S-04 and the race-level
 overtaking acceptance of `phase-5-overtaking.md` as **run 3**. The two-failure
 stop rule restarts under this new base, and a bounded independent Opus audit
 follows.
+
+## Amendment 1 (2026-10-28, Opus, after PB-1)
+
+[Results](predictive-safety-results.md): every gate passes, with zero contacts
+of any kind in R1, R2 and the mixed field. But some car was latched
+*anomalous* on 99.9% of ticks, so the worst-case `v_S` stayed in force and
+Pressure gaps did not shrink (R1/R2 minimum 10.9 m).
+
+The diagnostic shows that the expectation compared the lead with the profile
+**at its exact station**. Real braking starts earlier than the profile's
+braking point and is gentler. Of the deceleration-excess ticks, 59% were
+where the profile implies no braking at all. The speed criterion also fired
+in braking zones and at the start.
+
+The fix uses one consistent **anticipation window**, for both the expectation
+and the anomaly test: `W(s, v) = [s − 30 m, s + v·T_early]`, with `T_early = 1.0 s`.
+Drivers start braking up to 1 s before the profile's braking point.
+
+1. **Expected speed:** `v_c,exp(s) = min(p_c·min_{s'∈W(s, v_c)} v_ref(s'), v_c + a_acc·Δt)`.
+2. **Deceleration anomaly:** perceived deceleration greater than
+   `a_exp,max + 3.0 m/s²` for 0.1 s, where `a_exp,max` is the largest
+   deceleration the profile requires anywhere in `W`. On a straight far from a
+   braking zone that is about 0, so a sudden full brake is still detected. In
+   a braking zone, normal braking is allowed.
+3. **Speed anomaly:** speed below `0.85·p_c·min_{s'∈W} v_ref(s')`.
+4. **The pace mean `p_c`** is updated only where the profile is non-decreasing
+   in `W`, so a braking lead does not drag it down. It still starts at 1.0 and
+   is clamped to [0.80, 1.05].
+5. **Starting grid.** During the first 30 s of a race (the start phase of
+   TASK-4-9) the speed criterion is suspended. The deceleration and 4-1/4-2
+   criteria remain active.
+
+Constants are fixed here. Re-run the anomaly fixture (same preregistration),
+then the PB-1 acceptance runs. Also report the anomaly latch fraction, now
+expected to be rare, and the minimum Pressure gaps.
