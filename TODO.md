@@ -1,5 +1,5 @@
 # TODO.md — 現在実行するタスク
-更新: 2026-10-27。まず[HANDOFF](HANDOFF.md)を読む。
+更新: 2026-10-28。まず[HANDOFF](HANDOFF.md)を読む。
 現在: **Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）**。以下のTASK-4-8/B2記述は履歴（Phase 4内で完了）。Phase 5は P5-1〜P5-1g 実装済み（P5-1g は gap述語 PASS・P3のみ FAIL）、Amendment 7（周回遅れ除外・world_to_track Newton fallback・最小車間確認）実装・検証済み。P5-2（実装9f7f57c）・Amendment 1（実装3f94120）実装済み、fixture P5-2a/P5-2b は2回ともFAIL（下記）。次は Opus の再設計提案（stop rule）。
 [有限観測](docs/phase-4-blue-flag-forward-settling-results.md)は2,503,008候補の全件照合と全6出力の未改変SHA256再現まで完了。
 B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（ADR-0008）、B2-1〜B2-3、Amendment 2（448ea2d）、Amendment 3（cdae4d0）、Amendment 4（ea9a1ef）、Amendment 5（c642e98: 通過回廊=基準trajectory周り）実装済み。fixture v1は4/11 PASS、v2は1/11、v3は4/11、v4は8/11、v5（事前登録2caefa6、event-relative trigger）は8/11 PASS・3 FAIL、v6（事前登録7b81b60、Amendment 6）は9/11 PASS・2 FAIL、v7（事前登録777660d、Amendment 7）は10/11 PASS・1 FAIL（[結果v7](docs/phase-4-blue-flag-b2-fixture-results-v7.md)、[結果v6](docs/phase-4-blue-flag-b2-fixture-results-v6.md)、[v5](docs/phase-4-blue-flag-b2-fixture-results-v5.md)、[v4](docs/phase-4-blue-flag-b2-fixture-results-v4.md)、[v3](docs/phase-4-blue-flag-b2-fixture-results-v3.md)、v1/v2は[v1](docs/phase-4-blue-flag-b2-fixture-results.md)・[v2](docs/phase-4-blue-flag-b2-fixture-results-v2.md)に保持）。reserved-C2-ownershipは未証明。
@@ -55,12 +55,13 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 - [x] 車種差（ADR-0010、実装b0a6d68、[結果](docs/phase-5-car-variation-results.md)）: spec gt_proto_b/c/d、World内spec別RacingLine cache、混合フィールドhelper。単一specのWorld・既存digest/goldenは不変（全workspace PASS、R2 0xa001cf04f9e6cb7a一致）。free-air: B pace1の直線最高速 +1.0 m/s、B pace1対C pace0は4.9 m/s差。混合24台60分（seed 0x4900_0001）: 基準1・2 PASS、基準3 centre 0違反、overtake 0、Commit 0（tow外98.0%）。**fixture P5-2c（事前登録1f4155e・1回実行）FAIL（P1/P2）**: Commit 0回、評価12,762 tickの96.6%がtow外、attackerは自車free-air比0.935で走り直線のgapが拡大（27→41 m）。P3〜P6 PASS。再試行・調整なし。
 
-# NEXT SONNET TASK
+# NEXT: Opus 裁定（PB-1 の所見）→ PB-2
 
-[予測ベース安全（ADR-0012）](docs/predictive-safety.md)のPB-1: 先行車ペース推定・予測軌跡・v_P（bisection）・異常検出とv_Sへのfallback・Pressure時間車間床とcorner extra gapの削除。受け入れ1〜4（異常fixtureは先にcommit）。その後PB-2で追い抜き機構を復元しrun 3。Sonnet high。
+[予測ベース安全（ADR-0012）](docs/predictive-safety.md) PB-1 は実装（4937420）・受け入れ実行済み（[結果](docs/predictive-safety-results.md)）。事前登録項目はすべて PASS（workspace緑・単独走行bitwise・再凍結2件、異常fixture PASS、R1/R2/mixed の判定1〜3・デッドロック0・rear-end 0・長時間ゲート）。R1 判定4 は従来の NO_EXPOSURE。
 
-IMPORTANT IMPLEMENTATION CONTRACT:
-- 定数は契約どおり固定、結果を見て変えない。1台走行digest bitwise不変、行動assertion不変、新規RNG禁止、CRITICAL不変、sim-vehicle不変。
+**所見（期待未達）**: Pressure 追従車の最小車間は R1 10.88 m / R2 10.85 m（従来 9.4〜12.1 m、場所も同じヘアピン出口）で縮まらなかった（mixed は 12.09→2.78 m）。anomaly が1走行あたり約20万回成立し、全車の視界で99.9% の tick にどれかの車が latch されている。診断（R1 先頭300 s、計装は revert 済み）では減速超過条件が 8.6% の observer-car-tick で成立し、うち約6割は profile が制動を示さない位置（profile の制動点より早く制動）。コーナー手前の通常制動が異常扱いされ、v_S が最も効く場所で効き続けている。
+
+次: Opus が異常検出基準（contract §3 の減速超過・速度比）の扱いを裁定する。裁定後に PB-2（73b5392 + 4c41554 の攻撃機構を復元し run 3: S-03/S-04 と `phase-5-overtaking.md` のレース受け入れ、停止規則を再起動、独立 Opus 監査）。定数は結果を見て変えない。
 
 ## 別件（B2外）
 
