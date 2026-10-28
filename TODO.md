@@ -57,7 +57,7 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-[ADR-0012 Amendment 2 の結果](docs/predictive-safety-results.md)（末尾）: 項目2（周回遅れへのlapping approach、6d397d8）実装・受け入れ実行済み。基準1〜3 PASS・rear-end 0・接触全種0・R1/R2/mixedのdigestは不変（周回遅れ車がいないので規則が選ばれない、青旗0本）。**B2 v12 run 2は5/11（<10）**: #1/#3/#7（+#4/#5）はpasserが周回遅れyielderにh_pressで27〜37 mまで詰め、登録済みdelivery precondition（gap 40〜80 m）に入らずNO_DELIVERY。v11は残置。**次は Opus 裁定**（delivery範囲の再登録、青旗露出）。その後 PB-2（攻撃機構 73b5392+4c41554 の復元とovertaking run 3）。Sonnetはこの裁定を待つ（定数は調整しない）。
+(1) [B2 fixtures v13](docs/predictive-safety.md)（末尾の裁定）: 配信条件をproduction trigger述語（yielding.rs in_init_range＋passer後方・遅くない判定）を直接呼ぶ形にし先にcommit→1回実行→≥10/11ならv11/v12削除。(2) PB-2: 追い抜き機構（73b5392＋4c41554、Amendment 1込み）を予測安全の土台に復元し、S-03/S-04/レースの追い抜き受け入れをrun 3として実行（2回不合格ruleはこの土台で再カウント）。Sonnet high。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
 - 定数固定、結果を見て変えない。1台走行digest bitwise不変、行動assertion不変、新規RNG禁止、CRITICAL不変、sim-vehicle不変。

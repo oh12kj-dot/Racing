@@ -217,3 +217,25 @@ window requires about 0, clustered at s 1000–1200, 2800–2900 and 100–200.
 - **Item 2 (lapping approach) proceeds** from the saved patch, without the
   estimator switch or the diagnostic print. Then run the workspace,
   re-freezes, B2 v12 run 2 and R1/R2/mixed as planned.
+
+**Ruling after the lapping approach (2026-10-29, Opus).**
+
+The lapping approach works as designed: the passer now closes to 27–37 m. B2
+v12 then failed 5/11, all `NO_DELIVERY`, because v12's delivery window (gap
+40–80 m) is a fixture-owned constant left over from the old following gap.
+The production yield trigger accepts the passer at that range (`gap ≤ D_init(v)`,
+about 76 m at 50 m/s, with the passer behind and not slower by more than
+0.5 m/s).
+
+Fixture delivery conditions must not be separate tunable windows; this is the
+sixth placement failure. **Fixtures v13** therefore deliver each scenario's
+flag on the first tick that the **production trigger predicate itself**
+(`yielding.rs` `in_init_range` and the passer-behind and not-slower checks,
+called directly) holds for the registered pair. The station windows of v12
+stay, and predicates are unchanged. Commit v13 before its run.
+
+- v11 and v12 remain history; their failing fixtures are already `#[ignore]`
+  with reasons. Once v13 passes ≥10/11, delete v11 and v12.
+- Races are unchanged. Nobody is lapped in 60 minutes, so blue-flag exposure
+  stays an accepted note.
+- **Then proceed to PB-2.**
