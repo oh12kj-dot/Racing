@@ -12,7 +12,9 @@
 use crate::controller::deliverable_brake_decel;
 use crate::decision::{DriverIntent, DriverMode};
 use crate::interaction::{GapLaw, Interaction};
-use crate::lateral::{plan_settling, GeometryCtx, LateralPath, PathOwner, SettlingOutcome};
+use crate::lateral::{
+    engagement_bounds, plan_settling, GeometryCtx, LateralPath, PathOwner, SettlingOutcome,
+};
 use crate::lateral_control::LateralGains;
 use crate::model::DriverModel;
 use crate::perception::PerceivedSelf;
@@ -483,7 +485,10 @@ impl Planner {
             Some(p) => t_ref + p.dt(track, s),
         };
         // 最終クランプ（唯一の出口）。縁石可の limits。
-        let clamped = corridor.clamp_limits(s, t_path);
+        // Engagement-owned paths (attack, alongside, return) clamp to the limits minus the
+        // engagement margin (Phase 5 Amendment 2); every other owner clamps to the limits.
+        let engaged = self.lateral.is_some() && self.owner == PathOwner::Engagement;
+        let clamped = clamp_target(corridor, engaged, s, t_path);
         if !self.initialised {
             self.t_target = clamped;
             self.initialised = true;
@@ -491,7 +496,7 @@ impl Planner {
         // 平滑化して C1 性を保つ。平滑化の過渡がクランプ域を出ないよう、同じクランプで
         // もう一度囲う（クランプ関数は域内では冪等なので「唯一の出口」を壊さない）。
         let smoothed = approach_exponential(self.t_target, clamped, TAU_T_TARGET, SIM_DT);
-        let t_target = corridor.clamp_limits(s, smoothed);
+        let t_target = clamp_target(corridor, engaged, s, smoothed);
         self.t_target = t_target;
 
         // --- 2. 目標速度 ---
@@ -634,7 +639,7 @@ impl Planner {
         let owner = self.owner;
         let offset = self.lateral.map(|p| {
             let aim_t_raw = trajectory.t_at(aim_s) + p.dt(track, aim_s);
-            let aim_t = corridor.clamp_limits(aim_s, aim_t_raw);
+            let aim_t = clamp_target(corridor, owner == PathOwner::Engagement, aim_s, aim_t_raw);
             PlanOffset {
                 path: p.as_offset_path(),
                 lateral: p,
@@ -651,6 +656,17 @@ impl Planner {
             offset,
             safe_brake_decel,
         }
+    }
+}
+
+/// The final lateral clamp: the corridor's track limits, or (for an engagement-owned path) the
+/// limits pulled in by the engagement margin.
+pub(crate) fn clamp_target(corridor: &Corridor, engaged: bool, s: f64, t: f64) -> f64 {
+    if engaged {
+        let (right, left) = engagement_bounds(corridor, s);
+        clamp(t, right, left)
+    } else {
+        corridor.clamp_limits(s, t)
     }
 }
 

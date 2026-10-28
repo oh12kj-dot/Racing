@@ -22,6 +22,7 @@
 #![deny(unsafe_code)]
 #![warn(missing_docs)]
 
+mod attack;
 mod blue_flag;
 mod controller;
 mod decision;
@@ -46,10 +47,10 @@ pub use controller::Controller;
 pub use decision::{AvoidanceRequest, Decision, DriverIntent, DriverMode, HazardContext};
 pub use driver::{Driver, DriverObservation};
 pub use engagement::{
-    EngagementBelief, EngagementCounters, EngagementPhase, EngagementRole, EngagementStatus,
-    HeldUpWindow, ASSESS_MIN_DWELL_TICKS, ASSESS_PERSIST_TICKS, CLOSING_WINDOW_TICKS,
-    CORNER_WINDOW_TICKS, FOLLOW_MIN_TICKS, OPPONENT_RANGE_M, PRESSURE_CALM_TICKS,
-    PRESSURE_ENTER_FRACTION, PRESSURE_EXIT_FRACTION,
+    attack_dwell_ticks, AttackKind, EngagementBelief, EngagementCounters, EngagementPhase,
+    EngagementRole, EngagementStatus, HeldUpWindow, ASSESS_MIN_DWELL_TICKS, ASSESS_PERSIST_TICKS,
+    CLOSING_WINDOW_TICKS, CORNER_WINDOW_TICKS, FOLLOW_MIN_TICKS, OPPONENT_RANGE_M,
+    PRESSURE_CALM_TICKS, PRESSURE_ENTER_FRACTION, PRESSURE_EXIT_FRACTION,
 };
 pub use interaction::{GapLaw, Interaction, Lead};
 pub use lateral::{LateralPath, PathOwner, SettlingPath};
