@@ -55,9 +55,12 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 - [x] 車種差（ADR-0010、実装b0a6d68、[結果](docs/phase-5-car-variation-results.md)）: spec gt_proto_b/c/d、World内spec別RacingLine cache、混合フィールドhelper。単一specのWorld・既存digest/goldenは不変（全workspace PASS、R2 0xa001cf04f9e6cb7a一致）。free-air: B pace1の直線最高速 +1.0 m/s、B pace1対C pace0は4.9 m/s差。混合24台60分（seed 0x4900_0001）: 基準1・2 PASS、基準3 centre 0違反、overtake 0、Commit 0（tow外98.0%）。**fixture P5-2c（事前登録1f4155e・1回実行）FAIL（P1/P2）**: Commit 0回、評価12,762 tickの96.6%がtow外、attackerは自車free-air比0.935で走り直線のgapが拡大（27→41 m）。P3〜P6 PASS。再試行・調整なし。
 
-# NEXT
+# NEXT SONNET TASK
 
-P5-B（追い抜き）は2回不合格でstop rule適用、master上はrevert済み（811c62c、P5-A後の受け入れ済み状態）。Opus再設計提案: RSS（先行車が常に最大制動しうる想定）はPressure車間を約20m以上に強制し接近戦を不可能にする。先行車の予測挙動（共通の速度profileと観測pace）に基づく安全上限＋異常時のみ最悪想定、という方針の採否をユーザー判断待ち。
+[予測ベース安全（ADR-0012）](docs/predictive-safety.md)のPB-1: 先行車ペース推定・予測軌跡・v_P（bisection）・異常検出とv_Sへのfallback・Pressure時間車間床とcorner extra gapの削除。受け入れ1〜4（異常fixtureは先にcommit）。その後PB-2で追い抜き機構を復元しrun 3。Sonnet high。
+
+IMPORTANT IMPLEMENTATION CONTRACT:
+- 定数は契約どおり固定、結果を見て変えない。1台走行digest bitwise不変、行動assertion不変、新規RNG禁止、CRITICAL不変、sim-vehicle不変。
 
 ## 別件（B2外）
 
