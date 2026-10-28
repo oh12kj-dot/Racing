@@ -417,3 +417,59 @@ preregistered centre-gap predicate, the one PB-1 reported, has 0 violations.
   inside an excluded window. Both commit full right lock at 20 m/s. Car 20 leaves the limits at tick 5526 and never
   rejoins: it alternates full lock with throttle 0.5 and clutch 0.6, and ends 215 m off track. The later contacts
   (ticks 145,417 to 145,731, cars 19, 21 and 22) occur at that place.
+
+## Run 4 (2026-10-29, Amendments 4 and 5 and REJOIN-1, head 4a74286)
+
+**Failure 2 on the PB-2 base.** Under the stop rule of Amendment 5 §5, Opus now writes a redesign
+proposal, and there are no further amendment cycles.
+
+Before the run:
+
+- The workspace was green, including the zero-tolerance grid test, the B2 v13 fixtures (10 of 11,
+  with #8 the known limit) and the four REJOIN-1 fixtures ([rejoin.md](rejoin.md)).
+- Re-frozen:
+  - B2 v13 #11, TASK-4-4 (b) and the no-signal avoidance golden, each isolated to the clamp
+    changes;
+  - the no-signal capture golden (its harness moved inside the limits).
+
+**Fixtures.**
+
+| Fixture | Result | Digest | Detail |
+|---|---|---|---|
+| S-03 | FAIL (S03-P1) | `0x8a09dbddc7b2bed0` | 3 straight attacks, 0 alongside, 0 completions, 3 aborts; `overlap_unreachable` 1,002; side geometry blocked 652. Run 3 had passed. |
+| S-04 | FAIL (S04-P1) | `0xcdab7d29155c3f79` | 3 straight attacks, 0 braking entries, 0 completions; `overlap_unreachable` 676; side geometry blocked 237 |
+
+**D3 (information).** These are the ticks with the braking point within `v·T_OPEN`, measured as the
+bumper gap minus the tow window:
+
+| Fixture | Ticks | Min | Median | Max | Inside the tow |
+|---|---|---|---|---|---|
+| S-03 | 9,401 | −11.3 m | 2.1 m | 38.5 m | 3,225 ticks |
+| S-04 | 8,849 | −9.7 m | 3.9 m | 38.4 m | 2,171 ticks |
+
+**Races (60 min, 24 cars).**
+
+| | R1 | R2 | mixed |
+|---|---|---|---|
+| digest | `0x338dd6ebc981a359` | `0x0f5b4099f11c85dd` | `0xd0a69da1d7dd84eb` |
+| criteria 1, 2, 3 (centre gap), 4 | PASS ×4 | PASS ×4 | PASS ×4 |
+| wheel beyond 1 m (car-ticks) | 0 | 0 | 0 |
+| contacts, all kinds | 0 | 0 | 0 |
+| attack entries (straight / braking) | 8 (8 / 0) | 12 (12 / 0) | 16 (16 / 0) |
+| completions / aborts / suppressed | 0 / 6 / 2 | 0 / 4 / 8 | 0 / 12 / 4 |
+| side blocked geometry / traffic | 4,010 / 4,312 | 4,614 / 4,140 | 5,755 / 4,096 |
+| overtakes | 0 | 0 | 0 |
+| min Pressure bumper gap | 5.55 m | 6.06 m | 6.07 m |
+
+Notes:
+
+- The races' `overlap_unreachable` reads 0 only because the scratch runner's per-field sum omits
+  the new counter. The fixtures count it directly.
+- The R2 car 22 window has no criterion 1 car-ticks: §3 is resolved.
+
+**Reading.** Safety and integrity now hold everywhere, with 0 contacts and 0 limit breaches. But
+the admission predicate (`ds0 − c·t_ab ≤ Σhl − hl_min + 2`) refuses nearly every attack:
+
+- With trigger (b) there is no gain under braking, so it requires an almost-overlap that the tow
+  never gives.
+- The straight attacks it admits do not reach an overlap either.
