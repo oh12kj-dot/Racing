@@ -420,3 +420,81 @@ after the first crossing.
 
 Both fixtures are well posed (≥ 1.0 %). The attackers are about 4.6 s per lap faster, yet the old machine made 0
 passes. This is consistent with §1: the surplus is held behind the lead, not converted.
+
+## Amendment 1 (redesign) (2026-10-29, Opus, after redesign run 1)
+
+**Failure 1 of 2 on the redesign.** The F results are from db72eb5, with the fixtures of 4bd26b0.
+
+- S-09 and S-10 pass. Safety holds:
+  - 0 contacts;
+  - 0 Avoiding entries in Attack or Abort;
+  - `bailout_infeasible` 0.
+- S-03 and S-04 have 0 completions.
+
+**Evidence.**
+
+1. **Commits work, but nothing gains on the straight.**
+   - Commits start 11–18 m back (bumper), at the tow window `g_des + 5 m` at about 58 m/s.
+   - About 6 s later, at `s_x`, the gap is unchanged: closing averages +0.02 / −0.16 m/s over all Attack ticks.
+2. **The attacker is not held by anything on the attack line.**
+   - Its own free target binds on 76–78 % of Attack ticks.
+   - `v_free / v_ref` is about 0.96.
+   - So it is accelerating, power-limited, from the speed it was held to.
+3. **The advantage is real and large.**
+   - P0: the attacker is about 4.6 s per lap faster solo.
+   - Solo top speed is 68.8 / 67.7 m/s for the attacker against 62.3 / 63.1 m/s for the lead.
+   - That speed is made in corners (pace 0.98 against 0.90 of `v_cap`) and carried down the following straight
+     from a higher exit speed.
+   - Behind the lead, the attacker is bound through every corner. It exits at the lead's speed, and with one spec
+     at full throttle that means equal speed for most of the straight.
+
+**Ruling.** The advantage is realised in corners and at their exits. §2's commit window (1–6 s before the braking
+point) only looks at the end of the straight, where no advantage remains. The cause is where the commit happens,
+not the gates or `v_X`. The single amendment is the **exit setup**:
+
+1. **Setup** (a sub-state of Pressure; it only lowers speed).
+   - **Entry:** opponent latched, `A_cor ≥ A_MIN_MPS`, and ego within `v·T_SETUP_S` of the braking point of the
+     next corner C0, with `T_SETUP_S = 4.0`.
+   - **Requirement:** the corner after it, C1, passes `two_wide_ok`.
+   - **Gap target:** from entry to the exit of C0, the gap law's desired gap is
+     `g_setup = g_des + min(SETUP_FRACTION·A_cor·t_C0, G_SETUP_MAX_EXTRA_M)`:
+     - `SETUP_FRACTION = 0.8`;
+     - `G_SETUP_MAX_EXTRA_M = 20.0`;
+     - `t_C0` is `corner_time` of C0, the profile time from the braking point to the exit.
+   - The attacker then runs C0 at its own pace and reaches the exit closing, instead of bound.
+2. **Exit commit.**
+   - The only commit path. The §2.2 window of 1–6 s before the braking point is deleted.
+   - Allowed within `T_EXIT_COMMIT_S = 3.0` after C0's exit station, targeting C1.
+   - All §2.2 checks stay, except item 3, which becomes `d_start(C1) ≥ l_trans + v·T_COMMIT_MIN_S` with no upper
+     bound. `v_X`, `s_x` and the abort rules are unchanged.
+   - If nothing is admitted by the end of the window: back to Pressure and start the dwell. Count it as
+     `setup_expired`.
+3. **No other changes.**
+   - `A_MIN_MPS`, `TOW_MARGIN_M`, `v_X`, the abort rules and the waiver are unchanged.
+   - `v_G` on the attack line (12 % of ticks) is *not* changed. Before run 2, Sonnet checks read-only whether those
+     ticks are within the lateral transition, where the opponent is still in path. A v_G binding with the opponent
+     out of path by at least `required` is a defect, reported to Opus, not patched.
+4. **Criterion clarification (definition, not a weakening).**
+   - The abort-safety "bumper gap" is evaluated only on ticks where the bodies overlap laterally.
+   - Run 1's S-04 value of −1.34 m (laterally separated) is re-reported under this definition.
+
+**Sonnet steps (effort high).**
+
+1. Implement items 1 and 2.
+2. U tests:
+   - the setup gap is applied only with `A_cor ≥ 1`;
+   - the setup gap is capped at 20 m;
+   - the setup expires after 3 s;
+   - an exit commit with no upper bound is admitted;
+   - negative: no setup without a two-wide C1.
+3. W: green, with solo and no-signal bitwise.
+4. Do the item 3 read-only check.
+
+**Run 2 re-runs** the full redesign §6, preregistered and unchanged except items 2 and 4:
+
+- U, W, and F (S-03, S-04, S-07, S-09, S-10, abort safety);
+- a bounded Opus audit of the diff;
+- R (R1, R2, mixed: at least 5 completions and 5 overtakes per race, 0 attack contacts);
+- B2 v13 and the grid test.
+
+A second failure of any item stops the work, and it goes to the user.

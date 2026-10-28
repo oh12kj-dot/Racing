@@ -473,3 +473,40 @@ the admission predicate (`ds0 − c·t_ab ≤ Σhl − hl_min + 2`) refuses near
 - With trigger (b) there is no gain under braking, so it requires an almost-overlap that the tow
   never gives.
 - The straight attacks it admits do not reach an overlap either.
+
+## Redesign run 1, fixtures (2026-10-29, committed pass, db72eb5; fixtures preregistered 4bd26b0)
+
+**Failure 1 of the redesign.** The ruling is [Amendment 1 (redesign)](phase-5-overtaking-redesign.md).
+
+| Fixture | Result | Attacks (Straight / Braking label) | Alongside | Completed | Other |
+|---|---|---|---|---|---|
+| S-03 | FAIL (S03-P1) | 8 (3 / 5) | 1 | 0 | refused: not in tow 8,350, window 3,340, no advantage 266; `v_X` binding 231 ticks; `abort_min_gap_m` +0.29; heading 0.079; 0 contacts |
+| S-04 | FAIL (S04-P1) | 17 (6 / 11) | 0 | 0 | refused: not in tow 3,750, window 3,198, no advantage 604; `v_X` binding 765; `abort_min_gap_m` −1.34 (side by side, no contact); 0 contacts |
+| S-09 | PASS | 0 | — | 0 | 0 contacts |
+| S-10 | PASS | 0 | — | 0 | 0 contacts |
+
+Avoiding entries during Attack and Abort: 0 in every fixture. No hash was re-frozen by the implementation, and the
+solo and no-signal runs are bitwise unchanged.
+
+**Evidence.**
+
+- **Gap at commit and at `s_x`.** Commits came at a centre gap of 15.6 to 23.0 m (the tow window). At `s_x`, about
+  6 s later, the gap was essentially unchanged, at 13 to 34 m.
+- **What limited the attacker during Attack.** This was measured read-only, with a scratch accessor since
+  reverted:
+
+  | Binding limiter | S-03 | S-04 |
+  |---|---|---|
+  | Own free target | 78 % | 76 % |
+  | `v_G` | 12 % | 13 % |
+  | `v_safe` | 10 % | 11 % |
+
+- **Closing speed and free target.**
+
+  | | S-03 | S-04 |
+  |---|---|---|
+  | Mean closing on free-bound ticks | +0.60 m/s | +0.05 m/s |
+  | `v_free / v_ref` | 0.953 | 0.964 |
+
+  The attacker's lap advantage of 5 % is made in the corners and is lost behind the lead before the 1–6 s commit
+  window.
