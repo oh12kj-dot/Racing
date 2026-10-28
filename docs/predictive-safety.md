@@ -136,3 +136,26 @@ Drivers start braking up to 1 s before the profile's braking point.
 Constants are fixed here. Re-run the anomaly fixture (same preregistration),
 then the PB-1 acceptance runs. Also report the anomaly latch fraction, now
 expected to be rare, and the minimum Pressure gaps.
+
+**Amendment 1 ruling after the first implementation (2026-10-28, Opus).**
+
+1. **Item 5 (30 s start suspension) is withdrawn.** The discriminating
+   experiment shows it alone causes the full-width grid spin (task4_5 B1) and
+   the B2 v11 #1 loss. On a standing start every car is legitimately below
+   profile, and worst case is the right regime there, so the speed criterion
+   stays active from tick 0. Items 1–4 stand.
+2. **The B2 fixture failures are not safety findings** (v11 #4 and #5, and the two
+   v9-calibrated precondition tests). Items 1–4 let followers track closer, so
+   the tick-calibrated delivery conditions no longer hold. This is the fifth
+   time a behaviour change has invalidated B2 placements. The fixtures are
+   therefore made **robust instead of re-placed again**: fixtures **v12** deliver
+   every scenario's flag **event-relative**, on the first tick the registered
+   delivery precondition (passer gap and closing window) is met. They give a
+   bounded wait and report `NO_DELIVERY` if it never holds. Predicates are
+   unchanged.
+   - The calibration-precondition tests that pin tick numbers are deleted
+     together with the v11 calibration they tested.
+   - Commit v12 before its run. v11 stays as history until v12 passes, then it
+     is removed.
+3. **Proceed:** the workspace (re-freeze the hash rows), the anomaly fixture,
+   the PB-1 acceptance runs and B2 v12.
