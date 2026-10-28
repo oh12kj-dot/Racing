@@ -29,6 +29,9 @@ pub enum PathOwner {
     BlueFlag,
     /// Engagement attack path (Phase 5 P5-B: Attack, Alongside, and the checked return).
     Engagement,
+    /// A Scenario target changed by the side clearance clamp (Phase 5 Amendment 5 §3). Its
+    /// transition is re-targeted when the clamp moves or releases.
+    SideClearance,
 }
 
 /// R5B forward settling: a certified quintic Bernstein continuation from the

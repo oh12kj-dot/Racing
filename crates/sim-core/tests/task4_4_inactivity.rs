@@ -225,7 +225,9 @@ fn t_core_task4_4_p1_offline_inactivity_matches_pristine_hash() {
                                                    // Re-frozen for ADR-0012 PB-1 (predictive safety bound; (a) and (c) are single cars and did
                                                    // not change); the previous (b) was 0x3c46_d9c4_98c4_547e.
                                                    // Re-frozen for ADR-0012 Amendment 1 (anticipation window); the previous (b) was 0xdf72_906a_8747_4b67.
-    const EXPECTED_B: u64 = 0xed8c_1b6f_fa7f_66aa;
+                                                   // Re-frozen for Phase 5 Amendment 5 (admission, side clearance look-ahead, limit bound and
+                                                   // re-target); the previous (b) was 0xed8c_1b6f_fa7f_66aa.
+    const EXPECTED_B: u64 = 0xe011_8805_ca6b_d53a;
     const EXPECTED_C: u64 = 0xeabd_f31e_7fc4_6e82; // lateral redesign Amendment 2; previous 0x584b_9010_c234_f1be
 
     let a = scenario_a_hash();

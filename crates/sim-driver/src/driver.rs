@@ -14,7 +14,7 @@ use crate::interaction::{
     assess_with, brake_accel, pressure_time_gap, reaction_lag, side_clearance_target, EgoBody,
     GapLaw, PathCtx,
 };
-use crate::lateral::PathOwner;
+use crate::lateral::{engagement_bounds, PathOwner};
 use crate::lock_release::LockRelease;
 use crate::model::{DriverModel, DriverModelError, DriverState};
 use crate::perception::{NeighbourTruth, PerceivedGap, PerceivedSelf, Perception};
@@ -433,7 +433,7 @@ impl Driver {
         // the side clearance to every car in longitudinal overlap, on the side the ego is on.
         // Only the target is clamped (the Planner enters it through an OffsetPath); without an
         // overlapping car the target is returned unchanged.
-        let target_offset = {
+        let (target_offset, target_owner) = {
             let t_ref = obs.trajectory.t_at(s_p);
             let wanted = t_ref + target_offset;
             let clamped = side_clearance_target(
@@ -444,12 +444,15 @@ impl Driver {
                     yaw_rel: perceived.heading_error,
                 },
                 perceived.t,
+                perceived.speed,
                 wanted,
             );
             if clamped == wanted {
-                target_offset
+                (target_offset, target_owner)
             } else {
-                clamped - t_ref
+                let (t, owner) =
+                    side_clamped(obs.corridor, s_p, obs.ego_half_width, clamped, target_owner);
+                (t - t_ref, owner)
             }
         };
         // 新規開始する横経路の所有者タグ（値・分岐には影響しない。TASK-4-8 B2-1）。
@@ -664,6 +667,26 @@ impl Driver {
 
 /// Lateral target arbitration: Avoidance > BlueFlag > Engagement > Scenario. The first
 /// present target wins; the scenario target is the fallback.
+/// A target the side clearance changed (Phase 5 Amendment 5): bounded by the body-aware
+/// limit bounds of Amendment 4 §1, which win over a side bound beyond them (§2(ii)), and a
+/// Scenario owner tagged [`PathOwner::SideClearance`] so the Planner re-targets its transition
+/// when the clamp moves or releases (§3). Other owners keep their tag.
+pub(crate) fn side_clamped(
+    corridor: &Corridor,
+    s: f64,
+    half_width: f64,
+    clamped: f64,
+    owner: PathOwner,
+) -> (f64, PathOwner) {
+    let (lo, hi) = engagement_bounds(corridor, s, half_width);
+    let owner = if owner == PathOwner::Scenario {
+        PathOwner::SideClearance
+    } else {
+        owner
+    };
+    (clamped.clamp(lo, hi), owner)
+}
+
 pub(crate) fn arbitrate_lateral(
     avoidance: Option<f64>,
     blue_flag: Option<f64>,

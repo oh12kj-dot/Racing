@@ -544,7 +544,9 @@ pub const FIXTURES_V13: [FixtureV13; 11] = [
         // Re-frozen for ADR-0012 PB-1 (predictive safety bound); the previous value was 0xe0f8897df0eff156.
         // Re-frozen for ADR-0012 Amendment 1 (anticipation window); the previous value was 0xcf0d59c88c4fbbca.
         // Re-frozen for ADR-0012 Amendment 2 (lapping approach); the previous value was 0xb95dfed3f85464ec.
-        Expect::HeadBitwise(0xad5c65fc8df74db3),
+        // Re-frozen for Phase 5 Amendment 5 §2(i) (side clearance look-ahead, isolated by disabling
+        // it: the old digest returns); the previous value was 0xad5c65fc8df74db3.
+        Expect::HeadBitwise(0x54217bed7cfab38e),
         IN_WINDOW_V8,
         None,
         Release::Authority,

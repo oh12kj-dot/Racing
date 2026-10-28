@@ -199,7 +199,10 @@ const GOLDEN_CAPTURE: u64 = 0x2e8b_b6ad_0c83_64ce;
 // unchanged: with no car in path the Driver output is bitwise the free-air output.
 // Re-frozen for P5-A side clearance (two cars: the stopped car is a lateral keep-out while
 // alongside); previous 0xe8ff_07a8_52fc_2b2a. The solo digests are unchanged.
-const GOLDEN_AVOIDANCE: u64 = 0x9446_86d1_f2c1_b5d6;
+// Re-frozen for Phase 5 Amendment 5 §2(ii)/§3 (a side-clamped Scenario target is limit-bounded
+// and its transition re-targeted; the old digest returns with both bypassed); previous
+// 0x9446_86d1_f2c1_b5d6.
+const GOLDEN_AVOIDANCE: u64 = 0xd4c0_442d_d72c_f701;
 
 #[test]
 fn no_signal_scenario_offsets_match_head() {

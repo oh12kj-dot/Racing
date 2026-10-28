@@ -198,6 +198,9 @@ pub struct EngagementCounters {
     pub side_blocked_geometry: u32,
     /// Trigger evaluations on which a side that passed gate G failed gate T.
     pub side_blocked_traffic: u32,
+    /// Attack admissions refused because the overlap is not reachable before the abort
+    /// station at the measured closing speed (Amendment 5 §1).
+    pub overlap_unreachable: u32,
 }
 
 /// Read-only telemetry of the engagement machine.
@@ -279,6 +282,28 @@ pub const RETURN_AHEAD_MARGIN_M: f64 = 2.0;
 pub const ABORT_STATION_MARGIN_M: f64 = 5.0;
 /// Ticks of the dwell after an Abort return before Pressure resumes (3 s).
 pub const ABORT_DWELL_TICKS: u64 = 180;
+/// Allowance of the predicted overlap at the abort station (Amendment 5 §1) [m].
+pub const E_ADMIT_M: f64 = 2.0;
+
+/// Attack admission (Phase 5 Amendment 5 §1): at the current closing speed, the ego reaches
+/// an overlap with the lead before the abort station. `ds0` is the centre gap to the lead,
+/// `closing` the measured closing speed (`closing_1s`, floored at 0), `d_abort` the distance to
+/// the abort station the attack would get. The predicted centre gap at the station
+/// `ds0 - c * d_abort / max(v, 1)` must be at most `sum_hl - hl_min + E_ADMIT_M`.
+pub(crate) fn overlap_reachable(
+    ds0: f64,
+    closing: f64,
+    d_abort: f64,
+    v: f64,
+    ego_half_length: f64,
+    opp_half_length: f64,
+) -> bool {
+    let t_ab = d_abort / v.max(1.0);
+    let c = closing.max(0.0);
+    let sum_hl = ego_half_length + opp_half_length;
+    let hl_min = ego_half_length.min(opp_half_length);
+    ds0 - c * t_ab <= sum_hl - hl_min + E_ADMIT_M
+}
 
 /// Minimum Attack dwell in Pressure [ticks] for `aggression` (clamped to 0..1).
 pub fn attack_dwell_ticks(aggression: f64) -> u64 {
@@ -912,6 +937,11 @@ impl EngagementMachine {
             }
             return;
         };
+        let (opp_hl, _) = projected_half_extents(opp.half_length, opp.half_width, opp.yaw_rel);
+        if !overlap_reachable(opp.ds, closing_1s, d_abort, v, env.ego_half_length, opp_hl) {
+            self.counters.overlap_unreachable = self.counters.overlap_unreachable.saturating_add(1);
+            return;
+        }
         self.attack = Some(AttackState {
             kind,
             offset,

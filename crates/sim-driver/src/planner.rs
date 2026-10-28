@@ -121,6 +121,9 @@ const F2_MAX: f64 = 5.773_502_691_896_258;
 /// spawn 時の横偏差 `e0` をオフセット経路として取り込む下限 [m]。
 /// 既存グリッドの恒久制約 `d_lat <= 2.117 m` の上に置く（TASK-4-2 ゲート裁定 是正 3）。
 const E_CAPTURE_MIN_M: f64 = 2.5;
+/// A side-clearance transition is re-targeted when the request moves by more than this [m]
+/// (Phase 5 Amendment 5 §3).
+pub(crate) const SIDE_RETARGET_EPS_M: f64 = 0.5;
 /// オフセット経路の横加速度予算利用率（`A_LAT_SAFETY` と同じ系譜の意図的な余裕）。
 const A_LAT_PATH_UTIL: f64 = 0.95;
 /// 遷移長下限（拘束 (iii)・予見追従）: `L >= N_PREVIEW · d_p(v_pk)`、
@@ -469,6 +472,24 @@ impl Planner {
                     }
                     // それ以外: 保持する（オフセット p.target を保持）。
                 }
+                Some(LateralPath::Offset(p))
+                    if self.owner == PathOwner::SideClearance
+                        && ((target_offset - p.target).abs() > SIDE_RETARGET_EPS_M
+                            || self.target_owner != PathOwner::SideClearance) =>
+                {
+                    // Amendment 5 §3: a side-clearance transition follows its clamp. It
+                    // restarts from the realised offset (position continuous) to the new
+                    // request, under the new request's owner.
+                    self.lateral = Some(LateralPath::Offset(start_offset_path(
+                        s,
+                        p.dt(track, s),
+                        target_offset,
+                        perceived.speed.max(0.0),
+                        model.reaction_time,
+                        envelope,
+                    )));
+                    self.owner = self.target_owner;
+                }
                 Some(_) => {
                     // 遷移中: target_offset の変化を無視する（C2 性の保持）。
                 }
@@ -748,6 +769,88 @@ mod interaction_law_tests {
             &GapLaw { h: 0.6 },
             0.0,
         )
+    }
+
+    /// One Planner tick at `s` with the request `(owner, offset)`; returns the path held after it.
+    fn step(fx: &Fx, pl: &mut Planner, s: f64, owner: PathOwner, offset: f64) -> Option<(PathOwner, OffsetPath)> {
+        let intent = DriverIntent {
+            mode: DriverMode::FreeAir,
+            target_gap: 0.6,
+            avoidance: None,
+        };
+        let perceived = PerceivedSelf {
+            s,
+            t: fx.trajectory.t_at(s),
+            speed: V,
+            within_limits: true,
+            ..PerceivedSelf::zeroed()
+        };
+        pl.set_target_owner(owner);
+        pl.update(
+            &intent,
+            &perceived,
+            &fx.trajectory,
+            &fx.corridor,
+            &fx.speed_profile,
+            &fx.track,
+            &fx.envelope,
+            &DriverModel::balanced(),
+            0.7,
+            &Interaction::none(8.0, 0.4),
+            &GapLaw { h: 0.6 },
+            offset,
+        );
+        pl.lateral_path().map(|(o, p)| (o, p.as_offset_path()))
+    }
+
+    /// Amendment 5 §3 T1: a clamp-made transition follows the clamp's release within one
+    /// tick, from the realised offset.
+    #[test]
+    fn a_side_clearance_transition_is_retargeted_when_the_clamp_releases() {
+        let fx = fx();
+        let mut pl = Planner::new();
+        let (o, p) = step(&fx, &mut pl, S, PathOwner::SideClearance, -2.67).unwrap();
+        assert_eq!((o, p.target), (PathOwner::SideClearance, -2.67));
+        step(&fx, &mut pl, S + 5.0, PathOwner::SideClearance, -2.67);
+        let s1 = S + 10.0;
+        let (_, before) = pl.lateral_path().unwrap();
+        assert!(!before.is_complete(&fx.track, s1), "still in transition");
+        let realised = before.dt(&fx.track, s1);
+        let (o, after) = step(&fx, &mut pl, s1, PathOwner::Scenario, 0.0).unwrap();
+        assert_eq!((o, after.target), (PathOwner::Scenario, 0.0));
+        assert_eq!(after.start_s, s1);
+        assert!((after.dt(&fx.track, s1) - realised).abs() < 1e-9);
+        // The Scenario-owned path it became keeps the ordinary rule: a new request is ignored.
+        let (_, held) = step(&fx, &mut pl, s1 + 5.0, PathOwner::Scenario, -1.0).unwrap();
+        assert_eq!(held, after);
+    }
+
+    /// T2: the re-target threshold `SIDE_RETARGET_EPS_M` = 0.5 m.
+    #[test]
+    fn a_side_clearance_transition_moves_only_beyond_half_a_metre() {
+        let fx = fx();
+        let mut pl = Planner::new();
+        let (_, p0) = step(&fx, &mut pl, S, PathOwner::SideClearance, -2.0).unwrap();
+        let (_, p1) = step(&fx, &mut pl, S + 5.0, PathOwner::SideClearance, -2.4).unwrap();
+        assert_eq!(p1, p0, "0.4 m: not re-targeted");
+        let (o, p2) = step(&fx, &mut pl, S + 10.0, PathOwner::SideClearance, -2.6).unwrap();
+        assert_eq!((o, p2.target, p2.start_s), (PathOwner::SideClearance, -2.6, S + 10.0));
+    }
+
+    /// T3 (negative): Engagement, BlueFlag and Scenario transitions still ignore a changed
+    /// request while they run.
+    #[test]
+    fn other_owners_still_ignore_a_changed_request_during_a_transition() {
+        let fx = fx();
+        for owner in [PathOwner::Engagement, PathOwner::BlueFlag, PathOwner::Scenario] {
+            let mut pl = Planner::new();
+            let (_, p0) = step(&fx, &mut pl, S, owner, -2.0).unwrap();
+            let (o1, p1) = step(&fx, &mut pl, S + 5.0, owner, 1.5).unwrap();
+            assert_eq!((o1, p1), (owner, p0), "{owner:?}");
+            // Even when the next request is tagged SideClearance.
+            let (o2, p2) = step(&fx, &mut pl, S + 10.0, PathOwner::SideClearance, 1.5).unwrap();
+            assert_eq!((o2, p2), (owner, p0), "{owner:?} vs SideClearance request");
+        }
     }
 
     fn with_lead() -> Interaction {

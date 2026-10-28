@@ -14,6 +14,10 @@ const SPEC_JSON: &str = include_str!("../../../../assets/vehicles/gt_proto_a.spe
 const HL: f64 = 2.4;
 const HW: f64 = 0.95;
 const V: f64 = 60.0;
+/// Braking-pass scenes: the overlap must be reachable by the braking point at the measured
+/// closing (Amendment 5 §1), which stays below the straight trigger.
+const BRAKING_DS: f64 = 5.0;
+const BRAKING_CLOSING: f64 = 0.9;
 /// `0.95 + 0.95 + 0.6`: the lateral distance of the attack line from the lead.
 const REQUIRED: f64 = 2.5;
 const AGGRESSION: f64 = 0.5;
@@ -386,10 +390,18 @@ fn every_straight_condition_is_needed() {
     let mut sc = base.clone();
     sc.cars[0].1 = 2.0 * HL + 20.0 + TOW_MARGIN_M + 1.0;
     assert!(none(&sc), "gap above g_des + 5 m");
-    // At the edge of the tow it is still on.
+    // At the edge of the tow it is still on, with the closing that reaches the overlap by
+    // the abort station (Amendment 5 §1).
     let mut sc = base.clone();
     sc.cars[0].1 = 2.0 * HL + 20.0 + TOW_MARGIN_M - 0.5;
+    sc.cars[0].3 = V - 10.0;
     assert!(!none(&sc), "gap just inside g_des + 5 m");
+    // The same gap at 2 m/s closing cannot reach the overlap: refused and counted.
+    let mut sc = base.clone();
+    sc.cars[0].1 = 2.0 * HL + 20.0 + TOW_MARGIN_M - 0.5;
+    let (r, began, _) = attack_run(&fx, &sc);
+    assert!(began.is_none(), "overlap unreachable at 2 m/s");
+    assert!(r.m.status().counters.overlap_unreachable > 0);
     // Not a fresh view.
     let mut sc = base.clone();
     sc.fresh = false;
@@ -419,8 +431,8 @@ fn every_straight_condition_is_needed() {
 fn the_braking_trigger_needs_the_corner_closing_and_the_braking_point_in_reach() {
     let fx = Fx::new();
     let s = fx.braking_station();
-    // closing_1s = 0 (no straight trigger); the corner closing is injected as samples.
-    let sc = Scene::tow(s, 14.0, 0.0);
+    // closing_1s below the straight trigger; the corner closing is injected as samples.
+    let sc = Scene::tow(s, BRAKING_DS, BRAKING_CLOSING);
     let run_with = |c_corner: f64, sc: &Scene| {
         let mut r = Run::new(&fx);
         let mut began = None;
@@ -456,7 +468,7 @@ fn the_braking_trigger_needs_the_corner_closing_and_the_braking_point_in_reach()
                     .is_some_and(|d| d > V * T_OPEN_S + 50.0 && d < 400.0)
         })
         .expect("a station with the braking point out of reach");
-    let sc = Scene::tow(far, 14.0, 0.0);
+    let sc = Scene::tow(far, BRAKING_DS, BRAKING_CLOSING);
     let (_, began) = run_with(2.0, &sc);
     assert!(began.is_none(), "braking point beyond v * T_OPEN");
 }
@@ -495,14 +507,14 @@ fn gate_g_picks_the_side_with_room_and_refuses_when_neither_has() {
     let s = fx
         .straight_station_where(|inside, other| !inside && other)
         .expect("a station with room on the other side only");
-    let (r, began, _) = attack_run(&fx, &Scene::tow(s, 22.0, 2.0));
+    let (r, began, _) = attack_run(&fx, &Scene::tow(s, 10.0, 3.0));
     assert!(began.is_some());
     assert_eq!(r.m.target_offset().unwrap().signum(), -fx.inside_sign(s));
     // Neither side has room: no attack, counted as a geometry block.
     let s = fx
         .straight_station_where(|inside, other| !inside && !other)
         .expect("a station with room on neither side");
-    let (r, began, _) = attack_run(&fx, &Scene::tow(s, 22.0, 2.0));
+    let (r, began, _) = attack_run(&fx, &Scene::tow(s, 10.0, 3.0));
     assert!(began.is_none());
     let c = r.m.status().counters;
     assert!(c.side_blocked_geometry > 0 && c.side_blocked_traffic == 0);
@@ -746,7 +758,7 @@ fn an_abort_keeps_the_side_while_overlapping_then_returns_behind_and_dwells() {
 /// A braking-pass attack (trigger (b)) in a tow, and the scene it began in.
 fn braking_attack(fx: &Fx) -> (Run<'_>, Scene, f64) {
     let s = fx.braking_station();
-    let sc = Scene::tow(s, 14.0, 0.0);
+    let sc = Scene::tow(s, BRAKING_DS, BRAKING_CLOSING);
     let mut r = Run::new(fx);
     r.reach_pressure(&sc);
     for _ in 0..600 {
@@ -920,4 +932,23 @@ fn the_attack_stays_off_without_its_inputs() {
     }
     assert_eq!(r.phase(), Some(EngagementPhase::Pressure));
     assert_eq!(r.m.target_offset(), None);
+}
+
+#[test]
+fn admission_needs_the_overlap_reachable_by_the_abort_station() {
+    // Amendment 5 §1: ds0 - c * d_abort / max(v, 1) <= sum_hl - hl_min + E_ADMIT_M.
+    use super::{overlap_reachable, E_ADMIT_M};
+    let (hl_e, hl_o) = (2.4, 2.2);
+    let bound = hl_e + hl_o - hl_o + E_ADMIT_M; // 4.4 m
+    // No closing: only a car already within the bound is admitted.
+    assert!(!overlap_reachable(20.0, 0.0, 300.0, 60.0, hl_e, hl_o));
+    assert!(!overlap_reachable(bound + 0.01, 0.0, 300.0, 60.0, hl_e, hl_o));
+    assert!(overlap_reachable(bound, 0.0, 300.0, 60.0, hl_e, hl_o));
+    // A negative closing counts as none.
+    assert!(!overlap_reachable(bound + 0.01, -5.0, 300.0, 60.0, hl_e, hl_o));
+    // 20 m back at 3 m/s with 5 s to the station: 20 - 15 = 5 > 4.4, refused; 4 s more, admitted.
+    assert!(!overlap_reachable(20.0, 3.0, 300.0, 60.0, hl_e, hl_o));
+    assert!(overlap_reachable(20.0, 3.0, 540.0, 60.0, hl_e, hl_o));
+    // The speed floor of 1 m/s keeps t_ab finite.
+    assert!(overlap_reachable(20.0, 3.0, 10.0, 0.0, hl_e, hl_o));
 }

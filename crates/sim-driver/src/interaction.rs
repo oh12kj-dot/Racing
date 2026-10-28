@@ -345,6 +345,11 @@ pub(crate) const SIDE_CLEARANCE_M: f64 = 0.6;
 /// Longitudinal margin over the sum of the half lengths inside which a car is a lateral
 /// keep-out [m].
 pub(crate) const SIDE_KEEP_OUT_LONG_MARGIN_M: f64 = 2.0;
+/// Look-ahead time of the side clearance to a car ahead that the ego closes on (Phase 5
+/// Amendment 5 §2(i)) [s].
+pub(crate) const T_SIDE_LOOK_S: f64 = 2.0;
+/// Closing speed above which a car ahead enters the side clearance look-ahead [m/s].
+pub(crate) const SIDE_LOOK_CLOSING_MPS: f64 = 0.5;
 
 /// The ego's own body for the side clearance: half dimensions and the yaw relative to the
 /// track axes (the width is yaw-projected exactly as the other car's is).
@@ -367,12 +372,20 @@ pub(crate) struct EgoBody {
 /// midpoint. A target that already satisfies every bound is returned unchanged
 /// (bitwise), so it has no effect without overlapping cars.
 ///
+/// The follower carries the obligation (Phase 5 Amendment 5 §2(i)): a car ahead
+/// (`ds > 0`) that the ego closes on by more than [`SIDE_LOOK_CLOSING_MPS`] is also a keep-out
+/// while `ds < Σ half lengths + SIDE_KEEP_OUT_LONG_MARGIN_M + closing * T_SIDE_LOOK_S`, but
+/// only once the ego is laterally clear of it (`|ego_t - t_c| >= Σ projected half widths`);
+/// a car directly in path is left to the longitudinal law. `ego_v` is the ego's speed along
+/// the track [m/s].
+///
 /// The clamp only changes the *target*; the Planner starts an `OffsetPath` transition to it,
 /// so the ego is never moved by a step.
 pub(crate) fn side_clearance_target(
     cars: impl Iterator<Item = PerceivedCar>,
     ego: &EgoBody,
     ego_t: f64,
+    ego_v: f64,
     t_target: f64,
 ) -> f64 {
     let (ego_hl, ego_hw) = projected_half_extents(ego.half_length, ego.half_width, ego.yaw_rel);
@@ -380,7 +393,14 @@ pub(crate) fn side_clearance_target(
     let mut upper = f64::INFINITY;
     for c in cars {
         let (c_hl, c_hw) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
-        if c.ds.abs() >= ego_hl + c_hl + SIDE_KEEP_OUT_LONG_MARGIN_M {
+        let keep_out = ego_hl + c_hl + SIDE_KEEP_OUT_LONG_MARGIN_M;
+        let overlapping = c.ds.abs() < keep_out;
+        let closing = ego_v - c.s_dot;
+        let look_ahead = c.ds > 0.0
+            && closing > SIDE_LOOK_CLOSING_MPS
+            && c.ds < keep_out + closing * T_SIDE_LOOK_S
+            && (ego_t - c.t).abs() >= ego_hw + c_hw;
+        if !(overlapping || look_ahead) {
             continue;
         }
         let required = ego_hw + c_hw + SIDE_CLEARANCE_M;
@@ -535,11 +555,11 @@ mod tests {
         // The attacker is alongside on the right (t = -3), the defender at t = 0 wants to move
         // to t = -2 (towards it): the target stays on its own side, 2.5 m off the attacker.
         let attacker = car(1, 0.0, -3.0, 50.0);
-        let t = side_clearance_target([attacker].into_iter(), &ego_body(), 0.0, -2.0);
+        let t = side_clearance_target([attacker].into_iter(), &ego_body(), 0.0, 50.0, -2.0);
         assert!((t - (-3.0 + REQUIRED_M)).abs() < 1e-12, "{t}");
         // A target already clear of it is left alone, bitwise.
         let clear = -0.4;
-        let t = side_clearance_target([attacker].into_iter(), &ego_body(), 0.0, clear);
+        let t = side_clearance_target([attacker].into_iter(), &ego_body(), 0.0, 50.0, clear);
         assert_eq!(t.to_bits(), clear.to_bits());
     }
 
@@ -548,10 +568,10 @@ mod tests {
         // The attacker (ego, t = -3) is on the right of the defender at t = 0 and wants to
         // move in to t = -1: it stays 2.5 m to the right.
         let defender = car(2, 1.0, 0.0, 50.0);
-        let t = side_clearance_target([defender].into_iter(), &ego_body(), -3.0, -1.0);
+        let t = side_clearance_target([defender].into_iter(), &ego_body(), -3.0, 50.0, -1.0);
         assert!((t - (0.0 - REQUIRED_M)).abs() < 1e-12, "{t}");
         // On the left of the defender the clamp is the mirror image.
-        let t = side_clearance_target([defender].into_iter(), &ego_body(), 3.0, 1.0);
+        let t = side_clearance_target([defender].into_iter(), &ego_body(), 3.0, 50.0, 1.0);
         assert!((t - REQUIRED_M).abs() < 1e-12, "{t}");
     }
 
@@ -561,17 +581,49 @@ mod tests {
         for ds in [6.8, 30.0, -6.8, -30.0] {
             let other = car(1, ds, -0.5, 50.0);
             for target in [-0.7, 0.0, 1.3] {
-                let t = side_clearance_target([other].into_iter(), &ego_body(), 0.0, target);
+                let t = side_clearance_target([other].into_iter(), &ego_body(), 0.0, 50.0, target);
                 assert_eq!(t.to_bits(), target.to_bits(), "ds {ds} target {target}");
             }
         }
         // Just inside the keep-out it applies (a car behind counts as well).
         let other = car(1, -6.7, -0.5, 50.0);
-        let t = side_clearance_target([other].into_iter(), &ego_body(), 0.0, -0.7);
+        let t = side_clearance_target([other].into_iter(), &ego_body(), 0.0, 50.0, -0.7);
         assert!((t - (-0.5 + REQUIRED_M)).abs() < 1e-12, "{t}");
         // No car at all.
-        let t = side_clearance_target(std::iter::empty(), &ego_body(), 0.0, 0.123);
+        let t = side_clearance_target(std::iter::empty(), &ego_body(), 0.0, 50.0, 0.123);
         assert_eq!(t.to_bits(), 0.123_f64.to_bits());
+    }
+
+    #[test]
+    fn side_clearance_looks_ahead_at_a_car_the_ego_closes_on_once_laterally_clear() {
+        // Amendment 5 §2(i). A car 12 m ahead at t = -3, the ego at t = 0 closing at 5 m/s:
+        // 12 < 6.8 + 5 * 2 = 16.8 and |0 - (-3)| >= 1.9, so the ego may not move onto it.
+        let ahead = car(1, 12.0, -3.0, 45.0);
+        let t = side_clearance_target([ahead].into_iter(), &ego_body(), 0.0, 50.0, -2.0);
+        assert!((t - (-3.0 + REQUIRED_M)).abs() < 1e-12, "{t}");
+        // Beyond the look-ahead (closing 2 m/s: 6.8 + 4 = 10.8 < 12): no effect, bitwise.
+        let slow = car(1, 12.0, -3.0, 48.0);
+        let t = side_clearance_target([slow].into_iter(), &ego_body(), 0.0, 50.0, -2.0);
+        assert_eq!(t.to_bits(), (-2.0_f64).to_bits());
+        // Closing at or below 0.5 m/s: no look-ahead.
+        let level = car(1, 7.0, -3.0, 49.5);
+        let t = side_clearance_target([level].into_iter(), &ego_body(), 0.0, 50.0, -2.0);
+        assert_eq!(t.to_bits(), (-2.0_f64).to_bits());
+        // A car behind is never looked ahead at.
+        let behind = car(1, -12.0, -3.0, 40.0);
+        let t = side_clearance_target([behind].into_iter(), &ego_body(), 0.0, 50.0, -2.0);
+        assert_eq!(t.to_bits(), (-2.0_f64).to_bits());
+    }
+
+    #[test]
+    fn a_follower_directly_in_path_is_not_pushed_sideways() {
+        // Negative case of Amendment 5 §2(i): the lead 10 m ahead overlaps the ego laterally
+        // (|0.5 - 0| < 1.9), closing 5 m/s. It is left to the longitudinal law.
+        let lead = car(1, 10.0, 0.5, 45.0);
+        for target in [-1.0, 0.0, 0.5, 1.0] {
+            let t = side_clearance_target([lead].into_iter(), &ego_body(), 0.0, 50.0, target);
+            assert_eq!(t.to_bits(), target.to_bits(), "target {target}");
+        }
     }
 
     #[test]
@@ -585,7 +637,7 @@ mod tests {
         let (_, hw_o) = projected_half_extents(other.half_length, other.half_width, 0.5);
         let (_, hw_e) = projected_half_extents(EGO_HL, EGO_HW, -0.3);
         assert!(hw_o > 0.95 && hw_e > 0.95);
-        let t = side_clearance_target([other].into_iter(), &ego, 0.0, -3.0);
+        let t = side_clearance_target([other].into_iter(), &ego, 0.0, 50.0, -3.0);
         assert!(
             (t - (-4.0 + hw_o + hw_e + SIDE_CLEARANCE_M)).abs() < 1e-12,
             "{t}"
@@ -599,12 +651,12 @@ mod tests {
         let right = car(2, 0.0, -3.0, 50.0);
         // Ego at 0.2 is left of the right car (lower bound -0.5) and right of the left car
         // (upper bound 0.5): both satisfied by 0.0, so a target of 0.0 is unchanged.
-        let t = side_clearance_target([left, right].into_iter(), &ego_body(), 0.2, 0.0);
+        let t = side_clearance_target([left, right].into_iter(), &ego_body(), 0.2, 50.0, 0.0);
         assert_eq!(t.to_bits(), 0.0_f64.to_bits());
         // Squeezed (cars at +1.5 and -1.5): lower 1.0 > upper -1.0 -> midpoint.
         let left = car(1, 0.0, 1.5, 50.0);
         let right = car(2, 0.0, -1.5, 50.0);
-        let t = side_clearance_target([left, right].into_iter(), &ego_body(), 0.0, 0.7);
+        let t = side_clearance_target([left, right].into_iter(), &ego_body(), 0.0, 50.0, 0.7);
         assert_eq!(t, 0.0);
     }
 

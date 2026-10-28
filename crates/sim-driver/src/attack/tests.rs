@@ -324,3 +324,28 @@ fn engagement_targets_keep_the_body_half_a_metre_inside_the_limits_and_others_ar
         assert_eq!(clamp_target(&fx.corridor, Some(hw), s, mid), mid);
     }
 }
+
+#[test]
+fn a_side_clamped_target_stops_at_the_limit_bound_and_tags_only_scenario() {
+    // Phase 5 Amendment 5 §2(ii)/§3: a side bound beyond the body-aware limit bound loses
+    // to it; inside the bounds the clamped target is kept. Only a Scenario owner is retagged.
+    use crate::driver::side_clamped;
+    use crate::lateral::PathOwner;
+    let fx = fx();
+    let hw = 0.95;
+    for k in 0..(fx.track.length() / 50.0) as usize {
+        let s = k as f64 * 50.0;
+        let (right, left) = fx.corridor.limit_bounds(s);
+        // Squeezed against (and past) the right limit: stops with the body 0.5 m inside it.
+        let (t, o) = side_clamped(&fx.corridor, s, hw, right - 2.4, PathOwner::Scenario);
+        assert!((t - (right + hw + 0.5)).abs() < 1e-12, "s {s}: {t}");
+        assert_eq!(o, PathOwner::SideClearance);
+        let (t, _) = side_clamped(&fx.corridor, s, hw, left + 0.3, PathOwner::Engagement);
+        assert!((t - (left - hw - 0.5)).abs() < 1e-12, "s {s}: {t}");
+        // Inside the bounds: unchanged; other owners keep their tag.
+        let mid = 0.5 * (right + left);
+        for owner in [PathOwner::Avoidance, PathOwner::BlueFlag, PathOwner::Engagement] {
+            assert_eq!(side_clamped(&fx.corridor, s, hw, mid, owner), (mid, owner));
+        }
+    }
+}
