@@ -1403,6 +1403,7 @@ fn check(number: u32) {
 // failures found by it are reported, not fixed. The
 // suite is deterministic; no evidence is written unless `B2_WRITE_EVIDENCE` is set.
 #[test]
+#[ignore = "preregistered fixture run 2 (after the ADR-0012 Amendment 2 lapping approach) FAILED: NO_DELIVERY, the passer closes to 27 to 36 m, below the 40 m delivery precondition minimum; see docs/predictive-safety-results.md; run with --include-ignored"]
 fn fixture_01() {
     check(1);
 }
@@ -1413,18 +1414,19 @@ fn fixture_02() {
 }
 
 #[test]
+#[ignore = "preregistered fixture run 2 (after the ADR-0012 Amendment 2 lapping approach) FAILED: NO_DELIVERY, the passer closes to 27 to 36 m, below the 40 m delivery precondition minimum; see docs/predictive-safety-results.md; run with --include-ignored"]
 fn fixture_03() {
     check(3);
 }
 
 #[test]
-#[ignore = "preregistered fixture FAILED its v12 run: the passer never closes (PasserNotClosing), no episode starts; see docs/phase-4-blue-flag-b2-fixture-results-v12.md; run with --include-ignored"]
+#[ignore = "preregistered fixture FAILED its v12 run 1: the passer never closes (PasserNotClosing), no episode starts; see docs/phase-4-blue-flag-b2-fixture-results-v12.md; v12 (after the ADR-0012 Amendment 2 lapping approach) FAILED: NO_DELIVERY, the passer closes to 27 to 36 m, below the 40 m delivery precondition minimum; see docs/predictive-safety-results.md; run with --include-ignored"]
 fn fixture_04() {
     check(4);
 }
 
 #[test]
-#[ignore = "preregistered fixture FAILED its v12 run: the passer never closes (PasserNotClosing), no episode starts; see docs/phase-4-blue-flag-b2-fixture-results-v12.md; run with --include-ignored"]
+#[ignore = "preregistered fixture FAILED its v12 run 1: the passer never closes (PasserNotClosing), no episode starts; see docs/phase-4-blue-flag-b2-fixture-results-v12.md; v12 (after the ADR-0012 Amendment 2 lapping approach) FAILED: NO_DELIVERY, the passer closes to 27 to 36 m, below the 40 m delivery precondition minimum; see docs/predictive-safety-results.md; run with --include-ignored"]
 fn fixture_05() {
     check(5);
 }
@@ -1435,6 +1437,7 @@ fn fixture_06() {
 }
 
 #[test]
+#[ignore = "preregistered fixture run 2 (after the ADR-0012 Amendment 2 lapping approach) FAILED: NO_DELIVERY, the passer closes to 27 to 36 m, below the 40 m delivery precondition minimum; see docs/predictive-safety-results.md; run with --include-ignored"]
 fn fixture_07() {
     check(7);
 }

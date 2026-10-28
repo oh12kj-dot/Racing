@@ -265,3 +265,122 @@ no overtakes, no car approaches a lapped car inside the approach range.
 - Read-only telemetry was added to `PredictiveStatus` after the code commit so that the latch reasons could be reported;
   it only counts. All runs reported here include it.
 - The scratch acceptance runner is deleted; its code is not committed.
+
+# Acceptance after Amendment 2 (lapping approach)
+
+2026-10-29. Code: `6d397d8` (Amendment 2 item 2 only). Item 1 (the least-squares deceleration estimate) was withdrawn by the
+Opus ruling after its evidence gate failed; neither the estimator, its switch nor the diagnostic print is in the tree.
+The behaviour change is one rule: when the in-path lead is lapped (fewer confirmed laps than the ego), the gap regulation
+uses the Pressure time gap `h_press` instead of the normal following gap. Engagement and gap regulation share one helper
+(`lapped_by`, `select_gap_law`). Every run was made **once**; nothing was tuned or retried.
+
+## Verdict
+
+**The B2 fixtures regress to 5/11 (gate: at least 10/11), and the races are bit-for-bit unchanged.**
+
+- The lapping approach does what it was meant to in the two-car fixtures and in nothing else. In B2 v12 #1, #3, #4, #5
+  and #7 the passer now closes up on the lapped yielder to **27 to 37 m**, below the 40 m minimum gap of the registered
+  delivery precondition (40 to 80 m), so the event-relative delivery never opens: `NO_DELIVERY`.
+- R1, R2 and mixed have the **same digests** as after Amendment 1 (`0x1052a733b4721f66`, `0xd6445f9ba2b13fae`,
+  `0x6cb03fad47cc8cc1`), so every race metric is unchanged. In the 24-car races no car is ever lapped (laps per car 40 to
+  41, the field is one train), so the new rule is never selected.
+- Criteria 1 to 3 pass with 0 rear-end contacts; blue flags issued 0, so R1 criterion 4 stays `NO_EXPOSURE`
+  (the R1 runner prints FAIL because it requires exposure).
+- Next: an Opus ruling (TODO NEXT). PB-2 is not started.
+
+## 1. Workspace and hashes
+
+`cargo test --release --workspace --no-fail-fast`: everything green except the B2 fixtures v11 and v12 #1, #3, #7 (the
+delivery precondition, see section 3) and the #11 flag-free digest row. Single-car digests are bitwise unchanged
+(task4_4 (a), (c), driver golden, `no_signal_golden`); task4_5 B1 passes; the three new unit tests of the gap law pass.
+
+| Hash | Old | New |
+|---|---|---|
+| B2 fixtures v11/v12, #11 flag-free baseline (`spec_v11.rs`, `spec_v12.rs`) | `0xb95dfed3f85464ec` | `0xad5c65fc8df74db3` |
+
+task4_4 (b) and the other multi-car rows did not change. After the re-freeze and the ignores below, the B2 suites are
+green; fmt, clippy `-D warnings` and `git diff --check` are clean.
+
+## 2. Anomaly fixture (`predictive_safety_fixture.rs`, seed `0xAD000012`)
+
+Same result as after Amendment 1 (the rule is not selected there): F-P0 PASS (T0 = tick 487), F-P1 PASS (smallest `sep` after
+T0 6.19 m), F-P2 PASS (T0 + 21 ticks; limit 27), F-P3 PASS (`0x43a8a8516ac9073c` twice).
+
+## 3. B2 fixtures v12, run 2 (spec unchanged)
+
+`B2_WRITE_EVIDENCE=1 B2_EVIDENCE_DIR=blue-flag-b2-fixtures-v12-run2`, evidence in `target/blue-flag-b2-fixtures-v12-run2`.
+**5 of 11 PASS.**
+
+| # | Fixture | Run 1 | Run 2 |
+|---|---|---|---|
+| 1 | ordinary_two_car_lapping | PASS | **FAIL** NO_DELIVERY (yielder left the window s 2350 to 2500 at tick 1462) |
+| 2 | occupied_yield_lane | PASS | PASS |
+| 3 | speed_only_avoidance_during_outward | PASS | **FAIL** NO_DELIVERY |
+| 4 | lateral_hazard_during_hold | FAIL (PasserNotClosing) | FAIL NO_DELIVERY |
+| 5 | blocked_return | FAIL (PasserNotClosing) | FAIL NO_DELIVERY |
+| 6 | unsuitable_geometry | PASS | PASS |
+| 7 | two_candidate_passers | PASS | **FAIL** NO_DELIVERY |
+| 8 | start_finish_wrap | FAIL (known limit) | FAIL (wrap_crossed false; Outward tick 902, s 3606.5) |
+| 9 | stale_or_replaced_signal | PASS | PASS |
+| 10 | repeated_run_bitwise | PASS | PASS |
+| 11 | flag_free_baseline_bitwise | PASS | PASS (digest re-frozen, section 1) |
+
+Cause, from a per-60-tick trace of #1 (a temporary print, removed): the flagged passer's gap behind the yielder in the
+window is about 55 m while the pair is still in a train, and 27 to 37 m once the passer starts the lapping approach
+(37.3 m at tick 600, 30.4 m at tick 720, 26.7 m at tick 1440), so it is never inside 40 to 80 m on a tick with a flag.
+The v11 runner (tick-calibrated) fails its precondition the same way (gap 34.1 m, allowed 40 to 80). Monitors outside the
+window: 0 contact ticks, no violation.
+
+Handling: #1, #3, #7 are `#[ignore]`d in v12 (and in v11) with the reason, as #4, #5, #8 were. **v11 is kept** (the v12
+result is below 10/11); its runner and spec are not deleted.
+
+## 4. TASK-4-9 R1, R2 and the mixed field (60 min each)
+
+Method as before (scratch runner, untracked and deleted; seeds R1 `0x5C00_0001`, R2 and mixed `0x4900_0001`).
+
+| | R1 | R2 | Mixed |
+|---|---|---|---|
+| digest (equal to Amendment 1) | `0x1052a733b4721f66` | `0xd6445f9ba2b13fae` | `0x6cb03fad47cc8cc1` |
+| 1 integrity | PASS | PASS | PASS |
+| 2 rear-end outside excluded windows | PASS (0) | PASS (0) | PASS (0) |
+| 3 bunching, centre gap < 6 m for > 1 s | PASS (0) | PASS (0) | PASS (0) |
+| 4 blue flag | `NO_EXPOSURE` (flags 0) | zero episodes | zero episodes |
+| deadlock | 0; slowest 9.57 m/s | 0; 10.44 m/s | 0; 10.00 m/s |
+| contacts (start / rear-end / side / other) | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+| blue flags issued / started / completed | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
+| overtakes | 0 | 0 | 0 |
+| laps per car | 40 to 41 | 40 to 41 | 40 to 41 |
+| anomaly onsets by [decel, speed, stop/spin] | [45,580, 3,356, 6,141] | [44,633, 4,101, 6,319] | [46,147, 5,391, 6,552] |
+| anomaly pair ticks latched | 7.25% | 7.21% | 7.58% |
+| observer ticks with some car latched | 72.5% | 71.7% | 76.9% |
+| **min bumper gap of a Pressure follower** | **5.55 m** | **5.20 m** | **4.90 m** |
+| ticks below 2.0 m / below 1.0 m | 0 / 0 | 0 / 0 | 0 / 0 |
+
+Wall time about 19 min per run (three in parallel).
+
+## 5. Long gates
+
+| Gate | Result |
+|---|---|
+| `grid_spawn` B2 ten-lap, varied abilities (avoidance off) | PASS: 24/24 cars, 10 laps, 0 contacts, 0 grid-start and incident episodes (414 s) |
+| `grid_spawn` B2 ten-lap, avoidance enabled | PASS: 24/24, 0 contacts; grid-start episodes 2, worst depth 0.0163 m (425 s) |
+| S-08 matrix | PASS: avoidance on, T_ONSET 4.0 s: 108 episodes, valid 72, secondary 2 (**2.8%**), blocked 0 (identical to the previous result) |
+
+## Findings for the ruling
+
+1. **The lapping approach is invisible in the races and decisive in the fixtures.** The fixtures place a lapping pair
+   in isolation; in the 24-car races no car is lapped within 60 min, so the rule never applies (digests unchanged).
+   Blue-flag exposure in natural races is therefore still 0; the side effect Amendment 2 item 2 expected ("natural-race
+   lapping reaches the blue-flag trigger range") did not materialise because nobody laps anybody.
+2. **The v12 delivery precondition (gap 40 to 80 m) is now incompatible with the lapping approach by construction**: a
+   passer that follows a lapped car at `h_press` sits at about 27 to 37 m. The precondition was registered against the
+   normal following gap. The delivery range would have to change in a new preregistration (not tuned against a run).
+3. B2 #8 is unchanged (known fixture limit).
+
+## Deviations and notes
+
+- The workspace run showed B2 fixture failures, which the task treated as a stop condition for behavioural tests. They are
+  the B2 v12 run 2 measurement itself (same predicates, same cause), so the run continued to the planned step 2; the
+  diagnosis above is the brief diagnosis. The cause is the registered 40 m delivery minimum, not a safety finding.
+- A temporary print in the v12 runner (per-60-tick gap) was used once for the diagnosis and removed before any commit.
+- The scratch acceptance runner is deleted; its code is not committed.

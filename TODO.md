@@ -57,7 +57,7 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-[ADR-0012 Amendment 2](docs/predictive-safety.md): (1)先行車減速度を直近0.2sの知覚速度の最小二乗傾きに（R1先頭300sで旧/新のonset数を比較し、減れば採用・anomaly fixture合格が条件）、(2)in-path leadが周回遅れのときgap制御にh_pressを使う（lapping approach）。workspace→anomaly fixture→B2 v12 run 2→R1/R2/混合。Sonnet high。
+[ADR-0012 Amendment 2 の結果](docs/predictive-safety-results.md)（末尾）: 項目2（周回遅れへのlapping approach、6d397d8）実装・受け入れ実行済み。基準1〜3 PASS・rear-end 0・接触全種0・R1/R2/mixedのdigestは不変（周回遅れ車がいないので規則が選ばれない、青旗0本）。**B2 v12 run 2は5/11（<10）**: #1/#3/#7（+#4/#5）はpasserが周回遅れyielderにh_pressで27〜37 mまで詰め、登録済みdelivery precondition（gap 40〜80 m）に入らずNO_DELIVERY。v11は残置。**次は Opus 裁定**（delivery範囲の再登録、青旗露出）。その後 PB-2（攻撃機構 73b5392+4c41554 の復元とovertaking run 3）。Sonnetはこの裁定を待つ（定数は調整しない）。
 
 IMPORTANT IMPLEMENTATION CONTRACT:
 - 定数固定、結果を見て変えない。1台走行digest bitwise不変、行動assertion不変、新規RNG禁止、CRITICAL不変、sim-vehicle不変。
