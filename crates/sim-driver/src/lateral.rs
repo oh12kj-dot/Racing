@@ -857,7 +857,7 @@ mod tests {
                 &DriverModel::balanced(),
                 0.7,
                 &crate::interaction::Interaction::none(8.0, 0.4),
-                &crate::interaction::GapLaw { h: 0.6, extra: 0.0 },
+                &crate::interaction::GapLaw { h: 0.6 },
                 target,
             )
         }

@@ -18,8 +18,10 @@
 //!
 //! The law has two bounds:
 //!
-//! * the **safety bound** `v_S` of every in-path car, the responsibility-sensitive
-//!   safe distance `v_S = sqrt(v_c^2 + 2 a_b max(0, g - d0 - v tau))`;
+//! * the **safety bound** of every in-path car: for a normal car the expected-behaviour
+//!   bound `v_P` of [`crate::predictive`] (ADR-0012), for an anomalous one the
+//!   responsibility-sensitive safe distance
+//!   `v_S = sqrt(v_c^2 + 2 a_b max(0, g - d0 - v tau))`;
 //! * the **gap regulation** `v_G = v_c + k (g - g_des)` of the lead only, active in
 //!   the Following region ([`crate::Decision`] keeps the hysteresis).
 //!
@@ -27,6 +29,7 @@
 //! `tau` the perception delay plus the pedal lag.
 
 use crate::perception::PerceivedCar;
+use crate::predictive::{expected_bound, PredictCtx};
 use crate::traffic_gate::projected_half_extents;
 use crate::SIM_DT;
 use sim_line::PerformanceEnvelope;
@@ -48,12 +51,11 @@ const PREDICT_DRIFT_MAX_M: f64 = 1.0;
 const PREDICT_TIME_MAX_S: f64 = 2.0;
 /// The smallest closing speed used to turn a gap into a time [m/s].
 const PREDICT_CLOSURE_MIN_MPS: f64 = 1.0;
-/// Pressure time gap `h = 0.20 s + 0.20 s (1 - aggression)` (floored by `tau + 0.1 s`).
+/// Pressure time gap `h = 0.20 s + 0.20 s (1 - aggression)`. The floor `tau + 0.1 s` of the
+/// worst-case design is removed (ADR-0012 §4): it existed only for `v_S`.
 pub(crate) const PRESSURE_H_BASE_S: f64 = 0.20;
 /// Aggression span of the Pressure time gap [s].
 pub(crate) const PRESSURE_H_SPAN_S: f64 = 0.20;
-/// The Pressure time gap stays this far above `tau` [s].
-pub(crate) const PRESSURE_H_TAU_MARGIN_S: f64 = 0.1;
 /// Reference deceleration of the look-ahead [m/s^2].
 const LOOK_REF_DECEL_MPS2: f64 = 4.0;
 /// Margin of the look-ahead [m].
@@ -137,6 +139,53 @@ pub struct Interaction {
     /// Fail-open cap [m/s]: set while the TrafficView has been incomplete for longer than
     /// the hold time (ADR-0011 audit N3). The speed target then stays at or below it.
     pub stale_cap: Option<f64>,
+    /// The cars whose worst-case bound `v_S` covers this tick (anomalous cars, ADR-0012 §3).
+    /// The Avoidance emergency trigger evaluates the worst-case closing test for them only.
+    pub(crate) worst_case: WorstCase,
+}
+
+/// A small set of car ids covered by the worst-case bound: up to [`WorstCase::CAP`] ids, or
+/// every car (`all`, also the conservative overflow of the set).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct WorstCase {
+    ids: [u32; WorstCase::CAP],
+    len: u8,
+    all: bool,
+}
+
+impl WorstCase {
+    /// Capacity of the id list.
+    pub(crate) const CAP: usize = 4;
+    /// No car.
+    pub(crate) const NONE: WorstCase = WorstCase {
+        ids: [0; WorstCase::CAP],
+        len: 0,
+        all: false,
+    };
+    /// Every car (the worst-case design before ADR-0012).
+    pub(crate) const ALL: WorstCase = WorstCase {
+        ids: [0; WorstCase::CAP],
+        len: 0,
+        all: true,
+    };
+
+    /// Adds `id` (a full list becomes [`WorstCase::ALL`]).
+    pub(crate) fn insert(&mut self, id: u32) {
+        if self.all || self.contains(id) {
+            return;
+        }
+        if (self.len as usize) < Self::CAP {
+            self.ids[self.len as usize] = id;
+            self.len += 1;
+        } else {
+            self.all = true;
+        }
+    }
+
+    /// Whether the worst-case bound covers `id`.
+    pub(crate) fn contains(&self, id: u32) -> bool {
+        self.all || self.ids[..self.len as usize].contains(&id)
+    }
 }
 
 impl Interaction {
@@ -148,6 +197,7 @@ impl Interaction {
             a_brake,
             tau,
             stale_cap: None,
+            worst_case: WorstCase::NONE,
         }
     }
 }
@@ -265,19 +315,17 @@ pub(crate) fn required_decel(v_c: f64, gap: f64, v: f64, tau: f64) -> f64 {
     (v * v - v_c * v_c) / (2.0 * (gap - D0_M - v * tau).max(0.1))
 }
 
-/// The ego's gap regulation law: time gap `h` and the extra desired gap (Pressure).
+/// The ego's gap regulation law: the time gap `h`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GapLaw {
     /// Following time gap [s].
     pub h: f64,
-    /// Extra desired gap [m] (the Pressure corner closing; 0 otherwise).
-    pub extra: f64,
 }
 
 impl GapLaw {
-    /// `g_des = d0 + h v + extra` [m].
+    /// `g_des = d0 + h v` [m].
     pub fn desired_gap(&self, v: f64) -> f64 {
-        D0_M + self.h * v.max(0.0) + self.extra
+        D0_M + self.h * v.max(0.0)
     }
 
     /// `v_G = v_c + k (g - g_des)` [m/s] (not clamped).
@@ -286,10 +334,9 @@ impl GapLaw {
     }
 }
 
-/// The Pressure time gap `max(0.20 + 0.20 (1 - aggression), tau + 0.1)` [s].
-pub(crate) fn pressure_time_gap(aggression: f64, tau: f64) -> f64 {
-    (PRESSURE_H_BASE_S + PRESSURE_H_SPAN_S * (1.0 - aggression.clamp(0.0, 1.0)))
-        .max(tau + PRESSURE_H_TAU_MARGIN_S)
+/// The Pressure time gap `0.20 + 0.20 (1 - aggression)` [s] (ADR-0012 §4: no floor).
+pub(crate) fn pressure_time_gap(aggression: f64) -> f64 {
+    PRESSURE_H_BASE_S + PRESSURE_H_SPAN_S * (1.0 - aggression.clamp(0.0, 1.0))
 }
 
 /// Lateral gap kept to a car alongside, over the sum of the yaw-projected half widths [m]
@@ -352,9 +399,11 @@ pub(crate) fn side_clearance_target(
     t_target.clamp(lower, upper)
 }
 
-/// The lead and the safety bound over the perceived cars (`cars` in any order).
+/// The lead and the worst-case safety bound over the perceived cars (`cars` in any order):
+/// every car is covered by `v_S` ([`WorstCase::ALL`]), the design before ADR-0012.
 /// `v` is the ego's perceived speed, `a_brake_straight` the straight-line braking that
 /// sets the horizon ([`assess_horizon`]).
+#[cfg(test)]
 pub(crate) fn assess(
     cars: impl Iterator<Item = PerceivedCar>,
     v: f64,
@@ -363,8 +412,25 @@ pub(crate) fn assess(
     tau: f64,
     ctx: &PathCtx<'_>,
 ) -> Interaction {
+    assess_with(cars, v, a_brake, a_brake_straight, tau, ctx, None)
+}
+
+/// [`assess`] with the predictive safety bound (ADR-0012): a normal car is bounded by the
+/// expected-behaviour bound `v_P`, an anomalous one (or every car without `pred`) by `v_S`.
+pub(crate) fn assess_with(
+    cars: impl Iterator<Item = PerceivedCar>,
+    v: f64,
+    a_brake: f64,
+    a_brake_straight: f64,
+    tau: f64,
+    ctx: &PathCtx<'_>,
+    pred: Option<&PredictCtx<'_>>,
+) -> Interaction {
     let horizon = assess_horizon(v, tau, a_brake_straight);
     let mut out = Interaction::none(a_brake, tau);
+    if pred.is_none() {
+        out.worst_case = WorstCase::ALL;
+    }
     let mut lead_ds = f64::INFINITY;
     for c in cars {
         if !(c.ds > 0.0 && c.ds <= horizon) {
@@ -375,7 +441,16 @@ pub(crate) fn assess(
             continue;
         }
         let gap = ctx.bumper_gap(&c);
-        out.v_safe = out.v_safe.min(safe_speed(c.s_dot, gap, v, a_brake, tau));
+        let bound = match pred {
+            Some(p) if !p.model.is_anomalous(c.id) => {
+                expected_bound(p, ctx.track, ctx.ego_s, &c, gap, a_brake, tau)
+            }
+            _ => {
+                out.worst_case.insert(c.id);
+                safe_speed(c.s_dot, gap, v, a_brake, tau)
+            }
+        };
+        out.v_safe = out.v_safe.min(bound);
         if in_path && (c.ds < lead_ds || (c.ds == lead_ds && out.lead.is_some_and(|l| c.id < l.id)))
         {
             lead_ds = c.ds;
@@ -829,7 +904,7 @@ mod tests {
 
     #[test]
     fn gap_law_regulates_around_the_desired_gap() {
-        let law = GapLaw { h: 0.6, extra: 0.0 };
+        let law = GapLaw { h: 0.6 };
         let v = 40.0;
         let g_des = law.desired_gap(v);
         assert_eq!(g_des, D0_M + 0.6 * v);
@@ -842,17 +917,17 @@ mod tests {
         assert_eq!(law.speed(&at(g_des), v), 35.0);
         assert!(law.speed(&at(g_des - 5.0), v) < 35.0);
         assert!((law.speed(&at(g_des + 5.0), v) - (35.0 + GAP_GAIN * 5.0)).abs() < 1e-12);
-        let pressed = GapLaw { h: 0.6, extra: 7.0 };
-        assert_eq!(pressed.desired_gap(v), g_des + 7.0);
     }
 
     #[test]
-    fn pressure_time_gap_follows_aggression_and_never_drops_below_the_reaction() {
-        assert!((pressure_time_gap(0.0, 0.1) - 0.40).abs() < 1e-12);
-        assert!((pressure_time_gap(1.0, 0.1) - 0.20).abs() < 1e-12);
-        // tau + 0.1 floors it.
-        assert!((pressure_time_gap(1.0, 0.45) - 0.55).abs() < 1e-12);
-        assert!((pressure_time_gap(5.0, 0.0) - 0.20).abs() < 1e-12);
+    fn pressure_time_gap_follows_aggression_without_a_reaction_floor() {
+        assert!((pressure_time_gap(0.0) - 0.40).abs() < 1e-12);
+        assert!((pressure_time_gap(1.0) - 0.20).abs() < 1e-12);
+        assert!((pressure_time_gap(0.5) - 0.30).abs() < 1e-12);
+        // Clamped to aggression 0..1. The `tau + 0.1` floor is gone (ADR-0012 section 4):
+        // the time gap no longer depends on the reaction lag at all.
+        assert!((pressure_time_gap(5.0) - 0.20).abs() < 1e-12);
+        assert!((pressure_time_gap(-3.0) - 0.40).abs() < 1e-12);
     }
 
     /// N2: the horizon is the longer of the look-ahead and the straight-line stopping

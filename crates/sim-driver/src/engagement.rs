@@ -26,12 +26,12 @@
 //!   belief is dropped when the opponent is more than [`OPPONENT_RANGE_M`] away, no longer
 //!   ahead, gone, or lapped.
 //! * **Effect.** Pressure changes only the gap regulation of the interaction law
-//!   ([`crate::interaction`]): the time gap `h` (`pressure_time_gap`) and the extra desired
-//!   gap `c_corner t_corner`. `c_corner` is the mean realised closing speed over the last
-//!   [`CORNER_WINDOW_TICKS`] (20 s) of Pressure corner ticks on which the regulation was not
-//!   binding; `t_corner` is the largest time from a corner's braking point to its exit among
-//!   the corner the car is in and every corner starting within `2 s` of travel. The extra gap
-//!   rises at once and falls at most [`EXTRA_GAP_RELEASE_MPS`].
+//!   ([`crate::interaction`]): the time gap `h` (`pressure_time_gap`). The corner extra gap
+//!   `c_corner t_corner` of the earlier design is deleted (ADR-0012 §5): the predicted lead
+//!   trajectory covers a lead that is slower in corners. `c_corner` is kept as a measurement
+//!   only (the attack trigger of the redesigned overtaking reads it): the mean realised
+//!   closing speed over the last [`CORNER_WINDOW_TICKS`] (20 s) of Pressure corner ticks on
+//!   which the regulation was not binding.
 //! * **Opponent ownership.** Once a belief exists its opponent is latched; in Pressure it is
 //!   tracked by id in the view whatever the Decision mode. Assess keeps its opponent through a
 //!   Following loss for [`ASSESS_PERSIST_TICKS`] (10 s); a different Following lead drops an
@@ -45,7 +45,6 @@
 use crate::decision::DriverMode;
 use crate::perception::PerceivedSelf;
 use crate::traffic_view::TrafficView;
-use crate::SIM_DT;
 use sim_line::SpeedProfile;
 use sim_track::Track;
 use std::collections::VecDeque;
@@ -120,10 +119,8 @@ pub struct EngagementStatus {
     /// Consecutive ticks on which the fraction was below the exit fraction (Pressure).
     pub calm_ticks: u64,
     /// `c_corner`: the mean realised closing speed in Pressure corners while the regulation
-    /// was not binding, last 20 s [m/s] (0 without a sample).
+    /// was not binding, last 20 s [m/s] (0 without a sample). A measurement only.
     pub c_corner: f64,
-    /// The extra desired gap `c_corner t_corner` requested this tick [m].
-    pub g_exit_extra: f64,
 }
 
 // ----------------------------------------------------------------- constants
@@ -146,11 +143,6 @@ pub const ASSESS_PERSIST_TICKS: u64 = 600;
 pub const OPPONENT_RANGE_M: f64 = 120.0;
 /// Ticks of the `c_corner` window (20 s at 60 Hz).
 pub const CORNER_WINDOW_TICKS: u64 = 1200;
-/// Look-ahead time of the corner detection for the extra desired gap [s].
-const T_OPEN_S: f64 = 2.0;
-/// Maximum release rate of the extra desired gap [m/s]. It increases immediately and
-/// decreases at most this fast.
-pub const EXTRA_GAP_RELEASE_MPS: f64 = 2.0;
 /// Scan step of the corner detection [m] (the Planner's `HORIZON_STEP_M`).
 const STRAIGHT_STEP_M: f64 = 5.0;
 /// A drop of the speed profile over one scan step larger than this marks a corner [m/s]
@@ -196,29 +188,6 @@ fn corner_time(track: &Track, profile: &SpeedProfile, s: f64) -> Option<f64> {
         x += STRAIGHT_STEP_M;
     }
     Some(t)
-}
-
-/// The largest `t_corner` over the corner the car is in at `s` (if any) and every corner
-/// whose start lies in `[s, s + horizon]`. 0 when there is none.
-fn max_corner_time_ahead(track: &Track, profile: &SpeedProfile, s: f64, horizon: f64) -> f64 {
-    let decreasing = |x: f64| {
-        profile.v_at(track.wrap_s(x + STRAIGHT_STEP_M))
-            < profile.v_at(track.wrap_s(x)) - BRAKE_DROP_EPS_MPS
-    };
-    let mut best = corner_time(track, profile, s).unwrap_or(0.0);
-    let n = (horizon.max(0.0) / STRAIGHT_STEP_M).floor() as usize;
-    let mut prev = decreasing(s);
-    for k in 1..=n {
-        let x = track.wrap_s(s + k as f64 * STRAIGHT_STEP_M);
-        let cur = decreasing(x);
-        if cur && !prev {
-            if let Some(t) = corner_time(track, profile, x) {
-                best = best.max(t);
-            }
-        }
-        prev = cur;
-    }
-    best
 }
 
 /// The last [`CLOSING_WINDOW_TICKS`] binding flags of the gap regulation while following
@@ -303,8 +272,6 @@ pub(crate) struct EngagementInput<'a> {
 pub(crate) struct Pressure {
     /// The latched opponent.
     pub opponent: u32,
-    /// Extra desired gap `c_corner t_corner` [m].
-    pub extra_gap: f64,
 }
 
 /// The per-driver engagement state machine (attacker Assess and Pressure).
@@ -325,10 +292,6 @@ pub(crate) struct EngagementMachine {
     /// regulation was not binding.
     corner_closing: VecDeque<(u64, f64)>,
     c_corner: f64,
-    /// The extra desired gap with the release rate limit applied, and the tick it was last
-    /// updated.
-    extra_smooth: f64,
-    extra_tick: Option<u64>,
 }
 
 impl EngagementMachine {
@@ -342,8 +305,6 @@ impl EngagementMachine {
             calm_ticks: 0,
             corner_closing: VecDeque::new(),
             c_corner: 0.0,
-            extra_smooth: 0.0,
-            extra_tick: None,
         }
     }
 
@@ -358,7 +319,6 @@ impl EngagementMachine {
             held_up_fraction: self.held_up.bound_fraction(),
             calm_ticks: self.calm_ticks,
             c_corner: self.c_corner,
-            g_exit_extra: self.extra_smooth,
         }
     }
 
@@ -369,8 +329,6 @@ impl EngagementMachine {
         self.held_up.clear();
         self.corner_closing.clear();
         self.c_corner = 0.0;
-        self.extra_smooth = 0.0;
-        self.extra_tick = None;
         self.lost_since = None;
         self.calm_ticks = 0;
     }
@@ -395,8 +353,6 @@ impl EngagementMachine {
         if i.suppressed {
             self.counters.suppressed_ticks = self.counters.suppressed_ticks.saturating_add(1);
             self.calm_ticks = 0;
-            self.extra_smooth = 0.0;
-            self.extra_tick = None;
             if self
                 .belief
                 .is_some_and(|b| b.phase == EngagementPhase::Pressure)
@@ -537,11 +493,9 @@ impl EngagementMachine {
                     self.lost_since = None;
                     self.counters.pressure_exits_released =
                         self.counters.pressure_exits_released.saturating_add(1);
-                    self.extra_smooth = 0.0;
-                    self.extra_tick = None;
                     None
                 } else {
-                    self.corner_extra(i, opponent.s_dot, v, bound_now);
+                    self.sample_corner(i, opponent.s_dot, v, bound_now);
                     self.pressure_request(true, id)
                 }
             }
@@ -549,19 +503,12 @@ impl EngagementMachine {
     }
 
     fn pressure_request(&self, in_pressure: bool, opponent: u32) -> Option<Pressure> {
-        in_pressure.then_some(Pressure {
-            opponent,
-            extra_gap: self.extra_smooth,
-        })
+        in_pressure.then_some(Pressure { opponent })
     }
 
     /// Samples the closing speed of Pressure corner ticks on which the regulation is not
-    /// binding and sets this tick's extra desired gap `c_corner t_corner` for **every**
-    /// corner ahead (detected at the look-ahead station `s + v T_OPEN`, so that the gap is
-    /// opened before the braking point). It rises at once and falls at most at
-    /// [`EXTRA_GAP_RELEASE_MPS`] (state reset when Pressure was not stepped on the previous
-    /// tick).
-    fn corner_extra(&mut self, i: &EngagementInput<'_>, v_opponent: f64, v: f64, bound: bool) {
+    /// binding and updates `c_corner` (a measurement; it changes no gap).
+    fn sample_corner(&mut self, i: &EngagementInput<'_>, v_opponent: f64, v: f64, bound: bool) {
         let tick = i.tick;
         while self
             .corner_closing
@@ -584,16 +531,6 @@ impl EngagementMachine {
             }
             (sum / self.corner_closing.len() as f64).max(0.0)
         };
-        let t_max = max_corner_time_ahead(i.track, i.speed_profile, s, v * T_OPEN_S);
-        let raw = self.c_corner * t_max;
-        let continuous = self.extra_tick.is_some_and(|t| t + 1 == tick);
-        let floor = if continuous {
-            self.extra_smooth - EXTRA_GAP_RELEASE_MPS * SIM_DT
-        } else {
-            0.0
-        };
-        self.extra_smooth = raw.max(floor).max(0.0);
-        self.extra_tick = Some(tick);
     }
 }
 

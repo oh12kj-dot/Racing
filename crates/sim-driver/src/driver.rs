@@ -11,14 +11,15 @@ use crate::engagement::{
     EngagementBelief, EngagementInput, EngagementMachine, EngagementStatus, Pressure,
 };
 use crate::interaction::{
-    assess, brake_accel, pressure_time_gap, reaction_lag, side_clearance_target, EgoBody, GapLaw,
-    PathCtx,
+    assess_with, brake_accel, pressure_time_gap, reaction_lag, side_clearance_target, EgoBody,
+    GapLaw, PathCtx,
 };
 use crate::lateral::PathOwner;
 use crate::lock_release::LockRelease;
 use crate::model::{DriverModel, DriverModelError, DriverState};
 use crate::perception::{NeighbourTruth, PerceivedGap, PerceivedSelf, Perception};
 use crate::planner::{offset_transition_length, Plan, Planner};
+use crate::predictive::{LeadModel, PredictCtx, PredictiveStatus, UpdateCtx};
 use crate::snapshot::{SnapshotBuffer, TrafficSnapshot};
 use crate::traffic_view::TrafficView;
 use crate::yielding::{YieldInput, YieldMachine};
@@ -111,6 +112,9 @@ pub struct Driver {
     engagement: EngagementMachine,
     /// The Pressure request of the previous tick (applied to the next tick's gap law).
     pressure: Option<Pressure>,
+    /// Pace estimates and anomaly flags of the other cars (ADR-0012). Built from the
+    /// driver's own TrafficView only; draws no random numbers.
+    lead_model: LeadModel,
     last_sim_tick: u64,
     decision: Decision,
     planner: Planner,
@@ -166,6 +170,7 @@ impl Driver {
             yielding: YieldMachine::new(),
             engagement: EngagementMachine::new(),
             pressure: None,
+            lead_model: LeadModel::new(),
             last_sim_tick: 0,
             decision,
             planner,
@@ -247,6 +252,34 @@ impl Driver {
             obs.own_aero_wake,
         );
         let tau = reaction_lag(self.model.reaction_time);
+        let hazard_ctx = HazardContext {
+            track: obs.track,
+            trajectory: obs.trajectory,
+            corridor: obs.corridor,
+            speed_profile: obs.speed_profile,
+            envelope: &self.envelope,
+            committed_offset,
+            scenario_offset: obs.target_offset_m,
+            ego_half_length: obs.ego_half_length,
+            ego_half_width: obs.ego_half_width,
+            preview_delay_s: self.perception.preview_delay_ticks() as f64 * SIM_DT,
+            avoidance_enabled: obs.avoidance_enabled,
+        };
+        // Pace estimates and anomaly flags of the other cars (ADR-0012), from the same view
+        // the consumers read. A view that is lost for good leaves the state as it was.
+        if view.is_complete() {
+            self.lead_model.update(
+                view.relative_cars(obs.track),
+                &UpdateCtx {
+                    tick: obs.sim_tick,
+                    track: obs.track,
+                    profile: obs.speed_profile,
+                    ego_s: perceived.s,
+                    ego_speed: v_p,
+                    hazard: &hazard_ctx,
+                },
+            );
+        }
         let mut interaction = {
             let planned_t = |s: f64| {
                 obs.trajectory.t_at(s) + committed_offset.map_or(0.0, |p| p.dt(obs.track, s))
@@ -254,7 +287,7 @@ impl Driver {
             let transition_len = |delta: f64| {
                 offset_transition_length(delta, v_p, self.model.reaction_time, &self.envelope)
             };
-            assess(
+            assess_with(
                 view.relative_cars(obs.track),
                 v_p,
                 a_brake,
@@ -271,34 +304,25 @@ impl Driver {
                     offset_active: committed_offset.is_some(),
                     transition_len: &transition_len,
                 },
+                Some(&PredictCtx {
+                    model: &self.lead_model,
+                    profile: obs.speed_profile,
+                    envelope: &self.envelope,
+                    trajectory: obs.trajectory,
+                }),
             )
         };
         interaction.stale_cap = stale_cap;
         let law = match (self.pressure, interaction.lead) {
             (Some(p), Some(lead)) if lead.id == p.opponent => GapLaw {
-                h: pressure_time_gap(self.model.aggression, tau),
-                extra: p.extra_gap,
+                h: pressure_time_gap(self.model.aggression),
             },
             _ => GapLaw {
                 h: time_gap(&self.model),
-                extra: 0.0,
             },
         };
 
         // Decision → Planner → Controller。
-        let hazard_ctx = HazardContext {
-            track: obs.track,
-            trajectory: obs.trajectory,
-            corridor: obs.corridor,
-            speed_profile: obs.speed_profile,
-            envelope: &self.envelope,
-            committed_offset,
-            scenario_offset: obs.target_offset_m,
-            ego_half_length: obs.ego_half_length,
-            ego_half_width: obs.ego_half_width,
-            preview_delay_s: self.perception.preview_delay_ticks() as f64 * SIM_DT,
-            avoidance_enabled: obs.avoidance_enabled,
-        };
         let intent = self.decision.update(
             &self.model,
             &perceived,
@@ -584,6 +608,11 @@ impl Driver {
     /// counters. Read-only.
     pub fn engagement_status(&self) -> EngagementStatus {
         self.engagement.status()
+    }
+    /// Predictive safety telemetry (ADR-0012): anomaly latches set and currently latched.
+    /// Read-only; built only from this driver's delayed perception.
+    pub fn predictive_status(&self) -> PredictiveStatus {
+        self.lead_model.status()
     }
 }
 

@@ -264,6 +264,13 @@ impl PerformanceEnvelope {
         }
         fx_r
     }
+
+    /// 実効駆動加速度 [m/s^2]（パワー制限・リア軸トラクション制限・空力抗力。
+    /// 速度プロファイルの前進パスが使うものと同じ式）。負にもなりうる。
+    /// 他車の加速能力の予測（ADR-0012）が読む。
+    pub fn drive_accel(&self, v: f64, bank: f64, grip: f64, kappa: f64) -> f64 {
+        SpeedProfile::drive_accel(self, v, bank, grip, kappa)
+    }
 }
 
 /// 弧長 `s` ごとの限界速度 [m/s]。コーナリング限界・ブレーキング・トラクション/パワーを

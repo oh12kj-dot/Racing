@@ -139,8 +139,8 @@ fn straight_ahead(world: &World, s: f64) -> bool {
     let n = (spec::STRAIGHT_AHEAD_M / spec::PROFILE_STEP_M).floor() as usize;
     (0..n).all(|k| {
         let x = s + k as f64 * spec::PROFILE_STEP_M;
-        !(profile.v_at(track.wrap_s(x + spec::PROFILE_STEP_M))
-            < profile.v_at(track.wrap_s(x)) - spec::PROFILE_DROP_EPS_MPS)
+        profile.v_at(track.wrap_s(x + spec::PROFILE_STEP_M))
+            >= profile.v_at(track.wrap_s(x)) - spec::PROFILE_DROP_EPS_MPS
     })
 }
 

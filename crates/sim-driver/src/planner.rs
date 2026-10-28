@@ -717,7 +717,7 @@ mod interaction_law_tests {
             &DriverModel::balanced(),
             0.7,
             interaction,
-            &GapLaw { h: 0.6, extra: 0.0 },
+            &GapLaw { h: 0.6 },
             0.0,
         )
     }
@@ -740,7 +740,7 @@ mod interaction_law_tests {
     fn gap_regulation_applies_only_in_following() {
         let fx = fx();
         let ia = with_lead();
-        let law = GapLaw { h: 0.6, extra: 0.0 };
+        let law = GapLaw { h: 0.6 };
         let lead = ia.lead.unwrap();
         let v_g = law.speed(&lead, V);
         assert!(v_g < V, "the scenario is binding: v_G = {v_g}");

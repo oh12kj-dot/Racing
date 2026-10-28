@@ -59,14 +59,11 @@ impl Fx {
             .expect("the circuit has a corner")
     }
 
-    /// A station whose whole 2 s look-ahead at 40 m/s is free of corners.
+    /// A station that is not in a braking run (no corner at the station).
     fn a_straight_station(&self) -> f64 {
         (0..(self.track.length() / 5.0) as usize)
             .map(|k| k as f64 * 5.0)
-            .find(|&s| {
-                corner_time(&self.track, &self.profile, s).is_none()
-                    && max_corner_time_ahead(&self.track, &self.profile, s, 40.0 * T_OPEN_S) == 0.0
-            })
+            .find(|&s| corner_time(&self.track, &self.profile, s).is_none())
             .expect("the circuit has a straight")
     }
 }
@@ -325,12 +322,15 @@ fn assess_keeps_its_opponent_for_ten_seconds_after_the_lead_is_lost() {
     assert_eq!(st.phase(), None, "persistence ran out");
 }
 
+/// ADR-0012 §5: the corner extra gap is deleted, `c_corner` stays a measurement. In a
+/// corner with the regulation not binding it is the mean closing speed; on a straight (or
+/// while binding) it takes no sample, and the request carries no gap.
 #[test]
-fn the_corner_extra_gap_rises_at_once_and_falls_at_two_metres_per_second() {
+fn c_corner_is_measured_in_pressure_corners_and_requests_no_extra_gap() {
     let fx = Fx::new();
     let mut st = Run::new(&fx);
     st.reach_pressure();
-    // In a corner, closing at 8 m/s with the regulation not binding.
+    assert_eq!(st.m.status().c_corner, 0.0);
     let corner = fx.a_corner_station();
     let in_corner = Tick {
         ego_s: corner,
@@ -339,44 +339,30 @@ fn the_corner_extra_gap_rises_at_once_and_falls_at_two_metres_per_second() {
         bound: false,
         ..straight(&fx)
     };
-    let mut extra = 0.0;
     for _ in 0..30 {
-        extra = st.step(in_corner).expect("still Pressure").extra_gap;
+        let req = st.step(in_corner).expect("still Pressure");
+        assert_eq!(req, Pressure { opponent: 1 });
     }
-    let t_max = max_corner_time_ahead(&fx.track, &fx.profile, corner, 40.0 * T_OPEN_S);
-    assert!(t_max > 0.0);
     assert!((st.m.status().c_corner - 8.0).abs() < 1e-9);
-    assert!(
-        (extra - 8.0 * t_max).abs() < 1e-9,
-        "{extra} vs {}",
-        8.0 * t_max
-    );
-    // Back on the straight: the extra falls by at most 2 m/s, then reaches zero.
+    // A binding corner tick adds no sample: the mean is unchanged.
+    let binding = Tick {
+        bound: true,
+        opp_speed: 20.0,
+        ..in_corner
+    };
+    st.step(binding);
+    assert!((st.m.status().c_corner - 8.0).abs() < 1e-9);
+    // Straight ticks take no sample either.
     let on_straight = Tick {
         ds: 60.0,
-        opp_speed: 32.0,
+        opp_speed: 20.0,
         bound: false,
         ..straight(&fx)
     };
-    let mut prev = extra;
-    let mut fell = 0;
-    for _ in 0..3000 {
-        let now = st.step(on_straight).expect("still Pressure").extra_gap;
-        assert!(
-            prev - now <= EXTRA_GAP_RELEASE_MPS * SIM_DT + 1e-12,
-            "fell {} in one tick",
-            prev - now
-        );
-        if now < prev {
-            fell += 1;
-        }
-        prev = now;
-        if now == 0.0 {
-            break;
-        }
+    for _ in 0..30 {
+        st.step(on_straight);
     }
-    assert_eq!(prev, 0.0, "the extra gap is released");
-    assert!(fell > 1, "it falls gradually");
+    assert!((st.m.status().c_corner - 8.0).abs() < 1e-9);
 }
 
 #[test]

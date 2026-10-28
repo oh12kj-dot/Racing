@@ -499,7 +499,8 @@ pub const FIXTURES_V11: [FixtureV11; 11] = [
         Fault::None,
         // The v8 value (re-frozen for the F-1 lead-deceleration and Commit span fixes,
         // docs/lateral-controller-redesign-results.md; the previous value was 0x98b12850ae8011ff). ADR-0011 S2 re-froze it from 0xb25915785a9b626b.
-        Expect::HeadBitwise(0xe0f8897df0eff156),
+        // Re-frozen for ADR-0012 PB-1 (predictive safety bound); the previous value was 0xe0f8897df0eff156.
+        Expect::HeadBitwise(0xcf0d59c88c4fbbca),
         AT_WARMUP,
         None,
         Release::Authority,

@@ -207,6 +207,19 @@ fn hazard_4_2_hold(g: &CandidateGeom) -> bool {
         || g.t_dot_line.abs() > T_DOT_SPIN_THRESHOLD_MPS / EXIT_MARGIN
 }
 
+/// Whether the stop (4-1) or spin (4-2) entry predicate holds for `c`. One of the anomaly
+/// conditions of the predictive safety bound (ADR-0012 §3): the same predicates the
+/// Avoidance emergency trigger uses, evaluated for a car the ego sees at `c.ds`.
+pub(crate) fn stop_or_spin(
+    c: &PerceivedCar,
+    perceived_s: f64,
+    v_self: f64,
+    ctx: &HazardContext<'_>,
+) -> bool {
+    let g = candidate_geom(c, perceived_s, v_self, ctx);
+    hazard_4_1_entry(c, &g, v_self) || hazard_4_2_entry(&g)
+}
+
 /// 緊急の進入: `v_S` を満たすのに `0.9 a_b` を超える減速度が要る、または停止車（4-1）・
 /// スピン車（4-2）が見える範囲（[`look_ahead`]。`v^2 / (2 * 4 m/s^2) + 20 m`、すなわち
 /// 余裕を持った停止距離）の内側にいる（ADR-0011 §4）。範囲を `d0 + v tau + v^2 / (2 a_b)`
@@ -220,7 +233,11 @@ fn emergency_entry(
     ia: &Interaction,
 ) -> bool {
     let bumper = bumper_gap(c, ego_hl);
-    required_decel(c.s_dot, bumper, v_self, ia.tau) > CLOSING_SAFETY_FACTOR * ia.a_brake
+    // The worst-case closing test applies to a car the worst-case bound `v_S` covers: an
+    // anomalous one (ADR-0012 §3). Against a normal car the ego follows the predicted
+    // bound `v_P`, which keeps a gap far inside the worst-case room by design.
+    (ia.worst_case.contains(c.id)
+        && required_decel(c.s_dot, bumper, v_self, ia.tau) > CLOSING_SAFETY_FACTOR * ia.a_brake)
         || (c.ds <= look_ahead(v_self) && (hazard_4_1_entry(c, g, v_self) || hazard_4_2_entry(g)))
 }
 
@@ -233,8 +250,9 @@ fn emergency_hold(
     ia: &Interaction,
 ) -> bool {
     let bumper = bumper_gap(c, ego_hl);
-    required_decel(c.s_dot, bumper, v_self, ia.tau)
-        > (CLOSING_SAFETY_FACTOR / EXIT_MARGIN) * ia.a_brake
+    (ia.worst_case.contains(c.id)
+        && required_decel(c.s_dot, bumper, v_self, ia.tau)
+            > (CLOSING_SAFETY_FACTOR / EXIT_MARGIN) * ia.a_brake)
         || (c.ds <= EXIT_MARGIN * look_ahead(v_self)
             && (hazard_4_1_hold(c, g) || hazard_4_2_hold(g)))
 }
@@ -654,7 +672,7 @@ mod entirely_behind_tests {
 #[cfg(test)]
 mod emergency_tests {
     use super::*;
-    use crate::interaction::D0_M;
+    use crate::interaction::{WorstCase, D0_M};
 
     const EGO_HL: f64 = 2.36;
 
@@ -690,6 +708,9 @@ mod emergency_tests {
             a_brake: 8.0,
             tau: 0.4,
             stale_cap: None,
+            // The tests below describe the worst-case closing test: every car is covered
+            // by the worst-case bound.
+            worst_case: WorstCase::ALL,
         }
     }
 
@@ -757,6 +778,51 @@ mod emergency_tests {
             v,
             EGO_HL,
             &ia
+        ));
+    }
+
+    /// ADR-0012 §3: the worst-case closing test belongs to an anomalous car. Against a
+    /// normal car (not in the worst-case set) the same geometry is no emergency, since the
+    /// ego follows the predicted bound there; the stop and spin predicates stay.
+    #[test]
+    fn the_worst_case_closing_test_applies_to_anomalous_cars_only() {
+        let normal = Interaction {
+            worst_case: WorstCase::NONE,
+            ..ia()
+        };
+        let v = 40.0;
+        let v_c = 25.0;
+        let room = (v * v - v_c * v_c) / (2.0 * 0.9 * normal.a_brake);
+        let edge = room + D0_M + v * normal.tau + EGO_HL + 2.36;
+        let inside = car(edge - 3.0, v_c);
+        // A profile speed of 40 m/s here: the car is no stop (4-1) in entry or hold.
+        let g = geom(&inside, 40.0, 0.0);
+        assert!(emergency_entry(&inside, &g, v, EGO_HL, &ia()), "worst case");
+        assert!(!emergency_entry(&inside, &g, v, EGO_HL, &normal));
+        assert!(!emergency_hold(&inside, &g, v, EGO_HL, &normal));
+        // Only that car: a set holding another id leaves this one unflagged.
+        let mut other = WorstCase::NONE;
+        other.insert(9);
+        let other = Interaction {
+            worst_case: other,
+            ..ia()
+        };
+        assert!(!emergency_entry(&inside, &g, v, EGO_HL, &other));
+        let mut this = WorstCase::NONE;
+        this.insert(inside.id);
+        let this = Interaction {
+            worst_case: this,
+            ..ia()
+        };
+        assert!(emergency_entry(&inside, &g, v, EGO_HL, &this));
+        // A stopped car stays an emergency through the 4-1 predicate for a normal car.
+        let stopped = car(60.0, 0.0);
+        assert!(emergency_entry(
+            &stopped,
+            &geom(&stopped, 60.0, 0.0),
+            v,
+            EGO_HL,
+            &normal
         ));
     }
 
@@ -913,7 +979,7 @@ mod avoidance_path_tests {
         fn step(&self, d: &mut Decision, dt: f64) -> DriverMode {
             let (ego, view) = self.view(dt, 0.0);
             let ia = Interaction::none(8.0, 0.4);
-            let law = GapLaw { h: 0.6, extra: 0.0 };
+            let law = GapLaw { h: 0.6 };
             d.update(
                 &DriverModel::balanced(),
                 &ego,
