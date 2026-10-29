@@ -546,7 +546,10 @@ pub const FIXTURES_V13: [FixtureV13; 11] = [
         // Re-frozen for ADR-0012 Amendment 2 (lapping approach); the previous value was 0xb95dfed3f85464ec.
         // Re-frozen for Phase 5 Amendment 5 §2(i) (side clearance look-ahead, isolated by disabling
         // it: the old digest returns); the previous value was 0xad5c65fc8df74db3.
-        Expect::HeadBitwise(0x54217bed7cfab38e),
+        // Re-frozen for Phase 5 A+B (docs/phase-5-overtaking-ab.md, A1: the felt slipstream raises the
+        // free target at power-limited stations; isolated by disabling A1: the old digest returns);
+        // the previous value was 0x54217bed7cfab38e.
+        Expect::HeadBitwise(0xf74e629366b875ed),
         IN_WINDOW_V8,
         None,
         Release::Authority,

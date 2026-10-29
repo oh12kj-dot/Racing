@@ -981,7 +981,7 @@ mod avoidance_path_tests {
         fn step(&self, d: &mut Decision, dt: f64) -> DriverMode {
             let (ego, view) = self.view(dt, 0.0);
             let ia = Interaction::none(8.0, 0.4);
-            let law = GapLaw { h: 0.6, extra: 0.0 };
+            let law = GapLaw { h: 0.6 };
             d.update(
                 &DriverModel::balanced(),
                 &ego,

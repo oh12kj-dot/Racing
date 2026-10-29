@@ -2,7 +2,7 @@
 //! (`docs/phase-5-overtaking.md`, `docs/phase-5-overtaking-redesign.md`).
 
 use super::*;
-use crate::attack::{braking_ahead, conflict_station, corner_ahead};
+use crate::attack::{braking_ahead, conflict_station, corner_ahead, power_limited};
 use crate::perception::NeighbourTruth;
 use crate::predictive::LeadModel;
 use crate::snapshot::SnapshotBuffer;
@@ -23,6 +23,12 @@ const AGGRESSION: f64 = 0.5;
 const A_BRAKE: f64 = 8.0;
 const TAU: f64 = 0.4;
 const REACTION: f64 = 0.25;
+/// The tow scene's centre gap: a 7.2 m bumper gap, inside `g_tow + 5 m` = 10 m at 60 m/s.
+const TOW_DS: f64 = 12.0;
+/// `d0 + H_TOW_S v` at 60 m/s.
+const G_TOW: f64 = 5.0;
+/// The felt Cd multiplier of the scenes (inside a wake: the tow run is on).
+const CD_WAKE: f64 = 0.90;
 
 struct Fx {
     track: Track,
@@ -129,7 +135,9 @@ impl Fx {
             .map(|k| k as f64)
             .find(|&s| {
                 let a = braking_ahead(&self.track, &self.profile, s);
-                !a.in_zone && a.start.is_some_and(|d| (lo..=hi).contains(&d))
+                !a.in_zone
+                    && a.start.is_some_and(|d| (lo..=hi).contains(&d))
+                    && power_limited(&self.track, &self.trajectory, &self.profile, s)
             })
     }
 
@@ -142,14 +150,17 @@ impl Fx {
             let Some(d0) = a.start else {
                 continue;
             };
-            if a.in_zone || !(100.0..=600.0).contains(&d0) {
+            if a.in_zone
+                || !(100.0..=600.0).contains(&d0)
+                || !power_limited(&self.track, &self.trajectory, &self.profile, s)
+            {
                 continue;
             }
             let inside = self.inside_sign(s);
             if !pred(self.side_passes(s, inside), self.side_passes(s, -inside)) {
                 continue;
             }
-            let sc = Scene::tow(s, 22.0, 2.0);
+            let sc = Scene::tow(s, TOW_DS, 2.0);
             if attack_run(self, &sc).1.is_some() {
                 return Some(sc);
             }
@@ -195,6 +206,10 @@ struct Scene {
     lead_hw: f64,
     /// The ego's track-local lateral position [m].
     ego_t: f64,
+    /// When set: the ego's lateral distance from the lead's line (overrides `ego_t`).
+    ego_dt: Option<f64>,
+    /// The felt Cd multiplier (the previous tick's wake).
+    cd_mult: f64,
 }
 
 impl Scene {
@@ -214,6 +229,8 @@ impl Scene {
             ego_hw: HW,
             lead_hw: HW,
             ego_t: 0.0,
+            ego_dt: None,
+            cd_mult: CD_WAKE,
         }
     }
 }
@@ -237,27 +254,13 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// A machine already in Pressure on car 1 (entered long ago), inside the exit commit
-    /// window of a setup (C0's exit was reached at tick 1000), so a scene is evaluated for the
-    /// commit as soon as its `A_str` window is full.
+    /// A machine already in Pressure on car 1 (entered long ago), so a scene is evaluated for
+    /// the commit as soon as its windows are full.
     fn in_pressure(fx: &'a Fx) -> Run<'a> {
-        Run::in_exit_window(fx, 0.0)
+        Run::pressure_only(fx)
     }
 
-    /// [`Run::in_pressure`] with a setup whose entry extra gap was `extra_m`.
-    fn in_exit_window(fx: &'a Fx, extra_m: f64) -> Run<'a> {
-        let mut r = Run::pressure_only(fx);
-        r.m.setup = Some(SetupState {
-            extra_m,
-            brake_remaining: 0.0,
-            exit_remaining: 0.0,
-            last_s: 0.0,
-            exit_tick: Some(1000),
-        });
-        r
-    }
-
-    /// A machine in Pressure on car 1 (entered long ago) with no setup.
+    /// A machine in Pressure on car 1 (entered long ago).
     fn pressure_only(fx: &'a Fx) -> Run<'a> {
         let mut r = Run::new(fx);
         r.m.belief = Some(EngagementBelief {
@@ -292,9 +295,13 @@ impl<'a> Run<'a> {
             &fx.track,
             &mut Rng::from_seed(1),
         );
+        let ego_t = match (sc.ego_dt, cars.first()) {
+            (Some(dt), Some(lead)) => lead.t + dt,
+            _ => sc.ego_t,
+        };
         let perceived = PerceivedSelf {
             s: sc.ego_s,
-            t: sc.ego_t,
+            t: ego_t,
             speed: sc.v,
             ..PerceivedSelf::zeroed()
         };
@@ -315,6 +322,7 @@ impl<'a> Run<'a> {
             speed_profile: &fx.profile,
             gap_speeds: (sc.v_free, 30.0),
             opp_bound: sc.opp_bound,
+            cd_mult: sc.cd_mult,
             opponent_laps_down: &|_| false,
             attack: Some(AttackEnv {
                 corridor: &fx.corridor,
@@ -322,7 +330,6 @@ impl<'a> Run<'a> {
                 envelope: &fx.envelope,
                 reaction_time: REACTION,
                 aggression: AGGRESSION,
-                pressure_h: 0.3,
                 ego_half_length: HL,
                 ego_half_width: sc.ego_hw,
                 scenario_offset: 0.0,
@@ -380,7 +387,7 @@ fn commit_scene(fx: &Fx) -> Scene {
             .expect("the circuit has a station at which the committed pass starts")
             .ego_s
     });
-    Scene::tow(s, 22.0, 2.0)
+    Scene::tow(s, TOW_DS, 2.0)
 }
 
 #[test]
@@ -402,6 +409,9 @@ fn the_commit_starts_an_attack_after_the_dwell_in_pressure() {
     r.m.belief.as_mut().unwrap().phase_entered_at = r.tick;
     for _ in 0..CLOSING_1S_TICKS {
         r.m.surplus.push_back(2.0);
+    }
+    for _ in 0..T_CLOSE_TICKS {
+        r.m.closing.push_back(2.0);
     }
     let entered = r.tick;
     let began = r
@@ -523,11 +533,14 @@ fn every_commit_condition_is_needed_and_each_refusal_is_counted() {
     let fx = Fx::new();
     let base = commit_scene(&fx);
     let none = |sc: &Scene| attack_run(&fx, sc).1.is_none();
-    // (1) Out of the tow: the bumper gap above g_des + 5 m (g_des = 20 m).
+    // The premise: the tow run is on (a felt wake on a power-limited straight).
+    let (r, began) = attack_run(&fx, &base);
+    assert!(began.is_some() && r.m.status().counters.tow_run_ticks > 0);
+    // (1) Out of the tow: the bumper gap above g_tow + 5 m (g_tow = 5 m).
     let mut sc = base.clone();
-    sc.cars[0].1 = 2.0 * HL + 20.0 + TOW_MARGIN_M + 1.0;
+    sc.cars[0].1 = 2.0 * HL + G_TOW + TOW_MARGIN_M + 1.0;
     let (r, began) = attack_run(&fx, &sc);
-    assert!(began.is_none(), "gap above g_des + 5 m");
+    assert!(began.is_none(), "gap above g_tow + 5 m");
     assert!(r.m.status().counters.refused_not_in_tow > 0);
     // A non-positive bumper gap is not a tow either.
     let mut sc = base.clone();
@@ -535,21 +548,31 @@ fn every_commit_condition_is_needed_and_each_refusal_is_counted() {
     assert!(none(&sc), "bumper gap below zero");
     // At the edge of the tow it is still on.
     let mut sc = base.clone();
-    sc.cars[0].1 = 2.0 * HL + 20.0 + TOW_MARGIN_M - 0.5;
-    assert!(!none(&sc), "gap just inside g_des + 5 m");
-    // (2) The advantage `A >= 1.0 m/s`: 0.9 refused and counted, 1.0 admitted.
+    sc.cars[0].1 = 2.0 * HL + G_TOW + TOW_MARGIN_M - 0.5;
+    assert!(!none(&sc), "gap just inside g_tow + 5 m");
+    // No tow run (no wake felt): nothing starts, however close and fast.
     let mut sc = base.clone();
-    sc.v_free = V + 0.9;
+    sc.cd_mult = 1.0;
     let (r, began) = attack_run(&fx, &sc);
-    assert!(began.is_none(), "A = 0.9 m/s");
+    assert!(began.is_none() && r.m.status().counters.tow_run_ticks == 0);
+    // (2) The drive `M = max(closing_05, A_str) >= 1.0`: 0.9 refused and counted, 1.0 admitted.
+    let drive = |closing: f64, a_str: f64, opp_bound: bool| {
+        let mut sc = base.clone();
+        sc.cars[0].3 = V - closing;
+        sc.v_free = V + a_str;
+        sc.opp_bound = opp_bound;
+        attack_run(&fx, &sc)
+    };
+    let (r, began) = drive(0.9, 0.9, true);
+    assert!(began.is_none(), "M = 0.9 m/s");
     assert!(r.m.status().counters.refused_no_advantage > 0);
-    let mut sc = base.clone();
-    sc.v_free = V + A_MIN_MPS;
-    assert!(!none(&sc), "A = 1.0 m/s");
-    // A surplus held by the profile (not the opponent) is no advantage at all.
-    let mut sc = base.clone();
-    sc.opp_bound = false;
-    assert!(none(&sc), "surplus not bound by the opponent");
+    assert!(drive(1.0, 0.0, true).1.is_some(), "closing_05 = 1.0 m/s");
+    assert!(drive(0.0, 1.0, true).1.is_some(), "A_str = 1.0 m/s");
+    // A surplus held by the profile (not the opponent) is no drive at all.
+    assert!(
+        drive(0.0, 5.0, false).1.is_none(),
+        "surplus not bound by the opponent"
+    );
     // Not a fresh view.
     let mut sc = base.clone();
     sc.fresh = false;
@@ -566,80 +589,57 @@ fn every_commit_condition_is_needed_and_each_refusal_is_counted() {
         }),
     ));
     assert!(none(&sc), "path moving");
-    // Inside a braking zone: the window refuses.
+    // Inside a braking zone there is no tow run, so no commit.
     let in_zone = fx
         .stations()
         .find(|&s| braking_ahead(&fx.track, &fx.profile, s).in_zone)
         .expect("a braking zone");
-    let sc = Scene::tow(in_zone, 22.0, 2.0);
+    let sc = Scene::tow(in_zone, TOW_DS, 2.0);
     let (r, began) = attack_run(&fx, &sc);
     assert!(began.is_none(), "in a braking zone");
-    assert!(r.m.status().counters.refused_window > 0);
+    assert_eq!(r.m.status().counters.tow_run_ticks, 0);
 }
 
-/// The advantage `A_cor` (`c_corner`) alone commits, with the label `Braking`; below
-/// `A_MIN_MPS` it does not. `A_str` is zero there (the surplus is not bound by the opponent).
+/// The label follows the larger drive: `Straight` if `closing_05 >= A_str`, else `Braking`.
 #[test]
-fn the_corner_advantage_commits_with_the_braking_label() {
+fn the_label_follows_the_larger_drive() {
     let fx = Fx::new();
-    let mut base = commit_scene(&fx);
-    base.opp_bound = false;
-    let run_with = |c_corner: f64| {
-        let mut r = Run::in_pressure(&fx);
-        let mut began = None;
-        for _ in 0..(CLOSING_1S_TICKS + 40) {
-            r.m.corner_closing.push_back((r.tick, c_corner));
-            r.step(&base);
-            if r.phase().is_some_and(|p| p.in_attack()) {
-                began = Some(r.tick);
-                break;
-            }
-        }
-        (r, began)
+    let base = commit_scene(&fx);
+    let label = |closing: f64, a_str: f64| {
+        let mut sc = base.clone();
+        sc.cars[0].3 = V - closing;
+        sc.v_free = V + a_str;
+        let (r, began) = attack_run(&fx, &sc);
+        assert!(began.is_some(), "closing {closing} A_str {a_str}");
+        let c = r.m.status().counters;
+        (
+            r.m.status().attack_kind,
+            c.attack_straight_entries,
+            c.attack_braking_entries,
+        )
     };
-    let (r, began) = run_with(2.0);
-    assert!(began.is_some(), "c_corner 2 m/s: the pass commits");
-    assert_eq!(r.m.status().attack_kind, Some(AttackKind::Braking));
+    assert_eq!(label(2.0, 0.5), (Some(AttackKind::Straight), 1, 0));
+    assert_eq!(label(0.5, 3.0), (Some(AttackKind::Braking), 0, 1));
     assert_eq!(
-        r.m.status().a_str,
-        Some(0.0),
-        "the surplus was not the opponent's"
+        label(2.0, 2.0),
+        (Some(AttackKind::Straight), 1, 0),
+        "a tie is Straight"
     );
-    let c = r.m.status().counters;
-    assert_eq!(
-        (c.attack_braking_entries, c.attack_straight_entries),
-        (1, 0)
-    );
-    let (_, began) = run_with(0.9);
-    assert!(began.is_none(), "c_corner 0.9 m/s");
-    // Both sources: the larger one labels. A_str 5 > A_cor 2: Straight.
-    let mut both = commit_scene(&fx);
-    both.v_free = V + 5.0;
-    let mut r = Run::in_pressure(&fx);
-    for _ in 0..(CLOSING_1S_TICKS + 40) {
-        r.m.corner_closing.push_back((r.tick, 2.0));
-        r.step(&both);
-        if r.phase().is_some_and(|p| p.in_attack()) {
-            break;
-        }
-    }
-    assert_eq!(r.m.status().attack_kind, Some(AttackKind::Straight));
 }
 
-/// U2 (Amendment 1): the commit window of the exit commit is `d_start(C1) >= l_trans + v * 1.0`
-/// with no upper bound (the 1-6 s window is deleted).
+/// U2 (A+B): the commit window is `d_start(C) >= l_trans + v * 1.0` with no upper bound.
 #[test]
-fn the_exit_commit_window_has_a_lower_edge_and_no_upper_bound() {
+fn the_commit_window_has_a_lower_edge_and_no_upper_bound() {
     let fx = Fx::new();
     let lo = fx.l_trans() + V * T_COMMIT_MIN_S;
     let refused = |s: f64| {
-        let sc = Scene::tow(s, 22.0, 2.0);
+        let sc = Scene::tow(s, TOW_DS, 2.0);
         let (r, began) = attack_run(&fx, &sc);
         assert!(began.is_none(), "s {s}: refused");
         r.m.status().counters.refused_window > 0
     };
     let admitted_window = |s: f64| {
-        let sc = Scene::tow(s, 22.0, 2.0);
+        let sc = Scene::tow(s, TOW_DS, 2.0);
         let (r, _) = attack_run(&fx, &sc);
         // Whatever else may refuse it, not the window.
         r.m.status().counters.refused_window == 0
@@ -659,9 +659,8 @@ fn the_exit_commit_window_has_a_lower_edge_and_no_upper_bound() {
     let beyond = fx.stations().find(|&s| {
         let a = braking_ahead(&fx.track, &fx.profile, s);
         !a.in_zone
-            && a.start
-                .is_some_and(|d| d > V * T_EXIT_COMMIT_S * 2.0 + 20.0 && d <= 600.0)
-            && attack_run(&fx, &Scene::tow(s, 22.0, 2.0)).1.is_some()
+            && a.start.is_some_and(|d| d > V * 6.0 + 20.0 && d <= 600.0)
+            && attack_run(&fx, &Scene::tow(s, TOW_DS, 2.0)).1.is_some()
     });
     let s = beyond.expect("an exit commit with the braking point beyond six seconds starts");
     let a = braking_ahead(&fx.track, &fx.profile, s);
@@ -720,11 +719,12 @@ fn gate_g_picks_the_side_with_room_and_refuses_when_neither_has() {
             let inside = fx.inside_sign(s);
             !a.in_zone
                 && a.start.is_some_and(|d| (100.0..=600.0).contains(&d))
+                && power_limited(&fx.track, &fx.trajectory, &fx.profile, s)
                 && !fx.side_passes(s, inside)
                 && !fx.side_passes(s, -inside)
         })
         .expect("a station with room on neither side");
-    let (r, began) = attack_run(&fx, &Scene::tow(s, 22.0, 2.0));
+    let (r, began) = attack_run(&fx, &Scene::tow(s, TOW_DS, 2.0));
     assert!(began.is_none());
     let c = r.m.status().counters;
     assert!(c.side_blocked_geometry > 0 && c.side_blocked_traffic == 0);
@@ -892,26 +892,49 @@ fn at_abort_station(r: &Run<'_>, sc: &Scene) -> Scene {
 }
 
 #[test]
-fn at_the_abort_station_a_half_car_overlap_keeps_the_attack() {
+fn at_the_abort_station_only_a_qualifying_overlap_keeps_the_attack() {
     let fx = Fx::new();
-    let (mut r, sc, offset) = attacking(&fx);
-    let mut at = at_abort_station(&r, &sc);
-    at.lateral = held(&fx, &at, offset);
-    // Half a car length of overlap: the lead's centre is `sum_hl - hl` = 2.4 m ahead.
-    at.cars[0].1 = 2.0 * HL - HL - 1e-6;
-    r.step(&at);
-    assert_eq!(r.phase(), Some(EngagementPhase::Alongside));
-    assert_eq!(r.m.status().counters.aborts, 0);
-    // Just under half a car: Abort.
-    at.cars[0].1 = 2.0 * HL - HL + 0.01;
-    r.step(&at);
-    assert_eq!(r.phase(), Some(EngagementPhase::Abort));
-    assert_eq!(r.m.status().counters.aborts, 1);
+    let sum_hl = 2.0 * HL;
+    // On the attack line, 2.5 m beside the lead (laterally separated): Q needs the nose at least
+    // 1 m past the lead's tail, `ds <= sum_hl - 1`.
+    let at_station = |ds: f64, dt: Option<f64>| {
+        let (mut r, sc, offset) = attacking(&fx);
+        let mut at = at_abort_station(&r, &sc);
+        at.lateral = held(&fx, &at, offset);
+        at.cars[0].1 = ds;
+        at.ego_dt = Some(dt.unwrap_or(offset));
+        r.step(&at);
+        (
+            r.phase(),
+            r.m.status().counters.aborts,
+            r.m.status().counters.q_reached,
+        )
+    };
+    // `sum_hl - 1.0` qualifies (a hair inside: the perceived gap is rounded).
+    assert_eq!(
+        at_station(sum_hl - Q_OVERLAP_M - 1e-6, None),
+        (Some(EngagementPhase::Alongside), 0, 1)
+    );
+    // `sum_hl - 0.9` does not: Abort at the station (a half-car overlap no longer keeps it).
+    assert_eq!(
+        at_station(sum_hl - 0.9, None),
+        (Some(EngagementPhase::Abort), 1, 0)
+    );
+    assert_eq!(
+        at_station(sum_hl - HL, None).0,
+        Some(EngagementPhase::Alongside),
+        "deeper still qualifies"
+    );
+    // The lateral half of Q: bodies overlapping laterally (1.0 m < 1.9 m) do not qualify.
+    assert_eq!(
+        at_station(sum_hl - 2.0, Some(1.0)),
+        (Some(EngagementPhase::Abort), 1, 0)
+    );
     // Ahead by the pass distance at the station is Complete, never Abort.
     let (mut r2, sc2, off2) = attacking(&fx);
     let mut at2 = at_abort_station(&r2, &sc2);
     at2.lateral = held(&fx, &at2, off2);
-    at2.cars[0].1 = -(2.0 * HL + COMPLETE_MARGIN_M) - 1.0;
+    at2.cars[0].1 = -(sum_hl + COMPLETE_MARGIN_M) - 1.0;
     r2.step(&at2);
     assert_eq!(r2.phase(), Some(EngagementPhase::Complete));
     assert_eq!(r2.m.status().counters.aborts, 0);
@@ -922,30 +945,37 @@ fn at_the_abort_station_a_half_car_overlap_keeps_the_attack() {
     at3.cars[0].1 = 40.0;
     r3.step(&at3);
     assert_eq!(r3.phase(), Some(EngagementPhase::Attack));
+    // After the station Q is needed on every tick: it lost, the attack aborts.
+    let (mut r4, sc4, off4) = attacking(&fx);
+    let mut at4 = at_abort_station(&r4, &sc4);
+    at4.lateral = held(&fx, &at4, off4);
+    at4.ego_dt = Some(off4);
+    at4.cars[0].1 = sum_hl - 2.0;
+    r4.step(&at4);
+    assert_eq!(r4.phase(), Some(EngagementPhase::Alongside));
+    at4.cars[0].1 = sum_hl - 0.5;
+    r4.step(&at4);
+    assert_eq!(r4.phase(), Some(EngagementPhase::Abort));
 }
 
-/// The abort rule does not depend on the label of the advantage.
+/// The abort rule does not depend on the label of the drive.
 #[test]
 fn a_braking_labelled_pass_aborts_at_the_conflict_station_like_any_other() {
     let fx = Fx::new();
     let mut sc = commit_scene(&fx);
-    sc.opp_bound = false;
-    let mut r = Run::in_pressure(&fx);
-    for _ in 0..(CLOSING_1S_TICKS + 40) {
-        r.m.corner_closing.push_back((r.tick, 2.0));
-        r.step(&sc);
-        if r.phase().is_some_and(|p| p.in_attack()) {
-            break;
-        }
-    }
+    sc.cars[0].3 = V - 0.5;
+    sc.v_free = V + 3.0;
+    let (mut r, began) = attack_run(&fx, &sc);
+    assert!(began.is_some());
     assert_eq!(r.m.status().attack_kind, Some(AttackKind::Braking));
     let offset = r.m.target_offset().unwrap();
     let mut at = at_abort_station(&r, &sc);
     at.lateral = held(&fx, &at, offset);
-    at.cars[0].1 = 2.0 * HL - HL - 1e-6;
+    at.ego_dt = Some(offset);
+    at.cars[0].1 = 2.0 * HL - Q_OVERLAP_M - 1e-6;
     r.step(&at);
     assert_eq!(r.phase(), Some(EngagementPhase::Alongside));
-    at.cars[0].1 = 2.0 * HL - HL + 0.01;
+    at.cars[0].1 = 2.0 * HL - 0.5;
     r.step(&at);
     assert_eq!(r.phase(), Some(EngagementPhase::Abort));
     assert_eq!(r.m.status().counters.aborts, 1);
@@ -961,17 +991,16 @@ fn an_abort_keeps_the_side_while_overlapping_then_returns_behind_and_dwells() {
     at.cars[0].1 = sum_hl + 1.0;
     // On the attack line the cars are 2.5 m apart laterally: beside each other, no bumper gap
     // is recorded (Amendment 1 item 4).
-    let lead_t = fx.trajectory.t_at(fx.track.wrap_s(at.ego_s + at.cars[0].1));
-    at.ego_t = lead_t + offset;
+    at.ego_dt = Some(offset);
     r.step(&at);
     assert_eq!(r.phase(), Some(EngagementPhase::Abort));
     assert_eq!(r.m.status().counters.abort_min_gap_m, None);
     // A tick on which the bodies overlap laterally records the realised bumper gap.
-    at.ego_t = lead_t;
+    at.ego_dt = Some(0.0);
     r.step(&at);
     let g = r.m.status().counters.abort_min_gap_m.expect("recorded");
     assert!((g - 1.0).abs() < 1e-6, "{g}");
-    at.ego_t = lead_t + offset;
+    at.ego_dt = Some(offset);
     // The bound stays armed through the Abort while the lead is ahead.
     assert!(r.m.conflict().is_some());
     // The lead is ahead by less than the half lengths plus 2 m: it still overlaps, the
@@ -1027,39 +1056,44 @@ fn an_abort_keeps_the_side_while_overlapping_then_returns_behind_and_dwells() {
     assert_eq!(r.m.status().counters.aborts, 1);
 }
 
-/// U5 (machine part): the conflict bound is waived while at least a half car overlapped
-/// (`ds <= sum_hl - hl_min`) and re-armed only at a positive bumper gap (`ds > sum_hl`).
+/// U4/U5 (machine part): the conflict bound is waived by the qualifying overlap Q
+/// (`ds <= sum_hl - 1 m`, laterally separated) and re-armed only at a positive bumper gap
+/// (`ds > sum_hl`).
 #[test]
-fn the_conflict_bound_is_waived_at_a_half_car_overlap_and_rearmed_only_at_a_positive_gap() {
+fn the_conflict_bound_is_waived_by_q_and_rearmed_only_at_a_positive_gap() {
     let fx = Fx::new();
     let (mut r, sc, offset) = attacking(&fx);
     assert_eq!(r.m.conflict().map(|c| c.opp_id), Some(1));
     let mut at = after_pullout(&r, &sc, offset, JUMP_M);
+    at.ego_dt = Some(offset);
     let sum_hl = 2.0 * HL;
     let armed = |r: &Run<'_>| r.m.conflict().is_some();
-    // Just short of a half-car overlap: still armed.
-    at.cars[0].1 = sum_hl - HL + 0.01;
+    // Just short of Q (0.9 m past the tail only): still armed. The old half-car overlap is not
+    // enough any more.
+    at.cars[0].1 = sum_hl - 0.9;
     r.step(&at);
-    assert!(armed(&r), "less than a half car overlapped");
-    // At a half-car overlap: waived.
+    assert!(armed(&r), "less than Q");
     at.cars[0].1 = sum_hl - HL;
     r.step(&at);
-    assert!(!armed(&r), "half a car overlapped");
-    // Hysteresis: deeper, level, and up to a hair short of a positive bumper gap: still waived.
-    // (A hair short of `sum_hl`: the perceived gap is rounded.)
-    for ds in [0.0, sum_hl - HL + 0.01, sum_hl - 0.01, sum_hl - 1e-6] {
+    assert!(!armed(&r), "a half car overlapped qualifies");
+    // Re-arm: not before the bumper gap is positive. Hysteresis: deeper, level, and up to a hair
+    // short of `sum_hl` stays waived (A hair short: the perceived gap is rounded).
+    for ds in [0.0, sum_hl - HL + 0.01, sum_hl - 0.5, sum_hl - 1e-6] {
         at.cars[0].1 = ds;
         r.step(&at);
         assert!(!armed(&r), "waived at ds {ds}");
     }
-    // A positive bumper gap re-arms it ...
     at.cars[0].1 = sum_hl + 0.01;
     r.step(&at);
     assert!(armed(&r), "re-armed at ds > sum_hl");
-    // ... and it stays armed down to the waiver threshold (the band is hysteresis).
-    at.cars[0].1 = sum_hl - HL + 0.01;
+    // The lateral half of Q: overlapping laterally never waives.
+    at.cars[0].1 = sum_hl - 2.0;
+    at.ego_dt = Some(1.0);
     r.step(&at);
-    assert!(armed(&r), "armed in the hysteresis band");
+    assert!(armed(&r), "not laterally separated: no Q");
+    at.ego_dt = Some(offset);
+    r.step(&at);
+    assert!(!armed(&r), "Q again");
     // It is never armed after Complete.
     at.cars[0].1 = -(sum_hl + COMPLETE_MARGIN_M) - 1e-6;
     r.step(&at);
@@ -1155,6 +1189,7 @@ fn the_attack_stays_off_without_its_inputs() {
             speed_profile: &fx.profile,
             gap_speeds: (80.0, 30.0),
             opp_bound: true,
+            cd_mult: 1.0,
             opponent_laps_down: &|_| false,
             attack: None,
         });
@@ -1193,325 +1228,80 @@ fn a_commit_that_would_demand_braking_is_refused_as_bailout_infeasible() {
     assert!(r.run_for(&strong, 100).is_some());
 }
 
-// ------------------------------------------------ exit setup and exit commit (Amendment 1)
+// ------------------------------------------------------------------- the tow run (A2)
 
-impl Fx {
-    /// The C0 (next corner) and C1 (the corner after it) geometry from `s`, as the setup reads
-    /// it: `(d_start0, exit0, d_start1_from_exit0, exit1_from_exit0)`, or `None` without a
-    /// braking zone, inside one.
-    fn corners_from(&self, s: f64) -> Option<(f64, f64, f64, f64)> {
-        let a = braking_ahead(&self.track, &self.profile, s);
-        if a.in_zone {
-            return None;
-        }
-        let (d0, d1) = (a.start?, a.end?);
-        let c0 = corner_ahead(&self.track, &self.trajectory, s, d0, d1);
-        let s1 = self.track.wrap_s(s + c0.exit);
-        let a1 = braking_ahead(&self.track, &self.profile, s1);
-        let (e0, e1) = (a1.start?, a1.end?);
-        let c1 = corner_ahead(&self.track, &self.trajectory, s1, e0, e1);
-        Some((d0, c0.exit, e0, c1.exit))
-    }
-
-    /// The narrowest track-limit width over C1 as the setup scans it.
-    fn c1_width(&self, s: f64) -> Option<f64> {
-        let (_, x0, e0, ex1) = self.corners_from(s)?;
-        let mut w = f64::INFINITY;
-        let mut d = x0 + e0;
-        while d <= x0 + ex1 {
-            let (r, l) = self.corridor.limit_bounds(self.track.wrap_s(s + d));
-            w = w.min(l - r);
-            d += 5.0;
-        }
-        Some(w)
-    }
-
-    /// A station (5 m grid) within `v * T_SETUP_S` of C0's braking point (but outside the zone)
-    /// where `pred(c1 width)` holds.
-    fn setup_station_where(&self, pred: impl Fn(f64) -> bool) -> Option<f64> {
-        self.stations().find(|&s| {
-            self.corners_from(s)
-                .is_some_and(|(d0, ..)| d0 > 20.0 && d0 <= V * T_SETUP_S)
-                && self.c1_width(s).is_some_and(&pred)
-        })
-    }
-}
-
-/// One setup step: the corner advantage `a_cor` is injected as a `c_corner` sample.
-fn setup_step(r: &mut Run<'_>, sc: &Scene, a_cor: f64) {
-    r.m.corner_closing.push_back((r.tick, a_cor));
-    r.step(sc);
-}
-
-fn t_c0(fx: &Fx, s: f64) -> f64 {
-    let (d0, ..) = fx.corners_from(s).unwrap();
-    corner_time(&fx.track, &fx.profile, fx.track.wrap_s(s + d0)).expect("C0 is a corner")
-}
-
-/// U7: the setup gap is applied only with `A_cor >= 1` and is `0.8 A_cor t_C0` up to 20 m.
+/// U2: the tow run starts at `cd_mult <= 0.97`, is held until 0.99 and ends at the braking
+/// point or the end of the straight.
 #[test]
-fn the_setup_adds_a_gap_only_with_a_corner_advantage_and_caps_it() {
-    let fx = Fx::new();
-    let s = fx
-        .setup_station_where(|_| true)
-        .expect("a station within four seconds of a corner");
-    let sc = Scene::tow(s, 22.0, 2.0);
-    let t = t_c0(&fx, s);
-    // A_cor = 2: entered, extra = 0.8 * 2 * t_C0 (uncapped here).
-    let mut r = Run::pressure_only(&fx);
-    for _ in 0..3 {
-        setup_step(&mut r, &sc, 2.0);
-    }
-    let want = SETUP_FRACTION * 2.0 * t;
-    assert!(want < G_SETUP_MAX_EXTRA_M, "premise: t_C0 {t} s");
-    assert_eq!(r.m.status().counters.setup_entries, 1);
+fn the_tow_run_starts_at_0_97_is_held_to_0_99_and_ends_at_the_braking_point() {
+    // The pure rule.
+    assert!(!tow_run_next(false, 0.971, true), "0.971 does not start it");
+    assert!(tow_run_next(false, 0.97, true), "entry at 0.97");
+    assert!(tow_run_next(true, 0.98, true), "held at 0.98");
+    assert!(!tow_run_next(true, 0.99, true), "exit at 0.99");
     assert!(
-        (r.m.setup_extra_gap() - want).abs() < 1e-9,
-        "{}",
-        r.m.setup_extra_gap()
+        !tow_run_next(false, 0.98, true),
+        "0.98 alone does not start it"
     );
-    assert_eq!(r.m.status().setup_extra_gap_m, r.m.setup_extra_gap());
-    // A_cor = 1.0 (the edge) enters, 0.9 does not.
-    let mut r1 = Run::pressure_only(&fx);
-    setup_step(&mut r1, &sc, A_MIN_MPS);
-    assert_eq!(r1.m.status().counters.setup_entries, 1);
-    let mut r0 = Run::pressure_only(&fx);
-    for _ in 0..3 {
-        setup_step(&mut r0, &sc, 0.9);
-    }
-    assert_eq!(r0.m.status().counters.setup_entries, 0);
-    assert_eq!(
-        r0.m.setup_extra_gap(),
-        0.0,
-        "no corner advantage: no extra gap"
-    );
-    // A large advantage is capped at 20 m.
-    let mut rc = Run::pressure_only(&fx);
-    setup_step(&mut rc, &sc, 100.0);
-    assert!(SETUP_FRACTION * 100.0 * t > G_SETUP_MAX_EXTRA_M);
-    assert_eq!(rc.m.setup_extra_gap(), G_SETUP_MAX_EXTRA_M);
-    // Too far from C0's braking point (beyond four seconds): no setup.
-    let far = fx
+    assert!(!tow_run_next(true, 0.90, false), "off the straight");
+    assert!(!tow_run_next(false, 0.90, false));
+
+    // The machine: Pressure behind a lead out of the tow (no commit), the felt wake varied.
+    let fx = Fx::new();
+    let s = commit_scene(&fx).ego_s;
+    let mut sc = Scene::tow(s, 60.0, 2.0);
+    let mut r = Run::pressure_only(&fx);
+    let tow = |r: &mut Run<'_>, cd: f64, sc: &mut Scene| {
+        sc.cd_mult = cd;
+        r.step(sc);
+        r.m.tow_run()
+    };
+    assert!(!tow(&mut r, 0.971, &mut sc));
+    assert!(tow(&mut r, 0.97, &mut sc));
+    assert!(tow(&mut r, 0.98, &mut sc), "held");
+    assert!(!tow(&mut r, 0.99, &mut sc), "released at 0.99");
+    assert!(!tow(&mut r, 0.98, &mut sc), "0.98 does not re-enter");
+    assert!(tow(&mut r, 0.90, &mut sc), "re-enters below 0.97");
+    assert_eq!(r.m.status().counters.tow_run_ticks, 3);
+    // The braking point ends it: one step before the first station of a braking zone it is
+    // on, at the braking point it is off.
+    let z0 = fx
         .stations()
-        .find(|&x| {
-            fx.corners_from(x)
-                .is_some_and(|(d0, ..)| d0 > V * T_SETUP_S + 10.0 && d0 < 600.0)
+        .find(|&z| {
+            let before = fx.track.wrap_s(z - 5.0);
+            braking_ahead(&fx.track, &fx.profile, z).in_zone
+                && !braking_ahead(&fx.track, &fx.profile, before).in_zone
+                && power_limited(&fx.track, &fx.trajectory, &fx.profile, before)
         })
-        .expect("a station far from the next corner");
-    let mut rf = Run::pressure_only(&fx);
-    setup_step(&mut rf, &Scene::tow(far, 22.0, 2.0), 2.0);
-    assert_eq!(rf.m.status().counters.setup_entries, 0);
-    // Inside a braking zone: no setup either.
-    let zone = fx
-        .stations()
-        .find(|&x| braking_ahead(&fx.track, &fx.profile, x).in_zone)
-        .expect("a braking zone");
-    let mut rz = Run::pressure_only(&fx);
-    setup_step(&mut rz, &Scene::tow(zone, 22.0, 2.0), 2.0);
-    assert_eq!(rz.m.status().counters.setup_entries, 0);
-    // The setup is a Pressure sub-state: suppression ends it.
+        .expect("a braking point after a straight");
+    let mut sc = Scene::tow(fx.track.wrap_s(z0 - 5.0), 60.0, 2.0);
+    let mut r = Run::pressure_only(&fx);
+    assert!(
+        tow(&mut r, 0.90, &mut sc),
+        "on the straight before the zone"
+    );
+    sc.ego_s = z0;
+    assert!(!tow(&mut r, 0.90, &mut sc), "off at the braking point");
+    // No wake felt: never.
+    let mut sc = Scene::tow(s, 60.0, 2.0);
+    let mut r = Run::pressure_only(&fx);
+    assert!(!tow(&mut r, 1.0, &mut sc));
+}
+
+/// The tow run only exists in Pressure.
+#[test]
+fn the_tow_run_needs_pressure() {
+    let fx = Fx::new();
+    let s = commit_scene(&fx).ego_s;
+    let sc = Scene::tow(s, 60.0, 2.0);
+    let mut r = Run::new(&fx);
+    r.reach_pressure(&sc);
+    assert!(!r.m.tow_run(), "Assess: no tow run");
+    r.step(&sc);
+    assert!(r.m.tow_run());
     let mut sup = sc.clone();
     sup.suppressed = true;
-    setup_step(&mut r, &sup, 2.0);
-    assert_eq!(r.m.setup_extra_gap(), 0.0);
-    setup_step(&mut r, &sc, 2.0);
-    assert_eq!(
-        r.m.status().counters.setup_entries,
-        1,
-        "not Pressure: no new setup"
-    );
-}
-
-/// U8: no setup unless C1 can hold two cars. With 3.25 m half widths the needed width is 15 m:
-/// a 17 m C1 passes, a 14 m C1 does not (counted).
-#[test]
-fn no_setup_without_a_two_wide_next_corner() {
-    let fx = Fx::new();
-    let wide = fx
-        .setup_station_where(|w| w > 16.0)
-        .expect("a station before a wide C1");
-    let narrow = fx
-        .setup_station_where(|w| w < 15.0)
-        .expect("a station before a 14 m C1");
-    let run = |s: f64| {
-        let mut sc = Scene::tow(s, 22.0, 2.0);
-        sc.ego_hw = 3.25;
-        sc.lead_hw = 3.25;
-        let mut r = Run::pressure_only(&fx);
-        for _ in 0..3 {
-            setup_step(&mut r, &sc, 2.0);
-        }
-        r.m.status().counters
-    };
-    let c = run(wide);
-    assert_eq!((c.setup_entries, c.refused_setup_not_two_wide), (1, 0));
-    let c = run(narrow);
-    assert_eq!(
-        (c.setup_entries, c.refused_setup_not_two_wide > 0),
-        (0, true)
-    );
-}
-
-/// U9 (Amendments 1 and 2): the extra gap lasts to C0's braking point and not after it, the
-/// exit commit window runs `T_EXIT_COMMIT_S` from C0's exit, and an expired setup returns to
-/// Pressure with a restarted dwell (`setup_expired`). The report records the gaps.
-#[test]
-fn the_setup_gap_ends_at_the_braking_point_and_the_setup_expires_after_the_exit_window() {
-    let fx = Fx::new();
-    let s = fx
-        .setup_station_where(|_| true)
-        .expect("a station within four seconds of a corner");
-    let (d0, exit0, ..) = fx.corners_from(s).unwrap();
-    let mut sc = Scene::tow(s, 22.0, 2.0);
-    let mut r = Run::pressure_only(&fx);
-    for _ in 0..3 {
-        setup_step(&mut r, &sc, 2.0);
-    }
-    let extra = r.m.setup_extra_gap();
-    assert!(extra > 0.0);
-    // Before C0's braking point the gap stays.
-    sc.ego_s = fx.track.wrap_s(s + d0 - 5.0);
-    setup_step(&mut r, &sc, 2.0);
-    assert_eq!(
-        r.m.setup_extra_gap(),
-        extra,
-        "still before the braking point"
-    );
-    assert_eq!(r.m.setup_log()[0].gap_at_brake, None);
-    // Past it the desired gap is the normal one (the setup itself continues).
-    sc.ego_s = fx.track.wrap_s(s + d0 + 5.0);
-    setup_step(&mut r, &sc, 2.0);
-    assert_eq!(
-        r.m.setup_extra_gap(),
-        0.0,
-        "no extra gap past the braking point"
-    );
-    assert!(r.m.setup.is_some());
-    assert_eq!(r.m.setup_log()[0].extra_m, extra);
-    let g = r.m.setup_log()[0]
-        .gap_at_brake
-        .expect("recorded at the braking point");
-    assert!((g - (22.0 - 2.0 * HL)).abs() < 1e-6, "{g}");
-    sc.ego_s = fx.track.wrap_s(s + exit0 - 5.0);
-    setup_step(&mut r, &sc, 2.0);
-    assert_eq!(r.m.setup_extra_gap(), 0.0);
-    assert_eq!(r.m.setup_log()[0].gap_at_exit, None);
-    // At the exit nothing is admitted (the lead is out of the tow, closing below 1), so the
-    // window runs.
-    sc.ego_s = fx.track.wrap_s(s + exit0 + 1.0);
-    sc.cars[0].1 = 60.0;
-    setup_step(&mut r, &sc, 2.0);
-    assert!(r.m.setup.is_some());
-    let rec = r.m.setup_log()[0];
-    assert!((rec.gap_at_exit.unwrap() - (60.0 - 2.0 * HL)).abs() < 1e-6);
-    assert_eq!(rec.outcome, SetupOutcome::Open);
-    let window = (T_EXIT_COMMIT_S / SIM_DT).round() as u64;
-    for _ in 0..(window - 1) {
-        setup_step(&mut r, &sc, 2.0);
-        assert!(r.m.setup.is_some(), "still inside the window");
-    }
-    assert_eq!(r.m.status().counters.setup_expired, 0);
-    setup_step(&mut r, &sc, 2.0);
-    assert_eq!(r.m.status().counters.setup_expired, 1, "expired after 3 s");
-    assert_eq!(r.m.setup_log()[0].outcome, SetupOutcome::Expired);
-    assert_eq!(r.phase(), Some(EngagementPhase::Pressure));
-    assert_eq!(
-        r.m.belief().unwrap().phase_entered_at,
-        r.tick - 1,
-        "the dwell restarts"
-    );
-    assert_eq!(r.m.status().counters.attack_entries, 0);
-    assert!(r.m.status().counters.refused_not_in_tow > 0);
-}
-
-/// Amendment 2 item 2: the exit-commit tow test admits (a) `gap <= g_des + 5 m` or (b)
-/// `gap <= g_des + e_setup + 5 m` with `closing_05 >= 1 m/s`. Here `g_des = 2 + 0.3 * 60 = 20 m`.
-#[test]
-fn the_exit_commit_tow_is_widened_by_the_setup_extra_when_closing() {
-    let fx = Fx::new();
-    let base = commit_scene(&fx);
-    let e_setup = 10.0;
-    let at = |bumper_gap: f64, closing: f64, extra: f64| {
-        let mut sc = base.clone();
-        sc.cars[0].1 = 2.0 * HL + bumper_gap;
-        sc.cars[0].3 = V - closing;
-        let mut r = Run::in_exit_window(&fx, extra);
-        let began = r.run_for(&sc, 100);
-        (began.is_some(), r.m.status().counters)
-    };
-    // (a) is unchanged: inside 25 m, whatever the closing.
-    assert!(at(24.5, 0.0, e_setup).0, "case (a)");
-    assert!(at(24.5, 0.0, 0.0).0, "case (a) without a setup extra");
-    // (b): 30 m back (beyond 25 m, inside 35 m) is admitted at closing 1.0 and refused at 0.9.
-    assert!(at(30.0, 1.0, e_setup).0, "case (b) at closing 1.0");
-    let (began, c) = at(30.0, 0.9, e_setup);
-    assert!(
-        !began && c.refused_not_in_tow > 0,
-        "case (b) refused at closing 0.9"
-    );
-    // (b) is refused beyond g_des + e_setup + 5 m (35 m) however fast the closing ...
-    let (began, c) = at(35.5, 5.0, e_setup);
-    assert!(
-        !began && c.refused_not_in_tow > 0,
-        "beyond g_des + e_setup + 5 m"
-    );
-    // ... and admitted just inside it.
-    assert!(
-        at(34.5, 5.0, e_setup).0,
-        "just inside g_des + e_setup + 5 m"
-    );
-    // Without the setup extra case (b) does not exist.
-    assert!(!at(30.0, 5.0, 0.0).0, "no extra: beyond g_des + 5 m");
-    // Not a tow at all (alongside): refused whatever the closing.
-    assert!(!at(-0.5, 5.0, e_setup).0, "no positive bumper gap");
-}
-
-/// The exit commit is the only commit path: with every commit condition holding, nothing starts
-/// without a setup. Through a real setup (entry, C0's exit) the exit commit starts the attack
-/// on C1 and ends the setup.
-#[test]
-fn only_an_exit_commit_starts_an_attack() {
-    let fx = Fx::new();
-    // No setup, every §2.2 condition holding (the default commit scene): no attack.
-    let sc = commit_scene(&fx);
-    let mut r = Run::pressure_only(&fx);
-    for _ in 0..200 {
-        r.step(&sc);
-    }
-    assert_eq!(r.m.status().counters.attack_entries, 0);
-    assert!(r.m.setup.is_none());
-    // The flow: setup at a station before C0, the ego then drives to the exit of C0.
-    let flows = |s: f64| -> Option<Run<'_>> {
-        let (_, exit0, ..) = fx.corners_from(s)?;
-        let mut sc = Scene::tow(s, 22.0, 2.0);
-        let mut r = Run::pressure_only(&fx);
-        for _ in 0..(CLOSING_1S_TICKS + 5) {
-            setup_step(&mut r, &sc, 2.0);
-        }
-        r.m.setup?;
-        sc.ego_s = fx.track.wrap_s(s + exit0 + 1.0);
-        for _ in 0..30 {
-            setup_step(&mut r, &sc, 2.0);
-            if r.phase() == Some(EngagementPhase::Attack) {
-                return Some(r);
-            }
-        }
-        None
-    };
-    let (s, r) = fx
-        .stations()
-        .filter(|&s| {
-            fx.corners_from(s)
-                .is_some_and(|(d0, ..)| d0 > 20.0 && d0 <= V * T_SETUP_S)
-        })
-        .find_map(|s| flows(s).map(|r| (s, r)))
-        .expect("an exit commit starts somewhere on the circuit");
-    let c = r.m.status().counters;
-    assert_eq!(
-        (c.setup_entries, c.attack_entries, c.setup_expired),
-        (1, 1, 0),
-        "s {s}"
-    );
-    assert!(r.m.setup.is_none(), "the commit ends the setup");
-    assert!(r.m.conflict().is_some(), "v_X is armed as for any commit");
+    r.step(&sup);
+    assert_eq!(r.phase(), Some(EngagementPhase::Assess));
+    assert!(!r.m.tow_run());
 }

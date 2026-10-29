@@ -4,24 +4,25 @@
 //! （`sim-vehicle` の `Vehicle::step` と同じ規律）。[`sim_vehicle::VehicleState`] は
 //! `&` で受け取るのみで、書き換える経路を作らない。
 
+use crate::attack::{next_corner_exit, power_limited};
 use crate::blue_flag::{BlueFlagSignal, BlueFlagStatus, BlueFlagTransport};
 use crate::controller::Controller;
 use crate::decision::{time_gap, Decision, DriverIntent, HazardContext};
 use crate::engagement::{
     AttackEnv, EngagementBelief, EngagementInput, EngagementMachine, EngagementStatus, Pressure,
-    SetupRecord,
 };
 use crate::interaction::{
-    assess_with, brake_accel, pressure_time_gap, reaction_lag, side_clearance_target, EgoBody,
-    GapLaw, PathCtx,
+    assess_with, brake_accel, pressure_time_gap, reaction_lag, side_clearance_target_with_room,
+    EgoBody, GapLaw, PathCtx, H_TOW_S,
 };
 use crate::lateral::{engagement_bounds, PathOwner};
 use crate::lock_release::LockRelease;
 use crate::model::{DriverModel, DriverModelError, DriverState};
 use crate::perception::{NeighbourTruth, PerceivedGap, PerceivedSelf, Perception};
-use crate::planner::{offset_transition_length, Plan, Planner};
+use crate::planner::{offset_transition_length, tow_factor, Plan, Planner};
 use crate::predictive::{LeadModel, PredictCtx, PredictiveStatus, UpdateCtx};
 use crate::rejoin::{Rejoin, RejoinInput};
+use crate::room::{room_violated, RoomCtx, RoomTracker};
 use crate::snapshot::{SnapshotBuffer, TrafficSnapshot};
 use crate::traffic_view::TrafficView;
 use crate::yielding::{YieldInput, YieldMachine};
@@ -113,28 +114,27 @@ pub(crate) fn lapped_by(laps_completed: &[u32], ego_id: u32, id: u32) -> bool {
 /// opponent and, in the lapping approach (ADR-0012 Amendment 2), behind a lapped in-path
 /// lead: a car that laps a backmarker closes up on it instead of settling at the normal
 /// following gap. Safety stays `v_P` / `v_S`. Otherwise the normal following gap.
-/// `setup_extra` [m] is the exit setup's extra desired gap behind the engagement opponent
-/// (redesign Amendment 1); it applies to that arm only.
+/// `tow_run` (Phase 5 A+B, A2) switches the engagement opponent's arm to the tow-run time
+/// gap [`H_TOW_S`]; it only changes the soft `v_G`.
 pub(crate) fn select_gap_law(
     model: &DriverModel,
     pressure: Option<Pressure>,
     lead: Option<u32>,
     lapped: &dyn Fn(u32) -> bool,
-    setup_extra: f64,
+    tow_run: bool,
 ) -> GapLaw {
     match (pressure, lead) {
         (Some(p), Some(id)) if id == p.opponent => GapLaw {
-            h: pressure_time_gap(model.aggression),
-            extra: setup_extra,
+            h: if tow_run {
+                H_TOW_S
+            } else {
+                pressure_time_gap(model.aggression)
+            },
         },
         (_, Some(id)) if lapped(id) => GapLaw {
             h: pressure_time_gap(model.aggression),
-            extra: 0.0,
         },
-        _ => GapLaw {
-            h: time_gap(model),
-            extra: 0.0,
-        },
+        _ => GapLaw { h: time_gap(model) },
     }
 }
 
@@ -158,6 +158,8 @@ pub struct Driver {
     /// The binding limiter of the previous tick was the engagement opponent's bound (the input
     /// of the advantage `A_str`; Phase 5 redesign §2.1).
     opp_bound: bool,
+    /// The defender's room obligations (Phase 5 A+B, B2).
+    room: RoomTracker,
     /// Pace estimates and anomaly flags of the other cars (ADR-0012). Built from the
     /// driver's own TrafficView only; draws no random numbers.
     lead_model: LeadModel,
@@ -220,6 +222,7 @@ impl Driver {
             engagement: EngagementMachine::new(),
             pressure: None,
             opp_bound: false,
+            room: RoomTracker::default(),
             lead_model: LeadModel::new(),
             last_sim_tick: 0,
             decision,
@@ -378,7 +381,7 @@ impl Driver {
             self.pressure,
             interaction.lead.map(|l| l.id),
             &lead_lapped,
-            self.engagement.setup_extra_gap(),
+            self.engagement.tow_run(),
         );
 
         // Decision → Planner → Controller。
@@ -439,7 +442,6 @@ impl Driver {
         // Suppressed whenever a higher-priority lateral owner is active or could become so
         // (Avoidance, any non-Idle blue-flag state). Its Pressure request applies to the next
         // tick's gap law; its lateral target is arbitrated below.
-        let pressure_h = pressure_time_gap(self.model.aggression);
         self.pressure = self.engagement.step(&EngagementInput {
             tick: obs.sim_tick,
             mode: intent.mode,
@@ -451,6 +453,7 @@ impl Driver {
             speed_profile: obs.speed_profile,
             gap_speeds: self.planner.gap_speeds(),
             opp_bound: self.opp_bound,
+            cd_mult: obs.own_aero_wake.cd_mult,
             opponent_laps_down: &lead_lapped,
             attack: Some(AttackEnv {
                 corridor: obs.corridor,
@@ -458,7 +461,6 @@ impl Driver {
                 envelope: &self.envelope,
                 reaction_time: self.model.reaction_time,
                 aggression: self.model.aggression,
-                pressure_h,
                 ego_half_length: obs.ego_half_length,
                 ego_half_width: obs.ego_half_width,
                 scenario_offset: obs.target_offset_m,
@@ -481,27 +483,50 @@ impl Driver {
         // the side clearance to every car in longitudinal overlap, on the side the ego is on.
         // Only the target is clamped (the Planner enters it through an OffsetPath); without an
         // overlapping car the target is returned unchanged.
+        let ego_body = EgoBody {
+            half_length: obs.ego_half_length,
+            half_width: obs.ego_half_width,
+            yaw_rel: perceived.heading_error,
+        };
+        // The room obligation (Phase 5 A+B, B2): a qualified attacker beside this car keeps the
+        // room it needs to the end of the corner. Merged with the side clearance; the body-aware
+        // limit bound applied below still wins.
+        let room = self.room.update(
+            view.relative_cars(obs.track),
+            &RoomCtx {
+                track: obs.track,
+                trajectory: obs.trajectory,
+                ego_s: perceived.s,
+                ego_t: perceived.t,
+                ego: ego_body,
+            },
+            &|| next_corner_exit(obs.track, obs.trajectory, obs.speed_profile, s_p),
+        );
         let (target_offset, target_owner) = {
             let t_ref = obs.trajectory.t_at(s_p);
             let wanted = t_ref + target_offset;
-            let clamped = side_clearance_target(
+            let clamped = side_clearance_target_with_room(
                 view.relative_cars(obs.track),
-                &EgoBody {
-                    half_length: obs.ego_half_length,
-                    half_width: obs.ego_half_width,
-                    yaw_rel: perceived.heading_error,
-                },
+                &ego_body,
                 perceived.t,
                 perceived.speed,
                 wanted,
+                room.bounds,
             );
-            if clamped == wanted {
+            let (target_offset, target_owner) = if clamped == wanted {
                 (target_offset, target_owner)
             } else {
                 let (t, owner) =
                     side_clamped(obs.corridor, s_p, obs.ego_half_width, clamped, target_owner);
                 (t - t_ref, owner)
+            };
+            if room.active {
+                // The limit bound overriding the obligation is a conflict.
+                let t_final = t_ref + target_offset;
+                self.engagement
+                    .note_room(room_violated(t_final, room.bounds));
             }
+            (target_offset, target_owner)
         };
         // 新規開始する横経路の所有者タグ（値・分岐には影響しない。TASK-4-8 B2-1）。
         self.planner.set_target_owner(target_owner);
@@ -516,6 +541,12 @@ impl Driver {
             },
             None => intent,
         };
+        // Phase 5 A+B, A1: the felt slipstream raises the power-limited speed of the free target.
+        // `None` (nothing felt, or not a power-limited station) changes nothing, bitwise.
+        self.planner.set_tow_factor(tow_factor(
+            obs.own_aero_wake.cd_mult,
+            power_limited(obs.track, obs.trajectory, obs.speed_profile, s_p),
+        ));
         let plan = self.planner.update(
             &intent,
             &perceived,
@@ -753,11 +784,6 @@ impl Driver {
     pub fn engagement_status(&self) -> EngagementStatus {
         self.engagement.status()
     }
-    /// Reporting only (redesign Amendment 2): every exit setup so far, with the gap at C0's
-    /// braking point, the gap and `closing_05` at its exit, and how it ended.
-    pub fn setup_log(&self) -> &[SetupRecord] {
-        self.engagement.setup_log()
-    }
     /// Predictive safety telemetry (ADR-0012): anomaly latches set and currently latched.
     /// Read-only; built only from this driver's delayed perception.
     pub fn predictive_status(&self) -> PredictiveStatus {
@@ -807,7 +833,7 @@ mod gap_law_tests {
 
     fn h_of(pressure: Option<Pressure>, lead: Option<u32>, laps: &[u32], ego: u32) -> f64 {
         let m = DriverModel::balanced();
-        select_gap_law(&m, pressure, lead, &|id| lapped_by(laps, ego, id), 0.0).h
+        select_gap_law(&m, pressure, lead, &|id| lapped_by(laps, ego, id), false).h
     }
 
     #[test]
@@ -835,34 +861,32 @@ mod gap_law_tests {
         assert_eq!(h_of(None, Some(1), &[], 0), normal);
     }
 
-    /// The setup's extra gap applies behind the engagement opponent only and only lowers the
-    /// gap-regulation speed `v_G`.
+    /// The tow run (A2) switches the engagement opponent's arm to `H_TOW_S` and nothing else.
     #[test]
-    fn the_setup_extra_gap_applies_to_the_engagement_opponent_only_and_lowers_v_g() {
+    fn the_tow_run_gap_applies_to_the_engagement_opponent_only() {
         let m = DriverModel::balanced();
         let p = Some(Pressure { opponent: 2 });
-        let none = |id| select_gap_law(&m, p, Some(id), &|_| false, 0.0);
-        let with = |id| select_gap_law(&m, p, Some(id), &|_| false, 12.0);
-        assert_eq!(with(2).extra, 12.0);
-        assert_eq!(with(3), none(3), "another lead: no extra gap");
-        assert_eq!(none(2).extra, 0.0);
+        let law = |pr, id, tow| select_gap_law(&m, pr, Some(id), &|_| false, tow);
+        assert_eq!(law(p, 2, true).h, H_TOW_S);
+        assert_eq!(law(p, 2, false).h, pressure_time_gap(m.aggression));
+        assert_eq!(law(p, 3, true), law(p, 3, false), "another lead: unchanged");
+        assert_eq!(
+            law(None, 2, true),
+            law(None, 2, false),
+            "no pressure: unchanged"
+        );
+        assert!(
+            H_TOW_S < pressure_time_gap(m.aggression),
+            "the tow run closes up"
+        );
+        // Only the soft v_G moves: a smaller desired gap gives a higher gap speed.
         let lead = crate::interaction::Lead {
             id: 2,
             gap: 30.0,
             ds: 35.0,
             speed: 50.0,
         };
-        let (a, b) = (none(2), with(2));
-        assert!((b.desired_gap(60.0) - a.desired_gap(60.0) - 12.0).abs() < 1e-9);
-        assert!(
-            b.speed(&lead, 60.0) < a.speed(&lead, 60.0),
-            "only lowers v_G"
-        );
-        // No pressure request: the setup extra is not applied.
-        assert_eq!(
-            select_gap_law(&m, None, Some(2), &|_| false, 12.0).extra,
-            0.0
-        );
+        assert!(law(p, 2, true).speed(&lead, 60.0) > law(p, 2, false).speed(&lead, 60.0));
     }
 
     #[test]

@@ -362,15 +362,12 @@ pub(crate) fn required_decel(v_c: f64, gap: f64, v: f64, tau: f64) -> f64 {
 pub struct GapLaw {
     /// Following time gap [s].
     pub h: f64,
-    /// Extra desired gap [m] (the exit setup of the committed pass, Phase 5 redesign
-    /// Amendment 1: it only lowers the speed). 0 outside a setup.
-    pub extra: f64,
 }
 
 impl GapLaw {
-    /// `g_des = d0 + h v + extra` [m].
+    /// `g_des = d0 + h v` [m].
     pub fn desired_gap(&self, v: f64) -> f64 {
-        D0_M + self.h * v.max(0.0) + self.extra
+        D0_M + self.h * v.max(0.0)
     }
 
     /// `v_G = v_c + k (g - g_des)` [m/s] (not clamped).
@@ -383,6 +380,13 @@ impl GapLaw {
 pub(crate) fn pressure_time_gap(aggression: f64) -> f64 {
     PRESSURE_H_BASE_S + PRESSURE_H_SPAN_S * (1.0 - aggression.clamp(0.0, 1.0))
 }
+
+/// The time gap `h` of the tow run (Phase 5 A+B, A2): behind the Pressure opponent in a felt
+/// wake on a power-limited straight the follower closes to `d0 + H_TOW_S v` instead of the
+/// Pressure gap [s].
+pub(crate) const H_TOW_S: f64 = 0.05;
+/// Qualifying overlap (Phase 5 A+B, B1): the nose this far past the other car's tail [m].
+pub(crate) const Q_OVERLAP_M: f64 = 1.0;
 
 /// Lateral gap kept to a car alongside, over the sum of the yaw-projected half widths [m]
 /// (Phase 5 P5-A1 side clearance).
@@ -426,6 +430,7 @@ pub(crate) struct EgoBody {
 ///
 /// The clamp only changes the *target*; the Planner starts an `OffsetPath` transition to it,
 /// so the ego is never moved by a step.
+#[cfg(test)]
 pub(crate) fn side_clearance_target(
     cars: impl Iterator<Item = PerceivedCar>,
     ego: &EgoBody,
@@ -433,9 +438,31 @@ pub(crate) fn side_clearance_target(
     ego_v: f64,
     t_target: f64,
 ) -> f64 {
+    side_clearance_target_with_room(
+        cars,
+        ego,
+        ego_t,
+        ego_v,
+        t_target,
+        (f64::NEG_INFINITY, f64::INFINITY),
+    )
+}
+
+/// [`side_clearance_target`] with the room obligation (Phase 5 A+B, B2): `room = (lower, upper)`
+/// are the track-local bounds of [`room_bound`] (`(-inf, +inf)` without an obligation, which is
+/// bitwise [`side_clearance_target`]), merged with the keep-out bounds before the target is
+/// clamped. The body-aware limit bound is applied by the caller afterwards and wins.
+pub(crate) fn side_clearance_target_with_room(
+    cars: impl Iterator<Item = PerceivedCar>,
+    ego: &EgoBody,
+    ego_t: f64,
+    ego_v: f64,
+    t_target: f64,
+    room: (f64, f64),
+) -> f64 {
     let (ego_hl, ego_hw) = projected_half_extents(ego.half_length, ego.half_width, ego.yaw_rel);
-    let mut lower = f64::NEG_INFINITY;
-    let mut upper = f64::INFINITY;
+    let mut lower = room.0;
+    let mut upper = room.1;
     for c in cars {
         let (c_hl, c_hw) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
         let keep_out = ego_hl + c_hl + SIDE_KEEP_OUT_LONG_MARGIN_M;
@@ -462,6 +489,19 @@ pub(crate) fn side_clearance_target(
         return 0.5 * (lower + upper);
     }
     t_target.clamp(lower, upper)
+}
+
+/// The room obligation as bounds on the defender's track-local lateral target (B2): a qualified
+/// attacker X on side `sigma` (`+1` left, `-1` right) holds the offset `q_x = t_X - t_ref(s_X)`;
+/// the defender's offset `q = t - t_ref_ego` must satisfy `sigma (q_x - q) >= required`, so on the
+/// left it is `t <= t_ref_ego + q_x - required` and on the right `t >= t_ref_ego + q_x +
+/// required`. Returns `(lower, upper)`.
+pub(crate) fn room_bound(sigma: f64, q_x: f64, t_ref_ego: f64, required: f64) -> (f64, f64) {
+    if sigma > 0.0 {
+        (f64::NEG_INFINITY, t_ref_ego + q_x - required)
+    } else {
+        (t_ref_ego + q_x + required, f64::INFINITY)
+    }
 }
 
 /// The lead and the worst-case safety bound over the perceived cars (`cars` in any order):
@@ -1031,7 +1071,7 @@ mod tests {
 
     #[test]
     fn gap_law_regulates_around_the_desired_gap() {
-        let law = GapLaw { h: 0.6, extra: 0.0 };
+        let law = GapLaw { h: 0.6 };
         let v = 40.0;
         let g_des = law.desired_gap(v);
         assert_eq!(g_des, D0_M + 0.6 * v);

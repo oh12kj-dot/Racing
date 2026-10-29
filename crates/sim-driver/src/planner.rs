@@ -271,6 +271,22 @@ pub(crate) fn offset_transition_length(
 // [`deliverable_brake_decel`] はこの 2 つの天井を織り込んだうえで、
 // `speed.rs::brake_decel` と同型に drag を独立に加える。
 
+/// Largest slipstream factor of the free target (Phase 5 A+B, A1).
+pub(crate) const K_TOW_MAX: f64 = 1.06;
+
+/// The factor `k_tow = clamp(cd_mult^(-1/3), 1, K_TOW_MAX)` by which a felt wake (`cd_mult < 1`,
+/// the previous tick's `AeroWake`) raises the power-limited speed, or `None` when nothing is felt
+/// (`cd_mult == 1.0` exactly: solo cars and cars outside any wake) or the station is not
+/// power-limited (a corner or a braking zone). The exponent is that of the power-limited
+/// terminal speed, which scales as `Cd^(-1/3)`.
+pub(crate) fn tow_factor(cd_mult: f64, power_limited: bool) -> Option<f64> {
+    if cd_mult == 1.0 || !power_limited || cd_mult.is_nan() {
+        return None;
+    }
+    let k = cd_mult.powf(-1.0 / 3.0).clamp(1.0, K_TOW_MAX);
+    (k > 1.0).then_some(k)
+}
+
 /// Planner の状態（平滑化のための前 tick 値）。
 #[derive(Default)]
 pub struct Planner {
@@ -291,6 +307,9 @@ pub struct Planner {
     /// regulation `v_G` (`+inf` when it is not active). Engagement counts a tick as held up
     /// when `v_gap < v_free`. Read-only telemetry for the engagement machine.
     last_gap_speeds: (f64, f64),
+    /// The felt-slipstream factor `k_tow > 1` of the free target (Phase 5 A+B, A1). `None` (the
+    /// default) leaves every expression as it was.
+    k_tow: Option<f64>,
     /// The car's own designed lateral gain table (spec, precision). When set,
     /// [`Planner::interrupt_with_settling`] bounds the settling time by its closed-loop
     /// bandwidth above the blend start speed (Amendment 2 item 3). `None` (the default) is
@@ -339,6 +358,12 @@ impl Planner {
     /// 経路の値・Planner の分岐には影響しない。
     pub fn set_target_owner(&mut self, owner: PathOwner) {
         self.target_owner = owner;
+    }
+
+    /// Sets the felt-slipstream factor of the free target for the next update (Phase 5 A+B, A1):
+    /// `None` (nothing felt, or not a power-limited station) changes nothing.
+    pub(crate) fn set_tow_factor(&mut self, k: Option<f64>) {
+        self.k_tow = k;
     }
 
     /// Sets the BlueFlag absolute speed cap [m/s] (B2 Amendment 4). `None` (default) is
@@ -533,8 +558,12 @@ impl Planner {
         // --- 2. 目標速度 ---
         let v = perceived.speed.max(0.0);
         let v_cap = speed_profile.v_at(s); // 物理限界。T-AI-04 の上限。
-                                           // TASK-2-5: `v_cap` は車軸荷重移動込みで物理的に正しい。残すのはドライバー
-                                           // モデル由来のマージンだけ（低スキルほど大きい・曲率で重み付けはしない）。
+                                           // A+B A1: in a felt wake at a power-limited station the physical limit is `k_tow` higher
+                                           // (the profile assumes neutral drag); the T-AI-04 clamp becomes `k_tow v_cap`. Without a
+                                           // felt wake this is `v_cap` itself, bitwise.
+        let v_cap_eff = self.k_tow.map_or(v_cap, |k| v_cap * k);
+        // TASK-2-5: `v_cap` は車軸荷重移動込みで物理的に正しい。残すのはドライバー
+        // モデル由来のマージンだけ（低スキルほど大きい・曲率で重み付けはしない）。
         let corner_margin = corner_margin(model);
 
         // 先読み区間で後退パスを局所再現。ブレーキングポイントは「探さず」に導く。
@@ -551,7 +580,7 @@ impl Planner {
             H_MAX,
         );
 
-        let mut v_horizon = v_cap;
+        let mut v_horizon = v_cap_eff;
         let mut a_min = a_ref;
         let mut d = HORIZON_STEP_M;
         while d <= horizon {
@@ -591,9 +620,12 @@ impl Planner {
         }
 
         let pace_scale = pace_scale(model, confidence);
-        let v_pace = v_cap * pace_scale;
+        let v_pace = v_cap_eff * pace_scale;
 
-        let mut v_target = v_cap.min(v_cap * corner_margin).min(v_horizon).min(v_pace);
+        let mut v_target = v_cap_eff
+            .min(v_cap_eff * corner_margin)
+            .min(v_horizon)
+            .min(v_pace);
 
         // TASK-4-4 A-4（是正 5）: オフセット経路の曲率が基準線より大きいときだけ、
         // その地点で許される横加速度から `v_target` を絞る。`v_cap` 自体は変えない
@@ -636,8 +668,8 @@ impl Planner {
             v_free = v_free.min(cap);
         }
 
-        v_target = clamp(v_target, 0.0, v_cap); // ★構造的保証・省略禁止（T-AI-04）。
-        v_free = clamp(v_free, 0.0, v_cap);
+        v_target = clamp(v_target, 0.0, v_cap_eff); // ★構造的保証・省略禁止（T-AI-04）。
+        v_free = clamp(v_free, 0.0, v_cap_eff);
         self.last_gap_speeds = (v_free, v_gap);
 
         // --- 3. 先読み距離 ---
@@ -766,9 +798,88 @@ mod interaction_law_tests {
             &DriverModel::balanced(),
             0.7,
             interaction,
-            &GapLaw { h: 0.6, extra: 0.0 },
+            &GapLaw { h: 0.6 },
             0.0,
         )
+    }
+
+    /// A+B U1: `k_tow = clamp(m^(-1/3), 1, 1.06)`, nothing at `m == 1.0` or off the power-limited
+    /// stations.
+    #[test]
+    fn tow_factor_follows_the_cube_root_and_is_absent_without_a_felt_wake_or_off_a_straight() {
+        let k = tow_factor(0.85, true).expect("felt wake on a straight");
+        assert!((k - 1.0557).abs() < 1e-4, "{k}");
+        assert_eq!(tow_factor(1.0, true), None, "m == 1.0: nothing runs");
+        assert_eq!(tow_factor(0.85, false), None, "corner or braking zone");
+        assert_eq!(tow_factor(0.5, true), Some(K_TOW_MAX), "clamped");
+        assert_eq!(tow_factor(1.2, true), None, "never above 1.0");
+        assert_eq!(tow_factor(f64::NAN, true), None);
+    }
+
+    /// A+B U1: the free target scales with `k_tow` only at the stations the driver marks
+    /// power-limited; without it the Planner is bitwise unchanged; the T-AI-04 clamp is
+    /// `k_tow v_cap`.
+    #[test]
+    fn the_free_target_uses_k_tow_and_without_it_is_bitwise_unchanged() {
+        let fx = fx();
+        let s = (0..(fx.track.length() / 5.0) as usize)
+            .map(|k| k as f64 * 5.0)
+            .filter(|&s| {
+                crate::attack::power_limited(&fx.track, &fx.trajectory, &fx.speed_profile, s)
+            })
+            .max_by(|a, b| {
+                fx.speed_profile
+                    .v_at(*a)
+                    .total_cmp(&fx.speed_profile.v_at(*b))
+            })
+            .expect("a straight");
+        let v_cap = fx.speed_profile.v_at(s);
+        let target = |k: Option<f64>, touch: bool| {
+            let intent = DriverIntent {
+                mode: DriverMode::FreeAir,
+                target_gap: 0.6,
+                avoidance: None,
+            };
+            let perceived = PerceivedSelf {
+                s,
+                t: fx.trajectory.t_at(s),
+                speed: v_cap,
+                within_limits: true,
+                ..PerceivedSelf::zeroed()
+            };
+            let mut pl = Planner::new();
+            if touch {
+                pl.set_tow_factor(k);
+            }
+            let p = pl.update(
+                &intent,
+                &perceived,
+                &fx.trajectory,
+                &fx.corridor,
+                &fx.speed_profile,
+                &fx.track,
+                &fx.envelope,
+                &DriverModel::balanced(),
+                0.7,
+                &Interaction::none(8.0, 0.4),
+                &GapLaw { h: 0.6 },
+                0.0,
+            );
+            (p.v_target, pl.gap_speeds().0)
+        };
+        let base = target(None, false);
+        assert_eq!(
+            target(None, true),
+            base,
+            "None is the unset planner, bitwise"
+        );
+        let k = 1.0557;
+        let (v, v_free) = target(Some(k), true);
+        // Higher, never more than `k` times, and within the raised T-AI-04 clamp. (The braking
+        // reach `v_horizon` is unchanged and caps the gain near a corner.)
+        assert!(v > base.0 && v <= base.0 * k + 1e-9, "{v} vs {}", base.0);
+        assert!(v <= k * v_cap + 1e-9 && v_free <= k * v_cap + 1e-9);
+        assert!(v_free > base.1);
     }
 
     /// One Planner tick at `s` with the request `(owner, offset)`; returns the path held after it.
@@ -803,7 +914,7 @@ mod interaction_law_tests {
             &DriverModel::balanced(),
             0.7,
             &Interaction::none(8.0, 0.4),
-            &GapLaw { h: 0.6, extra: 0.0 },
+            &GapLaw { h: 0.6 },
             offset,
         );
         pl.lateral_path().map(|(o, p)| (o, p.as_offset_path()))
@@ -884,7 +995,7 @@ mod interaction_law_tests {
     fn gap_regulation_applies_only_in_following() {
         let fx = fx();
         let ia = with_lead();
-        let law = GapLaw { h: 0.6, extra: 0.0 };
+        let law = GapLaw { h: 0.6 };
         let lead = ia.lead.unwrap();
         let v_g = law.speed(&lead, V);
         assert!(v_g < V, "the scenario is binding: v_G = {v_g}");

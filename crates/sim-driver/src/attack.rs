@@ -158,6 +158,41 @@ pub(crate) fn corner_ahead(
     CornerAhead { exit, inside_sign }
 }
 
+/// Whether `s` is a power-limited station of the reference (Phase 5 A+B, A1/A2): the reference
+/// line is straight there (`|kappa| < KAPPA_STRAIGHT`), the profile does not decrease (no braking
+/// zone). The felt slipstream raises the physical speed limit only at such stations.
+pub(crate) fn power_limited(
+    track: &Track,
+    trajectory: &Trajectory,
+    profile: &SpeedProfile,
+    s: f64,
+) -> bool {
+    trajectory.curvature_at(track.wrap_s(s)).abs() < KAPPA_STRAIGHT
+        && !decreasing(track, profile, s)
+}
+
+/// Distance from `s` to the exit of the corner the car is in or approaches (the room obligation's
+/// end, B2): inside a braking zone the corner of that zone, otherwise the corner of the next one.
+/// `None` without a braking zone in a lap.
+pub(crate) fn next_corner_exit(
+    track: &Track,
+    trajectory: &Trajectory,
+    profile: &SpeedProfile,
+    s: f64,
+) -> Option<f64> {
+    let ahead = braking_ahead(track, profile, s);
+    if ahead.in_zone {
+        let limit = 2 * (track.length() / SCAN_STEP_M).ceil() as usize;
+        let mut e = 1usize;
+        while e < limit && decreasing(track, profile, s + e as f64 * SCAN_STEP_M) {
+            e += 1;
+        }
+        return Some(corner_ahead(track, trajectory, s, 0.0, e as f64 * SCAN_STEP_M).exit);
+    }
+    let (d0, d1) = (ahead.start?, ahead.end?);
+    Some(corner_ahead(track, trajectory, s, d0, d1).exit)
+}
+
 /// Whether the reference line at `s` is straight and the ego is outside a braking zone. Test
 /// fixtures only: the committed pass has no straight/braking trigger (redesign §3).
 #[cfg(test)]

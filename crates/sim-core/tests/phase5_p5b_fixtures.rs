@@ -510,21 +510,6 @@ fn run(fx: &Fixture) -> Run {
         }
     }
     writeln!(log, "attacker engagement counters: {}", r.counters).unwrap();
-    // Information only (redesign Amendment 2): each exit setup with the gap at C0's braking
-    // point, the gap and closing_05 at C0's exit, and how it ended. No predicate reads it.
-    for (k, rec) in drv.setup_log().iter().enumerate() {
-        writeln!(
-            log,
-            "setup {k}: entry tick {} extra {:.1} m, gap at C0 braking point {:?}, gap at C0 exit {:?}, closing_05 at exit {:?}, outcome {:?}",
-            rec.entry_tick,
-            rec.extra_m,
-            rec.gap_at_brake.map(|g| (g * 100.0).round() / 100.0),
-            rec.gap_at_exit.map(|g| (g * 100.0).round() / 100.0),
-            rec.closing_at_exit.map(|g| (g * 100.0).round() / 100.0),
-            rec.outcome,
-        )
-        .unwrap();
-    }
     writeln!(
         log,
         "v_G out of path (information): {} of {} Attack ticks ({:.2} %), mean closing {:.2} m/s",
