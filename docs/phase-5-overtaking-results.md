@@ -674,3 +674,37 @@ point the attacker was 63 m back.
 - Criterion 3: one centre-gap interval below 6 m for more than 1 s (82 ticks).
 
 **Pressure followers.** The minimum bumper gap was 3.2 m in all three races.
+
+## GT-style run 2 (2026-10-29, Amendment 1: dive window 3d278a1, paced-lap harness 96cbb18)
+
+**Failure 2 of the GT-style design.** Under the stop rule this returns to the user. The races were run once, for
+information only; the bounded audit was not run.
+
+**Fixtures.**
+
+| Fixture | Result | Detail |
+|---|---|---|
+| S-03 | PASS | 14 attacks, 1 completion, 1 minor incident, 2 alongside episodes |
+| S-09 | PASS | — |
+| S-10 | PASS | — |
+| S-12 | PASS | — |
+| S-04 | FAIL | 7 attacks (5 Braking), 0 alongside, 0 completions |
+| S-11a | FAIL | Q did not hold at the braking point: 12.5 m apart |
+| S-11b | FAIL | room obligation on for 472 ticks without qualification |
+| S-13 | FAIL | the attacker braked 24 m later than the lead, but the gap at the lead's braking point was 19.5 m (limit 6 m) |
+| S-13b | FAIL | the anomaly was latched 21 ticks after the scripted braking (limit 12) — safety-relevant |
+
+**Races.**
+
+| Race | Attack entries (Braking) | Alongside | Completions | Overtakes | Pair incidents |
+|---|---|---|---|---|---|
+| R1 | 18 | 0 | 0 | 0 | 0 |
+| R2 | 12 | 0 | 0 | 0 | 0 |
+| mixed | 23 | 0 | 0 | 0 | 0 |
+
+Braking-label entries summed over the races: 40 of 53.
+
+- **R.1a:** FAIL. p = 0/53 and λ = 0, so both are below their bands, and the completion gates fail.
+- **Criterion 1:** FAIL in two races. In R2 and mixed, engagement cars ran up to 36.6 m beyond the limits at
+  s ≈ 3597, mostly while REJOIN was active: "Engagement+rejoin" 1,301 and 1,187 car-ticks. These are dive
+  overshoots, not contacts.

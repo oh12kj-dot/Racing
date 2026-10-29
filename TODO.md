@@ -57,7 +57,7 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-**ユーザー判断待ち: Phase 5 追い抜き（A+B+R run 1 不合格、Opus は範囲内修正なしと裁定）。** 選択肢は HANDOFF を参照（推奨は DRS ＋ 欠陥 ii/iii）。
+**ユーザー判断待ち: Phase 5 追い抜き GT 方式が2回不合格（stop rule）。** 継続する場合、S-13b の異常検知の遅れ（安全）を最優先で直す。
 
 ## 別件（B2外）
 
