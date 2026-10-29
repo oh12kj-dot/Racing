@@ -265,3 +265,136 @@ Avoidance keeps its priority over everything.
 
 - Failure 1 of any item allows one Opus amendment, with evidence.
 - Failure 2 returns to the user. There are no further design cycles without the user.
+
+## Amendment R (realistic risk and incidents, user requirement 2026-10-29)
+
+**OPUS DESIGN DECISION.** The user requires racing with some risk: incidents should occur, but not too many
+("accidents can happen … completely zero is strange … too many would also be strange"). This replaces every "0
+contacts in attack phases" requirement of this contract. §2 and §3 are unchanged in structure. R adds one risk
+parameter that scales margins inside an engagement pair only.
+
+### R1. Risk appetite (causes only; no random results)
+
+**Definition.**
+
+- `r = saturate(0.6·risk_tolerance + 0.4·aggression)`, from `DriverModel`. It is fixed per driver.
+- There is no new RNG.
+- Uncertainty comes only from the existing per-driver seeded causes:
+  - perception noise (`spatial_awareness`): the opponent's `ds`, `t`, speed and `t_dot`;
+  - mistake biases (`error_rate`): steering and brake.
+- `r` applies only between an **engagement pair**: the attacker and its latched opponent, or a defender and a
+  car that triggers its room obligation (B2).
+- Every other car keeps the full margins.
+
+**Constants.** Every value goes from the unchanged base at `r = 0` to the smallest risk margin at `r = 1`.
+
+| Margin | Formula with `r` | At `r = 0` | At `r = 1` |
+|---|---|---|---|
+| Side clearance between the pair | `SIDE_CLEARANCE_M·(1 − 0.5·r)` | 0.6 m | 0.3 m |
+| Defender room `required` (B2): it may squeeze | `Σhw + max(0.1, 0.6 − 0.5·r_def)` | Σhw + 0.6 m | Σhw + 0.1 m |
+| Attacker's own Q threshold (`Q_OVERLAP_M`); the defender keeps its own 1.0 | `1.0 − 0.6·r_att` | 1.0 m | 0.4 m |
+| `v_X` margin, in place of `D_PRED_M` in `conflict_bound` | `1.0·(1 − 0.7·r_att)` | 1.0 m | 0.3 m |
+| `two_wide_ok` extra | `1.4·(1 − 0.5·r_att)` | 1.4 m | 0.7 m |
+| Late braking: the planner's braking decel on the attack line, in Attack and Alongside only | `× (1 + 0.05·r_att)` | × 1.00 | × 1.05 |
+
+**Notes on the table.**
+
+- The two Q thresholds can disagree (the attacker's is lower), and that mismatch is the dive misjudgement.
+- The late-braking factor is applied to the conservative planning decel `a_min`, never to `v_cap`. It can run
+  the car wide physically.
+- The body-aware limit margin (0.5 m) is unchanged.
+
+**What remains guaranteed for every car, whatever `r`:**
+
+- `v_P`, `v_S` and `D_PRED_M` against in-path traffic;
+- the predictive following of non-paired cars;
+- Avoidance, with its priority and triggers;
+- gate T against third cars;
+- side clearance to non-paired cars;
+- REJOIN-1;
+- controls-only output, determinism, and solo and no-signal runs bitwise. `r` acts only while an engagement
+  pair exists.
+
+### R2. What happens on contact today
+
+- `sim-core/src/contact.rs` applies a penalty spring-damper force on OBB overlap:
+  - spring `3.0e5 N/m`;
+  - critical damping on the closing speed;
+  - the wrench enters `sim-vehicle` as an external force.
+- Spins, run-offs and lost places therefore emerge physically, and REJOIN-1 handles a car that goes off track.
+- There is no damage model and no retirement.
+- **Ruling:** that is adequate for this scope.
+  - Damage would need either a change to frozen vehicle parameters, or a new sim-core/race-classification
+    contract.
+  - It is out of scope and recorded as future work (R-DMG).
+  - A car that has not rejoined within 60 s counts as **stranded**: the stand-in for a retirement in reporting.
+
+### R3. Incident bands (they replace the zero-contact requirements)
+
+**Definitions.**
+
+- **Incident:** one contact run between the same pair, with runs merged if less than 1.0 s apart.
+- **Major:**
+  - within 5 s after the incident, either car has |heading error| > 60°; or
+  - a wheel goes more than 1 m beyond the limits; or
+  - a car is stranded.
+- **Minor:** every other incident.
+
+**Per 60-minute race, 24 cars (R1, R2, mixed).**
+
+- Engagement-pair incidents, summed over the three races: in **[2, 24]**. Each race has at most **8**.
+- The per-attack contact rate (episodes with an incident divided by attack episodes, over the three races): in
+  **[2 %, 25 %]**.
+- Major incidents: at most **2 per race**. Stranded cars: at most **1 per race**.
+- At least **75 %** of incidents are minor.
+- Contacts that involve no engagement pair, outside the excluded windows (following, rear-end): **0**.
+- No deadlock.
+- Criterion 1 integrity holds outside **incident windows**. An incident window runs from the incident to REJOIN
+  exit plus 5 s, or to 10 s after the incident if there is no REJOIN.
+- Criteria 2–4 are unchanged.
+
+**Real-racing reasoning.**
+
+- A 60-minute GT sprint with about 24 cars typically has a handful of contacts:
+  - mostly door-banging and nudges at the dive points;
+  - one or two spins;
+  - occasionally a retirement.
+- Contact in about one attack in ten is normal. Zero contacts in about 30 attacks looks staged. More than one in
+  four looks like a demolition derby.
+- Following accidents with no pass in progress are rare enough in that setting to require 0.
+
+### R4. Composition with the A+B acceptance (§7)
+
+**Still 0 contacts:**
+
+- S-09 and S-10 (negatives);
+- S-11b (no qualifying overlap; `v_X` armed);
+- **S-11a with both cars at `r = 0`** (`risk_tolerance = aggression = 0`). This is the rule test.
+
+**Bounded rate:**
+
+- S-03, S-04 and S-07: incidents in fewer than 25 % of attack episodes, with 0 major incidents. S-07 still
+  requires every Alongside episode to end in Complete or Abort.
+- **New S-12, high risk:** S-11a's geometry with both cars at `r = 1`.
+  - Contact is allowed.
+  - Required: no NaN, 0 major incidents, and both cars finish the corner within the limits, or rejoin.
+
+**Unit tests (added to §7 U).**
+
+1. `r` and each scaled margin are correct at `r` = 0, 0.5 and 1.
+2. Non-paired cars keep the full margins: negative.
+3. With no engagement pair, the result is bitwise.
+
+**Order and stop rule.**
+
+1. Sonnet completes A+B as committed: U and W, with `r` absent.
+2. Sonnet implements R: its U tests, then W.
+3. **One** preregistered combined run:
+   - the F fixtures;
+   - the bounded Opus audit, which adds the question "can `r` reduce any margin to a non-paired car?";
+   - the races;
+   - B2 v13, the grid test and REJOIN-1.
+- The races must meet both §7's targets (at least 5 completions and at least 5 overtakes per race) and the R3
+  bands.
+- **Stop rule:** failure 1 allows one Opus amendment. Failure 2 returns to the user.
+- **Sonnet effort:** high.
