@@ -454,6 +454,34 @@ impl World {
         Ok(id)
     }
 
+    /// [`World::spawn_with_driver`] with an initial forward speed [m/s] (a rolling start; the
+    /// wheels are initialised rolling, see `Vehicle::new_with_velocity`). For harnesses that need
+    /// a stated release state; `0.0` is exactly [`World::spawn_with_driver`].
+    pub fn spawn_with_driver_rolling(
+        &mut self,
+        params: VehicleParams,
+        start_s: f64,
+        start_t: f64,
+        model: DriverModel,
+        rng: Rng,
+        speed: f64,
+    ) -> Result<VehicleId, WorldError> {
+        let id = self.spawn_with_driver(params, start_s, start_t, model, rng)?;
+        if speed != 0.0 {
+            let entry = &mut self.vehicles[id.0];
+            let state = entry.vehicle.state();
+            let (position, yaw) = (state.position, state.yaw());
+            let forward = Vec3::new(yaw.cos(), 0.0, -yaw.sin());
+            entry.vehicle = Vehicle::new_with_velocity(
+                entry.vehicle.params().clone(),
+                position,
+                yaw,
+                forward * speed,
+            )?;
+        }
+        Ok(id)
+    }
+
     /// スポーン座標を検証し、静的つり合いの車高で [`Vehicle`] を構築する。
     fn build_vehicle(
         &self,

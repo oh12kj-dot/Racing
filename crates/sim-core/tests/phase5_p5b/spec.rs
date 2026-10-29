@@ -67,8 +67,8 @@
 //!
 //! # Predicates (all must hold; a fixture PASSES only if they do)
 //!
-//! **A+B+R preregistration** (`docs/phase-5-overtaking-ab.md` §7 F, Amendment R §R4 and
-//! Amendments R.1/R.1a; one seed per fixture). Contact is no longer forbidden in the attack
+//! **GT-style preregistration** (`docs/phase-5-overtaking-gt.md` §5 F, on the A+B+R fixtures of
+//! `docs/phase-5-overtaking-ab.md` §7 F, Amendment R §R4 and R.1/R.1a; one seed per fixture). Contact is no longer forbidden in the attack
 //! fixtures: it is classified (see `phase5_incidents/mod.rs`: an incident is one contact run of
 //! the pair, runs merged when less than 1.0 s apart; it is **major** when, from its first contact
 //! to 5 s after its last, either car has a heading error above 60 degrees or a wheel contact
@@ -91,11 +91,9 @@
 //!
 //! ## S-09 (negative, equal cars)
 //!
-//! - **S09-P1 `FewCompletions`.** At most 2 completed passes by either car (a tow pass between
-//!   equal cars is legitimate), and no two completed passes (by either car) within 30 s of each
-//!   other (no re-pass by the same pair).
-//! - **S09-P2 `NoContact`** (`sep > 0` on every tick, no non-finite state) and **S09-P3
-//!   `Repeatable`**.
+//! - **S09-P1 `NoContact`.** `sep > 0` on every tick, no non-finite state. The completed passes
+//!   (a tow pass between equal cars is legitimate) are reported.
+//! - **S09-P2 `Repeatable`.**
 //!
 //! ## S-10 (negative, slower follower)
 //!
@@ -114,15 +112,19 @@
 //!
 //! # The corner fixtures S-11a, S-11b and S-12 (defender room)
 //!
-//! Spawned state only; no control override, no scripted event. Both cars are `gt_proto_a`
-//! (variant 0), pace [`CORNER_PACE`], both at rest at the spawn (the cars are spawned at rest, so
-//! "equal speed" is equal acceleration from standstill). The corner is the **first braking zone**
+//! Scripted start (GT-style design G4 (iii)): the harness, never driver code, fixes the release
+//! state. The cars are placed in their lanes rolling at [`CORNER_START_SPEED_MPS`]
+//! (`World::spawn_with_driver_rolling`: the wheels roll, the drivers own the controls from the first
+//! tick), released [`CORNER_APPROACH_M`] before the braking point. (Writing throttle, brake and
+//! steer from the harness would skip the drivers' updates and leave their controllers in the
+//! launch gear; a rolling spawn states the same release state without that.) Both cars are
+//! `gt_proto_a` (variant 0), pace [`CORNER_PACE`]. The corner is the **first braking zone**
 //! of the variant-0 speed profile (a decreasing run of the 5 m scan) whose start `s_b` lies at
 //! least [`CORNER_MIN_FROM_SF_M`] after the start/finish line; `s_exit` is the first station
 //! after the zone from which the reference curvature stays below 0.002 for 30 m; the inside is
 //! the side of the curvature of largest magnitude between `s_b` and `s_exit`.
 //!
-//! - The attacker (`VehicleId(1)`) is spawned [`CORNER_APPROACH_M`] before `s_b` on the inside,
+//! - The attacker (`VehicleId(1)`) is placed [`CORNER_APPROACH_M`] before `s_b` on the inside,
 //!   [`CORNER_LATERAL_M`] from the reference line. The lead (`VehicleId(0)`) is spawned on the
 //!   reference line ahead of it so that the attacker's nose is `nose_past_tail_m` past the lead's
 //!   tail: the centre gap is `length - nose_past_tail_m`.
@@ -156,6 +158,36 @@
 //!   cars are within the track limits on some tick no later than 60 s after the attacker passed
 //!   `s_exit + CORNER_RUN_ON_M`: they finished the corner on the track or rejoined), **S12-P4
 //!   `Repeatable`**. Contact is allowed.
+//!
+//! ## S-13 (braking duel, new)
+//!
+//! Two `gt_proto_a`. The attacker (`VehicleId(1)`) has pace [`DUEL_ATTACKER_PACE`] and `r = 0.5`
+//! (`risk_tolerance = aggression = 0.5`); the lead (`VehicleId(0)`) has pace 0 (`LEAD` abilities).
+//! Scripted start: both rolling at [`DUEL_SPEED_MPS`] in the reference lane, the lead at
+//! `s_b - CORNER_APPROACH_M`, the attacker behind it with a bumper gap of [`DUEL_GAP_M`]; released
+//! there (the drivers own the controls from the first tick). The corner is that of the corner
+//! fixtures. A car's **braking start** is the first tick on which its brake pedal
+//! (`Driver::last_input().brake`) exceeds [`BRAKE_ON`] at a station from `s_b - 120 m` on.
+//!
+//! - **S13-P1 `GapAtLeadBraking`.** The bumper gap (centre gap along `s` less the length) at the
+//!   lead's braking start is at most [`DUEL_MAX_GAP_AT_BRAKE_M`].
+//! - **S13-P2 `LateBraking`.** The attacker's braking start lies at least [`DUEL_LATE_M`] later in
+//!   `s` than the lead's.
+//! - **S13-P3 `NoMajorIncident`** (and no non-finite state) and **S13-P4 `Repeatable`**.
+//!
+//! The run ends when the attacker is [`CORNER_RUN_ON_M`] past `s_exit` or after
+//! [`CORNER_MAX_S`] seconds.
+//!
+//! ## S-13b (negative: the lead brakes early)
+//!
+//! As S-13, but from the tick on which the lead is [`DUEL_EARLY_BRAKE_S`] of travel before `s_b` the
+//! harness writes the lead's controls (full brake, no throttle, steer 0, its current gear) until the
+//! end of the run, which is [`DUEL_EARLY_RUN_S`] after that tick.
+//!
+//! - **S13B-P1 `AnomalyDetected`.** The attacker's anomaly latch (`anomaly_onsets`) rises no later
+//!   than [`DUEL_ANOMALY_S`] after the scripted braking began.
+//! - **S13B-P2 `NoContact`** (`sep > 0` on every tick, no non-finite state) and **S13B-P3
+//!   `Repeatable`**.
 //!
 //! The fixture verdict is the conjunction of its predicates. All are evaluated even when one
 //! fails.
@@ -312,7 +344,7 @@ pub const S11A_SEED: u64 = 0x5B00_000B;
 pub const S11B_SEED: u64 = 0x5B00_000C;
 /// Seed of S-12.
 pub const S12_SEED: u64 = 0x5B00_000D;
-/// Pace of both cars in the corner fixtures.
+/// Pace of both cars in the corner fixtures (a pace of 0.5 each).
 pub const CORNER_PACE: f64 = 0.5;
 /// The corner's braking point lies at least this far after the start/finish line [m].
 pub const CORNER_MIN_FROM_SF_M: f64 = 300.0;
@@ -331,10 +363,8 @@ pub const CORNER_REJOIN_S: f64 = 60.0;
 pub const CORNER_MIN_SEP_M: f64 = 0.3;
 /// The qualifying overlap used to read Q from true geometry [m] (`Q_OVERLAP_M`).
 pub const CORNER_Q_OVERLAP_M: f64 = 1.0;
-/// Completed passes within this time of each other are a re-pass (S-09) [s].
-pub const REPASS_WINDOW_S: f64 = 30.0;
-/// Most completed passes in S-09.
-pub const S09_MAX_COMPLETIONS: usize = 2;
+/// The release speed of the scripted start of the corner fixtures [m/s].
+pub const CORNER_START_SPEED_MPS: f64 = 55.0;
 
 /// A corner fixture (S-11a, S-11b, S-12): two `gt_proto_a`, the attacker on the inside.
 #[derive(Clone, Copy, Debug)]
@@ -382,3 +412,54 @@ pub const fn corner_car(name: &'static str, risk: f64) -> CarSpec {
         risk_tolerance: risk,
     }
 }
+
+/// Seed of S-13.
+pub const S13_SEED: u64 = 0x5B00_000E;
+/// Seed of S-13b.
+pub const S13B_SEED: u64 = 0x5B00_000F;
+/// Pace of the S-13 attacker.
+pub const DUEL_ATTACKER_PACE: f64 = 1.0;
+/// Risk tolerance and aggression of the S-13 attacker (`r = 0.5`).
+pub const DUEL_ATTACKER_RISK: f64 = 0.5;
+/// Release speed of both cars [m/s].
+pub const DUEL_SPEED_MPS: f64 = 55.0;
+/// Bumper gap at the release [m].
+pub const DUEL_GAP_M: f64 = 6.0;
+/// The brake pedal level that marks a braking start.
+pub const BRAKE_ON: f64 = 0.05;
+/// A braking start is searched from this far before `s_b` [m].
+pub const BRAKE_SEARCH_BEFORE_M: f64 = 120.0;
+/// S13-P1: the bumper gap at the lead's braking start is at most this [m].
+pub const DUEL_MAX_GAP_AT_BRAKE_M: f64 = 6.0;
+/// S13-P2: the attacker brakes at least this much later in `s` than the lead [m].
+pub const DUEL_LATE_M: f64 = 3.0;
+/// S-13b: the lead is scripted to brake fully when it is this many seconds (of travel at the
+/// release speed) before its braking point.
+pub const DUEL_EARLY_BRAKE_S: f64 = 1.0;
+/// S-13b: the run lasts this long after the scripted braking began [s].
+pub const DUEL_EARLY_RUN_S: f64 = 8.0;
+/// S-13b: the anomaly must be detected within this long of the scripted braking [s].
+pub const DUEL_ANOMALY_S: f64 = 0.2;
+
+/// A duel fixture (S-13, S-13b).
+#[derive(Clone, Copy, Debug)]
+pub struct DuelFixture {
+    pub name: &'static str,
+    pub seed: u64,
+    /// The lead's controls are scripted to brake fully early (S-13b).
+    pub lead_brakes_early: bool,
+}
+
+/// S-13: the braking duel.
+pub const S13: DuelFixture = DuelFixture {
+    name: "s13_braking_duel",
+    seed: S13_SEED,
+    lead_brakes_early: false,
+};
+
+/// S-13b (negative): the lead brakes fully 1 s before its braking point.
+pub const S13B: DuelFixture = DuelFixture {
+    name: "s13b_lead_brakes_early",
+    seed: S13B_SEED,
+    lead_brakes_early: true,
+};

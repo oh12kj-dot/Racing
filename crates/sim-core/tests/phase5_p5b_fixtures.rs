@@ -735,25 +735,8 @@ fn verdict(which: Which, a: &Run, b: &Run) -> Result<String, String> {
             repeatable(&mut failures, "P3");
         }
         Which::S09 => {
-            // Completed passes by either car; no re-pass within 30 s.
-            let ticks: Vec<u64> = a.completions.iter().map(|&(_, t)| t).collect();
-            if ticks.len() > spec::S09_MAX_COMPLETIONS {
-                failures.push(format!(
-                    "S09-P1 FewCompletions: {} completed passes (at most {})",
-                    ticks.len(),
-                    spec::S09_MAX_COMPLETIONS
-                ));
-            }
-            let window = (spec::REPASS_WINDOW_S * 60.0) as u64;
-            if ticks.windows(2).any(|w| w[1] - w[0] < window) {
-                failures.push(format!(
-                    "S09-P1 FewCompletions: a re-pass within {} s ({:?})",
-                    spec::REPASS_WINDOW_S,
-                    a.completions
-                ));
-            }
-            no_contact(&mut failures, "P2");
-            repeatable(&mut failures, "P3");
+            no_contact(&mut failures, "P1");
+            repeatable(&mut failures, "P2");
         }
         Which::S10 => {
             if !a.completions.is_empty() {
@@ -982,12 +965,13 @@ fn corner_run(fx: &CornerFixture) -> CornerRun {
     .enumerate()
     {
         let id = world
-            .spawn_with_driver(
+            .spawn_with_driver_rolling(
                 sim_core::variants::variant_params(0),
                 s,
                 t,
                 model_of(car),
                 sim_core::rng::driver_rng(&race, VehicleId(i)),
+                spec::CORNER_START_SPEED_MPS,
             )
             .expect("spawn");
         assert_eq!(id, VehicleId(i));
@@ -1326,4 +1310,403 @@ fn the_corner_of_the_corner_fixtures_is_well_formed() {
     assert!(geo.inside == 1.0 || geo.inside == -1.0);
     let from_sf = track.signed_delta_s(track.start_finish_s(), geo.s_b);
     assert!(from_sf >= spec::CORNER_MIN_FROM_SF_M, "{from_sf}");
+}
+
+// ---------------------------------------------------------------------------------------
+// Duel fixtures S-13 and S-13b (scripted start, see spec.rs)
+// ---------------------------------------------------------------------------------------
+
+struct DuelRun {
+    digest: u64,
+    log: String,
+    non_finite: bool,
+    contact: Option<String>,
+    /// Braking starts `(tick, station)` of the lead and of the attacker.
+    lead_brake: Option<(u64, f64)>,
+    attacker_brake: Option<(u64, f64)>,
+    /// Bumper gap at the lead's braking start.
+    gap_at_lead_brake: Option<f64>,
+    report: IncidentReport,
+    /// S-13b: the tick the scripted braking began and the tick the anomaly latch rose.
+    scripted_from: Option<u64>,
+    anomaly_at: Option<u64>,
+    attacker_summary: String,
+}
+
+/// The scripted start of the duel fixtures: both cars rolling in the reference lane, the lead at
+/// `s_b - CORNER_APPROACH_M`, the attacker behind it by `DUEL_GAP_M` (bumper).
+fn duel_world(fx: &spec::DuelFixture, geo: &CornerGeometry) -> World {
+    let mut world = World::new(aoyama());
+    world.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
+    let race = Rng::from_seed(fx.seed);
+    let params = sim_core::variants::variant_params(0);
+    let length = params.dimensions.length;
+    let s_l = world.track().wrap_s(geo.s_b - spec::CORNER_APPROACH_M);
+    let s_a = world.track().wrap_s(s_l - (length + spec::DUEL_GAP_M));
+    let ts = {
+        let traj = world.racing_line().unwrap().trajectory();
+        [traj.t_at(s_l), traj.t_at(s_a)]
+    };
+    let lead_car = spec::LEAD;
+    let attacker_car = CarSpec {
+        name: "attacker",
+        s_from_sf_m: 0.0,
+        skill: (spec::DUEL_ATTACKER_PACE, 1.0, 1.0),
+        aggression: spec::DUEL_ATTACKER_RISK,
+        overtaking_skill: 1.0,
+        risk_tolerance: spec::DUEL_ATTACKER_RISK,
+    };
+    for (i, (car, s)) in [(&lead_car, s_l), (&attacker_car, s_a)]
+        .into_iter()
+        .enumerate()
+    {
+        let t = ts[i];
+        let id = world
+            .spawn_with_driver_rolling(
+                sim_core::variants::variant_params(0),
+                s,
+                t,
+                model_of(car),
+                sim_core::rng::driver_rng(&race, VehicleId(i)),
+                spec::DUEL_SPEED_MPS,
+            )
+            .expect("spawn");
+        assert_eq!(id, VehicleId(i));
+    }
+    world
+}
+
+fn duel_run(fx: &spec::DuelFixture) -> DuelRun {
+    let geo = corner_geometry();
+    let mut world = duel_world(fx, &geo);
+    let length = sim_core::variants::variant_params(0).dimensions.length;
+    let mut log = String::new();
+    writeln!(
+        log,
+        "fixture {} seed {:#x} corner s_b {:.1} s_exit {:.1} lead brakes early {}",
+        fx.name, fx.seed, geo.s_b, geo.s_exit, fx.lead_brakes_early
+    )
+    .unwrap();
+    let mut hash = FNV_OFFSET;
+    let mut r = DuelRun {
+        digest: 0,
+        log: String::new(),
+        non_finite: false,
+        contact: None,
+        lead_brake: None,
+        attacker_brake: None,
+        gap_at_lead_brake: None,
+        report: IncidentReport::default(),
+        scripted_from: None,
+        anomaly_at: None,
+        attacker_summary: String::new(),
+    };
+    let mut tracker = IncidentTracker::new(2);
+    let max_ticks = (spec::CORNER_MAX_S * 60.0) as u64;
+    let early_from_s = geo.s_b - spec::DUEL_SPEED_MPS * spec::DUEL_EARLY_BRAKE_S;
+    let mut onsets0 = 0u32;
+    for _ in 0..max_ticks {
+        let tick = world.sim_tick();
+        // S-13b: the harness writes the lead's controls from one second before its braking point.
+        let lead_s = world.vehicles()[LEAD_ID].coord.s;
+        if fx.lead_brakes_early
+            && r.scripted_from.is_none()
+            && world.track().signed_delta_s(early_from_s, lead_s) >= 0.0
+        {
+            r.scripted_from = Some(tick);
+            onsets0 = world
+                .driver(VehicleId(ATTACKER_ID))
+                .expect("attacker")
+                .predictive_status()
+                .anomaly_onsets;
+            writeln!(
+                log,
+                "tick {tick}: the lead's controls are scripted to brake fully"
+            )
+            .unwrap();
+        }
+        let overrides: Vec<Option<sim_core::ControlInput>> = if r.scripted_from.is_some() {
+            vec![
+                Some(sim_core::ControlInput {
+                    steer: 0.0,
+                    throttle: 0.0,
+                    brake: 1.0,
+                    clutch: 0.0,
+                    gear: world.vehicles()[LEAD_ID].vehicle.state().gear.max(1),
+                    drs: false,
+                }),
+                None,
+            ]
+        } else {
+            vec![None, None]
+        };
+        world.step_sim_tick_with_overrides(&overrides);
+        fold_trace(&world, &mut hash);
+        if world.vehicles().iter().any(|e| !finite_car(e)) {
+            r.non_finite = true;
+            break;
+        }
+        let track = world.track();
+        let obbs: Vec<Obb> = world.vehicles().iter().map(Obb::of).collect();
+        let sep = axis_gap(&obbs[LEAD_ID], &obbs[ATTACKER_ID]);
+        let lead = &world.vehicles()[LEAD_ID];
+        let att = &world.vehicles()[ATTACKER_ID];
+        if sep <= 0.0 && r.contact.is_none() {
+            r.contact = Some(format!("tick {tick}: the two cars overlap"));
+        }
+        let contacts: Vec<ContactTick> = if sep <= 0.0 {
+            vec![ContactTick {
+                a: LEAD_ID,
+                b: ATTACKER_ID,
+                engaged: Some((ATTACKER_ID, 0)),
+                excluded: false,
+            }]
+        } else {
+            Vec::new()
+        };
+        let off = [
+            !track.is_within_limits(lead.coord),
+            !track.is_within_limits(att.coord),
+        ];
+        tracker.tick(tick, &contacts, &off, &mut |i| {
+            let e = &world.vehicles()[i];
+            (heading_error(track, e), wheel_beyond(track, e))
+        });
+        // Braking starts: the first tick with the brake pedal on, from 120 m before s_b.
+        for (car, e) in [(LEAD_ID, lead), (ATTACKER_ID, att)] {
+            let near =
+                track.signed_delta_s(geo.s_b - spec::BRAKE_SEARCH_BEFORE_M, e.coord.s) >= 0.0;
+            let braking = !(car == LEAD_ID && r.scripted_from.is_some())
+                && world
+                    .driver(VehicleId(car))
+                    .is_some_and(|d| d.last_input().brake > spec::BRAKE_ON);
+            let slot = if car == LEAD_ID {
+                &mut r.lead_brake
+            } else {
+                &mut r.attacker_brake
+            };
+            if near && braking && slot.is_none() {
+                *slot = Some((tick, e.coord.s));
+                if car == LEAD_ID {
+                    let ds = track.signed_delta_s(att.coord.s, lead.coord.s);
+                    r.gap_at_lead_brake = Some(ds - length);
+                }
+                writeln!(
+                    log,
+                    "tick {tick}: car {car} starts braking at s {:.1}",
+                    e.coord.s
+                )
+                .unwrap();
+            }
+        }
+        if let Some(t0) = r.scripted_from {
+            let n = world
+                .driver(VehicleId(ATTACKER_ID))
+                .expect("attacker")
+                .predictive_status()
+                .anomaly_onsets;
+            if r.anomaly_at.is_none() && n > onsets0 {
+                r.anomaly_at = Some(tick);
+                writeln!(
+                    log,
+                    "tick {tick}: the attacker latches an anomaly ({} ticks after)",
+                    tick - t0
+                )
+                .unwrap();
+            }
+        }
+        if tick % 60 == 0 {
+            writeln!(
+                log,
+                "tick {tick:5}: lead[s={:7.1} v={:5.1}] attacker[s={:7.1} t={:+5.2} v={:5.1}] sep {sep:.2}",
+                lead.coord.s,
+                lead.vehicle.state().forward_speed(),
+                att.coord.s,
+                att.coord.t,
+                att.vehicle.state().forward_speed()
+            )
+            .unwrap();
+        }
+        let done = match r.scripted_from {
+            Some(t0) => tick - t0 >= (spec::DUEL_EARLY_RUN_S * 60.0) as u64,
+            None => track.signed_delta_s(geo.s_exit, att.coord.s) >= spec::CORNER_RUN_ON_M,
+        };
+        if done {
+            break;
+        }
+    }
+    r.report = tracker.finish(world.sim_tick());
+    r.attacker_summary = format!(
+        "{:?}",
+        world
+            .driver(VehicleId(ATTACKER_ID))
+            .expect("attacker")
+            .engagement_status()
+            .counters
+    );
+    writeln!(log, "attacker engagement counters: {}", r.attacker_summary).unwrap();
+    for (k, inc) in r.report.incidents.iter().enumerate() {
+        writeln!(
+            log,
+            "incident {k}: ticks {}..{} {}",
+            inc.start,
+            inc.last,
+            if inc.is_major() { "MAJOR" } else { "minor" }
+        )
+        .unwrap();
+    }
+    writeln!(
+        log,
+        "lead braking {:?}, attacker braking {:?}, bumper gap at the lead's braking start {:?}",
+        r.lead_brake, r.attacker_brake, r.gap_at_lead_brake
+    )
+    .unwrap();
+    writeln!(log, "digest {hash:#018x}").unwrap();
+    r.digest = hash;
+    r.log = log;
+    r
+}
+
+fn duel_verdict(fx: &spec::DuelFixture, a: &DuelRun, b: &DuelRun) -> Result<String, String> {
+    let mut failures: Vec<String> = Vec::new();
+    let tag = if fx.lead_brakes_early { "S13B" } else { "S13" };
+    let (n, minor, major) = a.report.pair_counts();
+    if a.digest != b.digest {
+        failures.push(format!(
+            "{tag} Repeatable: digests {:#018x} vs {:#018x}",
+            a.digest, b.digest
+        ));
+    }
+    if a.non_finite {
+        failures.push(format!("{tag} NoNaN: a non-finite state"));
+    }
+    if fx.lead_brakes_early {
+        match (a.scripted_from, a.anomaly_at) {
+            (Some(t0), Some(t1)) => {
+                let limit = (spec::DUEL_ANOMALY_S * 60.0).round() as u64;
+                if t1 - t0 > limit {
+                    failures.push(format!(
+                        "S13B-P1 AnomalyDetected: {} ticks after the scripted braking (limit {limit})",
+                        t1 - t0
+                    ));
+                }
+            }
+            (Some(_), None) => {
+                failures.push("S13B-P1 AnomalyDetected: no anomaly latched".to_string())
+            }
+            (None, _) => {
+                failures.push("S13B-P1 AnomalyDetected: the script never began".to_string())
+            }
+        }
+        if let Some(c) = &a.contact {
+            failures.push(format!("S13B-P2 NoContact: {c}"));
+        }
+    } else {
+        match a.gap_at_lead_brake {
+            Some(g) if g <= spec::DUEL_MAX_GAP_AT_BRAKE_M => {}
+            other => failures.push(format!(
+                "S13-P1 GapAtLeadBraking: {other:?} (at most {} m)",
+                spec::DUEL_MAX_GAP_AT_BRAKE_M
+            )),
+        }
+        match (a.lead_brake, a.attacker_brake) {
+            (Some((_, sl)), Some((_, sa))) => {
+                // `signed_delta_s` of the two braking stations.
+                let track = aoyama();
+                let later = track.signed_delta_s(sl, sa);
+                if later < spec::DUEL_LATE_M {
+                    failures.push(format!(
+                        "S13-P2 LateBraking: the attacker brakes {later:.2} m after the lead (needs {} m)",
+                        spec::DUEL_LATE_M
+                    ));
+                }
+            }
+            other => failures.push(format!("S13-P2 LateBraking: braking starts {other:?}")),
+        }
+        if major != 0 {
+            failures.push(format!(
+                "S13-P3 NoMajorIncident: {major} major of {n} incidents ({minor} minor)"
+            ));
+        }
+    }
+    let summary = format!(
+        "lead braking {:?}, attacker braking {:?}, gap at the lead's braking {:?}, incidents (pair, minor, major) {:?}, scripted from {:?}, anomaly at {:?}; attacker counters {}",
+        a.lead_brake,
+        a.attacker_brake,
+        a.gap_at_lead_brake,
+        a.report.pair_counts(),
+        a.scripted_from,
+        a.anomaly_at,
+        a.attacker_summary
+    );
+    if failures.is_empty() {
+        Ok(summary)
+    } else {
+        Err(format!("{}; ({summary})", failures.join("; ")))
+    }
+}
+
+fn run_duel(fx: &spec::DuelFixture) {
+    let a = duel_run(fx);
+    let b = duel_run(fx);
+    let result = duel_verdict(fx, &a, &b);
+    let line = match &result {
+        Ok(s) => format!("PASS: {s}"),
+        Err(e) => format!("FAIL: {e}"),
+    };
+    if std::env::var_os("P5_WRITE_EVIDENCE").is_some() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/phase5-p5b");
+        std::fs::create_dir_all(&dir).expect("evidence dir");
+        let mut text = a.log.clone();
+        writeln!(text, "verdict: {line}").unwrap();
+        std::fs::write(dir.join(format!("{}.log", fx.name)), text).expect("write log");
+    }
+    eprintln!("{} {line}", fx.name);
+    assert!(result.is_ok(), "{line}");
+}
+
+#[test]
+#[ignore = "preregistered S-13 (GT-style braking duel): run once explicitly"]
+fn s13_braking_duel() {
+    run_duel(&spec::S13);
+}
+
+#[test]
+#[ignore = "preregistered S-13b (GT-style negative, the lead brakes early): run once explicitly"]
+fn s13b_lead_brakes_early() {
+    run_duel(&spec::S13B);
+}
+
+/// The scripted start of the duel fixtures states the release: speed, bumper gap and lane (a
+/// harness check, not a verdict).
+#[test]
+fn the_duel_start_states_the_release_speed_gap_and_lane() {
+    let geo = corner_geometry();
+    let world = duel_world(&spec::S13, &geo);
+    let track = world.track();
+    let length = world.vehicles()[0].vehicle.params().dimensions.length;
+    for e in world.vehicles() {
+        assert!(
+            (e.vehicle.state().forward_speed() - spec::DUEL_SPEED_MPS).abs() < 0.5,
+            "{}",
+            e.vehicle.state().forward_speed()
+        );
+    }
+    let ds = track.signed_delta_s(world.vehicles()[1].coord.s, world.vehicles()[0].coord.s);
+    assert!(
+        (ds - length - spec::DUEL_GAP_M).abs() < 1e-6,
+        "bumper gap {}",
+        ds - length
+    );
+    let lead_s = world.vehicles()[0].coord.s;
+    let ahead = track.signed_delta_s(lead_s, geo.s_b);
+    assert!(
+        (ahead - spec::CORNER_APPROACH_M).abs() < 1e-6,
+        "released {ahead} m before s_b"
+    );
+    assert!(
+        (world.vehicles()[0].coord.t - world.racing_line().unwrap().trajectory().t_at(lead_s))
+            .abs()
+            < 0.2
+    );
 }

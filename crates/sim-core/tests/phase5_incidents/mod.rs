@@ -21,6 +21,8 @@
 //!   contact point more than [`WHEEL_BEYOND_M`] (1 m) beyond the track limits on some tick of the
 //!   window, or either car is stranded by a run that overlaps the window.
 //! - **Minor incident:** every other incident.
+//! - **Ping-pong:** one pair with more than [`PING_PONG_MAX_SWAPS`] counted overtakes within
+//!   [`PING_PONG_WINDOW_TICKS`] (two laps).
 //! - **Overtake:** two cars within 100 m on the same lap swap their `(laps, s)` order and the new
 //!   order persists for [`OVERTAKE_PERSIST_TICKS`] (10 s). Swaps in which either car is off
 //!   limits, in REJOIN, under a blue flag, or in the race start phase, at the moment the swap
@@ -46,6 +48,10 @@ pub const STRANDED_TICKS: u64 = 3600;
 pub const OVERTAKE_PERSIST_TICKS: u64 = 600;
 /// Pairs further apart than this are not tracked for overtakes [m].
 pub const OVERTAKE_RANGE_M: f64 = 100.0;
+/// Two laps at the reference lap time of about 92 s [ticks]: the ping-pong window.
+pub const PING_PONG_WINDOW_TICKS: u64 = 11_040;
+/// A pair swapping more often than this within the window is ping-pong.
+pub const PING_PONG_MAX_SWAPS: u32 = 3;
 
 /// Lateral distance [m] from `c` to the nearest track limit on its side: positive inside the
 /// limits, negative outside (bisection over `Track::is_within_limits`).
@@ -288,7 +294,8 @@ impl IncidentTracker {
     }
 }
 
-/// Counts overtakes: order swaps of two cars on the same lap that persist for 10 s.
+/// Counts overtakes: order swaps of two cars on the same lap that persist for 10 s, and reports
+/// the most swaps of one pair within two laps (ping-pong).
 #[derive(Debug)]
 pub struct OvertakeDetector {
     n: usize,
@@ -297,6 +304,8 @@ pub struct OvertakeDetector {
     /// A swap in progress: `(new order, tick it began, excluded when it began)`.
     candidate: Vec<Option<(i8, u64, bool)>>,
     pub count: u32,
+    /// The counted overtakes: `(i, j, tick)`.
+    pub swaps: Vec<(usize, usize, u64)>,
 }
 
 impl OvertakeDetector {
@@ -306,7 +315,22 @@ impl OvertakeDetector {
             committed: vec![0; n * n],
             candidate: vec![None; n * n],
             count: 0,
+            swaps: Vec::new(),
         }
+    }
+
+    /// The most counted overtakes of one pair within [`PING_PONG_WINDOW_TICKS`].
+    pub fn max_pair_swaps_in_window(&self) -> u32 {
+        let mut best = 0;
+        for &(i, j, t) in &self.swaps {
+            let n = self
+                .swaps
+                .iter()
+                .filter(|&&(a, b, u)| a == i && b == j && u >= t && u - t < PING_PONG_WINDOW_TICKS)
+                .count() as u32;
+            best = best.max(n);
+        }
+        best
     }
 
     /// One tick: `laps[i]`, `s[i]` the car's confirmed laps and station, `excluded[i]` whether it
@@ -340,6 +364,7 @@ impl OvertakeDetector {
                     if tick - since >= OVERTAKE_PERSIST_TICKS {
                         if !ex && !ex0 {
                             self.count += 1;
+                            self.swaps.push((i, j, tick));
                         }
                         self.committed[k] = o;
                         self.candidate[k] = None;
@@ -623,6 +648,40 @@ mod tests {
         let mut late = |_: usize| (2.0, false);
         t.tick(MAJOR_WINDOW_TICKS + 1, &[], &[false, false], &mut late);
         assert_eq!(t.finish(400).pair_counts(), (1, 1, 0));
+    }
+
+    #[test]
+    fn overtakes_need_ten_seconds_and_ping_pong_is_counted_per_pair() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json");
+        let track = sim_track::load_track(path).expect("track");
+        let mut d = OvertakeDetector::new(2);
+        let mut tick = 0u64;
+        fn run_ticks(d: &mut OvertakeDetector, track: &Track, tick: &mut u64, s1: f64, n: u64) {
+            for _ in 0..n {
+                d.tick(*tick, track, &[1, 1], &[1000.0, s1], &[false, false]);
+                *tick += 1;
+            }
+        }
+        // Car 1 behind car 0 for a while, then ahead for 599 ticks (not enough), then back.
+        run_ticks(&mut d, &track, &mut tick, 990.0, 10);
+        run_ticks(&mut d, &track, &mut tick, 1010.0, 599);
+        run_ticks(&mut d, &track, &mut tick, 990.0, 700);
+        assert_eq!(d.count, 0, "a swap shorter than 10 s is no overtake");
+        run_ticks(&mut d, &track, &mut tick, 1010.0, 601);
+        assert_eq!(d.count, 1);
+        // Excluded swaps are not counted (car 1 off the limits when the swap begins).
+        for _ in 0..700 {
+            d.tick(tick, &track, &[1, 1], &[1000.0, 990.0], &[false, true]);
+            tick += 1;
+        }
+        assert_eq!(d.count, 1, "excluded");
+        // Swapping back and forth every 11 s counts per pair within two laps.
+        for k in 0..4 {
+            let s1 = if k % 2 == 0 { 1010.0 } else { 990.0 };
+            run_ticks(&mut d, &track, &mut tick, s1, 660);
+        }
+        assert!(d.max_pair_swaps_in_window() >= 3);
     }
 
     #[test]
