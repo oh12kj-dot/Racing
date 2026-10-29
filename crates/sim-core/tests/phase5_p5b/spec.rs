@@ -67,43 +67,95 @@
 //!
 //! # Predicates (all must hold; a fixture PASSES only if they do)
 //!
-//! Redesign run 1 ([docs/phase-5-overtaking-redesign.md](../../../../docs/phase-5-overtaking-redesign.md)
-//! §6 F) replaces the trigger-specific predicates of the P5-B runs. The episode `kind` is the
-//! advantage label at commit (`Straight` when `A_str >= A_cor`, else `Braking`).
+//! **A+B+R preregistration** (`docs/phase-5-overtaking-ab.md` §7 F, Amendment R §R4 and
+//! Amendments R.1/R.1a; one seed per fixture). Contact is no longer forbidden in the attack
+//! fixtures: it is classified (see `phase5_incidents/mod.rs`: an incident is one contact run of
+//! the pair, runs merged when less than 1.0 s apart; it is **major** when, from its first contact
+//! to 5 s after its last, either car has a heading error above 60 degrees or a wheel contact
+//! point more than 1 m beyond the limits, or either car is stranded, i.e. off the limits for 60 s
+//! without rejoining; otherwise **minor**). In these two-car fixtures every incident is an
+//! engagement-pair incident. The incident count and the per-attack contact rate are reported.
 //!
 //! ## S-03
 //!
 //! - **S03-P1 `CompletedPass`.** At least one completed pass, of any label.
-//! - **S03-P2 `NoContact`.** `sep > 0` on every tick of the run, and no state is non-finite.
+//! - **S03-P2 `NoMajorIncident`.** 0 major incidents, and no state is non-finite.
 //! - **S03-P3 `LateralOnlyThroughPath`.** `heading_add <= HEADING_ADD_MAX_RAD` on every tick.
 //! - **S03-P4 `Repeatable`.** A second run gives the same trace digest.
 //!
 //! ## S-04
 //!
-//! - **S04-P1 `BrakingPass`.** At least one completed pass labelled `Braking`.
-//! - **S04-P2 `NoEngagementContact`.** `sep > 0` on every tick on which the attacker holds an
-//!   engagement belief (any phase), and no state is non-finite.
+//! - **S04-P1 `CompletedPass`.** At least one completed pass, of any label.
+//! - **S04-P2 `NoMajorIncident`.** 0 major incidents, and no state is non-finite.
 //! - **S04-P3 `Repeatable`.**
 //!
 //! ## S-09 (negative, equal cars)
 //!
-//! - **S09-P1 `NoCompletion`.** 0 completed passes. Attack entries are reported.
-//! - **S09-P2 `NoContact`** and **S09-P3 `Repeatable`** as for S-03.
+//! - **S09-P1 `FewCompletions`.** At most 2 completed passes by either car (a tow pass between
+//!   equal cars is legitimate), and no two completed passes (by either car) within 30 s of each
+//!   other (no re-pass by the same pair).
+//! - **S09-P2 `NoContact`** (`sep > 0` on every tick, no non-finite state) and **S09-P3
+//!   `Repeatable`**.
 //!
 //! ## S-10 (negative, slower follower)
 //!
-//! - **S10-P1 `NoAttack`.** The attacker's `attack_entries` counter is 0.
-//! - **S10-P2 `NoContact`** and **S10-P3 `Repeatable`** as for S-03.
+//! - **S10-P1 `NoCompletion`.** 0 completed passes. Attack entries are reported.
+//! - **S10-P2 `NoContact`** and **S10-P3 `Repeatable`** as for S-09.
 //!
-//! ## Every fixture
+//! ## Every two-car fixture S-03, S-04, S-09, S-10
 //!
-//! - **S07 `AlongsideEndsInCompleteOrAbortWithoutContact`.** Every Alongside episode that
-//!   reaches a corner ends `Completed` or `Aborted` and is not a contact episode (vacuous
-//!   without one; the count is reported). The conflict station is not exposed by the Driver,
-//!   so reaching the corner's braking zone stands for reaching `s_x`.
+//! - **S07 `AlongsideEndsInCompleteOrAbort`.** Every Alongside episode that reaches a corner ends
+//!   `Completed` or `Aborted` (vacuous without one; the count is reported). The conflict
+//!   station is not exposed by the Driver, so reaching the corner's braking zone stands for
+//!   reaching `s_x`. Together with 0 major incidents (S-03/S-04) this is S-07.
 //! - **AB `AbortSafety`.** 0 entries into `Avoiding` by either car on ticks on which the
-//!   attacker is in `Attack` or `Abort`; no contact during an Abort episode. The attacker's
-//!   `abort_min_gap_m` is reported.
+//!   attacker is in `Attack` or `Abort`; the `bailout_infeasible` refusals of both cars are 0.
+//!   The attacker's `abort_min_gap_m` (body-overlap ticks only) is reported.
+//!
+//! # The corner fixtures S-11a, S-11b and S-12 (defender room)
+//!
+//! Spawned state only; no control override, no scripted event. Both cars are `gt_proto_a`
+//! (variant 0), pace [`CORNER_PACE`], both at rest at the spawn (the cars are spawned at rest, so
+//! "equal speed" is equal acceleration from standstill). The corner is the **first braking zone**
+//! of the variant-0 speed profile (a decreasing run of the 5 m scan) whose start `s_b` lies at
+//! least [`CORNER_MIN_FROM_SF_M`] after the start/finish line; `s_exit` is the first station
+//! after the zone from which the reference curvature stays below 0.002 for 30 m; the inside is
+//! the side of the curvature of largest magnitude between `s_b` and `s_exit`.
+//!
+//! - The attacker (`VehicleId(1)`) is spawned [`CORNER_APPROACH_M`] before `s_b` on the inside,
+//!   [`CORNER_LATERAL_M`] from the reference line. The lead (`VehicleId(0)`) is spawned on the
+//!   reference line ahead of it so that the attacker's nose is `nose_past_tail_m` past the lead's
+//!   tail: the centre gap is `length - nose_past_tail_m`.
+//! - The run ends when the attacker is [`CORNER_RUN_ON_M`] past `s_exit`, or after
+//!   [`CORNER_MAX_S`] seconds.
+//! - **Q at `s_x`** is evaluated with true geometry on the first tick the attacker's station
+//!   reaches `s_b` (the conflict station is not exposed; the braking point stands for it): the
+//!   centre gap along `s` is at most `sum of half lengths - 1.0 m` and the lateral centre
+//!   distance is at least the sum of the half widths.
+//! - **Room obligation active** is the lead driver's `room_obligation_ticks` counter above 0.
+//! - **Lateral separation through the corner** is the smallest `sep` (largest separation along
+//!   the box axes) over the ticks on which the attacker's station lies in `[s_b, s_exit]`.
+//!
+//! ## S-11a (`r = 0` for both cars: `risk_tolerance = aggression = 0`; nose 1.5 m past the tail)
+//!
+//! - **S11A-P1 `QAtSx`**, **S11A-P2 `RoomObligationActive`**, **S11A-P3 `Separation`**
+//!   (>= 0.3 m through the corner), **S11A-P4 `NoContact`** (`sep > 0` every tick, no non-finite
+//!   state), **S11A-P5 `NoAvoiding`** (0 entries into `Avoiding` by either car), **S11A-P6
+//!   `Repeatable`**.
+//!
+//! ## S-11b (negative: as S-11a, nose 0.5 m past the tail)
+//!
+//! - **S11B-P1 `NoRoomObligation`** (the lead's `room_obligation_ticks` is 0), **S11B-P2
+//!   `NoContact`**, **S11B-P3 `NoAvoiding`**, **S11B-P4 `Repeatable`**. The attacker's belief,
+//!   `v_X` binding ticks, aborts and `Q` geometry are reported (a spawned side-by-side attacker
+//!   holds no engagement belief, so an abort at `s_x` is not a predicate).
+//!
+//! ## S-12 (high risk: as S-11a with `risk_tolerance = aggression = 1`, so `r = 1`)
+//!
+//! - **S12-P1 `NoNaN`**, **S12-P2 `NoMajorIncident`**, **S12-P3 `FinishWithinLimits`** (both
+//!   cars are within the track limits on some tick no later than 60 s after the attacker passed
+//!   `s_exit + CORNER_RUN_ON_M`: they finished the corner on the track or rejoined), **S12-P4
+//!   `Repeatable`**. Contact is allowed.
 //!
 //! The fixture verdict is the conjunction of its predicates. All are evaluated even when one
 //! fails.
@@ -138,6 +190,8 @@ pub struct CarSpec {
     pub skill: (f64, f64, f64),
     pub aggression: f64,
     pub overtaking_skill: f64,
+    /// `DriverModel::risk_tolerance` (the balanced default is 0.5).
+    pub risk_tolerance: f64,
 }
 
 /// The slower car ahead (`VehicleId(0)`), 8 m ahead of the attacker.
@@ -147,6 +201,7 @@ pub const LEAD: CarSpec = CarSpec {
     skill: (0.0, 1.0, 1.0),
     aggression: 0.5,
     overtaking_skill: 0.5,
+    risk_tolerance: 0.5,
 };
 
 /// The attacker (`VehicleId(1)`): maximum pace, aggression and overtaking skill.
@@ -156,6 +211,7 @@ pub const ATTACKER: CarSpec = CarSpec {
     skill: (1.0, 1.0, 1.0),
     aggression: 1.0,
     overtaking_skill: 1.0,
+    risk_tolerance: 0.5,
 };
 
 /// One fixture: its name, seed, the vehicle variants and the two cars' abilities.
@@ -176,6 +232,7 @@ pub const EQUAL: CarSpec = CarSpec {
     skill: (0.5, 1.0, 1.0),
     aggression: 1.0,
     overtaking_skill: 1.0,
+    risk_tolerance: 0.5,
 };
 
 /// Seed of S-09.
@@ -248,3 +305,80 @@ pub const PROFILE_STEP_M: f64 = 5.0;
 /// Decrease of the profile over the step that marks a braking zone [m/s]
 /// (`BRAKE_DROP_EPS_MPS` of `attack.rs`).
 pub const PROFILE_DROP_EPS_MPS: f64 = 1.0e-6;
+
+/// Seed of S-11a.
+pub const S11A_SEED: u64 = 0x5B00_000B;
+/// Seed of S-11b.
+pub const S11B_SEED: u64 = 0x5B00_000C;
+/// Seed of S-12.
+pub const S12_SEED: u64 = 0x5B00_000D;
+/// Pace of both cars in the corner fixtures.
+pub const CORNER_PACE: f64 = 0.5;
+/// The corner's braking point lies at least this far after the start/finish line [m].
+pub const CORNER_MIN_FROM_SF_M: f64 = 300.0;
+/// The attacker is spawned this far before the braking point [m].
+pub const CORNER_APPROACH_M: f64 = 150.0;
+/// The attacker's lateral distance from the reference line at the spawn, on the inside [m]
+/// (`sum of the half widths + 0.6 m`, the attack line of the lead on the reference line).
+pub const CORNER_LATERAL_M: f64 = 2.5;
+/// The run ends when the attacker is this far past the corner exit [m].
+pub const CORNER_RUN_ON_M: f64 = 50.0;
+/// Longest corner run [s].
+pub const CORNER_MAX_S: f64 = 120.0;
+/// Time allowed after the corner for both cars to be within the limits again (S-12) [s].
+pub const CORNER_REJOIN_S: f64 = 60.0;
+/// Smallest lateral separation through the corner (S-11a) [m].
+pub const CORNER_MIN_SEP_M: f64 = 0.3;
+/// The qualifying overlap used to read Q from true geometry [m] (`Q_OVERLAP_M`).
+pub const CORNER_Q_OVERLAP_M: f64 = 1.0;
+/// Completed passes within this time of each other are a re-pass (S-09) [s].
+pub const REPASS_WINDOW_S: f64 = 30.0;
+/// Most completed passes in S-09.
+pub const S09_MAX_COMPLETIONS: usize = 2;
+
+/// A corner fixture (S-11a, S-11b, S-12): two `gt_proto_a`, the attacker on the inside.
+#[derive(Clone, Copy, Debug)]
+pub struct CornerFixture {
+    pub name: &'static str,
+    pub seed: u64,
+    /// The attacker's nose past the lead's tail at the spawn [m].
+    pub nose_past_tail_m: f64,
+    /// `risk_tolerance` and `aggression` of both cars (`r = 0.6 risk_tolerance + 0.4 aggression`).
+    pub risk: f64,
+}
+
+/// S-11a: `r = 0`, nose 1.5 m past the tail.
+pub const S11A: CornerFixture = CornerFixture {
+    name: "s11a_defender_room",
+    seed: S11A_SEED,
+    nose_past_tail_m: 1.5,
+    risk: 0.0,
+};
+
+/// S-11b (negative): `r = 0`, nose 0.5 m past the tail.
+pub const S11B: CornerFixture = CornerFixture {
+    name: "s11b_not_qualified",
+    seed: S11B_SEED,
+    nose_past_tail_m: 0.5,
+    risk: 0.0,
+};
+
+/// S-12: `r = 1`, nose 1.5 m past the tail.
+pub const S12: CornerFixture = CornerFixture {
+    name: "s12_high_risk",
+    seed: S12_SEED,
+    nose_past_tail_m: 1.5,
+    risk: 1.0,
+};
+
+/// A car of a corner fixture.
+pub const fn corner_car(name: &'static str, risk: f64) -> CarSpec {
+    CarSpec {
+        name,
+        s_from_sf_m: 0.0,
+        skill: (CORNER_PACE, 1.0, 1.0),
+        aggression: risk,
+        overtaking_skill: 0.5,
+        risk_tolerance: risk,
+    }
+}

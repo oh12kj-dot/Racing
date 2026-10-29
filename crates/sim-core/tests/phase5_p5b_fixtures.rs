@@ -13,17 +13,21 @@
 
 #[path = "blue_flag_b2/mod.rs"]
 mod blue_flag_b2;
+#[path = "phase5_incidents/mod.rs"]
+mod phase5_incidents;
 #[path = "phase5_p5b/spec.rs"]
 mod spec;
 
 use blue_flag_b2::baseline::{fold_trace, FNV_OFFSET};
+use phase5_incidents::{heading_error, wheel_beyond, ContactTick, IncidentReport, IncidentTracker};
 use sim_core::{
     AttackKind, DriverModel, EngagementPhase, RacingLine, VehicleEntry, VehicleId, World,
 };
 use sim_math::{Rng, Vec2, Vec3};
 use sim_track::load_track;
 use spec::{
-    CarSpec, Fixture, DURATION_S, HEADING_ADD_MAX_RAD, PROFILE_DROP_EPS_MPS, PROFILE_STEP_M,
+    CarSpec, CornerFixture, Fixture, DURATION_S, HEADING_ADD_MAX_RAD, PROFILE_DROP_EPS_MPS,
+    PROFILE_STEP_M,
 };
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -39,6 +43,7 @@ fn model_of(car: &CarSpec) -> DriverModel {
         error_rate: 0.0,
         aggression: car.aggression,
         overtaking_skill: car.overtaking_skill,
+        risk_tolerance: car.risk_tolerance,
         ..DriverModel::balanced()
     }
 }
@@ -200,6 +205,13 @@ struct Run {
     attack_ticks: u64,
     vg_out_of_path: u64,
     vg_out_closing_sum: f64,
+    /// Incidents of the pair (every contact between the two cars is an engagement-pair
+    /// incident), classified minor or major.
+    report: IncidentReport,
+    /// Ticks at which either car's `completions` counter increased: `(car, tick)`.
+    completions: Vec<(usize, u64)>,
+    /// `bailout_infeasible` refusals of the two cars.
+    bailout_refused: [u32; 2],
 }
 
 fn in_zone(profile: &sim_core::SpeedProfile, track: &sim_core::Track, s: f64) -> bool {
@@ -232,7 +244,12 @@ fn run(fx: &Fixture) -> Run {
         attack_ticks: 0,
         vg_out_of_path: 0,
         vg_out_closing_sum: 0.0,
+        report: IncidentReport::default(),
+        completions: Vec::new(),
+        bailout_refused: [0; 2],
     };
+    let mut tracker = IncidentTracker::new(2);
+    let mut prev_completions = [0u32; 2];
     let mut prev_modes = [sim_core::DriverMode::FreeAir; 2];
     let mut prev_phase: Option<EngagementPhase> = None;
     // D3 (Amendment 5 §1, information only): on the ticks where the braking point is within
@@ -276,6 +293,36 @@ fn run(fx: &Fixture) -> Run {
         let sep = axis_gap(&obbs[LEAD_ID], &obbs[ATTACKER_ID]);
         if r.contact.is_none() && sep <= 0.0 {
             r.contact = Some(format!("tick {tick}: the two cars overlap"));
+        }
+        {
+            let contacts: Vec<ContactTick> = if sep <= 0.0 {
+                vec![ContactTick {
+                    a: LEAD_ID,
+                    b: ATTACKER_ID,
+                    engaged: Some((ATTACKER_ID, status.counters.attack_entries)),
+                    excluded: false,
+                }]
+            } else {
+                Vec::new()
+            };
+            let track = world.track();
+            let off = [
+                !track.is_within_limits(world.vehicles()[0].coord),
+                !track.is_within_limits(world.vehicles()[1].coord),
+            ];
+            tracker.tick(tick, &contacts, &off, &mut |i| {
+                let e = &world.vehicles()[i];
+                (heading_error(track, e), wheel_beyond(track, e))
+            });
+            for car in 0..2 {
+                let done = world
+                    .driver(VehicleId(car))
+                    .map_or(0, |d| d.engagement_status().counters.completions);
+                if done > prev_completions[car] {
+                    r.completions.push((car, tick));
+                }
+                prev_completions[car] = done;
+            }
         }
 
         let lead = &world.vehicles()[LEAD_ID];
@@ -500,6 +547,12 @@ fn run(fx: &Fixture) -> Run {
     if let Some(e) = current.take() {
         r.episodes.push(e);
     }
+    r.report = tracker.finish(total);
+    for car in 0..2 {
+        r.bailout_refused[car] = world.driver(VehicleId(car)).map_or(0, |d| {
+            d.engagement_status().counters.refused_bailout_infeasible
+        });
+    }
     let drv = world.driver(VehicleId(ATTACKER_ID)).expect("attacker");
     r.counters = format!("{:?}", drv.engagement_status().counters);
     r.attack_entries = drv.engagement_status().counters.attack_entries;
@@ -510,6 +563,26 @@ fn run(fx: &Fixture) -> Run {
         }
     }
     writeln!(log, "attacker engagement counters: {}", r.counters).unwrap();
+    for (k, inc) in r.report.incidents.iter().enumerate() {
+        writeln!(
+            log,
+            "incident {k}: ticks {}..{} {} (heading {} wheel {} stranded {})",
+            inc.start,
+            inc.last,
+            if inc.is_major() { "MAJOR" } else { "minor" },
+            inc.heading_major,
+            inc.wheel_major,
+            inc.stranded_major
+        )
+        .unwrap();
+    }
+    for (car, from, len) in &r.report.stranded {
+        writeln!(
+            log,
+            "stranded: car {car} off limits from tick {from} for {len} ticks"
+        )
+        .unwrap();
+    }
     writeln!(
         log,
         "v_G out of path (information): {} of {} Attack ticks ({:.2} %), mean closing {:.2} m/s",
@@ -547,8 +620,7 @@ fn completed_passes(r: &Run, kind: AttackKind) -> Vec<&Episode> {
         .collect()
 }
 
-/// S-07: every Alongside episode that reaches a corner ends Completed or Aborted, without
-/// contact. Returns the failure text, if any, and `(alongside episodes, reaching a corner)`.
+/// S-07: every Alongside episode that reaches a corner ends Completed or Aborted. Returns the failure text, if any, and `(alongside episodes, reaching a corner)`.
 fn s07(r: &Run) -> (Option<String>, usize, usize) {
     let alongside: Vec<&Episode> = r
         .episodes
@@ -558,7 +630,7 @@ fn s07(r: &Run) -> (Option<String>, usize, usize) {
     let reaching: Vec<&&Episode> = alongside.iter().filter(|e| e.reached_corner).collect();
     let bad: Vec<String> = reaching
         .iter()
-        .filter(|e| !matches!(e.outcome, Outcome::Completed | Outcome::Aborted) || e.contact)
+        .filter(|e| !matches!(e.outcome, Outcome::Completed | Outcome::Aborted))
         .map(|e| {
             format!(
                 "episode from tick {} ({:?}) outcome {:?} contact {}",
@@ -566,12 +638,8 @@ fn s07(r: &Run) -> (Option<String>, usize, usize) {
             )
         })
         .collect();
-    let failure = (!bad.is_empty()).then(|| {
-        format!(
-            "S07 AlongsideEndsInCompleteOrAbortWithoutContact: {}",
-            bad.join("; ")
-        )
-    });
+    let failure = (!bad.is_empty())
+        .then(|| format!("S07 AlongsideEndsInCompleteOrAbort: {}", bad.join("; ")));
     (failure, alongside.len(), reaching.len())
 }
 
@@ -602,11 +670,11 @@ fn verdict(which: Which, a: &Run, b: &Run) -> Result<String, String> {
     if !a.avoid_entries.is_empty() {
         failures.push(format!("AB AbortSafety: {}", a.avoid_entries.join(", ")));
     }
-    if a.episodes
-        .iter()
-        .any(|e| e.abort_tick.is_some() && e.contact)
-    {
-        failures.push("AB AbortSafety: contact during an Abort episode".to_string());
+    if a.bailout_refused != [0, 0] {
+        failures.push(format!(
+            "AB AbortSafety: bailout_infeasible refusals {:?}",
+            a.bailout_refused
+        ));
     }
     let no_contact = |failures: &mut Vec<String>, label: &str| {
         if let Some(c) = &a.contact {
@@ -614,6 +682,17 @@ fn verdict(which: Which, a: &Run, b: &Run) -> Result<String, String> {
         }
         if a.non_finite {
             failures.push(format!("{tag}-{label} NoContact: a non-finite state"));
+        }
+    };
+    let no_major = |failures: &mut Vec<String>, label: &str| {
+        let (n, minor, major) = a.report.pair_counts();
+        if major != 0 {
+            failures.push(format!(
+                "{tag}-{label} NoMajorIncident: {major} major of {n} incidents ({minor} minor)"
+            ));
+        }
+        if a.non_finite {
+            failures.push(format!("{tag}-{label} NoMajorIncident: a non-finite state"));
         }
     };
     let repeatable = |failures: &mut Vec<String>, label: &str| {
@@ -635,7 +714,7 @@ fn verdict(which: Which, a: &Run, b: &Run) -> Result<String, String> {
                     a.counters
                 ));
             }
-            no_contact(&mut failures, "P2");
+            no_major(&mut failures, "P2");
             if a.max_heading_add.0 > HEADING_ADD_MAX_RAD {
                 failures.push(format!(
                     "S03-P3 LateralOnlyThroughPath: heading_add {:.4} rad at tick {} > {HEADING_ADD_MAX_RAD}",
@@ -645,32 +724,43 @@ fn verdict(which: Which, a: &Run, b: &Run) -> Result<String, String> {
             repeatable(&mut failures, "P4");
         }
         Which::S04 => {
-            if braking == 0 {
+            if completed == 0 {
                 failures.push(format!(
-                    "S04-P1 BrakingPass: none (completed {completed}, episodes {}, counters {})",
+                    "S04-P1 CompletedPass: none (episodes {}, counters {})",
                     a.episodes.len(),
                     a.counters
                 ));
             }
-            if let Some(c) = &a.engaged_contact {
-                failures.push(format!("S04-P2 NoEngagementContact: {c}"));
-            }
-            if a.non_finite {
-                failures.push("S04-P2 NoEngagementContact: a non-finite state".to_string());
-            }
+            no_major(&mut failures, "P2");
             repeatable(&mut failures, "P3");
         }
         Which::S09 => {
-            if completed != 0 {
-                failures.push(format!("S09-P1 NoCompletion: {completed} completed passes"));
+            // Completed passes by either car; no re-pass within 30 s.
+            let ticks: Vec<u64> = a.completions.iter().map(|&(_, t)| t).collect();
+            if ticks.len() > spec::S09_MAX_COMPLETIONS {
+                failures.push(format!(
+                    "S09-P1 FewCompletions: {} completed passes (at most {})",
+                    ticks.len(),
+                    spec::S09_MAX_COMPLETIONS
+                ));
+            }
+            let window = (spec::REPASS_WINDOW_S * 60.0) as u64;
+            if ticks.windows(2).any(|w| w[1] - w[0] < window) {
+                failures.push(format!(
+                    "S09-P1 FewCompletions: a re-pass within {} s ({:?})",
+                    spec::REPASS_WINDOW_S,
+                    a.completions
+                ));
             }
             no_contact(&mut failures, "P2");
             repeatable(&mut failures, "P3");
         }
         Which::S10 => {
-            if a.attack_entries != 0 {
+            if !a.completions.is_empty() {
                 failures.push(format!(
-                    "S10-P1 NoAttack: {} attack entries",
+                    "S10-P1 NoCompletion: {} completed passes ({:?}; attack entries {})",
+                    a.completions.len(),
+                    a.completions,
                     a.attack_entries
                 ));
             }
@@ -679,9 +769,13 @@ fn verdict(which: Which, a: &Run, b: &Run) -> Result<String, String> {
         }
     }
     let summary = format!(
-        "completed passes {completed} (Braking {braking}), attack episodes {}, attack entries {}, max heading_add {:.4}, abort_min_gap_m {:?}, Avoiding entries in Attack/Abort {}; S-07: {alongside_n} alongside episodes, {reaching_n} reaching a corner",
+        "completed passes {completed} (Braking {braking}; both cars {}), attack episodes {}, attack entries {}, incidents (pair, minor, major) {:?}, attack episodes with an incident {}, stranded {}, max heading_add {:.4}, abort_min_gap_m {:?}, Avoiding entries in Attack/Abort {}; S-07: {alongside_n} alongside episodes, {reaching_n} reaching a corner",
+        a.completions.len(),
         a.episodes.len(),
         a.attack_entries,
+        a.report.pair_counts(),
+        a.report.episodes_with_incident(),
+        a.report.stranded.len(),
         a.max_heading_add.0,
         a.abort_min_gap_m,
         a.avoid_entries.len()
@@ -752,4 +846,484 @@ fn s09_equal_cars() {
 #[ignore = "preregistered S-10 (redesign, negative): run once explicitly"]
 fn s10_slower_follower() {
     run_fixture(&spec::S10, Which::S10);
+}
+
+// ---------------------------------------------------------------------------------------
+// Corner fixtures S-11a, S-11b and S-12 (spawned state, see spec.rs)
+// ---------------------------------------------------------------------------------------
+
+/// The corner of the corner fixtures, from the variant-0 speed profile and reference line.
+#[derive(Clone, Copy, Debug)]
+struct CornerGeometry {
+    /// Braking point (first station of the decreasing run) [m].
+    s_b: f64,
+    /// Corner exit [m].
+    s_exit: f64,
+    /// Side of the inside of the corner (`+1` left).
+    inside: f64,
+}
+
+fn aoyama() -> sim_core::Track {
+    load_track(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json"),
+    )
+    .expect("Aoyama loads")
+}
+
+fn corner_geometry() -> CornerGeometry {
+    let mut world = World::new(aoyama());
+    world.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
+    let race = Rng::from_seed(0);
+    let s0 = world.track().start_finish_s();
+    let t0 = world.racing_line().unwrap().trajectory().t_at(s0);
+    let id = world
+        .spawn_with_driver(
+            sim_core::variants::variant_params(0),
+            s0,
+            t0,
+            model_of(&spec::corner_car("probe", 0.0)),
+            sim_core::rng::driver_rng(&race, VehicleId(0)),
+        )
+        .expect("spawn");
+    let line = world.racing_line_of(id).expect("racing line");
+    let track = world.track();
+    let (prof, traj) = (line.speed_profile(), line.trajectory());
+    let dec = |x: f64| in_zone(prof, track, x);
+    let steps = (track.length() / PROFILE_STEP_M).ceil() as usize;
+    let sf = track.start_finish_s();
+    let s_b = (0..steps)
+        .map(|k| track.wrap_s(sf + spec::CORNER_MIN_FROM_SF_M + k as f64 * PROFILE_STEP_M))
+        .find(|&s| !dec(track.wrap_s(s - PROFILE_STEP_M)) && dec(s))
+        .expect("a braking zone after the start/finish line");
+    let mut end = 0.0;
+    while dec(track.wrap_s(s_b + end)) {
+        end += PROFILE_STEP_M;
+    }
+    // The inside: the curvature of largest magnitude from the braking point to the exit; the
+    // exit: the first station after the zone from which the curvature stays below 0.002 for 30 m.
+    let mut best = 0.0_f64;
+    let mut d = 0.0;
+    while d <= end {
+        let k = traj.curvature_at(track.wrap_s(s_b + d));
+        if k.abs() > best.abs() {
+            best = k;
+        }
+        d += PROFILE_STEP_M;
+    }
+    let mut x = end;
+    let (mut run, mut run_start, mut exit) = (0usize, x, None);
+    while x < 2500.0 {
+        let k = traj.curvature_at(track.wrap_s(s_b + x));
+        if k.abs() < 0.002 {
+            if run == 0 {
+                run_start = x;
+            }
+            run += 1;
+            if run >= 6 {
+                exit = Some(run_start);
+                break;
+            }
+        } else {
+            run = 0;
+            if k.abs() > best.abs() {
+                best = k;
+            }
+        }
+        x += PROFILE_STEP_M;
+    }
+    CornerGeometry {
+        s_b,
+        s_exit: track.wrap_s(s_b + exit.expect("the corner has an exit")),
+        inside: if best >= 0.0 { 1.0 } else { -1.0 },
+    }
+}
+
+struct CornerRun {
+    digest: u64,
+    log: String,
+    non_finite: bool,
+    contact: Option<String>,
+    /// Q read from true geometry on the first tick the attacker reaches `s_b`:
+    /// `(centre gap along s, lateral centre distance, holds)`.
+    q_true: Option<(f64, f64, bool)>,
+    lead_room_ticks: u32,
+    attacker_room_ticks: u32,
+    min_sep_in_corner: f64,
+    avoid_entries: Vec<String>,
+    report: IncidentReport,
+    /// Both cars within the limits no later than `CORNER_REJOIN_S` after the run-on point.
+    finished_within_limits: bool,
+    attacker_summary: String,
+}
+
+fn corner_run(fx: &CornerFixture) -> CornerRun {
+    let geo = corner_geometry();
+    let mut world = World::new(aoyama());
+    world.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
+    let race = Rng::from_seed(fx.seed);
+    let params = sim_core::variants::variant_params(0);
+    let length = params.dimensions.length;
+    let width = params.dimensions.width;
+    let s_a = world.track().wrap_s(geo.s_b - spec::CORNER_APPROACH_M);
+    let s_l = world.track().wrap_s(s_a + length - fx.nose_past_tail_m);
+    let traj = world.racing_line().unwrap().trajectory();
+    let lead_car = spec::corner_car("lead", fx.risk);
+    let attacker_car = spec::corner_car("attacker", fx.risk);
+    for (i, (car, s, t)) in [
+        (&lead_car, s_l, traj.t_at(s_l)),
+        (
+            &attacker_car,
+            s_a,
+            traj.t_at(s_a) + geo.inside * spec::CORNER_LATERAL_M,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = world
+            .spawn_with_driver(
+                sim_core::variants::variant_params(0),
+                s,
+                t,
+                model_of(car),
+                sim_core::rng::driver_rng(&race, VehicleId(i)),
+            )
+            .expect("spawn");
+        assert_eq!(id, VehicleId(i));
+    }
+    let mut log = String::new();
+    writeln!(
+        log,
+        "fixture {} seed {:#x} corner s_b {:.1} s_exit {:.1} inside {:+} nose past tail {} m risk {}",
+        fx.name, fx.seed, geo.s_b, geo.s_exit, geo.inside, fx.nose_past_tail_m, fx.risk
+    )
+    .unwrap();
+    let mut hash = FNV_OFFSET;
+    let mut r = CornerRun {
+        digest: 0,
+        log: String::new(),
+        non_finite: false,
+        contact: None,
+        q_true: None,
+        lead_room_ticks: 0,
+        attacker_room_ticks: 0,
+        min_sep_in_corner: f64::INFINITY,
+        avoid_entries: Vec::new(),
+        report: IncidentReport::default(),
+        finished_within_limits: false,
+        attacker_summary: String::new(),
+    };
+    let mut tracker = IncidentTracker::new(2);
+    let mut prev_modes = [sim_core::DriverMode::FreeAir; 2];
+    let none: Vec<Option<sim_core::ControlInput>> = vec![None, None];
+    let max_ticks = (spec::CORNER_MAX_S * 60.0) as u64;
+    let mut run_on_tick: Option<u64> = None;
+    let mut ticks = 0u64;
+    for _ in 0..max_ticks {
+        let tick = world.sim_tick();
+        world.step_sim_tick_with_overrides(&none);
+        ticks += 1;
+        fold_trace(&world, &mut hash);
+        if world.vehicles().iter().any(|e| !finite_car(e)) {
+            r.non_finite = true;
+            break;
+        }
+        let track = world.track();
+        let obbs: Vec<Obb> = world.vehicles().iter().map(Obb::of).collect();
+        let sep = axis_gap(&obbs[LEAD_ID], &obbs[ATTACKER_ID]);
+        let lead = &world.vehicles()[LEAD_ID];
+        let att = &world.vehicles()[ATTACKER_ID];
+        if sep <= 0.0 && r.contact.is_none() {
+            r.contact = Some(format!("tick {tick}: the two cars overlap"));
+        }
+        let contacts: Vec<ContactTick> = if sep <= 0.0 {
+            vec![ContactTick {
+                a: LEAD_ID,
+                b: ATTACKER_ID,
+                engaged: Some((ATTACKER_ID, 0)),
+                excluded: false,
+            }]
+        } else {
+            Vec::new()
+        };
+        let off = [
+            !track.is_within_limits(lead.coord),
+            !track.is_within_limits(att.coord),
+        ];
+        tracker.tick(tick, &contacts, &off, &mut |i| {
+            let e = &world.vehicles()[i];
+            (heading_error(track, e), wheel_beyond(track, e))
+        });
+        // Q from true geometry the first tick the attacker reaches the braking point.
+        let past_b = track.signed_delta_s(geo.s_b, att.coord.s) >= 0.0;
+        if r.q_true.is_none() && past_b {
+            let ds = track.signed_delta_s(att.coord.s, lead.coord.s);
+            let lateral = (att.coord.t - lead.coord.t).abs();
+            let holds = ds <= length - spec::CORNER_Q_OVERLAP_M && lateral >= width;
+            r.q_true = Some((ds, lateral, holds));
+            writeln!(
+                log,
+                "tick {tick}: attacker at the braking point: centre gap {ds:.2} m (Q needs <= {:.2}), lateral {lateral:.2} m (needs >= {width:.2}) -> Q {holds}",
+                length - spec::CORNER_Q_OVERLAP_M
+            )
+            .unwrap();
+        }
+        let in_corner = track.signed_delta_s(geo.s_b, att.coord.s) >= 0.0
+            && track.signed_delta_s(att.coord.s, geo.s_exit) >= 0.0;
+        if in_corner {
+            r.min_sep_in_corner = r.min_sep_in_corner.min(sep);
+        }
+        let modes = [
+            world
+                .driver(VehicleId(LEAD_ID))
+                .expect("lead")
+                .intent()
+                .mode,
+            world
+                .driver(VehicleId(ATTACKER_ID))
+                .expect("attacker")
+                .intent()
+                .mode,
+        ];
+        for k in 0..2 {
+            if modes[k] == sim_core::DriverMode::Avoiding
+                && prev_modes[k] != sim_core::DriverMode::Avoiding
+            {
+                r.avoid_entries
+                    .push(format!("tick {tick}: car {k} enters Avoiding"));
+            }
+        }
+        prev_modes = modes;
+        if tick % 120 == 0 {
+            writeln!(
+                log,
+                "tick {tick:5}: lead[s={:7.1} t={:+5.2} v={:5.1}] attacker[s={:7.1} t={:+5.2} v={:5.1}] sep {sep:.2} modes {:?}",
+                lead.coord.s,
+                lead.coord.t,
+                lead.vehicle.state().forward_speed(),
+                att.coord.s,
+                att.coord.t,
+                att.vehicle.state().forward_speed(),
+                modes
+            )
+            .unwrap();
+        }
+        // End: the attacker is CORNER_RUN_ON_M past the exit and both cars are within the limits
+        // (S-12 waits up to CORNER_REJOIN_S for that).
+        if run_on_tick.is_none()
+            && track.signed_delta_s(geo.s_exit, att.coord.s) >= spec::CORNER_RUN_ON_M
+        {
+            run_on_tick = Some(tick);
+            writeln!(
+                log,
+                "tick {tick}: attacker past the corner exit + {} m",
+                spec::CORNER_RUN_ON_M
+            )
+            .unwrap();
+        }
+        if let Some(t0) = run_on_tick {
+            if off == [false, false] {
+                r.finished_within_limits = true;
+                break;
+            }
+            if tick - t0 >= (spec::CORNER_REJOIN_S * 60.0) as u64 {
+                break;
+            }
+        }
+    }
+    r.report = tracker.finish(world.sim_tick());
+    for car in [LEAD_ID, ATTACKER_ID] {
+        let c = world
+            .driver(VehicleId(car))
+            .expect("driver")
+            .engagement_status()
+            .counters;
+        if car == LEAD_ID {
+            r.lead_room_ticks = c.room_obligation_ticks;
+        } else {
+            r.attacker_room_ticks = c.room_obligation_ticks;
+            r.attacker_summary = format!("{c:?}");
+        }
+    }
+    writeln!(log, "attacker engagement counters: {}", r.attacker_summary).unwrap();
+    for (k, inc) in r.report.incidents.iter().enumerate() {
+        writeln!(
+            log,
+            "incident {k}: ticks {}..{} {} (heading {} wheel {} stranded {})",
+            inc.start,
+            inc.last,
+            if inc.is_major() { "MAJOR" } else { "minor" },
+            inc.heading_major,
+            inc.wheel_major,
+            inc.stranded_major
+        )
+        .unwrap();
+    }
+    writeln!(
+        log,
+        "ticks {ticks}; lead room obligation ticks {}, attacker {}; min sep in the corner {:.3}; Q {:?}",
+        r.lead_room_ticks, r.attacker_room_ticks, r.min_sep_in_corner, r.q_true
+    )
+    .unwrap();
+    writeln!(log, "digest {hash:#018x}").unwrap();
+    r.digest = hash;
+    r.log = log;
+    r
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CornerWhich {
+    S11a,
+    S11b,
+    S12,
+}
+
+fn corner_verdict(which: CornerWhich, a: &CornerRun, b: &CornerRun) -> Result<String, String> {
+    let mut failures: Vec<String> = Vec::new();
+    let tag = match which {
+        CornerWhich::S11a => "S11A",
+        CornerWhich::S11b => "S11B",
+        CornerWhich::S12 => "S12",
+    };
+    let (n, minor, major) = a.report.pair_counts();
+    let repeatable = |failures: &mut Vec<String>, label: &str| {
+        if a.digest != b.digest {
+            failures.push(format!(
+                "{tag}-{label} Repeatable: digests {:#018x} vs {:#018x}",
+                a.digest, b.digest
+            ));
+        }
+    };
+    let no_contact = |failures: &mut Vec<String>, label: &str| {
+        if let Some(c) = &a.contact {
+            failures.push(format!("{tag}-{label} NoContact: {c}"));
+        }
+        if a.non_finite {
+            failures.push(format!("{tag}-{label} NoContact: a non-finite state"));
+        }
+    };
+    let no_avoiding = |failures: &mut Vec<String>, label: &str| {
+        if !a.avoid_entries.is_empty() {
+            failures.push(format!(
+                "{tag}-{label} NoAvoiding: {}",
+                a.avoid_entries.join(", ")
+            ));
+        }
+    };
+    match which {
+        CornerWhich::S11a => {
+            if !a.q_true.is_some_and(|(_, _, holds)| holds) {
+                failures.push(format!("S11A-P1 QAtSx: Q does not hold ({:?})", a.q_true));
+            }
+            if a.lead_room_ticks == 0 {
+                failures
+                    .push("S11A-P2 RoomObligationActive: the lead held no obligation".to_string());
+            }
+            if a.min_sep_in_corner < spec::CORNER_MIN_SEP_M {
+                failures.push(format!(
+                    "S11A-P3 Separation: {:.3} m < {} m",
+                    a.min_sep_in_corner,
+                    spec::CORNER_MIN_SEP_M
+                ));
+            }
+            no_contact(&mut failures, "P4");
+            no_avoiding(&mut failures, "P5");
+            repeatable(&mut failures, "P6");
+        }
+        CornerWhich::S11b => {
+            if a.lead_room_ticks != 0 {
+                failures.push(format!(
+                    "S11B-P1 NoRoomObligation: {} obligation ticks",
+                    a.lead_room_ticks
+                ));
+            }
+            no_contact(&mut failures, "P2");
+            no_avoiding(&mut failures, "P3");
+            repeatable(&mut failures, "P4");
+        }
+        CornerWhich::S12 => {
+            if a.non_finite {
+                failures.push("S12-P1 NoNaN: a non-finite state".to_string());
+            }
+            if major != 0 {
+                failures.push(format!(
+                    "S12-P2 NoMajorIncident: {major} major of {n} incidents ({minor} minor)"
+                ));
+            }
+            if !a.finished_within_limits {
+                failures.push(
+                    "S12-P3 FinishWithinLimits: a car stayed off the limits for 60 s after the corner"
+                        .to_string(),
+                );
+            }
+            repeatable(&mut failures, "P4");
+        }
+    }
+    let summary = format!(
+        "incidents (pair, minor, major) {:?}; lead room obligation ticks {}; min sep in the corner {:.3} m; Q {:?}; attacker counters {}",
+        a.report.pair_counts(),
+        a.lead_room_ticks,
+        a.min_sep_in_corner,
+        a.q_true,
+        a.attacker_summary
+    );
+    if failures.is_empty() {
+        Ok(summary)
+    } else {
+        Err(format!("{}; ({summary})", failures.join("; ")))
+    }
+}
+
+fn run_corner(fx: &CornerFixture, which: CornerWhich) {
+    let a = corner_run(fx);
+    let b = corner_run(fx);
+    let result = corner_verdict(which, &a, &b);
+    let line = match &result {
+        Ok(s) => format!("PASS: {s}"),
+        Err(e) => format!("FAIL: {e}"),
+    };
+    if std::env::var_os("P5_WRITE_EVIDENCE").is_some() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/phase5-p5b");
+        std::fs::create_dir_all(&dir).expect("evidence dir");
+        let mut text = a.log.clone();
+        writeln!(text, "verdict: {line}").unwrap();
+        std::fs::write(dir.join(format!("{}.log", fx.name)), text).expect("write log");
+    }
+    eprintln!("{} {line}", fx.name);
+    assert!(result.is_ok(), "{line}");
+}
+
+#[test]
+#[ignore = "preregistered S-11a (A+B+R, defender room, r = 0): run once explicitly"]
+fn s11a_defender_room() {
+    run_corner(&spec::S11A, CornerWhich::S11a);
+}
+
+#[test]
+#[ignore = "preregistered S-11b (A+B+R, negative, not qualified): run once explicitly"]
+fn s11b_not_qualified() {
+    run_corner(&spec::S11B, CornerWhich::S11b);
+}
+
+#[test]
+#[ignore = "preregistered S-12 (A+B+R, high risk r = 1): run once explicitly"]
+fn s12_high_risk() {
+    run_corner(&spec::S12, CornerWhich::S12);
+}
+
+/// The corner of the corner fixtures is well formed (a cheap check that runs in the regular
+/// workspace; it is not a verdict).
+#[test]
+fn the_corner_of_the_corner_fixtures_is_well_formed() {
+    let geo = corner_geometry();
+    let track = aoyama();
+    let ahead = track.signed_delta_s(geo.s_b, geo.s_exit);
+    assert!(
+        ahead > 0.0 && ahead < 2500.0,
+        "exit {ahead} m after the braking point"
+    );
+    assert!(geo.inside == 1.0 || geo.inside == -1.0);
+    let from_sf = track.signed_delta_s(track.start_finish_s(), geo.s_b);
+    assert!(from_sf >= spec::CORNER_MIN_FROM_SF_M, "{from_sf}");
 }
