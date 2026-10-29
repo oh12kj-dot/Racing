@@ -13,16 +13,20 @@ use crate::engagement::{
 };
 use crate::interaction::{
     assess_with, brake_accel, pressure_time_gap, reaction_lag, side_clearance_target_with_room,
-    EgoBody, GapLaw, PathCtx, H_TOW_S,
+    EgoBody, GapLaw, PairReq, PathCtx,
 };
 use crate::lateral::{engagement_bounds, PathOwner};
 use crate::lock_release::LockRelease;
 use crate::model::{DriverModel, DriverModelError, DriverState};
 use crate::perception::{NeighbourTruth, PerceivedGap, PerceivedSelf, Perception};
 use crate::planner::{offset_transition_length, tow_factor, Plan, Planner};
+use crate::predictive::PairExpect;
 use crate::predictive::{LeadModel, PredictCtx, PredictiveStatus, UpdateCtx};
 use crate::rejoin::{Rejoin, RejoinInput};
-use crate::risk::{late_braking_factor, risk_appetite, room_clearance_m, PairClearance};
+use crate::risk::{
+    late_braking_factor, pair_d_pred, pair_k_b, pair_time_gap, risk_appetite, room_clearance_m,
+    PairClearance,
+};
 use crate::room::{room_violated, RoomCtx, RoomTracker};
 use crate::snapshot::{SnapshotBuffer, TrafficSnapshot};
 use crate::traffic_view::TrafficView;
@@ -115,22 +119,19 @@ pub(crate) fn lapped_by(laps_completed: &[u32], ego_id: u32, id: u32) -> bool {
 /// opponent and, in the lapping approach (ADR-0012 Amendment 2), behind a lapped in-path
 /// lead: a car that laps a backmarker closes up on it instead of settling at the normal
 /// following gap. Safety stays `v_P` / `v_S`. Otherwise the normal following gap.
-/// `tow_run` (Phase 5 A+B, A2) switches the engagement opponent's arm to the tow-run time
-/// gap [`H_TOW_S`]; it only changes the soft `v_G`.
+/// `pair_h` (Phase 5 GT-style design, G2) is the risk-scaled time gap behind the engagement
+/// opponent (`0.20 s - 0.10 s r`), used across the whole engagement; without it the Pressure time
+/// gap stays (tests, and the lapping approach below).
 pub(crate) fn select_gap_law(
     model: &DriverModel,
     pressure: Option<Pressure>,
     lead: Option<u32>,
     lapped: &dyn Fn(u32) -> bool,
-    tow_run: bool,
+    pair_h: Option<f64>,
 ) -> GapLaw {
     match (pressure, lead) {
         (Some(p), Some(id)) if id == p.opponent => GapLaw {
-            h: if tow_run {
-                H_TOW_S
-            } else {
-                pressure_time_gap(model.aggression)
-            },
+            h: pair_h.unwrap_or_else(|| pressure_time_gap(model.aggression)),
         },
         (_, Some(id)) if lapped(id) => GapLaw {
             h: pressure_time_gap(model.aggression),
@@ -349,6 +350,15 @@ impl Driver {
         // The conflict bound of an armed committed pass (Phase 5 redesign §2.3), from the
         // engagement state of the previous tick; `None` without a running attack.
         let conflict = self.engagement.conflict();
+        // The engagement pair (G1): the latched opponent is expected to brake by the mirror braking
+        // model and kept `d_pair` away; every other car stays under ADR-0012.
+        let pair_req = self.engagement.pair_opponent().map(|opp_id| PairReq {
+            opp_id,
+            expect: PairExpect {
+                k_b: pair_k_b(self.risk),
+                d_pair: pair_d_pred(self.risk),
+            },
+        });
         let mut interaction = {
             let planned_t = |s: f64| {
                 obs.trajectory.t_at(s) + committed_offset.map_or(0.0, |p| p.dt(obs.track, s))
@@ -375,8 +385,12 @@ impl Driver {
                 },
                 Some(&pred_ctx),
                 conflict.as_ref(),
+                pair_req.as_ref(),
             )
         };
+        if interaction.mirror_pair {
+            self.engagement.note_mirror_pair();
+        }
         interaction.stale_cap = stale_cap;
         // The gap law (see [`select_gap_law`]); lapped = fewer confirmed laps, the race-public
         // data Engagement reads.
@@ -386,7 +400,7 @@ impl Driver {
             self.pressure,
             interaction.lead.map(|l| l.id),
             &lead_lapped,
-            self.engagement.tow_run(),
+            self.pressure.map(|_| pair_time_gap(self.risk)),
         );
 
         // Decision → Planner → Controller。
@@ -867,7 +881,7 @@ mod gap_law_tests {
 
     fn h_of(pressure: Option<Pressure>, lead: Option<u32>, laps: &[u32], ego: u32) -> f64 {
         let m = DriverModel::balanced();
-        select_gap_law(&m, pressure, lead, &|id| lapped_by(laps, ego, id), false).h
+        select_gap_law(&m, pressure, lead, &|id| lapped_by(laps, ego, id), None).h
     }
 
     #[test]
@@ -895,24 +909,35 @@ mod gap_law_tests {
         assert_eq!(h_of(None, Some(1), &[], 0), normal);
     }
 
-    /// The tow run (A2) switches the engagement opponent's arm to `H_TOW_S` and nothing else.
+    /// G2/G4 (ii): the pair gap law `h_pair = 0.20 - 0.10 r` applies behind the engagement
+    /// opponent whenever the Pressure request is on (Pressure, Attack, Alongside, Abort) and nothing
+    /// else; the Pressure `h` never binds behind it, whatever the lateral move is doing.
     #[test]
-    fn the_tow_run_gap_applies_to_the_engagement_opponent_only() {
+    fn the_pair_gap_law_applies_to_the_engagement_opponent_only_and_the_pressure_h_never_binds() {
         let m = DriverModel::balanced();
         let p = Some(Pressure { opponent: 2 });
-        let law = |pr, id, tow| select_gap_law(&m, pr, Some(id), &|_| false, tow);
-        assert_eq!(law(p, 2, true).h, H_TOW_S);
-        assert_eq!(law(p, 2, false).h, pressure_time_gap(m.aggression));
-        assert_eq!(law(p, 3, true), law(p, 3, false), "another lead: unchanged");
-        assert_eq!(
-            law(None, 2, true),
-            law(None, 2, false),
-            "no pressure: unchanged"
-        );
-        assert!(
-            H_TOW_S < pressure_time_gap(m.aggression),
-            "the tow run closes up"
-        );
+        let press = pressure_time_gap(m.aggression);
+        let law = |pr, id, h| select_gap_law(&m, pr, Some(id), &|_| false, h);
+        for r in [0.0, 0.5, 1.0] {
+            let h = pair_time_gap(r);
+            assert_eq!(law(p, 2, Some(h)).h, h, "r {r}");
+            assert_ne!(law(p, 2, Some(h)).h, press);
+            // Another lead keeps the normal gap; no pressure request: unchanged.
+            assert_eq!(
+                law(p, 3, Some(h)),
+                law(p, 3, None),
+                "another lead: unchanged"
+            );
+            assert_eq!(
+                law(None, 2, Some(h)),
+                law(None, 2, None),
+                "no pressure: unchanged"
+            );
+        }
+        // The gap closes with the risk: 0.20 at r = 0 down to 0.10 at r = 1.
+        assert!((pair_time_gap(0.0) - 0.20).abs() < 1e-12);
+        assert!((pair_time_gap(1.0) - 0.10).abs() < 1e-12);
+        assert!((pair_time_gap(0.5) - 0.15).abs() < 1e-12);
         // Only the soft v_G moves: a smaller desired gap gives a higher gap speed.
         let lead = crate::interaction::Lead {
             id: 2,
@@ -920,7 +945,7 @@ mod gap_law_tests {
             ds: 35.0,
             speed: 50.0,
         };
-        assert!(law(p, 2, true).speed(&lead, 60.0) > law(p, 2, false).speed(&lead, 60.0));
+        assert!(law(p, 2, Some(0.1)).speed(&lead, 60.0) > law(p, 2, Some(0.2)).speed(&lead, 60.0));
     }
 
     #[test]

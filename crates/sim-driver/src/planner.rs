@@ -76,7 +76,7 @@ const H_MAX: f64 = 400.0;
 /// 先読み区間の走査刻み [m]。
 const HORIZON_STEP_M: f64 = 5.0;
 /// 計画減速度の下限 [m/s²]（先読み区間長を有限に保つためのフロア）。
-const A_BRAKE_FLOOR: f64 = 1.0;
+pub(crate) const A_BRAKE_FLOOR: f64 = 1.0;
 /// コーナー速度天井に対するドライバーモデル由来のマージン（`cornering_skill = 0` 側）。
 ///
 /// TASK-2-5（Architect 契約 2026-09-11・§6-3）。`v_cap` は
@@ -270,6 +270,16 @@ pub(crate) fn offset_transition_length(
 // 自己整合性欠陥だった（TASK-2-32・Architect 承認 2026-09-18）。
 // [`deliverable_brake_decel`] はこの 2 つの天井を織り込んだうえで、
 // `speed.rs::brake_decel` と同型に drag を独立に加える。
+
+/// The planner's braking look-ahead for the speed `v` and the reference deceleration `a_ref`
+/// [m]: `v^2 / (2 a_ref) + LOOKAHEAD_MARGIN_M` within `HORIZON_STEP_M..H_MAX`.
+pub(crate) fn braking_horizon(v: f64, a_ref: f64) -> f64 {
+    clamp(
+        v * v / (2.0 * a_ref) + LOOKAHEAD_MARGIN_M,
+        HORIZON_STEP_M,
+        H_MAX,
+    )
+}
 
 /// Largest slipstream factor of the free target (Phase 5 A+B, A1).
 pub(crate) const K_TOW_MAX: f64 = 1.06;
@@ -591,6 +601,13 @@ impl Planner {
 
         let mut v_horizon = v_cap_eff;
         let mut a_min = a_ref;
+        let a_deliv = self.late_braking.map(|_| {
+            let kappa_now = match &self.lateral {
+                Some(p) => p.kappa_path(track, trajectory, s),
+                None => trajectory.curvature_at(s),
+            };
+            deliverable_brake_decel(envelope, v, kappa_now, 1.0, 1.0)
+        });
         let mut d = HORIZON_STEP_M;
         while d <= horizon {
             let s_i = track.wrap_s(s + d);
@@ -621,7 +638,12 @@ impl Planner {
             if a_i < a_min {
                 a_min = a_i;
             }
-            let a_plan = self.late_braking.map_or(a_min, |f| a_min * f);
+            // Late braking (Amendment R1, capped by G1): the scaled planning decel never exceeds what
+            // the car can deliver at its current speed and curvature.
+            let a_plan = match (self.late_braking, a_deliv) {
+                (Some(f), Some(cap)) => (a_min * f).min(cap),
+                _ => a_min,
+            };
             let reachable = (v_i * v_i + 2.0 * a_plan * ds_i).sqrt();
             if reachable < v_horizon {
                 v_horizon = reachable;

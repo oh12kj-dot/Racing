@@ -46,14 +46,17 @@
 //!   opponent's bound (`v_P`/`v_S`/`v_G` of the latched lead; other ticks contribute 0);
 //!   `v_free` is the Planner's free target ([`crate::Planner::gap_speeds`]). `A_cor` is
 //!   `c_corner`. The [`AttackKind`] only labels the larger source.
-//! * **Tow run** (Phase 5 A+B, A2): in Pressure, on a power-limited straight, once the felt
-//!   `cd_mult` is at most `CD_TOW_ON` the gap law uses the time gap `H_TOW_S` (held until
-//!   `CD_TOW_OFF`, the braking point or the end of the straight). Only the soft `v_G` changes.
-//! * **Commit from the tow** (A3, the only commit path): tow run active, the bumper gap in
-//!   `(0, g_tow + TOW_MARGIN_M]` with `g_tow = d0 + H_TOW_S v`, the measured drive
-//!   `M = max(closing_05, A_str) >= A_MIN_MPS`, `d_start >= l_trans + v T_COMMIT_MIN` (no upper
-//!   bound), a side passing gate G and gate T, the conflict station `s_x`, two wide and a feasible
-//!   bail-out (the checks of redesign §2.2). The label is `Straight` if `closing_05 >= A_str`.
+//! * **Pair gap law and expectation** (Phase 5 GT-style design, G1/G2): behind the latched,
+//!   non-anomalous opponent the desired gap is `d0 + h_pair v` with `h_pair = 0.20 s - 0.10 s r`,
+//!   in Pressure, Attack, Alongside and Abort (the machine exposes the pair,
+//!   [`EngagementMachine::pair_opponent`]); that one car is expected to brake by the mirror braking
+//!   model and kept `d_pair` away in the prediction. Every other car stays under ADR-0012.
+//! * **Commit** (A3 as changed by G5, the only commit path): on a power-limited straight with a
+//!   felt wake (`cd_mult <= COMMIT_CD_MAX`), the bumper gap in `(0, g_pair + TOW_MARGIN_M]`, the
+//!   measured drive `M = max(closing_05, A_str) >= A_MIN_MPS`, `d_start >= l_trans + v
+//!   T_COMMIT_MIN` (no upper bound), a side passing gate G and gate T, the conflict station `s_x`,
+//!   two wide and a feasible bail-out (the checks of redesign §2.2). The label is `Straight` if
+//!   `closing_05 >= A_str`.
 //! * **Qualifying overlap `Q`** (B1): `ds <= sum_hl - Q_OVERLAP_M` and the bodies laterally
 //!   separated by at least the projected half widths. Q waives `v_X` (re-armed at `ds > sum_hl`)
 //!   and at `s_x` the attack aborts unless Q or Complete holds.
@@ -89,14 +92,12 @@ use crate::attack::{
     power_limited, traffic_ok, two_wide_ok, two_wide_width, HOLD_PROBE_M, SPAN_MAX_M,
 };
 use crate::decision::DriverMode;
-use crate::interaction::{
-    bumper_gap, conflict_speed, ConflictReq, D0_M, H_TOW_S, SIDE_CLEARANCE_M,
-};
+use crate::interaction::{bumper_gap, conflict_speed, ConflictReq, D0_M, SIDE_CLEARANCE_M};
 use crate::lateral::{GeometryCtx, KnotTable, LateralPath, PathOwner};
 use crate::perception::{PerceivedCar, PerceivedSelf};
 use crate::planner::{clamp_target, offset_transition_length, OffsetPath};
 use crate::predictive::PredictCtx;
-use crate::risk::{q_overlap_attacker_m, two_wide_extra_m, v_x_margin_m};
+use crate::risk::{pair_k_b, pair_time_gap, q_overlap_attacker_m, two_wide_extra_m, v_x_margin_m};
 use crate::traffic_gate::projected_half_extents;
 use crate::traffic_view::TrafficView;
 use crate::SIM_DT;
@@ -228,8 +229,8 @@ pub struct EngagementCounters {
     /// Commit evaluations refused because committing would demand braking
     /// (`bailout_infeasible`: `v_X < v`).
     pub refused_bailout_infeasible: u32,
-    /// Ticks of an active tow run (A2).
-    pub tow_run_ticks: u32,
+    /// Ticks on which the pair opponent was bounded with the mirror braking model (G1).
+    pub mirror_pair_ticks: u32,
     /// Attacks that reached the qualifying overlap `Q` (B1), once per attack.
     pub q_reached: u32,
     /// Ticks on which this driver, as a defender, held a room obligation (B2).
@@ -307,24 +308,8 @@ pub const CLOSING_1S_TICKS: usize = 60;
 pub const T_COMMIT_MIN_S: f64 = 1.0;
 /// Ticks of the `closing_05` measurement (0.5 s): the mean of `v - v_opponent` (Phase 5 A+B, A3).
 pub const T_CLOSE_TICKS: usize = 30;
-/// The tow run starts when the felt Cd multiplier is at most this (A2).
-pub const CD_TOW_ON: f64 = 0.97;
-/// The tow run ends when the felt Cd multiplier is at least this (A2).
-pub const CD_TOW_OFF: f64 = 0.99;
-
-/// The tow run after one tick (A2): on a power-limited straight it starts at `cd_mult <=
-/// CD_TOW_ON`, is held while `cd_mult < CD_TOW_OFF`, and ends at the braking point or the end of
-/// the straight (`straight` false).
-pub(crate) fn tow_run_next(active: bool, cd_mult: f64, straight: bool) -> bool {
-    if !straight {
-        return false;
-    }
-    if active {
-        cd_mult < CD_TOW_OFF
-    } else {
-        cd_mult <= CD_TOW_ON
-    }
-}
+/// The commit needs a felt wake: the Cd multiplier of the ego's own car at most this.
+pub const COMMIT_CD_MAX: f64 = 0.97;
 /// Minimum Attack dwell in Pressure at aggression 0 [s]; it falls by `1.0 s * aggression`.
 pub const ATTACK_DWELL_BASE_S: f64 = 1.5;
 /// Aggression span of the Attack dwell [s].
@@ -519,6 +504,8 @@ struct AttackState {
     s_x: f64,
     /// The predicted gap `v_X` keeps (the attacker's risk margin) [m].
     d_pred: f64,
+    /// The mirror braking factor of the attacker's expectation of the opponent.
+    k_b: f64,
     /// The conflict bound `v_X` is armed (see the module documentation).
     armed: bool,
     /// The qualifying overlap `Q` has held on some tick of this attack.
@@ -552,10 +539,6 @@ pub(crate) struct EngagementMachine {
     surplus: VecDeque<f64>,
     /// The running attack (a belief in an attack phase has one).
     attack: Option<AttackState>,
-    /// The tow run (A2) is active this tick (Pressure, power-limited straight, felt wake).
-    tow_run: bool,
-    /// The tow run of the previous tick (the hysteresis input).
-    tow_prev: bool,
     /// `v - v_opponent` of the last [`T_CLOSE_TICKS`] ticks of Assess/Pressure (`closing_05`).
     closing: VecDeque<f64>,
     /// The lateral target offset asked for this tick.
@@ -577,8 +560,6 @@ impl EngagementMachine {
             c_corner: 0.0,
             surplus: VecDeque::with_capacity(CLOSING_1S_TICKS),
             attack: None,
-            tow_run: false,
-            tow_prev: false,
             closing: VecDeque::with_capacity(T_CLOSE_TICKS),
             target: None,
             table: None,
@@ -642,9 +623,6 @@ impl EngagementMachine {
     /// next interaction law, if any; the lateral target is [`Self::target_offset`].
     pub(crate) fn step(&mut self, i: &EngagementInput<'_>) -> Option<Pressure> {
         self.target = None;
-        // The tow run is re-derived in Pressure each tick.
-        self.tow_prev = self.tow_run;
-        self.tow_run = false;
         if i.suppressed {
             self.counters.suppressed_ticks = self.counters.suppressed_ticks.saturating_add(1);
             self.calm_ticks = 0;
@@ -823,11 +801,8 @@ impl EngagementMachine {
                     None
                 } else {
                     self.sample_corner(i, opponent.s_dot, v, bound_now);
-                    self.update_tow_run(i);
                     // The commit from the tow is the only commit path.
-                    if self.tow_run {
-                        self.try_attack(i, &opponent, v, dwell);
-                    }
+                    self.try_attack(i, &opponent, v, dwell);
                     // `try_attack` may have entered Attack: the Pressure law stays on.
                     self.pressure_request(true, id)
                 }
@@ -876,12 +851,24 @@ impl EngagementMachine {
             .then(|| self.surplus.iter().sum::<f64>() / CLOSING_1S_TICKS as f64)
     }
 
-    /// The tow run (A2) was active on the latest step: the Pressure gap law uses `H_TOW_S`.
-    pub(crate) fn tow_run(&self) -> bool {
-        self.tow_run
-            && self
-                .belief
-                .is_some_and(|b| b.phase == EngagementPhase::Pressure)
+    /// The engagement pair for the interaction law (G1/G2): the latched opponent while the
+    /// machine is in Pressure, Attack, Alongside or Abort; `None` otherwise.
+    pub(crate) fn pair_opponent(&self) -> Option<u32> {
+        self.belief.and_then(|b| {
+            matches!(
+                b.phase,
+                EngagementPhase::Pressure
+                    | EngagementPhase::Attack
+                    | EngagementPhase::Alongside
+                    | EngagementPhase::Abort
+            )
+            .then_some(b.opponent)
+        })
+    }
+
+    /// Counts a tick on which the pair opponent was bounded with the mirror braking model.
+    pub(crate) fn note_mirror_pair(&mut self) {
+        self.counters.mirror_pair_ticks = self.counters.mirror_pair_ticks.saturating_add(1);
     }
 
     /// `closing_05`: the mean of `v - v_opponent` over the last [`T_CLOSE_TICKS`] ticks, once it
@@ -889,23 +876,6 @@ impl EngagementMachine {
     fn closing_05(&self) -> Option<f64> {
         (self.closing.len() == T_CLOSE_TICKS)
             .then(|| self.closing.iter().sum::<f64>() / T_CLOSE_TICKS as f64)
-    }
-
-    /// One step of the tow run (A2). Needs the attack environment (the reference trajectory).
-    fn update_tow_run(&mut self, i: &EngagementInput<'_>) {
-        let Some(env) = i.attack.as_ref() else {
-            return;
-        };
-        let straight = power_limited(
-            i.track,
-            env.trajectory,
-            i.speed_profile,
-            i.track.wrap_s(i.perceived.s),
-        );
-        self.tow_run = tow_run_next(self.tow_prev, i.cd_mult, straight);
-        if self.tow_run {
-            self.counters.tow_run_ticks = self.counters.tow_run_ticks.saturating_add(1);
-        }
     }
 
     /// Counts a tick of a room obligation held by this driver as a defender (B2), and whether the
@@ -924,6 +894,7 @@ impl EngagementMachine {
             opp_id: b.opponent,
             s_x: st.s_x,
             d_pred: st.d_pred,
+            k_b: st.k_b,
         })
     }
 
@@ -975,11 +946,15 @@ impl EngagementMachine {
             Some((_, p)) if p.is_complete(track, s) => p.target(),
             Some(_) => return,
         };
-        // (1) In the tow run (the caller), close: the bumper gap in `(0, g_tow + 5 m]` with
-        // `g_tow = d0 + H_TOW_S v` (Phase 5 A+B, A3).
+        // On a power-limited straight with a felt wake (the slipstream is the commit's source).
+        if i.cd_mult > COMMIT_CD_MAX || !power_limited(track, env.trajectory, i.speed_profile, s) {
+            return;
+        }
+        // (1) Close: the bumper gap in `(0, g_pair + 5 m]` with `g_pair = d0 + h_pair v`
+        // (G2/G5).
         let gap = bumper_gap(opp, env.ego_half_length);
-        let g_tow = D0_M + H_TOW_S * v;
-        if !(gap > 0.0 && gap <= g_tow + TOW_MARGIN_M) {
+        let g_pair = D0_M + pair_time_gap(env.risk) * v;
+        if !(gap > 0.0 && gap <= g_pair + TOW_MARGIN_M) {
             self.counters.refused_not_in_tow = self.counters.refused_not_in_tow.saturating_add(1);
             return;
         }
@@ -1116,6 +1091,7 @@ impl EngagementMachine {
                 env.a_brake,
                 env.tau,
                 v_x_margin_m(env.risk),
+                pair_k_b(env.risk),
             );
             if v_x < v {
                 worst = worst.max(Refusal::Bailout);
@@ -1143,6 +1119,7 @@ impl EngagementMachine {
             abort_remaining: d_x,
             s_x,
             d_pred: v_x_margin_m(env.risk),
+            k_b: pair_k_b(env.risk),
             armed: true,
             q_seen: false,
             last_s: s,

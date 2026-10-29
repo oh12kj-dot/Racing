@@ -29,7 +29,7 @@
 //! `tau` the perception delay plus the pedal lag.
 
 use crate::perception::PerceivedCar;
-use crate::predictive::{conflict_bound, expected_bound, PredictCtx};
+use crate::predictive::{conflict_bound, expected_bound, LeadMode, PairExpect, PredictCtx};
 use crate::risk::PairClearance;
 use crate::traffic_gate::projected_half_extents;
 use crate::SIM_DT;
@@ -148,6 +148,8 @@ pub struct Interaction {
     pub(crate) v_x: f64,
     /// The car whose bound is the minimum of `v_safe` (`None` without a bound).
     pub(crate) v_safe_car: Option<u32>,
+    /// The pair opponent was bounded with the mirror braking model this tick (G1).
+    pub(crate) mirror_pair: bool,
 }
 
 /// A small set of car ids covered by the worst-case bound: up to [`WorstCase::CAP`] ids, or
@@ -206,6 +208,7 @@ impl Interaction {
             worst_case: WorstCase::NONE,
             v_x: f64::INFINITY,
             v_safe_car: None,
+            mirror_pair: false,
         }
     }
 }
@@ -221,6 +224,19 @@ pub(crate) struct ConflictReq {
     pub s_x: f64,
     /// The predicted gap `v_X` keeps in place of `D_PRED_M` (the attacker's risk margin).
     pub d_pred: f64,
+    /// The mirror braking factor `k_b` of the attacker's expectation of the opponent (G1).
+    pub k_b: f64,
+}
+
+/// The engagement pair as the interaction law sees it (Phase 5 GT-style design, G1): the latched
+/// opponent, which is expected to brake where the track says it brakes (the mirror braking model)
+/// and is kept `d_pair` away in the prediction. Every other car keeps the ADR-0012 expectation.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PairReq {
+    /// The latched opponent's car id.
+    pub opp_id: u32,
+    /// `(k_b, d_pair)`.
+    pub expect: PairExpect,
 }
 
 /// `v_X` against the opponent `c` for the conflict station `req.s_x` [m/s] (`+inf` when it
@@ -239,12 +255,14 @@ pub(crate) fn conflict_speed(
     a_brake: f64,
     tau: f64,
     d_pred: f64,
+    k_b: f64,
 ) -> f64 {
     let gap = bumper_gap(c, ego_half_length);
     if pred.model.is_anomalous(c.id) {
         safe_speed(c.s_dot, gap, v, a_brake, tau)
     } else {
-        conflict_bound(pred, track, ego_s, c, gap, s_x, a_brake, tau, d_pred)
+        let mode = LeadMode::Mirror { k_b };
+        conflict_bound(pred, track, ego_s, c, gap, s_x, a_brake, tau, d_pred, mode)
     }
 }
 
@@ -385,10 +403,6 @@ pub(crate) fn pressure_time_gap(aggression: f64) -> f64 {
     PRESSURE_H_BASE_S + PRESSURE_H_SPAN_S * (1.0 - aggression.clamp(0.0, 1.0))
 }
 
-/// The time gap `h` of the tow run (Phase 5 A+B, A2): behind the Pressure opponent in a felt
-/// wake on a power-limited straight the follower closes to `d0 + H_TOW_S v` instead of the
-/// Pressure gap [s].
-pub(crate) const H_TOW_S: f64 = 0.05;
 /// Qualifying overlap (Phase 5 A+B, B1): the nose this far past the other car's tail [m].
 pub(crate) const Q_OVERLAP_M: f64 = 1.0;
 
@@ -525,7 +539,17 @@ pub(crate) fn assess(
     tau: f64,
     ctx: &PathCtx<'_>,
 ) -> Interaction {
-    assess_with(cars, v, a_brake, a_brake_straight, tau, ctx, None, None)
+    assess_with(
+        cars,
+        v,
+        a_brake,
+        a_brake_straight,
+        tau,
+        ctx,
+        None,
+        None,
+        None,
+    )
 }
 
 /// [`assess`] with the predictive safety bound (ADR-0012): a normal car is bounded by the
@@ -533,6 +557,8 @@ pub(crate) fn assess(
 /// With a `conflict` request (and `pred`) the conflict bound `v_X` of the latched opponent
 /// (which need not be in path: the ego is on the attack line) is also composed into `v_safe`
 /// with `min`; without one nothing here differs from the call before the committed pass.
+/// With a `pair` the latched opponent is expected to brake by the mirror braking model and kept
+/// `d_pair` away (G1); no other car is affected.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn assess_with(
     cars: impl Iterator<Item = PerceivedCar>,
@@ -543,6 +569,7 @@ pub(crate) fn assess_with(
     ctx: &PathCtx<'_>,
     pred: Option<&PredictCtx<'_>>,
     conflict: Option<&ConflictReq>,
+    pair: Option<&PairReq>,
 ) -> Interaction {
     let horizon = assess_horizon(v, tau, a_brake_straight);
     let mut out = Interaction::none(a_brake, tau);
@@ -566,6 +593,7 @@ pub(crate) fn assess_with(
                     a_brake,
                     tau,
                     req.d_pred,
+                    req.k_b,
                 );
                 out.v_x = out.v_x.min(v_x);
                 if v_x < out.v_safe {
@@ -584,7 +612,9 @@ pub(crate) fn assess_with(
         let gap = ctx.bumper_gap(&c);
         let bound = match pred {
             Some(p) if !p.model.is_anomalous(c.id) => {
-                expected_bound(p, ctx.track, ctx.ego_s, &c, gap, a_brake, tau)
+                let paired = pair.filter(|q| q.opp_id == c.id).map(|q| q.expect);
+                out.mirror_pair |= paired.is_some();
+                expected_bound(p, ctx.track, ctx.ego_s, &c, gap, a_brake, tau, paired)
             }
             _ => {
                 out.worst_case.insert(c.id);

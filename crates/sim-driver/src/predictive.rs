@@ -345,9 +345,100 @@ pub(crate) struct PredictCtx<'a> {
     pub trajectory: &'a Trajectory,
 }
 
+/// How the expected speed of the lead is built (Phase 5 GT-style design, G1).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum LeadMode {
+    /// ADR-0012: `p_c min_W v_ref` over the anticipation window (bitwise the original).
+    Normal,
+    /// The braking duel for the engagement pair: the lead brakes where the track says it brakes,
+    /// at the planner's planning deceleration scaled by `k_b` (no 1 s early window).
+    Mirror { k_b: f64 },
+}
+
+/// The pair expectation `(k_b, d_pair)` of the engagement opponent (G1): the mirror braking model
+/// with the factor `k_b` and the predicted gap `d_pair` kept in place of [`D_PRED_M`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PairExpect {
+    pub k_b: f64,
+    pub d_pair: f64,
+}
+
+/// `v_mb(s)` of the mirror braking model for a lead at the station `s0 + x` with speed `v`:
+/// `min over s' in [s, s + H] of sqrt(v_ref(s')^2 + 2 k_b a_plan(s') (s' - s))`, scanned every
+/// [`MIRROR_STEP_M`]. `H` is the planner's braking horizon at `v`; `a_plan` is the planner's
+/// planning deceleration (`deliverable_brake_decel` with the reference curvature, skill 1) of ego's
+/// envelope. The per-station values are tabulated once per trajectory (`samples`).
+struct MirrorTable<'a> {
+    ctx: &'a PredictCtx<'a>,
+    track: &'a Track,
+    s0: f64,
+    k_b: f64,
+    /// `(v_ref, a_plan)` at `s0 + j MIRROR_STEP_M`.
+    samples: Vec<(f64, f64)>,
+}
+
+/// Scan step of the mirror braking model [m] (the planner's horizon step).
+pub(crate) const MIRROR_STEP_M: f64 = 5.0;
+
+/// The planner's planning deceleration at a station of the reference: `deliverable_brake_decel`
+/// with the reference speed and curvature, skill 1, full grip [m/s^2].
+pub(crate) fn plan_decel(ctx: &PredictCtx<'_>, track: &Track, s: f64) -> f64 {
+    let s = track.wrap_s(s);
+    crate::controller::deliverable_brake_decel(
+        ctx.envelope,
+        ctx.profile.v_at(s),
+        ctx.trajectory.curvature_at(s),
+        1.0,
+        1.0,
+    )
+}
+
+impl<'a> MirrorTable<'a> {
+    fn sample(&mut self, j: usize) -> (f64, f64) {
+        while self.samples.len() <= j {
+            let st = self
+                .track
+                .wrap_s(self.s0 + self.samples.len() as f64 * MIRROR_STEP_M);
+            self.samples.push((
+                self.ctx.profile.v_at(st),
+                plan_decel(self.ctx, self.track, st),
+            ));
+        }
+        self.samples[j]
+    }
+
+    /// `v_mb` at the travelled distance `x` from `s0` for a lead at speed `v`.
+    fn v_mb(&mut self, x: f64, v: f64) -> f64 {
+        let s = self.track.wrap_s(self.s0 + x);
+        let a_ref =
+            (crate::controller::deliverable_brake_decel(self.ctx.envelope, v, 0.0, 1.0, 1.0)
+                * self.k_b)
+                .max(crate::planner::A_BRAKE_FLOOR);
+        let h = crate::planner::braking_horizon(v, a_ref);
+        let mut best = self.ctx.profile.v_at(s);
+        let j0 = (x / MIRROR_STEP_M).ceil() as usize;
+        let mut j = j0;
+        loop {
+            let d = j as f64 * MIRROR_STEP_M - x;
+            if d > h {
+                break;
+            }
+            let (vr, a) = self.sample(j);
+            let reach = (vr * vr + 2.0 * self.k_b * a * d.max(0.0)).sqrt();
+            if reach < best {
+                best = reach;
+            }
+            j += 1;
+        }
+        best.max(V_REF_FLOOR_MPS)
+    }
+}
+
 /// The predicted lead trajectory: travelled arc length `x_c(t_k)` [m] at `t_k = k dt`,
-/// `k = 0..=steps`. The expected speed is `min(p_c min_W v_ref, v_acc)` over the anticipation
-/// window `W` of the lead's current predicted speed, with `v_acc` the speed reached by accelerating from `v_c` with the envelope's longitudinal acceleration at the
+/// `k = 0..=steps`. The expected speed is `min(p_c v_base, v_acc)`, with `v_base` the lowest
+/// reference speed `min_W v_ref` over the anticipation window `W` of the lead's current predicted
+/// speed ([`LeadMode::Normal`]) or the mirror braking model ([`LeadMode::Mirror`]), and `v_acc` the
+/// speed reached by accelerating from `v_c` with the envelope's longitudinal acceleration at the
 /// lead's own speed and curvature (never negative).
 pub(crate) fn lead_trajectory(
     ctx: &PredictCtx<'_>,
@@ -355,15 +446,28 @@ pub(crate) fn lead_trajectory(
     s0: f64,
     v_c: f64,
     pace: f64,
+    mode: LeadMode,
 ) -> [f64; PREDICT_STEPS + 1] {
     let mut x = [0.0; PREDICT_STEPS + 1];
     let mut v_acc = v_c.max(0.0);
     let mut v_cur = v_c.max(0.0);
+    let mut table = match mode {
+        LeadMode::Normal => None,
+        LeadMode::Mirror { k_b } => Some(MirrorTable {
+            ctx,
+            track,
+            s0,
+            k_b,
+            samples: Vec::new(),
+        }),
+    };
     for k in 0..PREDICT_STEPS {
         let s = track.wrap_s(s0 + x[k]);
-        let v_exp = (pace * window_min_v(ctx.profile, track, s, v_cur))
-            .min(v_acc)
-            .max(0.0);
+        let v_base = match &mut table {
+            None => window_min_v(ctx.profile, track, s, v_cur),
+            Some(t) => t.v_mb(x[k], v_cur),
+        };
+        let v_exp = (pace * v_base).min(v_acc).max(0.0);
         v_cur = v_exp;
         x[k + 1] = x[k] + v_exp * PREDICT_STEP_S;
         let a_acc = ctx
@@ -429,10 +533,15 @@ pub(crate) fn expected_bound(
     gap: f64,
     a_brake: f64,
     tau: f64,
+    pair: Option<PairExpect>,
 ) -> f64 {
     let s_c = track.wrap_s(ego_s + c.ds);
-    let xc = lead_trajectory(ctx, track, s_c, c.s_dot, ctx.model.pace(c.id));
-    let g_req = D_PRED_M.min(gap);
+    let (mode, d_req) = match pair {
+        None => (LeadMode::Normal, D_PRED_M),
+        Some(p) => (LeadMode::Mirror { k_b: p.k_b }, p.d_pair),
+    };
+    let xc = lead_trajectory(ctx, track, s_c, c.s_dot, ctx.model.pace(c.id), mode);
+    let g_req = d_req.min(gap);
     let v_cap = ctx.profile.v_at(track.wrap_s(ego_s));
     let feasible =
         |u: f64| min_predicted_gap(ctx, track, ego_s, &xc, gap, a_brake, tau, u, 0) >= g_req;
@@ -485,9 +594,10 @@ pub(crate) fn conflict_bound(
     a_brake: f64,
     tau: f64,
     d_pred: f64,
+    mode: LeadMode,
 ) -> f64 {
     let s_c = track.wrap_s(ego_s + c.ds);
-    let xc = lead_trajectory(ctx, track, s_c, c.s_dot, ctx.model.pace(c.id));
+    let xc = lead_trajectory(ctx, track, s_c, c.s_dot, ctx.model.pace(c.id), mode);
     let Some(k_x) = conflict_step(&xc, track.signed_delta_s(s_c, s_x)) else {
         return f64::INFINITY;
     };

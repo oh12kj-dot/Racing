@@ -26,8 +26,8 @@ const TAU: f64 = 0.4;
 const REACTION: f64 = 0.25;
 /// The tow scene's centre gap: a 7.2 m bumper gap, inside `g_tow + 5 m` = 10 m at 60 m/s.
 const TOW_DS: f64 = 12.0;
-/// `d0 + H_TOW_S v` at 60 m/s.
-const G_TOW: f64 = 5.0;
+/// `g_pair = d0 + h_pair v` at 60 m/s and `r = 0` (`h_pair = 0.20 s`).
+const G_TOW: f64 = 14.0;
 /// The felt Cd multiplier of the scenes (inside a wake: the tow run is on).
 const CD_WAKE: f64 = 0.90;
 
@@ -538,10 +538,9 @@ fn every_commit_condition_is_needed_and_each_refusal_is_counted() {
     let fx = Fx::new();
     let base = commit_scene(&fx);
     let none = |sc: &Scene| attack_run(&fx, sc).1.is_none();
-    // The premise: the tow run is on (a felt wake on a power-limited straight).
-    let (r, began) = attack_run(&fx, &base);
-    assert!(began.is_some() && r.m.status().counters.tow_run_ticks > 0);
-    // (1) Out of the tow: the bumper gap above g_tow + 5 m (g_tow = 5 m).
+    // The premise: a felt wake on a power-limited straight at `r = 0`.
+    assert!(attack_run(&fx, &base).1.is_some());
+    // (1) Out of the tow: the bumper gap above g_tow + 5 m (g_pair = 14 m at r = 0).
     let mut sc = base.clone();
     sc.cars[0].1 = 2.0 * HL + G_TOW + TOW_MARGIN_M + 1.0;
     let (r, began) = attack_run(&fx, &sc);
@@ -555,11 +554,14 @@ fn every_commit_condition_is_needed_and_each_refusal_is_counted() {
     let mut sc = base.clone();
     sc.cars[0].1 = 2.0 * HL + G_TOW + TOW_MARGIN_M - 0.5;
     assert!(!none(&sc), "gap just inside g_tow + 5 m");
-    // No tow run (no wake felt): nothing starts, however close and fast.
+    // No felt wake: nothing starts, however close and fast; the edge is `cd_mult <= 0.97`.
     let mut sc = base.clone();
     sc.cd_mult = 1.0;
-    let (r, began) = attack_run(&fx, &sc);
-    assert!(began.is_none() && r.m.status().counters.tow_run_ticks == 0);
+    assert!(none(&sc), "no wake");
+    sc.cd_mult = COMMIT_CD_MAX + 1e-6;
+    assert!(none(&sc), "a wake of 0.970001 is not enough");
+    sc.cd_mult = COMMIT_CD_MAX;
+    assert!(!none(&sc), "0.97 is");
     // (2) The drive `M = max(closing_05, A_str) >= 1.0`: 0.9 refused and counted, 1.0 admitted.
     let drive = |closing: f64, a_str: f64, opp_bound: bool| {
         let mut sc = base.clone();
@@ -602,7 +604,7 @@ fn every_commit_condition_is_needed_and_each_refusal_is_counted() {
     let sc = Scene::tow(in_zone, TOW_DS, 2.0);
     let (r, began) = attack_run(&fx, &sc);
     assert!(began.is_none(), "in a braking zone");
-    assert_eq!(r.m.status().counters.tow_run_ticks, 0);
+    assert_eq!(r.m.status().counters.attack_entries, 0);
 }
 
 /// The label follows the larger drive: `Straight` if `closing_05 >= A_str`, else `Braking`.
@@ -1233,84 +1235,6 @@ fn a_commit_that_would_demand_braking_is_refused_as_bailout_infeasible() {
     assert!(r.run_for(&strong, 100).is_some());
 }
 
-// ------------------------------------------------------------------- the tow run (A2)
-
-/// U2: the tow run starts at `cd_mult <= 0.97`, is held until 0.99 and ends at the braking
-/// point or the end of the straight.
-#[test]
-fn the_tow_run_starts_at_0_97_is_held_to_0_99_and_ends_at_the_braking_point() {
-    // The pure rule.
-    assert!(!tow_run_next(false, 0.971, true), "0.971 does not start it");
-    assert!(tow_run_next(false, 0.97, true), "entry at 0.97");
-    assert!(tow_run_next(true, 0.98, true), "held at 0.98");
-    assert!(!tow_run_next(true, 0.99, true), "exit at 0.99");
-    assert!(
-        !tow_run_next(false, 0.98, true),
-        "0.98 alone does not start it"
-    );
-    assert!(!tow_run_next(true, 0.90, false), "off the straight");
-    assert!(!tow_run_next(false, 0.90, false));
-
-    // The machine: Pressure behind a lead out of the tow (no commit), the felt wake varied.
-    let fx = Fx::new();
-    let s = commit_scene(&fx).ego_s;
-    let mut sc = Scene::tow(s, 60.0, 2.0);
-    let mut r = Run::pressure_only(&fx);
-    let tow = |r: &mut Run<'_>, cd: f64, sc: &mut Scene| {
-        sc.cd_mult = cd;
-        r.step(sc);
-        r.m.tow_run()
-    };
-    assert!(!tow(&mut r, 0.971, &mut sc));
-    assert!(tow(&mut r, 0.97, &mut sc));
-    assert!(tow(&mut r, 0.98, &mut sc), "held");
-    assert!(!tow(&mut r, 0.99, &mut sc), "released at 0.99");
-    assert!(!tow(&mut r, 0.98, &mut sc), "0.98 does not re-enter");
-    assert!(tow(&mut r, 0.90, &mut sc), "re-enters below 0.97");
-    assert_eq!(r.m.status().counters.tow_run_ticks, 3);
-    // The braking point ends it: one step before the first station of a braking zone it is
-    // on, at the braking point it is off.
-    let z0 = fx
-        .stations()
-        .find(|&z| {
-            let before = fx.track.wrap_s(z - 5.0);
-            braking_ahead(&fx.track, &fx.profile, z).in_zone
-                && !braking_ahead(&fx.track, &fx.profile, before).in_zone
-                && power_limited(&fx.track, &fx.trajectory, &fx.profile, before)
-        })
-        .expect("a braking point after a straight");
-    let mut sc = Scene::tow(fx.track.wrap_s(z0 - 5.0), 60.0, 2.0);
-    let mut r = Run::pressure_only(&fx);
-    assert!(
-        tow(&mut r, 0.90, &mut sc),
-        "on the straight before the zone"
-    );
-    sc.ego_s = z0;
-    assert!(!tow(&mut r, 0.90, &mut sc), "off at the braking point");
-    // No wake felt: never.
-    let mut sc = Scene::tow(s, 60.0, 2.0);
-    let mut r = Run::pressure_only(&fx);
-    assert!(!tow(&mut r, 1.0, &mut sc));
-}
-
-/// The tow run only exists in Pressure.
-#[test]
-fn the_tow_run_needs_pressure() {
-    let fx = Fx::new();
-    let s = commit_scene(&fx).ego_s;
-    let sc = Scene::tow(s, 60.0, 2.0);
-    let mut r = Run::new(&fx);
-    r.reach_pressure(&sc);
-    assert!(!r.m.tow_run(), "Assess: no tow run");
-    r.step(&sc);
-    assert!(r.m.tow_run());
-    let mut sup = sc.clone();
-    sup.suppressed = true;
-    r.step(&sup);
-    assert_eq!(r.phase(), Some(EngagementPhase::Assess));
-    assert!(!r.m.tow_run());
-}
-
 // ------------------------------------------------------- risk appetite (Amendment R1)
 
 /// The attacker's Q threshold is `1.0 m (1 - 0.6 r)`: at `r = 1` a nose 0.6 m past the tail
@@ -1369,4 +1293,66 @@ fn the_attackers_q_threshold_and_v_x_margin_scale_with_its_risk() {
         at_station(0.5, sum_hl - 0.6).0,
         Some(EngagementPhase::Abort)
     );
+}
+
+/// G1/G2 exposure: the machine names the pair in Pressure, Attack, Alongside and Abort only
+/// (Assess and Complete: none), and the conflict request carries the attacker's mirror factor.
+#[test]
+fn the_pair_is_exposed_across_the_engagement_and_carries_the_mirror_factor() {
+    let fx = Fx::new();
+    let sc = commit_scene(&fx);
+    // No belief, then Assess: no pair.
+    let mut r = Run::new(&fx);
+    assert_eq!(r.m.pair_opponent(), None);
+    r.reach_pressure(&sc);
+    assert_eq!(r.m.pair_opponent(), Some(1), "Pressure");
+    // Attack, Alongside, Abort keep it (and the Pressure request that selects the pair gap law).
+    let (mut r, sc, offset) = attacking(&fx);
+    assert_eq!(r.phase(), Some(EngagementPhase::Attack));
+    assert_eq!(r.m.pair_opponent(), Some(1));
+    assert_eq!(
+        r.last.map(|p| p.opponent),
+        Some(1),
+        "the request is on in Attack"
+    );
+    let sum_hl = 2.0 * HL;
+    let mut at = at_abort_station(&r, &sc);
+    at.lateral = held(&fx, &at, offset);
+    at.ego_dt = Some(offset);
+    at.cars[0].1 = sum_hl - 2.0;
+    r.step(&at);
+    assert_eq!(r.phase(), Some(EngagementPhase::Alongside));
+    assert_eq!(r.m.pair_opponent(), Some(1));
+    assert_eq!(
+        r.last.map(|p| p.opponent),
+        Some(1),
+        "the request is on in Alongside"
+    );
+    at.cars[0].1 = sum_hl - 0.5;
+    r.step(&at);
+    assert_eq!(r.phase(), Some(EngagementPhase::Abort));
+    assert_eq!(r.m.pair_opponent(), Some(1));
+    assert_eq!(
+        r.last.map(|p| p.opponent),
+        Some(1),
+        "the request is on in Abort"
+    );
+    // Complete: the passed car is behind, no pair.
+    let (mut r, sc, offset) = attacking(&fx);
+    let mut at = after_pullout(&r, &sc, offset, JUMP_M);
+    at.cars[0].1 = -(sum_hl + COMPLETE_MARGIN_M) - 1e-6;
+    r.step(&at);
+    assert_eq!(r.phase(), Some(EngagementPhase::Complete));
+    assert_eq!(r.m.pair_opponent(), None);
+    // The mirror factor of the conflict request: 0.8 at r = 0, 1.0 at r = 1.
+    for (risk, k_b) in [(0.0, 0.8), (1.0, 1.0)] {
+        let mut base = commit_scene(&fx);
+        base.risk = risk;
+        let (r, began) = attack_run(&fx, &base);
+        assert!(began.is_some());
+        assert!(
+            (r.m.conflict().unwrap().k_b - k_b).abs() < 1e-12,
+            "risk {risk}"
+        );
+    }
 }

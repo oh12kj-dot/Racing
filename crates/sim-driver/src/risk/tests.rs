@@ -170,7 +170,9 @@ fn the_v_x_margin_is_bitwise_at_r_zero_and_never_lowers_the_bound_at_r_one() {
             let c = car(1, ds, 0.0);
             let s_x = fx.track.wrap_s(ego_s + ds + 150.0);
             let at = |d_pred: f64| {
-                conflict_speed(&pc, &fx.track, ego_s, 2.4, &c, s_x, v, 8.0, 0.4, d_pred)
+                conflict_speed(
+                    &pc, &fx.track, ego_s, 2.4, &c, s_x, v, 8.0, 0.4, d_pred, 0.8,
+                )
             };
             let base = at(D_PRED_M);
             assert_eq!(
@@ -250,4 +252,81 @@ fn the_two_wide_threshold_follows_the_attackers_risk() {
         two_wide_width(0.95, 0.95, SIDE_CLEARANCE_M, W_TWO_EXTRA_M).to_bits()
     );
     assert!((w(0.0) - w(1.0) - 0.7).abs() < 1e-12);
+}
+
+/// U3 (GT-style): the pair time gap, the mirror factor and the predicted gap kept at `r` = 0,
+/// 0.5 and 1.
+#[test]
+fn the_pair_gap_k_b_and_d_pair_follow_the_risk() {
+    let table = [
+        (0.0, 0.20, 0.8, 1.0),
+        (0.5, 0.15, 0.9, 0.65),
+        (1.0, 0.10, 1.0, 0.3),
+    ];
+    for (r, h, k_b, d) in table {
+        assert!((pair_time_gap(r) - h).abs() < 1e-12, "h at r {r}");
+        assert!((pair_k_b(r) - k_b).abs() < 1e-12, "k_b at r {r}");
+        assert!((pair_d_pred(r) - d).abs() < 1e-12, "d_pair at r {r}");
+    }
+    // At r = 1 the bumper gap at 58 m/s is 2 + 0.1 * 58 = 7.8 m; at r = 0.5, 10.7 m.
+    assert!((2.0 + pair_time_gap(1.0) * 58.0 - 7.8).abs() < 1e-9);
+    assert!((2.0 + pair_time_gap(0.5) * 58.0 - 10.7).abs() < 1e-9);
+    // d_pair is the v_X margin of Amendment R.
+    assert_eq!(pair_d_pred(0.37).to_bits(), v_x_margin_m(0.37).to_bits());
+}
+
+/// U4: the late-braking scan decel is capped by what the car can deliver at its speed and
+/// curvature: a huge factor gives the same bound as a larger one (the cap binds), a factor of
+/// 1.05 is below the cap and differs from 1.0.
+#[test]
+fn the_late_braking_cap_never_exceeds_the_deliverable_decel() {
+    let fx = Fx::new();
+    let s = (0..(fx.track.length() / 5.0) as usize)
+        .map(|k| k as f64 * 5.0)
+        .find(|&s| {
+            let a = crate::attack::braking_ahead(&fx.track, &fx.profile, s);
+            !a.in_zone && a.start.is_some_and(|d| (150.0..300.0).contains(&d))
+        })
+        .expect("a station before a braking zone");
+    let v_cap = fx.profile.v_at(s);
+    let target = |f: Option<f64>| {
+        let intent = crate::DriverIntent {
+            mode: crate::DriverMode::FreeAir,
+            target_gap: 0.6,
+            avoidance: None,
+        };
+        let perceived = crate::perception::PerceivedSelf {
+            s,
+            t: fx.trajectory.t_at(s),
+            speed: 0.9 * v_cap,
+            within_limits: true,
+            ..crate::perception::PerceivedSelf::zeroed()
+        };
+        let mut pl = Planner::new();
+        pl.set_late_braking(f);
+        pl.update(
+            &intent,
+            &perceived,
+            &fx.trajectory,
+            &fx.corridor,
+            &fx.profile,
+            &fx.track,
+            &fx.envelope,
+            &crate::DriverModel::balanced(),
+            0.7,
+            &crate::Interaction::none(8.0, 0.4),
+            &crate::GapLaw { h: 0.6 },
+            0.0,
+        )
+        .v_target
+    };
+    let capped_a = target(Some(50.0));
+    let capped_b = target(Some(500.0));
+    assert_eq!(
+        capped_a.to_bits(),
+        capped_b.to_bits(),
+        "the cap binds, not the factor"
+    );
+    let r1 = target(Some(late_braking_factor(1.0)));
+    assert!(r1 >= target(None) && r1 <= capped_a, "1.0 <= 1.05 <= cap");
 }

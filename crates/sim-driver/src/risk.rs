@@ -46,6 +46,24 @@ pub(crate) fn two_wide_extra_m(r_att: f64) -> f64 {
     W_TWO_EXTRA_M * (1.0 - 0.5 * r_att)
 }
 
+/// The desired time gap behind the engagement opponent (Phase 5 GT-style design, G2):
+/// `0.20 s - 0.10 s r` (0.10 s at `r = 1`), in Pressure, Attack, Alongside and Abort.
+pub(crate) fn pair_time_gap(r: f64) -> f64 {
+    0.20 - 0.10 * r
+}
+
+/// The mirror braking factor `k_b = 0.8 + 0.2 r` of the expectation of the opponent (G1): at
+/// `r = 0` the lead is assumed to brake like the earliest-braking driver, at `r = 1` at the
+/// latest physically planned point.
+pub(crate) fn pair_k_b(r: f64) -> f64 {
+    0.8 + 0.2 * r
+}
+
+/// The predicted gap kept to the pair opponent: `D_PRED_M (1 - 0.7 r)`, 1.0 to 0.3 m (G1).
+pub(crate) fn pair_d_pred(r: f64) -> f64 {
+    v_x_margin_m(r)
+}
+
 /// The factor on the planner's braking decel `a_min` on the attack line (Attack and Alongside
 /// only): `1 + 0.05 r_att` (1.05 at `r = 1`). It never touches `v_cap`.
 pub(crate) fn late_braking_factor(r_att: f64) -> f64 {
