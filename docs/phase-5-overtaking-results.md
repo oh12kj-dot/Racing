@@ -586,3 +586,47 @@ corner, the attacker is bound behind the lead at the exit, so the exit commit ha
   REJOIN-1 working.
 - **Fails.** The machine produces passes only in the two-car S-03 setting. In a 24-car field it produces none,
   falling short of the target of at least 5 per race.
+
+## A+B+R combined run 1 (2026-10-29, b233b22 + 8a81a28, preregistered ed6fc23)
+
+**Failure 1 of the A+B+R design.** One Opus amendment is allowed, with evidence.
+
+**Fixtures.**
+
+| Fixture | Result | Attacks | Completed passes | Other |
+|---|---|---|---|---|
+| S-09 | PASS | 0 | 0 | 0 contacts |
+| S-10 | PASS | 0 | 0 | 0 contacts |
+| S-11b | PASS (vacuous) | — | — | the cars were 49 m apart at the corner |
+| S-12 | PASS (vacuous) | 0 | — | — |
+| S-03 | FAIL (P1) | 2, both aborted | 0 | tow-run ticks 3,017; refused not in tow 2,660 |
+| S-04 | FAIL (P1) | 2, both aborted | 0 | tow-run ticks 5,068; refused not in tow 4,686 |
+| S-11a | FAIL (P1) | — | — | Q did not hold at the braking point, see the harness note |
+
+The S-11a harness spawns both cars at rest side by side, so they separate under equal acceleration. At the braking
+point the attacker was 63 m back.
+
+**Races (60 min, 24 cars).**
+
+- Criteria 1–4: PASS in all three races.
+- Contacts not involving an engagement pair: 0. Stranded cars: 0.
+- R.1a: FAIL. Attack entries were 0 / 0 / 3, with 0 completions and 0 overtakes, so p = 0/3 and λ = 0 are both
+  outside their bands.
+
+| Race | Tow-run ticks | Refused not in tow |
+|---|---|---|
+| R1 | 24,021 | 23,128 |
+| R2 | 16,113 | 15,945 |
+| mixed | 12,762 | 12,312 |
+
+**Evidence.** Measured read-only on S-03's tow-run ticks; the scratch instrumentation was reverted.
+
+- **Free target binding.** The free target binds on 79 % of tow-run ticks. It lies 4–5 m/s above the actual speed,
+  so the attacker is at full power. `v_G` binds on 2 % of ticks (`v_gap` is infinite, because the attacker is not in
+  Following); `v_safe` binds on 19 %.
+- **Gap and tow strength.** The mean bumper gap is 16.7 m, where `cd_mult` is 0.96–0.99. The strong tow (0.85 at
+  5 m) is never reached.
+- **Closing.** The mean closing is 0.72 m/s.
+- **After the commit.** The attacker leaves the tow-run gap law and returns to the Pressure gap of about 14 m. While
+  the lead is still in path during the lateral transition, the attacker brakes, for example from 61.1 to 53.6 m/s in
+  1.7 s, and loses the gain.
