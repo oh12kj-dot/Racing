@@ -1,29 +1,24 @@
 # HANDOFF.md — 現在状態
 
 更新: 2026-10-29。作業場所: C:\AI\App_Dev\Racing。
-更新開始HEAD: db1f971。文書自身のcommitは git log -1 で確認。
+更新開始HEAD: 84cafdb。文書自身のcommitは git log -1 で確認。
 
 ## 再開点
 
-**Phase 4 完了（ACCEPTED WITH NOTE, ADR-0008）。Phase 5 追い抜きは最終停止（ユーザー判断待ち）。**
+**Phase 4 完了。Phase 5 追い抜きは A+B+R 設計（[docs/phase-5-overtaking-ab.md](docs/phase-5-overtaking-ab.md)）を実装済み（b233b22、8a81a28）。ユーザー判断待ち。**
 
-- 安全層は受け入れ済み:
-  - ADR-0011
-  - ADR-0012
-  - B2 v13 10/11
-  - REJOIN-1
-  - 24台60分レースで基準1〜4 PASS、接触全種0
-- Opus 再設計「committed pass」とその Amendment 1・2（Amendment 2 はユーザー承認の例外）は実装済み（db1f971）。
-- 最終 run 3（[結果](docs/phase-5-overtaking-results.md) 末尾）:
-  - S-03 PASS（Phase 5 初の完了パス1回）
-  - S-09/S-10 PASS
-  - S-04 FAIL（コーナー内で詰めるが、出口で先行車に拘束され closing が負）
-  - 24台レースは攻撃 23〜49回、完了0、追い抜き0
-- 最終 stop rule により、driver の追い抜き作業は停止。
-- **次はユーザー判断。** 残る手段は範囲外:
-  - 凍結 sim-vehicle への DRS 効果
-  - ペースモデルの変更
-  - 追い抜き保留で他 phase へ進む
+- 通し run 1:
+  - 24台レースは基準1〜4 PASS、勝負していない車同士の接触0。
+  - 攻撃は 0/0/3 回、追い抜き0、R.1a FAIL。
+  - S-03/S-04/S-11a FAIL（[結果](docs/phase-5-overtaking-results.md) 末尾）。
+- Opus 裁定は「範囲内で通る修正なし」。トウだけでは必要な詰めの約半分しか得られない。
+- 推奨は次の組み合わせ:
+  - sim-vehicle の凍結を解除して DRS を入れる（抵抗 −10%、検知点で1秒以内、事前登録した直線区間のみ）。
+  - 欠陥 (ii): 攻撃中に Pressure の車間へ戻らないようにする。
+  - 欠陥 (iii): S-11 harness をスクリプト操作で始める。
+- ほかの選択肢:
+  - トウのみで追い抜き目標を下げる（例: 1レース1回以上）。
+  - ペース差や直線を変える。
 
 ## 証拠と限界
 

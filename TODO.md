@@ -57,7 +57,7 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-**最終停止: Phase 5 追い抜きは再設計 run 3 で最終不合格（例外 Amendment 2 後）。ユーザー判断待ち**（HANDOFF の候補）。判断まで driver の追い抜きは変更しない。
+**ユーザー判断待ち: Phase 5 追い抜き（A+B+R run 1 不合格、Opus は範囲内修正なしと裁定）。** 選択肢は HANDOFF を参照（推奨は DRS ＋ 欠陥 ii/iii）。
 
 ## 別件（B2外）
 
