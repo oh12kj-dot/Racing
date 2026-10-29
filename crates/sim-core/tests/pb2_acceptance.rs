@@ -1,0 +1,258 @@
+//! PB-2 acceptance runs (scratch; deleted before commit): the TASK-4-9 runner copy with the
+//! mixed option and the PB-2 extras. Observation only.
+
+#[path = "blue_flag_b2/mod.rs"]
+mod blue_flag_b2;
+#[path = "blue_flag_stage_c/mod.rs"]
+mod blue_flag_stage_c;
+#[path = "pb2_scratch/mod.rs"]
+mod pb2_scratch;
+#[path = "phase5_incidents/mod.rs"]
+mod phase5_incidents;
+
+use pb2_scratch::{identity, runner};
+
+fn go(label: &'static str, seed: u64, require_exposure: bool, mixed: bool) {
+    let ticks = std::env::var("PB2_TICKS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(identity::DURATION_SIM_TICKS);
+    let result = runner::run(&runner::RunOptions {
+        seed,
+        ticks,
+        dir: "pb2-accept",
+        label,
+        require_exposure,
+        mixed,
+    });
+    println!("{}", result.summary);
+    for c in &result.criteria {
+        println!(
+            "CRITERION {} {}: {}",
+            c.number,
+            c.name,
+            if c.pass { "PASS" } else { "FAIL" }
+        );
+    }
+}
+
+#[test]
+#[ignore = "PB-2 acceptance R1"]
+fn pb2_r1() {
+    go("r1", identity::SEED_R1, false, false);
+}
+
+#[test]
+#[ignore = "PB-2 acceptance R2"]
+fn pb2_r2() {
+    go("r2", identity::SEED_R2, false, false);
+}
+
+#[test]
+#[ignore = "PB-2 acceptance mixed"]
+fn pb2_mixed() {
+    go("mixed", identity::SEED_R2, false, true);
+}
+
+// ---------------------------------------------------------------------------------------
+// The pooled A+B+R verdict (Amendment R.1a): reads the `<label>.abr` files that the three
+// races (`pb2_r1`, `pb2_r2`, `pb2_mixed`) wrote to `target/pb2-accept/`.
+// ---------------------------------------------------------------------------------------
+
+use phase5_incidents::{clopper_pearson_95, garwood_95};
+
+#[derive(Debug, Default, Clone)]
+struct RaceNumbers {
+    label: String,
+    race_hours: f64,
+    attack_entries: u64,
+    completions: u64,
+    overtakes: u64,
+    max_pair_swaps: u64,
+    q_reached: u64,
+    mirror_pair_ticks: u64,
+    pair_close_episodes: u64,
+    pair_close_ticks: u64,
+    pair_min_centre: f64,
+    pair_incidents: u64,
+    pair_minor: u64,
+    pair_major: u64,
+    episodes_with_incident: u64,
+    nonpair_outside_excluded: u64,
+    stranded: u64,
+    criteria_failing: String,
+    deadlock_events: u64,
+}
+
+fn read_race(label: &str) -> RaceNumbers {
+    let text = pb2_scratch::runner::read_text("pb2-accept", &format!("{label}.abr"))
+        .unwrap_or_else(|| panic!("{label}.abr not found: run pb2_{label} first"));
+    let mut r = RaceNumbers::default();
+    for line in text.lines() {
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        let n = || v.parse::<u64>().unwrap_or(0);
+        match k {
+            "label" => r.label = v.to_string(),
+            "race_hours" => r.race_hours = v.parse().unwrap_or(0.0),
+            "attack_entries" => r.attack_entries = n(),
+            "completions" => r.completions = n(),
+            "overtakes" => r.overtakes = n(),
+            "max_pair_swaps" => r.max_pair_swaps = n(),
+            "q_reached" => r.q_reached = n(),
+            "mirror_pair_ticks" => r.mirror_pair_ticks = n(),
+            "pair_close_episodes" => r.pair_close_episodes = n(),
+            "pair_close_ticks" => r.pair_close_ticks = n(),
+            "pair_min_centre" => r.pair_min_centre = v.parse().unwrap_or(f64::INFINITY),
+            "pair_incidents" => r.pair_incidents = n(),
+            "pair_minor" => r.pair_minor = n(),
+            "pair_major" => r.pair_major = n(),
+            "episodes_with_incident" => r.episodes_with_incident = n(),
+            "nonpair_outside_excluded" => r.nonpair_outside_excluded = n(),
+            "stranded" => r.stranded = n(),
+            "criteria_failing" => r.criteria_failing = v.to_string(),
+            "deadlock_events" => r.deadlock_events = n(),
+            _ => {}
+        }
+    }
+    r
+}
+
+/// The pooled R.1a verdict over the three races. Gates are point estimates; the 95 % intervals
+/// are information only.
+#[test]
+#[ignore = "A+B+R pooled verdict: run after pb2_r1, pb2_r2 and pb2_mixed (R.1a)"]
+fn pb2_pooled() {
+    let races: Vec<RaceNumbers> = ["r1", "r2", "mixed"].into_iter().map(read_race).collect();
+    let hours: f64 = races.iter().map(|r| r.race_hours).sum();
+    let sum = |f: &dyn Fn(&RaceNumbers) -> u64| races.iter().map(f).sum::<u64>();
+    let attacks = sum(&|r| r.attack_entries);
+    let episodes = sum(&|r| r.episodes_with_incident);
+    let incidents = sum(&|r| r.pair_incidents);
+    let major = sum(&|r| r.pair_major);
+    let stranded = sum(&|r| r.stranded);
+    let mut failures: Vec<String> = Vec::new();
+    println!("== A+B+R pooled verdict (Amendment R.1a), {hours:.2} race-hours ==");
+    for r in &races {
+        println!(
+            "race {:<6}: attack entries {:4}, pair incidents {} (minor {}, major {}), episodes with an incident {}, non-pair incidents outside the excluded windows {}, stranded {}, completions {}, overtakes {} (most swaps of a pair in two laps {}), Q reached {}, mirror-pair ticks {}, pair centre gap below 6 m: {} episodes over 1 s ({} ticks, minimum {:.2} m), criteria failing [{}], deadlock events {}",
+            r.label,
+            r.attack_entries,
+            r.pair_incidents,
+            r.pair_minor,
+            r.pair_major,
+            r.episodes_with_incident,
+            r.nonpair_outside_excluded,
+            r.stranded,
+            r.completions,
+            r.overtakes,
+            r.max_pair_swaps,
+            r.q_reached,
+            r.mirror_pair_ticks,
+            r.pair_close_episodes,
+            r.pair_close_ticks,
+            r.pair_min_centre,
+            r.criteria_failing,
+            r.deadlock_events
+        );
+    }
+    // Gates (point estimates, pooled over the three races).
+    let p = if attacks > 0 {
+        episodes as f64 / attacks as f64
+    } else {
+        f64::NAN
+    };
+    let lambda = incidents as f64 / hours;
+    let q = if incidents > 0 {
+        major as f64 / incidents as f64
+    } else {
+        0.0
+    };
+    let mut gate = |name: &str, ok: bool, text: String| {
+        println!("GATE {name}: {} ({text})", if ok { "PASS" } else { "FAIL" });
+        if !ok {
+            failures.push(format!("{name}: {text}"));
+        }
+    };
+    gate(
+        "p (per-attack contact probability) in [0.02, 0.25]",
+        (0.02..=0.25).contains(&p),
+        format!("{episodes}/{attacks} = {p:.4}"),
+    );
+    gate(
+        "lambda (pair incidents per race-hour) in [0.33, 8.0]",
+        (0.33..=8.0).contains(&lambda),
+        format!("{incidents} / {hours:.2} h = {lambda:.3}"),
+    );
+    gate(
+        "major share q <= 0.25 (n >= 4), else at most 1 major in total",
+        if incidents >= 4 {
+            q <= 0.25
+        } else {
+            major <= 1
+        },
+        format!("{major} major of {incidents} incidents, q = {q:.3}"),
+    );
+    gate(
+        "stranded cars over the 3 races <= 1",
+        stranded <= 1,
+        format!("{stranded}"),
+    );
+    for r in &races {
+        gate(
+            &format!("{}: at least 8 completions and 8 overtakes", r.label),
+            r.completions >= 8 && r.overtakes >= 8,
+            format!("completions {}, overtakes {}", r.completions, r.overtakes),
+        );
+        gate(
+            &format!(
+                "{}: at most 120 overtakes and no ping-pong (<= 3 swaps of a pair in 2 laps)",
+                r.label
+            ),
+            r.overtakes <= 120 && r.max_pair_swaps <= 3,
+            format!(
+                "overtakes {}, most swaps of one pair in two laps {}",
+                r.overtakes, r.max_pair_swaps
+            ),
+        );
+        gate(
+            &format!(
+                "{}: 0 contacts that involve no engagement pair (outside the excluded windows)",
+                r.label
+            ),
+            r.nonpair_outside_excluded == 0,
+            format!("{}", r.nonpair_outside_excluded),
+        );
+        gate(
+            &format!("{}: criteria 1-4 and no deadlock", r.label),
+            r.criteria_failing.is_empty() && r.deadlock_events == 0,
+            format!(
+                "failing [{}], deadlock events {}",
+                r.criteria_failing, r.deadlock_events
+            ),
+        );
+    }
+    // Information only: 95 % intervals and the per-race counts.
+    let (plo, phi) = clopper_pearson_95(episodes, attacks);
+    let (llo, lhi) = garwood_95(incidents, hours);
+    let (slo, shi) = garwood_95(stranded, hours);
+    println!("INFO p = {p:.4}, Clopper-Pearson 95 % [{plo:.4}, {phi:.4}]");
+    println!("INFO lambda = {lambda:.3} per race-hour, Garwood 95 % [{llo:.3}, {lhi:.3}]");
+    println!(
+        "INFO stranded rate = {:.3} per race-hour, Garwood 95 % [{slo:.3}, {shi:.3}]",
+        stranded as f64 / hours
+    );
+    if incidents >= 1 {
+        let (qlo, qhi) = clopper_pearson_95(major, incidents);
+        println!("INFO major share q = {q:.3}, Clopper-Pearson 95 % [{qlo:.3}, {qhi:.3}]");
+    }
+    println!(
+        "R.1a VERDICT: {}",
+        if failures.is_empty() { "PASS" } else { "FAIL" }
+    );
+    assert!(
+        failures.is_empty(),
+        "R.1a pooled gates failed: {failures:?}"
+    );
+}
