@@ -1,29 +1,29 @@
 # HANDOFF.md — 現在状態
 
 更新: 2026-10-29。作業場所: C:\AI\App_Dev\Racing。
-更新開始HEAD: 72ef089。文書自身のcommitは git log -1 で確認。
+更新開始HEAD: db1f971。文書自身のcommitは git log -1 で確認。
 
 ## 再開点
 
-**Phase 4 完了（ACCEPTED WITH NOTE, ADR-0008）。Phase 5 追い抜きは停止中（ユーザー判断待ち）。**
+**Phase 4 完了（ACCEPTED WITH NOTE, ADR-0008）。Phase 5 追い抜きは最終停止（ユーザー判断待ち）。**
 
 - 安全層は受け入れ済み:
-  - ADR-0011 相互作用モデル
-  - ADR-0012 予測ベース安全
+  - ADR-0011
+  - ADR-0012
   - B2 v13 10/11
-  - REJOIN-1（[docs/rejoin.md](docs/rejoin.md)）
-- run 4（PB-2）のレースは基準1〜4すべて PASS、接触は全種0、追い抜き0。
-- Opus 再設計「committed pass」（[docs/phase-5-overtaking-redesign.md](docs/phase-5-overtaking-redesign.md)）:
-  - P0 PASS（攻撃車は単独で 5.0〜5.3% 速い）。
-  - 実装は db72eb5、Amendment 1（exit setup）は bcc6c73。
-  - run 1・run 2 とも S-03/S-04 FAIL（完了パス0）、S-09/S-10 PASS、接触0（[結果](docs/phase-5-overtaking-results.md) 末尾）。
-  - 2回不合格で stop rule。
-- run 2 で見えた原因: setup で車間を最大 +20 m 広げる一方、commit 条件の tow（g_des+5 m、setup 加算なし）は維持された。そのため exit commit が not_in_tow で拒否される（Amendment 1 の仕様内の衝突）。
-- **次はユーザー判断。** Opus が挙げた候補:
-  1. 凍結 sim-vehicle に DRS 効果を入れる。
-  2. ペースモデルを変える。
-  3. tow/setup 衝突の解消を例外的に1回認める。
-  4. 追い抜きを保留して他 phase へ進む。
+  - REJOIN-1
+  - 24台60分レースで基準1〜4 PASS、接触全種0
+- Opus 再設計「committed pass」とその Amendment 1・2（Amendment 2 はユーザー承認の例外）は実装済み（db1f971）。
+- 最終 run 3（[結果](docs/phase-5-overtaking-results.md) 末尾）:
+  - S-03 PASS（Phase 5 初の完了パス1回）
+  - S-09/S-10 PASS
+  - S-04 FAIL（コーナー内で詰めるが、出口で先行車に拘束され closing が負）
+  - 24台レースは攻撃 23〜49回、完了0、追い抜き0
+- 最終 stop rule により、driver の追い抜き作業は停止。
+- **次はユーザー判断。** 残る手段は範囲外:
+  - 凍結 sim-vehicle への DRS 効果
+  - ペースモデルの変更
+  - 追い抜き保留で他 phase へ進む
 
 ## 証拠と限界
 

@@ -534,3 +534,55 @@ condition does not hold.
 unchanged, on `g_des + TOW_MARGIN_M` without the setup extra. So, after C0, the attacker usually sits outside the
 tow window during the 3 s exit-commit window, and the commit is refused as `not_in_tow` (2,550 / 2,622 refusals).
 That conflict lies in the amendment as specified, not in the implementation, so it is reported here, not changed.
+
+## Redesign run 3 (2026-10-29, exceptional Amendment 2, db1f971): final failure, stop
+
+**Final failure: S-04 fails, and the races make 0 passes.** Under the final stop rule of Amendment 2, Phase 5
+overtaking work in the driver stops, and the result goes back to the user.
+
+- The races were run once for information, after the fixture failure. The bounded audit, B2 v13 and the grid
+  test were not run.
+- Before the run: the workspace was green (658), the solo and no-signal runs were bitwise unchanged, and no hash
+  was re-frozen.
+
+**Fixtures.** S-07 holds in every fixture: 1 alongside episode in S-03, completed. No fixture had a contact.
+
+| Fixture | Result | Attacks | Completed passes | Setups |
+|---|---|---|---|---|
+| S-03 | **PASS** | 5 | 1 (labelled Braking) — the first completed pass of Phase 5 | — |
+| S-04 | FAIL (S04-P1) | 3 (Braking), all aborted | 0 | 23 (3 committed, 12 expired, 8 dropped) |
+| S-09 | PASS | 0 | 0 | — |
+| S-10 | PASS | 0 | 0 | — |
+
+Other fixture figures:
+
+- S-03: heading 0.054; `abort_min_gap_m` 7.63; `bailout_infeasible` 0; 0 contacts.
+- S-04: refused not in tow 1,333 and window 519; `bailout_infeasible` 0; 0 contacts.
+- Avoiding entries during Attack and Abort: 0 in every fixture.
+
+**S-04 setup log.** The attacker closes through C0: the gap at the braking point drops, for example from 29.3 to
+13.2 m and from 50.2 to 32.1 m. At C0's exit, though, `closing_05` is negative in 17 of the 18 setups that
+reported it (−0.5 to −5.9 m/s; the two positives, 11.2 and 11.7 m/s, came from far back). Having caught up in the
+corner, the attacker is bound behind the lead at the exit, so the exit commit has no closing to use.
+
+**Races (60 min, 24 cars, for information).**
+
+| | R1 | R2 | mixed |
+|---|---|---|---|
+| digest | `0x72ee6858fed87497` | `0xb72f2dd6077a3d0c` | `0x9fb545d8443f532e` |
+| criteria 1–4 | PASS ×4 | PASS ×4 | PASS ×4 |
+| contacts, all kinds | 0 | 0 | 0 |
+| setups / expired | 574 / 210 | 590 / 202 | 614 / 175 |
+| attack entries (Straight / Braking) | 35 (2 / 33) | 23 (1 / 22) | 49 (1 / 48) |
+| alongside / completions / aborts | 0 / 0 / 15 | 0 / 0 / 10 | 0 / 0 / 38 |
+| refused not in tow / window | 42,661 / 5,829 | 41,632 / 5,684 | 37,450 / 6,576 |
+| `bailout_infeasible` | 0 | 0 | 0 |
+| overtakes | 0 | 0 | 0 |
+| min Pressure bumper gap | 4.95 m | 5.88 m | 5.33 m |
+
+**State.**
+
+- **Holds.** Safety and integrity hold throughout: 0 contacts of any kind in any race or fixture, 0 limit breaches,
+  REJOIN-1 working.
+- **Fails.** The machine produces passes only in the two-car S-03 setting. In a 24-car field it produces none,
+  falling short of the target of at least 5 per race.
