@@ -241,9 +241,15 @@ impl<'a> Run<'a> {
     /// window of a setup (C0's exit was reached at tick 1000), so a scene is evaluated for the
     /// commit as soon as its `A_str` window is full.
     fn in_pressure(fx: &'a Fx) -> Run<'a> {
+        Run::in_exit_window(fx, 0.0)
+    }
+
+    /// [`Run::in_pressure`] with a setup whose entry extra gap was `extra_m`.
+    fn in_exit_window(fx: &'a Fx, extra_m: f64) -> Run<'a> {
         let mut r = Run::pressure_only(fx);
         r.m.setup = Some(SetupState {
-            extra_m: 0.0,
+            extra_m,
+            brake_remaining: 0.0,
             exit_remaining: 0.0,
             last_s: 0.0,
             exit_tick: Some(1000),
@@ -1346,32 +1352,59 @@ fn no_setup_without_a_two_wide_next_corner() {
     );
 }
 
-/// U9: the extra gap lasts to C0's exit, the exit commit window runs `T_EXIT_COMMIT_S` from
-/// it, and an expired setup returns to Pressure with a restarted dwell (`setup_expired`).
+/// U9 (Amendments 1 and 2): the extra gap lasts to C0's braking point and not after it, the
+/// exit commit window runs `T_EXIT_COMMIT_S` from C0's exit, and an expired setup returns to
+/// Pressure with a restarted dwell (`setup_expired`). The report records the gaps.
 #[test]
-fn the_setup_ends_at_the_exit_and_expires_after_the_exit_commit_window() {
+fn the_setup_gap_ends_at_the_braking_point_and_the_setup_expires_after_the_exit_window() {
     let fx = Fx::new();
     let s = fx
         .setup_station_where(|_| true)
         .expect("a station within four seconds of a corner");
-    let (_, exit0, ..) = fx.corners_from(s).unwrap();
+    let (d0, exit0, ..) = fx.corners_from(s).unwrap();
     let mut sc = Scene::tow(s, 22.0, 2.0);
     let mut r = Run::pressure_only(&fx);
     for _ in 0..3 {
         setup_step(&mut r, &sc, 2.0);
     }
-    assert!(r.m.setup_extra_gap() > 0.0);
-    // Before the exit the gap stays.
+    let extra = r.m.setup_extra_gap();
+    assert!(extra > 0.0);
+    // Before C0's braking point the gap stays.
+    sc.ego_s = fx.track.wrap_s(s + d0 - 5.0);
+    setup_step(&mut r, &sc, 2.0);
+    assert_eq!(
+        r.m.setup_extra_gap(),
+        extra,
+        "still before the braking point"
+    );
+    assert_eq!(r.m.setup_log()[0].gap_at_brake, None);
+    // Past it the desired gap is the normal one (the setup itself continues).
+    sc.ego_s = fx.track.wrap_s(s + d0 + 5.0);
+    setup_step(&mut r, &sc, 2.0);
+    assert_eq!(
+        r.m.setup_extra_gap(),
+        0.0,
+        "no extra gap past the braking point"
+    );
+    assert!(r.m.setup.is_some());
+    assert_eq!(r.m.setup_log()[0].extra_m, extra);
+    let g = r.m.setup_log()[0]
+        .gap_at_brake
+        .expect("recorded at the braking point");
+    assert!((g - (22.0 - 2.0 * HL)).abs() < 1e-6, "{g}");
     sc.ego_s = fx.track.wrap_s(s + exit0 - 5.0);
     setup_step(&mut r, &sc, 2.0);
-    assert!(r.m.setup_extra_gap() > 0.0);
-    // At the exit it is released; nothing is admitted (the lead is out of the tow), so the
+    assert_eq!(r.m.setup_extra_gap(), 0.0);
+    assert_eq!(r.m.setup_log()[0].gap_at_exit, None);
+    // At the exit nothing is admitted (the lead is out of the tow, closing below 1), so the
     // window runs.
     sc.ego_s = fx.track.wrap_s(s + exit0 + 1.0);
     sc.cars[0].1 = 60.0;
     setup_step(&mut r, &sc, 2.0);
-    assert_eq!(r.m.setup_extra_gap(), 0.0, "released at C0's exit");
     assert!(r.m.setup.is_some());
+    let rec = r.m.setup_log()[0];
+    assert!((rec.gap_at_exit.unwrap() - (60.0 - 2.0 * HL)).abs() < 1e-6);
+    assert_eq!(rec.outcome, SetupOutcome::Open);
     let window = (T_EXIT_COMMIT_S / SIM_DT).round() as u64;
     for _ in 0..(window - 1) {
         setup_step(&mut r, &sc, 2.0);
@@ -1380,6 +1413,7 @@ fn the_setup_ends_at_the_exit_and_expires_after_the_exit_commit_window() {
     assert_eq!(r.m.status().counters.setup_expired, 0);
     setup_step(&mut r, &sc, 2.0);
     assert_eq!(r.m.status().counters.setup_expired, 1, "expired after 3 s");
+    assert_eq!(r.m.setup_log()[0].outcome, SetupOutcome::Expired);
     assert_eq!(r.phase(), Some(EngagementPhase::Pressure));
     assert_eq!(
         r.m.belief().unwrap().phase_entered_at,
@@ -1388,6 +1422,48 @@ fn the_setup_ends_at_the_exit_and_expires_after_the_exit_commit_window() {
     );
     assert_eq!(r.m.status().counters.attack_entries, 0);
     assert!(r.m.status().counters.refused_not_in_tow > 0);
+}
+
+/// Amendment 2 item 2: the exit-commit tow test admits (a) `gap <= g_des + 5 m` or (b)
+/// `gap <= g_des + e_setup + 5 m` with `closing_05 >= 1 m/s`. Here `g_des = 2 + 0.3 * 60 = 20 m`.
+#[test]
+fn the_exit_commit_tow_is_widened_by_the_setup_extra_when_closing() {
+    let fx = Fx::new();
+    let base = commit_scene(&fx);
+    let e_setup = 10.0;
+    let at = |bumper_gap: f64, closing: f64, extra: f64| {
+        let mut sc = base.clone();
+        sc.cars[0].1 = 2.0 * HL + bumper_gap;
+        sc.cars[0].3 = V - closing;
+        let mut r = Run::in_exit_window(&fx, extra);
+        let began = r.run_for(&sc, 100);
+        (began.is_some(), r.m.status().counters)
+    };
+    // (a) is unchanged: inside 25 m, whatever the closing.
+    assert!(at(24.5, 0.0, e_setup).0, "case (a)");
+    assert!(at(24.5, 0.0, 0.0).0, "case (a) without a setup extra");
+    // (b): 30 m back (beyond 25 m, inside 35 m) is admitted at closing 1.0 and refused at 0.9.
+    assert!(at(30.0, 1.0, e_setup).0, "case (b) at closing 1.0");
+    let (began, c) = at(30.0, 0.9, e_setup);
+    assert!(
+        !began && c.refused_not_in_tow > 0,
+        "case (b) refused at closing 0.9"
+    );
+    // (b) is refused beyond g_des + e_setup + 5 m (35 m) however fast the closing ...
+    let (began, c) = at(35.5, 5.0, e_setup);
+    assert!(
+        !began && c.refused_not_in_tow > 0,
+        "beyond g_des + e_setup + 5 m"
+    );
+    // ... and admitted just inside it.
+    assert!(
+        at(34.5, 5.0, e_setup).0,
+        "just inside g_des + e_setup + 5 m"
+    );
+    // Without the setup extra case (b) does not exist.
+    assert!(!at(30.0, 5.0, 0.0).0, "no extra: beyond g_des + 5 m");
+    // Not a tow at all (alongside): refused whatever the closing.
+    assert!(!at(-0.5, 5.0, e_setup).0, "no positive bumper gap");
 }
 
 /// The exit commit is the only commit path: with every commit condition holding, nothing starts

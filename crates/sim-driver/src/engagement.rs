@@ -49,13 +49,15 @@
 //! * **Setup** (redesign Amendment 1, a sub-state of Pressure that only lowers speed): with the
 //!   opponent latched, `A_cor >= A_MIN_MPS`, the ego outside a braking zone within `v T_SETUP_S`
 //!   of the braking point of the next corner C0 and the corner after it (C1) two wide, the gap
-//!   law's desired gap grows by `min(SETUP_FRACTION A_cor t_C0, G_SETUP_MAX_EXTRA_M)` until C0's
-//!   exit, so the attacker runs C0 at its own pace and reaches the exit closing, not bound.
+//!   law's desired gap grows by `e_setup = min(SETUP_FRACTION A_cor t_C0, G_SETUP_MAX_EXTRA_M)`
+//!   until C0's braking point (Amendment 2): the room is made before C0 and the attacker closes
+//!   through C0 under its own pace and `v_P`, reaching the exit closing, not bound.
 //! * **Exit commit** (the only commit path): within `T_EXIT_COMMIT_S` after C0's exit, targeting
 //!   C1. If nothing is admitted the setup expires (`setup_expired`), Pressure restarts the dwell.
 //! * **Commit** (Pressure, the minimum Attack dwell `1.5 s - 1.0 s * aggression` spent in
 //!   Pressure, a fresh complete view, the Planner free to start a path): (1) the bumper gap is
-//!   in `(0, g_des + 5 m]` (the tow); (2) `A >= A_MIN_MPS`; (3) the ego is not in a braking zone
+//!   in `(0, g_des + 5 m]` (the tow), or in `(0, g_des + e_setup + 5 m]` with
+//!   `closing_05 >= A_MIN_MPS` (the mean of `v - v_opp` over [`T_CLOSE_TICKS`]; Amendment 2); (2) `A >= A_MIN_MPS`; (3) the ego is not in a braking zone
 //!   and the next braking point is at `d_start >= l_trans + v T_COMMIT_MIN` (no upper bound);
 //!   (4) a side (the inside of the corner first) passes gate G on the realised path and gate T
 //!   against every car except the lead; (5) the conflict station `s_x` exists
@@ -320,6 +322,9 @@ pub const SETUP_FRACTION: f64 = 0.8;
 pub const G_SETUP_MAX_EXTRA_M: f64 = 20.0;
 /// The exit commit is allowed this long after the exit of C0 [s].
 pub const T_EXIT_COMMIT_S: f64 = 3.0;
+/// Ticks of the `closing_05` measurement (0.5 s): the mean of `v - v_opponent` the setup-widened
+/// tow test of the exit commit reads (redesign Amendment 2).
+pub const T_CLOSE_TICKS: usize = 30;
 /// Minimum Attack dwell in Pressure at aggression 0 [s]; it falls by `1.0 s * aggression`.
 pub const ATTACK_DWELL_BASE_S: f64 = 1.5;
 /// Aggression span of the Attack dwell [s].
@@ -516,11 +521,44 @@ struct AttackState {
     returned_at: Option<u64>,
 }
 
+/// How a setup ended (read-only reporting, redesign Amendment 2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SetupOutcome {
+    /// Still running.
+    Open,
+    /// The exit commit started an attack.
+    Committed,
+    /// The exit commit window ran out.
+    Expired,
+    /// Pressure ended (suppression, calm, belief lost) before an outcome.
+    Dropped,
+}
+
+/// One setup, for reporting only (it affects no behaviour).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SetupRecord {
+    /// Decision tick of the entry.
+    pub entry_tick: u64,
+    /// The extra desired gap `e_setup` [m].
+    pub extra_m: f64,
+    /// Bumper gap to the opponent when the ego passed C0's braking point [m].
+    pub gap_at_brake: Option<f64>,
+    /// Bumper gap to the opponent when the ego reached C0's exit [m].
+    pub gap_at_exit: Option<f64>,
+    /// `closing_05` when the ego reached C0's exit [m/s] (`None` until 0.5 s of samples).
+    pub closing_at_exit: Option<f64>,
+    /// How it ended.
+    pub outcome: SetupOutcome,
+}
+
 /// The exit setup (redesign Amendment 1).
 #[derive(Clone, Copy, Debug)]
 struct SetupState {
-    /// Extra desired gap until C0's exit [m] (fixed at the entry).
+    /// Extra desired gap until C0's braking point [m] (fixed at the entry); the exit commit's
+    /// widened tow test reads it too.
     extra_m: f64,
+    /// Distance still to travel to C0's braking point [m] (the extra gap applies while > 0).
+    brake_remaining: f64,
     /// Distance still to travel to C0's exit [m].
     exit_remaining: f64,
     /// Station of the previous setup tick (wrapped) [m].
@@ -554,6 +592,11 @@ pub(crate) struct EngagementMachine {
     attack: Option<AttackState>,
     /// The exit setup (a Pressure sub-state).
     setup: Option<SetupState>,
+    /// Reporting only: one record per setup (the last is the running one while `setup` is
+    /// `Some`).
+    setup_log: Vec<SetupRecord>,
+    /// `v - v_opponent` of the last [`T_CLOSE_TICKS`] ticks of Assess/Pressure (`closing_05`).
+    closing: VecDeque<f64>,
     /// The lateral target offset asked for this tick.
     target: Option<f64>,
     /// Partition points of gate G, built on first use.
@@ -574,6 +617,8 @@ impl EngagementMachine {
             surplus: VecDeque::with_capacity(CLOSING_1S_TICKS),
             attack: None,
             setup: None,
+            setup_log: Vec::new(),
+            closing: VecDeque::with_capacity(T_CLOSE_TICKS),
             target: None,
             table: None,
         }
@@ -609,11 +654,12 @@ impl EngagementMachine {
         self.held_up.clear();
         self.corner_closing.clear();
         self.surplus.clear();
+        self.closing.clear();
         self.c_corner = 0.0;
         self.lost_since = None;
         self.calm_ticks = 0;
         self.attack = None;
-        self.setup = None;
+        self.end_setup(SetupOutcome::Dropped);
     }
 
     fn drop_belief(&mut self) {
@@ -642,7 +688,7 @@ impl EngagementMachine {
             .belief
             .is_none_or(|b| b.phase != EngagementPhase::Pressure)
         {
-            self.setup = None;
+            self.end_setup(SetupOutcome::Dropped);
         }
         if i.suppressed {
             self.counters.suppressed_ticks = self.counters.suppressed_ticks.saturating_add(1);
@@ -662,6 +708,7 @@ impl EngagementMachine {
                 // Assess starts a fresh persistence window.
                 self.lost_since = None;
                 self.surplus.clear();
+                self.closing.clear();
             }
             return None;
         }
@@ -747,6 +794,7 @@ impl EngagementMachine {
                         self.held_up.clear();
                         self.corner_closing.clear();
                         self.surplus.clear();
+                        self.closing.clear();
                         self.lost_since = None;
                         self.calm_ticks = 0;
                         self.follow = Some((lead.id, i.tick));
@@ -775,6 +823,10 @@ impl EngagementMachine {
             if self.surplus.len() == CLOSING_1S_TICKS {
                 self.surplus.pop_front();
             }
+            if self.closing.len() == T_CLOSE_TICKS {
+                self.closing.pop_front();
+            }
+            self.closing.push_back(v - opponent.s_dot);
             self.surplus.push_back(if i.opp_bound {
                 (i.gap_speeds.0 - v).max(0.0)
             } else {
@@ -869,11 +921,14 @@ impl EngagementMachine {
             .then(|| self.surplus.iter().sum::<f64>() / CLOSING_1S_TICKS as f64)
     }
 
-    /// The setup's extra desired gap [m] while the ego approaches C0's exit; 0 otherwise.
+    /// The setup's extra desired gap [m] while the ego approaches C0's braking point; 0
+    /// otherwise (Amendment 2: from the braking point on the desired gap is the normal one).
     pub(crate) fn setup_extra_gap(&self) -> f64 {
         match (self.belief, self.setup) {
             (Some(b), Some(st))
-                if b.phase == EngagementPhase::Pressure && st.exit_tick.is_none() =>
+                if b.phase == EngagementPhase::Pressure
+                    && st.exit_tick.is_none()
+                    && st.brake_remaining > 0.0 =>
             {
                 st.extra_m
             }
@@ -881,11 +936,34 @@ impl EngagementMachine {
         }
     }
 
+    /// `closing_05`: the mean of `v - v_opponent` over the last [`T_CLOSE_TICKS`] ticks, once it
+    /// holds that many.
+    fn closing_05(&self) -> Option<f64> {
+        (self.closing.len() == T_CLOSE_TICKS)
+            .then(|| self.closing.iter().sum::<f64>() / T_CLOSE_TICKS as f64)
+    }
+
+    /// Reporting only: every setup so far (the last may be running).
+    pub(crate) fn setup_log(&self) -> &[SetupRecord] {
+        &self.setup_log
+    }
+
+    /// Ends the running setup (if any) with `outcome` in the report.
+    fn end_setup(&mut self, outcome: SetupOutcome) {
+        if self.setup.take().is_some() {
+            if let Some(r) = self.setup_log.last_mut() {
+                if r.outcome == SetupOutcome::Open {
+                    r.outcome = outcome;
+                }
+            }
+        }
+    }
+
     /// One step of the exit setup (module documentation): entry, progress to C0's exit, and
     /// expiry of the exit commit window.
     fn update_setup(&mut self, i: &EngagementInput<'_>, opp: &PerceivedCar, v: f64) {
         let Some(env) = i.attack.as_ref() else {
-            self.setup = None;
+            self.end_setup(SetupOutcome::Dropped);
             return;
         };
         let track = i.track;
@@ -893,10 +971,24 @@ impl EngagementMachine {
         if let Some(mut st) = self.setup {
             match st.exit_tick {
                 None => {
-                    st.exit_remaining -= track.signed_delta_s(st.last_s, s);
+                    let advance = track.signed_delta_s(st.last_s, s);
+                    let gap = bumper_gap(opp, env.ego_half_length);
+                    let was_before_brake = st.brake_remaining > 0.0;
+                    st.brake_remaining -= advance;
+                    st.exit_remaining -= advance;
                     st.last_s = s;
+                    if was_before_brake && st.brake_remaining <= 0.0 {
+                        if let Some(r) = self.setup_log.last_mut() {
+                            r.gap_at_brake = Some(gap);
+                        }
+                    }
                     if st.exit_remaining <= 0.0 {
                         st.exit_tick = Some(i.tick);
+                        let closing = self.closing_05();
+                        if let Some(r) = self.setup_log.last_mut() {
+                            r.gap_at_exit = Some(gap);
+                            r.closing_at_exit = closing;
+                        }
                     }
                     self.setup = Some(st);
                 }
@@ -904,7 +996,7 @@ impl EngagementMachine {
                     let window = (T_EXIT_COMMIT_S / SIM_DT).round() as u64;
                     if i.tick.saturating_sub(at) >= window {
                         // Nothing was admitted: back to plain Pressure, the dwell restarts.
-                        self.setup = None;
+                        self.end_setup(SetupOutcome::Expired);
                         self.counters.setup_expired = self.counters.setup_expired.saturating_add(1);
                         self.set_phase(EngagementPhase::Pressure, i.tick);
                     }
@@ -950,11 +1042,21 @@ impl EngagementMachine {
             return;
         }
         let t_c0 = corner_time(track, i.speed_profile, track.wrap_s(s + d_start)).unwrap_or(0.0);
+        let extra_m = (SETUP_FRACTION * a_cor * t_c0).min(G_SETUP_MAX_EXTRA_M);
         self.setup = Some(SetupState {
-            extra_m: (SETUP_FRACTION * a_cor * t_c0).min(G_SETUP_MAX_EXTRA_M),
+            extra_m,
+            brake_remaining: d_start,
             exit_remaining: c0.exit,
             last_s: s,
             exit_tick: None,
+        });
+        self.setup_log.push(SetupRecord {
+            entry_tick: i.tick,
+            extra_m,
+            gap_at_brake: None,
+            gap_at_exit: None,
+            closing_at_exit: None,
+            outcome: SetupOutcome::Open,
         });
         self.counters.setup_entries = self.counters.setup_entries.saturating_add(1);
     }
@@ -1016,10 +1118,17 @@ impl EngagementMachine {
             Some((_, p)) if p.is_complete(track, s) => p.target(),
             Some(_) => return,
         };
-        // (1) In the tow.
+        // (1) In the tow: `g_des + 5 m`, or, from the setup, `g_des + e_setup + 5 m` while the
+        // measured closing over the last 0.5 s is at least `A_MIN_MPS` (redesign Amendment 2).
         let gap = bumper_gap(opp, env.ego_half_length);
         let g_des = D0_M + env.pressure_h * v;
-        if !(gap > 0.0 && gap <= g_des + TOW_MARGIN_M) {
+        let e_setup = self.setup.map_or(0.0, |st| st.extra_m);
+        let closing_05 = self.closing_05();
+        let in_tow = gap > 0.0
+            && (gap <= g_des + TOW_MARGIN_M
+                || (gap <= g_des + e_setup + TOW_MARGIN_M
+                    && closing_05.is_some_and(|c| c >= A_MIN_MPS)));
+        if !in_tow {
             self.counters.refused_not_in_tow = self.counters.refused_not_in_tow.saturating_add(1);
             return;
         }
@@ -1177,7 +1286,7 @@ impl EngagementMachine {
             returned_at: None,
         });
         self.set_phase(EngagementPhase::Attack, i.tick);
-        self.setup = None;
+        self.end_setup(SetupOutcome::Committed);
         self.counters.attack_entries = self.counters.attack_entries.saturating_add(1);
         match kind {
             AttackKind::Straight => {
@@ -1322,6 +1431,7 @@ impl EngagementMachine {
                         self.attack = None;
                         self.held_up.clear();
                         self.surplus.clear();
+                        self.closing.clear();
                         self.calm_ticks = 0;
                         return self.pressure_request(true, opp.id);
                     }

@@ -9,6 +9,7 @@ use crate::controller::Controller;
 use crate::decision::{time_gap, Decision, DriverIntent, HazardContext};
 use crate::engagement::{
     AttackEnv, EngagementBelief, EngagementInput, EngagementMachine, EngagementStatus, Pressure,
+    SetupRecord,
 };
 use crate::interaction::{
     assess_with, brake_accel, pressure_time_gap, reaction_lag, side_clearance_target, EgoBody,
@@ -751,6 +752,11 @@ impl Driver {
     /// counters. Read-only.
     pub fn engagement_status(&self) -> EngagementStatus {
         self.engagement.status()
+    }
+    /// Reporting only (redesign Amendment 2): every exit setup so far, with the gap at C0's
+    /// braking point, the gap and `closing_05` at its exit, and how it ended.
+    pub fn setup_log(&self) -> &[SetupRecord] {
+        self.engagement.setup_log()
     }
     /// Predictive safety telemetry (ADR-0012): anomaly latches set and currently latched.
     /// Read-only; built only from this driver's delayed perception.
