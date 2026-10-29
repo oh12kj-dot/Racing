@@ -630,3 +630,47 @@ point the attacker was 63 m back.
 - **After the commit.** The attacker leaves the tow-run gap law and returns to the Pressure gap of about 14 m. While
   the lead is still in path during the lateral transition, the attacker brakes, for example from 61.1 to 53.6 m/s in
   1.7 s, and loses the gain.
+
+## GT-style run 1 (2026-10-29, 3ceeec0; preregistered 1a21197)
+
+**Failure 1 of the GT-style design.** One Opus amendment is allowed.
+
+**Fixtures.**
+
+| Fixture | Result | Detail |
+|---|---|---|
+| S-03 | PASS | 1 completion, 2 attacks, 0 contacts, heading 0.052 |
+| S-09 | PASS | — |
+| S-10 | PASS | — |
+| S-12 | PASS | 1 minor pair incident |
+| S-04 | FAIL | 9 attacks, 0 alongside, 0 completions, Q reached 0; mirror-pair ticks 14,900; refused not in tow 1,764, window 468, no advantage 379; `v_X` binding 516. Commits came at a centre gap of 11–19 m, and the gap at the aborts was about the same. |
+| S-11a, S-11b | FAIL | Harness: the rolling-start cars overlap at tick 21 (minor contact), then sit 36–44 m apart at the corner. |
+| S-13 | FAIL | Harness: the gap at the lead's braking point was 43.7 m; the attacker was never in Pressure. |
+| S-13b | FAIL | Harness: no anomaly was latched; the attacker was never engaged. |
+
+**Races.**
+
+| Race | Attack entries | Alongside | Completions | Overtakes | Pair incidents | Mirror-pair ticks |
+|---|---|---|---|---|---|---|
+| R1 | 10 | 0 | 0 | 0 | 0 | about 270,000 |
+| R2 | 10 | 0 | 0 | 0 | 0 | about 270,000 |
+| mixed | 36 | 1 | 0 | 0 | 3, all minor | about 270,000 |
+
+**R.1a gates, pooled over the three races.**
+
+| Gate | Result | Value |
+|---|---|---|
+| Contact probability p | PASS | 3/56 = 0.054 (95 % CI 0.011–0.149) |
+| Incident rate λ | PASS | 1.0 per race-hour (95 % CI 0.21–2.92) |
+| Major share | PASS | 0 |
+| Stranded | PASS | 0 |
+| Completions and overtakes ≥ 8 per race | FAIL | 0 in every race |
+| Non-pair contacts | PASS | 0 |
+
+**Mixed race, criteria 2 and 3: FAIL.**
+
+- Criterion 2: 34 rear-end contact ticks in 8 runs, all car 21 into car 20 at the hairpin (s ≈ 3290). The cars were
+  pair-following at `h_pair`, and the touches had a depth of at most 0.011 m.
+- Criterion 3: one centre-gap interval below 6 m for more than 1 s (82 ticks).
+
+**Pressure followers.** The minimum bumper gap was 3.2 m in all three races.
