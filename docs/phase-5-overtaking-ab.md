@@ -398,3 +398,108 @@ parameter that scales margins inside an engagement pair only.
   bands.
 - **Stop rule:** failure 1 allows one Opus amendment. Failure 2 returns to the user.
 - **Sonnet effort:** high.
+
+### Amendment R.1 (probabilistic acceptance, user 2026-10-29)
+
+The count bands of §R3 and the contact items of §R4 are superseded. Incidents have stochastic *causes*: the
+per-driver seeded perception noise and mistakes. Each seed is deterministic, so a race is one sample. Acceptance
+is therefore a statement about rates, estimated over preregistered seeds. The R1 risk model and its constants are
+unchanged.
+
+**Sample.**
+
+- 6 seeds × 3 configurations (R1, R2, mixed) = **18 races**, 60 min and 24 cars each, 18 race-hours in all.
+- That is about 2 h of wall time, in 6 parallel batches of 3.
+- Seeds: `seed_k = base_cfg XOR (k · 0x9E37_79B9_7F4A_7C15)` for `k = 0..5`.
+  - `base_cfg` is the configuration's current seed, so `k = 0` is today's race.
+- The seed list is committed with the fixtures, before any run.
+
+**Estimands, targets and decision rules** (pooled over the 18 races, all with 95 % intervals).
+
+| Estimand | Point estimate | Target band | Interval rule |
+|---|---|---|---|
+| `p`: per-attack contact probability (attack episodes with ≥ 1 pair incident ÷ attack episodes) | `p̂` | `p̂ ∈ [0.03, 0.20]` | Clopper–Pearson CI ⊂ [0.01, 0.35] |
+| `λ`: pair incidents per race-hour | `λ̂ = n/18` | `λ̂ ∈ [0.5, 6.0]` | Garwood CI ⊂ [0.2, 10.0] |
+| `q`: share of major incidents | `q̂` | `q̂ ≤ 0.25` | CP upper bound ≤ 0.50 (applied when `n ≥ 4`) |
+| `μ_s`: stranded cars per race-hour | `μ̂_s` | `μ̂_s ≤ 0.20` | Garwood upper bound ≤ 0.60 |
+
+**Dispersion check.** Incidents must come from the process, not from one pathological race.
+
+- With `n ≥ 6`, no single race holds more than 50 % of the incidents.
+- The variance-to-mean ratio of the per-race counts is at most 3.0.
+
+**Passes.**
+
+- The mean number of completions per race is at least 5, and so is the mean number of overtakes.
+- No race has 0 completions.
+
+**Real-racing reasoning.**
+
+- In GT sprint racing, wheel-to-wheel attacks touch perhaps one time in ten. Below about 3 % reads as staged, and
+  above about 20 % as reckless.
+- A handful of contacts per race-hour is normal. Below 0.5 means hardly anyone races. Above 6 is a demolition
+  derby.
+- Most contacts are minor. Major incidents are a minority, and retirements (here: stranded cars) are rare.
+- The wide outer bounds of the interval rules reflect that 18 race-hours resolve these rates only to within a
+  factor of about 2.
+
+**Deterministic items** (every race, every seed):
+
+- criteria 2–4;
+- criterion 1 outside incident windows;
+- no deadlock;
+- no NaN;
+- **0 contacts that involve no engagement pair** (outside the excluded windows).
+
+**Fixtures.** Each fixture runs 3 seeds: the current seed and `k = 1, 2` derived as above.
+
+- **Rule fixtures, 0 contacts on every seed:** S-09, S-10, S-11a (`r = 0`) and S-11b.
+- **S-03 and S-04:** at least 1 completion on at least 2 of 3 seeds, and 0 major incidents. The incident rate is
+  reported, not gated.
+- **S-07:** every Alongside episode ends in Complete or Abort, with 0 major incidents.
+- **S-12:** on every seed, no NaN and 0 major incidents. Contact is allowed.
+
+**Unchanged:**
+
+- the order of §R4 (A+B, then R, then one combined preregistered run);
+- the bounded audit;
+- B2 v13, the grid test and REJOIN-1, each deterministic on its own seed;
+- the **stop rule**: failure 1 allows one Opus amendment, failure 2 returns to the user.
+
+#### Amendment R.1a (lightweight verification for this run, user 2026-10-29)
+
+This supersedes R.1's sample, its interval rules and its multi-seed fixtures **for this run**. The estimands are
+unchanged.
+
+**Sample.** The 3 preregistered races (R1, R2 and mixed, today's seeds, 3 race-hours) plus the fixtures, each on
+its single preregistered seed.
+
+**Gates (point estimates, pooled over the 3 races):**
+
+- **Per-attack contact probability:** `p̂ ∈ [0.02, 0.25]`.
+- **Pair incidents:** `λ̂ ∈ [0.33, 8.0]` per race-hour.
+  - That is at least 1 incident over the 3 races, and at most 8 per race.
+- **Major incidents:** `q̂ ≤ 0.25`, judged when `n ≥ 4`. Otherwise at most 1 major incident in total.
+- **Stranded cars:** at most 1 over the 3 races.
+- **Passes:** at least 5 completions and at least 5 overtakes per race (§7 unchanged).
+
+**Information only, not a gate.** Report:
+
+- the 95 % Clopper–Pearson interval for `p`;
+- the 95 % Garwood intervals for `λ` and the stranded rate;
+- the per-race counts.
+
+**Deterministic items, unchanged:**
+
+- criteria 2–4;
+- criterion 1 outside incident windows;
+- no deadlock and no NaN;
+- 0 contacts that involve no engagement pair;
+- S-09, S-10, S-11a (`r = 0`) and S-11b: 0 contacts;
+- S-03 and S-04: at least 1 completion and 0 major incidents;
+- S-07 and S-12 as in R.1, on one seed.
+
+**Deferred future work.** The full multi-seed statistical verification of R.1 (18 races, interval-based gates and
+the dispersion check) is recorded as R-STAT.
+
+**Stop rule, unchanged.** Failure 1 allows one Opus amendment. Failure 2 returns to the user.
