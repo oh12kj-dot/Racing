@@ -503,3 +503,62 @@ its single preregistered seed.
 the dispersion check) is recorded as R-STAT.
 
 **Stop rule, unchanged.** Failure 1 allows one Opus amendment. Failure 2 returns to the user.
+
+## Amendment 1 (A+B+R) (2026-10-29, Opus): ruling that no in-scope amendment can plausibly pass, returned to the user
+
+Failure 1 is A+B+R combined run 1 (84cafdb). I am not spending the one allowed amendment on a run that the
+evidence says will fail its race gates.
+
+**Physics budget.**
+
+- **Tow-run ticks** (S-03):
+  - power-limited at full throttle on 79 % of ticks, with the free target 4–5 m/s above the actual speed;
+  - mean bumper gap 16.7 m;
+  - `cd_mult` 0.96–0.99;
+  - mean closing 0.72 m/s.
+- **What a pass needs.** From that gap, the overlap needs about 19 m to be gained (gap + `hl`) between leaving the
+  tow and `s_x`.
+- **What is available:**
+  - closing of 0.72 m/s over a 10 s straight gives about 7 m;
+  - the R1 late-braking factor (×1.05) gives about 2–5 m;
+  - the total falls short by about 2×, before the tow is lost on pulling out.
+- **Why the gap is about 0.3 s.** The faster car's corner advantage is re-bound by `v_P` before the exit. Both cars
+  then accelerate power-limited, so the *time* gap is kept and the *distance* gap grows with speed: about 0.28 s,
+  that is 16.7 m at 58 m/s.
+  - The strong-tow range (5–10 m) at speed would need a time gap below 0.15 s. That is below what ADR-0012 safely
+    gives a follower whose lead may brake.
+- **No remaining in-scope lever.**
+  - A, the driver using the tow, now uses all the tow that physics gives at these gaps.
+  - The wake constants are sim-core physics, calibrated in TASK-4-6. Changing them to obtain passes would be
+    tuning physics toward a result.
+
+**Defects found (fix in whatever comes next; they are not enough on their own).**
+
+- **(ii) Gap law after the commit.**
+  - While the engagement phase is Attack or Alongside, the gap law against the opponent is the tow-run law
+    (`h = H_TOW_S = 0.05`), or none once the opponent is out of path.
+  - It must never revert to the Pressure `h` during the lateral transition.
+  - `v_P`/`v_S`/`v_X` are unchanged.
+- **(iii) S-11a/S-11b harness.**
+  - Use a scripted-control start, as the REJOIN fixtures do:
+    - both cars on scripted throttle and steering hold their lanes up to a common speed of 45 m/s, with the
+      attacker's nose 1.5 m past the lead's tail (S-11a) or 0.5 m past it (S-11b);
+    - control is released 150 m before the braking point.
+  - The harness alone writes the controls; the driver code is untouched.
+
+**Options for the user.**
+
+1. **DRS in `sim-vehicle`** (unfreeze, with its own Opus contract):
+   - DRS reduces Cd by about 10 % and rear downforce by about 15 % while `drs = true`;
+   - the driver may set it only in preregistered DRS zones on straights, when it was within 1.0 s of the car ahead
+     at the detection point;
+   - estimated gain at 60 m/s: +2–3 m/s terminal speed, about 10–15 m per straight, which closes the gap together
+     with the tow;
+   - the AI keeps its controls-only output (`drs` is already one of them).
+2. **Accept the current behaviour:** a safe field with rare, tow-only passes, and a lower pass target, for example
+   at least 1 per race.
+3. **Change the race content:** larger pace spreads in the fields, or tracks with longer straights. This is a
+   product decision.
+
+Opus recommends option 1, together with defect fixes (ii) and (iii). Option 1 then gets its own preregistered run
+under the usual stop rule.
