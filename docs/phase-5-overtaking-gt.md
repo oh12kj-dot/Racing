@@ -230,3 +230,75 @@ cited in this contract, so changing it would be tuning toward results.
 **Sonnet effort:** high.
 
 **Stop rule (restarts):** failure 1 allows one Opus amendment, with evidence. Failure 2 returns to the user.
+
+## Amendment 1 (GT) (2026-10-29, Opus, after GT run 1)
+
+**Failure 1 of 2.** The risk gates pass: `p` = 3/56 = 0.054, `λ` = 1.0 per hour, all incidents minor, 0 stranded
+cars, 0 non-pair contacts.
+
+**(1) Why the commits do not convert.**
+
+- G1 works: there are about 270k mirror-pair ticks per race, and the minimum pair bumper gap is 3.2 m. The follower
+  now closes up *into* the braking zone.
+- But the A3 commit window forbids exactly that position:
+  - the commit must be on a straight, not in a braking zone, with `d_start ≥ l_trans + v·1 s`;
+  - so every commit is taken early on the straight, at 11–19 m centre gap;
+  - the attacker then leaves the tow at equal pace and aborts at the same gap.
+- The braking duel is never entered as an attack. The cause is the window, nothing else.
+
+**Ruling: one change, the dive window.**
+
+- A second commit interval is added: `s ∈ [s_brake − v·T_DIVE_PRE_S, s_brake + DIVE_FRAC·L_brake]`, where:
+  - `T_DIVE_PRE_S = 1.0`;
+  - `DIVE_FRAC = 0.3`;
+  - `L_brake` is the length of the profile's decreasing run of C.
+- In this interval:
+  - the conditions "on a straight", "felt `cd_mult ≤ 0.97`", "not in a braking zone" and
+    `d_start ≥ l_trans + v·1 s` do not apply;
+  - they are replaced by the **fit**: `l_trans + 10 m ≤ distance to s_x`;
+  - the remaining checks are unchanged: `0 < gap ≤ g_pair + TOW_MARGIN_M`,
+    `M = max(closing_05, A_str, A_cor) ≥ 1.0`, side, gate G (including the envelope under braking), gate T,
+    `two_wide_ok` and bail-out feasibility.
+- A3's straight interval is unchanged.
+- The label `Braking` marks a dive-window commit.
+- Everything else is unchanged: G1, G2, `v_X`, Q, the room obligation, and the abort at `s_x`.
+
+**(2) Criteria 2 and 3 for engagement pairs.**
+
+- **Ruled:** contacts and close gaps *within an engagement pair* are judged under the R incident bands (R.1a), not
+  under criteria 2 and 3.
+  - This includes a rear-end nudge while pair-following.
+  - It follows from the user's realistic-risk requirement: a hairpin nudge between duelling cars is normal in GT.
+- Criteria 2 and 3 stay unchanged for every non-pair combination, together with the 0 non-pair contacts item.
+- Pair centre-gap < 6 m episodes are reported.
+- Every pair contact counts as an incident and is classified minor or major as before.
+
+**(3) Harness for S-11a, S-11b, S-13 and S-13b.**
+
+- **Paced lap.** For lap 1 the harness alone commands both cars:
+  - a speed PI to `v_pace = 0.85·min(v_ref)`, lane PD to the target `t`, and a gap PI to the target `ds`;
+  - the drivers run and perceive, but their outputs are discarded.
+- **Release** on lap 2, at the preregistered station: 150 m before the braking point.
+- **Preconditions at release:**
+  - `|ds − target| ≤ 0.5 m`;
+  - `|Δv| ≤ 0.5 m/s`;
+  - `|t − target| ≤ 0.3 m`;
+  - for S-13 and S-13b, the attacker's engagement phase is Pressure.
+- **If a precondition fails**, the fixture is INVALID: fix the harness and re-run. It does not count as a pass or a
+  failure.
+- S-11a and S-11b test the room obligation (B2, every driver) and contacts only.
+
+**Sonnet steps (effort high).**
+
+1. Implement the dive window.
+2. Implement the paced-lap harness.
+3. Change the criteria 2/3 classification in the runner.
+4. U tests:
+   - dive-window admission at `s_brake − 0.5·v`;
+   - refusal when the fit fails;
+   - the straight-interval commit is unchanged (bitwise on S-09 and S-10);
+   - a harness precondition test.
+5. W: green, with solo and no-signal bitwise.
+
+**Run 2 re-runs** the full §5 (U, W, F, the bounded audit, R, B2 v13, grid, REJOIN). The pass targets are
+unchanged: at least 8 completions and at least 8 overtakes per race. **A further failure returns to the user.**
