@@ -498,3 +498,67 @@ not the gates or `v_X`. The single amendment is the **exit setup**:
 - B2 v13 and the grid test.
 
 A second failure of any item stops the work, and it goes to the user.
+
+## Amendment 2 (redesign, exceptional, user-authorized 2026-10-29)
+
+**Context.** The user authorised this one exceptional amendment after redesign failure 2 (b64ec63). It is the last
+one.
+
+**Evidence from run 2.**
+
+- Setups happen: 23 in S-03 and 20 in S-04.
+- Most setups expire (15 and 12), and the exit-commit `not_in_tow` refusal fired about 2,600 times.
+- There was 1 commit in each fixture, and both aborted.
+- There were 0 contacts.
+
+**Cause: Amendment 1 contradicts itself.**
+
+- Item 1 widened the desired gap by up to 20 m until the exit of C0. The attacker therefore regulated *to* that
+  gap through C0 instead of closing.
+- Item 2 then demanded the unwidened tow window at the exit.
+- The setup must create the room *before* C0. Through C0 the attacker must be free to use it.
+
+**Ruling.**
+
+1. **The setup extra ends at C0's braking point.**
+   - `g_setup` applies from Setup entry until ego passes the braking point of C0.
+   - From there the desired gap is the normal Pressure `g_des`. The attacker closes through C0 under its own pace
+     and `v_P`.
+   - `SETUP_FRACTION = 0.8`, `G_SETUP_MAX_EXTRA_M = 20.0`, `T_SETUP_S = 4.0` and `T_EXIT_COMMIT_S = 3.0` are
+     unchanged.
+2. **The exit-commit tow test** within the 3 s window admits either of two cases:
+   - (a) `0 < gap ≤ g_des + TOW_MARGIN_M`, as now; or
+   - (b) `gap ≤ g_des + e_setup + TOW_MARGIN_M` and `closing_05 ≥ A_MIN_MPS`.
+   - `e_setup` is the extra fixed at Setup entry.
+   - `closing_05` is the mean of `v − v_opp` over the last `T_CLOSE_TICKS = 30` ticks (0.5 s), which is a
+     measurement.
+   - All other §2.2 checks and `v_X`, `s_x`, the abort rules, the waiver and the safety layer are unchanged.
+3. **Safety of commits from further back.**
+   - `v_X` guarantees, from any start gap, that ego can be at least `D_PRED_M` behind the lead from the lead's
+     arrival at `s_x` onwards.
+   - A larger start gap only makes that easier. Gate G and gate T are unchanged.
+   - Commits from up to `g_des + 25 m` back are therefore bail-out-safe by the same argument as §2.3.
+   - The evidence must show this (see the preregistration).
+
+**Sonnet steps (effort high).**
+
+1. Implement items 1 and 2.
+2. U tests:
+   - the extra is applied before C0's braking point and not after it;
+   - case (b) is admitted with closing ≥ 1 m/s and refused at 0.9 m/s;
+   - case (b) is refused beyond `g_des + e_setup + 5 m`.
+3. W: green, with solo and no-signal bitwise.
+4. Add read-only reporting for each setup: the gap at C0's braking point, the gap and `closing_05` at C0's exit,
+   and the commit outcome.
+
+**Preregistered re-run (run 3).** The full redesign §6, unchanged:
+
+- U, W, F (S-03, S-04, S-07, S-09, S-10, abort safety);
+- a bounded Opus audit of the diff;
+- R (R1, R2, mixed: at least 5 completions and at least 5 overtakes per race, 0 contacts during attack phases, criteria 1–4);
+- B2 v13 (at least 10 of 11) and the grid test.
+- **In addition:** `bailout_infeasible` stays 0 in F, and there are 0 Avoiding entries by an engagement pair during
+  Attack or Abort in F and R.
+
+**Final stop rule.** Any failure of run 3 is final. Phase 5 overtaking work stops, and Opus returns the result to the
+user with the evidence. There are no further amendments.
