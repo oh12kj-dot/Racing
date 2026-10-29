@@ -639,12 +639,21 @@ impl World {
     /// override で呼び出しを飛ばした tick 数は `overrides` の履歴が決める決定的な量
     /// なので、同一 seed 列・同一 override 列 → 完全再現は保たれる。
     pub fn step_sim_tick_with_overrides(&mut self, overrides: &[Option<ControlInput>]) {
-        self.step_sim_tick_overrides_observed(overrides, &mut |_, _, _, _| {});
+        self.step_sim_tick_overrides_observed(overrides, false, &mut |_, _, _, _| {});
+    }
+
+    /// Like [`World::step_sim_tick_with_overrides`], but the Drivers of the commanded cars still
+    /// run (they perceive, plan and keep their state and random series) and their output is
+    /// discarded for the command. For harnesses that pace cars while the Drivers observe (a paced
+    /// lap). A car without a command is driven as usual.
+    pub fn step_sim_tick_with_commands(&mut self, commands: &[Option<ControlInput>]) {
+        self.step_sim_tick_overrides_observed(commands, true, &mut |_, _, _, _| {});
     }
 
     fn step_sim_tick_overrides_observed<F>(
         &mut self,
         overrides: &[Option<ControlInput>],
+        keep_driver_updates: bool,
         observer: &mut F,
     ) where
         F: FnMut(u64, &Track, &[VehicleEntry], &[sim_vehicle::AeroWake]),
@@ -711,10 +720,11 @@ impl World {
             let track: &Track = track;
 
             for (i, driver_slot) in drivers.iter_mut().enumerate() {
-                let input = if let Some(over) = overrides.get(i).copied().flatten() {
+                let over = overrides.get(i).copied().flatten();
+                let input = if let (Some(over), false) = (over, keep_driver_updates) {
                     over
                 } else {
-                    match driver_slot {
+                    let driven = match driver_slot {
                         Some(driver) => {
                             // AI 付きの車が存在するなら racing_line は必ず取り付け済み
                             // （spawn_with_driver が保証する）。防御的に unwrap しない。
@@ -758,7 +768,8 @@ impl World {
                             driver.update(&obs)
                         }
                         None => ControlInput::default(),
-                    }
+                    };
+                    over.unwrap_or(driven)
                 };
                 inputs.push(input);
             }
@@ -799,7 +810,7 @@ impl World {
             });
         }
 
-        self.step_sim_tick_overrides_observed(&overrides, observer);
+        self.step_sim_tick_overrides_observed(&overrides, false, observer);
 
         self.override_scratch = overrides;
     }

@@ -115,6 +115,10 @@ pub struct ContactTick {
     pub engaged: Option<(usize, u32)>,
     /// The tick lies in an excluded window (race start, Avoiding, blue-flag participants).
     pub excluded: bool,
+    /// One car holds the other as its latched engagement opponent (Pressure, Attack, Alongside or
+    /// Abort): an engagement pair, whose contacts are judged under the incident bands and not under
+    /// criteria 2 and 3 (GT Amendment 1).
+    pub pair_following: bool,
 }
 
 /// One incident.
@@ -128,6 +132,8 @@ pub struct Incident {
     pub engaged: Option<(usize, u32)>,
     /// At least one contact tick was outside the excluded windows.
     pub outside_excluded: bool,
+    /// At least one contact tick was between an engagement pair (any phase of the engagement).
+    pub pair_any: bool,
     pub heading_major: bool,
     pub wheel_major: bool,
     pub stranded_major: bool,
@@ -136,7 +142,7 @@ pub struct Incident {
 impl Incident {
     /// An engagement-pair incident.
     pub fn is_pair(&self) -> bool {
-        self.engaged.is_some()
+        self.engaged.is_some() || self.pair_any
     }
     /// Major per the definition above.
     pub fn is_major(&self) -> bool {
@@ -223,6 +229,7 @@ impl IncidentTracker {
                         last: tick,
                         engaged: None,
                         outside_excluded: false,
+                        pair_any: false,
                         heading_major: false,
                         wheel_major: false,
                         stranded_major: false,
@@ -239,6 +246,7 @@ impl IncidentTracker {
                 inc.engaged = c.engaged;
             }
             inc.outside_excluded |= !c.excluded;
+            inc.pair_any |= c.pair_following;
         }
         // Major evaluation over the open windows.
         let mut cache: BTreeMap<usize, (f64, bool)> = BTreeMap::new();
@@ -572,6 +580,7 @@ mod tests {
             b: 1,
             engaged,
             excluded: false,
+            pair_following: false,
         };
         let off = [false, false];
         // Two runs 30 ticks apart: one incident.
@@ -607,6 +616,55 @@ mod tests {
         assert_eq!((r.incidents[0].start, r.incidents[0].last), (0, 60));
     }
 
+    /// GT Amendment 1: a contact between an engagement pair (`pair_following`, e.g. in Pressure,
+    /// where there is no attack episode) is a pair incident, judged under the incident bands, and
+    /// not a non-pair contact; the same contact without the flag is a non-pair contact. One
+    /// flagged tick marks the whole incident.
+    #[test]
+    fn pair_following_contacts_are_pair_incidents_and_not_non_pair() {
+        let c = |pair_following| ContactTick {
+            a: 0,
+            b: 1,
+            engaged: None,
+            excluded: false,
+            pair_following,
+        };
+        let off = [false, false];
+        let mut t = IncidentTracker::new(2);
+        for tick in 0..5 {
+            t.tick(tick, &[c(true)], &off, &mut quiet);
+        }
+        let r = t.finish(1000);
+        assert_eq!(r.incidents.len(), 1);
+        assert!(r.incidents[0].is_pair() && r.incidents[0].engaged.is_none());
+        assert_eq!(r.pair_counts(), (1, 1, 0), "a minor pair incident");
+        assert_eq!(r.non_pair_outside_excluded(), 0);
+        // The negative: the same contact between cars that are not a pair stays a non-pair contact.
+        let mut t = IncidentTracker::new(2);
+        for tick in 0..5 {
+            t.tick(tick, &[c(false)], &off, &mut quiet);
+        }
+        let r = t.finish(1000);
+        assert!(!r.incidents[0].is_pair());
+        assert_eq!(r.pair_counts(), (0, 0, 0));
+        assert_eq!(r.non_pair_outside_excluded(), 1);
+        // A flagged tick inside a run of unflagged ones makes the incident a pair incident.
+        let mut t = IncidentTracker::new(2);
+        t.tick(0, &[c(false)], &off, &mut quiet);
+        t.tick(1, &[c(true)], &off, &mut quiet);
+        t.tick(2, &[c(false)], &off, &mut quiet);
+        let r = t.finish(1000);
+        assert_eq!(r.incidents.len(), 1);
+        assert!(r.incidents[0].is_pair());
+        assert_eq!(r.non_pair_outside_excluded(), 0);
+        // A major pair incident (heading error beyond 60 degrees) is counted as a major pair one.
+        let mut t = IncidentTracker::new(2);
+        t.tick(0, &[c(true)], &off, &mut quiet);
+        let mut spin = |car: usize| (if car == 1 { 61.0_f64.to_radians() } else { 0.0 }, false);
+        t.tick(1, &[], &off, &mut spin);
+        assert_eq!(t.finish(400).pair_counts(), (1, 0, 1));
+    }
+
     #[test]
     fn major_by_heading_wheel_or_stranding_and_otherwise_minor() {
         let c = ContactTick {
@@ -614,6 +672,7 @@ mod tests {
             b: 1,
             engaged: Some((0, 1)),
             excluded: false,
+            pair_following: false,
         };
         let run = |flags: &mut dyn FnMut(usize) -> (f64, bool), off_len: u64| {
             let mut t = IncidentTracker::new(2);

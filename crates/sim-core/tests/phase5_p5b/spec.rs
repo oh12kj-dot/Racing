@@ -110,22 +110,42 @@
 //!   attacker is in `Attack` or `Abort`; the `bailout_infeasible` refusals of both cars are 0.
 //!   The attacker's `abort_min_gap_m` (body-overlap ticks only) is reported.
 //!
+//! # GT Amendment 1 (run 2): what changed since GT-style run 1
+//!
+//! (`docs/phase-5-overtaking-gt.md`, "Amendment 1 (GT)".) The driver gained the dive window as a
+//! second commit interval; the incident classification judges **engagement-pair** contacts (the
+//! pair of a Pressure, Attack, Alongside or Abort belief) under the R.1a incident bands instead of
+//! criteria 2 and 3 (`phase5_incidents::ContactTick::pair_following`); S-11a, S-11b, S-13 and S-13b
+//! start from a paced lap with a release precondition check (below). The fixtures' seeds, cars,
+//! predicates and tolerances are those of run 1.
+//!
 //! # The corner fixtures S-11a, S-11b and S-12 (defender room)
 //!
-//! Scripted start (GT-style design G4 (iii)): the harness, never driver code, fixes the release
-//! state. The cars are placed in their lanes rolling at [`CORNER_START_SPEED_MPS`]
-//! (`World::spawn_with_driver_rolling`: the wheels roll, the drivers own the controls from the first
-//! tick), released [`CORNER_APPROACH_M`] before the braking point. (Writing throttle, brake and
-//! steer from the harness would skip the drivers' updates and leave their controllers in the
-//! launch gear; a rolling spawn states the same release state without that.) Both cars are
+//! **Paced-lap start (GT Amendment 1 (3)).** The release state is reached by a paced lap, not by a
+//! scripted spawn: on lap 1 the harness alone commands both cars (a speed PI, a lane keeping
+//! control and a gap PI; `World::step_sim_tick_with_commands`), while the drivers still run and
+//! perceive and their outputs are discarded. The lead paces at [`PACED_SPEED_FRAC`] of the lowest
+//! reference speed it can reach braking at [`PACED_DECEL_MPS2`] (the profile ahead over
+//! [`PACED_HORIZON_M`], so the pace never outruns a corner and is not "anomalously slow" to the
+//! drivers). The drivers own the controls from the **release**, on lap 2, at the preregistered
+//! station [`CORNER_APPROACH_M`] before the braking point. The corner fixtures run the lap with the
+//! attacker [`CORNER_HOLD_GAP_M`] further behind, in line, and close the gap and take the attacker's
+//! lane on the last stretch. The preconditions at the release are: the centre gap within
+//! [`RELEASE_DS_M`] of the target, the speed difference within [`RELEASE_DV_MPS`], each car's
+//! lateral position within [`RELEASE_DT_M`] of its target and, for S-13 and S-13b, the attacker's
+//! engagement phase Pressure. **A fixture whose precondition fails is INVALID**: it is reported as
+//! `<name> INVALID: <why>` and the test panics with `INVALID`; it counts neither as a pass nor as a
+//! failure, and the harness is to be fixed and the fixture re-run. With `P5_RELEASE_CHECK_ONLY` the
+//! fixture runs the paced lap only and reports `VALID` or `INVALID`. S-11a, S-11b (and S-12, which
+//! shares the corner world) test the room obligation (B2) and contacts only. Both cars are
 //! `gt_proto_a` (variant 0), pace [`CORNER_PACE`]. The corner is the **first braking zone**
 //! of the variant-0 speed profile (a decreasing run of the 5 m scan) whose start `s_b` lies at
 //! least [`CORNER_MIN_FROM_SF_M`] after the start/finish line; `s_exit` is the first station
 //! after the zone from which the reference curvature stays below 0.002 for 30 m; the inside is
 //! the side of the curvature of largest magnitude between `s_b` and `s_exit`.
 //!
-//! - The attacker (`VehicleId(1)`) is placed [`CORNER_APPROACH_M`] before `s_b` on the inside,
-//!   [`CORNER_LATERAL_M`] from the reference line. The lead (`VehicleId(0)`) is spawned on the
+//! - At the release the attacker (`VehicleId(1)`) is [`CORNER_APPROACH_M`] before `s_b` on the inside,
+//!   [`CORNER_LATERAL_M`] from the reference line. The lead (`VehicleId(0)`) is on the
 //!   reference line ahead of it so that the attacker's nose is `nose_past_tail_m` past the lead's
 //!   tail: the centre gap is `length - nose_past_tail_m`.
 //! - The run ends when the attacker is [`CORNER_RUN_ON_M`] past `s_exit`, or after
@@ -163,9 +183,11 @@
 //!
 //! Two `gt_proto_a`. The attacker (`VehicleId(1)`) has pace [`DUEL_ATTACKER_PACE`] and `r = 0.5`
 //! (`risk_tolerance = aggression = 0.5`); the lead (`VehicleId(0)`) has pace 0 (`LEAD` abilities).
-//! Scripted start: both rolling at [`DUEL_SPEED_MPS`] in the reference lane, the lead at
-//! `s_b - CORNER_APPROACH_M`, the attacker behind it with a bumper gap of [`DUEL_GAP_M`]; released
-//! there (the drivers own the controls from the first tick). The corner is that of the corner
+//! Paced-lap start (see the corner fixtures): both cars in the reference lane at the release, the
+//! lead at `s_b - CORNER_APPROACH_M`, the attacker behind it with a bumper gap of [`DUEL_GAP_M`] and
+//! in Pressure. The lap-1 hand-over that makes this so is the harness's (the attacker leaves its
+//! lane for a while and returns just before the release); the drivers own the controls from the
+//! release. The corner is that of the corner
 //! fixtures. A car's **braking start** is the first tick on which its brake pedal
 //! (`Driver::last_input().brake`) exceeds [`BRAKE_ON`] at a station from `s_b - 120 m` on.
 //!
@@ -363,8 +385,29 @@ pub const CORNER_REJOIN_S: f64 = 60.0;
 pub const CORNER_MIN_SEP_M: f64 = 0.3;
 /// The qualifying overlap used to read Q from true geometry [m] (`Q_OVERLAP_M`).
 pub const CORNER_Q_OVERLAP_M: f64 = 1.0;
-/// The release speed of the scripted start of the corner fixtures [m/s].
-pub const CORNER_START_SPEED_MPS: f64 = 55.0;
+/// The paced speed of the harness lap: this fraction of the lowest reference speed reachable ahead.
+pub const PACED_SPEED_FRAC: f64 = 0.85;
+/// The deceleration of the pacing profile [m/s^2].
+pub const PACED_DECEL_MPS2: f64 = 6.0;
+/// The look-ahead of the pacing profile [m].
+pub const PACED_HORIZON_M: f64 = 400.0;
+/// The corner fixtures' paced lap: the attacker runs in line this much further behind [m] and closes
+/// to the release gap on the last stretch (the release overlaps the cars; they cannot run so).
+pub const CORNER_HOLD_GAP_M: f64 = 6.0;
+/// The attacker takes its own lane between these distances before the end of the lap [m].
+pub const PACED_LANE_FROM_M: f64 = 650.0;
+pub const PACED_LANE_TO_M: f64 = 550.0;
+/// The held gap is closed between these distances before the end of the lap [m].
+pub const PACED_CLOSE_FROM_M: f64 = 450.0;
+pub const PACED_CLOSE_TO_M: f64 = 250.0;
+/// The lead holds the speed it has reached from this distance before the end of the lap [m].
+pub const PACED_CRUISE_M: f64 = 500.0;
+/// Release precondition: the gap is within this of the target [m].
+pub const RELEASE_DS_M: f64 = 0.5;
+/// Release precondition: the speed difference of the cars is within this [m/s].
+pub const RELEASE_DV_MPS: f64 = 0.5;
+/// Release precondition: each car's lateral position is within this of its target [m].
+pub const RELEASE_DT_M: f64 = 0.3;
 
 /// A corner fixture (S-11a, S-11b, S-12): two `gt_proto_a`, the attacker on the inside.
 #[derive(Clone, Copy, Debug)]
@@ -421,8 +464,6 @@ pub const S13B_SEED: u64 = 0x5B00_000F;
 pub const DUEL_ATTACKER_PACE: f64 = 1.0;
 /// Risk tolerance and aggression of the S-13 attacker (`r = 0.5`).
 pub const DUEL_ATTACKER_RISK: f64 = 0.5;
-/// Release speed of both cars [m/s].
-pub const DUEL_SPEED_MPS: f64 = 55.0;
 /// Bumper gap at the release [m].
 pub const DUEL_GAP_M: f64 = 6.0;
 /// The brake pedal level that marks a braking start.

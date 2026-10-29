@@ -301,6 +301,7 @@ fn run(fx: &Fixture) -> Run {
                     b: ATTACKER_ID,
                     engaged: Some((ATTACKER_ID, status.counters.attack_entries)),
                     excluded: false,
+                    pair_following: true,
                 }]
             } else {
                 Vec::new()
@@ -923,6 +924,8 @@ fn corner_geometry() -> CornerGeometry {
 }
 
 struct CornerRun {
+    /// The release preconditions failed (INVALID: the harness, not the design).
+    invalid: Option<String>,
     digest: u64,
     log: String,
     non_finite: bool,
@@ -940,42 +943,59 @@ struct CornerRun {
     attacker_summary: String,
 }
 
-fn corner_run(fx: &CornerFixture) -> CornerRun {
-    let geo = corner_geometry();
+/// The corner fixtures' world at the start of the paced lap and the plan of its release.
+fn corner_world(fx: &CornerFixture, geo: &CornerGeometry) -> (World, StartPlan) {
     let mut world = World::new(aoyama());
     world.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
     let race = Rng::from_seed(fx.seed);
-    let params = sim_core::variants::variant_params(0);
-    let length = params.dimensions.length;
-    let width = params.dimensions.width;
-    let s_a = world.track().wrap_s(geo.s_b - spec::CORNER_APPROACH_M);
-    let s_l = world.track().wrap_s(s_a + length - fx.nose_past_tail_m);
-    let traj = world.racing_line().unwrap().trajectory();
+    let length = sim_core::variants::variant_params(0).dimensions.length;
+    // The release gap and the spawn: the attacker starts in line `CORNER_HOLD_GAP_M` further behind.
+    let ds_release = length - fx.nose_past_tail_m;
+    let s_a_release = world.track().wrap_s(geo.s_b - spec::CORNER_APPROACH_M);
+    let s_l = world.track().wrap_s(s_a_release + ds_release);
+    let s_a = world
+        .track()
+        .wrap_s(s_l - (ds_release + spec::CORNER_HOLD_GAP_M));
+    let ts = {
+        let traj = world.racing_line().unwrap().trajectory();
+        [traj.t_at(s_l), traj.t_at(s_a)]
+    };
     let lead_car = spec::corner_car("lead", fx.risk);
     let attacker_car = spec::corner_car("attacker", fx.risk);
-    for (i, (car, s, t)) in [
-        (&lead_car, s_l, traj.t_at(s_l)),
-        (
-            &attacker_car,
-            s_a,
-            traj.t_at(s_a) + geo.inside * spec::CORNER_LATERAL_M,
-        ),
-    ]
-    .into_iter()
-    .enumerate()
+    for (i, (car, s)) in [(&lead_car, s_l), (&attacker_car, s_a)]
+        .into_iter()
+        .enumerate()
     {
         let id = world
             .spawn_with_driver_rolling(
                 sim_core::variants::variant_params(0),
                 s,
-                t,
+                ts[i],
                 model_of(car),
                 sim_core::rng::driver_rng(&race, VehicleId(i)),
-                spec::CORNER_START_SPEED_MPS,
+                pace_target(&world, s),
             )
             .expect("spawn");
         assert_eq!(id, VehicleId(i));
     }
+    let plan = StartPlan {
+        ds_target: ds_release,
+        attacker_lane: geo.inside * spec::CORNER_LATERAL_M,
+        need_pressure: false,
+        hold_gap_m: spec::CORNER_HOLD_GAP_M,
+        gains: CORNER_GAINS,
+    };
+    (world, plan)
+}
+
+fn corner_run(fx: &CornerFixture) -> CornerRun {
+    let geo = corner_geometry();
+    let (mut world, plan) = corner_world(fx, &geo);
+    let params = sim_core::variants::variant_params(0);
+    let length = params.dimensions.length;
+    let width = params.dimensions.width;
+    let mut hash = FNV_OFFSET;
+    let release = paced_lap(&mut world, &plan, &mut hash);
     let mut log = String::new();
     writeln!(
         log,
@@ -983,8 +1003,8 @@ fn corner_run(fx: &CornerFixture) -> CornerRun {
         fx.name, fx.seed, geo.s_b, geo.s_exit, geo.inside, fx.nose_past_tail_m, fx.risk
     )
     .unwrap();
-    let mut hash = FNV_OFFSET;
     let mut r = CornerRun {
+        invalid: None,
         digest: 0,
         log: String::new(),
         non_finite: false,
@@ -998,6 +1018,15 @@ fn corner_run(fx: &CornerFixture) -> CornerRun {
         finished_within_limits: false,
         attacker_summary: String::new(),
     };
+    match &release {
+        Ok(note) => writeln!(log, "{note}").unwrap(),
+        Err(why) => {
+            writeln!(log, "INVALID: {why}").unwrap();
+            r.invalid = Some(why.clone());
+            r.log = log;
+            return r;
+        }
+    }
     let mut tracker = IncidentTracker::new(2);
     let mut prev_modes = [sim_core::DriverMode::FreeAir; 2];
     let none: Vec<Option<sim_core::ControlInput>> = vec![None, None];
@@ -1027,6 +1056,7 @@ fn corner_run(fx: &CornerFixture) -> CornerRun {
                 b: ATTACKER_ID,
                 engaged: Some((ATTACKER_ID, 0)),
                 excluded: false,
+                pair_following: true,
             }]
         } else {
             Vec::new()
@@ -1260,7 +1290,22 @@ fn corner_verdict(which: CornerWhich, a: &CornerRun, b: &CornerRun) -> Result<St
 }
 
 fn run_corner(fx: &CornerFixture, which: CornerWhich) {
+    if release_check_only() {
+        let geo = corner_geometry();
+        let (mut world, plan) = corner_world(fx, &geo);
+        let mut hash = FNV_OFFSET;
+        match paced_lap(&mut world, &plan, &mut hash) {
+            Ok(note) => {
+                eprintln!("{} VALID: {note}", fx.name);
+                return;
+            }
+            Err(why) => invalid(fx.name, &why),
+        }
+    }
     let a = corner_run(fx);
+    if let Some(why) = &a.invalid {
+        invalid(fx.name, why);
+    }
     let b = corner_run(fx);
     let result = corner_verdict(which, &a, &b);
     let line = match &result {
@@ -1317,6 +1362,8 @@ fn the_corner_of_the_corner_fixtures_is_well_formed() {
 // ---------------------------------------------------------------------------------------
 
 struct DuelRun {
+    /// The release preconditions failed (INVALID: the harness, not the design).
+    invalid: Option<String>,
     digest: u64,
     log: String,
     non_finite: bool,
@@ -1333,9 +1380,10 @@ struct DuelRun {
     attacker_summary: String,
 }
 
-/// The scripted start of the duel fixtures: both cars rolling in the reference lane, the lead at
-/// `s_b - CORNER_APPROACH_M`, the attacker behind it by `DUEL_GAP_M` (bumper).
-fn duel_world(fx: &spec::DuelFixture, geo: &CornerGeometry) -> World {
+/// The duel fixtures' world at the start of the paced lap and the plan of its release: both cars in
+/// the reference lane, the lead at `s_b - CORNER_APPROACH_M`, the attacker behind it by
+/// `DUEL_GAP_M` (bumper).
+fn duel_world(fx: &spec::DuelFixture, geo: &CornerGeometry) -> (World, StartPlan) {
     let mut world = World::new(aoyama());
     world.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
     let race = Rng::from_seed(fx.seed);
@@ -1360,26 +1408,34 @@ fn duel_world(fx: &spec::DuelFixture, geo: &CornerGeometry) -> World {
         .into_iter()
         .enumerate()
     {
-        let t = ts[i];
         let id = world
             .spawn_with_driver_rolling(
                 sim_core::variants::variant_params(0),
                 s,
-                t,
+                ts[i],
                 model_of(car),
                 sim_core::rng::driver_rng(&race, VehicleId(i)),
-                spec::DUEL_SPEED_MPS,
+                pace_target(&world, s),
             )
             .expect("spawn");
         assert_eq!(id, VehicleId(i));
     }
-    world
+    let plan = StartPlan {
+        ds_target: length + spec::DUEL_GAP_M,
+        attacker_lane: 0.0,
+        need_pressure: true,
+        hold_gap_m: 0.0,
+        gains: DUEL_GAINS,
+    };
+    (world, plan)
 }
 
 fn duel_run(fx: &spec::DuelFixture) -> DuelRun {
     let geo = corner_geometry();
-    let mut world = duel_world(fx, &geo);
+    let (mut world, plan) = duel_world(fx, &geo);
     let length = sim_core::variants::variant_params(0).dimensions.length;
+    let mut hash = FNV_OFFSET;
+    let release = paced_lap(&mut world, &plan, &mut hash);
     let mut log = String::new();
     writeln!(
         log,
@@ -1387,8 +1443,8 @@ fn duel_run(fx: &spec::DuelFixture) -> DuelRun {
         fx.name, fx.seed, geo.s_b, geo.s_exit, fx.lead_brakes_early
     )
     .unwrap();
-    let mut hash = FNV_OFFSET;
     let mut r = DuelRun {
+        invalid: None,
         digest: 0,
         log: String::new(),
         non_finite: false,
@@ -1401,17 +1457,26 @@ fn duel_run(fx: &spec::DuelFixture) -> DuelRun {
         anomaly_at: None,
         attacker_summary: String::new(),
     };
+    match &release {
+        Ok(note) => writeln!(log, "{note}").unwrap(),
+        Err(why) => {
+            writeln!(log, "INVALID: {why}").unwrap();
+            r.invalid = Some(why.clone());
+            r.log = log;
+            return r;
+        }
+    }
     let mut tracker = IncidentTracker::new(2);
     let max_ticks = (spec::CORNER_MAX_S * 60.0) as u64;
-    let early_from_s = geo.s_b - spec::DUEL_SPEED_MPS * spec::DUEL_EARLY_BRAKE_S;
     let mut onsets0 = 0u32;
     for _ in 0..max_ticks {
         let tick = world.sim_tick();
         // S-13b: the harness writes the lead's controls from one second before its braking point.
         let lead_s = world.vehicles()[LEAD_ID].coord.s;
+        let lead_v = world.vehicles()[LEAD_ID].vehicle.state().forward_speed();
         if fx.lead_brakes_early
             && r.scripted_from.is_none()
-            && world.track().signed_delta_s(early_from_s, lead_s) >= 0.0
+            && world.track().signed_delta_s(lead_s, geo.s_b) <= lead_v * spec::DUEL_EARLY_BRAKE_S
         {
             r.scripted_from = Some(tick);
             onsets0 = world
@@ -1460,6 +1525,7 @@ fn duel_run(fx: &spec::DuelFixture) -> DuelRun {
                 b: ATTACKER_ID,
                 engaged: Some((ATTACKER_ID, 0)),
                 excluded: false,
+                pair_following: true,
             }]
         } else {
             Vec::new()
@@ -1647,7 +1713,22 @@ fn duel_verdict(fx: &spec::DuelFixture, a: &DuelRun, b: &DuelRun) -> Result<Stri
 }
 
 fn run_duel(fx: &spec::DuelFixture) {
+    if release_check_only() {
+        let geo = corner_geometry();
+        let (mut world, plan) = duel_world(fx, &geo);
+        let mut hash = FNV_OFFSET;
+        match paced_lap(&mut world, &plan, &mut hash) {
+            Ok(note) => {
+                eprintln!("{} VALID: {note}", fx.name);
+                return;
+            }
+            Err(why) => invalid(fx.name, &why),
+        }
+    }
     let a = duel_run(fx);
+    if let Some(why) = &a.invalid {
+        invalid(fx.name, why);
+    }
     let b = duel_run(fx);
     let result = duel_verdict(fx, &a, &b);
     let line = match &result {
@@ -1677,36 +1758,442 @@ fn s13b_lead_brakes_early() {
     run_duel(&spec::S13B);
 }
 
-/// The scripted start of the duel fixtures states the release: speed, bumper gap and lane (a
-/// harness check, not a verdict).
-#[test]
-fn the_duel_start_states_the_release_speed_gap_and_lane() {
-    let geo = corner_geometry();
-    let world = duel_world(&spec::S13, &geo);
+// ---------------------------------------------------------------------------------------
+// The paced-lap harness (GT Amendment 1 (3)): S-11a, S-11b, S-13, S-13b
+// ---------------------------------------------------------------------------------------
+
+/// The paced speed at the station `s` [m/s]: `PACED_SPEED_FRAC` of the lowest reference speed the
+/// car can reach from here while braking at `PACED_DECEL_MPS2` (the profile ahead, smoothed so
+/// the pacing never outruns the corners; a constant pace at the lap's lowest speed would be
+/// "anomalously slow" to the drivers' lead model and keep them in Avoidance).
+fn pace_target(world: &World, s: f64) -> f64 {
+    let prof = world.racing_line().expect("racing line").speed_profile();
     let track = world.track();
-    let length = world.vehicles()[0].vehicle.params().dimensions.length;
-    for e in world.vehicles() {
-        assert!(
-            (e.vehicle.state().forward_speed() - spec::DUEL_SPEED_MPS).abs() < 0.5,
-            "{}",
-            e.vehicle.state().forward_speed()
-        );
+    let mut best = f64::INFINITY;
+    let mut d = 0.0;
+    while d <= spec::PACED_HORIZON_M {
+        let v = prof.v_at(track.wrap_s(s + d));
+        best = best.min((v * v + 2.0 * spec::PACED_DECEL_MPS2 * d).sqrt());
+        d += PROFILE_STEP_M;
     }
-    let ds = track.signed_delta_s(world.vehicles()[1].coord.s, world.vehicles()[0].coord.s);
-    assert!(
-        (ds - length - spec::DUEL_GAP_M).abs() < 1e-6,
-        "bumper gap {}",
-        ds - length
+    spec::PACED_SPEED_FRAC * best
+}
+
+/// Where the paced lap ends and what the cars must look like there.
+#[derive(Clone, Copy, Debug)]
+struct StartPlan {
+    /// Centre gap from the attacker to the lead at the release [m].
+    ds_target: f64,
+    /// The attacker's lateral offset from the reference line [m] (the lead is on the line).
+    attacker_lane: f64,
+    /// The attacker must be in Pressure on the lead at the release (S-13, S-13b).
+    need_pressure: bool,
+    /// Extra centre gap held behind the lead on the lap and closed on its last stretch (the corner
+    /// fixtures release with the cars overlapping: they cannot run so for a lap) [m].
+    hold_gap_m: f64,
+    /// The attacker's gap loop and the lead's last stretch.
+    gains: GapGains,
+}
+
+/// The attacker's gap loop of a paced lap.
+#[derive(Clone, Copy, Debug)]
+struct GapGains {
+    /// Proportional gain [m/s per m].
+    kp: f64,
+    /// Integral gain [m/s per m s].
+    ki: f64,
+    /// Feed-forward time of the lead's acceleration [s].
+    accel_ff_s: f64,
+    /// The lead holds its speed on the last `PACED_CRUISE_M` (a steady state at the release).
+    cruise: bool,
+}
+
+/// The duel fixtures' gap loop.
+const DUEL_GAINS: GapGains = GapGains {
+    kp: 0.3,
+    ki: 0.05,
+    accel_ff_s: 1.6,
+    cruise: false,
+};
+/// The corner fixtures' gap loop (they close a held gap on the last stretch).
+const CORNER_GAINS: GapGains = GapGains {
+    kp: 0.45,
+    ki: 0.05,
+    accel_ff_s: 0.0,
+    cruise: true,
+};
+
+/// Harness-side controller state of one paced car.
+#[derive(Clone, Copy, Debug)]
+struct Paced {
+    speed_int: f64,
+    gap_int: f64,
+    gear: i8,
+}
+
+/// The controls of a paced car: lane keeping on the reference trajectory shifted by `lane_off`
+/// (Stanley with the curvature feed-forward and a yaw-rate damping, the heading gain scaled with the
+/// speed), a PI on the speed `v_cmd`, and a gear by the engine speed. Written by the harness, never
+/// by a driver. `cross_gain` is the cross-track gain [1/s].
+fn paced_control(
+    world: &World,
+    i: usize,
+    v_cmd: f64,
+    lane_off: f64,
+    cross_gain: f64,
+    st: &mut Paced,
+) -> sim_core::ControlInput {
+    let e = &world.vehicles()[i];
+    let state = e.vehicle.state();
+    let params = e.vehicle.params();
+    let track = world.track();
+    let traj = world.racing_line().expect("racing line").trajectory();
+    let v = state.forward_speed();
+    let s_here = track.wrap_s(e.coord.s);
+    let tangent = track.frame_at(s_here).tangent;
+    let track_yaw = (-tangent.z).atan2(tangent.x);
+    let path_yaw = track_yaw + traj.heading_offset_at(s_here);
+    let psi = {
+        let d = path_yaw - state.yaw();
+        d.sin().atan2(d.cos())
+    };
+    let e_t = traj.t_at(s_here) + lane_off - e.coord.t;
+    let kappa = traj.curvature_at(s_here);
+    // The heading loop gain is scaled with the speed (a heading rate of `v delta / L`): a gain that
+    // is fixed in `delta` is unstable at 55 m/s.
+    let k_head =
+        (PACED_HEAD_GAIN * params.dimensions.wheelbase / (v.max(0.0) + 1.0)).clamp(0.05, 1.0);
+    let track_err = psi + (cross_gain * e_t / (v.max(0.0) + 3.0)).atan();
+    let delta = kappa * params.dimensions.wheelbase
+        + k_head * (track_err - PACED_YAW_DAMP_S * (state.angular_velocity.y - v * kappa));
+    let steer = (-delta / params.steering.max_steer_angle).clamp(-1.0, 1.0);
+    // Speed PI.
+    let err = v_cmd - v;
+    st.speed_int = (st.speed_int + err * SIM_DT_S).clamp(-8.0, 8.0);
+    let u = PACED_SPEED_KP * err + PACED_SPEED_KI * st.speed_int;
+    let (throttle, brake) = if u >= 0.0 {
+        (u.clamp(0.0, 1.0), 0.0)
+    } else {
+        (0.0, (-u).clamp(0.0, 1.0))
+    };
+    // Gear by the engine speed (up above 85 % of the limiter, down below 60 % of it one gear down).
+    let ratios = &params.drivetrain.gear_ratios;
+    let radius = params.tyre.rear.radius;
+    let rpm = |g: i8| {
+        v.max(0.0) / radius
+            * ratios[(g as usize - 1).min(ratios.len() - 1)]
+            * params.drivetrain.final_drive
+            * 60.0
+            / (2.0 * std::f64::consts::PI)
+    };
+    let limiter = params.engine.limiter_rpm;
+    if st.gear < ratios.len() as i8 && rpm(st.gear) > 0.85 * limiter {
+        st.gear += 1;
+    } else if st.gear > 1 && rpm(st.gear - 1) < 0.60 * limiter {
+        st.gear -= 1;
+    }
+    sim_core::ControlInput {
+        steer,
+        throttle,
+        brake,
+        clutch: 0.0,
+        gear: st.gear,
+        drs: false,
+    }
+}
+
+const SIM_DT_S: f64 = 1.0 / 60.0;
+/// Heading loop gain of the paced cars [1/s] (a heading rate of `gain` per radian of error).
+const PACED_HEAD_GAIN: f64 = 18.0;
+/// Yaw-rate damping time of the paced cars' steering [s].
+const PACED_YAW_DAMP_S: f64 = 0.1;
+/// Cross-track gain of the lead [1/s].
+const PACED_CROSS_LEAD: f64 = 0.8;
+/// Cross-track gain of the attacker [1/s] on the last stretch of the lap, where it must leave and
+/// return to its lane quickly (on the rest of the lap it has the lead's gain: the high gain is
+/// unstable in the chicanes).
+const PACED_CROSS_ATTACKER: f64 = 3.2;
+/// The last stretch of the lap [m].
+const PACED_CROSS_FAST_M: f64 = 300.0;
+/// Speed PI gains of the paced cars (throttle per m/s, throttle per m).
+const PACED_SPEED_KP: f64 = 0.20;
+const PACED_SPEED_KI: f64 = 0.06;
+/// The hand-over (S-13, S-13b): the attacker leaves the lane by this much [m] ...
+const HANDOVER_OFFSET_M: f64 = 3.0;
+/// ... between this and this distance before the end of the lap [m] (so that the drivers' view of
+/// the pair is dropped and rebuilt, and the Pressure phase is entered shortly before the release) ...
+const HANDOVER_OUT_FROM_M: f64 = 1100.0;
+const HANDOVER_OUT_TO_M: f64 = 1000.0;
+/// ... and returns to it between these distances before the release [m].
+const HANDOVER_IN_FROM_M: f64 = 75.0;
+const HANDOVER_IN_TO_M: f64 = 15.0;
+
+/// One paced lap: for a full lap of the lead the harness alone commands both cars (the drivers run
+/// and perceive; their outputs are discarded), then reports whether the release preconditions
+/// hold. `Err` is INVALID: the harness, not the design, failed.
+fn paced_lap(world: &mut World, plan: &StartPlan, hash: &mut u64) -> Result<String, String> {
+    let lap = world.track().length();
+    let max_ticks = (2.0 * lap / spec::PACED_SPEED_FRAC / 30.0 * 60.0) as u64;
+    let fresh = Paced {
+        speed_int: 0.0,
+        gap_int: 0.0,
+        gear: 2,
+    };
+    let mut cars = [fresh, fresh];
+    let mut progress = 0.0;
+    let mut a_lead_f = 0.0f64;
+    let mut cruise: Option<f64> = None;
+    let mut prev_v_lead = world.vehicles()[LEAD_ID].vehicle.state().forward_speed();
+    let mut prev_s = world.vehicles()[LEAD_ID].coord.s;
+    for tick in 0..max_ticks {
+        let ds = world.track().signed_delta_s(
+            world.vehicles()[ATTACKER_ID].coord.s,
+            world.vehicles()[LEAD_ID].coord.s,
+        );
+        let to_end = lap - progress;
+        // The gap target: held `hold_gap_m` beyond the release gap and closed on the last stretch
+        // (the closing speed is fed forward).
+        let range = spec::PACED_CLOSE_FROM_M - spec::PACED_CLOSE_TO_M;
+        let u = ((spec::PACED_CLOSE_FROM_M - to_end) / range).clamp(0.0, 1.0);
+        let target = plan.ds_target + plan.hold_gap_m * (1.0 - u * u * (3.0 - 2.0 * u));
+        let closing = plan.hold_gap_m
+            * 6.0
+            * u
+            * (1.0 - u)
+            * world.vehicles()[LEAD_ID].vehicle.state().forward_speed()
+            / range;
+        // The lane: the attacker's own lane is taken before the closing starts.
+        let w_lane = ((spec::PACED_LANE_FROM_M - to_end)
+            / (spec::PACED_LANE_FROM_M - spec::PACED_LANE_TO_M))
+            .clamp(0.0, 1.0);
+        let e = ds - target;
+        // Integrates only near the target (anti-windup: a car at its power limit cannot close a gap).
+        let gint_max = if plan.gains.cruise { 12.0 } else { 40.0 };
+        if e.abs() < 3.0 || !plan.gains.cruise {
+            cars[ATTACKER_ID].gap_int =
+                (cars[ATTACKER_ID].gap_int + e * SIM_DT_S).clamp(-gint_max, gint_max);
+        }
+        // On the last stretch the lead holds the speed it has reached (a steady state at the
+        // release: no acceleration for the attacker's speed loop to lag behind).
+        let mut v_lead_cmd = pace_target(world, world.vehicles()[LEAD_ID].coord.s);
+        if plan.gains.cruise && to_end < spec::PACED_CRUISE_M {
+            let hold = *cruise.get_or_insert(v_lead_cmd);
+            v_lead_cmd = v_lead_cmd.min(hold);
+        }
+        // The attacker follows the lead's actual speed, the lead's acceleration (the speed loop's
+        // lag) and a gap correction, never above its own pacing speed plus a margin.
+        let v_lead = world.vehicles()[LEAD_ID].vehicle.state().forward_speed();
+        a_lead_f += (((v_lead - prev_v_lead) / SIM_DT_S) - a_lead_f) * (SIM_DT_S / 0.5);
+        prev_v_lead = v_lead;
+        let v_att = (v_lead
+            + closing
+            + (plan.gains.accel_ff_s * a_lead_f).clamp(-1.0, 2.0)
+            + (plan.gains.kp * e + plan.gains.ki * cars[ATTACKER_ID].gap_int).clamp(-6.0, 6.0))
+        .min(pace_target(world, world.vehicles()[ATTACKER_ID].coord.s) + 6.0);
+        // The hand-over: out of the lead's path for a while, back in just before the release.
+        let handover = if plan.need_pressure {
+            let w_in = ((to_end - HANDOVER_IN_TO_M) / (HANDOVER_IN_FROM_M - HANDOVER_IN_TO_M))
+                .clamp(0.0, 1.0);
+            let w_out = ((HANDOVER_OUT_FROM_M - to_end)
+                / (HANDOVER_OUT_FROM_M - HANDOVER_OUT_TO_M))
+                .clamp(0.0, 1.0);
+            HANDOVER_OFFSET_M * w_in.min(w_out)
+        } else {
+            0.0
+        };
+        let lead_cmd = paced_control(
+            world,
+            LEAD_ID,
+            v_lead_cmd,
+            0.0,
+            PACED_CROSS_LEAD,
+            &mut cars[LEAD_ID],
+        );
+        let att_cmd = paced_control(
+            world,
+            ATTACKER_ID,
+            v_att,
+            plan.attacker_lane * w_lane + handover,
+            if to_end < PACED_CROSS_FAST_M {
+                PACED_CROSS_ATTACKER
+            } else {
+                PACED_CROSS_LEAD
+            },
+            &mut cars[ATTACKER_ID],
+        );
+        world.step_sim_tick_with_commands(&[Some(lead_cmd), Some(att_cmd)]);
+        fold_trace(world, hash);
+        if world.vehicles().iter().any(|e| !finite_car(e)) {
+            return Err(format!("tick {tick}: a non-finite state on the paced lap"));
+        }
+        if tick > 600 {
+            let traj = world.racing_line().expect("racing line").trajectory();
+            for (k, e) in world.vehicles().iter().enumerate().take(2) {
+                let err = e.coord.t - (traj.t_at(e.coord.s) + 0.0);
+                let err = if k == ATTACKER_ID {
+                    err.abs().min((err - plan.attacker_lane).abs())
+                } else {
+                    err
+                };
+                if err.abs() > 8.0 {
+                    return Err(format!(
+                        "tick {tick}: car {k} left its lane on the paced lap (s {:.0}, lane error {err:+.1} m, speed {:.1} m/s)",
+                        e.coord.s,
+                        e.vehicle.state().forward_speed()
+                    ));
+                }
+            }
+        }
+        let obbs: Vec<Obb> = world.vehicles().iter().map(Obb::of).collect();
+        if axis_gap(&obbs[LEAD_ID], &obbs[ATTACKER_ID]) <= 0.0 {
+            let (a, l) = (&world.vehicles()[ATTACKER_ID], &world.vehicles()[LEAD_ID]);
+            return Err(format!(
+                "tick {tick}: the cars touch on the paced lap (lead s {:.0} t {:+.2}, attacker s {:.0} t {:+.2}, speeds {:.1} / {:.1} m/s)",
+                l.coord.s,
+                l.coord.t,
+                a.coord.s,
+                a.coord.t,
+                l.vehicle.state().forward_speed(),
+                a.vehicle.state().forward_speed()
+            ));
+        }
+        let s = world.vehicles()[LEAD_ID].coord.s;
+        progress += world.track().signed_delta_s(prev_s, s);
+        prev_s = s;
+        if progress >= lap {
+            return release_preconditions(world, plan, tick);
+        }
+    }
+    let e = &world.vehicles()[LEAD_ID];
+    Err(format!(
+        "the paced lap did not finish in {max_ticks} ticks (lead at s {:.0}, progress {progress:.0} of {lap:.0} m, speed {:.1} m/s, t {:+.2}, target speed {:.1})",
+        e.coord.s,
+        e.vehicle.state().forward_speed(),
+        e.coord.t,
+        pace_target(world, e.coord.s)
+    ))
+}
+
+/// The preconditions at the release (GT Amendment 1 (3)).
+fn release_preconditions(world: &World, plan: &StartPlan, tick: u64) -> Result<String, String> {
+    let track = world.track();
+    let lead = &world.vehicles()[LEAD_ID];
+    let att = &world.vehicles()[ATTACKER_ID];
+    let traj = world.racing_line().expect("racing line").trajectory();
+    let ds = track.signed_delta_s(att.coord.s, lead.coord.s);
+    let dv = att.vehicle.state().forward_speed() - lead.vehicle.state().forward_speed();
+    let dt_lead = lead.coord.t - traj.t_at(lead.coord.s);
+    let dt_att = att.coord.t - (traj.t_at(att.coord.s) + plan.attacker_lane);
+    let phase = world
+        .driver(VehicleId(ATTACKER_ID))
+        .and_then(|d| d.engagement())
+        .map(|b| (b.phase, b.opponent));
+    let mut failures: Vec<String> = Vec::new();
+    if (ds - plan.ds_target).abs() > spec::RELEASE_DS_M {
+        failures.push(format!(
+            "gap {ds:.2} m against the target {:.2} m",
+            plan.ds_target
+        ));
+    }
+    if dv.abs() > spec::RELEASE_DV_MPS {
+        failures.push(format!("speed difference {dv:.2} m/s"));
+    }
+    if dt_lead.abs() > spec::RELEASE_DT_M || dt_att.abs() > spec::RELEASE_DT_M {
+        failures.push(format!("lane errors {dt_lead:.2} / {dt_att:.2} m"));
+    }
+    if plan.need_pressure
+        && !matches!(phase, Some((EngagementPhase::Pressure, o)) if o as usize == LEAD_ID)
+    {
+        failures.push(format!(
+            "the attacker is not in Pressure on the lead ({phase:?})"
+        ));
+    }
+    let drv = world.driver(VehicleId(ATTACKER_ID)).expect("attacker");
+    let entered = world
+        .driver(VehicleId(ATTACKER_ID))
+        .and_then(|d| d.engagement())
+        .map(|b| b.phase_entered_at);
+    let note = format!(
+        "release at tick {tick} (phase entered at {entered:?}): gap {ds:.2} m (target {:.2}), speed difference {dv:.2} m/s, lane errors {dt_lead:.2}/{dt_att:.2} m, attacker phase {phase:?}, mode {:?}, held-up fraction {:?}, (v_free, v_gap) {:?}, speed {:.2} m/s",
+        plan.ds_target,
+        drv.intent().mode,
+        drv.engagement_status().held_up_fraction,
+        drv.gap_speeds(),
+        lead.vehicle.state().forward_speed()
     );
-    let lead_s = world.vehicles()[0].coord.s;
-    let ahead = track.signed_delta_s(lead_s, geo.s_b);
-    assert!(
-        (ahead - spec::CORNER_APPROACH_M).abs() < 1e-6,
-        "released {ahead} m before s_b"
-    );
-    assert!(
-        (world.vehicles()[0].coord.t - world.racing_line().unwrap().trajectory().t_at(lead_s))
-            .abs()
-            < 0.2
-    );
+    if failures.is_empty() {
+        Ok(note)
+    } else {
+        Err(format!("{}; ({note})", failures.join("; ")))
+    }
+}
+
+/// Reports INVALID (the harness failed: fix it and re-run) distinctly from a failure.
+fn invalid(name: &str, why: &str) -> ! {
+    eprintln!("{name} INVALID: {why}");
+    panic!("INVALID: {name}: {why}");
+}
+
+fn release_check_only() -> bool {
+    std::env::var_os("P5_RELEASE_CHECK_ONLY").is_some()
+}
+
+/// The paced-lap harness meets the release preconditions (gap, speed difference, lane; the
+/// attacker in Pressure for the duel) for all four fixtures that use it: a harness check, not a
+/// verdict. A failure here is an INVALID harness, to be fixed.
+#[test]
+fn the_paced_lap_harness_meets_the_release_preconditions() {
+    let geo = corner_geometry();
+    let mut plans: Vec<(&str, World, StartPlan)> = Vec::new();
+    for fx in [&spec::S11A, &spec::S11B] {
+        let (world, plan) = corner_world(fx, &geo);
+        plans.push((fx.name, world, plan));
+    }
+    for fx in [&spec::S13, &spec::S13B] {
+        let (world, plan) = duel_world(fx, &geo);
+        plans.push((fx.name, world, plan));
+    }
+    let mut invalid_plans: Vec<&str> = Vec::new();
+    for (name, mut world, plan) in plans {
+        let mut hash = FNV_OFFSET;
+        match paced_lap(&mut world, &plan, &mut hash) {
+            Ok(note) => eprintln!("{name} VALID: {note}"),
+            Err(why) => {
+                eprintln!("{name} INVALID: {why}");
+                invalid_plans.push(name);
+            }
+        }
+        // The lap ends at the lead's own start station, so the release is where the plan says.
+        assert_eq!(plan.need_pressure, name.starts_with("s13"), "{name}");
+    }
+    assert!(invalid_plans.is_empty(), "INVALID: {invalid_plans:?}");
+    // Negatives: each precondition fails on its own. The released state of S-13 is judged against
+    // plans that differ from what the harness steered to (the gap, the lane), and against a state
+    // in which the attacker has been braking (the speed difference); none is accepted.
+    let (mut world, plan) = duel_world(&spec::S13, &geo);
+    let mut hash = FNV_OFFSET;
+    paced_lap(&mut world, &plan, &mut hash).expect("the S-13 lap is valid");
+    let check = |w: &World, p: &StartPlan| release_preconditions(w, p, 0);
+    assert!(check(&world, &plan).is_ok());
+    let mut off_gap = plan;
+    off_gap.ds_target += 2.0 * spec::RELEASE_DS_M;
+    let why = check(&world, &off_gap).expect_err("a gap off the target is INVALID");
+    assert!(why.contains("gap"), "{why}");
+    let mut off_lane = plan;
+    off_lane.attacker_lane += 2.0 * spec::RELEASE_DT_M;
+    let why = check(&world, &off_lane).expect_err("a lane off the target is INVALID");
+    assert!(why.contains("lane"), "{why}");
+    let brake = |brk: f64| sim_core::ControlInput {
+        steer: 0.0,
+        throttle: 0.0,
+        brake: brk,
+        clutch: 0.0,
+        gear: 5,
+        drs: false,
+    };
+    for _ in 0..40 {
+        world.step_sim_tick_with_commands(&[None, Some(brake(0.3))]);
+    }
+    let why = check(&world, &plan).expect_err("a speed difference is INVALID");
+    assert!(why.contains("speed difference"), "{why}");
 }
