@@ -708,3 +708,20 @@ Braking-label entries summed over the races: 40 of 53.
 - **Criterion 1:** FAIL in two races. In R2 and mixed, engagement cars ran up to 36.6 m beyond the limits at
   s ≈ 3597, mostly while REJOIN was active: "Engagement+rejoin" 1,301 and 1,187 car-ticks. These are dive
   overshoots, not contacts.
+
+## S-13b timing definition check (2026-10-29, after GT run 2)
+
+**Result: a time-base mismatch, not a safety regression. No safety code changed.**
+
+- S-13b counted its 12-tick limit (0.2 s) from the tick the lead's scripted braking began.
+- The ADR-0012 anomaly fixture (`predictive_safety/spec.rs`, F-P2) counts the same 12 ticks
+  from the moment the braking first becomes perceivable: `T_d - T0 - D <= 12`, where the
+  perception delay is `D = ceil(reaction_time / dt) = 15` ticks for `reaction_time = 0.25 s`.
+- The S-13b attacker is `DriverModel::balanced()` apart from its skills, so its
+  `reaction_time` is also 0.25 s and `D = 15`.
+- The measured S-13b value, 21 ticks, is exactly the value the accepted ADR-0012 fixture
+  recorded (`predictive-safety-results.md`: "T0 + 21 ticks = delay 15 + 6"). Under the
+  ADR-0012 time base S-13b is 6 ticks, within the limit of 12.
+- Correction: `spec::DUEL_PERCEPTION_DELAY_TICKS = 15` and the S13B-P1 verdict now subtracts
+  it, with a dated corrigendum in `phase5_p5b/spec.rs`. The threshold, seed and script are
+  unchanged. The GT run 2 table above keeps its recorded FAIL under the original wording.

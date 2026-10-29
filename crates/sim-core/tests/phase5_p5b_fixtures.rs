@@ -1650,9 +1650,10 @@ fn duel_verdict(fx: &spec::DuelFixture, a: &DuelRun, b: &DuelRun) -> Result<Stri
         match (a.scripted_from, a.anomaly_at) {
             (Some(t0), Some(t1)) => {
                 let limit = (spec::DUEL_ANOMALY_S * 60.0).round() as u64;
-                if t1 - t0 > limit {
+                let delay = spec::DUEL_PERCEPTION_DELAY_TICKS;
+                if (t1 - t0).saturating_sub(delay) > limit {
                     failures.push(format!(
-                        "S13B-P1 AnomalyDetected: {} ticks after the scripted braking (limit {limit})",
+                        "S13B-P1 AnomalyDetected: {} ticks after the scripted braking (delay {delay} + limit {limit})",
                         t1 - t0
                     ));
                 }

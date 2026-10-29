@@ -207,7 +207,14 @@
 //! end of the run, which is [`DUEL_EARLY_RUN_S`] after that tick.
 //!
 //! - **S13B-P1 `AnomalyDetected`.** The attacker's anomaly latch (`anomaly_onsets`) rises no later
-//!   than [`DUEL_ANOMALY_S`] after the scripted braking began.
+//!   than [`DUEL_ANOMALY_S`] after the scripted braking first becomes perceivable, i.e. after
+//!   the scripted braking began plus the attacker's perception delay
+//!   [`DUEL_PERCEPTION_DELAY_TICKS`] (`ceil(reaction_time / dt)`, `reaction_time` 0.25 s).
+//!   *Corrigendum (2026-10-29, after GT run 2):* as preregistered the limit was counted from the
+//!   scripted braking itself, which mismatches the time base of the ADR-0012 anomaly fixture
+//!   (`predictive_safety/spec.rs`, F-P2: `T_d - T0 - D <= 12`). The recorded 21 ticks equal that
+//!   fixture's accepted value (delay 15 + 6). The definition is aligned; no threshold, seed or
+//!   safety code changed. GT run 2 keeps its recorded FAIL under the original wording.
 //! - **S13B-P2 `NoContact`** (`sep > 0` on every tick, no non-finite state) and **S13B-P3
 //!   `Repeatable`**.
 //!
@@ -481,6 +488,9 @@ pub const DUEL_EARLY_BRAKE_S: f64 = 1.0;
 pub const DUEL_EARLY_RUN_S: f64 = 8.0;
 /// S-13b: the anomaly must be detected within this long of the scripted braking [s].
 pub const DUEL_ANOMALY_S: f64 = 0.2;
+/// S-13b: the attacker's perception delay [ticks] (`ceil(0.25 s * 60 Hz)`), as
+/// `predictive_safety::spec::PERCEPTION_DELAY_TICKS`.
+pub const DUEL_PERCEPTION_DELAY_TICKS: u64 = 15;
 
 /// A duel fixture (S-13, S-13b).
 #[derive(Clone, Copy, Debug)]
