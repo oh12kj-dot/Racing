@@ -1,0 +1,267 @@
+# Phase 5 overtaking A+B: slipstream in the driver, and a defender's room obligation
+
+2026-10-29. **OPUS DESIGN CONTRACT: APPROVED.** This is a new design. The user decided it on 2026-10-29
+("A＋Bで進めて") after the final failure of the committed-pass redesign
+([redesign](phase-5-overtaking-redesign.md), redesign run 3 in [results](phase-5-overtaking-results.md)).
+
+Scope: `crates/sim-driver/**` stays unfrozen for this scope. `crates/sim-vehicle/**` stays frozen.
+
+## 1. Why A and B address the root causes
+
+| Evidence (redesign runs 1–3) | Cause | Lever |
+|---|---|---|
+| Commits at bumper 11–18 m, which is `g_des = 2 + h·v` at about 58 m/s. Closing on the attack line 0–0.6 m/s. Gap at `s_x` unchanged. | **(i)** At speed the Pressure gap law holds the follower at `g_des`. In the tow (about 0.87 Cd at 13.6 m) the follower would close, but `v_G` turns the wake into held surplus. **(ii)** The free target `pace·v_cap` comes from the neutral-drag profile, so even a free follower cannot use the higher power-limited speed the tow gives. | **A** |
+| 40k `not_in_tow` refusals per race. Setups catch up in the corner and are bound again at the exit (`closing_05` < 0 in 17 of 18). | The advantage made in corners is re-bound at the exit. The only straight-line source the physics offers, the tow, is unused, so nothing can rebuild closing. | **A** |
+| 0 Alongside in the races. Every commit is aborted at `s_x`, which requires a half-car overlap. | **(iii)** A real dive that reaches the turn-in with a partial overlap must abort, because nothing obliges the lead to leave the inside. Side clearance only protects the *current* separation, not the attack line through the corner. | **B** |
+
+**What is real.**
+
+- The wake is physics in `sim-core/src/wake.rs`:
+  - up to 15 % less Cd from 5 m, fading to 0 at 40 m;
+  - half-width `1.2 + 0.05·gap` m.
+- The driver already *feels* the wake applied to its own car: `DriverObservation::own_aero_wake`, the `AeroWake`
+  passed to ego on the previous physics tick.
+  - TASK-4-6b set the precedent: the braking capability reads it.
+  - It is ego's own car state, like felt drag, not knowledge of other cars. A uses only this, and no ground truth
+    about the lead.
+
+## 2. Design A: tow-aware free speed and a tow run
+
+### A1. Tow-aware power limit (planner)
+
+- Let `m = obs.own_aero_wake.cd_mult` (felt, previous tick) and `k_tow = clamp(m^(−1/3), 1.0, K_TOW_MAX)`, with
+  `K_TOW_MAX = 1.06`.
+- The exponent comes from the power-limited terminal speed, which scales as `Cd^(−1/3)`.
+- **Where:** only at stations where the reference is power-limited:
+  - `|κ_ref(s)| < KAPPA_STRAIGHT`;
+  - the profile is non-decreasing at `s`;
+  - ego is not in a braking zone.
+- **What:** in the planner's free target, `v_cap` and `v_pace` are multiplied by `k_tow`. The T-AI-04 clamp
+  becomes `clamp(v_target, 0, k_tow·v_cap)`.
+  - Opus approves this change to T-AI-04: the profile assumes neutral drag, and in a felt wake the physical power
+    limit is higher by exactly this ratio.
+  - `v_horizon` (braking reach), the corner margin and the offset-path lateral cap are unchanged. Braking from the
+    higher speed is covered by the existing reachable-speed bound, and the controller's brake cap already reads
+    the wake.
+- **Bitwise guard:** when `m == 1.0` exactly, nothing runs.
+  - Solo cars, and cars with no car within 40 m ahead in the wake, see `cd_mult = 1.0` exactly (`wake.rs` returns
+    `1 − 0.15·0`).
+  - So the solo invariant and the no-signal golden stay bitwise.
+
+### A2. Tow run (Pressure gap law)
+
+- **When it applies:** in Pressure, behind the latched opponent, and only on straights, defined as for A1 at ego's
+  station.
+- **Entry:** felt `cd_mult ≤ CD_TOW_ON = 0.97`.
+- **Exit:** `cd_mult ≥ CD_TOW_OFF = 0.99`, the braking point of the next corner, or leaving the straight.
+- **Effect:** the gap law uses `h = H_TOW_S = 0.05 s` and `extra = 0`, in place of `pressure_time_gap`.
+  - That gives `g_tow = 2 + 0.05·v`: 4.9 m bumper at 58 m/s, about 9.5 m centre to centre.
+  - Criterion 3 (centre gap < 6 m for more than 1 s) therefore keeps a margin.
+- Safety stays `v_P`/`v_S`, unchanged.
+
+### A3. Commit from the tow (replaces Setup and the exit commit)
+
+**Measured drive** `M = max(closing_05, A_str)`:
+
+- `closing_05` is the mean of `v − v_opp` over 30 ticks.
+- `A_str` is the held surplus of the redesign's §2.1, now meaningful because `v_free` includes `k_tow`.
+
+**Commit** when all of these hold:
+
+1. **Tow run, close and with drive:**
+   - the tow run is active;
+   - `0 < gap ≤ g_tow + TOW_MARGIN_M`, with `TOW_MARGIN_M = 5`;
+   - `M ≥ A_MIN_MPS = 1.0`.
+2. **Window:** `d_start(C) ≥ l_trans + v·T_COMMIT_MIN_S` (1.0 s), with no upper bound.
+3. **The existing checks of redesign §2.2, unchanged:** side, the clamped attack line, gate G, gate T, `s_x`,
+   `two_wide_ok` and bail-out feasibility.
+
+`AttackKind` labels the drive: `Straight` if `closing_05 ≥ A_str`, otherwise `Braking`. The label is used for
+reporting only.
+
+## 3. Design B: qualifying overlap and the room obligation
+
+### B1. Qualifying overlap `Q` (attacker side)
+
+- `Q` holds when:
+  - `ds ≤ Σhl − Q_OVERLAP_M`, with `Q_OVERLAP_M = 1.0` (the attacker's nose at least 1 m past the lead's tail,
+    about the front axle);
+  - and `|t_ego − t_opp| ≥ Σ projected half widths`.
+- **Before `s_x`:** Q waives `v_X`, replacing the half-car waiver.
+- **At `s_x`:** the attack aborts unless Q or Complete holds, replacing the half-car test.
+- **Re-arm:** `v_X` re-arms when `ds > Σhl`, as before.
+
+### B2. Room obligation (every driver, a racing rule like D4)
+
+**Trigger.** A car X perceived by ego (the defender) behind or alongside with:
+
+- `−ds_X ≤ Σhl − Q_OVERLAP_M`;
+- lateral separation of at least `Σ projected half widths`;
+- on side `σ` (sign of `t_X − t_ego`);
+- and ego not yet past the exit of its next corner C plus `HOLD_PROBE_M`.
+
+**Obligation.**
+
+- X's line is taken as its current offset held: `q_X = t_X − t_ref(s_X)`. This is the same construction as the
+  attack line.
+- Ego's lateral target offset `q_ego` must satisfy `σ·(q_X − q_ego) ≥ required`, with
+  `required = Σ projected half widths + SIDE_CLEARANCE_M`.
+- It is applied in `side_clearance_target` as one more bound, before the body-aware limit bound.
+  - The limit bound still wins (Amendment 5 §2(ii)).
+  - The commit's `two_wide_ok` makes that conflict geometrically absent for attacked corners.
+- **Ownership:** when the arbitrated owner is Scenario, the bound target is owned by `SideClearance`, and the
+  Amendment 5 §3 re-targeting applies.
+- **Speed:** the defender's speed is its own profile on its own, wider line (the offset-path lateral cap applies).
+  There is no brake rule, no blocking and no move toward X (defending stays P5-3).
+
+**Release.** The obligation ends when:
+
+- X falls back to `−ds_X > Σhl + SIDE_KEEP_OUT_LONG_MARGIN_M`; or
+- ego passes `s_exit(C) + HOLD_PROBE_M`; or
+- X is ahead by `Σhl + COMPLETE_MARGIN_M`.
+
+**Determinism and noise.** The obligation uses perceived quantities only, which already carry noise and latency.
+Avoidance keeps its priority over everything.
+
+## 4. Kept and deleted
+
+**Kept from the committed-pass redesign:**
+
+- `conflict_station` / `s_x`;
+- `two_wide_ok`;
+- `v_X` (`conflict_bound`, `k_from`), with its arming and anomaly rules;
+- the abort behaviour, the checked returns, the dwells and the counters;
+- `COMPLETE_MARGIN_M` and `ABORT_RETURN_MARGIN_M`;
+- side clearance (Amendment 5 §2/§3) and the body-aware clamp;
+- gate G and gate T;
+- ADR-0012 and REJOIN-1.
+
+**Deleted:**
+
+- the Setup sub-state;
+- `setup_extra` (the parameter of `select_gap_law` goes);
+- `SETUP_FRACTION`, `G_SETUP_MAX_EXTRA_M`, `T_SETUP_S` and `T_EXIT_COMMIT_S`;
+- the exit-commit window and the `(b)` widened tow test of Amendment 2;
+- `A_cor` as a trigger (`c_corner` is deleted unless reporting needs it);
+- the half-car waiver and the half-car abort test, both replaced by Q.
+
+## 5. Invariants
+
+- **Controls only.** `drs` stays `false`. The design writes no state and generates no lap time or result
+  randomly.
+- **Safety bounds.** `v_P`, `v_S`, `v_X` and Avoidance are unchanged. A2 changes only the soft `v_G`, and only for
+  the Pressure opponent.
+- **Body-aware limits** win over side bounds.
+- **Determinism.** There is no RNG. The felt wake is deterministic per tick.
+- **Solo and no-signal bitwise** (the A1 guard).
+- **Multi-car hashes** change wherever a wake is felt or Q/B2 acts. They are re-frozen with an old → new table. A
+  change in a run in which no car ever felt `cd_mult < 1` is a defect.
+- **Ordering** stays `(laps_completed, s)`.
+
+## 6. Interfaces and files
+
+- **`planner.rs`:** A1, which takes `own_aero_wake` through the existing observation path.
+- **`driver.rs`:**
+  - `select_gap_law(model, pressure, lead, lapped, tow_run: bool)`, replacing `setup_extra`;
+  - the tow-run state (entry/exit hysteresis).
+- **`engagement.rs`:**
+  - A3 in `try_attack`;
+  - Q in `attack_step` and the `v_X` waiver;
+  - delete Setup;
+  - add the counters `tow_run_ticks`, `q_reached`, `room_obligation_ticks` and `room_conflicts` (the limit bound
+    overriding room).
+- **`interaction.rs`:** B2 in `side_clearance_target`, with a pure helper `room_bound` that is unit-tested.
+- **`attack.rs`:** unchanged, apart from the deletions.
+- **Tests:**
+  - `crates/sim-core/tests/phase5_p5b/spec.rs` and the fixtures;
+  - the race runner, which reports every counter in the field sums.
+
+## 7. Acceptance (preregistered, all required, committed before any run)
+
+**U. Unit tests**, each with a negative case:
+
+1. `k_tow`:
+   - `m = 0.85` gives 1.0557;
+   - `m = 1.0` gives the bitwise original path;
+   - in a corner or braking zone it is not applied.
+2. Tow run: entry at 0.97, held at 0.98, exit at 0.99, and exit at the braking point.
+3. A3:
+   - admitted with `M = 1.0`;
+   - refused with `M = 0.9`;
+   - refused beyond `g_tow + 5`.
+4. Q:
+   - `ds = Σhl − 1.0` qualifies; `Σhl − 0.9` does not;
+   - an abort at `s_x` without Q; continuing with Q.
+5. `room_bound`:
+   - with X qualified on the left, the defender's target is pushed to `q_X − required`;
+   - X 0.1 m short of Q leaves no bound;
+   - release on falling back;
+   - the limit bound wins and counts `room_conflicts`.
+6. The solo invariant and the no-signal golden bitwise.
+
+**F. Fixtures** (360 s, the seeds as now, unscripted unless stated):
+
+- **S-03:** at least 1 completion, 0 contacts, heading ≤ 0.15.
+- **S-04:** at least 1 completion, 0 contacts.
+- **S-07:** every Alongside episode reaching `s_x` ends in Complete or Abort with 0 contacts.
+- **S-09, equal cars:**
+  - 0 contacts;
+  - at most 2 completions (a tow pass between equal cars is legitimate);
+  - no re-pass by the same pair within 30 s.
+- **S-10, slower follower:** 0 completions, 0 contacts.
+- **S-11a, defender room** (new; spawned state only, no control override):
+  - two `gt_proto_a` cars, pace 0.5 each;
+  - the attacker is spawned on the inside of the next corner, 150 m before its braking point, at equal speed,
+    with its nose 1.5 m past the lead's tail;
+  - required: Q holds at `s_x`; the room obligation is active; the minimum lateral body separation through the
+    corner is at least 0.3 m; 0 contacts; 0 Avoiding entries.
+- **S-11b, negative:** as S-11a with the nose 0.5 m past the tail.
+  - Required: no room obligation; `v_X` armed; an abort at `s_x`; 0 contacts.
+- **Abort safety (all F):**
+  - `bailout_infeasible = 0`;
+  - 0 Avoiding entries by an engagement pair during Attack or Abort;
+  - `abort_min_gap_m` measured on body-overlap ticks only.
+
+**R. Races R1, R2 and mixed** (60 min, 24 cars):
+
+- Criteria 1–4 pass, with criterion 3 the centre-gap predicate. No deadlock.
+- 0 contacts during Attack, Alongside, Complete or Abort. Rear-end contacts outside the excluded windows: 0.
+- **At least 5 completions and at least 5 overtakes per race.**
+  - An overtake is a `(laps, s)` order swap on the same lap that persists for 10 s.
+  - Blue-flag, off-track and REJOIN episodes are excluded.
+- Reported:
+  - the minimum Pressure bumper gap;
+  - tow-run ticks;
+  - commits by label;
+  - Q reached;
+  - room-obligation ticks and conflicts;
+  - all refusal reasons.
+
+**W. Workspace and long gates.**
+
+- `cargo test --release` green, with behavioural tests unchanged.
+- Re-freeze tables as in §5.
+- B2 v13: at least 10 of 11.
+- The zero-tolerance grid test.
+- The REJOIN-1 fixtures.
+
+## 8. Verification order, effort and review
+
+1. U.
+2. W-bitwise (solo, no-signal).
+3. The re-freeze table.
+4. F.
+5. **Mandatory bounded Opus audit.** Evidence: this contract, the diff, the U/F results, and the A1 and B2
+   composition sites. Questions:
+   1. Can A1 raise a speed outside the power-limited stations?
+   2. Can the room bound ever push a target beyond the limit bound?
+   3. Is the Q waiver of `v_X` safe under perception noise?
+6. R.
+7. B2 v13, grid and REJOIN.
+
+**Sonnet effort: high.**
+
+**Stop rule.**
+
+- Failure 1 of any item allows one Opus amendment, with evidence.
+- Failure 2 returns to the user. There are no further design cycles without the user.
