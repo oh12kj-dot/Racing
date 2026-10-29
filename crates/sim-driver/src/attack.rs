@@ -171,6 +171,42 @@ pub(crate) fn power_limited(
         && !decreasing(track, profile, s)
 }
 
+/// The dive window's reach before the braking point, in seconds of travel (GT Amendment 1).
+pub(crate) const T_DIVE_PRE_S: f64 = 1.0;
+/// The dive window's reach into the braking zone, as a fraction of the zone's length.
+pub(crate) const DIVE_FRAC: f64 = 0.3;
+
+/// The braking zone of the dive window (GT Amendment 1): `(d_start, d_end)` as distances from `s`
+/// (`d_start` is negative once the braking point is passed) when `s` lies in
+/// `[s_brake - v T_DIVE_PRE_S, s_brake + DIVE_FRAC L_brake]`, `L_brake` the length of the zone's
+/// decreasing run of the profile; `None` outside the window. Before the zone the next zone counts;
+/// inside it the zone the car is in.
+pub(crate) fn dive_window(
+    track: &Track,
+    profile: &SpeedProfile,
+    s: f64,
+    v: f64,
+) -> Option<(f64, f64)> {
+    let limit = (track.length() / SCAN_STEP_M).ceil() as usize;
+    if decreasing(track, profile, s) {
+        let mut back = 0usize;
+        while back < limit && decreasing(track, profile, s - (back + 1) as f64 * SCAN_STEP_M) {
+            back += 1;
+        }
+        let mut fwd = 1usize;
+        while fwd < 2 * limit && decreasing(track, profile, s + fwd as f64 * SCAN_STEP_M) {
+            fwd += 1;
+        }
+        let behind = back as f64 * SCAN_STEP_M;
+        let ahead = fwd as f64 * SCAN_STEP_M;
+        (behind <= DIVE_FRAC * (behind + ahead)).then_some((-behind, ahead))
+    } else {
+        let a = braking_ahead(track, profile, s);
+        let (d0, d1) = (a.start?, a.end?);
+        (d0 <= v.max(0.0) * T_DIVE_PRE_S).then_some((d0, d1))
+    }
+}
+
 /// Distance from `s` to the exit of the corner the car is in or approaches (the room obligation's
 /// end, B2): inside a braking zone the corner of that zone, otherwise the corner of the next one.
 /// `None` without a braking zone in a lap.

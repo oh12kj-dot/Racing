@@ -488,3 +488,45 @@ fn a_corner_that_cannot_hold_two_cars_is_not_two_wide() {
     }
     assert!(checked > 0);
 }
+
+/// The dive window `[s_brake - v T_DIVE_PRE, s_brake + DIVE_FRAC L_brake]`: its edges.
+#[test]
+fn the_dive_window_reaches_one_second_before_and_a_third_into_the_zone() {
+    let fx = fx();
+    let v = 40.0;
+    let mut checked = 0;
+    for k in 0..(fx.track.length() / 5.0) as usize {
+        let z0 = k as f64 * 5.0;
+        // The start of a decreasing run.
+        if !(decreasing(&fx.track, &fx.profile, z0)
+            && !decreasing(&fx.track, &fx.profile, fx.track.wrap_s(z0 - 5.0)))
+        {
+            continue;
+        }
+        // A clear approach (no other zone within 50 m before it).
+        if (1..=10)
+            .any(|j| decreasing(&fx.track, &fx.profile, fx.track.wrap_s(z0 - 5.0 * j as f64)))
+        {
+            continue;
+        }
+        let a = braking_ahead(&fx.track, &fx.profile, fx.track.wrap_s(z0 - 5.0));
+        let len = a.end.unwrap() - a.start.unwrap();
+        let at = |d: f64| dive_window(&fx.track, &fx.profile, fx.track.wrap_s(z0 + d), v);
+        // Before the zone: inside at v T_DIVE_PRE (40 m), outside 5 m further.
+        assert_eq!(at(-40.0).map(|w| w.0), Some(40.0), "z0 {z0}");
+        assert_eq!(at(-45.0), None, "z0 {z0}");
+        // At the braking point the zone starts at distance 0.
+        assert_eq!(at(0.0).map(|w| w.0), Some(0.0));
+        // Into the zone: inside up to 0.3 L (on the 5 m grid), outside beyond.
+        let inside = (DIVE_FRAC * len / 5.0).floor() * 5.0;
+        let w = at(inside).expect("inside 0.3 L");
+        assert_eq!(w.0, -inside);
+        assert!(
+            (w.1 - (len - inside)).abs() < 1e-9,
+            "z0 {z0}: {w:?} len {len}"
+        );
+        assert_eq!(at(inside + 5.0), None, "z0 {z0} len {len}");
+        checked += 1;
+    }
+    assert!(checked > 0);
+}

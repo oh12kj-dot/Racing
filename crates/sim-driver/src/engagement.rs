@@ -57,7 +57,14 @@
 //!   T_COMMIT_MIN` (no upper bound), a side passing gate G and gate T, the conflict station `s_x`,
 //!   two wide and a feasible bail-out (the checks of redesign §2.2). The label is `Straight` if
 //!   `closing_05 >= A_str`.
-//! * **Qualifying overlap `Q`** (B1): `ds <= sum_hl - Q_OVERLAP_M` and the bodies laterally
+//! * **Dive window** (GT Amendment 1): a second commit interval,
+//!   `s in [s_brake - v T_DIVE_PRE_S, s_brake + DIVE_FRAC L_brake]` ([`crate::attack::dive_window`]),
+//!   in which the straight, felt-wake and not-in-a-braking-zone conditions and the `d_start` window
+//!   are replaced by the fit `l_trans + DIVE_FIT_M <= distance to s_x`; the drive also counts the
+//!   corner advantage `A_cor`, gate G evaluates the line with no envelope length (the speed adapts
+//!   under braking), the conflict scan starts at `max(d_start, l_trans)` and the label is `Braking`.
+//!   The tow gap, `M >= 1`, the side, gates G and T, two wide and the bail-out still apply.
+//!   The straight interval is unchanged.//! * **Qualifying overlap `Q`** (B1): `ds <= sum_hl - Q_OVERLAP_M` and the bodies laterally
 //!   separated by at least the projected half widths. Q waives `v_X` (re-armed at `ds > sum_hl`)
 //!   and at `s_x` the attack aborts unless Q or Complete holds.
 //! * **`v_X`** ([`crate::predictive::conflict_bound`]): armed from the commit; it restores the
@@ -88,7 +95,7 @@
 //! offset the Driver arbitrates (below Avoidance and Blue Flag, above the scenario offset).
 
 use crate::attack::{
-    attack_geometry_ok, attack_offset, braking_ahead, conflict_station, corner_ahead,
+    attack_geometry_ok, attack_offset, braking_ahead, conflict_station, corner_ahead, dive_window,
     power_limited, traffic_ok, two_wide_ok, two_wide_width, HOLD_PROBE_M, SPAN_MAX_M,
 };
 use crate::decision::DriverMode;
@@ -233,6 +240,8 @@ pub struct EngagementCounters {
     pub mirror_pair_ticks: u32,
     /// Attacks that reached the qualifying overlap `Q` (B1), once per attack.
     pub q_reached: u32,
+    /// Commits taken in the dive window (GT Amendment 1).
+    pub dive_entries: u32,
     /// Ticks on which this driver, as a defender, held a room obligation (B2).
     pub room_obligation_ticks: u32,
     /// Ticks on which the body-aware limit bound overrode the room obligation (B2).
@@ -306,6 +315,8 @@ pub const CLOSING_1S_TICKS: usize = 60;
 /// The next braking point must be at least this many seconds away, beyond the transition, to
 /// commit [s].
 pub const T_COMMIT_MIN_S: f64 = 1.0;
+/// The dive window's fit test: the lateral move plus this much must fit before `s_x` [m].
+pub const DIVE_FIT_M: f64 = 10.0;
 /// Ticks of the `closing_05` measurement (0.5 s): the mean of `v - v_opponent` (Phase 5 A+B, A3).
 pub const T_CLOSE_TICKS: usize = 30;
 /// The commit needs a felt wake: the Cd multiplier of the ego's own car at most this.
@@ -946,8 +957,15 @@ impl EngagementMachine {
             Some((_, p)) if p.is_complete(track, s) => p.target(),
             Some(_) => return,
         };
-        // On a power-limited straight with a felt wake (the slipstream is the commit's source).
-        if i.cd_mult > COMMIT_CD_MAX || !power_limited(track, env.trajectory, i.speed_profile, s) {
+        // Two commit intervals (GT Amendment 1). The dive window,
+        // `s in [s_brake - v T_DIVE_PRE, s_brake + DIVE_FRAC L_brake]`, drops the straight, wake and
+        // not-in-a-zone conditions and the `d_start` window for a fit test; the straight interval is
+        // as before: a power-limited straight with a felt wake (the slipstream is its source).
+        let ahead = braking_ahead(track, i.speed_profile, s);
+        let dive = dive_window(track, i.speed_profile, s, v);
+        let straight_ok =
+            i.cd_mult <= COMMIT_CD_MAX && power_limited(track, env.trajectory, i.speed_profile, s);
+        if dive.is_none() && !straight_ok {
             return;
         }
         // (1) Close: the bumper gap in `(0, g_pair + 5 m]` with `g_pair = d0 + h_pair v`
@@ -958,7 +976,8 @@ impl EngagementMachine {
             self.counters.refused_not_in_tow = self.counters.refused_not_in_tow.saturating_add(1);
             return;
         }
-        // (2) The measured drive `M = max(closing_05, A_str)`; its larger source is the label.
+        // (2) The measured drive `M = max(closing_05, A_str)` (the dive window adds `A_cor`); its
+        // larger source is the label (a dive-window commit is always `Braking`).
         let closing_05 = self.closing_05();
         let a_str = self.a_str();
         let drive = match (closing_05, a_str) {
@@ -966,26 +985,39 @@ impl EngagementMachine {
             (Some(x), None) | (None, Some(x)) => x,
             (None, None) => f64::NEG_INFINITY,
         };
+        let drive = if dive.is_some() {
+            drive.max(self.c_corner)
+        } else {
+            drive
+        };
         if drive < A_MIN_MPS {
             self.counters.refused_no_advantage =
                 self.counters.refused_no_advantage.saturating_add(1);
             return;
         }
-        let kind = if closing_05.is_some_and(|c| c >= a_str.unwrap_or(f64::NEG_INFINITY)) {
+        let kind = if dive.is_none()
+            && closing_05.is_some_and(|c| c >= a_str.unwrap_or(f64::NEG_INFINITY))
+        {
             AttackKind::Straight
         } else {
             AttackKind::Braking
         };
-        // (3) The commit window: not in a braking zone, the next braking point in reach.
-        let ahead = braking_ahead(track, i.speed_profile, s);
-        let (Some(d_start), Some(d_end)) = (ahead.start, ahead.end) else {
-            self.counters.refused_window = self.counters.refused_window.saturating_add(1);
-            return;
+        // (3) The commit window: the dive window, or not in a braking zone with the next
+        // braking point in reach.
+        let (d_start, d_end) = match dive {
+            Some(zone) => zone,
+            None => {
+                let (Some(d_start), Some(d_end)) = (ahead.start, ahead.end) else {
+                    self.counters.refused_window = self.counters.refused_window.saturating_add(1);
+                    return;
+                };
+                if ahead.in_zone {
+                    self.counters.refused_window = self.counters.refused_window.saturating_add(1);
+                    return;
+                }
+                (d_start, d_end)
+            }
         };
-        if ahead.in_zone {
-            self.counters.refused_window = self.counters.refused_window.saturating_add(1);
-            return;
-        }
         // Side available: the inside of the next corner first, then the other side.
         let corner = corner_ahead(track, env.trajectory, s, d_start, d_end);
         let order = if corner.inside_sign < 0.0 {
@@ -1005,7 +1037,7 @@ impl EngagementMachine {
             let offset = attack_offset(env.trajectory, track, s_lead, opp.t, sign, required);
             let l_trans =
                 offset_transition_length(offset - q_hold, v, env.reaction_time, env.envelope);
-            if d_start < l_trans + v * T_COMMIT_MIN_S {
+            if dive.is_none() && d_start < l_trans + v * T_COMMIT_MIN_S {
                 worst = worst.max(Refusal::Window);
                 continue;
             }
@@ -1024,7 +1056,14 @@ impl EngagementMachine {
                     &path,
                     s,
                     length,
-                    l_trans + HOLD_PROBE_M,
+                    // Under braking the speed adapts along the path (the Planner's offset-path
+                    // lateral cap): in the dive window only the starting point is checked
+                    // against the envelope; the straight interval checks the whole transition.
+                    if dive.is_some() {
+                        0.0
+                    } else {
+                        l_trans + HOLD_PROBE_M
+                    },
                 )
             });
             if !geometry {
@@ -1062,7 +1101,27 @@ impl EngagementMachine {
                 env.corridor
                     .clamp_limits(x, env.trajectory.t_at(x) + t_shift)
             };
-            let d_x = conflict_station(track, s, d_start, d_to, required, &t_attack, &t_lead);
+            let d_x = conflict_station(
+                track,
+                s,
+                // The scan starts where the move is done: until then the attack line is, by
+                // construction, still within `required` of the lead's.
+                if dive.is_some() {
+                    d_start.max(l_trans)
+                } else {
+                    d_start
+                },
+                d_to,
+                required,
+                &t_attack,
+                &t_lead,
+            );
+            // The dive window's fit: the move must be able to finish before the conflict
+            // station (GT Amendment 1).
+            if dive.is_some() && l_trans + DIVE_FIT_M > d_x {
+                worst = worst.max(Refusal::Window);
+                continue;
+            }
             // (6) Two wide from the conflict station to the corner exit (track limits).
             let needed = two_wide_width(
                 env.ego_half_width,
@@ -1127,6 +1186,9 @@ impl EngagementMachine {
         });
         self.set_phase(EngagementPhase::Attack, i.tick);
         self.counters.attack_entries = self.counters.attack_entries.saturating_add(1);
+        if dive.is_some() {
+            self.counters.dive_entries = self.counters.dive_entries.saturating_add(1);
+        }
         match kind {
             AttackKind::Straight => {
                 self.counters.attack_straight_entries =

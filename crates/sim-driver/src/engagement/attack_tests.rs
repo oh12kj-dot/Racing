@@ -596,11 +596,14 @@ fn every_commit_condition_is_needed_and_each_refusal_is_counted() {
         }),
     ));
     assert!(none(&sc), "path moving");
-    // Inside a braking zone there is no tow run, so no commit.
+    // Deep inside a braking zone (beyond the dive window) there is no commit.
     let in_zone = fx
         .stations()
-        .find(|&s| braking_ahead(&fx.track, &fx.profile, s).in_zone)
-        .expect("a braking zone");
+        .find(|&s| {
+            braking_ahead(&fx.track, &fx.profile, s).in_zone
+                && crate::attack::dive_window(&fx.track, &fx.profile, s, V).is_none()
+        })
+        .expect("a braking zone beyond the dive window");
     let sc = Scene::tow(in_zone, TOW_DS, 2.0);
     let (r, began) = attack_run(&fx, &sc);
     assert!(began.is_none(), "in a braking zone");
@@ -1354,5 +1357,148 @@ fn the_pair_is_exposed_across_the_engagement_and_carries_the_mirror_factor() {
             (r.m.conflict().unwrap().k_b - k_b).abs() < 1e-12,
             "risk {risk}"
         );
+    }
+}
+
+// ----------------------------------------------------------- the dive window (GT Amendment 1)
+
+impl Fx {
+    /// A station (5 m grid) outside a braking zone whose next braking point is within 2.5 m of
+    /// `ahead` metres, and which `pred` accepts.
+    fn station_before_zone(&self, ahead: f64, pred: impl Fn(f64) -> bool) -> Option<f64> {
+        self.stations().find(|&s| {
+            let a = braking_ahead(&self.track, &self.profile, s);
+            !a.in_zone && a.start.is_some_and(|d| (d - ahead).abs() <= 2.5) && pred(s)
+        })
+    }
+}
+
+/// A scene at speed `v` with a wake-free car (the straight interval cannot apply).
+fn dive_scene(s: f64, v: f64) -> Scene {
+    let mut sc = Scene::tow(s, TOW_DS, 2.0);
+    sc.v = v;
+    sc.v_free = v + 2.0;
+    sc.cars[0].3 = v - 2.0;
+    sc.cd_mult = 1.0;
+    sc
+}
+
+/// GT Amendment 1 (1): inside `[s_brake - v 1 s, s_brake + 0.3 L]` the straight, wake and
+/// not-in-a-zone conditions and the `d_start` window are replaced by the fit; a dive commit is
+/// labelled `Braking`; the other checks (tow, drive, side, gates, `v_X`) still apply.
+#[test]
+fn a_dive_window_commit_is_admitted_half_a_second_before_the_braking_point() {
+    let fx = Fx::new();
+    let v = 40.0;
+    let s = fx
+        .station_before_zone(0.5 * v, |s| attack_run(&fx, &dive_scene(s, v)).1.is_some())
+        .expect("a station 0.5 v before a braking point where the dive fits");
+    let (r, began) = attack_run(&fx, &dive_scene(s, v));
+    assert!(began.is_some());
+    let c = r.m.status().counters;
+    assert_eq!(
+        (c.dive_entries, c.attack_entries, c.attack_braking_entries),
+        (1, 1, 1)
+    );
+    assert_eq!(r.m.status().attack_kind, Some(AttackKind::Braking));
+    assert!(r.m.conflict().is_some(), "v_X is armed as for any commit");
+    // No felt wake and no straight needed: the same scene with a wake is the same dive.
+    let mut wake = dive_scene(s, v);
+    wake.cd_mult = CD_WAKE;
+    assert_eq!(attack_run(&fx, &wake).0.m.status().counters.dive_entries, 1);
+    // The other checks still apply: out of the tow, no drive, a stale view.
+    let mut far = dive_scene(s, v);
+    far.cars[0].1 = 2.0 * HL + 14.0 + TOW_MARGIN_M + 5.0;
+    let (r, began) = attack_run(&fx, &far);
+    assert!(
+        began.is_none() && r.m.status().counters.refused_not_in_tow > 0,
+        "tow"
+    );
+    let mut slow = dive_scene(s, v);
+    slow.cars[0].3 = v;
+    slow.v_free = v;
+    slow.opp_bound = false;
+    let (r, began) = attack_run(&fx, &slow);
+    assert!(
+        began.is_none() && r.m.status().counters.refused_no_advantage > 0,
+        "drive"
+    );
+    let mut stale = dive_scene(s, v);
+    stale.fresh = false;
+    assert!(attack_run(&fx, &stale).1.is_none(), "stale view");
+    // The corner advantage `A_cor` counts in the dive window.
+    let mut r = Run::in_pressure(&fx);
+    let mut began = None;
+    for _ in 0..(CLOSING_1S_TICKS + 40) {
+        r.m.corner_closing.push_back((r.tick, 2.0));
+        r.step(&slow);
+        if r.phase().is_some_and(|p| p.in_attack()) {
+            began = Some(r.tick);
+            break;
+        }
+    }
+    assert!(began.is_some(), "A_cor = 2 m/s commits a dive");
+}
+
+/// The fit: `l_trans + 10 m` must fit before `s_x`. At 60 m/s the long move does not fit where it
+/// does at 40 m/s; the refusal is counted as a window refusal.
+#[test]
+fn a_dive_is_refused_when_the_fit_fails_and_outside_the_window() {
+    let fx = Fx::new();
+    let fast = 60.0;
+    let s = fx
+        .station_before_zone(0.5 * fast, |s| {
+            let (r, began) = attack_run(&fx, &dive_scene(s, fast));
+            began.is_none() && r.m.status().counters.refused_window > 0
+        })
+        .expect("a station where the 60 m/s dive does not fit");
+    let (r, began) = attack_run(&fx, &dive_scene(s, fast));
+    assert!(began.is_none());
+    let c = r.m.status().counters;
+    assert!(c.refused_window > 0 && c.dive_entries == 0 && c.attack_entries == 0);
+    // Slower, the same station fits (the move is shorter).
+    let (_, slow) = attack_run(&fx, &dive_scene(s, 40.0));
+    assert!(slow.is_some(), "the 40 m/s dive from the same station fits");
+    // Before the window (1.5 s out) there is no dive and, without a wake, no straight commit.
+    let early = fx
+        .station_before_zone(1.5 * 40.0, |_| true)
+        .expect("a station 1.5 s before a braking point");
+    let (r, began) = attack_run(&fx, &dive_scene(early, 40.0));
+    assert!(began.is_none() && r.m.status().counters.dive_entries == 0);
+    // Past the window into the zone (beyond 0.3 L): no dive either.
+    let deep = fx
+        .stations()
+        .find(|&s| {
+            let a = braking_ahead(&fx.track, &fx.profile, s);
+            a.in_zone && crate::attack::dive_window(&fx.track, &fx.profile, s, 40.0).is_none()
+        })
+        .expect("a station deep in a braking zone");
+    let (r, began) = attack_run(&fx, &dive_scene(deep, 40.0));
+    assert!(began.is_none() && r.m.status().counters.dive_entries == 0);
+}
+
+/// The straight interval is untouched: wherever it admits (the braking point beyond `l_trans + v`)
+/// the dive window is closed, so the commit path (and with it the S-09 and S-10 runs, which commit
+/// only there) is the one of the GT-style run 1.
+#[test]
+fn the_straight_interval_is_unchanged_and_the_dive_window_is_closed_there() {
+    let fx = Fx::new();
+    let sc = commit_scene(&fx);
+    let (r, began) = attack_run(&fx, &sc);
+    assert!(began.is_some());
+    assert_eq!(r.m.status().counters.dive_entries, 0);
+    let a = braking_ahead(&fx.track, &fx.profile, sc.ego_s);
+    assert!(a.start.unwrap() >= fx.l_trans() + V * T_COMMIT_MIN_S);
+    for s in fx.stations() {
+        let a = braking_ahead(&fx.track, &fx.profile, s);
+        if !a.in_zone
+            && a.start
+                .is_some_and(|d| d >= fx.l_trans() + V * T_COMMIT_MIN_S)
+        {
+            assert!(
+                crate::attack::dive_window(&fx.track, &fx.profile, s, V).is_none(),
+                "s {s}"
+            );
+        }
     }
 }
