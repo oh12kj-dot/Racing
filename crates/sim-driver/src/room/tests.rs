@@ -3,7 +3,8 @@
 use super::*;
 use crate::attack::{braking_ahead, next_corner_exit, power_limited};
 use crate::driver::side_clamped;
-use crate::interaction::{room_bound, side_clearance_target_with_room};
+use crate::interaction::{room_bound, side_clearance_target_with_room, SIDE_CLEARANCE_M};
+use crate::risk::PairClearance;
 use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile};
 use sim_track::load_track;
 use sim_vehicle::VehicleParams;
@@ -68,6 +69,7 @@ impl Fx {
                 half_width: HW,
                 yaw_rel: 0.0,
             },
+            room_clearance: SIDE_CLEARANCE_M,
         }
     }
 
@@ -140,12 +142,21 @@ fn a_qualified_attacker_pushes_the_target_and_one_short_of_q_leaves_no_bound() {
         50.0,
         t_ego + 2.0,
         out.bounds,
+        &PairClearance::NONE,
     );
     assert!((toward - want).abs() < 1e-9, "{toward} vs {want}");
     let away = t_ego - 1.0;
     assert_eq!(
-        side_clearance_target_with_room(std::iter::empty(), &ego, t_ego, 50.0, away, out.bounds)
-            .to_bits(),
+        side_clearance_target_with_room(
+            std::iter::empty(),
+            &ego,
+            t_ego,
+            50.0,
+            away,
+            out.bounds,
+            &PairClearance::NONE,
+        )
+        .to_bits(),
         away.to_bits()
     );
     // 0.1 m short of Q: nothing.
@@ -236,8 +247,15 @@ fn the_limit_bound_wins_over_the_room_and_counts_a_conflict() {
         half_width: HW,
         yaw_rel: 0.0,
     };
-    let clamped =
-        side_clearance_target_with_room(std::iter::empty(), &ego, wanted, 50.0, wanted, room);
+    let clamped = side_clearance_target_with_room(
+        std::iter::empty(),
+        &ego,
+        wanted,
+        50.0,
+        wanted,
+        room,
+        &PairClearance::NONE,
+    );
     assert_eq!(
         clamped,
         left + 3.0,
@@ -277,4 +295,41 @@ fn without_cars_there_is_no_bound() {
             }
         );
     }
+}
+
+/// Amendment R1: the defender's Q trigger keeps 1.0 m whatever its risk (a nose 0.5 m past the
+/// tail triggers nothing: the attacker/defender mismatch), and its squeeze clearance follows
+/// its own risk (`Σhw + 0.1 m` at `r = 1`, bitwise `+ 0.6 m` at `r = 0`).
+#[test]
+fn the_defender_trigger_is_not_scaled_but_its_clearance_follows_its_risk() {
+    let fx = Fx::new();
+    let s = fx.station();
+    // 0.5 m past the tail: the attacker at r = 1 is qualified, the defender is not obliged.
+    let mut tr = RoomTracker::default();
+    let mismatch = car(&fx, s, 7, -(SUM_HL - 0.5), 3.0);
+    assert!(
+        !run(&fx, &mut tr, s, &[mismatch]).active,
+        "defender keeps the 1.0 m threshold"
+    );
+    // The bound at the stricter geometry, for the two clearances.
+    let bound = |clearance: f64| {
+        let mut tr = RoomTracker::default();
+        let mut ctx = fx.ctx(s);
+        ctx.room_clearance = clearance;
+        let x = car(&fx, s, 7, -(SUM_HL - Q_OVERLAP_M - 0.2), 3.0);
+        let out = tr.update([x].into_iter(), &ctx, &|| fx.exit(s));
+        assert!(out.active);
+        out.bounds.1
+    };
+    let full = bound(crate::risk::room_clearance_m(0.0));
+    let risky = bound(crate::risk::room_clearance_m(1.0));
+    assert_eq!(
+        full.to_bits(),
+        bound(SIDE_CLEARANCE_M).to_bits(),
+        "bitwise at r = 0"
+    );
+    assert!(
+        (risky - full - 0.5).abs() < 1e-9,
+        "the squeeze leaves 0.5 m less: {risky} {full}"
+    );
 }

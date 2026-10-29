@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::attack::{braking_ahead, conflict_station, corner_ahead, power_limited};
+use crate::interaction::Q_OVERLAP_M;
 use crate::perception::NeighbourTruth;
 use crate::predictive::LeadModel;
 use crate::snapshot::SnapshotBuffer;
@@ -210,6 +211,8 @@ struct Scene {
     ego_dt: Option<f64>,
     /// The felt Cd multiplier (the previous tick's wake).
     cd_mult: f64,
+    /// The attacker's risk appetite.
+    risk: f64,
 }
 
 impl Scene {
@@ -231,6 +234,7 @@ impl Scene {
             ego_t: 0.0,
             ego_dt: None,
             cd_mult: CD_WAKE,
+            risk: 0.0,
         }
     }
 }
@@ -338,6 +342,7 @@ impl<'a> Run<'a> {
                 pred: &pred,
                 a_brake: sc.a_brake,
                 tau: TAU,
+                risk: sc.risk,
             }),
         });
         self.tick += 1;
@@ -1304,4 +1309,64 @@ fn the_tow_run_needs_pressure() {
     r.step(&sup);
     assert_eq!(r.phase(), Some(EngagementPhase::Assess));
     assert!(!r.m.tow_run());
+}
+
+// ------------------------------------------------------- risk appetite (Amendment R1)
+
+/// The attacker's Q threshold is `1.0 m (1 - 0.6 r)`: at `r = 1` a nose 0.6 m past the tail
+/// qualifies for the attacker (the defender's room trigger keeps 1.0 m, see the room tests),
+/// at `r = 0` it aborts. The `v_X` margin follows `r` too and is bitwise at `r = 0`.
+#[test]
+fn the_attackers_q_threshold_and_v_x_margin_scale_with_its_risk() {
+    let fx = Fx::new();
+    let sum_hl = 2.0 * HL;
+    let at_station = |risk: f64, ds: f64| {
+        let mut base = commit_scene(&fx);
+        base.risk = risk;
+        let (mut r, began) = attack_run(&fx, &base);
+        assert!(began.is_some(), "risk {risk}: the attack commits");
+        let d_pred = r.m.conflict().unwrap().d_pred;
+        let offset = r.m.target_offset().unwrap();
+        let mut at = at_abort_station(&r, &base);
+        at.lateral = held(&fx, &at, offset);
+        at.cars[0].1 = ds;
+        at.ego_dt = Some(offset);
+        r.step(&at);
+        (r.phase(), r.m.status().counters.q_reached, d_pred)
+    };
+    // 0.5 m past the tail.
+    let (phase, q, d_pred) = at_station(1.0, sum_hl - 0.5);
+    assert_eq!(
+        (phase, q),
+        (Some(EngagementPhase::Alongside), 1),
+        "r = 1 qualifies"
+    );
+    assert!(
+        (d_pred - 0.3).abs() < 1e-12,
+        "v_X margin at r = 1: {d_pred}"
+    );
+    let (phase, q, d_pred) = at_station(0.0, sum_hl - 0.5);
+    assert_eq!(
+        (phase, q),
+        (Some(EngagementPhase::Abort), 0),
+        "r = 0 aborts"
+    );
+    assert_eq!(d_pred.to_bits(), 1.0_f64.to_bits(), "bitwise at r = 0");
+    // The edge of each threshold: r = 1 needs 0.4 m, r = 0.5 needs 0.7 m.
+    assert_eq!(
+        at_station(1.0, sum_hl - 0.4 - 1e-6).0,
+        Some(EngagementPhase::Alongside)
+    );
+    assert_eq!(
+        at_station(1.0, sum_hl - 0.3).0,
+        Some(EngagementPhase::Abort)
+    );
+    assert_eq!(
+        at_station(0.5, sum_hl - 0.7 - 1e-6).0,
+        Some(EngagementPhase::Alongside)
+    );
+    assert_eq!(
+        at_station(0.5, sum_hl - 0.6).0,
+        Some(EngagementPhase::Abort)
+    );
 }

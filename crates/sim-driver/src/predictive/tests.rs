@@ -1060,7 +1060,7 @@ fn the_conflict_bound_keeps_the_predicted_gap_from_the_step_the_lead_reaches_the
         conflict_step(&xc, fx.track.signed_delta_s(s_c, s_x)).expect("reached in the horizon");
     assert!(k_x > 0 && k_x <= PREDICT_STEPS, "k_x = {k_x}");
     let v_x = conflict_bound(
-        &pc, &fx.track, sc.ego_s, &sc.lead, sc.gap, s_x, A_BRAKE, TAU,
+        &pc, &fx.track, sc.ego_s, &sc.lead, sc.gap, s_x, A_BRAKE, TAU, D_PRED_M,
     );
     let v_cap = fx.profile.v_at(sc.ego_s);
     assert!(
@@ -1103,9 +1103,10 @@ fn the_conflict_bound_is_monotone_infinite_beyond_the_horizon_and_the_plain_boun
     // The lead does not reach a station 2 km ahead within 6 s: +inf.
     let far = fx.track.wrap_s(s_c + 2000.0);
     assert!(conflict_step(&xc, 2000.0).is_none());
-    assert!(
-        conflict_bound(&pc, &fx.track, sc.ego_s, &sc.lead, sc.gap, far, A_BRAKE, TAU).is_infinite()
-    );
+    assert!(conflict_bound(
+        &pc, &fx.track, sc.ego_s, &sc.lead, sc.gap, far, A_BRAKE, TAU, D_PRED_M
+    )
+    .is_infinite());
     // A station the lead has already passed: every predicted step counts, the same bound as
     // the plain expected-behaviour bound (bitwise: the gap now never binds).
     let behind = fx.track.wrap_s(s_c - 10.0);
@@ -1115,12 +1116,12 @@ fn the_conflict_bound_is_monotone_infinite_beyond_the_horizon_and_the_plain_boun
     );
     let plain = expected_bound(&pc, &fx.track, sc.ego_s, &sc.lead, sc.gap, A_BRAKE, TAU);
     let at_pass = conflict_bound(
-        &pc, &fx.track, sc.ego_s, &sc.lead, sc.gap, behind, A_BRAKE, TAU,
+        &pc, &fx.track, sc.ego_s, &sc.lead, sc.gap, behind, A_BRAKE, TAU, D_PRED_M,
     );
     assert_eq!(at_pass.to_bits(), plain.to_bits());
     // A bumper gap that is negative (half-overlapped) never makes the bound zero by itself.
     let overlapped = conflict_bound(
-        &pc, &fx.track, sc.ego_s, &sc.lead, -1.0, behind, A_BRAKE, TAU,
+        &pc, &fx.track, sc.ego_s, &sc.lead, -1.0, behind, A_BRAKE, TAU, D_PRED_M,
     );
     assert!(overlapped > 0.0);
 }
@@ -1136,7 +1137,11 @@ fn the_conflict_bound_is_composed_into_v_safe_with_min_and_only_for_the_latched_
     let sc = script(&fx, 6.0);
     let ctx = path_ctx(&fx, sc.ego_s, sc.v);
     let s_x = fx.track.wrap_s(sc.z0 + 120.0);
-    let req = ConflictReq { opp_id: 1, s_x };
+    let req = ConflictReq {
+        opp_id: 1,
+        s_x,
+        d_pred: D_PRED_M,
+    };
     // The opponent is on the attack line's side: 3.5 m off, so not in path.
     let mut side = sc.lead;
     side.t = 3.5;
@@ -1159,7 +1164,7 @@ fn the_conflict_bound_is_composed_into_v_safe_with_min_and_only_for_the_latched_
     assert_eq!(without.v_safe_car, None);
     let with = run(&[side], Some(&req));
     let expect = conflict_speed(
-        &pc, &fx.track, sc.ego_s, EGO_HL, &side, s_x, sc.v, A_BRAKE, TAU,
+        &pc, &fx.track, sc.ego_s, EGO_HL, &side, s_x, sc.v, A_BRAKE, TAU, D_PRED_M,
     );
     assert!(
         expect.is_finite() && expect < sc.v,
@@ -1170,7 +1175,11 @@ fn the_conflict_bound_is_composed_into_v_safe_with_min_and_only_for_the_latched_
     assert_eq!(with.v_safe_car, Some(1));
     assert_eq!(with.lead, None, "v_X makes no lead");
     // Another car's id: nothing.
-    let other = ConflictReq { opp_id: 7, s_x };
+    let other = ConflictReq {
+        opp_id: 7,
+        s_x,
+        d_pred: D_PRED_M,
+    };
     assert_eq!(run(&[side], Some(&other)).v_safe, f64::INFINITY);
     // A car no longer ahead: nothing (the waiver's job).
     let mut behind = side;
@@ -1187,7 +1196,14 @@ fn the_conflict_bound_is_composed_into_v_safe_with_min_and_only_for_the_latched_
     );
     // The in-path result without a matching request is bitwise the same.
     let in_path = run(&[sc.lead], None);
-    let in_path_req = run(&[sc.lead], Some(&ConflictReq { opp_id: 9, s_x }));
+    let in_path_req = run(
+        &[sc.lead],
+        Some(&ConflictReq {
+            opp_id: 9,
+            s_x,
+            d_pred: D_PRED_M,
+        }),
+    );
     assert_eq!(in_path.v_safe.to_bits(), in_path_req.v_safe.to_bits());
 }
 
@@ -1203,7 +1219,7 @@ fn an_anomalous_opponent_gets_the_worst_case_bound_as_if_it_were_in_path() {
     let gap = 30.0 - 2.0 * EGO_HL;
     let s_x = fx.track.wrap_s(rig.ego_s + 200.0);
     let got = conflict_speed(
-        &pc, &fx.track, rig.ego_s, EGO_HL, &braking, s_x, v, A_BRAKE, TAU,
+        &pc, &fx.track, rig.ego_s, EGO_HL, &braking, s_x, v, A_BRAKE, TAU, D_PRED_M,
     );
     assert_eq!(
         got.to_bits(),

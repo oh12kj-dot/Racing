@@ -472,6 +472,8 @@ pub(crate) fn conflict_step(xc: &[f64; PREDICT_STEPS + 1], dx: f64) -> Option<us
 /// It is a bound against a lead the ego is *not* in path of (the ego is on the attack line): it
 /// only guarantees that, if the ego is not alongside by the time the lead reaches `s_x`, it can
 /// be behind it there. The caller composes it with `min`, so it can only lower a speed.
+/// `d_pred` is the predicted gap kept in place of [`D_PRED_M`] (the attacker's risk margin,
+/// Amendment R1; `D_PRED_M` at risk 0).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn conflict_bound(
     ctx: &PredictCtx<'_>,
@@ -482,13 +484,14 @@ pub(crate) fn conflict_bound(
     s_x: f64,
     a_brake: f64,
     tau: f64,
+    d_pred: f64,
 ) -> f64 {
     let s_c = track.wrap_s(ego_s + c.ds);
     let xc = lead_trajectory(ctx, track, s_c, c.s_dot, ctx.model.pace(c.id));
     let Some(k_x) = conflict_step(&xc, track.signed_delta_s(s_c, s_x)) else {
         return f64::INFINITY;
     };
-    let g_req = D_PRED_M.min(gap.max(0.0));
+    let g_req = d_pred.min(gap.max(0.0));
     let v_cap = ctx.profile.v_at(track.wrap_s(ego_s));
     // Step 0 is the gap now, which `u` cannot change (and which a half-overlapped, negative
     // gap could never satisfy); only the predicted steps count.

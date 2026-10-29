@@ -22,6 +22,7 @@ use crate::perception::{NeighbourTruth, PerceivedGap, PerceivedSelf, Perception}
 use crate::planner::{offset_transition_length, tow_factor, Plan, Planner};
 use crate::predictive::{LeadModel, PredictCtx, PredictiveStatus, UpdateCtx};
 use crate::rejoin::{Rejoin, RejoinInput};
+use crate::risk::{late_braking_factor, risk_appetite, room_clearance_m, PairClearance};
 use crate::room::{room_violated, RoomCtx, RoomTracker};
 use crate::snapshot::{SnapshotBuffer, TrafficSnapshot};
 use crate::traffic_view::TrafficView;
@@ -160,6 +161,8 @@ pub struct Driver {
     opp_bound: bool,
     /// The defender's room obligations (Phase 5 A+B, B2).
     room: RoomTracker,
+    /// The risk appetite `r` of this driver (Amendment R1), fixed by the model.
+    risk: f64,
     /// Pace estimates and anomaly flags of the other cars (ADR-0012). Built from the
     /// driver's own TrafficView only; draws no random numbers.
     lead_model: LeadModel,
@@ -211,6 +214,7 @@ impl Driver {
         planner.set_ego_half_width(0.5 * params.dimensions.width);
         let stab_capacity = perception.stabilisation_delay_ticks() + 1;
         let preview_delay = perception.preview_delay_ticks();
+        let risk = risk_appetite(model.risk_tolerance, model.aggression);
         Ok(Driver {
             blue_flag: BlueFlagTransport::new(preview_delay),
             model,
@@ -223,6 +227,7 @@ impl Driver {
             pressure: None,
             opp_bound: false,
             room: RoomTracker::default(),
+            risk,
             lead_model: LeadModel::new(),
             last_sim_tick: 0,
             decision,
@@ -469,6 +474,7 @@ impl Driver {
                 pred: &pred_ctx,
                 a_brake,
                 tau,
+                risk: self.risk,
             }),
         });
         // 調停（R8）: Avoidance > BlueFlag > Engagement > Scenario。いずれも非活性なら
@@ -499,9 +505,21 @@ impl Driver {
                 ego_s: perceived.s,
                 ego_t: perceived.t,
                 ego: ego_body,
+                room_clearance: room_clearance_m(self.risk),
             },
             &|| next_corner_exit(obs.track, obs.trajectory, obs.speed_profile, s_p),
         );
+        // The engagement pair (Amendment R1): the latched opponent during an attack and the cars
+        // whose room obligation this car holds. Only they get the risk side clearance.
+        let mut pair = PairClearance::new(self.risk);
+        if let Some(b) = self.engagement.belief() {
+            if b.phase.in_attack() {
+                pair.push(b.opponent);
+            }
+        }
+        for id in self.room.held_ids() {
+            pair.push(id);
+        }
         let (target_offset, target_owner) = {
             let t_ref = obs.trajectory.t_at(s_p);
             let wanted = t_ref + target_offset;
@@ -512,6 +530,7 @@ impl Driver {
                 perceived.speed,
                 wanted,
                 room.bounds,
+                &pair,
             );
             let (target_offset, target_owner) = if clamped == wanted {
                 (target_offset, target_owner)
@@ -541,6 +560,21 @@ impl Driver {
             },
             None => intent,
         };
+        // Amendment R1: late braking on the attack line (Attack and Alongside only) scales the
+        // planning decel, never `v_cap`. `None` outside an attack, bitwise.
+        self.planner.set_late_braking(
+            self.engagement
+                .belief()
+                .filter(|b| {
+                    matches!(
+                        b.phase,
+                        crate::engagement::EngagementPhase::Attack
+                            | crate::engagement::EngagementPhase::Alongside
+                    )
+                })
+                .map(|_| late_braking_factor(self.risk))
+                .filter(|f| *f != 1.0),
+        );
         // Phase 5 A+B, A1: the felt slipstream raises the power-limited speed of the free target.
         // `None` (nothing felt, or not a power-limited station) changes nothing, bitwise.
         self.planner.set_tow_factor(tow_factor(

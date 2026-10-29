@@ -90,12 +90,13 @@ use crate::attack::{
 };
 use crate::decision::DriverMode;
 use crate::interaction::{
-    bumper_gap, conflict_speed, ConflictReq, D0_M, H_TOW_S, Q_OVERLAP_M, SIDE_CLEARANCE_M,
+    bumper_gap, conflict_speed, ConflictReq, D0_M, H_TOW_S, SIDE_CLEARANCE_M,
 };
 use crate::lateral::{GeometryCtx, KnotTable, LateralPath, PathOwner};
 use crate::perception::{PerceivedCar, PerceivedSelf};
 use crate::planner::{clamp_target, offset_transition_length, OffsetPath};
 use crate::predictive::PredictCtx;
+use crate::risk::{q_overlap_attacker_m, two_wide_extra_m, v_x_margin_m};
 use crate::traffic_gate::projected_half_extents;
 use crate::traffic_view::TrafficView;
 use crate::SIM_DT;
@@ -462,6 +463,9 @@ pub(crate) struct AttackEnv<'a> {
     pub a_brake: f64,
     /// `tau`: the perception delay plus the pedal lag [s].
     pub tau: f64,
+    /// The attacker's risk appetite `r` (Amendment R1): its Q threshold, `v_X` margin and
+    /// two-wide extra scale with it.
+    pub risk: f64,
 }
 
 /// Everything one machine step reads. All of it is already available to the Driver.
@@ -513,6 +517,8 @@ struct AttackState {
     abort_remaining: f64,
     /// The conflict station `s_x` (wrapped) [m].
     s_x: f64,
+    /// The predicted gap `v_X` keeps (the attacker's risk margin) [m].
+    d_pred: f64,
     /// The conflict bound `v_X` is armed (see the module documentation).
     armed: bool,
     /// The qualifying overlap `Q` has held on some tick of this attack.
@@ -917,6 +923,7 @@ impl EngagementMachine {
         st.armed.then_some(ConflictReq {
             opp_id: b.opponent,
             s_x: st.s_x,
+            d_pred: st.d_pred,
         })
     }
 
@@ -1082,7 +1089,12 @@ impl EngagementMachine {
             };
             let d_x = conflict_station(track, s, d_start, d_to, required, &t_attack, &t_lead);
             // (6) Two wide from the conflict station to the corner exit (track limits).
-            let needed = two_wide_width(env.ego_half_width, opp_hw, SIDE_CLEARANCE_M);
+            let needed = two_wide_width(
+                env.ego_half_width,
+                opp_hw,
+                SIDE_CLEARANCE_M,
+                two_wide_extra_m(env.risk),
+            );
             let width = |x: f64| {
                 let (right, left) = env.corridor.limit_bounds(x);
                 left - right
@@ -1103,6 +1115,7 @@ impl EngagementMachine {
                 v,
                 env.a_brake,
                 env.tau,
+                v_x_margin_m(env.risk),
             );
             if v_x < v {
                 worst = worst.max(Refusal::Bailout);
@@ -1129,6 +1142,7 @@ impl EngagementMachine {
             offset,
             abort_remaining: d_x,
             s_x,
+            d_pred: v_x_margin_m(env.risk),
             armed: true,
             q_seen: false,
             last_s: s,
@@ -1220,7 +1234,8 @@ impl EngagementMachine {
         // The qualifying overlap Q (B1): the nose at least `Q_OVERLAP_M` past the lead's tail and
         // the bodies laterally separated by the projected half widths.
         let lateral_gap = (i.perceived.t - opp.t).abs();
-        let q = ds <= sum_hl - Q_OVERLAP_M && lateral_gap >= env.ego_half_width + opp_hw;
+        let q = ds <= sum_hl - q_overlap_attacker_m(env.risk)
+            && lateral_gap >= env.ego_half_width + opp_hw;
         if q && !st.q_seen {
             st.q_seen = true;
             self.counters.q_reached = self.counters.q_reached.saturating_add(1);

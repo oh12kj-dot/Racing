@@ -30,6 +30,7 @@
 
 use crate::perception::PerceivedCar;
 use crate::predictive::{conflict_bound, expected_bound, PredictCtx};
+use crate::risk::PairClearance;
 use crate::traffic_gate::projected_half_extents;
 use crate::SIM_DT;
 use sim_line::PerformanceEnvelope;
@@ -218,6 +219,8 @@ pub(crate) struct ConflictReq {
     pub opp_id: u32,
     /// The conflict station (the abort station of the pass) [m].
     pub s_x: f64,
+    /// The predicted gap `v_X` keeps in place of `D_PRED_M` (the attacker's risk margin).
+    pub d_pred: f64,
 }
 
 /// `v_X` against the opponent `c` for the conflict station `req.s_x` [m/s] (`+inf` when it
@@ -235,12 +238,13 @@ pub(crate) fn conflict_speed(
     v: f64,
     a_brake: f64,
     tau: f64,
+    d_pred: f64,
 ) -> f64 {
     let gap = bumper_gap(c, ego_half_length);
     if pred.model.is_anomalous(c.id) {
         safe_speed(c.s_dot, gap, v, a_brake, tau)
     } else {
-        conflict_bound(pred, track, ego_s, c, gap, s_x, a_brake, tau)
+        conflict_bound(pred, track, ego_s, c, gap, s_x, a_brake, tau, d_pred)
     }
 }
 
@@ -445,6 +449,7 @@ pub(crate) fn side_clearance_target(
         ego_v,
         t_target,
         (f64::NEG_INFINITY, f64::INFINITY),
+        &PairClearance::NONE,
     )
 }
 
@@ -459,6 +464,7 @@ pub(crate) fn side_clearance_target_with_room(
     ego_v: f64,
     t_target: f64,
     room: (f64, f64),
+    pair: &PairClearance,
 ) -> f64 {
     let (ego_hl, ego_hw) = projected_half_extents(ego.half_length, ego.half_width, ego.yaw_rel);
     let mut lower = room.0;
@@ -475,7 +481,9 @@ pub(crate) fn side_clearance_target_with_room(
         if !(overlapping || look_ahead) {
             continue;
         }
-        let required = ego_hw + c_hw + SIDE_CLEARANCE_M;
+        // Inside an engagement pair the risk clearance applies (Amendment R1); every other car
+        // keeps the full one.
+        let required = ego_hw + c_hw + pair.for_car(c.id);
         if ego_t >= c.t {
             lower = lower.max(c.t + required);
         } else {
@@ -557,6 +565,7 @@ pub(crate) fn assess_with(
                     v,
                     a_brake,
                     tau,
+                    req.d_pred,
                 );
                 out.v_x = out.v_x.min(v_x);
                 if v_x < out.v_safe {

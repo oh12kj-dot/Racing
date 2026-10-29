@@ -306,9 +306,14 @@ pub(crate) fn conflict_station(
 }
 
 /// Track-limit width that two cars need side by side [m]: both bodies, the side clearance
-/// and [`W_TWO_EXTRA_M`].
-pub(crate) fn two_wide_width(ego_half_width: f64, opp_half_width: f64, clearance: f64) -> f64 {
-    2.0 * (ego_half_width + opp_half_width) + clearance + W_TWO_EXTRA_M
+/// and `extra` ([`W_TWO_EXTRA_M`] at risk 0, scaled by the attacker's risk, Amendment R1).
+pub(crate) fn two_wide_width(
+    ego_half_width: f64,
+    opp_half_width: f64,
+    clearance: f64,
+    extra: f64,
+) -> f64 {
+    2.0 * (ego_half_width + opp_half_width) + clearance + extra
 }
 
 /// Two-wide check: over the distances `[d_x, d_exit]` from the ego station `s` (stepping

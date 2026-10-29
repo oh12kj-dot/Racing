@@ -38,6 +38,7 @@ mod planner;
 mod predictive;
 mod r5b;
 mod rejoin;
+mod risk;
 mod room;
 mod snapshot;
 mod traffic_gate;

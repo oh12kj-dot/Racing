@@ -409,7 +409,7 @@ fn the_conflict_station_is_the_first_scanned_station_below_the_required_distance
 fn a_corner_that_cannot_hold_two_cars_is_not_two_wide() {
     let fx = fx();
     let track = &fx.track;
-    let needed = two_wide_width(0.95, 0.95, 0.6);
+    let needed = two_wide_width(0.95, 0.95, 0.6, W_TWO_EXTRA_M);
     assert!((needed - (2.0 * 1.9 + 0.6 + W_TWO_EXTRA_M)).abs() < 1e-12);
     // A 14 m corner passes.
     assert!(two_wide_ok(track, 500.0, 50.0, 300.0, needed, &|_| 14.0));

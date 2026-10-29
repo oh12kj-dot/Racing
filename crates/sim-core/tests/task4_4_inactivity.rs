@@ -230,7 +230,10 @@ fn t_core_task4_4_p1_offline_inactivity_matches_pristine_hash() {
                                                    // Re-frozen for Phase 5 A+B (docs/phase-5-overtaking-ab.md, B2: the defender's room obligation
                                                    // acts in the 24-car grid; isolated by disabling B2: the old value returns; A1 and the tow run
                                                    // do not change this run); the previous (b) was 0xe011_8805_ca6b_d53a.
-    const EXPECTED_B: u64 = 0xffc5_56e1_ad3f_7bed;
+                                                   // Re-frozen for Phase 5 A+B Amendment R1 (risk appetite: the engagement-pair margins scale with
+                                                   // r = 0.6 risk_tolerance + 0.4 aggression; isolated by forcing r = 0: the A+B value
+                                                   // 0xffc5_56e1_ad3f_7bed returns bitwise); the previous (b) was 0xffc5_56e1_ad3f_7bed.
+    const EXPECTED_B: u64 = 0x06bb_792b_7188_4e2c;
     const EXPECTED_C: u64 = 0xeabd_f31e_7fc4_6e82; // lateral redesign Amendment 2; previous 0x584b_9010_c234_f1be
 
     let a = scenario_a_hash();

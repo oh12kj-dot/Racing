@@ -310,6 +310,9 @@ pub struct Planner {
     /// The felt-slipstream factor `k_tow > 1` of the free target (Phase 5 A+B, A1). `None` (the
     /// default) leaves every expression as it was.
     k_tow: Option<f64>,
+    /// The late-braking factor on the planning decel `a_min` on the attack line (Phase 5 A+B
+    /// Amendment R1). `None` (the default) changes nothing.
+    late_braking: Option<f64>,
     /// The car's own designed lateral gain table (spec, precision). When set,
     /// [`Planner::interrupt_with_settling`] bounds the settling time by its closed-loop
     /// bandwidth above the blend start speed (Amendment 2 item 3). `None` (the default) is
@@ -364,6 +367,12 @@ impl Planner {
     /// `None` (nothing felt, or not a power-limited station) changes nothing.
     pub(crate) fn set_tow_factor(&mut self, k: Option<f64>) {
         self.k_tow = k;
+    }
+
+    /// Sets the late-braking factor for the next update (attack line, Attack and Alongside
+    /// only; Amendment R1): `a_min` is scaled, never `v_cap`.
+    pub(crate) fn set_late_braking(&mut self, f: Option<f64>) {
+        self.late_braking = f;
     }
 
     /// Sets the BlueFlag absolute speed cap [m/s] (B2 Amendment 4). `None` (default) is
@@ -612,7 +621,8 @@ impl Planner {
             if a_i < a_min {
                 a_min = a_i;
             }
-            let reachable = (v_i * v_i + 2.0 * a_min * ds_i).sqrt();
+            let a_plan = self.late_braking.map_or(a_min, |f| a_min * f);
+            let reachable = (v_i * v_i + 2.0 * a_plan * ds_i).sqrt();
             if reachable < v_horizon {
                 v_horizon = reachable;
             }

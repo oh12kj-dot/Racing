@@ -20,9 +20,7 @@
 
 use crate::attack::HOLD_PROBE_M;
 use crate::engagement::COMPLETE_MARGIN_M;
-use crate::interaction::{
-    room_bound, EgoBody, Q_OVERLAP_M, SIDE_CLEARANCE_M, SIDE_KEEP_OUT_LONG_MARGIN_M,
-};
+use crate::interaction::{room_bound, EgoBody, Q_OVERLAP_M, SIDE_KEEP_OUT_LONG_MARGIN_M};
 use crate::perception::PerceivedCar;
 use crate::traffic_gate::projected_half_extents;
 use sim_line::Trajectory;
@@ -65,6 +63,9 @@ pub(crate) struct RoomCtx<'a> {
     pub ego_t: f64,
     /// The ego's body.
     pub ego: EgoBody,
+    /// The clearance over the half widths the defender leaves (Amendment R1:
+    /// [`crate::risk::room_clearance_m`]; `SIDE_CLEARANCE_M` at risk 0).
+    pub room_clearance: f64,
 }
 
 /// The obligations a driver holds as a defender.
@@ -74,6 +75,11 @@ pub(crate) struct RoomTracker {
 }
 
 impl RoomTracker {
+    /// The cars whose room obligation is held now (the defender's engagement pairs).
+    pub(crate) fn held_ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.entries.iter().filter(|e| !e.done).map(|e| e.id)
+    }
+
     /// One update from the view (`cars` in any order). `corner_exit` is the distance from the ego
     /// to the exit of its next corner; it is called at most once, when an obligation starts.
     pub(crate) fn update(
@@ -101,7 +107,7 @@ impl RoomTracker {
             let (c_hl, c_hw) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
             let sum_hl = ego_hl + c_hl;
             let lateral = c.t - ctx.ego_t;
-            let required = ego_hw + c_hw + SIDE_CLEARANCE_M;
+            let required = ego_hw + c_hw + ctx.room_clearance;
             if let Some(e) = self.entries.iter_mut().find(|e| e.id == c.id) {
                 let fell_back = -c.ds > sum_hl + SIDE_KEEP_OUT_LONG_MARGIN_M;
                 let passed = c.ds >= sum_hl + COMPLETE_MARGIN_M;
