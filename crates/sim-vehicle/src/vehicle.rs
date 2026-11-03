@@ -79,6 +79,10 @@ struct WheelHeat {
     slip_power_w: [f64; 4],
     /// `|v_long|` のサブステップ平均 [m/s]。
     v_abs: [f64; 4],
+    /// `slip_power_w` のうち縦成分 `|Fx (v_long - spin r)|` [W]（読み取り専用テレメトリ、較正の診断用）。
+    slip_power_long_w: [f64; 4],
+    /// `slip_power_w` のうち横成分 `|Fy v_lat|` [W]（同上）。
+    slip_power_lat_w: [f64; 4],
 }
 
 /// 車両。
@@ -94,6 +98,9 @@ pub struct Vehicle {
     powertrain: Powertrain,
     /// タイヤモデルが有効ならそのコンパウンド（構築時に決まり、以後不変）。
     compound: Option<TyreCompoundParams>,
+    /// 読み取り専用テレメトリ: タイヤモデル有効時のみ積算するスリップ仕事 [J] の縦/横内訳
+    /// （`[wheel][0 = 縦, 1 = 横]`）。物理にも `consumables` にも一切フィードバックしない。
+    slip_energy_split_j: [[f64; 2]; 4],
     /// 最初の step でサスペンションの差分速度に偽のスパイクを出さないためのフラグ。
     initialized: bool,
 }
@@ -193,6 +200,7 @@ impl Vehicle {
             state,
             tyre: [TyreMemory::default(); 4],
             compound: init.compound,
+            slip_energy_split_j: [[0.0; 2]; 4],
             initialized: false,
         })
     }
@@ -210,6 +218,12 @@ impl Vehicle {
     /// タイヤモデルが有効ならそのコンパウンド。
     pub fn compound(&self) -> Option<&TyreCompoundParams> {
         self.compound.as_ref()
+    }
+
+    /// 読み取り専用テレメトリ: 車輪ごとの累積スリップ仕事 [J] の `[縦, 横]` 内訳
+    /// （タイヤモデル有効時のみ積算。無効なら常に 0）。和は `TyreThermalState::slip_energy_j`。
+    pub fn slip_energy_split_j(&self) -> [[f64; 2]; 4] {
+        self.slip_energy_split_j
     }
 
     /// 車輪の取り付け点（車体ローカル）。可視化とデバッグ用。
@@ -475,6 +489,8 @@ impl Vehicle {
         };
         let mut acc_slip_power = [0.0f64; 4];
         let mut acc_v_abs = [0.0f64; 4];
+        let mut acc_slip_long = [0.0f64; 4];
+        let mut acc_slip_lat = [0.0f64; 4];
 
         let sub_dt = dt / f64::from(WHEEL_SUBSTEPS);
         let mut acc_long = [0.0f64; 4];
@@ -515,8 +531,11 @@ impl Vehicle {
                     );
                     if grip_scale.is_some() {
                         // 接地点の滑り速度に対する仕事率 |Fx (v_long - spin r)| + |Fy v_lat|。
-                        acc_slip_power[i] += (out.force_long * (v_long - spin_now * radius)).abs()
-                            + (out.force_lat * v_lat).abs();
+                        let p_long = (out.force_long * (v_long - spin_now * radius)).abs();
+                        let p_lat = (out.force_lat * v_lat).abs();
+                        acc_slip_power[i] += p_long + p_lat;
+                        acc_slip_long[i] += p_long;
+                        acc_slip_lat[i] += p_lat;
                         acc_v_abs[i] += v_long.abs();
                     }
                     acc_long[i] += out.force_long;
@@ -570,6 +589,8 @@ impl Vehicle {
             Some(WheelHeat {
                 slip_power_w: acc_slip_power.map(|x| x / substeps),
                 v_abs: acc_v_abs.map(|x| x / substeps),
+                slip_power_long_w: acc_slip_long.map(|x| x / substeps),
+                slip_power_lat_w: acc_slip_lat.map(|x| x / substeps),
             })
         } else {
             None
@@ -594,6 +615,8 @@ impl Vehicle {
                 let i = w as usize;
                 let wheel = &self.state.wheels[i];
                 if wheel.grounded {
+                    self.slip_energy_split_j[i][0] += heat.slip_power_long_w[i] * dt;
+                    self.slip_energy_split_j[i][1] += heat.slip_power_lat_w[i] * dt;
                     compound.step_thermal(
                         &mut c.tyres[i],
                         heat.slip_power_w[i],
