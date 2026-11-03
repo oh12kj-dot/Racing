@@ -50,7 +50,9 @@ pub mod vehicle;
 pub use aero::AeroWake;
 #[cfg(feature = "serde")]
 pub use consumable::TyreCompoundFile;
-pub use consumable::{FuelParams, TyreCompoundParams, VehicleInit, TYRE_SCHEMA_VERSION};
+pub use consumable::{
+    tyre_size_factors, FuelParams, TyreCompoundParams, VehicleInit, TYRE_SCHEMA_VERSION,
+};
 pub use contact::ContactWrench;
 pub use ground::{FlatGround, GroundHit, GroundProbe};
 pub use input::ControlInput;

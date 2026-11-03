@@ -170,22 +170,37 @@ fn config_without_tyres_or_fuel_equals_consumables_off_and_models_switch_indepen
     assert!(w.vehicles()[id.0].vehicle.compound().is_some());
 }
 
-/// Amendment 1 check S1: tyres started in the window (90 C), no wear, three solo laps with the
-/// balanced driver -> at most one slide event per lap and a lap-mean `c_feel` of at least 0.98.
-#[test]
-#[ignore = "S1 currently FAILS (uncalibrated thermal model): 30/100/3 events per lap; run with --ignored"]
-fn s1_in_window_tyres_give_few_slide_events_and_a_calm_c_feel() {
-    let cfg = ConsumablesConfig {
-        start_tyre_temp_c: 90.0,
-        ..ConsumablesConfig::race_default()
+/// Result of the S1 solo run (three laps, balanced driver).
+struct S1 {
+    events: [u32; 3],
+    cfeel_mean: [f64; 3],
+    cfeel_min: f64,
+    off_ticks: [u32; 3],
+    ticks: [u32; 3],
+    beta_deg: Vec<f64>,
+}
+
+/// Amendment 2 (§12) S1 run: solo balanced driver, seed 0x6A05, laps 1-3 from the rolling start.
+fn s1_run(cfg: ConsumablesConfig) -> S1 {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/tracks/aoyama_ring.track.json");
+    let mut w = World::new(load_track(path).expect("track loads"));
+    let line = RacingLine::generate(w.track(), &params(), RacingLine::DEFAULT_STEP_M);
+    w.attach_racing_line(line);
+    w.set_consumables(Some(cfg));
+    let t = w.racing_line().unwrap().trajectory().t_at(GRID_S);
+    let rng = driver_rng(&Rng::from_seed(0x6A05), VehicleId(0));
+    let id = w
+        .spawn_with_driver_rolling(params(), GRID_S, t, DriverModel::balanced(), rng, 20.0)
+        .expect("spawn");
+    let mut out = S1 {
+        events: [0; 3],
+        cfeel_mean: [0.0; 3],
+        cfeel_min: f64::MAX,
+        off_ticks: [0; 3],
+        ticks: [0; 3],
+        beta_deg: Vec::new(),
     };
-    let (mut w, id) = world_with(Some(cfg));
-    let mut lap_events = [0u32; 3];
-    let mut lap_cfeel = [0.0f64; 3];
-    let mut lap_ticks = [0u32; 3];
-    let mut lap_beta_max = [0.0f64; 3];
-    let mut lap_beta_hi = [0u32; 3];
-    let mut lap_off = [0u32; 3];
     let mut prev_events = 0;
     let start_laps = w.vehicles()[id.0].laps_completed;
     for _ in 0..60 * 400 {
@@ -196,33 +211,90 @@ fn s1_in_window_tyres_give_few_slide_events_and_a_calm_c_feel() {
         w.step_sim_tick();
         let d = w.driver(id).unwrap();
         let ev = d.slide_events();
-        lap_events[lap] += ev - prev_events;
+        out.events[lap] += ev - prev_events;
         prev_events = ev;
-        lap_cfeel[lap] += d.grip_feel();
-        lap_ticks[lap] += 1;
-        let st = w.vehicles()[id.0].vehicle.state();
-        let v_fwd = st.velocity.dot(st.forward());
-        let v_right = st.velocity.dot(st.right());
-        let beta = if st.forward_speed().abs() < 0.5 {
-            0.0
-        } else {
-            v_right.atan2(v_fwd.max(1e-3)).abs().to_degrees()
-        };
-        lap_beta_max[lap] = lap_beta_max[lap].max(beta);
-        lap_beta_hi[lap] += u32::from(beta > 7.0);
-        lap_off[lap] += u32::from(!w.track().is_within_limits(w.vehicles()[id.0].coord));
+        out.cfeel_mean[lap] += d.grip_feel();
+        out.cfeel_min = out.cfeel_min.min(d.grip_feel());
+        out.ticks[lap] += 1;
+        // Perceived |beta| (the quantity the detector reads).
+        out.beta_deg.push(d.perceived().sideslip.abs().to_degrees());
+        out.off_ticks[lap] += u32::from(!w.track().is_within_limits(w.vehicles()[id.0].coord));
     }
     assert!(
-        lap_ticks.iter().all(|&n| n > 0),
-        "3 laps completed: {lap_ticks:?}"
+        out.ticks.iter().all(|&n| n > 0),
+        "3 laps completed: {:?}",
+        out.ticks
     );
-    let means: Vec<f64> = (0..3).map(|k| lap_cfeel[k] / lap_ticks[k] as f64).collect();
+    for k in 0..3 {
+        out.cfeel_mean[k] /= f64::from(out.ticks[k]);
+    }
+    out
+}
+
+fn s1_report(label: &str, r: &S1) {
+    let mut b = r.beta_deg.clone();
+    b.sort_by(|x, y| x.partial_cmp(y).unwrap());
+    let q = |f: f64| b[((b.len() - 1) as f64 * f) as usize];
     println!(
-        "S1 events/lap {lap_events:?} lap-mean c_feel {means:?} max|beta| {lap_beta_max:?} ticks beta>7deg {lap_beta_hi:?} off-track ticks {lap_off:?} ticks/lap {lap_ticks:?}"
+        "{label}: events/lap {:?} lap-mean c_feel {:?} min c_feel {:.4} off-track ticks {:?} ticks/lap {:?} |beta| p50 {:.2} p90 {:.2} p99 {:.2} max {:.2} deg",
+        r.events, r.cfeel_mean, r.cfeel_min, r.off_ticks, r.ticks, q(0.5), q(0.9), q(0.99), q(1.0)
     );
-    assert!(
-        lap_events.iter().all(|&e| e <= 1),
-        "events/lap {lap_events:?}"
-    );
-    assert!(means.iter().all(|&m| m >= 0.98), "c_feel {means:?}");
+}
+
+/// The constant-grip compound of §12: no slip heating, no flex heating, no wear, `T_env = T0 = 90 C`,
+/// so the true grip factor is exactly `f_w(start_wear)` for the whole run. Fuel off (as in the
+/// `diag-slide-const-grip` evidence).
+fn const_grip_config(start_wear: f64) -> ConsumablesConfig {
+    let base = ConsumablesConfig::race_default();
+    let mut c = base.compound.expect("tyre model on");
+    c.eta_heat = 0.0;
+    c.c_flex = 0.0;
+    c.k_wear_per_j = 0.0;
+    c.t_env_c = 90.0;
+    ConsumablesConfig {
+        compound: Some(c),
+        start_fuel_kg: None,
+        start_tyre_temp_c: 90.0,
+        start_tyre_wear: start_wear,
+        ..base
+    }
+}
+
+/// Amendment 2 S1-neg (before calibration): constant-grip compound, new tyres (g = 1) ->
+/// at most one slide event per lap, lap-mean `c_feel` >= 0.98 each lap, 0 off-track.
+#[test]
+#[ignore = "Amendment 2 S1-neg instrument; run with --ignored --nocapture"]
+fn s1_neg_constant_grip_new_tyres_give_few_slide_events() {
+    let r = s1_run(const_grip_config(0.0));
+    s1_report("S1-neg", &r);
+    assert!(r.events.iter().all(|&e| e <= 1), "events/lap {:?}", r.events);
+    assert!(r.cfeel_mean.iter().all(|&m| m >= 0.98), "{:?}", r.cfeel_mean);
+    assert!(r.off_ticks.iter().all(|&n| n == 0), "{:?}", r.off_ticks);
+}
+
+/// Amendment 2 S1-pos: start wear 1.0 (true g = f_w(1.0) = 0.82, belief g_prior = 1.0) -> at least
+/// 3 events over laps 1-3 and min `c_feel` <= 0.97. Off-track is allowed (and printed).
+#[test]
+#[ignore = "Amendment 2 S1-pos instrument; run with --ignored --nocapture"]
+fn s1_pos_constant_grip_worn_tyres_are_felt() {
+    let r = s1_run(const_grip_config(1.0));
+    s1_report("S1-pos", &r);
+    assert!(r.events.iter().sum::<u32>() >= 3, "events/lap {:?}", r.events);
+    assert!(r.cfeel_min <= 0.97, "min c_feel {}", r.cfeel_min);
+}
+
+/// Original S1 re-run after calibration (Amendment 2): tyres started in the window (90 C), no wear,
+/// calibrated compound -> the S1-neg limits.
+#[test]
+#[ignore = "run after the Amendment 2 calibration is accepted; --ignored --nocapture"]
+fn s1_in_window_tyres_give_few_slide_events_and_a_calm_c_feel() {
+    let cfg = ConsumablesConfig {
+        start_tyre_temp_c: 90.0,
+        ..ConsumablesConfig::race_default()
+    };
+    let r = s1_run(cfg);
+    s1_report("S1", &r);
+    assert!(r.events.iter().all(|&e| e <= 1), "events/lap {:?}", r.events);
+    assert!(r.cfeel_mean.iter().all(|&m| m >= 0.98), "{:?}", r.cfeel_mean);
+    assert!(r.off_ticks.iter().all(|&n| n == 0), "{:?}", r.off_ticks);
 }

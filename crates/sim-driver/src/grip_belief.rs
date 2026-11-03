@@ -5,7 +5,7 @@
 //! `grip_usage` は読まない**（U11 のソーステストが検査する）。
 //! - 知覚遅延越しのダッシュ表示（[`DashReading`]: 量子化済みのタイヤ温度・燃料・ラップ数）。
 //! - シリーズが公表するコンパウンド資料（[`CompoundBrief`]）。
-//! - 自車の認知状態（車体スリップ角、横方向の経路誤差）— スライド検知の「感触」。
+//! - 自車の認知状態（車体スリップ角）— スライド検知の「感触」。
 //!
 //! 乱数を引かず、固定順序の四則演算のみ（決定的）。出力は `g_plan` / `m_plan` で、
 //! Planner の `v_cap` と縮尺済みエンベロープにだけ効く（制御量は `ControlInput` のみ。原則 1）。
@@ -34,12 +34,11 @@ const C_FEEL_FLOOR: f64 = 0.92;
 /// `c_feel` が 1.0 へ戻る時定数 [s]。
 const C_FEEL_TAU_S: f64 = 60.0;
 
-/// スライドとみなす車体スリップ角 [rad]（7.0 deg。gt_proto_a の通常のレース中は 4-5 deg）。
-const SLIDE_SIDESLIP_RAD: f64 = 7.0 * std::f64::consts::PI / 180.0;
+/// スライドとみなす車体スリップ角 [rad]（10.0 deg、Amendment 2 (C)。グリップ 1 の通常走行では
+/// 認知 |beta| の p99 が 7.44 deg、最大 8.64 deg）。横方向の経路誤差の分岐は無い（通常の追従誤差）。
+const SLIDE_SIDESLIP_RAD: f64 = 10.0 * std::f64::consts::PI / 180.0;
 /// スライド条件が連続して成り立つ必要がある tick 数（0.15 s @ 60 Hz）。
 const SLIDE_PERSIST_TICKS: u32 = 9;
-/// スライドとみなす横方向経路誤差 [m]（拡大中のとき）。
-const SLIDE_LAT_ERR_M: f64 = 0.6;
 /// スライド事象の不応期 [tick]（1 s）。同じスライドを雑音で数え直さない。
 const SLIDE_REFRACTORY_TICKS: u32 = (1.0 / SIM_DT + 0.5) as u32;
 
@@ -121,7 +120,6 @@ pub(crate) struct GripBelief {
     slide_run: u32,
     /// 現在の連続区間でもう事象を数えたか（条件が解けるまで次を数えない）。
     fired: bool,
-    prev_lat_err: Option<f64>,
     refractory: u32,
 }
 
@@ -132,7 +130,6 @@ impl GripBelief {
             slide_events: 0,
             slide_run: 0,
             fired: false,
-            prev_lat_err: None,
             refractory: 0,
         }
     }
@@ -149,18 +146,12 @@ impl GripBelief {
 
     /// 感触チャネルを 1 tick 進める: `c_feel` を 1.0 へ緩和し、スライド事象で下げる。
     ///
-    /// スライド条件 = 認知した車体スリップ角 `|beta| > 7.0 deg`、または横方向の経路誤差
-    /// `> 0.6 m` かつ拡大中（`lat_err` は `|認知 t - 前 tick の目標 t|`、初回は `None`）。
+    /// スライド条件 = 認知した車体スリップ角 `|beta| > 10.0 deg`（Amendment 2 (C)）。
     /// 条件が 9 tick（0.15 s）連続したとき 1 事象。事象後 1 s は不応期で、
     /// 次の事象の前に条件が一度解けていなければならない（長いスライドは 1 回）。
-    pub(crate) fn feel(&mut self, sideslip: f64, lat_err: Option<f64>) {
+    pub(crate) fn feel(&mut self, sideslip: f64) {
         self.c_feel += (1.0 - self.c_feel) * (SIM_DT / C_FEEL_TAU_S);
-        let growing = match (lat_err, self.prev_lat_err) {
-            (Some(e), Some(p)) => e > SLIDE_LAT_ERR_M && e > p,
-            _ => false,
-        };
-        self.prev_lat_err = lat_err;
-        let slide = sideslip.abs() > SLIDE_SIDESLIP_RAD || growing;
+        let slide = sideslip.abs() > SLIDE_SIDESLIP_RAD;
         self.refractory = self.refractory.saturating_sub(1);
         if slide {
             self.slide_run = self.slide_run.saturating_add(1);
@@ -279,28 +270,28 @@ mod tests {
     /// Feeds `n` ticks of constant sideslip.
     fn hold(gb: &mut GripBelief, beta_deg: f64, n: u32) {
         for _ in 0..n {
-            gb.feel(beta_deg.to_radians(), None);
+            gb.feel(beta_deg.to_radians());
         }
     }
 
     /// One distinct slide event followed by a calm second (clears condition and refractory).
     fn one_event(gb: &mut GripBelief) {
-        hold(gb, 8.0, SLIDE_PERSIST_TICKS);
+        hold(gb, 11.0, SLIDE_PERSIST_TICKS);
         hold(gb, 0.0, SLIDE_REFRACTORY_TICKS + 1);
     }
 
     #[test]
     fn a_sustained_slide_counts_once_and_lowers_c_feel_by_one_percent() {
         let mut gb = GripBelief::new();
-        hold(&mut gb, 7.5, SLIDE_PERSIST_TICKS);
+        hold(&mut gb, 10.5, SLIDE_PERSIST_TICKS);
         assert_eq!(gb.slide_events(), 1);
         assert!((gb.c_feel() - 0.99).abs() < 1e-3, "{}", gb.c_feel());
         // Staying in the slide (well past the 1 s refractory) is still one event.
-        hold(&mut gb, 7.5, 3 * SLIDE_REFRACTORY_TICKS);
+        hold(&mut gb, 10.5, 3 * SLIDE_REFRACTORY_TICKS);
         assert_eq!(gb.slide_events(), 1);
         // Once the condition clears and the refractory has run out, a new slide counts.
         hold(&mut gb, 0.0, 1);
-        hold(&mut gb, 7.5, SLIDE_PERSIST_TICKS);
+        hold(&mut gb, 10.5, SLIDE_PERSIST_TICKS);
         assert_eq!(gb.slide_events(), 2);
     }
 
@@ -316,10 +307,12 @@ mod tests {
             hold(&mut gb, 0.0, 1);
         }
         assert_eq!(gb.slide_events(), 0);
-        // Normal racing sideslip (5 deg, and just under 7 deg) never counts.
+        // Normal racing sideslip (5 deg, the clean-driving maximum 8.64 deg, and 9.9 deg) never
+        // counts, however long it persists.
         let mut quiet = GripBelief::new();
         hold(&mut quiet, 5.0, 1200);
-        hold(&mut quiet, 6.9, 1200);
+        hold(&mut quiet, 8.64, 1200);
+        hold(&mut quiet, 9.9, 1200);
         assert_eq!(quiet.slide_events(), 0);
         assert_eq!(quiet.c_feel(), 1.0);
     }
@@ -327,11 +320,11 @@ mod tests {
     #[test]
     fn refractory_blocks_a_second_event_until_a_second_has_passed() {
         let mut gb = GripBelief::new();
-        hold(&mut gb, 8.0, SLIDE_PERSIST_TICKS);
+        hold(&mut gb, 11.0, SLIDE_PERSIST_TICKS);
         assert_eq!(gb.slide_events(), 1);
         // Clear briefly, then slide again inside the refractory: not counted.
         hold(&mut gb, 0.0, 5);
-        hold(&mut gb, 8.0, SLIDE_PERSIST_TICKS + 5);
+        hold(&mut gb, 11.0, SLIDE_PERSIST_TICKS + 5);
         assert_eq!(gb.slide_events(), 1);
     }
 
@@ -347,7 +340,7 @@ mod tests {
         // Relaxation: after a few time constants it is back near 1.0, monotonically.
         let mut prev = gb.c_feel();
         for _ in 0..(5.0 * C_FEEL_TAU_S / SIM_DT) as usize {
-            gb.feel(0.0, None);
+            gb.feel(0.0);
             assert!(gb.c_feel() >= prev - 1e-15 && gb.c_feel() <= 1.0);
             prev = gb.c_feel();
         }
@@ -364,37 +357,31 @@ mod tests {
         assert!(gb.c_feel() >= C_FEEL_FLOOR);
         let mut hard = GripBelief::new();
         hard.c_feel = 0.925;
-        hold(&mut hard, 8.0, SLIDE_PERSIST_TICKS);
+        hold(&mut hard, 11.0, SLIDE_PERSIST_TICKS);
         assert_eq!(hard.c_feel(), C_FEEL_FLOOR);
     }
 
+    /// Amendment 2 (C): the threshold is 10 deg: 9.9 never counts, 10.1 for 9 ticks counts once.
     #[test]
-    fn lateral_error_counts_only_when_large_growing_and_sustained() {
-        let mut gb = GripBelief::new();
-        gb.feel(0.0, Some(0.7)); // first sample: nothing to compare with
-                                 // Large and growing for 9 ticks -> one event on the 9th.
-        for k in 1..=SLIDE_PERSIST_TICKS {
-            assert_eq!(gb.slide_events(), 0);
-            gb.feel(0.0, Some(0.7 + 0.01 * k as f64));
-        }
-        assert_eq!(gb.slide_events(), 1);
-        // Growing for only 8 ticks: nothing.
+    fn the_slide_threshold_is_ten_degrees_and_there_is_no_lateral_error_branch() {
+        let mut below = GripBelief::new();
+        hold(&mut below, 9.9, 3000);
+        assert_eq!(below.slide_events(), 0);
+        assert_eq!(below.c_feel(), 1.0);
+        // Negative sideslip counts the same way (|beta|).
+        let mut above = GripBelief::new();
+        hold(&mut above, -10.1, SLIDE_PERSIST_TICKS);
+        assert_eq!(above.slide_events(), 1);
+        // Just above for one tick fewer than the persistence: nothing.
         let mut short = GripBelief::new();
-        short.feel(0.0, Some(0.7));
-        for k in 1..SLIDE_PERSIST_TICKS {
-            short.feel(0.0, Some(0.7 + 0.01 * k as f64));
-        }
-        short.feel(0.0, Some(0.0));
+        hold(&mut short, 10.1, SLIDE_PERSIST_TICKS - 1);
+        hold(&mut short, 0.0, 1);
         assert_eq!(short.slide_events(), 0);
-        // Large but shrinking, and growing but small: never.
-        let mut shrinking = GripBelief::new();
-        let mut small = GripBelief::new();
-        for k in 0..60 {
-            shrinking.feel(0.0, Some(2.0 - 0.01 * k as f64));
-            small.feel(0.0, Some(0.2 + 0.005 * k as f64));
-        }
-        assert_eq!(shrinking.slide_events(), 0);
-        assert_eq!(small.slide_events(), 0);
+        // 10.1 deg for 9 ticks, a calm second, then again: two events (refractory + clear).
+        let mut two = GripBelief::new();
+        one_event(&mut two);
+        hold(&mut two, 10.1, SLIDE_PERSIST_TICKS);
+        assert_eq!(two.slide_events(), 2);
     }
 
     #[test]
@@ -422,7 +409,7 @@ mod tests {
             let mut out = Vec::new();
             for k in 0..2000 {
                 let beta = ((k % 300) as f64 - 150.0) * 0.001;
-                gb.feel(beta, Some((k % 97) as f64 * 0.01));
+                gb.feel(beta);
                 out.push(
                     gb.plan(
                         &brief(),

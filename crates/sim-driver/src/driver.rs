@@ -335,10 +335,7 @@ impl Driver {
         // only. Formed only with the dash, the brief and the car's profile family; otherwise
         // `env_eff` is `None` and every consumer below reads the nominal envelope and the
         // reference profile exactly as before.
-        let lat_err = self
-            .have_plan
-            .then(|| (perceived.t - self.last_plan.t_target).abs());
-        let grip_plan = self.form_grip_belief(&perceived, lat_err, obs.profile_family.is_some());
+        let grip_plan = self.form_grip_belief(&perceived, obs.profile_family.is_some());
         self.last_grip = grip_plan;
         let env_eff = grip_plan.map(|p| scaled_envelope(&self.envelope, p.g_plan, p.m_plan));
         let envelope: &PerformanceEnvelope = env_eff.as_ref().unwrap_or(&self.envelope);
@@ -817,11 +814,10 @@ impl Driver {
     fn form_grip_belief(
         &mut self,
         perceived: &PerceivedSelf,
-        lat_err: Option<f64>,
         has_family: bool,
     ) -> Option<GripPlan> {
         let brief = self.compound_brief?;
-        self.grip.feel(perceived.sideslip, lat_err);
+        self.grip.feel(perceived.sideslip);
         if !has_family {
             return None;
         }

@@ -111,8 +111,8 @@ Defaults (`TyreCompoundParams`, all serde-defaulted):
 | param | value | anchor |
 |---|---|---|
 | `mu_scale` | 1.00 | medium = current mu0 1.50 (GT3 slick 1.5-1.6) |
-| `c_th_j_per_k` | 9000 | ~5 kg active rubber x 1.7 kJ/kgK |
-| `h0_w_per_k`, `h1_w_per_k_per_mps` | 8, 0.9 | tau = C/h ~ 170 s (~2 laps) at 50 m/s |
+| `c_th_j_per_k` | 18000 (Amendment 2; was 9000) | whole lumped tyre ~10.6 kg x 1.7 kJ/kgK, for `s_i = 1` |
+| `h0_w_per_k`, `h1_w_per_k_per_mps` | 16, 1.8 (Amendment 2; were 8, 0.9) | ~95 W/K at 44 m/s; tau = C/h ~ 170 s (~2 laps) |
 | `c_flex` | 0.012 | rolling-resistance hysteresis ~1.2 % (straight-line ~70 C) |
 | `eta_heat` | 0.5 (**calibrated**) | fraction of slip power into tread |
 | `t_env_c` | 30 | (air 25 + track 35)/2; moves to surface probe in Phase 7 |

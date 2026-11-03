@@ -15,7 +15,7 @@
 //! 一切走らない（`Option` で分岐するだけ。`1.0` を掛けず、既存の演算順序も変えない）。
 
 use crate::aero::{aero_loads, AeroWake};
-use crate::consumable::{TyreCompoundParams, VehicleInit};
+use crate::consumable::{tyre_size_factors, TyreCompoundParams, VehicleInit};
 use crate::contact::ContactWrench;
 use crate::ground::GroundProbe;
 use crate::input::ControlInput;
@@ -98,6 +98,9 @@ pub struct Vehicle {
     powertrain: Powertrain,
     /// タイヤモデルが有効ならそのコンパウンド（構築時に決まり、以後不変）。
     compound: Option<TyreCompoundParams>,
+    /// タイヤサイズ係数 `s_i`（乾燥静的コーナー荷重 / 4 輪平均、Amendment 2 (A)）。構築時に決まる
+    /// パラメータで状態ではない。タイヤモデル有効時の熱・摩耗更新にだけ使う。
+    tyre_size: [f64; 4],
     /// 読み取り専用テレメトリ: タイヤモデル有効時のみ積算するスリップ仕事 [J] の縦/横内訳
     /// （`[wheel][0 = 縦, 1 = 横]`）。物理にも `consumables` にも一切フィードバックしない。
     slip_energy_split_j: [[f64; 2]; 4],
@@ -155,6 +158,7 @@ impl Vehicle {
         }
         need_range("init.start_tyre_wear", init.start_tyre_wear, 0.0, 1.0)?;
         let derived = Derived::new(&params);
+        let derived_static_load = derived.static_load;
         let orientation = Quat::from_axis_angle(Vec3::Y, yaw);
         let forward = orientation * Vec3::X;
         let forward_speed = velocity.dot(forward);
@@ -200,6 +204,7 @@ impl Vehicle {
             state,
             tyre: [TyreMemory::default(); 4],
             compound: init.compound,
+            tyre_size: tyre_size_factors(derived_static_load),
             slip_energy_split_j: [[0.0; 2]; 4],
             initialized: false,
         })
@@ -218,6 +223,11 @@ impl Vehicle {
     /// タイヤモデルが有効ならそのコンパウンド。
     pub fn compound(&self) -> Option<&TyreCompoundParams> {
         self.compound.as_ref()
+    }
+
+    /// タイヤサイズ係数 `s_i`（WheelIndex 順、平均 1）。読み取り専用。
+    pub fn tyre_size_factors(&self) -> [f64; 4] {
+        self.tyre_size
     }
 
     /// 読み取り専用テレメトリ: 車輪ごとの累積スリップ仕事 [J] の `[縦, 横]` 内訳
@@ -619,6 +629,7 @@ impl Vehicle {
                     self.slip_energy_split_j[i][1] += heat.slip_power_lat_w[i] * dt;
                     compound.step_thermal(
                         &mut c.tyres[i],
+                        self.tyre_size[i],
                         heat.slip_power_w[i],
                         wheel.load,
                         heat.v_abs[i],
@@ -627,7 +638,7 @@ impl Vehicle {
                     );
                 } else {
                     // 接地していない車輪は発熱 0 のまま放熱だけ続ける（接地点速度は定義できないので 0）。
-                    compound.step_thermal(&mut c.tyres[i], 0.0, 0.0, 0.0, false, dt);
+                    compound.step_thermal(&mut c.tyres[i], self.tyre_size[i], 0.0, 0.0, 0.0, false, dt);
                 }
             }
         }

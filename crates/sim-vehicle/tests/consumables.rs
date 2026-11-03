@@ -65,9 +65,9 @@ fn tyre_asset_loads_and_matches_contract_table() {
     let c = compound();
     assert_eq!(c, TyreCompoundParams::default());
     assert_eq!(c.mu_scale, 1.00);
-    assert_eq!(c.c_th_j_per_k, 9000.0);
-    assert_eq!(c.h0_w_per_k, 8.0);
-    assert_eq!(c.h1_w_per_k_per_mps, 0.9);
+    assert_eq!(c.c_th_j_per_k, 18000.0);
+    assert_eq!(c.h0_w_per_k, 16.0);
+    assert_eq!(c.h1_w_per_k_per_mps, 1.8);
     assert_eq!(c.c_flex, 0.012);
     assert_eq!(c.eta_heat, 0.5);
     assert_eq!(c.t_env_c, 30.0);
@@ -358,4 +358,22 @@ fn debug_output_without_consumables_is_byte_identical_to_pre_6a() {
         },
     );
     assert!(format!("{:?}", on.state()).contains("consumables"));
+}
+
+/// Amendment 2 (A) pre-check: the size factors come from the dry static corner loads, have mean 1,
+/// and the rear/front ratio is reported (contract requires >= 1.23 before any calibration run).
+#[test]
+fn tyre_size_factors_come_from_dry_static_corner_loads() {
+    let v = car_with(25.0, VehicleInit::default());
+    let s = v.tyre_size_factors();
+    assert!((s.iter().sum::<f64>() / 4.0 - 1.0).abs() < 1.0e-15);
+    assert_eq!(s[0], s[1]);
+    assert_eq!(s[2], s[3]);
+    let p = params();
+    let loads: [f64; 4] = WheelIndex::ALL.map(|w| p.static_wheel_load(w));
+    assert_eq!(s, tyre_size_factors(loads));
+    let r_s = s[2] / s[0];
+    println!("PRECHECK s_front {} s_rear {} r_s {}", s[0], s[2], r_s);
+    // gt_proto_a: 45 % front static distribution -> s_rear / s_front = 0.55 / 0.45.
+    assert!((r_s - 0.55 / 0.45).abs() < 1.0e-12);
 }

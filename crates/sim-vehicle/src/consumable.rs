@@ -24,7 +24,7 @@ pub const TYRE_SCHEMA_VERSION: u32 = 1;
 pub struct TyreCompoundParams {
     /// 摩擦係数への倍率。medium = 現行 `mu0`（1.50）そのまま。
     pub mu_scale: f64,
-    /// 熱容量 [J/K]。活性ゴム約 5 kg x 1.7 kJ/(kg K)。
+    /// 熱容量 [J/K]（`s_i = 1` の車輪）。タイヤ全体約 10.6 kg x 1.7 kJ/(kg K)（Amendment 2 (B)）。
     pub c_th_j_per_k: f64,
     /// 放熱係数の速度に依らない項 [W/K]。
     pub h0_w_per_k: f64,
@@ -62,9 +62,9 @@ impl Default for TyreCompoundParams {
     fn default() -> Self {
         TyreCompoundParams {
             mu_scale: 1.00,
-            c_th_j_per_k: 9000.0,
-            h0_w_per_k: 8.0,
-            h1_w_per_k_per_mps: 0.9,
+            c_th_j_per_k: 18000.0,
+            h0_w_per_k: 16.0,
+            h1_w_per_k_per_mps: 1.8,
             c_flex: 0.012,
             eta_heat: 0.5,
             t_env_c: 30.0,
@@ -116,8 +116,16 @@ impl TyreCompoundParams {
         }
     }
 
-    /// 1 輪を 1 物理ステップ（明示オイラー）進める。
+    /// 1 輪を 1 物理ステップ（明示オイラー）進める（Amendment 2 (A) のサイズ係数 `s_i` つき）。
     ///
+    /// ```text
+    /// s C dT/dt = eta P_slip + P_flex - s (h0 + h1 |v|) (T - T_env)
+    /// dw/dt     = k_wear (P_slip / s) (1 + k_hot max(0, T - T_opt))
+    /// ```
+    ///
+    /// `size = 1.0` なら `s * C == C`、`s * h == h`、`P / 1.0 == P` でビット単位で §3.2 の旧式と一致する。
+    ///
+    /// - `size`: タイヤサイズ係数 `s_i`（[`tyre_size_factors`]、平均 1）
     /// - `p_slip_w`: サブステップ平均のスリップ仕事率 [W]
     /// - `load_n`: 垂直荷重 [N]
     /// - `v_abs`: サブステップ平均の `|v_long|` [m/s]
@@ -127,6 +135,7 @@ impl TyreCompoundParams {
     pub(crate) fn step_thermal(
         &self,
         s: &mut TyreThermalState,
+        size: f64,
         p_slip_w: f64,
         load_n: f64,
         v_abs: f64,
@@ -141,10 +150,10 @@ impl TyreCompoundParams {
         let h = self.h0_w_per_k + self.h1_w_per_k_per_mps * v_abs;
         let heat = self.eta_heat * p_slip + p_flex;
         let t_old = s.temp_c;
-        let t_new = t_old + dt / self.c_th_j_per_k * (heat - h * (t_old - self.t_env_c));
+        let t_new = t_old + dt / (size * self.c_th_j_per_k) * (heat - size * h * (t_old - self.t_env_c));
 
         let hot = (t_old - self.t_opt_c).max(0.0);
-        let dw = self.k_wear_per_j * p_slip * (1.0 + self.k_hot_per_c * hot);
+        let dw = self.k_wear_per_j * (p_slip / size) * (1.0 + self.k_hot_per_c * hot);
         let w_new = (s.wear + dw * dt).min(1.0);
 
         s.temp_c = t_new;
@@ -222,6 +231,15 @@ impl TyreCompoundFile {
         file.params.validate()?;
         Ok(file)
     }
+}
+
+/// タイヤサイズ係数 `s_i = Fz_nom_i / mean_j(Fz_nom_j)`（Amendment 2 (A)、平均 1）。
+///
+/// 実車は車軸の荷重に合わせたサイズのタイヤを履く（後輪の方が幅広）ので、トレッド質量・放熱面・
+/// 摩耗可能なゴムは乾燥静的コーナー荷重に比例する。構築時に一度だけ決まるパラメータで、状態ではない。
+pub fn tyre_size_factors(static_load_n: [f64; 4]) -> [f64; 4] {
+    let mean = (static_load_n[0] + static_load_n[1] + static_load_n[2] + static_load_n[3]) / 4.0;
+    static_load_n.map(|l| l / mean)
 }
 
 /// 燃料と質量増分（契約 §3.3）。spec.json の任意の `fuel` セクション。
@@ -367,7 +385,7 @@ mod tests {
             } else {
                 3000.0 + (i % 13) as f64 * 500.0
             };
-            p.step_thermal(&mut s, power, 4000.0, 50.0, true, 1.0 / 240.0);
+            p.step_thermal(&mut s, 1.0, power, 4000.0, 50.0, true, 1.0 / 240.0);
             assert!(s.wear >= prev, "wear decreased at {i}");
             assert!(s.wear <= 1.0);
             prev = s.wear;
@@ -394,7 +412,7 @@ mod tests {
                 };
                 let load = 3000.0 + (i % 29) as f64 * 40.0;
                 heat_integral += (p.eta_heat * p_slip + p.c_flex * load * v) * dt;
-                p.step_thermal(&mut s, p_slip, load, v, true, dt);
+                p.step_thermal(&mut s, 1.0, p_slip, load, v, true, dt);
                 let hi = t0.max(p.t_env_c) + heat_integral / p.c_th_j_per_k + 1.0e-9;
                 assert!(
                     s.temp_c >= lo && s.temp_c <= hi,
@@ -414,7 +432,7 @@ mod tests {
             let mut prev_gap = (t0 - p.t_env_c).abs();
             for _ in 0..(240 * 1125 * 12) {
                 // 接地していない車輪: 発熱 0、放熱のみ（v は 0）。
-                p.step_thermal(&mut s, 0.0, 0.0, 0.0, false, dt);
+                p.step_thermal(&mut s, 1.0, 0.0, 0.0, 0.0, false, dt);
                 let gap = (s.temp_c - p.t_env_c).abs();
                 assert!(gap <= prev_gap + 1.0e-12);
                 prev_gap = gap;
@@ -440,13 +458,77 @@ mod tests {
             let steps = (30.0 * tau / dt) as usize;
             let mut s = p.initial_state(p.t_env_c, 0.0);
             for _ in 0..steps {
-                p.step_thermal(&mut s, p_slip, load, v, true, dt);
+                p.step_thermal(&mut s, 1.0, p_slip, load, v, true, dt);
             }
             assert!(
                 (s.temp_c - expected).abs() < 1.0e-6,
                 "P_slip={p_slip}: T={} expected {expected}",
                 s.temp_c
             );
+        }
+    }
+
+    /// Amendment 2 (A): `s_i` の平均は 1、荷重に比例する。
+    #[test]
+    fn size_factors_have_mean_one_and_follow_the_load() {
+        let s = tyre_size_factors([4000.0, 4000.0, 6000.0, 6000.0]);
+        assert!((s.iter().sum::<f64>() / 4.0 - 1.0).abs() < 1.0e-15);
+        assert_eq!(s[0], 0.8);
+        assert_eq!(s[2], 1.2);
+        assert!((s[2] / s[0] - 1.5).abs() < 1.0e-15);
+        // 荷重が等しければ全輪 1（旧 §3.2 の形）。
+        assert_eq!(tyre_size_factors([3000.0; 4]), [1.0; 4]);
+    }
+
+    /// `s = 1` は旧 §3.2 の式にビット単位で一致する。
+    #[test]
+    fn unit_size_reduces_to_the_original_update() {
+        let p = c();
+        let dt = 1.0 / 240.0;
+        let mut s = p.initial_state(60.0, 0.1);
+        let (mut t, mut w) = (60.0f64, 0.1f64);
+        for i in 0..20_000 {
+            let p_slip = 2000.0 + (i % 23) as f64 * 311.0;
+            let load = 3000.0 + (i % 31) as f64 * 53.0;
+            let v = 10.0 + (i % 211) as f64 * 0.21;
+            // 旧式（Amendment 2 以前）をそのまま書く。
+            let h = p.h0_w_per_k + p.h1_w_per_k_per_mps * v;
+            let heat = p.eta_heat * p_slip + p.c_flex * load * v;
+            let t_new = t + dt / p.c_th_j_per_k * (heat - h * (t - p.t_env_c));
+            let hot = (t - p.t_opt_c).max(0.0);
+            let w_new = (w + p.k_wear_per_j * p_slip * (1.0 + p.k_hot_per_c * hot) * dt).min(1.0);
+            t = t_new;
+            w = w_new;
+            p.step_thermal(&mut s, 1.0, p_slip, load, v, true, dt);
+            assert_eq!(s.temp_c.to_bits(), t.to_bits(), "T at {i}");
+            assert_eq!(s.wear.to_bits(), w.to_bits(), "w at {i}");
+        }
+    }
+
+    /// 同じ入力ならサイズが大きい車輪ほど dT/dt も dw/dt も小さく、定常温度は `T_env + heat / (s h)`。
+    #[test]
+    fn larger_size_lowers_heating_and_wear_rate_for_equal_input() {
+        let p = c();
+        let dt = 1.0 / 240.0;
+        let mut small = p.initial_state(60.0, 0.0);
+        let mut big = p.initial_state(60.0, 0.0);
+        p.step_thermal(&mut small, 0.9, 12_000.0, 4000.0, 40.0, true, dt);
+        p.step_thermal(&mut big, 1.1, 12_000.0, 4000.0, 40.0, true, dt);
+        assert!(big.temp_c - 60.0 > 0.0 && small.temp_c - 60.0 > 0.0);
+        assert!(big.temp_c - 60.0 < small.temp_c - 60.0);
+        assert!(big.wear < small.wear);
+        assert!((big.wear * 1.1 - small.wear * 0.9).abs() < 1.0e-18);
+        // 閉形式の定常温度。
+        let (p_slip, load, v) = (12_000.0, 4000.0, 40.0);
+        let h = p.h0_w_per_k + p.h1_w_per_k_per_mps * v;
+        for &size in &[0.9, 1.1] {
+            let expected = p.t_env_c + (p.eta_heat * p_slip + p.c_flex * load * v) / (size * h);
+            let tau = size * p.c_th_j_per_k / (size * h);
+            let mut s = p.initial_state(p.t_env_c, 0.0);
+            for _ in 0..((30.0 * tau / dt) as usize) {
+                p.step_thermal(&mut s, size, p_slip, load, v, true, dt);
+            }
+            assert!((s.temp_c - expected).abs() < 1.0e-6, "{size}: {}", s.temp_c);
         }
     }
 
@@ -457,8 +539,8 @@ mod tests {
         let mut opt = p.initial_state(p.t_opt_c, 0.0);
         let mut hot = p.initial_state(p.t_opt_c + 40.0, 0.0);
         // 同じスリップ仕事を一度だけ与える（温度の差だけが効く）。
-        p.step_thermal(&mut opt, 10_000.0, 3000.0, 40.0, true, dt);
-        p.step_thermal(&mut hot, 10_000.0, 3000.0, 40.0, true, dt);
+        p.step_thermal(&mut opt, 1.0, 10_000.0, 3000.0, 40.0, true, dt);
+        p.step_thermal(&mut hot, 1.0, 10_000.0, 3000.0, 40.0, true, dt);
         assert!(hot.wear > opt.wear);
     }
 
@@ -468,7 +550,7 @@ mod tests {
         let p =
             TyreCompoundParams::from_json_str(r#"{"schema_version":1,"eta_heat":0.4}"#).unwrap();
         assert_eq!(p.eta_heat, 0.4);
-        assert_eq!(p.c_th_j_per_k, 9000.0);
+        assert_eq!(p.c_th_j_per_k, 18000.0);
         assert!(TyreCompoundParams::from_json_str(r#"{"schema_version":2}"#).is_err());
         assert!(
             TyreCompoundParams::from_json_str(r#"{"schema_version":1,"eta_heat":3.0}"#).is_err()

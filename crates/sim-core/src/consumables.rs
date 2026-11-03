@@ -32,6 +32,8 @@ pub struct ConsumablesConfig {
     pub start_fuel_kg: Option<f64>,
     /// 初期タイヤ温度 [degC]。
     pub start_tyre_temp_c: f64,
+    /// 初期タイヤ摩耗（`0..=1`、全輪）。新品 `0`。摩耗済みタイヤ（S1-pos・A6）用。
+    pub start_tyre_wear: f64,
 }
 
 impl ConsumablesConfig {
@@ -47,6 +49,7 @@ impl ConsumablesConfig {
             compound_id: COMPOUND_GT_SLICK_MEDIUM,
             start_fuel_kg: Some(70.0),
             start_tyre_temp_c: 60.0,
+            start_tyre_wear: 0.0,
         }
     }
 
@@ -56,7 +59,7 @@ impl ConsumablesConfig {
             compound: self.compound,
             fuel_kg: self.start_fuel_kg,
             start_tyre_temp_c: Some(self.start_tyre_temp_c),
-            start_tyre_wear: 0.0,
+            start_tyre_wear: self.start_tyre_wear,
         }
     }
 }
