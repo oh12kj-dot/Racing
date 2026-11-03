@@ -308,3 +308,8 @@ Clarifications made during implementation; the contract semantics are unchanged.
 - 6A-2 (55266fd): a family node with `m != m_dry` scales `max_brake_decel` by `m_dry / m`
   (constant brake force, as `from_params` derives it); `fz_nominal_n` stays dry. The
   `(1.00, m_dry)` node uses the base envelope untouched. 4 specs x 63 profiles: 1.09 s.
+- 6A-3 (5fbaf44): `ConsumablesConfig` carries `compound_id: u32`; `race_default()` = 70 kg,
+  60 C, medium. Dash is sampled when `sim_tick % 60 == 0` (and at once for a car without a
+  reading); `stint_laps` = laps completed since spawn. The Driver delays the dash by its
+  `preview_delay_ticks` (same as the traffic snapshot). F1/F2 ("one model off") need the
+  config to allow fuel off / tyres off independently — extend in 6A-5.
