@@ -3,8 +3,8 @@
 //!
 //! `DashReading` はドライバーが消耗品について得られる**唯一の**情報で、World が真値から
 //! センサモデル（量子化・1 Hz サンプルホールド）を通して作る。摩耗・`grip_factor`・
-//! `friction_limit`・`grip_usage` は観測できない。6A-3 の Driver はこの値を**保持するだけ**で
-//! 出力には使わない（6A-4 で `g_plan` / `m_plan` に使う）。
+//! `friction_limit`・`grip_usage` は観測できない。Driver はこの値を知覚遅延線に通し、
+//! `grip_belief` が `g_plan` / `m_plan` を作るのに使う（6A-4）。
 
 use std::collections::VecDeque;
 
@@ -23,7 +23,7 @@ pub struct DashReading {
 
 /// `DashReading` の知覚遅延線。既存の知覚遅延（`Perception::preview_delay_ticks`）と同じ
 /// tick 数だけ遅らせる。まだ遅延分が溜まっていない間は `None`（何も知覚していない）。
-/// 乱数を引かず、Driver の出力にも影響しない（保持専用）。
+/// 乱数を引かない。
 pub(crate) struct DashDelay {
     delay: usize,
     queue: VecDeque<Option<DashReading>>,

@@ -19,7 +19,7 @@ use crate::lateral_control::LateralGains;
 use crate::model::DriverModel;
 use crate::perception::PerceivedSelf;
 use crate::SIM_DT;
-use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile, Trajectory};
+use sim_line::{Corridor, PerformanceEnvelope, ProfileFamily, SpeedProfile, Trajectory};
 use sim_math::{approach_exponential, clamp, lerp, saturate};
 use sim_track::Track;
 use std::sync::Arc;
@@ -297,6 +297,15 @@ pub(crate) fn tow_factor(cd_mult: f64, power_limited: bool) -> Option<f64> {
     (k > 1.0).then_some(k)
 }
 
+/// The grip/mass belief as a speed-limit source (Phase 6A-4): the spec's [`ProfileFamily`]
+/// read at `(g_plan, m_plan)`.
+#[derive(Clone, Copy)]
+pub(crate) struct FamilyCap<'a> {
+    pub family: &'a ProfileFamily,
+    pub g: f64,
+    pub m: f64,
+}
+
 /// Planner の状態（平滑化のための前 tick 値）。
 #[derive(Default)]
 pub struct Planner {
@@ -462,6 +471,49 @@ impl Planner {
         law: &GapLaw,
         target_offset: f64,
     ) -> Plan {
+        self.update_with_family(
+            intent,
+            perceived,
+            trajectory,
+            corridor,
+            speed_profile,
+            None,
+            track,
+            envelope,
+            model,
+            confidence,
+            interaction,
+            law,
+            target_offset,
+        )
+    }
+
+    /// [`Planner::update`] with the grip/mass belief (Phase 6A-4): with `Some(cap)` every
+    /// station speed limit `speed_profile.v_at(x)` is read from the family at the belief
+    /// `(g_plan, m_plan)` instead (`envelope` is then the belief-scaled one). `None` is
+    /// [`Planner::update`] itself, bitwise.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn update_with_family(
+        &mut self,
+        intent: &DriverIntent,
+        perceived: &PerceivedSelf,
+        trajectory: &Trajectory,
+        corridor: &Corridor,
+        speed_profile: &SpeedProfile,
+        family: Option<FamilyCap<'_>>,
+        track: &Track,
+        envelope: &PerformanceEnvelope,
+        model: &DriverModel,
+        confidence: f64,
+        interaction: &Interaction,
+        law: &GapLaw,
+        target_offset: f64,
+    ) -> Plan {
+        // The station speed limit: the reference profile, or the family at the belief.
+        let profile_v_at = |x: f64| match family {
+            Some(f) => f.family.v_at(x, f.g, f.m),
+            None => speed_profile.v_at(x),
+        };
         let s = track.wrap_s(perceived.s);
         let t_ref = trajectory.t_at(s);
 
@@ -576,10 +628,10 @@ impl Planner {
 
         // --- 2. 目標速度 ---
         let v = perceived.speed.max(0.0);
-        let v_cap = speed_profile.v_at(s); // 物理限界。T-AI-04 の上限。
-                                           // A+B A1: in a felt wake at a power-limited station the physical limit is `k_tow` higher
-                                           // (the profile assumes neutral drag); the T-AI-04 clamp becomes `k_tow v_cap`. Without a
-                                           // felt wake this is `v_cap` itself, bitwise.
+        let v_cap = profile_v_at(s); // 物理限界。T-AI-04 の上限。
+                                     // A+B A1: in a felt wake at a power-limited station the physical limit is `k_tow` higher
+                                     // (the profile assumes neutral drag); the T-AI-04 clamp becomes `k_tow v_cap`. Without a
+                                     // felt wake this is `v_cap` itself, bitwise.
         let v_cap_eff = self.k_tow.map_or(v_cap, |k| v_cap * k);
         // TASK-2-5: `v_cap` は車軸荷重移動込みで物理的に正しい。残すのはドライバー
         // モデル由来のマージンだけ（低スキルほど大きい・曲率で重み付けはしない）。
@@ -616,7 +668,7 @@ impl Planner {
             // 使う。`None` は既存の式を逐語で使う（ビット不変）。
             let (v_i, kappa_i) = match &self.lateral {
                 Some(p) => {
-                    let v_prof_i = speed_profile.v_at(s_i);
+                    let v_prof_i = profile_v_at(s_i);
                     let kappa_path_i = p.kappa_path(track, trajectory, s_i);
                     let kappa_ref_i = trajectory.curvature_at(s_i);
                     let v_i = if kappa_path_i.abs() > kappa_ref_i.abs() {
@@ -630,7 +682,7 @@ impl Planner {
                     };
                     (v_i, kappa_path_i)
                 }
-                None => (speed_profile.v_at(s_i), trajectory.curvature_at(s_i)),
+                None => (profile_v_at(s_i), trajectory.curvature_at(s_i)),
             };
             let a_i = (deliverable_brake_decel(envelope, v_i, kappa_i, model.braking_skill, 1.0)
                 * skill)
@@ -1069,5 +1121,126 @@ mod interaction_law_tests {
         assert_eq!(at(V + 0.01), None);
         assert_eq!(at(V), None, "at the bound: not above it");
         assert_eq!(at(V - 0.01), Some(7.5));
+    }
+}
+
+#[cfg(all(test, feature = "serde"))]
+mod family_tests {
+    use super::*;
+    use crate::driver::scaled_envelope;
+    use sim_line::{default_grip_grid, default_mass_grid};
+    use sim_track::load_track;
+    use sim_vehicle::VehicleParams;
+
+    /// Phase 6A-4: with the family at the nominal node the planner is the reference planner
+    /// (bitwise); a lower grip or a heavier car lowers the target speed and never raises it.
+    #[test]
+    fn the_family_cap_is_bitwise_at_the_nominal_node_and_lowers_the_target_otherwise() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json");
+        let track = load_track(path).expect("bundled circuit loads");
+        let params = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt_proto_a.spec.json"
+        ))
+        .expect("gt_proto_a loads");
+        let corridor = Corridor::from_track(&track, 2.0, 0.5 * params.dimensions.width, 0.20);
+        let trajectory = Trajectory::reference(&corridor, &track, 2.0);
+        let envelope = PerformanceEnvelope::from_params(&params);
+        let profile = SpeedProfile::generate(&trajectory, &track, &envelope, 2.0);
+        let family = ProfileFamily::generate(
+            &trajectory,
+            &track,
+            &envelope,
+            2.0,
+            &default_grip_grid(),
+            &default_mass_grid(envelope.mass_kg, params.fuel.capacity_kg),
+        );
+        let model = DriverModel::balanced();
+        let plan_at = |s: f64, v: f64, cap: Option<(f64, f64)>| {
+            let perceived = PerceivedSelf {
+                s,
+                t: trajectory.t_at(s),
+                speed: v,
+                within_limits: true,
+                ..PerceivedSelf::zeroed()
+            };
+            let intent = DriverIntent {
+                mode: DriverMode::FreeAir,
+                target_gap: 0.6,
+                avoidance: None,
+            };
+            let env = match cap {
+                Some((g, m)) => scaled_envelope(&envelope, g, m),
+                None => envelope,
+            };
+            Planner::new().update_with_family(
+                &intent,
+                &perceived,
+                &trajectory,
+                &corridor,
+                &profile,
+                cap.map(|(g, m)| FamilyCap {
+                    family: &family,
+                    g,
+                    m,
+                }),
+                &track,
+                &env,
+                &model,
+                0.7,
+                &Interaction::none(8.0, 0.4),
+                &GapLaw { h: 0.6 },
+                0.0,
+            )
+        };
+        let mut lower = 0;
+        for k in 0..60 {
+            let s = 20.0 + 67.0 * k as f64;
+            let v = 0.8 * profile.v_at(s);
+            let base = plan_at(s, v, None);
+            let nominal = plan_at(s, v, Some((1.0, envelope.mass_kg)));
+            assert_eq!(
+                base.v_target.to_bits(),
+                nominal.v_target.to_bits(),
+                "s {s}: nominal node = reference"
+            );
+            let worn = plan_at(s, v, Some((0.80, envelope.mass_kg)));
+            let heavy = plan_at(s, v, Some((1.0, envelope.mass_kg + 70.0)));
+            assert!(worn.v_target <= base.v_target + 1e-12, "s {s}");
+            assert!(heavy.v_target <= base.v_target + 1e-12, "s {s}");
+            if worn.v_target < base.v_target - 1e-6 {
+                lower += 1;
+            }
+        }
+        assert!(
+            lower > 10,
+            "worn tyres lower the target at {lower} of 60 stations"
+        );
+    }
+
+    #[test]
+    fn the_scaled_envelope_matches_the_family_node_rules() {
+        let params = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt_proto_a.spec.json"
+        ))
+        .expect("gt_proto_a loads");
+        let base = PerformanceEnvelope::from_params(&params);
+        let dry = scaled_envelope(&base, 1.0, base.mass_kg);
+        assert_eq!(dry.mu.to_bits(), base.mu.to_bits());
+        assert_eq!(
+            dry.max_brake_decel.to_bits(),
+            base.max_brake_decel.to_bits()
+        );
+        let e = scaled_envelope(&base, 0.9, base.mass_kg + 50.0);
+        assert!((e.mu - 0.9 * base.mu).abs() < 1e-12);
+        assert_eq!(e.mass_kg, base.mass_kg + 50.0);
+        assert!(
+            (e.max_brake_decel * e.mass_kg - base.max_brake_decel * base.mass_kg).abs() < 1e-9,
+            "constant brake force"
+        );
+        assert_eq!(
+            e.fz_nominal_n, base.fz_nominal_n,
+            "tyre nominal load stays dry"
+        );
     }
 }

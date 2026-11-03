@@ -12,6 +12,7 @@ use crate::decision::{time_gap, Decision, DriverIntent, HazardContext};
 use crate::engagement::{
     AttackEnv, EngagementBelief, EngagementInput, EngagementMachine, EngagementStatus, Pressure,
 };
+use crate::grip_belief::{CompoundBrief, GripBelief, GripPlan};
 use crate::interaction::{
     assess_with, brake_accel, pressure_time_gap, reaction_lag, side_clearance_target_with_room,
     EgoBody, GapLaw, PairReq, PathCtx,
@@ -20,7 +21,7 @@ use crate::lateral::{engagement_bounds, PathOwner};
 use crate::lock_release::LockRelease;
 use crate::model::{DriverModel, DriverModelError, DriverState};
 use crate::perception::{NeighbourTruth, PerceivedGap, PerceivedSelf, Perception};
-use crate::planner::{offset_transition_length, tow_factor, Plan, Planner};
+use crate::planner::{offset_transition_length, tow_factor, FamilyCap, Plan, Planner};
 use crate::predictive::PairExpect;
 use crate::predictive::{LeadModel, PredictCtx, PredictiveStatus, UpdateCtx};
 use crate::rejoin::{Rejoin, RejoinInput};
@@ -105,10 +106,12 @@ pub struct DriverObservation<'a> {
     /// The dash reading (TPMS and fuel gauge; Phase 6A-3, `docs/phase-6-tyres-fuel.md` §3.6):
     /// the World's sensor output for this tick (quantised, 1 Hz sample-and-hold). `None`
     /// when consumables are off. The driver delays it by its perception delay
-    /// ([`Driver::perceived_dash`]); it ignores it for control until 6A-4.
+    /// ([`Driver::perceived_dash`]) and, with the compound brief and the profile family,
+    /// forms the grip/mass belief `g_plan` / `m_plan` of the planner (Phase 6A-4).
     pub dash: Option<DashReading>,
     /// The `(grip, mass)` speed-profile family of this car's spec (built once per spec by
-    /// the World, only when consumables are on). `None` otherwise. Unused until 6A-4.
+    /// the World, only when consumables are on). `None` otherwise: the planner then reads the
+    /// reference `speed_profile` (the exact pre-6A path).
     pub profile_family: Option<&'a ProfileFamily>,
 }
 
@@ -205,10 +208,18 @@ pub struct Driver {
     view_seen_complete: bool,
     /// Consecutive ticks the delayed snapshot has been incomplete since a complete one.
     view_lost_ticks: u32,
-    /// The dash reading as perceived (delayed by the perception delay). Store-only: nothing
-    /// reads it for control in 6A-3; draws no random numbers.
+    /// The dash reading as perceived (delayed by the perception delay); draws no random numbers.
     dash_delay: DashDelay,
     last_dash: Option<DashReading>,
+    /// The series' published compound data (Phase 6A-4). `None` (the default) keeps the
+    /// planner on the reference profile: the grip belief needs it.
+    compound_brief: Option<CompoundBrief>,
+    /// The `c_feel` / slide-event state of the grip belief (Phase 6A-4).
+    grip: GripBelief,
+    /// The grip/mass belief of the latest tick (`None` when it was not formed).
+    last_grip: Option<GripPlan>,
+    /// Whether `last_plan` is a real plan (false before the first update).
+    have_plan: bool,
 }
 
 impl Driver {
@@ -272,6 +283,10 @@ impl Driver {
             view_lost_ticks: 0,
             dash_delay: DashDelay::new(preview_delay),
             last_dash: None,
+            compound_brief: None,
+            grip: GripBelief::new(),
+            last_grip: None,
+            have_plan: false,
         })
     }
 
@@ -315,12 +330,32 @@ impl Driver {
             .min(self.stab_buffer.len().saturating_sub(1));
         let stabilise = self.stab_buffer[stab_idx];
 
+        // Grip/mass belief (Phase 6A-4, `docs/phase-6-tyres-fuel.md` §3.6): from the delayed
+        // dash, the series' compound brief and the felt slide of the perceived self state
+        // only. Formed only with the dash, the brief and the car's profile family; otherwise
+        // `env_eff` is `None` and every consumer below reads the nominal envelope and the
+        // reference profile exactly as before.
+        let lat_err = self
+            .have_plan
+            .then(|| (perceived.t - self.last_plan.t_target).abs());
+        let grip_plan = self.form_grip_belief(&perceived, lat_err, obs.profile_family.is_some());
+        self.last_grip = grip_plan;
+        let env_eff = grip_plan.map(|p| scaled_envelope(&self.envelope, p.g_plan, p.m_plan));
+        let envelope: &PerformanceEnvelope = env_eff.as_ref().unwrap_or(&self.envelope);
+        let family_cap = match (grip_plan, obs.profile_family) {
+            (Some(p), Some(family)) => Some(FamilyCap {
+                family,
+                g: p.g_plan,
+                m: p.m_plan,
+            }),
+            _ => None,
+        };
         // 他車との相互作用（ADR-0011 §2, §3）: 計画経路上（in-path）の先行車と安全上限
         // `v_S`、車間調整則（Pressure なら時間車間と追加車間が変わる）。
         let s_p = obs.track.wrap_s(perceived.s);
         let committed_offset = self.last_plan.offset.map(|o| o.lateral);
         let a_brake = brake_accel(
-            &self.envelope,
+            envelope,
             v_p,
             obs.trajectory.curvature_at(s_p),
             self.model.braking_skill,
@@ -328,7 +363,7 @@ impl Driver {
         );
         // 直線の制動能力（`a_ref`）: 見る範囲（assess の horizon、監査 N2）を決める。
         let a_brake_straight = brake_accel(
-            &self.envelope,
+            envelope,
             v_p,
             0.0,
             self.model.braking_skill,
@@ -340,7 +375,7 @@ impl Driver {
             trajectory: obs.trajectory,
             corridor: obs.corridor,
             speed_profile: obs.speed_profile,
-            envelope: &self.envelope,
+            envelope,
             committed_offset,
             scenario_offset: obs.target_offset_m,
             ego_half_length: obs.ego_half_length,
@@ -386,7 +421,7 @@ impl Driver {
                 obs.trajectory.t_at(s) + committed_offset.map_or(0.0, |p| p.dt(obs.track, s))
             };
             let transition_len = |delta: f64| {
-                offset_transition_length(delta, v_p, self.model.reaction_time, &self.envelope)
+                offset_transition_length(delta, v_p, self.model.reaction_time, envelope)
             };
             assess_with(
                 view.relative_cars(obs.track),
@@ -469,7 +504,7 @@ impl Driver {
                 corridor: obs.corridor,
                 trajectory: obs.trajectory,
                 speed_profile: obs.speed_profile,
-                envelope: &self.envelope,
+                envelope,
                 perceived: &perceived,
                 snapshot: &snapshot_fn,
                 reaction_time: self.model.reaction_time,
@@ -499,7 +534,7 @@ impl Driver {
             attack: self.attack_commits_enabled.then_some(AttackEnv {
                 corridor: obs.corridor,
                 trajectory: obs.trajectory,
-                envelope: &self.envelope,
+                envelope,
                 reaction_time: self.model.reaction_time,
                 aggression: self.model.aggression,
                 ego_half_length: obs.ego_half_length,
@@ -617,14 +652,15 @@ impl Driver {
             obs.own_aero_wake.cd_mult,
             power_limited(obs.track, obs.trajectory, obs.speed_profile, s_p),
         ));
-        let plan = self.planner.update(
+        let plan = self.planner.update_with_family(
             &intent,
             &perceived,
             obs.trajectory,
             obs.corridor,
             obs.speed_profile,
+            family_cap,
             obs.track,
-            &self.envelope,
+            envelope,
             &self.model,
             self.state.confidence,
             &interaction,
@@ -693,6 +729,7 @@ impl Driver {
 
         self.last_intent = intent;
         self.last_plan = plan;
+        self.have_plan = true;
         self.last_perceived = perceived;
         self.last_gap = interaction.lead.map(|l| PerceivedGap {
             gap_s: l.ds,
@@ -774,6 +811,24 @@ impl Driver {
         }
     }
 
+    /// Feeds the felt slide channel and forms the grip/mass belief (Phase 6A-4). `None`
+    /// unless the delayed dash, the compound brief and the car's profile family are all
+    /// present, in which case the caller keeps the exact pre-6A path.
+    fn form_grip_belief(
+        &mut self,
+        perceived: &PerceivedSelf,
+        lat_err: Option<f64>,
+        has_family: bool,
+    ) -> Option<GripPlan> {
+        let brief = self.compound_brief?;
+        self.grip.feel(perceived.sideslip, lat_err);
+        if !has_family {
+            return None;
+        }
+        let dash = self.last_dash?;
+        Some(self.grip.plan(&brief, &dash, self.envelope.mass_kg))
+    }
+
     /// `error_rate` の確率でミスバイアスを発生させる（「原因」への作用）。
     fn maybe_make_mistake(&mut self) {
         let p_tick =
@@ -820,8 +875,34 @@ impl Driver {
     pub fn plan(&self) -> &Plan {
         &self.last_plan
     }
+    /// Sets (or clears) the series' published compound data (Phase 6A-4): the temperature
+    /// window and the nominal degradation the grip belief is built from. `None` (the
+    /// default) leaves the planner on the reference profile. Called once at set-up, like
+    /// [`Driver::set_attack_commits_enabled`].
+    pub fn set_compound_brief(&mut self, brief: Option<CompoundBrief>) {
+        self.compound_brief = brief;
+    }
+    /// The perceived grip factor `g_plan` of the latest tick (`0.60..=1.00`), or `None` when
+    /// the belief was not formed (no dash, no compound brief or no profile family). Read-only
+    /// telemetry.
+    pub fn perceived_grip(&self) -> Option<f64> {
+        self.last_grip.map(|p| p.g_plan)
+    }
+    /// The perceived mass `m_plan = m_dry + dash.fuel_kg` [kg] of the latest tick, or `None`
+    /// as for [`Driver::perceived_grip`]. Read-only telemetry.
+    pub fn perceived_mass(&self) -> Option<f64> {
+        self.last_grip.map(|p| p.m_plan)
+    }
+    /// The feel factor `c_feel` of the grip belief (`0.92..=1.0`; Phase 6A-4). Read-only telemetry.
+    pub fn grip_feel(&self) -> f64 {
+        self.grip.c_feel()
+    }
+    /// Number of slide events felt so far (sideslip or growing path error; Phase 6A-4).
+    pub fn slide_events(&self) -> u32 {
+        self.grip.slide_events()
+    }
     /// The dash reading as perceived (delayed by the perception delay; Phase 6A-3). Read-only
-    /// telemetry; control does not read it until 6A-4.
+    /// telemetry; the grip belief reads it (6A-4).
     pub fn perceived_dash(&self) -> Option<DashReading> {
         self.last_dash
     }
@@ -873,6 +954,19 @@ impl Driver {
     pub fn attack_commits_enabled(&self) -> bool {
         self.attack_commits_enabled
     }
+}
+
+/// The nominal envelope scaled to the grip/mass belief (Phase 6A-4): `mu = mu0 * g_plan`,
+/// `mass_kg = m_plan`, and (as in `ProfileFamily` nodes) a constant brake force, so
+/// `max_brake_decel * m_dry / m`. `m == m_dry` keeps the nominal brake figures untouched.
+pub(crate) fn scaled_envelope(base: &PerformanceEnvelope, g: f64, m: f64) -> PerformanceEnvelope {
+    let mut env = *base;
+    env.mu = base.mu * g;
+    if m != base.mass_kg {
+        env.mass_kg = m;
+        env.max_brake_decel = base.max_brake_decel * base.mass_kg / m;
+    }
+    env
 }
 
 /// Lateral target arbitration: Avoidance > BlueFlag > Engagement > Scenario. The first

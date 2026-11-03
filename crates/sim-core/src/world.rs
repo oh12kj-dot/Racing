@@ -12,8 +12,8 @@ use crate::consumables::{sense_dash, ConsumablesConfig, DASH_PERIOD_TICKS};
 use crate::ground::TrackGround;
 use crate::racing_line::RacingLine;
 use sim_driver::{
-    BlueFlagSignal, DashReading, Driver, DriverModel, DriverModelError, DriverObservation,
-    NeighbourTruth, PHYSICS_TICKS_PER_SIM_TICK,
+    BlueFlagSignal, CompoundBrief, DashReading, Driver, DriverModel, DriverModelError,
+    DriverObservation, NeighbourTruth, PHYSICS_TICKS_PER_SIM_TICK,
 };
 use sim_line::{default_mass_grid, PerformanceEnvelope, ProfileFamily};
 use sim_math::{wrap_angle, Rng, Vec3};
@@ -517,7 +517,12 @@ impl World {
             return Err(WorldError::NoRacingLine);
         }
         // Driver::new は PerformanceEnvelope / Controller に params を要するので先に複製する。
-        let driver = Driver::new(model, &params, rng)?;
+        let mut driver = Driver::new(model, &params, rng)?;
+        // Phase 6A-4: the series' published compound data the grip belief is built from
+        // (consumables on only; a driver without it stays on the reference profile).
+        if let Some(c) = self.consumables {
+            driver.set_compound_brief(Some(CompoundBrief::from_series(&c.compound)));
+        }
         // Phase 6A-3: the spec's family inputs, taken before `params` moves (consumables on only).
         let family_spec = self.consumables.map(|_| {
             (
