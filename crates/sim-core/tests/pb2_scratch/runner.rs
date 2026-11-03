@@ -178,9 +178,80 @@ struct Integrity {
     /// Run 4 (Amendment 4 §5): car-ticks with a wheel beyond 1 m by the lateral owner of the
     /// car's plan (`Reference` without an offset path; `+rejoin` while REJOIN-1 is active).
     beyond_by_owner: std::collections::BTreeMap<String, u64>,
+    /// Phase 6A races (Amendment 3d, `docs/phase-6-tyres-fuel.md` 13d): criterion 1 is split into
+    /// 1a (integrity, zero tolerance, without the beyond-limits counter) and 1b (excursion
+    /// episodes, a rate). `false` = the unchanged criterion 1 of the Phase 4/5 races.
+    split_1a_1b: bool,
+    /// Per-car excursion episode trackers (grown on first use).
+    episodes: Vec<CarEpisodes>,
+}
+
+/// Excursion episodes of one car (1b). An episode starts when any wheel is more than
+/// `WHEEL_BEYOND_LIMITS_M` beyond the limits and ends when all four wheels have been within the
+/// limits for `EPISODE_END_TICKS` ticks; its end tick is the last tick with a wheel outside the
+/// limits. A new episode that starts less than `EPISODE_MERGE_TICKS` after the previous one's end
+/// is merged into it.
+#[derive(Default, Clone, Debug)]
+struct CarEpisodes {
+    /// Start (tick, s) of the open episode.
+    open: Option<(u64, f64)>,
+    last_outside: u64,
+    streak: u32,
+    /// Closed episodes: (start tick, start s, last-outside tick).
+    done: Vec<(u64, f64, u64)>,
+}
+
+const EPISODE_END_TICKS: u32 = 60;
+const EPISODE_MERGE_TICKS: u64 = 300;
+/// An episode longer than 60 s fails 1b.
+const EPISODE_MAX_TICKS: u64 = 3600;
+
+impl CarEpisodes {
+    fn update(&mut self, tick: u64, s: f64, outside_any: bool, beyond: bool) {
+        if outside_any {
+            self.last_outside = tick;
+            self.streak = 0;
+        } else {
+            self.streak += 1;
+        }
+        match self.open {
+            None => {
+                if beyond {
+                    match self.done.last().copied() {
+                        Some((st, s0, end)) if tick - end < EPISODE_MERGE_TICKS => {
+                            self.done.pop();
+                            self.open = Some((st, s0));
+                        }
+                        _ => self.open = Some((tick, s)),
+                    }
+                }
+            }
+            Some((st, s0)) => {
+                if self.streak >= EPISODE_END_TICKS {
+                    self.done.push((st, s0, self.last_outside));
+                    self.open = None;
+                }
+            }
+        }
+    }
 }
 
 impl Integrity {
+    /// All episodes as (car, start tick, start s, duration ticks, still open at the end).
+    fn all_episodes(&self) -> Vec<(usize, u64, f64, u64, bool)> {
+        let mut v = Vec::new();
+        for (c, e) in self.episodes.iter().enumerate() {
+            for &(st, s0, end) in &e.done {
+                v.push((c, st, s0, end - st + 1, false));
+            }
+            if let Some((st, s0)) = e.open {
+                v.push((c, st, s0, e.last_outside - st + 1, true));
+            }
+        }
+        v.sort_by_key(|x| x.1);
+        v
+    }
+
     fn note(&mut self, text: String) {
         if self.first_events.len() < 40 {
             self.first_events.push(text);
@@ -190,7 +261,11 @@ impl Integrity {
         self.non_finite_car_ticks
             + self.recovery_events
             + self.suspect_car_ticks
-            + self.wheel_beyond_wheel_ticks
+            + if self.split_1a_1b {
+                0
+            } else {
+                self.wheel_beyond_wheel_ticks
+            }
             + self.ref_g_violations
     }
 }
@@ -250,6 +325,7 @@ fn monitor_car(
     }
     let params = e.vehicle.params();
     let mut beyond_this_car = false;
+    let mut outside_this_car = false;
     for w in WheelIndex::ALL {
         let (center, _) = e.vehicle.wheel_world_transform(w);
         let contact = center - st.up() * params.tyre_radius(w);
@@ -260,6 +336,7 @@ fn monitor_car(
         }
         m.max_wheel_iterations = m.max_wheel_iterations.max(iters);
         if !track.is_within_limits(coord) {
+            outside_this_car = true;
             m.wheel_out_of_limits += 1;
             integ.wheel_out_of_limits_wheel_ticks += 1;
             note(
@@ -279,6 +356,10 @@ fn monitor_car(
             }
         }
     }
+    if integ.episodes.len() <= i {
+        integ.episodes.resize(i + 1, CarEpisodes::default());
+    }
+    integ.episodes[i].update(tick, e.coord.s, outside_this_car, beyond_this_car);
     if beyond_this_car {
         integ.wheel_beyond_car_ticks += 1;
         let d = world.driver(sim_core::VehicleId(i)).expect("driver");
@@ -811,9 +892,8 @@ impl Diag6aD3 {
                 f64::from(a.follow) / nt
             );
             for k in 0..4 {
-                let (w, g) = cons.map_or((f64::NAN, f64::NAN), |c| {
-                    (c.tyres[k].wear, a.g_sum[k] / nt)
-                });
+                let (w, g) =
+                    cons.map_or((f64::NAN, f64::NAN), |c| (c.tyres[k].wear, a.g_sum[k] / nt));
                 write!(
                     row,
                     ",{:.1},{:.1},{:.3},{:.3},{:.0},{:.0},{:.4},{:.2}",
@@ -896,7 +976,14 @@ impl Diag6aD3 {
             let mut hdr = String::from("car,lap,ticks,lap_s,wake_f,assess_f,pressure_f,follow_f");
             for w in ["FL", "FR", "RL", "RR"] {
                 for c in [
-                    "Tm", "Tmax", "w", "g", "Plong_kJ", "Plat_kJ", "kappa", "alpha_deg",
+                    "Tm",
+                    "Tmax",
+                    "w",
+                    "g",
+                    "Plong_kJ",
+                    "Plat_kJ",
+                    "kappa",
+                    "alpha_deg",
                 ] {
                     write!(hdr, ",{w}_{c}").unwrap();
                 }
@@ -1262,7 +1349,10 @@ pub fn run(opts: &RunOptions) -> RunResult {
     let mut prev_recovered = vec![0u64; N];
     let mut mon_in = Monitors::default();
     let mut mon_out = Monitors::default();
-    let mut integ = Integrity::default();
+    let mut integ = Integrity {
+        split_1a_1b: opts.consumables.is_some(),
+        ..Integrity::default()
+    };
     let mut last_contact_tick = vec![u64::MAX; N * N];
     let mut contacts = ContactStats::default();
     let mut hash = FNV_OFFSET;
@@ -2035,7 +2125,11 @@ pub fn run(opts: &RunOptions) -> RunResult {
     let mut criteria = Vec::new();
     criteria.push(Criterion {
         number: 1,
-        name: "integrity",
+        name: if integ.split_1a_1b {
+            "1a integrity (zero tolerance)"
+        } else {
+            "integrity"
+        },
         pass: integ.failures() == 0,
         detail: format!(
             "non-finite car-ticks {}; recoveries {}; Suspect lap crossings {}; wheel points more \
@@ -2056,6 +2150,38 @@ pub fn run(opts: &RunOptions) -> RunResult {
             integ.beyond_by_owner
         ),
     });
+    if integ.split_1a_1b {
+        // 1b (Amendment 3d): excursion episodes, a rate. <= 6 episodes per 60-min race, each
+        // ended within 60 s, none open at the finish. Car-ticks and worst distance are information.
+        let eps = integ.all_episodes();
+        let open = eps.iter().filter(|e| e.4).count();
+        let too_long = eps.iter().filter(|e| e.3 > EPISODE_MAX_TICKS).count();
+        let list: Vec<String> = eps
+            .iter()
+            .map(|(c, t, s0, d, o)| {
+                format!(
+                    "car {c} tick {t} s {s0:.1} dur {:.1}s{}",
+                    *d as f64 / 60.0,
+                    if *o { " OPEN" } else { "" }
+                )
+            })
+            .collect();
+        criteria.push(Criterion {
+            number: 11,
+            name: "1b excursion episodes (<= 6, each <= 60 s, none open)",
+            pass: eps.len() <= 6 && too_long == 0 && open == 0,
+            detail: format!(
+                "episodes {} (gate <= 6); longer than 60 s {}; open at the finish {}; [{}];                  information: wheel points beyond {} (car-ticks {}; worst {:?})",
+                eps.len(),
+                too_long,
+                open,
+                list.join("; "),
+                integ.wheel_beyond_wheel_ticks,
+                integ.wheel_beyond_car_ticks,
+                integ.worst_beyond
+            ),
+        });
+    }
     criteria.push(Criterion {
         number: 2,
         name: "no rear-end contact outside the excluded windows",

@@ -59,6 +59,8 @@ fn pb2_mixed() {
 // Phase 6A races (`docs/phase-6a-fixtures.md`, `docs/phase-6-tyres-fuel.md` section 5 "Race"):
 // the same three runs (same seeds, field, duration and thresholds) with
 // `ConsumablesConfig::race_default()`. Criteria 1-4 are the unchanged preregistered ones;
+// Amendment 3d: criterion 1 is judged as 1a (integrity, zero tolerance) and 1b (excursion
+// episodes <= 6 per race, each ended within 60 s, none open at the finish; runner number 11).
 // criterion 5 (fuel > 0 at the finish, every wheel T in [T_env - 1, 150] C, wear monotone) is
 // added by the runner when consumables are on. The pooled R.1a verdict is NOT part of the 6A
 // race acceptance (it is the off-path overtaking gate). Evidence: `target/pb2-accept-6a/`.
@@ -71,7 +73,9 @@ fn go_6a(label: &'static str, seed: u64, mixed: bool) {
     // preregistered seed.
     let seed = std::env::var("PB2_6A_SEED")
         .ok()
-        .and_then(|v| u64::from_str_radix(v.trim_start_matches("0x").replace('_', "").as_str(), 16).ok())
+        .and_then(|v| {
+            u64::from_str_radix(v.trim_start_matches("0x").replace('_', "").as_str(), 16).ok()
+        })
         .unwrap_or(seed);
     let ticks = std::env::var("PB2_TICKS")
         .ok()
@@ -118,8 +122,8 @@ fn go_6a(label: &'static str, seed: u64, mixed: bool) {
     }
     assert_eq!(
         result.criteria.iter().map(|c| c.number).collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5],
-        "criteria 1-5 are evaluated"
+        vec![1, 11, 2, 3, 4, 5],
+        "criteria 1a, 1b (numbered 11 in the runner), 2-5 are evaluated"
     );
     assert!(
         failing.is_empty(),
