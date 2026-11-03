@@ -37,6 +37,7 @@
 #![warn(missing_docs)]
 
 pub mod aero;
+pub mod consumable;
 pub mod contact;
 pub mod ground;
 pub mod input;
@@ -47,6 +48,9 @@ pub mod tyre;
 pub mod vehicle;
 
 pub use aero::AeroWake;
+#[cfg(feature = "serde")]
+pub use consumable::TyreCompoundFile;
+pub use consumable::{FuelParams, TyreCompoundParams, VehicleInit, TYRE_SCHEMA_VERSION};
 pub use contact::ContactWrench;
 pub use ground::{FlatGround, GroundHit, GroundProbe};
 pub use input::ControlInput;
@@ -55,7 +59,7 @@ pub use params::{
     MassParams, SuspensionParams, TyreParams, TyreSize, VehicleParams, VehicleParamsError,
     VEHICLE_SCHEMA_VERSION,
 };
-pub use state::{VehicleState, WheelIndex, WheelState};
+pub use state::{ConsumableState, TyreThermalState, VehicleState, WheelIndex, WheelState};
 pub use vehicle::Vehicle;
 
 /// 固定物理タイムステップ [s]。**可変 dt は受け取らない。**

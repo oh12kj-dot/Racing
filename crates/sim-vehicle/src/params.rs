@@ -7,6 +7,7 @@
 //! ここで既定値を持ち、JSON 側に同名フィールドがあれば上書きされる。
 //! 既定値の根拠は各フィールドの doc comment に書いてある。
 
+use crate::consumable::FuelParams;
 use crate::state::WheelIndex;
 use crate::GRAVITY;
 use sim_math::Vec3;
@@ -420,6 +421,11 @@ pub struct VehicleParams {
     /// ステアリング（spec.json には無く、既定値を使う）。
     #[cfg_attr(feature = "serde", serde(default))]
     pub steering: SteeringParams,
+    /// 燃料と質量増分（Phase 6A。spec.json の任意セクション、無ければ既定値）。
+    ///
+    /// `VehicleInit::fuel_kg` が `Some` でない限り不活性で、既存の挙動に影響しない。
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub fuel: FuelParams,
 }
 
 // --------------------------------------------------------------------------------------
@@ -546,7 +552,7 @@ pub struct VehicleSpecFile {
 // 検証と派生量
 // --------------------------------------------------------------------------------------
 
-fn need_positive(field: &'static str, value: f64) -> Result<(), VehicleParamsError> {
+pub(crate) fn need_positive(field: &'static str, value: f64) -> Result<(), VehicleParamsError> {
     if value.is_finite() && value > 0.0 {
         Ok(())
     } else {
@@ -554,7 +560,12 @@ fn need_positive(field: &'static str, value: f64) -> Result<(), VehicleParamsErr
     }
 }
 
-fn need_range(field: &'static str, value: f64, lo: f64, hi: f64) -> Result<(), VehicleParamsError> {
+pub(crate) fn need_range(
+    field: &'static str,
+    value: f64,
+    lo: f64,
+    hi: f64,
+) -> Result<(), VehicleParamsError> {
     if value.is_finite() && value >= lo && value <= hi {
         Ok(())
     } else {
@@ -747,6 +758,8 @@ impl VehicleParams {
         let st = &self.steering;
         need_range("steering.max_steer_angle", st.max_steer_angle, 0.01, 1.5)?;
         need_positive("steering.time_constant", st.time_constant)?;
+
+        self.fuel.validate()?;
 
         // 静的つり合いで底付きしないこと。ここを通せば静止状態が必ず有効域に入る。
         for w in WheelIndex::ALL {

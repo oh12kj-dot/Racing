@@ -84,8 +84,43 @@ pub struct WheelState {
     pub grip_usage: f64,
 }
 
+/// 1 輪ぶんのタイヤ熱・摩耗状態（Phase 6A、`docs/phase-6-tyres-fuel.md` §3.1）。
+///
+/// [`crate::Vehicle::step`] だけが書き換える。ドライバーは読まない（grip の推定に使わない）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TyreThermalState {
+    /// トレッド / カーカスを集中定数で表した温度 [degC]。
+    pub temp_c: f64,
+    /// 摩耗。`0` = 新品、`1` = 設計寿命の終わり（`1` で頭打ち）。
+    pub wear: f64,
+    /// タイヤのグリップ係数 `g = mu_scale * f_T(temp) * f_w(wear)`。
+    ///
+    /// **直前のステップ末尾の値**で、次のステップの `step_tyre` の grip 入力に掛かる。
+    pub grip_factor: f64,
+    /// 累積スリップエネルギー [J]（テレメトリ用）。
+    pub slip_energy_j: f64,
+}
+
+/// 消耗品（タイヤ熱・摩耗と燃料）の状態。
+///
+/// [`VehicleState::consumables`] が `None` のとき、この状態に関する演算は一切走らない。
+/// 書き換えるのは [`crate::Vehicle::step`] だけ（不変条件 8）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ConsumableState {
+    /// 各車輪のタイヤ状態。添字は [`WheelIndex`]。
+    pub tyres: [TyreThermalState; 4],
+    /// 燃料 [kg]。`None` なら燃料モデルは無効で質量は一定。
+    pub fuel_kg: Option<f64>,
+    /// 乾燥質量 + 燃料 [kg]（テレメトリ用。毎ステップ再計算する）。
+    pub mass_kg: f64,
+}
+
 /// 車両の状態。
-#[derive(Clone, Debug, PartialEq)]
+///
+/// `Debug` は手書きで、`consumables` が `None` のときはそのフィールドを出さない。
+/// 既存の golden / digest は `{:?}` の文字列をハッシュするものがあり、off 経路の出力を
+/// Phase 6A 以前とバイト単位で同一に保つため（契約: off 経路はビット同一）。
+#[derive(Clone, PartialEq)]
 pub struct VehicleState {
     /// **重心**のワールド座標。
     pub position: Vec3,
@@ -110,6 +145,30 @@ pub struct VehicleState {
     /// **これは保険であり、増えること自体が不具合である。**
     /// 受け入れテストはこの値が `0` であることを要求する。
     pub recovered_steps: u64,
+    /// タイヤ熱・摩耗と燃料（Phase 6A）。タイヤも燃料も有効でなければ `None`。
+    ///
+    /// `None` の経路では新しい演算を一切走らせない（既存の挙動とビット単位で同一）。
+    pub consumables: Option<ConsumableState>,
+}
+
+impl std::fmt::Debug for VehicleState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut d = f.debug_struct("VehicleState");
+        d.field("position", &self.position)
+            .field("orientation", &self.orientation)
+            .field("velocity", &self.velocity)
+            .field("angular_velocity", &self.angular_velocity)
+            .field("wheels", &self.wheels)
+            .field("engine_rpm", &self.engine_rpm)
+            .field("gear", &self.gear)
+            .field("last_input", &self.last_input)
+            .field("aero_downforce", &self.aero_downforce)
+            .field("recovered_steps", &self.recovered_steps);
+        if let Some(c) = &self.consumables {
+            d.field("consumables", c);
+        }
+        d.finish()
+    }
 }
 
 impl VehicleState {

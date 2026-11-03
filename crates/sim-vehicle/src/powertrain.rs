@@ -50,6 +50,8 @@ pub(crate) struct Powertrain {
     pub shift_timer: f64,
     /// レブリミッター作動中か。
     pub limiter_active: bool,
+    /// 直近ステップのエンジン機械出力 [W]（燃料モデル有効時のみ更新。無効なら常に `0`）。
+    pub engine_power_w: f64,
 }
 
 impl Powertrain {
@@ -59,6 +61,7 @@ impl Powertrain {
             gear: 0,
             shift_timer: 0.0,
             limiter_active: false,
+            engine_power_w: 0.0,
         }
     }
 
@@ -88,12 +91,18 @@ pub(crate) struct DriveTorques {
 }
 
 /// パワートレインを 1 物理ステップ進め、各車輪の駆動トルクを返す。
+///
+/// `fuel_kg`: 燃料モデルが無効なら `None`（新しい演算は走らない）。`Some(f)` で `f <= 0` なら
+/// エンジントルク出力を 0 にする（燃料切れ）。`Some` のときだけ機械出力
+/// `P = max(0, T_engine * omega_engine)` を `pt.engine_power_w` に書く
+/// （`omega` はこのステップ開始時のエンジン角速度）。
 pub(crate) fn step_powertrain(
     p: &VehicleParams,
     d: &Derived,
     pt: &mut Powertrain,
     input: &ControlInput,
     wheel_spin: &[f64; 4],
+    fuel_kg: Option<f64>,
     dt: f64,
 ) -> DriveTorques {
     let throttle = input.throttle;
@@ -141,7 +150,13 @@ pub(crate) fn step_powertrain(
     let brake_torque = p.engine.engine_brake_torque
         * (rpm_now / p.engine.max_rpm).clamp(0.0, 1.5)
         * (1.0 - throttle);
-    let engine_torque = drive_torque - brake_torque;
+    let engine_torque = match fuel_kg {
+        Some(f) if f <= 0.0 => 0.0,
+        _ => drive_torque - brake_torque,
+    };
+    if fuel_kg.is_some() {
+        pt.engine_power_w = (engine_torque * pt.engine_omega).max(0.0);
+    }
 
     // 自由回転（クラッチ切断側の挙動）。
     pt.engine_omega += engine_torque / p.engine.inertia * dt;

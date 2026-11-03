@@ -8,15 +8,20 @@
 //! 4. パワートレイン: エンジン -> クラッチ -> ギア -> LSD -> 各輪の駆動トルク
 //! 5. 車輪 / タイヤを [`crate::WHEEL_SUBSTEPS`] 分割して 960 Hz で解く
 //! 6. 空力と重力を足し、剛体を半陰的オイラーで 240 Hz 積分
-//! 7. 破綻検知。不変条件が破れていたらこの tick の更新を丸ごと破棄する
+//! 7. 消耗品（任意。Phase 6A）: タイヤ熱・摩耗・グリップ係数と燃料を進める
+//! 8. 破綻検知。不変条件が破れていたらこの tick の更新を丸ごと破棄する
+//!
+//! 消耗品（[`VehicleState::consumables`]）が `None` の経路では、手順 7 を含め新しい演算は
+//! 一切走らない（`Option` で分岐するだけ。`1.0` を掛けず、既存の演算順序も変えない）。
 
 use crate::aero::{aero_loads, AeroWake};
+use crate::consumable::{TyreCompoundParams, VehicleInit};
 use crate::contact::ContactWrench;
 use crate::ground::GroundProbe;
 use crate::input::ControlInput;
-use crate::params::{Derived, VehicleParams, VehicleParamsError};
+use crate::params::{need_range, Derived, VehicleParams, VehicleParamsError};
 use crate::powertrain::{step_powertrain, Powertrain, RPM_TO_RAD_PER_S};
-use crate::state::{VehicleState, WheelIndex, WheelState};
+use crate::state::{ConsumableState, VehicleState, WheelIndex, WheelState};
 use crate::tyre::{step_tyre, TyreInput, TyreMemory};
 use crate::{GRAVITY, PHYSICS_DT, WHEEL_SUBSTEPS};
 use sim_math::util::approach_exponential;
@@ -67,6 +72,15 @@ impl Default for Contact {
     }
 }
 
+/// 1 ステップ内でサブステップ平均したタイヤの発熱入力（タイヤモデル有効時のみ作る）。
+#[derive(Clone, Copy)]
+struct WheelHeat {
+    /// `|Fx (v_long - spin r)| + |Fy v_lat|` のサブステップ平均 [W]。
+    slip_power_w: [f64; 4],
+    /// `|v_long|` のサブステップ平均 [m/s]。
+    v_abs: [f64; 4],
+}
+
 /// 車両。
 ///
 /// 状態を変える公開メソッドは [`Vehicle::step`] のみである。
@@ -78,6 +92,8 @@ pub struct Vehicle {
     state: VehicleState,
     tyre: [TyreMemory; 4],
     powertrain: Powertrain,
+    /// タイヤモデルが有効ならそのコンパウンド（構築時に決まり、以後不変）。
+    compound: Option<TyreCompoundParams>,
     /// 最初の step でサスペンションの差分速度に偽のスパイクを出さないためのフラグ。
     initialized: bool,
 }
@@ -105,7 +121,32 @@ impl Vehicle {
         yaw: f64,
         velocity: Vec3,
     ) -> Result<Self, VehicleParamsError> {
+        Self::new_with_init(params, position, yaw, velocity, VehicleInit::default())
+    }
+
+    /// 初速と消耗品の初期条件つきで構築する（Phase 6A）。
+    ///
+    /// `init` に `compound` も `fuel_kg` も無ければ [`Self::new_with_velocity`] と完全に同じ
+    /// （`consumables` は `None`）。これも初期条件の指定であって、構築後に状態を書き換える
+    /// 経路ではない。
+    pub fn new_with_init(
+        params: VehicleParams,
+        position: Vec3,
+        yaw: f64,
+        velocity: Vec3,
+        init: VehicleInit,
+    ) -> Result<Self, VehicleParamsError> {
         params.validate()?;
+        if let Some(c) = &init.compound {
+            c.validate()?;
+        }
+        if let Some(f) = init.fuel_kg {
+            need_range("init.fuel_kg", f, 0.0, params.fuel.capacity_kg)?;
+        }
+        if let Some(t) = init.start_tyre_temp_c {
+            need_range("init.start_tyre_temp_c", t, -50.0, 300.0)?;
+        }
+        need_range("init.start_tyre_wear", init.start_tyre_wear, 0.0, 1.0)?;
         let derived = Derived::new(&params);
         let orientation = Quat::from_axis_angle(Vec3::Y, yaw);
         let forward = orientation * Vec3::X;
@@ -117,7 +158,7 @@ impl Vehicle {
             wheels[i].spin = forward_speed / derived.tyre_radius[i];
         }
 
-        let state = VehicleState {
+        let mut state = VehicleState {
             position,
             orientation,
             velocity,
@@ -128,7 +169,22 @@ impl Vehicle {
             last_input: ControlInput::default(),
             aero_downforce: 0.0,
             recovered_steps: 0,
+            consumables: None,
         };
+        if init.compound.is_some() || init.fuel_kg.is_some() {
+            let compound = init.compound.unwrap_or_default();
+            let temp = init.start_tyre_temp_c.unwrap_or(compound.t_env_c);
+            let mut tyre = compound.initial_state(temp, init.start_tyre_wear);
+            if init.compound.is_none() {
+                // タイヤモデル無効（燃料のみ）。grip 係数は使われないので中立値で置く。
+                tyre.grip_factor = 1.0;
+            }
+            state.consumables = Some(ConsumableState {
+                tyres: [tyre; 4],
+                fuel_kg: init.fuel_kg,
+                mass_kg: params.mass.total_kg + init.fuel_kg.unwrap_or(0.0),
+            });
+        }
 
         Ok(Vehicle {
             powertrain: Powertrain::new(params.engine.idle_rpm),
@@ -136,6 +192,7 @@ impl Vehicle {
             derived,
             state,
             tyre: [TyreMemory::default(); 4],
+            compound: init.compound,
             initialized: false,
         })
     }
@@ -148,6 +205,11 @@ impl Vehicle {
     /// パラメータ。
     pub fn params(&self) -> &VehicleParams {
         &self.params
+    }
+
+    /// タイヤモデルが有効ならそのコンパウンド。
+    pub fn compound(&self) -> Option<&TyreCompoundParams> {
+        self.compound.as_ref()
     }
 
     /// 車輪の取り付け点（車体ローカル）。可視化とデバッグ用。
@@ -222,8 +284,12 @@ impl Vehicle {
 
         self.apply_steering(&input, dt);
         let contacts = self.solve_suspension(ground, dt);
-        self.solve_wheels(&input, &contacts, dt);
+        let heat = self.solve_wheels(&input, &contacts, dt);
         self.integrate_body(&contacts, external, wake, dt);
+        // 消耗品は `None` なら分岐だけで何も走らない。質量・慣性（積分）は更新前の燃料を使う。
+        if self.state.consumables.is_some() {
+            self.update_consumables(heat, dt);
+        }
 
         self.state.last_input = input;
         self.state.gear = self.powertrain.gear;
@@ -374,7 +440,13 @@ impl Vehicle {
     // 車輪とタイヤ（サブステップ）
     // ----------------------------------------------------------------------------------
 
-    fn solve_wheels(&mut self, input: &ControlInput, contacts: &[Contact; 4], dt: f64) {
+    /// タイヤモデルが有効なら、サブステップ平均のスリップ仕事率などを返す。
+    fn solve_wheels(
+        &mut self,
+        input: &ControlInput,
+        contacts: &[Contact; 4],
+        dt: f64,
+    ) -> Option<WheelHeat> {
         let mut spins = [0.0f64; 4];
         for w in WheelIndex::ALL {
             spins[w as usize] = self.state.wheels[w as usize].spin;
@@ -386,9 +458,23 @@ impl Vehicle {
             &mut self.powertrain,
             input,
             &spins,
+            self.state.consumables.and_then(|c| c.fuel_kg),
             dt,
         );
         self.state.engine_rpm = drive.engine_rpm;
+
+        // タイヤモデル有効時だけ、前ステップ末尾のグリップ係数を grip 入力に掛ける。
+        let grip_scale: Option<[f64; 4]> = match (&self.compound, &self.state.consumables) {
+            (Some(_), Some(c)) => Some([
+                c.tyres[0].grip_factor,
+                c.tyres[1].grip_factor,
+                c.tyres[2].grip_factor,
+                c.tyres[3].grip_factor,
+            ]),
+            _ => None,
+        };
+        let mut acc_slip_power = [0.0f64; 4];
+        let mut acc_v_abs = [0.0f64; 4];
 
         let sub_dt = dt / f64::from(WHEEL_SUBSTEPS);
         let mut acc_long = [0.0f64; 4];
@@ -406,20 +492,33 @@ impl Vehicle {
 
                 let (force_long, resist) = if contact.grounded {
                     let load = self.state.wheels[i].load;
+                    let v_long = contact.velocity.dot(contact.forward);
+                    let v_lat = contact.velocity.dot(contact.right);
+                    let spin_now = self.state.wheels[i].spin;
+                    let grip = match grip_scale {
+                        Some(g) => contact.grip * g[i],
+                        None => contact.grip,
+                    };
                     let out = step_tyre(
                         &self.params.tyre,
                         &self.derived,
                         &TyreInput {
                             load,
-                            grip: contact.grip,
-                            v_long: contact.velocity.dot(contact.forward),
-                            v_lat: contact.velocity.dot(contact.right),
-                            spin: self.state.wheels[i].spin,
+                            grip,
+                            v_long,
+                            v_lat,
+                            spin: spin_now,
                             radius,
                         },
                         &mut self.tyre[i],
                         sub_dt,
                     );
+                    if grip_scale.is_some() {
+                        // 接地点の滑り速度に対する仕事率 |Fx (v_long - spin r)| + |Fy v_lat|。
+                        acc_slip_power[i] += (out.force_long * (v_long - spin_now * radius)).abs()
+                            + (out.force_lat * v_lat).abs();
+                        acc_v_abs[i] += v_long.abs();
+                    }
                     acc_long[i] += out.force_long;
                     acc_lat[i] += out.force_lat;
                     acc_limit[i] += out.friction_limit;
@@ -466,6 +565,87 @@ impl Vehicle {
                 wheel.slip_angle = self.tyre[i].slip_angle;
             }
         }
+
+        if grip_scale.is_some() {
+            Some(WheelHeat {
+                slip_power_w: acc_slip_power.map(|x| x / substeps),
+                v_abs: acc_v_abs.map(|x| x / substeps),
+            })
+        } else {
+            None
+        }
+    }
+
+    // ----------------------------------------------------------------------------------
+    // 消耗品（Phase 6A）
+    // ----------------------------------------------------------------------------------
+
+    /// タイヤ熱・摩耗・グリップ係数と燃料を 1 ステップ進める（`consumables` が `Some` のときだけ呼ぶ）。
+    ///
+    /// 書き換えるのは `self.state.consumables` だけ。`step_with_wake` のスナップショットが
+    /// 状態全体を含むため、破綻検知のロールバックにも自動で含まれる。
+    fn update_consumables(&mut self, heat: Option<WheelHeat>, dt: f64) {
+        let Some(mut c) = self.state.consumables else {
+            return;
+        };
+
+        if let (Some(compound), Some(heat)) = (&self.compound, heat) {
+            for w in WheelIndex::ALL {
+                let i = w as usize;
+                let wheel = &self.state.wheels[i];
+                if wheel.grounded {
+                    compound.step_thermal(
+                        &mut c.tyres[i],
+                        heat.slip_power_w[i],
+                        wheel.load,
+                        heat.v_abs[i],
+                        true,
+                        dt,
+                    );
+                } else {
+                    // 接地していない車輪は発熱 0 のまま放熱だけ続ける（接地点速度は定義できないので 0）。
+                    compound.step_thermal(&mut c.tyres[i], 0.0, 0.0, 0.0, false, dt);
+                }
+            }
+        }
+
+        if let Some(fuel) = c.fuel_kg {
+            let burn = self.params.fuel.burn_kg(self.powertrain.engine_power_w, dt);
+            c.fuel_kg = Some(if fuel > 0.0 {
+                (fuel - burn).max(0.0)
+            } else {
+                0.0
+            });
+        }
+        c.mass_kg = self.derived.mass + c.fuel_kg.unwrap_or(0.0);
+
+        self.state.consumables = Some(c);
+    }
+
+    /// 剛体積分に使う質量と慣性（燃料込み）。
+    ///
+    /// 燃料モデルが無効なら乾燥値をそのまま返す。有効なら
+    /// `m = m_dry + fuel`、`I = I_dry + fuel * k_tank^2 * (1, 1, 1)`（契約 §3.3）。
+    /// 燃料 0 のときは乾燥値とビット単位で一致する（`x + 0.0 == x`）。
+    fn effective_mass_inertia(&self) -> (f64, Vec3, Vec3) {
+        match self.state.consumables.and_then(|c| c.fuel_kg) {
+            None => (
+                self.derived.mass,
+                self.derived.inertia,
+                self.derived.inv_inertia,
+            ),
+            Some(fuel) => {
+                let k2 = self.params.fuel.tank_gyration_m * self.params.fuel.tank_gyration_m;
+                let add = fuel * k2;
+                let inertia = Vec3::new(
+                    self.derived.inertia.x + add,
+                    self.derived.inertia.y + add,
+                    self.derived.inertia.z + add,
+                );
+                let inv = Vec3::new(1.0 / inertia.x, 1.0 / inertia.y, 1.0 / inertia.z);
+                (self.derived.mass + fuel, inertia, inv)
+            }
+        }
     }
 
     // ----------------------------------------------------------------------------------
@@ -480,7 +660,7 @@ impl Vehicle {
         dt: f64,
     ) {
         let position = self.state.position;
-        let mass = self.derived.mass;
+        let (mass, inertia, inv_inertia) = self.effective_mass_inertia();
 
         let mut force = Vec3::new(0.0, -mass * GRAVITY, 0.0);
         let mut torque = Vec3::ZERO;
@@ -525,15 +705,15 @@ impl Vehicle {
         let omega_body = inv_orientation * self.state.angular_velocity;
         let torque_body = inv_orientation * torque;
         let i_omega = Vec3::new(
-            self.derived.inertia.x * omega_body.x,
-            self.derived.inertia.y * omega_body.y,
-            self.derived.inertia.z * omega_body.z,
+            inertia.x * omega_body.x,
+            inertia.y * omega_body.y,
+            inertia.z * omega_body.z,
         );
         let gyroscopic = omega_body.cross(i_omega);
         let alpha = Vec3::new(
-            (torque_body.x - gyroscopic.x) * self.derived.inv_inertia.x,
-            (torque_body.y - gyroscopic.y) * self.derived.inv_inertia.y,
-            (torque_body.z - gyroscopic.z) * self.derived.inv_inertia.z,
+            (torque_body.x - gyroscopic.x) * inv_inertia.x,
+            (torque_body.y - gyroscopic.y) * inv_inertia.y,
+            (torque_body.z - gyroscopic.z) * inv_inertia.z,
         );
         let omega_body = omega_body + alpha * dt;
         self.state.angular_velocity = self.state.orientation * omega_body;
@@ -597,6 +777,7 @@ pub fn rpm_to_rad_per_s(rpm: f64) -> f64 {
 
 #[cfg(test)]
 pub(crate) mod tests_support {
+    use crate::consumable::FuelParams;
     use crate::params::*;
 
     /// `assets/vehicles/gt_proto_a.spec.json` と同じ値をコードで組んだもの。
@@ -706,6 +887,7 @@ pub(crate) mod tests_support {
                 rest_length: None,
             },
             steering: SteeringParams::default(),
+            fuel: FuelParams::default(),
         }
     }
 }
@@ -715,7 +897,6 @@ mod tests {
     use super::tests_support::sample_params;
     use super::*;
     use crate::ground::FlatGround;
-
     #[test]
     fn sample_params_are_valid() {
         sample_params().validate().expect("sample params valid");
@@ -752,5 +933,208 @@ mod tests {
     #[test]
     fn rpm_conversion_round_trips() {
         assert!((rpm_to_rad_per_s(60.0) - std::f64::consts::TAU).abs() < 1.0e-12);
+    }
+
+    // ----------------------------------------------------------------------------------
+    // Phase 6A 消耗品（燃料と質量。U5 / U6）
+    // ----------------------------------------------------------------------------------
+
+    fn rolling_car(speed: f64, init: VehicleInit) -> Vehicle {
+        Vehicle::new_with_init(
+            sample_params(),
+            Vec3::new(0.0, 0.42, 0.0),
+            0.0,
+            Vec3::new(speed, 0.0, 0.0),
+            init,
+        )
+        .unwrap()
+    }
+
+    fn full_throttle() -> ControlInput {
+        ControlInput {
+            throttle: 1.0,
+            gear: 3,
+            ..Default::default()
+        }
+    }
+
+    fn fuel_of(v: &Vehicle) -> f64 {
+        v.state().consumables.unwrap().fuel_kg.unwrap()
+    }
+
+    #[test]
+    fn no_compound_and_no_fuel_means_no_consumables() {
+        let v = rolling_car(10.0, VehicleInit::default());
+        assert!(v.state().consumables.is_none());
+        assert!(v.compound().is_none());
+    }
+
+    /// U5: 消費量 = 積分(P / (eta LHV)) + アイドル流量（相対誤差 1e-9）。燃料は負にならない。
+    #[test]
+    fn u5_fuel_consumed_equals_engine_power_integral() {
+        let g = FlatGround::asphalt(0.0);
+        let start = 10.0;
+        let mut v = rolling_car(
+            30.0,
+            VehicleInit {
+                fuel_kg: Some(start),
+                ..Default::default()
+            },
+        );
+        let fp = v.params().fuel;
+        let dry = v.params().mass.total_kg;
+        let mut expected = 0.0;
+        let mut powered_steps = 0;
+        for _ in 0..(240 * 10) {
+            let before = fuel_of(&v);
+            v.step(&full_throttle(), &g, &[], PHYSICS_DT);
+            let p = v.powertrain.engine_power_w;
+            assert!(p >= 0.0);
+            if p > 1.0e4 {
+                powered_steps += 1;
+            }
+            expected +=
+                (p / (fp.thermal_efficiency * fp.lhv_j_per_kg) + fp.idle_flow_kg_s) * PHYSICS_DT;
+            let after = fuel_of(&v);
+            assert!((0.0..=before).contains(&after));
+            assert_eq!(v.state().consumables.unwrap().mass_kg, dry + after);
+        }
+        assert!(
+            powered_steps > 600,
+            "engine barely produced power: {powered_steps} steps"
+        );
+        let consumed = start - fuel_of(&v);
+        let rel = ((consumed - expected) / expected).abs();
+        assert!(rel < 1.0e-9, "consumed {consumed} vs integral {expected}");
+        // 実消費は 10 秒で数百 g 〜 1 kg 台（レース消費 ~1.4 kg/周 の桁）。
+        assert!(
+            consumed > 0.05 && consumed < 1.0,
+            "consumed {consumed} kg in 10 s"
+        );
+        assert_eq!(v.state().recovered_steps, 0);
+    }
+
+    /// U5: 燃料が尽きたらちょうど 0 で止まり、エンジントルクは 0（加速できない）。
+    #[test]
+    fn u5_empty_tank_cuts_engine_torque_and_never_goes_negative() {
+        let g = FlatGround::asphalt(0.0);
+        let mut v = rolling_car(
+            30.0,
+            VehicleInit {
+                fuel_kg: Some(0.002),
+                ..Default::default()
+            },
+        );
+        let mut emptied_at = None;
+        let mut speed_when_empty = 0.0;
+        for i in 0..(240 * 4) {
+            v.step(&full_throttle(), &g, &[], PHYSICS_DT);
+            let f = fuel_of(&v);
+            assert!(f >= 0.0);
+            if f == 0.0 && emptied_at.is_none() {
+                emptied_at = Some(i);
+                speed_when_empty = v.state().velocity.length();
+            }
+            if emptied_at.is_some_and(|e| i > e + 1) {
+                assert_eq!(v.powertrain.engine_power_w, 0.0, "tick {i}");
+                assert_eq!(f, 0.0);
+            }
+        }
+        let e = emptied_at.expect("0.002 kg should be burnt within 4 s at full throttle");
+        assert!(e > 10, "emptied implausibly early at tick {e}");
+        assert!(
+            v.state().velocity.length() < speed_when_empty,
+            "no torque -> must decelerate (drag, rolling resistance)"
+        );
+    }
+
+    #[test]
+    fn u5_zero_fuel_start_cannot_accelerate_but_fuelled_car_can() {
+        let g = FlatGround::asphalt(0.0);
+        let run = |fuel: f64| {
+            let mut v = rolling_car(
+                30.0,
+                VehicleInit {
+                    fuel_kg: Some(fuel),
+                    ..Default::default()
+                },
+            );
+            for _ in 0..(240 * 3) {
+                v.step(&full_throttle(), &g, &[], PHYSICS_DT);
+            }
+            v.state().velocity.x
+        };
+        assert!(run(0.0) < 30.0, "empty tank must not accelerate");
+        assert!(run(5.0) > 30.0, "fuelled car must accelerate");
+    }
+
+    /// U6: 燃料 0 の質量・慣性は乾燥値とビット単位で等しい。燃料を積めば質量と慣性が増える。
+    #[test]
+    fn u6_zero_fuel_mass_and_inertia_are_dry_bitwise() {
+        let v0 = rolling_car(
+            0.0,
+            VehicleInit {
+                fuel_kg: Some(0.0),
+                ..Default::default()
+            },
+        );
+        let (m, i, inv) = v0.effective_mass_inertia();
+        assert_eq!(m.to_bits(), v0.derived.mass.to_bits());
+        for (a, b) in [
+            (i.x, v0.derived.inertia.x),
+            (i.y, v0.derived.inertia.y),
+            (i.z, v0.derived.inertia.z),
+        ] {
+            assert_eq!(a.to_bits(), b.to_bits());
+        }
+        for (a, b) in [
+            (inv.x, v0.derived.inv_inertia.x),
+            (inv.y, v0.derived.inv_inertia.y),
+            (inv.z, v0.derived.inv_inertia.z),
+        ] {
+            assert_eq!(a.to_bits(), b.to_bits());
+        }
+        // 燃料なし（モデル無効）も乾燥値。
+        let off = rolling_car(0.0, VehicleInit::default());
+        assert_eq!(
+            off.effective_mass_inertia().0.to_bits(),
+            off.derived.mass.to_bits()
+        );
+
+        // 積めば増える（質量は m_dry + fuel、慣性は + fuel * k^2 を 3 軸に）。
+        let full = rolling_car(
+            0.0,
+            VehicleInit {
+                fuel_kg: Some(90.0),
+                ..Default::default()
+            },
+        );
+        let (m, i, inv) = full.effective_mass_inertia();
+        assert_eq!(m, full.derived.mass + 90.0);
+        let add = 90.0 * 0.35 * 0.35;
+        assert!((i.x - (full.derived.inertia.x + add)).abs() < 1.0e-9);
+        assert!((i.y - (full.derived.inertia.y + add)).abs() < 1.0e-9);
+        assert!((i.z - (full.derived.inertia.z + add)).abs() < 1.0e-9);
+        assert!(inv.x < full.derived.inv_inertia.x);
+    }
+
+    /// 質量が剛体積分に使われている: 重い車は同じトルクで加速が鈍い。
+    #[test]
+    fn u6_fuel_mass_slows_acceleration() {
+        let g = FlatGround::asphalt(0.0);
+        let run = |fuel: f64| {
+            let mut v = rolling_car(
+                30.0,
+                VehicleInit {
+                    fuel_kg: Some(fuel),
+                    ..Default::default()
+                },
+            );
+            for _ in 0..(240 * 3) {
+                v.step(&full_throttle(), &g, &[], PHYSICS_DT);
+            }
+            v.state().velocity.x
+        };
+        assert!(run(1.0) > run(90.0) + 0.5);
     }
 }

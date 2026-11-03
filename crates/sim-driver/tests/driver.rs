@@ -95,6 +95,7 @@ fn synthetic_state(yaw: f64, sideslip: f64, yaw_rate: f64) -> VehicleState {
         last_input: ControlInput::default(),
         aero_downforce: 0.0,
         recovered_steps: 0,
+        consumables: None,
     }
 }
 
@@ -120,6 +121,7 @@ fn synthetic_state_v(yaw: f64, v: f64) -> VehicleState {
         last_input: ControlInput::default(),
         aero_downforce: 0.0,
         recovered_steps: 0,
+        consumables: None,
     }
 }
 
