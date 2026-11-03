@@ -61,7 +61,7 @@ Phase 6A（契約 [docs/phase-6-tyres-fuel.md](docs/phase-6-tyres-fuel.md)、ADR
 
 - [x] 6A-1 sim-vehicle: `ConsumableState`/`TyreThermalState`、`TyreCompoundParams`（`assets/tyres/gt_slick_medium.tyre.json`）、`FuelParams`、`VehicleInit`/`Vehicle::new_with_init`、§3.2 と §3.3 の更新式、単体テスト U1〜U7 と U9。
 - [x] 6A-2 sim-line: `ProfileFamily`（§3.5）と U10。
-- [ ] 6A-3 sim-core: `World::set_consumables`、`DashReading` sensor、family cache（§3.6、§3.8）。
+- [x] 6A-3 sim-core: `World::set_consumables`、`DashReading` sensor、family cache（§3.6、§3.8）。
 - [ ] 6A-4 sim-driver: `g_plan`/`m_plan`、v_cap と envelope への適用（§3.6）、U11 source test。
 - [ ] 6A-5 較正（`eta_heat`・`k_wear` の2値だけ）→ F1〜F7・A6・レースを fixture に事前登録 → 1回だけ実行 → Opus audit（§6）。
 
