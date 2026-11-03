@@ -13,7 +13,9 @@
   - Phase 6 契約と ADR-0013（8ab9b2b）。
 - 停止による古い digest: commit を含んでいた ignored の長時間 test（TASK-4-9 R1/R2、task4_4 (b)）は一致しない見込み。分離の証拠（スイッチ on で旧 digest、off で新 digest）なしに再凍結しない。
 - 既存の clippy エラー（今回の変更とは無関係）: `crates/sim-driver/src/predictive.rs:528`（引数が多すぎる）、`crates/sim-driver/src/attack/tests.rs:501`（boolean の簡略化）。
-- **次の作業**: TODO の NEXT SONNET TASK（6A-1 → 6A-5 → Opus audit）。追い抜き v2（study §3）は保留で、Phase 6 の前後どちらにするかはユーザーが決める。
+- Phase 6A: 較正・Amendment 1〜3d・2回目の事前登録まで完了（79f7532）。2回目の1人走行 fixture は全 PASS。24台レースの結果は `docs/phase-6a-fixtures-results-run2.md`（作成予定）。stop rule の失敗カウンタは 1（2回目で失敗ならユーザー判断）。
+- 既知の欠陥（TODO 別件）: REJOIN が数 cm のはみ出しを長いコース外滞在に広げる。今は直さない。
+- **次の作業**: 2回目のレース結果を記録 → 合格なら Opus audit（契約 §6）→ 6B（ピット）。追い抜き v2（study §3）は保留で、Phase 6 の前後どちらにするかはユーザーが決める。
 - レース受け入れ runner: `crates/sim-core/tests/pb2_acceptance.rs`（実行方法は study §5、約 24 分）。
 
 ## 証拠と限界

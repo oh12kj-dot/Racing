@@ -76,6 +76,8 @@ IMPORTANT IMPLEMENTATION CONTRACT（契約 §1 Notes、省略しない）:
 
 ## 別件（B2外）
 
+- [ ] **既知の欠陥: REJOIN が小さなはみ出しを長いコース外滞在に広げる**（2026-11-04 記録、今は直さない）。コースの縁を数 cm 越えただけの車が REJOIN に入り、後方 150 m が空くまでコース外に留め置かれる。実際のドライバーはそのまま走り続ける。Phase 6A の確認レース（§13c falsifier 3、`docs/evidence/phase-6a/am3c-falsifiers.md`）で、0〜6 cm の接触から 10〜16 m・数百 tick のコース外になった。§13d の基準 1b はこのため car-tick ではなく回数で数える。直すには REJOIN の進入条件（例: 縁からの距離・車の向き・速度で「そのまま走れる」場合は入らない）を Opus 設計で決める。
+
 - [ ] Phase 7前提: グリップ不一致への頑健性（横剛性×0.8で30ケース中6件が僅差不合格、×0.6で右4–6m車線変更がコース外）。ドライバーのグリップ知覚とplannerの遷移長・速度のグリップ依存化が必要（docs/phase-5-overtaking.md 第3裁定）。
 
 - [ ] sim-race BlueFlagAuthority: 停止車がS/F線上で4µm後退するとexact highwater規則（travel>=highwater）で恒久的に対象外になる（ADR-0011 S2でblue_flag_transportの実時間fixtureにtick1500再anchorを追加して回避）。Stage A凍結契約の再検討が必要（Opus）。
