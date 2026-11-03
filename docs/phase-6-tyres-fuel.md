@@ -469,3 +469,76 @@ behaviour: tyre life on a biased circuit is set by the most-loaded tyre, and tea
 - The original S1 (90 C start) is read with the calibrated asset, limits unchanged: <= 1 event per lap, lap-mean c_feel >= 0.98.
   The informal run with the uncalibrated asset (0/1/2 events per lap) is not evidence.
 - Stop-rule counter stays 0 (no preregistered fixture has run).
+
+---
+
+## 13. Amendment 3 (Opus, 2026-11-03) — APPROVED WITH NOTES (stop-rule failure 1 amendment)
+
+Trigger: fixtures run 1 FAIL (`docs/phase-6a-fixtures-results-run1.md`, 0c02771). This is the single amendment the stop
+rule allows; **any fixture failure in run 2 goes back to the user.** Within ADR-0013's sim-vehicle/sim-driver unfreeze.
+Consumables-off path stays bitwise (every change below is reachable only with `set_consumables(Some(..))`).
+
+**Evidence read from run 1 (not re-interpreted).**
+- Races: integrity failures are flat for 43-50 min, then explode (progress lines in `target/pb2-accept-6a/*.log`: R1 5854 until
+  tick ~155k then 0.87 M; R2 88 until ~175k then 0.57 M; mixed 0 until ~180k then 0.24 M). A thermal cause would show within
+  2 laps (tau ~170 s); a late, accumulated onset is wear crossing `w_cliff` 0.80. The calibration put the most-worn wheel at
+  0.75 after 60 min **solo** (§12c), i.e. the cliff at ~64 min solo, sooner in traffic; F7 b reaches 0.83 solo. This contradicts
+  §3.2's own anchor ("GT tyres last a double stint; a 60-min stint ends before the cliff"). Slope 0.34 s/lap, T 156 C, stranded
+  cars and the blue-flag counts are read as downstream of the cliff (to be confirmed by D1).
+- Lap 1: R1 car 16 (tick 3999) and R2 car 22 (tick 4283) leave at the same place (s ~2069, RL wheel, ~24 m/s, back of the
+  grid, tyres from 60 C). Off-path races with the same seeds are clean there. Cause not yet shown (D2).
+- F2: with the tyre model off there is no compound brief, so `form_grip_belief` returns `None` and the planner keeps the
+  `m_dry` reference profile: the mass belief never acts. With it active (F3 vs F1, same calibrated car) the fuel effect is
+  0.0272 - 0.0544 = **-0.027 s/lap**, inside the F2 band. F2 is mis-wired, not mis-banded.
+- F4: a lumped single-node tyre with tau ~170 s (fixed from heat-capacity/convection anchors, §12 B) crosses 75 C at ~1.7 tau
+  ~ 3.0 laps by construction; the 1-2 lap anchor is a tread-surface quantity this model does not have.
+- A6: the lane-change harness runs on straights with tiny lateral demand; an 11 % grip deficit never binds. S1-pos (g 0.82,
+  belief 1.0) left the track within a lap, so a full-lap harness does discriminate.
+
+**(A) Wear scale re-anchor (fixed, exact; no calibration run).** `k_wear` 1.81e-8 -> **0.905e-8** /J and `d_w` 0.10 -> **0.20**;
+`w_cliff` 0.80, `d_cliff` 2.0, `k_hot`, `eta_heat` 0.47 and `deg_per_lap_nominal` 0.00133 unchanged. Halving/doubling are exact
+in f64, so below the cliff `w' = w/2` and `d_w' w' = d_w w` bitwise: every pre-cliff grip trajectory of run 1 is reproduced
+exactly; only the cliff moves to ~2x the time (most-worn wheel solo ~128 min = a double stint). §12c target reads
+max w(60) = 0.375 +/- 0.015 (met by construction: 0.3753). Falsifier (calibration harness, not a fixture run, before (C)):
+the §12c calibration run repeated with (A) gives max w exactly half of 0.7506 and lap times, axle means and slope identical to
+`a2c-calibration-eta0.47-kw1.81e-8-60min.txt`; otherwise implementation bug, stop.
+
+**(B) Mass belief without a tyre model.** In `form_grip_belief`: with a dash and a family but no compound brief, return
+`GripPlan { g_plan: 1.0, m_plan: m_dry + dash.fuel_kg }` (no margin, no feel: constant-grip tyres; node (1.0, m) of the family).
+Real anchor: the fuel gauge. With a brief: unchanged.
+
+**(C) Per-wheel tyre temperatures on the dash, conditional on D2.** Real GT cars have per-wheel TPMS/IR sensors. If D2's rule
+fires: `DashReading.tyre_temp_c` becomes `[f64; 4]` (WheelIndex order, same 1 C / 1 Hz sensor and delay) and
+`g_prior = mu_scale * min_i f_T(T_i) * (1 - deg_per_lap_nominal * stint_laps)` (replaces §11 (a)). If it does not fire, (C) is
+not implemented.
+
+**(D) Diagnostics before any change (read-only; not fixture runs; counter stays 1).** One re-run of `pb2_6a_r1` on the
+**run-1 code** (0c02771 + a read-only observer) covers D1 and D2; it must reproduce digest 0xd78bb17c2fa5818e:
+- D1 (wear cliff): for each car, its first beyond-limits tick after tick 12000 and its first tick with any T > 150 C: log
+  max-wheel w, per-wheel T and g, g_plan. Prediction: >= 80 % of first late beyond-limits onsets and every T > 150 C onset have
+  max w >= 0.80. **Falsifier: < 50 % -> (A) is not supported; stop and return to Opus with the D1 table.**
+- D2 (lap 1, car 16, ticks 3879..3999): per-wheel T and true g_i, axle dash temps, `last_dash` present, g_plan, c_feel, lateral
+  owner, engagement phase, own wake cd/cl mult, v vs v_cap. Rule: if min_i g_i < g_plan on >= 30 of the 120 ticks -> implement
+  (C). Otherwise (the belief is not optimistic against the coldest wheel) -> stop and return to Opus with the D2 trace before any
+  fixture run.
+
+**(E) Fixture definitions (written after run 1; stated so in the evidence).**
+- F2: unchanged band; now exercises (B).
+- F4: the 75 C timing becomes **information only** (lumped-model limit; a tread/carcass two-node model is a Phase 7 item). Gate
+  F4': over the 600 s cold start from 30 C, 0 off-track ticks and 0 new `recovered_steps` (the safety content of a cold start).
+- F7 wear: max w(60) <= **0.50** (one stint uses at most half the design life of a double stint) and mean >= **0.20** (the
+  former floor x 1/2). Slope band unchanged.
+- A6' (replaces the lane-change harness): solo gt_proto_a on the F-fixture set-up, 3 laps from the rolling start, constant-grip
+  compound (`eta_heat = c_flex = k_wear = 0`, `T_env = T0 = 90 C`), fuel off, `start_tyre_wear` **0.55** (g = 1 - 0.20 x 0.55 =
+  0.89, pre-cliff) and a new `ConsumablesConfig::start_stint_laps` (default 0) = **83** (laps for a four-wheel mean of 0.55 at the
+  calibrated mean rate 0.2585/39 per lap), so g_plan = 1 - 0.00133 x 83 - 0.01 = 0.880. Seed `0x6AA6_0001`.
+  A6'.hard: perception on -> 0 off-track ticks, 0 new `recovered_steps`. A6'.discriminating: `force_g_plan(Some(1.0))` -> >= 1
+  off-track tick in laps 1-3, else INVALID (= failure).
+- Races, F1, F3/F5/F6, F-REP: unchanged (seeds, thresholds, criteria 1-5).
+
+**(F) Re-run.** After D1 passes and (A)/(B)(/C) plus unit tests (B: fuel-only belief g 1.0 and m_plan; C if built: min over four
+wheels) are in, update `docs/phase-6a-fixtures.md` / `spec.rs` and commit the preregistration **before** run 2. Then run every
+fixture once: F1, F2, F3/F5/F6/F-REP, F4', F7, A6', R1, R2, mixed. No tuning afterwards. Then the bounded 6A Opus audit.
+
+Notes: order is D1/D2 -> (A) + falsifier -> (B) -> (C) if D2 fires -> preregistration commit -> run 2. Criterion 4 and the
+race lap-time slope get no change of their own (expected downstream of the cliff and the lap-1 exits). Recommended Sonnet effort: **medium** (D1/D2 instrumentation and the edits are bounded; high only if D2's trace is ambiguous).
