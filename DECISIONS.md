@@ -729,3 +729,5 @@ World が作る `DashReading`（車軸平均温度・燃料・スティント周
 **Amendment 2c（Opus・2026-11-03, APPROVED）**: k_wear は最摩耗輪 w(60 min)=0.75±0.03 で較正（max≤0.80 維持、4輪平均は ≥0.40 の報告値）。左右差は方向性サーキットの実挙動でモデル不変。S1 は較正値で元の基準のまま判定、stop rule 0。`docs/phase-6-tyres-fuel.md` §12c。
 
 **Amendment 3（Opus・2026-11-03, APPROVED WITH NOTES・stop-rule failure 1 の唯一の amendment）**: 摩耗スケールを厳密に再アンカー（k_wear 0.905e-8、d_w 0.20、cliff 0.80 据置＝ダブルスティント寿命、cliff 前のグリップ軌跡はビット一致）、タイヤモデル無しでも燃料計から m_plan を形成（g_plan 1.0）、per-wheel TPMS は診断 D2 の判定時のみ、run-1 コードで R1 を読み取り専用再走（D1 摩耗 cliff / D2 1周目逸脱）してから実装、F4 の 75 C 到達は情報化し安全ゲート F4'、F7 摩耗ゲート max≤0.50/mean≥0.20、A6 は全周ハーネス A6'（w0 0.55, stint 83）に再設計、全フィクスチャを1回再走。run 2 の失敗はユーザーへ。`docs/phase-6-tyres-fuel.md` §13。
+
+**Amendment 3 revision §13b（Opus・2026-11-03, APPROVED WITH NOTES）**: D2 は信念起因を否定（(C) 廃止）。D1 では全16件で右後輪の熱・摩耗暴走（106–143 C、wake 1.0）が cliff と >150 C に先行し、(A) では止まらない。原因は未証明のため (A)(B)(E) は維持し、他は実装しない。読み取り専用診断 D3a（ソロ100分）・D3b（R1 全車の車輪別ラップ表、P_slip 縦横分解）・D3c（1周目の4構成比較）を先行し、救済策は §13c で決める。カウンタは 1 のまま。`docs/phase-6-tyres-fuel.md` §13b。

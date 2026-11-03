@@ -542,3 +542,55 @@ fixture once: F1, F2, F3/F5/F6/F-REP, F4', F7, A6', R1, R2, mixed. No tuning aft
 
 Notes: order is D1/D2 -> (A) + falsifier -> (B) -> (C) if D2 fires -> preregistration commit -> run 2. Criterion 4 and the
 race lap-time slope get no change of their own (expected downstream of the cliff and the lap-1 exits). Recommended Sonnet effort: **medium** (D1/D2 instrumentation and the edits are bounded; high only if D2's trace is ambiguous).
+
+### §13b Amendment 3 revision (Opus, 2026-11-03) — APPROVED WITH NOTES: cause not yet proven, diagnostics D3 first
+
+Trigger: §13 (D) stopped at D2 (ed219c5, `docs/evidence/phase-6a/am3-diagnostics/`; R1 digest 0xd78bb17c2fa5818e matches).
+No run 2 has been made; the stop-rule counter stays 1. This revision does not change §13's rule that the next fixture
+failure goes to the user.
+
+**Reading of the trace.**
+- Late collapse (D1 rows): in **all 16** onsets the problem wheel is the **rear-right**. It has the highest wear (0.55-1.00;
+  FL 0.26-0.35) and the highest temperature (106-143 C, about 9 C above RL, while FL is 78-85 C). The dash rear axle already
+  reads 101-138 C. Wake is 1.0 at 15 of 16 onsets. The onsets come at laps 29-37, where solo the RR has
+  w 0.75 only at lap 39, so the race wears the RR about 1.3x faster than solo. The cliff (8/16) and every T > 150 C event come
+  *after* the RR is past ~115 C. **Leading hypothesis:** the rear-right gets into a heat/wear runaway (k_hot raises wear, f_T
+  and f_w lower rear grip, more rear slip adds heat). This is an axle balance problem: g_plan scales the whole car, so the
+  front stays at ~0.96 while the RR slides. The belief is only 0.01-0.07 optimistic. (A) cannot stop this, because the
+  pre-cliff grip it leaves unchanged is exactly where the runaway starts. Whether traffic causes it or only brings it
+  forward (a solo car may reach it near lap 40-45) is **not known**.
+- Lap 1 (D2): grip 0.95-0.97 is above g_plan 0.92-0.93, and the dash is fine, so the cause is not the tyre belief. But
+  c_feel falls 0.987 -> 0.977 at tick ~3920: a real slide (|beta| > 10 deg for 0.15 s) at ~28 m/s. During the slide v falls
+  below v_target (27 vs 31), the car is in Assess behind car 15, and the owner is Reference. The cause is open:
+  mass +70 kg, grip 0.95, the slower plan, or the following geometry.
+- D1's "> 1 m" onset is late: most cars are already in REJOIN at 3-10 m/s.
+
+**Binding changes now.**
+- (A) and (B) stay. (A) is justified by the §3.2 double-stint anchor and by F7 b alone, not by the races. (C) is dropped.
+- (E) stays: F2, F4', F7 (max ≤ 0.50, mean ≥ 0.20), A6'.
+- Nothing else is implemented before D3.
+
+**D3 (read-only, not fixture runs; run-1 code 0c02771 + observer; digests must match run 1).**
+- D3a solo long run: calibration harness, gt_proto_a, both on, F3 seed, 100 min. Per lap and per wheel: T mean and max,
+  w, g, P_slip split into longitudinal and lateral parts [J/lap], mean |slip ratio| and |slip angle|. Also g_plan, c_feel,
+  slide events and off-track ticks.
+  - Rule "solo runaway": before lap 65, the RR lap-mean slope is > +0.5 C/lap for 5 consecutive laps, or the RR lap-mean
+    is > 110 C, or there is any off-track tick.
+- D3b R1 rerun: the same per-lap per-wheel table for all 24 cars. Per car and per lap, add the fraction of ticks with
+  wake cl_mult < 0.99 and the fraction in Assess/Pressure/Follow-gap-limited.
+  - Onset = first tick after 12000 with any wheel > 0 m beyond the limits, or a REJOIN entry. For the first 8 onsets, the
+    10 s before it: beta, yaw rate, steer, throttle, brake, per-wheel slip ratio, slip angle, grip usage and Fz, owner, phase.
+- D3c lap 1: R1 and R2 to tick 6000 in four configs:
+  - (i) as run 1
+  - (ii) tyre on, fuel off
+  - (iii) fuel on, tyre off
+  - (iv) both on, tyres 90 C
+  - and the off-path R1
+  Report per config any wheel > 1 m beyond the limits before tick 6000. Trace car 16 (R1) and car 22 (R2) over
+  s 1950-2100 on lap 1 with the D3b channel list plus the lateral error to t_target, the distance to the corridor edge
+  and the gap to the car ahead.
+
+**Next.** Return the D3 tables to Opus. §13c will name the remedy (driver/axle tyre management, traction, or traffic) and its
+falsifier. The remedy is then implemented, the preregistration committed, and run 2 made once.
+
+Recommended Sonnet effort: medium.
