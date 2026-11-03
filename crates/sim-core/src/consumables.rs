@@ -22,12 +22,14 @@ pub const DASH_FUEL_STEP_KG: f64 = 0.5;
 /// `World::set_consumables` の設定。`None`（World の既定）なら消耗品モデルは完全に無効。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ConsumablesConfig {
-    /// 全車に装着するコンパウンド。
-    pub compound: TyreCompoundParams,
+    /// 全車に装着するコンパウンド。`None` ならタイヤモデルは無効（燃料のみ。F1/F2 用）。
+    pub compound: Option<TyreCompoundParams>,
     /// コンパウンド ID（ダッシュに載る静的な識別子）。
     pub compound_id: u32,
-    /// 初期燃料 [kg]。
-    pub start_fuel_kg: f64,
+    /// 初期燃料 [kg]。`None` なら燃料モデルは無効（タイヤのみ）。
+    /// `compound` と `start_fuel_kg` が共に `None` なら消耗品オフと同じ（`World::set_consumables`
+    /// が `None` に正規化する）。
+    pub start_fuel_kg: Option<f64>,
     /// 初期タイヤ温度 [degC]。
     pub start_tyre_temp_c: f64,
 }
@@ -41,9 +43,9 @@ impl ConsumablesConfig {
         ))
         .expect("bundled gt_slick_medium.tyre.json is valid");
         ConsumablesConfig {
-            compound: file.params,
+            compound: Some(file.params),
             compound_id: COMPOUND_GT_SLICK_MEDIUM,
-            start_fuel_kg: 70.0,
+            start_fuel_kg: Some(70.0),
             start_tyre_temp_c: 60.0,
         }
     }
@@ -51,8 +53,8 @@ impl ConsumablesConfig {
     /// 構築時の初期条件（`Vehicle::new_with_init`）。
     pub(crate) fn vehicle_init(&self) -> VehicleInit {
         VehicleInit {
-            compound: Some(self.compound),
-            fuel_kg: Some(self.start_fuel_kg),
+            compound: self.compound,
+            fuel_kg: self.start_fuel_kg,
             start_tyre_temp_c: Some(self.start_tyre_temp_c),
             start_tyre_wear: 0.0,
         }
@@ -92,10 +94,10 @@ mod tests {
     #[test]
     fn race_default_matches_contract() {
         let c = ConsumablesConfig::race_default();
-        assert_eq!(c.start_fuel_kg, 70.0);
+        assert_eq!(c.start_fuel_kg, Some(70.0));
         assert_eq!(c.start_tyre_temp_c, 60.0);
         assert_eq!(c.compound_id, COMPOUND_GT_SLICK_MEDIUM);
-        assert_eq!(c.compound, TyreCompoundParams::default());
+        assert_eq!(c.compound, Some(TyreCompoundParams::default()));
         assert_eq!(DASH_PERIOD_TICKS, 60);
     }
 

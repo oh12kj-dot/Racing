@@ -119,7 +119,7 @@ fn solo_run_fuel_dash_quantisation_hold_and_delay() {
         trace.windows(2).all(|p| p[1].1 <= p[0].1),
         "fuel never rises"
     );
-    assert!(trace[0].1 < cfg.start_fuel_kg + 1e-12);
+    assert!(trace[0].1 < cfg.start_fuel_kg.unwrap() + 1e-12);
     assert!(trace.last().unwrap().1 < trace[0].1, "fuel is burnt");
 
     // The dash exists from the first step (a fresh car is sampled at once), is quantised

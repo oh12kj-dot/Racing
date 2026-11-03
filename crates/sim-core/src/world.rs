@@ -358,7 +358,8 @@ impl World {
     /// temperature) and, with a driver, to that spec's `ProfileFamily`. With `None` nothing
     /// new runs and the World is bitwise unchanged.
     pub fn set_consumables(&mut self, config: Option<ConsumablesConfig>) {
-        self.consumables = config;
+        // Neither tyres nor fuel selected: identical to off (no dash, family or belief).
+        self.consumables = config.filter(|c| c.compound.is_some() || c.start_fuel_kg.is_some());
     }
 
     /// The consumables configuration (read-only).
@@ -520,8 +521,8 @@ impl World {
         let mut driver = Driver::new(model, &params, rng)?;
         // Phase 6A-4: the series' published compound data the grip belief is built from
         // (consumables on only; a driver without it stays on the reference profile).
-        if let Some(c) = self.consumables {
-            driver.set_compound_brief(Some(CompoundBrief::from_series(&c.compound)));
+        if let Some(p) = self.consumables.and_then(|c| c.compound) {
+            driver.set_compound_brief(Some(CompoundBrief::from_series(&p)));
         }
         // Phase 6A-3: the spec's family inputs, taken before `params` moves (consumables on only).
         let family_spec = self.consumables.map(|_| {
