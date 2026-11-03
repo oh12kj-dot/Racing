@@ -1,0 +1,13 @@
+FIXTURE F3_F5_F6
+PREDICATE F3.slope PASS: 0.02722 s/lap in [-0.02, 0.09]
+PREDICATE F5.front_axle PASS: 85.22183 C in [80, 100]
+PREDICATE F5.rear_axle PASS: 96.56204 C in [80, 100]
+PREDICATE F5.axle_spread PASS: 11.34 C <= 15
+PREDICATE F5.wheel_lap_max PASS: 104.5 C <= 125
+PREDICATE F6.off_track PASS: 0 off-track ticks
+PREDICATE F6.recovered PASS: recovered_steps delta 0
+PREDICATE F6.fuel PASS: fuel at the end Some(10.973068242116248) kg
+PREDICATE F-REP PASS: digests 0xd55e2249b2ae3182 vs 0xd55e2249b2ae3182
+INFO per-wheel lap-mean T (laps 3.., FL FR RL RR; not gated, section 'F5 axle reading'): [78.74, 91.70, 91.89, 101.24]
+INFO laps 39 ticks 216000 lap-time slope 0.02722 off-track ticks 0 recovered delta 0 fuel end Some(10.973068242116248) wear end [0.3398143738295234, 0.49948049965444913, 0.4920536460899998, 0.7645097428194175] g end [0.9576522832643727, 0.9452698455606372, 0.9483476596037973, 0.8934808753127108] slide events 63 digest 0xd55e2249b2ae3182 wheel lap-means [78.74, 91.70, 91.89, 101.24] axle lap-means (85.22, 96.56)
+VERDICT F3_F5_F6: PASS
