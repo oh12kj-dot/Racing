@@ -55,6 +55,8 @@ fn build_world(fx: &Fixture) -> World {
     )
     .expect("Aoyama loads");
     let mut world = World::new(track);
+    // The GT-style commit fixtures run with the commit on (the race default pauses it).
+    world.set_attack_commits_enabled(true);
     world.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
     let race = Rng::from_seed(fx.seed);
     for (i, (car, variant)) in [
@@ -857,6 +859,8 @@ fn aoyama() -> sim_core::Track {
 
 fn corner_geometry() -> CornerGeometry {
     let mut world = World::new(aoyama());
+    // The GT-style commit fixtures run with the commit on (the race default pauses it).
+    world.set_attack_commits_enabled(true);
     world.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
     let race = Rng::from_seed(0);
     let s0 = world.track().start_finish_s();
@@ -946,6 +950,8 @@ struct CornerRun {
 /// The corner fixtures' world at the start of the paced lap and the plan of its release.
 fn corner_world(fx: &CornerFixture, geo: &CornerGeometry) -> (World, StartPlan) {
     let mut world = World::new(aoyama());
+    // The GT-style commit fixtures run with the commit on (the race default pauses it).
+    world.set_attack_commits_enabled(true);
     world.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
     let race = Rng::from_seed(fx.seed);
     let length = sim_core::variants::variant_params(0).dimensions.length;
@@ -1385,6 +1391,8 @@ struct DuelRun {
 /// `DUEL_GAP_M` (bumper).
 fn duel_world(fx: &spec::DuelFixture, geo: &CornerGeometry) -> (World, StartPlan) {
     let mut world = World::new(aoyama());
+    // The GT-style commit fixtures run with the commit on (the race default pauses it).
+    world.set_attack_commits_enabled(true);
     world.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
     let race = Rng::from_seed(fx.seed);
     let params = sim_core::variants::variant_params(0);

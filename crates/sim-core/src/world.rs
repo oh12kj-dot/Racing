@@ -225,6 +225,12 @@ pub struct World {
     /// 無効化できる。縦の相互作用則（他車に当たらない速度）は無効にならない。試験用の
     /// スイッチであって AI 出力の直接操作ではない（原則 1 適合）。
     traffic_avoidance_enabled: bool,
+    /// Whether the drivers' engagement machines may commit an attack. **Default `false`**: the
+    /// overtaking pause (docs/phase-5-overtaking-study.md §4.2, 2026-10-29). The four Phase 5
+    /// commit designs gave no overtakes and dive overshoots broke criterion 1, so races run
+    /// with Assess/Pressure, the room obligation, REJOIN and the safety layers only.
+    /// `set_attack_commits_enabled(true)` restores the commit (Phase 5 fixtures, studies).
+    attack_commits_enabled: bool,
     tick: u64,
     sim_tick: u64,
 }
@@ -249,6 +255,7 @@ impl World {
             aero_wake_enabled: true,
             last_aero_wakes: Vec::new(),
             traffic_avoidance_enabled: true,
+            attack_commits_enabled: false,
             tick: 0,
             sim_tick: 0,
         }
@@ -405,6 +412,15 @@ impl World {
         self.traffic_avoidance_enabled = enabled;
     }
 
+    /// Whether the drivers may commit an attack. **Default `false`** (the overtaking pause,
+    /// struct definition doc). Applies to every driver spawned before and after the call.
+    pub fn set_attack_commits_enabled(&mut self, enabled: bool) {
+        self.attack_commits_enabled = enabled;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_attack_commits_enabled(enabled);
+        }
+    }
+
     /// 直近 tick でその車へ実際に渡した `AeroWake`（TASK-4-6）。1 tick も
     /// 進めていなければ `None`。読み出し専用。
     #[inline]
@@ -524,8 +540,11 @@ impl World {
         &mut self,
         vehicle: Vehicle,
         coord: TrackCoord,
-        driver: Option<Driver>,
+        mut driver: Option<Driver>,
     ) -> VehicleId {
+        if let Some(d) = driver.as_mut() {
+            d.set_attack_commits_enabled(self.attack_commits_enabled);
+        }
         let id = VehicleId(self.vehicles.len());
         self.vehicles.push(VehicleEntry {
             vehicle,

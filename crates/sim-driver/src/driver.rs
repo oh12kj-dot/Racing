@@ -160,6 +160,10 @@ pub struct Driver {
     /// The binding limiter of the previous tick was the engagement opponent's bound (the input
     /// of the advantage `A_str`; Phase 5 redesign §2.1).
     opp_bound: bool,
+    /// Whether the engagement machine may commit an attack (Pressure to Attack). `false`
+    /// keeps Assess/Pressure, the room obligation and every safety layer, and only removes the
+    /// commit (the overtaking pause, phase-5-overtaking-study.md §4.2). Default `true`.
+    attack_commits_enabled: bool,
     /// The defender's room obligations (Phase 5 A+B, B2).
     room: RoomTracker,
     /// The risk appetite `r` of this driver (Amendment R1), fixed by the model.
@@ -227,6 +231,7 @@ impl Driver {
             engagement: EngagementMachine::new(),
             pressure: None,
             opp_bound: false,
+            attack_commits_enabled: true,
             room: RoomTracker::default(),
             risk,
             lead_model: LeadModel::new(),
@@ -474,7 +479,7 @@ impl Driver {
             opp_bound: self.opp_bound,
             cd_mult: obs.own_aero_wake.cd_mult,
             opponent_laps_down: &lead_lapped,
-            attack: Some(AttackEnv {
+            attack: self.attack_commits_enabled.then_some(AttackEnv {
                 corridor: obs.corridor,
                 trajectory: obs.trajectory,
                 envelope: &self.envelope,
@@ -836,6 +841,15 @@ impl Driver {
     /// Read-only; built only from this driver's delayed perception.
     pub fn predictive_status(&self) -> PredictiveStatus {
         self.lead_model.status()
+    }
+    /// Whether the engagement machine may commit an attack (the overtaking pause switch).
+    /// `false` leaves Assess/Pressure, the room obligation, REJOIN and every safety layer on.
+    pub fn set_attack_commits_enabled(&mut self, enabled: bool) {
+        self.attack_commits_enabled = enabled;
+    }
+    /// See [`Driver::set_attack_commits_enabled`].
+    pub fn attack_commits_enabled(&self) -> bool {
+        self.attack_commits_enabled
     }
 }
 

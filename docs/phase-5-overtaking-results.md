@@ -725,3 +725,28 @@ Braking-label entries summed over the races: 40 of 53.
 - Correction: `spec::DUEL_PERCEPTION_DELAY_TICKS = 15` and the S13B-P1 verdict now subtracts
   it, with a dated corrigendum in `phase5_p5b/spec.rs`. The threshold, seed and script are
   unchanged. The GT run 2 table above keeps its recorded FAIL under the original wording.
+
+## Overtaking pause (2026-11-03, study §4.2)
+
+**Switch.** `World::set_attack_commits_enabled(bool)`, **default `false`** (applied to every driver,
+`Driver::set_attack_commits_enabled`). With it off the engagement machine receives no `AttackEnv`, so
+it never leaves Pressure for Attack; Assess/Pressure, the room obligation, REJOIN and every ADR-0012
+safety layer stay on. The GT-style fixtures (`phase5_p5b_fixtures.rs`) set it to `true`.
+
+**Regular suite.** `cargo test --release --workspace`: all pass. The solo and no-signal goldens are
+bitwise unchanged (no commit happens without a lead). No digest was re-frozen.
+
+**24-car races (pb2_acceptance R1/R2/mixed, 60 min each, one run).**
+
+| Race | Crit. 1 | Crit. 2 | Crit. 3 | Crit. 4 | Attack entries | Pressure entries | Pair incidents | Non-pair incidents | Digest |
+|---|---|---|---|---|---|---|---|---|---|
+| mixed | PASS | PASS | PASS | PASS | 0 | 590 | 0 | 0 | `0x67b0b499b79e0bed` |
+| R2 | PASS | PASS | PASS | PASS | 0 | 572 | 0 | 0 | `0x3a3cf58ca5119ea8` |
+| R1 | PASS | PASS | PASS | PASS | 0 | — | 0 | 0 | `0x78c8279932d1ed9c` |
+
+Criterion 1: 0 wheel points beyond the limits (the GT run 2 dive overshoots of up to 36.6 m are gone).
+Smallest Pressure bumper gap 2.96 m (R2) / 3.49 m (mixed), no tick below 2 m. Overtakes 0, as expected.
+
+**Stale frozen digests.** Ignored long tests whose frozen digests contained commits (TASK-4-9 R1/R2,
+task4_4 (b)) are expected to differ under the pause. They are not re-frozen: that needs isolation
+evidence (switch on reproduces the old digest, switch off gives the new one).
