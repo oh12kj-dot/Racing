@@ -719,3 +719,5 @@ World が作る `DashReading`（車軸平均温度・燃料・スティント周
 **理由**: DRS のない GT レースでは、順位変動の主因はスティント内のペース変化（M6）と
 ピット戦略（M7）である（`docs/phase-5-overtaking-study.md` §1）。追い抜き commit は保留中で、
 ペース差の源が必要。実車も TPMS・燃料計という計器でしか状態を知らない。契約: `docs/phase-6-tyres-fuel.md`。
+
+**Amendment 1（Opus・2026-11-03, APPROVED WITH NOTES）**: g_prior は車軸ごとの f_T の最小値、スライド判定は |beta|>7° 持続 0.15 s、較正は高温側車軸 95±3 C＋安定性ゲート、熱モデル構造は不変、stop rule 非該当。`docs/phase-6-tyres-fuel.md` §11。

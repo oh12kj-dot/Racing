@@ -313,3 +313,50 @@ Clarifications made during implementation; the contract semantics are unchanged.
   reading); `stint_laps` = laps completed since spawn. The Driver delays the dash by its
   `preview_delay_ticks` (same as the traffic snapshot). F1/F2 ("one model off") need the
   config to allow fuel off / tyres off independently — extend in 6A-5.
+
+---
+
+## 11. Amendment 1 (Opus, 2026-11-03) — APPROVED WITH NOTES
+
+Trigger: pre-calibration diagnosis `docs/evidence/phase-6a/diag-offtrack-solo.txt` (solo
+gt_proto_a, race default, uncalibrated): rear axle 15-25 C hotter than front and rising
+(RR 137 C at 130 s, g 0.74), `g_plan` 0.90, spin at 132.6 s; same with belief off; clean with
+consumables off. Binding changes to §3.2, §3.6 and §5; everything else unchanged.
+
+**(a) g_prior (replaces §3.6 line).** f_T is two-sided, so the limiting axle is the one with
+the lowest f_T, not the coldest:
+
+    g_prior = mu_scale * min(f_T(T_front), f_T(T_rear)) * (1 - deg_per_lap_nominal * stint_laps)
+
+with `T_front`, `T_rear` = `dash.tyre_temp_c` (unchanged sensor). No other inputs.
+
+**(b) Slide event (replaces §3.6 definition).** Measured from own-car observed quantities
+at the 60 Hz decision rate. A slide event fires when either condition holds continuously for
+>= 0.15 s (9 decision ticks):
+- |beta| > 7.0 deg (normal racing sideslip on gt_proto_a is 4-5 deg; 7 deg is a correction),
+- lateral path error > 0.6 m and growing (unchanged).
+Refractory 1.0 s after an event (the condition must clear before the next event can start).
+c_feel rule unchanged (-0.01 per event, floor 0.92, recovery tau 60 s): feel only lowers
+confidence. Check S1 (unit/short fixture, before calibration): tyres started at 90 C,
+wear 0, laps 1-3 solo balanced driver -> <= 1 slide event per lap and lap-mean c_feel >= 0.98.
+
+**(c) Thermal model: no structural change in 6A.** Slip-power caps or ad-hoc damping are
+rejected (non-physical). Runaway is expected to close through (a) (driver slows on hot rears,
+as real drivers do) and through calibration. Calibration procedure (replaces §3.2 target;
+runs after (a)+(b) are implemented; still exactly the two scalars):
+- `eta_heat`: race-pace lap-mean temperature of the **hotter axle** (laps 3..end) = 95 +/- 3 C.
+- `k_wear`: four-wheel mean w(60 min) = 0.60 +/- 0.05.
+- Gates the calibrated run must also meet: cooler axle lap-mean >= 80 C; axle lap-mean spread
+  <= 15 C; no wheel lap-max > 125 C; per-wheel lap-mean T slope over laps 5..end within
+  +/- 0.5 C/lap (no runaway); max wheel w(60) <= 0.80 (before the cliff); 0 off-track.
+- If a gate fails, do not change the model: log per-wheel, per-lap P_slip split into
+  longitudinal and lateral parts plus mean rear slip ratio, and return to Opus with that
+  evidence (a traction/wheelspin cause is a driver/powertrain question, not a tyre one).
+- `deg_per_lap_nominal` is set from the calibrated run as before.
+
+**(d) Stop rule.** Not a fixture failure: no preregistered fixture (F1-F7, A6, race) has run,
+and calibration precedes preregistration. The stop-rule counter stays at 0; this amendment
+does not consume the "failure 1" amendment.
+
+Notes: U11 unchanged; add unit tests for (a) (hot rear lowers g_prior; min over axles) and
+(b) (persistence, refractory, threshold). Off path stays bitwise.
