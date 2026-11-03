@@ -12,7 +12,7 @@ use crate::decision::{time_gap, Decision, DriverIntent, HazardContext};
 use crate::engagement::{
     AttackEnv, EngagementBelief, EngagementInput, EngagementMachine, EngagementStatus, Pressure,
 };
-use crate::grip_belief::{CompoundBrief, GripBelief, GripPlan};
+use crate::grip_belief::{fuel_only_plan, CompoundBrief, GripBelief, GripPlan};
 use crate::interaction::{
     assess_with, brake_accel, pressure_time_gap, reaction_lag, side_clearance_target_with_room,
     EgoBody, GapLaw, PairReq, PathCtx,
@@ -821,7 +821,22 @@ impl Driver {
         perceived: &PerceivedSelf,
         has_family: bool,
     ) -> Option<GripPlan> {
-        let brief = self.compound_brief?;
+        let Some(brief) = self.compound_brief else {
+            // Amendment 3 (B): no compound brief (tyre model off) but a fuel gauge and a
+            // profile family: constant-grip belief with the gauge mass. Without a dash
+            // (consumables off) this stays `None`, the exact pre-6A path.
+            if !has_family {
+                return None;
+            }
+            let dash = self.last_dash?;
+            let plan = fuel_only_plan(&dash, self.envelope.mass_kg);
+            #[cfg(feature = "grip-belief-override")]
+            let plan = match self.forced_g_plan {
+                Some(g) => GripPlan { g_plan: g, ..plan },
+                None => plan,
+            };
+            return Some(plan);
+        };
         self.grip.feel(perceived.sideslip);
         if !has_family {
             return None;

@@ -73,9 +73,9 @@ fn tyre_asset_loads_and_matches_contract_table() {
     assert_eq!(c.t_env_c, 30.0);
     assert_eq!((c.t_opt_c, c.d_t_cold_c, c.d_t_hot_c), (90.0, 40.0, 25.0));
     assert_eq!((c.k_t, c.f_t_min), (0.12, 0.75));
-    assert_eq!(c.k_wear_per_j, 1.81e-8);
+    assert_eq!(c.k_wear_per_j, 0.905e-8);
     assert_eq!(c.k_hot_per_c, 0.04);
-    assert_eq!((c.d_w, c.w_cliff, c.d_cliff), (0.10, 0.80, 2.0));
+    assert_eq!((c.d_w, c.w_cliff, c.d_cliff), (0.20, 0.80, 2.0));
     let file = TyreCompoundFile::from_json_str(TYRE_JSON).unwrap();
     assert_eq!(file.name, "gt_slick_medium");
 }
@@ -196,7 +196,7 @@ fn u7_friction_limit_scales_with_grip_factor() {
         )
     };
     let mut fresh = make(0.0);
-    let mut worn = make(0.9);
+    let mut worn = make(0.55); // Amendment 3: d_w 0.20 -> f_w(0.55) = 0.89 (was wear 0.9 at d_w 0.10)
     for _ in 0..(240 * 3) {
         fresh.step(&ControlInput::default(), &g, &[], PHYSICS_DT);
         worn.step(&ControlInput::default(), &g, &[], PHYSICS_DT);

@@ -67,6 +67,12 @@ fn pb2_mixed() {
 const SIX_A_DIR: &str = "pb2-accept-6a";
 
 fn go_6a(label: &'static str, seed: u64, mixed: bool) {
+    // Amendment 3c dev checks: `PB2_6A_SEED` (hex) selects a held-out seed. Unset = the
+    // preregistered seed.
+    let seed = std::env::var("PB2_6A_SEED")
+        .ok()
+        .and_then(|v| u64::from_str_radix(v.trim_start_matches("0x").replace('_', "").as_str(), 16).ok())
+        .unwrap_or(seed);
     let ticks = std::env::var("PB2_TICKS")
         .ok()
         .and_then(|v| v.parse().ok())

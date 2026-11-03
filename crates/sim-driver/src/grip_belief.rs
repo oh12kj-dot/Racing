@@ -20,7 +20,7 @@ use sim_vehicle::TyreCompoundParams;
 /// `(1 - mean f_w) / 39 = 0.00133`。`docs/phase-6a-calibration.md` "Amendment 2c" 参照。
 pub const DEG_PER_LAP_NOMINAL: f64 = 0.00133;
 
-/// 公称値に対する安全側のオフセット（`g_plan = c_feel * g_prior - 0.01`）。
+/// 公称値に対する安全側のオフセット（`g_plan = c_feel * g_prior - 0.01 - u`、(W)）。
 const G_PLAN_MARGIN: f64 = 0.01;
 /// `g_plan` の範囲（`ProfileFamily` の格子範囲と一致）。
 const G_PLAN_MIN: f64 = 0.60;
@@ -166,14 +166,29 @@ impl GripBelief {
         }
     }
 
-    /// 信念 `g_plan` / `m_plan`。`g_plan = clamp(c_feel * g_prior - 0.01, 0.60, 1.00)`、
-    /// `m_plan = m_dry + dash.fuel_kg`。
+    /// 信念 `g_plan` / `m_plan`（Amendment 3 (W)）。
+    /// `u = 1 - min(f_T(T_front), f_T(T_rear))`（ダッシュの軸温度）、
+    /// `g_plan = clamp(c_feel * g_prior - 0.01 - u, 0.60, 1.00)`、`m_plan = m_dry + dash.fuel_kg`。
+    /// 温度窓の外のタイヤは窓内より大きな余裕を取る（窓内では u ~ 0.009）。
     pub(crate) fn plan(&self, brief: &CompoundBrief, dash: &DashReading, m_dry: f64) -> GripPlan {
-        let g = self.c_feel * brief.g_prior(dash) - G_PLAN_MARGIN;
+        let f_min = brief
+            .temp_factor(dash.tyre_temp_c[0])
+            .min(brief.temp_factor(dash.tyre_temp_c[1]));
+        let u = 1.0 - f_min;
+        let g = self.c_feel * brief.g_prior(dash) - G_PLAN_MARGIN - u;
         GripPlan {
             g_plan: g.clamp(G_PLAN_MIN, G_PLAN_MAX),
             m_plan: m_dry + dash.fuel_kg,
         }
+    }
+}
+
+/// コンパウンド資料が無い（タイヤモデル無し）ときの燃料計だけの信念（Amendment 3 (B)）:
+/// 一定グリップのタイヤ `g_plan = 1.0`（余裕・感触なし）、`m_plan = m_dry + dash.fuel_kg`。
+pub(crate) fn fuel_only_plan(dash: &DashReading, m_dry: f64) -> GripPlan {
+    GripPlan {
+        g_plan: 1.0,
+        m_plan: m_dry + dash.fuel_kg,
     }
 }
 
@@ -399,6 +414,62 @@ mod tests {
         );
         // Strictly worse than the old "coldest axle" rule for a hot axle.
         assert!(hot_rear < b.mu_scale * b.temp_factor(90.0));
+    }
+
+    #[test]
+    fn w_margin_equals_old_margin_inside_the_window_and_grows_outside() {
+        let b = brief();
+        let gb = GripBelief::new();
+        // f_T = 1 on both axles (T_opt): u = 0, same as the old constant margin.
+        assert_eq!(gb.plan(&b, &dash(90.0, 90.0, 0.0, 0), 1245.0).g_plan, 0.99);
+        // Cold lap-1 tyres (66 C): u ~ 0.043 is taken on top of g_prior's own loss.
+        let t = 66.0;
+        let f = b.temp_factor(t);
+        let g = gb.plan(&b, &dash(t, t, 0.0, 0), 1245.0).g_plan;
+        assert!((g - (f - 0.01 - (1.0 - f))).abs() < 1e-12, "{g}");
+        assert!((1.0 - f - 0.043).abs() < 0.002, "{}", 1.0 - f);
+        // Hot rear (120 C), front in the window: u ~ 0.17 from the rear axle alone.
+        let hot = gb.plan(&b, &dash(90.0, 120.0, 0.0, 0), 1245.0).g_plan;
+        let f120 = b.temp_factor(120.0);
+        assert!((hot - (f120 - 0.01 - (1.0 - f120))).abs() < 1e-12);
+        assert!((1.0 - f120 - 0.17).abs() < 0.01, "{}", 1.0 - f120);
+        // The axle with the lowest f_T decides, either way round.
+        assert_eq!(
+            hot,
+            gb.plan(&b, &dash(120.0, 90.0, 0.0, 0), 1245.0).g_plan
+        );
+    }
+
+    #[test]
+    fn g_plan_is_non_increasing_in_distance_from_t_opt() {
+        let b = brief();
+        let gb = GripBelief::new();
+        let mut prev = f64::INFINITY;
+        let mut t = b.t_opt_c;
+        while t <= 180.0 {
+            let g = gb.plan(&b, &dash(t, t, 0.0, 0), 1245.0).g_plan;
+            assert!(g <= prev + 1e-15, "hot side T = {t}");
+            prev = g;
+            t += 1.0;
+        }
+        let mut prev = f64::INFINITY;
+        let mut t = b.t_opt_c;
+        while t >= -20.0 {
+            let g = gb.plan(&b, &dash(t, t, 0.0, 0), 1245.0).g_plan;
+            assert!(g <= prev + 1e-15, "cold side T = {t}");
+            prev = g;
+            t -= 1.0;
+        }
+    }
+
+    #[test]
+    fn fuel_only_belief_is_constant_grip_with_the_gauge_mass() {
+        let d = dash(f64::NAN, f64::NAN, 70.5, 7);
+        let p = fuel_only_plan(&d, 1245.0);
+        assert_eq!(p.g_plan, 1.0);
+        assert_eq!(p.m_plan, 1245.0 + 70.5);
+        let empty = fuel_only_plan(&dash(30.0, 30.0, 0.0, 0), 1245.0);
+        assert_eq!((empty.g_plan, empty.m_plan), (1.0, 1245.0));
     }
 
     #[test]
