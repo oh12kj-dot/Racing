@@ -396,6 +396,14 @@ impl World {
         self.drivers.get(id.0).and_then(|d| d.as_ref())
     }
 
+    /// Mutable access to a car's [`Driver`] for test hooks only (Phase 6A A6': the
+    /// `grip-belief-override` feature's `Driver::force_g_plan`). It is not a control path: the
+    /// production runtime never calls it, and it exposes no Transform/Position/Velocity.
+    #[doc(hidden)]
+    pub fn driver_mut_for_tests(&mut self, id: VehicleId) -> Option<&mut Driver> {
+        self.drivers.get_mut(id.0).and_then(|d| d.as_mut())
+    }
+
     /// The engagement log (Phase 5, ADR-0009): every driver's current
     /// [`sim_driver::EngagementBelief`], derived from the read-only beliefs when
     /// called. Nothing is stored and nothing is fed back to any driver.
@@ -840,8 +848,11 @@ impl World {
             let resample = self.sim_tick % DASH_PERIOD_TICKS == 0;
             for (entry, held) in self.vehicles.iter().zip(self.dash_held.iter_mut()) {
                 if resample || held.is_none() {
-                    *held =
-                        sense_dash(entry.vehicle.state(), entry.laps_completed, cfg.compound_id);
+                    *held = sense_dash(
+                        entry.vehicle.state(),
+                        entry.laps_completed + cfg.start_stint_laps,
+                        cfg.compound_id,
+                    );
                 }
             }
         }

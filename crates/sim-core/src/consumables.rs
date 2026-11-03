@@ -34,6 +34,9 @@ pub struct ConsumablesConfig {
     pub start_tyre_temp_c: f64,
     /// 初期タイヤ摩耗（`0..=1`、全輪）。新品 `0`。摩耗済みタイヤ（S1-pos・A6）用。
     pub start_tyre_wear: f64,
+    /// ダッシュの `stint_laps` に加える装着済み周回数（既定 0、Amendment 3 (E) A6'）。
+    /// 実際の周回 `laps_completed` に足すだけで、物理には影響しない。
+    pub start_stint_laps: u32,
 }
 
 impl ConsumablesConfig {
@@ -50,6 +53,7 @@ impl ConsumablesConfig {
             start_fuel_kg: Some(70.0),
             start_tyre_temp_c: 60.0,
             start_tyre_wear: 0.0,
+            start_stint_laps: 0,
         }
     }
 

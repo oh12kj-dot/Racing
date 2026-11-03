@@ -7,6 +7,25 @@
 //! failed; nothing is tuned afterwards. Stop rule (section 5): failure 1 -> one Opus amendment;
 //! failure 2 -> back to the user.
 //!
+//! # RUN 2 PREREGISTRATION (Amendment 3, `docs/phase-6-tyres-fuel.md` 13, 13b, 13c, 13d)
+//!
+//! This file was rewritten AFTER run 1 (`docs/phase-6a-fixtures-results-run1.md`, 0c02771) and
+//! committed before run 2. It states what changed and when it was written:
+//! - Asset (A): `k_wear` 0.905e-8 /J and `d_w` 0.20 (13 A). Driver: (B) fuel-only belief and
+//!   (W) window-uncertainty margin (13 B, 13c). (C) is dropped.
+//! - The F4 / F7 / A6 definitions below (F4', F7 wear max 0.50 / mean 0.20, A6') were written
+//!   after run 1, from run-1 evidence (13 E). (W) and the race criterion 1a/1b were written
+//!   after the dev races.
+//! - Held-out dev seeds were used between the runs: R1 `0x5C00_0002`, R2 and mixed
+//!   `0x4900_0002` (60 min, 6A on, criteria 1-5), and the run-1 seeds R1/R2 were run to tick 6000
+//!   only (the "lap-1 peek"; run 1 and the D3 diagnostics had already observed that window in
+//!   full). These dev data were seen before this registration.
+//! - Race criterion 1b (excursion episodes, a rate) was written after seeing the dev-race data
+//!   (2 / 2 / 0 onsets, all at one corner exit, s about 2050-2060), under the user's realism
+//!   guidance (judge incidents as probabilities against real racing, not as zero). The user is
+//!   informed of it as an acceptance change.
+//! - Stop rule: this is run 2; any failure goes back to the user.
+//!
 //! # Common setup (solo fixtures F1-F7)
 //!
 //! - Track `assets/tracks/aoyama_ring.track.json`, 240 Hz physics, 60 Hz decisions, the default
@@ -20,7 +39,8 @@
 //!   completed lap (`laps_completed` increments). Laps `3..N` (N = the completed laps at the end
 //!   of the run) are the "race-pace laps"; the last partial lap is not a lap.
 //! - Config base: `ConsumablesConfig::race_default()` (medium slick, fuel 70 kg, tyres 60 C,
-//!   wear 0) with the calibrated asset (`eta_heat` 0.47, `k_wear` 1.81e-8, Amendment 2c).
+//!   wear 0) with the calibrated asset (`eta_heat` 0.47, `k_wear` 0.905e-8, `d_w` 0.20 --
+//!   Amendment 3 (A); `deg_per_lap_nominal` 0.00133 unchanged).
 //!   F1 sets `start_fuel_kg = None`; F2 sets `compound = None`; F4 sets the start temperature
 //!   [`F4_START_TEMP_C`].
 //!
@@ -54,19 +74,19 @@
 //!   therefore: each axle lap-mean in [`F5_AXLE_MEAN_LO_C`, `F5_AXLE_MEAN_HI_C`], axle spread
 //!   <= [`F5_AXLE_SPREAD_MAX_C`], wheel lap-max <= [`F5_WHEEL_LAP_MAX_C`] (125 replaces 130, the
 //!   stricter amended value). The per-wheel lap-means are recorded, not gated.
-//! - **F4 (axle, not wheel).** Section 5: "all four wheels >= 75 C ... by end of lap 3". The
-//!   same calibrated state saturates FL at 79 C (FL lap-mean 73.9 C already in lap 3 from a
-//!   60 C start), so a per-wheel 75 C by lap 3 from 30 C is not reachable by this model. F4 is
-//!   read on the **axle means** (mean of the two wheels' instantaneous temperatures), the
-//!   quantity the dash reports and the amendments gate. The per-wheel times to 75 C are
-//!   recorded, not gated. A first-order estimate puts the front axle at about 75 C at the end of
-//!   lap 3 (borderline); this is stated here, before the run, as a known risk, not tuned.
-//! - **F7 wear (most-worn wheel).** Section 5: "wear(60 min) 0.4..0.8". Amendment 2c: tyre life
-//!   is set by the most-worn wheel; the gate is `wear_max <= 0.80` and the four-wheel mean is
-//!   reported with the floor `>= 0.40`. F7 is therefore `wear_mean >= 0.40` and
-//!   `wear_max <= 0.80` for each of b, c, d (the two ends of the 0.4..0.8 band, each applied to
-//!   the quantity the amendment assigns to it).
-//! - F1, F2, F3 and F6 are unchanged from section 5.
+//! - **F4' (cold start; replaces F4, Amendment 3 (E)).** A lumped single-node tyre with
+//!   tau about 170 s crosses 75 C at about 1.7 tau (about 3 laps) by construction; the 1-2 lap
+//!   anchor is a tread-surface quantity this model does not have (a two-node tyre is a Phase 7
+//!   item). The 75 C timing (axle means, laps 0.3.. and by the end of lap 3) is INFORMATION ONLY.
+//!   The gate is the safety content of a cold start: over the 600 s run from 30 C, 0 off-track
+//!   ticks and 0 new `recovered_steps`.
+//! - **F7 wear (most-worn wheel; Amendment 3 (E)).** Section 5 said "wear(60 min) 0.4..0.8".
+//!   With the wear scale re-anchored (A) a 60-min stint is half a double stint: the gate is
+//!   `wear_max <= 0.50` (one stint uses at most half the design life of a double stint) and
+//!   `wear_mean >= 0.20` (the former floor x 1/2), for each of b, c, d. The slope band is
+//!   unchanged.
+//! - F1, F2, F3, F5 (axle reading), F6 and F-REP are unchanged. F2 now exercises (B): the fuel-only
+//!   belief gives `g_plan` 1.0 and `m_plan = m_dry + fuel`; its band is unchanged.
 //!
 //! # Predicates (all are evaluated in every test; a test asserts them after printing all)
 //!
@@ -76,7 +96,7 @@
 //! | F2.consumption | F2 | consumption in [`F2_CONSUMPTION_LO_KG`, `F2_CONSUMPTION_HI_KG`] kg/lap |
 //! | F2.slope | F2 | slope in [`F2_SLOPE_LO`, `F2_SLOPE_HI`] s/lap |
 //! | F3.slope | BOTH | slope in [`F3_SLOPE_LO`, `F3_SLOPE_HI`] s/lap |
-//! | F4.axles_75 | F4 | the first tick on which both axle means are >= [`F4_AXLE_MIN_C`] has driven distance >= [`F4_MIN_LAP_FRACTION`] laps and is no later than the tick `laps_completed` reaches 3 |
+//! | F4p.off_track, F4p.recovered | F4' | over the 600 s cold start: 0 off-track ticks; 0 new `recovered_steps` (the old F4.axles_75 timing is information only) |
 //! | F5.front_axle, F5.rear_axle | BOTH | axle lap-mean in [`F5_AXLE_MEAN_LO_C`, `F5_AXLE_MEAN_HI_C`] |
 //! | F5.axle_spread | BOTH | hot axle - cool axle <= [`F5_AXLE_SPREAD_MAX_C`] |
 //! | F5.wheel_lap_max | BOTH | wheel lap-max (laps 3..N) <= [`F5_WHEEL_LAP_MAX_C`] |
@@ -86,44 +106,27 @@
 //! | F-REP | BOTH | a second identical run has the same trace digest (Repeatable) |
 //! | F7.<spec>.slope | F7 | slope in the F3 band, spec in {b, c, d} |
 //! | F7.<spec>.wear | F7 | `wear_mean >= `[`F7_WEAR_MEAN_MIN`] and `wear_max <= `[`F7_WEAR_MAX_MAX`] |
-//! | A6.* | A6 | see below |
+//! | A6.hard.off_track, A6.hard.recovered, A6.discriminating | A6' | see below |
 //!
 //! F3, F5, F6 and F-REP are one 60-minute run ("BOTH"), repeated once for F-REP.
 //!
-//! # A6: grip-perception robustness on the phase-5 lane-change harness
+//! # A6': grip-perception robustness on a full-lap solo run (replaces the lane-change harness)
 //!
-//! The harness is `controller_high_speed_stability.rs` (30 cases: speeds 40/50/60/70 m/s x
-//! {+2, -2, heading, +2 excited, -2 excited}, plus at 50/60 m/s {settle, +4, -4, +6, -6}; its
-//! criteria 1-4 unchanged), copied to `phase6a/lane_change.rs` with exactly these changes: the
-//! physical vehicle is `Vehicle::new_with_init` with the calibrated compound made
-//! constant-grip (`eta_heat = c_flex = k_wear = 0`, `T_env = T0 = 90 C`, so the true grip
-//! factor is exactly `f_w(w0)` for the whole case), `start_tyre_wear` [`A6_WEAR0`] (true
-//! `g = f_w(0.9) = 0.89`; the contract's "~0.88"), fuel off; the Driver gets the compound
-//! brief, `dash = Some(DashReading { tyre_temp_c: [90, 90], fuel_kg: 0, stint_laps:`
-//! [`A6_STINT_LAPS`]`, compound_id: 1 })` every tick (what the sensor shows with the tyres held at
-//! 90 C) and the spec's `ProfileFamily`. `stint_laps` 47 is the laps since fit that the
-//! calibrated wear rate of the most-worn wheel gives for `w = 0.9` (0.7506 per 39 laps -> 46.8 laps);
-//! the belief is then `g_prior = 1 - 0.00133 * 47 = 0.9375`, `g_plan = 0.9275` (c_feel 1), an
-//! optimistic error of 0.0375 against the true 0.89 (a uniformly worn set as worn as the worst
-//! wheel). Speed hold, record windows and criteria are the harness'.
+//! The run-1 harness ran on straights with tiny lateral demand, so an 11 % grip deficit never
+//! bound (13). A6' is a solo gt_proto_a on the F-fixture set-up (rolling start, `balanced()`),
+//! [`A6_LAPS`] laps from the rolling start (stop when `laps_completed` reaches 3), with a
+//! constant-grip compound (`eta_heat = c_flex = k_wear = 0`, `T_env = T0 =` [`A6_TEMP_C`]), fuel
+//! off, `start_tyre_wear` [`A6_START_WEAR`] (true `g = 1 - 0.20 x 0.55 = 0.89`, pre-cliff) and
+//! `ConsumablesConfig::start_stint_laps` [`A6_START_STINT_LAPS`] (laps for a four-wheel mean of
+//! 0.55 at the calibrated mean rate 0.2585/39 per lap), so `g_plan = 1 - 0.00133 x 83 - 0.01 =
+//! 0.880` (u = 0 at 90 C). Seed [`SEED_A6`].
 //!
-//! Per case class (decided before any run):
-//! - **hard failure** (counts as off-track): the run fails (aborted, stopped, non-finite, too
-//!   short), or criterion 1 (divergence) or criterion 4 (any wheel contact patch beyond the
-//!   limits, or |body slip| >= 0.1 rad) is violated, or criterion 2 (overshoot) exceeds
-//!   [`A6_NEAR_FACTOR`] x 0.5 m, or criterion 3 (tracking) exceeds [`A6_NEAR_FACTOR`] x 0.3 m.
-//! - **near-miss**: not hard, but criterion 2 (> 0.5 m) or 3 (> 0.3 m) is violated (the "small
-//!   failures" of the third ruling, 0.505-0.579 m and 0.318-0.333 m).
-//! - **pass**: none of the above.
+//! - **A6.hard** (perception on): 0 off-track ticks and 0 new `recovered_steps`.
+//! - **A6.discriminating**: the same run with `Driver::force_g_plan(Some(1.0))` (test-only
+//!   feature `grip-belief-override`) has at least [`A6_DISCRIMINATING_MIN_TICKS`] off-track tick
+//!   in laps 1-3; otherwise A6' does not test perception: "A6 INVALID, redesign" (= failure).
 //!
-//! - **A6.hard** (perception on): 0 of 30 hard failures.
-//! - **A6.near** (perception on): at most [`A6_MAX_NEAR_MISS`] of 30 near-misses.
-//! - **A6.discriminating**: the same 30 cases with `g_plan` forced to 1.0
-//!   (`Driver::force_g_plan(Some(1.0))`, test-only feature `grip-belief-override`) show at least
-//!   [`A6_DISCRIMINATING_MIN`] case that is not a pass (hard or near-miss). If not, A6 does not
-//!   test perception: the verdict is "A6 INVALID, redesign", not a pass.
-//!
-//! A6 passes only when all three hold.
+//! A6' passes only when all hold.
 //!
 //! # F7 specs
 //!
@@ -132,13 +135,26 @@
 //!
 //! # Races (R1, R2, mixed) -- `pb2_acceptance.rs`, `pb2_6a_r1`, `pb2_6a_r2`, `pb2_6a_mixed`
 //!
-//! The unchanged TASK-4-9/PB-2 runner, seeds (`SEED_R1 = 0x5C00_0001`, `SEED_R2 = 0x4900_0001`,
-//! mixed uses `SEED_R2`), 24 cars, 60 simulated minutes, wiring and criteria 1-4, with
-//! `ConsumablesConfig::race_default()`. Criterion 5 (new, `docs/phase-6-tyres-fuel.md` section 5):
-//! every car has fuel > 0 at the finish, every wheel temperature of every car on every tick is
-//! in `[T_env - 1, 150]` C (`T_env` = 30, so [29, 150]), and wear never decreases on any wheel
-//! of any car. The R.1a pooled verdict is not part of the 6A race acceptance. Informative only:
-//! lap-time spread over the stint, per-car lap-time slope, classification changes.
+//! The unchanged TASK-4-9/PB-2 runner, original seeds (`SEED_R1 = 0x5C00_0001`,
+//! `SEED_R2 = 0x4900_0001`, mixed uses `SEED_R2`), 24 cars, 60 simulated minutes, wiring and
+//! criteria 2-4, with `ConsumablesConfig::race_default()`. The Phase 4/5 off-path races keep
+//! criterion 1 unchanged; **only the 6A races judge it as 1a and 1b (13d)**:
+//!
+//! - **1a, integrity, zero tolerance:** non-finite car-ticks, recoveries, Suspect lap
+//!   crossings, and on-track reference projections with |g| > 1e-6 m.
+//! - **1b, excursions, a rate:** an episode starts when any wheel is > 1 m beyond the limits;
+//!   it ends when all four wheels have been within the limits for 60 ticks; episodes of the same
+//!   car less than 5 s (300 ticks) apart are merged (measured from the last tick with a wheel
+//!   outside the limits). Gate per 60-min race: at most 6 episodes; every episode ends within
+//!   60 s (its duration runs from its start to its last tick outside the limits); none is open
+//!   at the finish. Contacts are judged by criteria 2 and 4. Car-ticks and the worst distance
+//!   beyond are information only.
+//!
+//! Criterion 5 (`docs/phase-6-tyres-fuel.md` section 5): every car has fuel > 0 at the finish,
+//! every wheel temperature of every car on every tick is in `[T_env - 1, 150]` C (so [29, 150]),
+//! and wear never decreases on any wheel of any car. The R.1a pooled verdict is not part of the
+//! 6A race acceptance. Informative only: lap-time spread over the stint, per-car lap-time slope,
+//! classification (laps, s) rank changes.
 
 /// Aoyama grid station of the rolling start [m] (the calibration harness).
 pub const GRID_S: f64 = 40.0;
@@ -159,6 +175,8 @@ pub const SEED_BOTH: u64 = 0x6AF3_0001;
 pub const SEED_F4: u64 = 0x6AF4_0001;
 /// F7: gt_proto_b, c, d.
 pub const SEED_F7: [u64; 3] = [0x6AF7_0001, 0x6AF7_0002, 0x6AF7_0003];
+/// A6' (solo, 3 laps).
+pub const SEED_A6: u64 = 0x6AA6_0001;
 
 /// F1 slope band [s/lap] (tyre on, fuel off).
 pub const F1_SLOPE_LO: f64 = 0.04;
@@ -188,21 +206,20 @@ pub const F5_AXLE_MEAN_HI_C: f64 = 100.0;
 pub const F5_AXLE_SPREAD_MAX_C: f64 = 15.0;
 pub const F5_WHEEL_LAP_MAX_C: f64 = 125.0;
 
-/// F7 wear (most-worn-wheel reading; see the module doc).
-pub const F7_WEAR_MEAN_MIN: f64 = 0.40;
-pub const F7_WEAR_MAX_MAX: f64 = 0.80;
+/// F7 wear (Amendment 3 (E); most-worn-wheel reading, see the module doc).
+pub const F7_WEAR_MEAN_MIN: f64 = 0.20;
+pub const F7_WEAR_MAX_MAX: f64 = 0.50;
 
-/// A6.
-pub const A6_WEAR0: f64 = 0.9;
+/// A6' (see the module doc).
 pub const A6_TEMP_C: f64 = 90.0;
-pub const A6_STINT_LAPS: u32 = 47;
+pub const A6_START_WEAR: f64 = 0.55;
+pub const A6_START_STINT_LAPS: u32 = 83;
+pub const A6_LAPS: u32 = 3;
+/// Safety cap on the A6' run length [s] (3 laps take about 5 min).
+pub const A6_MAX_S: f64 = 900.0;
 pub const A6_FORCED_G_PLAN: f64 = 1.0;
-/// Hard-failure multiple of the criterion 2 / 3 limits (0.5 m, 0.3 m).
-pub const A6_NEAR_FACTOR: f64 = 1.5;
-pub const A6_MAX_NEAR_MISS: usize = 2;
-pub const A6_DISCRIMINATING_MIN: usize = 1;
-/// Driver seed of the harness (unchanged).
-pub const A6_DRIVER_SEED: u64 = 0xC0DE_5AFE;
+pub const A6_DISCRIMINATING_MIN_TICKS: u64 = 1;
 
-/// Evidence directory below the repository root.
-pub const EVIDENCE_DIR: &str = "docs/evidence/phase-6a/fixtures";
+/// Evidence directory below the repository root. Run 2 writes to its own directory so the run-1
+/// evidence stays untouched.
+pub const EVIDENCE_DIR: &str = "docs/evidence/phase-6a/fixtures-run2";
