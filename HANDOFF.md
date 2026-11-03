@@ -1,27 +1,20 @@
 # HANDOFF.md — 現在状態
 
-更新: 2026-10-29。作業場所: C:\AI\App_Dev\Racing。
-更新開始HEAD: 6196690。文書自身のcommitは git log -1 で確認。
+更新: 2026-11-03。作業場所: C:\AI\App_Dev\Racing。
+更新開始HEAD: 9e7ad6b。文書自身のcommitは git log -1 で確認。
 
 ## 再開点
 
-**Phase 4 完了。Phase 5 追い抜きは保留（4系統すべて「24台で追い抜き0」）。まず [docs/phase-5-overtaking-study.md](docs/phase-5-overtaking-study.md) を読むこと。**
+**Phase 4 完了。Phase 5 追い抜きは保留（攻撃 commit は既定で停止）。Phase 6A（タイヤ＋燃料）に着手する。契約: [docs/phase-6-tyres-fuel.md](docs/phase-6-tyres-fuel.md)（ADR-0013、Opus APPROVED WITH NOTES）。**
 
-- 実際のレースに即した検討と次方針は study 文書にまとめた。推奨は「ライン選択によるバトル」への作り直しで、内容は次の通り。
-  - ラインの族（イン／アウト／防御）を事前生成する。
-  - 前の車の進路から外れたラインでは `v_P` を外す。
-  - 防御側は1回だけ動ける（1 move rule）。
-  - プレッシャーでミスが増える。
-- 安全面は受け入れ済み。
-  - 勝負していない車同士の接触は全 run で0。
-  - リスク層 R による事故率は現実的範囲（GT run 1: 接触率 5.4%、1レース時間あたり 1.0 件、すべて軽い接触）。
-  - REJOIN は機能している。
-- **次の作業（推奨順）**
-  1. S-13b の時間基準を確認する。21 tick は知覚の遅れ 0.25 s を含む値で、上限 12 tick の数え方が不一致の可能性が高い。
-  2. 攻撃 commit を一時停止し、24台レースで基準1〜4を回復する。
-  3. Phase 6（タイヤ・燃料・戦略）の Opus 設計契約に進む。
-  4. 追い抜き v2（study §3）。順序はユーザーの判断。
-- レース受け入れ runner は `crates/sim-core/tests/pb2_acceptance.rs` と `pb2_scratch/`（commit 済み）。実行方法は study §5。
+- 完了（2026-11-03）
+  - S-13b の時間基準: ADR-0012 fixture と同じく知覚遅れ 15 tick を差し引く定義に修正（18a9ff6）。21 tick = 15 + 6 で、ADR-0012 の受け入れ値と同じ。安全コードの変更なし。
+  - 攻撃 commit の一時停止: `World::set_attack_commits_enabled`、**既定 false**（1c01bd5）。Assess/Pressure・場所を空ける義務・REJOIN・安全層は残す。GT fixture（`phase5_p5b_fixtures.rs`）は true。workspace 全 PASS、golden はビット同一。24台 R1/R2/mixed は基準1〜4すべて PASS（コース外 0、ペア外接触 0、追い抜き 0）。結果: `docs/phase-5-overtaking-results.md` 末尾。
+  - Phase 6 契約と ADR-0013（8ab9b2b）。
+- 停止による古い digest: commit を含んでいた ignored の長時間 test（TASK-4-9 R1/R2、task4_4 (b)）は一致しない見込み。分離の証拠（スイッチ on で旧 digest、off で新 digest）なしに再凍結しない。
+- 既存の clippy エラー（今回の変更とは無関係）: `crates/sim-driver/src/predictive.rs:528`（引数が多すぎる）、`crates/sim-driver/src/attack/tests.rs:501`（boolean の簡略化）。
+- **次の作業**: TODO の NEXT SONNET TASK（6A-1 → 6A-5 → Opus audit）。追い抜き v2（study §3）は保留で、Phase 6 の前後どちらにするかはユーザーが決める。
+- レース受け入れ runner: `crates/sim-core/tests/pb2_acceptance.rs`（実行方法は study §5、約 24 分）。
 
 ## 証拠と限界
 

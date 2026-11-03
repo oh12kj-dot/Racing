@@ -1,5 +1,5 @@
 # TODO.md — 現在実行するタスク
-更新: 2026-10-29。まず[HANDOFF](HANDOFF.md)を読む。
+更新: 2026-11-03。まず[HANDOFF](HANDOFF.md)を読む。
 現在: **Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）**。以下のTASK-4-8/B2記述は履歴（Phase 4内で完了）。Phase 5は P5-1〜P5-1g 実装済み（P5-1g は gap述語 PASS・P3のみ FAIL）、Amendment 7（周回遅れ除外・world_to_track Newton fallback・最小車間確認）実装・検証済み。P5-2（実装9f7f57c）・Amendment 1（実装3f94120）実装済み、fixture P5-2a/P5-2b は2回ともFAIL（下記）。次は Opus の再設計提案（stop rule）。
 [有限観測](docs/phase-4-blue-flag-forward-settling-results.md)は2,503,008候補の全件照合と全6出力の未改変SHA256再現まで完了。
 B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（ADR-0008）、B2-1〜B2-3、Amendment 2（448ea2d）、Amendment 3（cdae4d0）、Amendment 4（ea9a1ef）、Amendment 5（c642e98: 通過回廊=基準trajectory周り）実装済み。fixture v1は4/11 PASS、v2は1/11、v3は4/11、v4は8/11、v5（事前登録2caefa6、event-relative trigger）は8/11 PASS・3 FAIL、v6（事前登録7b81b60、Amendment 6）は9/11 PASS・2 FAIL、v7（事前登録777660d、Amendment 7）は10/11 PASS・1 FAIL（[結果v7](docs/phase-4-blue-flag-b2-fixture-results-v7.md)、[結果v6](docs/phase-4-blue-flag-b2-fixture-results-v6.md)、[v5](docs/phase-4-blue-flag-b2-fixture-results-v5.md)、[v4](docs/phase-4-blue-flag-b2-fixture-results-v4.md)、[v3](docs/phase-4-blue-flag-b2-fixture-results-v3.md)、v1/v2は[v1](docs/phase-4-blue-flag-b2-fixture-results.md)・[v2](docs/phase-4-blue-flag-b2-fixture-results-v2.md)に保持）。reserved-C2-ownershipは未証明。
@@ -57,13 +57,21 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-Phase 5 追い抜きは保留。[study](docs/phase-5-overtaking-study.md) の §4 の順に進める。
+Phase 6A（契約 [docs/phase-6-tyres-fuel.md](docs/phase-6-tyres-fuel.md)、ADR-0013）を §2 の順に進める。1段ごとに commit する。Sonnet の effort は high。
 
-1. **S-13b の時間基準を確認する。** ADR-0012 の異常 fixture と時間の数え方を比べる。不一致なら定義を直す（安全の修正は不要）。
-2. **攻撃 commit を一時停止する。** スイッチで止める。追従・勝負の状態・安全層は残す。R1/R2/mixed で基準1〜4を確認する。
-3. **Phase 6 の Opus 設計契約に進む。** タイヤの摩耗・温度・劣化と燃料 → ピット → 戦略 AI の順。
+- [ ] 6A-1 sim-vehicle: `ConsumableState`/`TyreThermalState`、`TyreCompoundParams`（`assets/tyres/gt_slick_medium.tyre.json`）、`FuelParams`、`VehicleInit`/`Vehicle::new_with_init`、§3.2 と §3.3 の更新式、単体テスト U1〜U7 と U9。
+- [ ] 6A-2 sim-line: `ProfileFamily`（§3.5）と U10。
+- [ ] 6A-3 sim-core: `World::set_consumables`、`DashReading` sensor、family cache（§3.6、§3.8）。
+- [ ] 6A-4 sim-driver: `g_plan`/`m_plan`、v_cap と envelope への適用（§3.6）、U11 source test。
+- [ ] 6A-5 較正（`eta_heat`・`k_wear` の2値だけ）→ F1〜F7・A6・レースを fixture に事前登録 → 1回だけ実行 → Opus audit（§6）。
 
-追い抜き v2（study §3）は、ユーザーの判断で Phase 6 の後か前に置く。
+IMPORTANT IMPLEMENTATION CONTRACT（契約 §1 Notes、省略しない）:
+1. off 経路はビット同一。`VehicleInit` に compound も fuel もない場合（既存の constructor・spawn・World・test すべて）は、新しい演算を一切走らせない。先頭で `Option` を分岐し、`1.0` を掛けない。既存の浮動小数点演算の順序を変えない。
+2. sim-driver は grip の推定に `VehicleState::consumables`・`WheelState::friction_limit`・`grip_usage` を読まない（U11 で検査）。
+3. 6A で認めないもの: stiffness の変更、タイヤ空気圧、燃料による CG 移動、路面温度との連成、ピット、戦略、ドライバーの認知ノイズ。
+4. 6A では golden を再凍結しない。既存 golden が変わったら 6A のバグとして扱う。
+
+追い抜き v2（study §3）は保留。Phase 6 の前後どちらに置くかはユーザーが決める。
 
 ## 別件（B2外）
 
