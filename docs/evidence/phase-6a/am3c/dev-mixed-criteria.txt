@@ -1,0 +1,7 @@
+digest 0x5d15c00c012765da
+CRITERION 1 integrity: PASS -- non-finite car-ticks 0; recoveries 0; Suspect lap crossings 0; wheel points more than 1 m beyond the limits 0 (car-ticks 0; worst None); on-track reference projections with |g| > 1e-6 m 0 (max on-track |g| 1.000e-9 m); beyond car-ticks by lateral owner {}
+CRITERION 2 no rear-end contact outside the excluded windows: PASS -- rear-end contact ticks outside the excluded windows 0 (runs 0); sensitivity with the follower's own exclusion only: 0 ticks
+CRITERION 3 no unnatural bunching (centre gap): PASS -- Follow intervals with the CENTRE arc gap below 6 m for more than 1 s: 0 (longest 0 ticks); follower-only exclusion sensitivity 0; (information: bumper-gap intervals 1)
+CRITERION 4 blue flag: PASS -- flags 4; episodes started 0 completed 0 (ordinary or deadline Return 0) (zero episodes: reported, not a failure); attributable contact ticks 0; in-window monitor events 0; (Stage C criterion 5, the flag-free digest, is checked by the regular suite)
+CRITERION 5 consumables (fuel > 0, T window, wear monotone): PASS -- cars with fuel <= 0 or no fuel model at the finish 0 (minimum fuel 9.00 kg); wheel-ticks with T outside [29, 150] C 0 (T range seen 59.4 .. 113.1 C); wear decreases 0; car-ticks without a consumable state 0
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 34 filtered out; finished in 1174.33s

@@ -1,0 +1,2 @@
+onset#0 tick 148803 car 19 kind beyond0 rejoin_entry false s=2058.5 v=30.21 clearance[-0.00 1.68 0.12 1.75]
+onset#1 tick 214348 car 12 kind beyond0 rejoin_entry false s=2050.5 v=28.02 clearance[-0.06 1.60 0.35 1.98]
