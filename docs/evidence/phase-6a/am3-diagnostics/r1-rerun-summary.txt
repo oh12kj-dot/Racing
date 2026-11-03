@@ -1,0 +1,106 @@
+digest 0xd78bb17c2fa5818e
+INFO lap times (laps 3.., all cars, 797 laps): mean 96.68 s, sd 25.66 s, min 89.35 s, max 462.55 s
+INFO per-car lap-time slope over laps 3.. [s/lap]: mean 0.8622, min 0.1676, max 2.9644 (24 cars)
+INFO classification (laps, s) rank changes between 600-tick samples: 195
+SCRATCH attack counters (all cars): EngagementCounters { assess_ticks: 0, pressure_ticks: 0, assess_entries: 0, pressure_entries: 587, pressure_exits_released: 0, beliefs_dropped: 0, suppressed_ticks: 0, view_incomplete: 0, attack_entries: 0, attack_straight_entries: 0, attack_braking_entries: 0, alongside_entries: 0, completions: 0, aborts: 0, attacks_suppressed: 0, attacks_lost: 0, attack_ticks: 0, alongside_ticks: 0, return_blocked_ticks: 0, side_blocked_geometry: 0, side_blocked_traffic: 0, refused_not_in_tow: 0, refused_no_advantage: 0, refused_window: 0, refused_not_two_wide: 0, refused_bailout_infeasible: 0, mirror_pair_ticks: 289321, q_reached: 0, dive_entries: 0, room_obligation_ticks: 93735, room_conflicts: 13530, v_x_binding_ticks: 0, abort_min_gap_m: None }
+SCRATCH belief phase ticks (all cars): {"Assess": 746304, "Pressure": 379116}
+SCRATCH A+B+R race metrics [6a_r1]: engagement-pair incidents 1 (minor 0, major 1); attack entries 0; attack episodes with a pair incident 0; per-attack contact rate NaN; contacts NOT involving an engagement pair outside the excluded windows (incidents) 13; stranded cars 17; completions 0; overtakes 7 (most swaps of one pair within two laps 2); Q reached 0; mirror-pair ticks 289321; pair centre gap below 6 m: 0 episodes over 1 s, 26 ticks, minimum centre gap 5.77 m; race hours 1.000; criteria failing [1,4,5]; deadlock events 4
+SCRATCH incident cars 16-21 ticks 4350..4383 MAJOR pair false outside-excluded false (heading true wheel true stranded false)
+SCRATCH incident cars 16-22 ticks 4428..4455 MAJOR pair false outside-excluded true (heading true wheel true stranded false)
+SCRATCH incident cars 16-21 ticks 4512..4517 MAJOR pair false outside-excluded true (heading true wheel true stranded false)
+SCRATCH incident cars 22-23 ticks 4758..4763 MAJOR pair false outside-excluded true (heading true wheel true stranded false)
+SCRATCH incident cars 0-14 ticks 162022..162027 minor pair false outside-excluded true (heading false wheel false stranded false)
+SCRATCH incident cars 15-19 ticks 170607..170614 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 17-19 ticks 171183..171338 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 13-15 ticks 171333..171465 MAJOR pair false outside-excluded false (heading true wheel true stranded true)
+SCRATCH incident cars 13-15 ticks 171541..171582 MAJOR pair false outside-excluded true (heading true wheel true stranded true)
+SCRATCH incident cars 12-13 ticks 172829..172904 MAJOR pair false outside-excluded false (heading true wheel true stranded false)
+SCRATCH incident cars 13-17 ticks 172916..172922 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 10-11 ticks 174332..174336 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 4-12 ticks 175556..175561 MAJOR pair false outside-excluded false (heading true wheel true stranded false)
+SCRATCH incident cars 7-12 ticks 178149..178155 MAJOR pair false outside-excluded false (heading true wheel false stranded false)
+SCRATCH incident cars 17-18 ticks 178603..178606 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 10-11 ticks 180298..180304 MAJOR pair false outside-excluded false (heading true wheel true stranded true)
+SCRATCH incident cars 6-17 ticks 180461..180462 MAJOR pair false outside-excluded false (heading true wheel false stranded false)
+SCRATCH incident cars 4-15 ticks 180513..180552 MAJOR pair false outside-excluded false (heading true wheel false stranded false)
+SCRATCH incident cars 6-18 ticks 180595..180637 MAJOR pair false outside-excluded true (heading true wheel true stranded true)
+SCRATCH incident cars 0-23 ticks 181062..181064 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 6-18 ticks 181541..181547 MAJOR pair false outside-excluded true (heading true wheel true stranded true)
+SCRATCH incident cars 6-18 ticks 181670..181696 MAJOR pair false outside-excluded true (heading true wheel true stranded true)
+SCRATCH incident cars 22-23 ticks 182140..182207 MAJOR pair false outside-excluded false (heading true wheel false stranded false)
+SCRATCH incident cars 12-19 ticks 182346..182347 MAJOR pair false outside-excluded false (heading true wheel true stranded false)
+SCRATCH incident cars 12-19 ticks 182488..182510 MAJOR pair false outside-excluded false (heading true wheel true stranded false)
+SCRATCH incident cars 6-18 ticks 182685..206504 MAJOR pair false outside-excluded true (heading true wheel true stranded true)
+SCRATCH incident cars 22-23 ticks 183472..183486 MAJOR pair false outside-excluded false (heading true wheel false stranded false)
+SCRATCH incident cars 19-20 ticks 184571..184574 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 9-15 ticks 184764..184775 MAJOR pair false outside-excluded false (heading true wheel true stranded false)
+SCRATCH incident cars 5-16 ticks 185668..185669 MAJOR pair true outside-excluded false (heading true wheel true stranded true)
+SCRATCH incident cars 1-21 ticks 186848..186850 MAJOR pair false outside-excluded false (heading true wheel true stranded false)
+SCRATCH incident cars 17-21 ticks 186865..186871 MAJOR pair false outside-excluded false (heading true wheel true stranded true)
+SCRATCH incident cars 2-21 ticks 186929..186936 MAJOR pair false outside-excluded false (heading true wheel true stranded false)
+SCRATCH incident cars 10-15 ticks 189120..189125 MAJOR pair false outside-excluded true (heading false wheel true stranded false)
+SCRATCH incident cars 1-19 ticks 189889..189919 MAJOR pair false outside-excluded false (heading true wheel true stranded false)
+SCRATCH incident cars 2-20 ticks 190145..190181 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 3-4 ticks 190187..190193 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 2-3 ticks 190240..190249 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 2-20 ticks 190249..190253 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 2-3 ticks 190350..190466 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 11-23 ticks 190653..190671 MAJOR pair false outside-excluded false (heading true wheel true stranded false)
+SCRATCH incident cars 9-21 ticks 192407..192412 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 9-21 ticks 192619..192620 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 0-20 ticks 194267..194274 MAJOR pair false outside-excluded false (heading true wheel false stranded false)
+SCRATCH incident cars 1-20 ticks 194303..194308 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 1-20 ticks 194372..194378 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 2-4 ticks 194477..194483 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 2-3 ticks 194489..194494 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 4-16 ticks 194548..194553 MAJOR pair false outside-excluded false (heading true wheel false stranded false)
+SCRATCH incident cars 2-4 ticks 194564..194570 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 16-21 ticks 194628..194662 MAJOR pair false outside-excluded false (heading true wheel false stranded false)
+SCRATCH incident cars 15-23 ticks 194812..194815 MAJOR pair false outside-excluded false (heading true wheel true stranded false)
+SCRATCH incident cars 16-21 ticks 194937..194952 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 11-15 ticks 197020..197024 MAJOR pair false outside-excluded false (heading true wheel true stranded true)
+SCRATCH incident cars 5-13 ticks 197148..197151 MAJOR pair false outside-excluded false (heading true wheel true stranded false)
+SCRATCH incident cars 10-23 ticks 198581..198594 MAJOR pair false outside-excluded false (heading true wheel true stranded true)
+SCRATCH incident cars 0-19 ticks 198855..198860 MAJOR pair false outside-excluded true (heading true wheel true stranded true)
+SCRATCH incident cars 5-19 ticks 199568..199569 MAJOR pair false outside-excluded true (heading true wheel true stranded false)
+SCRATCH incident cars 7-22 ticks 201273..201278 MAJOR pair false outside-excluded false (heading true wheel false stranded false)
+SCRATCH incident cars 9-16 ticks 202222..202228 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 9-16 ticks 202313..202355 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 9-16 ticks 202509..202578 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 2-5 ticks 202511..202530 MAJOR pair false outside-excluded false (heading true wheel false stranded false)
+SCRATCH incident cars 4-21 ticks 202613..202618 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 16-21 ticks 202698..202702 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 9-16 ticks 202715..202721 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 11-20 ticks 203913..203918 MAJOR pair false outside-excluded false (heading true wheel true stranded false)
+SCRATCH incident cars 0-13 ticks 206135..206137 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 0-13 ticks 206199..206205 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 6-16 ticks 206488..206530 MAJOR pair false outside-excluded false (heading false wheel true stranded true)
+SCRATCH incident cars 20-23 ticks 207607..207609 MAJOR pair false outside-excluded false (heading true wheel false stranded false)
+SCRATCH incident cars 12-21 ticks 208443..208464 MAJOR pair false outside-excluded false (heading true wheel false stranded false)
+SCRATCH incident cars 2-7 ticks 213676..213681 MAJOR pair false outside-excluded false (heading true wheel true stranded false)
+SCRATCH incident cars 7-20 ticks 213962..214320 MAJOR pair false outside-excluded false (heading true wheel false stranded false)
+SCRATCH incident cars 7-20 ticks 214419..214420 minor pair false outside-excluded false (heading false wheel false stranded false)
+SCRATCH incident cars 8-9 ticks 214756..214770 minor pair false outside-excluded true (heading false wheel false stranded false)
+SCRATCH stranded: car 15 off the limits from tick 171583 for 4810 ticks
+SCRATCH stranded: car 10 off the limits from tick 180420 for 8249 ticks
+SCRATCH stranded: car 5 off the limits from tick 185620 for 9745 ticks
+SCRATCH stranded: car 22 off the limits from tick 187014 for 9425 ticks
+SCRATCH stranded: car 0 off the limits from tick 197625 for 4036 ticks
+SCRATCH stranded: car 11 off the limits from tick 196822 for 4962 ticks
+SCRATCH stranded: car 12 off the limits from tick 185470 for 16399 ticks
+SCRATCH stranded: car 23 off the limits from tick 198815 for 4145 ticks
+SCRATCH stranded: car 5 off the limits from tick 209246 for 4364 ticks
+SCRATCH stranded: car 0 off the limits from tick 210628 for 3746 ticks
+SCRATCH stranded: car 15 off the limits from tick 208564 for 5880 ticks
+SCRATCH stranded: car 6 off the limits from tick 206521 for 9479 ticks
+SCRATCH stranded: car 10 off the limits from tick 203920 for 12080 ticks
+SCRATCH stranded: car 14 off the limits from tick 171152 for 44848 ticks
+SCRATCH stranded: car 17 off the limits from tick 186921 for 29079 ticks
+SCRATCH stranded: car 18 off the limits from tick 180878 for 35122 ticks
+SCRATCH stranded: car 22 off the limits from tick 205375 for 10625 ticks
+SCRATCH contacts during Attack/Alongside/Complete/Abort by kind [start, rear-end, side, other]: ticks [0, 0, 0, 0] runs [0, 0, 0, 0]; attack episodes with a contact 0 of 0 attack episodes (rate NaN)
+CRITERION 1 integrity: FAIL -- non-finite car-ticks 0; recoveries 0; Suspect lap crossings 0; wheel points more than 1 m beyond the limits 1073045 (car-ticks 291533; worst Some((-79.40683239506899, 211286, 0, 1537.5773206271183))); on-track reference projections with |g| > 1e-6 m 0 (max on-track |g| 1.000e-9 m); beyond car-ticks by lateral owner {"Avoidance": 9, "Avoidance+rejoin": 365, "BlueFlag+rejoin": 399, "Reference": 175, "Reference+rejoin": 47982, "Scenario": 9509, "Scenario+rejoin": 194913, "SideClearance": 7, "SideClearance+rejoin": 38174}
+CRITERION 2 no rear-end contact outside the excluded windows: PASS -- rear-end contact ticks outside the excluded windows 0 (runs 0); sensitivity with the follower's own exclusion only: 10 ticks
+CRITERION 3 no unnatural bunching (centre gap): PASS -- Follow intervals with the CENTRE arc gap below 6 m for more than 1 s: 0 (longest 0 ticks); follower-only exclusion sensitivity 0; (information: bumper-gap intervals 3)
+CRITERION 4 blue flag: FAIL -- flags 401; episodes started 16 completed 16 (ordinary or deadline Return 11); attributable contact ticks 643; in-window monitor events 1454; (Stage C criterion 5, the flag-free digest, is checked by the regular suite)
+CRITERION 5 consumables (fuel > 0, T window, wear monotone): FAIL -- cars with fuel <= 0 or no fuel model at the finish 0 (minimum fuel 12.07 kg); wheel-ticks with T outside [29, 150] C 14095 (T range seen 59.3 .. 156.3 C); wear decreases 0; car-ticks without a consumable state 0

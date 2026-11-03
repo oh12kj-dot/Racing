@@ -403,6 +403,113 @@ struct PassStats {
 // when `RunOptions::consumables` is `Some`.
 // ---------------------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------------------
+// Phase 6A Amendment 3 (D) diagnostics: read-only, only active when the environment variable
+// `PB2_6A_DIAG` names an output file (D1: first late beyond-limits / first T > 150 C per car;
+// D2: per-tick trace of one car around a given tick window). Nothing is written to the world.
+// ---------------------------------------------------------------------------------------
+
+struct Diag6a {
+    path: String,
+    first_beyond: Vec<bool>,
+    first_hot: Vec<bool>,
+    d2_car: usize,
+    d2_lo: u64,
+    d2_hi: u64,
+    lines: Vec<String>,
+}
+
+impl Diag6a {
+    fn from_env(n: usize) -> Option<Diag6a> {
+        let path = std::env::var("PB2_6A_DIAG").ok()?;
+        Some(Diag6a {
+            path,
+            first_beyond: vec![false; n],
+            first_hot: vec![false; n],
+            d2_car: 16,
+            d2_lo: 3879,
+            d2_hi: 3999,
+            lines: Vec::new(),
+        })
+    }
+
+    fn row(world: &World, i: usize, tick: u64) -> String {
+        let e = &world.vehicles()[i];
+        let d = world.driver(sim_core::VehicleId(i)).expect("driver");
+        let c = e.vehicle.state().consumables.expect("consumables");
+        let w: Vec<String> = (0..4).map(|k| format!("{:.4}", c.tyres[k].wear)).collect();
+        let t: Vec<String> = (0..4)
+            .map(|k| format!("{:.1}", c.tyres[k].temp_c))
+            .collect();
+        let g: Vec<String> = (0..4)
+            .map(|k| format!("{:.4}", c.tyres[k].grip_factor))
+            .collect();
+        let owner = d
+            .plan()
+            .offset
+            .map_or("Reference".to_string(), |o| format!("{:?}", o.owner));
+        let wake = world.aero_wake(sim_core::VehicleId(i));
+        format!(
+            "tick {tick} car {i} s={:.1} laps={} v={:.2} v_target={:.2} w={w:?} T={t:?} g={g:?} g_plan={:?} c_feel={:.4} dash={:?} owner={owner} rejoin={:?} eng={:?} wake={:?}",
+            e.coord.s,
+            e.laps_completed,
+            e.vehicle.state().velocity.length(),
+            d.plan().v_target,
+            d.perceived_grip(),
+            d.grip_feel(),
+            d.perceived_dash().map(|x| (x.tyre_temp_c, x.fuel_kg, x.stint_laps)),
+            d.rejoin_status(),
+            d.engagement_status(),
+            wake.map(|a| (a.cd_mult, a.cl_front_mult, a.cl_rear_mult)),
+        )
+    }
+
+    /// `tick` is the tick index before the step (the one the integrity log prints).
+    fn observe(&mut self, world: &World, tick: u64) {
+        let track = world.track();
+        for i in 0..world.vehicles().len() {
+            let e = &world.vehicles()[i];
+            if i == self.d2_car && (self.d2_lo..=self.d2_hi).contains(&tick) {
+                self.lines.push(format!("D2 {}", Self::row(world, i, tick)));
+            }
+            let Some(c) = e.vehicle.state().consumables else {
+                continue;
+            };
+            if !self.first_hot[i] && c.tyres.iter().any(|t| t.temp_c > 150.0) {
+                self.first_hot[i] = true;
+                self.lines
+                    .push(format!("D1hot {}", Self::row(world, i, tick)));
+            }
+            if tick > 12000 && !self.first_beyond[i] {
+                let st = e.vehicle.state();
+                let params = e.vehicle.params();
+                let beyond = WheelIndex::ALL.into_iter().any(|w| {
+                    let (centre, _) = e.vehicle.wheel_world_transform(w);
+                    let contact = centre - st.up() * params.tyre_radius(w);
+                    let (coord, _, _) = track.world_to_track_checked(contact, Some(e.coord.s));
+                    metrics::wheel_beyond_limits(track, coord).is_some()
+                });
+                if beyond {
+                    self.first_beyond[i] = true;
+                    self.lines
+                        .push(format!("D1beyond {}", Self::row(world, i, tick)));
+                }
+            }
+        }
+    }
+
+    fn finish(&self) {
+        let _ = std::fs::write(
+            &self.path,
+            self.lines.join(
+                "
+",
+            ) + "
+",
+        );
+    }
+}
+
 /// Samples the classification every this many sim ticks for the informative position-change count.
 const RANK_SAMPLE_TICKS: u64 = 600;
 
@@ -715,6 +822,7 @@ pub fn run(opts: &RunOptions) -> RunResult {
         .consumables
         .as_ref()
         .map(|c| ConsumableWatch::new(c, N));
+    let mut diag6a: Option<Diag6a> = Diag6a::from_env(N);
     let coords = build_real_grid(&world, N);
     let models = id::abilities();
     if opts.mixed {
@@ -870,8 +978,14 @@ pub fn run(opts: &RunOptions) -> RunResult {
         let overrides: Vec<Option<ControlInput>> = (0..N)
             .map(|i| rc.is_held(i).then_some(STATIONARY_HOLD))
             .collect();
+        let diag_tick = world.sim_tick();
         world.step_sim_tick_with_overrides(&overrides);
         ticks_run += 1;
+        if let Some(d) = diag6a.as_mut() {
+            // Observes the state after the step, labelled with the pre-step tick (the
+            // integrity log's tick numbering).
+            d.observe(&world, diag_tick);
+        }
         if let Some(w) = watch.as_mut() {
             w.observe(&world, ticks_run);
         }
@@ -1594,6 +1708,9 @@ pub fn run(opts: &RunOptions) -> RunResult {
     });
 
     let mut consumables_info = String::new();
+    if let Some(d) = &diag6a {
+        d.finish();
+    }
     if let Some(w) = &watch {
         let (c5, info) = w.finish(&world);
         criteria.push(c5);
