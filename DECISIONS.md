@@ -705,3 +705,17 @@ Pressure の時間車間床と corner extra gap は削除する。
 **理由**: 最悪想定は整列した追走に約 20 m 以上を強制し、接近戦と追い抜きを物理的に
 不可能にしていた（P5-B 2 回不合格）。実ドライバーは共通のコーナーで先行車の減速を予測して
 0.2〜0.3 s で追走する。ユーザー承認 2026-10-28。契約: `docs/predictive-safety.md`。
+
+## ADR-0013: Phase 6A でタイヤ温度・摩耗と燃料を Vehicle 内状態として導入し、ドライバーは計器だけでグリップを推定する（Opus・2026-10-29）
+
+**決定**: `sim-vehicle`/`sim-driver` の凍結を Phase 6A の範囲に限って解除する（APPROVED WITH NOTES）。
+タイヤ（集中定数の温度・摩耗・グリップ係数 `g_i`、mu のみに作用）と燃料（質量・慣性・消費、燃料切れでトルク0）を
+`VehicleState::consumables: Option<_>` として `Vehicle::step` 内でのみ更新する。ドライバーは
+World が作る `DashReading`（車軸平均温度・燃料・スティント周回、量子化・1 Hz）と自車の挙動（スライド）
+だけから `g_plan`/`m_plan` を推定し、`ProfileFamily`（グリップ×質量の速度 profile 格子）と
+縮尺した envelope に使う。真の摩耗・グリップは読まない。consumables が `None` の経路はビット同一で、
+6A では golden の再凍結を認めない。6B（ピット）・6C（戦略）は別契約。
+
+**理由**: DRS のない GT レースでは、順位変動の主因はスティント内のペース変化（M6）と
+ピット戦略（M7）である（`docs/phase-5-overtaking-study.md` §1）。追い抜き commit は保留中で、
+ペース差の源が必要。実車も TPMS・燃料計という計器でしか状態を知らない。契約: `docs/phase-6-tyres-fuel.md`。

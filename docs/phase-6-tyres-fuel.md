@@ -1,0 +1,295 @@
+# Phase 6 — Tyres, Fuel, Strategy: Design Contract (Opus, 2026-10-29)
+
+Current-state contract. ADR-0013. Sub-phase 6A is specified for implementation; 6B/6C are
+outline + interfaces only and need their own contract before implementation.
+
+Why: in GT racing without DRS, position changes come mainly from pace that changes within a
+stint (M6) and from pit strategy (M7) (`docs/phase-5-overtaking-study.md` §1). Overtaking
+commits are paused; Phase 6 supplies the missing source of pace difference.
+
+Reference numbers used below: aoyama_ring 4.14 km, race lap ~92 s, 60-min sprint ~39 laps,
+gt_proto_* ~1245 kg dry (incl. driver), physics 240 Hz, decisions 60 Hz.
+
+---
+
+## 1. Verdict
+
+**APPROVED WITH NOTES** — unfreeze `crates/sim-vehicle/**` and `crates/sim-driver/**` for 6A
+within exactly this boundary:
+
+sim-vehicle may:
+- add an optional consumables state (`VehicleState::consumables: Option<ConsumableState>`)
+  advanced only inside `Vehicle::step` (invariant 8 unchanged);
+- multiply the per-wheel tyre `grip` input of `step_tyre` by the tyre grip factor `g_i`
+  (mu only: Magic Formula `B/C`, relaxation, stick spring, load sensitivity are unchanged);
+- use `m = m_dry + m_fuel` and the fuel inertia increment in `integrate_body`;
+- return engine mechanical power from `step_powertrain` and cut engine torque at zero fuel;
+- add `Vehicle::new_with_init(params, pos, yaw, vel, VehicleInit)` (initial condition, like
+  initial velocity; no post-construction setter);
+- add `TyreCompoundParams` / `FuelParams` types with serde defaults.
+
+sim-driver may:
+- read a new optional `Observation::dash: Option<DashReading>` and
+  `Observation::profile_family: Option<&ProfileFamily>`;
+- compute a perceived grip `g_plan` and perceived mass, and use them for its own `v_cap`
+  (planner) and for a scaled copy of its `PerformanceEnvelope` (transition length, braking,
+  lateral budget).
+
+Notes (binding):
+1. **Off path is bitwise.** When `VehicleInit` has no compound and no fuel (every existing
+   constructor, spawn, World and test), no new arithmetic runs: branch on the `Option` at the
+   top, do not multiply by `1.0`, do not reorder existing float operations.
+2. sim-driver must never read `VehicleState::consumables`, `WheelState::friction_limit` or
+   `grip_usage` for the grip estimate. Enforced by a source test (grep of
+   `crates/sim-driver/src` excluding `#[cfg(test)]` files for `consumables`).
+3. Not approved in 6A: cornering/longitudinal stiffness modifiers, tyre pressure, CG shift
+   with fuel, surface/track-temperature coupling, pit lane, strategy, `tyre_management` use,
+   driver noise on perception. The stiffness-mismatch robustness item (TODO "Phase 7 prereq",
+   stiffness x0.8/x0.6) stays open: 6A deliberately changes mu only, so it does not widen it.
+4. No golden re-freeze is allowed in 6A. A changed existing golden is a 6A bug.
+
+---
+
+## 2. Sub-phases and order
+
+| Sub | Scope | Status |
+|---|---|---|
+| **6A** | Tyre compound, lumped temperature, wear, grip factor; fuel mass and consumption; driver grip/mass perception; ProfileFamily | this contract |
+| 6B | Pit lane (geometry, 60 km/h limit, boxes), stationary service, mandatory stop window, race control, `sim-race` boundary | outline §8 |
+| 6C | StrategyAI (pit lap, undercut/overcut, push/save) | outline §9 |
+
+6A implementation order (one Sonnet task each, commit each):
+6A-1 sim-vehicle model + unit tests -> 6A-2 sim-line `ProfileFamily` -> 6A-3 sim-core World
+consumables config, dash sensor, family cache -> 6A-4 sim-driver perception and use ->
+6A-5 calibration (2 scalars) then preregistered fixtures -> Opus audit.
+
+---
+
+## 3. 6A model
+
+### 3.1 State (inside `VehicleState`, written only by `Vehicle::step`)
+
+```rust
+pub struct ConsumableState {            // Copy, PartialEq
+    pub tyres: [TyreThermalState; 4],   // WheelIndex order
+    pub fuel_kg: Option<f64>,           // None = fuel model off (mass constant)
+    pub mass_kg: f64,                   // m_dry + fuel (telemetry; recomputed each step)
+}
+pub struct TyreThermalState {
+    pub temp_c: f64,        // lumped tread/carcass temperature
+    pub wear: f64,          // 0 = new .. 1 = end of design life (clamped)
+    pub grip_factor: f64,   // g_i = mu_scale * f_T(temp) * f_w(wear), from previous step
+    pub slip_energy_j: f64, // cumulative, telemetry
+}
+```
+`consumables` is `None` when neither tyre model nor fuel is enabled. Tyre model is on when
+`VehicleInit::compound` is `Some`; fuel is on when `VehicleInit::fuel_kg` is `Some`. The
+rollback in `step_with_wake` (snapshot on invariant failure) covers this state automatically.
+
+Compound parameters live in a separate asset (tyres are supplied by the series, not the car):
+`assets/tyres/gt_slick_medium.tyre.json` -> `TyreCompoundParams`.
+
+### 3.2 Update equations (per wheel, per 240 Hz step, explicit Euler)
+
+Slip power accumulated over the wheel substeps (contact-patch slip velocities):
+
+    P_slip = mean_substeps( |F_long * (v_long - spin*r)| + |F_lat * v_lat| )      [W]
+    P_flex = c_flex * F_z * |v_long|                                               [W]
+    C_th dT/dt = eta_heat * P_slip + P_flex - (h0 + h1*|v_long|) * (T - T_env)
+    dw/dt      = k_wear * P_slip * (1 + k_hot * max(0, T - T_opt))     (w clamped <= 1)
+
+Ungrounded wheel: P_slip = P_flex = 0 (cooling continues). Grip factor used by the *next*
+step's `step_tyre` (grip input = contact.grip * g_i):
+
+    f_T(T) = max(f_T_min, 1 - k_T * ((T - T_opt)/dT_cold)^2)   for T <  T_opt
+           = max(f_T_min, 1 - k_T * ((T - T_opt)/dT_hot )^2)   for T >= T_opt
+    f_w(w) = 1 - d_w * w - d_cliff * max(0, w - w_cliff)^2
+    g_i    = mu_scale * f_T * f_w          (<= 1.0 for the 6A compound)
+
+Defaults (`TyreCompoundParams`, all serde-defaulted):
+
+| param | value | anchor |
+|---|---|---|
+| `mu_scale` | 1.00 | medium = current mu0 1.50 (GT3 slick 1.5-1.6) |
+| `c_th_j_per_k` | 9000 | ~5 kg active rubber x 1.7 kJ/kgK |
+| `h0_w_per_k`, `h1_w_per_k_per_mps` | 8, 0.9 | tau = C/h ~ 170 s (~2 laps) at 50 m/s |
+| `c_flex` | 0.012 | rolling-resistance hysteresis ~1.2 % (straight-line ~70 C) |
+| `eta_heat` | 0.5 (**calibrated**) | fraction of slip power into tread |
+| `t_env_c` | 30 | (air 25 + track 35)/2; moves to surface probe in Phase 7 |
+| `t_opt_c`, `dT_cold`, `dT_hot` | 90, 40, 25 | GT slick window ~80-100 C |
+| `k_T`, `f_T_min` | 0.12, 0.75 | stone-cold slick ~25 % down |
+| `k_wear` | 8e-8 /J (**calibrated**) | |
+| `k_hot` | 0.04 /C | overheating accelerates wear |
+| `d_w`, `w_cliff`, `d_cliff` | 0.10, 0.80, 2.0 | ~6 % at w 0.6; cliff past design life |
+
+Calibration target (6A-5, solo gt_proto_a, default driver, 60 min, rolling start): race-pace
+mean of the four lap-mean temperatures 90 +/- 3 C (sets `eta_heat`), `w` after 60 min mean of
+four 0.60 +/- 0.05 (sets `k_wear`). Exactly these two scalars; record values, then freeze.
+GT tyres last a double stint, so a 60-min single stint ends before the cliff.
+
+### 3.3 Fuel and mass
+
+    P_eng = max(0, T_engine * omega_engine)        (from step_powertrain)
+    dm_fuel/dt = -( P_eng / (eta_th * LHV) + mdot_idle )      while fuel_kg > 0
+    fuel_kg = max(0, fuel_kg);  fuel_kg == 0  ->  engine torque output = 0
+    m = m_dry + fuel_kg;   I = I_dry + fuel_kg * k_tank^2 * (1,1,1)
+
+`FuelParams` (spec.json `fuel` section, serde default; inert unless `VehicleInit::fuel_kg`):
+`capacity_kg` 90 (~120 L), `lhv_j_per_kg` 43.0e6, `thermal_efficiency` 0.33,
+`idle_flow_kg_s` 0.0004, `density_kg_per_l` 0.745, `tank_gyration_m` 0.35.
+Tank at the dry CG (real GT/prototype cells sit ahead of the rear axle at the CG precisely to
+keep balance), so CG and static distribution do not move. `mass.total_kg` keeps its meaning:
+dry mass incl. driver. `d.nominal_load` and `d.corner_mass` stay dry (tyre properties).
+Expected emergent consumption (not calibrated): 0.40-0.55 L/km -> 1.65-2.3 L/lap.
+
+### 3.4 Determinism
+No RNG in 6A. Fixed-order f64 arithmetic only (`+ * / sqrt max min`; no time, no global
+state). Quantisation in the dash sensor is deterministic. Same seed -> bitwise identical
+consumable state (test U9).
+
+### 3.5 ProfileFamily (sim-line, not frozen)
+
+`ProfileFamily::generate(trajectory, track, base_envelope, step_m, grips, masses)` builds
+`SpeedProfile`s on a grid: grips 0.60..=1.00 step 0.02 (21), masses
+{m_dry, m_dry + cap/2, m_dry + cap} (3), each by `SpeedProfile::generate` with
+`envelope.mu = mu0*g`, `envelope.mass_kg = m`. `v_at(s, g, m)` = bilinear interpolation,
+`g` clamped to the grid. Built once per spec by World when consumables are enabled; generation
+budget <= 2 s for 4 specs (else grip step 0.04). Invariants: the node (1.00, m_dry) is
+bitwise equal to the reference profile; `v_at` is non-decreasing in `g`, non-increasing in
+`m`; therefore `v_family <= v_ref` pointwise and T-AI-04 against the reference profile still
+holds.
+
+### 3.6 Driver grip perception (what the AI may observe)
+
+World (sim-core) produces `DashReading` from truth with a sensor model — this is the only
+tyre/fuel information the Driver receives (real GT cars have TPMS and a fuel display):
+
+| field | source | sensor |
+|---|---|---|
+| `tyre_temp_c: [f64; 2]` (front, rear axle mean) | `temp_c` | 1 C quantised, 1 Hz sample-hold |
+| `fuel_kg` | `fuel_kg` | 0.5 kg quantised, 1 Hz |
+| `stint_laps` | World lap count since fit | integer |
+| `compound` | id | static |
+
+Not observable: `wear`, `grip_factor`, `friction_limit`, `grip_usage`. The existing
+perception delay applies on top (`DashReading` goes through the same snapshot path).
+
+Belief (decision rate, 60 Hz):
+
+    g_prior = mu_scale * f_T(min(tyre_temp_c)) * (1 - deg_per_lap_nominal * stint_laps)
+    c_feel  : 1.0 initially; on a slide event c_feel -= 0.01 (floor 0.92);
+              otherwise c_feel -> 1.0 with tau 60 s
+    g_plan  = clamp(c_feel * g_prior - 0.01, 0.60, 1.00)
+    m_plan  = m_dry + dash.fuel_kg
+
+`deg_per_lap_nominal` is the engineers' brief: a compound constant set once from the
+calibration run (mean grip loss per lap), not read from state. A slide event is any of: own
+body sideslip |beta| > 3.5 deg, or lateral path error > 0.6 m and growing, computed from the
+own-car quantities the driver already observes. This lets driving style make truth and belief
+diverge (a real error source) while the feel channel only ever lowers confidence.
+
+Use: planner `v_cap = family.v_at(s, g_plan, m_plan)` (then the existing `k_tow` and pace
+scaling); a per-tick scaled envelope `env_eff = envelope with mu = mu0*g_plan,
+mass_kg = m_plan` replaces `self.envelope` in `offset_transition_length`, braking and lateral
+budgets. Other cars are still predicted from the reference profile x observed pace (the lead
+model absorbs their degradation). `dash == None` -> exact current code path.
+
+### 3.7 Telemetry
+Read-only: `VehicleState::consumables`, `Driver::perceived_grip() -> Option<f64>`. Fixture
+summary JSON per car per lap: lap time, fuel kg, L/lap, per-wheel T mean/max, wear, g,
+g_plan, slide events. Written under the fixture's evidence directory.
+
+### 3.8 World config (sim-core)
+`World::set_consumables(Option<ConsumablesConfig { compound, start_fuel_kg,
+start_tyre_temp_c }>)` before spawning; default `None` -> bitwise. Race default: fuel 70 kg
+(60 min x ~1.4 kg/lap + 15 kg margin), tyres 60 C (rolling start after formation lap,
+no blankets).
+
+---
+
+## 4. Must-preserve
+
+- Every existing test and golden passes **bitwise without re-freeze** with `cargo test
+  --release` (consumables `None` everywhere). This is the isolation evidence for the off path.
+- `pb2_acceptance` existing tests stay as they are (off). 6A-on races are new test functions.
+- Invariants 1-8 unchanged; T-VEH-07 friction circle holds with `g_i` (U7); T-AI-04 holds.
+- perf_budget: 6A-on 24-car step cost <= existing budget x 1.10.
+
+---
+
+## 5. Acceptance (preregister in the fixture file before the first run)
+
+Unit (6A-1/2/4):
+- U1 f_T: = 1 at T_opt, in [f_T_min, 1], continuous. U2 wear non-decreasing, in [0,1];
+  f_w non-increasing. U3 T stays in [min(T0, T_env) - 1e-9, T0 + integral(heat)/C]; with zero
+  input decays to T_env. U4 constant input -> steady T = T_env + (eta*P_slip+P_flex)/h
+  within 1e-6. U5 fuel never negative; consumed mass = integral(P/(eta*LHV)) + idle within
+  1e-9 rel; zero fuel -> zero engine torque. U6 fuel 0 -> mass/inertia equal dry bitwise.
+  U7 friction circle with g. U9 determinism. U10 ProfileFamily invariants (§3.5).
+  U11 source test: sim-driver does not read `consumables`.
+
+Solo fixtures (gt_proto_a, 60 min, rolling start, slope = least-squares lap time vs lap,
+laps 3..end; bands from real GT3/GT-prototype stints):
+
+| id | config | criterion | band | anchor |
+|---|---|---|---|---|
+| F1 | tyre on, fuel off | lap-time slope | +0.04 .. +0.12 s/lap | GT tyres lose ~1.5-4 s over a 39-lap stint |
+| F2 | fuel on, tyre off | consumption | 1.2 .. 1.7 kg/lap | 0.40-0.55 L/km GT3 |
+| F2 | " | lap-time slope | -0.06 .. -0.012 s/lap | 0.010-0.035 s/kg/lap x burn |
+| F3 | both on | slope | -0.02 .. +0.09 s/lap | stints roughly flat to slowly fading |
+| F4 | both on, start 30 C | all four wheels >= 75 C | after lap >= 0.3 and by end of lap 3 | 1-2 laps out-lap, no blankets |
+| F5 | both on | lap-mean T per wheel (laps 3..) | 80 .. 100 C; max <= 130 C | operating window |
+| F6 | both on | integrity | 0 off-track, 0 new `recovered_steps`, fuel > 0 at 60 min | |
+| F7 | gt_proto_b/c/d, both on | F3 slope band and wear(60 min) 0.4..0.8 | independent of calibration |
+
+Grip-perception fixture A6 (the phase-5 lane-change robustness harness,
+`docs/phase-5-overtaking.md` 3rd ruling, 30 cases, 4-6 m lane changes): car fitted with worn
+tyres (w0 = 0.9, g ~ 0.88) and perception on -> 0/30 off-track, <= 2/30 near-miss.
+Discriminating check: same with `g_plan` forced to 1.0 must show >= 1 failure; if it does
+not, A6 does not test perception and the fixture is redesigned (not passed).
+
+Race: `pb2_acceptance` criteria 1-4 with 6A on (race default config), same seeds and
+thresholds as the current preregistration. Criterion 5 (new): every car fuel > 0 at finish,
+T in [T_env - 1, 150] C, wear monotone. Informative only: lap-time spread over the stint and
+position changes (M6 evidence).
+
+Stop rule: fixture failure 1 -> one Opus amendment; failure 2 -> back to the user. Long runs
+in background.
+
+---
+
+## 6. Effort and review
+
+Sonnet **high** (frozen crates, multi-crate plumbing, bitwise off path). One bounded
+post-implementation **Opus audit is required** (frozen-area unfreeze, CLAUDE.md §3) after
+6A-4 or 6A-5, with the evidence package: diff, this contract, `cargo test --release`
+(bitwise), U1-U11, calibration values, F1-F7, A6, race result.
+
+---
+
+## 7. Non-goals of 6A
+Pit stops, compound choice, strategy, tyre pressure, stiffness change with wear/temperature,
+CG shift, track temperature/rubber, driver tyre management/fuel saving, perception noise.
+
+---
+
+## 8. 6B outline — pit stops (needs own contract)
+- Track asset: pit lane polyline with entry/exit `s` on the main line and a monotone map
+  `s_pit -> s_main`, so classification stays `(laps_completed, s)` (invariant 7). Boxes as
+  `s_pit` stations. Speed limit 60 km/h (GT World Challenge) enforced by the driver
+  (limiter behaviour = throttle output, invariant 1), checked by race control (penalty).
+- Service is an *input* to `Vehicle::step` (`ServiceRequest { refuel_kg, new_tyres:
+  Option<compound> }`), applied by `Vehicle::step` only while stationary in the box
+  (|v| < 0.1 m/s, brake held), at rates (tyre change ~ stationary time); World never writes
+  `VehicleState`. Random crew time acts on the cause (wheel-nut time), seeded.
+- `sim-race` crate (exists: classification, timing, blue flag; extended in 6B, own ADR): race control (pit window e.g. 25-35 min mandatory stop,
+  minimum stationary time, penalties, flags), timing table; sim-core calls it; it knows no
+  rendering.
+
+## 9. 6C outline — StrategyAI (needs own contract)
+- Per car, 1 Hz or per lap, deterministic. Input: public timing table (gaps, lap times),
+  own `DashReading` history, own lap times, `PitRules`, measured pit loss. No truth state.
+- Output: `StrategyCall { box_this_lap: bool, pace_mode: Push | Normal | Save }`; pace_mode
+  maps to existing driver parameters (pace, later `tyre_management`), never to physics.
+- Undercut when fresh-tyre gain per lap x laps-to-rival-stop > gap + pit-loss delta;
+  overcut when traffic/out-lap warm-up (6A F4) makes the in-lap faster.
