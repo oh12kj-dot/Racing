@@ -1,0 +1,37 @@
+test pb2_6a_mixed has been running for over 60 seconds
+test pb2_6a_r1 has been running for over 60 seconds
+test pb2_6a_r2 has been running for over 60 seconds
+digest 0x1714c21937208ddd
+INFO lap times (laps 3.., all cars, 894 laps): mean 92.33 s, sd 1.31 s, min 90.20 s, max 113.02 s
+INFO per-car lap-time slope over laps 3.. [s/lap]: mean 0.0716, min 0.0352, max 0.1045 (24 cars)
+INFO classification (laps, s) rank changes between 600-tick samples: 7
+CRITERION 1 1a integrity (zero tolerance): PASS -- non-finite car-ticks 0; recoveries 0; Suspect lap crossings 0; wheel points more than 1 m beyond the limits 7000 (car-ticks 1821; worst Some((-27.330909196143498, 133720, 21, 3296.7268749285654))); on-track reference projections with |g| > 1e-6 m 0 (max on-track |g| 1.000e-9 m); beyond car-ticks by lateral owner {"Reference": 16, "Reference+rejoin": 926, "Scenario+rejoin": 864, "SideClearance": 1, "SideClearance+rejoin": 14}
+CRITERION 11 1b excursion episodes (<= 6, each <= 60 s, none open): PASS -- episodes 2 (gate <= 6); longer than 60 s 0; open at the finish 0; [car 21 tick 133427 s 3263.3 dur 22.4s; car 14 tick 214289 s 2052.0 dur 8.5s];                  information: wheel points beyond 7000 (car-ticks 1821; worst Some((-27.330909196143498, 133720, 21, 3296.7268749285654)))
+CRITERION 2 no rear-end contact outside the excluded windows: PASS -- rear-end contact ticks outside the excluded windows 0 (runs 0); sensitivity with the follower's own exclusion only: 0 ticks
+CRITERION 3 no unnatural bunching (centre gap): PASS -- Follow intervals with the CENTRE arc gap below 6 m for more than 1 s: 0 (longest 0 ticks); follower-only exclusion sensitivity 0; (information: bumper-gap intervals 0)
+CRITERION 4 blue flag: PASS -- flags 0; episodes started 0 completed 0 (ordinary or deadline Return 0) (zero episodes: reported, not a failure); attributable contact ticks 0; in-window monitor events 0; (Stage C criterion 5, the flag-free digest, is checked by the regular suite)
+CRITERION 5 consumables (fuel > 0, T window, wear monotone): PASS -- cars with fuel <= 0 or no fuel model at the finish 0 (minimum fuel 9.23 kg); wheel-ticks with T outside [29, 150] C 0 (T range seen 59.4 .. 113.5 C); wear decreases 0; car-ticks without a consumable state 0
+test pb2_6a_r2 ... ok
+digest 0x1bf9dce82eceae8e
+INFO lap times (laps 3.., all cars, 877 laps): mean 92.38 s, sd 2.79 s, min 90.07 s, max 167.45 s
+INFO per-car lap-time slope over laps 3.. [s/lap]: mean 0.0777, min 0.0370, max 0.1806 (24 cars)
+INFO classification (laps, s) rank changes between 600-tick samples: 30
+CRITERION 1 1a integrity (zero tolerance): PASS -- non-finite car-ticks 0; recoveries 0; Suspect lap crossings 0; wheel points more than 1 m beyond the limits 338580 (car-ticks 86437; worst Some((-11.106228153350887, 135072, 1, 2359.7113097104634))); on-track reference projections with |g| > 1e-6 m 0 (max on-track |g| 1.000e-9 m); beyond car-ticks by lateral owner {"Reference": 12, "Reference+rejoin": 767, "Scenario+rejoin": 85533, "SideClearance+rejoin": 125}
+CRITERION 11 1b excursion episodes (<= 6, each <= 60 s, none open): FAIL -- episodes 3 (gate <= 6); longer than 60 s 2; open at the finish 1; [car 22 tick 132153 s 2070.8 dur 27.3s; car 22 tick 134717 s 2357.8 dur 1354.7s OPEN; car 1 tick 134916 s 2356.9 dur 71.7s];                  information: wheel points beyond 338580 (car-ticks 86437; worst Some((-11.106228153350887, 135072, 1, 2359.7113097104634)))
+CRITERION 2 no rear-end contact outside the excluded windows: PASS -- rear-end contact ticks outside the excluded windows 0 (runs 0); sensitivity with the follower's own exclusion only: 0 ticks
+CRITERION 3 no unnatural bunching (centre gap): PASS -- Follow intervals with the CENTRE arc gap below 6 m for more than 1 s: 0 (longest 0 ticks); follower-only exclusion sensitivity 0; (information: bumper-gap intervals 1)
+CRITERION 4 blue flag: FAIL -- flags 5; episodes started 0 completed 0 (ordinary or deadline Return 0) (zero episodes: reported, not a failure); attributable contact ticks 10; in-window monitor events 0; (Stage C criterion 5, the flag-free digest, is checked by the regular suite)
+CRITERION 5 consumables (fuel > 0, T window, wear monotone): PASS -- cars with fuel <= 0 or no fuel model at the finish 0 (minimum fuel 9.02 kg); wheel-ticks with T outside [29, 150] C 0 (T range seen 47.1 .. 113.1 C); wear decreases 0; car-ticks without a consumable state 0
+test pb2_6a_mixed ... FAILED
+digest 0x74c72fee222dd796
+INFO lap times (laps 3.., all cars, 843 laps): mean 93.95 s, sd 10.84 s, min 90.27 s, max 294.43 s
+INFO per-car lap-time slope over laps 3.. [s/lap]: mean 0.2585, min 0.0600, max 1.8281 (24 cars)
+INFO classification (laps, s) rank changes between 600-tick samples: 68
+CRITERION 1 1a integrity (zero tolerance): PASS -- non-finite car-ticks 0; recoveries 0; Suspect lap crossings 0; wheel points more than 1 m beyond the limits 751289 (car-ticks 191957; worst Some((-28.925706873803243, 140088, 6, 1152.8934322629814))); on-track reference projections with |g| > 1e-6 m 0 (max on-track |g| 1.000e-9 m); beyond car-ticks by lateral owner {"BlueFlag": 20, "BlueFlag+rejoin": 70330, "Reference": 38, "Reference+rejoin": 5522, "Scenario": 16, "Scenario+rejoin": 57251, "SideClearance+rejoin": 58780}
+CRITERION 11 1b excursion episodes (<= 6, each <= 60 s, none open): FAIL -- episodes 23 (gate <= 6); longer than 60 s 5; open at the finish 3; [car 22 tick 115806 s 2112.6 dur 9.9s; car 22 tick 117189 s 2277.2 dur 2.1s; car 6 tick 119326 s 2569.4 dur 82.9s; car 22 tick 124038 s 3330.6 dur 16.9s; car 6 tick 139729 s 1111.1 dur 118.9s; car 4 tick 139770 s 1109.3 dur 14.0s; car 6 tick 148685 s 1582.2 dur 7.5s; car 15 tick 149780 s 2138.2 dur 7.0s; car 23 tick 151292 s 1895.2 dur 1078.5s OPEN; car 6 tick 151469 s 1921.3 dur 28.5s; car 12 tick 152667 s 1985.9 dur 7.0s; car 6 tick 153686 s 2052.4 dur 3.6s; car 15 tick 154293 s 2732.8 dur 20.5s; car 20 tick 154659 s 3499.6 dur 32.1s; car 6 tick 156199 s 2337.2 dur 996.7s OPEN; car 15 tick 158120 s 3819.6 dur 35.5s; car 15 tick 161448 s 4033.4 dur 24.7s; car 15 tick 163871 s 319.8 dur 19.5s; car 15 tick 167177 s 1499.8 dur 4.0s; car 15 tick 168472 s 1734.6 dur 32.2s; car 15 tick 173195 s 2211.1 dur 21.3s; car 15 tick 175202 s 2345.2 dur 680.0s OPEN; car 17 tick 193981 s 2541.5 dur 20.5s];                  information: wheel points beyond 751289 (car-ticks 191957; worst Some((-28.925706873803243, 140088, 6, 1152.8934322629814)))
+CRITERION 2 no rear-end contact outside the excluded windows: FAIL -- rear-end contact ticks outside the excluded windows 4 (runs 0); sensitivity with the follower's own exclusion only: 7 ticks
+CRITERION 3 no unnatural bunching (centre gap): PASS -- Follow intervals with the CENTRE arc gap below 6 m for more than 1 s: 0 (longest 0 ticks); follower-only exclusion sensitivity 0; (information: bumper-gap intervals 3)
+CRITERION 4 blue flag: FAIL -- flags 203; episodes started 16 completed 15 (ordinary or deadline Return 13); attributable contact ticks 456; in-window monitor events 281775; (Stage C criterion 5, the flag-free digest, is checked by the regular suite)
+CRITERION 5 consumables (fuel > 0, T window, wear monotone): PASS -- cars with fuel <= 0 or no fuel model at the finish 0 (minimum fuel 9.64 kg); wheel-ticks with T outside [29, 150] C 0 (T range seen 50.1 .. 143.8 C); wear decreases 0; car-ticks without a consumable state 0
+test pb2_6a_r1 ... FAILED
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 32 filtered out; finished in 1148.59s

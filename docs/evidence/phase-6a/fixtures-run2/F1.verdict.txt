@@ -1,0 +1,4 @@
+FIXTURE F1
+PREDICATE F1.slope PASS: 0.05156 s/lap in [0.04, 0.12]
+INFO laps 39 ticks 216000 lap-time slope 0.05156 off-track ticks 0 recovered delta 0 fuel end None wear end [0.17010927414787555, 0.2429990873763186, 0.2282637130071019, 0.3546613711238584] g end [0.9552739736572476, 0.9513587718879253, 0.953184323188253, 0.9050703628590047] slide events 41 digest 0x59e296e183fa4b31 wheel lap-means [78.30, 91.03, 90.41, 99.52] axle lap-means (84.67, 94.96)
+VERDICT F1: PASS

@@ -1,0 +1,11 @@
+FIXTURE F7
+PREDICATE F7.b.slope PASS: 0.03715 s/lap in [-0.02, 0.09]
+PREDICATE F7.b.wear PASS: wear mean 0.2682 >= 0.2 and wear max 0.3979 <= 0.5 (per wheel [0.173, 0.243, 0.259, 0.398])
+PREDICATE F7.c.slope PASS: 0.02489 s/lap in [-0.02, 0.09]
+PREDICATE F7.c.wear PASS: wear mean 0.2468 >= 0.2 and wear max 0.3566 <= 0.5 (per wheel [0.165, 0.234, 0.232, 0.357])
+PREDICATE F7.d.slope PASS: 0.02092 s/lap in [-0.02, 0.09]
+PREDICATE F7.d.wear PASS: wear mean 0.2443 >= 0.2 and wear max 0.3474 <= 0.5 (per wheel [0.168, 0.239, 0.223, 0.347])
+INFO gt_proto_b: laps 39 ticks 216000 lap-time slope 0.03715 off-track ticks 0 recovered delta 0 fuel end Some(10.295779474281925) wear end [0.1730416557315593, 0.24317758056861236, 0.2588316636846961, 0.39794359657900397] g end [0.9560171389830506, 0.9495028731662165, 0.9444873088653031, 0.8880420036419228] slide events 66 digest 0x65e70f49676c7c28 wheel lap-means [78.94, 91.14, 92.41, 101.72] axle lap-means (85.04, 97.07)
+INFO gt_proto_c: laps 39 ticks 216000 lap-time slope 0.02489 off-track ticks 0 recovered delta 0 fuel end Some(11.018121027968633) wear end [0.1648348683986416, 0.23406060586641397, 0.23159642227544963, 0.35663342194232095] g end [0.9560984931373522, 0.9530480288156354, 0.9522437429850643, 0.9045767857655709] slide events 35 digest 0x90fb94f24bbeda53 wheel lap-means [78.56, 90.99, 91.31, 100.31] axle lap-means (84.78, 95.81)
+INFO gt_proto_d: laps 39 ticks 216000 lap-time slope 0.02092 off-track ticks 0 recovered delta 0 fuel end Some(11.778081432554513) wear end [0.1677183909262182, 0.2389154267916631, 0.22327146784560314, 0.3473739651553668] g end [0.9573719774701984, 0.9501473715522014, 0.9547837220753767, 0.9091853823141554] slide events 35 digest 0x8c1d030de364ae04 wheel lap-means [78.37, 90.91, 90.35, 99.41] axle lap-means (84.64, 94.88)
+VERDICT F7: PASS
