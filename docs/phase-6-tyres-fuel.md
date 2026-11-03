@@ -379,3 +379,62 @@ Discriminating runs (`docs/evidence/phase-6a/diag-s1-discriminating.txt`, same s
 The calibration (`docs/phase-6a-calibration.md`, 94ad34e) then found the Amendment 1 (c) gates
 structurally infeasible. Both findings go to Opus (Amendment 2).
 This is not a fixture failure (no preregistered fixture has run). Nothing was tuned.
+
+---
+
+## 12. Amendment 2 (Opus, 2026-11-03) — APPROVED WITH NOTES
+
+Trigger: `docs/phase-6a-calibration.md` (94ad34e; Amendment 1 (c) gates structurally infeasible)
+and `docs/evidence/phase-6a/diag-slide-const-grip.txt` (slide events in normal driving at g = 1).
+Replaces §11 (b) and the thermal parts of §3.2 / §11 (c). Everything else, incl. §11 (a), unchanged.
+Within ADR-0013's sim-vehicle/sim-driver unfreeze; consumables-off path stays bitwise.
+
+**Diagnosis.** (i) Ratio: every wheel uses the same `C_th`, `h`, wear volume although the rear
+takes 1.53x load and 1.6x heat. Real cars fit axle-sized tyres (wider rear), so tread mass, cooled
+surface and wearable rubber scale with the axle load. (ii) Level: `h` ~48 W/K at 44 m/s is ~2x
+too low for a ~1 m^2 tyre (convection ~60-100 W/m^2K plus road conduction), so flex alone
+(Crr 0.012, a correct anchor) heats the rear to 98 C and leaves no room for slip heat.
+
+**(A) Tyre size factor (structural, one term).** Per wheel, fixed at init from the dry static
+corner load `d.nominal_load` (already a tyre property, §3.3): `s_i = Fz_nom_i / mean_j(Fz_nom_j)`
+(mean of s = 1). Then
+
+    s_i C_th dT/dt = eta_heat P_slip + P_flex - s_i (h0 + h1 |v_long|) (T - T_env)
+    dw/dt          = k_wear (P_slip / s_i) (1 + k_hot max(0, T - T_opt))
+
+`tau = C/h` unchanged per wheel. `s_i` is parameter, not state; no other use.
+**Pre-check (before any calibration run):** `r_s = s_rear / s_front` must be >= 1.23 (needed
+for spread <= 15 C at a 95 C hot axle given the measured heat ratio 1.6). If < 1.23: stop, return
+to Opus; do not substitute another load definition.
+
+**(B) Re-anchor (fixed, not calibrated):** `c_th_j_per_k` 9000 -> 18000 (whole lumped tyre
+~10.6 kg x 1.7 kJ/kgK), `h0` 8 -> 16, `h1` 0.9 -> 1.8 (~95 W/K at 44 m/s; tau still ~170 s).
+Fixed with anchors: `c_flex` 0.012, `T_env` 30, f_T/f_w/k_hot as §3.2.
+**Calibrated: exactly `eta_heat` and `k_wear`** (procedure, targets and gates of §11 (c)
+unchanged) plus one sanity gate: calibrated `eta_heat` in [0.2, 0.8] (else return; slip heat must
+matter for driving style to matter).
+**Falsifier before calibrating** (run at eta_heat = 0, 60 min): axle lap-means (laps 3..) within
++/- 5 C of `30 + 22/s_front` and `30 + 34/s_rear`. Outside -> implementation bug, investigate.
+Prediction (not a gate): eta_heat ~0.5, wear max/mean <= 1.3.
+
+**(C) Slide event (replaces §11 (b)).** The lateral-error branch is **removed** (the error to
+`t_target` is normal tracking error, p99 3.25 m, not a slide). Slide event = perceived |beta| >
+**10.0 deg** continuously for >= 9 decision ticks (0.15 s); refractory 1.0 s, must clear first.
+(Clean g = 1 driving: p99 7.44, max 8.64 deg.) c_feel rule unchanged: feel only lowers confidence.
+Understeer detection is a 6A non-goal (the brief `deg_per_lap_nominal` covers wear).
+
+**S1 (runs now, before calibration; constant-grip compound: eta_heat = c_flex = k_wear = 0,
+T_env = T0 = 90 C), solo balanced driver, seed 0x6A05, laps 1-3:**
+- S1-neg (start_tyre_wear 0, g = 1): <= 1 event per lap; lap-mean c_feel >= 0.98 each lap;
+  0 off-track; log the |beta| p50/p90/p99/max.
+- S1-pos (start_tyre_wear 1.0, so true g = f_w = 0.82, belief g_prior 1.0): >= 3 events over
+  laps 1-3 and min c_feel <= 0.97. Off-track allowed and logged.
+Either fails -> return to Opus with the beta distribution; no threshold re-tuning.
+After calibration the original S1 (90 C start, calibrated compound) re-runs with the S1-neg limits.
+
+**(D) Stop rule.** No preregistered fixture (F1-F7, A6, race) has run; counter stays 0; this
+amendment does not consume the "failure 1" amendment.
+
+Notes: unit tests — s_i mean 1 and `s = 1` reduces to the §3.2 form; size factor lowers the
+heavier wheel's dT/dt and dw/dt for equal input; slide detector at 10 deg (9.9 no event, 10.1 for
+9 ticks one event, refractory). Update the asset defaults and §3.2 table accordingly in 6A-5.

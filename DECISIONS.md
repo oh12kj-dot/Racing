@@ -721,3 +721,5 @@ World が作る `DashReading`（車軸平均温度・燃料・スティント周
 ペース差の源が必要。実車も TPMS・燃料計という計器でしか状態を知らない。契約: `docs/phase-6-tyres-fuel.md`。
 
 **Amendment 1（Opus・2026-11-03, APPROVED WITH NOTES）**: g_prior は車軸ごとの f_T の最小値、スライド判定は |beta|>7° 持続 0.15 s、較正は高温側車軸 95±3 C＋安定性ゲート、熱モデル構造は不変、stop rule 非該当。`docs/phase-6-tyres-fuel.md` §11。
+
+**Amendment 2（Opus・2026-11-03, APPROVED WITH NOTES）**: 静的輪荷重比のタイヤサイズ係数 s_i で C_th・h・摩耗体積を按分、C_th/h を2倍に再アンカー（較正は eta_heat・k_wear のみ）、スライド判定は横誤差枝を廃止し |beta|>10° 持続 0.15 s、S1 を定グリップ compound で先行、stop rule 非該当。`docs/phase-6-tyres-fuel.md` §12。
