@@ -59,7 +59,7 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 Phase 6A（契約 [docs/phase-6-tyres-fuel.md](docs/phase-6-tyres-fuel.md)、ADR-0013）を §2 の順に進める。1段ごとに commit する。Sonnet の effort は high。
 
-- [ ] 6A-1 sim-vehicle: `ConsumableState`/`TyreThermalState`、`TyreCompoundParams`（`assets/tyres/gt_slick_medium.tyre.json`）、`FuelParams`、`VehicleInit`/`Vehicle::new_with_init`、§3.2 と §3.3 の更新式、単体テスト U1〜U7 と U9。
+- [x] 6A-1 sim-vehicle: `ConsumableState`/`TyreThermalState`、`TyreCompoundParams`（`assets/tyres/gt_slick_medium.tyre.json`）、`FuelParams`、`VehicleInit`/`Vehicle::new_with_init`、§3.2 と §3.3 の更新式、単体テスト U1〜U7 と U9。
 - [ ] 6A-2 sim-line: `ProfileFamily`（§3.5）と U10。
 - [ ] 6A-3 sim-core: `World::set_consumables`、`DashReading` sensor、family cache（§3.6、§3.8）。
 - [ ] 6A-4 sim-driver: `g_plan`/`m_plan`、v_cap と envelope への適用（§3.6）、U11 source test。
