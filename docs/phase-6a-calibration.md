@@ -326,7 +326,7 @@ as the post-calibration S1 either way; the contract S1 re-run is only defined af
 # Amendment 2c — final calibration (docs/phase-6-tyres-fuel.md §12c): PASS, frozen
 
 Date 2026-11-03. eta_heat 0.47 (accepted), k_wear calibrated on the most-worn wheel: max w(60 min) = 0.75 +/- 0.03.
-Seed 0x6A05, solo gt_proto_a, aoyama_ring, race default, 60 min. Evidence: `docs/evidence/phase-6a/a2c-calibration-eta0.47-kw*-60min.txt`.
+Seed 0x6A05, solo gt_proto_a, aoyama_ring, race default, 60 min. Evidence: `docs/evidence/phase-6a/a2c-calibration-eta0.47-kw1.81e-8-60min.txt` (chosen point only).
 
 ## A2c.1 Trials (wear is ~linear in kw; secant from 2.05e-8 -> 0.869)
 
