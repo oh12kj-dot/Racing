@@ -106,3 +106,15 @@ U1-U11, calibration values, these results.
 
 `cargo test --release --workspace` (fixtures ignored) passes, goldens unchanged; evaluator functions have ordinary unit tests on
 synthetic data (slope from lap 3, axle means, inclusive bands, F4 timing, A6 classes); rustfmt and clippy clean on the new files.
+
+## Opus pre-run ruling (2026-11-03, before any run)
+
+1. F5 per axle: APPROVED WITH NOTES — this reading was written after the calibration data was seen;
+   that stays stated in the evidence. Per-wheel lap-means are reported as information only.
+2. F4 on axle means: APPROVED WITH NOTES — a narrow miss is reported as FAIL; no retuning and no
+   re-reading after the run.
+3. F7 wear (mean >= 0.40, most-worn wheel <= 0.80, §12c): APPROVED.
+4. `force_g_plan` hook behind the `grip-belief-override` feature: APPROVED.
+5. A6 setup and near-miss classes: APPROVED. An INVALID discriminating check means redesign, not a pass.
+
+Fit to run once.
