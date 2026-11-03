@@ -438,3 +438,19 @@ amendment does not consume the "failure 1" amendment.
 Notes: unit tests — s_i mean 1 and `s = 1` reduces to the §3.2 form; size factor lowers the
 heavier wheel's dT/dt and dw/dt for equal input; slide detector at 10 deg (9.9 no event, 10.1 for
 9 ticks one event, refractory). Update the asset defaults and §3.2 table accordingly in 6A-5.
+
+### §12b Amendment 2b (Opus, 2026-11-03) — APPROVED: s_i from design load (option a)
+
+Pre-check failed (ae7ed1a / 5521a8e): static `distribution_front` 0.45 on all specs -> r_s 1.2222.
+The 1.53x was the running load. Real tyre sizing follows the running (aero-loaded) axle load, so:
+
+    Fz_design_i = static_wheel_load_i + aero downforce on wheel i's axle at v_ref, split equally L/R
+    v_ref = 50 m/s (fixed; race-pace mean speed 44 m/s), spec aero parameters and their front/rear balance as-is
+    s_i = Fz_design_i / mean_j(Fz_design_j)
+
+Computed once at init, deterministic. Everything else in §12 is unchanged:
+- threshold r_s >= 1.23 stays (lowering it or widening the 15 C spread gate is gate-shopping, rejected);
+- falsifier constants 22 and 34 stay (they are P_flex / h_mean and do not depend on s): `30 + 22/s_front`, `30 + 34/s_rear`, +/- 5 C.
+
+If the spec has no aero front/rear split, or r_s is still < 1.23: stop and return to Opus.
+Stop-rule counter is still 0.
