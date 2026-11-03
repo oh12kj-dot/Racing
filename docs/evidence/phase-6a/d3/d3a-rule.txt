@@ -1,0 +1,18 @@
+docs/evidence/phase-6a/d3/d3a-solo100-both.csv laps 46
+ literal (lap>=2) longest run of RR increments>0.5: (7, 6)
+ post warm-up (lap>=6, inc of laps>=6): (3, None)
+ post warm-up (lap>=10): (0, None)
+ max RR lap-mean before lap 65: 103.83 at lap 46
+ laps with RR lap-mean >110: []
+ off ticks total (laps<65): 0  first lap with off>0: None
+ 5-lap LS windows (start lap>=5) with slope>0.5: [(5, 1.12), (6, 0.72)]
+ lap, RR Tm, inc, RR Tmax, w, g | RL Tm, FR Tm, FL Tm | RR Pl/Pt, RL Pl/Pt kJ | RR k a | slides off
+docs/evidence/phase-6a/d3/d3a-supp-solo100-fuel-off.csv laps 59
+ literal (lap>=2) longest run of RR increments>0.5: (12, 6)
+ post warm-up (lap>=6, inc of laps>=6): (12, 52)
+ post warm-up (lap>=10): (12, 52)
+ max RR lap-mean before lap 65: 137.70 at lap 59
+ laps with RR lap-mean >110: [54, 55, 56, 57, 58, 59]
+ off ticks total (laps<65): 19635  first lap with off>0: 54
+ 5-lap LS windows (start lap>=5) with slope>0.5: [(5, 1.13), (6, 0.74), (46, 0.6), (47, 0.67), (48, 0.88), (49, 1.25), (50, 2.04), (51, 2.67), (52, 2.8), (53, 2.52)]
+ lap, RR Tm, inc, RR Tmax, w, g | RL Tm, FR Tm, FL Tm | RR Pl/Pt, RL Pl/Pt kJ | RR k a | slides off

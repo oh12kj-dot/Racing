@@ -1,0 +1,24 @@
+ONSET TABLE: onset tick car kind | lap-time-based: mean over the 5 laps before onset: RRTm RLTm FRTm FLTm | RR w | RR Plong Plat kJ/lap | RR kappa alpha | wake_f assess_f pressure_f follow_f
+158674 car14 beyond0 | RR 111 RL 101 FR 95 FL 81 | w RR 0.73 RL 0.50 FR 0.42 FL 0.27 | RR P 399/674 | k 0.037 a 3.45 | wake 0.00 as 0.00 pr 0.00 fo 0.00 | laps_done 29
+171482 car15 beyond0 | RR 108 RL 98 FR 96 FL 81 | w RR 0.70 RL 0.46 FR 0.45 FL 0.28 | RR P 382/623 | k 0.034 a 3.20 | wake 0.00 as 0.05 pr 0.06 fo 0.03 | laps_done 31
+171535 car18 beyond0 | RR 101 RL 91 FR 91 FL 79 | w RR 0.53 RL 0.34 FR 0.36 FL 0.26 | RR P 339/503 | k 0.030 a 2.59 | wake 0.04 as 0.43 pr 0.31 fo 0.19 | laps_done 31
+172473 car22 beyond0 | RR 110 RL 100 FR 94 FL 81 | w RR 0.76 RL 0.52 FR 0.44 FL 0.29 | RR P 403/632 | k 0.036 a 3.29 | wake 0.01 as 0.03 pr 0.00 fo 0.02 | laps_done 31
+172768 car12 rejoin | RR 108 RL 99 FR 93 FL 81 | w RR 0.70 RL 0.47 FR 0.42 FL 0.28 | RR P 388/605 | k 0.034 a 3.18 | wake 0.02 as 0.04 pr 0.00 fo 0.01 | laps_done 31
+176886 car10 beyond0 | RR 105 RL 96 FR 92 FL 80 | w RR 0.67 RL 0.44 FR 0.40 FL 0.28 | RR P 584/560 | k 0.108 a 2.94 | wake 0.07 as 0.26 pr 0.08 fo 0.07 | laps_done 32
+177883 car6 beyond0 | RR 116 RL 106 FR 96 FL 81 | w RR 0.91 RL 0.62 FR 0.49 FL 0.30 | RR P 509/731 | k 0.048 a 3.90 | wake 0.00 as 0.00 pr 0.00 fo 0.00 | laps_done 32
+179636 car11 beyond0 | RR 104 RL 95 FR 91 FL 80 | w RR 0.63 RL 0.41 FR 0.39 FL 0.27 | RR P 595/534 | k 0.113 a 2.86 | wake 0.09 as 0.32 pr 0.09 fo 0.11 | laps_done 32
+182091 car23 rejoin | RR 108 RL 98 FR 93 FL 80 | w RR 0.74 RL 0.49 FR 0.43 FL 0.29 | RR P 630/594 | k 0.108 a 3.29 | wake 0.07 as 0.35 pr 0.03 fo 0.08 | laps_done 33
+182519 car19 beyond0 | RR 109 RL 99 FR 95 FL 81 | w RR 0.76 RL 0.51 FR 0.45 FL 0.30 | RR P 609/602 | k 0.092 a 3.19 | wake 0.06 as 0.32 pr 0.10 fo 0.09 | laps_done 33
+183869 car17 rejoin | RR 111 RL 101 FR 99 FL 82 | w RR 0.84 RL 0.56 FR 0.51 FL 0.31 | RR P 634/618 | k 0.083 a 3.41 | wake 0.07 as 0.40 pr 0.26 fo 0.12 | laps_done 33
+184415 car5 beyond0 | RR 110 RL 101 FR 99 FL 81 | w RR 0.84 RL 0.56 FR 0.55 FL 0.32 | RR P 447/634 | k 0.042 a 3.35 | wake 0.01 as 0.00 pr 0.00 fo 0.00 | laps_done 34
+186924 car21 rejoin | RR 103 RL 94 FR 90 FL 80 | w RR 0.65 RL 0.42 FR 0.39 FL 0.28 | RR P 494/501 | k 0.074 a 2.73 | wake 0.27 as 0.51 pr 0.40 fo 0.24 | laps_done 33
+186944 car0 beyond0 | RR 110 RL 100 FR 101 FL 83 | w RR 0.83 RL 0.54 FR 0.56 FL 0.32 | RR P 439/652 | k 0.041 a 3.36 | wake 0.01 as 0.00 pr 0.00 fo 0.00 | laps_done 34
+189945 car1 rejoin | RR 99 RL 90 FR 89 FL 77 | w RR 0.57 RL 0.36 FR 0.38 FL 0.27 | RR P 367/460 | k 0.043 a 2.34 | wake 0.16 as 0.11 pr 0.01 fo 0.13 | laps_done 35
+194623 car16 rejoin | RR 106 RL 98 FR 91 FL 80 | w RR 0.79 RL 0.54 FR 0.45 FL 0.31 | RR P 442/580 | k 0.041 a 3.09 | wake 0.04 as 0.01 pr 0.01 fo 0.03 | laps_done 34
+FLEET laps>=3 mean: RR Plong 387 Plat 577 ; RL 379 446 ; FR 192 397 ; FL 211 229; RRkappa 0.043 alpha 2.94; wake 0.03 assess 0.15 press 0.08 follow 0.05
+FLEET RRTm 103.4 RLTm 94.1 FRTm 92.1 FLTm 79.5
+wake_f in [0.00,0.05): n=698 RRTm 103.1 RR Plat 581 Plong 355 RRw_end 0.34
+wake_f in [0.05,0.50): n=97 RRTm 105.8 RR Plat 549 Plong 619 RRw_end 0.61
+wake_f in [0.50,1.01): n=2 RRTm 101.3 RR Plat 540 Plong 445 RRw_end 0.62
+RR w at lap 30 (cars): [(0, 0.7), (1, 0.48), (2, 0.56), (3, 0.59), (4, 0.65), (5, 0.71), (6, 0.81), (7, 0.59), (8, 0.56), (9, 0.55), (10, 0.58), (11, 0.55), (12, 0.68), (13, 0.53), (14, 0.78), (15, 0.67), (16, 0.69), (17, 0.71), (18, 0.51), (19, 0.64), (20, 0.52), (21, 0.58), (22, 0.73), (23, 0.62)]
+solo RR w at lap 30: 0.566; RR Plat 541 Plong 323

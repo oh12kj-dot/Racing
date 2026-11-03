@@ -510,6 +510,404 @@ impl Diag6a {
     }
 }
 
+// ---------------------------------------------------------------------------------------
+// Phase 6A Amendment 3b (D3) diagnostics (`docs/phase-6-tyres-fuel.md` section 13b): read-only,
+// only active when `PB2_6A_D3_OUT` names an output directory. Works with or without
+// consumables. Mode `b` (default): per-car per-lap per-wheel table, onsets and 10 s pre-onset
+// traces. Mode `c`: per-run scan for wheels beyond the limits before tick 6000 and a fine trace
+// of `PB2_6A_D3_CARS` while s is in [`PB2_6A_D3_S_LO`, `PB2_6A_D3_S_HI`]. Nothing is written to
+// the world.
+// ---------------------------------------------------------------------------------------
+
+#[derive(Clone)]
+struct D3Sample {
+    tick: u64,
+    s: f64,
+    laps: u32,
+    v: f64,
+    beta: f64,
+    yaw: f64,
+    steer: f64,
+    thr: f64,
+    brk: f64,
+    kappa: [f64; 4],
+    alpha: [f64; 4],
+    usage: [f64; 4],
+    fz: [f64; 4],
+    owner: &'static str,
+    phase: &'static str,
+    mode: &'static str,
+    t_target_err: f64,
+    wake_min: f64,
+    rejoin: bool,
+}
+
+#[derive(Clone, Default)]
+struct D3LapAcc {
+    ticks: u32,
+    t_sum: [f64; 4],
+    t_max: [f64; 4],
+    g_sum: [f64; 4],
+    k_sum: [f64; 4],
+    a_sum: [f64; 4],
+    wake: u32,
+    assess: u32,
+    pressure: u32,
+    follow: u32,
+    start_tick: u64,
+}
+
+struct Diag6aD3 {
+    dir: PathBuf,
+    mode_c: bool,
+    cars: Vec<usize>,
+    s_lo: f64,
+    s_hi: f64,
+    ring: Vec<std::collections::VecDeque<D3Sample>>,
+    acc: Vec<D3LapAcc>,
+    prev_laps: Vec<u32>,
+    prev_split: Vec<[[f64; 2]; 4]>,
+    prev_rejoin: Vec<bool>,
+    onset_done: Vec<bool>,
+    onsets: Vec<String>,
+    traces: Vec<String>,
+    lap_rows: Vec<String>,
+    beyond1_first: Vec<Option<(u64, f64)>>,
+    beyond0_first: Vec<Option<u64>>,
+    fine: Vec<String>,
+}
+
+fn d3_owner(world: &World, i: usize) -> &'static str {
+    let d = world.driver(sim_core::VehicleId(i)).expect("driver");
+    match d.plan().offset.map(|o| format!("{:?}", o.owner)).as_deref() {
+        None => "Reference",
+        Some("Scenario") => "Scenario",
+        Some("Avoidance") => "Avoidance",
+        Some("BlueFlag") => "BlueFlag",
+        Some("Engagement") => "Engagement",
+        Some("SideClearance") => "SideClearance",
+        Some(_) => "Other",
+    }
+}
+
+impl Diag6aD3 {
+    fn from_env(n: usize) -> Option<Diag6aD3> {
+        let dir = PathBuf::from(std::env::var("PB2_6A_D3_OUT").ok()?);
+        std::fs::create_dir_all(&dir).expect("D3 output dir");
+        let envf = |k: &str, d: f64| {
+            std::env::var(k)
+                .ok()
+                .and_then(|v| v.parse::<f64>().ok())
+                .unwrap_or(d)
+        };
+        let cars = std::env::var("PB2_6A_D3_CARS")
+            .ok()
+            .map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect())
+            .unwrap_or_default();
+        Some(Diag6aD3 {
+            dir,
+            mode_c: std::env::var("PB2_6A_D3_MODE").as_deref() == Ok("c"),
+            cars,
+            s_lo: envf("PB2_6A_D3_S_LO", 1950.0),
+            s_hi: envf("PB2_6A_D3_S_HI", 2100.0),
+            ring: vec![std::collections::VecDeque::new(); n],
+            acc: vec![D3LapAcc::default(); n],
+            prev_laps: vec![0; n],
+            prev_split: vec![[[0.0; 2]; 4]; n],
+            prev_rejoin: vec![false; n],
+            onset_done: vec![false; n],
+            onsets: Vec::new(),
+            traces: Vec::new(),
+            lap_rows: Vec::new(),
+            beyond1_first: vec![None; n],
+            beyond0_first: vec![None; n],
+            fine: Vec::new(),
+        })
+    }
+
+    fn sample(world: &World, i: usize, tick: u64) -> D3Sample {
+        let e = &world.vehicles()[i];
+        let st = e.vehicle.state();
+        let d = world.driver(sim_core::VehicleId(i)).expect("driver");
+        let vel = st.velocity;
+        let vlong = vel.dot(st.forward());
+        let vlat = vel.dot(st.right());
+        let beta = if vel.length() > 1.0 {
+            vlat.atan2(vlong.abs().max(1e-9))
+        } else {
+            0.0
+        };
+        let phase = match d.engagement().map(|b| format!("{:?}", b.phase)).as_deref() {
+            None => "-",
+            Some("Assess") => "Assess",
+            Some("Pressure") => "Pressure",
+            Some("Attack") => "Attack",
+            Some("Alongside") => "Alongside",
+            Some("Complete") => "Complete",
+            Some(_) => "Other",
+        };
+        let mode = match d.intent().mode {
+            DriverMode::Following => "Follow",
+            DriverMode::Avoiding => "Avoid",
+            _ => "Free",
+        };
+        let wake = world.aero_wake(sim_core::VehicleId(i));
+        D3Sample {
+            tick,
+            s: e.coord.s,
+            laps: e.laps_completed,
+            v: vel.length(),
+            beta,
+            yaw: st.angular_velocity.dot(st.up()),
+            steer: st.last_input.steer,
+            thr: st.last_input.throttle,
+            brk: st.last_input.brake,
+            kappa: std::array::from_fn(|k| st.wheels[k].slip_ratio),
+            alpha: std::array::from_fn(|k| st.wheels[k].slip_angle),
+            usage: std::array::from_fn(|k| st.wheels[k].grip_usage),
+            fz: std::array::from_fn(|k| st.wheels[k].load),
+            owner: d3_owner(world, i),
+            phase,
+            mode,
+            t_target_err: e.coord.t - d.plan().t_target,
+            wake_min: wake.map_or(1.0, |a| a.cl_front_mult.min(a.cl_rear_mult)),
+            rejoin: d.rejoin_status().0,
+        }
+    }
+
+    fn fmt(s: &D3Sample) -> String {
+        let f4 = |a: &[f64; 4], sc: f64, p: usize| {
+            a.iter()
+                .map(|x| format!("{:.*}", p, x * sc))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        format!(
+            "{} s={:.1} lap={} v={:.2} beta_deg={:.2} yaw={:.3} steer={:.3} thr={:.2} brk={:.2} kappa[{}] alpha_deg[{}] usage[{}] Fz[{}] owner={} phase={} mode={} wake={:.3} t_err={:.2} rejoin={}",
+            s.tick,
+            s.s,
+            s.laps,
+            s.v,
+            s.beta.to_degrees(),
+            s.yaw,
+            s.steer,
+            s.thr,
+            s.brk,
+            f4(&s.kappa, 1.0, 3),
+            f4(&s.alpha, 57.29577951308232, 2),
+            f4(&s.usage, 1.0, 2),
+            f4(&s.fz, 1.0, 0),
+            s.owner,
+            s.phase,
+            s.mode,
+            s.wake_min,
+            s.t_target_err,
+            s.rejoin
+        )
+    }
+
+    /// Wheel contact clearance to the limits [m]: positive inside, negative beyond.
+    fn wheel_clearances(world: &World, i: usize) -> [f64; 4] {
+        let track = world.track();
+        let e = &world.vehicles()[i];
+        let st = e.vehicle.state();
+        let params = e.vehicle.params();
+        let mut out = [0.0; 4];
+        for w in WheelIndex::ALL {
+            let (centre, _) = e.vehicle.wheel_world_transform(w);
+            let contact = centre - st.up() * params.tyre_radius(w);
+            let (coord, _, _) = track.world_to_track_checked(contact, Some(e.coord.s));
+            out[w as usize] = if track.is_within_limits(coord) {
+                metrics::limit_clearance(track, coord).max(0.0)
+            } else {
+                metrics::limit_clearance(track, coord).min(-1e-9)
+            };
+        }
+        out
+    }
+
+    /// `tick` is the tick index before the step (the one the integrity log prints).
+    fn observe(&mut self, world: &World, tick: u64) {
+        let n = world.vehicles().len();
+        for i in 0..n {
+            let smp = Self::sample(world, i, tick);
+            let e = &world.vehicles()[i];
+            let st = e.vehicle.state();
+            if !self.mode_c {
+                self.observe_b(world, i, tick, &smp);
+                let _ = st;
+            } else if tick < 6000 {
+                let cl = Self::wheel_clearances(world, i);
+                let worst = cl.iter().copied().fold(f64::INFINITY, f64::min);
+                if worst < 0.0 && self.beyond0_first[i].is_none() {
+                    self.beyond0_first[i] = Some(tick);
+                }
+                if worst < -1.0 && self.beyond1_first[i].is_none() {
+                    self.beyond1_first[i] = Some((tick, worst));
+                }
+                if self.cars.contains(&i) && smp.s >= self.s_lo && smp.s <= self.s_hi {
+                    let lead = find_lead(world, i);
+                    let (tlo, thi) = world
+                        .racing_line_of(sim_core::VehicleId(i))
+                        .map_or((f64::NAN, f64::NAN), |l| l.corridor().white_bounds(smp.s));
+                    let c_cl = metrics::limit_clearance(world.track(), e.coord);
+                    self.fine.push(format!(
+                        "C car {i} {} wclr[{}] ctr_clr_limit={:.2} white_edge_L={:.2} white_edge_R={:.2} gap_ahead={}",
+                        Self::fmt(&smp),
+                        cl.iter().map(|c| format!("{c:.2}")).collect::<Vec<_>>().join(" "),
+                        c_cl,
+                        thi - e.coord.t,
+                        e.coord.t - tlo,
+                        lead.map_or("none".to_string(), |(j, g)| format!("{g:.1}(car{j})"))
+                    ));
+                }
+            }
+        }
+    }
+
+    fn observe_b(&mut self, world: &World, i: usize, tick: u64, smp: &D3Sample) {
+        let e = &world.vehicles()[i];
+        let st = e.vehicle.state();
+        {
+            let a = &mut self.acc[i];
+            a.ticks += 1;
+            if let Some(c) = st.consumables {
+                for k in 0..4 {
+                    a.t_sum[k] += c.tyres[k].temp_c;
+                    a.t_max[k] = a.t_max[k].max(c.tyres[k].temp_c);
+                    a.g_sum[k] += c.tyres[k].grip_factor;
+                }
+            }
+            for k in 0..4 {
+                a.k_sum[k] += smp.kappa[k].abs();
+                a.a_sum[k] += smp.alpha[k].abs();
+            }
+            if smp.wake_min < 0.99 {
+                a.wake += 1;
+            }
+            match smp.phase {
+                "Assess" => a.assess += 1,
+                "Pressure" => a.pressure += 1,
+                _ => {}
+            }
+            if smp.mode == "Follow" {
+                a.follow += 1;
+            }
+        }
+        if e.laps_completed != self.prev_laps[i] {
+            let split = e.vehicle.slip_energy_split_j();
+            let a = std::mem::take(&mut self.acc[i]);
+            let nt = f64::from(a.ticks.max(1));
+            let cons = st.consumables;
+            let mut row = format!(
+                "{},{},{},{:.1},{:.3},{:.3},{:.3},{:.3}",
+                i,
+                e.laps_completed,
+                a.ticks,
+                (tick + 1 - a.start_tick) as f64 / 60.0,
+                f64::from(a.wake) / nt,
+                f64::from(a.assess) / nt,
+                f64::from(a.pressure) / nt,
+                f64::from(a.follow) / nt
+            );
+            for k in 0..4 {
+                let (w, g) = cons.map_or((f64::NAN, f64::NAN), |c| {
+                    (c.tyres[k].wear, a.g_sum[k] / nt)
+                });
+                write!(
+                    row,
+                    ",{:.1},{:.1},{:.3},{:.3},{:.0},{:.0},{:.4},{:.2}",
+                    a.t_sum[k] / nt,
+                    a.t_max[k],
+                    w,
+                    g,
+                    (split[k][0] - self.prev_split[i][k][0]) / 1000.0,
+                    (split[k][1] - self.prev_split[i][k][1]) / 1000.0,
+                    a.k_sum[k] / nt,
+                    (a.a_sum[k] / nt).to_degrees()
+                )
+                .unwrap();
+            }
+            self.lap_rows.push(row);
+            self.prev_split[i] = split;
+            self.prev_laps[i] = e.laps_completed;
+            self.acc[i].start_tick = tick + 1;
+        }
+        let ring = &mut self.ring[i];
+        if ring.len() == 600 {
+            ring.pop_front();
+        }
+        ring.push_back(smp.clone());
+        if tick > 12000 && !self.onset_done[i] {
+            let cl = Self::wheel_clearances(world, i);
+            let beyond = cl.iter().any(|&c| c < 0.0);
+            let rejoin_entry = smp.rejoin && !self.prev_rejoin[i];
+            if beyond || rejoin_entry {
+                self.onset_done[i] = true;
+                let kind = if beyond { "beyond0" } else { "rejoin" };
+                let idx = self.onsets.len();
+                self.onsets.push(format!(
+                    "onset#{idx} tick {tick} car {i} kind {kind} rejoin_entry {rejoin_entry} s={:.1} v={:.2} clearance[{}]",
+                    smp.s,
+                    smp.v,
+                    cl.iter()
+                        .map(|c| format!("{c:.2}"))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                ));
+                if idx < 8 {
+                    self.traces
+                        .push(format!("# onset#{idx} car {i} tick {tick} kind {kind}"));
+                    for s in &self.ring[i] {
+                        self.traces.push(format!("T{idx} {}", Self::fmt(s)));
+                    }
+                }
+            }
+        }
+        self.prev_rejoin[i] = smp.rejoin;
+    }
+
+    fn finish(&self, label: &str) {
+        let wr = |name: &str, text: String| {
+            let _ = std::fs::write(self.dir.join(format!("{label}.{name}")), text);
+        };
+        if self.mode_c {
+            let mut s = String::new();
+            for (i, (b0, b1)) in self
+                .beyond0_first
+                .iter()
+                .zip(self.beyond1_first.iter())
+                .enumerate()
+            {
+                if b0.is_some() || b1.is_some() {
+                    writeln!(
+                        s,
+                        "car {i} first_wheel_beyond_0m_tick {b0:?} first_wheel_beyond_1m (tick, clearance) {b1:?}"
+                    )
+                    .unwrap();
+                }
+            }
+            if s.is_empty() {
+                s.push_str("no wheel beyond the limits before tick 6000\n");
+            }
+            wr("beyond.txt", s);
+            wr("fine.txt", self.fine.join("\n") + "\n");
+        } else {
+            let mut hdr = String::from("car,lap,ticks,lap_s,wake_f,assess_f,pressure_f,follow_f");
+            for w in ["FL", "FR", "RL", "RR"] {
+                for c in [
+                    "Tm", "Tmax", "w", "g", "Plong_kJ", "Plat_kJ", "kappa", "alpha_deg",
+                ] {
+                    write!(hdr, ",{w}_{c}").unwrap();
+                }
+            }
+            wr("laps.csv", format!("{hdr}\n{}\n", self.lap_rows.join("\n")));
+            wr("onsets.txt", self.onsets.join("\n") + "\n");
+            wr("pre_onset.txt", self.traces.join("\n") + "\n");
+        }
+    }
+}
+
 /// Samples the classification every this many sim ticks for the informative position-change count.
 const RANK_SAMPLE_TICKS: u64 = 600;
 
@@ -823,6 +1221,7 @@ pub fn run(opts: &RunOptions) -> RunResult {
         .as_ref()
         .map(|c| ConsumableWatch::new(c, N));
     let mut diag6a: Option<Diag6a> = Diag6a::from_env(N);
+    let mut diag_d3: Option<Diag6aD3> = Diag6aD3::from_env(N);
     let coords = build_real_grid(&world, N);
     let models = id::abilities();
     if opts.mixed {
@@ -984,6 +1383,9 @@ pub fn run(opts: &RunOptions) -> RunResult {
         if let Some(d) = diag6a.as_mut() {
             // Observes the state after the step, labelled with the pre-step tick (the
             // integrity log's tick numbering).
+            d.observe(&world, diag_tick);
+        }
+        if let Some(d) = diag_d3.as_mut() {
             d.observe(&world, diag_tick);
         }
         if let Some(w) = watch.as_mut() {
@@ -1710,6 +2112,9 @@ pub fn run(opts: &RunOptions) -> RunResult {
     let mut consumables_info = String::new();
     if let Some(d) = &diag6a {
         d.finish();
+    }
+    if let Some(d) = &diag_d3 {
+        d.finish(opts.label);
     }
     if let Some(w) = &watch {
         let (c5, info) = w.finish(&world);

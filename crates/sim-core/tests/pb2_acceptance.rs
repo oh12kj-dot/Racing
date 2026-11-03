@@ -71,14 +71,29 @@ fn go_6a(label: &'static str, seed: u64, mixed: bool) {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(identity::DURATION_SIM_TICKS);
+    // Phase 6A D3 diagnostics (docs/phase-6-tyres-fuel.md 13b): `PB2_6A_CFG` selects the
+    // consumables configuration (default = run 1) and `PB2_6A_DIR` the evidence directory.
+    // With neither set this is the unchanged run-1 configuration.
+    let mut cfg = Some(sim_core::ConsumablesConfig::race_default());
+    match std::env::var("PB2_6A_CFG").as_deref() {
+        Ok("tyre") => cfg.as_mut().unwrap().start_fuel_kg = None,
+        Ok("fuel") => cfg.as_mut().unwrap().compound = None,
+        Ok("hot90") => cfg.as_mut().unwrap().start_tyre_temp_c = 90.0,
+        Ok("off") => cfg = None,
+        _ => {}
+    }
+    let dir: &'static str = match std::env::var("PB2_6A_DIR") {
+        Ok(d) => Box::leak(d.into_boxed_str()),
+        Err(_) => SIX_A_DIR,
+    };
     let result = runner::run(&runner::RunOptions {
         seed,
         ticks,
-        dir: SIX_A_DIR,
+        dir,
         label,
         require_exposure: false,
         mixed,
-        consumables: Some(sim_core::ConsumablesConfig::race_default()),
+        consumables: cfg,
     });
     println!("{}", result.summary);
     // Every criterion is printed before any assertion (all are evaluated even if one fails).

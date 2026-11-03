@@ -1,0 +1,23 @@
+== r1_run1 plain=0xfd5407873efcaaf3 obs=0xfd5407873efcaaf3
+car 12 first_wheel_beyond_0m_tick Some(3731) first_wheel_beyond_1m (tick, clearance) None
+car 16 first_wheel_beyond_0m_tick Some(3969) first_wheel_beyond_1m (tick, clearance) Some((3999, -1.0360335561278262))
+car 21 first_wheel_beyond_0m_tick Some(4594) first_wheel_beyond_1m (tick, clearance) Some((4620, -1.0305580917649735))
+car 22 first_wheel_beyond_0m_tick Some(4281) first_wheel_beyond_1m (tick, clearance) Some((4314, -1.0053757010946))
+== r1_tyre plain=0xa56ba63701643441 obs=0xa56ba63701643441
+no wheel beyond the limits before tick 6000
+== r1_fuel plain=0x020cfa4c44322592 obs=0x020cfa4c44322592
+no wheel beyond the limits before tick 6000
+== r1_hot90 plain=0x9f04dcb4b937231d obs=0x9f04dcb4b937231d
+car 23 first_wheel_beyond_0m_tick Some(5922) first_wheel_beyond_1m (tick, clearance) Some((5930, -1.0801604407468162))
+== r1_off plain=0x3e23b9e45c8bfc99 obs=0x3e23b9e45c8bfc99
+no wheel beyond the limits before tick 6000
+== r2_run1 plain=0xcd70ea256348fdfe obs=0xcd70ea256348fdfe
+car 22 first_wheel_beyond_0m_tick Some(4257) first_wheel_beyond_1m (tick, clearance) Some((4283, -1.0107527152577873))
+== r2_tyre plain=0x268d163eb143990e obs=0x268d163eb143990e
+car 15 first_wheel_beyond_0m_tick Some(3882) first_wheel_beyond_1m (tick, clearance) None
+== r2_fuel plain=0x4fcd30bac6b37ca2 obs=0x4fcd30bac6b37ca2
+no wheel beyond the limits before tick 6000
+== r2_hot90 plain=0xacbf855dac8ec1d2 obs=0xacbf855dac8ec1d2
+no wheel beyond the limits before tick 6000
+== r2_off plain=0xc58087fbfbec05aa obs=0xc58087fbfbec05aa
+no wheel beyond the limits before tick 6000

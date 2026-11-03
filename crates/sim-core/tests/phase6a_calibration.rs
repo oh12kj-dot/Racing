@@ -26,6 +26,14 @@ const SPEC_JSON: &str = include_str!("../../../assets/vehicles/gt_proto_a.spec.j
 const GRID_S: f64 = 40.0;
 const SEED: u64 = 0x6A05;
 
+fn seed() -> u64 {
+    // Phase 6A D3a: `P6A_SEED` (hex, e.g. 0x6AF30001) selects the F3 seed; unset = SEED.
+    std::env::var("P6A_SEED")
+        .ok()
+        .and_then(|v| u64::from_str_radix(v.trim_start_matches("0x"), 16).ok())
+        .unwrap_or(SEED)
+}
+
 fn params() -> VehicleParams {
     VehicleParams::from_json_str(SPEC_JSON).expect("spec loads")
 }
@@ -57,6 +65,10 @@ struct Lap {
     load_sum: [f64; 2],
     /// Sum over ticks of the estimated flex heating power `c_flex * Fz * |v|` per axle [W].
     flex_sum: [f64; 2],
+    /// D3a: sums of |slip ratio| and |slip angle| per wheel, grip factor at lap end.
+    k_abs: [f64; 4],
+    a_abs: [f64; 4],
+    g_end: [f64; 4],
 }
 
 fn mean(xs: &[f64]) -> f64 {
@@ -85,6 +97,10 @@ fn calibration_run() {
         compound.k_wear_per_j = k;
     }
     cfg.compound = Some(compound);
+    // D3a supplement: `P6A_FUEL=none` (fuel model off) or a start mass in kg; unset = race default.
+    if let Ok(f) = std::env::var("P6A_FUEL") {
+        cfg.start_fuel_kg = f.parse::<f64>().ok();
+    }
 
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../assets/tracks/aoyama_ring.track.json");
@@ -93,7 +109,7 @@ fn calibration_run() {
     w.attach_racing_line(line);
     w.set_consumables(Some(cfg));
     let t = w.racing_line().unwrap().trajectory().t_at(GRID_S);
-    let rng = driver_rng(&Rng::from_seed(SEED), VehicleId(0));
+    let rng = driver_rng(&Rng::from_seed(seed()), VehicleId(0));
     let id = w
         .spawn_with_driver_rolling(params(), GRID_S, t, DriverModel::balanced(), rng, 20.0)
         .expect("spawn");
@@ -142,6 +158,10 @@ fn calibration_run() {
             0.5 * (st.wheels[2].slip_ratio.abs() + st.wheels[3].slip_ratio.abs());
         cur.rear_throttle_sum += st.last_input.throttle;
         cur.speed_sum += st.forward_speed();
+        for i in 0..4 {
+            cur.k_abs[i] += st.wheels[i].slip_ratio.abs();
+            cur.a_abs[i] += st.wheels[i].slip_angle.abs();
+        }
         let lf = 0.5 * (st.wheels[0].load + st.wheels[1].load);
         let lr = 0.5 * (st.wheels[2].load + st.wheels[3].load);
         cur.load_sum[0] += lf;
@@ -156,6 +176,7 @@ fn calibration_run() {
             lap_start_tick = k + 1;
             for i in 0..4 {
                 cur.wear_end[i] = c.tyres[i].wear;
+                cur.g_end[i] = c.tyres[i].grip_factor;
             }
             cur.fuel_end = c.fuel_kg.unwrap_or(f64::NAN);
             let split = e.vehicle.slip_energy_split_j();
@@ -179,7 +200,7 @@ fn calibration_run() {
     writeln!(
         out,
         "# eta_heat={} k_wear={:e} minutes={} seed={:#x} laps_completed={}",
-        compound.eta_heat, compound.k_wear_per_j, minutes, SEED, laps.len()
+        compound.eta_heat, compound.k_wear_per_j, minutes, seed(), laps.len()
     )
     .unwrap();
     writeln!(
@@ -308,6 +329,48 @@ fn calibration_run() {
         rear_kappa, fz_f, fz_r, flex_f, flex_r,
     )
     .unwrap();
+
+    if let Ok(p) = std::env::var("P6A_D3_OUT") {
+        // D3a per-lap per-wheel table (docs/phase-6-tyres-fuel.md 13b). Energies in kJ/lap.
+        let mut d3 = String::new();
+        let mut hdr = String::from("lap,lap_s,gplan,cfeel,slides,off_ticks");
+        for wn in ["FL", "FR", "RL", "RR"] {
+            for c in ["Tm", "Tmax", "w", "g_mean", "g_end", "Plong_kJ", "Plat_kJ", "kappa", "alpha_deg"] {
+                write!(hdr, ",{wn}_{c}").unwrap();
+            }
+        }
+        writeln!(d3, "{hdr}").unwrap();
+        for (n, l) in laps.iter().enumerate() {
+            let nt = f64::from(l.ticks);
+            let mut row = format!(
+                "{},{:.2},{:.4},{:.4},{},{}",
+                n + 1,
+                l.time_s,
+                if l.gplan_n > 0 { l.gplan_sum / f64::from(l.gplan_n) } else { f64::NAN },
+                l.cfeel_sum / nt,
+                l.slides,
+                l.off_ticks
+            );
+            for i in 0..4 {
+                write!(
+                    row,
+                    ",{:.2},{:.2},{:.4},{:.4},{:.4},{:.1},{:.1},{:.4},{:.3}",
+                    l.t_sum[i] / nt,
+                    l.t_max[i],
+                    l.wear_end[i],
+                    l.g_sum[i] / nt,
+                    l.g_end[i],
+                    l.slip_j[i][0] / 1000.0,
+                    l.slip_j[i][1] / 1000.0,
+                    l.k_abs[i] / nt,
+                    (l.a_abs[i] / nt).to_degrees()
+                )
+                .unwrap();
+            }
+            writeln!(d3, "{row}").unwrap();
+        }
+        std::fs::write(p, d3).expect("write P6A_D3_OUT");
+    }
 
     print!("{out}");
     if let Ok(p) = std::env::var("P6A_OUT") {
