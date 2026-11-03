@@ -454,3 +454,18 @@ Computed once at init, deterministic. Everything else in §12 is unchanged:
 
 If the spec has no aero front/rear split, or r_s is still < 1.23: stop and return to Opus.
 Stop-rule counter is still 0.
+
+### §12c Amendment 2c (Opus, 2026-11-03) — APPROVED: k_wear on the most-worn wheel
+
+Evidence fb46435 / c297f55 (`docs/phase-6a-calibration.md` "Amendment 2b"): every gate passes except max wheel w 0.869.
+The imbalance is left/right (front R/L slip power 1.40x, rear 1.18x; aoyama_ring is direction-biased). This is real
+behaviour: tyre life on a biased circuit is set by the most-loaded tyre, and teams plan stints by that tyre. No model change.
+
+- `eta_heat` 0.47 stands (in-band; its gates passed).
+- `k_wear` target (replaces "four-wheel mean 0.60 +/- 0.05"): **max wheel w(60 min) = 0.75 +/- 0.03**. Keep the gate
+  max w <= 0.80. The four-wheel mean is no longer a gate: report it (expected ~0.52) and require >= 0.40.
+- Re-check every §11 (c) / §12 thermal gate at the new `k_wear`. If any fails, stop and return to Opus.
+- `deg_per_lap_nominal` = mean grip loss per lap of the four wheels in this run, as before. Then freeze both scalars in the asset.
+- The original S1 (90 C start) is read with the calibrated asset, limits unchanged: <= 1 event per lap, lap-mean c_feel >= 0.98.
+  The informal run with the uncalibrated asset (0/1/2 events per lap) is not evidence.
+- Stop-rule counter stays 0 (no preregistered fixture has run).

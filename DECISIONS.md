@@ -725,3 +725,5 @@ World が作る `DashReading`（車軸平均温度・燃料・スティント周
 **Amendment 2（Opus・2026-11-03, APPROVED WITH NOTES）**: 静的輪荷重比のタイヤサイズ係数 s_i で C_th・h・摩耗体積を按分、C_th/h を2倍に再アンカー（較正は eta_heat・k_wear のみ）、スライド判定は横誤差枝を廃止し |beta|>10° 持続 0.15 s、S1 を定グリップ compound で先行、stop rule 非該当。`docs/phase-6-tyres-fuel.md` §12。
 
 **Amendment 2b（Opus・2026-11-03, APPROVED）**: s_i は静的輪荷重＋v_ref=50 m/s の空力ダウンフォース（spec の前後配分）による設計荷重比。閾値 1.23・spread 15 C・falsifier 定数は不変、不足なら Opus へ戻す。`docs/phase-6-tyres-fuel.md` §12b。
+
+**Amendment 2c（Opus・2026-11-03, APPROVED）**: k_wear は最摩耗輪 w(60 min)=0.75±0.03 で較正（max≤0.80 維持、4輪平均は ≥0.40 の報告値）。左右差は方向性サーキットの実挙動でモデル不変。S1 は較正値で元の基準のまま判定、stop rule 0。`docs/phase-6-tyres-fuel.md` §12c。
