@@ -22,6 +22,7 @@
 #![deny(unsafe_code)]
 #![warn(missing_docs)]
 
+mod consumables;
 mod contact;
 mod engagement;
 mod ground;
@@ -31,6 +32,10 @@ pub mod variants;
 mod wake;
 mod world;
 
+pub use consumables::{
+    ConsumablesConfig, COMPOUND_GT_SLICK_MEDIUM, DASH_FUEL_STEP_KG, DASH_PERIOD_TICKS,
+    DASH_TEMP_STEP_C,
+};
 pub use engagement::{EngagementLog, EngagementLogEntry};
 pub use ground::TrackGround;
 pub use racing_line::RacingLine;
@@ -40,12 +45,12 @@ pub use world::{
 
 // 下流が同じ型で会話できるよう、依存 crate の主要型を再エクスポートする。
 pub use sim_driver::{
-    AttackKind, BlueFlagReason, BlueFlagSignal, BlueFlagStatus, Driver, DriverMode, DriverModel,
-    DriverModelError, EngagementBelief, EngagementCounters, EngagementPhase, EngagementRole,
-    EngagementStatus, SnapshotIssue, TrafficSnapshot, TrafficView, YieldCounters, YieldReason,
-    YieldSide, YieldState, YieldStatus, SIM_DT,
+    AttackKind, BlueFlagReason, BlueFlagSignal, BlueFlagStatus, DashReading, Driver, DriverMode,
+    DriverModel, DriverModelError, EngagementBelief, EngagementCounters, EngagementPhase,
+    EngagementRole, EngagementStatus, SnapshotIssue, TrafficSnapshot, TrafficView, YieldCounters,
+    YieldReason, YieldSide, YieldState, YieldStatus, SIM_DT,
 };
-pub use sim_line::{Corridor, SpeedProfile, Trajectory};
+pub use sim_line::{Corridor, ProfileFamily, SpeedProfile, Trajectory};
 pub use sim_track::{LapCrossing, Track, TrackCoord, TrackFrame};
 pub use sim_vehicle::{
     ContactWrench, ControlInput, GroundHit, GroundProbe, Vehicle, VehicleParams, PHYSICS_DT,

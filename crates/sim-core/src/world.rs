@@ -8,12 +8,14 @@
 //!   zero-order hold）。`Driver::update` を物理 tick ごとに呼ぶと実時間あたりの
 //!   操舵レートが 4 倍になり T-AI-02 の構造的保証が壊れる（TASK-2-3 契約 Part B）。
 
+use crate::consumables::{sense_dash, ConsumablesConfig, DASH_PERIOD_TICKS};
 use crate::ground::TrackGround;
 use crate::racing_line::RacingLine;
 use sim_driver::{
-    BlueFlagSignal, Driver, DriverModel, DriverModelError, DriverObservation, NeighbourTruth,
-    PHYSICS_TICKS_PER_SIM_TICK,
+    BlueFlagSignal, DashReading, Driver, DriverModel, DriverModelError, DriverObservation,
+    NeighbourTruth, PHYSICS_TICKS_PER_SIM_TICK,
 };
+use sim_line::{default_mass_grid, PerformanceEnvelope, ProfileFamily};
 use sim_math::{wrap_angle, Rng, Vec3};
 use sim_track::{detect_lap_crossing, LapCrossing, Track, TrackCoord};
 use sim_vehicle::{ControlInput, Vehicle, VehicleParams, VehicleParamsError, PHYSICS_DT};
@@ -231,6 +233,17 @@ pub struct World {
     /// with Assess/Pressure, the room obligation, REJOIN and the safety layers only.
     /// `set_attack_commits_enabled(true)` restores the commit (Phase 5 fixtures, studies).
     attack_commits_enabled: bool,
+    /// Consumables (tyre heat/wear, fuel; Phase 6A). `None` (default) leaves the World
+    /// bitwise as before: no `VehicleInit`, no dash, no profile family.
+    consumables: Option<ConsumablesConfig>,
+    /// Sample-and-held dash reading per car (`vehicles`-parallel). Always `None` while
+    /// consumables are off.
+    dash_held: Vec<Option<DashReading>>,
+    /// Per-spec `ProfileFamily` cache (keyed by `VehicleParams::name`, like `spec_lines`).
+    /// Built lazily at spawn, only when consumables are on.
+    families: Vec<(String, ProfileFamily)>,
+    /// `vehicles`-parallel. `Some(k)` is `families[k]` for that car's Driver.
+    car_family: Vec<Option<usize>>,
     tick: u64,
     sim_tick: u64,
 }
@@ -256,6 +269,10 @@ impl World {
             last_aero_wakes: Vec::new(),
             traffic_avoidance_enabled: true,
             attack_commits_enabled: false,
+            consumables: None,
+            dash_held: Vec::new(),
+            families: Vec::new(),
+            car_family: Vec::new(),
             tick: 0,
             sim_tick: 0,
         }
@@ -333,6 +350,43 @@ impl World {
             Some(k) => Some(&self.spec_lines[k].1),
             None => self.racing_line.as_ref(),
         }
+    }
+
+    /// Enables (`Some`) or disables (`None`, the default) the consumables model (Phase 6A,
+    /// `docs/phase-6-tyres-fuel.md` §3.8). Call before spawning: it applies to cars spawned
+    /// afterwards (each gets `Vehicle::new_with_init` with this compound, fuel and tyre
+    /// temperature) and, with a driver, to that spec's `ProfileFamily`. With `None` nothing
+    /// new runs and the World is bitwise unchanged.
+    pub fn set_consumables(&mut self, config: Option<ConsumablesConfig>) {
+        self.consumables = config;
+    }
+
+    /// The consumables configuration (read-only).
+    #[inline]
+    pub fn consumables(&self) -> Option<&ConsumablesConfig> {
+        self.consumables.as_ref()
+    }
+
+    /// The car's dash reading as the World currently holds it (1 Hz sample-and-hold of the
+    /// sensor model; before the Driver's perception delay). `None` while consumables are off
+    /// or before the first sample. Read-only telemetry.
+    #[inline]
+    pub fn dash(&self, id: VehicleId) -> Option<DashReading> {
+        self.dash_held.get(id.0).copied().flatten()
+    }
+
+    /// The `ProfileFamily` that car's Driver receives (`None` for cars without a driver or
+    /// while consumables are off).
+    pub fn profile_family_of(&self, id: VehicleId) -> Option<&ProfileFamily> {
+        let k = self.car_family.get(id.0).copied().flatten()?;
+        Some(&self.families[k].1)
+    }
+
+    /// Number of cached `ProfileFamily`s (one per spec name that has spawned a driver while
+    /// consumables were on).
+    #[inline]
+    pub fn profile_family_count(&self) -> usize {
+        self.families.len()
     }
 
     /// AI を持つ車の直近の [`Driver`]（読み出しのみ）。
@@ -464,10 +518,53 @@ impl World {
         }
         // Driver::new は PerformanceEnvelope / Controller に params を要するので先に複製する。
         let driver = Driver::new(model, &params, rng)?;
+        // Phase 6A-3: the spec's family inputs, taken before `params` moves (consumables on only).
+        let family_spec = self.consumables.map(|_| {
+            (
+                params.name.clone(),
+                PerformanceEnvelope::from_params(&params),
+                params.fuel.capacity_kg,
+            )
+        });
         let (vehicle, coord) = self.build_vehicle(params, start_s, start_t)?;
         let id = self.push_entry(vehicle, coord, Some(driver));
         self.car_line[id.0] = spec_line;
+        if let Some((name, envelope, capacity_kg)) = family_spec {
+            self.car_family[id.0] =
+                Some(self.ensure_family(name, &envelope, capacity_kg, spec_line));
+        }
         Ok(id)
+    }
+
+    /// Index of the cached `ProfileFamily` for `name`, generating it once from the spec's
+    /// racing line (`spec_line`, else the default line) if absent (ADR-0010 style cache).
+    fn ensure_family(
+        &mut self,
+        name: String,
+        envelope: &PerformanceEnvelope,
+        capacity_kg: f64,
+        spec_line: Option<usize>,
+    ) -> usize {
+        if let Some(k) = self.families.iter().position(|(n, _)| *n == name) {
+            return k;
+        }
+        let line = match spec_line {
+            Some(k) => &self.spec_lines[k].1,
+            None => self
+                .racing_line
+                .as_ref()
+                .expect("racing line present when a driver exists"),
+        };
+        let family = ProfileFamily::generate(
+            line.trajectory(),
+            &self.track,
+            envelope,
+            line.step_m(),
+            &sim_line::default_grip_grid(),
+            &default_mass_grid(envelope.mass_kg, capacity_kg),
+        );
+        self.families.push((name, family));
+        self.families.len() - 1
     }
 
     /// [`World::spawn_with_driver`] with an initial forward speed [m/s] (a rolling start; the
@@ -488,12 +585,17 @@ impl World {
             let state = entry.vehicle.state();
             let (position, yaw) = (state.position, state.yaw());
             let forward = Vec3::new(yaw.cos(), 0.0, -yaw.sin());
-            entry.vehicle = Vehicle::new_with_velocity(
-                entry.vehicle.params().clone(),
-                position,
-                yaw,
-                forward * speed,
-            )?;
+            let params = entry.vehicle.params().clone();
+            entry.vehicle = match self.consumables {
+                None => Vehicle::new_with_velocity(params, position, yaw, forward * speed)?,
+                Some(c) => Vehicle::new_with_init(
+                    params,
+                    position,
+                    yaw,
+                    forward * speed,
+                    c.vehicle_init(),
+                )?,
+            };
         }
         Ok(id)
     }
@@ -531,7 +633,10 @@ impl World {
         // ヨーは接線の水平成分から。VehicleState::yaw() と同じ式。
         let yaw = (-frame.tangent.z).atan2(frame.tangent.x);
 
-        let vehicle = Vehicle::new(params, position, yaw)?;
+        let vehicle = match self.consumables {
+            None => Vehicle::new(params, position, yaw)?,
+            Some(c) => Vehicle::new_with_init(params, position, yaw, Vec3::ZERO, c.vehicle_init())?,
+        };
         Ok((vehicle, TrackCoord::new(s, start_t)))
     }
 
@@ -554,6 +659,8 @@ impl World {
         });
         self.drivers.push(driver);
         self.car_line.push(None);
+        self.car_family.push(None);
+        self.dash_held.push(None);
         self.blue_flags.push(None);
         self.lap_credit.push(0);
         self.lateral_offset_target.push(0.0);
@@ -721,6 +828,18 @@ impl World {
 
         let avoidance_enabled = self.traffic_avoidance_enabled;
 
+        // Dash sensor (Phase 6A-3): 1 Hz sample-and-hold of the quantised truth, taken before
+        // the Driver phase (a fresh car is sampled at once). Not run while consumables are off.
+        if let Some(cfg) = self.consumables {
+            let resample = self.sim_tick % DASH_PERIOD_TICKS == 0;
+            for (entry, held) in self.vehicles.iter().zip(self.dash_held.iter_mut()) {
+                if resample || held.is_none() {
+                    *held =
+                        sense_dash(entry.vehicle.state(), entry.laps_completed, cfg.compound_id);
+                }
+            }
+        }
+
         {
             let World {
                 track,
@@ -734,6 +853,9 @@ impl World {
                 last_aero_wakes,
                 blue_flags,
                 sim_tick,
+                dash_held,
+                families,
+                car_family,
                 ..
             } = &mut *self;
             let track: &Track = track;
@@ -783,6 +905,8 @@ impl World {
                                     sim_vehicle::AeroWake::NEUTRAL
                                 },
                                 laps_completed: &laps_scratch,
+                                dash: dash_held[i],
+                                profile_family: car_family[i].map(|k| &families[k].1),
                             };
                             driver.update(&obs)
                         }

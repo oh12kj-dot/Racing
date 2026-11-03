@@ -25,6 +25,7 @@
 mod attack;
 mod blue_flag;
 mod controller;
+mod dash;
 mod decision;
 mod driver;
 mod engagement;
@@ -47,6 +48,7 @@ mod yielding;
 
 pub use blue_flag::{BlueFlagReason, BlueFlagSignal, BlueFlagStatus};
 pub use controller::Controller;
+pub use dash::DashReading;
 pub use decision::{AvoidanceRequest, Decision, DriverIntent, DriverMode, HazardContext};
 pub use driver::{Driver, DriverObservation};
 pub use engagement::{

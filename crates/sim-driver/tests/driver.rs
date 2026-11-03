@@ -172,6 +172,8 @@ fn t_drv_02_countersteer_sign_and_throttle_cut() {
                 ego_half_width: 0.5 * params.dimensions.width,
                 own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
                 laps_completed: &[],
+                dash: None,
+                profile_family: None,
             };
             input = d.update(&obs);
         }
@@ -227,6 +229,8 @@ fn t_drv_02_countersteer_sign_and_throttle_cut() {
             ego_half_width: 0.5 * params.dimensions.width,
             own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
             laps_completed: &[],
+            dash: None,
+            profile_family: None,
         };
         let out = d.update(&obs);
         let kap = line.trajectory.curvature_at(s);
@@ -323,6 +327,8 @@ fn t_drv_task226_pure_pursuit_frame_fix() {
                 ego_half_width: 0.5 * params.dimensions.width,
                 own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
                 laps_completed: &[],
+                dash: None,
+                profile_family: None,
             };
             out = d.update(&obs);
         }
@@ -475,6 +481,8 @@ fn t_drv_05_performance() {
             ego_half_width,
             own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
             laps_completed: &[],
+            dash: None,
+            profile_family: None,
         };
         let _ = d.update(&obs);
     }
@@ -500,6 +508,8 @@ fn t_drv_05_performance() {
             ego_half_width,
             own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
             laps_completed: &[],
+            dash: None,
+            profile_family: None,
         };
         sink += d.update(&obs).steer;
     }
@@ -696,6 +706,8 @@ fn t_drv_n5_3_out_of_path_cars_do_not_change_the_outputs() {
                     ego_half_width: hw,
                     own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
                     laps_completed: &[],
+                    dash: None,
+                    profile_family: None,
                 };
                 let out = d.update(&obs);
                 (out, *d.plan(), d.intent().mode)
@@ -766,6 +778,8 @@ fn t_drv_lock_release_front_slip_scales_brake_only() {
                     ego_half_width: 0.5 * params.dimensions.width,
                     own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
                     laps_completed: &[],
+                    dash: None,
+                    profile_family: None,
                 };
                 d.update(&obs)
             })
@@ -889,6 +903,8 @@ fn t_drv_lateral_command_is_bitwise_head_at_or_below_45() {
                 ego_half_width: 0.5 * params.dimensions.width,
                 own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
                 laps_completed: &[],
+                dash: None,
+                profile_family: None,
             };
             fnv(&mut h, d.update(&obs).steer.to_bits());
         }

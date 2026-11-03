@@ -1,0 +1,109 @@
+//! 消耗品（タイヤ熱・摩耗、燃料）の World 設定とダッシュセンサ（Phase 6A-3、
+//! `docs/phase-6-tyres-fuel.md` §3.6, §3.8）。
+//!
+//! World は真値（`VehicleState::consumables`）から [`DashReading`] を作る唯一の場所で、
+//! Driver はこの読み値だけを（知覚遅延越しに）受け取る。センサ:
+//! タイヤ温度は軸平均を 1 degC に量子化、燃料は 0.5 kg に量子化し、いずれも 1 Hz
+//! サンプルホールド。乱数を使わない（決定的）。
+
+use sim_driver::{DashReading, SIM_DT};
+use sim_vehicle::{TyreCompoundParams, VehicleInit, VehicleState, WheelIndex};
+
+/// コンパウンド ID: `gt_slick_medium`（`assets/tyres/gt_slick_medium.tyre.json`）。
+pub const COMPOUND_GT_SLICK_MEDIUM: u32 = 1;
+
+/// ダッシュのサンプル周期 [Simulation tick]（1 Hz）。
+pub const DASH_PERIOD_TICKS: u64 = (1.0 / SIM_DT + 0.5) as u64;
+/// タイヤ温度の量子化幅 [degC]。
+pub const DASH_TEMP_STEP_C: f64 = 1.0;
+/// 燃料の量子化幅 [kg]。
+pub const DASH_FUEL_STEP_KG: f64 = 0.5;
+
+/// `World::set_consumables` の設定。`None`（World の既定）なら消耗品モデルは完全に無効。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ConsumablesConfig {
+    /// 全車に装着するコンパウンド。
+    pub compound: TyreCompoundParams,
+    /// コンパウンド ID（ダッシュに載る静的な識別子）。
+    pub compound_id: u32,
+    /// 初期燃料 [kg]。
+    pub start_fuel_kg: f64,
+    /// 初期タイヤ温度 [degC]。
+    pub start_tyre_temp_c: f64,
+}
+
+impl ConsumablesConfig {
+    /// レース既定（契約 §3.8）: 燃料 70 kg、タイヤ 60 degC（フォーメーションラップ後の
+    /// ローリングスタート、ブランケットなし）、`gt_slick_medium`。
+    pub fn race_default() -> ConsumablesConfig {
+        let file = sim_vehicle::TyreCompoundFile::from_json_str(include_str!(
+            "../../../assets/tyres/gt_slick_medium.tyre.json"
+        ))
+        .expect("bundled gt_slick_medium.tyre.json is valid");
+        ConsumablesConfig {
+            compound: file.params,
+            compound_id: COMPOUND_GT_SLICK_MEDIUM,
+            start_fuel_kg: 70.0,
+            start_tyre_temp_c: 60.0,
+        }
+    }
+
+    /// 構築時の初期条件（`Vehicle::new_with_init`）。
+    pub(crate) fn vehicle_init(&self) -> VehicleInit {
+        VehicleInit {
+            compound: Some(self.compound),
+            fuel_kg: Some(self.start_fuel_kg),
+            start_tyre_temp_c: Some(self.start_tyre_temp_c),
+            start_tyre_wear: 0.0,
+        }
+    }
+}
+
+fn quantise(x: f64, step: f64) -> f64 {
+    (x / step).round() * step
+}
+
+/// 真値からダッシュの読み値を作る（量子化のみ。サンプルホールドは World が管理）。
+/// 消耗品が無効な車では `None`。
+pub(crate) fn sense_dash(
+    state: &VehicleState,
+    stint_laps: u32,
+    compound_id: u32,
+) -> Option<DashReading> {
+    let c = state.consumables.as_ref()?;
+    let t = |w: WheelIndex| c.tyres[w as usize].temp_c;
+    let front = 0.5 * (t(WheelIndex::FrontLeft) + t(WheelIndex::FrontRight));
+    let rear = 0.5 * (t(WheelIndex::RearLeft) + t(WheelIndex::RearRight));
+    Some(DashReading {
+        tyre_temp_c: [
+            quantise(front, DASH_TEMP_STEP_C),
+            quantise(rear, DASH_TEMP_STEP_C),
+        ],
+        fuel_kg: quantise(c.fuel_kg.unwrap_or(0.0), DASH_FUEL_STEP_KG),
+        stint_laps,
+        compound_id,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn race_default_matches_contract() {
+        let c = ConsumablesConfig::race_default();
+        assert_eq!(c.start_fuel_kg, 70.0);
+        assert_eq!(c.start_tyre_temp_c, 60.0);
+        assert_eq!(c.compound_id, COMPOUND_GT_SLICK_MEDIUM);
+        assert_eq!(c.compound, TyreCompoundParams::default());
+        assert_eq!(DASH_PERIOD_TICKS, 60);
+    }
+
+    #[test]
+    fn quantise_rounds_to_step() {
+        assert_eq!(quantise(60.4, 1.0), 60.0);
+        assert_eq!(quantise(60.6, 1.0), 61.0);
+        assert_eq!(quantise(69.74, 0.5), 69.5);
+        assert_eq!(quantise(69.76, 0.5), 70.0);
+    }
+}

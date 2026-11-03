@@ -16,6 +16,9 @@ pub struct RacingLine {
     corridor: Corridor,
     trajectory: Trajectory,
     speed: SpeedProfile,
+    /// 生成に使った（正規化後の）サンプル間隔 [m]。`ProfileFamily` が基準プロファイルと
+    /// ビット一致の格子点を作るために同じ値を再利用する（Phase 6A-3）。
+    step_m: f64,
 }
 
 impl RacingLine {
@@ -63,7 +66,14 @@ impl RacingLine {
             corridor,
             trajectory,
             speed,
+            step_m,
         }
+    }
+
+    /// 生成時のサンプル間隔 [m]（正規化後）。
+    #[inline]
+    pub fn step_m(&self) -> f64 {
+        self.step_m
     }
 
     /// 走行可能域。

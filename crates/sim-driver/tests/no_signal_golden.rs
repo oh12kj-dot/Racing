@@ -120,6 +120,8 @@ fn run(
             ego_half_width: 0.5 * params.dimensions.width,
             own_aero_wake: sim_vehicle::AeroWake::NEUTRAL,
             laps_completed: &[],
+            dash: None,
+            profile_family: None,
         };
         let out = d.update(&obs);
         assert_eq!(

@@ -7,6 +7,7 @@
 use crate::attack::{next_corner_exit, power_limited};
 use crate::blue_flag::{BlueFlagSignal, BlueFlagStatus, BlueFlagTransport};
 use crate::controller::Controller;
+use crate::dash::{DashDelay, DashReading};
 use crate::decision::{time_gap, Decision, DriverIntent, HazardContext};
 use crate::engagement::{
     AttackEnv, EngagementBelief, EngagementInput, EngagementMachine, EngagementStatus, Pressure,
@@ -32,7 +33,7 @@ use crate::snapshot::{SnapshotBuffer, TrafficSnapshot};
 use crate::traffic_view::TrafficView;
 use crate::yielding::{YieldInput, YieldMachine};
 use crate::SIM_DT;
-use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile, Trajectory};
+use sim_line::{Corridor, PerformanceEnvelope, ProfileFamily, SpeedProfile, Trajectory};
 use sim_math::{wrap_angle, Rng, Vec3};
 use sim_track::{Track, TrackCoord};
 use sim_vehicle::AeroWake;
@@ -101,6 +102,14 @@ pub struct DriverObservation<'a> {
     /// down (`laps_completed[id] < laps_completed[ego_id]`); an empty slice or a missing
     /// index means unknown, which counts as not lapped.
     pub laps_completed: &'a [u32],
+    /// The dash reading (TPMS and fuel gauge; Phase 6A-3, `docs/phase-6-tyres-fuel.md` §3.6):
+    /// the World's sensor output for this tick (quantised, 1 Hz sample-and-hold). `None`
+    /// when consumables are off. The driver delays it by its perception delay
+    /// ([`Driver::perceived_dash`]); it ignores it for control until 6A-4.
+    pub dash: Option<DashReading>,
+    /// The `(grip, mass)` speed-profile family of this car's spec (built once per spec by
+    /// the World, only when consumables are on). `None` otherwise. Unused until 6A-4.
+    pub profile_family: Option<&'a ProfileFamily>,
 }
 
 /// Whether car `id` is a lap down of the ego (`laps_completed[id] < laps_completed[ego_id]`);
@@ -196,6 +205,10 @@ pub struct Driver {
     view_seen_complete: bool,
     /// Consecutive ticks the delayed snapshot has been incomplete since a complete one.
     view_lost_ticks: u32,
+    /// The dash reading as perceived (delayed by the perception delay). Store-only: nothing
+    /// reads it for control in 6A-3; draws no random numbers.
+    dash_delay: DashDelay,
+    last_dash: Option<DashReading>,
 }
 
 impl Driver {
@@ -257,6 +270,8 @@ impl Driver {
             last_input: ControlInput::default(),
             view_seen_complete: false,
             view_lost_ticks: 0,
+            dash_delay: DashDelay::new(preview_delay),
+            last_dash: None,
         })
     }
 
@@ -271,6 +286,8 @@ impl Driver {
         self.snapshots
             .push(obs.sim_tick, obs.ego_id, obs.race_car_count, obs.neighbours);
         self.last_sim_tick = obs.sim_tick;
+        // Dash reading through the same perception delay (store-only in 6A-3).
+        self.last_dash = self.dash_delay.push(obs.dash);
         let truth = self.assemble_truth(obs);
 
         // Perception: 予見経路（遅延 + 低域ノイズ）。他車は遅延済みスナップショットから
@@ -802,6 +819,11 @@ impl Driver {
     /// 直近の計画（読み出し）。
     pub fn plan(&self) -> &Plan {
         &self.last_plan
+    }
+    /// The dash reading as perceived (delayed by the perception delay; Phase 6A-3). Read-only
+    /// telemetry; control does not read it until 6A-4.
+    pub fn perceived_dash(&self) -> Option<DashReading> {
+        self.last_dash
     }
     /// 直近の認知自車状態（読み出し）。
     pub fn perceived(&self) -> &PerceivedSelf {

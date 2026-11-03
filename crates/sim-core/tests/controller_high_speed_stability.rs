@@ -378,6 +378,8 @@ fn run_case(
             ego_half_width: dims.width * 0.5,
             own_aero_wake: AeroWake::NEUTRAL,
             laps_completed: if settle { &[0, 0, 0] } else { &[0] },
+            dash: None,
+            profile_family: None,
         };
         let drv = driver.update(&obs);
         if settle
