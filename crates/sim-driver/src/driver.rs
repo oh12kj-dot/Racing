@@ -220,6 +220,9 @@ pub struct Driver {
     last_grip: Option<GripPlan>,
     /// Whether `last_plan` is a real plan (false before the first update).
     have_plan: bool,
+    /// Test-only (feature `grip-belief-override`): replaces `g_plan` after the belief is formed.
+    #[cfg(feature = "grip-belief-override")]
+    forced_g_plan: Option<f64>,
 }
 
 impl Driver {
@@ -287,6 +290,8 @@ impl Driver {
             grip: GripBelief::new(),
             last_grip: None,
             have_plan: false,
+            #[cfg(feature = "grip-belief-override")]
+            forced_g_plan: None,
         })
     }
 
@@ -822,7 +827,22 @@ impl Driver {
             return None;
         }
         let dash = self.last_dash?;
-        Some(self.grip.plan(&brief, &dash, self.envelope.mass_kg))
+        let plan = self.grip.plan(&brief, &dash, self.envelope.mass_kg);
+        #[cfg(feature = "grip-belief-override")]
+        let plan = match self.forced_g_plan {
+            Some(g) => GripPlan { g_plan: g, ..plan },
+            None => plan,
+        };
+        Some(plan)
+    }
+
+    /// Test-only hook (feature `grip-belief-override`, off by default): while `Some(g)`, the
+    /// formed belief reports `g_plan = g` (the mass belief and every other path are untouched).
+    /// Used by the Phase 6A A6 discriminating check (`g_plan` forced to 1.0). With `None`, or
+    /// with the feature off, nothing changes.
+    #[cfg(feature = "grip-belief-override")]
+    pub fn force_g_plan(&mut self, g: Option<f64>) {
+        self.forced_g_plan = g;
     }
 
     /// `error_rate` の確率でミスバイアスを発生させる（「原因」への作用）。

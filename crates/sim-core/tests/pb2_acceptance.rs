@@ -24,6 +24,7 @@ fn go(label: &'static str, seed: u64, require_exposure: bool, mixed: bool) {
         label,
         require_exposure,
         mixed,
+        consumables: None,
     });
     println!("{}", result.summary);
     for c in &result.criteria {
@@ -52,6 +53,75 @@ fn pb2_r2() {
 #[ignore = "PB-2 acceptance mixed"]
 fn pb2_mixed() {
     go("mixed", identity::SEED_R2, false, true);
+}
+
+// ---------------------------------------------------------------------------------------
+// Phase 6A races (`docs/phase-6a-fixtures.md`, `docs/phase-6-tyres-fuel.md` section 5 "Race"):
+// the same three runs (same seeds, field, duration and thresholds) with
+// `ConsumablesConfig::race_default()`. Criteria 1-4 are the unchanged preregistered ones;
+// criterion 5 (fuel > 0 at the finish, every wheel T in [T_env - 1, 150] C, wear monotone) is
+// added by the runner when consumables are on. The pooled R.1a verdict is NOT part of the 6A
+// race acceptance (it is the off-path overtaking gate). Evidence: `target/pb2-accept-6a/`.
+// ---------------------------------------------------------------------------------------
+
+const SIX_A_DIR: &str = "pb2-accept-6a";
+
+fn go_6a(label: &'static str, seed: u64, mixed: bool) {
+    let ticks = std::env::var("PB2_TICKS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(identity::DURATION_SIM_TICKS);
+    let result = runner::run(&runner::RunOptions {
+        seed,
+        ticks,
+        dir: SIX_A_DIR,
+        label,
+        require_exposure: false,
+        mixed,
+        consumables: Some(sim_core::ConsumablesConfig::race_default()),
+    });
+    println!("{}", result.summary);
+    // Every criterion is printed before any assertion (all are evaluated even if one fails).
+    let mut failing: Vec<u32> = Vec::new();
+    for c in &result.criteria {
+        println!(
+            "CRITERION {} {}: {} -- {}",
+            c.number,
+            c.name,
+            if c.pass { "PASS" } else { "FAIL" },
+            c.detail
+        );
+        if !c.pass {
+            failing.push(c.number);
+        }
+    }
+    assert_eq!(
+        result.criteria.iter().map(|c| c.number).collect::<Vec<_>>(),
+        vec![1, 2, 3, 4, 5],
+        "criteria 1-5 are evaluated"
+    );
+    assert!(
+        failing.is_empty(),
+        "Phase 6A race {label}: criteria failing {failing:?}"
+    );
+}
+
+#[test]
+#[ignore = "Phase 6A race R1 (consumables on): preregistered, run once explicitly (docs/phase-6a-fixtures.md)"]
+fn pb2_6a_r1() {
+    go_6a("6a_r1", identity::SEED_R1, false);
+}
+
+#[test]
+#[ignore = "Phase 6A race R2 (consumables on): preregistered, run once explicitly (docs/phase-6a-fixtures.md)"]
+fn pb2_6a_r2() {
+    go_6a("6a_r2", identity::SEED_R2, false);
+}
+
+#[test]
+#[ignore = "Phase 6A mixed race (consumables on): preregistered, run once explicitly (docs/phase-6a-fixtures.md)"]
+fn pb2_6a_mixed() {
+    go_6a("6a_mixed", identity::SEED_R2, true);
 }
 
 // ---------------------------------------------------------------------------------------

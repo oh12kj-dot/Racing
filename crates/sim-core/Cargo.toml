@@ -21,3 +21,5 @@ sim-driver = { path = "../sim-driver", default-features = false }
 # 知らない。依存は crates/sim-core/tests/** に閉じる）。
 [dev-dependencies]
 sim-race = { path = "../sim-race" }
+# Phase 6A A6: the grip-belief override hook (test-only feature).
+sim-driver = { path = "../sim-driver", default-features = false, features = ["grip-belief-override"] }

@@ -399,6 +399,178 @@ struct PassStats {
 }
 
 // ---------------------------------------------------------------------------------------
+// Phase 6A observer (`docs/phase-6a-fixtures.md`, race criterion 5). Read-only; only exists
+// when `RunOptions::consumables` is `Some`.
+// ---------------------------------------------------------------------------------------
+
+/// Samples the classification every this many sim ticks for the informative position-change count.
+const RANK_SAMPLE_TICKS: u64 = 600;
+
+struct ConsumableWatch {
+    /// Lower temperature bound `T_env - 1` and upper bound 150 [degC] (criterion 5).
+    t_lo: f64,
+    t_hi: f64,
+    min_t: f64,
+    max_t: f64,
+    out_of_range_wheel_ticks: u64,
+    wear_prev: Vec<[f64; 4]>,
+    wear_decreases: u64,
+    missing_state_car_ticks: u64,
+    lap_prev: Vec<u32>,
+    lap_start_tick: Vec<u64>,
+    lap_times: Vec<Vec<f64>>,
+    rank_prev: Vec<usize>,
+    rank_changes: u64,
+}
+
+impl ConsumableWatch {
+    fn new(cfg: &sim_core::ConsumablesConfig, n: usize) -> ConsumableWatch {
+        let t_env = cfg.compound.map_or(30.0, |c| c.t_env_c);
+        ConsumableWatch {
+            t_lo: t_env - 1.0,
+            t_hi: 150.0,
+            min_t: f64::INFINITY,
+            max_t: f64::NEG_INFINITY,
+            out_of_range_wheel_ticks: 0,
+            wear_prev: vec![[0.0; 4]; n],
+            wear_decreases: 0,
+            missing_state_car_ticks: 0,
+            lap_prev: vec![0; n],
+            lap_start_tick: vec![0; n],
+            lap_times: vec![Vec::new(); n],
+            rank_prev: Vec::new(),
+            rank_changes: 0,
+        }
+    }
+
+    fn observe(&mut self, world: &World, tick_after: u64) {
+        for (i, e) in world.vehicles().iter().enumerate() {
+            let Some(c) = e.vehicle.state().consumables else {
+                self.missing_state_car_ticks += 1;
+                continue;
+            };
+            for w in 0..4 {
+                let t = c.tyres[w].temp_c;
+                self.min_t = self.min_t.min(t);
+                self.max_t = self.max_t.max(t);
+                if !(self.t_lo..=self.t_hi).contains(&t) {
+                    self.out_of_range_wheel_ticks += 1;
+                }
+                if c.tyres[w].wear < self.wear_prev[i][w] {
+                    self.wear_decreases += 1;
+                }
+                self.wear_prev[i][w] = c.tyres[w].wear;
+            }
+            if e.laps_completed != self.lap_prev[i] {
+                self.lap_prev[i] = e.laps_completed;
+                self.lap_times[i].push((tick_after - self.lap_start_tick[i]) as f64 / 60.0);
+                self.lap_start_tick[i] = tick_after;
+            }
+        }
+        if tick_after % RANK_SAMPLE_TICKS == 0 {
+            let mut order: Vec<usize> = (0..world.vehicles().len()).collect();
+            // Invariant 7: classification is (laps_completed, s), lexicographic, descending.
+            order.sort_by(|&a, &b| {
+                let (ea, eb) = (&world.vehicles()[a], &world.vehicles()[b]);
+                (eb.laps_completed, eb.coord.s)
+                    .partial_cmp(&(ea.laps_completed, ea.coord.s))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+            if !self.rank_prev.is_empty() {
+                self.rank_changes += order
+                    .iter()
+                    .zip(self.rank_prev.iter())
+                    .filter(|(a, b)| a != b)
+                    .count() as u64;
+            }
+            self.rank_prev = order;
+        }
+    }
+
+    /// Criterion 5 (`docs/phase-6-tyres-fuel.md` §5): every car's fuel > 0 at the finish,
+    /// every wheel temperature in `[T_env - 1, 150]` degC on every tick, wear monotone.
+    fn finish(&self, world: &World) -> (Criterion, String) {
+        let fuel: Vec<Option<f64>> = world
+            .vehicles()
+            .iter()
+            .map(|e| e.vehicle.state().consumables.and_then(|c| c.fuel_kg))
+            .collect();
+        let fuel_ok = fuel.iter().all(|f| f.is_some_and(|x| x > 0.0));
+        let min_fuel = fuel.iter().flatten().copied().fold(f64::INFINITY, f64::min);
+        let pass = fuel_ok
+            && self.out_of_range_wheel_ticks == 0
+            && self.wear_decreases == 0
+            && self.missing_state_car_ticks == 0;
+        let detail = format!(
+            "cars with fuel <= 0 or no fuel model at the finish {} (minimum fuel {:.2} kg); wheel-ticks with T outside [{:.0}, {:.0}] C {} (T range seen {:.1} .. {:.1} C); wear decreases {}; car-ticks without a consumable state {}",
+            fuel.iter().filter(|f| !f.is_some_and(|x| x > 0.0)).count(),
+            min_fuel,
+            self.t_lo,
+            self.t_hi,
+            self.out_of_range_wheel_ticks,
+            self.min_t,
+            self.max_t,
+            self.wear_decreases,
+            self.missing_state_car_ticks
+        );
+        // Informative (M6 evidence): lap-time spread over the stint, position changes.
+        let mut info = String::new();
+        let mut all_laps: Vec<f64> = Vec::new();
+        let mut slopes: Vec<f64> = Vec::new();
+        for lt in &self.lap_times {
+            // Laps 3.. (lap 1 is the standing start, lap 2 the warm-up), as the solo fixtures.
+            let v: Vec<f64> = lt.iter().skip(2).copied().collect();
+            if v.len() >= 3 {
+                let n = v.len() as f64;
+                let mx = (n - 1.0) / 2.0;
+                let my = v.iter().sum::<f64>() / n;
+                let num: f64 = v
+                    .iter()
+                    .enumerate()
+                    .map(|(k, y)| (k as f64 - mx) * (y - my))
+                    .sum();
+                let den: f64 = (0..v.len()).map(|k| (k as f64 - mx).powi(2)).sum();
+                slopes.push(num / den);
+            }
+            all_laps.extend(v);
+        }
+        if !all_laps.is_empty() {
+            let n = all_laps.len() as f64;
+            let mean = all_laps.iter().sum::<f64>() / n;
+            let sd = (all_laps.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / n).sqrt();
+            let mn = all_laps.iter().copied().fold(f64::INFINITY, f64::min);
+            let mx = all_laps.iter().copied().fold(0.0f64, f64::max);
+            info += &format!(
+                "INFO lap times (laps 3.., all cars, {} laps): mean {mean:.2} s, sd {sd:.2} s, min {mn:.2} s, max {mx:.2} s\n",
+                all_laps.len()
+            );
+        }
+        if !slopes.is_empty() {
+            let mean = slopes.iter().sum::<f64>() / slopes.len() as f64;
+            let mn = slopes.iter().copied().fold(f64::INFINITY, f64::min);
+            let mx = slopes.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            info += &format!(
+                "INFO per-car lap-time slope over laps 3.. [s/lap]: mean {mean:.4}, min {mn:.4}, max {mx:.4} ({} cars)\n",
+                slopes.len()
+            );
+        }
+        info += &format!(
+            "INFO classification (laps, s) rank changes between {}-tick samples: {}\n",
+            RANK_SAMPLE_TICKS, self.rank_changes
+        );
+        (
+            Criterion {
+                number: 5,
+                name: "consumables (fuel > 0, T window, wear monotone)",
+                pass,
+                detail,
+            },
+            info,
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------------------
 // The run
 // ---------------------------------------------------------------------------------------
 
@@ -414,6 +586,9 @@ pub struct RunOptions {
     pub require_exposure: bool,
     /// Mixed field: car `i` is spec `i mod 4` with its own racing line (ADR-0010).
     pub mixed: bool,
+    /// Phase 6A consumables (`World::set_consumables`). `None` is the unchanged pre-6A run:
+    /// no observer, no criterion 5.
+    pub consumables: Option<sim_core::ConsumablesConfig>,
 }
 
 #[derive(Clone, Debug)]
@@ -534,6 +709,12 @@ pub fn run(opts: &RunOptions) -> RunResult {
     } else {
         world_with_line()
     };
+    // Phase 6A: before any spawn; `None` leaves the World untouched.
+    world.set_consumables(opts.consumables);
+    let mut watch: Option<ConsumableWatch> = opts
+        .consumables
+        .as_ref()
+        .map(|c| ConsumableWatch::new(c, N));
     let coords = build_real_grid(&world, N);
     let models = id::abilities();
     if opts.mixed {
@@ -691,6 +872,9 @@ pub fn run(opts: &RunOptions) -> RunResult {
             .collect();
         world.step_sim_tick_with_overrides(&overrides);
         ticks_run += 1;
+        if let Some(w) = watch.as_mut() {
+            w.observe(&world, ticks_run);
+        }
 
         let statuses: Vec<YieldStatus> = (0..N).map(|i| status_of(&world, i)).collect();
 
@@ -1409,6 +1593,13 @@ pub fn run(opts: &RunOptions) -> RunResult {
         ),
     });
 
+    let mut consumables_info = String::new();
+    if let Some(w) = &watch {
+        let (c5, info) = w.finish(&world);
+        criteria.push(c5);
+        consumables_info = info;
+    }
+
     let follow = metrics::follow_report(&mut agg, id::TICKS_PER_S as f64);
 
     let mut s = String::new();
@@ -1446,6 +1637,10 @@ pub fn run(opts: &RunOptions) -> RunResult {
             c.detail
         )
         .unwrap();
+    }
+    if !consumables_info.is_empty() {
+        writeln!(s, "== consumables (Phase 6A) ==").unwrap();
+        s.push_str(&consumables_info);
     }
     writeln!(s, "== integrity (criterion 1) ==").unwrap();
     writeln!(s, "{integ:#?}").unwrap();
