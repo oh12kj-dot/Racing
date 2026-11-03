@@ -1,0 +1,81 @@
+[const_grip] beta>7 ticks 0 grow ticks 58 ev_by_beta 0 ev_by_grow 1 maxbeta 5.4
+[const_grip] t   5.0s lap 0 s   205.6 v  41.9 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9801406873190504) slides 1 feel 0.990
+[const_grip] beta>7 ticks 0 grow ticks 94 ev_by_beta 0 ev_by_grow 2 maxbeta 5.4
+[const_grip] t  10.0s lap 0 s   457.4 v  56.5 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9716130196246732) slides 2 feel 0.982
+[const_grip] beta>7 ticks 0 grow ticks 94 ev_by_beta 0 ev_by_grow 2 maxbeta 5.4
+[const_grip] t  15.0s lap 0 s   757.1 v  62.4 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9730833572356574) slides 2 feel 0.983
+[const_grip] beta>7 ticks 0 grow ticks 162 ev_by_beta 0 ev_by_grow 3 maxbeta 5.9
+[const_grip] t  20.0s lap 0 s  1068.3 v  52.6 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9547378533226231) slides 4 feel 0.965
+[const_grip] beta>7 ticks 0 grow ticks 202 ev_by_beta 0 ev_by_grow 3 maxbeta 6.1
+[const_grip] t  25.0s lap 0 s  1352.5 v  60.4 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9575576344637055) slides 4 feel 0.968
+[const_grip] beta>7 ticks 25 grow ticks 295 ev_by_beta 0 ev_by_grow 5 maxbeta 7.3
+[const_grip] t  30.0s lap 0 s  1557.8 v  33.2 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9409045747951632) slides 6 feel 0.951
+[const_grip] beta>7 ticks 25 grow ticks 319 ev_by_beta 0 ev_by_grow 5 maxbeta 7.3
+[const_grip] t  35.0s lap 0 s  1772.2 v  50.3 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9448305511508454) slides 6 feel 0.955
+[const_grip] beta>7 ticks 66 grow ticks 409 ev_by_beta 0 ev_by_grow 7 maxbeta 8.0
+[const_grip] t  40.0s lap 0 s  1946.2 v  27.8 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9293500655737592) slides 8 feel 0.939
+[const_grip] beta>7 ticks 97 grow ticks 489 ev_by_beta 0 ev_by_grow 9 maxbeta 8.0
+[const_grip] t  45.0s lap 0 s  2111.8 v  39.9 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.915211857900285) slides 10 feel 0.925
+[const_grip] beta>7 ticks 97 grow ticks 560 ev_by_beta 0 ev_by_grow 10 maxbeta 8.0
+[const_grip] t  50.0s lap 0 s  2355.8 v  55.4 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9138810304385716) slides 12 feel 0.924
+[const_grip] beta>7 ticks 97 grow ticks 609 ev_by_beta 0 ev_by_grow 10 maxbeta 8.0
+[const_grip] t  55.0s lap 0 s  2652.6 v  62.6 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9139233128816173) slides 14 feel 0.924
+[const_grip] beta>7 ticks 97 grow ticks 681 ev_by_beta 0 ev_by_grow 11 maxbeta 8.0
+[const_grip] t  60.0s lap 0 s  2943.3 v  49.8 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9113006049090562) slides 16 feel 0.921
+[const_grip] beta>7 ticks 97 grow ticks 681 ev_by_beta 0 ev_by_grow 11 maxbeta 8.0
+[const_grip] t  65.0s lap 0 s  3217.9 v  44.1 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.91759389930552) slides 16 feel 0.928
+[const_grip] beta>7 ticks 97 grow ticks 754 ev_by_beta 0 ev_by_grow 12 maxbeta 8.0
+[const_grip] t  70.0s lap 0 s  3333.0 v  13.2 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9120837852111354) slides 18 feel 0.922
+[const_grip] beta>7 ticks 97 grow ticks 778 ev_by_beta 0 ev_by_grow 12 maxbeta 8.0
+[const_grip] t  75.0s lap 0 s  3442.6 v  35.5 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9127519422812532) slides 20 feel 0.923
+[const_grip] beta>7 ticks 97 grow ticks 903 ev_by_beta 0 ev_by_grow 13 maxbeta 8.0
+[const_grip] t  80.0s lap 0 s  3604.1 v  27.6 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9109939131493596) slides 22 feel 0.921
+[const_grip] beta>7 ticks 97 grow ticks 928 ev_by_beta 0 ev_by_grow 13 maxbeta 8.0
+[const_grip] t  85.0s lap 0 s  3795.5 v  48.0 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9173117325314417) slides 22 feel 0.927
+[const_grip] beta>7 ticks 97 grow ticks 985 ev_by_beta 0 ev_by_grow 13 maxbeta 8.0
+[const_grip] t  90.0s lap 0 s  4065.0 v  56.8 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9134710146875492) slides 23 feel 0.923
+[const_grip] beta>7 ticks 137 grow ticks 1117 ev_by_beta 0 ev_by_grow 14 maxbeta 8.6
+[const_grip] t  95.0s lap 1 s   162.4 v  39.2 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9119016728751546) slides 25 feel 0.923
+[const_grip] beta>7 ticks 137 grow ticks 1120 ev_by_beta 0 ev_by_grow 14 maxbeta 8.6
+[const_grip] t 100.0s lap 1 s   402.3 v  54.4 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9125796234799229) slides 26 feel 0.924
+[const_grip] beta>7 ticks 137 grow ticks 1120 ev_by_beta 0 ev_by_grow 14 maxbeta 8.6
+[const_grip] t 105.0s lap 1 s   695.1 v  61.9 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.918650690221657) slides 26 feel 0.930
+[const_grip] beta>7 ticks 137 grow ticks 1162 ev_by_beta 0 ev_by_grow 14 maxbeta 8.6
+[const_grip] t 110.0s lap 1 s  1013.1 v  56.3 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9143588784905918) slides 27 feel 0.926
+[const_grip] beta>7 ticks 137 grow ticks 1216 ev_by_beta 0 ev_by_grow 15 maxbeta 8.6
+[const_grip] t 115.0s lap 1 s  1288.4 v  58.9 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9140417944856084) slides 28 feel 0.925
+[const_grip] beta>7 ticks 137 grow ticks 1257 ev_by_beta 0 ev_by_grow 17 maxbeta 8.6
+[const_grip] t 120.0s lap 1 s  1520.8 v  30.0 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.908686548177638) slides 30 feel 0.920
+[const_grip] beta>7 ticks 137 grow ticks 1372 ev_by_beta 0 ev_by_grow 18 maxbeta 8.6
+[const_grip] t 125.0s lap 1 s  1715.5 v  47.9 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9107654743096019) slides 32 feel 0.922
+[const_grip] beta>7 ticks 169 grow ticks 1446 ev_by_beta 0 ev_by_grow 20 maxbeta 8.6
+[const_grip] t 130.0s lap 1 s  1911.0 v  27.1 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9095905029749065) slides 34 feel 0.921
+[const_grip] beta>7 ticks 191 grow ticks 1538 ev_by_beta 0 ev_by_grow 22 maxbeta 8.6
+[const_grip] t 135.0s lap 1 s  2066.0 v  34.0 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9105058907701846) slides 36 feel 0.922
+[const_grip] beta>7 ticks 191 grow ticks 1569 ev_by_beta 0 ev_by_grow 22 maxbeta 8.6
+[const_grip] t 140.0s lap 1 s  2288.4 v  52.6 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.910484219720107) slides 37 feel 0.922
+[const_grip] beta>7 ticks 191 grow ticks 1621 ev_by_beta 0 ev_by_grow 22 maxbeta 8.6
+[const_grip] t 145.0s lap 1 s  2575.5 v  61.1 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9108949419152189) slides 39 feel 0.922
+[const_grip] beta>7 ticks 191 grow ticks 1663 ev_by_beta 0 ev_by_grow 22 maxbeta 8.6
+[const_grip] t 150.0s lap 1 s  2883.5 v  47.1 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.909984120268249) slides 40 feel 0.921
+[const_grip] beta>7 ticks 191 grow ticks 1691 ev_by_beta 0 ev_by_grow 23 maxbeta 8.6
+[const_grip] t 155.0s lap 1 s  3150.1 v  59.3 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9147008034660025) slides 41 feel 0.926
+[const_grip] beta>7 ticks 191 grow ticks 1757 ev_by_beta 0 ev_by_grow 24 maxbeta 8.6
+[const_grip] t 160.0s lap 1 s  3311.5 v  16.3 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9090626086470293) slides 43 feel 0.920
+[const_grip] beta>7 ticks 191 grow ticks 1784 ev_by_beta 0 ev_by_grow 24 maxbeta 8.6
+[const_grip] t 165.0s lap 1 s  3404.0 v  27.1 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9098094222337474) slides 45 feel 0.921
+[const_grip] beta>7 ticks 191 grow ticks 1857 ev_by_beta 0 ev_by_grow 24 maxbeta 8.6
+[const_grip] t 170.0s lap 1 s  3571.8 v  24.2 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9135853153391907) slides 46 feel 0.925
+[const_grip] beta>7 ticks 191 grow ticks 1925 ev_by_beta 0 ev_by_grow 25 maxbeta 8.6
+[const_grip] t 175.0s lap 1 s  3739.9 v  44.4 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9131679062745726) slides 48 feel 0.925
+[const_grip] beta>7 ticks 191 grow ticks 1979 ev_by_beta 0 ev_by_grow 25 maxbeta 8.6
+[const_grip] t 180.0s lap 1 s  3996.9 v  57.0 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9097438103045792) slides 49 feel 0.921
+[const_grip] beta>7 ticks 229 grow ticks 2108 ev_by_beta 0 ev_by_grow 26 maxbeta 8.6
+[const_grip] t 185.0s lap 2 s   116.3 v  37.6 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9090148050707145) slides 51 feel 0.922
+[const_grip] beta>7 ticks 229 grow ticks 2140 ev_by_beta 0 ev_by_grow 26 maxbeta 8.6
+[const_grip] t 190.0s lap 2 s   337.9 v  51.5 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9152509875685402) slides 51 feel 0.928
+[const_grip] beta>7 ticks 229 grow ticks 2140 ev_by_beta 0 ev_by_grow 26 maxbeta 8.6
+[const_grip] t 195.0s lap 2 s   620.6 v  60.4 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9209884860253572) slides 51 feel 0.934
+[const_grip] beta>7 ticks 229 grow ticks 2140 ev_by_beta 0 ev_by_grow 26 maxbeta 8.6
+[const_grip] lat_err p50 0.38 p90 1.71 p99 3.25 p999 3.47 max 3.50; beta p50 1.38 p90 4.80 p99 7.44 max 8.64
+[const_grip] t 200.0s lap 2 s   935.4 v  63.9 on true T 90/90/90/90 w 0.000/0.000/0.000/0.000 g 1.000/1.000/1.000/1.000 fuel NaN gplan Some(0.9262671783268496) slides 51 feel 0.939

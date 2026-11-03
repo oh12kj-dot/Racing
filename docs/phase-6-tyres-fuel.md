@@ -366,9 +366,16 @@ Notes: U11 unchanged; add unit tests for (a) (hot rear lowers g_prior; min over 
 S1 (d51a504, ignored test `s1_in_window_tyres_give_few_slide_events_and_a_calm_c_feel`) failed with the
 uncalibrated `eta_heat`: events per lap 30/100/3, lap-mean c_feel 0.943/0.929/0.928, off-track in lap 2.
 Discriminating runs (`docs/evidence/phase-6a/diag-s1-discriminating.txt`, same seed, 90 C start):
-- fuel on, tyre model off (constant grip): **0 slide events and 0 off-track over 200 s** -> the
-  Amendment 1 (b) slide definition does not fire in normal driving;
+- ~~fuel on, tyre model off: 0 slide events~~ **WITHDRAWN (vacuous):** without a compound the
+  driver has no compound brief and `form_grip_belief` returns before `feel()`, so no slide could be
+  counted. The valid check (`docs/evidence/phase-6a/diag-slide-const-grip.txt`, tyre model on with
+  `eta_heat = c_flex = k_wear = 0`, `T_env = T0 = 90 C`, so `g = 1` exactly) gives **~22 slide events
+  per lap, all from the lateral-error branch** (lateral error > 0.6 m and growing: 2140 ticks in
+  200 s; beta > 7 deg: 229 ticks, 0 events). Normal tracking error |t - t_target|: p50 0.38 m,
+  p90 1.71 m, p99 3.25 m, max 3.50 m; perceived |beta| p50 1.38, p90 4.80, p99 7.44, max 8.64 deg.
+  The Amendment 1 (b) slide definition therefore also fires in normal driving;
 - tyre on, fuel off: the rear axle passes 130 C within lap 1 and slide events rise with the falling rear
   grip -> the S1 failure is the uncalibrated thermal model, not the belief.
-So S1 is re-run once after the two-scalar calibration (with the calibrated values) instead of before it.
+The calibration (`docs/phase-6a-calibration.md`, 94ad34e) then found the Amendment 1 (c) gates
+structurally infeasible. Both findings go to Opus (Amendment 2).
 This is not a fixture failure (no preregistered fixture has run). Nothing was tuned.
