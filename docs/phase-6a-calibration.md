@@ -157,3 +157,49 @@ flat (slopes above), so there is no runaway at eta = 0; the failure is the level
   is matched by proportionally larger heat capacity or cooling; with a common `C_th`, `h` and `c_flex` for both axles the
   gates are infeasible for every `eta_heat >= 0`. The wear model likewise needs an axle-balanced term (RR wears 2.8 times FL).
   Then re-run the two-scalar calibration with the harness above.
+
+---
+
+# Amendment 2 (docs/phase-6-tyres-fuel.md §12): STOP at the pre-check
+
+Date 2026-11-03. Code: ae7ed1a (`feat: Phase 6A Amendment 2 ...`). Nothing tuned, no asset value changed beyond the fixed
+§12 (B) defaults, S1-neg/S1-pos, the falsifier, the calibration and the original S1 were **not run** (stop condition).
+
+## A2.1 Implemented (§12 (A), (B), (C))
+
+- (A) `tyre_size_factors(static_load)`: `s_i = Fz_nom_i / mean_j(Fz_nom_j)` from the dry static corner loads
+  `VehicleParams::static_wheel_load` (`Derived::static_load`; `d.nominal_load` is one scalar for all four wheels, so it cannot
+  give a per-wheel factor). `s_i` is a constructor-time parameter held by `Vehicle`, used only in the tyre-model step:
+  `s C dT/dt = eta P_slip + P_flex - s h (T - T_env)`, `dw/dt = k_wear (P_slip / s)(1 + k_hot max(0, T - T_opt))`.
+  `s = 1` is bitwise the old update (unit test).
+- (B) fixed defaults `c_th_j_per_k` 18000, `h0_w_per_k` 16, `h1_w_per_k_per_mps` 1.8 in `TyreCompoundParams` and
+  `assets/tyres/gt_slick_medium.tyre.json`; `eta_heat` 0.5 and `k_wear_per_j` 8e-8 remain the uncalibrated placeholders.
+- (C) slide event = perceived `|beta| > 10 deg` for 9 decision ticks, refractory 1 s, lateral-error branch removed
+  (`GripBelief::feel(sideslip)`); unit tests updated (9.9 deg never, 10.1 deg x 9 ticks once, refractory, negative beta).
+- `ConsumablesConfig::start_tyre_wear` (default 0) for S1-pos; ignored instruments `s1_neg_...`, `s1_pos_...` and the
+  post-calibration `s1_in_window_...` in `crates/sim-core/tests/grip_belief_world.rs` (compiled, **not run**).
+- Off path: `cargo test --release --workspace` passes (751 passed, 0 failed, 121 ignored), goldens untouched.
+
+## A2.2 Pre-check (§12 (A)): FAIL
+
+gt_proto_a (and b/c/d, same value) has `mass.distribution_front = 0.45`, so the dry static corner loads are 0.225 W front and
+0.275 W rear per wheel:
+
+| quantity | value |
+|---|---|
+| s_front | 0.9 (0.8999999999999999) |
+| s_rear | 1.1 |
+| **r_s = s_rear / s_front** | **1.2222** |
+| required | >= 1.23 |
+
+`r_s = 0.55 / 0.45 = 1.2222 < 1.23` (short by 0.7 %). Per §12 ("If < 1.23: stop, return to Opus; do not substitute another load
+definition") no S1, falsifier or calibration run was made. Test: `tyre_size_factors_come_from_dry_static_corner_loads`
+(`crates/sim-vehicle/tests/consumables.rs`, prints `PRECHECK ...`).
+
+Note for the decision (not acted on): the measured mean dynamic wheel load ratio rear/front over race laps is 1.53 (§4 of the
+previous section), while the dry static ratio is 1.222; the §12 pre-check is defined on the static load. `r_s >= 1.23` would
+need `distribution_front <= 0.4484`. The 1.23 threshold was derived from the heat ratio 1.6 and the spread gate; with
+`r_s = 1.2222` the same arithmetic gives a hot-axle/cool-axle spread slightly above the 15 C gate at a 95 C hot axle.
+
+Not done / for Opus: confirm or amend the pre-check threshold or the load definition behind `s_i`; then S1-neg, S1-pos,
+the eta = 0 falsifier, the two-scalar calibration and the original S1 run in the §12 order.
