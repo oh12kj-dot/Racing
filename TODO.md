@@ -63,7 +63,8 @@ Phase 6A（契約 [docs/phase-6-tyres-fuel.md](docs/phase-6-tyres-fuel.md)、ADR
 - [x] 6A-2 sim-line: `ProfileFamily`（§3.5）と U10。
 - [x] 6A-3 sim-core: `World::set_consumables`、`DashReading` sensor、family cache（§3.6、§3.8）。
 - [x] 6A-4 sim-driver: `g_plan`/`m_plan`、v_cap と envelope への適用（§3.6）、U11 source test。
-- [x] 6A-5 較正（Amendment 2c で凍結: eta 0.47 / k_wear 1.81e-8）。残り: 6A-5 較正（`eta_heat`・`k_wear` の2値だけ）→ F1〜F7・A6・レースを fixture に事前登録 → 1回だけ実行 → Opus audit（§6）。
+- [x] 6A-5a 較正: Amendment 2c で凍結（eta_heat 0.47、k_wear 1.81e-8、deg_per_lap_nominal 0.00133、3c578db）。S1 PASS。[記録](docs/phase-6a-calibration.md)。
+- [ ] 6A-5b F1〜F7・A6・レースを fixture に事前登録（commit が先）→ 1回だけ実行 → Opus audit（§6）。
 
 IMPORTANT IMPLEMENTATION CONTRACT（契約 §1 Notes、省略しない）:
 1. off 経路はビット同一。`VehicleInit` に compound も fuel もない場合（既存の constructor・spawn・World・test すべて）は、新しい演算を一切走らせない。先頭で `Option` を分岐し、`1.0` を掛けない。既存の浮動小数点演算の順序を変えない。
