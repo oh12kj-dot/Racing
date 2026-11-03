@@ -659,3 +659,39 @@ checks, then the preregistration.
 - Run every fixture once. Any failure goes to the user.
 
 Recommended Sonnet effort: medium.
+
+### §13d Amendment 3 ruling on falsifier 3 (Opus, 2026-11-03) — APPROVED WITH NOTES: option (a), excursions judged as a rate
+
+Evidence: `docs/evidence/phase-6a/am3c-falsifiers.md` (83b3da3, afecda2).
+- Falsifiers 1, 2 and 4 pass.
+- Dev races: run 1 had 0.3-1.07 M car-ticks beyond the limits; the dev races have 714 / 1899 / 0. Each race has
+  **2 / 2 / 0 onsets**.
+- Every onset is at one corner exit (s ~2050-2060, 26-30 m/s, clean air), where the car runs wide and then rejoins.
+  REJOIN enters only after > 1 m (`REJOIN_ENTRY_BEYOND_M`). It deliberately holds the car outside the limits until
+  the 150 m behind it is clear, so the car-tick count measures how long a rejoin waits, not how bad the error was.
+- The car runs or rear axles that were sliding away are gone. What remains is a low-rate driving error that real
+  racing has. The user's standing guidance applies directly: judge incidents as probabilities against real racing,
+  not as zero.
+- Option (b) is rejected. Fitting one corner, or the REJOIN entry, to two events on held-out seeds would be tuning to
+  the dev data.
+
+**Change to criterion 1, for the 6A races only.** The Phase 4/5 off-path races keep criterion 1 exactly as it is.
+- **1a, integrity, zero tolerance:** non-finite car-ticks, recoveries, Suspect lap crossings, and on-track reference
+  projections with |g| > 1e-6 m.
+- **1b, excursions, a rate:**
+  - An episode starts when any wheel is > 1 m beyond the limits.
+  - It ends when all four wheels have been within the limits for 60 ticks. Episodes of the same car less than 5 s apart
+    are merged.
+  - Gate per 60-min race: **≤ 6 episodes** (0.25 per car-hour). Anchor: real 60-min GT3 sprints have a few true
+    run-off excursions per race.
+  - Every episode ends within **60 s**, and none is open at the finish (no stranded cars).
+  - Contacts are still judged by criteria 2 and 4.
+  - Car-ticks and the worst distance beyond are information only.
+
+**Next.**
+1. Evaluate 1b on the existing dev logs, with no new run. It must pass on all three dev races; if it fails, return to
+   Opus.
+2. Then commit the run-2 preregistration: §13c, plus 1a/1b for the 6A races.
+   - State that 1b was written after the dev data, and that the user is informed of it as an acceptance change made
+     under their realism guidance.
+3. Then run 2, once. Any failure goes to the user.
