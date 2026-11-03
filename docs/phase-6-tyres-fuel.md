@@ -305,3 +305,6 @@ Clarifications made during implementation; the contract semantics are unchanged.
   also heats the tyre.
 - `VehicleInit::start_tyre_wear` (default 0) sets the initial wear; A6 needs worn tyres.
 - An ungrounded wheel cools with `|v_long| = 0` (contact-patch speed undefined).
+- 6A-2 (55266fd): a family node with `m != m_dry` scales `max_brake_decel` by `m_dry / m`
+  (constant brake force, as `from_params` derives it); `fz_nominal_n` stays dry. The
+  `(1.00, m_dry)` node uses the base envelope untouched. 4 specs x 63 profiles: 1.09 s.
