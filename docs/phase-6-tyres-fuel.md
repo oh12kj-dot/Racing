@@ -594,3 +594,68 @@ failure goes to the user.
 falsifier. The remedy is then implemented, the preregistration committed, and run 2 made once.
 
 Recommended Sonnet effort: medium.
+
+### §13c Amendment 3 fix (Opus, 2026-11-03) — APPROVED WITH NOTES: window-uncertainty margin + (A)(B)(E)
+
+Evidence: `docs/evidence/phase-6a/d3/summary.md` (D3a/b/c; R1 digest matches run 1). Counter stays 1 until run 2.
+
+**Ruling on the evidence.**
+- D3a warm-up: the runaway rule is read from lap 6 on (after about 2 tau of the transient from 60 C). Read that way, the
+  run with fuel on does not run away.
+- The fuel-off supplement does run away, but only after the old cliff (RR old-scale w ~0.8 near lap 41; the slope from
+  lap 46). (A) moves that cliff to a double stint.
+- Races and lap 1 fail by the same mechanism: **the rear axle saturates in braking and turn-in while the front has slack**.
+  - Late in the race: the rear is hot (99-116 C on the dash) and worn.
+  - On lap 1: the tyres are cold and the car is heavy, on an already marginal corner (6-10 deg body slip at full grip).
+  - Wake and Engagement are not the cause (wake fraction 0.03; several onsets in clean air).
+- The belief is close in level (0.01-0.07 optimistic). But it plans a tyre outside its window with the same 0.01 margin as
+  a tyre inside it. Real drivers leave more margin when the tyres are out of the window (cold or overheated grip moves
+  and is unpredictable). On an overheated rear, that margin is what lets the tyre cool: tyre management.
+
+**(W) Window-uncertainty margin (sim-driver, replaces the constant `G_PLAN_MARGIN` use in `GripBelief::plan` when a
+brief exists):**
+
+    u      = 1 - min(f_T(T_front), f_T(T_rear))        (dash axle temps; same f_T as g_prior)
+    g_plan = clamp(c_feel * g_prior - 0.01 - u, 0.60, 1.00)
+
+The coefficient is 1, with no free scalar: the grip already lost to the window is taken as its own uncertainty band.
+- Inside the window u ≈ 0.009 (solo 85/97 C). Lap 1 at 66 C: u ≈ 0.043. A hot rear at 120 C: u ≈ 0.17. Backing off cools
+  the tyre within about 2 laps, so the margin releases itself.
+- Paths without a brief (B) and the off path are unchanged. Hence A6' (90 C, u = 0) keeps g_plan 0.880.
+
+**Falsifiers (all before the preregistration commit; none is a fixture run).** In order: (A), (B), (W), the dev
+checks, then the preregistration.
+1. (A): as in §13. The calibration harness gives exactly half the wear and identical lap times and temperatures. Run it
+   before (W).
+2. (B): unit test. A fuel-only dash gives g_plan 1.0 and m_plan = m_dry + fuel.
+3. (W): unit tests.
+   - With f_T = 1 on both axles, (W) gives the same value as the old margin.
+   - g_plan is non-increasing in |T - T_opt|.
+   - The consumables-off suite is bitwise.
+4. Dev races on held-out seeds, 6A on, 60 min: R1 `0x5C00_0002`, R2 `0x4900_0002`, mixed `0x4900_0002`. All three must
+   pass:
+   - criteria 1 and 5;
+   - every car's hottest-wheel lap-mean ≤ 115 C;
+   - the most-worn wheel < 0.80.
+5. Lap-1 mechanism: the run-1 seeds R1 and R2 to tick 6000 only. No wheel may be > 1 m beyond the limits.
+   - Disclosed peek: run 1 and D3 have already observed that window in full.
+6. Any falsifier fails -> stop and return to Opus. No run 2.
+
+**(A), (B) and (E) stand. (C) stays dropped.**
+
+**Run-2 preregistration (commit before run 2).**
+- Asset: `k_wear` 0.905e-8, `d_w` 0.20; other §3.2/§12 values, `eta_heat` 0.47 and `deg_per_lap_nominal` 0.00133 as
+  calibrated.
+- Driver: (B) and (W).
+- Fixtures:
+  - F1 and F2 (band unchanged);
+  - F3/F5/F6/F-REP;
+  - F4' (0 off-track, 0 recovered; 75 C timing is information);
+  - F7 (slope band; most-worn wheel ≤ 0.50, mean ≥ 0.20);
+  - A6' (§13 E);
+  - R1/R2/mixed with the original seeds and criteria 1-5 unchanged.
+- State in the file: the F4/F7/A6 definitions and (W) were written after run 1. Name the held-out dev seeds and the
+  disclosed lap-1 peek.
+- Run every fixture once. Any failure goes to the user.
+
+Recommended Sonnet effort: medium.
