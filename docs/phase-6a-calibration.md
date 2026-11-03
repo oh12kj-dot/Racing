@@ -319,3 +319,56 @@ as the post-calibration S1 either way; the contract S1 re-run is only defined af
 - Question for Opus: the max-wheel-wear gate (<= 0.80) versus the mean target (0.60 +/- 0.05) under a left/right-asymmetric
   circuit. Options for the decision (not acted on): gate on the wear of the axle mean / or the worst wheel against the cliff
   with a different target mean; an L/R-aware size or `k_hot` term; a different circuit-independent wear target.
+
+
+---
+
+# Amendment 2c — final calibration (docs/phase-6-tyres-fuel.md §12c): PASS, frozen
+
+Date 2026-11-03. eta_heat 0.47 (accepted), k_wear calibrated on the most-worn wheel: max w(60 min) = 0.75 +/- 0.03.
+Seed 0x6A05, solo gt_proto_a, aoyama_ring, race default, 60 min. Evidence: `docs/evidence/phase-6a/a2c-calibration-eta0.47-kw*-60min.txt`.
+
+## A2c.1 Trials (wear is ~linear in kw; secant from 2.05e-8 -> 0.869)
+
+| kw | laps | T_hot | T_cool | wear FL FR RL RR | wear mean | wear max | off ticks | |
+|---|---|---|---|---|---|---|---|---|
+| 2.05e-8 (prior) | 39 | 96.64 | 85.55 | 0.384 0.594 0.562 0.869 | 0.6023 | 0.8692 | 0 | out of band |
+| 1.77e-8 | 39 | 96.23 | 85.07 | 0.331 0.479 0.472 0.733 | 0.5036 | 0.7329 | 0 | in band (low edge) |
+| **1.81e-8** | 39 | 96.26 | 85.16 | 0.339 0.495 0.483 0.751 | 0.5169 | **0.7506** | 0 | **chosen** |
+| 1.85e-8 | 39 | 96.35 | 85.28 | 0.347 0.512 0.497 0.771 | 0.5318 | 0.7714 | 0 | in band (high edge) |
+
+## A2c.2 Gate table at eta 0.47, k_wear 1.81e-8
+
+| gate | requirement | result | |
+|---|---|---|---|
+| eta_heat sanity | [0.2, 0.8] | 0.47 | pass |
+| hotter axle lap-mean (laps 3..) | 95 +/- 3 C | 96.26 C | pass |
+| cooler axle lap-mean | >= 80 C | 85.16 C | pass |
+| axle spread | <= 15 C | 11.09 C | pass |
+| wheel lap-max | <= 125 C | 103.8 C | pass |
+| lap-mean T slope laps 5.. (FL FR RL RR) | within +/- 0.5 C/lap | +0.004 / +0.041 / +0.090 / +0.072 | pass |
+| max wheel wear w(60) (target 0.75 +/- 0.03) | <= 0.80 | 0.7506 (RR) | pass |
+| four-wheel mean wear (report) | >= 0.40 | 0.5169 | pass |
+| off-track | 0 | 0 ticks | pass |
+
+Other: lap-time slope +0.0276 s/lap, fuel left 10.93 kg, recovered_steps delta 0, 53 slide events over 39 laps.
+
+## A2c.3 deg_per_lap_nominal
+
+Four-wheel mean grip loss per lap = `(1 - mean f_w(60 min)) / 39` = (1 - 0.9483) / 39 = **0.00133**
+(`DEG_PER_LAP_NOMINAL_PLACEHOLDER` 0.0015 renamed `DEG_PER_LAP_NOMINAL` = 0.00133 in `crates/sim-driver/src/grip_belief.rs`).
+
+## A2c.4 Frozen values
+
+`TyreCompoundParams` defaults and `assets/tyres/gt_slick_medium.tyre.json`: eta_heat 0.47, k_wear_per_j 1.81e-8.
+Test expectations updated for the defaults: `crates/sim-vehicle/tests/consumables.rs` (default-value asserts only).
+
+## A2c.5 Original S1 (90 C start, calibrated asset; limits unchanged: <= 1 event/lap, lap-mean c_feel >= 0.98), run once
+
+events/lap 0 / 0 / 0; lap-mean c_feel 1.000 / 1.000 / 1.000; min 1.0000; off-track 0; perceived |beta| p50 1.49 / p90 5.47 /
+p99 9.10 / max 10.08 deg. **PASS.** (S1-neg and S1-pos, run in the same file: S1-neg 0/0/0; S1-pos 38/31/6 events, min c_feel 0.92: unchanged verdicts.)
+
+## A2c.6 Tests
+
+`cargo test --release --workspace`: 751 passed, 0 failed, 121 ignored; goldens unchanged (consumables-off path bitwise).
+Stop-rule counter 0.

@@ -14,12 +14,11 @@ use crate::dash::DashReading;
 use crate::SIM_DT;
 use sim_vehicle::TyreCompoundParams;
 
-/// `deg_per_lap_nominal` のプレースホルダ値（1 周あたりのグリップ低下の公称値）。
+/// `deg_per_lap_nominal`（1 周あたりのグリップ低下の公称値、エンジニアのブリーフ）。
 ///
-/// **PLACEHOLDER: set in 6A-5 calibration.** 契約 §3.6 の「エンジニアのブリーフ」として
-/// 較正走行の平均グリップ損失/周に置き換える。それまでは契約 §3.2 の d_w と目標摩耗
-/// （60 分 ≈ 39 周で w ≈ 0.6 -> 約 6 % 低下）から 0.06 / 39 ≈ 0.0015 を仮置きする。
-pub const DEG_PER_LAP_NOMINAL_PLACEHOLDER: f64 = 0.0015;
+/// 6A-5 較正（Amendment 2c, eta_heat 0.47 / k_wear 1.81e-8, 60 分 39 周）の 4 輪平均グリップ損失/周
+/// `(1 - mean f_w) / 39 = 0.00133`。`docs/phase-6a-calibration.md` "Amendment 2c" 参照。
+pub const DEG_PER_LAP_NOMINAL: f64 = 0.00133;
 
 /// 公称値に対する安全側のオフセット（`g_plan = c_feel * g_prior - 0.01`）。
 const G_PLAN_MARGIN: f64 = 0.01;
@@ -66,7 +65,7 @@ pub struct CompoundBrief {
 
 impl CompoundBrief {
     /// シリーズ公表値（コンパウンド資産の温度窓の項目だけ）から作る。
-    /// `deg_per_lap_nominal` は [`DEG_PER_LAP_NOMINAL_PLACEHOLDER`]（6A-5 で較正）。
+    /// `deg_per_lap_nominal` は [`DEG_PER_LAP_NOMINAL`]（6A-5 で較正）。
     pub fn from_series(p: &TyreCompoundParams) -> CompoundBrief {
         CompoundBrief {
             mu_scale: p.mu_scale,
@@ -75,7 +74,7 @@ impl CompoundBrief {
             d_t_hot_c: p.d_t_hot_c,
             k_t: p.k_t,
             f_t_min: p.f_t_min,
-            deg_per_lap_nominal: DEG_PER_LAP_NOMINAL_PLACEHOLDER,
+            deg_per_lap_nominal: DEG_PER_LAP_NOMINAL,
         }
     }
 

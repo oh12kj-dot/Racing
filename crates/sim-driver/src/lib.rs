@@ -58,7 +58,7 @@ pub use engagement::{
     CLOSING_WINDOW_TICKS, CORNER_WINDOW_TICKS, FOLLOW_MIN_TICKS, OPPONENT_RANGE_M,
     PRESSURE_CALM_TICKS, PRESSURE_ENTER_FRACTION, PRESSURE_EXIT_FRACTION,
 };
-pub use grip_belief::{CompoundBrief, DEG_PER_LAP_NOMINAL_PLACEHOLDER};
+pub use grip_belief::{CompoundBrief, DEG_PER_LAP_NOMINAL};
 pub use interaction::{GapLaw, Interaction, Lead};
 pub use lateral::{LateralPath, PathOwner, SettlingPath};
 pub use model::{DriverModel, DriverModelError, DriverState};

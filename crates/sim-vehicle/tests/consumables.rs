@@ -69,11 +69,11 @@ fn tyre_asset_loads_and_matches_contract_table() {
     assert_eq!(c.h0_w_per_k, 16.0);
     assert_eq!(c.h1_w_per_k_per_mps, 1.8);
     assert_eq!(c.c_flex, 0.012);
-    assert_eq!(c.eta_heat, 0.5);
+    assert_eq!(c.eta_heat, 0.47);
     assert_eq!(c.t_env_c, 30.0);
     assert_eq!((c.t_opt_c, c.d_t_cold_c, c.d_t_hot_c), (90.0, 40.0, 25.0));
     assert_eq!((c.k_t, c.f_t_min), (0.12, 0.75));
-    assert_eq!(c.k_wear_per_j, 8.0e-8);
+    assert_eq!(c.k_wear_per_j, 1.81e-8);
     assert_eq!(c.k_hot_per_c, 0.04);
     assert_eq!((c.d_w, c.w_cliff, c.d_cliff), (0.10, 0.80, 2.0));
     let file = TyreCompoundFile::from_json_str(TYRE_JSON).unwrap();
