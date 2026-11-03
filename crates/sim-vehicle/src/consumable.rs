@@ -233,13 +233,32 @@ impl TyreCompoundFile {
     }
 }
 
-/// タイヤサイズ係数 `s_i = Fz_nom_i / mean_j(Fz_nom_j)`（Amendment 2 (A)、平均 1）。
+/// タイヤ設計荷重の基準速度 [m/s]（§12b。レース平均速度 44 m/s に対する固定値）。
+pub const TYRE_DESIGN_SPEED_MPS: f64 = 50.0;
+
+/// タイヤ設計荷重 `Fz_design_i = static_wheel_load_i + 車軸ダウンフォース(v_ref) / 2`（§12b、乾燥質量）。
+///
+/// 実車のタイヤサイズは走行中（空力荷重込み）の軸荷重に合わせる。ダウンフォースは仕様の
+/// `cl_front` / `cl_rear` で前後に分け、左右は等分する。構築時に一度だけ計算する。
+pub fn tyre_design_loads(p: &crate::VehicleParams) -> [f64; 4] {
+    let q = crate::aero::dynamic_pressure(TYRE_DESIGN_SPEED_MPS);
+    let df_front = q * p.aero.cl_front * p.aero.frontal_area;
+    let df_rear = q * p.aero.cl_rear * p.aero.frontal_area;
+    std::array::from_fn(|i| {
+        let w = crate::WheelIndex::ALL[i];
+        let df = if w.is_front() { df_front } else { df_rear };
+        p.static_wheel_load(w) + 0.5 * df
+    })
+}
+
+/// タイヤサイズ係数 `s_i = Fz_i / mean_j(Fz_j)`（Amendment 2 (A) / §12b、平均 1）。
 ///
 /// 実車は車軸の荷重に合わせたサイズのタイヤを履く（後輪の方が幅広）ので、トレッド質量・放熱面・
-/// 摩耗可能なゴムは乾燥静的コーナー荷重に比例する。構築時に一度だけ決まるパラメータで、状態ではない。
-pub fn tyre_size_factors(static_load_n: [f64; 4]) -> [f64; 4] {
-    let mean = (static_load_n[0] + static_load_n[1] + static_load_n[2] + static_load_n[3]) / 4.0;
-    static_load_n.map(|l| l / mean)
+/// 摩耗可能なゴムは設計荷重（[`tyre_design_loads`]）に比例する。構築時に一度だけ決まるパラメータで、
+/// 状態ではない。
+pub fn tyre_size_factors(load_n: [f64; 4]) -> [f64; 4] {
+    let mean = (load_n[0] + load_n[1] + load_n[2] + load_n[3]) / 4.0;
+    load_n.map(|l| l / mean)
 }
 
 /// 燃料と質量増分（契約 §3.3）。spec.json の任意の `fuel` セクション。

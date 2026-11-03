@@ -360,20 +360,25 @@ fn debug_output_without_consumables_is_byte_identical_to_pre_6a() {
     assert!(format!("{:?}", on.state()).contains("consumables"));
 }
 
-/// Amendment 2 (A) pre-check: the size factors come from the dry static corner loads, have mean 1,
-/// and the rear/front ratio is reported (contract requires >= 1.23 before any calibration run).
+/// Amendment 2b (§12b) pre-check: size factors come from the design load (static + aero downforce at
+/// 50 m/s split by cl_front / cl_rear, L/R equal), have mean 1; r_s = s_rear / s_front >= 1.23.
 #[test]
-fn tyre_size_factors_come_from_dry_static_corner_loads() {
-    let v = car_with(25.0, VehicleInit::default());
-    let s = v.tyre_size_factors();
-    assert!((s.iter().sum::<f64>() / 4.0 - 1.0).abs() < 1.0e-15);
-    assert_eq!(s[0], s[1]);
-    assert_eq!(s[2], s[3]);
-    let p = params();
-    let loads: [f64; 4] = WheelIndex::ALL.map(|w| p.static_wheel_load(w));
-    assert_eq!(s, tyre_size_factors(loads));
-    let r_s = s[2] / s[0];
-    println!("PRECHECK s_front {} s_rear {} r_s {}", s[0], s[2], r_s);
-    // gt_proto_a: 45 % front static distribution -> s_rear / s_front = 0.55 / 0.45.
-    assert!((r_s - 0.55 / 0.45).abs() < 1.0e-12);
+fn tyre_size_factors_come_from_the_design_load() {
+    for name in ["a", "b", "c", "d"] {
+        let json = std::fs::read_to_string(format!(
+            "{}/../../assets/vehicles/gt_proto_{name}.spec.json",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap();
+        let p = VehicleParams::from_json_str(&json).unwrap();
+        let v = Vehicle::new(p.clone(), Vec3::new(0.0, 0.6, 0.0), 0.0).unwrap();
+        let s = v.tyre_size_factors();
+        assert!((s.iter().sum::<f64>() / 4.0 - 1.0).abs() < 1.0e-15);
+        assert_eq!(s[0], s[1]);
+        assert_eq!(s[2], s[3]);
+        assert_eq!(s, tyre_size_factors(tyre_design_loads(&p)));
+        let r_s = s[2] / s[0];
+        println!("PRECHECK gt_proto_{name} s_front {} s_rear {} r_s {}", s[0], s[2], r_s);
+        assert!(r_s >= 1.23, "gt_proto_{name}: r_s {r_s}");
+    }
 }

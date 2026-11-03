@@ -184,7 +184,7 @@ fn calibration_run() {
     .unwrap();
     writeln!(
         out,
-        "# lap time_s | Tmean FL FR RL RR | Tmax FL FR RL RR | wear FL FR RL RR | g_mean(4) | gplan cfeel slides off | fuel | P_long F R [W] P_lat F R [W] | rear|kappa| rear_thr v_mean | Fz F R [N] P_flex F R [W]"
+        "# lap time_s | Tmean FL FR RL RR | Tmax FL FR RL RR | wear FL FR RL RR | g_mean(4) | gplan cfeel slides off | fuel | P_long F R [W] P_lat F R [W] | rear|kappa| rear_thr v_mean | Fz F R [N] P_flex F R [W] | per-wheel P_long/P_lat [W] (FL FR RL RR)"
     )
     .unwrap();
     let mut t_mean: Vec<[f64; 4]> = Vec::new();
@@ -199,9 +199,13 @@ fn calibration_run() {
         let pt_f = (l.slip_j[0][1] + l.slip_j[1][1]) / secs;
         let pt_r = (l.slip_j[2][1] + l.slip_j[3][1]) / secs;
         let g_mean = l.g_sum.iter().sum::<f64>() / (4.0 * f64::from(l.ticks));
+        // Per-wheel mean slip power split [W] (Amendment 1 (c) evidence on a gate failure).
+        let wheel_split: String = (0..4)
+            .map(|i| format!(" w{i}:{:.0}/{:.0}", l.slip_j[i][0] / secs, l.slip_j[i][1] / secs))
+            .collect();
         writeln!(
             out,
-            "{:3} {:7.2} | {:5.1} {:5.1} {:5.1} {:5.1} | {:5.1} {:5.1} {:5.1} {:5.1} | {:.3} {:.3} {:.3} {:.3} | {:.3} | {:.3} {:.4} {:3} {:4} | {:5.2} | {:6.0} {:6.0} {:6.0} {:6.0} | {:.4} {:.3} {:.1} | {:5.0} {:5.0} {:4.0} {:4.0}",
+            "{:3} {:7.2} | {:5.1} {:5.1} {:5.1} {:5.1} | {:5.1} {:5.1} {:5.1} {:5.1} | {:.3} {:.3} {:.3} {:.3} | {:.3} | {:.3} {:.4} {:3} {:4} | {:5.2} | {:6.0} {:6.0} {:6.0} {:6.0} | {:.4} {:.3} {:.1} | {:5.0} {:5.0} {:4.0} {:4.0} |{}",
             n + 1,
             l.time_s,
             tm[0], tm[1], tm[2], tm[3],
@@ -221,6 +225,7 @@ fn calibration_run() {
             l.load_sum[1] / f64::from(l.ticks),
             l.flex_sum[0] / f64::from(l.ticks),
             l.flex_sum[1] / f64::from(l.ticks),
+            wheel_split,
         )
         .unwrap();
     }

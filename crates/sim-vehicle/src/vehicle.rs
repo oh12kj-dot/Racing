@@ -15,7 +15,7 @@
 //! 一切走らない（`Option` で分岐するだけ。`1.0` を掛けず、既存の演算順序も変えない）。
 
 use crate::aero::{aero_loads, AeroWake};
-use crate::consumable::{tyre_size_factors, TyreCompoundParams, VehicleInit};
+use crate::consumable::{tyre_design_loads, tyre_size_factors, TyreCompoundParams, VehicleInit};
 use crate::contact::ContactWrench;
 use crate::ground::GroundProbe;
 use crate::input::ControlInput;
@@ -98,7 +98,7 @@ pub struct Vehicle {
     powertrain: Powertrain,
     /// タイヤモデルが有効ならそのコンパウンド（構築時に決まり、以後不変）。
     compound: Option<TyreCompoundParams>,
-    /// タイヤサイズ係数 `s_i`（乾燥静的コーナー荷重 / 4 輪平均、Amendment 2 (A)）。構築時に決まる
+    /// タイヤサイズ係数 `s_i`（設計荷重 = 静的 + v_ref=50 m/s の空力ダウンフォース、/ 4 輪平均、§12b）。構築時に決まる
     /// パラメータで状態ではない。タイヤモデル有効時の熱・摩耗更新にだけ使う。
     tyre_size: [f64; 4],
     /// 読み取り専用テレメトリ: タイヤモデル有効時のみ積算するスリップ仕事 [J] の縦/横内訳
@@ -158,7 +158,7 @@ impl Vehicle {
         }
         need_range("init.start_tyre_wear", init.start_tyre_wear, 0.0, 1.0)?;
         let derived = Derived::new(&params);
-        let derived_static_load = derived.static_load;
+        let tyre_size = tyre_size_factors(tyre_design_loads(&params));
         let orientation = Quat::from_axis_angle(Vec3::Y, yaw);
         let forward = orientation * Vec3::X;
         let forward_speed = velocity.dot(forward);
@@ -204,7 +204,7 @@ impl Vehicle {
             state,
             tyre: [TyreMemory::default(); 4],
             compound: init.compound,
-            tyre_size: tyre_size_factors(derived_static_load),
+            tyre_size,
             slip_energy_split_j: [[0.0; 2]; 4],
             initialized: false,
         })

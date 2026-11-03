@@ -51,7 +51,8 @@ pub use aero::AeroWake;
 #[cfg(feature = "serde")]
 pub use consumable::TyreCompoundFile;
 pub use consumable::{
-    tyre_size_factors, FuelParams, TyreCompoundParams, VehicleInit, TYRE_SCHEMA_VERSION,
+    tyre_design_loads, tyre_size_factors, FuelParams, TyreCompoundParams, VehicleInit,
+    TYRE_DESIGN_SPEED_MPS, TYRE_SCHEMA_VERSION,
 };
 pub use contact::ContactWrench;
 pub use ground::{FlatGround, GroundHit, GroundProbe};
