@@ -203,3 +203,119 @@ need `distribution_front <= 0.4484`. The 1.23 threshold was derived from the hea
 
 Not done / for Opus: confirm or amend the pre-check threshold or the load definition behind `s_i`; then S1-neg, S1-pos,
 the eta = 0 falsifier, the two-scalar calibration and the original S1 run in the §12 order.
+
+---
+
+# Amendment 2b (docs/phase-6-tyres-fuel.md §12b): pre-check passes; calibration gate FAILS (max wheel wear)
+
+Date 2026-11-03. Contract: §12 + §12b (c036d23). Code: `tyre_design_loads` (static wheel load + axle downforce at
+`v_ref = 50 m/s` from `cl_front` / `cl_rear`, split equally L/R), `s_i = Fz_design_i / mean`, computed once at init
+(`crates/sim-vehicle/src/consumable.rs`, `vehicle.rs`). Harness unchanged except per-wheel `P_long/P_lat` columns
+(`phase6a_calibration.rs`). Seed 0x6A05, solo gt_proto_a, aoyama_ring, race default, 60 min, balanced driver.
+
+## A2b.1 Pre-check (§12 (A)): PASS, all four specs
+
+| spec | s_front | s_rear | r_s = s_rear / s_front |
+|---|---|---|---|
+| gt_proto_a | 0.86412 | 1.13588 | **1.3145** |
+| gt_proto_b | 0.86555 | 1.13445 | 1.3107 |
+| gt_proto_c | 0.86254 | 1.13746 | 1.3187 |
+| gt_proto_d | 0.86333 | 1.13667 | 1.3166 |
+
+Required >= 1.23. Test `tyre_size_factors_come_from_the_design_load` (`crates/sim-vehicle/tests/consumables.rs`).
+
+## A2b.2 S1-neg / S1-pos (constant-grip compound: eta_heat = c_flex = k_wear = 0, T_env = T0 = 90 C, fuel off, seed 0x6A05)
+
+| run | events per lap (1/2/3) | lap-mean c_feel | min c_feel | off-track ticks | perceived \|beta\| p50 / p90 / p99 / max | verdict |
+|---|---|---|---|---|---|---|
+| S1-neg (wear 0, g = 1) | 0 / 0 / 0 | 1.000 / 1.000 / 1.000 | 1.0000 | 0 / 0 / 0 | 1.48 / 5.22 / 8.95 / 9.65 deg | **PASS** (<= 1 per lap, c_feel >= 0.98, 0 off) |
+| S1-pos (wear 1.0, g = 0.82, belief 1.0) | 38 / 36 / 8 (82 total) | 0.947 / 0.931 / 0.931 | 0.9200 | 4941 / 4546 / 32 (logged, allowed) | 3.50 / 28.2 / 90 / 90 deg | **PASS** (>= 3 events, min c_feel <= 0.97) |
+
+(The S1-pos beta tail is the car spinning off the track at g = 0.82 with a belief of 1.0; allowed and logged.)
+
+## A2b.3 Falsifier at eta_heat = 0 (60 min; k_wear 5e-9 so that wear stays small; evidence `docs/evidence/phase-6a/a2-falsifier-eta0-kw5e-9-60min.txt`)
+
+| axle | measured lap-mean (laps 3..) | prediction | difference | |
+|---|---|---|---|---|
+| front | 55.60 C | 30 + 22 / s_front = 55.46 C | +0.14 | within +/- 5: **PASS** |
+| rear | 60.23 C | 30 + 34 / s_rear = 59.93 C | +0.30 | within +/- 5: **PASS** |
+
+(Measured mean flex power F/R 2.09 / 3.27 kW, mean wheel load 3.80 / 5.81 kN.) 0 off-track, 38 laps. The flex-only temperature
+structure is as derived: no implementation bug.
+
+## A2b.4 Trials (every trial run; `kw` = `k_wear_per_j`; Tf / Tr = axle lap-mean laps 3..; hot axle is the rear throughout)
+
+eta scan at kw 5e-9 (low wear, so the cliff does not intervene):
+
+| eta | kw | laps | Tf | Tr (= T_hot) | spread | lap-max | wear mean | wear max | off ticks |
+|---|---|---|---|---|---|---|---|---|---|
+| 0.00 | 5e-9 | 38 | 55.60 | 60.23 | 4.63 | 62.6 | 0.120 | 0.135 | 0 |
+| 0.30 | 5e-9 | 39 | 74.53 | 81.67 | 7.14 | 87.4 | 0.117 | 0.135 | 0 |
+| 0.40 | 5e-9 | 39 | 80.45 | 88.97 | 8.52 | 96.2 | 0.122 | 0.155 | 0 |
+| 0.45 | 5e-9 | 39 | 83.38 | 93.11 | 9.72 | 101.0 | 0.129 | 0.181 | 0 |
+| 0.47 | 5e-9 | 39 | 84.44 | **94.73** | 10.30 | 102.8 | 0.133 | 0.191 | 0 |
+| 0.50 | 5e-9 | 39 | 85.77 | 97.13 | 11.35 | 105.3 | 0.139 | 0.205 | 0 |
+
+`T_hot` is monotone in eta; the 95 +/- 3 C target is met for eta in about [0.44, 0.50]; chosen eta = 0.47 (root of `T_hot - 95`
+near 0.47; not tuned further). eta is in the sanity band [0.2, 0.8].
+
+kw search at eta 0.47 (target: four-wheel mean w(60 min) = 0.60 +/- 0.05):
+
+| kw | laps | Tf | Tr | wear mean | wear max | max/mean | off ticks |
+|---|---|---|---|---|---|---|---|
+| 1.90e-8 | 39 | 85.30 | 96.55 | 0.5500 | 0.8007 | 1.456 | 0 |
+| 2.00e-8 | 39 | 85.42 | 96.55 | 0.5816 | 0.8430 | 1.450 | 0 |
+| **2.05e-8** | 39 | 85.55 | 96.64 | **0.6023** | 0.8692 | 1.443 | 0 |
+| 2.20e-8 | 39 | 85.78 | 96.85 | 0.6565 | 0.9455 | 1.440 | 0 |
+| 3.00e-8 | 33 | 86.80 | 98.47 | 0.8389 | 1.0000 | 1.192 | 24590 |
+
+Eta re-check at the found kw: T_hot 96.64 C (inside 92..98), so eta = 0.47 stays. Full per-lap output with per-wheel
+long/lat slip power: `docs/evidence/phase-6a/a2-calibration-eta0.47-kw2.05e-8-60min.txt`.
+
+## A2b.5 Gate table at the calibrated point (eta 0.47, kw 2.05e-8)
+
+| gate | requirement | result | |
+|---|---|---|---|
+| eta_heat sanity | in [0.2, 0.8] | 0.47 | pass |
+| hotter axle lap-mean (laps 3..) | 95 +/- 3 C | 96.64 C | pass |
+| four-wheel mean wear at 60 min | 0.60 +/- 0.05 | 0.6023 | pass |
+| cooler axle lap-mean | >= 80 C | 85.55 C | pass |
+| axle lap-mean spread | <= 15 C | 11.09 C | pass |
+| wheel lap-max | <= 125 C | 104.9 C | pass |
+| per-wheel lap-mean T slope, laps 5..end | within +/- 0.5 C/lap | +0.007 / +0.132 / +0.122 / +0.102 (FL FR RL RR) | pass |
+| **max wheel wear at 60 min** | **<= 0.80** | **0.869** (FL 0.384, FR 0.594, RL 0.562, RR 0.869) | **FAIL** |
+| off-track | 0 | 0 ticks | pass |
+| prediction (not a gate): wear max / mean <= 1.3 | | 1.44 | not met |
+
+Other numbers: 39 laps, fuel left 10.95 kg, `recovered_steps` delta 0, lap-time slope over laps 3.. +0.031 s/lap,
+mean grip loss per lap `(1 - mean f_w) / n_laps` = 0.00161 (**not applied**; the placeholder stays), 60 slide events
+over the 39 laps (about 1.5 per lap in this run, perceived |beta| > 10 deg).
+
+The two wear conditions cannot both be met by `k_wear`: with the wear distribution above, `max <= 0.80` needs the
+four-wheel mean <= about 0.55 (1.90e-8 gives mean 0.5500 and max 0.8007 in the same run), i.e. the lower edge of the
+0.60 +/- 0.05 band is the only candidate and the wear max/mean ratio (1.44) is the cause.
+
+## A2b.6 Evidence for the gate failure (per Amendment 1 (c): no model change; return to Opus)
+
+Mean slip power per wheel over laps 3.. (W, long + lat; lateral part in brackets): FL 4502 (2425), FR 6309 (4185),
+RL 7913 (4443), RR 9346 (5879). Wear rate is `k_wear (P / s_i)(1 + k_hot (T - T_opt)+)`: dividing by s_i (0.864 / 1.136)
+gives 5211 / 7302 / 6966 / 8227 W, and RR runs at about 100 C (lap-mean) so its `k_hot` factor is about 1.4 (FR / RL about 91-92 C, factor about 1.04). The
+imbalance is mostly **left/right** (a circuit-direction effect I did not trace further): the right wheels carry 1.4 times the slip power of the left wheels on the front and
+1.18 times on the rear, FR/FL wear 1.55 and RR/RL
+wear 1.55; the symmetric (L/R-equal) size factor of §12/§12b cannot absorb it. Rear mean abs slip ratio 0.0287 (not a
+wheelspin pathology). The belief fires a few events per lap but `c_feel` stays calm in clean running.
+
+Informal observation (not the contract S1 re-run): the original S1 instrument was run once while the asset still holds
+the uncalibrated eta 0.5 / kw 8e-8 with the new geometry (90 C start): events per lap 0 / 1 / 2, lap-mean c_feel
+1.000 / 0.995 / 0.990, min 0.983, off-track 0, perceived |beta| max 10.43 deg. Lap 3 has 2 events (> 1), so it would not pass
+as the post-calibration S1 either way; the contract S1 re-run is only defined after an accepted calibration.
+
+## A2b.7 State
+
+- Asset `gt_slick_medium.tyre.json`: eta 0.5 / kw 8e-8 unchanged (calibration not accepted, nothing frozen);
+  `DEG_PER_LAP_NOMINAL_PLACEHOLDER` unchanged; original S1 not re-run (formally).
+- `cargo test --release --workspace` after the s_i change: 751 passed, 0 failed, 121 ignored (goldens unchanged, consumables-off path bitwise).
+- No fixture (F1-F7, A6, race) preregistered or run. Stop-rule counter 0.
+- Question for Opus: the max-wheel-wear gate (<= 0.80) versus the mean target (0.60 +/- 0.05) under a left/right-asymmetric
+  circuit. Options for the decision (not acted on): gate on the wear of the axle mean / or the worst wheel against the cliff
+  with a different target mean; an L/R-aware size or `k_hot` term; a different circuit-independent wear target.
