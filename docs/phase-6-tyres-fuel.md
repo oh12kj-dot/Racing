@@ -293,3 +293,15 @@ CG shift, track temperature/rubber, driver tyre management/fuel saving, percepti
   maps to existing driver parameters (pace, later `tyre_management`), never to physics.
 - Undercut when fresh-tyre gain per lap x laps-to-rival-stop > gap + pit-loss delta;
   overcut when traffic/out-lap warm-up (6A F4) makes the in-lap faster.
+
+---
+
+## 10. Implementation notes (6A-1, 2d6a95b)
+
+Clarifications made during implementation; the contract semantics are unchanged.
+- `VehicleState` has a manual `Debug` that omits `consumables` when it is `None`, so goldens
+  that hash `{:?}` of the state stay byte-identical (tested against the old derived format).
+- U3 upper bound reads `max(T0, T_env) + integral(heat)/C`: below `T_env` the environment
+  also heats the tyre.
+- `VehicleInit::start_tyre_wear` (default 0) sets the initial wear; A6 needs worn tyres.
+- An ungrounded wheel cools with `|v_long| = 0` (contact-patch speed undefined).
