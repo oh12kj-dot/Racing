@@ -1,26 +1,38 @@
 //! REJOIN fix fixtures (`docs/rejoin-fix.md` ADR-0014, section 10 = Amendment 3, binding).
 //!
-//! PREREGISTRATION (committed before any run). The pass criteria below are exactly those of
-//! section 10.4; every fixture is `#[ignore]` and run once on the new code, and once on the
-//! old code (`7e8cb17`, a separate worktree) where section 10.4 demands that it fails.
+//! REJOIN fix fixtures (`docs/rejoin-fix.md` ADR-0014: section 10 = Amendment 3 and section 11 =
+//! Amendment 4, both binding; section 11 replaces the rows named below).
 //!
-//! | Fixture | Setup | Pass |
-//! |---|---|---|
-//! | F-TOUCH | straight s 330 at 50 m/s, outermost body corner 0.06 / 0.5 / 1.5 m beyond the limit at release; consumables off and worn (g 0.85) | episodes 0; v >= 0.85 of the unobstructed run at each station for 10 s; all wheels back within 10 s |
-//! | F-OFF | s 2055 (grass), 28 m/s, centre 1.5 m beyond the limit (body fully outside), worn | `abs(psi) < 45 deg`; peak beyond <= 8 m; all wheels back <= 20 s |
-//! | F-STRAND S1 | gravel s 2392, 6 m out, g 0.93, full lock + rears spinning at release (192 ticks of override), 8 cars at 2 s | finished <= 90 s; 0 contacts |
-//! | F-STRAND S2 | same, g 0.76 | finished, or Beached, <= 95 s; 0 contacts |
-//! | F-BEACH | same, g 0.60, 120 s | Beached <= 95 s; `v < 0.1` from 5 s after; throttle 0 at the end; 0 contacts; traffic speed at the station >= 0.9 of a run without the car |
-//! | F-RUN | grass s 2340, 8 m out, 10 m/s, g 0.93, same traffic | never `v < 1` for > 5 s on gravel; finished <= 60 s |
-//! | F-RUN g 0.76 | same | outcome finished or Beached |
-//! | F-DENSE | S1 with 23 cars at 1 s | blocked <= 45 s; finished <= 120 s; contacts reported |
-//! | F-GRASS | stopped on grass s 2340, 6 m out, g 0.76, 8 cars at 2 s | finished <= 60 s; 0 contacts (control: exempt on old code) |
+//! PREREGISTRATION (section 11, committed before any run of the revised fixtures). Every fixture is
+//! `#[ignore]` and runs once on the new code and once on the old code (`7e8cb17`, a separate
+//! worktree) where section 11 demands it. F-TOUCH counts as PASSED without a rerun (section 11.1: all
+//! section 10.4 rows held at all six levels, the old code fails on them); only its set-up check changed.
+//!
+//! | Fixture | Start | Pass | Old code `7e8cb17` |
+//! |---|---|---|---|
+//! | F-TOUCH | straight s 330 at 50 m/s, body corner 0.06 / 0.5 / 1.5 m beyond the limit; consumables off and worn (g 0.85) | episodes 0; v >= 0.85 of the unobstructed run for 10 s; all wheels back within 10 s. SET-UP check: body beyond at the release tick within +-0.10 m of the level; peak body beyond is report only | fails (already run) |
+//! | F-OFF | s 2055 (grass), 28 m/s, centre 1.5 m beyond the limit, worn | `abs(psi) < 45 deg`; peak beyond <= 8 m; all wheels back <= 20 s | fails (already run) |
+//! | S1 | D1 pose, g 0.93 (wear 0.30, T 98 C), 8 cars at 2 s | finished <= 120 s, not Beached; 0 contacts | run once: finishes = non-discriminating |
+//! | S2 | D1 pose, g 0.76 (`G_LOW`), 8 cars at 2 s | finished, or Beached <= 95 s; 0 contacts | run once, as S1 |
+//! | F-BEACH | ego stopped on gravel s 2392, 6 m outside, heading 0, g 0.93; blocker held at brake 1.0 on the same t, centre 8 m ahead; 8 cars at 2 s, 120 s | Beached <= 95 s; on gravel, `d_in > 0.3`; `v < 0.1` from 5 s after; throttle 0 and brake >= 0.9 to the end; 0 contacts; traffic speed at the station >= 0.9 of a run without these cars | must fail (no Beached state; throttle > 0 or brake < 0.9 at the end) |
+//! | D1 pose g 0.60 | D1 pose, g 0.60 | REPORT ONLY: finished or Beached | report |
+//! | F-RUN | grass s 2340, 8 m out, 10 m/s, g 0.93, 8 cars at 2 s | never `v < 1` for > 5 s on gravel; finished <= 60 s | passed before: NON-DISCRIMINATING, regression check |
+//! | F-RUN g 0.76 | same | REPORT: finished or Beached | passed (7 contact ticks) |
+//! | F-DENSE | D1 pose, g 0.93, 23 cars at 1 s | blocked <= 45 s; finished <= 165 s; contacts reported | run once, as S1 |
+//! | F-GRASS | stopped on grass s 2340, 6 m out, g 0.76, 8 cars at 2 s | finished <= 60 s; 0 contacts | control, exempt |
+//!
+//! D1 pose: stopped at s 2388.65, t -13.68, psi -113 deg (placed to +-0.5 m, +-5 deg), then 20 s of
+//! scripted controls (steer -1.0, throttle 0.34, clutch 0, gear 1, brake 0; v and travel printed),
+//! then released to the Driver, with traffic spawning at the release 250 m behind the station.
+//! Whether a stranding fixture discriminates is decided by its single old-code run (section 11.2);
+//! the races are the stranding discriminator either way.
 //!
 //! Every Beached car must also be on gravel with `d_in > 0.3 m`. Times count from the release.
 //! Choices the contract leaves open (fixed here, before the run): the s 330 straight for
 //! F-TOUCH, the 50 m/s speed, the unobstructed run being the same car on the racing line at
-//! the same speed, "stations" being the unobstructed run's `(s, v)` samples interpolated, and
-//! the grace of 5 s after the Beached latch for the stop.
+//! the same speed, "stations" being the unobstructed run's `(s, v)` samples interpolated, the
+//! grace of 5 s after the Beached latch for the stop, and the F-BEACH baseline being the same traffic
+//! with an ego far away and no blocker.
 #![allow(dead_code)]
 
 use sim_core::{
@@ -83,7 +95,25 @@ const DENSE_CARS: usize = 23;
 const RELEASE_OVERRIDE_TICKS: usize = 192;
 const RELEASE_THROTTLE_FROM: usize = 132;
 
-const S1_FINISH_S: u64 = 90;
+/// D1 pose (section 11.2): car 22 of the mixed race at tick 139410-141810.
+const D1_S: f64 = 2388.65;
+const D1_T: f64 = -13.68;
+const D1_PSI_RAD: f64 = -113.0 * std::f64::consts::PI / 180.0;
+const D1_POS_TOL_M: f64 = 0.5;
+const D1_PSI_TOL_RAD: f64 = 5.0 * std::f64::consts::PI / 180.0;
+/// 20 s of scripted controls after the placement.
+const D1_SCRIPT_TICKS: u64 = 20 * 60;
+const D1_STEER: f64 = -1.0;
+const D1_THROTTLE: f64 = 0.34;
+/// Tyres of S1 / F-DENSE (g about 0.93).
+const D1_WEAR: f64 = 0.30;
+const D1_TEMP_C: f64 = 98.0;
+/// F-BEACH blocker: centre this far ahead of the ego, same t, held at brake 1.0.
+const BLOCKER_AHEAD_M: f64 = 8.0;
+const BEACH_BRAKE_MIN: f64 = 0.9;
+const TOUCH_SETUP_TOL_M: f64 = 0.10;
+
+const S1_FINISH_S: u64 = 120;
 const S2_DONE_S: u64 = 95;
 const BEACH_BY_S: u64 = 95;
 const BEACH_RUN_S: u64 = 120;
@@ -94,8 +124,8 @@ const TRAFFIC_RATIO: f64 = 0.9;
 const RUN_FINISH_S: u64 = 60;
 const RUN_GRAVEL_STOP_S: u64 = 5;
 const DENSE_BLOCKED_S: u64 = 45;
-const DENSE_FINISH_S: u64 = 120;
-const DENSE_RUN_S: u64 = 130;
+const DENSE_FINISH_S: u64 = 165;
+const DENSE_RUN_S: u64 = 175;
 const GRASS_FINISH_S: u64 = 60;
 
 // ---------------------------------------------------------------------------------------
@@ -285,6 +315,13 @@ struct Log {
     v_after_beached_max: f64,
     /// Throttle of the last tick.
     last_throttle: f64,
+    /// Brake of the last tick.
+    last_brake: f64,
+    /// Largest throttle / smallest brake from the Beached latch on.
+    max_throttle_after_beached: f64,
+    min_brake_after_beached: f64,
+    /// Body beyond the limit at the release tick (F-TOUCH set-up check).
+    body_at_release: f64,
     speed: Vec<(f64, f64)>,
 }
 
@@ -293,6 +330,7 @@ impl Log {
         Log {
             peak_beyond: f64::NEG_INFINITY,
             peak_body: f64::NEG_INFINITY,
+            min_brake_after_beached: f64::INFINITY,
             ..Default::default()
         }
     }
@@ -310,6 +348,7 @@ impl Log {
             self.first_back = Some(k);
         }
         self.last_throttle = e.vehicle.state().last_input.throttle;
+        self.last_brake = e.vehicle.state().last_input.brake;
         let d = w.driver(VehicleId(i)).unwrap();
         let (active, episodes) = d.rejoin_status();
         self.episodes = episodes;
@@ -319,6 +358,14 @@ impl Log {
             self.first_crawl_tick_sim = d.beached().map(|b| b.first_crawl_tick);
             self.beached_on_gravel = w.track().surface_at(e.coord) == SurfaceKind::Gravel;
             self.beached_d_in = d_in(w, i);
+        }
+        if self.beached_at.is_some() {
+            self.max_throttle_after_beached = self
+                .max_throttle_after_beached
+                .max(e.vehicle.state().last_input.throttle);
+            self.min_brake_after_beached = self
+                .min_brake_after_beached
+                .min(e.vehicle.state().last_input.brake);
         }
         if let Some(b) = self.beached_at {
             if k >= b + BEACH_STOP_GRACE_S * HZ {
@@ -539,6 +586,8 @@ enum Start {
     Rolling { s: f64, outside: f64, speed: f64 },
     /// Baseline: on the racing line far from the traffic, at 50 m/s.
     Away { s: f64 },
+    /// Section 11.2: stopped at the D1 pose, 20 s of scripted controls, then the Driver.
+    D1Pose,
 }
 
 struct Scenario {
@@ -549,6 +598,8 @@ struct Scenario {
     traffic_n: usize,
     spacing: f64,
     seconds: u64,
+    /// F-BEACH: a blocker (car 1) held at brake 1.0, `BLOCKER_AHEAD_M` ahead of the ego.
+    blocker: bool,
 }
 
 struct Outcome {
@@ -565,9 +616,67 @@ fn side_any(w: &World, s: f64) -> f64 {
     -1.0
 }
 
+/// A world with only car 0, at the D1 pose after 20 s of scripted controls (printed).
+fn d1_pose_world(cfg: ConsumablesConfig) -> World {
+    let (mut s0, mut t0) = (D1_S, D1_T);
+    for trial in 0..10 {
+        let mut w = world(Some(cfg));
+        spawn_rolling(&mut w, s0, t0, 0.0);
+        scripted_turn(&mut w, D1_PSI_RAD);
+        let (s_end, t_end, p_end) = {
+            let e = &w.vehicles()[0];
+            (e.coord.s, e.coord.t, psi(&w, 0))
+        };
+        let ds = w.track().signed_delta_s(s_end, D1_S);
+        let ok = ds.abs() <= D1_POS_TOL_M
+            && (t_end - D1_T).abs() <= D1_POS_TOL_M
+            && wrap_angle(p_end - D1_PSI_RAD).abs() <= D1_PSI_TOL_RAD;
+        println!(
+            "D1 pose trial {trial}: s {s_end:.2} t {t_end:.2} psi {:.1} deg (goal s {D1_S} t {D1_T} psi -113), ok {ok}",
+            p_end.to_degrees()
+        );
+        if ok {
+            let start = w.vehicles()[0].vehicle.state().position;
+            for k in 0..D1_SCRIPT_TICKS {
+                override_car0(
+                    &mut w,
+                    ControlInput {
+                        steer: D1_STEER,
+                        throttle: D1_THROTTLE,
+                        brake: 0.0,
+                        clutch: 0.0,
+                        gear: 1,
+                        drs: false,
+                    },
+                );
+                if (k + 1) % (5 * HZ) == 0 {
+                    let e = &w.vehicles()[0];
+                    println!(
+                        "D1 script {:>2} s: v {:.3} m/s, travel {:.3} m, s {:.2} t {:.2} psi {:.1} deg",
+                        (k + 1) / HZ,
+                        e.vehicle.state().forward_speed(),
+                        (e.vehicle.state().position - start).length(),
+                        e.coord.s,
+                        e.coord.t,
+                        psi(&w, 0).to_degrees()
+                    );
+                }
+            }
+            return w;
+        }
+        s0 += w.track().signed_delta_s(D1_S, s_end);
+        t0 += D1_T - t_end;
+    }
+    panic!("the D1 pose could not be placed");
+}
+
 fn run(sc: &Scenario) -> Outcome {
-    let mut w = world(Some(sc.cfg));
+    let mut w = match sc.start {
+        Start::D1Pose => d1_pose_world(sc.cfg),
+        _ => world(Some(sc.cfg)),
+    };
     match sc.start {
+        Start::D1Pose => {}
         Start::RestB { s, outside } | Start::Rest { s, outside } => {
             let side = side_any(&w, s);
             let t = t_outside(&w, s, side, outside);
@@ -584,6 +693,13 @@ fn run(sc: &Scenario) -> Outcome {
             spawn_rolling(&mut w, s, t, TRAFFIC_SPEED_MPS);
         }
     }
+    if sc.blocker {
+        let s = w.vehicles()[0].coord.s;
+        let t = w.vehicles()[0].coord.t;
+        let sb = w.track().wrap_s(s + BLOCKER_AHEAD_M);
+        spawn_rolling(&mut w, sb, t, 0.0);
+    }
+    let first_traffic = w.vehicles().len();
     add_traffic(&mut w, sc.traffic_s, sc.traffic_n, sc.spacing);
     if let Start::RestB { .. } = sc.start {
         for k in 0..RELEASE_OVERRIDE_TICKS {
@@ -603,16 +719,33 @@ fn run(sc: &Scenario) -> Outcome {
     let mut log = Log::new();
     let n = w.vehicles().len();
     let mut prev_s: Vec<f64> = w.vehicles().iter().map(|e| e.coord.s).collect();
-    let mut pass_speed: Vec<Option<f64>> = vec![None; n - 1];
+    let mut pass_speed: Vec<Option<f64>> = vec![None; n - first_traffic];
     for _ in 0..sc.seconds * HZ {
-        step_free(&mut w);
+        if sc.blocker {
+            let mut o: Vec<Option<ControlInput>> = vec![None; n];
+            o[1] = Some(ControlInput {
+                steer: 0.0,
+                throttle: 0.0,
+                brake: 1.0,
+                clutch: 0.0,
+                gear: 1,
+                drs: false,
+            });
+            w.step_sim_tick_with_overrides(&o);
+        } else {
+            step_free(&mut w);
+        }
         log.observe(&w, 0);
-        for j in 1..n {
+        for j in first_traffic..n {
             let e = &w.vehicles()[j];
             let before = w.track().signed_delta_s(prev_s[j], STRAND_S);
             let after = w.track().signed_delta_s(e.coord.s, STRAND_S);
-            if pass_speed[j - 1].is_none() && before >= 0.0 && after <= 0.0 && before < 50.0 {
-                pass_speed[j - 1] = Some(e.vehicle.state().forward_speed());
+            if pass_speed[j - first_traffic].is_none()
+                && before >= 0.0
+                && after <= 0.0
+                && before < 50.0
+            {
+                pass_speed[j - first_traffic] = Some(e.vehicle.state().forward_speed());
             }
             prev_s[j] = e.coord.s;
         }
@@ -623,7 +756,7 @@ fn run(sc: &Scenario) -> Outcome {
 fn report(label: &str, o: &Outcome) {
     let l = &o.log;
     println!(
-        "{label}: finished {} | beached {} (first crawl tick {:?}, on gravel {}, d_in {:.2}, v after {:.3}, throttle {:.2}) | episodes {} crawls {} | contacts {} | stopped total {:.1} s longest {:.1} s (gravel longest {:.1} s) | blocked longest {:.1} s | peak beyond {:.2} m, |psi| max {:.0} deg, first all wheels back {}",
+        "{label}: finished {} | beached {} (first crawl tick {:?}, on gravel {}, d_in {:.2}, v after {:.3}, throttle {:.2}, brake {:.2}, min brake after {:.2}, max throttle after {:.2}) | episodes {} crawls {} | contacts {} | stopped total {:.1} s longest {:.1} s (gravel longest {:.1} s) | blocked longest {:.1} s | peak beyond {:.2} m, |psi| max {:.0} deg, first all wheels back {}",
         Log::secs(l.finished_at),
         Log::secs(l.beached_at),
         l.first_crawl_tick_sim,
@@ -631,6 +764,9 @@ fn report(label: &str, o: &Outcome) {
         l.beached_d_in,
         l.v_after_beached_max,
         l.last_throttle,
+        l.last_brake,
+        l.min_brake_after_beached,
+        l.max_throttle_after_beached,
         l.episodes,
         l.crawls,
         l.contacts,
@@ -668,14 +804,33 @@ fn strand_scenario(cfg: ConsumablesConfig, n: usize, spacing: f64, seconds: u64)
         traffic_n: n,
         spacing,
         seconds,
+        blocker: false,
     }
 }
 
+/// S1 / S2 / F-DENSE / D1 g 0.60: the D1 pose (section 11.2).
+fn d1_scenario(cfg: ConsumablesConfig, n: usize, spacing: f64, seconds: u64) -> Scenario {
+    Scenario {
+        start: Start::D1Pose,
+        ..strand_scenario(cfg, n, spacing, seconds)
+    }
+}
+
+/// Tyres of S1 / F-DENSE: wear 0.30, T 98 C.
+fn d1_cfg_high() -> ConsumablesConfig {
+    let c = ConsumablesConfig::race_default().compound.unwrap();
+    println!(
+        "tyres D1 g 0.93: wear {D1_WEAR}, T {D1_TEMP_C} C, g {:.4}",
+        c.grip_factor(D1_TEMP_C, D1_WEAR)
+    );
+    config(D1_WEAR, D1_TEMP_C)
+}
+
 #[test]
-#[ignore = "F-STRAND S1 (docs/rejoin-fix.md 10.4)"]
+#[ignore = "S1 from the D1 pose (docs/rejoin-fix.md 11.4)"]
 fn f_strand_s1() {
-    let o = run(&strand_scenario(
-        cfg_for_g(G_HIGH),
+    let o = run(&d1_scenario(
+        d1_cfg_high(),
         STRAND_CARS,
         SPACING_2S_M,
         S1_FINISH_S + 10,
@@ -686,14 +841,15 @@ fn f_strand_s1() {
         format!("back inside and finished <= {S1_FINISH_S} s"),
         within_s(o.log.finished_at, S1_FINISH_S),
     );
+    v.check("not Beached", o.log.beached_at.is_none());
     v.check("0 contacts", o.log.contacts == 0);
     v.finish();
 }
 
 #[test]
-#[ignore = "F-STRAND S2 (docs/rejoin-fix.md 10.4)"]
+#[ignore = "S2 from the D1 pose (docs/rejoin-fix.md 11.4)"]
 fn f_strand_s2() {
-    let o = run(&strand_scenario(
+    let o = run(&d1_scenario(
         cfg_for_g(G_LOW),
         STRAND_CARS,
         SPACING_2S_M,
@@ -728,15 +884,16 @@ fn traffic_ratio(with: &Outcome, without: &Outcome) -> (f64, usize) {
 }
 
 #[test]
-#[ignore = "F-BEACH (docs/rejoin-fix.md 10.4)"]
+#[ignore = "F-BEACH (docs/rejoin-fix.md 11.3)"]
 fn f_beach() {
-    let cfg = cfg_for_g(G_BEACH);
-    let o = run(&strand_scenario(
-        cfg,
-        STRAND_CARS,
-        SPACING_2S_M,
-        BEACH_RUN_S,
-    ));
+    let cfg = cfg_for_g(G_HIGH);
+    let mut sc = strand_scenario(cfg, STRAND_CARS, SPACING_2S_M, BEACH_RUN_S);
+    sc.start = Start::Rest {
+        s: STRAND_S,
+        outside: STRAND_OUTSIDE_M,
+    };
+    sc.blocker = true;
+    let o = run(&sc);
     report("F-BEACH", &o);
     let mut base = strand_scenario(cfg, STRAND_CARS, SPACING_2S_M, 60);
     base.start = Start::Away {
@@ -754,12 +911,31 @@ fn f_beach() {
         "on gravel, d_in > 0.3, v < 0.1 from 5 s after, throttle 0 at the end",
         beached_ok(&o.log),
     );
+    v.check(
+        format!("throttle 0 and brake >= {BEACH_BRAKE_MIN} from the latch to the end"),
+        o.log.beached_at.is_some()
+            && o.log.max_throttle_after_beached == 0.0
+            && o.log.min_brake_after_beached >= BEACH_BRAKE_MIN,
+    );
     v.check("0 contacts", o.log.contacts == 0);
     v.check(
-        format!("traffic speed at the station >= {TRAFFIC_RATIO} of a run without the car"),
+        format!("traffic speed at the station >= {TRAFFIC_RATIO} of a run without these cars"),
         n == STRAND_CARS && ratio >= TRAFFIC_RATIO,
     );
     v.finish();
+}
+
+/// Report only (section 11.3): the D1 pose at g 0.60 ends finished or Beached.
+#[test]
+#[ignore = "D1 pose g 0.60, report only (docs/rejoin-fix.md 11.3)"]
+fn f_d1_g060_report() {
+    let o = run(&d1_scenario(
+        cfg_for_g(G_BEACH),
+        STRAND_CARS,
+        SPACING_2S_M,
+        BEACH_RUN_S,
+    ));
+    report("D1 pose g0.60 (report only)", &o);
 }
 
 fn run_scenario(cfg: ConsumablesConfig) -> Scenario {
@@ -774,6 +950,7 @@ fn run_scenario(cfg: ConsumablesConfig) -> Scenario {
         traffic_n: STRAND_CARS,
         spacing: SPACING_2S_M,
         seconds: RUN_FINISH_S + 20,
+        blocker: false,
     }
 }
 
@@ -808,10 +985,10 @@ fn f_run_g076() {
 }
 
 #[test]
-#[ignore = "F-DENSE (docs/rejoin-fix.md 10.4)"]
+#[ignore = "F-DENSE from the D1 pose (docs/rejoin-fix.md 11.4)"]
 fn f_dense() {
-    let o = run(&strand_scenario(
-        cfg_for_g(G_HIGH),
+    let o = run(&d1_scenario(
+        d1_cfg_high(),
         DENSE_CARS,
         SPACING_1S_M,
         DENSE_RUN_S,
@@ -843,6 +1020,7 @@ fn f_grass() {
         traffic_n: STRAND_CARS,
         spacing: SPACING_2S_M,
         seconds: GRASS_FINISH_S + 20,
+        blocker: false,
     };
     let o = run(&sc);
     report("F-GRASS", &o);
@@ -913,6 +1091,7 @@ fn touch_run(cfg: Option<ConsumablesConfig>, level: Option<f64>) -> Log {
     };
     spawn_rolling(&mut w, TOUCH_S, t, TOUCH_SPEED_MPS);
     let mut log = Log::new();
+    log.body_at_release = body_beyond(&w, 0);
     for _ in 0..(TOUCH_WINDOW_S + 5) * HZ {
         step_free(&mut w);
         log.observe(&w, 0);
@@ -952,15 +1131,16 @@ fn f_touch() {
                 .map(|&(s, vv)| vv / speed_at(&base.speed, s))
                 .fold(f64::INFINITY, f64::min);
             println!(
-                "F-TOUCH {label} level {level}: peak body {:.3} m, episodes {}, worst speed ratio {worst:.3}, wheels back {}, contacts {}",
+                "F-TOUCH {label} level {level}: body at release {:.3} m, peak body (report) {:.3} m, episodes {}, worst speed ratio {worst:.3}, wheels back {}, contacts {}",
+                l.body_at_release,
                 l.peak_body,
                 l.episodes,
                 Log::secs(l.first_back),
                 l.contacts
             );
             v.check(
-                format!("{label} {level}: peak body within {TOUCH_PEAK_TOL_M} m of the level"),
-                (l.peak_body - level).abs() <= TOUCH_PEAK_TOL_M,
+                format!("{label} {level}: set-up: body beyond at the release tick within {TOUCH_SETUP_TOL_M} m of the level"),
+                (l.body_at_release - level).abs() <= TOUCH_SETUP_TOL_M,
             );
             v.check(format!("{label} {level}: episodes 0"), l.episodes == 0);
             v.check(
