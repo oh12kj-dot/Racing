@@ -65,6 +65,7 @@ pub use model::{DriverModel, DriverModelError, DriverState};
 pub use perception::{NeighbourTruth, PerceivedCar, PerceivedGap, PerceivedSelf, Perception};
 pub use planner::{OffsetPath, Plan, PlanOffset, Planner};
 pub use predictive::PredictiveStatus;
+pub use rejoin::BeachedInfo;
 pub use snapshot::{SnapshotIssue, TrafficSnapshot};
 pub use traffic_gate::projected_half_extents;
 pub use traffic_view::TrafficView;

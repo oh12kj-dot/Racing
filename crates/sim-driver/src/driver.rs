@@ -472,6 +472,8 @@ impl Driver {
         // the speed. `None` without an entry condition (bitwise unchanged).
         let rejoin_cmd = self.rejoin.update(
             &RejoinInput {
+                tick: obs.sim_tick,
+                grip: self.last_grip.map(|g| g.g_plan),
                 perceived: &perceived,
                 track: obs.track,
                 corridor: obs.corridor,
@@ -620,8 +622,9 @@ impl Driver {
         // 新規開始する横経路の所有者タグ（値・分岐には影響しない。TASK-4-8 B2-1）。
         self.planner.set_target_owner(target_owner);
         self.planner.set_speed_cap(match rejoin_cmd {
-            Some(c) => Some(yield_out.cap.map_or(c.speed_cap, |y| y.min(c.speed_cap))),
-            None => yield_out.cap,
+            Some(c) if !c.settle => Some(yield_out.cap.map_or(c.speed_cap, |y| y.min(c.speed_cap))),
+            // Settle (docs/rejoin-fix.md 3.2) sets no cap of its own.
+            _ => yield_out.cap,
         });
         let intent = match rejoin_cmd {
             Some(_) => DriverIntent {
@@ -714,9 +717,54 @@ impl Driver {
             .lock_release
             .apply(front_slip, stabilise.speed, input.brake);
         if let Some(c) = rejoin_cmd {
-            input.steer = c.steer;
-            input.throttle = input.throttle.min(c.throttle_cap);
-            input.clutch = input.clutch.min(crate::rejoin::REJOIN_CLUTCH_MAX);
+            use crate::rejoin::Drive;
+            if c.settle {
+                // Settle: the Controller keeps the steering; lift and brake lightly.
+                input.throttle = 0.0;
+                input.brake = input.brake.min(crate::rejoin::REJOIN_SETTLE_BRAKE_MAX);
+            } else {
+                match c.drive {
+                    Drive::Law => {
+                        input.steer = c.steer;
+                        input.throttle = input.throttle.min(c.throttle_cap);
+                        input.clutch = input.clutch.min(crate::rejoin::REJOIN_CLUTCH_MAX);
+                    }
+                    Drive::Roll => {
+                        use crate::rejoin::*;
+                        input.steer = c.steer;
+                        input.gear = 1;
+                        input.clutch = REJOIN_CLUTCH_MAX;
+                        input.throttle = if perceived.speed < GRAVEL_ROLL_THROTTLE_BELOW_MPS {
+                            GRAVEL_ROLL_THROTTLE
+                        } else {
+                            0.0
+                        };
+                    }
+                    Drive::Crawl => {
+                        input.steer = c.steer;
+                        input.gear = 1;
+                        input.clutch = 0.0;
+                        input.throttle = crate::rejoin::GRAVEL_CRAWL_THROTTLE;
+                    }
+                    Drive::Beached => {
+                        input.steer = 0.0;
+                        input.gear = 1;
+                        input.throttle = 0.0;
+                        input.brake = 1.0;
+                    }
+                }
+            }
+            // Gravel (section 10.2): rolling drag alone slows the car; the Planner's brake
+            // is allowed only for a perceived car overlapping laterally within 15 m ahead.
+            if c.gravel && c.drive != Drive::Beached {
+                if c.overlap {
+                    if input.brake > 0.0 {
+                        input.throttle = 0.0;
+                    }
+                } else {
+                    input.brake = 0.0;
+                }
+            }
         }
 
         // confidence / ミス更新（次 tick 以降に効く。真値で判定する）。
@@ -893,6 +941,15 @@ impl Driver {
     /// Whether the REJOIN-1 off-track rejoin is active, and how many rejoins have started.
     pub fn rejoin_status(&self) -> (bool, u32) {
         (self.rejoin.active(), self.rejoin.episodes)
+    }
+    /// The Beached record (tick, first-Crawl tick, perceived grip), or `None`. Read-only
+    /// telemetry and the 6B DNF input; nothing in the control path reads it.
+    pub fn beached(&self) -> Option<crate::rejoin::BeachedInfo> {
+        self.rejoin.beached()
+    }
+    /// Crawls started in the current REJOIN episode. Read-only telemetry.
+    pub fn rejoin_crawls(&self) -> u32 {
+        self.rejoin.crawls
     }
     /// REJOIN telemetry `(throttle ceiling, gate T blocked)` of the latest tick. Read-only.
     pub fn rejoin_telemetry(&self) -> (f64, bool) {

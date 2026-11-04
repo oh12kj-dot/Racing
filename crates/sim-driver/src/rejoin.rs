@@ -10,10 +10,13 @@ use crate::perception::{PerceivedCar, PerceivedSelf};
 use crate::traffic_gate::projected_half_extents;
 use sim_line::{Corridor, Trajectory};
 use sim_math::{clamp, wrap_angle};
-use sim_track::Track;
+use sim_track::{SurfaceKind, Track, TrackCoord};
 
-/// A wheel corner this far beyond the point-wise limits starts the rejoin [m].
-pub const REJOIN_ENTRY_BEYOND_M: f64 = 1.0;
+/// Settle regime (docs/rejoin-fix.md 3.2): above this speed the ordinary Controller steers
+/// and the rejoin only lifts and brakes lightly [m/s].
+pub const REJOIN_SETTLE_SPEED_MPS: f64 = 15.0;
+/// Brake ceiling while settling (about 0.4 g, leaving lateral grip on grass).
+pub const REJOIN_SETTLE_BRAKE_MAX: f64 = 0.30;
 /// A heading error above this at a low speed starts the rejoin [rad] (60°).
 pub const REJOIN_ENTRY_HEADING_RAD: f64 = std::f64::consts::FRAC_PI_3;
 /// The speed below which the heading condition applies [m/s].
@@ -22,8 +25,22 @@ pub const REJOIN_ENTRY_SPEED_MPS: f64 = 15.0;
 pub const REJOIN_SPEED_CAP_MPS: f64 = 10.0;
 /// Minimum distance ahead of the rejoin point [m]; it is at least `2 |Δt|`.
 pub const REJOIN_AIM_MIN_M: f64 = 20.0;
-/// A car within this distance behind blocks crossing back inside the limits [m].
+/// Upper bound of the distance behind within which a car blocks crossing back [m].
 pub const REJOIN_GATE_BEHIND_M: f64 = 150.0;
+/// Floor of the rejoin-back gate: a car this close behind always blocks [m].
+pub const REJOIN_GATE_FLOOR_M: f64 = 25.0;
+/// Time gap demanded at the start of an episode [s] ...
+pub const REJOIN_GATE_GAP_S: f64 = 3.0;
+/// ... falling linearly to this gap [s] ...
+pub const REJOIN_GATE_GAP_MIN_S: f64 = 1.0;
+/// ... between these times blocked in the episode [s].
+pub const REJOIN_GATE_RAMP_FROM_S: f64 = 5.0;
+pub const REJOIN_GATE_RAMP_TO_S: f64 = 25.0;
+/// After the gate opens only the floor blocks for this many ticks (3 s).
+pub const REJOIN_GATE_COMMIT_TICKS: u32 = 180;
+/// Decision ticks per second (the fixed time step).
+const TICKS_PER_S: f64 = 60.0;
+const TICKS_PER_S_U32: u32 = 60;
 /// While blocked, the aim lies this far beyond the limit edge, over the half width [m].
 pub const REJOIN_HOLD_OUTSIDE_M: f64 = 1.0;
 /// The bearing that gives full lock [rad] (30°).
@@ -47,9 +64,69 @@ const REJOIN_TC_MIN: f64 = 0.05;
 /// too little torque against a run-off's rolling resistance, so the car stalls in place.
 pub const REJOIN_CLUTCH_MAX: f64 = 0.3;
 
+// ---- Gravel law (docs/rejoin-fix.md section 10.2-10.3) --------------------------------
+/// Roll state (gravel, `3 <= v <= 15`): throttle below this speed, none at or above [m/s].
+pub const GRAVEL_ROLL_THROTTLE_BELOW_MPS: f64 = 10.0;
+/// Roll state throttle (the first-run record's command: throttle 0.5 at clutch 0.3).
+pub const GRAVEL_ROLL_THROTTLE: f64 = 0.5;
+/// Below this speed on gravel the Low state applies (and Crawl may start) [m/s].
+pub const GRAVEL_LOW_SPEED_MPS: f64 = 3.0;
+/// Crawl starts when the car travelled less than this over the last `GRAVEL_STUCK_WINDOW_S` [m].
+pub const GRAVEL_STUCK_TRAVEL_M: f64 = 2.0;
+/// The stuck window [s] (sampled once a second).
+pub const GRAVEL_STUCK_WINDOW_S: usize = 10;
+/// Crawl: fixed throttle.
+pub const GRAVEL_CRAWL_THROTTLE: f64 = 0.32;
+/// Crawl: steering magnitude limit.
+pub const GRAVEL_CRAWL_STEER_MAX: f64 = 0.15;
+/// Crawl lasts at most this many ticks (30 s).
+pub const GRAVEL_CRAWL_TICKS: u32 = 1800;
+/// A Crawl that covered less than this in its 30 s ends Beached [m].
+pub const GRAVEL_CRAWL_MIN_TRAVEL_M: f64 = 10.0;
+/// Beached requires the innermost body point at least this far beyond the limit [m].
+pub const GRAVEL_BEACHED_D_IN_M: f64 = 0.3;
+/// A perceived car overlapping laterally within this distance ahead allows braking [m].
+pub const GRAVEL_BRAKE_EXCEPTION_M: f64 = 15.0;
+/// Position samples kept (one per second): the oldest is 10 to 11 s old.
+const HIST_N: usize = GRAVEL_STUCK_WINDOW_S + 1;
+
+/// How the throttle, gear and clutch are commanded this tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Drive {
+    /// REJOIN-1 law (traction limit, clutch ceiling) or, with `settle`, lift and brake.
+    Law,
+    /// Gravel Roll: gear 1, clutch 0.3, throttle 0.5 below 10 m/s, 0 above.
+    Roll,
+    /// Gravel Crawl: gear 1, clutch 0, fixed throttle, steering limited.
+    Crawl,
+    /// Latched end state: throttle 0, brake 1, steer 0, gear 1.
+    Beached,
+}
+
+/// Read-only record of a Beached car (the 6B DNF input; classification is not done here).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BeachedInfo {
+    /// Decision tick at which the car latched Beached.
+    pub tick: u64,
+    /// Decision tick at which the episode's first Crawl began.
+    pub first_crawl_tick: u64,
+    /// The driver's perceived grip `g_plan` at the first Crawl (`None` without a belief).
+    pub grip_at_first_crawl: Option<f64>,
+}
+
 /// What the rejoin imposes this tick.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct RejoinCommand {
+    /// Throttle / gear / clutch mode (gravel law).
+    pub drive: Drive,
+    /// The driver's centre is on gravel: the brake is zero unless `overlap`.
+    pub gravel: bool,
+    /// A perceived car overlaps laterally within 15 m ahead: the Planner's brake is allowed.
+    pub overlap: bool,
+    /// Settle regime: the ordinary Controller keeps the steering and the clutch, the rejoin
+    /// sets no speed cap, the throttle is lifted and the brake is limited. `steer`,
+    /// `speed_cap` and `blocked` carry no meaning then.
+    pub settle: bool,
     /// Steering command in [-1, 1] (`ControlInput` convention: positive right).
     pub steer: f64,
     /// Speed cap [m/s].
@@ -69,14 +146,40 @@ pub(crate) struct Rejoin {
     turn: f64,
     /// Current throttle ceiling of the traction limit.
     throttle_cap: f64,
+    /// Ticks the rejoin-back gate has blocked in this episode (monotone, never reset).
+    blocked_ticks: u32,
+    /// Ticks left in which only the gate floor blocks (after the gate opened).
+    commit_ticks: u32,
+    /// The gate blocked on the previous tick.
+    was_blocked: bool,
     /// Number of rejoin episodes started (telemetry).
     pub episodes: u32,
     /// Gate T verdict of the latest tick (telemetry only; never read by the control law).
     last_blocked: bool,
+    /// Ticks since the episode started (drives the one-second position samples).
+    age: u32,
+    /// Track positions `(s, t)` sampled once a second (ring).
+    hist: [(f64, f64); HIST_N],
+    /// Crawl in progress.
+    crawling: bool,
+    /// Ticks the current Crawl has run.
+    crawl_ticks: u32,
+    /// Position at the start of the current Crawl.
+    crawl_from: (f64, f64),
+    /// Crawls started in this episode.
+    pub crawls: u32,
+    /// Tick and perceived grip of the episode's first Crawl.
+    first_crawl: Option<(u64, Option<f64>)>,
+    /// Latched Beached state (never reset).
+    beached: Option<BeachedInfo>,
 }
 
 /// The inputs of one rejoin tick.
 pub(crate) struct RejoinInput<'a> {
+    /// Absolute decision tick (telemetry stamps only).
+    pub tick: u64,
+    /// The driver's perceived grip `g_plan` (stamped on the first Crawl; never read by a law).
+    pub grip: Option<f64>,
     pub perceived: &'a PerceivedSelf,
     pub track: &'a Track,
     pub corridor: &'a Corridor,
@@ -85,6 +188,23 @@ pub(crate) struct RejoinInput<'a> {
     pub half_width: f64,
     /// Largest driven (rear) wheel slip ratio, felt like the front lock of `lock_release`.
     pub rear_slip: f64,
+}
+
+/// The time gap demanded after `tau` seconds blocked in the episode [s].
+pub(crate) fn gate_gap_s(tau: f64) -> f64 {
+    if tau <= REJOIN_GATE_RAMP_FROM_S {
+        REJOIN_GATE_GAP_S
+    } else if tau >= REJOIN_GATE_RAMP_TO_S {
+        REJOIN_GATE_GAP_MIN_S
+    } else {
+        let f = (tau - REJOIN_GATE_RAMP_FROM_S) / (REJOIN_GATE_RAMP_TO_S - REJOIN_GATE_RAMP_FROM_S);
+        REJOIN_GATE_GAP_S + f * (REJOIN_GATE_GAP_MIN_S - REJOIN_GATE_GAP_S)
+    }
+}
+
+/// How far behind a car blocks the ego: `min(150, 25 + h * max(s_dot - v, 0))` [m].
+pub(crate) fn gate_distance_m(h: f64, s_dot: f64, v: f64) -> f64 {
+    (REJOIN_GATE_FLOOR_M + h * (s_dot - v).max(0.0)).min(REJOIN_GATE_BEHIND_M)
 }
 
 impl Rejoin {
@@ -109,26 +229,46 @@ impl Rejoin {
         // Body yaw relative to the track tangent.
         let psi = wrap_angle(p.heading_error + i.trajectory.heading_offset_at(s));
         let (right, left) = i.corridor.limit_bounds(s);
+        let (_, ext) = projected_half_extents(i.half_length, i.half_width, psi);
+        // How far the innermost body point is beyond the limit: positive only when the whole
+        // body is outside (a driver running wide is not "off the track").
+        let d_in = (right - (p.t + ext)).max((p.t - ext) - left);
         if !self.active {
-            let (_, ext) = projected_half_extents(i.half_length, i.half_width, psi);
-            let beyond = (right - (p.t - ext)).max((p.t + ext) - left);
             let spun = p.heading_error.abs() > REJOIN_ENTRY_HEADING_RAD
                 && p.speed < REJOIN_ENTRY_SPEED_MPS;
-            if !(beyond > REJOIN_ENTRY_BEYOND_M || spun) {
+            if !(d_in > 0.0 || spun) {
                 return None;
             }
             self.active = true;
             self.clear_ticks = 0;
             self.turn = 0.0;
             self.throttle_cap = REJOIN_TC_MAX;
+            self.blocked_ticks = 0;
+            self.commit_ticks = 0;
+            self.was_blocked = false;
+            self.age = 0;
+            self.crawling = false;
+            self.crawl_ticks = 0;
+            self.crawls = 0;
+            self.first_crawl = None;
             self.episodes = self.episodes.saturating_add(1);
+        }
+        // Beached is latched until the finish: controls only, no retry (section 10.3).
+        if self.beached.is_some() {
+            self.last_blocked = false;
+            return Some(RejoinCommand::beached());
+        }
+        let settle = p.speed > REJOIN_SETTLE_SPEED_MPS;
+        // Abort: a wheel is back inside the limits while settling; it was a wide run.
+        if settle && d_in <= 0.0 {
+            self.end_episode();
+            return None;
         }
         // Exit: inside the limits and nearly aligned for 1 s.
         if p.within_limits && p.heading_error.abs() < REJOIN_EXIT_HEADING_RAD {
             self.clear_ticks += 1;
             if self.clear_ticks >= REJOIN_EXIT_TICKS {
-                self.active = false;
-                self.clear_ticks = 0;
+                self.end_episode();
                 return None;
             }
         } else {
@@ -142,12 +282,39 @@ impl Rejoin {
         let s_rj = i.track.wrap_s(s + ahead);
         let (lo, hi) = engagement_bounds(i.corridor, s_rj, i.half_width);
         let outside = !p.within_limits;
-        // Gate T: a car behind (or alongside) within 150 m keeps the ego outside.
-        let blocked = outside
-            && cars.into_iter().any(|c| {
-                let sum_hl = i.half_length + c.half_length;
-                c.ds >= -REJOIN_GATE_BEHIND_M && c.ds <= sum_hl + 2.0
-            });
+        // Gate T (Return only, so a car never steers outward at speed): a car behind (or
+        // alongside) within a time gap, bounded in time, keeps the ego outside. The same
+        // pass finds a car overlapping laterally within 15 m ahead (gravel brake exception).
+        let tau = f64::from(self.blocked_ticks) / TICKS_PER_S;
+        let h = if self.commit_ticks > 0 {
+            0.0
+        } else {
+            gate_gap_s(tau)
+        };
+        let mut gate_hit = false;
+        let mut overlap = false;
+        for c in cars {
+            let sum_hl = i.half_length + c.half_length;
+            if c.ds <= sum_hl + 2.0 && -c.ds <= gate_distance_m(h, c.s_dot, p.speed) {
+                gate_hit = true;
+            }
+            if c.ds > 0.0
+                && c.ds - sum_hl <= GRAVEL_BRAKE_EXCEPTION_M
+                && (c.t - p.t).abs() < i.half_width + c.half_width
+            {
+                overlap = true;
+            }
+        }
+        let blocked = !settle && outside && gate_hit;
+        if blocked {
+            self.blocked_ticks = self.blocked_ticks.saturating_add(1);
+            self.commit_ticks = 0;
+        } else if !settle && self.was_blocked {
+            self.commit_ticks = REJOIN_GATE_COMMIT_TICKS;
+        } else if self.commit_ticks > 0 {
+            self.commit_ticks -= 1;
+        }
+        self.was_blocked = blocked;
         let t_aim = if blocked {
             let (r_rj, l_rj) = i.corridor.limit_bounds(s_rj);
             let hold = i.half_width + REJOIN_HOLD_OUTSIDE_M;
@@ -160,13 +327,36 @@ impl Rejoin {
             clamp(p.t, lo, hi)
         };
 
+        // Gravel law (section 10.2): the surface under the driver's own centre.
+        let gravel = i.track.surface_at(TrackCoord::new(p.s, p.t)) == SurfaceKind::Gravel;
+        // One position sample a second, for the stuck test.
+        let pos = (p.s, p.t);
+        if self.age % TICKS_PER_S_U32 == 0 {
+            self.hist[(self.age / TICKS_PER_S_U32) as usize % HIST_N] = pos;
+        }
+        self.age = self.age.saturating_add(1);
+
+        if settle {
+            self.last_blocked = false;
+            return Some(RejoinCommand {
+                drive: Drive::Law,
+                gravel,
+                overlap,
+                settle: true,
+                steer: 0.0,
+                speed_cap: REJOIN_SPEED_CAP_MPS,
+                throttle_cap: 0.0,
+                blocked: false,
+            });
+        }
+
         // Bearing of the aim in the vehicle frame (positive left), with hysteresis behind.
         let bearing = wrap_angle((t_aim - p.t).atan2(ahead) - psi);
         if bearing.abs() <= REJOIN_HYSTERESIS_BEARING_RAD || self.turn == 0.0 {
             self.turn = if bearing >= 0.0 { 1.0 } else { -1.0 };
         }
         // A bearing to the left (positive) needs a left (negative) steering command.
-        let steer = if bearing.abs() > REJOIN_HYSTERESIS_BEARING_RAD {
+        let mut steer = if bearing.abs() > REJOIN_HYSTERESIS_BEARING_RAD {
             -self.turn
         } else {
             clamp(-bearing / REJOIN_FULL_LOCK_BEARING_RAD, -1.0, 1.0)
@@ -177,12 +367,104 @@ impl Rejoin {
             (self.throttle_cap + REJOIN_TC_UP).min(REJOIN_TC_MAX)
         };
         self.last_blocked = blocked;
+
+        // State selection on gravel; off gravel the REJOIN-1 law applies unchanged.
+        let mut drive = Drive::Law;
+        if gravel {
+            if !self.crawling && p.speed < GRAVEL_LOW_SPEED_MPS && self.stuck(i.track, pos) {
+                self.crawling = true;
+                self.crawl_ticks = 0;
+                self.crawl_from = pos;
+                self.crawls = self.crawls.saturating_add(1);
+                if self.first_crawl.is_none() {
+                    self.first_crawl = Some((i.tick, i.grip));
+                }
+            }
+            if self.crawling {
+                if p.speed >= GRAVEL_LOW_SPEED_MPS {
+                    // Moving again: Roll.
+                    self.crawling = false;
+                } else if self.crawl_ticks >= GRAVEL_CRAWL_TICKS {
+                    self.crawling = false;
+                    let covered = travel(i.track, self.crawl_from, pos);
+                    let beach = (covered < GRAVEL_CRAWL_MIN_TRAVEL_M || self.crawls >= 2)
+                        && d_in > GRAVEL_BEACHED_D_IN_M;
+                    if beach {
+                        let (first_tick, grip) = self.first_crawl.unwrap_or((i.tick, i.grip));
+                        self.beached = Some(BeachedInfo {
+                            tick: i.tick,
+                            first_crawl_tick: first_tick,
+                            grip_at_first_crawl: grip,
+                        });
+                        return Some(RejoinCommand::beached());
+                    }
+                } else {
+                    self.crawl_ticks += 1;
+                }
+            }
+            if self.crawling {
+                drive = Drive::Crawl;
+                steer = clamp(steer, -GRAVEL_CRAWL_STEER_MAX, GRAVEL_CRAWL_STEER_MAX);
+            } else if p.speed >= GRAVEL_LOW_SPEED_MPS {
+                drive = Drive::Roll;
+            }
+        } else {
+            self.crawling = false;
+        }
         Some(RejoinCommand {
+            drive,
+            gravel,
+            overlap,
+            settle: false,
             steer,
             speed_cap: REJOIN_SPEED_CAP_MPS,
             throttle_cap: self.throttle_cap,
             blocked,
         })
+    }
+
+    /// Travelled less than 2 m over the last 10 s (the oldest sample is 10 to 11 s old).
+    fn stuck(&self, track: &Track, pos: (f64, f64)) -> bool {
+        if self.age < HIST_N as u32 * TICKS_PER_S_U32 {
+            return false;
+        }
+        // `age` was advanced after the latest sample, so the latest has index (age-1)/60.
+        let latest = ((self.age - 1) / TICKS_PER_S_U32) as usize;
+        let oldest = self.hist[(latest + 1) % HIST_N];
+        travel(track, oldest, pos) < GRAVEL_STUCK_TRAVEL_M
+    }
+
+    /// Ends the episode; the counters and the Beached latch stay.
+    fn end_episode(&mut self) {
+        self.active = false;
+        self.clear_ticks = 0;
+        self.crawling = false;
+    }
+
+    /// The Beached record (read-only telemetry; the 6B DNF input).
+    pub fn beached(&self) -> Option<BeachedInfo> {
+        self.beached
+    }
+}
+
+/// Planar distance between two track positions `(s, t)` [m].
+fn travel(track: &Track, a: (f64, f64), b: (f64, f64)) -> f64 {
+    track.signed_delta_s(a.0, b.0).hypot(b.1 - a.1)
+}
+
+impl RejoinCommand {
+    /// The latched end state: throttle 0, brake 1, steer 0, gear 1.
+    fn beached() -> Self {
+        Self {
+            drive: Drive::Beached,
+            gravel: true,
+            overlap: false,
+            settle: false,
+            steer: 0.0,
+            speed_cap: REJOIN_SPEED_CAP_MPS,
+            throttle_cap: 0.0,
+            blocked: false,
+        }
     }
 }
 
@@ -234,6 +516,8 @@ mod tests {
     ) -> Option<RejoinCommand> {
         r.update(
             &RejoinInput {
+                tick: 0,
+                grip: None,
                 perceived: p,
                 track: &fx.track,
                 corridor: &fx.corridor,
@@ -297,6 +581,124 @@ mod tests {
         }
     }
 
+    /// A car aligned with the track tangent (body yaw 0) on the right, whose outermost
+    /// corner is `beyond` metres past the right limit at `s`.
+    fn right_corner_beyond(fx: &Fx, s: f64, beyond: f64, speed: f64) -> PerceivedSelf {
+        let (right, _) = fx.corridor.limit_bounds(s);
+        let t = right + 0.95 - beyond;
+        self_at(fx, s, t, speed, -fx.trajectory.heading_offset_at(s))
+    }
+
+    #[test]
+    fn u1_a_corner_beyond_the_limit_with_a_wheel_inside_does_not_start() {
+        let fx = fx();
+        let s = 360.0;
+        for beyond in [0.06, 0.9, 1.5] {
+            let mut r = Rejoin::default();
+            let p = right_corner_beyond(&fx, s, beyond, 28.0);
+            assert_eq!(step(&fx, &mut r, &p, &[]), None, "beyond {beyond}");
+            assert_eq!(r, Rejoin::default(), "no state change at {beyond}");
+        }
+        // The whole body (innermost point) beyond the limit starts it.
+        let mut r = Rejoin::default();
+        let p = right_corner_beyond(&fx, s, 2.5, 28.0);
+        assert!(step(&fx, &mut r, &p, &[]).is_some());
+        assert_eq!(r.episodes, 1);
+        // Just inside the whole-body boundary (innermost point 0.05 m inside): no start.
+        let mut r = Rejoin::default();
+        let p = right_corner_beyond(&fx, s, 1.85, 28.0);
+        assert_eq!(step(&fx, &mut r, &p, &[]), None);
+    }
+
+    #[test]
+    fn u2_settle_above_15_mps_has_no_steer_then_return_steers() {
+        let fx = fx();
+        let s = 360.0;
+        let mut r = Rejoin::default();
+        let p = right_corner_beyond(&fx, s, 3.0, 28.0);
+        let c = step(&fx, &mut r, &p, &[]).expect("starts");
+        assert!(c.settle && c.throttle_cap == 0.0, "{c:?}");
+        // Still settling one tick later.
+        assert!(step(&fx, &mut r, &p, &[]).unwrap().settle);
+        // Slower than 15 m/s: the bearing law steers back (left, negative) and caps the speed.
+        let p = right_corner_beyond(&fx, s, 3.0, 14.0);
+        let c = step(&fx, &mut r, &p, &[]).unwrap();
+        assert!(
+            !c.settle && c.steer < 0.0 && c.speed_cap == REJOIN_SPEED_CAP_MPS,
+            "{c:?}"
+        );
+    }
+
+    #[test]
+    fn u2_a_wheel_back_inside_while_settling_ends_the_episode() {
+        let fx = fx();
+        let s = 360.0;
+        let mut r = Rejoin::default();
+        let p = right_corner_beyond(&fx, s, 3.0, 28.0);
+        assert!(step(&fx, &mut r, &p, &[]).is_some());
+        let p = right_corner_beyond(&fx, s, 1.5, 28.0);
+        assert_eq!(step(&fx, &mut r, &p, &[]), None);
+        assert!(!r.active());
+        assert_eq!(r.episodes, 1);
+    }
+
+    #[test]
+    fn u3_gate_distance_is_a_time_gap_with_a_bound() {
+        // v 10 m/s: s_dot 50 / 20 at tau 0 and 25 s; the commit window has only the floor.
+        let h0 = gate_gap_s(0.0);
+        let h25 = gate_gap_s(25.0);
+        assert_eq!((h0, h25), (3.0, 1.0));
+        assert_eq!(gate_distance_m(h0, 50.0, 10.0), 145.0);
+        assert_eq!(gate_distance_m(h0, 20.0, 10.0), 55.0);
+        assert_eq!(gate_distance_m(h25, 50.0, 10.0), 65.0);
+        assert_eq!(gate_distance_m(h25, 20.0, 10.0), 35.0);
+        assert_eq!(gate_distance_m(0.0, 50.0, 10.0), 25.0);
+        // The bound: a very fast car never asks for more than 150 m.
+        assert_eq!(gate_distance_m(h0, 90.0, 0.0), 150.0);
+        // The ramp is linear between 5 s and 25 s and flat outside.
+        assert_eq!(gate_gap_s(5.0), 3.0);
+        assert!((gate_gap_s(15.0) - 2.0).abs() < 1e-12);
+        assert_eq!(gate_gap_s(100.0), 1.0);
+    }
+
+    #[test]
+    fn u3_blocking_is_bounded_in_time_and_the_commit_window_holds_the_floor() {
+        let fx = fx();
+        let s = 360.0;
+        let (right, _) = fx.corridor.limit_bounds(s);
+        let mut r = Rejoin::default();
+        let p = self_at(&fx, s, right - 10.0, 10.0, 0.0);
+        let car = |ds: f64| PerceivedCar {
+            id: 1,
+            ds,
+            t: 0.0,
+            s_dot: 50.0,
+            t_dot: 0.0,
+            yaw_rel: 0.0,
+            half_length: 2.4,
+            half_width: 0.95,
+        };
+        // A car 100 m behind at 50 m/s blocks until h(tau) < 1.875, i.e. tau 16.25 s.
+        let mut n = 0u32;
+        while step(&fx, &mut r, &p, &[car(-100.0)]).unwrap().blocked {
+            n += 1;
+            assert!(n < 3000, "never opens");
+        }
+        assert!((974..=977).contains(&n), "opened after {n} ticks");
+        // Commit: 3 s in which a car 30 m behind (above the 25 m floor) does not block ...
+        for k in 0..REJOIN_GATE_COMMIT_TICKS {
+            assert!(
+                !step(&fx, &mut r, &p, &[car(-30.0)]).unwrap().blocked,
+                "k {k}"
+            );
+        }
+        // ... and afterwards the time gap applies again (h about 1.9 s: about 100 m).
+        assert!(step(&fx, &mut r, &p, &[car(-30.0)]).unwrap().blocked);
+        // The floor always blocks, also inside the commit window.
+        let mut r = Rejoin::default();
+        assert!(step(&fx, &mut r, &p, &[car(-20.0)]).unwrap().blocked);
+    }
+
     #[test]
     fn a_car_behind_keeps_the_ego_outside() {
         let fx = fx();
@@ -321,5 +723,216 @@ mod tests {
             ..behind
         };
         assert!(!step(&fx, &mut r, &p, &[far]).unwrap().blocked);
+    }
+
+    // ---- Gravel law (section 10): state selection, Crawl timing, Beached latch -----------
+
+    const GRAVEL_S: f64 = 2392.0;
+
+    /// Centre 6 m beyond the right limit on the gravel run-off, aligned with the track.
+    fn on_gravel(fx: &Fx, speed: f64) -> PerceivedSelf {
+        let (right, _) = fx.corridor.limit_bounds(GRAVEL_S);
+        let p = self_at(
+            fx,
+            GRAVEL_S,
+            right - 6.0,
+            speed,
+            -fx.trajectory.heading_offset_at(GRAVEL_S),
+        );
+        assert_eq!(
+            fx.track.surface_at(sim_track::TrackCoord::new(p.s, p.t)),
+            SurfaceKind::Gravel
+        );
+        p
+    }
+
+    fn step_at(fx: &Fx, r: &mut Rejoin, p: &PerceivedSelf, tick: u64) -> Option<RejoinCommand> {
+        r.update(
+            &RejoinInput {
+                tick,
+                grip: Some(0.8),
+                perceived: p,
+                track: &fx.track,
+                corridor: &fx.corridor,
+                trajectory: &fx.trajectory,
+                half_length: 2.4,
+                half_width: 0.95,
+                rear_slip: 0.0,
+            },
+            std::iter::empty(),
+        )
+    }
+
+    /// Steps a stationary car on gravel until the first Crawl command; returns the tick.
+    fn until_crawl(fx: &Fx, r: &mut Rejoin, p: &PerceivedSelf) -> u64 {
+        for k in 0..2000u64 {
+            let c = step_at(fx, r, p, k).unwrap();
+            if c.drive == Drive::Crawl {
+                return k;
+            }
+        }
+        panic!("no Crawl");
+    }
+
+    #[test]
+    fn gravel_state_follows_surface_and_speed() {
+        let fx = fx();
+        // Gravel: Settle above 15, Roll for 3..=15, Low (REJOIN-1 law) below 3.
+        for (v, settle, drive) in [
+            (20.0, true, Drive::Law),
+            (12.0, false, Drive::Roll),
+            (3.0, false, Drive::Roll),
+            (2.9, false, Drive::Law),
+            (0.0, false, Drive::Law),
+        ] {
+            let mut r = Rejoin::default();
+            let c = step_at(&fx, &mut r, &on_gravel(&fx, v), 0).unwrap();
+            assert!(
+                c.gravel && c.settle == settle && c.drive == drive,
+                "v {v}: {c:?}"
+            );
+        }
+        // Off gravel (grass at s 2340): none of it fires, the REJOIN-1 law applies at any speed.
+        let (right, _) = fx.corridor.limit_bounds(2340.0);
+        for v in [12.0, 3.0, 0.0] {
+            let mut r = Rejoin::default();
+            let p = self_at(&fx, 2340.0, right - 8.0, v, 0.0);
+            assert_ne!(
+                fx.track.surface_at(sim_track::TrackCoord::new(p.s, p.t)),
+                SurfaceKind::Gravel
+            );
+            let c = step_at(&fx, &mut r, &p, 0).unwrap();
+            assert!(!c.gravel && c.drive == Drive::Law, "v {v}: {c:?}");
+        }
+        // A long stationary spell off gravel never Crawls and never beaches.
+        let mut r = Rejoin::default();
+        let p = self_at(&fx, 2340.0, right - 8.0, 0.0, 0.0);
+        for k in 0..4000u64 {
+            let c = step_at(&fx, &mut r, &p, k).unwrap();
+            assert_eq!(c.drive, Drive::Law);
+        }
+        assert_eq!((r.crawls, r.beached()), (0, None));
+    }
+
+    #[test]
+    fn crawl_starts_after_ten_stuck_seconds_and_a_stuck_crawl_beaches() {
+        let fx = fx();
+        let p = on_gravel(&fx, 0.02);
+        let mut r = Rejoin::default();
+        let k0 = until_crawl(&fx, &mut r, &p);
+        // Not before 10 s of data (660 ticks of samples), not much later either.
+        assert!((600..=700).contains(&k0), "Crawl began at tick {k0}");
+        assert_eq!(r.crawls, 1);
+        let c = step_at(&fx, &mut r, &p, k0 + 1).unwrap();
+        assert!(
+            c.drive == Drive::Crawl && c.steer.abs() <= GRAVEL_CRAWL_STEER_MAX,
+            "{c:?}"
+        );
+        // 30 s later with nothing covered (under 10 m) and the body fully outside: Beached.
+        let mut last = None;
+        for k in k0 + 2..k0 + 2 + u64::from(GRAVEL_CRAWL_TICKS) + 5 {
+            let c = step_at(&fx, &mut r, &p, k).unwrap();
+            if c.drive == Drive::Beached {
+                last = Some(k);
+                break;
+            }
+            assert_eq!(c.drive, Drive::Crawl, "tick {k}");
+        }
+        let kb = last.expect("beached");
+        assert!(
+            (k0 + u64::from(GRAVEL_CRAWL_TICKS)..=k0 + u64::from(GRAVEL_CRAWL_TICKS) + 4)
+                .contains(&kb)
+        );
+        let b = r.beached().unwrap();
+        assert_eq!(
+            (b.first_crawl_tick, b.tick, b.grip_at_first_crawl),
+            (k0, kb, Some(0.8))
+        );
+        // Latched: controls stay Beached whatever the car then reports, also at speed and
+        // inside the limits; `active` stays true and no new episode starts.
+        let (right, _) = fx.corridor.limit_bounds(360.0);
+        let inside = self_at(&fx, 360.0, right + 3.0, 30.0, 0.0);
+        for k in 0..300 {
+            let c = step_at(&fx, &mut r, &inside, kb + 1 + k).unwrap();
+            assert!(
+                c.drive == Drive::Beached && c.steer == 0.0 && c.throttle_cap == 0.0,
+                "{c:?}"
+            );
+        }
+        assert!(r.active() && r.episodes == 1 && r.beached().unwrap().tick == kb);
+    }
+
+    #[test]
+    fn a_crawl_that_gets_moving_is_not_beached_but_a_second_one_that_does_not_is() {
+        let fx = fx();
+        let mut p = on_gravel(&fx, 0.02);
+        let mut r = Rejoin::default();
+        let k0 = until_crawl(&fx, &mut r, &p);
+        // The car creeps 1.2 m/s (below 3 m/s) for the whole Crawl: 36 m, over the 10 m bar.
+        let mut k = k0 + 1;
+        for _ in 0..GRAVEL_CRAWL_TICKS {
+            p.s += 0.02;
+            let c = step_at(&fx, &mut r, &p, k).unwrap();
+            k += 1;
+            if c.drive != Drive::Crawl {
+                break;
+            }
+        }
+        assert!(r.beached().is_none());
+        // It stops again: a second Crawl, which ends Beached when it covers nothing.
+        let kb = loop {
+            let c = step_at(&fx, &mut r, &p, k).unwrap();
+            k += 1;
+            if c.drive == Drive::Beached {
+                break k;
+            }
+            assert!(k < 20_000, "never beached");
+        };
+        assert_eq!(r.crawls, 2, "beached at tick {kb}");
+        // Moving again at 3 m/s or more ends a Crawl into Roll, and nothing is latched.
+        let mut r = Rejoin::default();
+        let p = on_gravel(&fx, 0.02);
+        let k0 = until_crawl(&fx, &mut r, &p);
+        let fast = on_gravel(&fx, 3.5);
+        let c = step_at(&fx, &mut r, &fast, k0 + 1).unwrap();
+        assert!(c.drive == Drive::Roll && r.beached().is_none());
+    }
+
+    #[test]
+    fn a_body_not_fully_outside_does_not_beach() {
+        let fx = fx();
+        // Centre 1.2 m beyond the limit on gravel, aligned: the innermost point is 0.25 m
+        // beyond it (the limit is the gravel edge), within the 0.3 m band. It starts, Crawls
+        // and keeps trying, but is never latched.
+        let (right, _) = fx.corridor.limit_bounds(GRAVEL_S);
+        let p = self_at(
+            &fx,
+            GRAVEL_S,
+            right - 1.2,
+            0.02,
+            -fx.trajectory.heading_offset_at(GRAVEL_S),
+        );
+        assert_eq!(
+            fx.track.surface_at(sim_track::TrackCoord::new(p.s, p.t)),
+            SurfaceKind::Gravel
+        );
+        let mut r = Rejoin::default();
+        for k in 0..6000u64 {
+            assert_ne!(step_at(&fx, &mut r, &p, k).unwrap().drive, Drive::Beached);
+        }
+        assert!(r.crawls >= 2 && r.beached().is_none());
+        // Moved 0.25 m further out, the body is fully outside beyond the band and it beaches.
+        let p = self_at(
+            &fx,
+            GRAVEL_S,
+            right - 1.5,
+            0.02,
+            -fx.trajectory.heading_offset_at(GRAVEL_S),
+        );
+        let mut r = Rejoin::default();
+        for k in 0..6000u64 {
+            let _ = step_at(&fx, &mut r, &p, k);
+        }
+        assert!(r.beached().is_some());
     }
 }
