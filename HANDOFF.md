@@ -15,7 +15,8 @@
 - 既存の clippy エラー（今回の変更とは無関係）: `crates/sim-driver/src/predictive.rs:528`（引数が多すぎる）、`crates/sim-driver/src/attack/tests.rs:501`（boolean の簡略化）。
 - **Phase 6A は ACCEPTED WITH NOTES（ユーザー判断 2026-11-04）。** 1人走行 fixture と R2 は合格。R1（32分以降に数台が繰り返しコース外、3台取り残し、143.8 C）と mixed（1台がコース外に 1355 s）は条件付きで、再調整しない。結果: `docs/phase-6a-fixtures-results-run2.md`。
 - 既知の欠陥（TODO 別件）: REJOIN が数 cm のはみ出しを長いコース外滞在に広げる。今は直さない。
-- **次の作業**: 6A の Opus audit → REJOIN 修正 → 6B（ピット）。REJOIN と 6B はレース挙動が重なるので1つずつ。順序は Opus が決める。6B の受け入れで R1/R2/mixed を再実行する。追い抜き v2（study §3）の順序はユーザーが決める。
+- **REJOIN 修正はユーザーの判断待ち（2026-11-05）。** [契約](docs/rejoin-fix.md) §9.3。G0' と G0'' が不合格で、砂利からの脱出を示せていない。ソースは未変更、実装はパッチのみ（`docs/evidence/rejoin-fix/partial-impl-3.1-3.3-8.1.patch`、`-9.2.patch`）。fixture とレースは未実行、stop rule カウンタ 0。結果: `docs/rejoin-fix-results.md`。
+- **次の作業**: ユーザーの判断 → REJOIN の fixture とレース → Opus audit → 6B（ピット）。追い抜き v2（study §3）の順序もユーザーが決める。
 - レース受け入れ runner: `crates/sim-core/tests/pb2_acceptance.rs`（実行方法は study §5、約 24 分）。
 
 ## 証拠と限界
