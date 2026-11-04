@@ -175,3 +175,71 @@ At the per-second samples the horizontal gap is 10-39 N against a sum of |tyre f
 **G0'' fails** (need >= 30 m for all four required cells; worst 2.6 m; g 0.93 start A, which reached 388 m in G0' with r_up 0.004, now gives 14.0 m). Per 9.4, stopped: nothing tuned. The question for the user is 9.3: is a car on worn or cold tyres that beaches in gravel an acceptable realistic stoppage closed by a 6B DNF with the car left in place (yes: ship this fix with escape shown only where it passes, which is nowhere in G0'' here; no: a separate Opus gate on `sim-vehicle`)? Note for that decision: with the 9.2 law no required cell passes, so "ship with escape shown only where G0'' passes" currently ships no demonstrated escape.
 
 Not done: fixture preregistration, the five fixtures and their old-code runs, the races, the workspace run with the new behaviour.
+
+
+---
+
+# Update 2026-11-05 (after Amendment 3, section 10): implementation, preregistration, old-code runs, F-TOUCH — STOPPED (failure 1)
+
+Stop-rule counter: **1** (F-TOUCH, new code, see below). Nothing was tuned. The races were not run (they follow the fixtures).
+
+## Implemented (4192103)
+
+Sections 3.1-3.3 from `partial-impl-3.1-3.3.patch` (`git apply --3way`; no §8/§9 regulator code) plus §10.2/10.3, controls only
+(invariant 1), the flag is read-only telemetry (invariant 8, no `VehicleState` write, no DNF classification):
+
+- Gravel is read at the driver's own centre (`track.surface_at`, perceived `s, t`), only while REJOIN is active. Settle (v > 15): throttle 0, brake 0.
+  Roll (3 <= v <= 15): gear 1, clutch 0.3, throttle 0.5 below 10 m/s and 0 above, brake 0, bearing-law steer. Low (v < 3): the REJOIN-1 law unchanged, brake 0.
+  Crawl (travel < 2 m over the last 10 s, sampled once a second, so the window is 10-11 s): `|steer| <= 0.15`, gear 1, clutch 0, throttle 0.32, brake 0.
+  Crawl ends at v >= 3 (Roll) or after 1800 ticks; then Beached if it covered < 10 m or this was the second (or later) Crawl, still on gravel and `d_in > 0.3`.
+  Otherwise Low again. Brake exception in every gravel state: a perceived car with `ds > 0`, front gap <= 15 m and lateral overlap lets the Controller's brake through
+  (the throttle is zeroed while it brakes). Off gravel: nothing of this fires.
+- Beached: latched until the finish (never reset, not by the exit rule): throttle 0, brake 1.0, steer 0, gear 1; `Driver::beached()` returns tick, first-Crawl tick and the
+  driver's perceived `g_plan` at the first Crawl (`BeachedInfo`); `Driver::rejoin_crawls()` is also read-only telemetry. The hash feed `rejoin_status()` is unchanged
+  (a Beached car keeps `active = true`).
+- Choices the text left open: the Crawl trigger needs v < 3 on gravel; the Beached decision is taken at the 30 s expiry only; Roll ignores the traction ceiling; the
+  position sample for "travel" is track-plane distance `hypot(signed_delta_s, dt)`. Controller `input.gear` is overridden to 1 in Roll/Crawl/Beached.
+
+Verification: 4 new unit tests (state by surface and speed, Crawl timing + Beached latch, Crawl with progress then a second Crawl, the `d_in` band), 13 rejoin unit tests
+(old 4 unmodified, U1-U3 from the patch), `cargo test --release --workspace`: **768 passed, 0 failed**, 137 ignored (previous 764). No golden re-frozen: every
+non-ignored golden is bitwise unchanged, so no episode fires in them. The four REJOIN-1 fixtures (`rejoin_fixtures.rs`) are unmodified and green (rerun after the
+harness commit: 4 passed). U4 (§8/§9 forms) does not exist any more. Not run: the ignored long goldens (TASK-4-9 R1/R2, task4_4 (b)): they are expected to move only if they
+reach an old or new entry; no isolation evidence has been produced.
+
+## Preregistration (76122f0)
+
+Committed before any run: the criteria of §10.4 are in the header and assertions of `crates/sim-core/tests/rejoin_fix_fixtures.rs`; the 6A race runner has the new
+criterion 12 (Beached rows, off-track stops > 45 s without the flag, episodes with a wheel > 8 m beyond, Crawl count, flags issued to Beached cars, listed) and the
+1b exclusion of Beached cars with the 120 s allowance after a Crawl (R1 reports the <= 6 count). Open choices fixed there: F-TOUCH on the s 330 straight at 50 m/s with the
+car placed (not steered) at the stated level, the unobstructed run being the same car on the racing line, S1/S2/BEACH/DENSE released after 192 ticks of full lock and throttle
+(the G0' start B), traffic spawning 250 m behind the station. One extra preregistered check beyond the §10.4 pass column: the placed level is held, `|peak body beyond - level| <= 0.10 m`
+(a set-up validity check).
+
+## Old code 7e8cb17 (`fixtures-old-7e8cb17.txt`)
+
+Run in a temporary `git worktree` with its own target dir (removed afterwards). The only edits there: the existing read-only `rejoin_telemetry` getter (commit 668acfc) and
+two shims, `beached()` always `None` and `rejoin_crawls()` always 0, so that the same harness file compiles. No behaviour switch.
+
+| Fixture | Old-code result | Must fail there? |
+|---|---|---|
+| F-TOUCH | FAIL: the 1.5 m level starts REJOIN (episodes 1), peak 8.85 m / 6.44 m, speed ratio negative (the car ends up moving backwards) | yes: discriminates |
+| F-OFF | FAIL: |psi| 180 deg (spin); peak 4.15 m, wheels back 7.5 s | yes: discriminates |
+| F-STRAND S1 (g 0.93) | **PASS**: finished 21.2 s, 0 contacts, stopped 3.9 s | yes: **not discriminating** |
+| F-STRAND S2 (g 0.76) | **PASS**: finished 13.8 s, 0 contacts | yes: **not discriminating** |
+| F-BEACH (g 0.60) | FAIL, but for a harness reason: finished 19.4 s, never Beached (the criteria demand Beached); old code escapes | yes (by the Beached rows only) |
+| F-RUN (g 0.93) | **PASS**: finished 41.5 s, gravel stop 0 s | yes: **not discriminating** |
+| F-RUN g 0.76 | PASS (finished 17.8 s, 7 contact ticks) | report |
+| F-DENSE | **PASS**: finished 39.9 s, blocked 9.7 s, 2 contact ticks | yes: **not discriminating** |
+| F-GRASS | PASS: finished 21.9 s, 0 contacts | control, exempt |
+
+**S1, S2, F-RUN and F-DENSE pass on the old code, and F-BEACH is "failed" there only because the old code escapes where the fixture expects a Beached car.** Under §5/§10.4 these
+return to Opus before the new code counts. Reading: the harness start (rest, then 192 ticks of full lock and throttle, then the Driver) does not reproduce the D1/race strand;
+the old REJOIN-1 law frees a car from that start even at g 0.60. The race strands came from cars arriving on gravel after a long run on grass (D1: T 98 C, g 0.93, steer
+-1.0 at v 0.03 for 234 samples), a state this release does not create.
+
+## New code 4192103 (`fixtures-new-f-touch.txt`): F-TOUCH, failure 1
+
+All the behaviour rows of §10.4 hold at all six levels (episodes 0; speed ratio >= 0.936; all wheels back within 2.3 s). The one FAIL is the preregistered placement check at the
+worn 1.5 m level: the car drifted 0.135 m further out after release (peak body 1.635 m against the 1.5 m level, tolerance 0.10 m). Per the stop rule this is failure 1:
+the run stopped, the other eight fixtures and the races were **not run** on the new code, nothing was changed. The question for the Opus amendment: whether the
+placement check belongs to the pass column (it is not in §10.4's table), and what start reproduces the strand so that S1, S2, F-RUN and F-DENSE discriminate.
