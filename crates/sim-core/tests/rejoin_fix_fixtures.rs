@@ -664,7 +664,7 @@ fn d1_pose_world(cfg: ConsumablesConfig) -> World {
             }
             return w;
         }
-        s0 += w.track().signed_delta_s(D1_S, s_end);
+        s0 += w.track().signed_delta_s(s_end, D1_S);
         t0 += D1_T - t_end;
     }
     panic!("the D1 pose could not be placed");
