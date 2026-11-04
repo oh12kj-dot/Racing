@@ -184,6 +184,9 @@ struct Integrity {
     split_1a_1b: bool,
     /// Per-car excursion episode trackers (grown on first use).
     episodes: Vec<CarEpisodes>,
+    /// REJOIN fix (`docs/rejoin-fix.md` 10.4): (car, tick) of every wheel more than 8 m beyond
+    /// the limits (the "peak > 8 m" episode row).
+    deep: Vec<(usize, u64)>,
 }
 
 /// Excursion episodes of one car (1b). An episode starts when any wheel is more than
@@ -346,6 +349,9 @@ fn monitor_car(
             if let Some(cl) = metrics::wheel_beyond_limits(track, coord) {
                 integ.wheel_beyond_wheel_ticks += 1;
                 beyond_this_car = true;
+                if cl < -DEEP_BEYOND_M && integ.deep.last() != Some(&(i, tick)) {
+                    integ.deep.push((i, tick));
+                }
                 if integ.worst_beyond.is_none_or(|(c0, _, _, _)| cl < c0) {
                     integ.worst_beyond = Some((cl, tick, i, e.coord.s));
                 }
@@ -675,6 +681,136 @@ impl RejoinD1 {
         let _ = std::fs::write(&self.path, self.lines.join("
 ") + "
 ");
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// REJOIN fix race rows (`docs/rejoin-fix.md` 10.4): read-only observer of the Beached flag, the
+// Crawls, the stops off track and the grip at the first Crawl. Nothing is written to the world.
+// ---------------------------------------------------------------------------------------
+
+/// A wheel this far beyond the limits counts as a "peak > 8 m" episode [m].
+const DEEP_BEYOND_M: f64 = 8.0;
+/// Off track and `v < 1 m/s` for longer than this without the flag fails [ticks] (45 s).
+const OFF_TRACK_STOP_TICKS: u64 = 45 * 60;
+/// The stop is judged this long after the Beached latch [ticks] (5 s).
+const BEACHED_STOP_GRACE_TICKS: u64 = 5 * 60;
+/// A Beached car's rear-axle grip at the first Crawl must be below this.
+const BEACHED_MAX_REAR_G: f64 = 0.90;
+
+#[derive(Clone, Debug, Default)]
+struct BeachRec {
+    tick: u64,
+    first_crawl_tick: u64,
+    s: f64,
+    on_gravel: bool,
+    d_in: f64,
+    rear_g: Option<f64>,
+    min_g: Option<f64>,
+    /// Largest |v| from the grace after the latch.
+    v_after_max: f64,
+}
+
+#[derive(Clone, Debug, Default)]
+struct CarRejoinWatch {
+    crawls_prev: u32,
+    /// (rear-axle mean grip, lowest grip) at the first Crawl of the current episode.
+    g_first_crawl: Option<(f64, f64)>,
+    /// Ticks at which a Crawl started.
+    crawl_ticks: Vec<u64>,
+    beached: Option<BeachRec>,
+    /// The latch disappeared after it was set (must not happen).
+    unlatched: bool,
+    stop_run: u64,
+    stop_longest: (u64, u64),
+}
+
+struct RejoinWatch {
+    cars: Vec<CarRejoinWatch>,
+}
+
+impl RejoinWatch {
+    fn new(n: usize) -> RejoinWatch {
+        RejoinWatch {
+            cars: vec![CarRejoinWatch::default(); n],
+        }
+    }
+
+    /// `tick` is the pre-step tick; the state is the one after the step.
+    fn observe(&mut self, world: &World, tick: u64) {
+        for (i, cw) in self.cars.iter_mut().enumerate() {
+            let e = &world.vehicles()[i];
+            let st = e.vehicle.state();
+            let d = world.driver(sim_core::VehicleId(i)).expect("driver");
+            let v = st.forward_speed();
+            let crawls = d.rejoin_crawls();
+            if crawls > cw.crawls_prev {
+                cw.crawl_ticks.push(tick);
+                if cw.g_first_crawl.is_none() {
+                    cw.g_first_crawl = st.consumables.as_ref().map(|c| {
+                        let g = |k: usize| c.tyres[k].grip_factor;
+                        let rear =
+                            0.5 * (g(WheelIndex::RearLeft as usize) + g(WheelIndex::RearRight as usize));
+                        (rear, (0..4).map(g).fold(f64::INFINITY, f64::min))
+                    });
+                }
+            }
+            if crawls == 0 {
+                cw.g_first_crawl = None;
+            }
+            cw.crawls_prev = crawls;
+            match (d.beached(), cw.beached.as_mut()) {
+                (Some(b), None) => {
+                    let dim = e.vehicle.params().dimensions;
+                    let frame = world.track().frame_at(e.coord.s);
+                    let tan_yaw = (-frame.tangent.z).atan2(frame.tangent.x);
+                    let psi = sim_math::wrap_angle(st.yaw() - tan_yaw);
+                    let (_, ext) = sim_driver::projected_half_extents(
+                        0.5 * dim.length,
+                        0.5 * dim.width,
+                        psi,
+                    );
+                    let (right, left) = world
+                        .racing_line()
+                        .expect("racing line")
+                        .corridor()
+                        .limit_bounds(e.coord.s);
+                    cw.beached = Some(BeachRec {
+                        tick,
+                        first_crawl_tick: b.first_crawl_tick,
+                        s: e.coord.s,
+                        on_gravel: world.track().surface_at(e.coord)
+                            == sim_track::SurfaceKind::Gravel,
+                        d_in: (right - (e.coord.t + ext)).max((e.coord.t - ext) - left),
+                        rear_g: cw.g_first_crawl.map(|g| g.0),
+                        min_g: cw.g_first_crawl.map(|g| g.1),
+                        v_after_max: 0.0,
+                    });
+                }
+                (Some(_), Some(rec)) => {
+                    if tick >= rec.tick + BEACHED_STOP_GRACE_TICKS {
+                        rec.v_after_max = rec.v_after_max.max(v.abs());
+                    }
+                }
+                (None, Some(_)) => cw.unlatched = true,
+                (None, None) => {}
+            }
+            let off = !world.track().is_within_limits(e.coord);
+            if v.abs() < 1.0 && off && cw.beached.is_none() {
+                cw.stop_run += 1;
+                if cw.stop_run > cw.stop_longest.0 {
+                    cw.stop_longest = (cw.stop_run, tick);
+                }
+            } else {
+                cw.stop_run = 0;
+            }
+        }
+    }
+
+    fn beached_cars(&self) -> Vec<usize> {
+        (0..self.cars.len())
+            .filter(|i| self.cars[*i].beached.is_some())
+            .collect()
     }
 }
 
@@ -1397,6 +1533,8 @@ pub fn run(opts: &RunOptions) -> RunResult {
     let mut diag6a: Option<Diag6a> = Diag6a::from_env(N);
     let mut diag_d3: Option<Diag6aD3> = Diag6aD3::from_env(N);
     let mut rejoin_d1: Option<RejoinD1> = RejoinD1::from_env();
+    let mut rejoin_watch = RejoinWatch::new(N);
+    let mut flag_log: Vec<(u64, usize)> = Vec::new();
     let coords = build_real_grid(&world, N);
     let models = id::abilities();
     if opts.mixed {
@@ -1525,6 +1663,7 @@ pub fn run(opts: &RunOptions) -> RunResult {
                 if last_episode[i] != Some(sig.episode) {
                     last_episode[i] = Some(sig.episode);
                     stats.flags_issued += 1;
+                    flag_log.push((tick, i));
                     let e = &world.vehicles()[i];
                     writeln!(
                         log,
@@ -1569,6 +1708,7 @@ pub fn run(opts: &RunOptions) -> RunResult {
         if let Some(d) = rejoin_d1.as_mut() {
             d.observe(&world, diag_tick);
         }
+        rejoin_watch.observe(&world, diag_tick);
         if let Some(w) = watch.as_mut() {
             w.observe(&world, ticks_run);
         }
@@ -2245,8 +2385,33 @@ pub fn run(opts: &RunOptions) -> RunResult {
         // 1b (Amendment 3d): excursion episodes, a rate. <= 6 episodes per 60-min race, each
         // ended within 60 s, none open at the finish. Car-ticks and worst distance are information.
         let eps = integ.all_episodes();
-        let open = eps.iter().filter(|e| e.4).count();
-        let too_long = eps.iter().filter(|e| e.3 > EPISODE_MAX_TICKS).count();
+        // REJOIN fix 10.4: a Beached car's episodes are excluded from the open / duration rows
+        // (they are judged by criterion 12); an episode in which the car entered Crawl may last
+        // 120 s. The count (<= 6) stays over all episodes; R1 reports it.
+        let is_r1 = opts.label.ends_with("r1");
+        let beached_set = rejoin_watch.beached_cars();
+        let crawled = |c: usize, st: u64, d: u64| {
+            rejoin_watch.cars[c]
+                .crawl_ticks
+                .iter()
+                .any(|&k| k + 1 >= st && k <= st + d + u64::from(EPISODE_END_TICKS))
+        };
+        let judged: Vec<&(usize, u64, f64, u64, bool)> = eps
+            .iter()
+            .filter(|e| !beached_set.contains(&e.0))
+            .collect();
+        let open = judged.iter().filter(|e| e.4).count();
+        let too_long = judged
+            .iter()
+            .filter(|e| {
+                let limit = if crawled(e.0, e.1, e.3) {
+                    2 * EPISODE_MAX_TICKS
+                } else {
+                    EPISODE_MAX_TICKS
+                };
+                e.3 > limit
+            })
+            .count();
         let list: Vec<String> = eps
             .iter()
             .map(|(c, t, s0, d, o)| {
@@ -2260,9 +2425,9 @@ pub fn run(opts: &RunOptions) -> RunResult {
         criteria.push(Criterion {
             number: 11,
             name: "1b excursion episodes (<= 6, each <= 60 s, none open)",
-            pass: eps.len() <= 6 && too_long == 0 && open == 0,
+            pass: (is_r1 || eps.len() <= 6) && too_long == 0 && open == 0,
             detail: format!(
-                "episodes {} (gate <= 6); longer than 60 s {}; open at the finish {}; [{}];                  information: wheel points beyond {} (car-ticks {}; worst {:?})",
+                "episodes {} (gate <= 6, R1 report only); longer than 60 s (120 s after a Crawl) {}; open at the finish {} (Beached cars excluded); [{}];                  information: wheel points beyond {} (car-ticks {}; worst {:?})",
                 eps.len(),
                 too_long,
                 open,
@@ -2270,6 +2435,73 @@ pub fn run(opts: &RunOptions) -> RunResult {
                 integ.wheel_beyond_wheel_ticks,
                 integ.wheel_beyond_car_ticks,
                 integ.worst_beyond
+            ),
+        });
+        // Criterion 12: the REJOIN fix rows of docs/rejoin-fix.md 10.4.
+        let deep_eps = eps
+            .iter()
+            .filter(|e| {
+                integ.deep.iter().any(|&(c, k)| {
+                    c == e.0 && k + u64::from(EPISODE_END_TICKS) >= e.1 && k <= e.1 + e.3 + 60
+                })
+            })
+            .count();
+        let mut why: Vec<String> = Vec::new();
+        let mut info: Vec<String> = Vec::new();
+        for (i, cw) in rejoin_watch.cars.iter().enumerate() {
+            if cw.stop_longest.0 > OFF_TRACK_STOP_TICKS {
+                why.push(format!(
+                    "car {i} off track with v < 1 m/s for {:.1} s (ended tick {}) without the flag",
+                    cw.stop_longest.0 as f64 / 60.0,
+                    cw.stop_longest.1
+                ));
+            }
+            if let Some(b) = &cw.beached {
+                info.push(format!(
+                    "BEACHED car {i}: tick {} (first Crawl {}), s {:.1}, on gravel {}, d_in {:.2} m, rear g {:?}, lowest g {:?}, v after {:.3} m/s, unlatched {}",
+                    b.tick, b.first_crawl_tick, b.s, b.on_gravel, b.d_in, b.rear_g, b.min_g, b.v_after_max, cw.unlatched
+                ));
+                if !b.on_gravel {
+                    why.push(format!("Beached car {i} not on gravel"));
+                }
+                if b.d_in <= 0.3 {
+                    why.push(format!("Beached car {i} d_in {:.2} <= 0.3", b.d_in));
+                }
+                if b.v_after_max >= 0.1 {
+                    why.push(format!("Beached car {i} v {:.3} >= 0.1 after the latch", b.v_after_max));
+                }
+                if cw.unlatched {
+                    why.push(format!("Beached car {i} lost the latch"));
+                }
+                match b.rear_g {
+                    Some(g) if g < BEACHED_MAX_REAR_G => {}
+                    Some(g) => why.push(format!("Beached car {i} rear-axle g {g:.3} >= 0.90")),
+                    None => info.push(format!("car {i}: rear g unknown (no consumables)")),
+                }
+            }
+        }
+        let n_beached = rejoin_watch.beached_cars().len();
+        if !is_r1 && n_beached > 1 {
+            why.push(format!("Beached count {n_beached} > 1"));
+        }
+        if !is_r1 && deep_eps > 1 {
+            why.push(format!("{deep_eps} episodes with a peak beyond > 8 m (gate <= 1)"));
+        }
+        let beached_flags: Vec<String> = flag_log
+            .iter()
+            .filter(|(_, c)| rejoin_watch.cars[*c].beached.is_some())
+            .map(|(t, c)| format!("tick {t} car {c}"))
+            .collect();
+        let crawl_starts: usize = rejoin_watch.cars.iter().map(|c| c.crawl_ticks.len()).sum();
+        criteria.push(Criterion {
+            number: 12,
+            name: "REJOIN fix rows (stops off track, Beached, peak > 8 m)",
+            pass: why.is_empty(),
+            detail: format!(
+                "Beached cars {n_beached} (R1 report only); episodes with a peak > 8 m {deep_eps} (R1 report only); Crawls started {crawl_starts}; flags issued to Beached cars (excluded from the blue-flag judgement, listed) [{}]; {}; failures [{}]",
+                beached_flags.join("; "),
+                info.join(" | "),
+                why.join("; ")
             ),
         });
     }

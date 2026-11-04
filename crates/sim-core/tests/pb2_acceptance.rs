@@ -122,8 +122,8 @@ fn go_6a(label: &'static str, seed: u64, mixed: bool) {
     }
     assert_eq!(
         result.criteria.iter().map(|c| c.number).collect::<Vec<_>>(),
-        vec![1, 11, 2, 3, 4, 5],
-        "criteria 1a, 1b (numbered 11 in the runner), 2-5 are evaluated"
+        vec![1, 11, 12, 2, 3, 4, 5],
+        "criteria 1a, 1b (numbered 11 in the runner), the REJOIN rows (12), 2-5 are evaluated"
     );
     assert!(
         failing.is_empty(),
