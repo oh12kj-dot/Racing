@@ -45,3 +45,18 @@ in the session ("推奨でお願いします").
   address R1's collapse after 32 min; the mixed stranded car matches the REJOIN defect. Both are re-judged by
   re-running R1/R2/mixed in 6B acceptance.
 - Criterion 1a/1b applies to the 6A races only and was written after seeing dev data (§13d).
+
+## Opus audit (2026-11-04)
+
+**APPROVED WITH NOTES.** No CRITICAL or blocking findings. Invariants, off path, perception boundary, physics,
+feature gating and scope were checked against the diff from 261fa17. U11 was run; the goldens and a mutation test
+were not run by the audit. Low findings:
+1. `world.rs:403` `driver_mut_for_tests` is public and ungated.
+2. `vehicle.rs:161` design-load arithmetic runs on off-path constructors (result unread, no bits change; breaks
+   §1 Note 1 literally).
+3. `u11_source.rs:185-202` does not assert the `perception.rs` `grip_usage` count.
+4. `vehicle.rs:628` `slip_energy_split_j` is not rolled back (telemetry).
+5. `consumable.rs:186-188` `validate` allows `f_w(1) <= 0`.
+6. Cleanup: `have_plan` write-only (`driver.rs:222`); stale doc (`driver.rs:931`).
+
+Watch item: `engagement.rs:1055/1248` read the reference profile for attacks; recheck when commits are re-enabled.
