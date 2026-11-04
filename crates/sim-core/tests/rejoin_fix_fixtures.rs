@@ -482,3 +482,101 @@ fn g0_straight_start_on_gravel() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------------------
+// D2 (docs/rejoin-fix.md 8.3): read-only force balance on gravel. Constant throttle, steer 0,
+// gear 1, clutch 0, from rest at s 2392, 6 m outside. Prints once per second the speed, the four
+// longitudinal tyre forces, wheel spins, loads, rear slip and the net longitudinal force. It
+// decides nothing; the production code is not involved.
+// ---------------------------------------------------------------------------------------
+
+/// The (wear, temp) at wear 0.7 whose grip factor is closest to `target`.
+fn state_for_g(target: f64) -> (f64, f64) {
+    let c = ConsumablesConfig::race_default().compound.unwrap();
+    let mut best = (0.7, 90.0, f64::INFINITY);
+    for temp in 30..=95 {
+        let t = f64::from(temp);
+        let e = (c.grip_factor(t, 0.7) - target).abs();
+        if e < best.2 {
+            best = (0.7, t, e);
+        }
+    }
+    (best.0, best.1)
+}
+
+#[test]
+#[ignore = "D2: gravel force balance (docs/rejoin-fix.md 8.3), prints"]
+fn d2_gravel_force_balance() {
+    let c = ConsumablesConfig::race_default().compound.unwrap();
+    let (w75, t75) = state_for_g(0.75);
+    println!("G0 trace (probe_gravel_start / g0_fine_scan 'g0.60') tyre state: wear 0.9, T 30 C, g {:.4}", c.grip_factor(30.0, 0.9));
+    for (label, wear, temp) in [
+        ("g1.00", 0.0, 90.0),
+        ("g0.75", w75, t75),
+        ("g0.60", 0.9, 30.0),
+    ] {
+        for throttle in [0.5, 0.30] {
+            let mut w = world(Some(config(wear, temp)));
+            let side = gravel_side(&w, STRAND_S);
+            let t = t_outside(&w, STRAND_S, side, STRAND_OUTSIDE_M);
+            spawn_rolling(&mut w, STRAND_S, t, 0.0);
+            println!(
+                "== {label} (wear {wear}, T {temp}, g {:.4}) throttle {throttle} surface {:?}",
+                c.grip_factor(temp, wear),
+                w.track().surface_at(w.vehicles()[0].coord)
+            );
+            let mut v_prev = 0.0;
+            for k in 0..(15 * HZ) {
+                w.step_sim_tick_with_overrides(&[Some(ControlInput {
+                    steer: 0.0,
+                    throttle,
+                    brake: 0.0,
+                    clutch: 0.0,
+                    gear: 1,
+                    drs: false,
+                })]);
+                let st = w.vehicles()[0].vehicle.state();
+                let v = st.forward_speed();
+                if (k + 1) % HZ == 0 {
+                    let net: f64 = st.wheels.iter().map(|x| x.force_long).sum();
+                    println!(
+                        "  t {:>2}s v {:.3} dv/dt {:+.3} net_fx {:+.0} | fx {:+.0} {:+.0} {:+.0} {:+.0} | spin {:.1} {:.1} {:.1} {:.1} | load {:.0} {:.0} {:.0} {:.0} | slip_rear {:.2} {:.2}",
+                        (k + 1) / HZ,
+                        v,
+                        (v - v_prev) * HZ as f64,
+                        net,
+                        st.wheels[0].force_long,
+                        st.wheels[1].force_long,
+                        st.wheels[2].force_long,
+                        st.wheels[3].force_long,
+                        st.wheels[0].spin,
+                        st.wheels[1].spin,
+                        st.wheels[2].spin,
+                        st.wheels[3].spin,
+                        st.wheels[0].load,
+                        st.wheels[1].load,
+                        st.wheels[2].load,
+                        st.wheels[3].load,
+                        st.wheels[2].slip_ratio,
+                        st.wheels[3].slip_ratio,
+                    );
+                    println!(
+                        "      fy {:+.0} {:+.0} {:+.0} {:+.0} | pitch {:+.4} rad, vel ({:+.3} {:+.3} {:+.3}), yaw rate {:+.4}, steer angles {:+.4} {:+.4}",
+                        st.wheels[0].force_lat,
+                        st.wheels[1].force_lat,
+                        st.wheels[2].force_lat,
+                        st.wheels[3].force_lat,
+                        st.pitch(),
+                        st.velocity.x,
+                        st.velocity.y,
+                        st.velocity.z,
+                        st.angular_velocity.y,
+                        st.wheels[0].steer_angle,
+                        st.wheels[1].steer_angle,
+                    );
+                }
+                v_prev = v;
+            }
+        }
+    }
+}
