@@ -342,3 +342,96 @@ reaches 0.05), then:
 
 Stop-rule counter stays **0**: no preregistered fixture or race has run. The §8.3 limit is separate: G0'' is the last gate
 attempt before the user.
+
+## 10. Amendment 3 (Opus, 2026-11-04) — APPROVED WITH NOTES, after the user's decision
+
+Binding. **User decision (§9.3): YES.** A car stopped in gravel may stay there and is recorded as a DNF in 6B.
+Supersedes §3.4, §8.1, §8.3 and §9.2 and the fixture and race acceptance of §5 and §8.3 as stated below. §3.1-3.3 stand.
+
+### 10.1 Evidence, and two corrections to my earlier rulings
+
+- **The first-run record** (`rejoin.md` line 70-71) gives only throttle 0.5, clutch 0.3, 127 m in 20 s, 16.7 m/s, slip 0.06.
+  Start state and station are not recorded. It predates 6A, so g is 1.0 by implication.
+- **It is not different physics.** Clutch only scales torque (`engaged = 1 - clutch`, `powertrain.rs:121,176`), so 0.5 at clutch
+  0.3 equals throttle 0.35 at clutch 0. G0 at 0.35, g 1.00, from rest reached only 5.87 m/s and 69 m. That gap is **unexplained**;
+  station or start state may account for it. F-RUN tests the rolling case directly.
+- **Correction:** my §8 rejection of clutch rested on the D2/G0 traces, which were at g 0.60 only. It does not stand as a general
+  finding. No clutch check is added, because the torque equivalence makes one redundant.
+- **Correction:** both regulators failed where tried, and §9 made g 0.93 worse (14.0 / 5.8 m). I withdraw regulator design.
+
+### 10.2 (a) Behaviour in gravel
+
+The driver reads the surface at its own centre (`track.surface_at`). All of this applies only while REJOIN is active and that surface is
+**Gravel**.
+
+| State | When | Steer | Longitudinal |
+|---|---|---|---|
+| Settle | `v > 15 m/s` | as §3.2 | throttle 0, **brake 0**: rolling drag alone slows the car (about 2.45 m/s²) |
+| Roll | `3 ≤ v ≤ 15 m/s` | bearing law | gear 1, clutch 0.3, throttle 0.5 below 10 m/s, 0 at or above it; **brake 0**. The first-run record's command |
+| Low | `v < 3 m/s` | bearing law | the REJOIN-1 law unchanged (`rejoin.md`): traction limit, clutch ceiling. Brake 0 |
+| Crawl | travel < 2 m over the last 10 s | `|steer| ≤ 0.15` | gear 1, clutch 0, **fixed throttle 0.32**, brake 0. Measured window: 30-59 m in 30 s at g 0.90-1.00 |
+
+- **Crawl ends** at `v ≥ 3 m/s` (to Roll), or after 30 s (to Low). If it covered under 10 m in those 30 s, or this was the second
+  Crawl of the episode and the car is still on gravel: **Beached**.
+- **Brake exception, all states:** a perceived car overlapping laterally within 15 m ahead allows the Planner's brake.
+  Otherwise `v_target < 1` from the safety layer does not hold the car (D1 car 1, 4 m lateral).
+- **Off gravel:** §3.1-3.3 with the REJOIN-1 traction law unchanged. No Crawl or Beached.
+- **Regulator code from §8 and §9 is deleted**, with U4's §8 and §9 forms and the §8 unstick test. Start again from
+  `partial-impl-3.1-3.3.patch`. The other patches stay as evidence only. No G0-style gate remains.
+
+Reason for keeping Low: the four REJOIN-1 fixtures start on gravel at rest, one facing backwards, and need full lock. They escape with
+this law at g 1.0. Crawl exists for the D1 case, at full lock with `v` 0.03.
+
+### 10.3 (b) End state: Beached
+
+Latched until the finish, with no retry:
+
+- Controls only: throttle 0, brake 1.0, steer 0, gear 1. No state write, no transform, no removal (invariants 1 and 8).
+- Beached requires `d_in > 0.3 m` (body fully outside). Otherwise the car keeps trying; a wheel on kerb or asphalt has traction.
+- It stays a physical, perceived obstacle. The safety layer treats it as any stopped car.
+- `Driver` exposes a read-only `beached` flag with tick and rear-axle g at first Crawl. This is the 6B DNF input. Classification stays in 6B.
+
+### 10.4 (c) Acceptance
+
+**"No car stranded" now means:** every car off track either returns, or is Beached on gravel, stopped, fully outside the limits, and
+reported as a DNF candidate. Grass and kerb must still escape. A car stopped anywhere else, or stopped without the flag, is a failure.
+
+| Fixture | Setup | Pass | Old code `7e8cb17` must fail on |
+|---|---|---|---|
+| F0 | Four REJOIN-1 fixtures, unmodified | green | control |
+| F-TOUCH | As §5 | As §5 | 1.5 m level starts REJOIN |
+| F-OFF | As §5 (s 2055, grass) | As §5 | Peak > 8 m or spin |
+| F-STRAND S1 | Gravel, s 2392, 6 m out, g 0.93, full lock and rears spinning at release, 8 cars at 2 s spacing | Back inside and finished ≤ 90 s; 0 contacts | Not finished in 90 s |
+| F-STRAND S2 | Same, g 0.76 | Finished, or Beached ≤ 95 s; 0 contacts | Still at throttle > 0 and stopped at 95 s |
+| F-BEACH | Same, g 0.60, 8 cars, 120 s | Beached ≤ 95 s, `v < 0.1` after, throttle 0; 0 contacts; traffic speed at that station ≥ 0.9 of a run without the car | Throttle > 0 at the end |
+| F-RUN | Grass, s 2340, 8 m out, 10 m/s, into gravel, g 0.93, same traffic | Never `v < 1` for > 5 s on gravel; finished ≤ 60 s | Stops on gravel |
+| F-RUN g 0.76 | Same | Report only: outcome must be finished or Beached | Report |
+| F-DENSE | S1 with 23 cars at about 1 s | Blocked ≤ 45 s; finished ≤ 120 s; contacts reported | Not finished in 120 s |
+| F-GRASS | Stopped on grass, s 2340, 6 m out, g 0.76, same traffic | Finished ≤ 60 s; 0 contacts | **Control, exempt;** report the old result |
+
+U1-U3 stand. New units: state selection by surface and speed; Crawl timing and Beached latch; off gravel none of these fires.
+If a fixture passes on old code it returns to Opus before the new code counts, as §5 (except F0 and F-GRASS).
+
+**Races (24 cars, 60 min, original seeds, one run, after all fixtures pass).**
+
+| Criterion | R2 | mixed | R1 |
+|---|---|---|---|
+| 1a integrity | required | required | required |
+| Non-Beached: 0 open at the finish; episode ≤ 60 s, or ≤ 120 s if it entered Crawl | required | required | required |
+| Off track, `v < 1 m/s`, > 45 s, without the flag: 0 | required | required | required |
+| Every Beached car: on gravel, `d_in > 0.3`, `v < 0.1`, stays latched | required | required | required |
+| Beached with rear-axle g ≥ 0.90 at first Crawl: 0 | required | required | required |
+| Beached count | ≤ 1 | ≤ 1 | report |
+| At most 6 episodes; at most 1 with peak > 8 m | required | required | report |
+| 2, 3, 5 | required | required | report |
+| 4 blue flag, with flags on Beached cars excluded and listed | required | no worse than run 2 (5 flags, 10 attributable ticks) | report |
+
+The runner may add this reporting and the Beached exclusion; other criteria stay unchanged. R1's remaining criteria are judged in 6B.
+**Report to the user:** the g 0.90 boundary, the Beached count, and that acceptance was relaxed before any run.
+
+### 10.5 (d) Stop rule and next gate
+
+Counter stays **0**: no preregistered fixture or race has run. Next: implement §10.2-10.3 on the §3.1-3.3 patch, targeted tests and
+workspace, commit preregistered fixtures, run them on `7e8cb17`, then once on the new code, then the races. Failure 1 → one Opus
+amendment; failure 2 → the user. Nothing is tuned after the first run, including 0.32 and the Roll command. Sonnet medium. The Opus audit
+stays required, and the 6B contract takes the `beached` flag as its DNF input.
