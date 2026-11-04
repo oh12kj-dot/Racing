@@ -269,3 +269,76 @@ This relaxes acceptance before any run and must be reported to the user with the
 Counter stays **0**: no preregistered fixture has run. G0 was a contract gap, not a fixture failure.
 
 Audit requirement unchanged. Add D2 and G0' to the evidence package.
+
+## 9. Amendment 2 (Opus, 2026-11-04) — APPROVED WITH NOTES, after G0'
+
+Binding. Supersedes the regulator constants and `r_up` selection of §8.1, and the Unstick 5 s exit. Everything else stands.
+Evidence: [rejoin-fix-results.md](rejoin-fix-results.md), `g0prime.txt`, `d2-gravel-force-balance.txt`.
+
+### 9.1 (a) Cause: my regulator stops the car
+
+From the G0' trace at g 0.75 (start A):
+
+- **The physics gives escape force.** At ceiling 0.40-0.43 the rears deliver 1190-1340 N each, which matches the computed
+  limit (`1.43 x 0.35 x 0.75 x 3550` = 1336 N). Against about 1430 N of front drag the car gains about 1 m/s²
+  (v 0.14 to 0.61 in 0.5 s).
+- **Then §8.1 cuts it.** σ passes 0.5 m/s as the tyre reaches its limit, and the ceiling falls to 0.10 in under 0.5 s.
+  D2 at throttle 0.30 only just fails to hold speed (-0.065 m/s²), so 0.10 is far below holding torque. The rear force
+  turns negative (-250 to -470 N) and the car stops. It repeats: the 7 s cycle.
+- **The 5 s Unstick exit** returns a car still below 3 m/s to the bearing law. Rear force at ceiling about 0.31 is 263 N with
+  steer at the 0.5 limit, against 576-741 N straight.
+
+Other readings:
+
+| Question | Finding |
+|---|---|
+| Fronts -700 N | **Gravel rolling drag, not the stick spring.** 0.25 x load in every row, with spin = v / r. The wheel rests where `Fx·r` equals the rolling torque (`vehicle.rs:563,577`). The implementer's reading is not supported |
+| Printed velocity | **World frame**, and the header label is wrong: the harness prints `st.velocity`, while `v` is `velocity·forward` (`state.rs:210`) |
+| Velocity swings | Heading really swings: integrated yaw rate is about 3 rad peak to peak, at steer 0. It appears only with runaway rears (rear Fy about 50 N, front Fy up to 1255 N); at throttle 0.30 there is none. A consequence of runaway, which also explains most of why `force_long` alone does not close |
+| Constant throttle (G0) | Step starts run away below the ramped limit (D2: slip 1.4 in the first second even at 0.30). G0's constant-throttle table does not bound a ramped law |
+
+**Not settled:** the balance at g 0.60 (+1.3 kN at v 0.000), and why constant 0.35 at g 0.70 stopped at 2.7 m. I have not
+closed these. Neither blocks the next gate. D3 below reports the first.
+
+### 9.2 (b) Where the fix belongs: the driver regulator
+
+**`sim-vehicle` stays frozen; opening it is REJECTED on this evidence.** The gravel values and the tyre blend stay. The requirement
+stays at g 0.75 for now. Rule: **once rolling, the ceiling must not command less than holding torque.**
+
+For Return and Unstick, with the same inputs and 3-tick delay as §8.1:
+
+- `σ = rear_slip · max(v, 2 m/s)`; target `σ* = max(2.0 m/s, 0.30 · v)`.
+- `σ > σ*`: ceiling falls **0.01** per tick. Otherwise it rises **0.004** per tick.
+- Start 0.25 (a ramp, never a step). Maximum 0.50. **Floor 0.32**, active once the ceiling has first reached 0.32 in that
+  episode. D2's holding value is about 0.30-0.31.
+- **Unstick:** remove the 5 s exit; it ends only at `v > 3 m/s`. The car goes straight until then. The trigger, gear,
+  clutch and brake rule are unchanged, and `|steer| ≤ 0.5` applies after Unstick.
+- No constant is selected by G0''. `r_up` selection is withdrawn: g 0.93 results are not monotone in it (272 / 7.5 / 80 m), so
+  choosing one would be fitting.
+
+### 9.3 (c) Proceeding with g 0.93 only and a DNF: not yet
+
+Not chosen now, because the regulator defect is mine and also shows at g 0.93 (7.5 m, start B). It is the prepared fallback
+in §9.4.
+
+**What the user must decide, only if G0'' fails:** the stated requirement is "no car stranded". Is a car on worn or cold tyres
+(g below about 0.9) that beaches in gravel acceptable as a realistic stoppage, closed by a DNF in 6B with the car left in
+place? **Yes** ships this fix with escape shown only where G0'' passes, and adds the DNF rule to the 6B contract. **No** requires
+a separate Opus gate on `sim-vehicle`, with on-track goldens preserved. My recommendation would be yes.
+
+Until decided, no DNF or retirement code is written.
+
+### 9.4 (d) Gate and stop rule
+
+Order: apply §3.1-3.3 (the patch stands), replace §8.1 with §9.2, U4 updated (floor 0.32, falls and rises as above; the old code
+reaches 0.05), then:
+
+- **D3 (read-only, one run, g 0.60, throttle 0.5):** world-frame sum of all tyre forces plus gravity along the slope, against
+  `m·dv/dt`. Report only. A gap above 10% goes in the audit package as a possible `sim-vehicle` finding.
+- **G0''**, same harness as G0': at least 30 m in 30 s at g 0.93 and g 0.75, starts A and B. g 0.60 is report only. Run once.
+  Also report peak `|yaw rate|`.
+- **Pass:** commit fixtures and run them once under §5 as amended, including their old-code runs.
+- **Any G0'' failure, including a pass at g 0.93 only: stop and go to the user** with §9.3. No further amendment first.
+
+Stop-rule counter stays **0**: no preregistered fixture or race has run. The §8.3 limit is separate: G0'' is the last gate
+attempt before the user.
