@@ -59,8 +59,8 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 Phase 6A は ACCEPTED WITH NOTES（ユーザー判断 2026-11-04、[結果](docs/phase-6a-fixtures-results-run2.md)）。以下を1つずつ進める（レース挙動が重なるので同時に進めない）。
 
-- [ ] 6A の Opus audit（CLAUDE.md §3、凍結解除の範囲）。
-- [ ] REJOIN 修正: Opus が進入条件（はみ出し量・向き・速度）と復帰判断を設計する。数 cm はみ出した車はそのまま走り、取り残される車を出さない。事前登録 → 実装 → REJOIN fixture と小さなはみ出しの fixture で検証。
+- [x] 6A の Opus audit: APPROVED WITH NOTES、低い指摘6件は修正済み（a85c417）。
+- [ ] REJOIN 修正（[契約](docs/rejoin-fix.md)、ADR-0014、6B より先）: 読み取りのみの D1 → 実装 → 事前登録 → fixture → レース → Opus audit。数 cm はみ出した車はそのまま走り、取り残される車を出さない。事前登録 → 実装 → REJOIN fixture と小さなはみ出しの fixture で検証。
 - [ ] 6B（ピット）: Opus 契約（[契約 §8](docs/phase-6-tyres-fuel.md)）→ 事前登録と stop rule → 実装 → R1/R2/mixed をピットありで再実行。
 
 追い抜き v2（study §3）は保留。Phase 6 の前後どちらに置くかはユーザーが決める。
