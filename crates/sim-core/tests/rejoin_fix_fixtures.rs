@@ -1,0 +1,484 @@
+//! REJOIN fix harness (`docs/rejoin-fix.md`, ADR-0014). Current content: the tyre/probe
+//! helpers and the G0 traction-floor measurement (`docs/rejoin-fix-results.md`). The fixtures
+//! F-TOUCH, F-OFF, F-STRAND, F-RUN and F-DENSE are NOT written or preregistered yet: the work
+//! stopped at G0 (no floor in the contract's set unsticks a car at g 0.60). The constants and
+//! the helpers (scripted turn, stopped car, traffic, per-car log) below are set-up code kept
+//! for that later preregistration; nothing here is a verdict.
+#![allow(dead_code)]
+
+use sim_core::{
+    ConsumablesConfig, ControlInput, DriverModel, RacingLine, VehicleEntry, VehicleId, World,
+};
+use sim_math::{wrap_angle, Rng, Vec2, Vec3};
+use sim_track::{load_track, SurfaceKind, TrackCoord};
+use sim_vehicle::WheelIndex;
+use std::path::PathBuf;
+
+// ---------------------------------------------------------------------------------------
+// Preregistered constants
+// ---------------------------------------------------------------------------------------
+
+const SEED: u64 = 0x2E_102;
+/// Control ticks per second.
+const HZ: u64 = 60;
+
+/// Worn tyres for F-TOUCH / F-OFF: grip factor 0.86 (probe: wear 0.7 at 90 C).
+const WORN_WEAR: f64 = 0.7;
+const WORN_TEMP_C: f64 = 90.0;
+/// Stranded-car tyres (F-STRAND, F-RUN, F-DENSE): wear 0.7 at 50 C (g about 0.76).
+const STRAND_WEAR: f64 = 0.7;
+const STRAND_TEMP_C: f64 = 50.0;
+
+/// F-TOUCH levels: the outermost wheel beyond the limit [m].
+const TOUCH_LEVELS_M: [f64; 3] = [0.06, 0.5, 1.5];
+/// F-TOUCH: accepted band of the measured peak around the level [m].
+const TOUCH_PEAK_TOL_M: f64 = 0.10;
+/// F-TOUCH: speed fraction of the unobstructed run, over the observation window.
+const TOUCH_SPEED_FRACTION: f64 = 0.85;
+const TOUCH_WINDOW_S: u64 = 10;
+const TOUCH_WHEELS_BACK_S: u64 = 10;
+
+/// F-OFF: station, speed, placement.
+const OFF_S: f64 = 2055.0;
+const OFF_SPEED_MPS: f64 = 28.0;
+/// Centre beyond the limit [m] (the whole body is outside).
+const OFF_CENTRE_BEYOND_M: f64 = 1.5;
+const OFF_MAX_PSI_RAD: f64 = std::f64::consts::FRAC_PI_4;
+const OFF_MAX_PEAK_M: f64 = 8.0;
+const OFF_BACK_S: u64 = 20;
+
+/// F-STRAND / F-RUN / F-DENSE.
+const STRAND_S: f64 = 2392.0;
+const STRAND_OUTSIDE_M: f64 = 6.0;
+const RUN_S: f64 = 2340.0;
+const RUN_OUTSIDE_M: f64 = 8.0;
+const RUN_SPEED_MPS: f64 = 10.0;
+const TRAFFIC_SPEED_MPS: f64 = 50.0;
+/// Traffic is spawned this far behind the stranded car, then spaced by 2 s (100 m) or 1 s
+/// (50 m) at `TRAFFIC_SPEED_MPS`.
+const TRAFFIC_FIRST_BEHIND_M: f64 = 250.0;
+const SPACING_2S_M: f64 = 100.0;
+const SPACING_1S_M: f64 = 50.0;
+const STRAND_CARS: usize = 8;
+const DENSE_CARS: usize = 23;
+const FINISH_S: u64 = 60;
+const DENSE_FINISH_S: u64 = 90;
+const STOPPED_TOTAL_S: u64 = 15;
+const STOPPED_LONGEST_S: u64 = 15;
+const DENSE_BLOCKED_S: u64 = 45;
+
+// ---------------------------------------------------------------------------------------
+// Harness
+// ---------------------------------------------------------------------------------------
+
+fn track_path() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/tracks/aoyama_ring.track.json")
+}
+
+fn config(wear: f64, temp_c: f64) -> ConsumablesConfig {
+    let mut c = ConsumablesConfig::race_default();
+    c.start_tyre_wear = wear;
+    c.start_tyre_temp_c = temp_c;
+    c
+}
+
+fn world(cfg: Option<ConsumablesConfig>) -> World {
+    let mut w = World::new(load_track(track_path()).expect("Aoyama loads"));
+    w.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
+    w.set_consumables(cfg);
+    w
+}
+
+fn model() -> DriverModel {
+    DriverModel {
+        error_rate: 0.0,
+        ..DriverModel::balanced()
+    }
+}
+
+fn spawn_rolling(w: &mut World, s: f64, t: f64, speed: f64) -> usize {
+    let i = w.vehicles().len();
+    let race = Rng::from_seed(SEED);
+    let id = w
+        .spawn_with_driver_rolling(
+            sim_core::variants::variant_params(0),
+            s,
+            t,
+            model(),
+            sim_core::rng::driver_rng(&race, VehicleId(i)),
+            speed,
+        )
+        .expect("spawn");
+    assert_eq!(id, VehicleId(i));
+    i
+}
+
+fn limits(w: &World, s: f64) -> (f64, f64) {
+    w.racing_line().unwrap().corridor().limit_bounds(s)
+}
+
+/// Body yaw relative to the track tangent [rad].
+fn psi(w: &World, i: usize) -> f64 {
+    let e = &w.vehicles()[i];
+    let frame = w.track().frame_at(e.coord.s);
+    let tan_yaw = (-frame.tangent.z).atan2(frame.tangent.x);
+    wrap_angle(e.vehicle.state().yaw() - tan_yaw)
+}
+
+fn within(w: &World, i: usize) -> bool {
+    let e = &w.vehicles()[i];
+    w.track()
+        .is_within_limits(TrackCoord::new(e.coord.s, e.coord.t))
+}
+
+/// The largest distance any wheel contact point is beyond the limits [m] (negative: all inside).
+fn wheel_beyond(w: &World, i: usize) -> f64 {
+    let e = &w.vehicles()[i];
+    let st = e.vehicle.state();
+    let params = e.vehicle.params();
+    let mut worst = f64::NEG_INFINITY;
+    for wi in WheelIndex::ALL {
+        let (centre, _) = e.vehicle.wheel_world_transform(wi);
+        let contact = centre - st.up() * params.tyre_radius(wi);
+        let (c, _, _) = w.track().world_to_track_checked(contact, Some(e.coord.s));
+        let (right, left) = limits(w, c.s);
+        worst = worst.max((right - c.t).max(c.t - left));
+    }
+    worst
+}
+
+struct Obb {
+    c: Vec2,
+    f: Vec2,
+    r: Vec2,
+    hl: f64,
+    hw: f64,
+}
+
+impl Obb {
+    fn of(e: &VehicleEntry) -> Obb {
+        let st = e.vehicle.state();
+        let f = (st.orientation * Vec3::X)
+            .xz()
+            .try_normalize()
+            .unwrap_or(Vec2::X);
+        let d = e.vehicle.params().dimensions;
+        Obb {
+            c: st.position.xz(),
+            f,
+            r: f.perp(),
+            hl: d.length * 0.5,
+            hw: d.width * 0.5,
+        }
+    }
+    fn radius(&self, axis: Vec2) -> f64 {
+        self.f.dot(axis).abs() * self.hl + self.r.dot(axis).abs() * self.hw
+    }
+}
+
+fn contact(a: &VehicleEntry, b: &VehicleEntry) -> bool {
+    let (a, b) = (Obb::of(a), Obb::of(b));
+    let delta = b.c - a.c;
+    [a.f, a.r, b.f, b.r]
+        .iter()
+        .map(|&axis| delta.dot(axis).abs() - a.radius(axis) - b.radius(axis))
+        .fold(f64::NEG_INFINITY, f64::max)
+        < 0.0
+}
+
+/// The side (`-1` right, `+1` left) on which the run-off at `s` is gravel at 6 m outside.
+fn gravel_side(w: &World, s: f64) -> f64 {
+    let (right, left) = limits(w, s);
+    let on = |t: f64| w.track().surface_at(TrackCoord::new(s, t));
+    if on(right - STRAND_OUTSIDE_M) == SurfaceKind::Gravel {
+        -1.0
+    } else if on(left + STRAND_OUTSIDE_M) == SurfaceKind::Gravel {
+        1.0
+    } else {
+        panic!("no gravel 6 m outside at s {s}");
+    }
+}
+
+/// Centre `t` at `outside` metres beyond the limit on `side`.
+fn t_outside(w: &World, s: f64, side: f64, outside: f64) -> f64 {
+    let (right, left) = limits(w, s);
+    if side < 0.0 {
+        right - outside
+    } else {
+        left + outside
+    }
+}
+
+/// One car's log over a run.
+#[derive(Default)]
+struct Log {
+    ticks: u64,
+    contact: bool,
+    peak_beyond: f64,
+    max_abs_psi: f64,
+    first_back: Option<u64>,
+    finished_at: Option<u64>,
+    stopped_total: u64,
+    stopped_run: u64,
+    stopped_longest: u64,
+    blocked_run: u64,
+    blocked_longest: u64,
+    episodes: u32,
+    speed: Vec<(f64, f64)>,
+    min_speed: f64,
+}
+
+impl Log {
+    fn new() -> Log {
+        Log {
+            peak_beyond: f64::NEG_INFINITY,
+            min_speed: f64::INFINITY,
+            ..Default::default()
+        }
+    }
+
+    fn observe(&mut self, w: &World, i: usize) {
+        let k = self.ticks;
+        self.ticks += 1;
+        let e = &w.vehicles()[i];
+        let v = e.vehicle.state().forward_speed();
+        self.min_speed = self.min_speed.min(v);
+        let beyond = wheel_beyond(w, i);
+        self.peak_beyond = self.peak_beyond.max(beyond);
+        self.max_abs_psi = self.max_abs_psi.max(psi(w, i).abs());
+        if beyond <= 0.0 && self.first_back.is_none() {
+            self.first_back = Some(k);
+        }
+        let d = w.driver(VehicleId(i)).unwrap();
+        let (active, episodes) = d.rejoin_status();
+        self.episodes = episodes;
+        if self.finished_at.is_none() {
+            if episodes > 0 && !active && within(w, i) {
+                self.finished_at = Some(k);
+            }
+            if v.abs() < 1.0 {
+                self.stopped_total += 1;
+                self.stopped_run += 1;
+                self.stopped_longest = self.stopped_longest.max(self.stopped_run);
+            } else {
+                self.stopped_run = 0;
+            }
+            if d.rejoin_telemetry().1 {
+                self.blocked_run += 1;
+                self.blocked_longest = self.blocked_longest.max(self.blocked_run);
+            } else {
+                self.blocked_run = 0;
+            }
+        }
+        self.speed.push((e.coord.s, v));
+        for j in 0..w.vehicles().len() {
+            if j != i && contact(&w.vehicles()[i], &w.vehicles()[j]) {
+                self.contact = true;
+            }
+        }
+    }
+}
+
+fn step_free(w: &mut World) {
+    let none: Vec<Option<ControlInput>> = vec![None; w.vehicles().len()];
+    w.step_sim_tick_with_overrides(&none);
+}
+
+// ---------------------------------------------------------------------------------------
+// Scripted set-up
+// ---------------------------------------------------------------------------------------
+
+/// Turns the stopped-or-slow car 0 to the track-relative heading `target` (full lock towards
+/// the target, launch throttle), then brakes it to a standstill. Car 0 only.
+fn scripted_turn(w: &mut World, target: f64) {
+    const TOL: f64 = 5.0_f64 * std::f64::consts::PI / 180.0;
+    if target.abs() > TOL {
+        let steer = if target < 0.0 { 1.0 } else { -1.0 };
+        for k in 0..9000 {
+            if wrap_angle(psi(w, 0) - target).abs() < TOL {
+                break;
+            }
+            assert!(k < 8999, "scripted turn did not reach {target}");
+            w.step_sim_tick_with_overrides(&[Some(ControlInput {
+                steer,
+                throttle: 0.6,
+                brake: 0.0,
+                clutch: 0.3,
+                gear: 1,
+                drs: false,
+            })]);
+        }
+    }
+    for k in 0..6000 {
+        if w.vehicles()[0].vehicle.state().forward_speed().abs() < 0.3 && k > 10 {
+            break;
+        }
+        w.step_sim_tick_with_overrides(&[Some(ControlInput {
+            steer: 0.0,
+            throttle: 0.0,
+            brake: 1.0,
+            clutch: 0.0,
+            gear: 1,
+            drs: false,
+        })]);
+    }
+}
+
+/// A world with car 0 stopped `outside` metres beyond the limit at `s`, heading `heading`
+/// relative to the track. The scripted turn drifts the car sideways, so the spawn offset is
+/// corrected (up to ten trials, deterministic) until the turn ends within 0.5 m of the goal.
+fn stopped_car(cfg: ConsumablesConfig, s: f64, outside: f64, heading: f64) -> World {
+    let probe = world(Some(cfg));
+    let side = gravel_side(&probe, s);
+    let goal = t_outside(&probe, s, side, outside);
+    let mut t0 = goal;
+    for trial in 0..10 {
+        let mut w = world(Some(cfg));
+        spawn_rolling(&mut w, s, t0, 0.0);
+        scripted_turn(&mut w, heading);
+        let t_end = w.vehicles()[0].coord.t;
+        if (t_end - goal).abs() < 0.5 {
+            println!(
+                "stopped car: heading {heading:.3} at s {:.1}, t {t_end:.2} (goal {goal:.2}) after {trial} corrections, surface {:?}",
+                w.vehicles()[0].coord.s,
+                w.track().surface_at(w.vehicles()[0].coord)
+            );
+            return w;
+        }
+        t0 += goal - t_end;
+    }
+    panic!("the scripted turn could not be placed at t {goal}");
+}
+
+/// Adds `n` Driver cars rolling on the racing line behind station `s_front`, `spacing` apart.
+fn add_traffic(w: &mut World, s_front: f64, n: usize, spacing: f64) {
+    for k in 0..n {
+        let s = w
+            .track()
+            .wrap_s(s_front - TRAFFIC_FIRST_BEHIND_M - k as f64 * spacing);
+        let t = w.racing_line().unwrap().trajectory().t_at(s);
+        spawn_rolling(w, s, t, TRAFFIC_SPEED_MPS);
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Probes (set-up checks and calibration; not verdicts)
+// ---------------------------------------------------------------------------------------
+
+#[test]
+#[ignore = "probe: prints the grip factor of the registered tyre states"]
+fn probe_grip_factors() {
+    let c = ConsumablesConfig::race_default().compound.unwrap();
+    for w in [0.0, 0.5, 0.7, 0.8, 0.9] {
+        for t in [30.0, 35.0, 40.0, 45.0, 50.0, 60.0, 90.0] {
+            println!("wear {w} T {t}: g {:.4}", c.grip_factor(t, w));
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// G0 (docs/rejoin-fix.md 3.4): the traction floor. A straight start on gravel at s 2392 with
+// the unstick command (steer 0, gear 1, clutch 0, throttle = floor), 30 s, distance covered.
+// ---------------------------------------------------------------------------------------
+
+fn g0_distance(wear: f64, temp_c: f64, throttle: f64, seconds: u64) -> (f64, f64) {
+    let cfg = config(wear, temp_c);
+    let mut w = world(Some(cfg));
+    let side = gravel_side(&w, STRAND_S);
+    let t = t_outside(&w, STRAND_S, side, STRAND_OUTSIDE_M);
+    spawn_rolling(&mut w, STRAND_S, t, 0.0);
+    let p0 = w.vehicles()[0].vehicle.state().position;
+    let mut peak = 0.0_f64;
+    for _ in 0..seconds * HZ {
+        w.step_sim_tick_with_overrides(&[Some(ControlInput {
+            steer: 0.0,
+            throttle,
+            brake: 0.0,
+            clutch: 0.0,
+            gear: 1,
+            drs: false,
+        })]);
+        peak = peak.max(w.vehicles()[0].vehicle.state().forward_speed());
+    }
+    let p1 = w.vehicles()[0].vehicle.state().position;
+    ((p1 - p0).length(), peak)
+}
+
+#[test]
+#[ignore = "probe: stopped car on gravel under constant controls"]
+fn probe_gravel_start() {
+    let side_probe = world(None);
+    let side = gravel_side(&side_probe, STRAND_S);
+    let (wear, temp) = (0.9, 30.0);
+    for (throttle, clutch, gear) in [
+        (0.5, 0.0, 1),
+        (1.0, 0.0, 1),
+        (0.5, 0.3, 1),
+        (1.0, 0.3, 1),
+        (0.5, 0.6, 1),
+        (1.0, 0.6, 1),
+        (0.5, 0.0, 2),
+    ] {
+        let mut w = world(Some(config(wear, temp)));
+        let t = t_outside(&w, STRAND_S, side, STRAND_OUTSIDE_M);
+        spawn_rolling(&mut w, STRAND_S, t, 0.0);
+        println!(
+            "throttle {throttle} clutch {clutch} gear {gear} surface {:?}",
+            w.track().surface_at(w.vehicles()[0].coord)
+        );
+        for k in 0..(20 * HZ) {
+            w.step_sim_tick_with_overrides(&[Some(ControlInput {
+                steer: 0.0,
+                throttle,
+                brake: 0.0,
+                clutch,
+                gear,
+                drs: false,
+            })]);
+            if k % 120 == 0 {
+                let st = w.vehicles()[0].vehicle.state();
+                println!(
+                    "  k {k} v {:.3} spin_rear {:.2} {:.2} slip_rear {:.3} {:.3} fx_rear {:.0} {:.0} load_rear {:.0}",
+                    st.forward_speed(),
+                    st.wheels[2].spin,
+                    st.wheels[3].spin,
+                    st.wheels[2].slip_ratio,
+                    st.wheels[3].slip_ratio,
+                    st.wheels[2].force_long,
+                    st.wheels[3].force_long,
+                    st.wheels[2].load,
+                );
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "G0 supplement: fine throttle scan around the spin threshold (diagnostic)"]
+fn g0_fine_scan() {
+    for (label, wear, temp) in [("g0.60", 0.9, 30.0), ("g0.90", 0.5, 90.0)] {
+        for k in 0..=12 {
+            let throttle = 0.26 + 0.01 * f64::from(k);
+            let (d, vmax) = g0_distance(wear, temp, throttle, 30);
+            println!("{label} throttle {throttle:.2}: {d:.1} m in 30 s, peak speed {vmax:.2} m/s");
+        }
+    }
+}
+
+#[test]
+#[ignore = "G0: traction floor measurement (docs/rejoin-fix.md 3.4)"]
+fn g0_straight_start_on_gravel() {
+    let c = ConsumablesConfig::race_default().compound.unwrap();
+    for (label, wear, temp) in [
+        ("g1.00", 0.0, 90.0),
+        ("g0.85", WORN_WEAR, WORN_TEMP_C),
+        ("g0.70", 0.7, 40.0),
+        ("g0.60", 0.9, 30.0),
+    ] {
+        println!("{label}: g {:.4}", c.grip_factor(temp, wear));
+        for throttle in [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.50] {
+            let (d, vmax) = g0_distance(wear, temp, throttle, 30);
+            println!("  throttle {throttle:.2}: {d:.1} m in 30 s, peak speed {vmax:.2} m/s");
+        }
+    }
+}

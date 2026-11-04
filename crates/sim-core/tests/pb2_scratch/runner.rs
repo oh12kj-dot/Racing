@@ -592,6 +592,93 @@ impl Diag6a {
 }
 
 // ---------------------------------------------------------------------------------------
+// REJOIN fix D1 (`docs/rejoin-fix.md` 2.3): read-only, only active when `PB2_REJOIN_D1` names
+// an output file. Cars 22 and 1 every 30 ticks over 134000-142000, car 22 every tick over
+// 132100-132400. Nothing is written to the world.
+// ---------------------------------------------------------------------------------------
+
+struct RejoinD1 {
+    path: String,
+    lines: Vec<String>,
+}
+
+impl RejoinD1 {
+    fn from_env() -> Option<RejoinD1> {
+        Some(RejoinD1 {
+            path: std::env::var("PB2_REJOIN_D1").ok()?,
+            lines: Vec::new(),
+        })
+    }
+
+    fn row(world: &World, i: usize, tick: u64) -> String {
+        let e = &world.vehicles()[i];
+        let st = e.vehicle.state();
+        let d = world.driver(sim_core::VehicleId(i)).expect("driver");
+        let frame = world.track().frame_at(e.coord.s);
+        let tan_yaw = (-frame.tangent.z).atan2(frame.tangent.x);
+        let psi = sim_math::wrap_angle(st.yaw() - tan_yaw);
+        let surface = world
+            .track()
+            .surface_at(sim_track::TrackCoord::new(e.coord.s, e.coord.t));
+        let inp = d.last_input();
+        let (cap, blocked) = d.rejoin_telemetry();
+        let (v_free, v_gap) = d.gap_speeds();
+        let (active, episodes) = d.rejoin_status();
+        let rl = &st.wheels[WheelIndex::RearLeft as usize];
+        let rr = &st.wheels[WheelIndex::RearRight as usize];
+        let (temp, grip) = st.consumables.map_or((f64::NAN, f64::NAN), |c| {
+            (
+                c.tyres.iter().map(|t| t.temp_c).sum::<f64>() / 4.0,
+                c.tyres.iter().map(|t| t.grip_factor).sum::<f64>() / 4.0,
+            )
+        });
+        format!(
+            "tick {tick} car {i} s={:.2} t={:.3} psi_deg={:.1} surf={:?} v={:.3} gear={} thr={:.3} brk={:.3} clutch={:.3} steer={:.3} rear_spin=[{:.2} {:.2}] rear_slip=[{:.3} {:.3}] thr_cap={:.3} blocked={} v_target={:.3} v_free={:.3} v_gap={:.3} safe_decel={:?} rejoin=({active},{episodes}) T_mean={:.1} g_mean={:.4}",
+            e.coord.s,
+            e.coord.t,
+            psi.to_degrees(),
+            surface,
+            st.forward_speed(),
+            inp.gear,
+            inp.throttle,
+            inp.brake,
+            inp.clutch,
+            inp.steer,
+            rl.spin,
+            rr.spin,
+            rl.slip_ratio,
+            rr.slip_ratio,
+            cap,
+            blocked,
+            d.plan().v_target,
+            v_free,
+            v_gap,
+            d.plan().safe_brake_decel,
+            temp,
+            grip,
+        )
+    }
+
+    /// `tick` is the pre-step tick; the state is the one after the step.
+    fn observe(&mut self, world: &World, tick: u64) {
+        if (132100..=132400).contains(&tick) {
+            self.lines.push(format!("G {}", Self::row(world, 22, tick)));
+        }
+        if (134000..=142000).contains(&tick) && tick % 30 == 0 {
+            for i in [22usize, 1] {
+                self.lines.push(format!("P {}", Self::row(world, i, tick)));
+            }
+        }
+    }
+
+    fn finish(&self) {
+        let _ = std::fs::write(&self.path, self.lines.join("
+") + "
+");
+    }
+}
+
+// ---------------------------------------------------------------------------------------
 // Phase 6A Amendment 3b (D3) diagnostics (`docs/phase-6-tyres-fuel.md` section 13b): read-only,
 // only active when `PB2_6A_D3_OUT` names an output directory. Works with or without
 // consumables. Mode `b` (default): per-car per-lap per-wheel table, onsets and 10 s pre-onset
@@ -1309,6 +1396,7 @@ pub fn run(opts: &RunOptions) -> RunResult {
         .map(|c| ConsumableWatch::new(c, N));
     let mut diag6a: Option<Diag6a> = Diag6a::from_env(N);
     let mut diag_d3: Option<Diag6aD3> = Diag6aD3::from_env(N);
+    let mut rejoin_d1: Option<RejoinD1> = RejoinD1::from_env();
     let coords = build_real_grid(&world, N);
     let models = id::abilities();
     if opts.mixed {
@@ -1476,6 +1564,9 @@ pub fn run(opts: &RunOptions) -> RunResult {
             d.observe(&world, diag_tick);
         }
         if let Some(d) = diag_d3.as_mut() {
+            d.observe(&world, diag_tick);
+        }
+        if let Some(d) = rejoin_d1.as_mut() {
             d.observe(&world, diag_tick);
         }
         if let Some(w) = watch.as_mut() {
@@ -2241,6 +2332,9 @@ pub fn run(opts: &RunOptions) -> RunResult {
     }
     if let Some(d) = &diag_d3 {
         d.finish(opts.label);
+    }
+    if let Some(d) = &rejoin_d1 {
+        d.finish();
     }
     if let Some(w) = &watch {
         let (c5, info) = w.finish(&world);

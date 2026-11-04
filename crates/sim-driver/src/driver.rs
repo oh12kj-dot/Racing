@@ -894,6 +894,10 @@ impl Driver {
     pub fn rejoin_status(&self) -> (bool, u32) {
         (self.rejoin.active(), self.rejoin.episodes)
     }
+    /// REJOIN telemetry `(throttle ceiling, gate T blocked)` of the latest tick. Read-only.
+    pub fn rejoin_telemetry(&self) -> (f64, bool) {
+        self.rejoin.telemetry()
+    }
     /// 直近の意図（読み出し）。
     pub fn intent(&self) -> &DriverIntent {
         &self.last_intent

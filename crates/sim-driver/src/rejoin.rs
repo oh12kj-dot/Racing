@@ -71,6 +71,8 @@ pub(crate) struct Rejoin {
     throttle_cap: f64,
     /// Number of rejoin episodes started (telemetry).
     pub episodes: u32,
+    /// Gate T verdict of the latest tick (telemetry only; never read by the control law).
+    last_blocked: bool,
 }
 
 /// The inputs of one rejoin tick.
@@ -89,6 +91,11 @@ impl Rejoin {
     /// Whether a rejoin is active.
     pub fn active(&self) -> bool {
         self.active
+    }
+
+    /// `(throttle ceiling, gate T blocked)` of the latest tick (read-only telemetry).
+    pub fn telemetry(&self) -> (f64, bool) {
+        (self.throttle_cap, self.last_blocked)
     }
 
     /// One tick. `cars` is the ego-relative TrafficView. `None` when no rejoin is active.
@@ -169,6 +176,7 @@ impl Rejoin {
         } else {
             (self.throttle_cap + REJOIN_TC_UP).min(REJOIN_TC_MAX)
         };
+        self.last_blocked = blocked;
         Some(RejoinCommand {
             steer,
             speed_cap: REJOIN_SPEED_CAP_MPS,
