@@ -1,0 +1,96 @@
+G0' (docs/rejoin-fix.md 8.3): real Driver, slip-regulated unstick (8.1), gravel s 2392, 6 m outside, heading 0, 30 s from release.
+Harness: g0p_unstick_on_gravel in crates/sim-core/tests/rejoin_fix_fixtures.rs. Start A: at rest, wheels straight (Driver alone; includes the 3 s stuck timer).
+Start B: full lock for 3.2 s, throttle 0.5 in the last 1 s (rears spinning when Unstick begins), then the Driver alone. Requirement: >= 30 m at g 0.93 and 0.75 (both starts).
+Source state: partial-impl-3.1-3.3-8.1.patch applied to HEAD.
+
+== r_up = 0.002
+G0' g 0.930 (wear 0.35, T 90) start A straight: 59.4 m in 30 s, final v 9.89, heading at release 0 deg, episodes 1
+G0' g 0.930 (wear 0.35, T 90) start B full lock, rears spinning: 272.6 m in 30 s, final v 44.69, heading at release -13 deg, episodes 1
+G0' g 0.752 (wear 0.70, T 49) start A straight: 4.7 m in 30 s, final v 0.00, heading at release 0 deg, episodes 1
+G0' g 0.752 (wear 0.70, T 49) start B full lock, rears spinning: 2.7 m in 30 s, final v 0.01, heading at release -13 deg, episodes 1
+G0' g 0.600 (wear 0.90, T 30) start A straight: 2.2 m in 30 s, final v 0.06, heading at release 0 deg, episodes 1  [report only]
+G0' g 0.600 (wear 0.90, T 30) start B full lock, rears spinning: 1.3 m in 30 s, final v 0.04, heading at release -9 deg, episodes 1  [report only]
+G0' worst required distance: 2.7 m (need >= 30)
+G0' fails: 2.7 m
+
+== r_up = 0.004
+G0' g 0.930 (wear 0.35, T 90) start A straight: 388.2 m in 30 s, final v 52.07, heading at release 0 deg, episodes 1
+G0' g 0.930 (wear 0.35, T 90) start B full lock, rears spinning: 7.5 m in 30 s, final v -0.01, heading at release -13 deg, episodes 1
+G0' g 0.752 (wear 0.70, T 49) start A straight: 9.9 m in 30 s, final v -0.00, heading at release 0 deg, episodes 1
+G0' g 0.752 (wear 0.70, T 49) start B full lock, rears spinning: 2.8 m in 30 s, final v 0.01, heading at release -13 deg, episodes 1
+G0' g 0.600 (wear 0.90, T 30) start A straight: 2.4 m in 30 s, final v 0.01, heading at release 0 deg, episodes 1  [report only]
+G0' g 0.600 (wear 0.90, T 30) start B full lock, rears spinning: 1.4 m in 30 s, final v -0.02, heading at release -9 deg, episodes 1  [report only]
+G0' worst required distance: 2.8 m (need >= 30)
+G0' fails: 2.8 m
+
+== r_up = 0.008
+G0' g 0.930 (wear 0.35, T 90) start A straight: 511.3 m in 30 s, final v 47.84, heading at release 0 deg, episodes 1
+G0' g 0.930 (wear 0.35, T 90) start B full lock, rears spinning: 80.5 m in 30 s, final v 14.04, heading at release -13 deg, episodes 1
+G0' g 0.752 (wear 0.70, T 49) start A straight: 7.9 m in 30 s, final v 0.26, heading at release 0 deg, episodes 1
+G0' g 0.752 (wear 0.70, T 49) start B full lock, rears spinning: 3.1 m in 30 s, final v 0.26, heading at release -13 deg, episodes 1
+G0' g 0.600 (wear 0.90, T 30) start A straight: 2.5 m in 30 s, final v 0.07, heading at release 0 deg, episodes 1  [report only]
+G0' g 0.600 (wear 0.90, T 30) start B full lock, rears spinning: 1.6 m in 30 s, final v -0.00, heading at release -9 deg, episodes 1  [report only]
+G0' worst required distance: 3.1 m (need >= 30)
+G0' fails: 3.1 m
+
+== trace g 0.752 start A, r_up = 0.002 (g0p_trace_g075_start_a), every 0.5 s
+k   29 v +0.067 cap 0.100 steer_angle -0.355 spin_rear 0.1 0.0 slip_rear 0.49 0.49 fx_rear -473 -49 yaw -3 deg
+k   59 v -0.001 cap 0.128 steer_angle -0.388 spin_rear 0.0 0.0 slip_rear 0.09 0.09 fx_rear -146 1 yaw -3 deg
+k   89 v +0.000 cap 0.188 steer_angle -0.389 spin_rear 0.0 0.0 slip_rear 0.02 0.02 fx_rear -154 -0 yaw -3 deg
+k  119 v +0.003 cap 0.248 steer_angle -0.388 spin_rear 0.0 0.0 slip_rear 0.00 0.00 fx_rear 9 18 yaw -3 deg
+k  149 v +0.004 cap 0.308 steer_angle -0.389 spin_rear 0.0 0.0 slip_rear 0.00 0.00 fx_rear 247 256 yaw -3 deg
+k  179 v +0.136 cap 0.368 steer_angle -0.295 spin_rear 0.4 0.5 slip_rear 0.00 0.00 fx_rear 1054 1045 yaw -3 deg
+k  209 v +0.605 cap 0.428 steer_angle -0.000 spin_rear 3.4 3.2 slip_rear 0.10 0.09 fx_rear 1337 1344 yaw -3 deg
+k  239 v +0.674 cap 0.100 steer_angle -0.000 spin_rear 0.4 1.2 slip_rear 0.13 0.19 fx_rear -458 -411 yaw -5 deg
+k  269 v +0.015 cap 0.160 steer_angle -0.000 spin_rear 0.1 0.1 slip_rear 0.02 0.03 fx_rear -65 -50 yaw -6 deg
+k  299 v -0.001 cap 0.220 steer_angle -0.000 spin_rear 0.0 0.0 slip_rear 0.00 0.01 fx_rear 315 303 yaw -6 deg
+k  329 v +0.006 cap 0.280 steer_angle -0.000 spin_rear 0.0 0.0 slip_rear 0.00 0.00 fx_rear 576 583 yaw -6 deg
+k  359 v +0.097 cap 0.340 steer_angle -0.000 spin_rear 0.3 0.3 slip_rear 0.00 0.00 fx_rear 898 904 yaw -6 deg
+k  389 v +0.432 cap 0.400 steer_angle -0.000 spin_rear 1.5 1.4 slip_rear 0.01 0.01 fx_rear 1187 1194 yaw -6 deg
+k  419 v +0.928 cap 0.332 steer_angle -0.000 spin_rear 8.4 7.2 slip_rear 0.55 0.50 fx_rear 1144 1214 yaw -7 deg
+k  449 v +0.307 cap 0.130 steer_angle -0.000 spin_rear 0.8 0.9 slip_rear 0.02 0.07 fx_rear -200 -231 yaw -9 deg
+k  479 v +0.007 cap 0.190 steer_angle -0.061 spin_rear 0.0 0.0 slip_rear 0.01 0.02 fx_rear 324 309 yaw -9 deg
+k  509 v +0.000 cap 0.250 steer_angle -0.250 spin_rear 0.0 0.0 slip_rear 0.00 0.00 fx_rear 262 291 yaw -9 deg
+k  539 v -0.000 cap 0.310 steer_angle -0.250 spin_rear 0.0 0.0 slip_rear 0.00 0.00 fx_rear 263 291 yaw -9 deg
+k  569 v +0.004 cap 0.370 steer_angle -0.250 spin_rear 0.0 0.0 slip_rear 0.00 0.00 fx_rear 496 499 yaw -9 deg
+k  599 v +0.027 cap 0.430 steer_angle -0.250 spin_rear 0.1 0.1 slip_rear 0.00 0.00 fx_rear 727 728 yaw -9 deg
+k  629 v +0.344 cap 0.490 steer_angle -0.250 spin_rear 3.9 3.3 slip_rear 0.08 0.06 fx_rear 1329 1359 yaw -9 deg
+k  659 v +0.359 cap 0.100 steer_angle -0.189 spin_rear 1.0 1.2 slip_rear 0.52 0.46 fx_rear -413 -328 yaw -9 deg
+k  689 v +0.008 cap 0.126 steer_angle -0.000 spin_rear 0.0 0.0 slip_rear 0.10 0.09 fx_rear 144 167 yaw -9 deg
+k  719 v -0.000 cap 0.186 steer_angle -0.000 spin_rear 0.0 0.0 slip_rear 0.02 0.02 fx_rear 160 189 yaw -9 deg
+k  749 v +0.007 cap 0.246 steer_angle -0.000 spin_rear 0.0 0.0 slip_rear 0.01 0.00 fx_rear 386 389 yaw -9 deg
+k  779 v +0.011 cap 0.306 steer_angle -0.000 spin_rear 0.0 0.0 slip_rear 0.00 0.00 fx_rear 721 725 yaw -9 deg
+k  809 v +0.180 cap 0.366 steer_angle -0.000 spin_rear 0.5 0.5 slip_rear 0.00 0.00 fx_rear 1040 1044 yaw -9 deg
+k  839 v +0.583 cap 0.426 steer_angle -0.000 spin_rear 3.4 3.1 slip_rear 0.10 0.09 fx_rear 1331 1339 yaw -9 deg
+k  869 v +0.642 cap 0.100 steer_angle -0.000 spin_rear 1.3 1.3 slip_rear 0.25 0.24 fx_rear -450 -365 yaw -11 deg
+k  899 v -0.038 cap 0.154 steer_angle -0.000 spin_rear 0.0 0.0 slip_rear 0.05 0.05 fx_rear 311 331 yaw -12 deg
+k  929 v +0.000 cap 0.214 steer_angle -0.000 spin_rear 0.0 0.0 slip_rear 0.01 0.01 fx_rear 303 302 yaw -12 deg
+k  959 v +0.005 cap 0.274 steer_angle -0.061 spin_rear -0.0 0.0 slip_rear 0.00 0.00 fx_rear 460 457 yaw -12 deg
+k  989 v -0.000 cap 0.334 steer_angle -0.250 spin_rear 0.0 0.0 slip_rear 0.00 0.00 fx_rear 431 492 yaw -12 deg
+k 1019 v +0.005 cap 0.394 steer_angle -0.250 spin_rear 0.0 0.0 slip_rear 0.00 0.00 fx_rear 595 590 yaw -12 deg
+k 1049 v +0.092 cap 0.454 steer_angle -0.250 spin_rear 0.3 0.3 slip_rear 0.00 0.00 fx_rear 1070 1056 yaw -11 deg
+k 1079 v +0.569 cap 0.258 steer_angle -0.250 spin_rear 7.9 6.4 slip_rear 1.07 0.93 fx_rear 1218 1280 yaw -12 deg
+k 1109 v -0.041 cap 0.100 steer_angle -0.250 spin_rear 0.0 0.0 slip_rear 0.21 0.19 fx_rear 144 331 yaw -12 deg
+k 1139 v +0.000 cap 0.158 steer_angle -0.189 spin_rear 0.0 0.0 slip_rear 0.04 0.04 fx_rear 19 153 yaw -12 deg
+k 1169 v +0.005 cap 0.218 steer_angle -0.000 spin_rear 0.0 0.0 slip_rear 0.01 0.01 fx_rear 230 225 yaw -12 deg
+k 1199 v +0.006 cap 0.278 steer_angle -0.000 spin_rear 0.0 0.0 slip_rear 0.00 0.00 fx_rear 570 565 yaw -12 deg
+k 1229 v +0.057 cap 0.338 steer_angle -0.000 spin_rear 0.2 0.2 slip_rear 0.00 0.00 fx_rear 897 892 yaw -12 deg
+k 1259 v +0.334 cap 0.398 steer_angle -0.000 spin_rear 1.0 1.0 slip_rear 0.00 0.00 fx_rear 1211 1207 yaw -12 deg
+k 1289 v +0.780 cap 0.330 steer_angle -0.000 spin_rear 6.9 5.6 slip_rear 0.51 0.44 fx_rear 1183 1257 yaw -13 deg
+k 1319 v +0.096 cap 0.128 steer_angle -0.000 spin_rear 0.3 0.3 slip_rear 0.10 0.09 fx_rear -214 -227 yaw -14 deg
+k 1349 v -0.002 cap 0.188 steer_angle -0.000 spin_rear 0.0 0.0 slip_rear 0.02 0.02 fx_rear 290 291 yaw -14 deg
+k 1379 v +0.006 cap 0.248 steer_angle -0.000 spin_rear 0.0 0.0 slip_rear 0.00 0.00 fx_rear 400 393 yaw -14 deg
+k 1409 v +0.006 cap 0.308 steer_angle -0.000 spin_rear 0.0 0.0 slip_rear 0.00 0.00 fx_rear 741 733 yaw -14 deg
+k 1439 v +0.130 cap 0.368 steer_angle -0.061 spin_rear 0.2 0.2 slip_rear 0.00 0.00 fx_rear 468 459 yaw -14 deg
+k 1469 v +0.086 cap 0.428 steer_angle -0.250 spin_rear 0.2 0.3 slip_rear 0.00 0.00 fx_rear 812 800 yaw -14 deg
+k 1499 v +0.468 cap 0.488 steer_angle -0.250 spin_rear 12.0 10.6 slip_rear 0.45 0.37 fx_rear 1281 1348 yaw -13 deg
+k 1529 v +0.069 cap 0.100 steer_angle -0.250 spin_rear 0.2 0.2 slip_rear 0.26 0.21 fx_rear -370 -384 yaw -13 deg
+k 1559 v -0.002 cap 0.152 steer_angle -0.250 spin_rear 0.0 0.0 slip_rear 0.05 0.04 fx_rear 109 218 yaw -13 deg
+k 1589 v +0.002 cap 0.212 steer_angle -0.250 spin_rear 0.0 0.0 slip_rear 0.01 0.01 fx_rear 197 191 yaw -13 deg
+k 1619 v +0.005 cap 0.272 steer_angle -0.189 spin_rear 0.0 0.0 slip_rear 0.00 0.00 fx_rear 538 530 yaw -13 deg
+k 1649 v +0.033 cap 0.332 steer_angle -0.000 spin_rear 0.1 0.1 slip_rear 0.00 0.00 fx_rear 867 861 yaw -13 deg
+k 1679 v +0.272 cap 0.392 steer_angle -0.000 spin_rear 0.8 0.8 slip_rear 0.00 0.00 fx_rear 1187 1180 yaw -13 deg
+k 1709 v +0.702 cap 0.420 steer_angle -0.000 spin_rear 9.0 7.7 slip_rear 0.42 0.36 fx_rear 1227 1303 yaw -14 deg
+k 1739 v +0.118 cap 0.120 steer_angle -0.000 spin_rear 0.4 0.4 slip_rear 0.12 0.10 fx_rear -250 -274 yaw -15 deg
+k 1769 v -0.002 cap 0.180 steer_angle -0.000 spin_rear 0.0 0.0 slip_rear 0.02 0.02 fx_rear 274 284 yaw -15 deg
+k 1799 v +0.004 cap 0.240 steer_angle -0.000 spin_rear 0.0 0.0 slip_rear 0.01 0.00 fx_rear 355 346 yaw -15 deg

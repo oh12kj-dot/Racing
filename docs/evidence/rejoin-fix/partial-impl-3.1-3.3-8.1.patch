@@ -1,0 +1,604 @@
+diff --git a/crates/sim-driver/src/driver.rs b/crates/sim-driver/src/driver.rs
+index ba26627..a07fcd4 100644
+--- a/crates/sim-driver/src/driver.rs
++++ b/crates/sim-driver/src/driver.rs
+@@ -620,8 +620,11 @@ impl Driver {
+         // 新規開始する横経路の所有者タグ（値・分岐には影響しない。TASK-4-8 B2-1）。
+         self.planner.set_target_owner(target_owner);
+         self.planner.set_speed_cap(match rejoin_cmd {
+-            Some(c) => Some(yield_out.cap.map_or(c.speed_cap, |y| y.min(c.speed_cap))),
+-            None => yield_out.cap,
++            Some(c) if !c.settle => {
++                Some(yield_out.cap.map_or(c.speed_cap, |y| y.min(c.speed_cap)))
++            }
++            // Settle (docs/rejoin-fix.md 3.2) sets no cap of its own.
++            _ => yield_out.cap,
+         });
+         let intent = match rejoin_cmd {
+             Some(_) => DriverIntent {
+@@ -714,9 +717,28 @@ impl Driver {
+             .lock_release
+             .apply(front_slip, stabilise.speed, input.brake);
+         if let Some(c) = rejoin_cmd {
+-            input.steer = c.steer;
+-            input.throttle = input.throttle.min(c.throttle_cap);
+-            input.clutch = input.clutch.min(crate::rejoin::REJOIN_CLUTCH_MAX);
++            if c.settle {
++                // Settle: the Controller keeps the steering; lift and brake lightly.
++                input.throttle = 0.0;
++                input.brake = input.brake.min(crate::rejoin::REJOIN_SETTLE_BRAKE_MAX);
++            } else if c.unstick {
++                // Unstick (docs/rejoin-fix.md 8.1): straighten, first gear, clutch engaged,
++                // regulated throttle (controls only).
++                input.steer = 0.0;
++                input.gear = 1;
++                input.clutch = 0.0;
++                if c.hold_brake {
++                    input.throttle = 0.0;
++                    input.brake = 1.0;
++                } else {
++                    input.throttle = c.throttle_cap;
++                    input.brake = 0.0;
++                }
++            } else {
++                input.steer = c.steer;
++                input.throttle = input.throttle.min(c.throttle_cap);
++                input.clutch = input.clutch.min(crate::rejoin::REJOIN_CLUTCH_MAX);
++            }
+         }
+ 
+         // confidence / ミス更新（次 tick 以降に効く。真値で判定する）。
+diff --git a/crates/sim-driver/src/rejoin.rs b/crates/sim-driver/src/rejoin.rs
+index d4ace4e..9eb7396 100644
+--- a/crates/sim-driver/src/rejoin.rs
++++ b/crates/sim-driver/src/rejoin.rs
+@@ -12,8 +12,11 @@ use sim_line::{Corridor, Trajectory};
+ use sim_math::{clamp, wrap_angle};
+ use sim_track::Track;
+ 
+-/// A wheel corner this far beyond the point-wise limits starts the rejoin [m].
+-pub const REJOIN_ENTRY_BEYOND_M: f64 = 1.0;
++/// Settle regime (docs/rejoin-fix.md 3.2): above this speed the ordinary Controller steers
++/// and the rejoin only lifts and brakes lightly [m/s].
++pub const REJOIN_SETTLE_SPEED_MPS: f64 = 15.0;
++/// Brake ceiling while settling (about 0.4 g, leaving lateral grip on grass).
++pub const REJOIN_SETTLE_BRAKE_MAX: f64 = 0.30;
+ /// A heading error above this at a low speed starts the rejoin [rad] (60°).
+ pub const REJOIN_ENTRY_HEADING_RAD: f64 = std::f64::consts::FRAC_PI_3;
+ /// The speed below which the heading condition applies [m/s].
+@@ -22,8 +25,21 @@ pub const REJOIN_ENTRY_SPEED_MPS: f64 = 15.0;
+ pub const REJOIN_SPEED_CAP_MPS: f64 = 10.0;
+ /// Minimum distance ahead of the rejoin point [m]; it is at least `2 |Δt|`.
+ pub const REJOIN_AIM_MIN_M: f64 = 20.0;
+-/// A car within this distance behind blocks crossing back inside the limits [m].
++/// Upper bound of the distance behind within which a car blocks crossing back [m].
+ pub const REJOIN_GATE_BEHIND_M: f64 = 150.0;
++/// Floor of the rejoin-back gate: a car this close behind always blocks [m].
++pub const REJOIN_GATE_FLOOR_M: f64 = 25.0;
++/// Time gap demanded at the start of an episode [s] ...
++pub const REJOIN_GATE_GAP_S: f64 = 3.0;
++/// ... falling linearly to this gap [s] ...
++pub const REJOIN_GATE_GAP_MIN_S: f64 = 1.0;
++/// ... between these times blocked in the episode [s].
++pub const REJOIN_GATE_RAMP_FROM_S: f64 = 5.0;
++pub const REJOIN_GATE_RAMP_TO_S: f64 = 25.0;
++/// After the gate opens only the floor blocks for this many ticks (3 s).
++pub const REJOIN_GATE_COMMIT_TICKS: u32 = 180;
++/// Decision ticks per second (the fixed time step).
++const TICKS_PER_S: f64 = 60.0;
+ /// While blocked, the aim lies this far beyond the limit edge, over the half width [m].
+ pub const REJOIN_HOLD_OUTSIDE_M: f64 = 1.0;
+ /// The bearing that gives full lock [rad] (30°).
+@@ -34,15 +50,34 @@ pub const REJOIN_HYSTERESIS_BEARING_RAD: f64 = 170.0 * std::f64::consts::PI / 18
+ pub const REJOIN_EXIT_HEADING_RAD: f64 = 15.0 * std::f64::consts::PI / 180.0;
+ /// ... for this many ticks (1 s).
+ pub const REJOIN_EXIT_TICKS: u32 = 60;
+-/// Rear wheelspin traction limit while rejoining: above this driven-wheel slip ratio the
+-/// throttle ceiling falls by `REJOIN_TC_DOWN` per tick, below it it recovers by
+-/// `REJOIN_TC_UP` up to `REJOIN_TC_MAX` (a low-grip run-off spins the rear wheels at the
+-/// Controller's launch throttle, which takes all lateral grip).
+-pub const REJOIN_TC_SLIP: f64 = 1.0;
+-const REJOIN_TC_DOWN: f64 = 0.05;
+-const REJOIN_TC_UP: f64 = 0.01;
+-const REJOIN_TC_MAX: f64 = 0.5;
+-const REJOIN_TC_MIN: f64 = 0.05;
++/// Slip regulation of the throttle (docs/rejoin-fix.md 8.1). The slip speed is
++/// `sigma = rear_slip * max(v, 2 m/s)`; the target is `max(SIGMA_MIN, SIGMA_REL * v)`. Above the
++/// target the ceiling falls by `REJOIN_TC_DOWN` per tick, otherwise it rises by `REJOIN_TC_UP`
++/// within `[REJOIN_TC_MIN, REJOIN_TC_MAX]`. A driver feeds in throttle on gravel by feel and
++/// lifts as soon as the rear wheels let go.
++pub const REJOIN_SIGMA_MIN_MPS: f64 = 0.5;
++pub const REJOIN_SIGMA_REL: f64 = 0.20;
++pub const REJOIN_TC_START: f64 = 0.25;
++pub const REJOIN_TC_DOWN: f64 = 0.03;
++/// The one free constant, chosen in G0' from {0.002, 0.004, 0.008} (lowest that passes).
++pub const REJOIN_TC_UP: f64 = 0.002;
++pub const REJOIN_TC_MAX: f64 = 0.5;
++pub const REJOIN_TC_MIN: f64 = 0.10;
++/// Tactile delay of the slip cue, as in `lock_release` [ticks].
++const SLIP_FEEL_DELAY_TICKS: usize = 3;
++/// Unstick (8.1): below this speed for `REJOIN_STUCK_TICKS` the car is beached [m/s] ...
++pub const REJOIN_STUCK_SPEED_MPS: f64 = 1.0;
++/// ... for 3 s ...
++pub const REJOIN_STUCK_TICKS: u32 = 180;
++/// ... Unstick ends above this speed [m/s] ...
++pub const REJOIN_UNSTICK_EXIT_MPS: f64 = 3.0;
++/// ... or after 5 s.
++pub const REJOIN_UNSTICK_MAX_TICKS: u32 = 300;
++/// After the first Unstick of an episode the steering stays within this magnitude.
++pub const REJOIN_STEER_LIMIT_AFTER_UNSTICK: f64 = 0.5;
++/// Unstick brakes (and does not drive) when a perceived car overlaps laterally within this
++/// distance ahead [m].
++pub const REJOIN_UNSTICK_CLEAR_AHEAD_M: f64 = 15.0;
+ /// Clutch ceiling while rejoining (`0` engaged): the Controller's launch bite (0.6) passes
+ /// too little torque against a run-off's rolling resistance, so the car stalls in place.
+ pub const REJOIN_CLUTCH_MAX: f64 = 0.3;
+@@ -50,6 +85,10 @@ pub const REJOIN_CLUTCH_MAX: f64 = 0.3;
+ /// What the rejoin imposes this tick.
+ #[derive(Clone, Copy, Debug, PartialEq)]
+ pub(crate) struct RejoinCommand {
++    /// Settle regime: the ordinary Controller keeps the steering and the clutch, the rejoin
++    /// sets no speed cap, the throttle is lifted and the brake is limited. `steer`,
++    /// `speed_cap` and `blocked` carry no meaning then.
++    pub settle: bool,
+     /// Steering command in [-1, 1] (`ControlInput` convention: positive right).
+     pub steer: f64,
+     /// Speed cap [m/s].
+@@ -58,6 +97,11 @@ pub(crate) struct RejoinCommand {
+     pub throttle_cap: f64,
+     /// Crossing back is held by gate T.
+     pub blocked: bool,
++    /// Unstick (8.1): steer 0, gear 1, clutch 0, throttle = `throttle_cap` (0 when
++    /// `hold_brake`), brake 0 unless `hold_brake`.
++    pub unstick: bool,
++    /// A perceived car overlaps laterally within the clear distance ahead: hold, do not drive.
++    pub hold_brake: bool,
+ }
+ 
+ /// The rejoin state machine.
+@@ -69,6 +113,22 @@ pub(crate) struct Rejoin {
+     turn: f64,
+     /// Current throttle ceiling of the traction limit.
+     throttle_cap: f64,
++    /// Ticks the rejoin-back gate has blocked in this episode (monotone, never reset).
++    blocked_ticks: u32,
++    /// Ticks left in which only the gate floor blocks (after the gate opened).
++    commit_ticks: u32,
++    /// The gate blocked on the previous tick.
++    was_blocked: bool,
++    /// Delay line of the true rear slip (newest at `slip_head`).
++    slip_ring: [f64; SLIP_FEEL_DELAY_TICKS + 1],
++    slip_head: usize,
++    /// Consecutive Return ticks below the stuck speed.
++    stuck_ticks: u32,
++    /// Unstick is running; the ticks it has run.
++    unsticking: bool,
++    unstick_ticks: u32,
++    /// An Unstick has run in this episode (the steering limit applies from then on).
++    unstuck_once: bool,
+     /// Number of rejoin episodes started (telemetry).
+     pub episodes: u32,
+     /// Gate T verdict of the latest tick (telemetry only; never read by the control law).
+@@ -87,6 +147,23 @@ pub(crate) struct RejoinInput<'a> {
+     pub rear_slip: f64,
+ }
+ 
++/// The time gap demanded after `tau` seconds blocked in the episode [s].
++pub(crate) fn gate_gap_s(tau: f64) -> f64 {
++    if tau <= REJOIN_GATE_RAMP_FROM_S {
++        REJOIN_GATE_GAP_S
++    } else if tau >= REJOIN_GATE_RAMP_TO_S {
++        REJOIN_GATE_GAP_MIN_S
++    } else {
++        let f = (tau - REJOIN_GATE_RAMP_FROM_S) / (REJOIN_GATE_RAMP_TO_S - REJOIN_GATE_RAMP_FROM_S);
++        REJOIN_GATE_GAP_S + f * (REJOIN_GATE_GAP_MIN_S - REJOIN_GATE_GAP_S)
++    }
++}
++
++/// How far behind a car blocks the ego: `min(150, 25 + h * max(s_dot - v, 0))` [m].
++pub(crate) fn gate_distance_m(h: f64, s_dot: f64, v: f64) -> f64 {
++    (REJOIN_GATE_FLOOR_M + h * (s_dot - v).max(0.0)).min(REJOIN_GATE_BEHIND_M)
++}
++
+ impl Rejoin {
+     /// Whether a rejoin is active.
+     pub fn active(&self) -> bool {
+@@ -109,20 +186,45 @@ impl Rejoin {
+         // Body yaw relative to the track tangent.
+         let psi = wrap_angle(p.heading_error + i.trajectory.heading_offset_at(s));
+         let (right, left) = i.corridor.limit_bounds(s);
++        let (_, ext) = projected_half_extents(i.half_length, i.half_width, psi);
++        // How far the innermost body point is beyond the limit: positive only when the whole
++        // body is outside (a driver running wide is not "off the track").
++        let d_in = (right - (p.t + ext)).max((p.t - ext) - left);
+         if !self.active {
+-            let (_, ext) = projected_half_extents(i.half_length, i.half_width, psi);
+-            let beyond = (right - (p.t - ext)).max((p.t + ext) - left);
+             let spun = p.heading_error.abs() > REJOIN_ENTRY_HEADING_RAD
+                 && p.speed < REJOIN_ENTRY_SPEED_MPS;
+-            if !(beyond > REJOIN_ENTRY_BEYOND_M || spun) {
++            if !(d_in > 0.0 || spun) {
+                 return None;
+             }
+             self.active = true;
+             self.clear_ticks = 0;
+             self.turn = 0.0;
+-            self.throttle_cap = REJOIN_TC_MAX;
++            self.throttle_cap = REJOIN_TC_START;
++            self.slip_ring = [0.0; SLIP_FEEL_DELAY_TICKS + 1];
++            self.slip_head = 0;
++            self.stuck_ticks = 0;
++            self.unsticking = false;
++            self.unstick_ticks = 0;
++            self.unstuck_once = false;
++            self.blocked_ticks = 0;
++            self.commit_ticks = 0;
++            self.was_blocked = false;
+             self.episodes = self.episodes.saturating_add(1);
+         }
++        // Only an active rejoin reads the traffic, possibly twice (gate T and Unstick).
++        let cars: Vec<PerceivedCar> = cars.collect();
++        // The true rear slip is felt after the tactile delay (read-only cue, like lock_release).
++        let n_ring = self.slip_ring.len();
++        self.slip_head = (self.slip_head + 1) % n_ring;
++        self.slip_ring[self.slip_head] = i.rear_slip;
++        let felt_slip = self.slip_ring[(self.slip_head + n_ring - SLIP_FEEL_DELAY_TICKS) % n_ring];
++        let settle = p.speed > REJOIN_SETTLE_SPEED_MPS;
++        // Abort: a wheel is back inside the limits while settling; it was a wide run.
++        if settle && d_in <= 0.0 {
++            self.active = false;
++            self.clear_ticks = 0;
++            return None;
++        }
+         // Exit: inside the limits and nearly aligned for 1 s.
+         if p.within_limits && p.heading_error.abs() < REJOIN_EXIT_HEADING_RAD {
+             self.clear_ticks += 1;
+@@ -142,12 +244,29 @@ impl Rejoin {
+         let s_rj = i.track.wrap_s(s + ahead);
+         let (lo, hi) = engagement_bounds(i.corridor, s_rj, i.half_width);
+         let outside = !p.within_limits;
+-        // Gate T: a car behind (or alongside) within 150 m keeps the ego outside.
+-        let blocked = outside
+-            && cars.into_iter().any(|c| {
++        // Gate T (Return only, so a car never steers outward at speed): a car behind (or
++        // alongside) within a time gap, bounded in time, keeps the ego outside.
++        let blocked = !settle && outside && {
++            let tau = f64::from(self.blocked_ticks) / TICKS_PER_S;
++            let h = if self.commit_ticks > 0 {
++                0.0
++            } else {
++                gate_gap_s(tau)
++            };
++            cars.iter().any(|c| {
+                 let sum_hl = i.half_length + c.half_length;
+-                c.ds >= -REJOIN_GATE_BEHIND_M && c.ds <= sum_hl + 2.0
+-            });
++                c.ds <= sum_hl + 2.0 && -c.ds <= gate_distance_m(h, c.s_dot, p.speed)
++            })
++        };
++        if blocked {
++            self.blocked_ticks = self.blocked_ticks.saturating_add(1);
++            self.commit_ticks = 0;
++        } else if !settle && self.was_blocked {
++            self.commit_ticks = REJOIN_GATE_COMMIT_TICKS;
++        } else if self.commit_ticks > 0 {
++            self.commit_ticks -= 1;
++        }
++        self.was_blocked = blocked;
+         let t_aim = if blocked {
+             let (r_rj, l_rj) = i.corridor.limit_bounds(s_rj);
+             let hold = i.half_width + REJOIN_HOLD_OUTSIDE_M;
+@@ -160,6 +279,19 @@ impl Rejoin {
+             clamp(p.t, lo, hi)
+         };
+ 
++        if settle {
++            self.last_blocked = false;
++            return Some(RejoinCommand {
++                settle: true,
++                steer: 0.0,
++                speed_cap: REJOIN_SPEED_CAP_MPS,
++                throttle_cap: 0.0,
++                blocked: false,
++                unstick: false,
++                hold_brake: false,
++            });
++        }
++
+         // Bearing of the aim in the vehicle frame (positive left), with hysteresis behind.
+         let bearing = wrap_angle((t_aim - p.t).atan2(ahead) - psi);
+         if bearing.abs() <= REJOIN_HYSTERESIS_BEARING_RAD || self.turn == 0.0 {
+@@ -171,17 +303,69 @@ impl Rejoin {
+         } else {
+             clamp(-bearing / REJOIN_FULL_LOCK_BEARING_RAD, -1.0, 1.0)
+         };
+-        self.throttle_cap = if i.rear_slip > REJOIN_TC_SLIP {
++        // Slip regulation of the throttle ceiling.
++        let v = p.speed.abs();
++        let sigma = felt_slip * v.max(2.0);
++        let sigma_target = REJOIN_SIGMA_MIN_MPS.max(REJOIN_SIGMA_REL * v);
++        self.throttle_cap = if sigma > sigma_target {
+             (self.throttle_cap - REJOIN_TC_DOWN).max(REJOIN_TC_MIN)
+         } else {
+             (self.throttle_cap + REJOIN_TC_UP).min(REJOIN_TC_MAX)
+         };
++        // Unstick: beached for 3 s, then straight wheels, first gear, clutch engaged, regulated
++        // throttle until moving (> 3 m/s) or 5 s.
++        if self.unsticking {
++            self.unstick_ticks += 1;
++            if v > REJOIN_UNSTICK_EXIT_MPS || self.unstick_ticks >= REJOIN_UNSTICK_MAX_TICKS {
++                self.unsticking = false;
++                self.stuck_ticks = 0;
++            }
++        } else {
++            if v < REJOIN_STUCK_SPEED_MPS {
++                self.stuck_ticks += 1;
++            } else {
++                self.stuck_ticks = 0;
++            }
++            if self.stuck_ticks >= REJOIN_STUCK_TICKS {
++                self.unsticking = true;
++                self.unstick_ticks = 0;
++                self.unstuck_once = true;
++            }
++        }
+         self.last_blocked = blocked;
++        if self.unsticking {
++            let hold_brake = cars.iter().any(|c| {
++                c.ds > 0.0
++                    && c.ds <= REJOIN_UNSTICK_CLEAR_AHEAD_M
++                    && (c.t - p.t).abs() < c.half_width + i.half_width
++            });
++            return Some(RejoinCommand {
++                settle: false,
++                steer: 0.0,
++                speed_cap: REJOIN_SPEED_CAP_MPS,
++                throttle_cap: self.throttle_cap,
++                blocked,
++                unstick: true,
++                hold_brake,
++            });
++        }
++        let steer = if self.unstuck_once {
++            clamp(
++                steer,
++                -REJOIN_STEER_LIMIT_AFTER_UNSTICK,
++                REJOIN_STEER_LIMIT_AFTER_UNSTICK,
++            )
++        } else {
++            steer
++        };
+         Some(RejoinCommand {
++            settle: false,
+             steer,
+             speed_cap: REJOIN_SPEED_CAP_MPS,
+             throttle_cap: self.throttle_cap,
+             blocked,
++            unstick: false,
++            hold_brake: false,
+         })
+     }
+ }
+@@ -297,6 +481,222 @@ mod tests {
+         }
+     }
+ 
++    /// A car aligned with the track tangent (body yaw 0) on the right, whose outermost
++    /// corner is `beyond` metres past the right limit at `s`.
++    fn right_corner_beyond(fx: &Fx, s: f64, beyond: f64, speed: f64) -> PerceivedSelf {
++        let (right, _) = fx.corridor.limit_bounds(s);
++        let t = right + 0.95 - beyond;
++        self_at(fx, s, t, speed, -fx.trajectory.heading_offset_at(s))
++    }
++
++    #[test]
++    fn u1_a_corner_beyond_the_limit_with_a_wheel_inside_does_not_start() {
++        let fx = fx();
++        let s = 360.0;
++        for beyond in [0.06, 0.9, 1.5] {
++            let mut r = Rejoin::default();
++            let p = right_corner_beyond(&fx, s, beyond, 28.0);
++            assert_eq!(step(&fx, &mut r, &p, &[]), None, "beyond {beyond}");
++            assert_eq!(r, Rejoin::default(), "no state change at {beyond}");
++        }
++        // The whole body (innermost point) beyond the limit starts it.
++        let mut r = Rejoin::default();
++        let p = right_corner_beyond(&fx, s, 2.5, 28.0);
++        assert!(step(&fx, &mut r, &p, &[]).is_some());
++        assert_eq!(r.episodes, 1);
++        // Just inside the whole-body boundary (innermost point 0.05 m inside): no start.
++        let mut r = Rejoin::default();
++        let p = right_corner_beyond(&fx, s, 1.85, 28.0);
++        assert_eq!(step(&fx, &mut r, &p, &[]), None);
++    }
++
++    #[test]
++    fn u2_settle_above_15_mps_has_no_steer_then_return_steers() {
++        let fx = fx();
++        let s = 360.0;
++        let mut r = Rejoin::default();
++        let p = right_corner_beyond(&fx, s, 3.0, 28.0);
++        let c = step(&fx, &mut r, &p, &[]).expect("starts");
++        assert!(c.settle && c.throttle_cap == 0.0, "{c:?}");
++        // Still settling one tick later.
++        assert!(step(&fx, &mut r, &p, &[]).unwrap().settle);
++        // Slower than 15 m/s: the bearing law steers back (left, negative) and caps the speed.
++        let p = right_corner_beyond(&fx, s, 3.0, 14.0);
++        let c = step(&fx, &mut r, &p, &[]).unwrap();
++        assert!(
++            !c.settle && c.steer < 0.0 && c.speed_cap == REJOIN_SPEED_CAP_MPS,
++            "{c:?}"
++        );
++    }
++
++    #[test]
++    fn u2_a_wheel_back_inside_while_settling_ends_the_episode() {
++        let fx = fx();
++        let s = 360.0;
++        let mut r = Rejoin::default();
++        let p = right_corner_beyond(&fx, s, 3.0, 28.0);
++        assert!(step(&fx, &mut r, &p, &[]).is_some());
++        let p = right_corner_beyond(&fx, s, 1.5, 28.0);
++        assert_eq!(step(&fx, &mut r, &p, &[]), None);
++        assert!(!r.active());
++        assert_eq!(r.episodes, 1);
++    }
++
++    #[test]
++    fn u3_gate_distance_is_a_time_gap_with_a_bound() {
++        // v 10 m/s: s_dot 50 / 20 at tau 0 and 25 s; the commit window has only the floor.
++        let h0 = gate_gap_s(0.0);
++        let h25 = gate_gap_s(25.0);
++        assert_eq!((h0, h25), (3.0, 1.0));
++        assert_eq!(gate_distance_m(h0, 50.0, 10.0), 145.0);
++        assert_eq!(gate_distance_m(h0, 20.0, 10.0), 55.0);
++        assert_eq!(gate_distance_m(h25, 50.0, 10.0), 65.0);
++        assert_eq!(gate_distance_m(h25, 20.0, 10.0), 35.0);
++        assert_eq!(gate_distance_m(0.0, 50.0, 10.0), 25.0);
++        // The bound: a very fast car never asks for more than 150 m.
++        assert_eq!(gate_distance_m(h0, 90.0, 0.0), 150.0);
++        // The ramp is linear between 5 s and 25 s and flat outside.
++        assert_eq!(gate_gap_s(5.0), 3.0);
++        assert!((gate_gap_s(15.0) - 2.0).abs() < 1e-12);
++        assert_eq!(gate_gap_s(100.0), 1.0);
++    }
++
++    #[test]
++    fn u3_blocking_is_bounded_in_time_and_the_commit_window_holds_the_floor() {
++        let fx = fx();
++        let s = 360.0;
++        let (right, _) = fx.corridor.limit_bounds(s);
++        let mut r = Rejoin::default();
++        let p = self_at(&fx, s, right - 10.0, 10.0, 0.0);
++        let car = |ds: f64| PerceivedCar {
++            id: 1,
++            ds,
++            t: 0.0,
++            s_dot: 50.0,
++            t_dot: 0.0,
++            yaw_rel: 0.0,
++            half_length: 2.4,
++            half_width: 0.95,
++        };
++        // A car 100 m behind at 50 m/s blocks until h(tau) < 1.875, i.e. tau 16.25 s.
++        let mut n = 0u32;
++        while step(&fx, &mut r, &p, &[car(-100.0)]).unwrap().blocked {
++            n += 1;
++            assert!(n < 3000, "never opens");
++        }
++        assert!((974..=977).contains(&n), "opened after {n} ticks");
++        // Commit: 3 s in which a car 30 m behind (above the 25 m floor) does not block ...
++        for k in 0..REJOIN_GATE_COMMIT_TICKS {
++            assert!(
++                !step(&fx, &mut r, &p, &[car(-30.0)]).unwrap().blocked,
++                "k {k}"
++            );
++        }
++        // ... and afterwards the time gap applies again (h about 1.9 s: about 100 m).
++        assert!(step(&fx, &mut r, &p, &[car(-30.0)]).unwrap().blocked);
++        // The floor always blocks, also inside the commit window.
++        let mut r = Rejoin::default();
++        assert!(step(&fx, &mut r, &p, &[car(-20.0)]).unwrap().blocked);
++    }
++
++    fn step_slip(
++        fx: &Fx,
++        r: &mut Rejoin,
++        p: &PerceivedSelf,
++        rear_slip: f64,
++    ) -> Option<RejoinCommand> {
++        r.update(
++            &RejoinInput {
++                perceived: p,
++                track: &fx.track,
++                corridor: &fx.corridor,
++                trajectory: &fx.trajectory,
++                half_length: 2.4,
++                half_width: 0.95,
++                rear_slip,
++            },
++            std::iter::empty(),
++        )
++    }
++
++    #[test]
++    fn u4_sustained_slip_takes_the_ceiling_to_the_floor_and_no_lower() {
++        let fx = fx();
++        let s = 360.0;
++        let (right, _) = fx.corridor.limit_bounds(s);
++        let p = self_at(&fx, s, right - 6.0, 0.5, 0.0);
++        let mut r = Rejoin::default();
++        let mut last = f64::NAN;
++        for _ in 0..200 {
++            last = step_slip(&fx, &mut r, &p, 5.0).unwrap().throttle_cap;
++            assert!(last >= REJOIN_TC_MIN - 1e-12);
++        }
++        assert!((last - REJOIN_TC_MIN).abs() < 1e-12, "{last}");
++        // Rises only while the slip speed is within the target: at v 0.5 the target is 0.5 m/s,
++        // i.e. a slip ratio of 0.25 (v floored at 2 m/s). Once the 3-tick delay has passed:
++        for _ in 0..3 {
++            step_slip(&fx, &mut r, &p, 0.2);
++        }
++        let before = step_slip(&fx, &mut r, &p, 0.2).unwrap().throttle_cap;
++        let after = step_slip(&fx, &mut r, &p, 0.2).unwrap().throttle_cap;
++        assert!(
++            (after - before - REJOIN_TC_UP).abs() < 1e-12,
++            "{before} {after}"
++        );
++        // Just above the target (0.30 > 0.25) it falls again.
++        for _ in 0..100 {
++            step_slip(&fx, &mut r, &p, 0.2);
++        }
++        for _ in 0..3 {
++            step_slip(&fx, &mut r, &p, 0.30);
++        }
++        let b = step_slip(&fx, &mut r, &p, 0.30).unwrap().throttle_cap;
++        let a = step_slip(&fx, &mut r, &p, 0.30).unwrap().throttle_cap;
++        assert!(a < b, "{b} {a}");
++    }
++
++    #[test]
++    fn unstick_starts_after_3_s_beached_straightens_and_limits_the_steer_afterwards() {
++        let fx = fx();
++        let s = 360.0;
++        let (right, _) = fx.corridor.limit_bounds(s);
++        // 6 m outside, stopped, heading along the track: the bearing law steers (not straight).
++        let p = self_at(&fx, s, right - 6.0, 0.0, 0.0);
++        let mut r = Rejoin::default();
++        let mut first_unstick = None;
++        for k in 0..400 {
++            let c = step_slip(&fx, &mut r, &p, 0.0).unwrap();
++            if c.unstick && first_unstick.is_none() {
++                first_unstick = Some(k);
++                assert_eq!(c.throttle_cap, r.telemetry().0);
++                assert!(!c.hold_brake);
++            }
++            if first_unstick.is_none() {
++                assert!(
++                    c.steer.abs() > 0.5,
++                    "Return steers more than the limit: {c:?}"
++                );
++            }
++        }
++        let k = first_unstick.expect("unstick");
++        assert_eq!(k, (REJOIN_STUCK_TICKS - 1) as usize);
++        // After the first Unstick ended the steering never exceeds 0.5 (the bearing law wants
++        // more here).
++        let mut returned = 0;
++        for _ in 0..REJOIN_UNSTICK_MAX_TICKS + 10 {
++            let c = step_slip(&fx, &mut r, &p, 0.0).unwrap();
++            if !c.unstick {
++                returned += 1;
++                assert!(c.steer.abs() <= REJOIN_STEER_LIMIT_AFTER_UNSTICK, "{c:?}");
++                assert!(c.steer.abs() > 0.1, "still steers: {c:?}");
++            }
++        }
++        assert!(returned > 0);
++        // A fresh episode is not limited.
++        let mut r2 = Rejoin::default();
++        assert!(step_slip(&fx, &mut r2, &p, 0.0).unwrap().steer.abs() > 0.5);
++    }
++
+     #[test]
+     fn a_car_behind_keeps_the_ego_outside() {
+         let fx = fx();

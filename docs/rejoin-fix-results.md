@@ -87,3 +87,64 @@ to the g of real cases (about 0.93 in D1)?
 - Not done: U4, section 3.4, the fixtures F-TOUCH / F-OFF / F-STRAND / F-RUN / F-DENSE and their old-code runs, and the
   three races. The harness helpers for them are in `crates/sim-core/tests/rejoin_fix_fixtures.rs` (unused set-up code,
   not preregistered).
+
+---
+
+# Update 2026-11-04 (after Amendment 1, section 8): D2, section 8.1, G0' — STOPPED AT G0'
+
+Stop counter: still 0 (no preregistered fixture has run). Work stopped at G0' as section 8.3 requires.
+
+## D2 (read-only force balance, `d2-gravel-force-balance.txt`)
+
+Tyre state of the G0 trace in this file (`probe_gravel_start`, `g0_fine_scan` "g0.60"): wear 0.9, T 30 C, g 0.600.
+D2 covers throttle 0.5 and 0.30 at g 1.00, 0.75 (wear 0.7, T 49 C: 0.7516) and 0.60, 15 s each.
+
+- The sum of the four `force_long` does not predict the motion. At g 0.60 and throttle 0.5 the net is +1.3 kN at
+  v = 0.000 for the last 5 s; at g 1.00 throttle 0.3 the net is -66 N while v rises at +0.08 m/s^2. So the reported
+  tyre forces do not close the balance, at least not in `force_long` alone; pitch is up to +0.10 rad and the car
+  yaws at 0.2-0.7 rad/s while `forward_speed` is about 0, with lateral speed up to 1.2 m/s (rear steps out).
+- The front tyres carry about -700 N each (about 0.25 x load) in every case at v < 1 m/s, also when they roll
+  freely (g 1.00, throttle 0.3: spin 1.6 rad/s = v / r, so the slip velocity is about 0). The rears carry +690 N each
+  at throttle 0.3 (no wheelspin) and +1100..1700 N each when they spin (slip ratio 8-13).
+- Reading (inferred from `tyre.rs`, not proven): below 2 m/s the force is the stick spring (`LOW_SPEED_BLEND`); its
+  displacement integrates the slip velocity and is only clamped to the friction circle, so it keeps a saturated
+  force on a tyre with zero slip velocity. That fixes the front drag at about `mu x load` and ties the standstill
+  to the spring state, not to the instantaneous wheel speed. This is the "low-speed tyre blend in `sim-vehicle`"
+  Amendment 1 named as the open question.
+
+## Section 8.1 implementation (not committed to the sources, see below)
+
+Slip-regulated unstick as specified: `sigma = rear_slip max(v, 2)`, `sigma* = max(0.5, 0.2 v)`, 3-tick tactile delay,
+ceiling -0.03 per tick above target and +`r_up` per tick otherwise, range [0.10, 0.50], start 0.25; Unstick after 3 s
+at `v < 1` (steer 0, gear 1, clutch 0, throttle = ceiling, brake 1 and no throttle if a perceived car overlaps within
+15 m ahead), ends at `v > 3` or 5 s; `|steer| <= 0.5` for the rest of the episode after the first Unstick.
+Controls only. Unit tests U4 and an unstick test added; 11 rejoin unit tests pass (4 old ones unmodified).
+
+## G0' (`g0prime.txt`; real Driver, gravel s 2392, 6 m outside, 30 s from release)
+
+| g | start | r_up 0.002 | r_up 0.004 | r_up 0.008 |
+|---|---|---|---|---|
+| 0.93 | A straight | 59.4 m | 388.2 m | 511.3 m |
+| 0.93 | B full lock, rears spinning | 272.6 m | 7.5 m | 80.5 m |
+| 0.75 | A straight | **4.7 m** | **9.9 m** | **7.9 m** |
+| 0.75 | B full lock, rears spinning | **2.7 m** | **2.8 m** | **3.1 m** |
+| 0.60 (report only) | A / B | 2.2 / 1.3 m | 2.4 / 1.4 m | 2.5 / 1.6 m |
+
+(Start B heading at release -13 deg, not 0: the spin-up with full lock yaws the car a little.)
+
+**G0' fails at g 0.75 for every r_up in {0.002, 0.004, 0.008}** (needs >= 30 m). Section 8.3: stop, return to Opus
+with D2 and G0'. No other constant was changed. Observation from the g 0.75 start A trace (`g0prime.txt`, last block):
+the ceiling climbs from 0.10 to 0.4-0.5 over about 3 s; the rear force reaches +1.3 kN and the car creeps to 0.6-0.9 m/s;
+then the regulator sees `sigma > sigma*` (the rears speed up to 8-12 rad/s against v 0.5-0.9 m/s), the ceiling drops to 0.10
+within 0.5 s and the rear force turns negative (-250..-470 N, wheels slowed below v / r) while v falls back to 0: a
+relaxation cycle of about 7 s with at most 1 m/s reached. Which of the regulator's targets or the spring regime
+causes this was not tested further; no tuning beyond `r_up` is allowed.
+A decision is also open on the r_up selection: g 0.93 outcomes are not monotone in `r_up` (start B 272 / 7.5 / 80 m).
+
+## State of the sources
+
+The patch of sections 3.1-3.3 plus 8.1 is saved as `docs/evidence/rejoin-fix/partial-impl-3.1-3.3-8.1.patch` (applies to
+the commit after this one with `git apply --ignore-whitespace`). The sources of `sim-driver` are at HEAD behaviour
+(telemetry getter only). `r_up` in the patch is 0.002 (nothing passed, so none was selected). Not done: fixture
+preregistration, F-TOUCH / F-OFF / F-STRAND / F-RUN / F-DENSE, their old-code runs, the races, the workspace run
+with the new behaviour.

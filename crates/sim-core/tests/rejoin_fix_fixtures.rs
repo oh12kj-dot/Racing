@@ -580,3 +580,119 @@ fn d2_gravel_force_balance() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------------------
+// G0' (docs/rejoin-fix.md 8.3): the real Driver (REJOIN slip-regulated unstick) on gravel at
+// s 2392, 6 m outside, heading 0, 30 s from release. Start A: wheels straight, at rest.
+// Start B: steer at full lock with the rears spinning (overrides for 4 s, longer than the 3 s
+// stuck timer), then the Driver alone. Distance = straight-line displacement over the 30 s.
+// Requirement: >= 30 m at g 0.93 and g 0.75 for both starts; g 0.60 is report only.
+// ---------------------------------------------------------------------------------------
+
+/// The (wear, temp) whose grip factor is closest to `target` (grid: wear 0..0.9, T 30..95 C).
+fn state_for_g_any(target: f64) -> (f64, f64, f64) {
+    let c = ConsumablesConfig::race_default().compound.unwrap();
+    let mut best = (0.0, 90.0, f64::INFINITY);
+    for wi in 0..=18 {
+        for temp in 30..=95 {
+            let (wear, t) = (0.05 * f64::from(wi), f64::from(temp));
+            let e = (c.grip_factor(t, wear) - target).abs();
+            if e < best.2 - 1e-12 {
+                best = (wear, t, e);
+            }
+        }
+    }
+    (best.0, best.1, c.grip_factor(best.1, best.0))
+}
+
+/// Returns (distance [m], final speed, episodes, heading at release [rad]).
+fn g0p_run(wear: f64, temp: f64, start_b: bool) -> (f64, f64, u32, f64) {
+    let mut w = world(Some(config(wear, temp)));
+    let side = gravel_side(&w, STRAND_S);
+    let t = t_outside(&w, STRAND_S, side, STRAND_OUTSIDE_M);
+    spawn_rolling(&mut w, STRAND_S, t, 0.0);
+    if start_b {
+        // Full lock throughout; throttle only for the last second, so the rears are spinning
+        // when Unstick begins (stuck timer 3 s) while the car has hardly yawed.
+        for k in 0..(192) {
+            w.step_sim_tick_with_overrides(&[Some(ControlInput {
+                steer: 1.0,
+                throttle: if k >= 132 { 0.5 } else { 0.0 },
+                brake: 0.0,
+                clutch: 0.0,
+                gear: 1,
+                drs: false,
+            })]);
+        }
+    }
+    let heading = psi(&w, 0);
+    let p0 = w.vehicles()[0].vehicle.state().position;
+    for _ in 0..(30 * HZ) {
+        step_free(&mut w);
+    }
+    let st = w.vehicles()[0].vehicle.state();
+    let (_, episodes) = w.driver(VehicleId(0)).unwrap().rejoin_status();
+    (
+        (st.position - p0).length(),
+        st.forward_speed(),
+        episodes,
+        heading,
+    )
+}
+
+#[test]
+#[ignore = "G0': real-Driver slip-regulated unstick on gravel (docs/rejoin-fix.md 8.3), prints"]
+fn g0p_unstick_on_gravel() {
+    let c = ConsumablesConfig::race_default().compound.unwrap();
+    let mut worst_required = f64::INFINITY;
+    for (target, required) in [(0.93, true), (0.75, true), (0.60, false)] {
+        let (wear, temp, g) = if target > 0.9 || target < 0.7 {
+            state_for_g_any(target)
+        } else {
+            let (w7, t7) = state_for_g(target);
+            (w7, t7, c.grip_factor(t7, w7))
+        };
+        for (name, start_b) in [("A straight", false), ("B full lock, rears spinning", true)] {
+            let (d, v, episodes, heading) = g0p_run(wear, temp, start_b);
+            println!(
+                "G0' g {g:.3} (wear {wear:.2}, T {temp}) start {name}: {d:.1} m in 30 s, final v {v:.2}, heading at release {:.0} deg, episodes {episodes}{}",
+                heading.to_degrees(),
+                if required { "" } else { "  [report only]" }
+            );
+            if required {
+                worst_required = worst_required.min(d);
+            }
+        }
+    }
+    println!("G0' worst required distance: {worst_required:.1} m (need >= 30)");
+    assert!(worst_required >= 30.0, "G0' fails: {worst_required:.1} m");
+}
+
+#[test]
+#[ignore = "G0' diagnostic trace (read-only): g 0.75 start A, per second"]
+fn g0p_trace_g075_start_a() {
+    let (wear, temp) = state_for_g(0.75);
+    let mut w = world(Some(config(wear, temp)));
+    let side = gravel_side(&w, STRAND_S);
+    let t = t_outside(&w, STRAND_S, side, STRAND_OUTSIDE_M);
+    spawn_rolling(&mut w, STRAND_S, t, 0.0);
+    for k in 0..(30 * HZ) {
+        step_free(&mut w);
+        if k % 30 == 29 {
+            let st = w.vehicles()[0].vehicle.state();
+            let (cap, _) = w.driver(VehicleId(0)).unwrap().rejoin_telemetry();
+            println!(
+                "k {k:>4} v {:+.3} cap {cap:.3} steer_angle {:+.3} spin_rear {:.1} {:.1} slip_rear {:.2} {:.2} fx_rear {:.0} {:.0} yaw {:+.0} deg",
+                st.forward_speed(),
+                st.wheels[0].steer_angle,
+                st.wheels[2].spin,
+                st.wheels[3].spin,
+                st.wheels[2].slip_ratio,
+                st.wheels[3].slip_ratio,
+                st.wheels[2].force_long,
+                st.wheels[3].force_long,
+                psi(&w, 0).to_degrees(),
+            );
+        }
+    }
+}
