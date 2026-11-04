@@ -435,3 +435,80 @@ Counter stays **0**: no preregistered fixture or race has run. Next: implement �
 workspace, commit preregistered fixtures, run them on `7e8cb17`, then once on the new code, then the races. Failure 1 → one Opus
 amendment; failure 2 → the user. Nothing is tuned after the first run, including 0.32 and the Roll command. Sonnet medium. The Opus audit
 stays required, and the 6B contract takes the `beached` flag as its DNF input.
+
+## 11. Amendment 4 (Opus, 2026-11-05) — APPROVED WITH NOTES, the one amendment for failure 1
+
+Binding. **Fixture definitions only: no behaviour change.** Implementation 4192103 stands; constants stay, including 0.32 and the Roll
+command. Replaces the §10.4 fixture rows named below. Race rows of §10.4 are unchanged. **Stop-rule counter is 1. The next failure goes to the user.**
+
+### 11.1 (a) F-TOUCH
+
+The placement check measured the free car's post-release drift, which is the behaviour under test, not placement. Replace it with a
+set-up check: **body beyond at the release tick within ±0.10 m of the level.** Peak body beyond becomes report only.
+
+F-TOUCH **counts as passed without a rerun**: all §10.4 pass rows held at all six levels in `fixtures-new-f-touch.txt`, and the old code
+fails on those rows. Add the new set-up check for future runs. The failure still counts, because it was preregistered.
+
+### 11.2 (b) Why the stranding fixtures did not discriminate
+
+D1 shows a static fixed point, not a slow car. Over ticks 139410-141810 car 22 reads the same at every 30-tick sample: s 2388.65,
+t -13.683, psi -113.1°, v 0.000, rear spin 0.00, steer -1.000, throttle 0.34, clutch 0, gear 1. The fixtures started at heading 0 and
+released into a fresh ceiling of 0.50, which breaks free. A driver's history (the ceiling at the stop) cannot be set from a fixture, and
+tyre stick memory cannot be set either. **Why 0.34 sits constant at slip 0 is not explained**; the law should raise it unless it cycles at a
+period dividing 30 ticks.
+
+**New start, "D1 pose", for S1, S2 and F-DENSE, replacing the 192-tick start:**
+- Stopped at s 2388.65, t -13.68, psi -113°, placed to ±0.5 m and ±5°.
+- Then 20 s of scripted controls at steer -1.0, throttle 0.34, clutch 0, gear 1, brake 0. Print v and travel over this phase, then release
+  to the Driver.
+- Tyres: wear 0.30, T 98 C (g about 0.93) for S1 and F-DENSE; S2 as `G_LOW`.
+
+**One old-code run per fixture, no second attempt at a start.**
+- Old code does not finish within the row's limit: that fixture discriminates.
+- Old code finishes: the fixture stays as a regression check and is **marked non-discriminating**. No return to Opus, no stop-rule count.
+
+**The race is the stranding discriminator in either case.** Old-code evidence already exists and needs no rerun: D1 (mixed, digest
+`0x9fbdfe9616f0d603`) has car 22 parked to tick 142000, and run 2 has it open at the finish, with three open in R1. Those histories will
+not recur car for car under the new code, so this compares race outcomes, not the same state.
+
+### 11.3 (c) F-BEACH
+
+My expectation that a g 0.60 car stays was wrong: G0 measured a constant throttle, not the REJOIN-1 law, which escaped in 19.4 s. Low grip
+does not guarantee a Beached car, so F-BEACH now forces the state with a real cause.
+
+- Ego stopped on gravel, s 2392, 6 m outside, heading 0, g 0.93. A **blocker** is held by override at brake 1.0 on the same t, centre 8 m
+  ahead. 8 traffic cars at 2 s spacing, 120 s.
+- The blocker holds the ego through the §10.2 brake exception, so Crawl covers under 10 m.
+- Pass: Beached ≤ 95 s; on gravel, `d_in > 0.3`; `v < 0.1` from 5 s after; throttle 0 and brake ≥ 0.9 to the end; 0 contacts; traffic speed at
+  the station ≥ 0.9 of a run without these cars.
+- Old code must fail: no Beached state, and throttle > 0 or brake < 0.9 at the end.
+
+The g 0.60 run from the D1 pose is report only: finished or Beached.
+
+### 11.4 Rows
+
+| Fixture | Start | Pass | Old code |
+|---|---|---|---|
+| F-TOUCH | unchanged | passed (11.1) | fails |
+| F-OFF | unchanged | §10.4 | fails |
+| S1 | D1 pose, g 0.93 | Finished ≤ **120 s**, not Beached; 0 contacts | run once, 11.2 |
+| S2 | D1 pose, g 0.76 | Finished, or Beached ≤ 95 s; 0 contacts | run once, 11.2 |
+| F-BEACH | 11.3 | 11.3 | must fail |
+| F-RUN | unchanged | §10.4 | passed: **non-discriminating**, regression check |
+| F-RUN g 0.76 | unchanged | §10.4, report | passed, with 7 contact ticks |
+| F-DENSE | D1 pose, 23 cars | Blocked ≤ 45 s; finished ≤ **165 s**; contacts reported | run once, 11.2 |
+| F-GRASS, F0 | unchanged | §10.4 | control |
+
+S1's limit moves from 90 s to 120 s because this pose points away from the track, and it matches the race allowance after a Crawl. F-DENSE adds the
+45 s bound.
+
+### 11.5 (d) Order and what binds
+
+1. Edit the harness and header only; targeted tests; commit as preregistration.
+2. Old code `7e8cb17`, once: S1, S2, F-BEACH, F-DENSE. Record each as discriminating or not. Only F-BEACH failing to fail there stops the work.
+3. New code, once, stopping at the first failure: F0, F-OFF, S1, S2, F-BEACH, F-RUN, F-DENSE, F-GRASS.
+4. Races R2, mixed, R1, under the §10.4 race table, once. Include §4's R2 isolation evidence and the ignored long goldens' status.
+5. Opus audit.
+
+Any failure in steps 3-4 goes to the user. S1 is the known risk: Crawl was measured at heading 0 and steer 0, never from this pose.
+**Report to the user:** which stranding fixtures do not discriminate, and that stranding then rests on the races.
