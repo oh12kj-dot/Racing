@@ -1,0 +1,89 @@
+# REJOIN fix — D1 and G0 results (interim; stopped at G0, 2026-11-04)
+
+Contract: [rejoin-fix.md](rejoin-fix.md) (ADR-0014, Opus). Evidence: `docs/evidence/rejoin-fix/`.
+Status: **stopped before the fixtures.** G0 gives an outcome the contract does not cover (below). Nothing was
+tuned. No production behaviour is changed on HEAD; the only production edit is a read-only telemetry getter
+(`Driver::rejoin_telemetry`, `Rejoin::telemetry`; no control path reads it).
+
+## D1 (read-only, mixed race, seed 0x4900_0002, to tick 142000)
+
+Read-only proof: observer-on and observer-off runs both end at tick 142000 with digest `0x9fbdfe9616f0d603`
+(`d1-readonly-proof.txt`). Telemetry: `d1-telemetry.txt` (car 22 every tick over 132100-132400; cars 22 and 1
+every 30 ticks over 134000-142000). The observer is test-side and env-gated (`PB2_REJOIN_D1`, `runner.rs`).
+Cars 6 and 23 are R1 cars and are not in this race; R1 was not re-run (their onsets and stop stations are in the
+contract section 2.2).
+
+**Growth of the excursion (car 22, tick 132105-132390).** Car 22 reaches the limit at s about 2069-2076, t 8.45,
+at 26-27 m/s on kerb/grass. REJOIN starts at tick 132165 (v 26.3, psi -13.7 deg) and at once
+brakes at 0.37-0.53, steers -0.47 .. -1.0 at v 24 -> 8 m/s: psi goes -14 -> -87 -> -161 -> 177 deg, v 26 -> -8.4 m/s
+(reversing), so the car spins through about 360 deg and ends nose-in at s 2120. This matches contract 2.1:
+REJOIN takes the car over at speed (cap 10 m/s, steering replaced, aim 20 m ahead) and spins it.
+
+**Why a car stays (car 22, 234 samples with v < 1 m/s and REJOIN active, ticks 135000-141990, all on gravel at
+s 2388.6, t -12.8 .. -13.7):**
+
+| Signature | Count |
+|---|---|
+| \|steer\| > 0.9 (full lock at standstill) | 234 / 234 (H-SCRUB) |
+| throttle ceiling below 0.45; minimum 0.05; slip > 1 in 22 samples | 193 / 234 (H-TC) |
+| gear > 1 | 0 |
+| clutch > 0.1 | 1 |
+| v_target < 1 or safe-decel binding or v_gap < 1 | 0 (v_target 10.0, v_free 10.0) |
+| gate T blocked | 111 / 234 (and it is not the cause: v is about 0.03 whether blocked or not) |
+| brake > 0.05 | 0 |
+
+Throttle 0.37-0.50 with rear spin 5-15 rad/s, rear slip 0.18-1.4, v 0.03 m/s, steering -1.0 all the time.
+Mean tyre g about 0.93 (T about 98 C). So car 22 is H-SCRUB together with H-TC (contract 2.3: "alone or together").
+Car 22 does not leave through tick 142000 (in the run-2 race it stays to tick 200000).
+
+**Car 1 (stopped 70 samples at s 2386.6, ticks 134760-137460, then escapes).** v_target < 1 in 66 / 70 samples with
+v_free 10 and v_gap inf, safe-decel set in 21 (the safety bound, the parked car 22 at 2 m ahead / 4 m lateral): this
+is H-PLAN, secondary and self-clearing. clutch 0.19-0.3 (the REJOIN cap), |steer| > 0.9 in only 3 samples. Gate T
+blocked in 67 / 70.
+
+D1 outcome: **H-SCRUB + H-TC for the car that never leaves (22); H-PLAN for the transient car (1).** This is the
+"alone or together" case, so section 3.4 applies as written. Because of G0 it was not implemented.
+
+## G0 (contract 3.4): the traction floor — NOT COVERED
+
+Setup: car 0 stopped on gravel at s 2392, 6 m outside, heading along the track, the unstick command exactly as
+written (steer 0, gear 1, clutch 0, constant throttle), 30 s, straight-line distance covered
+(`g0-traction-floor.txt`, `g0-gravel-start-trace.txt`). Tyre states: g 1.00 (wear 0, 90 C), 0.86 (wear 0.7, 90 C),
+0.70 (wear 0.7, 40 C), 0.60 (wear 0.9, 30 C).
+
+| Throttle | g 1.00 | g 0.86 | g 0.70 | g 0.60 |
+|---|---|---|---|---|
+| 0.05-0.25 | 0.1-0.3 m | 0.1-0.3 m | 0.1-0.3 m | 0.1-0.3 m |
+| 0.30 | 37.8 m | 22.5 m | 1.4 m | 2.3 m |
+| 0.35 | 69.1 m | 10.8 m | 2.7 m | 2.1 m |
+| 0.40 | 12.7 m | 9.8 m | 3.6 m | 2.1 m |
+| 0.50 | 12.1 m | 9.8 m | 3.6 m | 2.1 m |
+
+Fine scan, throttle 0.26-0.38 (`g0-traction-floor.txt`): at g 0.60 the best is 2.7 m (0.29); at g 0.90 the window
+0.30-0.33 gives 30.3 / 48.2 / 58.7 / 43.0 m and 0.34 and above drop to 12-14 m.
+
+**Result: no floor in {0.30, 0.35, 0.40} covers 30 m in 30 s at g 0.60 (best 2.3 m); the requirement of the
+contract cannot be met by a constant ceiling.** Mechanism (trace): at throttle >= 0.30 in gear 1 the rear wheels spin
+to slip ratio 12-13 (spin 70 rad/s) at v about 0; the rear force settles at about 1100 N per wheel, the car does
+not move; at <= 0.25 the torque is below the gravel resistance and the car does not move either. The usable
+throttle window is only about 0.30-0.33 and only at g >= 0.9; the contract's hand estimate (0.30 gives 1285 Nm) does
+not hold in the simulator. The ceiling law of 3.4 (falls 0.02 per tick above 3 m/s slip speed) cannot help: it is
+floored at 0.30 and slip speed here is 25-30 m/s. Clutch 0, 0.3, 0.6 and gear 2 behave the same or worse.
+
+This is not one of the listed D1 outcomes and the contract states no fallback, so the work stops here (brief:
+"an outcome the contract does not cover: stop, commit the evidence, report"). The Opus question: a constant floor
+cannot unstick a car at low g; does the unstick instead need a slip-regulating throttle (hold rear slip near the
+tyre peak, about 0.1-0.2, and not a ceiling), or the clutch as torque limiter, or relaxing the g 0.60 requirement
+to the g of real cases (about 0.93 in D1)?
+
+## What was done besides
+
+- Sections 3.1-3.3 (entry on d_in > 0, Settle/Return regimes, abort, time-gap gate with commit) were implemented and
+  unit-tested (U1-U3, 4 old unit tests unmodified and green, the four REJOIN-1 fixtures green, workspace
+  `cargo test --release --workspace`: 764 passed, 0 failed, non-ignored goldens unchanged). They are **not**
+  committed to the sources: saved as `docs/evidence/rejoin-fix/partial-impl-3.1-3.3.patch` (applies to 3d937bd),
+  because a partial semantic change in the frozen crate without the traction part, the fixtures and the races
+  is not a coherent state.
+- Not done: U4, section 3.4, the fixtures F-TOUCH / F-OFF / F-STRAND / F-RUN / F-DENSE and their old-code runs, and the
+  three races. The harness helpers for them are in `crates/sim-core/tests/rejoin_fix_fixtures.rs` (unused set-up code,
+  not preregistered).

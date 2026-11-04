@@ -1,0 +1,77 @@
+throttle 0.5 clutch 0 gear 1 surface Gravel
+  k 0 v 0.009 spin_rear -0.19 0.00 slip_rear 0.000 0.000 fx_rear 0 -1 load_rear 0
+  k 120 v 0.492 spin_rear 73.47 68.65 slip_rear 12.660 12.358 fx_rear 795 1082 load_rear 3549
+  k 240 v 0.247 spin_rear 70.79 70.98 slip_rear 12.471 12.839 fx_rear 983 1036 load_rear 3714
+  k 360 v -0.006 spin_rear 74.12 75.77 slip_rear 12.584 12.916 fx_rear 1099 1055 load_rear 3650
+  k 480 v 0.170 spin_rear 71.92 73.30 slip_rear 12.620 12.724 fx_rear 1101 1041 load_rear 3585
+  k 600 v 0.114 spin_rear 69.12 69.10 slip_rear 12.768 12.678 fx_rear 1096 1090 load_rear 3494
+  k 720 v -0.000 spin_rear 74.92 74.82 slip_rear 12.751 12.688 fx_rear 1116 1119 load_rear 3517
+  k 840 v 0.000 spin_rear 73.22 72.91 slip_rear 12.751 12.702 fx_rear 1126 1138 load_rear 3499
+  k 960 v 0.000 spin_rear 73.83 73.58 slip_rear 12.766 12.721 fx_rear 1141 1150 load_rear 3504
+  k 1080 v 0.000 spin_rear 70.13 69.86 slip_rear 12.731 12.684 fx_rear 1154 1164 load_rear 3503
+throttle 1 clutch 0 gear 1 surface Gravel
+  k 0 v 0.009 spin_rear 0.00 0.00 slip_rear 0.000 0.000 fx_rear 0 -1 load_rear 0
+  k 120 v 0.495 spin_rear 78.50 74.40 slip_rear 13.087 12.898 fx_rear 794 1084 load_rear 3547
+  k 240 v 0.221 spin_rear 77.28 77.51 slip_rear 12.866 13.266 fx_rear 986 1033 load_rear 3711
+  k 360 v -0.010 spin_rear 69.10 70.61 slip_rear 13.043 13.341 fx_rear 1100 1053 load_rear 3646
+  k 480 v 0.174 spin_rear 78.87 80.11 slip_rear 13.127 13.200 fx_rear 1104 1041 load_rear 3588
+  k 600 v 0.120 spin_rear 77.55 77.56 slip_rear 13.228 13.132 fx_rear 1099 1091 load_rear 3494
+  k 720 v 0.000 spin_rear 74.51 74.39 slip_rear 13.320 13.260 fx_rear 1118 1122 load_rear 3516
+  k 840 v 0.000 spin_rear 73.55 73.27 slip_rear 13.349 13.306 fx_rear 1129 1141 load_rear 3499
+  k 960 v 0.000 spin_rear 72.84 72.62 slip_rear 13.268 13.228 fx_rear 1145 1155 load_rear 3504
+  k 1080 v 0.000 spin_rear 72.22 71.99 slip_rear 13.153 13.111 fx_rear 1159 1169 load_rear 3503
+throttle 0.5 clutch 0.3 gear 1 surface Gravel
+  k 0 v 0.009 spin_rear -0.13 0.00 slip_rear 0.000 0.000 fx_rear 0 -1 load_rear 0
+  k 120 v 0.492 spin_rear 74.46 70.29 slip_rear 12.443 12.227 fx_rear 796 1082 load_rear 3548
+  k 240 v 0.252 spin_rear 70.00 70.13 slip_rear 12.326 12.695 fx_rear 980 1036 load_rear 3712
+  k 360 v -0.008 spin_rear 71.34 72.84 slip_rear 12.457 12.759 fx_rear 1098 1053 load_rear 3648
+  k 480 v 0.168 spin_rear 69.64 70.88 slip_rear 12.499 12.575 fx_rear 1100 1040 load_rear 3585
+  k 600 v 0.114 spin_rear 72.68 72.67 slip_rear 12.641 12.547 fx_rear 1095 1089 load_rear 3494
+  k 720 v 0.000 spin_rear 70.68 70.58 slip_rear 12.654 12.599 fx_rear 1115 1118 load_rear 3517
+  k 840 v 0.000 spin_rear 70.19 69.91 slip_rear 12.684 12.640 fx_rear 1125 1136 load_rear 3499
+  k 960 v 0.000 spin_rear 72.80 72.58 slip_rear 12.781 12.742 fx_rear 1140 1149 load_rear 3504
+  k 1080 v 0.000 spin_rear 72.34 72.12 slip_rear 12.763 12.723 fx_rear 1153 1163 load_rear 3503
+throttle 1 clutch 0.3 gear 1 surface Gravel
+  k 0 v 0.009 spin_rear 0.00 0.00 slip_rear 0.000 0.000 fx_rear 0 -1 load_rear 0
+  k 120 v 0.494 spin_rear 70.60 66.52 slip_rear 12.797 12.610 fx_rear 794 1082 load_rear 3548
+  k 240 v 0.233 spin_rear 71.38 71.58 slip_rear 12.732 13.124 fx_rear 984 1035 load_rear 3712
+  k 360 v -0.008 spin_rear 73.90 75.39 slip_rear 12.798 13.093 fx_rear 1100 1054 load_rear 3648
+  k 480 v 0.172 spin_rear 75.15 76.37 slip_rear 12.817 12.888 fx_rear 1102 1041 load_rear 3587
+  k 600 v 0.117 spin_rear 67.74 67.74 slip_rear 12.914 12.818 fx_rear 1097 1090 load_rear 3494
+  k 720 v 0.000 spin_rear 75.76 75.66 slip_rear 12.942 12.886 fx_rear 1117 1120 load_rear 3516
+  k 840 v 0.000 spin_rear 77.52 77.25 slip_rear 12.944 12.901 fx_rear 1127 1139 load_rear 3499
+  k 960 v 0.000 spin_rear 73.47 73.25 slip_rear 12.952 12.913 fx_rear 1142 1152 load_rear 3504
+  k 1080 v 0.000 spin_rear 72.31 72.08 slip_rear 12.915 12.874 fx_rear 1156 1166 load_rear 3503
+throttle 0.5 clutch 0.6 gear 1 surface Gravel
+  k 0 v 0.009 spin_rear -0.08 0.00 slip_rear 0.000 0.000 fx_rear 0 -1 load_rear 0
+  k 120 v -0.000 spin_rear 0.00 0.00 slip_rear 0.006 0.006 fx_rear 494 369 load_rear 3545
+  k 240 v 0.000 spin_rear 0.00 0.00 slip_rear 0.000 0.000 fx_rear 494 369 load_rear 3545
+  k 360 v 0.000 spin_rear 0.00 0.00 slip_rear 0.000 0.000 fx_rear 494 369 load_rear 3545
+  k 480 v 0.000 spin_rear 0.00 0.00 slip_rear 0.000 0.000 fx_rear 494 369 load_rear 3545
+  k 600 v 0.000 spin_rear 0.00 0.00 slip_rear 0.000 0.000 fx_rear 494 369 load_rear 3545
+  k 720 v 0.000 spin_rear 0.00 0.00 slip_rear 0.000 0.000 fx_rear 494 369 load_rear 3545
+  k 840 v 0.000 spin_rear 0.00 0.00 slip_rear 0.000 0.000 fx_rear 494 369 load_rear 3545
+  k 960 v 0.000 spin_rear 0.00 0.00 slip_rear 0.000 0.000 fx_rear 494 369 load_rear 3545
+  k 1080 v 0.000 spin_rear 0.00 0.00 slip_rear 0.000 0.000 fx_rear 494 369 load_rear 3545
+throttle 1 clutch 0.6 gear 1 surface Gravel
+  k 0 v 0.009 spin_rear 0.00 0.00 slip_rear 0.000 0.000 fx_rear 0 -1 load_rear 0
+  k 120 v 0.492 spin_rear 70.39 66.34 slip_rear 12.417 12.232 fx_rear 796 1082 load_rear 3548
+  k 240 v 0.250 spin_rear 72.89 73.04 slip_rear 12.287 12.665 fx_rear 981 1036 load_rear 3713
+  k 360 v -0.007 spin_rear 72.70 74.16 slip_rear 12.409 12.701 fx_rear 1098 1054 load_rear 3649
+  k 480 v 0.169 spin_rear 70.13 71.32 slip_rear 12.439 12.507 fx_rear 1100 1040 load_rear 3585
+  k 600 v 0.113 spin_rear 69.25 69.24 slip_rear 12.565 12.471 fx_rear 1095 1089 load_rear 3494
+  k 720 v -0.000 spin_rear 72.23 72.15 slip_rear 12.565 12.514 fx_rear 1114 1118 load_rear 3517
+  k 840 v 0.000 spin_rear 70.85 70.58 slip_rear 12.533 12.491 fx_rear 1124 1136 load_rear 3499
+  k 960 v 0.000 spin_rear 71.83 71.62 slip_rear 12.548 12.510 fx_rear 1139 1148 load_rear 3504
+  k 1080 v 0.000 spin_rear 69.48 69.26 slip_rear 12.519 12.480 fx_rear 1152 1162 load_rear 3503
+throttle 0.5 clutch 0 gear 2 surface Gravel
+  k 0 v 0.009 spin_rear -0.13 0.00 slip_rear 0.000 0.000 fx_rear 0 -1 load_rear 0
+  k 120 v 0.493 spin_rear 104.49 100.06 slip_rear 18.132 17.901 fx_rear 790 1085 load_rear 3546
+  k 240 v 0.172 spin_rear 104.02 104.57 slip_rear 18.033 18.497 fx_rear 1007 1035 load_rear 3722
+  k 360 v -0.004 spin_rear 103.63 105.16 slip_rear 18.187 18.488 fx_rear 1117 1070 load_rear 3658
+  k 480 v 0.205 spin_rear 104.32 105.76 slip_rear 18.262 18.343 fx_rear 1124 1046 load_rear 3590
+  k 600 v 0.145 spin_rear 104.77 104.67 slip_rear 18.386 18.254 fx_rear 1120 1112 load_rear 3475
+  k 720 v 0.006 spin_rear 104.17 103.76 slip_rear 18.473 18.359 fx_rear 1145 1161 load_rear 3500
+  k 840 v 0.000 spin_rear 103.51 103.07 slip_rear 18.395 18.318 fx_rear 1162 1180 load_rear 3487
+  k 960 v 0.000 spin_rear 102.72 102.26 slip_rear 18.254 18.172 fx_rear 1180 1199 load_rear 3486
+  k 1080 v 0.002 spin_rear 101.96 101.49 slip_rear 18.116 18.034 fx_rear 1198 1218 load_rear 3486

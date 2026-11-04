@@ -1,0 +1,8 @@
+target/rejoin-fix/d1-on.log:head 3d937bd5ad7b0c5c43c16df704622ab121dfbc57
+target/rejoin-fix/d1-on.log:uncommitted source changes "M crates/sim-core/tests/pb2_scratch/runner.rs\n M crates/sim-driver/src/driver.rs\n M crates/sim-driver/src/rejoin.rs\n?? crates/sim-core/tests/rejoin_fix_fixtures.rs"
+target/rejoin-fix/d1-on.log:ticks_run 142000
+target/rejoin-fix/d1-on.log:digest 0x9fbdfe9616f0d603
+target/rejoin-fix/d1-off.log:head 3d937bd5ad7b0c5c43c16df704622ab121dfbc57
+target/rejoin-fix/d1-off.log:uncommitted source changes "M crates/sim-core/tests/pb2_scratch/runner.rs\n M crates/sim-driver/src/driver.rs\n M crates/sim-driver/src/rejoin.rs\n?? crates/sim-core/tests/rejoin_fix_fixtures.rs"
+target/rejoin-fix/d1-off.log:ticks_run 142000
+target/rejoin-fix/d1-off.log:digest 0x9fbdfe9616f0d603
