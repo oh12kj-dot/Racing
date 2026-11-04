@@ -148,3 +148,30 @@ the commit after this one with `git apply --ignore-whitespace`). The sources of 
 (telemetry getter only). `r_up` in the patch is 0.002 (nothing passed, so none was selected). Not done: fixture
 preregistration, F-TOUCH / F-OFF / F-STRAND / F-RUN / F-DENSE, their old-code runs, the races, the workspace run
 with the new behaviour.
+
+---
+
+# Update 2026-11-04 (after Amendment 2, section 9): D3, G0'' — STOPPED AT G0'' (goes to the user)
+
+Stop counter: still 0 (no preregistered fixture or race has run). Section 9.4: any G0'' failure goes to the user with 9.3, no further amendment first.
+
+Implementation: sections 3.1-3.3 (patch stands) plus the section 9.2 law exactly: `sigma* = max(2.0, 0.30 v)`, ceiling -0.01 / +0.004 per tick, start 0.25, maximum 0.50, floor 0.32 armed once the ceiling has first reached it in the episode, Unstick ends only at `v > 3 m/s` (no 5 s exit), no `r_up` selection, `|steer| <= 0.5` after Unstick. Controls only. One gap in the text filled by the implementer: before the floor is first reached the lower bound is the old 0.10. Unit tests: 11 rejoin tests pass (4 old unmodified; U4 updated; unstick test updated). Saved as `docs/evidence/rejoin-fix/partial-impl-3.1-3.3-9.2.patch` (diff against HEAD f84b6a2); the sources are restored to HEAD behaviour.
+
+## D3 (`d3-world-force-balance.txt`, report only)
+
+g 0.60, throttle 0.5, gear 1, gravel s 2392, 15 s. Per tick: world-frame sum of the four tyre forces (normal x load + forward x Fx + right x Fy, wheel axes from the body axes and steer angle; contact normal approximated by body up, since the contact frame is not exposed) plus gravity, against `m dv/dt`. Steer is 0 throughout.
+At the per-second samples the horizontal gap is 10-39 N against a sum of |tyre forces| of 3.5-4.5 kN (under 1%); `m a` is 18-1041 N, so the balance closes in the world frame, including at v = 0 (no +1.3 kN residual). The worst single-tick gap is 1.4 x the sum of |forces| (single-tick noise from post-step axes and contact-normal approximation), so tick-level closure is not shown. No gap above 10% at the samples. The earlier "+1.3 kN at v = 0" was therefore not a missing force: the sum of `force_long` alone is not the world-frame force balance.
+
+## G0'' (`g0double-prime.txt`, run once)
+
+| g | start | distance in 30 s | final v | peak abs yaw rate |
+|---|---|---|---|---|
+| 0.93 | A straight | **14.0 m** | 0.32 | 1.79 rad/s |
+| 0.93 | B full lock, rears spinning | **5.8 m** | 0.15 | 0.78 |
+| 0.75 | A straight | **12.9 m** | 0.01 | 1.40 |
+| 0.75 | B full lock, rears spinning | **2.6 m** | 0.05 | 0.65 |
+| 0.60 (report only) | A / B | 11.1 / 2.5 m | 0.00 / 0.00 | 1.03 / 0.56 |
+
+**G0'' fails** (need >= 30 m for all four required cells; worst 2.6 m; g 0.93 start A, which reached 388 m in G0' with r_up 0.004, now gives 14.0 m). Per 9.4, stopped: nothing tuned. The question for the user is 9.3: is a car on worn or cold tyres that beaches in gravel an acceptable realistic stoppage closed by a 6B DNF with the car left in place (yes: ship this fix with escape shown only where it passes, which is nowhere in G0'' here; no: a separate Opus gate on `sim-vehicle`)? Note for that decision: with the 9.2 law no required cell passes, so "ship with escape shown only where G0'' passes" currently ships no demonstrated escape.
+
+Not done: fixture preregistration, the five fixtures and their old-code runs, the races, the workspace run with the new behaviour.

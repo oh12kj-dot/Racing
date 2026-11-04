@@ -605,8 +605,9 @@ fn state_for_g_any(target: f64) -> (f64, f64, f64) {
     (best.0, best.1, c.grip_factor(best.1, best.0))
 }
 
-/// Returns (distance [m], final speed, episodes, heading at release [rad]).
-fn g0p_run(wear: f64, temp: f64, start_b: bool) -> (f64, f64, u32, f64) {
+/// Returns (distance [m], final speed, episodes, heading at release [rad], peak |yaw rate|
+/// over the 30 s [rad/s]).
+fn g0p_run(wear: f64, temp: f64, start_b: bool) -> (f64, f64, u32, f64, f64) {
     let mut w = world(Some(config(wear, temp)));
     let side = gravel_side(&w, STRAND_S);
     let t = t_outside(&w, STRAND_S, side, STRAND_OUTSIDE_M);
@@ -627,8 +628,10 @@ fn g0p_run(wear: f64, temp: f64, start_b: bool) -> (f64, f64, u32, f64) {
     }
     let heading = psi(&w, 0);
     let p0 = w.vehicles()[0].vehicle.state().position;
+    let mut peak_yaw = 0.0_f64;
     for _ in 0..(30 * HZ) {
         step_free(&mut w);
+        peak_yaw = peak_yaw.max(w.vehicles()[0].vehicle.state().angular_velocity.y.abs());
     }
     let st = w.vehicles()[0].vehicle.state();
     let (_, episodes) = w.driver(VehicleId(0)).unwrap().rejoin_status();
@@ -637,6 +640,7 @@ fn g0p_run(wear: f64, temp: f64, start_b: bool) -> (f64, f64, u32, f64) {
         st.forward_speed(),
         episodes,
         heading,
+        peak_yaw,
     )
 }
 
@@ -653,9 +657,9 @@ fn g0p_unstick_on_gravel() {
             (w7, t7, c.grip_factor(t7, w7))
         };
         for (name, start_b) in [("A straight", false), ("B full lock, rears spinning", true)] {
-            let (d, v, episodes, heading) = g0p_run(wear, temp, start_b);
+            let (d, v, episodes, heading, peak_yaw) = g0p_run(wear, temp, start_b);
             println!(
-                "G0' g {g:.3} (wear {wear:.2}, T {temp}) start {name}: {d:.1} m in 30 s, final v {v:.2}, heading at release {:.0} deg, episodes {episodes}{}",
+                "G0' g {g:.3} (wear {wear:.2}, T {temp}) start {name}: {d:.1} m in 30 s, final v {v:.2}, heading at release {:.0} deg, peak |yaw rate| {peak_yaw:.2} rad/s, episodes {episodes}{}",
                 heading.to_degrees(),
                 if required { "" } else { "  [report only]" }
             );
@@ -695,4 +699,82 @@ fn g0p_trace_g075_start_a() {
             );
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------
+// D3 (docs/rejoin-fix.md 9.4, read-only): g 0.60 (wear 0.9, T 30 C), constant throttle 0.5 in
+// gear 1 from rest on gravel. Per second: the world-frame sum of the four tyre forces
+// (normal * load + forward * Fx + right * Fy, each wheel's forward/right = the body axes
+// rotated by its steer angle, normal = body up: the contact frame is not exposed) plus
+// gravity, against m * dv/dt of that tick (aero ignored: v ~ 0). Both steer-angle signs are
+// shown; the one that closes is the right one.
+// ---------------------------------------------------------------------------------------
+#[test]
+#[ignore = "D3: world-frame force balance at g 0.60 (docs/rejoin-fix.md 9.4), prints"]
+fn d3_world_force_balance() {
+    let mut w = world(Some(config(0.9, 30.0)));
+    let side = gravel_side(&w, STRAND_S);
+    let t = t_outside(&w, STRAND_S, side, STRAND_OUTSIDE_M);
+    spawn_rolling(&mut w, STRAND_S, t, 0.0);
+    let mut worst_rel = [0.0_f64; 2];
+    for k in 0..(15 * HZ) {
+        let v0 = w.vehicles()[0].vehicle.state().velocity;
+        w.step_sim_tick_with_overrides(&[Some(ControlInput {
+            steer: 0.0,
+            throttle: 0.5,
+            brake: 0.0,
+            clutch: 0.0,
+            gear: 1,
+            drs: false,
+        })]);
+        let st = w.vehicles()[0].vehicle.state();
+        let mass = st.consumables.as_ref().map_or(0.0, |c| c.mass_kg);
+        let a = (st.velocity - v0) * HZ as f64;
+        let ma = a * mass;
+        let mut sums = [Vec3::ZERO; 2];
+        let mut abs_sum = 0.0;
+        // The state after the step holds this tick's forces; the body axes are the post-step
+        // ones (a one-tick difference, negligible at these rates).
+        for (idx, sign) in [1.0_f64, -1.0].into_iter().enumerate() {
+            let (f, r, u) = (st.forward(), st.right(), st.up());
+            let mut sum = Vec3::new(0.0, -mass * 9.81, 0.0);
+            for wh in &st.wheels {
+                if !wh.grounded {
+                    continue;
+                }
+                let d = sign * wh.steer_angle;
+                let fw = f * d.cos() + r * d.sin();
+                let rt = r * d.cos() - f * d.sin();
+                sum += u * wh.load + fw * wh.force_long + rt * wh.force_lat;
+                abs_sum += wh.force_long.abs() + wh.force_lat.abs();
+            }
+            sums[idx] = sum;
+        }
+        let abs_sum = abs_sum / 2.0;
+        for idx in 0..2 {
+            let gap = sums[idx] - ma;
+            let horiz = (gap.x * gap.x + gap.z * gap.z).sqrt();
+            worst_rel[idx] = worst_rel[idx].max(horiz / abs_sum.max(1.0));
+        }
+        if (k + 1) % HZ == 0 {
+            let h = |v: Vec3| (v.x * v.x + v.z * v.z).sqrt();
+            println!(
+                "t {:>2}s v_fwd {:+.3} | m*a horiz {:.0} N vert {:+.0} | sum(+steer) horiz {:.0} gap {:.0} | sum(-steer) horiz {:.0} gap {:.0} | sum|Fx|+|Fy| {:.0} | steer {:+.3}",
+                (k + 1) / HZ,
+                st.forward_speed(),
+                h(ma),
+                ma.y,
+                h(sums[0]),
+                h(sums[0] - ma),
+                h(sums[1]),
+                h(sums[1] - ma),
+                abs_sum,
+                st.wheels[0].steer_angle,
+            );
+        }
+    }
+    println!(
+        "D3 worst per-tick horizontal gap / sum|tyre force|: +steer {:.3}, -steer {:.3}",
+        worst_rel[0], worst_rel[1]
+    );
 }

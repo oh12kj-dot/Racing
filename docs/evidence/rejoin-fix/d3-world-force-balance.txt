@@ -1,0 +1,17 @@
+D3 (docs/rejoin-fix.md 9.4, read-only): g 0.60 (wear 0.9, T 30 C), throttle 0.5, gear 1, gravel s 2392, 15 s. Harness d3_world_force_balance (rejoin_fix_fixtures.rs). Steer is 0 throughout, so both steer-sign columns are equal.
+t  1s v_fwd +0.456 | m*a horiz 731 N vert -50 | sum(+steer) horiz 694 gap 39 | sum(-steer) horiz 694 gap 39 | sum|Fx|+|Fy| 4225 | steer +0.000
+t  2s v_fwd +0.492 | m*a horiz 859 N vert +51 | sum(+steer) horiz 836 gap 36 | sum(-steer) horiz 836 gap 36 | sum|Fx|+|Fy| 4176 | steer +0.000
+t  3s v_fwd +0.312 | m*a horiz 915 N vert +81 | sum(+steer) horiz 926 gap 28 | sum(-steer) horiz 926 gap 28 | sum|Fx|+|Fy| 4463 | steer +0.000
+t  4s v_fwd +0.243 | m*a horiz 1041 N vert +46 | sum(+steer) horiz 1059 gap 19 | sum(-steer) horiz 1059 gap 19 | sum|Fx|+|Fy| 3878 | steer +0.000
+t  5s v_fwd +0.183 | m*a horiz 558 N vert -43 | sum(+steer) horiz 562 gap 10 | sum(-steer) horiz 562 gap 10 | sum|Fx|+|Fy| 3721 | steer +0.000
+t  6s v_fwd -0.008 | m*a horiz 329 N vert -12 | sum(+steer) horiz 345 gap 39 | sum(-steer) horiz 345 gap 39 | sum|Fx|+|Fy| 3683 | steer +0.000
+t  7s v_fwd +0.119 | m*a horiz 222 N vert +2 | sum(+steer) horiz 240 gap 18 | sum(-steer) horiz 240 gap 18 | sum|Fx|+|Fy| 3634 | steer +0.000
+t  8s v_fwd +0.170 | m*a horiz 116 N vert +11 | sum(+steer) horiz 129 gap 18 | sum(-steer) horiz 129 gap 18 | sum|Fx|+|Fy| 3490 | steer +0.000
+t  9s v_fwd +0.166 | m*a horiz 126 N vert +6 | sum(+steer) horiz 110 gap 22 | sum(-steer) horiz 110 gap 22 | sum|Fx|+|Fy| 3509 | steer +0.000
+t 10s v_fwd +0.116 | m*a horiz 182 N vert -4 | sum(+steer) horiz 159 gap 23 | sum(-steer) horiz 159 gap 23 | sum|Fx|+|Fy| 3622 | steer +0.000
+t 11s v_fwd +0.041 | m*a horiz 205 N vert -11 | sum(+steer) horiz 182 gap 24 | sum(-steer) horiz 182 gap 24 | sum|Fx|+|Fy| 3716 | steer +0.000
+t 12s v_fwd +0.000 | m*a horiz 109 N vert -1 | sum(+steer) horiz 132 gap 24 | sum(-steer) horiz 132 gap 24 | sum|Fx|+|Fy| 3658 | steer +0.000
+t 13s v_fwd +0.000 | m*a horiz 18 N vert -0 | sum(+steer) horiz 8 gap 25 | sum(-steer) horiz 8 gap 25 | sum|Fx|+|Fy| 3676 | steer +0.000
+t 14s v_fwd +0.000 | m*a horiz 31 N vert -0 | sum(+steer) horiz 9 gap 23 | sum(-steer) horiz 9 gap 23 | sum|Fx|+|Fy| 3703 | steer +0.000
+t 15s v_fwd +0.000 | m*a horiz 7 N vert -0 | sum(+steer) horiz 16 gap 22 | sum(-steer) horiz 16 gap 22 | sum|Fx|+|Fy| 3731 | steer +0.000
+D3 worst per-tick horizontal gap / sum|tyre force|: +steer 1.440, -steer 1.440
