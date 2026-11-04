@@ -1,0 +1,23 @@
+# New code 4192103, section 11 fixtures; F0 then F-OFF; stopped at the first failure (F-OFF). Not run: S1, S2, F-BEACH, F-RUN, F-DENSE, F-GRASS, D1 g0.60, races.
+=== F0 rejoin_fixtures
+test rejoin_waits_for_traffic_approaching_from_behind ... ok
+test rejoin_from_outside_heading_0 ... ok
+test rejoin_from_outside_heading_90_away_from_the_track ... ok
+test rejoin_from_outside_heading_180 ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.84s
+=== f_off
+test f_off ... F-OFF: surface at start Grass, half width 1.025, peak beyond 19.46 m, |psi| max 142 deg, wheels back 1.5 s, episodes 2, contacts 0
+  [FAIL] no spin (|psi| < 45 deg)
+  [FAIL] peak beyond <= 8 m
+  [PASS] all wheels back <= 20 s
+VERDICT F-OFF: FAIL
+thread 'f_off' (21704) panicked at crates\sim-core\tests\rejoin_fix_fixtures.rs:567:9:
+F-OFF failed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+failures:
+failures:
+    f_off
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.78s
+STOP-f_off
+ALLDONE

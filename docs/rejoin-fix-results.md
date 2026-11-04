@@ -243,3 +243,55 @@ All the behaviour rows of §10.4 hold at all six levels (episodes 0; speed ratio
 worn 1.5 m level: the car drifted 0.135 m further out after release (peak body 1.635 m against the 1.5 m level, tolerance 0.10 m). Per the stop rule this is failure 1:
 the run stopped, the other eight fixtures and the races were **not run** on the new code, nothing was changed. The question for the Opus amendment: whether the
 placement check belongs to the pass column (it is not in §10.4's table), and what start reproduces the strand so that S1, S2, F-RUN and F-DENSE discriminate.
+
+
+---
+
+# Update 2026-11-05 (after Amendment 4, section 11): revised fixtures, old-code runs, new code — STOPPED AT F-OFF (failure 2, goes to the user)
+
+Stop-rule counter: **2** (F-OFF on the new code). Per section 11: "the next failure goes to the user". Nothing was tuned or rerun. Not run on the new code: S1, S2, F-BEACH, F-RUN,
+F-DENSE, F-GRASS, the D1 g 0.60 report run, and the three races (R2, mixed, R1). Evidence: `docs/evidence/rejoin-fix/fixtures-old-7e8cb17-s11.txt`, `fixtures-new-s11.txt`.
+
+## Preregistration and one set-up correction
+
+Section 11 fixture definitions were committed in 4bc6dbd before any run: F-TOUCH set-up check at the release tick (+-0.10 m; peak body report only), the D1 pose
+(s 2388.65, t -13.68, psi -113 deg, then 20 s of scripted steer -1.0 / throttle 0.34 / clutch 0 / gear 1) for S1 / S2 / F-DENSE, F-BEACH with the braked blocker, the
+D1 g 0.60 report-only run. The first old-code attempt (S1, S2, F-DENSE, g 0.60) never placed the pose: the s correction in the placement loop had the wrong sign
+(the s error grew each trial, 2.7 m to 1000 m, then panic). No fixture verdict was produced, so the four were run again after fixing that sign (a harness set-up
+line, no criterion changed); this is the single verdict run of each. F-BEACH had run validly in the first attempt and was not rerun.
+The pose reproduces D1: after 20 s of scripted controls v is 0.000 and travel 0.02-0.05 m (the static fixed point).
+
+## Old code 7e8cb17 (shared harness file, getter and shims as before, no behaviour switch)
+
+| Fixture | Old-code result | Discriminates? |
+|---|---|---|
+| F-TOUCH (earlier run) | FAIL: the 1.5 m level starts REJOIN, peak 8.85 / 6.44 m | yes; counts as passed on the new code (11.1) |
+| F-OFF (earlier run) | FAIL: spin 180 deg, peak 4.15 m | yes |
+| S1, D1 pose, g 0.93 | FAIL: never finished (130 s stopped on gravel, 1 episode, peak beyond 10.6 m) | **yes** |
+| S2, D1 pose, g 0.76 | FAIL: never finished, not Beached (stopped 105 s, blocked 66 s) | **yes** |
+| F-BEACH (blocker, g 0.93) | FAIL as required: never Beached, throttle 0.00, brake 0.40 at the end, 119.6 s stopped; traffic-ratio row also failed (only 7 of 8 traffic cars had a pass speed in both runs) | yes |
+| F-DENSE, D1 pose | FAIL: never finished (175 s stopped, blocked 36.3 s, 0 contacts) | **yes** |
+| F-RUN (earlier run) | PASS (41.5 s, no gravel stop) | **no: non-discriminating**, regression check |
+| F-RUN g 0.76 (earlier run) | PASS (7 contact ticks) | report |
+| D1 pose g 0.60 | report: never finished, stopped 120 s | report |
+| F-GRASS (earlier run) | PASS | control |
+
+S1, S2, F-DENSE and F-BEACH discriminate (the old code stays on the D1 pose); only F-RUN does not.
+
+## New code 4192103 (one run each, order of 11.5)
+
+| Step | Result |
+|---|---|
+| F0 (4 REJOIN-1 fixtures) | 4 passed |
+| F-TOUCH | counts as passed (11.1), not rerun |
+| F-OFF | **FAIL**: |psi| max 142 deg (limit 45), peak beyond 19.46 m (limit 8), 2 episodes, all wheels back at 1.5 s, 0 contacts. The old code gave spin 180 deg, peak 4.15 m: the new code is worse on peak |
+| S1, S2, F-BEACH, F-RUN, F-DENSE, F-GRASS | **not run** (stop at the first failure) |
+| Races R2, mixed, R1 | **not run** |
+
+The stranding fixtures therefore have no new-code result, and the Beached count and the races are unmeasured.
+No cause was established and no telemetry was gathered: the stop rule forbids a further run before the user's decision. The question for the user is how to treat F-OFF, whose behaviour rows the new code fails (the same F-OFF row that the old code also fails, with a smaller peak).
+
+## State
+
+Workspace tests: `cargo test --release --workspace` 768 passed, 0 failed, 140 ignored (goldens unchanged). No production source changed since 4192103. Remaining for the next gate: the user's decision, then
+the rest of the order of 11.5.
