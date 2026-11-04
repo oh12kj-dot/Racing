@@ -267,8 +267,16 @@ fn const_grip_config(start_wear: f64) -> ConsumablesConfig {
 fn s1_neg_constant_grip_new_tyres_give_few_slide_events() {
     let r = s1_run(const_grip_config(0.0));
     s1_report("S1-neg", &r);
-    assert!(r.events.iter().all(|&e| e <= 1), "events/lap {:?}", r.events);
-    assert!(r.cfeel_mean.iter().all(|&m| m >= 0.98), "{:?}", r.cfeel_mean);
+    assert!(
+        r.events.iter().all(|&e| e <= 1),
+        "events/lap {:?}",
+        r.events
+    );
+    assert!(
+        r.cfeel_mean.iter().all(|&m| m >= 0.98),
+        "{:?}",
+        r.cfeel_mean
+    );
     assert!(r.off_ticks.iter().all(|&n| n == 0), "{:?}", r.off_ticks);
 }
 
@@ -279,7 +287,11 @@ fn s1_neg_constant_grip_new_tyres_give_few_slide_events() {
 fn s1_pos_constant_grip_worn_tyres_are_felt() {
     let r = s1_run(const_grip_config(1.0));
     s1_report("S1-pos", &r);
-    assert!(r.events.iter().sum::<u32>() >= 3, "events/lap {:?}", r.events);
+    assert!(
+        r.events.iter().sum::<u32>() >= 3,
+        "events/lap {:?}",
+        r.events
+    );
     assert!(r.cfeel_min <= 0.97, "min c_feel {}", r.cfeel_min);
 }
 
@@ -294,7 +306,15 @@ fn s1_in_window_tyres_give_few_slide_events_and_a_calm_c_feel() {
     };
     let r = s1_run(cfg);
     s1_report("S1", &r);
-    assert!(r.events.iter().all(|&e| e <= 1), "events/lap {:?}", r.events);
-    assert!(r.cfeel_mean.iter().all(|&m| m >= 0.98), "{:?}", r.cfeel_mean);
+    assert!(
+        r.events.iter().all(|&e| e <= 1),
+        "events/lap {:?}",
+        r.events
+    );
+    assert!(
+        r.cfeel_mean.iter().all(|&m| m >= 0.98),
+        "{:?}",
+        r.cfeel_mean
+    );
     assert!(r.off_ticks.iter().all(|&n| n == 0), "{:?}", r.off_ticks);
 }

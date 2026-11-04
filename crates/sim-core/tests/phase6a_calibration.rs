@@ -200,7 +200,11 @@ fn calibration_run() {
     writeln!(
         out,
         "# eta_heat={} k_wear={:e} minutes={} seed={:#x} laps_completed={}",
-        compound.eta_heat, compound.k_wear_per_j, minutes, seed(), laps.len()
+        compound.eta_heat,
+        compound.k_wear_per_j,
+        minutes,
+        seed(),
+        laps.len()
     )
     .unwrap();
     writeln!(
@@ -222,7 +226,13 @@ fn calibration_run() {
         let g_mean = l.g_sum.iter().sum::<f64>() / (4.0 * f64::from(l.ticks));
         // Per-wheel mean slip power split [W] (Amendment 1 (c) evidence on a gate failure).
         let wheel_split: String = (0..4)
-            .map(|i| format!(" w{i}:{:.0}/{:.0}", l.slip_j[i][0] / secs, l.slip_j[i][1] / secs))
+            .map(|i| {
+                format!(
+                    " w{i}:{:.0}/{:.0}",
+                    l.slip_j[i][0] / secs,
+                    l.slip_j[i][1] / secs
+                )
+            })
             .collect();
         writeln!(
             out,
@@ -262,8 +272,18 @@ fn calibration_run() {
             0.5 * (tm[0] + tm[1])
         }
     };
-    let front_t = mean(&t_mean[first..].iter().map(|t| axle(t, false)).collect::<Vec<_>>());
-    let rear_t = mean(&t_mean[first..].iter().map(|t| axle(t, true)).collect::<Vec<_>>());
+    let front_t = mean(
+        &t_mean[first..]
+            .iter()
+            .map(|t| axle(t, false))
+            .collect::<Vec<_>>(),
+    );
+    let rear_t = mean(
+        &t_mean[first..]
+            .iter()
+            .map(|t| axle(t, true))
+            .collect::<Vec<_>>(),
+    );
     let hot_t = front_t.max(rear_t);
     let cool_t = front_t.min(rear_t);
     let lap_max_all = t_maxv[first..]
@@ -335,7 +355,17 @@ fn calibration_run() {
         let mut d3 = String::new();
         let mut hdr = String::from("lap,lap_s,gplan,cfeel,slides,off_ticks");
         for wn in ["FL", "FR", "RL", "RR"] {
-            for c in ["Tm", "Tmax", "w", "g_mean", "g_end", "Plong_kJ", "Plat_kJ", "kappa", "alpha_deg"] {
+            for c in [
+                "Tm",
+                "Tmax",
+                "w",
+                "g_mean",
+                "g_end",
+                "Plong_kJ",
+                "Plat_kJ",
+                "kappa",
+                "alpha_deg",
+            ] {
                 write!(hdr, ",{wn}_{c}").unwrap();
             }
         }
@@ -346,7 +376,11 @@ fn calibration_run() {
                 "{},{:.2},{:.4},{:.4},{},{}",
                 n + 1,
                 l.time_s,
-                if l.gplan_n > 0 { l.gplan_sum / f64::from(l.gplan_n) } else { f64::NAN },
+                if l.gplan_n > 0 {
+                    l.gplan_sum / f64::from(l.gplan_n)
+                } else {
+                    f64::NAN
+                },
                 l.cfeel_sum / nt,
                 l.slides,
                 l.off_ticks

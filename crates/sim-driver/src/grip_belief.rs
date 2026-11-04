@@ -434,10 +434,7 @@ mod tests {
         assert!((hot - (f120 - 0.01 - (1.0 - f120))).abs() < 1e-12);
         assert!((1.0 - f120 - 0.17).abs() < 0.01, "{}", 1.0 - f120);
         // The axle with the lowest f_T decides, either way round.
-        assert_eq!(
-            hot,
-            gb.plan(&b, &dash(120.0, 90.0, 0.0, 0), 1245.0).g_plan
-        );
+        assert_eq!(hot, gb.plan(&b, &dash(120.0, 90.0, 0.0, 0), 1245.0).g_plan);
     }
 
     #[test]

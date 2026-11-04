@@ -378,7 +378,10 @@ fn tyre_size_factors_come_from_the_design_load() {
         assert_eq!(s[2], s[3]);
         assert_eq!(s, tyre_size_factors(tyre_design_loads(&p)));
         let r_s = s[2] / s[0];
-        println!("PRECHECK gt_proto_{name} s_front {} s_rear {} r_s {}", s[0], s[2], r_s);
+        println!(
+            "PRECHECK gt_proto_{name} s_front {} s_rear {} r_s {}",
+            s[0], s[2], r_s
+        );
         assert!(r_s >= 1.23, "gt_proto_{name}: r_s {r_s}");
     }
 }
