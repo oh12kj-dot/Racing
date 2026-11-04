@@ -201,3 +201,71 @@ Nothing is tuned after the first run.
 - **One bounded Opus audit is required** after implementation and verification (CLAUDE.md §2-§3: semantic change in a
   frozen crate). Evidence package: diff, this contract, D1 table, G0, old-code fixture failures, race table, golden
   isolation record.
+
+## 8. Amendment 1 (Opus, 2026-11-04) — APPROVED WITH NOTES, after G0
+
+Binding. Supersedes §3.4's traction limit and G0 gate, and the listed rows of §5. Everything else stands.
+Evidence: [rejoin-fix-results.md](rejoin-fix-results.md).
+
+**Reading of G0.** Above about 0.33 throttle the rear wheels run away to the limiter (spin about 73 rad/s = 7600 rpm in
+gear 1), and engine torque rises with rpm, so the runaway feeds itself. A constant throttle cannot be right; the
+window near 0.30-0.33 is the edge of that runaway. The floor set and the 1285 Nm estimate in §3.4 were my error. Clutch
+is rejected as a limiter: clutch 0 / 0.3 / 0.6 all run away the same.
+
+**Open question, not settled here.** If the printed trace is the g 0.60 case (fx/load 0.31 = 1.5 x 0.35 x 0.6, inferred),
+rear force is about 2200 N against about 1300 N front rolling resistance, yet v settles at 0.000. My force balance does not
+explain that. It may be the low-speed tyre blend (`tyre.rs`, stick spring below 2 m/s) in frozen `sim-vehicle`. D2 below
+measures it.
+
+### 8.1 (a) Traction: slip regulation by throttle
+
+Replaces §3.4's ceiling law, for the Return and Unstick regimes. Inputs are `rear_slip` and perceived `v`, read after the
+3-tick tactile delay used by `lock_release`.
+
+- Slip speed `σ = rear_slip · max(v, 2 m/s)`; target `σ* = max(0.5 m/s, 0.20 · v)`.
+- `σ > σ*`: ceiling falls 0.03 per tick. Otherwise it rises by `r_up` per tick. Range **[0.10, 0.50]**. Start at 0.25.
+- `r_up` is the one free constant: choose from {0.002, 0.004, 0.008} in G0' (lowest that passes), then commit it.
+- Anchor: a driver feeds in throttle on gravel by feel, and lifts as soon as the rears let go.
+
+Unstick is otherwise as in §3.4 (steer 0, gear 1, clutch 0, brake rule, 3 s trigger, exit `v > 3 m/s` or 5 s). Added, because
+D1 shows full lock in 234/234 stuck samples: after the first Unstick of an episode, `|steer| ≤ 0.5` until the episode ends.
+
+**The g requirement is relaxed to what cars reach.** g 0.60 was an arbitrary margin of mine. New design floor **g 0.75**:
+wear 0.7 with T 47 C gives 0.74, the worst combination seen in a parked car. D1's stuck car had g about 0.93.
+
+### 8.2 (b) A car that still cannot escape
+
+**No retirement or recovery in this fix.** A tow or reset would write state outside `Vehicle::step` (invariant 8), and
+classifying a retirement belongs to race control (6B, `sim-race`), across subsystem contracts.
+
+- The car keeps trying with controls only, and stays a physical, perceived obstacle.
+- **Needs the user's decision, and does not block this work:** whether a bounded DNF is acceptable, since it refines the
+  stated "no car stranded". My recommendation for 6B: after 120 s of `v < 1 m/s` off track, race control records a DNF.
+  The car is not moved. No `VehicleState` write, and classification stays `(laps_completed, s)`.
+
+### 8.3 (c) Patch and gates
+
+**The partial patch stands**: apply §3.1-3.3 unchanged. Order: D2 → §8.1 → G0' → commit fixtures → run once.
+
+- **D2 (read-only, with the existing G0 harness):** for constant throttle 0.5 and 0.30 at g 1.0 / 0.75 / 0.60, print per
+  second v, all four `Fx`, spins and loads, and the net longitudinal force. Report it; it decides nothing alone.
+- **G0' (gravel, s 2392, 30 s, from rest, two starts: wheels straight, and steer at full lock with rears spinning when
+  Unstick begins):** at least 30 m at g 0.93 and g 0.75, heading 0. g 0.60 is report only.
+- **G0' fails:** return to Opus with D2 and G0'. A change to the tyre model is a separate `sim-vehicle` gate. A second G0'
+  failure goes to the user.
+
+Changes to §5, before any fixture has run:
+
+| Row | Now |
+|---|---|
+| U4 | Sustained slip takes the ceiling to 0.10 and no lower; it rises only when `σ ≤ σ*`; the old code reaches 0.05 |
+| F-STRAND, F-RUN | Unchanged g (about 0.76). `v < 1 m/s` for ≤ **30 s** in total, because creep is slow |
+| Races: open at the finish, no episode > 60 s, stopped > 30 s (now **45 s**) | Required in R2 and mixed. In R1, a car whose lower-axle g was below 0.75 when it stopped is reported to the user, not failed |
+
+This relaxes acceptance before any run and must be reported to the user with the results.
+
+### 8.4 (d) Stop rule
+
+Counter stays **0**: no preregistered fixture has run. G0 was a contract gap, not a fixture failure.
+
+Audit requirement unchanged. Add D2 and G0' to the evidence package.
