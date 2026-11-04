@@ -13,9 +13,9 @@
   - Phase 6 契約と ADR-0013（8ab9b2b）。
 - 停止による古い digest: commit を含んでいた ignored の長時間 test（TASK-4-9 R1/R2、task4_4 (b)）は一致しない見込み。分離の証拠（スイッチ on で旧 digest、off で新 digest）なしに再凍結しない。
 - 既存の clippy エラー（今回の変更とは無関係）: `crates/sim-driver/src/predictive.rs:528`（引数が多すぎる）、`crates/sim-driver/src/attack/tests.rs:501`（boolean の簡略化）。
-- **Phase 6A run 2 は stop-rule failure 2（42d7c12）→ ユーザーの判断待ち。** 1人走行 fixture は全 PASS、R2 PASS、mixed（1台がコース外に 1355 s 取り残され）と R1（32 分以降に数台が繰り返しコース外、3台取り残し、143.8 C）が FAIL。結果: `docs/phase-6a-fixtures-results-run2.md`。
+- **Phase 6A は ACCEPTED WITH NOTES（ユーザー判断 2026-11-04）。** 1人走行 fixture と R2 は合格。R1（32分以降に数台が繰り返しコース外、3台取り残し、143.8 C）と mixed（1台がコース外に 1355 s）は条件付きで、再調整しない。結果: `docs/phase-6a-fixtures-results-run2.md`。
 - 既知の欠陥（TODO 別件）: REJOIN が数 cm のはみ出しを長いコース外滞在に広げる。今は直さない。
-- **次の作業**: ユーザーの判断（例: REJOIN 欠陥の修正を先に入れて再受け入れ／R1 seed の崩れを診断／6A を現状で note 付き受け入れ）。追い抜き v2（study §3）の順序もユーザーが決める。
+- **次の作業**: 6A の Opus audit → REJOIN 修正 → 6B（ピット）。REJOIN と 6B はレース挙動が重なるので1つずつ。順序は Opus が決める。6B の受け入れで R1/R2/mixed を再実行する。追い抜き v2（study §3）の順序はユーザーが決める。
 - レース受け入れ runner: `crates/sim-core/tests/pb2_acceptance.rs`（実行方法は study §5、約 24 分）。
 
 ## 証拠と限界

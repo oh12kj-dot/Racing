@@ -57,26 +57,17 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 # NEXT SONNET TASK
 
-Phase 6A（契約 [docs/phase-6-tyres-fuel.md](docs/phase-6-tyres-fuel.md)、ADR-0013）を §2 の順に進める。1段ごとに commit する。Sonnet の effort は high。
+Phase 6A は ACCEPTED WITH NOTES（ユーザー判断 2026-11-04、[結果](docs/phase-6a-fixtures-results-run2.md)）。以下を1つずつ進める（レース挙動が重なるので同時に進めない）。
 
-- [x] 6A-1 sim-vehicle: `ConsumableState`/`TyreThermalState`、`TyreCompoundParams`（`assets/tyres/gt_slick_medium.tyre.json`）、`FuelParams`、`VehicleInit`/`Vehicle::new_with_init`、§3.2 と §3.3 の更新式、単体テスト U1〜U7 と U9。
-- [x] 6A-2 sim-line: `ProfileFamily`（§3.5）と U10。
-- [x] 6A-3 sim-core: `World::set_consumables`、`DashReading` sensor、family cache（§3.6、§3.8）。
-- [x] 6A-4 sim-driver: `g_plan`/`m_plan`、v_cap と envelope への適用（§3.6）、U11 source test。
-- [x] 6A-5a 較正: Amendment 2c で凍結（eta_heat 0.47、k_wear 1.81e-8、deg_per_lap_nominal 0.00133、3c578db）。S1 PASS。[記録](docs/phase-6a-calibration.md)。
-- [ ] 6A-5b F1〜F7・A6・レースを fixture に事前登録（commit が先）→ 1回だけ実行 → Opus audit（§6）。
-
-IMPORTANT IMPLEMENTATION CONTRACT（契約 §1 Notes、省略しない）:
-1. off 経路はビット同一。`VehicleInit` に compound も fuel もない場合（既存の constructor・spawn・World・test すべて）は、新しい演算を一切走らせない。先頭で `Option` を分岐し、`1.0` を掛けない。既存の浮動小数点演算の順序を変えない。
-2. sim-driver は grip の推定に `VehicleState::consumables`・`WheelState::friction_limit`・`grip_usage` を読まない（U11 で検査）。
-3. 6A で認めないもの: stiffness の変更、タイヤ空気圧、燃料による CG 移動、路面温度との連成、ピット、戦略、ドライバーの認知ノイズ。
-4. 6A では golden を再凍結しない。既存 golden が変わったら 6A のバグとして扱う。
+- [ ] 6A の Opus audit（CLAUDE.md §3、凍結解除の範囲）。
+- [ ] REJOIN 修正: Opus が進入条件（はみ出し量・向き・速度）と復帰判断を設計する。数 cm はみ出した車はそのまま走り、取り残される車を出さない。事前登録 → 実装 → REJOIN fixture と小さなはみ出しの fixture で検証。
+- [ ] 6B（ピット）: Opus 契約（[契約 §8](docs/phase-6-tyres-fuel.md)）→ 事前登録と stop rule → 実装 → R1/R2/mixed をピットありで再実行。
 
 追い抜き v2（study §3）は保留。Phase 6 の前後どちらに置くかはユーザーが決める。
 
 ## 別件（B2外）
 
-- [ ] **既知の欠陥: REJOIN が小さなはみ出しを長いコース外滞在に広げる**（2026-11-04 記録、今は直さない）。コースの縁を数 cm 越えただけの車が REJOIN に入り、後方 150 m が空くまでコース外に留め置かれる。実際のドライバーはそのまま走り続ける。Phase 6A の確認レース（§13c falsifier 3、`docs/evidence/phase-6a/am3c-falsifiers.md`）で、0〜6 cm の接触から 10〜16 m・数百 tick のコース外になった。§13d の基準 1b はこのため car-tick ではなく回数で数える。直すには REJOIN の進入条件（例: 縁からの距離・車の向き・速度で「そのまま走れる」場合は入らない）を Opus 設計で決める。
+- [ ] **既知の欠陥: REJOIN が小さなはみ出しを長いコース外滞在に広げる**（2026-11-04 記録、上の REJOIN 修正で扱う）。コースの縁を数 cm 越えただけの車が REJOIN に入り、後方 150 m が空くまでコース外に留め置かれる。実際のドライバーはそのまま走り続ける。Phase 6A の確認レース（§13c falsifier 3、`docs/evidence/phase-6a/am3c-falsifiers.md`）で、0〜6 cm の接触から 10〜16 m・数百 tick のコース外になった。§13d の基準 1b はこのため car-tick ではなく回数で数える。直すには REJOIN の進入条件（例: 縁からの距離・車の向き・速度で「そのまま走れる」場合は入らない）を Opus 設計で決める。
 
 - [ ] Phase 7前提: グリップ不一致への頑健性（横剛性×0.8で30ケース中6件が僅差不合格、×0.6で右4–6m車線変更がコース外）。ドライバーのグリップ知覚とplannerの遷移長・速度のグリップ依存化が必要（docs/phase-5-overtaking.md 第3裁定）。
 

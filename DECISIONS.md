@@ -735,3 +735,5 @@ World が作る `DashReading`（車軸平均温度・燃料・スティント周
 **Amendment 3 fix §13c（Opus・2026-11-03, APPROVED WITH NOTES）**: 終盤崩壊も1周目逸脱も、ブレーキング/ターンインでの後軸飽和という同じ機構（後軸は高温・摩耗、1周目は冷間＋重燃料。wake/Engagement は原因でない）。ドライバー信念にウィンドウ不確かさマージン (W) を追加: g_plan = clamp(c_feel·g_prior − 0.01 − u, 0.60, 1.00)、u = 1 − min_axle f_T（係数1、自由スカラー無し）。(A)(B)(E) 維持、(C) 廃止。run 2 前の falsifier: (A) の厳密半減、(B)(W) の単体テスト、held-out シード（0x5C00_0002 / 0x4900_0002）の開発レース3本で基準1・5、最高温輪 ≤115 C、最摩耗輪 <0.80、run-1 シードの tick 6000 までで 1 m 超逸脱 0（覗き見を開示）。不合格なら Opus へ戻す。`docs/phase-6-tyres-fuel.md` §13c。
 
 **Amendment 3 ruling §13d（Opus・2026-11-03, APPROVED WITH NOTES）**: 開発レースの残差（1レース2件、1つのコーナー出口でのコースアウト→REJOIN）は実レース相当の低頻度ミスとして (a) を採用し、(b) の局所修正は dev データへの当て込みとして却下。6A レースに限り基準1を 1a 完全性（ゼロ許容）と 1b 逸脱エピソード（1レース ≤6件、各60 s以内に復帰、終了時の取り残し 0）に分割。Phase 4/5 の off-path レースは従来どおり。既存 dev ログで 1b を評価して合格すれば run-2 事前登録をコミットする。1b はデータを見た後の受入変更として明記し、ユーザーへ報告する。`docs/phase-6-tyres-fuel.md` §13d。
+
+**Phase 6A クローズ（ユーザー判断・2026-11-04）**: stop rule の失敗 2 回目のあと、ACCEPTED WITH NOTES で閉じる。1 人走行 fixture と R2 は合格、R1 と mixed は条件付きとして記録し再調整しない。次は REJOIN 修正と 6B（ピット）を 1 つずつ進め、6B の受け入れで R1/R2/mixed を走らせ直す。結果: `docs/phase-6a-fixtures-results-run2.md`。

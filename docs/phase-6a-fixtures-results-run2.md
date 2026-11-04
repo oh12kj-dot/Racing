@@ -34,3 +34,14 @@ Observations (not diagnosed):
 - R1: from ~32 min (tick 115806) a few cars (15, 6, 22) leave the track repeatedly, three end stranded, and
   tyres reach 143.8 C. The same seeds' run 1 had the same collapse pattern; Amendment 3c reduced it in the
   dev races and R2, but not on the R1 seed.
+
+## Closure (2026-11-04, user decision)
+
+**Phase 6A: ACCEPTED WITH NOTES.** The user chose this after stop-rule failure 2, on the recommendation relayed
+in the session ("推奨でお願いします").
+- Accepted: all solo fixtures and race R2.
+- Conditional, recorded as they are and not re-tuned: R1 and mixed fail criterion 1b (and 2/4 as tabled above).
+- Reading of the notes, not yet proven: real GT cars change tyres before they collapse, so 6B is expected to
+  address R1's collapse after 32 min; the mixed stranded car matches the REJOIN defect. Both are re-judged by
+  re-running R1/R2/mixed in 6B acceptance.
+- Criterion 1a/1b applies to the 6A races only and was written after seeing dev data (§13d).
