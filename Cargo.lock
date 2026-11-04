@@ -348,6 +348,7 @@ dependencies = [
 name = "sim-core"
 version = "0.1.0"
 dependencies = [
+ "sim-core",
  "sim-driver",
  "sim-line",
  "sim-math",

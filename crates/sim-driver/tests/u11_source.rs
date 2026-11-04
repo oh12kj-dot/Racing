@@ -200,6 +200,10 @@ fn the_driver_does_not_read_the_true_consumable_state() {
     );
     let driver_hits = grip_usage_hits[0].1;
     assert_eq!(driver_hits, 4, "driver.rs grip_usage sites changed");
+    assert_eq!(
+        grip_usage_hits[1].1, 2,
+        "perception.rs grip_usage sites changed"
+    );
 }
 
 #[test]

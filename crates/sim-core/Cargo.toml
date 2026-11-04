@@ -19,7 +19,13 @@ sim-driver = { path = "../sim-driver", default-features = false }
 
 # TASK-3-4: sim-race::Grid はテストのみが使う（sim-core の本体コードは sim-race を
 # 知らない。依存は crates/sim-core/tests/** に閉じる）。
+[features]
+# Test-only: World::driver_mut_for_tests. Off by default; enabled only through the
+# self dev-dependency below (like sim-driver's `grip-belief-override`).
+test-hooks = []
+
 [dev-dependencies]
+sim-core = { path = ".", features = ["test-hooks"] }
 sim-race = { path = "../sim-race" }
 # Phase 6A A6: the grip-belief override hook (test-only feature).
 sim-driver = { path = "../sim-driver", default-features = false, features = ["grip-belief-override"] }

@@ -150,7 +150,8 @@ impl TyreCompoundParams {
         let h = self.h0_w_per_k + self.h1_w_per_k_per_mps * v_abs;
         let heat = self.eta_heat * p_slip + p_flex;
         let t_old = s.temp_c;
-        let t_new = t_old + dt / (size * self.c_th_j_per_k) * (heat - size * h * (t_old - self.t_env_c));
+        let t_new =
+            t_old + dt / (size * self.c_th_j_per_k) * (heat - size * h * (t_old - self.t_env_c));
 
         let hot = (t_old - self.t_opt_c).max(0.0);
         let dw = self.k_wear_per_j * (p_slip / size) * (1.0 + self.k_hot_per_c * hot);
@@ -186,6 +187,8 @@ impl TyreCompoundParams {
         need_range("compound.d_w", self.d_w, 0.0, 1.0)?;
         need_range("compound.w_cliff", self.w_cliff, 0.0, 1.0)?;
         need_range("compound.d_cliff", self.d_cliff, 0.0, 10.0)?;
+        // f_w(1) must stay positive (a non-positive wear factor would zero or flip the grip).
+        need_positive("compound.f_w(1)", self.wear_factor(1.0))?;
         Ok(())
     }
 
@@ -341,6 +344,14 @@ mod tests {
 
     fn c() -> TyreCompoundParams {
         TyreCompoundParams::default()
+    }
+
+    #[test]
+    fn validate_rejects_a_non_positive_wear_factor_at_full_wear() {
+        let mut p = c();
+        p.d_w = 1.0; // f_w(1) = 1 - 1 - d_cliff * (1 - w_cliff)^2 <= 0
+        assert!(p.wear_factor(1.0) <= 0.0);
+        assert!(p.validate().is_err());
     }
 
     #[test]

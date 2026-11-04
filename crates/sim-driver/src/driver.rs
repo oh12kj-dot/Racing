@@ -218,8 +218,6 @@ pub struct Driver {
     grip: GripBelief,
     /// The grip/mass belief of the latest tick (`None` when it was not formed).
     last_grip: Option<GripPlan>,
-    /// Whether `last_plan` is a real plan (false before the first update).
-    have_plan: bool,
     /// Test-only (feature `grip-belief-override`): replaces `g_plan` after the belief is formed.
     #[cfg(feature = "grip-belief-override")]
     forced_g_plan: Option<f64>,
@@ -289,7 +287,6 @@ impl Driver {
             compound_brief: None,
             grip: GripBelief::new(),
             last_grip: None,
-            have_plan: false,
             #[cfg(feature = "grip-belief-override")]
             forced_g_plan: None,
         })
@@ -731,7 +728,6 @@ impl Driver {
 
         self.last_intent = intent;
         self.last_plan = plan;
-        self.have_plan = true;
         self.last_perceived = perceived;
         self.last_gap = interaction.lead.map(|l| PerceivedGap {
             gap_s: l.ds,
@@ -928,7 +924,7 @@ impl Driver {
     pub fn grip_feel(&self) -> f64 {
         self.grip.c_feel()
     }
-    /// Number of slide events felt so far (sideslip or growing path error; Phase 6A-4).
+    /// Number of slide events felt so far (sustained sideslip; Phase 6A-4).
     pub fn slide_events(&self) -> u32 {
         self.grip.slide_events()
     }

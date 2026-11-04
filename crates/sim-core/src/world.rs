@@ -400,6 +400,7 @@ impl World {
     /// `grip-belief-override` feature's `Driver::force_g_plan`). It is not a control path: the
     /// production runtime never calls it, and it exposes no Transform/Position/Velocity.
     #[doc(hidden)]
+    #[cfg(feature = "test-hooks")]
     pub fn driver_mut_for_tests(&mut self, id: VehicleId) -> Option<&mut Driver> {
         self.drivers.get_mut(id.0).and_then(|d| d.as_mut())
     }

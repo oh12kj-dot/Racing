@@ -158,7 +158,12 @@ impl Vehicle {
         }
         need_range("init.start_tyre_wear", init.start_tyre_wear, 0.0, 1.0)?;
         let derived = Derived::new(&params);
-        let tyre_size = tyre_size_factors(tyre_design_loads(&params));
+        // Only a compound reads the size factors; skip the arithmetic on the off path.
+        let tyre_size = if init.compound.is_some() {
+            tyre_size_factors(tyre_design_loads(&params))
+        } else {
+            [1.0; 4]
+        };
         let orientation = Quat::from_axis_angle(Vec3::Y, yaw);
         let forward = orientation * Vec3::X;
         let forward_speed = velocity.dot(forward);
@@ -227,7 +232,8 @@ impl Vehicle {
 
     /// タイヤサイズ係数 `s_i`（WheelIndex 順、平均 1）。読み取り専用。
     pub fn tyre_size_factors(&self) -> [f64; 4] {
-        self.tyre_size
+        // The stored copy is only filled when a compound is present; derive it on demand.
+        tyre_size_factors(tyre_design_loads(&self.params))
     }
 
     /// 読み取り専用テレメトリ: 車輪ごとの累積スリップ仕事 [J] の `[縦, 横]` 内訳
@@ -305,6 +311,7 @@ impl Vehicle {
         let snapshot = self.state.clone();
         let tyre_snapshot = self.tyre;
         let powertrain_snapshot = self.powertrain;
+        let slip_energy_snapshot = self.slip_energy_split_j;
 
         self.apply_steering(&input, dt);
         let contacts = self.solve_suspension(ground, dt);
@@ -322,6 +329,7 @@ impl Vehicle {
             self.state = snapshot;
             self.tyre = tyre_snapshot;
             self.powertrain = powertrain_snapshot;
+            self.slip_energy_split_j = slip_energy_snapshot;
             self.state.recovered_steps += 1;
         }
         self.initialized = true;
@@ -638,7 +646,15 @@ impl Vehicle {
                     );
                 } else {
                     // 接地していない車輪は発熱 0 のまま放熱だけ続ける（接地点速度は定義できないので 0）。
-                    compound.step_thermal(&mut c.tyres[i], self.tyre_size[i], 0.0, 0.0, 0.0, false, dt);
+                    compound.step_thermal(
+                        &mut c.tyres[i],
+                        self.tyre_size[i],
+                        0.0,
+                        0.0,
+                        0.0,
+                        false,
+                        dt,
+                    );
                 }
             }
         }
