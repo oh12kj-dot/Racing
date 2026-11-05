@@ -317,6 +317,28 @@ impl SpeedProfile {
         envelope: &PerformanceEnvelope,
         step_m: f64,
     ) -> SpeedProfile {
+        Self::generate_inner(trajectory, track, envelope, step_m, None)
+    }
+
+    /// [`SpeedProfile::generate`] with a station speed cap `cap(s)` applied after step 1, so the
+    /// braking and traction passes respect it (Phase 6B: the pit lane limiter).
+    pub fn generate_capped(
+        trajectory: &Trajectory,
+        track: &Track,
+        envelope: &PerformanceEnvelope,
+        step_m: f64,
+        cap: &dyn Fn(f64) -> Option<f64>,
+    ) -> SpeedProfile {
+        Self::generate_inner(trajectory, track, envelope, step_m, Some(cap))
+    }
+
+    fn generate_inner(
+        trajectory: &Trajectory,
+        track: &Track,
+        envelope: &PerformanceEnvelope,
+        step_m: f64,
+        cap: Option<&dyn Fn(f64) -> Option<f64>>,
+    ) -> SpeedProfile {
         let stations = Stations::new(track.length(), step_m);
         let n = stations.count;
         let h = stations.step;
@@ -352,6 +374,13 @@ impl SpeedProfile {
                 vi = (a_lat / k).sqrt().min(envelope.v_max);
             }
             v[i] = vi;
+        }
+        if let Some(cap) = cap {
+            for (i, vi) in v.iter_mut().enumerate() {
+                if let Some(c) = cap(stations.s_of(i)) {
+                    *vi = vi.min(c);
+                }
+            }
         }
 
         let idx = |i: isize| stations.wrap_index(i);

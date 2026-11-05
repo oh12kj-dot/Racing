@@ -1,0 +1,251 @@
+//! Pit lane definition (Phase 6B, `docs/phase-6b-pits.md` section 2).
+//!
+//! The lane lives in the main track's `(s, t)`, so `s_pit -> s_main` is the identity and laps
+//! and classification (invariants 6, 7) work unchanged. A track with nothing attached is
+//! bitwise unchanged.
+
+/// A pit lane. Distances run along `+s` and may cross start/finish.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct PitLaneDef {
+    /// Entry road start `s` [m]: the pit line leaves the racing line here.
+    pub entry_start_s: f64,
+    /// Limit zone start, the end of the entry road `s` [m].
+    pub limit_start_s: f64,
+    /// Limit zone end, the start of the exit road `s` [m].
+    pub limit_end_s: f64,
+    /// Exit road end `s` [m]: the pit line is back on the racing line here.
+    pub exit_end_s: f64,
+    /// `t` of the road strip's entry end [m].
+    pub entry_join_t: f64,
+    /// `t` of the road strip's exit end [m].
+    pub exit_join_t: f64,
+    /// Fast lane `t` [m].
+    pub lane_t: f64,
+    /// Lane half width [m].
+    pub lane_half_width: f64,
+    /// First box `s` [m].
+    pub box_first_s: f64,
+    /// Box spacing [m].
+    pub box_spacing_m: f64,
+    /// Number of boxes.
+    pub box_count: u32,
+    /// Box stop `t` [m].
+    pub box_t: f64,
+    /// Bay half width [m].
+    pub bay_half_width: f64,
+    /// The regulation speed limit [m/s].
+    pub limit_mps: f64,
+    /// The pit profile's cap [m/s] (limiter margin).
+    pub cap_mps: f64,
+    /// The cap starts this far before the zone [m].
+    pub cap_lead_m: f64,
+}
+
+#[inline]
+fn smootherstep(u: f64) -> f64 {
+    let u = u.clamp(0.0, 1.0);
+    u * u * u * (u * (u * 6.0 - 15.0) + 10.0)
+}
+
+impl PitLaneDef {
+    /// Forward distance from `s` to `to`, in `[0, length)`.
+    #[inline]
+    fn ahead(s: f64, to: f64, length: f64) -> f64 {
+        (to - s).rem_euclid(length)
+    }
+
+    /// Length of the whole road, entry start to exit end [m].
+    pub fn road_length(&self, length: f64) -> f64 {
+        Self::ahead(self.entry_start_s, self.exit_end_s, length)
+    }
+
+    /// Whether `s` is on the road.
+    pub fn on_road(&self, s: f64, length: f64) -> bool {
+        Self::ahead(self.entry_start_s, s, length) <= self.road_length(length)
+    }
+
+    /// Whether `s` is in the limit zone.
+    pub fn in_limit_zone(&self, s: f64, length: f64) -> bool {
+        Self::ahead(self.limit_start_s, s, length)
+            <= Self::ahead(self.limit_start_s, self.limit_end_s, length)
+    }
+
+    /// Whether `s` is under the pit profile's cap (the zone and `cap_lead_m` before it).
+    pub fn in_cap_zone(&self, s: f64, length: f64) -> bool {
+        let start = (self.limit_start_s - self.cap_lead_m).rem_euclid(length);
+        Self::ahead(start, s, length) <= Self::ahead(start, self.limit_end_s, length)
+    }
+
+    /// Weight of the lane: 0 off the road, 1 in the zone, a C2 blend on the entry and exit roads.
+    pub fn lane_weight(&self, s: f64, length: f64) -> f64 {
+        if !self.on_road(s, length) {
+            return 0.0;
+        }
+        let from_entry = Self::ahead(self.entry_start_s, s, length);
+        let entry_len = Self::ahead(self.entry_start_s, self.limit_start_s, length);
+        if from_entry < entry_len {
+            return smootherstep(from_entry / entry_len);
+        }
+        if self.in_limit_zone(s, length) {
+            return 1.0;
+        }
+        let to_end = Self::ahead(s, self.exit_end_s, length);
+        let exit_len = Self::ahead(self.limit_end_s, self.exit_end_s, length);
+        smootherstep(to_end / exit_len)
+    }
+
+    /// Centre `t` of the road strip; `None` off the road.
+    pub fn road_center_t(&self, s: f64, length: f64) -> Option<f64> {
+        if !self.on_road(s, length) {
+            return None;
+        }
+        let w = self.lane_weight(s, length);
+        let from_entry = Self::ahead(self.entry_start_s, s, length);
+        let join = if from_entry < 0.5 * self.road_length(length) {
+            self.entry_join_t
+        } else {
+            self.exit_join_t
+        };
+        Some(join + w * (self.lane_t - join))
+    }
+
+    /// `s` of box `k`.
+    pub fn box_s(&self, k: u32, length: f64) -> f64 {
+        (self.box_first_s + self.box_spacing_m * f64::from(k)).rem_euclid(length)
+    }
+
+    fn in_bay_span(&self, s: f64, length: f64) -> bool {
+        let start = (self.box_first_s - 0.5 * self.box_spacing_m).rem_euclid(length);
+        let span = self.box_spacing_m * f64::from(self.box_count);
+        Self::ahead(start, s, length) <= span
+    }
+
+    /// Whether `(s, t)` is on the pit surface (the road strip or a bay).
+    pub fn contains(&self, s: f64, t: f64, length: f64) -> bool {
+        if let Some(c) = self.road_center_t(s, length) {
+            if (t - c).abs() <= self.lane_half_width {
+                return true;
+            }
+        }
+        self.in_bay_span(s, length) && (t - self.box_t).abs() <= self.bay_half_width
+    }
+
+    /// Left bound of the pit corridor [m]; `None` off the road.
+    pub fn left_bound(&self, s: f64, length: f64) -> Option<f64> {
+        let road = self.road_center_t(s, length)?;
+        let mut left = road + self.lane_half_width;
+        if self.in_bay_span(s, length) {
+            left = left.max(self.box_t + self.bay_half_width);
+        }
+        Some(left)
+    }
+
+    /// Validates the values against a track length.
+    pub fn is_valid(&self, length: f64) -> bool {
+        let finite = [
+            self.entry_start_s,
+            self.limit_start_s,
+            self.limit_end_s,
+            self.exit_end_s,
+            self.lane_t,
+            self.box_t,
+            self.limit_mps,
+            self.cap_mps,
+        ]
+        .iter()
+        .all(|x| x.is_finite());
+        finite
+            && self.lane_half_width > 0.0
+            && self.bay_half_width > 0.0
+            && self.box_spacing_m > 0.0
+            && self.cap_mps > 0.0
+            && self.cap_mps <= self.limit_mps
+            && Self::ahead(self.entry_start_s, self.limit_start_s, length) > 0.0
+            && Self::ahead(self.limit_end_s, self.exit_end_s, length) > 0.0
+    }
+}
+
+#[cfg(feature = "serde")]
+impl PitLaneDef {
+    /// Reads the asset (unknown keys such as `description` are ignored).
+    pub fn from_json_str(s: &str) -> Result<PitLaneDef, serde_json::Error> {
+        serde_json::from_str(s)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const L: f64 = 4138.0;
+
+    fn def() -> PitLaneDef {
+        PitLaneDef {
+            entry_start_s: 3660.0,
+            limit_start_s: 3780.0,
+            limit_end_s: 120.0,
+            exit_end_s: 520.0,
+            entry_join_t: 6.0,
+            exit_join_t: -6.5,
+            lane_t: 15.0,
+            lane_half_width: 3.5,
+            box_first_s: 3820.0,
+            box_spacing_m: 15.0,
+            box_count: 24,
+            box_t: 20.0,
+            bay_half_width: 2.5,
+            limit_mps: 16.6667,
+            cap_mps: 16.0,
+            cap_lead_m: 20.0,
+        }
+    }
+
+    #[test]
+    fn weight_is_zero_off_road_one_in_the_lane_and_continuous() {
+        let d = def();
+        assert_eq!(d.lane_weight(3000.0, L), 0.0);
+        assert_eq!(d.lane_weight(600.0, L), 0.0);
+        assert_eq!(d.lane_weight(3900.0, L), 1.0);
+        assert_eq!(d.lane_weight(50.0, L), 1.0);
+        let mut prev = d.lane_weight(3600.0, L);
+        let mut s = 3600.5;
+        while s < L + 600.0 {
+            let w = d.lane_weight(s % L, L);
+            assert!((w - prev).abs() < 0.02, "jump at s {s}: {prev} -> {w}");
+            prev = w;
+            s += 0.5;
+        }
+    }
+
+    #[test]
+    fn zones_wrap_across_the_line() {
+        let d = def();
+        assert!(d.in_limit_zone(4100.0, L));
+        assert!(d.in_limit_zone(10.0, L));
+        assert!(!d.in_limit_zone(200.0, L));
+        assert!(!d.in_limit_zone(3770.0, L));
+        assert!(d.in_cap_zone(3770.0, L));
+        assert!(!d.in_cap_zone(3750.0, L));
+    }
+
+    #[test]
+    fn contains_the_road_and_bays_only() {
+        let d = def();
+        assert!(d.contains(3900.0, 15.0, L));
+        assert!(d.contains(3900.0, 21.0, L));
+        assert!(!d.contains(3900.0, 23.0, L));
+        assert!(!d.contains(3900.0, 11.0, L));
+        assert!(!d.contains(1000.0, 15.0, L));
+        assert!(d.box_s(23, L) < 100.0);
+    }
+
+    #[test]
+    fn the_asset_reads_and_is_valid() {
+        let d =
+            PitLaneDef::from_json_str(include_str!("../../../assets/tracks/aoyama_ring.pit.json"))
+                .unwrap();
+        assert!(d.is_valid(L));
+        assert_eq!(d, def());
+    }
+}

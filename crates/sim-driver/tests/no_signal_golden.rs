@@ -122,6 +122,7 @@ fn run(
             laps_completed: &[],
             dash: None,
             profile_family: None,
+            pit: None,
         };
         let out = d.update(&obs);
         assert_eq!(

@@ -60,6 +60,38 @@ impl ProfileFamily {
         }
     }
 
+    /// [`ProfileFamily::generate`] with a station speed cap on every node (Phase 6B pit line).
+    pub fn generate_capped(
+        trajectory: &Trajectory,
+        track: &Track,
+        base_envelope: &PerformanceEnvelope,
+        step_m: f64,
+        grips: &[f64],
+        masses: &[f64],
+        cap: &dyn Fn(f64) -> Option<f64>,
+    ) -> ProfileFamily {
+        assert!(!grips.is_empty() && !masses.is_empty());
+        let mut profiles = Vec::with_capacity(grips.len() * masses.len());
+        for &g in grips {
+            for &m in masses {
+                let mut env = *base_envelope;
+                env.mu = base_envelope.mu * g;
+                if m != base_envelope.mass_kg {
+                    env.mass_kg = m;
+                    env.max_brake_decel = base_envelope.max_brake_decel * base_envelope.mass_kg / m;
+                }
+                profiles.push(SpeedProfile::generate_capped(
+                    trajectory, track, &env, step_m, cap,
+                ));
+            }
+        }
+        ProfileFamily {
+            grips: grips.to_vec(),
+            masses: masses.to_vec(),
+            profiles,
+        }
+    }
+
     /// 格子点 `(ig, im)` のプロファイル。
     pub fn node(&self, ig: usize, im: usize) -> &SpeedProfile {
         &self.profiles[ig * self.masses.len() + im]

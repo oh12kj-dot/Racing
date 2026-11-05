@@ -1,0 +1,19 @@
+{
+  "description": "Aoyama Ring pit lane, in the main track's (s, t). Contract: docs/phase-6b-pits.md section 2. Kept apart from the track asset so a World without pits is bitwise unchanged.",
+  "entry_start_s": 3660.0,
+  "limit_start_s": 3780.0,
+  "limit_end_s": 120.0,
+  "exit_end_s": 520.0,
+  "entry_join_t": 6.0,
+  "exit_join_t": -6.5,
+  "lane_t": 15.0,
+  "lane_half_width": 3.5,
+  "box_first_s": 3820.0,
+  "box_spacing_m": 15.0,
+  "box_count": 24,
+  "box_t": 20.0,
+  "bay_half_width": 2.5,
+  "limit_mps": 16.6667,
+  "cap_mps": 16.0,
+  "cap_lead_m": 20.0
+}

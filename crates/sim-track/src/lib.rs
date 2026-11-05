@@ -25,6 +25,7 @@ pub mod definition;
 #[cfg(feature = "serde")]
 pub mod io;
 pub mod lap;
+pub mod pit;
 pub mod surface;
 pub mod track;
 
@@ -36,5 +37,6 @@ pub use io::{
     TrackIoError, TRACK_SCHEMA_VERSION,
 };
 pub use lap::{detect_lap_crossing, LapCrossing};
+pub use pit::PitLaneDef;
 pub use surface::{SurfaceKind, SurfaceProperties};
 pub use track::Track;

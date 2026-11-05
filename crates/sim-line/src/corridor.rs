@@ -129,6 +129,28 @@ impl Corridor {
         self.interp(&self.limits, s)
     }
 
+    /// A copy whose left bounds extend to at least `left(s)` where it returns `Some` (Phase 6B:
+    /// the pit line's corridor includes the lane and the bays). Other stations are copied.
+    pub fn widened(&self, left: impl Fn(f64) -> Option<f64>) -> Corridor {
+        let stations = Stations::new(self.stations.length, self.stations.step);
+        let widen = |table: &[(f64, f64)]| -> Vec<(f64, f64)> {
+            table
+                .iter()
+                .enumerate()
+                .map(|(i, &(r, l))| match left(self.stations.s_of(i)) {
+                    Some(t) => (r, l.max(t)),
+                    None => (r, l),
+                })
+                .collect()
+        };
+        Corridor {
+            white: widen(&self.white),
+            limits: widen(&self.limits),
+            stations,
+            closed: self.closed,
+        }
+    }
+
     /// `t` を白線内へクランプする。
     pub fn clamp_white(&self, s: f64, t: f64) -> f64 {
         let (r, l) = self.white_bounds(s);

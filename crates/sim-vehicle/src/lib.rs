@@ -54,6 +54,7 @@ pub use consumable::{
     tyre_design_loads, tyre_size_factors, FuelParams, TyreCompoundParams, VehicleInit,
     TYRE_DESIGN_SPEED_MPS, TYRE_SCHEMA_VERSION,
 };
+pub use consumable::{ServiceRequest, REFUEL_RATE_KG_S};
 pub use contact::ContactWrench;
 pub use ground::{FlatGround, GroundHit, GroundProbe};
 pub use input::ControlInput;

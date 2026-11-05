@@ -103,6 +103,8 @@ pub struct Track {
     frame_camber: Vec<f64>,
     frame_width_left: Vec<f64>,
     frame_width_right: Vec<f64>,
+    /// Pit lane overlay (Phase 6B). `None` (the default) leaves `surface_at` bitwise unchanged.
+    pit_lane: Option<crate::pit::PitLaneDef>,
 }
 
 impl Track {
@@ -233,7 +235,22 @@ impl Track {
             frame_camber,
             frame_width_left,
             frame_width_right,
+            pit_lane: None,
         })
+    }
+
+    /// Attaches the pit lane overlay (Phase 6B, `docs/phase-6b-pits.md` section 2): where the
+    /// base surface is the runoff and `(s, t)` is on the lane or a bay, [`Track::surface_at`]
+    /// returns `PitLane`. Asphalt and kerb always win. Generate the base racing lines first:
+    /// `Corridor::from_track` searches the limits through `surface_at`.
+    pub fn attach_pit_lane(&mut self, def: crate::pit::PitLaneDef) {
+        self.pit_lane = Some(def);
+    }
+
+    /// The attached pit lane (read-only).
+    #[inline]
+    pub fn pit_lane(&self) -> Option<&crate::pit::PitLaneDef> {
+        self.pit_lane.as_ref()
     }
 
     /// トラック名。
@@ -425,13 +442,17 @@ impl Track {
     pub fn surface_at(&self, c: TrackCoord) -> SurfaceKind {
         let s = self.wrap_s(c.s);
         let sec = section_at(&self.sections, &self.control_s, self.closed, self.length, s);
+        let runoff = |pit: &Option<crate::pit::PitLaneDef>| match pit {
+            Some(p) if p.contains(s, c.t, self.length) => SurfaceKind::PitLane,
+            _ => sec.runoff,
+        };
         if c.t >= 0.0 {
             if c.t <= sec.width_left {
                 SurfaceKind::Asphalt
             } else if c.t <= sec.width_left + sec.kerb_left {
                 SurfaceKind::Kerb
             } else {
-                sec.runoff
+                runoff(&self.pit_lane)
             }
         } else {
             let at = -c.t;
@@ -440,7 +461,7 @@ impl Track {
             } else if at <= sec.width_right + sec.kerb_right {
                 SurfaceKind::Kerb
             } else {
-                sec.runoff
+                runoff(&self.pit_lane)
             }
         }
     }

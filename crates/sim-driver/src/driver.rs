@@ -21,6 +21,7 @@ use crate::lateral::{engagement_bounds, PathOwner};
 use crate::lock_release::LockRelease;
 use crate::model::{DriverModel, DriverModelError, DriverState};
 use crate::perception::{NeighbourTruth, PerceivedGap, PerceivedSelf, Perception};
+use crate::pit::{PitInstruction, PitMachine};
 use crate::planner::{offset_transition_length, tow_factor, FamilyCap, Plan, Planner};
 use crate::predictive::PairExpect;
 use crate::predictive::{LeadModel, PredictCtx, PredictiveStatus, UpdateCtx};
@@ -113,6 +114,9 @@ pub struct DriverObservation<'a> {
     /// the World, only when consumables are on). `None` otherwise: the planner then reads the
     /// reference `speed_profile` (the exact pre-6A path).
     pub profile_family: Option<&'a ProfileFamily>,
+    /// The pit call (Phase 6B). `None` touches nothing. While `Some`, the corridor, trajectory
+    /// and profiles above are the pit line's.
+    pub pit: Option<PitInstruction>,
 }
 
 /// Whether car `id` is a lap down of the ego (`laps_completed[id] < laps_completed[ego_id]`);
@@ -192,6 +196,8 @@ pub struct Driver {
     lock_release: LockRelease,
     /// REJOIN-1 off-track rejoin (Phase 5 Amendment 4 §4).
     rejoin: Rejoin,
+    /// The pit stop machine (Phase 6B). Inert without an instruction.
+    pit: PitMachine,
     stab_buffer: VecDeque<PerceivedSelf>,
     stab_capacity: usize,
     rng_mistake: Rng,
@@ -266,6 +272,7 @@ impl Driver {
             controller,
             lock_release: LockRelease::new(),
             rejoin: Rejoin::default(),
+            pit: PitMachine::new(params),
             stab_buffer: VecDeque::with_capacity(stab_capacity),
             stab_capacity,
             rng_mistake: rng.derive("mistake"),
@@ -306,6 +313,11 @@ impl Driver {
         // Dash reading through the same perception delay (store-only in 6A-3).
         self.last_dash = self.dash_delay.push(obs.dash);
         let truth = self.assemble_truth(obs);
+        // Pit machine (Phase 6B): `None` without an instruction, and then nothing below changes.
+        let pit_cmd = self
+            .pit
+            .update(obs.pit.as_ref(), obs.track, truth.s, truth.speed);
+        let scenario_offset = obs.target_offset_m;
 
         // Perception: 予見経路（遅延 + 低域ノイズ）。他車は遅延済みスナップショットから
         // 作る唯一の認知経路 `TrafficView` だけ（ADR-0011 §1）。自車のノイズに続けて、同じ
@@ -376,7 +388,7 @@ impl Driver {
             speed_profile: obs.speed_profile,
             envelope,
             committed_offset,
-            scenario_offset: obs.target_offset_m,
+            scenario_offset,
             ego_half_length: obs.ego_half_length,
             ego_half_width: obs.ego_half_width,
             preview_delay_s: self.perception.preview_delay_ticks() as f64 * SIM_DT,
@@ -511,7 +523,7 @@ impl Driver {
                 reaction_time: self.model.reaction_time,
                 ego_half_length: obs.ego_half_length,
                 ego_half_width: obs.ego_half_width,
-                scenario_offset: obs.target_offset_m,
+                scenario_offset,
             },
             &mut self.planner,
         );
@@ -523,7 +535,9 @@ impl Driver {
             tick: obs.sim_tick,
             mode: intent.mode,
             lead: interaction.lead.map(|l| l.id),
-            suppressed: intent.avoidance.is_some() || self.yielding.is_active(),
+            suppressed: intent.avoidance.is_some()
+                || self.yielding.is_active()
+                || pit_cmd.is_some(),
             view: &view,
             perceived: &perceived,
             track: obs.track,
@@ -540,7 +554,7 @@ impl Driver {
                 aggression: self.model.aggression,
                 ego_half_length: obs.ego_half_length,
                 ego_half_width: obs.ego_half_width,
-                scenario_offset: obs.target_offset_m,
+                scenario_offset,
                 lateral: self.planner.lateral_path(),
                 view_fresh,
                 pred: &pred_ctx,
@@ -555,7 +569,7 @@ impl Driver {
             intent.avoidance.and_then(|a| a.lateral_target),
             yield_out.target,
             self.engagement.target_offset(),
-            obs.target_offset_m,
+            scenario_offset,
         );
         // Side clearance (Phase 5 P5-A1, audit N6): whoever owns the lateral target, it keeps
         // the side clearance to every car in longitudinal overlap, on the side the ego is on.
@@ -621,11 +635,16 @@ impl Driver {
         };
         // 新規開始する横経路の所有者タグ（値・分岐には影響しない。TASK-4-8 B2-1）。
         self.planner.set_target_owner(target_owner);
-        self.planner.set_speed_cap(match rejoin_cmd {
+        let speed_cap = match rejoin_cmd {
             Some(c) if !c.settle => Some(yield_out.cap.map_or(c.speed_cap, |y| y.min(c.speed_cap))),
             // Settle (docs/rejoin-fix.md 3.2) sets no cap of its own.
             _ => yield_out.cap,
-        });
+        };
+        self.planner
+            .set_speed_cap(match pit_cmd.and_then(|c| c.speed_cap) {
+                Some(p) => Some(speed_cap.map_or(p, |c| c.min(p))),
+                None => speed_cap,
+            });
         let intent = match rejoin_cmd {
             Some(_) => DriverIntent {
                 mode: crate::DriverMode::Recovering,
@@ -761,6 +780,24 @@ impl Driver {
                     input.brake = 0.0;
                 }
             }
+        }
+
+        // Pit bay (Phase 6B): the driver steers into and out of the box by eye.
+        if let Some(aim) = pit_cmd.and_then(|c| c.bay_t) {
+            let s = obs.track.wrap_s(perceived.s);
+            let psi = wrap_angle(perceived.heading_error + obs.trajectory.heading_offset_at(s));
+            input.steer = self.pit.steer_to(aim, &perceived, psi);
+        }
+        // Pit box hold (Phase 6B): the stationary-hold controls until the crew releases the car.
+        if pit_cmd.is_some_and(|c| c.hold) {
+            input = ControlInput {
+                steer: 0.0,
+                throttle: 0.0,
+                brake: 1.0,
+                clutch: 1.0,
+                gear: 1,
+                drs: false,
+            };
         }
 
         // confidence / ミス更新（次 tick 以降に効く。真値で判定する）。
@@ -950,6 +987,10 @@ impl Driver {
     /// REJOIN telemetry `(throttle ceiling, gate T blocked)` of the latest tick. Read-only.
     pub fn rejoin_telemetry(&self) -> (f64, bool) {
         self.rejoin.telemetry()
+    }
+    /// The pit machine's phase (read-only telemetry; `None` without a pit call).
+    pub fn pit_phase(&self) -> Option<crate::pit::PitPhase> {
+        self.pit.phase()
     }
     /// 直近の意図（読み出し）。
     pub fn intent(&self) -> &DriverIntent {

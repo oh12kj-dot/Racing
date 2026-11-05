@@ -85,6 +85,19 @@ struct WheelHeat {
     slip_power_lat_w: [f64; 4],
 }
 
+/// The service condition: speed below this [m/s] ...
+const SERVICE_MAX_SPEED_MPS: f64 = 0.1;
+/// ... and the brake at or above this.
+const SERVICE_MIN_BRAKE: f64 = 0.5;
+
+/// A pit service in progress.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ServiceProgress {
+    tyre_left_s: Option<f64>,
+    fuel_left_kg: f64,
+    fit_temp_c: f64,
+}
+
 /// 車両。
 ///
 /// 状態を変える公開メソッドは [`Vehicle::step`] のみである。
@@ -106,6 +119,12 @@ pub struct Vehicle {
     slip_energy_split_j: [[f64; 2]; 4],
     /// 最初の step でサスペンションの差分速度に偽のスパイクを出さないためのフラグ。
     initialized: bool,
+    /// Pit service in progress (Phase 6B). `None` runs nothing.
+    service: Option<ServiceProgress>,
+    /// Completed services.
+    services_done: u32,
+    /// Tyre sets fitted by service.
+    tyre_fits: u32,
 }
 
 impl Vehicle {
@@ -212,7 +231,41 @@ impl Vehicle {
             tyre_size,
             slip_energy_split_j: [[0.0; 2]; 4],
             initialized: false,
+            service: None,
+            services_done: 0,
+            tyre_fits: 0,
         })
+    }
+
+    /// Requests a pit service (Phase 6B). It progresses inside [`Vehicle::step`] only while the
+    /// car is stationary with the brake held; a lapse pauses it and does not reset it. Ignored
+    /// when the consumables model is off.
+    pub fn request_service(&mut self, req: crate::consumable::ServiceRequest) {
+        if self.state.consumables.is_some() {
+            self.service = Some(ServiceProgress {
+                tyre_left_s: req.tyre_time_s,
+                fuel_left_kg: req.refuel_kg.max(0.0),
+                fit_temp_c: req.fit_temp_c,
+            });
+        }
+    }
+
+    /// Completed services (read-only).
+    #[inline]
+    pub fn services_done(&self) -> u32 {
+        self.services_done
+    }
+
+    /// Tyre sets fitted by service (read-only).
+    #[inline]
+    pub fn tyre_fits(&self) -> u32 {
+        self.tyre_fits
+    }
+
+    /// Whether a service is requested and not finished (read-only).
+    #[inline]
+    pub fn service_active(&self) -> bool {
+        self.service.is_some()
     }
 
     /// 現在の状態。
@@ -312,6 +365,7 @@ impl Vehicle {
         let tyre_snapshot = self.tyre;
         let powertrain_snapshot = self.powertrain;
         let slip_energy_snapshot = self.slip_energy_split_j;
+        let service_snapshot = (self.service, self.services_done, self.tyre_fits);
 
         self.apply_steering(&input, dt);
         let contacts = self.solve_suspension(ground, dt);
@@ -320,6 +374,9 @@ impl Vehicle {
         // 消耗品は `None` なら分岐だけで何も走らない。質量・慣性（積分）は更新前の燃料を使う。
         if self.state.consumables.is_some() {
             self.update_consumables(heat, dt);
+        }
+        if self.service.is_some() {
+            self.update_service(&input, dt);
         }
 
         self.state.last_input = input;
@@ -330,6 +387,7 @@ impl Vehicle {
             self.tyre = tyre_snapshot;
             self.powertrain = powertrain_snapshot;
             self.slip_energy_split_j = slip_energy_snapshot;
+            (self.service, self.services_done, self.tyre_fits) = service_snapshot;
             self.state.recovered_steps += 1;
         }
         self.initialized = true;
@@ -670,6 +728,56 @@ impl Vehicle {
         c.mass_kg = self.derived.mass + c.fuel_kg.unwrap_or(0.0);
 
         self.state.consumables = Some(c);
+    }
+
+    /// Advances the pit service one step (Phase 6B). Only with a request pending; the condition
+    /// is the contract's: stationary with the brake held.
+    fn update_service(&mut self, input: &ControlInput, dt: f64) {
+        let (Some(mut sv), Some(mut c)) = (self.service, self.state.consumables) else {
+            return;
+        };
+        if self.state.velocity.length() >= SERVICE_MAX_SPEED_MPS || input.brake < SERVICE_MIN_BRAKE
+        {
+            return;
+        }
+        if let Some(left) = sv.tyre_left_s {
+            let left = left - dt;
+            if left <= 0.0 {
+                sv.tyre_left_s = None;
+                if let Some(compound) = &self.compound {
+                    for tyre in &mut c.tyres {
+                        let energy = tyre.slip_energy_j;
+                        *tyre = compound.initial_state(sv.fit_temp_c, 0.0);
+                        tyre.slip_energy_j = energy;
+                    }
+                }
+                self.tyre_fits += 1;
+            } else {
+                sv.tyre_left_s = Some(left);
+            }
+        }
+        if sv.fuel_left_kg > 0.0 {
+            let add = (crate::consumable::REFUEL_RATE_KG_S * dt).min(sv.fuel_left_kg);
+            sv.fuel_left_kg -= add;
+            if let Some(fuel) = c.fuel_kg {
+                let room = self.params.fuel.capacity_kg - fuel;
+                if room <= 0.0 {
+                    sv.fuel_left_kg = 0.0;
+                } else {
+                    c.fuel_kg = Some(fuel + add.min(room));
+                }
+            } else {
+                sv.fuel_left_kg = 0.0;
+            }
+            c.mass_kg = self.derived.mass + c.fuel_kg.unwrap_or(0.0);
+        }
+        self.state.consumables = Some(c);
+        if sv.tyre_left_s.is_none() && sv.fuel_left_kg <= 0.0 {
+            self.service = None;
+            self.services_done += 1;
+        } else {
+            self.service = Some(sv);
+        }
     }
 
     /// 剛体積分に使う質量と慣性（燃料込み）。

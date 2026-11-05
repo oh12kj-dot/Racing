@@ -174,6 +174,7 @@ fn t_drv_02_countersteer_sign_and_throttle_cut() {
                 laps_completed: &[],
                 dash: None,
                 profile_family: None,
+                pit: None,
             };
             input = d.update(&obs);
         }
@@ -231,6 +232,7 @@ fn t_drv_02_countersteer_sign_and_throttle_cut() {
             laps_completed: &[],
             dash: None,
             profile_family: None,
+            pit: None,
         };
         let out = d.update(&obs);
         let kap = line.trajectory.curvature_at(s);
@@ -329,6 +331,7 @@ fn t_drv_task226_pure_pursuit_frame_fix() {
                 laps_completed: &[],
                 dash: None,
                 profile_family: None,
+                pit: None,
             };
             out = d.update(&obs);
         }
@@ -483,6 +486,7 @@ fn t_drv_05_performance() {
             laps_completed: &[],
             dash: None,
             profile_family: None,
+            pit: None,
         };
         let _ = d.update(&obs);
     }
@@ -510,6 +514,7 @@ fn t_drv_05_performance() {
             laps_completed: &[],
             dash: None,
             profile_family: None,
+            pit: None,
         };
         sink += d.update(&obs).steer;
     }
@@ -708,6 +713,7 @@ fn t_drv_n5_3_out_of_path_cars_do_not_change_the_outputs() {
                     laps_completed: &[],
                     dash: None,
                     profile_family: None,
+                    pit: None,
                 };
                 let out = d.update(&obs);
                 (out, *d.plan(), d.intent().mode)
@@ -780,6 +786,7 @@ fn t_drv_lock_release_front_slip_scales_brake_only() {
                     laps_completed: &[],
                     dash: None,
                     profile_family: None,
+                    pit: None,
                 };
                 d.update(&obs)
             })
@@ -905,6 +912,7 @@ fn t_drv_lateral_command_is_bitwise_head_at_or_below_45() {
                 laps_completed: &[],
                 dash: None,
                 profile_family: None,
+                pit: None,
             };
             fnv(&mut h, d.update(&obs).steer.to_bits());
         }

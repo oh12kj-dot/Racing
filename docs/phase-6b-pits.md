@@ -24,7 +24,7 @@ The lane is described in the main track's `(s, t)`, so `s_pit -> s_main` is the 
 | Entry road | t blends from `t_ref` to the fast lane over s 3660 -> 3780 (C2 smootherstep) |
 | Limit zone | s 3780 -> 120 (across S/F), 60 km/h = 16.667 m/s |
 | Fast lane | t = +15.0, half width 3.5 |
-| Boxes | 24, at s = 3790 + 15 k (k = 0..23), stop t = +20.0, bay half width 2.5 beyond the lane |
+| Boxes | 24, at s = 3820 + 15 k (k = 0..23, the last ones past S/F), stop t = +20.0, bay half width 2.5 |
 | Exit road | t blends from the fast lane to `t_ref` over s 120 -> 520 |
 | Line cap | 16.0 m/s from 20 m before the zone to the zone's end (limiter margin) |
 

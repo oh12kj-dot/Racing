@@ -380,6 +380,7 @@ fn run_case(
             laps_completed: if settle { &[0, 0, 0] } else { &[0] },
             dash: None,
             profile_family: None,
+            pit: None,
         };
         let drv = driver.update(&obs);
         if settle

@@ -181,6 +181,14 @@ impl RaceControl {
         }
     }
 
+    /// Retires car `i` (a DNF, Phase 6B: a Beached car). Retired cars are held, leave the
+    /// classification and are not blue-flag eligible through the existing paths.
+    pub fn retire(&mut self, i: usize) {
+        if let Some(slot) = self.retired.get_mut(i) {
+            *slot = true;
+        }
+    }
+
     /// 車 `i` がリタイア済みか。
     pub fn is_retired(&self, i: usize) -> bool {
         self.retired.get(i).copied().unwrap_or(false)

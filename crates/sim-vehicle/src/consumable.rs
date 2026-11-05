@@ -338,6 +338,22 @@ pub struct VehicleInit {
     pub start_tyre_wear: f64,
 }
 
+/// Pit service request (Phase 6B, `docs/phase-6b-pits.md` section 5). An input to
+/// `Vehicle::step`: it progresses only while the car is stationary with the brake held, and
+/// only inside the step, so `VehicleState` keeps its single writer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ServiceRequest {
+    /// Time to change all four tyres [s]. `None` changes no tyres.
+    pub tyre_time_s: Option<f64>,
+    /// Fuel to add [kg], at [`REFUEL_RATE_KG_S`], up to the tank capacity.
+    pub refuel_kg: f64,
+    /// Temperature of the fitted tyres [degC].
+    pub fit_temp_c: f64,
+}
+
+/// Refuelling rate [kg/s].
+pub const REFUEL_RATE_KG_S: f64 = 2.5;
+
 #[cfg(test)]
 mod tests {
     use super::*;

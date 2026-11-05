@@ -13,12 +13,17 @@ use crate::ground::TrackGround;
 use crate::racing_line::RacingLine;
 use sim_driver::{
     BlueFlagSignal, CompoundBrief, DashReading, Driver, DriverModel, DriverModelError,
-    DriverObservation, NeighbourTruth, PHYSICS_TICKS_PER_SIM_TICK,
+    DriverObservation, NeighbourTruth, PitInstruction, PHYSICS_TICKS_PER_SIM_TICK,
 };
-use sim_line::{default_mass_grid, PerformanceEnvelope, ProfileFamily};
+use sim_line::{
+    default_grip_grid, default_mass_grid, Corridor, PerformanceEnvelope, ProfileFamily,
+    SpeedProfile, Trajectory, TrajectoryKind,
+};
 use sim_math::{wrap_angle, Rng, Vec3};
-use sim_track::{detect_lap_crossing, LapCrossing, Track, TrackCoord};
-use sim_vehicle::{ControlInput, Vehicle, VehicleParams, VehicleParamsError, PHYSICS_DT};
+use sim_track::{detect_lap_crossing, LapCrossing, PitLaneDef, Track, TrackCoord};
+use sim_vehicle::{
+    ControlInput, ServiceRequest, Vehicle, VehicleParams, VehicleParamsError, PHYSICS_DT,
+};
 
 /// [`detect_lap_crossing`] にテレポートと判定させる、1 tick あたりの
 /// **センターライン弧長 `s` の変化量**のしきい値 [m]。
@@ -38,6 +43,15 @@ pub const LAP_MAX_DS: f64 = sim_vehicle::vehicle::MAX_SPEED * PHYSICS_DT * 3.0;
 /// 車両の識別子。[`World::vehicles`] / [`World::spawn`] の添字と一致する。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct VehicleId(pub usize);
+
+/// One spec's pit line (Phase 6B, `docs/phase-6b-pits.md` section 3): equal to its racing line
+/// outside the road, and the profiles carry the lane limiter.
+struct PitLine {
+    corridor: Corridor,
+    trajectory: Trajectory,
+    speed: SpeedProfile,
+    family: Option<ProfileFamily>,
+}
 
 /// [`World`] が保持する 1 台ぶんの**物理**状態。
 ///
@@ -244,6 +258,14 @@ pub struct World {
     families: Vec<(String, ProfileFamily)>,
     /// `vehicles`-parallel. `Some(k)` is `families[k]` for that car's Driver.
     car_family: Vec<Option<usize>>,
+    /// Per-spec pit lines (keyed by `VehicleParams::name`). Empty without a pit lane.
+    pit_lines: Vec<(String, PitLine)>,
+    /// `vehicles`-parallel. `Some(k)` is `pit_lines[k]` for that car.
+    car_pit_line: Vec<Option<usize>>,
+    /// `vehicles`-parallel. The current pit call.
+    pit_calls: Vec<Option<PitInstruction>>,
+    /// `vehicles`-parallel. Fits seen and the lap of the last fit (dash `stint_laps`).
+    tyre_fit: Vec<(u32, u32)>,
     tick: u64,
     sim_tick: u64,
 }
@@ -273,6 +295,10 @@ impl World {
             dash_held: Vec::new(),
             families: Vec::new(),
             car_family: Vec::new(),
+            pit_lines: Vec::new(),
+            car_pit_line: Vec::new(),
+            pit_calls: Vec::new(),
+            tyre_fit: Vec::new(),
             tick: 0,
             sim_tick: 0,
         }
@@ -344,6 +370,14 @@ impl World {
         }
     }
 
+    /// The racing line a spec uses (its registered one, else the default).
+    pub fn racing_line_of_spec(&self, spec_name: &str) -> Option<&RacingLine> {
+        match self.spec_lines.iter().find(|(n, _)| n == spec_name) {
+            Some((_, l)) => Some(l),
+            None => self.racing_line.as_ref(),
+        }
+    }
+
     /// その車の Driver が使う走行計画（車種別 cache、無ければ既定）。
     pub fn racing_line_of(&self, id: VehicleId) -> Option<&RacingLine> {
         match self.car_line.get(id.0).copied().flatten() {
@@ -388,6 +422,90 @@ impl World {
     #[inline]
     pub fn profile_family_count(&self) -> usize {
         self.families.len()
+    }
+
+    /// Enables the pit lane (Phase 6B, `docs/phase-6b-pits.md` section 3). Call after the racing
+    /// lines and [`World::set_consumables`], before any spawn. `specs` lists every spec that
+    /// will race (its line is the registered one, else the default). Builds one pit line per
+    /// spec and then attaches the overlay. A World that never calls this is bitwise unchanged.
+    pub fn enable_pit_lane(&mut self, def: PitLaneDef, specs: &[VehicleParams]) {
+        let length = self.track.length();
+        assert!(def.is_valid(length), "pit lane definition invalid");
+        assert!(self.vehicles.is_empty(), "enable_pit_lane before any spawn");
+        // The surface the pit profile reads includes the lane, so attach first. The base lines
+        // already exist and are not regenerated.
+        self.track.attach_pit_lane(def);
+        let cap = move |s: f64| def.in_cap_zone(s, length).then_some(def.cap_mps);
+        for p in specs {
+            if self.pit_lines.iter().any(|(n, _)| *n == p.name) {
+                continue;
+            }
+            let line = match self.spec_lines.iter().find(|(n, _)| *n == p.name) {
+                Some((_, l)) => l,
+                None => self
+                    .racing_line
+                    .as_ref()
+                    .expect("racing line attached before enable_pit_lane"),
+            };
+            let trajectory = Trajectory::derived(
+                line.trajectory(),
+                &self.track,
+                TrajectoryKind::PitIn,
+                |s, t0| {
+                    let w = def.lane_weight(s, length);
+                    if w == 0.0 {
+                        t0
+                    } else {
+                        t0 + w * (def.lane_t - t0)
+                    }
+                },
+            );
+            let corridor = line.corridor().widened(|s| def.left_bound(s, length));
+            let envelope = PerformanceEnvelope::from_params(p);
+            let step = line.step_m();
+            let speed =
+                SpeedProfile::generate_capped(&trajectory, &self.track, &envelope, step, &cap);
+            let family = self.consumables.map(|_| {
+                ProfileFamily::generate_capped(
+                    &trajectory,
+                    &self.track,
+                    &envelope,
+                    step,
+                    &default_grip_grid(),
+                    &default_mass_grid(envelope.mass_kg, p.fuel.capacity_kg),
+                    &cap,
+                )
+            });
+            self.pit_lines.push((
+                p.name.clone(),
+                PitLine {
+                    corridor,
+                    trajectory,
+                    speed,
+                    family,
+                },
+            ));
+        }
+    }
+
+    /// Sets or clears car `id`'s pit call. Make the call before the road and clear it after,
+    /// where both lines agree. Race-control input, not an AI output (invariant 1).
+    pub fn set_pit_call(&mut self, id: VehicleId, call: Option<PitInstruction>) {
+        if let Some(slot) = self.pit_calls.get_mut(id.0) {
+            *slot = call;
+        }
+    }
+
+    /// The car's current pit call (read-only).
+    pub fn pit_call(&self, id: VehicleId) -> Option<PitInstruction> {
+        self.pit_calls.get(id.0).copied().flatten()
+    }
+
+    /// Requests a pit service for car `id`. It runs inside `Vehicle::step` (invariant 8).
+    pub fn request_service(&mut self, id: VehicleId, req: ServiceRequest) {
+        if let Some(entry) = self.vehicles.get_mut(id.0) {
+            entry.vehicle.request_service(req);
+        }
     }
 
     /// AI を持つ車の直近の [`Driver`]（読み出しのみ）。
@@ -523,6 +641,7 @@ impl World {
         rng: Rng,
     ) -> Result<VehicleId, WorldError> {
         let spec_line = self.spec_lines.iter().position(|(n, _)| *n == params.name);
+        let pit_line = self.pit_lines.iter().position(|(n, _)| *n == params.name);
         if self.racing_line.is_none() && spec_line.is_none() {
             return Err(WorldError::NoRacingLine);
         }
@@ -544,6 +663,7 @@ impl World {
         let (vehicle, coord) = self.build_vehicle(params, start_s, start_t)?;
         let id = self.push_entry(vehicle, coord, Some(driver));
         self.car_line[id.0] = spec_line;
+        self.car_pit_line[id.0] = pit_line;
         if let Some((name, envelope, capacity_kg)) = family_spec {
             self.car_family[id.0] =
                 Some(self.ensure_family(name, &envelope, capacity_kg, spec_line));
@@ -675,6 +795,9 @@ impl World {
         self.drivers.push(driver);
         self.car_line.push(None);
         self.car_family.push(None);
+        self.car_pit_line.push(None);
+        self.pit_calls.push(None);
+        self.tyre_fit.push((0, 0));
         self.dash_held.push(None);
         self.blue_flags.push(None);
         self.lap_credit.push(0);
@@ -847,13 +970,23 @@ impl World {
         // the Driver phase (a fresh car is sampled at once). Not run while consumables are off.
         if let Some(cfg) = self.consumables {
             let resample = self.sim_tick % DASH_PERIOD_TICKS == 0;
-            for (entry, held) in self.vehicles.iter().zip(self.dash_held.iter_mut()) {
+            for ((entry, held), fit) in self
+                .vehicles
+                .iter()
+                .zip(self.dash_held.iter_mut())
+                .zip(self.tyre_fit.iter_mut())
+            {
+                // Phase 6B: `stint_laps` counts from the last fit. No fit: the 6A value.
+                if entry.vehicle.tyre_fits() != fit.0 {
+                    *fit = (entry.vehicle.tyre_fits(), entry.laps_completed);
+                }
+                let stint_laps = if fit.0 == 0 {
+                    entry.laps_completed + cfg.start_stint_laps
+                } else {
+                    entry.laps_completed - fit.1
+                };
                 if resample || held.is_none() {
-                    *held = sense_dash(
-                        entry.vehicle.state(),
-                        entry.laps_completed + cfg.start_stint_laps,
-                        cfg.compound_id,
-                    );
+                    *held = sense_dash(entry.vehicle.state(), stint_laps, cfg.compound_id);
                 }
             }
         }
@@ -874,6 +1007,9 @@ impl World {
                 dash_held,
                 families,
                 car_family,
+                pit_lines,
+                car_pit_line,
+                pit_calls,
                 ..
             } = &mut *self;
             let track: &Track = track;
@@ -895,13 +1031,19 @@ impl World {
                             };
                             let entry = &vehicles[i];
                             let dims = entry.vehicle.params().dimensions;
+                            // Phase 6B: a called car drives its spec's pit line.
+                            let pit = pit_calls[i];
+                            let pit_line = match (pit, car_pit_line[i]) {
+                                (Some(_), Some(k)) => Some(&pit_lines[k].1),
+                                _ => None,
+                            };
                             let obs = DriverObservation {
                                 sim_tick: *sim_tick,
                                 blue_flag: blue_flags[i],
                                 track,
-                                corridor: line.corridor(),
-                                trajectory: line.trajectory(),
-                                speed_profile: line.speed_profile(),
+                                corridor: pit_line.map_or(line.corridor(), |p| &p.corridor),
+                                trajectory: pit_line.map_or(line.trajectory(), |p| &p.trajectory),
+                                speed_profile: pit_line.map_or(line.speed_profile(), |p| &p.speed),
                                 state: entry.vehicle.state(),
                                 coord: entry.coord,
                                 neighbours: &neighbours,
@@ -924,7 +1066,11 @@ impl World {
                                 },
                                 laps_completed: &laps_scratch,
                                 dash: dash_held[i],
-                                profile_family: car_family[i].map(|k| &families[k].1),
+                                profile_family: match pit_line {
+                                    Some(p) => p.family.as_ref(),
+                                    None => car_family[i].map(|k| &families[k].1),
+                                },
+                                pit: pit_line.and(pit),
                             };
                             driver.update(&obs)
                         }

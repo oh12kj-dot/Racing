@@ -198,7 +198,30 @@ impl Trajectory {
         } = system;
         let n = stations.count;
         let t = solve_box_qp(n, &d0, &d1, &d2, &rhs, &bounds, &stations).0;
+        Self::finish(stations, t, track, kind)
+    }
 
+    /// A trajectory derived from `base` (Phase 6B pit line): the same stations, lateral
+    /// `f(s, t_base)` and the curvature from the same formula, so it is bitwise equal to the
+    /// base wherever `f` returns `t_base` at a station and its two neighbours.
+    pub fn derived(
+        base: &Trajectory,
+        track: &Track,
+        kind: TrajectoryKind,
+        f: impl Fn(f64, f64) -> f64,
+    ) -> Trajectory {
+        let stations = Stations::new(base.stations.length, base.stations.step);
+        let t: Vec<f64> = base
+            .lateral
+            .iter()
+            .enumerate()
+            .map(|(i, &t0)| f(base.stations.s_of(i), t0))
+            .collect();
+        Self::finish(stations, t, track, kind)
+    }
+
+    fn finish(stations: Stations, t: Vec<f64>, track: &Track, kind: TrajectoryKind) -> Trajectory {
+        let n = stations.count;
         // 曲率評価にはセンターライン幾何が要る（系の組み立てとは独立に読み直す）。
         let idx = |i: isize| stations.wrap_index(i);
         let kappa_c: Vec<f64> = (0..n)
