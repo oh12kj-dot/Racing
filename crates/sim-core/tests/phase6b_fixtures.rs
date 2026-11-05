@@ -23,6 +23,10 @@ const GRID_S: f64 = 40.0;
 const ROLLING_MPS: f64 = 20.0;
 
 fn world(cfg: ConsumablesConfig, pits: bool) -> World {
+    world_with(cfg, pits.then(pit_def))
+}
+
+fn world_with(cfg: ConsumablesConfig, pits: Option<sim_track::PitLaneDef>) -> World {
     let track = load_track(
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../assets/tracks/aoyama_ring.track.json"),
@@ -31,9 +35,9 @@ fn world(cfg: ConsumablesConfig, pits: bool) -> World {
     let mut w = World::new(track);
     w.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
     w.set_consumables(Some(cfg));
-    if pits {
+    if let Some(def) = pits {
         let specs: Vec<_> = (0..4).map(variant_params).collect();
-        w.enable_pit_lane(pit_def(), &specs);
+        w.enable_pit_lane(def, &specs);
     }
     w
 }
@@ -75,9 +79,18 @@ struct Solo {
 }
 
 fn run_solo(variant: usize, stop_lap: Option<u32>, refuel_kg: f64, laps_target: u32) -> Solo {
-    let mut w = world(ConsumablesConfig::race_default(), stop_lap.is_some());
+    run_solo_def(pit_def(), variant, stop_lap, refuel_kg, laps_target)
+}
+
+fn run_solo_def(
+    def: sim_track::PitLaneDef,
+    variant: usize,
+    stop_lap: Option<u32>,
+    refuel_kg: f64,
+    laps_target: u32,
+) -> Solo {
+    let mut w = world_with(ConsumablesConfig::race_default(), stop_lap.map(|_| def));
     let id = spawn(&mut w, SEED, variant, GRID_S);
-    let def = pit_def();
     let mut wiring = stop_lap.map(|lap| {
         let mut p = PitWiring::new(
             &w,
@@ -444,6 +457,24 @@ fn p6_small_race() {
     assert!(small_race(SEED, true));
 }
 
+/// P8, added after the fact (contract section 11; written after the races of run 3 failed): the
+/// only box at the last box's position, on fresh and on worn tyres.
+#[test]
+#[ignore = "fixture added after the fact, Amendment 3"]
+fn p8_far_box() {
+    let mut def = pit_def();
+    def.box_first_s =
+        (def.box_first_s + def.box_spacing_m * f64::from(def.box_count - 1)).rem_euclid(4138.0);
+    def.box_count = 1;
+    let mut ok = true;
+    for (lap, target, idx) in [(3u32, 6u32, 4usize), (18, 21, 19)] {
+        let s = run_solo_def(def, 0, Some(lap), 0.0, target);
+        let twin = run_solo(0, None, 0.0, target);
+        ok &= p1_gates(&format!("P8 lap {lap}"), &s, &twin, idx);
+    }
+    assert!(ok);
+}
+
 /// Not a fixture: exploration on its own seed, with a trace of one stop.
 #[test]
 #[ignore = "exploration, not preregistered"]
@@ -645,7 +676,7 @@ fn diag_where_wheels_leave() {
 #[test]
 #[ignore = "exploration, not preregistered"]
 fn probe_a2_small_races() {
-    for seed in [0x6B0E_0011u64, 0x6B0E_0013] {
+    for seed in [0x6B0E_0011u64, 0x6B0E_0012, 0x6B0E_0013] {
         println!("{seed:#x} passes the P6 gates: {}", small_race(seed, true));
     }
 }

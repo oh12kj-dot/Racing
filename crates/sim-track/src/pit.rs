@@ -4,6 +4,9 @@
 //! and classification (invariants 6, 7) work unchanged. A track with nothing attached is
 //! bitwise unchanged.
 
+/// The approach ramp of [`PitLaneDef::cap_at`] reaches this far before the cap zone [m].
+const ENTRY_RAMP_M: f64 = 300.0;
+
 /// A pit lane. Distances run along `+s` and may cross start/finish.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -42,6 +45,8 @@ pub struct PitLaneDef {
     pub cap_mps: f64,
     /// The cap starts this far before the zone [m].
     pub cap_lead_m: f64,
+    /// The pit line slows to the cap at this rate before the cap zone [m/s^2] (Amendment 3).
+    pub entry_decel_mps2: f64,
 }
 
 #[inline]
@@ -77,6 +82,18 @@ impl PitLaneDef {
     pub fn in_cap_zone(&self, s: f64, length: f64) -> bool {
         let start = (self.limit_start_s - self.cap_lead_m).rem_euclid(length);
         Self::ahead(start, s, length) <= Self::ahead(start, self.limit_end_s, length)
+    }
+
+    /// The pit line's station cap [m/s]: the cap in its zone and an approach ramp at
+    /// `entry_decel_mps2` before it, out to the speed no car reaches (Amendment 3).
+    pub fn cap_at(&self, s: f64, length: f64) -> Option<f64> {
+        if self.in_cap_zone(s, length) {
+            return Some(self.cap_mps);
+        }
+        let start = (self.limit_start_s - self.cap_lead_m).rem_euclid(length);
+        let d = Self::ahead(s, start, length);
+        (d <= ENTRY_RAMP_M)
+            .then(|| (self.cap_mps * self.cap_mps + 2.0 * self.entry_decel_mps2 * d).sqrt())
     }
 
     /// Weight of the lane: 0 off the road, 1 in the zone, a C2 blend on the entry and exit roads.
@@ -163,6 +180,7 @@ impl PitLaneDef {
             && self.bay_half_width > 0.0
             && self.box_spacing_m > 0.0
             && self.cap_mps > 0.0
+            && self.entry_decel_mps2 > 0.0
             && self.cap_mps <= self.limit_mps
             && Self::ahead(self.entry_start_s, self.limit_start_s, length) > 0.0
             && Self::ahead(self.limit_end_s, self.exit_end_s, length) > 0.0
@@ -202,6 +220,7 @@ mod tests {
             limit_mps: 16.6667,
             cap_mps: 16.0,
             cap_lead_m: 20.0,
+            entry_decel_mps2: 8.0,
         }
     }
 

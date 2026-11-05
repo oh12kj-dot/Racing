@@ -168,3 +168,19 @@ Strategy, undercut, pace modes (6C); compound choice; applying penalties to the 
 **Run 3.** All of P1-P7 once, then R1, R2, mixed once each, the 6A re-judgement and the audit.
 
 **Stop.** **Any preregistered check that fails after this amendment goes to the user. No further amendment without asking.**
+
+## 11. Amendment 3 (Opus, 2026-11-05): gentle braking for the pit entry
+
+**Authority.** Run 3's races failed, so the decision went to the user, whose words (relayed): "修正を追加する". It is limited to the one change below. **Criteria and seeds of section 7 are unchanged.**
+
+**Trigger and evidence.** R1, R2 and mixed failed criterion 6 (R2 and mixed also 1b and 12), `docs/evidence/phase-6b/races-run3.txt`. In the read-only replay of R2 (`diag-failure3.txt`) cars in far boxes reach s 3735 at 33-36 m/s, because only the line's cap binds them and its profile brakes at the car's limit. Six of them run wide to t 19-28 and enter the zone at 18-23 m/s.
+
+**Change (exactly this).** The pit line's station cap gains an approach ramp: before the cap zone the cap is `sqrt(cap_mps^2 + 2 a d)`, with `d` the distance to the zone and `a = entry_decel_mps2 = 8.0` m/s^2 (`PitLaneDef::cap_at`), for every box and every spec. The profile generator takes it as it takes the cap today. The asset gains the field. The constant may change only on exploration seeds before run 4, labelled here.
+
+**Exploration before run 4 (labelled, `8.0` unchanged).** On seeds `0x6B0E_0011..13` (12 cars) the three small races have 0 contacts, 0 violations and every stop done, including seed `..13`'s earlier pile-up. On `0x6B0E_0021` (24 cars, to tick 110000) no `Speeding` is recorded, but **a separate cause blocks the lane, not touched here because it is out of this amendment's scope**: car 16, braked in the lane just before its box, enters the bay too fast, reaches t 21.5, REJOIN takes over and steers it back, the pit machine's `Hold` latches, and it stands at t 17.1 forever. It is not in the box, so it is never serviced, and the queue behind it stops. If it appears in run 4 it is a failure and goes to the user; if not, the audit is told.
+
+**Added after the fact, labelled.** Fixture **P8 far box**: gt_proto_a, solo, the only box moved to the last box's position (s 27), stops on lap 3 and on lap 18, with the P1 gates. It does not replace or change P1-P7, and it was written after run 3's races failed.
+
+**Run 4.** P1-P7 once each and P8, then R1, R2, mixed once each, and the perf row measured apart from the races. The audit follows if they pass.
+
+**Stop.** **Any preregistered check that fails after this amendment goes to the user, with no further amendment**, together with Opus's view of the entry design as a whole.

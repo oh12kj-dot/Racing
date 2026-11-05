@@ -435,7 +435,7 @@ impl World {
         // The surface the pit profile reads includes the lane, so attach first. The base lines
         // already exist and are not regenerated.
         self.track.attach_pit_lane(def);
-        let cap = move |s: f64| def.in_cap_zone(s, length).then_some(def.cap_mps);
+        let cap = move |s: f64| def.cap_at(s, length);
         for p in specs {
             if self.pit_lines.iter().any(|(n, _)| *n == p.name) {
                 continue;

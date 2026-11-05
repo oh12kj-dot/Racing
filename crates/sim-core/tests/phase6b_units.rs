@@ -124,6 +124,42 @@ fn hold_steps(v: &mut Vehicle, input: ControlInput, seconds: f64) {
 }
 
 #[test]
+fn a3_entry_ramp_slows_to_the_cap_at_the_rate_and_leaves_the_rest_alone() {
+    let def = pit_def();
+    let l = track().length();
+    let start = def.limit_start_s - def.cap_lead_m;
+    assert_eq!(def.cap_at(start + 1.0, l), Some(def.cap_mps));
+    assert_eq!(def.cap_at(3900.0, l), Some(def.cap_mps));
+    let v100 = def.cap_at(start - 100.0, l).unwrap();
+    let expect = (def.cap_mps * def.cap_mps + 2.0 * def.entry_decel_mps2 * 100.0).sqrt();
+    assert!((v100 - expect).abs() < 1e-9);
+    // Continuous into the zone; no cap far from the entry or past the zone.
+    assert!((def.cap_at(start - 0.01, l).unwrap() - def.cap_mps).abs() < 0.01);
+    assert_eq!(def.cap_at(2000.0, l), None);
+    assert_eq!(def.cap_at(def.limit_end_s + 10.0, l), None);
+    // The profile honours it on the pit line's approach.
+    let t = {
+        let mut x = track();
+        x.attach_pit_lane(def);
+        x
+    };
+    let p = variant_params(0);
+    let line = RacingLine::generate(&track(), &p, RacingLine::DEFAULT_STEP_M);
+    let env = sim_line::PerformanceEnvelope::from_params(&p);
+    let prof =
+        sim_line::SpeedProfile::generate_capped(line.trajectory(), &t, &env, line.step_m(), &|s| {
+            def.cap_at(s, l)
+        });
+    for d in [10.0, 50.0, 150.0, 250.0] {
+        let s = start - d;
+        assert!(
+            prof.v_at(s) <= def.cap_at(s, l).unwrap() + 1.0,
+            "ramp at s {s}"
+        );
+    }
+}
+
+#[test]
 fn u4_service_needs_a_stationary_car_with_the_brake_held() {
     let req = ServiceRequest {
         tyre_time_s: Some(2.0),

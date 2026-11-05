@@ -189,6 +189,59 @@ fn go_6b(label: &'static str, seed: u64, mixed: bool) {
     );
 }
 
+/// Not preregistered: Amendment 3's check on an exploration seed, through the pit window.
+#[test]
+#[ignore = "exploration, not an acceptance run"]
+fn pb2_6b_explore() {
+    let result = runner::run(&runner::RunOptions {
+        seed: 0x6B0E_0021,
+        ticks: 110_000,
+        dir: "pb2-explore-6b",
+        label: "6b_explore",
+        require_exposure: false,
+        mixed: false,
+        consumables: Some(sim_core::ConsumablesConfig::race_default()),
+        pits: true,
+    });
+    println!("{}", result.summary);
+    for c in &result.criteria {
+        println!(
+            "CRITERION {} {}: {} -- {}",
+            c.number,
+            c.name,
+            if c.pass { "PASS" } else { "FAIL" },
+            c.detail
+        );
+    }
+}
+
+/// The perf row (contract section 7): R2 with and without pits, one after the other. Run alone.
+#[test]
+#[ignore = "perf row, run alone"]
+fn pb2_6b_perf() {
+    let mut wall = Vec::new();
+    for pits in [false, true] {
+        let start = std::time::Instant::now();
+        let _ = runner::run(&runner::RunOptions {
+            seed: identity::SEED_R2,
+            ticks: identity::DURATION_SIM_TICKS,
+            dir: "pb2-perf-6b",
+            label: if pits { "perf_on" } else { "perf_off" },
+            require_exposure: false,
+            mixed: false,
+            consumables: Some(sim_core::ConsumablesConfig::race_default()),
+            pits,
+        });
+        wall.push(start.elapsed().as_secs_f64());
+    }
+    println!(
+        "PERF pits off {:.1} s, pits on {:.1} s, ratio {:.3} (gate <= 1.10)",
+        wall[0],
+        wall[1],
+        wall[1] / wall[0]
+    );
+}
+
 #[test]
 #[ignore = "Phase 6B race R1: preregistered, run once"]
 fn pb2_6b_r1() {

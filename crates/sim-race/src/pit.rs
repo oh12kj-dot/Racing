@@ -387,6 +387,7 @@ mod tests {
             limit_mps: 16.6667,
             cap_mps: 16.0,
             cap_lead_m: 20.0,
+            entry_decel_mps2: 8.0,
         }
     }
 
