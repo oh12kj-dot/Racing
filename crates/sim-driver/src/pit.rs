@@ -96,6 +96,9 @@ const GIVE_WAY_PREVIEW_S: f64 = 3.0;
 const GIVE_WAY_LIFT_MPS: f64 = 5.0;
 /// ... never below this speed [m/s].
 const GIVE_WAY_MIN_CAP_MPS: f64 = 15.0;
+/// A give-way holding when the call ends goes on for at most this long [ticks] (Amendment 1 of
+/// the procedure contract).
+const GIVE_WAY_AFTER_CALL_TICKS: u32 = 1200;
 /// Bay tracker look-ahead: `max(MIN, v * TIME)`.
 const AIM_MIN_M: f64 = 4.0;
 const AIM_TIME_S: f64 = 0.6;
@@ -314,6 +317,8 @@ pub(crate) struct PitMachine {
     bypass_on: Option<u32>,
     bypass_back: bool,
     last_aim: Option<BayAim>,
+    give_way_held: bool,
+    after_call_ticks: u32,
 }
 
 impl PitMachine {
@@ -328,6 +333,8 @@ impl PitMachine {
             bypass_on: None,
             bypass_back: false,
             last_aim: None,
+            give_way_held: false,
+            after_call_ticks: 0,
         }
     }
 
@@ -343,6 +350,14 @@ impl PitMachine {
         (s, t, speed, psi): (f64, f64, f64, f64),
     ) -> Option<PitCommand> {
         let Some(i) = instruction else {
+            if self.phase.is_some() {
+                self.after_call_ticks = if self.give_way_held {
+                    GIVE_WAY_AFTER_CALL_TICKS
+                } else {
+                    0
+                };
+            }
+            self.give_way_held = false;
             self.phase = None;
             self.slow_ticks = 0;
             self.converged_ticks = 0;
@@ -353,6 +368,7 @@ impl PitMachine {
             self.last_aim = None;
             return None;
         };
+        self.after_call_ticks = 0;
         let d = track.signed_delta_s(s, i.box_s);
         let def = track.pit_lane();
         let lane_t = def.map_or(0.0, |p| p.lane_t);
@@ -434,16 +450,41 @@ impl PitMachine {
         Some(cmd)
     }
 
+    /// Whether a give-way is going on after the call has ended (then the Driver must ask).
+    pub(crate) fn give_way_after_call(&self) -> bool {
+        self.after_call_ticks > 0
+    }
+
     /// The exit give-way of this tick (Amendment 2): `None` unless a car is in the way of the
     /// merge. Perception only; it acts through the scenario offset and the speed cap.
     pub(crate) fn give_way(
+        &mut self,
+        cars: impl Iterator<Item = PerceivedCar>,
+        track: &Track,
+        trajectory: &Trajectory,
+        p: &PerceivedSelf,
+    ) -> Option<GiveWay> {
+        let out = self.give_way_now(cars, track, trajectory, p);
+        self.give_way_held = out.is_some();
+        // After the call: until no conflict remains, or the time is up.
+        if self.after_call_ticks > 0 {
+            self.after_call_ticks = if out.is_some() {
+                self.after_call_ticks - 1
+            } else {
+                0
+            };
+        }
+        out
+    }
+
+    fn give_way_now(
         &self,
         cars: impl Iterator<Item = PerceivedCar>,
         track: &Track,
         trajectory: &Trajectory,
         p: &PerceivedSelf,
     ) -> Option<GiveWay> {
-        if self.phase != Some(PitPhase::Leave) {
+        if self.phase != Some(PitPhase::Leave) && self.after_call_ticks == 0 {
             return None;
         }
         let def = track.pit_lane()?;
@@ -982,6 +1023,45 @@ mod tests {
             m.path_clears(&car(6.4, 19.86, 0.0), path_t + 1.0, size),
             None
         );
+    }
+
+    #[test]
+    fn a_give_way_holding_at_the_end_of_the_call_goes_on_until_clear_or_time_up() {
+        let t = pit_track();
+        let i = call(true);
+        let tr = &Trajectory::linear_for_test(&t, 2.0, 0.0);
+        let mut p = PerceivedSelf::zeroed();
+        p.s = 815.0;
+        p.t = tr.t_at(815.0) + 4.0;
+        p.speed = 58.0;
+        let behind = car(-6.0, tr.t_at(815.0), 65.0);
+        // Holding under the call.
+        let mut m = machine();
+        m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
+        assert!(m.give_way(std::iter::once(behind), &t, tr, &p).is_some());
+        // The call ends: it goes on.
+        m.update(None, &t, (p.s, p.t, p.speed, 0.0));
+        assert!(m.give_way_after_call());
+        assert!(m.give_way(std::iter::once(behind), &t, tr, &p).is_some());
+        // Clear: it ends, and does not come back.
+        m.update(None, &t, (p.s, p.t, p.speed, 0.0));
+        assert!(m.give_way(std::iter::empty(), &t, tr, &p).is_none());
+        assert!(!m.give_way_after_call());
+        // Time up with a train: at most the bound.
+        let mut m = machine();
+        m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
+        m.give_way(std::iter::once(behind), &t, tr, &p);
+        m.update(None, &t, (p.s, p.t, p.speed, 0.0));
+        for _ in 0..GIVE_WAY_AFTER_CALL_TICKS {
+            assert!(m.give_way_after_call());
+            m.give_way(std::iter::once(behind), &t, tr, &p);
+        }
+        assert!(!m.give_way_after_call());
+        // Not holding at the end of the call: nothing after it.
+        let mut m = machine();
+        m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
+        m.update(None, &t, (p.s, p.t, p.speed, 0.0));
+        assert!(!m.give_way_after_call());
     }
 
     #[test]

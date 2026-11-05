@@ -319,3 +319,21 @@ It is not fixed under this contract in any case: it passes 1b and 12, and a fix 
 - [GTWC Europe, Valencia briefing notes](https://www.gt-world-challenge-europe.com/documents/notice/6644/Briefing+Notes+Valencia+V2.pdf), [Barcelona briefing notes](https://www.gt-world-challenge-europe.com/documents/notice/4519/Briefing+Notes+Barcelona.pdf)
 - [GTWC Australia bulletin](https://www.gt-world-challenge-australia.com/documents/notice/60/GT3+Bulletin+1.pdf)
 - [GTWC Europe, speeding in the pit lane, 2026](https://api.gt-world-challenge-europe.com/documents/notice/10764/notice-board_8-speeding-in-the-pit-lane_document-number-563_6a4011b85e5fd9b1fd23ec3e_27062026-18-08-56.pdf)
+
+## 14. Amendment 1 of this contract (Opus, 2026-11-06): the one amendment after failure 1
+
+**Trigger.** Run on f210d62: P1-P8, S1, S2, S2b, P9-P11 pass. R1, R2, T1-T3, T5, T6 and REG pass every row. The pool passes: 216 stops, all Served on mark, 0 pit contacts, 0 unsafe releases, 0 forced; F4 digest equal; C8 passes (1554 samples through tick 93180; first call tick 92363-92400). **Failed:** mixed 1b (car 0, s 899, 86.2 s) and criterion 4 (113 monitor events, following from it); T4 criterion 2 (1 rear-end tick, from car 5 s 1119). `docs/evidence/phase-6b/proc-races-run1.txt`.
+
+**Evidence (read-only replays, `diag-procedure-failure1.txt`).** The same event three times, also mixed car 7 of the previous run (section 13):
+- T4: car 11, released 37 s earlier, holds the exit give-way's offset at t -2.7, 58 m/s, s 812-831. A car on the line closes from 6 m behind at 65 m/s (car 5). The call ends at s 820, the offset ends, car 11 returns to the line in `FreeAir`. Touch at tick 110254, s 864, t -4.2 against -6.4. Car 5 leaves.
+- Mixed: car 2 and car 0, the same at s 861, ticks 108800.
+
+So **section 13's reading is observed, and the exit give-way (old contract 10.1) stops looking at the wrong time.** It is an issue of this phase and of the procedure "from lane to box and back", not of the driver's high-speed avoidance.
+
+**Change (exactly this).** If the give-way is holding the car when the pit call ends, it **goes on after the call**, with the same conflict test, offset and lift, until no conflict remains or for at most 20 s, then the car returns to the line as usual. The state lives in `PitMachine`; a car that never held a call runs no new arithmetic (C8, goldens). The call's end at s 820 is unchanged.
+
+**Not changed:** every threshold, seed and fixture of sections 9-11. No row is relaxed.
+
+**Rerun (section 12.4).** Everything, labelled run 2: workspace, P1-P8, S1, S2, S2b, P9-P11, R1, R2, mixed, T1-T6, REG, F4, and the perf row. **New unseen seeds:** T7 `0x6B0A_0007` (R2 field), T8 `0x6B0A_0008` (mixed field), which enter the pool. Pool of 264 stops, the table's percentages rounded down: ServedOffMark <= 12, Unserved <= 2, UnsafeRelease <= 2, pit contact <= 5, forced <= 2. **T1-T6, R1, R2 and mixed are seen seeds in this rerun.**
+
+**Stop.** **Any preregistered check that fails in run 2 goes to the user. No further amendment without asking.**

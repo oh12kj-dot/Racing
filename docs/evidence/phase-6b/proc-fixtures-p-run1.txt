@@ -1,0 +1,111 @@
+warning: missing documentation for a method
+   --> crates\sim-driver\src\controller.rs:309:5
+    |
+309 |     pub fn gear(&self) -> i8 {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+note: the lint level is defined here
+   --> crates\sim-driver\src\lib.rs:23:9
+    |
+ 23 | #![warn(missing_docs)]
+    |         ^^^^^^^^^^^^
+
+warning: `sim-driver` (lib) generated 1 warning
+   Compiling sim-core v0.1.0 (C:\AI\App_Dev\Racing\crates\sim-core)
+    Finished `release` profile [optimized] target(s) in 5.35s
+     Running tests\phase6b_fixtures.rs (target\release\deps\phase6b_fixtures-3a531714f0b3290e.exe)
+
+running 7 tests
+P2: wear 0.0000 T 59.97 stint Some(0) fuel 64.21 -> 84.16 stat 25.00
+test p2_service_results ... ok
+P1: ds 0.21 dt -0.15 zone 15.906 outside 0 rec 0 sus 0 loss 63.1 s stops 1 stat 25.0 s viol []
+  P1 stopped in the box: PASS
+  P1 zone speed: PASS
+  P1 limits: PASS
+  P1 integrity: PASS
+  P1 pit loss: PASS
+  P1 one stop: PASS
+  P1 no violations: PASS
+test p1_solo_stop ... ok
+P4 v1: ds 0.19 dt -0.14 zone 16.009 outside 0 rec 0 sus 0 loss 63.0 s stops 1 stat 25.0 s viol []
+  P4 v1 stopped in the box: PASS
+  P4 v1 zone speed: PASS
+  P4 v1 limits: PASS
+  P4 v1 integrity: PASS
+  P4 v1 pit loss: PASS
+  P4 v1 one stop: PASS
+  P4 v1 no violations: PASS
+P3: laps 17-19 91.656 s, laps 23-25 90.989 s, gain 0.667 s, out-lap outside 0
+test p3_fresh_tyres_are_faster ... ok
+P4 v2: ds 0.21 dt -0.14 zone 15.867 outside 0 rec 0 sus 0 loss 63.0 s stops 1 stat 25.0 s viol []
+  P4 v2 stopped in the box: PASS
+  P4 v2 zone speed: PASS
+  P4 v2 limits: PASS
+  P4 v2 integrity: PASS
+  P4 v2 pit loss: PASS
+  P4 v2 one stop: PASS
+  P4 v2 no violations: PASS
+P8 lap 3: ds 0.16 dt -0.25 zone 15.849 outside 0 rec 0 sus 0 loss 60.8 s stops 1 stat 25.0 s viol []
+  P8 lap 3 stopped in the box: PASS
+  P8 lap 3 zone speed: PASS
+  P8 lap 3 limits: PASS
+  P8 lap 3 integrity: PASS
+  P8 lap 3 pit loss: PASS
+  P8 lap 3 one stop: PASS
+  P8 lap 3 no violations: PASS
+P5: contacts 0 outside 0 zone 15.988 stops [1, 1, 1, 1] violations []
+test p5_adjacent_boxes ... ok
+P4 v3: ds 0.22 dt -0.15 zone 15.913 outside 0 rec 0 sus 0 loss 63.0 s stops 1 stat 25.0 s viol []
+  P4 v3 stopped in the box: PASS
+  P4 v3 zone speed: PASS
+  P4 v3 limits: PASS
+  P4 v3 integrity: PASS
+  P4 v3 pit loss: PASS
+  P4 v3 one stop: PASS
+  P4 v3 no violations: PASS
+test p4_other_specs ... ok
+P8 lap 18: ds 0.16 dt -0.25 zone 15.821 outside 0 rec 0 sus 0 loss 59.6 s stops 1 stat 25.0 s viol []
+  P8 lap 18 stopped in the box: PASS
+  P8 lap 18 zone speed: PASS
+  P8 lap 18 limits: PASS
+  P8 lap 18 integrity: PASS
+  P8 lap 18 pit loss: PASS
+  P8 lap 18 one stop: PASS
+  P8 lap 18 no violations: PASS
+test p8_far_box ... ok
+test p6_small_race has been running for over 60 seconds
+small race seed 0x6b000001: integrity 0 episodes 2 longest 2.9 s open 0 contacts 0 stops [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1] laps [10, 10, 10, 9, 10, 9, 9, 9, 9, 9, 9, 9] violations []
+test p6_small_race ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 114.82s
+
+warning: missing documentation for a method
+   --> crates\sim-driver\src\controller.rs:309:5
+    |
+309 |     pub fn gear(&self) -> i8 {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+note: the lint level is defined here
+   --> crates\sim-driver\src\lib.rs:23:9
+    |
+ 23 | #![warn(missing_docs)]
+    |         ^^^^^^^^^^^^
+
+warning: `sim-driver` (lib) generated 1 warning
+   Compiling sim-core v0.1.0 (C:\AI\App_Dev\Racing\crates\sim-core)
+    Finished `release` profile [optimized] target(s) in 5.14s
+     Running tests\rejoin_fix_fixtures.rs (target\release\deps\rejoin_fix_fixtures-2e713b2011e922f0.exe)
+
+running 1 test
+tyres D1 g 0.93: wear 0.3, T 98 C, g 0.9284
+D1 pose trial 0: s 2391.38 t -13.60 psi -111.9 deg (goal s 2388.65 t -13.68 psi -113), ok false
+D1 pose trial 1: s 2388.74 t -13.68 psi -111.9 deg (goal s 2388.65 t -13.68 psi -113), ok true
+D1 script  5 s: v 0.000 m/s, travel 0.022 m, s 2388.74 t -13.70 psi -112.6 deg
+D1 script 10 s: v 0.000 m/s, travel 0.022 m, s 2388.74 t -13.70 psi -112.6 deg
+D1 script 15 s: v 0.000 m/s, travel 0.022 m, s 2388.74 t -13.70 psi -112.6 deg
+D1 script 20 s: v 0.000 m/s, travel 0.022 m, s 2388.74 t -13.70 psi -112.6 deg
+P7: Beached tick Some(3890) retired tick Some(3891) entries [1] other laps 4 held true
+test p7_beached_is_dnf ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 3.40s
+

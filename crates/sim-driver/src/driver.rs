@@ -340,14 +340,16 @@ impl Driver {
         // それを超えたら知覚速度で速度目標を頭打ちにする（監査 N3。fail-open の是正）。
         let (view, stale_cap) = self.hold_view(fresh_view, perceived.s, v_p, obs.track);
         // Exit give-way (Phase 6B Amendment 2): `None` without a pit call.
-        let give_way = pit_cmd.and_then(|_| {
+        let give_way = if pit_cmd.is_some() || self.pit.give_way_after_call() {
             self.pit.give_way(
                 view.relative_cars(obs.track),
                 obs.track,
                 obs.trajectory,
                 &perceived,
             )
-        });
+        } else {
+            None
+        };
         // Lane bypass (procedure contract 7.4): `None` without a pit call.
         let bypass = pit_cmd.and_then(|_| {
             self.pit.bypass(

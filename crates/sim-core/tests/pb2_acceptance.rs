@@ -300,6 +300,17 @@ fn pb2_6b_t5() {
 fn pb2_6b_t6() {
     go_6b_ticks("6b_t6", 0x6B0A_0006, true, PROC_TICKS);
 }
+// Amendment 1 of the procedure contract: two further unseen seeds.
+#[test]
+#[ignore = "procedure acceptance T7, run 2"]
+fn pb2_6b_t7() {
+    go_6b_ticks("6b_t7", 0x6B0A_0007, false, PROC_TICKS);
+}
+#[test]
+#[ignore = "procedure acceptance T8, run 2"]
+fn pb2_6b_t8() {
+    go_6b_ticks("6b_t8", 0x6B0A_0008, true, PROC_TICKS);
+}
 /// F4: T1 a second time in its own directory; the digests are compared by `pb2_6b_pool`.
 #[test]
 #[ignore = "procedure acceptance F4, T1 rerun"]
@@ -334,9 +345,12 @@ fn pb2_6b_pool() {
         }
         t
     };
-    let ts = ["6b_t1", "6b_t2", "6b_t3", "6b_t4", "6b_t5", "6b_t6"];
+    let ts = [
+        "6b_t1", "6b_t2", "6b_t3", "6b_t4", "6b_t5", "6b_t6", "6b_t7", "6b_t8",
+    ];
     let all = [
-        "6b_t1", "6b_t2", "6b_t3", "6b_t4", "6b_t5", "6b_t6", "6b_r1", "6b_r2", "6b_mixed",
+        "6b_t1", "6b_t2", "6b_t3", "6b_t4", "6b_t5", "6b_t6", "6b_t7", "6b_t8", "6b_r1", "6b_r2",
+        "6b_mixed",
     ];
     let names = [
         "ServedOffMark",
@@ -346,7 +360,7 @@ fn pb2_6b_pool() {
         "forced",
         "ended stops",
     ];
-    let limits = [10u32, 2, 2, 4, 2];
+    let limits = [12u32, 2, 2, 5, 2];
     let (p, t) = (sum(&all), sum(&ts));
     let mut ok = true;
     for k in 0..5 {
