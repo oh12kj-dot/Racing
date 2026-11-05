@@ -387,8 +387,11 @@ impl Rejoin {
                 } else if self.crawl_ticks >= GRAVEL_CRAWL_TICKS {
                     self.crawling = false;
                     let covered = travel(i.track, self.crawl_from, pos);
-                    let beach = (covered < GRAVEL_CRAWL_MIN_TRAVEL_M || self.crawls >= 2)
-                        && d_in > GRAVEL_BEACHED_D_IN_M;
+                    // Section 12.4 (b): a second Crawl that covered under 10 m beaches at
+                    // any `d_in`; a first one still needs the body clearly outside.
+                    let beach = ((covered < GRAVEL_CRAWL_MIN_TRAVEL_M || self.crawls >= 2)
+                        && d_in > GRAVEL_BEACHED_D_IN_M)
+                        || (covered < GRAVEL_CRAWL_MIN_TRAVEL_M && self.crawls >= 2);
                     if beach {
                         let (first_tick, grip) = self.first_crawl.unwrap_or((i.tick, i.grip));
                         self.beached = Some(BeachedInfo {
@@ -444,6 +447,16 @@ impl Rejoin {
     /// The Beached record (read-only telemetry; the 6B DNF input).
     pub fn beached(&self) -> Option<BeachedInfo> {
         self.beached
+    }
+}
+
+/// Roll throttle (docs/rejoin-fix.md 12.4 a): 0.5 below 10 m/s, limited by the traction ceiling
+/// (wheelspin takes the lateral grip); none at or above 10 m/s.
+pub(crate) fn roll_throttle(speed: f64, throttle_cap: f64) -> f64 {
+    if speed < GRAVEL_ROLL_THROTTLE_BELOW_MPS {
+        GRAVEL_ROLL_THROTTLE.min(throttle_cap)
+    } else {
+        0.0
     }
 }
 
@@ -899,11 +912,17 @@ mod tests {
     }
 
     #[test]
-    fn a_body_not_fully_outside_does_not_beach() {
+    fn roll_throttle_respects_the_traction_ceiling() {
+        assert_eq!(roll_throttle(5.0, 0.5), 0.5);
+        assert_eq!(roll_throttle(5.0, 0.05), 0.05);
+        assert_eq!(roll_throttle(12.0, 0.5), 0.0);
+    }
+
+    #[test]
+    fn a_body_not_fully_outside_beaches_only_after_a_second_stuck_crawl() {
         let fx = fx();
         // Centre 1.2 m beyond the limit on gravel, aligned: the innermost point is 0.25 m
-        // beyond it (the limit is the gravel edge), within the 0.3 m band. It starts, Crawls
-        // and keeps trying, but is never latched.
+        // beyond it (the limit is the gravel edge), within the 0.3 m band.
         let (right, _) = fx.corridor.limit_bounds(GRAVEL_S);
         let p = self_at(
             &fx,
@@ -917,11 +936,17 @@ mod tests {
             SurfaceKind::Gravel
         );
         let mut r = Rejoin::default();
+        let mut crawls_at_latch = None;
         for k in 0..6000u64 {
-            assert_ne!(step_at(&fx, &mut r, &p, k).unwrap().drive, Drive::Beached);
+            let _ = step_at(&fx, &mut r, &p, k);
+            if r.beached().is_some() {
+                crawls_at_latch = Some(r.crawls);
+                break;
+            }
         }
-        assert!(r.crawls >= 2 && r.beached().is_none());
-        // Moved 0.25 m further out, the body is fully outside beyond the band and it beaches.
+        // The end of the first Crawl does not beach; the end of the second does.
+        assert_eq!(crawls_at_latch, Some(2));
+        // Moved 0.25 m further out, the first stuck Crawl beaches.
         let p = self_at(
             &fx,
             GRAVEL_S,
@@ -930,9 +955,14 @@ mod tests {
             -fx.trajectory.heading_offset_at(GRAVEL_S),
         );
         let mut r = Rejoin::default();
+        let mut crawls_at_latch = None;
         for k in 0..6000u64 {
             let _ = step_at(&fx, &mut r, &p, k);
+            if r.beached().is_some() {
+                crawls_at_latch = Some(r.crawls);
+                break;
+            }
         }
-        assert!(r.beached().is_some());
+        assert_eq!(crawls_at_latch, Some(1));
     }
 }

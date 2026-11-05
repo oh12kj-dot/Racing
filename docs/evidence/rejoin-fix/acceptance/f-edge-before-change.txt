@@ -1,0 +1,15 @@
+tyres for g 0.76: wear 0.65, T 49 C, g 0.7603
+D1 pose trial 0: s 2397.35 t -10.75 psi -135.4 deg (goal s 2394.2 t -10.19 psi -134), ok false
+D1 pose trial 1: s 2394.57 t -10.75 psi -137.6 deg (goal s 2394.2 t -10.19 psi -134), ok false
+D1 pose trial 2: s 2395.05 t -10.90 psi -137.7 deg (goal s 2394.2 t -10.19 psi -134), ok false
+D1 pose trial 3: s 2394.41 t -10.91 psi -139.2 deg (goal s 2394.2 t -10.19 psi -134), ok false
+D1 pose trial 4: s 2395.56 t -12.47 psi -139.8 deg (goal s 2394.2 t -10.19 psi -134), ok false
+D1 pose trial 5: s 2394.69 t -15.75 psi -149.9 deg (goal s 2394.2 t -10.19 psi -134), ok false
+D1 pose trial 6: s 2386.06 t -16.75 psi -174.0 deg (goal s 2394.2 t -10.19 psi -134), ok false
+D1 pose trial 7: s 2396.16 t -4.72 psi -166.4 deg (goal s 2394.2 t -10.19 psi -134), ok false
+D1 pose trial 8: s 2391.72 t -14.13 psi -178.8 deg (goal s 2394.2 t -10.19 psi -134), ok false
+D1 pose trial 9: s 2396.67 t -6.41 psi -168.4 deg (goal s 2394.2 t -10.19 psi -134), ok false
+thread 'f_edge' (46576) panicked at crates\sim-core\tests\rejoin_fix_fixtures.rs:741:5:
+the pose could not be placed
+test f_edge ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 14 filtered out; finished in 6.20s

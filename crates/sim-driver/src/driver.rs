@@ -734,11 +734,7 @@ impl Driver {
                         input.steer = c.steer;
                         input.gear = 1;
                         input.clutch = REJOIN_CLUTCH_MAX;
-                        input.throttle = if perceived.speed < GRAVEL_ROLL_THROTTLE_BELOW_MPS {
-                            GRAVEL_ROLL_THROTTLE
-                        } else {
-                            0.0
-                        };
+                        input.throttle = roll_throttle(perceived.speed, c.throttle_cap);
                     }
                     Drive::Crawl => {
                         input.steer = c.steer;
