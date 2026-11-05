@@ -23,6 +23,10 @@ const BOX_STOPPED_MPS: f64 = 0.3;
 const LEAVE_CAP_MPS: f64 = 8.0;
 /// The box cap acts within this distance before the box [m].
 const BOX_CAP_RANGE_M: f64 = 200.0;
+/// A car slower than this [m/s] ...
+const PARKED_MPS: f64 = 0.5;
+/// ... this close to the box line [m] is parked in a bay.
+const PARKED_DT_M: f64 = 1.5;
 /// Pure-pursuit look-ahead: `max(MIN, v * TIME)`.
 const AIM_MIN_M: f64 = 7.0;
 const AIM_TIME_S: f64 = 0.6;
@@ -117,6 +121,15 @@ impl PitMachine {
         };
         let d = track.signed_delta_s(s, i.box_s);
         let lane_t = track.pit_lane().map_or(0.0, |p| p.lane_t);
+        // Amendment 1: the limiter is an absolute speed in its zone, whatever raises the target.
+        let limiter = track
+            .pit_lane()
+            .filter(|p| p.in_cap_zone(s, track.length()))
+            .map(|p| p.cap_mps);
+        let capped = |c: Option<f64>| match (c, limiter) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
         let mut phase = self.phase.unwrap_or_default();
         if phase == PitPhase::Approach
             && d.abs() <= BOX_NEAR_M * 4.0
@@ -135,11 +148,11 @@ impl PitMachine {
         };
         Some(match phase {
             PitPhase::Approach => PitCommand {
-                speed_cap: (0.0..BOX_CAP_RANGE_M).contains(&d).then(|| {
+                speed_cap: capped((0.0..BOX_CAP_RANGE_M).contains(&d).then(|| {
                     (2.0 * BOX_DECEL_MPS2 * d.max(0.0))
                         .sqrt()
                         .max(BOX_CREEP_MPS)
-                }),
+                })),
                 bay_t: (0.0..=BAY_LENGTH_M).contains(&d).then_some(aim),
                 hold: false,
             },
@@ -151,12 +164,20 @@ impl PitMachine {
             PitPhase::Leave => {
                 let in_bay = d < 0.0 && -d <= BAY_LENGTH_M;
                 PitCommand {
-                    speed_cap: in_bay.then_some(LEAVE_CAP_MPS),
+                    speed_cap: capped(in_bay.then_some(LEAVE_CAP_MPS)),
                     bay_t: in_bay.then_some(aim),
                     hold: false,
                 }
             }
         })
+    }
+
+    /// Whether a perceived car stands in a pit bay (Amendment 1): a driver pulling in or out does
+    /// not brake for it, the bays are laid out to clear it.
+    pub(crate) fn parked_in_bay(track: &Track, t: f64, s_dot: f64) -> bool {
+        track
+            .pit_lane()
+            .is_some_and(|p| s_dot.abs() < PARKED_MPS && (t - p.box_t).abs() <= PARKED_DT_M)
     }
 
     /// The steering command that pursues the bay path. `psi` is the body yaw from the tangent.

@@ -34,6 +34,8 @@ pub struct PitLaneDef {
     pub box_t: f64,
     /// Bay half width [m].
     pub bay_half_width: f64,
+    /// The bay surface runs this far before the first box and after the last [m].
+    pub bay_lead_m: f64,
     /// The regulation speed limit [m/s].
     pub limit_mps: f64,
     /// The pit profile's cap [m/s] (limiter margin).
@@ -116,8 +118,9 @@ impl PitLaneDef {
     }
 
     fn in_bay_span(&self, s: f64, length: f64) -> bool {
-        let start = (self.box_first_s - 0.5 * self.box_spacing_m).rem_euclid(length);
-        let span = self.box_spacing_m * f64::from(self.box_count);
+        let start = (self.box_first_s - self.bay_lead_m).rem_euclid(length);
+        let span =
+            self.box_spacing_m * f64::from(self.box_count.saturating_sub(1)) + 2.0 * self.bay_lead_m;
         Self::ahead(start, s, length) <= span
     }
 
@@ -195,6 +198,7 @@ mod tests {
             box_count: 24,
             box_t: 20.0,
             bay_half_width: 2.5,
+            bay_lead_m: 25.0,
             limit_mps: 16.6667,
             cap_mps: 16.0,
             cap_lead_m: 20.0,

@@ -13,6 +13,7 @@
   "box_count": 24,
   "box_t": 20.0,
   "bay_half_width": 2.5,
+  "bay_lead_m": 25.0,
   "limit_mps": 16.6667,
   "cap_mps": 16.0,
   "cap_lead_m": 20.0

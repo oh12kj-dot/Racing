@@ -1,0 +1,82 @@
+VIOL tick 17919 car 11 Speeding s 3916.1 t 15.03 v 16.71 g_plan Some(0.971039925)
+VIOL tick 17920 car 11 Speeding s 3916.4 t 15.03 v 16.70 g_plan Some(0.971039925)
+VIOL tick 17921 car 11 Speeding s 3916.7 t 15.03 v 16.64 g_plan Some(0.971039925)
+T 18000 car 0 Called Some(Hold) box 3820 s 3819.8 t 19.91 v 0.00 mode Avoiding rej false stat 14.8 srv 0 gap Some(29.91209547143262) free (0.0, inf) in 0.00/1.00
+T 18000 car 2 Called Some(Hold) box 3850 s 3849.8 t 19.91 v 0.00 mode Avoiding rej false stat 10.8 srv 0 gap Some(14.857177420705284) free (0.0, inf) in 0.00/1.00
+T 18000 car 3 Called Some(Hold) box 3865 s 3864.8 t 19.88 v 0.00 mode FreeAir rej false stat 8.0 srv 0 gap None free (0.0, inf) in 0.00/1.00
+T 18000 car 10 Called Some(Approach) box 3970 s 3948.8 t 15.01 v 10.36 mode FreeAir rej false stat 0.0 srv 0 gap None free (10.340587140887848, inf) in 0.00/0.08
+T 18000 car 11 Called Some(Approach) box 3985 s 3933.7 t 15.00 v 12.68 mode Avoiding rej false stat 0.0 srv 0 gap Some(15.566558077862283) free (15.5584022526085, inf) in 0.00/0.33
+T 19200 car 0 Released Some(Leave) box 3820 s 3923.5 t 14.96 v 14.82 mode FreeAir rej false stat 25.0 srv 1 gap None free (14.976109962483442, inf) in 0.13/0.00
+T 19200 car 2 Released Some(Leave) box 3850 s 3862.6 t 16.27 v 7.34 mode Avoiding rej false stat 26.2 srv 1 gap Some(14.730984431811976) free (8.0, inf) in 0.72/0.00
+T 19200 car 3 Released Some(Leave) box 3865 s 3877.6 t 15.73 v 7.44 mode FreeAir rej false stat 25.0 srv 1 gap Some(43.968168186387175) free (8.0, inf) in 0.24/0.00
+T 19200 car 10 Called Some(Hold) box 3970 s 3969.8 t 19.89 v 0.00 mode Avoiding rej false stat 16.0 srv 0 gap Some(15.00742566471581) free (0.0, inf) in 0.00/1.00
+T 19200 car 11 Called Some(Hold) box 3985 s 3984.8 t 20.00 v 0.00 mode FreeAir rej false stat 12.3 srv 0 gap None free (0.0, inf) in 0.00/1.00
+VIOL tick 20165 car 2 Speeding s 4086.1 t 14.99 v 16.56 g_plan Some(0.8483130840326699)
+T 20400 car 0 Released Some(Leave) box 3820 s 88.0 t 15.05 v 14.89 mode FreeAir rej false stat 25.0 srv 1 gap None free (15.016496168701988, inf) in 0.14/0.00
+T 20400 car 2 Released Some(Leave) box 3850 s 6.0 t 14.84 v 14.20 mode Following rej false stat 26.2 srv 1 gap Some(18.232915371311393) free (15.016550330232649, 15.899284445645732) in 0.15/
+T 20400 car 3 Released Some(Leave) box 3865 s 24.6 t 14.97 v 14.82 mode FreeAir rej false stat 25.0 srv 1 gap None free (15.015982458753179, inf) in 0.09/0.00
+T 20400 car 10 Released Some(Leave) box 3970 s 4031.8 t 14.99 v 13.98 mode Following rej false stat 25.0 srv 1 gap Some(15.029553735009358) free (15.64452518558088, 13.754192700903697) in 0.
+T 20400 car 11 Released Some(Leave) box 3985 s 4046.8 t 14.93 v 14.39 mode FreeAir rej false stat 25.0 srv 1 gap None free (14.975685888846696, inf) in 0.00/0.02
+VIOL tick 22702 car 5 Speeding s 3826.8 t 15.00 v 16.76 g_plan Some(0.9750865592520618)
+VIOL tick 22703 car 5 Speeding s 3827.1 t 15.00 v 16.81 g_plan Some(0.9750865645233806)
+VIOL tick 22704 car 5 Speeding s 3827.4 t 15.00 v 16.85 g_plan Some(0.9750865697932353)
+VIOL tick 22705 car 5 Speeding s 3827.7 t 15.00 v 16.88 g_plan Some(0.975086575061626)
+VIOL tick 22706 car 5 Speeding s 3827.9 t 15.00 v 16.89 g_plan Some(0.9750865803285533)
+VIOL tick 22707 car 5 Speeding s 3828.2 t 15.00 v 16.89 g_plan Some(0.9750865855940176)
+VIOL tick 22708 car 5 Speeding s 3828.5 t 15.00 v 16.87 g_plan Some(0.9750865908580193)
+VIOL tick 22709 car 5 Speeding s 3828.8 t 15.00 v 16.85 g_plan Some(0.9750865961205588)
+VIOL tick 22710 car 5 Speeding s 3829.1 t 15.00 v 16.81 g_plan Some(0.9750866013816364)
+VIOL tick 22711 car 5 Speeding s 3829.3 t 15.00 v 16.72 g_plan Some(0.9750866066412527)
+VIOL tick 22712 car 5 Speeding s 3829.6 t 15.00 v 16.60 g_plan Some(0.9750866118994078)
+VIOL tick 22728 car 6 Speeding s 3817.7 t 15.06 v 16.72 g_plan Some(0.9751055359999999)
+VIOL tick 22729 car 6 Speeding s 3817.9 t 15.06 v 16.76 g_plan Some(0.9751055359999999)
+VIOL tick 22730 car 6 Speeding s 3818.2 t 15.06 v 16.77 g_plan Some(0.9751055359999999)
+VIOL tick 22731 car 6 Speeding s 3818.5 t 15.06 v 16.77 g_plan Some(0.9751055359999999)
+VIOL tick 22732 car 6 Speeding s 3818.8 t 15.07 v 16.76 g_plan Some(0.9751055359999999)
+VIOL tick 22733 car 6 Speeding s 3819.1 t 15.07 v 16.74 g_plan Some(0.9751055359999999)
+VIOL tick 22734 car 6 Speeding s 3819.3 t 15.06 v 16.73 g_plan Some(0.9751055359999999)
+VIOL tick 22735 car 6 Speeding s 3819.6 t 15.06 v 16.69 g_plan Some(0.9751055359999999)
+VIOL tick 22736 car 6 Speeding s 3819.9 t 15.06 v 16.63 g_plan Some(0.9751055359999999)
+T 22800 car 1 Called Some(Hold) box 3835 s 3834.8 t 19.90 v -0.00 mode FreeAir rej false stat 1.5 srv 0 gap None free (0.0, inf) in 0.00/1.00
+T 22800 car 4 Called Some(Approach) box 3880 s 3861.3 t 15.01 v 9.63 mode FreeAir rej false stat 0.0 srv 0 gap None free (9.70639000807224, inf) in 0.00/0.08
+T 22800 car 5 Called Some(Approach) box 3895 s 3847.7 t 15.08 v 10.69 mode Avoiding rej false stat 0.0 srv 0 gap Some(14.157070789057798) free (15.404850496218149, inf) in 0.00/0.42
+T 22800 car 6 Called Some(Approach) box 3910 s 3832.7 t 15.00 v 11.21 mode Following rej false stat 0.0 srv 0 gap Some(14.66924799632443) free (15.681821080720455, 14.021717358445057) in 0.7
+T 22800 car 7 Called Some(Approach) box 3925 s 3818.9 t 14.98 v 9.95 mode Avoiding rej false stat 0.0 srv 0 gap Some(13.778283719254432) free (15.733658068735105, inf) in 0.37/0.00
+T 22800 car 8 Called Some(Approach) box 3940 s 3806.5 t 14.97 v 13.27 mode Avoiding rej false stat 0.0 srv 0 gap Some(13.292056390218931) free (15.558251733864655, inf) in 0.00/0.53
+T 22800 car 9 Called Some(Approach) box 3955 s 3792.1 t 15.09 v 14.46 mode Following rej false stat 0.0 srv 0 gap Some(14.227005902435394) free (15.664962003137255, 14.640023208306262) in 0.
+T 24000 car 1 Called Some(Hold) box 3835 s 3834.8 t 19.90 v 0.00 mode Avoiding rej false stat 21.5 srv 1 gap None free (0.0, inf) in 0.00/1.00
+T 24000 car 4 Called Some(Hold) box 3880 s 3879.8 t 19.90 v 0.00 mode Avoiding rej false stat 16.1 srv 0 gap Some(15.19518590488633) free (0.0, inf) in 0.00/1.00
+T 24000 car 5 Called Some(Hold) box 3895 s 3894.8 t 19.89 v 0.00 mode Avoiding rej false stat 13.0 srv 0 gap Some(14.924181479705567) free (0.0, inf) in 0.00/1.00
+T 24000 car 6 Called Some(Hold) box 3910 s 3909.8 t 19.87 v 0.00 mode Avoiding rej false stat 10.0 srv 0 gap Some(14.797027595214786) free (0.0, inf) in 0.00/1.00
+T 24000 car 7 Called Some(Hold) box 3925 s 3924.8 t 19.89 v 0.00 mode Avoiding rej false stat 7.2 srv 0 gap Some(14.899797855314318) free (0.0, inf) in 0.00/1.00
+T 24000 car 8 Called Some(Hold) box 3940 s 3939.8 t 19.89 v 0.00 mode Avoiding rej false stat 4.2 srv 0 gap Some(14.881313684159522) free (0.0, inf) in 0.00/1.00
+T 24000 car 9 Called Some(Hold) box 3955 s 3954.8 t 19.91 v -0.00 mode FreeAir rej false stat 1.5 srv 0 gap None free (0.0, inf) in 0.00/1.00
+T 25200 car 1 Released Some(Leave) box 3835 s 4034.5 t 15.00 v 14.79 mode FreeAir rej false stat 25.0 srv 1 gap None free (15.00872012112099, inf) in 0.09/0.00
+T 25200 car 4 Released Some(Leave) box 3880 s 3896.4 t 15.38 v -0.00 mode Avoiding rej false stat 25.8 srv 1 gap Some(6.799575407957036) free (8.0, inf) in 0.00/0.34
+T 25200 car 5 Released Some(Leave) box 3895 s 3903.2 t 17.67 v 0.00 mode Avoiding rej false stat 25.0 srv 1 gap None free (8.0, inf) in 0.00/0.00
+T 25200 car 6 Called Some(Hold) box 3910 s 3909.8 t 19.87 v 0.00 mode Avoiding rej false stat 30.0 srv 1 gap Some(14.828337139708765) free (0.0, inf) in 0.00/1.00
+T 25200 car 7 Called Some(Hold) box 3925 s 3924.8 t 19.89 v 0.00 mode Avoiding rej false stat 27.2 srv 1 gap Some(15.209071625212346) free (0.0, inf) in 0.00/1.00
+T 25200 car 8 Called Some(Hold) box 3940 s 3939.8 t 19.89 v 0.00 mode Avoiding rej false stat 24.2 srv 0 gap Some(15.076660905299377) free (0.0, inf) in 0.00/1.00
+T 25200 car 9 Called Some(Hold) box 3955 s 3954.8 t 19.91 v 0.00 mode FreeAir rej false stat 21.5 srv 0 gap None free (0.0, inf) in 0.00/1.00
+VIOL tick 26090 car 8 Speeding s 4061.7 t 15.05 v 16.74 g_plan Some(0.8458981866642409)
+VIOL tick 26091 car 8 Speeding s 4062.0 t 15.05 v 16.64 g_plan Some(0.845900714945723)
+VIOL tick 26093 car 8 Speeding s 4062.5 t 15.05 v 16.64 g_plan Some(0.8459057694019813)
+T 26400 car 4 Released Some(Leave) box 3880 s 3896.6 t 15.35 v 0.00 mode Avoiding rej false stat 25.8 srv 1 gap Some(6.51796306459255) free (8.0, inf) in 0.03/0.00
+T 26400 car 5 Released Some(Leave) box 3895 s 3903.2 t 17.66 v -0.00 mode Avoiding rej false stat 25.0 srv 1 gap None free (8.0, inf) in 0.00/0.00
+T 26400 car 6 Called Some(Hold) box 3910 s 3909.8 t 19.87 v 0.00 mode Avoiding rej false stat 50.0 srv 1 gap Some(15.04971474123613) free (0.0, inf) in 0.00/1.00
+T 26400 car 7 Called Some(Hold) box 3925 s 3924.8 t 19.89 v 0.00 mode FreeAir rej false stat 47.2 srv 1 gap None free (0.0, inf) in 0.00/1.00
+T 26400 car 8 Released Some(Leave) box 3940 s 4138.6 t 15.00 v 13.69 mode Following rej false stat 25.0 srv 1 gap Some(18.152565558004426) free (15.009383998980265, 15.768285682003807) in 0.
+T 26400 car 9 Released Some(Leave) box 3955 s 18.1 t 14.96 v 14.94 mode FreeAir rej false stat 25.0 srv 1 gap None free (15.008772210980462, inf) in 0.15/0.00
+T 27600 car 4 Released Some(Leave) box 3880 s 3896.7 t 15.35 v -0.00 mode Avoiding rej false stat 25.8 srv 1 gap Some(6.684164634755689) free (8.0, inf) in 0.00/0.00
+T 27600 car 5 Released Some(Leave) box 3895 s 3903.3 t 17.62 v 0.00 mode Avoiding rej false stat 25.0 srv 1 gap None free (8.0, inf) in 0.00/0.34
+T 28800 car 4 Released Some(Leave) box 3880 s 3896.9 t 15.32 v 0.00 mode Avoiding rej false stat 25.8 srv 1 gap Some(6.584736916107886) free (8.0, inf) in 0.00/0.00
+T 30000 car 4 Released Some(Leave) box 3880 s 3896.9 t 15.32 v -0.00 mode Avoiding rej false stat 25.8 srv 1 gap Some(6.333332075025737) free (8.0, inf) in 0.00/0.09
+T 31200 car 4 Released Some(Leave) box 3880 s 3896.9 t 15.32 v 0.00 mode Avoiding rej false stat 25.8 srv 1 gap Some(6.449757122809842) free (8.0, inf) in 0.00/0.00
+OUT tick 22020 s 3808.55 t 17.63 psi 0.473 v 7.66 phase Called
+OUT tick 22028 s 3809.40 t 18.16 psi 0.536 v 7.30 phase Called
+OUT tick 22036 s 3810.23 t 18.63 psi 0.565 v 6.90 phase Called
+OUT tick 22044 s 3811.02 t 19.04 psi 0.563 v 6.48 phase Called
+OUT tick 22052 s 3811.79 t 19.36 psi 0.533 v 6.07 phase Called
+OUT tick 22060 s 3812.54 t 19.59 psi 0.488 v 5.76 phase Called
+OUT tick 22068 s 3813.28 t 19.75 psi 0.424 v 5.56 phase Called
+out ticks 63

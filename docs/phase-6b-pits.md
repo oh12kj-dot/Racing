@@ -119,3 +119,20 @@ Stop rule: failure 1 -> one Opus amendment; failure 2 -> back to the user. The c
 ## 8. Non-goals
 
 Strategy, undercut, pace modes (6C); compound choice; applying penalties to the order; pit wall, crew or jack visuals; safety car; a second stop.
+
+## 9. Amendment 1 (Opus, 2026-11-05): the one amendment after fixture failure 1
+
+**Trigger.** Run 1 (`docs/evidence/phase-6b/fixtures-run1.txt`, 175f016 preregistered): P2 and P3 pass. P1, P4, P5, P6 fail. Pit loss 61-61.5 s, zone speed and stop accuracy pass solo. P7 not yet run.
+
+**Evidence** (`docs/evidence/phase-6b/diag-failure1.txt`, read-only on the fixture seed, no threshold changed):
+- *Limits (P1, P4, P5):* 63 wheel-ticks, all at s 3808.6-3813.3, t 17.6-19.8, entering box 0. The bay surface started at s 3812.5, half a spacing before the first box, but the car enters over 20 m. A geometry error of this contract.
+- *Stuck cars (P5, P6):* car 5, released, stops at s 3903, t 17.67, 7 m behind car 6 parked in the next bay. Car 4 stops behind it on the lane. Car 6 cannot be released because cars stand on the lane behind it. A deadlock with two causes: the safety layer brakes for a parked car the bay layout clears, and the release gate counts standing cars.
+- *Speeding (P6):* 16.56-16.89 m/s mid-lane, only in traffic, on t 15.0; solo stays at 15.7-16.0 m/s. The profile's cap is not an absolute cap on the target.
+
+**Changes (exactly these).**
+1. The bay surface runs 25 m before the first box and after the last (`bay_lead_m`).
+2. The release gate counts only moving cars on the lane.
+3. With a pit call, the assessment ignores a car slower than 0.5 m/s within 1.5 m of the box line. The contact gates of P5, P6 and the races still judge this.
+4. The limiter is an absolute cap in its zone, through the pit machine.
+
+**Not changed:** every threshold, seed and fixture of section 7. Run 2 runs all of P1-P7 once. **Any fixture failure in run 2 goes to the user.**

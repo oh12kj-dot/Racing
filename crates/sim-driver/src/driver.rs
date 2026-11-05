@@ -434,8 +434,11 @@ impl Driver {
             let transition_len = |delta: f64| {
                 offset_transition_length(delta, v_p, self.model.reaction_time, envelope)
             };
+            let pit_on = pit_cmd.is_some();
             assess_with(
-                view.relative_cars(obs.track),
+                view.relative_cars(obs.track).filter(|c| {
+                    !(pit_on && PitMachine::parked_in_bay(obs.track, c.t, c.s_dot))
+                }),
                 v_p,
                 a_brake,
                 a_brake_straight,

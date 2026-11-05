@@ -287,8 +287,10 @@ impl PitControl {
                     d
                 }
             };
+            // Only a moving car can be released into; a car standing on the lane is waiting and
+            // holding for it could deadlock (Amendment 1).
             let on_lane = (o.t - self.def.lane_t).abs() <= RELEASE_LANE_HALF_M;
-            !(on_lane && d >= -RELEASE_BEHIND_M && d <= RELEASE_AHEAD_M)
+            !(on_lane && o.speed > STOPPED_MPS && d >= -RELEASE_BEHIND_M && d <= RELEASE_AHEAD_M)
         })
     }
 
@@ -371,6 +373,7 @@ mod tests {
             box_count: 24,
             box_t: 20.0,
             bay_half_width: 2.5,
+            bay_lead_m: 25.0,
             limit_mps: 16.6667,
             cap_mps: 16.0,
             cap_lead_m: 20.0,

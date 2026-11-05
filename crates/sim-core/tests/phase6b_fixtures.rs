@@ -469,3 +469,101 @@ fn probe_explore() {
         p.ctl.violations()
     );
 }
+
+/// Diagnostic after fixture failure 1 (read-only, the fixture's seed): where wheels leave, why
+/// cars queue, where speeding happens.
+#[test]
+#[ignore = "diagnostic"]
+fn diag_small_race() {
+    const N: usize = 12;
+    let mut w = world(ConsumablesConfig::race_default(), true);
+    let coords = {
+        let line = w.racing_line().expect("line");
+        let p = variant_params(0);
+        build_grid(
+            w.track(),
+            GridSpec {
+                n: N,
+                car_length: p.dimensions.length,
+                car_width: p.dimensions.width,
+                d_lat: 2.117,
+                start_finish_s: w.track().start_finish_s(),
+            },
+            |s| line.trajectory().t_at(s),
+            |s| line.corridor().white_bounds(s),
+        )
+        .expect("grid")
+    };
+    let race = Rng::from_seed(SEED);
+    let mut abilities_rng = race.derive("abilities");
+    let models: Vec<DriverModel> = (0..N)
+        .map(|_| {
+            let mut m = DriverModel::balanced();
+            m.reaction_time = abilities_rng.range_f64(0.15, 0.25);
+            m
+        })
+        .collect();
+    for (i, c) in coords.iter().enumerate() {
+        w.spawn_with_driver(variant_params(0), c.s, c.t, models[i], driver_rng(&race, VehicleId(i)))
+            .unwrap();
+    }
+    let reaction: Vec<f64> = models.iter().map(|m| m.reaction_time).collect();
+    let mut rc = RaceControl::new(&reaction, rc_config());
+    rc.try_transition(RaceState::Gridded).unwrap();
+    rc.try_transition(RaceState::Countdown).unwrap();
+    let mut p = PitWiring::new(&w, pit_def(), fixture_rules(), PitPlan::for_field(&race, N, (3, 5)));
+    let mut green = None;
+    let mut seen = 0;
+    for _ in 0..(15 * 60 * 60) {
+        let tick = w.sim_tick();
+        let snaps: Vec<_> = w.vehicles().iter().map(|e| sim_race::CarSnapshot { laps: e.laps_completed, s: e.coord.s }).collect();
+        rc.update(tick, &snaps);
+        if green.is_none() && rc.state() == RaceState::Green {
+            green = Some(tick);
+        }
+        p.update(&mut w, green, &|i| rc.is_retired(i));
+        let holds: Vec<_> = (0..N).map(|i| rc.is_held(i).then_some(sim_core::STATIONARY_HOLD)).collect();
+        w.step_sim_tick_with_overrides(&holds);
+        for v in &p.ctl.violations()[seen..] {
+            let e = &w.vehicles()[v.1];
+            println!("VIOL tick {} car {} {:?} s {:.1} t {:.2} v {:.2} g_plan {:?}", v.0, v.1, v.2, e.coord.s, e.coord.t, e.vehicle.state().forward_speed(), w.driver(VehicleId(v.1)).unwrap().perceived_grip());
+        }
+        seen = p.ctl.violations().len();
+        if tick % 1200 == 0 && tick > 14000 && tick < 40000 {
+            for i in 0..N {
+                let e = &w.vehicles()[i];
+                if p.ctl.is_called(i) && pit_def().in_limit_zone(e.coord.s, 4138.0) {
+                    let d = w.driver(VehicleId(i)).unwrap();
+                    println!(
+                        "T {tick} car {i} {:?} {:?} box {:.0} s {:.1} t {:.2} v {:.2} mode {:?} rej {:?} stat {:.1} srv {} gap {:?} free {:?} in {:.2}/{:.2}",
+                        p.ctl.state(i), d.pit_phase(), p.ctl.box_of(i).0, e.coord.s, e.coord.t,
+                        e.vehicle.state().forward_speed(), d.intent().mode, d.rejoin_status().0,
+                        p.ctl.stationary_s(i), e.vehicle.services_done(), d.gap().map(|g| g.gap_s), d.gap_speeds(),
+                        d.last_input().throttle, d.last_input().brake
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "diagnostic"]
+fn diag_where_wheels_leave() {
+    let mut w = world(ConsumablesConfig::race_default(), true);
+    spawn(&mut w, SEED, 0, GRID_S);
+    let mut p = PitWiring::new(&w, pit_def(), fixture_rules(), PitPlan { stop_lap: vec![3], tyre_time_s: vec![TYRE_TIME_S] });
+    let mut printed = 0;
+    while w.vehicles()[0].laps_completed < 5 {
+        p.update(&mut w, Some(0), &|_| false);
+        w.step_sim_tick();
+        let e = &w.vehicles()[0];
+        if p.ctl.is_called(0) && wheels_vs_limits(w.track(), e).0 {
+            printed += 1;
+            if printed % 8 == 1 {
+                println!("OUT tick {} s {:.2} t {:.2} psi {:.3} v {:.2} phase {:?}", w.sim_tick(), e.coord.s, e.coord.t, w.driver(VehicleId(0)).unwrap().perceived().heading_error, e.vehicle.state().forward_speed(), p.ctl.state(0));
+            }
+        }
+    }
+    println!("out ticks {printed}");
+}
