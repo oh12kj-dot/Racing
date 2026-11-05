@@ -189,6 +189,18 @@ impl RaceControl {
         }
     }
 
+    /// Marks car `i` as having progressed (Phase 6B): the wiring calls it for a car holding a
+    /// pit call, whose deadlines are race control's, so the stall rule does not apply to it.
+    pub fn hold_progress(&mut self, i: usize, s: f64, sim_tick: u64) {
+        if let (Some(a), Some(b)) = (
+            self.last_progress_s.get_mut(i),
+            self.last_progress_tick.get_mut(i),
+        ) {
+            *a = s;
+            *b = sim_tick;
+        }
+    }
+
     /// 車 `i` がリタイア済みか。
     pub fn is_retired(&self, i: usize) -> bool {
         self.retired.get(i).copied().unwrap_or(false)

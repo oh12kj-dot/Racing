@@ -268,6 +268,71 @@ fn u6_retire_holds_the_car() {
 }
 
 #[test]
+fn hold_progress_keeps_the_stall_rule_off_and_without_it_the_rule_works() {
+    let cfg = RaceConfig {
+        sim_dt: sim_core::SIM_DT,
+        countdown_ticks: 0,
+        total_laps: 1_000,
+        retire_stall_ticks: 100,
+        retire_stall_ds: 0.5,
+    };
+    let run = |progress: bool| {
+        let mut rc = RaceControl::new(&[0.0], cfg);
+        rc.try_transition(RaceState::Gridded).unwrap();
+        rc.try_transition(RaceState::Countdown).unwrap();
+        for tick in 0..300 {
+            if progress {
+                rc.hold_progress(0, 5.0, tick);
+            }
+            rc.update(tick, &[sim_race::CarSnapshot { laps: 0, s: 5.0 }]);
+        }
+        rc.is_retired(0)
+    };
+    assert!(!run(true));
+    assert!(run(false));
+}
+
+#[test]
+fn a_withdrawn_car_is_in_no_contact_and_no_view_and_the_view_stays_complete() {
+    let build = |withdraw: bool| {
+        let mut w = World::new(track());
+        w.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
+        for (k, t) in [(0usize, 0.0), (1, 0.5)] {
+            w.spawn_with_driver(
+                variant_params(0),
+                1000.0,
+                t,
+                DriverModel::balanced(),
+                driver_rng(&Rng::from_seed(0x6B0E_0003), VehicleId(k)),
+            )
+            .unwrap();
+        }
+        if withdraw {
+            w.withdraw(VehicleId(1));
+        }
+        assert_eq!(w.is_withdrawn(VehicleId(1)), withdraw);
+        for _ in 0..120 {
+            w.step_sim_tick_with_overrides(&[Some(STATIONARY_HOLD), Some(STATIONARY_HOLD)]);
+        }
+        w
+    };
+    // Overlapping bodies push each other apart, unless one is withdrawn.
+    let lateral = |w: &World| (w.vehicles()[0].coord.t, w.vehicles()[1].coord.t);
+    let (a0, a1) = lateral(&build(false));
+    let (b0, b1) = lateral(&build(true));
+    assert!((a1 - a0) > 0.6, "contact separates them: {a0} {a1}");
+    assert!((b1 - b0 - 0.5).abs() < 0.02, "no contact: {b0} {b1}");
+    // A driving car behind it: its view stays complete and does not hold the car.
+    let mut w = build(true);
+    for _ in 0..30 {
+        w.step_sim_tick_with_overrides(&[None, Some(STATIONARY_HOLD)]);
+    }
+    let snap = w.driver(VehicleId(0)).unwrap().traffic_snapshot();
+    assert!(snap.is_complete());
+    assert!(snap.cars().iter().all(|c| c.id != 1));
+}
+
+#[test]
 fn u7_box_hold_outputs_exactly_the_stationary_hold_and_stint_laps_restart() {
     let mut w = World::new(track());
     w.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
@@ -292,6 +357,7 @@ fn u7_box_hold_outputs_exactly_the_stationary_hold_and_stint_laps_restart() {
         PitPlan {
             stop_lap: vec![0],
             tyre_time_s: vec![2.0],
+            box_index: vec![0],
         },
     );
     let mut held = 0u32;

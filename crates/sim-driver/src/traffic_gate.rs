@@ -383,6 +383,7 @@ mod tests {
 
     fn car(id: u32, s: f64, t: f64, s_dot: f64) -> NeighbourTruth {
         NeighbourTruth {
+            withdrawn: false,
             s,
             t,
             speed: s_dot,

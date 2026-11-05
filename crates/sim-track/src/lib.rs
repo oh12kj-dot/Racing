@@ -37,6 +37,6 @@ pub use io::{
     TrackIoError, TRACK_SCHEMA_VERSION,
 };
 pub use lap::{detect_lap_crossing, LapCrossing};
-pub use pit::PitLaneDef;
+pub use pit::{BoxClass, PitLaneDef};
 pub use surface::{SurfaceKind, SurfaceProperties};
 pub use track::Track;

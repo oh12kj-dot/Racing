@@ -1,12 +1,12 @@
-//! The pit stop machine (Phase 6B, `docs/phase-6b-pits.md` section 4).
+//! The pit stop machine (Phase 6B, `docs/phase-6b-pit-procedure.md` sections 6-7).
 //!
-//! Output is a speed cap, a steering aim in the bay and the box hold, which become controls
+//! Output is a speed cap, a steering aim in the box area and the box hold, which become controls
 //! only. Without an instruction it is inert and nothing else in the Driver changes.
 
 use crate::perception::{PerceivedCar, PerceivedSelf};
 use sim_line::Trajectory;
 use sim_math::wrap_angle;
-use sim_track::Track;
+use sim_track::{BoxClass, Track};
 use sim_vehicle::VehicleParams;
 
 /// The bay path runs over this distance before and after the box [m].
@@ -17,17 +17,67 @@ const BOX_DECEL_MPS2: f64 = 2.5;
 const BOX_CREEP_MPS: f64 = 1.0;
 /// The car holds at this distance before the box [m].
 const BOX_HOLD_D_M: f64 = 0.25;
-/// Or when slower than `BOX_STOPPED_MPS` within this distance of the box [m].
-const BOX_NEAR_M: f64 = 1.5;
+/// Slower than this [m/s] ...
 const BOX_STOPPED_MPS: f64 = 0.3;
+/// ... for this long, inside the box, is a stop [ticks].
+const STOP_DWELL_TICKS: u32 = 60;
+/// Speed cap at the turn-in, `d` <= the bay length [m/s].
+const TURN_IN_CAP_MPS: f64 = 6.0;
+/// Speed cap past the box line, not stopped [m/s].
+const PAST_LINE_CAP_MPS: f64 = 1.5;
+/// Past the box by more than this the car gives up the stop [m].
+const PAST_LINE_M: f64 = 5.0;
 /// Speed cap while pulling out of the bay [m/s].
 const LEAVE_CAP_MPS: f64 = 8.0;
 /// The box cap acts within this distance before the box [m].
 const BOX_CAP_RANGE_M: f64 = 200.0;
+/// Hand-back: within this of the lane [m] ...
+const HANDBACK_DT_M: f64 = 0.4;
+/// ... and this of the tangent [rad] ...
+const HANDBACK_PSI_RAD: f64 = 0.07;
+/// ... for this long [ticks] ...
+const HANDBACK_TICKS: u32 = 15;
+/// ... or this far past the box [m].
+const HANDBACK_D_M: f64 = 45.0;
 /// A car slower than this [m/s] ...
 const PARKED_MPS: f64 = 0.5;
 /// ... this close to the box line [m] is parked in a bay.
-const PARKED_DT_M: f64 = 1.5;
+const PARKED_DT_M: f64 = 2.5;
+/// It is disregarded only when the path clears it by this much [m] ...
+const PARKED_CLEARANCE_M: f64 = 0.25;
+/// ... over this preview at most [s] ...
+const PARKED_PREVIEW_S: f64 = 2.0;
+/// ... and the present overlap counts within this distance of the bodies overlapping [m] ...
+const PARKED_NEAR_M: f64 = 1.0;
+/// ... and on the bay path the path itself decides, if the car is this close to it [m].
+const PARKED_ON_PATH_M: f64 = 0.5;
+/// Lane bypass: slower than this [m/s] ...
+const BYPASS_SLOW_MPS: f64 = 1.0;
+/// ... for this long [ticks] ...
+const BYPASS_WAIT_TICKS: u32 = 300;
+/// ... behind a car slower than this [m/s] ...
+const BYPASS_STANDING_MPS: f64 = 0.5;
+/// ... within this distance [m].
+const BYPASS_RANGE_M: f64 = 25.0;
+/// A car on the lane stands off from a standing car in its way, to have room to pass it: within
+/// this range [m] ...
+const STAND_OFF_RANGE_M: f64 = 60.0;
+/// ... this bumper gap [m] ...
+const STAND_OFF_GAP_M: f64 = 8.0;
+/// ... planned at this rate [m/s^2].
+const STAND_OFF_DECEL_MPS2: f64 = 2.5;
+/// Lateral margin to the standing car [m].
+const BYPASS_MARGIN_M: f64 = 0.6;
+/// Lateral overlap margin of the trigger [m].
+const BYPASS_TRIGGER_M: f64 = 0.5;
+/// Speed cap while bypassing [m/s] ...
+const BYPASS_CAP_MPS: f64 = 8.0;
+/// ... and until the car is beside the standing car's line [m/s].
+const BYPASS_TURN_CAP_MPS: f64 = 3.0;
+/// Beside it: this lateral clearance [m].
+const BYPASS_BESIDE_M: f64 = 0.25;
+/// The bypass ends this far past the standing car, beyond the half lengths [m].
+const BYPASS_CLEAR_M: f64 = 2.0;
 /// Exit give-way (Amendment 2): the offset held off the line while a car is in the way [m] ...
 const GIVE_WAY_OFFSET_M: f64 = 4.0;
 /// ... for a car behind within this time gap [s] ...
@@ -46,8 +96,8 @@ const GIVE_WAY_PREVIEW_S: f64 = 3.0;
 const GIVE_WAY_LIFT_MPS: f64 = 5.0;
 /// ... never below this speed [m/s].
 const GIVE_WAY_MIN_CAP_MPS: f64 = 15.0;
-/// Pure-pursuit look-ahead: `max(MIN, v * TIME)`.
-const AIM_MIN_M: f64 = 7.0;
+/// Bay tracker look-ahead: `max(MIN, v * TIME)`.
+const AIM_MIN_M: f64 = 4.0;
 const AIM_TIME_S: f64 = 0.6;
 
 /// The race control's pit call for one car.
@@ -78,21 +128,32 @@ pub enum PitPhase {
 pub(crate) struct PitCommand {
     /// Speed cap [m/s].
     pub(crate) speed_cap: Option<f64>,
-    /// In the bay: the path [`PitMachine::steer_to`] pursues.
+    /// In the tracker's stretches: the path [`PitMachine::steer_to`] pursues.
     pub(crate) bay_t: Option<BayAim>,
     /// Output the stationary-hold controls.
     pub(crate) hold: bool,
     /// The limiter's speed in its zone (Amendment 2): no throttle at or above it [m/s].
     pub(crate) limiter: Option<f64>,
+    /// The box area (contract section 6): REJOIN is off.
+    pub(crate) box_area: bool,
 }
 
-/// What the exit give-way asks of this tick (Amendment 2).
+/// What the exit give-way or the lane bypass asks of this tick.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct GiveWay {
-    /// Scenario offset held off the line [m].
+    /// Scenario offset [m].
     pub(crate) offset: f64,
-    /// Speed cap when lifting [m/s].
+    /// Speed cap [m/s].
     pub(crate) cap: Option<f64>,
+}
+
+/// The lane bypass's command of this tick (section 7.4): the tracker pursues `target_t`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Bypass {
+    /// The `t` to pursue [m], when steering past or back.
+    pub(crate) target_t: Option<f64>,
+    /// Speed cap [m/s].
+    pub(crate) cap: f64,
 }
 
 /// The throttle after the limiter.
@@ -102,6 +163,24 @@ pub(crate) fn limited_throttle(throttle: f64, speed: f64, limiter: Option<f64>) 
         Some(l) if speed >= l => 0.0,
         _ => throttle,
     }
+}
+
+/// The speed cap of the approach at distance `d` before the box (section 7.1).
+fn approach_cap(d: f64) -> Option<f64> {
+    if d < 0.0 {
+        return Some(PAST_LINE_CAP_MPS);
+    }
+    if d <= BAY_LENGTH_M {
+        return Some(
+            (2.0 * BOX_DECEL_MPS2 * d)
+                .sqrt()
+                .min(TURN_IN_CAP_MPS)
+                .max(BOX_CREEP_MPS),
+        );
+    }
+    (d < BOX_CAP_RANGE_M).then(|| {
+        (TURN_IN_CAP_MPS * TURN_IN_CAP_MPS + 2.0 * BOX_DECEL_MPS2 * (d - BAY_LENGTH_M)).sqrt()
+    })
 }
 
 /// Whether car `c` is in the way of merging, and the lift it asks for: `Some(cap)`.
@@ -123,7 +202,55 @@ fn merge_conflict(
     })
 }
 
-/// The bay path of this tick.
+/// Section 7.3: whether a perceived car parked in a bay can be disregarded by a driver at
+/// `(ego_t, v, psi)`: only when his own predicted path clears it. Along the lane the lateral
+/// tests look at the time the bodies would overlap.
+pub(crate) fn parked_clear(
+    box_t: f64,
+    c: &PerceivedCar,
+    (ego_t, v, psi): (f64, f64, f64),
+    (ego_half_length, ego_half_width): (f64, f64),
+) -> bool {
+    if c.s_dot.abs() >= PARKED_MPS || (c.t - box_t).abs() > PARKED_DT_M {
+        return false;
+    }
+    let need = ego_half_width + c.half_width + PARKED_CLEARANCE_M;
+    let reach = ego_half_length + c.half_length;
+    if c.ds.abs() < reach + PARKED_NEAR_M && (c.t - ego_t).abs() < need {
+        return false;
+    }
+    if c.ds > 0.0 {
+        let time = PARKED_PREVIEW_S.min((c.ds - reach).max(0.0) / v.max(0.5));
+        let ahead_t = ego_t + v * psi.sin() * time;
+        if (c.t - ahead_t).abs() < need {
+            return false;
+        }
+    }
+    true
+}
+
+/// The bypass target of section 7.4: `t` beside standing car `c`.
+fn bypass_target_t(
+    c: &PerceivedCar,
+    lane_t: f64,
+    lane_half_width: f64,
+    box_t: f64,
+    bay_half_width: f64,
+    ego_half_width: f64,
+) -> f64 {
+    let away = ego_half_width + c.half_width + BYPASS_MARGIN_M;
+    let raw = if c.t >= lane_t - 0.5 {
+        c.t - away
+    } else {
+        c.t + away
+    };
+    raw.clamp(
+        lane_t - lane_half_width + ego_half_width,
+        box_t + bay_half_width - ego_half_width,
+    )
+}
+
+/// The path the tracker pursues this tick.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct BayAim {
     /// Fast lane `t` at the car [m].
@@ -132,6 +259,8 @@ pub(crate) struct BayAim {
     offset: f64,
     /// Distance from the car to the box along `s` [m]: positive before it.
     d: f64,
+    /// Whether the car is leaving.
+    leaving: bool,
 }
 
 #[inline]
@@ -145,12 +274,46 @@ impl BayAim {
     fn offset_at(&self, d: f64) -> f64 {
         self.offset * smoothstep(1.0 - d.abs() / BAY_LENGTH_M)
     }
+
+    /// The bay path's offset at the car, for this stop's phase.
+    fn path_offset(&self, d: f64) -> f64 {
+        if self.leaving && self.d >= 0.0 {
+            self.offset
+        } else {
+            self.offset_at(d)
+        }
+    }
+
+    /// The aim's offset at look-ahead `ahead`.
+    fn aim_offset(&self, ahead: f64) -> f64 {
+        let d_aim = self.d - ahead;
+        if self.leaving {
+            // Released before the box: straight for the lane.
+            if self.d >= 0.0 {
+                0.0
+            } else {
+                self.offset_at(d_aim)
+            }
+        } else if d_aim < 0.0 {
+            // Before the box the path ends at the box line; pursuing past it stays on it.
+            self.offset
+        } else {
+            self.offset_at(d_aim)
+        }
+    }
 }
 
 pub(crate) struct PitMachine {
     phase: Option<PitPhase>,
     /// `2 * wheelbase` over the maximum road wheel angle.
     steer_gain: f64,
+    slow_ticks: u32,
+    converged_ticks: u32,
+    handed_back: bool,
+    bypass_wait: u32,
+    bypass_on: Option<u32>,
+    bypass_back: bool,
+    last_aim: Option<BayAim>,
 }
 
 impl PitMachine {
@@ -158,6 +321,13 @@ impl PitMachine {
         PitMachine {
             phase: None,
             steer_gain: 2.0 * params.dimensions.wheelbase / params.steering.max_steer_angle,
+            slow_ticks: 0,
+            converged_ticks: 0,
+            handed_back: false,
+            bypass_wait: 0,
+            bypass_on: None,
+            bypass_back: false,
+            last_aim: None,
         }
     }
 
@@ -165,23 +335,32 @@ impl PitMachine {
         self.phase
     }
 
-    /// One decision tick. `s` and `speed` are the driver's own position and speed.
+    /// One decision tick. `s`, `t`, `speed` and `psi` (from the tangent) are the driver's own.
     pub(crate) fn update(
         &mut self,
         instruction: Option<&PitInstruction>,
         track: &Track,
-        s: f64,
-        speed: f64,
+        (s, t, speed, psi): (f64, f64, f64, f64),
     ) -> Option<PitCommand> {
         let Some(i) = instruction else {
             self.phase = None;
+            self.slow_ticks = 0;
+            self.converged_ticks = 0;
+            self.handed_back = false;
+            self.bypass_wait = 0;
+            self.bypass_on = None;
+            self.bypass_back = false;
+            self.last_aim = None;
             return None;
         };
         let d = track.signed_delta_s(s, i.box_s);
-        let lane_t = track.pit_lane().map_or(0.0, |p| p.lane_t);
+        let def = track.pit_lane();
+        let lane_t = def.map_or(0.0, |p| p.lane_t);
+        let class = def.map_or(BoxClass::Outside, |p| {
+            p.box_class(s, t, i.box_s, track.length())
+        });
         // Amendment 1: the limiter is an absolute speed in its zone, whatever raises the target.
-        let limiter = track
-            .pit_lane()
+        let limiter = def
             .filter(|p| p.in_cap_zone(s, track.length()))
             .map(|p| p.cap_mps);
         let capped = |c: Option<f64>| match (c, limiter) {
@@ -189,13 +368,20 @@ impl PitMachine {
             (a, b) => a.or(b),
         };
         let mut phase = self.phase.unwrap_or_default();
-        if phase == PitPhase::Approach
-            && d.abs() <= BOX_NEAR_M * 4.0
-            && (d <= BOX_HOLD_D_M || (speed < BOX_STOPPED_MPS && d.abs() <= BOX_NEAR_M))
-        {
-            phase = PitPhase::Hold;
-        }
-        if phase == PitPhase::Hold && i.released {
+        if phase == PitPhase::Approach {
+            self.slow_ticks = if speed.abs() < BOX_STOPPED_MPS {
+                self.slow_ticks + 1
+            } else {
+                0
+            };
+            if i.released || d < -PAST_LINE_M {
+                phase = PitPhase::Leave;
+            } else if class != BoxClass::Outside
+                && (d <= BOX_HOLD_D_M || self.slow_ticks >= STOP_DWELL_TICKS)
+            {
+                phase = PitPhase::Hold;
+            }
+        } else if phase == PitPhase::Hold && i.released {
             phase = PitPhase::Leave;
         }
         self.phase = Some(phase);
@@ -203,34 +389,49 @@ impl PitMachine {
             lane_t,
             offset: i.box_offset_m,
             d,
+            leaving: phase == PitPhase::Leave,
         };
-        Some(match phase {
-            PitPhase::Approach => PitCommand {
-                speed_cap: capped((0.0..BOX_CAP_RANGE_M).contains(&d).then(|| {
-                    (2.0 * BOX_DECEL_MPS2 * d.max(0.0))
-                        .sqrt()
-                        .max(BOX_CREEP_MPS)
-                })),
-                bay_t: (0.0..=BAY_LENGTH_M).contains(&d).then_some(aim),
-                hold: false,
-                limiter,
-            },
+        let cmd = match phase {
+            PitPhase::Approach => {
+                let in_area = (-PAST_LINE_M..=BAY_LENGTH_M).contains(&d);
+                PitCommand {
+                    speed_cap: capped(approach_cap(d)),
+                    bay_t: in_area.then_some(aim),
+                    hold: false,
+                    limiter,
+                    box_area: in_area,
+                }
+            }
             PitPhase::Hold => PitCommand {
                 speed_cap: Some(0.0),
                 bay_t: None,
                 hold: true,
                 limiter,
+                box_area: true,
             },
             PitPhase::Leave => {
-                let in_bay = d < 0.0 && -d <= BAY_LENGTH_M;
+                if !self.handed_back {
+                    let near = (t - lane_t).abs() <= HANDBACK_DT_M && psi.abs() <= HANDBACK_PSI_RAD;
+                    self.converged_ticks = if near { self.converged_ticks + 1 } else { 0 };
+                    if self.converged_ticks >= HANDBACK_TICKS
+                        || d < -HANDBACK_D_M
+                        || self.bypass_on.is_some()
+                    {
+                        self.handed_back = true;
+                    }
+                }
+                let area = !self.handed_back;
                 PitCommand {
-                    speed_cap: capped(in_bay.then_some(LEAVE_CAP_MPS)),
-                    bay_t: in_bay.then_some(aim),
+                    speed_cap: capped(area.then_some(LEAVE_CAP_MPS)),
+                    bay_t: area.then_some(aim),
                     hold: false,
                     limiter,
+                    box_area: area,
                 }
             }
-        })
+        };
+        self.last_aim = cmd.bay_t;
+        Some(cmd)
     }
 
     /// The exit give-way of this tick (Amendment 2): `None` unless a car is in the way of the
@@ -272,25 +473,155 @@ impl PitMachine {
         out
     }
 
-    /// Whether a perceived car stands in a pit bay (Amendment 1): a driver pulling in or out does
-    /// not brake for it, the bays are laid out to clear it.
-    pub(crate) fn parked_in_bay(track: &Track, t: f64, s_dot: f64) -> bool {
-        track
-            .pit_lane()
-            .is_some_and(|p| s_dot.abs() < PARKED_MPS && (t - p.box_t).abs() <= PARKED_DT_M)
+    /// The lane bypass of this tick (section 7.4). Latched on the standing car.
+    pub(crate) fn bypass(
+        &mut self,
+        cars: impl Iterator<Item = PerceivedCar>,
+        track: &Track,
+        instruction: Option<&PitInstruction>,
+        p: &PerceivedSelf,
+        ego_half_length: f64,
+        ego_half_width: f64,
+    ) -> Option<Bypass> {
+        let (i, def) = (instruction?, track.pit_lane()?);
+        let d = track.signed_delta_s(p.s, i.box_s);
+        let phase = self.phase?;
+        // The box area owns the car from the turn-in on.
+        if phase == PitPhase::Hold || (phase == PitPhase::Approach && d <= BAY_LENGTH_M) {
+            self.bypass_on = None;
+            self.bypass_back = false;
+            self.bypass_wait = 0;
+            return None;
+        }
+        let eligible = def.in_limit_zone(track.wrap_s(p.s), track.length());
+        self.bypass_wait = if eligible && p.speed.abs() < BYPASS_SLOW_MPS {
+            self.bypass_wait + 1
+        } else {
+            0
+        };
+        let mut chosen: Option<PerceivedCar> = None;
+        let mut latched: Option<PerceivedCar> = None;
+        let mut stand_off: Option<PerceivedCar> = None;
+        for c in cars {
+            if self.bypass_on == Some(c.id) {
+                latched = Some(c);
+            }
+            let in_way = c.ds > 0.0
+                && c.ds <= BYPASS_RANGE_M
+                && c.s_dot.abs() < BYPASS_STANDING_MPS
+                && (c.t - def.lane_t).abs() < ego_half_width + c.half_width + BYPASS_TRIGGER_M;
+            if in_way && chosen.is_none_or(|b| c.ds < b.ds) {
+                chosen = Some(c);
+            }
+            let in_lane_ahead = c.ds > 0.0
+                && c.ds <= STAND_OFF_RANGE_M
+                && c.s_dot.abs() < BYPASS_STANDING_MPS
+                && (c.t - def.lane_t).abs() < ego_half_width + c.half_width + BYPASS_TRIGGER_M;
+            if in_lane_ahead && stand_off.is_none_or(|b: PerceivedCar| c.ds < b.ds) {
+                stand_off = Some(c);
+            }
+        }
+        match latched {
+            Some(c) if c.ds < -(ego_half_length + c.half_length + BYPASS_CLEAR_M) => {
+                self.bypass_on = None;
+                self.bypass_back = true;
+                self.bypass_wait = 0;
+                latched = None;
+            }
+            None if self.bypass_on.is_some() => {
+                self.bypass_on = None;
+                self.bypass_back = true;
+            }
+            _ => {}
+        }
+        if self.bypass_on.is_none() && eligible && self.bypass_wait >= BYPASS_WAIT_TICKS {
+            self.bypass_on = chosen.map(|c| c.id);
+            latched = chosen;
+            self.bypass_back = false;
+        }
+        if let Some(c) = latched {
+            let target_t = bypass_target_t(
+                &c,
+                def.lane_t,
+                def.lane_half_width,
+                def.box_t,
+                def.bay_half_width,
+                ego_half_width,
+            );
+            let beside = (p.t - c.t).abs() >= ego_half_width + c.half_width + BYPASS_BESIDE_M;
+            return Some(Bypass {
+                target_t: Some(target_t),
+                cap: if beside {
+                    BYPASS_CAP_MPS
+                } else {
+                    BYPASS_TURN_CAP_MPS
+                },
+            });
+        }
+        // Past it: back to the lane before the Controller takes the car again.
+        if self.bypass_back {
+            if (p.t - def.lane_t).abs() <= HANDBACK_DT_M {
+                self.bypass_back = false;
+                return None;
+            }
+            return Some(Bypass {
+                target_t: Some(def.lane_t),
+                cap: BYPASS_CAP_MPS,
+            });
+        }
+        // Room to pass, should the car ahead not move.
+        stand_off.filter(|_| eligible).map(|c| {
+            let gap = c.ds - (ego_half_length + c.half_length) - STAND_OFF_GAP_M;
+            Bypass {
+                target_t: None,
+                cap: (2.0 * STAND_OFF_DECEL_MPS2 * gap.max(0.0)).sqrt(),
+            }
+        })
+    }
+
+    /// Section 7.3 on the bay path: while the car is on it, the path decides whether a parked
+    /// car at `c` can be disregarded. `None` when the tracker does not own the car.
+    pub(crate) fn path_clears(
+        &self,
+        c: &PerceivedCar,
+        ego_t: f64,
+        (ego_half_length, ego_half_width): (f64, f64),
+    ) -> Option<bool> {
+        let aim = self.last_aim?;
+        if c.s_dot.abs() >= PARKED_MPS
+            || (ego_t - (aim.lane_t + aim.path_offset(aim.d))).abs() > PARKED_ON_PATH_M
+        {
+            return None;
+        }
+        // The station range of the car's centre while the bodies overlap, about the box.
+        let reach = ego_half_length + c.half_length;
+        let at_car = aim.d - c.ds;
+        let nearest = if at_car.abs() <= reach {
+            0.0
+        } else {
+            at_car.abs() - reach
+        };
+        let worst_t = aim.lane_t + aim.offset_at(nearest);
+        let need = ego_half_width + c.half_width + PARKED_CLEARANCE_M;
+        Some(c.t - worst_t >= need)
+    }
+
+    /// The car the bypass is latched on: it is passed by eye.
+    pub(crate) fn bypass_id(&self) -> Option<u32> {
+        self.bypass_on
+    }
+
+    /// The steering command that pursues the lateral position `target_t`.
+    pub(crate) fn steer_to_t(&self, target_t: f64, p: &PerceivedSelf, psi: f64) -> f64 {
+        let ahead = AIM_MIN_M.max(p.speed.max(0.0) * AIM_TIME_S);
+        let alpha = wrap_angle((target_t - p.t).atan2(ahead) - psi);
+        (-self.steer_gain * alpha.sin() / ahead).clamp(-1.0, 1.0)
     }
 
     /// The steering command that pursues the bay path. `psi` is the body yaw from the tangent.
     pub(crate) fn steer_to(&self, aim: BayAim, p: &PerceivedSelf, psi: f64) -> f64 {
         let ahead = AIM_MIN_M.max(p.speed.max(0.0) * AIM_TIME_S);
-        let d_aim = aim.d - ahead;
-        // Before the box the path ends at the box line; pursuing past it stays on it.
-        let approach = aim.d >= 0.0;
-        let off = if approach && d_aim < 0.0 {
-            aim.offset
-        } else {
-            aim.offset_at(d_aim)
-        };
+        let off = aim.aim_offset(ahead);
         let alpha = wrap_angle((aim.lane_t + off - p.t).atan2(ahead) - psi);
         // A bearing to the left (positive) needs a left (negative) steering command.
         (-self.steer_gain * alpha.sin() / ahead).clamp(-1.0, 1.0)
@@ -307,11 +638,23 @@ mod tests {
             lane_t: 15.0,
             offset: 5.0,
             d: 0.0,
+            leaving: false,
         };
         assert_eq!(a.offset_at(0.0), 5.0);
         assert_eq!(a.offset_at(BAY_LENGTH_M), 0.0);
         assert_eq!(a.offset_at(-BAY_LENGTH_M), 0.0);
         assert!(a.offset_at(10.4) < 2.6, "clears the neighbouring car's bay");
+    }
+
+    #[test]
+    fn released_before_the_box_the_aim_is_the_lane() {
+        let a = BayAim {
+            lane_t: 15.0,
+            offset: 5.0,
+            d: 2.0,
+            leaving: true,
+        };
+        assert_eq!(a.aim_offset(4.0), 0.0);
     }
 
     fn car(ds: f64, t: f64, s_dot: f64) -> PerceivedCar {
@@ -325,6 +668,77 @@ mod tests {
             half_length: 2.3,
             half_width: 1.0,
         }
+    }
+
+    #[test]
+    fn approach_caps_follow_the_contract() {
+        assert_eq!(approach_cap(-1.0), Some(PAST_LINE_CAP_MPS));
+        assert_eq!(approach_cap(20.0), Some(TURN_IN_CAP_MPS));
+        assert_eq!(approach_cap(0.0), Some(BOX_CREEP_MPS));
+        let v = approach_cap(40.0).unwrap();
+        assert!((v - (36.0_f64 + 5.0 * 20.0).sqrt()).abs() < 1e-12);
+        assert_eq!(approach_cap(500.0), None);
+    }
+
+    #[test]
+    fn a_parked_car_is_ignored_on_a_clearing_path_and_seen_on_a_converging_one() {
+        let size = (2.36, 1.0);
+        // Lane car passing a parked car at t 20.
+        assert!(parked_clear(
+            20.0,
+            &car(8.0, 20.0, 0.0),
+            (15.0, 8.0, 0.0),
+            size
+        ));
+        // Swinging towards it: 0.25 rad at 9 m/s.
+        assert!(!parked_clear(
+            20.0,
+            &car(9.0, 20.0, 0.0),
+            (17.0, 9.0, 0.25),
+            size
+        ));
+        // Bodies about to overlap with too little across.
+        assert!(!parked_clear(
+            20.0,
+            &car(2.0, 20.0, 0.0),
+            (18.0, 3.0, 0.0),
+            size
+        ));
+        // A moving car is never disregarded.
+        assert!(!parked_clear(
+            20.0,
+            &car(8.0, 20.0, 3.0),
+            (15.0, 8.0, 0.0),
+            size
+        ));
+        // Off the box line: not parked in a bay.
+        assert!(!parked_clear(
+            20.0,
+            &car(8.0, 15.0, 0.0),
+            (10.0, 8.0, 0.0),
+            size
+        ));
+        // Behind and clear across.
+        assert!(parked_clear(
+            20.0,
+            &car(-3.0, 20.0, 0.0),
+            (15.0, 8.0, 0.3),
+            size
+        ));
+    }
+
+    #[test]
+    fn the_bypass_side_and_the_clamp() {
+        // On the lane line: to the right, by the widths and the margin.
+        let t = bypass_target_t(&car(10.0, 15.0, 0.0), 15.0, 3.5, 20.0, 2.5, 1.0);
+        // 15 - 2.6 = 12.4, clamped to the lane's right edge plus the half width.
+        assert!((t - 12.5).abs() < 1e-12);
+        // Standing at t 11.5: to the left.
+        let t = bypass_target_t(&car(10.0, 12.0, 0.0), 15.0, 3.5, 20.0, 2.5, 1.0);
+        assert!((t - 14.6).abs() < 1e-12);
+        // Clamped to the lane's right edge plus the half width.
+        let t = bypass_target_t(&car(10.0, 14.6, 0.0), 15.0, 3.5, 20.0, 2.5, 1.0);
+        assert!((t - 12.5).abs() < 1e-12);
     }
 
     #[test]
@@ -376,6 +790,196 @@ mod tests {
         // The pit line stays well away from it for the preview.
         assert_eq!(
             merge_conflict(10.0, 45.0, 5.0, &car(-10.0, -6.5, 50.0)),
+            None
+        );
+    }
+
+    fn pit_track() -> Track {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/tracks");
+        let mut t = sim_track::load_track(dir.join("aoyama_ring.track.json")).unwrap();
+        let def = sim_track::PitLaneDef::from_json_str(
+            &std::fs::read_to_string(dir.join("aoyama_ring.pit.json")).unwrap(),
+        )
+        .unwrap();
+        t.attach_pit_lane(def);
+        t
+    }
+
+    fn machine() -> PitMachine {
+        let params = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt_proto_a.spec.json"
+        ))
+        .unwrap();
+        PitMachine::new(&params)
+    }
+
+    const BOX_S: f64 = 3895.0;
+
+    fn call(released: bool) -> PitInstruction {
+        PitInstruction {
+            box_s: BOX_S,
+            box_offset_m: 5.0,
+            released,
+        }
+    }
+
+    #[test]
+    fn hold_needs_the_box_across_as_well_as_along() {
+        let t = pit_track();
+        let mut m = machine();
+        // At the line, on the lane's edge: no stop.
+        m.update(Some(&call(false)), &t, (BOX_S, 17.1, 1.0, 0.0));
+        assert_eq!(m.phase(), Some(PitPhase::Approach));
+        // In the box: a stop.
+        m.update(Some(&call(false)), &t, (BOX_S, 20.0, 1.0, 0.0));
+        assert_eq!(m.phase(), Some(PitPhase::Hold));
+        // Displaced, it stays: race control decides.
+        m.update(Some(&call(false)), &t, (BOX_S + 3.0, 16.0, 0.0, 0.0));
+        assert_eq!(m.phase(), Some(PitPhase::Hold));
+        m.update(Some(&call(true)), &t, (BOX_S + 3.0, 16.0, 0.0, 0.0));
+        assert_eq!(m.phase(), Some(PitPhase::Leave));
+    }
+
+    #[test]
+    fn a_stop_short_of_the_line_needs_the_full_dwell() {
+        let t = pit_track();
+        let mut m = machine();
+        for _ in 0..59 {
+            m.update(Some(&call(false)), &t, (BOX_S - 3.0, 20.0, 0.1, 0.0));
+        }
+        assert_eq!(m.phase(), Some(PitPhase::Approach));
+        m.update(Some(&call(false)), &t, (BOX_S - 3.0, 20.0, 0.1, 0.0));
+        assert_eq!(m.phase(), Some(PitPhase::Hold));
+    }
+
+    #[test]
+    fn past_the_line_the_car_gives_up_and_the_hand_back_needs_convergence() {
+        let t = pit_track();
+        let mut m = machine();
+        let c = m
+            .update(Some(&call(false)), &t, (BOX_S + 5.1, 16.0, 1.0, 0.0))
+            .unwrap();
+        assert_eq!(m.phase(), Some(PitPhase::Leave));
+        assert!(c.box_area && c.bay_t.is_some());
+        // Off the lane: the tracker keeps it.
+        for _ in 0..30 {
+            let c = m
+                .update(Some(&call(true)), &t, (BOX_S + 8.0, 17.0, 5.0, 0.0))
+                .unwrap();
+            assert!(c.box_area);
+        }
+        // On the lane, straight: 15 ticks.
+        for k in 0..15 {
+            let c = m
+                .update(Some(&call(true)), &t, (BOX_S + 9.0, 15.0, 5.0, 0.0))
+                .unwrap();
+            assert_eq!(c.box_area, k < 14, "tick {k}");
+        }
+    }
+
+    #[test]
+    fn the_bypass_waits_its_full_time_and_ends_past_the_car() {
+        let t = pit_track();
+        let mut m = machine();
+        let s0 = BOX_S - 60.0;
+        let i = call(false);
+        let mut p = PerceivedSelf::zeroed();
+        p.s = s0;
+        p.t = 15.0;
+        let dead = car(14.0, 15.0, 0.0);
+        let step = |m: &mut PitMachine, p: &PerceivedSelf, c: PerceivedCar| {
+            m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
+            m.bypass(std::iter::once(c), &t, Some(&i), p, 2.36, 1.0)
+        };
+        for k in 0..299 {
+            let b = step(&mut m, &p, dead).unwrap();
+            assert_eq!(b.target_t, None, "tick {k}: stand-off only");
+        }
+        let b = step(&mut m, &p, dead).unwrap();
+        assert_eq!(b.target_t, Some(12.5));
+        assert_eq!(b.cap, BYPASS_TURN_CAP_MPS);
+        assert_eq!(m.bypass_id(), Some(1));
+        // Beside it: the higher cap.
+        p.t = 12.5;
+        let b = step(&mut m, &p, car(0.0, 15.0, 0.0)).unwrap();
+        assert_eq!(b.cap, BYPASS_CAP_MPS);
+        // Past it: back to the lane, then nothing.
+        let b = step(&mut m, &p, car(-7.0, 15.0, 0.0)).unwrap();
+        assert_eq!(b.target_t, Some(15.0));
+        assert_eq!(m.bypass_id(), None);
+        p.t = 15.0;
+        assert_eq!(step(&mut m, &p, car(-9.0, 15.0, 0.0)), None);
+    }
+
+    #[test]
+    fn the_stand_off_keeps_room_behind_a_standing_car_only() {
+        let t = pit_track();
+        let mut m = machine();
+        let i = call(false);
+        let mut p = PerceivedSelf::zeroed();
+        p.s = BOX_S - 100.0;
+        p.t = 15.0;
+        p.speed = 10.0;
+        m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
+        let b = m
+            .bypass(
+                std::iter::once(car(30.0, 15.0, 0.0)),
+                &t,
+                Some(&i),
+                &p,
+                2.36,
+                1.0,
+            )
+            .unwrap();
+        let gap: f64 = 30.0 - (2.36 + 2.3) - 8.0;
+        assert!((b.cap - (2.0 * 2.5 * gap).sqrt()).abs() < 1e-12);
+        // Moving, or in its bay: none.
+        assert_eq!(
+            m.bypass(
+                std::iter::once(car(30.0, 15.0, 5.0)),
+                &t,
+                Some(&i),
+                &p,
+                2.36,
+                1.0
+            ),
+            None
+        );
+        assert_eq!(
+            m.bypass(
+                std::iter::once(car(30.0, 20.0, 0.0)),
+                &t,
+                Some(&i),
+                &p,
+                2.36,
+                1.0
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn on_the_bay_path_the_path_decides_about_a_parked_car() {
+        let t = pit_track();
+        let mut m = machine();
+        let size = (2.36, 1.0);
+        // Leaving box k, 8.6 m past it, on the path; the neighbour 15 m on at t 19.86.
+        let d_past = 8.6;
+        let path_t = 15.0 + 5.0 * smoothstep(1.0 - d_past / BAY_LENGTH_M);
+        m.update(Some(&call(true)), &t, (BOX_S + 1.0, 20.0, 0.0, 0.0));
+        m.update(Some(&call(true)), &t, (BOX_S + d_past, path_t, 0.0, 0.0));
+        assert_eq!(
+            m.path_clears(&car(15.0 - d_past, 19.86, 0.0), path_t, size),
+            Some(true)
+        );
+        // A neighbour intruding into the bay is seen.
+        assert_eq!(
+            m.path_clears(&car(15.0 - d_past - 2.7, 19.0, 0.0), path_t, size),
+            Some(false)
+        );
+        // Off the path: the path does not decide.
+        assert_eq!(
+            m.path_clears(&car(6.4, 19.86, 0.0), path_t + 1.0, size),
             None
         );
     }

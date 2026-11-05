@@ -958,6 +958,7 @@ mod avoidance_path_tests {
             };
             let s_car = self.track.wrap_s(S + STOPPED_DS);
             let car = NeighbourTruth {
+                withdrawn: false,
                 s: s_car,
                 t: self.trajectory.t_at(s_car) + dt,
                 speed: 0.0,

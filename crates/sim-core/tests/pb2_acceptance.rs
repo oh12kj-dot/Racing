@@ -159,9 +159,13 @@ fn pb2_6a_mixed() {
 // ---------------------------------------------------------------------------------------
 
 fn go_6b(label: &'static str, seed: u64, mixed: bool) {
+    go_6b_ticks(label, seed, mixed, identity::DURATION_SIM_TICKS);
+}
+
+fn go_6b_ticks(label: &'static str, seed: u64, mixed: bool, ticks: u64) {
     let result = runner::run(&runner::RunOptions {
         seed,
-        ticks: identity::DURATION_SIM_TICKS,
+        ticks,
         dir: "pb2-accept-6b",
         label,
         require_exposure: false,
@@ -189,17 +193,20 @@ fn go_6b(label: &'static str, seed: u64, mixed: bool) {
     );
 }
 
-/// Not preregistered: Amendment 3's check on an exploration seed, through the pit window.
+/// Not preregistered: a run on an exploration seed, through the pit window. `PB2_EXPLORE_SEED` is
+/// hex, `PB2_EXPLORE_MIXED` = 1 for the mixed field.
 #[test]
 #[ignore = "exploration, not an acceptance run"]
 fn pb2_6b_explore() {
+    let seed = std::env::var("PB2_EXPLORE_SEED").expect("PB2_EXPLORE_SEED");
+    let label: &'static str = Box::leak(format!("x{seed}").into_boxed_str());
     let result = runner::run(&runner::RunOptions {
-        seed: 0x6B0E_0021,
-        ticks: 110_000,
+        seed: u64::from_str_radix(&seed, 16).unwrap(),
+        ticks: 126_000,
         dir: "pb2-explore-6b",
-        label: "6b_explore",
+        label,
         require_exposure: false,
-        mixed: false,
+        mixed: std::env::var("PB2_EXPLORE_MIXED").is_ok(),
         consumables: Some(sim_core::ConsumablesConfig::race_default()),
         pits: true,
     });
@@ -213,6 +220,24 @@ fn pb2_6b_explore() {
             c.detail
         );
     }
+}
+
+/// Read-only diagnostics (procedure contract 10.1): PB2_DIAG_RUN = "seed_hex,ticks,mixed01".
+#[test]
+#[ignore = "diagnostic"]
+fn pb2_6b_diag() {
+    let spec = std::env::var("PB2_DIAG_RUN").expect("PB2_DIAG_RUN");
+    let v: Vec<&str> = spec.split(',').collect();
+    let _ = runner::run(&runner::RunOptions {
+        seed: u64::from_str_radix(v[0], 16).unwrap(),
+        ticks: v[1].parse().unwrap(),
+        dir: "pb2-diag-6b",
+        label: "diag",
+        require_exposure: false,
+        mixed: v[2] == "1",
+        consumables: Some(sim_core::ConsumablesConfig::race_default()),
+        pits: true,
+    });
 }
 
 /// The perf row (contract section 7): R2 with and without pits, one after the other. Run alone.
@@ -240,6 +265,108 @@ fn pb2_6b_perf() {
         wall[1],
         wall[1] / wall[0]
     );
+}
+
+// Procedure contract 10.5: T1-T4 with the R2 field, T5-T6 mixed, REG the named check.
+const PROC_TICKS: u64 = 126_000;
+
+#[test]
+#[ignore = "procedure acceptance T1"]
+fn pb2_6b_t1() {
+    go_6b_ticks("6b_t1", 0x6B0A_0001, false, PROC_TICKS);
+}
+#[test]
+#[ignore = "procedure acceptance T2"]
+fn pb2_6b_t2() {
+    go_6b_ticks("6b_t2", 0x6B0A_0002, false, PROC_TICKS);
+}
+#[test]
+#[ignore = "procedure acceptance T3"]
+fn pb2_6b_t3() {
+    go_6b_ticks("6b_t3", 0x6B0A_0003, false, PROC_TICKS);
+}
+#[test]
+#[ignore = "procedure acceptance T4"]
+fn pb2_6b_t4() {
+    go_6b_ticks("6b_t4", 0x6B0A_0004, false, PROC_TICKS);
+}
+#[test]
+#[ignore = "procedure acceptance T5"]
+fn pb2_6b_t5() {
+    go_6b_ticks("6b_t5", 0x6B0A_0005, true, PROC_TICKS);
+}
+#[test]
+#[ignore = "procedure acceptance T6"]
+fn pb2_6b_t6() {
+    go_6b_ticks("6b_t6", 0x6B0A_0006, true, PROC_TICKS);
+}
+/// F4: T1 a second time in its own directory; the digests are compared by `pb2_6b_pool`.
+#[test]
+#[ignore = "procedure acceptance F4, T1 rerun"]
+fn pb2_6b_t1_again() {
+    go_6b_ticks("6b_t1_again", 0x6B0A_0001, false, PROC_TICKS);
+}
+#[test]
+#[ignore = "procedure acceptance REG, the named regression check"]
+fn pb2_6b_reg() {
+    go_6b_ticks("6b_reg", 0x6B0E_0021, false, PROC_TICKS);
+}
+
+/// The pool's rated rows (contract 10.5) over T1-T6, R1, R2, mixed, and F4.
+#[test]
+#[ignore = "procedure acceptance verdict: after the races"]
+fn pb2_6b_pool() {
+    let dir =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/pb2-accept-6b");
+    let read = |label: &str| -> Vec<u32> {
+        std::fs::read_to_string(dir.join(format!("{label}.pitrow")))
+            .unwrap_or_else(|_| panic!("{label}.pitrow"))
+            .split_whitespace()
+            .map(|x| x.parse().unwrap())
+            .collect()
+    };
+    let sum = |labels: &[&str]| {
+        let mut t = vec![0u32; 6];
+        for l in labels {
+            for (a, b) in t.iter_mut().zip(read(l)) {
+                *a += b;
+            }
+        }
+        t
+    };
+    let ts = ["6b_t1", "6b_t2", "6b_t3", "6b_t4", "6b_t5", "6b_t6"];
+    let all = [
+        "6b_t1", "6b_t2", "6b_t3", "6b_t4", "6b_t5", "6b_t6", "6b_r1", "6b_r2", "6b_mixed",
+    ];
+    let names = [
+        "ServedOffMark",
+        "Unserved",
+        "UnsafeRelease",
+        "pit contact",
+        "forced",
+        "ended stops",
+    ];
+    let limits = [10u32, 2, 2, 4, 2];
+    let (p, t) = (sum(&all), sum(&ts));
+    let mut ok = true;
+    for k in 0..5 {
+        let pass = p[k] <= limits[k];
+        ok &= pass;
+        println!(
+            "POOL {}: {} of {} stops (limit {}), T only {} of {}: {}",
+            names[k],
+            p[k],
+            p[5],
+            limits[k],
+            t[k],
+            t[5],
+            if pass { "PASS" } else { "FAIL" }
+        );
+    }
+    let digest = |l: &str| std::fs::read_to_string(dir.join(format!("{l}.digest"))).unwrap();
+    let same = digest("6b_t1") == digest("6b_t1_again");
+    println!("F4 T1 rerun digest equal: {same}");
+    assert!(ok && same);
 }
 
 #[test]

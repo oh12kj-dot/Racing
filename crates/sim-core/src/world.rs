@@ -264,6 +264,8 @@ pub struct World {
     car_pit_line: Vec<Option<usize>>,
     /// `vehicles`-parallel. The current pit call.
     pit_calls: Vec<Option<PitInstruction>>,
+    /// Cars the marshals have cleared from the pit surface (procedure contract section 8).
+    withdrawn: Vec<bool>,
     /// `vehicles`-parallel. Fits seen and the lap of the last fit (dash `stint_laps`).
     tyre_fit: Vec<(u32, u32)>,
     tick: u64,
@@ -298,6 +300,7 @@ impl World {
             pit_lines: Vec::new(),
             car_pit_line: Vec::new(),
             pit_calls: Vec::new(),
+            withdrawn: Vec::new(),
             tyre_fit: Vec::new(),
             tick: 0,
             sim_tick: 0,
@@ -486,6 +489,20 @@ impl World {
                 },
             ));
         }
+    }
+
+    /// The marshals have cleared car `id` from the pit surface. It stays in `vehicles`, held by
+    /// its race control, but takes part in no contact, no wake and no other car's perception.
+    /// Writes no vehicle state. The view layer hides it.
+    pub fn withdraw(&mut self, id: VehicleId) {
+        if let Some(slot) = self.withdrawn.get_mut(id.0) {
+            *slot = true;
+        }
+    }
+
+    /// Whether car `id` has been withdrawn.
+    pub fn is_withdrawn(&self, id: VehicleId) -> bool {
+        self.withdrawn.get(id.0).copied().unwrap_or(false)
     }
 
     /// Sets or clears car `id`'s pit call. Make the call before the road and clear it after,
@@ -797,6 +814,7 @@ impl World {
         self.car_family.push(None);
         self.car_pit_line.push(None);
         self.pit_calls.push(None);
+        self.withdrawn.push(false);
         self.tyre_fit.push((0, 0));
         self.dash_held.push(None);
         self.blue_flags.push(None);
@@ -830,18 +848,19 @@ impl World {
             aero_wake_enabled,
             last_aero_wakes,
             tick,
+            withdrawn,
             ..
         } = self;
 
         // 車車間接触（TASK-3-7b）。前 tick 終了時点の位置・速度から今 tick 分を
         // まとめて計算する（`docs/phase-3-contact.md` §1・§5）。車が 1 台以下なら
         // 空スライスのみで、既存の単独走行経路とビット単位で不変。
-        let external_forces = crate::contact::compute_external_forces(track, vehicles);
+        let external_forces = crate::contact::compute_external_forces(track, vehicles, withdrawn);
 
         // 空力ウェイク（TASK-4-6）。接触外力と同じく tick 先頭のスナップショットから
         // 全車ぶんを一括計算し、車ループ内で逐次更新しない（決定性・処理順非依存）。
         *last_aero_wakes = if *aero_wake_enabled {
-            crate::wake::compute_aero_wakes(track, vehicles)
+            crate::wake::compute_aero_wakes_masked(track, vehicles, withdrawn)
         } else {
             vec![sim_vehicle::AeroWake::NEUTRAL; vehicles.len()]
         };
@@ -940,6 +959,7 @@ impl World {
             let v = entry.vehicle.state().velocity;
             let dims = entry.vehicle.params().dimensions;
             neighbours.push(NeighbourTruth {
+                withdrawn: self.withdrawn[i],
                 id: i as u32,
                 s,
                 t: entry.coord.t,

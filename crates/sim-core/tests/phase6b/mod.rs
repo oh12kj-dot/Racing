@@ -5,7 +5,7 @@
 
 use sim_core::{VehicleEntry, VehicleId, World};
 use sim_driver::PitInstruction;
-use sim_race::{PitCarInput, PitControl, PitPlan, PitRules};
+use sim_race::{PitCarInput, PitControl, PitPlan, PitRules, RaceControl};
 use sim_track::{PitLaneDef, Track};
 use sim_vehicle::{ServiceRequest, WheelIndex};
 
@@ -47,6 +47,7 @@ pub struct PitWiring {
     pub refuel_kg: f64,
     held_call: Vec<bool>,
     requested: Vec<bool>,
+    retired_on_pit: Vec<u32>,
 }
 
 impl PitWiring {
@@ -58,6 +59,7 @@ impl PitWiring {
             refuel_kg: 0.0,
             held_call: vec![false; n],
             requested: vec![false; n],
+            retired_on_pit: vec![0; n],
         }
     }
 
@@ -112,6 +114,38 @@ impl PitWiring {
             }
             self.held_call[i] = called;
         }
+    }
+
+    /// Race-control duties of the procedure (contract 5, 7.2, 8), after [`PitWiring::update`]: a
+    /// car holding a call is under race control's deadlines, not the stall rule; a stuck car is
+    /// retired; a retired car on the pit surface is withdrawn after 60 s. Returns what happened.
+    pub fn race_control(
+        &mut self,
+        world: &mut World,
+        rc: &mut RaceControl,
+        tick: u64,
+    ) -> Vec<(usize, &'static str)> {
+        let mut log = Vec::new();
+        for i in 0..self.held_call.len() {
+            let id = VehicleId(i);
+            if self.held_call[i] && !rc.is_retired(i) {
+                rc.hold_progress(i, world.vehicles()[i].coord.s, tick);
+            }
+            if self.ctl.wants_retire(i) && !rc.is_retired(i) {
+                rc.retire(i);
+                log.push((i, "retired"));
+            }
+            let on_pit = world.track().surface_at(world.vehicles()[i].coord)
+                == sim_track::SurfaceKind::PitLane;
+            if rc.is_retired(i) && on_pit && !world.is_withdrawn(id) {
+                self.retired_on_pit[i] += 1;
+                if self.retired_on_pit[i] >= 3600 {
+                    world.withdraw(id);
+                    log.push((i, "withdrawn"));
+                }
+            }
+        }
+        log
     }
 
     /// Cars holding a pit call, for filtering blue flags.

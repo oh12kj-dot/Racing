@@ -1682,6 +1682,7 @@ mod tests {
             self.transport.update(tick, signal);
             let wrap = |s: f64| fx.track.wrap_s(s);
             let mut truth = vec![NeighbourTruth {
+                withdrawn: false,
                 id: 0,
                 s: wrap(self.ego_s),
                 t: self.ego_t,
@@ -1694,6 +1695,7 @@ mod tests {
             }];
             for c in &self.cars {
                 truth.push(NeighbourTruth {
+                    withdrawn: false,
                     id: c.id,
                     s: wrap(c.s),
                     t: c.t,

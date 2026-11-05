@@ -37,6 +37,7 @@ impl Fx {
     fn view(&self, ego_s: f64, ds: f64, speed: f64) -> TrafficView {
         let mut buf = SnapshotBuffer::new(0);
         let car = NeighbourTruth {
+            withdrawn: false,
             s: self.track.wrap_s(ego_s + ds),
             t: 0.0,
             speed,

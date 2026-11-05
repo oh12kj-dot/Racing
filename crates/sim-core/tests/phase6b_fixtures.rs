@@ -99,6 +99,7 @@ fn run_solo_def(
             PitPlan {
                 stop_lap: vec![lap],
                 tyre_time_s: vec![TYRE_TIME_S],
+                box_index: vec![0],
             },
         );
         p.refuel_kg = refuel_kg;
@@ -262,6 +263,7 @@ fn p5_adjacent_boxes() {
         PitPlan {
             stop_lap: vec![2; N],
             tyre_time_s: vec![TYRE_TIME_S; N],
+            box_index: (0..N as u32).collect(),
         },
     );
     let length = w.track().length();
@@ -379,6 +381,7 @@ fn small_race(seed: u64, trace: bool) -> bool {
             green = Some(tick);
         }
         p.update(&mut w, green, &|i| rc.is_retired(i));
+        p.race_control(&mut w, &mut rc, tick);
         let holds: Vec<_> = (0..N)
             .map(|i| rc.is_held(i).then_some(sim_core::STATIONARY_HOLD))
             .collect();
@@ -489,6 +492,7 @@ fn probe_explore() {
         PitPlan {
             stop_lap: vec![2],
             tyre_time_s: vec![TYRE_TIME_S],
+            box_index: vec![0],
         },
     );
     let mut last = None;
@@ -592,6 +596,7 @@ fn diag_small_race() {
             green = Some(tick);
         }
         p.update(&mut w, green, &|i| rc.is_retired(i));
+        p.race_control(&mut w, &mut rc, tick);
         let holds: Vec<_> = (0..N)
             .map(|i| rc.is_held(i).then_some(sim_core::STATIONARY_HOLD))
             .collect();
@@ -647,6 +652,7 @@ fn diag_where_wheels_leave() {
         PitPlan {
             stop_lap: vec![3],
             tyre_time_s: vec![TYRE_TIME_S],
+            box_index: vec![0],
         },
     );
     let mut printed = 0;

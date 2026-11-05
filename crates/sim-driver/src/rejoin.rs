@@ -438,7 +438,7 @@ impl Rejoin {
     }
 
     /// Ends the episode; the counters and the Beached latch stay.
-    fn end_episode(&mut self) {
+    pub(crate) fn end_episode(&mut self) {
         self.active = false;
         self.clear_ticks = 0;
         self.crawling = false;

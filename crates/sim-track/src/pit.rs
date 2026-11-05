@@ -7,6 +7,18 @@
 /// The approach ramp of [`PitLaneDef::cap_at`] reaches this far before the cap zone [m].
 const ENTRY_RAMP_M: f64 = 300.0;
 
+/// Where a car is against its box (`docs/phase-6b-pit-procedure.md` section 5). The one
+/// definition, for the Driver and race control.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BoxClass {
+    /// On its mark.
+    OnMark,
+    /// In its own box and clear of the lane, off the mark.
+    OffMark,
+    /// Neither.
+    Outside,
+}
+
 /// A pit lane. Distances run along `+s` and may cross start/finish.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -82,6 +94,21 @@ impl PitLaneDef {
     pub fn in_cap_zone(&self, s: f64, length: f64) -> bool {
         let start = (self.limit_start_s - self.cap_lead_m).rem_euclid(length);
         Self::ahead(start, s, length) <= Self::ahead(start, self.limit_end_s, length)
+    }
+
+    /// Where a car at `(s, t)` is against the box at `box_s`.
+    pub fn box_class(&self, s: f64, t: f64, box_s: f64, length: f64) -> BoxClass {
+        let ds = (s - box_s).rem_euclid(length);
+        let ds = if ds > 0.5 * length { ds - length } else { ds };
+        let dt = t - self.box_t;
+        if ds.abs() <= 1.0 && dt.abs() <= 0.75 {
+            BoxClass::OnMark
+        } else if ds.abs() <= 5.0 && t >= self.box_t - 2.5 && t <= self.box_t + self.bay_half_width
+        {
+            BoxClass::OffMark
+        } else {
+            BoxClass::Outside
+        }
     }
 
     /// The pit line's station cap [m/s]: the cap in its zone and an approach ramp at
@@ -222,6 +249,31 @@ mod tests {
             cap_lead_m: 20.0,
             entry_decel_mps2: 8.0,
         }
+    }
+
+    #[test]
+    fn box_class_at_each_boundary_and_across_start_finish() {
+        let d = def();
+        let l = 4138.0;
+        let c = |s, t, b| d.box_class(s, t, b, l);
+        assert_eq!(c(1000.0, d.box_t, 1000.0), BoxClass::OnMark);
+        assert_eq!(c(1001.0, d.box_t + 0.75, 1000.0), BoxClass::OnMark);
+        assert_eq!(c(1001.01, d.box_t, 1000.0), BoxClass::OffMark);
+        assert_eq!(c(1000.0, d.box_t + 0.76, 1000.0), BoxClass::OffMark);
+        assert_eq!(c(1005.0, d.box_t, 1000.0), BoxClass::OffMark);
+        assert_eq!(c(1005.01, d.box_t, 1000.0), BoxClass::Outside);
+        assert_eq!(c(1000.0, d.box_t - 2.5, 1000.0), BoxClass::OffMark);
+        assert_eq!(c(1000.0, d.box_t - 2.51, 1000.0), BoxClass::Outside);
+        assert_eq!(
+            c(1000.0, d.box_t + d.bay_half_width, 1000.0),
+            BoxClass::OffMark
+        );
+        assert_eq!(
+            c(1000.0, d.box_t + d.bay_half_width + 0.01, 1000.0),
+            BoxClass::Outside
+        );
+        assert_eq!(c(4137.5, d.box_t, 0.2), BoxClass::OnMark);
+        assert_eq!(c(2.0, d.box_t, 4136.0), BoxClass::OffMark);
     }
 
     #[test]

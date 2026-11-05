@@ -5,7 +5,7 @@
 //! touch the classification (invariant 7).
 
 use sim_math::Rng;
-use sim_track::PitLaneDef;
+use sim_track::{BoxClass, PitLaneDef};
 
 /// The pit rules of a race.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -39,10 +39,19 @@ const DONE_AFTER_ROAD_M: f64 = 300.0;
 const STOPPED_OUTSIDE_S: f64 = 5.0;
 /// Standing still [m/s].
 const STOPPED_MPS: f64 = 0.1;
-/// In the box: within this along the lane [m] ...
-const IN_BOX_DS_M: f64 = 2.5;
-/// ... and this across [m].
-const IN_BOX_DT_M: f64 = 2.5;
+/// A released car counts as moving for this long even if it stands [ticks].
+const RELEASED_ROLLING_TICKS: u64 = 300;
+/// Past the box by more than this while called, the stop is over [m].
+const PAST_BOX_M: f64 = 5.0;
+/// Near the box: within this along the lane [m].
+const NEAR_BOX_M: f64 = 5.0;
+/// An off-mark stop takes this much longer: the crew moves its equipment [s].
+const OFF_MARK_EXTRA_S: f64 = 3.0;
+/// A stop not released this long after first entering the limit zone is released at once [s].
+const STOP_DEADLINE_S: f64 = 180.0;
+/// Released and moved less than `STUCK_MOVE_M` for this long: the car is stuck [s].
+const STUCK_S: f64 = 60.0;
+const STUCK_MOVE_M: f64 = 0.5;
 /// After a release, a car this close alongside is an unsafe release: along [m] ...
 const UNSAFE_DS_M: f64 = 5.0;
 /// ... across [m] ...
@@ -58,6 +67,8 @@ pub struct PitPlan {
     pub stop_lap: Vec<u32>,
     /// Each car's tyre change time [s].
     pub tyre_time_s: Vec<f64>,
+    /// Each car's box index.
+    pub box_index: Vec<u32>,
 }
 
 impl PitPlan {
@@ -74,6 +85,7 @@ impl PitPlan {
         PitPlan {
             stop_lap,
             tyre_time_s,
+            box_index: (0..n as u32).collect(),
         }
     }
 }
@@ -119,8 +131,21 @@ pub enum PitViolation {
     MissedWindow,
     /// A car alongside just after the release.
     UnsafeRelease,
-    /// Stationary outside the box while called.
+    /// Stationary near the box, not in it, while called.
     StoppedOutsideBox,
+    /// The stop ended without service.
+    StopUnserved,
+}
+
+/// How a stop ended (`docs/phase-6b-pit-procedure.md` section 7.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StopOutcome {
+    /// Served on its mark.
+    Served,
+    /// Served in its own box, off the mark.
+    ServedOffMark,
+    /// Left without service.
+    Unserved,
 }
 
 #[derive(Clone, Debug)]
@@ -134,6 +159,12 @@ struct Car {
     stopped_outside_ticks: u64,
     stops: u32,
     max_zone_speed: f64,
+    zone_entered: Option<u64>,
+    outcome: Option<StopOutcome>,
+    forced: bool,
+    progress_s: f64,
+    progress_tick: u64,
+    wants_retire: bool,
 }
 
 /// Pit race control of a field.
@@ -166,6 +197,12 @@ impl PitControl {
                     stopped_outside_ticks: 0,
                     stops: 0,
                     max_zone_speed: 0.0,
+                    zone_entered: None,
+                    outcome: None,
+                    forced: false,
+                    progress_s: 0.0,
+                    progress_tick: 0,
+                    wants_retire: false,
                 };
                 n
             ],
@@ -176,7 +213,7 @@ impl PitControl {
     /// The box of car `i`: `(box_s, box_offset_m from the fast lane)`.
     pub fn box_of(&self, i: usize) -> (f64, f64) {
         (
-            self.def.box_s(i as u32, self.length),
+            self.def.box_s(self.plan.box_index[i], self.length),
             self.def.box_t - self.def.lane_t,
         )
     }
@@ -228,35 +265,65 @@ impl PitControl {
                     }
                 }
                 PitState::Called => {
-                    let in_box = c.speed < STOPPED_MPS
-                        && d_box.abs() <= IN_BOX_DS_M
-                        && (c.t - self.def.box_t).abs() <= IN_BOX_DT_M;
-                    if in_box {
+                    let (box_s, _) = self.box_of(i);
+                    let class = self.def.box_class(c.s, c.t, box_s, self.length);
+                    let in_box = class != BoxClass::Outside;
+                    let stopped = c.speed < STOPPED_MPS;
+                    let ds = -d_box;
+                    let per_s = self.rules.ticks_per_s;
+                    if self.def.in_limit_zone(c.s, self.length) {
+                        self.cars[i].zone_entered.get_or_insert(tick);
+                    }
+                    if stopped && in_box {
                         let car = &mut self.cars[i];
                         car.stationary_from.get_or_insert(tick);
                         car.stationary_ticks += 1;
-                        car.stopped_outside_ticks = 0;
-                    } else if c.speed < STOPPED_MPS {
-                        let car = &mut self.cars[i];
-                        car.stopped_outside_ticks += 1;
-                        if car.stopped_outside_ticks as f64
-                            == STOPPED_OUTSIDE_S * self.rules.ticks_per_s
-                        {
-                            self.violations
-                                .push((tick, i, PitViolation::StoppedOutsideBox));
-                        }
-                    } else {
-                        self.cars[i].stopped_outside_ticks = 0;
                     }
+                    let near_outside = stopped && !in_box && ds.abs() <= NEAR_BOX_M;
+                    self.cars[i].stopped_outside_ticks = if near_outside {
+                        self.cars[i].stopped_outside_ticks + 1
+                    } else {
+                        0
+                    };
                     let car = &self.cars[i];
                     let service_done = c.services_done > car.services_at_call;
-                    let waited = car.stationary_ticks as f64
-                        >= self.rules.min_stationary_s * self.rules.ticks_per_s;
-                    if in_box && service_done && waited && self.lane_clear(i, cars) {
-                        let car = &mut self.cars[i];
-                        car.state = PitState::Released;
-                        car.released_tick = Some(tick);
-                        car.stops += 1;
+                    let need_s = self.rules.min_stationary_s
+                        + if class == BoxClass::OffMark {
+                            OFF_MARK_EXTRA_S
+                        } else {
+                            0.0
+                        };
+                    let waited = car.stationary_ticks as f64 >= need_s * per_s;
+                    let served = |class: BoxClass| {
+                        if class == BoxClass::OnMark {
+                            StopOutcome::Served
+                        } else {
+                            StopOutcome::ServedOffMark
+                        }
+                    };
+                    let deadline = car
+                        .zone_entered
+                        .is_some_and(|z| (tick - z) as f64 >= STOP_DEADLINE_S * per_s);
+                    if stopped && in_box && service_done && waited && self.lane_clear(i, tick, cars)
+                    {
+                        self.release(i, tick, c.s, served(class));
+                    } else if car.stopped_outside_ticks as f64 == STOPPED_OUTSIDE_S * per_s {
+                        self.violations
+                            .push((tick, i, PitViolation::StoppedOutsideBox));
+                        self.violations.push((tick, i, PitViolation::StopUnserved));
+                        self.release(i, tick, c.s, StopOutcome::Unserved);
+                    } else if ds > PAST_BOX_M {
+                        self.violations.push((tick, i, PitViolation::StopUnserved));
+                        self.release(i, tick, c.s, StopOutcome::Unserved);
+                    } else if deadline {
+                        let outcome = if service_done {
+                            served(class)
+                        } else {
+                            self.violations.push((tick, i, PitViolation::StopUnserved));
+                            StopOutcome::Unserved
+                        };
+                        self.release(i, tick, c.s, outcome);
+                        self.cars[i].forced = true;
                     }
                 }
                 PitState::Released => {
@@ -266,6 +333,14 @@ impl PitControl {
                             self.cars[i].released_tick = Some(released.saturating_sub(watch + 1));
                             self.violations.push((tick, i, PitViolation::UnsafeRelease));
                         }
+                    }
+                    let car = &mut self.cars[i];
+                    if (c.s - car.progress_s).abs() >= STUCK_MOVE_M {
+                        car.progress_s = c.s;
+                        car.progress_tick = tick;
+                    } else if (tick - car.progress_tick) as f64 >= STUCK_S * self.rules.ticks_per_s
+                    {
+                        car.wants_retire = true;
                     }
                     let past_road = (c.s - self.def.exit_end_s).rem_euclid(self.length);
                     if !self.def.on_road(c.s, self.length)
@@ -280,7 +355,19 @@ impl PitControl {
         }
     }
 
-    fn lane_clear(&self, i: usize, cars: &[PitCarInput]) -> bool {
+    fn release(&mut self, i: usize, tick: u64, s: f64, outcome: StopOutcome) {
+        let car = &mut self.cars[i];
+        car.state = PitState::Released;
+        car.released_tick = Some(tick);
+        car.outcome = Some(outcome);
+        car.progress_s = s;
+        car.progress_tick = tick;
+        if outcome != StopOutcome::Unserved {
+            car.stops += 1;
+        }
+    }
+
+    fn lane_clear(&self, i: usize, tick: u64, cars: &[PitCarInput]) -> bool {
         let (box_s, _) = self.box_of(i);
         cars.iter().enumerate().all(|(j, o)| {
             if j == i || o.retired {
@@ -299,7 +386,13 @@ impl PitControl {
             // already released counts as moving before it rolls (Amendment 2).
             let in_band = o.t >= self.def.lane_t - RELEASE_LANE_HALF_M
                 && o.t <= self.def.box_t + self.def.bay_half_width;
-            let moving = o.speed > STOPPED_MPS || self.cars[j].state == PitState::Released;
+            // A released car counts as moving before it rolls, not for good: one that stands holds
+            // no release, or it and a car it waits for would wait for each other.
+            let rolling_soon = self.cars[j].state == PitState::Released
+                && self.cars[j]
+                    .released_tick
+                    .is_some_and(|r| tick - r <= RELEASED_ROLLING_TICKS);
+            let moving = o.speed > STOPPED_MPS || rolling_soon;
             !(in_band && moving && d >= -RELEASE_BEHIND_M && d <= RELEASE_AHEAD_M)
         })
     }
@@ -314,6 +407,29 @@ impl PitControl {
             let d = d.min(self.length - d);
             d <= UNSAFE_DS_M && (o.t - me.t).abs() <= UNSAFE_DT_M && o.speed > STOPPED_MPS
         })
+    }
+
+    /// Calls car `i` now, wherever it is (fixtures that start a car near its box).
+    pub fn call_now(&mut self, i: usize, tick: u64, services_done: u32) {
+        let car = &mut self.cars[i];
+        car.state = PitState::Called;
+        car.called_tick = Some(tick);
+        car.services_at_call = services_done;
+    }
+
+    /// How the car's stop ended, once it has.
+    pub fn outcome(&self, i: usize) -> Option<StopOutcome> {
+        self.cars[i].outcome
+    }
+
+    /// Whether the car was released by the stop's deadline.
+    pub fn forced_release(&self, i: usize) -> bool {
+        self.cars[i].forced
+    }
+
+    /// Whether the car is stuck after its release and should be retired.
+    pub fn wants_retire(&self, i: usize) -> bool {
+        self.cars[i].wants_retire
     }
 
     /// The car's state.
@@ -334,6 +450,11 @@ impl PitControl {
     /// Completed stops of the car.
     pub fn stops(&self, i: usize) -> u32 {
         self.cars[i].stops
+    }
+
+    /// The tick the car was released.
+    pub fn released_tick(&self, i: usize) -> Option<u64> {
+        self.cars[i].released_tick
     }
 
     /// The tick the car was called.
@@ -408,6 +529,7 @@ mod tests {
             PitPlan {
                 stop_lap: vec![lap; n],
                 tyre_time_s: vec![1.0; n],
+                box_index: (0..n as u32).collect(),
             },
             L,
         )
@@ -529,6 +651,26 @@ mod tests {
     }
 
     #[test]
+    fn a_released_car_that_stands_holds_no_release_after_five_seconds() {
+        let mut c = called(2);
+        let (box0, _) = c.box_of(0);
+        let a = car(1, box0, 20.0, 0.0, 1);
+        let b = car(1, box0 + 15.0, 20.0, 0.0, 1);
+        for k in 0..121 {
+            c.update(1001 + k, Some(0), &[a, b]);
+        }
+        assert!(c.is_released(0) && !c.is_released(1));
+        // Car 0 pulled up behind car 1's bay and stands there.
+        let stuck = car(1, box0 + 8.0, 17.8, 0.0, 1);
+        for k in 121..420 {
+            c.update(1001 + k, Some(0), &[stuck, b]);
+        }
+        assert!(!c.is_released(1), "within 5 s of the release");
+        c.update(1001 + 425, Some(0), &[stuck, b]);
+        assert!(c.is_released(1));
+    }
+
+    #[test]
     fn no_release_without_the_service() {
         let mut c = called(1);
         let (box_s, _) = c.box_of(0);
@@ -549,17 +691,96 @@ mod tests {
     }
 
     #[test]
-    fn stopped_outside_the_box_is_recorded_once() {
+    fn standing_near_the_box_but_outside_it_ends_the_stop_unserved_once() {
         let mut c = called(1);
-        for k in 0..400 {
-            c.update(1001 + k, Some(0), &[car(1, 3800.0, 15.0, 0.0, 0)]);
+        let (box_s, _) = c.box_of(0);
+        // On the lane beside the box: 299 ticks is not yet 5 s.
+        for k in 0..299 {
+            c.update(1001 + k, Some(0), &[car(1, box_s, 15.0, 0.0, 0)]);
         }
-        let n = c
-            .violations()
-            .iter()
-            .filter(|v| v.2 == PitViolation::StoppedOutsideBox)
-            .count();
-        assert_eq!(n, 1);
+        assert_eq!(c.state(0), PitState::Called);
+        for k in 299..400 {
+            c.update(1001 + k, Some(0), &[car(1, box_s, 15.0, 0.0, 0)]);
+        }
+        assert_eq!(c.state(0), PitState::Released);
+        assert_eq!(c.outcome(0), Some(StopOutcome::Unserved));
+        assert_eq!(c.stops(0), 0);
+        let count = |k| c.violations().iter().filter(|v| v.2 == k).count();
+        assert_eq!(count(PitViolation::StoppedOutsideBox), 1);
+        assert_eq!(count(PitViolation::StopUnserved), 1);
+    }
+
+    #[test]
+    fn standing_in_a_queue_before_the_box_is_no_violation() {
+        let mut c = called(1);
+        let (box_s, _) = c.box_of(0);
+        for k in 0..2000 {
+            c.update(1001 + k, Some(0), &[car(1, box_s - 30.0, 15.0, 0.0, 0)]);
+        }
+        assert_eq!(c.state(0), PitState::Called);
+        assert!(c.violations().is_empty());
+    }
+
+    #[test]
+    fn an_off_mark_stop_is_served_three_seconds_later() {
+        let mut c = called(1);
+        let (box_s, _) = c.box_of(0);
+        let me = car(1, box_s + 2.7, 20.4, 0.0, 1);
+        // min_stationary 2 s + 3 s = 300 ticks.
+        for k in 0..299 {
+            c.update(1001 + k, Some(0), &[me]);
+        }
+        assert_eq!(c.state(0), PitState::Called);
+        c.update(1300, Some(0), &[me]);
+        assert_eq!(c.outcome(0), Some(StopOutcome::ServedOffMark));
+        assert_eq!(c.stops(0), 1);
+    }
+
+    #[test]
+    fn past_the_box_while_called_ends_the_stop_unserved() {
+        let mut c = called(1);
+        let (box_s, _) = c.box_of(0);
+        c.update(1001, Some(0), &[car(1, box_s + 5.1, 15.0, 10.0, 0)]);
+        assert_eq!(c.outcome(0), Some(StopOutcome::Unserved));
+    }
+
+    #[test]
+    fn the_deadline_releases_at_exactly_180_s_whatever_the_lane() {
+        let mut c = called(2);
+        let (box_s, _) = c.box_of(0);
+        // Served in the box, a car always on the lane behind holds the release.
+        let me = car(1, box_s, 20.0, 0.0, 1);
+        let traffic = car(1, box_s - 20.0, 15.0, 16.0, 0);
+        let z = 2000u64;
+        for k in 0..(180 * 60) {
+            c.update(z + k, Some(0), &[me, traffic]);
+        }
+        assert_eq!(c.state(0), PitState::Called);
+        assert!(!c.forced_release(0));
+        c.update(z + 180 * 60, Some(0), &[me, traffic]);
+        assert_eq!(c.state(0), PitState::Released);
+        assert!(c.forced_release(0));
+        assert_eq!(c.outcome(0), Some(StopOutcome::Served));
+    }
+
+    #[test]
+    fn a_car_stuck_after_its_release_wants_retiring_at_60_s() {
+        let mut c = called(1);
+        let (box_s, _) = c.box_of(0);
+        let me = car(1, box_s, 20.0, 0.0, 1);
+        let mut t = 1001;
+        while c.state(0) != PitState::Released {
+            c.update(t, Some(0), &[me]);
+            t += 1;
+        }
+        let released = c.released_tick(0).unwrap();
+        for k in t..(released + 3600) {
+            c.update(k, Some(0), &[me]);
+            assert!(!c.wants_retire(0));
+        }
+        c.update(released + 3600, Some(0), &[me]);
+        assert!(c.wants_retire(0));
+        assert_eq!(c.outcome(0), Some(StopOutcome::Served), "no second outcome");
     }
 
     #[test]
@@ -576,7 +797,10 @@ mod tests {
             Some(0),
             &[car(1, box_s, 18.0, 3.0, 1), car(1, box_s, 17.0, 16.0, 0)],
         );
-        assert_eq!(c.violations()[0].2, PitViolation::UnsafeRelease);
+        assert!(c
+            .violations()
+            .iter()
+            .any(|v| v.2 == PitViolation::UnsafeRelease));
         // Amendment 2: the call lasts 300 m past the exit road.
         c.update(1141, Some(0), &[car(2, 600.0, -6.0, 50.0, 1), far]);
         assert_eq!(c.state(0), PitState::Released);

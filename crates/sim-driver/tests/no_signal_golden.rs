@@ -91,6 +91,7 @@ fn run(
         let mut neighbours = Vec::new();
         if let (Some(ls), Some((_, lv))) = (lead_s, lead) {
             neighbours.push(NeighbourTruth {
+                withdrawn: false,
                 s: track.wrap_s(ls),
                 t: line.trajectory.t_at(track.wrap_s(ls)),
                 speed: lv,

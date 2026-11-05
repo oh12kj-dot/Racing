@@ -1,0 +1,321 @@
+# Phase 6B — Pit procedure: Design Contract (Opus, 2026-11-05)
+
+Current-state contract for the whole stop, from lane to box and back. Written by an Opus specialist who did not write the code. Evidence read: `docs/phase-6b-results.md`, `docs/evidence/phase-6b/`, code at 02b4965 (behaviour of 0df75d8).
+
+**Replaces in `docs/phase-6b-pits.md`:** section 4 (Driver), section 6's release, `in box` and violation rules, section 7's fixtures-and-races acceptance as the 6B gate, section 9 items 2 and 3 (release gate wording stays as amended by 10.2; item 3's filter is removed). **Stays in force:** sections 1-3, 5, section 6's plan, window and DNF, section 8, 9 items 1 and 4, 10 items 1 and 3, 11 (geometry, pit line, service, plan, exit give-way, limiter, entry ramp). The amendment count of that document no longer applies.
+
+## 1. Verdict
+
+**APPROVED WITH NOTES** (Opus gate, CLAUDE.md section 2).
+
+- **`crates/sim-driver/**`: unfrozen for sections 5-7 of this contract only:** `pit.rs`, the pit branches of `driver.rs`, `Rejoin::end_episode` made `pub(crate)`, one `Controller::sync_steer` used only under a pit call. Rejoin's law, the Controller's law and the safety layer's law do not change.
+- **`crates/sim-vehicle/**`: no change is needed and none is approved.** Service already pauses without reset (section 5 of the old contract).
+- Binding notes:
+  1. **Off path is bitwise.** No pit lane, or no pit call: no new arithmetic; no golden re-frozen. A changed existing golden is a bug. C8 guards it.
+  2. Invariants 1-8 hold. The AI outputs controls only. `World::withdraw` (section 8) writes no `VehicleState`.
+  3. Classification stays `(laps, s)` only. Violations and outcomes are recorded, never applied to the order.
+  4. sim-race depends only on sim-math and sim-track. It receives positions, never Driver state.
+
+## 2. Objective and non-goals
+
+**Objective.** Every stop ends, with a recorded outcome, whatever happens in the box area, and no car stands forever on the lane or blocks it. Normal stops stay as they are: entry speed, service, release, exit give-way and limiter work and are not redesigned.
+
+**Non-goals.** Overtaking v2, the deep low-speed slide, strategy and a second stop (6C), penalties applied to the order, reversing, crew visuals, damage. The entry road's remaining wide runs (s 3748-3778) are judged by 1b and not touched.
+
+**Must preserve.** P1-P8 gates; every race criterion except the rows labelled in section 11; the plan's draws; the pit line and overlay.
+
+## 3. The four questions
+
+**Q1. Is the lack of a recovery path the real flaw? Yes, but it is two defects, and "recovery" should not mean a manoeuvre.** (a) `Hold` latches on `d <= 0.25` with no look at `t`, so a car can "arrive" at t 17.1 on the lane. (b) Driver and race control each judge the stop by a separate rule (latch against a 2.5 m tolerance), and nothing ends a stop that the two disagree on. A car off its mark should do what a real one does when it cannot be repositioned: **be served where it stands if that is inside its own box and clear of the lane, and otherwise leave unserved.** No re-aim manoeuvre and no reversing. They add a phase and a new failure mode for a rare event. Applied to the evidence: R2 car 18 (2.7 m past, t 20.4) is served off-mark; car 16, standing at d 2.9, t 21.5 on `0x6B0E_0021`, rolls on under the tracker and stops inside its box, on or off mark, instead of being steered onto the lane by REJOIN.
+
+**Q2. Too many owners? Yes.** Pursuit overwrites the Controller's steering while the Controller's own steering state runs on (`prev_steer`, `steer_filt`, `delta_hat`), so the hand-back at d = -20 is a step; this is the leading explanation of the exit weave (t 14.2 -> 17.0, car 16 at 8-10 m/s, then contact). REJOIN can also take the car inside the bay and work against the machine. Fix: one lateral owner per stretch (section 6), a hand-back only once converged, and REJOIN off in the box area. The safety layer's brake stays on everywhere: it may always slow a car, and it never steers there.
+
+**Q3. Are parked cars effectively invisible? Yes.** `parked_in_bay` removes any slow car near the box line from the assessment for every pit-called car, whatever it is doing. It solved a deadlock by blinding the driver. A driver should see a parked car always and disregard it only when his own predicted path clears it (section 7.3).
+
+**Q4. Is coverage too narrow? Yes.** No fixture has a car pass or leave next to parked neighbours in every box, on worn tyres, or from an off-mark pose; the one failure that matters was found by exploration. Section 10 gives the sweep. Also, the old race criteria did not count pit-area contact at all (car 18's displacement passed criterion 2), so a row is added.
+
+**Another finding, not asked.** On `0x6B0E_0021` car 16 is at s 4048.87, t 18.06. A car parked in box 15 (s 4045, t ~20) would overlap it: 3.9 m apart along (under 4.72) and 1.94 m across (under 2.05). The pursuit's 7 m look-ahead cuts inside the bay path (t 16.84 at that station). Whether box 15 was occupied and whether this contact caused the jump to t 21.5 is not shown (30-60 tick trace). D1 decides; the shorter look-ahead and lower turn-in speed in section 6 are justified by the geometry either way.
+
+## 4. Real pit lanes, and what this model takes from them
+
+Marked **[sourced]** where a retrieved document supports it, otherwise **[memory]**: recalled, not checked, treat as approximate. **No sourced stop-level incident rate was found; the rates below are my order-of-magnitude estimates.**
+
+| Real practice | Status | Model |
+|---|---|---|
+| Limit set per series and venue: GTWC Europe event notes 50 km/h, GTWC Australia 40 km/h [sourced]; F1 usually 80, 60 at tight venues [memory]. Limiter is a driver-pressed device | Speeding happens: GTWC notices show 50.1 and 58.7 km/h cases [sourced] | 60 km/h and a hard limiter that needs no button, so speeding stays 0 |
+| Fast lane by the wall and a working lane by the garages; work only in the working lane; no stopping in the fast lane except emergencies [memory, F1 wording] | | t 15 fast lane; bays are the working area. A stop is valid only clear of the lane |
+| Team releases the car; unsafe release is penalised, time penalties since 2019 even with no gain, some cases a fine instead [sourced]. Miami 2024: a release that collided, 10 s [sourced] | Several decisions in a typical F1 season [estimate] | Crew gate; recorded, never applied |
+| A car must be serviced in its pit stop position. Qatar 2025: a car at the end of its box was penalised (stop-go), so the position matters [sourced] | Overshoots are seen a few times a season in F1; crew push back [memory] | Crew cannot push here: off-mark costs extra time, in its box only |
+| Minimum stop time in GT: 61 s (GTWC Europe Pro-Am, some events), 90-125 s (Australia), varies [sourced] | | 25 s stationary stays (6C topic) |
+| Stranded car: marshals or mechanics push it away, usually within a minute or two [memory]; others pass slowly on the free side [memory] | Rare [estimate] | Bypass and `withdraw` (section 8) |
+
+**Estimated per-stop rates (my judgement, wide uncertainty, about a factor of 3 either way):** F1 has about 800 race stops per season [estimate]. Unsafe-release decisions about 0.3-1%; car-to-car contact in the lane about 0.1-0.5%; visible off-mark stops about 1-3%; a stop abandoned or left unserved under 0.5%; a car stranded on the lane under 0.1%. GT crews and tight boxes are likely no better.
+
+Consequence: over 216 stops (section 10), about 1 unsafe release and about 0.5 contacts are expected, so zero is plausible and no lower bound is set. The gates are upper limits, somewhat above the real range because this model has no crew to fix a stop.
+
+## 5. Interfaces
+
+**sim-track, `PitLaneDef` (one definition, used by Driver and race control):**
+```rust
+pub enum BoxClass { OnMark, OffMark, Outside }
+pub fn box_class(&self, s: f64, t: f64, box_s: f64, length: f64) -> BoxClass;
+```
+`ds` signed `s - box_s`, `dt = t - box_t`. OnMark: `|ds| <= 1.0`, `|dt| <= 0.75`. OffMark: `|ds| <= 5.0`, `t` in `[17.5, 22.5]` (expressed as `box_t - 2.5`, `box_t + bay_half_width`). Otherwise Outside.
+
+**sim-race, `PitControl`:**
+```rust
+pub enum StopOutcome { Served, ServedOffMark, Unserved }
+pub fn outcome(&self, i: usize) -> Option<StopOutcome>;
+pub fn forced_release(&self, i: usize) -> bool;
+pub fn wants_retire(&self, i: usize) -> bool;
+```
+`PitPlan` gains `box_index: Vec<u32>` (`for_field` sets `i`, so nothing moves; fixtures set any box). `PitViolation` gains `StopUnserved`. `stops()` counts a stop that ended Served or ServedOffMark, as today; `PitCarInput` is unchanged.
+
+**sim-race, `RaceControl`:** `hold_progress(i, s, tick)`: marks the car as having progressed. The wiring calls it each tick for a car holding a pit call, so the 60 s stall rule does not apply to it (the deadlines of section 7.2 do).
+
+**sim-driver:** `PitInstruction` unchanged. `Controller::sync_steer(applied)`: sets `prev_steer`, `steer_filt` to the applied value, and `delta_hat` from it; called only while the bay tracker owns the steering.
+
+**sim-core:** `World::withdraw(id)`, `World::is_withdrawn(id)` (section 8).
+
+## 6. Ownership by stretch
+
+`d` = distance to the box along `s` (positive before). "Box area" = Approach with `-5 <= d <= 20`, Hold, and Leave until hand-back.
+
+| Stretch | Lateral owner | Speed | REJOIN | Safety layer | Other |
+|---|---|---|---|---|---|
+| Entry road, called | Planner/Controller on pit line | Line cap with ramp | Active | Full | As today |
+| Lane, `d > 20`, and past the box after hand-back to s 120 | Planner/Controller; bypass offset | Limiter; box cap below | Active | Full | |
+| Approach, `0 <= d <= 20` | **Bay tracker** | Box cap, turn-in cap | **Off** | Brake only | Parked rule 7.3 |
+| Approach, `-5 <= d < 0` (passed the line, not stopped) | Bay tracker | Creep 1.5 m/s | Off | Brake only | Ends in Hold, or Leave at `d < -5` |
+| Hold | None: `STATIONARY_HOLD` | 0 | Off | None | Hold wins all |
+| Leave to hand-back | **Bay tracker** | Cap 8 m/s, limiter | Off | Brake only | Hand-back rule below |
+| Exit road | Planner/Controller, give-way | As today | Active | Full | As today |
+
+- REJOIN off means `rejoin.update` is not called; on the tick the box area begins, an active episode is ended with `end_episode`. A spun car in the box area needs no other law: the tracker's bearing law works from any pose at low speed.
+- Avoidance and side clearance run but their lateral output is overwritten in the tracker's stretches, as it is today.
+
+**Tracker.** It reads the `stabilise` self state (0.08 s) rather than the delayed preview state (0.25 s, about 1.5-2.5 m at these speeds). Look-ahead `max(4.0, 0.6 v)`. Same bay path, `BAY_LENGTH_M = 20`. In Leave it pursues `offset_at` for `d < 0` and, past the path or when released before the box (`d >= 0`), the lane.
+
+**Hand-back (Leave -> Controller).** When `|t - lane_t| <= 0.4` and `|psi| <= 0.07 rad` for 15 ticks, or at `d < -45`, or when the bypass (7.4) triggers. `sync_steer` runs every tick the tracker owns the steering, subject to D2.
+
+## 7. Behaviour
+
+### 7.1 Driver machine (three phases, as now)
+
+- **Approach -> Hold:** either `d <= 0.25` and `box_class != Outside`; or `v < 0.3` for 60 consecutive ticks and `box_class != Outside`.
+- **Approach -> Leave:** `d < -5`, or `released`.
+- **Hold -> Leave:** `released`. Displacement does not leave Hold; race control decides.
+- **Caps in Approach:** `min(sqrt(2 * 2.5 * d), 6.0)` for `0 <= d <= 20`; `sqrt(6^2 + 2 * 2.5 * (d - 20))` for `d > 20`, floor as today; 1.5 for `d < 0`. Driver uses truth `s`, `t`, `speed`, as `update` already does for `s`.
+
+### 7.2 Race control: every stop ends
+
+In `Called`, each tick, using `box_class`:
+
+| Condition | Action |
+|---|---|
+| Stationary and OnMark or OffMark | Counts as stationary; service requested as today |
+| Service done, `stationary >= min_stationary_s` (+3 s if OffMark on this tick), lane clear | Release. Outcome Served (OnMark) or ServedOffMark (OffMark) |
+| Stationary, `|ds| <= 5`, Outside, for 5 s | `StoppedOutsideBox` and `StopUnserved`; release; outcome Unserved |
+| `ds > 5` (past the box) while Called | `StopUnserved`; release; outcome Unserved |
+| 180 s after first entering the limit zone, not released | Release at once, ignoring the lane gate; `forced_release`. Outcome by service state: done -> Served or ServedOffMark by class; else Unserved with `StopUnserved` |
+
+In `Released`: if the car has moved under 0.5 m along `s` for 60 s, `wants_retire`. The wiring calls `rc.retire(i)` and logs reason `PitStuck`. Standing in a queue before the box is no longer `StoppedOutsideBox` (labelled, section 11); it is bounded by 7.4 and the 180 s deadline, and judged by F2.
+
+Total bound for any car: 180 + 60 + 60 s (section 8). A service left pending after Unserved does nothing further: the car does not stop again.
+
+### 7.3 Parked cars
+
+Remove `parked_in_bay`. Every car is in the assessment unless all of these hold, tested per car with a pit call in the box area or on the lane:
+
+- `|c.s_dot| < 0.5` and `|c.t - box_t| <= 2.5`;
+- with `T = min(2.0, c.ds / max(v, 0.5))` for `c.ds > 0` and ego lateral rate `t_dot = v sin(psi)`: `|c.t - (ego_t + t_dot * T)| - (ego_hw + c_hw) >= 0.25` **and** the same with `T = 0`.
+
+Rationale: a car moving along the lane or leaving its bay on the path still ignores it; a car swinging towards it brakes. A car stopped behind a parked neighbour inside its own bay is in no one's way, and the neighbour leaves within about 40 s; a car on the lane is handled by 7.4.
+
+### 7.4 Lane bypass (standing car ahead)
+
+**Pre-registration corrections (labelled, from exploration `0x6B0E_0031`, implementer's findings, for the audit to judge).**
+
+- **Stand-off.** A car in the zone slows for a standing car in the lane's band within 60 m, to keep 8 m of bumper gap (`sqrt(2 * 2.5 * gap)`). Without room it cannot turn past: from the safety layer's short standing gap the bypass hit the dead car (P10 t 15).
+- **Release gate.** Amendment 2's "a released car counts as moving" is limited to 5 s after its release. Otherwise a released car that stands, waiting for the parked car ahead, holds that car's release, and each waits for the other (P10 t 20).
+- **Parked rule (7.3).** On the bay path and within 0.5 m of it, **the path decides**: the car is disregarded if the path's nearest point during body overlap clears it by 0.25 m. Elsewhere the rule below applies, with its `T` running to the bodies' overlap, and the present lateral test only within 1 m of overlap. As written, the `T = 0` test at any distance stopped a car on its path at t 17.83, 6.4 m from a neighbour at t 19.86, for good.
+- **Bypass steering.** The contract had this through the scenario offset. An offset path is parametrised by `s`, so it cannot move a standing car, and the safety layer holds it behind the obstacle: in P10 every follower waited 180 s and left unserved. So the **bay tracker** steers the bypass (the table in section 6 is amended for this stretch), the latched car leaves the assessment, the cap is 3 m/s until beside it (clearance 0.25 m) and 8 m/s after, and past it the tracker returns to the lane (within 0.4 m) before the Controller takes over. Trigger, side and end are as written. `sync_steer` runs here as well. The approach, `d <= 20`, ends a bypass.
+
+- **Trigger:** car has a pit call, is in the limit zone, in Approach with `d > 20` or in Leave, has been under 1.0 m/s for 5 s (300 ticks), and a perceived car under 0.5 m/s is ahead within 25 m with `|c.t - lane_t| < ego_hw + c_hw + 0.5`.
+- **Offset:** to the right of it if `c.t >= lane_t - 0.5`: `t_target = c.t - (ego_hw + c_hw + 0.6)`; else to the left: `c.t + (ego_hw + c_hw + 0.6)`. Clamp `t_target` to `[lane_t - lane_half_width + ego_hw, box_t + bay_half_width - ego_hw]`. Offset = `t_target - lane_t`.
+- **Speed:** cap 8 m/s while active.
+- **End:** when that car's `ds < -(sum of half lengths + 2 m)`. Latched on that car's id.
+
+The 5 s wait means normal queuing behind a car turning in stays a queue. A car in Approach with `d <= 20` behind a standing car does not bypass: it waits, bounded by the 180 s deadline, and then leaves through Leave, where the bypass applies.
+
+## 8. Retired cars on the pit surface
+
+No car can be moved by writing state, and sim has no push. What is done:
+
+- **While it stands** (up to 60 s): it holds `STATIONARY_HOLD` as any retired car; called cars pass by 7.4. Its body cannot close a 7 m lane unless it stands across it.
+- **After 60 s on `PitLane` surface: marshals have cleared it.** The wiring calls `World::withdraw(id)`, for any retired car, called or not, whose centre is on `SurfaceKind::PitLane`. A withdrawn car stays in `vehicles` and is still stepped, held. It is skipped in the contact and wake pairs (a mask parameter; all false is the existing path), and `NeighbourTruth` gains `withdrawn: bool` so perception drops it while the snapshot stays complete. `is_withdrawn` is for rendering, which must hide it (a note for the view layer, no work here).
+- Beached cars on gravel are not affected: they are never on the overlay. Retired cars elsewhere on the circuit are unchanged.
+
+60 s is a judgement from memory of real recoveries, and it is what the pit stall rule already allowed.
+
+## 9. Constants
+
+| Constant | Value | Reason |
+|---|---|---|
+| OnMark `ds`, `dt` | 1.0, 0.75 m | P1's `ds` gate; run 4 stops were within 0.5 across |
+| OffMark `ds` | 5.0 m | Box half length 7.5 less half a car, 2.36 |
+| OffMark `t` low | 17.5 | Lane car's edge 16.03 plus a car's half width and 0.4 m |
+| OffMark extra | 3 s | Crew moves equipment; a guess of the real cost, stated as such |
+| Turn-in cap | 6 m/s | Bay path's peak curvature 0.075 1/m: about 2.7 m/s^2 lateral, leaving grip for braking on worn tyres. Was 10 m/s, 7.5 m/s^2 |
+| Tracker look-ahead | `max(4.0, 0.6 v)` | 7 m cuts inside by over 1 m where the neighbour clearance is about 0.3 m |
+| Creep past the line | 1.5 m/s | Reach `t` in a few metres, at no risk |
+| Stop dwell | 60 ticks | A brief safety stop is not a stop |
+| Outside timer | 5 s | The existing violation's time |
+| Stop deadline | 180 s | Run 4's longest stationary is about 36 s, plus about 30 s of zone; far from normal |
+| Stuck after release | 60 s | The stall rule's value |
+| Bypass wait, range, margin, cap | 5 s, 25 m, 0.6 m, 8 m/s | Longer than a normal turn-in; lane fits two cars |
+| Parked clearance | 0.25 m | Bay path's own margin to a neighbour is about 0.3-0.6 m |
+
+Constants in this table may change only from exploration seeds, before the preregistered run, each change labelled here. Not after.
+
+## 10. Implementation order and preregistered acceptance
+
+### 10.1 Diagnostics first (read-only, seen seeds, before any behaviour change)
+
+| id | Run | Question | Effect |
+|---|---|---|---|
+| D1 | `0x6B0E_0021`, ticks 96300-96800, every tick | Car 16: `psi`, steer, brake, rear slip, REJOIN entry reason (`d_in` or `spun`), `bodies_overlap` with any car, who is in boxes 15 and 17. Did it touch a parked car? | Recorded in `docs/evidence/phase-6b/` |
+| D2 | R2, ticks 98250-98430, every tick | Car 16: applied steer against the Controller's raw and state values. Is there a step at the hand-back? | If refuted: drop `sync_steer` only, labelled. Convergent hand-back stays |
+| D3 | Mixed, ticks 110200-110600, every tick | Section 13 | Label for car 7 |
+
+A D result that contradicts another mechanism here uses the one amendment.
+
+**Results (read-only, code 02b4965 plus diagnostics; `docs/evidence/phase-6b/diag-procedure-d1-d3.txt`). None contradicts a mechanism here, so the amendment is not used.**
+
+- **D1:** car 16 touched nobody (first touch at tick 96703, later, with car 2). Box 15 was occupied (t 20.17), and the pose did not overlap it. It turned in at 9.7 m/s, heading reached 1.0 rad, rear slip above 1, it ran to t 21.5, and REJOIN entered on heading (-1.1 rad, 0.16 m/s). The Controller's own state sat at full opposite lock meanwhile. **So the "another finding" of section 3 is refuted as a cause; the cap and look-ahead stay on the speed and heading evidence.**
+- **D2:** confirmed. At the hand-back (ticks 98362-98370) the applied steer jumps from -0.19 to +0.98, the Controller's stale state. Contact with car 18 at tick 98404 (`touch true`), 10.1 m/s. `sync_steer` stays. The inference in `phase-6b-results.md` is now observed.
+- **D3:** section 13.
+
+**Other pre-registration implementation notes (labelled).** `NeighbourTruth` has the `withdrawn` field as specified, with `Debug` written out so a car not withdrawn prints as before: the off-path digests fold that output (fixture 11 failed on the derived form, and passes unchanged without re-freezing). P10's dead car is called with `PitControl::call_now`, because a call gate at its station would call the followers too; P9 uses it too.
+
+**Exploration before preregistration, on seen and exploration seeds (not evidence for acceptance).** `0x6B0E_0031`: S1 0 of 120 failed, 120 on mark; S2 0 of 44 failed; S2b, P9, P10, P11 pass. Races to tick 126000, `0x6B0E_0031`, `..32`, `..33` (mixed field) and `..21` (the seed that lost 19 of 24): all rows pass, 0 retired, 0 off-mark, 0 unserved, 0 contacts.
+
+### 10.2 Seeds
+
+- **Already seen, not held-out evidence:** `0x6B00_0001` (fixtures), `0x5C00_0001` (R1), `0x4900_0001` (R2, mixed), `0x6B0E_0001`, `0x6B0E_0011..13`, `0x6B0E_0021`.
+- **Exploration, free before the run:** the seen seeds above and `0x6B0E_0031..38`.
+- **Acceptance, not to be run or replayed before the run:** `0x6B0A_0001..06` (T1-T6).
+- **Named regression check REG:** `0x6B0E_0021`. Its earlier use as exploration is on record.
+
+### 10.3 Unit (run with the workspace)
+
+- U1 workspace bitwise, no re-freeze. Existing tests pass; a pit-path test whose stated rule this contract changes is updated and listed.
+- `box_class`: each boundary, across S/F.
+- Machine: Approach at `d <= 0.25` with `t = 17.1` does **not** Hold; at `t = 20` it does; `v < 0.3` for 59 ticks does not, 60 does; `d < -5` Leave; Hold stays when displaced.
+- Control: each row of 7.2; off-mark +3 s; forced release at exactly 180 s; `wants_retire` at 60 s; no second outcome; `hold_progress` prevents the stall retire, and without it the stall rule works as before.
+- Parked: a slow car in a bay is ignored on a clearing path, seen on a converging one, seen at `T = 0` overlap.
+- Bypass: trigger needs the full 300 ticks; side choice; clamp; end.
+- `withdraw`: masked out of contact, wake and perception; view stays complete; no mask -> bitwise.
+
+### 10.4 Fixtures (`phase6b_fixtures.rs`, gt_proto_a unless stated, `0x6B00_0001`, one run each)
+
+**P1-P8: gates unchanged.** New:
+
+| id | Set-up | Criterion |
+|---|---|---|
+| S1 | Solo, every box 0-23, stop on lap 3 and lap 18; specs b, c, d every box on lap 18 (120 stops) | Each: 0 wheels outside limits from call to clear, zone max <= 16.667, 0 recoveries, 0 suspect, pit loss 45..80 s, Served or ServedOffMark. At least 118 of 120 OnMark. P1's 1.0 / 0.5 m reported |
+| S2 | Box k = 1..22, lap 3 and lap 18, with cars held parked at their marks in boxes k-1 and k+1. **S2b:** k = 1, 11, 12, 22, lap 18, those neighbours held at `ds` +2.7 / -2.7, `t` 20 | S2: each ends Served or ServedOffMark, 0 contact ticks, 0 wheels outside, left within 60 s of service end. S2b: 0 contact ticks and the stop ends with any recorded outcome by the 180 s deadline. These neighbours intrude on the bay path (at d 7.6 the path is 1.6 m from them), so the driver must wait and may leave unserved; a real neighbour would have left |
+| P9 off-mark poses | Called, spawned stationary at `(ds, t)`: `(+2.7, 20.4)`, `(-2.9, 21.5)`, `(+1.4, 17.1)`, `(-5.5, 20)`, `(+4.5, 18)`, `(0, 15)` | First and fifth: ServedOffMark. Second and fourth: Served or ServedOffMark. Third and sixth: any outcome, recorded. All: the stop ends within 95 s of the spawn plus the service time, the car completes the next lap, 0 retire, 0 wheels outside |
+| P10 dead car | A car called and held by override in the zone, 40 m before the following cars' boxes: at t 15; at t 17.1; at t 20 (three runs). 3 following cars called | All following cars complete stops; 0 contacts; each passes within 30 s after first standing; zone max holds. The dead car: retired by 240 s, withdrawn by 300 s after zone entry; afterwards it takes part in no contact and no view |
+| P11 weave guard | 2 cars: one released from box k, one parked at k+2; lap 18 | Trace of the first: `|t - 15| <= 1.0` for `d` from -20 to -60; 0 contact |
+
+P10's third case tests the parked rule against an obstacle beside a path.
+
+### 10.5 Races
+
+R1, R2, mixed (original seeds, 60 min, 24 cars). T1-T4 (24 cars, R2 field, `race_default`), T5-T6 (mixed field): ticks 126000 (past the window's last call). REG: `0x6B0E_0021`, ticks 126000, R2 field. One run each. A stop still open when a T or REG run ends is a failure.
+
+**Forbidden, per run, zero tolerance (name by name).**
+
+| id | Event |
+|---|---|
+| F1 | A car holding a call with no recorded outcome at the end of the run (unless retired) |
+| F2 | A car standing (v < 0.1) with `t < 17.5` in the limit zone for more than 60 s (a retired car: until it is withdrawn) |
+| F3 | Invariant breach, non-finite state, Suspect crossing, recovery (1a's zero rows) |
+| F4 | Non-determinism: T1 run a second time (the one extra run) gives a different digest |
+| F5 | Speeding (section 11) |
+| F6 | A contact with closing speed >= 12 m/s between cars on the pit surface |
+
+**Existing criteria.** See section 11: all thresholds as written in the old section 7, on all 10 runs. R1 keeps its report-only rows.
+
+**Rated rows (pool: T1-T6, R1, R2, mixed = 216 stops, plus per run). Fail if over the limit. REG is reported apart and has F1-F6, the criteria and its named check, no rated rows.**
+
+| Row | Per run | Pool | Basis |
+|---|---|---|---|
+| ServedOffMark | <= 3 | <= 10 (4.6%) | Real about 1-3% |
+| Unserved | <= 1 | <= 2 (0.9%) | Real under 0.5%; no crew here |
+| UnsafeRelease | <= 1 | <= 2 (0.9%) | Real about 0.3-1% |
+| Pit contact event (a car pair overlapping with at least one holding a call, on the pit surface; one event until 60 ticks clear) | <= 1 | <= 4 (1.9%) | Real about 0.1-0.5%, doubled for no crew and low-speed bay geometry; run 4 had 1 in 2 of 3 races |
+| Forced release | <= 1 | <= 2 | Should be rare |
+
+Report the T-only pool beside it. Rates are not expected to be above zero: no lower limit.
+
+**REG named check.** 0 retired by the stall rule (was 19 of 24); every car a recorded outcome; F1-F6; C6's "lane" row; C7.
+
+**Also required evidence, information only:** per-run outcome table per car, pit loss per car, contact list with pose, episodes classed by location, largest `|t - lane_t|` after hand-back.
+
+**Perf:** pits-on 24-car step <= pits-off x 1.10, measured once alone (R2).
+
+## 11. Existing race criteria, row by row
+
+| Row | Status | Reason |
+|---|---|---|
+| 1a integrity | Unchanged | |
+| 1b episodes | Unchanged. Exempt only as before | |
+| 12 | Unchanged | |
+| 2, 3, 4, 5 | Unchanged | |
+| C6 every non-DNF car exactly 1 stop | **RELAXED, labelled:** exactly 1 ended stop with an outcome; Unserved counts as ended and is rated | The user's requirement: a stop may end unserved with a violation. Rated above |
+| C6 called inside the window | Unchanged (MissedWindow: 0) | Race control's own rule |
+| C6 0 violations: Speeding | **Unchanged: 0** (F5) | The limiter is a hard device; real speeding is a driver's button timing, not modelled |
+| C6 0 violations: UnsafeRelease | **RELAXED, labelled:** rated | Real rate is not zero. Observed 0 in runs 3-4, so this is not relaxed to pass; a gate that a real series would fail is the wrong gate |
+| C6 0 violations: StoppedOutsideBox | **NARROWED, labelled:** only near the box (7.2), then Unserved, rated. A queue stand is judged by F2 | Standing in a queue is not an offence anywhere; the old row could only pass if queues were short. New: `StopUnserved` is counted the same way |
+| C6 no uncalled car on the overlay > 2 s | Unchanged, except a withdrawn car is exempt (labelled) | A withdrawn car is gone |
+| C7 at most 3, each with a Beached record | **Unchanged** | A `PitStuck` retire in a race is a failure. The path exists for P10 and for safety |
+| C8 isolation | Unchanged | R2 hashes equal pits-off at every sample before the first call |
+| Perf | Unchanged | |
+| Pit contact | **New, tightening** | Not counted before |
+
+## 12. Stop rule and order of work
+
+1. D1-D3. Exploration as wanted.
+2. **Preregister:** commit this contract and any labelled constant changes, the new fixtures and rows, before any acceptance seed runs. After that nothing in sections 9-11 changes.
+3. Run: workspace, P1-P8, S1, S2, P9-P11, then R1, R2, mixed, T1-T6, REG, perf.
+4. **Failure 1 (any preregistered check): one Opus amendment. Failure 2: back to the user. No third.** The count is new for this contract and starts at 0. After a fail, a rerun runs everything from the failed set forward, on the same seeds, labelled, and T seeds are then seen: the amendment names two further unseen seeds `0x6B0A_0007..08`, added to the pool at 24 stops each, pool limits being the table's percentages rounded down.
+5. **After passing, one independent Opus audit** (frozen area): diff, this contract, evidence. Findings: Opus -> Sonnet fix -> Sonnet verify.
+6. Update `docs/phase-6b-results.md`, `HANDOFF.md`, `TODO.md`.
+
+**Recommended effort:** Sonnet `high`. The design is settled, but low-speed vehicle behaviour under handovers is hard to debug.
+
+## 13. Task: mixed car 7
+
+**Open: at 64.8 m/s it brakes in `Avoiding` at s ~900, leaves at s 917, stops 117 m off.** s 917 is 97 m past where a pit call ends (s 820). Tick 110400 is within reach of late-called cars' out-laps, so a car on cold tyres, or still holding off the line, is a reasonable suspect. That is a lead, not a finding.
+
+**D3 (replay of mixed, read-only).** At ticks 110300-110480, every tick, list each car within 300 m ahead of car 7: `s, t, v`, pit state, ticks since release, fit age, mode. Print car 7's `lead`, `v_safe`, `v_safe_car`, Avoidance's target.
+
+**Label:**
+- **PIT-RELATED** if the car 7 reacts to holds a call, or was released within the last 120 s.
+- **NOT PIT-RELATED** if it reacts to a car with neither, or to none.
+- Otherwise **OPEN**.
+
+**Result: PIT-RELATED (known out-lap interaction, not fixed here).** Car 7 reacts to car 15, released at tick 108389, 34 s earlier, on its out-lap. Car 15 is at s 858, t -3.13, 57 m/s, 3.5 m off the line and moving onto it, with car 7 6 m behind at 65 m/s on the line. Touch at tick 110430, s 887. Car 7 brakes from tick 110420 and leaves at s 917. **Reading, not proven:** s 858 is just past the call's end at s 820, where the exit give-way's offset ends and the car returns to the line with nothing looking behind it. For the audit.
+
+It is not fixed under this contract in any case: it passes 1b and 12, and a fix would belong to the driver's high-speed avoidance. If PIT-RELATED, it goes in the results as a known out-lap interaction and to the audit. Also report any episode over 8 m within 500 m after s 520 in all 10 runs with the same labels, so one case can be read against the others.
+
+## Sources for section 4
+
+- [Qatar 2025, car 87, released in an unsafe condition](https://www.fia.com/system/files/decision-document/2025_qatar_grand_prix_-_infringement_-_car_87_-_released_in_an_unsafe_condition.pdf)
+- [Miami 2024, car 31, unsafe release](https://Www.fia.com/sites/default/files/decision-document/2024%20Miami%20Grand%20Prix%20-%20Infringement%20-%20Car%2031%20-%20Unsafe%20release.pdf)
+- [Autosport: unsafe releases to be punished with time penalties](https://www.autosport.com/f1/news/145134/unsafe-releases-to-be-punished-with-time-penalties)
+- [GTWC Europe, Valencia briefing notes](https://www.gt-world-challenge-europe.com/documents/notice/6644/Briefing+Notes+Valencia+V2.pdf), [Barcelona briefing notes](https://www.gt-world-challenge-europe.com/documents/notice/4519/Briefing+Notes+Barcelona.pdf)
+- [GTWC Australia bulletin](https://www.gt-world-challenge-australia.com/documents/notice/60/GT3+Bulletin+1.pdf)
+- [GTWC Europe, speeding in the pit lane, 2026](https://api.gt-world-challenge-europe.com/documents/notice/10764/notice-board_8-speeding-in-the-pit-lane_document-number-563_6a4011b85e5fd9b1fd23ec3e_27062026-18-08-56.pdf)

@@ -33,6 +33,6 @@ pub use grid::{
     build as build_grid, GridError, GridSpec, HEAD_GAP_FACTOR, LATERAL_SAFETY_M, ROW_SPACING_FACTOR,
 };
 pub use lap_timer::{LapTime, LapTimer, SectorTime};
-pub use pit::{PitCarInput, PitControl, PitPlan, PitRules, PitState, PitViolation};
+pub use pit::{PitCarInput, PitControl, PitPlan, PitRules, PitState, PitViolation, StopOutcome};
 pub use state::{release_tick, CarSnapshot, RaceConfig, RaceControl, RaceState, TransitionError};
 pub use timing::RaceTiming;

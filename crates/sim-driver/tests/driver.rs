@@ -678,6 +678,7 @@ fn t_drv_n5_3_out_of_path_cars_do_not_change_the_outputs() {
         0.5 * params.dimensions.width,
     );
     let car = |id: u32, ds: f64, dt: f64| NeighbourTruth {
+        withdrawn: false,
         s: track.wrap_s(s0 + ds),
         t: t0 + dt,
         speed: 30.0,

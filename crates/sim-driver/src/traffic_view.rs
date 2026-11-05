@@ -61,6 +61,7 @@ impl TrafficView {
     pub(crate) fn dead_reckoned_one_tick(&self, ego_s: f64, track: &Track) -> TrafficView {
         TrafficView {
             snapshot: self.snapshot.advanced(1, |c| NeighbourTruth {
+                withdrawn: false,
                 s: track.wrap_s(c.s + c.s_dot * SIM_DT),
                 ..*c
             }),
@@ -153,6 +154,7 @@ impl TrafficNoise {
                 *x = approach_exponential(*x, target, PERCEPTION_NOISE_TAU, SIM_DT);
             }
             NeighbourTruth {
+                withdrawn: false,
                 s: track.wrap_s(c.s + st[0]),
                 t: c.t + st[1],
                 speed: (c.speed + st[2]).max(0.0),
@@ -187,6 +189,7 @@ mod tests {
 
     fn car(id: u32, s: f64) -> NeighbourTruth {
         NeighbourTruth {
+            withdrawn: false,
             s,
             t: 0.3 * id as f64,
             speed: 40.0 + id as f64,

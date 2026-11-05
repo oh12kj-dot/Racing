@@ -129,6 +129,7 @@ fn sat_overlap(a: &Obb, b: &Obb) -> Option<(f64, Vec2, Vec2)> {
 pub(crate) fn compute_external_forces(
     track: &Track,
     vehicles: &[VehicleEntry],
+    withdrawn: &[bool],
 ) -> Vec<Vec<ContactWrench>> {
     let n = vehicles.len();
     let mut out = vec![Vec::new(); n];
@@ -211,6 +212,9 @@ pub(crate) fn compute_external_forces(
     }
     candidates.sort_unstable();
     candidates.dedup();
+    // Withdrawn cars take part in no contact (an all-false mask changes nothing).
+    let gone = |i: usize| withdrawn.get(i).copied().unwrap_or(false);
+    candidates.retain(|&(i, j)| !gone(i) && !gone(j));
 
     for (i, j) in candidates {
         let Some((depth, normal, point_xz)) = sat_overlap(&obbs[i], &obbs[j]) else {
@@ -319,7 +323,7 @@ mod tests {
         let a = entry_at(0.0, 0.0, 0.0, s, 0.0);
         let b = entry_at(0.0, dt, FRAC_PI_2, s, dt);
 
-        let forces = compute_external_forces(&track, &[a, b]);
+        let forces = compute_external_forces(&track, &[a, b], &[]);
 
         assert_eq!(
             forces[0].len(),
@@ -348,7 +352,7 @@ mod tests {
         let a = entry_at(0.0, 0.0, 0.0, s, 0.0);
         let b = entry_at(0.0, dt, 0.0, s, dt);
 
-        let forces = compute_external_forces(&track, &[a, b]);
+        let forces = compute_external_forces(&track, &[a, b], &[]);
 
         assert!(forces[0].is_empty() && forces[1].is_empty());
     }

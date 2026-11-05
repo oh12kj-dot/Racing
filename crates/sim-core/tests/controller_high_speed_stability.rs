@@ -325,6 +325,7 @@ fn run_case(
                     + (v_hold + SETTLE_PASSER_EXCESS_MPS) * tick as f64 * SIM_DT,
             );
             traffic.push(NeighbourTruth {
+                withdrawn: false,
                 s: ps,
                 t: traj.t_at(ps),
                 speed: v_hold + SETTLE_PASSER_EXCESS_MPS,
@@ -342,6 +343,7 @@ fn run_case(
             }
             let (hs, ht) = hazard.unwrap_or((track.wrap_s(start_s + 1500.0), 0.0));
             traffic.push(NeighbourTruth {
+                withdrawn: false,
                 s: hs,
                 t: ht,
                 speed: 0.0,

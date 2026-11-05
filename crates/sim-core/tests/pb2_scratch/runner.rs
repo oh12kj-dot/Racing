@@ -1673,6 +1673,17 @@ pub fn run(opts: &RunOptions) -> RunResult {
     let mut dnf_log: Vec<(u64, usize)> = Vec::new();
     let mut overlay_run = vec![0u32; N];
     let mut overlay_misuse: Vec<(u64, usize)> = Vec::new();
+    // Procedure contract 10.5: forbidden events and pit contact.
+    let mut f2_run = vec![0u32; N];
+    let mut f2_events: Vec<(u64, usize, f64, f64)> = Vec::new();
+    let mut pit_contacts: Vec<(u64, usize, usize, f64, f64, f64)> = Vec::new();
+    let mut f6_events = 0u32;
+    let mut pair_last: std::collections::HashMap<(usize, usize), u64> =
+        std::collections::HashMap::new();
+    let mut pit_stuck: Vec<(u64, usize)> = Vec::new();
+    let mut lap_marks: Vec<Vec<u64>> = vec![Vec::new(); N];
+    let mut lap_last = vec![0u32; N];
+    let mut lane_dev_far = 0.0f64;
     let length = world.track().length();
     let half_len: Vec<f64> = world
         .vehicles()
@@ -1779,6 +1790,12 @@ pub fn run(opts: &RunOptions) -> RunResult {
             }
             let retired: Vec<bool> = (0..N).map(|i| rc.is_retired(i)).collect();
             p.update(&mut world, green_tick, &|i| retired[i]);
+            for (i, what) in p.race_control(&mut world, &mut rc, tick) {
+                writeln!(log, "tick {tick}: car {i} {what}").unwrap();
+                if what == "retired" {
+                    pit_stuck.push((tick, i));
+                }
+            }
         }
         let mut batch = wiring.signals(&world, &rc);
         // Phase 6B: no blue flag for or about a car on its pit stop (the wiring's job).
@@ -1851,7 +1868,55 @@ pub fn run(opts: &RunOptions) -> RunResult {
         if let Some(p) = pit_wiring.as_ref() {
             for i in 0..N {
                 let e = &world.vehicles()[i];
+                if e.laps_completed != lap_last[i] {
+                    lap_last[i] = e.laps_completed;
+                    lap_marks[i].push(diag_tick);
+                }
+                let gone = world.is_withdrawn(VehicleId(i));
+                let def = crate::phase6b::pit_def();
+                let v = e.vehicle.state().forward_speed().abs();
+                if !gone && v < 0.1 && e.coord.t < 17.5 && def.in_limit_zone(e.coord.s, length) {
+                    f2_run[i] += 1;
+                    if f2_run[i] == 3601 {
+                        f2_events.push((diag_tick, i, e.coord.s, e.coord.t));
+                    }
+                } else {
+                    f2_run[i] = 0;
+                }
+                if p.ctl.is_released(i) {
+                    let (box_s, _) = p.ctl.box_of(i);
+                    let d = world.track().signed_delta_s(e.coord.s, box_s);
+                    if d < -45.0 && def.in_limit_zone(e.coord.s, length) {
+                        lane_dev_far = lane_dev_far.max((e.coord.t - def.lane_t).abs());
+                    }
+                }
+                for j in i + 1..N {
+                    if !(p.holds_call(i) || p.holds_call(j))
+                        || gone
+                        || world.is_withdrawn(VehicleId(j))
+                    {
+                        continue;
+                    }
+                    let o = &world.vehicles()[j];
+                    let pit_surface = |x: &sim_core::VehicleEntry| {
+                        world.track().surface_at(x.coord) == sim_track::SurfaceKind::PitLane
+                    };
+                    if !(pit_surface(e) || pit_surface(o)) || !crate::phase6b::bodies_overlap(e, o)
+                    {
+                        continue;
+                    }
+                    let last = pair_last.insert((i, j), diag_tick);
+                    if last.is_none_or(|l| diag_tick - l > 60) {
+                        let closing =
+                            (e.vehicle.state().velocity - o.vehicle.state().velocity).length();
+                        pit_contacts.push((diag_tick, i, j, e.coord.s, e.coord.t, closing));
+                        if closing >= 12.0 {
+                            f6_events += 1;
+                        }
+                    }
+                }
                 if !p.holds_call(i)
+                    && !gone
                     && world.track().surface_at(e.coord) == sim_track::SurfaceKind::PitLane
                 {
                     overlay_run[i] += 1;
@@ -1876,6 +1941,53 @@ pub fn run(opts: &RunOptions) -> RunResult {
             hash = (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
         }
 
+        // Phase 6B procedure diagnostics D1-D3 (read-only; contract 10.1):
+        // PB2_6B_DIAG = "t0,t1,range_m,car,car,..."
+        if let Ok(spec) = std::env::var("PB2_6B_DIAG") {
+            let v: Vec<u64> = spec.split(',').map(|x| x.parse().unwrap()).collect();
+            if tick >= v[0] && tick <= v[1] {
+                let l = world.track().length();
+                for &c in &v[3..] {
+                    let c = c as usize;
+                    let e = &world.vehicles()[c];
+                    let d = world.driver(VehicleId(c)).expect("driver");
+                    let st = e.vehicle.state();
+                    let u = d.last_input();
+                    let (ps, sf, dh) = d.steer_state();
+                    let g = d.gap_speeds();
+                    eprintln!(
+                        "D {tick} c{c} s {:.2} t {:.3} v {:.2} he {:.3} psi_true {:.3} st {:.4} sr {:.4} sf {:.4} dh {:.4} th {:.2} br {:.2} slipR {:.3} rej {:?} phase {:?} ctl {:?} mode {:?} gs ({:.1},{:.1}) gap {:?} av {:?}",
+                        e.coord.s, e.coord.t, st.forward_speed(),
+                        d.perceived().heading_error, d.perceived().heading_error,
+                        u.steer, ps, sf, dh, u.throttle, u.brake,
+                        st.wheels[sim_vehicle::WheelIndex::RearLeft as usize].slip_ratio,
+                        d.rejoin_status(), d.pit_phase(),
+                        pit_wiring.as_ref().map(|p| p.ctl.state(c)),
+                        d.intent().mode, g.0, g.1, d.gap().map(|x| x.gap_s),
+                        d.intent().avoidance.map(|a| a.lateral_target),
+                    );
+                    for o in 0..N {
+                        if o == c {
+                            continue;
+                        }
+                        let oe = &world.vehicles()[o];
+                        let ds = (oe.coord.s - e.coord.s).rem_euclid(l);
+                        let ds = if ds > 0.5 * l { ds - l } else { ds };
+                        if ds.abs() <= v[2] as f64 {
+                            let touching = crate::phase6b::bodies_overlap(e, oe);
+                            eprintln!(
+                                "  N {tick} c{c} o{o} ds {ds:.1} s {:.1} t {:.2} v {:.2} touch {touching} pit {:?} rel {:?} stint {:?} mode {:?}",
+                                oe.coord.s, oe.coord.t, oe.vehicle.state().forward_speed(),
+                                pit_wiring.as_ref().map(|p| p.ctl.state(o)),
+                                pit_wiring.as_ref().and_then(|p| p.ctl.released_tick(o)),
+                                world.dash(VehicleId(o)).map(|x| x.stint_laps),
+                                world.driver(VehicleId(o)).unwrap().intent().mode,
+                            );
+                        }
+                    }
+                }
+            }
+        }
         if let Ok(spec) = std::env::var("PB2_TRACE") {
             // "t0,t1,c1,c2,..."
             let v: Vec<u64> = spec.split(',').map(|x| x.parse().unwrap()).collect();
@@ -2698,33 +2810,99 @@ pub fn run(opts: &RunOptions) -> RunResult {
     });
     if let Some(p) = pit_wiring.as_ref() {
         let ctl = &p.ctl;
-        let bad_stops: Vec<usize> = (0..N)
-            .filter(|&i| !rc.is_retired(i) && ctl.stops(i) != 1)
+        use sim_race::{PitViolation as PV, StopOutcome as SO};
+        let open_stops: Vec<usize> = (0..N)
+            .filter(|&i| !rc.is_retired(i) && ctl.outcome(i).is_none())
             .collect();
+        let count = |k: PV| ctl.violations().iter().filter(|v| v.2 == k).count();
         let rows: Vec<String> = (0..N)
             .map(|i| {
+                let marks = &lap_marks[i];
+                let mut laps: Vec<u64> = marks.windows(2).map(|w| w[1] - w[0]).collect();
+                let slowest = laps.iter().copied().max().unwrap_or(0);
+                laps.sort_unstable();
+                let median = laps.get(laps.len() / 2).copied().unwrap_or(0);
                 format!(
-                    "car {i} stops {} called {:?} stationary {:.1} s max zone {:.2} m/s",
+                    "car {i} {:?} stops {} called {:?} released {:?} forced {} stationary {:.1} s max zone {:.2} m/s loss about {:.1} s",
+                    ctl.outcome(i),
                     ctl.stops(i),
                     ctl.called_tick(i),
+                    ctl.released_tick(i),
+                    ctl.forced_release(i),
                     ctl.stationary_s(i),
-                    ctl.max_zone_speed(i)
+                    ctl.max_zone_speed(i),
+                    slowest.saturating_sub(median) as f64 / 60.0,
                 )
             })
             .collect();
+        let n_outcome = |k: SO| (0..N).filter(|&i| ctl.outcome(i) == Some(k)).count();
+        let off_mark = n_outcome(SO::ServedOffMark);
+        let unserved = n_outcome(SO::Unserved);
+        let unsafe_rel = count(PV::UnsafeRelease);
+        let forced = (0..N).filter(|&i| ctl.forced_release(i)).count();
         criteria.push(Criterion {
             number: 6,
-            name: "pit stops (one each, no violations, lane only for called cars)",
-            pass: bad_stops.is_empty() && ctl.violations().is_empty() && overlay_misuse.is_empty(),
+            name: "pit stops (one ended stop each, called in the window, lane only for called cars)",
+            pass: open_stops.is_empty() && count(PV::MissedWindow) == 0 && overlay_misuse.is_empty(),
             detail: format!(
-                "cars without exactly one stop {:?}; violations {:?}; uncalled cars on the lane over 2 s {:?}; first call tick {:?}; [{}]",
-                bad_stops,
-                ctl.violations(),
+                "cars with an open stop {:?}; MissedWindow {}; uncalled cars on the lane over 2 s {:?}; first call tick {:?}; largest |t - lane| 45 m past the box {:.2}; [{}]",
+                open_stops,
+                count(PV::MissedWindow),
                 overlay_misuse,
                 (0..N).filter_map(|i| ctl.called_tick(i)).min(),
+                lane_dev_far,
                 rows.join("; ")
             ),
         });
+        criteria.push(Criterion {
+            number: 13,
+            name: "forbidden F1 F2 F5 F6 (F3 is 1a, F4 is the T1 rerun)",
+            pass: open_stops.is_empty()
+                && f2_events.is_empty()
+                && count(PV::Speeding) == 0
+                && f6_events == 0,
+            detail: format!(
+                "F1 {:?}; F2 {:?}; F5 Speeding {}; F6 {}; contacts (tick, a, b, s, t, closing) {:?}; PitStuck {:?}",
+                open_stops,
+                f2_events,
+                count(PV::Speeding),
+                f6_events,
+                pit_contacts,
+                pit_stuck
+            ),
+        });
+        let per_run_ok = off_mark <= 3
+            && unserved <= 1
+            && unsafe_rel <= 1
+            && pit_contacts.len() <= 1
+            && forced <= 1;
+        // The named regression check has no rated rows (contract 10.5).
+        let rated = opts.label != "6b_reg";
+        criteria.push(Criterion {
+            number: 14,
+            name: "rated rows, per run",
+            pass: per_run_ok || !rated,
+            detail: format!(
+                "ServedOffMark {off_mark} (<= 3); Unserved {unserved} (<= 1); UnsafeRelease {unsafe_rel} (<= 1); pit contact events {} (<= 1); forced {forced} (<= 1){}; StoppedOutsideBox {}; StopUnserved {}",
+                pit_contacts.len(),
+                if rated { "" } else { " (report only on REG)" },
+                count(PV::StoppedOutsideBox),
+                count(PV::StopUnserved),
+            ),
+        });
+        let dir_for_row = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target")
+            .join(opts.dir);
+        std::fs::create_dir_all(&dir_for_row).unwrap();
+        std::fs::write(
+            dir_for_row.join(format!("{}.pitrow", opts.label)),
+            format!(
+                "{off_mark} {unserved} {unsafe_rel} {} {forced} {}\n",
+                pit_contacts.len(),
+                (0..N).filter(|&i| ctl.outcome(i).is_some()).count()
+            ),
+        )
+        .unwrap();
         let retired: Vec<usize> = (0..N).filter(|&i| rc.is_retired(i)).collect();
         let no_record: Vec<usize> = retired
             .iter()

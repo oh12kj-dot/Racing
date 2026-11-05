@@ -230,7 +230,10 @@ impl SnapshotBuffer {
         let Some(frame) = self.frames.iter().find(|f| f.tick == want) else {
             return TrafficSnapshot::incomplete(now_tick, SnapshotIssue::SampleMissing);
         };
-        build(now_tick, frame)
+        let mut snap = build(now_tick, frame);
+        // Coverage is judged first: a withdrawn car is present, and then nobody sees it.
+        snap.cars.retain(|c| !c.withdrawn);
+        snap
     }
 }
 
@@ -305,6 +308,7 @@ mod tests {
 
     fn car(id: u32, s: f64) -> NeighbourTruth {
         NeighbourTruth {
+            withdrawn: false,
             s,
             t: 0.5 * id as f64,
             speed: 30.0 + id as f64,

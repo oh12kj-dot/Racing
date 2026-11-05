@@ -55,7 +55,17 @@ fn pair_wake_factor(gap_s: f64, gap_t: f64, v_follow: f64, v_lead: f64) -> (f64,
 
 /// 全車ぶんのウェイク係数を tick 先頭のスナップショットから一括計算する
 /// （`contact::compute_external_forces` と同じ形。車ループ内で逐次更新しない）。
+#[cfg(test)]
 pub(crate) fn compute_aero_wakes(track: &Track, vehicles: &[VehicleEntry]) -> Vec<AeroWake> {
+    compute_aero_wakes_masked(track, vehicles, &[])
+}
+
+/// [`compute_aero_wakes`] without the withdrawn cars as leaders (an empty mask: none).
+pub(crate) fn compute_aero_wakes_masked(
+    track: &Track,
+    vehicles: &[VehicleEntry],
+    withdrawn: &[bool],
+) -> Vec<AeroWake> {
     let n = vehicles.len();
     if n < 2 {
         return vec![AeroWake::NEUTRAL; n];
@@ -67,7 +77,7 @@ pub(crate) fn compute_aero_wakes(track: &Track, vehicles: &[VehicleEntry]) -> Ve
         let mut wf = 0.0_f64;
         let mut wf_d = 0.0_f64;
         for (i, leader) in vehicles.iter().enumerate() {
-            if i == j {
+            if i == j || withdrawn.get(i).copied().unwrap_or(false) {
                 continue;
             }
             let gap_s = track.signed_delta_s(follower.coord.s, leader.coord.s);

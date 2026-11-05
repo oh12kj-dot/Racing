@@ -63,8 +63,11 @@ impl PerceivedSelf {
 /// 他車 1 台ぶんの真値（読み出し専用）。呼び出し側（`sim-core`）が同一 tick の
 /// 全車から組む。**自車を含めた全車をそのまま渡してよい**——遅延スナップショットが
 /// 自車を ID で除く（[`crate::TrafficSnapshot`]）。
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct NeighbourTruth {
+    /// Cleared from the pit surface by the marshals: dropped from perception, while the snapshot
+    /// stays complete (`docs/phase-6b-pit-procedure.md` section 8).
+    pub withdrawn: bool,
     /// トラック弧長 `s` [m]（[`Track::wrap_s`] 済み）。
     pub s: f64,
     /// トラック局所横位置 `t` [m]（+t が左）。
@@ -83,6 +86,27 @@ pub struct NeighbourTruth {
     pub half_length: f64,
     /// 車体半幅 [m]（`dimensions.width` の半分。TASK-4-7b）。
     pub half_width: f64,
+}
+
+// Written out so that a car not withdrawn prints exactly as before: digests of the off path fold
+// this output, and they stay bitwise (`docs/phase-6b-pit-procedure.md` section 1).
+impl core::fmt::Debug for NeighbourTruth {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let mut d = f.debug_struct("NeighbourTruth");
+        d.field("s", &self.s)
+            .field("t", &self.t)
+            .field("speed", &self.speed)
+            .field("id", &self.id)
+            .field("s_dot", &self.s_dot)
+            .field("t_dot", &self.t_dot)
+            .field("yaw_rel", &self.yaw_rel)
+            .field("half_length", &self.half_length)
+            .field("half_width", &self.half_width);
+        if self.withdrawn {
+            d.field("withdrawn", &self.withdrawn);
+        }
+        d.finish()
+    }
 }
 
 /// 認知された先行車（in-path の先頭）との関係。読み出し専用の要約

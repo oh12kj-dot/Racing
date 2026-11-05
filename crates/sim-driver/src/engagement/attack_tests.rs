@@ -173,6 +173,7 @@ impl Fx {
     fn lead_car(&self, id: u32, ego_s: f64, ds: f64, t_rel: f64, speed: f64) -> NeighbourTruth {
         let s = self.track.wrap_s(ego_s + ds);
         NeighbourTruth {
+            withdrawn: false,
             s,
             t: self.trajectory.t_at(s) + t_rel,
             speed,

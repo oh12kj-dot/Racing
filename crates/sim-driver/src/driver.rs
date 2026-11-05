@@ -314,9 +314,16 @@ impl Driver {
         self.last_dash = self.dash_delay.push(obs.dash);
         let truth = self.assemble_truth(obs);
         // Pit machine (Phase 6B): `None` without an instruction, and then nothing below changes.
-        let pit_cmd = self
-            .pit
-            .update(obs.pit.as_ref(), obs.track, truth.s, truth.speed);
+        let pit_cmd = self.pit.update(
+            obs.pit.as_ref(),
+            obs.track,
+            (
+                truth.s,
+                truth.t,
+                truth.speed,
+                wrap_angle(truth.heading_error + obs.trajectory.heading_offset_at(truth.s)),
+            ),
+        );
 
         // Perception: 予見経路（遅延 + 低域ノイズ）。他車は遅延済みスナップショットから
         // 作る唯一の認知経路 `TrafficView` だけ（ADR-0011 §1）。自車のノイズに続けて、同じ
@@ -339,6 +346,17 @@ impl Driver {
                 obs.track,
                 obs.trajectory,
                 &perceived,
+            )
+        });
+        // Lane bypass (procedure contract 7.4): `None` without a pit call.
+        let bypass = pit_cmd.and_then(|_| {
+            self.pit.bypass(
+                view.relative_cars(obs.track),
+                obs.track,
+                obs.pit.as_ref(),
+                &perceived,
+                obs.ego_half_length,
+                obs.ego_half_width,
             )
         });
         let scenario_offset = match give_way {
@@ -446,10 +464,32 @@ impl Driver {
             let transition_len = |delta: f64| {
                 offset_transition_length(delta, v_p, self.model.reaction_time, envelope)
             };
-            let pit_on = pit_cmd.is_some();
+            // Parked cars (procedure contract 7.3): `None` without a pit call.
+            let parked_box_t = pit_cmd.and_then(|_| obs.track.pit_lane()).map(|p| p.box_t);
+            let bypass_id = self.pit.bypass_id();
+            let psi_p = wrap_angle(
+                perceived.heading_error
+                    + obs
+                        .trajectory
+                        .heading_offset_at(obs.track.wrap_s(perceived.s)),
+            );
             assess_with(
-                view.relative_cars(obs.track)
-                    .filter(|c| !(pit_on && PitMachine::parked_in_bay(obs.track, c.t, c.s_dot))),
+                view.relative_cars(obs.track).filter(|c| {
+                    bypass_id != Some(c.id)
+                        && !parked_box_t.is_some_and(|box_t| {
+                            let size = (obs.ego_half_length, obs.ego_half_width);
+                            self.pit
+                                .path_clears(c, perceived.t, size)
+                                .unwrap_or_else(|| {
+                                    crate::pit::parked_clear(
+                                        box_t,
+                                        c,
+                                        (perceived.t, v_p, psi_p),
+                                        size,
+                                    )
+                                })
+                        })
+                }),
                 v_p,
                 a_brake,
                 a_brake_straight,
@@ -496,27 +536,36 @@ impl Driver {
         );
         // REJOIN-1: off the track (or spun at low speed) the rejoin owns the steering and caps
         // the speed. `None` without an entry condition (bitwise unchanged).
-        let rejoin_cmd = self.rejoin.update(
-            &RejoinInput {
-                tick: obs.sim_tick,
-                grip: self.last_grip.map(|g| g.g_plan),
-                perceived: &perceived,
-                track: obs.track,
-                corridor: obs.corridor,
-                trajectory: obs.trajectory,
-                half_length: obs.ego_half_length,
-                half_width: obs.ego_half_width,
-                rear_slip: obs.state.wheels[WheelIndex::RearLeft as usize]
-                    .slip_ratio
-                    .abs()
-                    .max(
-                        obs.state.wheels[WheelIndex::RearRight as usize]
+        // In the pit's box area REJOIN is off (procedure contract section 6).
+        let pit_box_area = pit_cmd.is_some_and(|c| c.box_area);
+        if pit_box_area && self.rejoin.active() {
+            self.rejoin.end_episode();
+        }
+        let rejoin_cmd = (!pit_box_area)
+            .then(|| {
+                self.rejoin.update(
+                    &RejoinInput {
+                        tick: obs.sim_tick,
+                        grip: self.last_grip.map(|g| g.g_plan),
+                        perceived: &perceived,
+                        track: obs.track,
+                        corridor: obs.corridor,
+                        trajectory: obs.trajectory,
+                        half_length: obs.ego_half_length,
+                        half_width: obs.ego_half_width,
+                        rear_slip: obs.state.wheels[WheelIndex::RearLeft as usize]
                             .slip_ratio
-                            .abs(),
-                    ),
-            },
-            view.relative_cars(obs.track),
-        );
+                            .abs()
+                            .max(
+                                obs.state.wheels[WheelIndex::RearRight as usize]
+                                    .slip_ratio
+                                    .abs(),
+                            ),
+                    },
+                    view.relative_cars(obs.track),
+                )
+            })
+            .flatten();
         // BlueFlag yielding state machine (B2-3). Without a signal it is Idle and
         // returns `YieldOutput::NONE` without touching anything.
         let view_snapshot = view.snapshot();
@@ -654,13 +703,14 @@ impl Driver {
             // Settle (docs/rejoin-fix.md 3.2) sets no cap of its own.
             _ => yield_out.cap,
         };
-        let pit_cap = match (
+        let pit_cap = [
             pit_cmd.and_then(|c| c.speed_cap),
             give_way.and_then(|g| g.cap),
-        ) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
+            bypass.map(|b| b.cap),
+        ]
+        .into_iter()
+        .flatten()
+        .reduce(f64::min);
         self.planner.set_speed_cap(match pit_cap {
             Some(p) => Some(speed_cap.map_or(p, |c| c.min(p))),
             None => speed_cap,
@@ -804,9 +854,20 @@ impl Driver {
 
         // Pit bay (Phase 6B): the driver steers into and out of the box by eye.
         if let Some(aim) = pit_cmd.and_then(|c| c.bay_t) {
-            let s = obs.track.wrap_s(perceived.s);
-            let psi = wrap_angle(perceived.heading_error + obs.trajectory.heading_offset_at(s));
-            input.steer = self.pit.steer_to(aim, &perceived, psi);
+            // The tracker reads the short-delay state and alone owns the steering here.
+            let s = obs.track.wrap_s(stabilise.s);
+            let psi = wrap_angle(stabilise.heading_error + obs.trajectory.heading_offset_at(s));
+            input.steer = self.pit.steer_to(aim, &stabilise, psi);
+            self.controller.sync_steer(input.steer);
+        }
+        // Lane bypass (procedure contract 7.4): the tracker alone steers the car past.
+        if let Some(b) = bypass {
+            let s = obs.track.wrap_s(stabilise.s);
+            let psi = wrap_angle(stabilise.heading_error + obs.trajectory.heading_offset_at(s));
+            if let Some(target_t) = b.target_t {
+                input.steer = self.pit.steer_to_t(target_t, &stabilise, psi);
+                self.controller.sync_steer(input.steer);
+            }
         }
         // Pit limiter (Phase 6B Amendment 2): no throttle at the limiter's speed.
         if let Some(c) = pit_cmd {
@@ -1011,6 +1072,10 @@ impl Driver {
     /// REJOIN telemetry `(throttle ceiling, gate T blocked)` of the latest tick. Read-only.
     pub fn rejoin_telemetry(&self) -> (f64, bool) {
         self.rejoin.telemetry()
+    }
+    /// The Controller's steering state `(rate-limited, filtered, delta_hat)` (read-only).
+    pub fn steer_state(&self) -> (f64, f64, f64) {
+        self.controller.steer_state()
     }
     /// The pit machine's phase (read-only telemetry; `None` without a pit call).
     pub fn pit_phase(&self) -> Option<crate::pit::PitPhase> {
@@ -1302,6 +1367,7 @@ mod view_hold_tests {
 
     fn truth(id: u32, s: f64, s_dot: f64) -> NeighbourTruth {
         NeighbourTruth {
+            withdrawn: false,
             s,
             t: 0.0,
             speed: s_dot,
