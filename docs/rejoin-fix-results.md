@@ -375,3 +375,92 @@ Limits of this evidence:
 **The gravel law (section 10) is not supported by the same evidence.** It never fired in a race. In fixtures its benefit is a defined end (Beached at 41 s, stopped at brake 1.0) instead of a car stuck indefinitely, but it shows no escape from the D1 pose and is slower than the old code in F-GRASS and F-RUN g 0.76. Beached is what the 6B DNF needs, by the user's decision. Those two regressions need a look before acceptance.
 
 Formal status: stopped, unaccepted, no audit. Any acceptance needs a decision on F-OFF's scoring window, the two harness rows (S2, F-BEACH) and the regressions, by Opus or the user.
+
+
+---
+
+# Update 2026-11-05 (Amendment 5, section 12): acceptance after the user's "keep the fix"
+
+**Result: ACCEPTED WITH NOTES, conditional on the user's decision on S1 and F-DENSE (section 12.8). Plain ACCEPTED is not available:** two rows stay failed and rows were relaxed after results were seen. Audit: APPROVED WITH NOTES, no code blockers.
+The user's decision to keep the fix did not pre-approve any relaxation; every changed row is labelled below. Stop-rule counter stays at 2; nothing in this update hit it.
+Final code: 80ca278. Preregistration: 78199ef. Evidence: `docs/evidence/rejoin-fix/acceptance/`, and the traces in `informational/`.
+
+## Cause of the two time regressions
+
+**Roll ignored the traction ceiling** (implementer's reading of 10.2). Old and new traces match until the first Roll tick. Then Roll held throttle 0.5 with the ceiling at 0.05 and rear slip 1.5-6, the car lost lateral grip and spun (F-GRASS psi 161 deg, v -5.3 m/s; F-RUN g 0.76 psi -153 deg), stopped, and went into Crawl.
+One-variable experiment in a temporary worktree: `min(0.5, throttle_cap)` gave F-GRASS 18.2 s and F-RUN g 0.76 17.7 s.
+The same probe found a contract hole: F-RUN g 0.76 over 240 s had 8 Crawls and 223.7 s stopped at `d_in` -0.72, with no Beached flag, because Beached needed `d_in > 0.3`.
+
+## Production changes (Opus gate, section 12.4, exactly these two)
+
+- `roll_throttle`: 0.5 limited by the ceiling below 10 m/s, 0 above.
+- Beached: a second Crawl that covered under 10 m beaches at any `d_in`. Every earlier Beached case stays.
+
+Workspace on 80ca278: 769 passed, 0 failed, 145 ignored. No golden re-frozen.
+
+## Fixtures on the final code (`fixtures-final.txt`)
+
+Not blind: F-GRASS, F-RUN g 0.76, F-RUN g 0.93, S1 and S2 ran exploratorily with the Roll change first.
+
+| Fixture | Result | Label |
+|---|---|---|
+| F0 (4 REJOIN-1) | PASS | unchanged |
+| F-TOUCH | PASS, six levels, episodes 0, speed ratio >= 0.936 | unchanged |
+| F-OFF | **FAIL on the preregistered 35 s window (19.46 m at s 3350.7, 142 deg), PASS on the 20 s window (2.34 m, 22 deg)** | **RELAXED after the run** |
+| S1 | **FAIL**: no escape, Beached at 41 s, 0 contacts | FAIL stays |
+| F-DENSE | **FAIL**: Beached at 41 s; blocked 16.1 s and 0 contacts hold | FAIL stays |
+| S2 | PASS, outcome Beached at 41 s, not an escape | CORRECTED (harness line contradicted 11.4) |
+| F-BEACH | PASS, 7 cars judged, worst ratio 0.907 (car 3 excluded, below) | CORRECTED |
+| F-RUN g 0.93 | PASS, 41.5 s | unchanged, non-discriminating |
+| F-RUN g 0.76 | PASS, 17.7 s, peak before finished 10.52 m (limit 12), 0 contacts | TIGHTENED |
+| F-GRASS | PASS, 18.2 s, 0 contacts | unchanged |
+| F-EDGE | **no verdict**: the pose did not place in 10 trials, before or after the change | new; 12.4 (b) rests on its unit test only |
+| D1 pose g 0.60 | report: Beached at 41 s | report |
+
+Whole-run peaks without a limit, both after the finish: F-RUN g 0.76 47.64 m at s 3331.9 (51.2 s, episode 2, the same corner as F-OFF's second excursion), F-GRASS 23.11 m at s 2474.6 (24.9 s, episode 2).
+
+## Races on the final code (one each)
+
+| | R2 old → final | mixed old → final | R1 old → final |
+|---|---|---|---|
+| Digest (final) | 0xe271ab2fdbc6b833 | 0x8b0c3db5910ed855 | 0x478ff3e96120dc34 |
+| Cars left off track at the finish | 0 → 0 | 1 → 0 | 3 → 0 |
+| Excursion episodes (> 60 s) | 2 (0) → 2 (0) | 3 (2) → 1 (0) | 23 (5) → 0 (0) |
+| Car-ticks > 1 m beyond | 1821 → 1421 | 86437 → 15 | 191957 → 0 |
+| Worst lap | 113.0 → 108.9 s | 167.5 → 96.0 s | 294.4 → 95.2 s |
+| Blue flags | 0 → 0 | 5 → 0 | 203 → 0 |
+| Beached / Crawls | 0 / 0 | 0 / 0 | 0 / 0 |
+| Criteria 1a, 1b, 12, 2-5 (final) | all pass | all pass | all pass |
+
+- Digests equal the pre-change informational runs, so **Roll and the Beached change did not act in any race**: these runs say nothing about them.
+- Old is now measured at `4192103^`, not only taken from run 2: it reproduces all three run-2 digests exactly, so a85c417 did not move the races. That earlier caveat is closed.
+- On the old code R2 fails row 12 with 2 episodes over 8 m; the final code has 1, which is at the limit.
+- R1's first old entry is car 22 at tick 115450, and the old run has 21 entries. The final R1 has 0 episodes. That R1's collapse in run 2 came from REJOIN is supported by this but was not traced tick by tick. One seed per race.
+
+## Section 4 evidence (`section4-isolation-final.txt`, `t49-*.txt`)
+
+- **R2 isolation, final against old:** car state hashes (position, velocity, orientation) identical at every 60-tick sample through tick 133380. First entry disagreement: car 21, tick 133428 old, 133435 new. First differing sample: tick 133440, only car 21. Limits: ticks 133381-133427 are not sampled, R2 only.
+- **task4_4 (b):** a normal test, not ignored, passes unchanged (`0xde6bff3a5d18662b`). The earlier note calling it ignored and stale was wrong.
+- **TASK-4-9 R1/R2:** the registered runs cannot run (stale source-hash lock, since before this work); not unlocked or re-registered. **Substitute only:** `probe_rejoin_t49_digests` gives the same digests on old and final (r1 `0x78c8279932d1ed9c`, r2 `0x3a3cf58ca5119ea8`). No re-freeze needed. Both differ from the registered values, as already known.
+
+## Opus audit: APPROVED WITH NOTES
+
+Both changes match 12.4. Controls only, no RNG, no state write. A stuck car on gravel is bounded at about 71 s. The Beached latch survives abort and exit.
+
+| Severity | Finding | Disposition |
+|---|---|---|
+| Medium | F-BEACH's pass excludes car 3, which passed the station at 35.80 m/s, and the harness printed only the with-cars state | **Fixed and checked** (test-side print, one rerun, `f-beach-audit-rerun.txt`, verdict unchanged). Car 3 spawns at s about 1842 at 50 m/s and leaves the track at 1.5 s **in both runs**, so 480 m before the obstacle. In the run with cars it rejoins and passes at 35.8 m/s at full throttle, accelerating out of its own rejoin (18.5 to 35.3 m/s over 3 s); in the baseline it is still on grass at 120 s. The obstacle did not cause it |
+| Low | Abort has no hysteresis: a car at `d_in` about 0 above 15 m/s can alternate lift and full throttle, each a new episode. Matches 3.2; races show none | Note |
+| Low | 12.4 (b) has unit evidence only; F-EDGE panics in placement, never reaching its set-up message, so rc 101 means no verdict | Note |
+
+## Open
+
+For the user:
+1. **S1 and F-DENSE fail**: no escape from the D1 pose at any g, the car ends Beached. Accept with these two failed rows, or not.
+2. **Relaxed:** F-OFF's window (after the run) and the Beached `d_in` race row, on top of section 10.4's relaxation.
+3. Limits: the gravel law's escape is undemonstrated (Crawl has freed no car in any accepted run), exploratory runs were not blind, one seed per race, F-RUN is non-discriminating, TASK-4-9 by substitute.
+
+Open behaviour, not fixed here:
+- **Deep low-speed slide:** full lock with saturated fronts holding about 9.4 m/s, sliding outwards; R2 car 21 reaches 25.4 m. About equal on both codes. Candidate task.
+- **Worn-tyre run-wide at s about 3323:** ordinary driver, the same on both codes; accepted as an incident.
+- **New observation:** F-BEACH's baseline car 3 is still on grass at t -254 m after 120 s. It starts from a fixture spawn at 50 m/s before a corner, and no race shows it. Not investigated on the old code. It belongs with the deep slide task.

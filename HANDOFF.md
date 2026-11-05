@@ -11,15 +11,16 @@
   - S-13b の時間基準: ADR-0012 fixture と同じく知覚遅れ 15 tick を差し引く定義に修正（18a9ff6）。21 tick = 15 + 6 で、ADR-0012 の受け入れ値と同じ。安全コードの変更なし。
   - 攻撃 commit の一時停止: `World::set_attack_commits_enabled`、**既定 false**（1c01bd5）。Assess/Pressure・場所を空ける義務・REJOIN・安全層は残す。GT fixture（`phase5_p5b_fixtures.rs`）は true。workspace 全 PASS、golden はビット同一。24台 R1/R2/mixed は基準1〜4すべて PASS（コース外 0、ペア外接触 0、追い抜き 0）。結果: `docs/phase-5-overtaking-results.md` 末尾。
   - Phase 6 契約と ADR-0013（8ab9b2b）。
-- 停止による古い digest: commit を含んでいた ignored の長時間 test（TASK-4-9 R1/R2、task4_4 (b)）は一致しない見込み。分離の証拠（スイッチ on で旧 digest、off で新 digest）なしに再凍結しない。
+- 停止による古い digest: TASK-4-9 R1/R2 の登録 digest は一致しない（実行も source hash でロック中）。分離の証拠（スイッチ on で旧 digest、off で新 digest）なしに再凍結しない。
 - 既存の clippy エラー（今回の変更とは無関係）: `crates/sim-driver/src/predictive.rs:528`（引数が多すぎる）、`crates/sim-driver/src/attack/tests.rs:501`（boolean の簡略化）。
 - **Phase 6A は ACCEPTED WITH NOTES（ユーザー判断 2026-11-04）。** 1人走行 fixture と R2 は合格。R1（32分以降に数台が繰り返しコース外、3台取り残し、143.8 C）と mixed（1台がコース外に 1355 s）は条件付きで、再調整しない。結果: `docs/phase-6a-fixtures-results-run2.md`。
 - 既知の欠陥（TODO 別件）: REJOIN が数 cm のはみ出しを長いコース外滞在に広げる。今は直さない。
-- **REJOIN 修正は stop-rule failure 2 で停止中、未受け入れ（4192103、master に入っている）。** ユーザー判断: 砂利で止まった車は 6B で DNF。情報目的の調査と実行は完了（`docs/rejoin-fix-results.md` 末尾、判定は変えていない）。
-  - F-OFF の原因: 置いた位置からの復帰は合格範囲（2.34 m、22°）。不合格は約 1270 m 先の s≈3323 での別のコース外で、摩耗タイヤ（g 0.86）の車はコース外に置かなくても新旧とも同じ場所で外へ出る。
-  - レース: 取り残された車は旧 4台 → 新 0台（R1、R2、mixed とも全基準 PASS、1 seed ずつ）。Crawl と Beached は1度も発動せず。
-  - fixture: D1 姿勢からの脱出はどの g でもなし（41 s で Beached）。F-GRASS（74 s、旧 21.9 s）と F-RUN g0.76 は旧コードより遅い、原因は未調査。S2 と F-BEACH の FAIL 表示は harness 側の問題（結果文書を参照）。
-- **次の作業**: 維持か差し戻しかのユーザー判断 → 受け入れの残り（F-OFF の採点範囲、harness 2行、遅くなった2件、ignored の長い golden、§4 の R2 分離 evidence、Opus audit）→ 6B（ピット、DNF を含む）。追い抜き v2（study §3）の順序もユーザーが決める。
+- **REJOIN 修正は ACCEPTED WITH NOTES（S1 と F-DENSE についてのユーザー判断待ちが条件）。** 最終コード 80ca278、Opus audit は APPROVED WITH NOTES。結果: `docs/rejoin-fix-results.md` 末尾、契約 §12。
+  - レース（各 1 seed）: 取り残された車は旧 4台 → 0台、R1/R2/mixed とも全基準 PASS。Crawl と Beached は発動せず、砂利からの脱出は未実証。
+  - 不合格のまま: S1、F-DENSE（D1 姿勢から脱出なし、41 s で Beached）。
+  - 緩めた基準: F-OFF の採点範囲（結果を見た後、35 s は FAIL、20 s は PASS）、Beached の `d_in` 条件（race 行）。F-EDGE は判定なし（配置が収束しない）。
+  - §4: R2 は最初の進入の不一致（tick 133428）までハッシュ一致。TASK-4-9 登録 run は古い source hash で実行不可、代替 probe の digest は旧と最終で一致。task4_4 (b) は通常テストで合格（以前の「一致しない見込み」は誤り）。
+- **次の作業**: S1 と F-DENSE のユーザー判断 → 6B（ピット、DNF を含む）。候補: 深い低速スライド（TODO）。追い抜き v2（study §3）の順序もユーザーが決める。
 - レース受け入れ runner: `crates/sim-core/tests/pb2_acceptance.rs`（実行方法は study §5、約 24 分）。
 
 ## 証拠と限界

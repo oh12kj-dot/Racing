@@ -817,6 +817,24 @@ fn run(sc: &Scenario) -> Outcome {
             let e = &w.vehicles()[j];
             let before = w.track().signed_delta_s(prev_s[j], STRAND_S);
             let after = w.track().signed_delta_s(e.coord.s, STRAND_S);
+            // Audit finding 1 (report only): `F_TRAFFIC_TRACE=<k>` prints traffic car k near the station.
+            if std::env::var("F_TRAFFIC_TRACE").is_ok_and(|v| v == (j - first_traffic).to_string())
+                && log.ticks % 30 == 0
+                && (-20.0..=600.0).contains(&before)
+            {
+                let st = e.vehicle.state();
+                println!(
+                    "TC {:.1} s {:.1} t {:.2} v {:.2} {:?} thr {:.2} brk {:.2} rj {:?}",
+                    log.ticks as f64 / HZ as f64,
+                    e.coord.s,
+                    e.coord.t,
+                    st.forward_speed(),
+                    w.track().surface_at(e.coord),
+                    st.last_input.throttle,
+                    st.last_input.brake,
+                    w.driver(VehicleId(j)).unwrap().rejoin_status()
+                );
+            }
             if pass_speed[j - first_traffic].is_none()
                 && before >= 0.0
                 && after <= 0.0
@@ -1010,6 +1028,10 @@ fn traffic_row(with: &Outcome, without: &Outcome) -> (usize, bool) {
     for k in 0..with.pass_speed.len() {
         let (a, b) = (with.pass_speed[k], without.pass_speed[k]);
         let (s, v, surface, to_station) = with.last[k];
+        let (bs, bv, bsurface, bto) = without.last[k];
+        println!(
+            "traffic car {k} last state: with cars s {s:.1} v {v:.2} {surface:?}; baseline s {bs:.1} v {bv:.2} {bsurface:?} ({bto:.1} m to the station)"
+        );
         match (a, b) {
             (Some(a), Some(b)) => {
                 judged += 1;
