@@ -20,11 +20,11 @@
   - 不合格のまま（ユーザー判断の対象。合格に書き換えない）: S1、F-DENSE（D1 姿勢から脱出なし、41 s で Beached）。
   - 緩めた基準: F-OFF の採点範囲（結果を見た後、35 s は FAIL、20 s は PASS）、Beached の `d_in` 条件（race 行）。F-EDGE は判定なし（配置が収束しない）。
   - §4: R2 は最初の進入の不一致（tick 133428）までハッシュ一致。TASK-4-9 登録 run は古い source hash で実行不可、代替 probe の digest は旧と最終で一致。task4_4 (b) は通常テストで合格（以前の「一致しない見込み」は誤り）。
-- **Phase 6B（ピット、DNF）は STOPPED（Amendment 2 後のレース不合格、ユーザー判断待ち）。** 契約 [docs/phase-6b-pits.md](docs/phase-6b-pits.md)（ADR-0015、§10 が Amendment 2）、結果 [docs/phase-6b-results.md](docs/phase-6b-results.md)。コード 4a6488c。
-  - P1〜P7 は全部合格。R1/R2/mixed は基準 6（Speeding）が不合格、R2 と mixed は 1b、12 も不合格。全車 1 ストップ、接触 0、DNF 0。C8 は R2 で合格。Opus audit は未実施、perf 行は未測定。
-  - 6A ノートは再判定済み（情報）: R1 の終盤崩壊も mixed の 1355 s も消えた、最大 109.5 C。
-  - 原因（R2 の読み取り専用リプレイ）: 遠いボックスの車はピット入口をタイヤ限界のブレーキで進入し、外へ膨らむ（最大 t 28）。fixture は近いボックスしか使っていなかった。タイヤ摩耗の寄与は未分離。
-- **次の作業**: ユーザー判断。推奨はピット入口を穏やかなブレーキにする追加 Amendment のあと P1〜P7、レース、Opus audit。範囲外: 深い低速スライド（TODO）、追い抜き v2（study §3）。
+- **Phase 6B（ピット、DNF）は STOPPED（Amendment 3 後のレース不合格、ユーザー判断待ち）。** 契約 [docs/phase-6b-pits.md](docs/phase-6b-pits.md)（ADR-0015、§9〜§11 が Amendment）、結果 [docs/phase-6b-results.md](docs/phase-6b-results.md)。コード 0df75d8。
+  - P1〜P7 と後付け P8 は合格。R1 は全基準合格、R2 と mixed は車 18 の 1 台で基準 6、7 が不合格。速度超過は 3 レースとも 0。C8 合格、perf 0.985（PASS）。Opus audit は未実施。
+  - 原因（読み取り専用リプレイ）: 位置がずれた車がストップを終えられない。`Hold` がラッチされ、ボックス判定は固定許容 2.5 m（車 18 は 2.7 m 先へ押された。接触は推定）。探索シード `0x6B0E_0021` では同じ欠陥がレーンを塞ぎ 19 台が退場した。
+  - 6A ノートの解消はピットの効果ではない（pits-off の REJOIN 最終コードで既に解消）。
+- **次の作業**: ユーザー判断。Opus の見解は、追加パッチではなくピット手順全体の設計見直し（結果文書の末尾）。範囲外: 深い低速スライド（TODO）、追い抜き v2（study §3）。
 - レース受け入れ runner: `crates/sim-core/tests/pb2_acceptance.rs`（実行方法は study §5、約 24 分）。
 
 ## 証拠と限界

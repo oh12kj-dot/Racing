@@ -62,7 +62,7 @@ Phase 6A は ACCEPTED WITH NOTES（ユーザー判断 2026-11-04、[結果](docs
 - [x] 6A の Opus audit: APPROVED WITH NOTES、低い指摘6件は修正済み（a85c417）。
 - [x] REJOIN 修正（[契約](docs/rejoin-fix.md) §12、[結果](docs/rejoin-fix-results.md)）: ACCEPTED WITH NOTES（ユーザー判断 2026-11-05）。最終コード 80ca278。S1 と F-DENSE は不合格のまま、F-OFF の窓と Beached の `d_in` は緩めたまま。
 - [ ] 候補: REJOIN の深い低速スライド（全ロックで約 9.4 m/s を保ったまま外へ滑る。新旧でほぼ同じ、R2 car 21 で 25.4 m。F-BEACH の基準走行の car 3 は 120 s 後も t -254 m の芝の上）。別タスク。
-- [ ] 6B（ピット、DNF）: [契約](docs/phase-6b-pits.md)、[結果](docs/phase-6b-results.md)。**Amendment 2 後のレース不合格で停止、ユーザー判断待ち。** P1〜P7 は合格、R1/R2/mixed は基準 6（R2、mixed は 1b、12 も）が不合格。判断後: 追加 Amendment（ピット入口の穏やかなブレーキ、遠いボックスの fixture 追加）→ P1〜P7 → R1/R2/mixed → Opus audit。
+- [ ] 6B（ピット、DNF）: [契約](docs/phase-6b-pits.md)、[結果](docs/phase-6b-results.md)。**Amendment 3 後のレース不合格で停止、ユーザー判断待ち。** P1〜P8 合格、R1 合格、R2 と mixed は車 18 で基準 6、7 が不合格。判断後の候補: ピット手順全体の Opus 設計見直し（ずれた車のストップが必ず終わること、ボックス周辺の制御の担当整理、駐車車両の扱い、全ボックスと複数シードの掃引）→ 事前登録 → fixture → レース → Opus audit。
 
 追い抜き v2（study §3）は保留。Phase 6 の前後どちらに置くかはユーザーが決める。
 
