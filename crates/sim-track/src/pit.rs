@@ -119,8 +119,8 @@ impl PitLaneDef {
 
     fn in_bay_span(&self, s: f64, length: f64) -> bool {
         let start = (self.box_first_s - self.bay_lead_m).rem_euclid(length);
-        let span =
-            self.box_spacing_m * f64::from(self.box_count.saturating_sub(1)) + 2.0 * self.bay_lead_m;
+        let span = self.box_spacing_m * f64::from(self.box_count.saturating_sub(1))
+            + 2.0 * self.bay_lead_m;
         Self::ahead(start, s, length) <= span
     }
 

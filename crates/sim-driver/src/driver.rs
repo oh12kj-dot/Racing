@@ -317,7 +317,6 @@ impl Driver {
         let pit_cmd = self
             .pit
             .update(obs.pit.as_ref(), obs.track, truth.s, truth.speed);
-        let scenario_offset = obs.target_offset_m;
 
         // Perception: 予見経路（遅延 + 低域ノイズ）。他車は遅延済みスナップショットから
         // 作る唯一の認知経路 `TrafficView` だけ（ADR-0011 §1）。自車のノイズに続けて、同じ
@@ -333,6 +332,19 @@ impl Driver {
         // 不完全なスナップショットは最後の完全な view を保持し（定速の推測航法、最長 1.0 s）、
         // それを超えたら知覚速度で速度目標を頭打ちにする（監査 N3。fail-open の是正）。
         let (view, stale_cap) = self.hold_view(fresh_view, perceived.s, v_p, obs.track);
+        // Exit give-way (Phase 6B Amendment 2): `None` without a pit call.
+        let give_way = pit_cmd.and_then(|_| {
+            self.pit.give_way(
+                view.relative_cars(obs.track),
+                obs.track,
+                obs.trajectory,
+                &perceived,
+            )
+        });
+        let scenario_offset = match give_way {
+            Some(g) => obs.target_offset_m + g.offset,
+            None => obs.target_offset_m,
+        };
         // 安定化経路: 遅延 0 の最新真値を短いバッファに通す（0.08 s 相当）。
         self.stab_buffer.push_front(self.perception.latest());
         while self.stab_buffer.len() > self.stab_capacity {
@@ -436,9 +448,8 @@ impl Driver {
             };
             let pit_on = pit_cmd.is_some();
             assess_with(
-                view.relative_cars(obs.track).filter(|c| {
-                    !(pit_on && PitMachine::parked_in_bay(obs.track, c.t, c.s_dot))
-                }),
+                view.relative_cars(obs.track)
+                    .filter(|c| !(pit_on && PitMachine::parked_in_bay(obs.track, c.t, c.s_dot))),
                 v_p,
                 a_brake,
                 a_brake_straight,
@@ -643,11 +654,17 @@ impl Driver {
             // Settle (docs/rejoin-fix.md 3.2) sets no cap of its own.
             _ => yield_out.cap,
         };
-        self.planner
-            .set_speed_cap(match pit_cmd.and_then(|c| c.speed_cap) {
-                Some(p) => Some(speed_cap.map_or(p, |c| c.min(p))),
-                None => speed_cap,
-            });
+        let pit_cap = match (
+            pit_cmd.and_then(|c| c.speed_cap),
+            give_way.and_then(|g| g.cap),
+        ) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        self.planner.set_speed_cap(match pit_cap {
+            Some(p) => Some(speed_cap.map_or(p, |c| c.min(p))),
+            None => speed_cap,
+        });
         let intent = match rejoin_cmd {
             Some(_) => DriverIntent {
                 mode: crate::DriverMode::Recovering,
@@ -790,6 +807,10 @@ impl Driver {
             let s = obs.track.wrap_s(perceived.s);
             let psi = wrap_angle(perceived.heading_error + obs.trajectory.heading_offset_at(s));
             input.steer = self.pit.steer_to(aim, &perceived, psi);
+        }
+        // Pit limiter (Phase 6B Amendment 2): no throttle at the limiter's speed.
+        if let Some(c) = pit_cmd {
+            input.throttle = crate::pit::limited_throttle(input.throttle, truth.speed, c.limiter);
         }
         // Pit box hold (Phase 6B): the stationary-hold controls until the crew releases the car.
         if pit_cmd.is_some_and(|c| c.hold) {

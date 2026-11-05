@@ -370,6 +370,25 @@ fn small_race(seed: u64, trace: bool) -> bool {
             .map(|i| rc.is_held(i).then_some(sim_core::STATIONARY_HOLD))
             .collect();
         w.step_sim_tick_with_overrides(&holds);
+        if trace && tick % 30 == 0 {
+            for a in 0..N {
+                if !p.ctl.is_called(a)
+                    || !pit_def().on_road(w.vehicles()[a].coord.s, w.track().length())
+                {
+                    continue;
+                }
+                let e = &w.vehicles()[a];
+                println!(
+                    "W {tick} car {a} {:?} {:?} s {:.1} t {:.2} v {:.2} mode {:?}",
+                    p.ctl.state(a),
+                    w.driver(VehicleId(a)).unwrap().pit_phase(),
+                    e.coord.s,
+                    e.coord.t,
+                    e.vehicle.state().forward_speed(),
+                    w.driver(VehicleId(a)).unwrap().intent().mode
+                );
+            }
+        }
         for a in 0..N {
             let e = &w.vehicles()[a];
             let (o, b) = wheels_vs_limits(w.track(), e);
@@ -384,9 +403,11 @@ fn small_race(seed: u64, trace: bool) -> bool {
                     if bodies_overlap(e, &w.vehicles()[bb]) {
                         contact_ticks += 1;
                         if trace {
+                            let o = &w.vehicles()[bb];
                             println!(
-                                "contact tick {tick} cars {a} {bb} s {:.1} t {:.1}",
-                                e.coord.s, e.coord.t
+                                "contact tick {tick} cars {a} {bb} s {:.1} t {:.1} v {:.1} {:?} | s {:.1} t {:.1} v {:.1} {:?}",
+                                e.coord.s, e.coord.t, e.vehicle.state().forward_speed(), p.ctl.state(a),
+                                o.coord.s, o.coord.t, o.vehicle.state().forward_speed(), p.ctl.state(bb),
                             );
                         }
                     }
@@ -504,25 +525,45 @@ fn diag_small_race() {
         })
         .collect();
     for (i, c) in coords.iter().enumerate() {
-        w.spawn_with_driver(variant_params(0), c.s, c.t, models[i], driver_rng(&race, VehicleId(i)))
-            .unwrap();
+        w.spawn_with_driver(
+            variant_params(0),
+            c.s,
+            c.t,
+            models[i],
+            driver_rng(&race, VehicleId(i)),
+        )
+        .unwrap();
     }
     let reaction: Vec<f64> = models.iter().map(|m| m.reaction_time).collect();
     let mut rc = RaceControl::new(&reaction, rc_config());
     rc.try_transition(RaceState::Gridded).unwrap();
     rc.try_transition(RaceState::Countdown).unwrap();
-    let mut p = PitWiring::new(&w, pit_def(), fixture_rules(), PitPlan::for_field(&race, N, (3, 5)));
+    let mut p = PitWiring::new(
+        &w,
+        pit_def(),
+        fixture_rules(),
+        PitPlan::for_field(&race, N, (3, 5)),
+    );
     let mut green = None;
     let mut seen = 0;
     for _ in 0..(15 * 60 * 60) {
         let tick = w.sim_tick();
-        let snaps: Vec<_> = w.vehicles().iter().map(|e| sim_race::CarSnapshot { laps: e.laps_completed, s: e.coord.s }).collect();
+        let snaps: Vec<_> = w
+            .vehicles()
+            .iter()
+            .map(|e| sim_race::CarSnapshot {
+                laps: e.laps_completed,
+                s: e.coord.s,
+            })
+            .collect();
         rc.update(tick, &snaps);
         if green.is_none() && rc.state() == RaceState::Green {
             green = Some(tick);
         }
         p.update(&mut w, green, &|i| rc.is_retired(i));
-        let holds: Vec<_> = (0..N).map(|i| rc.is_held(i).then_some(sim_core::STATIONARY_HOLD)).collect();
+        let holds: Vec<_> = (0..N)
+            .map(|i| rc.is_held(i).then_some(sim_core::STATIONARY_HOLD))
+            .collect();
         w.step_sim_tick_with_overrides(&holds);
         // After failure 2: the two contact episodes and the speeding, read-only.
         let watch: &[(u64, u64, &[usize])] = &[
@@ -548,7 +589,16 @@ fn diag_small_race() {
         }
         for v in &p.ctl.violations()[seen..] {
             let e = &w.vehicles()[v.1];
-            println!("VIOL tick {} car {} {:?} s {:.1} t {:.2} v {:.2} g_plan {:?}", v.0, v.1, v.2, e.coord.s, e.coord.t, e.vehicle.state().forward_speed(), w.driver(VehicleId(v.1)).unwrap().perceived_grip());
+            println!(
+                "VIOL tick {} car {} {:?} s {:.1} t {:.2} v {:.2} g_plan {:?}",
+                v.0,
+                v.1,
+                v.2,
+                e.coord.s,
+                e.coord.t,
+                e.vehicle.state().forward_speed(),
+                w.driver(VehicleId(v.1)).unwrap().perceived_grip()
+            );
         }
         seen = p.ctl.violations().len();
     }
@@ -559,7 +609,15 @@ fn diag_small_race() {
 fn diag_where_wheels_leave() {
     let mut w = world(ConsumablesConfig::race_default(), true);
     spawn(&mut w, SEED, 0, GRID_S);
-    let mut p = PitWiring::new(&w, pit_def(), fixture_rules(), PitPlan { stop_lap: vec![3], tyre_time_s: vec![TYRE_TIME_S] });
+    let mut p = PitWiring::new(
+        &w,
+        pit_def(),
+        fixture_rules(),
+        PitPlan {
+            stop_lap: vec![3],
+            tyre_time_s: vec![TYRE_TIME_S],
+        },
+    );
     let mut printed = 0;
     while w.vehicles()[0].laps_completed < 5 {
         p.update(&mut w, Some(0), &|_| false);
@@ -568,9 +626,26 @@ fn diag_where_wheels_leave() {
         if p.ctl.is_called(0) && wheels_vs_limits(w.track(), e).0 {
             printed += 1;
             if printed % 8 == 1 {
-                println!("OUT tick {} s {:.2} t {:.2} psi {:.3} v {:.2} phase {:?}", w.sim_tick(), e.coord.s, e.coord.t, w.driver(VehicleId(0)).unwrap().perceived().heading_error, e.vehicle.state().forward_speed(), p.ctl.state(0));
+                println!(
+                    "OUT tick {} s {:.2} t {:.2} psi {:.3} v {:.2} phase {:?}",
+                    w.sim_tick(),
+                    e.coord.s,
+                    e.coord.t,
+                    w.driver(VehicleId(0)).unwrap().perceived().heading_error,
+                    e.vehicle.state().forward_speed(),
+                    p.ctl.state(0)
+                );
             }
         }
     }
     println!("out ticks {printed}");
+}
+
+/// Not a fixture: Amendment 2's pre-run check, on seeds other than the fixtures'.
+#[test]
+#[ignore = "exploration, not preregistered"]
+fn probe_a2_small_races() {
+    for seed in [0x6B0E_0011u64, 0x6B0E_0013] {
+        println!("{seed:#x} passes the P6 gates: {}", small_race(seed, true));
+    }
 }

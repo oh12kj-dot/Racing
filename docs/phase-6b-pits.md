@@ -136,3 +136,35 @@ Strategy, undercut, pace modes (6C); compound choice; applying penalties to the 
 4. The limiter is an absolute cap in its zone, through the pit machine.
 
 **Not changed:** every threshold, seed and fixture of section 7. Run 2 runs all of P1-P7 once. **Any fixture failure in run 2 goes to the user.**
+
+## 10. Amendment 2 (Opus, 2026-11-05): the one extra amendment the user allowed after fixture failure 2
+
+**Authority.** The stop rule's allowance was spent, so run 2 went to the user, whose words (relayed): "1回追加する". It is limited to the three changes below. **Criteria, seeds and fixtures of section 7 are unchanged.**
+
+**Trigger and evidence.** Run 2 failed P5 and P6 (`docs/evidence/phase-6b/fixtures-run2.txt`, `diag-failure2.txt`, causes in `docs/phase-6b-results.md`). Amendment 1's reading of the speeding was wrong: the target was already 15.5 m/s, and the Controller overshoots by about 1.2 m/s while re-accelerating in first gear.
+
+**Changes (exactly these).**
+
+1. **Exit give-way (`sim-driver/src/pit.rs`, perception only, through the existing offset and speed cap).** In `Leave`, past the end of the limit zone, a perceived car is a conflict when all of these hold:
+   - it is on the side the car merges to, by at least 1.5 m (closer than that, the car has already merged, and the other car follows it);
+   - it is at most 8 m ahead, or behind within `max(25 m, its speed x 1.0 s, closing speed x 4 s)`;
+   - the pit line 3 s ahead comes within 4 m of it;
+   - the pit line plus the 4 m offset fits inside the white line at the car (before that the road is apart from the track).
+
+   With a conflict the car takes a constant scenario offset of +4 m (left, away from the line) instead of merging, and holds it until no conflict remains. If the conflicting car is within 25 m behind or 8 m ahead, the car also lifts: speed cap `max(its speed - 5, 15)` m/s. No steering override.
+
+   **Consequence:** the pit call now ends 300 m after the exit road (s 820) so a car still holding off the line is not handed to normal driving next to the other car. Both lines are identical there (section 3). The sim-race unit test's `Done` position moves with it, and this is the only existing test changed. A train of cars cannot hold a car forever: the call ends at s 820 and normal racing rules apply.
+
+2. **Release gate (`sim-race/src/pit.rs`).** The band runs from the fast lane's edge (t 12.5) across the bays (t 22.5), for moving cars. A car already released counts as moving even before it rolls, so two cars in adjacent boxes are not released together. Standing cars still do not hold a release (Amendment 1 item 2).
+
+3. **Limiter (`sim-driver/src/pit.rs`, `driver.rs`).** In the cap zone, the throttle command is 0 at or above `cap_mps` (16.0) on the vehicle's true speed, as a real pit limiter reads it. It is a final control limit on top of the speed target. Only the throttle is touched.
+
+**Off path.** No pit call: no new arithmetic, every golden as it was (section 1, note 1).
+
+**Pre-run checks allowed.** Unit tests and exploration on seeds other than the fixtures'. They can change the constants above only before run 3, and any change is labelled here.
+
+**Pre-run corrections (labelled, exploration seeds `0x6B0E_0011..13`, before run 3).** Two things were added to the gate in item 1 above, both from exploration: the offset pushed cars off the pit road early (t 16 at s 280, `Recovering`), hence the white-line condition; and a slowed car merged in front of a car 51 m behind closing at 25 m/s, hence the arrival term. No criterion changed. Exploration also showed a separate cause, not one of the three changes and not touched: in a dense train of stopping cars on the entry road, a car arriving at about 40 m/s rear-ended one already slowed to about 10 m/s for the queue (seed `..13`, s 3760). If this appears in run 3 it is a failure and goes to the user.
+
+**Run 3.** All of P1-P7 once, then R1, R2, mixed once each, the 6A re-judgement and the audit.
+
+**Stop.** **Any preregistered check that fails after this amendment goes to the user. No further amendment without asking.**

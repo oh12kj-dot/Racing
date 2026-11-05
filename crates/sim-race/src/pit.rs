@@ -30,8 +30,11 @@ const CALL_GATE_M: f64 = 200.0;
 const RELEASE_BEHIND_M: f64 = 40.0;
 /// ... and this far ahead of it [m] ...
 const RELEASE_AHEAD_M: f64 = 5.0;
-/// ... within this lateral distance of the fast lane [m].
+/// ... from this far inside the fast lane [m], across the lane and the bays (Amendment 2).
 const RELEASE_LANE_HALF_M: f64 = 2.5;
+/// The pit call ends this far after the exit road (Amendment 2): the exit give-way may still be
+/// holding the car off the line there [m].
+const DONE_AFTER_ROAD_M: f64 = 300.0;
 /// Stationary this long outside the box while called is a violation [s].
 const STOPPED_OUTSIDE_S: f64 = 5.0;
 /// Standing still [m/s].
@@ -264,7 +267,11 @@ impl PitControl {
                             self.violations.push((tick, i, PitViolation::UnsafeRelease));
                         }
                     }
-                    if !self.def.on_road(c.s, self.length) && d_call > CALL_GATE_M {
+                    let past_road = (c.s - self.def.exit_end_s).rem_euclid(self.length);
+                    if !self.def.on_road(c.s, self.length)
+                        && d_call > CALL_GATE_M
+                        && past_road >= DONE_AFTER_ROAD_M
+                    {
                         self.cars[i].state = PitState::Done;
                     }
                 }
@@ -287,10 +294,13 @@ impl PitControl {
                     d
                 }
             };
-            // Only a moving car can be released into; a car standing on the lane is waiting and
-            // holding for it could deadlock (Amendment 1).
-            let on_lane = (o.t - self.def.lane_t).abs() <= RELEASE_LANE_HALF_M;
-            !(on_lane && o.speed > STOPPED_MPS && d >= -RELEASE_BEHIND_M && d <= RELEASE_AHEAD_M)
+            // Only a moving car can be released into; a car standing is waiting and holding for
+            // it could deadlock (Amendment 1). The band covers the lane and the bays, and a car
+            // already released counts as moving before it rolls (Amendment 2).
+            let in_band = o.t >= self.def.lane_t - RELEASE_LANE_HALF_M
+                && o.t <= self.def.box_t + self.def.bay_half_width;
+            let moving = o.speed > STOPPED_MPS || self.cars[j].state == PitState::Released;
+            !(in_band && moving && d >= -RELEASE_BEHIND_M && d <= RELEASE_AHEAD_M)
         })
     }
 
@@ -477,6 +487,46 @@ mod tests {
         assert_eq!(c.stops(0), 1);
     }
 
+    /// Cars 0 and 1 are in the box with the service done and enough stationary time.
+    fn ready_pair() -> (PitControl, f64) {
+        let mut c = called(2);
+        let (box_s, _) = c.box_of(0);
+        let far = car(1, 1000.0, 0.0, 40.0, 0);
+        for k in 0..119 {
+            c.update(1001 + k, Some(0), &[car(1, box_s, 20.0, 0.0, 1), far]);
+        }
+        assert_eq!(c.state(0), PitState::Called);
+        (c, box_s)
+    }
+
+    #[test]
+    fn a_car_pulling_out_of_the_bay_upstream_holds_the_release_and_a_parked_one_does_not() {
+        let (mut c, box_s) = ready_pair();
+        let me = car(1, box_s, 20.0, 0.0, 1);
+        // Moving in the bay band, off the lane's old 2.5 m band, 15 m upstream.
+        c.update(1120, Some(0), &[me, car(1, box_s - 15.0, 18.5, 3.0, 0)]);
+        assert_eq!(c.state(0), PitState::Called);
+        // The same place, standing.
+        c.update(1121, Some(0), &[me, car(1, box_s - 15.0, 18.5, 0.0, 0)]);
+        assert_eq!(c.state(0), PitState::Released);
+    }
+
+    #[test]
+    fn a_car_released_but_not_yet_rolling_holds_the_neighbours_release() {
+        let mut c = called(2);
+        let (box0, _) = c.box_of(0);
+        // Two ready cars, the second 15 m downstream, both still standing.
+        let a = car(1, box0, 20.0, 0.0, 1);
+        let b = car(1, box0 + 15.0, 20.0, 0.0, 1);
+        let mut released_together = false;
+        for k in 0..130 {
+            c.update(1001 + k, Some(0), &[a, b]);
+            released_together |= c.is_released(0) && c.is_released(1);
+        }
+        assert!(c.is_released(0));
+        assert!(!released_together, "the second waits for the first");
+    }
+
     #[test]
     fn no_release_without_the_service() {
         let mut c = called(1);
@@ -526,7 +576,10 @@ mod tests {
             &[car(1, box_s, 18.0, 3.0, 1), car(1, box_s, 17.0, 16.0, 0)],
         );
         assert_eq!(c.violations()[0].2, PitViolation::UnsafeRelease);
+        // Amendment 2: the call lasts 300 m past the exit road.
         c.update(1141, Some(0), &[car(2, 600.0, -6.0, 50.0, 1), far]);
+        assert_eq!(c.state(0), PitState::Released);
+        c.update(1142, Some(0), &[car(2, 820.0, -6.0, 50.0, 1), far]);
         assert_eq!(c.state(0), PitState::Done);
     }
 
