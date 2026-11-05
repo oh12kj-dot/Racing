@@ -337,3 +337,5 @@ So **section 13's reading is observed, and the exit give-way (old contract 10.1)
 **Rerun (section 12.4).** Everything, labelled run 2: workspace, P1-P8, S1, S2, S2b, P9-P11, R1, R2, mixed, T1-T6, REG, F4, and the perf row. **New unseen seeds:** T7 `0x6B0A_0007` (R2 field), T8 `0x6B0A_0008` (mixed field), which enter the pool. Pool of 264 stops, the table's percentages rounded down: ServedOffMark <= 12, Unserved <= 2, UnsafeRelease <= 2, pit contact <= 5, forced <= 2. **T1-T6, R1, R2 and mixed are seen seeds in this rerun.**
 
 **Stop.** **Any preregistered check that fails in run 2 goes to the user. No further amendment without asking.**
+
+**Correction after run 2.** The reading in this section's evidence ("the call ends at s 820, the offset ends") was wrong, and the change did not act on the failure. The give-way had already let go at about s 800: its 3 s preview found the path clear of the other car. See `docs/phase-6b-results.md`. Failure 2 went to the user.

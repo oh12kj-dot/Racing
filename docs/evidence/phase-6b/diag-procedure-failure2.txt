@@ -1,0 +1,22 @@
+# Read-only replay of T4 on 2a32835 plus a read-only getter: car 11, gw (holding, ticks left after the call), every 20 ticks
+D 109900 c11 gw (true, 0) s 529.93 t -2.466 v 53.99 he 0.048 psi_true 0.048 st 0
+D 109920 c11 gw (true, 0) s 548.06 t -2.186 v 54.71 he 0.009 psi_true 0.009 st -
+D 109940 c11 gw (true, 0) s 566.42 t -2.353 v 55.40 he -0.041 psi_true -0.041 st
+D 109960 c11 gw (true, 0) s 584.99 t -2.661 v 56.03 he -0.027 psi_true -0.027 st
+D 109980 c11 gw (true, 0) s 603.77 t -2.735 v 56.58 he 0.013 psi_true 0.013 st 0
+D 110000 c11 gw (true, 0) s 622.74 t -2.517 v 57.21 he 0.033 psi_true 0.033 st 0
+D 110020 c11 gw (true, 0) s 641.90 t -2.305 v 57.73 he 0.013 psi_true 0.013 st -
+D 110040 c11 gw (true, 0) s 661.21 t -2.370 v 57.64 he -0.025 psi_true -0.025 st
+D 110060 c11 gw (true, 0) s 679.91 t -2.576 v 54.87 he -0.020 psi_true -0.020 st
+D 110080 c11 gw (true, 0) s 698.18 t -2.648 v 55.07 he 0.007 psi_true 0.007 st 0
+D 110100 c11 gw (true, 0) s 716.68 t -2.588 v 55.89 he 0.015 psi_true 0.015 st 0
+D 110120 c11 gw (true, 0) s 735.44 t -2.450 v 56.68 he 0.019 psi_true 0.019 st 0
+D 110140 c11 gw (true, 0) s 754.43 t -2.352 v 57.19 he 0.005 psi_true 0.005 st -
+D 110160 c11 gw (true, 0) s 773.55 t -2.462 v 57.48 he -0.024 psi_true -0.024 st
+D 110180 c11 gw (true, 0) s 792.76 t -2.666 v 57.76 he -0.019 psi_true -0.019 st
+D 110200 c11 gw (false, 0) s 812.06 t -2.726 v 58.05 he 0.007 psi_true 0.007 st 
+D 110220 c11 gw (false, 0) s 831.53 t -2.696 v 58.70 he 0.024 psi_true 0.024 st 
+D 110240 c11 gw (false, 0) s 851.04 t -3.302 v 58.45 he -0.062 psi_true -0.062 s
+D 110260 c11 gw (false, 0) s 870.63 t -4.411 v 59.10 he -0.100 psi_true -0.100 s
+D 110280 c11 gw (false, 0) s 890.43 t -5.329 v 59.73 he -0.090 psi_true -0.090 s
+D 110300 c11 gw (false, 0) s 910.22 t -6.048 v 57.64 he -0.053 psi_true -0.053 s

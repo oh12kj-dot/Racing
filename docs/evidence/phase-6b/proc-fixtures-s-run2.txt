@@ -1,0 +1,207 @@
+warning: missing documentation for a method
+   --> crates\sim-driver\src\controller.rs:309:5
+    |
+309 |     pub fn gear(&self) -> i8 {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+note: the lint level is defined here
+   --> crates\sim-driver\src\lib.rs:23:9
+    |
+ 23 | #![warn(missing_docs)]
+    |         ^^^^^^^^^^^^
+
+warning: `sim-driver` (lib) generated 1 warning
+   Compiling sim-core v0.1.0 (C:\AI\App_Dev\Racing\crates\sim-core)
+    Finished `release` profile [optimized] target(s) in 6.19s
+     Running tests\phase6b_procedure.rs (target\release\deps\phase6b_procedure-da3b602ec3f45e6a.exe)
+
+running 6 tests
+test p10_dead_car ... P10 t 17.1: ok   states [Done, Done, Done] outcomes [Some(Served), Some(Served), Some(Served)] contacts 0 pass [8.55, 9.083333333333334, 8.266666666666667] s zone 15.94 retired Some(240.0) s withdrawn Some(299.98333333333335) s violations [(0, StopUnserved)]
+P10 t 15: ok   states [Done, Done, Done] outcomes [Some(Served), Some(Served), Some(Served)] contacts 0 pass [10.483333333333333, 11.083333333333334, 12.2] s zone 15.98 retired Some(240.0) s withdrawn Some(299.98333333333335) s violations [(0, StopUnserved)]
+P10 t 20: ok   states [Done, Done, Done] outcomes [Some(Served), Some(Served), Some(Served)] contacts 0 pass [0.0, 0.0, 0.0] s zone 15.95 retired Some(240.0) s withdrawn Some(299.98333333333335) s violations [(0, StopUnserved)]
+ok
+test p11_weave_guard ... P11: Some(Served) largest |t - 15| for d -20..-60: 0.095 contact 0
+ok
+test p9_off_mark_poses ... P9 (-5.5, 20.0): ok   Some(Served) ended Some(27.766666666666666) s outside 0 laps 2 violations []
+P9 (+2.7, 20.4): ok   Some(ServedOffMark) ended Some(28.0) s outside 0 laps 2 violations []
+P9 (+1.4, 17.1): ok   Some(ServedOffMark) ended Some(29.633333333333333) s outside 0 laps 2 violations []
+P9 (+4.5, 18.0): ok   Some(ServedOffMark) ended Some(28.0) s outside 0 laps 2 violations []
+P9 (-2.9, 21.5): ok   Some(ServedOffMark) ended Some(29.833333333333332) s outside 0 laps 2 violations []
+P9 (+0.0, 15.0): ok   Some(ServedOffMark) ended Some(32.1) s outside 0 laps 2 violations []
+ok
+test s1_every_box_solo ... S1 v0 box  0 lap  3: ok   Some(Served) ds -0.23 dt -0.15 zone 15.91 outside 0 rec 0 sus 0 loss 63.1
+S1 v0 box  0 lap 18: ok   Some(Served) ds -0.24 dt -0.15 zone 15.84 outside 0 rec 0 sus 0 loss 61.9
+S1 v1 box  0 lap 18: ok   Some(Served) ds -0.22 dt -0.14 zone 15.83 outside 0 rec 0 sus 0 loss 61.5
+S1 v2 box  0 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.90 outside 0 rec 0 sus 0 loss 62.0
+S1 v3 box  0 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.87 outside 0 rec 0 sus 0 loss 62.1
+S1 v0 box  1 lap  3: ok   Some(Served) ds -0.22 dt -0.14 zone 15.78 outside 0 rec 0 sus 0 loss 62.6
+S1 v0 box  1 lap 18: ok   Some(Served) ds -0.22 dt -0.15 zone 15.84 outside 0 rec 0 sus 0 loss 61.5
+S1 v1 box  1 lap 18: ok   Some(Served) ds -0.23 dt -0.15 zone 15.94 outside 0 rec 0 sus 0 loss 61.1
+S1 v2 box  1 lap 18: ok   Some(Served) ds -0.24 dt -0.15 zone 15.78 outside 0 rec 0 sus 0 loss 61.6
+S1 v3 box  1 lap 18: ok   Some(Served) ds -0.24 dt -0.15 zone 15.92 outside 0 rec 0 sus 0 loss 61.7
+S1 v0 box  2 lap  3: ok   Some(Served) ds -0.24 dt -0.14 zone 15.92 outside 0 rec 0 sus 0 loss 62.3
+S1 v0 box  2 lap 18: ok   Some(Served) ds -0.24 dt -0.15 zone 15.85 outside 0 rec 0 sus 0 loss 61.0
+S1 v1 box  2 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 16.00 outside 0 rec 0 sus 0 loss 60.8
+S1 v2 box  2 lap 18: ok   Some(Served) ds -0.22 dt -0.14 zone 15.87 outside 0 rec 0 sus 0 loss 61.2
+S1 v3 box  2 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 16.00 outside 0 rec 0 sus 0 loss 61.4
+S1 v0 box  3 lap  3: ok   Some(Served) ds -0.23 dt -0.14 zone 15.97 outside 0 rec 0 sus 0 loss 61.9
+S1 v0 box  3 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.86 outside 0 rec 0 sus 0 loss 60.8
+S1 v1 box  3 lap 18: ok   Some(Served) ds -0.22 dt -0.15 zone 15.94 outside 0 rec 0 sus 0 loss 60.6
+S1 v2 box  3 lap 18: ok   Some(Served) ds -0.23 dt -0.15 zone 15.85 outside 0 rec 0 sus 0 loss 60.8
+S1 v3 box  3 lap 18: ok   Some(Served) ds -0.23 dt -0.15 zone 15.92 outside 0 rec 0 sus 0 loss 61.1
+S1 v0 box  4 lap  3: ok   Some(Served) ds -0.23 dt -0.14 zone 15.97 outside 0 rec 0 sus 0 loss 61.7
+S1 v0 box  4 lap 18: ok   Some(Served) ds -0.22 dt -0.14 zone 15.97 outside 0 rec 0 sus 0 loss 60.6
+S1 v1 box  4 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.81 outside 0 rec 0 sus 0 loss 60.2
+S1 v2 box  4 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.94 outside 0 rec 0 sus 0 loss 60.6
+S1 v3 box  4 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.76 outside 0 rec 0 sus 0 loss 60.8
+S1 v0 box  5 lap  3: ok   Some(Served) ds -0.24 dt -0.14 zone 15.82 outside 0 rec 0 sus 0 loss 61.5
+S1 v0 box  5 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.96 outside 0 rec 0 sus 0 loss 60.5
+S1 v1 box  5 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.90 outside 0 rec 0 sus 0 loss 60.0
+S1 v2 box  5 lap 18: ok   Some(Served) ds -0.23 dt -0.15 zone 15.90 outside 0 rec 0 sus 0 loss 60.4
+S1 v3 box  5 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.87 outside 0 rec 0 sus 0 loss 60.5
+S1 v0 box  6 lap  3: ok   Some(Served) ds -0.23 dt -0.14 zone 15.84 outside 0 rec 0 sus 0 loss 61.5
+S1 v0 box  6 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.94 outside 0 rec 0 sus 0 loss 60.3
+S1 v1 box  6 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.89 outside 0 rec 0 sus 0 loss 60.1
+S1 v2 box  6 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.91 outside 0 rec 0 sus 0 loss 60.5
+S1 v3 box  6 lap 18: ok   Some(Served) ds -0.22 dt -0.14 zone 15.91 outside 0 rec 0 sus 0 loss 60.6
+S1 v0 box  7 lap  3: ok   Some(Served) ds -0.23 dt -0.15 zone 15.93 outside 0 rec 0 sus 0 loss 61.5
+S1 v0 box  7 lap 18: ok   Some(Served) ds -0.22 dt -0.14 zone 15.96 outside 0 rec 0 sus 0 loss 60.3
+S1 v1 box  7 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.93 outside 0 rec 0 sus 0 loss 60.0
+S1 v2 box  7 lap 18: ok   Some(Served) ds -0.23 dt -0.15 zone 15.82 outside 0 rec 0 sus 0 loss 60.4
+S1 v3 box  7 lap 18: ok   Some(Served) ds -0.23 dt -0.15 zone 15.91 outside 0 rec 0 sus 0 loss 60.6
+S1 v0 box  8 lap  3: ok   Some(Served) ds -0.24 dt -0.14 zone 15.75 outside 0 rec 0 sus 0 loss 61.5
+S1 v0 box  8 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.87 outside 0 rec 0 sus 0 loss 60.3
+S1 v1 box  8 lap 18: ok   Some(Served) ds -0.22 dt -0.14 zone 15.91 outside 0 rec 0 sus 0 loss 60.1
+S1 v2 box  8 lap 18: ok   Some(Served) ds -0.22 dt -0.15 zone 15.87 outside 0 rec 0 sus 0 loss 60.4
+S1 v3 box  8 lap 18: ok   Some(Served) ds -0.22 dt -0.14 zone 15.90 outside 0 rec 0 sus 0 loss 60.6
+S1 v0 box  9 lap  3: ok   Some(Served) ds -0.23 dt -0.14 zone 15.73 outside 0 rec 0 sus 0 loss 61.4
+S1 v0 box  9 lap 18: ok   Some(Served) ds -0.22 dt -0.14 zone 15.68 outside 0 rec 0 sus 0 loss 60.3
+S1 v1 box  9 lap 18: ok   Some(Served) ds -0.22 dt -0.14 zone 15.91 outside 0 rec 0 sus 0 loss 60.0
+S1 v2 box  9 lap 18: ok   Some(Served) ds -0.22 dt -0.14 zone 15.63 outside 0 rec 0 sus 0 loss 60.4
+S1 v3 box  9 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.83 outside 0 rec 0 sus 0 loss 60.5
+S1 v0 box 10 lap  3: ok   Some(Served) ds -0.23 dt -0.14 zone 15.74 outside 0 rec 0 sus 0 loss 61.5
+S1 v0 box 10 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.67 outside 0 rec 0 sus 0 loss 60.5
+S1 v1 box 10 lap 18: ok   Some(Served) ds -0.22 dt -0.14 zone 15.91 outside 0 rec 0 sus 0 loss 60.1
+S1 v2 box 10 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.68 outside 0 rec 0 sus 0 loss 60.5
+S1 v3 box 10 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.83 outside 0 rec 0 sus 0 loss 60.6
+S1 v0 box 11 lap  3: ok   Some(Served) ds -0.23 dt -0.08 zone 15.90 outside 0 rec 0 sus 0 loss 61.8
+S1 v0 box 11 lap 18: ok   Some(Served) ds -0.23 dt -0.07 zone 15.74 outside 0 rec 0 sus 0 loss 60.7
+S1 v1 box 11 lap 18: ok   Some(Served) ds -0.22 dt -0.07 zone 15.91 outside 0 rec 0 sus 0 loss 60.4
+S1 v2 box 11 lap 18: ok   Some(Served) ds -0.23 dt -0.07 zone 15.80 outside 0 rec 0 sus 0 loss 60.9
+S1 v3 box 11 lap 18: ok   Some(Served) ds -0.22 dt -0.07 zone 15.87 outside 0 rec 0 sus 0 loss 60.9
+S1 v0 box 12 lap  3: ok   Some(Served) ds -0.22 dt -0.07 zone 15.90 outside 0 rec 0 sus 0 loss 61.9
+S1 v0 box 12 lap 18: ok   Some(Served) ds -0.22 dt -0.07 zone 15.86 outside 0 rec 0 sus 0 loss 60.8
+S1 v1 box 12 lap 18: ok   Some(Served) ds -0.23 dt -0.07 zone 15.91 outside 0 rec 0 sus 0 loss 60.6
+S1 v2 box 12 lap 18: ok   Some(Served) ds -0.22 dt -0.07 zone 15.85 outside 0 rec 0 sus 0 loss 60.9
+S1 v3 box 12 lap 18: ok   Some(Served) ds -0.23 dt -0.07 zone 15.85 outside 0 rec 0 sus 0 loss 61.1
+S1 v0 box 13 lap  3: ok   Some(Served) ds -0.23 dt -0.10 zone 15.83 outside 0 rec 0 sus 0 loss 61.8
+S1 v0 box 13 lap 18: ok   Some(Served) ds -0.23 dt -0.10 zone 15.76 outside 0 rec 0 sus 0 loss 60.6
+S1 v1 box 13 lap 18: ok   Some(Served) ds -0.22 dt -0.10 zone 15.91 outside 0 rec 0 sus 0 loss 60.4
+S1 v2 box 13 lap 18: ok   Some(Served) ds -0.23 dt -0.10 zone 15.82 outside 0 rec 0 sus 0 loss 60.8
+S1 v3 box 13 lap 18: ok   Some(Served) ds -0.23 dt -0.10 zone 15.85 outside 0 rec 0 sus 0 loss 60.9
+S1 v0 box 14 lap  3: ok   Some(Served) ds -0.22 dt -0.14 zone 15.89 outside 0 rec 0 sus 0 loss 61.6
+S1 v0 box 14 lap 18: ok   Some(Served) ds -0.22 dt -0.14 zone 15.97 outside 0 rec 0 sus 0 loss 60.4
+S1 v1 box 14 lap 18: ok   Some(Served) ds -0.22 dt -0.15 zone 15.91 outside 0 rec 0 sus 0 loss 60.1
+S1 v2 box 14 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.85 outside 0 rec 0 sus 0 loss 60.5
+S1 v3 box 14 lap 18: ok   Some(Served) ds -0.23 dt -0.15 zone 15.88 outside 0 rec 0 sus 0 loss 60.6
+S1 v0 box 15 lap  3: ok   Some(Served) ds -0.23 dt -0.14 zone 15.93 outside 0 rec 0 sus 0 loss 61.4
+S1 v0 box 15 lap 18: ok   Some(Served) ds -0.22 dt -0.14 zone 15.88 outside 0 rec 0 sus 0 loss 60.4
+S1 v1 box 15 lap 18: ok   Some(Served) ds -0.22 dt -0.15 zone 15.91 outside 0 rec 0 sus 0 loss 60.1
+S1 v2 box 15 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.89 outside 0 rec 0 sus 0 loss 60.4
+S1 v3 box 15 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.84 outside 0 rec 0 sus 0 loss 60.6
+S1 v0 box 16 lap  3: ok   Some(Served) ds -0.23 dt -0.14 zone 15.93 outside 0 rec 0 sus 0 loss 61.4
+S1 v0 box 16 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.90 outside 0 rec 0 sus 0 loss 60.3
+S1 v1 box 16 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.91 outside 0 rec 0 sus 0 loss 60.0
+S1 v2 box 16 lap 18: ok   Some(Served) ds -0.24 dt -0.14 zone 15.82 outside 0 rec 0 sus 0 loss 60.4
+S1 v3 box 16 lap 18: ok   Some(Served) ds -0.22 dt -0.14 zone 15.86 outside 0 rec 0 sus 0 loss 60.5
+S1 v0 box 17 lap  3: ok   Some(Served) ds -0.23 dt -0.14 zone 15.84 outside 0 rec 0 sus 0 loss 61.4
+S1 v0 box 17 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 16.04 outside 0 rec 0 sus 0 loss 60.2
+S1 v1 box 17 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.91 outside 0 rec 0 sus 0 loss 60.0
+S1 v2 box 17 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.86 outside 0 rec 0 sus 0 loss 60.3
+S1 v3 box 17 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.90 outside 0 rec 0 sus 0 loss 60.4
+S1 v0 box 18 lap  3: ok   Some(Served) ds -0.23 dt -0.14 zone 15.78 outside 0 rec 0 sus 0 loss 61.4
+S1 v0 box 18 lap 18: ok   Some(Served) ds -0.24 dt -0.14 zone 15.91 outside 0 rec 0 sus 0 loss 60.1
+S1 v1 box 18 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.91 outside 0 rec 0 sus 0 loss 60.0
+S1 v2 box 18 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.92 outside 0 rec 0 sus 0 loss 60.3
+S1 v3 box 18 lap 18: ok   Some(Served) ds -0.24 dt -0.14 zone 15.83 outside 0 rec 0 sus 0 loss 60.4
+S1 v0 box 19 lap  3: ok   Some(Served) ds -0.24 dt -0.15 zone 15.81 outside 0 rec 0 sus 0 loss 61.4
+S1 v0 box 19 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.98 outside 0 rec 0 sus 0 loss 60.1
+S1 v1 box 19 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.91 outside 0 rec 0 sus 0 loss 60.0
+S1 v2 box 19 lap 18: ok   Some(Served) ds -0.21 dt -0.14 zone 15.94 outside 0 rec 0 sus 0 loss 60.3
+S1 v3 box 19 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.87 outside 0 rec 0 sus 0 loss 60.4
+S1 v0 box 20 lap  3: ok   Some(Served) ds -0.22 dt -0.14 zone 15.73 outside 0 rec 0 sus 0 loss 61.5
+S1 v0 box 20 lap 18: ok   Some(Served) ds -0.21 dt -0.14 zone 15.71 outside 0 rec 0 sus 0 loss 60.3
+S1 v1 box 20 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.91 outside 0 rec 0 sus 0 loss 60.1
+S1 v2 box 20 lap 18: ok   Some(Served) ds -0.23 dt -0.15 zone 15.67 outside 0 rec 0 sus 0 loss 60.5
+S1 v3 box 20 lap 18: ok   Some(Served) ds -0.22 dt -0.14 zone 15.83 outside 0 rec 0 sus 0 loss 60.6
+S1 v0 box 21 lap  3: ok   Some(Served) ds -0.23 dt -0.14 zone 15.85 outside 0 rec 0 sus 0 loss 61.5
+S1 v0 box 21 lap 18: ok   Some(Served) ds -0.22 dt -0.14 zone 15.79 outside 0 rec 0 sus 0 loss 60.3
+S1 v1 box 21 lap 18: ok   Some(Served) ds -0.22 dt -0.13 zone 16.00 outside 0 rec 0 sus 0 loss 60.0
+S1 v2 box 21 lap 18: ok   Some(Served) ds -0.23 dt -0.14 zone 15.92 outside 0 rec 0 sus 0 loss 60.2
+S1 v3 box 21 lap 18: ok   Some(Served) ds -0.22 dt -0.14 zone 15.98 outside 0 rec 0 sus 0 loss 60.5
+S1 v0 box 22 lap  3: ok   Some(Served) ds -0.21 dt -0.24 zone 15.97 outside 0 rec 0 sus 0 loss 61.0
+S1 v0 box 22 lap 18: ok   Some(Served) ds -0.21 dt -0.24 zone 15.85 outside 0 rec 0 sus 0 loss 59.8
+S1 v1 box 22 lap 18: ok   Some(Served) ds -0.22 dt -0.24 zone 16.06 outside 0 rec 0 sus 0 loss 59.5
+S1 v2 box 22 lap 18: ok   Some(Served) ds -0.22 dt -0.24 zone 15.84 outside 0 rec 0 sus 0 loss 59.9
+S1 v3 box 22 lap 18: ok   Some(Served) ds -0.22 dt -0.24 zone 16.03 outside 0 rec 0 sus 0 loss 59.9
+S1 v0 box 23 lap  3: ok   Some(Served) ds -0.22 dt -0.25 zone 15.85 outside 0 rec 0 sus 0 loss 60.6
+S1 v0 box 23 lap 18: ok   Some(Served) ds -0.21 dt -0.25 zone 15.87 outside 0 rec 0 sus 0 loss 59.6
+S1 v1 box 23 lap 18: ok   Some(Served) ds -0.20 dt -0.25 zone 15.97 outside 0 rec 0 sus 0 loss 59.3
+S1 v2 box 23 lap 18: ok   Some(Served) ds -0.23 dt -0.25 zone 15.95 outside 0 rec 0 sus 0 loss 59.8
+S1 v3 box 23 lap 18: ok   Some(Served) ds -0.21 dt -0.25 zone 15.97 outside 0 rec 0 sus 0 loss 59.8
+S1: 0 failed of 120; on mark 120 of 120 (gate >= 118)
+ok
+test s2_parked_neighbours ... S2 box  1 lap  3: ok   Some(Served) ds -0.23 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box  1 lap 18: ok   Some(Served) ds -0.24 dt -0.15 contact 0 outside 0 left 1.0 s
+S2 box  2 lap  3: ok   Some(Served) ds -0.24 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box  2 lap 18: ok   Some(Served) ds -0.22 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box  3 lap  3: ok   Some(Served) ds -0.23 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box  3 lap 18: ok   Some(Served) ds -0.23 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box  4 lap  3: ok   Some(Served) ds -0.22 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box  4 lap 18: ok   Some(Served) ds -0.23 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box  5 lap  3: ok   Some(Served) ds -0.24 dt -0.15 contact 0 outside 0 left 1.0 s
+S2 box  5 lap 18: ok   Some(Served) ds -0.23 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box  6 lap  3: ok   Some(Served) ds -0.22 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box  6 lap 18: ok   Some(Served) ds -0.24 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box  7 lap  3: ok   Some(Served) ds -0.23 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box  7 lap 18: ok   Some(Served) ds -0.23 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box  8 lap  3: ok   Some(Served) ds -0.23 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box  8 lap 18: ok   Some(Served) ds -0.23 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box  9 lap  3: ok   Some(Served) ds -0.24 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box  9 lap 18: ok   Some(Served) ds -0.23 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box 10 lap  3: ok   Some(Served) ds -0.24 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box 10 lap 18: ok   Some(Served) ds -0.23 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box 11 lap  3: ok   Some(Served) ds -0.22 dt -0.07 contact 0 outside 0 left 1.0 s
+S2 box 11 lap 18: ok   Some(Served) ds -0.22 dt -0.07 contact 0 outside 0 left 1.0 s
+S2 box 12 lap  3: ok   Some(Served) ds -0.22 dt -0.07 contact 0 outside 0 left 1.0 s
+S2 box 12 lap 18: ok   Some(Served) ds -0.22 dt -0.07 contact 0 outside 0 left 1.0 s
+S2 box 13 lap  3: ok   Some(Served) ds -0.23 dt -0.10 contact 0 outside 0 left 1.0 s
+S2 box 13 lap 18: ok   Some(Served) ds -0.22 dt -0.10 contact 0 outside 0 left 1.0 s
+S2 box 14 lap  3: ok   Some(Served) ds -0.23 dt -0.15 contact 0 outside 0 left 1.0 s
+S2 box 14 lap 18: ok   Some(Served) ds -0.23 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box 15 lap  3: ok   Some(Served) ds -0.23 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box 15 lap 18: ok   Some(Served) ds -0.24 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box 16 lap  3: ok   Some(Served) ds -0.23 dt -0.15 contact 0 outside 0 left 1.0 s
+S2 box 16 lap 18: ok   Some(Served) ds -0.22 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box 17 lap  3: ok   Some(Served) ds -0.23 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box 17 lap 18: ok   Some(Served) ds -0.23 dt -0.15 contact 0 outside 0 left 1.0 s
+S2 box 18 lap  3: ok   Some(Served) ds -0.23 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box 18 lap 18: ok   Some(Served) ds -0.23 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box 19 lap  3: ok   Some(Served) ds -0.23 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box 19 lap 18: ok   Some(Served) ds -0.23 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box 20 lap  3: ok   Some(Served) ds -0.22 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box 20 lap 18: ok   Some(Served) ds -0.22 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box 21 lap  3: ok   Some(Served) ds -0.23 dt -0.14 contact 0 outside 0 left 1.0 s
+S2 box 21 lap 18: ok   Some(Served) ds -0.22 dt -0.13 contact 0 outside 0 left 1.0 s
+S2 box 22 lap  3: ok   Some(Served) ds -0.21 dt -0.24 contact 0 outside 0 left 1.0 s
+S2 box 22 lap 18: ok   Some(Served) ds -0.22 dt -0.24 contact 0 outside 0 left 1.0 s
+S2: 0 failed of 44
+ok
+test s2b_intruding_neighbours ... S2b box  1: ok   Some(Served) contact 0 forced false from call 52.6 s violations []
+S2b box 11: ok   Some(Served) contact 0 forced false from call 61.9 s violations []
+S2b box 12: ok   Some(Served) contact 0 forced false from call 63.2 s violations []
+S2b box 22: ok   Some(Served) contact 0 forced false from call 72.4 s violations []
+ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 243.97s
+

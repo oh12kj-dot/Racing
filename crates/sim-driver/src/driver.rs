@@ -1079,6 +1079,10 @@ impl Driver {
     pub fn steer_state(&self) -> (f64, f64, f64) {
         self.controller.steer_state()
     }
+    /// `(give-way holding, ticks left after the call)` (read-only telemetry).
+    pub fn pit_give_way(&self) -> (bool, u32) {
+        self.pit.give_way_status()
+    }
     /// The pit machine's phase (read-only telemetry; `None` without a pit call).
     pub fn pit_phase(&self) -> Option<crate::pit::PitPhase> {
         self.pit.phase()

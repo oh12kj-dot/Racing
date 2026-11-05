@@ -1,95 +1,86 @@
-# Phase 6B results — STOPPED at race failure after Amendment 3 (goes to the user)
+# Phase 6B results — pit procedure works; STOPPED at failure 2 on the out-lap merge (goes to the user)
 
-Contract: [phase-6b-pits.md](phase-6b-pits.md) (Amendments: sections 9, 10, 11). Preregistration: 175f016. Code of run 4: 0df75d8. Evidence: `docs/evidence/phase-6b/`.
+Contract: [phase-6b-pit-procedure.md](phase-6b-pit-procedure.md), which replaces parts of [phase-6b-pits.md](phase-6b-pits.md). Preregistration f210d62, amendment 2a32835. Evidence: `docs/evidence/phase-6b/`, files named `proc-*` and `diag-procedure-*`.
 
-**Status: not accepted.** P1-P7 and the added P8 pass. R1 passes every criterion. R2 and mixed fail criteria 6 and 7, both because of one car. **No further amendment was made, as the user set. The Opus audit has not run.**
+**Status: not accepted.** Everything about the stop itself passes, on all seeds. Two of 12 runs fail existing race criteria, through one event on the out-lap, far from the pits. This is failure 2 of the new contract, so it goes to the user with no further amendment. **The independent Opus audit has not run, because it follows a pass.**
 
-## Fixtures (run 4, one each)
+## Run 2 (final code)
+
+**Fixtures: all pass.**
 
 | Fixture | Result |
 |---|---|
-| P1 solo stop | PASS: 0.20 m and 0.11 m from the box, zone max 15.70 m/s, pit loss 61.6 s |
-| P2 service | PASS: wear 0, T 59.97 C, `stint_laps` 0, fuel +19.98 kg |
-| P3 fresh tyres | PASS: 0.711 s faster, out-lap clean |
-| P4 specs b, c, d | PASS: zone max 16.00 m/s, pit loss 61.1-61.6 s |
-| P5 adjacent boxes | PASS: 0 contacts, zone max 15.97 m/s, 0 violations |
-| P6 small race | PASS: 0 contacts, 0 violations, 12 of 12 stopped, 2 episodes, longest 2.8 s |
-| P7 Beached is DNF | PASS: Beached tick 3890, retired 3891 |
-| P8 far box (**added after the fact**, Amendment 3) | PASS: lap 3 and lap 18, zone max 15.91 m/s, pit loss 58.1-59.4 s |
+| P1-P8 | All pass. P1: 0.21 m and 0.15 m off the mark, zone max 15.91 m/s, pit loss 63.1 s. P3: 0.667 s faster. P8 (far box, added after the fact): pit loss 59.6-60.8 s |
+| S1 every box solo, 120 stops | 0 failed, **120 of 120 on mark** |
+| S2 parked neighbours, 44 stops | 0 failed, 0 contacts |
+| S2b neighbours intruding, 4 stops | All served, 0 contacts |
+| P9 off-mark poses, 6 | All pass, every stop ends |
+| P10 dead car on the lane, 3 | Followers pass in 8-11 s, 0 contacts; dead car retired at 240 s, withdrawn at 300 s |
+| P11 weave guard | Largest deviation from the lane 0.09 m |
 
-Workspace on 0df75d8: 796 passed, 0 failed, 162 ignored. No golden re-frozen.
+Workspace: 816 passed, 0 failed, 180 ignored. No golden re-frozen.
 
-## Races (run 4, one each, 24 cars, 60 min)
+**Races: 24 cars. R1, R2, mixed 60 min; T1-T8 and REG to tick 126000.**
 
-| Criterion | R1 | R2 | mixed |
+| Run | Status | 1b episodes | Over 8 m |
 |---|---|---|---|
-| 1a integrity | PASS | PASS | PASS |
-| 1b episodes (<= 6) | report only: 2 | PASS: 1 | PASS: 3 |
-| 12 peak > 8 m (<= 1) | report only: 0 | PASS: 0 | PASS: 1 |
-| 2 rear-end contact | PASS (0) | PASS (0) | PASS (0) |
-| 3 bunching | PASS | PASS | PASS |
-| 4 blue flag | PASS | PASS | PASS |
-| 5 consumables | PASS | PASS | PASS |
-| 6 pit stops | PASS | **FAIL: car 18** | **FAIL: car 18** |
-| 7 DNF | PASS (0) | **FAIL: car 18, no Beached record** | **FAIL: car 18, no Beached record** |
+| R1 | Pass | 3 | 0 |
+| R2 | Pass | 2 | 0 |
+| **mixed** | **FAIL: 1b (one of 86.2 s, limit 60), 4 blue flag (113 monitor events)** | 3 | 1 |
+| T1, T2, T3 | Pass | 2, 4, 2 | 0 |
+| **T4** | **FAIL: 2 rear-end contact (1 tick)** | 4 | 1 |
+| T5, T6 | Pass | 5, 4 | 0 |
+| T7, T8 (unseen until this run) | Pass | 2, 3 | 0 |
+| REG `0x6B0E_0021` | Pass: **0 retired, was 19 of 24** | 6 | 0 |
 
-`Speeding` went from 221, 235 and 145 records to **0 in all three races**. Largest zone speed 16.34 m/s.
+**Pool, 264 stops, all gates pass:** ServedOffMark 0 (limit 12), Unserved 0 (2), UnsafeRelease 0 (2), pit contact 0 (5), forced release 0 (2). T only: 0 of 192 on every row. Speeding 0, F1-F6 0 on every run. F4: T1 twice, digest equal.
 
-**C8 isolation: PASS on R2.** The first call is at tick 92400. Hashes equal the pits-off final-code samples at all 1554 samples through tick 93180, so at every sample before the first call too. The first difference is tick 93240, car 4 alone, on the entry road.
+**C8 isolation: PASS.** First call at tick 92400. All 1554 samples through tick 93180 equal the pits-off final code; the first difference is car 4 at tick 93240.
 
-**Perf row: PASS, one measurement.** R2, nothing else running: pits off 1105.9 s, pits on 1089.4 s, ratio 0.985 (gate <= 1.10). Whole-run wall time, including the runner's own bookkeeping.
+**Perf row: PASS, one measurement.** R2, nothing else running: pits off 1114.3 s, pits on 1138.0 s, ratio 1.021 (gate <= 1.10). Whole-run wall time.
 
-## Cause of the failure (read-only replays; `diag-failure4.txt`)
+## The failure: the out-lap merge
 
-**A car that is displaced in or near its box has no way to finish the stop.**
+Same event in mixed (car 2, car 0) and T4 (car 11, car 5), and mixed car 7 of the earlier run. A car about 35 s out of its stop, on cold tyres at about 58 m/s, holds off the line while a car on the line comes up at 65 m/s. It then returns to the line too early and touches that car at about s 860. The car on the line brakes, leaves, and stops up to 117 m off.
 
-R2, car 18 (box at s 4090), and the same in mixed:
-1. Car 18 stands in its box at s 4089.79, in service.
-2. Car 16, released from box 16, weaves after the bay: t 14.2, 15.2, then 17.0 at s 4085, 9.9 m/s, swinging towards the bays.
-3. Between ticks 98400 and 98430 car 18 is moved forward. It is standing with the brake on, then 2.5 m/s and 2 m further on, ending at s 4092.70. This looks like contact from car 16, which also loses 5 m/s then. **The trace is every 30 ticks, so the contact itself is inferred.** Criterion 2 does not count it.
-4. Car 18 is now 2.7 m past its box. The in-box tolerance is 2.5 m, so race control never sees it in the box, and the pit machine's `Hold` is latched, so the car never moves.
-5. `StoppedOutsideBox` at 98768. The 60 s stall rule retires it around 102100 without a Beached record, parked in the bay.
+**Cause, read-only replay of T4 (`diag-procedure-failure2.txt`):** the exit give-way holds from at least s 530 and lets go at about s 800, with the other car 6 m behind. Its test asks whether the pit line **3 s ahead** comes within 4 m of the other car. 3 s ahead is s 986, where the racing line is moving left, so the answer is no. The car's own path stays right there.
 
-Here it blocks only itself. **On the exploration seed `0x6B0E_0021` the same flaw blocks the lane:** car 16 enters its bay too fast, reaches t 21.5, REJOIN steers it back, `Hold` latches, and it stands at t 17.1 for good. The queue stops behind it, and **19 of 24 cars are retired by the stall rule**. That run also shows no `Speeding`.
+**My amendment's reading was wrong.** I took the cause to be the pit call ending at s 820. In fact the give-way had already let go, so the amendment never acted: mixed and T4 gave the same numbers in both runs. It is still in the code and harmless, and it is labelled here. The contract's Section 14 records that reading as written; this section corrects it.
 
-## The two things the user asked to be reported
+**What this event is:** 2 incidents in 264 stops, 0.8% per stop, with about 45-86 s off the track. The contract's estimate of real pit-lane contact is 0.1-0.5%, wide by a factor of 3 either way, and it does not cover the out-lap merge. So the rate is at or somewhat above a real range, on weak numbers. It is not a rated row: the criteria it fails are the existing ones, unchanged, and were not relaxed.
 
-### Were 1b and 12 excursions pit-entry caused?
+## What the user asked to be reported
 
-Yes for run 3, and mostly gone in run 4. Comparison is with the pits-off runs on the REJOIN final code (`target/pb2-final`).
+**Were 1b and 12 excursions pit-entry caused?** Mostly yes, by location only. Of 40 episodes in the 12 runs above, 37 start at s 3738-3791 on the entry road, up to 6.0 s. The other 3 are the merge: mixed car 0, T4 car 5, T4 car 11 (s 1040, 0.8 s). Only two episodes are over 8 m, both from the merge. Pits-off final code for comparison: R1 0, R2 2 (s 3263, s 2052), mixed 1 (s 2071), none at the entry. **The entry's wide runs remain, are short and pass 1b; the contract left them.**
 
-| Race | Run 4 episode | Class | Pits-off, same race |
-|---|---|---|---|
-| R1 | car 18, s 3748, 0.9 s | pit entry | 0 episodes |
-| R1 | car 11, s 3778, 3.4 s | pit entry | |
-| R2 | car 20, s 3778, 3.6 s | pit entry | 2 episodes, neither here: car 21 s 3263 (21.7 s), car 14 s 2052 (3.9 s) |
-| mixed | car 10, s 3774, 3.8 s | pit entry | 1 episode: car 22 s 2071 (0.7 s) |
-| mixed | car 7, s 917, 53.3 s, 117 m off | **not at the pits** | not there |
-| mixed | car 22, s 2060, 2.3 s | not at the pits | the same place |
+**Exploration-seed pile-up.** `0x6B0E_0013`: 0 contacts, all stops done, as in the previous run. **The lane block on `0x6B0E_0021`: gone in REG,** 0 retired.
 
-- Run 3: of 29 episodes, 28 were on the entry road or lane and 1 elsewhere (R2 car 22, s 2068). This is by location only.
-- All the pit-entry episodes in run 4 start at s 3748-3778 with cars on their pit call. A wide run still happens at the entry's bend, far less often and with no speeding. **Classified by location, and only car 18's and car 7's were traced.**
-- **Mixed's car 7 is not explained.** At 64.8 m/s on the straight it brakes in `Avoiding`, leaves at s 917, spins and stops 117 m off. No pit is near. After tick 92363 the race differs from pits-off, so the pits may have changed who met whom, but this is not shown. It passes 1b (under 60 s) and is the one allowed in 12.
+**Mixed car 7: PIT-RELATED.** It reacted to a car released 34 s earlier (D3). The mechanism above explains it. It is a different seed path from this run's mixed, because the code changed.
 
-### The exploration-seed pile-up
+**D1-D3 corrections to earlier statements:**
+- The contract's "another finding" (a touch with a parked car on `0x6B0E_0021`) is refuted: no touch. The cause was turn-in speed and heading.
+- The inferred contact of car 16 and car 18 is now observed: touch at tick 98404, 10.1 m/s, following a steer step at the hand-back.
+- **The earlier credit of the 6A notes to pit stops was wrong.** They were already gone on the pits-off REJOIN final code.
 
-**The rear-end contact is gone.** Seed `0x6B0E_0013`, 12 cars: from 24 contact ticks and 2 cars stopped short of their boxes to 0 contact ticks, every stop done, 0 violations. Seeds `..0011` and `..0012` are also clean. **One seed only; and the lane block above is a separate, worse pile-up on `0x6B0E_0021`.**
+## Relaxed or changed, labelled
 
-## Correction to the previous report
+- **Relaxed, contract section 11:** "exactly 1 stop" is now "exactly 1 ended stop", and UnsafeRelease 0 is now rated. **Neither was used:** 0 Unserved and 0 UnsafeRelease in 264 stops.
+- **Narrowed:** StoppedOutsideBox applies near the box only; queues are judged by F2. Count: 0.
+- **New, tightening:** pit contact row, F1-F6.
+- **Unchanged:** 1a, 1b, 12, 2, 3, 4, 5, C7, C8, perf, Speeding, MissedWindow.
+- **Added after the fact:** P8.
+- **Changed by the implementer before preregistration, not independently reviewed:** stand-off, 5 s limit on the release rule, the path deciding the parked rule, bypass steered by the tracker. All in the contract's 7.4, none yet audited.
 
-The previous version of this file listed "6A notes re-judged: gone" under a heading "with pit stops". **That credit was wrong.** R1's late collapse and mixed's 1355 s excursion were already gone on the pits-off REJOIN final code (`target/pb2-final`: R1 0 episodes, mixed 1 episode of 0.7 s). The pit stops did not cure them. What run 4 adds is only that they did not come back with pit stops on.
+## Open
 
-## Opus's view of the entry and stop design (not an independent audit)
+- **Out-lap merge:** the failure above.
+- **The entry's wide runs:** 2-6 per race, short.
+- **The real-world rates** in the contract are estimates with no sourced rate behind them.
+- **Rendering** must hide withdrawn cars. Not done.
+- **Audit:** not run.
 
-**Recommendation: review the pit procedure as a whole before any further change. Not another patch.** Three amendments each fixed what they aimed at, and each run found the next layer. That pattern says the design, not the constants, is short. This view is from the session that wrote the code.
+## Recommended next step (needs the user)
 
-1. **No recovery path. This is the failure.** `Hold` latches on position, and race control tests a fixed tolerance. Nothing handles a car that is off its mark. A stop must always end: re-aim, or be served where it stands, or leave unserved with a recorded violation.
-2. **Too many owners for the last 40 m.** Controller, bay pure-pursuit, REJOIN and the safety layer each take the car in turn. The handovers give the entry overshoot (t 21.5) and the exit weave (t 14.2-17.0), and REJOIN inside the pit area works against the machine.
-3. **Parked cars are invisible** (Amendment 1 item 3). It removed a deadlock, but a car weaving at 10 m/s towards a parked one does not brake until late.
-4. **Coverage.** Fixtures reach boxes 0-11 and one far box, and exploration seeds found what the preregistered ones did not. Acceptance should come after a sweep of every box and several traffic seeds.
+**One small change to the give-way:** the conflict test looks along the whole path from the car to 3 s ahead, not just at the end, so it holds while the other car is beside or just behind. Then rerun everything and audit. It acts on an observed cause. Unlike the last amendment, it can be checked before the run: the T4 and mixed replays must show the car still holding at s 860.
 
-A contract would cover: one owner per stretch from the lane to the box and back, a stop that always ends, REJOIN's role on the lane, parked cars as obstacles where a path comes near, and how to retire a car on the lane without blocking it. Thresholds stay. This is a design task with its own preregistration, so it needs the user's go-ahead.
-
-**Against accepting with notes:** one car in R2 and mixed looks small, but `0x6B0E_0021` shows the same flaw can end the race for 19 cars. That is too large to leave as a note.
-
-**What is working:** entry speed, service, fresh tyres, release, exit give-way, limiter, DNF, off path bitwise, and every car completing its stop in R1.
+The other realistic option: **accept 6B with notes**, with this merge recorded as a known out-lap incident at about 0.8% per stop. Every stop works. But cars do leave the track at 65 m/s because of it, so I do not recommend this one first.

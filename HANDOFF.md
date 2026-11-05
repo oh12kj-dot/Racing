@@ -20,11 +20,11 @@
   - 不合格のまま（ユーザー判断の対象。合格に書き換えない）: S1、F-DENSE（D1 姿勢から脱出なし、41 s で Beached）。
   - 緩めた基準: F-OFF の採点範囲（結果を見た後、35 s は FAIL、20 s は PASS）、Beached の `d_in` 条件（race 行）。F-EDGE は判定なし（配置が収束しない）。
   - §4: R2 は最初の進入の不一致（tick 133428）までハッシュ一致。TASK-4-9 登録 run は古い source hash で実行不可、代替 probe の digest は旧と最終で一致。task4_4 (b) は通常テストで合格（以前の「一致しない見込み」は誤り）。
-- **Phase 6B（ピット、DNF）は STOPPED（Amendment 3 後のレース不合格、ユーザー判断待ち）。** 契約 [docs/phase-6b-pits.md](docs/phase-6b-pits.md)（ADR-0015、§9〜§11 が Amendment）、結果 [docs/phase-6b-results.md](docs/phase-6b-results.md)。コード 0df75d8。
-  - P1〜P7 と後付け P8 は合格。R1 は全基準合格、R2 と mixed は車 18 の 1 台で基準 6、7 が不合格。速度超過は 3 レースとも 0。C8 合格、perf 0.985（PASS）。Opus audit は未実施。
-  - 原因（読み取り専用リプレイ）: 位置がずれた車がストップを終えられない。`Hold` がラッチされ、ボックス判定は固定許容 2.5 m（車 18 は 2.7 m 先へ押された。接触は推定）。探索シード `0x6B0E_0021` では同じ欠陥がレーンを塞ぎ 19 台が退場した。
-  - 6A ノートの解消はピットの効果ではない（pits-off の REJOIN 最終コードで既に解消）。
-- **次の作業**: ユーザー判断。Opus の見解は、追加パッチではなくピット手順全体の設計見直し（結果文書の末尾）。範囲外: 深い低速スライド（TODO）、追い抜き v2（study §3）。
+- **Phase 6B（ピット、DNF）は STOPPED（新契約の不合格 2 回目、ユーザー判断待ち）。** 現行契約 [docs/phase-6b-pit-procedure.md](docs/phase-6b-pit-procedure.md)（[docs/phase-6b-pits.md](docs/phase-6b-pits.md) の一部を置換）、結果 [docs/phase-6b-results.md](docs/phase-6b-results.md)。コード 2a32835 と読み取り専用 getter。
+  - ピット手順自体は全シードで合格: P1〜P8、S1（全ボックス 120 ストップ）、S2、P9〜P11、264 ストップ全部 Served on mark、ピット接触 0、速度超過 0、REG（`0x6B0E_0021`）の退場 0。C8 合格、F4 合格、perf 1.021（PASS）。
+  - 不合格: mixed の 1b（86.2 s）と基準 4、T4 の基準 2。原因はアウトラップの合流。出口の譲りが 3 秒先だけを見て、s 800 付近で後ろの車がいるのにやめ、接触する（T4 リプレイで確認）。Amendment 1（コール終了後も譲る）は読みが誤りで効いていない。
+  - Opus audit は未実施（合格後の工程）。実装者の事前登録前修正 4 点は未監査。
+- **次の作業**: ユーザー判断。推奨は譲りの判定を経路全体に広げる 1 変更のあと全再実行と Opus audit。範囲外: 深い低速スライド（TODO）、追い抜き v2（study §3）。
 - レース受け入れ runner: `crates/sim-core/tests/pb2_acceptance.rs`（実行方法は study §5、約 24 分）。
 
 ## 証拠と限界

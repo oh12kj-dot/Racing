@@ -450,6 +450,10 @@ impl PitMachine {
         Some(cmd)
     }
 
+    pub(crate) fn give_way_status(&self) -> (bool, u32) {
+        (self.give_way_held, self.after_call_ticks)
+    }
+
     /// Whether a give-way is going on after the call has ended (then the Driver must ask).
     pub(crate) fn give_way_after_call(&self) -> bool {
         self.after_call_ticks > 0

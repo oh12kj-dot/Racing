@@ -1956,8 +1956,8 @@ pub fn run(opts: &RunOptions) -> RunResult {
                     let (ps, sf, dh) = d.steer_state();
                     let g = d.gap_speeds();
                     eprintln!(
-                        "D {tick} c{c} s {:.2} t {:.3} v {:.2} he {:.3} psi_true {:.3} st {:.4} sr {:.4} sf {:.4} dh {:.4} th {:.2} br {:.2} slipR {:.3} rej {:?} phase {:?} ctl {:?} mode {:?} gs ({:.1},{:.1}) gap {:?} av {:?}",
-                        e.coord.s, e.coord.t, st.forward_speed(),
+                        "D {tick} c{c} gw {:?} s {:.2} t {:.3} v {:.2} he {:.3} psi_true {:.3} st {:.4} sr {:.4} sf {:.4} dh {:.4} th {:.2} br {:.2} slipR {:.3} rej {:?} phase {:?} ctl {:?} mode {:?} gs ({:.1},{:.1}) gap {:?} av {:?}",
+                        d.pit_give_way(), e.coord.s, e.coord.t, st.forward_speed(),
                         d.perceived().heading_error, d.perceived().heading_error,
                         u.steer, ps, sf, dh, u.throttle, u.brake,
                         st.wheels[sim_vehicle::WheelIndex::RearLeft as usize].slip_ratio,
