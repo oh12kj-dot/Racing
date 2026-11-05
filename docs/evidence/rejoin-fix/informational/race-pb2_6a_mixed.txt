@@ -1,0 +1,511 @@
+
+running 1 test
+progress tick 0 (0 s sim, 1 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 6000 (100 s sim, 36 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+test pb2_6a_mixed has been running for over 60 seconds
+progress tick 12000 (200 s sim, 74 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 18000 (300 s sim, 112 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 24000 (400 s sim, 148 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 30000 (500 s sim, 187 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 36000 (600 s sim, 222 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 42000 (700 s sim, 256 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 48000 (800 s sim, 290 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 54000 (900 s sim, 324 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 60000 (1000 s sim, 356 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 66000 (1100 s sim, 388 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 72000 (1200 s sim, 419 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 78000 (1300 s sim, 449 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 84000 (1400 s sim, 480 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 90000 (1500 s sim, 510 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 96000 (1600 s sim, 540 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 102000 (1700 s sim, 570 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 108000 (1800 s sim, 600 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 114000 (1900 s sim, 629 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 120000 (2000 s sim, 659 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 126000 (2100 s sim, 688 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 132000 (2200 s sim, 717 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 138000 (2300 s sim, 746 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 119
+progress tick 144000 (2400 s sim, 776 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 119
+progress tick 150000 (2500 s sim, 805 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 119
+progress tick 156000 (2600 s sim, 834 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 119
+progress tick 162000 (2700 s sim, 863 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 119
+progress tick 168000 (2800 s sim, 893 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 119
+progress tick 174000 (2900 s sim, 923 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 119
+progress tick 180000 (3000 s sim, 952 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 119
+progress tick 186000 (3100 s sim, 984 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 119
+progress tick 192000 (3200 s sim, 1015 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 119
+progress tick 198000 (3300 s sim, 1045 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 119
+progress tick 204000 (3400 s sim, 1076 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 119
+progress tick 210000 (3500 s sim, 1106 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 119
+label 6a_mixed
+seed 0x49000001
+registered on head b5d7cb5aea6e21edc3434bd8d81ac46526016425
+head 3b95da9b7c21a661f3fb86e2abae6e9ed854cce9
+uncommitted source changes "M crates/sim-core/tests/rejoin_fix_fixtures.rs"
+ticks_requested 216000
+ticks_run 216000
+sim_seconds_run 3600.00
+wall_seconds 1138.1
+digest 0x8b0c3db5910ed855
+green flag tick Some(120)
+== criteria ==
+criterion 1 (1a integrity (zero tolerance)): PASS -- non-finite car-ticks 0; recoveries 0; Suspect lap crossings 0; wheel points more than 1 m beyond the limits 15 (car-ticks 15; worst Some((-1.0639857601006995, 132160, 22, 2073.9772845353996))); on-track reference projections with |g| > 1e-6 m 0 (max on-track |g| 1.000e-9 m); beyond car-ticks by lateral owner {"Reference": 15}
+criterion 11 (1b excursion episodes (<= 6, each <= 60 s, none open)): PASS -- episodes 1 (gate <= 6, R1 report only); longer than 60 s (120 s after a Crawl) 0; open at the finish 0 (Beached cars excluded); [car 22 tick 132153 s 2070.8 dur 0.7s];                  information: wheel points beyond 15 (car-ticks 15; worst Some((-1.0639857601006995, 132160, 22, 2073.9772845353996)))
+criterion 12 (REJOIN fix rows (stops off track, Beached, peak > 8 m)): PASS -- Beached cars 0 (R1 report only); episodes with a peak > 8 m 0 (R1 report only); Crawls started 0; flags issued to Beached cars (excluded from the blue-flag judgement, listed) []; ; failures []
+criterion 2 (no rear-end contact outside the excluded windows): PASS -- rear-end contact ticks outside the excluded windows 0 (runs 0); sensitivity with the follower's own exclusion only: 0 ticks
+criterion 3 (no unnatural bunching (centre gap)): PASS -- Follow intervals with the CENTRE arc gap below 6 m for more than 1 s: 0 (longest 0 ticks); follower-only exclusion sensitivity 0; (information: bumper-gap intervals 1)
+criterion 4 (blue flag): PASS -- flags 0; episodes started 0 completed 0 (ordinary or deadline Return 0) (zero episodes: reported, not a failure); attributable contact ticks 0; in-window monitor events 0; (Stage C criterion 5, the flag-free digest, is checked by the regular suite)
+criterion 5 (consumables (fuel > 0, T window, wear monotone)): PASS -- cars with fuel <= 0 or no fuel model at the finish 0 (minimum fuel 9.02 kg); wheel-ticks with T outside [29, 150] C 0 (T range seen 59.4 .. 113.1 C); wear decreases 0; car-ticks without a consumable state 0
+== consumables (Phase 6A) ==
+INFO lap times (laps 3.., all cars, 893 laps): mean 92.32 s, sd 1.06 s, min 90.13 s, max 95.98 s
+INFO per-car lap-time slope over laps 3.. [s/lap]: mean 0.0745, min 0.0399, max 0.1002 (24 cars)
+INFO classification (laps, s) rank changes between 600-tick samples: 0
+== integrity (criterion 1) ==
+Integrity {
+    non_finite_car_ticks: 0,
+    recovery_events: 0,
+    suspect_car_ticks: 0,
+    wheel_out_of_limits_wheel_ticks: 119,
+    wheel_beyond_wheel_ticks: 15,
+    wheel_beyond_car_ticks: 15,
+    worst_beyond: Some(
+        (
+            -1.0639857601006995,
+            132160,
+            22,
+            2073.9772845353996,
+        ),
+    ),
+    ref_g_violations: 0,
+    max_ref_g_on_track: 9.999976402497168e-10,
+    ref_off_track_car_ticks: 12,
+    first_events: [
+        "tick 132153 car 22 s=2070.8: wheel RearLeft -1.01 m beyond the limits",
+        "tick 132154 car 22 s=2071.3: wheel RearLeft -1.02 m beyond the limits",
+        "tick 132155 car 22 s=2071.7: wheel RearLeft -1.04 m beyond the limits",
+        "tick 132156 car 22 s=2072.2: wheel RearLeft -1.05 m beyond the limits",
+        "tick 132157 car 22 s=2072.6: wheel RearLeft -1.05 m beyond the limits",
+        "tick 132158 car 22 s=2073.1: wheel RearLeft -1.06 m beyond the limits",
+        "tick 132159 car 22 s=2073.5: wheel RearLeft -1.06 m beyond the limits",
+        "tick 132160 car 22 s=2074.0: wheel RearLeft -1.06 m beyond the limits",
+        "tick 132161 car 22 s=2074.4: wheel RearLeft -1.06 m beyond the limits",
+        "tick 132162 car 22 s=2074.9: wheel RearLeft -1.06 m beyond the limits",
+        "tick 132163 car 22 s=2075.3: wheel RearLeft -1.05 m beyond the limits",
+        "tick 132164 car 22 s=2075.8: wheel RearLeft -1.04 m beyond the limits",
+        "tick 132165 car 22 s=2076.2: wheel RearLeft -1.03 m beyond the limits",
+        "tick 132166 car 22 s=2076.7: wheel RearLeft -1.02 m beyond the limits",
+        "tick 132167 car 22 s=2077.1: wheel RearLeft -1.01 m beyond the limits",
+    ],
+    beyond_by_owner: {
+        "Reference": 15,
+    },
+    split_1a_1b: true,
+    episodes: [
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 132192,
+            streak: 83807,
+            done: [
+                (
+                    132153,
+                    2070.806541608404,
+                    132192,
+                ),
+            ],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+    ],
+    deep: [],
+}
+== contacts ==
+  start-phase: ticks 0 runs 0 (inside excluded windows: ticks 0 runs 0)
+  rear-end: ticks 0 runs 0 (inside excluded windows: ticks 0 runs 0)
+  side: ticks 0 runs 0 (inside excluded windows: ticks 0 runs 0)
+  other: ticks 0 runs 0 (inside excluded windows: ticks 0 runs 0)
+  rear-end outside the excluded windows: ticks 0 runs 0; follower-only exclusion: ticks 0
+contact log (first 400 runs):
+== Follow behaviour ==
+follow ticks 315485 (excluded 22001); intervals 3856
+time gap (bumper gap / follower speed, s) of non-excluded Follow ticks by follower speed band:
+  0-10 m/s: n 33 mean 0.638 min 0.448 p05 0.473 p25 0.568 p50 0.658 p75 0.671 p95 0.801 max 0.817
+  10-20 m/s: n 28526 mean 2.134 min 0.170 p05 0.612 p25 0.790 p50 0.946 p75 3.304 p95 6.680 max 10.812
+  20-30 m/s: n 48659 mean 0.849 min 0.195 p05 0.495 p25 0.661 p50 0.747 p75 0.852 p95 1.060 max 5.685
+  30-40 m/s: n 62225 mean 0.739 min 0.181 p05 0.506 p25 0.614 p50 0.696 p75 0.759 p95 0.943 max 3.819
+  40-50 m/s: n 71173 mean 0.682 min 0.126 p05 0.517 p25 0.605 p50 0.685 p75 0.739 p95 0.869 max 2.397
+  50-60 m/s: n 66544 mean 0.697 min 0.188 p05 0.563 p25 0.632 p50 0.701 p75 0.742 p95 0.866 max 2.075
+  60-70 m/s: n 16324 mean 0.715 min 0.179 p05 0.589 p25 0.613 p50 0.711 p75 0.770 p95 0.955 max 1.860
+  70-80 m/s: no samples
+  80-90 m/s: no samples
+  90-100 m/s: no samples
+  100-110 m/s: no samples
+  110+ m/s: no samples
+Follow interval duration (s): n 3856 mean 1.364 min 0.017 p05 0.083 p25 0.350 p50 0.917 p75 1.900 p95 4.638 max 15.517
+  duration histogram (s): [0,1) 2049; [1,3) 1386; [3,10) 417; [10,30) 4; [30,100) 0; [100,300) 0; [300,inf) 0;
+per-interval bumper-gap standard deviation (m; intervals with >= 2 samples): n 3644 mean 1.582 min 0.001 p05 0.084 p25 0.415 p50 0.925 p75 2.095 p95 5.405 max 15.331
+  same, intervals with >= 10 s of samples: n 3 mean 8.351 min 5.869 p05 6.143 p25 7.241 p50 8.614 p75 9.592 p95 10.375 max 10.570
+interval ends by class:
+  lead-change: 494
+  lead-none: 1740
+  avoiding: 282
+  exit-range: 417
+  gap-none-beyond-exit: 79
+  gap-none-near: 162
+  other-in-range: 680
+  run-end: 2
+drop-off candidates (gap above the exit range, lead not faster by > 1 m/s): 140
+  car 2 lead 1 ended tick 3082 at s=2008.9 (interval 171 ticks from tick 2911, class exit-range)
+  car 21 lead 16 ended tick 5865 at s=3284.3 (interval 4 ticks from tick 5861, class gap-none-beyond-exit)
+  car 18 lead 15 ended tick 8797 at s=1472.2 (interval 7 ticks from tick 8790, class exit-range)
+  car 6 lead 4 ended tick 8807 at s=1977.3 (interval 23 ticks from tick 8784, class exit-range)
+  car 21 lead 20 ended tick 9881 at s=2016.4 (interval 31 ticks from tick 9850, class exit-range)
+  car 21 lead 20 ended tick 12658 at s=3962.9 (interval 550 ticks from tick 12108, class exit-range)
+  car 22 lead 21 ended tick 12983 at s=79.0 (interval 31 ticks from tick 12952, class exit-range)
+  car 14 lead 13 ended tick 13504 at s=1034.9 (interval 34 ticks from tick 13470, class exit-range)
+  car 2 lead 1 ended tick 14075 at s=2007.2 (interval 282 ticks from tick 13793, class exit-range)
+  car 21 lead 18 ended tick 15076 at s=1848.0 (interval 1 ticks from tick 15075, class exit-range)
+  car 21 lead 20 ended tick 15402 at s=2018.1 (interval 266 ticks from tick 15136, class exit-range)
+  car 12 lead 10 ended tick 15669 at s=2808.1 (interval 13 ticks from tick 15656, class exit-range)
+  car 21 lead 20 ended tick 15970 at s=2452.4 (interval 186 ticks from tick 15784, class exit-range)
+  car 21 lead 20 ended tick 16393 at s=2879.0 (interval 267 ticks from tick 16126, class exit-range)
+  car 18 lead 13 ended tick 16712 at s=3272.5 (interval 29 ticks from tick 16683, class exit-range)
+  car 12 lead 11 ended tick 18886 at s=1064.4 (interval 31 ticks from tick 18855, class exit-range)
+  car 2 lead 1 ended tick 19503 at s=2008.8 (interval 87 ticks from tick 19416, class exit-range)
+  car 21 lead 20 ended tick 20904 at s=2008.0 (interval 159 ticks from tick 20745, class exit-range)
+  car 12 lead 10 ended tick 21130 at s=2794.2 (interval 4 ticks from tick 21126, class exit-range)
+  car 2 lead 1 ended tick 22486 at s=49.3 (interval 37 ticks from tick 22449, class exit-range)
+  car 18 lead 17 ended tick 23704 at s=56.8 (interval 31 ticks from tick 23673, class exit-range)
+  car 2 lead 1 ended tick 24928 at s=2008.0 (interval 161 ticks from tick 24767, class exit-range)
+  car 18 lead 17 ended tick 25370 at s=1518.0 (interval 45 ticks from tick 25325, class exit-range)
+  car 21 lead 20 ended tick 26400 at s=2005.3 (interval 265 ticks from tick 26135, class exit-range)
+  car 19 lead 17 ended tick 27159 at s=2797.0 (interval 16 ticks from tick 27143, class exit-range)
+  car 19 lead 18 ended tick 29281 at s=65.0 (interval 71 ticks from tick 29210, class exit-range)
+  car 6 lead 4 ended tick 30607 at s=1976.1 (interval 24 ticks from tick 30583, class exit-range)
+  car 2 lead 1 ended tick 35759 at s=2008.2 (interval 154 ticks from tick 35605, class exit-range)
+  car 17 lead 16 ended tick 36906 at s=1896.0 (interval 31 ticks from tick 36875, class exit-range)
+  car 21 lead 20 ended tick 37390 at s=2006.9 (interval 238 ticks from tick 37152, class exit-range)
+  car 23 lead 21 ended tick 37458 at s=1984.6 (interval 18 ticks from tick 37440, class exit-range)
+  car 11 lead 8 ended tick 38671 at s=3535.4 (interval 5 ticks from tick 38666, class exit-range)
+  car 7 lead 5 ended tick 41589 at s=1984.9 (interval 14 ticks from tick 41575, class exit-range)
+  car 14 lead 9 ended tick 43771 at s=3278.9 (interval 12 ticks from tick 43759, class exit-range)
+  car 14 lead 12 ended tick 44416 at s=3541.3 (interval 7 ticks from tick 44409, class exit-range)
+  car 17 lead 16 ended tick 45723 at s=63.7 (interval 31 ticks from tick 45692, class exit-range)
+  car 18 lead 17 ended tick 45765 at s=56.7 (interval 56 ticks from tick 45709, class exit-range)
+  car 19 lead 17 ended tick 49219 at s=2785.9 (interval 5 ticks from tick 49214, class exit-range)
+  car 14 lead 9 ended tick 49256 at s=3278.9 (interval 9 ticks from tick 49247, class exit-range)
+  car 21 lead 19 ended tick 49348 at s=2806.2 (interval 17 ticks from tick 49331, class exit-range)
+  car 19 lead 17 ended tick 51279 at s=4129.4 (interval 11 ticks from tick 51268, class exit-range)
+  car 18 lead 17 ended tick 51289 at s=42.6 (interval 31 ticks from tick 51258, class exit-range)
+  car 19 lead 18 ended tick 51361 at s=57.9 (interval 51 ticks from tick 51310, class exit-range)
+  car 19 lead 18 ended tick 53846 at s=2017.1 (interval 31 ticks from tick 53815, class exit-range)
+  car 21 lead 20 ended tick 53962 at s=2007.8 (interval 149 ticks from tick 53813, class exit-range)
+  car 23 lead 21 ended tick 54053 at s=1984.5 (interval 18 ticks from tick 54035, class exit-range)
+  car 14 lead 9 ended tick 54747 at s=3278.8 (interval 19 ticks from tick 54728, class exit-range)
+  car 21 lead 19 ended tick 54880 at s=2788.7 (interval 1 ticks from tick 54879, class exit-range)
+  car 23 lead 21 ended tick 55005 at s=2786.6 (interval 4 ticks from tick 55001, class exit-range)
+  car 9 lead 8 ended tick 55895 at s=57.6 (interval 69 ticks from tick 55826, class exit-range)
+  car 23 lead 21 ended tick 56267 at s=3551.6 (interval 3 ticks from tick 56264, class exit-range)
+  car 21 lead 20 ended tick 59503 at s=2007.9 (interval 157 ticks from tick 59346, class exit-range)
+  car 18 lead 17 ended tick 65210 at s=2215.2 (interval 221 ticks from tick 64989, class exit-range)
+  car 9 lead 6 ended tick 65364 at s=3273.5 (interval 17 ticks from tick 65347, class gap-none-beyond-exit)
+  car 19 lead 17 ended tick 65897 at s=2802.5 (interval 16 ticks from tick 65881, class exit-range)
+  car 7 lead 6 ended tick 69003 at s=1985.6 (interval 2 ticks from tick 69001, class exit-range)
+  car 2 lead 0 ended tick 69388 at s=2812.3 (interval 12 ticks from tick 69376, class exit-range)
+  car 20 lead 19 ended tick 70538 at s=1986.5 (interval 12 ticks from tick 70526, class exit-range)
+  car 7 lead 6 ended tick 72108 at s=82.4 (interval 31 ticks from tick 72077, class exit-range)
+  car 21 lead 20 ended tick 73739 at s=77.7 (interval 31 ticks from tick 73708, class exit-range)
+  car 21 lead 20 ended tick 76176 at s=2004.8 (interval 266 ticks from tick 75910, class exit-range)
+  car 14 lead 10 ended tick 76784 at s=3278.9 (interval 7 ticks from tick 76777, class exit-range)
+  car 21 lead 19 ended tick 77093 at s=2786.9 (interval 4 ticks from tick 77089, class exit-range)
+  car 23 lead 22 ended tick 79433 at s=66.6 (interval 31 ticks from tick 79402, class exit-range)
+  car 21 lead 20 ended tick 81729 at s=2007.8 (interval 146 ticks from tick 81583, class exit-range)
+  car 21 lead 20 ended tick 87294 at s=2009.4 (interval 106 ticks from tick 87188, class exit-range)
+  car 21 lead 19 ended tick 88225 at s=2817.6 (interval 1 ticks from tick 88224, class exit-range)
+  car 21 lead 20 ended tick 92873 at s=2005.5 (interval 231 ticks from tick 92642, class exit-range)
+  car 14 lead 11 ended tick 93330 at s=3279.1 (interval 2 ticks from tick 93328, class exit-range)
+  car 21 lead 20 ended tick 93388 at s=2381.3 (interval 19 ticks from tick 93369, class exit-range)
+  car 21 lead 19 ended tick 93802 at s=2796.3 (interval 5 ticks from tick 93797, class exit-range)
+  car 21 lead 20 ended tick 103991 at s=2006.8 (interval 145 ticks from tick 103846, class exit-range)
+  car 19 lead 18 ended tick 106982 at s=56.0 (interval 61 ticks from tick 106921, class exit-range)
+  car 20 lead 19 ended tick 107005 at s=36.2 (interval 46 ticks from tick 106959, class exit-range)
+  car 19 lead 18 ended tick 114836 at s=1895.7 (interval 41 ticks from tick 114795, class exit-range)
+  car 21 lead 20 ended tick 116095 at s=2830.7 (interval 47 ticks from tick 116048, class exit-range)
+  car 14 lead 12 ended tick 120951 at s=3278.8 (interval 20 ticks from tick 120931, class exit-range)
+  car 21 lead 20 ended tick 123799 at s=36.5 (interval 43 ticks from tick 123756, class exit-range)
+  car 7 lead 5 ended tick 123999 at s=1977.5 (interval 18 ticks from tick 123981, class gap-none-beyond-exit)
+  car 21 lead 20 ended tick 131939 at s=2002.8 (interval 252 ticks from tick 131687, class exit-range)
+  car 23 lead 21 ended tick 132006 at s=1973.7 (interval 6 ticks from tick 132000, class exit-range)
+  car 21 lead 19 ended tick 132860 at s=2793.9 (interval 7 ticks from tick 132853, class exit-range)
+  car 7 lead 6 ended tick 138172 at s=83.0 (interval 31 ticks from tick 138141, class exit-range)
+  car 18 lead 16 ended tick 138343 at s=2779.9 (interval 3 ticks from tick 138340, class gap-none-beyond-exit)
+  car 20 lead 18 ended tick 143078 at s=1983.6 (interval 15 ticks from tick 143063, class exit-range)
+  car 21 lead 19 ended tick 144116 at s=2818.2 (interval 21 ticks from tick 144095, class exit-range)
+  car 21 lead 19 ended tick 149267 at s=2361.3 (interval 10 ticks from tick 149257, class exit-range)
+  car 11 lead 10 ended tick 151869 at s=1920.9 (interval 118 ticks from tick 151751, class exit-range)
+  car 21 lead 20 ended tick 154968 at s=2451.6 (interval 418 ticks from tick 154550, class exit-range)
+  car 21 lead 20 ended tick 155392 at s=2878.4 (interval 274 ticks from tick 155118, class exit-range)
+  car 18 lead 17 ended tick 156626 at s=3643.3 (interval 100 ticks from tick 156526, class exit-range)
+  car 8 lead 7 ended tick 162711 at s=1890.1 (interval 31 ticks from tick 162680, class exit-range)
+  car 8 lead 7 ended tick 166036 at s=68.5 (interval 83 ticks from tick 165953, class exit-range)
+  car 21 lead 20 ended tick 166205 at s=2451.5 (interval 139 ticks from tick 166066, class exit-range)
+  car 21 lead 20 ended tick 166628 at s=2877.7 (interval 273 ticks from tick 166355, class exit-range)
+  car 21 lead 16 ended tick 167204 at s=3296.2 (interval 18 ticks from tick 167186, class gap-none-beyond-exit)
+  car 8 lead 7 ended tick 168281 at s=1892.2 (interval 46 ticks from tick 168235, class exit-range)
+  car 21 lead 20 ended tick 168414 at s=3959.7 (interval 497 ticks from tick 167917, class exit-range)
+  car 19 lead 18 ended tick 170301 at s=1516.4 (interval 45 ticks from tick 170256, class exit-range)
+  car 9 lead 8 ended tick 171647 at s=56.3 (interval 67 ticks from tick 171580, class exit-range)
+  car 7 lead 5 ended tick 173991 at s=1982.4 (interval 13 ticks from tick 173978, class gap-none-beyond-exit)
+  car 12 lead 11 ended tick 174283 at s=1983.6 (interval 8 ticks from tick 174275, class exit-range)
+  car 21 lead 20 ended tick 176860 at s=2009.8 (interval 99 ticks from tick 176761, class exit-range)
+  car 18 lead 17 ended tick 179092 at s=3639.3 (interval 183 ticks from tick 178909, class exit-range)
+  car 10 lead 9 ended tick 179684 at s=1924.3 (interval 114 ticks from tick 179570, class exit-range)
+  car 11 lead 10 ended tick 179857 at s=1988.9 (interval 107 ticks from tick 179750, class exit-range)
+  car 12 lead 10 ended tick 180892 at s=2821.5 (interval 14 ticks from tick 180878, class exit-range)
+  car 9 lead 8 ended tick 182893 at s=59.5 (interval 71 ticks from tick 182822, class exit-range)
+  car 21 lead 20 ended tick 183512 at s=2880.2 (interval 31 ticks from tick 183481, class exit-range)
+  car 11 lead 9 ended tick 186459 at s=2790.9 (interval 5 ticks from tick 186454, class exit-range)
+  car 11 lead 10 ended tick 190972 at s=1919.4 (interval 103 ticks from tick 190869, class exit-range)
+  car 20 lead 19 ended tick 192904 at s=1517.1 (interval 31 ticks from tick 192873, class exit-range)
+  car 21 lead 16 ended tick 195358 at s=3287.5 (interval 4 ticks from tick 195354, class gap-none-beyond-exit)
+  car 18 lead 17 ended tick 195810 at s=3549.2 (interval 37 ticks from tick 195773, class exit-range)
+  car 18 lead 17 ended tick 196015 at s=3640.3 (interval 174 ticks from tick 195841, class exit-range)
+  car 18 lead 17 ended tick 196455 at s=3964.8 (interval 394 ticks from tick 196061, class exit-range)
+  car 11 lead 10 ended tick 196819 at s=2015.9 (interval 37 ticks from tick 196782, class exit-range)
+  car 7 lead 6 ended tick 199100 at s=3680.8 (interval 41 ticks from tick 199059, class exit-range)
+  car 21 lead 20 ended tick 199416 at s=2007.3 (interval 150 ticks from tick 199266, class exit-range)
+  car 8 lead 6 ended tick 199775 at s=51.6 (interval 13 ticks from tick 199762, class exit-range)
+  car 19 lead 17 ended tick 200236 at s=2782.3 (interval 7 ticks from tick 200229, class exit-range)
+  car 23 lead 22 ended tick 201433 at s=3373.6 (interval 5 ticks from tick 201428, class exit-range)
+  car 18 lead 17 ended tick 201650 at s=3640.1 (interval 180 ticks from tick 201470, class exit-range)
+  car 21 lead 20 ended tick 203630 at s=1041.1 (interval 31 ticks from tick 203599, class exit-range)
+  car 7 lead 6 ended tick 204492 at s=3556.1 (interval 36 ticks from tick 204456, class exit-range)
+  car 7 lead 6 ended tick 205395 at s=53.0 (interval 59 ticks from tick 205336, class exit-range)
+  car 19 lead 17 ended tick 205914 at s=2797.8 (interval 12 ticks from tick 205902, class exit-range)
+  car 21 lead 20 ended tick 206079 at s=2878.6 (interval 369 ticks from tick 205710, class exit-range)
+  car 3 lead 0 ended tick 207215 at s=2791.1 (interval 7 ticks from tick 207208, class exit-range)
+  car 11 lead 7 ended tick 207222 at s=1462.9 (interval 2 ticks from tick 207220, class exit-range)
+  car 18 lead 17 ended tick 207314 at s=3639.6 (interval 173 ticks from tick 207141, class exit-range)
+  car 18 lead 17 ended tick 207762 at s=3968.4 (interval 405 ticks from tick 207357, class exit-range)
+  car 10 lead 9 ended tick 207837 at s=1884.4 (interval 43 ticks from tick 207794, class exit-range)
+  car 13 lead 12 ended tick 208300 at s=2017.6 (interval 31 ticks from tick 208269, class exit-range)
+  car 15 lead 14 ended tick 208372 at s=1979.7 (interval 76 ticks from tick 208296, class exit-range)
+  car 7 lead 6 ended tick 211079 at s=54.1 (interval 50 ticks from tick 211029, class exit-range)
+  car 8 lead 7 ended tick 212833 at s=1515.0 (interval 44 ticks from tick 212789, class exit-range)
+  car 18 lead 17 ended tick 212993 at s=3637.1 (interval 177 ticks from tick 212816, class exit-range)
+  car 18 lead 17 ended tick 213447 at s=3968.2 (interval 403 ticks from tick 213044, class exit-range)
+  car 8 lead 5 ended tick 215262 at s=3275.1 (interval 25 ticks from tick 215237, class gap-none-beyond-exit)
+  drop-off locations by 250 m of s: [0, 250) 22; [1000, 1250) 3; [1250, 1500) 2; [1500, 1750) 4; [1750, 2000) 23; [2000, 2250) 24; [2250, 2500) 5; [2750, 3000) 26; [3250, 3500) 13; [3500, 3750) 12; [3750, 4000) 5; [4000, 4250) 1;
+cl_front_mult in Follow (all ticks): n 315485 mean 0.996417 min 0.907688
+cl_front_mult in Follow (non-excluded ticks): n 293484 mean 0.997744 min 0.917085
+criterion 3 violations (bumper gap below 6 m for more than 1 s):
+  car 6 behind 5 from tick 4963 s=3332.8 for 65 ticks (1.08 s)
+criterion 3 corrected (CENTRE arc gap below 6 m for more than 1 s): violations 0          (longest 0 ticks); follower-only exclusion sensitivity 0
+centre-gap detail of the Follow intervals of car 22 behind 21 with s in [3300, 3350]:
+  ticks 11530-11646 start_s 3307.8 samples 116 centre gap mean 15.20 min 13.53 m, follower speed mean 13.51 m/s,              time gap bumper/speed mean 0.780 s, centre/speed mean 1.132 s
+  ticks 17094-17179 start_s 3319.0 samples 85 centre gap mean 14.02 min 11.93 m, follower speed mean 12.50 m/s,              time gap bumper/speed mean 0.748 s, centre/speed mean 1.128 s
+  ticks 22582-22688 start_s 3310.8 samples 106 centre gap mean 14.43 min 13.83 m, follower speed mean 14.09 m/s,              time gap bumper/speed mean 0.694 s, centre/speed mean 1.032 s
+  ticks 33564-33656 start_s 3310.8 samples 92 centre gap mean 17.57 min 17.22 m, follower speed mean 14.96 m/s,              time gap bumper/speed mean 0.868 s, centre/speed mean 1.187 s
+  ticks 50149-50233 start_s 3321.4 samples 84 centre gap mean 15.58 min 14.49 m, follower speed mean 13.17 m/s,              time gap bumper/speed mean 0.830 s, centre/speed mean 1.191 s
+  ticks 122440-122567 start_s 3306.6 samples 127 centre gap mean 16.05 min 13.86 m, follower speed mean 13.46 m/s,              time gap bumper/speed mean 0.846 s, centre/speed mean 1.199 s
+  ticks 161750-161840 start_s 3315.9 samples 90 centre gap mean 14.03 min 13.40 m, follower speed mean 13.49 m/s,              time gap bumper/speed mean 0.691 s, centre/speed mean 1.041 s
+  ticks 167300-167412 start_s 3307.1 samples 112 centre gap mean 17.44 min 17.21 m, follower speed mean 14.31 m/s,              time gap bumper/speed mean 0.894 s, centre/speed mean 1.226 s
+  ticks 172952-173089 start_s 3303.3 samples 137 centre gap mean 15.08 min 12.40 m, follower speed mean 13.40 m/s,              time gap bumper/speed mean 0.780 s, centre/speed mean 1.135 s
+== lock onsets (slip ratio < -0.9 at > 8 m/s) ==
+front 146 rear 0 per car [13, 1, 0, 0, 8, 11, 21, 0, 6, 1, 6, 0, 3, 0, 15, 12, 10, 14, 3, 7, 1, 3, 7, 4]
+== overtakes (position swaps of near pairs) ==
+total 0 (start phase 0, after 0)
+== blue flag ==
+flags_issued 0
+flags_per_car [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+episodes_started (machine counters) 0 / tracked windows started 0
+episodes_completed (machine counters) 0 / tracked completed 0
+episodes_missed (machine counters) 0 / tracked missed-before-start 0
+flag windows cleared before an Outward move 0
+open at end: started 0, not started 0; orphan starts 0
+completed by Return kind: ordinary 0 deadline 0 late 0 late_geometry 0 (ordinary or deadline 0)
+counters (sum over cars): deadline_returns 0 late_returns 0 late_return_geometry 0 interrupts_avoidance 0 interrupts_traffic 0 settlings_installed 0 return_blocked_after_release 0
+reason ticks (sum over cars):
+  PerceptionDelay 0
+  Stale 0
+  AvoidanceActive 0
+  Coverage 0
+  Blocked 0
+  Geometry 0
+  NoSide 0
+  PathBusy 0
+  PasserNotBehind 0
+  ReturnBlocked 0
+  HoldGeometryLimited 0
+  SettlingUnavailable 0
+  PasserNotClosing 0
+  LowSpeed 0
+  HoldBeyondWindow 0
+  LateReturnGeometry 0
+SettlingUnavailable ticks 0 | HoldBeyondWindow ticks 0 | LateReturnGeometry count 0
+episodes spanning the S/F seam: 0 (completed 0) (seam UNCOVERED)
+min realised limit clearance of yielding cars in a started window (m, tick, car, s): None
+attributable contacts: ticks 0 runs 0
+monitors in window: ref_not_converged=0 wheel_not_converged=0 wheel_out_of_limits=0 non_finite=0 recoveries=0 teleports=0 max_ref_iterations=0 max_wheel_iterations=0 checked_car_ticks=0 first_event=None
+monitors out of window: ref_not_converged=0 wheel_not_converged=0 wheel_out_of_limits=119 non_finite=0 recoveries=0 teleports=0 max_ref_iterations=8 max_wheel_iterations=8 checked_car_ticks=5184000 first_event=Some("tick 132122 car 22 s=2056.5: wheel FrontLeft outside the limits (t=8.51)")
+authority errors 0 (ticks with a cleared batch 0): []
+laps per car [40, 40, 40, 40, 40, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39]; retired cars 0; race state Green
+episode table (yielder, passer, latched, authority episode, issue tick/s, Outward tick/s, conclusion, kind, seam, min clearance):
+SCRATCH attack counters (all cars): EngagementCounters { assess_ticks: 0, pressure_ticks: 0, assess_entries: 0, pressure_entries: 884, pressure_exits_released: 0, beliefs_dropped: 0, suppressed_ticks: 0, view_incomplete: 0, attack_entries: 0, attack_straight_entries: 0, attack_braking_entries: 0, alongside_entries: 0, completions: 0, aborts: 0, attacks_suppressed: 0, attacks_lost: 0, attack_ticks: 0, alongside_ticks: 0, return_blocked_ticks: 0, side_blocked_geometry: 0, side_blocked_traffic: 0, refused_not_in_tow: 0, refused_no_advantage: 0, refused_window: 0, refused_not_two_wide: 0, refused_bailout_infeasible: 0, mirror_pair_ticks: 460842, q_reached: 0, dive_entries: 0, room_obligation_ticks: 12477, room_conflicts: 35, v_x_binding_ticks: 0, abort_min_gap_m: None }
+SCRATCH belief phase ticks (all cars): {"Assess": 963225, "Pressure": 597152}
+SCRATCH A+B+R race metrics [6a_mixed]: engagement-pair incidents 0 (minor 0, major 0); attack entries 0; attack episodes with a pair incident 0; per-attack contact rate NaN; contacts NOT involving an engagement pair outside the excluded windows (incidents) 0; stranded cars 0; completions 0; overtakes 0 (most swaps of one pair within two laps 0); Q reached 0; mirror-pair ticks 460842; pair centre gap below 6 m: 0 episodes over 1 s, 0 ticks, minimum centre gap 7.75 m; race hours 1.000; criteria failing []; deadlock events 0
+SCRATCH contacts during Attack/Alongside/Complete/Abort by kind [start, rear-end, side, other]: ticks [0, 0, 0, 0] runs [0, 0, 0, 0]; attack episodes with a contact 0 of 0 attack episodes (rate NaN)
+== PB-2 extras ==
+anomaly onsets (all observers, per observer-car pair latch rising edges) 53424; observers with onsets [(0, 2333), (1, 2198), (2, 2221), (3, 2179), (4, 2220), (5, 2044), (6, 2355), (7, 2309), (8, 2297), (9, 2146), (10, 2357), (11, 2309), (12, 2158), (13, 2166), (14, 2297), (15, 2241), (16, 2301), (17, 1986), (18, 2260), (19, 2250), (20, 2250), (21, 2016), (22, 2315), (23, 2216)]; observer ticks with a latched anomaly 3645340
+anomaly onsets by first criterion [decel, speed, stop/spin, outside] [42470, 10615, 316, 23]; observer-car pair ticks latched 8627371 of 119232000 (0.0724); by criterion that set the latch [6234227, 2342431, 46328, 4385]; observer ticks with any car latched 3645340 of 5184000
+Pressure entries 884 [(1, 115), (2, 104), (3, 7), (4, 2), (5, 6), (6, 3), (7, 60), (8, 22), (9, 39), (10, 6), (11, 24), (12, 11), (13, 1), (14, 25), (15, 2), (17, 73), (18, 109), (19, 53), (20, 9), (21, 173), (22, 1), (23, 39)]; Pressure samples (opponent ahead) 597152
+min bumper gap of a Pressure follower (any lateral offset) 3.032 m (tick 11391 car 17 behind 16 s 3357.4 |dt| 1.85 v 15.5); same lane (|dt| < 2.5 m) 3.032 m; ticks below 2.0 m 0; ticks below 1.0 m (d_pred) 0
+deadlock (on track, not held, < 2 m/s for > 300 ticks, outside the first 30 s) events 0; slowest on-track car 9.04 m/s (car 6 at s 3333.3)
+
+CRITERION 1 1a integrity (zero tolerance): PASS -- non-finite car-ticks 0; recoveries 0; Suspect lap crossings 0; wheel points more than 1 m beyond the limits 15 (car-ticks 15; worst Some((-1.0639857601006995, 132160, 22, 2073.9772845353996))); on-track reference projections with |g| > 1e-6 m 0 (max on-track |g| 1.000e-9 m); beyond car-ticks by lateral owner {"Reference": 15}
+CRITERION 11 1b excursion episodes (<= 6, each <= 60 s, none open): PASS -- episodes 1 (gate <= 6, R1 report only); longer than 60 s (120 s after a Crawl) 0; open at the finish 0 (Beached cars excluded); [car 22 tick 132153 s 2070.8 dur 0.7s];                  information: wheel points beyond 15 (car-ticks 15; worst Some((-1.0639857601006995, 132160, 22, 2073.9772845353996)))
+CRITERION 12 REJOIN fix rows (stops off track, Beached, peak > 8 m): PASS -- Beached cars 0 (R1 report only); episodes with a peak > 8 m 0 (R1 report only); Crawls started 0; flags issued to Beached cars (excluded from the blue-flag judgement, listed) []; ; failures []
+CRITERION 2 no rear-end contact outside the excluded windows: PASS -- rear-end contact ticks outside the excluded windows 0 (runs 0); sensitivity with the follower's own exclusion only: 0 ticks
+CRITERION 3 no unnatural bunching (centre gap): PASS -- Follow intervals with the CENTRE arc gap below 6 m for more than 1 s: 0 (longest 0 ticks); follower-only exclusion sensitivity 0; (information: bumper-gap intervals 1)
+CRITERION 4 blue flag: PASS -- flags 0; episodes started 0 completed 0 (ordinary or deadline Return 0) (zero episodes: reported, not a failure); attributable contact ticks 0; in-window monitor events 0; (Stage C criterion 5, the flag-free digest, is checked by the regular suite)
+CRITERION 5 consumables (fuel > 0, T window, wear monotone): PASS -- cars with fuel <= 0 or no fuel model at the finish 0 (minimum fuel 9.02 kg); wheel-ticks with T outside [29, 150] C 0 (T range seen 59.4 .. 113.1 C); wear decreases 0; car-ticks without a consumable state 0
+test pb2_6a_mixed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 34 filtered out; finished in 1138.18s
+
+EXIT 0

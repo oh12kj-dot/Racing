@@ -295,3 +295,83 @@ No cause was established and no telemetry was gathered: the stop rule forbids a 
 
 Workspace tests: `cargo test --release --workspace` 768 passed, 0 failed, 140 ignored (goldens unchanged). No production source changed since 4192103. Remaining for the next gate: the user's decision, then
 the rest of the order of 11.5.
+
+
+---
+
+# Update 2026-11-05 (the user's option 1 after failure 2): F-OFF cause and the rest of the runs, INFORMATIONAL
+
+These runs were asked for by the user ("1で進めて") **for information only**. They do not reopen the stopped verdict: the stop-rule counter stays at 2, the fix is still unaccepted, no criterion or constant was changed, no production source changed (still 4192103).
+Evidence: `docs/evidence/rejoin-fix/informational/`. The only code added is two report-only probes in `rejoin_fix_fixtures.rs` (`probe_f_off_trace`, `probe_f_off_control`).
+Old-code comparisons used a temporary worktree at `4192103^` with two inert shims (`beached()` = None, `rejoin_crawls()` = 0), removed afterwards.
+
+## F-OFF: cause
+
+**The failure is a second, separate excursion about 1270 m after the placement. It is a worn-tyre run-wide at the corner near s 3323, which also happens to a car never placed off track, on both old and new code. The placement recovery itself is within every F-OFF limit on the new code.**
+
+| F-OFF run, worn tyres (g 0.86) | New code | Old code |
+|---|---|---|
+| Placement episode: peak beyond | **2.34 m** | 4.15 m |
+| Placement episode: \|psi\| max | **22 deg** | 180 deg (spin, stops near s 2164, faces backwards) |
+| Placement episode: all wheels back | **about 1.5 s** | 7.5 s |
+| Position at 31 s | past s 3300 (episode 2) | s 2732, so it does not reach s 3323 by then |
+| Whole-window score | 19.46 m, 142 deg: fails | 4.15 m, 180 deg: fails |
+
+Evidence (`f-off-trace-worn.txt`, `f-off-trace-worn-old.txt`, `f-off-control-new.txt`, `f-off-control-old.txt`):
+
+- Trace, new code: episode 1 ends by the abort at about 1 s, and before 26 s the maxima are 2.34 m and 22 deg. Then the ordinary driver (no REJOIN) brakes from s about 3182 at 58.5 m/s; front usage is 0.96-1.00, front slip grows to 24-31 deg at steer -0.8 to -0.95, and the car runs wide over the kerb at 15 m/s and reaches grass at 12.8 m/s. Episode 2 starts at 28.27 s (s 3333.6). The 19.46 m and 142 deg come from this episode.
+- Control, racing line from s 2110, 27 m/s, same worn tyres, never placed off: first wheel out at tick 1486, s 3323.6, 16.8 m/s, on **both** codes (same tick and values). Peak 20.97 m and 126 deg on the new code, 20.10 m and 132 deg on the old.
+- Fresh tyres (F-OFF trace on the new code; racing line on both codes): no second excursion. Racing line from s 2900 at 50 m/s with worn tyres: stays on, on both codes. So this corner is marginal at g 0.86 and depends on the arrival, not on REJOIN.
+- Episode 2's depth: below 15 m/s REJOIN uses the REJOIN-1 low-speed law. Steer is full lock towards the track with the fronts saturated, and speed holds about 9.4 m/s at the 10 m/s cap while the car slides outwards from 4.8 m to about 18 m. The control reaches about the same depth on both codes (20.10 vs 20.97 m). This law is why the excursion gets deep; it is not new in this fix.
+
+Reading: F-OFF scores the whole 35 s window, so it charges the new code for reaching a corner that the old code's spin did not reach in time. This is a reading of the fixture, not a changed verdict. The worn-tyre run-wide and the deep low-speed slide are real behaviour and are still open.
+
+## Remaining fixtures on the new code (`fixtures-new-remaining.txt`)
+
+| Fixture | Old | New | Note |
+|---|---|---|---|
+| S1, D1 pose, g 0.93 | FAIL: stays 130 s, never finished | **FAIL**: Beached at 41 s, 0 contacts | No escape; the pose points away from the track. Stops at brake 1.0 |
+| S2, D1 pose, g 0.76 | FAIL: stays 105 s | Beached at 41 s, 0 contacts. **Prints FAIL** | Meets the contract (11.4, "finished, or Beached"). The harness also checks "finished" on its own line, a harness error against the text. Left as is |
+| F-BEACH | FAIL as required | Every Beached row passes, 0 contacts; **prints FAIL** on the traffic row | Ratio 0.998, but only 6 of 8 cars have a pass speed in both runs (the check needs 8) |
+| F-RUN g 0.93 | PASS, 41.5 s | **PASS**, 41.5 s | Blocked longest 7.4 s against 17.0 s |
+| F-RUN g 0.76 (report) | PASS, 17.8 s, 7 contact ticks, peak 33.62 m | **FAIL (slower)**: stopped on gravel 63.6 s, 2 Crawls, neither finished nor Beached by the end of the window; 0 contacts, peak 10.52 m | Regression in time |
+| F-DENSE, D1 pose | FAIL: stays 175 s | **FAIL**: Beached at 41 s; blocked 16.1 s (<= 45 s), 0 contacts | No escape |
+| F-GRASS (control, g 0.76) | PASS, 21.9 s, peak 32.47 m | **FAIL (slower)**: 74.0 s against the 60 s limit, 2 Crawls, gravel stop 13.4 s; 0 contacts, peak 15.49 m | Regression in time |
+| D1 pose g 0.60 (report) | stays 120 s | Beached at 41 s | |
+
+Cause of the F-GRASS and F-RUN g 0.76 regressions: **not investigated.** Both go through Crawl, which is new gravel-law code.
+
+## Races on the new code (once each, `race-pb2_6a_*.txt`, dir `target/pb2-accept-rejoin-new`)
+
+Old = 6A run 2 (`docs/evidence/phase-6a/run2/races-summary.txt`).
+
+| | R2 old | R2 new | mixed old | mixed new | R1 old | R1 new |
+|---|---|---|---|---|---|---|
+| Digest | 0x1714c21937208ddd | 0xe271ab2fdbc6b833 | 0x1bf9dce82eceae8e | 0x8b0c3db5910ed855 | 0x74c72fee222dd796 | 0x478ff3e96120dc34 |
+| **Cars left off track at the finish (open)** | 0 | **0** | 1 | **0** | 3 | **0** |
+| Beached cars / Crawls | - | 0 / 0 | - | 0 / 0 | - | 0 / 0 |
+| Excursion episodes (> 60 s) | 2 (0) | 2 (0) | 3 (2) | 1 (0) | 23 (5) | 0 (0) |
+| Car-ticks > 1 m beyond | 1821 | 1421 | 86437 | 15 | 191957 | 0 |
+| Worst lap | 113.0 s | 108.9 s | 167.5 s | 96.0 s | 294.4 s | 95.2 s |
+| Blue flags | 0 | 0 | 5 | 0 | 203 | 0 |
+| Rear-end contact ticks | 0 | 0 | 0 | 0 | 4 | 0 |
+| Peak tyre T | 113.5 C | 113.5 C | 113.1 C | 113.1 C | 143.8 C | 113.3 C |
+| All race criteria (1a, 1b, 12, 2-5) | pass | **pass** | 1b, 4 fail | **pass** | 1b, 2, 4 fail | **pass** |
+
+(Criterion 12 did not exist in run 2.)
+
+**Stranded cars: 4 on the old code (3 in R1, 1 in mixed), 0 on the new code.** Mixed shows the mechanism: car 22 has the same onset as the old code (tick 132153, s 2070.8), but the excursion lasts 0.7 s with a worst 1.06 m, where the old code took 27.3 s and then stranded the car for the remaining 1355 s. No car ever reached Crawl or Beached, so stranding fell because cars no longer get thrown into the gravel. **The gravel law was not exercised in any race, so its escape remains undemonstrated.**
+
+Limits of this evidence:
+- One seed per race. R1's 0 episodes against 23 is large, but the first divergence in R1 was not traced, and the R1 thermal runaway seen in run 2 (143.8 C) is absent here. That is consistent with REJOIN spins being its source, but this was not proven.
+- The old baseline is 6A run 2. Between it and 4192103, production also changed in a85c417 (audit findings) and 668acfc (read-only getter). Section 4's R2 isolation evidence was not produced. R2's and mixed's first onsets match, so a large effect from a85c417 is unlikely, but it is not excluded.
+- R2's car 21 excursion at s 3263 is deep on both codes (27.3 m old, 25.4 m new, about 22 s): the same corner region as F-OFF's second excursion.
+- Not run: the ignored long goldens (TASK-4-9 R1/R2, task4_4 (b)). Opus audit not done.
+
+## Keep or revert: what the evidence favours
+
+**It favours keeping the fix, at least its entry and Settle parts (sections 3.1-3.3).** Races: 4 stranded to 0, with no criterion worse. F-OFF, the failure that stopped the work, is not caused by the fix, and the placement recovery is much better than on the old code. F-TOUCH: the old code turned a 1.5 m touch into 8.85 m.
+
+**The gravel law (section 10) is not supported by the same evidence.** It never fired in a race. In fixtures its benefit is a defined end (Beached at 41 s, stopped at brake 1.0) instead of a car stuck indefinitely, but it shows no escape from the D1 pose and is slower than the old code in F-GRASS and F-RUN g 0.76. Beached is what the 6B DNF needs, by the user's decision. Those two regressions need a look before acceptance.
+
+Formal status: stopped, unaccepted, no audit. Any acceptance needs a decision on F-OFF's scoring window, the two harness rows (S2, F-BEACH) and the regressions, by Opus or the user.

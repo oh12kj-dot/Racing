@@ -15,8 +15,11 @@
 - 既存の clippy エラー（今回の変更とは無関係）: `crates/sim-driver/src/predictive.rs:528`（引数が多すぎる）、`crates/sim-driver/src/attack/tests.rs:501`（boolean の簡略化）。
 - **Phase 6A は ACCEPTED WITH NOTES（ユーザー判断 2026-11-04）。** 1人走行 fixture と R2 は合格。R1（32分以降に数台が繰り返しコース外、3台取り残し、143.8 C）と mixed（1台がコース外に 1355 s）は条件付きで、再調整しない。結果: `docs/phase-6a-fixtures-results-run2.md`。
 - 既知の欠陥（TODO 別件）: REJOIN が数 cm のはみ出しを長いコース外滞在に広げる。今は直さない。
-- **REJOIN 修正は stop-rule failure 2 でユーザーの判断待ち（2026-11-05、5eb4bc7）。** ユーザー判断: 砂利で止まった車は 6B で DNF。新コード（4192103、master に入っている）は F0 と F-TOUCH が合格、F-OFF が不合格（向き 142°、はみ出し 19.46 m、旧コードは 180°・4.15 m）。S1、S2、F-BEACH、F-RUN、F-DENSE、F-GRASS とレースは新コードで未実行、Opus audit も未実施。原因は未調査。結果: `docs/rejoin-fix-results.md`。
-- **次の作業**: ユーザーの判断 → REJOIN の受け入れ完了と Opus audit → 6B（ピット、DNF を含む）。追い抜き v2（study §3）の順序もユーザーが決める。
+- **REJOIN 修正は stop-rule failure 2 で停止中、未受け入れ（4192103、master に入っている）。** ユーザー判断: 砂利で止まった車は 6B で DNF。情報目的の調査と実行は完了（`docs/rejoin-fix-results.md` 末尾、判定は変えていない）。
+  - F-OFF の原因: 置いた位置からの復帰は合格範囲（2.34 m、22°）。不合格は約 1270 m 先の s≈3323 での別のコース外で、摩耗タイヤ（g 0.86）の車はコース外に置かなくても新旧とも同じ場所で外へ出る。
+  - レース: 取り残された車は旧 4台 → 新 0台（R1、R2、mixed とも全基準 PASS、1 seed ずつ）。Crawl と Beached は1度も発動せず。
+  - fixture: D1 姿勢からの脱出はどの g でもなし（41 s で Beached）。F-GRASS（74 s、旧 21.9 s）と F-RUN g0.76 は旧コードより遅い、原因は未調査。S2 と F-BEACH の FAIL 表示は harness 側の問題（結果文書を参照）。
+- **次の作業**: 維持か差し戻しかのユーザー判断 → 受け入れの残り（F-OFF の採点範囲、harness 2行、遅くなった2件、ignored の長い golden、§4 の R2 分離 evidence、Opus audit）→ 6B（ピット、DNF を含む）。追い抜き v2（study §3）の順序もユーザーが決める。
 - レース受け入れ runner: `crates/sim-core/tests/pb2_acceptance.rs`（実行方法は study §5、約 24 分）。
 
 ## 証拠と限界

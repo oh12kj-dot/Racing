@@ -1170,3 +1170,106 @@ fn probe_grip_factors() {
         }
     }
 }
+
+/// Read-only trace of the F-OFF set-up (the user's option 1 after failure 2; no verdict, no
+/// production change). `F_OFF_TRACE_FRESH=1` selects unworn tyres, otherwise the F-OFF state.
+#[test]
+#[ignore = "probe: per-tick trace of the F-OFF set-up (report only)"]
+fn probe_f_off_trace() {
+    let fresh = std::env::var("F_OFF_TRACE_FRESH").is_ok();
+    let cfg = if fresh {
+        config(0.0, 90.0)
+    } else {
+        config(WORN_WEAR, WORN_TEMP_C)
+    };
+    let mut w = world(Some(cfg));
+    let side = side_any(&w, OFF_S);
+    let t = t_outside(&w, OFF_S, side, OFF_CENTRE_BEYOND_M);
+    spawn_rolling(&mut w, OFF_S, t, OFF_SPEED_MPS);
+    println!("side {side:+.0}; t_start {t:.3}");
+    println!("k sec s t beyond d_in psi_deg v yaw_rate surf steer thr brk rj ep g_min af_deg ar_deg uf ur");
+    let (mut last_active, mut last_ep) = (false, 0);
+    for k in 0..(35 * HZ) {
+        step_free(&mut w);
+        let e = &w.vehicles()[0];
+        let st = e.vehicle.state();
+        let (active, ep) = w.driver(VehicleId(0)).unwrap().rejoin_status();
+        let dense = k < 10 * HZ;
+        if k % (if dense { 3 } else { 30 }) == 0 || active != last_active || ep != last_ep {
+            let g = st.consumables.as_ref().map_or(1.0, |c| {
+                c.tyres.iter().map(|x| x.grip_factor).fold(1.0, f64::min)
+            });
+            let a = |i: usize| st.wheels[i].slip_angle.to_degrees();
+            let u = |i: usize| st.wheels[i].grip_usage;
+            println!(
+                "{k} {:.2} {:.1} {:.2} {:.2} {:.2} {:.1} {:.2} {:.3} {:?} {:.2} {:.2} {:.2} {} {} {:.3} {:.1} {:.1} {:.2} {:.2}",
+                k as f64 / HZ as f64,
+                e.coord.s,
+                e.coord.t,
+                wheel_beyond(&w, 0),
+                d_in(&w, 0),
+                psi(&w, 0).to_degrees(),
+                st.forward_speed(),
+                st.angular_velocity.y,
+                w.track().surface_at(e.coord),
+                st.last_input.steer,
+                st.last_input.throttle,
+                st.last_input.brake,
+                active as u8,
+                ep,
+                g,
+                0.5 * (a(0) + a(1)),
+                0.5 * (a(2) + a(3)),
+                u(0).max(u(1)),
+                u(2).max(u(3)),
+            );
+        }
+        last_active = active;
+        last_ep = ep;
+    }
+}
+
+/// Read-only control for the F-OFF second excursion: the same worn tyres, never placed off the
+/// track (racing line, two starts), 35 s. Report only.
+#[test]
+#[ignore = "probe: F-OFF control from the racing line (report only)"]
+fn probe_f_off_control() {
+    for (s0, v0) in [(2110.0, 27.0), (2900.0, 50.0)] {
+        for (name, cfg) in [
+            ("worn", config(WORN_WEAR, WORN_TEMP_C)),
+            ("fresh", config(0.0, 90.0)),
+        ] {
+            let mut w = world(Some(cfg));
+            let t = w.racing_line().unwrap().trajectory().t_at(s0);
+            spawn_rolling(&mut w, s0, t, v0);
+            let (mut first_out, mut peak, mut peak_s, mut max_psi) =
+                (None, f64::NEG_INFINITY, 0.0, 0.0_f64);
+            let mut brake_s = None;
+            for k in 0..(35 * HZ) {
+                step_free(&mut w);
+                let e = &w.vehicles()[0];
+                let b = wheel_beyond(&w, 0);
+                if b > 0.0 && first_out.is_none() {
+                    first_out = Some((k, e.coord.s, e.vehicle.state().forward_speed()));
+                }
+                if b > peak {
+                    peak = b;
+                    peak_s = e.coord.s;
+                }
+                if e.coord.s > 3150.0
+                    && e.coord.s < 3300.0
+                    && brake_s.is_none()
+                    && e.vehicle.state().last_input.brake > 0.1
+                {
+                    brake_s = Some((e.coord.s, e.vehicle.state().forward_speed()));
+                }
+                max_psi = max_psi.max(psi(&w, 0).abs());
+            }
+            let (_, ep) = w.driver(VehicleId(0)).unwrap().rejoin_status();
+            println!(
+                "start s {s0} v {v0} {name}: first wheel out {first_out:?}; peak beyond {peak:.2} m at s {peak_s:.0}; |psi| max {:.0} deg; episodes {ep}; braking for s~3300 from {brake_s:?}",
+                max_psi.to_degrees()
+            );
+        }
+    }
+}
