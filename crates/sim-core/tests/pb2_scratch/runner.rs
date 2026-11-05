@@ -598,6 +598,73 @@ impl Diag6a {
 }
 
 // ---------------------------------------------------------------------------------------
+// REJOIN fix section 4 isolation evidence: read-only, only active when `PB2_ISO_FILE` names an
+// output file. Every 60 ticks one FNV hash of each car's position, velocity and orientation
+// bits; every REJOIN entry (episode count change) with its tick. Nothing is written to the world.
+// ---------------------------------------------------------------------------------------
+
+struct RejoinIso {
+    path: String,
+    lines: Vec<String>,
+    episodes: Vec<u32>,
+}
+
+impl RejoinIso {
+    fn from_env() -> Option<RejoinIso> {
+        Some(RejoinIso {
+            path: std::env::var("PB2_ISO_FILE").ok()?,
+            lines: Vec::new(),
+            episodes: Vec::new(),
+        })
+    }
+
+    fn observe(&mut self, world: &World, tick: u64) {
+        let n = world.vehicles().len();
+        self.episodes.resize(n, 0);
+        for i in 0..n {
+            let (_, ep) = world
+                .driver(sim_core::VehicleId(i))
+                .expect("driver")
+                .rejoin_status();
+            if ep != self.episodes[i] {
+                self.episodes[i] = ep;
+                self.lines.push(format!("ENTRY {tick} car {i} episode {ep}"));
+            }
+        }
+        if tick % 60 != 0 {
+            return;
+        }
+        let mut row = format!("S {tick}");
+        for e in world.vehicles() {
+            let st = e.vehicle.state();
+            let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+            let q = st.orientation;
+            for x in [
+                st.position.x,
+                st.position.y,
+                st.position.z,
+                st.velocity.x,
+                st.velocity.y,
+                st.velocity.z,
+                q.w,
+                q.x,
+                q.y,
+                q.z,
+            ] {
+                h = (h ^ x.to_bits()).wrapping_mul(0x0000_0100_0000_01b3);
+            }
+            row.push_str(&format!(" {h:016x}"));
+        }
+        self.lines.push(row);
+    }
+
+    fn finish(&self) {
+        std::fs::write(&self.path, self.lines.join("
+")).expect("write iso file");
+    }
+}
+
+// ---------------------------------------------------------------------------------------
 // REJOIN fix D1 (`docs/rejoin-fix.md` 2.3): read-only, only active when `PB2_REJOIN_D1` names
 // an output file. Cars 22 and 1 every 30 ticks over 134000-142000, car 22 every tick over
 // 132100-132400. Nothing is written to the world.
@@ -1532,6 +1599,7 @@ pub fn run(opts: &RunOptions) -> RunResult {
         .map(|c| ConsumableWatch::new(c, N));
     let mut diag6a: Option<Diag6a> = Diag6a::from_env(N);
     let mut diag_d3: Option<Diag6aD3> = Diag6aD3::from_env(N);
+    let mut rejoin_iso = RejoinIso::from_env();
     let mut rejoin_d1: Option<RejoinD1> = RejoinD1::from_env();
     let mut rejoin_watch = RejoinWatch::new(N);
     let mut flag_log: Vec<(u64, usize)> = Vec::new();
@@ -1703,6 +1771,9 @@ pub fn run(opts: &RunOptions) -> RunResult {
             d.observe(&world, diag_tick);
         }
         if let Some(d) = diag_d3.as_mut() {
+            d.observe(&world, diag_tick);
+        }
+        if let Some(d) = rejoin_iso.as_mut() {
             d.observe(&world, diag_tick);
         }
         if let Some(d) = rejoin_d1.as_mut() {
@@ -2464,8 +2535,16 @@ pub fn run(opts: &RunOptions) -> RunResult {
                 if !b.on_gravel {
                     why.push(format!("Beached car {i} not on gravel"));
                 }
+                // Section 12.4 (RELAXED): d_in <= 0.3 only for a second Crawl; listed.
                 if b.d_in <= 0.3 {
-                    why.push(format!("Beached car {i} d_in {:.2} <= 0.3", b.d_in));
+                    if cw.crawls_prev >= 2 {
+                        info.push(format!(
+                            "car {i} Beached at d_in {:.2} after {} Crawls (12.4)",
+                            b.d_in, cw.crawls_prev
+                        ));
+                    } else {
+                        why.push(format!("Beached car {i} d_in {:.2} <= 0.3", b.d_in));
+                    }
                 }
                 if b.v_after_max >= 0.1 {
                     why.push(format!("Beached car {i} v {:.3} >= 0.1 after the latch", b.v_after_max));
@@ -2564,6 +2643,9 @@ pub fn run(opts: &RunOptions) -> RunResult {
     }
     if let Some(d) = &diag_d3 {
         d.finish(opts.label);
+    }
+    if let Some(d) = &rejoin_iso {
+        d.finish();
     }
     if let Some(d) = &rejoin_d1 {
         d.finish();

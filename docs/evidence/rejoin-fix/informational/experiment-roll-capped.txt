@@ -1,0 +1,12 @@
+F-GRASS: finished 18.2 s | beached never (first crawl tick None, on gravel false, d_in 0.00, v after 0.000, throttle 0.00, brake 0.00, min brake after inf, max throttle after 0.00) | episodes 2 crawls 0 | contacts 0 | stopped total 0.6 s longest 0.6 s (gravel longest 0.0 s) | blocked longest 3.5 s | peak beyond 23.11 m, |psi| ma
+VERDICT F-GRASS: PASS
+F-RUN g0.76: finished 17.7 s | beached never (first crawl tick None, on gravel false, d_in 0.00, v after 0.000, throttle 0.22, brake 0.00, min brake after inf, max throttle after 0.00) | episodes 2 crawls 0 | contacts 0 | stopped total 1.1 s longest 0.8 s (gravel longest 0.0 s) | blocked longest 0.4 s | peak beyond 47.64 m, |psi
+VERDICT F-RUN g 0.76: PASS
+F-RUN: finished 41.5 s | beached never (first crawl tick None, on gravel false, d_in 0.00, v after 0.000, throttle 0.78, brake 0.00, min brake after inf, max throttle after 0.00) | episodes 1 crawls 0 | contacts 0 | stopped total 27.5 s longest 24.8 s (gravel longest 0.0 s) | blocked longest 7.4 s | peak beyond 8.84 m, |psi| max
+VERDICT F-RUN: PASS
+S1: finished never | beached 41.0 s (first crawl tick Some(2090), on gravel true, d_in 2.86, v after 0.000, throttle 0.00, brake 1.00, min brake after 1.00, max throttle after 0.00) | episodes 1 crawls 1 | contacts 0 | stopped total 41.0 s longest 41.0 s (gravel longest 41.0 s) | blocked longest 5.4 s | peak beyond 7.14 m, |psi|
+VERDICT F-STRAND S1: FAIL
+F-STRAND S1 failed
+S2: finished never | beached 41.0 s (first crawl tick Some(2101), on gravel true, d_in 2.64, v after 0.000, throttle 0.00, brake 1.00, min brake after 1.00, max throttle after 0.00) | episodes 1 crawls 1 | contacts 0 | stopped total 41.0 s longest 41.0 s (gravel longest 41.0 s) | blocked longest 5.5 s | peak beyond 6.94 m, |psi|
+VERDICT F-STRAND S2: FAIL
+F-STRAND S2 failed

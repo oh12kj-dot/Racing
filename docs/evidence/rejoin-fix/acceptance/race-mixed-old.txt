@@ -1,0 +1,2987 @@
+
+running 1 test
+progress tick 0 (0 s sim, 1 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 6000 (100 s sim, 47 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+test pb2_6a_mixed has been running for over 60 seconds
+progress tick 12000 (200 s sim, 99 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 18000 (300 s sim, 150 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 24000 (400 s sim, 200 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 30000 (500 s sim, 250 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 36000 (600 s sim, 298 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 42000 (700 s sim, 345 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 48000 (800 s sim, 391 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 54000 (900 s sim, 437 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 60000 (1000 s sim, 483 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 66000 (1100 s sim, 528 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 72000 (1200 s sim, 573 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 78000 (1300 s sim, 616 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 84000 (1400 s sim, 659 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 90000 (1500 s sim, 702 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 96000 (1600 s sim, 745 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 102000 (1700 s sim, 786 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 108000 (1800 s sim, 828 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 114000 (1900 s sim, 870 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 120000 (2000 s sim, 911 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 126000 (2100 s sim, 953 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 132000 (2200 s sim, 994 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 138000 (2300 s sim, 1033 s wall): flags 5 started 0 completed 0 contacts attributable 10 (kinds [0, 0, 6, 17]) integrity failures 0 monitors in 0 out 27014
+progress tick 144000 (2400 s sim, 1071 s wall): flags 5 started 0 completed 0 contacts attributable 10 (kinds [0, 0, 6, 17]) integrity failures 0 monitors in 0 out 55609
+progress tick 150000 (2500 s sim, 1110 s wall): flags 5 started 0 completed 0 contacts attributable 10 (kinds [0, 0, 6, 17]) integrity failures 0 monitors in 0 out 79609
+progress tick 156000 (2600 s sim, 1149 s wall): flags 5 started 0 completed 0 contacts attributable 10 (kinds [0, 0, 6, 17]) integrity failures 0 monitors in 0 out 103609
+progress tick 162000 (2700 s sim, 1188 s wall): flags 5 started 0 completed 0 contacts attributable 10 (kinds [0, 0, 6, 17]) integrity failures 0 monitors in 0 out 127609
+progress tick 168000 (2800 s sim, 1228 s wall): flags 5 started 0 completed 0 contacts attributable 10 (kinds [0, 0, 6, 17]) integrity failures 0 monitors in 0 out 151609
+progress tick 174000 (2900 s sim, 1269 s wall): flags 5 started 0 completed 0 contacts attributable 10 (kinds [0, 0, 6, 17]) integrity failures 0 monitors in 0 out 175609
+progress tick 180000 (3000 s sim, 1310 s wall): flags 5 started 0 completed 0 contacts attributable 10 (kinds [0, 0, 6, 17]) integrity failures 0 monitors in 0 out 199609
+progress tick 186000 (3100 s sim, 1350 s wall): flags 5 started 0 completed 0 contacts attributable 10 (kinds [0, 0, 6, 17]) integrity failures 0 monitors in 0 out 223609
+progress tick 192000 (3200 s sim, 1392 s wall): flags 5 started 0 completed 0 contacts attributable 10 (kinds [0, 0, 6, 17]) integrity failures 0 monitors in 0 out 247609
+progress tick 198000 (3300 s sim, 1434 s wall): flags 5 started 0 completed 0 contacts attributable 10 (kinds [0, 0, 6, 17]) integrity failures 0 monitors in 0 out 271609
+progress tick 204000 (3400 s sim, 1476 s wall): flags 5 started 0 completed 0 contacts attributable 10 (kinds [0, 0, 6, 17]) integrity failures 0 monitors in 0 out 295609
+progress tick 210000 (3500 s sim, 1519 s wall): flags 5 started 0 completed 0 contacts attributable 10 (kinds [0, 0, 6, 17]) integrity failures 0 monitors in 0 out 319609
+label 6a_mixed
+seed 0x49000001
+registered on head b5d7cb5aea6e21edc3434bd8d81ac46526016425
+head 8c693aa1f18577d7a84bc9860974616620ce988e
+uncommitted source changes "M crates/sim-core/tests/blue_flag_b2/baseline.rs\n M crates/sim-core/tests/blue_flag_b2/mod.rs\n M crates/sim-core/tests/blue_flag_b2/wiring.rs\n M crates/sim-core/tests/blue_flag_stage_c/identity.rs\n M crates/sim-core/tests/blue_flag_stage_c/wiring.rs\n M crates/sim-core/tests/blue_flag_traffic_snapshot.rs\n M crates/sim-core/tests/blue_flag_transport.rs\n M crates/sim-core/tests/classification_equivalence.rs\n M crates/sim-core/tests/controller_high_speed_stability.rs\n M crates/sim-core/tests/grid_spawn.rs\n M crates/sim-core/tests/grip_belief_world.rs\n M crates/sim-core/tests/pb2_acceptance.rs\n M crates/sim-core/tests/pb2_scratch/identity.rs\n M crates/sim-core/tests/pb2_scratch/metrics.rs\n M crates/sim-core/tests/pb2_scratch/mod.rs\n M crates/sim-core/tests/pb2_scratch/runner.rs\n M crates/sim-core/tests/phase5_p5b/spec.rs\n M crates/sim-core/tests/phase5_p5b_fixtures.rs\n M crates/sim-core/tests/phase5_variants.rs\n M crates/sim-core/tests/phase6a_calibration.rs\n M crates/sim-core/tests/phase6a_fixtures.rs\n M crates/sim-core/tests/predictive_safety/spec.rs\n M crates/sim-core/tests/rejoin_fix_fixtures.rs\n M crates/sim-core/tests/rejoin_fixtures.rs\n M crates/sim-core/tests/task4_4_inactivity.rs\n M crates/sim-core/tests/task4_5_grid_widen.rs\n M crates/sim-core/tests/task4_6_aero_wake_s02.rs\n M crates/sim-core/tests/task4_7_q4_q5_contact_robustness.rs\n M crates/sim-core/tests/task4_9/identity.rs\n M crates/sim-core/tests/task4_9/metrics.rs\n M crates/sim-core/tests/task4_9/mod.rs\n M crates/sim-core/tests/task4_9/runner.rs\n M crates/sim-core/tests/task4_9_integration.rs\n M crates/sim-core/tests/world_ai.rs\n M crates/sim-driver/src/driver.rs"
+ticks_requested 216000
+ticks_run 216000
+sim_seconds_run 3600.00
+wall_seconds 1560.4
+digest 0x1bf9dce82eceae8e
+green flag tick Some(120)
+== criteria ==
+criterion 1 (1a integrity (zero tolerance)): PASS -- non-finite car-ticks 0; recoveries 0; Suspect lap crossings 0; wheel points more than 1 m beyond the limits 338580 (car-ticks 86437; worst Some((-11.106228153350887, 135072, 1, 2359.7113097104634))); on-track reference projections with |g| > 1e-6 m 0 (max on-track |g| 1.000e-9 m); beyond car-ticks by lateral owner {"Reference": 12, "Reference+rejoin": 767, "Scenario+rejoin": 85533, "SideClearance+rejoin": 125}
+criterion 11 (1b excursion episodes (<= 6, each <= 60 s, none open)): FAIL -- episodes 3 (gate <= 6, R1 report only); longer than 60 s (120 s after a Crawl) 2; open at the finish 1 (Beached cars excluded); [car 22 tick 132153 s 2070.8 dur 27.3s; car 22 tick 134717 s 2357.8 dur 1354.7s OPEN; car 1 tick 134916 s 2356.9 dur 71.7s];                  information: wheel points beyond 338580 (car-ticks 86437; worst Some((-11.106228153350887, 135072, 1, 2359.7113097104634)))
+criterion 12 (REJOIN fix rows (stops off track, Beached, peak > 8 m)): FAIL -- Beached cars 0 (R1 report only); episodes with a peak > 8 m 2 (R1 report only); Crawls started 0; flags issued to Beached cars (excluded from the blue-flag judgement, listed) []; ; failures [car 22 off track with v < 1 m/s for 1350.2 s (ended tick 215999) without the flag; 2 episodes with a peak beyond > 8 m (gate <= 1)]
+criterion 2 (no rear-end contact outside the excluded windows): PASS -- rear-end contact ticks outside the excluded windows 0 (runs 0); sensitivity with the follower's own exclusion only: 0 ticks
+criterion 3 (no unnatural bunching (centre gap)): PASS -- Follow intervals with the CENTRE arc gap below 6 m for more than 1 s: 0 (longest 0 ticks); follower-only exclusion sensitivity 0; (information: bumper-gap intervals 1)
+criterion 4 (blue flag): FAIL -- flags 5; episodes started 0 completed 0 (ordinary or deadline Return 0) (zero episodes: reported, not a failure); attributable contact ticks 10; in-window monitor events 0; (Stage C criterion 5, the flag-free digest, is checked by the regular suite)
+criterion 5 (consumables (fuel > 0, T window, wear monotone)): PASS -- cars with fuel <= 0 or no fuel model at the finish 0 (minimum fuel 9.02 kg); wheel-ticks with T outside [29, 150] C 0 (T range seen 47.1 .. 113.1 C); wear decreases 0; car-ticks without a consumable state 0
+== consumables (Phase 6A) ==
+INFO lap times (laps 3.., all cars, 877 laps): mean 92.38 s, sd 2.79 s, min 90.07 s, max 167.45 s
+INFO per-car lap-time slope over laps 3.. [s/lap]: mean 0.0777, min 0.0370, max 0.1806 (24 cars)
+INFO classification (laps, s) rank changes between 600-tick samples: 30
+== integrity (criterion 1) ==
+Integrity {
+    non_finite_car_ticks: 0,
+    recovery_events: 0,
+    suspect_car_ticks: 0,
+    wheel_out_of_limits_wheel_ticks: 343639,
+    wheel_beyond_wheel_ticks: 338580,
+    wheel_beyond_car_ticks: 86437,
+    worst_beyond: Some(
+        (
+            -11.106228153350887,
+            135072,
+            1,
+            2359.7113097104634,
+        ),
+    ),
+    ref_g_violations: 0,
+    max_ref_g_on_track: 9.999976402497168e-10,
+    ref_off_track_car_ticks: 86366,
+    first_events: [
+        "tick 132153 car 22 s=2070.8: wheel RearLeft -1.01 m beyond the limits",
+        "tick 132154 car 22 s=2071.3: wheel RearLeft -1.02 m beyond the limits",
+        "tick 132155 car 22 s=2071.7: wheel RearLeft -1.04 m beyond the limits",
+        "tick 132156 car 22 s=2072.2: wheel RearLeft -1.05 m beyond the limits",
+        "tick 132157 car 22 s=2072.6: wheel RearLeft -1.05 m beyond the limits",
+        "tick 132158 car 22 s=2073.1: wheel RearLeft -1.06 m beyond the limits",
+        "tick 132159 car 22 s=2073.5: wheel RearLeft -1.06 m beyond the limits",
+        "tick 132160 car 22 s=2074.0: wheel RearLeft -1.06 m beyond the limits",
+        "tick 132161 car 22 s=2074.4: wheel RearLeft -1.06 m beyond the limits",
+        "tick 132162 car 22 s=2074.9: wheel RearLeft -1.06 m beyond the limits",
+        "tick 132163 car 22 s=2075.3: wheel RearLeft -1.05 m beyond the limits",
+        "tick 132164 car 22 s=2075.8: wheel RearLeft -1.04 m beyond the limits",
+        "tick 132165 car 22 s=2076.2: wheel RearLeft -1.03 m beyond the limits",
+        "tick 132166 car 22 s=2076.7: wheel RearLeft -1.02 m beyond the limits",
+        "tick 132167 car 22 s=2077.1: wheel RearLeft -1.01 m beyond the limits",
+        "tick 132320 car 22 s=2115.9: wheel FrontRight -1.01 m beyond the limits",
+        "tick 132321 car 22 s=2116.0: wheel FrontRight -1.03 m beyond the limits",
+        "tick 132322 car 22 s=2116.1: wheel FrontRight -1.06 m beyond the limits",
+        "tick 132323 car 22 s=2116.2: wheel FrontRight -1.08 m beyond the limits",
+        "tick 132324 car 22 s=2116.3: wheel FrontRight -1.09 m beyond the limits",
+        "tick 132325 car 22 s=2116.4: wheel FrontRight -1.11 m beyond the limits",
+        "tick 132326 car 22 s=2116.5: wheel FrontRight -1.12 m beyond the limits",
+        "tick 132327 car 22 s=2116.6: wheel FrontRight -1.13 m beyond the limits",
+        "tick 132328 car 22 s=2116.7: wheel FrontRight -1.14 m beyond the limits",
+        "tick 132329 car 22 s=2116.8: wheel FrontRight -1.14 m beyond the limits",
+        "tick 132330 car 22 s=2116.9: wheel FrontRight -1.15 m beyond the limits",
+        "tick 132331 car 22 s=2117.0: wheel FrontRight -1.15 m beyond the limits",
+        "tick 132332 car 22 s=2117.1: wheel FrontRight -1.14 m beyond the limits",
+        "tick 132333 car 22 s=2117.2: wheel FrontRight -1.14 m beyond the limits",
+        "tick 132334 car 22 s=2117.3: wheel FrontRight -1.13 m beyond the limits",
+        "tick 132335 car 22 s=2117.4: wheel FrontRight -1.12 m beyond the limits",
+        "tick 132336 car 22 s=2117.5: wheel FrontRight -1.11 m beyond the limits",
+        "tick 132337 car 22 s=2117.6: wheel FrontRight -1.10 m beyond the limits",
+        "tick 132338 car 22 s=2117.7: wheel FrontRight -1.08 m beyond the limits",
+        "tick 132339 car 22 s=2117.7: wheel FrontRight -1.06 m beyond the limits",
+        "tick 132340 car 22 s=2117.8: wheel FrontRight -1.04 m beyond the limits",
+        "tick 132341 car 22 s=2117.9: wheel FrontRight -1.02 m beyond the limits",
+        "tick 132389 car 22 s=2120.1: wheel FrontLeft -1.03 m beyond the limits",
+        "tick 132390 car 22 s=2120.1: wheel FrontLeft -1.07 m beyond the limits",
+        "tick 132391 car 22 s=2120.1: wheel FrontLeft -1.12 m beyond the limits",
+    ],
+    beyond_by_owner: {
+        "Reference": 12,
+        "Reference+rejoin": 767,
+        "Scenario+rejoin": 85533,
+        "SideClearance+rejoin": 125,
+    },
+    split_1a_1b: true,
+    episodes: [
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 139216,
+            streak: 76783,
+            done: [
+                (
+                    134916,
+                    2356.879916066715,
+                    139216,
+                ),
+            ],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 0,
+            streak: 216000,
+            done: [],
+        },
+        CarEpisodes {
+            open: Some(
+                (
+                    134717,
+                    2357.755624034792,
+                ),
+            ),
+            last_outside: 215999,
+            streak: 0,
+            done: [
+                (
+                    132153,
+                    2070.806541608404,
+                    133789,
+                ),
+            ],
+        },
+        CarEpisodes {
+            open: None,
+            last_outside: 210964,
+            streak: 5035,
+            done: [],
+        },
+    ],
+    deep: [
+        (
+            22,
+            132834,
+        ),
+        (
+            22,
+            132835,
+        ),
+        (
+            22,
+            132836,
+        ),
+        (
+            22,
+            132837,
+        ),
+        (
+            22,
+            132838,
+        ),
+        (
+            22,
+            132839,
+        ),
+        (
+            22,
+            132840,
+        ),
+        (
+            22,
+            132841,
+        ),
+        (
+            22,
+            132842,
+        ),
+        (
+            22,
+            132843,
+        ),
+        (
+            22,
+            132844,
+        ),
+        (
+            22,
+            132845,
+        ),
+        (
+            22,
+            132846,
+        ),
+        (
+            22,
+            132847,
+        ),
+        (
+            22,
+            132848,
+        ),
+        (
+            22,
+            132849,
+        ),
+        (
+            22,
+            132850,
+        ),
+        (
+            22,
+            132851,
+        ),
+        (
+            22,
+            132852,
+        ),
+        (
+            22,
+            132853,
+        ),
+        (
+            22,
+            132854,
+        ),
+        (
+            22,
+            132855,
+        ),
+        (
+            22,
+            132856,
+        ),
+        (
+            22,
+            132857,
+        ),
+        (
+            22,
+            132858,
+        ),
+        (
+            22,
+            132859,
+        ),
+        (
+            22,
+            132860,
+        ),
+        (
+            22,
+            132861,
+        ),
+        (
+            22,
+            132862,
+        ),
+        (
+            22,
+            132863,
+        ),
+        (
+            22,
+            132864,
+        ),
+        (
+            22,
+            132865,
+        ),
+        (
+            22,
+            132866,
+        ),
+        (
+            22,
+            132867,
+        ),
+        (
+            22,
+            132868,
+        ),
+        (
+            22,
+            132869,
+        ),
+        (
+            22,
+            132870,
+        ),
+        (
+            22,
+            132871,
+        ),
+        (
+            22,
+            132872,
+        ),
+        (
+            22,
+            132873,
+        ),
+        (
+            22,
+            132874,
+        ),
+        (
+            22,
+            132875,
+        ),
+        (
+            22,
+            132876,
+        ),
+        (
+            22,
+            132877,
+        ),
+        (
+            22,
+            132878,
+        ),
+        (
+            22,
+            132879,
+        ),
+        (
+            22,
+            132880,
+        ),
+        (
+            22,
+            132881,
+        ),
+        (
+            22,
+            132882,
+        ),
+        (
+            22,
+            132883,
+        ),
+        (
+            22,
+            132884,
+        ),
+        (
+            22,
+            132885,
+        ),
+        (
+            22,
+            132886,
+        ),
+        (
+            22,
+            132887,
+        ),
+        (
+            22,
+            132888,
+        ),
+        (
+            22,
+            132889,
+        ),
+        (
+            22,
+            132890,
+        ),
+        (
+            22,
+            132891,
+        ),
+        (
+            22,
+            132892,
+        ),
+        (
+            22,
+            132893,
+        ),
+        (
+            22,
+            132894,
+        ),
+        (
+            22,
+            132895,
+        ),
+        (
+            22,
+            132896,
+        ),
+        (
+            22,
+            132897,
+        ),
+        (
+            22,
+            132898,
+        ),
+        (
+            22,
+            132899,
+        ),
+        (
+            22,
+            132900,
+        ),
+        (
+            22,
+            132901,
+        ),
+        (
+            22,
+            132902,
+        ),
+        (
+            22,
+            132903,
+        ),
+        (
+            22,
+            132904,
+        ),
+        (
+            22,
+            132905,
+        ),
+        (
+            22,
+            132906,
+        ),
+        (
+            22,
+            132907,
+        ),
+        (
+            22,
+            132908,
+        ),
+        (
+            22,
+            132909,
+        ),
+        (
+            22,
+            132910,
+        ),
+        (
+            22,
+            132911,
+        ),
+        (
+            22,
+            132912,
+        ),
+        (
+            22,
+            132913,
+        ),
+        (
+            22,
+            132914,
+        ),
+        (
+            22,
+            132915,
+        ),
+        (
+            22,
+            132916,
+        ),
+        (
+            22,
+            132917,
+        ),
+        (
+            22,
+            132918,
+        ),
+        (
+            22,
+            132919,
+        ),
+        (
+            22,
+            132920,
+        ),
+        (
+            22,
+            132921,
+        ),
+        (
+            22,
+            132922,
+        ),
+        (
+            22,
+            132923,
+        ),
+        (
+            22,
+            132924,
+        ),
+        (
+            22,
+            132925,
+        ),
+        (
+            22,
+            132926,
+        ),
+        (
+            22,
+            132927,
+        ),
+        (
+            22,
+            132928,
+        ),
+        (
+            22,
+            132929,
+        ),
+        (
+            22,
+            132930,
+        ),
+        (
+            22,
+            132931,
+        ),
+        (
+            22,
+            132932,
+        ),
+        (
+            22,
+            132933,
+        ),
+        (
+            22,
+            132934,
+        ),
+        (
+            22,
+            132935,
+        ),
+        (
+            22,
+            132936,
+        ),
+        (
+            22,
+            132937,
+        ),
+        (
+            22,
+            132938,
+        ),
+        (
+            22,
+            132939,
+        ),
+        (
+            22,
+            132940,
+        ),
+        (
+            22,
+            132941,
+        ),
+        (
+            22,
+            132942,
+        ),
+        (
+            22,
+            132943,
+        ),
+        (
+            22,
+            132944,
+        ),
+        (
+            22,
+            132945,
+        ),
+        (
+            22,
+            132946,
+        ),
+        (
+            22,
+            132947,
+        ),
+        (
+            22,
+            132948,
+        ),
+        (
+            22,
+            132949,
+        ),
+        (
+            22,
+            132950,
+        ),
+        (
+            22,
+            132951,
+        ),
+        (
+            22,
+            132952,
+        ),
+        (
+            22,
+            132953,
+        ),
+        (
+            22,
+            132954,
+        ),
+        (
+            22,
+            132955,
+        ),
+        (
+            22,
+            132956,
+        ),
+        (
+            22,
+            132957,
+        ),
+        (
+            22,
+            132958,
+        ),
+        (
+            22,
+            132959,
+        ),
+        (
+            22,
+            132960,
+        ),
+        (
+            22,
+            132961,
+        ),
+        (
+            22,
+            132962,
+        ),
+        (
+            22,
+            132963,
+        ),
+        (
+            22,
+            132964,
+        ),
+        (
+            22,
+            132965,
+        ),
+        (
+            22,
+            132966,
+        ),
+        (
+            22,
+            132967,
+        ),
+        (
+            22,
+            132968,
+        ),
+        (
+            22,
+            132969,
+        ),
+        (
+            22,
+            132970,
+        ),
+        (
+            22,
+            132971,
+        ),
+        (
+            22,
+            132972,
+        ),
+        (
+            22,
+            132973,
+        ),
+        (
+            22,
+            132974,
+        ),
+        (
+            22,
+            132975,
+        ),
+        (
+            22,
+            132976,
+        ),
+        (
+            22,
+            132977,
+        ),
+        (
+            22,
+            132978,
+        ),
+        (
+            22,
+            132979,
+        ),
+        (
+            22,
+            132980,
+        ),
+        (
+            22,
+            132981,
+        ),
+        (
+            22,
+            132982,
+        ),
+        (
+            22,
+            132983,
+        ),
+        (
+            22,
+            132984,
+        ),
+        (
+            22,
+            132985,
+        ),
+        (
+            22,
+            132986,
+        ),
+        (
+            22,
+            132987,
+        ),
+        (
+            22,
+            132988,
+        ),
+        (
+            22,
+            132989,
+        ),
+        (
+            22,
+            132990,
+        ),
+        (
+            22,
+            132991,
+        ),
+        (
+            22,
+            132992,
+        ),
+        (
+            22,
+            132993,
+        ),
+        (
+            22,
+            132994,
+        ),
+        (
+            22,
+            132995,
+        ),
+        (
+            22,
+            132996,
+        ),
+        (
+            22,
+            132997,
+        ),
+        (
+            22,
+            132998,
+        ),
+        (
+            22,
+            132999,
+        ),
+        (
+            22,
+            133000,
+        ),
+        (
+            22,
+            133001,
+        ),
+        (
+            22,
+            133002,
+        ),
+        (
+            22,
+            133003,
+        ),
+        (
+            22,
+            133004,
+        ),
+        (
+            22,
+            133005,
+        ),
+        (
+            22,
+            133006,
+        ),
+        (
+            22,
+            133007,
+        ),
+        (
+            22,
+            133008,
+        ),
+        (
+            22,
+            133009,
+        ),
+        (
+            22,
+            133010,
+        ),
+        (
+            22,
+            133011,
+        ),
+        (
+            22,
+            133012,
+        ),
+        (
+            22,
+            133013,
+        ),
+        (
+            22,
+            133014,
+        ),
+        (
+            22,
+            133015,
+        ),
+        (
+            22,
+            133016,
+        ),
+        (
+            22,
+            133017,
+        ),
+        (
+            22,
+            133018,
+        ),
+        (
+            22,
+            133019,
+        ),
+        (
+            22,
+            133020,
+        ),
+        (
+            22,
+            133021,
+        ),
+        (
+            22,
+            133022,
+        ),
+        (
+            22,
+            133023,
+        ),
+        (
+            22,
+            133024,
+        ),
+        (
+            22,
+            133025,
+        ),
+        (
+            22,
+            133026,
+        ),
+        (
+            22,
+            133027,
+        ),
+        (
+            22,
+            133028,
+        ),
+        (
+            22,
+            133029,
+        ),
+        (
+            22,
+            133030,
+        ),
+        (
+            22,
+            133031,
+        ),
+        (
+            22,
+            133032,
+        ),
+        (
+            22,
+            133033,
+        ),
+        (
+            22,
+            133034,
+        ),
+        (
+            22,
+            133035,
+        ),
+        (
+            22,
+            133036,
+        ),
+        (
+            22,
+            133037,
+        ),
+        (
+            22,
+            133038,
+        ),
+        (
+            22,
+            133039,
+        ),
+        (
+            22,
+            133040,
+        ),
+        (
+            22,
+            133041,
+        ),
+        (
+            22,
+            133042,
+        ),
+        (
+            22,
+            133043,
+        ),
+        (
+            22,
+            133044,
+        ),
+        (
+            22,
+            133045,
+        ),
+        (
+            22,
+            133046,
+        ),
+        (
+            22,
+            133047,
+        ),
+        (
+            22,
+            133048,
+        ),
+        (
+            22,
+            133049,
+        ),
+        (
+            22,
+            133050,
+        ),
+        (
+            22,
+            133051,
+        ),
+        (
+            22,
+            133052,
+        ),
+        (
+            22,
+            133053,
+        ),
+        (
+            22,
+            133054,
+        ),
+        (
+            22,
+            133055,
+        ),
+        (
+            22,
+            133056,
+        ),
+        (
+            22,
+            133057,
+        ),
+        (
+            22,
+            133058,
+        ),
+        (
+            22,
+            133059,
+        ),
+        (
+            22,
+            133060,
+        ),
+        (
+            22,
+            133061,
+        ),
+        (
+            22,
+            133062,
+        ),
+        (
+            22,
+            133063,
+        ),
+        (
+            22,
+            133064,
+        ),
+        (
+            22,
+            133065,
+        ),
+        (
+            22,
+            133066,
+        ),
+        (
+            22,
+            133067,
+        ),
+        (
+            22,
+            133068,
+        ),
+        (
+            22,
+            133069,
+        ),
+        (
+            22,
+            133070,
+        ),
+        (
+            22,
+            133071,
+        ),
+        (
+            22,
+            133072,
+        ),
+        (
+            22,
+            133073,
+        ),
+        (
+            22,
+            133074,
+        ),
+        (
+            22,
+            133075,
+        ),
+        (
+            22,
+            133076,
+        ),
+        (
+            22,
+            133077,
+        ),
+        (
+            22,
+            133078,
+        ),
+        (
+            22,
+            133079,
+        ),
+        (
+            22,
+            133080,
+        ),
+        (
+            22,
+            133081,
+        ),
+        (
+            22,
+            133082,
+        ),
+        (
+            22,
+            133083,
+        ),
+        (
+            22,
+            133084,
+        ),
+        (
+            22,
+            133085,
+        ),
+        (
+            22,
+            133086,
+        ),
+        (
+            22,
+            133087,
+        ),
+        (
+            22,
+            133088,
+        ),
+        (
+            22,
+            133089,
+        ),
+        (
+            22,
+            133090,
+        ),
+        (
+            22,
+            133091,
+        ),
+        (
+            22,
+            133092,
+        ),
+        (
+            22,
+            133093,
+        ),
+        (
+            22,
+            133094,
+        ),
+        (
+            22,
+            133095,
+        ),
+        (
+            22,
+            133096,
+        ),
+        (
+            22,
+            133097,
+        ),
+        (
+            22,
+            133098,
+        ),
+        (
+            22,
+            133099,
+        ),
+        (
+            22,
+            133100,
+        ),
+        (
+            22,
+            133101,
+        ),
+        (
+            22,
+            133102,
+        ),
+        (
+            22,
+            133103,
+        ),
+        (
+            22,
+            133104,
+        ),
+        (
+            22,
+            133105,
+        ),
+        (
+            22,
+            133106,
+        ),
+        (
+            22,
+            133107,
+        ),
+        (
+            22,
+            133108,
+        ),
+        (
+            22,
+            133109,
+        ),
+        (
+            22,
+            133110,
+        ),
+        (
+            22,
+            133111,
+        ),
+        (
+            22,
+            133112,
+        ),
+        (
+            22,
+            133113,
+        ),
+        (
+            22,
+            133114,
+        ),
+        (
+            22,
+            133115,
+        ),
+        (
+            22,
+            133116,
+        ),
+        (
+            22,
+            133117,
+        ),
+        (
+            22,
+            133118,
+        ),
+        (
+            22,
+            133119,
+        ),
+        (
+            22,
+            133120,
+        ),
+        (
+            22,
+            133121,
+        ),
+        (
+            22,
+            133122,
+        ),
+        (
+            22,
+            133123,
+        ),
+        (
+            22,
+            133124,
+        ),
+        (
+            22,
+            133125,
+        ),
+        (
+            22,
+            133126,
+        ),
+        (
+            22,
+            133127,
+        ),
+        (
+            22,
+            133128,
+        ),
+        (
+            22,
+            133129,
+        ),
+        (
+            22,
+            133130,
+        ),
+        (
+            22,
+            133131,
+        ),
+        (
+            22,
+            133132,
+        ),
+        (
+            22,
+            133133,
+        ),
+        (
+            22,
+            133134,
+        ),
+        (
+            22,
+            133135,
+        ),
+        (
+            22,
+            133136,
+        ),
+        (
+            22,
+            133137,
+        ),
+        (
+            22,
+            133138,
+        ),
+        (
+            22,
+            133139,
+        ),
+        (
+            22,
+            133140,
+        ),
+        (
+            22,
+            133141,
+        ),
+        (
+            22,
+            133142,
+        ),
+        (
+            22,
+            133143,
+        ),
+        (
+            22,
+            133144,
+        ),
+        (
+            22,
+            133145,
+        ),
+        (
+            22,
+            133146,
+        ),
+        (
+            1,
+            134990,
+        ),
+        (
+            1,
+            134991,
+        ),
+        (
+            1,
+            134992,
+        ),
+        (
+            1,
+            134993,
+        ),
+        (
+            1,
+            134994,
+        ),
+        (
+            1,
+            134995,
+        ),
+        (
+            1,
+            134996,
+        ),
+        (
+            1,
+            134997,
+        ),
+        (
+            1,
+            134998,
+        ),
+        (
+            1,
+            134999,
+        ),
+        (
+            1,
+            135000,
+        ),
+        (
+            1,
+            135001,
+        ),
+        (
+            1,
+            135002,
+        ),
+        (
+            1,
+            135003,
+        ),
+        (
+            1,
+            135004,
+        ),
+        (
+            1,
+            135005,
+        ),
+        (
+            1,
+            135006,
+        ),
+        (
+            1,
+            135007,
+        ),
+        (
+            1,
+            135008,
+        ),
+        (
+            1,
+            135009,
+        ),
+        (
+            1,
+            135010,
+        ),
+        (
+            1,
+            135011,
+        ),
+        (
+            1,
+            135012,
+        ),
+        (
+            1,
+            135013,
+        ),
+        (
+            1,
+            135014,
+        ),
+        (
+            1,
+            135015,
+        ),
+        (
+            1,
+            135016,
+        ),
+        (
+            1,
+            135017,
+        ),
+        (
+            1,
+            135018,
+        ),
+        (
+            1,
+            135019,
+        ),
+        (
+            1,
+            135020,
+        ),
+        (
+            1,
+            135021,
+        ),
+        (
+            1,
+            135022,
+        ),
+        (
+            1,
+            135023,
+        ),
+        (
+            1,
+            135024,
+        ),
+        (
+            1,
+            135025,
+        ),
+        (
+            1,
+            135026,
+        ),
+        (
+            1,
+            135027,
+        ),
+        (
+            1,
+            135028,
+        ),
+        (
+            1,
+            135029,
+        ),
+        (
+            1,
+            135030,
+        ),
+        (
+            1,
+            135031,
+        ),
+        (
+            1,
+            135032,
+        ),
+        (
+            1,
+            135033,
+        ),
+        (
+            1,
+            135034,
+        ),
+        (
+            1,
+            135035,
+        ),
+        (
+            1,
+            135036,
+        ),
+        (
+            1,
+            135037,
+        ),
+        (
+            1,
+            135038,
+        ),
+        (
+            1,
+            135039,
+        ),
+        (
+            1,
+            135040,
+        ),
+        (
+            1,
+            135041,
+        ),
+        (
+            1,
+            135042,
+        ),
+        (
+            1,
+            135043,
+        ),
+        (
+            1,
+            135044,
+        ),
+        (
+            1,
+            135045,
+        ),
+        (
+            1,
+            135046,
+        ),
+        (
+            1,
+            135047,
+        ),
+        (
+            1,
+            135048,
+        ),
+        (
+            1,
+            135049,
+        ),
+        (
+            1,
+            135050,
+        ),
+        (
+            1,
+            135051,
+        ),
+        (
+            1,
+            135052,
+        ),
+        (
+            1,
+            135053,
+        ),
+        (
+            1,
+            135054,
+        ),
+        (
+            1,
+            135055,
+        ),
+        (
+            1,
+            135056,
+        ),
+        (
+            1,
+            135057,
+        ),
+        (
+            1,
+            135058,
+        ),
+        (
+            1,
+            135059,
+        ),
+        (
+            1,
+            135060,
+        ),
+        (
+            1,
+            135061,
+        ),
+        (
+            1,
+            135062,
+        ),
+        (
+            1,
+            135063,
+        ),
+        (
+            1,
+            135064,
+        ),
+        (
+            1,
+            135065,
+        ),
+        (
+            1,
+            135066,
+        ),
+        (
+            1,
+            135067,
+        ),
+        (
+            1,
+            135068,
+        ),
+        (
+            1,
+            135069,
+        ),
+        (
+            1,
+            135070,
+        ),
+        (
+            1,
+            135071,
+        ),
+        (
+            1,
+            135072,
+        ),
+        (
+            1,
+            135073,
+        ),
+        (
+            1,
+            135074,
+        ),
+        (
+            1,
+            135075,
+        ),
+        (
+            1,
+            135076,
+        ),
+        (
+            1,
+            135077,
+        ),
+        (
+            1,
+            135078,
+        ),
+        (
+            1,
+            135079,
+        ),
+        (
+            1,
+            135080,
+        ),
+        (
+            1,
+            135081,
+        ),
+        (
+            1,
+            135082,
+        ),
+        (
+            1,
+            135083,
+        ),
+        (
+            1,
+            135084,
+        ),
+        (
+            1,
+            135085,
+        ),
+        (
+            1,
+            135086,
+        ),
+        (
+            1,
+            135087,
+        ),
+        (
+            1,
+            135088,
+        ),
+        (
+            1,
+            135089,
+        ),
+        (
+            1,
+            135090,
+        ),
+        (
+            1,
+            135091,
+        ),
+        (
+            1,
+            135092,
+        ),
+        (
+            1,
+            135093,
+        ),
+        (
+            1,
+            135094,
+        ),
+        (
+            1,
+            135095,
+        ),
+        (
+            1,
+            135096,
+        ),
+        (
+            1,
+            135097,
+        ),
+        (
+            1,
+            135098,
+        ),
+        (
+            1,
+            135099,
+        ),
+        (
+            1,
+            135100,
+        ),
+        (
+            1,
+            135101,
+        ),
+        (
+            1,
+            135102,
+        ),
+        (
+            1,
+            135103,
+        ),
+        (
+            1,
+            135104,
+        ),
+        (
+            1,
+            135105,
+        ),
+        (
+            1,
+            135106,
+        ),
+        (
+            1,
+            135107,
+        ),
+        (
+            1,
+            135108,
+        ),
+        (
+            1,
+            135109,
+        ),
+        (
+            1,
+            135110,
+        ),
+        (
+            1,
+            135111,
+        ),
+        (
+            1,
+            135112,
+        ),
+        (
+            1,
+            135113,
+        ),
+        (
+            1,
+            135114,
+        ),
+        (
+            1,
+            135115,
+        ),
+        (
+            1,
+            135116,
+        ),
+        (
+            1,
+            135117,
+        ),
+        (
+            1,
+            135118,
+        ),
+        (
+            1,
+            135119,
+        ),
+        (
+            1,
+            135120,
+        ),
+        (
+            1,
+            135121,
+        ),
+        (
+            1,
+            135122,
+        ),
+        (
+            1,
+            135123,
+        ),
+        (
+            1,
+            135124,
+        ),
+        (
+            1,
+            135125,
+        ),
+        (
+            1,
+            135126,
+        ),
+        (
+            1,
+            135127,
+        ),
+        (
+            1,
+            135128,
+        ),
+        (
+            1,
+            135129,
+        ),
+        (
+            1,
+            135130,
+        ),
+        (
+            1,
+            135131,
+        ),
+        (
+            1,
+            135132,
+        ),
+        (
+            1,
+            135133,
+        ),
+        (
+            1,
+            135134,
+        ),
+        (
+            1,
+            135135,
+        ),
+        (
+            1,
+            135136,
+        ),
+        (
+            1,
+            135137,
+        ),
+        (
+            1,
+            135138,
+        ),
+        (
+            1,
+            135139,
+        ),
+        (
+            1,
+            135140,
+        ),
+        (
+            1,
+            135141,
+        ),
+        (
+            1,
+            135142,
+        ),
+        (
+            1,
+            135143,
+        ),
+        (
+            1,
+            135144,
+        ),
+        (
+            1,
+            135145,
+        ),
+        (
+            1,
+            135146,
+        ),
+        (
+            1,
+            135147,
+        ),
+        (
+            1,
+            135148,
+        ),
+        (
+            1,
+            135149,
+        ),
+        (
+            1,
+            135150,
+        ),
+        (
+            1,
+            135151,
+        ),
+        (
+            1,
+            135152,
+        ),
+        (
+            1,
+            135153,
+        ),
+        (
+            1,
+            135154,
+        ),
+        (
+            1,
+            135155,
+        ),
+        (
+            1,
+            135156,
+        ),
+        (
+            1,
+            135157,
+        ),
+        (
+            1,
+            135158,
+        ),
+        (
+            1,
+            135159,
+        ),
+        (
+            1,
+            135160,
+        ),
+        (
+            1,
+            135161,
+        ),
+        (
+            1,
+            135162,
+        ),
+        (
+            1,
+            135163,
+        ),
+        (
+            1,
+            135164,
+        ),
+        (
+            1,
+            135165,
+        ),
+        (
+            1,
+            135166,
+        ),
+        (
+            1,
+            135167,
+        ),
+        (
+            1,
+            135168,
+        ),
+        (
+            1,
+            135169,
+        ),
+        (
+            1,
+            135170,
+        ),
+        (
+            1,
+            135171,
+        ),
+        (
+            1,
+            135172,
+        ),
+        (
+            1,
+            135173,
+        ),
+        (
+            1,
+            135174,
+        ),
+        (
+            1,
+            135175,
+        ),
+        (
+            1,
+            135176,
+        ),
+        (
+            1,
+            135177,
+        ),
+        (
+            1,
+            135178,
+        ),
+        (
+            1,
+            135179,
+        ),
+        (
+            1,
+            135180,
+        ),
+        (
+            1,
+            135181,
+        ),
+        (
+            1,
+            135182,
+        ),
+        (
+            1,
+            135183,
+        ),
+        (
+            1,
+            135184,
+        ),
+        (
+            1,
+            135185,
+        ),
+        (
+            1,
+            135186,
+        ),
+        (
+            1,
+            135187,
+        ),
+        (
+            1,
+            135188,
+        ),
+        (
+            1,
+            135189,
+        ),
+        (
+            1,
+            135190,
+        ),
+        (
+            1,
+            135191,
+        ),
+        (
+            1,
+            135192,
+        ),
+        (
+            1,
+            135193,
+        ),
+        (
+            1,
+            135194,
+        ),
+        (
+            1,
+            135195,
+        ),
+        (
+            1,
+            135196,
+        ),
+        (
+            1,
+            135197,
+        ),
+        (
+            1,
+            135198,
+        ),
+        (
+            1,
+            135199,
+        ),
+        (
+            1,
+            135200,
+        ),
+        (
+            1,
+            135201,
+        ),
+        (
+            1,
+            135202,
+        ),
+        (
+            1,
+            135203,
+        ),
+        (
+            1,
+            135204,
+        ),
+    ],
+}
+== contacts ==
+  start-phase: ticks 0 runs 0 (inside excluded windows: ticks 0 runs 0)
+  rear-end: ticks 0 runs 0 (inside excluded windows: ticks 0 runs 0)
+  side: ticks 6 runs 1 (inside excluded windows: ticks 0 runs 0)
+  other: ticks 17 runs 3 (inside excluded windows: ticks 17 runs 3)
+  rear-end outside the excluded windows: ticks 0 runs 0; follower-only exclusion: ticks 0
+contact log (first 400 runs):
+  tick 132296: cars 22-23 other depth 0.014 axis 2 at s=2112.8 modes Recovering/Avoiding excluded true attributable false (within limits true/true)
+  tick 132369: cars 22-23 other depth 0.034 axis 2 at s=2119.1 modes Recovering/Avoiding excluded true attributable false (within limits true/true)
+  tick 134680: cars 1-22 other depth 0.036 axis 2 at s=2344.2 modes Avoiding/Recovering excluded true attributable true (within limits true/true)
+  tick 135421: cars 1-22 side depth 0.002 axis 3 at s=2385.7 modes Recovering/Recovering excluded false attributable false (within limits false/false)
+== Follow behaviour ==
+follow ticks 299357 (excluded 22781); intervals 3656
+time gap (bumper gap / follower speed, s) of non-excluded Follow ticks by follower speed band:
+  0-10 m/s: n 33 mean 0.638 min 0.448 p05 0.473 p25 0.568 p50 0.658 p75 0.671 p95 0.801 max 0.817
+  10-20 m/s: n 28470 mean 2.099 min 0.170 p05 0.602 p25 0.786 p50 0.941 p75 3.217 p95 6.633 max 10.812
+  20-30 m/s: n 44432 mean 0.859 min 0.195 p05 0.506 p25 0.667 p50 0.752 p75 0.854 p95 1.070 max 5.685
+  30-40 m/s: n 58644 mean 0.744 min 0.181 p05 0.514 p25 0.618 p50 0.694 p75 0.760 p95 0.948 max 3.819
+  40-50 m/s: n 68654 mean 0.683 min 0.153 p05 0.514 p25 0.603 p50 0.687 p75 0.743 p95 0.874 max 2.397
+  50-60 m/s: n 61043 mean 0.699 min 0.185 p05 0.564 p25 0.629 p50 0.704 p75 0.746 p95 0.869 max 2.075
+  60-70 m/s: n 15300 mean 0.716 min 0.176 p05 0.594 p25 0.613 p50 0.712 p75 0.769 p95 0.958 max 1.860
+  70-80 m/s: no samples
+  80-90 m/s: no samples
+  90-100 m/s: no samples
+  100-110 m/s: no samples
+  110+ m/s: no samples
+Follow interval duration (s): n 3656 mean 1.365 min 0.017 p05 0.083 p25 0.350 p50 0.900 p75 1.883 p95 4.717 max 15.517
+  duration histogram (s): [0,1) 1953; [1,3) 1292; [3,10) 407; [10,30) 4; [30,100) 0; [100,300) 0; [300,inf) 0;
+per-interval bumper-gap standard deviation (m; intervals with >= 2 samples): n 3437 mean 1.588 min 0.001 p05 0.085 p25 0.406 p50 0.918 p75 2.113 p95 5.502 max 15.331
+  same, intervals with >= 10 s of samples: n 3 mean 8.351 min 5.869 p05 6.143 p25 7.241 p50 8.614 p75 9.592 p95 10.375 max 10.570
+interval ends by class:
+  lead-change: 485
+  lead-none: 1663
+  avoiding: 273
+  exit-range: 402
+  gap-none-beyond-exit: 81
+  gap-none-near: 144
+  other-in-range: 606
+  run-end: 2
+drop-off candidates (gap above the exit range, lead not faster by > 1 m/s): 143
+  car 2 lead 1 ended tick 3082 at s=2008.9 (interval 171 ticks from tick 2911, class exit-range)
+  car 21 lead 16 ended tick 5865 at s=3284.3 (interval 4 ticks from tick 5861, class gap-none-beyond-exit)
+  car 18 lead 15 ended tick 8797 at s=1472.2 (interval 7 ticks from tick 8790, class exit-range)
+  car 6 lead 4 ended tick 8807 at s=1977.3 (interval 23 ticks from tick 8784, class exit-range)
+  car 21 lead 20 ended tick 9881 at s=2016.4 (interval 31 ticks from tick 9850, class exit-range)
+  car 21 lead 20 ended tick 12658 at s=3962.9 (interval 550 ticks from tick 12108, class exit-range)
+  car 22 lead 21 ended tick 12983 at s=79.0 (interval 31 ticks from tick 12952, class exit-range)
+  car 14 lead 13 ended tick 13504 at s=1034.9 (interval 34 ticks from tick 13470, class exit-range)
+  car 2 lead 1 ended tick 14075 at s=2007.2 (interval 282 ticks from tick 13793, class exit-range)
+  car 21 lead 18 ended tick 15076 at s=1848.0 (interval 1 ticks from tick 15075, class exit-range)
+  car 21 lead 20 ended tick 15402 at s=2018.1 (interval 266 ticks from tick 15136, class exit-range)
+  car 12 lead 10 ended tick 15669 at s=2808.1 (interval 13 ticks from tick 15656, class exit-range)
+  car 21 lead 20 ended tick 15970 at s=2452.4 (interval 186 ticks from tick 15784, class exit-range)
+  car 21 lead 20 ended tick 16393 at s=2879.0 (interval 267 ticks from tick 16126, class exit-range)
+  car 18 lead 13 ended tick 16712 at s=3272.5 (interval 29 ticks from tick 16683, class exit-range)
+  car 12 lead 11 ended tick 18886 at s=1064.4 (interval 31 ticks from tick 18855, class exit-range)
+  car 2 lead 1 ended tick 19503 at s=2008.8 (interval 87 ticks from tick 19416, class exit-range)
+  car 21 lead 20 ended tick 20904 at s=2008.0 (interval 159 ticks from tick 20745, class exit-range)
+  car 12 lead 10 ended tick 21130 at s=2794.2 (interval 4 ticks from tick 21126, class exit-range)
+  car 2 lead 1 ended tick 22486 at s=49.3 (interval 37 ticks from tick 22449, class exit-range)
+  car 18 lead 17 ended tick 23704 at s=56.8 (interval 31 ticks from tick 23673, class exit-range)
+  car 2 lead 1 ended tick 24928 at s=2008.0 (interval 161 ticks from tick 24767, class exit-range)
+  car 18 lead 17 ended tick 25370 at s=1518.0 (interval 45 ticks from tick 25325, class exit-range)
+  car 21 lead 20 ended tick 26400 at s=2005.3 (interval 265 ticks from tick 26135, class exit-range)
+  car 19 lead 17 ended tick 27159 at s=2797.0 (interval 16 ticks from tick 27143, class exit-range)
+  car 19 lead 18 ended tick 29281 at s=65.0 (interval 71 ticks from tick 29210, class exit-range)
+  car 6 lead 4 ended tick 30607 at s=1976.1 (interval 24 ticks from tick 30583, class exit-range)
+  car 2 lead 1 ended tick 35759 at s=2008.2 (interval 154 ticks from tick 35605, class exit-range)
+  car 17 lead 16 ended tick 36906 at s=1896.0 (interval 31 ticks from tick 36875, class exit-range)
+  car 21 lead 20 ended tick 37390 at s=2006.9 (interval 238 ticks from tick 37152, class exit-range)
+  car 23 lead 21 ended tick 37458 at s=1984.6 (interval 18 ticks from tick 37440, class exit-range)
+  car 11 lead 8 ended tick 38671 at s=3535.4 (interval 5 ticks from tick 38666, class exit-range)
+  car 7 lead 5 ended tick 41589 at s=1984.9 (interval 14 ticks from tick 41575, class exit-range)
+  car 14 lead 9 ended tick 43771 at s=3278.9 (interval 12 ticks from tick 43759, class exit-range)
+  car 14 lead 12 ended tick 44416 at s=3541.3 (interval 7 ticks from tick 44409, class exit-range)
+  car 17 lead 16 ended tick 45723 at s=63.7 (interval 31 ticks from tick 45692, class exit-range)
+  car 18 lead 17 ended tick 45765 at s=56.7 (interval 56 ticks from tick 45709, class exit-range)
+  car 19 lead 17 ended tick 49219 at s=2785.9 (interval 5 ticks from tick 49214, class exit-range)
+  car 14 lead 9 ended tick 49256 at s=3278.9 (interval 9 ticks from tick 49247, class exit-range)
+  car 21 lead 19 ended tick 49348 at s=2806.2 (interval 17 ticks from tick 49331, class exit-range)
+  car 19 lead 17 ended tick 51279 at s=4129.4 (interval 11 ticks from tick 51268, class exit-range)
+  car 18 lead 17 ended tick 51289 at s=42.6 (interval 31 ticks from tick 51258, class exit-range)
+  car 19 lead 18 ended tick 51361 at s=57.9 (interval 51 ticks from tick 51310, class exit-range)
+  car 19 lead 18 ended tick 53846 at s=2017.1 (interval 31 ticks from tick 53815, class exit-range)
+  car 21 lead 20 ended tick 53962 at s=2007.8 (interval 149 ticks from tick 53813, class exit-range)
+  car 23 lead 21 ended tick 54053 at s=1984.5 (interval 18 ticks from tick 54035, class exit-range)
+  car 14 lead 9 ended tick 54747 at s=3278.8 (interval 19 ticks from tick 54728, class exit-range)
+  car 21 lead 19 ended tick 54880 at s=2788.7 (interval 1 ticks from tick 54879, class exit-range)
+  car 23 lead 21 ended tick 55005 at s=2786.6 (interval 4 ticks from tick 55001, class exit-range)
+  car 9 lead 8 ended tick 55895 at s=57.6 (interval 69 ticks from tick 55826, class exit-range)
+  car 23 lead 21 ended tick 56267 at s=3551.6 (interval 3 ticks from tick 56264, class exit-range)
+  car 21 lead 20 ended tick 59503 at s=2007.9 (interval 157 ticks from tick 59346, class exit-range)
+  car 18 lead 17 ended tick 65210 at s=2215.2 (interval 221 ticks from tick 64989, class exit-range)
+  car 9 lead 6 ended tick 65364 at s=3273.5 (interval 17 ticks from tick 65347, class gap-none-beyond-exit)
+  car 19 lead 17 ended tick 65897 at s=2802.5 (interval 16 ticks from tick 65881, class exit-range)
+  car 7 lead 6 ended tick 69003 at s=1985.6 (interval 2 ticks from tick 69001, class exit-range)
+  car 2 lead 0 ended tick 69388 at s=2812.3 (interval 12 ticks from tick 69376, class exit-range)
+  car 20 lead 19 ended tick 70538 at s=1986.5 (interval 12 ticks from tick 70526, class exit-range)
+  car 7 lead 6 ended tick 72108 at s=82.4 (interval 31 ticks from tick 72077, class exit-range)
+  car 21 lead 20 ended tick 73739 at s=77.7 (interval 31 ticks from tick 73708, class exit-range)
+  car 21 lead 20 ended tick 76176 at s=2004.8 (interval 266 ticks from tick 75910, class exit-range)
+  car 14 lead 10 ended tick 76784 at s=3278.9 (interval 7 ticks from tick 76777, class exit-range)
+  car 21 lead 19 ended tick 77093 at s=2786.9 (interval 4 ticks from tick 77089, class exit-range)
+  car 23 lead 22 ended tick 79433 at s=66.6 (interval 31 ticks from tick 79402, class exit-range)
+  car 21 lead 20 ended tick 81729 at s=2007.8 (interval 146 ticks from tick 81583, class exit-range)
+  car 21 lead 20 ended tick 87294 at s=2009.4 (interval 106 ticks from tick 87188, class exit-range)
+  car 21 lead 19 ended tick 88225 at s=2817.6 (interval 1 ticks from tick 88224, class exit-range)
+  car 21 lead 20 ended tick 92873 at s=2005.5 (interval 231 ticks from tick 92642, class exit-range)
+  car 14 lead 11 ended tick 93330 at s=3279.1 (interval 2 ticks from tick 93328, class exit-range)
+  car 21 lead 20 ended tick 93388 at s=2381.3 (interval 19 ticks from tick 93369, class exit-range)
+  car 21 lead 19 ended tick 93802 at s=2796.3 (interval 5 ticks from tick 93797, class exit-range)
+  car 21 lead 20 ended tick 103991 at s=2006.8 (interval 145 ticks from tick 103846, class exit-range)
+  car 19 lead 18 ended tick 106982 at s=56.0 (interval 61 ticks from tick 106921, class exit-range)
+  car 20 lead 19 ended tick 107005 at s=36.2 (interval 46 ticks from tick 106959, class exit-range)
+  car 19 lead 18 ended tick 114836 at s=1895.7 (interval 41 ticks from tick 114795, class exit-range)
+  car 21 lead 20 ended tick 116095 at s=2830.7 (interval 47 ticks from tick 116048, class exit-range)
+  car 14 lead 12 ended tick 120951 at s=3278.8 (interval 20 ticks from tick 120931, class exit-range)
+  car 21 lead 20 ended tick 123799 at s=36.5 (interval 43 ticks from tick 123756, class exit-range)
+  car 7 lead 5 ended tick 123999 at s=1977.5 (interval 18 ticks from tick 123981, class gap-none-beyond-exit)
+  car 21 lead 20 ended tick 131939 at s=2002.8 (interval 252 ticks from tick 131687, class exit-range)
+  car 23 lead 21 ended tick 132006 at s=1973.7 (interval 6 ticks from tick 132000, class exit-range)
+  car 21 lead 19 ended tick 132860 at s=2793.9 (interval 7 ticks from tick 132853, class exit-range)
+  car 7 lead 6 ended tick 138172 at s=83.0 (interval 31 ticks from tick 138141, class exit-range)
+  car 18 lead 16 ended tick 138343 at s=2779.9 (interval 3 ticks from tick 138340, class gap-none-beyond-exit)
+  car 20 lead 18 ended tick 143078 at s=1983.6 (interval 15 ticks from tick 143063, class exit-range)
+  car 21 lead 19 ended tick 144116 at s=2818.2 (interval 21 ticks from tick 144095, class exit-range)
+  car 21 lead 19 ended tick 149267 at s=2361.3 (interval 10 ticks from tick 149257, class exit-range)
+  car 11 lead 10 ended tick 151869 at s=1920.9 (interval 118 ticks from tick 151751, class exit-range)
+  car 21 lead 20 ended tick 154968 at s=2451.6 (interval 418 ticks from tick 154550, class exit-range)
+  car 21 lead 20 ended tick 155392 at s=2878.4 (interval 274 ticks from tick 155118, class exit-range)
+  car 18 lead 17 ended tick 156626 at s=3643.3 (interval 100 ticks from tick 156526, class exit-range)
+  car 8 lead 7 ended tick 162711 at s=1890.1 (interval 31 ticks from tick 162680, class exit-range)
+  car 8 lead 7 ended tick 166036 at s=68.5 (interval 83 ticks from tick 165953, class exit-range)
+  car 21 lead 20 ended tick 166205 at s=2451.5 (interval 139 ticks from tick 166066, class exit-range)
+  car 21 lead 20 ended tick 166628 at s=2877.7 (interval 273 ticks from tick 166355, class exit-range)
+  car 21 lead 16 ended tick 167204 at s=3296.2 (interval 18 ticks from tick 167186, class gap-none-beyond-exit)
+  car 8 lead 7 ended tick 168281 at s=1892.2 (interval 46 ticks from tick 168235, class exit-range)
+  car 21 lead 20 ended tick 168414 at s=3959.7 (interval 497 ticks from tick 167917, class exit-range)
+  car 19 lead 18 ended tick 170301 at s=1516.4 (interval 45 ticks from tick 170256, class exit-range)
+  car 9 lead 8 ended tick 171647 at s=56.3 (interval 67 ticks from tick 171580, class exit-range)
+  car 7 lead 5 ended tick 173991 at s=1982.4 (interval 13 ticks from tick 173978, class gap-none-beyond-exit)
+  car 12 lead 11 ended tick 174283 at s=1983.6 (interval 8 ticks from tick 174275, class exit-range)
+  car 18 lead 17 ended tick 179092 at s=3639.3 (interval 183 ticks from tick 178909, class exit-range)
+  car 10 lead 9 ended tick 179684 at s=1924.3 (interval 114 ticks from tick 179570, class exit-range)
+  car 11 lead 10 ended tick 179857 at s=1988.9 (interval 107 ticks from tick 179750, class exit-range)
+  car 1 lead 23 ended tick 180068 at s=50.0 (interval 55 ticks from tick 180013, class exit-range)
+  car 12 lead 10 ended tick 180892 at s=2821.5 (interval 14 ticks from tick 180878, class exit-range)
+  car 1 lead 23 ended tick 182603 at s=1999.6 (interval 242 ticks from tick 182361, class exit-range)
+  car 9 lead 8 ended tick 182893 at s=59.5 (interval 71 ticks from tick 182822, class exit-range)
+  car 21 lead 17 ended tick 184705 at s=3530.7 (interval 1 ticks from tick 184704, class exit-range)
+  car 11 lead 9 ended tick 186459 at s=2790.9 (interval 5 ticks from tick 186454, class exit-range)
+  car 11 lead 10 ended tick 190972 at s=1919.4 (interval 103 ticks from tick 190869, class exit-range)
+  car 20 lead 19 ended tick 192904 at s=1517.1 (interval 31 ticks from tick 192873, class exit-range)
+  car 23 lead 18 ended tick 192918 at s=1470.7 (interval 11 ticks from tick 192907, class exit-range)
+  car 1 lead 23 ended tick 193890 at s=2026.5 (interval 31 ticks from tick 193859, class exit-range)
+  car 18 lead 17 ended tick 195810 at s=3549.2 (interval 37 ticks from tick 195773, class exit-range)
+  car 18 lead 17 ended tick 196015 at s=3640.3 (interval 174 ticks from tick 195841, class exit-range)
+  car 18 lead 17 ended tick 196455 at s=3964.8 (interval 394 ticks from tick 196061, class exit-range)
+  car 11 lead 10 ended tick 196819 at s=2015.9 (interval 37 ticks from tick 196782, class exit-range)
+  car 7 lead 6 ended tick 199100 at s=3680.8 (interval 41 ticks from tick 199059, class exit-range)
+  car 21 lead 20 ended tick 199415 at s=2006.9 (interval 148 ticks from tick 199267, class exit-range)
+  car 1 lead 23 ended tick 199532 at s=2026.5 (interval 318 ticks from tick 199214, class exit-range)
+  car 8 lead 6 ended tick 199775 at s=51.6 (interval 13 ticks from tick 199762, class exit-range)
+  car 19 lead 17 ended tick 200236 at s=2782.3 (interval 7 ticks from tick 200229, class exit-range)
+  car 1 lead 23 ended tick 200495 at s=2877.5 (interval 522 ticks from tick 199973, class exit-range)
+  car 18 lead 17 ended tick 201650 at s=3640.1 (interval 180 ticks from tick 201470, class exit-range)
+  car 7 lead 6 ended tick 204492 at s=3556.1 (interval 36 ticks from tick 204456, class exit-range)
+  car 7 lead 6 ended tick 205395 at s=53.0 (interval 59 ticks from tick 205336, class exit-range)
+  car 19 lead 17 ended tick 205914 at s=2797.8 (interval 12 ticks from tick 205902, class exit-range)
+  car 21 lead 20 ended tick 206079 at s=2878.5 (interval 380 ticks from tick 205699, class exit-range)
+  car 11 lead 7 ended tick 207222 at s=1462.9 (interval 2 ticks from tick 207220, class exit-range)
+  car 18 lead 17 ended tick 207314 at s=3639.6 (interval 173 ticks from tick 207141, class exit-range)
+  car 18 lead 17 ended tick 207762 at s=3968.4 (interval 405 ticks from tick 207357, class exit-range)
+  car 10 lead 9 ended tick 207837 at s=1884.4 (interval 43 ticks from tick 207794, class exit-range)
+  car 1 lead 23 ended tick 208300 at s=62.3 (interval 31 ticks from tick 208269, class exit-range)
+  car 13 lead 12 ended tick 208300 at s=2017.6 (interval 31 ticks from tick 208269, class exit-range)
+  car 15 lead 14 ended tick 208372 at s=1979.7 (interval 76 ticks from tick 208296, class exit-range)
+  car 7 lead 6 ended tick 211079 at s=54.1 (interval 50 ticks from tick 211029, class exit-range)
+  car 8 lead 7 ended tick 212833 at s=1515.0 (interval 44 ticks from tick 212789, class exit-range)
+  car 18 lead 17 ended tick 212993 at s=3637.1 (interval 177 ticks from tick 212816, class exit-range)
+  car 18 lead 17 ended tick 213447 at s=3968.2 (interval 403 ticks from tick 213044, class exit-range)
+  car 8 lead 5 ended tick 215262 at s=3275.1 (interval 25 ticks from tick 215237, class gap-none-beyond-exit)
+  car 23 lead 21 ended tick 215667 at s=1518.3 (interval 35 ticks from tick 215632, class exit-range)
+  drop-off locations by 250 m of s: [0, 250) 24; [1000, 1250) 2; [1250, 1500) 3; [1500, 1750) 5; [1750, 2000) 24; [2000, 2250) 25; [2250, 2500) 5; [2750, 3000) 25; [3250, 3500) 11; [3500, 3750) 13; [3750, 4000) 5; [4000, 4250) 1;
+cl_front_mult in Follow (all ticks): n 299357 mean 0.996241 min 0.907688
+cl_front_mult in Follow (non-excluded ticks): n 276576 mean 0.997731 min 0.917085
+criterion 3 violations (bumper gap below 6 m for more than 1 s):
+  car 6 behind 5 from tick 4963 s=3332.8 for 65 ticks (1.08 s)
+criterion 3 corrected (CENTRE arc gap below 6 m for more than 1 s): violations 0          (longest 0 ticks); follower-only exclusion sensitivity 0
+centre-gap detail of the Follow intervals of car 22 behind 21 with s in [3300, 3350]:
+  ticks 11530-11646 start_s 3307.8 samples 116 centre gap mean 15.20 min 13.53 m, follower speed mean 13.51 m/s,              time gap bumper/speed mean 0.780 s, centre/speed mean 1.132 s
+  ticks 17094-17179 start_s 3319.0 samples 85 centre gap mean 14.02 min 11.93 m, follower speed mean 12.50 m/s,              time gap bumper/speed mean 0.748 s, centre/speed mean 1.128 s
+  ticks 22582-22688 start_s 3310.8 samples 106 centre gap mean 14.43 min 13.83 m, follower speed mean 14.09 m/s,              time gap bumper/speed mean 0.694 s, centre/speed mean 1.032 s
+  ticks 33564-33656 start_s 3310.8 samples 92 centre gap mean 17.57 min 17.22 m, follower speed mean 14.96 m/s,              time gap bumper/speed mean 0.868 s, centre/speed mean 1.187 s
+  ticks 50149-50233 start_s 3321.4 samples 84 centre gap mean 15.58 min 14.49 m, follower speed mean 13.17 m/s,              time gap bumper/speed mean 0.830 s, centre/speed mean 1.191 s
+  ticks 122440-122567 start_s 3306.6 samples 127 centre gap mean 16.05 min 13.86 m, follower speed mean 13.46 m/s,              time gap bumper/speed mean 0.846 s, centre/speed mean 1.199 s
+== lock onsets (slip ratio < -0.9 at > 8 m/s) ==
+front 148 rear 7 per car [17, 2, 1, 1, 8, 11, 21, 0, 6, 1, 6, 0, 3, 0, 15, 12, 10, 14, 3, 7, 1, 4, 9, 3]
+== overtakes (position swaps of near pairs) ==
+total 359 (start phase 0, after 359)
+  tick 132914: car 23 passed car 22 at s=2183.1
+  tick 134587: car 0 passed car 22 at s=2337.2
+  tick 134868: car 2 passed car 1 at s=2362.0
+  tick 134923: car 3 passed car 1 at s=2359.6
+  tick 134947: car 2 passed car 22 at s=2390.1
+  tick 134997: car 3 passed car 22 at s=2391.5
+  tick 135294: car 4 passed car 1 at s=2377.2
+  tick 135310: car 4 passed car 22 at s=2392.3
+  tick 135504: car 5 passed car 1 at s=2390.2
+  tick 135506: car 5 passed car 22 at s=2392.1
+  tick 135586: car 6 passed car 1 at s=2390.2
+  tick 135588: car 6 passed car 22 at s=2392.1
+  tick 135627: car 7 passed car 1 at s=2390.3
+  tick 135629: car 7 passed car 22 at s=2392.2
+  tick 135829: car 8 passed car 1 at s=2390.3
+  tick 135831: car 8 passed car 22 at s=2392.2
+  tick 135895: car 9 passed car 1 at s=2390.1
+  tick 135897: car 9 passed car 22 at s=2392.0
+  tick 135949: car 10 passed car 1 at s=2389.6
+  tick 135952: car 10 passed car 22 at s=2392.4
+  tick 136001: car 11 passed car 1 at s=2389.6
+  tick 136004: car 11 passed car 22 at s=2392.4
+  tick 136093: car 12 passed car 1 at s=2390.0
+  tick 136095: car 12 passed car 22 at s=2391.9
+  tick 136514: car 13 passed car 1 at s=2390.5
+  tick 136516: car 13 passed car 22 at s=2392.4
+  tick 136575: car 14 passed car 1 at s=2389.7
+  tick 136578: car 14 passed car 22 at s=2392.5
+  tick 136675: car 15 passed car 1 at s=2390.4
+  tick 136677: car 15 passed car 22 at s=2392.2
+  tick 137602: car 1 passed car 22 at s=2391.7
+  tick 137834: car 16 passed car 22 at s=2392.0
+  tick 137861: car 16 passed car 1 at s=2417.7
+  tick 137905: car 17 passed car 22 at s=2391.6
+  tick 137937: car 18 passed car 22 at s=2392.2
+  tick 137940: car 17 passed car 1 at s=2425.6
+  tick 137976: car 18 passed car 1 at s=2429.0
+  tick 138021: car 19 passed car 22 at s=2392.5
+  tick 138070: car 19 passed car 1 at s=2439.5
+  tick 138078: car 20 passed car 22 at s=2392.2
+  tick 138119: car 21 passed car 22 at s=2392.4
+  tick 138137: car 20 passed car 1 at s=2448.1
+  tick 138181: car 21 passed car 1 at s=2453.1
+  tick 138822: car 23 passed car 22 at s=2392.2
+  tick 139001: car 23 passed car 1 at s=2569.6
+  tick 140267: car 0 passed car 22 at s=2392.0
+  tick 140489: car 2 passed car 22 at s=2392.4
+  tick 140603: car 3 passed car 22 at s=2392.4
+  tick 140819: car 4 passed car 22 at s=2392.0
+  tick 141053: car 5 passed car 22 at s=2392.3
+  tick 141116: car 6 passed car 22 at s=2392.3
+  tick 141155: car 7 passed car 22 at s=2392.1
+  tick 141345: car 8 passed car 22 at s=2392.3
+  tick 141417: car 9 passed car 22 at s=2392.4
+  tick 141469: car 10 passed car 22 at s=2391.9
+  tick 141520: car 11 passed car 22 at s=2392.5
+  tick 141606: car 12 passed car 22 at s=2391.9
+  tick 142049: car 13 passed car 22 at s=2392.4
+  tick 142134: car 14 passed car 22 at s=2392.4
+  tick 142222: car 15 passed car 22 at s=2392.4
+  tick 143442: car 16 passed car 22 at s=2391.8
+  tick 143510: car 17 passed car 22 at s=2392.1
+  tick 143532: car 18 passed car 22 at s=2391.9
+  tick 143602: car 19 passed car 22 at s=2392.0
+  tick 143653: car 20 passed car 22 at s=2391.7
+  tick 143697: car 21 passed car 22 at s=2391.9
+  tick 144332: car 23 passed car 22 at s=2392.0
+  tick 144694: car 1 passed car 22 at s=2392.6
+  tick 145771: car 0 passed car 22 at s=2391.9
+  tick 145895: car 2 passed car 22 at s=2392.0
+  tick 146081: car 3 passed car 22 at s=2391.9
+  tick 146323: car 4 passed car 22 at s=2391.8
+  tick 146618: car 5 passed car 22 at s=2391.8
+  tick 146672: car 6 passed car 22 at s=2392.0
+  tick 146712: car 7 passed car 22 at s=2392.5
+  tick 146858: car 8 passed car 22 at s=2391.9
+  tick 146921: car 9 passed car 22 at s=2391.9
+  tick 147000: car 10 passed car 22 at s=2392.0
+  tick 147047: car 11 passed car 22 at s=2391.9
+  tick 147133: car 12 passed car 22 at s=2391.8
+  tick 147587: car 13 passed car 22 at s=2391.8
+  tick 147666: car 14 passed car 22 at s=2391.8
+  tick 147767: car 15 passed car 22 at s=2392.5
+  tick 149051: car 16 passed car 22 at s=2392.3
+  tick 149106: car 17 passed car 22 at s=2392.3
+  tick 149138: car 18 passed car 22 at s=2392.0
+  tick 149200: car 19 passed car 22 at s=2392.2
+  tick 149259: car 20 passed car 22 at s=2392.2
+  tick 149300: car 21 passed car 22 at s=2392.3
+  tick 149827: car 23 passed car 22 at s=2391.9
+  tick 150136: car 1 passed car 22 at s=2391.7
+  tick 151275: car 0 passed car 22 at s=2392.3
+  tick 151319: car 2 passed car 22 at s=2392.4
+  tick 151564: car 3 passed car 22 at s=2392.6
+  tick 151828: car 4 passed car 22 at s=2391.8
+  tick 152176: car 5 passed car 22 at s=2392.2
+  tick 152243: car 6 passed car 22 at s=2391.9
+  tick 152283: car 7 passed car 22 at s=2391.9
+  tick 152376: car 8 passed car 22 at s=2391.9
+  tick 152443: car 9 passed car 22 at s=2392.1
+  tick 152516: car 10 passed car 22 at s=2392.5
+  tick 152571: car 11 passed car 22 at s=2392.5
+  tick 152653: car 12 passed car 22 at s=2392.1
+  tick 153125: car 13 passed car 22 at s=2391.8
+  tick 153204: car 14 passed car 22 at s=2391.9
+  tick 153314: car 15 passed car 22 at s=2391.9
+  tick 154662: car 16 passed car 22 at s=2391.7
+  tick 154727: car 17 passed car 22 at s=2391.7
+  tick 154763: car 18 passed car 22 at s=2392.1
+  tick 154825: car 19 passed car 22 at s=2391.7
+  tick 154886: car 20 passed car 22 at s=2392.1
+  tick 154904: car 21 passed car 22 at s=2391.8
+  tick 155326: car 23 passed car 22 at s=2392.6
+  tick 155582: car 1 passed car 22 at s=2392.5
+  tick 156787: car 0 passed car 22 at s=2392.0
+  tick 156813: car 2 passed car 22 at s=2392.0
+  tick 157046: car 3 passed car 22 at s=2392.5
+  tick 157330: car 4 passed car 22 at s=2392.3
+  tick 157729: car 5 passed car 22 at s=2392.1
+  tick 157819: car 6 passed car 22 at s=2391.9
+  tick 157859: car 7 passed car 22 at s=2391.7
+  tick 157929: car 8 passed car 22 at s=2391.7
+  tick 157996: car 9 passed car 22 at s=2392.0
+  tick 158047: car 10 passed car 22 at s=2392.2
+  tick 158105: car 11 passed car 22 at s=2392.6
+  tick 158191: car 12 passed car 22 at s=2392.4
+  tick 158668: car 13 passed car 22 at s=2392.6
+  tick 158737: car 14 passed car 22 at s=2391.7
+  tick 158845: car 15 passed car 22 at s=2392.0
+  tick 160271: car 16 passed car 22 at s=2392.2
+  tick 160347: car 17 passed car 22 at s=2392.1
+  tick 160369: car 18 passed car 22 at s=2392.1
+  tick 160421: car 19 passed car 22 at s=2392.1
+  tick 160469: car 20 passed car 22 at s=2392.2
+  tick 160507: car 21 passed car 22 at s=2391.7
+  tick 160818: car 23 passed car 22 at s=2392.5
+  tick 161022: car 1 passed car 22 at s=2392.0
+  tick 162307: car 0 passed car 22 at s=2392.0
+  tick 162349: car 2 passed car 22 at s=2391.8
+  tick 162530: car 3 passed car 22 at s=2392.0
+  tick 162840: car 4 passed car 22 at s=2392.3
+  tick 163289: car 5 passed car 22 at s=2391.8
+  tick 163379: car 6 passed car 22 at s=2392.6
+  tick 163415: car 7 passed car 22 at s=2391.7
+  tick 163480: car 8 passed car 22 at s=2391.9
+  tick 163542: car 9 passed car 22 at s=2392.6
+  tick 163591: car 10 passed car 22 at s=2392.4
+  tick 163643: car 11 passed car 22 at s=2392.0
+  tick 163737: car 12 passed car 22 at s=2391.9
+  tick 164214: car 13 passed car 22 at s=2391.8
+  tick 164280: car 14 passed car 22 at s=2392.0
+  tick 164371: car 15 passed car 22 at s=2391.9
+  tick 165884: car 16 passed car 22 at s=2392.1
+  tick 165946: car 17 passed car 22 at s=2391.7
+  tick 166003: car 18 passed car 22 at s=2391.8
+  tick 166064: car 19 passed car 22 at s=2391.9
+  tick 166124: car 20 passed car 22 at s=2392.3
+  tick 166141: car 21 passed car 22 at s=2392.0
+  tick 166305: car 23 passed car 22 at s=2392.0
+  tick 166471: car 1 passed car 22 at s=2392.2
+  tick 167832: car 0 passed car 22 at s=2392.3
+  tick 167854: car 2 passed car 22 at s=2392.4
+  tick 168016: car 3 passed car 22 at s=2392.3
+  tick 168350: car 4 passed car 22 at s=2391.8
+  tick 168874: car 5 passed car 22 at s=2391.8
+  tick 168947: car 6 passed car 22 at s=2392.2
+  tick 168983: car 7 passed car 22 at s=2392.2
+  tick 169047: car 8 passed car 22 at s=2392.2
+  tick 169112: car 9 passed car 22 at s=2392.2
+  tick 169158: car 10 passed car 22 at s=2392.4
+  tick 169198: car 11 passed car 22 at s=2391.7
+  tick 169300: car 12 passed car 22 at s=2392.1
+  tick 169769: car 13 passed car 22 at s=2392.0
+  tick 169834: car 14 passed car 22 at s=2391.8
+  tick 169913: car 15 passed car 22 at s=2392.1
+  tick 171510: car 16 passed car 22 at s=2392.4
+  tick 171588: car 17 passed car 22 at s=2392.1
+  tick 171630: car 18 passed car 22 at s=2392.3
+  tick 171677: car 19 passed car 22 at s=2391.8
+  tick 171727: car 20 passed car 22 at s=2392.4
+  tick 171757: car 21 passed car 22 at s=2391.7
+  tick 171826: car 23 passed car 22 at s=2391.9
+  tick 171917: car 1 passed car 22 at s=2392.0
+  tick 173367: car 0 passed car 22 at s=2392.5
+  tick 173410: car 2 passed car 22 at s=2391.8
+  tick 173506: car 3 passed car 22 at s=2391.8
+  tick 173860: car 4 passed car 22 at s=2392.1
+  tick 174479: car 5 passed car 22 at s=2392.0
+  tick 174542: car 6 passed car 22 at s=2391.7
+  tick 174582: car 7 passed car 22 at s=2392.4
+  tick 174636: car 8 passed car 22 at s=2391.9
+  tick 174696: car 9 passed car 22 at s=2392.2
+  tick 174749: car 10 passed car 22 at s=2391.9
+  tick 174802: car 11 passed car 22 at s=2392.3
+  tick 174855: car 12 passed car 22 at s=2391.8
+  tick 175324: car 13 passed car 22 at s=2392.4
+  tick 175393: car 14 passed car 22 at s=2391.7
+  tick 175457: car 15 passed car 22 at s=2392.5
+  tick 177127: car 16 passed car 22 at s=2392.5
+  tick 177199: car 17 passed car 22 at s=2392.5
+  tick 177258: car 18 passed car 22 at s=2392.2
+  tick 177306: car 19 passed car 22 at s=2392.5
+  tick 177351: car 20 passed car 22 at s=2392.0
+  tick 177386: car 21 passed car 22 at s=2392.4
+  tick 177445: car 23 passed car 22 at s=2392.6
+  tick 177498: car 1 passed car 22 at s=2391.9
+  tick 178912: car 0 passed car 22 at s=2392.3
+  tick 178953: car 2 passed car 22 at s=2392.2
+  tick 179003: car 3 passed car 22 at s=2392.2
+  tick 179385: car 4 passed car 22 at s=2391.9
+  tick 180080: car 5 passed car 22 at s=2392.0
+  tick 180169: car 6 passed car 22 at s=2391.8
+  tick 180208: car 7 passed car 22 at s=2392.4
+  tick 180271: car 8 passed car 22 at s=2391.8
+  tick 180336: car 9 passed car 22 at s=2392.0
+  tick 180382: car 10 passed car 22 at s=2392.5
+  tick 180423: car 11 passed car 22 at s=2391.9
+  tick 180476: car 12 passed car 22 at s=2391.7
+  tick 180874: car 13 passed car 22 at s=2392.4
+  tick 180960: car 14 passed car 22 at s=2391.8
+  tick 181021: car 15 passed car 22 at s=2392.2
+  tick 182755: car 16 passed car 22 at s=2392.2
+  tick 182833: car 17 passed car 22 at s=2391.7
+  tick 182856: car 18 passed car 22 at s=2391.7
+  tick 182908: car 19 passed car 22 at s=2391.7
+  tick 182981: car 20 passed car 22 at s=2391.8
+  tick 183021: car 21 passed car 22 at s=2391.9
+  tick 183114: car 23 passed car 22 at s=2392.3
+  tick 183157: car 1 passed car 22 at s=2392.4
+  tick 184463: car 0 passed car 22 at s=2392.5
+  tick 184504: car 2 passed car 22 at s=2392.2
+  tick 184549: car 3 passed car 22 at s=2392.4
+  tick 184904: car 4 passed car 22 at s=2391.9
+  tick 185711: car 5 passed car 22 at s=2391.7
+  tick 185806: car 6 passed car 22 at s=2392.6
+  tick 185826: car 7 passed car 22 at s=2392.5
+  tick 185888: car 8 passed car 22 at s=2392.4
+  tick 185956: car 9 passed car 22 at s=2392.1
+  tick 186016: car 10 passed car 22 at s=2392.1
+  tick 186059: car 11 passed car 22 at s=2392.0
+  tick 186129: car 12 passed car 22 at s=2392.5
+  tick 186430: car 13 passed car 22 at s=2392.2
+  tick 186524: car 14 passed car 22 at s=2391.9
+  tick 186588: car 15 passed car 22 at s=2392.1
+  tick 188397: car 16 passed car 22 at s=2392.2
+  tick 188475: car 17 passed car 22 at s=2392.1
+  tick 188493: car 18 passed car 22 at s=2392.1
+  tick 188562: car 19 passed car 22 at s=2392.2
+  tick 188626: car 20 passed car 22 at s=2392.4
+  tick 188683: car 21 passed car 22 at s=2392.2
+  tick 188752: car 23 passed car 22 at s=2391.9
+  tick 188808: car 1 passed car 22 at s=2391.9
+  tick 190015: car 0 passed car 22 at s=2392.5
+  tick 190055: car 2 passed car 22 at s=2391.7
+  tick 190103: car 3 passed car 22 at s=2392.4
+  tick 190422: car 4 passed car 22 at s=2392.4
+  tick 191336: car 5 passed car 22 at s=2391.9
+  tick 191451: car 6 passed car 22 at s=2391.7
+  tick 191489: car 7 passed car 22 at s=2391.7
+  tick 191552: car 8 passed car 22 at s=2391.8
+  tick 191605: car 9 passed car 22 at s=2392.0
+  tick 191656: car 10 passed car 22 at s=2392.4
+  tick 191705: car 11 passed car 22 at s=2392.2
+  tick 191763: car 12 passed car 22 at s=2391.8
+  tick 191997: car 13 passed car 22 at s=2392.6
+  tick 192099: car 14 passed car 22 at s=2392.1
+  tick 192161: car 15 passed car 22 at s=2392.6
+  tick 194033: car 16 passed car 22 at s=2392.0
+  tick 194104: car 17 passed car 22 at s=2392.1
+  tick 194141: car 18 passed car 22 at s=2392.2
+  tick 194208: car 19 passed car 22 at s=2392.4
+  tick 194281: car 20 passed car 22 at s=2392.2
+  tick 194322: car 21 passed car 22 at s=2392.0
+  tick 194367: car 23 passed car 22 at s=2392.5
+  tick 194413: car 1 passed car 22 at s=2392.6
+  tick 195566: car 0 passed car 22 at s=2392.4
+  tick 195606: car 2 passed car 22 at s=2391.7
+  tick 195657: car 3 passed car 22 at s=2392.3
+  tick 195943: car 4 passed car 22 at s=2392.5
+  tick 196959: car 5 passed car 22 at s=2391.7
+  tick 197102: car 6 passed car 22 at s=2392.0
+  tick 197141: car 7 passed car 22 at s=2392.4
+  tick 197191: car 8 passed car 22 at s=2392.4
+  tick 197249: car 9 passed car 22 at s=2392.4
+  tick 197306: car 10 passed car 22 at s=2391.8
+  tick 197347: car 11 passed car 22 at s=2392.3
+  tick 197432: car 12 passed car 22 at s=2392.4
+  tick 197586: car 13 passed car 22 at s=2392.5
+  tick 197676: car 14 passed car 22 at s=2392.1
+  tick 197741: car 15 passed car 22 at s=2392.1
+  tick 199674: car 16 passed car 22 at s=2391.9
+  tick 199735: car 17 passed car 22 at s=2392.1
+  tick 199766: car 18 passed car 22 at s=2392.3
+  tick 199837: car 19 passed car 22 at s=2391.8
+  tick 199905: car 20 passed car 22 at s=2391.7
+  tick 199937: car 21 passed car 22 at s=2392.0
+  tick 200000: car 23 passed car 22 at s=2391.7
+  tick 200017: car 1 passed car 22 at s=2392.5
+  tick 201129: car 0 passed car 22 at s=2392.1
+  tick 201170: car 2 passed car 22 at s=2392.2
+== blue flag ==
+flags_issued 5
+flags_per_car [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0]
+episodes_started (machine counters) 0 / tracked windows started 0
+episodes_completed (machine counters) 0 / tracked completed 0
+episodes_missed (machine counters) 5 / tracked missed-before-start 5
+flag windows cleared before an Outward move 0
+open at end: started 0, not started 0; orphan starts 0
+completed by Return kind: ordinary 0 deadline 0 late 0 late_geometry 0 (ordinary or deadline 0)
+counters (sum over cars): deadline_returns 0 late_returns 0 late_return_geometry 0 interrupts_avoidance 0 interrupts_traffic 0 settlings_installed 0 return_blocked_after_release 0
+reason ticks (sum over cars):
+  PerceptionDelay 100
+  Stale 0
+  AvoidanceActive 0
+  Coverage 0
+  Blocked 0
+  Geometry 0
+  NoSide 0
+  PathBusy 362
+  PasserNotBehind 0
+  ReturnBlocked 0
+  HoldGeometryLimited 0
+  SettlingUnavailable 0
+  PasserNotClosing 0
+  LowSpeed 504
+  HoldBeyondWindow 0
+  LateReturnGeometry 0
+SettlingUnavailable ticks 0 | HoldBeyondWindow ticks 0 | LateReturnGeometry count 0
+episodes spanning the S/F seam: 0 (completed 0) (seam UNCOVERED)
+min realised limit clearance of yielding cars in a started window (m, tick, car, s): None
+attributable contacts: ticks 10 runs 1
+  tick 134680: attributable contact cars 1-22 depth 0.036 at s=2344.2 (participants ab)
+monitors in window: ref_not_converged=0 wheel_not_converged=0 wheel_out_of_limits=0 non_finite=0 recoveries=0 teleports=0 max_ref_iterations=0 max_wheel_iterations=0 checked_car_ticks=0 first_event=None
+monitors out of window: ref_not_converged=0 wheel_not_converged=0 wheel_out_of_limits=343639 non_finite=0 recoveries=0 teleports=0 max_ref_iterations=8 max_wheel_iterations=8 checked_car_ticks=5184000 first_event=Some("tick 132122 car 22 s=2056.5: wheel FrontLeft outside the limits (t=8.51)")
+authority errors 0 (ticks with a cleared batch 0): []
+laps per car [40, 39, 40, 40, 40, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 24, 39]; retired cars 1; race state Green
+episode table (yielder, passer, latched, authority episode, issue tick/s, Outward tick/s, conclusion, kind, seam, min clearance):
+  car 22 passer 0 latched None ep 1 issue 134062/2253.4 outward None end Some((134634, Missed)) kind None seam false clearance None
+  car 22 passer 1 latched None ep 2 issue 134635/2341.5 outward None end Some((134804, Missed)) kind None seam false clearance None
+  car 22 passer 2 latched None ep 3 issue 134805/2373.5 outward None end Some((134988, Missed)) kind None seam false clearance None
+  car 22 passer 3 latched None ep 4 issue 134989/2388.3 outward None end Some((135009, Missed)) kind None seam false clearance None
+  car 22 passer 1 latched None ep 5 issue 135424/2388.5 outward None end Some((135446, Missed)) kind None seam false clearance None
+SCRATCH attack counters (all cars): EngagementCounters { assess_ticks: 0, pressure_ticks: 0, assess_entries: 0, pressure_entries: 815, pressure_exits_released: 0, beliefs_dropped: 0, suppressed_ticks: 0, view_incomplete: 0, attack_entries: 0, attack_straight_entries: 0, attack_braking_entries: 0, alongside_entries: 0, completions: 0, aborts: 0, attacks_suppressed: 0, attacks_lost: 0, attack_ticks: 0, alongside_ticks: 0, return_blocked_ticks: 0, side_blocked_geometry: 0, side_blocked_traffic: 0, refused_not_in_tow: 0, refused_no_advantage: 0, refused_window: 0, refused_not_two_wide: 0, refused_bailout_infeasible: 0, mirror_pair_ticks: 419484, q_reached: 0, dive_entries: 0, room_obligation_ticks: 19053, room_conflicts: 241, v_x_binding_ticks: 0, abort_min_gap_m: None }
+SCRATCH belief phase ticks (all cars): {"Assess": 922442, "Pressure": 543654}
+SCRATCH A+B+R race metrics [6a_mixed]: engagement-pair incidents 0 (minor 0, major 0); attack entries 0; attack episodes with a pair incident 0; per-attack contact rate NaN; contacts NOT involving an engagement pair outside the excluded windows (incidents) 1; stranded cars 2; completions 0; overtakes 0 (most swaps of one pair within two laps 0); Q reached 0; mirror-pair ticks 419484; pair centre gap below 6 m: 0 episodes over 1 s, 0 ticks, minimum centre gap 7.75 m; race hours 1.000; criteria failing [11,12,4]; deadlock events 0
+SCRATCH incident cars 22-23 ticks 132296..132300 MAJOR pair false outside-excluded false (heading true wheel true stranded false)
+SCRATCH incident cars 22-23 ticks 132369..132373 MAJOR pair false outside-excluded false (heading true wheel true stranded false)
+SCRATCH incident cars 1-22 ticks 134680..134686 MAJOR pair false outside-excluded false (heading true wheel true stranded true)
+SCRATCH incident cars 1-22 ticks 135421..135426 MAJOR pair false outside-excluded true (heading true wheel true stranded true)
+SCRATCH stranded: car 1 off the limits from tick 134925 for 4199 ticks
+SCRATCH stranded: car 22 off the limits from tick 134719 for 81281 ticks
+SCRATCH contacts during Attack/Alongside/Complete/Abort by kind [start, rear-end, side, other]: ticks [0, 0, 0, 0] runs [0, 0, 0, 0]; attack episodes with a contact 0 of 0 attack episodes (rate NaN)
+== PB-2 extras ==
+anomaly onsets (all observers, per observer-car pair latch rising edges) 50632; observers with onsets [(0, 2253), (1, 2123), (2, 2161), (3, 2119), (4, 2149), (5, 1975), (6, 2275), (7, 2227), (8, 2220), (9, 2064), (10, 2278), (11, 2227), (12, 2093), (13, 2090), (14, 2222), (15, 2170), (16, 2225), (17, 1916), (18, 2180), (19, 2169), (20, 2172), (21, 1934), (22, 1244), (23, 2146)]; observer ticks with a latched anomaly 4093235
+anomaly onsets by first criterion [decel, speed, stop/spin, outside] [40316, 9958, 335, 23]; observer-car pair ticks latched 10496524 of 119232000 (0.0880); by criterion that set the latch [6213579, 2306076, 48727, 1928142]; observer ticks with any car latched 4093235 of 5184000
+Pressure entries 815 [(1, 77), (2, 93), (3, 9), (4, 2), (5, 6), (6, 3), (7, 60), (8, 22), (9, 39), (10, 6), (11, 24), (12, 11), (13, 1), (14, 25), (15, 2), (17, 73), (18, 109), (19, 53), (20, 9), (21, 170), (23, 21)]; Pressure samples (opponent ahead) 543654
+min bumper gap of a Pressure follower (any lateral offset) 3.032 m (tick 11391 car 17 behind 16 s 3357.4 |dt| 1.85 v 15.5); same lane (|dt| < 2.5 m) 3.032 m; ticks below 2.0 m 0; ticks below 1.0 m (d_pred) 0
+deadlock (on track, not held, < 2 m/s for > 300 ticks, outside the first 30 s) events 0; slowest on-track car -8.48 m/s (car 22 at s 2110.8)
+
+CRITERION 1 1a integrity (zero tolerance): PASS -- non-finite car-ticks 0; recoveries 0; Suspect lap crossings 0; wheel points more than 1 m beyond the limits 338580 (car-ticks 86437; worst Some((-11.106228153350887, 135072, 1, 2359.7113097104634))); on-track reference projections with |g| > 1e-6 m 0 (max on-track |g| 1.000e-9 m); beyond car-ticks by lateral owner {"Reference": 12, "Reference+rejoin": 767, "Scenario+rejoin": 85533, "SideClearance+rejoin": 125}
+CRITERION 11 1b excursion episodes (<= 6, each <= 60 s, none open): FAIL -- episodes 3 (gate <= 6, R1 report only); longer than 60 s (120 s after a Crawl) 2; open at the finish 1 (Beached cars excluded); [car 22 tick 132153 s 2070.8 dur 27.3s; car 22 tick 134717 s 2357.8 dur 1354.7s OPEN; car 1 tick 134916 s 2356.9 dur 71.7s];                  information: wheel points beyond 338580 (car-ticks 86437; worst Some((-11.106228153350887, 135072, 1, 2359.7113097104634)))
+CRITERION 12 REJOIN fix rows (stops off track, Beached, peak > 8 m): FAIL -- Beached cars 0 (R1 report only); episodes with a peak > 8 m 2 (R1 report only); Crawls started 0; flags issued to Beached cars (excluded from the blue-flag judgement, listed) []; ; failures [car 22 off track with v < 1 m/s for 1350.2 s (ended tick 215999) without the flag; 2 episodes with a peak beyond > 8 m (gate <= 1)]
+CRITERION 2 no rear-end contact outside the excluded windows: PASS -- rear-end contact ticks outside the excluded windows 0 (runs 0); sensitivity with the follower's own exclusion only: 0 ticks
+CRITERION 3 no unnatural bunching (centre gap): PASS -- Follow intervals with the CENTRE arc gap below 6 m for more than 1 s: 0 (longest 0 ticks); follower-only exclusion sensitivity 0; (information: bumper-gap intervals 1)
+CRITERION 4 blue flag: FAIL -- flags 5; episodes started 0 completed 0 (ordinary or deadline Return 0) (zero episodes: reported, not a failure); attributable contact ticks 10; in-window monitor events 0; (Stage C criterion 5, the flag-free digest, is checked by the regular suite)
+CRITERION 5 consumables (fuel > 0, T window, wear monotone): PASS -- cars with fuel <= 0 or no fuel model at the finish 0 (minimum fuel 9.02 kg); wheel-ticks with T outside [29, 150] C 0 (T range seen 47.1 .. 113.1 C); wear decreases 0; car-ticks without a consumable state 0
+
+thread 'pb2_6a_mixed' (43756) panicked at crates\sim-core\tests\pb2_acceptance.rs:128:5:
+Phase 6A race 6a_mixed: criteria failing [11, 12, 4]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test pb2_6a_mixed ... FAILED
+
+failures:
+
+failures:
+    pb2_6a_mixed
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 34 filtered out; finished in 1560.48s
+

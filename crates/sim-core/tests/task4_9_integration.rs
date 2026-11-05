@@ -378,3 +378,24 @@ fn task4_9_smoke() {
     });
     println!("{}", result.summary);
 }
+
+/// REJOIN fix section 4: the TASK-4-9 races without the provenance check and without the
+/// one-run guard, into a separate directory, for an old-against-new digest comparison only.
+/// Never used to re-freeze a registered digest.
+#[test]
+#[ignore = "REJOIN fix: TASK-4-9 R1/R2 digests for an old/new comparison (target/rejoin-t49)"]
+fn probe_rejoin_t49_digests() {
+    for (label, seed, exposure) in [
+        ("r1", identity::SEED_R1, true),
+        ("r2", identity::SEED_R2, false),
+    ] {
+        let r = runner::run(&runner::RunOptions {
+            seed,
+            ticks: identity::DURATION_SIM_TICKS,
+            dir: "rejoin-t49",
+            label,
+            require_exposure: exposure,
+        });
+        println!("T49 {label} digest {:#018x}", r.digest);
+    }
+}
