@@ -1,0 +1,232 @@
+//! Phase 6B wiring and helpers (`docs/phase-6b-pits.md`): connects sim-race's `PitControl` to
+//! the World, as `StageCWiring` does for blue flags. sim-race and sim-core know nothing of
+//! each other; this layer does.
+#![allow(dead_code)]
+
+use sim_core::{VehicleEntry, VehicleId, World};
+use sim_driver::PitInstruction;
+use sim_race::{PitCarInput, PitControl, PitPlan, PitRules};
+use sim_track::{PitLaneDef, Track};
+use sim_vehicle::{ServiceRequest, WheelIndex};
+
+/// The bundled pit lane.
+pub fn pit_def() -> PitLaneDef {
+    PitLaneDef::from_json_str(include_str!(
+        "../../../../assets/tracks/aoyama_ring.pit.json"
+    ))
+    .expect("bundled pit lane is valid")
+}
+
+/// The race rules of the contract (section 6).
+pub fn race_rules() -> PitRules {
+    PitRules {
+        window_open_s: 1500.0,
+        window_close_s: 2100.0,
+        min_stationary_s: 25.0,
+        call_s: 3300.0,
+        ticks_per_s: 60.0,
+    }
+}
+
+/// Fixture rules: the window is always open.
+pub fn fixture_rules() -> PitRules {
+    PitRules {
+        window_open_s: 0.0,
+        window_close_s: 1.0e9,
+        ..race_rules()
+    }
+}
+
+/// Laps of the race window: called from the lap the window opens, by lap time about 92 s.
+pub const RACE_STOP_LAPS: (u32, u32) = (16, 20);
+
+/// Translates race control's decisions into World calls.
+pub struct PitWiring {
+    pub ctl: PitControl,
+    pub fit_temp_c: f64,
+    pub refuel_kg: f64,
+    held_call: Vec<bool>,
+    requested: Vec<bool>,
+}
+
+impl PitWiring {
+    pub fn new(world: &World, def: PitLaneDef, rules: PitRules, plan: PitPlan) -> PitWiring {
+        let n = plan.stop_lap.len();
+        PitWiring {
+            ctl: PitControl::new(def, rules, plan, world.track().length()),
+            fit_temp_c: 60.0,
+            refuel_kg: 0.0,
+            held_call: vec![false; n],
+            requested: vec![false; n],
+        }
+    }
+
+    /// One tick, before the World steps.
+    pub fn update(
+        &mut self,
+        world: &mut World,
+        green: Option<u64>,
+        retired: &dyn Fn(usize) -> bool,
+    ) {
+        let tick = world.sim_tick();
+        let inputs: Vec<PitCarInput> = world
+            .vehicles()
+            .iter()
+            .enumerate()
+            .map(|(i, e)| PitCarInput {
+                laps: e.laps_completed,
+                s: e.coord.s,
+                t: e.coord.t,
+                speed: e.vehicle.state().forward_speed().abs(),
+                services_done: e.vehicle.services_done(),
+                retired: retired(i),
+            })
+            .collect();
+        self.ctl.update(tick, green, &inputs);
+        for i in 0..inputs.len() {
+            let id = VehicleId(i);
+            let called = self.ctl.is_called(i);
+            if called {
+                let (box_s, box_offset_m) = self.ctl.box_of(i);
+                world.set_pit_call(
+                    id,
+                    Some(PitInstruction {
+                        box_s,
+                        box_offset_m,
+                        released: self.ctl.is_released(i),
+                    }),
+                );
+                if !self.requested[i] && self.ctl.stationary_s(i) > 0.0 {
+                    self.requested[i] = true;
+                    world.request_service(
+                        id,
+                        ServiceRequest {
+                            tyre_time_s: Some(self.ctl.tyre_time_s(i)),
+                            refuel_kg: self.refuel_kg,
+                            fit_temp_c: self.fit_temp_c,
+                        },
+                    );
+                }
+            } else if self.held_call[i] {
+                world.set_pit_call(id, None);
+            }
+            self.held_call[i] = called;
+        }
+    }
+
+    /// Cars holding a pit call, for filtering blue flags.
+    pub fn holds_call(&self, i: usize) -> bool {
+        self.held_call[i]
+    }
+}
+
+/// Whether two cars' bodies overlap in the horizontal plane (separating axes).
+pub fn bodies_overlap(a: &VehicleEntry, b: &VehicleEntry) -> bool {
+    let rect = |e: &VehicleEntry| {
+        let st = e.vehicle.state();
+        let d = e.vehicle.params().dimensions;
+        let f = st.forward();
+        let r = st.right();
+        (
+            (st.position.x, st.position.z),
+            (f.x, f.z),
+            (r.x, r.z),
+            0.5 * d.length,
+            0.5 * d.width,
+        )
+    };
+    let (pa, fa, ra, la, wa) = rect(a);
+    let (pb, fb, rb, lb, wb) = rect(b);
+    let d = (pb.0 - pa.0, pb.1 - pa.1);
+    if d.0 * d.0 + d.1 * d.1 > 64.0 {
+        return false;
+    }
+    let dot = |x: (f64, f64), y: (f64, f64)| x.0 * y.0 + x.1 * y.1;
+    for axis in [fa, ra, fb, rb] {
+        let ra_ext = la * dot(fa, axis).abs() + wa * dot(ra, axis).abs();
+        let rb_ext = lb * dot(fb, axis).abs() + wb * dot(rb, axis).abs();
+        if dot(d, axis).abs() > ra_ext + rb_ext {
+            return false;
+        }
+    }
+    true
+}
+
+/// Wheel contact points of a car against the limits: `(any outside, any > 1 m beyond)`.
+pub fn wheels_vs_limits(track: &Track, e: &VehicleEntry) -> (bool, bool) {
+    let st = e.vehicle.state();
+    let params = e.vehicle.params();
+    let mut outside = false;
+    let mut beyond = false;
+    for w in WheelIndex::ALL {
+        let (center, _) = e.vehicle.wheel_world_transform(w);
+        let contact = center - st.up() * params.tyre_radius(w);
+        let (coord, _, _) = track.world_to_track_checked(contact, Some(e.coord.s));
+        if !track.is_within_limits(coord) {
+            outside = true;
+            let (w_left, w_right) = {
+                let f = track.frame_at(coord.s);
+                (f.width_left, f.width_right)
+            };
+            // Kerbs are within the limits, so this is at least the kerb's width short of the
+            // white line; 1 m beyond the limits is judged from the kerb edge's overlay-free
+            // equivalent: the distance past the track's white line less the 1.5 m kerb.
+            let past = (coord.t - w_left).max(-coord.t - w_right) - 1.5;
+            if past > 1.0 {
+                beyond = true;
+            }
+        }
+    }
+    (outside, beyond)
+}
+
+/// The excursion episodes of criterion 1b for one car.
+#[derive(Default, Clone, Debug)]
+pub struct Episodes {
+    open: Option<u64>,
+    last_outside: u64,
+    streak: u32,
+    pub done: Vec<(u64, u64)>,
+}
+
+impl Episodes {
+    pub fn update(&mut self, tick: u64, outside: bool, beyond: bool) {
+        if outside {
+            self.last_outside = tick;
+            self.streak = 0;
+        } else {
+            self.streak += 1;
+        }
+        match self.open {
+            None => {
+                if beyond {
+                    match self.done.last().copied() {
+                        Some((st, end)) if tick - end < 300 => {
+                            self.done.pop();
+                            self.open = Some(st);
+                        }
+                        _ => self.open = Some(tick),
+                    }
+                }
+            }
+            Some(st) => {
+                if self.streak >= 60 {
+                    self.done.push((st, self.last_outside));
+                    self.open = None;
+                }
+            }
+        }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
+    pub fn count(&self) -> usize {
+        self.done.len() + usize::from(self.open.is_some())
+    }
+
+    pub fn longest_ticks(&self) -> u64 {
+        self.done.iter().map(|(a, b)| b - a + 1).max().unwrap_or(0)
+    }
+}

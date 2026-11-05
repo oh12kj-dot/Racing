@@ -9,6 +9,8 @@ mod blue_flag_stage_c;
 mod pb2_scratch;
 #[path = "phase5_incidents/mod.rs"]
 mod phase5_incidents;
+#[path = "phase6b/mod.rs"]
+mod phase6b;
 
 use pb2_scratch::{identity, runner};
 
@@ -25,6 +27,7 @@ fn go(label: &'static str, seed: u64, require_exposure: bool, mixed: bool) {
         require_exposure,
         mixed,
         consumables: None,
+        pits: false,
     });
     println!("{}", result.summary);
     for c in &result.criteria {
@@ -104,6 +107,7 @@ fn go_6a(label: &'static str, seed: u64, mixed: bool) {
         require_exposure: false,
         mixed,
         consumables: cfg,
+        pits: false,
     });
     println!("{}", result.summary);
     // Every criterion is printed before any assertion (all are evaluated even if one fails).
@@ -147,6 +151,60 @@ fn pb2_6a_r2() {
 #[ignore = "Phase 6A mixed race (consumables on): preregistered, run once explicitly (docs/phase-6a-fixtures.md)"]
 fn pb2_6a_mixed() {
     go_6a("6a_mixed", identity::SEED_R2, true);
+}
+
+// ---------------------------------------------------------------------------------------
+// Phase 6B races (`docs/phase-6b-pits.md` section 7): the same three runs with pits and DNF.
+// Criteria 6 and 7 are added; every earlier threshold is unchanged. Evidence: target/pb2-accept-6b.
+// ---------------------------------------------------------------------------------------
+
+fn go_6b(label: &'static str, seed: u64, mixed: bool) {
+    let result = runner::run(&runner::RunOptions {
+        seed,
+        ticks: identity::DURATION_SIM_TICKS,
+        dir: "pb2-accept-6b",
+        label,
+        require_exposure: false,
+        mixed,
+        consumables: Some(sim_core::ConsumablesConfig::race_default()),
+        pits: true,
+    });
+    println!("{}", result.summary);
+    let mut failing = Vec::new();
+    for c in &result.criteria {
+        println!(
+            "CRITERION {} {}: {} -- {}",
+            c.number,
+            c.name,
+            if c.pass { "PASS" } else { "FAIL" },
+            c.detail
+        );
+        if !c.pass {
+            failing.push(c.number);
+        }
+    }
+    assert!(
+        failing.is_empty(),
+        "Phase 6B race {label}: criteria failing {failing:?}"
+    );
+}
+
+#[test]
+#[ignore = "Phase 6B race R1: preregistered, run once"]
+fn pb2_6b_r1() {
+    go_6b("6b_r1", identity::SEED_R1, false);
+}
+
+#[test]
+#[ignore = "Phase 6B race R2: preregistered, run once"]
+fn pb2_6b_r2() {
+    go_6b("6b_r2", identity::SEED_R2, false);
+}
+
+#[test]
+#[ignore = "Phase 6B mixed race: preregistered, run once"]
+fn pb2_6b_mixed() {
+    go_6b("6b_mixed", identity::SEED_R2, true);
 }
 
 // ---------------------------------------------------------------------------------------

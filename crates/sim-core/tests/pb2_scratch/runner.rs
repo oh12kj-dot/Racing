@@ -628,7 +628,8 @@ impl RejoinIso {
                 .rejoin_status();
             if ep != self.episodes[i] {
                 self.episodes[i] = ep;
-                self.lines.push(format!("ENTRY {tick} car {i} episode {ep}"));
+                self.lines
+                    .push(format!("ENTRY {tick} car {i} episode {ep}"));
             }
         }
         if tick % 60 != 0 {
@@ -659,8 +660,14 @@ impl RejoinIso {
     }
 
     fn finish(&self) {
-        std::fs::write(&self.path, self.lines.join("
-")).expect("write iso file");
+        std::fs::write(
+            &self.path,
+            self.lines.join(
+                "
+",
+            ),
+        )
+        .expect("write iso file");
     }
 }
 
@@ -745,9 +752,14 @@ impl RejoinD1 {
     }
 
     fn finish(&self) {
-        let _ = std::fs::write(&self.path, self.lines.join("
-") + "
-");
+        let _ = std::fs::write(
+            &self.path,
+            self.lines.join(
+                "
+",
+            ) + "
+",
+        );
     }
 }
 
@@ -816,8 +828,9 @@ impl RejoinWatch {
                 if cw.g_first_crawl.is_none() {
                     cw.g_first_crawl = st.consumables.as_ref().map(|c| {
                         let g = |k: usize| c.tyres[k].grip_factor;
-                        let rear =
-                            0.5 * (g(WheelIndex::RearLeft as usize) + g(WheelIndex::RearRight as usize));
+                        let rear = 0.5
+                            * (g(WheelIndex::RearLeft as usize)
+                                + g(WheelIndex::RearRight as usize));
                         (rear, (0..4).map(g).fold(f64::INFINITY, f64::min))
                     });
                 }
@@ -832,11 +845,8 @@ impl RejoinWatch {
                     let frame = world.track().frame_at(e.coord.s);
                     let tan_yaw = (-frame.tangent.z).atan2(frame.tangent.x);
                     let psi = sim_math::wrap_angle(st.yaw() - tan_yaw);
-                    let (_, ext) = sim_driver::projected_half_extents(
-                        0.5 * dim.length,
-                        0.5 * dim.width,
-                        psi,
-                    );
+                    let (_, ext) =
+                        sim_driver::projected_half_extents(0.5 * dim.length, 0.5 * dim.width, psi);
                     let (right, left) = world
                         .racing_line()
                         .expect("racing line")
@@ -1297,6 +1307,8 @@ struct ConsumableWatch {
     out_of_range_wheel_ticks: u64,
     wear_prev: Vec<[f64; 4]>,
     wear_decreases: u64,
+    /// Tyre fits seen per car (Phase 6B: a fit legitimately resets the wear).
+    fits_prev: Vec<u32>,
     missing_state_car_ticks: u64,
     lap_prev: Vec<u32>,
     lap_start_tick: Vec<u64>,
@@ -1316,6 +1328,7 @@ impl ConsumableWatch {
             out_of_range_wheel_ticks: 0,
             wear_prev: vec![[0.0; 4]; n],
             wear_decreases: 0,
+            fits_prev: vec![0; n],
             missing_state_car_ticks: 0,
             lap_prev: vec![0; n],
             lap_start_tick: vec![0; n],
@@ -1338,11 +1351,14 @@ impl ConsumableWatch {
                 if !(self.t_lo..=self.t_hi).contains(&t) {
                     self.out_of_range_wheel_ticks += 1;
                 }
-                if c.tyres[w].wear < self.wear_prev[i][w] {
+                if c.tyres[w].wear < self.wear_prev[i][w]
+                    && e.vehicle.tyre_fits() == self.fits_prev[i]
+                {
                     self.wear_decreases += 1;
                 }
                 self.wear_prev[i][w] = c.tyres[w].wear;
             }
+            self.fits_prev[i] = e.vehicle.tyre_fits();
             if e.laps_completed != self.lap_prev[i] {
                 self.lap_prev[i] = e.laps_completed;
                 self.lap_times[i].push((tick_after - self.lap_start_tick[i]) as f64 / 60.0);
@@ -1471,6 +1487,9 @@ pub struct RunOptions {
     /// Phase 6A consumables (`World::set_consumables`). `None` is the unchanged pre-6A run:
     /// no observer, no criterion 5.
     pub consumables: Option<sim_core::ConsumablesConfig>,
+    /// Phase 6B: pit lane, stops and DNF (`docs/phase-6b-pits.md`). Needs consumables. Adds
+    /// criteria 6 and 7.
+    pub pits: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -1593,6 +1612,16 @@ pub fn run(opts: &RunOptions) -> RunResult {
     };
     // Phase 6A: before any spawn; `None` leaves the World untouched.
     world.set_consumables(opts.consumables);
+    if opts.pits {
+        let specs: Vec<VehicleParams> = if opts.mixed {
+            (0..sim_core::variants::VARIANT_COUNT)
+                .map(sim_core::variants::variant_params)
+                .collect()
+        } else {
+            vec![params()]
+        };
+        world.enable_pit_lane(crate::phase6b::pit_def(), &specs);
+    }
     let mut watch: Option<ConsumableWatch> = opts
         .consumables
         .as_ref()
@@ -1629,6 +1658,21 @@ pub fn run(opts: &RunOptions) -> RunResult {
     rc.try_transition(RaceState::Gridded).unwrap();
     rc.try_transition(RaceState::Countdown).unwrap();
     let mut wiring = StageCWiring::new(&world).expect("authority config valid");
+    let mut pit_wiring = opts.pits.then(|| {
+        crate::phase6b::PitWiring::new(
+            &world,
+            crate::phase6b::pit_def(),
+            crate::phase6b::race_rules(),
+            sim_race::PitPlan::for_field(
+                &Rng::from_seed(opts.seed).derive("pits"),
+                N,
+                crate::phase6b::RACE_STOP_LAPS,
+            ),
+        )
+    });
+    let mut dnf_log: Vec<(u64, usize)> = Vec::new();
+    let mut overlay_run = vec![0u32; N];
+    let mut overlay_misuse: Vec<(u64, usize)> = Vec::new();
     let length = world.track().length();
     let half_len: Vec<f64> = world
         .vehicles()
@@ -1720,7 +1764,31 @@ pub fn run(opts: &RunOptions) -> RunResult {
             green_tick = Some(tick);
             writeln!(log, "tick {tick}: green flag").unwrap();
         }
-        let batch = wiring.signals(&world, &rc);
+        // Phase 6B: Beached -> DNF on that tick, then the pit calls and releases.
+        if let Some(p) = pit_wiring.as_mut() {
+            for i in 0..N {
+                if !rc.is_retired(i)
+                    && world
+                        .driver(VehicleId(i))
+                        .is_some_and(|d| d.beached().is_some())
+                {
+                    rc.retire(i);
+                    dnf_log.push((tick, i));
+                    writeln!(log, "tick {tick}: car {i} Beached, recorded DNF").unwrap();
+                }
+            }
+            let retired: Vec<bool> = (0..N).map(|i| rc.is_retired(i)).collect();
+            p.update(&mut world, green_tick, &|i| retired[i]);
+        }
+        let mut batch = wiring.signals(&world, &rc);
+        // Phase 6B: no blue flag for or about a car on its pit stop (the wiring's job).
+        if let Some(p) = pit_wiring.as_ref() {
+            for i in 0..N {
+                if p.holds_call(i) || batch[i].is_some_and(|f| p.holds_call(f.passer as usize)) {
+                    batch[i] = None;
+                }
+            }
+        }
         world.set_blue_flags(&batch).expect("valid authority batch");
 
         // Flags issued: the first tick on which the authority flags a car with a new episode.
@@ -1780,6 +1848,21 @@ pub fn run(opts: &RunOptions) -> RunResult {
             d.observe(&world, diag_tick);
         }
         rejoin_watch.observe(&world, diag_tick);
+        if let Some(p) = pit_wiring.as_ref() {
+            for i in 0..N {
+                let e = &world.vehicles()[i];
+                if !p.holds_call(i)
+                    && world.track().surface_at(e.coord) == sim_track::SurfaceKind::PitLane
+                {
+                    overlay_run[i] += 1;
+                    if overlay_run[i] == 121 {
+                        overlay_misuse.push((diag_tick, i));
+                    }
+                } else {
+                    overlay_run[i] = 0;
+                }
+            }
+        }
         if let Some(w) = watch.as_mut() {
             w.observe(&world, ticks_run);
         }
@@ -2467,10 +2550,8 @@ pub fn run(opts: &RunOptions) -> RunResult {
                 .iter()
                 .any(|&k| k + 1 >= st && k <= st + d + u64::from(EPISODE_END_TICKS))
         };
-        let judged: Vec<&(usize, u64, f64, u64, bool)> = eps
-            .iter()
-            .filter(|e| !beached_set.contains(&e.0))
-            .collect();
+        let judged: Vec<&(usize, u64, f64, u64, bool)> =
+            eps.iter().filter(|e| !beached_set.contains(&e.0)).collect();
         let open = judged.iter().filter(|e| e.4).count();
         let too_long = judged
             .iter()
@@ -2547,7 +2628,10 @@ pub fn run(opts: &RunOptions) -> RunResult {
                     }
                 }
                 if b.v_after_max >= 0.1 {
-                    why.push(format!("Beached car {i} v {:.3} >= 0.1 after the latch", b.v_after_max));
+                    why.push(format!(
+                        "Beached car {i} v {:.3} >= 0.1 after the latch",
+                        b.v_after_max
+                    ));
                 }
                 if cw.unlatched {
                     why.push(format!("Beached car {i} lost the latch"));
@@ -2564,7 +2648,9 @@ pub fn run(opts: &RunOptions) -> RunResult {
             why.push(format!("Beached count {n_beached} > 1"));
         }
         if !is_r1 && deep_eps > 1 {
-            why.push(format!("{deep_eps} episodes with a peak beyond > 8 m (gate <= 1)"));
+            why.push(format!(
+                "{deep_eps} episodes with a peak beyond > 8 m (gate <= 1)"
+            ));
         }
         let beached_flags: Vec<String> = flag_log
             .iter()
@@ -2610,6 +2696,50 @@ pub fn run(opts: &RunOptions) -> RunResult {
             agg.bunches.len()
         ),
     });
+    if let Some(p) = pit_wiring.as_ref() {
+        let ctl = &p.ctl;
+        let bad_stops: Vec<usize> = (0..N)
+            .filter(|&i| !rc.is_retired(i) && ctl.stops(i) != 1)
+            .collect();
+        let rows: Vec<String> = (0..N)
+            .map(|i| {
+                format!(
+                    "car {i} stops {} called {:?} stationary {:.1} s max zone {:.2} m/s",
+                    ctl.stops(i),
+                    ctl.called_tick(i),
+                    ctl.stationary_s(i),
+                    ctl.max_zone_speed(i)
+                )
+            })
+            .collect();
+        criteria.push(Criterion {
+            number: 6,
+            name: "pit stops (one each, no violations, lane only for called cars)",
+            pass: bad_stops.is_empty() && ctl.violations().is_empty() && overlay_misuse.is_empty(),
+            detail: format!(
+                "cars without exactly one stop {:?}; violations {:?}; uncalled cars on the lane over 2 s {:?}; first call tick {:?}; [{}]",
+                bad_stops,
+                ctl.violations(),
+                overlay_misuse,
+                (0..N).filter_map(|i| ctl.called_tick(i)).min(),
+                rows.join("; ")
+            ),
+        });
+        let retired: Vec<usize> = (0..N).filter(|&i| rc.is_retired(i)).collect();
+        let no_record: Vec<usize> = retired
+            .iter()
+            .copied()
+            .filter(|&i| rejoin_watch.cars[i].beached.is_none())
+            .collect();
+        criteria.push(Criterion {
+            number: 7,
+            name: "DNF (at most 3, each Beached)",
+            pass: retired.len() <= 3 && no_record.is_empty(),
+            detail: format!(
+                "retired {retired:?}; retired without a Beached record {no_record:?}; DNF log {dnf_log:?}"
+            ),
+        });
+    }
     let in_window_events = mon_in.events();
     let exposure_ok =
         !opts.require_exposure || (stats.flags_issued >= 1 && ordinary_or_deadline >= 1);

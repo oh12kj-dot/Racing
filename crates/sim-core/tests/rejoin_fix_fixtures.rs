@@ -1538,3 +1538,89 @@ fn f_edge() {
     v.check("0 contacts", l.contacts == 0);
     v.finish();
 }
+
+/// Phase 6B fixture P7 (`docs/phase-6b-pits.md` section 7, preregistered): a Beached car is
+/// retired on that tick, leaves the classification, gets no blue flag eligibility and the other
+/// car completes laps. Here because it uses this file's D1 pose.
+#[test]
+#[ignore = "preregistered Phase 6B fixture P7"]
+fn p7_beached_is_dnf() {
+    use sim_race::{CarInput, Classification, RaceConfig, RaceControl, RaceState};
+    let mut w = d1_pose_world(d1_cfg_high());
+    let other_s = w.vehicles()[0].coord.s + 1500.0;
+    let other_s = w.track().wrap_s(other_s);
+    let t = w.racing_line().unwrap().trajectory().t_at(other_s);
+    w.spawn_with_driver_rolling(
+        sim_core::variants::variant_params(0),
+        other_s,
+        t,
+        sim_core::DriverModel::balanced(),
+        Rng::from_seed(0x6B00_0001).derive("p7"),
+        20.0,
+    )
+    .unwrap();
+    let mut rc = RaceControl::new(
+        &[0.0, 0.0],
+        RaceConfig {
+            sim_dt: sim_core::SIM_DT,
+            countdown_ticks: 0,
+            total_laps: 1_000_000,
+            retire_stall_ticks: u64::MAX,
+            retire_stall_ds: 0.5,
+        },
+    );
+    rc.try_transition(RaceState::Gridded).unwrap();
+    rc.try_transition(RaceState::Countdown).unwrap();
+    let mut beached_tick = None;
+    let mut retired_tick = None;
+    let laps0 = w.vehicles()[1].laps_completed;
+    for _ in 0..(300 * 60) {
+        let tick = w.sim_tick();
+        let snaps: Vec<_> = w
+            .vehicles()
+            .iter()
+            .map(|e| sim_race::CarSnapshot {
+                laps: e.laps_completed,
+                s: e.coord.s,
+            })
+            .collect();
+        rc.update(tick, &snaps);
+        if !rc.is_retired(0) && w.driver(VehicleId(0)).unwrap().beached().is_some() {
+            beached_tick = w.driver(VehicleId(0)).unwrap().beached().map(|b| b.tick);
+            rc.retire(0);
+            retired_tick = Some(tick);
+        }
+        let holds: Vec<_> = (0..2)
+            .map(|i| rc.is_retired(i).then_some(sim_core::STATIONARY_HOLD))
+            .collect();
+        w.step_sim_tick_with_overrides(&holds);
+    }
+    let mut c = Classification::new(w.track().length(), 2, 1 << 20);
+    let timing = sim_race::RaceTiming::new(w.track(), 2);
+    let cars: Vec<CarInput> = w
+        .vehicles()
+        .iter()
+        .enumerate()
+        .map(|(i, e)| CarInput {
+            laps: e.laps_completed,
+            s: e.coord.s,
+            retired: rc.is_retired(i),
+        })
+        .collect();
+    let entries = c.update(w.sim_tick(), sim_core::SIM_DT, &cars, &timing);
+    let laps1 = w.vehicles()[1].laps_completed;
+    println!(
+        "P7: Beached tick {beached_tick:?} retired tick {retired_tick:?} entries {:?} other laps {} held {}",
+        entries.iter().map(|e| e.car).collect::<Vec<_>>(),
+        laps1 - laps0,
+        rc.is_held(0)
+    );
+    assert!(beached_tick.is_some());
+    assert!(retired_tick.unwrap() <= beached_tick.unwrap() + 1);
+    assert!(
+        rc.is_held(0),
+        "retired cars are held, so never blue-flag eligible"
+    );
+    assert_eq!(entries.iter().map(|e| e.car).collect::<Vec<_>>(), vec![1]);
+    assert!(laps1 - laps0 >= 2);
+}
