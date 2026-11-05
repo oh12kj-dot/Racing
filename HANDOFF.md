@@ -1,6 +1,6 @@
 # HANDOFF.md — 現在状態
 
-更新: 2026-11-03。作業場所: C:\AI\App_Dev\Racing。
+更新: 2026-11-05。作業場所: C:\AI\App_Dev\Racing。
 更新開始HEAD: 9e7ad6b。文書自身のcommitは git log -1 で確認。
 
 ## 再開点
@@ -15,12 +15,12 @@
 - 既存の clippy エラー（今回の変更とは無関係）: `crates/sim-driver/src/predictive.rs:528`（引数が多すぎる）、`crates/sim-driver/src/attack/tests.rs:501`（boolean の簡略化）。
 - **Phase 6A は ACCEPTED WITH NOTES（ユーザー判断 2026-11-04）。** 1人走行 fixture と R2 は合格。R1（32分以降に数台が繰り返しコース外、3台取り残し、143.8 C）と mixed（1台がコース外に 1355 s）は条件付きで、再調整しない。結果: `docs/phase-6a-fixtures-results-run2.md`。
 - 既知の欠陥（TODO 別件）: REJOIN が数 cm のはみ出しを長いコース外滞在に広げる。今は直さない。
-- **REJOIN 修正は ACCEPTED WITH NOTES（S1 と F-DENSE についてのユーザー判断待ちが条件）。** 最終コード 80ca278、Opus audit は APPROVED WITH NOTES。結果: `docs/rejoin-fix-results.md` 末尾、契約 §12。
+- **REJOIN 修正は ACCEPTED WITH NOTES（ユーザー判断 2026-11-05「確定して6Bへ」、S1 と F-DENSE の不合格を含めて確定）。** 最終コード 80ca278、Opus audit は APPROVED WITH NOTES。結果: `docs/rejoin-fix-results.md` 末尾、契約 §12。
   - レース（各 1 seed）: 取り残された車は旧 4台 → 0台、R1/R2/mixed とも全基準 PASS。Crawl と Beached は発動せず、砂利からの脱出は未実証。
-  - 不合格のまま: S1、F-DENSE（D1 姿勢から脱出なし、41 s で Beached）。
+  - 不合格のまま（ユーザー判断の対象。合格に書き換えない）: S1、F-DENSE（D1 姿勢から脱出なし、41 s で Beached）。
   - 緩めた基準: F-OFF の採点範囲（結果を見た後、35 s は FAIL、20 s は PASS）、Beached の `d_in` 条件（race 行）。F-EDGE は判定なし（配置が収束しない）。
   - §4: R2 は最初の進入の不一致（tick 133428）までハッシュ一致。TASK-4-9 登録 run は古い source hash で実行不可、代替 probe の digest は旧と最終で一致。task4_4 (b) は通常テストで合格（以前の「一致しない見込み」は誤り）。
-- **次の作業**: S1 と F-DENSE のユーザー判断 → 6B（ピット、DNF を含む）。候補: 深い低速スライド（TODO）。追い抜き v2（study §3）の順序もユーザーが決める。
+- **次の作業**: 6B（ピット、砂利で止まった車の DNF（Beached）、6A ノートに基づく R1/R2/mixed の再判定）。範囲外: 深い低速スライド（TODO）、追い抜き v2（study §3）。
 - レース受け入れ runner: `crates/sim-core/tests/pb2_acceptance.rs`（実行方法は study §5、約 24 分）。
 
 ## 証拠と限界

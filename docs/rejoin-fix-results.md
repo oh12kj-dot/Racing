@@ -464,3 +464,11 @@ Open behaviour, not fixed here:
 - **Deep low-speed slide:** full lock with saturated fronts holding about 9.4 m/s, sliding outwards; R2 car 21 reaches 25.4 m. About equal on both codes. Candidate task.
 - **Worn-tyre run-wide at s about 3323:** ordinary driver, the same on both codes; accepted as an incident.
 - **New observation:** F-BEACH's baseline car 3 is still on grass at t -254 m after 120 s. It starts from a fixture spawn at 50 m/s before a corner, and no race shows it. Not investigated on the old code. It belongs with the deep slide task.
+
+## Closure (2026-11-05, user decision)
+
+**REJOIN fix: ACCEPTED WITH NOTES.** The user's words, relayed by the lead session: "確定して6Bへ". This closes the condition in section 12.8.
+
+The user was told before deciding that S1 and F-DENSE stay failed, that F-OFF's window and the Beached `d_in` race row were relaxed after results, that the gravel escape is undemonstrated, that Roll and the Beached change did not act in any race, that TASK-4-9 is by substitute only, and that fixing the escape first would need a new Opus design.
+
+The decision covers exactly those S1 and F-DENSE failed rows. **They stay failed, and the relaxed rows stay relaxed; the table above is not rewritten.** The deep low-speed slide stays open in TODO.

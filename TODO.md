@@ -60,7 +60,7 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 Phase 6A は ACCEPTED WITH NOTES（ユーザー判断 2026-11-04、[結果](docs/phase-6a-fixtures-results-run2.md)）。以下を1つずつ進める（レース挙動が重なるので同時に進めない）。
 
 - [x] 6A の Opus audit: APPROVED WITH NOTES、低い指摘6件は修正済み（a85c417）。
-- [ ] REJOIN 修正（[契約](docs/rejoin-fix.md) §12、[結果](docs/rejoin-fix-results.md)）: 最終コード 80ca278、Opus audit 済み、**S1 と F-DENSE の不合格を受け入れるかのユーザー判断だけが残り**、判断後に ACCEPTED WITH NOTES で閉じる。
+- [x] REJOIN 修正（[契約](docs/rejoin-fix.md) §12、[結果](docs/rejoin-fix-results.md)）: ACCEPTED WITH NOTES（ユーザー判断 2026-11-05）。最終コード 80ca278。S1 と F-DENSE は不合格のまま、F-OFF の窓と Beached の `d_in` は緩めたまま。
 - [ ] 候補: REJOIN の深い低速スライド（全ロックで約 9.4 m/s を保ったまま外へ滑る。新旧でほぼ同じ、R2 car 21 で 25.4 m。F-BEACH の基準走行の car 3 は 120 s 後も t -254 m の芝の上）。別タスク。
 - [ ] 6B（ピット）: Opus 契約（[契約 §8](docs/phase-6-tyres-fuel.md)）→ 事前登録と stop rule → 実装 → R1/R2/mixed をピットありで再実行。
 
