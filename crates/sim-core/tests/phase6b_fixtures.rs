@@ -524,26 +524,33 @@ fn diag_small_race() {
         p.update(&mut w, green, &|i| rc.is_retired(i));
         let holds: Vec<_> = (0..N).map(|i| rc.is_held(i).then_some(sim_core::STATIONARY_HOLD)).collect();
         w.step_sim_tick_with_overrides(&holds);
+        // After failure 2: the two contact episodes and the speeding, read-only.
+        let watch: &[(u64, u64, &[usize])] = &[
+            (25100, 25240, &[6, 7]),
+            (27300, 27450, &[8, 11]),
+            (22560, 22590, &[6]),
+            (22690, 22720, &[5]),
+        ];
+        for (a, b, cars) in watch {
+            if tick >= *a && tick <= *b && (tick - a) % 10 == 0 {
+                for &i in *cars {
+                    let e = &w.vehicles()[i];
+                    let d = w.driver(VehicleId(i)).unwrap();
+                    let inp = d.last_input();
+                    println!(
+                        "W {tick} car {i} {:?} {:?} s {:.1} t {:.2} v {:.2} psi {:.3} gap {:?} gs {:?} th {:.2} br {:.2} mode {:?} own {:?} cd {:.3}",
+                        p.ctl.state(i), d.pit_phase(), e.coord.s, e.coord.t, e.vehicle.state().forward_speed(),
+                        d.perceived().heading_error, d.gap().map(|g| g.gap_s), d.gap_speeds(), inp.throttle, inp.brake,
+                        d.intent().mode, d.plan().offset.map(|o| o.owner), w.aero_wake(VehicleId(i)).map_or(1.0, |a| a.cd_mult)
+                    );
+                }
+            }
+        }
         for v in &p.ctl.violations()[seen..] {
             let e = &w.vehicles()[v.1];
             println!("VIOL tick {} car {} {:?} s {:.1} t {:.2} v {:.2} g_plan {:?}", v.0, v.1, v.2, e.coord.s, e.coord.t, e.vehicle.state().forward_speed(), w.driver(VehicleId(v.1)).unwrap().perceived_grip());
         }
         seen = p.ctl.violations().len();
-        if tick % 1200 == 0 && tick > 14000 && tick < 40000 {
-            for i in 0..N {
-                let e = &w.vehicles()[i];
-                if p.ctl.is_called(i) && pit_def().in_limit_zone(e.coord.s, 4138.0) {
-                    let d = w.driver(VehicleId(i)).unwrap();
-                    println!(
-                        "T {tick} car {i} {:?} {:?} box {:.0} s {:.1} t {:.2} v {:.2} mode {:?} rej {:?} stat {:.1} srv {} gap {:?} free {:?} in {:.2}/{:.2}",
-                        p.ctl.state(i), d.pit_phase(), p.ctl.box_of(i).0, e.coord.s, e.coord.t,
-                        e.vehicle.state().forward_speed(), d.intent().mode, d.rejoin_status().0,
-                        p.ctl.stationary_s(i), e.vehicle.services_done(), d.gap().map(|g| g.gap_s), d.gap_speeds(),
-                        d.last_input().throttle, d.last_input().brake
-                    );
-                }
-            }
-        }
     }
 }
 

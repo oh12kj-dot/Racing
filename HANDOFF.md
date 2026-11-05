@@ -20,7 +20,10 @@
   - 不合格のまま（ユーザー判断の対象。合格に書き換えない）: S1、F-DENSE（D1 姿勢から脱出なし、41 s で Beached）。
   - 緩めた基準: F-OFF の採点範囲（結果を見た後、35 s は FAIL、20 s は PASS）、Beached の `d_in` 条件（race 行）。F-EDGE は判定なし（配置が収束しない）。
   - §4: R2 は最初の進入の不一致（tick 133428）までハッシュ一致。TASK-4-9 登録 run は古い source hash で実行不可、代替 probe の digest は旧と最終で一致。task4_4 (b) は通常テストで合格（以前の「一致しない見込み」は誤り）。
-- **次の作業**: 6B（ピット、砂利で止まった車の DNF（Beached）、6A ノートに基づく R1/R2/mixed の再判定）。範囲外: 深い低速スライド（TODO）、追い抜き v2（study §3）。
+- **Phase 6B（ピット、DNF）は STOPPED（fixture 不合格 2 回目、ユーザー判断待ち）。** 契約 [docs/phase-6b-pits.md](docs/phase-6b-pits.md)（ADR-0015）、結果 [docs/phase-6b-results.md](docs/phase-6b-results.md)。コード 8875a8f。
+  - P1〜P4、P7 は合格、P5、P6 は不合格。R1/R2/mixed はピットありで未実行、6A ノートの再判定は未了。Opus audit も未実施。
+  - 原因（読み取りのみで確認）: ピット出口の合流で後方を見ない（接触あり）、リリース判定がボックスから出てくる車を見ない、Controller の再加速で制限速度を一瞬超える。
+- **次の作業**: ユーザー判断。推奨は修正 3 点の追加 Amendment のあと P1〜P7 を 1 回ずつ、続いてレース。範囲外: 深い低速スライド（TODO）、追い抜き v2（study §3）。
 - レース受け入れ runner: `crates/sim-core/tests/pb2_acceptance.rs`（実行方法は study §5、約 24 分）。
 
 ## 証拠と限界
