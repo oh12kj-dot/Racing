@@ -402,3 +402,17 @@ So **section 13's reading is observed, and the exit give-way (old contract 10.1)
 ### 16.6 After the run
 
 One independent Opus audit (frozen area): diff, this section, evidence.
+
+### 16.7 Correction of 16.2 (b), after run 4's audit
+
+**Evidence.** Run 4 passed every preregistered check. Its audit (APPROVED WITH NOTES) said 16.2 (b) can leave a car with no way past a car standing just past the zone's end, and a read-only probe of 6e21aa1 showed it: a car standing on the lane's line 2 m past `limit_end_s` is hit (55 contact ticks), and at 5 m and 10 m the leaving car stands behind it and retires by the stuck rule at about 119 s. With the clear taken out, the same four cases (0, 2, 5, 10 m) have no contact and no retire, and the lap is completed. **The fix made this worse. No race showed it: no car stood there.**
+
+**Change.** Leaving the limit zone ends only the way back to the lane, not the latch. A latch ends by (a), by the existing end, or by the car going out of sight. **Corrects 16.2 (b).** A standing car stays latched past the zone until it is passed, within the existing 60 s stuck bound.
+
+**New fixture P14.** A car standing on the lane's line at `limit_end_s` + 0, 2, 5, 10 m; a car leaves box 8: 0 contact, 0 wheels outside while called, no retire, next lap completed.
+
+**Known limit, not changed.** At 15 m and 22 m the leaving car reaches the standing car past the zone, where no bypass starts, and it retires by the stuck rule at about 111 s, without contact. The probe gives the same with and without this change.
+
+**Audit's finding 1, not changed.** On release the way back to the lane does not check the car that has just moved, which could close on it if the car is still alongside. Not reproduced: 21 probe cases over two set-ups, 0 contact, smallest lateral centre distance 1.56 m, car speed about 3 m/s at the moment of release. The audit's own scenario, up to 8 m/s and under 1 m of bumper gap, was not reached in them.
+
+**Run 5.** Everything as in 16.4, with P14. No row is relaxed, the pool stays 360 stops with the same limits. **All seeds are seen, T11 and T12 included.** 16.5 applies to run 5. One bounded Opus recheck of this correction after the run.

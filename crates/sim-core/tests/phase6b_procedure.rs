@@ -610,6 +610,54 @@ fn p12_the_latched_car_drives_off() {
     assert!(!p.ctl.wants_retire(1));
 }
 
+/// P14 (contract section 16.7): a car stands on the lane's line just past the limit zone's end.
+#[test]
+#[ignore = "preregistered fixture"]
+fn p14_car_stands_just_past_the_zone() {
+    const K: u32 = 8;
+    let cases: Vec<f64> = vec![0.0, 2.0, 5.0, 10.0];
+    let rows = par_map(&cases, |&d| {
+        let mut w = world(true);
+        let def = pit_def();
+        let length = w.track().length();
+        spawn_at(&mut w, def.limit_end_s + d, def.lane_t);
+        spawn_at(&mut w, def.box_s(K, length), def.box_t);
+        let mut p = PitWiring::new(
+            &w,
+            def,
+            fixture_rules(),
+            PitPlan {
+                stop_lap: vec![NEVER, NEVER],
+                tyre_time_s: vec![TYRE_TIME_S; 2],
+                box_index: vec![5, K],
+            },
+        );
+        p.ctl.call_now(1, 0, 0);
+        let (mut contact, mut outside, mut retire) = (0u64, 0u64, false);
+        while w.vehicles()[1].laps_completed < 2 && w.sim_tick() < 60 * 60 * 6 {
+            p.update(&mut w, Some(0), &|_| false);
+            let holds = [Some(STATIONARY_HOLD), None];
+            w.step_sim_tick_with_overrides(&holds);
+            let (a, e) = (&w.vehicles()[0], &w.vehicles()[1]);
+            contact += u64::from(bodies_overlap(a, e));
+            outside += u64::from(p.ctl.is_called(1) && wheels_vs_limits(w.track(), e).0);
+            retire |= p.ctl.wants_retire(1);
+        }
+        let done = w.vehicles()[1].laps_completed >= 2;
+        (d, contact, outside, retire, done, p.ctl.outcome(1))
+    });
+    for (d, contact, outside, retire, done, outcome) in rows {
+        println!(
+            "P14 +{d} m: contact {contact} outside {outside} retire {retire} lap done {done} \
+             outcome {outcome:?}"
+        );
+        assert_eq!(contact, 0);
+        assert_eq!(outside, 0);
+        assert!(!retire);
+        assert!(done);
+    }
+}
+
 /// P13 (contract section 16): a called car stands before the limit zone.
 #[test]
 #[ignore = "preregistered fixture"]

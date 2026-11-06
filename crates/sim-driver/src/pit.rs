@@ -561,11 +561,6 @@ impl PitMachine {
             return None;
         }
         let eligible = def.in_limit_zone(track.wrap_s(p.s), track.length());
-        // The lane's `t` means nothing past the zone: the Controller has the car there.
-        if !eligible {
-            self.bypass_on = None;
-            self.bypass_back = false;
-        }
         self.bypass_wait = if eligible && p.speed.abs() < BYPASS_SLOW_MPS {
             self.bypass_wait + 1
         } else {
@@ -609,6 +604,12 @@ impl PitMachine {
                 self.bypass_back = true;
             }
             _ => {}
+        }
+        // The way back to the lane means nothing past the zone: the Controller has the car there.
+        // A latch does not end there: the standing car may be just past the zone's end
+        // (contract section 16.7).
+        if !eligible {
+            self.bypass_back = false;
         }
         if self.bypass_on.is_none() && eligible && self.bypass_wait >= BYPASS_WAIT_TICKS {
             self.bypass_on = chosen.map(|c| c.id);
@@ -1226,20 +1227,23 @@ mod tests {
     }
 
     #[test]
-    fn the_bypass_ends_at_the_end_of_the_zone_whatever_it_was_doing() {
+    fn past_the_zone_the_latch_stays_on_a_standing_car_but_the_way_back_ends() {
         let t = pit_track();
-        // Latched, the standing car still ahead.
+        // Latched, the standing car still ahead, just past the zone's end.
         let (mut m, mut p, i) = latched_in_leave(&t, 100.0);
         p.t = 12.5;
         p.s = 121.0;
         m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
         let c = car(14.0, 15.0, 0.0);
-        assert_eq!(m.bypass(std::iter::once(c), &t, Some(&i), &p, 2.36, 1.0), None);
+        assert!(m.bypass(std::iter::once(c), &t, Some(&i), &p, 2.36, 1.0).is_some());
+        assert_eq!(m.bypass_id(), Some(c.id));
+        // Passed there: the latch ends, and no way back to the lane follows it.
+        let past = car(-7.0, 15.0, 0.0);
+        assert_eq!(m.bypass(std::iter::once(past), &t, Some(&i), &p, 2.36, 1.0), None);
         assert_eq!(m.bypass_id(), None);
         // On the way back to the lane.
         let (mut m, mut p, i) = latched_in_leave(&t, 100.0);
         p.t = 12.5;
-        let past = car(-7.0, 15.0, 0.0);
         m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
         let b = m.bypass(std::iter::once(past), &t, Some(&i), &p, 2.36, 1.0);
         assert_eq!(b.unwrap().target_t, Some(15.0));
