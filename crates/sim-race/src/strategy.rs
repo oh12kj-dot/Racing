@@ -646,7 +646,7 @@ mod tests {
     #[test]
     fn a_car_close_behind_one_not_stopped_undercuts_and_far_behind_it_does_not() {
         let mut a = ai(2);
-        drive_to(&mut a, 17, &[0.0, 0.1]);
+        drive_to(&mut a, 17, &[0.0, 0.05]);
         assert!(decide_at(&mut a, 1, &[public(17), public(17)], 17).box_this_lap);
         assert_eq!(a.decisions()[0].reason, BoxReason::Undercut(0));
         let mut a = ai(2);
@@ -717,7 +717,7 @@ mod tests {
     fn neither_an_undercut_nor_a_cover_moves_a_stop_further_than_its_forward_laps() {
         let mut a = ai(2);
         a.cars[1].planned_lap = 20;
-        drive_to(&mut a, 17, &[0.0, 0.1]);
+        drive_to(&mut a, 17, &[0.0, 0.05]);
         assert!(!decide_at(&mut a, 1, &[public(17), public(17)], 17).box_this_lap);
         let mut a = ai(2);
         a.cars[0].planned_lap = 20;
