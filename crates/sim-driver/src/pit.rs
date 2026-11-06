@@ -96,6 +96,8 @@ const GIVE_WAY_PREVIEW_S: f64 = 3.0;
 const GIVE_WAY_LIFT_MPS: f64 = 5.0;
 /// ... never below this speed [m/s].
 const GIVE_WAY_MIN_CAP_MPS: f64 = 15.0;
+/// Sampling of the path along the give-way's preview [m].
+const GIVE_WAY_SAMPLE_M: f64 = 10.0;
 /// A give-way holding when the call ends goes on for at most this long [ticks] (Amendment 1 of
 /// the procedure contract).
 const GIVE_WAY_AFTER_CALL_TICKS: u32 = 1200;
@@ -186,12 +188,23 @@ fn approach_cap(d: f64) -> Option<f64> {
     })
 }
 
+/// The pit line's lowest `t` from `s` to `reach` metres ahead: the side the merge goes to.
+fn path_lowest_t(track: &Track, trajectory: &Trajectory, s: f64, reach: f64) -> f64 {
+    let mut lowest = trajectory.t_at(track.wrap_s(s + reach));
+    let mut d = 0.0;
+    while d < reach {
+        lowest = lowest.min(trajectory.t_at(track.wrap_s(s + d)));
+        d += GIVE_WAY_SAMPLE_M;
+    }
+    lowest
+}
+
 /// Whether car `c` is in the way of merging, and the lift it asks for: `Some(cap)`.
-/// `ego_t` is the car's own `t`, `path_ahead_t` the pit line's `t` at the preview.
+/// `ego_t` is the car's own `t`, `path_lowest_t` the pit line's lowest `t` over the preview.
 fn merge_conflict(
     ego_t: f64,
     ego_v: f64,
-    path_ahead_t: f64,
+    path_lowest_t: f64,
     c: &PerceivedCar,
 ) -> Option<Option<f64>> {
     let on_merge_side = ego_t - c.t >= GIVE_WAY_MERGED_DT_M;
@@ -199,7 +212,7 @@ fn merge_conflict(
         .max(c.s_dot.max(0.0) * GIVE_WAY_GAP_S)
         .max((c.s_dot - ego_v) * GIVE_WAY_ARRIVE_S);
     let in_gate = c.ds <= GIVE_WAY_AHEAD_M && c.ds >= -reach;
-    let path_meets = path_ahead_t - c.t < GIVE_WAY_OFFSET_M;
+    let path_meets = path_lowest_t - c.t < GIVE_WAY_OFFSET_M;
     (on_merge_side && in_gate && path_meets).then(|| {
         (c.ds >= -GIVE_WAY_FLOOR_M).then(|| (c.s_dot - GIVE_WAY_LIFT_MPS).max(GIVE_WAY_MIN_CAP_MPS))
     })
@@ -500,11 +513,15 @@ impl PitMachine {
         if trajectory.t_at(s_now) + GIVE_WAY_OFFSET_M > track.frame_at(s_now).width_left {
             return None;
         }
-        let path_ahead_t =
-            trajectory.t_at(track.wrap_s(p.s + p.speed.max(0.0) * GIVE_WAY_PREVIEW_S));
+        let path_lowest = path_lowest_t(
+            track,
+            trajectory,
+            s_now,
+            p.speed.max(0.0) * GIVE_WAY_PREVIEW_S,
+        );
         let mut out = None;
         for c in cars {
-            if let Some(lift) = merge_conflict(p.t, p.speed, path_ahead_t, &c) {
+            if let Some(lift) = merge_conflict(p.t, p.speed, path_lowest, &c) {
                 let g = out.get_or_insert(GiveWay {
                     offset: GIVE_WAY_OFFSET_M,
                     cap: None,
@@ -1027,6 +1044,24 @@ mod tests {
             m.path_clears(&car(6.4, 19.86, 0.0), path_t + 1.0, size),
             None
         );
+    }
+
+    #[test]
+    fn the_give_way_looks_along_the_whole_path() {
+        let t = pit_track();
+        // Rising t: the lowest is here, though the end of the preview is far from the line.
+        let rising = Trajectory::linear_for_test(&t, 2.0, 0.05);
+        let here = rising.t_at(500.0);
+        assert!((path_lowest_t(&t, &rising, 500.0, 174.0) - here).abs() < 1e-6);
+        assert!(rising.t_at(674.0) - here > GIVE_WAY_OFFSET_M);
+        // Falling t: the end of the preview, between samples too.
+        let falling = Trajectory::linear_for_test(&t, 2.0, -0.05);
+        let end = falling.t_at(674.0);
+        assert!((path_lowest_t(&t, &falling, 500.0, 174.0) - end).abs() < 1e-6);
+        // The other car 6 m behind on the path: a conflict while the end has left it.
+        let c = car(-6.0, here, 65.0);
+        assert!(merge_conflict(here + 4.0, 58.0, here, &c).is_some());
+        assert!(merge_conflict(here + 4.0, 58.0, rising.t_at(674.0), &c).is_none());
     }
 
     #[test]

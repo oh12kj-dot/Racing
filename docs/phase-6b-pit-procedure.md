@@ -339,3 +339,19 @@ So **section 13's reading is observed, and the exit give-way (old contract 10.1)
 **Stop.** **Any preregistered check that fails in run 2 goes to the user. No further amendment without asking.**
 
 **Correction after run 2.** The reading in this section's evidence ("the call ends at s 820, the offset ends") was wrong, and the change did not act on the failure. The give-way had already let go at about s 800: its 3 s preview found the path clear of the other car. See `docs/phase-6b-results.md`. Failure 2 went to the user.
+
+## 15. Amendment 2 of this contract (Opus, 2026-11-06): allowed by the user after failure 2
+
+**Authority.** Failure 2 went to the user, whose words: "修正して再実行". It is limited to the one change below.
+
+**Evidence.** `docs/evidence/phase-6b/diag-procedure-failure2.txt`: in T4 the give-way holds from at least s 530 and lets go at about s 800, with the other car 6 m behind, because its test looks only at the pit line 3 s ahead (s 986), where the racing line is moving away.
+
+**Change (exactly this).** The exit give-way's third condition (old contract 10, item 1) looks along the whole path: the pit line **anywhere from the car to 3 s ahead** comes within 4 m of the other car. Sampled every 10 m. Everything else of the give-way is unchanged, including section 14.
+
+**Not changed:** every threshold, seed and fixture of sections 9-11. No row is relaxed.
+
+**Pre-run check:** read-only replays of T4 and mixed (seen seeds) show the car still holding at s 860.
+
+**Rerun, labelled run 3.** Everything: workspace, P1-P8, S1, S2, S2b, P9-P11, R1, R2, mixed, T1-T8, REG, F4, perf. **New unseen seeds:** T9 `0x6B0A_0009` (R2 field), T10 `0x6B0A_000A` (mixed field), in the pool. Pool of 312 stops, the table's percentages rounded down: ServedOffMark <= 14, Unserved <= 2, UnsafeRelease <= 2, pit contact <= 5, forced <= 2. T1-T8 and R1, R2, mixed are seen seeds.
+
+**Stop.** **Any preregistered check that fails in run 3 goes to the user. No further amendment without asking.** After a pass, one independent Opus audit.
