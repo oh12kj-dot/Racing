@@ -6,6 +6,38 @@ Contract: [phase-6b-pit-procedure.md](phase-6b-pit-procedure.md), which replaces
 
 **Told to the user with the acceptance:** the reason first given for the give-way ending in T8 was wrong. See below.
 
+## Fixes of audit notes 1-3 (user's request "3件を修正", 2026-11-06): runs 4 and 5
+
+Contract section 16. Code e631065 (fixes 6e21aa1, correction e631065). **The acceptance above is of c0b9348, and T8's failure in run 3 stays on record below. These fixes have not been accepted by the user.**
+
+**Run 5 (e631065), the final code, and run 4 (6e21aa1): every preregistered check passes.**
+
+| Check | Run 5 |
+|---|---|
+| Workspace | 826 passed, 0 failed, 187 ignored |
+| P1-P8, S1, S2, S2b, P9-P14 | All pass |
+| 17 races: 187 criterion lines | 187 PASS, 0 FAIL |
+| **T8 criterion 2 (failed in run 3)** | **PASS: 0 rear-end ticks; no contact in the race past the start phase** |
+| Pool of 360 stops | ServedOffMark, Unserved, UnsafeRelease, pit contact, forced: all 0 (limits 16, 3, 3, 6, 2) |
+| C8, F4, perf | R2 first differs at tick 93240, after its first call; rerun digest equal; ratio 0.993 |
+| No row relaxed | Same limits; T11 and T12 unseen in run 4, seen in run 5 |
+
+**Every race's report lines and R2's hashes are the same in runs 4 and 5.** Against run 3, T8, T7 and a few others moved a little; R1, R2, T5 and T10 did not.
+
+**What each fix has behind it.**
+
+| Fix | Evidence |
+|---|---|
+| 16.1 give-way past the road | **Races:** T8. Replay: the hold goes on past tick 104588 and ends between 104660 and 104672. What ended it was not determined |
+| 16.2 latch ends when the car drives off | **Fixture only** (P12, shown to fail without it). No race shows it, and how often a bypass latched in races is not logged |
+| 16.3 180 s before the zone | **Fixture and unit tests only** (P13). It never fired in a race |
+
+**The first version made one thing worse (found by the audit, corrected before run 5).** 16.2 (b) ended the latch on leaving the zone: a car standing 2 m past the zone's end was hit (55 contact ticks), and at 5 m and 10 m the leaving car stood behind it and retired. No race showed it. Now P14 passes all four positions.
+
+**Relaxed: nothing.** **Changed after the results:** the 16.7 correction before run 5, and one sentence of 16.7 after it (no code).
+
+**Audits.** Run 4: independent Opus, APPROVED WITH NOTES. Recheck of the correction after run 5: APPROVED WITH NOTES. Both read-only; neither ran a race. **The app was not run:** pits are not wired into it (Open 3).
+
 ## Run 3 (code c0b9348)
 
 **Fixtures: all pass.**
@@ -86,12 +118,17 @@ Workspace: 817 passed, 0 failed, 182 ignored. No golden re-frozen.
 
 ## Open, labelled (none blocks the acceptance; fixes not made)
 
-1. **White-line guard ends the give-way with a live conflict** (T8). A guard hit after the call should not end the hold for good.
-2. **The bypass's latch is not bounded by the latched car's motion or the zone** (`pit.rs`). In `Leave`, if the standing car drives off, the car keeps pursuing the lane's `t` past the road's edge at up to 8 m/s, with that car out of its assessment and REJOIN overwritten, for up to about 40 s. 0 of 312 race stops show it; P10 passes. **The more serious of the notes.** One of the implementer's unreviewed corrections.
-3. **A called car before the limit zone has no deadline and no stall rule.** Contract 7.2's "total bound for any car" is false between s 3300 and s 3780. Not seen in any run.
-4. **Two thin margins:** a standing car at t 14.5-14.59 gives the bypass clamp up to 0.09 m of overlap; the path rule can disregard a parked car when 0.4 m off the path towards it. S2 shows neither.
-5. **Small leftovers:** `psi_true` in the diagnostic prints the perceived heading error; `released_tick` is rewritten after an UnsafeRelease (0 in run 3); a doc comment displaced in `controller.rs`; read-only telemetry beyond the contract's list; `parked_clear` applies wherever a call is held, harmlessly.
-6. **Not in the product yet:** `PitWiring` lives in tests, so pit stops do not reach `sim-ffi` or `sim-wasm`; rendering must hide withdrawn cars.
-7. **The entry's wide runs:** 2-6 per race, up to 6.0 s, reaching s 3791, a little past the zone's start.
-8. **The real-world rates** in the contract are estimates with no sourced rate behind them.
-9. **Run 3's committed race lines are cut at 900 characters**, so the contract's per-car tables are only in `target/`.
+The audit's three heaviest notes are closed by the section above, so the rest are renumbered.
+
+1. **Two thin margins:** a standing car at t 14.5-14.59 gives the bypass clamp up to 0.09 m of overlap; the path rule can disregard a parked car when 0.4 m off the path towards it. S2 shows neither.
+2. **Small leftovers:** `psi_true` in the diagnostic prints the perceived heading error; `released_tick` is rewritten after an UnsafeRelease (0 in run 3); a doc comment displaced in `controller.rs`; read-only telemetry beyond the contract's list; `parked_clear` applies wherever a call is held, harmlessly.
+3. **Not in the product yet:** `PitWiring` lives in tests, so pit stops do not reach `sim-ffi` or `sim-wasm`; rendering must hide withdrawn cars.
+4. **The entry's wide runs:** 2-6 per race, up to 6.0 s, reaching s 3791, a little past the zone's start.
+5. **The real-world rates** in the contract are estimates with no sourced rate behind them.
+6. **Run 3's committed race lines are cut at 900 characters**, so the contract's per-car tables are only in `target/`.
+7. **On the way back to the lane nothing checks the car that has just driven off** (run 4 audit's finding 1). If it starts to move with the car still close behind and beside it, the way back could close on it. Not reproduced: 21 probe cases, 0 contact, smallest centre distance 1.56 m, about 3 m/s at release; the audit's own case, up to 8 m/s, was not reached.
+8. **A car moving alongside on the exit road has no time bound on the latch** (recheck). Section 16.7. Not seen in any run or fixture.
+9. **A car standing 15-25 m past the zone** on the lane's line: the leaving car stops behind it, with no bypass there, and retires at about 111 s, without contact. As before these fixes.
+10. **The two deadlines ignore race state:** during `Aborted`, a car held before the zone retires at 180 s. `SafetyCar` and `RedFlag` are unreachable today; both deadlines must be suspended when they are wired in.
+11. **Not seen nonzero in a race:** pit contact, forced, UnsafeRelease. They rest on code reading and, for UnsafeRelease, a unit test.
+12. **Thin:** T11 (unseen in run 4) has 6 excursion episodes against a gate of 6, as have T9 and REG, the same as in run 3. Most are on the entry road. The peak time from call to zone is not logged, so the 180 s has no measured margin.

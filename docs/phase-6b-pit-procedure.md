@@ -407,7 +407,9 @@ One independent Opus audit (frozen area): diff, this section, evidence.
 
 **Evidence.** Run 4 passed every preregistered check. Its audit (APPROVED WITH NOTES) said 16.2 (b) can leave a car with no way past a car standing just past the zone's end, and a read-only probe of 6e21aa1 showed it: a car standing on the lane's line 2 m past `limit_end_s` is hit (55 contact ticks), and at 5 m and 10 m the leaving car stands behind it and retires by the stuck rule at about 119 s. With the clear taken out, the same four cases (0, 2, 5, 10 m) have no contact and no retire, and the lap is completed. **The fix made this worse. No race showed it: no car stood there.**
 
-**Change.** Leaving the limit zone ends only the way back to the lane, not the latch. A latch ends by (a), by the existing end, or by the car going out of sight. **Corrects 16.2 (b).** A standing car stays latched past the zone until it is passed, within the existing 60 s stuck bound.
+**Change.** Leaving the limit zone ends only the way back to the lane, not the latch. A latch ends by (a), by the existing end, or by the car going out of sight. **Corrects 16.2 (b).** A standing car stays latched past the zone until it is passed: a latch starts with it at most 25 m ahead, so this ends about 32 m past the zone, on the road.
+
+**Corrected after run 5, by its recheck; no code changed.** This paragraph first said the latch was within the 60 s stuck bound. It is not: the stuck rule fires only below 0.5 m of progress in 60 s, so it never applies to a car moving at the bypass's cap. **Known limit:** a car moving alongside, speed-matched, on the exit road has no time bound on the latch; if its `t` falls below 14.5 (about 57 m past the zone) the target flips across it, with that car out of the assessment. Not seen in any run or fixture.
 
 **New fixture P14.** A car standing on the lane's line at `limit_end_s` + 0, 2, 5, 10 m; a car leaves box 8: 0 contact, 0 wheels outside while called, no retire, next lap completed.
 
