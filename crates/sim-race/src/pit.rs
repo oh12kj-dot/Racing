@@ -49,6 +49,9 @@ const NEAR_BOX_M: f64 = 5.0;
 const OFF_MARK_EXTRA_S: f64 = 3.0;
 /// A stop not released this long after first entering the limit zone is released at once [s].
 const STOP_DEADLINE_S: f64 = 180.0;
+/// A called car that has not reached the limit zone this long after its call wants retiring [s]
+/// (contract section 16.3).
+const REACH_ZONE_DEADLINE_S: f64 = 180.0;
 /// Released and moved less than `STUCK_MOVE_M` for this long: the car is stuck [s].
 const STUCK_S: f64 = 60.0;
 const STUCK_MOVE_M: f64 = 0.5;
@@ -273,6 +276,14 @@ impl PitControl {
                     let per_s = self.rules.ticks_per_s;
                     if self.def.in_limit_zone(c.s, self.length) {
                         self.cars[i].zone_entered.get_or_insert(tick);
+                    }
+                    let car = &mut self.cars[i];
+                    if car.zone_entered.is_none()
+                        && car.called_tick.is_some_and(|k| {
+                            tick.saturating_sub(k) as f64 >= REACH_ZONE_DEADLINE_S * per_s
+                        })
+                    {
+                        car.wants_retire = true;
                     }
                     if stopped && in_box {
                         let car = &mut self.cars[i];
@@ -781,6 +792,43 @@ mod tests {
         c.update(released + 3600, Some(0), &[me]);
         assert!(c.wants_retire(0));
         assert_eq!(c.outcome(0), Some(StopOutcome::Served), "no second outcome");
+    }
+
+    #[test]
+    fn a_called_car_that_never_reaches_the_zone_wants_retiring_180_s_after_the_call() {
+        let mut c = called(1);
+        // Called at tick 1000. Standing on the track, before the zone.
+        let me = car(1, 3400.0, 0.0, 0.0, 0);
+        for k in 1001..(1000 + 180 * 60) {
+            c.update(k, Some(0), &[me]);
+            assert!(!c.wants_retire(0), "tick {k}");
+        }
+        c.update(1000 + 180 * 60, Some(0), &[me]);
+        assert!(c.wants_retire(0));
+        assert_eq!(c.state(0), PitState::Called);
+        assert_eq!(c.outcome(0), None, "not a stop's end: the retirement ends it");
+    }
+
+    #[test]
+    fn a_called_car_rolling_slowly_before_the_zone_has_the_same_deadline() {
+        let mut c = called(1);
+        for k in 1001..=(1000 + 180 * 60) {
+            let s = 3400.0 + (k - 1000) as f64 * 0.01;
+            c.update(k, Some(0), &[car(1, s, 0.0, 0.6, 0)]);
+        }
+        assert!(c.wants_retire(0));
+    }
+
+    #[test]
+    fn once_in_the_zone_only_the_stops_own_deadline_applies() {
+        let mut c = called(1);
+        let (box_s, _) = c.box_of(0);
+        // In the zone within the 180 s; standing in a queue well past 180 s from the call.
+        let me = car(1, box_s - 8.0, 15.0, 0.0, 0);
+        for k in 1001..=(1000 + 180 * 60 + 600) {
+            c.update(k, Some(0), &[me]);
+        }
+        assert!(!c.wants_retire(0));
     }
 
     #[test]

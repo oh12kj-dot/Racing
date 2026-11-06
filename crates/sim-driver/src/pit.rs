@@ -76,6 +76,8 @@ const BYPASS_CAP_MPS: f64 = 8.0;
 const BYPASS_TURN_CAP_MPS: f64 = 3.0;
 /// Beside it: this lateral clearance [m].
 const BYPASS_BESIDE_M: f64 = 0.25;
+/// The latched car counts as driving off at this speed [m/s] (contract section 16.2).
+const BYPASS_RELEASE_MPS: f64 = 1.0;
 /// The bypass ends this far past the standing car, beyond the half lengths [m].
 const BYPASS_CLEAR_M: f64 = 2.0;
 /// Exit give-way (Amendment 2): the offset held off the line while a car is in the way [m] ...
@@ -508,9 +510,12 @@ impl PitMachine {
         if track.signed_delta_s(def.limit_end_s, p.s) < 0.0 {
             return None;
         }
-        // Until the offset fits inside the white line the road is apart from the track.
+        // Until the offset fits inside the white line the road is apart from the track. Past the
+        // road the track is the road: the line may come near the white line, and the offset
+        // narrows to what fits (contract section 16.1).
         let s_now = track.wrap_s(p.s);
-        if trajectory.t_at(s_now) + GIVE_WAY_OFFSET_M > track.frame_at(s_now).width_left {
+        let room = track.frame_at(s_now).width_left - trajectory.t_at(s_now);
+        if room < GIVE_WAY_OFFSET_M && def.on_road(s_now, track.length()) {
             return None;
         }
         let path_lowest = path_lowest_t(
@@ -523,7 +528,7 @@ impl PitMachine {
         for c in cars {
             if let Some(lift) = merge_conflict(p.t, p.speed, path_lowest, &c) {
                 let g = out.get_or_insert(GiveWay {
-                    offset: GIVE_WAY_OFFSET_M,
+                    offset: room.clamp(0.0, GIVE_WAY_OFFSET_M),
                     cap: None,
                 });
                 g.cap = match (g.cap, lift) {
@@ -556,6 +561,11 @@ impl PitMachine {
             return None;
         }
         let eligible = def.in_limit_zone(track.wrap_s(p.s), track.length());
+        // The lane's `t` means nothing past the zone: the Controller has the car there.
+        if !eligible {
+            self.bypass_on = None;
+            self.bypass_back = false;
+        }
         self.bypass_wait = if eligible && p.speed.abs() < BYPASS_SLOW_MPS {
             self.bypass_wait + 1
         } else {
@@ -584,7 +594,11 @@ impl PitMachine {
             }
         }
         match latched {
-            Some(c) if c.ds < -(ego_half_length + c.half_length + BYPASS_CLEAR_M) => {
+            Some(c)
+                if c.ds < -(ego_half_length + c.half_length + BYPASS_CLEAR_M)
+                    || (c.s_dot.abs() >= BYPASS_RELEASE_MPS
+                        && c.ds > ego_half_length + c.half_length) =>
+            {
                 self.bypass_on = None;
                 self.bypass_back = true;
                 self.bypass_wait = 0;
@@ -1101,6 +1115,137 @@ mod tests {
         m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
         m.update(None, &t, (p.s, p.t, p.speed, 0.0));
         assert!(!m.give_way_after_call());
+    }
+
+    /// A car 6.9 m ahead on the track, and the driver wide of it, at `s`.
+    fn wide_of_a_car_ahead(t: &Track, s: f64, room: f64) -> (Trajectory, PerceivedSelf, PerceivedCar) {
+        let w = t.frame_at(s).width_left;
+        let tr = Trajectory::linear_for_test(t, 2.0, (w - room) / s);
+        let mut p = PerceivedSelf::zeroed();
+        p.s = s;
+        p.t = w;
+        p.speed = 50.0;
+        (tr, p, car(6.9, w - 5.0, 52.0))
+    }
+
+    #[test]
+    fn past_the_road_a_line_near_the_white_line_narrows_the_give_way_and_does_not_end_it() {
+        let t = pit_track();
+        let i = call(true);
+        let (tr, p, c) = wide_of_a_car_ahead(&t, 1023.0, 2.0);
+        let mut m = machine();
+        m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
+        let g = m.give_way(std::iter::once(c), &t, &tr, &p).unwrap();
+        assert!((g.offset - 2.0).abs() < 1e-9, "offset {}", g.offset);
+        assert_eq!(g.cap, Some(47.0));
+        // After the call as well: it stays held, and the conflict's end still ends it.
+        m.update(None, &t, (p.s, p.t, p.speed, 0.0));
+        assert!(m.give_way_after_call());
+        assert!(m.give_way(std::iter::once(c), &t, &tr, &p).is_some());
+        assert!(m.give_way_after_call());
+        let clear = car(8.1, c.t, 52.0);
+        assert!(m.give_way(std::iter::once(clear), &t, &tr, &p).is_none());
+        assert!(!m.give_way_after_call());
+    }
+
+    #[test]
+    fn with_more_room_than_the_offset_the_give_way_is_as_before_and_with_none_it_keeps_the_line() {
+        let t = pit_track();
+        let i = call(true);
+        let (tr, p, c) = wide_of_a_car_ahead(&t, 1023.0, 5.0);
+        let mut m = machine();
+        m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
+        let g = m.give_way(std::iter::once(c), &t, &tr, &p).unwrap();
+        assert_eq!(g.offset, GIVE_WAY_OFFSET_M);
+        // The line beyond the white line: no offset at all, never a negative one.
+        let (tr, mut p, c) = wide_of_a_car_ahead(&t, 1023.0, -1.0);
+        p.t += 1.0;
+        let c = car(c.ds, c.t + 4.0, c.s_dot);
+        let g = m.give_way(std::iter::once(c), &t, &tr, &p).unwrap();
+        assert_eq!(g.offset, 0.0);
+    }
+
+    #[test]
+    fn on_the_exit_road_the_white_line_still_keeps_the_give_way_off() {
+        let t = pit_track();
+        let i = call(true);
+        let (tr, p, c) = wide_of_a_car_ahead(&t, 300.0, 2.0);
+        let mut m = machine();
+        m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
+        assert!(m.give_way(std::iter::once(c), &t, &tr, &p).is_none());
+    }
+
+    /// Latches a machine in `Leave` on a standing car 14 m ahead, at `s` in the zone.
+    fn latched_in_leave(t: &Track, s: f64) -> (PitMachine, PerceivedSelf, PitInstruction) {
+        let mut m = machine();
+        let i = call(true);
+        let mut p = PerceivedSelf::zeroed();
+        p.s = s;
+        p.t = 15.0;
+        for _ in 0..300 {
+            m.update(Some(&i), t, (p.s, p.t, p.speed, 0.0));
+            m.bypass(std::iter::once(car(14.0, 15.0, 0.0)), t, Some(&i), &p, 2.36, 1.0);
+        }
+        assert_eq!(m.bypass_id(), Some(1));
+        (m, p, i)
+    }
+
+    #[test]
+    fn the_bypass_lets_go_of_a_car_that_drives_off_ahead_and_returns_to_the_lane() {
+        let t = pit_track();
+        let (mut m, mut p, i) = latched_in_leave(&t, 100.0);
+        p.t = 12.5;
+        p.speed = 3.0;
+        // Moving, but below the release speed: still latched.
+        let slow = car(14.0, 15.0, 0.9);
+        m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
+        m.bypass(std::iter::once(slow), &t, Some(&i), &p, 2.36, 1.0);
+        assert_eq!(m.bypass_id(), Some(1));
+        // Driving off ahead: let go, and back to the lane.
+        let gone = car(14.0, 15.0, 5.0);
+        m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
+        let b = m
+            .bypass(std::iter::once(gone), &t, Some(&i), &p, 2.36, 1.0)
+            .unwrap();
+        assert_eq!(m.bypass_id(), None);
+        assert_eq!(b.target_t, Some(15.0));
+    }
+
+    #[test]
+    fn the_bypass_holds_its_side_of_a_car_moving_while_alongside() {
+        let t = pit_track();
+        let (mut m, mut p, i) = latched_in_leave(&t, 100.0);
+        p.t = 12.5;
+        let alongside = car(1.0, 15.0, 5.0);
+        m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
+        let b = m
+            .bypass(std::iter::once(alongside), &t, Some(&i), &p, 2.36, 1.0)
+            .unwrap();
+        assert_eq!(m.bypass_id(), Some(1));
+        assert_eq!(b.target_t, Some(12.5));
+    }
+
+    #[test]
+    fn the_bypass_ends_at_the_end_of_the_zone_whatever_it_was_doing() {
+        let t = pit_track();
+        // Latched, the standing car still ahead.
+        let (mut m, mut p, i) = latched_in_leave(&t, 100.0);
+        p.t = 12.5;
+        p.s = 121.0;
+        m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
+        let c = car(14.0, 15.0, 0.0);
+        assert_eq!(m.bypass(std::iter::once(c), &t, Some(&i), &p, 2.36, 1.0), None);
+        assert_eq!(m.bypass_id(), None);
+        // On the way back to the lane.
+        let (mut m, mut p, i) = latched_in_leave(&t, 100.0);
+        p.t = 12.5;
+        let past = car(-7.0, 15.0, 0.0);
+        m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
+        let b = m.bypass(std::iter::once(past), &t, Some(&i), &p, 2.36, 1.0);
+        assert_eq!(b.unwrap().target_t, Some(15.0));
+        p.s = 121.0;
+        m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
+        assert_eq!(m.bypass(std::iter::once(past), &t, Some(&i), &p, 2.36, 1.0), None);
     }
 
     #[test]

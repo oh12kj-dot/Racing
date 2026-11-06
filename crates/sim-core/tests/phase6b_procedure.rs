@@ -531,3 +531,149 @@ fn p11_weave_guard() {
     assert!(s.max_lane_dev_far <= 1.0);
     assert_eq!(s.contact, 0);
 }
+
+/// P12 (contract section 16): the standing car a leaving car has latched on drives off.
+#[test]
+#[ignore = "preregistered fixture"]
+fn p12_the_latched_car_drives_off() {
+    const K: u32 = 8;
+    const DEAD_S: f64 = 3960.0;
+    let mut w = world(true);
+    let def = pit_def();
+    let length = w.track().length();
+    // Car 0 stands on the lane ahead of box 8, with no call yet; its box is behind it, so that
+    // when it is called it leaves at once, along the lane and out of the zone.
+    spawn_at(&mut w, DEAD_S, def.lane_t);
+    spawn_at(&mut w, def.box_s(K, length), def.box_t);
+    let mut p = PitWiring::new(
+        &w,
+        def,
+        fixture_rules(),
+        PitPlan {
+            stop_lap: vec![NEVER, NEVER],
+            tyre_time_s: vec![TYRE_TIME_S; 2],
+            box_index: vec![5, K],
+        },
+    );
+    p.ctl.call_now(1, 0, 0);
+    let (mut moved, mut back) = (None::<u64>, None::<u64>);
+    let (mut worst_lane, mut outside, mut contact) = (0.0f64, 0u64, 0u64);
+    let mut left_at = None::<u64>;
+    while w.vehicles()[1].laps_completed < 2 && w.sim_tick() < 60 * 60 * 6 {
+        let tick = w.sim_tick();
+        p.update(&mut w, Some(0), &|_| false);
+        let ego_t = w.vehicles()[1].coord.t;
+        if left_at.is_none() && p.ctl.is_released(1) && ego_t < 14.0 {
+            // Beside the standing car, so the bypass is on: it drives off.
+            left_at = Some(tick);
+            p.ctl.call_now(0, tick, 0);
+        }
+        let holds = [left_at.is_none().then_some(STATIONARY_HOLD), None];
+        w.step_sim_tick_with_overrides(&holds);
+        let (a, e) = (&w.vehicles()[0], &w.vehicles()[1]);
+        if bodies_overlap(a, e) {
+            contact += 1;
+        }
+        if p.ctl.is_called(1) && wheels_vs_limits(w.track(), e).0 {
+            outside += 1;
+        }
+        if left_at.is_some() {
+            if moved.is_none() && a.vehicle.state().forward_speed() > 1.0 {
+                moved = Some(w.sim_tick());
+            }
+            if p.ctl.is_called(1) && def.in_limit_zone(e.coord.s, length) {
+                worst_lane = worst_lane.max((e.coord.t - def.lane_t).abs());
+            }
+            if moved.is_some() && back.is_none() && (e.coord.t - def.lane_t).abs() <= 0.4 {
+                back = Some(w.sim_tick());
+            }
+        }
+    }
+    let back_s = match (moved, back) {
+        (Some(a), Some(b)) => b.saturating_sub(a) as f64 / 60.0,
+        _ => f64::INFINITY,
+    };
+    let e = &w.vehicles()[1];
+    println!(
+        "P12: left at {left_at:?} moved {moved:?} back on the lane {back_s:.1} s after it moved; \
+         largest |t - lane| in the zone {worst_lane:.2}; outside {outside} contact {contact} \
+         outcome {:?} laps {}",
+        p.ctl.outcome(1),
+        e.laps_completed
+    );
+    assert!(left_at.is_some(), "the bypass never came on");
+    assert!(back_s <= 10.0);
+    assert!(worst_lane <= def.lane_half_width);
+    assert_eq!(outside, 0);
+    assert_eq!(contact, 0);
+    assert!(e.laps_completed >= 2);
+    assert!(!p.ctl.wants_retire(1));
+}
+
+/// P13 (contract section 16): a called car stands before the limit zone.
+#[test]
+#[ignore = "preregistered fixture"]
+fn p13_called_car_stands_before_the_zone() {
+    // On the track, and on the entry road's overlay.
+    let cases: Vec<(f64, f64, bool)> = vec![(3500.0, 0.0, false), (3770.0, 12.0, true)];
+    let rows = par_map(&cases, |&(s, t, on_pit)| {
+        let mut w = world(true);
+        spawn_at(&mut w, s, t);
+        let mut p = PitWiring::new(
+            &w,
+            pit_def(),
+            fixture_rules(),
+            PitPlan {
+                stop_lap: vec![NEVER],
+                tyre_time_s: vec![TYRE_TIME_S],
+                box_index: vec![5],
+            },
+        );
+        p.ctl.call_now(0, 0, 0);
+        let mut rc = RaceControl::new(&[0.0], rc_config());
+        rc.try_transition(RaceState::Gridded).unwrap();
+        rc.try_transition(RaceState::Countdown).unwrap();
+        let (mut retired, mut withdrawn, mut green) = (None::<u64>, None::<u64>, None);
+        let surface_ok =
+            (w.track().surface_at(w.vehicles()[0].coord) == sim_track::SurfaceKind::PitLane) == on_pit;
+        while w.sim_tick() < 60 * 60 * 5 {
+            let tick = w.sim_tick();
+            let e = &w.vehicles()[0];
+            let snaps = [sim_race::CarSnapshot {
+                laps: e.laps_completed,
+                s: e.coord.s,
+            }];
+            rc.update(tick, &snaps);
+            if green.is_none() && rc.state() == RaceState::Green {
+                green = Some(tick);
+            }
+            p.update(&mut w, green, &|i| rc.is_retired(i));
+            for (_, what) in p.race_control(&mut w, &mut rc, tick) {
+                if what == "retired" {
+                    retired = Some(tick);
+                }
+                if what == "withdrawn" {
+                    withdrawn = Some(tick);
+                }
+            }
+            w.step_sim_tick_with_overrides(&[Some(STATIONARY_HOLD)]);
+        }
+        let r = retired.map(|x| x as f64 / 60.0);
+        let wd = withdrawn.map(|x| x as f64 / 60.0);
+        let ok = surface_ok
+            && r.is_some_and(|x| (179.9..=181.0).contains(&x))
+            && if on_pit {
+                wd.is_some_and(|x| x <= 241.0)
+            } else {
+                wd.is_none()
+            }
+            && p.ctl.state(0) == PitState::Dnf;
+        println!(
+            "P13 s {s} t {t}: {} surface ok {surface_ok} retired {r:?} s withdrawn {wd:?} s state {:?}",
+            if ok { "ok  " } else { "FAIL" },
+            p.ctl.state(0)
+        );
+        ok
+    });
+    assert!(rows.iter().all(|x| *x));
+}

@@ -359,3 +359,46 @@ So **section 13's reading is observed, and the exit give-way (old contract 10.1)
 **Result of run 3.** Mixed and T4 pass. T8 fails criterion 2 by one light contact. It went to the user, no further amendment. See `docs/phase-6b-results.md`.
 
 **Decision.** The user accepted 6B with notes (2026-11-06), T8 recorded as failed. Audit APPROVED WITH NOTES. Open items in `docs/phase-6b-results.md`. In section 14, Amendment 1's code acts only with the white-line guard not tripping.
+
+## 16. Fixes of the audit's three heaviest notes (Opus, 2026-11-06, at the user's request)
+
+**Authority.** The user's words: "3件を修正". Limited to the three changes below. Written by the session that wrote the code, so it is **not an independent design**; section 16.6 requires an independent audit.
+
+### 16.1 The white-line guard ends the give-way with a live conflict
+
+**Evidence.** `diag-procedure-t8-guard.txt`: at T8 tick 104588 the hold ends with the other car 6.9 m ahead. **Change.** The guard keeps its meaning only on the road (`PitLaneDef::on_road`): there the road is apart from the track. Past the road it never ends the hold: the offset becomes `clamp(width_left - line_t, 0, 4)`, equal to 4 m wherever the old guard passed, and continuous at the old guard's edge. Nothing else of the give-way changes.
+
+**Falsifier.** In a T8 replay the hold goes on past tick 104588 until the conflict ends. If it does not, the guard was not the cause (the record says timing and elimination), and this goes to the user.
+
+**Known limit, not fixed.** The offset is taken at the car, the target ahead of it, so a line swinging left can carry the car somewhat past the white line, as in the old trace (t 7.45 against 7.0). Criteria 1b and 12 judge it.
+
+### 16.2 The bypass's latch is not bounded
+
+**Change.** The latch ends also when (a) the latched car moves at 1.0 m/s or more and is ahead of the bodies' overlap, or (b) the car leaves the limit zone, which also ends the return to the lane. A car moving alongside stays latched until (a), the existing end, or (b). In (b) the Controller has the car, which has been the case for the existing end too. **Corrects section 7.4's "End".**
+
+### 16.3 A called car before the limit zone has no deadline
+
+**Change.** A called car that has not entered the limit zone 180 s after its call `wants_retire`, by the wiring's existing path. It is not a forced release: released far before the box, the bay tracker would own the car on the track. It has no outcome; retired, it is `Dnf` (F1 exempts it).
+
+**Corrects section 7.2's bound:** from the call to the zone at most 180 s, then retired. In the zone, 180 + 60 s, then retired. A retired car on the pit surface is withdrawn after 60 s. A retired car off it stays as any retired car on the circuit (section 8), and the bound is on the car's stop, not on the car's presence. A queue reaching back past the zone's start waits under this deadline; that is a judgement, a stop of 180 s before the zone having no sign in any run.
+
+### 16.4 Preregistered acceptance
+
+**New fixtures** (`phase6b_procedure.rs`, seed as 10.4):
+
+| id | Set-up | Criterion |
+|---|---|---|
+| P12 | Car leaving box 8, a car standing on the lane 50 m on, called when the first is beside it (t < 14), so that it leaves along the lane | Back within 0.4 m of the lane within 10 s of the other moving; `|t - lane_t| <= 3.5` in the zone while called; 0 wheels outside while called; 0 contact; next lap completed; no retire. **Shown to fail with 16.2 taken out: 125 ticks outside, 6.96 m off the lane** |
+| P13 | A called car held standing at s 3500 (track) and s 3770 (entry road) | Retired at 179.9-181 s; on the pit surface withdrawn by 241 s; off it not withdrawn; state `Dnf` |
+
+**Races, labelled run 4.** Everything: workspace, P1-P8, S1, S2, S2b, P9-P13, R1, R2, mixed, T1-T10, REG, F4, perf. New unseen seeds: T11 `0x6B0A_000B` (R2 field), T12 `0x6B0A_000C` (mixed field), in the pool. Pool of 360 stops, the table's percentages rounded down: ServedOffMark <= 16, Unserved <= 3, UnsafeRelease <= 3, pit contact <= 6, forced <= 2 (a fixed count, as before). All other seeds are seen. **No row is relaxed. T8's criterion 2 must pass; it failed in run 3.**
+
+**Off path.** No call, or no pit lane: no new arithmetic. C8 and the goldens guard it.
+
+### 16.5 Stop
+
+**Any preregistered check that fails in run 4 goes to the user. No further amendment without asking.** The acceptance of 6B stands as it was; a failed run 4 means these fixes are not accepted, and it does not reopen the rest.
+
+### 16.6 After the run
+
+One independent Opus audit (frozen area): diff, this section, evidence.
