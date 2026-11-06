@@ -63,7 +63,7 @@ Phase 6A は ACCEPTED WITH NOTES（ユーザー判断 2026-11-04、[結果](docs
 - [x] REJOIN 修正（[契約](docs/rejoin-fix.md) §12、[結果](docs/rejoin-fix-results.md)）: ACCEPTED WITH NOTES（ユーザー判断 2026-11-05）。最終コード 80ca278。S1 と F-DENSE は不合格のまま、F-OFF の窓と Beached の `d_in` は緩めたまま。
 - [ ] 候補: REJOIN の深い低速スライド（全ロックで約 9.4 m/s を保ったまま外へ滑る。新旧でほぼ同じ、R2 car 21 で 25.4 m。F-BEACH の基準走行の car 3 は 120 s 後も t -254 m の芝の上）。別タスク。
 - [x] 6B（ピット、DNF）: ACCEPTED WITH NOTES（ユーザー判断 2026-11-06、Opus audit APPROVED WITH NOTES）。[現行契約](docs/phase-6b-pit-procedure.md)、[結果](docs/phase-6b-results.md)。T8 の基準 2 は不合格のまま記録。
-- [x] 6B の重い注記 3 件の修正（契約 §16、e631065、run 5 全合格、監査 APPROVED WITH NOTES）。ユーザーの受け入れ判断待ち。
+- [x] 6B の重い注記 3 件の修正（契約 §16、e631065、run 5 全合格、監査 APPROVED WITH NOTES、ユーザーが受け入れ 2026-11-06）。
 - [ ] 6B の残りの注記（[結果の Open](docs/phase-6b-results.md)）: 薄いマージン 2 件、小さな残り、バイパス解除後の戻り、出口道路の並走ラッチ、期限とレース状態。ピットの `sim-ffi` / `sim-wasm` 配線と撤去車の描画も未実装。
 
 追い抜き v2（study §3）は保留。Phase 6 の前後どちらに置くかはユーザーが決める。

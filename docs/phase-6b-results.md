@@ -8,7 +8,7 @@ Contract: [phase-6b-pit-procedure.md](phase-6b-pit-procedure.md), which replaces
 
 ## Fixes of audit notes 1-3 (user's request "3件を修正", 2026-11-06): runs 4 and 5
 
-Contract section 16. Code e631065 (fixes 6e21aa1, correction e631065). **The acceptance above is of c0b9348, and T8's failure in run 3 stays on record below. These fixes have not been accepted by the user.**
+Contract section 16. Code e631065 (fixes 6e21aa1, correction e631065). **Accepted by the user on 2026-11-06 ("受け入れる"), with the Open items below. T8's failure in run 3, on c0b9348, stays on record below.**
 
 **Run 5 (e631065), the final code, and run 4 (6e21aa1): every preregistered check passes.**
 
