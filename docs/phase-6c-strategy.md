@@ -24,7 +24,7 @@ Each car has a strategist that chooses when to box inside the window and how har
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | Median [s] | +0.06 | +0.08 | +53.6 | +8.0 | -0.57 | -1.15 | -1.24 | -1.39 | -1.24 | -1.00 | -0.72 |
 
-So pit loss is about 62 s. A car stopping n laps before an equal rival gains roughly 0.6, 1.7, 3.0, 4.4 s for n = 1, 2, 3, 4, and pays about 0.05 s per lap of tyre age for the rest of the race. **The undercut exists in the physics, it is worth a few seconds, and it is partly paid back. No model change is needed.** Rank changes and stint fade are already emergent.
+So pit loss is about 62 s. A car stopping n laps before an equal rival gains roughly 0.6, 1.7, 3.0, 4.4 s for n = 1, 2, 3, 4, and pays about 0.05 s per lap of tyre age for the rest of the race. **The undercut exists in the physics, it is worth a few seconds, and it is partly paid back. No model change is needed.** Rank changes and stint fade are already emergent. (Written before F-U, section 10.1, which adds a threshold.)
 
 ## 3. Boundaries (CRITICAL invariants)
 
@@ -43,15 +43,15 @@ So pit loss is about 62 s. A car stopping n laps before an equal rival gains rou
 At the car's crossing of lap L, if it has not been called:
 
 1. **Plan.** L has reached the car's planned lap (a draw skewed to the window's opening, as section 2's statement says).
-2. **Undercut.** The car ahead on the same lap has not stopped, and the gap to it is below `G(n) x aggression`. `G(n)` sums `loss x a_k` over n = 3 laps, where `loss` is the own fade (recent laps against the stint's best) and `a` the warm-up table. The call stores the rival for scoring.
-3. **Cover.** The car behind, within `G(n)` a lap ago, has been seen on the pit lane, and this car has not stopped.
+2. **Undercut.** The car ahead on the same lap has not stopped, and the gap to it plus 3.0 s (section 10.1) is below `G(n) x aggression`. `G(n)` sums `loss x a_k` over n = 4 laps, where `loss` is the own fade (recent laps against the stint's best) and `a` the warm-up table. The call stores the rival for scoring. It moves the stop forward at most 1-2 laps from the car's plan (a draw).
+3. **Cover.** The car behind, within `G(n)` a lap ago, has been seen on the pit lane, and this car has not stopped. Same limit on moving the stop.
 4. **Traffic delay.** A plan stop (not 2 or 3) would rejoin within 1.5 s behind a car, by the pit-loss prior and the timing, and at least one more lap fits the window: stay out, at most twice. This is the overcut that exists here: section 2 shows no pace overcut, since fresh tyres are quicker from the second lap.
 
 A box needs the call gate of that lap to fall in the window. Otherwise it waits for the next lap.
 
 **Pace, one mode per lap:**
-- **Push:** the lap of a box; the two laps after the stop; closing on a car under 1.0 s with no stop pending; the last three laps with a car within 2 s.
-- **Save:** at least 5 laps into a stint, more than 4 s from the car ahead and behind, not in the last three laps.
+- **Push:** the lap of a box; the two laps after the stop; on a car under 1.0 s, for 3 laps, then 5 of rest; the last three laps with a car within 2 s.
+- **Save:** at least 5 laps into a stint, more than 3 s from the car ahead and behind, not in the last three laps.
 - **Normal:** otherwise.
 
 ## 5. Which of 6B's Open items must close for this to mean anything
@@ -60,7 +60,7 @@ Numbers as in `phase-6b-results.md`.
 
 - **Item 4 (the entry's wide runs): stays open.** The strategist doesn't change how a car drives the entry. Clustered stops might raise the count, and the check below sees that.
 - **Item 10 (deadlines ignore race state): stays open.** 6C has no safety car, and `Aborted` isn't used.
-- **Item 12, the 6-of-6 gate: stays open, the gate unchanged.** T9, T11 and REG already sit at the gate, so a strategy race over it would not say whether strategy caused it. **Enters scope, labelled: each acceptance seed also runs with no strategist (the control), so such a failure can be attributed.** That is a measurement. It relaxes nothing: a failure stays a failure.
+- **Item 12, the 6-of-6 gate: stays open, the gate unchanged.** T9, T11 and REG already sit at the gate, so a strategy race over it would not say whether strategy caused it. **Enters scope, labelled: each acceptance seed also runs with no strategist (the control), so such a failure can be attributed.** That is a measurement. Section 10.2 then found the gate failing in controls, and it is a comparison for 6C.
 - **Item 12, the 180 s margin: enters scope as a measurement only.** The largest time from call to zone is logged and checked (section 7). The deadline doesn't change.
 - **Items 7 and 8 of the same list (the return after a bypass, a car alongside on the exit road):** stay open. Item 11 (rows never seen nonzero) stays open.
 
@@ -75,7 +75,7 @@ Numbers as in `phase-6b-results.md`.
 
 **Runs.** Twelve 60-minute races on new seeds, six each of the R2 field and the mixed field, with the strategist; the same twelve with none (control); one strategy race rerun for digest equality; half-field pairs (section 7.4).
 
-**7.1 Must hold, per race, same thresholds as 6B's run 5.** Criteria 1, 11, 12, 2, 3, 6, 13, 14, 7, 4, 5, the same gates. Pool of 288 strategy stops, the same rates: ServedOffMark <= 13, Unserved <= 2, UnsafeRelease <= 2, pit contact <= 5, forced <= 2. Every car stops once, in the window.
+**7.1 Must hold, per race, same thresholds as 6B's run 5.** Criteria 1, 2, 3, 6, 13, 14, 7, 5, the same gates. **Criteria 4, 11, 12 become a comparison with the control: a relaxation made before the runs, section 10.2.** Pool of 288 strategy stops, the same rates: ServedOffMark <= 13, Unserved <= 2, UnsafeRelease <= 2, pit contact <= 5, forced <= 2. Every car stops once, in the window.
 
 **7.2 Must hold, once.**
 - Off path: T1 with no strategist at 126000 ticks has digest `0x98adbba4c873d670`, e631065's. C8 on R2 as before.
@@ -105,6 +105,67 @@ As before. Failure 1 gets one Opus amendment, preregistered before the rerun. Fa
 
 One independent Opus audit after the runs (frozen crate touched, new subsystem): diff, this contract, evidence.
 
-## 10. Frozen numbers
+## 10. Frozen numbers (before any acceptance seed ran)
 
-Completed before the first acceptance run.
+### 10.1 What exploration found
+
+Seeds `0x6C0E_xxxx`, 20 races and 2 reruns, constants changed between batches. **All numbers here are measured, not sourced.**
+
+**The first version failed.** With the undercut as section 4 first wrote it, 20 of 24 cars boxed on the window's first lap, 0 of 69 undercuts worked, pit contact failed criterion 14 in 1 race, rear-end contact criterion 2 in 1. Changes after it:
+
+| Change | Why |
+|---|---|
+| An undercut or a cover moves a stop at most 1-2 laps (a draw) | Stops the whole train boxing together |
+| An undercut needs `gap + 3.0 s < gain`, over 4 laps | See below |
+| Attack push: 3 laps, then 5 of rest | Push was 48 % of all laps |
+| Plan weights 0.22, 0.20, 0.18, 0.15, 0.12, 0.08, 0.05; Save gap 3 s | Spread, and Save nearly never happened |
+
+**The undercut has a threshold.** Two equal cars: a 1.35 s gap flips at 4 laps apart, 1.53 s at 5, 2.57 s at 6; below that the attacker ends about 1 s behind, and above it about 4 s ahead. The rival rejoins from the road before its out-lap's loss is taken, and **nothing passes on track: overtaking v2 is out of scope, and after the stops the order almost never changes (mean |rank change| from 2220 s to the finish, 0.00-0.08).** So the undercut is sharper here than in real racing, where a car on warm tyres could pass one on cold tyres on the out-lap. **The only source of position change in a race is the stops. Labelled as a limit of the result.**
+
+**Pace.** F-P: Push -0.35 s/lap, wear +3.9 %. Save +0.35 s/lap, wear -5.0 %.
+
+### 10.2 A finding that changes 7.1: controls fail too
+
+**Six of the twelve races of the last batch failed criteria 4, 11 or 12, and the arm with no strategist failed in 3 of its 4** (seeds 21, 22, 24), on 6B's final code path. The rerun of seed 1 and of seed 22 gives equal digests (`0xb77f369409edcb74`, `0x74fce6f8f2baaab0`), so this isn't a change in the code. Over all eight control races so far it is 3 of 8. 6B's 17 races of run 5 had none, **so 6B's acceptance measured a rate that is too good.**
+
+What they show: excursions of up to 54 s and 45 m, at about 1700-1870 s. Some start from a side contact where a car from the pit merges (s 1060-1100, the area of T8). Others follow a blue-flag move (flags 12-105 in those races, against 0-36 otherwise), once stops have spread the field to nearly a lap. **Not diagnosed further: it is out of 6C's scope and has its own Open item in the results.** No car retired in any of them.
+
+**What this does to the acceptance, labelled as a relaxation, made before the runs:** criteria 4, 11, 12 can't be per-race gates for 6C, because no strategist passes them when the control doesn't. They become a comparison with the control (10.4). **The gates themselves don't change, every race's verdict is still reported, and a strategy race failing them still counts as failing them.** All other criteria stay per-race gates.
+
+### 10.3 Must hold
+
+- **Per race, unchanged gates:** criteria 1, 2, 3, 5, 6, 7, 13, 14.
+- **Pool of 288 strategy stops:** ServedOffMark <= 13, Unserved <= 2, UnsafeRelease <= 2, pit contact <= 5, forced <= 2. Every car stops once, in the window. The rates are 6B's.
+- **Once:** T1, no strategist, 126000 ticks, digest `0x98adbba4c873d670`. R2 no strategist against the pits-off reference, equal up to its first call. Rerun of `0x6C0A_0001` with strategy, digest equal. Workspace, 6B's fixtures. Perf: strategy against none on R2, ratio <= 1.10.
+- **Largest time from call to zone <= 120 s.** Exploration: 21.2 s.
+- **Fixtures:** F-P, lap difference 0.2-1.5 s each way and Save wears less. F-U, as `F_U_CASES`, and open-road gain over 3 laps 1.5-5.0 s.
+
+### 10.4 No worse than control, twelve pairs
+
+Each is a pool comparison of strategy against control on the same seeds.
+
+| Row | Limit |
+|---|---|
+| Races failing any of criteria 4, 11, 12 | strategy <= control + 2 |
+| 1b episodes, total | strategy <= control x 1.25 + 6 |
+| Episodes with a peak > 8 m, total | strategy <= control + 3 |
+| Contact runs after tick 1000, total | strategy <= control x 1.5 + 5 |
+
+### 10.5 Behaviour, pool (estimates, not sourced rates, against one team principal's statement and the physics measured here)
+
+| Row | Band | Exploration, 4 races |
+|---|---|---|
+| Stops on a race's first two stop laps | 40-90 % | 62-79 % |
+| Largest share on one lap | <= 70 % | 46-54 % |
+| Distinct stop laps, each race | >= 3 | 5-6 |
+| Undercut attempts | >= 30 in 12 races | 36 in 4 |
+| Undercuts that worked | 5-60 % | 17 % |
+| Mean |rank change| before window to finish | 0.5-4.0 | 0.92-2.00 (control 1.08-2.83) |
+| Push share of laps | <= 45 % | 32 % |
+| Normal share | >= 40 % | 64 % |
+| Save share | >= 1 % | 4 % |
+| **Does it pay:** places gained, strategy against the same car's control in half-field pairs, mean | +0.2 to +3.0 | +0.63 (n 48, sd 2.70) |
+
+**Runs:** strategy and control on `0x6C0A_0001..6` (R2 field) and `0x6C0A_0007..C` (mixed). Half-field pairs (odd, even) on `0x6C0A_0001..3` and `0x6C0A_0007..9`: 144 car comparisons.
+
+**Failing any row of 10.3 to 10.5 is a failure for the stop rule.** The bands were chosen after seeing the exploration numbers on other seeds. So they say whether the acceptance seeds behave like the exploration, not whether the behaviour is realistic in itself: there is no sourced rate for that.

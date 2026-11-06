@@ -638,3 +638,309 @@ fn pb2_pooled() {
         "R.1a pooled gates failed: {failures:?}"
     );
 }
+
+// ---------------------------------------------------------------------------------------
+// Phase 6C (`docs/phase-6c-strategy.md` section 10). Evidence: target/pb2-accept-6c.
+// ---------------------------------------------------------------------------------------
+
+const C6_DIR: &str = "pb2-accept-6c";
+
+fn c6_dir() -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target")
+        .join(C6_DIR)
+}
+
+fn c6_mixed(n: u64) -> bool {
+    n >= 7
+}
+
+/// One acceptance race: `PB2_6C_RUN` = "<n>,<arm>", n in 1..=12 selects seed 0x6C0A_000n.
+#[test]
+#[ignore = "Phase 6C acceptance race, preregistered in section 10"]
+fn pb2_6c_run() {
+    let spec = std::env::var("PB2_6C_RUN").expect("PB2_6C_RUN");
+    let (n, arm) = spec.split_once(',').unwrap();
+    let n: u64 = n.parse().unwrap();
+    let label: &'static str = Box::leak(format!("6c_{n:02}_{arm}").into_boxed_str());
+    let strategy = match arm {
+        "all" | "again" => crate::phase6b::StrategyArm::All,
+        "odd" => crate::phase6b::StrategyArm::Odd,
+        "even" => crate::phase6b::StrategyArm::Even,
+        "none" => crate::phase6b::StrategyArm::None,
+        _ => panic!("arm"),
+    };
+    let result = runner::run(&runner::RunOptions {
+        seed: 0x6C0A_0000 + n,
+        ticks: identity::DURATION_SIM_TICKS,
+        dir: C6_DIR,
+        label,
+        require_exposure: false,
+        mixed: c6_mixed(n),
+        consumables: Some(sim_core::ConsumablesConfig::race_default()),
+        pits: true,
+        strategy,
+    });
+    println!("{}", result.summary);
+    for c in &result.criteria {
+        println!(
+            "CRITERION {} {}: {} -- {}",
+            c.number,
+            c.name,
+            if c.pass { "PASS" } else { "FAIL" },
+            c.detail
+        );
+    }
+}
+
+/// Perf: R2 with strategists against none (section 10.3).
+#[test]
+#[ignore = "Phase 6C perf"]
+fn pb2_6c_perf() {
+    let mut wall = Vec::new();
+    for strategy in [
+        crate::phase6b::StrategyArm::None,
+        crate::phase6b::StrategyArm::All,
+    ] {
+        let start = std::time::Instant::now();
+        let _ = runner::run(&runner::RunOptions {
+            seed: identity::SEED_R2,
+            ticks: identity::DURATION_SIM_TICKS,
+            dir: "pb2-perf-6c",
+            label: "perf",
+            require_exposure: false,
+            mixed: false,
+            consumables: Some(sim_core::ConsumablesConfig::race_default()),
+            pits: true,
+            strategy,
+        });
+        wall.push(start.elapsed().as_secs_f64());
+    }
+    let ratio = wall[1] / wall[0];
+    println!(
+        "PERF none {:.1} s, strategy {:.1} s, ratio {ratio:.3} (gate <= 1.10)",
+        wall[0], wall[1]
+    );
+    assert!(ratio <= 1.10);
+}
+
+/// The number right after `key` in `text`.
+fn c6_num_after(text: &str, key: &str) -> Option<f64> {
+    let rest = &text[text.find(key)? + key.len()..];
+    let end = rest
+        .find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
+        .unwrap_or(rest.len());
+    rest[..end].parse().ok()
+}
+
+#[derive(Default)]
+struct C6Race {
+    /// (arm, pre, final, call to zone, modes)
+    cars: Vec<(bool, i64, i64, f64, [f64; 3])>,
+    /// Stop lap of each box decision.
+    stop_laps: Vec<u32>,
+    undercuts: Vec<bool>,
+    undercut_attempts: u32,
+    failing: Vec<u32>,
+    episodes: f64,
+    big: f64,
+    contact_runs: f64,
+    pit: Vec<u32>,
+}
+
+fn c6_read(n: u64, arm: &str) -> C6Race {
+    let dir = c6_dir();
+    let label = format!("6c_{n:02}_{arm}");
+    let read = |ext: &str| {
+        std::fs::read_to_string(dir.join(format!("{label}.{ext}")))
+            .unwrap_or_else(|_| panic!("{label}.{ext}"))
+    };
+    let mut r = C6Race::default();
+    for l in read("strat").lines() {
+        if l.starts_with("CAR ") {
+            let a = c6_num_after(l, " arm ").unwrap() == 1.0;
+            let pre = c6_num_after(l, " pre ").unwrap() as i64;
+            let fin = c6_num_after(l, " final ").unwrap() as i64;
+            let cz = c6_num_after(l, " call_zone ").unwrap();
+            let m = &l[l.find("modes [").unwrap() + 7..l.len() - 1];
+            let v: Vec<f64> = m.split(", ").map(|x| x.parse().unwrap()).collect();
+            r.cars.push((a, pre, fin, cz, [v[0], v[1], v[2]]));
+        } else if l.starts_with("BOX ") {
+            r.stop_laps.push(c6_num_after(l, " lap ").unwrap() as u32);
+            if l.contains("Undercut") {
+                r.undercut_attempts += 1;
+            }
+        } else if l.starts_with("UNDERCUT ") {
+            r.undercuts.push(l.ends_with("true"));
+        }
+    }
+    let sum = read("summary.txt");
+    for l in sum.lines() {
+        if let Some(rest) = l.strip_prefix("criterion ") {
+            let num: u32 = rest.split_whitespace().next().unwrap().parse().unwrap();
+            if l.contains("): FAIL") {
+                r.failing.push(num);
+            }
+            if num == 11 {
+                r.episodes = c6_num_after(l, "episodes ").unwrap_or(0.0);
+            }
+            if num == 12 {
+                r.big = c6_num_after(l, "episodes with a peak > 8 m ").unwrap_or(0.0);
+            }
+        }
+        if let Some(t) = l.strip_prefix("  tick ").filter(|t| t.contains(" depth ")) {
+            let tick: u64 = t.split(':').next().unwrap().parse().unwrap_or(0);
+            if tick > 1000 {
+                r.contact_runs += 1.0;
+            }
+        }
+    }
+    r.pit = read("pitrow")
+        .split_whitespace()
+        .map(|x| x.parse().unwrap())
+        .collect();
+    r
+}
+
+/// The pool of section 10: reads what the races wrote.
+#[test]
+#[ignore = "Phase 6C pool, after the races"]
+fn pb2_6c_pool() {
+    let mut ok = true;
+    let mut row = |name: &str, pass: bool, detail: String| {
+        ok &= pass;
+        println!("POOL {name}: {} -- {detail}", if pass { "PASS" } else { "FAIL" });
+    };
+    let seeds: Vec<u64> = (1..=12).collect();
+    let all: Vec<C6Race> = seeds.iter().map(|&n| c6_read(n, "all")).collect();
+    let none: Vec<C6Race> = seeds.iter().map(|&n| c6_read(n, "none")).collect();
+    // 10.3 per race.
+    let hard = [1u32, 2, 3, 5, 6, 7, 13, 14];
+    let bad: Vec<(u64, Vec<u32>)> = seeds
+        .iter()
+        .zip(&all)
+        .map(|(&n, r)| {
+            (
+                n,
+                r.failing.iter().copied().filter(|c| hard.contains(c)).collect(),
+            )
+        })
+        .filter(|x: &(u64, Vec<u32>)| !x.1.is_empty())
+        .collect();
+    row("10.3 hard criteria, every strategy race", bad.is_empty(), format!("{bad:?}"));
+    let mut pit = vec![0u32; 6];
+    for r in &all {
+        for (a, b) in pit.iter_mut().zip(&r.pit) {
+            *a += b;
+        }
+    }
+    let limits = [13u32, 2, 2, 5, 2];
+    let names = ["ServedOffMark", "Unserved", "UnsafeRelease", "pit contact", "forced"];
+    for k in 0..5 {
+        row(
+            names[k],
+            pit[k] <= limits[k],
+            format!("{} of {} stops (limit {})", pit[k], pit[5], limits[k]),
+        );
+    }
+    row("ended stops", pit[5] == 288, format!("{}", pit[5]));
+    let cz = all
+        .iter()
+        .flat_map(|r| r.cars.iter().map(|c| c.3))
+        .fold(0.0f64, f64::max);
+    row("call to zone <= 120 s", cz <= 120.0, format!("largest {cz:.1} s"));
+    let digest = |l: &str| {
+        std::fs::read_to_string(c6_dir().join(format!("{l}.digest")))
+            .unwrap()
+    };
+    row(
+        "rerun digest",
+        digest("6c_01_all") == digest("6c_01_again"),
+        digest("6c_01_again").trim().to_string(),
+    );
+    // 10.4.
+    let fails = |v: &[C6Race]| {
+        v.iter()
+            .filter(|r| r.failing.iter().any(|c| [4, 11, 12].contains(c)))
+            .count()
+    };
+    let total = |v: &[C6Race], f: &dyn Fn(&C6Race) -> f64| v.iter().map(f).sum::<f64>();
+    let (fa, fn_) = (fails(&all), fails(&none));
+    row("races failing 4, 11 or 12", fa <= fn_ + 2, format!("strategy {fa}, control {fn_}"));
+    let (a, b) = (total(&all, &|r| r.episodes), total(&none, &|r| r.episodes));
+    row("1b episodes", a <= b * 1.25 + 6.0, format!("strategy {a}, control {b}"));
+    let (a, b) = (total(&all, &|r| r.big), total(&none, &|r| r.big));
+    row("peaks > 8 m", a <= b + 3.0, format!("strategy {a}, control {b}"));
+    let (a, b) = (total(&all, &|r| r.contact_runs), total(&none, &|r| r.contact_runs));
+    row("contact runs after tick 1000", a <= b * 1.5 + 5.0, format!("strategy {a}, control {b}"));
+    // 10.5.
+    let mut laps: Vec<u32> = Vec::new();
+    let mut distinct_min = u32::MAX;
+    let (mut first_two, mut largest, mut stops) = (0.0, 0.0f64, 0.0);
+    for r in &all {
+        let mut d: Vec<u32> = r.stop_laps.clone();
+        d.sort_unstable();
+        let first = d.first().copied().unwrap_or(0);
+        first_two += d.iter().filter(|&&l| l <= first + 1).count() as f64;
+        stops += d.len() as f64;
+        let mut u = d.clone();
+        u.dedup();
+        distinct_min = distinct_min.min(u.len() as u32);
+        for x in &u {
+            let n = d.iter().filter(|l| *l == x).count() as f64 / d.len().max(1) as f64;
+            largest = largest.max(n);
+        }
+        laps.extend(d);
+    }
+    let share = first_two / stops;
+    row("first two window laps", (0.40..=0.90).contains(&share), format!("{:.1} %", share * 100.0));
+    row("largest share on a lap", largest <= 0.70, format!("{:.1} %", largest * 100.0));
+    row("distinct stop laps", distinct_min >= 3, format!("least {distinct_min}"));
+    let att: u32 = all.iter().map(|r| r.undercut_attempts).sum();
+    row("undercut attempts", att >= 30, format!("{att}"));
+    let scored: Vec<bool> = all.iter().flat_map(|r| r.undercuts.iter().copied()).collect();
+    let worked = scored.iter().filter(|x| **x).count() as f64 / scored.len().max(1) as f64;
+    row(
+        "undercuts that worked",
+        (0.05..=0.60).contains(&worked),
+        format!("{:.1} % of {}", worked * 100.0, scored.len()),
+    );
+    let rank = |v: &[C6Race]| {
+        let (mut t, mut n) = (0.0, 0.0);
+        for r in v {
+            for c in &r.cars {
+                t += (c.1 - c.2).abs() as f64;
+                n += 1.0;
+            }
+        }
+        t / n
+    };
+    let (ra, rn) = (rank(&all), rank(&none));
+    row("mean |rank change|", (0.5..=4.0).contains(&ra), format!("strategy {ra:.2}, control {rn:.2}"));
+    let mut m = [0.0; 3];
+    for c in all.iter().flat_map(|r| &r.cars) {
+        for k in 0..3 {
+            m[k] += c.4[k];
+        }
+    }
+    let t: f64 = m.iter().sum();
+    row("Push share", m[0] / t <= 0.45, format!("{:.1} %", m[0] / t * 100.0));
+    row("Normal share", m[1] / t >= 0.40, format!("{:.1} %", m[1] / t * 100.0));
+    row("Save share", m[2] / t >= 0.01, format!("{:.1} %", m[2] / t * 100.0));
+    let mut diffs: Vec<f64> = Vec::new();
+    for n in [1u64, 2, 3, 7, 8, 9] {
+        let (o, e) = (c6_read(n, "odd"), c6_read(n, "even"));
+        for i in 0..o.cars.len() {
+            let (on, off) = if o.cars[i].0 { (o.cars[i], e.cars[i]) } else { (e.cars[i], o.cars[i]) };
+            diffs.push(((off.2 - off.1) - (on.2 - on.1)) as f64);
+        }
+    }
+    let mean = diffs.iter().sum::<f64>() / diffs.len().max(1) as f64;
+    let sd = (diffs.iter().map(|d| (d - mean).powi(2)).sum::<f64>() / diffs.len().max(1) as f64).sqrt();
+    row(
+        "does it pay",
+        (0.2..=3.0).contains(&mean),
+        format!("{mean:+.3} places, n {}, sd {sd:.2}", diffs.len()),
+    );
+    assert!(ok, "Phase 6C pool failed");
+}
