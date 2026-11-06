@@ -1,0 +1,2 @@
+PERF pits off 1108.1 s, pits on 1122.2 s, ratio 1.013 (gate <= 1.10)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 53 filtered out; finished in 2230.29s

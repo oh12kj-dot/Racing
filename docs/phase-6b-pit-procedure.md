@@ -355,3 +355,5 @@ So **section 13's reading is observed, and the exit give-way (old contract 10.1)
 **Rerun, labelled run 3.** Everything: workspace, P1-P8, S1, S2, S2b, P9-P11, R1, R2, mixed, T1-T8, REG, F4, perf. **New unseen seeds:** T9 `0x6B0A_0009` (R2 field), T10 `0x6B0A_000A` (mixed field), in the pool. Pool of 312 stops, the table's percentages rounded down: ServedOffMark <= 14, Unserved <= 2, UnsafeRelease <= 2, pit contact <= 5, forced <= 2. T1-T8 and R1, R2, mixed are seen seeds.
 
 **Stop.** **Any preregistered check that fails in run 3 goes to the user. No further amendment without asking.** After a pass, one independent Opus audit.
+
+**Result of run 3.** Mixed and T4 pass. T8 fails criterion 2 by one light contact. It went to the user, no further amendment. See `docs/phase-6b-results.md`.
