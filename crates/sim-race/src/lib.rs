@@ -25,6 +25,7 @@ mod grid;
 mod lap_timer;
 mod pit;
 mod state;
+mod strategy;
 mod timing;
 
 pub use blue_flag::{BlueFlag, BlueFlagAuthority, BlueFlagCar, BlueFlagConfig, BlueFlagError};
@@ -35,4 +36,8 @@ pub use grid::{
 pub use lap_timer::{LapTime, LapTimer, SectorTime};
 pub use pit::{PitCarInput, PitControl, PitPlan, PitRules, PitState, PitViolation, StopOutcome};
 pub use state::{release_tick, CarSnapshot, RaceConfig, RaceControl, RaceState, TransitionError};
+pub use strategy::{
+    BoxDecision, BoxReason, OwnReading, PaceMode, PublicCar, StrategyAi, StrategyCall,
+    StrategyConfig,
+};
 pub use timing::RaceTiming;

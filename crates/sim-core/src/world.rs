@@ -513,6 +513,14 @@ impl World {
         }
     }
 
+    /// A strategist's pace mode for car `id` (Phase 6C): a bias on the driver's own `pace`.
+    /// Race-team input, not physics (invariant 1).
+    pub fn set_pace_bias(&mut self, id: VehicleId, bias: f64) {
+        if let Some(Some(d)) = self.drivers.get_mut(id.0) {
+            d.set_pace_bias(bias);
+        }
+    }
+
     /// The car's current pit call (read-only).
     pub fn pit_call(&self, id: VehicleId) -> Option<PitInstruction> {
         self.pit_calls.get(id.0).copied().flatten()

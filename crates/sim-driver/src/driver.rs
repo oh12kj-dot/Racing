@@ -160,6 +160,8 @@ pub(crate) fn select_gap_law(
 pub struct Driver {
     blue_flag: BlueFlagTransport,
     model: DriverModel,
+    /// The driver's own `pace`, once a pace bias has been set.
+    pace_base: Option<f64>,
     state: DriverState,
     envelope: PerformanceEnvelope,
     perception: Perception,
@@ -254,6 +256,7 @@ impl Driver {
         Ok(Driver {
             blue_flag: BlueFlagTransport::new(preview_delay),
             model,
+            pace_base: None,
             state: DriverState::initial(),
             envelope: PerformanceEnvelope::from_params(params),
             perception,
@@ -1041,6 +1044,13 @@ impl Driver {
     /// 能力値（読み出し）。
     pub fn model(&self) -> &DriverModel {
         &self.model
+    }
+
+    /// A strategist's pace mode (Phase 6C): the model's `pace` becomes the driver's own plus
+    /// `bias`, within `0..=1`. Only the target speed's scale reads it, under every existing cap.
+    pub fn set_pace_bias(&mut self, bias: f64) {
+        let base = *self.pace_base.get_or_insert(self.model.pace);
+        self.model.pace = (base + bias).clamp(0.0, 1.0);
     }
     /// Latest discrete authority perception; no yielding/compliance assertion.
     pub fn blue_flag_status(&self) -> BlueFlagStatus {

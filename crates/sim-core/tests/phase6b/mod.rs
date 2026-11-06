@@ -5,7 +5,10 @@
 
 use sim_core::{VehicleEntry, VehicleId, World};
 use sim_driver::PitInstruction;
-use sim_race::{PitCarInput, PitControl, PitPlan, PitRules, RaceControl};
+use sim_race::{
+    OwnReading, PaceMode, PitCarInput, PitControl, PitPlan, PitRules, PitState, PublicCar, RaceControl,
+    StrategyAi,
+};
 use sim_track::{PitLaneDef, Track};
 use sim_vehicle::{ServiceRequest, WheelIndex};
 
@@ -151,6 +154,101 @@ impl PitWiring {
     /// Cars holding a pit call, for filtering blue flags.
     pub fn holds_call(&self, i: usize) -> bool {
         self.held_call[i]
+    }
+}
+
+/// Which cars have a strategist (Phase 6C).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StrategyArm {
+    /// Nobody: the random plan, as 6B.
+    None,
+    /// Every car.
+    All,
+    /// Odd cars; even cars keep the random plan.
+    Odd,
+    /// Even cars; odd cars keep the random plan.
+    Even,
+}
+
+impl StrategyArm {
+    /// Whether car `i` has a strategist.
+    pub fn has(self, i: usize) -> bool {
+        match self {
+            StrategyArm::None => false,
+            StrategyArm::All => true,
+            StrategyArm::Odd => i % 2 == 1,
+            StrategyArm::Even => i % 2 == 0,
+        }
+    }
+}
+
+/// The driver's pace bias of each mode (contract section 10).
+pub const PACE_BIAS_PUSH: f64 = 0.10;
+pub const PACE_BIAS_SAVE: f64 = -0.10;
+
+/// Connects the strategists to the timing they may see and to the calls they may make.
+pub struct StrategyWiring {
+    pub ai: StrategyAi,
+    pub mode_laps: Vec<[u32; 3]>,
+    mode: Vec<PaceMode>,
+}
+
+impl StrategyWiring {
+    pub fn new(ai: StrategyAi, n: usize) -> StrategyWiring {
+        StrategyWiring {
+            ai,
+            mode_laps: vec![[0; 3]; n],
+            mode: vec![PaceMode::Normal; n],
+        }
+    }
+
+    /// One tick, before the pit wiring's update, which then acts on a box call the same tick.
+    pub fn update(
+        &mut self,
+        world: &mut World,
+        pit: &mut PitWiring,
+        green: Option<u64>,
+        retired: &dyn Fn(usize) -> bool,
+    ) {
+        let tick = world.sim_tick();
+        let field: Vec<PublicCar> = world
+            .vehicles()
+            .iter()
+            .enumerate()
+            .map(|(i, e)| PublicCar {
+                laps: e.laps_completed,
+                on_pit: world.track().surface_at(e.coord) == sim_track::SurfaceKind::PitLane,
+                stopped: matches!(pit.ctl.state(i), PitState::Released | PitState::Done),
+                retired: retired(i),
+            })
+            .collect();
+        let own: Vec<Option<OwnReading>> = (0..field.len())
+            .map(|i| {
+                world.dash(VehicleId(i)).map(|d| OwnReading {
+                    stint_laps: d.stint_laps,
+                })
+            })
+            .collect();
+        for (i, call) in self.ai.update(tick, green, &field, &own) {
+            if call.box_this_lap {
+                pit.ctl.set_stop_lap(i, field[i].laps);
+            }
+            if call.pace_mode != self.mode[i] {
+                self.mode[i] = call.pace_mode;
+                let bias = match call.pace_mode {
+                    PaceMode::Push => PACE_BIAS_PUSH,
+                    PaceMode::Normal => 0.0,
+                    PaceMode::Save => PACE_BIAS_SAVE,
+                };
+                world.set_pace_bias(VehicleId(i), bias);
+            }
+            let slot = match call.pace_mode {
+                PaceMode::Push => 0,
+                PaceMode::Normal => 1,
+                PaceMode::Save => 2,
+            };
+            self.mode_laps[i][slot] += 1;
+        }
     }
 }
 

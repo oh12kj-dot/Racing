@@ -28,6 +28,7 @@ fn go(label: &'static str, seed: u64, require_exposure: bool, mixed: bool) {
         mixed,
         consumables: None,
         pits: false,
+        strategy: crate::phase6b::StrategyArm::None,
     });
     println!("{}", result.summary);
     for c in &result.criteria {
@@ -108,6 +109,7 @@ fn go_6a(label: &'static str, seed: u64, mixed: bool) {
         mixed,
         consumables: cfg,
         pits: false,
+        strategy: crate::phase6b::StrategyArm::None,
     });
     println!("{}", result.summary);
     // Every criterion is printed before any assertion (all are evaluated even if one fails).
@@ -172,6 +174,7 @@ fn go_6b_ticks(label: &'static str, seed: u64, mixed: bool, ticks: u64) {
         mixed,
         consumables: Some(sim_core::ConsumablesConfig::race_default()),
         pits: true,
+        strategy: crate::phase6b::StrategyArm::None,
     });
     println!("{}", result.summary);
     let mut failing = Vec::new();
@@ -202,13 +205,19 @@ fn pb2_6b_explore() {
     let label: &'static str = Box::leak(format!("x{seed}").into_boxed_str());
     let result = runner::run(&runner::RunOptions {
         seed: u64::from_str_radix(&seed, 16).unwrap(),
-        ticks: 126_000,
+        ticks: std::env::var("PB2_EXPLORE_TICKS").map_or(126_000, |t| t.parse().unwrap()),
         dir: "pb2-explore-6b",
         label,
         require_exposure: false,
         mixed: std::env::var("PB2_EXPLORE_MIXED").is_ok(),
         consumables: Some(sim_core::ConsumablesConfig::race_default()),
         pits: true,
+        strategy: match std::env::var("PB2_EXPLORE_ARM").as_deref() {
+            Ok("all") => crate::phase6b::StrategyArm::All,
+            Ok("odd") => crate::phase6b::StrategyArm::Odd,
+            Ok("even") => crate::phase6b::StrategyArm::Even,
+            _ => crate::phase6b::StrategyArm::None,
+        },
     });
     println!("{}", result.summary);
     for c in &result.criteria {
@@ -237,6 +246,7 @@ fn pb2_6b_diag() {
         mixed: v[2] == "1",
         consumables: Some(sim_core::ConsumablesConfig::race_default()),
         pits: true,
+        strategy: crate::phase6b::StrategyArm::None,
     });
 }
 
@@ -256,6 +266,7 @@ fn pb2_6b_perf() {
             mixed: false,
             consumables: Some(sim_core::ConsumablesConfig::race_default()),
             pits,
+            strategy: crate::phase6b::StrategyArm::None,
         });
         wall.push(start.elapsed().as_secs_f64());
     }

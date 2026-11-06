@@ -420,6 +420,17 @@ impl PitControl {
         })
     }
 
+    /// Sets the lap from which a car is due: a strategist's box call (Phase 6C). The window and
+    /// the last call stay as they are.
+    pub fn set_stop_lap(&mut self, i: usize, lap: u32) {
+        self.plan.stop_lap[i] = lap;
+    }
+
+    /// The tick a called car first entered the limit zone.
+    pub fn zone_entered_tick(&self, i: usize) -> Option<u64> {
+        self.cars[i].zone_entered
+    }
+
     /// Calls car `i` now, wherever it is (fixtures that start a car near its box).
     pub fn call_now(&mut self, i: usize, tick: u64, services_done: u32) {
         let car = &mut self.cars[i];
@@ -806,7 +817,11 @@ mod tests {
         c.update(1000 + 180 * 60, Some(0), &[me]);
         assert!(c.wants_retire(0));
         assert_eq!(c.state(0), PitState::Called);
-        assert_eq!(c.outcome(0), None, "not a stop's end: the retirement ends it");
+        assert_eq!(
+            c.outcome(0),
+            None,
+            "not a stop's end: the retirement ends it"
+        );
     }
 
     #[test]

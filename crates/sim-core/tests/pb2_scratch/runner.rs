@@ -1413,6 +1413,11 @@ impl ConsumableWatch {
         );
         // Informative (M6 evidence): lap-time spread over the stint, position changes.
         let mut info = String::new();
+        for (i, lt) in self.lap_times.iter().enumerate() {
+            let row: Vec<String> = lt.iter().map(|x| format!("{x:.2}")).collect();
+            info += &format!("LAPS {i} {}
+", row.join(" "));
+        }
         let mut all_laps: Vec<f64> = Vec::new();
         let mut slopes: Vec<f64> = Vec::new();
         for lt in &self.lap_times {
@@ -1472,6 +1477,18 @@ impl ConsumableWatch {
 // The run
 // ---------------------------------------------------------------------------------------
 
+/// Classification order: car indices, best first (invariant 7).
+fn rank_order(world: &World) -> Vec<usize> {
+    let mut o: Vec<usize> = (0..world.vehicles().len()).collect();
+    o.sort_by(|&a, &b| {
+        let (ea, eb) = (&world.vehicles()[a], &world.vehicles()[b]);
+        (eb.laps_completed, eb.coord.s)
+            .partial_cmp(&(ea.laps_completed, ea.coord.s))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    o
+}
+
 pub struct RunOptions {
     pub seed: u64,
     pub ticks: u64,
@@ -1490,6 +1507,8 @@ pub struct RunOptions {
     /// Phase 6B: pit lane, stops and DNF (`docs/phase-6b-pits.md`). Needs consumables. Adds
     /// criteria 6 and 7.
     pub pits: bool,
+    /// Phase 6C: which cars have a strategist.
+    pub strategy: crate::phase6b::StrategyArm,
 }
 
 #[derive(Clone, Debug)]
@@ -1663,13 +1682,36 @@ pub fn run(opts: &RunOptions) -> RunResult {
             &world,
             crate::phase6b::pit_def(),
             crate::phase6b::race_rules(),
-            sim_race::PitPlan::for_field(
-                &Rng::from_seed(opts.seed).derive("pits"),
-                N,
-                crate::phase6b::RACE_STOP_LAPS,
-            ),
+            {
+                let mut plan = sim_race::PitPlan::for_field(
+                    &Rng::from_seed(opts.seed).derive("pits"),
+                    N,
+                    crate::phase6b::RACE_STOP_LAPS,
+                );
+                for i in (0..N).filter(|&i| opts.strategy.has(i)) {
+                    plan.stop_lap[i] = u32::MAX;
+                }
+                plan
+            },
         )
     });
+    let mut strategy_wiring = (opts.pits && opts.strategy != crate::phase6b::StrategyArm::None)
+        .then(|| {
+            let rules = crate::phase6b::race_rules();
+            let active: Vec<bool> = (0..N).map(|i| opts.strategy.has(i)).collect();
+            crate::phase6b::StrategyWiring::new(
+                sim_race::StrategyAi::new(
+                    sim_race::StrategyConfig::race_default(),
+                    rules,
+                    rules.call_s / world.track().length(),
+                    &Rng::from_seed(opts.seed).derive("strategy"),
+                    &active,
+                ),
+                N,
+            )
+        });
+    let mut rank_pre: Option<Vec<usize>> = None;
+    let mut rank_post: Option<Vec<usize>> = None;
     let mut dnf_log: Vec<(u64, usize)> = Vec::new();
     let mut overlay_run = vec![0u32; N];
     let mut overlay_misuse: Vec<(u64, usize)> = Vec::new();
@@ -1789,7 +1831,16 @@ pub fn run(opts: &RunOptions) -> RunResult {
                 }
             }
             let retired: Vec<bool> = (0..N).map(|i| rc.is_retired(i)).collect();
+            if let Some(w) = strategy_wiring.as_mut() {
+                w.update(&mut world, p, green_tick, &|i| retired[i]);
+            }
             p.update(&mut world, green_tick, &|i| retired[i]);
+            if green_tick.is_some_and(|g| tick == g + 1490 * 60) {
+                rank_pre = Some(rank_order(&world));
+            }
+            if green_tick.is_some_and(|g| tick == g + 2220 * 60) {
+                rank_post = Some(rank_order(&world));
+            }
             for (i, what) in p.race_control(&mut world, &mut rc, tick) {
                 writeln!(log, "tick {tick}: car {i} {what}").unwrap();
                 if what == "retired" {
@@ -2912,6 +2963,47 @@ pub fn run(opts: &RunOptions) -> RunResult {
             ),
         )
         .unwrap();
+    if let Some(p) = pit_wiring.as_ref() {
+        // Phase 6C: the strategy report (read by the pool, whatever the arm).
+        let mut r = String::new();
+        let fin = rank_order(&world);
+        let pos = |o: &[usize], i: usize| o.iter().position(|&x| x == i).map_or(-1, |k| k as i64);
+        for i in 0..N {
+            let called = p.ctl.called_tick(i);
+            let call_zone = match (called, p.ctl.zone_entered_tick(i)) {
+                (Some(a), Some(b)) => b.saturating_sub(a) as f64 / 60.0,
+                _ => -1.0,
+            };
+            let start = 0i64;
+            let _ = start;
+            writeln!(
+                r,
+                "CAR {i} arm {} called {} call_zone {call_zone:.2} laps {} pre {} post {} final {} modes {:?}",
+                u8::from(opts.strategy.has(i)),
+                called.map_or(-1, |t| t as i64),
+                world.vehicles()[i].laps_completed,
+                rank_pre.as_ref().map_or(-1, |o| pos(o, i)),
+                rank_post.as_ref().map_or(-1, |o| pos(o, i)),
+                pos(&fin, i),
+                strategy_wiring.as_ref().map_or([0; 3], |w| w.mode_laps[i]),
+            )
+            .unwrap();
+        }
+        if let Some(w) = strategy_wiring.as_ref() {
+            for d in w.ai.decisions() {
+                writeln!(
+                    r,
+                    "BOX car {} lap {} tick {} reason {:?} gap {:.2} delays {}",
+                    d.car, d.lap, d.tick, d.reason, d.gap_s, d.delays
+                )
+                .unwrap();
+            }
+            for (a, b, ok) in w.ai.undercut_outcomes() {
+                writeln!(r, "UNDERCUT car {a} rival {b} worked {ok}").unwrap();
+            }
+        }
+        let _ = std::fs::write(dir_for_row.join(format!("{}.strat", opts.label)), r);
+    }
         let retired: Vec<usize> = (0..N).filter(|&i| rc.is_retired(i)).collect();
         let no_record: Vec<usize> = retired
             .iter()
