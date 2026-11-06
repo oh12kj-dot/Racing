@@ -90,10 +90,20 @@ pub struct StrategyConfig {
     pub warm: [f64; 4],
     /// Laps a rival is assumed to stay out after an undercut.
     pub undercut_laps: usize,
+    /// An undercut has to clear the rival's pit exit: the time it must gain beyond the gap [s].
+    /// The rival rejoins before its out-lap's loss is taken, and nothing passes it on track.
+    pub exit_margin_s: f64,
     /// Fade assumed at least [s].
     pub min_fade_s: f64,
     /// Aggression range: multiplies the gap an undercut or a cover is tried at.
     pub aggression: (f64, f64),
+    /// An undercut or a cover moves a car's stop forward at most this many laps (a draw from 1).
+    /// Without it the whole train boxes on the window's first lap (exploration).
+    pub forward_laps: u32,
+    /// Pushing on a car ahead lasts this many laps ...
+    pub attack_laps: u32,
+    /// ... and needs this many laps of rest before the next attack.
+    pub attack_rest_laps: u32,
     /// Rejoining this close behind a car counts as traffic [s].
     pub traffic_gap_s: f64,
     /// A plan stop is delayed by traffic at most this many laps.
@@ -120,15 +130,19 @@ impl StrategyConfig {
             lap_prior_s: 91.0,
             pit_loss_s: 62.0,
             warm: [0.7, 1.4, 1.5, 1.7],
-            undercut_laps: 3,
+            undercut_laps: 4,
+            exit_margin_s: 3.0,
             min_fade_s: 0.3,
             aggression: (0.6, 1.2),
+            forward_laps: 2,
+            attack_laps: 3,
+            attack_rest_laps: 5,
             traffic_gap_s: 1.5,
             max_delays: 2,
-            plan_weights: [0.30, 0.20, 0.15, 0.12, 0.10, 0.07, 0.06],
+            plan_weights: [0.22, 0.20, 0.18, 0.15, 0.12, 0.08, 0.05],
             push_close_s: 1.0,
             push_end_s: 2.0,
-            save_gap_s: 4.0,
+            save_gap_s: 3.0,
             save_min_stint: 5,
             end_laps: 3.0,
         }
@@ -140,6 +154,9 @@ struct Car {
     active: bool,
     planned_lap: u32,
     aggression: f64,
+    forward: u32,
+    attack_run: u32,
+    attack_rest: u32,
     crossings: Vec<u64>,
     pit_seen_tick: Option<u64>,
     pit_seen_lap: Option<u32>,
@@ -186,6 +203,9 @@ impl StrategyAi {
                     active,
                     planned_lap: first + offset,
                     aggression: r.range_f64(cfg.aggression.0, cfg.aggression.1),
+                    forward: r.range_i64(1, i64::from(cfg.forward_laps.max(1))) as u32,
+                    attack_run: 0,
+                    attack_rest: 0,
                     crossings: Vec::new(),
                     pit_seen_tick: None,
                     pit_seen_lap: None,
@@ -284,14 +304,15 @@ impl StrategyAi {
         let in_window = gate_t >= self.rules.window_open_s && gate_t <= self.rules.window_close_s;
         let waiting = !self.cars[i].boxed && !field[i].stopped && !field[i].on_pit;
         let mut reason = None;
+        let may_move = lap + self.cars[i].forward >= self.cars[i].planned_lap;
         if waiting && in_window {
-            if let Some((r, gap)) = ahead {
-                if gap < gain && !field[r].stopped && !field[r].on_pit {
+            if let Some((r, gap)) = ahead.filter(|_| may_move) {
+                if gap + self.cfg.exit_margin_s < gain && !field[r].stopped && !field[r].on_pit {
                     reason = Some((BoxReason::Undercut(r), gap));
                 }
             }
             if reason.is_none() {
-                if let Some((r, gap)) = behind {
+                if let Some((r, gap)) = behind.filter(|_| may_move) {
                     let came_in = self.cars[r]
                         .pit_seen_tick
                         .is_some_and(|k| tick.saturating_sub(k) as f64 <= lap_s * per_s);
@@ -330,7 +351,24 @@ impl StrategyAi {
         let gap_a = ahead.map(|a| a.1);
         let gap_b = behind.map(|b| b.1);
         let after_stop = field[i].stopped && own.is_some_and(|o| o.stint_laps <= 2);
-        let closing_on = gap_a.is_some_and(|g| g < self.cfg.push_close_s);
+        let close = gap_a.is_some_and(|g| g < self.cfg.push_close_s);
+        let closing_on = {
+            let car = &mut self.cars[i];
+            if car.attack_rest > 0 {
+                car.attack_rest -= 1;
+                false
+            } else if close {
+                car.attack_run += 1;
+                if car.attack_run >= self.cfg.attack_laps {
+                    car.attack_run = 0;
+                    car.attack_rest = self.cfg.attack_rest_laps;
+                }
+                true
+            } else {
+                car.attack_run = 0;
+                false
+            }
+        };
         let end_fight = closing
             && (gap_a.is_some_and(|g| g < self.cfg.push_end_s)
                 || gap_b.is_some_and(|g| g < self.cfg.push_end_s));
@@ -489,7 +527,8 @@ mod tests {
         let mut a = StrategyAi::new(cfg, rules(), 0.8, &Rng::from_seed(7), &vec![true; n]);
         for c in &mut a.cars {
             c.aggression = 1.0;
-            c.planned_lap = 99;
+            c.forward = 2;
+            c.planned_lap = 18;
         }
         a
     }
@@ -607,7 +646,7 @@ mod tests {
     #[test]
     fn a_car_close_behind_one_not_stopped_undercuts_and_far_behind_it_does_not() {
         let mut a = ai(2);
-        drive_to(&mut a, 17, &[0.0, 1.0]);
+        drive_to(&mut a, 17, &[0.0, 0.1]);
         assert!(decide_at(&mut a, 1, &[public(17), public(17)], 17).box_this_lap);
         assert_eq!(a.decisions()[0].reason, BoxReason::Undercut(0));
         let mut a = ai(2);
@@ -672,6 +711,35 @@ mod tests {
         let tick = *a.cars[0].crossings.last().unwrap();
         a.cars[1].pit_seen_tick = Some(tick - 60 * 200);
         assert!(!decide_at(&mut a, 0, &[public(17), public(16)], 17).box_this_lap);
+    }
+
+    #[test]
+    fn neither_an_undercut_nor_a_cover_moves_a_stop_further_than_its_forward_laps() {
+        let mut a = ai(2);
+        a.cars[1].planned_lap = 20;
+        drive_to(&mut a, 17, &[0.0, 0.1]);
+        assert!(!decide_at(&mut a, 1, &[public(17), public(17)], 17).box_this_lap);
+        let mut a = ai(2);
+        a.cars[0].planned_lap = 20;
+        drive_to(&mut a, 17, &[0.0, 1.0]);
+        let tick = *a.cars[0].crossings.last().unwrap();
+        a.cars[1].pit_seen_tick = Some(tick - 60);
+        assert!(!decide_at(&mut a, 0, &[public(17), public(16)], 17).box_this_lap);
+    }
+
+    #[test]
+    fn an_attack_on_a_car_ahead_lasts_three_laps_then_rests_five() {
+        let mut a = ai(2);
+        drive_to(&mut a, 8, &[0.0, 0.5]);
+        let f = [public(8), public(8)];
+        let modes: Vec<PaceMode> = (0..10)
+            .map(|_| decide_at(&mut a, 1, &f, 3).pace_mode)
+            .collect();
+        let pushes: Vec<bool> = modes.iter().map(|m| *m == PaceMode::Push).collect();
+        assert_eq!(
+            pushes,
+            [true, true, true, false, false, false, false, false, true, true]
+        );
     }
 
     #[test]

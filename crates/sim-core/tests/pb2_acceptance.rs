@@ -202,7 +202,8 @@ fn go_6b_ticks(label: &'static str, seed: u64, mixed: bool, ticks: u64) {
 #[ignore = "exploration, not an acceptance run"]
 fn pb2_6b_explore() {
     let seed = std::env::var("PB2_EXPLORE_SEED").expect("PB2_EXPLORE_SEED");
-    let label: &'static str = Box::leak(format!("x{seed}").into_boxed_str());
+    let arm = std::env::var("PB2_EXPLORE_ARM").unwrap_or_default();
+    let label: &'static str = Box::leak(format!("x{seed}{arm}").into_boxed_str());
     let result = runner::run(&runner::RunOptions {
         seed: u64::from_str_radix(&seed, 16).unwrap(),
         ticks: std::env::var("PB2_EXPLORE_TICKS").map_or(126_000, |t| t.parse().unwrap()),
