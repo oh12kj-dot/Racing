@@ -1,8 +1,10 @@
-# Phase 6B results — pit procedure works, out-lap merge fixed; STOPPED on one light contact in T8 (goes to the user)
+# Phase 6B results — ACCEPTED WITH NOTES (user's decision, 2026-11-06)
 
-Contract: [phase-6b-pit-procedure.md](phase-6b-pit-procedure.md), which replaces parts of [phase-6b-pits.md](phase-6b-pits.md). Preregistration f210d62, amendments 2a32835 and c0b9348. Evidence: `docs/evidence/phase-6b/`, files named `proc-*` and `diag-procedure-*`.
+Contract: [phase-6b-pit-procedure.md](phase-6b-pit-procedure.md), which replaces parts of [phase-6b-pits.md](phase-6b-pits.md). Preregistration f210d62, amendments 2a32835 and c0b9348, final code c0b9348. Evidence: `docs/evidence/phase-6b/`, files named `proc-*` and `diag-procedure-*`.
 
-**Status: not accepted.** One of 14 runs fails one preregistered row: T8, criterion 2, one rear-end contact of 5 ticks. The user set that any failure comes back with no further amendment. Nothing changed after the run. **The independent Opus audit has not run, because it follows a pass or the user's acceptance.**
+**Status: accepted with notes.** The user's words: "注記付きで受け入れ". **T8's criterion 2 stays recorded as FAILED.** It is a known out-lap incident, not relaxed. One independent Opus audit followed: **APPROVED WITH NOTES**, no invariant breach, no code defect that blocks acceptance; its one condition, a correction to this record, is done (section "The one failure").
+
+**Told to the user with the acceptance:** the reason first given for the give-way ending in T8 was wrong. See below.
 
 ## Run 3 (code c0b9348)
 
@@ -40,16 +42,18 @@ Workspace: 817 passed, 0 failed, 182 ignored. No golden re-frozen.
 
 **Perf row: PASS, one measurement.** R2, nothing else running: pits off 1108.1 s, pits on 1122.2 s, ratio 1.013 (gate <= 1.10). Whole-run wall time.
 
-## The one failure: T8
+## The one failure: T8 (corrected after the audit)
 
-(`diag-procedure-failure3.txt`, read-only replay.) Car 7 is on its out-lap, released 46 s earlier; car 5 is on the line.
+(`diag-procedure-failure3.txt`, `diag-procedure-t8-guard.txt`, read-only replays; contact log in `proc-run3-summary.txt`.) Car 7 is on its out-lap, released 46 s earlier; car 5 is on the line.
 
-1. The give-way works: car 7 holds off the line beside car 5 from before s 820 to about s 1030.
-2. Car 5 gets more than 8 m ahead, so the give-way ends correctly. Then, in the corner at s 1050-1100, car 5 slows (44-39 m/s) and car 7 (50-44 m/s) comes up beside it again while returning to the line.
-3. Car 7 comes across just ahead of car 5 with their bodies still overlapping: ticks 104714-104749, s 1127-1151, in several short touches. Speeds are 42 against 40 m/s, up to 43.6 against 35; car 5 is braking.
-4. **Both continue. No excursion, no episode over 8 m.**
+1. The give-way holds car 7 off the line beside car 5 from before s 820.
+2. **It lets go at tick 104588, s 1023, with the conflict still live: car 5 is 6.9 m ahead, inside the 8 m gate.** The earlier text here said car 5 had got more than 8 m ahead and the give-way ended correctly. **That was wrong.**
+3. **The cause is the white-line guard.** The give-way stops when `line t + 4 m` no longer fits inside the white line (7.0 m here). The racing line passes t 3.0 at s 1007, and with the 15-tick perception delay that matches the moment it lets go; nothing else changes then. The guard was added before preregistration to keep cars on the pit road. After the call, one `None` ends the hold for good, so a guard hit reads as "no conflict remains". **Timing and elimination, not a direct print of the guard's branch.**
+4. Car 7 returns to the line. In the corner at s 1050-1100 car 5 slows, and they come side by side.
+5. Touches, bodies overlapping for 14 ticks in three runs: tick 104714, side, 8 ticks, depth 0.050 m, car 7 in `Avoiding`; tick 104732, side, 1 tick; tick 104745, rear-end, **5 ticks, depth 0.008 m, the only ones criterion 2 counts**. The side contacts are in excluded windows.
+6. **Both continue. No excursion, no episode over 8 m.**
 
-**Read as a racing incident:** a car returning to its line a little too early, a light touch at low closing speed. **Read against the gate:** criterion 2 is zero-tolerance, unchanged and failed. It was not relaxed. T8 passed in run 2, so the amendment moved the event here.
+**Against the gate:** criterion 2 is zero-tolerance, unchanged and failed. T8 passed in run 2, so the amendment moved the event here.
 
 **Rates.** 1 such contact in 312 stops, 0.3% per stop. The contract's estimate of real pit-lane contact is 0.1-0.5%, wide by a factor of 3, with no sourced rate, and it does not cover the out-lap. The earlier merge event (2 in 264 stops, cars leaving the track at 65 m/s) is gone in this run.
 
@@ -76,16 +80,18 @@ Workspace: 817 passed, 0 failed, 182 ignored. No golden re-frozen.
 - **Added after the fact:** P8.
 - **Changed by the implementer before preregistration, not independently reviewed:** stand-off, 5 s limit on the release rule, the path deciding the parked rule, bypass steered by the tracker. All in the contract's 7.4; the audit has not seen them.
 
-## Open
+## Audit (independent Opus, read-only; no races run by it)
 
-- **T8's contact:** above.
-- **The entry's wide runs:** 2-6 per race, short.
-- **The real-world rates** in the contract are estimates with no sourced rate behind them.
-- **Rendering** must hide withdrawn cars. Not done.
-- **Audit:** not run.
+**APPROVED WITH NOTES.** Sound: invariants 1-8; off path has only pure discarded arithmetic (`heading_offset_at`, `psi_p`), no behaviour effect; `box_class`; the mask in contact, wake and perception; pool arithmetic; `pitrow` files fresh, 312 stops; episode counts. It did not run the workspace, did not verify C8 for run 3 (the raw data is not in the repository), and did not check real-world rates. The C8 and pool figures are now in `proc-run3-summary.txt`, as console output.
 
-## Recommended next step (needs the user)
+## Open, labelled (none blocks the acceptance; fixes not made)
 
-**Accept with notes, then run the independent audit.** Keep criterion 2 recorded as failed on T8, with this contact labelled as a known out-lap incident at about 0.3% per stop. Reasons: all 312 stops work, no car leaves the track through the merge, the contact is light, and the user judges incidents as probabilities against real racing. Three amendments on the merge have each moved the event, so a further one is a chase after a rare, light contact, with the same risk of moving it again. If the audit finds a blocking problem, it comes back.
-
-The other option: one more amendment so the returning car also waits while a car ahead is within reach and slower, then everything again. Possible, but I do not recommend it first.
+1. **White-line guard ends the give-way with a live conflict** (T8). A guard hit after the call should not end the hold for good.
+2. **The bypass's latch is not bounded by the latched car's motion or the zone** (`pit.rs`). In `Leave`, if the standing car drives off, the car keeps pursuing the lane's `t` past the road's edge at up to 8 m/s, with that car out of its assessment and REJOIN overwritten, for up to about 40 s. 0 of 312 race stops show it; P10 passes. **The more serious of the notes.** One of the implementer's unreviewed corrections.
+3. **A called car before the limit zone has no deadline and no stall rule.** Contract 7.2's "total bound for any car" is false between s 3300 and s 3780. Not seen in any run.
+4. **Two thin margins:** a standing car at t 14.5-14.59 gives the bypass clamp up to 0.09 m of overlap; the path rule can disregard a parked car when 0.4 m off the path towards it. S2 shows neither.
+5. **Small leftovers:** `psi_true` in the diagnostic prints the perceived heading error; `released_tick` is rewritten after an UnsafeRelease (0 in run 3); a doc comment displaced in `controller.rs`; read-only telemetry beyond the contract's list; `parked_clear` applies wherever a call is held, harmlessly.
+6. **Not in the product yet:** `PitWiring` lives in tests, so pit stops do not reach `sim-ffi` or `sim-wasm`; rendering must hide withdrawn cars.
+7. **The entry's wide runs:** 2-6 per race, up to 6.0 s, reaching s 3791, a little past the zone's start.
+8. **The real-world rates** in the contract are estimates with no sourced rate behind them.
+9. **Run 3's committed race lines are cut at 900 characters**, so the contract's per-car tables are only in `target/`.

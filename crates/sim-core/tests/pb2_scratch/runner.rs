@@ -1955,6 +1955,15 @@ pub fn run(opts: &RunOptions) -> RunResult {
                     let u = d.last_input();
                     let (ps, sf, dh) = d.steer_state();
                     let g = d.gap_speeds();
+                    // The white-line guard of the exit give-way, for the audit's finding 1.
+                    let line_t = world
+                        .racing_line_of_spec(&e.vehicle.params().name)
+                        .map(|l| l.trajectory().t_at(e.coord.s));
+                    eprintln!(
+                        "G {tick} c{c} line_t {:?} width_left {:.2}",
+                        line_t,
+                        world.track().frame_at(e.coord.s).width_left
+                    );
                     eprintln!(
                         "D {tick} c{c} gw {:?} s {:.2} t {:.3} v {:.2} he {:.3} psi_true {:.3} st {:.4} sr {:.4} sf {:.4} dh {:.4} th {:.2} br {:.2} slipR {:.3} rej {:?} phase {:?} ctl {:?} mode {:?} gs ({:.1},{:.1}) gap {:?} av {:?}",
                         d.pit_give_way(), e.coord.s, e.coord.t, st.forward_speed(),

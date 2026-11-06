@@ -357,3 +357,5 @@ So **section 13's reading is observed, and the exit give-way (old contract 10.1)
 **Stop.** **Any preregistered check that fails in run 3 goes to the user. No further amendment without asking.** After a pass, one independent Opus audit.
 
 **Result of run 3.** Mixed and T4 pass. T8 fails criterion 2 by one light contact. It went to the user, no further amendment. See `docs/phase-6b-results.md`.
+
+**Decision.** The user accepted 6B with notes (2026-11-06), T8 recorded as failed. Audit APPROVED WITH NOTES. Open items in `docs/phase-6b-results.md`. In section 14, Amendment 1's code acts only with the white-line guard not tripping.

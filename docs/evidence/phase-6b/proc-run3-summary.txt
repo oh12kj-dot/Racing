@@ -1,0 +1,17 @@
+# Run 3 summary, c0b9348: workspace, fixtures, pool, F4 (console output of the run).
+passed 817 failed 0 ignored 182
+c0b9348 fix: Phase 6B procedure Amendment 2 before run 3: the exit give-way looks along the whole path
+docs/evidence/phase-6b/proc-fixtures-p-run3.txt:test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 107.34s
+docs/evidence/phase-6b/proc-fixtures-p-run3.txt:test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 3.41s
+docs/evidence/phase-6b/proc-fixtures-s-run3.txt:test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 222.14s
+POOL ServedOffMark: 0 of 312 stops (limit 14), T only 0 of 240: PASS
+POOL Unserved: 0 of 312 stops (limit 2), T only 0 of 240: PASS
+POOL UnsafeRelease: 0 of 312 stops (limit 2), T only 0 of 240: PASS
+POOL pit contact: 0 of 312 stops (limit 5), T only 0 of 240: PASS
+POOL forced: 0 of 312 stops (limit 2), T only 0 of 240: PASS
+F4 T1 rerun digest equal: true
+# C8: samples 3600; first differing sample tick 93240, car 4 only; 1554 samples equal before it; first call tick 92400.
+# T8 contact log (target/pb2-accept-6b/6b_t8.summary.txt):
+tick 104714: cars 5-7 side depth 0.050 axis 3 at s=1126.3 modes Following/Avoiding excluded true attributable false (within limits true/true)
+tick 104732: cars 5-7 side depth 0.001 axis 3 at s=1138.3 modes Following/Avoiding excluded true attributable false (within limits true/true)
+tick 104745: cars 5-7 rear-end depth 0.008 axis 1 at s=1146.4 modes Following/FreeAir excluded false attributable false (within limits true/true)

@@ -20,11 +20,11 @@
   - 不合格のまま（ユーザー判断の対象。合格に書き換えない）: S1、F-DENSE（D1 姿勢から脱出なし、41 s で Beached）。
   - 緩めた基準: F-OFF の採点範囲（結果を見た後、35 s は FAIL、20 s は PASS）、Beached の `d_in` 条件（race 行）。F-EDGE は判定なし（配置が収束しない）。
   - §4: R2 は最初の進入の不一致（tick 133428）までハッシュ一致。TASK-4-9 登録 run は古い source hash で実行不可、代替 probe の digest は旧と最終で一致。task4_4 (b) は通常テストで合格（以前の「一致しない見込み」は誤り）。
-- **Phase 6B（ピット、DNF）は STOPPED（Amendment 2 後の T8 の軽い接触 1 件、ユーザー判断待ち）。** 現行契約 [docs/phase-6b-pit-procedure.md](docs/phase-6b-pit-procedure.md)（[docs/phase-6b-pits.md](docs/phase-6b-pits.md) の一部を置換）、結果 [docs/phase-6b-results.md](docs/phase-6b-results.md)。コード c0b9348。
-  - ピット手順は全シードで合格: P1〜P8、S1（全ボックス 120 ストップ）、S2、P9〜P11、312 ストップ全部 Served on mark、ピット接触 0、速度超過 0、REG（`0x6B0E_0021`）の退場 0。C8 合格、F4 合格、perf 1.013（PASS）。アウトラップ合流でコース外へ出る事象は解消。
-  - 不合格: T8 の基準 2（追突 5 tick、1 件）。アウトラップの車がライン復帰の際に車体の重なったまま前へ入る軽い接触で、双方走行継続、コース外なし。
-  - Opus audit は未実施。実装者の事前登録前修正 4 点は未監査。
-- **次の作業**: ユーザー判断。推奨は T8 を不合格のまま記録して注記付きで受け入れ、その後に独立 Opus audit。範囲外: 深い低速スライド（TODO）、追い抜き v2（study §3）。
+- **Phase 6B（ピット、DNF）は ACCEPTED WITH NOTES（ユーザー判断 2026-11-06「注記付きで受け入れ」、独立 Opus audit は APPROVED WITH NOTES）。** 現行契約 [docs/phase-6b-pit-procedure.md](docs/phase-6b-pit-procedure.md)（[docs/phase-6b-pits.md](docs/phase-6b-pits.md) の一部を置換）、結果 [docs/phase-6b-results.md](docs/phase-6b-results.md)。コード c0b9348。
+  - 312 ストップ全部 Served on mark、ピット接触 0、速度超過 0、全ボックス掃引合格、`0x6B0E_0021` の退場 0、C8、F4、perf 1.013 合格。
+  - 不合格のまま（合格に書き換えない）: T8 の基準 2（追突 5 tick、双方走行継続）。出口の譲りが白線判定で早く切れる。
+  - 未修正の注記 9 件は結果文書の Open。重い順に、譲りの白線判定、バイパスのラッチが相手の動きで解けない、エントリー前のコール車に期限がない。ピットはまだテスト配線のみで `sim-ffi` / `sim-wasm` に届いていない。
+- **次の作業**: 6B の Open の修正、または Phase 6C（戦略）の判断はユーザー。範囲外のまま: 深い低速スライド（TODO）、追い抜き v2（study §3）。
 - レース受け入れ runner: `crates/sim-core/tests/pb2_acceptance.rs`（実行方法は study §5、約 24 分）。
 
 ## 証拠と限界
