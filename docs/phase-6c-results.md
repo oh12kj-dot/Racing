@@ -1,0 +1,73 @@
+# Phase 6C results — STOPPED, NOT ACCEPTED (2026-11-07)
+
+Contract: [phase-6c-strategy.md](phase-6c-strategy.md), ADR-0016. Frozen at c69cda1, before any acceptance seed ran. Evidence: `docs/evidence/phase-6c/`. Nothing here is pushed.
+
+**Status: not accepted. Goes to the user under the stop rule, with no amendment.** One preregistered row failed. One half-field race collapsed: all 24 cars retired. The independent audit: **REJECTED as acceptance, the strategist's boundaries sound.** Its recommendation, adopted: an amendment to the strategist would be tuning after the freeze that hides a defect elsewhere, and the fix is outside the scope granted.
+
+## Failures
+
+| What | Result | Limit |
+|---|---|---|
+| **Contact runs after tick 1000 (10.4)** | Strategy 14, control 5 as run. **12 and 4 with duplicate log lines removed** | 12.5 as run, 11 corrected: **fails either way** |
+| **Race 7 odd, hard criteria 7 and 5** (and 4, 11, 12) | All 24 cars retired by the stall rule | 10.3 says per race. **The pool as run only read the all-strategy arm: the row was added after the run** |
+
+**The contact row.** Five of the 12 are one pair, cars 18 and 21 in seed 7, at s 3253-3279, depth at most 0.078 m, no incident. Without them it is 7. That explains the row. It doesn't excuse it.
+
+**Race 7 odd.** Car 15 (strategy) starts a blue-flag move with no flag window at tick 106770, and from about tick 110000 runs at 13-16 m/s, in `FreeAir`, with nothing ahead of it, for at least 25000 ticks (traced). Cars behind it can't pass and form a convoy (mode `Avoiding`, cars 1 and 18 traced), flags spread, and at about tick 134000 the field gridlocks near s 1000 and stalls out.
+
+- **Cause: inferred, not proven.** The audit reads the speeds as `yielding.rs`'s Hold cap (lines 1428, 1451, 1458): no time bound, and any follower sustains it. The trace shows a car slow in `FreeAir`, consistent with that. The yield state itself has no reader, so it wasn't seen.
+- **Whose defect.** The mechanism is in blue-flag yielding, which 6C did not touch. **But "not a strategy defect" overstates it.** The strategist raises the exposure: on the same seeds 329 flags with strategy against 183 in control; window-less Outward starts below 35 m/s in 10 of 29 strategy-arm races against 1 of 29 in races taken as control. No control race has collapsed. It is reachable there by code reading, and wasn't observed.
+
+## What passed
+
+| Check | Result |
+|---|---|
+| Workspace | 846 passed, 0 failed |
+| 6B's fixtures; F-P; F-U | All pass. Push -0.35 s/lap and wear +3.9 %; Save +0.35 s/lap and wear -5.0 %. Open-road undercut gains 2.80 s over 3 laps |
+| Off path | T1 digest `0x98adbba4c873d670`, equal to e631065. R2 hashes byte-identical to 6B's run 5; first differ from pits-off after the first call |
+| Rerun digest; perf | Equal; ratio 1.042 |
+| 12 strategy races, hard criteria 1, 2, 3, 5, 6, 7, 13, 14 | All pass |
+| 288 strategy stops | ServedOffMark, Unserved, UnsafeRelease, pit contact, forced: all 0 |
+| Largest time from call to zone | 21.3 s (limit 120): the 180 s margin is large |
+| Races failing 4, 11 or 12 | Strategy 2, control 1 |
+| 1b episodes | Strategy 42, control 48. **Vacuous as run, a parser bug (0 and 0), corrected afterwards** |
+| Peaks > 8 m | Strategy 2, control 1 |
+
+**Behaviour, bands estimated from exploration, not from real rates.**
+
+| Row | Result | Band |
+|---|---|---|
+| First two stop laps | 69.9 % | 40-90 % |
+| Largest share on one lap | 66.7 % | <= 70 %. **Thin, see Open 2** |
+| Undercuts tried, worked | 93, 16.1 % | >= 30, 5-60 % |
+| Mean |rank change| | 1.26 (control 1.33) | 0.5-4.0 |
+| Push, Normal, Save | 33.2, 63.2, 3.6 % | <= 45, >= 40, >= 1 |
+| **Does it pay** | **+0.292 places, n 144, sd 2.89; +0.417 without seed 7. Per seed: +1.25, +0.17, -0.25, -0.33, 0, +0.92** | +0.2 to +3.0 |
+
+**"Does it pay" passes its band but is unproven.** The standard error is at least 0.24, and cars in a race aren't independent. The strategist isn't shown to beat random stop laps.
+
+## Relaxed or changed, labelled
+
+1. **Criteria 4, 11, 12 are a comparison with the control, not per-race gates**, decided before the runs (section 10.2). Its basis was 3 of 8 controls failing; on the acceptance seeds it was 1 of 12, so the relaxation was broader than the runs needed. Each race's verdict stays in `races.txt`.
+2. **Changed after the runs, all stricter or neutral, none flips a verdict:** the episodes parser, duplicate contact lines, the half-field row.
+3. **The first strategist failed in exploration** and was retuned there (section 10.1): nothing tuned after the freeze.
+4. **The evidence about the 6B acceptance:** 3 of 8 exploration controls and 1 of 12 acceptance controls fail criteria 4, 11 or 12 on 6B's code, against 0 of 17 in 6B's run 5. **6B's clean result is better than the rate.** Pooled here: 4 of 20.
+
+## Limits of the result
+
+- **Only stops change the order:** mean |rank change| from 2220 s to the finish is 0.00-0.08. Overtaking v2 is out of scope, so a car on warm tyres can't pass one on cold tyres on the out-lap, and the undercut is sharper than in real racing: below its threshold the attacker stays about 1 s behind, above it about 4 s ahead.
+- **No sourced rate** for stop-lap distribution or undercut success. Only the window (25-35 min) and one team principal's statement. The bands test resemblance to exploration, not realism.
+- **The app was not run:** pits and strategy live in test wiring.
+
+## Audit (independent Opus, read-only; no races run by it)
+
+**Sound, by its reading:** nothing but public timing and own readings reaches `strategy.rs`; the off path is untouched; `model.pace` has one reader; no threshold changed in the diff; the relaxation is honest and labelled, but broad.
+
+## Open, labelled
+
+1. **Blocking for 6C: the unbounded Hold cap in `yielding.rs`** (frozen), above. Its fix changes blue-flag behaviour everywhere, may move T1 and 6B's baselines, and needs its own contract and the user's scope.
+2. **`first_window_lap` is off by one** (`strategy.rs`): the grid crossing counts as a lap, so plans for laps 16 and 17 merge (0.42, not 0.22). This is why one lap's share is thin. Not fixed: it would be tuning after the freeze.
+3. **The false-truth test is only a repeatability test** (contract 7.3). The types enforce the boundary.
+4. **A car straying onto the lane surface can fire a false Cover.** Not observed.
+5. **A strategy car can reach the backstop:** car 1 in race 7 odd got no box decision and was called at about 2084 s. It stayed out, and so became the car behind car 15.
+6. **The retirement tick of the collapse isn't logged.**

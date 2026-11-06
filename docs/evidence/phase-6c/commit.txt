@@ -1,0 +1,1 @@
+c69cda1 docs: Phase 6C acceptance numbers frozen before any acceptance seed; controls fail too, so criteria 4, 11, 12 compare with the control (labelled relaxation)

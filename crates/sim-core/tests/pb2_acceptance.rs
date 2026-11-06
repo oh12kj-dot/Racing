@@ -782,13 +782,13 @@ fn c6_read(n: u64, arm: &str) -> C6Race {
                 r.failing.push(num);
             }
             if num == 11 {
-                r.episodes = c6_num_after(l, "episodes ").unwrap_or(0.0);
+                r.episodes = c6_num_after(l, "-- episodes ").unwrap_or(0.0);
             }
             if num == 12 {
                 r.big = c6_num_after(l, "episodes with a peak > 8 m ").unwrap_or(0.0);
             }
         }
-        if let Some(t) = l.strip_prefix("  tick ").filter(|t| t.contains(" depth ")) {
+        if let Some(t) = l.strip_prefix("  tick ").filter(|t| t.contains(" depth ") && !t.contains("attributable contact")) {
             let tick: u64 = t.split(':').next().unwrap().parse().unwrap_or(0);
             if tick > 1000 {
                 r.contact_runs += 1.0;
@@ -828,6 +828,17 @@ fn pb2_6c_pool() {
         .filter(|x: &(u64, Vec<u32>)| !x.1.is_empty())
         .collect();
     row("10.3 hard criteria, every strategy race", bad.is_empty(), format!("{bad:?}"));
+    // Added after the run, once race 7 odd had collapsed: section 10.3 says per race.
+    let half: Vec<(u64, &str, Vec<u32>)> = [1u64, 2, 3, 7, 8, 9]
+        .iter()
+        .flat_map(|&n| [(n, "odd"), (n, "even")])
+        .map(|(n, a)| {
+            let f = c6_read(n, a).failing;
+            (n, a, f.into_iter().filter(|c| hard.contains(c)).collect())
+        })
+        .filter(|x: &(u64, &str, Vec<u32>)| !x.2.is_empty())
+        .collect();
+    row("10.3 hard criteria, half-field races", half.is_empty(), format!("{half:?}"));
     let mut pit = vec![0u32; 6];
     for r in &all {
         for (a, b) in pit.iter_mut().zip(&r.pit) {

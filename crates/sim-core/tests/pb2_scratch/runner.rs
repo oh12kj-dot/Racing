@@ -1801,6 +1801,10 @@ pub fn run(opts: &RunOptions) -> RunResult {
     )
     .unwrap();
 
+    let trace: Option<(u64, u64, u64)> = std::env::var("PB2_FIELD_TRACE").ok().map(|v| {
+        let p: Vec<u64> = v.split(',').map(|x| x.parse().unwrap()).collect();
+        (p[0], p[1], p[2])
+    });
     for _ in 0..opts.ticks {
         let tick = world.sim_tick();
         // Race control, authority, delivery (production orchestration).
@@ -1813,6 +1817,22 @@ pub fn run(opts: &RunOptions) -> RunResult {
             })
             .collect();
         rc.update(tick, &snapshots);
+        // Read-only trace for diagnosis: PB2_FIELD_TRACE = "from,to,every".
+        if let Some((from, to, every)) = trace {
+            if tick >= from && tick <= to && (tick - from) % every == 0 {
+                let mut row = format!("TRACE {tick}");
+                for (i, e) in world.vehicles().iter().enumerate() {
+                    row += &format!(
+                        " {i}:{:.0},{:.1},{:.1},{}",
+                        e.coord.s,
+                        e.coord.t,
+                        e.vehicle.state().forward_speed(),
+                        e.laps_completed
+                    );
+                }
+                println!("{row}");
+            }
+        }
         if green_tick.is_none() && rc.state() == RaceState::Green {
             green_tick = Some(tick);
             writeln!(log, "tick {tick}: green flag").unwrap();
