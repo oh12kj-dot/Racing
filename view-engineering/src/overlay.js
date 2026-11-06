@@ -12,7 +12,7 @@ export const COLOR_MODES = [
 /// 表示レイヤの定義。`id` は main.js が作る Three.js オブジェクトの名前と対応する。
 export const LAYERS = [
   { id: 'surface', key: 'q', label: '路面' },
-  { id: 'centerline', key: 'w', label: 'センターライン' },
+  { id: 'centerline', key: 'l', label: 'センターライン' },
   { id: 'edges', key: 'e', label: 'コース端' },
   { id: 'sectors', key: 'r', label: 'セクター/SF' },
   { id: 'banking', key: 't', label: 'バンク区間' },
@@ -52,7 +52,7 @@ export class Overlay {
     this.cameraInfo.innerHTML =
       `<span><b>camera</b> ${mode}</span> ` +
       `<span><b>car</b> #${selectedCarIndex}</span> ` +
-      `<span class="note">[c] mode  [ [ / ] ] car</span>`;
+      `<span class="note">[wasd] move  [shift] fast  [c] mode  [ [ / ] ] car</span>`;
   }
 
   /// Driver AI の内部状態。計測器なので数値だけ（ADR-0003）。

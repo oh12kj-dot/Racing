@@ -457,7 +457,79 @@ async function main() {
     overlay.setCamera?.(cameraMode, selectedCarIndex);
   }
 
+  overlay.setCamera?.(cameraMode, selectedCarIndex);
+
+  // ---- WASD によるカメラ移動 ----
+  // 物理キー位置（event.code）で判定するので、IME や配列に左右されない。
+  // 速度は注視点までの距離に比例させ、全景でも車両付近でも同じ感覚で動かせるようにする。
+  const WASD_CODES = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD']);
+  const WASD_MIN_SPEED = 30; // [m/s]
+  const WASD_SPEED_PER_DISTANCE = 0.6; // [1/s]
+  const WASD_SHIFT_FACTOR = 3;
+  const heldMoveKeys = new Set();
+  // 次のフレームまでに離された短いタップも取りこぼさないよう、1 フレームぶん保持する。
+  const tappedMoveKeys = new Set();
+  let shiftHeld = false;
+  let wasdLastTime = performance.now();
+  const wasdForward = new THREE.Vector3();
+  const wasdRight = new THREE.Vector3();
+  const WORLD_UP = new THREE.Vector3(0, 1, 0);
+
+  /// chase / trackside の見た目のまま orbit へ移る。注視点をカメラ前方に置き直すので視点は飛ばない。
+  function detachToFreeCamera() {
+    camera.getWorldDirection(wasdForward);
+    camera.up.copy(WORLD_UP);
+    controls.target.copy(camera.position).addScaledVector(wasdForward, 30);
+    setCameraMode('orbit');
+  }
+
+  function updateWasdCamera(nowMs) {
+    const dt = Math.min((nowMs - wasdLastTime) / 1000, 0.1);
+    wasdLastTime = nowMs;
+    const isDown = (code) => heldMoveKeys.has(code) || tappedMoveKeys.has(code);
+    const moveZ = (isDown('KeyW') ? 1 : 0) - (isDown('KeyS') ? 1 : 0);
+    const moveX = (isDown('KeyD') ? 1 : 0) - (isDown('KeyA') ? 1 : 0);
+    tappedMoveKeys.clear();
+    if (moveZ === 0 && moveX === 0) return;
+    if (cameraMode !== 'orbit') detachToFreeCamera();
+
+    // 高さを保ったまま水平面内を動く。真下を向いているときは画面の上方向を前とする。
+    camera.getWorldDirection(wasdForward);
+    wasdForward.y = 0;
+    if (wasdForward.lengthSq() < 1e-6) wasdForward.set(0, 1, 0).applyQuaternion(camera.quaternion).setY(0);
+    wasdForward.normalize();
+    wasdRight.crossVectors(wasdForward, WORLD_UP).normalize();
+
+    const distance = camera.position.distanceTo(controls.target);
+    const speed =
+      Math.max(WASD_MIN_SPEED, distance * WASD_SPEED_PER_DISTANCE) *
+      (shiftHeld ? WASD_SHIFT_FACTOR : 1);
+    const length = Math.hypot(moveX, moveZ);
+    const step = (speed * dt) / length;
+    camera.position.addScaledVector(wasdForward, moveZ * step).addScaledVector(wasdRight, moveX * step);
+    controls.target.addScaledVector(wasdForward, moveZ * step).addScaledVector(wasdRight, moveX * step);
+  }
+
+  window.addEventListener('keyup', (event) => {
+    heldMoveKeys.delete(event.code);
+    shiftHeld = event.shiftKey;
+  });
+  // フォーカスが外れると keyup が届かず、押しっぱなしのまま流れ続けるのを防ぐ。
+  window.addEventListener('blur', () => {
+    heldMoveKeys.clear();
+    tappedMoveKeys.clear();
+    shiftHeld = false;
+  });
+
   window.addEventListener('keydown', (event) => {
+    shiftHeld = event.shiftKey;
+    if (WASD_CODES.has(event.code)) {
+      if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+        heldMoveKeys.add(event.code);
+        tappedMoveKeys.add(event.code);
+      }
+      return;
+    }
     const key = event.key.toLowerCase();
     if (key === 'c') {
       const idx = CAMERA_MODES.indexOf(cameraMode);
@@ -537,6 +609,7 @@ async function main() {
 
   renderer.setAnimationLoop(() => {
     driveWorld(performance.now());
+    updateWasdCamera(performance.now());
     controls.update();
     updateReadout();
     renderer.render(scene, camera);
