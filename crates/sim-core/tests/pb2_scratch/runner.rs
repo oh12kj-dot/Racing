@@ -2111,11 +2111,28 @@ pub fn run(opts: &RunOptions) -> RunResult {
                         .collect();
                     near.sort_by(|a, b| a.0.abs().total_cmp(&b.0.abs()));
                     near.truncate(3);
+                    let seen: Vec<u32> = d
+                        .traffic()
+                        .cars()
+                        .iter()
+                        .filter(|n| n.id as usize != c)
+                        .map(|n| n.id as u32)
+                        .collect();
+                    let snap: Vec<u32> = d
+                        .traffic_snapshot()
+                        .cars()
+                        .iter()
+                        .filter(|n| n.id as usize != c)
+                        .map(|n| n.id as u32)
+                        .collect();
                     eprintln!(
-                        "TN {tick} c{c} line_t {:.2?} t_offset {:?} near {:.1?}",
+                        "TN {tick} c{c} line_t {:.2?} t_offset {:?} near {:.1?} view {:?} snap {:?} pit {:?}",
                         line_t,
                         d.plan().offset.map(|o| (o.owner, o.aim_t)),
-                        near
+                        near,
+                        seen,
+                        snap,
+                        world.pit_call(VehicleId(c)).map(|p| p.released)
                     );
                     let y = d.blue_flag_status().yielding;
                     eprintln!(

@@ -28,7 +28,26 @@ Contract: [phase-6c-strategy.md](phase-6c-strategy.md), ADR-0016. Frozen at c69c
 - **The rest:** 1 race each over criterion 12 (2 peaks > 8 m) and criterion 2 (6 rear-end ticks).
 - **Reading, to be checked by the design review:** after the three fixes the failures are incidents at rates near the control's, judged by per-race zero gates over 36 races. That would not be one defect.
 
-**Next, by the stop rule:** this is the third failure in the contract, so Opus reviews the design as a whole before any patch. If it concludes that per-race zero gates for incidents are wrong for 36 races, that is a change of criteria, and it goes to the user.
+**Design review after the third failure (Opus, read-only).** No strategist defect left.
+- **Contacts:** every per-race failure since the fixes involves a car within 50 s of its release, at s 330-1530. A control car is the out-lap car, or the other party, in 2 of the 4.
+- **Failing races (2, 11 or 12), acceptances 2 and 3:** strategy arms 4 of 72 (5.6 %), control 0 of 24. All 4 landing on strategy by chance has p about 0.31.
+- **Criterion 11:** 7 of race 10 all's 9 episodes are pit-entry wide runs, 6B's known residual. 4 controls sit at exactly 6.
+- **Power:** at a true rate of 3-5 %, a 36-race set passes every per-race zero gate only 16-33 % of the time.
+- **Contact runs:** the row counts the detector's lines, not incidents: 24 of 33 are one incident.
+
+**Discriminating replay (`run3/replay/perception.txt`, digests equal to the runs).** Races 10 all (cars 16, 21), 6 even (18, 21), 12 odd (5, 12).
+- **Each car has the other in its perceived traffic at every sampled tick before the contact** (23 cars in view).
+- **So it is not a wiring defect:** these are racing incidents at a rate, after the out-lap car rejoins.
+- Acceptance 2's race 4 could not be replayed: the code changed since.
+
+**Goes to the user: a change of criteria, a relaxation chosen after seeing results** (the review's proposal):
+1. Criteria 2, 11, 12 as a rate: strategy all-field races failing <= control + 1 on 12 pairs, and <= 4 of 36 strategy-arm races. Every verdict still reported. Retirements, Beached, any episode over 60 s or open at the finish, and criterion 1 stay zero.
+2. Pit-entry episodes (s 3660-3830 during a stop, each <= 6 s, no peak > 8 m) get their own row, and criterion 11's <= 6 counts the rest.
+3. Contact runs counted as incidents, lines within 10 s and 100 m merged: strategy <= control x 1.5 + 3.
+4. Pit-merge contact races: strategy share <= control share + 10 points.
+5. The out-lap rejoin goes into 6B's Open.
+
+Under these, acceptances 2 and 3 would pass. **They stay failed under their own numbers.** A fourth acceptance on unseen seeds `0x6C0A_0031..3C` would be frozen before running.
 
 ## First acceptance (as recorded then)
 
