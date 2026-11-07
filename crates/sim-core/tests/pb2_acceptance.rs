@@ -643,7 +643,7 @@ fn pb2_pooled() {
 // Phase 6C (`docs/phase-6c-strategy.md` section 10). Evidence: target/pb2-accept-6c.
 // ---------------------------------------------------------------------------------------
 
-const C6_DIR: &str = "pb2-accept-6c";
+const C6_DIR: &str = "pb2-accept-6c2";
 
 fn c6_dir() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -655,7 +655,8 @@ fn c6_mixed(n: u64) -> bool {
     n >= 7
 }
 
-/// One acceptance race: `PB2_6C_RUN` = "<n>,<arm>", n in 1..=12 selects seed 0x6C0A_000n.
+/// One acceptance race: `PB2_6C_RUN` = "<n>,<arm>", n in 1..=12 selects seed 0x6C0A_0010 + n
+/// (contract section 11.6).
 #[test]
 #[ignore = "Phase 6C acceptance race, preregistered in section 10"]
 fn pb2_6c_run() {
@@ -671,7 +672,7 @@ fn pb2_6c_run() {
         _ => panic!("arm"),
     };
     let result = runner::run(&runner::RunOptions {
-        seed: 0x6C0A_0000 + n,
+        seed: 0x6C0A_0010 + n,
         ticks: identity::DURATION_SIM_TICKS,
         dir: C6_DIR,
         label,
@@ -815,7 +816,7 @@ fn pb2_6c_pool() {
     let all: Vec<C6Race> = seeds.iter().map(|&n| c6_read(n, "all")).collect();
     let none: Vec<C6Race> = seeds.iter().map(|&n| c6_read(n, "none")).collect();
     // 10.3 per race.
-    let hard = [1u32, 2, 3, 5, 6, 7, 13, 14];
+    let hard = [1u32, 2, 3, 5, 6, 7, 11, 12, 13, 14];
     let bad: Vec<(u64, Vec<u32>)> = seeds
         .iter()
         .zip(&all)
@@ -828,8 +829,7 @@ fn pb2_6c_pool() {
         .filter(|x: &(u64, Vec<u32>)| !x.1.is_empty())
         .collect();
     row("10.3 hard criteria, every strategy race", bad.is_empty(), format!("{bad:?}"));
-    // Added after the run, once race 7 odd had collapsed: section 10.3 says per race.
-    let half: Vec<(u64, &str, Vec<u32>)> = [1u64, 2, 3, 7, 8, 9]
+    let half: Vec<(u64, &str, Vec<u32>)> = seeds
         .iter()
         .flat_map(|&n| [(n, "odd"), (n, "even")])
         .map(|(n, a)| {
@@ -872,12 +872,12 @@ fn pb2_6c_pool() {
     // 10.4.
     let fails = |v: &[C6Race]| {
         v.iter()
-            .filter(|r| r.failing.iter().any(|c| [4, 11, 12].contains(c)))
+            .filter(|r| r.failing.contains(&4))
             .count()
     };
     let total = |v: &[C6Race], f: &dyn Fn(&C6Race) -> f64| v.iter().map(f).sum::<f64>();
     let (fa, fn_) = (fails(&all), fails(&none));
-    row("races failing 4, 11 or 12", fa <= fn_ + 2, format!("strategy {fa}, control {fn_}"));
+    row("races failing 4 (relaxed, 11.2)", fa <= fn_ + 2, format!("strategy {fa}, control {fn_}"));
     let (a, b) = (total(&all, &|r| r.episodes), total(&none, &|r| r.episodes));
     row("1b episodes", a <= b * 1.25 + 6.0, format!("strategy {a}, control {b}"));
     let (a, b) = (total(&all, &|r| r.big), total(&none, &|r| r.big));
@@ -904,16 +904,16 @@ fn pb2_6c_pool() {
         laps.extend(d);
     }
     let share = first_two / stops;
-    row("first two window laps", (0.40..=0.90).contains(&share), format!("{:.1} %", share * 100.0));
-    row("largest share on a lap", largest <= 0.70, format!("{:.1} %", largest * 100.0));
-    row("distinct stop laps", distinct_min >= 3, format!("least {distinct_min}"));
+    row("first two window laps", (0.30..=0.85).contains(&share), format!("{:.1} %", share * 100.0));
+    row("largest share on a lap", largest <= 0.60, format!("{:.1} %", largest * 100.0));
+    row("distinct stop laps", distinct_min >= 4, format!("least {distinct_min}"));
     let att: u32 = all.iter().map(|r| r.undercut_attempts).sum();
     row("undercut attempts", att >= 30, format!("{att}"));
     let scored: Vec<bool> = all.iter().flat_map(|r| r.undercuts.iter().copied()).collect();
     let worked = scored.iter().filter(|x| **x).count() as f64 / scored.len().max(1) as f64;
     row(
         "undercuts that worked",
-        (0.05..=0.60).contains(&worked),
+        (0.05..=0.70).contains(&worked),
         format!("{:.1} % of {}", worked * 100.0, scored.len()),
     );
     let rank = |v: &[C6Race]| {
@@ -939,19 +939,27 @@ fn pb2_6c_pool() {
     row("Normal share", m[1] / t >= 0.40, format!("{:.1} %", m[1] / t * 100.0));
     row("Save share", m[2] / t >= 0.01, format!("{:.1} %", m[2] / t * 100.0));
     let mut diffs: Vec<f64> = Vec::new();
-    for n in [1u64, 2, 3, 7, 8, 9] {
+    let mut seed_means: Vec<f64> = Vec::new();
+    for &n in &seeds {
+        let first = diffs.len();
         let (o, e) = (c6_read(n, "odd"), c6_read(n, "even"));
         for i in 0..o.cars.len() {
             let (on, off) = if o.cars[i].0 { (o.cars[i], e.cars[i]) } else { (e.cars[i], o.cars[i]) };
             diffs.push(((off.2 - off.1) - (on.2 - on.1)) as f64);
         }
+        let v = &diffs[first..];
+        seed_means.push(v.iter().sum::<f64>() / v.len().max(1) as f64);
     }
+    let k = seed_means.len() as f64;
+    let m_seed = seed_means.iter().sum::<f64>() / k;
+    let se = (seed_means.iter().map(|d| (d - m_seed).powi(2)).sum::<f64>() / (k - 1.0)).sqrt() / k.sqrt();
+    row(
+        "does it pay, seed means",
+        (0.2..=3.0).contains(&m_seed) && m_seed > 2.0 * se,
+        format!("{m_seed:+.3} places, se {se:.3}, seeds {seed_means:.2?}"),
+    );
     let mean = diffs.iter().sum::<f64>() / diffs.len().max(1) as f64;
     let sd = (diffs.iter().map(|d| (d - mean).powi(2)).sum::<f64>() / diffs.len().max(1) as f64).sqrt();
-    row(
-        "does it pay",
-        (0.2..=3.0).contains(&mean),
-        format!("{mean:+.3} places, n {}, sd {sd:.2}", diffs.len()),
-    );
+    println!("INFO per car: {mean:+.3} places, n {}, sd {sd:.2}", diffs.len());
     assert!(ok, "Phase 6C pool failed");
 }

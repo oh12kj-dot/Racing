@@ -169,3 +169,67 @@ Each is a pool comparison of strategy against control on the same seeds.
 **Runs:** strategy and control on `0x6C0A_0001..6` (R2 field) and `0x6C0A_0007..C` (mixed). Half-field pairs (odd, even) on `0x6C0A_0001..3` and `0x6C0A_0007..9`: 144 car comparisons.
 
 **Failing any row of 10.3 to 10.5 is a failure for the stop rule.** The bands were chosen after seeing the exploration numbers on other seeds. So they say whether the acceptance seeds behave like the exploration, not whether the behaviour is realistic in itself: there is no sourced rate for that.
+
+## 11. Second acceptance, frozen before its seeds (Opus, 2026-11-07)
+
+The first acceptance failed (`phase-6c-results.md`). **This section replaces 10.3 to 10.5 for the second one.** The user's words: "譲りを直して再実行".
+
+### 11.1 What has changed since
+
+- **The Hold's cap ends at 30 s** (`phase-6c-hold-bound.md`, e389ae2). Race `0x6C0A_0007` odd now finishes, 24 cars classified, 39 laps each.
+- **`first_window_lap` counts the grid crossing** (c733a22). No plan merges now, so a stop plan's first lap holds 22 %.
+- **Off path, proven by digests:** all 17 races of 6B's set (R1, R2, mixed, T1-T12, REG, T1 rerun) have digests equal to run 5's on c733a22. **The 6B baselines did not move. Nothing is re-frozen.** An earlier run (e389ae2) had moved them only because a telemetry counter was in the hashed struct's text; the counter left the struct.
+
+### 11.2 The relaxation, narrowed
+
+The first acceptance made criteria 4, 11, 12 a comparison with the control, because 3 of 8 controls had failed them. After the Hold's fix, exploration on 12 new races (4 controls, 4 strategy, 4 half-field):
+
+| Criterion | Races failing, before the fix | After it |
+|---|---|---|
+| 11, 12 | 4 of 12 | **0 of 12** |
+| 4 | 4 of 12 | 3 of 12: 2 strategy, 1 control |
+
+**So 11 and 12 go back to per-race gates, in every arm. Nothing is relaxed there.**
+
+**Criterion 4 keeps its comparison, and this is still a relaxation.** It is zero tolerance on any contact or wheel out of limits around a flagged car. What fails it now is small: depth 0.002-0.041 m contacts (s 1068, s 1717-1730), one car 0.91 m beyond the limit, with no retirement and no long excursion, and the control has it too. There is no defect of the Hold's kind behind it, and a per-race zero would fail about 97 % of twelve-race sets at that rate. **Each race's verdict stays reported, and the user decides the row at acceptance (`CLAUDE.md` section 4: relaxing a criterion, or accepting with a failed row, is theirs).** Until then it isn't accepted as passed.
+
+**Failure rate, stated honestly against 6B:** 6B's run 5 had 0 of 17 failing any of 4, 11, 12. Before the Hold's fix, controls failed 4 of 20. After it, on one small sample, 1 of 4 controls fail criterion 4, and none fail 11 or 12. 6B's T races end at 35 min and may miss some of this.
+
+### 11.3 Must hold
+
+**Per race, in every strategy arm, all-field and half-field alike:** criteria 1, 2, 3, 5, 6, 7, 11, 12, 13, 14, unchanged gates. **Half-field races are in the pool from the start.**
+
+**Pool of the 12 all-field races, 288 stops:** ServedOffMark <= 13, Unserved <= 2, UnsafeRelease <= 2, pit contact <= 5, forced <= 2; 288 ended stops.
+
+**Once:** workspace; 6B's fixtures; F-P, F-U, F-H. T1 no strategist, 126000 ticks, digest `0x98adbba4c873d670`. R2 hashes equal to run 5's. Rerun digest equal. Perf <= 1.10. Largest time from call to zone <= 120 s.
+
+### 11.4 Compared with the control, twelve pairs
+
+| Row | Limit |
+|---|---|
+| Races failing criterion 4 | strategy <= control + 2 (**the relaxation of 11.2**) |
+| 1b episodes, total | strategy <= control x 1.25 + 6 |
+| Episodes with a peak > 8 m, total | strategy <= control + 3 |
+| Contact runs after tick 1000, total, each run once | strategy <= control x 1.5 + 5 |
+
+### 11.5 Behaviour, pool (estimates, not sourced rates)
+
+| Row | Band | Exploration, 4 races |
+|---|---|---|
+| Stops on a race's first two stop laps | 30-85 % | 43-61 % |
+| Largest share on one lap | <= 60 % | 30-46 % |
+| Distinct stop laps, each race | >= 4 | 5-6 |
+| Undercut attempts | >= 30 | 34 in 4 |
+| Undercuts that worked | 5-70 % | 35 % |
+| Mean |rank change| | 0.5-4.0 | 1.00-3.00 (control 1.42-1.67) |
+| Push share | <= 45 % | 31.5 % |
+| Normal share | >= 40 % | 64.2 % |
+| Save share | >= 1 % | 4.3 % |
+
+**Does it pay, made stricter.** The first version's floor could not tell paying from zero. Now, on 12 half-field pairs, each seed's mean is one observation: **the mean of the seed means is in +0.2 to +3.0, and exceeds 2 standard errors of those means.** Exploration, 4 seeds: mean 0.50. A failure here means the strategist isn't shown to pay, and is a failure.
+
+### 11.6 Runs
+
+Seeds `0x6C0A_0011..16` (R2 field), `0x6C0A_0017..1C` (mixed), used by no earlier run. With strategy, control, and odd and even on all twelve; one rerun.
+
+**Constants frozen:** those of `StrategyConfig::race_default` and the pace biases at c733a22. No constant changed after 10.1.
