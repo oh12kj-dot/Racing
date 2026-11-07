@@ -500,9 +500,10 @@ impl StrategyAi {
 /// `pit.rs`'s last call comes this long before the window closes [s].
 const LAST_CALL_MARGIN_S: f64 = 150.0;
 
-/// The first lap whose call gate can fall inside the window, by a typical lap.
+/// The first lap count whose call gate can fall inside the window, by a typical lap. The grid
+/// crossing counts as a lap, so the gate of count L comes `L - 1 + call_fraction` laps after green.
 fn first_window_lap(cfg: &StrategyConfig, rules: &PitRules, call_fraction: f64) -> u32 {
-    (rules.window_open_s / cfg.lap_prior_s - call_fraction)
+    (rules.window_open_s / cfg.lap_prior_s - call_fraction + 1.0)
         .ceil()
         .max(1.0) as u32
 }
@@ -556,7 +557,7 @@ mod tests {
                 let fade = 0.05 * f64::from(k) * f64::from(k + 1) / 2.0;
                 a.cars[i]
                     .crossings
-                    .push(((f64::from(k) * 91.0 + fade + off) * 60.0) as u64);
+                    .push(((f64::from(k - 1) * 91.0 + 10.0 + fade + off) * 60.0) as u64);
             }
         }
     }
@@ -576,7 +577,7 @@ mod tests {
         assert_eq!(la, b.cars.iter().map(|c| c.planned_lap).collect::<Vec<_>>());
         assert!(la.iter().any(|&l| l != la[0]));
         let first = first_window_lap(&cfg, &rules(), 0.8);
-        assert_eq!(first, 16);
+        assert_eq!(first, 17);
         assert!(la.iter().all(|&l| (first..first + 7).contains(&l)));
     }
 
@@ -639,8 +640,8 @@ mod tests {
     fn past_the_window_no_box_is_called_here() {
         let mut a = ai(1);
         a.cars[0].planned_lap = 5;
-        drive_to(&mut a, 24, &[0.0]);
-        assert!(!decide_at(&mut a, 0, &[public(24)], 24).box_this_lap);
+        drive_to(&mut a, 25, &[0.0]);
+        assert!(!decide_at(&mut a, 0, &[public(25)], 25).box_this_lap);
     }
 
     #[test]
@@ -759,8 +760,8 @@ mod tests {
     fn the_traffic_rule_does_not_delay_a_stop_past_the_last_call() {
         let mut a = ai_of(2, |c| c.undercut_laps = 0);
         a.cars[1].planned_lap = 5;
-        drive_to(&mut a, 20, &[61.0, 0.0]);
-        assert!(decide_at(&mut a, 1, &[public(20), public(20)], 20).box_this_lap);
+        drive_to(&mut a, 22, &[61.0, 0.0]);
+        assert!(decide_at(&mut a, 1, &[public(22), public(22)], 22).box_this_lap);
     }
 
     #[test]

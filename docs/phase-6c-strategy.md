@@ -99,7 +99,7 @@ Numbers as in `phase-6b-results.md`.
 
 ## 8. Stop rule
 
-As before. Failure 1 gets one Opus amendment, preregistered before the rerun. Failure 2 goes to the user. Nothing relaxed without saying so. Results use real GT racing as the judge, incidents and outcomes as probabilities.
+**Replaced 2026-11-07 by `CLAUDE.md` section 4 (the user's instruction: "修正はいちいち私に聞かなくていいです。ルールをなおしてください").** After any failed check: stop the run, get evidence for the cause, Opus decides the next fix, preregistered before the rerun. After two failures in one contract, Opus reviews the design as a whole first. Fixes reaching frozen crates or outside the scope go through the Opus gate. **Relaxing a criterion, or accepting with a failed row left, still goes to the user.** Results use real GT racing as the judge, incidents and outcomes as probabilities.
 
 ## 9. Review
 

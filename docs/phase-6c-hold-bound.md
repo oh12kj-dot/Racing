@@ -62,7 +62,7 @@ As `phase-6c-strategy.md`, section 11, frozen before its acceptance seeds.
 
 ## 6. Stop rule
 
-Failure 1 gets one Opus amendment, preregistered before the rerun. Failure 2 goes to the user.
+`CLAUDE.md` section 4, replacing the earlier wording of this contract. A fix never goes back to the user. Relaxing a criterion does.
 
 ## 7. Review
 

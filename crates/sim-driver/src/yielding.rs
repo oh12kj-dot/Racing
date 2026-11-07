@@ -473,8 +473,6 @@ pub struct YieldCounters {
     pub hold_not_exempt_ticks: u32,
     /// Changes of the passer exemption between consecutive observed Hold ticks.
     pub hold_exempt_toggles: u32,
-    /// Holds whose speed cap ended at [`HOLD_CAP_BOUND_S`].
-    pub hold_cap_releases: u32,
 }
 
 impl YieldCounters {
@@ -591,6 +589,9 @@ pub(crate) struct YieldMachine {
     hold_since: Option<u64>,
     /// This hold's cap has been released.
     hold_released: bool,
+    /// Holds whose speed cap ended at [`HOLD_CAP_BOUND_S`]. Not in [`YieldCounters`]: the race
+    /// digests hash that struct's text, and a telemetry field would move them all.
+    hold_cap_releases: u32,
     /// Tick on which the latched episode stopped being signalled.
     ended_since: Option<u64>,
     /// Episode seen while Pending or Deferred (for the missed-episode counter).
@@ -890,6 +891,7 @@ impl YieldMachine {
             hold_cap: HoldCap::Yield,
             hold_since: None,
             hold_released: false,
+            hold_cap_releases: 0,
             ended_since: None,
             waiting_episode: None,
             last_exempt: None,
@@ -1070,7 +1072,7 @@ impl YieldMachine {
         };
         if !self.hold_released {
             self.hold_released = true;
-            self.counters.hold_cap_releases = self.counters.hold_cap_releases.saturating_add(1);
+            self.hold_cap_releases = self.hold_cap_releases.saturating_add(1);
         }
     }
 
@@ -3051,7 +3053,7 @@ mod tests {
             }
         }
         assert!(released.is_some(), "the cap never went");
-        assert!(sim.status().counters.hold_cap_releases >= 1);
+        assert!(sim.machine.hold_cap_releases >= 1);
     }
 
     #[test]
@@ -3083,7 +3085,7 @@ mod tests {
             if sim.state() != YieldState::Hold {
                 break;
             }
-            assert_eq!(sim.status().counters.hold_cap_releases, 0);
+            assert_eq!(sim.machine.hold_cap_releases, 0);
         }
     }
 
