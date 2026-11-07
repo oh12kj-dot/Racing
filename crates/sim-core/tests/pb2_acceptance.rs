@@ -643,7 +643,7 @@ fn pb2_pooled() {
 // Phase 6C (`docs/phase-6c-strategy.md` section 10). Evidence: target/pb2-accept-6c.
 // ---------------------------------------------------------------------------------------
 
-const C6_DIR: &str = "pb2-accept-6c3";
+const C6_DIR: &str = "pb2-accept-6c4";
 
 fn c6_dir() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -655,8 +655,8 @@ fn c6_mixed(n: u64) -> bool {
     n >= 7
 }
 
-/// One acceptance race: `PB2_6C_RUN` = "<n>,<arm>", n in 1..=12 selects seed 0x6C0A_0020 + n
-/// (contract section 12.5).
+/// One acceptance race: `PB2_6C_RUN` = "<n>,<arm>", n in 1..=12 selects seed 0x6C0A_0030 + n
+/// (contract section 13.4).
 #[test]
 #[ignore = "Phase 6C acceptance race, preregistered in section 10"]
 fn pb2_6c_run() {
@@ -672,7 +672,7 @@ fn pb2_6c_run() {
         _ => panic!("arm"),
     };
     let result = runner::run(&runner::RunOptions {
-        seed: 0x6C0A_0020 + n,
+        seed: 0x6C0A_0030 + n,
         ticks: identity::DURATION_SIM_TICKS,
         dir: C6_DIR,
         label,
@@ -748,6 +748,13 @@ struct C6Race {
     big: f64,
     contact_runs: f64,
     pit: Vec<u32>,
+    /// Contacts after tick 1000 as (tick, s), for counting incidents.
+    contacts: Vec<(u64, f64)>,
+    /// Criterion 11's episodes as (s, duration [s]).
+    excursions: Vec<(f64, f64)>,
+    /// Episodes over 60 s plus those open at the finish.
+    long_or_open: f64,
+    beached: f64,
 }
 
 fn c6_read(n: u64, arm: &str) -> C6Race {
@@ -785,17 +792,28 @@ fn c6_read(n: u64, arm: &str) -> C6Race {
             }
             if num == 11 {
                 r.episodes = c6_num_after(l, "-- episodes ").unwrap_or(0.0);
+                r.long_or_open = c6_num_after(l, "(120 s after a Crawl) ").unwrap_or(0.0)
+                    + c6_num_after(l, "open at the finish ").unwrap_or(0.0);
+                for part in l.split("; ") {
+                    if let (Some(s), Some(d)) = (c6_num_after(part, " s "), c6_num_after(part, " dur ")) {
+                        if part.contains("car ") && part.contains(" tick ") {
+                            r.excursions.push((s, d));
+                        }
+                    }
+                }
             }
             if num == 12 {
                 r.big = c6_num_after(l, "episodes with a peak > 8 m ").unwrap_or(0.0);
+                r.beached = c6_num_after(l, "Beached cars ").unwrap_or(0.0);
             }
         }
         if let Some(t) = l.strip_prefix("  tick ").filter(|t| t.contains(" depth ") && !t.contains("attributable contact")) {
             let tick: u64 = t.split(':').next().unwrap().parse().unwrap_or(0);
+            let s_at = c6_num_after(t, " at s=").unwrap_or(0.0);
             if tick > 1000 {
                 r.contact_runs += 1.0;
+                r.contacts.push((tick, s_at));
             }
-            let s_at = c6_num_after(t, " at s=").unwrap_or(0.0);
             if tick > 90_000 && (1040.0..=1110.0).contains(&s_at) {
                 r.merge_contact = true;
             }
@@ -821,7 +839,8 @@ fn pb2_6c_pool() {
     let all: Vec<C6Race> = seeds.iter().map(|&n| c6_read(n, "all")).collect();
     let none: Vec<C6Race> = seeds.iter().map(|&n| c6_read(n, "none")).collect();
     // 10.3 per race.
-    let hard = [1u32, 2, 3, 5, 6, 7, 11, 12, 13, 14];
+    // Section 13: criteria 2, 11, 12 become a rate; these stay per-race gates.
+    let hard = [1u32, 3, 5, 6, 7, 13, 14];
     let bad: Vec<(u64, Vec<u32>)> = seeds
         .iter()
         .zip(&all)
@@ -849,7 +868,50 @@ fn pb2_6c_pool() {
         .flat_map(|&n| ["all", "odd", "even"].map(|a| c6_read(n, a)))
         .collect();
     let merges = arms.iter().filter(|r| r.merge_contact).count();
-    row("pit-merge contact races (12.3, estimate)", merges <= 3, format!("{merges} of {}", arms.len()));
+    let merges_ctl = none.iter().filter(|r| r.merge_contact).count();
+    let (sa, sc) = (merges as f64 / arms.len() as f64, merges_ctl as f64 / none.len() as f64);
+    row(
+        "pit-merge contact races (relaxed, 13.1 item 4)",
+        sa <= sc + 0.10,
+        format!("strategy {merges} of {}, control {merges_ctl} of {}", arms.len(), none.len()),
+    );
+    // 13.1 items 1 and 2.
+    let in_entry = |s: f64| (3660.0..=3830.0).contains(&s);
+    let rate_fail = |r: &C6Race| {
+        let others = r.excursions.iter().filter(|e| !in_entry(e.0)).count();
+        r.failing.contains(&2) || r.failing.contains(&12) || others > 6
+    };
+    let zero = |r: &C6Race| r.beached + r.long_or_open;
+    let z: f64 = arms.iter().map(zero).sum();
+    row("Beached, episodes over 60 s or open (zero)", z == 0.0, format!("{z}"));
+    let fa_r = all.iter().filter(|r| rate_fail(r)).count();
+    let fn_r = none.iter().filter(|r| rate_fail(r)).count();
+    row(
+        "criteria 2, 11, 12 on the pairs (relaxed, 13.1 item 1)",
+        fa_r <= fn_r + 1,
+        format!("strategy {fa_r}, control {fn_r}"),
+    );
+    let farms = arms.iter().filter(|r| rate_fail(r)).count();
+    row(
+        "criteria 2, 11, 12, all strategy arms (relaxed, 13.1 item 1)",
+        farms <= 4,
+        format!("{farms} of {}", arms.len()),
+    );
+    let entries: Vec<usize> = arms
+        .iter()
+        .map(|r| r.excursions.iter().filter(|e| in_entry(e.0)).count())
+        .collect();
+    let worst_entry = entries.iter().copied().max().unwrap_or(0);
+    let mean_entry = entries.iter().sum::<usize>() as f64 / entries.len() as f64;
+    let longest_entry = arms
+        .iter()
+        .flat_map(|r| r.excursions.iter().filter(|e| in_entry(e.0)).map(|e| e.1))
+        .fold(0.0f64, f64::max);
+    row(
+        "pit-entry excursions (13.1 item 2): per race <= 7, mean <= 4.0, each <= 7.0 s",
+        worst_entry <= 7 && mean_entry <= 4.0 && longest_entry <= 7.0,
+        format!("worst {worst_entry}, mean {mean_entry:.2}, longest {longest_entry:.1} s"),
+    );
     let mut no_box = 0;
     for r in &arms {
         let strat = r.cars.iter().filter(|c| c.0).count();
@@ -905,8 +967,25 @@ fn pb2_6c_pool() {
     row("1b episodes", a <= b * 1.25 + 6.0, format!("strategy {a}, control {b}"));
     let (a, b) = (total(&all, &|r| r.big), total(&none, &|r| r.big));
     row("peaks > 8 m", a <= b + 3.0, format!("strategy {a}, control {b}"));
-    let (a, b) = (total(&all, &|r| r.contact_runs), total(&none, &|r| r.contact_runs));
-    row("contact runs after tick 1000", a <= b * 1.5 + 5.0, format!("strategy {a}, control {b}"));
+    // 13.1 item 3: contact lines within 10 s and 100 m are one incident.
+    let incidents = |r: &C6Race| {
+        let mut n = 0.0;
+        let mut last: Option<(u64, f64)> = None;
+        for &(tick, s) in &r.contacts {
+            let same = last.is_some_and(|(t0, s0)| tick - t0 <= 600 && (s - s0).abs() <= 100.0);
+            if !same {
+                n += 1.0;
+            }
+            last = Some((tick, s));
+        }
+        n
+    };
+    let (a, b) = (total(&all, &incidents), total(&none, &incidents));
+    row(
+        "contact incidents after tick 1000 (relaxed, 13.1 item 3)",
+        a <= b * 1.5 + 3.0,
+        format!("strategy {a}, control {b}"),
+    );
     // 10.5.
     let mut laps: Vec<u32> = Vec::new();
     let mut distinct_min = u32::MAX;

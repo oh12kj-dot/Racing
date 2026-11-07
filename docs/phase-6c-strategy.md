@@ -272,3 +272,27 @@ As 11.4 except criterion 4 (12.2), and as 11.5 except does it pay (12.2). The ba
 ### 12.5 Runs
 
 Seeds `0x6C0A_0021..26` (R2 field) and `0x6C0A_0027..2C` (mixed), used by no earlier run. Strategy, control, odd and even on all twelve; one rerun. Dir `pb2-accept-6c3`, evidence `docs/evidence/phase-6c/run3/`. Constants as at 40aa46e.
+
+## 13. Fourth acceptance, frozen before its seeds (Opus, 2026-11-08)
+
+**The second and third acceptances stay failed under their own numbers.** No code changed since the third (40aa46e); after it the design review found no strategist defect, and a replay showed each car in the contacts seeing the other (`phase-6c-results.md`).
+
+### 13.1 The user's change of criteria, a relaxation chosen after seeing results
+
+The user's words: "率で判定する". As proposed:
+
+1. **Criteria 2, 11, 12 become a rate.** A race fails it on criterion 2, criterion 12, or more than 6 excursion episodes outside the pit entry. All-field strategy races failing: at most control + 1 on the 12 pairs, **and** at most 4 of the 36 strategy-arm races. Each race's verdict is still reported. **These stay zero:** Beached cars, any episode over 60 s, any episode open at the finish, and criterion 1. Criteria 3, 5, 6, 7, 13, 14 stay per-race gates.
+2. **Pit-entry excursions (s 3660-3830) have their own row, with frozen limits (the user asked that it be limited):** per race at most 7, mean at most 4.0 per race, each at most 7.0 s.
+   - **The evidence, 148 races:** per race 0-7 (6B's run-7 set 2-6; exploration 21-44 0-6; acceptance 2 0-5; acceptance 3 0-7, one race). Means 3.5, 3.1, 2.3, 3.5. Longest 6.1 s.
+   - **So the per-race limit is the most seen, and the duration limit sits above the longest.** I first proposed 6 s, which the evidence (6.1 s) already exceeds. The limits keep the entry's wide runs visible without letting them grow.
+3. **Contacts are counted as incidents:** lines within 10 s and 100 m are one. Strategy is at most control x 1.5 + 3.
+4. **Pit-merge contact races:** the strategy share is at most the control share + 10 points.
+5. **The rejoin after a stop goes into 6B's Open list.** It looks systematic, not random.
+
+### 13.2 Unchanged
+
+Everything else of 12.2-12.4 (criterion 4's rate; does it pay, "small edge, not shown"; the pool of 288 stops; the once-only checks; behaviour bands; the backstop row).
+
+### 13.3 Runs
+
+Seeds `0x6C0A_0031..36` (R2 field) and `0x6C0A_0037..3C` (mixed), used by no earlier run. Same arms as 12.5. Dir `pb2-accept-6c4`, evidence `docs/evidence/phase-6c/run4/`. Code 40aa46e plus read-only trace lines. After it passes: the independent Opus audit, the Hold fixes included.
