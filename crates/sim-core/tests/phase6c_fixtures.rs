@@ -206,6 +206,7 @@ fn tail(start_s: f64, gap_m: f64) -> (f64, String) {
     const FLAG_FROM: u64 = 600;
     const END: u64 = FLAG_FROM + 60 * 240;
     let (mut s0, mut lap0) = (0.0, 0);
+    let mut beyond = 0u32;
     while w.sim_tick() < END {
         let tick = w.sim_tick();
         if tick == END - 3600 {
@@ -220,6 +221,7 @@ fn tail(start_s: f64, gap_m: f64) -> (f64, String) {
         });
         w.set_blue_flags(&[flag, None]).unwrap();
         w.step_sim_tick();
+        beyond += u32::from(phase6b::wheels_vs_limits(w.track(), &w.vehicles()[0]).1);
     }
     let e = &w.vehicles()[0];
     let dist = f64::from(e.laps_completed - lap0) * w.track().length() + e.coord.s - s0;
@@ -230,7 +232,10 @@ fn tail(start_s: f64, gap_m: f64) -> (f64, String) {
         .yielding;
     (
         dist / 60.0,
-        format!("state {:?} note {:?} cap {:?} started {}", y.state, y.note, y.cap_speed, y.counters.episodes_started),
+        format!(
+            "state {:?} note {:?} cap {:?} started {} ticks beyond {beyond}",
+            y.state, y.note, y.cap_speed, y.counters.episodes_started
+        ),
     )
 }
 

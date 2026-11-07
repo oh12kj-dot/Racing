@@ -226,6 +226,7 @@ impl StrategyWiring {
             .map(|i| {
                 world.dash(VehicleId(i)).map(|d| OwnReading {
                     stint_laps: d.stint_laps,
+                    tyre_min_c: d.tyre_temp_c[0].min(d.tyre_temp_c[1]),
                 })
             })
             .collect();

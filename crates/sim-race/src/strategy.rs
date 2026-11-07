@@ -43,10 +43,12 @@ pub struct PublicCar {
 }
 
 /// What a car's own dash adds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OwnReading {
     /// Laps completed on this set of tyres.
     pub stint_laps: u32,
+    /// The colder axle's tyre temperature [degC].
+    pub tyre_min_c: f64,
 }
 
 /// Why a box was called.
@@ -120,6 +122,8 @@ pub struct StrategyConfig {
     pub save_min_stint: u32,
     /// The closing laps.
     pub end_laps: f64,
+    /// Below this tyre temperature a car doesn't push: it is warming its tyres [degC].
+    pub push_min_tyre_c: f64,
 }
 
 impl StrategyConfig {
@@ -145,6 +149,7 @@ impl StrategyConfig {
             save_gap_s: 3.0,
             save_min_stint: 5,
             end_laps: 3.0,
+            push_min_tyre_c: 75.0,
         }
     }
 }
@@ -372,7 +377,10 @@ impl StrategyAi {
         let end_fight = closing
             && (gap_a.is_some_and(|g| g < self.cfg.push_end_s)
                 || gap_b.is_some_and(|g| g < self.cfg.push_end_s));
-        let pace_mode = if box_this_lap || after_stop || closing_on || end_fight {
+        let cold = own.is_some_and(|o| o.tyre_min_c < self.cfg.push_min_tyre_c);
+        let pace_mode = if cold {
+            PaceMode::Normal
+        } else if box_this_lap || after_stop || closing_on || end_fight {
             PaceMode::Push
         } else if !closing
             && own.is_some_and(|o| o.stint_laps >= self.cfg.save_min_stint)
@@ -564,7 +572,16 @@ mod tests {
 
     fn decide_at(a: &mut StrategyAi, i: usize, field: &[PublicCar], stint: u32) -> StrategyCall {
         let tick = *a.cars[i].crossings.last().unwrap();
-        a.decide(i, tick, 0, field, Some(OwnReading { stint_laps: stint }))
+        a.decide(
+            i,
+            tick,
+            0,
+            field,
+            Some(OwnReading {
+                stint_laps: stint,
+                tyre_min_c: 90.0,
+            }),
+        )
     }
 
     #[test]
@@ -803,14 +820,50 @@ mod tests {
     }
 
     #[test]
+    fn on_cold_tyres_a_car_does_not_push_even_just_after_its_stop() {
+        let mut a = ai(2);
+        drive_to(&mut a, 8, &[0.0, 0.5]);
+        let s = PublicCar {
+            stopped: true,
+            ..public(8)
+        };
+        let tick = *a.cars[1].crossings.last().unwrap();
+        let own = |c| {
+            Some(OwnReading {
+                stint_laps: 1,
+                tyre_min_c: c,
+            })
+        };
+        let cold = a.decide(1, tick, 0, &[s, s], own(60.0));
+        assert_eq!(cold.pace_mode, PaceMode::Normal);
+        let warm = a.decide(1, tick, 0, &[s, s], own(80.0));
+        assert_eq!(warm.pace_mode, PaceMode::Push);
+    }
+
+    #[test]
     fn fade_is_recent_laps_against_the_best_of_the_stint_and_at_least_the_minimum() {
         let mut a = ai(1);
         drive_to(&mut a, 17, &[0.0]);
         // 0.05 s per lap: the median of the last three laps is 12 laps on from the stint's best.
-        let f = a.own_fade(0, Some(OwnReading { stint_laps: 17 }));
+        let f = a.own_fade(
+            0,
+            Some(OwnReading {
+                stint_laps: 17,
+                tyre_min_c: 90.0,
+            }),
+        );
         assert!((f - 0.6).abs() < 0.04, "{f}");
         assert_eq!(a.own_fade(0, None), 0.3);
-        assert_eq!(a.own_fade(0, Some(OwnReading { stint_laps: 2 })), 0.3);
+        assert_eq!(
+            a.own_fade(
+                0,
+                Some(OwnReading {
+                    stint_laps: 2,
+                    tyre_min_c: 90.0,
+                })
+            ),
+            0.3
+        );
     }
 
     #[test]

@@ -1477,6 +1477,11 @@ impl ConsumableWatch {
 // The run
 // ---------------------------------------------------------------------------------------
 
+/// Signed arc distance from `a` to `b`.
+fn track_for_trace(world: &World, a: f64, b: f64) -> f64 {
+    world.track().signed_delta_s(a, b)
+}
+
 /// Classification order: car indices, best first (invariant 7).
 fn rank_order(world: &World) -> Vec<usize> {
     let mut o: Vec<usize> = (0..world.vehicles().len()).collect();
@@ -2085,6 +2090,32 @@ pub fn run(opts: &RunOptions) -> RunResult {
                         d.intent().mode,
                         d.engagement().map(|b| (b.phase, b.opponent)),
                         d.last_input()
+                    );
+                    // Read-only: the line, the planned offset and the nearest cars.
+                    let line_t = world
+                        .racing_line_of(VehicleId(c))
+                        .map(|l| l.trajectory().t_at(e.coord.s));
+                    let mut near: Vec<(f64, f64, usize)> = world
+                        .vehicles()
+                        .iter()
+                        .enumerate()
+                        .filter(|(j, _)| *j != c)
+                        .map(|(j, o)| {
+                            (
+                                track_for_trace(&world, e.coord.s, o.coord.s),
+                                o.coord.t - e.coord.t,
+                                j,
+                            )
+                        })
+                        .filter(|x| x.0.abs() < 40.0)
+                        .collect();
+                    near.sort_by(|a, b| a.0.abs().total_cmp(&b.0.abs()));
+                    near.truncate(3);
+                    eprintln!(
+                        "TN {tick} c{c} line_t {:.2?} t_offset {:?} near {:.1?}",
+                        line_t,
+                        d.plan().offset.map(|o| (o.owner, o.aim_t)),
+                        near
                     );
                     let y = d.blue_flag_status().yielding;
                     eprintln!(
