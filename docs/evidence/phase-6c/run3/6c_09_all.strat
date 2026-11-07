@@ -1,0 +1,58 @@
+CAR 0 arm 1 called 108267 call_zone 20.30 laps 39 pre 0 post 1 final 1 modes [5, 33, 1]
+CAR 1 arm 1 called 91847 call_zone 19.33 laps 39 pre 1 post 0 final 0 modes [4, 26, 9]
+CAR 2 arm 1 called 102818 call_zone 19.10 laps 39 pre 2 post 2 final 2 modes [15, 24, 0]
+CAR 3 arm 1 called 102928 call_zone 18.78 laps 39 pre 3 post 3 final 3 modes [2, 26, 11]
+CAR 4 arm 1 called 92368 call_zone 18.72 laps 39 pre 4 post 7 final 7 modes [6, 33, 0]
+CAR 5 arm 1 called 114480 call_zone 18.73 laps 39 pre 5 post 4 final 4 modes [3, 26, 10]
+CAR 6 arm 1 called 92548 call_zone 18.52 laps 39 pre 6 post 8 final 8 modes [10, 29, 0]
+CAR 7 arm 1 called 114618 call_zone 18.30 laps 39 pre 7 post 5 final 5 modes [8, 24, 7]
+CAR 8 arm 1 called 115184 call_zone 18.52 laps 39 pre 8 post 9 final 9 modes [4, 35, 0]
+CAR 9 arm 1 called 109674 call_zone 18.52 laps 39 pre 9 post 10 final 10 modes [8, 31, 0]
+CAR 10 arm 1 called 115247 call_zone 18.52 laps 39 pre 10 post 13 final 13 modes [10, 29, 0]
+CAR 11 arm 1 called 98534 call_zone 18.52 laps 39 pre 11 post 6 final 6 modes [7, 25, 7]
+CAR 12 arm 1 called 115444 call_zone 18.65 laps 39 pre 12 post 15 final 15 modes [12, 26, 1]
+CAR 13 arm 1 called 93347 call_zone 18.55 laps 39 pre 13 post 12 final 12 modes [4, 35, 0]
+CAR 14 arm 1 called 98908 call_zone 18.70 laps 39 pre 14 post 11 final 11 modes [8, 31, 0]
+CAR 15 arm 1 called 93492 call_zone 18.57 laps 39 pre 15 post 14 final 14 modes [6, 33, 0]
+CAR 16 arm 1 called 94216 call_zone 18.85 laps 39 pre 16 post 16 final 16 modes [6, 31, 2]
+CAR 17 arm 1 called 94279 call_zone 18.88 laps 39 pre 17 post 17 final 17 modes [19, 19, 1]
+CAR 18 arm 1 called 94323 call_zone 19.28 laps 39 pre 18 post 19 final 19 modes [13, 26, 0]
+CAR 19 arm 1 called 94383 call_zone 19.45 laps 39 pre 19 post 22 final 22 modes [10, 29, 0]
+CAR 20 arm 1 called 105522 call_zone 18.52 laps 39 pre 20 post 18 final 18 modes [6, 33, 0]
+CAR 21 arm 1 called 105561 call_zone 18.92 laps 39 pre 21 post 20 final 20 modes [15, 24, 0]
+CAR 22 arm 1 called 105654 call_zone 18.73 laps 39 pre 22 post 21 final 21 modes [11, 27, 1]
+CAR 23 arm 1 called 94615 call_zone 18.83 laps 39 pre 23 post 23 final 23 modes [16, 22, 1]
+BOX car 1 lap 17 tick 87750 reason Undercut(0) gap 0.85 delays 0
+BOX car 4 lap 17 tick 88284 reason Plan gap 5.87 delays 0
+BOX car 6 lap 17 tick 88462 reason Undercut(5) gap 1.30 delays 0
+BOX car 13 lap 17 tick 89250 reason Plan gap 3.72 delays 0
+BOX car 15 lap 17 tick 89404 reason Plan gap 1.37 delays 0
+BOX car 16 lap 17 tick 90072 reason Plan gap 11.13 delays 0
+BOX car 17 lap 17 tick 90119 reason Undercut(16) gap 0.78 delays 0
+BOX car 18 lap 17 tick 90167 reason Undercut(17) gap 0.80 delays 0
+BOX car 19 lap 17 tick 90227 reason Undercut(18) gap 1.00 delays 0
+BOX car 23 lap 17 tick 90493 reason Undercut(22) gap 0.72 delays 0
+BOX car 11 lap 18 tick 94430 reason Plan gap 0.82 delays 0
+BOX car 14 lap 18 tick 94824 reason Cover(15) gap 1.37 delays 0
+BOX car 2 lap 19 tick 98763 reason Undercut(0) gap 1.87 delays 0
+BOX car 3 lap 19 tick 98854 reason Plan gap 1.52 delays 0
+BOX car 20 lap 19 tick 101421 reason Plan gap 23.18 delays 0
+BOX car 21 lap 19 tick 101450 reason Undercut(20) gap 0.48 delays 0
+BOX car 22 lap 19 tick 101550 reason Undercut(21) gap 1.67 delays 0
+BOX car 0 lap 20 tick 104167 reason Cover(2) gap 1.87 delays 0
+BOX car 9 lap 20 tick 105566 reason Undercut(8) gap 1.05 delays 0
+BOX car 5 lap 21 tick 110388 reason Plan gap -1.00 delays 1
+BOX car 7 lap 21 tick 110499 reason Plan gap 1.85 delays 0
+BOX car 8 lap 21 tick 111009 reason Cover(9) gap 1.05 delays 1
+BOX car 10 lap 21 tick 111140 reason Plan gap 2.18 delays 0
+BOX car 12 lap 21 tick 111347 reason Plan gap 3.45 delays 0
+UNDERCUT car 1 rival 0 worked true
+UNDERCUT car 6 rival 5 worked false
+UNDERCUT car 17 rival 16 worked false
+UNDERCUT car 18 rival 17 worked false
+UNDERCUT car 19 rival 18 worked false
+UNDERCUT car 23 rival 22 worked false
+UNDERCUT car 2 rival 0 worked false
+UNDERCUT car 21 rival 20 worked false
+UNDERCUT car 22 rival 21 worked false
+UNDERCUT car 9 rival 8 worked false

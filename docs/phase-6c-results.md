@@ -1,10 +1,38 @@
-# Phase 6C results — STOPPED, NOT ACCEPTED (2026-11-07)
+# Phase 6C results — NOT ACCEPTED: three acceptances failed (2026-11-07)
 
 Contract: [phase-6c-strategy.md](phase-6c-strategy.md), ADR-0016. Frozen at c69cda1, before any acceptance seed ran. Evidence: `docs/evidence/phase-6c/`. Nothing here is pushed.
 
 **Status: not accepted. Goes to the user under the stop rule, with no amendment.** One preregistered row failed. One half-field race collapsed: all 24 cars retired. The independent audit: **REJECTED as acceptance, the strategist's boundaries sound.** Its recommendation, adopted: an amendment to the strategist would be tuning after the freeze that hides a defect elsewhere, and the fix is outside the scope granted.
 
-## Failures
+## Status after three acceptances
+
+**Not accepted.** Each acceptance was frozen before its own unseen seeds, and each failed under its own numbers. Code at the third: 40aa46e, numbers cd92b35. Nothing is pushed.
+
+| Acceptance | Seeds | What failed | Fixed since |
+|---|---|---|---|
+| 1 (c69cda1) | `0x6C0A_0001..0C` | Contact runs; race 7 odd collapsed, all 24 retired | Hold cap bound (e389ae2), `first_window_lap` (c733a22) |
+| 2 (8361807) | `0x6C0A_0011..1C` | Criterion 2 once; criterion 4's comparison 3 vs 0; does it pay +0.382, se 0.256 | No push below 75 C (69e707b), the Hold's offset narrows past its window (6492f3b), last-chance plan (40aa46e) |
+| 3 (cd92b35) | `0x6C0A_0021..2C` | Criterion 11 in race 10 all; criterion 12 in 6 even; criterion 2 in 12 odd; pit-merge contact races 5 of 36 (limit 3); contact runs 33 vs 9 (limit 18.5) | Nothing yet |
+
+**Third acceptance, what passed.** Workspace 852 passed, 0 failed. F-P, F-U, F-H, 6B's fixtures. T1 digest unchanged; R2 hashes equal to 6B's run 5. Rerun digest equal. Perf 1.053. 288 stops with no rated row. No car at the backstop. No collapse in any of 49 races.
+
+**Rows decided by the user, both labelled as relaxations:**
+- Criterion 4 as a rate: 3 of 36 strategy-arm races; 0 vs 0 on the pairs.
+- Does it pay, "small edge, not shown": +0.257 places, se 0.156. **This does not show the strategist is faster.**
+
+**Behaviour.** Stops on the first two stop laps 58 %; undercuts worked 25.5 % of 106; Push 22.8 %; mean rank change 1.24 (control 1.46). 1b episodes 35 vs 55.
+
+**What the third failures look like (evidence, not yet a design decision).**
+- **Contact runs:** 24 of the 33 lines are one multi-car incident in race 10 all at s 1476-1531, tick 117731-118230: cars 16, 20, 21, 23, two of them in `Recovering` side by side. That race also fails criterion 11 (9 episodes). Without it, 9 vs 9.
+- **Pit-merge contacts are no longer specific to strategy:** 5 of 36 strategy-arm races, and 2 of 12 controls (05 none, 06 none).
+- **The rest:** 1 race each over criterion 12 (2 peaks > 8 m) and criterion 2 (6 rear-end ticks).
+- **Reading, to be checked by the design review:** after the three fixes the failures are incidents at rates near the control's, judged by per-race zero gates over 36 races. That would not be one defect.
+
+**Next, by the stop rule:** this is the third failure in the contract, so Opus reviews the design as a whole before any patch. If it concludes that per-race zero gates for incidents are wrong for 36 races, that is a change of criteria, and it goes to the user.
+
+## First acceptance (as recorded then)
+
+### Failures
 
 | What | Result | Limit |
 |---|---|---|
