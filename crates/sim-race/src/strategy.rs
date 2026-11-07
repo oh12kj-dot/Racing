@@ -326,9 +326,10 @@ impl StrategyAi {
                     }
                 }
             }
-            if reason.is_none() && lap >= self.cars[i].planned_lap {
-                let room = t_s + lap_s + self.call_fraction * lap_s
-                    <= self.rules.window_close_s - LAST_CALL_MARGIN_S;
+            let room = t_s + lap_s + self.call_fraction * lap_s
+                <= self.rules.window_close_s - LAST_CALL_MARGIN_S;
+            // No later lap fits before the last call: a car decides, not the backstop.
+            if reason.is_none() && (lap >= self.cars[i].planned_lap || !room) {
                 if room
                     && self.cars[i].delays < self.cfg.max_delays
                     && self.rejoins_in_traffic(i, lap, lap_s, field)
@@ -758,6 +759,19 @@ mod tests {
             pushes,
             [true, true, true, false, false, false, false, false, true, true]
         );
+    }
+
+    #[test]
+    fn a_plan_past_the_last_call_boxes_on_the_last_lap_that_fits() {
+        let mut a = ai(1);
+        a.cars[0].planned_lap = 23;
+        drive_to(&mut a, 20, &[0.0]);
+        assert!(!decide_at(&mut a, 0, &[public(20)], 20).box_this_lap);
+        let mut a = ai(1);
+        a.cars[0].planned_lap = 23;
+        drive_to(&mut a, 21, &[0.0]);
+        assert!(decide_at(&mut a, 0, &[public(21)], 21).box_this_lap);
+        assert_eq!(a.decisions()[0].reason, BoxReason::Plan);
     }
 
     #[test]
