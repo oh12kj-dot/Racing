@@ -1,0 +1,52 @@
+CAR 0 arm 1 called 102772 call_zone 20.37 laps 39 pre 0 post 0 final 0 modes [5, 28, 6]
+CAR 1 arm 1 called 97379 call_zone 19.38 laps 39 pre 1 post 1 final 1 modes [7, 32, 0]
+CAR 2 arm 1 called 97426 call_zone 19.73 laps 39 pre 2 post 2 final 2 modes [14, 25, 0]
+CAR 3 arm 1 called 114169 call_zone 18.85 laps 39 pre 3 post 3 final 3 modes [1, 26, 12]
+CAR 4 arm 1 called 92377 call_zone 18.72 laps 39 pre 4 post 4 final 4 modes [6, 33, 0]
+CAR 5 arm 1 called 108941 call_zone 18.62 laps 39 pre 5 post 5 final 5 modes [9, 30, 0]
+CAR 6 arm 1 called 103591 call_zone 18.58 laps 39 pre 6 post 6 final 6 modes [6, 33, 0]
+CAR 7 arm 1 called 114680 call_zone 18.53 laps 39 pre 7 post 7 final 7 modes [14, 24, 1]
+CAR 8 arm 1 called 103806 call_zone 18.45 laps 39 pre 8 post 8 final 8 modes [4, 32, 3]
+CAR 9 arm 1 called 98385 call_zone 18.40 laps 39 pre 9 post 10 final 10 modes [8, 31, 0]
+CAR 10 arm 1 called 103938 call_zone 18.47 laps 39 pre 10 post 9 final 9 modes [4, 35, 0]
+CAR 11 arm 1 called 98512 call_zone 18.37 laps 39 pre 11 post 12 final 12 modes [15, 24, 0]
+CAR 12 arm 1 called 115192 call_zone 18.65 laps 39 pre 12 post 11 final 11 modes [9, 29, 1]
+CAR 13 arm 1 called 104485 call_zone 18.50 laps 39 pre 13 post 13 final 13 modes [4, 35, 0]
+CAR 14 arm 1 called 104574 call_zone 18.75 laps 39 pre 14 post 14 final 14 modes [9, 30, 0]
+CAR 15 arm 1 called 115807 call_zone 18.67 laps 39 pre 15 post 15 final 15 modes [3, 25, 11]
+CAR 16 arm 1 called 99741 call_zone 18.80 laps 39 pre 16 post 16 final 16 modes [5, 34, 0]
+CAR 17 arm 1 called 99800 call_zone 18.93 laps 39 pre 17 post 17 final 17 modes [17, 22, 0]
+CAR 18 arm 1 called 99860 call_zone 19.02 laps 39 pre 18 post 20 final 20 modes [14, 25, 0]
+CAR 19 arm 1 called 99928 call_zone 18.97 laps 39 pre 19 post 21 final 21 modes [15, 24, 0]
+CAR 20 arm 1 called 99969 call_zone 19.30 laps 39 pre 20 post 23 final 23 modes [2, 24, 13]
+CAR 21 arm 1 called 94463 call_zone 18.47 laps 39 pre 21 post 22 final 22 modes [13, 26, 0]
+CAR 22 arm 1 called 94505 call_zone 18.88 laps 39 pre 22 post 19 final 19 modes [12, 27, 0]
+CAR 23 arm 1 called 105630 call_zone 18.48 laps 39 pre 23 post 18 final 18 modes [18, 20, 1]
+BOX car 4 lap 17 tick 88305 reason Plan gap 3.07 delays 0
+BOX car 21 lap 17 tick 90299 reason Undercut(20) gap 0.85 delays 0
+BOX car 22 lap 17 tick 90385 reason Plan gap 1.43 delays 0
+BOX car 1 lap 18 tick 93293 reason Plan gap 1.00 delays 0
+BOX car 2 lap 18 tick 93337 reason Plan gap 0.73 delays 0
+BOX car 9 lap 18 tick 94274 reason Plan gap 1.02 delays 0
+BOX car 11 lap 18 tick 94392 reason Plan gap 0.68 delays 0
+BOX car 16 lap 18 tick 95602 reason Plan gap 8.73 delays 0
+BOX car 17 lap 18 tick 95658 reason Undercut(16) gap 0.93 delays 0
+BOX car 18 lap 18 tick 95706 reason Undercut(17) gap 0.80 delays 0
+BOX car 19 lap 18 tick 95755 reason Undercut(18) gap 0.82 delays 0
+BOX car 20 lap 18 tick 95814 reason Cover(21) gap 0.85 delays 0
+BOX car 0 lap 19 tick 98709 reason Cover(1) gap 1.00 delays 0
+BOX car 6 lap 19 tick 99452 reason Plan gap 1.58 delays 0
+BOX car 8 lap 19 tick 99716 reason Cover(9) gap 1.02 delays 0
+BOX car 10 lap 19 tick 99847 reason Cover(11) gap 0.68 delays 0
+BOX car 13 lap 19 tick 100378 reason Plan gap 6.40 delays 0
+BOX car 14 lap 19 tick 100467 reason Plan gap 1.48 delays 0
+BOX car 23 lap 19 tick 101537 reason Plan gap 15.62 delays 0
+BOX car 5 lap 20 tick 104858 reason Cover(6) gap 1.58 delays 0
+BOX car 3 lap 21 tick 110092 reason Plan gap -1.00 delays 0
+BOX car 7 lap 21 tick 110566 reason Plan gap 7.90 delays 0
+BOX car 12 lap 21 tick 111076 reason Plan gap 8.50 delays 0
+BOX car 15 lap 21 tick 111701 reason Plan gap 10.42 delays 0
+UNDERCUT car 21 rival 20 worked true
+UNDERCUT car 17 rival 16 worked false
+UNDERCUT car 18 rival 17 worked false
+UNDERCUT car 19 rival 18 worked false

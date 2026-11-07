@@ -85,3 +85,11 @@ One independent Opus audit after the runs, with 6C's: diff, this contract, evide
 **New check, F-W:** `past_the_window_a_tail_does_not_keep_the_offset`. Fails with the narrowing disabled (`docs/evidence/phase-6c/hold-narrow-fail-before.txt`).
 
 **Baselines.** This can move any race with a hold past its window. Measured by the 6B set (section 4).
+
+## 9. Audit finding: a cap starting again after its release (2026-11-08)
+
+**Finding (independent audit of 65a9005, by code reading).** After the release, a gate G failure brings `Limited` back, and `ramp_cap` restarted the cap from `v_sep`. A car at 45 m/s with `v_sep` 29 m/s would get a 29 m/s cap in one tick.
+
+**Change.** A cap that starts again after the release starts at the car's speed. Check `a_cap_starting_again_after_its_release_starts_at_the_cars_speed`, which fails before the change (`docs/evidence/phase-6c/cap-restart-fail-before.txt`).
+
+**Off path.** It acts only after a release. 6B's 17 digests did not move with the release added (so no release happened there), so it cannot move them either. T1's digest is checked again in the fifth acceptance.

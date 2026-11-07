@@ -1147,7 +1147,15 @@ impl YieldMachine {
         let max_down = down_rate * SIM_DT;
         match (target, self.cap_speed) {
             (Some(tg), cap) => {
-                let cur = cap.unwrap_or_else(|| self.v_sep.unwrap_or(v_now));
+                // A cap starting again after its release starts at the car's speed, not at
+                // `v_sep`: it would brake the car in one tick (audit, hold bound contract 9).
+                let cur = cap.unwrap_or_else(|| {
+                    if self.hold_released {
+                        v_now
+                    } else {
+                        self.v_sep.unwrap_or(v_now)
+                    }
+                });
                 let diff = tg - cur;
                 let max_step = if diff < 0.0 { max_down } else { max_up };
                 self.cap_speed = Some(if diff.abs() <= max_step {
@@ -2994,7 +3002,10 @@ mod tests {
             if d < guard {
                 assert_eq!(now, hold_offset, "the offset changed at {d}");
             } else {
-                assert!(now.abs() <= hold_offset.abs() + 1e-9, "the offset grew at {d}");
+                assert!(
+                    now.abs() <= hold_offset.abs() + 1e-9,
+                    "the offset grew at {d}"
+                );
             }
             let cap = status.cap_speed.unwrap();
             assert!((prev - cap) / SIM_DT <= CAP_RAMP_OVERLAP_MPS2 + 1e-6);
@@ -3167,6 +3178,17 @@ mod tests {
     }
 
     #[test]
+    fn a_cap_starting_again_after_its_release_starts_at_the_cars_speed() {
+        let mut m = YieldMachine::new();
+        m.v_sep = Some(29.0);
+        m.hold_released = true;
+        m.cap_speed = None;
+        m.ramp_cap(Some(0.8 * 29.0), 70.0, 45.0, CAP_RAMP_MPS2);
+        let cap = m.cap_speed.unwrap();
+        assert!(cap >= 45.0 - CAP_RAMP_MPS2 * SIM_DT - 1e-9, "{cap}");
+    }
+
+    #[test]
     fn inside_the_bound_the_hold_cap_is_untouched() {
         let fx = Fx::new();
         let mut sim = slow_passer_hold(&fx);
@@ -3296,7 +3318,10 @@ mod tests {
             if d < guard {
                 assert_eq!(now, hold_offset, "the offset changed at {d}");
             } else if now != hold_offset {
-                assert!(now.abs() <= hold_offset.abs() + 1e-9, "the offset grew at {d}");
+                assert!(
+                    now.abs() <= hold_offset.abs() + 1e-9,
+                    "the offset grew at {d}"
+                );
                 narrowed_at = Some(d);
                 break;
             }

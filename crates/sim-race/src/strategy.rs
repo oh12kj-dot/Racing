@@ -208,7 +208,8 @@ impl StrategyAi {
                     active,
                     planned_lap: first + offset,
                     aggression: r.range_f64(cfg.aggression.0, cfg.aggression.1),
-                    forward: r.range_i64(1, i64::from(cfg.forward_laps.max(1))) as u32,
+                    // `range_i64` excludes its upper end: 1..=forward_laps.
+                    forward: r.range_i64(1, i64::from(cfg.forward_laps.max(1)) + 1) as u32,
                     attack_run: 0,
                     attack_rest: 0,
                     crossings: Vec::new(),
@@ -597,6 +598,20 @@ mod tests {
         let first = first_window_lap(&cfg, &rules(), 0.8);
         assert_eq!(first, 17);
         assert!(la.iter().all(|&l| (first..first + 7).contains(&l)));
+    }
+
+    #[test]
+    fn the_forward_draw_reaches_every_value_from_one_to_the_limit() {
+        let a = StrategyAi::new(
+            StrategyConfig::race_default(),
+            rules(),
+            0.8,
+            &Rng::from_seed(5),
+            &[true; 24],
+        );
+        let f: Vec<u32> = a.cars.iter().map(|c| c.forward).collect();
+        assert!(f.contains(&1) && f.contains(&2), "{f:?}");
+        assert!(f.iter().all(|&x| (1..=2).contains(&x)));
     }
 
     #[test]

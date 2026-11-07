@@ -296,3 +296,22 @@ Everything else of 12.2-12.4 (criterion 4's rate; does it pay, "small edge, not 
 ### 13.3 Runs
 
 Seeds `0x6C0A_0031..36` (R2 field) and `0x6C0A_0037..3C` (mixed), used by no earlier run. Same arms as 12.5. Dir `pb2-accept-6c4`, evidence `docs/evidence/phase-6c/run4/`. Code 40aa46e plus read-only trace lines. After it passes: the independent Opus audit, the Hold fixes included.
+
+## 14. Fifth acceptance, frozen before its seeds (Opus, 2026-11-08)
+
+**The fourth acceptance failed one row under its own numbers and stays recorded so:** does it pay, "small edge, not shown", +0.181 places (se 0.143), against at least +0.2. Every other row passed. The independent audit of 65a9005 is APPROVED WITH NOTES, and it found two defects. They are fixed here, and the acceptance runs again. **Neither fix is tuning for "does it pay":** the review after the second failure ruled that out.
+
+| Defect (audit) | Fix |
+|---|---|
+| The forward draw was always 1: `range_i64` excludes its upper end, so section 4's "1-2 laps (a draw)" never drew 2. Every acceptance so far ran with 1 | `range_i64(1, forward_laps + 1)`; unit test `the_forward_draw_reaches_every_value_from_one_to_the_limit` |
+| After the Hold's cap release, a cap that starts again began at `v_sep` | Starts at the car's speed (`phase-6c-hold-bound.md` section 9) |
+
+**Audit notes not changed, labelled.**
+- The narrowing doesn't check gate T for a car more than 1 m wholly behind. Avoidance keeps priority over it.
+- An edited Amendment test no longer covers T failing at the window's end followed by the late Return.
+- `rejoins_in_traffic` doesn't see a lapped car.
+- `pit_seen_tick` is never reset.
+- The pit-entry limits apply to the strategy arms only.
+- Contacts merge only with the previous line.
+
+**Numbers:** those of section 13, unchanged. **Seeds:** `0x6C0A_0041..46` (R2 field) and `0x6C0A_0047..4C` (mixed), used by no earlier run. Dir `pb2-accept-6c5`, evidence `docs/evidence/phase-6c/run5/`.

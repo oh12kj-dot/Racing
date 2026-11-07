@@ -1,0 +1,2 @@
+test yielding::tests::a_cap_starting_again_after_its_release_starts_at_the_cars_speed ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 338 filtered out; finished in 0.00s

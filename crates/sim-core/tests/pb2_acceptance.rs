@@ -643,7 +643,7 @@ fn pb2_pooled() {
 // Phase 6C (`docs/phase-6c-strategy.md` section 10). Evidence: target/pb2-accept-6c.
 // ---------------------------------------------------------------------------------------
 
-const C6_DIR: &str = "pb2-accept-6c4";
+const C6_DIR: &str = "pb2-accept-6c5";
 
 fn c6_dir() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -655,8 +655,8 @@ fn c6_mixed(n: u64) -> bool {
     n >= 7
 }
 
-/// One acceptance race: `PB2_6C_RUN` = "<n>,<arm>", n in 1..=12 selects seed 0x6C0A_0030 + n
-/// (contract section 13.4).
+/// One acceptance race: `PB2_6C_RUN` = "<n>,<arm>", n in 1..=12 selects seed 0x6C0A_0040 + n
+/// (contract section 14).
 #[test]
 #[ignore = "Phase 6C acceptance race, preregistered in section 10"]
 fn pb2_6c_run() {
@@ -672,7 +672,7 @@ fn pb2_6c_run() {
         _ => panic!("arm"),
     };
     let result = runner::run(&runner::RunOptions {
-        seed: 0x6C0A_0030 + n,
+        seed: 0x6C0A_0040 + n,
         ticks: identity::DURATION_SIM_TICKS,
         dir: C6_DIR,
         label,

@@ -1,0 +1,80 @@
+
+running 1 test
+progress tick 0 (0 s sim, 1 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 6000 (100 s sim, 44 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+test pb2_6c_perf has been running for over 60 seconds
+progress tick 12000 (200 s sim, 92 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 18000 (300 s sim, 141 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 24000 (400 s sim, 189 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 30000 (500 s sim, 237 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 36000 (600 s sim, 282 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 42000 (700 s sim, 327 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 48000 (800 s sim, 371 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 54000 (900 s sim, 415 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 60000 (1000 s sim, 458 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 66000 (1100 s sim, 500 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 72000 (1200 s sim, 540 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 78000 (1300 s sim, 580 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 84000 (1400 s sim, 619 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 90000 (1500 s sim, 658 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 96000 (1600 s sim, 693 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 417
+progress tick 102000 (1700 s sim, 723 s wall): flags 9 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 417
+progress tick 108000 (1800 s sim, 755 s wall): flags 17 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 801
+progress tick 114000 (1900 s sim, 790 s wall): flags 17 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 801
+progress tick 120000 (2000 s sim, 829 s wall): flags 17 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 801
+progress tick 126000 (2100 s sim, 867 s wall): flags 17 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 801
+progress tick 132000 (2200 s sim, 905 s wall): flags 17 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 801
+progress tick 138000 (2300 s sim, 942 s wall): flags 17 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 801
+progress tick 144000 (2400 s sim, 979 s wall): flags 17 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 801
+progress tick 150000 (2500 s sim, 1016 s wall): flags 17 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 801
+progress tick 156000 (2600 s sim, 1053 s wall): flags 17 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 801
+progress tick 162000 (2700 s sim, 1090 s wall): flags 17 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 801
+progress tick 168000 (2800 s sim, 1127 s wall): flags 17 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 801
+progress tick 174000 (2900 s sim, 1164 s wall): flags 17 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 801
+progress tick 180000 (3000 s sim, 1202 s wall): flags 17 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 801
+progress tick 186000 (3100 s sim, 1240 s wall): flags 17 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 801
+progress tick 192000 (3200 s sim, 1277 s wall): flags 17 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 801
+progress tick 198000 (3300 s sim, 1314 s wall): flags 17 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 801
+progress tick 204000 (3400 s sim, 1352 s wall): flags 17 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 801
+progress tick 210000 (3500 s sim, 1389 s wall): flags 17 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 801
+progress tick 0 (0 s sim, 1 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 6000 (100 s sim, 44 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 12000 (200 s sim, 93 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 18000 (300 s sim, 141 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 24000 (400 s sim, 189 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 30000 (500 s sim, 237 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 36000 (600 s sim, 283 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 42000 (700 s sim, 329 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 48000 (800 s sim, 373 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 54000 (900 s sim, 417 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 60000 (1000 s sim, 459 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 66000 (1100 s sim, 501 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 72000 (1200 s sim, 542 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 78000 (1300 s sim, 582 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 0
+progress tick 84000 (1400 s sim, 621 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 0]) integrity failures 0 monitors in 0 out 240
+progress tick 90000 (1500 s sim, 659 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 6]) integrity failures 0 monitors in 0 out 240
+progress tick 96000 (1600 s sim, 696 s wall): flags 0 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 6]) integrity failures 0 monitors in 0 out 240
+progress tick 102000 (1700 s sim, 730 s wall): flags 5 started 0 completed 0 contacts attributable 0 (kinds [0, 0, 0, 6]) integrity failures 0 monitors in 0 out 306
+progress tick 108000 (1800 s sim, 764 s wall): flags 10 started 3 completed 2 contacts attributable 0 (kinds [0, 0, 0, 6]) integrity failures 0 monitors in 0 out 327
+progress tick 114000 (1900 s sim, 801 s wall): flags 16 started 4 completed 4 contacts attributable 0 (kinds [0, 0, 0, 6]) integrity failures 0 monitors in 0 out 327
+progress tick 120000 (2000 s sim, 832 s wall): flags 19 started 4 completed 4 contacts attributable 0 (kinds [0, 0, 0, 6]) integrity failures 0 monitors in 0 out 564
+progress tick 126000 (2100 s sim, 867 s wall): flags 19 started 4 completed 4 contacts attributable 0 (kinds [0, 0, 0, 6]) integrity failures 0 monitors in 0 out 564
+progress tick 132000 (2200 s sim, 903 s wall): flags 19 started 4 completed 4 contacts attributable 0 (kinds [0, 0, 0, 6]) integrity failures 0 monitors in 0 out 564
+progress tick 138000 (2300 s sim, 939 s wall): flags 19 started 4 completed 4 contacts attributable 0 (kinds [0, 0, 0, 6]) integrity failures 0 monitors in 0 out 564
+progress tick 144000 (2400 s sim, 975 s wall): flags 19 started 4 completed 4 contacts attributable 0 (kinds [0, 0, 0, 6]) integrity failures 0 monitors in 0 out 564
+progress tick 150000 (2500 s sim, 1011 s wall): flags 19 started 4 completed 4 contacts attributable 0 (kinds [0, 0, 0, 6]) integrity failures 0 monitors in 0 out 564
+progress tick 156000 (2600 s sim, 1046 s wall): flags 19 started 4 completed 4 contacts attributable 0 (kinds [0, 0, 0, 6]) integrity failures 0 monitors in 0 out 564
+progress tick 162000 (2700 s sim, 1082 s wall): flags 19 started 4 completed 4 contacts attributable 0 (kinds [0, 0, 0, 6]) integrity failures 0 monitors in 0 out 564
+progress tick 168000 (2800 s sim, 1118 s wall): flags 19 started 4 completed 4 contacts attributable 0 (kinds [0, 0, 0, 6]) integrity failures 0 monitors in 0 out 564
+progress tick 174000 (2900 s sim, 1154 s wall): flags 19 started 4 completed 4 contacts attributable 0 (kinds [0, 0, 0, 6]) integrity failures 0 monitors in 0 out 564
+progress tick 180000 (3000 s sim, 1190 s wall): flags 19 started 4 completed 4 contacts attributable 0 (kinds [0, 0, 0, 6]) integrity failures 0 monitors in 0 out 564
+progress tick 186000 (3100 s sim, 1226 s wall): flags 19 started 4 completed 4 contacts attributable 0 (kinds [0, 0, 0, 6]) integrity failures 0 monitors in 0 out 564
+progress tick 192000 (3200 s sim, 1261 s wall): flags 19 started 4 completed 4 contacts attributable 0 (kinds [0, 0, 0, 6]) integrity failures 0 monitors in 0 out 564
+progress tick 198000 (3300 s sim, 1297 s wall): flags 19 started 4 completed 4 contacts attributable 0 (kinds [0, 0, 0, 6]) integrity failures 0 monitors in 0 out 564
+progress tick 204000 (3400 s sim, 1332 s wall): flags 19 started 4 completed 4 contacts attributable 0 (kinds [0, 0, 0, 6]) integrity failures 0 monitors in 0 out 564
+progress tick 210000 (3500 s sim, 1368 s wall): flags 19 started 4 completed 4 contacts attributable 0 (kinds [0, 0, 0, 6]) integrity failures 0 monitors in 0 out 564
+PERF none 1426.5 s, strategy 1403.3 s, ratio 0.984 (gate <= 1.10)
+test pb2_6c_perf ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 58 filtered out; finished in 2829.79s
+

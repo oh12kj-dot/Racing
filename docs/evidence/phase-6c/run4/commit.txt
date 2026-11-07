@@ -1,0 +1,1 @@
+65a9005 docs: Phase 6C fourth acceptance frozen before its seeds: criteria 2, 11, 12 as a rate with a frozen pit-entry limit (the user's change, labelled); the rejoin incidents enter 6B's Open
