@@ -67,3 +67,21 @@ As `phase-6c-strategy.md`, section 11, frozen before its acceptance seeds.
 ## 7. Review
 
 One independent Opus audit after the runs, with 6C's: diff, this contract, evidence.
+
+## 8. Second change: the offset past the window (Opus review after 6C's second failure, 2026-11-07)
+
+**Evidence.** Races 3 all, 2 even and 7 odd of the second acceptance fail criterion 4 by wheels beyond the limits, 1.4-2.9 m, at s 2530-2600. Traced: the held car is in `HoldBeyondWindow`, its line is at the track's edge (t -6), and the constant offset carries it to t -8.7 to -9.9. **The window is where the constant offset stops fitting, and the Hold keeps it past there.** The nearest car at those moments: behind 11, alongside 13, ahead 12, none 10. So it isn't only a car on the tail.
+
+**Change.** Past the window's end (latched, because `travelled` wraps), the Hold's offset narrows toward the scenario offset until the wheels keep 0.2 m to the limit over the next 2 s, by steps of at least 0.25 m. A car on the return side that is not wholly behind by more than 1 m keeps the offset. **Still no unconditional Return; gate T is not bypassed by this: it is a smaller Hold, not a Return.**
+
+**Proposed and not taken.**
+- The review also proposed that past `s_r` only bodies alongside block the Return. It changes Amendment 9 for 3 more tests, and the diagnostic didn't show the car behind as the main blocker. The 30 s bound already ends the cap.
+- The review's merge fix (an offset from the other car in `give_way_now`) **was rejected by its own falsifier:** car 22 was not at line + offset at the contact (t 2.56, target 7.69). See `phase-6c-strategy.md` section 12.
+
+**Tests edited, with the reason: this changes a pinned behaviour, an Opus decision here.**
+- `an_overlap_at_the_end_of_the_window_...` and `a_failing_gate_t_at_the_window_end_...` pinned a constant offset past the window. They now pin it up to the window's end, and past it only allow it to narrow. The second no longer reaches the late Return, which `a_return_geometry_...` and the late-Return tests still cover. **The first version of this contract said a failing Amendment test would not be edited; this replaces that, here only.**
+- `a_car_on_the_tail_...`: dropped its constant-offset assertion. Its cap and no-Return assertions stay.
+
+**New check, F-W:** `past_the_window_a_tail_does_not_keep_the_offset`. Fails with the narrowing disabled (`docs/evidence/phase-6c/hold-narrow-fail-before.txt`).
+
+**Baselines.** This can move any race with a hold past its window. Measured by the 6B set (section 4).

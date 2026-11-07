@@ -1,0 +1,26 @@
+POOL 10.3 hard criteria, every strategy race: FAIL -- [(4, [2])]
+POOL 10.3 hard criteria, half-field races: PASS -- []
+POOL ServedOffMark: PASS -- 0 of 288 stops (limit 13)
+POOL Unserved: PASS -- 0 of 288 stops (limit 2)
+POOL UnsafeRelease: PASS -- 0 of 288 stops (limit 2)
+POOL pit contact: PASS -- 0 of 288 stops (limit 5)
+POOL forced: PASS -- 0 of 288 stops (limit 2)
+POOL ended stops: PASS -- 288
+POOL call to zone <= 120 s: PASS -- largest 20.5 s
+POOL rerun digest: PASS -- 0xc035b8ae684e668b 216000
+POOL races failing 4 (relaxed, 11.2): FAIL -- strategy 3, control 0
+POOL 1b episodes: PASS -- strategy 23, control 40
+POOL peaks > 8 m: PASS -- strategy 0, control 0
+POOL contact runs after tick 1000: PASS -- strategy 12, control 7
+POOL first two window laps: PASS -- 54.3 %
+POOL largest share on a lap: PASS -- 43.5 %
+POOL distinct stop laps: PASS -- least 4
+POOL undercut attempts: PASS -- 94
+POOL undercuts that worked: PASS -- 40.4 % of 94
+POOL mean |rank change|: PASS -- strategy 1.31, control 1.53
+POOL Push share: PASS -- 32.3 %
+POOL Normal share: PASS -- 64.3 %
+POOL Save share: PASS -- 3.4 %
+POOL does it pay, seed means: FAIL -- +0.382 places, se 0.256, seeds [-0.25, -0.17, 0.58, 1.17, 0.33, 0.17, 1.08, 0.00, -0.75, -0.25, 2.58, 0.08]
+thread 'pb2_6c_pool' (32836) panicked at crates\sim-core\tests\pb2_acceptance.rs:964:5:
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 58 filtered out; finished in 0.02s

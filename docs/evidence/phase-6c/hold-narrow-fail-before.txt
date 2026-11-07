@@ -1,0 +1,2 @@
+test yielding::tests::past_the_window_a_tail_does_not_keep_the_offset ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 337 filtered out; finished in 0.64s
