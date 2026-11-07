@@ -643,7 +643,7 @@ fn pb2_pooled() {
 // Phase 6C (`docs/phase-6c-strategy.md` section 10). Evidence: target/pb2-accept-6c.
 // ---------------------------------------------------------------------------------------
 
-const C6_DIR: &str = "pb2-accept-6c2";
+const C6_DIR: &str = "pb2-accept-6c3";
 
 fn c6_dir() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -655,8 +655,8 @@ fn c6_mixed(n: u64) -> bool {
     n >= 7
 }
 
-/// One acceptance race: `PB2_6C_RUN` = "<n>,<arm>", n in 1..=12 selects seed 0x6C0A_0010 + n
-/// (contract section 11.6).
+/// One acceptance race: `PB2_6C_RUN` = "<n>,<arm>", n in 1..=12 selects seed 0x6C0A_0020 + n
+/// (contract section 12.5).
 #[test]
 #[ignore = "Phase 6C acceptance race, preregistered in section 10"]
 fn pb2_6c_run() {
@@ -672,7 +672,7 @@ fn pb2_6c_run() {
         _ => panic!("arm"),
     };
     let result = runner::run(&runner::RunOptions {
-        seed: 0x6C0A_0010 + n,
+        seed: 0x6C0A_0020 + n,
         ticks: identity::DURATION_SIM_TICKS,
         dir: C6_DIR,
         label,
@@ -742,6 +742,7 @@ struct C6Race {
     stop_laps: Vec<u32>,
     undercuts: Vec<bool>,
     undercut_attempts: u32,
+    merge_contact: bool,
     failing: Vec<u32>,
     episodes: f64,
     big: f64,
@@ -794,6 +795,10 @@ fn c6_read(n: u64, arm: &str) -> C6Race {
             if tick > 1000 {
                 r.contact_runs += 1.0;
             }
+            let s_at = c6_num_after(t, " at s=").unwrap_or(0.0);
+            if tick > 90_000 && (1040.0..=1110.0).contains(&s_at) {
+                r.merge_contact = true;
+            }
         }
     }
     r.pit = read("pitrow")
@@ -839,6 +844,24 @@ fn pb2_6c_pool() {
         .filter(|x: &(u64, &str, Vec<u32>)| !x.2.is_empty())
         .collect();
     row("10.3 hard criteria, half-field races", half.is_empty(), format!("{half:?}"));
+    let arms: Vec<C6Race> = seeds
+        .iter()
+        .flat_map(|&n| ["all", "odd", "even"].map(|a| c6_read(n, a)))
+        .collect();
+    let merges = arms.iter().filter(|r| r.merge_contact).count();
+    row("pit-merge contact races (12.3, estimate)", merges <= 3, format!("{merges} of {}", arms.len()));
+    let mut no_box = 0;
+    for r in &arms {
+        let strat = r.cars.iter().filter(|c| c.0).count();
+        no_box += strat.saturating_sub(r.stop_laps.len());
+    }
+    row("strategy cars at the backstop", no_box == 0, format!("{no_box}"));
+    let fail4 = arms.iter().filter(|r| r.failing.contains(&4)).count();
+    row(
+        "criterion 4, all strategy arms (relaxed, 12.2)",
+        fail4 as f64 <= 0.25 * arms.len() as f64,
+        format!("{fail4} of {}", arms.len()),
+    );
     let mut pit = vec![0u32; 6];
     for r in &all {
         for (a, b) in pit.iter_mut().zip(&r.pit) {
@@ -877,7 +900,7 @@ fn pb2_6c_pool() {
     };
     let total = |v: &[C6Race], f: &dyn Fn(&C6Race) -> f64| v.iter().map(f).sum::<f64>();
     let (fa, fn_) = (fails(&all), fails(&none));
-    row("races failing 4 (relaxed, 11.2)", fa <= fn_ + 2, format!("strategy {fa}, control {fn_}"));
+    row("races failing 4 (relaxed, 12.2)", fa <= fn_ + 2, format!("strategy {fa}, control {fn_}"));
     let (a, b) = (total(&all, &|r| r.episodes), total(&none, &|r| r.episodes));
     row("1b episodes", a <= b * 1.25 + 6.0, format!("strategy {a}, control {b}"));
     let (a, b) = (total(&all, &|r| r.big), total(&none, &|r| r.big));
@@ -954,8 +977,8 @@ fn pb2_6c_pool() {
     let m_seed = seed_means.iter().sum::<f64>() / k;
     let se = (seed_means.iter().map(|d| (d - m_seed).powi(2)).sum::<f64>() / (k - 1.0)).sqrt() / k.sqrt();
     row(
-        "does it pay, seed means",
-        (0.2..=3.0).contains(&m_seed) && m_seed > 2.0 * se,
+        "does it pay: small edge, not shown (relaxed, 12.2)",
+        (0.2..=3.0).contains(&m_seed) && m_seed - 2.0 * se >= -0.2,
         format!("{m_seed:+.3} places, se {se:.3}, seeds {seed_means:.2?}"),
     );
     let mean = diffs.iter().sum::<f64>() / diffs.len().max(1) as f64;

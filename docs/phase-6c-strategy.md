@@ -233,3 +233,42 @@ The first acceptance made criteria 4, 11, 12 a comparison with the control, beca
 Seeds `0x6C0A_0011..16` (R2 field), `0x6C0A_0017..1C` (mixed), used by no earlier run. With strategy, control, and odd and even on all twelve; one rerun.
 
 **Constants frozen:** those of `StrategyConfig::race_default` and the pace biases at c733a22. No constant changed after 10.1.
+
+## 12. Third acceptance, frozen before its seeds (Opus, 2026-11-07)
+
+**The second acceptance failed under section 11's frozen numbers and stays recorded as failed:** criterion 2 once (race 4 all), criterion 4's comparison (strategy 3, control 0), does it pay (+0.382, se 0.256). This section replaces 11.3 to 11.6 for the third.
+
+### 12.1 Fixes, after the design review the stop rule requires (Opus, after two failures)
+
+| Fix | Commit | Evidence |
+|---|---|---|
+| A strategist doesn't push below 75 C | 69e707b | Merge contacts came only from strategy cars (7 races, 0 in control): out-lap Push on cold tyres. Rerun of the 7 races with the rule: 2, depths 0.004-0.013 m. The review's proposed fix in `give_way_now` was refuted by its own falsifier (the merging car was 5 m off its target) and not made |
+| Past its window a Hold's offset narrows to fit the limits | 6492f3b | `phase-6c-hold-bound.md` section 8; F-W fails without it |
+| A plan past the last call boxes on the last lap that fits | 40aa46e | 16 of 288 cars reached the backstop |
+
+**6B's set after all three:** all 17 digests equal to run 5 (c733a22 + these), 0 criteria failing. The baselines did not move.
+
+**Exploration after them** (`0x6C0E_0041..44`, 12 races): 11 of 12 pass every criterion; 1 control fails criterion 4. Push 24 %, undercuts worked 11 of 33.
+
+### 12.2 The user's decisions on two criteria, both relaxations
+
+The user's choices, as put to them: "率で判定" and "基準を下げる". **Both thresholds were chosen after seeing results, so they count only on these new seeds, frozen here before they run.** The second acceptance stays failed under its own numbers.
+
+- **Criterion 4 becomes a rate (relaxed).** Races failing it are at most control + 2 on the 12 pairs, **and** at most 25 % across all 36 strategy-arm races. Every race's verdict is still reported. The rate does not resolve the second acceptance's 3 against 0, which the driver fixes are meant to.
+- **Does it pay: "small edge, not shown" (relaxed).** The mean of the 12 seed means is at least +0.2, and that mean minus 2 standard errors is at least -0.2. **Passing it does not show the strategist is faster.** It shows the strategist is not worse beyond the test's power, with a small positive estimate.
+
+### 12.3 Must hold
+
+- Per race, every strategy arm: criteria 1, 2, 3, 5, 6, 7, 11, 12, 13, 14.
+- Pool of 288 stops: as 11.3.
+- Once: workspace, 6B's fixtures, F-P, F-U, F-H. T1 digest `0x98adbba4c873d670`, R2 hashes equal to run 5's, rerun digest, perf <= 1.10, call to zone <= 120 s.
+- **New row, an estimate:** races with a contact at the pit merge (s 1040-1110, after the first call) are at most 3 of the 36 strategy-arm races.
+- **New row:** no strategy car reaches the backstop (every strategy car has a box decision).
+
+### 12.4 Against the control, and behaviour
+
+As 11.4 except criterion 4 (12.2), and as 11.5 except does it pay (12.2). The bands stay; the latest exploration lies inside them (first two stop laps 37-79 %, largest one-lap share 52 %, at least 4 distinct stop laps, Push 24 %).
+
+### 12.5 Runs
+
+Seeds `0x6C0A_0021..26` (R2 field) and `0x6C0A_0027..2C` (mixed), used by no earlier run. Strategy, control, odd and even on all twelve; one rerun. Dir `pb2-accept-6c3`, evidence `docs/evidence/phase-6c/run3/`. Constants as at 40aa46e.
