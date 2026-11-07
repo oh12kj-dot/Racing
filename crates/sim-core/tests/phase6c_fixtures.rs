@@ -196,3 +196,98 @@ fn x_duel_laps_apart() {
         println!("{r}");
     }
 }
+
+/// F-H (`docs/phase-6c-hold-bound.md`): a flagged car with a car on its tail that doesn't pass.
+/// Returns the leader's mean speed over the last 60 s, and its yield state then.
+fn tail(start_s: f64, gap_m: f64) -> (f64, String) {
+    let mut w = world();
+    spawn(&mut w, start_s);
+    spawn(&mut w, start_s - gap_m);
+    const FLAG_FROM: u64 = 600;
+    const END: u64 = FLAG_FROM + 60 * 240;
+    let (mut s0, mut lap0) = (0.0, 0);
+    while w.sim_tick() < END {
+        let tick = w.sim_tick();
+        if tick == END - 3600 {
+            s0 = w.vehicles()[0].coord.s;
+            lap0 = w.vehicles()[0].laps_completed;
+        }
+        let flag = (tick >= FLAG_FROM).then_some(sim_driver::BlueFlagSignal {
+            passer: 1,
+            episode: 1,
+            issue_tick: FLAG_FROM,
+            valid_tick: tick,
+        });
+        w.set_blue_flags(&[flag, None]).unwrap();
+        w.step_sim_tick();
+    }
+    let e = &w.vehicles()[0];
+    let dist = f64::from(e.laps_completed - lap0) * w.track().length() + e.coord.s - s0;
+    let y = w
+        .driver(VehicleId(0))
+        .unwrap()
+        .blue_flag_status()
+        .yielding;
+    (
+        dist / 60.0,
+        format!("state {:?} note {:?} cap {:?} started {}", y.state, y.note, y.cap_speed, y.counters.episodes_started),
+    )
+}
+
+/// F-H: the leader gets its pace back with the flag alive and the car still behind it.
+#[test]
+#[ignore = "preregistered fixture"]
+fn f_h_hold_with_a_car_on_the_tail() {
+    let cases = [(3400.0, 15.0), (3400.0, 25.0), (600.0, 15.0), (1500.0, 15.0)];
+    let rows: Vec<(f64, f64, f64, String)> = std::thread::scope(|s| {
+        let hs: Vec<_> = cases
+            .iter()
+            .map(|&(a, g)| {
+                s.spawn(move || {
+                    let (v, st) = tail(a, g);
+                    (a, g, v, st)
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let mut worst = f64::INFINITY;
+    for (a, g, v, st) in rows {
+        println!("F-H start {a} gap {g}: mean speed in the last 60 s {v:.1} m/s; {st}");
+        worst = worst.min(v);
+    }
+    // Free running on this circuit is about 45 m/s. Before the fix the first two run at 16-18.
+    assert!(worst >= 30.0, "worst {worst:.1} m/s");
+}
+
+/// Exploration: where a flagged car with a car on its tail gets trapped.
+#[test]
+#[ignore = "exploration"]
+fn x_tail_sweep() {
+    let mut cases = Vec::new();
+    let mut a = 0.0;
+    while a < 4100.0 {
+        cases.push((a, 15.0));
+        cases.push((a, 25.0));
+        a += 200.0;
+    }
+    let rows: Vec<String> = std::thread::scope(|s| {
+        let hs: Vec<_> = cases
+            .chunks(cases.len() / 10 + 1)
+            .map(|c| {
+                s.spawn(move || {
+                    c.iter()
+                        .map(|&(a, g)| {
+                            let (v, st) = tail(a, g);
+                            format!("X start {a} gap {g}: {v:.1} m/s; {st}")
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    for r in rows {
+        println!("{r}");
+    }
+}

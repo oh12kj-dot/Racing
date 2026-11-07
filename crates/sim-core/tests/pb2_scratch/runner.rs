@@ -2086,6 +2086,20 @@ pub fn run(opts: &RunOptions) -> RunResult {
                         d.engagement().map(|b| (b.phase, b.opponent)),
                         d.last_input()
                     );
+                    let y = d.blue_flag_status().yielding;
+                    eprintln!(
+                        "TY {tick} c{c} state {:?} note {:?} side {:?} passer {:?} ep {:?} cap {:?}                          vsep {:?} s_r {:?} s_dead {:?} blocked_after {}",
+                        y.state,
+                        y.note,
+                        y.side,
+                        y.passer,
+                        y.episode,
+                        y.cap_speed,
+                        y.v_sep,
+                        y.return_station,
+                        y.deadline_station,
+                        y.counters.return_blocked_after_release
+                    );
                 }
             }
         }

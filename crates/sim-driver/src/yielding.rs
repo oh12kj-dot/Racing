@@ -139,6 +139,9 @@ pub(crate) const CAP_HOLD_LIMITED: f64 = 0.80;
 pub(crate) const CAP_OVERLAP: f64 = 0.60;
 /// Cap factor from `window_end - 5 m` with the overlap still present (Amendment 9).
 pub(crate) const CAP_BEYOND_WINDOW: f64 = 0.50;
+/// A hold's speed cap ends this long after the hold began [s]: only the cap, the offset and the
+/// Return's gates stay (`docs/phase-6c-hold-bound.md`).
+pub(crate) const HOLD_CAP_BOUND_S: f64 = 30.0;
 /// Largest rate of decrease (and release) of the cap [m/s^2].
 pub(crate) const CAP_RAMP_MPS2: f64 = 2.0;
 /// Largest rate of decrease of the cap toward [`CAP_OVERLAP`] / [`CAP_BEYOND_WINDOW`]
@@ -258,6 +261,8 @@ enum HoldCap {
     /// `0.50 * v_sep`: beyond `s_r` with the side clear, but gate G fails on the return
     /// path (Amendment 10).
     GeometryInfeasible,
+    /// No cap: the hold has passed [`HOLD_CAP_BOUND_S`] and its offset fits at this speed.
+    Released,
 }
 
 impl HoldCap {
@@ -267,6 +272,8 @@ impl HoldCap {
             HoldCap::Limited => CAP_HOLD_LIMITED,
             HoldCap::Overlap => CAP_OVERLAP,
             HoldCap::BeyondWindow | HoldCap::GeometryInfeasible => CAP_BEYOND_WINDOW,
+            // Never read: `step_full` gives a released cap no target.
+            HoldCap::Released => 1.0,
         }
     }
 
@@ -276,7 +283,7 @@ impl HoldCap {
             HoldCap::Overlap | HoldCap::BeyondWindow | HoldCap::GeometryInfeasible => {
                 CAP_RAMP_OVERLAP_MPS2
             }
-            HoldCap::Yield | HoldCap::Limited => CAP_RAMP_MPS2,
+            HoldCap::Yield | HoldCap::Limited | HoldCap::Released => CAP_RAMP_MPS2,
         }
     }
 }
@@ -466,6 +473,8 @@ pub struct YieldCounters {
     pub hold_not_exempt_ticks: u32,
     /// Changes of the passer exemption between consecutive observed Hold ticks.
     pub hold_exempt_toggles: u32,
+    /// Holds whose speed cap ended at [`HOLD_CAP_BOUND_S`].
+    pub hold_cap_releases: u32,
 }
 
 impl YieldCounters {
@@ -578,6 +587,10 @@ pub(crate) struct YieldMachine {
     cap_started: bool,
     /// The cap factor of the Hold (limited geometry, overlap, ...).
     hold_cap: HoldCap,
+    /// Tick the latched episode's hold began.
+    hold_since: Option<u64>,
+    /// This hold's cap has been released.
+    hold_released: bool,
     /// Tick on which the latched episode stopped being signalled.
     ended_since: Option<u64>,
     /// Episode seen while Pending or Deferred (for the missed-episode counter).
@@ -875,6 +888,8 @@ impl YieldMachine {
             v_sep: None,
             cap_started: false,
             hold_cap: HoldCap::Yield,
+            hold_since: None,
+            hold_released: false,
             ended_since: None,
             waiting_episode: None,
             last_exempt: None,
@@ -1000,6 +1015,7 @@ impl YieldMachine {
             YieldState::Return => self.returning(&t, planner),
             YieldState::Interrupted | YieldState::Settling => self.settling(&t, planner),
         };
+        self.bound_hold_cap(&t, planner);
 
         // Speed cap (Amendment 4): an absolute speed, `factor * v_sep` once separation was
         // achieved, ramped toward the target of the (possibly new) state; no target
@@ -1012,7 +1028,7 @@ impl YieldMachine {
                 | YieldState::Interrupted
                 | YieldState::Settling,
                 Some(v_sep),
-            ) if self.cap_started => (
+            ) if self.cap_started && self.hold_cap != HoldCap::Released => (
                 Some(self.hold_cap.factor() * v_sep),
                 self.hold_cap.down_rate(),
             ),
@@ -1028,6 +1044,33 @@ impl YieldMachine {
         YieldOutput {
             target,
             cap: self.cap_speed,
+        }
+    }
+
+    /// The hold's speed cap ends [`HOLD_CAP_BOUND_S`] after the hold began: a car on the tail
+    /// inside the overlap margin otherwise holds a slow cap with no end, the cap keeping it
+    /// there (`docs/phase-6c-hold-bound.md`). Only the cap: the offset stays, and the Return
+    /// keeps its gates.
+    fn bound_hold_cap(&mut self, t: &Tick<'_>, planner: &Planner) {
+        if self.state != YieldState::Hold {
+            return;
+        }
+        let since = *self.hold_since.get_or_insert(t.i.tick);
+        let age = t.i.tick.saturating_sub(since) as f64 * SIM_DT;
+        if age < HOLD_CAP_BOUND_S {
+            return;
+        }
+        let offset = planner.lateral_path().map_or(0.0, |(_, p)| p.target());
+        let hold = t.hold_path(offset);
+        let length = t.transition_length(t.i.scenario_offset - offset) + PROBE_M;
+        self.hold_cap = if t.geometry_ok(&hold, length) {
+            HoldCap::Released
+        } else {
+            HoldCap::Limited
+        };
+        if !self.hold_released {
+            self.hold_released = true;
+            self.counters.hold_cap_releases = self.counters.hold_cap_releases.saturating_add(1);
         }
     }
 
@@ -1166,6 +1209,8 @@ impl YieldMachine {
         self.cap_started = false;
         self.v_sep = None;
         self.hold_cap = HoldCap::Yield;
+        self.hold_since = None;
+        self.hold_released = false;
         self.last_exempt = None;
         self.state = YieldState::Outward;
         self.counters.episodes_started = self.counters.episodes_started.saturating_add(1);
@@ -2971,6 +3016,75 @@ mod tests {
             returned_after_overlap > 0,
             "no run returned after an overlap beyond s_r"
         );
+    }
+
+    // ---- Hold bound (`docs/phase-6c-hold-bound.md`): a car on the tail ------------------
+
+    /// One tick with a car staying `gap` behind the ego at its speed, the flag kept alive.
+    fn step_with_tail(sim: &mut Sim<'_>, gap: f64) {
+        sim.cars[0].s = sim.ego_s - gap;
+        sim.cars[0].v = sim.ego_v;
+        step_following_cap(sim);
+    }
+
+    #[test]
+    fn a_car_on_the_tail_does_not_hold_the_cap_past_the_bound() {
+        let fx = Fx::new();
+        let mut sim = slow_passer_hold(&fx);
+        let hold_offset = sim.planner.lateral_path().unwrap().1.target();
+        let ticks = (HOLD_CAP_BOUND_S / SIM_DT) as usize;
+        // Inside the bound the cap holds, as it did.
+        for _ in 0..ticks - 120 {
+            step_with_tail(&mut sim, 13.0);
+            assert_eq!(sim.state(), YieldState::Hold);
+            assert!(sim.last_out.cap.is_some());
+        }
+        // Past it the cap rises and goes. The car keeps its offset: no unconditional Return.
+        let mut released = None;
+        for k in 0..1800 {
+            step_with_tail(&mut sim, 13.0);
+            assert_eq!(sim.state(), YieldState::Hold, "tick {k}");
+            assert_eq!(sim.planner.lateral_path().unwrap().1.target(), hold_offset);
+            if sim.last_out.cap.is_none() {
+                released = Some(k);
+                break;
+            }
+        }
+        assert!(released.is_some(), "the cap never went");
+        assert!(sim.status().counters.hold_cap_releases >= 1);
+    }
+
+    #[test]
+    fn past_the_bound_the_return_still_needs_its_gates_and_then_starts() {
+        let fx = Fx::new();
+        let mut sim = slow_passer_hold(&fx);
+        for _ in 0..(HOLD_CAP_BOUND_S / SIM_DT) as usize + 600 {
+            step_with_tail(&mut sim, 13.0);
+            assert_eq!(sim.state(), YieldState::Hold);
+        }
+        // The other car drops back: the ordinary rules return the car.
+        let mut returned = false;
+        for _ in 0..1800 {
+            step_with_tail(&mut sim, 150.0);
+            if sim.state() == YieldState::Return {
+                returned = true;
+                break;
+            }
+        }
+        assert!(returned, "the car never returned");
+    }
+
+    #[test]
+    fn inside_the_bound_the_hold_cap_is_untouched() {
+        let fx = Fx::new();
+        let mut sim = slow_passer_hold(&fx);
+        for _ in 0..(HOLD_CAP_BOUND_S / SIM_DT) as usize - 60 {
+            step_following_cap(&mut sim);
+            if sim.state() != YieldState::Hold {
+                break;
+            }
+            assert_eq!(sim.status().counters.hold_cap_releases, 0);
+        }
     }
 
     // ---- Amendment 10: a hold beyond s_r whose return geometry stays infeasible --------
