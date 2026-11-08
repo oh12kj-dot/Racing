@@ -4,6 +4,26 @@ Contract: [phase-6c-strategy.md](phase-6c-strategy.md), ADR-0016. Frozen at c69c
 
 **Status: not accepted. Goes to the user under the stop rule, with no amendment.** One preregistered row failed. One half-field race collapsed: all 24 cars retired. The independent audit: **REJECTED as acceptance, the strategist's boundaries sound.** Its recommendation, adopted: an amendment to the strategist would be tuning after the freeze that hides a defect elsewhere, and the fix is outside the scope granted.
 
+## Status after five acceptances (2026-11-08): not accepted
+
+**Five acceptance runs in total, each frozen before its own unseen seeds, each failed under its own numbers.** Nothing pushed.
+
+| Acceptance | Seeds | Failed |
+|---|---|---|
+| 4 (65a9005) | `0x6C0A_0031..3C` | Only does it pay: +0.181 (se 0.143) against +0.2. Every other row passed, the user's rate rows included |
+| 5 (5245d06) | `0x6C0A_0041..4C` | Zero row (1 Beached), backstop 1, ended stops 287, criterion 4's comparison 4 vs 1, peaks > 8 m 6 vs 0, contact incidents 14 vs 7. **Does it pay passed: +0.201 (se 0.158)** |
+
+Between 4 and 5, the audit's two defects were fixed: the forward draw now reaches 2 laps, and a cap restarting after its release starts at the car's speed.
+
+**The fifth's failures come from one multi-car incident:** seed `0x6C0A_0043`, all-field (and its even arm), s 2545-2681, tick about 108000-112900. Replayed with the yield state (`run5/replay/`, digest equal):
+- **Car 16** is in Hold, `HoldBeyondWindow`, cap about 20 m/s, held at t -7.5 to -8.9, past the limits. Its narrowing is skipped, because car 18 is alongside on the return side, as section 8 of the Hold contract allows. It spins at s 2558.
+- **Car 18** is also in Hold with its cap released (`None`), at 43-49 m/s, Avoidance active. It arrives at s 2550 and stops against car 16.
+- Cars 22 and 19 follow. Car 19 never gets back: Beached at tick 112867.
+- **So the cap-restart fix is not in it. It is two held cars yielding side by side through the corner at s 2550, where the offset doesn't fit.** The narrowing's exception (keep the offset when a car is alongside) leaves the outer car past the limits.
+- The forward draw now reaching 2 laps may cluster more stops. Not shown.
+
+**"Does it pay" across acceptances: +0.38, +0.257, +0.181, +0.201.** At the user's rule it passed in 3 and 5 and failed in 2 and 4. The read (Opus, this session): the true edge is small and near +0.2, inside the test's noise (se about 0.15). The strategist is not shown to be faster, and is not shown to be slower.
+
 ## Status after three acceptances
 
 **Not accepted.** Each acceptance was frozen before its own unseen seeds, and each failed under its own numbers. Code at the third: 40aa46e, numbers cd92b35. Nothing is pushed.
