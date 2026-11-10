@@ -1,0 +1,42 @@
+6B set on f587e3d against the reference (6B run 5 digests, unchanged through 5245d06)
+6b_mixed.digest EQUAL 0xb614317c8cb8788d
+6b_r1.digest EQUAL 0x9a4f5ab53837bc71
+6b_r2.digest EQUAL 0x926007a4b4a137c0
+6b_reg.digest EQUAL 0xb264fe6ce4047400
+6b_t1.digest EQUAL 0x98adbba4c873d670
+6b_t10.digest EQUAL 0xfbf602c0851b797f
+6b_t11.digest EQUAL 0x3a1b3e6d55dfa812
+6b_t12.digest EQUAL 0x3c1b32cd99e0554c
+6b_t1_again.digest EQUAL 0x98adbba4c873d670
+6b_t2.digest EQUAL 0x10334f4819b86138
+6b_t3.digest EQUAL 0xfdd99a52c4bf63e6
+6b_t4.digest EQUAL 0x09d21b45dc6a507d
+6b_t5.digest EQUAL 0x772bd6cb8d165b40
+6b_t6.digest EQUAL 0xfe094c2ccf16ab78
+6b_t7.digest EQUAL 0x578cadffe4791bbf
+6b_t8.digest EQUAL 0x2e08246f8a645707
+6b_t9.digest MOVED 0x594e9db183df1ccc -> 0x07935499d972178c
+
+criteria failing across the 18 runs:
+target/6b-check/6b_mixed.txt:0
+target/6b-check/6b_r1.txt:0
+target/6b-check/6b_r2.txt:0
+target/6b-check/6b_reg.txt:0
+target/6b-check/6b_t1.txt:0
+target/6b-check/6b_t10.txt:0
+target/6b-check/6b_t11.txt:0
+target/6b-check/6b_t12.txt:0
+target/6b-check/6b_t1_again.txt:0
+target/6b-check/6b_t2.txt:0
+target/6b-check/6b_t3.txt:0
+target/6b-check/6b_t4.txt:0
+target/6b-check/6b_t5.txt:0
+target/6b-check/6b_t6.txt:0
+target/6b-check/6b_t7.txt:0
+target/6b-check/6b_t8.txt:0
+target/6b-check/6b_t9.txt:0
+target/6b-check/6a_r2.txt:0
+
+C8: R2 pits-off (6A R2) vs R2 with pits (6B R2), hashes every 60 ticks:
+target/6b-check/iso-6a-r2.txt target/6b-check/iso-6b-r2.txt differ: char 646354, line 1555
+first call tick Some(92400)

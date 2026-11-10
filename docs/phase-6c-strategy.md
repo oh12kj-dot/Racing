@@ -315,3 +315,21 @@ Seeds `0x6C0A_0031..36` (R2 field) and `0x6C0A_0037..3C` (mixed), used by no ear
 - Contacts merge only with the previous line.
 
 **Numbers:** those of section 13, unchanged. **Seeds:** `0x6C0A_0041..46` (R2 field) and `0x6C0A_0047..4C` (mixed), used by no earlier run. Dir `pb2-accept-6c5`, evidence `docs/evidence/phase-6c/run5/`.
+
+## 15. Sixth acceptance, frozen before its seeds (Opus, 2026-11-11)
+
+**The fifth acceptance failed under its own numbers and stays recorded so:** one multi-car incident in seed `0x6C0A_0043` failed the zero row (1 Beached), the backstop row, ended stops, criterion 4's comparison, peaks > 8 m and contact incidents. Does it pay passed (+0.201, se 0.158).
+
+**The design review (Opus, by the stop rule) found the earlier reading of that incident wrong, and the cause in the Hold, not the strategist:** `phase-6c-hold-bound.md` sections 10 and 11, code f587e3d.
+- The narrowing past the window starts one transition length before the guard, and looks to the end of the window plus the preview.
+- The 0.60 and 0.50 drop-behind caps apply only to the passer, or to a car alongside or ahead. A car following behind gets the 0.80 cap.
+- New checks F-W2 and F-W3 fail before.
+- With both, the replay of `0x6C0A_0043` all has no Beached car, no peak > 8 m and no DNF, and every hard criterion passes. Criterion 4 still fails on shallow grazes, as it did before.
+
+**6B's set on f587e3d** (`docs/evidence/phase-6c/run6/6b-set.txt`): 16 of 17 digests equal to run 5's. **T9 moved** (`0x594e9db183df1ccc` to `0x07935499d972178c`) and passes every criterion. T9 is re-frozen at the new digest, labelled. T1 (`0x98adbba4c873d670`), R1, R2, mixed, REG and the T1 rerun are unchanged. 0 criteria fail in all 18 runs. C8: R2 with pits equals the pits-off R2 through tick 93180, first differing at 93240, after the first call at 92400, as in 6B's run 5.
+
+**Neither change is tuning for "does it pay":** both act on held cars past `s_r`, in every arm.
+
+**Numbers:** those of section 13, unchanged (with 12.2-12.4 as section 13.2 keeps them). This includes the user's two relaxations, labelled there. **Seeds:** `0x6C0A_0051..56` (R2 field) and `0x6C0A_0057..5C` (mixed), used by no earlier run. Same arms as 12.5, one rerun. Dir `pb2-accept-6c6`, evidence `docs/evidence/phase-6c/run6/`.
+
+**Agreed with the user's side, recorded before the run:** if only does it pay fails, no seventh acceptance is started for it. It goes to the user. Once the sixth passes: one independent Opus audit, the Hold changes included.
