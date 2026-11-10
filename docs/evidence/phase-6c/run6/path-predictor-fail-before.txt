@@ -1,0 +1,11 @@
+test interaction::tests::a_slower_car_is_judged_where_the_ego_reaches_it ... FAILED
+test interaction::tests::an_ego_on_its_line_is_predicted_on_it_without_an_offset_path ... FAILED
+thread 'interaction::tests::a_slower_car_is_judged_where_the_ego_reaches_it' (10928) panicked at crates\sim-driver\src\interaction.rs:1243:9:
+assertion `left == right` failed: in path where the ego meets it
+  left: (false, false)
+ right: (true, false)
+thread 'interaction::tests::an_ego_on_its_line_is_predicted_on_it_without_an_offset_path' (36928) panicked at crates\sim-driver\src\interaction.rs:1267:13:
+assertion `left == right` failed: ds 0.5
+  left: 4600330769638472413
+ right: 4600445706868443287
+test result: FAILED. 27 passed; 2 failed; 0 ignored; 0 measured; 314 filtered out; finished in 0.06s

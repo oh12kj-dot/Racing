@@ -1,9 +1,17 @@
 # TODO.md — 現在実行するタスク
-更新: 2026-11-03。まず[HANDOFF](HANDOFF.md)を読む。
+更新: 2026-11-11。まず[HANDOFF](HANDOFF.md)を読む。
 現在: **Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）**。以下のTASK-4-8/B2記述は履歴（Phase 4内で完了）。Phase 5は P5-1〜P5-1g 実装済み（P5-1g は gap述語 PASS・P3のみ FAIL）、Amendment 7（周回遅れ除外・world_to_track Newton fallback・最小車間確認）実装・検証済み。P5-2（実装9f7f57c）・Amendment 1（実装3f94120）実装済み、fixture P5-2a/P5-2b は2回ともFAIL（下記）。次は Opus の再設計提案（stop rule）。
 [有限観測](docs/phase-4-blue-flag-forward-settling-results.md)は2,503,008候補の全件照合と全6出力の未改変SHA256再現まで完了。
 B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（ADR-0008）、B2-1〜B2-3、Amendment 2（448ea2d）、Amendment 3（cdae4d0）、Amendment 4（ea9a1ef）、Amendment 5（c642e98: 通過回廊=基準trajectory周り）実装済み。fixture v1は4/11 PASS、v2は1/11、v3は4/11、v4は8/11、v5（事前登録2caefa6、event-relative trigger）は8/11 PASS・3 FAIL、v6（事前登録7b81b60、Amendment 6）は9/11 PASS・2 FAIL、v7（事前登録777660d、Amendment 7）は10/11 PASS・1 FAIL（[結果v7](docs/phase-4-blue-flag-b2-fixture-results-v7.md)、[結果v6](docs/phase-4-blue-flag-b2-fixture-results-v6.md)、[v5](docs/phase-4-blue-flag-b2-fixture-results-v5.md)、[v4](docs/phase-4-blue-flag-b2-fixture-results-v4.md)、[v3](docs/phase-4-blue-flag-b2-fixture-results-v3.md)、v1/v2は[v1](docs/phase-4-blue-flag-b2-fixture-results.md)・[v2](docs/phase-4-blue-flag-b2-fixture-results-v2.md)に保持）。reserved-C2-ownershipは未証明。
 過去の全文・裁定はGit ced4d8e:TODO.mdに保存。
+
+## Phase 6C — 次（2026-11-11）
+
+- [ ] Opus 設計見直し: 進路判定（`PathCtx::relation`）の相手車の横予測を M1 と組で決める（[strategy §16](docs/phase-6c-strategy.md)、[HANDOFF](HANDOFF.md)）。修正前に落ちる確認と、fixture 5/7 の維持を事前登録する。
+- [ ] 3件の再生（6C6 の 4 all / 6 all / 8 all）で接触が消えるか、後続車が 1.0 s 以上早く反応すること。
+- [ ] 6B の17本は全基準合格。digest が動いたらラベル付きで再凍結する。
+- [ ] 7回目の受け入れ（§13 の数値、シード `0x6C0A_0061..6C`）を §17 で固定してから実行する。
+- [ ] 合格したら独立 Opus audit を1回行う（Hold の変更を含む）。
 
 ## TASK-4-8 — 次の作業
 

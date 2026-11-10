@@ -1,8 +1,33 @@
-# Phase 6C results — NOT ACCEPTED: three acceptances failed (2026-11-07)
+# Phase 6C results — NOT ACCEPTED: six acceptances failed (2026-11-11)
 
 Contract: [phase-6c-strategy.md](phase-6c-strategy.md), ADR-0016. Frozen at c69cda1, before any acceptance seed ran. Evidence: `docs/evidence/phase-6c/`. Nothing here is pushed.
 
 **Status: not accepted. Goes to the user under the stop rule, with no amendment.** One preregistered row failed. One half-field race collapsed: all 24 cars retired. The independent audit: **REJECTED as acceptance, the strategist's boundaries sound.** Its recommendation, adopted: an amendment to the strategist would be tuning after the freeze that hides a defect elsewhere, and the fix is outside the scope granted.
+
+## Status after six acceptances (2026-11-11): not accepted
+
+**Six acceptance runs, each frozen before its own unseen seeds, each failed under its own numbers.** Nothing pushed.
+
+**Acceptance 6** (code f587e3d, frozen at 0e477ae, seeds `0x6C0A_0051..5C`; evidence `docs/evidence/phase-6c/run6/`):
+- Failed:
+  - the zero row: one episode over 60 s (8 all, car 15, 64.7 s);
+  - criteria 2, 11, 12 on the pairs: 2 against 0;
+  - criterion 4's comparison: 4 against 1;
+  - peaks > 8 m: 8 against 1;
+  - contact incidents: 22 against 9;
+  - does it pay: +0.028 (se 0.222).
+- Passed: every other row, including the 288 stops (0 off mark, unserved, unsafe release, pit contact or forced), the backstop, the hard criteria, the rerun digest, perf 0.954, the workspace (856) and all fixtures.
+- The fifth's incident type (two held cars side by side past the window) did not recur.
+
+**Cause (design review, Opus, `phase-6c-strategy.md` section 16).** 14 of the 22 strategy incidents are in three races: 4 all, 6 all and 8 all. Their first contacts were replayed (`run6/replay/`). All three are a follower on the racing line that judges a slower car next to the line as clear until 5-15 m before contact. The in-path predictor (`PathCtx::relation`) compares the two at the car's current station, and predicts that car at its current `t`. Where the line moves 3-7 m before the follower reaches the car, the judgement comes too late. The predictor acts in every arm; the strategy arms create more slow cars next to the line.
+
+**The fix tried was refuted and reverted** (section 16): M1 (compare where the ego meets the car) plus M2 (an ego on its line is predicted on it).
+- With both, preregistered blue-flag fixture 5 fails: the passer follows a yielder it should pass.
+- With M2 alone, fixture 7 fails: a wheel goes beyond the limits.
+
+The open question is the other car's lateral prediction, which must go with M1. No seventh acceptance is frozen.
+
+**Does it pay across acceptances: +0.38, +0.257, +0.181, +0.201, +0.028.**
 
 ## Status after five acceptances (2026-11-08): not accepted
 

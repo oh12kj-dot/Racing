@@ -333,3 +333,63 @@ Seeds `0x6C0A_0031..36` (R2 field) and `0x6C0A_0037..3C` (mixed), used by no ear
 **Numbers:** those of section 13, unchanged (with 12.2-12.4 as section 13.2 keeps them). This includes the user's two relaxations, labelled there. **Seeds:** `0x6C0A_0051..56` (R2 field) and `0x6C0A_0057..5C` (mixed), used by no earlier run. Same arms as 12.5, one rerun. Dir `pb2-accept-6c6`, evidence `docs/evidence/phase-6c/run6/`.
 
 **Agreed with the user's side, recorded before the run:** if only does it pay fails, no seventh acceptance is started for it. It goes to the user. Once the sixth passes: one independent Opus audit, the Hold changes included.
+
+## 16. Sixth acceptance failed; design review (Opus, 2026-11-11, by the stop rule)
+
+**The sixth acceptance failed under its own numbers and stays recorded so** (`docs/evidence/phase-6c/run6/pool.txt`):
+- the zero row: one episode over 60 s (race 8 all, car 15, 64.7 s);
+- criteria 2, 11, 12 on the pairs: strategy 2 against control 0 (limit control + 1);
+- criterion 4's comparison: 4 against 1;
+- peaks > 8 m: 8 against 1;
+- contact incidents: 22 against 9;
+- does it pay: +0.028 (se 0.222).
+
+Every other row passed, the pool of 288 stops included.
+
+**Where the excess is.** 14 of the 22 strategy incidents are in three races: 4 all (8), 6 all (4) and 8 all (4). Each race's first incident was replayed with a per-tick trace (`run6/replay/`). **All three are the same failure, and none comes from the strategist or the Hold logic as such:**
+- *6 all, tick 106767:* car 22 holds left of the line (passer 10 already by). Car 11, not a passer, comes up on the line at 57 m/s, closing 16 m/s. Where the line swings 7 m left, car 22 lags its offset and ends up 1.2 m from the line. Car 11 stays FreeAir at full throttle to contact.
+- *4 all, tick 105502:* car 19 holds right, capped at 32 m/s, and its offset converges on a line swinging left. Car 12, not a passer, comes up at 57 m/s. It is FreeAir at 25 m and 2.4 m to the side, and Avoiding only at 16 m: too late.
+- *8 all, tick 105546:* car 15 brakes to 24 m/s behind car 14, 4.8 m right of centre. Car 1 comes up at 47 m/s on a line that moves 4 m right before it reaches car 15. Car 1 releases its Avoidance and goes FreeAir at full throttle at 22 m, and brakes at 10 m.
+
+**The defect: the in-path predictor (`PathCtx::relation`, ADR-0011 §2) compares the two cars at the wrong place.**
+1. It takes the ego's planned lateral position at the car's *current* station (`ds`), not where the ego will reach it. A car doing 24-41 m/s will be 20-60 m further on by then, and there the line can be 3-7 m elsewhere.
+2. Without an offset path, it predicts the ego moving straight from `t_ego` to the planned value over a transition length. So an ego *on* its line is predicted to cut the line's curve and lag it, instead of following it.
+
+So a slower car next to the line ahead counts as clear until 5-15 m before contact. This is the same lag as the fifth acceptance's car 16, now on the follower's side. It acts in every arm, the controls' 9 incidents included. The strategy arms create more slow cars next to the line (out-laps, Hold, Save), so they show it more.
+
+**Fix (frozen crate, Opus gate: APPROVED for preregistration).** This changes one predictor and leaves every law and constant alone.
+- *M1, the meeting station:* the ego's planned position is taken at `ds_m = ds + max(v_c, 0) dt`. `dt` is the predictor's existing `ds / max(v_ego - v_c, 1 m/s)`, capped at 2 s. A stopped car is unchanged.
+- *M2, the ego follows its plan:* with or without an offset path, the ego is predicted at `t_plan(s_m) + e (1 - ds_m / L_conv(|e|))+`, where `e = t_ego - t_plan(s_ego)`. This is the offset-path form already used. An ego on its line is predicted exactly on it.
+- The car's own prediction (`t_c + clamp(t_dot dt, +-1 m)`), the margins, the current-overlap test and the hold hysteresis are unchanged.
+
+**Checks, preregistered before any of them ran.**
+1. New unit tests in `interaction.rs`. M1 and M2 each fail before the change:
+   - M1: a slower car whose current station is clear of the ego's line, but whose meeting station is on it.
+   - M2: an ego on a curving line without an offset path is predicted bitwise on the line.
+   - A negative test: a car parallel to the line, clear at the meeting station, is not in path.
+2. Replays of the three races: the three first incidents are gone, or the follower is in Following or Avoiding at least 1.0 s earlier than before.
+3. The workspace passes. No existing assertion is weakened. A test that pins the old geometry is rewritten to the new predictor only with the reason stated in its doc comment.
+4. 6B's set (17 races plus the T1 rerun) passes every criterion. Digests are expected to move (the predictor acts in every race). Every moved digest is re-frozen, labelled, T1 included, with R2's C8 hashes equal up to the first call.
+5. A seventh acceptance with section 13's numbers, unchanged, frozen in section 17 before its seeds `0x6C0A_0061..66` (R2 field) and `0x6C0A_0067..6C` (mixed) run.
+
+**Not tuning for "does it pay":** the change acts on every car in every arm. If only does it pay fails, it goes to the user and no further acceptance is started for it.
+
+**Outcome of the checks: the fix is refuted at check 3 and reverted.** Code unchanged from f587e3d. The diff and the fail-before output are in `run6/path-predictor-*`.
+- Check 1 held: both new tests failed before and passed after. All 341 sim-driver tests passed without edits.
+- **Check 3 failed: two preregistered blue-flag fixtures (`blue_flag_b2_fixtures_v13`).**
+  - With M1 and M2, fixture 5 (`blocked_return`) fails: 0 blocked ticks with the passer 30 m or more ahead.
+  - With M2 alone, fixture 7 (`two_candidate_passers`) fails: a wheel beyond the limits at tick 2421.
+  - A continuous variant of M1 for cars the ego doesn't reach within 2 s failed both.
+  - Fixture 11's flag-free digest moves under every variant. That was expected and is not counted.
+- **What fixture 5 shows (new evidence).** M1 judges the other car where the ego meets it, but still predicts that car at its *current* `t` (plus at most 1 m). A yielder holding a constant offset from a curving line therefore looks as if it is on the passer's line at the meeting station. The passer then follows it instead of passing.
+  - The old predictor's two errors cancel for cars that keep their offset from the line.
+  - They add up for a car that lags the line or holds a fixed `t` (the three incidents).
+- **The open design question, for the next Opus review:**
+  - Which lateral prediction of the *other* car belongs with M1? It must cover both of these:
+    - a car keeping its line-relative offset (fixture 5);
+    - a car lagging its offset or holding a fixed `t` while the line moves (races 4, 6 and 8 all).
+  - Candidates:
+    - (a) the line-relative offset blended with the measured `t_dot`;
+    - (b) the old station for the other car, with a lateral margin that grows with the closing time.
+  - Each must keep fixtures 5 and 7 and the three replays.
+- No seventh acceptance is frozen. Acceptance runs so far: **six, all failed.**
