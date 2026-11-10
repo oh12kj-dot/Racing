@@ -93,3 +93,40 @@ One independent Opus audit after the runs, with 6C's: diff, this contract, evide
 **Change.** A cap that starts again after the release starts at the car's speed. Check `a_cap_starting_again_after_its_release_starts_at_the_cars_speed`, which fails before the change (`docs/evidence/phase-6c/cap-restart-fail-before.txt`).
 
 **Off path.** It acts only after a release. 6B's 17 digests did not move with the release added (so no release happened there), so it cannot move them either. T1's digest is checked again in the fifth acceptance.
+
+## 10. Third change: the narrowing starts in time (Opus design review after 6C's fifth failure, 2026-11-10)
+
+**Evidence (per-tick replay of seed `0x6C0A_0043` all, ticks 108000-108400, digest-equal code; `docs/evidence/phase-6c/run5/replay/trace-3all-cars-4-5-16-18-every10.txt`, and an instrumented run printing the narrowing's inputs).**
+- **The reading after the fifth acceptance was wrong on two points.** The alongside exception (section 8) did nothing here: car 16's yield offset narrowed from -3.35 to -0.44 on the first tick past the guard (108110), with no body alongside. A patch that let the narrowing go on beside a car, bounded by its body, gave a byte-identical trace and was reverted. And car 18's cap was never released: it never started (`v_sep` none, no separation from its passer yet).
+- **What happened:** the narrowing starts at `window_end - 5 m`, which is where the constant offset already stops fitting, and the Planner then needs a whole transition (about 3 s, 60-80 m here) to move the car. Through s 2480-2560 the racing line swings 2.6 m toward the right edge, so car 16 stayed at t -7.5 to -8.1 against a limit of -7.5. It was sliding (projected half width up to 1.7 m) at its 20 m/s cap. Its body reached the line of car 18, which ran at 44 m/s behind car 21 and got Avoidance only 19 m short. Contact at about tick 108265, then the spin.
+
+**Change.** The narrowing starts one transition length (for the whole way back to the scenario offset, at the current speed) before the guard, and while the window is not over its fit covers the rest of the window plus the 2 s preview (clamped to that transition length plus the guard, since `travelled` wraps). One transition then reaches an offset that fits where the constant offset stops fitting. Everything else of section 8 stays: it moves toward the scenario offset only, by steps of at least 0.25 m, keeps 0.2 m from the wheels to the limit, keeps the offset with a body alongside on the return side, and is a smaller Hold, not a Return.
+- **Starting earlier alone made it worse** (2.28 m past the limits in F-W2 against 1.98 m): the first, early narrowing saw only 2 s ahead, moved 0.3 m, and the Planner then rode that transition out. Both parts are needed.
+
+**Proposed in the brief and not taken:** "outer car to the limits, inner car's cap back". The outer car is what this changes. The inner car had no released cap to give back.
+
+**New check, F-W2:** `past_the_window_the_narrowing_keeps_the_wheels_inside_the_limits`: a held car with a car on the tail, from 150 m before the guard to 250 m past it, wheels never past the limits. Fails before (1.977 m past them, 32.8 m after the window's end: `docs/evidence/phase-6c/hold-narrow-early-fail-before.txt`), passes after (0.32 m inside at worst).
+
+**Discriminating replay with the change (seed `0x6C0A_0043` all):** car 16 stays at t -6.1 to -6.3 through s 2480-2690 (wheels about 0.2 m inside), at its 32 m/s cap. Car 18 runs 45-48 m behind at the same speed. No contact, no spin there. Its whole-race criteria: section 10.1.
+
+**Tests edited, with the reason (an Opus decision here, as in section 8).** The window's end is where the constant offset stops fitting, so the narrowing now always starts before it.
+- The Amendment 9 and 10 tests that pinned the offset up to the guard now pin it up to the narrowing's start, and after it only allow it to narrow (`assert_offset_kept_or_narrowed`).
+- `a_failing_gate_t_at_the_window_end_...` also checks that the narrowing starts no earlier than one transition length (at the run's top speed) before the guard.
+- `a_failing_return_geometry_caps_toward_0_50_and_returns_late_at_the_window_end` no longer reaches the late Return at the guard: the narrowed offset's return passes gate G. **Three of its assertions are removed:** `capped > 10`, the fast-ramp count `> 10`, and `min_cap < 0.80 v_sep - 3`. At 80 m/s the narrowing starts before the car reaches `s_r + 2 m`, where the test places it, so the capped stretch before the narrowing is empty (1 tick). The counts are printed. Kept: the cap ramp at most 6.0 m/s², the 0.50 `v_sep` floor, the offset only narrowing, no Return before the narrowing, at most one Return. The late-Return rule itself stays covered by `beyond_geometry_rule`'s unit test.
+- **Consequence, labelled:** Amendment 10's capped stretch (past `s_r`, gate G failing on the return) now exists only where the window runs on more than a transition length past `s_r`.
+
+**Seen while testing, not changed:** a car narrowed to the scenario offset (7 mm from it) stays in Hold with a `Limited` cap while gate T sees the passer closing from behind, because the Return to the line still needs gate T. It doesn't move it sideways any more. Not seen in a race. Open.
+
+**Baselines.** It moves any race with a Hold that reaches its narrowing. Measured by the 6B set (section 4) before the sixth acceptance.
+
+## 11. Fourth change: a car following behind is not a reason to drop behind (Opus, 2026-11-10)
+
+**Evidence.** The replay of seed `0x6C0A_0043` with section 10 alone removed car 16's incident, but a new one appeared earlier in the same race (tick 105611, s 273, cars 23 and 6, then 23 and 10 at s 315; traced in `docs/evidence/phase-6c/run5/replay/`). Car 17 is in Hold past its window, and its cap falls from 29 to 18 m/s (0.50 `v_sep`, `HoldBeyondWindow`). The car that keeps the overlap on the return side is car 6, 13 m behind it. That is not car 17's passer (car 4) and not alongside. Car 6 goes into Avoidance and slows from 30 to 16.6 m/s, and car 23 (not yielding) reaches it at 40 m/s.
+- **Car 16 in the original incident had the same shape:** after car 21 (alongside) had gone, its 0.50 cap (20 m/s) was kept by car 18 coming from behind, the car that then hit it.
+- **So, by Amendment 9's rule** (beyond `s_r`, any car overlapping on the return side lowers the cap toward 0.60, or 0.50 from the guard, "to drop behind the overlapping car"), a held car brakes to half speed in front of a car that is following it. Dropping behind a car that is already behind doesn't let it by. It is the rear-end a lapped car must not cause.
+
+**Change.** The drop-behind caps (`Overlap` 0.60, `BeyondWindow` 0.50) apply when the latched passer overlaps (anywhere in the margin, as Amendment 9's own test pins, 8 m behind), or when a car is alongside or ahead on the return side (not wholly behind by more than 1 m, as section 8). A car wholly behind that is not the passer still blocks the Return (`side_clear` unchanged), and the cap is `Limited` (0.80 `v_sep`). Nothing else of Amendment 9 or 10 changes, and gate T is not touched.
+
+**New check, F-W3:** `a_car_following_behind_is_not_a_reason_to_drop_behind_it`: past `s_r`, the passer 200 m ahead, another car 12 m behind on the return side at the ego's speed. No `Overlap` or `BeyondWindow` cap, and the cap stays at or above 0.80 `v_sep`. Fails before (`Overlap` after 14 ticks: `docs/evidence/phase-6c/hold-tail-cap-fail-before.txt`), passes after. No other test needed an edit.
+
+**Baselines.** It moves any race with a Hold past `s_r` that has a non-passer car behind in the margin. Measured by the 6B set (section 4) before the sixth acceptance.

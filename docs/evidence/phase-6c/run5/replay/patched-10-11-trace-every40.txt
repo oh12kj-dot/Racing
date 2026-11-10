@@ -1,0 +1,760 @@
+TR 105400 c6 s 192.13 t 3.362 v 23.20 mode Following eng None 
+TY 105400 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105400 c16 s 593.25 t -6.753 v 56.75 mode FreeAir eng None 
+TY 105400 c16 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105400 c17 s 203.92 t 2.528 v 28.93 mode FreeAir eng Some((Assess, 16)) 
+TY 105400 c17 state Hold note Some(HoldGeometryLimited) side Some(Right) passer Some(4) ep Some(10) cap Some(28.993436164852582) vsep Some(36.241795206065724) s_r Some(223.74946735627054) s_dead Some(84.37132193995603) blocked_after 755
+TR 105400 c18 s 381.22 t -6.236 v 53.11 mode FreeAir eng None 
+TY 105400 c18 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105400 c23 s 143.35 t 3.473 v 30.39 mode Avoiding eng None 
+TY 105400 c23 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105440 c6 s 209.75 t 3.110 v 28.19 mode Following eng None 
+TY 105440 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105440 c16 s 631.49 t -6.300 v 57.90 mode FreeAir eng None 
+TY 105440 c16 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105440 c17 s 223.46 t 1.031 v 28.65 mode FreeAir eng Some((Assess, 16)) 
+TY 105440 c17 state Hold note Some(HoldGeometryLimited) side Some(Right) passer Some(4) ep Some(10) cap Some(28.993436164852582) vsep Some(36.241795206065724) s_r Some(223.74946735627054) s_dead Some(84.37132193995603) blocked_after 795
+TR 105440 c18 s 417.12 t -6.711 v 54.52 mode FreeAir eng None 
+TY 105440 c18 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105440 c23 s 163.21 t 4.287 v 29.83 mode Avoiding eng None 
+TY 105440 c23 state Pending(PerceptionDelay) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105480 c6 s 229.12 t 0.601 v 26.79 mode Avoiding eng None 
+TY 105480 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105480 c16 s 670.45 t -6.634 v 58.97 mode FreeAir eng None 
+TY 105480 c16 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105480 c17 s 242.31 t -1.902 v 28.86 mode FreeAir eng Some((Assess, 16)) 
+TY 105480 c17 state Hold note Some(HoldGeometryLimited) side Some(Right) passer Some(4) ep Some(10) cap Some(28.993436164852582) vsep Some(36.241795206065724) s_r Some(223.74946735627054) s_dead Some(84.37132193995603) blocked_after 835
+TR 105480 c18 s 453.92 t -6.371 v 55.84 mode FreeAir eng None 
+TY 105480 c18 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105480 c23 s 185.38 t 4.936 v 34.12 mode Avoiding eng None 
+TY 105480 c23 state Deferred(AvoidanceActive) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105520 c6 s 245.91 t -2.415 v 27.06 mode Avoiding eng None 
+TY 105520 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105520 c16 s 710.08 t -6.613 v 59.91 mode FreeAir eng None 
+TY 105520 c16 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105520 c17 s 261.41 t -4.265 v 28.63 mode FreeAir eng Some((Assess, 16)) 
+TY 105520 c17 state Hold note Some(HoldGeometryLimited) side Some(Right) passer Some(4) ep Some(10) cap Some(28.993436164852582) vsep Some(36.241795206065724) s_r Some(223.74946735627054) s_dead Some(84.37132193995603) blocked_after 875
+TR 105520 c18 s 491.51 t -6.517 v 56.77 mode Following eng None 
+TY 105520 c18 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105520 c23 s 210.03 t 3.508 v 36.97 mode FreeAir eng None 
+TY 105520 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105560 c6 s 265.08 t -4.037 v 28.49 mode Avoiding eng None 
+TY 105560 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105560 c16 s 750.19 t -6.404 v 60.45 mode FreeAir eng None 
+TY 105560 c16 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105560 c17 s 280.42 t -5.729 v 28.73 mode FreeAir eng Some((Assess, 16)) 
+TY 105560 c17 state Hold note Some(HoldGeometryLimited) side Some(Right) passer Some(4) ep Some(10) cap Some(28.993436164852582) vsep Some(36.241795206065724) s_r Some(223.74946735627054) s_dead Some(84.37132193995603) blocked_after 915
+TR 105560 c18 s 529.78 t -6.633 v 58.03 mode FreeAir eng None 
+TY 105560 c18 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105560 c23 s 235.70 t -0.576 v 39.92 mode FreeAir eng None 
+TY 105560 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105600 c6 s 282.25 t -4.977 v 26.12 mode Avoiding eng None 
+TY 105600 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105600 c16 s 790.81 t -6.793 v 61.36 mode FreeAir eng None 
+TY 105600 c16 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105600 c17 s 299.63 t -6.416 v 28.81 mode FreeAir eng Some((Assess, 16)) 
+TY 105600 c17 state Hold note Some(HoldGeometryLimited) side Some(Right) passer Some(4) ep Some(10) cap Some(28.993436164852582) vsep Some(36.241795206065724) s_r Some(223.74946735627054) s_dead Some(84.37132193995603) blocked_after 955
+TR 105600 c18 s 568.83 t -6.309 v 59.03 mode FreeAir eng None 
+TY 105600 c18 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105600 c23 s 262.59 t -3.597 v 38.20 mode Avoiding eng None 
+TY 105600 c23 state Deferred(AvoidanceActive) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105640 c6 s 301.18 t -6.305 v 30.07 mode Avoiding eng None 
+TY 105640 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105640 c16 s 832.02 t -6.437 v 62.23 mode FreeAir eng None 
+TY 105640 c16 state Pending(PerceptionDelay) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105640 c17 s 318.75 t -6.682 v 28.62 mode FreeAir eng Some((Assess, 16)) 
+TY 105640 c17 state Hold note Some(HoldGeometryLimited) side Some(Right) passer Some(4) ep Some(10) cap Some(28.993436164852582) vsep Some(36.241795206065724) s_r Some(223.74946735627054) s_dead Some(84.37132193995603) blocked_after 995
+TR 105640 c18 s 608.51 t -6.714 v 59.76 mode FreeAir eng None 
+TY 105640 c18 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105640 c23 s 284.60 t -5.614 v 28.25 mode Avoiding eng None 
+TY 105640 c23 state Deferred(AvoidanceActive) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105680 c6 s 319.03 t -6.788 v 24.71 mode Avoiding eng None 
+TY 105680 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105680 c16 s 873.77 t -6.542 v 63.02 mode FreeAir eng None 
+TY 105680 c16 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105680 c17 s 337.84 t -6.709 v 28.70 mode FreeAir eng Some((Assess, 16)) 
+TY 105680 c17 state Hold note Some(HoldGeometryLimited) side Some(Right) passer Some(4) ep Some(10) cap Some(28.993436164852582) vsep Some(36.241795206065724) s_r Some(223.74946735627054) s_dead Some(84.37132193995603) blocked_after 1035
+TR 105680 c18 s 648.62 t -6.478 v 60.65 mode FreeAir eng None 
+TY 105680 c18 state Deferred(Geometry) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105680 c23 s 302.37 t -7.073 v 27.56 mode Avoiding eng None 
+TY 105680 c23 state Deferred(AvoidanceActive) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105720 c6 s 337.16 t -6.429 v 29.63 mode Avoiding eng None 
+TY 105720 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105720 c16 s 916.01 t -6.389 v 63.64 mode FreeAir eng None 
+TY 105720 c16 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105720 c17 s 357.25 t -6.670 v 29.91 mode FreeAir eng Some((Assess, 16)) 
+TY 105720 c17 state Settling note None side Some(Right) passer Some(4) ep Some(10) cap Some(30.093436164852637) vsep Some(36.241795206065724) s_r Some(223.74946735627054) s_dead Some(84.37132193995603) blocked_after 1042
+TR 105720 c18 s 689.33 t -6.456 v 61.44 mode FreeAir eng None 
+TY 105720 c18 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105720 c23 s 318.58 t -6.883 v 23.00 mode Avoiding eng None 
+TY 105720 c23 state Deferred(AvoidanceActive) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105760 c6 s 357.45 t -6.255 v 30.36 mode Avoiding eng None 
+TY 105760 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105760 c16 s 958.55 t -3.628 v 64.01 mode FreeAir eng None 
+TY 105760 c16 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105760 c17 s 377.75 t -6.322 v 31.26 mode FreeAir eng Some((Assess, 16)) 
+TY 105760 c17 state Settling note None side Some(Right) passer Some(4) ep Some(10) cap Some(31.426769498186037) vsep Some(36.241795206065724) s_r Some(223.74946735627054) s_dead Some(84.37132193995603) blocked_after 1042
+TR 105760 c18 s 730.54 t -6.780 v 62.13 mode FreeAir eng None 
+TY 105760 c18 state Deferred(Geometry) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105760 c23 s 335.59 t -6.436 v 27.92 mode Avoiding eng None 
+TY 105760 c23 state Deferred(AvoidanceActive) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105800 c6 s 377.96 t -6.505 v 31.34 mode Avoiding eng None 
+TY 105800 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105800 c16 s 999.04 t 1.274 v 56.17 mode Avoiding eng None 
+TY 105800 c16 state Deferred(AvoidanceActive) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105800 c17 s 398.21 t -6.376 v 29.44 mode FreeAir eng Some((Assess, 16)) 
+TY 105800 c17 state Hold note Some(HoldGeometryLimited) side Some(Right) passer Some(4) ep Some(10) cap Some(30.160102831519307) vsep Some(36.241795206065724) s_r Some(223.74946735627054) s_dead Some(84.37132193995603) blocked_after 1081
+TR 105800 c18 s 772.20 t -6.401 v 62.81 mode FreeAir eng None 
+TY 105800 c18 state Deferred(Geometry) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105800 c23 s 355.78 t -6.854 v 32.18 mode Avoiding eng None 
+TY 105800 c23 state Deferred(AvoidanceActive) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105840 c6 s 396.58 t -6.585 v 24.20 mode Avoiding eng None 
+TY 105840 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105840 c16 s 1033.76 t 2.305 v 47.56 mode FreeAir eng None 
+TY 105840 c16 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105840 c17 s 417.34 t -6.396 v 28.51 mode FreeAir eng Some((Assess, 16)) 
+TY 105840 c17 state Hold note Some(HoldGeometryLimited) side Some(Right) passer Some(4) ep Some(10) cap Some(28.993436164852582) vsep Some(36.241795206065724) s_r Some(223.74946735627054) s_dead Some(84.37132193995603) blocked_after 1121
+TR 105840 c18 s 814.29 t -6.698 v 63.45 mode FreeAir eng None 
+TY 105840 c18 state Deferred(Geometry) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105840 c23 s 375.85 t -6.649 v 26.46 mode Avoiding eng None 
+TY 105840 c23 state Deferred(AvoidanceActive) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105880 c6 s 414.10 t -6.535 v 28.70 mode Avoiding eng None 
+TY 105880 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105880 c16 s 1065.85 t 1.550 v 47.23 mode FreeAir eng None 
+TY 105880 c16 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105880 c17 s 436.69 t -6.389 v 29.82 mode FreeAir eng Some((Assess, 16)) 
+TY 105880 c17 state Return note None side Some(Right) passer Some(4) ep Some(10) cap Some(29.960102831519297) vsep Some(36.241795206065724) s_r Some(223.74946735627054) s_dead Some(84.37132193995603) blocked_after 1132
+TR 105880 c18 s 856.78 t -6.569 v 64.02 mode FreeAir eng None 
+TY 105880 c18 state Deferred(Geometry) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105880 c23 s 391.52 t -6.430 v 23.42 mode Avoiding eng None 
+TY 105880 c23 state Deferred(AvoidanceActive) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105920 c6 s 434.61 t -6.431 v 31.50 mode Avoiding eng None 
+TY 105920 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105920 c16 s 1097.92 t 0.047 v 48.40 mode FreeAir eng None 
+TY 105920 c16 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105920 c17 s 457.03 t -6.525 v 31.05 mode FreeAir eng Some((Assess, 16)) 
+TY 105920 c17 state Settling note None side Some(Right) passer Some(4) ep Some(10) cap Some(31.293436164852697) vsep Some(36.241795206065724) s_r Some(223.74946735627054) s_dead Some(84.37132193995603) blocked_after 1132
+TR 105920 c18 s 899.63 t -6.378 v 64.52 mode FreeAir eng None 
+TY 105920 c18 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105920 c23 s 408.08 t -6.531 v 26.20 mode Avoiding eng None 
+TY 105920 c23 state Deferred(AvoidanceActive) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105960 c6 s 453.48 t -6.379 v 28.13 mode Avoiding eng None 
+TY 105960 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105960 c16 s 1130.80 t -2.301 v 50.43 mode FreeAir eng None 
+TY 105960 c16 state Deferred(Geometry) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105960 c17 s 478.17 t -6.943 v 32.41 mode FreeAir eng Some((Assess, 16)) 
+TY 105960 c17 state Return note None side Some(Right) passer Some(4) ep Some(10) cap Some(32.62676949818603) vsep Some(36.241795206065724) s_r Some(223.74946735627054) s_dead Some(84.37132193995603) blocked_after 1132
+TR 105960 c18 s 942.75 t -5.174 v 64.84 mode FreeAir eng None 
+TY 105960 c18 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 105960 c23 s 427.17 t -6.637 v 30.92 mode Avoiding eng None 
+TY 105960 c23 state Deferred(AvoidanceActive) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106000 c6 s 473.83 t -6.558 v 32.80 mode Avoiding eng None 
+TY 106000 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106000 c16 s 1164.98 t -4.626 v 52.34 mode FreeAir eng None 
+TY 106000 c16 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106000 c17 s 500.24 t -6.656 v 33.76 mode FreeAir eng Some((Assess, 16)) 
+TY 106000 c17 state Return note None side Some(Right) passer Some(4) ep Some(10) cap Some(33.960102831519286) vsep Some(36.241795206065724) s_r Some(223.74946735627054) s_dead Some(84.37132193995603) blocked_after 1132
+TR 106000 c18 s 985.43 t -0.376 v 61.71 mode FreeAir eng None 
+TY 106000 c18 state Deferred(Geometry) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106000 c23 s 446.52 t -6.287 v 28.38 mode Avoiding eng None 
+TY 106000 c23 state Deferred(AvoidanceActive) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106040 c6 s 497.01 t -6.867 v 35.97 mode Avoiding eng None 
+TY 106040 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106040 c16 s 1200.41 t -6.007 v 53.95 mode FreeAir eng None 
+TY 106040 c16 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106040 c17 s 523.16 t -6.587 v 35.05 mode FreeAir eng Some((Assess, 16)) 
+TY 106040 c17 state Return note None side Some(Right) passer Some(4) ep Some(10) cap Some(35.293436164852544) vsep Some(36.241795206065724) s_r Some(223.74946735627054) s_dead Some(84.37132193995603) blocked_after 1132
+TR 106040 c18 s 1023.13 t 2.796 v 51.84 mode FreeAir eng None 
+TY 106040 c18 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106040 c23 s 467.01 t -6.525 v 32.98 mode Avoiding eng None 
+TY 106040 c23 state Deferred(AvoidanceActive) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106080 c6 s 519.07 t -6.721 v 31.75 mode Avoiding eng None 
+TY 106080 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106080 c16 s 1236.98 t -5.566 v 55.68 mode FreeAir eng None 
+TY 106080 c16 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106080 c17 s 546.89 t -6.669 v 36.05 mode FreeAir eng Some((Assess, 16)) 
+TY 106080 c17 state Return note None side Some(Right) passer Some(4) ep Some(10) cap Some(36.6267694981858) vsep Some(36.241795206065724) s_r Some(223.74946735627054) s_dead Some(84.37132193995603) blocked_after 1132
+TR 106080 c18 s 1056.25 t 2.389 v 44.25 mode Following eng None 
+TY 106080 c18 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106080 c23 s 490.32 t -6.984 v 36.18 mode Avoiding eng None 
+TY 106080 c23 state Deferred(AvoidanceActive) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106120 c6 s 541.42 t -6.412 v 35.25 mode Avoiding eng None 
+TY 106120 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106120 c16 s 1274.63 t -6.047 v 57.22 mode FreeAir eng None 
+TY 106120 c16 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106120 c17 s 571.47 t -6.494 v 37.67 mode FreeAir eng Some((Assess, 16)) 
+TY 106120 c17 state Return note None side Some(Right) passer Some(4) ep Some(10) cap Some(37.96010283151906) vsep Some(36.241795206065724) s_r Some(223.74946735627054) s_dead Some(84.37132193995603) blocked_after 1132
+TR 106120 c18 s 1085.83 t 0.703 v 44.44 mode Following eng None 
+TY 106120 c18 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106120 c23 s 512.16 t -6.580 v 31.34 mode Avoiding eng None 
+TY 106120 c23 state Deferred(AvoidanceActive) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106160 c6 s 566.05 t -6.602 v 38.57 mode Avoiding eng None 
+TY 106160 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106160 c16 s 1313.25 t -6.055 v 58.58 mode FreeAir eng None 
+TY 106160 c16 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106160 c17 s 596.98 t -6.433 v 38.85 mode FreeAir eng None 
+TY 106160 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap Some(39.29343616485232) vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 106160 c18 s 1116.03 t -1.747 v 46.40 mode Following eng None 
+TY 106160 c18 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106160 c23 s 534.23 t -6.580 v 34.84 mode Avoiding eng None 
+TY 106160 c23 state Deferred(AvoidanceActive) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106200 c6 s 592.74 t -6.990 v 40.95 mode Avoiding eng None 
+TY 106200 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106200 c16 s 1352.72 t -5.743 v 59.74 mode FreeAir eng None 
+TY 106200 c16 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106200 c17 s 623.30 t -6.662 v 40.10 mode FreeAir eng None 
+TY 106200 c17 state Deferred(Geometry) note None side None passer None ep None cap Some(40.626769498185574) vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 106200 c18 s 1147.65 t -3.432 v 48.53 mode Following eng None 
+TY 106200 c18 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106200 c23 s 558.59 t -6.829 v 38.16 mode FreeAir eng None 
+TY 106200 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106240 c6 s 619.95 t -6.556 v 40.81 mode FreeAir eng None 
+TY 106240 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106240 c16 s 1391.69 t -6.421 v 53.81 mode FreeAir eng None 
+TY 106240 c16 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106240 c17 s 650.44 t -6.564 v 41.35 mode FreeAir eng None 
+TY 106240 c17 state Deferred(Geometry) note None side None passer None ep None cap Some(41.96010283151883) vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 106240 c18 s 1180.64 t -5.049 v 50.55 mode FreeAir eng None 
+TY 106240 c18 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106240 c23 s 585.11 t -6.345 v 41.35 mode FreeAir eng None 
+TY 106240 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106280 c6 s 647.76 t -6.490 v 42.74 mode FreeAir eng None 
+TY 106280 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106280 c16 s 1423.87 t -6.824 v 43.18 mode FreeAir eng None 
+TY 106280 c16 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106280 c17 s 678.48 t -6.382 v 42.73 mode FreeAir eng None 
+TY 106280 c17 state Deferred(Geometry) note None side None passer None ep None cap Some(43.29343616485209) vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 106280 c18 s 1214.96 t -5.950 v 52.38 mode FreeAir eng None 
+TY 106280 c18 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106280 c23 s 613.64 t -6.311 v 43.99 mode FreeAir eng None 
+TY 106280 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106320 c6 s 676.60 t -6.760 v 43.49 mode FreeAir eng None 
+TY 106320 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106320 c16 s 1450.02 t -6.584 v 37.27 mode FreeAir eng None 
+TY 106320 c16 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106320 c17 s 707.38 t -6.655 v 43.98 mode FreeAir eng None 
+TY 106320 c17 state Deferred(Geometry) note None side None passer None ep None cap Some(44.62676949818535) vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 106320 c18 s 1250.52 t -5.595 v 54.21 mode FreeAir eng None 
+TY 106320 c18 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106320 c23 s 643.31 t -6.724 v 44.81 mode FreeAir eng None 
+TY 106320 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106360 c6 s 705.88 t -6.644 v 44.66 mode FreeAir eng None 
+TY 106360 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106360 c16 s 1474.87 t -3.161 v 37.92 mode FreeAir eng None 
+TY 106360 c16 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106360 c17 s 737.15 t -6.725 v 45.32 mode FreeAir eng None 
+TY 106360 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap Some(45.960102831518604) vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 106360 c18 s 1287.24 t -6.057 v 55.89 mode FreeAir eng None 
+TY 106360 c18 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106360 c23 s 673.18 t -6.588 v 44.08 mode Following eng None 
+TY 106360 c23 state Deferred(Geometry) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106400 c6 s 736.19 t -6.381 v 46.00 mode FreeAir eng None 
+TY 106400 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106400 c16 s 1498.25 t 1.919 v 32.21 mode FreeAir eng None 
+TY 106400 c16 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106400 c17 s 767.75 t -6.438 v 46.46 mode FreeAir eng None 
+TY 106400 c17 state Deferred(Geometry) note None side None passer None ep None cap Some(47.29343616485186) vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 106400 c18 s 1324.99 t -6.094 v 57.31 mode FreeAir eng None 
+TY 106400 c18 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106400 c23 s 702.11 t -6.558 v 44.22 mode Following eng None 
+TY 106400 c23 state Deferred(Geometry) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106440 c6 s 767.07 t -6.603 v 46.80 mode FreeAir eng None 
+TY 106440 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106440 c16 s 1518.63 t 2.645 v 28.07 mode FreeAir eng None 
+TY 106440 c16 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106440 c17 s 799.19 t -6.585 v 47.89 mode FreeAir eng None 
+TY 106440 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap Some(48.62676949818512) vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 106440 c18 s 1363.64 t -5.839 v 58.58 mode FreeAir eng None 
+TY 106440 c18 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106440 c23 s 732.50 t -6.656 v 46.71 mode Following eng None 
+TY 106440 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106480 c6 s 798.78 t -6.653 v 48.02 mode FreeAir eng None 
+TY 106480 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106480 c16 s 1538.47 t 2.486 v 28.77 mode FreeAir eng None 
+TY 106480 c16 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106480 c17 s 831.38 t -6.752 v 48.94 mode FreeAir eng None 
+TY 106480 c17 state Deferred(Geometry) note None side None passer None ep None cap Some(49.96010283151838) vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 106480 c18 s 1402.16 t -6.404 v 53.53 mode FreeAir eng None 
+TY 106480 c18 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106480 c23 s 763.68 t -6.805 v 46.95 mode Following eng None 
+TY 106480 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106520 c6 s 831.08 t -6.423 v 49.14 mode FreeAir eng None 
+TY 106520 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106520 c16 s 1559.10 t 0.805 v 31.59 mode FreeAir eng None 
+TY 106520 c16 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106520 c17 s 864.52 t -6.383 v 50.41 mode FreeAir eng None 
+TY 106520 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap Some(51.293436164851634) vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 106520 c18 s 1433.99 t -6.501 v 42.57 mode FreeAir eng None 
+TY 106520 c18 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106520 c23 s 795.51 t -6.512 v 48.09 mode Following eng None 
+TY 106520 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106560 c6 s 864.46 t -6.785 v 50.82 mode FreeAir eng None 
+TY 106560 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106560 c16 s 1581.29 t -1.749 v 35.30 mode FreeAir eng None 
+TY 106560 c16 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106560 c17 s 898.53 t -6.499 v 51.61 mode FreeAir eng None 
+TY 106560 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap Some(52.62676949818489) vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 106560 c18 s 1461.43 t -4.766 v 40.13 mode FreeAir eng None 
+TY 106560 c18 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106560 c23 s 827.92 t -6.635 v 49.48 mode Following eng None 
+TY 106560 c23 state Deferred(Geometry) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106600 c6 s 898.95 t -6.490 v 52.64 mode FreeAir eng None 
+TY 106600 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106600 c16 s 1605.35 t -4.834 v 37.35 mode FreeAir eng None 
+TY 106600 c16 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106600 c17 s 933.31 t -5.648 v 52.79 mode FreeAir eng None 
+TY 106600 c17 state Deferred(NoSide) note None side None passer None ep None cap Some(53.96010283151815) vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 106600 c18 s 1486.50 t -0.151 v 36.23 mode FreeAir eng None 
+TY 106600 c18 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106600 c23 s 861.55 t -6.849 v 51.30 mode Following eng None 
+TY 106600 c23 state Deferred(Geometry) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106640 c6 s 934.62 t -5.206 v 54.37 mode FreeAir eng None 
+TY 106640 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106640 c16 s 1630.94 t -5.968 v 39.74 mode FreeAir eng None 
+TY 106640 c16 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106640 c17 s 968.84 t -2.494 v 54.10 mode FreeAir eng None 
+TY 106640 c17 state Deferred(NoSide) note None side None passer None ep None cap Some(55.29343616485141) vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 106640 c18 s 1509.03 t 2.437 v 30.83 mode FreeAir eng None 
+TY 106640 c18 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106640 c23 s 896.30 t -6.322 v 52.90 mode Following eng None 
+TY 106640 c23 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106680 c6 s 971.26 t -2.133 v 55.79 mode FreeAir eng None 
+TY 106680 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106680 c16 s 1658.42 t -5.192 v 42.62 mode FreeAir eng None 
+TY 106680 c16 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106680 c17 s 1005.07 t 2.748 v 55.14 mode FreeAir eng None 
+TY 106680 c17 state Deferred(NoSide) note None side None passer None ep None cap Some(56.626769498184665) vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 106680 c18 s 1530.06 t 2.808 v 30.16 mode Following eng None 
+TY 106680 c18 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106680 c23 s 932.02 t -5.844 v 54.16 mode FreeAir eng None 
+TY 106680 c23 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106720 c6 s 1008.58 t 3.130 v 56.43 mode FreeAir eng None 
+TY 106720 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106720 c16 s 1687.70 t -5.672 v 45.20 mode FreeAir eng None 
+TY 106720 c16 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106720 c17 s 1042.37 t 5.076 v 53.31 mode FreeAir eng None 
+TY 106720 c17 state Deferred(NoSide) note None side None passer None ep None cap Some(57.96010283151792) vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 106720 c18 s 1551.67 t 1.379 v 32.20 mode Following eng None 
+TY 106720 c18 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106720 c23 s 968.47 t -2.819 v 55.53 mode FreeAir eng None 
+TY 106720 c23 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106760 c6 s 1046.17 t 4.896 v 52.88 mode FreeAir eng None 
+TY 106760 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106760 c16 s 1718.64 t -6.534 v 47.53 mode FreeAir eng None 
+TY 106760 c16 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106760 c17 s 1079.10 t 3.607 v 53.42 mode FreeAir eng None 
+TY 106760 c17 state Deferred(NoSide) note None side None passer None ep None cap Some(59.29343616485118) vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 106760 c18 s 1573.96 t -1.743 v 34.96 mode Following eng None 
+TY 106760 c18 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106760 c23 s 1005.72 t 2.838 v 56.79 mode FreeAir eng None 
+TY 106760 c23 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106800 c6 s 1082.61 t 3.198 v 53.10 mode FreeAir eng None 
+TY 106800 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106800 c16 s 1750.96 t -5.899 v 49.35 mode FreeAir eng None 
+TY 106800 c16 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106800 c17 s 1115.33 t -0.817 v 54.70 mode FreeAir eng None 
+TY 106800 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap Some(60.62676949818444) vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 106800 c18 s 1598.04 t -4.087 v 37.61 mode Following eng None 
+TY 106800 c18 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106800 c23 s 1042.96 t 4.799 v 50.66 mode Avoiding eng None 
+TY 106800 c23 state Deferred(AvoidanceActive) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106840 c6 s 1118.57 t -1.002 v 54.39 mode FreeAir eng None 
+TY 106840 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106840 c16 s 1784.09 t -5.936 v 47.27 mode FreeAir eng None 
+TY 106840 c16 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106840 c17 s 1152.24 t -3.941 v 56.32 mode FreeAir eng None 
+TY 106840 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap Some(61.960102831517695) vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 106840 c18 s 1624.07 t -5.255 v 40.50 mode Avoiding eng None 
+TY 106840 c18 state Deferred(AvoidanceActive) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106840 c23 s 1077.68 t 3.156 v 50.41 mode FreeAir eng None 
+TY 106840 c23 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106880 c6 s 1155.27 t -3.970 v 55.99 mode FreeAir eng None 
+TY 106880 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106880 c16 s 1812.08 t -6.254 v 37.08 mode FreeAir eng None 
+TY 106880 c16 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106880 c17 s 1190.25 t -5.434 v 57.77 mode FreeAir eng None 
+TY 106880 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap Some(63.29343616485095) vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 106880 c18 s 1652.02 t -5.287 v 43.28 mode FreeAir eng None 
+TY 106880 c18 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106880 c23 s 1111.99 t -0.529 v 51.91 mode FreeAir eng None 
+TY 106880 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106920 c6 s 1193.07 t -5.460 v 57.43 mode FreeAir eng None 
+TY 106920 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106920 c16 s 1835.60 t -4.975 v 35.48 mode FreeAir eng None 
+TY 106920 c16 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106920 c17 s 1229.25 t -5.629 v 59.19 mode FreeAir eng None 
+TY 106920 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap Some(64.62676949818422) vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 106920 c18 s 1681.64 t -5.453 v 45.49 mode FreeAir eng None 
+TY 106920 c18 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106920 c23 s 1147.12 t -3.516 v 53.75 mode FreeAir eng None 
+TY 106920 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106960 c6 s 1231.84 t -5.576 v 58.87 mode FreeAir eng None 
+TY 106960 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106960 c16 s 1858.76 t 0.270 v 34.56 mode FreeAir eng None 
+TY 106960 c16 state Deferred(Geometry) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106960 c17 s 1269.13 t -5.684 v 60.20 mode FreeAir eng None 
+TY 106960 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap Some(65.96010283151747) vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 106960 c18 s 1712.68 t -6.089 v 47.56 mode FreeAir eng None 
+TY 106960 c18 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 106960 c23 s 1183.48 t -5.284 v 55.40 mode FreeAir eng None 
+TY 106960 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107000 c6 s 1271.53 t -5.725 v 60.16 mode FreeAir eng None 
+TY 107000 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107000 c16 s 1880.46 t 2.800 v 28.70 mode FreeAir eng None 
+TY 107000 c16 state Deferred(Geometry) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107000 c17 s 1309.58 t -6.161 v 61.10 mode FreeAir eng None 
+TY 107000 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap Some(67.29343616485073) vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 107000 c18 s 1744.87 t -5.969 v 49.19 mode FreeAir eng None 
+TY 107000 c18 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107000 c23 s 1220.96 t -5.630 v 57.00 mode FreeAir eng None 
+TY 107000 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107040 c6 s 1311.84 t -6.258 v 60.82 mode FreeAir eng None 
+TY 107040 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107040 c16 s 1899.71 t 2.791 v 26.15 mode FreeAir eng None 
+TY 107040 c16 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107040 c17 s 1350.58 t -5.927 v 61.88 mode FreeAir eng None 
+TY 107040 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap Some(68.62676949818399) vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 107040 c18 s 1777.83 t -5.974 v 46.79 mode Following eng None 
+TY 107040 c18 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107040 c23 s 1259.47 t -5.616 v 58.47 mode FreeAir eng None 
+TY 107040 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107080 c6 s 1352.68 t -5.816 v 61.61 mode FreeAir eng None 
+TY 107080 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107080 c16 s 1918.28 t 2.774 v 27.04 mode FreeAir eng None 
+TY 107080 c16 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107080 c17 s 1391.67 t -6.151 v 58.66 mode FreeAir eng None 
+TY 107080 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 107080 c18 s 1805.36 t -6.077 v 36.15 mode Following eng None 
+TY 107080 c18 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107080 c23 s 1298.89 t -6.126 v 59.71 mode FreeAir eng None 
+TY 107080 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107120 c6 s 1393.34 t -6.245 v 57.40 mode FreeAir eng None 
+TY 107120 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107120 c16 s 1937.86 t 1.896 v 28.81 mode FreeAir eng None 
+TY 107120 c16 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107120 c17 s 1426.61 t -6.428 v 46.76 mode FreeAir eng None 
+TY 107120 c17 state Deferred(NoSide) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 107120 c18 s 1829.17 t -5.042 v 36.41 mode FreeAir eng None 
+TY 107120 c18 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107120 c23 s 1338.91 t -6.066 v 60.32 mode FreeAir eng None 
+TY 107120 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107160 c6 s 1427.48 t -6.492 v 45.29 mode FreeAir eng None 
+TY 107160 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107160 c16 s 1956.55 t 1.165 v 28.13 mode FreeAir eng None 
+TY 107160 c16 state Deferred(Blocked) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107160 c17 s 1454.54 t -5.898 v 39.03 mode FreeAir eng None 
+TY 107160 c17 state Deferred(NoSide) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 107160 c18 s 1853.42 t -0.358 v 36.10 mode FreeAir eng None 
+TY 107160 c18 state Deferred(Geometry) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107160 c23 s 1379.34 t -6.029 v 60.53 mode FreeAir eng None 
+TY 107160 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107200 c6 s 1454.84 t -5.880 v 38.86 mode FreeAir eng None 
+TY 107200 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107200 c16 s 1976.85 t 0.474 v 32.69 mode FreeAir eng None 
+TY 107200 c16 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107200 c17 s 1480.16 t -1.950 v 38.21 mode FreeAir eng None 
+TY 107200 c17 state Deferred(NoSide) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 107200 c18 s 1875.84 t 2.571 v 29.62 mode Following eng None 
+TY 107200 c18 state Deferred(Geometry) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107200 c23 s 1415.75 t -6.396 v 48.64 mode FreeAir eng None 
+TY 107200 c23 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107240 c6 s 1480.53 t -1.724 v 38.63 mode FreeAir eng None 
+TY 107240 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107240 c16 s 1999.96 t -1.426 v 36.15 mode FreeAir eng None 
+TY 107240 c16 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107240 c17 s 1503.54 t 1.909 v 31.74 mode FreeAir eng None 
+TY 107240 c17 state Deferred(NoSide) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 107240 c18 s 1894.79 t 2.478 v 25.45 mode Following eng None 
+TY 107240 c18 state Deferred(Geometry) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107240 c23 s 1444.63 t -6.292 v 39.44 mode FreeAir eng None 
+TY 107240 c23 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107280 c6 s 1504.09 t 2.178 v 31.61 mode FreeAir eng None 
+TY 107280 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107280 c16 s 2023.00 t -0.811 v 30.33 mode FreeAir eng None 
+TY 107280 c16 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107280 c17 s 1524.49 t 2.404 v 29.62 mode FreeAir eng None 
+TY 107280 c17 state Deferred(NoSide) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 107280 c18 s 1913.48 t 2.263 v 27.70 mode Following eng None 
+TY 107280 c18 state Deferred(Geometry) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107280 c23 s 1470.67 t -3.638 v 39.41 mode FreeAir eng None 
+TY 107280 c23 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107320 c6 s 1524.77 t 2.482 v 28.31 mode FreeAir eng None 
+TY 107320 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107320 c16 s 2041.20 t 3.074 v 27.22 mode FreeAir eng None 
+TY 107320 c16 state Deferred(Blocked) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107320 c17 s 1545.34 t 1.856 v 30.70 mode FreeAir eng None 
+TY 107320 c17 state Deferred(NoSide) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 107320 c18 s 1932.93 t 1.345 v 28.46 mode Following eng None 
+TY 107320 c18 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107320 c23 s 1495.14 t 1.403 v 34.31 mode FreeAir eng None 
+TY 107320 c23 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107360 c6 s 1544.90 t 1.976 v 29.87 mode FreeAir eng None 
+TY 107360 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107360 c16 s 2060.45 t 4.993 v 31.01 mode FreeAir eng None 
+TY 107360 c16 state Deferred(Blocked) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107360 c17 s 1566.94 t -0.599 v 33.68 mode FreeAir eng None 
+TY 107360 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 107360 c18 s 1951.83 t 0.398 v 29.41 mode Following eng None 
+TY 107360 c18 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107360 c23 s 1516.93 t 2.443 v 29.81 mode FreeAir eng None 
+TY 107360 c23 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107400 c6 s 1566.06 t -0.290 v 32.88 mode FreeAir eng None 
+TY 107400 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107400 c16 s 2082.61 t 4.166 v 35.31 mode FreeAir eng None 
+TY 107400 c16 state Outward note None side Some(Right) passer Some(4) ep Some(26) cap None vsep None s_r Some(2448.108241675243) s_dead Some(2308.8996957194568) blocked_after 0
+TR 107400 c17 s 1590.43 t -2.964 v 36.47 mode FreeAir eng None 
+TY 107400 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 107400 c18 s 1972.89 t 0.513 v 33.47 mode Following eng None 
+TY 107400 c18 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107400 c23 s 1537.69 t 2.207 v 30.28 mode FreeAir eng None 
+TY 107400 c23 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107440 c6 s 1589.13 t -2.525 v 36.11 mode FreeAir eng None 
+TY 107440 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107440 c16 s 2106.94 t 3.744 v 37.69 mode FreeAir eng None 
+TY 107440 c16 state Outward note None side Some(Right) passer Some(4) ep Some(26) cap None vsep None s_r Some(2448.108241675243) s_dead Some(2308.8996957194568) blocked_after 0
+TR 107440 c17 s 1615.64 t -5.375 v 39.35 mode FreeAir eng None 
+TY 107440 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 107440 c18 s 1995.28 t -0.271 v 30.75 mode Following eng None 
+TY 107440 c18 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107440 c23 s 1559.05 t 0.170 v 32.62 mode FreeAir eng None 
+TY 107440 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107480 c6 s 1613.67 t -5.447 v 37.91 mode FreeAir eng None 
+TY 107480 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107480 c16 s 2133.06 t 2.197 v 40.78 mode FreeAir eng None 
+TY 107480 c16 state Outward note None side Some(Right) passer Some(4) ep Some(26) cap None vsep None s_r Some(2448.108241675243) s_dead Some(2308.8996957194568) blocked_after 0
+TR 107480 c17 s 1642.83 t -5.579 v 42.18 mode FreeAir eng None 
+TY 107480 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 107480 c18 s 2015.48 t -1.356 v 30.01 mode FreeAir eng None 
+TY 107480 c18 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107480 c23 s 1581.84 t -2.197 v 36.13 mode FreeAir eng None 
+TY 107480 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107520 c6 s 1639.91 t -5.680 v 40.76 mode FreeAir eng None 
+TY 107520 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107520 c16 s 2160.58 t 0.522 v 39.61 mode FreeAir eng None 
+TY 107520 c16 state Outward note None side Some(Right) passer Some(4) ep Some(26) cap Some(39.5567244588396) vsep Some(40.35672445883955) s_r Some(2448.108241675243) s_dead Some(2308.83141089864) blocked_after 0
+TR 107520 c17 s 1671.87 t -5.241 v 44.79 mode FreeAir eng None 
+TY 107520 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 107520 c18 s 2035.94 t 0.228 v 30.89 mode FreeAir eng None 
+TY 107520 c18 state Outward note None side Some(Right) passer Some(5) ep Some(12) cap None vsep None s_r Some(2456.50095832802) s_dead Some(2316.9681940146506) blocked_after 0
+TR 107520 c23 s 1606.48 t -4.565 v 38.53 mode FreeAir eng None 
+TY 107520 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107560 c6 s 1668.03 t -5.073 v 43.44 mode FreeAir eng None 
+TY 107560 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107560 c16 s 2185.07 t -0.150 v 36.15 mode FreeAir eng None 
+TY 107560 c16 state Hold note Some(ReturnBlocked) side Some(Right) passer Some(4) ep Some(26) cap Some(38.22339112550634) vsep Some(40.35672445883955) s_r Some(2448.108241675243) s_dead Some(2308.83141089864) blocked_after 0
+TR 107560 c17 s 1702.57 t -6.089 v 47.25 mode FreeAir eng None 
+TY 107560 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 107560 c18 s 2057.24 t 2.629 v 33.91 mode FreeAir eng None 
+TY 107560 c18 state Settling note None side Some(Right) passer Some(5) ep Some(12) cap None vsep None s_r Some(2456.50095832802) s_dead Some(2316.9681940146506) blocked_after 0
+TR 107560 c23 s 1633.02 t -5.682 v 41.13 mode FreeAir eng None 
+TY 107560 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107600 c6 s 1697.88 t -6.174 v 46.05 mode FreeAir eng None 
+TY 107600 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107600 c16 s 2210.00 t -1.249 v 37.64 mode FreeAir eng None 
+TY 107600 c16 state Hold note Some(ReturnBlocked) side Some(Right) passer Some(4) ep Some(26) cap Some(36.89005779217308) vsep Some(40.35672445883955) s_r Some(2448.108241675243) s_dead Some(2308.83141089864) blocked_after 0
+TR 107600 c17 s 1734.69 t -6.195 v 49.01 mode FreeAir eng None 
+TY 107600 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 107600 c18 s 2080.70 t 4.319 v 36.40 mode FreeAir eng None 
+TY 107600 c18 state Hold note Some(ReturnBlocked) side Some(Right) passer Some(5) ep Some(12) cap None vsep None s_r Some(2456.50095832802) s_dead Some(2316.9681940146506) blocked_after 0
+TR 107600 c23 s 1661.40 t -5.199 v 43.89 mode FreeAir eng None 
+TY 107600 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107640 c6 s 1729.35 t -6.336 v 48.32 mode FreeAir eng None 
+TY 107640 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107640 c16 s 2233.58 t -2.591 v 33.80 mode FreeAir eng None 
+TY 107640 c16 state Hold note Some(Blocked) side Some(Right) passer Some(4) ep Some(26) cap Some(35.72105201295563) vsep Some(40.35672445883955) s_r Some(2448.108241675243) s_dead Some(2308.83141089864) blocked_after 0
+TR 107640 c17 s 1768.00 t -5.874 v 50.90 mode FreeAir eng None 
+TY 107640 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 107640 c18 s 2105.66 t 5.217 v 38.83 mode FreeAir eng None 
+TY 107640 c18 state Hold note Some(ReturnBlocked) side Some(Right) passer Some(5) ep Some(12) cap None vsep None s_r Some(2456.50095832802) s_dead Some(2316.9681940146506) blocked_after 0
+TR 107640 c23 s 1691.51 t -5.924 v 46.42 mode FreeAir eng None 
+TY 107640 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107680 c6 s 1762.05 t -5.745 v 49.96 mode FreeAir eng None 
+TY 107680 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107680 c16 s 2256.43 t -3.725 v 34.80 mode FreeAir eng None 
+TY 107680 c16 state Hold note Some(ReturnBlocked) side Some(Right) passer Some(4) ep Some(26) cap Some(34.387718679622374) vsep Some(40.35672445883955) s_r Some(2448.108241675243) s_dead Some(2308.83141089864) blocked_after 0
+TR 107680 c17 s 1801.12 t -6.187 v 45.23 mode FreeAir eng None 
+TY 107680 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 107680 c18 s 2132.61 t 4.875 v 41.93 mode FreeAir eng None 
+TY 107680 c18 state Hold note Some(ReturnBlocked) side Some(Right) passer Some(5) ep Some(12) cap None vsep None s_r Some(2456.50095832802) s_dead Some(2316.9681940146506) blocked_after 0
+TR 107680 c23 s 1723.19 t -6.171 v 48.35 mode FreeAir eng None 
+TY 107680 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107720 c6 s 1795.51 t -6.264 v 47.51 mode FreeAir eng None 
+TY 107720 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107720 c16 s 2278.67 t -4.908 v 31.67 mode Following eng None 
+TY 107720 c16 state Hold note Some(Blocked) side Some(Right) passer Some(4) ep Some(26) cap Some(33.054385346289116) vsep Some(40.35672445883955) s_r Some(2448.108241675243) s_dead Some(2308.83141089864) blocked_after 0
+TR 107720 c17 s 1828.00 t -6.271 v 36.64 mode FreeAir eng None 
+TY 107720 c17 state Deferred(NoSide) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 107720 c18 s 2161.53 t 3.890 v 44.81 mode FreeAir eng None 
+TY 107720 c18 state Hold note Some(ReturnBlocked) side Some(Right) passer Some(5) ep Some(12) cap None vsep None s_r Some(2456.50095832802) s_dead Some(2316.9681940146506) blocked_after 0
+TR 107720 c23 s 1756.07 t -5.864 v 50.27 mode FreeAir eng None 
+TY 107720 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107760 c6 s 1823.61 t -6.561 v 37.32 mode FreeAir eng None 
+TY 107760 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107760 c16 s 2299.74 t -5.613 v 32.71 mode FreeAir eng None 
+TY 107760 c16 state Hold note Some(Blocked) side Some(Right) passer Some(4) ep Some(26) cap Some(33.38771867962243) vsep Some(40.35672445883955) s_r Some(2448.108241675243) s_dead Some(2308.83141089864) blocked_after 11
+TR 107760 c17 s 1852.04 t -2.727 v 36.44 mode FreeAir eng None 
+TY 107760 c17 state Deferred(Geometry) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 107760 c18 s 2192.22 t 2.299 v 47.22 mode FreeAir eng None 
+TY 107760 c18 state Hold note Some(ReturnBlocked) side Some(Right) passer Some(5) ep Some(12) cap None vsep None s_r Some(2456.50095832802) s_dead Some(2316.9681940146506) blocked_after 0
+TR 107760 c23 s 1789.61 t -6.176 v 47.26 mode FreeAir eng None 
+TY 107760 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107800 c6 s 1847.44 t -3.995 v 35.83 mode FreeAir eng None 
+TY 107800 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107800 c16 s 2322.54 t -5.419 v 35.05 mode FreeAir eng None 
+TY 107800 c16 state Hold note Some(HoldGeometryLimited) side Some(Right) passer Some(4) ep Some(26) cap Some(34.58771867962236) vsep Some(40.35672445883955) s_r Some(2448.108241675243) s_dead Some(2308.83141089864) blocked_after 51
+TR 107800 c17 s 1874.81 t 1.673 v 31.97 mode FreeAir eng None 
+TY 107800 c17 state Deferred(Geometry) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 107800 c18 s 2224.16 t 0.520 v 48.86 mode FreeAir eng None 
+TY 107800 c18 state Hold note Some(ReturnBlocked) side Some(Right) passer Some(5) ep Some(12) cap None vsep None s_r Some(2456.50095832802) s_dead Some(2316.9681940146506) blocked_after 0
+TR 107800 c23 s 1817.48 t -6.420 v 36.70 mode Following eng None 
+TY 107800 c23 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107840 c6 s 1870.35 t 1.380 v 33.57 mode FreeAir eng None 
+TY 107840 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107840 c16 s 2345.12 t -4.966 v 32.04 mode FreeAir eng None 
+TY 107840 c16 state Hold note Some(HoldGeometryLimited) side Some(Right) passer Some(4) ep Some(26) cap Some(33.254385346289105) vsep Some(40.35672445883955) s_r Some(2448.108241675243) s_dead Some(2308.83141089864) blocked_after 91
+TR 107840 c17 s 1895.42 t 2.311 v 28.15 mode FreeAir eng None 
+TY 107840 c17 state Deferred(Geometry) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 107840 c18 s 2257.37 t -0.826 v 50.77 mode FreeAir eng None 
+TY 107840 c18 state Hold note Some(ReturnBlocked) side Some(Right) passer Some(5) ep Some(12) cap None vsep None s_r Some(2456.50095832802) s_dead Some(2316.9681940146506) blocked_after 0
+TR 107840 c23 s 1840.07 t -5.002 v 33.64 mode FreeAir eng None 
+TY 107840 c23 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107880 c6 s 1891.61 t 2.718 v 28.11 mode FreeAir eng None 
+TY 107880 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107880 c16 s 2366.09 t -4.415 v 31.73 mode FreeAir eng None 
+TY 107880 c16 state Hold note Some(HoldGeometryLimited) side Some(Right) passer Some(4) ep Some(26) cap Some(32.285379567071644) vsep Some(40.35672445883955) s_r Some(2448.108241675243) s_dead Some(2308.83141089864) blocked_after 131
+TR 107880 c17 s 1914.77 t 2.355 v 27.85 mode FreeAir eng None 
+TY 107880 c17 state Deferred(NoSide) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 107880 c18 s 2291.43 t -2.232 v 49.36 mode Avoiding eng None 
+TY 107880 c18 state Hold note Some(AvoidanceActive) side Some(Right) passer Some(5) ep Some(12) cap None vsep None s_r Some(2456.50095832802) s_dead Some(2316.9681940146506) blocked_after 0
+TR 107880 c23 s 1862.37 t 0.554 v 35.32 mode FreeAir eng None 
+TY 107880 c23 state Deferred(Geometry) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107920 c6 s 1910.79 t 2.759 v 26.40 mode FreeAir eng None 
+TY 107920 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107920 c16 s 2387.46 t -2.515 v 32.43 mode FreeAir eng None 
+TY 107920 c16 state Hold note Some(HoldGeometryLimited) side Some(Right) passer Some(4) ep Some(26) cap Some(32.285379567071644) vsep Some(40.35672445883955) s_r Some(2448.108241675243) s_dead Some(2308.83141089864) blocked_after 171
+TR 107920 c17 s 1934.74 t 1.577 v 29.43 mode FreeAir eng None 
+TY 107920 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 107920 c18 s 2320.99 t -3.307 v 39.66 mode Avoiding eng None 
+TY 107920 c18 state Hold note Some(AvoidanceActive) side Some(Right) passer Some(5) ep Some(12) cap None vsep None s_r Some(2456.50095832802) s_dead Some(2316.9681940146506) blocked_after 0
+TR 107920 c23 s 1885.45 t 3.282 v 30.83 mode FreeAir eng None 
+TY 107920 c23 state Deferred(Geometry) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107960 c6 s 1930.26 t 2.199 v 28.73 mode FreeAir eng None 
+TY 107960 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 107960 c16 s 2408.61 t -0.480 v 31.86 mode FreeAir eng None 
+TY 107960 c16 state Hold note Some(HoldGeometryLimited) side Some(Right) passer Some(4) ep Some(26) cap Some(32.285379567071644) vsep Some(40.35672445883955) s_r Some(2448.108241675243) s_dead Some(2308.83141089864) blocked_after 211
+TR 107960 c17 s 1954.09 t 0.904 v 29.22 mode FreeAir eng None 
+TY 107960 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 107960 c18 s 2346.88 t -3.018 v 38.90 mode Avoiding eng None 
+TY 107960 c18 state Hold note Some(AvoidanceActive) side Some(Right) passer Some(5) ep Some(12) cap None vsep None s_r Some(2456.50095832802) s_dead Some(2316.9681940146506) blocked_after 0
+TR 107960 c23 s 1905.72 t 2.723 v 26.95 mode FreeAir eng None 
+TY 107960 c23 state Deferred(Geometry) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 108000 c6 s 1949.86 t 0.988 v 28.31 mode FreeAir eng None 
+TY 108000 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 108000 c16 s 2429.88 t 0.437 v 32.07 mode FreeAir eng None 
+TY 108000 c16 state Hold note Some(HoldGeometryLimited) side Some(Right) passer Some(4) ep Some(26) cap Some(32.285379567071644) vsep Some(40.35672445883955) s_r Some(2448.108241675243) s_dead Some(2308.83141089864) blocked_after 251
+TR 108000 c17 s 1975.10 t 0.709 v 33.66 mode FreeAir eng None 
+TY 108000 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 108000 c18 s 2372.38 t -1.330 v 35.54 mode Avoiding eng None 
+TY 108000 c18 state Hold note Some(AvoidanceActive) side Some(Right) passer Some(5) ep Some(12) cap None vsep None s_r Some(2456.50095832802) s_dead Some(2316.9681940146506) blocked_after 0
+TR 108000 c23 s 1924.90 t 1.724 v 28.44 mode FreeAir eng None 
+TY 108000 c23 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 108040 c6 s 1969.81 t 0.906 v 32.06 mode FreeAir eng None 
+TY 108040 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 108040 c16 s 2451.25 t -0.732 v 32.04 mode FreeAir eng None 
+TY 108040 c16 state Hold note Some(HoldGeometryLimited) side Some(Right) passer Some(4) ep Some(26) cap Some(32.285379567071644) vsep Some(40.35672445883955) s_r Some(2448.108241675243) s_dead Some(2308.83141089864) blocked_after 291
+TR 108040 c17 s 1998.67 t -1.025 v 36.39 mode FreeAir eng None 
+TY 108040 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 108040 c18 s 2395.83 t 0.410 v 36.60 mode Avoiding eng None 
+TY 108040 c18 state Hold note Some(AvoidanceActive) side Some(Right) passer Some(5) ep Some(12) cap None vsep None s_r Some(2456.50095832802) s_dead Some(2316.9681940146506) blocked_after 0
+TR 108040 c23 s 1944.51 t -0.057 v 28.49 mode FreeAir eng None 
+TY 108040 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 108080 c6 s 1992.53 t -0.502 v 35.98 mode FreeAir eng None 
+TY 108080 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 108080 c16 s 2472.46 t -2.931 v 32.01 mode FreeAir eng None 
+TY 108080 c16 state Hold note Some(HoldGeometryLimited) side Some(Right) passer Some(4) ep Some(26) cap Some(32.285379567071644) vsep Some(40.35672445883955) s_r Some(2448.108241675243) s_dead Some(2308.83141089864) blocked_after 331
+TR 108080 c17 s 2022.07 t -0.900 v 31.06 mode FreeAir eng None 
+TY 108080 c17 state Deferred(NoSide) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 108080 c18 s 2419.79 t 1.239 v 32.81 mode Avoiding eng None 
+TY 108080 c18 state Hold note Some(AvoidanceActive) side Some(Right) passer Some(5) ep Some(12) cap None vsep None s_r Some(2456.50095832802) s_dead Some(2316.9681940146506) blocked_after 0
+TR 108080 c23 s 1964.26 t 0.476 v 31.72 mode FreeAir eng None 
+TY 108080 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 108120 c6 s 2016.32 t -1.555 v 31.81 mode FreeAir eng None 
+TY 108120 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 108120 c16 s 2493.78 t -4.671 v 32.11 mode FreeAir eng None 
+TY 108120 c16 state Hold note Some(HoldGeometryLimited) side Some(Right) passer Some(4) ep Some(26) cap Some(32.285379567071644) vsep Some(40.35672445883955) s_r Some(2448.108241675243) s_dead Some(2308.83141089864) blocked_after 371
+TR 108120 c17 s 2041.16 t 2.715 v 28.64 mode FreeAir eng None 
+TY 108120 c17 state Deferred(Blocked) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 108120 c18 s 2442.79 t 0.026 v 36.01 mode Avoiding eng None 
+TY 108120 c18 state Hold note Some(AvoidanceActive) side Some(Right) passer Some(5) ep Some(12) cap None vsep None s_r Some(2456.50095832802) s_dead Some(2316.9681940146506) blocked_after 0
+TR 108120 c23 s 1986.62 t 0.533 v 35.17 mode FreeAir eng None 
+TY 108120 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 108160 c6 s 2035.53 t 1.805 v 27.08 mode FreeAir eng None 
+TY 108160 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 108160 c16 s 2515.10 t -5.658 v 31.97 mode FreeAir eng None 
+TY 108160 c16 state Hold note Some(HoldGeometryLimited) side Some(Right) passer Some(4) ep Some(26) cap Some(32.285379567071644) vsep Some(40.35672445883955) s_r Some(2448.108241675243) s_dead Some(2308.83141089864) blocked_after 411
+TR 108160 c17 s 2061.44 t 4.678 v 32.66 mode FreeAir eng None 
+TY 108160 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 108160 c18 s 2465.30 t -2.441 v 33.52 mode Avoiding eng None 
+TY 108160 c18 state Hold note Some(AvoidanceActive) side Some(Right) passer Some(5) ep Some(12) cap None vsep None s_r Some(2456.50095832802) s_dead Some(2316.9681940146506) blocked_after 0
+TR 108160 c23 s 2010.55 t -1.606 v 34.37 mode Following eng None 
+TY 108160 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 108200 c6 s 2053.74 t 4.486 v 29.34 mode FreeAir eng None 
+TY 108200 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 108200 c16 s 2536.44 t -6.117 v 32.04 mode FreeAir eng None 
+TY 108200 c16 state Hold note Some(HoldGeometryLimited) side Some(Right) passer Some(4) ep Some(26) cap Some(32.285379567071644) vsep Some(40.35672445883955) s_r Some(2448.108241675243) s_dead Some(2308.83141089864) blocked_after 451
+TR 108200 c17 s 2084.61 t 4.725 v 36.32 mode FreeAir eng None 
+TY 108200 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 108200 c18 s 2488.23 t -4.231 v 32.78 mode Avoiding eng None 
+TY 108200 c18 state Hold note Some(AvoidanceActive) side Some(Right) passer Some(5) ep Some(12) cap None vsep None s_r Some(2456.50095832802) s_dead Some(2316.9681940146506) blocked_after 0
+TR 108200 c23 s 2031.61 t 0.690 v 29.09 mode FreeAir eng None 
+TY 108200 c23 state Deferred(NoSide) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 108240 c6 s 2074.83 t 4.653 v 33.76 mode FreeAir eng None 
+TY 108240 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 108240 c16 s 2557.78 t -6.247 v 31.99 mode FreeAir eng None 
+TY 108240 c16 state Hold note Some(HoldGeometryLimited) side Some(Right) passer Some(4) ep Some(26) cap Some(32.285379567071644) vsep Some(40.35672445883955) s_r Some(2448.108241675243) s_dead Some(2308.83141089864) blocked_after 491
+TR 108240 c17 s 2109.61 t 5.478 v 39.05 mode FreeAir eng None 
+TY 108240 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 108240 c18 s 2510.16 t -5.325 v 34.60 mode Avoiding eng None 
+TY 108240 c18 state Hold note Some(AvoidanceActive) side Some(Right) passer Some(5) ep Some(12) cap None vsep None s_r Some(2456.50095832802) s_dead Some(2316.9681940146506) blocked_after 0
+TR 108240 c23 s 2050.87 t 3.978 v 31.12 mode Following eng None 
+TY 108240 c23 state Deferred(Blocked) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 108280 c6 s 2098.46 t 5.087 v 36.41 mode FreeAir eng None 
+TY 108280 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 108280 c16 s 2579.13 t -6.251 v 32.06 mode FreeAir eng None 
+TY 108280 c16 state Hold note Some(HoldGeometryLimited) side Some(Right) passer Some(4) ep Some(26) cap Some(32.285379567071644) vsep Some(40.35672445883955) s_r Some(2448.108241675243) s_dead Some(2308.83141089864) blocked_after 531
+TR 108280 c17 s 2136.67 t 5.275 v 42.09 mode FreeAir eng None 
+TY 108280 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 108280 c18 s 2532.17 t -5.951 v 32.13 mode Avoiding eng None 
+TY 108280 c18 state Hold note Some(AvoidanceActive) side Some(Right) passer Some(5) ep Some(12) cap None vsep None s_r Some(2456.50095832802) s_dead Some(2316.9681940146506) blocked_after 0
+TR 108280 c23 s 2073.06 t 4.873 v 35.20 mode Following eng None 
+TY 108280 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 108320 c6 s 2123.78 t 5.779 v 39.45 mode FreeAir eng None 
+TY 108320 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 108320 c16 s 2600.49 t -6.223 v 32.01 mode FreeAir eng None 
+TY 108320 c16 state Hold note Some(HoldGeometryLimited) side Some(Right) passer Some(4) ep Some(26) cap Some(32.285379567071644) vsep Some(40.35672445883955) s_r Some(2448.108241675243) s_dead Some(2308.83141089864) blocked_after 571
+TR 108320 c17 s 2165.69 t 4.179 v 44.97 mode FreeAir eng None 
+TY 108320 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 108320 c18 s 2554.59 t -6.274 v 32.99 mode Avoiding eng None 
+TY 108320 c18 state Hold note Some(AvoidanceActive) side Some(Right) passer Some(5) ep Some(12) cap None vsep None s_r Some(2456.50095832802) s_dead Some(2316.9681940146506) blocked_after 0
+TR 108320 c23 s 2096.81 t 5.211 v 36.00 mode Following eng None 
+TY 108320 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 108360 c6 s 2151.11 t 4.697 v 42.54 mode FreeAir eng None 
+TY 108360 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 108360 c16 s 2621.84 t -6.256 v 32.07 mode FreeAir eng None 
+TY 108360 c16 state Hold note Some(HoldGeometryLimited) side Some(Right) passer Some(4) ep Some(26) cap Some(32.285379567071644) vsep Some(40.35672445883955) s_r Some(2448.108241675243) s_dead Some(2308.83141089864) blocked_after 611
+TR 108360 c17 s 2196.52 t 2.561 v 47.57 mode FreeAir eng None 
+TY 108360 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 108360 c18 s 2576.04 t -6.367 v 33.63 mode Avoiding eng None 
+TY 108360 c18 state Hold note Some(AvoidanceActive) side Some(Right) passer Some(5) ep Some(12) cap None vsep None s_r Some(2456.50095832802) s_dead Some(2316.9681940146506) blocked_after 0
+TR 108360 c23 s 2121.90 t 5.521 v 39.23 mode Following eng None 
+TY 108360 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 108400 c6 s 2180.41 t 3.544 v 45.34 mode FreeAir eng None 
+TY 108400 c6 state Idle note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
+TR 108400 c16 s 2643.23 t -6.315 v 32.06 mode FreeAir eng None 
+TY 108400 c16 state Hold note Some(HoldGeometryLimited) side Some(Right) passer Some(4) ep Some(26) cap Some(32.285379567071644) vsep Some(40.35672445883955) s_r Some(2448.108241675243) s_dead Some(2308.83141089864) blocked_after 651
+TR 108400 c17 s 2228.83 t 0.679 v 49.48 mode FreeAir eng None 
+TY 108400 c17 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep Some(36.241795206065724) s_r None s_dead None blocked_after 1132
+TR 108400 c18 s 2597.84 t -6.381 v 31.17 mode Avoiding eng None 
+TY 108400 c18 state Hold note Some(AvoidanceActive) side Some(Right) passer Some(5) ep Some(12) cap None vsep None s_r Some(2456.50095832802) s_dead Some(2316.9681940146506) blocked_after 0
+TR 108400 c23 s 2149.09 t 4.876 v 42.31 mode Following eng None 
+TY 108400 c23 state Pending(PasserNotClosing) note None side None passer None ep None cap None vsep None s_r None s_dead None blocked_after 0
