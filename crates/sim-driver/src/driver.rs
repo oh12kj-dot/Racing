@@ -507,6 +507,7 @@ impl Driver {
                     ego_half_length: obs.ego_half_length,
                     ego_half_width: obs.ego_half_width,
                     planned_t: &planned_t,
+                    line_t: &|s: f64| obs.trajectory.t_at(s),
                     offset_active: committed_offset.is_some(),
                     transition_len: &transition_len,
                 },

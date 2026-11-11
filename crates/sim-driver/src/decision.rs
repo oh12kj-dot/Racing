@@ -487,6 +487,7 @@ impl Decision {
         let return_planned = |s: f64| ctx.trajectory.t_at(s) + ctx.scenario_offset;
         let transition_len =
             |delta: f64| offset_transition_length(delta, v_self, model.reaction_time, ctx.envelope);
+        let racing_line = |s: f64| ctx.trajectory.t_at(s);
         let entry_path = PathCtx {
             track: ctx.track,
             ego_s: perceived.s,
@@ -495,6 +496,7 @@ impl Decision {
             ego_half_length: ctx.ego_half_length,
             ego_half_width: ctx.ego_half_width,
             planned_t: &entry_planned,
+            line_t: &racing_line,
             offset_active: committed.is_some(),
             transition_len: &transition_len,
         };

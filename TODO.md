@@ -7,10 +7,10 @@ B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（
 
 ## Phase 6C — 次（2026-11-11）
 
-- [ ] Opus 設計見直し: 進路判定（`PathCtx::relation`）の相手車の横予測を M1 と組で決める（[strategy §16](docs/phase-6c-strategy.md)、[HANDOFF](HANDOFF.md)）。修正前に落ちる確認と、fixture 5/7 の維持を事前登録する。
-- [ ] 3件の再生（6C6 の 4 all / 6 all / 8 all）で接触が消えるか、後続車が 1.0 s 以上早く反応すること。
-- [ ] 6B の17本は全基準合格。digest が動いたらラベル付きで再凍結する。
-- [ ] 7回目の受け入れ（§13 の数値、シード `0x6C0A_0061..6C`）を §17 で固定してから実行する。
+- [x] Opus 設計見直し: 予測器を M1+M2+M3 の一つのモデルにした（[strategy §17](docs/phase-6c-strategy.md)）。確認1-4は合格。3件の再生で接触は 16 件から 1 件。
+- [ ] 確認5の不合格（6B T10、基準4、かすり接触1件）: Opus が「現在の横重なり」の項（`decision.rs` の `entry_qualifies`、`interaction.rs` の `assess`）の扱いを決めて事前登録する（§17 末尾の候補 (a)/(b)）。
+- [ ] そのあと単体テスト、fixture 5/7、3件の再生、6B の17本（全基準合格、digest はラベル付きで再凍結）を再実行する。
+- [ ] 7回目の受け入れ（§13 の数値、シード `0x6C0A_0061..6C`）を §18 で固定してから実行する。
 - [ ] 合格したら独立 Opus audit を1回行う（Hold の変更を含む）。
 
 ## TASK-4-8 — 次の作業

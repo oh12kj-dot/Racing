@@ -4,6 +4,10 @@ Contract: [phase-6c-strategy.md](phase-6c-strategy.md), ADR-0016. Frozen at c69c
 
 **Status: not accepted. Goes to the user under the stop rule, with no amendment.** One preregistered row failed. One half-field race collapsed: all 24 cars retired. The independent audit: **REJECTED as acceptance, the strategist's boundaries sound.** Its recommendation, adopted: an amendment to the strategist would be tuning after the freeze that hides a defect elsewhere, and the fix is outside the scope granted.
 
+## After the sixth (2026-11-11, later): the predictor redesigned, one check failed, no seventh run yet
+
+Strategy section 17: one whole-predictor model, M1 + M2 + M3 (the other car follows the racing line, and its deviation extrapolates from its own rate). Checks 1-4 passed: fixtures 5 and 7, the workspace (three digest pins re-frozen, labelled), and the three replays (contact incidents 16 to 1, all first incidents gone). **Check 5 failed:** 6B's T10 fails criterion 4 on one 0.017 m graze. Its cause is the current-overlap term of the Avoidance entry, which section 17 did not touch. It is the next Opus decision. Evidence: `docs/evidence/phase-6c/predictor-m3/`. **Acceptance runs so far: six, all failed.**
+
 ## Status after six acceptances (2026-11-11): not accepted
 
 **Six acceptance runs, each frozen before its own unseen seeds, each failed under its own numbers.** Nothing pushed.

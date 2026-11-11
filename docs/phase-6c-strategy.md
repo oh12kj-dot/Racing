@@ -393,3 +393,67 @@ So a slower car next to the line ahead counts as clear until 5-15 m before conta
     - (b) the old station for the other car, with a lateral margin that grows with the closing time.
   - Each must keep fixtures 5 and 7 and the three replays.
 - No seventh acceptance is frozen. Acceptance runs so far: **six, all failed.**
+
+## 17. Design review of the whole predictor, and its fix (Opus, 2026-11-11, by the stop rule)
+
+**Why a whole review now.** Six acceptances under the same contract have failed. Every failure past the second came from the same kind of event: one car misjudged where a slower car next to its line would be. Each fix so far was local (the Hold's narrowing, its caps, M1/M2). The refuted M1/M2 shows why local fixes keep failing: the in-path predictor's three parts use *different frames*, and its old errors cancel only for the common case.
+
+| Part | Old predictor | Frame |
+|---|---|---|
+| Where the cars are compared | the other car's *current* station | station now |
+| The ego there | a straight cut from `t_ego` to the plan | absolute `t`, ignores the line's curve |
+| The other car there | `t_c + clamp(t_dot dt, +-1 m)` | absolute `t`, clamped |
+
+For a car that keeps its offset from the line (a yielder, fixture 5), comparing at the current station makes the line's movement cancel. For a car that lags its offset or holds a fixed `t` while the line moves (races 4, 6 and 8 all), it doesn't: the ego reaches it 20-100 m further on, where the line has moved 3-7 m. M1/M2 fixed the ego's side only, and broke the cancellation for the yielder.
+
+**Ruling: one model for both cars, in one frame.** Both cars are compared at the meeting station, and both are predicted the same way: *each follows the line, and its deviation from the line extrapolates from its measured rate, bounded.*
+- **M1 (kept from section 16):** the meeting distance `ds_m = ds + max(v_c, 0) dt` with `dt = ds / max(v_ego - v_c, 1 m/s)` capped at 2 s.
+- **M2 (kept from section 16):** the ego is at `t_plan(s_m) + e (1 - ds_m / L_conv(|e|))+` with `e = t_ego - t_plan(s_ego)`, with or without an offset path.
+- **M3 (new): the other car follows the line.** The line `t_L` is the ego's followed racing line, without any offset (`trajectory.t_at`). `D = t_L(s_m) - t_L(s_c)` is how far the line moves between the car's station and the meeting station. The car's deviation rate is `e_dot = t_dot_c - t_L'(s_c) max(v_c, 0)` (central difference over +-1 m). The prediction is
+  `t_c' = t_c + clamp(D + e_dot dt, min(D, 0) - 1 m, max(D, 0) + 1 m)`.
+  - A car keeping its offset (`e_dot = 0`) is predicted at `t_L(s_m) + offset`: fixture 5's yielder stays clear.
+  - A car holding a fixed `t` (`e_dot = -t_L' v_c`) is predicted near `t_c`, at most 1 m beyond it: races 4, 6, 8.
+  - A car lagging its offset falls between, from its own measured rate.
+  - The bound is the hull of "keeps its offset" and "holds its `t`", widened by the old 1 m. On a straight line (`D = 0`, `t_L' = 0`), or for a stopped car, it equals the old `clamp(t_dot dt, +-1 m)`.
+- The margins, the current-overlap test, the hold hysteresis and every caller are unchanged. `predicted_drift` (the lateral-target check in `decision.rs`) is unchanged.
+
+**What was looked at and not chosen.**
+- Section 16's (b), a margin growing with the closing time: it widens the test for every car, the yielders included, so fixture 5's passer would follow more often.
+- Avoidance entering earlier, or a larger `IN_PATH_MARGIN_M`: these treat the symptom in every arm and change the Hold's tested geometry.
+- Fewer slow cars from the strategist: the slow cars are realistic (out-laps, Hold, Save). The defect is in the follower.
+
+**Frozen crate (Opus gate): APPROVED for preregistration.** It changes one predictor's geometry and adds one field (`line_t`) to `PathCtx`. No law, constant or state machine changes.
+
+**Checks, preregistered before any of them ran.**
+1. Unit tests in `interaction.rs`. Each of the first three fails before the change:
+   - M1: a slower car clear of the line at its station, on it at the meeting station (section 16's test);
+   - M2: an ego on a curving line without an offset path is predicted bitwise on it (section 16's test);
+   - M3: a car holding a fixed `t` beside a line that swings onto it is in path;
+   - negative: a car keeping a 4 m offset from that swinging line (`t_dot` equal to the line's rate) is not in path. This is fixture 5's geometry.
+2. Blue-flag fixtures 5 and 7, and the rest of `blue_flag_b2_fixtures_v13`, pass. Fixture 11's flag-free digest may move; that is not counted.
+3. The workspace passes. No existing assertion is weakened. A test pinning the old geometry is rewritten only with the reason in its doc comment.
+4. Replays of 4, 6 and 8 all: each first incident is gone, or the follower (cars 12, 11, 1) is in Following or Avoiding at least 60 ticks earlier than before (before: 105447, none before contact at 106767, 105514).
+5. 6B's set (17 races plus the T1 rerun) passes every criterion. Digests may move. Every moved digest is re-frozen, labelled, with R2's C8 hashes equal up to the first call.
+6. The seventh acceptance, section 18, frozen before its seeds run.
+
+**If a check fails,** the run stops, evidence is taken and Opus decides again (CLAUDE.md section 4). **Not tuning for "does it pay":** M3 acts on every car in every arm.
+
+**Outcome of the checks (2026-11-11): checks 1-4 passed, check 5 failed. No seventh acceptance was frozen or run.** Evidence: `docs/evidence/phase-6c/predictor-m3/`.
+- Check 1: the M1 and M3 tests fail before (`predictor-m3-fail-before.txt`). The M2 test's fail-before is section 16's. sim-driver: 342 pass.
+- Check 2: blue-flag fixtures 5 and 7 and the rest of v13 pass. Fixture 11's flag-free digest is re-frozen to `0xe9f4c37bce5d9ded`, labelled.
+- Check 3: the workspace passes after three digest pins are re-frozen, labelled with this section: `blue_flag_transport` (the pre-B1 trace and the straight launch) and `task4_4_inactivity` (b), the 24-car grid. (a) and (c) are single cars and did not move.
+- Check 4: in the replays, contact incidents fall from 16 to 1 (4 all 8 to 1, 6 all 4 to 0, 8 all 4 to 0). The three first incidents are gone. 6 all's criteria 11 and 12 now pass (wheel points beyond the limits 18488 to 144). 4 all's criterion 4 still fails.
+- **Check 5 failed: 6B's T10 fails criterion 4** on one shallow contact (cars 9 and 18, tick 102919, depth 0.017 m, 7 ticks). The other 17 runs fail no criterion. All 17 digests and T1's moved (`predictor-m3/6b-set.txt`). The T1 rerun equals T1. C8: R2 equals the pits-off R2 through tick 93120, and first differs in the line for 93180, after the first call at 92483.
+
+**What the T10 contact shows (replays with temporary diagnostics, reverted).**
+- Car 18 holds 3.6 m right of the line (blue flag, HoldGeometryLimited). The line swings 3.5 m left over 60 m.
+- Car 9 comes up on the line at 55 m/s. The section 17 predictor judges car 18 **not in path**, which is right: on the line car 9 would pass 3.5 m clear.
+- But Avoidance enters at tick 102842 (gap 26 m) on the **current-overlap** term of `entry_qualifies`: `|t_c - t_ego| = 2.43 m`, inside the half-width sum plus the 0.3 m margin. That term was not changed by section 17.
+- Car 9 then brakes in the curve. Steering full left, it lags its line by up to 1.5 m toward car 18, and car 18's offset shrinks by 0.4 m. They graze.
+- A first reading was that Avoidance's lateral target steered car 9 toward car 18. It was refuted by evidence: the target is None there, since the minimum transition length does not fit the gap, and the path owners never show Avoidance.
+
+**Open design question for the next Opus review (to be preregistered before any code).** The current-overlap term counts a car 26 m ahead whose intervals overlap now only because of the 0.3 m margin. The consistent predictor already says where the cars will be when they meet. Candidates:
+- (a) The current-overlap term counts only for a car the ego is about to reach. For example, the bumper gap is at most the distance covered in the perception delay plus the pedal lag, or the closing time is under a fixed bound.
+- (b) The current-overlap term uses no margin (physical overlap only) for cars ahead.
+
+Either acts on the safety bound in `assess` as well as the Avoidance entry, so the Avoidance entry/hold unit tests and fixtures 5/7 are the first checks. Checks 4 and 5 then rerun, then section 18's acceptance.

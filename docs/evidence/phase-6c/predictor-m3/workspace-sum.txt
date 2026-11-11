@@ -1,0 +1,1 @@
+Workspace --no-fail-fast after the fixture 11 and blue_flag_transport re-freezes: 858 passed, 1 failed (task4_4_inactivity (b) digest), 195 ignored (target/replay6c7/ws2.txt). After re-freezing (b): task4_4_inactivity and blue_flag_transport pass (5 + 1). sim-driver: 342 passed.

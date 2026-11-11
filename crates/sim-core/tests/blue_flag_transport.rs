@@ -83,7 +83,7 @@ fn frozen_pre_b1_trace() {
     }
     // Captured on HEAD 8d49779 before production transport code was edited.
     // Re-frozen for the lateral controller redesign Amendment 2; previous 0x9ac0a1b58ed05100.
-    assert_eq!(hash, 0x5689a371b498a76f); // ADR-0011 audit fixes; previous 0xd9d313fca69f0754
+    assert_eq!(hash, 0xe1af439bac0872b7); // Phase 6C strategy section 17 (in-path predictor at the meeting station); previous 0x5689a371b498a76f
 }
 
 /// The trace of `world` with the flag for car 0 refreshed on every tick (or never).
@@ -110,7 +110,7 @@ fn refreshed_signals_trace_of(mut world: World, flagged: bool) -> (u64, World) {
 }
 
 // Re-frozen for the lateral controller redesign Amendment 2; previous 0xfca7601119a1e674.
-const EXPECTED_STRAIGHT_LAUNCH_HASH: u64 = 0xc5c00dc915602d3e; // ADR-0011 audit fixes; previous 0x6529d026b9523d2d
+const EXPECTED_STRAIGHT_LAUNCH_HASH: u64 = 0xd899f30633832091; // Phase 6C strategy section 17 (in-path predictor at the meeting station); previous 0xc5c00dc915602d3e
 
 /// Start of the second launch layout: on the long straight (350 m to 900 m).
 const STRAIGHT_LAUNCH_S: f64 = 300.0;
@@ -153,7 +153,7 @@ fn refreshed_signals_reach_the_state_machine_deterministically() {
 fn a_deferred_maneuver_leaves_the_flagged_trace_unchanged() {
     let (hash, world) = refreshed_signals_trace_of(self::world(), true);
     // Re-frozen for the lateral controller redesign Amendment 2; previous 0x9ac0a1b58ed05100.
-    assert_eq!(hash, 0x5689a371b498a76f, "the frozen pre-B1 trace"); // ADR-0011 audit fixes; previous 0xd9d313fca69f0754
+    assert_eq!(hash, 0xe1af439bac0872b7, "the frozen pre-B1 trace"); // Phase 6C strategy section 17 (in-path predictor at the meeting station); previous 0x5689a371b498a76f
     let status = world.driver(VehicleId(0)).unwrap().blue_flag_status();
     assert_eq!(status.reason, BlueFlagReason::AwaitingBehavior);
     let counters = status.yielding.counters;

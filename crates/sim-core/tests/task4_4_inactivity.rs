@@ -237,7 +237,10 @@ fn t_core_task4_4_p1_offline_inactivity_matches_pristine_hash() {
                                                    // gap law h_pair behind the engagement opponent; isolated by disabling G2: the previous value
                                                    // returns bitwise, and disabling G1 (the mirror braking model) alone changes nothing in this run);
                                                    // the previous (b) was 0x06bb_792b_7188_4e2c.
-    const EXPECTED_B: u64 = 0xde6b_ff3a_5d18_662b;
+                                                   // Re-frozen for Phase 6C strategy section 17 (the in-path predictor compares
+                                                   // both cars at the meeting station; (a) and (c) are single cars and did not
+                                                   // change); the previous (b) was 0xde6b_ff3a_5d18_662b.
+    const EXPECTED_B: u64 = 0x66be_1f5a_316f_12de;
     const EXPECTED_C: u64 = 0xeabd_f31e_7fc4_6e82; // lateral redesign Amendment 2; previous 0x584b_9010_c234_f1be
 
     let a = scenario_a_hash();

@@ -549,7 +549,10 @@ pub const FIXTURES_V13: [FixtureV13; 11] = [
         // Re-frozen for Phase 5 A+B (docs/phase-5-overtaking-ab.md, A1: the felt slipstream raises the
         // free target at power-limited stations; isolated by disabling A1: the old digest returns);
         // the previous value was 0x54217bed7cfab38e.
-        Expect::HeadBitwise(0xf74e629366b875ed),
+        // Re-frozen for Phase 6C strategy section 17 (the in-path predictor compares both
+        // cars at the meeting station, each following its line); the previous value was
+        // 0xf74e629366b875ed.
+        Expect::HeadBitwise(0xe9f4c37bce5d9ded),
         IN_WINDOW_V8,
         None,
         Release::Authority,

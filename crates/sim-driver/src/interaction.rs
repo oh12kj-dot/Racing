@@ -1,15 +1,21 @@
 //! The path-relative car relation and the one longitudinal interaction law
 //! (ADR-0011 §2 and §3).
 //!
-//! A car `c` ahead (`0 < ds <= horizon`) is **in path** when the ego's *predicted*
-//! lateral position at the car's station and the car's *predicted* lateral position when
-//! the ego reaches it come within the half-width sum plus 0.3 m:
+//! A car `c` ahead (`0 < ds <= horizon`) is **in path** when the two cars' *predicted*
+//! lateral positions where the ego reaches the car come within the half-width sum plus
+//! 0.3 m. Both cars are predicted the same way: each follows a line, and its deviation
+//! from that line extrapolates from its measured rate (Phase 6C strategy section 17):
 //!
-//! * `t_e(s_c)`: the ego's offset path value at `s_c` if one is active, otherwise the
-//!   convergence `t_ego + (t_plan - t_ego) min(1, ds / L_conv)` towards the planned line
-//!   (`L_conv` is the production offset transition length for `|t_plan - t_ego|`);
-//! * `t_c' = t_c + clamp(t_dot_c dt, +-1 m)` with `dt = ds / max(v_ego - v_c, 1)`
-//!   capped at 2 s.
+//! * `dt = ds / max(v_ego - v_c, 1)` capped at 2 s, and the meeting distance
+//!   `ds_m = ds + max(v_c, 0) dt` (a stopped car is met at its station);
+//! * the ego: `t_e(s_m) = t_plan(s_m) + e (1 - ds_m / L_conv(|e|))+` with the tracking
+//!   error `e = t_ego - t_plan(s_ego)` (the plan is the offset path if one is active,
+//!   otherwise the followed line; `L_conv` is the production offset transition length);
+//! * the car: `t_c' = t_c + clamp(D + e_dot dt, min(D, 0) - 1, max(D, 0) + 1)`, where
+//!   `D = t_L(s_m) - t_L(s_c)` is the racing line's movement to the meeting station and
+//!   `e_dot = t_dot_c - t_L'(s_c) max(v_c, 0)` the car's rate away from the line. A car
+//!   keeping its offset from the line is predicted at that offset, a car holding its `t`
+//!   near `t_c`. On a straight line this is the old `t_c + clamp(t_dot_c dt, +-1 m)`.
 //!
 //! The **lead** is the nearest in-path car. The safety bound also covers a car whose
 //! *current* lateral interval overlaps the ego's (with the same margin): physical overlap
@@ -50,6 +56,8 @@ pub(crate) const HOLD_EXTRA_MARGIN_M: f64 = 0.2;
 const PREDICT_DRIFT_MAX_M: f64 = 1.0;
 /// The longest horizon of the lateral extrapolation [s].
 const PREDICT_TIME_MAX_S: f64 = 2.0;
+/// Half span of the central difference giving the racing line's slope [m].
+const LINE_SLOPE_HALF_SPAN_M: f64 = 1.0;
 /// The smallest closing speed used to turn a gap into a time [m/s].
 const PREDICT_CLOSURE_MIN_MPS: f64 = 1.0;
 /// Pressure time gap `h = 0.20 s + 0.20 s (1 - aggression)`. The floor `tau + 0.1 s` of the
@@ -283,7 +291,13 @@ pub(crate) struct PathCtx<'a> {
     /// The ego's planned lateral position `t_plan(s)` at a (wrapped) station [m]
     /// (the followed line including any committed offset path).
     pub planned_t: &'a dyn Fn(f64) -> f64,
-    /// Whether an offset path is active, so `planned_t` is where the ego will be.
+    /// The racing line `t_L(s)` the other cars are predicted to follow: the ego's
+    /// followed line without any offset (Phase 6C strategy section 17, M3) [m].
+    pub line_t: &'a dyn Fn(f64) -> f64,
+    /// Whether an offset path is active (`planned_t` is that path). The ego's prediction
+    /// is the same either way since Phase 6C strategy section 17 (M2); kept for the
+    /// callers' record.
+    #[allow(dead_code)]
     pub offset_active: bool,
     /// The production transition length for a lateral change of `|delta|` [m].
     pub transition_len: &'a dyn Fn(f64) -> f64,
@@ -291,34 +305,45 @@ pub(crate) struct PathCtx<'a> {
 
 impl PathCtx<'_> {
     /// The ego's predicted lateral position at the station `ds` ahead [m].
+    ///
+    /// Tracking error (ruling 2026-10-28; Phase 6C strategy section 17 M2 extends it to
+    /// the followed line without an offset path): the ego follows its plan, and the error
+    /// `e_track = t_ego - t_plan(s_ego)` decays over the production transition length. On
+    /// the plan (`e_track = 0`) the result is exactly the plan value, so an ego on a
+    /// curving line is predicted on the line, not cutting across it.
     fn predicted_ego_t(&self, ds: f64) -> f64 {
         let s_c = self.track.wrap_s(self.ego_s + ds);
         let t_plan = (self.planned_t)(s_c);
-        if self.offset_active {
-            // Tracking error (ruling 2026-10-28): the ego is not necessarily on the path
-            // yet. The error `e_track = t_ego - t_path(s_ego)` decays over the production
-            // transition length. On the path (`e_track = 0`) the result is exactly the
-            // path value.
-            let e_track = self.ego_t - (self.planned_t)(self.track.wrap_s(self.ego_s));
-            if e_track == 0.0 {
-                return t_plan;
-            }
-            let l_conv = (self.transition_len)(e_track.abs());
-            let remaining = if l_conv > 0.0 {
-                (1.0 - ds / l_conv).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            return t_plan + e_track * remaining;
+        let e_track = self.ego_t - (self.planned_t)(self.track.wrap_s(self.ego_s));
+        if e_track == 0.0 {
+            return t_plan;
         }
-        let delta = t_plan - self.ego_t;
-        let l_conv = (self.transition_len)(delta.abs());
-        let frac = if l_conv > 0.0 {
-            (ds / l_conv).clamp(0.0, 1.0)
+        let l_conv = (self.transition_len)(e_track.abs());
+        let remaining = if l_conv > 0.0 {
+            (1.0 - ds / l_conv).clamp(0.0, 1.0)
         } else {
-            1.0
+            0.0
         };
-        self.ego_t + delta * frac
+        t_plan + e_track * remaining
+    }
+
+    /// The car's predicted lateral position at the meeting distance `ds_m`, `dt` from now
+    /// (Phase 6C strategy section 17 M3): it follows the racing line `t_L`, and its rate
+    /// away from the line extrapolates, bounded by the hull of "keeps its offset" and
+    /// "holds its `t`" widened by 1 m.
+    fn predicted_car_t(&self, c: &PerceivedCar, dt: f64, ds_m: f64) -> f64 {
+        let s_c = self.track.wrap_s(self.ego_s + c.ds);
+        let s_m = self.track.wrap_s(self.ego_s + ds_m);
+        let line_move = (self.line_t)(s_m) - (self.line_t)(s_c);
+        let slope = ((self.line_t)(self.track.wrap_s(s_c + LINE_SLOPE_HALF_SPAN_M))
+            - (self.line_t)(self.track.wrap_s(s_c - LINE_SLOPE_HALF_SPAN_M)))
+            / (2.0 * LINE_SLOPE_HALF_SPAN_M);
+        let e_dot = c.t_dot - slope * c.s_dot.max(0.0);
+        let drift = (line_move + e_dot * dt).clamp(
+            line_move.min(0.0) - PREDICT_DRIFT_MAX_M,
+            line_move.max(0.0) + PREDICT_DRIFT_MAX_M,
+        );
+        c.t + drift
     }
 
     /// `(in_path, overlapping_now)` for `c` (see the module documentation). The ahead
@@ -332,8 +357,10 @@ impl PathCtx<'_> {
     pub(crate) fn relation_with_margin(&self, c: &PerceivedCar, margin: f64) -> (bool, bool) {
         let (_, hw_c) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
         let reach = self.ego_half_width + hw_c + margin;
-        let t_e = self.predicted_ego_t(c.ds);
-        let predicted = (c.t + predicted_drift(c, self.ego_speed) - t_e).abs() < reach;
+        let dt = closing_time(c, self.ego_speed);
+        let ds_m = c.ds + c.s_dot.max(0.0) * dt;
+        let t_e = self.predicted_ego_t(ds_m);
+        let predicted = (self.predicted_car_t(c, dt, ds_m) - t_e).abs() < reach;
         let overlapping = (c.t - self.ego_t).abs() < reach;
         (predicted, overlapping)
     }
@@ -350,9 +377,13 @@ impl PathCtx<'_> {
 /// predictor of the in-path relation, the Avoidance entry and hold, and the lateral-target
 /// check.
 pub(crate) fn predicted_drift(c: &PerceivedCar, ego_speed: f64) -> f64 {
-    let dt =
-        (c.ds / (ego_speed - c.s_dot).max(PREDICT_CLOSURE_MIN_MPS)).clamp(0.0, PREDICT_TIME_MAX_S);
-    (c.t_dot * dt).clamp(-PREDICT_DRIFT_MAX_M, PREDICT_DRIFT_MAX_M)
+    (c.t_dot * closing_time(c, ego_speed)).clamp(-PREDICT_DRIFT_MAX_M, PREDICT_DRIFT_MAX_M)
+}
+
+/// The predictor's time until the ego reaches `c`: `ds / max(v_ego - v_c, 1 m/s)`,
+/// clamped to `[0, 2 s]` [s].
+fn closing_time(c: &PerceivedCar, ego_speed: f64) -> f64 {
+    (c.ds / (ego_speed - c.s_dot).max(PREDICT_CLOSURE_MIN_MPS)).clamp(0.0, PREDICT_TIME_MAX_S)
 }
 
 /// Bumper gap `ds - hl_ego - hl_c(projected)` [m].
@@ -687,6 +718,7 @@ mod tests {
             ego_half_length: EGO_HL,
             ego_half_width: EGO_HW,
             planned_t: planned,
+            line_t: planned,
             offset_active: false,
             transition_len: &|_| 5.0,
         };
@@ -847,6 +879,7 @@ mod tests {
                     ego_half_length: EGO_HL,
                     ego_half_width: EGO_HW,
                     planned_t: &|_| 0.0,
+                    line_t: &|_| 0.0,
                     offset_active: false,
                     transition_len: &|_| 50.0,
                 };
@@ -910,6 +943,7 @@ mod tests {
             ego_half_length: EGO_HL,
             ego_half_width: EGO_HW,
             planned_t: &|_| 3.0,
+            line_t: &|_| 0.0,
             offset_active: true,
             transition_len: &|_| 1e9,
         };
@@ -940,6 +974,7 @@ mod tests {
             ego_half_length: EGO_HL,
             ego_half_width: EGO_HW,
             planned_t,
+            line_t: &|_| 0.0,
             offset_active: true,
             transition_len,
         }
@@ -1169,6 +1204,7 @@ mod tests {
             ego_half_length: EGO_HL,
             ego_half_width: EGO_HW,
             planned_t: &|_| 0.0,
+            line_t: &|_| 0.0,
             offset_active: false,
             transition_len: &|_| 5.0,
         };
@@ -1201,6 +1237,7 @@ mod tests {
             ego_half_length: EGO_HL,
             ego_half_width: EGO_HW,
             planned_t: &|_| 0.0,
+            line_t: &|_| 0.0,
             offset_active: false,
             transition_len: &|_| 5.0,
         };
@@ -1217,6 +1254,108 @@ mod tests {
             ctx.relation_with_margin(&outside, IN_PATH_MARGIN_M + HOLD_EXTRA_MARGIN_M),
             (false, false)
         );
+    }
+
+    /// The line of the M1 and M3 tests: t = 0 to s = 1020, then 4 m right by s = 1060
+    /// (the sixth acceptance's races 4, 6 and 8).
+    fn swing(s: f64) -> f64 {
+        -4.0 * ((s - 1020.0) / 40.0).clamp(0.0, 1.0)
+    }
+
+    /// Phase 6C strategy section 17 (M1): a slower car is judged where the ego reaches it.
+    /// The ego is on an offset path that swings 4 m right; the racing line is straight, so
+    /// the car's own prediction is the old one. A car 20 m ahead at 30 m/s, 4 m right, is
+    /// clear of the path at its current station. The ego, at 50 m/s, reaches it 1 s later
+    /// at s = 1050, where the path is 3 m right: 1 m from the car.
+    #[test]
+    fn a_slower_car_is_judged_where_the_ego_reaches_it() {
+        let track = track();
+        let ctx = PathCtx {
+            track: &track,
+            ego_s: 1000.0,
+            ego_t: 0.0,
+            ego_speed: 50.0,
+            ego_half_length: EGO_HL,
+            ego_half_width: EGO_HW,
+            planned_t: &swing,
+            line_t: &|_| 0.0,
+            offset_active: true,
+            transition_len: &|_| 5.0,
+        };
+        let slower = car(1, 20.0, -4.0, 30.0);
+        assert_eq!(ctx.relation(&slower), (true, false), "in path where the ego meets it");
+        let out = assess(std::iter::once(slower), 50.0, 8.0, 8.0, 0.4, &ctx);
+        assert_eq!(out.lead.map(|l| l.id), Some(1));
+        // Negative: a car 4.5 m left is clear there too.
+        let parallel = car(2, 20.0, 4.5, 30.0);
+        assert_eq!(ctx.relation(&parallel), (false, false));
+        // A stopped car is judged at its own station, as before.
+        let stopped = car(3, 20.0, -4.0, 0.0);
+        assert_eq!(ctx.relation(&stopped), (false, false));
+    }
+
+    /// Phase 6C strategy section 17 (M2): without an offset path, an ego on its line is
+    /// predicted on the line, bitwise, not cutting the line's curve over a transition
+    /// length.
+    #[test]
+    fn an_ego_on_its_line_is_predicted_on_it_without_an_offset_path() {
+        let track = track();
+        let planned = |s: f64| 0.37 + 0.013 * (s - 1000.0) + 1e-3 * (s * 0.1).sin();
+        let len = |d: f64| 20.0 + 3.0 * d;
+        let ctx = PathCtx {
+            offset_active: false,
+            ..offset_ctx(&track, planned(1000.0), &planned, &len)
+        };
+        for ds in [0.0, 0.5, 4.72, 17.0, 60.0, 400.0] {
+            let want = planned(track.wrap_s(1000.0 + ds));
+            assert_eq!(ctx.predicted_ego_t(ds).to_bits(), want.to_bits(), "ds {ds}");
+        }
+    }
+
+    /// Phase 6C strategy section 17 (M3): the other car follows the racing line, and its
+    /// deviation extrapolates from its own rate. The ego follows the swinging line at
+    /// 50 m/s. A car 30 m ahead (s = 1030, line 1 m right) at 30 m/s:
+    /// * holding t = -4 (`t_dot = 0`) while the line swings onto it: in path where the ego
+    ///   meets it (s = 1075, line 4 m right);
+    /// * keeping 4 m left of the line (`t_dot` = the line's rate, fixture 5's yielder):
+    ///   predicted 4 m left of the line there, so clear.
+    #[test]
+    fn a_car_beside_a_moving_line_is_predicted_from_its_rate_away_from_the_line() {
+        let track = track();
+        let ctx = PathCtx {
+            track: &track,
+            ego_s: 1000.0,
+            ego_t: 0.0,
+            ego_speed: 50.0,
+            ego_half_length: EGO_HL,
+            ego_half_width: EGO_HW,
+            planned_t: &swing,
+            line_t: &swing,
+            offset_active: false,
+            transition_len: &|_| 5.0,
+        };
+        let holding = car(1, 30.0, -4.0, 30.0);
+        assert_eq!(ctx.relation(&holding), (true, false), "a car holding its t");
+        let keeping = PerceivedCar {
+            t: swing(1030.0) + 4.0,
+            t_dot: -0.1 * 30.0,
+            ..car(2, 30.0, 0.0, 30.0)
+        };
+        assert_eq!(ctx.relation(&keeping), (false, false), "a car keeping its offset");
+        // Its prediction is the line 4 m left at the meeting station, to rounding.
+        let t_c = ctx.predicted_car_t(&keeping, 1.5, 75.0);
+        assert!((t_c - (swing(1075.0) + 4.0)).abs() < 1e-9, "{t_c}");
+        // A straight racing line gives the old clamp(t_dot dt, +-1 m), bitwise.
+        let straight = PathCtx {
+            line_t: &|_| 0.5,
+            ..ctx
+        };
+        let drifting = PerceivedCar {
+            t_dot: 0.7,
+            ..car(3, 30.0, -2.0, 30.0)
+        };
+        let old = drifting.t + predicted_drift(&drifting, 50.0);
+        assert_eq!(straight.predicted_car_t(&drifting, 1.5, 75.0).to_bits(), old.to_bits());
     }
 
     #[test]
