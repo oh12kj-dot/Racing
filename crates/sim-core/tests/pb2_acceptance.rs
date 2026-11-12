@@ -251,6 +251,40 @@ fn pb2_6b_diag() {
     });
 }
 
+/// Speed bench (docs/sim-speedup.md), not an acceptance run: the 6B R2 race set-up for
+/// `PB2_TICKS` ticks (default 36 000) under the label `PB2_BENCH_LABEL` (default `bench`) in
+/// `target/pb2-bench`, so that two binaries can run side by side. Prints wall time and digest.
+#[test]
+#[ignore = "speed bench, not an acceptance run"]
+fn pb2_6b_bench() {
+    let ticks = std::env::var("PB2_TICKS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(36_000);
+    let label: &'static str = match std::env::var("PB2_BENCH_LABEL") {
+        Ok(l) => Box::leak(l.into_boxed_str()),
+        Err(_) => "bench",
+    };
+    let start = std::time::Instant::now();
+    let result = runner::run(&runner::RunOptions {
+        seed: identity::SEED_R2,
+        ticks,
+        dir: "pb2-bench",
+        label,
+        require_exposure: false,
+        mixed: false,
+        consumables: Some(sim_core::ConsumablesConfig::race_default()),
+        pits: true,
+        strategy: crate::phase6b::StrategyArm::None,
+    });
+    let wall = start.elapsed().as_secs_f64();
+    println!(
+        "BENCH {label} ticks {ticks} wall {wall:.2} s ({:.3} ms/tick) digest {:#018x}",
+        wall * 1e3 / ticks as f64,
+        result.digest
+    );
+}
+
 /// The perf row (contract section 7): R2 with and without pits, one after the other. Run alone.
 #[test]
 #[ignore = "perf row, run alone"]

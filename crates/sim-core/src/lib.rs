@@ -26,6 +26,7 @@ mod consumables;
 mod contact;
 mod engagement;
 mod ground;
+pub mod prof;
 mod racing_line;
 pub mod rng;
 pub mod variants;

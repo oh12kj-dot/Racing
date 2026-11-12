@@ -23,6 +23,8 @@ sim-driver = { path = "../sim-driver", default-features = false }
 # Test-only: World::driver_mut_for_tests. Off by default; enabled only through the
 # self dev-dependency below (like sim-driver's `grip-belief-override`).
 test-hooks = []
+# Wall-clock profile counters (`src/prof.rs`, docs/sim-speedup.md). Off by default.
+sim-profile = []
 
 [dev-dependencies]
 sim-core = { path = ".", features = ["test-hooks"] }

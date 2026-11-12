@@ -863,12 +863,16 @@ impl World {
         // 車車間接触（TASK-3-7b）。前 tick 終了時点の位置・速度から今 tick 分を
         // まとめて計算する（`docs/phase-3-contact.md` §1・§5）。車が 1 台以下なら
         // 空スライスのみで、既存の単独走行経路とビット単位で不変。
-        let external_forces = crate::contact::compute_external_forces(track, vehicles, withdrawn);
+        let external_forces = crate::prof::time(crate::prof::Slot::Contact, || {
+            crate::contact::compute_external_forces(track, vehicles, withdrawn)
+        });
 
         // 空力ウェイク（TASK-4-6）。接触外力と同じく tick 先頭のスナップショットから
         // 全車ぶんを一括計算し、車ループ内で逐次更新しない（決定性・処理順非依存）。
         *last_aero_wakes = if *aero_wake_enabled {
-            crate::wake::compute_aero_wakes_masked(track, vehicles, withdrawn)
+            crate::prof::time(crate::prof::Slot::Wake, || {
+                crate::wake::compute_aero_wakes_masked(track, vehicles, withdrawn)
+            })
         } else {
             vec![sim_vehicle::AeroWake::NEUTRAL; vehicles.len()]
         };
@@ -882,16 +886,21 @@ impl World {
 
             let prev_s = entry.coord.s;
             ground.set_hint(prev_s);
-            entry.vehicle.step_with_wake(
-                &input,
-                &ground,
-                &external_forces[i],
-                last_aero_wakes[i],
-                PHYSICS_DT,
-            );
+            crate::prof::time(crate::prof::Slot::VehicleStep, || {
+                entry.vehicle.step_with_wake(
+                    &input,
+                    &ground,
+                    &external_forces[i],
+                    last_aero_wakes[i],
+                    PHYSICS_DT,
+                )
+            });
 
-            let new_coord = track.world_to_track(entry.vehicle.state().position, Some(prev_s));
-            entry.sync_track_position(track, new_coord, LAP_MAX_DS);
+            crate::prof::time(crate::prof::Slot::Project, || {
+                let new_coord =
+                    track.world_to_track(entry.vehicle.state().position, Some(prev_s));
+                entry.sync_track_position(track, new_coord, LAP_MAX_DS);
+            });
         }
 
         *tick += 1;
@@ -1100,7 +1109,7 @@ impl World {
                                 },
                                 pit: pit_line.and(pit),
                             };
-                            driver.update(&obs)
+                            crate::prof::time(crate::prof::Slot::Driver, || driver.update(&obs))
                         }
                         None => ControlInput::default(),
                     };
