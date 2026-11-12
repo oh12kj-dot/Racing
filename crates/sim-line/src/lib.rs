@@ -64,17 +64,19 @@ impl Stations {
     #[inline]
     fn wrap_index(&self, i: isize) -> usize {
         let n = self.count as isize;
+        // docs/sim-speedup.md O1: an index already in range is returned as is (same value).
+        if i >= 0 && i < n {
+            return i as usize;
+        }
         (((i % n) + n) % n) as usize
     }
 
     /// 弧長 `s`（任意の実数）を `[0, length)` へ正規化する。
     #[inline]
     fn wrap_s(&self, s: f64) -> f64 {
-        let mut r = s % self.length;
-        if r < 0.0 {
-            r += self.length;
-        }
-        r
+        // `r = s % L; if r < 0 { r += L }` is `s.rem_euclid(L)` bit for bit; the fast path
+        // avoids the CRT `fmod` on the common sub-domains (docs/sim-speedup.md O1).
+        sim_math::util::rem_euclid_fast(s, self.length)
     }
 
     /// 値列 `values`（`count` 個、周期的）を弧長 `s` で線形補間する。

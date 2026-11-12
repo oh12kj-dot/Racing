@@ -206,7 +206,7 @@ impl CubicSpline {
             return 0.0;
         }
         if self.closed {
-            u.rem_euclid(1.0)
+            crate::util::rem_euclid_fast(u, 1.0)
         } else {
             crate::util::saturate(u)
         }
@@ -497,7 +497,7 @@ impl ArcLengthSpline {
             if self.total_length <= EPSILON {
                 0.0
             } else {
-                s.rem_euclid(self.total_length)
+                crate::util::rem_euclid_fast(s, self.total_length)
             }
         } else {
             crate::util::clamp(s, 0.0, self.total_length)
@@ -517,7 +517,7 @@ impl ArcLengthSpline {
         if l <= EPSILON {
             return 0.0;
         }
-        let d = (to_s - from_s).rem_euclid(l);
+        let d = crate::util::rem_euclid_fast(to_s - from_s, l);
         if d > l * 0.5 {
             d - l
         } else {
@@ -709,7 +709,7 @@ impl ArcLengthSpline {
         if self.is_closed() {
             // 末尾エントリは先頭と同一地点なので、巡回時は除いて重複を避ける。
             let m = (n - 1).max(1) as isize;
-            raw.rem_euclid(m) as usize
+            crate::util::rem_euclid_index(raw, m) as usize
         } else {
             raw.clamp(0, (n - 1) as isize) as usize
         }
