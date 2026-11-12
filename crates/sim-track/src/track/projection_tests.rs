@@ -188,3 +188,36 @@ fn frame_pos_tan_and_the_projection_are_bitwise_the_full_frame_path() {
         assert_eq!(bits(c), bits(pre_m2_world_to_track(&track, p, hint)));
     }
 }
+
+/// docs/sim-speedup.md M4: `frame_bracket`'s index is the one of `floor`.
+#[test]
+fn frame_bracket_index_is_the_floor_index() {
+    let track = aoyama();
+    let n = track.frame_s.len();
+    let pre = |s: f64| {
+        let raw_idx = (s / Track::FRAME_SPACING_M).floor();
+        let mut idx = if raw_idx.is_finite() && raw_idx > 0.0 {
+            raw_idx as usize
+        } else {
+            0
+        };
+        if idx > n - 2 {
+            idx = n - 2;
+        }
+        while idx + 1 < n - 1 && track.frame_s[idx + 1] < s {
+            idx += 1;
+        }
+        while idx > 0 && track.frame_s[idx] > s {
+            idx -= 1;
+        }
+        idx
+    };
+    let mut rng = sim_math::Rng::from_seed(0x5EED_0009);
+    let mut ss = vec![0.0, -0.0, 0.25, 0.5, 1.0, f64::NAN, f64::INFINITY, -1.0, track.length()];
+    for _ in 0..200_000 {
+        ss.push(rng.range_f64(-10.0, track.length() + 10.0));
+    }
+    for s in ss {
+        assert_eq!(track.frame_bracket(s).0, pre(s), "s = {s}");
+    }
+}

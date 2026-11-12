@@ -166,7 +166,7 @@ impl Corridor {
     fn interp(&self, table: &[(f64, f64)], s: f64) -> (f64, f64) {
         let s = self.stations.wrap_s(s);
         let x = s / self.stations.step;
-        let i0 = x.floor() as isize;
+        let i0 = crate::floor_index(x);
         let f = x - i0 as f64;
         let (ar, al) = table[self.stations.wrap_index(i0)];
         let (br, bl) = table[self.stations.wrap_index(i0 + 1)];

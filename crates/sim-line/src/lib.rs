@@ -24,6 +24,18 @@ pub use family::{default_grip_grid, default_mass_grid, ProfileFamily};
 pub use speed::{PerformanceEnvelope, SpeedProfile};
 pub use trajectory::{Trajectory, TrajectoryKind};
 
+/// `x.floor() as isize`, the same integer for every `x`: for `x >= 0` (also `-0.0` and `+inf`)
+/// truncation is `floor`, so the CRT `floor` call is skipped there; NaN and negatives keep
+/// `floor` (`docs/sim-speedup.md` M4).
+#[inline]
+pub(crate) fn floor_index(x: f64) -> isize {
+    if x >= 0.0 {
+        x as isize
+    } else {
+        x.floor() as isize
+    }
+}
+
 /// ステーション列の共通規約。
 ///
 /// `n = ceil(L / step_m)` 個の**区間**、`m = n` 個の相異なるステーション
@@ -83,10 +95,43 @@ impl Stations {
     fn lerp_periodic(&self, values: &[f64], s: f64) -> f64 {
         let s = self.wrap_s(s);
         let x = s / self.step;
-        let i0 = x.floor() as isize;
+        let i0 = floor_index(x);
         let f = x - i0 as f64;
         let a = values[self.wrap_index(i0)];
         let b = values[self.wrap_index(i0 + 1)];
         a + (b - a) * f
+    }
+}
+
+#[cfg(test)]
+mod floor_index_tests {
+    #[test]
+    fn floor_index_is_floor_as_isize() {
+        let mut xs = vec![
+            0.0,
+            -0.0,
+            f64::from_bits(1),
+            -f64::from_bits(1),
+            0.5,
+            -0.5,
+            1.0,
+            -1.0,
+            0.999_999_999_999_999_9,
+            2.0f64.powi(52) + 0.5,
+            2.0f64.powi(53),
+            1.0e300,
+            -1.0e300,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NAN,
+        ];
+        let mut rng = sim_math::Rng::from_seed(0x5EED_0008);
+        for _ in 0..100_000 {
+            xs.push(rng.range_f64(-5_000.0, 5_000.0));
+            xs.push(f64::from_bits(rng.next_u64()));
+        }
+        for x in xs {
+            assert_eq!(super::floor_index(x), x.floor() as isize, "x = {x:e}");
+        }
     }
 }

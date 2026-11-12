@@ -292,12 +292,11 @@ impl Track {
             return (0, 0, 0.0);
         }
         let spacing = Self::FRAME_SPACING_M;
-        let raw_idx = (s / spacing).floor();
-        let mut idx = if raw_idx.is_finite() && raw_idx > 0.0 {
-            raw_idx as usize
-        } else {
-            0
-        };
+        // M4 (docs/sim-speedup.md): `floor(q) > 0` is `q >= 1`, and for finite `q > 0`
+        // truncation is `floor`, so `q as usize` is the same index without the CRT `floor`
+        // (`q` in `(0, 1)` truncates to 0 as before).
+        let q = s / spacing;
+        let mut idx = if q.is_finite() && q > 0.0 { q as usize } else { 0 };
         if idx > n - 2 {
             idx = n - 2;
         }
