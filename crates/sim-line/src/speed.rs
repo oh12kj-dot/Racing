@@ -147,20 +147,47 @@ impl PerformanceEnvelope {
         self.mu * grip * sensitivity
     }
 
+    /// The `v`/`bank` part of [`Self::axle_state_with`]: `(w_static, df_front, df_rear)`.
+    #[inline]
+    fn axle_pre(&self, v: f64, bank: f64) -> (f64, f64, f64) {
+        let g_n = GRAVITY * bank.cos(); // 路面法線方向の重力成分
+        let w_static = self.mass_kg * g_n; // [N]
+        let q = 0.5 * AIR_DENSITY * v * v;
+        let df_front = q * self.cl_a_front;
+        let df_rear = q * self.cl_a_rear;
+        (w_static, df_front, df_rear)
+    }
+
+    /// The `a_lat` part of [`Self::axle_state_with`]: `m |a_lat| h / track` per axle.
+    #[inline]
+    fn axle_lat(&self, a_lat: f64) -> (f64, f64) {
+        let a_lat = a_lat.abs();
+        (
+            self.mass_kg * a_lat * self.cg_height / self.track_front,
+            self.mass_kg * a_lat * self.cg_height / self.track_rear,
+        )
+    }
+
     /// (3-a)〜(3-c): 与えられた荷重移動入力での軸ごとの容量を組む。
     ///
     /// `a_lat` は定常旋回の横加速度（`>= 0` を想定・`.abs()` で保険）。
     /// `a_long` は縦加速度で **正 = 制動（フロントへ荷重移動）/ 負 = 駆動（リアへ）**。
     /// 契約 (3-a) は制動側のみを書いているが、`rear_axle_long_force` を成立させるため
     /// 符号付きへ拡張した（駆動時はリアが増える）。それ以外は契約の式そのまま。
-    fn axle_state(&self, v: f64, bank: f64, grip: f64, a_lat: f64, a_long: f64) -> AxleState {
-        let a_lat = a_lat.abs();
-
-        let g_n = GRAVITY * bank.cos(); // 路面法線方向の重力成分
-        let w_static = self.mass_kg * g_n; // [N]
-        let q = 0.5 * AIR_DENSITY * v * v;
-        let df_front = q * self.cl_a_front;
-        let df_rear = q * self.cl_a_rear;
+    ///
+    /// The fixed-point loops pass the parts that do not change inside the loop, computed once
+    /// by [`Self::axle_pre`] (`v`, `bank`) and [`Self::axle_lat`] (`a_lat`): the same operations
+    /// in the same order on the same inputs as the single function before, so the same bits
+    /// (`docs/sim-speedup.md` M1; `axle_tests` compares with that function verbatim).
+    #[inline]
+    fn axle_state_with(
+        &self,
+        pre: (f64, f64, f64),
+        lat: (f64, f64),
+        grip: f64,
+        a_long: f64,
+    ) -> AxleState {
+        let (w_static, df_front, df_rear) = pre;
 
         // 前後（縦）荷重移動。正の a_long（制動）でフロントが増える。
         let dfz_x = self.mass_kg * a_long * self.cg_height / self.wheelbase;
@@ -176,8 +203,8 @@ impl PerformanceEnvelope {
         // （= 中立ロール配分。`PerformanceEnvelope` はサスペンションのばね定数を
         //   知らないための意図的な近似。実車 `sim-vehicle` は `k_roll` を持つので
         //   前後で配分が偏る。軸モデルが実測帯を外す場合はここが第一容疑者）。
-        let dfz_y_f = self.mass_kg * a_lat * self.cg_height / self.track_front * frac_f;
-        let dfz_y_r = self.mass_kg * a_lat * self.cg_height / self.track_rear * frac_r;
+        let dfz_y_f = lat.0 * frac_f;
+        let dfz_y_r = lat.1 * frac_r;
 
         let fz_f_out = (fz_front * 0.5 + dfz_y_f).max(0.0);
         let fz_f_in = (fz_front * 0.5 - dfz_y_f).max(0.0);
@@ -206,8 +233,9 @@ impl PerformanceEnvelope {
     /// 二重に足さないこと）。`kappa_sign` はバンク有利/不利の判定にのみ使う。
     pub fn max_lat_accel(&self, v: f64, bank: f64, grip: f64, kappa_sign: f64) -> f64 {
         let mut a_lat = 0.0_f64;
+        let pre = self.axle_pre(v, bank);
         for _ in 0..AXLE_ITERS {
-            let st = self.axle_state(v, bank, grip, a_lat, 0.0);
+            let st = self.axle_state_with(pre, self.axle_lat(a_lat), grip, 0.0);
             let a_f = st.fy_f_max / (self.mass_kg * st.frac_f.max(1e-6));
             let a_r = st.fy_r_max / (self.mass_kg * st.frac_r.max(1e-6));
             a_lat = a_f.min(a_r);
@@ -231,8 +259,10 @@ impl PerformanceEnvelope {
         let share_f = self.brake_bias_front.clamp(1.0e-6, 1.0 - 1.0e-6);
         let share_r = 1.0 - share_f;
         let mut a_brake = 0.0_f64;
+        let pre = self.axle_pre(v, bank);
+        let lat = self.axle_lat(a_lat);
         for _ in 0..AXLE_ITERS {
-            let st = self.axle_state(v, bank, grip, a_lat, a_brake);
+            let st = self.axle_state_with(pre, lat, grip, a_brake);
             let fy_f_req = self.mass_kg * a_lat * st.frac_f;
             let fy_r_req = self.mass_kg * a_lat * st.frac_r;
             let fx_f = (st.fy_f_max * st.fy_f_max - fy_f_req * fy_f_req)
@@ -254,9 +284,11 @@ impl PerformanceEnvelope {
     pub fn rear_axle_long_force(&self, v: f64, bank: f64, grip: f64, a_lat: f64) -> f64 {
         let a_lat = a_lat.abs();
         let mut fx_r = 0.0_f64;
+        let pre = self.axle_pre(v, bank);
+        let lat = self.axle_lat(a_lat);
         for _ in 0..AXLE_ITERS {
             let a_drive = fx_r / self.mass_kg;
-            let st = self.axle_state(v, bank, grip, a_lat, -a_drive);
+            let st = self.axle_state_with(pre, lat, grip, -a_drive);
             let fy_r_req = self.mass_kg * a_lat * st.frac_r;
             fx_r = (st.fy_r_max * st.fy_r_max - fy_r_req * fy_r_req)
                 .max(0.0)
@@ -470,5 +502,122 @@ impl SpeedProfile {
     /// プロファイル中の最大速度 [m/s]。
     pub fn max_v(&self) -> f64 {
         self.v_max.iter().copied().fold(f64::NEG_INFINITY, f64::max)
+    }
+}
+
+#[cfg(test)]
+mod axle_tests {
+    //! docs/sim-speedup.md M1: the split axle model gives the bits of the single
+    //! `axle_state` it replaced (copied verbatim below as the reference).
+    use super::*;
+
+    fn axle_state_ref(
+        e: &PerformanceEnvelope,
+        v: f64,
+        bank: f64,
+        grip: f64,
+        a_lat: f64,
+        a_long: f64,
+    ) -> AxleState {
+        let a_lat = a_lat.abs();
+        let g_n = GRAVITY * bank.cos();
+        let w_static = e.mass_kg * g_n;
+        let q = 0.5 * AIR_DENSITY * v * v;
+        let df_front = q * e.cl_a_front;
+        let df_rear = q * e.cl_a_rear;
+        let dfz_x = e.mass_kg * a_long * e.cg_height / e.wheelbase;
+        let fz_front = (w_static * e.distribution_front + df_front + dfz_x).max(0.0);
+        let fz_rear = (w_static * (1.0 - e.distribution_front) + df_rear - dfz_x).max(0.0);
+        let w_total = (fz_front + fz_rear).max(1.0);
+        let frac_f = fz_front / w_total;
+        let frac_r = fz_rear / w_total;
+        let dfz_y_f = e.mass_kg * a_lat * e.cg_height / e.track_front * frac_f;
+        let dfz_y_r = e.mass_kg * a_lat * e.cg_height / e.track_rear * frac_r;
+        let fz_f_out = (fz_front * 0.5 + dfz_y_f).max(0.0);
+        let fz_f_in = (fz_front * 0.5 - dfz_y_f).max(0.0);
+        let fz_r_out = (fz_rear * 0.5 + dfz_y_r).max(0.0);
+        let fz_r_in = (fz_rear * 0.5 - dfz_y_r).max(0.0);
+        let fy_f_max = e.wheel_mu(fz_f_out, grip) * fz_f_out + e.wheel_mu(fz_f_in, grip) * fz_f_in;
+        let fy_r_max = e.wheel_mu(fz_r_out, grip) * fz_r_out + e.wheel_mu(fz_r_in, grip) * fz_r_in;
+        AxleState {
+            frac_f,
+            frac_r,
+            fy_f_max,
+            fy_r_max,
+        }
+    }
+
+    fn max_lat_ref(e: &PerformanceEnvelope, v: f64, bank: f64, grip: f64, ks: f64) -> f64 {
+        let mut a_lat = 0.0_f64;
+        for _ in 0..AXLE_ITERS {
+            let st = axle_state_ref(e, v, bank, grip, a_lat, 0.0);
+            let a_f = st.fy_f_max / (e.mass_kg * st.frac_f.max(1e-6));
+            let a_r = st.fy_r_max / (e.mass_kg * st.frac_r.max(1e-6));
+            a_lat = a_f.min(a_r);
+        }
+        let bank_assist = -GRAVITY * bank.sin() * ks;
+        (a_lat + bank_assist).max(0.5)
+    }
+
+    fn brake_ref(e: &PerformanceEnvelope, v: f64, bank: f64, grip: f64, a_lat: f64) -> f64 {
+        let a_lat = a_lat.abs();
+        let share_f = e.brake_bias_front.clamp(1.0e-6, 1.0 - 1.0e-6);
+        let share_r = 1.0 - share_f;
+        let mut a_brake = 0.0_f64;
+        for _ in 0..AXLE_ITERS {
+            let st = axle_state_ref(e, v, bank, grip, a_lat, a_brake);
+            let fy_f_req = e.mass_kg * a_lat * st.frac_f;
+            let fy_r_req = e.mass_kg * a_lat * st.frac_r;
+            let fx_f = (st.fy_f_max * st.fy_f_max - fy_f_req * fy_f_req).max(0.0).sqrt();
+            let fx_r = (st.fy_r_max * st.fy_r_max - fy_r_req * fy_r_req).max(0.0).sqrt();
+            a_brake = (fx_f / share_f).min(fx_r / share_r) / e.mass_kg;
+        }
+        a_brake
+    }
+
+    fn rear_ref(e: &PerformanceEnvelope, v: f64, bank: f64, grip: f64, a_lat: f64) -> f64 {
+        let a_lat = a_lat.abs();
+        let mut fx_r = 0.0_f64;
+        for _ in 0..AXLE_ITERS {
+            let a_drive = fx_r / e.mass_kg;
+            let st = axle_state_ref(e, v, bank, grip, a_lat, -a_drive);
+            let fy_r_req = e.mass_kg * a_lat * st.frac_r;
+            fx_r = (st.fy_r_max * st.fy_r_max - fy_r_req * fy_r_req).max(0.0).sqrt();
+        }
+        fx_r
+    }
+
+    fn same(a: f64, b: f64) -> bool {
+        a.to_bits() == b.to_bits()
+    }
+
+    #[test]
+    fn split_axle_model_matches_the_single_function_bitwise() {
+        let p = sim_vehicle::VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt_proto_a.spec.json"
+        ))
+        .unwrap();
+        let base = PerformanceEnvelope::from_params(&p);
+        let mut rng = sim_math::Rng::from_seed(0x5EED_0005);
+        for case in 0..200_000u32 {
+            let mut e = base;
+            if case % 3 == 1 {
+                e.mass_kg *= rng.range_f64(0.8, 1.3);
+                e.mu *= rng.range_f64(0.6, 1.1);
+            }
+            let v = if case % 50 == 0 { 0.0 } else { rng.range_f64(-5.0, 110.0) };
+            let bank = rng.range_f64(-0.3, 0.3);
+            let grip = rng.range_f64(0.3, 1.2);
+            let a_lat = match case % 7 {
+                0 => 0.0,
+                1 => -0.0,
+                2 => -rng.range_f64(0.0, 40.0),
+                _ => rng.range_f64(0.0, 40.0),
+            };
+            let ks = [-1.0, 0.0, 1.0][(case % 3) as usize];
+            assert!(same(e.max_lat_accel(v, bank, grip, ks), max_lat_ref(&e, v, bank, grip, ks)));
+            assert!(same(e.tyre_brake_decel(v, bank, grip, a_lat), brake_ref(&e, v, bank, grip, a_lat)));
+            assert!(same(e.rear_axle_long_force(v, bank, grip, a_lat), rear_ref(&e, v, bank, grip, a_lat)));
+        }
     }
 }
