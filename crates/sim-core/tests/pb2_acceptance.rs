@@ -728,6 +728,55 @@ fn pb2_6c_run() {
     }
 }
 
+/// Fail-fast check of one finished 6C race (docs/sim-speedup-proposals.md (a); used only when
+/// an acceptance preregisters it). `PB2_6C_RUN = "n,arm"`. Reads the race through `c6_read`, the
+/// pool's own reader, and applies the pool's zero-tolerance rows to a strategy arm (`all`, `odd`,
+/// `even`): `10.3 hard criteria` (any of 1, 3, 5, 6, 7, 13, 14 failing) and `Beached, episodes
+/// over 60 s or open (zero)`; for `again`, the `rerun digest` row against `all` once both exist.
+/// A control race (`none`) is never fail-fast. Prints `FAILFAST yes -- row: detail` or
+/// `FAILFAST no`; it never fails itself and changes nothing.
+#[test]
+#[ignore = "acceptance fail-fast check, run by tools/accept-6c.sh"]
+fn pb2_6c_failfast() {
+    let spec = std::env::var("PB2_6C_RUN").expect("PB2_6C_RUN");
+    let (n, arm) = spec.split_once(',').unwrap();
+    let n: u64 = n.parse().unwrap();
+    let mut hits: Vec<String> = Vec::new();
+    match arm {
+        "all" | "odd" | "even" => {
+            // The same lists and sums as pb2_6c_pool's rows.
+            let hard = [1u32, 3, 5, 6, 7, 13, 14];
+            let r = c6_read(n, arm);
+            let bad: Vec<u32> = r.failing.iter().copied().filter(|c| hard.contains(c)).collect();
+            if !bad.is_empty() {
+                hits.push(format!("10.3 hard criteria: {n} {arm} {bad:?}"));
+            }
+            let zero = r.beached + r.long_or_open;
+            if zero != 0.0 {
+                hits.push(format!(
+                    "Beached, episodes over 60 s or open (zero): {n} {arm} {zero} (Beached {}, over 60 s or open {})",
+                    r.beached, r.long_or_open
+                ));
+            }
+        }
+        _ => {}
+    }
+    // The rerun row, whichever of `1,all` and `1,again` finishes second.
+    if n == 1 && (arm == "again" || arm == "all") {
+        let d = |l: &str| std::fs::read_to_string(c6_dir().join(format!("{l}.digest"))).ok();
+        if let (Some(a), Some(b)) = (d("6c_01_all"), d("6c_01_again")) {
+            if a != b {
+                hits.push(format!("rerun digest: {} vs {}", a.trim(), b.trim()));
+            }
+        }
+    }
+    if hits.is_empty() {
+        println!("FAILFAST no");
+    } else {
+        println!("FAILFAST yes -- {}", hits.join("; "));
+    }
+}
+
 /// Perf: R2 with strategists against none (section 10.3).
 #[test]
 #[ignore = "Phase 6C perf"]

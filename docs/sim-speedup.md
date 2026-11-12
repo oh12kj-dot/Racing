@@ -141,3 +141,60 @@ model 11%, `closest_s` 9%, digest formatting and FNV ~14% (fixed by the digest d
 ## 7. Proposals (not applied)
 
 See [sim-speedup-proposals.md](sim-speedup-proposals.md).
+
+## 8. Time to an accepted fix (user requirement, 2026-11-13)
+
+Measure: the time from one fix to a passed acceptance, not the speed of one run. Race count,
+length and criteria stay as they are. Numbers on HEAD, this machine (8 cores / 16 threads).
+
+**Where a tick goes (HEAD, profile + counters).** Driver 61% (of which the lead prediction 39%:
+60 steps of a 30-60 sample speed window 25%, the axle model 12%), vehicle physics 20% (ground
+probe 16%), digest formatting and FNV 14%, monitors about 3%, allocation about 1.5%, contact and
+wake (the N^2 parts) 0.3%. One race on an idle core: 4.19 ms/tick, about 905 s.
+
+**Ceiling of bit-identical speed-up.** What is left is about 1.2-1.3x (an exact faster float
+formatter for the digest, monitors, allocations, `lower_index`). `-C target-cpu=native` keeps the
+digest but gives 2%. Reducing the prediction's work changes results. Sharing the common prefix
+of the four arms of a seed: they part at tick about 13 200 (`PB2_HASH_EVERY`, seed 1), about 5%.
+Threads inside one race are possible bit for bit, but an acceptance already fills every core, so
+they shorten only small sets (checks, the last race of a wave). Floor of a 49-race acceptance on
+this machine: 49 x 905 core-s / about 10 effective cores = about 75 min.
+
+**Tiers.**
+1. Daily suite: `python -I tools/test-fast.py` runs exactly the binaries of `cargo test --release
+   --workspace` side by side (longest first, doc-tests alongside; a binary with wall-clock budget
+   asserts that fails under the load is rerun alone). Measured: 173 s after touching
+   `sim-driver` (build 86 s + run 88 s), 867 passed, the same count as `cargo test` (build 92 s +
+   tests 175 s = 267 s).
+2. Per-fix checks: workspace (tier 1), fixtures, the replays, and the 6B 18-race set (about
+   11 000 core-s: about 20 min at `-P 8`, was about 60). A replay now re-simulates the race up to
+   the scene; a World snapshot would make each one tens of seconds, but needs `Clone` or
+   serialisation in frozen-crate types (Opus gate, not done).
+3. Acceptance: `tools/accept-6c.sh` runs the same 49 races, strategy arms first, controls last.
+   With `FAILFAST=1` (only when the acceptance's frozen contract preregisters it) a race whose
+   own evidence fails a zero-tolerance pool row (`pb2_6c_failfast`, through the pool's own
+   `c6_read`) stops the queue; running races finish.
+
+**Back-test of the fail-fast check** (`tools/speedup/failfast-backtest.py` on the committed
+evidence of the six acceptances, rows as they are now): it fires in run 1 at `7,odd` (job 21 of 49:
+hard criteria 7 and 5, the collapse), run 5 at `3,all` (job 8: Beached), run 6 at `8,all` (job 23:
+the 64.7 s episode), each the race the record names. Runs 2 and 3 failed on rows that were
+per-race zero gates then and are rates now; run 4 only on "does it pay", which needs every race.
+At about 1 000 s per race at `-P 8`, the three runs would have stopped after about 17-50 min.
+
+**Can a check of a few minutes predict an acceptance failure?** Not from the evidence: the failure
+of each of runs 5 and 6 was a new type (two held cars side by side; the in-path predictor), not a
+recurrence, and events at 3-5% per race need about 40 races to be seen once with 80%. Replays of
+past scenes catch regressions only.
+
+**Estimate, one fix to a passed acceptance (the fix right, the acceptance passing first time).**
+- Base `c05d101`: checks about 1.5 h + acceptance about 4 h = about 5.5 h.
+- HEAD: checks about 35 min + acceptance about 1 h 40 min (races about 80 min, workspace and
+  fixtures about 8 min, perf row about 15 min with both halves at once) = about 2 h 15 min.
+- With the remaining bit-identical items: about 1 h 45 min.
+- On a machine with 49+ cores (all races at once, proposal): about 35-40 min.
+- A failed acceptance with a preregistered fail-fast stop costs about 17-50 min instead of a full
+  run. The largest term in the total is the pass probability: the third acceptance's design
+  review puts a 36-race set's chance to pass every per-race zero gate at 16-33% for a true rate of
+  3-5% per race, so a right fix still needs several runs on average. That is a criteria design
+  question for the user, not changed here.

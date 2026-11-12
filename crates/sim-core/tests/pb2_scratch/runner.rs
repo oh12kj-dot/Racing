@@ -1810,6 +1810,10 @@ pub fn run(opts: &RunOptions) -> RunResult {
         let p: Vec<u64> = v.split(',').map(|x| x.parse().unwrap()).collect();
         (p[0], p[1], p[2])
     });
+    let hash_every: Option<u64> = std::env::var("PB2_HASH_EVERY")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .filter(|&n| n > 0);
     for _ in 0..opts.ticks {
         let tick = world.sim_tick();
         // Race control, authority, delivery (production orchestration).
@@ -2018,6 +2022,13 @@ pub fn run(opts: &RunOptions) -> RunResult {
             // docs/sim-speedup.md O2: the same bytes as `format!("{:?}|{:?}", batch, statuses)`.
             write!(FnvSink(&mut hash), "{:?}|{:?}", batch, statuses).expect("FnvSink");
         });
+        // docs/sim-speedup.md section 8: `PB2_HASH_EVERY = n` prints the running digest every
+        // n ticks (read-only; for finding where two runs part).
+        if let Some(every) = hash_every {
+            if tick % every == 0 {
+                println!("HASHAT {tick} {hash:#018x}");
+            }
+        }
 
         // Phase 6B procedure diagnostics D1-D3 (read-only; contract 10.1):
         // PB2_6B_DIAG = "t0,t1,range_m,car,car,..."
