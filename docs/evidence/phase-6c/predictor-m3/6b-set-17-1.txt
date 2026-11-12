@@ -1,0 +1,38 @@
+6b_t1 exit 0
+6b_t2 exit 0
+6b_t4 exit 0
+6b_t3 exit 0
+6b_r1 exit 0
+6b_r2 exit 0
+6a_r2 exit 101
+6b_mixed exit 0
+6b_t5 exit 0
+6b_t7 exit 0
+6b_t6 exit 0
+6b_t8 exit 0
+6b_t9 exit 0
+6b_t10 exit 0
+6b_t11 exit 0
+6b_t12 exit 0
+6b_t1_again exit 0
+6b_reg exit 0
+6b_mixed.digest MOVED 0xb614317c8cb8788d -> 0x7087f873e4105932
+6b_r1.digest MOVED 0x9a4f5ab53837bc71 -> 0x6f29ad79c21a499d
+6b_r2.digest MOVED 0x926007a4b4a137c0 -> 0xed2dddfaf9f0c824
+6b_reg.digest MOVED 0xb264fe6ce4047400 -> 0x2178ee49bce32f80
+6b_t1.digest MOVED 0x98adbba4c873d670 -> 0x32285bdea674be36
+6b_t10.digest MOVED 0xfbf602c0851b797f -> 0x7993bad3dd71adaa
+6b_t11.digest MOVED 0x3a1b3e6d55dfa812 -> 0x54fad38568074a89
+6b_t12.digest MOVED 0x3c1b32cd99e0554c -> 0x756cc76326b7d089
+6b_t1_again.digest MOVED 0x98adbba4c873d670 -> 0x32285bdea674be36
+6b_t2.digest MOVED 0x10334f4819b86138 -> 0xd431eba2ca21074b
+6b_t3.digest MOVED 0xfdd99a52c4bf63e6 -> 0x3b1cb1c4a5d2ea00
+6b_t4.digest MOVED 0x09d21b45dc6a507d -> 0xe03199c2acbedeed
+6b_t5.digest MOVED 0x772bd6cb8d165b40 -> 0x8563c59fafaf22c8
+6b_t6.digest MOVED 0xfe094c2ccf16ab78 -> 0xfa676594aef5be96
+6b_t7.digest MOVED 0x578cadffe4791bbf -> 0xbdd8c04cdd731da9
+6b_t8.digest MOVED 0x2e08246f8a645707 -> 0xfa76939d2da18c7d
+6b_t9.digest MOVED 0x594e9db183df1ccc -> 0x095ad7302e965835
+target/6b-check/iso-6a-r2.txt target/6b-check/iso-6b-r2.txt differ: char 646770, line 1556
+DONE
+ALLDONE

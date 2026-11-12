@@ -457,3 +457,45 @@ For a car that keeps its offset from the line (a yielder, fixture 5), comparing 
 - (b) The current-overlap term uses no margin (physical overlap only) for cars ahead.
 
 Either acts on the safety bound in `assess` as well as the Avoidance entry, so the Avoidance entry/hold unit tests and fixtures 5/7 are the first checks. Checks 4 and 5 then rerun, then section 18's acceptance.
+
+### 17.1 The current-overlap term (Opus, 2026-11-12, by the stop rule: first failure of section 17)
+
+**Ruling: candidate (a).** The current-overlap term of `PathCtx::relation` stays as the safety net "physical overlap always counts", but only for a car the ego is about to reach. It counts while the bumper gap is at most `T_OVERLAP_NOW (0.5 s) * max(v_ego - v_c, 1 m/s)`. Alongside (gap at most 0) it always counts.
+- Why (a) and not (b): within about the perception delay plus the pedal lag (`tau`, about 0.4 s), the ego cannot act on a prediction, so a near overlap must still bound it. Beyond that, section 17's predictor says where the cars meet. (b) removes the 0.3 m margin from close cars as well.
+- One term, one place: the Avoidance entry, the Avoidance hold and the safety bound in `assess` all read it through `relation`. No constant other than the new `T_OVERLAP_NOW_S` changes.
+- In T10 the car is 21 m (bumper) ahead, closing at 25 m/s: 0.85 s, so it no longer counts. The predictor already judged it clear.
+
+**Checks, preregistered before any of them ran.** As section 17's checks 1-5:
+1. A new unit test fails before: T10's geometry (26 m ahead, slower by 25 m/s, inside the reach now and clear where they meet) is not overlapping. The same car 6 m ahead still is. All sim-driver tests pass, `physical_overlap_always_bounds_the_speed` included.
+2. Blue-flag fixtures 5 and 7 and v13 pass.
+3. The workspace passes (moved digest pins re-frozen, labelled).
+4. The three replays: incidents no more than section 17's (1). The three first incidents stay gone.
+5. 6B's set passes every criterion, with C8 as before.
+Then section 18, the seventh acceptance.
+
+**Outcome of 17.1's checks (2026-11-13).** Evidence: `docs/evidence/phase-6c/predictor-m3/` (`*-17-1*`, `overlap-now-fail-before.txt`, `6a-r2-hairpin-*`).
+- Check 1 passed. The new test fails before, and sim-driver passes (343). One test pinned the old geometry: `the_drift_is_clamped_and_the_hold_margin_adds_hysteresis`, for a stopped car 60 m ahead. It now expects `(true, false)`, with the reason in its comment. The hysteresis it tests acts on the predicted relation.
+- Check 2 passed. Fixture 11's flag-free digest is re-frozen again, labelled.
+- Check 3 passed: the workspace, 860. Re-frozen and labelled: `blue_flag_transport` (straight launch) and `task4_4_inactivity` (b).
+- Check 4 passed. The replays have 1 incident in all (4 all 0, 6 all 1, 8 all 0), and the three first incidents stay gone.
+- **Check 5 failed: 6A R2 (the pits-off R2 of the set) fails criteria 11, 12 and 4.** T10 now passes, and the other 17 runs fail no criterion. C8 passes.
+
+**What the 6A R2 failure is (replays with temporary diagnostics, reverted).**
+- At the hairpin braking zone (s 3150-3285), car 13 brakes hard for car 12 (Avoiding).
+- Car 14 comes up at 59 m/s, 60 m behind. Its bound is the expected-behaviour `v_P` (ADR-0012) of car 13, then car 12.
+- Car 13 is classed anomalous, so the worst-case `v_S` applies, only at s 3216 (gap 35 m, closing 24 m/s). `v_S` then falls from 33 to 14 m/s faster than car 14 can brake.
+- They touch at tick 210165 (0.18 m, excluded window). Car 14 then leaves the track for 17 s, three peaks exceed 8 m, and two later contacts with car 1 are attributable to the blue flag.
+- The lateral predictor plays no part. Car 13 is in path by any prediction, 0.2-0.4 m aside.
+- Contacts in this zone are frequent in earlier evidence too: more than 100 contact lines at s 3200-3399 across the 6B, rejoin and 6C evidence. **It is a longitudinal chain-braking hazard that predates section 17.** Section 17.1 changed the race's history (every digest moves), and this race now meets it.
+
+**Whole-design review (Opus; second failure under section 17, by the stop rule).**
+- The two failures of section 17's check 5 are different, pre-existing mechanisms:
+  - T10: an Avoidance entry on the current overlap, which 17.1 fixed;
+  - 6A R2: chain braking at the hairpin.
+  Neither comes from the redesigned predictor, which removed the sixth acceptance's dominant failure (16 incidents to 1 in its races).
+- Every change to a law that acts in every race re-rolls all 18 runs of the 6B set. "Every criterion in every run" is then a gate that rare, pre-existing hazards trip with some probability on each re-roll: T10 one time, 6A R2 the next.
+- **No further patch inside 6C's scope is justified by this evidence.** The hairpin chain is a longitudinal (ADR-0012) defect of its own. Fixing it is new work outside the in-path predictor, and it would re-roll the set again.
+- **Decision for the user (CLAUDE.md section 4: accepting with a failing row):**
+  - (A) Accept the 6B set with the 6A R2 row failing, labelled as the pre-existing hairpin chain, and freeze and run the seventh acceptance on this code.
+  - (B) First open a longitudinal workstream for the chain-braking hazard: the anomaly of a car braking for its own lead is detected late. Then rerun the set and continue 6C.
+- Recommendation: (B) if the 6B gate stays as it is, since (A) knowingly leaves a reproducible incident type in the field. No seventh acceptance is frozen or run. **Acceptance runs so far: six, all failed.**

@@ -110,7 +110,7 @@ fn refreshed_signals_trace_of(mut world: World, flagged: bool) -> (u64, World) {
 }
 
 // Re-frozen for the lateral controller redesign Amendment 2; previous 0xfca7601119a1e674.
-const EXPECTED_STRAIGHT_LAUNCH_HASH: u64 = 0xd899f30633832091; // Phase 6C strategy section 17 (in-path predictor at the meeting station); previous 0xc5c00dc915602d3e
+const EXPECTED_STRAIGHT_LAUNCH_HASH: u64 = 0x2af6e2a393de83f8; // Phase 6C strategy section 17.1 (current overlap only when about to be reached); previous 0xd899f30633832091 (section 17), 0xc5c00dc915602d3e
 
 /// Start of the second launch layout: on the long straight (350 m to 900 m).
 const STRAIGHT_LAUNCH_S: f64 = 300.0;

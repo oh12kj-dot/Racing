@@ -56,6 +56,9 @@ pub(crate) const HOLD_EXTRA_MARGIN_M: f64 = 0.2;
 const PREDICT_DRIFT_MAX_M: f64 = 1.0;
 /// The longest horizon of the lateral extrapolation [s].
 const PREDICT_TIME_MAX_S: f64 = 2.0;
+/// The current-overlap term counts for a car the ego reaches within this time [s]
+/// (Phase 6C strategy section 17.1; at least the perception delay plus the pedal lag).
+const T_OVERLAP_NOW_S: f64 = 0.5;
 /// Half span of the central difference giving the racing line's slope [m].
 const LINE_SLOPE_HALF_SPAN_M: f64 = 1.0;
 /// The smallest closing speed used to turn a gap into a time [m/s].
@@ -361,7 +364,11 @@ impl PathCtx<'_> {
         let ds_m = c.ds + c.s_dot.max(0.0) * dt;
         let t_e = self.predicted_ego_t(ds_m);
         let predicted = (self.predicted_car_t(c, dt, ds_m) - t_e).abs() < reach;
-        let overlapping = (c.t - self.ego_t).abs() < reach;
+        // Phase 6C strategy section 17.1: the current overlap counts only for a car the ego
+        // reaches within `T_OVERLAP_NOW_S` (alongside or behind always).
+        let imminent = self.bumper_gap(c)
+            <= T_OVERLAP_NOW_S * (self.ego_speed - c.s_dot).max(PREDICT_CLOSURE_MIN_MPS);
+        let overlapping = imminent && (c.t - self.ego_t).abs() < reach;
         (predicted, overlapping)
     }
 
@@ -1246,7 +1253,10 @@ mod tests {
         assert_eq!(ctx.relation(&between), (false, false), "outside the entry");
         assert_eq!(
             ctx.relation_with_margin(&between, IN_PATH_MARGIN_M + HOLD_EXTRA_MARGIN_M),
-            (true, true),
+            // Phase 6C strategy section 17.1: 55 m (bumper) ahead at 40 m/s is not about
+            // to be reached, so the current overlap no longer counts; the hysteresis acts
+            // on the predicted relation, as before.
+            (true, false),
             "inside the hold clearance"
         );
         let outside = car(1, 60.0, edge + 1.5 * HOLD_EXTRA_MARGIN_M, 0.0);
@@ -1356,6 +1366,30 @@ mod tests {
         };
         let old = drifting.t + predicted_drift(&drifting, 50.0);
         assert_eq!(straight.predicted_car_t(&drifting, 1.5, 75.0).to_bits(), old.to_bits());
+    }
+
+    /// Phase 6C strategy section 17.1 (6B T10, tick 102842): a slower car 26 m ahead that
+    /// is inside the reach now but clear where the ego meets it is not overlapping: the
+    /// ego reaches it in about 0.85 s. The same car 6 m ahead (bumper 1.2 m) still is.
+    #[test]
+    fn the_current_overlap_counts_only_for_a_car_about_to_be_reached() {
+        let track = track();
+        let ctx = PathCtx {
+            track: &track,
+            ego_s: 1000.0,
+            ego_t: -0.4,
+            ego_speed: 55.0,
+            ego_half_length: EGO_HL,
+            ego_half_width: EGO_HW,
+            planned_t: &|_| 0.0,
+            line_t: &|_| 0.0,
+            offset_active: false,
+            transition_len: &|_| 5.0,
+        };
+        let ahead = car(1, 26.0, -2.5, 30.0);
+        assert_eq!(ctx.relation(&ahead), (false, false), "clear where they meet");
+        let near = car(2, 6.0, -2.5, 30.0);
+        assert_eq!(ctx.relation(&near).1, true, "about to be reached");
     }
 
     #[test]

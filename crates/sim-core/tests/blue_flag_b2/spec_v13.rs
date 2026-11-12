@@ -551,8 +551,9 @@ pub const FIXTURES_V13: [FixtureV13; 11] = [
         // the previous value was 0x54217bed7cfab38e.
         // Re-frozen for Phase 6C strategy section 17 (the in-path predictor compares both
         // cars at the meeting station, each following its line); the previous value was
-        // 0xf74e629366b875ed.
-        Expect::HeadBitwise(0xe9f4c37bce5d9ded),
+        // 0xf74e629366b875ed. Re-frozen for section 17.1 (the current overlap counts only for
+        // a car about to be reached); the previous value was 0xe9f4c37bce5d9ded.
+        Expect::HeadBitwise(0x4d70def2058579f5),
         IN_WINDOW_V8,
         None,
         Release::Authority,

@@ -8,6 +8,10 @@ Contract: [phase-6c-strategy.md](phase-6c-strategy.md), ADR-0016. Frozen at c69c
 
 Strategy section 17: one whole-predictor model, M1 + M2 + M3 (the other car follows the racing line, and its deviation extrapolates from its own rate). Checks 1-4 passed: fixtures 5 and 7, the workspace (three digest pins re-frozen, labelled), and the three replays (contact incidents 16 to 1, all first incidents gone). **Check 5 failed:** 6B's T10 fails criterion 4 on one 0.017 m graze. Its cause is the current-overlap term of the Avoidance entry, which section 17 did not touch. It is the next Opus decision. Evidence: `docs/evidence/phase-6c/predictor-m3/`. **Acceptance runs so far: six, all failed.**
 
+## After section 17.1 (2026-11-13): a user decision on the 6B gate
+
+Section 17.1 limits the current-overlap term to cars reached within 0.5 s. Checks 1-4 pass, and T10 passes. 6B's 6A R2 now fails criteria 11, 12 and 4, from a longitudinal chain-braking incident at the hairpin that predates section 17. The whole-design review finds no further patch inside 6C's scope. Whether to accept that row or fix the chain first is the user's decision (strategy section 17, end). No seventh acceptance yet.
+
 ## Status after six acceptances (2026-11-11): not accepted
 
 **Six acceptance runs, each frozen before its own unseen seeds, each failed under its own numbers.** Nothing pushed.
