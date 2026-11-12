@@ -66,9 +66,40 @@ Every change must leave every value the simulation computes bitwise unchanged:
 2. **O2 streaming digest** (test harness only). `fold_trace` and the runner's per-tick digest write
    the same `Debug` text through a `fmt::Write` sink that folds each byte into FNV-1a. Same bytes,
    same digest, no `String`.
-3. Further candidates, decided after re-profiling on top of O1/O2 and added here before being
-   made: `closest_s` window scan, `window_min_v` / `drive_accel` inside `lead_trajectory`
-   (frozen: only kinds (a)-(c)).
+3. **O3 / O3b exact block-skipping window minimum: tried, refuted, reverted.** Re-profile on
+   O1+O2: `lerp_periodic` 27% self, mostly from `predictive::window_min_v`
+   (`predictive.rs:467`). A `SpeedProfile::min_v_at` returning bit for bit
+   `(0..count).map(|i| v_at(station(i))).fold(INFINITY, f64::min)` evaluated only blocks whose
+   lower bound (grid minimum with a margin; exact for flat stretches) could beat the minimum so
+   far, with `window_min_v` (frozen crate) calling it. Bitwise tests passed and a mutation that
+   narrowed the index margin failed them. Evidence against: a counter showed 13% of 413 M
+   samples evaluated, yet the bench did not move (O3, sparse table: 56.1 s vs 55.7 s); a
+   microbenchmark of the lean variant (O3b, chunk table, no integer division) gave 86 ms vs
+   93-106 ms per 400 000 windows, because one `v_at` costs only ~3.7 ns and the per-block bound
+   ~10 ns per 4 samples. ~2.5% overall did not justify a frozen-crate change. The diffs and
+   tests are kept in `target/speedup/o3-*.diff`, `o3*-min_v_at-test.rs` (not committed).
+   `sim-driver` is unchanged on this branch.
+4. **M1 axle model invariants** (`sim-line`). `max_lat_accel`, `tyre_brake_decel` and
+   `rear_axle_long_force` compute the `v`/`bank` part (one `cos`, static and aero loads) and
+   the `a_lat` part of `axle_state` once per fixed-point loop instead of once per iteration;
+   the same operations in the same order. `axle_tests` compares all three with the single
+   function, copied verbatim (token-compared with the original), over 200 000 inputs.
+5. **M2 position/tangent-only frame** (`sim-track`). `world_to_track`, `world_to_track_checked`
+   and the Newton fallback's convergence test read only position and tangent; `frame_pos_tan`
+   is `frame_at`'s expressions for those two on the same bracket. Bitwise test against the
+   pre-M2 projection (50 000 points) and `frame_at` (200 000 stations).
+6. **M3 converged position reuse** (`sim-math`). `closest_s` reuses `pose_at(s).0` when the
+   refinement stops on convergence (`s` unchanged; it is `position_at(s)` by construction).
+   Bitwise test against the function before (verbatim copy, token-compared), 200 000 points.
+7. **M4 truncation for non-negative indices** (`sim-line`, `sim-track`). `x.floor() as isize`
+   is the CRT `floor` on this target; for `x >= 0` truncation is the same integer.
+   `floor_index` (NaN and negatives keep `floor`) in `lerp_periodic`, `Corridor::interp`,
+   `Trajectory::t_at`; the same identity in `Track::frame_bracket`. Tests against `floor`
+   (edges, 200 000 random) and the previous `frame_bracket` body.
+
+Not done (each measured or estimated at about 1% or less, or inherent): `lower_index` binary
+search, per-tick `Vec` allocations in contact/wake, `ceil` in `window_samples` (frozen), the
+FNV fold and float formatting of the digest (~14%, fixed by the digest definition).
 
 ## 5. Verification per step
 
@@ -76,9 +107,9 @@ Every change must leave every value the simulation computes bitwise unchanged:
 - The 6B check set (17 races + 6A R2, `tools/speedup/digest-check.sh`) on the candidate binary
   against the same set on the base `c05d101` binary (`target/speedup/ref-c05d101`):
   `tools/speedup/digest-compare.sh` must print `ALL 18 EQUAL`. Any moved digest reverts the step.
-- Speed: `pb2_6b_bench` (6B R2 set-up, `PB2_TICKS`, default 36 000 ticks) with the base and the
-  candidate binary started together (same load), repeated; report each wall time and the ratio.
-  The bench digest must also be equal.
+- Speed: `pb2_6b_bench` (6B R2 set-up, `PB2_TICKS`; 12 000 ticks used) with the previous and the
+  candidate binary run alternately, one process at a time (`tools/speedup/ab-bench.sh`), so both
+  see the same background load; report each wall time. The bench digest must also be equal.
 
 ## 6. Results
 
