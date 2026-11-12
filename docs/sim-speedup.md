@@ -111,9 +111,32 @@ FNV fold and float formatting of the digest (~14%, fixed by the digest definitio
   candidate binary run alternately, one process at a time (`tools/speedup/ab-bench.sh`), so both
   see the same background load; report each wall time. The bench digest must also be equal.
 
-## 6. Results
+## 6. Results (HEAD `1e07666`, 2026-11-13)
 
-(filled in as steps land)
+**Bit-identity.**
+- Workspace `cargo test --release --workspace -- --test-threads=4`: 867 passed, 0 failed, 196
+  ignored (859 before + 8 new bitwise tests). Every registered digest/golden test is unchanged.
+- 6B check set, 18 races, base binary (`c05d101`) vs HEAD binary, 3 races in parallel each:
+  `digest-compare.sh` prints `ALL 18 EQUAL`. T10 fails criterion 4 on both, as recorded at
+  `c05d101`; T1 and its rerun are equal on both. The base 6B R2 digest `0x0276109b4c33f4de` is
+  the same in a single run and in the set.
+- `pb2_6b_bench` digest `0xcbba2d1df25d3ee5` at every step (base, O1, O2, M1-M4, HEAD).
+
+**Speed.** The machine was shared with the 6C session (1-8 race processes) throughout.
+
+| measurement | base `c05d101` | HEAD | speed-up |
+|---|---:|---:|---:|
+| bench 12 000 ticks, alternating A/B, 2 rounds | 73.5 / 73.9 s | 51.3 / 51.4 s | 1.43x |
+| full 6B R1 / R2 / mixed (216 000 ticks), 18-race set at `-P 3` | 1222 / 1244 / 1243 s | 781 / 795 / 791 s | 1.56x |
+| 6A R2 (216 000 ticks) | 1143 s | 797 s | 1.43x |
+| 14 procedure races (126 000 ticks), mean | 682 s | 475 s | 1.44x |
+| whole 18-race set, sum of race wall times | 14 401 s | 9 820 s | 1.47x |
+
+Per step (bench, A/B against the step before): O1 1.27x, O2 1.045x, M1 1.02x, M2 1.016x,
+M3 1.013x, M4 1.031x. Per tick on the bench: 6.1 ms -> 4.3 ms.
+
+What remains (profile on M4): `lerp_periodic` 29% (anticipation windows; O3 refuted), the axle
+model 11%, `closest_s` 9%, digest formatting and FNV ~14% (fixed by the digest definition).
 
 ## 7. Proposals (not applied)
 
