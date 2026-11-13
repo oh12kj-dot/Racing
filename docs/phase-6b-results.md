@@ -118,6 +118,8 @@ Workspace: 817 passed, 0 failed, 182 ignored. No golden re-frozen.
 
 ## Open, labelled (none blocks the acceptance; fixes not made)
 
+*Update 2026-11-13:* item 2's `released_tick` rewrite and `psi_true` and item 10 (deadlines during `Aborted`) are fixed (851f9f0); item 3 is done by Phase 6D; item 12's call-to-zone time is logged (`call_zone`). Re-accepted with plan B in strategy section 20 (not accepted: 6B R2 criterion 4).
+
 The audit's three heaviest notes are closed by the section above, so the rest are renumbered.
 
 1. **Two thin margins:** a standing car at t 14.5-14.59 gives the bypass clamp up to 0.09 m of overlap; the path rule can disregard a parked car when 0.4 m off the path towards it. S2 shows neither.

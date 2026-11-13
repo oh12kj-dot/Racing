@@ -1,0 +1,9 @@
+STOPPED BY INTERIM CHECK: after 6b_r2 6B race failed (exit 101)
+PERFCPU together load 0 wall_ratio 0.9905 cpu_ratio 0.9961
+PERF none 1164.8 s, strategy 1160.3 s, ratio 0.996 on CPU time (gate <= 1.10): PASS
+binaries 65 + doc-tests; passed 885 failed 0 ignored 204; build 57 s, run 158 s (-j 8)
+target/run6c8/fix6b.txt:test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 121.26s
+target/run6c8/proc6b.txt:test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 203.89s
+target/run6c8/fixtures.txt:test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 47.85s
+RUN NOT PASSED
+total wall 3279 s

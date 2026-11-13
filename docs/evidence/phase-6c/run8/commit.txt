@@ -1,0 +1,3 @@
+2941648 docs: Phase 6C section 20 freezes the eighth acceptance (re-acceptance after plan B + B1/B2/B4): design A, seeds 0x6C0A_0071..7C (unused), dir pb2-accept-6c8, out target/run6c8, Opus additions (native == WASM done, rerun digest, tick/s, counters, statistical comparison)
+?? .claude/
+exe target/release/deps/pb2_acceptance-3b74b8f4bb323153.exe

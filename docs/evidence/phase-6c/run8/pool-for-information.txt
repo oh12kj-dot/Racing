@@ -1,0 +1,31 @@
+POOL 10.3 hard criteria, every strategy race: PASS -- []
+POOL pit-merge contact races (relaxed, 13.1 item 4): PASS -- strategy 0 of 12, control 0 of 12
+POOL episodes open at the finish, not Beached (zero): PASS -- 0
+POOL races with a Beached car or an episode over 60 s (relaxed, P1): PASS -- 0 of 12
+POOL Beached or over 60 s on the pairs (relaxed, P1): PASS -- strategy 0, control 0
+POOL criteria 2, 11, 12 on the pairs (relaxed, 13.1 item 1): PASS -- strategy 1, control 0
+POOL criteria 2, 11, 12, all strategy arms (relaxed, 13.1 item 1): PASS -- 1 of 12
+POOL pit-entry excursions (13.1 item 2): per race <= 7, mean <= 4.0, each <= 7.0 s: PASS -- worst 4, mean 1.83, longest 4.6 s
+POOL strategy cars at the backstop (running cars, P1): PASS -- 0
+POOL criterion 4, all strategy arms (relaxed, 12.2): PASS -- 1 of 12
+POOL ServedOffMark: PASS -- 0 of 288 stops (limit 13)
+POOL Unserved: PASS -- 0 of 288 stops (limit 2)
+POOL UnsafeRelease: PASS -- 0 of 288 stops (limit 2)
+POOL pit contact: PASS -- 0 of 288 stops (limit 5)
+POOL forced: PASS -- 0 of 288 stops (limit 2)
+POOL ended stops (running cars, P1): PASS -- 288 (+ 0 retired before a stop)
+POOL call to zone <= 120 s: PASS -- largest 20.9 s
+POOL rerun digest: PASS -- 0xd1e9e9a3636a87f7 216000
+POOL races failing 4 (relaxed, 12.2): PASS -- strategy 1, control 0
+POOL 1b episodes: PASS -- strategy 28, control 46
+POOL peaks > 8 m: PASS -- strategy 3, control 3
+POOL contact incidents after tick 1000 (relaxed, 13.1 item 3): PASS -- strategy 12, control 13
+POOL first two window laps: PASS -- 50.3 %
+POOL largest share on a lap: PASS -- 41.7 %
+POOL distinct stop laps: PASS -- least 4
+POOL undercut attempts: PASS -- 119
+POOL undercuts that worked: PASS -- 21.0 % of 119
+POOL mean |rank change|: PASS -- strategy 0.88, control 1.28
+POOL Push share: PASS -- 21.6 %
+POOL Normal share: PASS -- 74.7 %
+POOL Save share: PASS -- 3.6 %

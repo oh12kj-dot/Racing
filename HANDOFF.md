@@ -14,8 +14,9 @@
   - 確認: runner と session の digest 一致（`pb2_session_equivalence`、0xe464f34bb119e614）、ブラウザ内で移動・スレッド有無に依らず同じビット（tick 96000 で 7f2507d14c69dc34）、test-fast 881 合格、アプリでピットストップの流れを確認。
   - **未確認: リタイア車（DNF）の表示は画面で見ていない。** 60 分レース 20 本（arm All 0x6D0A0001-0C、arm None 0x6D0B0001-08、example `scan_dnf`）でリタイア 0 件。
   - 写しの配線（sim-session）とテストの配線（tests/phase6b、blue_flag_stage_c、runner）は二重。どちらかを変えたら等価テストを通す。UE は C++ アダプタ未着手（`sim_race_*` は使える）。
-- **ビット一致の範囲（今の状態、案 D 相当。[詳細](docs/phase-6d-native-wasm-bits.md)）**: ビット一致は**同じ PC・同じビルドの中だけ**。ブラウザ（WASM）のレースは、受け入れたネイティブのレースと tick 0 から最後の 1 ビットが違う（数学関数: Windows は UCRT、WASM は libm）。ネイティブの結果も CPU（FMA3 の有無）と UCRT の版に依存する。
-  - **案 B（全プラットフォームで libm）は、次にシミュレーションの中身を変える作業と同時に必ず行う**（ユーザー判断 2026-11-13、受け入れのやり直しを 1 回にまとめるため）。置き換え 103 か所（sim-driver 59、sim-math 21、sim-vehicle 12、sim-line 7、sim-core 4、凍結クレートを含む機械的置換、Opus ゲート）、digest 固定テスト約 13 個の再凍結、tick/s の前後測定が要る。
+- **案 B 実施済み（2026-11-13、06c4610、[詳細](docs/phase-6d-native-wasm-bits.md)）**: `sim_math::DetMath`（libm =0.2.16）、267 か所、`clippy.toml` の disallowed-methods で漏れ 0。**ネイティブと WASM が同じビット**（tick 0/3600/96000）。速度は 1 スレッド −1.2 %。digest 固定 10 個を再凍結（表は詳細文書）。新しい数学関数は必ず `DetMath` を使う。
+- **注記の消化（2026-11-13）**: (a) 挙動を変えないもの 743f25a（N7、N8、doc、`psi_true`、停止リタイアの記録）。(b) B1 `released_tick`、B2 レース停止中は期限を数えない（851f9f0）、B4 N5 狭め幅 0.15 m（ff9e4cb）。B3（6B Open 8）、B5（N4）は設計が要るので未着手。
+- **8 回目の受け入れ（案 B + B1/B2/B4 の再受け入れ、strategy §20、2941648）は不合格**: 6B R2 の基準 4（ヘアピン手前の追突 1 件、0.097 m、帰属）。他の 6B 13 本・6C 25 本・workspace・fixtures・perf は合格、6C プールは情報として全行合格。原因の型は予測器の進路判定の遅れ（N1/N2）。**予測器を直すか、この行を不合格のまま受け入れるかはユーザー判断待ち**。証拠 `docs/evidence/phase-6c/run8/`。
 
 - 完了（2026-11-03）
   - S-13b の時間基準: ADR-0012 fixture と同じく知覚遅れ 15 tick を差し引く定義に修正（18a9ff6）。21 tick = 15 + 6 で、ADR-0012 の受け入れ値と同じ。安全コードの変更なし。
