@@ -118,7 +118,7 @@ Workspace: 817 passed, 0 failed, 182 ignored. No golden re-frozen.
 
 ## Open, labelled (none blocks the acceptance; fixes not made)
 
-*Update 2026-11-13:* item 2's `released_tick` rewrite and `psi_true` and item 10 (deadlines during `Aborted`) are fixed (851f9f0); item 3 is done by Phase 6D; item 12's call-to-zone time is logged (`call_zone`). Re-accepted with plan B in strategy section 20 (not accepted: 6B R2 criterion 4).
+*Update 2026-11-13:* item 2's `released_tick` rewrite and `psi_true` and item 10 (deadlines during `Aborted`) are fixed (851f9f0); item 3 is done by Phase 6D; item 12's call-to-zone time is logged (`call_zone`). Re-accepted with plan B in strategy section 20: ACCEPTED WITH NOTES by the user (2026-11-13), with R2 and T12 criterion 4 failing and accepted (N1/N2 family; T12 also an out-lap case, item 13).
 
 The audit's three heaviest notes are closed by the section above, so the rest are renumbered.
 
