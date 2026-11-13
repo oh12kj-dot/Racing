@@ -330,6 +330,43 @@ leader's path (1.1).
 arm All, 60 min, `PB2_ATTACK=1`. Targets: 6.3 unchanged. Also reported: the bumper gap at the start of
 each attack (median), from the trace counters. Failure handling: the stop rule.
 
+### 6.8 Step 2 exploration: failed (first failure of step 2); the next step (Opus)
+
+Seeds `0x0E20_0005..08`. Evidence `docs/evidence/overtaking-v2/step2.txt`; code reverted, diff
+`step2-refuted.diff`.
+
+| Seed | Attacks | Alongside | Completions | Passes | Pair contacts | Criteria failing |
+|---|---:|---:|---:|---:|---:|---|
+| 5 (mixed) | 38 | 1 | 0 | 2 | 0 | 4 |
+| 6 (mixed) | 34 | 0 | 0 | 0 | 0 | none |
+| 7 (R2) | 27 | 0 | 0 | 1 | 0 | none |
+| 8 (R2) | 20 | 0 | 0 | 1 | 2 | none |
+
+Mean 1.0 pass per race. 70 000-86 000 commit refusals are still "not in tow": the drafting target never
+binds, because with equal power the follower has no surplus to close to it on the straight.
+
+**The 6.6 trace re-read (prompted by a read-only review by Fable, 2026-11-14):** in ticks 15979-16015
+car 21 is in Attack, but its offset path crosses from car 20's right to its left behind it. While
+crossing, the relation counts car 20 again, so car 21 drops into Following, and the gap law cuts its
+throttle to 0 and brakes it (0.29-0.37) although it is 1.5 m/s faster and already 2.0-2.4 m aside
+(car 20 on 83-89 % throttle). So 6.6's "no closing on the straight" is mixed with this lift.
+
+**Causes now supported by evidence:**
+1. During an attack the opponent stays the gap-regulation lead whenever the relation counts it; the
+   gap law then removes the speed surplus (seen above).
+2. The side is the inside of the next corner first, so the attacker may cross behind the lead
+   (seen above).
+3. The braking difference I2 can give is small (a few metres per zone); not measured in isolation.
+
+**Next (Opus):** no further full races before a cheap discriminating check. A two-car fixture on the
+main straight (the paced-lap harness of GT Amendment 1), each run a few thousand ticks, logging per tick
+bumper gap, speed difference, `cd_mult`, mode, `v_free`, `v_gap`, `v_safe`, throttle and lateral offset:
+- A: 20 m behind, +3 m/s, the current code;
+- C: as A, with no gap law on the opponent during Attack/Alongside (hard bounds only) and the side the
+  attacker is already on first.
+Prediction if causes 1-2 bind: A loses its closing before the pull-out and reaches no `Q`; C reaches
+`Q` before the braking point. Only then a full exploration.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter
