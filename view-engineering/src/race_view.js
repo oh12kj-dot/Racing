@@ -195,6 +195,134 @@ export function buildPitLane(strip, boxes) {
   return group;
 }
 
+/**
+ * 再生の操作（Phase 6D-2）: 一時停止、±1 分、ピットウィンドウへ、次のピットストップへ、
+ * レース時間 X 分へ、計算の先端へ。タイムラインのクリックでも移動する。
+ * 移動は RaceReplay.seek（記録のどこを見るか）だけで、計算には触れない。
+ */
+export class Timeline {
+  constructor(parent, replay) {
+    this.replay = replay;
+    this.root = document.createElement('div');
+    this.root.id = 'timeline';
+    this.root.innerHTML = `
+      <div class="tl-row">
+        <button data-act="pause" title="Space">❚❚</button>
+        <button data-act="back">−1分</button>
+        <button data-act="fwd">+1分</button>
+        <button data-act="window">ピットウィンドウへ</button>
+        <button data-act="stop">次のピットストップへ</button>
+        <button data-act="edge">計算の先端へ</button>
+        <input data-act="min" type="number" min="0" max="60" step="1" value="25" />分<button data-act="go">へ</button>
+      </div>
+      <div class="tl-bar"><div class="tl-done"></div><div class="tl-cur"></div></div>
+      <div class="tl-info"></div>`;
+    parent.appendChild(this.root);
+    this.done = this.root.querySelector('.tl-done');
+    this.cur = this.root.querySelector('.tl-cur');
+    this.info = this.root.querySelector('.tl-info');
+    this.pauseBtn = this.root.querySelector('[data-act="pause"]');
+    this.minInput = this.root.querySelector('[data-act="min"]');
+    this.message = '';
+    this.root.addEventListener('click', (ev) => {
+      const act = ev.target.dataset?.act;
+      if (act) this.act(act);
+    });
+    this.root.querySelector('.tl-bar').addEventListener('click', (ev) => {
+      const r = ev.currentTarget.getBoundingClientRect();
+      this.replay.seek(((ev.clientX - r.left) / r.width) * this.replay.meta.endTick);
+    });
+    // 入力欄でのキー（数字・Enter）を全体のショートカットへ渡さない。
+    this.minInput.addEventListener('keydown', (ev) => {
+      ev.stopPropagation();
+      if (ev.key === 'Enter') this.act('go');
+    });
+  }
+
+  greenTick() {
+    const g = Number(this.replay.green_tick());
+    return g >= 0 ? g : 120;
+  }
+
+  act(a) {
+    const r = this.replay;
+    const g = this.greenTick();
+    this.message = '';
+    switch (a) {
+      case 'pause':
+        r.paused = !r.paused;
+        break;
+      case 'back':
+        r.seek(r.viewTick - 3600);
+        break;
+      case 'fwd':
+        r.seek(r.viewTick + 3600);
+        break;
+      case 'window':
+        r.seek(g + r.meta.pitWindow[0] * 60);
+        break;
+      case 'edge':
+        r.seek(r.edge);
+        break;
+      case 'go': {
+        const m = Number(this.minInput.value);
+        if (Number.isFinite(m)) r.seek(g + m * 3600);
+        break;
+      }
+      case 'stop': {
+        // 見ている時刻より後で、どれかの車がボックスに止まった最初の記録の 5 s 前へ。
+        const every = r.meta.statusEvery;
+        let k = Math.floor(r.viewTick / every) + 1;
+        let found = -1;
+        // 5 s 前へ移動した直後に同じストップを見つけないよう、いま止まっている車は除く。
+        const now = r.car_status();
+        const stoppedNow = new Set();
+        for (let c = 0; c < r.count; c += 1) if (now[c * r.stride + 6] === 3) stoppedNow.add(c);
+        for (; k < r.status.n && found < 0; k += 1) {
+          const row = r.status.get(k);
+          for (let c = 0; c < r.count; c += 1) {
+            if (row[c * r.stride + 6] === 3 && !stoppedNow.has(c)) {
+              found = k;
+              break;
+            }
+          }
+        }
+        if (found >= 0) r.seek(Math.max(0, found * every - 300));
+        else {
+          const open = g + r.meta.pitWindow[0] * 60;
+          if (r.viewTick < open) r.seek(open);
+          this.message = 'まだ計算した範囲に次のストップがない';
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  update() {
+    const r = this.replay;
+    const end = r.meta.endTick;
+    const g = this.greenTick();
+    this.done.style.width = `${(100 * r.edge) / end}%`;
+    this.cur.style.left = `${(100 * Math.min(r.viewTick, end)) / end}%`;
+    this.pauseBtn.textContent = r.paused ? '▶' : '❚❚';
+    const t = (k) => fmtClock((k - g) / 60);
+    const speed = r.rate > 0 ? ` · 計算 ${Math.round(r.rate)} tick/s（実時間の ${(r.rate / 60).toFixed(1)} 倍）` : '';
+    let text = `見ている ${t(r.viewTick)} / 計算済み ${t(r.edge)}${r.done ? '（完了）' : ''}${speed}`;
+    const p = r.pendingProgress;
+    if (p !== null) {
+      const left = r.rate > 0 ? Math.ceil((r.pending.target - r.edge) / r.rate) : NaN;
+      text = `<b>移動中 ${t(r.pending.target)} へ… ${Math.round(p * 100)}%${Number.isFinite(left) ? `（あと約 ${left} s）` : ''}</b> · ${text}`;
+    }
+    if (this.message) text += ` · ${this.message}`;
+    if (text !== this.lastText) {
+      this.info.innerHTML = text;
+      this.lastText = text;
+    }
+  }
+}
+
 /** タワーと配色のスタイル（数値を読むための最低限）。 */
 export const TOWER_CSS = `
 #tower { position:absolute; top:8px; right:296px; width:330px; padding:6px 8px;
@@ -221,4 +349,15 @@ export const TOWER_CSS = `
 #tower .p-push { color:#ff6b6b; }
 #tower .p-save { color:#6bc7ff; }
 #tower .p-norm { color:#8b95a1; }
+#timeline { position:absolute; bottom:80px; left:8px; width:min(760px, calc(100% - 320px)); padding:6px 8px;
+  background:rgba(0,0,0,0.78); border:1px solid #333c46; pointer-events:auto; }
+#timeline .tl-row { display:flex; flex-wrap:wrap; gap:4px; align-items:center; }
+#timeline button, #timeline input { font:inherit; color:#dfe4ea; background:#1b2027;
+  border:1px solid #444e59; padding:1px 6px; cursor:pointer; }
+#timeline input { width:44px; cursor:text; }
+#timeline .tl-bar { position:relative; height:10px; margin:6px 0 4px; background:#1b2027;
+  border:1px solid #333c46; cursor:pointer; }
+#timeline .tl-done { position:absolute; left:0; top:0; bottom:0; background:#3a4a5c; }
+#timeline .tl-cur { position:absolute; top:-3px; bottom:-3px; width:2px; margin-left:-1px; background:#ffd34a; }
+#timeline .tl-info { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 `;

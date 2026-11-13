@@ -53,7 +53,7 @@ export class Overlay {
     this.cameraInfo.innerHTML =
       `<span><b>camera</b> ${mode}</span> ` +
       `<span><b>car</b> #${selectedCarIndex}</span> ` +
-      `<span class="note">[wasd] move  [shift] fast  [c] mode  [ [ / ] ] car  [+ / -] speed  [p] pit</span>`;
+      `<span class="note">[wasd] move  [shift] fast  [c] mode  [ [ / ] ] car  [+ / -] speed  [space] pause  [p] pit</span>`;
   }
 
   /// Driver AI の内部状態。計測器なので数値だけ（ADR-0003）。

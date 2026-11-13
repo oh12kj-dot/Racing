@@ -740,6 +740,30 @@ impl RaceView {
         self.session.pit_boxes()
     }
 
+    /// 状態の digest（Phase 6D-2: 早送り・移動と通常再生のビット一致の確認用、読み出しのみ）。
+    /// sim tick と、車体・車輪の姿勢、テレメトリ、`car_status` の全 `f64` のビットを FNV-1a 64 で
+    /// 畳む。16 桁の 16 進文字列で返す。
+    pub fn state_digest(&self) -> String {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        let mut fold = |x: u64| {
+            for b in x.to_le_bytes() {
+                h ^= u64::from(b);
+                h = h.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        };
+        fold(self.sim_tick());
+        for v in self
+            .body_poses()
+            .into_iter()
+            .chain(self.wheel_poses())
+            .chain(self.telemetry())
+            .chain(self.car_status())
+        {
+            fold(v.to_bits());
+        }
+        format!("{h:016x}")
+    }
+
     /// 内部の [`sim_session::RaceSession`]（読み出しのみ）。
     pub fn session(&self) -> &sim_session::RaceSession {
         &self.session
@@ -1064,6 +1088,11 @@ mod bindings {
         /// （`heading_rad = atan2(-tangent.z, tangent.x)`、three.js の `rotation.y`）。
         pub fn pit_boxes(&self) -> Vec<f64> {
             self.view.pit_boxes()
+        }
+
+        /// 状態の digest（16 桁の 16 進、[`super::RaceView::state_digest`]）。
+        pub fn state_digest(&self) -> String {
+            self.view.state_digest()
         }
     }
 }
@@ -1552,5 +1581,26 @@ mod race_tests {
         assert!(!r.pit_lane_strip(5.0).is_empty());
         assert_eq!(r.pit_boxes().len(), 24 * 4);
         assert!(RaceView::from_json(AOYAMA, SPEC, PIT, 1, 9).is_err());
+    }
+
+    /// Phase 6D-2: 早送り（大きな塊）と通常再生（1 フレーム数 tick）で、同じ tick の状態が
+    /// ビット一致する。移動は tick を積むだけなので、塊の大きさに依らない。
+    #[test]
+    fn chunked_stepping_matches_frame_stepping() {
+        const T: u64 = 1500;
+        let mut fast = RaceView::from_json(AOYAMA, SPEC, PIT, 0x6C0A_0051, 1).unwrap();
+        let mut normal = RaceView::from_json(AOYAMA, SPEC, PIT, 0x6C0A_0051, 1).unwrap();
+        fast.step_sim(1024);
+        fast.step_sim((T - 1024) as u32);
+        let mut frame = [1u32, 3, 8, 2, 8, 5].iter().cycle();
+        while normal.sim_tick() < T {
+            let n = (*frame.next().unwrap() as u64).min(T - normal.sim_tick());
+            normal.step_sim(n as u32);
+        }
+        assert_eq!(fast.sim_tick(), T);
+        assert_eq!(fast.state_digest(), normal.state_digest());
+        // 1 tick 違えば digest も違う（確認の感度）。
+        normal.step_sim(1);
+        assert_ne!(fast.state_digest(), normal.state_digest());
     }
 }

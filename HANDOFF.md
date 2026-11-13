@@ -10,7 +10,8 @@
 - **Phase 6D**（契約 [docs/phase-6d-viewer-wiring.md](docs/phase-6d-viewer-wiring.md)）: 新クレート `crates/sim-session`（`RaceSession`）が pb2 runner のレース組み立て（消耗品、ピット、DNF、戦略、青旗、RaceControl、tick 順）を写し、読み出し専用の `CarStatus` / 表示順 / ピット幾何を出す。`sim-ffi` は ABI 版 2（`SimRace`、`sim_race_*`、ヘッダ再生成）、`sim-wasm` は `WasmRace`。Engineering View は既定でこのレースを描く（タイミングタワー、ピットレーン、退場車、`+`/`-` 再生速度、`?world=free` で旧表示）。
   - 等価: `pb2_session_equivalence`（`#[ignore]`、seed 0x6C0A_0051、arm All、114120 tick）で runner と session の digest が一致（0xe464f34bb119e614）。sim-core/src・凍結クレート・sim-race/src は無変更なので既存 digest は動かない。test-fast 879 合格。
   - 写しの配線（sim-session）とテストの配線（tests/phase6b、blue_flag_stage_c、runner）は二重。どちらかを変えたら等価テストを通す。
-  - 限界: WASM は約 155 sim tick/s（実時間の約 2.5 倍）で、×64 は出ない。ピットウィンドウ（グリーン後 25 分）まで約 10 分かかる。UE は C++ アダプタ未着手のまま（`sim_race_*` は使える）。
+  - 6D-2（契約 §7）: 計算は Web Worker が開いた時から最大速度で先行し、画面は記録を再生する。操作は一時停止・±1 分・ピットウィンドウへ・次のピットストップへ・X 分へ・計算の先端へ・タイムライン。移動は見る位置を変えるだけで、計算は `step_sim` の積み重ね 1 本。`WasmRace::state_digest` で塊の step と小刻みの step の一致を確認（ネイティブのテストとブラウザ内 `__engview.digestCheck`）。
+  - 限界（測定）: WASM 描画なし 240 tick/s、ネイティブ 1 スレッド 321、8 スレッド 1904。25 分地点まで WASM で約 6 分。原因はシミュレーション本体（sim-speedup §8）。すぐ着くにはネイティブ事前計算の記録が要る（ユーザー判断の候補）。リタイアが出る seed は 60 分レース 20 本（arm All 0x6D0A0001-0C、arm None 0x6D0B0001-08、`sim-session` の example `scan_dnf`）で 0 件、DNF 表示はアプリで未確認。UE は C++ アダプタ未着手のまま（`sim_race_*` は使える）。
 
 - 完了（2026-11-03）
   - S-13b の時間基準: ADR-0012 fixture と同じく知覚遅れ 15 tick を差し引く定義に修正（18a9ff6）。21 tick = 15 + 6 で、ADR-0012 の受け入れ値と同じ。安全コードの変更なし。

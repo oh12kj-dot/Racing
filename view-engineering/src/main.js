@@ -7,7 +7,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import init, { WasmTrack, WasmWorld, WasmRace } from '../pkg/sim_wasm.js';
-import { TimingTower, buildPitLane, readStatuses, RUN, TOWER_CSS } from './race_view.js';
+import { TimingTower, Timeline, buildPitLane, readStatuses, RUN, TOWER_CSS } from './race_view.js';
+import { RaceReplay } from './race_replay.js';
 import {
   STEP_M,
   sampleTrack,
@@ -156,13 +157,22 @@ async function main() {
   const specText = await loadVehicleSpecText(VEHICLE_URL);
   const spec = JSON.parse(specText);
   let world;
+  const raceInputs = {};
   if (RACE_MODE) {
     // 受け入れ済みのレース組み立て（sim-session の RaceSession）。グリッド・能力値・ピット・戦略は
-    // すべて Rust 側。ここは読み出して描くだけ。
+    // すべて Rust 側。計算は Web Worker が最大速度で先行し（race_worker.js）、ここは記録を
+    // 再生して描くだけ（race_replay.js。WasmRace と同じ読み出しメソッドを持つ）。
     const pitResponse = await fetch(PIT_URL);
     if (!pitResponse.ok) throw new Error(`${PIT_URL} を取得できない (${pitResponse.status})`);
-    const pitText = await pitResponse.text();
-    world = new WasmRace(json, specText, pitText, RACE_SEED, RACE_ARM);
+    raceInputs.pitText = await pitResponse.text();
+    world = await RaceReplay.start({
+      trackJson: json,
+      specText,
+      pitText: raceInputs.pitText,
+      seed: RACE_SEED,
+      arm: RACE_ARM,
+      lineStep: RACING_LINE_STEP_M,
+    });
   } else {
     world = new WasmWorld(json, specText);
     // Driver AI 車。走行計画を取り付けてから spawn_driver する（TASK-2-3）。
@@ -195,6 +205,7 @@ async function main() {
 
   // ---- Phase 6D: タイミングタワー・ピットレーン・退場車 ----
   let tower = null;
+  let timeline = null;
   let statusStride = 0;
   let pitWindow = [0, 0];
   const retiredShown = new Array(carCount).fill(false);
@@ -211,6 +222,7 @@ async function main() {
     scene.add(pitLane);
     objects.byId.pitlane = pitLane;
     tower = new TimingTower(document.getElementById('overlay'), carColors, (i) => selectCar(i));
+    timeline = new Timeline(document.getElementById('overlay'), world);
   }
   let timeScaleIndex = 0;
 
@@ -245,6 +257,7 @@ async function main() {
       order,
       selectedCarIndex
     );
+    timeline.update();
     return { statuses, order };
   }
   const car = cars[0]; // 既存の単体車 API との互換用エイリアス。
@@ -624,6 +637,11 @@ async function main() {
       timeScaleIndex = Math.max(0, timeScaleIndex - 1);
       return;
     }
+    if (key === ' ' && RACE_MODE) {
+      timeline.act('pause');
+      event.preventDefault();
+      return;
+    }
     if (key === 'p' && RACE_MODE) {
       setCameraMode('orbit');
       window.__engview.focusAt(PIT_VIEW_S, 90, 70);
@@ -751,23 +769,35 @@ async function main() {
       if (k >= 0) timeScaleIndex = k;
       return TIME_SCALES[timeScaleIndex];
     },
-    /// `n` sim tick を一気に進めて描画を更新する（検証用の早送り。通常再生と同じ step_sim）。
-    advance(n) {
-      let left = n;
-      while (left > 0) {
-        const k = Math.min(left, 600);
-        world.step_sim(k, EMPTY_MANUAL);
-        left -= k;
-      }
-      const bodyPoses = world.body_poses();
-      const wheelPoses = world.wheel_poses();
-      for (let i = 0; i < cars.length; i += 1) {
-        applyBodyPose(cars[i].chassis, bodyPoses, i);
-        applyWheelPoses(cars[i].wheels, wheelPoses, i);
-      }
-      return updateRaceView();
-    },
+    /// 見ている時刻を `tick` へ（RaceReplay.seek。計算には触れない）。
+    seek: (tick) => world.seek(tick),
+    timeline: () => timeline,
     raceStatus: () => updateRaceView(),
+    /// 移動と通常再生のビット一致の確認（Phase 6D-2）: Worker（画面の再生と移動が見ている計算）が
+    /// tick `t` に着いたときの state_digest と、メインスレッドの別の WasmRace を通常再生と同じ
+    /// 1 フレーム 8 tick 以下の刻みで `t` まで進めた state_digest を返す。`t` は 6 の倍数で、
+    /// Worker がまだ着いていない tick にする。
+    async digestCheck(t) {
+      const fromWorker = world.digestAt(t);
+      const ref = new WasmRace(json, specText, raceInputs.pitText, RACE_SEED, RACE_ARM);
+      const pattern = [8, 3, 8, 1, 8, 5];
+      let k = 0;
+      while (ref.sim_tick() < t) {
+        ref.step_sim(Math.min(pattern[k % pattern.length], t - ref.sim_tick()));
+        k += 1;
+        // 600 tick ごとに制御を返す（画面を止めない。結果には関係しない）。
+        if (k % 100 === 0) {
+          await new Promise((r) => {
+            const ch = new MessageChannel();
+            ch.port1.onmessage = () => r();
+            ch.port2.postMessage(0);
+          });
+        }
+      }
+      const normal = ref.state_digest();
+      ref.free();
+      return { tick: t, worker: await fromWorker, normal };
+    },
     /// `s` [m] の地点を、高さ `height` m から距離 `dist` m で見る。
     focusAt(s, dist = 60, height = 40) {
       const i = stationIndexAt(data, s);

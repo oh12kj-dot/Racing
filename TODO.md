@@ -80,7 +80,8 @@ Phase 6A は ACCEPTED WITH NOTES（ユーザー判断 2026-11-04、[結果](docs
 - [x] 6B の重い注記 3 件の修正（契約 §16、e631065、run 5 全合格、監査 APPROVED WITH NOTES、ユーザーが受け入れ 2026-11-06）。
 - [x] 6C（戦略）: ACCEPTED WITH NOTES（2026-11-13、監査 APPROVED WITH NOTES）。
 - [x] 6D（アプリ表示）: `sim-session` / `sim_race_*`（ABI 2）/ `WasmRace` / Engineering View のタワー・ピットレーン・退場車（[契約](docs/phase-6d-viewer-wiring.md)）。等価テスト一致、test-fast 879 合格、アプリで確認。
-- [ ] 候補: WASM の再生が実時間の約 2.5 倍しか出ない（ピットウィンドウまで約 10 分）。速くするか、途中から見る手段（ユーザー判断）。
+- [x] 6D-2: 早送り・途中から見る（Worker が先行計算、記録の再生、移動操作、契約 §7）。
+- [ ] 候補（ユーザー判断）: 開いてすぐ 25 分地点を見るには、ネイティブ 8 スレッドで事前計算した記録（約 47 s / 25 分）を読み込む方式が要る。
 - [ ] 6B の残りの注記（[結果の Open](docs/phase-6b-results.md)）: 薄いマージン 2 件、小さな残り、バイパス解除後の戻り、出口道路の並走ラッチ、期限とレース状態。
 
 追い抜き v2（study §3）は保留。Phase 6 の前後どちらに置くかはユーザーが決める。
