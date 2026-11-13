@@ -540,7 +540,7 @@ fn run(fx: &Fixture) -> Run {
             let ld = world.driver(VehicleId(0)).expect("lead");
             writeln!(
                 log,
-                "TRACE {tick} lead t {:+.2} th {:.2} br {:.2} mode {:?} | att th {:.2} br {:.2} gs {:?}",
+                "TRACE {tick} lead t {:+.2} th {:.2} br {:.2} mode {:?} | att th {:.2} br {:.2} gs {:?} vs {:?}",
                 lead.coord.t,
                 ld.last_input().throttle,
                 ld.last_input().brake,
@@ -548,6 +548,7 @@ fn run(fx: &Fixture) -> Run {
                 drv.last_input().throttle,
                 drv.last_input().brake,
                 drv.gap_speeds(),
+                drv.safe_bound(),
             )
             .unwrap();
         }

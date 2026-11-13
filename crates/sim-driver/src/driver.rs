@@ -179,6 +179,8 @@ pub struct Driver {
     /// The binding limiter of the previous tick was the engagement opponent's bound (the input
     /// of the advantage `A_str`; Phase 5 redesign §2.1).
     opp_bound: bool,
+    /// `(v_safe, its car)` of the latest update (telemetry only).
+    last_v_safe: (f64, Option<u32>),
     /// Whether the engagement machine may commit an attack (Pressure to Attack). `false`
     /// keeps Assess/Pressure, the room obligation and every safety layer, and only removes the
     /// commit (the overtaking pause, phase-5-overtaking-study.md §4.2). Default `true`.
@@ -266,6 +268,7 @@ impl Driver {
             engagement: EngagementMachine::new(),
             pressure: None,
             opp_bound: false,
+            last_v_safe: (f64::INFINITY, None),
             attack_commits_enabled: true,
             room: RoomTracker::default(),
             risk,
@@ -782,6 +785,7 @@ impl Driver {
             // minimum of the safety bound and the gap regulation, below the free target, and
             // from the engagement opponent. And the ticks on which `v_X` itself binds.
             let (v_free, v_gap) = self.planner.gap_speeds();
+            self.last_v_safe = (interaction.v_safe, interaction.v_safe_car);
             let opp = self.engagement.belief().map(|b| b.opponent);
             let v_lim = interaction.v_safe.min(v_gap);
             self.opp_bound = opp.is_some_and(|o| {
@@ -1081,6 +1085,10 @@ impl Driver {
     /// `Planner::gap_speeds`).
     pub fn gap_speeds(&self) -> (f64, f64) {
         self.planner.gap_speeds()
+    }
+    /// `(v_safe, the car that sets it)` of the latest update [m/s] (read-only telemetry).
+    pub fn safe_bound(&self) -> (f64, Option<u32>) {
+        self.last_v_safe
     }
     /// Whether the REJOIN-1 off-track rejoin is active, and how many rejoins have started.
     pub fn rejoin_status(&self) -> (bool, u32) {

@@ -399,6 +399,38 @@ slower lead, commits on, a few thousand ticks). Evidence `docs/evidence/overtaki
 they pass, the acceptance contract switches the commits on by default and preregisters option 2 plus
 the 6.3 rows on new seeds.
 
+### 6.10 Step 3 exploration: failed its pass row (first failure of step 3); what binds (Opus)
+
+Seeds `0x0E20_0009..0C`, step 3 code (776821c), commits on. Evidence `docs/evidence/overtaking-v2/step3.txt`.
+
+| Seed | Attacks | Alongside | Completions | Passes | Pair contacts (per attack) | Criteria failing |
+|---|---:|---:|---:|---:|---|---|
+| 9 (mixed) | 26 | 2 | 1 | 1 | 0 | none |
+| 10 (mixed) | 67 | 4 | 0 | 0 | 3 (0.045) | none |
+| 11 (R2) | 34 | 0 | 0 | 1 | 0 | 4 |
+| 12 (R2) | 45 | 0 | 0 | 0 | 1 minor | none |
+
+Mean 0.5 per race, outside 4-40. Refusals are again almost all "not in tow" (70 000-88 000).
+- **3.1 tried and refuted on the two-car check before any race:** committing when actually closing from
+  beyond the tow window (time to the window <= 2 s) made S-04 fail (21 attempts, no pass). Reverted.
+- **What holds the followers back (race trace, every car, 100 s, `v_safe` now in the trace):**
+  98 % of Pressure-follower ticks run at the follower's **own free target**; `v_safe` binds on 1 %, the
+  gap law on 0.3 %. The time gap stays about 0.63 s. These pairs are not faster than the car ahead at
+  that moment: they entered Pressure on a held-up spell and then run their own pace.
+- **Reading.** Since step 3 the pass itself works where a speed advantage exists (S-04, the first pass of
+  its kind; seeds 9 and 10 reach alongside). The pass count is now set by how often a car is actually
+  faster than the one ahead, and the field (qualifying-ordered, the same or similar cars, no driver
+  mistakes under pressure) rarely gives that. The 4-40 band was set from an F1 anchor, not from this
+  field's pace distribution.
+
+**Decision needed (CLAUDE.md section 4: the criterion, not a fix):**
+- (a) Re-base the pass band on this field (for example: passes only where a pace advantage exists, a
+  rate per encounter with a real advantage), which relaxes a preregistered row: the user's call.
+- (b) Keep 4-40 and add the missing causes of pace inversions as the next design: mistakes under
+  pressure (study 3.4, M5), a wider driver pace spread (Pro/Am style), the lead's defence (3.3). This
+  changes the field's behaviour well beyond overtaking.
+Step 3's code stays (commits off by default, no race moves).
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter

@@ -2203,12 +2203,14 @@ pub fn run(opts: &RunOptions) -> RunResult {
                     let d = world.driver(VehicleId(c)).expect("driver");
                     let st = e.vehicle.state();
                     eprintln!(
-                        "TR {tick} c{c} s {:.2} t {:.3} v {:.2} mode {:?} eng {:?} ctl {:?}",
+                        "TR {tick} c{c} s {:.2} t {:.3} v {:.2} mode {:?} eng {:?} gs {:?} vs {:?} ctl {:?}",
                         e.coord.s,
                         e.coord.t,
                         st.forward_speed(),
                         d.intent().mode,
                         d.engagement().map(|b| (b.phase, b.opponent)),
+                        d.gap_speeds(),
+                        d.safe_bound(),
                         d.last_input()
                     );
                     // Read-only: the line, the planned offset and the nearest cars.
