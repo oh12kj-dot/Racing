@@ -502,7 +502,7 @@ Then section 18, the seventh acceptance.
 
 ## Proposal P1, not applied: zero rows as rates against the control (Opus, 2026-11-13)
 
-**Status: a proposal only.** It relaxes a criterion, so it goes to the user (`CLAUDE.md` section 4). It is not frozen, and no run uses it until the user approves. If approved, it applies only to new seeds (the seventh acceptance, `0x6C0A_0061..6C`), labelled as a relaxation chosen after seeing results. No past verdict is rewritten. Model and output: `docs/evidence/phase-6c/criteria-proposal/`.
+**Status: adopted by the user on 2026-11-13, applied from the seventh acceptance on (section 19).** It was written as a proposal: it relaxes a criterion, so it went to the user (`CLAUDE.md` section 4). If approved, it applies only to new seeds (the seventh acceptance, `0x6C0A_0061..6C`), labelled as a relaxation chosen after seeing results. No past verdict is rewritten. Model and output: `docs/evidence/phase-6c/criteria-proposal/`.
 
 ### P1.1 The rows
 
@@ -547,3 +547,53 @@ Resampled from the 144 races of acceptances 4-6. Four races overwritten by later
 ### P1.4 Related, not part of this proposal
 
 6B's set (check 5 before an acceptance) is zero per race over 17 runs. After a change that moves every digest, 2 of 34 such runs failed (T10, then 6A R2): about 35-50 % to pass the whole set on each re-roll. That is the decision already put to the user, (A) or (B) at the end of section 17.1.
+
+## 18. A lead seen braking keeps braking (Opus, 2026-11-13; the user chose (B))
+
+**The user's decisions (2026-11-13), relayed by the parent session:** (B), fix the hairpin chain braking first; and proposal P1 adopted from the seventh acceptance on (section 19). The fix touches `crates/sim-driver/**` (frozen): the Opus gate below.
+
+**Evidence first (`docs/evidence/phase-6c/chain-braking/`).** A diagnostic replay of 6A R2 (digest equal, `0xd37aba53f4cad1be`) printed car 14's view of cars 13 and 12 over s 3060-3190 of the incident lap.
+- **The first hypothesis is refuted:** "the lead's own lead is outside the ego's path, so its braking is not seen through the lead". Car 12 is in car 14's path at every sample (`rel (true, false)`). A chain bound through car 13 (gap less car 13's length and `d_pred`) is only about 1 m/s below the bound on car 13. Not made.
+- **What the replay shows instead:** car 12 brakes from 49.8 to 22.5 m/s at about 15 m/s², 80-120 m ahead, from s 3066 on. Car 14's expected bound `v_P` against it is `+inf` until s 3126, and then still above car 14's speed until car 12 is flagged anomalous at s 3181. That drops `v_safe` from 54.5 to 42.6 m/s, 16 m/s below car 14's speed, which car 14 can't brake away. The contact follows.
+- **Cause, from the code:** in `lead_trajectory` (Normal mode) the predicted lead is `min(p_c min_W v_ref, v_acc)`, with `v_acc` *accelerating* from the lead's current speed. A lead seen braking is predicted to stop braking at once. Its braking is earlier than the profile's, not harder, so the anomaly test (more than 3 m/s² above the profile's deceleration, or below 0.85 of the window's lowest speed) sees it late.
+
+**Ruling (Opus, frozen-crate gate): APPROVED.** One change, in the expected-behaviour model only:
+- `LeadModel` keeps a 0.1 s mean of each car's observed deceleration (`decel`).
+- In `LeadMode::Normal`, the predicted lead keeps that deceleration for `T_KEEP_BRAKING_S` = 1.0 s (the 1 s of early braking the window `T_EARLY` already allows). Its speed is then at most `v_c - decel t`, and it accelerates again only from the speed it has braked to.
+- A lead not braking (`decel <= 0`) gives bitwise the trajectory of before. `Mirror` (the engagement pair) is unchanged. Nothing writes a vehicle state, no random number. CRITICAL 1, 5 and 8 hold.
+- Why not a lower anomaly threshold: it would switch more cars to the worst case `v_S`, which is the hard drop that hit car 14. Braking persistence lowers `v_P` smoothly and early.
+
+**Checks, fixed before each ran** (this text was written after them; the order and the pass conditions are the ones used):
+1. A unit test fails before and passes after: `a_lead_seen_braking_is_expected_to_keep_braking` (bound 52.88 behind both the braking and the steady lead before; lower behind the braking one after). sim-driver passes.
+2. The workspace (`tools/test-fast.py`). Digest pins may move and are re-frozen with labels; fixtures 5 and 7 must pass.
+3. 6B's set of 18, once (jobs 16, AUTO 16): every criterion in every run. 6A R2 must pass criteria 4, 11 and 12. **C8 is not rerun** (decided before the set ran). C8 checks that the pit code leaves a race unchanged until the first call, and this change does not touch the pit code. Rerunning it would cost two more races.
+Then section 19, the seventh acceptance. The scene replays of section 17 are not rerun: this law changes every race, so the acceptance itself is the test (the user's "必要最小限").
+
+**Outcome (2026-11-13).** Evidence: `docs/evidence/phase-6c/chain-braking/`.
+- Check 1 passed. The test fails before (52.88 m/s behind both leads) and passes after.
+- Check 2 passed. `test-fast` shows 869 passed, and the only failures were two digest pins: fixture 11's flag-free trace (`0x4d70def2058579f5` to `0x30dc34577f8f774c`) and `task4_4_inactivity` (b) (`0xc6ef_99e0_8761_2a21` to `0xfcb6_734f_1c37_b17f`). Both are re-frozen with labels, and their tests pass. Fixtures 5 and 7 pass.
+- Check 3 passed: all 18 runs of 6B's set pass every criterion, 6A R2 included (episodes 0, Beached 0, criterion 4 passes). The set took 1055 s (jobs 16, AUTO 16). Every digest moved, as expected for a law that acts in every race. The new T1 digest is `0x9b66fb78d738444a`, and the T1 rerun is equal.
+- The pool code carries P1 (section 19). `pb2_6c_interim_backtest` on the recorded runs 4-6 passes: the interim check gives exactly the pool's FAIL rows among the judged rows.
+
+## 19. Seventh acceptance, frozen before its seeds (Opus, 2026-11-13)
+
+**The sixth acceptance stays failed under its own numbers.** Code: section 17, 17.1 and 18, at the commit of this section.
+
+**Numbers:** those of section 13 (with 12.2-12.4 as 13.2 keeps them), **with proposal P1 applied (the user's decision of 2026-11-13; a relaxation chosen after seeing results, labelled; it applies from these seeds on and changes no earlier verdict):**
+- "Beached, episodes over 60 s or open (zero)" is replaced by three rows:
+  - episodes open at the finish, not Beached: 0;
+  - races with a Beached car or an episode over 60 s: at most 2 of the 36 strategy-arm races;
+  - the same on the pairs: all-field at most control + 1.
+- The backstop row and "ended stops" count only cars running at their stop: a strategy car retired without a box decision is left out of both.
+- Every other row is unchanged.
+
+**Interim stop (preregistered).** The 49 races run through `FAILFAST=1 tools/accept-6c.sh <out> <jobs>` at commit `<commit>`: `1,again`, then seeds 1-12 with arms `all`, `odd`, `even`, then the 12 control races. After every finished race, `pb2_6c_failfast` evaluates the pool rows on the races finished since `<out>/started`. When the finished races decide a pool row as FAIL whatever the remaining races give (the rows and bounds of `c6_certain_fails`, docs/sim-speedup.md section 10), the launcher writes `<out>/FAILFAST`, starts no further race, lets the running races finish, and the pool and perf row are not run. The verdict is then "not accepted"; the result document names the row, the race after which it was decided, and the races not run. Otherwise all 49 races, the pool and the perf row run as written. The race set, seeds, lengths, criteria and thresholds are unchanged. Diagnosis after a stop replays the failing race; missing races are run on demand when a stop-rule comparison needs them.
+- `<commit>` is the commit of this section, `<out>` is `target/run6c7`, jobs 16, `AUTO=16`. `c6_certain_fails` carries the P1 rows; `pb2_6c_interim_backtest` on runs 4-6 shows it gives exactly the pool's FAIL rows among the judged ones.
+
+**Perf row (preregistered).** The perf row runs as `PERF=together` of `tools/accept-6c.sh`: the two halves (`pb2_6c_perf_arm`, none and all, the races `pb2_6c_perf` runs) start with the acceptance races, and the gate `<= 1.10` applies to the ratio all / none of the halves' process CPU times (`tools/speedup/perf-cpu.py`); the wall ratio is printed for information. Evidence that this gives the verdict of the sequential wall-time method: docs/sim-speedup.md section 11.
+
+**Once-only rows.** The workspace and fixtures run before the races: `tools/test-fast.py`, plus 6B's fixtures, the procedure tests and F-P, F-U, F-H. The T1 digest is `0x9b66fb78d738444a`, that of 6B's set in section 18 (re-frozen there, labelled). The rerun digest and the call-to-zone row are unchanged.
+
+**Seeds:** `0x6C0A_0061..66` (R2 field) and `0x6C0A_0067..6C` (mixed), used by no earlier run. Dir `pb2-accept-6c7`, evidence `docs/evidence/phase-6c/run7/`.
+
+**Agreed before the run:** if only "does it pay" fails, it goes to the user and is not rerun. If the seventh passes, one independent Opus audit follows, covering the Hold changes and sections 17, 17.1 and 18.

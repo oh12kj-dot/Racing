@@ -553,7 +553,9 @@ pub const FIXTURES_V13: [FixtureV13; 11] = [
         // cars at the meeting station, each following its line); the previous value was
         // 0xf74e629366b875ed. Re-frozen for section 17.1 (the current overlap counts only for
         // a car about to be reached); the previous value was 0xe9f4c37bce5d9ded.
-        Expect::HeadBitwise(0x4d70def2058579f5),
+        // Re-frozen for section 18 (a lead seen braking is expected to keep braking for 1 s);
+        // the previous value was 0x4d70def2058579f5.
+        Expect::HeadBitwise(0x30dc34577f8f774c),
         IN_WINDOW_V8,
         None,
         Release::Authority,

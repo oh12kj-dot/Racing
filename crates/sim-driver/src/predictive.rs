@@ -59,6 +59,11 @@ pub(crate) const WINDOW_BEHIND_M: f64 = 30.0;
 /// How early a driver starts braking before the profile's braking point [s]; the window
 /// reaches `v T_early` ahead of the car (Amendment 1).
 pub(crate) const T_EARLY_S: f64 = 1.0;
+/// Time constant of the observed-deceleration mean of a car [s] (Phase 6C section 18).
+pub(crate) const DECEL_TAU_S: f64 = 0.1;
+/// How long the predicted lead keeps its observed deceleration [s] (Phase 6C section 18): the
+/// same 1 s as [`T_EARLY_S`], the early braking the anticipation window already allows.
+pub(crate) const T_KEEP_BRAKING_S: f64 = T_EARLY_S;
 /// Largest spacing of the samples of the window [m] (the profile's own grid is 2 m).
 const WINDOW_STEP_M: f64 = 2.0;
 /// Half-width of the central difference of the profile slope [m].
@@ -141,6 +146,9 @@ struct CarState {
     /// The criterion that set the latch (telemetry): 0 deceleration, 1 speed, 2 stop or
     /// spin, 3 outside the limits.
     onset_reason: u8,
+    /// Mean of the observed deceleration over [`DECEL_TAU_S`] [m/s^2] (negative while
+    /// accelerating).
+    decel: f64,
 }
 
 /// Read-only telemetry of the lead model.
@@ -199,6 +207,11 @@ impl LeadModel {
         self.state(id).map_or(1.0, |s| s.pace)
     }
 
+    /// The observed deceleration of `id` [m/s^2], at least 0 (0 for a car not seen yet).
+    pub(crate) fn decel(&self, id: u32) -> f64 {
+        self.state(id).map_or(0.0, |s| s.decel.max(0.0))
+    }
+
     /// Whether the anomaly flag of `id` is latched.
     pub(crate) fn is_anomalous(&self, id: u32) -> bool {
         self.state(id).is_some_and(|s| s.anomalous)
@@ -218,6 +231,7 @@ impl LeadModel {
             anomalous: false,
             clear_ticks: 0,
             onset_reason: 0,
+            decel: 0.0,
         });
         st.anomalous = true;
         self.cars[i] = Some(st);
@@ -271,6 +285,7 @@ impl LeadModel {
                 anomalous: false,
                 clear_ticks: 0,
                 onset_reason: 0,
+                decel: 0.0,
             });
             let s_abs = ctx.track.wrap_s(ctx.ego_s + c.ds);
             let v_ref = ctx.profile.v_at(s_abs).max(V_REF_FLOOR_MPS);
@@ -287,6 +302,7 @@ impl LeadModel {
             // Deceleration beyond what the profile requires anywhere in the window.
             let a_obs = st.prev_speed.map_or(0.0, |p| (p - c.s_dot) / SIM_DT);
             st.prev_speed = Some(c.s_dot);
+            st.decel += (1.0 - (-SIM_DT / DECEL_TAU_S).exp()) * (a_obs - st.decel);
             if a_obs - w.max_decel > ANOMALY_DECEL_EXCESS_MPS2 {
                 st.decel_ticks = st.decel_ticks.saturating_add(1);
             } else {
@@ -448,6 +464,24 @@ pub(crate) fn lead_trajectory(
     pace: f64,
     mode: LeadMode,
 ) -> [f64; PREDICT_STEPS + 1] {
+    lead_trajectory_braking(ctx, track, s0, v_c, pace, mode, 0.0)
+}
+
+/// [`lead_trajectory`] for a lead seen braking at `decel` [m/s^2] (Phase 6C section 18): in
+/// [`LeadMode::Normal`] it keeps that deceleration for [`T_KEEP_BRAKING_S`] (its speed is at most
+/// `v_c - decel t` then), and accelerates again only from the speed it has braked to. A driver
+/// expects a car he sees braking to go on braking, not to return at once to the profile.
+/// `decel = 0` is bitwise [`lead_trajectory`]; [`LeadMode::Mirror`] ignores it.
+pub(crate) fn lead_trajectory_braking(
+    ctx: &PredictCtx<'_>,
+    track: &Track,
+    s0: f64,
+    v_c: f64,
+    pace: f64,
+    mode: LeadMode,
+    decel: f64,
+) -> [f64; PREDICT_STEPS + 1] {
+    let keep = decel > 0.0 && matches!(mode, LeadMode::Normal);
     let mut x = [0.0; PREDICT_STEPS + 1];
     let mut v_acc = v_c.max(0.0);
     let mut v_cur = v_c.max(0.0);
@@ -462,6 +496,10 @@ pub(crate) fn lead_trajectory(
         }),
     };
     for k in 0..PREDICT_STEPS {
+        let t = k as f64 * PREDICT_STEP_S;
+        if keep && t < T_KEEP_BRAKING_S {
+            v_acc = v_acc.min((v_c.max(0.0) - decel * t).max(0.0));
+        }
         let s = track.wrap_s(s0 + x[k]);
         let v_base = match &mut table {
             None => window_min_v(ctx.profile, track, s, v_cur),
@@ -540,7 +578,15 @@ pub(crate) fn expected_bound(
         None => (LeadMode::Normal, D_PRED_M),
         Some(p) => (LeadMode::Mirror { k_b: p.k_b }, p.d_pair),
     };
-    let xc = lead_trajectory(ctx, track, s_c, c.s_dot, ctx.model.pace(c.id), mode);
+    let xc = lead_trajectory_braking(
+        ctx,
+        track,
+        s_c,
+        c.s_dot,
+        ctx.model.pace(c.id),
+        mode,
+        ctx.model.decel(c.id),
+    );
     let g_req = d_req.min(gap);
     let v_cap = ctx.profile.v_at(track.wrap_s(ego_s));
     let feasible =
@@ -597,7 +643,15 @@ pub(crate) fn conflict_bound(
     mode: LeadMode,
 ) -> f64 {
     let s_c = track.wrap_s(ego_s + c.ds);
-    let xc = lead_trajectory(ctx, track, s_c, c.s_dot, ctx.model.pace(c.id), mode);
+    let xc = lead_trajectory_braking(
+        ctx,
+        track,
+        s_c,
+        c.s_dot,
+        ctx.model.pace(c.id),
+        mode,
+        ctx.model.decel(c.id),
+    );
     let Some(k_x) = conflict_step(&xc, track.signed_delta_s(s_c, s_x)) else {
         return f64::INFINITY;
     };

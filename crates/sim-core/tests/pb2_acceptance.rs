@@ -677,7 +677,7 @@ fn pb2_pooled() {
 // Phase 6C (`docs/phase-6c-strategy.md` section 10). Evidence: target/pb2-accept-6c.
 // ---------------------------------------------------------------------------------------
 
-const C6_DIR: &str = "pb2-accept-6c6";
+const C6_DIR: &str = "pb2-accept-6c7";
 
 fn c6_dir() -> std::path::PathBuf {
     // `PB2_6C_DIR` reads a recorded run elsewhere (the interim check and its back-test; races
@@ -694,7 +694,7 @@ fn c6_mixed(n: u64) -> bool {
     n >= 7
 }
 
-/// One acceptance race: `PB2_6C_RUN` = "<n>,<arm>", n in 1..=12 selects seed 0x6C0A_0050 + n
+/// One acceptance race: `PB2_6C_RUN` = "<n>,<arm>", n in 1..=12 selects seed 0x6C0A_0060 + n
 /// (contract section 15).
 #[test]
 #[ignore = "Phase 6C acceptance race, preregistered in section 10"]
@@ -711,7 +711,7 @@ fn pb2_6c_run() {
         _ => panic!("arm"),
     };
     let result = runner::run(&runner::RunOptions {
-        seed: 0x6C0A_0050 + n,
+        seed: 0x6C0A_0060 + n,
         ticks: identity::DURATION_SIM_TICKS,
         dir: C6_DIR,
         label,
@@ -816,9 +816,22 @@ fn c6_certain_fails(get: &dyn Fn(u64, &str) -> Option<C6Race>) -> Vec<String> {
         let others = r.excursions.iter().filter(|e| !in_entry(e.0)).count();
         r.failing.contains(&2) || r.failing.contains(&12) || others > 6
     };
-    let z: f64 = arms.iter().map(|r| r.beached + r.long_or_open).sum();
-    if z != 0.0 {
-        fail("Beached, episodes over 60 s or open (zero)", format!("{z}"));
+    let open: f64 = arms.iter().map(|r| r.open).sum();
+    if open != 0.0 {
+        fail("episodes open at the finish, not Beached (zero)", format!("{open}"));
+    }
+    let serious = |r: &C6Race| r.beached + r.long > 0.0;
+    let zs = arms.iter().filter(|r| serious(r)).count();
+    if zs > 2 {
+        fail("races with a Beached car or an episode over 60 s (relaxed, P1)", format!("{zs} of 36"));
+    }
+    let zp = all.iter().filter(|x| serious(&x.1)).count();
+    let zc = none.iter().filter(|r| serious(r)).count();
+    if zp > zc + m_ctl + 1 {
+        fail(
+            "Beached or over 60 s on the pairs (relaxed, P1)",
+            format!("strategy {zp}, control {zc} ({m_ctl} to run)"),
+        );
     }
     let fa_r = all.iter().filter(|x| rate_fail(&x.1)).count();
     let fn_r = none.iter().filter(|r| rate_fail(r)).count();
@@ -851,10 +864,10 @@ fn c6_certain_fails(get: &dyn Fn(u64, &str) -> Option<C6Race>) -> Vec<String> {
     let mut no_box = 0;
     for r in &arms {
         let strat = r.cars.iter().filter(|c| c.0).count();
-        no_box += strat.saturating_sub(r.stop_laps.len());
+        no_box += strat.saturating_sub(r.stop_laps.len() + r.retired_no_box as usize);
     }
     if no_box != 0 {
-        fail("strategy cars at the backstop", format!("{no_box}"));
+        fail("strategy cars at the backstop (running cars, P1)", format!("{no_box}"));
     }
     let fail4 = arms.iter().filter(|r| r.failing.contains(&4)).count();
     if !(fail4 as f64 <= 0.25 * n_arms) {
@@ -951,15 +964,17 @@ fn c6_certain_fails(get: &dyn Fn(u64, &str) -> Option<C6Race>) -> Vec<String> {
 }
 
 /// The rows `c6_certain_fails` judges (their pool names).
-const C6_JUDGED: [&str; 22] = [
+const C6_JUDGED: [&str; 24] = [
     "10.3 hard criteria, every strategy race",
     "10.3 hard criteria, half-field races",
     "pit-merge contact races (relaxed, 13.1 item 4)",
-    "Beached, episodes over 60 s or open (zero)",
+    "episodes open at the finish, not Beached (zero)",
+    "races with a Beached car or an episode over 60 s (relaxed, P1)",
+    "Beached or over 60 s on the pairs (relaxed, P1)",
     "criteria 2, 11, 12 on the pairs (relaxed, 13.1 item 1)",
     "criteria 2, 11, 12, all strategy arms (relaxed, 13.1 item 1)",
     "pit-entry excursions (13.1 item 2): per race <= 7, mean <= 4.0, each <= 7.0 s",
-    "strategy cars at the backstop",
+    "strategy cars at the backstop (running cars, P1)",
     "criterion 4, all strategy arms (relaxed, 12.2)",
     "ServedOffMark",
     "Unserved",
@@ -1155,6 +1170,8 @@ fn c6_union(x: &C6Race, y: &C6Race) -> C6Race {
     r.contact_runs += y.contact_runs;
     r.beached += y.beached;
     r.long_or_open += y.long_or_open;
+    r.long += y.long;
+    r.open += y.open;
     r.merge_contact |= y.merge_contact;
     r.excursions.extend(y.excursions.iter().copied());
     r.contacts.extend(y.contacts.iter().copied());
@@ -1268,7 +1285,14 @@ struct C6Race {
     excursions: Vec<(f64, f64)>,
     /// Episodes over 60 s plus those open at the finish.
     long_or_open: f64,
+    /// Episodes over 60 s only (proposal P1).
+    long: f64,
+    /// Episodes open at the finish, Beached cars excluded (proposal P1: stays zero).
+    open: f64,
     beached: f64,
+    /// Strategy cars retired without a box decision (proposal P1: not counted at the backstop
+    /// or among the ended stops).
+    retired_no_box: f64,
     /// The `.digest` file, when written.
     digest: Option<String>,
 }
@@ -1304,8 +1328,16 @@ fn c6_read_in(dir: &std::path::Path, n: u64, arm: &str) -> C6Race {
             .unwrap_or_else(|_| panic!("{label}.{ext}"))
     };
     let mut r = C6Race::default();
+    let mut strat_ids: Vec<u32> = Vec::new();
+    let mut boxed: Vec<u32> = Vec::new();
+    let mut retired: Vec<u32> = Vec::new();
     for l in read("strat").lines() {
         if l.starts_with("CAR ") {
+            if c6_num_after(l, " arm ") == Some(1.0) {
+                if let Some(id) = l[4..].split_whitespace().next().and_then(|x| x.parse().ok()) {
+                    strat_ids.push(id);
+                }
+            }
             let a = c6_num_after(l, " arm ").unwrap() == 1.0;
             let pre = c6_num_after(l, " pre ").unwrap() as i64;
             let fin = c6_num_after(l, " final ").unwrap() as i64;
@@ -1315,6 +1347,9 @@ fn c6_read_in(dir: &std::path::Path, n: u64, arm: &str) -> C6Race {
             r.cars.push((a, pre, fin, cz, [v[0], v[1], v[2]]));
         } else if l.starts_with("BOX ") {
             r.stop_laps.push(c6_num_after(l, " lap ").unwrap() as u32);
+            if let Some(id) = c6_num_after(l, "BOX car ") {
+                boxed.push(id as u32);
+            }
             if l.contains("Undercut") {
                 r.undercut_attempts += 1;
             }
@@ -1331,8 +1366,9 @@ fn c6_read_in(dir: &std::path::Path, n: u64, arm: &str) -> C6Race {
             }
             if num == 11 {
                 r.episodes = c6_num_after(l, "-- episodes ").unwrap_or(0.0);
-                r.long_or_open = c6_num_after(l, "(120 s after a Crawl) ").unwrap_or(0.0)
-                    + c6_num_after(l, "open at the finish ").unwrap_or(0.0);
+                r.long = c6_num_after(l, "(120 s after a Crawl) ").unwrap_or(0.0);
+                r.open = c6_num_after(l, "open at the finish ").unwrap_or(0.0);
+                r.long_or_open = r.long + r.open;
                 for part in l.split("; ") {
                     if let (Some(s), Some(d)) = (c6_num_after(part, " s "), c6_num_after(part, " dur ")) {
                         if part.contains("car ") && part.contains(" tick ") {
@@ -1344,6 +1380,13 @@ fn c6_read_in(dir: &std::path::Path, n: u64, arm: &str) -> C6Race {
             if num == 12 {
                 r.big = c6_num_after(l, "episodes with a peak > 8 m ").unwrap_or(0.0);
                 r.beached = c6_num_after(l, "Beached cars ").unwrap_or(0.0);
+            }
+            if num == 7 {
+                if let Some(i) = l.find("-- retired [") {
+                    let rest = &l[i + "-- retired [".len()..];
+                    let list = &rest[..rest.find(']').unwrap_or(0)];
+                    retired = list.split(", ").filter_map(|x| x.trim().parse().ok()).collect();
+                }
             }
         }
         if let Some(t) = l.strip_prefix("  tick ").filter(|t| t.contains(" depth ") && !t.contains("attributable contact")) {
@@ -1363,6 +1406,10 @@ fn c6_read_in(dir: &std::path::Path, n: u64, arm: &str) -> C6Race {
         .map(|x| x.parse().unwrap())
         .collect();
     r.digest = std::fs::read_to_string(dir.join(format!("{label}.digest"))).ok();
+    r.retired_no_box = strat_ids
+        .iter()
+        .filter(|id| retired.contains(id) && !boxed.contains(id))
+        .count() as f64;
     r
 }
 
@@ -1434,9 +1481,23 @@ fn c6_pool_rows(get: &dyn Fn(u64, &str) -> C6Race) -> (Vec<(String, bool, String
         let others = r.excursions.iter().filter(|e| !in_entry(e.0)).count();
         r.failing.contains(&2) || r.failing.contains(&12) || others > 6
     };
-    let zero = |r: &C6Race| r.beached + r.long_or_open;
-    let z: f64 = arms.iter().map(zero).sum();
-    row("Beached, episodes over 60 s or open (zero)", z == 0.0, format!("{z}"));
+    // Proposal P1 (user's decision 2026-11-13, a relaxation chosen after seeing results; from
+    // the seventh acceptance on): Beached and over-60 s become a race rate; open stays zero.
+    let open: f64 = arms.iter().map(|r| r.open).sum();
+    row("episodes open at the finish, not Beached (zero)", open == 0.0, format!("{open}"));
+    let serious = |r: &C6Race| r.beached + r.long > 0.0;
+    let zs = arms.iter().filter(|r| serious(r)).count();
+    row(
+        "races with a Beached car or an episode over 60 s (relaxed, P1)",
+        zs <= 2,
+        format!("{zs} of {}", arms.len()),
+    );
+    let (zp, zc) = (all.iter().filter(|r| serious(r)).count(), none.iter().filter(|r| serious(r)).count());
+    row(
+        "Beached or over 60 s on the pairs (relaxed, P1)",
+        zp <= zc + 1,
+        format!("strategy {zp}, control {zc}"),
+    );
     let fa_r = all.iter().filter(|r| rate_fail(r)).count();
     let fn_r = none.iter().filter(|r| rate_fail(r)).count();
     row(
@@ -1468,9 +1529,9 @@ fn c6_pool_rows(get: &dyn Fn(u64, &str) -> C6Race) -> (Vec<(String, bool, String
     let mut no_box = 0;
     for r in &arms {
         let strat = r.cars.iter().filter(|c| c.0).count();
-        no_box += strat.saturating_sub(r.stop_laps.len());
+        no_box += strat.saturating_sub(r.stop_laps.len() + r.retired_no_box as usize);
     }
-    row("strategy cars at the backstop", no_box == 0, format!("{no_box}"));
+    row("strategy cars at the backstop (running cars, P1)", no_box == 0, format!("{no_box}"));
     let fail4 = arms.iter().filter(|r| r.failing.contains(&4)).count();
     row(
         "criterion 4, all strategy arms (relaxed, 12.2)",
@@ -1492,7 +1553,12 @@ fn c6_pool_rows(get: &dyn Fn(u64, &str) -> C6Race) -> (Vec<(String, bool, String
             format!("{} of {} stops (limit {})", pit[k], pit[5], limits[k]),
         );
     }
-    row("ended stops", pit[5] == 288, format!("{}", pit[5]));
+    let retired_all: f64 = all.iter().map(|r| r.retired_no_box).sum();
+    row(
+        "ended stops (running cars, P1)",
+        pit[5] as f64 + retired_all == 288.0,
+        format!("{} (+ {retired_all} retired before a stop)", pit[5]),
+    );
     let cz = all
         .iter()
         .flat_map(|r| r.cars.iter().map(|c| c.3))
