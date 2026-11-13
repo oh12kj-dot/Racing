@@ -36,6 +36,9 @@ rm -rf "$out/running" "$out/FAILFAST"
 mkdir -p "$out/running" "$out/6b"
 start=$(date +%s)
 : > "$out/started"
+# The 6C race directory the test binary writes (C6_DIR in pb2_acceptance.rs), for REPLAY_FROM.
+C6D=$(sed -n 's/^const C6_DIR: &str = "\(.*\)";/\1/p' crates/sim-core/tests/pb2_acceptance.rs)
+export C6D
 abs() { (cd "$1" && pwd -W 2>/dev/null || pwd); }
 export PB2_6C_SINCE="$(abs "$out")/started"
 if [ -n "$AUTO" ]; then
@@ -109,7 +112,7 @@ FF_T=$FF_T EXE="$exe" OUT="$out" OUTABS="$(abs "$out")" SET="$SET" FAILFAST=${FA
   if [ -n "$REPLAY_FROM" ]; then
     # Launcher test only: the race "runs" by copying its recorded files, the .digest last.
     lab=$(printf "6c_%02d_%s" "${name%,*}" "${name#*,}")
-    d=${PB2_6C_DIR:-target/pb2-accept-6c7}
+    d=${PB2_6C_DIR:-target/$C6D}
     mkdir -p "$d"
     for e in pitrow strat summary.txt; do cp "$REPLAY_FROM/$lab.$e" "$d/"; done
     sleep 1

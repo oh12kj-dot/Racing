@@ -456,6 +456,7 @@ impl<'a> MirrorTable<'a> {
 /// speed ([`LeadMode::Normal`]) or the mirror braking model ([`LeadMode::Mirror`]), and `v_acc` the
 /// speed reached by accelerating from `v_c` with the envelope's longitudinal acceleration at the
 /// lead's own speed and curvature (never negative).
+#[cfg(test)]
 pub(crate) fn lead_trajectory(
     ctx: &PredictCtx<'_>,
     track: &Track,
@@ -471,7 +472,7 @@ pub(crate) fn lead_trajectory(
 /// [`LeadMode::Normal`] it keeps that deceleration for [`T_KEEP_BRAKING_S`] (its speed is at most
 /// `v_c - decel t` then), and accelerates again only from the speed it has braked to. A driver
 /// expects a car he sees braking to go on braking, not to return at once to the profile.
-/// `decel = 0` is bitwise [`lead_trajectory`]; [`LeadMode::Mirror`] ignores it.
+/// `decel = 0` is bitwise `lead_trajectory` (test-only); [`LeadMode::Mirror`] ignores it.
 pub(crate) fn lead_trajectory_braking(
     ctx: &PredictCtx<'_>,
     track: &Track,

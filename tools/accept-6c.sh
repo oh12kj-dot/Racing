@@ -16,11 +16,14 @@
 # <out-dir>/FAILFAST (race, rows, detail). Queued races then exit at once; running ones finish.
 out=$1
 jobs=${2:-8}
+# The 6C race directory the test binary writes (C6_DIR in pb2_acceptance.rs), for REPLAY_FROM.
+C6D=$(sed -n 's/^const C6_DIR: &str = "\(.*\)";/\1/p' crates/sim-core/tests/pb2_acceptance.rs)
+export C6D
 mkdir -p "$out"
 rm -rf "$out/running"
 mkdir -p "$out/running"
 # Start stamp: the interim check counts only races finished after it (older files of an earlier
-# acceptance in target/pb2-accept-6c6 are never read as finished).
+# acceptance in the C6_DIR of pb2_acceptance.rs are never read as finished).
 : > "$out/started"
 export PB2_6C_SINCE="$(cd "$out" && pwd -W 2>/dev/null || pwd)/started"
 if [ -n "$AUTO" ]; then
@@ -45,7 +48,7 @@ FAILFAST=${FAILFAST:-0} OUT="$out" xargs -P "$jobs" -I{} sh -c '
   if [ -n "$REPLAY_FROM" ]; then
     # Launcher test only: the race "runs" by copying its recorded files, the .digest last.
     job={}; lab=$(printf "6c_%02d_%s" "${job%,*}" "${job#*,}")
-    d=target/pb2-accept-6c6
+    d=${PB2_6C_DIR:-target/$C6D}
     mkdir -p "$d"
     for e in pitrow strat summary.txt; do cp "$REPLAY_FROM/$lab.$e" "$d/"; done
     sleep 1

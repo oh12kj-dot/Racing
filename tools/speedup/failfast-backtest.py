@@ -3,7 +3,8 @@
 For each run directory under docs/evidence/phase-6c (the first acceptance at the top level,
 run2..run6), rebuilds the per-race inputs `c6_read` reads (`<label>.summary.txt` from the
 `CRITERION` lines of races.txt, `<label>.strat` as recorded, an empty `.pitrow`) in
-target/pb2-accept-6c6 (the directory the test binary reads; this overwrites what is there), runs
+target/<C6_DIR of pb2_acceptance.rs> (the directory the test binary reads; this overwrites what is
+there), runs
 `pb2_6c_failfast` for every race, and prints the hits in the launch order of tools/accept-6c.sh.
 
 Usage: python -I tools/speedup/failfast-backtest.py <pb2_acceptance exe>
@@ -16,7 +17,9 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EVID = os.path.join(ROOT, "docs", "evidence", "phase-6c")
-DIR = os.path.join(ROOT, "target", "pb2-accept-6c6")
+DIR = os.path.join(ROOT, "target", re.search(
+    r'^const C6_DIR: &str = "(.*)";', open(os.path.join(ROOT, "crates", "sim-core", "tests", "pb2_acceptance.rs"),
+    encoding="utf-8").read(), re.M).group(1))
 ORDER = ["1,again"] + ["%d,%s" % (n, a) for n in range(1, 13) for a in ("all", "odd", "even")] \
     + ["%d,none" % n for n in range(1, 13)]
 

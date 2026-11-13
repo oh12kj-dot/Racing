@@ -293,7 +293,6 @@ impl Controller {
         Arc::clone(&self.lateral)
     }
 
-    /// 現在ギア（読み出し）。
     /// Keeps the steering state on the value the pit bay tracker applies, so the hand-back is
     /// no step (`docs/phase-6b-pit-procedure.md` section 6; D2). Used only under a pit call.
     pub(crate) fn sync_steer(&mut self, applied: f64) {
@@ -302,10 +301,12 @@ impl Controller {
         self.delta_hat = -applied * self.max_steer_angle;
     }
 
+    /// The steering state `(prev_steer, steer_filt, delta_hat)` (read-only, for diagnostics).
     pub(crate) fn steer_state(&self) -> (f64, f64, f64) {
         (self.prev_steer, self.steer_filt, self.delta_hat)
     }
 
+    /// 現在ギア（読み出し）。
     pub fn gear(&self) -> i8 {
         self.current_gear
     }
