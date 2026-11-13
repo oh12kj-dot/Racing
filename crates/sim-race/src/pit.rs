@@ -168,6 +168,13 @@ struct Car {
     progress_s: f64,
     progress_tick: u64,
     wants_retire: bool,
+    /// The controller's paused total at the call, at the zone entry and at the last progress
+    /// (6B Open 10: the deadlines count only time in which the race runs).
+    paused_at_call: u64,
+    paused_at_zone: u64,
+    paused_at_progress: u64,
+    /// An UnsafeRelease was reported for the current release (at most one per release).
+    unsafe_reported: bool,
 }
 
 /// Pit race control of a field.
@@ -178,6 +185,9 @@ pub struct PitControl {
     length: f64,
     cars: Vec<Car>,
     violations: Vec<(u64, usize, PitViolation)>,
+    /// Ticks so far in which the race did not run ([`PitControl::update_running`]).
+    paused: u64,
+    last_tick: Option<u64>,
 }
 
 impl PitControl {
@@ -206,10 +216,16 @@ impl PitControl {
                     progress_s: 0.0,
                     progress_tick: 0,
                     wants_retire: false,
+                    paused_at_call: 0,
+                    paused_at_zone: 0,
+                    paused_at_progress: 0,
+                    unsafe_reported: false,
                 };
                 n
             ],
             violations: Vec::new(),
+            paused: 0,
+            last_tick: None,
         }
     }
 
@@ -221,11 +237,30 @@ impl PitControl {
         )
     }
 
-    /// One tick. `green_tick` is the green flag's tick, `None` before it.
+    /// One tick of a running race: [`PitControl::update_running`] with `running == true`.
     pub fn update(&mut self, tick: u64, green_tick: Option<u64>, cars: &[PitCarInput]) {
+        self.update_running(tick, green_tick, true, cars);
+    }
+
+    /// One tick. `green_tick` is the green flag's tick, `None` before it. `running` is whether
+    /// the race runs (`RaceState::Green`). While it does not (all cars held), the deadlines
+    /// (reaching the zone, the stop, stuck after the release) and the stopped-outside count do
+    /// not advance (6B Open 10). With `running` always true this is the earlier rule, bit for bit.
+    pub fn update_running(
+        &mut self,
+        tick: u64,
+        green_tick: Option<u64>,
+        running: bool,
+        cars: &[PitCarInput],
+    ) {
         let Some(green) = green_tick else {
             return;
         };
+        if !running {
+            self.paused += tick.saturating_sub(self.last_tick.unwrap_or(tick));
+        }
+        self.last_tick = Some(tick);
+        let paused = self.paused;
         let t_s = tick.saturating_sub(green) as f64 / self.rules.ticks_per_s;
         for i in 0..self.cars.len() {
             let c = cars[i];
@@ -264,6 +299,7 @@ impl PitControl {
                         let car = &mut self.cars[i];
                         car.state = PitState::Called;
                         car.called_tick = Some(tick);
+                        car.paused_at_call = paused;
                         car.services_at_call = c.services_done;
                     }
                 }
@@ -274,13 +310,18 @@ impl PitControl {
                     let stopped = c.speed < STOPPED_MPS;
                     let ds = -d_box;
                     let per_s = self.rules.ticks_per_s;
-                    if self.def.in_limit_zone(c.s, self.length) {
-                        self.cars[i].zone_entered.get_or_insert(tick);
+                    if self.def.in_limit_zone(c.s, self.length)
+                        && self.cars[i].zone_entered.is_none()
+                    {
+                        self.cars[i].zone_entered = Some(tick);
+                        self.cars[i].paused_at_zone = paused;
                     }
                     let car = &mut self.cars[i];
+                    let held_since_call = paused - car.paused_at_call;
                     if car.zone_entered.is_none()
                         && car.called_tick.is_some_and(|k| {
-                            tick.saturating_sub(k) as f64 >= REACH_ZONE_DEADLINE_S * per_s
+                            tick.saturating_sub(k).saturating_sub(held_since_call) as f64
+                                >= REACH_ZONE_DEADLINE_S * per_s
                         })
                     {
                         car.wants_retire = true;
@@ -292,7 +333,7 @@ impl PitControl {
                     }
                     let near_outside = stopped && !in_box && ds.abs() <= NEAR_BOX_M;
                     self.cars[i].stopped_outside_ticks = if near_outside {
-                        self.cars[i].stopped_outside_ticks + 1
+                        self.cars[i].stopped_outside_ticks + u64::from(running)
                     } else {
                         0
                     };
@@ -312,9 +353,10 @@ impl PitControl {
                             StopOutcome::ServedOffMark
                         }
                     };
-                    let deadline = car
-                        .zone_entered
-                        .is_some_and(|z| (tick - z) as f64 >= STOP_DEADLINE_S * per_s);
+                    let held_since_zone = paused - car.paused_at_zone;
+                    let deadline = car.zone_entered.is_some_and(|z| {
+                        (tick - z).saturating_sub(held_since_zone) as f64 >= STOP_DEADLINE_S * per_s
+                    });
                     if stopped && in_box && service_done && waited && self.lane_clear(i, tick, cars)
                     {
                         self.release(i, tick, c.s, served(class));
@@ -340,8 +382,13 @@ impl PitControl {
                 PitState::Released => {
                     if let Some(released) = self.cars[i].released_tick {
                         let watch = (UNSAFE_WATCH_S * self.rules.ticks_per_s) as u64;
-                        if tick - released <= watch && self.car_alongside(i, cars) {
-                            self.cars[i].released_tick = Some(released.saturating_sub(watch + 1));
+                        // At most one report per release; `released_tick` stays the release's
+                        // own tick (6B Open 2).
+                        if !self.cars[i].unsafe_reported
+                            && tick - released <= watch
+                            && self.car_alongside(i, cars)
+                        {
+                            self.cars[i].unsafe_reported = true;
                             self.violations.push((tick, i, PitViolation::UnsafeRelease));
                         }
                     }
@@ -349,7 +396,10 @@ impl PitControl {
                     if (c.s - car.progress_s).abs() >= STUCK_MOVE_M {
                         car.progress_s = c.s;
                         car.progress_tick = tick;
-                    } else if (tick - car.progress_tick) as f64 >= STUCK_S * self.rules.ticks_per_s
+                        car.paused_at_progress = paused;
+                    } else if (tick - car.progress_tick).saturating_sub(paused - car.paused_at_progress)
+                        as f64
+                        >= STUCK_S * self.rules.ticks_per_s
                     {
                         car.wants_retire = true;
                     }
@@ -370,9 +420,11 @@ impl PitControl {
         let car = &mut self.cars[i];
         car.state = PitState::Released;
         car.released_tick = Some(tick);
+        car.unsafe_reported = false;
         car.outcome = Some(outcome);
         car.progress_s = s;
         car.progress_tick = tick;
+        car.paused_at_progress = self.paused;
         if outcome != StopOutcome::Unserved {
             car.stops += 1;
         }
@@ -869,6 +921,71 @@ mod tests {
         assert_eq!(c.state(0), PitState::Released);
         c.update(1142, Some(0), &[car(2, 820.0, -6.0, 50.0, 1), far]);
         assert_eq!(c.state(0), PitState::Done);
+    }
+
+    #[test]
+    fn an_unsafe_release_is_reported_once_and_keeps_the_release_tick() {
+        // 6B Open 2: the report no longer rewrites `released_tick`.
+        let mut c = called(2);
+        let (box_s, _) = c.box_of(0);
+        let far = car(1, 1000.0, 0.0, 40.0, 0);
+        for k in 0..130 {
+            c.update(1001 + k, Some(0), &[car(1, box_s, 20.0, 0.0, 1), far]);
+        }
+        assert_eq!(c.state(0), PitState::Released);
+        let released = c.released_tick(0).unwrap();
+        for k in 0..60 {
+            c.update(
+                1131 + k,
+                Some(0),
+                &[car(1, box_s, 18.0, 3.0, 1), car(1, box_s, 17.0, 16.0, 0)],
+            );
+        }
+        assert_eq!(c.released_tick(0), Some(released));
+        let n = c
+            .violations()
+            .iter()
+            .filter(|v| v.2 == PitViolation::UnsafeRelease)
+            .count();
+        assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn the_deadline_to_reach_the_zone_does_not_run_while_the_race_is_held() {
+        // 6B Open 10: called at 1000, held (race not running) for 200 s, then running.
+        let mut c = called(1);
+        let me = car(1, 3400.0, 0.0, 0.0, 0);
+        let held = 200 * 60;
+        for k in 1001..=(1000 + held) {
+            c.update_running(k, Some(0), false, &[me]);
+        }
+        assert!(!c.wants_retire(0), "held time does not count");
+        for k in (1001 + held)..(1000 + held + 180 * 60) {
+            c.update_running(k, Some(0), true, &[me]);
+            assert!(!c.wants_retire(0), "tick {k}");
+        }
+        c.update_running(1000 + held + 180 * 60, Some(0), true, &[me]);
+        assert!(c.wants_retire(0), "180 s of running race");
+    }
+
+    #[test]
+    fn the_stop_deadline_does_not_run_while_the_race_is_held() {
+        let mut c = called(2);
+        let (box_s, _) = c.box_of(0);
+        let me = car(1, box_s, 20.0, 0.0, 1);
+        let traffic = car(1, box_s - 20.0, 15.0, 16.0, 0);
+        let z = 2000u64;
+        let held = 60 * 60;
+        c.update_running(z, Some(0), true, &[me, traffic]);
+        for k in 1..=held {
+            c.update_running(z + k, Some(0), false, &[me, traffic]);
+        }
+        for k in (held + 1)..(held + 180 * 60) {
+            c.update_running(z + k, Some(0), true, &[me, traffic]);
+        }
+        assert_eq!(c.state(0), PitState::Called, "60 s held do not count");
+        c.update_running(z + held + 180 * 60, Some(0), true, &[me, traffic]);
+        assert!(c.forced_release(0));
     }
 
     #[test]

@@ -31,6 +31,15 @@ pub enum RaceState {
     RedFlag,
 }
 
+impl RaceState {
+    /// Whether the race runs after the start: `Green` or `Finished` (cars not held by the
+    /// state). `Aborted`, `SafetyCar` and `RedFlag` hold or neutralise the field, so the pit
+    /// deadlines do not run then (6B Open 10, [`crate::PitControl::update_running`]).
+    pub fn race_runs(self) -> bool {
+        matches!(self, RaceState::Green | RaceState::Finished)
+    }
+}
+
 /// [`RaceControl::try_transition`] が許さない遷移を試みた。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TransitionError {

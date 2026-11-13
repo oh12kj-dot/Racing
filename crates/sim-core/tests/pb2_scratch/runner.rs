@@ -1870,7 +1870,14 @@ pub fn run(opts: &RunOptions) -> RunResult {
                 s: e.coord.s,
             })
             .collect();
+        let retired_before: Vec<bool> = (0..N).map(|i| rc.is_retired(i)).collect();
         rc.update(tick, &snapshots);
+        // Retirements by race control's own rule (the stall rule), logged with their tick
+        // (6C Open 6; read-only).
+        for i in (0..N).filter(|&i| !retired_before[i] && rc.is_retired(i)) {
+            writeln!(log, "tick {tick}: car {i} retired by race control (stall), s {:.1}", snapshots[i].s)
+                .unwrap();
+        }
         // Read-only trace for diagnosis: PB2_FIELD_TRACE = "from,to,every".
         if let Some((from, to, every)) = trace {
             if tick >= from && tick <= to && (tick - from) % every == 0 {
@@ -1908,6 +1915,7 @@ pub fn run(opts: &RunOptions) -> RunResult {
             if let Some(w) = strategy_wiring.as_mut() {
                 w.update(&mut world, p, green_tick, &|i| retired[i]);
             }
+            p.race_running = rc.state().race_runs();
             p.update(&mut world, green_tick, &|i| retired[i]);
             if green_tick.is_some_and(|g| tick == g + 1490 * 60) {
                 rank_pre = Some(rank_order(&world));
@@ -2122,10 +2130,20 @@ pub fn run(opts: &RunOptions) -> RunResult {
                         line_t,
                         world.track().frame_at(e.coord.s).width_left
                     );
+                    // The true heading error against the racing line (the perceived one is `he`):
+                    // body yaw - track tangent yaw - the line's heading offset at s.
+                    let psi_true = {
+                        let s = world.track().wrap_s(e.coord.s);
+                        let tan = world.track().frame_at(s).tangent;
+                        let off = world
+                            .racing_line_of_spec(&e.vehicle.params().name)
+                            .map_or(0.0, |l| l.trajectory().heading_offset_at(s));
+                        sim_math::wrap_angle(st.yaw() - (-tan.z).atan2(tan.x) - off)
+                    };
                     eprintln!(
                         "D {tick} c{c} gw {:?} s {:.2} t {:.3} v {:.2} he {:.3} psi_true {:.3} st {:.4} sr {:.4} sf {:.4} dh {:.4} th {:.2} br {:.2} slipR {:.3} rej {:?} phase {:?} ctl {:?} mode {:?} gs ({:.1},{:.1}) gap {:?} av {:?}",
                         d.pit_give_way(), e.coord.s, e.coord.t, st.forward_speed(),
-                        d.perceived().heading_error, d.perceived().heading_error,
+                        d.perceived().heading_error, psi_true,
                         u.steer, ps, sf, dh, u.throttle, u.brake,
                         st.wheels[sim_vehicle::WheelIndex::RearLeft as usize].slip_ratio,
                         d.rejoin_status(), d.pit_phase(),

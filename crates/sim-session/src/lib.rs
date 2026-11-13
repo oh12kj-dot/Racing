@@ -270,6 +270,9 @@ struct PitWiring {
     held_call: Vec<bool>,
     requested: Vec<bool>,
     retired_on_pit: Vec<u32>,
+    /// Whether the race runs (cars not held by the race state; 6B Open 10). Set by the caller
+    /// before `update`; true by default.
+    race_running: bool,
 }
 
 impl PitWiring {
@@ -282,6 +285,7 @@ impl PitWiring {
             held_call: vec![false; n],
             requested: vec![false; n],
             retired_on_pit: vec![0; n],
+            race_running: true,
         }
     }
 
@@ -300,7 +304,7 @@ impl PitWiring {
                 retired: retired(i),
             })
             .collect();
-        self.ctl.update(tick, green, &inputs);
+        self.ctl.update_running(tick, green, self.race_running, &inputs);
         for i in 0..inputs.len() {
             let id = VehicleId(i);
             let called = self.ctl.is_called(i);
@@ -663,6 +667,7 @@ impl RaceSession {
         if let Some(w) = self.strategy.as_mut() {
             w.update(&mut self.world, &mut self.pit, self.green_tick, &|i| retired[i]);
         }
+        self.pit.race_running = self.rc.state().race_runs();
         self.pit
             .update(&mut self.world, self.green_tick, &|i| retired[i]);
         self.pit.race_control(&mut self.world, &mut self.rc, tick);
