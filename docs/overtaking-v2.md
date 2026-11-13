@@ -431,6 +431,33 @@ Mean 0.5 per race, outside 4-40. Refusals are again almost all "not in tow" (70 
   changes the field's behaviour well beyond overtaking.
 Step 3's code stays (commits off by default, no race moves).
 
+## 6.11 Step 4: mistakes under pressure (study 3.4, M5) (Opus; the user chose (b), 2026-11-14)
+
+The user keeps the 4-40 band and asks for the causes of pace inversions, smallest first: mistakes
+under pressure, then a driver pace spread, then the lead's defence. Randomness acts on causes only.
+
+**Design.**
+- **Pressure, perceived:** a car perceives a car behind it, nearly in line (`|t_c - t_ego| < 3 m`), at
+  a bumper time gap of at most 0.6 s (the measured Pressure gap is about 0.63 s). The level rises 0 to 1
+  over 10 s of continuous pressure and falls back to 0 over 5 s without it.
+- **Mistake, a cause:** at the entry of each braking zone (the reference profile starts to fall at the
+  driver's station), with probability `p = 0.04 * level * (0.5 + (1 - consistency))` the driver brakes
+  late: the existing `mistake_brake_bias` is set to `-U(0.10, 0.25)` (it decays with `TAU_MISTAKE`
+  1.2 s). The physics decides the cost (deep entry, slower apex, sometimes wide). Own RNG stream
+  (`derive("pressure_mistake")`); the existing mistake stream is untouched. Only the controls change.
+- **Switch:** on together with the attack commits (one overtaking-v2 switch,
+  `set_attack_commits_enabled`), so the default races stay bitwise until an acceptance.
+- Kept: step 3 (C1, R1).
+
+**Preregistered (before any seed).** Exploration seeds `0x0E20_000D..0E` (mixed), `0x0E20_000F..10`
+(R2), arm All, 60 min, `PB2_ATTACK=1`. Rows: 6.3 (passes 4-40, >= 40 % in braking zones, success
+10-70 %, contact per attempt <= 10 %, major <= 0.5 per race), plus:
+- incident criteria 2, 4, 11 or 12 failing in at most 1 of the 4 races;
+- lap times (laps 3.., per car): the spread of the per-car medians <= 3 % of the fastest median, and the
+  mean of (median - best) <= 2.5 s (now 1.6 % and about 1.3-2.3 s);
+- pressure mistakes per race: reported.
+First check: the two-car fixtures S-03, S-04, S-09, S-10 still pass.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter
