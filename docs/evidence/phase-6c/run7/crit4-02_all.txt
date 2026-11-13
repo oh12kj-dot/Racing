@@ -1,0 +1,4 @@
+criterion 4 (blue flag): FAIL -- flags 42; episodes started 6 completed 6 (ordinary or deadline Return 6); attributable contact ticks 7; in-window monitor events 0; (Stage C criterion 5, the flag-free digest, is checked by the regular suite
+attributable contacts: ticks 7 runs 1
+  tick 104403: attributable contact cars 12-23 depth 0.030 at s=3285.6 (participants ab)
+monitors in window: ref_not_converged=0 wheel_not_converged=0 wheel_out_of_limits=0 non_finite=0 recoveries=0 teleports=0 max_ref_iterations=5 max_wheel_iterations=6 checked_car_ticks=9344 first_event=None

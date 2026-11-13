@@ -1,8 +1,26 @@
-# Phase 6C results — NOT ACCEPTED: six acceptances failed (2026-11-11)
+# Phase 6C results — NOT ACCEPTED: seven acceptances failed (2026-11-13)
 
 Contract: [phase-6c-strategy.md](phase-6c-strategy.md), ADR-0016. Frozen at c69cda1, before any acceptance seed ran. Evidence: `docs/evidence/phase-6c/`. Nothing here is pushed.
 
 **Status: not accepted. Goes to the user under the stop rule, with no amendment.** One preregistered row failed. One half-field race collapsed: all 24 cars retired. The independent audit: **REJECTED as acceptance, the strategist's boundaries sound.** Its recommendation, adopted: an amendment to the strategist would be tuning after the freeze that hides a defect elsewhere, and the fix is outside the scope granted.
+
+## Seventh acceptance (2026-11-13): one row failed, criterion 4 on the pairs
+
+Code e415407: section 18 (a lead seen braking is expected to keep braking for 1 s) fixed 6B's 6A R2 hairpin chain, and 6B's set passed 18 of 18. Numbers: section 19, which is section 13 with the user's P1. Seeds `0x6C0A_0061..6C`. Evidence `docs/evidence/phase-6c/run7/`.
+- **Failed:** races failing criterion 4, strategy 3 against control 0 (limit control + 2). The failures are grazes of 0.012-0.137 m in lapping encounters, and one multi-car incident in 12 all, with no retirement.
+- **Passed, every other row:**
+  - the hard criteria;
+  - the P1 rows (0 Beached, 0 over 60 s, 0 open);
+  - criteria 2, 11 and 12 (0 of 36);
+  - 288 stops with no rated event;
+  - peaks 2 against 0;
+  - contact incidents 16 against 10;
+  - rerun digest;
+  - perf 0.982 on CPU time;
+  - **does it pay, +0.347 (se 0.145)**.
+- **Reading (Opus):** strategy all-field races had 417 blue flags against 132 in the controls. Per flag the failure rate is the same within the noise. Across acceptances 2-7 the row stands at 17 against 3. No defect is identified. Whether to accept with this row failing, or to change the row, goes to the user.
+
+**Does it pay across acceptances: +0.38, +0.257, +0.181, +0.201, +0.028, +0.347.**
 
 ## After the sixth (2026-11-11, later): the predictor redesigned, one check failed, no seventh run yet
 

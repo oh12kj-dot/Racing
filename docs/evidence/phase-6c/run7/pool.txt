@@ -1,0 +1,73 @@
+warning: function `lead_trajectory` is never used
+   --> crates\sim-driver\src\predictive.rs:459:15
+    |
+459 | pub(crate) fn lead_trajectory(
+    |               ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: missing documentation for a method
+   --> crates\sim-driver\src\controller.rs:309:5
+    |
+309 |     pub fn gear(&self) -> i8 {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+note: the lint level is defined here
+   --> crates\sim-driver\src\lib.rs:23:9
+    |
+ 23 | #![warn(missing_docs)]
+    |         ^^^^^^^^^^^^
+
+warning: `sim-driver` (lib) generated 2 warnings
+    Finished `release` profile [optimized] target(s) in 0.06s
+     Running tests\pb2_acceptance.rs (target\release\deps\pb2_acceptance-0a9f0726d71b845e.exe)
+
+running 1 test
+POOL 10.3 hard criteria, every strategy race: PASS -- []
+POOL 10.3 hard criteria, half-field races: PASS -- []
+POOL pit-merge contact races (relaxed, 13.1 item 4): PASS -- strategy 3 of 36, control 0 of 12
+POOL episodes open at the finish, not Beached (zero): PASS -- 0
+POOL races with a Beached car or an episode over 60 s (relaxed, P1): PASS -- 0 of 36
+POOL Beached or over 60 s on the pairs (relaxed, P1): PASS -- strategy 0, control 0
+POOL criteria 2, 11, 12 on the pairs (relaxed, 13.1 item 1): PASS -- strategy 0, control 0
+POOL criteria 2, 11, 12, all strategy arms (relaxed, 13.1 item 1): PASS -- 0 of 36
+POOL pit-entry excursions (13.1 item 2): per race <= 7, mean <= 4.0, each <= 7.0 s: PASS -- worst 6, mean 2.42, longest 5.2 s
+POOL strategy cars at the backstop (running cars, P1): PASS -- 0
+POOL criterion 4, all strategy arms (relaxed, 12.2): PASS -- 6 of 36
+POOL ServedOffMark: PASS -- 0 of 288 stops (limit 13)
+POOL Unserved: PASS -- 0 of 288 stops (limit 2)
+POOL UnsafeRelease: PASS -- 0 of 288 stops (limit 2)
+POOL pit contact: PASS -- 0 of 288 stops (limit 5)
+POOL forced: PASS -- 0 of 288 stops (limit 2)
+POOL ended stops (running cars, P1): PASS -- 288 (+ 0 retired before a stop)
+POOL call to zone <= 120 s: PASS -- largest 21.3 s
+POOL rerun digest: PASS -- 0xd77ce89c1599c63a 216000
+POOL races failing 4 (relaxed, 12.2): FAIL -- strategy 3, control 0
+POOL 1b episodes: PASS -- strategy 33, control 33
+POOL peaks > 8 m: PASS -- strategy 2, control 0
+POOL contact incidents after tick 1000 (relaxed, 13.1 item 3): PASS -- strategy 16, control 10
+POOL first two window laps: PASS -- 54.5 %
+POOL largest share on a lap: PASS -- 50.0 %
+POOL distinct stop laps: PASS -- least 4
+POOL undercut attempts: PASS -- 97
+POOL undercuts that worked: PASS -- 19.6 % of 97
+POOL mean |rank change|: PASS -- strategy 1.04, control 1.38
+POOL Push share: PASS -- 21.7 %
+POOL Normal share: PASS -- 74.6 %
+POOL Save share: PASS -- 3.7 %
+POOL does it pay: small edge, not shown (relaxed, 12.2): PASS -- +0.347 places, se 0.145, seeds [0.83, 0.25, 1.50, 0.42, -0.25, -0.17, 0.83, 0.00, -0.08, 0.25, 0.25, 0.33]
+INFO per car: +0.347 places, n 288, sd 2.17
+
+thread 'pb2_6c_pool' (15672) panicked at crates\sim-core\tests\pb2_acceptance.rs:1427:5:
+Phase 6C pool failed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test pb2_6c_pool ... FAILED
+
+failures:
+
+failures:
+    pb2_6c_pool
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 62 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p sim-core --test pb2_acceptance`

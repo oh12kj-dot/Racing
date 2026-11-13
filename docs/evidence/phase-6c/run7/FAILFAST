@@ -1,0 +1,1 @@
+after 12,none FAILFAST yes -- races failing 4 (relaxed, 12.2): strategy 3, control 0 (0 to run)

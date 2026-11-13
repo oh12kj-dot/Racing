@@ -597,3 +597,29 @@ Then section 19, the seventh acceptance. The scene replays of section 17 are not
 **Seeds:** `0x6C0A_0061..66` (R2 field) and `0x6C0A_0067..6C` (mixed), used by no earlier run. Dir `pb2-accept-6c7`, evidence `docs/evidence/phase-6c/run7/`.
 
 **Agreed before the run:** if only "does it pay" fails, it goes to the user and is not rerun. If the seventh passes, one independent Opus audit follows, covering the Hold changes and sections 17, 17.1 and 18.
+
+**Outcome of the seventh acceptance (2026-11-13): failed one row, criterion 4 on the pairs.** Evidence: `docs/evidence/phase-6c/run7/`.
+- The run was at e415407. The workspace had 871 passed and 0 failed, and all fixtures passed.
+- All 49 races ran. The interim stop fired only after the last one (`12,none`): "races failing 4" was strategy 3 against control 0, over the limit of control + 2. The pool was then run for information; it changes no verdict.
+- **Every other row passed**, including:
+  - the hard criteria in all 36 strategy-arm races;
+  - the P1 rows: 0 Beached cars, 0 episodes over 60 s, 0 open at the finish;
+  - criteria 2, 11 and 12, 0 of 36;
+  - the 288 stops with no rated event;
+  - backstop 0;
+  - criterion 4 over all arms, 6 of 36;
+  - peaks over 8 m, 2 against 0;
+  - contact incidents, 16 against 10;
+  - the rerun digest;
+  - perf on CPU time, 0.982;
+  - **does it pay, +0.347 (se 0.145)**.
+- **The three failing all-field races:**
+  - 2 all: one graze, 0.030 m.
+  - 4 all: two grazes, 0.065 m and 0.026 m.
+  - 12 all: a lapping incident at s 22-198. Cars 19, 21, 22 and 10 make three contacts, the deepest 0.137 m, and car 19 runs up to 1.3 m beyond the limits. No car retired and nothing was Beached.
+- **Exposure (Opus reading, no replay run):**
+  - The all-field strategy races had **417 blue flags against the controls' 132** (3.2x).
+  - At the strategy arms' rate per flag, the controls would be expected to have about 1 failing race; they had 0.
+  - Over acceptances 2-7 this row is 17 against 3 in 72 races each, consistent with the same exposure.
+  - The excess follows the number of lapping encounters the strategist's spread field creates. No defect is identified in the encounters themselves, so no fix inside 6C's scope is justified by this evidence.
+- **Goes to the user (`CLAUDE.md` section 4):** accepting with this row failing, or changing the row (for example, failures per flag against the control), is a criteria decision. No eighth acceptance is frozen. **Acceptance runs so far: seven, all failed under their own numbers.**
