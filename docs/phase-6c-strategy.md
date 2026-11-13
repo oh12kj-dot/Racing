@@ -623,3 +623,26 @@ Then section 19, the seventh acceptance. The scene replays of section 17 are not
   - Over acceptances 2-7 this row is 17 against 3 in 72 races each, consistent with the same exposure.
   - The excess follows the number of lapping encounters the strategist's spread field creates. No defect is identified in the encounters themselves, so no fix inside 6C's scope is justified by this evidence.
 - **Goes to the user (`CLAUDE.md` section 4):** accepting with this row failing, or changing the row (for example, failures per flag against the control), is a criteria decision. No eighth acceptance is frozen. **Acceptance runs so far: seven, all failed under their own numbers.**
+
+## 20. Eighth acceptance: re-acceptance after plan B and the easy notes, frozen before its seeds (Opus, 2026-11-13)
+
+**Why.** Plan B (every platform uses `libm`, `docs/phase-6d-native-wasm-bits.md`) moves every race from tick 0, so the 6B and 6C verdicts must be re-established on the new bits. It rides with the easy open notes, so there is one re-acceptance (the user's decision of 2026-11-13). Code at the commit of this section:
+- B1 (6B Open 2): an UnsafeRelease is reported once per release and no longer rewrites `released_tick`.
+- B2 (6B Open 10): the pit deadlines (reaching the zone, the stop, stuck) and the stopped-outside count do not run while the race is held (`RaceState::race_runs`: Green or Finished). Unreachable in these races (they stay Green), so it cannot move them.
+- B4 (audit N5): past-window narrowing step 0.25 → 0.15 m, below the 0.2 m clearance.
+- Plan B. B1, B2 and B4 alone moved no digest pin; plan B moved 10 (re-frozen, labelled, table in the plan B document).
+- Out of this batch: B3 (6B Open 8), B5 (audit N4), and the heavier notes.
+
+**Design A, preregistered (text of `docs/acceptance-design-a.md` section 2, copied by reference with these values):**
+- `<seeds>`: `0x6C0A_0071..76` (R2 field) and `0x6C0A_0077..7C` (mixed), used by no earlier run. Dir `pb2-accept-6c8`.
+- `<commit>`: the commit of this section. `<out>`: `target/run6c8`. Command: `SET=accept DESIGN=A FAILFAST=1 PERF=together AUTO=16 tools/accept-run.sh target/run6c8 16`.
+- Rows, interim stop, perf row and labels: sections 2.2-2.5 and 2.7 of that document, unchanged. Evidence: `docs/evidence/phase-6c/run8/`.
+- "Does it pay" is not measured (2.6: the strategist did not change).
+
+**Additions (Opus):**
+1. Native and WASM `state_digest` equal for seed 0x6C0A_0051, arm All, at ticks 0, 3600 and 96000. **Must pass**; checked before the run (plan B document).
+2. Threads: the 6B set and the acceptance races run with step pools resized during the race (`AUTO=16`), and `1,again` must equal `1,all` (the rerun digest row).
+3. tick/s before and after, native 1 and 8 threads, same machine: reported. A native slowdown over 15 % triggers the stop rule.
+4. Counters reported from the existing rows: UnsafeRelease and forced releases (pit pool, expected 0), stall retirements (runner log, now with their tick). The B4 narrowings and the largest wheel excess in a Hold past the window are not instrumented (labelled); the wheel-out-of-limits monitor rows of the criteria cover it.
+5. Results are compared with the earlier acceptances statistically, row by row, not seed by seed or bit by bit: every digest moved from tick 0.
+6. The 6B set is judged by its criteria; its digests are new and are recorded as the reference after this run (T1's old `0x9b66fb78d738444a` no longer applies).
