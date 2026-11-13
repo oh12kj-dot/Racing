@@ -175,6 +175,9 @@ fn stage0_passing_threshold() {
         // Time lost against the solo lap while behind within 1.5 s, by section [s]:
         // corner, braking, straight; and the time spent there.
         let (mut lost, mut spent) = ([0.0f64; 3], 0.0f64);
+        let mut cause_lost = [[0.0f64; 4]; 3];
+        let mut phases: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
+        let mut trace_left: u32 = if std::env::var("STAGE0_WHY").is_ok() && (delta - 1.0).abs() < 1e-9 { 400 } else { 0 };
         while w.vehicles()[0].laps_completed < DUEL_LAPS && tick < 60 * 900 {
             w.step_sim_tick();
             tick += 1;
@@ -227,7 +230,7 @@ fn stage0_passing_threshold() {
                     .collect();
                 println!("  lead decel/gear/throttle over the last 40 ticks: {}", a.join(" "));
             }
-            if !ahead && l.laps_completed >= 1 {
+            if !ahead && l.laps_completed >= 2 && f.laps_completed >= 2 {
                 let vf = f.vehicle.state().forward_speed();
                 let gap_s = (pos(l) - pos(f) - 4.8) / vf.max(1.0);
                 let b = ((f.coord.s.rem_euclid(len)) / BIN_M) as usize % nb;
@@ -246,8 +249,41 @@ fn stage0_passing_threshold() {
                     } else {
                         2
                     };
-                    lost[k] += ds / vf - ds / v_solo[b];
+                    let ph = w.driver(VehicleId(1)).unwrap().engagement().map(|x| x.phase);
+                    *phases.entry(format!("{ph:?}")).or_insert(0u64) += 1;
+                    let dl = ds / vf - ds / v_solo[b];
+                    lost[k] += dl;
                     spent += 1.0 / 60.0;
+                    // Attribution of the loss of this tick (only where the follower is slower).
+                    if dl > 0.0 {
+                        let dr = w.driver(VehicleId(1)).unwrap();
+                        let (v_free, _) = dr.gap_speeds();
+                        let v_tgt = dr.plan().v_target;
+                        let vs = v_solo[b];
+                        let cause = if v_free < vs - 0.5 {
+                            0 // the free target itself is lower than solo
+                        } else if v_tgt < v_free - 0.5 {
+                            1 // a cap below the free target
+                        } else if v_tgt >= vs - 0.5 && vf < v_tgt - 0.5 {
+                            2 // the target is there, the car does not reach it
+                        } else {
+                            3 // arrived slow / small
+                        };
+                        cause_lost[k][cause] += dl;
+                        if trace_left > 0 && dl * 60.0 > 0.002 {
+                            trace_left -= 1;
+                            println!(
+                                "WHY delta {delta:.1} tick {tick} s {:.0} sec {k} gap {gap_s:.2}s v {vf:.1} solo {vs:.1} free {v_free:.1} tgt {v_tgt:.1} safe {:.1} th {:.2} br {:.2} mode {:?} off {} cd {:.3} cause {cause}",
+                                f.coord.s.rem_euclid(len),
+                                dr.safe_bound().0,
+                                dr.last_input().throttle,
+                                dr.last_input().brake,
+                                dr.intent().mode,
+                                dr.plan().offset.is_some(),
+                                w.aero_wake(VehicleId(1)).map_or(1.0, |x| x.cd_mult),
+                            );
+                        }
+                    }
                 }
             }
             // Every tick behind the lead (not only Pressure): does v_safe bind, and where.
@@ -345,6 +381,18 @@ fn stage0_passing_threshold() {
             lost[1] / laps.max(1e-9),
             lost[2] / laps.max(1e-9),
             (lost[0] + lost[1] + lost[2]) / laps.max(1e-9),
+        );
+        let nl = laps.max(1e-9);
+        println!(
+            "CAUSE delta {delta:.1} per lap [free-low, capped, not-reached, inherited]: corner {:?} braking {:?} straight {:?}",
+            cause_lost[0].map(|x| (x / nl * 100.0).round() / 100.0),
+            cause_lost[1].map(|x| (x / nl * 100.0).round() / 100.0),
+            cause_lost[2].map(|x| (x / nl * 100.0).round() / 100.0),
+        );
+        let ec = w.driver(VehicleId(1)).unwrap().engagement_status().counters;
+        println!(
+            "PHASES delta {delta:.1} within 1.5 s: {phases:?}; assess entries {} pressure entries {} exits released {} dropped {}",
+            ec.assess_entries, ec.pressure_entries, ec.pressure_exits_released, ec.beliefs_dropped
         );
         println!(
             "ANOM delta {delta:.1}: {:?}",

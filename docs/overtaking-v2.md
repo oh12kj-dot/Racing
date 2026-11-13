@@ -564,6 +564,23 @@ behind the lead, the planner's `v_target` against `v_free`, the actual speed, th
 mode, the lateral path owner and the tow factor, in the braking zones and on the straights where the
 time is lost; then the rule that removes it (Opus), then Stage 0 again (`delta*` <= 1.0 the target).
 
+### 6.14 The limiter, located in part (2026-11-14)
+
+Stage 0 now attributes the follower's time lost against its solo lap (lead laps 2+, within 1.5 s;
+`LOSS`, `CAUSE`, `PHASES`, `WHY` lines; `STAGE0_WHY=1`). At 1.0 s/lap (0.98 s lost per lap): braking zones
+0.59 s (free target below solo 0.33, capped below free 0.23), straights 0.33 s (mostly not reached =
+arrived slow), corners 0.06 s.
+- **The comfort gap:** within 1.5 s the follower is mostly not engaged (None 13 779 ticks, Assess 9 065,
+  Pressure 4 110 at 1.0 s/lap). Outside Pressure the gap law keeps the driver's normal following gap
+  `time_gap(model)`, 0.4-0.9 s (balanced about 0.65 s): the settled gaps of Stage 0.
+- **S3 tried and refuted:** the Pressure gap in Assess. The follower is then never "held up", never enters
+  Pressure (0 ticks), never attacks, and still loses its whole advantage. Reverted.
+- **Still open:** the free target below solo in braking zones (for example 50 against 59 m/s at s 1404,
+  no bound active), too large for the confidence factor (3 %); grip belief is off in Stage 0. Next: planner
+  telemetry of the free target's parts (`v_cap_eff`, corner margin, `v_horizon`, `v_pace`, offset-path cap)
+  at those ticks, then the rule, then Stage 0 again. The engagement entry (Assess -> Pressure needs held-up
+  evidence the comfort gap hides) must be redesigned with it.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter
