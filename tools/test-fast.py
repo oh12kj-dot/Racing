@@ -38,9 +38,18 @@ def main():
     if "--" in args:
         i = args.index("--")
         args, extra = args[:i], args[i + 1:]
+    # --skip-timed: every binary but the TIMED ones (and the doc-tests); --only-timed: the TIMED
+    # binaries alone, one after another. tools/accept-run.sh runs the first beside the races and
+    # the second after them, so a wall-clock budget is measured on an idle machine. The asserts
+    # are the same either way; only the condition of the measurement changes.
+    skip_timed = "--skip-timed" in args
+    only_timed = "--only-timed" in args
+    args = [a for a in args if a not in ("--skip-timed", "--only-timed")]
     jobs = max(1, (os.cpu_count() or 2) // 2)
     if len(args) >= 2 and args[0] == "-j":
         jobs = int(args[1])
+    if only_timed:
+        jobs = 1
     t0 = time.time()
     build = subprocess.run(
         ["cargo", "test", "--release", "--workspace", "--no-run", "--message-format=json"],
@@ -67,6 +76,10 @@ def main():
     except (OSError, ValueError):
         past = {}
     tests.sort(key=lambda t: -past.get(t[0], 1.0e9))
+    if skip_timed:
+        tests = [t for t in tests if t[0] not in TIMED]
+    if only_timed:
+        tests = [t for t in tests if t[0] in TIMED]
 
     results = {}
     lock = threading.Lock()
@@ -92,7 +105,7 @@ def main():
 
     t1 = time.time()
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        futs = [pool.submit(doc)] + [pool.submit(run, t) for t in tests]
+        futs = ([] if only_timed else [pool.submit(doc)]) + [pool.submit(run, t) for t in tests]
         for f in futs:
             f.result()
     t_run = time.time() - t1
@@ -125,6 +138,8 @@ def main():
         json.dump(past, f, indent=0, sort_keys=True)
     slow = sorted(results.items(), key=lambda kv: -kv[1][1])[:3]
     print("slowest: " + ", ".join("%s %.1f s" % (n, r[1]) for n, r in slow))
+    if only_timed:
+        print("timed binaries alone, after the races")
     print("binaries %d + doc-tests; passed %d failed %d ignored %d; build %.0f s, run %.0f s "
           "(-j %d)" % (len(tests), passed, failed, ignored, t_build, t_run, jobs))
     if bad:

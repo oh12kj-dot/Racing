@@ -110,3 +110,12 @@ with all races present gives exactly the pool's judged FAIL rows.
 - C8 for real (two runs to tick 93 000): first call 92 456, 1541 samples equal, PASS, as the
   eighth acceptance found.
 - test-fast (the workspace step of the short run): 885 passed, 0 failed.
+
+## 4. Workspace measurement condition (2026-11-14, tooling, no criterion changed)
+
+The ninth acceptance's workspace step failed on two wall-clock budget tests run beside the races
+(docs/overtaking-v2.md 5.1); idle, they pass. Since then `tools/accept-run.sh` runs
+`test-fast.py --skip-timed` beside the races and `test-fast.py --only-timed` (test-fast's TIMED
+binaries, one after another) after every race, C8 and perf have finished. The same tests and
+asserts are judged (752 + 134 = 886 on f4838a3+); only the load during the measurement changes.
+Both summaries must pass. Launcher stub tests: 16 of 16.

@@ -72,7 +72,9 @@ if [ "$SET" = accept ]; then
     # Clean environment: no race cap, thread or start-stamp variables reach the workspace tests.
     ( unset PB2_TICKS SIM_THREADS SIM_THREADS_AUTO PB2_6C_SINCE PB2_6C_DIR
       export PYTHONIOENCODING=utf-8
-      python -I tools/test-fast.py > "$out/workspace.txt" 2>&1
+      # The wall-clock budget binaries (test-fast's TIMED) run after the races, alone
+      # (workspace-timed.txt); everything else here, beside the races.
+      python -I tools/test-fast.py --skip-timed > "$out/workspace.txt" 2>&1
       cargo test --release -p sim-core --test phase6b_fixtures -- --ignored --nocapture p1_ p2_ p3_ p4_ p5_ p6_ p8_ > "$out/fix6b.txt" 2>&1
       cargo test --release -p sim-core --test phase6b_procedure -- --ignored --nocapture > "$out/proc6b.txt" 2>&1
       cargo test --release -p sim-core --test phase6c_fixtures -- --ignored --nocapture f_p_ f_u_ f_h_ > "$out/fixtures.txt" 2>&1
@@ -199,6 +201,13 @@ if [ -n "$ws_pid" ]; then
   grep -E "^binaries|^FAILED" "$out/workspace.txt" | tee -a "$out/verdict.txt"
   grep -qE "^FAILED" "$out/workspace.txt" && ok=0
   grep -qE "^binaries" "$out/workspace.txt" || { ok=0; echo "workspace: no summary line (test-fast did not finish)" | tee -a "$out/verdict.txt"; }
+  # Nothing else runs now (races, C8, perf and the parallel workspace have finished).
+  ( unset PB2_TICKS SIM_THREADS SIM_THREADS_AUTO PB2_6C_SINCE PB2_6C_DIR
+    export PYTHONIOENCODING=utf-8
+    python -I tools/test-fast.py --only-timed > "$out/workspace-timed.txt" 2>&1 )
+  grep -E "^binaries|^FAILED" "$out/workspace-timed.txt" | sed 's/^/timed alone: /' | tee -a "$out/verdict.txt"
+  grep -qE "^FAILED" "$out/workspace-timed.txt" && ok=0
+  grep -qE "^binaries" "$out/workspace-timed.txt" || { ok=0; echo "workspace timed: no summary line" | tee -a "$out/verdict.txt"; }
   for f in fix6b proc6b fixtures; do
     grep -H "^test result" "$out/$f.txt" | tee -a "$out/verdict.txt"
     grep -q "^test result: ok" "$out/$f.txt" || ok=0
