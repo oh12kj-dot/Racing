@@ -1,0 +1,5 @@
+POOL ServedOffMark: 0 of 360 stops (limit 16), T only 0 of 288: PASS
+POOL Unserved: 0 of 360 stops (limit 3), T only 0 of 288: PASS
+POOL UnsafeRelease: 0 of 360 stops (limit 3), T only 0 of 288: PASS
+POOL pit contact: 0 of 360 stops (limit 6), T only 0 of 288: PASS
+POOL forced: 0 of 360 stops (limit 2), T only 0 of 288: PASS

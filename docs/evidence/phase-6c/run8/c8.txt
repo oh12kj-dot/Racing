@@ -1,0 +1,4 @@
+launcher cmp: target/run6c8/6b/iso-6a-r2.txt target/run6c8/6b/iso-6b-r2.txt differ: char 646770, line 1556
+first differing sample: tick 93300 (car 4 only; car 4 called at 92456, the first call of the race); 2045 differing samples, all after the first call
+C8 by its definition (phase-6b-pit-procedure.md: R2 hashes equal pits-off at every sample before the first call): PASS, 1541 samples through tick 92400 equal
+the launcher compares the whole file, stricter than the contract; it had only run on 6000-tick smoke races before (tooling defect, labelled)
