@@ -146,6 +146,14 @@ Run at f4838a3, `target/runov9`, 4471 s wall. Evidence `docs/evidence/overtaking
 - **Overtaking baseline (reported, not judged):** on-track passes per 60-minute race, 4 in 12 strategy
   races (0.33 per race) and 2 in 12 controls (0.17). Per race in `passes-per-race.txt`.
 
+**Verdict (the user's decision, 2026-11-14): the ninth acceptance is ACCEPTED WITH NOTES.** Ruling A
+(N1/N2) at f4838a3 is accepted.
+- **The workspace row failed as run and stays failed; the user accepted it:** two wall-clock budget
+  tests of racing-line generation (`sim-line` family u10, `perf_budget` T-PERF-9-2) failed under the
+  races' load. On the idle machine afterwards the whole `test-fast` passed, 886 passed, 0 failed.
+- The launcher was fixed in 8ac0906: the wall-clock budget tests now run alone after the races
+  (acceptance-option-2.md section 4). No criterion changed.
+
 ## 6. Overtaking v2, step 1: the inside line and the right to room (Opus, 2026-11-14)
 
 Requested by the coordinating session (the user chose overtaking v2): the inside line (later braking,
