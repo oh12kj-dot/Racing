@@ -1045,8 +1045,17 @@ fn an_abort_keeps_the_side_while_overlapping_then_returns_behind_and_dwells() {
     );
     assert_eq!(r.m.status().counters.return_blocked_ticks, 2);
     assert!(r.m.conflict().is_some(), "armed until the return releases");
-    // The car leaves: the checked return is released with the lead 5 m ahead.
+    // The car leaves. Overtaking v2 R1 (docs/overtaking-v2.md 6.9): while the attacker still
+    // closes on the lead (2 m bumper gap, faster by more than 0.5 m/s and under 2 s to
+    // contact) the return is held and counted as blocked; once it no longer closes, the checked
+    // return is released. (Before R1 the return was released here while still closing.)
     at.cars.pop();
+    let closing = at.v - at.cars[0].3;
+    assert!(closing > ABORT_RETURN_CLOSING_MPS, "the scene closes: {closing}");
+    r.step(&at);
+    assert_eq!(r.m.target_offset(), Some(offset), "held while closing (R1)");
+    assert_eq!(r.m.status().counters.return_blocked_ticks, 3);
+    at.cars[0].3 = at.v;
     r.step(&at);
     assert_eq!(r.m.target_offset(), None, "returned behind the lead");
     assert_eq!(r.phase(), Some(EngagementPhase::Abort));

@@ -517,6 +517,18 @@ impl Driver {
                 pair_req.as_ref(),
             )
         };
+        // Overtaking v2 C1 (docs/overtaking-v2.md 6.9): an attacker does not regulate a gap to
+        // the car it is passing; the hard bounds (`v_safe`, ruling A) stay.
+        if let Some(b) = self.engagement.belief() {
+            if matches!(
+                b.phase,
+                crate::engagement::EngagementPhase::Attack
+                    | crate::engagement::EngagementPhase::Alongside
+            ) && interaction.lead.is_some_and(|l| l.id == b.opponent)
+            {
+                interaction.lead = None;
+            }
+        }
         if interaction.mirror_pair {
             self.engagement.note_mirror_pair();
         }

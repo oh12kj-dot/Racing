@@ -531,7 +531,27 @@ fn run(fx: &Fixture) -> Run {
         }
         prev_counters = c;
 
-        if tick % 120 == 0 {
+        // Overtaking v2 (harness): `P5_TRACE = "t0,t1"` logs every tick in the window.
+        let traced = std::env::var("P5_TRACE").ok().is_some_and(|v| {
+            let w: Vec<u64> = v.split(',').filter_map(|x| x.parse().ok()).collect();
+            w.len() == 2 && tick >= w[0] && tick <= w[1]
+        });
+        if traced {
+            let ld = world.driver(VehicleId(0)).expect("lead");
+            writeln!(
+                log,
+                "TRACE {tick} lead t {:+.2} th {:.2} br {:.2} mode {:?} | att th {:.2} br {:.2} gs {:?}",
+                lead.coord.t,
+                ld.last_input().throttle,
+                ld.last_input().brake,
+                ld.intent().mode,
+                drv.last_input().throttle,
+                drv.last_input().brake,
+                drv.gap_speeds(),
+            )
+            .unwrap();
+        }
+        if tick % 120 == 0 || traced {
             writeln!(
                 log,
                 "tick {tick:5} ({:6.2}s): lead[s={:7.1} v={:5.1}] attacker[s={:7.1} t={:+6.2} \

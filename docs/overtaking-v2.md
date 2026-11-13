@@ -367,6 +367,38 @@ bumper gap, speed difference, `cd_mult`, mode, `v_free`, `v_gap`, `v_safe`, thro
 Prediction if causes 1-2 bind: A loses its closing before the pull-out and reaches no `Q`; C reaches
 `Q` before the braking point. Only then a full exploration.
 
+### 6.9 The two-car check (Phase 5 fixtures S-03, S-04, S-09, S-10), and step 3 (Opus)
+
+The Phase 5 two-car fixtures are the discriminating check of 6.8 (same car or faster car behind a
+slower lead, commits on, a few thousand ticks). Evidence `docs/evidence/overtaking-v2/two-car.txt`.
+
+| Code | S-03 straight pass | S-04 braking pass (same car, pace 1.0 behind 0.0) | S-09 equal | S-10 slower follower |
+|---|---|---|---|---|
+| A: current | PASS, 1 pass | **FAIL: 13 attacks, no pass**, 2 minor | PASS (no attack) | PASS (no attack) |
+| C1 + C2 | PASS, 1 pass, 1 minor | FAIL: 1 pass but 1 **major** | - | - |
+| C1 alone | PASS | FAIL: 1 pass, 1 major | PASS | PASS |
+| **C1 + R1** | **PASS**, 1 pass, 1 minor | **PASS: 1 braking-zone pass**, 11 attacks, 2 minor, 0 major | **PASS** | **PASS** |
+
+- **C1** (an attacker in Attack/Alongside does not regulate a gap to its opponent; `v_safe` and ruling A
+  stay): with it, S-04 passes for the first time (prediction of 6.8 confirmed: the gap law was eating
+  the surplus).
+- **C2** (own side first) is refuted by the per-tick trace: at S-04's first attack the attacker was
+  0.3 m left, took the left, and the lead's line swung 10 m left into the corner across it; the inside
+  rule (the original) would have taken the right. Reverted.
+- **R1** (from the same trace): the major incident was the Abort's return. Out wide, 8.6 m behind and
+  5 m/s faster than the braking lead, the attacker steered back onto the lead's line with only the 2 m
+  bumper margin required, and hit it at 3 m. R1: the return also needs the closing speed at most
+  0.5 m/s, or a time to contact of at least 2 s (`closing_on_return`). Until then the side is kept and
+  the attacker brakes on its own line.
+- S-11a, S-11b, S-13 fail as in GT run 2 (Q not holding at 9-12 m, obligation without Q, 19.6 m at the
+  lead's braking point): no regression; they test the corner geometry, not this step.
+- `v_X`, the late-braking share, the wake and the drafting gap are **not** in step 3 (the base code's).
+
+**Step 3 exploration, preregistered:** C1 + R1, commits on (`PB2_ATTACK=1`), fresh seeds
+`0x0E20_0009..0A` (mixed) and `0x0E20_000B..0C` (R2 field), arm All, 60 min. Targets 6.3 unchanged. If
+they pass, the acceptance contract switches the commits on by default and preregisters option 2 plus
+the 6.3 rows on new seeds.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter

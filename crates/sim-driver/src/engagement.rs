@@ -335,6 +335,11 @@ pub const ABORT_RETURN_MARGIN_M: f64 = 2.0;
 pub const RETURN_AHEAD_MARGIN_M: f64 = 2.0;
 /// Ticks of the dwell after an Abort return before Pressure resumes (3 s).
 pub const ABORT_DWELL_TICKS: u64 = 180;
+/// The closing speed below which an aborting attacker may return behind the lead [m/s]
+/// (overtaking v2 R1).
+pub const ABORT_RETURN_CLOSING_MPS: f64 = 0.5;
+/// ... or the time to contact at least this long [s] (overtaking v2 R1).
+pub const ABORT_RETURN_TTC_S: f64 = 2.0;
 /// Minimum Attack dwell in Pressure [ticks] for `aggression` (clamped to 0..1).
 pub fn attack_dwell_ticks(aggression: f64) -> u64 {
     let s = ATTACK_DWELL_BASE_S - ATTACK_DWELL_SPAN_S * aggression.clamp(0.0, 1.0);
@@ -1342,8 +1347,10 @@ impl EngagementMachine {
                     }
                 } else if ds >= sum_hl + ABORT_RETURN_MARGIN_M {
                     // Behind the lead by the return margin: the checked return to the lead's
-                    // line, gate T included.
-                    if self.checked_return(i, env) {
+                    // line, gate T included, once not closing on it (overtaking v2 R1).
+                    if !closing_on_return(ds - sum_hl, i.perceived.speed - opp.s_dot)
+                        && self.checked_return(i, env)
+                    {
                         st.returned_at = Some(i.tick);
                         st.armed = false;
                     } else {
@@ -1371,6 +1378,13 @@ impl EngagementMachine {
         self.attack = Some(st);
         self.pressure_request(phase != EngagementPhase::Complete, opp.id)
     }
+}
+
+/// Overtaking v2 R1 (docs/overtaking-v2.md 6.9): an aborting attacker still closing on the
+/// lead does not steer back onto its line yet. `gap` is the bumper gap [m], `closing` the
+/// closing speed [m/s].
+fn closing_on_return(gap: f64, closing: f64) -> bool {
+    closing > ABORT_RETURN_CLOSING_MPS && gap < closing * ABORT_RETURN_TTC_S
 }
 
 /// The furthest commit check a side reached before it was refused (for the counters).
