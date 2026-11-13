@@ -16,6 +16,7 @@
 //! centripetal 版（alpha = 0.5）はこれを数学的に回避する。
 //! サーキットのセンターラインは直線区間とヘアピンで点間隔が大きく変わるため、これは必須である。
 
+use crate::DetMath;
 use crate::util::EPSILON;
 use crate::vec::Vec3;
 use std::fmt;
@@ -135,7 +136,7 @@ impl CubicSpline {
         };
 
         let knot_span =
-            |a: Vec3, b: Vec3| -> f64 { (b - a).length().powf(ALPHA).max(MIN_KNOT_SPAN) };
+            |a: Vec3, b: Vec3| -> f64 { (b - a).length().dpowf(ALPHA).max(MIN_KNOT_SPAN) };
 
         let mut segments = Vec::with_capacity(n_seg);
         let mut cum = 0.0;
@@ -789,9 +790,9 @@ mod closest_s_m3_tests {
                 .map(|k| {
                     let a = k as f64 * std::f64::consts::TAU / 40.0;
                     Vec3::new(
-                        300.0 * a.cos() + 40.0 * (3.0 * a).sin(),
-                        5.0 * (2.0 * a).sin(),
-                        180.0 * a.sin(),
+                        300.0 * a.dcos() + 40.0 * (3.0 * a).dsin(),
+                        5.0 * (2.0 * a).dsin(),
+                        180.0 * a.dsin(),
                     )
                 })
                 .collect();

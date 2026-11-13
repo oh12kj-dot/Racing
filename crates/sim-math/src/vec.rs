@@ -7,6 +7,7 @@
 //! - 角度はすべてラジアン
 //! - 単位はすべて SI（m, kg, s, N, rad）
 
+use crate::DetMath;
 use std::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
 
 /// 2 次元ベクトル。水平面（XZ）での計算に使う。
@@ -136,7 +137,7 @@ impl Vec2 {
     #[inline]
     pub fn angle_between(self, rhs: Self) -> f64 {
         match (self.try_normalize(), rhs.try_normalize()) {
-            (Some(a), Some(b)) => a.dot(b).clamp(-1.0, 1.0).acos(),
+            (Some(a), Some(b)) => a.dot(b).clamp(-1.0, 1.0).dacos(),
             _ => 0.0,
         }
     }
@@ -144,7 +145,7 @@ impl Vec2 {
     /// 符号付きの角度差 (-PI, PI]。反時計回りが正。
     #[inline]
     pub fn signed_angle_to(self, rhs: Self) -> f64 {
-        self.perp_dot(rhs).atan2(self.dot(rhs))
+        self.perp_dot(rhs).datan2(self.dot(rhs))
     }
 
     /// 水平面ベクトルを Y=0 の 3D ベクトルへ持ち上げる。
@@ -284,7 +285,7 @@ impl Vec3 {
     #[inline]
     pub fn angle_between(self, rhs: Self) -> f64 {
         match (self.try_normalize(), rhs.try_normalize()) {
-            (Some(a), Some(b)) => a.dot(b).clamp(-1.0, 1.0).acos(),
+            (Some(a), Some(b)) => a.dot(b).clamp(-1.0, 1.0).dacos(),
             _ => 0.0,
         }
     }

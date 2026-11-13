@@ -5,6 +5,7 @@
 //! - `build_complex_track`: 直線 + 高速コーナー（バンク付き）+ 高低差のある直線 +
 //!   ヘアピン を含むオリジナル形状。
 
+use sim_math::DetMath;
 use approx::assert_relative_eq;
 use sim_math::Vec3;
 use sim_track::{
@@ -22,7 +23,7 @@ fn circle_points(r: f64, n: usize) -> Vec<Vec3> {
     (0..n)
         .map(|i| {
             let a = std::f64::consts::TAU * i as f64 / n as f64;
-            Vec3::new(r * a.cos(), 0.0, r * a.sin())
+            Vec3::new(r * a.dcos(), 0.0, r * a.dsin())
         })
         .collect()
 }
@@ -73,10 +74,10 @@ fn half_circle(
     };
     let center = (entry.x + perp.0 * radius, entry.z + perp.1 * radius);
     let rel = (entry.x - center.0, entry.z - center.1);
-    let entry_angle = rel.1.atan2(rel.0);
+    let entry_angle = rel.1.datan2(rel.0);
     // 増加方向の接線と heading の内積で、どちら向きに掃引すれば heading に
     // 一致するかを決める（中心の配置と heading の向きから自動的に定まる）。
-    let inc_deriv = (-entry_angle.sin(), entry_angle.cos());
+    let inc_deriv = (-entry_angle.dsin(), entry_angle.dcos());
     let sweep_sign = if inc_deriv.0 * heading.0 + inc_deriv.1 * heading.1 > 0.0 {
         1.0
     } else {
@@ -90,13 +91,13 @@ fn half_circle(
         let frac = i as f64 / n as f64;
         let a = entry_angle + sweep_sign * frac * std::f64::consts::PI;
         let p = Vec3::new(
-            center.0 + radius * a.cos(),
+            center.0 + radius * a.dcos(),
             elevation(frac),
-            center.1 + radius * a.sin(),
+            center.1 + radius * a.dsin(),
         );
         pts.push(p);
         exit_pt = p;
-        exit_heading = norm_dir((-a.sin() * sweep_sign, a.cos() * sweep_sign));
+        exit_heading = norm_dir((-a.dsin() * sweep_sign, a.dcos() * sweep_sign));
     }
     (pts, exit_pt, exit_heading)
 }
@@ -623,8 +624,8 @@ fn build_elevation_torsion_track() -> Track {
         .map(|i| {
             let a = std::f64::consts::TAU * i as f64 / n as f64;
             // 1 周に 3 回の起伏。振幅はコース幅に対して十分大きく取る。
-            let y = 8.0 * (3.0 * a).sin();
-            Vec3::new(r * a.cos(), y, r * a.sin())
+            let y = 8.0 * (3.0 * a).dsin();
+            Vec3::new(r * a.dcos(), y, r * a.dsin())
         })
         .collect();
     let def = TrackDefinition {

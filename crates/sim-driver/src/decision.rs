@@ -5,6 +5,7 @@
 //! 緊急回避の横移動（`evaluate_lateral_target`）が効いている状態である。Avoidance は
 //! **横だけ**で、速度の規則を持たない（制動は `v_S` が受け持つ。ADR-0011 §4）。
 
+use sim_math::DetMath;
 use crate::interaction::{
     bumper_gap, look_ahead, predicted_drift, required_decel, GapLaw, Interaction, PathCtx,
     HOLD_EXTRA_MARGIN_M, IN_PATH_MARGIN_M,
@@ -170,7 +171,7 @@ fn candidate_geom(
     let v_p = ctx.speed_profile.v_at(s_obj);
     let h = ctx.trajectory.heading_offset_at(s_obj);
     let yaw_line = wrap_angle(c.yaw_rel - h);
-    let t_dot_line = c.t_dot - c.s_dot * h.tan();
+    let t_dot_line = c.t_dot - c.s_dot * h.dtan();
     // 横予測は in-path 判定と同じ（クランプ付き）ドリフト（`predicted_drift`）。予測が
     // リミットより外へ外挿されることは禁じるが、既に外にいる車は実位置のまま扱う。
     let t_pred = clamp(c.t + predicted_drift(c, v_self), t_r.min(c.t), t_l.max(c.t));
@@ -260,7 +261,7 @@ fn emergency_hold(
 /// 対象車の矩形を基準線の座標で見たときの横方向の半幅（Q3 裁定 3）。`yaw_line = 0`
 /// では `c.half_width` とビット同一（`sin(0)=0, cos(0)=1`）。
 fn w_obj(c: &PerceivedCar, g: &CandidateGeom) -> f64 {
-    c.half_length * g.yaw_line.sin().abs() + c.half_width * g.yaw_line.cos().abs()
+    c.half_length * g.yaw_line.dsin().abs() + c.half_width * g.yaw_line.dcos().abs()
 }
 
 fn lateral_overlap(

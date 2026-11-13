@@ -7,6 +7,7 @@
 //! 一切含まない（T-DRV-03/05 も含め、全テストが「1 tick 分の状態を直接組み立てて
 //! `Driver::update` / `Planner::update` を呼ぶ」方式）。
 
+use sim_math::DetMath;
 mod common;
 
 use common::*;
@@ -78,7 +79,7 @@ fn synthetic_state(yaw: f64, sideslip: f64, yaw_rate: f64) -> VehicleState {
     let forward = orientation * Vec3::X;
     let right = orientation * Vec3::Z;
     let v = 40.0;
-    let vel = forward * v + right * (v * sideslip.tan());
+    let vel = forward * v + right * (v * sideslip.dtan());
     let mut wheels = [WheelState::default(); 4];
     for &w in &WheelIndex::ALL {
         wheels[w as usize].grip_usage = 0.8;
@@ -134,7 +135,7 @@ fn t_drv_02_countersteer_sign_and_throttle_cut() {
     // 逆操舵: 合成 VehicleState を Driver に通し、sideslip 有無で steer / throttle を比較。
     let straight_s = track.start_finish_s();
     let frame = track.frame_at(straight_s);
-    let track_yaw = (-frame.tangent.z).atan2(frame.tangent.x);
+    let track_yaw = (-frame.tangent.z).datan2(frame.tangent.x);
     let traj_t = line.trajectory.t_at(straight_s);
     let run_once = |sideslip: f64, yr: f64| -> ControlInput {
         let mut d = Driver::new(
@@ -208,7 +209,7 @@ fn t_drv_02_countersteer_sign_and_throttle_cut() {
     for i in 0..n {
         let s = track.length() * i as f64 / n as f64;
         let frame = track.frame_at(s);
-        let yaw = (-frame.tangent.z).atan2(frame.tangent.x);
+        let yaw = (-frame.tangent.z).datan2(frame.tangent.x);
         let t = line.trajectory.t_at(s);
         let v = line.speed.v_at(s);
         let vs = synthetic_state_v(yaw, v);
@@ -292,7 +293,7 @@ fn t_drv_task226_pure_pursuit_frame_fix() {
     let s0 = 250.0_f64;
     let t0 = traj.t_at(s0);
     let frame = track.frame_at(s0);
-    let track_yaw = (-frame.tangent.z).atan2(frame.tangent.x);
+    let track_yaw = (-frame.tangent.z).datan2(frame.tangent.x);
     let traj_heading0 = traj.heading_offset_at(s0);
     // he=0 になるよう車体ヨーを設定（`assemble_truth` の逆演算: yaw = track_tan_yaw + traj_heading + he）。
     let vehicle_yaw = track_yaw + traj_heading0;
@@ -454,7 +455,7 @@ fn t_drv_05_performance() {
         .map(|i| {
             let s = track.length() * i as f64 / N as f64;
             let frame = track.frame_at(s);
-            let yaw = (-frame.tangent.z).atan2(frame.tangent.x);
+            let yaw = (-frame.tangent.z).datan2(frame.tangent.x);
             let v = line.speed.v_at(s);
             let t = line.trajectory.t_at(s);
             (synthetic_state_v(yaw, v), TrackCoord::new(s, t))
@@ -671,7 +672,7 @@ fn t_drv_n5_3_out_of_path_cars_do_not_change_the_outputs() {
     let s0 = 300.0_f64;
     let t0 = line.trajectory.t_at(s0);
     let frame = track.frame_at(s0);
-    let yaw = (-frame.tangent.z).atan2(frame.tangent.x) + line.trajectory.heading_offset_at(s0);
+    let yaw = (-frame.tangent.z).datan2(frame.tangent.x) + line.trajectory.heading_offset_at(s0);
     let vs = synthetic_state_v(yaw, 30.0);
     let (hl, hw) = (
         0.5 * params.dimensions.length,
@@ -751,7 +752,7 @@ fn t_drv_lock_release_front_slip_scales_brake_only() {
     let s0 = 250.0_f64;
     let t0 = traj.t_at(s0);
     let frame = track.frame_at(s0);
-    let yaw = (-frame.tangent.z).atan2(frame.tangent.x) + traj.heading_offset_at(s0);
+    let yaw = (-frame.tangent.z).datan2(frame.tangent.x) + traj.heading_offset_at(s0);
     let model = DriverModel {
         error_rate: 0.0,
         consistency: 1.0,
@@ -885,14 +886,14 @@ fn t_drv_lateral_command_is_bitwise_head_at_or_below_45() {
             let s = track.length() * (i as f64 / N as f64);
             let frame = track.frame_at(s);
             let phase = i as f64;
-            let yaw = (-frame.tangent.z).atan2(frame.tangent.x) + 0.03 * (0.011 * phase).sin();
+            let yaw = (-frame.tangent.z).datan2(frame.tangent.x) + 0.03 * (0.011 * phase).dsin();
             let v = line.speed.v_at(s).min(44.0);
             let vs = if i % 7 == 0 {
-                synthetic_state(yaw, 0.15 * (0.05 * phase).sin(), 0.2 * (0.03 * phase).sin())
+                synthetic_state(yaw, 0.15 * (0.05 * phase).dsin(), 0.2 * (0.03 * phase).dsin())
             } else {
                 synthetic_state_v(yaw, v)
             };
-            let t = line.trajectory.t_at(s) + 1.2 * (0.013 * phase).sin();
+            let t = line.trajectory.t_at(s) + 1.2 * (0.013 * phase).dsin();
             let obs = DriverObservation {
                 sim_tick: i as u64,
                 blue_flag: None,
@@ -919,5 +920,5 @@ fn t_drv_lateral_command_is_bitwise_head_at_or_below_45() {
         }
     }
     println!("lateral golden hash: {h:#018x}");
-    assert_eq!(h, 0xb5fa_29af_bd05_b38a, "steer drifted from the HEAD law");
+    assert_eq!(h, 0x4caf_2443_d33d_d077, "steer drifted from the HEAD law"); // re-frozen 2026-11-13: plan B libm (+B4); was 0xb5fa_29af_bd05_b38a
 }

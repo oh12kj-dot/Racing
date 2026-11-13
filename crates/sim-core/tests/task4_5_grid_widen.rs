@@ -13,6 +13,7 @@
 //! 受け入れ（TASK-3-4 B 群と同じ形式）: 24 台静止発進・1 周・コリドー逸脱
 //! 0.000 m・spun 0 件。PASS で Phase 3 の `d_lat` 恒久制約を廃止する。
 
+use sim_math::DetMath;
 use sim_core::{DriverModel, RacingLine, Track, World};
 use sim_math::Rng;
 use sim_race::{build_grid, GridSpec};
@@ -219,7 +220,7 @@ fn t_core_task4_5_b1_full_width_grid_start_one_lap_zero_deviation_zero_spin() {
             } else {
                 let v_fwd = st.velocity.dot(st.forward());
                 let v_right = st.velocity.dot(st.right());
-                v_right.atan2(v_fwd.max(1e-3))
+                v_right.datan2(v_fwd.max(1e-3))
             };
             worst_beta = worst_beta.max(beta.abs());
             assert!(

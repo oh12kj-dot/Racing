@@ -43,3 +43,26 @@ FMA の有無（自前のコード）、和の順序、スレッド、HashMap �
 ## 決定
 
 案 B を、次にシミュレーションの中身を変える作業と同時に必ず行う（ユーザー判断 2026-11-13）。そのときの作業: 置き換え 103 か所、digest 固定テスト約 13 個の再凍結、tick/s の前後測定、受け入れの再実行はその作業の受け入れと 1 回にまとめる。
+
+## 案 B の実施（2026-11-13）
+
+- `sim_math::DetMath`（`crates/sim-math/src/detmath.rs`、`libm = "=0.2.16"` に固定）。`x.sin()` → `x.dsin()` などの機械的な置換 267 か所（53 ファイル、テストと example を含む。見積もりの 103 は src だけの数）。f32 版も同じ trait。
+- 置換漏れの検出: ワークスペースの `clippy.toml` の `disallowed-methods`。`cargo clippy --workspace --all-targets --release -- -A clippy::all -D clippy::disallowed_methods` が 0 件。わざと `.sin()` を入れると検出することも確認。
+- **ネイティブと WASM が同じビットになった**（seed 0x6C0A_0051、arm All）: tick 0 `fad6a29206af69ef`（WASM の以前の値と同じ。ネイティブがそれに揃った）、1024、2048、3072、tick 3600 `7b29238da1cc1b2f`、tick 96000 `7f2507d14c69dc34`（6D-3 のブラウザの値と同じ）で一致。
+- 速度（`sim-session` example `tickrate`、6000 tick、2 回ずつ）: 1 スレッド 321 → 317 tick/s（−1.2 %）、8 スレッド 1760/1900 → 1908/1801（ばらつきの範囲）。15 % の停止条件に遠い。
+- digest 固定の再凍結（10 個、11 行、各行に `re-frozen 2026-11-13: plan B libm (+B4); was <旧値>`）。B1/B2/B4 の単独 commit では 1 個も動かなかったので、動いたのはすべて案 B による:
+
+| テスト | 旧 | 新 |
+|---|---|---|
+| B2 fixture 11（`spec_v13.rs` HeadBitwise） | 0x30dc34577f8f774c | 0x59ed1a2f480480fd |
+| `blue_flag_transport` frozen pre-B1（2 行） | 0xe1af439bac0872b7 | 0x921a70233f3265a3 |
+| `blue_flag_transport` straight launch | 0x2af6e2a393de83f8 | 0x55a0b23b9d6bfbab |
+| sim-driver `driver.rs` lateral golden | 0xb5fa29afbd05b38a | 0x4caf2443d33dd077 |
+| `no_signal_golden` scenario | 0xe107d2e6e30902cc | 0x76c08920a58ac964 |
+| `no_signal_golden` capture | 0x6c805189cc9bb896 | 0x003b156c716e1da9 |
+| `no_signal_golden` avoidance | 0xd4c0442dd72cf701 | 0xe1d3d3ea4b774214 |
+| `task4_4_inactivity` (a) | 0x2bbc031c4c3b08aa | 0x747a103b4beb5334 |
+| `task4_4_inactivity` (b) | 0xfcb6734f1c37b17f | 0xc808380da4197d9f |
+| `task4_4_inactivity` (c) | 0xeabdf31e7fc46e82 | 0x1d4da78c8fc43459 |
+
+- test-fast 885 合格（新テスト `detmath::tests::wrappers_are_libm` を含む）。受け入れのやり直しは strategy §20（8 回目）。

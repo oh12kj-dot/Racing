@@ -23,12 +23,14 @@
 #![deny(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod detmath;
 pub mod quat;
 pub mod rng;
 pub mod spline;
 pub mod util;
 pub mod vec;
 
+pub use detmath::DetMath;
 pub use quat::Quat;
 pub use rng::Rng;
 pub use spline::{ArcLengthSpline, CubicSpline, SplineError};

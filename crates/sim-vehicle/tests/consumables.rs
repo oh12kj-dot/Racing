@@ -4,6 +4,7 @@
 //! テストで `src/consumable.rs`、U5 / U6 は内部状態を見るため `src/vehicle.rs` にある。
 //! ここは公開 API だけで検証できるもの（U7, U9、アセット、エンドツーエンドの発熱）。
 
+use sim_math::DetMath;
 mod common;
 
 use common::*;
@@ -48,9 +49,9 @@ fn consumable_bits(s: &VehicleState) -> Vec<u64> {
 fn mixed_input(i: usize) -> ControlInput {
     let t = i as f64 * PHYSICS_DT;
     ControlInput {
-        steer: (t * 1.7).sin() * 0.6,
-        throttle: if (t * 0.9).sin() > 0.0 { 1.0 } else { 0.0 },
-        brake: if (t * 0.9).sin() > 0.0 { 0.0 } else { 0.8 },
+        steer: (t * 1.7).dsin() * 0.6,
+        throttle: if (t * 0.9).dsin() > 0.0 { 1.0 } else { 0.0 },
+        brake: if (t * 0.9).dsin() > 0.0 { 0.0 } else { 0.8 },
         gear: 3,
         ..Default::default()
     }

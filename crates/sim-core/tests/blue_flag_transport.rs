@@ -1,4 +1,5 @@
 //! B1 transport regression against a frozen pre-transport control/state trace.
+use sim_math::DetMath;
 use sim_core::{
     BlueFlagInputError, BlueFlagReason, BlueFlagSignal, DriverModel, RacingLine, VehicleId, World,
 };
@@ -83,7 +84,7 @@ fn frozen_pre_b1_trace() {
     }
     // Captured on HEAD 8d49779 before production transport code was edited.
     // Re-frozen for the lateral controller redesign Amendment 2; previous 0x9ac0a1b58ed05100.
-    assert_eq!(hash, 0xe1af439bac0872b7); // Phase 6C strategy section 17 (in-path predictor at the meeting station); previous 0x5689a371b498a76f
+    assert_eq!(hash, 0x921a70233f3265a3); // Phase 6C strategy section 17 (in-path predictor at the meeting station); previous 0x5689a371b498a76f // re-frozen 2026-11-13: plan B libm (+B4); was 0xe1af439bac0872b7
 }
 
 /// The trace of `world` with the flag for car 0 refreshed on every tick (or never).
@@ -110,7 +111,7 @@ fn refreshed_signals_trace_of(mut world: World, flagged: bool) -> (u64, World) {
 }
 
 // Re-frozen for the lateral controller redesign Amendment 2; previous 0xfca7601119a1e674.
-const EXPECTED_STRAIGHT_LAUNCH_HASH: u64 = 0x2af6e2a393de83f8; // Phase 6C strategy section 17.1 (current overlap only when about to be reached); previous 0xd899f30633832091 (section 17), 0xc5c00dc915602d3e
+const EXPECTED_STRAIGHT_LAUNCH_HASH: u64 = 0x55a0b23b9d6bfbab; // Phase 6C strategy section 17.1 (current overlap only when about to be reached); previous 0xd899f30633832091 (section 17), 0xc5c00dc915602d3e // re-frozen 2026-11-13: plan B libm (+B4); was 0x2af6e2a393de83f8
 
 /// Start of the second launch layout: on the long straight (350 m to 900 m).
 const STRAIGHT_LAUNCH_S: f64 = 300.0;
@@ -153,7 +154,7 @@ fn refreshed_signals_reach_the_state_machine_deterministically() {
 fn a_deferred_maneuver_leaves_the_flagged_trace_unchanged() {
     let (hash, world) = refreshed_signals_trace_of(self::world(), true);
     // Re-frozen for the lateral controller redesign Amendment 2; previous 0x9ac0a1b58ed05100.
-    assert_eq!(hash, 0xe1af439bac0872b7, "the frozen pre-B1 trace"); // Phase 6C strategy section 17 (in-path predictor at the meeting station); previous 0x5689a371b498a76f
+    assert_eq!(hash, 0x921a70233f3265a3, "the frozen pre-B1 trace"); // Phase 6C strategy section 17 (in-path predictor at the meeting station); previous 0x5689a371b498a76f // re-frozen 2026-11-13: plan B libm (+B4); was 0xe1af439bac0872b7
     let status = world.driver(VehicleId(0)).unwrap().blue_flag_status();
     assert_eq!(status.reason, BlueFlagReason::AwaitingBehavior);
     let counters = status.yielding.counters;
@@ -270,7 +271,7 @@ fn real_timing_authority_to_driver_transport() {
         centerline: (0..n)
             .map(|i| {
                 let a = std::f64::consts::TAU * i as f64 / n as f64;
-                Vec3::new(60.0 * a.cos(), 0.0, 60.0 * a.sin())
+                Vec3::new(60.0 * a.dcos(), 0.0, 60.0 * a.dsin())
             })
             .collect(),
         sections: vec![CrossSection::default(); n],

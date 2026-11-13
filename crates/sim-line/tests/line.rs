@@ -3,6 +3,7 @@
 //! トラック（`assets/tracks/aoyama_ring.track.json`）と車両
 //! （`assets/vehicles/gt_proto_a.spec.json`）は実アセットを読む。
 
+use sim_math::DetMath;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -41,7 +42,7 @@ fn banked_skidpad(radius: f64, banking: f64) -> Track {
     let centerline: Vec<Vec3> = (0..N)
         .map(|i| {
             let a = std::f64::consts::TAU * i as f64 / N as f64;
-            Vec3::new(radius * a.cos(), 0.0, radius * a.sin())
+            Vec3::new(radius * a.dcos(), 0.0, radius * a.dsin())
         })
         .collect();
     let sections = vec![
@@ -461,7 +462,7 @@ fn t_line_09_speed_profile_physics() {
     let s_probe = sk_bank.length() * 0.5;
     let bank = sk_bank.frame_at(s_probe).banking;
     let ksign = traj_bank.curvature_at(s_probe).signum();
-    let favourable = -bank.sin() * ksign > 0.0;
+    let favourable = -bank.dsin() * ksign > 0.0;
     let v_bank = sp_bank.v_at(s_probe);
     let v_noban = sp_noban.v_at(s_probe);
     assert!(
@@ -1152,8 +1153,8 @@ fn point_mass_a_lat(
     kappa_sign: f64,
 ) -> f64 {
     let df_total = 0.5 * AIR_DENSITY * v * v * env.cl_a_total;
-    let g_eff = GRAVITY * bank.cos() + df_total / env.mass_kg;
-    let bank_assist = -GRAVITY * bank.sin() * kappa_sign;
+    let g_eff = GRAVITY * bank.dcos() + df_total / env.mass_kg;
+    let bank_assist = -GRAVITY * bank.dsin() * kappa_sign;
     (env.mu * grip * g_eff + bank_assist).max(0.5)
 }
 
@@ -1304,7 +1305,7 @@ fn t_line_26_max_lat_accel_matches_measured_band() {
     // `speed.rs` は呼ばない（削除済みの旧コードを再現した独立計算）。
     const OLD_MU_EFF: f64 = 1.316;
     let df_total = 0.5 * AIR_DENSITY * v * v * env.cl_a_total;
-    let g_eff = GRAVITY * bank.cos() + df_total / env.mass_kg;
+    let g_eff = GRAVITY * bank.dcos() + df_total / env.mass_kg;
     let old_a_lat = OLD_MU_EFF * grip * g_eff;
     eprintln!("T-LINE-26: reconstructed pre-axle-model point-mass a_lat = {old_a_lat:.3} m/s^2");
     assert!(
@@ -1347,8 +1348,8 @@ fn old_point_mass_v_corner(env: &PerformanceEnvelope, kappa: f64, bank: f64, gri
     let mut vi = env.v_max;
     for _ in 0..6 {
         let df_total = 0.5 * AIR_DENSITY * vi * vi * env.cl_a_total;
-        let g_eff = GRAVITY * bank.cos() + df_total / env.mass_kg;
-        let bank_assist = -GRAVITY * bank.sin() * sign;
+        let g_eff = GRAVITY * bank.dcos() + df_total / env.mass_kg;
+        let bank_assist = -GRAVITY * bank.dsin() * sign;
         let a_lat = (OLD_MU_EFF * grip * g_eff + bank_assist).max(0.5);
         vi = (a_lat / k).sqrt().min(env.v_max);
     }

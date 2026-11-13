@@ -555,7 +555,7 @@ pub const FIXTURES_V13: [FixtureV13; 11] = [
         // a car about to be reached); the previous value was 0xe9f4c37bce5d9ded.
         // Re-frozen for section 18 (a lead seen braking is expected to keep braking for 1 s);
         // the previous value was 0x4d70def2058579f5.
-        Expect::HeadBitwise(0x30dc34577f8f774c),
+        Expect::HeadBitwise(0x59ed1a2f480480fd), // re-frozen 2026-11-13: plan B libm (+B4); was 0x30dc34577f8f774c
         IN_WINDOW_V8,
         None,
         Release::Authority,

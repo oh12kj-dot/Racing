@@ -9,6 +9,7 @@
 //! Nothing here draws random numbers, and nothing here runs unless a caller asks:
 //! with no interruption the Planner only dispatches to [`OffsetPath`] unchanged.
 
+use sim_math::DetMath;
 use crate::lateral_control::LateralGains;
 use crate::planner::OffsetPath;
 use crate::r5b::{R5b, R5bOutcome};
@@ -530,8 +531,8 @@ pub(crate) fn point_gates(
     let t = traj.t_at(s) + q;
 
     let denominator = 1.0 - kappa * q;
-    let tangent = h.tan() + d;
-    let angle = tangent.atan();
+    let tangent = h.dtan() + d;
+    let angle = tangent.datan();
     let heading_add = (angle - h).abs();
 
     // Production path curvature (with its 0.5 floor; the denominator gate rejects

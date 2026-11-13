@@ -9,6 +9,7 @@
 //! line 120 m behind: the off-track car must not enter the limits before that car is ahead of
 //! it, and must rejoin within 30 s after.
 
+use sim_math::DetMath;
 use sim_core::{ControlInput, DriverModel, RacingLine, VehicleEntry, VehicleId, World};
 use sim_math::{wrap_angle, Rng, Vec2, Vec3};
 use sim_track::{load_track, TrackCoord};
@@ -79,7 +80,7 @@ fn spawn(w: &mut World, s: f64, t: f64, i: usize) {
 fn psi(w: &World, i: usize) -> f64 {
     let e = &w.vehicles()[i];
     let frame = w.track().frame_at(e.coord.s);
-    let tan_yaw = (-frame.tangent.z).atan2(frame.tangent.x);
+    let tan_yaw = (-frame.tangent.z).datan2(frame.tangent.x);
     wrap_angle(e.vehicle.state().yaw() - tan_yaw)
 }
 

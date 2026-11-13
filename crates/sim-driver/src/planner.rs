@@ -9,6 +9,7 @@
 //! - 曲率は必ず [`Trajectory::curvature_at`]。`Track::frame_at().curvature`
 //!   （センターライン曲率）は継ぎ目にオーバーシュートが残る（TASK-1A-5 LOW-1）。
 
+use sim_math::DetMath;
 use crate::controller::deliverable_brake_decel;
 use crate::decision::{DriverIntent, DriverMode};
 use crate::interaction::{GapLaw, Interaction};
@@ -220,7 +221,7 @@ const CONSTANT_HOLD_SPAN_M: f64 = 1.0;
 /// 拘束 (iii)（予見追従・`N_PREVIEW`）は TASK-4-4 P2 Architect 裁定で追加。
 fn compute_l_trans(a: f64, v0: f64, reaction_time: f64, envelope: &PerformanceEnvelope) -> f64 {
     let a_abs = a.abs();
-    let mut l = (F1_MAX * a_abs / HEADING_ADD_MAX_RAD.tan()).max(L_TRANS_MIN_M);
+    let mut l = (F1_MAX * a_abs / HEADING_ADD_MAX_RAD.dtan()).max(L_TRANS_MIN_M);
     for _ in 0..3 {
         let v_pk = (v0 * v0 + 2.0 * A_LONG_BOUND_MPS2 * l).sqrt();
         let a_av = envelope.max_lat_accel(v_pk, 0.0, 1.0, 1.0);
@@ -293,7 +294,7 @@ pub(crate) fn tow_factor(cd_mult: f64, power_limited: bool) -> Option<f64> {
     if cd_mult == 1.0 || !power_limited || cd_mult.is_nan() {
         return None;
     }
-    let k = cd_mult.powf(-1.0 / 3.0).clamp(1.0, K_TOW_MAX);
+    let k = cd_mult.dpowf(-1.0 / 3.0).clamp(1.0, K_TOW_MAX);
     (k > 1.0).then_some(k)
 }
 

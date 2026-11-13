@@ -6,6 +6,7 @@
 
 #![cfg(feature = "serde")]
 
+use sim_math::DetMath;
 use sim_math::Vec3;
 use sim_track::{
     load_track, track_from_json_str, track_to_json_string, CrossSection, SurfaceKind, Track,
@@ -33,7 +34,7 @@ fn tiny_definition() -> TrackDefinition {
     let centerline = (0..n)
         .map(|i| {
             let a = std::f64::consts::TAU * i as f64 / n as f64;
-            Vec3::new(60.0 * a.cos(), 0.0, 60.0 * a.sin())
+            Vec3::new(60.0 * a.dcos(), 0.0, 60.0 * a.dsin())
         })
         .collect();
     TrackDefinition {

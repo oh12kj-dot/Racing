@@ -4,6 +4,7 @@
 //! ステアリング出力にこの 2 つを通すことが
 //! 「Steering が不連続に振動しない」（TESTING.md T-AI-02）の構造的保証である。
 
+use crate::DetMath;
 use std::f64::consts::{PI, TAU};
 
 /// 数値比較・ゼロ長判定の閾値。
@@ -88,7 +89,7 @@ pub fn approach_exponential(current: f64, target: f64, time_constant: f64, dt: f
     if time_constant <= EPSILON {
         return target;
     }
-    let alpha = 1.0 - (-dt / time_constant).exp();
+    let alpha = 1.0 - (-dt / time_constant).dexp();
     current + (target - current) * alpha
 }
 

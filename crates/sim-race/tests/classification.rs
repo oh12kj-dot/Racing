@@ -2,6 +2,7 @@
 //!
 //! トラックは `lap_timer.rs` と同じ合成円周トラックを使う（アセット非依存）。
 
+use sim_math::DetMath;
 use sim_math::Vec3;
 use sim_race::{CarInput, Classification, GapTime, RaceTiming};
 use sim_track::{CrossSection, Track, TrackDefinition};
@@ -14,7 +15,7 @@ fn circle_track(radius: f64) -> Track {
     let centerline: Vec<Vec3> = (0..N)
         .map(|i| {
             let a = std::f64::consts::TAU * i as f64 / N as f64;
-            Vec3::new(radius * a.cos(), 0.0, radius * a.sin())
+            Vec3::new(radius * a.dcos(), 0.0, radius * a.dsin())
         })
         .collect();
     let sections = vec![CrossSection::default(); N];

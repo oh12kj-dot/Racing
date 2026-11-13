@@ -6,6 +6,7 @@
 //! 車両姿勢を `yaw`（方位）/ `pitch`（ダイブ・スクワット）/ `roll`（ロール）として
 //! 直感的に扱えるため、この順序を採用する。
 
+use crate::DetMath;
 use crate::util::EPSILON;
 use crate::vec::Vec3;
 use std::ops::Mul;
@@ -49,7 +50,7 @@ impl Quat {
         match axis.try_normalize() {
             None => Self::IDENTITY,
             Some(a) => {
-                let (s, c) = (angle * 0.5).sin_cos();
+                let (s, c) = (angle * 0.5).dsin_cos();
                 Self::new(a.x * s, a.y * s, a.z * s, c)
             }
         }
@@ -71,19 +72,19 @@ impl Quat {
         let m = self.to_mat3();
         // R = Ry(y)Rx(p)Rz(r) のとき m[1][2] = -sin(pitch)
         let sp = crate::util::clamp(-m[1][2], -1.0, 1.0);
-        let pitch = sp.asin();
+        let pitch = sp.dasin();
         let cp = (1.0 - sp * sp).sqrt();
 
         if cp > 1.0e-6 {
-            let roll = m[1][0].atan2(m[1][1]);
-            let yaw = m[0][2].atan2(m[2][2]);
+            let roll = m[1][0].datan2(m[1][1]);
+            let yaw = m[0][2].datan2(m[2][2]);
             (yaw, pitch, roll)
         } else if sp > 0.0 {
             // pitch = +PI/2: yaw - roll のみが定まる。roll = 0 とする。
-            (m[0][1].atan2(m[0][0]), pitch, 0.0)
+            (m[0][1].datan2(m[0][0]), pitch, 0.0)
         } else {
             // pitch = -PI/2: yaw + roll のみが定まる。roll = 0 とする。
-            ((-m[0][1]).atan2(m[0][0]), pitch, 0.0)
+            ((-m[0][1]).datan2(m[0][0]), pitch, 0.0)
         }
     }
 
@@ -185,10 +186,10 @@ impl Quat {
             .normalize();
         }
 
-        let theta = cos_theta.clamp(-1.0, 1.0).acos();
-        let sin_theta = theta.sin();
-        let wa = ((1.0 - t) * theta).sin() / sin_theta;
-        let wb = (t * theta).sin() / sin_theta;
+        let theta = cos_theta.clamp(-1.0, 1.0).dacos();
+        let sin_theta = theta.dsin();
+        let wa = ((1.0 - t) * theta).dsin() / sin_theta;
+        let wb = (t * theta).dsin() / sin_theta;
         Self::new(
             a.x * wa + b.x * wb,
             a.y * wa + b.y * wb,

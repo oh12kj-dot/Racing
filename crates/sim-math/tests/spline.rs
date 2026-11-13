@@ -3,6 +3,7 @@
 //! 円を基準形状として使う。半径 `R` の円は弧長 `2*PI*R`、曲率 `1/R` が解析的に既知であり、
 //! 弧長パラメータ化と曲率計算の精度を定量的に検証できる。
 
+use sim_math::DetMath;
 use approx::assert_relative_eq;
 use sim_math::{ArcLengthSpline, CubicSpline, SplineError, Vec3};
 
@@ -11,7 +12,7 @@ fn circle_points(r: f64, n: usize) -> Vec<Vec3> {
     (0..n)
         .map(|i| {
             let a = std::f64::consts::TAU * i as f64 / n as f64;
-            Vec3::new(r * a.cos(), 0.0, r * a.sin())
+            Vec3::new(r * a.dcos(), 0.0, r * a.dsin())
         })
         .collect()
 }

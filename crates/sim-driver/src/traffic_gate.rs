@@ -38,6 +38,7 @@
 //! the maneuver), so at the worst relative speed (about 100 m/s) it moves under 2 m
 //! between samples, well under the smallest conflict window.
 
+use sim_math::DetMath;
 use crate::lateral::{GeometryCtx, LateralPath};
 use crate::snapshot::{SnapshotIssue, TrafficSnapshot};
 use crate::SIM_DT;
@@ -189,7 +190,7 @@ pub(crate) fn passer_gap_at(gap0: f64, closing: f64, t: f64) -> f64 {
 /// Half length and half width of a body of half dimensions `(hl, hw)` yawed by
 /// `yaw` relative to the track axes, projected on those axes.
 pub fn projected_half_extents(hl: f64, hw: f64, yaw: f64) -> (f64, f64) {
-    let (sin, cos) = (yaw.sin().abs(), yaw.cos().abs());
+    let (sin, cos) = (yaw.dsin().abs(), yaw.dcos().abs());
     (hl * cos + hw * sin, hl * sin + hw * cos)
 }
 
@@ -251,7 +252,7 @@ pub(crate) fn check_traffic(ctx: &GeometryCtx<'_>, query: &TrafficQuery<'_>) -> 
         let slope = query.path.dt1(track, s_ego);
         let h = ctx.trajectory.heading_offset_at(s_ego);
         let t_ego = ctx.trajectory.t_at(s_ego) + q;
-        let yaw = (h.tan() + slope).atan();
+        let yaw = (h.dtan() + slope).datan();
         if !(t_ego.is_finite() && yaw.is_finite()) {
             return invalid;
         }
@@ -444,7 +445,7 @@ mod tests {
     /// Ego half extents at `s == 0` on a hold path (zero slope), as the gate computes them.
     fn ego_extents(fx: &Fx) -> (f64, f64) {
         let h = fx.trajectory.heading_offset_at(0.0);
-        projected_half_extents(fx.length / 2.0, fx.width / 2.0, (h.tan() + 0.0).atan())
+        projected_half_extents(fx.length / 2.0, fx.width / 2.0, (h.dtan() + 0.0).datan())
     }
 
     fn next_up(x: f64) -> f64 {
@@ -460,7 +461,7 @@ mod tests {
         let (l1, w1) = projected_half_extents(2.4, 0.95, 0.3);
         let (l2, w2) = projected_half_extents(2.4, 0.95, -0.3);
         assert_eq!((l1, w1), (l2, w2), "symmetric in the sign of the yaw");
-        assert!(l1 > 2.4 * 0.3f64.cos() && w1 > 0.95 * 0.3f64.cos());
+        assert!(l1 > 2.4 * 0.3f64.dcos() && w1 > 0.95 * 0.3f64.dcos());
     }
 
     #[test]

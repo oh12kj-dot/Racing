@@ -10,6 +10,7 @@
 //! アルゴリズムは xoshiro256** (生成) + SplitMix64 (シード拡張)。
 //! いずれも整数演算のみで構成されるため、プラットフォーム間でビット一致する。
 
+use crate::DetMath;
 /// 決定的疑似乱数生成器。
 ///
 /// `Clone` は状態ごと複製する。分岐したシミュレーションを走らせる場合に使える。
@@ -160,7 +161,7 @@ impl Rng {
         // u1 == 0 だと ln が -inf になるため下限を与える。
         let u1 = self.next_f64().max(f64::MIN_POSITIVE);
         let u2 = self.next_f64();
-        let z = (-2.0 * u1.ln()).sqrt() * (std::f64::consts::TAU * u2).cos();
+        let z = (-2.0 * u1.dln()).sqrt() * (std::f64::consts::TAU * u2).dcos();
         mean + z * std_dev
     }
 

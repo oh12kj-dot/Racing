@@ -7,6 +7,7 @@
 //! 実行: `cargo test --release -p sim-core --test task4_6_aero_wake_s02 -- \
 //! --ignored --nocapture`
 
+use sim_math::DetMath;
 use std::path::PathBuf;
 
 use sim_core::{DriverModel, RacingLine, Track, VehicleEntry, VehicleId, World};
@@ -59,7 +60,7 @@ fn circle_world_with_line() -> World {
     let centerline = (0..CIRCLE_POINTS)
         .map(|i| {
             let a = std::f64::consts::TAU * i as f64 / CIRCLE_POINTS as f64;
-            Vec3::new(CIRCLE_RADIUS_M * a.cos(), 0.0, CIRCLE_RADIUS_M * a.sin())
+            Vec3::new(CIRCLE_RADIUS_M * a.dcos(), 0.0, CIRCLE_RADIUS_M * a.dsin())
         })
         .collect();
     let track = Track::build(&TrackDefinition {

@@ -9,6 +9,7 @@
 //! 一切書かない（=「開ループ定常旋回」）。`crates/sim-line/src/**` と `crates/sim-vehicle/**`
 //! は一切変更しない（`TODO.md`「## TASK-2-10」Do Not Change 節）。
 
+use sim_math::DetMath;
 use sim_line::PerformanceEnvelope;
 use sim_math::Vec3;
 use sim_track::{load_track, Track};
@@ -72,7 +73,7 @@ struct Sample {
 /// 車両ローカルは `+X` 前方・`+Z` 右（`CLAUDE.md` 座標系）。
 fn beta_of(orientation: sim_math::Quat, velocity: Vec3) -> f64 {
     let body = orientation.inverse().rotate_vec3(velocity);
-    body.z.atan2(body.x)
+    body.z.datan2(body.x)
 }
 
 #[allow(dead_code)] // `Departed` の理由文字列はデバッグ用（`eprintln!` で読める）。
@@ -808,7 +809,7 @@ fn plan_brake_decel_verbatim(env: &PerformanceEnvelope, v_ref: f64) -> f64 {
 /// 導出の逐語再現。production はこの値を公開していないため、ロックアップ判定の参考値
 /// としてのみ式を写す（`sim-vehicle` は凍結のため呼べない）。
 fn kappa_peak_verbatim(p: &VehicleParams) -> f64 {
-    (std::f64::consts::FRAC_PI_2 / p.tyre.cx).tan() / p.tyre.bx
+    (std::f64::consts::FRAC_PI_2 / p.tyre.cx).dtan() / p.tyre.bx
 }
 
 const BRAKE_SETTLE_TICKS: usize = 48; // 0.2 s: タイヤ緩和（relaxation_length=0.30m）の時定数は

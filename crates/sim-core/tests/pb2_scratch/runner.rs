@@ -7,6 +7,7 @@
 //! the end and the criteria are evaluated on the whole trace. Evidence goes to
 //! `target/<dir>/`.
 
+use sim_math::DetMath;
 use super::identity as id;
 use super::metrics::{
     self, Aggregates, ContactKind, ContactStats, FollowTracker, Obb, OldLead, PassDetector, TickObs,
@@ -695,7 +696,7 @@ impl RejoinD1 {
         let st = e.vehicle.state();
         let d = world.driver(sim_core::VehicleId(i)).expect("driver");
         let frame = world.track().frame_at(e.coord.s);
-        let tan_yaw = (-frame.tangent.z).atan2(frame.tangent.x);
+        let tan_yaw = (-frame.tangent.z).datan2(frame.tangent.x);
         let psi = sim_math::wrap_angle(st.yaw() - tan_yaw);
         let surface = world
             .track()
@@ -843,7 +844,7 @@ impl RejoinWatch {
                 (Some(b), None) => {
                     let dim = e.vehicle.params().dimensions;
                     let frame = world.track().frame_at(e.coord.s);
-                    let tan_yaw = (-frame.tangent.z).atan2(frame.tangent.x);
+                    let tan_yaw = (-frame.tangent.z).datan2(frame.tangent.x);
                     let psi = sim_math::wrap_angle(st.yaw() - tan_yaw);
                     let (_, ext) =
                         sim_driver::projected_half_extents(0.5 * dim.length, 0.5 * dim.width, psi);
@@ -1014,7 +1015,7 @@ impl Diag6aD3 {
         let vlong = vel.dot(st.forward());
         let vlat = vel.dot(st.right());
         let beta = if vel.length() > 1.0 {
-            vlat.atan2(vlong.abs().max(1e-9))
+            vlat.datan2(vlong.abs().max(1e-9))
         } else {
             0.0
         };
@@ -2138,7 +2139,7 @@ pub fn run(opts: &RunOptions) -> RunResult {
                         let off = world
                             .racing_line_of_spec(&e.vehicle.params().name)
                             .map_or(0.0, |l| l.trajectory().heading_offset_at(s));
-                        sim_math::wrap_angle(st.yaw() - (-tan.z).atan2(tan.x) - off)
+                        sim_math::wrap_angle(st.yaw() - (-tan.z).datan2(tan.x) - off)
                     };
                     eprintln!(
                         "D {tick} c{c} gw {:?} s {:.2} t {:.3} v {:.2} he {:.3} psi_true {:.3} st {:.4} sr {:.4} sf {:.4} dh {:.4} th {:.2} br {:.2} slipR {:.3} rej {:?} phase {:?} ctl {:?} mode {:?} gs ({:.1},{:.1}) gap {:?} av {:?}",

@@ -5,6 +5,7 @@
 //! `STATIONARY_HOLD` の恒久上書きを重ねる）から作る。Transform の直接操作は
 //! しない（原則 1）。`crates/**/src/**` は無変更（測定・検証専用）。
 
+use sim_math::DetMath;
 use sim_core::{
     ControlInput, DriverModel, RacingLine, Track, TrackGround, VehicleEntry, VehicleId, World,
 };
@@ -478,7 +479,7 @@ fn run_q4_scenario(ticks: u64, avoidance: bool, label: &str, race_seed: u64) -> 
                             // 擦過（通り抜けではない）としてゲートには数えない。
                             let delta = obbs[j].c - obbs[i].c;
                             let lateral_dist_i = delta.dot(obbs[i].r).abs();
-                            let heading_diff = obbs[i].f.dot(obbs[j].f).clamp(-1.0, 1.0).acos();
+                            let heading_diff = obbs[i].f.dot(obbs[j].f).clamp(-1.0, 1.0).dacos();
                             let is_penetration = ep.max_depth >= hw;
                             if is_penetration {
                                 penetration_count += 1;

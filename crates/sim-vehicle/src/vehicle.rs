@@ -14,6 +14,7 @@
 //! 消耗品（[`VehicleState::consumables`]）が `None` の経路では、手順 7 を含め新しい演算は
 //! 一切走らない（`Option` で分岐するだけ。`1.0` を掛けず、既存の演算順序も変えない）。
 
+use sim_math::DetMath;
 use crate::aero::{aero_loads, AeroWake};
 use crate::consumable::{tyre_design_loads, tyre_size_factors, TyreCompoundParams, VehicleInit};
 use crate::contact::ContactWrench;
@@ -453,7 +454,7 @@ impl Vehicle {
             let normal = hit.normal.try_normalize().unwrap_or(Vec3::Y);
             // 車輪の前方向（車体ローカル）。実舵角は右が正なので +Z 側へ向ける。
             let steer = self.state.wheels[i].steer_angle;
-            let fwd_body = Vec3::new(steer.cos(), 0.0, steer.sin());
+            let fwd_body = Vec3::new(steer.dcos(), 0.0, steer.dsin());
             let fwd_world = orientation * fwd_body;
             let fwd_plane = (fwd_world - normal * fwd_world.dot(normal))
                 .try_normalize()

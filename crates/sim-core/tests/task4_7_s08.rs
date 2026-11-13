@@ -6,6 +6,7 @@
 //! の走査結果に基づく・TASK-4-4 P4 と同じ規律）。ハザード車の生成は `spawn` の初期条件と
 //! `step_sim_tick_with_overrides` の `ControlInput` 上書きだけで作る（原則 1）。
 
+use sim_math::DetMath;
 use sim_core::{DriverMode, DriverModel, RacingLine, Track, VehicleId, World};
 use sim_line::PerformanceEnvelope;
 use sim_math::Rng;
@@ -233,11 +234,11 @@ fn line_hold_steer(world: &World, hazard_id: VehicleId, lateral_offset: f64) -> 
         .unwrap_or(sim_math::Vec2::X);
     let r = st.right().xz().try_normalize().unwrap_or(f.perp());
     let d = target.xz() - st.position.xz();
-    let alpha = (-d.dot(r)).atan2(d.dot(f));
+    let alpha = (-d.dot(r)).datan2(d.dot(f));
 
     let wheelbase = params().dimensions.wheelbase;
     let max_steer_angle = params().steering.max_steer_angle;
-    let delta = (2.0 * wheelbase * alpha.sin() / l_d).atan();
+    let delta = (2.0 * wheelbase * alpha.dsin() / l_d).datan();
     (-delta / max_steer_angle).clamp(-1.0, 1.0)
 }
 
@@ -296,7 +297,7 @@ fn beta_of(st: &sim_vehicle::VehicleState) -> f64 {
     } else {
         let v_fwd = st.velocity.dot(st.forward());
         let v_right = st.velocity.dot(st.right());
-        v_right.atan2(v_fwd.max(1e-3))
+        v_right.datan2(v_fwd.max(1e-3))
     }
 }
 

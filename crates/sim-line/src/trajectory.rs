@@ -1,5 +1,6 @@
 //! [`Trajectory`] — 走行軌跡。横位置 `t(s)` の C1 連続関数。
 
+use sim_math::DetMath;
 use crate::{Corridor, PerformanceEnvelope, Stations};
 use sim_math::Vec3;
 use sim_track::{Track, TrackCoord};
@@ -245,7 +246,7 @@ impl Trajectory {
             let rpp_n = kc * one_minus + t_pp;
             let cross_z = one_minus * rpp_n - t_p * rpp_t;
             let speed2 = one_minus * one_minus + t_p * t_p;
-            curvature[i] = cross_z / speed2.powf(1.5);
+            curvature[i] = cross_z / speed2.dpowf(1.5);
         }
 
         Trajectory {
@@ -307,7 +308,7 @@ impl Trajectory {
     pub fn heading_offset_at(&self, s: f64) -> f64 {
         let dt_ds = (self.t_at(s + HEADING_OFFSET_DIFF_M) - self.t_at(s - HEADING_OFFSET_DIFF_M))
             / (2.0 * HEADING_OFFSET_DIFF_M);
-        dt_ds.atan()
+        dt_ds.datan()
     }
 
     /// **テスト専用**（T-LINE-12 KKT 残差）。`(自由点での max|g_i|, クランプ点の内向き勾配の

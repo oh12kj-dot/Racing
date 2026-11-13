@@ -2,6 +2,7 @@
 //!
 //! 決定性（PROJECT.md §7）と、制御出力のレート制限（TESTING.md T-AI-02 の前提）を検証する。
 
+use sim_math::DetMath;
 use approx::assert_relative_eq;
 use sim_math::util::{
     approach_exponential, clamp, inverse_lerp, lerp, move_towards, remap, saturate,
@@ -278,7 +279,7 @@ fn util_approach_exponential() {
     // 時定数 tau で 1 - 1/e ≈ 63.2% まで近づく
     let tau = 0.2;
     let v = approach_exponential(0.0, 1.0, tau, tau);
-    assert_relative_eq!(v, 1.0 - (-1.0f64).exp(), epsilon = 1e-12);
+    assert_relative_eq!(v, 1.0 - (-1.0f64).dexp(), epsilon = 1e-12);
 
     // 時定数 0 は即時
     assert_eq!(approach_exponential(0.0, 1.0, 0.0, 0.016), 1.0);

@@ -8,6 +8,7 @@
 //!   zero-order hold）。`Driver::update` を物理 tick ごとに呼ぶと実時間あたりの
 //!   操舵レートが 4 倍になり T-AI-02 の構造的保証が壊れる（TASK-2-3 契約 Part B）。
 
+use sim_math::DetMath;
 use crate::consumables::{sense_dash, ConsumablesConfig, DASH_PERIOD_TICKS};
 use crate::ground::TrackGround;
 use crate::racing_line::RacingLine;
@@ -757,7 +758,7 @@ impl World {
             let entry = &mut self.vehicles[id.0];
             let state = entry.vehicle.state();
             let (position, yaw) = (state.position, state.yaw());
-            let forward = Vec3::new(yaw.cos(), 0.0, -yaw.sin());
+            let forward = Vec3::new(yaw.dcos(), 0.0, -yaw.dsin());
             let params = entry.vehicle.params().clone();
             entry.vehicle = match self.consumables {
                 None => Vehicle::new_with_velocity(params, position, yaw, forward * speed)?,
@@ -804,7 +805,7 @@ impl World {
         let position = surface + Vec3::Y * params.mass.cg_height;
 
         // ヨーは接線の水平成分から。VehicleState::yaw() と同じ式。
-        let yaw = (-frame.tangent.z).atan2(frame.tangent.x);
+        let yaw = (-frame.tangent.z).datan2(frame.tangent.x);
 
         let vehicle = match self.consumables {
             None => Vehicle::new(params, position, yaw)?,
@@ -1026,7 +1027,7 @@ impl World {
                 s_dot: v.dot(frame.tangent),
                 t_dot: v.dot(frame.lateral),
                 yaw_rel: wrap_angle(
-                    entry.vehicle.state().yaw() - (-frame.tangent.z).atan2(frame.tangent.x),
+                    entry.vehicle.state().yaw() - (-frame.tangent.z).datan2(frame.tangent.x),
                 ),
                 half_length: dims.length * 0.5,
                 half_width: dims.width * 0.5,

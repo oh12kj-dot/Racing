@@ -3,6 +3,7 @@
 //! Output is a speed cap, a steering aim in the box area and the box hold, which become controls
 //! only. Without an instruction it is inert and nothing else in the Driver changes.
 
+use sim_math::DetMath;
 use crate::perception::{PerceivedCar, PerceivedSelf};
 use sim_line::Trajectory;
 use sim_math::wrap_angle;
@@ -239,7 +240,7 @@ pub(crate) fn parked_clear(
     }
     if c.ds > 0.0 {
         let time = PARKED_PREVIEW_S.min((c.ds - reach).max(0.0) / v.max(0.5));
-        let ahead_t = ego_t + v * psi.sin() * time;
+        let ahead_t = ego_t + v * psi.dsin() * time;
         if (c.t - ahead_t).abs() < need {
             return false;
         }
@@ -691,17 +692,17 @@ impl PitMachine {
     /// The steering command that pursues the lateral position `target_t`.
     pub(crate) fn steer_to_t(&self, target_t: f64, p: &PerceivedSelf, psi: f64) -> f64 {
         let ahead = AIM_MIN_M.max(p.speed.max(0.0) * AIM_TIME_S);
-        let alpha = wrap_angle((target_t - p.t).atan2(ahead) - psi);
-        (-self.steer_gain * alpha.sin() / ahead).clamp(-1.0, 1.0)
+        let alpha = wrap_angle((target_t - p.t).datan2(ahead) - psi);
+        (-self.steer_gain * alpha.dsin() / ahead).clamp(-1.0, 1.0)
     }
 
     /// The steering command that pursues the bay path. `psi` is the body yaw from the tangent.
     pub(crate) fn steer_to(&self, aim: BayAim, p: &PerceivedSelf, psi: f64) -> f64 {
         let ahead = AIM_MIN_M.max(p.speed.max(0.0) * AIM_TIME_S);
         let off = aim.aim_offset(ahead);
-        let alpha = wrap_angle((aim.lane_t + off - p.t).atan2(ahead) - psi);
+        let alpha = wrap_angle((aim.lane_t + off - p.t).datan2(ahead) - psi);
         // A bearing to the left (positive) needs a left (negative) steering command.
-        (-self.steer_gain * alpha.sin() / ahead).clamp(-1.0, 1.0)
+        (-self.steer_gain * alpha.dsin() / ahead).clamp(-1.0, 1.0)
     }
 }
 

@@ -4,6 +4,7 @@
 //! と同じパターン）。白線境界・基準線横位置は `sim-line` を知らないので
 //! テスト側で単純な合成関数として与える。
 
+use sim_math::DetMath;
 use sim_math::Vec3;
 use sim_race::{build_grid, GridError, GridSpec};
 use sim_track::{CrossSection, Track, TrackCoord, TrackDefinition};
@@ -32,7 +33,7 @@ fn circle_track(radius: f64) -> Track {
     let centerline: Vec<Vec3> = (0..N)
         .map(|i| {
             let a = std::f64::consts::TAU * i as f64 / N as f64;
-            Vec3::new(radius * a.cos(), 0.0, radius * a.sin())
+            Vec3::new(radius * a.dcos(), 0.0, radius * a.dsin())
         })
         .collect();
     let sections = vec![CrossSection::default(); N];

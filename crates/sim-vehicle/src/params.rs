@@ -7,6 +7,7 @@
 //! ここで既定値を持ち、JSON 側に同名フィールドがあれば上書きされる。
 //! 既定値の根拠は各フィールドの doc comment に書いてある。
 
+use sim_math::DetMath;
 use crate::consumable::FuelParams;
 use crate::state::WheelIndex;
 use crate::GRAVITY;
@@ -940,8 +941,8 @@ impl Derived {
         let nominal_load = p.tyre.nominal_load.unwrap_or(m * GRAVITY * 0.25);
 
         // Magic Formula `sin(C * atan(B * s))` のピークは `C * atan(B * s) = pi / 2`。
-        let kappa_peak = (std::f64::consts::FRAC_PI_2 / p.tyre.cx).tan() / p.tyre.bx;
-        let alpha_peak = (std::f64::consts::FRAC_PI_2 / p.tyre.cy).tan() / p.tyre.by;
+        let kappa_peak = (std::f64::consts::FRAC_PI_2 / p.tyre.cx).dtan() / p.tyre.bx;
+        let alpha_peak = (std::f64::consts::FRAC_PI_2 / p.tyre.cy).dtan() / p.tyre.by;
 
         Derived {
             mass: m,

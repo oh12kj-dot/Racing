@@ -1,4 +1,5 @@
 //! Confirmed-lap provenance through the ordinary RaceTiming update path.
+use sim_math::DetMath;
 use sim_math::Vec3;
 use sim_race::{BlueFlagAuthority, BlueFlagCar, BlueFlagConfig, RaceTiming};
 use sim_track::{CrossSection, Track, TrackDefinition};
@@ -10,7 +11,7 @@ fn track(sf: f64) -> Track {
         centerline: (0..n)
             .map(|i| {
                 let a = std::f64::consts::TAU * i as f64 / n as f64;
-                Vec3::new(160.0 * a.cos(), 0.0, 160.0 * a.sin())
+                Vec3::new(160.0 * a.dcos(), 0.0, 160.0 * a.dsin())
             })
             .collect(),
         sections: vec![CrossSection::default(); n],

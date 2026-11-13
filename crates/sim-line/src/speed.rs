@@ -1,5 +1,6 @@
 //! [`SpeedProfile`] — 弧長 `s` ごとの限界速度。物理由来。乱数を使わない。
 
+use sim_math::DetMath;
 use crate::{Stations, Trajectory};
 use sim_track::{Track, TrackCoord};
 use sim_vehicle::{VehicleParams, AIR_DENSITY, GRAVITY};
@@ -102,7 +103,7 @@ impl PerformanceEnvelope {
 
         // power = 0.5 ρ v³ cd_a を v について解く。
         let v_max = if cd_a > 0.0 && max_power_w > 0.0 {
-            (2.0 * max_power_w / (AIR_DENSITY * cd_a)).cbrt()
+            (2.0 * max_power_w / (AIR_DENSITY * cd_a)).dcbrt()
         } else {
             120.0
         };
@@ -150,7 +151,7 @@ impl PerformanceEnvelope {
     /// The `v`/`bank` part of [`Self::axle_state_with`]: `(w_static, df_front, df_rear)`.
     #[inline]
     fn axle_pre(&self, v: f64, bank: f64) -> (f64, f64, f64) {
-        let g_n = GRAVITY * bank.cos(); // 路面法線方向の重力成分
+        let g_n = GRAVITY * bank.dcos(); // 路面法線方向の重力成分
         let w_static = self.mass_kg * g_n; // [N]
         let q = 0.5 * AIR_DENSITY * v * v;
         let df_front = q * self.cl_a_front;
@@ -241,7 +242,7 @@ impl PerformanceEnvelope {
             a_lat = a_f.min(a_r);
         }
         // バンクが有利（旋回と逆符号）なら重力成分が横加速度を助ける。
-        let bank_assist = -GRAVITY * bank.sin() * kappa_sign;
+        let bank_assist = -GRAVITY * bank.dsin() * kappa_sign;
         (a_lat + bank_assist).max(0.5)
     }
 
@@ -520,7 +521,7 @@ mod axle_tests {
         a_long: f64,
     ) -> AxleState {
         let a_lat = a_lat.abs();
-        let g_n = GRAVITY * bank.cos();
+        let g_n = GRAVITY * bank.dcos();
         let w_static = e.mass_kg * g_n;
         let q = 0.5 * AIR_DENSITY * v * v;
         let df_front = q * e.cl_a_front;
@@ -555,7 +556,7 @@ mod axle_tests {
             let a_r = st.fy_r_max / (e.mass_kg * st.frac_r.max(1e-6));
             a_lat = a_f.min(a_r);
         }
-        let bank_assist = -GRAVITY * bank.sin() * ks;
+        let bank_assist = -GRAVITY * bank.dsin() * ks;
         (a_lat + bank_assist).max(0.5)
     }
 

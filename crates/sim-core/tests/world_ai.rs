@@ -4,6 +4,7 @@
 //! トラック（`assets/tracks/aoyama_ring.track.json`）と車両
 //! （`assets/vehicles/gt_proto_a.spec.json`）は実アセットを読む。
 
+use sim_math::DetMath;
 use std::path::PathBuf;
 
 use sim_core::{DriverModel, RacingLine, Track, VehicleId, World, SIM_DT};
@@ -872,15 +873,15 @@ fn trace_task31b_tick(
     let aim_t = traj.t_at(track.wrap_s(plan.aim_s));
     let lon = plan.lookahead_m.max(1e-3);
     let lat = aim_t - per.t;
-    let x_v = he_p.cos() * lon + he_p.sin() * lat;
-    let y_v = -he_p.sin() * lon + he_p.cos() * lat;
-    let alpha = y_v.atan2(x_v.max(1e-3));
-    let d_pp = (2.0 * wheelbase * alpha.sin()).atan2(plan.lookahead_m.max(1e-3));
+    let x_v = he_p.dcos() * lon + he_p.dsin() * lat;
+    let y_v = -he_p.dsin() * lon + he_p.dcos() * lat;
+    let alpha = y_v.datan2(x_v.max(1e-3));
+    let d_pp = (2.0 * wheelbase * alpha.dsin()).datan2(plan.lookahead_m.max(1e-3));
 
     // delta_ff
     let kappa_traj = traj.curvature_at(per.s);
     let a_lat_demand = per.speed * per.speed * kappa_traj;
-    let d_ff = ((wheelbase * kappa_traj).atan() + ctrl_consts::K_UNDERSTEER * a_lat_demand)
+    let d_ff = ((wheelbase * kappa_traj).datan() + ctrl_consts::K_UNDERSTEER * a_lat_demand)
         .clamp(-max_steer, max_steer);
 
     let kappa_stab = traj.curvature_at(track.wrap_s(stab.s));
@@ -1381,18 +1382,18 @@ fn collect_merge_feasibility(
         let aim_s = track.wrap_s(plan.aim_s);
         let veh_frame = track.frame_at(per.s);
         let veh_pos = veh_frame.position + veh_frame.lateral * per.t;
-        let track_tan_yaw = (-veh_frame.tangent.z).atan2(veh_frame.tangent.x);
+        let track_tan_yaw = (-veh_frame.tangent.z).datan2(veh_frame.tangent.x);
         let traj_heading = traj.heading_offset_at(per.s);
         let veh_yaw = track_tan_yaw + traj_heading + he;
-        let forward_v = sim_math::Vec3::new(veh_yaw.cos(), 0.0, -veh_yaw.sin());
-        let left_v = sim_math::Vec3::new(-veh_yaw.sin(), 0.0, -veh_yaw.cos());
+        let forward_v = sim_math::Vec3::new(veh_yaw.dcos(), 0.0, -veh_yaw.dsin());
+        let left_v = sim_math::Vec3::new(-veh_yaw.dsin(), 0.0, -veh_yaw.dcos());
         let aim_world = traj.world_at(aim_s, track);
         let diff = aim_world - veh_pos;
         let x_v = diff.dot(forward_v);
         let y_v = diff.dot(left_v);
-        let alpha = y_v.atan2(x_v.max(1e-3));
+        let alpha = y_v.datan2(x_v.max(1e-3));
         let chord = (x_v * x_v + y_v * y_v).sqrt().max(1e-3);
-        let kappa_cmd = 2.0 * alpha.sin() / chord;
+        let kappa_cmd = 2.0 * alpha.dsin() / chord;
         let _ = wheelbase; // `delta_pp` 自体は使わない（κ_cmd のみ必要）ため未使用警告を抑止。
 
         let e = per.t - traj.t_at(per.s);
@@ -1961,19 +1962,19 @@ fn run_breach_trace(
         let aim_s = track.wrap_s(plan.aim_s);
         let veh_frame = track.frame_at(per.s);
         let veh_pos = veh_frame.position + veh_frame.lateral * per.t;
-        let track_tan_yaw = (-veh_frame.tangent.z).atan2(veh_frame.tangent.x);
+        let track_tan_yaw = (-veh_frame.tangent.z).datan2(veh_frame.tangent.x);
         let traj_heading = traj.heading_offset_at(per.s);
         let veh_yaw = track_tan_yaw + traj_heading + he;
-        let forward_v = sim_math::Vec3::new(veh_yaw.cos(), 0.0, -veh_yaw.sin());
-        let left_v = sim_math::Vec3::new(-veh_yaw.sin(), 0.0, -veh_yaw.cos());
+        let forward_v = sim_math::Vec3::new(veh_yaw.dcos(), 0.0, -veh_yaw.dsin());
+        let left_v = sim_math::Vec3::new(-veh_yaw.dsin(), 0.0, -veh_yaw.dcos());
         let aim_world = traj.world_at(aim_s, track);
         let diff = aim_world - veh_pos;
         let x_v = diff.dot(forward_v);
         let y_v = diff.dot(left_v);
-        let alpha = y_v.atan2(x_v.max(1e-3));
+        let alpha = y_v.datan2(x_v.max(1e-3));
         let chord = (x_v * x_v + y_v * y_v).sqrt().max(1e-3);
-        let kappa_cmd = 2.0 * alpha.sin() / chord;
-        let delta_pp = (2.0 * wheelbase * alpha.sin()).atan2(chord);
+        let kappa_cmd = 2.0 * alpha.dsin() / chord;
+        let delta_pp = (2.0 * wheelbase * alpha.dsin()).datan2(chord);
 
         // --- delta_ff（controller.rs:288-294）。
         let kappa_traj = traj.curvature_at(per.s);
@@ -2841,8 +2842,8 @@ fn t_ai_02r_steering_does_not_chatter() {
         let (mut re, mut im) = (0.0, 0.0);
         for (j, &x) in w.iter().enumerate() {
             let ph = -2.0 * std::f64::consts::PI * k as f64 * j as f64 / n as f64;
-            re += (x - mean) * ph.cos();
-            im += (x - mean) * ph.sin();
+            re += (x - mean) * ph.dcos();
+            im += (x - mean) * ph.dsin();
         }
         let p = re * re + im * im;
         total += p;
@@ -3137,17 +3138,17 @@ fn reconstruct_truth(w: &World) -> Truth {
     let s = track.wrap_s(e.coord.s);
     let speed = st.forward_speed();
     let frame = track.frame_at(s);
-    let track_tan_yaw = (-frame.tangent.z).atan2(frame.tangent.x);
+    let track_tan_yaw = (-frame.tangent.z).datan2(frame.tangent.x);
     let h = ctrl_consts::HEADING_DIFF_M;
     let dt_ds = (traj.t_at(s + h) - traj.t_at(s - h)) / (2.0 * h);
-    let traj_heading = dt_ds.atan();
+    let traj_heading = dt_ds.datan();
     let heading_error = sim_math::wrap_angle(st.yaw() - track_tan_yaw - traj_heading);
     let sideslip = if speed.abs() < 0.5 {
         0.0
     } else {
         let v_fwd = st.velocity.dot(st.forward());
         let v_right = st.velocity.dot(st.right());
-        v_right.atan2(v_fwd.max(1e-3))
+        v_right.datan2(v_fwd.max(1e-3))
     };
     Truth {
         s,
@@ -3207,15 +3208,15 @@ fn diag_tick_line(
     let aim_t = traj.t_at(track.wrap_s(plan.aim_s));
     let lon = plan.lookahead_m.max(1e-3);
     let lat = aim_t - per.t;
-    let x_v = he_p.cos() * lon + he_p.sin() * lat;
-    let y_v = -he_p.sin() * lon + he_p.cos() * lat;
-    let alpha = y_v.atan2(x_v.max(1e-3));
-    let d_pp = (2.0 * wheelbase * alpha.sin()).atan2(plan.lookahead_m.max(1e-3));
+    let x_v = he_p.dcos() * lon + he_p.dsin() * lat;
+    let y_v = -he_p.dsin() * lon + he_p.dcos() * lat;
+    let alpha = y_v.datan2(x_v.max(1e-3));
+    let d_pp = (2.0 * wheelbase * alpha.dsin()).datan2(plan.lookahead_m.max(1e-3));
 
     // delta_ff (preview kappa at perceived.s)
     let kappa_traj = traj.curvature_at(per.s);
     let a_lat_demand = per.speed * per.speed * kappa_traj;
-    let d_ff = ((wheelbase * kappa_traj).atan() + ctrl_consts::K_UNDERSTEER * a_lat_demand)
+    let d_ff = ((wheelbase * kappa_traj).datan() + ctrl_consts::K_UNDERSTEER * a_lat_demand)
         .clamp(-max_steer, max_steer);
 
     // stabilise-path yaw-rate error (step 0)
@@ -3329,7 +3330,7 @@ fn diag_tick_line(
 fn diag_corner(label: &str, model: DriverModel, seed: u64, win: (f64, f64), until_s: f64) {
     let p = params();
     let (wheelbase, max_steer) = (p.dimensions.wheelbase, p.steering.max_steer_angle);
-    let alpha_peak = (std::f64::consts::FRAC_PI_2 / p.tyre.cy).tan() / p.tyre.by;
+    let alpha_peak = (std::f64::consts::FRAC_PI_2 / p.tyre.cy).dtan() / p.tyre.by;
     let envelope = sim_line::PerformanceEnvelope::from_params(&p);
     let cw = world_with_line();
     let corridor = cw.racing_line().unwrap().corridor();
@@ -3512,7 +3513,7 @@ fn diag_track_error(
             }
             let sagitta = if k_max > 1e-6 {
                 let r = 1.0 / k_max;
-                r * (1.0 - (lka / (2.0 * r)).cos())
+                r * (1.0 - (lka / (2.0 * r)).dcos())
             } else {
                 0.0
             };
@@ -3646,7 +3647,7 @@ fn t_core_ai_diag_round4_steer_authority() {
     let (wheelbase, max_steer) = (p.dimensions.wheelbase, p.steering.max_steer_angle);
     // sim_vehicle::params::Derived::alpha_peak の逐語再導出（pub(crate) で直接読めないため。
     // 式そのものは公開フィールド tyre.by / tyre.cy だけから決まる純関数）。
-    let alpha_peak = (std::f64::consts::FRAC_PI_2 / p.tyre.cy).tan() / p.tyre.by;
+    let alpha_peak = (std::f64::consts::FRAC_PI_2 / p.tyre.cy).dtan() / p.tyre.by;
     eprintln!(
         "\n# Round 4: alpha_peak = {alpha_peak:+.4} rad ({:+.2} deg)  [tyre.by={:.3} tyre.cy={:.3}]",
         alpha_peak.to_degrees(),
@@ -3770,7 +3771,7 @@ fn t_core_ai_diag_task211_dc_authority() {
     let p = params();
     let (wheelbase, max_steer) = (p.dimensions.wheelbase, p.steering.max_steer_angle);
     let envelope = sim_line::PerformanceEnvelope::from_params(&p);
-    let alpha_peak = (std::f64::consts::FRAC_PI_2 / p.tyre.cy).tan() / p.tyre.by;
+    let alpha_peak = (std::f64::consts::FRAC_PI_2 / p.tyre.cy).dtan() / p.tyre.by;
 
     let cw = world_with_line();
     let corridor = cw.racing_line().unwrap().corridor();
@@ -4000,7 +4001,7 @@ fn delta_req_at(
 ) -> f64 {
     let kappa = traj.curvature_at(s);
     let v_cap = sp.v_at(s);
-    (c.wheelbase * kappa).atan() + ctrl_consts::K_UNDERSTEER * v_cap * v_cap * kappa
+    (c.wheelbase * kappa).datan() + ctrl_consts::K_UNDERSTEER * v_cap * v_cap * kappa
 }
 
 /// 中心差分（`h=0.5m`）で `d/ds` を取り、`v_cap(s)` を掛けて `d/dt` へ変換する。
@@ -5117,7 +5118,7 @@ fn t_core_ai_diag_task219_brake_cap_healthy_zone() {
     let p = params();
     let env = sim_line::PerformanceEnvelope::from_params(&p);
     // `kappa_peak_verbatim`（`envelope_vs_vehicle.rs`）と同一式。別クレートのテストなので再掲。
-    let kappa_peak = (std::f64::consts::FRAC_PI_2 / p.tyre.cx).tan() / p.tyre.bx;
+    let kappa_peak = (std::f64::consts::FRAC_PI_2 / p.tyre.cx).dtan() / p.tyre.bx;
 
     let mut peak_slip_f = 0.0_f64;
     let mut peak_slip_f_v = 0.0_f64;
@@ -6128,19 +6129,19 @@ fn task227_delta_pp_new(
 
     let veh_frame = track.frame_at(per.s);
     let veh_pos = veh_frame.position + veh_frame.lateral * per.t;
-    let track_tan_yaw = (-veh_frame.tangent.z).atan2(veh_frame.tangent.x);
+    let track_tan_yaw = (-veh_frame.tangent.z).datan2(veh_frame.tangent.x);
     let traj_heading = traj.heading_offset_at(per.s);
     let veh_yaw = track_tan_yaw + traj_heading + he;
-    let forward_v = sim_math::Vec3::new(veh_yaw.cos(), 0.0, -veh_yaw.sin());
-    let left_v = sim_math::Vec3::new(-veh_yaw.sin(), 0.0, -veh_yaw.cos());
+    let forward_v = sim_math::Vec3::new(veh_yaw.dcos(), 0.0, -veh_yaw.dsin());
+    let left_v = sim_math::Vec3::new(-veh_yaw.dsin(), 0.0, -veh_yaw.dcos());
 
     let aim_world = traj.world_at(aim_s, track);
     let diff = aim_world - veh_pos;
     let x_v = diff.dot(forward_v);
     let y_v = diff.dot(left_v);
-    let alpha = y_v.atan2(x_v.max(1e-3));
+    let alpha = y_v.datan2(x_v.max(1e-3));
     let chord = (x_v * x_v + y_v * y_v).sqrt().max(1e-3);
-    let delta_pp = (2.0 * wheelbase * alpha.sin()).atan2(chord);
+    let delta_pp = (2.0 * wheelbase * alpha.dsin()).datan2(chord);
     (delta_pp, chord, traj_heading)
 }
 
@@ -6158,10 +6159,10 @@ fn task227_delta_pp_old(
     let aim_t = traj.t_at(aim_s);
     let lon = plan.lookahead_m.max(1e-3);
     let lat = aim_t - per.t;
-    let x_v = he.cos() * lon + he.sin() * lat;
-    let y_v = -he.sin() * lon + he.cos() * lat;
-    let alpha = y_v.atan2(x_v.max(1e-3));
-    (2.0 * wheelbase * alpha.sin()).atan2(plan.lookahead_m.max(1e-3))
+    let x_v = he.dcos() * lon + he.dsin() * lat;
+    let y_v = -he.dsin() * lon + he.dcos() * lat;
+    let alpha = y_v.datan2(x_v.max(1e-3));
+    (2.0 * wheelbase * alpha.dsin()).datan2(plan.lookahead_m.max(1e-3))
 }
 
 #[test]
@@ -6210,7 +6211,7 @@ fn t_core_ai_diag_task227_curvature_authority() {
             let delta_pp_old = task227_delta_pp_old(&world, per, plan, wheelbase);
             let kappa_traj = traj.curvature_at(per.s);
             let a_lat_demand = per.speed * per.speed * kappa_traj;
-            let delta_ff = ((wheelbase * kappa_traj).atan()
+            let delta_ff = ((wheelbase * kappa_traj).datan()
                 + ctrl_consts::K_UNDERSTEER * a_lat_demand)
                 .clamp(-max_steer, max_steer);
             let e_lat = per.t - traj.t_at(per.s);

@@ -1,5 +1,6 @@
 //! Unit tests of the predictive safety bound (ADR-0012).
 
+use sim_math::DetMath;
 use super::*;
 use crate::interaction::{assess_with, safe_speed, PathCtx, WorstCase};
 use sim_line::Corridor;
@@ -165,13 +166,13 @@ fn the_pace_starts_at_one_and_follows_the_ratio_with_a_three_second_mean() {
     let v = 0.90 * rig.v_ref(60.0);
     // One tick moves the pace by the discrete 3.0 s mean.
     rig.step(&[car(7, 60.0, v)]);
-    let alpha = 1.0 - (-SIM_DT / PACE_TAU_S).exp();
+    let alpha = 1.0 - (-SIM_DT / PACE_TAU_S).dexp();
     assert!((rig.model.pace(7) - (1.0 + alpha * (0.90 - 1.0))).abs() < 1e-9);
     // After 3 s the gap to the ratio has fallen to 1/e of the initial one.
     for _ in 1..180 {
         rig.step(&[car(7, 60.0, v)]);
     }
-    let want = 0.90 + (1.0 - 0.90) * (-1.0_f64).exp();
+    let want = 0.90 + (1.0 - 0.90) * (-1.0_f64).dexp();
     assert!(
         (rig.model.pace(7) - want).abs() < 2e-3,
         "{} vs {want}",

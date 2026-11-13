@@ -6,9 +6,11 @@ rust-version.workspace = true
 license.workspace = true
 description = "Deterministic math foundation for the race simulation core."
 
-# 本体依存はゼロ。決定性を外部クレートの実装変更に依存させないため
-# （ADR-0001 / DECISIONS.md）。依存追加には Opus の承認が必要。
+# 本体依存は libm だけ（案 B、Opus 承認、docs/phase-6d-native-wasm-bits.md）。版は固定する:
+# 決定性を外部クレートの実装変更に依存させないため（ADR-0001 / DECISIONS.md）。
+# それ以外の依存追加には Opus の承認が必要。
 [dependencies]
+libm = "=0.2.16"
 
 [dev-dependencies]
 approx = "0.5"

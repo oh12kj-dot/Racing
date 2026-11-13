@@ -4,6 +4,7 @@
 //! 書き換えるのは [`crate::Vehicle::step`] だけである。
 //! この crate は状態を書き換える公開メソッドを一切持たない。
 
+use sim_math::DetMath;
 use crate::input::ControlInput;
 use sim_math::{Quat, Vec3};
 
@@ -190,7 +191,7 @@ impl VehicleState {
     /// ヨー角 [rad]。`+X` を 0 とし、左旋回が正（`+Y` まわりの右手系）。
     pub fn yaw(&self) -> f64 {
         let f = self.forward();
-        (-f.z).atan2(f.x)
+        (-f.z).datan2(f.x)
     }
 
     /// ピッチ角 [rad]。**正で機首上げ（スクワット）、負で機首下げ（ダイブ）。**
@@ -198,12 +199,12 @@ impl VehicleState {
     /// `Quat::to_euler_yxz` の "pitch" は `+X` まわりであり、
     /// 車両ローカル（`+X` 前方）ではロールに相当する。混同しないこと。
     pub fn pitch(&self) -> f64 {
-        self.forward().y.clamp(-1.0, 1.0).asin()
+        self.forward().y.clamp(-1.0, 1.0).dasin()
     }
 
     /// ロール角 [rad]。**正で右側が沈む。**
     pub fn roll(&self) -> f64 {
-        (-self.right().y).clamp(-1.0, 1.0).asin()
+        (-self.right().y).clamp(-1.0, 1.0).dasin()
     }
 
     /// 前進速度 [m/s]（車体前方向への射影）。

@@ -2,6 +2,7 @@
 //!
 //! **`sim-track` に依存せず、平面 [`FlatGround`] 実装で回す。**
 
+use sim_math::DetMath;
 mod common;
 
 use common::*;
@@ -277,9 +278,9 @@ fn t_veh_07_tyre_force_never_exceeds_friction_circle() {
     for i in 0..(240 * 30) {
         let t = i as f64 * PHYSICS_DT;
         let input = ControlInput {
-            steer: (t * 1.7).sin() * 0.6,
-            throttle: if (t * 0.9).sin() > 0.0 { 1.0 } else { 0.0 },
-            brake: if (t * 0.9).sin() > 0.0 { 0.0 } else { 0.8 },
+            steer: (t * 1.7).dsin() * 0.6,
+            throttle: if (t * 0.9).dsin() > 0.0 { 1.0 } else { 0.0 },
+            brake: if (t * 0.9).dsin() > 0.0 { 0.0 } else { 0.8 },
             gear: 3,
             ..Default::default()
         };
@@ -433,7 +434,7 @@ fn t_veh_11_wheel_transform_matches_physical_compression() {
         let t = i as f64 * PHYSICS_DT;
         v.step(
             &ControlInput {
-                steer: (t * 2.0).sin() * 0.5,
+                steer: (t * 2.0).dsin() * 0.5,
                 throttle: 0.6,
                 gear: 2,
                 ..Default::default()
@@ -469,9 +470,9 @@ fn t_veh_12_two_identical_runs_are_bit_identical() {
         for i in 0..(240 * 20) {
             let t = i as f64 * PHYSICS_DT;
             let input = ControlInput {
-                steer: (t * 1.3).sin() * 0.7,
-                throttle: (t * 0.7).cos().max(0.0),
-                brake: (t * 0.4).sin().max(0.0) * 0.6,
+                steer: (t * 1.3).dsin() * 0.7,
+                throttle: (t * 0.7).dcos().max(0.0),
+                brake: (t * 0.4).dsin().max(0.0) * 0.6,
                 clutch: 0.0,
                 gear: 1 + ((i / 900) % 4) as i8,
                 drs: false,

@@ -48,6 +48,7 @@
 //! with an ego far away and no blocker.
 #![allow(dead_code)]
 
+use sim_math::DetMath;
 use sim_core::{
     ConsumablesConfig, ControlInput, DriverModel, RacingLine, VehicleEntry, VehicleId, World,
 };
@@ -211,7 +212,7 @@ fn limits(w: &World, s: f64) -> (f64, f64) {
 fn psi(w: &World, i: usize) -> f64 {
     let e = &w.vehicles()[i];
     let frame = w.track().frame_at(e.coord.s);
-    let tan_yaw = (-frame.tangent.z).atan2(frame.tangent.x);
+    let tan_yaw = (-frame.tangent.z).datan2(frame.tangent.x);
     wrap_angle(e.vehicle.state().yaw() - tan_yaw)
 }
 

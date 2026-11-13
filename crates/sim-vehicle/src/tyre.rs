@@ -12,6 +12,7 @@
 //!
 //! ここを自己流にするとグリッドスタートとピットで必ず破綻する。
 
+use sim_math::DetMath;
 use crate::params::{Derived, TyreParams};
 use sim_math::util::{approach_exponential, smoothstep};
 
@@ -98,7 +99,7 @@ pub(crate) fn step_tyre(
     // --- 生のスリップ ---------------------------------------------------------------
     let kappa_raw = ((input.spin * input.radius - input.v_long) / v_ref)
         .clamp(-SLIP_RATIO_LIMIT, SLIP_RATIO_LIMIT);
-    let alpha_raw = input.v_lat.atan2(v_ref);
+    let alpha_raw = input.v_lat.datan2(v_ref);
 
     // --- 緩和（relaxation length）------------------------------------------------------
     // 距離定数 L_relax を時間定数へ変換する。停止中は RELAXATION_MIN_SPEED を使う。
@@ -123,9 +124,9 @@ pub(crate) fn step_tyre(
     // --- Magic Formula --------------------------------------------------------------
     let kappa = mem.slip_ratio;
     let alpha = mem.slip_angle;
-    let fx0 = limit * (p.cx * (p.bx * kappa).atan()).sin();
+    let fx0 = limit * (p.cx * (p.bx * kappa).datan()).dsin();
     // 横力は横滑りに逆らう向き。alpha が正（右へ滑る）なら力は左（負）。
-    let fy0 = -limit * (p.cy * (p.by * alpha).atan()).sin();
+    let fy0 = -limit * (p.cy * (p.by * alpha).datan()).dsin();
 
     let sn = kappa / d.kappa_peak;
     let sa = alpha / d.alpha_peak;

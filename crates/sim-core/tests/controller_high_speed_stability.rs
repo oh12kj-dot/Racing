@@ -110,6 +110,7 @@
 //! 4. No wheel contact patch beyond the track limits at any sample from the step (heading
 //!    case: from the start), and `|body slip| < 0.1 rad` at every such sample (spin check).
 
+use sim_math::DetMath;
 use sim_core::{RacingLine, Track, TrackGround};
 use sim_driver::{
     BlueFlagSignal, Driver, DriverModel, DriverObservation, LateralPath, NeighbourTruth,
@@ -273,7 +274,7 @@ fn run_case(
     let frame = track.frame_at(start_s);
     let t_start = traj.t_at(start_s) + base;
     let yaw =
-        (-frame.tangent.z).atan2(frame.tangent.x) + traj.heading_offset_at(start_s) + yaw_dist;
+        (-frame.tangent.z).datan2(frame.tangent.x) + traj.heading_offset_at(start_s) + yaw_dist;
     let pos = frame.position + frame.lateral * t_start + Vec3::Y * p.mass.cg_height;
     let fwd = Quat::from_axis_angle(Vec3::Y, yaw) * Vec3::X;
     // Plant mismatch (second ruling on P5-A2): only the physical `Vehicle` gets the scaled
@@ -464,7 +465,7 @@ fn run_case(
         let slip = st
             .velocity
             .dot(st.right())
-            .atan2(st.velocity.dot(st.forward()).max(1e-3));
+            .datan2(st.velocity.dot(st.forward()).max(1e-3));
         let mut wheels_in = true;
         for w in WheelIndex::ALL {
             let (centre, _) = vehicle.wheel_world_transform(w);

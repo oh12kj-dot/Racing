@@ -5,6 +5,7 @@
 //! steering command and the Planner's absolute speed cap. Without an entry condition nothing
 //! changes, so an on-track run is bitwise unchanged.
 
+use sim_math::DetMath;
 use crate::lateral::engagement_bounds;
 use crate::perception::{PerceivedCar, PerceivedSelf};
 use crate::traffic_gate::projected_half_extents;
@@ -351,7 +352,7 @@ impl Rejoin {
         }
 
         // Bearing of the aim in the vehicle frame (positive left), with hysteresis behind.
-        let bearing = wrap_angle((t_aim - p.t).atan2(ahead) - psi);
+        let bearing = wrap_angle((t_aim - p.t).datan2(ahead) - psi);
         if bearing.abs() <= REJOIN_HYSTERESIS_BEARING_RAD || self.turn == 0.0 {
             self.turn = if bearing >= 0.0 { 1.0 } else { -1.0 };
         }
@@ -462,7 +463,7 @@ pub(crate) fn roll_throttle(speed: f64, throttle_cap: f64) -> f64 {
 
 /// Planar distance between two track positions `(s, t)` [m].
 fn travel(track: &Track, a: (f64, f64), b: (f64, f64)) -> f64 {
-    track.signed_delta_s(a.0, b.0).hypot(b.1 - a.1)
+    track.signed_delta_s(a.0, b.0).dhypot(b.1 - a.1)
 }
 
 impl RejoinCommand {

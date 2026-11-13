@@ -56,6 +56,7 @@
 
 // 固定サイズ行列カーネルは添字 (i, j, k) 形式のほうが式と対応して読める。
 #![allow(clippy::needless_range_loop)]
+use sim_math::DetMath;
 use sim_vehicle::{VehicleParams, AIR_DENSITY, GRAVITY};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -450,10 +451,10 @@ impl Cplx {
         )
     }
     pub(crate) fn abs(self) -> f64 {
-        self.0.hypot(self.1)
+        self.0.dhypot(self.1)
     }
     pub(crate) fn arg(self) -> f64 {
-        self.1.atan2(self.0)
+        self.1.datan2(self.0)
     }
 }
 
@@ -492,7 +493,7 @@ pub(crate) fn eigenvalues(a: &Mat<N>) -> ([Cplx; N], f64) {
     let mut z = [Cplx(0.0, 0.0); N];
     for (i, zi) in z.iter_mut().enumerate() {
         let ang = 0.4 + std::f64::consts::TAU * i as f64 / N as f64;
-        *zi = Cplx(0.5 * radius * ang.cos(), 0.5 * radius * ang.sin());
+        *zi = Cplx(0.5 * radius * ang.dcos(), 0.5 * radius * ang.dsin());
     }
     for _ in 0..2000 {
         let mut worst = 0.0_f64;
@@ -519,8 +520,8 @@ pub(crate) fn eigenvalues(a: &Mat<N>) -> ([Cplx; N], f64) {
 fn slowest_natural_frequency(z: &[Cplx; N], dt: f64) -> f64 {
     let mut w_dom = f64::INFINITY;
     for zi in z {
-        let (re, im) = (zi.abs().ln() / dt, zi.arg() / dt);
-        w_dom = w_dom.min(re.hypot(im));
+        let (re, im) = (zi.abs().dln() / dt, zi.arg() / dt);
+        w_dom = w_dom.min(re.dhypot(im));
     }
     w_dom
 }
@@ -735,8 +736,8 @@ mod tests {
         let mut zeta_min = f64::INFINITY;
         let mut w_dom = f64::INFINITY;
         for zi in z {
-            let (re, im) = (zi.abs().ln() / SIM_DT, zi.arg() / SIM_DT);
-            let wn = re.hypot(im);
+            let (re, im) = (zi.abs().dln() / SIM_DT, zi.arg() / SIM_DT);
+            let wn = re.dhypot(im);
             w_dom = w_dom.min(wn);
             if im.abs() > 1e-9 {
                 zeta_min = zeta_min.min(-re / wn);
@@ -766,8 +767,8 @@ mod tests {
         a[0][1] = -theta;
         a[1][0] = theta;
         let e = expm(&a);
-        assert!((e[0][0] - theta.cos()).abs() < 1e-13);
-        assert!((e[1][0] - theta.sin()).abs() < 1e-13);
+        assert!((e[0][0] - theta.dcos()).abs() < 1e-13);
+        assert!((e[1][0] - theta.dsin()).abs() < 1e-13);
         assert!((e[2][2] - 1.0).abs() < 1e-15);
         // exp(A) = exp(A/2)^2
         let mut half = a;
@@ -813,7 +814,7 @@ mod tests {
             let ratio = fz / nominal;
             let den = 1.0 + p.tyre.load_sensitivity * (ratio - 1.0);
             let mu = p.tyre.mu0 * (1.0 / den.max(0.2)).clamp(0.2, 2.0);
-            mu * fz * (p.tyre.cy * (p.tyre.by * alpha).atan()).sin()
+            mu * fz * (p.tyre.cy * (p.tyre.by * alpha).datan()).dsin()
         };
         for v in [10.0, 40.0, 70.0] {
             let q = 0.5 * AIR_DENSITY * v * v;
@@ -1202,7 +1203,7 @@ mod tests {
             let mut rots: Vec<(C, C)> = Vec::with_capacity(hi - l);
             for k in l..hi - 1 {
                 let (x, y) = (c[k][k], c[k + 1][k]);
-                let r = x.abs().hypot(y.abs());
+                let r = x.abs().dhypot(y.abs());
                 let (cc, ss) = if r == 0.0 {
                     (Cplx(1.0, 0.0), Cplx(0.0, 0.0))
                 } else {
@@ -1241,9 +1242,9 @@ mod tests {
             if zi.abs() < min_radius {
                 continue;
             }
-            let (re, im) = (zi.abs().ln() / SIM_DT, zi.arg() / SIM_DT);
+            let (re, im) = (zi.abs().dln() / SIM_DT, zi.arg() / SIM_DT);
             if im.abs() > 1e-9 {
-                zeta_min = zeta_min.min(-re / re.hypot(im));
+                zeta_min = zeta_min.min(-re / re.dhypot(im));
             }
         }
         (zeta_min, rho)
@@ -1300,7 +1301,7 @@ mod tests {
             let g = LateralGains::compute(&m, SIM_DT);
             let v = grid_speed(i);
             let (phi, gamma) = m.discrete(v, SIM_DT);
-            let lag = (-SIM_DT / m.lag_time(v)).exp();
+            let lag = (-SIM_DT / m.lag_time(v)).dexp();
             let aug = augmented_closed_loop(&to_vec(&phi), &gamma, g.row(i), lag);
             let poles = eig_general(&aug);
             let nominal = eigenvalues(&closed_loop(&phi, &gamma, &g.row(i).k));
@@ -1341,7 +1342,7 @@ mod tests {
                 let g = LateralGains::compute(&m, SIM_DT);
                 for i in 0..GRID_LEN {
                     let v = grid_speed(i);
-                    let lag = (-SIM_DT / m.lag_time(v)).exp();
+                    let lag = (-SIM_DT / m.lag_time(v)).dexp();
                     for (si, scale) in SCALES.iter().enumerate() {
                         let (a7, b7) = plant7_continuous(&m, v, *scale);
                         let (phi, gamma) = zoh7(&a7, &b7, SIM_DT);
@@ -1424,7 +1425,7 @@ mod tests {
                     }
                     row.feedback(&x_meas, &u_hist)
                 } else {
-                    0.02 * (k as f64 * 0.7).sin() // 初期の入力履歴（任意）
+                    0.02 * (k as f64 * 0.7).dsin() // 初期の入力履歴（任意）
                 };
                 us.push(u);
                 let px = mat_vec(&phi, &x);

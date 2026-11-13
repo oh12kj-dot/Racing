@@ -30,6 +30,7 @@
 
 #![allow(dead_code)]
 
+use sim_math::DetMath;
 use sim_core::TrackCoord;
 use sim_track::Track;
 use std::collections::BTreeMap;
@@ -88,9 +89,9 @@ pub fn limit_clearance(track: &Track, c: TrackCoord) -> f64 {
 /// `|heading error|` of a car: its yaw against the track tangent at its station [rad].
 pub fn heading_error(track: &Track, e: &sim_core::VehicleEntry) -> f64 {
     let tangent = track.frame_at(track.wrap_s(e.coord.s)).tangent;
-    let track_yaw = (-tangent.z).atan2(tangent.x);
+    let track_yaw = (-tangent.z).datan2(tangent.x);
     let d = e.vehicle.state().yaw() - track_yaw;
-    d.sin().atan2(d.cos()).abs()
+    d.dsin().datan2(d.dcos()).abs()
 }
 
 /// Whether some wheel contact point of the car is more than [`WHEEL_BEYOND_M`] beyond the limits.
@@ -420,8 +421,8 @@ fn inc_beta(x: f64, a: f64, b: f64) -> f64 {
     if x >= 1.0 {
         return 1.0;
     }
-    let ln_front = ln_gamma(a + b) - ln_gamma(a) - ln_gamma(b) + a * x.ln() + b * (1.0 - x).ln();
-    let front = ln_front.exp();
+    let ln_front = ln_gamma(a + b) - ln_gamma(a) - ln_gamma(b) + a * x.dln() + b * (1.0 - x).dln();
+    let front = ln_front.dexp();
     if x < (a + 1.0) / (a + b + 2.0) {
         front * beta_cf(x, a, b) / a
     } else {
@@ -483,13 +484,13 @@ fn ln_gamma(x: f64) -> f64 {
     ];
     let mut y = x;
     let tmp = x + 5.5;
-    let tmp = tmp - (x + 0.5) * tmp.ln();
+    let tmp = tmp - (x + 0.5) * tmp.dln();
     let mut ser = 1.000000000190015;
     for g in G {
         y += 1.0;
         ser += g / y;
     }
-    -tmp + (2.5066282746310005 * ser / x).ln()
+    -tmp + (2.5066282746310005 * ser / x).dln()
 }
 
 /// The `p` quantile of Beta(a, b) by bisection.
@@ -521,7 +522,7 @@ fn inc_gamma_p(a: f64, x: f64) -> f64 {
                 break;
             }
         }
-        sum * (-x + a * x.ln() - ln_gamma(a)).exp()
+        sum * (-x + a * x.dln() - ln_gamma(a)).dexp()
     } else {
         const TINY: f64 = 1.0e-300;
         let mut b = x + 1.0 - a;
@@ -546,7 +547,7 @@ fn inc_gamma_p(a: f64, x: f64) -> f64 {
                 break;
             }
         }
-        1.0 - (-x + a * x.ln() - ln_gamma(a)).exp() * h
+        1.0 - (-x + a * x.dln() - ln_gamma(a)).dexp() * h
     }
 }
 

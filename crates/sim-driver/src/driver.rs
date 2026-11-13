@@ -4,6 +4,7 @@
 //! （`sim-vehicle` の `Vehicle::step` と同じ規律）。[`sim_vehicle::VehicleState`] は
 //! `&` で受け取るのみで、書き換える経路を作らない。
 
+use sim_math::DetMath;
 use crate::attack::{next_corner_exit, power_limited};
 use crate::blue_flag::{BlueFlagSignal, BlueFlagStatus, BlueFlagTransport};
 use crate::controller::Controller;
@@ -948,7 +949,7 @@ impl Driver {
 
         // 車体ヨー誤差 = 車体ヨー − トラック接線ヨー − トラジェクトリ接線オフセット。
         let frame = obs.track.frame_at(s);
-        let track_tan_yaw = (-frame.tangent.z).atan2(frame.tangent.x);
+        let track_tan_yaw = (-frame.tangent.z).datan2(frame.tangent.x);
         // TASK-2-26 §3-6: `Trajectory::heading_offset_at` に一本化（Controller の
         // Pure Pursuit 変換と定義を共有する）。旧・逐語インライン式とビット一致。
         let traj_heading = obs.trajectory.heading_offset_at(s);
@@ -961,7 +962,7 @@ impl Driver {
         } else {
             let v_fwd = v.dot(obs.state.forward());
             let v_right = v.dot(obs.state.right());
-            v_right.atan2(v_fwd.max(1e-3))
+            v_right.datan2(v_fwd.max(1e-3))
         };
 
         let grip_usage_max = WheelIndex::ALL

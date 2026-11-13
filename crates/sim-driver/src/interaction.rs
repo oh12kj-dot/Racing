@@ -680,6 +680,7 @@ pub(crate) fn assess_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sim_math::DetMath;
     use sim_track::load_track;
     use std::path::PathBuf;
 
@@ -991,7 +992,7 @@ mod tests {
     #[test]
     fn prediction_on_the_path_is_bitwise_the_path_value() {
         let track = track();
-        let planned = |s: f64| 0.37 + 0.013 * (s - 1000.0) + 1e-3 * (s * 0.1).sin();
+        let planned = |s: f64| 0.37 + 0.013 * (s - 1000.0) + 1e-3 * (s * 0.1).dsin();
         let len = |d: f64| 20.0 + 3.0 * d;
         let ego_t = planned(1000.0);
         let ctx = offset_ctx(&track, ego_t, &planned, &len);
@@ -1310,7 +1311,7 @@ mod tests {
     #[test]
     fn an_ego_on_its_line_is_predicted_on_it_without_an_offset_path() {
         let track = track();
-        let planned = |s: f64| 0.37 + 0.013 * (s - 1000.0) + 1e-3 * (s * 0.1).sin();
+        let planned = |s: f64| 0.37 + 0.013 * (s - 1000.0) + 1e-3 * (s * 0.1).dsin();
         let len = |d: f64| 20.0 + 3.0 * d;
         let ctx = PathCtx {
             offset_active: false,

@@ -24,6 +24,7 @@
 //! Nothing here draws a random number or writes a vehicle state. A tick without other cars
 //! touches no state, so single-car runs are unchanged bit for bit.
 
+use sim_math::DetMath;
 use crate::decision::{stop_or_spin, HazardContext};
 use crate::perception::PerceivedCar;
 use crate::SIM_DT;
@@ -295,14 +296,14 @@ impl LeadModel {
             // so a braking lead does not drag it down.
             let w = window_stats(ctx.profile, ctx.track, s_abs, v_c);
             if w.non_decreasing {
-                let alpha = 1.0 - (-SIM_DT / PACE_TAU_S).exp();
+                let alpha = 1.0 - (-SIM_DT / PACE_TAU_S).dexp();
                 st.pace = (st.pace + alpha * (v_c / v_ref - st.pace)).clamp(PACE_MIN, PACE_MAX);
             }
 
             // Deceleration beyond what the profile requires anywhere in the window.
             let a_obs = st.prev_speed.map_or(0.0, |p| (p - c.s_dot) / SIM_DT);
             st.prev_speed = Some(c.s_dot);
-            st.decel += (1.0 - (-SIM_DT / DECEL_TAU_S).exp()) * (a_obs - st.decel);
+            st.decel += (1.0 - (-SIM_DT / DECEL_TAU_S).dexp()) * (a_obs - st.decel);
             if a_obs - w.max_decel > ANOMALY_DECEL_EXCESS_MPS2 {
                 st.decel_ticks = st.decel_ticks.saturating_add(1);
             } else {

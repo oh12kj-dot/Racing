@@ -11,6 +11,7 @@
 //!
 //! Evidence goes to `target/phase5-p5b/` when `P5_WRITE_EVIDENCE` is set.
 
+use sim_math::DetMath;
 #[path = "blue_flag_b2/mod.rs"]
 mod blue_flag_b2;
 #[path = "phase5_incidents/mod.rs"]
@@ -367,7 +368,7 @@ fn run(fx: &Fixture) -> Run {
         let ps = drv.perceived().s;
         if let Some(off) = drv.plan().offset {
             let h = line.trajectory().heading_offset_at(track.wrap_s(ps));
-            let add = ((h.tan() + off.lateral.dt1(track, track.wrap_s(ps))).atan() - h).abs();
+            let add = ((h.dtan() + off.lateral.dt1(track, track.wrap_s(ps))).datan() - h).abs();
             if add > r.max_heading_add.0 {
                 r.max_heading_add = (add, tick);
             }
@@ -1860,11 +1861,11 @@ fn paced_control(
     let v = state.forward_speed();
     let s_here = track.wrap_s(e.coord.s);
     let tangent = track.frame_at(s_here).tangent;
-    let track_yaw = (-tangent.z).atan2(tangent.x);
+    let track_yaw = (-tangent.z).datan2(tangent.x);
     let path_yaw = track_yaw + traj.heading_offset_at(s_here);
     let psi = {
         let d = path_yaw - state.yaw();
-        d.sin().atan2(d.cos())
+        d.dsin().datan2(d.dcos())
     };
     let e_t = traj.t_at(s_here) + lane_off - e.coord.t;
     let kappa = traj.curvature_at(s_here);
@@ -1872,7 +1873,7 @@ fn paced_control(
     // is fixed in `delta` is unstable at 55 m/s.
     let k_head =
         (PACED_HEAD_GAIN * params.dimensions.wheelbase / (v.max(0.0) + 1.0)).clamp(0.05, 1.0);
-    let track_err = psi + (cross_gain * e_t / (v.max(0.0) + 3.0)).atan();
+    let track_err = psi + (cross_gain * e_t / (v.max(0.0) + 3.0)).datan();
     let delta = kappa * params.dimensions.wheelbase
         + k_head * (track_err - PACED_YAW_DAMP_S * (state.angular_velocity.y - v * kappa));
     let steer = (-delta / params.steering.max_steer_angle).clamp(-1.0, 1.0);

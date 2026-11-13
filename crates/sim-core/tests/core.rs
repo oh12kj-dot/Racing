@@ -3,6 +3,7 @@
 //! トラック（`assets/tracks/aoyama_ring.track.json`）と車両
 //! （`assets/vehicles/gt_proto_a.spec.json`）は実アセットを読む。
 
+use sim_math::DetMath;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -190,7 +191,7 @@ fn t_core_02_normal_tilts_on_banking_and_is_unit() {
     let hit = ground.probe(from, 5.0).expect("probe hits on banking");
     let cos_to_vertical = hit.normal.dot(Vec3::Y);
     assert!(
-        cos_to_vertical < max_bank.cos() + 1.0e-6 && cos_to_vertical < 0.9999,
+        cos_to_vertical < max_bank.dcos() + 1.0e-6 && cos_to_vertical < 0.9999,
         "normal should tilt by roughly the banking angle (cos {cos_to_vertical}, |banking| {max_bank})"
     );
     // 接地点はセンターライン点（鉛直線がその上を通る）に一致する。
@@ -510,8 +511,8 @@ fn run_schedule(steps: usize) -> Vec<(Vec3, Vec3, f64, f64, u32)> {
     world.spawn(params(), 80.0, -1.0).unwrap();
 
     for k in 0..steps {
-        let th = 0.2 + 0.5 * ((k as f64) * 0.001).sin().abs();
-        let steer = 0.05 * ((k as f64) * 0.01).sin();
+        let th = 0.2 + 0.5 * ((k as f64) * 0.001).dsin().abs();
+        let steer = 0.05 * ((k as f64) * 0.01).dsin();
         let inputs = [
             ControlInput {
                 steer,

@@ -16,6 +16,7 @@
 //! - 逆操舵は滑りと逆符号（`beta` + すなわちオーバーステア気味 → road angle は右=負）。
 //! - 出力 [`ControlInput::steer`] は **+ が右** なので `steer = -delta_road / max_steer_angle`。
 
+use sim_math::DetMath;
 use crate::lateral_control::{LateralGains, SingleTrack, SENSE_DELAY_TICKS};
 use crate::model::{DriverModel, DriverState};
 use crate::perception::PerceivedSelf;
@@ -352,7 +353,7 @@ impl Controller {
             }
             Some(po) => {
                 let h = trajectory.heading_offset_at(stabilise.s);
-                let dpsi = (h.tan() + po.lateral.dt1(track, stabilise.s)).atan() - h;
+                let dpsi = (h.dtan() + po.lateral.dt1(track, stabilise.s)).datan() - h;
                 let kappa_path_stab = po.lateral.kappa_path(track, trajectory, stabilise.s);
                 (
                     stabilise.heading_error - dpsi,
@@ -485,7 +486,7 @@ impl Controller {
         // 集中アクチュエータ（腕 + ラック + σ/v）を通って `δ̂` になる。予測用の入力履歴は
         // `δ_ff` 基準（`u = δ_applied − δ_ff`）で保持する。
         let delta_applied = -rate_limited * self.max_steer_angle;
-        let lag = (-SIM_DT / self.lateral.model.lag_time(v_s)).exp();
+        let lag = (-SIM_DT / self.lateral.model.lag_time(v_s)).dexp();
         self.delta_hat = lag * self.delta_hat + (1.0 - lag) * delta_applied;
         self.u_hist.rotate_right(1);
         self.u_hist[0] = delta_applied - delta_ff;
@@ -610,11 +611,11 @@ impl Controller {
         let aim_s = track.wrap_s(plan.aim_s);
         let veh_frame = track.frame_at(perceived.s);
         let veh_pos = veh_frame.position + veh_frame.lateral * perceived.t;
-        let track_tan_yaw = (-veh_frame.tangent.z).atan2(veh_frame.tangent.x);
+        let track_tan_yaw = (-veh_frame.tangent.z).datan2(veh_frame.tangent.x);
         let traj_heading = trajectory.heading_offset_at(perceived.s);
         let veh_yaw = track_tan_yaw + traj_heading + he;
-        let forward_v = Vec3::new(veh_yaw.cos(), 0.0, -veh_yaw.sin());
-        let left_v = Vec3::new(-veh_yaw.sin(), 0.0, -veh_yaw.cos());
+        let forward_v = Vec3::new(veh_yaw.dcos(), 0.0, -veh_yaw.dsin());
+        let left_v = Vec3::new(-veh_yaw.dsin(), 0.0, -veh_yaw.dcos());
         let aim_world = match &plan.offset {
             None => trajectory.world_at(aim_s, track),
             Some(po) => {
@@ -625,10 +626,10 @@ impl Controller {
         let diff = aim_world - veh_pos;
         let x_v = diff.dot(forward_v);
         let y_v = diff.dot(left_v);
-        let alpha = y_v.atan2(x_v.max(1e-3));
+        let alpha = y_v.datan2(x_v.max(1e-3));
         // 弦長が分母（`δ = atan(2L·sinα / L_chord)`）。
         let chord = (x_v * x_v + y_v * y_v).sqrt().max(1e-3);
-        let delta_pp = (2.0 * self.wheelbase * alpha.sin()).atan2(chord);
+        let delta_pp = (2.0 * self.wheelbase * alpha.dsin()).datan2(chord);
 
         // 2) アンダーステア勾配フィードフォワード（タイヤコンプライアンス項のみ）。
         let a_lat_demand = perceived.speed * perceived.speed * kappa_path;

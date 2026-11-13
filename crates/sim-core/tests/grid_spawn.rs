@@ -7,6 +7,7 @@
 //!
 //! `crates/sim-race/**` は変更しない。ここは配線とアセット依存の検証のみ。
 
+use sim_math::DetMath;
 use sim_core::{DriverMode, DriverModel, RacingLine, Track, VehicleEntry, VehicleId, World};
 use sim_math::{Rng, Vec2, Vec3};
 use sim_race::{build_grid, GridSpec};
@@ -1005,7 +1006,7 @@ fn run_b2_scenario(seed: u64, avoidance: bool, wake_enabled: bool) -> B2D1Metric
                     let v = st.velocity;
                     let v_fwd = v.dot(st.forward());
                     let v_right = v.dot(st.right());
-                    v_right.atan2(v_fwd.max(1e-3))
+                    v_right.datan2(v_fwd.max(1e-3))
                 };
                 let mode_now = world
                     .driver(VehicleId(i))
@@ -1117,7 +1118,7 @@ fn run_b2_scenario(seed: u64, avoidance: bool, wake_enabled: bool) -> B2D1Metric
             } else {
                 let v_fwd = v.dot(e.vehicle.state().forward());
                 let v_right = v.dot(e.vehicle.state().right());
-                v_right.atan2(v_fwd.max(1e-3))
+                v_right.datan2(v_fwd.max(1e-3))
             };
             if within[i] && beta.abs() > 0.5 {
                 let recently_avoiding = last_avoiding_tick[i]
@@ -1264,7 +1265,7 @@ fn run_b2_scenario(seed: u64, avoidance: bool, wake_enabled: bool) -> B2D1Metric
                 } else {
                     let v_fwd = v.dot(e.vehicle.state().forward());
                     let v_right = v.dot(e.vehicle.state().right());
-                    v_right.atan2(v_fwd.max(1e-3))
+                    v_right.datan2(v_fwd.max(1e-3))
                 };
                 let no_recent_contact = d1_last_contact_tick[i].is_none_or(|t| tick - t > 60);
                 if within[i] && speed.abs() >= 5.0 && beta.abs() > 0.5 && no_recent_contact {

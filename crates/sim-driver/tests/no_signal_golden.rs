@@ -7,6 +7,7 @@
 //! path existed), so equality shows that with no blue-flag maneuver active every
 //! Driver output stays bitwise identical to HEAD.
 
+use sim_math::DetMath;
 mod common;
 
 use common::*;
@@ -86,7 +87,7 @@ fn run(
     let mut snapshot_ticks = 0usize;
     for tick in 0..ticks {
         let frame = track.frame_at(s);
-        let yaw = (-frame.tangent.z).atan2(frame.tangent.x) + line.trajectory.heading_offset_at(s);
+        let yaw = (-frame.tangent.z).datan2(frame.tangent.x) + line.trajectory.heading_offset_at(s);
         let vs = state(yaw, v);
         let mut neighbours = Vec::new();
         if let (Some(ls), Some((_, lv))) = (lead_s, lead) {
@@ -197,10 +198,10 @@ fn run(
 }
 
 // Digests recorded from the unmodified HEAD.
-const GOLDEN_SCENARIO: u64 = 0xe107_d2e6_e309_02cc;
+const GOLDEN_SCENARIO: u64 = 0x76c0_8920_a58a_c964; // re-frozen 2026-11-13: plan B libm (+B4); was 0xe107_d2e6_e309_02cc
 // Re-frozen for REJOIN-1: the spawn error is 3.0 m (4.0 m put the centre beyond the limit and
 // started the rejoin in this kinematic harness); previous 0x2e8b_b6ad_0c83_64ce.
-const GOLDEN_CAPTURE: u64 = 0x6c80_5189_cc9b_b896;
+const GOLDEN_CAPTURE: u64 = 0x003b_156c_716e_1da9; // re-frozen 2026-11-13: plan B libm (+B4); was 0x6c80_5189_cc9b_b896
 // Re-frozen 2026-10-26 (controller redesign): the throttle law (`docs/controller-throttle-law.md`)
 // changes the pedal bits when a lead car holds `v_target` near `v` (old 0x4962_3099_6160_40ea;
 // with the old throttle law restored the old digest is reproduced).
@@ -214,7 +215,7 @@ const GOLDEN_CAPTURE: u64 = 0x6c80_5189_cc9b_b896;
 // Re-frozen for Phase 5 Amendment 5 §2(ii)/§3 (a side-clamped Scenario target is limit-bounded
 // and its transition re-targeted; the old digest returns with both bypassed); previous
 // 0x9446_86d1_f2c1_b5d6.
-const GOLDEN_AVOIDANCE: u64 = 0xd4c0_442d_d72c_f701;
+const GOLDEN_AVOIDANCE: u64 = 0xe1d3_d3ea_4b77_4214; // re-frozen 2026-11-13: plan B libm (+B4); was 0xd4c0_442d_d72c_f701
 
 #[test]
 fn no_signal_scenario_offsets_match_head() {

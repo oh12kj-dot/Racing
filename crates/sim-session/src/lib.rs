@@ -19,6 +19,7 @@
 
 #![warn(missing_docs)]
 
+use sim_math::DetMath;
 use sim_core::{
     BlueFlagSignal, ControlInput, DriverModel, PitLaneDef, RacingLine, TrackCoord, VehicleId,
     World, STATIONARY_HOLD,
@@ -909,7 +910,7 @@ impl RaceSession {
             let s = def.box_s(k, length);
             let p = track.track_to_world(TrackCoord { s, t: def.box_t });
             let tan = track.frame_at(s).tangent;
-            out.extend_from_slice(&[p.x, p.y, p.z, (-tan.z).atan2(tan.x)]);
+            out.extend_from_slice(&[p.x, p.y, p.z, (-tan.z).datan2(tan.x)]);
         }
         out
     }
