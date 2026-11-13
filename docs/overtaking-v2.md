@@ -308,6 +308,28 @@ expected-behaviour bound `v_P` still keeps the follower able to stop behind a le
 braking point), then the step-1 parts (late braking, right to room) from that range. Its first check
 is this trace: the gap at the braking point and the closing after the pull-out.
 
+## 6.7 Step 2: the drafting gap (Opus, 2026-11-14; a new design count, from the trace of 6.6)
+
+**D1. Drafting gap.** Behind the engagement opponent (the pair law), while the ego's station is
+power-limited (`attack::power_limited`: straight and the profile not falling), the gap law's time gap
+is `h_draft(r) = 0.08 - 0.03 r` s instead of `pair_time_gap(r)` (0.10-0.20 s). At 60 m/s that is
+about 5-7 m bumper to bumper (d0 = 2 m kept). Outside power-limited stations the pair gap
+applies as before. **Safety is unchanged**: the hard bound is `v_P` (the pair's mirror braking model,
+`d_pair` 0.3-1.0 m) and ruling A; the gap law is the soft target only.
+- Why: a real driver drafts at 0.05-0.1 s on a straight because the lead cannot slow much there; the
+  tow and the pull-out need that range (6.6).
+
+**D2. Commit window back to the pair gap** (`d0 + pair_time_gap(r) v + 5 m`): step 1's Pressure-gap
+window admitted hopeless commits from 20 m (6.4).
+
+**Kept from step 1** (re-applied from `step1-1-refuted.diff`): no `v_X` (I1, the bail-out gate with it),
+late braking on the inside (I2), the right to room when alongside (I3), the wake measured from the
+leader's path (1.1).
+
+**Exploration, preregistered:** seeds `0x0E20_0005..06` (mixed) and `0x0E20_0007..08` (R2 field),
+arm All, 60 min, `PB2_ATTACK=1`. Targets: 6.3 unchanged. Also reported: the bumper gap at the start of
+each attack (median), from the trace counters. Failure handling: the stop rule.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter
