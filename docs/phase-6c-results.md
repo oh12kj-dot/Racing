@@ -1,8 +1,14 @@
-# Phase 6C results — NOT ACCEPTED: seven acceptances failed (2026-11-13)
+# Phase 6C results — ACCEPTED WITH NOTES by the user, before the independent audit (2026-11-13)
 
 Contract: [phase-6c-strategy.md](phase-6c-strategy.md), ADR-0016. Frozen at c69cda1, before any acceptance seed ran. Evidence: `docs/evidence/phase-6c/`. Nothing here is pushed.
 
-**Status: not accepted. Goes to the user under the stop rule, with no amendment.** One preregistered row failed. One half-field race collapsed: all 24 cars retired. The independent audit: **REJECTED as acceptance, the strategist's boundaries sound.** Its recommendation, adopted: an amendment to the strategist would be tuning after the freeze that hides a defect elsewhere, and the fix is outside the scope granted.
+**Status (2026-11-13): ACCEPTED WITH NOTES by the user, on the seventh acceptance, before the independent audit.**
+- The failing row stays failed. The user accepted it as failing. That row is races failing criterion 4 on the pairs: strategy 3 against control 0, with a limit of control + 2.
+- Opus's reading: the all-field strategy races had 417 blue flags against 132 in the controls. The failure rate per flag is the same within the noise. No defect is identified.
+- No earlier verdict is changed: acceptances 1-6 stay failed under their own numbers.
+- The independent Opus audit follows (CLAUDE.md section 3).
+
+*Earlier status, kept as written:* **Status: not accepted. Goes to the user under the stop rule, with no amendment.** One preregistered row failed. One half-field race collapsed: all 24 cars retired. The independent audit: **REJECTED as acceptance, the strategist's boundaries sound.** Its recommendation, adopted: an amendment to the strategist would be tuning after the freeze that hides a defect elsewhere, and the fix is outside the scope granted.
 
 ## Seventh acceptance (2026-11-13): one row failed, criterion 4 on the pairs
 
@@ -189,3 +195,4 @@ Under these, acceptances 2 and 3 would pass. **They stay failed under their own 
 4. **A car straying onto the lane surface can fire a false Cover.** Not observed.
 5. **A strategy car can reach the backstop:** car 1 in race 7 odd got no box decision and was called at about 2084 s. It stayed out, and so became the car behind car 15.
 6. **The retirement tick of the collapse isn't logged.**
+7. **Criterion 4 against the control, per blue flag (a proposal, not applied).** In future acceptances, this row would compare races failing criterion 4, or attributable contacts, per blue flag (per passing encounter) against the control, instead of raw counts. The reason: the strategist's field has about 3x the flags (417 against 132 in the seventh). This is a change of criteria, so it goes to the user before any use.
