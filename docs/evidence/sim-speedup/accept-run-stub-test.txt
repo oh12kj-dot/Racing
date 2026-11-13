@@ -1,15 +1,18 @@
-pass: ok (want 'RUN PASS') | RUN PASS (every gate above; the contract's verdict applies)| skipped 0
-6b-fail-ff: ok (want 'after 6b_t3 6B race failed') | STOPPED BY INTERIM CHECK: after 6b_t3 6B race failed (exit 101)|RUN NOT PASSED| skipped 7
-6b-fail-noff: ok (want 'race FAIL: 6b_t3 exit 101') | race FAIL: 6b_t3 exit 101 digest 0x0000000000000001 wall_seconds 0.1|RUN NOT PASSED| skipped 0
-c8: ok (want 'C8 FAIL') | C8 FAIL|RUN NOT PASSED| skipped 0
-interim: ok (want 'FAILFAST yes -- stub row') | STOPPED BY INTERIM CHECK: after 2,even FAILFAST yes -- stub row|RUN NOT PASSED| skipped 54
-pool: ok (want 'RUN NOT PASSED') | RUN NOT PASSED| skipped 0
-6bpool: ok (want '6B pool FAIL') | RUN NOT PASSED| skipped 0
-armsA: ok (want 'RUN PASS') | RUN PASS (every gate above; the contract's verdict applies)| skipped 0
-designA: ok (want 'RUN PASS') | RUN PASS (every gate above; the contract's verdict applies)| skipped 0
-designA-ff: ok (want 'FAILFAST yes -- stub row') | STOPPED BY INTERIM CHECK: after 1,all FAILFAST yes -- stub row|RUN NOT PASSED| skipped 35
-designA-pool: ok (want 'RUN NOT PASSED') | RUN NOT PASSED| skipped 0
+pass: ok (want 'RUN PASS') | C8 PASS: stub|RUN PASS (every gate above; the contract's verdict applies)| skipped 0
+o2-c8: ok (want 'C8 FAIL') | C8 FAIL: C8 FAIL: stub|RUN NOT PASSED| skipped 0
+o2-reg: ok (want 'race FAIL: 6b_reg_hard exit 101') | race FAIL: 6b_reg_hard exit 101 digest 0x0000000000000001 wall_seconds 0.1|C8 PASS: stub|RUN NOT PASSED| skipped 0
+o2-reg-ff: ok (want 'after 6b_reg_hard 6B race failed') | STOPPED BY INTERIM CHECK: after 6b_reg_hard 6B race failed (exit 101)|RUN NOT PASSED| skipped 0
+o2-c8run-ff: ok (want 'run failed (exit 101)') | STOPPED BY INTERIM CHECK: after c8 on run failed (exit 101)|RUN NOT PASSED| skipped 0
+o2-interim: ok (want 'FAILFAST yes -- stub row') | STOPPED BY INTERIM CHECK: after 1,all FAILFAST yes -- stub row|RUN NOT PASSED| skipped 20
+o2-pool: ok (want 'RUN NOT PASSED') | C8 PASS: stub|RUN NOT PASSED| skipped 0
+d43: ok (want 'RUN PASS') | C8 PASS: stub|RUN PASS (every gate above; the contract's verdict applies)| skipped 0
+d43-6b-ff: ok (want 'after 6b_t3 6B race failed') | STOPPED BY INTERIM CHECK: after 6b_t3 6B race failed (exit 101)|RUN NOT PASSED| skipped 7
+d43-c8: ok (want 'C8 FAIL') | C8 FAIL: C8 FAIL: stub|RUN NOT PASSED| skipped 0
+d43-6bpool: ok (want '6B pool FAIL') | C8 PASS: stub|RUN NOT PASSED| skipped 0
+d49: ok (want 'RUN PASS') | C8 PASS: stub|RUN PASS (every gate above; the contract's verdict applies)| skipped 0
+d49-interim: ok (want 'FAILFAST yes -- stub row') | STOPPED BY INTERIM CHECK: after 2,odd FAILFAST yes -- stub row|RUN NOT PASSED| skipped 55
+d49-pool: ok (want 'RUN NOT PASSED') | C8 PASS: stub|RUN NOT PASSED| skipped 0
 pay: ok (want 'PAY PASS') |  skipped 0
 payfail: ok (want 'PAY FAIL') |  skipped 0
-jobs in order: accept 67, arms=all 43, design A 43 (6C 25), pay 24
+jobs in order: option 2 28 (6b:6b_reg_hard c8:on c8:off ), 43 43, 49 67, pay 24
 FAILS 0

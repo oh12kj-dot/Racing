@@ -1,0 +1,65 @@
+# Short real run of the default flow (option 2): PB2_TICKS=6000 FAILFAST=0 PERF=together AUTO=8, jobs 8. Verdicts not judged (6000-tick races cannot meet the criteria; REG and C8 need the full window).
+POOL 10.3 hard criteria, every strategy race: FAIL -- [(1, [6, 13]), (2, [6, 13]), (3, [6, 13]), (4, [6, 13]), (5, [6, 13]), (6, [6, 13]), (7, [6, 13]), (8, [6, 13]), (9, [6, 13]), (10, [6, 13]), (11,
+POOL hard criteria and F1-F6, every control race (option 2): FAIL -- [(1, [6, 13]), (2, [6, 13]), (3, [6, 13]), (4, [6, 13]), (5, [6, 13]), (6, [6, 13]), (7, [6, 13]), (8, [6, 13]), (9, [6, 13]), (10,
+POOL episodes open at the finish, not Beached (zero): FAIL -- 2
+POOL strategy cars at the backstop (running cars, P1): FAIL -- 288
+POOL ended stops (running cars, P1): FAIL -- 0 (+ 0 retired before a stop)
+POOL first two window laps: FAIL -- NaN %
+POOL distinct stop laps: FAIL -- least 0
+POOL undercut attempts: FAIL -- 0
+POOL undercuts that worked: FAIL -- 0.0 % of 0
+POOL mean |rank change|: FAIL -- strategy 12.50, control 12.50
+POOL Save share: FAIL -- 0.0 %
+race FAIL: 6b_reg_hard exit 101 digest 0xc837be5965af319e wall_seconds 38.7
+C8 FAIL: thread 'pb2_c8_check' (15076) panicked at crates\sim-core\tests\pb2_acceptance.rs:566:10:
+PERFCPU together load 0 wall_ratio 0.9213 cpu_ratio 0.9947
+PERF none 38.1 s, strategy 37.9 s, ratio 0.995 on CPU time (gate <= 1.10): PASS
+binaries 65 + doc-tests; passed 885 failed 0 ignored 209; build 190 s, run 50 s (-j 8)
+target/speedup/smoke-o2/fix6b.txt:test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 69.90s
+target/speedup/smoke-o2/proc6b.txt:test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 135.96s
+target/speedup/smoke-o2/fixtures.txt:test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 17.73s
+RUN NOT PASSED
+total wall 482 s
+10,none exit 0
+12,none exit 0
+c8_on exit 0
+c8_off exit 0
+6b_reg_hard exit 101 digest 0xc837be5965af319e wall_seconds 38.7
+races wall 202 s (jobs 8, AUTO 8)
+
+## runs
+2,all exit 0
+5,all exit 0
+6,all exit 0
+1,all exit 0
+3,all exit 0
+4,all exit 0
+1,again exit 0
+7,all exit 0
+8,all exit 0
+9,all exit 0
+10,all exit 0
+11,all exit 0
+12,all exit 0
+1,none exit 0
+3,none exit 0
+2,none exit 0
+4,none exit 0
+5,none exit 0
+7,none exit 0
+9,none exit 0
+6,none exit 0
+8,none exit 0
+11,none exit 0
+10,none exit 0
+12,none exit 0
+c8_on exit 0
+c8_off exit 0
+6b_reg_hard exit 101 digest 0xc837be5965af319e wall_seconds 38.7
+races wall 202 s (jobs 8, AUTO 8)
+
+## C8 for real (two R2 runs to tick 93 000, pits on and off, SIM_THREADS=8; the eighth acceptance found the same call and 1541 equal samples)
+C8 first call tick Some(92456)
+C8 PASS: 1541 samples before the first call (tick 92456) compared, first difference None
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 72 filtered out; finished in 0.00s
+

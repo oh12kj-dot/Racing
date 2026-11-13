@@ -9,10 +9,13 @@
 #   SET=accept FAILFAST=0|1 PERF=seq|together AUTO=<cores> CHECK6B=0|1 WORKSPACE=0|1 \
 #     tools/accept-run.sh <out-dir> [jobs]
 #   SET=pay AUTO=<cores> tools/accept-run.sh <out-dir> [jobs]
-#   DESIGN=A selects the 25-race acceptance (section 14).
-# SET=accept (default): `1,again`, seeds 1-12 with the arms of ARMS (default "all odd even"),
-#   the 12 controls, then (CHECK6B=1, default) the 6B set: 6b_r2 6b_r1 6b_mixed 6a_r2 (full
-#   length) and t1-t12, t1_again, reg last (shorter). Then the 6C pool, the 6B pool, C8, perf.
+#   DESIGN=2 (default; docs/acceptance-option-2.md, the user's choice of 2026-11-13): `1,again`,
+#     12 x all, 12 x none, REG on the hard rows (`pb2_6b_reg_hard`) and C8 from two short R2
+#     runs to tick 93 000 (`pb2_c8_run`, `pb2_c8_check`); pool `pb2_6c_pool_o2` (design A plus
+#     the controls' hard rows, pit pool and incident count), interim `pb2_6c_failfast_o2`.
+#   DESIGN=43 (or A): the 25 races of design A plus the whole 6B set (the eighth acceptance's way).
+#   DESIGN=49: the 49 races (12 x all, odd, even, none) plus the 6B set (the seventh's way).
+# SET=accept (default): the races of DESIGN. Then the pool, (DESIGN=43/49) the 6B pool, C8, perf.
 # SET=pay: the one-off "does it pay" check, the 24 half-field races (odd, even, seeds 1-12) and
 #   `pb2_6c_pay` (section 13).
 # FAILFAST=1: as tools/accept-6c.sh (section 10) after every 6C race; with CHECK6B=1 a failing
@@ -28,9 +31,15 @@
 out=$1
 jobs=${2:-16}
 SET=${SET:-accept}
-# DESIGN=A (docs/sim-speedup.md section 14): 12 seeds x (all, none) plus the rerun, the rows and
-# bounds of C6_A (pb2_6c_pool_a, pb2_6c_failfast_a). Default: the 49-race design.
-if [ "$DESIGN" = A ]; then ARMS=all; POOL_T=pb2_6c_pool_a; FF_T=pb2_6c_failfast_a; else POOL_T=pb2_6c_pool; FF_T=pb2_6c_failfast; fi
+DESIGN=${DESIGN:-2}
+case $DESIGN in
+  2) ARMS=all; POOL_T=pb2_6c_pool_o2; FF_T=pb2_6c_failfast_o2; SIXB="6b_reg_hard"; C8RUNS=1 ;;
+  43|A) ARMS=all; POOL_T=pb2_6c_pool_a; FF_T=pb2_6c_failfast_a
+    SIXB="6b_r2 6b_r1 6b_mixed 6a_r2 6b_t1 6b_t2 6b_t3 6b_t4 6b_t5 6b_t6 6b_t7 6b_t8 6b_t9 6b_t10 6b_t11 6b_t12 6b_t1_again 6b_reg"; C8RUNS=0 ;;
+  49) ARMS="all odd even"; POOL_T=pb2_6c_pool; FF_T=pb2_6c_failfast
+    SIXB="6b_r2 6b_r1 6b_mixed 6a_r2 6b_t1 6b_t2 6b_t3 6b_t4 6b_t5 6b_t6 6b_t7 6b_t8 6b_t9 6b_t10 6b_t11 6b_t12 6b_t1_again 6b_reg"; C8RUNS=0 ;;
+  *) echo "DESIGN $DESIGN"; exit 1 ;;
+esac
 mkdir -p "$out"
 rm -rf "$out/running" "$out/FAILFAST"
 mkdir -p "$out/running" "$out/6b"
@@ -74,15 +83,13 @@ if [ "$SET" = accept ]; then
     python -I tools/speedup/perf-cpu.py "$exe" together 0 > "$out/perf.txt" 2>&1 &
     perf_pid=$!
   fi
-  ARMS=${ARMS:-all odd even}
   {
     echo 6c:1,again
     for n in 1 2 3 4 5 6 7 8 9 10 11 12; do for a in $ARMS; do echo 6c:$n,$a; done; done
     for n in 1 2 3 4 5 6 7 8 9 10 11 12; do echo 6c:$n,none; done
     if [ "${CHECK6B:-1}" = 1 ] && [ -z "$REPLAY_FROM" ]; then
-      for t in 6b_r2 6b_r1 6b_mixed 6a_r2 6b_t1 6b_t2 6b_t3 6b_t4 6b_t5 6b_t6 6b_t7 6b_t8 6b_t9 6b_t10 6b_t11 6b_t12 6b_t1_again 6b_reg; do
-        echo 6b:$t
-      done
+      for t in $SIXB; do echo 6b:$t; done
+      if [ $C8RUNS = 1 ]; then echo c8:on; echo c8:off; fi
     fi
   } > "$out/order.txt"
 elif [ "$SET" = pay ]; then
@@ -95,6 +102,16 @@ FF_T=$FF_T EXE="$exe" OUT="$out" OUTABS="$(abs "$out")" SET="$SET" FAILFAST=${FA
   job={}; kind=${job%%:*}; name=${job#*:}
   if [ "$FAILFAST" = 1 ] && [ -f "$OUT/FAILFAST" ]; then echo "$name skipped (fail-fast)"; exit 0; fi
   : > "$OUT/running/$name"
+  if [ "$kind" = c8 ]; then
+    PB2_C8=$name PB2_ISO_FILE="$OUTABS/6b/iso-c8-$name.txt" "$EXE" pb2_c8_run --ignored --exact --nocapture > "$OUT/6b/c8_$name.txt" 2>&1
+    code=$?
+    rm -f "$OUT/running/$name"
+    if [ "$FAILFAST" = 1 ] && [ $code != 0 ]; then
+      [ -f "$OUT/FAILFAST" ] || echo "after c8 $name run failed (exit $code)" > "$OUT/FAILFAST"
+    fi
+    echo "c8_$name exit $code"
+    exit 0
+  fi
   if [ "$kind" = 6b ]; then
     case $name in
       6b_r2) export PB2_ISO_FILE="$OUTABS/6b/iso-6b-r2.txt" ;;
@@ -153,14 +170,21 @@ if [ -f "$out/FAILFAST" ]; then
 else
   "$exe" "$POOL_T" --ignored --exact --nocapture > "$out/pool.txt" 2>&1 || ok=0
   grep -E "^POOL .*FAIL" "$out/pool.txt" | tee -a "$out/verdict.txt"
-  if [ "${CHECK6B:-1}" = 1 ] && [ -z "$REPLAY_FROM" ]; then
+  if [ "${CHECK6B:-1}" = 1 ] && [ -z "$REPLAY_FROM" ] && [ $C8RUNS = 0 ]; then
     "$exe" pb2_6b_pool --ignored --exact --nocapture > "$out/6b/pool.txt" 2>&1 || { ok=0; echo "6B pool FAIL" | tee -a "$out/verdict.txt"; }
-    :
   fi
   grep -E " exit [1-9]" "$out/runs.txt" | sed 's/^/race FAIL: /' | tee -a "$out/verdict.txt"
   grep -qE " exit [1-9]" "$out/runs.txt" && ok=0
   if [ "${CHECK6B:-1}" = 1 ] && [ -z "$REPLAY_FROM" ]; then
-    if cmp "$out/6b/iso-6a-r2.txt" "$out/6b/iso-6b-r2.txt" > "$out/6b/c8.txt" 2>&1; then echo "C8 PASS" >> "$out/verdict.txt"; else ok=0; echo "C8 FAIL" | tee -a "$out/verdict.txt"; fi
+    # C8 as the 6B contract defines it: samples before the first call (pb2_c8_check). With the
+    # full 6B set the first call tick is read from 6b_r2's criterion 6.
+    if [ $C8RUNS = 1 ]; then on="$out/6b/iso-c8-on.txt"; off="$out/6b/iso-c8-off.txt"
+    else on="$out/6b/iso-6b-r2.txt"; off="$out/6b/iso-6a-r2.txt"
+      sed -n 's/.*first call tick Some(\([0-9]*\)).*/\1/p' "$out/6b/6b_r2.txt" | head -1 > "$on.call"
+    fi
+    if PB2_C8_ON="$on" PB2_C8_OFF="$off" "$exe" pb2_c8_check --ignored --exact --nocapture > "$out/6b/c8.txt" 2>&1; then
+      grep -m1 "^C8" "$out/6b/c8.txt" | tee -a "$out/verdict.txt"
+    else ok=0; echo "C8 FAIL: $(grep -m1 -E '^C8|panicked' "$out/6b/c8.txt")" | tee -a "$out/verdict.txt"; fi
   fi
   if [ "${PERF:-together}" = seq ] && [ -z "$REPLAY_FROM" ]; then
     "$exe" pb2_6c_perf --ignored --exact --nocapture > "$out/perf.txt" 2>&1 || ok=0

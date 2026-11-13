@@ -8,11 +8,19 @@ d=${STUB_DIR:?}
 mkdir -p "$d"
 case $name in
   pb2_6c_run) : > "$d/$PB2_6C_RUN"; echo "CRITERION 1 x: PASS -- stub" ;;
-  pb2_6c_failfast|pb2_6c_failfast_a)
+  pb2_6c_failfast|pb2_6c_failfast_a|pb2_6c_failfast_o2)
     if [ -n "$STUB_FAILFAST" ] && [ -f "$d/$STUB_FAILFAST" ]; then echo "FAILFAST yes -- stub row"; else echo "FAILFAST no"; fi ;;
   pb2_6b_r2|pb2_6a_r2)
     v=same; [ "$STUB_ISO_DIFF" = 1 ] && [ $name = pb2_6a_r2 ] && v=other
-    [ -n "$PB2_ISO_FILE" ] && echo "$v" > "$PB2_ISO_FILE" ;;
+    [ -n "$PB2_ISO_FILE" ] && echo "$v" > "$PB2_ISO_FILE"
+    echo "CRITERION 6 pit: PASS -- first call tick Some(100); stub" ;;
+  pb2_c8_run)
+    [ "$PB2_C8" = on ] && echo 100 > "$PB2_ISO_FILE.call"
+    v=same; [ "$STUB_ISO_DIFF" = 1 ] && [ "$PB2_C8" = off ] && v=other
+    echo "$v" > "$PB2_ISO_FILE" ;;
+  pb2_c8_check)
+    [ -f "$PB2_C8_ON.call" ] || { echo "C8 no call file"; exit 101; }
+    if cmp -s "$PB2_C8_ON" "$PB2_C8_OFF"; then echo "C8 PASS: stub"; else echo "C8 FAIL: stub"; exit 101; fi ;;
 esac
 echo "digest 0x0000000000000001"
 echo "wall_seconds 0.1"
