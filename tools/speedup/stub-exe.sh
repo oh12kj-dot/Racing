@@ -8,7 +8,7 @@ d=${STUB_DIR:?}
 mkdir -p "$d"
 case $name in
   pb2_6c_run) : > "$d/$PB2_6C_RUN"; echo "CRITERION 1 x: PASS -- stub" ;;
-  pb2_6c_failfast)
+  pb2_6c_failfast|pb2_6c_failfast_a)
     if [ -n "$STUB_FAILFAST" ] && [ -f "$d/$STUB_FAILFAST" ]; then echo "FAILFAST yes -- stub row"; else echo "FAILFAST no"; fi ;;
   pb2_6b_r2|pb2_6a_r2)
     v=same; [ "$STUB_ISO_DIFF" = 1 ] && [ $name = pb2_6a_r2 ] && v=other

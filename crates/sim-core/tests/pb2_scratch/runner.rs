@@ -1494,6 +1494,7 @@ fn rank_order(world: &World) -> Vec<usize> {
     o
 }
 
+#[derive(Clone)]
 pub struct RunOptions {
     pub seed: u64,
     pub ticks: u64,
@@ -1616,6 +1617,16 @@ fn git_line(args: &[&str]) -> String {
 }
 
 pub fn run(opts: &RunOptions) -> RunResult {
+    // `PB2_TICKS` (smoke runs of the launchers only, docs/sim-speedup.md section 14): caps the
+    // race length. Unset in every acceptance; then `opts` is used as given.
+    let capped;
+    let opts = match std::env::var("PB2_TICKS").ok().and_then(|v| v.parse::<u64>().ok()) {
+        Some(t) if t < opts.ticks => {
+            capped = RunOptions { ticks: t, ..opts.clone() };
+            &capped
+        }
+        _ => opts,
+    };
     let started_at = std::time::Instant::now();
     let dir = evidence_dir(opts.dir);
     let mut log = std::io::BufWriter::new(

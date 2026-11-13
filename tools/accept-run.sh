@@ -9,6 +9,7 @@
 #   SET=accept FAILFAST=0|1 PERF=seq|together AUTO=<cores> CHECK6B=0|1 WORKSPACE=0|1 \
 #     tools/accept-run.sh <out-dir> [jobs]
 #   SET=pay AUTO=<cores> tools/accept-run.sh <out-dir> [jobs]
+#   DESIGN=A selects the 25-race acceptance (section 14).
 # SET=accept (default): `1,again`, seeds 1-12 with the arms of ARMS (default "all odd even"),
 #   the 12 controls, then (CHECK6B=1, default) the 6B set: 6b_r2 6b_r1 6b_mixed 6a_r2 (full
 #   length) and t1-t12, t1_again, reg last (shorter). Then the 6C pool, the 6B pool, C8, perf.
@@ -27,6 +28,9 @@
 out=$1
 jobs=${2:-16}
 SET=${SET:-accept}
+# DESIGN=A (docs/sim-speedup.md section 14): 12 seeds x (all, none) plus the rerun, the rows and
+# bounds of C6_A (pb2_6c_pool_a, pb2_6c_failfast_a). Default: the 49-race design.
+if [ "$DESIGN" = A ]; then ARMS=all; POOL_T=pb2_6c_pool_a; FF_T=pb2_6c_failfast_a; else POOL_T=pb2_6c_pool; FF_T=pb2_6c_failfast; fi
 mkdir -p "$out"
 rm -rf "$out/running" "$out/FAILFAST"
 mkdir -p "$out/running" "$out/6b"
@@ -53,12 +57,14 @@ ws_pid=
 perf_pid=
 if [ "$SET" = accept ]; then
   if [ "${WORKSPACE:-1}" = 1 ] && [ -z "$REPLAY_FROM" ]; then
-    {
+    # Clean environment: no race cap, thread or start-stamp variables reach the workspace tests.
+    ( unset PB2_TICKS SIM_THREADS SIM_THREADS_AUTO PB2_6C_SINCE PB2_6C_DIR
+      export PYTHONIOENCODING=utf-8
       python -I tools/test-fast.py > "$out/workspace.txt" 2>&1
       cargo test --release -p sim-core --test phase6b_fixtures -- --ignored --nocapture p1_ p2_ p3_ p4_ p5_ p6_ p8_ > "$out/fix6b.txt" 2>&1
       cargo test --release -p sim-core --test phase6b_procedure -- --ignored --nocapture > "$out/proc6b.txt" 2>&1
       cargo test --release -p sim-core --test phase6c_fixtures -- --ignored --nocapture f_p_ f_u_ f_h_ > "$out/fixtures.txt" 2>&1
-    } &
+    ) &
     ws_pid=$!
   fi
   if [ "${PERF:-together}" = together ] && [ -z "$REPLAY_FROM" ]; then
@@ -82,7 +88,7 @@ else
   echo "SET $SET"; exit 1
 fi
 
-EXE="$exe" OUT="$out" OUTABS="$(abs "$out")" SET="$SET" FAILFAST=${FAILFAST:-0} xargs -P "$jobs" -I{} sh -c '
+FF_T=$FF_T EXE="$exe" OUT="$out" OUTABS="$(abs "$out")" SET="$SET" FAILFAST=${FAILFAST:-0} xargs -P "$jobs" -I{} sh -c '
   job={}; kind=${job%%:*}; name=${job#*:}
   if [ "$FAILFAST" = 1 ] && [ -f "$OUT/FAILFAST" ]; then echo "$name skipped (fail-fast)"; exit 0; fi
   : > "$OUT/running/$name"
@@ -116,7 +122,7 @@ EXE="$exe" OUT="$out" OUTABS="$(abs "$out")" SET="$SET" FAILFAST=${FAILFAST:-0} 
   fi
   rm -f "$OUT/running/$name"
   if [ "$FAILFAST" = 1 ] && [ "$SET" = accept ]; then
-    r=$("$EXE" pb2_6c_failfast --ignored --exact --nocapture 2>/dev/null | grep "^FAILFAST")
+    r=$("$EXE" "$FF_T" --ignored --exact --nocapture 2>/dev/null | grep "^FAILFAST")
     case "$r" in "FAILFAST yes"*) [ -f "$OUT/FAILFAST" ] || echo "after $name $r" > "$OUT/FAILFAST" ;; esac
   fi
   echo "$name exit $code"' < "$out/order.txt" | tee "$out/runs.txt"
@@ -142,7 +148,7 @@ if [ -f "$out/FAILFAST" ]; then
   echo "STOPPED BY INTERIM CHECK: $(cat "$out/FAILFAST")" | tee -a "$out/verdict.txt"
   ok=0
 else
-  "$exe" pb2_6c_pool --ignored --exact --nocapture > "$out/pool.txt" 2>&1 || ok=0
+  "$exe" "$POOL_T" --ignored --exact --nocapture > "$out/pool.txt" 2>&1 || ok=0
   grep -E "^POOL .*FAIL" "$out/pool.txt" | tee -a "$out/verdict.txt"
   if [ "${CHECK6B:-1}" = 1 ] && [ -z "$REPLAY_FROM" ]; then
     "$exe" pb2_6b_pool --ignored --exact --nocapture > "$out/6b/pool.txt" 2>&1 || { ok=0; echo "6B pool FAIL" | tee -a "$out/verdict.txt"; }
@@ -165,6 +171,7 @@ if [ -n "$ws_pid" ]; then
   wait "$ws_pid"
   grep -E "^binaries|^FAILED" "$out/workspace.txt" | tee -a "$out/verdict.txt"
   grep -qE "^FAILED" "$out/workspace.txt" && ok=0
+  grep -qE "^binaries" "$out/workspace.txt" || { ok=0; echo "workspace: no summary line (test-fast did not finish)" | tee -a "$out/verdict.txt"; }
   for f in fix6b proc6b fixtures; do
     grep -H "^test result" "$out/$f.txt" | tee -a "$out/verdict.txt"
     grep -q "^test result: ok" "$out/$f.txt" || ok=0

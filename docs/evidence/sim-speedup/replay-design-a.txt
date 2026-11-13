@@ -1,0 +1,8 @@
+== asrun6 DESIGN=A FAILFAST=1 replay
+STOPPED BY INTERIM CHECK: after 4,all FAILFAST yes -- criteria 2, 11, 12, all strategy arms (relaxed, 13.1 item 1): 2 of 12
+RUN NOT PASSED
+== asrun5 DESIGN=A FAILFAST=1 replay
+STOPPED BY INTERIM CHECK: after 1,again FAILFAST yes -- races with a Beached car or an episode over 60 s (relaxed, P1): 1 of 12
+RUN NOT PASSED
+== run 4 DESIGN=A replay
+RUN PASS (every gate above; the contract's verdict applies)

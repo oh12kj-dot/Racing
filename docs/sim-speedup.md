@@ -448,3 +448,46 @@ that rate; build 57 s; the 6B set alone 1055 s):
 Before: the 6B set (1055 s) and the acceptance (~58 min) one after the other, about 75-80 min per
 commit; now about 70 min with the current race set. The pay check is one-off: about 28 min once
 per strategist version, not per fix.
+
+## 14. Design A in the runner (user's decision of 2026-11-13)
+
+The repeated acceptance becomes design A: 25 races, `1,again` plus 12 seeds x (all, none), 60
+min. Preregistration text, numbers and re-judgement: [acceptance-design-a.md](acceptance-design-a.md).
+
+**Code** (`crates/sim-core/tests/pb2_acceptance.rs`):
+- `C6Design { half, ea, ep }`: `C6_NOW` (half-field races on, `ea = ep = 1`) and `C6_A` (no
+  half-field races, `ea = 1.25 x 12 / 36`, `ep = 1.25`, the calibrated margins of
+  `design-options-calibrated.py`, correct code passes ~0.6 in the model).
+- `c6_pool_rows_d` and `c6_certain_fails_d` take the design. Count bounds over strategy arms are
+  multiplied by `ea` (2, 4 and 9 of 36 become 0.83, 1.67 and 3.75 of 12), pair excesses by `ep`
+  (+1, +2, +6, +3, +3), rates and per-race rows unchanged. With `C6_NOW` every bound is the old
+  one (multiplied by 1.0), and `pb2_6c_pool` prints byte-identical POOL lines with master's
+  `e415407` binary on runs 2-6. Design A leaves out the half-field hard row and "does it pay".
+- Tests: `pb2_6c_pool_a`, `pb2_6c_failfast_a`, `pb2_6c_rejudge` (past runs under both designs,
+  and whether the interim check with every race present equals the pool's judged FAIL rows),
+  `c6_order("a")`.
+- `PB2_TICKS` now caps every race of the harness (`runner::run`): smoke runs of the launchers
+  only; unset in every acceptance, and then `opts` is used unchanged.
+
+**Launcher.** `DESIGN=A tools/accept-run.sh` runs the 25 races (then the 6B set) and calls
+`pb2_6c_failfast_a` and `pb2_6c_pool_a`.
+
+**Re-judgement by the runner's code** (`docs/evidence/sim-speedup/rejudge-design-a.txt`): runs
+2, 5, 6 FAIL and 3, 4 PASS under A, as in design-options; run 1 FAILs (backstop, contact
+incidents, largest share on a lap), where the model, which has no pit or behaviour rows, said
+PASS. Runs 5 and 6 are read from as-run directories rebuilt by `tools/speedup/asrun-dirs.py`
+(four races were overwritten later by replays; acceptance-design-a.md section 1 has the details).
+For every run the interim check with all races equals the pool's judged FAIL rows.
+
+**Short real run of the whole flow** (`PB2_TICKS=6000 DESIGN=A FAILFAST=0 PERF=together AUTO=4
+tools/accept-run.sh <out> 4`, beside the seventh acceptance; verdicts not judged, a 6000-tick race
+cannot meet the criteria): 43 races by the built executable (25 acceptance, 18 6B), the 6C pool
+(design A), the 6B pool, C8 (PASS), the perf halves on CPU time (ratio 0.995), 6B's fixtures (7),
+procedure tests (9), F-P/F-U/F-H (3) all ran; 677 s in all. It found two launcher defects, fixed:
+- the background workspace inherited `PB2_TICKS` and the thread variables, so harness tests ran
+  capped; the workspace and fixtures now run with those variables unset;
+- `tools/test-fast.py` then crashed writing a failing test's output to a cp932 console
+  (`UnicodeEncodeError`), and the verdict did not count a missing summary as a failure; the
+  launcher now sets `PYTHONIOENCODING=utf-8` and fails the workspace gate without a `binaries`
+  summary line. (test-fast.py itself is unchanged; it fails the same way whenever a failing test
+  prints a non-cp932 character to a cp932 console.)

@@ -22,7 +22,10 @@ case_ interim "FAILFAST yes -- stub row" FAILFAST=1 STUB_FAILFAST=3,odd
 case_ pool "RUN NOT PASSED" STUB_FAIL=pb2_6c_pool
 case_ 6bpool "6B pool FAIL" STUB_FAIL=pb2_6b_pool
 case_ armsA "RUN PASS" ARMS=all
+case_ designA "RUN PASS" DESIGN=A
+case_ designA-ff "FAILFAST yes -- stub row" DESIGN=A FAILFAST=1 STUB_FAILFAST=5,all
+case_ designA-pool "RUN NOT PASSED" DESIGN=A STUB_FAIL=pb2_6c_pool_a
 case_ pay "PAY PASS" SET=pay
 case_ payfail "PAY FAIL" SET=pay STUB_FAIL=pb2_6c_pay
-echo "jobs in order: accept $(wc -l < "$s/pass/order.txt"), arms=all $(wc -l < "$s/armsA/order.txt"), pay $(wc -l < "$s/pay/order.txt")"
+echo "jobs in order: accept $(wc -l < "$s/pass/order.txt"), arms=all $(wc -l < "$s/armsA/order.txt"), design A $(wc -l < "$s/designA/order.txt") (6C $(grep -c ^6c: "$s/designA/order.txt")), pay $(wc -l < "$s/pay/order.txt")"
 echo "FAILS $fails"

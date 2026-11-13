@@ -748,9 +748,34 @@ fn c6_order(kind: &str) -> Vec<(u64, &'static str)> {
             v.extend((1..=12).flat_map(|n| arms.map(|a| (n, a))));
         }
         "seed" => v.extend((1..=12).flat_map(|n| ["all", "odd", "even", "none"].map(|a| (n, a)))),
+        // Design A (section 14): the 25 races, strategy races first.
+        "a" => {
+            v.extend((1..=12).map(|n| (n, "all")));
+            v.extend((1..=12).map(|n| (n, "none")));
+        }
         _ => panic!("order {kind}"),
     }
     v
+}
+
+/// An acceptance design (docs/sim-speedup.md section 14). `NOW`: the 49 races (12 seeds x all,
+/// odd, even, none, plus the rerun). `A` (user's decision 2026-11-13): 25 races, 12 seeds x
+/// (all, none) plus the rerun, 60 min; no half-field races, so no half-field hard row and no
+/// "does it pay" (measured once by `pb2_6c_pay`). Count bounds over strategy arms scale by `ea`,
+/// the allowed excess of the pair rows by `ep` (`docs/evidence/sim-speedup/
+/// design-options-calibrated.py`: `ea = m * arms / 36`, `ep = m * seeds / 12`, `m = 1.25` for A,
+/// calibrated so that correct code passes about 0.6). Rates and per-race rows keep their bounds.
+#[derive(Clone, Copy)]
+struct C6Design {
+    half: bool,
+    ea: f64,
+    ep: f64,
+}
+const C6_NOW: C6Design = C6Design { half: true, ea: 1.0, ep: 1.0 };
+const C6_A: C6Design = C6Design { half: false, ea: 1.25 * 12.0 / 36.0, ep: 1.25 };
+
+fn c6_certain_fails(get: &dyn Fn(u64, &str) -> Option<C6Race>) -> Vec<String> {
+    c6_certain_fails_d(&C6_NOW, get)
 }
 
 /// The pool rows (section 10, `c6_pool_rows`) that the finished races already decide as FAIL,
@@ -770,7 +795,7 @@ fn c6_order(kind: &str) -> Vec<(u64, &'static str)> {
 /// change, modes, does it pay) are never judged early. With every race finished the result is
 /// exactly the FAIL rows of `c6_pool_rows` among the judged rows (checked by
 /// `pb2_6c_interim_backtest`).
-fn c6_certain_fails(get: &dyn Fn(u64, &str) -> Option<C6Race>) -> Vec<String> {
+fn c6_certain_fails_d(d: &C6Design, get: &dyn Fn(u64, &str) -> Option<C6Race>) -> Vec<String> {
     let mut hits: Vec<String> = Vec::new();
     let seeds = 1..=12u64;
     let hard = [1u32, 3, 5, 6, 7, 13, 14];
@@ -778,12 +803,13 @@ fn c6_certain_fails(get: &dyn Fn(u64, &str) -> Option<C6Race>) -> Vec<String> {
     let half: Vec<(u64, &str, C6Race)> = seeds
         .clone()
         .flat_map(|n| [(n, "odd"), (n, "even")])
+        .filter(|_| d.half)
         .filter_map(|(n, a)| get(n, a).map(|r| (n, a, r)))
         .collect();
     let none: Vec<C6Race> = seeds.clone().filter_map(|n| get(n, "none")).collect();
     let arms: Vec<&C6Race> = all.iter().map(|x| &x.1).chain(half.iter().map(|x| &x.2)).collect();
     let m_ctl = 12 - none.len();
-    let n_arms = 36.0f64;
+    let n_arms = if d.half { 36.0f64 } else { 12.0 };
     let mut fail = |name: &str, detail: String| hits.push(format!("{name}: {detail}"));
 
     let bad: Vec<(u64, Vec<u32>)> = all
@@ -808,7 +834,7 @@ fn c6_certain_fails(get: &dyn Fn(u64, &str) -> Option<C6Race>) -> Vec<String> {
     if !(sa <= sc_best + 0.10) {
         fail(
             "pit-merge contact races (relaxed, 13.1 item 4)",
-            format!("strategy {merges} of 36, control {merges_ctl} of {} ({m_ctl} to run)", none.len()),
+            format!("strategy {merges} of {n_arms}, control {merges_ctl} of {} ({m_ctl} to run)", none.len()),
         );
     }
     let in_entry = |s: f64| (3660.0..=3830.0).contains(&s);
@@ -822,12 +848,12 @@ fn c6_certain_fails(get: &dyn Fn(u64, &str) -> Option<C6Race>) -> Vec<String> {
     }
     let serious = |r: &C6Race| r.beached + r.long > 0.0;
     let zs = arms.iter().filter(|r| serious(r)).count();
-    if zs > 2 {
-        fail("races with a Beached car or an episode over 60 s (relaxed, P1)", format!("{zs} of 36"));
+    if zs as f64 > 2.0 * d.ea {
+        fail("races with a Beached car or an episode over 60 s (relaxed, P1)", format!("{zs} of {n_arms}"));
     }
     let zp = all.iter().filter(|x| serious(&x.1)).count();
     let zc = none.iter().filter(|r| serious(r)).count();
-    if zp > zc + m_ctl + 1 {
+    if zp as f64 > (zc + m_ctl) as f64 + 1.0 * d.ep {
         fail(
             "Beached or over 60 s on the pairs (relaxed, P1)",
             format!("strategy {zp}, control {zc} ({m_ctl} to run)"),
@@ -835,15 +861,15 @@ fn c6_certain_fails(get: &dyn Fn(u64, &str) -> Option<C6Race>) -> Vec<String> {
     }
     let fa_r = all.iter().filter(|x| rate_fail(&x.1)).count();
     let fn_r = none.iter().filter(|r| rate_fail(r)).count();
-    if fa_r > fn_r + m_ctl + 1 {
+    if fa_r as f64 > (fn_r + m_ctl) as f64 + 1.0 * d.ep {
         fail(
             "criteria 2, 11, 12 on the pairs (relaxed, 13.1 item 1)",
             format!("strategy {fa_r}, control {fn_r} ({m_ctl} to run)"),
         );
     }
     let farms = arms.iter().filter(|r| rate_fail(r)).count();
-    if farms > 4 {
-        fail("criteria 2, 11, 12, all strategy arms (relaxed, 13.1 item 1)", format!("{farms} of 36"));
+    if farms as f64 > 4.0 * d.ea {
+        fail("criteria 2, 11, 12, all strategy arms (relaxed, 13.1 item 1)", format!("{farms} of {n_arms}"));
     }
     let entries: Vec<usize> = arms
         .iter()
@@ -870,8 +896,8 @@ fn c6_certain_fails(get: &dyn Fn(u64, &str) -> Option<C6Race>) -> Vec<String> {
         fail("strategy cars at the backstop (running cars, P1)", format!("{no_box}"));
     }
     let fail4 = arms.iter().filter(|r| r.failing.contains(&4)).count();
-    if !(fail4 as f64 <= 0.25 * n_arms) {
-        fail("criterion 4, all strategy arms (relaxed, 12.2)", format!("{fail4} of 36"));
+    if !(fail4 as f64 <= 9.0 * d.ea) {
+        fail("criterion 4, all strategy arms (relaxed, 12.2)", format!("{fail4} of {n_arms}"));
     }
     let mut pit = vec![0u32; 6];
     for (_, r) in &all {
@@ -903,7 +929,7 @@ fn c6_certain_fails(get: &dyn Fn(u64, &str) -> Option<C6Race>) -> Vec<String> {
     }
     let fa = all.iter().filter(|x| x.1.failing.contains(&4)).count();
     let fn_ = none.iter().filter(|r| r.failing.contains(&4)).count();
-    if fa > fn_ + m_ctl + 2 {
+    if fa as f64 > (fn_ + m_ctl) as f64 + 2.0 * d.ep {
         fail(
             "races failing 4 (relaxed, 12.2)",
             format!("strategy {fa}, control {fn_} ({m_ctl} to run)"),
@@ -913,11 +939,11 @@ fn c6_certain_fails(get: &dyn Fn(u64, &str) -> Option<C6Race>) -> Vec<String> {
         let total_a = |f: &dyn Fn(&C6Race) -> f64| all.iter().map(|x| f(&x.1)).sum::<f64>();
         let total_n = |f: &dyn Fn(&C6Race) -> f64| none.iter().map(f).sum::<f64>();
         let (a, b) = (total_a(&|r| r.episodes), total_n(&|r| r.episodes));
-        if !(a <= b * 1.25 + 6.0) {
+        if !(a <= b * 1.25 + 6.0 * d.ep) {
             fail("1b episodes", format!("strategy {a} so far, control {b}"));
         }
         let (a, b) = (total_a(&|r| r.big), total_n(&|r| r.big));
-        if !(a <= b + 3.0) {
+        if !(a <= b + 3.0 * d.ep) {
             fail("peaks > 8 m", format!("strategy {a} so far, control {b}"));
         }
         let incidents = |r: &C6Race| {
@@ -933,7 +959,7 @@ fn c6_certain_fails(get: &dyn Fn(u64, &str) -> Option<C6Race>) -> Vec<String> {
             n
         };
         let (a, b) = (total_a(&incidents), total_n(&incidents));
-        if !(a <= b * 1.5 + 3.0) {
+        if !(a <= b * 1.5 + 3.0 * d.ep) {
             fail(
                 "contact incidents after tick 1000 (relaxed, 13.1 item 3)",
                 format!("strategy {a} so far, control {b}"),
@@ -1005,6 +1031,73 @@ fn pb2_6c_failfast() {
         println!("FAILFAST no");
     } else {
         println!("FAILFAST yes -- {}", hits.join("; "));
+    }
+}
+
+/// Interim check of design A (docs/sim-speedup.md section 14): as `pb2_6c_failfast`, with the
+/// rows and bounds of `C6_A`. Run by `DESIGN=A tools/accept-run.sh`.
+#[test]
+#[ignore = "acceptance interim check, design A, run by tools/accept-run.sh"]
+fn pb2_6c_failfast_a() {
+    let dir = c6_dir();
+    let hits = c6_certain_fails_d(&C6_A, &|n, a| c6_done_in(&dir, n, a).then(|| c6_read_in(&dir, n, a)));
+    if hits.is_empty() {
+        println!("FAILFAST no");
+    } else {
+        println!("FAILFAST yes -- {}", hits.join("; "));
+    }
+}
+
+/// The pool of design A (docs/sim-speedup.md section 14): the 25 races in `c6_dir()`.
+#[test]
+#[ignore = "Phase 6C pool, design A, after the races"]
+fn pb2_6c_pool_a() {
+    let (rows, info) = c6_pool_rows_d(&C6_A, &|n, a| c6_read(n, a));
+    let mut ok = true;
+    for (name, pass, detail) in &rows {
+        ok &= pass;
+        println!("POOL {name}: {} -- {detail}", if *pass { "PASS" } else { "FAIL" });
+    }
+    println!("{info}");
+    assert!(ok, "Phase 6C pool (design A) failed");
+}
+
+/// Past runs re-judged by the runner's own code (docs/sim-speedup.md section 14):
+/// `PB2_6C_RUNS` = ';'-separated recorded run directories. For each, the FAIL rows of the pool
+/// under the current design (P1) and under design A, and whether design A's interim check with
+/// every race present gives exactly A's FAIL rows among `C6_JUDGED`. A run whose files are
+/// incomplete for a design is reported as such.
+#[test]
+#[ignore = "re-judgement of recorded runs"]
+fn pb2_6c_rejudge() {
+    let runs = std::env::var("PB2_6C_RUNS").expect("PB2_6C_RUNS");
+    for d in runs.split(';') {
+        let dir = std::path::PathBuf::from(d);
+        for (label, des) in [("now (P1)", C6_NOW), ("A", C6_A)] {
+            let dir2 = dir.clone();
+            let r = std::panic::catch_unwind(move || {
+                let get = |n: u64, a: &str| c6_read_in(&dir2, n, a);
+                let (rows, _) = c6_pool_rows_d(&des, &get);
+                let fails: Vec<String> = rows.iter().filter(|r| !r.1).map(|r| r.0.clone()).collect();
+                let mut judged: Vec<&str> = fails.iter().map(|x| x.as_str()).filter(|x| C6_JUDGED.contains(x)).collect();
+                let interim: Vec<String> = c6_certain_fails_d(&des, &|n, a| Some(get(n, a)))
+                    .iter()
+                    .map(|h| h.split(": ").next().unwrap().to_string())
+                    .collect();
+                let mut inames: Vec<&str> = interim.iter().map(|x| x.as_str()).collect();
+                judged.sort_unstable();
+                inames.sort_unstable();
+                inames.dedup();
+                (fails.clone(), judged == inames)
+            });
+            match r {
+                Ok((f, same)) => println!(
+                    "REJUDGE {d} {label}: {} {f:?} (interim with all races equal: {same})",
+                    if f.is_empty() { "PASS" } else { "FAIL" }
+                ),
+                Err(_) => println!("REJUDGE {d} {label}: incomplete race files"),
+            }
+        }
     }
 }
 
@@ -1430,6 +1523,13 @@ fn pb2_6c_pool() {
 /// The rows of the pool (section 10), in print order, from the races `get` returns, and the
 /// INFO line. `pb2_6c_pool` prints them; the interim check and its back-test use the same rows.
 fn c6_pool_rows(get: &dyn Fn(u64, &str) -> C6Race) -> (Vec<(String, bool, String)>, String) {
+    c6_pool_rows_d(&C6_NOW, get)
+}
+
+/// The pool rows of design `d` (`C6Design`). With `C6_NOW` they are the rows and bounds of
+/// section 10 with P1 (section 19); with `C6_A` the rows over the half-field races are left out
+/// and the count bounds are scaled as `C6Design` says.
+fn c6_pool_rows_d(d: &C6Design, get: &dyn Fn(u64, &str) -> C6Race) -> (Vec<(String, bool, String)>, String) {
     let c6_read = get;
     let mut rows: Vec<(String, bool, String)> = Vec::new();
     let mut row = |name: &str, pass: bool, detail: String| {
@@ -1456,16 +1556,21 @@ fn c6_pool_rows(get: &dyn Fn(u64, &str) -> C6Race) -> (Vec<(String, bool, String
     let half: Vec<(u64, &str, Vec<u32>)> = seeds
         .iter()
         .flat_map(|&n| [(n, "odd"), (n, "even")])
+        .filter(|_| d.half)
         .map(|(n, a)| {
             let f = c6_read(n, a).failing;
             (n, a, f.into_iter().filter(|c| hard.contains(c)).collect())
         })
         .filter(|x: &(u64, &str, Vec<u32>)| !x.2.is_empty())
         .collect();
-    row("10.3 hard criteria, half-field races", half.is_empty(), format!("{half:?}"));
+    if d.half {
+        row("10.3 hard criteria, half-field races", half.is_empty(), format!("{half:?}"));
+    }
+    let arm_names: &[&str] = if d.half { &["all", "odd", "even"] } else { &["all"] };
     let arms: Vec<C6Race> = seeds
         .iter()
-        .flat_map(|&n| ["all", "odd", "even"].map(|a| c6_read(n, a)))
+        .flat_map(|&n| arm_names.iter().map(move |a| (n, *a)))
+        .map(|(n, a)| c6_read(n, a))
         .collect();
     let merges = arms.iter().filter(|r| r.merge_contact).count();
     let merges_ctl = none.iter().filter(|r| r.merge_contact).count();
@@ -1489,26 +1594,26 @@ fn c6_pool_rows(get: &dyn Fn(u64, &str) -> C6Race) -> (Vec<(String, bool, String
     let zs = arms.iter().filter(|r| serious(r)).count();
     row(
         "races with a Beached car or an episode over 60 s (relaxed, P1)",
-        zs <= 2,
+        zs as f64 <= 2.0 * d.ea,
         format!("{zs} of {}", arms.len()),
     );
     let (zp, zc) = (all.iter().filter(|r| serious(r)).count(), none.iter().filter(|r| serious(r)).count());
     row(
         "Beached or over 60 s on the pairs (relaxed, P1)",
-        zp <= zc + 1,
+        zp as f64 <= zc as f64 + 1.0 * d.ep,
         format!("strategy {zp}, control {zc}"),
     );
     let fa_r = all.iter().filter(|r| rate_fail(r)).count();
     let fn_r = none.iter().filter(|r| rate_fail(r)).count();
     row(
         "criteria 2, 11, 12 on the pairs (relaxed, 13.1 item 1)",
-        fa_r <= fn_r + 1,
+        fa_r as f64 <= fn_r as f64 + 1.0 * d.ep,
         format!("strategy {fa_r}, control {fn_r}"),
     );
     let farms = arms.iter().filter(|r| rate_fail(r)).count();
     row(
         "criteria 2, 11, 12, all strategy arms (relaxed, 13.1 item 1)",
-        farms <= 4,
+        farms as f64 <= 4.0 * d.ea,
         format!("{farms} of {}", arms.len()),
     );
     let entries: Vec<usize> = arms
@@ -1535,7 +1640,7 @@ fn c6_pool_rows(get: &dyn Fn(u64, &str) -> C6Race) -> (Vec<(String, bool, String
     let fail4 = arms.iter().filter(|r| r.failing.contains(&4)).count();
     row(
         "criterion 4, all strategy arms (relaxed, 12.2)",
-        fail4 as f64 <= 0.25 * arms.len() as f64,
+        fail4 as f64 <= 9.0 * d.ea,
         format!("{fail4} of {}", arms.len()),
     );
     let mut pit = vec![0u32; 6];
@@ -1577,11 +1682,11 @@ fn c6_pool_rows(get: &dyn Fn(u64, &str) -> C6Race) -> (Vec<(String, bool, String
     };
     let total = |v: &[C6Race], f: &dyn Fn(&C6Race) -> f64| v.iter().map(f).sum::<f64>();
     let (fa, fn_) = (fails(&all), fails(&none));
-    row("races failing 4 (relaxed, 12.2)", fa <= fn_ + 2, format!("strategy {fa}, control {fn_}"));
+    row("races failing 4 (relaxed, 12.2)", fa as f64 <= fn_ as f64 + 2.0 * d.ep, format!("strategy {fa}, control {fn_}"));
     let (a, b) = (total(&all, &|r| r.episodes), total(&none, &|r| r.episodes));
-    row("1b episodes", a <= b * 1.25 + 6.0, format!("strategy {a}, control {b}"));
+    row("1b episodes", a <= b * 1.25 + 6.0 * d.ep, format!("strategy {a}, control {b}"));
     let (a, b) = (total(&all, &|r| r.big), total(&none, &|r| r.big));
-    row("peaks > 8 m", a <= b + 3.0, format!("strategy {a}, control {b}"));
+    row("peaks > 8 m", a <= b + 3.0 * d.ep, format!("strategy {a}, control {b}"));
     // 13.1 item 3: contact lines within 10 s and 100 m are one incident.
     let incidents = |r: &C6Race| {
         let mut n = 0.0;
@@ -1598,7 +1703,7 @@ fn c6_pool_rows(get: &dyn Fn(u64, &str) -> C6Race) -> (Vec<(String, bool, String
     let (a, b) = (total(&all, &incidents), total(&none, &incidents));
     row(
         "contact incidents after tick 1000 (relaxed, 13.1 item 3)",
-        a <= b * 1.5 + 3.0,
+        a <= b * 1.5 + 3.0 * d.ep,
         format!("strategy {a}, control {b}"),
     );
     // 10.5.
@@ -1655,8 +1760,16 @@ fn c6_pool_rows(get: &dyn Fn(u64, &str) -> C6Race) -> (Vec<(String, bool, String
     row("Push share", m[0] / t <= 0.45, format!("{:.1} %", m[0] / t * 100.0));
     row("Normal share", m[1] / t >= 0.40, format!("{:.1} %", m[1] / t * 100.0));
     row("Save share", m[2] / t >= 0.01, format!("{:.1} %", m[2] / t * 100.0));
-    let ((name, pass, detail), info) = c6_pay_row(c6_read);
-    row(&name, pass, detail);
+    let info = if d.half {
+        let ((name, pass, detail), info) = c6_pay_row(c6_read);
+        row(&name, pass, detail);
+        info
+    } else {
+        format!(
+            "INFO design A: bounds over strategy arms x {:.4}, pair excess x {:.2}; does it pay by pb2_6c_pay",
+            d.ea, d.ep
+        )
+    };
     drop(row);
     (rows, info)
 }
