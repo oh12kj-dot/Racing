@@ -281,6 +281,25 @@ as `step1-1-refuted.diff`. It changed every race (the wake), so it does not stay
   finding stands as a finding: on a line crossing the track the tow is under-counted; fixing it alone
   did not create passes.
 
+### 6.6 The discriminating trace (base code, commits on, seed 3, cars 16, 17, 20, 21 to tick 120 000)
+
+Evidence `docs/evidence/overtaking-v2/trace-car21.txt`. Car 21 attacks car 20 twelve times:
+- Every attack starts 12-19 m behind (centre), 7-14 m bumper to bumper, with 1-3 m/s more speed (the
+  corner exit).
+- It gets clear sideways (up to 4-6 m) and is unbound, yet over 6-9 s on the straight the gap does not
+  shrink (11.7 to 14.0 m, 16.2 to 15.7 m, 15.9 to 19.3 m). Out of the tow, equal power gives equal speed.
+- The two "passes" (ds -24 m) are the lead entering the pit lane.
+
+**Finding.** The binding constraint is the distance at which the attacker leaves the tow. The Pressure
+gap law keeps `d0 + h v` with `d0 = 2 m`, `h = 0.1-0.2 s`: 8-14 m at 60 m/s. A real driver drafts at
+about 0.05-0.1 s on a straight, where the lead cannot slow much, and pulls out from there.
+
+**Candidate for the next contract (not yet designed or preregistered):** a drafting gap on a
+power-limited straight when the lead has no braking point within the anticipation window (the
+expected-behaviour bound `v_P` still keeps the follower able to stop behind a lead braking at its
+braking point), then the step-1 parts (late braking, right to room) from that range. Its first check
+is this trace: the gap at the braking point and the closing after the pull-out.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter
