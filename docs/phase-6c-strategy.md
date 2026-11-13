@@ -499,3 +499,51 @@ Then section 18, the seventh acceptance.
   - (A) Accept the 6B set with the 6A R2 row failing, labelled as the pre-existing hairpin chain, and freeze and run the seventh acceptance on this code.
   - (B) First open a longitudinal workstream for the chain-braking hazard: the anomaly of a car braking for its own lead is detected late. Then rerun the set and continue 6C.
 - Recommendation: (B) if the 6B gate stays as it is, since (A) knowingly leaves a reproducible incident type in the field. No seventh acceptance is frozen or run. **Acceptance runs so far: six, all failed.**
+
+## Proposal P1, not applied: zero rows as rates against the control (Opus, 2026-11-13)
+
+**Status: a proposal only.** It relaxes a criterion, so it goes to the user (`CLAUDE.md` section 4). It is not frozen, and no run uses it until the user approves. If approved, it applies only to new seeds (the seventh acceptance, `0x6C0A_0061..6C`), labelled as a relaxation chosen after seeing results. No past verdict is rewritten. Model and output: `docs/evidence/phase-6c/criteria-proposal/`.
+
+### P1.1 The rows
+
+| Row (section 13 numbers) | Now | Proposed | Why |
+|---|---|---|---|
+| Beached, any episode over 60 s | 0 in 36 strategy-arm races | **At most 2 of 36 strategy-arm races, and all-field races at most control + 1 on the 12 pairs** | A car beached in the gravel, or one that is off for a minute, happens in real GT racing. Seen in 2 of 203 strategy-arm races over six acceptances, and 0 of 72 controls. Each of the two ended a run: acceptance 5 (Hold defect) and acceptance 6 (an over-60 s run, 64.7 s) |
+| Strategy cars at the backstop; ended stops = 288 | 0; exactly 288 | **Count only cars running at their stop lap.** For those cars it stays 0 and every stop ended | In acceptance 5 both failed only because the Beached car could not pit. The row is about the stop logic, not the incident |
+| Episode open at the finish, not Beached | 0 | **Stays 0** | A car that never comes back and is never classed is an integrity defect. Never seen |
+| Criterion 1 (non-finite, Suspect crossings), criteria 5, 7 (collapse, DNF > 3, a DNF not Beached), 3, 6, 13, 14 | Per race | **Stays per race** | Numerical health, collapse (acceptance 1's all-retired race), pit procedure, forbidden states. These should be zero |
+| Pool of 288 stops (ServedOffMark, Unserved, UnsafeRelease, pit contact, forced) | 6B's rates | **Unchanged** | Pit safety. 0 in every acceptance |
+| Rerun digest, T1 digest, R2 hashes, workspace, fixtures, perf | Once | **Unchanged** | Determinism and correctness |
+| Comparison rows (criteria 2/11/12 and 4 on the pairs, peaks > 8 m, contact incidents, pit merge, 1b) | Against the control | **Unchanged** | They are already rates. They caught both real defects (acceptances 5 and 6), see P1.3 |
+| Does it pay | Section 12.2 | **Unchanged** | It is not a zero row. By the agreed rule, if only this row fails, the result goes to the user and is not rerun |
+
+### P1.2 Probabilities (model, not exact)
+
+Resampled from the 144 races of acceptances 4-6. Four races overwritten by later replays were restored from the as-run evidence. The model is in the evidence folder. It draws 36 strategy-arm races and 12 controls. "Correct code" means the strategy arms draw from the same races as the control. "Bad code" means each strategy race carries the incidents of two races (twice the incident rate, with the same clustering; the pit-entry wide runs are not doubled). The rows are those of section 13 except does it pay, the pit pool and the once-only rows. The pooled races include the defective codes of acceptances 5 and 6, so the rates are on the high side.
+
+| | Now | Proposed |
+|---|---|---|
+| Correct code passes every modelled row | **42 %** | **65 %** |
+| The zero row alone, correct code | 60 % | 98 % |
+| Bad code (2x every incident) passes, so it is missed | 4.7 % | 8.6 % |
+| Bad code only in Beached / over 60 s (2x), missed | 26 % | 60 % |
+
+- **What is lost:** at about 1 % per race, 48 races cannot tell 1x from 2x for Beached cars alone. Today's zero row catches that 2x 74 % of the time, but it also fails correct code 40 % of the time. The other rows still catch a general 2x at 91 %.
+- **Does it pay** passes about half the time at the edge the five acceptances measured (mean +0.21, se about 0.18). With it, correct code passes everything about 21 % now and about 32 % proposed. This agrees with the review's 16-33 %. A failure of that row alone goes to the user, so it does not by itself cause a rerun.
+- **What still dominates after the change:** the comparison rows each fail correct code 8-13 % of the time (pit merge 9 %, criterion 4 on the pairs 8 %, peaks 13 %, contact incidents 12 %). Making them pass more often would mean more control races (more power) or one incident counted once across rows. Neither is proposed here.
+
+### P1.3 The six acceptances judged again (reference only; the recorded verdicts stand)
+
+| Acceptance | Recorded | Proposed rows |
+|---|---|---|
+| 1 | Failed: race 7 odd, all 24 retired | **Fails** (collapse stays zero) |
+| 2, 3 | Failed under their own older numbers | No Beached or over-60 s event. The change does not touch them; under section 13 they would already pass its rate rows (results, after the third) |
+| 4 | Failed does it pay only | Unchanged: does it pay only |
+| 5 | Failed: zero row, backstop, ended stops, criterion 4 pairs, peaks, contact incidents | **Still fails:** criterion 4 pairs, peaks, contact incidents. The Hold defect is still caught |
+| 6 | Failed: zero row, criteria 2/11/12 pairs, criterion 4 pairs, peaks, contact incidents, does it pay | **Still fails:** criteria 2/11/12 pairs, criterion 4 pairs, peaks, contact incidents. The predictor defect is still caught |
+
+**So the proposal would have changed no verdict of the six.** It removes a row that fails correct code about 40 % of the time and catches nothing the comparison rows did not already catch.
+
+### P1.4 Related, not part of this proposal
+
+6B's set (check 5 before an acceptance) is zero per race over 17 runs. After a change that moves every digest, 2 of 34 such runs failed (T10, then 6A R2): about 35-50 % to pass the whole set on each re-roll. That is the decision already put to the user, (A) or (B) at the end of section 17.1.
