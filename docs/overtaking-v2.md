@@ -458,6 +458,67 @@ under pressure, then a driver pace spread, then the lead's defence. Randomness a
 - pressure mistakes per race: reported.
 First check: the two-car fixtures S-03, S-04, S-09, S-10 still pass.
 
+## 6.12 Staged plan from here (designed by Fable on the user's instruction, read-only reasoning; adopted 2026-11-14)
+
+**Reading.** Pace inversions already exist (car 17: best 89.18 s, median 91.53 s, held up about 1 s/lap;
+440-540 Pressure entries per race). What is missing is the power to turn an inversion into a pass.
+Passes so far needed a large difference (S-04: pace scale 0.98 against 0.90, about 4-5 s/lap). The
+follower settles at about 0.63 s, outside the commit window (13-19 m), hence the 70 000-86 000
+"not in tow" refusals. **Hypothesis (unmeasured):** the follower's free target itself drops in dirty
+air: higher grip use -> not "clean" (`CLEAN_GRIP_MAX` 1.05) -> confidence falls (`TAU_CONF_DOWN` 1.5 s)
+-> `pace_scale` `lerp(0.97, 1.00, confidence)` down by up to 3 % (about 2.7 s/lap). Old fixtures
+(P5-1f, P5-2c) also showed followers at 0.93-0.95 of their free-air speed.
+
+**Stage 0 (no behaviour change):** the S-04 harness, the same car, the follower 1.0 s behind for 6 laps;
+its pace set (calibrated by solo laps first) to free-air differences of 0.3 / 0.6 / 1.0 / 1.5 / 2.5 s/lap.
+Per tick: time gap, confidence, `grip_usage_max`, `cl_*_mult`, `v / v_solo(s)`, mode, refusal reason.
+Output: `delta*` (the smallest difference that passes within 5 laps) and the speed ratio at the settled
+gap. Branch: `delta* <= 1.0` -> Stage 2; `> 1.5` -> Stage 1 is required (inversions alone are refuted in
+advance). Fable's prediction: `delta* > 2 s/lap`, speed ratio <= 0.97, confidence < 0.5 in corners.
+
+**Stage 1 (the cost of following; only what Stage 0 shows, in this order):**
+- 1a. The driver attributes the extra grip use to the wake: its planned corner speed is lowered by the
+  perceived downforce loss, and "clean" ignores the excess the wake explains (no new truth channel; it
+  uses `obs.own_aero_wake`).
+- 1b. The Pressure gap target in corners 0.25-0.40 s (`v_safe` and ruling A unchanged).
+- 1c. Only if 1a-1b are not enough: the wake constants (rear downforce loss 0.20 -> 0.10, moved forward);
+  `sim-core`, every race moves.
+- Check: Stage 0 again. Targets `delta* <= 1.0`, settled gap 0.25-0.50 s, speed ratio >= 0.985; S-03/04/09/10
+  pass and S-09 (equal cars) does not pass. Prediction 3-10 passes per race. Refuted if `delta*` stays
+  above 1.5, or exploration reaches fewer than 2 inside the window.
+
+**Stage 2:** step 4 (mistakes under pressure) as the second layer. Check: a mistake forced at a fixed zone
+entry in S-09 (a deterministic test hook): the time one mistake costs and whether the follower gets into
+the window. Prediction +1-3. Refuted if the mean loss is under 0.15 s or the window is not reached. If the
+running step-4 exploration stays under 2 at the 0.6 s gap, that supports this order. The code stays off.
+
+**Stage 3: strategy offsets.** No code first: count encounters where the follower's tyres are 10+ laps
+newer, from existing outputs. Under 10 per race: widen the spread of stop laps. Prediction +2-8.
+
+**Stage 4: Pro/Am driver changes (a new arm only), only if stages 1-3 total under 4.** 8 of 24 cars change
+to an amateur (pace 0.15-0.45, consistency 0.3-0.6) or back at a stop; stream `derive("stint:N")`.
+Prediction +5-15.
+
+**Stage 5:** the lead's defence (M4), later.
+
+**Not done:** widening the static pace spread (the gaps only grow); random grid shuffles (invariant 2).
+
+**Rows, preregistered per stage (4 new seeds, 2 mixed and 2 R2, arm All, 60 min):** passes 4-40;
+>= 40 % in braking zones or corner entry; success per attempt 10-70 %; contact per attempt <= 10 %;
+major pair incidents <= 0.5 per race; criteria 2, 4, 11, 12 failing in at most 1 of 4 and no worse than
+the control; retirements and stranded <= control mean + 0.5; spread of per-car median laps <= 3 %
+(4.5 % with Pro/Am); mean (median - best) <= 2.5 s; **settled Pressure gap median 0.25-0.50 s (new)**;
+the same pair swapping within two laps <= 3; Stage 2 mistakes <= 0.10 per pressured car-lap; default
+races (switch off) bitwise unchanged.
+
+**Determinism and invariants.** 1a, 1b and 2 sit behind `set_attack_commits_enabled`. 1c and Stage 4 move
+digests: their own arm, re-frozen at the acceptance. New randomness: per-driver derived streams, drawn
+only at the driver's own events (zone entry, stint start), never depending on the iteration order of
+other cars. No stage touches `v_safe`, ruling A, C1 or R1. Frozen crates go through the Opus gate.
+
+**Estimate (Fable):** after Stage 0, two behaviour-changing stages (1, then 2 or 3) reach 4+ with about
+60 %; adding Stage 4 about 85 %. If Stage 0 already gives `delta* <= 1.0`, the biggest lever is Pro/Am.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter
