@@ -79,10 +79,9 @@ Phase 6A は ACCEPTED WITH NOTES（ユーザー判断 2026-11-04、[結果](docs
 - [x] 6B（ピット、DNF）: ACCEPTED WITH NOTES（ユーザー判断 2026-11-06、Opus audit APPROVED WITH NOTES）。[現行契約](docs/phase-6b-pit-procedure.md)、[結果](docs/phase-6b-results.md)。T8 の基準 2 は不合格のまま記録。
 - [x] 6B の重い注記 3 件の修正（契約 §16、e631065、run 5 全合格、監査 APPROVED WITH NOTES、ユーザーが受け入れ 2026-11-06）。
 - [x] 6C（戦略）: ACCEPTED WITH NOTES（2026-11-13、監査 APPROVED WITH NOTES）。
-- [x] 6D（アプリ表示）: `sim-session` / `sim_race_*`（ABI 2）/ `WasmRace` / Engineering View のタワー・ピットレーン・退場車（[契約](docs/phase-6d-viewer-wiring.md)）。等価テスト一致、test-fast 879 合格、アプリで確認。
-- [x] 6D-2: 早送り・途中から見る（Worker が先行計算、記録の再生、移動操作、契約 §7）。
-- [x] 6D-3: ブラウザ内マルチスレッド（契約 §8）。25:00 まで 15 スレッド 81.8 s。
-- [ ] **ユーザー判断**: ネイティブと WASM のビット差（[調査と見積もり](docs/phase-6d-native-wasm-bits.md)）。案 B（全プラットフォームで libm、全レースが変わる、6B 18 本と 6C 案 A の再実行で約 1-1.5 時間）か、案 D（直さずに明記）。
+- [x] 6D（アプリ表示）: 完了（2026-11-13、[契約](docs/phase-6d-viewer-wiring.md)）。タワー・ピットレーン・退場車・再生操作・Worker 先行計算・ブラウザ内マルチスレッド（25 分地点まで約 80 秒）。リタイア車の表示は画面で未確認（20 本でリタイア 0）。
+- [ ] **次にシミュレーションの中身を変えるとき、必ず同時に行う**: 案 B（全プラットフォームで libm、[調査と見積もり](docs/phase-6d-native-wasm-bits.md)、ユーザー判断 2026-11-13）。置き換え 103 か所（凍結クレートを含む、Opus ゲート）、digest 固定テスト約 13 個の再凍結、tick/s の前後測定。受け入れのやり直しはその作業と 1 回にまとめる。それまではビット一致は同じ PC・同じビルドの中だけ。
+- [ ] 次のフェーズはユーザーが決める。
 - [ ] 6B の残りの注記（[結果の Open](docs/phase-6b-results.md)）: 薄いマージン 2 件、小さな残り、バイパス解除後の戻り、出口道路の並走ラッチ、期限とレース状態。
 
 追い抜き v2（study §3）は保留。Phase 6 の前後どちらに置くかはユーザーが決める。

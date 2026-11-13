@@ -5,14 +5,17 @@
 
 ## 再開点
 
-**Phase 6D（ピットと戦略をアプリで見せる）完了。次のフェーズはユーザー判断待ち。** Phase 4 完了、Phase 5 追い抜きは保留（攻撃 commit は既定で停止）、6A/6B/6C は ACCEPTED WITH NOTES。
+**Phase 6D（ピットと戦略をアプリで見せる）完了（2026-11-13）。次のフェーズはユーザーが決める。** Phase 4 完了、Phase 5 追い抜きは保留（攻撃 commit は既定で停止）、6A/6B/6C は ACCEPTED WITH NOTES。
 
-- **Phase 6D**（契約 [docs/phase-6d-viewer-wiring.md](docs/phase-6d-viewer-wiring.md)）: 新クレート `crates/sim-session`（`RaceSession`）が pb2 runner のレース組み立て（消耗品、ピット、DNF、戦略、青旗、RaceControl、tick 順）を写し、読み出し専用の `CarStatus` / 表示順 / ピット幾何を出す。`sim-ffi` は ABI 版 2（`SimRace`、`sim_race_*`、ヘッダ再生成）、`sim-wasm` は `WasmRace`。Engineering View は既定でこのレースを描く（タイミングタワー、ピットレーン、退場車、`+`/`-` 再生速度、`?world=free` で旧表示）。
-  - 等価: `pb2_session_equivalence`（`#[ignore]`、seed 0x6C0A_0051、arm All、114120 tick）で runner と session の digest が一致（0xe464f34bb119e614）。sim-core/src・凍結クレート・sim-race/src は無変更なので既存 digest は動かない。test-fast 879 合格。
-  - 写しの配線（sim-session）とテストの配線（tests/phase6b、blue_flag_stage_c、runner）は二重。どちらかを変えたら等価テストを通す。
-  - 6D-2（契約 §7）: 計算は Web Worker が開いた時から最大速度で先行し、画面は記録を再生する。操作は一時停止・±1 分・ピットウィンドウへ・次のピットストップへ・X 分へ・計算の先端へ・タイムライン。移動は見る位置を変えるだけで、計算は `step_sim` の積み重ね 1 本。`WasmRace::state_digest` で塊の step と小刻みの step の一致を確認（ネイティブのテストとブラウザ内 `__engview.digestCheck`）。
-  - 6D-3（契約 §8）: ブラウザ内マルチスレッド。`StepPool::with_spawner`（sim-core、`new` は無変更）、`WasmRace::enable_threads`、`pool_worker.js`、`tools/build-wasm-mt.sh`（nightly + build-std、`pkg-mt`）、`tools/serve_view.py`（COOP/COEP）。使えなければ 1 スレッドに戻る。25:00 まで 15 スレッド 81.8 s、8 スレッド 99 s（1 スレッド約 6 分）。
-  - **ネイティブと WASM のビット差（6D-4、[docs/phase-6d-native-wasm-bits.md](docs/phase-6d-native-wasm-bits.md)）: ユーザー判断待ちで停止。** tick 0 から 1 ULP 違う。原因は数学関数の実装（Windows は UCRT、WASM は libm）で、車 0 のスポーンの atan2 → sin_cos で特定済み。さらにネイティブ自体が CPU の FMA3 の有無で変わる（UCRT の実行時切り替え）。修正案 B（全プラットフォームで libm、103 か所、凍結クレートを含む機械的置換、全レースが変わる、再受け入れ約 1-1.5 時間）か案 D（明記のみ）。リタイアが出る seed は 60 分レース 20 本（arm All 0x6D0A0001-0C、arm None 0x6D0B0001-08、`sim-session` の example `scan_dnf`）で 0 件、DNF 表示はアプリで未確認。UE は C++ アダプタ未着手のまま（`sim_race_*` は使える）。
+- **Phase 6D の状態**（契約 [docs/phase-6d-viewer-wiring.md](docs/phase-6d-viewer-wiring.md)）
+  - できたこと: `crates/sim-session`（`RaceSession`、pb2 runner のレース組み立ての写し、読み出し専用の `CarStatus` / 表示順 / ピット幾何）、`sim-ffi` ABI 版 2（`SimRace`、`sim_race_*`）、`sim-wasm` の `WasmRace`。Engineering View が既定でこのレースを描く: タイミングタワー（順位、差、タイヤ、ストップ回数、ペース、BOX/PIT/STOP/OUT/DNF）、ピットレーン、退場車、再生操作（一時停止、±1 分、ピットウィンドウへ、次のピットストップへ、X 分へ、計算の先端へ、タイムライン、`+`/`-`）。
+  - 計算は Web Worker が開いた時から先行し、画面は記録を再生する（§7）。ブラウザ内マルチスレッド（§8: `StepPool::with_spawner`、`pkg-mt`、`tools/build-wasm-mt.sh`、`tools/serve_view.py`、使えなければ 1 スレッド）。**ページを開いてから 25 分地点まで約 80 秒**（15 スレッド 81.8 s、8 スレッド 99 s）。
+  - 起動: `.claude/launch.json` の `engineering-view`（port 8080、`tools/serve_view.py`）、<http://localhost:8080/view-engineering/>。
+  - 確認: runner と session の digest 一致（`pb2_session_equivalence`、0xe464f34bb119e614）、ブラウザ内で移動・スレッド有無に依らず同じビット（tick 96000 で 7f2507d14c69dc34）、test-fast 881 合格、アプリでピットストップの流れを確認。
+  - **未確認: リタイア車（DNF）の表示は画面で見ていない。** 60 分レース 20 本（arm All 0x6D0A0001-0C、arm None 0x6D0B0001-08、example `scan_dnf`）でリタイア 0 件。
+  - 写しの配線（sim-session）とテストの配線（tests/phase6b、blue_flag_stage_c、runner）は二重。どちらかを変えたら等価テストを通す。UE は C++ アダプタ未着手（`sim_race_*` は使える）。
+- **ビット一致の範囲（今の状態、案 D 相当。[詳細](docs/phase-6d-native-wasm-bits.md)）**: ビット一致は**同じ PC・同じビルドの中だけ**。ブラウザ（WASM）のレースは、受け入れたネイティブのレースと tick 0 から最後の 1 ビットが違う（数学関数: Windows は UCRT、WASM は libm）。ネイティブの結果も CPU（FMA3 の有無）と UCRT の版に依存する。
+  - **案 B（全プラットフォームで libm）は、次にシミュレーションの中身を変える作業と同時に必ず行う**（ユーザー判断 2026-11-13、受け入れのやり直しを 1 回にまとめるため）。置き換え 103 か所（sim-driver 59、sim-math 21、sim-vehicle 12、sim-line 7、sim-core 4、凍結クレートを含む機械的置換、Opus ゲート）、digest 固定テスト約 13 個の再凍結、tick/s の前後測定が要る。
 
 - 完了（2026-11-03）
   - S-13b の時間基準: ADR-0012 fixture と同じく知覚遅れ 15 tick を差し引く定義に修正（18a9ff6）。21 tick = 15 + 6 で、ADR-0012 の受け入れ値と同じ。安全コードの変更なし。
