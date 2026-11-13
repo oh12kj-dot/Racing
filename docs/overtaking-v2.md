@@ -215,6 +215,72 @@ without DRS. A 24-car GT field without DRS, with tyre, fuel and out-lap differen
 If the mean passes are inside 4-40 and the contact row holds, preregister the acceptance (new seeds,
 option 2 plus these rows, commits on by default). Otherwise the stop rule: evidence, Opus decides.
 
+### 6.4 Step 1 exploration: failed its pass row (first failure of step 1); step 1.1 (Opus)
+
+Seeds `0x0E20_0001..04`, commits on, step 1 code. Evidence `docs/evidence/overtaking-v2/step1.txt`.
+
+| Seed | Attacks | Alongside | Completions | Passes | Pair contacts (per attack) | Criteria failing |
+|---|---:|---:|---:|---:|---|---|
+| 1 (mixed) | 168 | 1 | 0 | 0 | 1 (0.006) | 2, 4 |
+| 2 (mixed) | 212 | 1 | 0 | 0 | 1 (0.005) | 4 |
+| 3 (R2) | 227 | 0 | 0 | 1 | 1 (0.004) | none |
+| 4 (R2) | 220 | 3 | 1 | 2 | 7 (0.032) | 2 |
+
+Mean passes 0.75 per race: **outside the 4-40 band.** Stopped; evidence taken (trace of seed 3, ticks
+60000-66000, every car):
+- Car 18 on car 17 commits at 12.6 m (centre) at the end of the straight; its lateral offset never
+  opens (0.15-0.6 m), so ruling A holds it behind; both brake equally; it gains 4 m and aborts. Car 21
+  on car 20 commits at 25 m (the Pressure-gap window admits it) and gains 7 m.
+- On the straight before, the lead pulls away. Both cars are on their own racing line (`t_offset None`),
+  yet `t` differs by 1.6 m at 12.4 m: the line crosses the track there (1.4 m of `t` per 12 m).
+- `wake.rs` measures the follower's lateral offset across the centreline (`t_l - t_f`). With the wake's
+  half width 1.2 m + 5 % of the gap, a follower in the leader's tracks on such a line gets about 3 % of
+  the tow. **The slipstream, the one source of straight-line closing between equal cars, is nearly
+  absent wherever the line is not parallel to the centreline.**
+
+**Step 1.1 (Opus; `sim-core`, not frozen; a correction of the wake's geometry, no constant changed):**
+the lateral offset is measured from the leader's backward path, `gap_t - gap_s * v_lat / v_long` of
+the leader (`path_gap_t`). A leader moving along the centreline gives the old value bitwise. Unit test
+`the_wake_follows_the_leaders_path_not_the_centreline`. It acts in every race (every digest moves).
+Rerun: the same four exploration seeds, the same targets of 6.3. A second failure triggers the whole
+review of this step (stop rule).
+
+### 6.5 Step 1.1 exploration: failed again (second failure of step 1); whole-design review (Opus)
+
+Same seeds, step 1.1 code. Evidence `docs/evidence/overtaking-v2/step1-1.txt`.
+
+| Seed | Attacks | Alongside | Completions | Passes (in braking) | Pair contacts (per attack) | Criteria failing |
+|---|---:|---:|---:|---|---|---|
+| 1 | 180 | 0 | 0 | 0 | 3 (0.017) | none |
+| 2 | 180 | 1 | 1 | 3 (1) | 6, 1 major (0.028) | 12 |
+| 3 | 247 | 0 | 0 | 1 (1) | 4 (0.016) | none |
+| 4 | 234 | 1 | 0 | 1 (1) | 5 (0.021) | 2 |
+
+Mean 1.25 passes per race, outside 4-40. **The step-1 code (I1-I3 and 1.1) is reverted**; its diff is kept
+as `step1-1-refuted.diff`. It changed every race (the wake), so it does not stay on master unaccepted.
+
+**Whole-design review.**
+- Across about 1,500 attacks in seven exploration runs, "alongside" was reached a handful of times. The
+  conflict bound, the commit window, the late-braking share and the tow geometry were each changed and
+  none moved it: none of them is the binding cause.
+- The field has a realistic pace spread: best laps 89.2-90.9 s (about 2 %), medians 90.6-92.0 s
+  (seed 3). Held-up fast cars exist: car 17 has the field's best lap (89.18 s) but a median of 91.53 s
+  (free-running cars are about 1.3 s above their best, car 17 2.3 s). So passes are suppressed, not
+  absent for lack of pace.
+- What fails is turning a corner and braking advantage into **lateral separation before the braking
+  zone**. Directly behind, the faster car spends its advantage bound by the safety model (correctly:
+  its body overlaps the lead's). Pulled out on a straight, it leaves the narrow tow and, with equal
+  power, has no speed surplus. Real drivers solve this by "getting a run": dropping back before the
+  corner, carrying their own speed through it, and arriving alongside on the next straight, or by
+  going round the outside.
+- **Next, before any design:** one discriminating trace, the straight attacks of a held-up fast car
+  (seed 3, cars 17 and 21): the lateral offset reached, the speed difference after the pull-out, and
+  where the gap stops shrinking. The design (a "run" phase, or an outside line) follows from it, under
+  a new contract count.
+- Kept from this step: the harness (pass locations, per-car pace lines, `PB2_ATTACK`). The wake-geometry
+  finding stands as a finding: on a line crossing the track the tow is under-counted; fixing it alone
+  did not create passes.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter

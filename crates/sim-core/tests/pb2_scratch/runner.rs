@@ -1449,6 +1449,21 @@ impl ConsumableWatch {
                 all_laps.len()
             );
         }
+        // Overtaking v2 (harness): each car's best and median lap (laps 3..), the field's pace.
+        for (c, lt) in self.lap_times.iter().enumerate() {
+            let mut v: Vec<f64> = lt.iter().skip(2).copied().collect();
+            if v.is_empty() {
+                continue;
+            }
+            v.sort_by(|a, b| a.total_cmp(b));
+            info += &format!(
+                "INFO car {c} laps {} best {:.2} median {:.2}
+",
+                v.len(),
+                v[0],
+                v[v.len() / 2]
+            );
+        }
         if !slopes.is_empty() {
             let mean = slopes.iter().sum::<f64>() / slopes.len() as f64;
             let mn = slopes.iter().copied().fold(f64::INFINITY, f64::min);
@@ -2713,6 +2728,13 @@ pub fn run(opts: &RunOptions) -> RunResult {
                         })
                 })
                 .collect();
+            overtake_detector.braking_now = (0..N)
+                .map(|i| {
+                    world
+                        .driver(VehicleId(i))
+                        .is_some_and(|d| d.last_input().brake > 0.05)
+                })
+                .collect();
             overtake_detector.tick(tick, track, &laps, &ss, &excluded);
         }
 
@@ -3428,6 +3450,9 @@ pub fn run(opts: &RunOptions) -> RunResult {
     )
     .unwrap();
     writeln!(s, "== overtakes (position swaps of near pairs) ==").unwrap();
+    for &(i, j, t0, at, b) in &overtake_detector.located {
+        writeln!(s, "OVT cars {i}-{j} began tick {t0} s {at:.1} braking {b}").unwrap();
+    }
     writeln!(
         s,
         "total {} (start phase {}, after {})",

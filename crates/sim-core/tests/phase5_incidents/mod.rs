@@ -315,6 +315,12 @@ pub struct OvertakeDetector {
     pub count: u32,
     /// The counted overtakes: `(i, j, tick)`.
     pub swaps: Vec<(usize, usize, u64)>,
+    /// Overtaking v2 (harness): set by the caller before each tick, whether car i is braking.
+    pub braking_now: Vec<bool>,
+    /// Where each swap began: `(station of car i, either car braking)` per pair.
+    cand_at: Vec<(f64, bool)>,
+    /// The counted overtakes with where they began: `(i, j, start tick, s, braking)`.
+    pub located: Vec<(usize, usize, u64, f64, bool)>,
 }
 
 impl OvertakeDetector {
@@ -325,6 +331,9 @@ impl OvertakeDetector {
             candidate: vec![None; n * n],
             count: 0,
             swaps: Vec::new(),
+            braking_now: vec![false; n],
+            cand_at: vec![(0.0, false); n * n],
+            located: Vec::new(),
         }
     }
 
@@ -367,13 +376,20 @@ impl OvertakeDetector {
                 }
                 match self.candidate[k] {
                     Some((o, _, _)) if o == order => {}
-                    _ => self.candidate[k] = Some((order, tick, ex)),
+                    _ => {
+                        self.candidate[k] = Some((order, tick, ex));
+                        let b = self.braking_now.get(i).copied().unwrap_or(false)
+                            || self.braking_now.get(j).copied().unwrap_or(false);
+                        self.cand_at[k] = (s[i], b);
+                    }
                 }
                 if let Some((o, since, ex0)) = self.candidate[k] {
                     if tick - since >= OVERTAKE_PERSIST_TICKS {
                         if !ex && !ex0 {
                             self.count += 1;
                             self.swaps.push((i, j, tick));
+                            let (at, b) = self.cand_at[k];
+                            self.located.push((i, j, since, at, b));
                         }
                         self.committed[k] = o;
                         self.candidate[k] = None;
