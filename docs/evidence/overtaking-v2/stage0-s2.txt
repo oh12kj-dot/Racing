@@ -1,0 +1,81 @@
+   Compiling sim-driver v0.1.0 (C:\AI\App_Dev\Racing\crates\sim-driver)
+   Compiling sim-core v0.1.0 (C:\AI\App_Dev\Racing\crates\sim-core)
+   Compiling sim-session v0.1.0 (C:\AI\App_Dev\Racing\crates\sim-session)
+    Finished `release` profile [optimized] target(s) in 7.40s
+     Running tests\overtaking_stage0.rs (target\release\deps\overtaking_stage0-0b06896971565856.exe)
+
+running 1 test
+BRAKING lead 0.6 follower 0.8
+SOLO pace 0.00 lap 91.55 s
+SOLO pace 0.15 lap 90.68 s
+SOLO pace 0.30 lap 89.82 s
+SOLO pace 0.45 lap 89.02 s
+SOLO pace 0.60 lap 88.45 s
+SOLO pace 0.75 lap 87.92 s
+SOLO pace 0.90 lap 87.43 s
+SOLO pace 1.00 lap 87.12 s
+LEAD solo lap 90.08 s (follower calibration at that pace 89.82 s)
+ONSET delta 0.3 tick 16 lead s 4087.1 v 0.5 brake 0.00 gap 55.2 m reason [0, 1, 0, 0]
+  lead decel/gear/throttle over the last 40 ticks: -0.1/g1/th0.23 -0.1/g1/th0.34 -0.3/g1/th0.45 -1.8/g1/th0.56 -2.2/g1/th0.68 -2.3/g1/th0.72 -2.4/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72
+LAP delta 0.3 lead lap 1 gap 55.3 m phase None
+LAP delta 0.3 lead lap 2 gap 59.1 m phase None
+LAP delta 0.3 lead lap 3 gap 64.1 m phase None
+LAP delta 0.3 lead lap 4 gap 67.1 m phase None
+LAP delta 0.3 lead lap 5 gap 65.5 m phase None
+LAP delta 0.3 lead lap 6 gap 67.2 m phase None
+LAP delta 0.3 lead lap 7 gap 64.8 m phase None
+BIND delta 0.3: v_safe from the lead binds on 0.5 % of non-braking ticks (mean cut 10.57 m/s) and 1.6 % of braking ticks (mean cut 4.81 m/s)
+ANOM delta 0.3: PredictiveStatus { anomaly_onsets: 1, last_onset: Some((0, 15)), anomalous_now: 0, onsets_by_reason: [0, 1, 0, 0], latched_by_reason: [0, 0, 0, 0] }
+DELTA 0.3 s/lap: follower pace 0.306; pass none; Pressure ticks 0; settled gap median NaN s; speed ratio median NaN (corner NaN n 0, braking NaN n 0, straight NaN n 0); cl_rear median NaN; braking binds safe 0 gap 0 free 0; corner confidence median NaN; attacks 0 alongside 0 completions 0 not-in-tow 0 no-advantage 0
+ONSET delta 0.6 tick 16 lead s 4087.1 v 0.5 brake 0.00 gap 55.2 m reason [0, 1, 0, 0]
+  lead decel/gear/throttle over the last 40 ticks: -0.1/g1/th0.23 -0.1/g1/th0.34 -0.3/g1/th0.45 -1.8/g1/th0.56 -2.2/g1/th0.68 -2.3/g1/th0.72 -2.4/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72
+LAP delta 0.6 lead lap 1 gap 55.3 m phase None
+LAP delta 0.6 lead lap 2 gap 61.4 m phase None
+LAP delta 0.6 lead lap 3 gap 58.7 m phase None
+LAP delta 0.6 lead lap 4 gap 58.0 m phase None
+LAP delta 0.6 lead lap 5 gap 59.0 m phase None
+LAP delta 0.6 lead lap 6 gap 61.4 m phase None
+LAP delta 0.6 lead lap 7 gap 59.9 m phase None
+BIND delta 0.6: v_safe from the lead binds on 0.8 % of non-braking ticks (mean cut 8.41 m/s) and 8.0 % of braking ticks (mean cut 3.08 m/s)
+ANOM delta 0.6: PredictiveStatus { anomaly_onsets: 1, last_onset: Some((0, 15)), anomalous_now: 0, onsets_by_reason: [0, 1, 0, 0], latched_by_reason: [0, 0, 0, 0] }
+DELTA 0.6 s/lap: follower pace 0.362; pass none; Pressure ticks 0; settled gap median NaN s; speed ratio median NaN (corner NaN n 0, braking NaN n 0, straight NaN n 0); cl_rear median NaN; braking binds safe 0 gap 0 free 0; corner confidence median NaN; attacks 0 alongside 0 completions 0 not-in-tow 0 no-advantage 0
+ONSET delta 1.0 tick 16 lead s 4087.1 v 0.5 brake 0.00 gap 55.2 m reason [0, 1, 0, 0]
+  lead decel/gear/throttle over the last 40 ticks: -0.1/g1/th0.23 -0.1/g1/th0.34 -0.3/g1/th0.45 -1.8/g1/th0.56 -2.2/g1/th0.68 -2.3/g1/th0.72 -2.4/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72
+LAP delta 1.0 lead lap 1 gap 55.3 m phase None
+LAP delta 1.0 lead lap 2 gap 55.3 m phase None
+LAP delta 1.0 lead lap 3 gap 53.0 m phase None
+LAP delta 1.0 lead lap 4 gap 55.0 m phase Some(Assess)
+LAP delta 1.0 lead lap 5 gap 54.1 m phase None
+LAP delta 1.0 lead lap 6 gap 56.8 m phase None
+LAP delta 1.0 lead lap 7 gap 54.9 m phase None
+BIND delta 1.0: v_safe from the lead binds on 0.7 % of non-braking ticks (mean cut 8.83 m/s) and 8.9 % of braking ticks (mean cut 2.98 m/s)
+ANOM delta 1.0: PredictiveStatus { anomaly_onsets: 1, last_onset: Some((0, 15)), anomalous_now: 0, onsets_by_reason: [0, 1, 0, 0], latched_by_reason: [0, 0, 0, 0] }
+DELTA 1.0 s/lap: follower pace 0.438; pass none; Pressure ticks 4110; settled gap median 0.55 s; speed ratio median 1.001 (corner 0.999 n 1078, braking 1.003 n 526, straight 1.002 n 2506); cl_rear median 1.000; braking binds safe 0 gap 0 free 526; corner confidence median 1.00; attacks 0 alongside 0 completions 0 not-in-tow 1057 no-advantage 0
+ONSET delta 1.5 tick 16 lead s 4087.1 v 0.5 brake 0.00 gap 55.2 m reason [0, 1, 0, 0]
+  lead decel/gear/throttle over the last 40 ticks: -0.1/g1/th0.23 -0.1/g1/th0.34 -0.3/g1/th0.45 -1.8/g1/th0.56 -2.2/g1/th0.68 -2.3/g1/th0.72 -2.4/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72
+LAP delta 1.5 lead lap 1 gap 55.3 m phase None
+LAP delta 1.5 lead lap 2 gap 37.7 m phase Some(Assess)
+LAP delta 1.5 lead lap 3 gap 44.9 m phase None
+LAP delta 1.5 lead lap 4 gap 45.1 m phase None
+LAP delta 1.5 lead lap 5 gap 38.3 m phase Some(Pressure)
+LAP delta 1.5 lead lap 6 gap 47.7 m phase Some(Assess)
+LAP delta 1.5 lead lap 7 gap 45.2 m phase None
+BIND delta 1.5: v_safe from the lead binds on 0.9 % of non-braking ticks (mean cut 7.62 m/s) and 9.0 % of braking ticks (mean cut 3.49 m/s)
+ANOM delta 1.5: PredictiveStatus { anomaly_onsets: 1, last_onset: Some((0, 15)), anomalous_now: 0, onsets_by_reason: [0, 1, 0, 0], latched_by_reason: [0, 0, 0, 0] }
+DELTA 1.5 s/lap: follower pace 0.565; pass none; Pressure ticks 5721; settled gap median 0.60 s; speed ratio median 0.998 (corner 0.997 n 1338, braking 0.993 n 1116, straight 0.999 n 3267); cl_rear median 1.000; braking binds safe 130 gap 1 free 985; corner confidence median 1.00; attacks 0 alongside 0 completions 0 not-in-tow 1353 no-advantage 0
+ONSET delta 2.5 tick 16 lead s 4087.1 v 0.5 brake 0.00 gap 55.2 m reason [0, 1, 0, 0]
+  lead decel/gear/throttle over the last 40 ticks: -0.1/g1/th0.23 -0.1/g1/th0.34 -0.3/g1/th0.45 -1.8/g1/th0.56 -2.2/g1/th0.68 -2.3/g1/th0.72 -2.4/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72 -2.3/g1/th0.72
+LAP delta 2.5 lead lap 1 gap 55.3 m phase None
+LAP delta 2.5 lead lap 2 gap 17.8 m phase Some(Pressure)
+LAP delta 2.5 lead lap 3 gap 58.2 m phase Some(Assess)
+LAP delta 2.5 lead lap 4 gap 56.9 m phase Some(Assess)
+LAP delta 2.5 lead lap 5 gap 31.3 m phase Some(Pressure)
+LAP delta 2.5 lead lap 6 gap 0.5 m phase Some(Attack)
+LAP delta 2.5 lead lap 7 gap 37.4 m phase Some(Pressure)
+BIND delta 2.5: v_safe from the lead binds on 2.3 % of non-braking ticks (mean cut 5.13 m/s) and 13.9 % of braking ticks (mean cut 4.63 m/s)
+ANOM delta 2.5: PredictiveStatus { anomaly_onsets: 1, last_onset: Some((0, 15)), anomalous_now: 0, onsets_by_reason: [0, 1, 0, 0], latched_by_reason: [0, 0, 0, 0] }
+DELTA 2.5 s/lap: follower pace 0.853; pass none; Pressure ticks 15362; settled gap median 0.51 s; speed ratio median 0.995 (corner 0.993 n 2521, braking 0.993 n 2767, straight 0.996 n 10074); cl_rear median 1.000; braking binds safe 489 gap 16 free 2262; corner confidence median 0.97; attacks 4 alongside 1 completions 0 not-in-tow 4143 no-advantage 216
+test stage0_passing_threshold ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 33.70s
+

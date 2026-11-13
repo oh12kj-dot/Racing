@@ -68,6 +68,12 @@ fn decreasing(track: &Track, profile: &SpeedProfile, x: f64) -> bool {
 }
 
 /// The next braking zone whose start lies ahead of `s`, scanning one lap.
+/// Whether the station `s` is inside a braking zone of the reference profile (overtaking v2
+/// step 4: the entry of a zone is the first such station).
+pub(crate) fn in_braking_zone(track: &Track, profile: &SpeedProfile, s: f64) -> bool {
+    decreasing(track, profile, s)
+}
+
 pub(crate) fn braking_ahead(track: &Track, profile: &SpeedProfile, s: f64) -> BrakingAhead {
     let steps = (track.length() / SCAN_STEP_M).ceil() as usize;
     let in_zone = decreasing(track, profile, s);

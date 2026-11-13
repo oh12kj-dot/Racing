@@ -1,0 +1,108 @@
+== step 4 0E20000D.out
+pressure mistakes 18
+SCRATCH A+B+R race metrics [x0E20000Dalls4]: engagement-pair incidents 4 (minor 4, major 0); attack entries 67; attack episodes with a pair incident 3; per-attack contact rate 0.0448; contacts NOT involving an engagement pair outside the excluded windows (incidents) 0; stranded cars 0; completions 0; overtakes 0 (most swaps of one pair within two laps 0); Q reached 1; mirror-pair ticks 382576; pair centre gap below 6 m: 3 episodes over 1 s, 477 ticks, minimum centre gap 2.24 m; race hours 1.000; criteria failing []; deadlock events 24
+INFO car 0 laps 37 best 89.38 median 90.70
+INFO car 1 laps 37 best 89.87 median 90.62
+INFO car 2 laps 37 best 89.28 median 90.68
+INFO car 3 laps 37 best 89.83 median 90.68
+INFO car 4 laps 37 best 89.68 median 90.92
+INFO car 5 laps 37 best 88.97 median 90.98
+INFO car 6 laps 37 best 89.62 median 91.07
+INFO car 7 laps 37 best 89.87 median 90.90
+INFO car 8 laps 37 best 90.43 median 91.13
+INFO car 9 laps 37 best 90.47 median 91.22
+INFO car 10 laps 37 best 90.33 median 91.17
+INFO car 11 laps 37 best 90.13 median 90.90
+INFO car 12 laps 37 best 90.05 median 91.35
+INFO car 13 laps 37 best 90.52 median 91.32
+INFO car 14 laps 37 best 90.02 median 91.33
+INFO car 15 laps 37 best 90.28 median 91.28
+INFO car 16 laps 37 best 90.87 median 91.87
+INFO car 17 laps 37 best 88.62 median 91.42
+INFO car 18 laps 37 best 90.00 median 91.87
+INFO car 19 laps 37 best 90.02 median 91.23
+INFO car 20 laps 37 best 91.02 median 91.87
+INFO car 21 laps 37 best 89.77 median 91.88
+INFO car 22 laps 37 best 90.38 median 91.97
+INFO car 23 laps 37 best 91.05 median 91.82
+== step 4 0E20000E.out
+pressure mistakes 12
+SCRATCH A+B+R race metrics [x0E20000Ealls4]: engagement-pair incidents 0 (minor 0, major 0); attack entries 35; attack episodes with a pair incident 0; per-attack contact rate 0.0000; contacts NOT involving an engagement pair outside the excluded windows (incidents) 0; stranded cars 0; completions 0; overtakes 0 (most swaps of one pair within two laps 0); Q reached 0; mirror-pair ticks 366483; pair centre gap below 6 m: 0 episodes over 1 s, 0 ticks, minimum centre gap 7.88 m; race hours 1.000; criteria failing []; deadlock events 24
+INFO car 0 laps 37 best 89.30 median 90.73
+INFO car 1 laps 38 best 89.65 median 90.23
+INFO car 2 laps 38 best 89.00 median 90.23
+INFO car 3 laps 37 best 89.85 median 90.70
+INFO car 4 laps 37 best 89.87 median 90.90
+INFO car 5 laps 37 best 89.25 median 91.03
+INFO car 6 laps 37 best 89.82 median 90.98
+INFO car 7 laps 37 best 90.33 median 91.08
+INFO car 8 laps 37 best 90.37 median 91.10
+INFO car 9 laps 37 best 89.95 median 91.12
+INFO car 10 laps 37 best 90.33 median 91.08
+INFO car 11 laps 37 best 90.12 median 91.15
+INFO car 12 laps 37 best 90.40 median 91.02
+INFO car 13 laps 37 best 90.52 median 91.42
+INFO car 14 laps 37 best 90.62 median 91.40
+INFO car 15 laps 37 best 90.38 median 91.30
+INFO car 16 laps 37 best 90.70 median 91.92
+INFO car 17 laps 37 best 90.15 median 91.95
+INFO car 18 laps 37 best 90.78 median 91.83
+INFO car 19 laps 37 best 90.63 median 91.77
+INFO car 20 laps 37 best 90.98 median 91.78
+INFO car 21 laps 37 best 89.88 median 91.70
+INFO car 22 laps 37 best 90.23 median 91.67
+INFO car 23 laps 37 best 89.73 median 91.63
+== step 4 0E20000F.out
+pressure mistakes 10
+SCRATCH A+B+R race metrics [x0E20000Falls4]: engagement-pair incidents 0 (minor 0, major 0); attack entries 43; attack episodes with a pair incident 0; per-attack contact rate 0.0000; contacts NOT involving an engagement pair outside the excluded windows (incidents) 0; stranded cars 0; completions 0; overtakes 0 (most swaps of one pair within two laps 0); Q reached 0; mirror-pair ticks 317411; pair centre gap below 6 m: 0 episodes over 1 s, 0 ticks, minimum centre gap 6.11 m; race hours 1.000; criteria failing []; deadlock events 24
+INFO car 0 laps 37 best 89.35 median 90.77
+INFO car 1 laps 37 best 90.03 median 90.58
+INFO car 2 laps 37 best 89.88 median 90.55
+INFO car 3 laps 37 best 90.17 median 91.03
+INFO car 4 laps 37 best 90.07 median 90.97
+INFO car 5 laps 37 best 89.20 median 90.97
+INFO car 6 laps 37 best 89.12 median 91.10
+INFO car 7 laps 37 best 89.80 median 90.82
+INFO car 8 laps 37 best 90.27 median 91.30
+INFO car 9 laps 37 best 90.37 median 91.22
+INFO car 10 laps 37 best 90.63 median 91.22
+INFO car 11 laps 37 best 90.63 median 91.27
+INFO car 12 laps 37 best 90.20 median 91.32
+INFO car 13 laps 37 best 90.93 median 91.43
+INFO car 14 laps 37 best 89.77 median 91.53
+INFO car 15 laps 37 best 90.40 median 91.47
+INFO car 16 laps 37 best 90.92 median 91.80
+INFO car 17 laps 37 best 88.95 median 91.55
+INFO car 18 laps 37 best 89.80 median 91.42
+INFO car 19 laps 37 best 89.82 median 91.72
+INFO car 20 laps 37 best 91.02 median 91.78
+INFO car 21 laps 37 best 90.40 median 91.80
+INFO car 22 laps 37 best 90.07 median 91.80
+INFO car 23 laps 37 best 90.58 median 91.82
+== step 4 0E200010.out
+pressure mistakes 14
+SCRATCH A+B+R race metrics [x0E200010alls4]: engagement-pair incidents 0 (minor 0, major 0); attack entries 35; attack episodes with a pair incident 0; per-attack contact rate 0.0000; contacts NOT involving an engagement pair outside the excluded windows (incidents) 0; stranded cars 0; completions 0; overtakes 0 (most swaps of one pair within two laps 0); Q reached 0; mirror-pair ticks 318761; pair centre gap below 6 m: 0 episodes over 1 s, 0 ticks, minimum centre gap 6.02 m; race hours 1.000; criteria failing []; deadlock events 24
+INFO car 0 laps 37 best 89.38 median 90.82
+INFO car 1 laps 37 best 90.08 median 90.63
+INFO car 2 laps 37 best 90.05 median 90.60
+INFO car 3 laps 37 best 90.02 median 90.73
+INFO car 4 laps 37 best 89.87 median 91.10
+INFO car 5 laps 37 best 90.47 median 91.05
+INFO car 6 laps 37 best 88.97 median 90.92
+INFO car 7 laps 37 best 89.75 median 90.97
+INFO car 8 laps 37 best 90.57 median 91.18
+INFO car 9 laps 37 best 90.15 median 91.23
+INFO car 10 laps 37 best 90.35 median 91.07
+INFO car 11 laps 37 best 90.67 median 91.27
+INFO car 12 laps 37 best 90.67 median 91.28
+INFO car 13 laps 37 best 90.93 median 91.45
+INFO car 14 laps 37 best 89.73 median 91.58
+INFO car 15 laps 37 best 90.32 median 91.58
+INFO car 16 laps 37 best 90.65 median 91.90
+INFO car 17 laps 37 best 89.93 median 91.92
+INFO car 18 laps 37 best 89.70 median 91.52
+INFO car 19 laps 37 best 89.93 median 91.88
+INFO car 20 laps 37 best 91.07 median 91.65
+INFO car 21 laps 37 best 89.92 median 91.93
+INFO car 22 laps 37 best 89.67 median 91.75
+INFO car 23 laps 37 best 90.07 median 91.87

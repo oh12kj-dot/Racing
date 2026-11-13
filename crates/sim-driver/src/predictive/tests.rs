@@ -1533,3 +1533,43 @@ fn a_lead_seen_braking_is_expected_to_keep_braking() {
     let b = lead_trajectory_braking(&pc, &fx.track, s_c, v_end, steady.model.pace(7), LeadMode::Normal, 0.0);
     assert_eq!(a.map(f64::to_bits), b.map(f64::to_bits));
 }
+
+// ------------------------------------------------------- Overtaking v2 S2 (Stage 0)
+
+/// Overtaking v2 S2 (docs/overtaking-v2.md 6.13; Stage 0: a pace-0.3 lead braking at 13-16 m/s^2
+/// into the zone at s 1051 was latched anomalous every lap). A lead braking hard into a braking
+/// zone, to a speed the detector itself still calls normal, is not latched with the slower
+/// driver's allowance; without it, it is (ADR-0012's detector as before).
+#[test]
+fn a_slower_driver_braking_to_its_corner_speed_is_not_anomalous() {
+    let fx = Fx::new();
+    // The station with the hardest profile braking 40-60 m ahead of it.
+    let (mut s0, mut best) = (0.0, 0.0);
+    for k in 0..(fx.track.length() / 5.0) as usize {
+        let x = k as f64 * 5.0;
+        let v = fx.profile.v_at(fx.track.wrap_s(x));
+        let a = slow_driver_allowance(&fx.profile, &fx.track, x, v, 0.9);
+        if a > best {
+            best = a;
+            s0 = x;
+        }
+    }
+    assert!(best > 3.0, "a braking zone with an allowance: {best}");
+    let v0 = fx.profile.v_at(fx.track.wrap_s(s0));
+    let ego_s = fx.track.wrap_s(s0 - 40.0);
+    // Brake at the profile's own largest deceleration plus 4 m/s^2 (beyond the 3 m/s^2 excess),
+    // within the slower driver's allowance.
+    let a_prof = window_stats(&fx.profile, &fx.track, s0, v0).max_decel;
+    let a = (a_prof + 4.0).min(slow_driver_allowance(&fx.profile, &fx.track, s0, v0, 0.9));
+    let latched = |allow: bool| {
+        let mut rig = Rig::new(&fx, ego_s);
+        rig.model.set_slow_allowance(allow);
+        for k in 0..=20 {
+            rig.step(&[car(7, 40.0, v0 - a * SIM_DT * k as f64)]);
+        }
+        rig.model.is_anomalous(7)
+    };
+    assert!(a > a_prof + ANOMALY_DECEL_EXCESS_MPS2, "the test brakes past the old threshold: {a}");
+    assert!(latched(false), "ADR-0012's detector latches it");
+    assert!(!latched(true), "with the allowance it is normal braking");
+}

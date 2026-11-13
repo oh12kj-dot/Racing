@@ -94,6 +94,34 @@ fn window_samples(s: f64, v: f64) -> (f64, f64, usize) {
     (start, len / n as f64, n)
 }
 
+/// Overtaking v2 S2 (docs/overtaking-v2.md 6.13): the deceleration a car at `s` with speed `v`
+/// needs to reach, at any station ahead in its window, the speed the detector itself still
+/// calls normal there (`ANOMALY_SLOW_RATIO * pace * v_ref`) [m/s^2] (0 if none is needed). A
+/// slower driver braking to its own corner speed is not braking anomalously hard.
+pub(crate) fn slow_driver_allowance(
+    profile: &SpeedProfile,
+    track: &Track,
+    s: f64,
+    v: f64,
+    pace: f64,
+) -> f64 {
+    let (start, step, n) = window_samples(s, v);
+    let v = v.max(0.0);
+    let mut a = 0.0_f64;
+    for i in 0..=n {
+        let st = start + step * i as f64;
+        let d = st - s;
+        if d <= 1.0 {
+            continue;
+        }
+        let v_ok = ANOMALY_SLOW_RATIO * pace * profile.v_at(track.wrap_s(st));
+        if v_ok < v {
+            a = a.max((v * v - v_ok * v_ok) / (2.0 * d));
+        }
+    }
+    a
+}
+
 /// Lowest reference speed over the anticipation window of a car at `s` with speed `v`
 /// (`W` wraps through the track's station math).
 pub(crate) fn window_min_v(profile: &SpeedProfile, track: &Track, s: f64, v: f64) -> f64 {
@@ -190,6 +218,9 @@ pub(crate) struct LeadModel {
     onsets: u32,
     onsets_by_reason: [u32; 4],
     last_onset: Option<(u32, u64)>,
+    /// Overtaking v2 S2: the hard-braking test allows a slower driver's braking to its own
+    /// corner speed. `false` keeps ADR-0012's detector bitwise.
+    slow_allowance: bool,
 }
 
 impl LeadModel {
@@ -198,6 +229,7 @@ impl LeadModel {
         LeadModel {
             cars: Vec::new(),
             onsets: 0,
+            slow_allowance: false,
             onsets_by_reason: [0; 4],
             last_onset: None,
         }
@@ -211,6 +243,11 @@ impl LeadModel {
     /// The observed deceleration of `id` [m/s^2], at least 0 (0 for a car not seen yet).
     pub(crate) fn decel(&self, id: u32) -> f64 {
         self.state(id).map_or(0.0, |s| s.decel.max(0.0))
+    }
+
+    /// Overtaking v2 S2: allow a slower driver's braking to its own corner speed.
+    pub(crate) fn set_slow_allowance(&mut self, on: bool) {
+        self.slow_allowance = on;
     }
 
     /// Whether the anomaly flag of `id` is latched.
@@ -304,7 +341,13 @@ impl LeadModel {
             let a_obs = st.prev_speed.map_or(0.0, |p| (p - c.s_dot) / SIM_DT);
             st.prev_speed = Some(c.s_dot);
             st.decel += (1.0 - (-SIM_DT / DECEL_TAU_S).dexp()) * (a_obs - st.decel);
-            if a_obs - w.max_decel > ANOMALY_DECEL_EXCESS_MPS2 {
+            let allowed = if self.slow_allowance {
+                w.max_decel
+                    .max(slow_driver_allowance(ctx.profile, ctx.track, s_abs, v_c, st.pace))
+            } else {
+                w.max_decel
+            };
+            if a_obs - allowed > ANOMALY_DECEL_EXCESS_MPS2 {
                 st.decel_ticks = st.decel_ticks.saturating_add(1);
             } else {
                 st.decel_ticks = 0;

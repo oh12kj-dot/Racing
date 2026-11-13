@@ -519,6 +519,51 @@ other cars. No stage touches `v_safe`, ruling A, C1 or R1. Frozen crates go thro
 **Estimate (Fable):** after Stage 0, two behaviour-changing stages (1, then 2 or 3) reach 4+ with about
 60 %; adding Stage 4 about 85 %. If Stage 0 already gives `delta* <= 1.0`, the biggest lever is Pro/Am.
 
+### 6.13 Step 4 result, Stage 0, and S2 (2026-11-14)
+
+**Step 4 (mistakes under pressure), exploration** (seeds `0x0E20_000D..10`, evidence `step4.txt`): **0 passes
+in all four races**, 10-18 pressure mistakes per race; no criterion fails, no major; median-lap spread
+1.4-1.9 %, mean (median - best) 1.1-1.2 s. As Fable's plan predicted, mistakes do not convert while the
+follower sits about 0.6 s back. The code stays, behind its **own** switch (`set_pressure_mistakes_enabled`,
+default off; `PB2_PMISTAKE=1` in the runner), for Stage 2.
+
+**Stage 0** (`crates/sim-core/tests/overtaking_stage0.rs`, measurement only; the same car twice, lead pace
+0.3, follower calibrated by solo laps to be 0.3 / 0.6 / 1.0 / 1.5 / 2.5 s/lap faster, about 7 laps,
+commits on; `STAGE0_BRAKING=lead,follower`):
+- Braking skills 1.0/1.0: **no pass up to 2.5 s/lap** (`delta*` > 2.5; Fable predicted > 2).
+- Braking 0.6/0.8 (realistic spread): no pass up to 1.5 s/lap; at 2.5 s/lap a pass on lap 3 in one run,
+  none in a rerun with other changes: `delta*` about 2.5 s/lap.
+- Fable's mechanism is **not** what binds: `cl_rear` 1.000 (no dirty air at 0.5-0.7 s), corner confidence
+  0.9-1.0, median speed ratio to the follower's own solo speed 0.99-1.0. Stage 1a and 1c are refuted;
+  1b would not act (the gap law binds on under 1 % of ticks).
+- **False anomaly, every lap:** the pace-0.3 lead brakes at 13-16 m/s^2 into the zone at s 1051 (it has to
+  reach a lower corner speed than the reference profile); ADR-0012's detector compares with the unscaled
+  profile and latches it "hard braking" each lap (7 latches in 7 laps), putting every follower within
+  range on the worst-case bound. From 55 m (0.9 s) behind, the lead's bound cut the follower's speed on
+  8-13 % of braking ticks; a 0.6 s/lap faster follower fell back (55 to 62 m), a 1.0 s/lap one gained nothing.
+
+**S2 (Opus; frozen `predictive.rs`; behind the overtaking switch `set_attack_commits_enabled` until an
+acceptance):** the hard-braking test allows the deceleration a car needs to reach, ahead in its window,
+the speed the detector itself still calls normal (`ANOMALY_SLOW_RATIO * pace * v_ref`)
+(`slow_driver_allowance`). Unit test `a_slower_driver_braking_to_its_corner_speed_is_not_anomalous` (latched
+without it, not with it). Effect in Stage 0: latches 7 -> 1 (the standing start); a 1.0 s/lap follower now
+catches up (Pressure ticks 826 -> 4110). Evidence `stage0-s2.txt`.
+
+**Tried and reverted (diagnostics, each disproven):** S1 (section 18 continuation net of the profile, audit
+N3): no change in the binding. The anticipation window `T_EARLY_S` 1.0 -> 0.3 s: no change. No reaction
+hold `tau` in the expected bound: the binding drops to 1-3 % of braking ticks and a 2.5 s/lap follower
+passes on lap 4, **but the settled gap stays 0.46-0.71 s**. I2 (late braking 92-100 %): not supported by
+Stage 0, reverted (it pins two risk tests).
+
+**The open question (the next discriminating check).** Within 1.5 s of the lead, the follower loses
+**exactly its whole advantage per lap** against its solo lap: 0.27 / 0.59 / 0.98 / 1.52 / 2.50 s for
+0.3 / 0.6 / 1.0 / 1.5 / 2.5 s/lap, mostly in braking zones (0.17-0.74 s) and on straights (up to 1.58 s),
+while the trace classes those ticks "free" (neither `v_safe` nor the gap law below `v_free`). Something
+inside the free target or below the planner pins the follower to the lead's lap time. Next: log, per tick
+behind the lead, the planner's `v_target` against `v_free`, the actual speed, the throttle/brake, the
+mode, the lateral path owner and the tow factor, in the braking zones and on the straights where the
+time is lost; then the rule that removes it (Opus), then Stage 0 again (`delta*` <= 1.0 the target).
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter

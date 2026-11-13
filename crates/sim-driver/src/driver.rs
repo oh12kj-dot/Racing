@@ -53,6 +53,19 @@ const MISTAKE_RATE_HZ: f64 = 0.30;
 const MISTAKE_STEER_SIGMA: f64 = 0.010;
 /// ミス発生時のブレーキバイアスの標準偏差（`0..1` 相当）。
 const MISTAKE_BRAKE_SIGMA: f64 = 0.05;
+/// Overtaking v2 step 4 (docs/overtaking-v2.md 6.11): mistakes under pressure.
+/// A car behind within this bumper time gap [s] and laterally within [`PRESSURE_DT_M`] presses.
+const PRESSURE_GAP_S: f64 = 0.6;
+/// Lateral reach of a pressing car [m].
+const PRESSURE_DT_M: f64 = 3.0;
+/// Time for the pressure level to rise from 0 to 1 [s].
+const PRESSURE_RISE_S: f64 = 10.0;
+/// Time for the pressure level to fall from 1 to 0 [s].
+const PRESSURE_FALL_S: f64 = 5.0;
+/// Late-braking probability per braking-zone entry at full pressure and `consistency = 0.5`.
+const PRESSURE_MISTAKE_P: f64 = 0.04;
+/// Range of the brake under-application of a pressure mistake.
+const PRESSURE_BRAKE_BIAS: (f64, f64) = (0.10, 0.25);
 
 /// How long the last complete [`TrafficView`] is kept, dead reckoned, while the delayed
 /// snapshot is incomplete [ticks] (1.0 s; ADR-0011 audit N3). After that the speed target
@@ -206,6 +219,16 @@ pub struct Driver {
     stab_buffer: VecDeque<PerceivedSelf>,
     stab_capacity: usize,
     rng_mistake: Rng,
+    /// Overtaking v2 step 4: its own stream, so the other mistakes are untouched.
+    rng_pressure: Rng,
+    /// Perceived pressure from behind, 0..1.
+    pressure_level: f64,
+    /// The previous tick's station was in a braking zone.
+    prev_in_zone: bool,
+    /// Pressure mistakes made (telemetry).
+    pressure_mistakes: u32,
+    /// Overtaking v2 step 4 / Stage 2: mistakes under pressure on (default off).
+    pressure_mistakes_enabled: bool,
     rng_precision: Rng,
     // --- 読み出しキャッシュ ---
     last_intent: DriverIntent,
@@ -283,6 +306,11 @@ impl Driver {
             stab_buffer: VecDeque::with_capacity(stab_capacity),
             stab_capacity,
             rng_mistake: rng.derive("mistake"),
+            rng_pressure: rng.derive("pressure_mistake"),
+            pressure_level: 0.0,
+            prev_in_zone: false,
+            pressure_mistakes: 0,
+            pressure_mistakes_enabled: false,
             rng_precision: rng.derive("precision"),
             last_intent: DriverIntent {
                 mode: crate::DriverMode::FreeAir,
@@ -913,6 +941,9 @@ impl Driver {
             && truth.grip_usage_max < CLEAN_GRIP_MAX
             && truth.sideslip.abs() < CLEAN_SIDESLIP_MAX;
         self.maybe_make_mistake();
+        if self.pressure_mistakes_enabled {
+            self.maybe_pressure_mistake(&view, obs, &perceived);
+        }
         self.state.advance(clean);
 
         self.last_intent = intent;
@@ -1059,6 +1090,54 @@ impl Driver {
         }
     }
 
+    /// Overtaking v2 step 4 (docs/overtaking-v2.md 6.11): perceived pressure from a car close
+    /// behind and nearly in line raises the chance of braking late at a braking-zone entry (a
+    /// cause: the brake under-application; the physics decides the cost).
+    fn maybe_pressure_mistake(
+        &mut self,
+        view: &TrafficView,
+        obs: &DriverObservation<'_>,
+        perceived: &PerceivedSelf,
+    ) {
+        let pressed = view.relative_cars(obs.track).any(|c| {
+            if c.ds >= 0.0 || (c.t - perceived.t).abs() >= PRESSURE_DT_M {
+                return false;
+            }
+            let gap = -c.ds - obs.ego_half_length - c.half_length;
+            gap / c.s_dot.max(1.0) <= PRESSURE_GAP_S
+        });
+        self.pressure_level = if pressed {
+            (self.pressure_level + SIM_DT / PRESSURE_RISE_S).min(1.0)
+        } else {
+            (self.pressure_level - SIM_DT / PRESSURE_FALL_S).max(0.0)
+        };
+        let in_zone = crate::attack::in_braking_zone(obs.track, obs.speed_profile, perceived.s);
+        let entry = in_zone && !self.prev_in_zone;
+        self.prev_in_zone = in_zone;
+        if !entry || self.pressure_level <= 0.0 {
+            return;
+        }
+        let p = PRESSURE_MISTAKE_P
+            * self.pressure_level
+            * (0.5 + (1.0 - self.model.consistency.clamp(0.0, 1.0)));
+        if self.rng_pressure.bool_with_probability(p.clamp(0.0, 1.0)) {
+            let (lo, hi) = PRESSURE_BRAKE_BIAS;
+            self.state.mistake_brake_bias = -self.rng_pressure.range_f64(lo, hi);
+            self.state.ticks_since_mistake = 0;
+            self.pressure_mistakes = self.pressure_mistakes.saturating_add(1);
+        }
+    }
+
+    /// The driver's confidence, 0..1 (read-only telemetry, overtaking v2 Stage 0).
+    pub fn confidence(&self) -> f64 {
+        self.state.confidence
+    }
+
+    /// Pressure mistakes made so far (telemetry, overtaking v2 step 4).
+    pub fn pressure_mistakes(&self) -> u32 {
+        self.pressure_mistakes
+    }
+
     /// 能力値（読み出し）。
     pub fn model(&self) -> &DriverModel {
         &self.model
@@ -1197,10 +1276,18 @@ impl Driver {
     pub fn predictive_status(&self) -> PredictiveStatus {
         self.lead_model.status()
     }
+    /// Mistakes under pressure (overtaking v2 step 4 / Stage 2, docs/overtaking-v2.md 6.11);
+    /// default off.
+    pub fn set_pressure_mistakes_enabled(&mut self, enabled: bool) {
+        self.pressure_mistakes_enabled = enabled;
+    }
+
     /// Whether the engagement machine may commit an attack (the overtaking pause switch).
     /// `false` leaves Assess/Pressure, the room obligation, REJOIN and every safety layer on.
     pub fn set_attack_commits_enabled(&mut self, enabled: bool) {
         self.attack_commits_enabled = enabled;
+        // Overtaking v2 S2 (docs/overtaking-v2.md 6.13) rides on this switch until an acceptance.
+        self.lead_model.set_slow_allowance(enabled);
     }
     /// See [`Driver::set_attack_commits_enabled`].
     pub fn attack_commits_enabled(&self) -> bool {
