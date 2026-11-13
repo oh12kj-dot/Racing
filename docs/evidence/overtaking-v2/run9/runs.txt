@@ -1,0 +1,29 @@
+1,all exit 0
+9,all exit 0
+5,all exit 0
+7,all exit 0
+2,all exit 0
+11,all exit 0
+3,none exit 0
+1,none exit 0
+12,all exit 0
+4,all exit 0
+6,all exit 0
+3,all exit 0
+1,again exit 0
+2,none exit 0
+10,all exit 0
+8,all exit 0
+c8_off exit 0
+c8_on exit 0
+6b_reg_hard exit 0 digest 0x3e7ff87dd4bc6114 wall_seconds 1019.5
+4,none exit 0
+5,none exit 0
+6,none exit 0
+10,none exit 0
+9,none exit 0
+7,none exit 0
+11,none exit 0
+8,none exit 0
+12,none exit 0
+races wall 4467 s (jobs 16, AUTO 16)

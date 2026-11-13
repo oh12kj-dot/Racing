@@ -1,0 +1,3 @@
+f4838a3 fix: overtaking v2 ruling A (N1/N2): a car the ego's body overlaps laterally always bounds the speed
+?? .claude/
+exe target/release/deps/pb2_acceptance-3b74b8f4bb323153.exe

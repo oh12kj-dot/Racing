@@ -1,0 +1,13 @@
+rerun alone (wall-clock budget test under parallel load): family/test
+rerun alone (wall-clock budget test under parallel load): line/test
+rerun alone (wall-clock budget test under parallel load): perf_budget/test
+test u10_generation_time_four_specs ... FAILED
+thread 'u10_generation_time_four_specs' (35532) panicked at crates\sim-line\tests\family.rs:129:9:
+generation 2.229 s exceeds 2 s budget
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.26s
+test t_perf_racing_line_generate_practical_at_24_car_scale ... FAILED
+thread 't_perf_racing_line_generate_practical_at_24_car_scale' (11064) panicked at crates\sim-core\tests\perf_budget.rs:287:5:
+RacingLine::generate exceeded the 300 ms stop-and-report threshold: 399.82 ms
+test result: FAILED. 0 passed; 1 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.45s
+binaries 65 + doc-tests; passed 884 failed 2 ignored 209; build 104 s, run 200 s (-j 8)
+FAILED: family/test perf_budget/test

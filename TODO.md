@@ -1,5 +1,5 @@
 # TODO.md — 現在実行するタスク
-更新: 2026-11-11。まず[HANDOFF](HANDOFF.md)を読む。
+更新: 2026-11-14。まず[HANDOFF](HANDOFF.md)を読む。
 現在: **Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）**。以下のTASK-4-8/B2記述は履歴（Phase 4内で完了）。Phase 5は P5-1〜P5-1g 実装済み（P5-1g は gap述語 PASS・P3のみ FAIL）、Amendment 7（周回遅れ除外・world_to_track Newton fallback・最小車間確認）実装・検証済み。P5-2（実装9f7f57c）・Amendment 1（実装3f94120）実装済み、fixture P5-2a/P5-2b は2回ともFAIL（下記）。次は Opus の再設計提案（stop rule）。
 [有限観測](docs/phase-4-blue-flag-forward-settling-results.md)は2,503,008候補の全件照合と全6出力の未改変SHA256再現まで完了。
 B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（ADR-0008）、B2-1〜B2-3、Amendment 2（448ea2d）、Amendment 3（cdae4d0）、Amendment 4（ea9a1ef）、Amendment 5（c642e98: 通過回廊=基準trajectory周り）実装済み。fixture v1は4/11 PASS、v2は1/11、v3は4/11、v4は8/11、v5（事前登録2caefa6、event-relative trigger）は8/11 PASS・3 FAIL、v6（事前登録7b81b60、Amendment 6）は9/11 PASS・2 FAIL、v7（事前登録777660d、Amendment 7）は10/11 PASS・1 FAIL（[結果v7](docs/phase-4-blue-flag-b2-fixture-results-v7.md)、[結果v6](docs/phase-4-blue-flag-b2-fixture-results-v6.md)、[v5](docs/phase-4-blue-flag-b2-fixture-results-v5.md)、[v4](docs/phase-4-blue-flag-b2-fixture-results-v4.md)、[v3](docs/phase-4-blue-flag-b2-fixture-results-v3.md)、v1/v2は[v1](docs/phase-4-blue-flag-b2-fixture-results.md)・[v2](docs/phase-4-blue-flag-b2-fixture-results-v2.md)に保持）。reserved-C2-ownershipは未証明。
@@ -82,14 +82,16 @@ Phase 6A は ACCEPTED WITH NOTES（ユーザー判断 2026-11-04、[結果](docs
 - [x] 6D（アプリ表示）: 完了（2026-11-13、[契約](docs/phase-6d-viewer-wiring.md)）。タワー・ピットレーン・退場車・再生操作・Worker 先行計算・ブラウザ内マルチスレッド（25 分地点まで約 80 秒）。リタイア車の表示は画面で未確認（20 本でリタイア 0）。
 - [x] 案 B（全プラットフォームで libm）と易しい注記 B1/B2/B4: 実施（2026-11-13、06c4610 ほか）。ネイティブと WASM は同じビット。
 - [x] 8 回目の受け入れ（strategy §20）: ACCEPTED WITH NOTES（ユーザー判断 2026-11-13）。6B R2 と T12 の基準 4 は不合格のまま受け入れ（N1/N2 系）。
-- [ ] N1/N2（予測器）は追い抜き v2 で予測器に手を入れるときに一緒に直す（ユーザー判断 2026-11-13）。
+- [x] N1/N2（予測器）: 裁定 A（f4838a3、[契約](docs/overtaking-v2.md) §2）。9 回目の受け入れ（§5.1）はレース・プール・REG・C8・perf・fixtures が全合格。
+- [ ] 9 回目の受け入れ: ワークスペースが負荷下の時間テスト 2 件（sim-line family u10、perf_budget T-PERF-9-2、変更外のコード）で不合格。アイドル再実行は 886/0。ラベル付きで受け入れるかはユーザー判断。
+- [ ] 追い抜き v2 本体（契約 §6）: コーナーごとのイン側ライン、保持された車の乗り換え、ターンインでの場所の権利、前の車の 1 回の防御。基準値は 1 レースの追い抜き 0.33（戦略）/ 0.17（対照）。帯は実際の GT スプリントから Opus が根拠つきで決め、事前登録してから実装。
 - [ ] 今後の受け入れは案②（26 本: 6C 案 A の 25 本 + REG、C8 は短い 2 本）。実装は sim-speedup のセッション。
 - [ ] ツール: `tools/accept-run.sh` の C8 が全体を `cmp` する（契約は最初のコール前だけ）。
 - [ ] 残りの注記: B3（6B Open 8、ラッチの時間上限）、B5（N4、Hold cap の時間上限）は設計が要る。
 - [ ] 次のフェーズはユーザーが決める。
 - [ ] 6B の残りの注記（[結果の Open](docs/phase-6b-results.md)）: 薄いマージン 2 件、小さな残り、バイパス解除後の戻り、出口道路の並走ラッチ、期限とレース状態。
 
-追い抜き v2（study §3）は保留。Phase 6 の前後どちらに置くかはユーザーが決める。
+追い抜き v2（study §3）は 2026-11-14 に開始（[契約](docs/overtaking-v2.md)）。
 
 ## 別件（B2外）
 

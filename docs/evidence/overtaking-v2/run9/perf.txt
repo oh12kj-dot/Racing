@@ -1,0 +1,5 @@
+load processes 0, still running when both halves ended: 0
+  none: wall 2795.6 s cpu 1283.6 s -- PERFARM none wall 2795.4 s digest 0xc7a76b578fcb67a0
+  all: wall 2879.3 s cpu 1263.0 s -- PERFARM all wall 2879.1 s digest 0xc2ed004091612ed8
+PERFCPU together load 0 wall_ratio 1.0299 cpu_ratio 0.9839
+PERF none 1283.6 s, strategy 1263.0 s, ratio 0.984 on CPU time (gate <= 1.10): PASS

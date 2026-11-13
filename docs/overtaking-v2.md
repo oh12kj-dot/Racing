@@ -117,6 +117,35 @@ reference, with:
 - Stop rule as CLAUDE.md section 4. The two accepted-with-notes rows of the eighth (6B R2, T12) are
   not in option 2; their scenes were checked by check 4.
 
+## 5.1 Outcome of the ninth acceptance (2026-11-14): every race row passes; the workspace step failed as run on two wall-clock tests
+
+Run at f4838a3, `target/runov9`, 4471 s wall. Evidence `docs/evidence/overtaking-v2/run9/`.
+
+| Gate | Result |
+|---|---|
+| 25 races, hard rows in every race (strategy and controls) | PASS |
+| Controls failing an incident criterion (at most 2 of 12) | PASS, 1 (race 9) |
+| Pit pool, 576 stops (ServedOffMark, Unserved, UnsafeRelease, pit contact, forced) | PASS, all 0 |
+| Design A rows (races failing 4: strategy 2, control 1; pairs 2/11/12: 0 and 0; contact incidents 5 and 5; peaks > 8 m 0 and 1; behaviour rows) | PASS, every row |
+| Rerun digest `1,again` = `1,all` | PASS, `0x6b17e4dba1f8ef4f` |
+| REG (hard rows) | PASS, every criterion printed passes |
+| C8 (before the first call, tick 92446) | PASS, 1541 samples equal |
+| Perf (CPU time) | PASS, 0.984 |
+| Fixtures (6B, procedure, F-P, F-U, F-H) | PASS |
+| **Workspace (`test-fast`, beside the races)** | **FAIL as run: 884 passed, 2 failed** |
+
+- **The two failures** are wall-clock budget tests of racing-line generation, code this change does not
+  touch: `sim-line` `family` u10 (2.229 s against 2 s) and `perf_budget` T-PERF-9-2 (400 ms against
+  300 ms). Both failed again on the launcher's lone rerun, which ran while C8 and the perf halves were
+  still running.
+- On the idle machine afterwards: both pass (family 3/3, perf_budget 1/1), and the whole `test-fast` passes,
+  **886 passed, 0 failed** (`workspace-idle.txt`).
+- **Reading:** load on a wall-clock test, not a defect of ruling A. The verdict as run stays **"RUN NOT
+  PASSED"**. Accepting with this row labelled is the user's decision (CLAUDE.md section 4); it is not
+  accepted here.
+- **Overtaking baseline (reported, not judged):** on-track passes per 60-minute race, 4 in 12 strategy
+  races (0.33 per race) and 2 in 12 controls (0.17). Per race in `passes-per-race.txt`.
+
 ## 6. Next: overtaking v2 proper (line family), to be designed after this acceptance
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter
