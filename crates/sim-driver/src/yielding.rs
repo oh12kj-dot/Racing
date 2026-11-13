@@ -149,8 +149,11 @@ const ALONGSIDE_MARGIN_M: f64 = 1.0;
 const PAST_WINDOW_CLEARANCE_M: f64 = 0.2;
 /// Past the window the offset is narrowed for this long ahead [s] ...
 const PAST_WINDOW_PREVIEW_S: f64 = 2.0;
-/// ... once it differs by this much [m].
-const PAST_WINDOW_STEP_M: f64 = 0.25;
+/// ... once it differs by this much [m]. Smaller than [`PAST_WINDOW_CLEARANCE_M`], so an offset
+/// left unnarrowed keeps the wheels inside the limits (audit N5: 0.25 m let a wheel reach
+/// 0.05 m past them; Opus gate, frozen crate).
+const PAST_WINDOW_STEP_M: f64 = 0.15;
+const _: () = assert!(PAST_WINDOW_STEP_M < PAST_WINDOW_CLEARANCE_M);
 /// Largest rate of decrease (and release) of the cap [m/s^2].
 pub(crate) const CAP_RAMP_MPS2: f64 = 2.0;
 /// Largest rate of decrease of the cap toward [`CAP_OVERLAP`] / [`CAP_BEYOND_WINDOW`]
