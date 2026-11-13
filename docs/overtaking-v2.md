@@ -146,7 +146,76 @@ Run at f4838a3, `target/runov9`, 4471 s wall. Evidence `docs/evidence/overtaking
 - **Overtaking baseline (reported, not judged):** on-track passes per 60-minute race, 4 in 12 strategy
   races (0.33 per race) and 2 in 12 controls (0.17). Per race in `passes-per-race.txt`.
 
-## 6. Next: overtaking v2 proper (line family), to be designed after this acceptance
+## 6. Overtaking v2, step 1: the inside line and the right to room (Opus, 2026-11-14)
+
+Requested by the coordinating session (the user chose overtaking v2): the inside line (later braking,
+deeper apex, slower exit) and the right to room when alongside, with targets preregistered from real
+GT racing, then exploration before any acceptance.
+
+### 6.1 What the evidence says must change
+
+- The attack line is the racing line plus a held offset, clamped to the limits. On the inside it
+  is already tighter at the apex and slower at the exit (the Planner caps the speed by the path's
+  curvature). So the "deeper apex, slower exit" part exists; the attacker's speed profile on it is
+  its own.
+- What is missing is **gaining ground under braking**. The attacker brakes with the same planning
+  margin as everyone (`lerp(0.80, 1.00, braking_skill)` of the deliverable, times 1.00-1.05 in an
+  attack), and its tighter apex asks for a lower speed, so it gains nothing in the braking zone
+  (seed 1: 24 braking attacks, none alongside).
+- With `v_X` (the bail-out bound) the attacker may never be ahead of where it could stop behind the
+  lead; without it (B1) it closes, but slowly, and the predictor (rightly) holds it behind where the
+  lines meet at the apex.
+
+### 6.2 Ruling (one design, three parts)
+
+**I1. No conflict bound, the window at the Pressure gap** (B1's two changes, kept). `v_X` is off
+(`ATTACK_CONFLICT_BOUND = false`), the commit's closeness test uses the Pressure time gap
+(`pressure_time_gap(aggression)`). Safety is the one in-path model with ruling A.
+
+**I2. Late braking on the inside.** In Attack and Alongside, the Planner's braking scan plans with
+`u_late(r) * deliverable(v_i, kappa_i)` (full skill, no skill margin) instead of
+`lerp(0.80, 1.00, braking_skill) * deliverable * late_braking_factor`, capped as before by the
+deliverable at the current point. `u_late(r) = 0.92 + 0.08 r` (`r` = risk appetite): a committed
+driver brakes at 92-100 % of what the car can do, the others plan at 80-100 % times their margin.
+- Why this is the physics of a dive: from 60 to 25 m/s, braking 10 % harder shortens the zone by
+  about 12 m, enough to turn a 0.1-0.2 s gap into an overlap. It acts only while attacking, only on
+  the attacker, and on causes (the plan), not results.
+- The meeting station of the predictor follows: closing fast under braking, the attacker meets the
+  lead before the apex, where the lines are still apart (not in path, it keeps coming); closing
+  slowly, it meets it at the apex (in path, it backs out). That is the real decision of a dive.
+
+**I3. The right to room.** In Alongside (the attacker's body overlaps the lead's longitudinally,
+`ds <= sum of half lengths`), the attacker predicts its latched opponent **leaving room**: for that
+car `PathCtx::relation` uses only the physical overlap now (ruling A's term, no margin, no point
+prediction). The lead's side is the existing room obligation (triggered at the qualifying overlap
+`Q`) and the side clearance to a car alongside (D4). Before Alongside nothing changes. If the lead
+does not leave room (it sees the overlap 0.25 s late), the cars may touch: a realistic incident,
+counted per attempt below.
+
+**Not in this step:** the lead's one defensive move (study 3.3); pressure mistakes (3.4); a separately
+optimised inside line from sim-line. Commits stay **off by default** until an acceptance passes;
+exploration turns them on with `PB2_ATTACK=1`; the acceptance contract will switch the default.
+
+### 6.3 Targets, preregistered before any exploration seed (labelled estimates)
+
+No sourced count of on-track passes per GT sprint race was found (search 2026-11-14). The anchor is F1:
+about 39 passes per race in 2023 with DRS, lap 1 excluded (method differs between counters); fewer
+without DRS. A 24-car GT field without DRS, with tyre, fuel and out-lap differences, is set below that.
+
+| Row | Band | Basis |
+|---|---|---|
+| On-track passes per 60-min race (detector of section 5), mean over the races | 4 to 40 | estimate from the F1 anchor; now 0.33 |
+| Share of passes completed in a braking zone or corner entry | at least 40 % | GT passes are mostly braking duels |
+| Success: completions / attack entries | 10 % to 70 % | most attempts end in a lift; the high end is unlikely |
+| Contact per attack entry (pair contact incidents / entries) | at most 10 % | GT run 1 had 5.4 %; contact is part of racing |
+| Major pair incidents (retirement or > 8 m off) per race | at most 0.5 | |
+| Standard rows | option 2 unchanged | |
+
+**Exploration plan.** Seeds `0x0E20_0001..04` (mixed and R2 field, arm All, 60 min), `PB2_ATTACK=1`.
+If the mean passes are inside 4-40 and the contact row holds, preregister the acceptance (new seeds,
+option 2 plus these rows, commits on by default). Otherwise the stop rule: evidence, Opus decides.
+
+## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter
 apex, slower exit), the attacker switching to it on the approach when held up, the room right at
