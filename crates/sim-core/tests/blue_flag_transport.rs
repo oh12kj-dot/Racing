@@ -111,7 +111,7 @@ fn refreshed_signals_trace_of(mut world: World, flagged: bool) -> (u64, World) {
 }
 
 // Re-frozen for the lateral controller redesign Amendment 2; previous 0xfca7601119a1e674.
-const EXPECTED_STRAIGHT_LAUNCH_HASH: u64 = 0x55a0b23b9d6bfbab; // Phase 6C strategy section 17.1 (current overlap only when about to be reached); previous 0xd899f30633832091 (section 17), 0xc5c00dc915602d3e // re-frozen 2026-11-13: plan B libm (+B4); was 0x2af6e2a393de83f8
+const EXPECTED_STRAIGHT_LAUNCH_HASH: u64 = 0xe5deb2a0ba5efafd; // overtaking v2 ruling A (physical overlap always bounds, docs/overtaking-v2.md section 2); was 0x55a0b23b9d6bfbab, Phase 6C strategy section 17.1 (current overlap only when about to be reached); previous 0xd899f30633832091 (section 17), 0xc5c00dc915602d3e // re-frozen 2026-11-13: plan B libm (+B4); was 0x2af6e2a393de83f8
 
 /// Start of the second launch layout: on the long straight (350 m to 900 m).
 const STRAIGHT_LAUNCH_S: f64 = 300.0;

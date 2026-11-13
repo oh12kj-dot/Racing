@@ -364,11 +364,16 @@ impl PathCtx<'_> {
         let ds_m = c.ds + c.s_dot.max(0.0) * dt;
         let t_e = self.predicted_ego_t(ds_m);
         let predicted = (self.predicted_car_t(c, dt, ds_m) - t_e).abs() < reach;
-        // Phase 6C strategy section 17.1: the current overlap counts only for a car the ego
-        // reaches within `T_OVERLAP_NOW_S` (alongside or behind always).
+        // Phase 6C strategy section 17.1: the current overlap with the clearance `margin`
+        // counts only for a car the ego reaches within `T_OVERLAP_NOW_S` (alongside or behind
+        // always). Overtaking v2 section 2 (N1/N2): a car the ego's body overlaps laterally
+        // now (the projected half widths, no clearance) counts at any distance: a car directly
+        // ahead is never released by the prediction alone.
         let imminent = self.bumper_gap(c)
             <= T_OVERLAP_NOW_S * (self.ego_speed - c.s_dot).max(PREDICT_CLOSURE_MIN_MPS);
-        let overlapping = imminent && (c.t - self.ego_t).abs() < reach;
+        let dt_now = (c.t - self.ego_t).abs();
+        let overlapping =
+            (imminent && dt_now < reach) || dt_now < self.ego_half_width + hw_c;
         (predicted, overlapping)
     }
 
@@ -1391,6 +1396,54 @@ mod tests {
         assert_eq!(ctx.relation(&ahead), (false, false), "clear where they meet");
         let near = car(2, 6.0, -2.5, 30.0);
         assert_eq!(ctx.relation(&near).1, true, "about to be reached");
+    }
+
+    /// Overtaking v2 contract section 2 (N1/N2; 6B T12 tick 102620 of the eighth acceptance):
+    /// the ego is 1.7 m right of a line that sweeps 2 m right over the next 40 m, and a slower
+    /// car is 13.9 m (centre) ahead, 0.38 m to its left, closing at 8 m/s. The point prediction
+    /// sends the ego back to its line and the car along it, so they part; but the bodies
+    /// overlap laterally now, so the car is a speed constraint (the lead stays the predicted
+    /// in-path car, `physical_overlap_always_bounds_the_speed`).
+    #[test]
+    fn a_car_physically_overlapping_ahead_always_bounds_the_speed() {
+        let track = track();
+        let line = |s: f64| 1.7 - 2.0 * ((s - 1000.0) / 40.0).clamp(0.0, 1.0);
+        let ctx = PathCtx {
+            track: &track,
+            ego_s: 1000.0,
+            ego_t: -0.07,
+            ego_speed: 40.0,
+            ego_half_length: EGO_HL,
+            ego_half_width: EGO_HW,
+            planned_t: &line,
+            line_t: &line,
+            offset_active: false,
+            transition_len: &|_| 30.0,
+        };
+        let ahead = PerceivedCar {
+            t_dot: -0.4,
+            ..car(1, 13.9, 0.31, 32.0)
+        };
+        assert_eq!(ctx.relation(&ahead).1, true, "overlapping laterally now");
+        let out = assess(std::iter::once(ahead), 40.0, 8.0, 8.0, 0.4, &ctx);
+        assert!(out.v_safe.is_finite(), "the car directly ahead bounds the speed");
+        assert_eq!(out.v_safe_car, Some(1));
+        // 6B R2 tick 208100: both cars on a straight line at the hairpin entry, 0.3 m apart,
+        // 21 m (centre) ahead, the line turning 4 m left over the next 60 m.
+        let hairpin = |s: f64| -6.0 + 4.0 * ((s - 1020.0) / 60.0).clamp(0.0, 1.0);
+        let r2 = PathCtx {
+            ego_t: -6.32,
+            ego_speed: 29.7,
+            planned_t: &hairpin,
+            line_t: &hairpin,
+            ..ctx
+        };
+        let braking = PerceivedCar {
+            t_dot: 0.9,
+            ..car(2, 21.2, -6.64, 21.4)
+        };
+        assert_eq!(r2.relation(&braking).1, true, "the hairpin case overlaps too");
+        // The negative (T10's geometry, 2.1 m apart) is the section 17.1 test above.
     }
 
     #[test]

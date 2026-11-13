@@ -1663,6 +1663,10 @@ pub fn run(opts: &RunOptions) -> RunResult {
         });
     let mut cur_threads = step_pool.as_ref().map_or(1, |p| p.threads());
     world.set_step_pool(step_pool.clone());
+    // Overtaking v2 study: `PB2_ATTACK = 1` turns the attack commits on (exploration only).
+    if std::env::var("PB2_ATTACK").as_deref() == Ok("1") {
+        world.set_attack_commits_enabled(true);
+    }
     // Phase 6A: before any spawn; `None` leaves the World untouched.
     world.set_consumables(opts.consumables);
     if opts.pits {
@@ -2700,6 +2704,13 @@ pub fn run(opts: &RunOptions) -> RunResult {
                         || world
                             .driver(VehicleId(i))
                             .is_some_and(|d| d.rejoin_status().0)
+                        // In the pit procedure (called or released): not an on-track pass.
+                        || pit_wiring.as_ref().is_some_and(|p| {
+                            matches!(
+                                p.ctl.state(i),
+                                sim_race::PitState::Called | sim_race::PitState::Released
+                            )
+                        })
                 })
                 .collect();
             overtake_detector.tick(tick, track, &laps, &ss, &excluded);

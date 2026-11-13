@@ -203,7 +203,8 @@ fn go_6b_ticks(label: &'static str, seed: u64, mixed: bool, ticks: u64) {
 fn pb2_6b_explore() {
     let seed = std::env::var("PB2_EXPLORE_SEED").expect("PB2_EXPLORE_SEED");
     let arm = std::env::var("PB2_EXPLORE_ARM").unwrap_or_default();
-    let label: &'static str = Box::leak(format!("x{seed}{arm}").into_boxed_str());
+    let tag = std::env::var("PB2_EXPLORE_TAG").unwrap_or_default();
+    let label: &'static str = Box::leak(format!("x{seed}{arm}{tag}").into_boxed_str());
     let result = runner::run(&runner::RunOptions {
         seed: u64::from_str_radix(&seed, 16).unwrap(),
         ticks: std::env::var("PB2_EXPLORE_TICKS").map_or(126_000, |t| t.parse().unwrap()),
@@ -800,7 +801,7 @@ fn pb2_pooled() {
 // Phase 6C (`docs/phase-6c-strategy.md` section 10). Evidence: target/pb2-accept-6c.
 // ---------------------------------------------------------------------------------------
 
-const C6_DIR: &str = "pb2-accept-6c8";
+const C6_DIR: &str = "pb2-accept-ov9";
 
 fn c6_dir() -> std::path::PathBuf {
     // `PB2_6C_DIR` reads a recorded run elsewhere (the interim check and its back-test; races
@@ -817,7 +818,7 @@ fn c6_mixed(n: u64) -> bool {
     n >= 7
 }
 
-/// One acceptance race: `PB2_6C_RUN` = "<n>,<arm>", n in 1..=12 selects seed 0x6C0A_0070 + n
+/// One acceptance race: `PB2_6C_RUN` = "<n>,<arm>", n in 1..=12 selects seed 0x6C0A_0080 + n
 /// (contract section 15).
 #[test]
 #[ignore = "Phase 6C acceptance race, preregistered in section 10"]
@@ -834,7 +835,7 @@ fn pb2_6c_run() {
         _ => panic!("arm"),
     };
     let result = runner::run(&runner::RunOptions {
-        seed: 0x6C0A_0070 + n,
+        seed: 0x6C0A_0080 + n,
         ticks: identity::DURATION_SIM_TICKS,
         dir: C6_DIR,
         label,

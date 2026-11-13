@@ -1,0 +1,90 @@
+== 6B r2, ruling A
+digest 0xc7a76b578fcb67a0
+attributable contacts: ticks 0 runs 0
+CRITERION 1 1a integrity (zero tolerance): PASS -- non-finite car-ticks 0; recoveries 0; Suspect lap crossings 0; wheel points more than 1 m beyond the limits 309 (car-ticks 168; worst Some((-2.9983583410087924, 94319, 10, 3809.1124910649924))); on-t
+CRITERION 11 1b excursion episodes (<= 6, each <= 60 s, none open): PASS -- episodes 1 (gate <= 6, R1 report only); longer than 60 s (120 s after a Crawl) 0; open at the finish 0 (Beached cars excluded); [car 10 tick 94152 s 3767.8 dur 2.8s];        
+CRITERION 12 REJOIN fix rows (stops off track, Beached, peak > 8 m): PASS -- Beached cars 0 (R1 report only); episodes with a peak > 8 m 0 (R1 report only); Crawls started 0; flags issued to Beached cars (excluded from the blue-flag judgement, listed
+CRITERION 2 no rear-end contact outside the excluded windows: PASS -- rear-end contact ticks outside the excluded windows 0 (runs 0); sensitivity with the follower's own exclusion only: 0 ticks
+CRITERION 3 no unnatural bunching (centre gap): PASS -- Follow intervals with the CENTRE arc gap below 6 m for more than 1 s: 0 (longest 0 ticks); follower-only exclusion sensitivity 0; (information: bumper-gap intervals 0)
+CRITERION 6 pit stops (one ended stop each, called in the window, lane only for called cars): PASS -- cars with an open stop []; MissedWindow 0; uncalled cars on the lane over 2 s []; first call tick Some(92446); largest |t - lane| 45 m past the box 
+CRITERION 13 forbidden F1 F2 F5 F6 (F3 is 1a, F4 is the T1 rerun): PASS -- F1 []; F2 []; F5 Speeding 0; F6 0; contacts (tick, a, b, s, t, closing) []; PitStuck []
+CRITERION 14 rated rows, per run: PASS -- ServedOffMark 0 (<= 3); Unserved 0 (<= 1); UnsafeRelease 0 (<= 1); pit contact events 0 (<= 1); forced 0 (<= 1); StoppedOutsideBox 0; StopUnserved 0
+CRITERION 7 DNF (at most 3, each Beached): PASS -- retired []; retired without a Beached record []; DNF log []
+CRITERION 4 blue flag: PASS -- flags 16; episodes started 1 completed 1 (ordinary or deadline Return 0); attributable contact ticks 0; in-window monitor events 0; (Stage C criterion 5, the flag-free digest, is checked by the regular suite)
+CRITERION 5 consumables (fuel > 0, T window, wear monotone): PASS -- cars with fuel <= 0 or no fuel model at the finish 0 (minimum fuel 9.47 kg); wheel-ticks with T outside [29, 150] C 0 (T range seen 58.5 .. 110.3 C); wear decreases 0; car-ticks wit
+== 6B t12, ruling A
+digest 0xcda4e4b7becc692f
+attributable contacts: ticks 0 runs 0
+CRITERION 1 1a integrity (zero tolerance): PASS -- non-finite car-ticks 0; recoveries 0; Suspect lap crossings 0; wheel points more than 1 m beyond the limits 7823 (car-ticks 2097; worst Some((-37.42970412117755, 110966, 4, 1243.6759821041867))); on-
+CRITERION 11 1b excursion episodes (<= 6, each <= 60 s, none open): PASS -- episodes 3 (gate <= 6, R1 report only); longer than 60 s (120 s after a Crawl) 0; open at the finish 0 (Beached cars excluded); [car 4 tick 93386 s 3739.8 dur 0.2s; car 8 tic
+CRITERION 12 REJOIN fix rows (stops off track, Beached, peak > 8 m): PASS -- Beached cars 0 (R1 report only); episodes with a peak > 8 m 1 (R1 report only); Crawls started 0; flags issued to Beached cars (excluded from the blue-flag judgement, listed
+CRITERION 2 no rear-end contact outside the excluded windows: PASS -- rear-end contact ticks outside the excluded windows 0 (runs 0); sensitivity with the follower's own exclusion only: 0 ticks
+CRITERION 3 no unnatural bunching (centre gap): PASS -- Follow intervals with the CENTRE arc gap below 6 m for more than 1 s: 0 (longest 0 ticks); follower-only exclusion sensitivity 0; (information: bumper-gap intervals 3)
+CRITERION 6 pit stops (one ended stop each, called in the window, lane only for called cars): PASS -- cars with an open stop []; MissedWindow 0; uncalled cars on the lane over 2 s []; first call tick Some(91784); largest |t - lane| 45 m past the box 
+CRITERION 13 forbidden F1 F2 F5 F6 (F3 is 1a, F4 is the T1 rerun): PASS -- F1 []; F2 []; F5 Speeding 0; F6 0; contacts (tick, a, b, s, t, closing) []; PitStuck []
+CRITERION 14 rated rows, per run: PASS -- ServedOffMark 0 (<= 3); Unserved 0 (<= 1); UnsafeRelease 0 (<= 1); pit contact events 0 (<= 1); forced 0 (<= 1); StoppedOutsideBox 0; StopUnserved 0
+CRITERION 7 DNF (at most 3, each Beached): PASS -- retired []; retired without a Beached record []; DNF log []
+CRITERION 4 blue flag: PASS -- flags 8; episodes started 1 completed 1 (ordinary or deadline Return 1); attributable contact ticks 0; in-window monitor events 0; (Stage C criterion 5, the flag-free digest, is checked by the regular suite)
+CRITERION 5 consumables (fuel > 0, T window, wear monotone): PASS -- cars with fuel <= 0 or no fuel model at the finish 0 (minimum fuel 34.98 kg); wheel-ticks with T outside [29, 150] C 0 (T range seen 58.6 .. 109.4 C); wear decreases 0; car-ticks wi
+== replay tables (before the fix, run8 bits)
+102600 s=2407.28 t=0.573 v=43.00 th=0.00 br=0.42 mode=Avoiding gs=58.9,inf line=1.7041 ds=16.9 to=0.11 vo=32.30 touch=false mo=Following
+102604 s=2410.13 t=0.489 v=42.25 th=0.00 br=0.42 mode=Avoiding gs=59.0,inf line=1.7398 ds=16.2 to=0.19 vo=32.31 touch=false mo=Following
+102608 s=2412.92 t=0.379 v=41.51 th=0.00 br=0.41 mode=Avoiding gs=59.1,inf line=1.7504 ds=15.6 to=0.25 vo=32.28 touch=false mo=Following
+102612 s=2415.67 t=0.245 v=40.78 th=0.00 br=0.41 mode=Avoiding gs=59.2,inf line=1.7374 ds=15.0 to=0.29 vo=32.23 touch=false mo=Following
+102616 s=2418.36 t=0.092 v=40.12 th=0.23 br=0.25 mode=Avoiding gs=59.3,inf line=1.7020 ds=14.4 to=0.31 vo=32.18 touch=false mo=Following
+102620 s=2421.03 t=-0.073 v=39.95 th=0.68 br=0.00 mode=FreeAir gs=59.4,inf line=1.6450 ds=13.9 to=0.31 vo=32.12 touch=false mo=Following
+102624 s=2423.69 t=-0.248 v=40.03 th=1.00 br=0.00 mode=FreeAir gs=59.5,inf line=1.5660 ds=13.4 to=0.28 vo=32.07 touch=false mo=Following
+102628 s=2426.35 t=-0.434 v=40.11 th=1.00 br=0.00 mode=FreeAir gs=59.6,inf line=1.4649 ds=12.9 to=0.22 vo=32.01 touch=false mo=Following
+102632 s=2429.02 t=-0.624 v=40.27 th=1.00 br=0.00 mode=FreeAir gs=59.7,inf line=1.3415 ds=12.3 to=0.14 vo=31.96 touch=false mo=Following
+102636 s=2431.70 t=-0.812 v=40.48 th=0.97 br=0.00 mode=FreeAir gs=59.7,inf line=1.1951 ds=11.8 to=0.03 vo=31.90 touch=false mo=Following
+102640 s=2434.39 t=-0.995 v=40.58 th=0.55 br=0.00 mode=FreeAir gs=59.8,inf line=1.0253 ds=11.2 to=-0.11 vo=31.87 touch=false mo=FreeAir
+102644 s=2437.08 t=-1.168 v=40.63 th=0.64 br=0.00 mode=FreeAir gs=59.9,inf line=0.8325 ds=10.6 to=-0.27 vo=31.84 touch=false mo=FreeAir
+102648 s=2439.78 t=-1.335 v=40.80 th=1.00 br=0.00 mode=FreeAir gs=60.0,inf line=0.6158 ds=10.1 to=-0.44 vo=31.83 touch=false mo=FreeAir
+102652 s=2442.48 t=-1.504 v=40.91 th=1.00 br=0.00 mode=FreeAir gs=60.1,inf line=0.3693 ds=9.5 to=-0.64 vo=31.83 touch=false mo=FreeAir
+102656 s=2445.20 t=-1.699 v=41.08 th=1.00 br=0.00 mode=FreeAir gs=60.1,inf line=0.0941 ds=8.9 to=-0.85 vo=31.84 touch=false mo=FreeAir
+102660 s=2447.92 t=-1.895 v=40.85 th=0.54 br=0.46 mode=Avoiding gs=60.2,inf line=-0.193 ds=8.2 to=-1.06 vo=31.86 touch=false mo=FreeAir
+102664 s=2450.61 t=-2.077 v=39.99 th=0.09 br=0.59 mode=Avoiding gs=60.3,inf line=-0.479 ds=7.7 to=-1.28 vo=31.89 touch=false mo=FreeAir
+102668 s=2453.23 t=-2.250 v=39.05 th=0.00 br=0.60 mode=Avoiding gs=61.6,inf line=-0.770 ds=7.2 to=-1.48 vo=31.92 touch=false mo=FreeAir
+102672 s=2455.81 t=-2.404 v=38.31 th=0.00 br=0.41 mode=Avoiding gs=60.4,inf line=-1.058 ds=6.7 to=-1.69 vo=31.95 touch=false mo=FreeAir
+102676 s=2458.35 t=-2.541 v=37.61 th=0.00 br=0.41 mode=Avoiding gs=60.5,inf line=-1.332 ds=6.3 to=-1.90 vo=31.97 touch=false mo=FreeAir
+102680 s=2460.84 t=-2.653 v=36.92 th=0.00 br=0.41 mode=Avoiding gs=62.5,inf line=-1.585 ds=5.9 to=-2.12 vo=32.00 touch=false mo=FreeAir
+102684 s=2463.28 t=-2.750 v=36.26 th=0.00 br=0.39 mode=Avoiding gs=60.7,inf line=-1.823 ds=5.6 to=-2.33 vo=32.02 touch=false mo=FreeAir
+102688 s=2465.67 t=-2.838 v=35.57 th=0.00 br=0.41 mode=Avoiding gs=63.3,inf line=-2.048 ds=5.3 to=-2.54 vo=32.04 touch=false mo=FreeAir
+102692 s=2468.02 t=-2.923 v=34.87 th=0.00 br=0.41 mode=Avoiding gs=63.7,inf line=-2.260 ds=5.1 to=-2.75 vo=32.05 touch=false mo=FreeAir
+102696 s=2470.32 t=-3.007 v=34.17 th=0.00 br=0.41 mode=Avoiding gs=64.0,inf line=-2.461 ds=4.9 to=-2.96 vo=32.05 touch=false mo=FreeAir
+102700 s=2472.57 t=-3.090 v=33.46 th=0.00 br=0.41 mode=Avoiding gs=64.1,inf line=-2.650 ds=4.8 to=-3.17 vo=32.04 touch=false mo=FreeAir
+102704 s=2474.77 t=-3.176 v=32.74 th=0.00 br=0.41 mode=Avoiding gs=64.2,inf line=-2.829 ds=4.7 to=-3.38 vo=31.98 touch=false mo=FreeAir
+102708 s=2476.92 t=-3.267 v=31.81 th=0.00 br=0.41 mode=Avoiding gs=64.1,inf line=-2.997 ds=4.7 to=-3.58 vo=31.97 touch=false mo=FreeAir
+102712 s=2479.02 t=-3.363 v=31.09 th=0.00 br=0.38 mode=Avoiding gs=63.9,inf line=-3.155 ds=4.7 to=-3.78 vo=31.64 touch=false mo=FreeAir
+208060 s=3233.81 t=-6.250 v=35.75 th=0.00 br=0.49 mode=Avoiding gs=44.1,inf line=-6.024 ds=25.9 to=-6.73 vo=28.49 touch=false mo=FreeAir
+208064 s=3236.16 t=-6.255 v=34.87 th=0.00 br=0.49 mode=Avoiding gs=43.7,inf line=-6.024 ds=25.4 to=-6.74 vo=27.76 touch=false mo=FreeAir
+208068 s=3238.45 t=-6.261 v=34.00 th=0.00 br=0.49 mode=FreeAir gs=43.0,inf line=-6.024 ds=24.9 to=-6.75 vo=26.82 touch=false mo=Avoiding
+208072 s=3240.69 t=-6.267 v=33.14 th=0.00 br=0.48 mode=FreeAir gs=41.3,inf line=-6.024 ds=24.5 to=-6.76 vo=26.05 touch=false mo=Avoiding
+208076 s=3242.87 t=-6.273 v=32.28 th=0.00 br=0.48 mode=FreeAir gs=41.9,inf line=-6.024 ds=24.0 to=-6.76 vo=25.37 touch=false mo=Avoiding
+208080 s=3244.99 t=-6.279 v=31.43 th=0.00 br=0.47 mode=FreeAir gs=40.4,inf line=-6.024 ds=23.5 to=-6.76 vo=24.48 touch=false mo=Avoiding
+208084 s=3247.06 t=-6.286 v=30.59 th=0.00 br=0.47 mode=FreeAir gs=40.8,inf line=-6.024 ds=23.1 to=-6.75 vo=23.88 touch=false mo=Avoiding
+208088 s=3249.07 t=-6.293 v=29.76 th=0.00 br=0.47 mode=FreeAir gs=39.6,inf line=-6.025 ds=22.6 to=-6.74 vo=23.07 touch=false mo=Avoiding
+208092 s=3251.03 t=-6.301 v=29.19 th=0.30 br=0.17 mode=FreeAir gs=39.4,inf line=-6.024 ds=22.2 to=-6.72 vo=22.21 touch=false mo=Avoiding
+208096 s=3252.98 t=-6.312 v=29.33 th=0.70 br=0.00 mode=FreeAir gs=39.1,inf line=-6.022 ds=21.7 to=-6.69 vo=22.02 touch=false mo=Following
+208100 s=3254.94 t=-6.324 v=29.67 th=1.00 br=0.00 mode=FreeAir gs=37.3,inf line=-6.016 ds=21.2 to=-6.64 vo=21.38 touch=false mo=Following
+208104 s=3256.93 t=-6.336 v=30.04 th=1.00 br=0.00 mode=FreeAir gs=37.7,inf line=-6.004 ds=20.6 to=-6.57 vo=20.48 touch=false mo=Following
+208108 s=3258.95 t=-6.347 v=30.42 th=1.00 br=0.00 mode=FreeAir gs=36.6,inf line=-5.984 ds=19.9 to=-6.50 vo=19.59 touch=false mo=Following
+208112 s=3260.98 t=-6.354 v=30.42 th=1.00 br=0.00 mode=FreeAir gs=36.8,inf line=-5.954 ds=19.1 to=-6.41 vo=18.72 touch=false mo=Avoiding
+208116 s=3263.02 t=-6.356 v=30.89 th=0.90 br=0.00 mode=Avoiding gs=35.7,inf line=-5.913 ds=18.3 to=-6.31 vo=17.98 touch=false mo=Avoiding
+208120 s=3265.09 t=-6.350 v=31.16 th=0.50 br=0.10 mode=Avoiding gs=27.0,inf line=-5.856 ds=17.4 to=-6.19 vo=17.26 touch=false mo=Avoiding
+208124 s=3267.16 t=-6.333 v=30.72 th=0.10 br=0.50 mode=Avoiding gs=26.5,inf line=-5.783 ds=16.5 to=-6.05 vo=16.55 touch=false mo=Avoiding
+208128 s=3269.18 t=-6.310 v=29.85 th=0.00 br=0.56 mode=Avoiding gs=23.7,inf line=-5.694 ds=15.5 to=-5.89 vo=15.76 touch=false mo=Avoiding
+208132 s=3271.14 t=-6.281 v=28.84 th=0.00 br=0.55 mode=Avoiding gs=22.2,inf line=-5.590 ds=14.6 to=-5.73 vo=14.94 touch=false mo=Avoiding
+208136 s=3273.03 t=-6.247 v=27.86 th=0.00 br=0.54 mode=Avoiding gs=21.8,inf line=-5.470 ds=13.7 to=-5.56 vo=14.26 touch=false mo=Avoiding
+208140 s=3274.85 t=-6.204 v=26.89 th=0.00 br=0.53 mode=Avoiding gs=21.4,inf line=-5.335 ds=12.7 to=-5.37 vo=13.58 touch=false mo=Avoiding
+208144 s=3276.61 t=-6.150 v=25.96 th=0.00 br=0.52 mode=Avoiding gs=21.4,inf line=-5.185 ds=11.8 to=-5.18 vo=12.79 touch=false mo=Avoiding
+208148 s=3278.32 t=-6.082 v=25.20 th=0.00 br=0.36 mode=Avoiding gs=21.0,inf line=-5.021 ds=11.0 to=-4.99 vo=12.18 touch=false mo=Avoiding
+208152 s=3279.97 t=-5.993 v=24.39 th=0.00 br=0.50 mode=Avoiding gs=21.0,inf line=-4.843 ds=10.1 to=-4.80 vo=11.60 touch=false mo=Avoiding
+208156 s=3281.57 t=-5.889 v=23.52 th=0.00 br=0.35 mode=Avoiding gs=20.7,inf line=-4.652 ds=9.2 to=-4.60 vo=10.82 touch=false mo=Avoiding
+208160 s=3283.12 t=-5.768 v=22.84 th=0.00 br=0.34 mode=Avoiding gs=19.8,inf line=-4.449 ds=8.3 to=-4.41 vo=10.08 touch=false mo=Avoiding
+208164 s=3284.61 t=-5.624 v=22.17 th=0.00 br=0.34 mode=Avoiding gs=20.5,inf line=-4.234 ds=7.4 to=-4.22 vo=9.49 touch=false mo=Avoiding
+208168 s=3286.06 t=-5.460 v=21.35 th=0.00 br=0.48 mode=Avoiding gs=20.1,inf line=-4.008 ds=6.6 to=-4.04 vo=8.90 touch=false mo=Avoiding
+208172 s=3287.45 t=-5.285 v=20.57 th=0.00 br=0.33 mode=Avoiding gs=19.6,inf line=-3.774 ds=5.8 to=-3.86 vo=8.80 touch=false mo=Avoiding
+208176 s=3288.79 t=-5.091 v=19.92 th=0.00 br=0.33 mode=Avoiding gs=20.0,inf line=-3.532 ds=5.0 to=-3.67 vo=9.18 touch=false mo=Avoiding
+208180 s=3290.02 t=-4.896 v=15.52 th=0.00 br=0.47 mode=Avoiding gs=19.6,inf line=-3.295 ds=4.4 to=-3.45 vo=13.35 touch=true mo=FreeAir
+208184 s=3290.92 t=-4.767 v=12.44 th=0.00 br=0.46 mode=Avoiding gs=18.5,inf line=-3.111 ds=4.5 to=-3.12 vo=16.07 touch=true mo=FreeAir
