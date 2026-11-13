@@ -128,5 +128,34 @@ Engineering View（既定でレースを出す。従来の自由走行は `?worl
 - 移動と通常再生のビット一致: 画面は同じ 1 本の計算を見るので構造上一致する。`WasmRace::state_digest`（姿勢・テレメトリ・状態の全ビット）で、
   大きな塊の step と 1 フレーム分の小さな step の一致をネイティブのテスト（`chunked_stepping_matches_frame_stepping`）と、
   ブラウザ内（Worker と、通常再生の刻みで進めた別インスタンス、`__engview.digestCheck(t)`）で確かめる。
-- すぐ見たい場面に着くには、ページを開いてから計算が追いつくまで待つ必要がある（25 分地点まで約 6 分）。
-  これより速くするには、ネイティブ（8 スレッド）で事前に計算した記録を読み込む方式が要る。ユーザー判断の候補として TODO に置く。
+- 1 スレッドでは 25 分地点まで約 6 分かかる。§8 でブラウザ内をマルチスレッドにした（ユーザーが案 (b) を選択、事前計算の記録を読む案 (a) は不採用）。
+
+## 8. ブラウザ内のマルチスレッド（6D-3、Opus 判断 2026-11-13）
+
+- 並列にするのは `sim_core::pool::StepPool` が既に並列にしている車ごとの処理だけ（Driver フェーズと車両の step）。車をまとめる処理は直列で index 順。
+  よって結果のビットはスレッド数に依らない（ネイティブで 18 本の digest が一致済み、sim-speedup §9）。凍結クレートは無変更。
+- `StepPool::with_spawner(threads, spawn)` を追加した。ワーカーの起動を呼び出し側に任せるだけで、スケジューリングは `new` と同じ。
+  `new`（ネイティブ、`std::thread`）は無変更。wasm32 では `std::thread::spawn` が使えないので、レース Worker（`race_worker.js`）が
+  同じモジュールと共有メモリで初期化した Web Worker（`pool_worker.js`）を起動し、`pool_worker_entry(ptr)` でプールのループに入る。
+  最初の step は全ワーカーの起動を待ってから出す（dispatch は全ワーカーを待つため）。
+- ビルド: `tools/build-wasm-mt.sh` → `view-engineering/pkg-mt`。共有メモリと atomics には std の再ビルドが要るので、
+  **nightly ツールチェーン（rust-src 付き）と `-Z build-std=panic_abort,std`、`+atomics,+bulk-memory,+mutable-globals`、
+  共有・import メモリ（最大 1 GiB）** を使う。必要性: stable では wasm32 のスレッドを作れない。影響: このビルドだけで、
+  `rust-toolchain.toml`（stable）と他のすべてのビルド・テストは変わらない。ターゲットディレクトリも別（`target/wasm-mt`）。
+- 配信: SharedArrayBuffer は cross-origin isolated なページにしか出ない。`tools/serve_view.py`（COOP `same-origin`、COEP `require-corp`）で配る。
+  ヘッダがない・SharedArrayBuffer がない・`pkg-mt` がない・起動に失敗した場合は、1 スレッドのビルド（`pkg`）に戻す（理由をタイムラインに出す）。
+- スレッド数: 既定はコア数 - 1（最大 16）、`?threads=N` で指定。
+
+測定（この PC、16 論理スレッド、ページを開いて直ちに「ピットウィンドウへ」、25:00 に着くまで）:
+
+| スレッド | 時間 |
+|---|---|
+| 1（6D-2） | 約 375-580 s（計算 150-240 tick/s） |
+| 8 | 99.7 s、99.0 s |
+| 15 | 81.8 s（計算は終盤 約 1200 tick/s） |
+
+目安の約 1 分には届かない。残りは並列にしていない直列部分（車をまとめる処理、レース配線、記録の取り出し）。
+
+**ネイティブと WASM は同じビットではない（発見、未対処）**: 同じ seed・tick 3600 の `state_digest` が、ネイティブ `b80a2cbb331657e8`、
+WASM `7b29238da1cc1b2f`（`crates/sim-wasm/examples/race_digest.rs`）。ブラウザのレースは、受け入れたネイティブのレースと少し違う。
+原因の候補は浮動小数の数学関数（sin、atan2 など）の実装の違い（未確認）。ブラウザ内では、スレッドの有無・早送り・移動に依らず同じビット。

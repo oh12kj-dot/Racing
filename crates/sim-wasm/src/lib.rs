@@ -614,6 +614,11 @@ impl RaceView {
         Ok(RaceView { session })
     }
 
+    /// 車ごとの処理のプール（速度だけ。結果のビットは同じ）。
+    pub fn set_step_pool(&mut self, pool: Option<std::sync::Arc<sim_core::pool::StepPool>>) {
+        self.session.set_step_pool(pool);
+    }
+
     /// `sim_steps` Simulation Tick 進める（[`MAX_RACE_SIM_STEPS_PER_CALL`] でクランプ）。
     pub fn step_sim(&mut self, sim_steps: u32) {
         self.session.step(sim_steps.min(MAX_RACE_SIM_STEPS_PER_CALL));
@@ -973,6 +978,29 @@ mod bindings {
         view: super::RaceView,
     }
 
+    /// このビルドがスレッド付き（`+atomics`、共有メモリ）か。
+    #[wasm_bindgen]
+    pub fn threads_supported() -> bool {
+        cfg!(target_feature = "atomics")
+    }
+
+    #[cfg(target_feature = "atomics")]
+    #[wasm_bindgen]
+    extern "C" {
+        #[wasm_bindgen(js_namespace = globalThis, js_name = __simSpawnPoolWorker)]
+        fn spawn_pool_worker(ptr: u32);
+    }
+
+    /// プールのワーカー本体（Phase 6D-3）。`ptr` は [`WasmRace::enable_threads`] が渡した、
+    /// `Box<Box<dyn FnOnce() + Send>>` の生ポインタ。プールが閉じるまで戻らない。
+    #[cfg(target_feature = "atomics")]
+    #[wasm_bindgen]
+    pub fn pool_worker_entry(ptr: u32) {
+        // SAFETY: `ptr` は enable_threads が Box::into_raw で作り、ちょうど 1 回だけここへ渡す。
+        let f = unsafe { Box::from_raw(ptr as usize as *mut Box<dyn FnOnce() + Send>) };
+        (*f)();
+    }
+
     #[wasm_bindgen]
     impl WasmRace {
         /// トラック・車両スペック・ピットレーン JSON から構築する。`seed` は `BigInt`（u64）、
@@ -993,6 +1021,32 @@ mod bindings {
         /// `sim_steps` Simulation Tick 進める（1 回 1024 でクランプ）。
         pub fn step_sim(&mut self, sim_steps: u32) {
             self.view.step_sim(sim_steps);
+        }
+
+        /// Phase 6D-3: 車ごとの処理を `threads` スレッドで並列にする（`sim_core::pool::StepPool`。
+        /// 結果のビットは同じ）。スレッド付きビルド（`+atomics`）でだけ効き、各ワーカーは
+        /// JS の `globalThis.__simSpawnPoolWorker(ptr)` が同じメモリを共有する Web Worker で起動し、
+        /// そこで [`pool_worker_entry`] を呼ぶ。最初の `step_sim` の前に、全ワーカーが走り始めて
+        /// いること（JS 側で待つ）。戻り値は使うスレッド数（スレッドなしのビルドは常に 1）。
+        pub fn enable_threads(&mut self, threads: u32) -> u32 {
+            #[cfg(target_feature = "atomics")]
+            {
+                if threads > 1 {
+                    let pool = sim_core::pool::StepPool::with_spawner(threads as usize, &|f| {
+                        let ptr = Box::into_raw(Box::new(f)) as usize as u32;
+                        spawn_pool_worker(ptr);
+                    });
+                    let n = pool.threads() as u32;
+                    self.view.set_step_pool(Some(std::sync::Arc::new(pool)));
+                    return n;
+                }
+                1
+            }
+            #[cfg(not(target_feature = "atomics"))]
+            {
+                let _ = threads;
+                1
+            }
         }
 
         /// 進んだ Simulation tick 数（`f64`）。
@@ -1097,7 +1151,7 @@ mod bindings {
     }
 }
 
-pub use bindings::{WasmRace, WasmTrack, WasmWorld};
+pub use bindings::{threads_supported, WasmRace, WasmTrack, WasmWorld};
 
 #[cfg(test)]
 mod tests {

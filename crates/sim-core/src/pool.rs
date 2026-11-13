@@ -51,6 +51,9 @@ unsafe impl Send for Shared {}
 pub struct StepPool {
     shared: Arc<Shared>,
     workers: Vec<JoinHandle<()>>,
+    /// Workers started by a caller-supplied spawner ([`StepPool::with_spawner`]); they have no
+    /// join handle and leave their loop on shutdown.
+    spawned: usize,
     /// Serialises `run` calls from different threads.
     run_lock: Mutex<()>,
 }
@@ -65,23 +68,7 @@ impl StepPool {
     /// A pool of `threads` threads in all (the caller counts as one; `threads - 1` workers).
     /// `threads <= 1` makes a pool without workers.
     pub fn new(threads: usize) -> StepPool {
-        let spin = std::env::var("SIM_POOL_SPIN")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(SPIN_DEFAULT);
-        let shared = Arc::new(Shared {
-            spin,
-            epoch: AtomicU64::new(0),
-            next: AtomicUsize::new(0),
-            active: AtomicUsize::new(0),
-            shutdown: AtomicBool::new(false),
-            job: std::cell::UnsafeCell::new((None, 0)),
-            panic: Mutex::new(None),
-            work_m: Mutex::new(()),
-            work_cv: Condvar::new(),
-            done_m: Mutex::new(()),
-            done_cv: Condvar::new(),
-        });
+        let shared = Self::shared();
         let workers = (1..threads.max(1))
             .map(|k| {
                 let s = Arc::clone(&shared);
@@ -94,19 +81,67 @@ impl StepPool {
         StepPool {
             shared,
             workers,
+            spawned: 0,
             run_lock: Mutex::new(()),
         }
     }
 
+    /// A pool of `threads` threads in all whose `threads - 1` workers are started by `spawn`,
+    /// for targets where `std::thread::spawn` is unavailable (wasm32 with shared memory: the
+    /// caller starts each worker on a Web Worker; docs/phase-6d-viewer-wiring.md section 8).
+    /// `spawn` must run the given function on a thread of its own that shares this memory. The
+    /// pool's scheduling is unchanged: what each `f(j)` computes does not depend on the thread
+    /// that runs it. The caller must not dispatch a [`StepPool::run`] before every worker has
+    /// started running (a dispatch waits for all workers).
+    pub fn with_spawner(threads: usize, spawn: &dyn Fn(Box<dyn FnOnce() + Send + 'static>)) -> StepPool {
+        let shared = Self::shared();
+        let n = threads.max(1) - 1;
+        for _ in 0..n {
+            let s = Arc::clone(&shared);
+            spawn(Box::new(move || worker(&s)));
+        }
+        StepPool {
+            shared,
+            workers: Vec::new(),
+            spawned: n,
+            run_lock: Mutex::new(()),
+        }
+    }
+
+    fn shared() -> Arc<Shared> {
+        let spin = std::env::var("SIM_POOL_SPIN")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(SPIN_DEFAULT);
+        Arc::new(Shared {
+            spin,
+            epoch: AtomicU64::new(0),
+            next: AtomicUsize::new(0),
+            active: AtomicUsize::new(0),
+            shutdown: AtomicBool::new(false),
+            job: std::cell::UnsafeCell::new((None, 0)),
+            panic: Mutex::new(None),
+            work_m: Mutex::new(()),
+            work_cv: Condvar::new(),
+            done_m: Mutex::new(()),
+            done_cv: Condvar::new(),
+        })
+    }
+
+    /// Workers (threads besides the caller).
+    fn worker_count(&self) -> usize {
+        self.workers.len() + self.spawned
+    }
+
     /// Threads in all, the caller included.
     pub fn threads(&self) -> usize {
-        self.workers.len() + 1
+        self.worker_count() + 1
     }
 
     /// Calls `f(j)` for every `j` in `0..n` and returns when all have returned. A panic in any
     /// call is re-raised here after every call has finished.
     pub fn run(&self, n: usize, f: &(dyn Fn(usize) + Sync)) {
-        if self.workers.is_empty() || n <= 1 {
+        if self.worker_count() == 0 || n <= 1 {
             for j in 0..n {
                 f(j);
             }
@@ -122,7 +157,7 @@ impl StepPool {
             *s.job.get() = (Some(job), n);
         }
         s.next.store(0, Ordering::Relaxed);
-        s.active.store(self.workers.len(), Ordering::Relaxed);
+        s.active.store(self.worker_count(), Ordering::Relaxed);
         {
             let _g = s.work_m.lock().unwrap_or_else(|e| e.into_inner());
             s.epoch.fetch_add(1, Ordering::Release);
@@ -280,6 +315,21 @@ mod tests {
                     pool.run_slots(&mut out, &|j, v| *v += j as u64 * 3 + 1);
                     assert!(out.iter().enumerate().all(|(j, &v)| v == j as u64 * 3 + 1));
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn spawner_pool_runs_every_index_once() {
+        let pool = StepPool::with_spawner(4, &|f| {
+            std::thread::spawn(f);
+        });
+        assert_eq!(pool.threads(), 4);
+        for n in [0, 1, 5, 24] {
+            for _ in 0..100 {
+                let mut out = vec![0u64; n];
+                pool.run_slots(&mut out, &|j, v| *v += j as u64 + 7);
+                assert!(out.iter().enumerate().all(|(j, &v)| v == j as u64 + 7));
             }
         }
     }

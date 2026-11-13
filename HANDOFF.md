@@ -11,7 +11,8 @@
   - 等価: `pb2_session_equivalence`（`#[ignore]`、seed 0x6C0A_0051、arm All、114120 tick）で runner と session の digest が一致（0xe464f34bb119e614）。sim-core/src・凍結クレート・sim-race/src は無変更なので既存 digest は動かない。test-fast 879 合格。
   - 写しの配線（sim-session）とテストの配線（tests/phase6b、blue_flag_stage_c、runner）は二重。どちらかを変えたら等価テストを通す。
   - 6D-2（契約 §7）: 計算は Web Worker が開いた時から最大速度で先行し、画面は記録を再生する。操作は一時停止・±1 分・ピットウィンドウへ・次のピットストップへ・X 分へ・計算の先端へ・タイムライン。移動は見る位置を変えるだけで、計算は `step_sim` の積み重ね 1 本。`WasmRace::state_digest` で塊の step と小刻みの step の一致を確認（ネイティブのテストとブラウザ内 `__engview.digestCheck`）。
-  - 限界（測定）: WASM 描画なし 240 tick/s、ネイティブ 1 スレッド 321、8 スレッド 1904。25 分地点まで WASM で約 6 分。原因はシミュレーション本体（sim-speedup §8）。すぐ着くにはネイティブ事前計算の記録が要る（ユーザー判断の候補）。リタイアが出る seed は 60 分レース 20 本（arm All 0x6D0A0001-0C、arm None 0x6D0B0001-08、`sim-session` の example `scan_dnf`）で 0 件、DNF 表示はアプリで未確認。UE は C++ アダプタ未着手のまま（`sim_race_*` は使える）。
+  - 6D-3（契約 §8）: ブラウザ内マルチスレッド。`StepPool::with_spawner`（sim-core、`new` は無変更）、`WasmRace::enable_threads`、`pool_worker.js`、`tools/build-wasm-mt.sh`（nightly + build-std、`pkg-mt`）、`tools/serve_view.py`（COOP/COEP）。使えなければ 1 スレッドに戻る。25:00 まで 15 スレッド 81.8 s、8 スレッド 99 s（1 スレッド約 6 分）。
+  - **未対処の発見**: ネイティブと WASM の race は同じビットではない（tick 3600 の state_digest がネイティブ b80a2cbb331657e8、WASM 7b29238da1cc1b2f、`crates/sim-wasm/examples/race_digest.rs`）。ブラウザで見るレースは受け入れたネイティブのレースと少し違う。原因候補は数学関数の実装差（未確認）。リタイアが出る seed は 60 分レース 20 本（arm All 0x6D0A0001-0C、arm None 0x6D0B0001-08、`sim-session` の example `scan_dnf`）で 0 件、DNF 表示はアプリで未確認。UE は C++ アダプタ未着手のまま（`sim_race_*` は使える）。
 
 - 完了（2026-11-03）
   - S-13b の時間基準: ADR-0012 fixture と同じく知覚遅れ 15 tick を差し引く定義に修正（18a9ff6）。21 tick = 15 + 6 で、ADR-0012 の受け入れ値と同じ。安全コードの変更なし。

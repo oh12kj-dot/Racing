@@ -4,7 +4,58 @@
 // CLAUDE.md §5）。描画側の再生・早送り・移動は、この記録のどこを見るかを変えるだけで、
 // 計算には触れない。よって移動した場合と通常再生はビット一致する（同じ計算そのもの）。
 
-import init, { WasmRace } from '../pkg/sim_wasm.js';
+// Phase 6D-3: スレッドが使える環境（crossOriginIsolated と SharedArrayBuffer、pkg-mt あり）では
+// スレッド付きビルドを使い、車ごとの処理を複数の Web Worker で並列にする（pool_worker.js）。
+// 使えなければ 1 スレッドのビルド（pkg）。どちらも計算は同じで、結果のビットは同じ。
+let WasmRace = null;
+let threadInfo = { threads: 1, build: 'pkg', reason: '' };
+const STACK_SIZE = 2 * 1024 * 1024;
+
+async function loadThreaded(want) {
+  const url = new URL('../pkg-mt/sim_wasm_bg.wasm', import.meta.url);
+  const module = await WebAssembly.compileStreaming(fetch(url));
+  const mod = await import('../pkg-mt/sim_wasm.js');
+  const exports = await mod.default({ module_or_path: module, thread_stack_size: STACK_SIZE });
+  if (!mod.threads_supported()) throw new Error('pkg-mt はスレッドなしのビルド');
+  const memory = exports.memory;
+  const ready = [];
+  self.__simSpawnPoolWorker = (ptr) => {
+    const w = new Worker(new URL('./pool_worker.js', import.meta.url), { type: 'module' });
+    ready.push(
+      new Promise((resolve, reject) => {
+        w.onmessage = (e) => e.data.type === 'ready' && resolve();
+        w.onerror = (e) => reject(new Error(e.message ?? 'pool worker error'));
+      })
+    );
+    w.postMessage({ module, memory, ptr, stackSize: STACK_SIZE });
+  };
+  return { mod, ready, want };
+}
+
+async function createRace(m) {
+  const want = Math.max(1, Math.min(16, m.threads));
+  const canThread = want > 1 && self.crossOriginIsolated && typeof SharedArrayBuffer !== 'undefined';
+  if (canThread) {
+    try {
+      const t = await loadThreaded(want);
+      WasmRace = t.mod.WasmRace;
+      const r = new WasmRace(m.trackJson, m.specText, m.pitText, BigInt(m.seed), m.arm);
+      const n = r.enable_threads(want);
+      // 全ワーカーが走り始めるまで最初の step を出さない（プールの契約）。
+      await Promise.all(t.ready);
+      threadInfo = { threads: n, build: 'pkg-mt', reason: '' };
+      return r;
+    } catch (e) {
+      threadInfo.reason = `スレッドなしに戻した: ${e.message ?? e}`;
+    }
+  } else if (want > 1) {
+    threadInfo.reason = 'crossOriginIsolated でないため 1 スレッド（COOP/COEP ヘッダが要る）';
+  }
+  const mod = await import('../pkg/sim_wasm.js');
+  await mod.default();
+  WasmRace = mod.WasmRace;
+  return new WasmRace(m.trackJson, m.specText, m.pitText, BigInt(m.seed), m.arm);
+}
 
 // 記録の間隔 [sim tick]。姿勢は 10 Hz、タイミングは 2 Hz。
 export const FRAME_EVERY = 6;
@@ -108,8 +159,7 @@ channel.port1.onmessage = () => {
 self.onmessage = async (ev) => {
   const m = ev.data;
   if (m.type === 'start') {
-    await init();
-    race = new WasmRace(m.trackJson, m.specText, m.pitText, BigInt(m.seed), m.arm);
+    race = await createRace(m);
     count = race.vehicle_count();
     stride = race.car_status_stride();
     frameLen = count * (7 + 28);
@@ -127,6 +177,7 @@ self.onmessage = async (ev) => {
       racingLine: race.sample_racing_line(m.lineStep),
       targetSpeed: race.sample_target_speed(m.lineStep),
       trackLength: race.track_length(),
+      threadInfo,
     });
     recordFrame();
     flush(true);

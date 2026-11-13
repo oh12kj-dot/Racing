@@ -41,6 +41,11 @@ const PARAMS = new URLSearchParams(window.location.search);
 const RACE_MODE = PARAMS.get('world') !== 'free';
 const RACE_SEED = BigInt(PARAMS.get('seed') ?? '0x6C0A0051');
 const RACE_ARM = { none: 0, all: 1, odd: 2, even: 3 }[PARAMS.get('arm') ?? 'all'] ?? 1;
+// Phase 6D-3: 計算のスレッド数（`?threads=1` で 1 スレッド）。既定はコア数 - 1（最大 16）。
+// この PC（16 スレッド）で 25 分地点まで: 15 スレッド 82 s、8 スレッド 99 s。
+const RACE_THREADS = Number(
+  PARAMS.get('threads') ?? Math.max(1, Math.min(16, (navigator.hardwareConcurrency || 2) - 1))
+);
 // 再生速度（+ / - キー）。1 フレームの sim tick 上限もこの倍率で増やす。
 const TIME_SCALES = [1, 2, 4, 8, 16, 32, 64];
 // ピットのボックス付近（aoyama_ring.pit.json の box_first_s 3820 から中ほど）。
@@ -172,6 +177,7 @@ async function main() {
       seed: RACE_SEED,
       arm: RACE_ARM,
       lineStep: RACING_LINE_STEP_M,
+      threads: RACE_THREADS,
     });
   } else {
     world = new WasmWorld(json, specText);

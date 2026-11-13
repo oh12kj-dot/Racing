@@ -32,16 +32,21 @@ cd /c/AI/App_Dev/Racing
 # 1) 依存（three のみ。ビルドツールは使わない）
 cd view-engineering && npm install && cd ..
 
-# 2) WASM をビルド
+# 2) WASM をビルド（1 スレッド版。必須）
 wasm-pack build crates/sim-wasm --target web --out-dir ../../view-engineering/pkg --release
 
-# 3) 静的サーバをリポジトリルートで起動
-python -m http.server 8080
+# 2b) スレッド版（任意。レース計算を複数コアで。nightly + rust-src が要る）
+#     rustup toolchain install nightly --profile minimal --component rust-src
+sh tools/build-wasm-mt.sh
+
+# 3) 静的サーバをリポジトリルートで起動（COOP/COEP ヘッダ付き。スレッド版に必要）
+python -I tools/serve_view.py 8080
 ```
 
 ブラウザで <http://localhost:8080/view-engineering/> を開く。
+`python -m http.server` でも動くが、その場合は 1 スレッドになる（タイムラインに理由が出る）。
 
-`view-engineering/pkg/` と `view-engineering/node_modules/` は生成物であり、
+`view-engineering/pkg/`、`pkg-mt/` と `view-engineering/node_modules/` は生成物であり、
 `.gitignore` 済み。コミットしない。ソースから常に再生成できる。
 
 ### ビルドツールを使わない理由
@@ -100,7 +105,8 @@ python -m http.server 8080
 - 再生操作（左下）: 一時停止（Space）、±1 分、ピットウィンドウへ、次のピットストップへ、レース時間 X 分へ、
   計算の先端へ、タイムラインのクリック。再生速度は `+` / `-`（×1〜×64、計算の先端で止まる）。
   計算済みの範囲はすぐ移動できる。先の時刻へは、計算が着くまで進み具合（%、残り秒）を出して待つ。
-  計算は約 150-240 tick/s（実時間の 2.5-4 倍）で、ピットウィンドウ（グリーンから 25 分）までは開いてから約 6 分。
+  スレッド版（[契約 §8](../docs/phase-6d-viewer-wiring.md)）では、ピットウィンドウ（グリーンから 25 分）まで開いてから
+  約 80-100 s（15 / 8 スレッド）。1 スレッドでは約 6 分。`?threads=N` でスレッド数を指定。
 - 確認用: `__engview.digestCheck(t)`（Worker と通常再生の刻みの別インスタンスの `state_digest` を比べる）、`__engview.seek(tick)`。
 
 ---

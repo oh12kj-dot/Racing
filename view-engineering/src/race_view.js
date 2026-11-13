@@ -308,7 +308,10 @@ export class Timeline {
     this.cur.style.left = `${(100 * Math.min(r.viewTick, end)) / end}%`;
     this.pauseBtn.textContent = r.paused ? '▶' : '❚❚';
     const t = (k) => fmtClock((k - g) / 60);
-    const speed = r.rate > 0 ? ` · 計算 ${Math.round(r.rate)} tick/s（実時間の ${(r.rate / 60).toFixed(1)} 倍）` : '';
+    const ti = r.meta.threadInfo ?? { threads: 1 };
+    const speed =
+      (r.rate > 0 ? ` · 計算 ${Math.round(r.rate)} tick/s（実時間の ${(r.rate / 60).toFixed(1)} 倍）` : '') +
+      ` · ${ti.threads} スレッド${ti.reason ? `（${ti.reason}）` : ''}`;
     let text = `見ている ${t(r.viewTick)} / 計算済み ${t(r.edge)}${r.done ? '（完了）' : ''}${speed}`;
     const p = r.pendingProgress;
     if (p !== null) {
