@@ -19,8 +19,9 @@ printf '%s\n' 6b_r2 6b_r1 6b_mixed 6a_r2 6b_t1 6b_t2 6b_t3 6b_t4 6b_t5 6b_t6 6b_
   xargs -P "$jobs" -I{} sh -c '
     : > "$1/running/{}"
     "$0" pb2_{} --ignored --exact --nocapture > "$1/{}.txt" 2>&1
+    code=$?
     rm -f "$1/running/{}"
-    echo "{} exit $? $(grep -m1 "^digest" "$1/{}.txt") $(grep -m1 "^wall_seconds" "$1/{}.txt")"' "$exe" "$out" |
+    echo "{} exit $code $(grep -m1 "^digest" "$1/{}.txt") $(grep -m1 "^wall_seconds" "$1/{}.txt")"' "$exe" "$out" |
   tee "$out/runs.txt"
 for t in "$out"/*.txt; do
   n=$(basename "$t" .txt)

@@ -1,0 +1,21 @@
+== run-replay5 (REPLAY_FROM pb2-accept-6c5, FAILFAST=1)
+12,none exit 0
+races wall 22 s (jobs 8, AUTO off)
+STOPPED BY INTERIM CHECK: after 8,none FAILFAST yes -- races failing 4 (relaxed, 12.2): strategy 4, control 0 (1 to run)
+RUN NOT PASSED
+total wall 49 s
+DONE
+== run-replay4 (REPLAY_FROM pb2-accept-6c4, FAILFAST=1)
+12,none exit 0
+races wall 22 s (jobs 8, AUTO off)
+POOL does it pay: small edge, not shown (relaxed, 12.2): FAIL -- +0.181 places, se 0.143, seeds [0.50, -0.25, 0.33, -0.25, -0.75, 0.17, 0.17, -0.08, 0.33, 1.08, 0.08, 0.83]
+RUN NOT PASSED
+total wall 49 s
+DONE
+== pay set, REPLAY_FROM pb2-accept-6c6
+POOL does it pay: small edge, not shown (relaxed, 12.2): FAIL -- +0.028 places, se 0.222, seeds [0.33, 0.33, -1.17, 0.75, 1.58, -0.58, 0.58, -0.25, -0.83, -0.58, -0.08, 0.25]
+INFO per car: +0.028 places, n 288, sd 2.44
+PAY FAIL
+total wall 26 s
+DONE
+== pb2_6c_pay vs pb2_6c_pool on recorded runs 4-6: identical lines (see session); binary tests: 28 passed, 36 ignored

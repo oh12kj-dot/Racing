@@ -1655,6 +1655,18 @@ fn c6_pool_rows(get: &dyn Fn(u64, &str) -> C6Race) -> (Vec<(String, bool, String
     row("Push share", m[0] / t <= 0.45, format!("{:.1} %", m[0] / t * 100.0));
     row("Normal share", m[1] / t >= 0.40, format!("{:.1} %", m[1] / t * 100.0));
     row("Save share", m[2] / t >= 0.01, format!("{:.1} %", m[2] / t * 100.0));
+    let ((name, pass, detail), info) = c6_pay_row(c6_read);
+    row(&name, pass, detail);
+    drop(row);
+    (rows, info)
+}
+
+/// The "does it pay" row (12.2) and the per-car INFO line, from the half-field races `odd` and
+/// `even` of seeds 1-12 only. The pool prints it among its rows; the one-off check
+/// `pb2_6c_pay` (docs/sim-speedup.md section 13) prints it alone.
+fn c6_pay_row(get: &dyn Fn(u64, &str) -> C6Race) -> ((String, bool, String), String) {
+    let c6_read = get;
+    let seeds: Vec<u64> = (1..=12).collect();
     let mut diffs: Vec<f64> = Vec::new();
     let mut seed_means: Vec<f64> = Vec::new();
     for &n in &seeds {
@@ -1670,14 +1682,25 @@ fn c6_pool_rows(get: &dyn Fn(u64, &str) -> C6Race) -> (Vec<(String, bool, String
     let k = seed_means.len() as f64;
     let m_seed = seed_means.iter().sum::<f64>() / k;
     let se = (seed_means.iter().map(|d| (d - m_seed).powi(2)).sum::<f64>() / (k - 1.0)).sqrt() / k.sqrt();
-    row(
-        "does it pay: small edge, not shown (relaxed, 12.2)",
+    let row = (
+        "does it pay: small edge, not shown (relaxed, 12.2)".to_string(),
         (0.2..=3.0).contains(&m_seed) && m_seed - 2.0 * se >= -0.2,
         format!("{m_seed:+.3} places, se {se:.3}, seeds {seed_means:.2?}"),
     );
     let mean = diffs.iter().sum::<f64>() / diffs.len().max(1) as f64;
     let sd = (diffs.iter().map(|d| (d - mean).powi(2)).sum::<f64>() / diffs.len().max(1) as f64).sqrt();
     let info = format!("INFO per car: {mean:+.3} places, n {}, sd {sd:.2}", diffs.len());
-    drop(row);
-    (rows, info)
+    (row, info)
+}
+
+/// One-off "does it pay" check (docs/sim-speedup.md section 13, opt-in until a contract
+/// preregisters it): the row of 12.2 on the 24 half-field races (`odd`, `even`, seeds 1-12)
+/// in `c6_dir()`, run by `SET=pay tools/accept-run.sh`. Prints the POOL line as the pool does.
+#[test]
+#[ignore = "one-off does-it-pay check, after the races"]
+fn pb2_6c_pay() {
+    let ((name, pass, detail), info) = c6_pay_row(&|n, a| c6_read(n, a));
+    println!("POOL {name}: {} -- {detail}", if pass { "PASS" } else { "FAIL" });
+    println!("{info}");
+    assert!(pass, "does it pay failed");
 }

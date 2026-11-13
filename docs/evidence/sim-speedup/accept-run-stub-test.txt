@@ -1,0 +1,12 @@
+pass: ok (want 'RUN PASS') | RUN PASS (every gate above; the contract's verdict applies)| skipped 0
+6b-fail-ff: ok (want 'after 6b_t3 6B race failed') | STOPPED BY INTERIM CHECK: after 6b_t3 6B race failed (exit 101)|RUN NOT PASSED| skipped 7
+6b-fail-noff: ok (want 'race FAIL: 6b_t3 exit 101') | race FAIL: 6b_t3 exit 101 digest 0x0000000000000001 wall_seconds 0.1|RUN NOT PASSED| skipped 0
+c8: ok (want 'C8 FAIL') | C8 FAIL|RUN NOT PASSED| skipped 0
+interim: ok (want 'FAILFAST yes -- stub row') | STOPPED BY INTERIM CHECK: after 2,odd FAILFAST yes -- stub row|RUN NOT PASSED| skipped 56
+pool: ok (want 'RUN NOT PASSED') | RUN NOT PASSED| skipped 0
+6bpool: ok (want '6B pool FAIL') | RUN NOT PASSED| skipped 0
+armsA: ok (want 'RUN PASS') | RUN PASS (every gate above; the contract's verdict applies)| skipped 0
+pay: ok (want 'PAY PASS') |  skipped 0
+payfail: ok (want 'PAY FAIL') |  skipped 0
+jobs in order: accept 67, arms=all 43, pay 24
+FAILS 0

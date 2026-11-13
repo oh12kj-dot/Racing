@@ -1,6 +1,7 @@
 # Acceptance run time: two proposals (not applied)
 
-Status (2026-11-13): both implemented, neither in use until an acceptance preregisters it.
+Status (2026-11-13): (a) and (b) preregistered by the seventh acceptance (phase-6c-strategy.md
+section 19). (c) and (d) implemented, not in use until a contract preregisters them.
 - (a) interim stop: Opus APPROVED; preregistration text below (sim-speedup.md section 10).
 - (b) perf row on CPU time beside the races: user approval conditional on an unchanged
   judgement; the evidence shows the same verdict (sim-speedup.md section 11), implemented as
@@ -75,3 +76,39 @@ window (laps 16-20 of the R2 set-up), so a short window would measure a differen
 > acceptance races, and the gate `<= 1.10` applies to the ratio all / none of the halves' process
 > CPU times (`tools/speedup/perf-cpu.py`); the wall ratio is printed for information. Evidence that
 > this gives the verdict of the sequential wall-time method: docs/sim-speedup.md section 11.
+
+## (c) One run per commit: the 6B check set and the acceptance in one queue (implemented)
+
+Design and tests: [sim-speedup.md](sim-speedup.md) section 13. It changes the scheduling only: the
+same races, seeds, lengths, criteria and thresholds, the same interim stop and perf row. Saving:
+about 80 min to about 70 min per commit with the current race set. One change of procedure the
+contract must accept: the 6B set no longer runs before the acceptance is frozen; it runs in the
+same queue on the same commit, and the commit is accepted only if both pass.
+
+**Text to copy into the acceptance contract (preregistration).**
+
+> **One run (preregistered).** The 6B check set and the acceptance races run as one queue through
+> `SET=accept FAILFAST=1 PERF=together AUTO=16 tools/accept-run.sh <out> 16` at commit `<commit>`
+> (docs/sim-speedup.md section 13): one build, every race by the built test executable, the
+> acceptance races in the order of the interim stop, then the 18 races of the 6B set, the
+> workspace and fixtures beside the races. The interim stop applies as preregistered, and a
+> failing 6B race also stops the queue. The commit is accepted only if every gate in
+> `<out>/verdict.txt` passes (6C pool, every race, 6B pool, C8, perf, workspace, fixtures) and the
+> contract's own rules accept the result. Races, seeds, lengths, criteria and thresholds are
+> unchanged.
+
+## (d) One-off "does it pay" check (implemented; the user's decision of 2026-11-13)
+
+"Does it pay" is measured once, after a safety acceptance has passed, and again only when the
+strategist changes. The row and its numbers are those of 12.2 (with P1): if only it fails, the
+result goes to the user and is not rerun. About 28 min on this machine (section 13.4).
+
+**Text to copy into the contract.**
+
+> **Does it pay, once (preregistered).** "Does it pay" is not a row of the repeated acceptance.
+> After the acceptance of commit `<commit>` has passed, `SET=pay AUTO=16 tools/accept-run.sh
+> <out> 16` runs the 24 half-field races (`odd`, `even`, seeds 1-12 of that acceptance, full
+> length) and `pb2_6c_pay` prints the row of section 12.2 (`c6_pay_row`, the pool's code). If it
+> fails, the result goes to the user and is not rerun. It is measured again only when the
+> strategist (the code that decides stops and modes) changes; incident and safety fixes do not
+> re-measure it.

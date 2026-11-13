@@ -389,3 +389,62 @@ directly; that, and the criteria proposals of the 6C session, are outside this w
 Requires, before an acceptance uses them: `-P 16` and `AUTO=16` (speed only, results bit-identical;
 no preregistration needed beyond naming the launcher), the interim stop (section 10) and
 `PERF=together` (section 11) preregistered in its contract.
+
+## 13. One run per commit, and the one-off "does it pay" check (2026-11-13)
+
+User decisions (relayed 2026-11-13): no other machine; a small loss of quality is acceptable for
+a large saving. "Does it pay" leaves the repeated acceptance and is measured once, as its own check,
+after a safety acceptance has passed; it is measured again only when the strategist itself changes
+(not after incident or safety fixes). The choice between the shorter acceptance designs (A or C,
+`docs/evidence/sim-speedup/design-options-output.txt`) is the user's and is still open; this section
+holds only what both designs share and changes no verdict.
+
+**13.1 `tools/accept-run.sh` (SET=accept).** One queue for one commit, opt-in until a contract
+preregisters it (sim-speedup-proposals.md (c)):
+- one build; every race runs the built `pb2_acceptance` executable (no cargo per race, no cargo
+  for the interim check, the pool and the 6B pool);
+- the queue holds `1,again`, the strategy arms of `ARMS` (default `all odd even`; design A would
+  use `all`), the 12 controls, then the 6B check set: `6b_r2 6b_r1 6b_mixed 6a_r2` and the twelve
+  T races, `6b_t1_again`, `6b_reg` (the shorter ones last, to fill the tail). The 6B races are
+  those of `target/6b-check.sh`, with the R2 isolation files for C8;
+- the workspace (`tools/test-fast.py`) and the fixtures (the commands of `target/run6c7.sh`) run
+  in the background beside the races; the perf row runs `PERF=together` as in section 11;
+- `FAILFAST=1` stops as section 10, and also after a failing 6B race (its criteria are per race
+  and cannot pass later);
+- `verdict.txt` lists every failed gate (pool rows, any race that exited non-zero, 6B pool, C8,
+  perf, workspace, fixtures) and `RUN PASS` or `RUN NOT PASSED`.
+What is not shared on purpose: `6b_r2` and the perf "none" half are the same race (same digest),
+but `6b_r2` runs with step threads and evaluates criteria, so its CPU time is not the perf half's;
+both run (about one race of work, ~1 min of machine time).
+
+**13.2 One-off "does it pay" check (SET=pay).** The 24 half-field races (`odd`, `even`, seeds 1-12
+of the acceptance's seeds, full length) and `pb2_6c_pay`, which prints the row of 12.2 alone. The
+row is the pool's own code (`c6_pay_row`, moved out of `c6_pool_rows`, so the POOL lines are
+unchanged). On the recorded runs 4-6 it prints exactly the pool's lines (+0.181 FAIL, +0.201 PASS,
++0.028 FAIL). If it fails, it goes to the user and is not rerun (P1 and 12.2).
+
+**13.3 Tests** (`docs/evidence/sim-speedup/accept-run-*.txt`):
+- launcher with a stub executable (`tools/speedup/accept-run-test.sh`, 10 cases, all as expected):
+  pass; a failing 6B race with and without FAILFAST; C8 mismatch; an interim stop; pool and 6B
+  pool failures; `ARMS=all` (43 jobs); the pay set passing and failing;
+- replays of recorded races (`REPLAY_FROM`): run 5 stops after `8,none` on "races failing 4"
+  (as with accept-6c.sh); run 4 runs all 49 and fails only "does it pay"; the pay set on run 6
+  prints +0.028 FAIL;
+- the changed test binary: 28 passed, 36 ignored.
+Not run: a full real run of the combined queue (it needs the whole machine for about 70 minutes,
+and the seventh acceptance was running). The direct-executable race path is the one
+`tools/speedup/digest-check.sh` used for the 6B set of section 18 (18 races, 1055 s).
+
+**13.4 Time on this machine** (from measured numbers: 16 races at once run 3325 race-ticks/s, a
+full race 216 000 ticks takes ~1040 s at that load; a race at 2 threads in the tail runs at 0.9 of
+that rate; build 57 s; the 6B set alone 1055 s):
+
+| run | work (race-ticks) | estimate |
+|---|---:|---:|
+| one run, current 49 races + 6B set + perf (`SET=accept`, jobs 16, AUTO=16) | 13.6 M | ~70 min |
+| one run, design A (`ARMS=all`, 25 races) + 6B set + perf | 8.5 M | ~44 min |
+| one-off pay check (`SET=pay`, 24 races, jobs 16, AUTO=16) | 5.2 M | ~28 min (16 races ~1040 s, then 8 at 2 threads ~580 s, build, pool) |
+
+Before: the 6B set (1055 s) and the acceptance (~58 min) one after the other, about 75-80 min per
+commit; now about 70 min with the current race set. The pay check is one-off: about 28 min once
+per strategist version, not per fix.
