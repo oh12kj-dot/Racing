@@ -206,7 +206,7 @@ impl CubicSpline {
             return 0.0;
         }
         if self.closed {
-            u.rem_euclid(1.0)
+            crate::util::rem_euclid_fast(u, 1.0)
         } else {
             crate::util::saturate(u)
         }
@@ -497,7 +497,7 @@ impl ArcLengthSpline {
             if self.total_length <= EPSILON {
                 0.0
             } else {
-                s.rem_euclid(self.total_length)
+                crate::util::rem_euclid_fast(s, self.total_length)
             }
         } else {
             crate::util::clamp(s, 0.0, self.total_length)
@@ -517,7 +517,7 @@ impl ArcLengthSpline {
         if l <= EPSILON {
             return 0.0;
         }
-        let d = (to_s - from_s).rem_euclid(l);
+        let d = crate::util::rem_euclid_fast(to_s - from_s, l);
         if d > l * 0.5 {
             d - l
         } else {
@@ -672,18 +672,24 @@ impl ArcLengthSpline {
         // ステップをテーブル刻みで制限し、発散を防ぐ。
         let mut s = self.table_s[best_i];
         let max_step = self.avg_ds * 2.0;
+        // `pose_at(s).0` is `position_at(s)` (both `eval_local(locate(u_from_s(s)))`): when the
+        // loop stops on convergence, `s` is the station just evaluated and its position is
+        // reused (docs/sim-speedup.md M3).
+        let mut converged_pos = None;
         for _ in 0..6 {
             let (pos, tan) = self.pose_at(s);
             let g = (pos - p).dot(tan);
             // 1 nm 未満は収束とみなす。トラック座標の要求精度を大きく上回る。
             if g.abs() <= 1.0e-9 {
+                converged_pos = Some(pos);
                 break;
             }
             s = self.wrap_s(s + crate::util::clamp(-g, -max_step, max_step));
         }
+        let pos_s = converged_pos.unwrap_or_else(|| self.position_at(s));
 
         // 精緻化が悪化した場合は粗探索の結果を採用する（安全側に倒す）。
-        if (self.position_at(s) - p).length_squared() <= best_d2 {
+        if (pos_s - p).length_squared() <= best_d2 {
             s
         } else {
             self.table_s[best_i]
@@ -709,9 +715,107 @@ impl ArcLengthSpline {
         if self.is_closed() {
             // 末尾エントリは先頭と同一地点なので、巡回時は除いて重複を避ける。
             let m = (n - 1).max(1) as isize;
-            raw.rem_euclid(m) as usize
+            crate::util::rem_euclid_index(raw, m) as usize
         } else {
             raw.clamp(0, (n - 1) as isize) as usize
+        }
+    }
+}
+
+#[cfg(test)]
+mod closest_s_m3_tests {
+    //! docs/sim-speedup.md M3: `closest_s` with the reused converged position gives the bits of
+    //! the function before (copied verbatim below as the reference).
+    use super::*;
+
+    fn pre_m3_closest_s(sp: &ArcLengthSpline, p: Vec3, hint: Option<f64>) -> f64 {
+        let n = sp.table_pos.len();
+        if n == 0 {
+            return 0.0;
+        }
+        let (mut best_i, mut best_d2) = (0usize, f64::INFINITY);
+        let mut need_full_scan = hint.is_none();
+        if let Some(h) = hint {
+            let window = sp.hint_window_entries() as isize;
+            let center = ArcLengthSpline::lower_index(&sp.table_s, sp.wrap_s(h)) as isize;
+            let mut best_raw = center;
+            for raw in (center - window)..=(center + window) {
+                let i = sp.clamp_or_wrap_index(raw, n);
+                let d2 = (sp.table_pos[i] - p).length_squared();
+                if d2 < best_d2 {
+                    best_d2 = d2;
+                    best_i = i;
+                    best_raw = raw;
+                }
+            }
+            let at_edge = (best_raw - center).abs() >= window;
+            let clamped_at_track_end = !sp.is_closed() && (best_i == 0 || best_i + 1 == n);
+            if at_edge && !clamped_at_track_end {
+                need_full_scan = true;
+            }
+        }
+        if need_full_scan {
+            best_d2 = f64::INFINITY;
+            for (i, &pos) in sp.table_pos.iter().enumerate() {
+                let d2 = (pos - p).length_squared();
+                if d2 < best_d2 {
+                    best_d2 = d2;
+                    best_i = i;
+                }
+            }
+        }
+        let mut s = sp.table_s[best_i];
+        let max_step = sp.avg_ds * 2.0;
+        for _ in 0..6 {
+            let (pos, tan) = sp.pose_at(s);
+            let g = (pos - p).dot(tan);
+            if g.abs() <= 1.0e-9 {
+                break;
+            }
+            s = sp.wrap_s(s + crate::util::clamp(-g, -max_step, max_step));
+        }
+        if (sp.position_at(s) - p).length_squared() <= best_d2 {
+            s
+        } else {
+            sp.table_s[best_i]
+        }
+    }
+
+    #[test]
+    fn closest_s_is_bitwise_the_function_before() {
+        let mut rng = crate::Rng::from_seed(0x5EED_0007);
+        for closed in [true, false] {
+            let pts: Vec<Vec3> = (0..40)
+                .map(|k| {
+                    let a = k as f64 * std::f64::consts::TAU / 40.0;
+                    Vec3::new(
+                        300.0 * a.cos() + 40.0 * (3.0 * a).sin(),
+                        5.0 * (2.0 * a).sin(),
+                        180.0 * a.sin(),
+                    )
+                })
+                .collect();
+            let sp = ArcLengthSpline::with_default_samples(CubicSpline::new(&pts, closed).unwrap());
+            let l = sp.total_length();
+            for k in 0..100_000u32 {
+                let s = rng.range_f64(0.0, l);
+                let base = sp.position_at(s);
+                let p = base
+                    + Vec3::new(
+                        rng.range_f64(-20.0, 20.0),
+                        rng.range_f64(-2.0, 2.0),
+                        rng.range_f64(-20.0, 20.0),
+                    );
+                let hint = match k % 3 {
+                    0 => None,
+                    1 => Some(s),
+                    _ => Some(s + rng.range_f64(-30.0, 30.0)),
+                };
+                assert_eq!(
+                    sp.closest_s(p, hint).to_bits(),
+                    pre_m3_closest_s(&sp, p, hint).to_bits()
+                );
+            }
         }
     }
 }

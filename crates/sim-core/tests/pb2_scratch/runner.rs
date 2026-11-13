@@ -11,7 +11,7 @@ use super::identity as id;
 use super::metrics::{
     self, Aggregates, ContactKind, ContactStats, FollowTracker, Obb, OldLead, PassDetector, TickObs,
 };
-use crate::blue_flag_b2::baseline::{fold_trace, FNV_OFFSET};
+use crate::blue_flag_b2::baseline::{fold_trace, FnvSink, FNV_OFFSET};
 use crate::blue_flag_stage_c::wiring::StageCWiring;
 use crate::phase5_incidents::{
     heading_error, wheel_beyond, ContactTick, IncidentTracker, OvertakeDetector,
@@ -1810,6 +1810,10 @@ pub fn run(opts: &RunOptions) -> RunResult {
         let p: Vec<u64> = v.split(',').map(|x| x.parse().unwrap()).collect();
         (p[0], p[1], p[2])
     });
+    let hash_every: Option<u64> = std::env::var("PB2_HASH_EVERY")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .filter(|&n| n > 0);
     for _ in 0..opts.ticks {
         let tick = world.sim_tick();
         // Race control, authority, delivery (production orchestration).
@@ -1924,7 +1928,9 @@ pub fn run(opts: &RunOptions) -> RunResult {
             .map(|i| rc.is_held(i).then_some(STATIONARY_HOLD))
             .collect();
         let diag_tick = world.sim_tick();
-        world.step_sim_tick_with_overrides(&overrides);
+        sim_core::prof::time(sim_core::prof::Slot::Harness0, || {
+            world.step_sim_tick_with_overrides(&overrides)
+        });
         ticks_run += 1;
         if let Some(d) = diag6a.as_mut() {
             // Observes the state after the step, labelled with the pre-step tick (the
@@ -2011,10 +2017,17 @@ pub fn run(opts: &RunOptions) -> RunResult {
         let statuses: Vec<YieldStatus> = (0..N).map(|i| status_of(&world, i)).collect();
 
         // Digest: the full trace of the fixtures plus the yielding status and the batch.
-        fold_trace(&world, &mut hash);
-        let extra = format!("{:?}|{:?}", batch, statuses);
-        for byte in extra.bytes() {
-            hash = (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+        sim_core::prof::time(sim_core::prof::Slot::Harness2, || {
+            fold_trace(&world, &mut hash);
+            // docs/sim-speedup.md O2: the same bytes as `format!("{:?}|{:?}", batch, statuses)`.
+            write!(FnvSink(&mut hash), "{:?}|{:?}", batch, statuses).expect("FnvSink");
+        });
+        // docs/sim-speedup.md section 8: `PB2_HASH_EVERY = n` prints the running digest every
+        // n ticks (read-only; for finding where two runs part).
+        if let Some(every) = hash_every {
+            if tick % every == 0 {
+                println!("HASHAT {tick} {hash:#018x}");
+            }
         }
 
         // Phase 6B procedure diagnostics D1-D3 (read-only; contract 10.1):
@@ -2703,6 +2716,17 @@ pub fn run(opts: &RunOptions) -> RunResult {
         t.finish(world.sim_tick(), &mut agg);
     }
     let wall = started_at.elapsed().as_secs_f64();
+    if sim_core::prof::ENABLED {
+        // docs/sim-speedup.md: harness0 = the whole World step, harness2 = the digest fold.
+        for (name, ns, calls) in sim_core::prof::snapshot() {
+            println!(
+                "PROF {name} {:.3} s calls {calls} ({:.1} us/call, {:.1}% of wall)",
+                ns as f64 * 1e-9,
+                if calls > 0 { ns as f64 * 1e-3 / calls as f64 } else { 0.0 },
+                ns as f64 * 1e-7 / wall
+            );
+        }
+    }
 
     // ------------------------------------------------------------------ summary
     let final_statuses: Vec<YieldStatus> = (0..N).map(|i| status_of(&world, i)).collect();

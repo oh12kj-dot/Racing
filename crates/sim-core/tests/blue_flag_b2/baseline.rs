@@ -94,10 +94,27 @@ impl Holds {
 
 /// FNV-1a fold of one tick of every car's full state and Driver outputs (the same
 /// fields the B1 transport trace hashes; none of them involves the B2 telemetry).
+/// FNV-1a over the bytes written to it: `write!(FnvSink(&mut h), ..)` folds exactly the bytes
+/// `format!(..)` would produce, without building the `String` (docs/sim-speedup.md O2).
+pub struct FnvSink<'a>(pub &'a mut u64);
+
+impl std::fmt::Write for FnvSink<'_> {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        let mut h = *self.0;
+        for byte in s.bytes() {
+            h = (h ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+        }
+        *self.0 = h;
+        Ok(())
+    }
+}
+
 pub fn fold_trace(world: &World, hash: &mut u64) {
+    use std::fmt::Write as _;
     for (i, entry) in world.vehicles().iter().enumerate() {
         let driver = world.driver(VehicleId(i)).unwrap();
-        let sample = format!(
+        write!(
+            FnvSink(hash),
             "{:?}|{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
             entry.vehicle.state(),
             entry.coord,
@@ -109,10 +126,8 @@ pub fn fold_trace(world: &World, hash: &mut u64) {
             driver.traffic(),
             driver.driver_state(),
             driver.gap()
-        );
-        for byte in sample.bytes() {
-            *hash = (*hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
-        }
+        )
+        .expect("FnvSink never fails");
     }
 }
 

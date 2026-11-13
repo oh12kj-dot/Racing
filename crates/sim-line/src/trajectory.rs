@@ -277,7 +277,7 @@ impl Trajectory {
         let st = &self.stations;
         let s = st.wrap_s(s);
         let x = s / st.step;
-        let i0 = x.floor() as isize;
+        let i0 = crate::floor_index(x);
         let f = x - i0 as f64;
         let p0 = self.lateral[st.wrap_index(i0 - 1)];
         let p1 = self.lateral[st.wrap_index(i0)];

@@ -92,11 +92,45 @@ pub fn approach_exponential(current: f64, target: f64, time_constant: f64, dt: f
     current + (target - current) * alpha
 }
 
+/// `x.rem_euclid(m)` with the same bits for every `x` and `m`, without the CRT `fmod` call on
+/// the common sub-domains (`docs/sim-speedup.md` O1). For `m > 0`:
+/// - `x` in `[0, m)`: `fmod(x, m) = x`, so the result is `x` (also for `-0.0`).
+/// - `x` in `[m, 2m)`: `fmod(x, m) = x - m`, which the subtraction gives exactly (Sterbenz).
+/// - `x` in `(-m, 0)`: `fmod(x, m) = x` and `rem_euclid` returns `x + m`, the same expression.
+///
+/// Everything else (larger `|x|`, non-finite values, `m <= 0` or NaN) is `x.rem_euclid(m)`.
+#[inline]
+pub fn rem_euclid_fast(x: f64, m: f64) -> f64 {
+    if m > 0.0 {
+        if x >= 0.0 {
+            if x < m {
+                return x;
+            }
+            if x < m + m {
+                return x - m;
+            }
+        } else if x > -m {
+            return x + m;
+        }
+    }
+    x.rem_euclid(m)
+}
+
+/// `i.rem_euclid(n)` for `n > 0` with a fast path for `i` in `[0, n)` (same value).
+#[inline]
+pub fn rem_euclid_index(i: isize, n: isize) -> isize {
+    if n > 0 && i >= 0 && i < n {
+        i
+    } else {
+        i.rem_euclid(n)
+    }
+}
+
 /// 角度を `(-PI, PI]` へ正規化する。
 #[inline]
 pub fn wrap_angle(a: f64) -> f64 {
     // rem_euclid で [0, TAU) にしてから (-PI, PI] へ移す。
-    let mut w = a.rem_euclid(TAU);
+    let mut w = rem_euclid_fast(a, TAU);
     if w > PI {
         w -= TAU;
     }

@@ -1,0 +1,138 @@
+"""Daily test suite in parallel (docs/sim-speedup.md section 8, tier 1).
+
+Runs exactly what `cargo test --release --workspace` runs, the same binaries with the same
+arguments, but the test executables side by side instead of one after another:
+  1. `cargo test --release --workspace --no-run --message-format=json` builds every test target
+     and lists its executable;
+  2. each executable runs in its package directory (as cargo does), with CARGO_MANIFEST_DIR set,
+     longest first (durations remembered in target/test-fast-times.json);
+  3. the doc-tests run at the same time through `cargo test --release --workspace --doc`.
+Exit status 0 only if every binary and the doc-tests pass. A binary with wall-clock budget
+asserts (TIMED) that fails under the parallel load is rerun alone afterwards. Extra arguments after `--` go to
+every test binary (for example `-- --include-ignored`).
+
+Usage: python -I tools/test-fast.py [-j JOBS] [-- test-binary args]
+"""
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TIMES = os.path.join(ROOT, "target", "test-fast-times.json")
+# Test targets whose tests assert wall-clock budgets (grep of `elapsed` next to `assert` in
+# crates/*/tests and src, 2026-11-13). Keep in step when such a test is added.
+TIMED = {
+    "family/test", "line/test", "world_ai/test", "track/test", "io/test", "perf_budget/test",
+    "scenarios/test", "spline/test", "driver/test", "rng_util/test",
+    "task4_7_perf_before_after/test", "core/test",
+}
+
+
+def main():
+    args = sys.argv[1:]
+    extra = []
+    if "--" in args:
+        i = args.index("--")
+        args, extra = args[:i], args[i + 1:]
+    jobs = max(1, (os.cpu_count() or 2) // 2)
+    if len(args) >= 2 and args[0] == "-j":
+        jobs = int(args[1])
+    t0 = time.time()
+    build = subprocess.run(
+        ["cargo", "test", "--release", "--workspace", "--no-run", "--message-format=json"],
+        cwd=ROOT, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+    if build.returncode != 0:
+        sys.stderr.write(build.stderr)
+        print("BUILD FAILED")
+        return 1
+    tests = []
+    for line in build.stdout.splitlines():
+        try:
+            m = json.loads(line)
+        except ValueError:
+            continue
+        if m.get("reason") == "compiler-artifact" and m.get("executable") and \
+                m.get("profile", {}).get("test"):
+            name = "%s/%s" % (m["target"]["name"], "+".join(m["target"]["kind"]))
+            tests.append((name, m["executable"], os.path.dirname(m["manifest_path"])))
+    t_build = time.time() - t0
+    try:
+        with open(TIMES, encoding="utf-8") as f:
+            past = json.load(f)
+    except (OSError, ValueError):
+        past = {}
+    tests.sort(key=lambda t: -past.get(t[0], 1.0e9))
+
+    results = {}
+    lock = threading.Lock()
+
+    def run(t):
+        name, exe, cwd = t
+        env = dict(os.environ, CARGO_MANIFEST_DIR=cwd)
+        s = time.time()
+        p = subprocess.run([exe] + extra, cwd=cwd, env=env, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        d = time.time() - s
+        with lock:
+            results[name] = (p.returncode, d, p.stdout + p.stderr)
+        return name
+
+    def doc():
+        s = time.time()
+        p = subprocess.run(["cargo", "test", "--release", "--workspace", "--doc"],
+                           cwd=ROOT, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        with lock:
+            results["doc-tests"] = (p.returncode, time.time() - s, p.stdout + p.stderr)
+
+    t1 = time.time()
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        futs = [pool.submit(doc)] + [pool.submit(run, t) for t in tests]
+        for f in futs:
+            f.result()
+    t_run = time.time() - t1
+
+    # Binaries with wall-clock budget asserts: a failure under the parallel load is run again,
+    # alone and one after another (the condition `cargo test` gives them). A failure alone is a
+    # failure; every rerun is printed.
+    by_name = {t[0]: t for t in tests}
+    reruns = [n for n in sorted(results) if n in TIMED and results[n][0] != 0]
+    for n in reruns:
+        print("rerun alone (wall-clock budget test under parallel load): " + n)
+        run(by_name[n])
+    t_run = time.time() - t1
+
+    passed = failed = ignored = 0
+    bad = []
+    for name, (code, d, out) in sorted(results.items()):
+        for line in out.splitlines():
+            if line.startswith("test result:"):
+                w = line.replace(";", "").split()
+                passed += int(w[3])
+                failed += int(w[5])
+                ignored += int(w[7])
+        if code != 0:
+            bad.append(name)
+            sys.stdout.write("==== %s (exit %d)\n%s\n" % (name, code, out[-6000:]))
+    past.update({n: r[1] for n, r in results.items() if n != "doc-tests"})
+    os.makedirs(os.path.dirname(TIMES), exist_ok=True)
+    with open(TIMES, "w", encoding="utf-8") as f:
+        json.dump(past, f, indent=0, sort_keys=True)
+    slow = sorted(results.items(), key=lambda kv: -kv[1][1])[:3]
+    print("slowest: " + ", ".join("%s %.1f s" % (n, r[1]) for n, r in slow))
+    print("binaries %d + doc-tests; passed %d failed %d ignored %d; build %.0f s, run %.0f s "
+          "(-j %d)" % (len(tests), passed, failed, ignored, t_build, t_run, jobs))
+    if bad:
+        print("FAILED: " + " ".join(bad))
+        return 1
+    print("ALL PASSED")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

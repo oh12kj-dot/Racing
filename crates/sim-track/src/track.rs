@@ -292,12 +292,11 @@ impl Track {
             return (0, 0, 0.0);
         }
         let spacing = Self::FRAME_SPACING_M;
-        let raw_idx = (s / spacing).floor();
-        let mut idx = if raw_idx.is_finite() && raw_idx > 0.0 {
-            raw_idx as usize
-        } else {
-            0
-        };
+        // M4 (docs/sim-speedup.md): `floor(q) > 0` is `q >= 1`, and for finite `q > 0`
+        // truncation is `floor`, so `q as usize` is the same index without the CRT `floor`
+        // (`q` in `(0, 1)` truncates to 0 as before).
+        let q = s / spacing;
+        let mut idx = if q.is_finite() && q > 0.0 { q as usize } else { 0 };
         if idx > n - 2 {
             idx = n - 2;
         }
@@ -352,6 +351,19 @@ impl Track {
         }
     }
 
+    /// `(frame_at(s).position, frame_at(s).tangent)`, bit for bit, without the rest of the
+    /// frame (`docs/sim-speedup.md` M2): the same expressions on the same bracket.
+    #[inline]
+    fn frame_pos_tan(&self, s: f64) -> (Vec3, Vec3) {
+        let s = self.wrap_s(s);
+        let (i, j, f) = self.frame_bracket(s);
+        let position = self.frame_pos[i].lerp(self.frame_pos[j], f);
+        let tangent = self.frame_tangent[i]
+            .lerp(self.frame_tangent[j], f)
+            .normalize();
+        (position, tangent)
+    }
+
     /// トラック座標 -> ワールド座標。
     /// `position(s) + lateral(s) * t`（バンクにより t に応じて標高も変わる）。
     pub fn track_to_world(&self, c: TrackCoord) -> Vec3 {
@@ -365,11 +377,14 @@ impl Track {
     /// 返す（収束済みの結果はビット単位で不変）。非有限の `g` も触らない。
     fn newton_fallback(&self, p: Vec3, mut s: f64, max_step: f64) -> f64 {
         for _ in 0..8 {
-            let f = self.frame_at(s);
-            let g = (f.position - p).dot(f.tangent);
+            // M2: the convergence test needs only position and tangent; the full frame (same
+            // `s`, so the same bits) only when the step is taken.
+            let (position, tangent) = self.frame_pos_tan(s);
+            let g = (position - p).dot(tangent);
             if g.abs() <= 1.0e-9 || !g.is_finite() {
                 break;
             }
+            let f = self.frame_at(s);
             let t = (p - f.position).dot(f.lateral);
             let slope = (1.0 - f.curvature * t).max(0.25);
             s = self.wrap_s(s + clamp(-g / slope, -max_step, max_step));
@@ -386,8 +401,8 @@ impl Track {
         let mut s = self.centerline.closest_s(p, hint);
         let max_step = Self::FRAME_SPACING_M * 8.0;
         for _ in 0..8 {
-            let f = self.frame_at(s);
-            let g = (f.position - p).dot(f.tangent);
+            let (position, tangent) = self.frame_pos_tan(s);
+            let g = (position - p).dot(tangent);
             if g.abs() <= 1.0e-9 {
                 break;
             }
@@ -411,8 +426,8 @@ impl Track {
         let max_step = Self::FRAME_SPACING_M * 8.0;
         let mut iterations = 0u32;
         for _ in 0..8 {
-            let f = self.frame_at(s);
-            let g = (f.position - p).dot(f.tangent);
+            let (position, tangent) = self.frame_pos_tan(s);
+            let g = (position - p).dot(tangent);
             if g.abs() <= 1.0e-9 {
                 break;
             }
