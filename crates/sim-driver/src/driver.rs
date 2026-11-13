@@ -1165,6 +1165,11 @@ impl Driver {
     pub fn gap_speeds(&self) -> (f64, f64) {
         self.planner.gap_speeds()
     }
+    /// The parts of the planner's free target, `[v_cap_eff, corner margin, v_horizon, v_pace,
+    /// offset-path cap]` [m/s] (read-only telemetry).
+    pub fn free_parts(&self) -> [f64; 5] {
+        self.planner.free_parts()
+    }
     /// `(v_safe, the car that sets it)` of the latest update [m/s] (read-only telemetry).
     pub fn safe_bound(&self) -> (f64, Option<u32>) {
         self.last_v_safe
@@ -1286,8 +1291,11 @@ impl Driver {
     /// `false` leaves Assess/Pressure, the room obligation, REJOIN and every safety layer on.
     pub fn set_attack_commits_enabled(&mut self, enabled: bool) {
         self.attack_commits_enabled = enabled;
-        // Overtaking v2 S2 (docs/overtaking-v2.md 6.13) rides on this switch until an acceptance.
+        // Overtaking v2 S2 and S4 (docs/overtaking-v2.md 6.13, 6.15) ride on this switch until an
+        // acceptance.
         self.lead_model.set_slow_allowance(enabled);
+        self.planner.set_gap_floor_at_lead(enabled);
+        self.engagement.set_live_abort(enabled);
     }
     /// See [`Driver::set_attack_commits_enabled`].
     pub fn attack_commits_enabled(&self) -> bool {

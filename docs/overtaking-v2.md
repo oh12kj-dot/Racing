@@ -581,6 +581,49 @@ arrived slow), corners 0.06 s.
   at those ticks, then the rule, then Stage 0 again. The engagement entry (Assess -> Pressure needs held-up
   evidence the comfort gap hides) must be redesigned with it.
 
+### 6.15 The limiter found; S4 and S5; races; whole-design review (Opus)
+
+**Planner telemetry** (`Driver::free_parts`: profile cap, corner margin, braking horizon, pace, offset-path
+cap). "Free target below solo" in braking zones was a measurement artefact (the target always leads the
+actual speed there, solo too). The real loss: in ordinary Following the **comfort-gap law** brakes the
+follower harder than the lead into the corner to reopen its 0.4-0.9 s gap (s 1443-1453: target 39 against
+free 44-47 m/s); it reaches the apex 5 m/s slower than solo and loses again on the exit. The same law
+hides the "held up" evidence Pressure needs. (The "loses exactly its advantage per lap" measure of 6.13 is
+circular for a car that never passes; dropped.)
+
+**Rulings (Opus; frozen `sim-driver`; behind `set_attack_commits_enabled`, default off):**
+- **S4:** the gap law never asks for less than the lead's own speed (`v_G >= v_lead`). Stage 0: the
+  follower engages (Pressure and Attack most of the time at 1.5-2.5 s/lap), settles at 0.32-0.34 s
+  (was 0.5-0.7 s), 15-29 attacks.
+- **S5:** past its precomputed station an attack ends only when the lines actually meet (inside the half
+  widths plus side clearance) or 150 m beyond it. Stage 0: first pass at 1.5 s/lap (braking 0.6/0.8), none
+  at 1.0. Fixtures S-03/04/09/10 pass (S-04 on its first attack, no incident).
+- I2 (late braking) re-tried with S4: no effect, reverted. S3 refuted (6.14).
+
+**Exploration (seeds `0x0E20_0011..14`, S2 + S4 + S5, commits on; evidence `stage1-s4s5.txt`):**
+
+| Seed | Attacks | Alongside | Passes (braking) | Pair contacts | Criteria failing |
+|---|---:|---:|---|---:|---|
+| 17 (mixed) | 506 | 10 | 4 (3) | 11 minor | 11, 2, 3 |
+| 18 (mixed) | 522 | 18 | 1 (1) | 14 minor | 11, 12, 4 |
+| 19 (R2) | 416 | 3 | 2 (0) | 13 minor | 11, 12, 2, 3 |
+| 20 (R2) | 547 | 5 | 1 (0) | 9 minor | 11, 12, 2 |
+
+Mean 2.0 passes per race (band 4-40); **incident criteria fail in all four** (limit 1 of 4). Lap-time rows
+pass (median spread 1.3-1.8 %). Default races unchanged (test-fast 887/0).
+
+**Whole-design review (two failures of revised Stage 1; stop rule).**
+- What works now: the follower engages and attacks, and passes start to happen (S4, S5).
+- What fails: an attacker commits about 500 times per race, from 6-14 m with no actual closing, and most
+  attempts end in an abort near the lead: excursions (criteria 11, 12), rear-end touches (2), bunching (3).
+  Real attackers commit rarely and only with a run; the commit rule here (potential pace `A_str`, any
+  distance inside the tow window) is the mismatch, now exposed because the follower is close.
+- Next (one rule, preregistered before any seed): **commit only with an actual run**: measured closing
+  over the last 0.5 s at least `A_MIN` and a bumper gap small enough to reach overlap before the corner's
+  braking point at that closing; otherwise stay in Pressure. Then Stage 0 (no worse at 1.5 s/lap), the
+  fixtures, then exploration with the 6.12 rows. If that fails too, the safety model for an engaged pair
+  needs its own contract (a racing-proximity mode), which is a design decision for the user.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter

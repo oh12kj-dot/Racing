@@ -273,7 +273,7 @@ fn stage0_passing_threshold() {
                         if trace_left > 0 && dl * 60.0 > 0.002 {
                             trace_left -= 1;
                             println!(
-                                "WHY delta {delta:.1} tick {tick} s {:.0} sec {k} gap {gap_s:.2}s v {vf:.1} solo {vs:.1} free {v_free:.1} tgt {v_tgt:.1} safe {:.1} th {:.2} br {:.2} mode {:?} off {} cd {:.3} cause {cause}",
+                                "WHY delta {delta:.1} tick {tick} s {:.0} sec {k} gap {gap_s:.2}s v {vf:.1} solo {vs:.1} free {v_free:.1} tgt {v_tgt:.1} safe {:.1} th {:.2} br {:.2} mode {:?} off {} cd {:.3} cause {cause} parts {:?}",
                                 f.coord.s.rem_euclid(len),
                                 dr.safe_bound().0,
                                 dr.last_input().throttle,
@@ -281,6 +281,7 @@ fn stage0_passing_threshold() {
                                 dr.intent().mode,
                                 dr.plan().offset.is_some(),
                                 w.aero_wake(VehicleId(1)).map_or(1.0, |x| x.cd_mult),
+                                dr.free_parts().map(|x| (x * 10.0).round() / 10.0),
                             );
                         }
                     }

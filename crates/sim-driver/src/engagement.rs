@@ -335,6 +335,9 @@ pub const ABORT_RETURN_MARGIN_M: f64 = 2.0;
 pub const RETURN_AHEAD_MARGIN_M: f64 = 2.0;
 /// Ticks of the dwell after an Abort return before Pressure resumes (3 s).
 pub const ABORT_DWELL_TICKS: u64 = 180;
+/// The longest an attack runs past its precomputed station while the lines are still apart [m]
+/// (overtaking v2 S5).
+pub const ATTACK_EXTEND_MAX_M: f64 = 150.0;
 /// The closing speed below which an aborting attacker may return behind the lead [m/s]
 /// (overtaking v2 R1).
 pub const ABORT_RETURN_CLOSING_MPS: f64 = 0.5;
@@ -561,6 +564,8 @@ pub(crate) struct EngagementMachine {
     target: Option<f64>,
     /// Partition points of gate G, built on first use.
     table: Option<KnotTable>,
+    /// Overtaking v2 S5: the attack ends past its station only when the lines meet.
+    live_abort: bool,
 }
 
 impl EngagementMachine {
@@ -579,7 +584,13 @@ impl EngagementMachine {
             closing: VecDeque::with_capacity(T_CLOSE_TICKS),
             target: None,
             table: None,
+            live_abort: false,
         }
+    }
+
+    /// Overtaking v2 S5 (docs/overtaking-v2.md 6.15).
+    pub(crate) fn set_live_abort(&mut self, on: bool) {
+        self.live_abort = on;
     }
 
     pub(crate) fn belief(&self) -> Option<EngagementBelief> {
@@ -1316,7 +1327,16 @@ impl EngagementMachine {
                 // An anomalous opponent ends the pass at once. At the conflict station, and
                 // every tick after it: abort unless Complete (above) or Q holds.
                 let anomalous = env.pred.model.is_anomalous(opp.id);
-                if anomalous || (st.abort_remaining <= 0.0 && !q) {
+                // Overtaking v2 S5 (docs/overtaking-v2.md 6.15): past the precomputed station the
+                // attack ends only when the lines actually meet (laterally inside the two half
+                // widths plus the side clearance) or `ATTACK_EXTEND_MAX_M` beyond it.
+                let lines_met = if self.live_abort {
+                    lateral_gap < env.ego_half_width + opp_hw + SIDE_CLEARANCE_M
+                        || st.abort_remaining < -ATTACK_EXTEND_MAX_M
+                } else {
+                    true
+                };
+                if anomalous || (st.abort_remaining <= 0.0 && !q && lines_met) {
                     phase = EngagementPhase::Abort;
                     self.set_phase(phase, i.tick);
                     self.counters.aborts = self.counters.aborts.saturating_add(1);

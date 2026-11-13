@@ -333,6 +333,11 @@ pub struct Planner {
     /// The late-braking factor on the planning decel `a_min` on the attack line (Phase 5 A+B
     /// Amendment R1). `None` (the default) changes nothing.
     late_braking: Option<f64>,
+    /// The parts of the free target of the latest update (read-only telemetry, overtaking v2):
+    /// `[v_cap_eff, corner margin, v_horizon, v_pace, offset-path cap]` [m/s].
+    last_free_parts: [f64; 5],
+    /// Overtaking v2 S4: the gap law's speed is floored at the lead's speed.
+    gap_floor_at_lead: bool,
     /// The car's own designed lateral gain table (spec, precision). When set,
     /// [`Planner::interrupt_with_settling`] bounds the settling time by its closed-loop
     /// bandwidth above the blend start speed (Amendment 2 item 3). `None` (the default) is
@@ -391,6 +396,11 @@ impl Planner {
 
     /// Sets the late-braking factor for the next update (attack line, Attack and Alongside
     /// only; Amendment R1): `a_min` is scaled, never `v_cap`.
+    /// Overtaking v2 S4: floor the gap law's speed at the lead's speed.
+    pub(crate) fn set_gap_floor_at_lead(&mut self, on: bool) {
+        self.gap_floor_at_lead = on;
+    }
+
     pub(crate) fn set_late_braking(&mut self, f: Option<f64>) {
         self.late_braking = f;
     }
@@ -408,6 +418,12 @@ impl Planner {
     /// `v_gap < v_free`. `(0, +inf)` before the first update.
     pub fn gap_speeds(&self) -> (f64, f64) {
         self.last_gap_speeds
+    }
+
+    /// `[v_cap_eff, corner margin, v_horizon, v_pace, offset-path cap]` of the latest update
+    /// [m/s] (read-only telemetry).
+    pub fn free_parts(&self) -> [f64; 5] {
+        self.last_free_parts
     }
 
     /// 現在の横経路とその所有者（なければ `None`）。
@@ -711,6 +727,7 @@ impl Planner {
             .min(v_cap_eff * corner_margin)
             .min(v_horizon)
             .min(v_pace);
+        let mut v_path_cap = f64::INFINITY;
 
         // TASK-4-4 A-4（是正 5）: オフセット経路の曲率が基準線より大きいときだけ、
         // その地点で許される横加速度から `v_target` を絞る。`v_cap` 自体は変えない
@@ -723,8 +740,10 @@ impl Planner {
                     / kappa_path.abs())
                 .sqrt();
                 v_target = v_target.min(v_path_lat);
+                v_path_cap = v_path_lat;
             }
         }
+        self.last_free_parts = [v_cap_eff, v_cap_eff * corner_margin, v_horizon, v_pace, v_path_cap];
 
         // --- 他車との相互作用（ADR-0011 §3）---
         //
@@ -736,7 +755,16 @@ impl Planner {
         // 不完全な TrafficView が保持時間を超えたときは `stale_cap`（知覚速度）で頭打ち（監査 N3）。
         let v_free_base = v_target;
         let v_gap = match interaction.lead {
-            Some(lead) if intent.mode == DriverMode::Following => law.speed(&lead, v).max(0.0),
+            // Overtaking v2 S4 (docs/overtaking-v2.md 6.15): with the floor set, the gap law never
+            // asks for less than the lead's own speed.
+            Some(lead) if intent.mode == DriverMode::Following => {
+                let v_g = law.speed(&lead, v).max(0.0);
+                if self.gap_floor_at_lead {
+                    v_g.max(lead.speed)
+                } else {
+                    v_g
+                }
+            }
             _ => f64::INFINITY,
         };
         v_target = v_target
