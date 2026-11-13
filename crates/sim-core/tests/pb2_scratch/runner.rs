@@ -1634,6 +1634,23 @@ pub fn run(opts: &RunOptions) -> RunResult {
     } else {
         world_with_line()
     };
+    // docs/sim-speedup.md section 9: `SIM_THREADS = n` runs the per-car phases on n threads
+    // (speed only; the digest is the same bits).
+    let mut step_pool = std::env::var("SIM_THREADS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|&n| n > 1)
+        .map(|n| std::sync::Arc::new(sim_core::pool::StepPool::new(n)));
+    // `SIM_THREADS_AUTO = "cores,dir"`: every 600 ticks the pool is resized to
+    // cores / (entries in dir), between 1 and 8 (the launcher keeps one entry per running race).
+    let auto_threads: Option<(usize, PathBuf)> = std::env::var("SIM_THREADS_AUTO")
+        .ok()
+        .and_then(|v| {
+            let (c, d) = v.split_once(',')?;
+            Some((c.trim().parse().ok()?, PathBuf::from(d.trim())))
+        });
+    let mut cur_threads = step_pool.as_ref().map_or(1, |p| p.threads());
+    world.set_step_pool(step_pool.clone());
     // Phase 6A: before any spawn; `None` leaves the World untouched.
     world.set_consumables(opts.consumables);
     if opts.pits {
@@ -1752,6 +1769,11 @@ pub fn run(opts: &RunOptions) -> RunResult {
     let mut last_contact_tick = vec![u64::MAX; N * N];
     let mut contacts = ContactStats::default();
     let mut hash = FNV_OFFSET;
+    // docs/sim-speedup.md section 9: with a step pool the digest texts are hashed on their own
+    // thread (not with PB2_HASH_EVERY, which reads the running hash).
+    let mut piped = ((step_pool.is_some() || auto_threads.is_some())
+        && std::env::var("PB2_HASH_EVERY").is_err())
+        .then(|| crate::blue_flag_b2::baseline::PipedFnv::new(FNV_OFFSET));
     let mut ticks_run = 0u64;
     let mut green_tick: Option<u64> = None;
 
@@ -1816,6 +1838,18 @@ pub fn run(opts: &RunOptions) -> RunResult {
         .filter(|&n| n > 0);
     for _ in 0..opts.ticks {
         let tick = world.sim_tick();
+        if let Some((cores, dir)) = auto_threads.as_ref() {
+            if tick % 600 == 0 {
+                let running = std::fs::read_dir(dir).map_or(1, |d| d.count()).max(1);
+                let want = (cores / running).clamp(1, 8);
+                if want != cur_threads {
+                    step_pool = (want > 1)
+                        .then(|| std::sync::Arc::new(sim_core::pool::StepPool::new(want)));
+                    world.set_step_pool(step_pool.clone());
+                    cur_threads = want;
+                }
+            }
+        }
         // Race control, authority, delivery (production orchestration).
         let snapshots: Vec<CarSnapshot> = world
             .vehicles()
@@ -2018,9 +2052,33 @@ pub fn run(opts: &RunOptions) -> RunResult {
 
         // Digest: the full trace of the fixtures plus the yielding status and the batch.
         sim_core::prof::time(sim_core::prof::Slot::Harness2, || {
-            fold_trace(&world, &mut hash);
-            // docs/sim-speedup.md O2: the same bytes as `format!("{:?}|{:?}", batch, statuses)`.
-            write!(FnvSink(&mut hash), "{:?}|{:?}", batch, statuses).expect("FnvSink");
+            match piped.as_ref() {
+                Some(piped) => {
+                    // docs/sim-speedup.md section 9: the same texts, formatted on the pool (or
+                    // in order without one) and hashed in order on the hasher thread.
+                    let nv = world.vehicles().len();
+                    let mut bufs = piped.buffers();
+                    bufs.resize_with(nv + 1, String::new);
+                    {
+                        let (cars, rest) = bufs.split_at_mut(nv);
+                        let text = |i: usize, b: &mut String| {
+                            crate::blue_flag_b2::baseline::trace_text(&world, i, b)
+                        };
+                        match step_pool.as_deref() {
+                            Some(pool) => pool.run_slots(cars, &text),
+                            None => cars.iter_mut().enumerate().for_each(|(i, b)| text(i, b)),
+                        }
+                        rest[0].clear();
+                        write!(rest[0], "{:?}|{:?}", batch, statuses).expect("String");
+                    }
+                    piped.push(bufs);
+                }
+                None => {
+                    fold_trace(&world, &mut hash);
+                    // docs/sim-speedup.md O2: the same bytes as `format!("{:?}|{:?}", batch, statuses)`.
+                    write!(FnvSink(&mut hash), "{:?}|{:?}", batch, statuses).expect("FnvSink");
+                }
+            }
         });
         // docs/sim-speedup.md section 8: `PB2_HASH_EVERY = n` prints the running digest every
         // n ticks (read-only; for finding where two runs part).
@@ -2711,6 +2769,9 @@ pub fn run(opts: &RunOptions) -> RunResult {
             log.flush().unwrap();
             println!("{msg}");
         }
+    }
+    if let Some(p) = piped.take() {
+        hash = p.finish();
     }
     for t in trackers.iter_mut() {
         t.finish(world.sim_tick(), &mut agg);

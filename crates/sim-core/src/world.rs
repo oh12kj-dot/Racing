@@ -270,6 +270,10 @@ pub struct World {
     tyre_fit: Vec<(u32, u32)>,
     tick: u64,
     sim_tick: u64,
+    /// Threads for the per-car phases (`docs/sim-speedup.md` section 9). `None` (default): the
+    /// serial loops. Changes speed only: every car's update reads the same inputs and writes
+    /// only its own slot, so the result is the same bits with any pool.
+    step_pool: Option<std::sync::Arc<crate::pool::StepPool>>,
 }
 
 impl World {
@@ -304,7 +308,16 @@ impl World {
             tyre_fit: Vec::new(),
             tick: 0,
             sim_tick: 0,
+            step_pool: None,
         }
+    }
+
+    /// Runs the per-car phases of each step (the Driver phase and every car's vehicle step and
+    /// projection) on `pool`; `None` restores the serial loops. Speed only: the result is
+    /// bit-identical (`docs/sim-speedup.md` section 9). Contact, wake and everything that
+    /// combines cars stay serial in index order.
+    pub fn set_step_pool(&mut self, pool: Option<std::sync::Arc<crate::pool::StepPool>>) {
+        self.step_pool = pool.filter(|p| p.threads() > 1);
     }
 
     /// 参照しているトラック。
@@ -857,6 +870,7 @@ impl World {
             last_aero_wakes,
             tick,
             withdrawn,
+            step_pool,
             ..
         } = self;
 
@@ -877,9 +891,37 @@ impl World {
             vec![sim_vehicle::AeroWake::NEUTRAL; vehicles.len()]
         };
 
-        let mut ground = TrackGround::new(track);
-
         observer(*tick, track, vehicles, last_aero_wakes);
+
+        if let Some(pool) = step_pool.as_ref() {
+            // docs/sim-speedup.md section 9: car `i` reads its own entry, `inputs[i]` and the
+            // tick-start forces and wakes computed above, and writes only `vehicles[i]`; the
+            // serial loop below gives each car the same ground (a fresh hint of its own `s`).
+            let track: &Track = track;
+            let external_forces = &external_forces;
+            let wakes: &[sim_vehicle::AeroWake] = last_aero_wakes;
+            let n = vehicles.len();
+            debug_assert_eq!(n, external_forces.len());
+            pool.run_slots(vehicles, &|i, entry| {
+                let input = inputs.get(i).copied().unwrap_or_default();
+                let prev_s = entry.coord.s;
+                let mut ground = TrackGround::new(track);
+                ground.set_hint(prev_s);
+                entry.vehicle.step_with_wake(
+                    &input,
+                    &ground,
+                    &external_forces[i],
+                    wakes[i],
+                    PHYSICS_DT,
+                );
+                let new_coord = track.world_to_track(entry.vehicle.state().position, Some(prev_s));
+                entry.sync_track_position(track, new_coord, LAP_MAX_DS);
+            });
+            *tick += 1;
+            return;
+        }
+
+        let mut ground = TrackGround::new(track);
 
         for (i, entry) in vehicles.iter_mut().enumerate() {
             let input = inputs.get(i).copied().unwrap_or_default();
@@ -1047,11 +1089,37 @@ impl World {
                 pit_lines,
                 car_pit_line,
                 pit_calls,
+                step_pool,
                 ..
             } = &mut *self;
             let track: &Track = track;
+            let (vehicles, racing_line, spec_lines, car_line, lateral_offset_target) = (
+                &*vehicles,
+                &*racing_line,
+                &*spec_lines,
+                &*car_line,
+                &*lateral_offset_target,
+            );
+            let (aero_wake_enabled, last_aero_wakes, blue_flags, sim_tick, dash_held) = (
+                &*aero_wake_enabled,
+                &*last_aero_wakes,
+                &*blue_flags,
+                &*sim_tick,
+                &*dash_held,
+            );
+            let (families, car_family, pit_lines, car_pit_line, pit_calls) = (
+                &*families,
+                &*car_family,
+                &*pit_lines,
+                &*car_pit_line,
+                &*pit_calls,
+            );
+            let (neighbours, laps_scratch) = (&neighbours, &laps_scratch);
 
-            for (i, driver_slot) in drivers.iter_mut().enumerate() {
+            // One car's Driver phase. Reads only the shared tick-start data above and writes only
+            // `driver_slot`, so the serial loop and the pool give the same bits
+            // (docs/sim-speedup.md section 9).
+            let drive = |i: usize, driver_slot: &mut Option<Driver>| -> ControlInput {
                 let over = overrides.get(i).copied().flatten();
                 let input = if let (Some(over), false) = (over, keep_driver_updates) {
                     over
@@ -1083,7 +1151,7 @@ impl World {
                                 speed_profile: pit_line.map_or(line.speed_profile(), |p| &p.speed),
                                 state: entry.vehicle.state(),
                                 coord: entry.coord,
-                                neighbours: &neighbours,
+                                neighbours,
                                 ego_id: i as u32,
                                 race_car_count: neighbours.len() as u32,
                                 target_offset_m: lateral_offset_target
@@ -1101,7 +1169,7 @@ impl World {
                                 } else {
                                     sim_vehicle::AeroWake::NEUTRAL
                                 },
-                                laps_completed: &laps_scratch,
+                                laps_completed: laps_scratch,
                                 dash: dash_held[i],
                                 profile_family: match pit_line {
                                     Some(p) => p.family.as_ref(),
@@ -1115,7 +1183,22 @@ impl World {
                     };
                     over.unwrap_or(driven)
                 };
-                inputs.push(input);
+                input
+            };
+
+            match step_pool.as_ref() {
+                None => {
+                    for (i, driver_slot) in drivers.iter_mut().enumerate() {
+                        inputs.push(drive(i, driver_slot));
+                    }
+                }
+                Some(pool) => {
+                    let n = drivers.len();
+                    inputs.resize(n, ControlInput::default());
+                    pool.run_slots2(drivers, &mut inputs, &|i, slot, input| {
+                        *input = drive(i, slot)
+                    });
+                }
             }
         }
 

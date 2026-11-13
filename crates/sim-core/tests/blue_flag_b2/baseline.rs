@@ -131,6 +131,80 @@ pub fn fold_trace(world: &World, hash: &mut u64) {
     }
 }
 
+/// One car's [`fold_trace`] text (the same bytes `fold_trace` hashes for car `i`).
+pub fn trace_text(world: &World, i: usize, b: &mut String) {
+    use std::fmt::Write as _;
+    let entry = &world.vehicles()[i];
+    let driver = world.driver(VehicleId(i)).unwrap();
+    b.clear();
+    write!(
+        b,
+        "{:?}|{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
+        entry.vehicle.state(),
+        entry.coord,
+        entry.laps_completed,
+        driver.last_input(),
+        driver.intent(),
+        driver.plan(),
+        driver.perceived(),
+        driver.traffic(),
+        driver.driver_state(),
+        driver.gap()
+    )
+    .expect("String never fails");
+}
+
+/// FNV-1a of a sequence of texts on its own thread (docs/sim-speedup.md section 9): the texts
+/// of each tick are handed over in tick order and folded in that order, so the result is the
+/// hash of the same bytes in the same order as folding them inline.
+pub struct PipedFnv {
+    tx: Option<std::sync::mpsc::SyncSender<Vec<String>>>,
+    back: std::sync::mpsc::Receiver<Vec<String>>,
+    handle: Option<std::thread::JoinHandle<u64>>,
+}
+
+impl PipedFnv {
+    pub fn new(start: u64) -> PipedFnv {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<String>>(8);
+        let (back_tx, back) = std::sync::mpsc::channel::<Vec<String>>();
+        let handle = std::thread::Builder::new()
+            .name("trace-fnv".into())
+            .spawn(move || {
+                let mut h = start;
+                for bufs in rx {
+                    let mut sink = FnvSink(&mut h);
+                    for b in &bufs {
+                        std::fmt::Write::write_str(&mut sink, b).expect("FnvSink never fails");
+                    }
+                    let _ = back_tx.send(bufs);
+                }
+                h
+            })
+            .expect("spawn trace hasher");
+        PipedFnv {
+            tx: Some(tx),
+            back,
+            handle: Some(handle),
+        }
+    }
+
+    /// A recycled buffer set (empty when none has come back yet).
+    pub fn buffers(&self) -> Vec<String> {
+        self.back.try_recv().unwrap_or_default()
+    }
+
+    /// Hands over the texts of one tick (folded after every earlier tick's).
+    pub fn push(&self, bufs: Vec<String>) {
+        self.tx.as_ref().unwrap().send(bufs).expect("trace hasher alive");
+    }
+
+    /// Waits for every handed-over text and returns the hash.
+    pub fn finish(mut self) -> u64 {
+        drop(self.tx.take());
+        self.handle.take().unwrap().join().expect("trace hasher")
+    }
+}
+
 pub const FNV_OFFSET: u64 = 0xcbf29ce484222325;
 
 /// The flag-free run: no signal is ever delivered. Returns the digest of the whole

@@ -26,6 +26,10 @@ mod consumables;
 mod contact;
 mod engagement;
 mod ground;
+// The only `unsafe` in sim-core: the lifetime-erased job and the disjoint per-index slots of the
+// step pool, behind a safe API (docs/sim-speedup.md section 9).
+#[allow(unsafe_code)]
+pub mod pool;
 pub mod prof;
 mod racing_line;
 pub mod rng;
