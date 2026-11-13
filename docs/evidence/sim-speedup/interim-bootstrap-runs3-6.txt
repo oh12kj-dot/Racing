@@ -1,0 +1,26 @@
+RUN C:/AI/App_Dev/Racing/target/pb2-accept-6c3: pool FAIL rows []
+  arms-first: no stop
+  seed: no stop
+  control-first: no stop
+RUN C:/AI/App_Dev/Racing/target/pb2-accept-6c4: pool FAIL rows ["does it pay: small edge, not shown (relaxed, 12.2)"]
+  arms-first: no stop
+  seed: no stop
+  control-first: no stop
+RUN C:/AI/App_Dev/Racing/target/pb2-accept-6c5: pool FAIL rows ["races failing 4 (relaxed, 12.2)", "contact incidents after tick 1000 (relaxed, 13.1 item 3)"]
+  arms-first: stop after job 48 of 49 (11,none), races run 49 -- races failing 4 (relaxed, 12.2): strategy 4, control 0 (1 to run)
+  seed: stop after job 45 of 49 (11,none), races run 49 -- races failing 4 (relaxed, 12.2): strategy 4, control 0 (1 to run)
+  control-first: stop after job 41 of 49 (10,all), races run 48 -- races failing 4 (relaxed, 12.2): strategy 4, control 1 (0 to run); contact incidents after tick 1000 (relaxed, 13.1 item 3): strategy 14 so far, control 7
+RUN C:/AI/App_Dev/Racing/target/pb2-accept-6c6: pool FAIL rows ["does it pay: small edge, not shown (relaxed, 12.2)"]
+  arms-first: no stop
+  seed: no stop
+  control-first: no stop
+SIM observed: 4000 runs, pool fails 0.706
+  arms-first: stopped 0.363 of runs (0.514 of failing runs), mean races run 47.8 of 49 (failing runs 47.3)
+  seed: stopped 0.363 of runs (0.514 of failing runs), mean races run 48.5 of 49 (failing runs 48.3)
+  control-first: stopped 0.363 of runs (0.514 of failing runs), mean races run 46.8 of 49 (failing runs 45.8)
+SIM bad: 4000 runs, pool fails 1.000
+  arms-first: stopped 1.000 of runs (1.000 of failing runs), mean races run 19.9 of 49 (failing runs 19.9)
+  seed: stopped 1.000 of runs (1.000 of failing runs), mean races run 23.1 of 49 (failing runs 23.1)
+  control-first: stopped 1.000 of runs (1.000 of failing runs), mean races run 30.4 of 49 (failing runs 30.4)
+test pb2_6c_interim_backtest ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 62 filtered out; finished in 7.38s

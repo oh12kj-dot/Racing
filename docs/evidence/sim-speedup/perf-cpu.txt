@@ -1,0 +1,15 @@
+  none: wall 769.1 s cpu 766.3 s -- PERFARM none wall 769.1 s digest 0xed2dddfaf9f0c824
+  all: wall 765.3 s cpu 763.6 s -- PERFARM all wall 765.3 s digest 0x36108520aa4dde84
+PERFCPU seq load 0 wall_ratio 0.9951 cpu_ratio 0.9966
+load processes 8, still running when both halves ended: 8
+  none: wall 1064.3 s cpu 1059.5 s -- PERFARM none wall 1064.3 s digest 0xed2dddfaf9f0c824
+  all: wall 1060.0 s cpu 1056.0 s -- PERFARM all wall 1060.0 s digest 0x36108520aa4dde84
+PERFCPU together load 8 wall_ratio 0.9959 cpu_ratio 0.9967
+  none: wall 766.6 s cpu 764.9 s -- PERFARM none wall 766.6 s digest 0xed2dddfaf9f0c824
+  all: wall 748.9 s cpu 747.1 s -- PERFARM all wall 748.9 s digest 0x36108520aa4dde84
+PERFCPU seq load 0 wall_ratio 0.9769 cpu_ratio 0.9768
+load processes 14, still running when both halves ended: 14
+  none: wall 1039.8 s cpu 1014.5 s -- PERFARM none wall 1039.8 s digest 0xed2dddfaf9f0c824
+  all: wall 1032.6 s cpu 1007.3 s -- PERFARM all wall 1032.6 s digest 0x36108520aa4dde84
+PERFCPU together load 14 wall_ratio 0.9931 cpu_ratio 0.9929
+PERF none 1014.5 s, strategy 1007.3 s, ratio 0.993 on CPU time (gate <= 1.10): PASS

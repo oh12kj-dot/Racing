@@ -9,9 +9,9 @@ acts as the CLAUDE.md §2 gate for the semantics-preserving refactors below). Br
 Make one race run substantially faster with every registered digest and golden **bit-identical**.
 
 Non-goals: no behaviour change, no new criterion, no change to how any acceptance row is measured
-(the perf row and fail-fast proposals in section 7 are proposals only). No threading inside one
-race: acceptance runs already fill the machine with 3-8 races in parallel, so intra-race threads
-would buy little throughput and would change what the 6B/6C perf row measures.
+without the user's approval (section 11 has it, conditionally). Threads inside one race were a
+non-goal of the first pass; the user then asked for them under the same invariant (section 9).
+The perf row never uses them.
 
 ## 2. Evidence (base `c05d101`)
 
@@ -198,3 +198,194 @@ past scenes catch regressions only.
   review puts a 36-race set's chance to pass every per-race zero gate at 16-33% for a true rate of
   3-5% per race, so a right fix still needs several runs on average. That is a criteria design
   question for the user, not changed here.
+
+## 9. Threads inside one race (user requirement A3, 2026-11-13)
+
+Status: Opus APPROVED (this session as the CLAUDE.md §2 gate). Replaces the non-goal of section 1
+("no threading inside one race"): the user asked for it under the same bit-identity invariant.
+
+**What runs in parallel.** Only phases in which every car's update reads data no other car's
+update writes and writes only its own slot:
+- the Driver phase (`Driver::update` of each car from the tick-start `NeighbourTruth`, dash and
+  laps scratch; each Driver owns its state and random series);
+- per physics tick, each car's `Vehicle::step_with_wake` + `world_to_track` + `sync_track_position`,
+  after contact forces and wakes have been computed for all cars from the tick-start snapshot,
+  serially and in index order as before. Each car gets a fresh `TrackGround` hinted with its own
+  previous `s`, which is exactly what the serial loop's `set_hint` gave it;
+- in the harness, the per-car digest text (`trace_text`, the same bytes as `fold_trace`).
+
+Everything that combines cars (contact, wake, standings, race control, monitors, the hash chain)
+stays serial and in index order. The FNV hash chain itself is serial: with a pool it runs on its
+own thread (`PipedFnv`), fed each tick's texts in tick order, so it hashes the same bytes in the
+same order. No float operation is reordered; the result does not depend on how many threads run
+or which thread runs which car, so the pool size may change mid-race.
+
+**Code.** `sim_core::pool::StepPool` (std only, no new dependency): persistent workers, a job is
+`f(j)` for `j < n` claimed through an atomic counter, short spin then condvar sleep, a panic is
+re-raised after every call has returned. sim-core keeps `#![deny(unsafe_code)]`; the only
+`unsafe` is inside `pool.rs` (lifetime erasure of the job and disjoint per-index slots, behind the
+safe `run_slots` / `run_slots2`), as sim-ffi does for its FFI module. `World::set_step_pool(None)`
+(the default) runs the serial loops unchanged. No frozen crate is touched: `Driver` and
+`VehicleEntry` were already `Send` and everything the observation borrows `Sync`.
+
+**Switches (harness only).** `SIM_THREADS=n` fixes the pool; `SIM_THREADS_AUTO=cores,dir` resizes
+it every 600 ticks to `cores / (entries in dir)`, 1..8 (the launchers keep one entry per running
+race, so the last races of a set take the cores the finished ones left). `digest-check.sh` and
+`accept-6c.sh` take `AUTO=<cores>`. The perf row never uses either (`perf-cpu.py` clears them).
+
+**Bit-identity.**
+- `pb2_6b_bench` 6 000 ticks at 1, 2, 4, 8, 12 and 16 threads and with spin 0..20 000: one digest
+  `0x789891304644331d`; 16 concurrent races at 1, 2 and 4 threads each: the same digest.
+- The 6B 18-race set with `AUTO=16` at 16 jobs (pools resized mid-race as races finished):
+  `digest-compare.sh` against the 6045372 reference (`target/merge-verify`) prints
+  `ALL 18 EQUAL` (`docs/evidence/sim-speedup/check-set-auto16.txt`).
+
+**Speed** (this machine, 8 cores / 16 threads, otherwise idle).
+
+| measurement | before | threads | speed-up |
+|---|---:|---:|---:|
+| one race (replay, 6 000 ticks), 1 vs 8 threads | 4.04 ms/tick | 1.04 ms/tick | 3.9x |
+| one race, 1 vs 12 threads | 4.04 ms/tick | 0.99 ms/tick | 4.1x |
+| 6B 18-race set, 16 jobs, 1 thread (`target/merge-verify`, master binary) vs `AUTO=16` | 1400 s | 1086 s | 1.29x |
+| 6B 18-race set, 8 jobs (`target/merge-verify`) vs 16 jobs `AUTO=16` | 1816 s | 1086 s | 1.67x |
+
+Throughput of a full machine (6 000-tick races started together, races per 100 s): 16 x 1 thread
+42.0, 8 x 2 37.6, 4 x 4 32.8, 2 x 8 25.4, 1 x 16 14.2; 16 x 4 (oversubscribed, sleeping waits)
+37.3. So threads add no throughput once every core has a race: they pay off for a single race
+(replays, about 4x) and for the tail of a set, which `AUTO` fills. For the acceptance the larger
+lever is to run 16 races at once instead of 8 (both hardware threads of each core); results do
+not change with either.
+
+## 10. Interim check: stop when the verdict is already FAIL (user requirements A2 and B5)
+
+Status: Opus APPROVED (this session as the CLAUDE.md §2 gate). Use in an acceptance only when
+its frozen contract preregisters it (text in [sim-speedup-proposals.md](sim-speedup-proposals.md)
+(a)). It replaces the zero-tolerance-only fail-fast of the first proposal and is the group
+sequential design asked for in B5.
+
+**Design (deterministic curtailment).** After every finished race the launcher evaluates the
+pool rows on the races finished so far. A row is reported only when the finished races decide it
+as FAIL **whatever the remaining races give**; then no queued race starts, running races finish,
+pool and perf row are skipped, and the verdict is "not accepted". Rows (`c6_certain_fails`,
+`pb2_acceptance.rs`):
+- grow-only over strategy arms, against fixed bounds: hard criteria (both rows), Beached/over 60 s
+  (zero), criteria 2/11/12 on all arms (> 4), criterion 4 on all arms (> 9), pit-entry worst
+  (> 7), mean (sum so far / 36 > 4.0), longest (> 7.0 s), strategy cars at the backstop,
+  ServedOffMark / Unserved / UnsafeRelease / pit contact / forced over their limits, call to zone
+  (> 120 s), largest share on a lap (> 60 %), distinct stop laps (< 4), and the rerun digest
+  once `1,all` and `1,again` exist;
+- arms against controls with at most 1 per control race (merge contact, criteria 2/11/12 on the
+  pairs, races failing 4): every missing control race counted at its best for the row;
+- arms against controls with an unbounded control sum (1b episodes, peaks > 8 m, incidents): only
+  once all 12 control races have finished.
+
+Never judged early (a missing race can move them either way): ended stops, first-two share,
+undercut attempts and success, rank change, mode shares, does it pay, perf.
+
+**Error probabilities.** The verdict function is the pool's, unchanged; the check only evaluates
+it before the last race when the outcome no longer depends on the remaining races. So the
+probability of rejecting correct code and of accepting bad code are exactly those of the one-shot
+judgement. Stopping on a probability (stochastic curtailment, conditional power) or accepting
+early was not adopted: the first raises the false rejection of correct code, the second is
+impossible while zero-tolerance rows need every race.
+
+**Evidence** (`pb2_6c_interim_backtest`, `docs/evidence/sim-speedup/interim-*.txt`).
+- Equivalence: on recorded runs 2-6 (`target/pb2-accept-6c{2..6}`, every race present) the
+  check's FAIL rows equal the pool's FAIL rows among the judged rows (asserted). The pool rows are
+  computed by `c6_pool_rows`, the refactored body of `pb2_6c_pool`; its POOL lines are identical
+  to the previous binary's on runs 2-6 (run 1 is in an older format and panics in both).
+- Bootstrap from runs 3-6 (run 2 had the backstop bug), whole seeds of the same field drawn at
+  random, 4 000 acceptances each, every order: no stop on a run the pool passes (asserted).
+  - Realistic (the recorded races): pool fails 70.6 %; the check stops 51.4 % of the failing runs;
+    mean races run of a failing run 47.3 (arms first), 48.3 (by seed), 45.8 (controls first).
+    Most of these stops come late (pair rows), so their gain is mainly the skipped pool and perf
+    row.
+  - Bad code (each strategy race the incidents of two recorded races, as the criteria model):
+    every run fails and is stopped; mean races run 19.9 (arms first), 23.1 (by seed), 30.4
+    (controls first).
+- The recorded runs as they are in `target/` (some failing seeds were re-run there after their
+  fixes, so the record's own failures are partly gone): run 2 stops after job 2 (rerun digest,
+  backstop), run 5 after job 48 (races failing 4); runs 3, 4, 6 do not stop. On the committed
+  CRITERION evidence of all six runs (`failfast-backtest.py`, rows as now) the zero-tolerance part
+  stops runs 1, 5, 6 at jobs 21, 8, 23 (section 8).
+
+**Order.** Strategy arms first (`tools/accept-6c.sh`): best for bad code and for the
+zero-tolerance failures that ended runs 1, 5 and 6; controls first is 1.5 races better on the
+realistic world but 10 races worse on bad code.
+
+**Launcher.** `FAILFAST=1 tools/accept-6c.sh <out> [jobs]`: after each race,
+`pb2_6c_failfast` reads every race in `target/pb2-accept-6c6` whose `.digest` (its last file) is
+newer than `<out>/started` (`PB2_6C_SINCE`; files of an earlier acceptance never count) and
+writes `<out>/FAILFAST` on a hit. Tested end to end with recorded races (`REPLAY_FROM`,
+`docs/evidence/sim-speedup/launcher-replay-*.txt`): run 2 stops after 8 races (41 skipped), run 5
+stops on races failing 4, run 3 runs all 49; with run 2's files left in the race directory, run 3
+still runs all 49 (the start stamp). The race set, seeds, lengths, criteria and thresholds are
+unchanged.
+
+## 11. Perf row on CPU time, beside the races (user requirement B4)
+
+User condition (2026-11-13): implement only if the judgement does not change; show by evidence
+that the new measurement gives the same verdict as the current one before switching.
+
+**Current method.** `pb2_6c_perf`: R2 with no strategy, then R2 with strategy on all cars, each
+alone after the races; gate `wall(all) / wall(none) <= 1.10`. About 2 x 770 s now.
+
+**New method.** `PERF=together tools/accept-6c.sh`: the two halves (`pb2_6c_perf_arm`, the same
+races in their own directories) start together with the acceptance races; the gate is the same
+`<= 1.10` on the ratio of the halves' process CPU times (`GetProcessTimes`, user + kernel;
+`tools/speedup/perf-cpu.py`). The wall ratio is printed too. Neither half uses step threads.
+
+**Evidence** (`docs/evidence/sim-speedup/perf-cpu.txt`, HEAD binary; each line is one measurement of both
+halves; load = other 6C acceptance races running at the same time):
+
+| method | load | none wall / CPU | all wall / CPU | wall ratio | CPU ratio |
+|---|---:|---:|---:|---:|---:|
+| current: alone, one after the other (1) | 0 | 769.1 / 766.3 s | 765.3 / 763.6 s | 0.995 | 0.997 |
+| current: alone, one after the other (2) | 0 | 766.6 / 764.9 s | 748.9 / 747.1 s | 0.977 | 0.977 |
+| new: together, beside races (1) | 8 | 1064.3 / 1059.5 s | 1060.0 / 1056.0 s | 0.996 | 0.997 |
+| new: together, beside races (2) | 14 | 1039.8 / 1014.5 s | 1032.6 / 1007.3 s | 0.993 | 0.993 |
+
+Both halves give the same digests in every line (none `0xed2dddfaf9f0c824`, all
+`0x36108520aa4dde84`), so they ran the same races. Under load each half takes about 40 % more CPU
+(the two hardware threads of a core share it), equally for both halves, so the CPU ratio stays
+put. The new method's ratios (0.993, 0.997) lie inside the spread of the current method's own repeats (0.977-0.997); the largest difference between any two measurements is 0.020, a fifth of the 0.10 between the measured ratio and the gate, and every measurement passes. The current method's spread comes from the machine changing between its two halves; the new one runs both halves in the same conditions.
+
+**Decision.** The judgement is the same (same verdict on every measurement, differences far below the margin), so the switch meets the user's condition and is implemented: `PERF=together tools/accept-6c.sh` starts both halves with the races and prints `PERF ... on CPU time (gate <= 1.10): PASS|FAIL` at the end; `pb2_6c_perf` stays for the old method. It changes how a preregistered row is measured, so an acceptance uses it only when its contract preregisters it (the 6C session). Saving: the row's 2 x ~770 s leave the critical path; the two extra processes slow the races by about 2/51 of the race phase.
+
+## 12. Time to an accepted fix, updated (2026-11-13, after sections 9-11)
+
+This machine (8 cores / 16 threads). Criteria, race set and lengths unchanged.
+
+**The remaining bit-identical items (requirement A1).** The single-thread items of section 8
+were not done: by the profile monitors are about 3 % and allocation about 1.5 %, and the float
+formatting of the digest cannot be replaced exactly without re-implementing the standard
+library's shortest-representation printing. The 1.2-1.3x is taken instead where it is free and
+exact: 16 races at once use both hardware threads of each core (18-race set 1816 s at 8 jobs ->
+1400 s at 16 jobs on the master binary, 1.30x; `target/merge-verify`), and with a step pool the
+digest text is formatted on the pool and hashed on its own thread (section 9).
+
+| step | as run now (`target/run6c7.sh`) | with sections 9-11 |
+|---|---:|---:|
+| workspace | `cargo test --workspace` ~4.5 min | `tools/test-fast.py` 2.3 min (870 passed) |
+| fixtures | ~5 min | ~5 min (not changed) |
+| 49 races | `-P 8`: 6 waves of ~1000 s + 1 race, ~1 h 55 min | `-P 16 AUTO=16`, perf beside: ~3 waves of ~1040 s + a threaded tail, ~1 h |
+| perf row | 2 x ~770 s alone, ~26 min | beside the races, 0 on the critical path |
+| one passing acceptance | ~2 h 30 min | ~1 h 10 min |
+| a failing acceptance, bad build | the same ~2 h 30 min | stopped after ~20 races: ~35 min |
+| a failing acceptance, realistic | ~2 h 30 min | half stop late: ~1 h on average |
+| per-fix checks (test-fast, fixtures, 6B 18-race set) | ~35 min (set at `-P 8`) | ~25 min (set at 16 jobs `AUTO=16`: 1086 s) |
+| one replay of a race scene | ~13 min (one thread) | ~3.5 min (`SIM_THREADS=8`, about 4x) |
+
+One fix cycle (checks + one acceptance): about 3 h -> about 1 h 35 min when it passes, about
+1 h 25 min when it fails (realistic) and about 1 h when the build is plainly bad.
+
+Total to a pass: the pass probability still dominates. The bootstrap of runs 3-6 (section 10)
+gives 29 % per acceptance for code that behaves like those runs; at that rate about 3.4
+acceptances are needed on average, so about 2.4 failed cycles + 1 passing one: about 5 h, against
+about 10 h with the procedure as run now (same probability) and about 19 h at base `c05d101`.
+A right fix that removes the failing behaviour raises the probability and shortens this
+directly; that, and the criteria proposals of the 6C session, are outside this work.
+
+Requires, before an acceptance uses them: `-P 16` and `AUTO=16` (speed only, results bit-identical;
+no preregistration needed beyond naming the launcher), the interim stop (section 10) and
+`PERF=together` (section 11) preregistered in its contract.
