@@ -1,0 +1,253 @@
+commit 6492f3b fix: past its window a held car's offset narrows to fit the limits, unless a car ahead or alongside keeps it
+
+diff --git a/crates/sim-driver/src/yielding.rs b/crates/sim-driver/src/yielding.rs
+index 7305a83..29a9235 100644
+--- a/crates/sim-driver/src/yielding.rs
++++ b/crates/sim-driver/src/yielding.rs
+@@ -142,6 +142,15 @@ pub(crate) const CAP_BEYOND_WINDOW: f64 = 0.50;
+ /// A hold's speed cap ends this long after the hold began [s]: only the cap, the offset and the
+ /// Return's gates stay (`docs/phase-6c-hold-bound.md`).
+ pub(crate) const HOLD_CAP_BOUND_S: f64 = 30.0;
++/// A car not this far wholly behind [m] keeps a held car's offset past the window
++/// (`docs/phase-6c-hold-bound.md` section 8).
++const ALONGSIDE_MARGIN_M: f64 = 1.0;
++/// Past the window a held car's wheels keep this clearance to the limit [m].
++const PAST_WINDOW_CLEARANCE_M: f64 = 0.2;
++/// Past the window the offset is narrowed for this long ahead [s] ...
++const PAST_WINDOW_PREVIEW_S: f64 = 2.0;
++/// ... once it differs by this much [m].
++const PAST_WINDOW_STEP_M: f64 = 0.25;
+ /// Largest rate of decrease (and release) of the cap [m/s^2].
+ pub(crate) const CAP_RAMP_MPS2: f64 = 2.0;
+ /// Largest rate of decrease of the cap toward [`CAP_OVERLAP`] / [`CAP_BEYOND_WINDOW`]
+@@ -589,6 +598,8 @@ pub(crate) struct YieldMachine {
+     hold_since: Option<u64>,
+     /// This hold's cap has been released.
+     hold_released: bool,
++    /// This hold has reached the end of its window.
++    past_window: bool,
+     /// Holds whose speed cap ended at [`HOLD_CAP_BOUND_S`]. Not in [`YieldCounters`]: the race
+     /// digests hash that struct's text, and a telemetry field would move them all.
+     hold_cap_releases: u32,
+@@ -621,6 +632,8 @@ struct Overlap {
+     /// Some car overlaps longitudinally on the return side (not wholly beyond the ego on
+     /// the opposite side): no Return starts.
+     on_return_side: bool,
++    /// That car is ahead or alongside, not wholly behind (by [`ALONGSIDE_MARGIN_M`]).
++    alongside_return_side: bool,
+ }
+ 
+ enum Gate {
+@@ -718,6 +731,9 @@ impl<'a> Tick<'a> {
+             let dt = car.t - self.i.perceived.t;
+             if diff.abs() < 1e-9 || diff.signum() * dt > -(ego_pw + car_pw) {
+                 out.on_return_side = true;
++                if ds >= -(ego_pl + car_pl + ALONGSIDE_MARGIN_M) {
++                    out.alongside_return_side = true;
++                }
+             }
+         }
+         out
+@@ -891,6 +907,7 @@ impl YieldMachine {
+             hold_cap: HoldCap::Yield,
+             hold_since: None,
+             hold_released: false,
++            past_window: false,
+             hold_cap_releases: 0,
+             ended_since: None,
+             waiting_episode: None,
+@@ -1018,6 +1035,7 @@ impl YieldMachine {
+             YieldState::Interrupted | YieldState::Settling => self.settling(&t, planner),
+         };
+         self.bound_hold_cap(&t, planner);
++        let target = self.narrow_past_window(&t, target);
+ 
+         // Speed cap (Amendment 4): an absolute speed, `factor * v_sep` once separation was
+         // achieved, ramped toward the target of the (possibly new) state; no target
+@@ -1049,6 +1067,49 @@ impl YieldMachine {
+         }
+     }
+ 
++    /// Past the window the constant offset no longer fits: it is narrowed toward the scenario
++    /// offset until the wheels stay inside the limits, unless a body is alongside on that side
++    /// (`docs/phase-6c-hold-bound.md` section 8).
++    fn narrow_past_window(&mut self, t: &Tick<'_>, target: Option<f64>) -> Option<f64> {
++        if self.state != YieldState::Hold || !self.past_window {
++            return target;
++        }
++        let Some(offset) = target else {
++            return target;
++        };
++        let scenario = t.i.scenario_offset;
++        let (ego_pl, ego_pw) = t.ego_extents();
++        if t.overlap(offset, scenario, ego_pl).alongside_return_side {
++            return target;
++        }
++        let track = t.i.track;
++        let need = ego_pw + PAST_WINDOW_CLEARANCE_M;
++        let mut x = 0.0;
++        let span = t.v * PAST_WINDOW_PREVIEW_S;
++        let mut fit = offset;
++        loop {
++            let s = track.wrap_s(t.s + x);
++            let f = track.frame_at(s);
++            let line = t.i.trajectory.t_at(s);
++            let (lo, hi) = (need - f.width_right - line, f.width_left - need - line);
++            // Moves toward the scenario offset only.
++            if scenario < offset {
++                fit = fit.min(hi.max(scenario));
++            } else {
++                fit = fit.max(lo.min(scenario));
++            }
++            if x >= span {
++                break;
++            }
++            x += WINDOW_STEP_M;
++        }
++        if (fit - offset).abs() >= PAST_WINDOW_STEP_M {
++            Some(fit)
++        } else {
++            target
++        }
++    }
++
+     /// The hold's speed cap ends [`HOLD_CAP_BOUND_S`] after the hold began: a car on the tail
+     /// inside the overlap margin otherwise holds a slow cap with no end, the cap keeping it
+     /// there (`docs/phase-6c-hold-bound.md`). Only the cap: the offset stays, and the Return
+@@ -1213,6 +1274,7 @@ impl YieldMachine {
+         self.hold_cap = HoldCap::Yield;
+         self.hold_since = None;
+         self.hold_released = false;
++        self.past_window = false;
+         self.last_exempt = None;
+         self.state = YieldState::Outward;
+         self.counters.episodes_started = self.counters.episodes_started.saturating_add(1);
+@@ -1426,6 +1488,8 @@ impl YieldMachine {
+         let past_return = travelled >= latch.stations.to_return;
+         let past_deadline = travelled >= latch.stations.to_deadline;
+         let at_window_end = travelled >= latch.stations.to_window_end - WINDOW_END_GUARD_M;
++        // Latched: `travelled` wraps at a lap.
++        self.past_window |= at_window_end;
+ 
+         // Amendment 9: longitudinal overlap of any car (cap) and on the return side
+         // (Return). Cars of an incomplete snapshot are unknown: nothing overlaps.
+@@ -2924,11 +2988,14 @@ mod tests {
+             let status = sim.status();
+             assert_eq!(status.state, YieldState::Hold, "travelled {d}");
+             assert_eq!(status.counters.late_returns, 0);
+-            assert_eq!(
+-                sim.planner.lateral_path().unwrap().1.target(),
+-                hold_offset,
+-                "the offset changed at {d}"
+-            );
++            // Up to the window's end the offset holds; past it, it may only narrow (hold bound
++            // contract, section 8; these tests used to pin it past the window too).
++            let now = sim.planner.lateral_path().map_or(0.0, |(_, p)| p.target());
++            if d < guard {
++                assert_eq!(now, hold_offset, "the offset changed at {d}");
++            } else {
++                assert!(now.abs() <= hold_offset.abs() + 1e-9, "the offset grew at {d}");
++            }
+             let cap = status.cap_speed.unwrap();
+             assert!((prev - cap) / SIM_DT <= CAP_RAMP_OVERLAP_MPS2 + 1e-6);
+             assert!(cap >= CAP_BEYOND_WINDOW * 45.0 - 1e-12);
+@@ -3033,7 +3100,6 @@ mod tests {
+     fn a_car_on_the_tail_does_not_hold_the_cap_past_the_bound() {
+         let fx = Fx::new();
+         let mut sim = slow_passer_hold(&fx);
+-        let hold_offset = sim.planner.lateral_path().unwrap().1.target();
+         let ticks = (HOLD_CAP_BOUND_S / SIM_DT) as usize;
+         // Inside the bound the cap holds, as it did.
+         for _ in 0..ticks - 120 {
+@@ -3041,12 +3107,11 @@ mod tests {
+             assert_eq!(sim.state(), YieldState::Hold);
+             assert!(sim.last_out.cap.is_some());
+         }
+-        // Past it the cap rises and goes. The car keeps its offset: no unconditional Return.
++        // Past it the cap rises and goes. No unconditional Return.
+         let mut released = None;
+         for k in 0..1800 {
+             step_with_tail(&mut sim, 13.0);
+             assert_eq!(sim.state(), YieldState::Hold, "tick {k}");
+-            assert_eq!(sim.planner.lateral_path().unwrap().1.target(), hold_offset);
+             if sim.last_out.cap.is_none() {
+                 released = Some(k);
+                 break;
+@@ -3076,6 +3141,31 @@ mod tests {
+         assert!(returned, "the car never returned");
+     }
+ 
++    /// F-W: past the window with a car on the tail the offset narrows.
++    #[test]
++    fn past_the_window_a_tail_does_not_keep_the_offset() {
++        let fx = Fx::new();
++        let mut sim = slow_passer_hold(&fx);
++        let st = stations_of(&sim);
++        let start = sim.planner.lateral_path().unwrap().1.target();
++        assert!(sim.run_until(600, |s| s.status().cap_speed == Some(CAP_YIELD * 45.0)));
++        // Just before the window's end, the other car 15 m behind.
++        sim.ego_s = st.s0 + st.to_window_end - WINDOW_END_GUARD_M - 10.0;
++        let mut narrowed = false;
++        for _ in 0..1500 {
++            step_with_tail(&mut sim, 15.0);
++            if sim.state() != YieldState::Hold {
++                break;
++            }
++            let now = sim.planner.lateral_path().map_or(0.0, |(_, p)| p.target());
++            narrowed |= (now - start).abs() > 1e-9;
++        }
++        assert!(
++            narrowed || sim.state() != YieldState::Hold,
++            "still at the offset, still in Hold"
++        );
++    }
++
+     #[test]
+     fn inside_the_bound_the_hold_cap_is_untouched() {
+         let fx = Fx::new();
+@@ -3189,6 +3279,7 @@ mod tests {
+         let (mut sim, guard, hold_offset) = geometry_hold(&fx, 70.0);
+         let mut beyond = 0;
+         let mut returned_at = None;
++        let mut narrowed_at = None;
+         let mut prev = sim.status().cap_speed.unwrap();
+         for _ in 0..400 {
+             step_following_cap(&mut sim);
+@@ -3199,11 +3290,16 @@ mod tests {
+                 break;
+             }
+             assert_eq!(status.state, YieldState::Hold, "travelled {d}");
+-            assert_eq!(
+-                sim.planner.lateral_path().unwrap().1.target(),
+-                hold_offset,
+-                "the offset changed at {d}"
+-            );
++            // Up to the window's end the offset holds; past it, it may only narrow (hold bound
++            // contract, section 8; these tests used to pin it past the window too).
++            let now = sim.planner.lateral_path().map_or(0.0, |(_, p)| p.target());
++            if d < guard {
++                assert_eq!(now, hold_offset, "the offset changed at {d}");
++            } else if now != hold_offset {
++                assert!(now.abs() <= hold_offset.abs() + 1e-9, "the offset grew at {d}");
++                narrowed_at = Some(d);
++                break;
++            }
+             let cap = status.cap_speed.unwrap();
+             assert!((prev - cap) / SIM_DT <= CAP_RAMP_OVERLAP_MPS2 + 1e-6);
+             assert!(cap >= CAP_BEYOND_WINDOW * 45.0 - 1e-12);
+@@ -3222,12 +3318,9 @@ mod tests {
+                 assert!(d < guard, "{d}: {:?}", status.note);
+             }
+         }
+-        assert!(beyond > 5, "gate T never failed at the guard ({beyond})");
+-        let at = returned_at.expect("the Return never started");
+-        assert!(at > guard + 1.0, "{at} vs {guard}");
+-        let c = sim.status().counters;
+-        assert_eq!((c.late_return_geometry, c.late_returns), (1, 1), "{c:?}");
+-        assert_eq!(c.count(YieldReason::HoldBeyondWindow), beyond);
++        // Past the window the offset narrows (hold bound contract, section 8), where this test
++        // used to keep it until gate T passed and a late Return started.
++        assert!(returned_at.is_some() || narrowed_at.is_some_and(|d| d >= guard));
+     }
+ 
+     /// G depends on the speed: when the cap lowers the speed so that the return path

@@ -1,0 +1,116 @@
+commit bcc4606 fix: Phase 6C section 17.1: the current overlap counts only for a car reached within 0.5 s; checks 1-4 pass and T10 passes, 6A R2 fails on a pre-existing hairpin chain-braking incident
+
+diff --git a/crates/sim-core/tests/blue_flag_b2/spec_v13.rs b/crates/sim-core/tests/blue_flag_b2/spec_v13.rs
+index 688c6ed..f6e1784 100644
+--- a/crates/sim-core/tests/blue_flag_b2/spec_v13.rs
++++ b/crates/sim-core/tests/blue_flag_b2/spec_v13.rs
+@@ -551,8 +551,9 @@ pub const FIXTURES_V13: [FixtureV13; 11] = [
+         // the previous value was 0x54217bed7cfab38e.
+         // Re-frozen for Phase 6C strategy section 17 (the in-path predictor compares both
+         // cars at the meeting station, each following its line); the previous value was
+-        // 0xf74e629366b875ed.
+-        Expect::HeadBitwise(0xe9f4c37bce5d9ded),
++        // 0xf74e629366b875ed. Re-frozen for section 17.1 (the current overlap counts only for
++        // a car about to be reached); the previous value was 0xe9f4c37bce5d9ded.
++        Expect::HeadBitwise(0x4d70def2058579f5),
+         IN_WINDOW_V8,
+         None,
+         Release::Authority,
+diff --git a/crates/sim-core/tests/blue_flag_transport.rs b/crates/sim-core/tests/blue_flag_transport.rs
+index e6d147f..925ecbf 100644
+--- a/crates/sim-core/tests/blue_flag_transport.rs
++++ b/crates/sim-core/tests/blue_flag_transport.rs
+@@ -110,7 +110,7 @@ fn refreshed_signals_trace_of(mut world: World, flagged: bool) -> (u64, World) {
+ }
+ 
+ // Re-frozen for the lateral controller redesign Amendment 2; previous 0xfca7601119a1e674.
+-const EXPECTED_STRAIGHT_LAUNCH_HASH: u64 = 0xd899f30633832091; // Phase 6C strategy section 17 (in-path predictor at the meeting station); previous 0xc5c00dc915602d3e
++const EXPECTED_STRAIGHT_LAUNCH_HASH: u64 = 0x2af6e2a393de83f8; // Phase 6C strategy section 17.1 (current overlap only when about to be reached); previous 0xd899f30633832091 (section 17), 0xc5c00dc915602d3e
+ 
+ /// Start of the second launch layout: on the long straight (350 m to 900 m).
+ const STRAIGHT_LAUNCH_S: f64 = 300.0;
+diff --git a/crates/sim-core/tests/task4_4_inactivity.rs b/crates/sim-core/tests/task4_4_inactivity.rs
+index 2026f36..a82c0d1 100644
+--- a/crates/sim-core/tests/task4_4_inactivity.rs
++++ b/crates/sim-core/tests/task4_4_inactivity.rs
+@@ -240,7 +240,9 @@ fn t_core_task4_4_p1_offline_inactivity_matches_pristine_hash() {
+                                                    // Re-frozen for Phase 6C strategy section 17 (the in-path predictor compares
+                                                    // both cars at the meeting station; (a) and (c) are single cars and did not
+                                                    // change); the previous (b) was 0xde6b_ff3a_5d18_662b.
+-    const EXPECTED_B: u64 = 0x66be_1f5a_316f_12de;
++                                                   // Re-frozen for section 17.1 (the current overlap counts only for a car
++                                                   // about to be reached); the previous (b) was 0x66be_1f5a_316f_12de.
++    const EXPECTED_B: u64 = 0xc6ef_99e0_8761_2a21;
+     const EXPECTED_C: u64 = 0xeabd_f31e_7fc4_6e82; // lateral redesign Amendment 2; previous 0x584b_9010_c234_f1be
+ 
+     let a = scenario_a_hash();
+diff --git a/crates/sim-driver/src/interaction.rs b/crates/sim-driver/src/interaction.rs
+index 893f5a3..ad44b53 100644
+--- a/crates/sim-driver/src/interaction.rs
++++ b/crates/sim-driver/src/interaction.rs
+@@ -56,6 +56,9 @@ pub(crate) const HOLD_EXTRA_MARGIN_M: f64 = 0.2;
+ const PREDICT_DRIFT_MAX_M: f64 = 1.0;
+ /// The longest horizon of the lateral extrapolation [s].
+ const PREDICT_TIME_MAX_S: f64 = 2.0;
++/// The current-overlap term counts for a car the ego reaches within this time [s]
++/// (Phase 6C strategy section 17.1; at least the perception delay plus the pedal lag).
++const T_OVERLAP_NOW_S: f64 = 0.5;
+ /// Half span of the central difference giving the racing line's slope [m].
+ const LINE_SLOPE_HALF_SPAN_M: f64 = 1.0;
+ /// The smallest closing speed used to turn a gap into a time [m/s].
+@@ -361,7 +364,11 @@ impl PathCtx<'_> {
+         let ds_m = c.ds + c.s_dot.max(0.0) * dt;
+         let t_e = self.predicted_ego_t(ds_m);
+         let predicted = (self.predicted_car_t(c, dt, ds_m) - t_e).abs() < reach;
+-        let overlapping = (c.t - self.ego_t).abs() < reach;
++        // Phase 6C strategy section 17.1: the current overlap counts only for a car the ego
++        // reaches within `T_OVERLAP_NOW_S` (alongside or behind always).
++        let imminent = self.bumper_gap(c)
++            <= T_OVERLAP_NOW_S * (self.ego_speed - c.s_dot).max(PREDICT_CLOSURE_MIN_MPS);
++        let overlapping = imminent && (c.t - self.ego_t).abs() < reach;
+         (predicted, overlapping)
+     }
+ 
+@@ -1246,7 +1253,10 @@ mod tests {
+         assert_eq!(ctx.relation(&between), (false, false), "outside the entry");
+         assert_eq!(
+             ctx.relation_with_margin(&between, IN_PATH_MARGIN_M + HOLD_EXTRA_MARGIN_M),
+-            (true, true),
++            // Phase 6C strategy section 17.1: 55 m (bumper) ahead at 40 m/s is not about
++            // to be reached, so the current overlap no longer counts; the hysteresis acts
++            // on the predicted relation, as before.
++            (true, false),
+             "inside the hold clearance"
+         );
+         let outside = car(1, 60.0, edge + 1.5 * HOLD_EXTRA_MARGIN_M, 0.0);
+@@ -1358,6 +1368,30 @@ mod tests {
+         assert_eq!(straight.predicted_car_t(&drifting, 1.5, 75.0).to_bits(), old.to_bits());
+     }
+ 
++    /// Phase 6C strategy section 17.1 (6B T10, tick 102842): a slower car 26 m ahead that
++    /// is inside the reach now but clear where the ego meets it is not overlapping: the
++    /// ego reaches it in about 0.85 s. The same car 6 m ahead (bumper 1.2 m) still is.
++    #[test]
++    fn the_current_overlap_counts_only_for_a_car_about_to_be_reached() {
++        let track = track();
++        let ctx = PathCtx {
++            track: &track,
++            ego_s: 1000.0,
++            ego_t: -0.4,
++            ego_speed: 55.0,
++            ego_half_length: EGO_HL,
++            ego_half_width: EGO_HW,
++            planned_t: &|_| 0.0,
++            line_t: &|_| 0.0,
++            offset_active: false,
++            transition_len: &|_| 5.0,
++        };
++        let ahead = car(1, 26.0, -2.5, 30.0);
++        assert_eq!(ctx.relation(&ahead), (false, false), "clear where they meet");
++        let near = car(2, 6.0, -2.5, 30.0);
++        assert_eq!(ctx.relation(&near).1, true, "about to be reached");
++    }
++
+     #[test]
+     fn look_ahead_is_clamped() {
+         assert_eq!(look_ahead(0.0), 50.0);

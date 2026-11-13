@@ -6,7 +6,13 @@ Contract: [phase-6c-strategy.md](phase-6c-strategy.md), ADR-0016. Frozen at c69c
 - The failing row stays failed. The user accepted it as failing. That row is races failing criterion 4 on the pairs: strategy 3 against control 0, with a limit of control + 2.
 - Opus's reading: the all-field strategy races had 417 blue flags against 132 in the controls. The failure rate per flag is the same within the noise. No defect is identified.
 - No earlier verdict is changed: acceptances 1-6 stay failed under their own numbers.
-- The independent Opus audit follows (CLAUDE.md section 3).
+- **Independent Opus audit (2026-11-13, one bounded read-only pass): APPROVED WITH NOTES, no blocking finding.**
+  - Package: `docs/evidence/phase-6c/audit/`. It covered the Hold fixes (e389ae2, 6492f3b, 5245d06, f587e3d), sections 17 and 17.1 (c05d101, bcc4606), section 18 (e415407) and the runner (37bc9ce, e415407).
+  - Invariants and determinism hold.
+  - The interim stop can never stop a run that the full pool would pass.
+  - The P1 rows parse correctly.
+  - The seventh's evidence is sound: all 49 races ran, and P1 did not decide the outcome, because every P1 row reads 0.
+  - The notes are Open items 8-14 below. None of them is fixed.
 
 *Earlier status, kept as written:* **Status: not accepted. Goes to the user under the stop rule, with no amendment.** One preregistered row failed. One half-field race collapsed: all 24 cars retired. The independent audit: **REJECTED as acceptance, the strategist's boundaries sound.** Its recommendation, adopted: an amendment to the strategist would be tuning after the freeze that hides a defect elsewhere, and the fix is outside the scope granted.
 
@@ -196,3 +202,10 @@ Under these, acceptances 2 and 3 would pass. **They stay failed under their own 
 5. **A strategy car can reach the backstop:** car 1 in race 7 odd got no box decision and was called at about 2084 s. It stayed out, and so became the car behind car 15.
 6. **The retirement tick of the collapse isn't logged.**
 7. **Criterion 4 against the control, per blue flag (a proposal, not applied).** In future acceptances, this row would compare races failing criterion 4, or attributable contacts, per blue flag (per passing encounter) against the control, instead of raw counts. The reason: the strategist's field has about 3x the flags (417 against 132 in the seventh). This is a change of criteria, so it goes to the user before any use.
+8. **Audit N1: the current-overlap window.** Since section 17.1 (`interaction.rs:369-371`, also the Avoidance hold in `decision.rs:310-312`), a car in path 0.5-2 s ahead that is moving out laterally is judged on the prediction alone. If it reverses, about 0.5 s minus τ is left. This was the contract's choice. Run7 contact depths are at most 0.137 m.
+9. **Audit N2: M3's line slope** is local at the car's station (`interaction.rs:212-215`). A bend of the line before the meeting station is not covered. It is no worse than before.
+10. **Audit N3: section 18 uses the total observed deceleration**, not the deceleration net of the profile's (`predictive.rs:305, 501`), and floors at 0. Behind any lead braking for a corner, the expected bound is therefore lower, which costs following distance and passing under braking. 6B's 18 runs and criterion 3 pass.
+11. **Audit N4: the Hold cap is not strictly bounded in time** (`yielding.rs:1127-1139`). The 30 s release needs `geometry_ok`, or else `Limited` continues. `hold_since` resets only at episode start, so a second Hold in one episode is released at once. The release also overrides the `Overlap` cap past 30 s.
+12. **Audit N5: a narrowing smaller than 0.25 m is skipped** (`yielding.rs:1112`, step 0.25 m against clearance 0.2 m), so a wheel can be up to 0.05 m past the limit. With a car alongside on the return side, the offset is kept past the limits by design (section 8).
+13. **Audit N6: race 12 all of the seventh**, one of the 3 criterion-4 failures. It has 2514 wheel-out-of-limits monitor events in the blue-flag window, and contacts of cars 19, 21, 22 and 10 at s 22-198 (deepest 0.137 m, car 19 up to 1.3 m beyond the limits, no retirement). Its cause is not attributed; N4 or N5 may be involved. The "exposure" reading covers the count, not this race's mechanism.
+14. **Audit N7, N8 (tooling):** `tools/accept-6c.sh:48` `REPLAY_FROM` still copies into `target/pb2-accept-6c6` (launcher test only). `lead_trajectory` is dead outside tests (a warning).

@@ -1,0 +1,100 @@
+commit 5245d06 fix: the audit's two defects before the fifth Phase 6C acceptance: the forward draw reaches 2, and a cap starting again after its release starts at the car's speed
+
+diff --git a/crates/sim-driver/src/yielding.rs b/crates/sim-driver/src/yielding.rs
+index 29a9235..0cb091d 100644
+--- a/crates/sim-driver/src/yielding.rs
++++ b/crates/sim-driver/src/yielding.rs
+@@ -1147,7 +1147,15 @@ impl YieldMachine {
+         let max_down = down_rate * SIM_DT;
+         match (target, self.cap_speed) {
+             (Some(tg), cap) => {
+-                let cur = cap.unwrap_or_else(|| self.v_sep.unwrap_or(v_now));
++                // A cap starting again after its release starts at the car's speed, not at
++                // `v_sep`: it would brake the car in one tick (audit, hold bound contract 9).
++                let cur = cap.unwrap_or_else(|| {
++                    if self.hold_released {
++                        v_now
++                    } else {
++                        self.v_sep.unwrap_or(v_now)
++                    }
++                });
+                 let diff = tg - cur;
+                 let max_step = if diff < 0.0 { max_down } else { max_up };
+                 self.cap_speed = Some(if diff.abs() <= max_step {
+@@ -2994,7 +3002,10 @@ mod tests {
+             if d < guard {
+                 assert_eq!(now, hold_offset, "the offset changed at {d}");
+             } else {
+-                assert!(now.abs() <= hold_offset.abs() + 1e-9, "the offset grew at {d}");
++                assert!(
++                    now.abs() <= hold_offset.abs() + 1e-9,
++                    "the offset grew at {d}"
++                );
+             }
+             let cap = status.cap_speed.unwrap();
+             assert!((prev - cap) / SIM_DT <= CAP_RAMP_OVERLAP_MPS2 + 1e-6);
+@@ -3166,6 +3177,17 @@ mod tests {
+         );
+     }
+ 
++    #[test]
++    fn a_cap_starting_again_after_its_release_starts_at_the_cars_speed() {
++        let mut m = YieldMachine::new();
++        m.v_sep = Some(29.0);
++        m.hold_released = true;
++        m.cap_speed = None;
++        m.ramp_cap(Some(0.8 * 29.0), 70.0, 45.0, CAP_RAMP_MPS2);
++        let cap = m.cap_speed.unwrap();
++        assert!(cap >= 45.0 - CAP_RAMP_MPS2 * SIM_DT - 1e-9, "{cap}");
++    }
++
+     #[test]
+     fn inside_the_bound_the_hold_cap_is_untouched() {
+         let fx = Fx::new();
+@@ -3296,7 +3318,10 @@ mod tests {
+             if d < guard {
+                 assert_eq!(now, hold_offset, "the offset changed at {d}");
+             } else if now != hold_offset {
+-                assert!(now.abs() <= hold_offset.abs() + 1e-9, "the offset grew at {d}");
++                assert!(
++                    now.abs() <= hold_offset.abs() + 1e-9,
++                    "the offset grew at {d}"
++                );
+                 narrowed_at = Some(d);
+                 break;
+             }
+diff --git a/crates/sim-race/src/strategy.rs b/crates/sim-race/src/strategy.rs
+index 57a2f7b..5b3ec4e 100644
+--- a/crates/sim-race/src/strategy.rs
++++ b/crates/sim-race/src/strategy.rs
+@@ -208,7 +208,8 @@ impl StrategyAi {
+                     active,
+                     planned_lap: first + offset,
+                     aggression: r.range_f64(cfg.aggression.0, cfg.aggression.1),
+-                    forward: r.range_i64(1, i64::from(cfg.forward_laps.max(1))) as u32,
++                    // `range_i64` excludes its upper end: 1..=forward_laps.
++                    forward: r.range_i64(1, i64::from(cfg.forward_laps.max(1)) + 1) as u32,
+                     attack_run: 0,
+                     attack_rest: 0,
+                     crossings: Vec::new(),
+@@ -599,6 +600,20 @@ mod tests {
+         assert!(la.iter().all(|&l| (first..first + 7).contains(&l)));
+     }
+ 
++    #[test]
++    fn the_forward_draw_reaches_every_value_from_one_to_the_limit() {
++        let a = StrategyAi::new(
++            StrategyConfig::race_default(),
++            rules(),
++            0.8,
++            &Rng::from_seed(5),
++            &[true; 24],
++        );
++        let f: Vec<u32> = a.cars.iter().map(|c| c.forward).collect();
++        assert!(f.contains(&1) && f.contains(&2), "{f:?}");
++        assert!(f.iter().all(|&x| (1..=2).contains(&x)));
++    }
++
+     #[test]
+     fn an_inactive_car_makes_no_call_and_is_still_on_the_timing() {
+         let mut a = StrategyAi::new(
