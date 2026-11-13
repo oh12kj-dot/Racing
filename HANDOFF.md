@@ -1,11 +1,16 @@
 # HANDOFF.md — 現在状態
 
-更新: 2026-11-11。作業場所: C:\AI\App_Dev\Racing。
-更新開始HEAD: 9e7ad6b。文書自身のcommitは git log -1 で確認。
+更新: 2026-11-13。作業場所: C:\AI\App_Dev\Racing。
+更新開始HEAD: 12e4b32。文書自身のcommitは git log -1 で確認。
 
 ## 再開点
 
-**Phase 4 完了。Phase 5 追い抜きは保留（攻撃 commit は既定で停止）。Phase 6A（タイヤ＋燃料）に着手する。契約: [docs/phase-6-tyres-fuel.md](docs/phase-6-tyres-fuel.md)（ADR-0013、Opus APPROVED WITH NOTES）。**
+**Phase 6D（ピットと戦略をアプリで見せる）完了。次のフェーズはユーザー判断待ち。** Phase 4 完了、Phase 5 追い抜きは保留（攻撃 commit は既定で停止）、6A/6B/6C は ACCEPTED WITH NOTES。
+
+- **Phase 6D**（契約 [docs/phase-6d-viewer-wiring.md](docs/phase-6d-viewer-wiring.md)）: 新クレート `crates/sim-session`（`RaceSession`）が pb2 runner のレース組み立て（消耗品、ピット、DNF、戦略、青旗、RaceControl、tick 順）を写し、読み出し専用の `CarStatus` / 表示順 / ピット幾何を出す。`sim-ffi` は ABI 版 2（`SimRace`、`sim_race_*`、ヘッダ再生成）、`sim-wasm` は `WasmRace`。Engineering View は既定でこのレースを描く（タイミングタワー、ピットレーン、退場車、`+`/`-` 再生速度、`?world=free` で旧表示）。
+  - 等価: `pb2_session_equivalence`（`#[ignore]`、seed 0x6C0A_0051、arm All、114120 tick）で runner と session の digest が一致（0xe464f34bb119e614）。sim-core/src・凍結クレート・sim-race/src は無変更なので既存 digest は動かない。test-fast 879 合格。
+  - 写しの配線（sim-session）とテストの配線（tests/phase6b、blue_flag_stage_c、runner）は二重。どちらかを変えたら等価テストを通す。
+  - 限界: WASM は約 155 sim tick/s（実時間の約 2.5 倍）で、×64 は出ない。ピットウィンドウ（グリーン後 25 分）まで約 10 分かかる。UE は C++ アダプタ未着手のまま（`sim_race_*` は使える）。
 
 - 完了（2026-11-03）
   - S-13b の時間基準: ADR-0012 fixture と同じく知覚遅れ 15 tick を差し引く定義に修正（18a9ff6）。21 tick = 15 + 6 で、ADR-0012 の受け入れ値と同じ。安全コードの変更なし。
@@ -24,7 +29,7 @@
   - 312 ストップ全部 Served on mark、ピット接触 0、速度超過 0、全ボックス掃引合格、`0x6B0E_0021` の退場 0、C8、F4、perf 1.013 合格。
   - c0b9348 の run 3 では T8 の基準 2 が不合格（追突 5 tick、双方走行継続）。記録はそのまま。下の修正後は合格。
   - **監査の重い注記 3 件を修正（ユーザー「3件を修正」、契約 §16、コード e631065、未 push）。ユーザーが受け入れ（2026-11-06「受け入れる」）。** run 5: ワークスペース 826 合格、基準 187 行全合格、T8 の基準 2 合格、360 ストップのプール全 0、C8、F4、perf 0.993。監査と再確認は APPROVED WITH NOTES。緩めた基準なし。効果をレースで確認できたのは §16.1 だけ。§16.2、§16.3 はフィクスチャのみ。アプリ未確認。
-  - 残りの注記は結果文書の Open。新規は、バイパス解除後の戻りが相手を確認しない（未再現）、出口道路で並走する車のラッチに時間の上限がない、期限がレース状態を見ない。ピットはまだテスト配線のみで `sim-ffi` / `sim-wasm` に届いていない。
+  - 残りの注記は結果文書の Open。新規は、バイパス解除後の戻りが相手を確認しない（未再現）、出口道路で並走する車のラッチに時間の上限がない、期限がレース状態を見ない。ピットの表示は Phase 6D で配線済み。
 - **Phase 6C（戦略）は未受け入れ（2026-11-07、3回の受け入れがすべて不合格）。** 契約 [docs/phase-6c-strategy.md](docs/phase-6c-strategy.md) §10-12、Hold の契約 [docs/phase-6c-hold-bound.md](docs/phase-6c-hold-bound.md)、結果 [docs/phase-6c-results.md](docs/phase-6c-results.md)。コード 40aa46e、3回目の固定 cd92b35。未 push。
   - 修正済み: Hold の速度上限を30 sで解除、ウィンドウを過ぎた Hold のオフセットを狭める（凍結クレート、Opus ゲート）、75 C未満で Push しない、`first_window_lap`、最終コールの前に必ず判断。6B の17レースの digest は run 5 と一致（基準値は動いていない）。
   - ユーザー判断の緩和（ラベル付き）: 基準4は率、「得になるか」は「小さな優位、未証明」。3回目は両方合格（+0.257、se 0.156）。速いことは示していない。

@@ -6,7 +6,8 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import init, { WasmTrack, WasmWorld } from '../pkg/sim_wasm.js';
+import init, { WasmTrack, WasmWorld, WasmRace } from '../pkg/sim_wasm.js';
+import { TimingTower, buildPitLane, readStatuses, RUN, TOWER_CSS } from './race_view.js';
 import {
   STEP_M,
   sampleTrack,
@@ -31,6 +32,18 @@ import { Overlay, COLOR_MODES, LAYERS } from './overlay.js';
 // module URL 基準で解決する。index.html の置き場所に依存しないため。
 const TRACK_URL = new URL('../../assets/tracks/aoyama_ring.track.json', import.meta.url);
 const VEHICLE_URL = new URL('../../assets/vehicles/gt_proto_a.spec.json', import.meta.url);
+const PIT_URL = new URL('../../assets/tracks/aoyama_ring.pit.json', import.meta.url);
+
+// Phase 6D（docs/phase-6d-viewer-wiring.md §5）: 既定はレース（ピット・戦略・DNF あり）。
+// `?world=free` で従来の自由走行。`?seed=0x...`、`?arm=all|odd|even|none`。
+const PARAMS = new URLSearchParams(window.location.search);
+const RACE_MODE = PARAMS.get('world') !== 'free';
+const RACE_SEED = BigInt(PARAMS.get('seed') ?? '0x6C0A0051');
+const RACE_ARM = { none: 0, all: 1, odd: 2, even: 3 }[PARAMS.get('arm') ?? 'all'] ?? 1;
+// 再生速度（+ / - キー）。1 フレームの sim tick 上限もこの倍率で増やす。
+const TIME_SCALES = [1, 2, 4, 8, 16, 32, 64];
+// ピットのボックス付近（aoyama_ring.pit.json の box_first_s 3820 から中ほど）。
+const PIT_VIEW_S = 3950;
 
 // sim_vehicle::PHYSICS_DT と一致させること（240 Hz 固定）。WASM からは取れないので
 // ここに定数として置く。ずれると駆動ループの実時間換算が狂う。
@@ -142,16 +155,26 @@ async function main() {
   // ---- 車両（sim-core の World を WASM 越しに走らせる）----
   const specText = await loadVehicleSpecText(VEHICLE_URL);
   const spec = JSON.parse(specText);
-  const world = new WasmWorld(json, specText);
-  // Driver AI 車。走行計画を取り付けてから spawn_driver する（TASK-2-3）。
-  // set_race_seed は u64 = wasm-bindgen では BigInt。
-  world.set_race_seed(1n);
-  world.attach_racing_line(RACING_LINE_STEP_M);
-  // TASK-3-10: 24 台グリッド。start_finish_s の後方に 2 列千鳥で並べる（簡易版）。
-  const gridSlots = computeGridSlots(track, spec.dimensions.length, NUM_CARS);
-  for (let i = 0; i < gridSlots.length; i += 1) {
-    const abilities = ABILITY_VARIANTS[i % ABILITY_VARIANTS.length];
-    world.spawn_driver(gridSlots[i].s, gridSlots[i].t, abilities);
+  let world;
+  if (RACE_MODE) {
+    // 受け入れ済みのレース組み立て（sim-session の RaceSession）。グリッド・能力値・ピット・戦略は
+    // すべて Rust 側。ここは読み出して描くだけ。
+    const pitResponse = await fetch(PIT_URL);
+    if (!pitResponse.ok) throw new Error(`${PIT_URL} を取得できない (${pitResponse.status})`);
+    const pitText = await pitResponse.text();
+    world = new WasmRace(json, specText, pitText, RACE_SEED, RACE_ARM);
+  } else {
+    world = new WasmWorld(json, specText);
+    // Driver AI 車。走行計画を取り付けてから spawn_driver する（TASK-2-3）。
+    // set_race_seed は u64 = wasm-bindgen では BigInt。
+    world.set_race_seed(1n);
+    world.attach_racing_line(RACING_LINE_STEP_M);
+    // TASK-3-10: 24 台グリッド。start_finish_s の後方に 2 列千鳥で並べる（簡易版）。
+    const gridSlots = computeGridSlots(track, spec.dimensions.length, NUM_CARS);
+    for (let i = 0; i < gridSlots.length; i += 1) {
+      const abilities = ABILITY_VARIANTS[i % ABILITY_VARIANTS.length];
+      world.spawn_driver(gridSlots[i].s, gridSlots[i].t, abilities);
+    }
   }
   const hasAi = world.vehicle_count() > 0;
   const carCount = world.vehicle_count();
@@ -159,13 +182,70 @@ async function main() {
   // N 台ぶんの車両メッシュ。各車体色をわずかに変えて見分けを付ける
   // （装飾ではなく、24 台の中から個々を識別するための検証用の手当て）。
   const cars = [];
+  const carColors = [];
   for (let i = 0; i < carCount; i += 1) {
     const c = buildVehicle(spec);
     if (c.body?.material?.color) {
       c.body.material.color.setHSL((i / carCount) % 1, 0.55, 0.42);
     }
+    carColors.push(`hsl(${Math.round(((i / carCount) % 1) * 360)},55%,50%)`);
     scene.add(c.group);
     cars.push(c);
+  }
+
+  // ---- Phase 6D: タイミングタワー・ピットレーン・退場車 ----
+  let tower = null;
+  let statusStride = 0;
+  let pitWindow = [0, 0];
+  const retiredShown = new Array(carCount).fill(false);
+  if (RACE_MODE) {
+    const style = document.createElement('style');
+    style.textContent = TOWER_CSS;
+    document.head.appendChild(style);
+    statusStride = world.car_status_stride();
+    pitWindow = Array.from(world.pit_window_s());
+    const pitLane = buildPitLane(
+      Array.from(world.pit_lane_strip(2.0)),
+      Array.from(world.pit_boxes())
+    );
+    scene.add(pitLane);
+    objects.byId.pitlane = pitLane;
+    tower = new TimingTower(document.getElementById('overlay'), carColors, (i) => selectCar(i));
+  }
+  let timeScaleIndex = 0;
+
+  /// タワーと退場車の見た目を、いまの car_status から更新する（読み出しのみ）。
+  function updateRaceView() {
+    if (!RACE_MODE) return null;
+    const statuses = readStatuses(world, statusStride);
+    for (let i = 0; i < cars.length; i += 1) {
+      const st = statuses[i];
+      // Withdrawn は表示しない（World::withdraw の契約）。Retired はその場に暗い色で残す。
+      cars[i].group.visible = st.runState !== RUN.WITHDRAWN;
+      const retired = st.runState !== RUN.RUNNING;
+      if (retired !== retiredShown[i] && cars[i].body?.material?.color) {
+        cars[i].body.material.color.setHSL(
+          (i / carCount) % 1,
+          retired ? 0.05 : 0.55,
+          retired ? 0.18 : 0.42
+        );
+        retiredShown[i] = retired;
+      }
+    }
+    const order = Array.from(world.classification());
+    tower.update(
+      {
+        simTick: Number(world.sim_tick()),
+        greenTick: Number(world.green_tick()),
+        windowOpenS: pitWindow[0],
+        windowCloseS: pitWindow[1],
+        timeScale: TIME_SCALES[timeScaleIndex],
+      },
+      statuses,
+      order,
+      selectedCarIndex
+    );
+    return { statuses, order };
   }
   const car = cars[0]; // 既存の単体車 API との互換用エイリアス。
   let selectedCarIndex = 0; // チェイスカメラ・テレメトリ・aim マーカーが追う対象。
@@ -207,10 +287,14 @@ async function main() {
 
     if (hasAi) {
       // Simulation Tick で進める（Driver フェーズ 1 回 + 物理 4 tick / sim tick）。
-      let n = Math.floor(simAccumulator / SIM_DT);
+      const scale = TIME_SCALES[timeScaleIndex];
+      let n = Math.floor((simAccumulator * scale) / SIM_DT);
       if (n <= 0) return;
-      if (n > MAX_SIM_STEPS_PER_FRAME) n = MAX_SIM_STEPS_PER_FRAME;
-      simAccumulator -= n * SIM_DT;
+      const cap = MAX_SIM_STEPS_PER_FRAME * scale;
+      if (n > cap) n = cap;
+      // 追いつけない分は捨てる（遅い端末で溜め込んで固まらないように）。
+      simAccumulator = Math.max(0, simAccumulator - (n * SIM_DT) / scale);
+      if (simAccumulator > 0.1) simAccumulator = 0;
       world.step_sim(n, EMPTY_MANUAL);
     } else {
       // 既存の手動経路（AI 0 台のとき）。
@@ -240,6 +324,7 @@ async function main() {
     }
     if (cameraMode === 'chase') updateChaseCamera(selectedCarIndex);
     else if (cameraMode === 'trackside') updateTracksideCamera();
+    updateRaceView();
   }
 
   /// v_target を [min,max] で正規化して寒色→暖色に着色した折れ線を作る。
@@ -531,6 +616,19 @@ async function main() {
       return;
     }
     const key = event.key.toLowerCase();
+    if (key === '+' || key === '=') {
+      timeScaleIndex = Math.min(TIME_SCALES.length - 1, timeScaleIndex + 1);
+      return;
+    }
+    if (key === '-') {
+      timeScaleIndex = Math.max(0, timeScaleIndex - 1);
+      return;
+    }
+    if (key === 'p' && RACE_MODE) {
+      setCameraMode('orbit');
+      window.__engview.focusAt(PIT_VIEW_S, 90, 70);
+      return;
+    }
     if (key === 'c') {
       const idx = CAMERA_MODES.indexOf(cameraMode);
       setCameraMode(CAMERA_MODES[(idx + 1) % CAMERA_MODES.length]);
@@ -646,6 +744,30 @@ async function main() {
     get selectedCarIndex() {
       return selectedCarIndex;
     },
+    // Phase 6D（読み出しと再生速度のみ）。
+    raceMode: RACE_MODE,
+    setTimeScale(x) {
+      const k = TIME_SCALES.indexOf(x);
+      if (k >= 0) timeScaleIndex = k;
+      return TIME_SCALES[timeScaleIndex];
+    },
+    /// `n` sim tick を一気に進めて描画を更新する（検証用の早送り。通常再生と同じ step_sim）。
+    advance(n) {
+      let left = n;
+      while (left > 0) {
+        const k = Math.min(left, 600);
+        world.step_sim(k, EMPTY_MANUAL);
+        left -= k;
+      }
+      const bodyPoses = world.body_poses();
+      const wheelPoses = world.wheel_poses();
+      for (let i = 0; i < cars.length; i += 1) {
+        applyBodyPose(cars[i].chassis, bodyPoses, i);
+        applyWheelPoses(cars[i].wheels, wheelPoses, i);
+      }
+      return updateRaceView();
+    },
+    raceStatus: () => updateRaceView(),
     /// `s` [m] の地点を、高さ `height` m から距離 `dist` m で見る。
     focusAt(s, dist = 60, height = 40) {
       const i = stationIndexAt(data, s);

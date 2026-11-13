@@ -1,0 +1,18 @@
+[package]
+name = "sim-session"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Race session wiring layer (Phase 6D): the accepted pb2 race orchestration (pits, strategy, blue flags, race control) behind a read-only snapshot API for the viewer and FFI."
+
+# 依存は sim-core と sim-race の両方を知る唯一の層（docs/phase-6d-viewer-wiring.md section 2）。
+# sim-race と sim-core は互いを知らない。
+[dependencies]
+sim-math = { path = "../sim-math" }
+sim-track = { path = "../sim-track" }
+sim-vehicle = { path = "../sim-vehicle" }
+sim-line = { path = "../sim-line", default-features = false }
+sim-driver = { path = "../sim-driver", default-features = false }
+sim-core = { path = "../sim-core" }
+sim-race = { path = "../sim-race" }

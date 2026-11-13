@@ -1,0 +1,987 @@
+//! `sim-session` — the race wiring layer of Phase 6D (`docs/phase-6d-viewer-wiring.md`).
+//!
+//! Until now the pit, strategy, DNF, blue-flag and race-control wiring existed only in tests
+//! (`crates/sim-core/tests/phase6b/mod.rs`, `blue_flag_stage_c/wiring.rs`, the tick loop of
+//! `pb2_scratch/runner.rs::run`). This crate copies the accepted orchestration **without any
+//! behaviour change** and exposes it as a [`RaceSession`] with read-only snapshots for the
+//! Engineering View (WASM) and the C ABI.
+//!
+//! - It is the only layer that knows both `sim-core` and `sim-race` (they do not know each
+//!   other).
+//! - It writes nothing but what the accepted orchestration writes (race-control overrides, blue
+//!   flags, pit calls, service requests, pace bias). No AI output, `VehicleState`, Transform,
+//!   Position or Velocity path is added (invariants 1 and 8).
+//! - It knows nothing of rendering, UI or cameras (invariant 4). Observation is read-only.
+//!
+//! The copy is proven equal to the test runner by the ignored test `pb2_session_equivalence`
+//! in `crates/sim-core/tests/pb2_acceptance.rs` (same seed, arm and tick count: same digest).
+//! Whenever either side changes, that test must pass again.
+
+#![warn(missing_docs)]
+
+use sim_core::{
+    BlueFlagSignal, ControlInput, DriverModel, PitLaneDef, RacingLine, TrackCoord, VehicleId,
+    World, STATIONARY_HOLD,
+};
+use sim_driver::PitInstruction;
+use sim_math::Rng;
+use sim_race::{
+    build_grid, BlueFlagAuthority, BlueFlagCar, BlueFlagConfig, BlueFlagError, CarSnapshot,
+    GridError, GridSpec, OwnReading, PaceMode, PitCarInput, PitControl, PitPlan, PitRules,
+    PitState, PublicCar, RaceConfig, RaceControl, RaceState, RaceTiming, StrategyAi,
+    StrategyConfig,
+};
+use sim_track::{SurfaceKind, Track, TrackIoError};
+use sim_vehicle::{ServiceRequest, VehicleParams, VehicleParamsError};
+use std::sync::Arc;
+
+/// Cars in a session (fixed, as the accepted race).
+pub const CARS: usize = 24;
+
+/// Sim ticks per second.
+pub const TICKS_PER_S: f64 = 60.0;
+
+/// `CarStatus::pit_phase`: racing.
+pub const PIT_RACING: u32 = 0;
+/// `CarStatus::pit_phase`: called, still on the track.
+pub const PIT_BOXING: u32 = 1;
+/// `CarStatus::pit_phase`: on the pit surface, not yet stopped.
+pub const PIT_IN_LANE: u32 = 2;
+/// `CarStatus::pit_phase`: stopped in the box (`speed < 0.5`).
+pub const PIT_STATIONARY: u32 = 3;
+/// `CarStatus::pit_phase`: released, still on the pit surface.
+pub const PIT_RELEASED: u32 = 4;
+
+/// `CarStatus::pace_mode`: normal.
+pub const PACE_NORMAL: u32 = 0;
+/// `CarStatus::pace_mode`: push.
+pub const PACE_PUSH: u32 = 1;
+/// `CarStatus::pace_mode`: save.
+pub const PACE_SAVE: u32 = 2;
+/// `CarStatus::pace_mode`: no strategist.
+pub const PACE_NONE: u32 = 3;
+
+/// `CarStatus::run_state`: running.
+pub const RUN_RUNNING: u32 = 0;
+/// `CarStatus::run_state`: retired, stopped where it is (shown).
+pub const RUN_RETIRED: u32 = 1;
+/// `CarStatus::run_state`: withdrawn by the marshals (not shown).
+pub const RUN_WITHDRAWN: u32 = 2;
+
+/// `CarStatus::dnf_reason`: none.
+pub const DNF_NONE: u32 = 0;
+/// `CarStatus::dnf_reason`: beached.
+pub const DNF_BEACHED: u32 = 1;
+/// `CarStatus::dnf_reason`: retired by the pit procedure (`wants_retire`).
+pub const DNF_PIT: u32 = 2;
+/// `CarStatus::dnf_reason`: other (stall and similar race-control retirements).
+pub const DNF_OTHER: u32 = 3;
+
+// ---------------------------------------------------------------------------------------
+// Constants copied from the accepted test sources
+// ---------------------------------------------------------------------------------------
+
+/// `blue_flag_stage_c/identity.rs`.
+const APPROACH_M: f64 = 300.0;
+const RETENTION_M: f64 = 400.0;
+const RELEASE_CLEARANCE_M: f64 = 20.0;
+const MAX_PROGRESS_M: f64 = 100.0;
+/// `blue_flag_stage_c/identity.rs::ABILITY_SEED`.
+const ABILITY_SEED: u64 = 0xB2;
+/// `pb2_scratch/runner.rs`: the grid's lateral amplitude.
+const GRID_D_LAT_M: f64 = 2.117;
+
+/// `phase6b/mod.rs::RACE_STOP_LAPS`.
+pub const RACE_STOP_LAPS: (u32, u32) = (16, 20);
+/// `phase6b/mod.rs::PACE_BIAS_PUSH`.
+pub const PACE_BIAS_PUSH: f64 = 0.10;
+/// `phase6b/mod.rs::PACE_BIAS_SAVE`.
+pub const PACE_BIAS_SAVE: f64 = -0.10;
+
+/// Largest per-tick movement `RaceTiming` accepts before it resynchronises [m]
+/// (`blue_flag_stage_c/wiring.rs`).
+const TIMING_MAX_DS_M: f64 = 5.0;
+
+const BLUE_FLAG_CONFIG: BlueFlagConfig = BlueFlagConfig {
+    approach_m: APPROACH_M,
+    retention_m: RETENTION_M,
+    release_clearance_m: RELEASE_CLEARANCE_M,
+    max_progress_m: MAX_PROGRESS_M,
+};
+
+/// `phase6b/mod.rs::race_rules`.
+pub fn race_rules() -> PitRules {
+    PitRules {
+        window_open_s: 1500.0,
+        window_close_s: 2100.0,
+        min_stationary_s: 25.0,
+        call_s: 3300.0,
+        ticks_per_s: 60.0,
+    }
+}
+
+/// `pb2_scratch/runner.rs::race_config`.
+fn race_config() -> RaceConfig {
+    RaceConfig {
+        sim_dt: sim_core::SIM_DT,
+        countdown_ticks: 120,
+        total_laps: 1_000_000,
+        retire_stall_ticks: 3600,
+        retire_stall_ds: 0.5,
+    }
+}
+
+/// `grid_spawn.rs::varied_models(0xB2, 24)`, the abilities of Stage C (values verbatim).
+fn abilities() -> Vec<DriverModel> {
+    let mut rng = Rng::from_seed(ABILITY_SEED).derive("varied_models");
+    (0..CARS)
+        .map(|_| DriverModel {
+            pace: rng.range_f64(0.4, 0.9),
+            braking_skill: rng.range_f64(0.4, 0.9),
+            cornering_skill: rng.range_f64(0.4, 0.9),
+            racecraft: rng.range_f64(0.1, 0.9),
+            aggression: rng.range_f64(0.1, 0.9),
+            consistency: rng.range_f64(0.5, 1.0),
+            overtaking_skill: rng.range_f64(0.3, 0.8),
+            defending_skill: rng.range_f64(0.3, 0.8),
+            wet_skill: rng.range_f64(0.3, 0.8),
+            tyre_management: rng.range_f64(0.3, 0.8),
+            risk_tolerance: rng.range_f64(0.1, 0.9),
+            reaction_time: rng.range_f64(0.15, 0.35),
+            spatial_awareness: rng.range_f64(0.6, 1.0),
+            error_rate: rng.range_f64(0.0, 0.2),
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------------------------------------
+// Strategy arm
+// ---------------------------------------------------------------------------------------
+
+/// Which cars have a strategist (`phase6b/mod.rs::StrategyArm`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StrategyArm {
+    /// Nobody: the random plan, as 6B.
+    None,
+    /// Every car.
+    All,
+    /// Odd cars; even cars keep the random plan.
+    Odd,
+    /// Even cars; odd cars keep the random plan.
+    Even,
+}
+
+impl StrategyArm {
+    /// Whether car `i` has a strategist.
+    pub fn has(self, i: usize) -> bool {
+        match self {
+            StrategyArm::None => false,
+            StrategyArm::All => true,
+            StrategyArm::Odd => i % 2 == 1,
+            StrategyArm::Even => i % 2 == 0,
+        }
+    }
+
+    /// `0` None, `1` All, `2` Odd, `3` Even (the FFI encoding).
+    pub fn from_code(code: u32) -> Option<StrategyArm> {
+        match code {
+            0 => Some(StrategyArm::None),
+            1 => Some(StrategyArm::All),
+            2 => Some(StrategyArm::Odd),
+            3 => Some(StrategyArm::Even),
+            _ => None,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Wiring (copies of the accepted test wiring)
+// ---------------------------------------------------------------------------------------
+
+/// Orchestration wiring of Stage C (`blue_flag_stage_c/wiring.rs`).
+struct StageCWiring {
+    timing: RaceTiming,
+    authority: BlueFlagAuthority,
+    errors: Vec<(u64, BlueFlagError)>,
+}
+
+impl StageCWiring {
+    fn new(world: &World) -> Result<StageCWiring, BlueFlagError> {
+        let n = world.vehicles().len();
+        Ok(StageCWiring {
+            timing: RaceTiming::new(world.track(), n),
+            authority: BlueFlagAuthority::new(world.track(), n, BLUE_FLAG_CONFIG)?,
+            errors: Vec::new(),
+        })
+    }
+
+    fn laps(&self, car: usize) -> u32 {
+        self.timing.timer(car).laps_completed()
+    }
+
+    fn signals(&mut self, world: &World, rc: &RaceControl) -> Vec<Option<BlueFlagSignal>> {
+        let tick = world.sim_tick();
+        for (i, entry) in world.vehicles().iter().enumerate() {
+            self.timing
+                .update(i, world.track(), entry.coord.s, tick, TIMING_MAX_DS_M);
+        }
+        let green = rc.state() == RaceState::Green;
+        let cars: Vec<BlueFlagCar> = world
+            .vehicles()
+            .iter()
+            .enumerate()
+            .map(|(i, entry)| BlueFlagCar {
+                confirmed_laps: self.laps(i),
+                timing_started: self.timing.timer(i).has_started(),
+                s: entry.coord.s,
+                // Green, released, neither retired nor checkered.
+                eligible: green && !rc.is_held(i),
+            })
+            .collect();
+        let result = if tick == 1 {
+            // Reconcile the initial physical projection explicitly, as the v7 wiring does.
+            self.authority.reanchor(tick, &cars)
+        } else {
+            self.authority.update(tick, &cars).map(|_| ())
+        };
+        if let Err(e) = result {
+            self.errors.push((tick, e));
+        }
+        self.authority
+            .flags()
+            .iter()
+            .map(|flag| {
+                flag.map(|f| BlueFlagSignal {
+                    passer: u32::try_from(f.passer).expect("passer index fits u32"),
+                    episode: f.episode,
+                    issue_tick: f.issue_tick,
+                    valid_tick: tick,
+                })
+            })
+            .collect()
+    }
+}
+
+/// Translates race control's pit decisions into World calls (`phase6b/mod.rs::PitWiring`).
+struct PitWiring {
+    ctl: PitControl,
+    fit_temp_c: f64,
+    refuel_kg: f64,
+    held_call: Vec<bool>,
+    requested: Vec<bool>,
+    retired_on_pit: Vec<u32>,
+}
+
+impl PitWiring {
+    fn new(world: &World, def: PitLaneDef, rules: PitRules, plan: PitPlan) -> PitWiring {
+        let n = plan.stop_lap.len();
+        PitWiring {
+            ctl: PitControl::new(def, rules, plan, world.track().length()),
+            fit_temp_c: 60.0,
+            refuel_kg: 0.0,
+            held_call: vec![false; n],
+            requested: vec![false; n],
+            retired_on_pit: vec![0; n],
+        }
+    }
+
+    fn update(&mut self, world: &mut World, green: Option<u64>, retired: &dyn Fn(usize) -> bool) {
+        let tick = world.sim_tick();
+        let inputs: Vec<PitCarInput> = world
+            .vehicles()
+            .iter()
+            .enumerate()
+            .map(|(i, e)| PitCarInput {
+                laps: e.laps_completed,
+                s: e.coord.s,
+                t: e.coord.t,
+                speed: e.vehicle.state().forward_speed().abs(),
+                services_done: e.vehicle.services_done(),
+                retired: retired(i),
+            })
+            .collect();
+        self.ctl.update(tick, green, &inputs);
+        for i in 0..inputs.len() {
+            let id = VehicleId(i);
+            let called = self.ctl.is_called(i);
+            if called {
+                let (box_s, box_offset_m) = self.ctl.box_of(i);
+                world.set_pit_call(
+                    id,
+                    Some(PitInstruction {
+                        box_s,
+                        box_offset_m,
+                        released: self.ctl.is_released(i),
+                    }),
+                );
+                if !self.requested[i] && self.ctl.stationary_s(i) > 0.0 {
+                    self.requested[i] = true;
+                    world.request_service(
+                        id,
+                        ServiceRequest {
+                            tyre_time_s: Some(self.ctl.tyre_time_s(i)),
+                            refuel_kg: self.refuel_kg,
+                            fit_temp_c: self.fit_temp_c,
+                        },
+                    );
+                }
+            } else if self.held_call[i] {
+                world.set_pit_call(id, None);
+            }
+            self.held_call[i] = called;
+        }
+    }
+
+    fn race_control(&mut self, world: &mut World, rc: &mut RaceControl, tick: u64) {
+        for i in 0..self.held_call.len() {
+            let id = VehicleId(i);
+            if self.held_call[i] && !rc.is_retired(i) {
+                rc.hold_progress(i, world.vehicles()[i].coord.s, tick);
+            }
+            if self.ctl.wants_retire(i) && !rc.is_retired(i) {
+                rc.retire(i);
+            }
+            let on_pit = world.track().surface_at(world.vehicles()[i].coord) == SurfaceKind::PitLane;
+            if rc.is_retired(i) && on_pit && !world.is_withdrawn(id) {
+                self.retired_on_pit[i] += 1;
+                if self.retired_on_pit[i] >= 3600 {
+                    world.withdraw(id);
+                }
+            }
+        }
+    }
+
+    fn holds_call(&self, i: usize) -> bool {
+        self.held_call[i]
+    }
+}
+
+/// Connects the strategists to the timing they may see and the calls they may make
+/// (`phase6b/mod.rs::StrategyWiring`).
+struct StrategyWiring {
+    ai: StrategyAi,
+    mode: Vec<PaceMode>,
+}
+
+impl StrategyWiring {
+    fn new(ai: StrategyAi, n: usize) -> StrategyWiring {
+        StrategyWiring {
+            ai,
+            mode: vec![PaceMode::Normal; n],
+        }
+    }
+
+    fn update(
+        &mut self,
+        world: &mut World,
+        pit: &mut PitWiring,
+        green: Option<u64>,
+        retired: &dyn Fn(usize) -> bool,
+    ) {
+        let tick = world.sim_tick();
+        let field: Vec<PublicCar> = world
+            .vehicles()
+            .iter()
+            .enumerate()
+            .map(|(i, e)| PublicCar {
+                laps: e.laps_completed,
+                on_pit: world.track().surface_at(e.coord) == SurfaceKind::PitLane,
+                stopped: matches!(pit.ctl.state(i), PitState::Released | PitState::Done),
+                retired: retired(i),
+            })
+            .collect();
+        let own: Vec<Option<OwnReading>> = (0..field.len())
+            .map(|i| {
+                world.dash(VehicleId(i)).map(|d| OwnReading {
+                    stint_laps: d.stint_laps,
+                    tyre_min_c: d.tyre_temp_c[0].min(d.tyre_temp_c[1]),
+                })
+            })
+            .collect();
+        for (i, call) in self.ai.update(tick, green, &field, &own) {
+            if call.box_this_lap {
+                pit.ctl.set_stop_lap(i, field[i].laps);
+            }
+            if call.pace_mode != self.mode[i] {
+                self.mode[i] = call.pace_mode;
+                let bias = match call.pace_mode {
+                    PaceMode::Push => PACE_BIAS_PUSH,
+                    PaceMode::Normal => 0.0,
+                    PaceMode::Save => PACE_BIAS_SAVE,
+                };
+                world.set_pace_bias(VehicleId(i), bias);
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Errors and snapshots
+// ---------------------------------------------------------------------------------------
+
+/// Why [`RaceSession::new`] failed.
+#[derive(Debug)]
+pub enum SessionError {
+    /// The track JSON is invalid.
+    Track(TrackIoError),
+    /// The vehicle spec JSON is invalid.
+    Vehicle(VehicleParamsError),
+    /// The pit lane JSON is invalid, or does not fit the track.
+    Pit(String),
+    /// The 24-car grid does not fit the track.
+    Grid(GridError),
+    /// A spawn failed.
+    World(sim_core::WorldError),
+    /// The blue-flag authority configuration is invalid.
+    Wiring(BlueFlagError),
+}
+
+impl core::fmt::Display for SessionError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            SessionError::Track(e) => write!(f, "track JSON: {e}"),
+            SessionError::Vehicle(e) => write!(f, "vehicle spec JSON: {e}"),
+            SessionError::Pit(e) => write!(f, "pit lane JSON: {e}"),
+            SessionError::Grid(e) => write!(f, "grid: {e}"),
+            SessionError::World(e) => write!(f, "world: {e}"),
+            SessionError::Wiring(e) => write!(f, "wiring: {e:?}"),
+        }
+    }
+}
+
+impl std::error::Error for SessionError {}
+
+/// Read-only status of one car (`docs/phase-6d-viewer-wiring.md` section 3). Unknown floats
+/// are `NaN`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CarStatus {
+    /// `VehicleId`.
+    pub car: u32,
+    /// Display position, 1-based (the place in [`RaceSession::classification`]).
+    pub position: u32,
+    /// Completed laps.
+    pub laps: u32,
+    /// Arc length along the track [m].
+    pub s: f64,
+    /// Lateral offset (`+t` is left) [m].
+    pub t: f64,
+    /// Forward speed [m/s].
+    pub speed_mps: f64,
+    /// One of the `PIT_*` constants.
+    pub pit_phase: u32,
+    /// `PitControl::stops`.
+    pub stops: u32,
+    /// Compound id (the dash's, else the session's consumables).
+    pub compound_id: u32,
+    /// Laps on this tyre set (the dash's, else 0).
+    pub stint_laps: u32,
+    /// Fuel [kg] (dash; `NaN` when unknown).
+    pub fuel_kg: f64,
+    /// Front-axle mean tyre temperature [degC] (dash; `NaN` when unknown).
+    pub tyre_temp_front_c: f64,
+    /// Rear-axle mean tyre temperature [degC] (dash; `NaN` when unknown).
+    pub tyre_temp_rear_c: f64,
+    /// One of the `PACE_*` constants.
+    pub pace_mode: u32,
+    /// One of the `RUN_*` constants.
+    pub run_state: u32,
+    /// One of the `DNF_*` constants.
+    pub dnf_reason: u32,
+    /// Gap to the leader at the last common S/F crossing [s] (`NaN` when unknown or retired).
+    pub gap_to_leader_s: f64,
+    /// Gap to the car ahead in the classification [s] (`NaN` when unknown or retired).
+    pub interval_s: f64,
+    /// Last full lap time [s] (`NaN` until two crossings are known).
+    pub last_lap_s: f64,
+}
+
+// ---------------------------------------------------------------------------------------
+// The session
+// ---------------------------------------------------------------------------------------
+
+/// A 24-car race with race control, consumables, pits, strategy and blue flags, the accepted
+/// `pb2_scratch` race (`docs/phase-6d-viewer-wiring.md`).
+pub struct RaceSession {
+    world: World,
+    rc: RaceControl,
+    wiring: StageCWiring,
+    pit: PitWiring,
+    strategy: Option<StrategyWiring>,
+    pit_def: PitLaneDef,
+    rules: PitRules,
+    arm: StrategyArm,
+    green_tick: Option<u64>,
+    last_blue: Vec<Option<BlueFlagSignal>>,
+    /// Per car: `cross[k]` is the sim tick at which `laps_completed` became `k + 1`.
+    cross: Vec<Vec<u64>>,
+    compound_id: u32,
+}
+
+impl RaceSession {
+    /// Builds the race of `pb2_scratch/runner.rs::run` (non-mixed, consumables
+    /// `race_default`, pits on) for `arm`.
+    pub fn new(
+        track_json: &str,
+        spec_json: &str,
+        pit_json: &str,
+        seed: u64,
+        arm: StrategyArm,
+    ) -> Result<RaceSession, SessionError> {
+        let def = sim_track::track_from_json_str(track_json).map_err(SessionError::Track)?;
+        let track = Track::build(&def).map_err(|e| SessionError::Track(TrackIoError::Invalid(e)))?;
+        let params = VehicleParams::from_json_str(spec_json).map_err(SessionError::Vehicle)?;
+        let pit_def =
+            PitLaneDef::from_json_str(pit_json).map_err(|e| SessionError::Pit(e.to_string()))?;
+        if !pit_def.is_valid(track.length()) {
+            return Err(SessionError::Pit("definition invalid for this track".into()));
+        }
+
+        let mut world = World::new(track);
+        let line = RacingLine::generate(world.track(), &params, RacingLine::DEFAULT_STEP_M);
+        world.attach_racing_line(line);
+        // Phase 6A: before any spawn.
+        let consumables = sim_core::ConsumablesConfig::race_default();
+        world.set_consumables(Some(consumables));
+        world.enable_pit_lane(pit_def, std::slice::from_ref(&params));
+
+        let coords: Vec<TrackCoord> = {
+            let track = world.track();
+            let line = world.racing_line().expect("racing line attached");
+            let corridor = line.corridor();
+            let trajectory = line.trajectory();
+            let spec = GridSpec {
+                n: CARS,
+                car_length: params.dimensions.length,
+                car_width: params.dimensions.width,
+                d_lat: GRID_D_LAT_M,
+                start_finish_s: track.start_finish_s(),
+            };
+            build_grid(
+                track,
+                spec,
+                |s| trajectory.t_at(s),
+                |s| corridor.white_bounds(s),
+            )
+            .map_err(SessionError::Grid)?
+        };
+        let models = abilities();
+        let race = Rng::from_seed(seed);
+        for (i, coord) in coords.iter().enumerate() {
+            let vid = VehicleId(i);
+            let rng = sim_core::rng::driver_rng(&race, vid);
+            let got = world
+                .spawn_with_driver(params.clone(), coord.s, coord.t, models[i], rng)
+                .map_err(SessionError::World)?;
+            assert_eq!(got, vid, "spawn_with_driver must assign VehicleId in call order");
+        }
+        let reaction_times: Vec<f64> = models.iter().map(|m| m.reaction_time).collect();
+        let mut rc = RaceControl::new(&reaction_times, race_config());
+        rc.try_transition(RaceState::Gridded).expect("Gridded");
+        rc.try_transition(RaceState::Countdown).expect("Countdown");
+        let wiring = StageCWiring::new(&world).map_err(SessionError::Wiring)?;
+
+        let rules = race_rules();
+        let mut plan = PitPlan::for_field(
+            &Rng::from_seed(seed).derive("pits"),
+            CARS,
+            RACE_STOP_LAPS,
+        );
+        for i in (0..CARS).filter(|&i| arm.has(i)) {
+            plan.stop_lap[i] = u32::MAX;
+        }
+        let pit = PitWiring::new(&world, pit_def, rules, plan);
+        let strategy = (arm != StrategyArm::None).then(|| {
+            let active: Vec<bool> = (0..CARS).map(|i| arm.has(i)).collect();
+            StrategyWiring::new(
+                StrategyAi::new(
+                    StrategyConfig::race_default(),
+                    rules,
+                    rules.call_s / world.track().length(),
+                    &Rng::from_seed(seed).derive("strategy"),
+                    &active,
+                ),
+                CARS,
+            )
+        });
+
+        Ok(RaceSession {
+            world,
+            rc,
+            wiring,
+            pit,
+            strategy,
+            pit_def,
+            rules,
+            arm,
+            green_tick: None,
+            last_blue: vec![None; CARS],
+            cross: vec![Vec::new(); CARS],
+            compound_id: consumables.compound_id,
+        })
+    }
+
+    /// Speed only: the per-car phases run on the pool; the result bits are the same.
+    pub fn set_step_pool(&mut self, pool: Option<Arc<sim_core::pool::StepPool>>) {
+        self.world.set_step_pool(pool);
+    }
+
+    /// Advances `n` sim ticks in the order of `pb2_scratch/runner.rs::run`.
+    pub fn step(&mut self, n: u32) {
+        for _ in 0..n {
+            self.step_one();
+        }
+    }
+
+    fn step_one(&mut self) {
+        let tick = self.world.sim_tick();
+        // Race control, authority, delivery (production orchestration).
+        let snapshots: Vec<CarSnapshot> = self
+            .world
+            .vehicles()
+            .iter()
+            .map(|e| CarSnapshot {
+                laps: e.laps_completed,
+                s: e.coord.s,
+            })
+            .collect();
+        self.rc.update(tick, &snapshots);
+        if self.green_tick.is_none() && self.rc.state() == RaceState::Green {
+            self.green_tick = Some(tick);
+        }
+        // Phase 6B: Beached -> DNF on that tick, then the pit calls and releases.
+        for i in 0..CARS {
+            if !self.rc.is_retired(i)
+                && self
+                    .world
+                    .driver(VehicleId(i))
+                    .is_some_and(|d| d.beached().is_some())
+            {
+                self.rc.retire(i);
+            }
+        }
+        let retired: Vec<bool> = (0..CARS).map(|i| self.rc.is_retired(i)).collect();
+        if let Some(w) = self.strategy.as_mut() {
+            w.update(&mut self.world, &mut self.pit, self.green_tick, &|i| retired[i]);
+        }
+        self.pit
+            .update(&mut self.world, self.green_tick, &|i| retired[i]);
+        self.pit.race_control(&mut self.world, &mut self.rc, tick);
+
+        let mut batch = self.wiring.signals(&self.world, &self.rc);
+        // Phase 6B: no blue flag for or about a car on its pit stop (the wiring's job).
+        for (i, slot) in batch.iter_mut().enumerate() {
+            if self.pit.holds_call(i)
+                || slot.is_some_and(|f| self.pit.holds_call(f.passer as usize))
+            {
+                *slot = None;
+            }
+        }
+        self.world
+            .set_blue_flags(&batch)
+            .expect("valid authority batch");
+        self.last_blue = batch;
+
+        let overrides: Vec<Option<ControlInput>> = (0..CARS)
+            .map(|i| self.rc.is_held(i).then_some(STATIONARY_HOLD))
+            .collect();
+        self.world.step_sim_tick_with_overrides(&overrides);
+
+        // Read-only observation: S/F crossings (for gaps and lap times).
+        let now = self.world.sim_tick();
+        for (i, e) in self.world.vehicles().iter().enumerate() {
+            while (self.cross[i].len() as u32) < e.laps_completed {
+                self.cross[i].push(now);
+            }
+        }
+    }
+
+    /// The World (read-only).
+    pub fn world(&self) -> &World {
+        &self.world
+    }
+
+    /// The blue-flag batch delivered on the last tick (one entry per car).
+    pub fn last_blue_flags(&self) -> &[Option<BlueFlagSignal>] {
+        &self.last_blue
+    }
+
+    /// Sim ticks run.
+    pub fn sim_tick(&self) -> u64 {
+        self.world.sim_tick()
+    }
+
+    /// The sim tick of the green flag, if shown.
+    pub fn green_tick(&self) -> Option<u64> {
+        self.green_tick
+    }
+
+    /// The pit window `(open, close)` in seconds after the green flag.
+    pub fn pit_window_s(&self) -> (f64, f64) {
+        (self.rules.window_open_s, self.rules.window_close_s)
+    }
+
+    /// The strategy arm.
+    pub fn arm(&self) -> StrategyArm {
+        self.arm
+    }
+
+    fn run_state(&self, i: usize) -> u32 {
+        if self.world.is_withdrawn(VehicleId(i)) {
+            RUN_WITHDRAWN
+        } else if self.rc.is_retired(i) {
+            RUN_RETIRED
+        } else {
+            RUN_RUNNING
+        }
+    }
+
+    /// Display order: cars not retired by `(laps, s)` descending (invariant 7), then retired
+    /// cars by `(laps, s)` descending. World distance is not used.
+    pub fn classification(&self) -> Vec<usize> {
+        let (live, out): (Vec<VehicleId>, Vec<VehicleId>) = self
+            .world
+            .standings()
+            .into_iter()
+            .partition(|id| !self.rc.is_retired(id.0));
+        live.into_iter().chain(out).map(|id| id.0).collect()
+    }
+
+    fn pit_phase(&self, i: usize) -> u32 {
+        let e = &self.world.vehicles()[i];
+        let on_pit = self.world.track().surface_at(e.coord) == SurfaceKind::PitLane;
+        match self.pit.ctl.state(i) {
+            PitState::Released => PIT_RELEASED,
+            PitState::Called => {
+                if self.pit.ctl.is_released(i) {
+                    PIT_RELEASED
+                } else if on_pit && e.vehicle.state().forward_speed().abs() < 0.5 {
+                    PIT_STATIONARY
+                } else if on_pit {
+                    PIT_IN_LANE
+                } else {
+                    PIT_BOXING
+                }
+            }
+            PitState::Out | PitState::Done | PitState::Dnf => PIT_RACING,
+        }
+    }
+
+    fn dnf_reason(&self, i: usize) -> u32 {
+        if !self.rc.is_retired(i) {
+            DNF_NONE
+        } else if self
+            .world
+            .driver(VehicleId(i))
+            .is_some_and(|d| d.beached().is_some())
+        {
+            DNF_BEACHED
+        } else if self.pit.ctl.wants_retire(i) {
+            DNF_PIT
+        } else {
+            DNF_OTHER
+        }
+    }
+
+    /// Gap in seconds of `car` to `other` at `car`'s last completed lap line: `NaN` when
+    /// either crossing is unknown.
+    fn gap_s(&self, car: usize, other: usize) -> f64 {
+        let laps = self.world.vehicles()[car].laps_completed as usize;
+        if laps == 0 || self.cross[car].len() < laps || self.cross[other].len() < laps {
+            return f64::NAN;
+        }
+        (self.cross[car][laps - 1] as f64 - self.cross[other][laps - 1] as f64) / TICKS_PER_S
+    }
+
+    /// Status of every car, indexed by `VehicleId`.
+    pub fn car_status(&self) -> Vec<CarStatus> {
+        let order = self.classification();
+        let mut position = [0u32; CARS];
+        for (rank, &i) in order.iter().enumerate() {
+            position[i] = rank as u32 + 1;
+        }
+        let leader = order.iter().copied().find(|&i| !self.rc.is_retired(i));
+        (0..CARS)
+            .map(|i| {
+                let e = &self.world.vehicles()[i];
+                let dash = self.world.dash(VehicleId(i));
+                let retired = self.rc.is_retired(i);
+                let ahead = (!retired && position[i] > 1)
+                    .then(|| order[position[i] as usize - 2])
+                    .filter(|&a| !self.rc.is_retired(a));
+                let gap_to_leader_s = match leader {
+                    Some(l) if !retired && l == i => 0.0,
+                    Some(l) if !retired => self.gap_s(i, l),
+                    _ => f64::NAN,
+                };
+                let interval_s = match ahead {
+                    Some(a) => self.gap_s(i, a),
+                    None if !retired && leader == Some(i) => 0.0,
+                    None => f64::NAN,
+                };
+                let laps = e.laps_completed as usize;
+                let last_lap_s = if laps >= 2 && self.cross[i].len() >= laps {
+                    (self.cross[i][laps - 1] as f64 - self.cross[i][laps - 2] as f64)
+                        / TICKS_PER_S
+                } else {
+                    f64::NAN
+                };
+                let pace_mode = match self.strategy.as_ref() {
+                    Some(w) if self.arm.has(i) => match w.mode[i] {
+                        PaceMode::Normal => PACE_NORMAL,
+                        PaceMode::Push => PACE_PUSH,
+                        PaceMode::Save => PACE_SAVE,
+                    },
+                    _ => PACE_NONE,
+                };
+                CarStatus {
+                    car: i as u32,
+                    position: position[i],
+                    laps: e.laps_completed,
+                    s: e.coord.s,
+                    t: e.coord.t,
+                    speed_mps: e.vehicle.state().forward_speed(),
+                    pit_phase: self.pit_phase(i),
+                    stops: self.pit.ctl.stops(i),
+                    compound_id: dash.map_or(self.compound_id, |d| d.compound_id),
+                    stint_laps: dash.map_or(0, |d| d.stint_laps),
+                    fuel_kg: dash.map_or(f64::NAN, |d| d.fuel_kg),
+                    tyre_temp_front_c: dash.map_or(f64::NAN, |d| d.tyre_temp_c[0]),
+                    tyre_temp_rear_c: dash.map_or(f64::NAN, |d| d.tyre_temp_c[1]),
+                    pace_mode,
+                    run_state: self.run_state(i),
+                    dnf_reason: self.dnf_reason(i),
+                    gap_to_leader_s,
+                    interval_s,
+                    last_lap_s,
+                }
+            })
+            .collect()
+    }
+
+    /// World-space pit road strip for drawing: flat `[x, y, z]` of `(inner edge, outer edge)`
+    /// pairs (inner = lower `t`, outer = higher `t`; `+t` is left) along the road from
+    /// `entry_start_s` to `exit_end_s` (wrapping across `s = 0`), at about `step_m` spacing
+    /// (the last station is exactly `exit_end_s`). Empty for a non-finite or non-positive
+    /// `step_m`. Geometry is `PitLaneDef::road_center_t` and `lane_half_width` through
+    /// `Track::track_to_world`.
+    pub fn pit_lane_strip(&self, step_m: f64) -> Vec<f64> {
+        if !step_m.is_finite() || step_m <= 0.0 {
+            return Vec::new();
+        }
+        let track = self.world.track();
+        let length = track.length();
+        let def = &self.pit_def;
+        let road = def.road_length(length);
+        let n = (road / step_m).ceil().max(1.0);
+        if n >= 200_000.0 {
+            return Vec::new();
+        }
+        let n = n as usize;
+        let mut out = Vec::with_capacity((n + 1) * 6);
+        for k in 0..=n {
+            let s = (def.entry_start_s + road * (k as f64) / (n as f64)).rem_euclid(length);
+            // `None` only by rounding at the very ends of the road: use that end's join.
+            let end_join = if k == 0 { def.entry_join_t } else { def.exit_join_t };
+            let c = def.road_center_t(s, length).unwrap_or(end_join);
+            for t in [c - def.lane_half_width, c + def.lane_half_width] {
+                let p = track.track_to_world(TrackCoord { s, t });
+                out.extend_from_slice(&[p.x, p.y, p.z]);
+            }
+        }
+        out
+    }
+
+    /// World-space pit boxes: flat `[x, y, z, heading_rad]` per box (`box_count` entries) at
+    /// `(box_s(k), box_t)`. `heading_rad` is the yaw of the track direction `+s` about `+Y`
+    /// such that the forward vector is `(cos h, 0, -sin h)` (the three.js `rotation.y`
+    /// convention): `h = atan2(-tangent.z, tangent.x)`.
+    pub fn pit_boxes(&self) -> Vec<f64> {
+        let track = self.world.track();
+        let length = track.length();
+        let def = &self.pit_def;
+        let mut out = Vec::with_capacity(def.box_count as usize * 4);
+        for k in 0..def.box_count {
+            let s = def.box_s(k, length);
+            let p = track.track_to_world(TrackCoord { s, t: def.box_t });
+            let tan = track.frame_at(s).tangent;
+            out.extend_from_slice(&[p.x, p.y, p.z, (-tan.z).atan2(tan.x)]);
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const AOYAMA: &str = include_str!("../../../assets/tracks/aoyama_ring.track.json");
+    const SPEC: &str = include_str!("../../../assets/vehicles/gt_proto_a.spec.json");
+    const PIT: &str = include_str!("../../../assets/tracks/aoyama_ring.pit.json");
+
+    fn session(arm: StrategyArm) -> RaceSession {
+        RaceSession::new(AOYAMA, SPEC, PIT, 0x6C0A_0051, arm).expect("session builds")
+    }
+
+    #[test]
+    fn builds_and_steps() {
+        let mut s = session(StrategyArm::All);
+        assert_eq!(s.world().vehicles().len(), CARS);
+        s.step(600);
+        assert_eq!(s.sim_tick(), 600);
+        assert!(s.green_tick().is_some(), "green flag shown within 600 ticks");
+        let st = s.car_status();
+        assert_eq!(st.len(), CARS);
+        for c in &st {
+            assert!(c.s.is_finite() && c.t.is_finite() && c.speed_mps.is_finite());
+            assert!(c.fuel_kg.is_finite() && c.tyre_temp_front_c.is_finite());
+            assert_eq!(c.pit_phase, PIT_RACING);
+            assert_eq!(c.run_state, RUN_RUNNING);
+            assert_eq!(c.dnf_reason, DNF_NONE);
+            assert_eq!(c.pace_mode, PACE_NORMAL);
+            assert_eq!(c.stops, 0);
+        }
+        assert!(st.iter().any(|c| c.speed_mps > 5.0), "the field is moving");
+    }
+
+    #[test]
+    fn classification_is_a_permutation() {
+        let mut s = session(StrategyArm::None);
+        s.step(600);
+        let mut order = s.classification();
+        assert_eq!(order.len(), CARS);
+        let status = s.car_status();
+        for (rank, &i) in order.iter().enumerate() {
+            assert_eq!(status[i].position, rank as u32 + 1);
+            assert_eq!(status[i].pace_mode, PACE_NONE);
+        }
+        order.sort_unstable();
+        assert_eq!(order, (0..CARS).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn deterministic() {
+        let run = || {
+            let mut s = session(StrategyArm::Odd);
+            s.step(600);
+            (
+                s.car_status().iter().map(|c| format!("{c:?}")).collect::<Vec<_>>(),
+                s.world().vehicles().iter().map(|e| e.vehicle.state().position).collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(run(), run());
+    }
+
+    #[test]
+    fn pit_geometry_is_finite() {
+        let s = session(StrategyArm::All);
+        let strip = s.pit_lane_strip(5.0);
+        assert!(strip.len() >= 6 * 100 && strip.len() % 6 == 0);
+        assert!(strip.iter().all(|x| x.is_finite()));
+        let boxes = s.pit_boxes();
+        assert_eq!(boxes.len(), 24 * 4);
+        assert!(boxes.iter().all(|x| x.is_finite()));
+        assert!(s.pit_lane_strip(0.0).is_empty());
+        let (open, close) = s.pit_window_s();
+        assert!(open < close);
+    }
+}

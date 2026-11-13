@@ -1817,3 +1817,88 @@ fn pb2_6c_pay() {
     println!("{info}");
     assert!(pass, "does it pay failed");
 }
+
+// ---------------------------------------------------------------------------------------
+// Phase 6D equivalence (docs/phase-6d-viewer-wiring.md 6.2): `sim_session::RaceSession` is a copy of
+// the runner's race orchestration. Same seed, arm and tick count: the same digest, hashed by the
+// runner's non-piped rule (`fold_trace`, then the blue-flag batch and the yield statuses).
+// ---------------------------------------------------------------------------------------
+
+#[test]
+#[ignore = "Phase 6D: session wiring equals the pb2 runner (run once explicitly)"]
+fn pb2_session_equivalence() {
+    use std::fmt::Write as _;
+    const SEED: u64 = 0x6C0A_0051;
+    // 120 countdown ticks + 1900 s: past the first stops (window opens 1500 s after green).
+    let ticks: u64 = 120 + 1900 * 60;
+    let started = std::time::Instant::now();
+
+    let result = runner::run(&runner::RunOptions {
+        seed: SEED,
+        ticks,
+        dir: "pb2-session-eq",
+        label: "runner",
+        require_exposure: false,
+        mixed: false,
+        consumables: Some(sim_core::ConsumablesConfig::race_default()),
+        pits: true,
+        strategy: crate::phase6b::StrategyArm::All,
+    });
+    let runner_wall = started.elapsed().as_secs_f64();
+    println!("runner digest {:#018x} ({} ticks, {runner_wall:.0} s)", result.digest, result.ticks_run);
+
+    let started = std::time::Instant::now();
+    let mut session = sim_session::RaceSession::new(
+        include_str!("../../../assets/tracks/aoyama_ring.track.json"),
+        include_str!("../../../assets/vehicles/gt_proto_a.spec.json"),
+        include_str!("../../../assets/tracks/aoyama_ring.pit.json"),
+        SEED,
+        sim_session::StrategyArm::All,
+    )
+    .expect("session builds");
+    let pool = std::env::var("SIM_THREADS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|&n| n > 1)
+        .map(|n| std::sync::Arc::new(sim_core::pool::StepPool::new(n)));
+    session.set_step_pool(pool);
+    let hash_every: Option<u64> = std::env::var("PB2_HASH_EVERY")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .filter(|&n| n > 0);
+    let mut hash = blue_flag_b2::baseline::FNV_OFFSET;
+    for _ in 0..ticks {
+        let tick = session.sim_tick();
+        session.step(1);
+        let batch = session.last_blue_flags().to_vec();
+        let statuses: Vec<sim_core::YieldStatus> = (0..24)
+            .map(|i| {
+                session
+                    .world()
+                    .driver(sim_core::VehicleId(i))
+                    .map(|d| d.blue_flag_status().yielding)
+                    .unwrap_or_default()
+            })
+            .collect();
+        blue_flag_b2::baseline::fold_trace(session.world(), &mut hash);
+        write!(
+            blue_flag_b2::baseline::FnvSink(&mut hash),
+            "{:?}|{:?}",
+            batch,
+            statuses
+        )
+        .expect("FnvSink");
+        if let Some(every) = hash_every {
+            if tick % every == 0 {
+                println!("SESSIONHASHAT {tick} {hash:#018x}");
+            }
+        }
+    }
+    let session_wall = started.elapsed().as_secs_f64();
+    println!("session digest {hash:#018x} ({ticks} ticks, {session_wall:.0} s)");
+    assert_eq!(
+        hash, result.digest,
+        "RaceSession digest {hash:#018x} != runner digest {:#018x}",
+        result.digest
+    );
+}

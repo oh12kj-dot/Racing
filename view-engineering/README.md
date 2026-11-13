@@ -84,6 +84,22 @@ python -m http.server 8080
 
 ---
 
+## レース表示（Phase 6D、[契約](../docs/phase-6d-viewer-wiring.md)）
+
+既定で、受け入れ済みのレース（`sim-session` の `RaceSession`: 24 台、消耗品、ピット、DNF、戦略、青旗）を
+`WasmRace` 越しに走らせる。組み立てはすべて Rust 側で、ここは読み出して描くだけ。
+
+- URL: `?seed=0x6C0A0051`（既定）、`?arm=all|odd|even|none`（戦略を持つ車、既定 all）、`?world=free` で従来の自由走行。
+- タイミングタワー（右上、行クリックで車を選ぶ）: 順位、車番、差、タイヤ（コンパウンド文字と周回数）、ストップ回数、
+  ペース（▲ Push、– Normal、▼ Save）、状態（BOX コール済み、PIT ピット走行中、STOP 停止中、OUT リリース後、DNF）。
+  ヘッダはレース時間（グリーンから）、先頭の周回、ピットウィンドウ。
+- ピットレーンは灰色の帯と白いボックス枠（`o` で表示切替）。`p` でボックス付近を見る。
+- 退場車: Retired は暗い色でその場に、Withdrawn は非表示。
+- 再生速度 `+` / `-`（×1〜×64、端末が追いつく範囲まで）。ピットウィンドウはグリーンから 25 分。
+  早送りは `__engview.advance(n)`（n sim tick、60 tick = 1 s）。
+
+---
+
 ## 車両表示（TASK-1B-3）
 
 `crates/sim-wasm` の `WasmWorld`（= `sim-core` の `World` を保持する境界）越しに

@@ -353,6 +353,7 @@ dependencies = [
  "sim-line",
  "sim-math",
  "sim-race",
+ "sim-session",
  "sim-track",
  "sim-vehicle",
 ]
@@ -377,6 +378,7 @@ dependencies = [
  "sim-line",
  "sim-math",
  "sim-race",
+ "sim-session",
  "sim-track",
  "sim-vehicle",
 ]
@@ -403,6 +405,19 @@ version = "0.1.0"
 dependencies = [
  "sim-math",
  "sim-track",
+]
+
+[[package]]
+name = "sim-session"
+version = "0.1.0"
+dependencies = [
+ "sim-core",
+ "sim-driver",
+ "sim-line",
+ "sim-math",
+ "sim-race",
+ "sim-track",
+ "sim-vehicle",
 ]
 
 [[package]]
@@ -433,6 +448,7 @@ dependencies = [
  "sim-driver",
  "sim-line",
  "sim-math",
+ "sim-session",
  "sim-track",
  "sim-vehicle",
  "wasm-bindgen",

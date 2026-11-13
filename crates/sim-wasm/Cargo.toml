@@ -16,4 +16,5 @@ sim-core = { path = "../sim-core" }
 sim-vehicle = { path = "../sim-vehicle" }
 sim-line = { path = "../sim-line", default-features = false }
 sim-driver = { path = "../sim-driver", default-features = false }
+sim-session = { path = "../sim-session" }
 wasm-bindgen = "0.2"

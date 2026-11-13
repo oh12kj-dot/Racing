@@ -337,29 +337,14 @@ impl WorldView {
     /// ステーションは [`TrackView::stations`] と**同じ規約**。走行計画が未取り付け、
     /// または `step_m` が不正なら空配列。
     pub fn sample_racing_line(&self, step_m: f64) -> Vec<f64> {
-        let Some(line) = self.world.racing_line() else {
-            return Vec::new();
-        };
-        let track = self.world.track();
-        let stations = stations_for(track.length(), step_m);
-        let mut out = Vec::with_capacity(stations.len() * 3);
-        for s in stations {
-            push_vec3(&mut out, line.trajectory().world_at(s, track));
-        }
-        out
+        sample_racing_line_of(&self.world, step_m)
     }
 
     /// 同じステーション列に対する `SpeedProfile::v_at` [m/s]。
     ///
     /// 走行計画が未取り付け、または `step_m` が不正なら空配列。
     pub fn sample_target_speed(&self, step_m: f64) -> Vec<f64> {
-        let Some(line) = self.world.racing_line() else {
-            return Vec::new();
-        };
-        stations_for(self.world.track().length(), step_m)
-            .into_iter()
-            .map(|s| line.speed_profile().v_at(s))
-            .collect()
+        sample_target_speed_of(&self.world, step_m)
     }
 
     /// Driver テレメトリ。1 台あたり [`DRIVER_TELEMETRY_STRIDE`] 要素（順序固定）:
@@ -368,30 +353,7 @@ impl WorldView {
     /// p_s, p_t, p_heading_error, p_sideslip, p_grip_usage_max`。
     /// AI を持たない車は `has_driver = 0` と残り 0。`mode` は `DriverMode as u8`。
     pub fn driver_telemetry(&self) -> Vec<f64> {
-        let n = self.world.vehicles().len();
-        let mut out = Vec::with_capacity(n * DRIVER_TELEMETRY_STRIDE);
-        for i in 0..n {
-            match self.world.driver(VehicleId(i)) {
-                Some(d) => {
-                    let p = d.plan();
-                    let per = d.perceived();
-                    out.push(1.0);
-                    out.push(p.t_target);
-                    out.push(p.v_target);
-                    out.push(p.lookahead_m);
-                    out.push(p.aim_s);
-                    out.push(d.intent().mode as u8 as f64);
-                    out.push(d.driver_state().confidence);
-                    out.push(per.s);
-                    out.push(per.t);
-                    out.push(per.heading_error);
-                    out.push(per.sideslip);
-                    out.push(per.grip_usage_max);
-                }
-                None => out.resize(out.len() + DRIVER_TELEMETRY_STRIDE, 0.0),
-            }
-        }
-        out
+        driver_telemetry_of(&self.world)
     }
 
     /// 配置済みの車両数。
@@ -408,13 +370,7 @@ impl WorldView {
     ///
     /// 値は [`sim_vehicle::VehicleState`] の `position` / `orientation` そのまま。
     pub fn body_poses(&self) -> Vec<f64> {
-        let mut out = Vec::with_capacity(self.world.vehicles().len() * 7);
-        for entry in self.world.vehicles() {
-            let s = entry.vehicle.state();
-            push_vec3(&mut out, s.position);
-            push_quat(&mut out, s.orientation);
-        }
-        out
+        body_poses_of(&self.world)
     }
 
     /// 車輪のワールド姿勢。1 台あたり 4 輪 ×`[px,py,pz, qx,qy,qz,qw]` = 28 要素。
@@ -422,15 +378,7 @@ impl WorldView {
     /// 車輪順は [`WheelIndex::ALL`]（FL, FR, RL, RR）。値は
     /// [`sim_vehicle::Vehicle::wheel_world_transform`] そのまま。
     pub fn wheel_poses(&self) -> Vec<f64> {
-        let mut out = Vec::with_capacity(self.world.vehicles().len() * 28);
-        for entry in self.world.vehicles() {
-            for w in WheelIndex::ALL {
-                let (pos, rot) = entry.vehicle.wheel_world_transform(w);
-                push_vec3(&mut out, pos);
-                push_quat(&mut out, rot);
-            }
-        }
-        out
+        wheel_poses_of(&self.world)
     }
 
     /// テレメトリ。1 台あたり以下を平坦に並べる（順序固定・計 25 要素 × 台数）:
@@ -438,32 +386,12 @@ impl WorldView {
     /// `s, t, laps, forward_speed, engine_rpm, gear, in_steer, in_throttle, in_brake`
     /// のあと、[`WheelIndex::ALL`] 順に `[load, slip_ratio, slip_angle, grip_usage]`。
     pub fn telemetry(&self) -> Vec<f64> {
-        let mut out = Vec::with_capacity(self.world.vehicles().len() * 25);
-        for entry in self.world.vehicles() {
-            let s = entry.vehicle.state();
-            out.push(entry.coord.s);
-            out.push(entry.coord.t);
-            out.push(entry.laps_completed as f64);
-            out.push(s.forward_speed());
-            out.push(s.engine_rpm);
-            out.push(s.gear as f64);
-            out.push(s.last_input.steer);
-            out.push(s.last_input.throttle);
-            out.push(s.last_input.brake);
-            for w in WheelIndex::ALL {
-                let ws = &s.wheels[w as usize];
-                out.push(ws.load);
-                out.push(ws.slip_ratio);
-                out.push(ws.slip_angle);
-                out.push(ws.grip_usage);
-            }
-        }
-        out
+        telemetry_of(&self.world)
     }
 
     /// 順位。[`World::standings`] の添字列をそのまま返す（`(laps, s)` の辞書順）。
     pub fn standings(&self) -> Vec<usize> {
-        self.world.standings().into_iter().map(|id| id.0).collect()
+        standings_of(&self.world)
     }
 
     /// 内部の [`World`] への参照。テストと検証用（読み出しのみ。
@@ -471,6 +399,113 @@ impl WorldView {
     pub fn world(&self) -> &World {
         &self.world
     }
+}
+
+/// [`WorldView::sample_racing_line`] の実体（`&World` を読むだけ。[`WorldView`] と [`RaceView`] が共有する）。
+pub(crate) fn sample_racing_line_of(world: &World, step_m: f64) -> Vec<f64> {
+    let Some(line) = world.racing_line() else {
+        return Vec::new();
+    };
+    let track = world.track();
+    let stations = stations_for(track.length(), step_m);
+    let mut out = Vec::with_capacity(stations.len() * 3);
+    for s in stations {
+        push_vec3(&mut out, line.trajectory().world_at(s, track));
+    }
+    out
+}
+
+/// [`WorldView::sample_target_speed`] の実体（`&World` を読むだけ。[`WorldView`] と [`RaceView`] が共有する）。
+pub(crate) fn sample_target_speed_of(world: &World, step_m: f64) -> Vec<f64> {
+    let Some(line) = world.racing_line() else {
+        return Vec::new();
+    };
+    stations_for(world.track().length(), step_m)
+        .into_iter()
+        .map(|s| line.speed_profile().v_at(s))
+        .collect()
+}
+
+/// [`WorldView::driver_telemetry`] の実体（`&World` を読むだけ。[`WorldView`] と [`RaceView`] が共有する）。
+pub(crate) fn driver_telemetry_of(world: &World) -> Vec<f64> {
+    let n = world.vehicles().len();
+    let mut out = Vec::with_capacity(n * DRIVER_TELEMETRY_STRIDE);
+    for i in 0..n {
+        match world.driver(VehicleId(i)) {
+            Some(d) => {
+                let p = d.plan();
+                let per = d.perceived();
+                out.push(1.0);
+                out.push(p.t_target);
+                out.push(p.v_target);
+                out.push(p.lookahead_m);
+                out.push(p.aim_s);
+                out.push(d.intent().mode as u8 as f64);
+                out.push(d.driver_state().confidence);
+                out.push(per.s);
+                out.push(per.t);
+                out.push(per.heading_error);
+                out.push(per.sideslip);
+                out.push(per.grip_usage_max);
+            }
+            None => out.resize(out.len() + DRIVER_TELEMETRY_STRIDE, 0.0),
+        }
+    }
+    out
+}
+
+/// [`WorldView::body_poses`] の実体（`&World` を読むだけ。[`WorldView`] と [`RaceView`] が共有する）。
+pub(crate) fn body_poses_of(world: &World) -> Vec<f64> {
+    let mut out = Vec::with_capacity(world.vehicles().len() * 7);
+    for entry in world.vehicles() {
+        let s = entry.vehicle.state();
+        push_vec3(&mut out, s.position);
+        push_quat(&mut out, s.orientation);
+    }
+    out
+}
+
+/// [`WorldView::wheel_poses`] の実体（`&World` を読むだけ。[`WorldView`] と [`RaceView`] が共有する）。
+pub(crate) fn wheel_poses_of(world: &World) -> Vec<f64> {
+    let mut out = Vec::with_capacity(world.vehicles().len() * 28);
+    for entry in world.vehicles() {
+        for w in WheelIndex::ALL {
+            let (pos, rot) = entry.vehicle.wheel_world_transform(w);
+            push_vec3(&mut out, pos);
+            push_quat(&mut out, rot);
+        }
+    }
+    out
+}
+
+/// [`WorldView::telemetry`] の実体（`&World` を読むだけ。[`WorldView`] と [`RaceView`] が共有する）。
+pub(crate) fn telemetry_of(world: &World) -> Vec<f64> {
+    let mut out = Vec::with_capacity(world.vehicles().len() * 25);
+    for entry in world.vehicles() {
+        let s = entry.vehicle.state();
+        out.push(entry.coord.s);
+        out.push(entry.coord.t);
+        out.push(entry.laps_completed as f64);
+        out.push(s.forward_speed());
+        out.push(s.engine_rpm);
+        out.push(s.gear as f64);
+        out.push(s.last_input.steer);
+        out.push(s.last_input.throttle);
+        out.push(s.last_input.brake);
+        for w in WheelIndex::ALL {
+            let ws = &s.wheels[w as usize];
+            out.push(ws.load);
+            out.push(ws.slip_ratio);
+            out.push(ws.slip_angle);
+            out.push(ws.grip_usage);
+        }
+    }
+    out
+}
+
+/// [`WorldView::standings`] の実体（`&World` を読むだけ。[`WorldView`] と [`RaceView`] が共有する）。
+pub(crate) fn standings_of(world: &World) -> Vec<usize> {
+    world.standings().into_iter().map(|id| id.0).collect()
 }
 
 /// 平坦な入力配列を 1 台ぶんずつ [`ControlInput`] へ切り出す。
@@ -539,6 +574,176 @@ fn push_vec3(out: &mut Vec<f64>, v: Vec3) {
     out.push(v.x);
     out.push(v.y);
     out.push(v.z);
+}
+
+/// [`RaceView::car_status`] の 1 台あたり要素数。
+pub const CAR_STATUS_STRIDE: usize = 19;
+
+/// 1 回の [`RaceView::step_sim`] で進めてよい Simulation Tick 数の上限。
+///
+/// [`MAX_SIM_STEPS_PER_CALL`]（自由走行用、8）の 128 倍。再生速度 ×64 でも 1 フレーム
+/// （60 Hz）に必要な tick 数（64 / 60 に 1 フレーム遅れの余裕）を超えるが、背面タブ復帰時の
+/// 暴走（数秒ぶんが一度に来る）はここで頭打ちにする。
+pub const MAX_RACE_SIM_STEPS_PER_CALL: u32 = 1024;
+
+/// [`sim_session::RaceSession`]（ピット・戦略・青旗・レースコントロール付きの 24 台のレース）を
+/// 保持し、Engineering View 用の読み出しを提供する純 Rust 層。`wasm_bindgen` に依存しない。
+///
+/// 車ごとの読み出し（`telemetry` / `driver_telemetry` / `body_poses` / `wheel_poses` /
+/// `sample_racing_line` / `sample_target_speed` / `standings`）は [`WorldView`] と**同じ関数**
+/// （`*_of(&World)`）なので、レイアウトは同一。状態を変える経路は [`RaceView::step_sim`] だけ。
+pub struct RaceView {
+    session: sim_session::RaceSession,
+}
+
+impl RaceView {
+    /// トラック・車両スペック・ピットレーン JSON から構築する。`arm`: 0 戦略なし、1 全車、
+    /// 2 奇数番、3 偶数番。
+    pub fn from_json(
+        track_json: &str,
+        vehicle_spec_json: &str,
+        pit_json: &str,
+        seed: u64,
+        arm: u32,
+    ) -> Result<RaceView, String> {
+        let arm = sim_session::StrategyArm::from_code(arm)
+            .ok_or_else(|| format!("unknown strategy arm {arm} (0 none, 1 all, 2 odd, 3 even)"))?;
+        let session =
+            sim_session::RaceSession::new(track_json, vehicle_spec_json, pit_json, seed, arm)
+                .map_err(|e| e.to_string())?;
+        Ok(RaceView { session })
+    }
+
+    /// `sim_steps` Simulation Tick 進める（[`MAX_RACE_SIM_STEPS_PER_CALL`] でクランプ）。
+    pub fn step_sim(&mut self, sim_steps: u32) {
+        self.session.step(sim_steps.min(MAX_RACE_SIM_STEPS_PER_CALL));
+    }
+
+    /// 進んだ**物理** tick 数。
+    pub fn tick(&self) -> u64 {
+        self.session.world().tick()
+    }
+
+    /// 進んだ **Simulation** tick 数（60 Hz）。
+    pub fn sim_tick(&self) -> u64 {
+        self.session.sim_tick()
+    }
+
+    /// 配置済みの車両数（24）。
+    pub fn vehicle_count(&self) -> usize {
+        self.session.world().vehicles().len()
+    }
+
+    /// トラック全長 [m]。
+    pub fn track_length(&self) -> f64 {
+        self.session.world().track().length()
+    }
+
+    /// レーシングラインのワールド座標（[`WorldView::sample_racing_line`] と同じ）。
+    pub fn sample_racing_line(&self, step_m: f64) -> Vec<f64> {
+        sample_racing_line_of(self.session.world(), step_m)
+    }
+
+    /// 目標速度（[`WorldView::sample_target_speed`] と同じ）。
+    pub fn sample_target_speed(&self, step_m: f64) -> Vec<f64> {
+        sample_target_speed_of(self.session.world(), step_m)
+    }
+
+    /// Driver テレメトリ（[`WorldView::driver_telemetry`] と同じレイアウト）。
+    pub fn driver_telemetry(&self) -> Vec<f64> {
+        driver_telemetry_of(self.session.world())
+    }
+
+    /// 車体重心の姿勢（[`WorldView::body_poses`] と同じレイアウト）。
+    pub fn body_poses(&self) -> Vec<f64> {
+        body_poses_of(self.session.world())
+    }
+
+    /// 車輪の姿勢（[`WorldView::wheel_poses`] と同じレイアウト）。
+    pub fn wheel_poses(&self) -> Vec<f64> {
+        wheel_poses_of(self.session.world())
+    }
+
+    /// テレメトリ（[`WorldView::telemetry`] と同じ 25 要素 × 台数）。
+    pub fn telemetry(&self) -> Vec<f64> {
+        telemetry_of(self.session.world())
+    }
+
+    /// `World::standings` の添字列（[`WorldView::standings`] と同じ。退場車の扱いは含まない。
+    /// 表示順は [`RaceView::classification`]）。
+    pub fn standings(&self) -> Vec<usize> {
+        standings_of(self.session.world())
+    }
+
+    /// 表示順（退場していない車を `(laps, s)` 降順、その後ろに退場車）。
+    pub fn classification(&self) -> Vec<usize> {
+        self.session.classification()
+    }
+
+    /// 1 台あたり [`CAR_STATUS_STRIDE`] 要素の `f64`（`VehicleId` 順、順序固定）:
+    ///
+    /// `car, position, laps, s, t, speed_mps, pit_phase, stops, compound_id, stint_laps,
+    /// fuel_kg, tyre_temp_front, tyre_temp_rear, pace_mode, run_state, dnf_reason,
+    /// gap_to_leader_s, interval_s, last_lap_s`
+    ///
+    /// 列挙は `sim_session` の定数（`pit_phase`: 0 Racing, 1 Boxing, 2 InLane, 3 Stationary,
+    /// 4 Released。`pace_mode`: 0 Normal, 1 Push, 2 Save, 3 戦略なし。`run_state`: 0 Running,
+    /// 1 Retired, 2 Withdrawn。`dnf_reason`: 0 なし, 1 Beached, 2 ピット手続き, 3 その他）。
+    /// 不明な値は NaN。
+    pub fn car_status(&self) -> Vec<f64> {
+        let status = self.session.car_status();
+        let mut out = Vec::with_capacity(status.len() * CAR_STATUS_STRIDE);
+        for c in status {
+            out.extend_from_slice(&[
+                c.car as f64,
+                c.position as f64,
+                c.laps as f64,
+                c.s,
+                c.t,
+                c.speed_mps,
+                c.pit_phase as f64,
+                c.stops as f64,
+                c.compound_id as f64,
+                c.stint_laps as f64,
+                c.fuel_kg,
+                c.tyre_temp_front_c,
+                c.tyre_temp_rear_c,
+                c.pace_mode as f64,
+                c.run_state as f64,
+                c.dnf_reason as f64,
+                c.gap_to_leader_s,
+                c.interval_s,
+                c.last_lap_s,
+            ]);
+        }
+        out
+    }
+
+    /// グリーンフラッグの sim tick。まだなら `-1`。
+    pub fn green_tick(&self) -> f64 {
+        self.session.green_tick().map_or(-1.0, |t| t as f64)
+    }
+
+    /// ピットウィンドウ `[open, close]`（グリーンからの秒）。
+    pub fn pit_window_s(&self) -> Vec<f64> {
+        let (open, close) = self.session.pit_window_s();
+        vec![open, close]
+    }
+
+    /// ピット路面の帯（[`sim_session::RaceSession::pit_lane_strip`]）。
+    pub fn pit_lane_strip(&self, step_m: f64) -> Vec<f64> {
+        self.session.pit_lane_strip(step_m)
+    }
+
+    /// ピットボックス（[`sim_session::RaceSession::pit_boxes`]）。
+    pub fn pit_boxes(&self) -> Vec<f64> {
+        self.session.pit_boxes()
+    }
+
+    /// 内部の [`sim_session::RaceSession`]（読み出しのみ）。
+    pub fn session(&self) -> &sim_session::RaceSession {
+        &self.session
+    }
 }
 
 // `wasm_bindgen` のマクロ展開は `unsafe extern "C"` を生成するため、
@@ -735,9 +940,135 @@ mod bindings {
             self.view.standings()
         }
     }
+
+    /// ピット・戦略・青旗・レースコントロール付きの 24 台のレース（Phase 6D）を WASM 側で
+    /// 保持するハンドル。`WasmWorld` と同じ読み出しレイアウトに、レース状態を足したもの。
+    /// 状態を変える公開メソッドは [`WasmRace::step_sim`] だけ。
+    #[wasm_bindgen]
+    pub struct WasmRace {
+        view: super::RaceView,
+    }
+
+    #[wasm_bindgen]
+    impl WasmRace {
+        /// トラック・車両スペック・ピットレーン JSON から構築する。`seed` は `BigInt`（u64）、
+        /// `arm` は 0 戦略なし / 1 全車 / 2 奇数番 / 3 偶数番。失敗時は `JsError`。
+        #[wasm_bindgen(constructor)]
+        pub fn new(
+            track_json: &str,
+            vehicle_spec_json: &str,
+            pit_json: &str,
+            seed: u64,
+            arm: u32,
+        ) -> Result<WasmRace, JsError> {
+            let view = super::RaceView::from_json(track_json, vehicle_spec_json, pit_json, seed, arm)
+                .map_err(|e| JsError::new(&e))?;
+            Ok(WasmRace { view })
+        }
+
+        /// `sim_steps` Simulation Tick 進める（1 回 1024 でクランプ）。
+        pub fn step_sim(&mut self, sim_steps: u32) {
+            self.view.step_sim(sim_steps);
+        }
+
+        /// 進んだ Simulation tick 数（`f64`）。
+        pub fn sim_tick(&self) -> f64 {
+            self.view.sim_tick() as f64
+        }
+
+        /// 進んだ物理 tick 数（`f64`）。
+        pub fn tick(&self) -> f64 {
+            self.view.tick() as f64
+        }
+
+        /// 配置済みの車両数（24）。
+        pub fn vehicle_count(&self) -> usize {
+            self.view.vehicle_count()
+        }
+
+        /// トラック全長 [m]。
+        pub fn track_length(&self) -> f64 {
+            self.view.track_length()
+        }
+
+        /// レーシングラインのワールド座標 `[x,y,z,...]`（`WasmWorld` と同じ）。
+        pub fn sample_racing_line(&self, step_m: f64) -> Vec<f64> {
+            self.view.sample_racing_line(step_m)
+        }
+
+        /// 目標速度 [m/s]（`WasmWorld` と同じ）。
+        pub fn sample_target_speed(&self, step_m: f64) -> Vec<f64> {
+            self.view.sample_target_speed(step_m)
+        }
+
+        /// Driver テレメトリ。1 台あたり 12 要素（`WasmWorld` と同じ）。
+        pub fn driver_telemetry(&self) -> Vec<f64> {
+            self.view.driver_telemetry()
+        }
+
+        /// 車体重心の姿勢。`[px,py,pz, qx,qy,qz,qw]` × 台数（`WasmWorld` と同じ）。
+        pub fn body_poses(&self) -> Vec<f64> {
+            self.view.body_poses()
+        }
+
+        /// 車輪の姿勢。1 台 4 輪 × 7 要素（`WasmWorld` と同じ）。
+        pub fn wheel_poses(&self) -> Vec<f64> {
+            self.view.wheel_poses()
+        }
+
+        /// テレメトリ。1 台あたり 25 要素（`WasmWorld` と同じ）。
+        pub fn telemetry(&self) -> Vec<f64> {
+            self.view.telemetry()
+        }
+
+        /// `World::standings`（`(laps, s)` 降順の添字列。`WasmWorld` と同じ）。
+        pub fn standings(&self) -> Vec<usize> {
+            self.view.standings()
+        }
+
+        /// 表示順の添字列（退場していない車、続いて退場車）。
+        pub fn classification(&self) -> Vec<usize> {
+            self.view.classification()
+        }
+
+        /// `car_status()` の 1 台あたり要素数（19）。
+        pub fn car_status_stride(&self) -> usize {
+            super::CAR_STATUS_STRIDE
+        }
+
+        /// 全車のレース状態。1 台あたり [`car_status_stride`] 要素（`VehicleId` 順）:
+        /// `car, position, laps, s, t, speed_mps, pit_phase, stops, compound_id, stint_laps,
+        /// fuel_kg, tyre_temp_front, tyre_temp_rear, pace_mode, run_state, dnf_reason,
+        /// gap_to_leader_s, interval_s, last_lap_s`。不明は NaN。
+        pub fn car_status(&self) -> Vec<f64> {
+            self.view.car_status()
+        }
+
+        /// グリーンフラッグの sim tick。まだなら `-1`。
+        pub fn green_tick(&self) -> f64 {
+            self.view.green_tick()
+        }
+
+        /// ピットウィンドウ `[open, close]`（グリーンからの秒）。
+        pub fn pit_window_s(&self) -> Vec<f64> {
+            self.view.pit_window_s()
+        }
+
+        /// ピット路面の帯。`[x,y,z,...]` で、内側の縁・外側の縁（`t` が小さい方・大きい方）の
+        /// 組を `entry_start_s` から `exit_end_s` まで並べる（三角形ストリップ用）。
+        pub fn pit_lane_strip(&self, step_m: f64) -> Vec<f64> {
+            self.view.pit_lane_strip(step_m)
+        }
+
+        /// ピットボックス。1 箱あたり `[x, y, z, heading_rad]`
+        /// （`heading_rad = atan2(-tangent.z, tangent.x)`、three.js の `rotation.y`）。
+        pub fn pit_boxes(&self) -> Vec<f64> {
+            self.view.pit_boxes()
+        }
+    }
 }
 
-pub use bindings::{WasmTrack, WasmWorld};
+pub use bindings::{WasmRace, WasmTrack, WasmWorld};
 
 #[cfg(test)]
 mod tests {
@@ -1186,5 +1517,40 @@ mod tests {
         // AI が実際に車を動かしていること（テストが自明でない証拠）。x-z 平面の変位。
         let moved = ((pa[0] - s0[0]).powi(2) + (pa[2] - s0[2]).powi(2)).sqrt();
         assert!(moved > 10.0, "car should have moved (got {moved:.2} m)");
+    }
+}
+
+#[cfg(test)]
+mod race_tests {
+    use super::*;
+
+    const AOYAMA: &str = include_str!("../../../assets/tracks/aoyama_ring.track.json");
+    const SPEC: &str = include_str!("../../../assets/vehicles/gt_proto_a.spec.json");
+    const PIT: &str = include_str!("../../../assets/tracks/aoyama_ring.pit.json");
+
+    #[test]
+    fn race_view_layouts_match_world_view() {
+        let mut r = RaceView::from_json(AOYAMA, SPEC, PIT, 0x6C0A_0051, 1).expect("race builds");
+        r.step_sim(300);
+        assert_eq!(r.sim_tick(), 300);
+        let n = r.vehicle_count();
+        assert_eq!(n, 24);
+        assert_eq!(r.body_poses().len(), n * 7);
+        assert_eq!(r.wheel_poses().len(), n * 28);
+        assert_eq!(r.telemetry().len(), n * 25);
+        assert_eq!(r.driver_telemetry().len(), n * DRIVER_TELEMETRY_STRIDE);
+        assert!(!r.sample_racing_line(5.0).is_empty());
+        assert_eq!(r.sample_racing_line(5.0).len(), r.sample_target_speed(5.0).len() * 3);
+        let st = r.car_status();
+        assert_eq!(st.len(), n * CAR_STATUS_STRIDE);
+        assert!(st.chunks(CAR_STATUS_STRIDE).enumerate().all(|(i, c)| c[0] == i as f64));
+        let mut order = r.classification();
+        order.sort_unstable();
+        assert_eq!(order, (0..n).collect::<Vec<_>>());
+        assert!(r.green_tick() >= 0.0);
+        assert_eq!(r.pit_window_s().len(), 2);
+        assert!(!r.pit_lane_strip(5.0).is_empty());
+        assert_eq!(r.pit_boxes().len(), 24 * 4);
+        assert!(RaceView::from_json(AOYAMA, SPEC, PIT, 1, 9).is_err());
     }
 }

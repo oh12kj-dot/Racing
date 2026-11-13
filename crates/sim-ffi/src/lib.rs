@@ -191,6 +191,41 @@ fn varied_models(seed: u64, n: usize) -> Vec<DriverModel> {
         .collect()
 }
 
+/// 車体重心のワールド姿勢（`World` から直接。[`WorldHandle`] と `sim_race_*` が共有する）。
+fn body_poses_of(world: &World) -> Vec<Pose> {
+    world
+        .vehicles()
+        .iter()
+        .map(|entry| {
+            let s = entry.vehicle.state();
+            Pose {
+                position: [s.position.x, s.position.y, s.position.z],
+                orientation: [
+                    s.orientation.x,
+                    s.orientation.y,
+                    s.orientation.z,
+                    s.orientation.w,
+                ],
+            }
+        })
+        .collect()
+}
+
+/// 車輪のワールド姿勢（1 台 4 輪、[`WheelIndex::ALL`] 順）。
+fn wheel_poses_of(world: &World) -> Vec<Pose> {
+    let mut out = Vec::with_capacity(world.vehicles().len() * 4);
+    for entry in world.vehicles() {
+        for w in WheelIndex::ALL {
+            let (pos, rot) = entry.vehicle.wheel_world_transform(w);
+            out.push(Pose {
+                position: [pos.x, pos.y, pos.z],
+                orientation: [rot.x, rot.y, rot.z, rot.w],
+            });
+        }
+    }
+    out
+}
+
 /// [`sim_core::World`] を保持し、FFI 境界向けの構築・進行・読み出しを提供する純 Rust 層。
 ///
 /// 状態を変える経路は [`WorldHandle::step`] だけである。これは実シミュレーションの
@@ -274,38 +309,13 @@ impl WorldHandle {
 
     /// 車体重心のワールド姿勢。[`WorldHandle::vehicle_count`] 個。
     pub fn body_poses(&self) -> Vec<Pose> {
-        self.world
-            .vehicles()
-            .iter()
-            .map(|entry| {
-                let s = entry.vehicle.state();
-                Pose {
-                    position: [s.position.x, s.position.y, s.position.z],
-                    orientation: [
-                        s.orientation.x,
-                        s.orientation.y,
-                        s.orientation.z,
-                        s.orientation.w,
-                    ],
-                }
-            })
-            .collect()
+        body_poses_of(&self.world)
     }
 
     /// 車輪のワールド姿勢。1 台あたり 4 輪（[`WheelIndex::ALL`] 順 = FL, FR, RL, RR）。
     /// 要素数は [`WorldHandle::vehicle_count`] `* 4`。
     pub fn wheel_poses(&self) -> Vec<Pose> {
-        let mut out = Vec::with_capacity(self.world.vehicles().len() * 4);
-        for entry in self.world.vehicles() {
-            for w in WheelIndex::ALL {
-                let (pos, rot) = entry.vehicle.wheel_world_transform(w);
-                out.push(Pose {
-                    position: [pos.x, pos.y, pos.z],
-                    orientation: [rot.x, rot.y, rot.z, rot.w],
-                });
-            }
-        }
-        out
+        wheel_poses_of(&self.world)
     }
 
     /// 1 台あたりのテレメトリ。[`WorldHandle::vehicle_count`] 個。
@@ -726,9 +736,387 @@ pub mod ffi {
             slot.as_ref().unwrap().as_ptr()
         })
     }
+
+    // ------------------------------------------------------------------------------------
+    // Phase 6D: レースセッション（`docs/phase-6d-viewer-wiring.md` §4）。`sim_world_*` は
+    // そのまま。`sim_race_*` は 24 台の本物のレース（ピット・戦略・青旗・レースコントロール）
+    // を `sim_session::RaceSession` 経由で進めて読み出す。読み出し専用。
+    // ------------------------------------------------------------------------------------
+
+    /// ABI 版。旧ヘッダ（`sim_world_*` のみ）は暗黙の 1。Phase 6D で `sim_race_*` を足して 2。
+    pub const SIM_FFI_ABI_VERSION: u32 = 2;
+    /// ステータスコード: ピットレーン定義 JSON が不正。
+    pub const SIM_ERR_PIT: i32 = -9;
+
+    /// `SimCarStatus::pit_phase`: コース走行中。
+    pub const SIM_PIT_RACING: u32 = 0;
+    /// `SimCarStatus::pit_phase`: ピットコール済み、まだコース上。
+    pub const SIM_PIT_BOXING: u32 = 1;
+    /// `SimCarStatus::pit_phase`: ピット路面を走行中。
+    pub const SIM_PIT_IN_LANE: u32 = 2;
+    /// `SimCarStatus::pit_phase`: ボックスで停止中（速度 < 0.5 m/s）。
+    pub const SIM_PIT_STATIONARY: u32 = 3;
+    /// `SimCarStatus::pit_phase`: リリース後、ピット路面上。
+    pub const SIM_PIT_RELEASED: u32 = 4;
+
+    /// `SimCarStatus::pace_mode`: Normal。
+    pub const SIM_PACE_NORMAL: u32 = 0;
+    /// `SimCarStatus::pace_mode`: Push。
+    pub const SIM_PACE_PUSH: u32 = 1;
+    /// `SimCarStatus::pace_mode`: Save。
+    pub const SIM_PACE_SAVE: u32 = 2;
+    /// `SimCarStatus::pace_mode`: 戦略なし。
+    pub const SIM_PACE_NONE: u32 = 3;
+
+    /// `SimCarStatus::run_state`: 走行中。
+    pub const SIM_RUN_RUNNING: u32 = 0;
+    /// `SimCarStatus::run_state`: リタイア（その場に停車、表示する）。
+    pub const SIM_RUN_RETIRED: u32 = 1;
+    /// `SimCarStatus::run_state`: 撤去済み（表示しない）。
+    pub const SIM_RUN_WITHDRAWN: u32 = 2;
+
+    /// `SimCarStatus::dnf_reason`: なし。
+    pub const SIM_DNF_NONE: u32 = 0;
+    /// `SimCarStatus::dnf_reason`: Beached。
+    pub const SIM_DNF_BEACHED: u32 = 1;
+    /// `SimCarStatus::dnf_reason`: ピット手続きで退場。
+    pub const SIM_DNF_PIT: u32 = 2;
+    /// `SimCarStatus::dnf_reason`: その他（stall など RaceControl）。
+    pub const SIM_DNF_OTHER: u32 = 3;
+
+    /// `sim_race_create` の `arm`: 誰も戦略を持たない。
+    pub const SIM_ARM_NONE: u32 = 0;
+    /// `sim_race_create` の `arm`: 全車。
+    pub const SIM_ARM_ALL: u32 = 1;
+    /// `sim_race_create` の `arm`: 奇数番の車。
+    pub const SIM_ARM_ODD: u32 = 2;
+    /// `sim_race_create` の `arm`: 偶数番の車。
+    pub const SIM_ARM_EVEN: u32 = 3;
+
+    /// ABI 版を返す（[`SIM_FFI_ABI_VERSION`]）。
+    #[no_mangle]
+    pub extern "C" fn sim_ffi_abi_version() -> u32 {
+        SIM_FFI_ABI_VERSION
+    }
+
+    /// レースセッションのオペークハンドル。**`Sync` ではない**（ゲームスレッド専用）。
+    pub struct SimRace {
+        inner: sim_session::RaceSession,
+    }
+
+    /// レースの時計。
+    #[repr(C)]
+    #[derive(Debug, Clone, Copy)]
+    pub struct SimRaceClock {
+        /// 進んだ Simulation tick 数（60 Hz）。
+        pub sim_tick: u64,
+        /// グリーンフラッグの sim tick。まだなら `u64::MAX`。
+        pub green_tick: u64,
+        /// ピットウィンドウが開く時刻（グリーンからの秒）。
+        pub pit_window_open_s: f64,
+        /// ピットウィンドウが閉じる時刻（グリーンからの秒）。
+        pub pit_window_close_s: f64,
+    }
+
+    /// 1 台ぶんのレース状態（`sim_session::CarStatus` と 1:1、読み出し専用）。
+    /// 不明な浮動小数は NaN。u32 を先に並べてパディングを無くしてある。
+    #[repr(C)]
+    #[derive(Debug, Clone, Copy)]
+    pub struct SimCarStatus {
+        /// `VehicleId`。
+        pub car: u32,
+        /// 表示順位（1 始まり）。
+        pub position: u32,
+        /// 完了ラップ数。
+        pub laps: u32,
+        /// `SIM_PIT_*`。
+        pub pit_phase: u32,
+        /// ピットストップ回数。
+        pub stops: u32,
+        /// コンパウンド ID。
+        pub compound_id: u32,
+        /// 現在のタイヤでの周回数。
+        pub stint_laps: u32,
+        /// `SIM_PACE_*`。
+        pub pace_mode: u32,
+        /// `SIM_RUN_*`。
+        pub run_state: u32,
+        /// `SIM_DNF_*`。
+        pub dnf_reason: u32,
+        /// 弧長 `s` [m]。
+        pub s: f64,
+        /// 横オフセット `t` [m]（`+t` は左）。
+        pub t: f64,
+        /// 前進速度 [m/s]。
+        pub speed_mps: f64,
+        /// 燃料 [kg]（不明は NaN）。
+        pub fuel_kg: f64,
+        /// タイヤ温度 [degC]（前軸平均, 後軸平均。不明は NaN）。
+        pub tyre_temp_c: [f64; 2],
+        /// 先頭との差 [s]（S/F 通過 tick から。不明は NaN）。
+        pub gap_to_leader_s: f64,
+        /// 前の車との差 [s]（不明は NaN）。
+        pub interval_s: f64,
+        /// 直近の 1 周のタイム [s]（不明は NaN）。
+        pub last_lap_s: f64,
+    }
+
+    impl From<sim_session::CarStatus> for SimCarStatus {
+        fn from(c: sim_session::CarStatus) -> Self {
+            SimCarStatus {
+                car: c.car,
+                position: c.position,
+                laps: c.laps,
+                pit_phase: c.pit_phase,
+                stops: c.stops,
+                compound_id: c.compound_id,
+                stint_laps: c.stint_laps,
+                pace_mode: c.pace_mode,
+                run_state: c.run_state,
+                dnf_reason: c.dnf_reason,
+                s: c.s,
+                t: c.t,
+                speed_mps: c.speed_mps,
+                fuel_kg: c.fuel_kg,
+                tyre_temp_c: [c.tyre_temp_front_c, c.tyre_temp_rear_c],
+                gap_to_leader_s: c.gap_to_leader_s,
+                interval_s: c.interval_s,
+                last_lap_s: c.last_lap_s,
+            }
+        }
+    }
+
+    fn race_code_for(e: &sim_session::SessionError) -> i32 {
+        use sim_session::SessionError as E;
+        match e {
+            E::Track(_) => SIM_ERR_TRACK,
+            E::Vehicle(_) => SIM_ERR_VEHICLE,
+            E::Pit(_) => SIM_ERR_PIT,
+            E::Grid(_) => SIM_ERR_GRID,
+            E::World(_) | E::Wiring(_) => SIM_ERR_WORLD,
+        }
+    }
+
+    /// レースセッションを構築する（24 台、受け入れ済みのレースと同じ配線）。成功なら
+    /// `*out` にハンドルを書き込み [`SIM_OK`] を返す。`arm` は `SIM_ARM_*`。
+    ///
+    /// # Safety
+    /// `track_json` / `vehicle_spec_json` / `pit_json` は有効な NUL 終端 C 文字列。
+    /// `out` は書き込み可能な `*mut SimRace` 1 個分を指すこと。
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_create(
+        track_json: *const c_char,
+        vehicle_spec_json: *const c_char,
+        pit_json: *const c_char,
+        seed: u64,
+        arm: u32,
+        out: *mut *mut SimRace,
+    ) -> i32 {
+        if out.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_OUTPUT;
+        }
+        let (track_ptr, spec_ptr, pit_ptr) = (track_json, vehicle_spec_json, pit_json);
+        let result = catch_unwind(AssertUnwindSafe(
+            || -> Result<sim_session::RaceSession, (i32, String)> {
+                // SAFETY: 呼び出し側契約により有効な NUL 終端文字列。
+                let t = unsafe { str_from_c(track_ptr) }
+                    .map_err(|e| (SIM_ERR_INVALID_ARGUMENT, e.to_string()))?;
+                let s = unsafe { str_from_c(spec_ptr) }
+                    .map_err(|e| (SIM_ERR_INVALID_ARGUMENT, e.to_string()))?;
+                let p = unsafe { str_from_c(pit_ptr) }
+                    .map_err(|e| (SIM_ERR_INVALID_ARGUMENT, e.to_string()))?;
+                let arm = sim_session::StrategyArm::from_code(arm)
+                    .ok_or((SIM_ERR_INVALID_ARGUMENT, format!("unknown arm {arm}")))?;
+                sim_session::RaceSession::new(t, s, p, seed, arm)
+                    .map_err(|e| (race_code_for(&e), e.to_string()))
+            },
+        ));
+        match result {
+            Ok(Ok(session)) => {
+                let boxed = Box::new(SimRace { inner: session });
+                // SAFETY: `out` の非 null は上で確認済み。
+                unsafe { ptr::write(out, Box::into_raw(boxed)) };
+                SIM_OK
+            }
+            Ok(Err((code, msg))) => {
+                set_last_error(msg);
+                code
+            }
+            Err(payload) => {
+                set_last_error(panic_message(payload));
+                SIM_ERR_PANIC
+            }
+        }
+    }
+
+    /// `sim_steps` Simulation Tick 進める。
+    ///
+    /// # Safety
+    /// `race` は [`sim_race_create`] が返した、まだ破棄していない有効なポインタ。
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_step(race: *mut SimRace, sim_steps: u32) -> i32 {
+        if race.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_HANDLE;
+        }
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            // SAFETY: 呼び出し側契約により有効なポインタ。
+            let r = unsafe { &mut *race };
+            r.inner.step(sim_steps);
+        }));
+        match result {
+            Ok(()) => SIM_OK,
+            Err(payload) => {
+                set_last_error(panic_message(payload));
+                SIM_ERR_PANIC
+            }
+        }
+    }
+
+    /// 配置済みの車両数（無効なハンドルには 0）。
+    ///
+    /// # Safety
+    /// `race` は有効なポインタ、または null。
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_vehicle_count(race: *const SimRace) -> u32 {
+        if race.is_null() {
+            return 0;
+        }
+        // SAFETY: 呼び出し側契約により有効なポインタ。
+        unsafe { &*race }.inner.world().vehicles().len() as u32
+    }
+
+    /// レースの時計を `*out` へ書く。
+    ///
+    /// # Safety
+    /// `race` は有効なハンドル。`out` は書き込み可能な `SimRaceClock` 1 個分。
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_clock(race: *const SimRace, out: *mut SimRaceClock) -> i32 {
+        if race.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_HANDLE;
+        }
+        if out.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_OUTPUT;
+        }
+        // SAFETY: 呼び出し側契約により有効なポインタ。
+        let r = unsafe { &*race };
+        let (open, close) = r.inner.pit_window_s();
+        let clock = SimRaceClock {
+            sim_tick: r.inner.sim_tick(),
+            green_tick: r.inner.green_tick().unwrap_or(u64::MAX),
+            pit_window_open_s: open,
+            pit_window_close_s: close,
+        };
+        // SAFETY: `out` は非 null で書き込み可能（呼び出し側契約）。
+        unsafe { ptr::write(out, clock) };
+        SIM_OK
+    }
+
+    /// 車体重心のワールド姿勢（[`sim_world_body_poses`] と同じ形）。
+    ///
+    /// # Safety
+    /// [`sim_world_body_poses`] と同じ契約（`race` は有効な [`SimRace`]）。
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_body_poses(
+        race: *const SimRace,
+        out: *mut SimPose,
+        cap: u32,
+        written: *mut u32,
+    ) -> i32 {
+        if race.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_HANDLE;
+        }
+        // SAFETY: 呼び出し側契約により有効なポインタ。
+        let poses = super::body_poses_of(unsafe { &*race }.inner.world());
+        copy_to_buffer(poses, out, cap, written)
+    }
+
+    /// 車輪のワールド姿勢（[`sim_world_wheel_poses`] と同じ形、1 台 4 輪 FL/FR/RL/RR）。
+    ///
+    /// # Safety
+    /// [`sim_world_body_poses`] と同じ契約（`cap` は台数 `* 4`）。
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_wheel_poses(
+        race: *const SimRace,
+        out: *mut SimPose,
+        cap: u32,
+        written: *mut u32,
+    ) -> i32 {
+        if race.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_HANDLE;
+        }
+        // SAFETY: 呼び出し側契約により有効なポインタ。
+        let poses = super::wheel_poses_of(unsafe { &*race }.inner.world());
+        copy_to_buffer(poses, out, cap, written)
+    }
+
+    /// 全車のレース状態（`VehicleId` 順）。
+    ///
+    /// # Safety
+    /// [`sim_world_body_poses`] と同じ契約（`cap` は `SimCarStatus` の個数 = 台数）。
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_car_status(
+        race: *const SimRace,
+        out: *mut SimCarStatus,
+        cap: u32,
+        written: *mut u32,
+    ) -> i32 {
+        if race.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_HANDLE;
+        }
+        // SAFETY: 呼び出し側契約により有効なポインタ。
+        let status = unsafe { &*race }.inner.car_status();
+        copy_to_buffer(status, out, cap, written)
+    }
+
+    /// 表示順（`VehicleId` の列、先頭が首位）。
+    ///
+    /// # Safety
+    /// [`sim_world_body_poses`] と同じ契約（`cap` は `u32` の個数 = 台数）。
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_classification(
+        race: *const SimRace,
+        out: *mut u32,
+        cap: u32,
+        written: *mut u32,
+    ) -> i32 {
+        if race.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_HANDLE;
+        }
+        // SAFETY: 呼び出し側契約により有効なポインタ。
+        let order: Vec<u32> = unsafe { &*race }
+            .inner
+            .classification()
+            .into_iter()
+            .map(|i| i as u32)
+            .collect();
+        copy_to_buffer(order, out, cap, written)
+    }
+
+    /// レースセッションを破棄する（null なら何もしない）。
+    ///
+    /// # Safety
+    /// `race` は [`sim_race_create`] が返した未破棄のポインタ、または null。
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_destroy(race: *mut SimRace) {
+        if race.is_null() {
+            return;
+        }
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            // SAFETY: 呼び出し側契約により有効なポインタ。
+            drop(unsafe { Box::from_raw(race) });
+        }));
+    }
 }
 
-pub use ffi::{SimCarTelemetry, SimPose, SimWorld};
+pub use ffi::{SimCarStatus, SimCarTelemetry, SimPose, SimRace, SimRaceClock, SimWorld};
 
 // テストは `ffi` の unsafe extern "C" 関数を直接呼ぶ（DLL を経由しない rlib 境界テスト）。
 // 呼び出し側の契約（ポインタの有効性等）を満たしていることは各テストが保証する。
@@ -950,5 +1338,102 @@ mod tests {
             )
         };
         assert_eq!(rc, SIM_ERR_NULL_OUTPUT);
+    }
+}
+
+#[cfg(test)]
+#[allow(unsafe_code)]
+mod race_tests {
+    use super::ffi::*;
+    use std::ffi::CString;
+    use std::ptr;
+
+    const AOYAMA: &str = include_str!("../../../assets/tracks/aoyama_ring.track.json");
+    const SPEC: &str = include_str!("../../../assets/vehicles/gt_proto_a.spec.json");
+    const PIT: &str = include_str!("../../../assets/tracks/aoyama_ring.pit.json");
+
+    #[test]
+    fn abi_version_matches_constant() {
+        assert_eq!(sim_ffi_abi_version(), SIM_FFI_ABI_VERSION);
+        assert_eq!(SIM_FFI_ABI_VERSION, 2);
+    }
+
+    #[test]
+    fn race_roundtrip_create_step_read_destroy() {
+        let (t, s, p) = (
+            CString::new(AOYAMA).unwrap(),
+            CString::new(SPEC).unwrap(),
+            CString::new(PIT).unwrap(),
+        );
+        let mut race: *mut SimRace = ptr::null_mut();
+        let rc = unsafe {
+            sim_race_create(t.as_ptr(), s.as_ptr(), p.as_ptr(), 0x6C0A_0051, SIM_ARM_ALL, &mut race)
+        };
+        assert_eq!(rc, SIM_OK);
+        assert!(!race.is_null());
+        assert_eq!(unsafe { sim_race_vehicle_count(race) }, 24);
+        assert_eq!(unsafe { sim_race_step(race, 300) }, SIM_OK);
+
+        let mut clock = SimRaceClock { sim_tick: 0, green_tick: 0, pit_window_open_s: 0.0, pit_window_close_s: 0.0 };
+        assert_eq!(unsafe { sim_race_clock(race, &mut clock) }, SIM_OK);
+        assert_eq!(clock.sim_tick, 300);
+        assert_ne!(clock.green_tick, u64::MAX, "green shown within 300 ticks");
+        assert!(clock.pit_window_open_s < clock.pit_window_close_s);
+
+        let blank = SimCarStatus {
+            car: 0, position: 0, laps: 0, pit_phase: 0, stops: 0, compound_id: 0, stint_laps: 0,
+            pace_mode: 0, run_state: 0, dnf_reason: 0, s: 0.0, t: 0.0, speed_mps: 0.0, fuel_kg: 0.0,
+            tyre_temp_c: [0.0; 2], gap_to_leader_s: 0.0, interval_s: 0.0, last_lap_s: 0.0,
+        };
+        let mut status = vec![blank; 24];
+        let mut written = 0u32;
+        assert_eq!(unsafe { sim_race_car_status(race, status.as_mut_ptr(), 24, &mut written) }, SIM_OK);
+        assert_eq!(written, 24);
+        for (i, c) in status.iter().enumerate() {
+            assert_eq!(c.car, i as u32);
+            assert!(c.s.is_finite() && c.speed_mps.is_finite() && c.fuel_kg.is_finite());
+            assert_eq!(c.pace_mode, SIM_PACE_NORMAL);
+            assert_eq!(c.run_state, SIM_RUN_RUNNING);
+        }
+
+        let mut order = vec![0u32; 24];
+        assert_eq!(unsafe { sim_race_classification(race, order.as_mut_ptr(), 24, &mut written) }, SIM_OK);
+        assert_eq!(written, 24);
+        let mut sorted = order.clone();
+        sorted.sort_unstable();
+        assert_eq!(sorted, (0..24).collect::<Vec<u32>>());
+        for (rank, &car) in order.iter().enumerate() {
+            assert_eq!(status[car as usize].position, rank as u32 + 1);
+        }
+
+        let pose = SimPose { position: [0.0; 3], orientation: [0.0; 4] };
+        let mut bodies = vec![pose; 24];
+        assert_eq!(unsafe { sim_race_body_poses(race, bodies.as_mut_ptr(), 24, &mut written) }, SIM_OK);
+        assert_eq!(written, 24);
+        let mut wheels = vec![pose; 96];
+        assert_eq!(unsafe { sim_race_wheel_poses(race, wheels.as_mut_ptr(), 96, &mut written) }, SIM_OK);
+        assert_eq!(written, 96);
+        assert!(bodies.iter().chain(wheels.iter()).all(|p| p.position.iter().all(|x| x.is_finite())));
+
+        unsafe { sim_race_destroy(race) };
+        unsafe { sim_race_destroy(ptr::null_mut()) };
+    }
+
+    #[test]
+    fn race_create_rejects_bad_arguments() {
+        let (t, s, p) = (
+            CString::new(AOYAMA).unwrap(),
+            CString::new(SPEC).unwrap(),
+            CString::new(PIT).unwrap(),
+        );
+        let mut race: *mut SimRace = ptr::null_mut();
+        let rc = unsafe { sim_race_create(t.as_ptr(), s.as_ptr(), p.as_ptr(), 1, 9, &mut race) };
+        assert_eq!(rc, SIM_ERR_INVALID_ARGUMENT);
+        let bad = CString::new("{ not json").unwrap();
+        let rc = unsafe { sim_race_create(t.as_ptr(), s.as_ptr(), bad.as_ptr(), 1, 0, &mut race) };
+        assert_eq!(rc, SIM_ERR_PIT);
+        assert!(race.is_null());
+        assert_eq!(unsafe { sim_race_vehicle_count(ptr::null()) }, 0);
+        assert_eq!(unsafe { sim_race_step(ptr::null_mut(), 1) }, SIM_ERR_NULL_HANDLE);
     }
 }

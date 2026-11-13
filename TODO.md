@@ -78,8 +78,10 @@ Phase 6A は ACCEPTED WITH NOTES（ユーザー判断 2026-11-04、[結果](docs
 - [ ] 候補: REJOIN の深い低速スライド（全ロックで約 9.4 m/s を保ったまま外へ滑る。新旧でほぼ同じ、R2 car 21 で 25.4 m。F-BEACH の基準走行の car 3 は 120 s 後も t -254 m の芝の上）。別タスク。
 - [x] 6B（ピット、DNF）: ACCEPTED WITH NOTES（ユーザー判断 2026-11-06、Opus audit APPROVED WITH NOTES）。[現行契約](docs/phase-6b-pit-procedure.md)、[結果](docs/phase-6b-results.md)。T8 の基準 2 は不合格のまま記録。
 - [x] 6B の重い注記 3 件の修正（契約 §16、e631065、run 5 全合格、監査 APPROVED WITH NOTES、ユーザーが受け入れ 2026-11-06）。
-- [ ] 6C（戦略）: 未受け入れ、3回目も不合格（[結果](docs/phase-6c-results.md)）。次は Opus の設計全体の見直し。基準変更ならユーザーへ。独立監査（Hold の修正を含む）は合格後。
-- [ ] 6B の残りの注記（[結果の Open](docs/phase-6b-results.md)）: 薄いマージン 2 件、小さな残り、バイパス解除後の戻り、出口道路の並走ラッチ、期限とレース状態。ピットの `sim-ffi` / `sim-wasm` 配線と撤去車の描画も未実装。
+- [x] 6C（戦略）: ACCEPTED WITH NOTES（2026-11-13、監査 APPROVED WITH NOTES）。
+- [x] 6D（アプリ表示）: `sim-session` / `sim_race_*`（ABI 2）/ `WasmRace` / Engineering View のタワー・ピットレーン・退場車（[契約](docs/phase-6d-viewer-wiring.md)）。等価テスト一致、test-fast 879 合格、アプリで確認。
+- [ ] 候補: WASM の再生が実時間の約 2.5 倍しか出ない（ピットウィンドウまで約 10 分）。速くするか、途中から見る手段（ユーザー判断）。
+- [ ] 6B の残りの注記（[結果の Open](docs/phase-6b-results.md)）: 薄いマージン 2 件、小さな残り、バイパス解除後の戻り、出口道路の並走ラッチ、期限とレース状態。
 
 追い抜き v2（study §3）は保留。Phase 6 の前後どちらに置くかはユーザーが決める。
 

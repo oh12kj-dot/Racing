@@ -17,7 +17,7 @@ cpp_compat = true
 
 [export]
 prefix = ""
-include = ["SimWorld", "SimPose", "SimCarTelemetry"]
+include = ["SimWorld", "SimPose", "SimCarTelemetry", "SimRace", "SimRaceClock", "SimCarStatus"]
 
 [fn]
 prefix = ""

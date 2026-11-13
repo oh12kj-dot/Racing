@@ -24,6 +24,7 @@ sim-vehicle = { path = "../sim-vehicle" }
 sim-line = { path = "../sim-line", default-features = false }
 sim-driver = { path = "../sim-driver", default-features = false }
 sim-race = { path = "../sim-race" }
+sim-session = { path = "../sim-session" }
 
 # cbindgen はこの crate 専用（ADR-0007 §3: ヘッダは cbindgen で生成・commit し、
 # 再生成 + 差分ゼロを検証する `cargo test` を用意する）。他 crate には追加しない。

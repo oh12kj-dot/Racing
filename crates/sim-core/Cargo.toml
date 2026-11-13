@@ -31,3 +31,5 @@ sim-core = { path = ".", features = ["test-hooks"] }
 sim-race = { path = "../sim-race" }
 # Phase 6A A6: the grip-belief override hook (test-only feature).
 sim-driver = { path = "../sim-driver", default-features = false, features = ["grip-belief-override"] }
+# Phase 6D: the equivalence test of the session wiring copy (tests/pb2_acceptance.rs).
+sim-session = { path = "../sim-session" }

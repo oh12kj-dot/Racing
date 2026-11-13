@@ -20,6 +20,7 @@ export const LAYERS = [
   { id: 'grid', key: 'g', label: 'グリッド (y=0)' },
   { id: 'racingline', key: 'u', label: 'レーシングライン (v_target 着色)' },
   { id: 'aim', key: 'i', label: 'AI 目標 (aim / t_target)' },
+  { id: 'pitlane', key: 'o', label: 'ピットレーン (レースのみ)' },
 ];
 
 export class Overlay {
@@ -52,7 +53,7 @@ export class Overlay {
     this.cameraInfo.innerHTML =
       `<span><b>camera</b> ${mode}</span> ` +
       `<span><b>car</b> #${selectedCarIndex}</span> ` +
-      `<span class="note">[wasd] move  [shift] fast  [c] mode  [ [ / ] ] car</span>`;
+      `<span class="note">[wasd] move  [shift] fast  [c] mode  [ [ / ] ] car  [+ / -] speed  [p] pit</span>`;
   }
 
   /// Driver AI の内部状態。計測器なので数値だけ（ADR-0003）。

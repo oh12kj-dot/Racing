@@ -57,6 +57,121 @@
 #define SIM_ERR_PANIC -8
 
 /**
+ * ABI 版。旧ヘッダ（`sim_world_*` のみ）は暗黙の 1。Phase 6D で `sim_race_*` を足して 2。
+ */
+#define SIM_FFI_ABI_VERSION 2
+
+/**
+ * ステータスコード: ピットレーン定義 JSON が不正。
+ */
+#define SIM_ERR_PIT -9
+
+/**
+ * `SimCarStatus::pit_phase`: コース走行中。
+ */
+#define SIM_PIT_RACING 0
+
+/**
+ * `SimCarStatus::pit_phase`: ピットコール済み、まだコース上。
+ */
+#define SIM_PIT_BOXING 1
+
+/**
+ * `SimCarStatus::pit_phase`: ピット路面を走行中。
+ */
+#define SIM_PIT_IN_LANE 2
+
+/**
+ * `SimCarStatus::pit_phase`: ボックスで停止中（速度 < 0.5 m/s）。
+ */
+#define SIM_PIT_STATIONARY 3
+
+/**
+ * `SimCarStatus::pit_phase`: リリース後、ピット路面上。
+ */
+#define SIM_PIT_RELEASED 4
+
+/**
+ * `SimCarStatus::pace_mode`: Normal。
+ */
+#define SIM_PACE_NORMAL 0
+
+/**
+ * `SimCarStatus::pace_mode`: Push。
+ */
+#define SIM_PACE_PUSH 1
+
+/**
+ * `SimCarStatus::pace_mode`: Save。
+ */
+#define SIM_PACE_SAVE 2
+
+/**
+ * `SimCarStatus::pace_mode`: 戦略なし。
+ */
+#define SIM_PACE_NONE 3
+
+/**
+ * `SimCarStatus::run_state`: 走行中。
+ */
+#define SIM_RUN_RUNNING 0
+
+/**
+ * `SimCarStatus::run_state`: リタイア（その場に停車、表示する）。
+ */
+#define SIM_RUN_RETIRED 1
+
+/**
+ * `SimCarStatus::run_state`: 撤去済み（表示しない）。
+ */
+#define SIM_RUN_WITHDRAWN 2
+
+/**
+ * `SimCarStatus::dnf_reason`: なし。
+ */
+#define SIM_DNF_NONE 0
+
+/**
+ * `SimCarStatus::dnf_reason`: Beached。
+ */
+#define SIM_DNF_BEACHED 1
+
+/**
+ * `SimCarStatus::dnf_reason`: ピット手続きで退場。
+ */
+#define SIM_DNF_PIT 2
+
+/**
+ * `SimCarStatus::dnf_reason`: その他（stall など RaceControl）。
+ */
+#define SIM_DNF_OTHER 3
+
+/**
+ * `sim_race_create` の `arm`: 誰も戦略を持たない。
+ */
+#define SIM_ARM_NONE 0
+
+/**
+ * `sim_race_create` の `arm`: 全車。
+ */
+#define SIM_ARM_ALL 1
+
+/**
+ * `sim_race_create` の `arm`: 奇数番の車。
+ */
+#define SIM_ARM_ODD 2
+
+/**
+ * `sim_race_create` の `arm`: 偶数番の車。
+ */
+#define SIM_ARM_EVEN 3
+
+/**
+ * レースセッションのオペークハンドル。**`Sync` ではない**（ゲームスレッド専用）。
+ */
+typedef struct SimRace SimRace;
+
+/**
  * オペークハンドル。UE5 側は中身を見ず、ポインタとして受け渡すだけ。
  *
  * **`Sync` ではない**（ゲームスレッド専用。ADR-0007 が明記）。複数スレッドから
@@ -111,6 +226,107 @@ typedef struct SimCarTelemetry {
      */
     int32_t gear;
 } SimCarTelemetry;
+
+/**
+ * レースの時計。
+ */
+typedef struct SimRaceClock {
+    /**
+     * 進んだ Simulation tick 数（60 Hz）。
+     */
+    uint64_t sim_tick;
+    /**
+     * グリーンフラッグの sim tick。まだなら `u64::MAX`。
+     */
+    uint64_t green_tick;
+    /**
+     * ピットウィンドウが開く時刻（グリーンからの秒）。
+     */
+    double pit_window_open_s;
+    /**
+     * ピットウィンドウが閉じる時刻（グリーンからの秒）。
+     */
+    double pit_window_close_s;
+} SimRaceClock;
+
+/**
+ * 1 台ぶんのレース状態（`sim_session::CarStatus` と 1:1、読み出し専用）。
+ * 不明な浮動小数は NaN。u32 を先に並べてパディングを無くしてある。
+ */
+typedef struct SimCarStatus {
+    /**
+     * `VehicleId`。
+     */
+    uint32_t car;
+    /**
+     * 表示順位（1 始まり）。
+     */
+    uint32_t position;
+    /**
+     * 完了ラップ数。
+     */
+    uint32_t laps;
+    /**
+     * `SIM_PIT_*`。
+     */
+    uint32_t pit_phase;
+    /**
+     * ピットストップ回数。
+     */
+    uint32_t stops;
+    /**
+     * コンパウンド ID。
+     */
+    uint32_t compound_id;
+    /**
+     * 現在のタイヤでの周回数。
+     */
+    uint32_t stint_laps;
+    /**
+     * `SIM_PACE_*`。
+     */
+    uint32_t pace_mode;
+    /**
+     * `SIM_RUN_*`。
+     */
+    uint32_t run_state;
+    /**
+     * `SIM_DNF_*`。
+     */
+    uint32_t dnf_reason;
+    /**
+     * 弧長 `s` [m]。
+     */
+    double s;
+    /**
+     * 横オフセット `t` [m]（`+t` は左）。
+     */
+    double t;
+    /**
+     * 前進速度 [m/s]。
+     */
+    double speed_mps;
+    /**
+     * 燃料 [kg]（不明は NaN）。
+     */
+    double fuel_kg;
+    /**
+     * タイヤ温度 [degC]（前軸平均, 後軸平均。不明は NaN）。
+     */
+    double tyre_temp_c[2];
+    /**
+     * 先頭との差 [s]（S/F 通過 tick から。不明は NaN）。
+     */
+    double gap_to_leader_s;
+    /**
+     * 前の車との差 [s]（不明は NaN）。
+     */
+    double interval_s;
+    /**
+     * 直近の 1 周のタイム [s]（不明は NaN）。
+     */
+    double last_lap_s;
+} SimCarStatus;
 
 #ifdef __cplusplus
 extern "C" {
@@ -214,6 +430,107 @@ void sim_world_destroy(struct SimWorld *world);
  */
 
 const char *sim_last_error(void);
+
+/**
+ * ABI 版を返す（[`SIM_FFI_ABI_VERSION`]）。
+ */
+ uint32_t sim_ffi_abi_version(void);
+
+/**
+ * レースセッションを構築する（24 台、受け入れ済みのレースと同じ配線）。成功なら
+ * `*out` にハンドルを書き込み [`SIM_OK`] を返す。`arm` は `SIM_ARM_*`。
+ *
+ * # Safety
+ * `track_json` / `vehicle_spec_json` / `pit_json` は有効な NUL 終端 C 文字列。
+ * `out` は書き込み可能な `*mut SimRace` 1 個分を指すこと。
+ */
+
+int32_t sim_race_create(const char *track_json,
+                        const char *vehicle_spec_json,
+                        const char *pit_json,
+                        uint64_t seed,
+                        uint32_t arm,
+                        struct SimRace **out);
+
+/**
+ * `sim_steps` Simulation Tick 進める。
+ *
+ * # Safety
+ * `race` は [`sim_race_create`] が返した、まだ破棄していない有効なポインタ。
+ */
+ int32_t sim_race_step(struct SimRace *race, uint32_t sim_steps);
+
+/**
+ * 配置済みの車両数（無効なハンドルには 0）。
+ *
+ * # Safety
+ * `race` は有効なポインタ、または null。
+ */
+ uint32_t sim_race_vehicle_count(const struct SimRace *race);
+
+/**
+ * レースの時計を `*out` へ書く。
+ *
+ * # Safety
+ * `race` は有効なハンドル。`out` は書き込み可能な `SimRaceClock` 1 個分。
+ */
+ int32_t sim_race_clock(const struct SimRace *race, struct SimRaceClock *out);
+
+/**
+ * 車体重心のワールド姿勢（[`sim_world_body_poses`] と同じ形）。
+ *
+ * # Safety
+ * [`sim_world_body_poses`] と同じ契約（`race` は有効な [`SimRace`]）。
+ */
+
+int32_t sim_race_body_poses(const struct SimRace *race,
+                            struct SimPose *out,
+                            uint32_t cap,
+                            uint32_t *written);
+
+/**
+ * 車輪のワールド姿勢（[`sim_world_wheel_poses`] と同じ形、1 台 4 輪 FL/FR/RL/RR）。
+ *
+ * # Safety
+ * [`sim_world_body_poses`] と同じ契約（`cap` は台数 `* 4`）。
+ */
+
+int32_t sim_race_wheel_poses(const struct SimRace *race,
+                             struct SimPose *out,
+                             uint32_t cap,
+                             uint32_t *written);
+
+/**
+ * 全車のレース状態（`VehicleId` 順）。
+ *
+ * # Safety
+ * [`sim_world_body_poses`] と同じ契約（`cap` は `SimCarStatus` の個数 = 台数）。
+ */
+
+int32_t sim_race_car_status(const struct SimRace *race,
+                            struct SimCarStatus *out,
+                            uint32_t cap,
+                            uint32_t *written);
+
+/**
+ * 表示順（`VehicleId` の列、先頭が首位）。
+ *
+ * # Safety
+ * [`sim_world_body_poses`] と同じ契約（`cap` は `u32` の個数 = 台数）。
+ */
+
+int32_t sim_race_classification(const struct SimRace *race,
+                                uint32_t *out,
+                                uint32_t cap,
+                                uint32_t *written);
+
+/**
+ * レースセッションを破棄する（null なら何もしない）。
+ *
+ * # Safety
+ * `race` は [`sim_race_create`] が返した未破棄のポインタ、または null。
+ */
+ void sim_race_destroy(struct SimRace *race);
 
 #ifdef __cplusplus
 }  // extern "C"
