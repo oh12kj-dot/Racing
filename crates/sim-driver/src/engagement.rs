@@ -338,6 +338,9 @@ pub const ABORT_DWELL_TICKS: u64 = 180;
 /// The longest an attack runs past its precomputed station while the lines are still apart [m]
 /// (overtaking v2 S5).
 pub const ATTACK_EXTEND_MAX_M: f64 = 150.0;
+/// The bumper gap an actual run must close beyond the lead's tail to overlap it [m]
+/// (overtaking v2 R2).
+pub const RUN_OVERLAP_M: f64 = 1.0;
 /// The closing speed below which an aborting attacker may return behind the lead [m/s]
 /// (overtaking v2 R1).
 pub const ABORT_RETURN_CLOSING_MPS: f64 = 0.5;
@@ -1010,6 +1013,20 @@ impl EngagementMachine {
             self.counters.refused_no_advantage =
                 self.counters.refused_no_advantage.saturating_add(1);
             return;
+        }
+        // Overtaking v2 R2 (docs/overtaking-v2.md 6.16): with the live switch, commit only with an
+        // actual run: the measured closing over 0.5 s at least `A_MIN_MPS`, and at that closing
+        // the overlap reachable before the next braking point.
+        if self.live_abort {
+            let run = closing_05.unwrap_or(f64::NEG_INFINITY);
+            let t_avail = braking_ahead(i.track, i.speed_profile, i.track.wrap_s(i.perceived.s))
+                .start
+                .map_or(T_COMMIT_MIN_S, |d| (d / v.max(1.0)).max(T_COMMIT_MIN_S));
+            if run < A_MIN_MPS || gap + RUN_OVERLAP_M > run * t_avail {
+                self.counters.refused_no_advantage =
+                    self.counters.refused_no_advantage.saturating_add(1);
+                return;
+            }
         }
         let kind = if dive.is_none()
             && closing_05.is_some_and(|c| c >= a_str.unwrap_or(f64::NEG_INFINITY))

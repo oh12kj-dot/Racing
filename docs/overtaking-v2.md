@@ -624,6 +624,36 @@ pass (median spread 1.3-1.8 %). Default races unchanged (test-fast 887/0).
   fixtures, then exploration with the 6.12 rows. If that fails too, the safety model for an engaged pair
   needs its own contract (a racing-proximity mode), which is a design decision for the user.
 
+### 6.16 R2 (commit only with an actual run): failed; the decision goes to the user
+
+**R2 (Opus; behind the overtaking switch):** commit only if the closing measured over 0.5 s is at least
+`A_MIN` and, at that closing, the overlap (gap + 1 m) is reachable before the next braking point. Stage 0:
+attacks 12 and 6 at 1.5 and 2.5 s/lap (were 15-29), no pass (one before; single duels are noisy);
+fixtures S-03/04/09/10 pass with no incident.
+
+**Exploration (seeds `0x0E20_0015..18`; evidence `stage1-r2.txt`):** attacks 183-248 per race; passes 2, 4,
+0, 1 (mean 1.75; band 4-40); pair contacts 4-17 (one major); incident criteria fail in 3 of 4 (mostly 11
+and 12, excursions: attackers running wide).
+
+**Second failure since the review of 6.15, so by its preregistered condition the next step is not
+another patch.** What the evidence says, in one line each:
+- The conversion of a pace advantage into a pass needs the follower close (S4 gives that) and an attack
+  that ends only when the lines meet (S5); with both, attacks happen and some succeed.
+- The current attack is a parallel offset line held through the corner; with the follower close, many
+  attempts run wide or touch (criteria 11, 12, 2, 3), and a stricter commit rule (R2) cuts the attempts
+  without cutting those failures enough.
+- What is missing is the corner itself: an inside line that the attacker can actually drive (its own
+  braking point and apex speed) and a lead that gives room or defends, i.e. study section 3's line family
+  and defence, and a safety contract for two cars side by side through a corner (today's safety layers
+  are built for single-file following and treat a car alongside as a hazard).
+
+**Decision for the user (CLAUDE.md section 4: the next design changes the safety contract between
+engaged cars and is a large, multi-subsystem change):**
+- (a) Build the racing-proximity contract: line family (inside line with its own speed profile), the
+  lead's room and one defensive move, and a safety rule for two cars side by side; new preregistration.
+- (b) Stop overtaking v2 at the current state (everything behind the switch, default races unchanged),
+  record the findings, and move to another phase.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter
