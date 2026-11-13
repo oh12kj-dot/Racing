@@ -242,7 +242,10 @@ fn t_core_task4_4_p1_offline_inactivity_matches_pristine_hash() {
                                                    // change); the previous (b) was 0xde6b_ff3a_5d18_662b.
                                                    // Re-frozen for section 17.1 (the current overlap counts only for a car
                                                    // about to be reached); the previous (b) was 0x66be_1f5a_316f_12de.
-    const EXPECTED_B: u64 = 0xc6ef_99e0_8761_2a21;
+                                                   // Re-frozen for section 18 (a lead seen braking is
+                                                   // expected to keep braking for 1 s); the previous (b)
+                                                   // was 0xc6ef_99e0_8761_2a21.
+    const EXPECTED_B: u64 = 0xfcb6_734f_1c37_b17f;
     const EXPECTED_C: u64 = 0xeabd_f31e_7fc4_6e82; // lateral redesign Amendment 2; previous 0x584b_9010_c234_f1be
 
     let a = scenario_a_hash();

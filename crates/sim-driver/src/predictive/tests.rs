@@ -1492,3 +1492,43 @@ fn only_the_pair_opponent_gets_the_mirror_model_and_the_anomaly_fallback_still_b
         safe_speed(braking.s_dot, gap, v, A_BRAKE, TAU).to_bits()
     );
 }
+
+// ------------------------------------------------------- Phase 6C section 18
+
+/// Section 18: a lead seen braking is expected to go on braking for `T_KEEP_BRAKING_S`, so the
+/// expected-behaviour bound behind it is lower than behind a lead holding the same speed. Before
+/// section 18 the model returned the braking lead at once to its profile (from its speed), and
+/// both bounds were the same up to the pace.
+#[test]
+fn a_lead_seen_braking_is_expected_to_keep_braking() {
+    let fx = Fx::new();
+    let s = fx.flat_station(400.0);
+    let ds = 25.0;
+    let v0 = 0.6 * fx.profile.v_at(fx.track.wrap_s(s + ds));
+    let decel = 15.0;
+    let ticks = 30;
+    let v_end = v0 - decel * SIM_DT * ticks as f64;
+    let mut braking = Rig::new(&fx, s);
+    let mut steady = Rig::new(&fx, s);
+    for k in 0..=ticks {
+        braking.step(&[car(7, ds, v0 - decel * SIM_DT * k as f64)]);
+        steady.step(&[car(7, ds, v_end)]);
+    }
+    let lead = car(7, ds, v_end);
+    let gap = ds - 2.0 * EGO_HL;
+    let bound = |m: &LeadModel| {
+        expected_bound(&fx.pred(m), &fx.track, s, &lead, gap, A_BRAKE, TAU, None)
+    };
+    let (b_brk, b_steady) = (bound(&braking.model), bound(&steady.model));
+    assert!(b_steady.is_finite() && b_brk.is_finite(), "{b_brk} {b_steady}");
+    assert!(
+        b_brk < b_steady - 2.0,
+        "braking lead {b_brk} m/s, steady lead {b_steady} m/s"
+    );
+    // A lead holding its speed is unchanged: no deceleration, the trajectory of before.
+    let pc = fx.pred(&steady.model);
+    let s_c = fx.track.wrap_s(s + ds);
+    let a = lead_trajectory(&pc, &fx.track, s_c, v_end, steady.model.pace(7), LeadMode::Normal);
+    let b = lead_trajectory_braking(&pc, &fx.track, s_c, v_end, steady.model.pace(7), LeadMode::Normal, 0.0);
+    assert_eq!(a.map(f64::to_bits), b.map(f64::to_bits));
+}

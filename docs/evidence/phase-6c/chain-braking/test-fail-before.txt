@@ -1,0 +1,7 @@
+thread 'predictive::tests::a_lead_seen_braking_is_expected_to_keep_braking' (3792) panicked at crates\sim-driver\src\predictive\tests.rs:1524:5:
+braking lead 52.883822448150895 m/s, steady lead 52.883822448150895 m/s
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+--
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 345 filtered out; finished in 0.16s
+
+error: test failed, to rerun pass `-p sim-driver --lib`

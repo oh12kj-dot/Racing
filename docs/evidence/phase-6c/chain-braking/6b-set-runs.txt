@@ -1,0 +1,19 @@
+6b_t11 exit 0 digest 0xb9abc7e482a69927 wall_seconds 742.6
+6b_t1 exit 0 digest 0x9b66fb78d738444a wall_seconds 755.8
+6b_t5 exit 0 digest 0x11e080a80c5fa27e wall_seconds 758.3
+6b_t12 exit 0 digest 0x219c61d965a4bcde wall_seconds 760.1
+6b_t3 exit 0 digest 0x017fc3fc1fa058ad wall_seconds 763.3
+6b_t4 exit 0 digest 0x18dd295ccfbfaae5 wall_seconds 763.9
+6b_t8 exit 0 digest 0x26b1ef3c051370b5 wall_seconds 766.8
+6b_t7 exit 0 digest 0x0d73654f664e6d42 wall_seconds 768.0
+6b_t10 exit 0 digest 0x5b33fbc3ced3cc7c wall_seconds 768.5
+6b_t2 exit 0 digest 0x4e513198cf392232 wall_seconds 773.7
+6b_t9 exit 0 digest 0x7b1d798c037efe41 wall_seconds 777.2
+6b_t6 exit 0 digest 0x816bc265eeebb57d wall_seconds 780.4
+6a_r2 exit 0 digest 0xb7c469c47c72c515 wall_seconds 997.9
+6b_r1 exit 0 digest 0xe4f58a975f79f2cc wall_seconds 1000.3
+6b_r2 exit 0 digest 0x73cc86b2efdaa500 wall_seconds 1001.6
+6b_mixed exit 0 digest 0x169a357ab9de13d8 wall_seconds 1008.0
+6b_t1_again exit 0 digest 0x9b66fb78d738444a wall_seconds 306.8
+6b_reg exit 0 digest 0x919dd6c470442efa wall_seconds 297.4
+set wall 1055 s (jobs 16, AUTO 16)
