@@ -1189,6 +1189,67 @@ Contact or excursion appears in 1 of 10 in each pair, and it is always the s 240
 - Behind the switch: T, P, the M room rule, A and W1. None has been raced. The switch-off paths are
   unchanged, and sim-driver passes 346 tests.
 
+### 6.29 Pro/Am (user: widen the skill spread; spread row 3 % to 4.5 %, nothing else relaxed). Fable design, Opus APPROVED WITH NOTES (2026-11-14)
+
+**Design (Fable):**
+- **Field.** 16 Pro drivers keep today's draws. 8 crews are Pro-Am: the Am driver draws pace U(0.15,
+  0.35), braking U(0.25, 0.50), cornering U(0.3, 0.6), consistency U(0.3, 0.6), error rate U(0.2, 0.4)
+  and reaction time U(0.25, 0.40).
+  - Stream: `derive("pro_am").derive("crew:NN")`, drawn once at field construction.
+  - Driver change at the car's own mandatory stop (GT sprint format), through a new `Driver::set_model`
+    (gate G1).
+- **Size.** Mean Am against mean Pro is about 2.2-2.4 s/lap (about 2.5 %); the extreme pair about 3.7 s
+  (about 4.1 %). This is inside 4.5 %, would fail 3 %, and matches the GT3 Pro/Bronze gap of roughly
+  1.5-3 s (from memory; not sourced in the repo).
+- **Grid, deterministic.** Am starters are ids 20-23; Pro-Am crews with a Pro starter are ids 10, 13, 16
+  and 19.
+- **The 6.28 issue (follower settles 0.3-0.6 s back).**
+  - The comfort gap explains part of it, and it was measured with braking 1.0/1.0.
+  - With a braking gap (0.4/0.9) the follower already settles at 0.29 s and attacks (6.26). No gap-law
+    change is needed.
+  - Reserve G3: widen the lead's pressure window from 0.6 to 1.0 s.
+- **Patience Pt (6.21, gate G2) comes before any race.** Attack-count rows are the highest risk.
+
+**Opus notes:**
+1. The 4.5 % row applies to Pro/Am runs only. Other rows are unchanged.
+2. Pt is implemented and checked before the first race.
+3. A real-world size reference is needed in the results document. Fable's figure is from memory.
+4. If the first check passes only at 3.0 s/lap, that pushes against the 4.5 % margin. That goes back here
+   and is not enlarged silently.
+
+**First check (preregistered, harness only):** Stage 0 with `STAGE0_BRAKING=0.35,0.75` at 2.0, 2.5 and
+3.0 s/lap, plus 0.3 s/lap as the control.
+
+| Result | Meaning |
+|---|---|
+| Pass within 5 laps at both 2.0 and 2.5; settled gap at most 0.40 s; no contact or excursion; no pass at 0.3 | Pass |
+| No pass at 2.5 | Falsifier: Pro/Am inside 4.5 % does not convert; stop (b) |
+
+**Result (evidence `proam-629.txt`): the falsifier fires.** No pass at 2.5 s/lap, and none at 2.0 or 3.0
+either.
+
+| s/lap | Settled gap | Attacks | Q | M | Contact |
+|---|---|---|---|---|---|
+| 2.0 | 0.24 s | 12 | 1 | 0 | 0 |
+| 2.5 | 0.28 s | 8 | 0 | 0 | 0 |
+| 3.0 | 0.23 s | 12 | 1 | 0 | 0 |
+| 0.3 (control) | 1.09 s | 0 | 0 | 0 | 0 |
+
+The control has no pass, as expected. By the preregistration, the Pro/Am route stops (b); nothing was
+implemented (G1, G2).
+
+**What this adds (Opus).** A follower 3 s/lap faster, with braking skill 0.75 against 0.35, sits 0.23 s
+behind for 7 laps, attacks 12 times, and never gets its front axle to the mirror. In real racing that
+gap passes within a lap or two. So the blocker is no longer the size of the difference; it is
+structural:
+- the in-path bound under braking;
+- the attack geometry, a parallel offset clamped at the apex (the inside line I of 6.21 was never
+  built);
+- the mirror rule's turn-in back-off.
+
+Further widening the spread would not help. The next direction (build the inside line and its dive, or
+stop overtaking v2) is the user's call.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter

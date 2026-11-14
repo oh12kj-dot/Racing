@@ -141,7 +141,8 @@ fn stage0_passing_threshold() {
     let lead_lap = solo(LEAD_PACE, b_lead).0;
     println!("LEAD solo lap {lead_lap:.2} s (follower calibration at that pace {:.2} s)", lap_of(LEAD_PACE));
     let only: Option<f64> = std::env::var("STAGE0_DELTA").ok().and_then(|v| v.parse().ok());
-    for &delta in &DELTAS_S {
+    let list: Vec<f64> = only.map_or(DELTAS_S.to_vec(), |o| vec![o]);
+    for &delta in &list {
         if only.is_some_and(|o| (o - delta).abs() > 1e-9) {
             continue;
         }
