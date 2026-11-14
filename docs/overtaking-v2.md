@@ -1583,6 +1583,57 @@ the move.
 2026-11-17), so the work stops here and is reported. Nothing past step 1 was implemented (SU, V, TI,
 Pt, G1).
 
+### 6.35 Fable decision after 6.34: harness correction H; C1 fails (failure 2 of step 1) (Fable APPROVED)
+
+**Decision (Fable).** The S0 row was confounded by a spawn artefact. The lead spawned at 0.97 of the
+profile speed, above its own pace target, and braked at about 15 m/s² right at the pull-out. Fable found:
+- the in-path bound behaved correctly;
+- the 2.5 s re-bind was the comfort gap law.
+
+The correction is tests-only (H, `SCRIPT_STEADY=1`): both cars spawn at the lead model's own steady speed
+(a solo run from 400 m before).
+
+Preregistered:
+- **C2** (already at +3 m): pass if M >= 5/10 at 11 m and the control has no M.
+- **C1** (in line, pull-out 3.5 s before): pass if M >= 5/10 with 0 contacts. A miss is failure 2 of
+  step 1 and triggers a whole-contract review.
+
+**Results (evidence `plan-a-h.txt`).**
+
+H validity row: in the first second the lead's speed moves 1.02-1.06 m/s (row: 1.0), with peak
+deceleration about 3.0 m/s². After 1 s it is +0.2 m/s over the spawn speed. This is a residual settle dip
+(6 m/s before H), recorded as a near-miss.
+
+**C2 passes; plan A's premise holds.**
+
+| C2 bumper gap | M | Contact |
+|---|---|---|
+| 8 m | 10 of 10 | 0 |
+| 11 m | 10 of 10 | 8 |
+| 14 m | 7 of 10 | 10 |
+| control | 0 of 10 | 7 |
+
+**C1 fails** (falsifier: M below 5, or any contact).
+
+| C1 trigger | M | Contact | Counts toward the row |
+|---|---|---|---|
+| 3.5 s | 1 of 10 | 4 | yes |
+| 3.0 s | 8 of 10 | 1 | record only |
+| 2.5 s | 6 of 10 | 4 | record only |
+| 3.5 s, gap 14 m | 1 of 10 | 3 | record only |
+
+**C1 trace (3.5 s, placement 0).**
+- With steady spawns the follower holds exactly 14.65 m centre down the straight: equal speeds,
+  power-limited.
+- It is fully out at 3 m by 1.8 s and `v_safe` stays infinite on the straight.
+- In the braking zone (lead s 3197 and on, 3 m to the side), `v_safe` from the lead binds and the gap law
+  is finite (`v_gap` 42 m/s). The attacker brakes with the lead and never gains.
+- So the lead's predicted line toward the apex still conflicts with an attacker 3 m to the side but not
+  alongside.
+
+**This is failure 2 of step 1, so a whole-contract review by Fable follows** before any patch. Contacts
+are high wherever M comes late (C2 at 11 and 14 m, C1), which TI must answer.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter

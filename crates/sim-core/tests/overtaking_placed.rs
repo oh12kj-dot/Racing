@@ -260,6 +260,31 @@ fn scripted_inside_dive() {
                 3040.0 + 10.0 * k as f64
             };
             let s_fol = s_lead - car_len - gap0;
+            // 6.35 H: `SCRIPT_STEADY=1` spawns both cars at the lead model's own steady speed at
+            // `s_lead` (a solo run from 400 m before), so the lead does not brake from a spawn.
+            let steady = std::env::var("SCRIPT_STEADY").is_ok().then(|| {
+                let mut ws = base();
+                let race = Rng::from_seed(0x0E20_5000);
+                let s0 = ws.track().wrap_s(s_lead - 400.0);
+                let line = ws.racing_line().unwrap();
+                let (t0, v0) = (line.trajectory().t_at(s0), line.speed_profile().v_at(s0) * 0.97);
+                ws.spawn_with_driver_rolling(
+                    sim_core::variants::variant_params(0),
+                    s0,
+                    t0,
+                    mk(0.3, 0.35),
+                    sim_core::rng::driver_rng(&race, VehicleId(0)),
+                    v0,
+                )
+                .expect("spawn");
+                for _ in 0..60 * 20 {
+                    ws.step_sim_tick();
+                    if ws.track().signed_delta_s(ws.vehicles()[0].coord.s, s_lead) <= 0.0 {
+                        break;
+                    }
+                }
+                ws.vehicles()[0].vehicle.state().forward_speed()
+            });
             let mut w = base();
             w.set_attack_commits_enabled(true);
             let race = Rng::from_seed(0x0E20_5000);
@@ -268,7 +293,7 @@ fn scripted_inside_dive() {
             {
                 let line = w.racing_line().unwrap();
                 let t = line.trajectory().t_at(s) + off;
-                let v = line.speed_profile().v_at(s) * 0.97;
+                let v = steady.unwrap_or(line.speed_profile().v_at(s) * 0.97);
                 w.spawn_with_driver_rolling(
                     sim_core::variants::variant_params(0),
                     s,
@@ -288,8 +313,19 @@ fn scripted_inside_dive() {
             }
             let (mut m_at, mut contact, mut exc, mut min_ds) = (None, false, false, f64::INFINITY);
             let mut first_bind: Option<f64> = None;
+            let v_spawn = w.vehicles()[0].vehicle.state().forward_speed();
+            let (mut lead_dev, mut lead_decel, mut v_prev) = (0.0f64, 0.0f64, v_spawn);
             for tick in 0..60 * 12u64 {
                 w.step_sim_tick();
+                if tick < 60 {
+                    let vl = w.vehicles()[0].vehicle.state().forward_speed();
+                    lead_dev = lead_dev.max((vl - v_spawn).abs());
+                    if tick == 59 && std::env::var("SCRIPT_VDEBUG").is_ok() {
+                        println!("VDEBUG spawn {v_spawn:.2} at1s {vl:.2}");
+                    }
+                    lead_decel = lead_decel.max((v_prev - vl) * 60.0);
+                    v_prev = vl;
+                }
                 if !pulled {
                     let l = &w.vehicles()[0];
                     let v_l = l.vehicle.state().forward_speed().max(1.0);
@@ -334,7 +370,7 @@ fn scripted_inside_dive() {
             n_contact += u32::from(contact);
             n_exc += u32::from(exc);
             println!(
-                "SCRIPT delta {label} gap {gap0} inline {inline} s_lead {s_lead:.0}: M {m_at:?} min_ds {min_ds:.2} contact {contact} excursion {exc} first_vsafe_bind_s {first_bind:?}"
+                "SCRIPT delta {label} gap {gap0} inline {inline} s_lead {s_lead:.0}: M {m_at:?} min_ds {min_ds:.2} contact {contact} excursion {exc} first_vsafe_bind_s {first_bind:?} lead_first_1s_dev {lead_dev:.2} max_decel {lead_decel:.2} valid {}", lead_dev <= 1.0 && lead_decel <= 3.0
             );
         }
         println!("SCRIPT SUMMARY delta {label} gap {gap0} inline {inline}: M in {n_m} of 10; contact {n_contact}; excursion {n_exc}");
