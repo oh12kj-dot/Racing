@@ -1793,6 +1793,36 @@ artefact), not by a braking-skill difference. So this measure does not discrimin
 By the contract a miss gets one constant revision by Fable. The cue's definition is in question, so this
 goes back to Fable.
 
+### 6.41 Cue redefined (CUE2) and `s_d` constant (Fable APPROVED); CUE2 fails, failure 2 of step 2
+
+**Decision (Fable).**
+- CUE2: `zone_adv` = own braking onset (solo) minus the lead's observed onset, in metres. The onset is
+  the first station after s 2900 where the speed falls 2 m/s below its running maximum.
+- Valid only in Pressure on the lead at a centre gap of 25 m or less.
+- SU's threshold becomes `B_SETUP_M = 10` m.
+- Rows:
+  - Pro/Am: valid on at least 3 laps, every valid lap at least 10 m.
+  - 1.0/1.0 control: at least 1 valid lap, every valid lap below 5 m.
+  - 0.3 control: no valid lap, or every valid lap below 5 m.
+- `s_d` single constant revision: `S_D_LEAD_M = 6` m before the curvature threshold, giving 3260. This is
+  a design constant, not a pass criterion. It is also used in P's gate and in the harness.
+
+**R2 rerun at `s_d` 3260: holds.** M 9/10/10 of 10, all valid, contacts after an early M 0, control 0.
+
+**CUE2 (evidence `plan-a-cue2.txt`): fails.**
+
+| Run | Laps valid | `zone_adv` | Row | Result |
+|---|---|---|---|---|
+| Pro/Am 0.35/0.75 at 2.5 s/lap | 6 | 5.5-6.0 m (gap 15-20 m) | >= 10 m | fail |
+| Control 1.0/1.0 at 1.5 s/lap | 0 (gap 46-53 m) | -0.9 to -2.7 m | >= 1 valid lap | fail |
+| Control 0.35/0.75 at 0.3 s/lap | 0 (gap 67-81 m) | 11 m | no valid lap | pass |
+
+Reading: the onset is set by entry speed as well as braking skill. The faster Pro (pace 0.795) arrives
+faster and starts braking earlier than the slower one (pace 0.273), so the onset difference understates
+the braking gap.
+
+This is the second failure of step 2, so a **whole-contract review by Fable** follows.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter

@@ -347,7 +347,7 @@ fn scripted_inside_dive() {
                 while tr.curvature_at(x).abs() < 0.004 && x < 3400.0 {
                     x += 1.0;
                 }
-                x
+                x - 6.0 // 6.41 S_D_LEAD_M
             };
             let mut contact_m_early = false;
             let v_spawn = w.vehicles()[0].vehicle.state().forward_speed();

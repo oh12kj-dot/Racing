@@ -156,6 +156,9 @@ pub(crate) fn lapped_by(laps_completed: &[u32], ego_id: u32, id: u32) -> bool {
 pub(crate) const P_SETUP_OFFSET_MIN_M: f64 = 2.0;
 /// Overtaking v2 6.36 P: the reference curvature at which the lead has turned in [1/m].
 pub(crate) const TURN_IN_KAPPA: f64 = 0.004;
+/// Overtaking v2 6.41: the lead's turn-in `s_d` is this far before the station where the reference
+/// curvature reaches `TURN_IN_KAPPA` (its body starts yawing earlier) [m].
+pub(crate) const S_D_LEAD_M: f64 = 6.0;
 /// Overtaking v2 6.21 T: the pair time gap in the slipstream at a power-limited station [s].
 pub(crate) const H_TOW_S: f64 = 0.05;
 
@@ -461,7 +464,9 @@ impl Driver {
                 }
                 let opp = view.relative_cars(obs.track).find(|c| c.id == b.opponent)?;
                 let s_c = obs.track.wrap_s(perceived.s + opp.ds);
-                (opp.ds > 0.0 && obs.trajectory.curvature_at(s_c).abs() < TURN_IN_KAPPA)
+                (opp.ds > 0.0
+                    && obs.trajectory.curvature_at(obs.track.wrap_s(s_c + S_D_LEAD_M)).abs()
+                        < TURN_IN_KAPPA)
                     .then_some(b.opponent)
             })
         } else {

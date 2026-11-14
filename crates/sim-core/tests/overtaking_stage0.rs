@@ -110,6 +110,28 @@ fn solo(pace: f64, braking_skill: f64) -> (f64, Vec<f64>) {
     (lap_time, v)
 }
 
+/// 6.41 CUE2: the braking onset in the hairpin approach from a solo lap: from s 2900 the running
+/// maximum speed, onset = first station where the speed is 2 m/s below it (third lap).
+fn solo_onset(pace: f64, braking_skill: f64) -> f64 {
+    let mut w = world(&[(pace, 0.0, braking_skill)]);
+    let mut vmax = f64::NEG_INFINITY;
+    for _ in 0..60 * 400u64 {
+        w.step_sim_tick();
+        let e = &w.vehicles()[0];
+        if e.laps_completed != 3 {
+            continue;
+        }
+        let (x, v) = (e.coord.s, e.vehicle.state().forward_speed());
+        if (2900.0..=3270.0).contains(&x) {
+            vmax = vmax.max(v);
+            if v <= vmax - 2.0 {
+                return x;
+            }
+        }
+    }
+    f64::NAN
+}
+
 fn median(mut v: Vec<f64>) -> f64 {
     if v.is_empty() {
         return f64::NAN;
@@ -179,6 +201,8 @@ fn stage0_passing_threshold() {
         // hairpin braking zone (s 3188-3266) on ticks in Pressure bound by the lead.
         let mut cue_peak = f64::NEG_INFINITY;
         let mut cue_lap = 0u32;
+        let s_own = solo_onset(pace, b_fol);
+        let (mut l_vmax, mut l_onset_done, mut l_lap) = (f64::NEG_INFINITY, false, u32::MAX);
         if !stations.is_empty() {
             let line = w.racing_line().unwrap();
             let mut x = 2760.0;
@@ -241,6 +265,32 @@ fn stage0_passing_threshold() {
                     println!("CUE delta {delta:.1} lap {cue_lap} peak {cue_peak:.2}");
                     cue_lap = f.laps_completed;
                     cue_peak = f64::NEG_INFINITY;
+                }
+            }
+            {
+                // 6.41 CUE2: the lead's onset by the same rule, per lap.
+                if l.laps_completed != l_lap {
+                    l_lap = l.laps_completed;
+                    l_vmax = f64::NEG_INFINITY;
+                    l_onset_done = false;
+                }
+                let (x, v) = (l.coord.s, l.vehicle.state().forward_speed());
+                if !l_onset_done && (2900.0..=3270.0).contains(&x) {
+                    l_vmax = l_vmax.max(v);
+                    if v <= l_vmax - 2.0 {
+                        l_onset_done = true;
+                        let d1 = w.driver(VehicleId(1)).unwrap();
+                        let gap = pos(l) - pos(f);
+                        let valid = d1
+                            .engagement()
+                            .is_some_and(|b| b.phase == EngagementPhase::Pressure && b.opponent == 0)
+                            && gap <= 25.0;
+                        println!(
+                            "CUE2 delta {delta:.1} lap {} s_lead {x:.1} s_own {s_own:.1} zone_adv {:.1} valid {valid} gap {gap:.1}",
+                            l.laps_completed,
+                            s_own - x
+                        );
+                    }
                 }
             }
             for &st in &stations {
