@@ -340,6 +340,9 @@ pub const ABORT_DWELL_TICKS: u64 = 180;
 /// Overtaking v2 6.21 M: the lead's mirror behind its nose minus the attacker's front axle
 /// behind its nose (1.9 m assumed, 0.98 m `gt_proto_a` front overhang) [m].
 pub const MIRROR_MINUS_AXLE_M: f64 = 1.9 - 0.98;
+/// Overtaking v2 6.25 W1: how far ahead of the lead a re-anchored conflict station is searched;
+/// with no meeting within it the station is that far ahead (beyond the prediction horizon) [m].
+pub const REANCHOR_SPAN_M: f64 = 400.0;
 /// Overtaking v2 6.21 A: an Abort keeps below the lead until the bumper gap is this positive [m].
 pub const ABORT_CLEAR_M: f64 = 1.0;
 /// Overtaking v2 6.21 A: how far below the lead's speed it keeps [m/s].
@@ -1347,6 +1350,40 @@ impl EngagementMachine {
             self.counters.q_reached = self.counters.q_reached.saturating_add(1);
         }
 
+        // Overtaking v2 6.25 W1: once the lead is past the conflict station and the attack runs
+        // on (S5), the station is re-anchored to the next station where the two lines come within
+        // `required`, so `v_X` keeps its meaning (stop behind the lead where the lines meet) and
+        // never becomes an in-path bound against a car that is not in path.
+        if self.live_abort
+            && matches!(phase, EngagementPhase::Attack | EngagementPhase::Alongside)
+            && track.signed_delta_s(track.wrap_s(s + ds), st.s_x) <= 0.0
+        {
+            let required = env.ego_half_width + opp_hw + SIDE_CLEARANCE_M;
+            let s_lead = track.wrap_s(s + ds);
+            let t_shift = opp.t - env.trajectory.t_at(s_lead);
+            let offset = st.offset;
+            let t_attack = |x: f64| {
+                clamp_target(
+                    env.corridor,
+                    Some(env.ego_half_width),
+                    x,
+                    env.trajectory.t_at(x) + offset,
+                )
+            };
+            let t_lead =
+                |x: f64| env.corridor.clamp_limits(x, env.trajectory.t_at(x) + t_shift);
+            let from = ds.max(0.0);
+            let d_x = conflict_station(
+                track,
+                s,
+                from,
+                from + REANCHOR_SPAN_M,
+                required,
+                &t_attack,
+                &t_lead,
+            );
+            st.s_x = track.wrap_s(s + d_x);
+        }
         // Overtaking v2 6.21 M: the attacker's front axle at or ahead of the lead's mirror.
         let m_now = ds <= env.ego_half_length - opp_hl + MIRROR_MINUS_AXLE_M
             && lateral_gap >= env.ego_half_width + opp_hw;

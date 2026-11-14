@@ -1001,6 +1001,99 @@ under 6.23, so the work stops here and is reported.
   - a run built on the previous corner's exit, which the field's pace spread (1.3-1.8 %) rarely gives.
 - Deciding which of these to add, or to stop, changes the project's direction and is the user's call.
 
+### 6.25 Fable review after 6.24: convert the run on the straight (W) (Opus APPROVED WITH NOTES, 2026-11-14)
+
+**Fable's reading.** Opus checked the key facts:
+- The race grid draws braking skill from U(0.4, 0.9) (`sim-session/src/lib.rs:141`).
+- The tow factor is `Cd^(-1/3)` (`planner.rs:293-299`).
+
+The findings:
+- 6.24 is half right. Equal braking cannot find the 9-10 m in the braking zone. But real equal-car
+  passes get those metres before the braking point, from exit momentum and the slipstream.
+- The model has the tow (about +3.3 m/s at 60 m/s) but never converts it. Straight commits start at a
+  median speed difference of -0.01 m/s.
+- The two harnesses pin braking skill at 1.0, while the field spans 0.4-0.9. On paper:
+  - the mean adjacent pair gains about 2.5 m at the hairpin, and the extreme pair about 9 m;
+  - tyre age gives about 2 m (pit window only);
+  - the lead's pressure mistake opens the apex rather than giving a braking gain;
+  - the run (exit momentum plus tow) gives about 10 m.
+- Straight-line `v_X` defect (an inference to be confirmed by trace): `s_x` is latched at commit and S5
+  lets the attack run on past it. Once the lead is past `s_x`, `conflict_step` returns 0, so `v_X`
+  becomes an in-path following bound against a car that is not in path.
+
+**Recommendation W** (one causal variable each, behind the switch, 3 Opus gates in `sim-driver`):
+- **W1.** While the attack continues past `s_x`, re-anchor `s_x` each tick to the next station where
+  the two lines come within `required`.
+- **W2.** In Attack or Alongside at a power-limited station, the pace scale is 1.0. Nobody lifts on a
+  straight when alongside.
+- **W3.** In Pressure at a power-limited station, with the braking point near and the commit side free,
+  there is no gap regulation; `v_safe` stays. This replaces P's fixed 2 s.
+- If W's own checks fail twice: stop (b).
+
+**Opus notes:**
+1. W2 is V2 restricted to power-limited stations; V2 at all stations was refuted for M, so W2 is judged
+   only with W3.
+2. W3 must keep every hard bound (`v_safe`, ruling A). It removes only the soft gap law.
+3. The first check is harness-only and decides the scope.
+4. No criterion is relaxed, the 3 % row stays, and default races stay bitwise.
+
+**First check (preregistered):** Stage 0 with `STAGE0_BRAKING=0.4,0.9` (lead and follower at the field's
+extremes), at 1.5 and 1.0 s/lap, current code, with `m_reached` per lap.
+- If M is reached on at least 3 of laps 3-7 at 1.0 s/lap, 6.24 holds: do W1 only, and race T/P/M/A with
+  pressure mistakes on.
+- If M is reached on fewer than 2 of laps 3-7 at 1.5 s/lap, differences inside the field's range do not
+  convert, and W is the job.
+- Results in between: Opus decides from the trace.
+
+**Rows:**
+- 6.12, 6.19 and 6.20 unchanged.
+- W1: `v_X`-binding ticks while the bodies are laterally clear and the lines are not within `required`
+  before the lead's turn-in: 0.
+- W2 + W3, in the placed check at 1.5 s/lap:
+  - median speed difference at a straight commit at least +1.5 m/s;
+  - M in at least 5 of 10 placements;
+  - contact or excursion in at most 1 of 10.
+- Stage 0, braking 0.6/0.8: a pass within 5 laps at 1.5 s/lap, and a threshold of at most 1.0 s/lap.
+
+### 6.26 W results: W1 kept, W2 and W3 failed and reverted; stopped (Opus, 2026-11-14)
+
+**First check:** Stage 0 with braking skill 0.4 for the lead and 0.9 for the follower, current code.
+- At 1.5 s/lap: M on 0 of laps 3-7. The follower settles at 0.29 s (11-13 m bumper at the hairpin
+  braking point) and makes 7 attacks, with no Q.
+- At 1.0 s/lap: no attack.
+- Per 6.25, W is the job.
+
+**W1 (kept, behind the switch).** While the attack runs on past `s_x`, the conflict station is
+re-anchored to the next meeting of the lines.
+- Trace `PLACED_TRACE=1.5:4`: `v_X` binds 41 ticks before the original station and none after; before W1
+  it bound about 200 ticks along the straight.
+- The attacker now gets Alongside on the straight, to a 2.65 m centre gap 3 m to the side.
+- The 6.25 W1 row is met in the sense intended (no binding once the station has passed).
+
+**W2 + W3 (reverted).**
+- Placed check at 1.5 s/lap: M in 0 of 10, Q in 2 of 10, contact or excursion in 3 of 10 (two new
+  excursions).
+- No straight-kind commit at all; every commit was a dive, at +1.4 to +3.9 m/s.
+- Stage 0 at 1.5 s/lap: no pass with braking 0.4/0.9 (15 attacks) or 0.6/0.8 (4 attacks).
+- So the W2 + W3 rows and the Stage 0 row fail.
+
+**Trace of the best attempt (per tick, s 1286-1379):**
+- Alongside at a 2.6-2.9 m centre gap, 3 m to the side, 1.2 m/s faster.
+- At s 1336, `v_safe` from the lead binds: the in-path predictor sees the lead's line turning in toward
+  the attacker. The attacker drops back and aborts.
+- That is the 6.20 rule working as intended. Without M it is the lead's corner, and the attacker backs
+  off without contact.
+- It was about 1.7 m short of M. Alongside on the straight and out of the tow, two equal cars differ by
+  only about 1.2 m/s (power-limited).
+
+**Conclusion:**
+- The behaviour now looks like racing: tow, pull out, alongside, the lead turns in, the attacker backs
+  off. But no pass completes between equal cars at 1.5 s/lap.
+- The missing 1.7 m needs a real straight-line or exit-speed difference. That is the direction question
+  6.24 raised, which is the user's call.
+- Under the switch this leaves: T, P, M room, A, W1, and the `m_reached` counter. None has been run in a
+  race. Switch-off paths are unchanged by construction, and sim-driver passes 346 tests.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter

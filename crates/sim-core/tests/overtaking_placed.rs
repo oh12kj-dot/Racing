@@ -114,6 +114,8 @@ fn placed_in_the_tow() {
             let mut first_q: Option<u64> = None;
             let mut min_ds = f64::INFINITY;
             let mut bz_prev = true;
+            let mut prev_entries = 0u32;
+            let mut commit_dv: Vec<String> = Vec::new();
             let mut bz_gaps: Vec<(f64, f64)> = Vec::new();
             let trace = std::env::var("PLACED_TRACE").ok().is_some_and(|v| v == format!("{delta}:{k}"));
             for tick in 0..RUN_TICKS {
@@ -139,7 +141,7 @@ fn placed_in_the_tow() {
                 if !w.track().is_within_limits(f.coord) || !w.track().is_within_limits(l.coord) {
                     exc_ticks += 1;
                 }
-                if trace && tick % 6 == 0 {
+                if trace && (tick % 6 == 0 || (f.coord.s > 1325.0 && f.coord.s < 1375.0)) {
                     let d = w.driver(VehicleId(1)).unwrap();
                     let st = d.engagement_status();
                     if let Some(b) = st.belief.filter(|b| b.phase.in_attack()) {
@@ -148,13 +150,25 @@ fn placed_in_the_tow() {
                         let fp = d.free_parts();
                         let ld = w.driver(VehicleId(0)).unwrap();
                         println!(
-                            "TR t {:.1} s {:.0} ph {:?} held {:?} ds {ds:.2} dt {:.2} vF {:.2} vL {:.2} vfree {vf:.2} vgap {vg:.2} vsafe {vs:.2} vx_bind {} parts [{:.1} {:.1} {:.1} {:.1} {:.1}] off {:?} lead_room {} armed_bind {}",
+                            "TR t {:.1} s {:.0} ph {:?} held {:?} ds {ds:.2} dt {:.2} vF {:.2} vL {:.2} vfree {vf:.2} vgap {vg:.2} vsafe {vs:.2} vx_bind {} parts [{:.1} {:.1} {:.1} {:.1} {:.1}] off {:?} lead_room {} armed_bind {} vs_car {:?} rejoin {:?} tl {:.2} tf {:.2} wl {:?}",
                             tick as f64 / 60.0, f.coord.s, b.phase, st.held_up_fraction.map(|x| (x * 100.0).round() / 100.0), f.coord.t - l.coord.t,
                             f.vehicle.state().forward_speed(), l.vehicle.state().forward_speed(),
                             st.counters.v_x_binding_ticks, fp[0], fp[1], fp[2], fp[3], fp[4],
                             st.target_offset.map(|x| (x * 100.0).round() / 100.0),
-                            ld.engagement_status().counters.room_obligation_ticks, st.counters.v_x_binding_ticks,
+                            ld.engagement_status().counters.room_obligation_ticks, st.counters.v_x_binding_ticks, d.safe_bound().1, d.rejoin_status(), l.coord.t, f.coord.t, w.track().is_within_limits(f.coord),
                         );
+                    }
+                }
+                {
+                    let st = w.driver(VehicleId(1)).unwrap().engagement_status();
+                    if st.counters.attack_entries > prev_entries {
+                        prev_entries = st.counters.attack_entries;
+                        let (l, f) = (&w.vehicles()[0], &w.vehicles()[1]);
+                        commit_dv.push(format!(
+                            "{:?}:{:.2}",
+                            st.attack_kind,
+                            f.vehicle.state().forward_speed() - l.vehicle.state().forward_speed()
+                        ));
                     }
                 }
                 let c = w.driver(VehicleId(1)).unwrap().engagement_status().counters;
@@ -170,7 +184,7 @@ fn placed_in_the_tow() {
             n_m += u32::from(c.m_reached > 0);
             n_bad += u32::from(contact_runs > 0 || exc_ticks > 0);
             println!(
-                "PLACE delta {delta:.1} s_lead {s_lead:.0}: attacks {} dives {} M {} Q {} (first at {:.1} s, s {:.0}) completions {} aborts {} ahead_at_end {ahead} contact_runs {contact_runs} excursion_ticks {exc_ticks} min_centre_ds {min_ds:.2} brake_zone_bumper_gaps {:?}",
+                "PLACE delta {delta:.1} s_lead {s_lead:.0}: attacks {} dives {} M {} Q {} (first at {:.1} s, s {:.0}) completions {} aborts {} ahead_at_end {ahead} contact_runs {contact_runs} excursion_ticks {exc_ticks} min_centre_ds {min_ds:.2} commit_dv {:?} brake_zone_bumper_gaps {:?}",
                 c.attack_entries,
                 c.dive_entries,
                 c.m_reached,
@@ -179,6 +193,7 @@ fn placed_in_the_tow() {
                 s_lead,
                 c.completions,
                 c.aborts,
+                commit_dv,
                 bz_gaps.iter().map(|(x, g)| format!("{x:.0}:{g:.1}")).collect::<Vec<_>>(),
             );
         }

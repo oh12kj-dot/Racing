@@ -210,10 +210,13 @@ fn stage0_passing_threshold() {
             if l.laps_completed != last_lap {
                 last_lap = l.laps_completed;
                 println!(
-                    "LAP delta {delta:.1} lead lap {} gap {:.1} m phase {:?}",
+                    "LAP delta {delta:.1} lead lap {} gap {:.1} m phase {:?} cum m_reached {} q {} attacks {}",
                     last_lap,
                     pos(l) - pos(f) - 4.8,
-                    w.driver(VehicleId(1)).unwrap().engagement().map(|b| b.phase)
+                    w.driver(VehicleId(1)).unwrap().engagement().map(|b| b.phase),
+                    w.driver(VehicleId(1)).unwrap().engagement_status().counters.m_reached,
+                    w.driver(VehicleId(1)).unwrap().engagement_status().counters.q_reached,
+                    w.driver(VehicleId(1)).unwrap().engagement_status().counters.attack_entries
                 );
             }
             let ld0 = w.driver(VehicleId(0)).unwrap();
