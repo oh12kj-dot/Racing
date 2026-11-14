@@ -113,12 +113,24 @@ fn placed_in_the_tow() {
             let (mut contact_runs, mut in_contact, mut exc_ticks) = (0u32, false, 0u32);
             let mut first_q: Option<u64> = None;
             let mut min_ds = f64::INFINITY;
+            let mut bz_prev = true;
+            let mut bz_gaps: Vec<(f64, f64)> = Vec::new();
+            let trace = std::env::var("PLACED_TRACE").ok().is_some_and(|v| v == format!("{delta}:{k}"));
             for tick in 0..RUN_TICKS {
                 w.step_sim_tick();
                 let (l, f) = (&w.vehicles()[0], &w.vehicles()[1]);
                 let ds = w.track().signed_delta_s(f.coord.s, l.coord.s);
                 let dt = (f.coord.t - l.coord.t).abs();
                 min_ds = min_ds.min(ds.abs());
+                {
+                    let prof = w.racing_line().unwrap().speed_profile();
+                    let x = f.coord.s;
+                    let bz = prof.v_at(w.track().wrap_s(x + 5.0)) < prof.v_at(w.track().wrap_s(x)) - 1e-6;
+                    if bz && !bz_prev && ds > 0.0 {
+                        bz_gaps.push((x, ds - car_len));
+                    }
+                    bz_prev = bz;
+                }
                 let touching = ds.abs() < car_len && dt < car_w;
                 if touching && !in_contact {
                     contact_runs += 1;
@@ -126,6 +138,24 @@ fn placed_in_the_tow() {
                 in_contact = touching;
                 if !w.track().is_within_limits(f.coord) || !w.track().is_within_limits(l.coord) {
                     exc_ticks += 1;
+                }
+                if trace && tick % 6 == 0 {
+                    let d = w.driver(VehicleId(1)).unwrap();
+                    let st = d.engagement_status();
+                    if let Some(b) = st.belief.or(st.belief) {
+                        let (vf, vg) = d.gap_speeds();
+                        let (vs, _) = d.safe_bound();
+                        let fp = d.free_parts();
+                        let ld = w.driver(VehicleId(0)).unwrap();
+                        println!(
+                            "TR t {:.1} s {:.0} ph {:?} held {:?} ds {ds:.2} dt {:.2} vF {:.2} vL {:.2} vfree {vf:.2} vgap {vg:.2} vsafe {vs:.2} vx_bind {} parts [{:.1} {:.1} {:.1} {:.1} {:.1}] off {:?} lead_room {}",
+                            tick as f64 / 60.0, f.coord.s, b.phase, st.held_up_fraction.map(|x| (x * 100.0).round() / 100.0), f.coord.t - l.coord.t,
+                            f.vehicle.state().forward_speed(), l.vehicle.state().forward_speed(),
+                            st.counters.v_x_binding_ticks, fp[0], fp[1], fp[2], fp[3], fp[4],
+                            st.target_offset.map(|x| (x * 100.0).round() / 100.0),
+                            ld.engagement_status().counters.room_obligation_ticks,
+                        );
+                    }
                 }
                 let c = w.driver(VehicleId(1)).unwrap().engagement_status().counters;
                 if c.q_reached > 0 && first_q.is_none() {
@@ -139,7 +169,7 @@ fn placed_in_the_tow() {
             n_q += u32::from(q);
             n_bad += u32::from(contact_runs > 0 || exc_ticks > 0);
             println!(
-                "PLACE delta {delta:.1} s_lead {s_lead:.0}: attacks {} dives {} Q {} (first at {:.1} s, s {:.0}) completions {} aborts {} ahead_at_end {ahead} contact_runs {contact_runs} excursion_ticks {exc_ticks} min_centre_ds {min_ds:.2}",
+                "PLACE delta {delta:.1} s_lead {s_lead:.0}: attacks {} dives {} Q {} (first at {:.1} s, s {:.0}) completions {} aborts {} ahead_at_end {ahead} contact_runs {contact_runs} excursion_ticks {exc_ticks} min_centre_ds {min_ds:.2} brake_zone_bumper_gaps {:?}",
                 c.attack_entries,
                 c.dive_entries,
                 c.q_reached,
@@ -147,6 +177,7 @@ fn placed_in_the_tow() {
                 s_lead,
                 c.completions,
                 c.aborts,
+                bz_gaps.iter().map(|(x, g)| format!("{x:.0}:{g:.1}")).collect::<Vec<_>>(),
             );
         }
         println!("SUMMARY delta {delta:.1}: Q in {n_q} of 10; placements with contact or excursion {n_bad}");

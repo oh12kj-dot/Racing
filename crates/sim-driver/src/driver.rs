@@ -152,6 +152,9 @@ pub(crate) fn lapped_by(laps_completed: &[u32], ego_id: u32, id: u32) -> bool {
 /// `pair_h` (Phase 5 GT-style design, G2) is the risk-scaled time gap behind the engagement
 /// opponent (`0.20 s - 0.10 s r`), used across the whole engagement; without it the Pressure time
 /// gap stays (tests, and the lapping approach below).
+/// Overtaking v2 6.21 T: the pair time gap in the slipstream at a power-limited station [s].
+pub(crate) const H_TOW_S: f64 = 0.05;
+
 pub(crate) fn select_gap_law(
     model: &DriverModel,
     pressure: Option<Pressure>,
@@ -198,6 +201,9 @@ pub struct Driver {
     /// keeps Assess/Pressure, the room obligation and every safety layer, and only removes the
     /// commit (the overtaking pause, phase-5-overtaking-study.md §4.2). Default `true`.
     attack_commits_enabled: bool,
+    /// Overtaking v2 6.21 T: in Pressure at a power-limited station the pair time gap is the tow
+    /// gap. Set only by [`Driver::set_attack_commits_enabled`] (default false, bitwise).
+    tow_close: bool,
     /// The defender's room obligations (Phase 5 A+B, B2).
     room: RoomTracker,
     /// The risk appetite `r` of this driver (Amendment R1), fixed by the model.
@@ -293,6 +299,7 @@ impl Driver {
             opp_bound: false,
             last_v_safe: (f64::INFINITY, None),
             attack_commits_enabled: true,
+            tow_close: false,
             room: RoomTracker::default(),
             risk,
             lead_model: LeadModel::new(),
@@ -572,7 +579,16 @@ impl Driver {
             self.pressure,
             interaction.lead.map(|l| l.id),
             &lead_lapped,
-            self.pressure.map(|_| pair_time_gap(self.risk)),
+            self.pressure.map(|_| {
+                // Overtaking v2 6.21 T: tuck in on the gearbox in the slipstream.
+                if self.tow_close
+                    && power_limited(obs.track, obs.trajectory, obs.speed_profile, s_p)
+                {
+                    H_TOW_S
+                } else {
+                    pair_time_gap(self.risk)
+                }
+            }),
         );
 
         // Decision → Planner → Controller。
@@ -1296,6 +1312,7 @@ impl Driver {
         self.lead_model.set_slow_allowance(enabled);
         self.planner.set_gap_floor_at_lead(enabled);
         self.engagement.set_live_abort(enabled);
+        self.tow_close = enabled;
     }
     /// See [`Driver::set_attack_commits_enabled`].
     pub fn attack_commits_enabled(&self) -> bool {

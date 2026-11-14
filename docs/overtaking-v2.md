@@ -885,6 +885,73 @@ is realistic. The coordinating session's explanation and the corrections Opus fo
 4. Two failures under this contract mean a whole-design review by Opus. The user is asked only to relax
    a criterion or to accept a failing row.
 
+### 6.22 6.21 check 1 failed (failure 1 under 6.21); T2 (Opus)
+
+**Check 1 (T and P):** the bumper gap when the follower reached the hairpin braking point had a median of
+19 m at 1.5 s/lap; the falsifier fires above 3 m.
+- The placed run is too short. It covers about one lap from a placement, and the first corner after the
+  spawn throws the follower back.
+- The discriminating rerun is the Stage 0 duel (7 laps, `STAGE0_DELTA=1.5`, new `BZ` lines). The follower
+  holds at about 38 m bumper (0.6-0.75 s) at the hairpin braking point on every lap.
+- PHASES: within 1.5 s the follower spends 15,524 ticks in Assess and 3,045 in Pressure. Pressure was
+  entered 5 times and released 5 times.
+- In Assess the gap law is still the comfort gap (0.4-0.9 s), which the S4 floor holds. T acts only in
+  Pressure, so it never gets a chance.
+- Straight loss (0.87 s/lap) is mostly "not reached": the car is power-limited after a slower exit at a
+  larger gap.
+
+**T2 (Opus):** with the switch, a follower engaged with its lead in Assess races it as in Pressure: the
+pair time gap, and the tow gap at a power-limited station. Real reason: a faster driver who has caught a
+car and is sizing it up closes onto its gearbox; the comfort gap is for cars that are not racing.
+Safety is unchanged.
+
+**Preregistered check:** Stage 0 at 1.5 s/lap. T2 holds if the median bumper gap at the hairpin braking
+point over laps 3-7 is at most 3 m. Otherwise this is failure 2 under 6.21, and Opus reviews the whole
+design.
+
+### 6.23 T2 failed (failure 2 under 6.21); whole-design review (Opus)
+
+**T2 result (Stage 0, 1.5 s/lap):**
+- Bumper gap at the hairpin braking point, laps 3-7: 20.7, 28.4, 14.7 and 27.7 m (median about 24 m).
+- Pressure was never entered: 33 Assess entries, 32 dropped.
+- v_safe binds on 14.6 % of braking ticks (mean cut 7 m/s); before T2 it was 5.6 %.
+- T2 is reverted. T and P stay (behind the switch; sim-driver 346 tests pass). T acts only in Pressure.
+- Note: the 3 m threshold of 6.21 check 1 sits below T's own law (`D0 + 0.05 v` is 5 m at 60 m/s). The
+  next checks derive their thresholds from the law.
+
+**Review: what the evidence now says, end to end:**
+1. **Single file.** In line behind a slower car, the follower's in-path bound (`v_P`, or `v_S`) needs
+   about `D0 + v tau` of room under braking, about 14 m bumper at 60 m/s. A faster car directly behind
+   is held in the braking zone. That is real: nobody out-brakes the car directly ahead. Closing harder
+   in line (T, T2) cannot be the fix.
+2. **The pass must start off the lead's path before the braking point.** Out of path, the in-path bound
+   no longer applies. The attacker can sit 0-3 m behind, alongside the lead, and brake later.
+3. **What stops that today is the conflict bound `v_X`.**
+   - `v_X` is armed from the commit until Q (`engagement.rs:1316`). It keeps the attacker able to stop
+     behind the lead at the conflict station (the apex).
+   - Between equal cars this means braking as if the attacker would have to slot in behind. So the dive
+     gains at most about 7 m (trace: 15 to 8 m centre), and M needs the centre gap at or below 0.92 m.
+   - In the trace `v_X` binds during both dives (`vx_bind` counts up while `v_safe` is close to `vF`).
+4. **The parallel offset is clamped at the apex** (6.21). Room by M is the counterpart: with M the lead
+   stays wider; without M the attacker backs off.
+
+**Decision (Opus): the next part is the side-by-side safety rule, which (a) covers:**
+- **V (commitment by M).** After a dive commit, the attacker predicts with its own braking (the late
+  braking factor) whether it reaches M by the lead's turn-in.
+  - If it does, `v_X` is replaced by the side-by-side bounds: lateral clearance, and track limits
+    through the inside path cap.
+  - If it does not, `v_X` stays and the attack ends by A (abort order).
+- **M and A as in 6.21.** The speed cap of the corridor-clamped inside path uses the clamped path's own
+  curvature, which Fable flagged: `planner.rs:194-198`.
+- This is a safety contract change in frozen `sim-driver` (`engagement.rs`, `interaction.rs`,
+  `planner.rs`). It is gated here by Opus, and everything stays behind the switch.
+
+**Preregistered check (new count under this revised contract):**
+- The placed check at 1.5 s/lap, with the follower released at 2.5 m bumper in the tow.
+- V holds if M is reached in at least 5 of 10 placements, with no contact and no excursion in more than
+  1 of 10.
+- A second failure means stopping and reporting.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter

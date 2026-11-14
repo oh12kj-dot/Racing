@@ -137,7 +137,11 @@ fn stage0_passing_threshold() {
     };
     let lead_lap = solo(LEAD_PACE, b_lead).0;
     println!("LEAD solo lap {lead_lap:.2} s (follower calibration at that pace {:.2} s)", lap_of(LEAD_PACE));
+    let only: Option<f64> = std::env::var("STAGE0_DELTA").ok().and_then(|v| v.parse().ok());
     for &delta in &DELTAS_S {
+        if only.is_some_and(|o| (o - delta).abs() > 1e-9) {
+            continue;
+        }
         // The pace whose solo lap is `delta` faster (linear between grid points).
         let want = lead_lap - delta;
         let mut pace = f64::NAN;
@@ -168,6 +172,7 @@ fn stage0_passing_threshold() {
         let (mut b_safe, mut b_gap, mut b_free) = (0u32, 0u32, 0u32);
         let mut pressure_ticks = 0u64;
         let mut tick = 0u64;
+        let mut bz_prev_s0 = true;
         let mut last_lap = 0u32;
         let mut last_onsets = 0u32;
         let mut lead_v: std::collections::VecDeque<(f64, i8, f64)> = std::collections::VecDeque::new();
@@ -183,6 +188,16 @@ fn stage0_passing_threshold() {
             tick += 1;
             let (l, f) = (&w.vehicles()[0], &w.vehicles()[1]);
             let pos = |e: &sim_core::VehicleEntry| e.laps_completed as f64 * len + e.coord.s;
+            // 6.21 check: the bumper gap when the follower enters a braking zone (per zone entry).
+            {
+                let prof = w.racing_line().unwrap().speed_profile();
+                let x = f.coord.s;
+                let bz = prof.v_at(w.track().wrap_s(x + 5.0)) < prof.v_at(w.track().wrap_s(x)) - 1e-6;
+                if bz && !bz_prev_s0 {
+                    println!("BZ delta {delta:.1} lap {} s {x:.0} bumper {:.2} phase {:?}", f.laps_completed, pos(l) - pos(f) - 4.72, w.driver(sim_core::VehicleId(1)).and_then(|d| d.engagement()).map(|b| b.phase));
+                }
+                bz_prev_s0 = bz;
+            }
             let ahead = pos(f) > pos(l);
             match (ahead, ahead_since) {
                 (true, None) => ahead_since = Some(tick),

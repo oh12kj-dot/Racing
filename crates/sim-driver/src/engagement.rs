@@ -335,6 +335,8 @@ pub const ABORT_RETURN_MARGIN_M: f64 = 2.0;
 pub const RETURN_AHEAD_MARGIN_M: f64 = 2.0;
 /// Ticks of the dwell after an Abort return before Pressure resumes (3 s).
 pub const ABORT_DWELL_TICKS: u64 = 180;
+/// Overtaking v2 6.21 P: a straight commit only with the next braking point within this time [s].
+pub const T_PULL_S: f64 = 2.0;
 /// The longest an attack runs past its precomputed station while the lines are still apart [m]
 /// (overtaking v2 S5).
 pub const ATTACK_EXTEND_MAX_M: f64 = 150.0;
@@ -1027,6 +1029,15 @@ impl EngagementMachine {
                     self.counters.refused_no_advantage.saturating_add(1);
                 return;
             }
+        }
+        // Overtaking v2 6.21 P: with the live switch a straight commit pulls out late, only with
+        // the next braking point within `T_PULL_S`.
+        if self.live_abort
+            && dive.is_none()
+            && ahead.start.is_none_or(|d| d > v * T_PULL_S)
+        {
+            self.counters.refused_window = self.counters.refused_window.saturating_add(1);
+            return;
         }
         let kind = if dive.is_none()
             && closing_05.is_some_and(|c| c >= a_str.unwrap_or(f64::NEG_INFINITY))
