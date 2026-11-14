@@ -1686,6 +1686,36 @@ commits paused, test hook `pause_attack_commits_for_tests`).**
 **Verdict.** At 3.5 s the row is neither passed (>= 8) nor falsified (< 5), so the next step is Fable's
 decision under the stop rule.
 
+### 6.37 Fable decision on 1b: diagnostic 1c; reading D1 (Fable APPROVED)
+
+**Decision (Fable).** 1b is neither passed nor falsified, and counts as failure 1 of the revised step 1.
+
+1c is a tests-only diagnostic with one read-only hook (`Driver::p_debug`: `release_predicted`, `v_X`,
+mirror pair, lead). Preregistered readings:
+- D1: the gate is off at the bind, so revise the gate term only.
+- D2: the gate is on and another route binds.
+- D3: the late group is a pull-out cost.
+
+The control was also run with the switch on and P disabled.
+
+**Results (evidence `plan-a-1c.txt`): D1.** At 2981 the bind starts at 3.7 s (lead s 3186). At every tick
+the trace shows:
+- `release_predicted` None;
+- engagement belief None and engagement target None;
+- the lead set by the predicted term (not overlapping now);
+- `v_X` infinite and no mirror pair.
+
+The scripted follower pulls out at once and never follows long enough to form an engagement belief, so
+P's gate (latched opponent, from the belief) never opens. The same holds at 2960 (late group) and 2972.
+
+So the 1b C1 numbers did not exercise P at these placements. The production set-up commit (SU) starts
+from Pressure, where the belief exists.
+
+Control: switch on with P disabled gives contacts 10, the same as with P. The change from 6.35's 7 comes
+from the harness switch, not from P.
+
+**Next:** Fable revises the gate term.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter

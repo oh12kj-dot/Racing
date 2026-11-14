@@ -201,6 +201,8 @@ pub struct Driver {
     opp_bound: bool,
     /// `(v_safe, its car)` of the latest update (telemetry only).
     last_v_safe: (f64, Option<u32>),
+    /// Overtaking v2 6.36 1c telemetry: (`release_predicted`, `v_X`, mirror pair, lead id).
+    last_p_debug: (Option<u32>, f64, bool, Option<u32>),
     /// Whether the engagement machine may commit an attack (Pressure to Attack). `false`
     /// keeps Assess/Pressure, the room obligation and every safety layer, and only removes the
     /// commit (the overtaking pause, phase-5-overtaking-study.md §4.2). Default `true`.
@@ -304,6 +306,7 @@ impl Driver {
             pressure: None,
             opp_bound: false,
             last_v_safe: (f64::INFINITY, None),
+            last_p_debug: (None, f64::INFINITY, false, None),
             attack_commits_enabled: true,
             tow_close: false,
             fast_transition_for_tests: false,
@@ -593,6 +596,12 @@ impl Driver {
                 interaction.lead = None;
             }
         }
+        self.last_p_debug = (
+            release_predicted,
+            interaction.v_x,
+            interaction.mirror_pair,
+            interaction.lead.map(|l| l.id),
+        );
         if interaction.mirror_pair {
             self.engagement.note_mirror_pair();
         }
@@ -1330,6 +1339,12 @@ impl Driver {
     /// default off.
     pub fn set_pressure_mistakes_enabled(&mut self, enabled: bool) {
         self.pressure_mistakes_enabled = enabled;
+    }
+
+    /// Overtaking v2 6.36 1c (read-only telemetry): `(release_predicted, v_X, mirror pair, lead
+    /// id before C1)` of the latest update.
+    pub fn p_debug(&self) -> (Option<u32>, f64, bool, Option<u32>) {
+        self.last_p_debug
     }
 
     /// Overtaking v2 6.36 (test hook): pause only the attack commits, keeping the overtaking

@@ -394,12 +394,16 @@ fn scripted_inside_dive() {
                     let ego_pred = tr.t_at(s_meet) + script_off();
                     let reach = car_w + 0.3;
                     println!(
-                        "PRED t {:.1} dtc {dtc:.2} drift {drift:.2} pred_sep {:.2} reach {reach:.2} predicted {} overlapping_now {} lead_set {}",
+                        "PRED t {:.1} dtc {dtc:.2} drift {drift:.2} pred_sep {:.2} reach {reach:.2} predicted {} overlapping_now {} lead_set {} | p_debug {:?} belief {:?} eng_target {:?} kappa_lead {:.4}",
                         tick as f64 / 60.0,
                         (ego_pred - lead_pred).abs(),
                         (ego_pred - lead_pred).abs() < reach,
                         dt < car_w,
-                        d.gap_speeds().1.is_finite()
+                        d.gap_speeds().1.is_finite(),
+                        d.p_debug(),
+                        d.engagement().map(|b| (b.opponent, b.phase)),
+                        d.engagement_status().target_offset,
+                        w.racing_line().unwrap().trajectory().curvature_at(l.coord.s)
                     );
                     prev_lead_off = lead_off;
                 }
