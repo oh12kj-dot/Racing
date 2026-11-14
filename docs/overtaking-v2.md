@@ -1823,6 +1823,58 @@ the braking gap.
 
 This is the second failure of step 2, so a **whole-contract review by Fable** follows.
 
+### 6.42 Whole-contract review after step 2 failure 2: drop the skill cue (Fable APPROVED WITH NOTES)
+
+**Decision.** Step 2 closes as "no cue": `B_SETUP_*` and the zone memory are deleted. Proximity already
+separates the cases in the evidence:
+- Pro/Am centre gap at the zone is 15-20 m, and R2 pull-outs from 12-21 m give M 9/10/10.
+- The equal-braking control sits at 46-53 m and the 0.3 control at 67-81 m, so neither would fire SU.
+
+What is not proven: equal pairs that do get close in a race. V cannot stop them, because
+`pair_k_b(risk)` mirrors the ego's own risk. Those attempts must end in a clean TI abort and stay bounded
+by Pt, which is now a tested row.
+
+**Fallback cue (record only now, one use).** The lead's observed deceleration ratio
+`(v1^2 - v2^2) / (2 ds)` between s 3215 and 3245, over the ego's own profile value at the same stations.
+On the braking curve this does not depend on entry speed.
+
+**Revised steps** (all behind the switch; default races bitwise at every step).
+
+- **SU**
+  - Pressure on the lead; heavy zone (profile drop of at least 25 m/s).
+  - Window `l_att + 1.5 v <= d_start <= 3.5 v`.
+  - Centre gap at most 21 m (the step-M band; this replaces bumper `(0, 10]` and is a design constant).
+  - Inside side only; `v_ok` predicted true at the commit tick.
+  - Otherwise as 6.33; P stays as is.
+- **V, TI, G1:** as 6.33, with `s_d` at 3260.
+- **Pt (revised)**
+  - Per opponent and zone: after n consecutive commits that ended without M at `s_d`, no commit for `2^n`
+    laps (capped at 16); reset when M is held at `s_d`.
+  - Two aborts within a lap: nothing for one lap.
+
+| Step | Check | Pass | Falsifier |
+|---|---|---|---|
+| 3a | R2 with the hook: Pro/Am at 3.5/3.0/2.5 s, plus an equal-braking arm (1.0/1.0) forced at 15 m centre | 0 contacts in 40; every run without M at `s_d` aborts and ends behind; M >= 8/10 per Pro/Am trigger; abort-lateral row 0 | any contact: revert the step code, stop |
+| 3b | Stage 0 at 2.0, 2.5, 0.3, and 1.0/1.0 at 1.5 | pass within 5 laps at 2.0 and 2.5; none at 0.3; no contact, excursion or spin; equal arm 0 contacts and at most 2 attacks per lap; deceleration ratio logged | no pass at 2.5 |
+| 4, Pt | Stage 0 over 20 laps (all four arms); S-03/04/09/10 | step 3 holds; at most 2 attacks per lap and 12 per pair; S-09 no pass; the fixtures pass | any miss |
+| 5, G1 | `set_model` equals a fresh driver; default races bitwise; test-fast | all pass | any miss |
+| 6, races | `PB2_ATTACK=1 PB2_PROAM=1`, seeds `0x0E20_0019..1C`, control arm off | 6.12, 6.19 and 6.20 rows unchanged (spread 4.5 %); contacts in attacks with M after `s_d` 0; attacks per pair at most 12 per race and 2 per lap; M-at-braking-point-then-abort at most 10 % | any row |
+
+**Preregistered fallback.** If only the attack-count rows fail (3b, 4 or 6) and the safety rows are clean,
+V uses the deceleration ratio instead of the Mirror `k_b`, and the run restarts from 3b.
+
+**Stop conditions:**
+- a contact in 3a;
+- no pass at 2.5 in 3b after the fix cycle;
+- step 6 failing the passes row with every safety row clean. That is F2's limit, which is reported and
+  returned to the user.
+
+**Notes for the user:**
+- The move of C1's 0-contact clause to step 3 is still the user's open decision. Step 3a now carries it
+  as 0 contacts in 40 runs.
+- Expected outcome under F2: passes only Pro-on-Am, on the inside, at heavy braking zones. Fable makes no
+  estimate of reaching 4-40 per race.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter
