@@ -1775,6 +1775,24 @@ C1 was moved to step 3 (TI), and that move is still the user's decision.
 latch of 6.35-6.36 does not occur, so P is not what makes step 1 pass. Fable decides at step 3 whether P
 stays.
 
+### 6.40 Step 2 (cue measurement, harness only): miss (evidence `plan-a-cue.txt`)
+
+The measure is the per-lap peak of `v_free - v` for the follower in the hairpin zone (s 3188-3266), on
+ticks in Pressure bound by the lead.
+
+| Run | Peak `v_free - v` | Row | Result |
+|---|---|---|---|
+| Pro/Am 0.35/0.75 at 2.5 s/lap | 11.9-12.7 m/s | >= 1.5 | pass |
+| Control 0.35/0.75 at 0.3 s/lap | never bound (no Pressure) | < 1.0 | trivially met |
+| Control 1.0/1.0 at 1.5 s/lap | 3.4-6.5 m/s | < 1.0 | fails |
+| `s_d` | 3266 | 3230-3265 | misses by 1 m |
+
+Reading: `v_free - v` in a braking zone is dominated by the target leading the actual speed (the 6.14
+artefact), not by a braking-skill difference. So this measure does not discriminate.
+
+By the contract a miss gets one constant revision by Fable. The cue's definition is in question, so this
+goes back to Fable.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter

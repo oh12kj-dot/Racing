@@ -175,6 +175,10 @@ fn stage0_passing_threshold() {
             .map(|v| v.split(',').filter_map(|x| x.parse().ok()).collect())
             .unwrap_or_default();
         let mut prev_lead_s = w.vehicles()[0].coord.s;
+        // 6.40 step 2 (measurement): per lap, the peak of `v_free - v` of the follower in the
+        // hairpin braking zone (s 3188-3266) on ticks in Pressure bound by the lead.
+        let mut cue_peak = f64::NEG_INFINITY;
+        let mut cue_lap = 0u32;
         if !stations.is_empty() {
             let line = w.racing_line().unwrap();
             let mut x = 2760.0;
@@ -221,6 +225,23 @@ fn stage0_passing_threshold() {
                     println!("BZ delta {delta:.1} lap {} s {x:.0} bumper {:.2} phase {:?}", f.laps_completed, pos(l) - pos(f) - 4.72, w.driver(sim_core::VehicleId(1)).and_then(|d| d.engagement()).map(|b| b.phase));
                 }
                 bz_prev_s0 = bz;
+            }
+            {
+                let d1 = w.driver(VehicleId(1)).unwrap();
+                let x = f.coord.s;
+                if x >= 3188.0 && x <= 3266.0 && d1.engagement().is_some_and(|b| b.phase == EngagementPhase::Pressure) {
+                    let (v_free, v_gap) = d1.gap_speeds();
+                    let (v_safe, car) = d1.safe_bound();
+                    let bound = (v_gap.is_finite() && v_gap < v_free) || (car == Some(0) && v_safe < v_free);
+                    if bound {
+                        cue_peak = cue_peak.max(v_free - f.vehicle.state().forward_speed());
+                    }
+                }
+                if f.laps_completed != cue_lap {
+                    println!("CUE delta {delta:.1} lap {cue_lap} peak {cue_peak:.2}");
+                    cue_lap = f.laps_completed;
+                    cue_peak = f64::NEG_INFINITY;
+                }
             }
             for &st in &stations {
                 if prev_lead_s < st && l.coord.s >= st {
