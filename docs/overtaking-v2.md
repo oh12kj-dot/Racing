@@ -1462,6 +1462,88 @@ reaches the lead's view only when M has been held before turn-in, and this must 
 **Stop and report**, as the instruction asks, whatever the result. The next step, a faster pull-out (the
 planner's `l_trans` for an attack) plus plan A's commit, is frozen work in sim-driver.
 
+### 6.33 Plan A contract (Fable APPROVED; the user made Fable's decisions final, 2026-11-14)
+
+**User decisions (relayed by the coordinating session):**
+- Proceed with plan A.
+- Proceeding with 6.32 (ii) on the falsifier is accepted knowingly.
+- Fable's designs and gates need no Opus approval; Fable's judgement counts as the CLAUDE.md §2 and
+  frozen-crate gate.
+
+Everything sits behind `set_attack_commits_enabled`, and the Pro/Am field has its own opt-in. Switch-off
+paths stay bitwise, and the lead gets no new behaviour.
+
+**Changes:**
+
+**S0, harness.** `SCRIPT_SPAWN_AT_TRIGGER=1` spawns the follower 10 m bumper behind, in line, at the
+trigger. `SCRIPT_T_BEFORE` sets the trigger at 3.5, 3.0 or 2.5 s before the braking point. This removes
+the comfort-gap confound of 6.32 (ii).
+
+**L, a fast lateral move for attacks (`planner.rs`).**
+- `attack_transition_length` is `compute_l_trans` with the preview constraint at
+  `N_PREVIEW_ATTACK = 1.8` (spin boundary about 2.2); the lateral-acceleration constraint is unchanged.
+- At 72 m/s a 3 m move takes about 96 m (1.3 s); a GT driver pulls out in 1-1.5 s.
+- `Planner::set_fast_transition`, used only on the tick a set-up commit issues its target.
+
+**SU, the set-up commit (`try_attack`, live switch only).**
+- Cue: a per-zone memory of the peak `v_free - v` while bound by the lead in Pressure. The cue holds when
+  that peak is at least `B_SETUP_MPS = 1.5` for the next zone.
+- Heavy zone: a profile drop of at least 25 m/s.
+- Window: `l_att + 1.5 v <= d_start <= 3.5 v`, not in a zone, and a power-limited straight with a felt
+  wake.
+- Bumper gap in `(0, 10]` m.
+- Bypasses the drive/`A_MIN` check, R2, P and the old fit. Keeps dwell, view, geometry, traffic, the
+  conflict station, two-wide and bail-out.
+- Inside side only. Offset `max(|attack_offset|, 3.0)`.
+
+**V (fresh design).**
+- `s_d`, the lead's turn-in, is the first station after the braking point with `|kappa_ref| >= 0.004`.
+- Each tick, the lead is predicted with the Mirror model `pair_k_b(risk)` and the ego with its own pace
+  and braking.
+- `v_ok` holds when the predicted centre gap at the moment the lead reaches `s_d` is at most
+  `ego_hl - opp_hl + 0.92 - 1.5`.
+- `v_X` is off while `v_ok` holds, and re-arms at once when it fails with `ds > sum_hl`.
+
+**TI, the late-M safety rule.**
+- Trigger: the lead passes `s_d`, or is within 1.0 s of it with `!v_ok` and `ds <= sum_hl`, and M is
+  not held.
+- Then Abort, with the drop at `ABORT_DROP_TURN_IN_MPS = 3.0`.
+- Room: the lead creates a new room entry only before its own `s_d`.
+
+**Pt, patience.**
+- No repeat on the same opponent in the same zone within half a lap.
+- The next commit needs a bumper gap 1 m smaller than the failed one, or a lap since.
+- Two aborts within a lap: nothing for one lap.
+
+**G1.** `Driver::set_model`, and the Pro/Am field of 6.29 behind `PB2_PROAM=1`.
+
+**Test hook.** `Driver::force_setup_attack_for_tests`.
+
+**Order and checks.** Cars: lead pace 0.3 and braking 0.35; follower braking 0.75 at 2.5 s/lap.
+
+| Step | Check | Pass | Falsifier |
+|---|---|---|---|
+| 0 | S0 at 3.5 s | recorded only | none |
+| 1, L | sweep: 3 m move at 50, 60, 72 m/s with reaction 0.15, 0.25, 0.40 | no spin or excursion; overshoot <= 0.3 m | sweep fails: use 2.2; fails again: keep 2.5 |
+| 1, L | S0 with the fast move | M >= 5/10 at 3.5 s | M < 5/10: stop, Fable reviews |
+| 2, cue | Stage 0 Pro/Am at 2.5, plus controls (0.3; 1.0/1.0 at 1.5) | `zone_adv` >= 1.5 for Pro/Am and < 1.0 for the controls; `s_d` in 3230-3265 | any miss: one constant revision by Fable |
+| 3, SU+V+TI+A | (a) scripted with the hook, gap 8/11/14 | 0 contacts in 30; every run without M at `s_d` aborts and ends behind; M >= 6/10 at 8 m; control 0 M and 0 contacts | any contact: safety row, stop |
+| 3, SU+V+TI+A | (b) Stage 0 at 2.0, 2.5, 0.3 | pass within 5 laps at 2.0 and 2.5; none at 0.3; no contact, excursion or spin; setup and waived counts > 0 | no pass at 2.5 |
+| 4, Pt | Stage 0 again; S-03/04/09/10 | step 3 holds; at most 2 attacks per lap on the pair; S-09 no pass; fixtures pass | any miss |
+| 5, G1 | unit test that `set_model` equals a fresh driver; default races bitwise; test-fast | all pass | any miss |
+| 6, races | `PB2_ATTACK=1 PB2_PROAM=1`, seeds `0x0E20_0019..1C`, control arm off | the rows below | any row |
+
+**Race rows.**
+- 6.12, 6.19 and 6.20 rows unchanged, with the spread row at 4.5 % for Pro/Am.
+- New safety row: contacts in attacks whose M came after the lead's `s_d` = 0.
+
+**Stop rule.**
+- A failed check stops the run; the trace goes to Fable, who decides and preregisters the next fix.
+- Two failures on the same step mean a whole-contract review by Fable.
+- A contact in 3(a), or a new class of incident, means that step's code is reverted.
+- Constants change only by Fable's preregistered revision.
+- The user is asked only to relax a row or to accept a failing one.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter
