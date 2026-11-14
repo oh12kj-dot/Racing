@@ -1323,6 +1323,73 @@ lead turned in and touched it in 7 of 10 placements. The harness's contact test 
 gates), so the work stops here and is reported. Fable's estimate for the full target along this
 direction was 5-10 % before this check; the check removes its first risk (about 40 %).
 
+### 6.31 Building I and V (user: "Build I and V", 2026-11-14). Opus contract, preregistered
+
+**What 6.30 says the attack lacks.** The scripted follower used a plain +3 m offset from the reference
+line, clamped at the apex like today's attack line, and it passed. So geometry is not the binder. The
+differences from a real attack are:
+1. It was already off the lead's path before the braking point.
+2. It had no `v_X`.
+
+**V (restore from 6.23 and keep it, behind the switch).** With the live switch, a dive predicted to reach
+M by the conflict station waives `v_X`, using the 6.23 kinematic prediction with the lead's expected
+braking. Without that prediction, `v_X` stays, and the abort order A applies.
+
+**I (minimal form, behind the switch).** The attack side is the inside of the next corner, committed
+before the braking point:
+- a straight commit (P: within 2 s of the braking point);
+- a dive commit in the dive window.
+
+The offset is the larger of today's `attack_offset` and a fixed inside offset of 3.0 m from the
+reference (`I_INSIDE_OFFSET_M`), clamped by the corridor as now. A separate inside profile is not built:
+6.30 showed it is not needed for M.
+
+**Checks (in order; stop rule applies, and each failure is reported):**
+1. `natural_inside_dive` (placed harness).
+   - Setup: lead pace 0.3 and braking 0.35; follower braking 0.75 at 2.5 s/lap (pace 0.795); the
+     follower's own attack logic on.
+   - Placement: in line, 12 m bumper behind (the measured Pressure gap), lead at s 2700-2880 in 20 m
+     steps.
+   - First run on the current code as a baseline, then with V, then with V+I.
+   - Row: M in at least 5 of 10, a completed pass in at least 5 of 10, contact or excursion in at most
+     1 of 10.
+   - Control (equal drivers): no pass.
+2. Stage 0 at braking 0.35/0.75: a pass within 5 laps at 2.0 and at 2.5 s/lap; no pass at 0.3.
+3. Races need the Pro/Am field (driver change, `Driver::set_model`, gate G1) and Pt (gate G2). They come
+   after 1-2 pass, with all 6.12, 6.19 and 6.20 rows (spread 4.5 % for Pro/Am).
+
+**Results (evidence `vi-631.txt`):**
+
+| Check | Result | Row |
+|---|---|---|
+| Natural placed, baseline | 1 attack in 10, Q once, M 0 | fail |
+| Natural placed, V+I | the same | fail |
+| Stage 0, V only (braking 0.35/0.75) | bitwise identical to 6.29; the prediction never fired | fail |
+| Stage 0, V+I, 2.0 s/lap | V fired (278 ticks); 14 attacks, Q 1, M 0, no pass | fail |
+| Stage 0, V+I, 2.5 s/lap | V fired (464 ticks); 14 attacks, Q 1, M 0, no pass; one spin | fail |
+| Stage 0, V+I, 0.3 s/lap | no attack | control holds |
+
+- The natural harness gives the engagement too little time to build Pressure from a spawn, so Stage 0 is
+  the measure.
+- The 2.5 s/lap spin: during an Abort at s 1500-1550 the attacker drifted 5-8 m wide of the lead and
+  spun (mode Recovering), and finished more than 500 m back.
+
+**Reading (Opus).**
+- With V and I the attacker gets alongside (bumper 1 m, 3 m to the side at s 1310) but still short of M.
+  The lines meet and it aborts.
+- The scripted pass of 6.30 needed the attacker pulled out 5 m behind before the braking point of the
+  long straight into the hairpin. The real attack seldom reaches that state.
+- The new incident is an abort run wide, the excursion class the 6.17 cap was meant for.
+
+**Decision.**
+- This is failure 1 under 6.31 on the main row (Stage 0 pass), with a new incident. By the stop rule,
+  the hypothesis "V and I convert the Pro/Am braking gap" is refuted in the natural duel. V and I are
+  reverted; the harness `natural_inside_dive` and `STAGE0_TRACE_ALL` stay.
+- The next patch would be a third gate (the clamped-path speed cap) on a chain with 12 failed
+  preregistered rows since 6.17. Opus does not see an evidence-backed single next fix that reaches M.
+- Overtaking v2 stops here and is reported. What remains behind the switch: T, P, the M room rule, A
+  and W1.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter

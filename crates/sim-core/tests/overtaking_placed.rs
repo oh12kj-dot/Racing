@@ -299,3 +299,79 @@ fn scripted_inside_dive() {
         println!("SCRIPT SUMMARY delta {label}: M in {n_m} of 10; contact {n_contact}; excursion {n_exc}");
     }
 }
+
+/// Overtaking v2 6.31 check 1: the follower's own attack logic (switch on for both), placed in line
+/// 12 m bumper behind before the hairpin straight's end; Pro/Am braking 0.35 (lead) vs 0.75.
+/// `NATURAL_CONTROL=1`: equal drivers.
+#[test]
+#[ignore = "overtaking v2 6.31 natural check"]
+fn natural_inside_dive() {
+    let mk = |pace: f64, braking: f64| DriverModel {
+        braking_skill: braking,
+        ..model(pace)
+    };
+    let car_len = sim_core::variants::variant_params(0).dimensions.length;
+    let car_w = sim_core::variants::variant_params(0).dimensions.width;
+    let (label, pace_f, brk_f) = if std::env::var("NATURAL_CONTROL").is_ok() {
+        ("ctl-equal", 0.3, 0.35)
+    } else {
+        ("2.5", 0.795, 0.75)
+    };
+    let (mut n_m, mut n_pass, mut n_bad) = (0, 0, 0);
+    for k in 0..10 {
+        let s_lead = 2700.0 + 20.0 * k as f64;
+        let s_fol = s_lead - car_len - 12.0;
+        let mut w = base();
+        w.set_attack_commits_enabled(true);
+        let race = Rng::from_seed(0x0E20_5000);
+        for (i, (s, pace, brk)) in [(s_lead, 0.3, 0.35), (s_fol, pace_f, brk_f)].into_iter().enumerate() {
+            let line = w.racing_line().unwrap();
+            let t = line.trajectory().t_at(s);
+            let v = line.speed_profile().v_at(s) * 0.97;
+            w.spawn_with_driver_rolling(
+                sim_core::variants::variant_params(0),
+                s,
+                t,
+                mk(pace, brk),
+                sim_core::rng::driver_rng(&race, VehicleId(i)),
+                v,
+            )
+            .expect("spawn");
+        }
+        let (mut m_at, mut contact, mut exc, mut min_ds) = (None, false, false, f64::INFINITY);
+        let mut lap0 = None;
+        for tick in 0..60 * 20u64 {
+            w.step_sim_tick();
+            let (l, f) = (&w.vehicles()[0], &w.vehicles()[1]);
+            let ds = w.track().signed_delta_s(f.coord.s, l.coord.s);
+            let dt = (f.coord.t - l.coord.t).abs();
+            min_ds = min_ds.min(ds);
+            if ds.abs() < car_len && dt < car_w {
+                contact = true;
+            }
+            if !w.track().is_within_limits(f.coord) || !w.track().is_within_limits(l.coord) {
+                exc = true;
+            }
+            if m_at.is_none() && ds <= 0.92 && dt >= car_w {
+                m_at = Some((tick as f64 / 60.0, l.coord.s));
+            }
+            let lap = l.laps_completed;
+            if lap0.is_none() {
+                lap0 = Some(lap);
+            }
+            if l.coord.s > 3420.0 && l.coord.s < 3500.0 && lap0 == Some(lap) {
+                break;
+            }
+        }
+        let c = w.driver(VehicleId(1)).unwrap().engagement_status().counters;
+        let passed = min_ds < -car_len;
+        n_m += u32::from(m_at.is_some());
+        n_pass += u32::from(passed);
+        n_bad += u32::from(contact || exc);
+        println!(
+            "NATURAL {label} s_lead {s_lead:.0}: attacks {} dives {} q {} M {m_at:?} min_ds {min_ds:.2} passed {passed} contact {contact} excursion {exc}",
+            c.attack_entries, c.dive_entries, c.q_reached
+        );
+    }
+    println!("NATURAL SUMMARY {label}: M {n_m} of 10; passes {n_pass}; contact or excursion {n_bad}");
+}

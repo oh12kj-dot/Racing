@@ -1,0 +1,25 @@
+LAP delta 2.0 lead lap 1 gap 55.3 m phase None cum m_reached 0 q 0 attacks 0 lead_mistakes 0 v_waived 0
+LAP delta 2.0 lead lap 2 gap 9.7 m phase Some(Pressure) cum m_reached 0 q 0 attacks 1 lead_mistakes 0 v_waived 34
+LAP delta 2.0 lead lap 3 gap 11.0 m phase Some(Pressure) cum m_reached 0 q 0 attacks 4 lead_mistakes 0 v_waived 70
+LAP delta 2.0 lead lap 4 gap 11.1 m phase Some(Pressure) cum m_reached 0 q 0 attacks 7 lead_mistakes 0 v_waived 109
+LAP delta 2.0 lead lap 5 gap 15.1 m phase Some(Pressure) cum m_reached 0 q 0 attacks 9 lead_mistakes 0 v_waived 109
+LAP delta 2.0 lead lap 6 gap 14.6 m phase Some(Pressure) cum m_reached 0 q 1 attacks 12 lead_mistakes 0 v_waived 278
+LAP delta 2.0 lead lap 7 gap 15.2 m phase Some(Pressure) cum m_reached 0 q 1 attacks 14 lead_mistakes 0 v_waived 278
+DELTA 2.0 s/lap: follower pace 0.657; pass none; Pressure ticks 22094; settled gap median 0.23 s; speed ratio median 0.994 (corner 0.991 n 3072, braking 0.966 n 4122, straight 0.998 n 14900); cl_rear median 0.934; braking binds safe 1214 gap 452 free 2456; corner confidence median 0.96; attacks 14 alongside 1 completions 0 not-in-tow 1832 no-advantage 9138
+LAP delta 2.5 lead lap 1 gap 55.3 m phase None cum m_reached 0 q 0 attacks 0 lead_mistakes 0 v_waived 0
+LAP delta 2.5 lead lap 2 gap 11.5 m phase Some(Pressure) cum m_reached 0 q 0 attacks 1 lead_mistakes 0 v_waived 35
+LAP delta 2.5 lead lap 3 gap 12.7 m phase Some(Pressure) cum m_reached 0 q 0 attacks 4 lead_mistakes 0 v_waived 72
+LAP delta 2.5 lead lap 4 gap 12.0 m phase Some(Pressure) cum m_reached 0 q 1 attacks 8 lead_mistakes 0 v_waived 304
+LAP delta 2.5 lead lap 5 gap 12.3 m phase Some(Pressure) cum m_reached 0 q 1 attacks 12 lead_mistakes 0 v_waived 460
+LAP delta 2.5 lead lap 6 gap 610.0 m phase None cum m_reached 0 q 1 attacks 14 lead_mistakes 0 v_waived 464
+LAP delta 2.5 lead lap 7 gap 535.7 m phase None cum m_reached 0 q 1 attacks 14 lead_mistakes 0 v_waived 464
+DELTA 2.5 s/lap: follower pace 0.795; pass none; Pressure ticks 13334; settled gap median 0.22 s; speed ratio median 0.987 (corner 0.990 n 1740, braking 0.944 n 2391, straight 0.992 n 9203); cl_rear median 0.936; braking binds safe 890 gap 326 free 1175; corner confidence median 0.96; attacks 14 alongside 1 completions 0 not-in-tow 1362 no-advantage 5501
+LAP delta 0.3 lead lap 1 gap 55.3 m phase None cum m_reached 0 q 0 attacks 0 lead_mistakes 0 v_waived 0
+LAP delta 0.3 lead lap 2 gap 65.7 m phase None cum m_reached 0 q 0 attacks 0 lead_mistakes 0 v_waived 0
+LAP delta 0.3 lead lap 3 gap 63.6 m phase Some(Assess) cum m_reached 0 q 0 attacks 0 lead_mistakes 0 v_waived 0
+LAP delta 0.3 lead lap 4 gap 63.1 m phase Some(Assess) cum m_reached 0 q 0 attacks 0 lead_mistakes 0 v_waived 0
+LAP delta 0.3 lead lap 5 gap 64.4 m phase Some(Assess) cum m_reached 0 q 0 attacks 0 lead_mistakes 0 v_waived 0
+LAP delta 0.3 lead lap 6 gap 63.6 m phase Some(Assess) cum m_reached 0 q 0 attacks 0 lead_mistakes 0 v_waived 0
+LAP delta 0.3 lead lap 7 gap 63.3 m phase Some(Assess) cum m_reached 0 q 0 attacks 0 lead_mistakes 0 v_waived 0
+DELTA 0.3 s/lap: follower pace 0.273; pass none; Pressure ticks 3511; settled gap median 1.09 s; speed ratio median 1.000 (corner 1.000 n 900, braking 1.000 n 469, straight 1.000 n 2142); cl_rear median 1.000; braking binds safe 0 gap 0 free 469; corner confidence median 1.00; attacks 0 alongside 0 completions 0 not-in-tow 823 no-advantage 0
+== spin trace (2.5, follower lap 5)

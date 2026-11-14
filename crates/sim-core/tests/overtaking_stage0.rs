@@ -327,7 +327,7 @@ fn stage0_passing_threshold() {
             if std::env::var("STAGE0_TRACE").is_ok() && delta > 2.0 && tick % 12 == 0 {
                 let vf = f.vehicle.state().forward_speed();
                 let gap = pos(l) - pos(f) - 4.8;
-                if gap > -10.0 && gap < vf.max(1.0) {
+                if std::env::var("STAGE0_TRACE_ALL").is_ok() || (gap > -10.0 && gap < vf.max(1.0)) {
                     let (v_free, v_gap) = d.gap_speeds();
                     println!(
                         "TR {tick} lap {} s {:.0} gap {gap:.1} dt {:+.2} vf {vf:.1} vl {:.1} phase {:?} mode {:?} vfree {v_free:.1} vgap {v_gap:.1} vsafe {:.1} th {:.2} br {:.2}",
