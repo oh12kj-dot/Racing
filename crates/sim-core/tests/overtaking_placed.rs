@@ -364,6 +364,7 @@ fn scripted_inside_dive() {
                 x - 6.0 // 6.41 S_D_LEAD_M
             };
             let mut contact_m_early = false;
+            let mut prev_l_s = w.vehicles()[0].coord.s;
             let v_spawn = w.vehicles()[0].vehicle.state().forward_speed();
             let mut prev_lead_off = w.vehicles()[0].coord.t - w.racing_line().unwrap().trajectory().t_at(w.vehicles()[0].coord.s);
             let (mut lead_dev, mut lead_decel, mut v_prev) = (0.0f64, 0.0f64, v_spawn);
@@ -410,6 +411,19 @@ fn scripted_inside_dive() {
                     }
                     pulled = true;
                 }
+                if std::env::var("SCRIPT_VD").is_ok() {
+                    let len = w.track().length();
+                    let (l, f) = (&w.vehicles()[0], &w.vehicles()[1]);
+                    let pl = l.laps_completed as f64 * len + l.coord.s;
+                    let pf = f.laps_completed as f64 * len + f.coord.s;
+                    if let Some(d) = w.driver(VehicleId(1)).unwrap().engagement_status().v_debug {
+                        println!("VD k{k} tick {tick} pl {pl:.2} pf {pf:.2} dbg {:?}", d.map(|x| (x * 1000.0).round() / 1000.0));
+                    }
+                    if prev_l_s < s_d && l.coord.s >= s_d {
+                        println!("SD k{k} tick {tick} pl {pl:.2} pf {pf:.2} centre_gap {:.2}", pl - pf);
+                    }
+                }
+                prev_l_s = w.vehicles()[0].coord.s;
                 if runin && pulled && w.vehicles()[0].coord.s < s_d {
                     let pd = w.driver(VehicleId(1)).unwrap().p_debug();
                     if pd.3 == Some(0) && pd.0.is_none() {

@@ -287,6 +287,8 @@ pub struct EngagementStatus {
     /// `A_str`: the held surplus over the last second of Assess/Pressure (`None` until the second
     /// is full) [m/s].
     pub a_str: Option<f64>,
+    /// 6.46 D1 (read-only telemetry): the latest V prediction record of this tick.
+    pub v_debug: Option<[f64; 10]>,
 }
 
 // ----------------------------------------------------------------- constants
@@ -627,6 +629,8 @@ pub(crate) struct EngagementMachine {
     live_abort: bool,
     /// Overtaking v2 6.21 A: the speed cap of an Abort that still overlaps the lead [m/s].
     abort_cap: Option<f64>,
+    /// 6.46 D1 telemetry: the latest V prediction record (see `predict_v_ok_dbg`).
+    v_debug: Option<[f64; 10]>,
 }
 
 impl EngagementMachine {
@@ -647,6 +651,7 @@ impl EngagementMachine {
             table: None,
             live_abort: false,
             abort_cap: None,
+            v_debug: None,
         }
     }
 
@@ -680,6 +685,7 @@ impl EngagementMachine {
             target_offset: self.target,
             attack_kind: self.attack.map(|a| a.kind),
             a_str: self.a_str(),
+            v_debug: self.v_debug,
         }
     }
 
@@ -719,6 +725,7 @@ impl EngagementMachine {
     pub(crate) fn step(&mut self, i: &EngagementInput<'_>) -> Option<Pressure> {
         self.target = None;
         self.abort_cap = None;
+        self.v_debug = None;
         if i.suppressed {
             self.counters.suppressed_ticks = self.counters.suppressed_ticks.saturating_add(1);
             self.calm_ticks = 0;
@@ -1378,7 +1385,9 @@ impl EngagementMachine {
             x += 1.0;
         }
         let s_d = track.wrap_s(s + x - S_D_LEAD_ENG_M);
-        if !predict_v_ok(i, env, opp, s_d, opp_hl) {
+        let (ok, dbg) = predict_v_ok_dbg(i, env, opp, s_d, opp_hl);
+        self.v_debug = Some(dbg);
+        if !ok {
             self.counters.setup_refusals[3] += 1;
             return false;
         }
@@ -1618,7 +1627,9 @@ impl EngagementMachine {
             && matches!(phase, EngagementPhase::Attack | EngagementPhase::Alongside)
             && st.returned_at.is_none()
         {
-            st.v_ok = !env.pred.model.is_anomalous(opp.id) && predict_v_ok(i, env, opp, st.s_d, opp_hl);
+            let (ok, dbg) = predict_v_ok_dbg(i, env, opp, st.s_d, opp_hl);
+            self.v_debug = Some(dbg);
+            st.v_ok = !env.pred.model.is_anomalous(opp.id) && ok;
             if st.v_ok {
                 st.armed = false;
                 self.counters.v_waived_ticks = self.counters.v_waived_ticks.saturating_add(1);
@@ -1747,12 +1758,30 @@ fn predict_v_ok(
     s_d: f64,
     opp_hl: f64,
 ) -> bool {
+    predict_v_ok_dbg(i, env, opp, s_d, opp_hl).0
+}
+
+/// [`predict_v_ok`] with its diagnostic record (6.46 D1, read-only telemetry):
+/// `[d_l, k (-1 = None), p_c, pair_k_b, self_pace, self_k_b, xc[k], xe[k], gap, threshold]`.
+fn predict_v_ok_dbg(
+    i: &EngagementInput<'_>,
+    env: &AttackEnv<'_>,
+    opp: &PerceivedCar,
+    s_d: f64,
+    opp_hl: f64,
+) -> (bool, [f64; 10]) {
+    let mut dbg = [f64::NAN; 10];
     let track = i.track;
     let s = track.wrap_s(i.perceived.s);
     let s_c = track.wrap_s(s + opp.ds);
     let d_l = track.signed_delta_s(s_c, s_d);
+    dbg[0] = d_l;
+    dbg[2] = env.pred.model.pace(opp.id);
+    dbg[3] = pair_k_b(env.risk);
+    dbg[4] = env.self_pace;
+    dbg[5] = env.self_k_b;
     if d_l <= 0.0 {
-        return false;
+        return (false, dbg);
     }
     let xc = lead_trajectory_braking(
         env.pred,
@@ -1764,8 +1793,10 @@ fn predict_v_ok(
         0.0,
     );
     let Some(k) = conflict_step(&xc, d_l) else {
-        return false;
+        dbg[1] = -1.0;
+        return (false, dbg);
     };
+    dbg[1] = k as f64;
     let xe = lead_trajectory_braking(
         env.pred,
         track,
@@ -1776,7 +1807,12 @@ fn predict_v_ok(
         0.0,
     );
     let m_thr = env.ego_half_length - opp_hl + MIRROR_MINUS_AXLE_M;
-    opp.ds + xc[k] - xe[k] <= m_thr - V_MARGIN_M
+    let gap = opp.ds + xc[k] - xe[k];
+    dbg[6] = xc[k];
+    dbg[7] = xe[k];
+    dbg[8] = gap;
+    dbg[9] = m_thr - V_MARGIN_M;
+    (gap <= m_thr - V_MARGIN_M, dbg)
 }
 
 /// Overtaking v2 R1 (docs/overtaking-v2.md 6.9): an aborting attacker still closing on the

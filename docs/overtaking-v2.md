@@ -1956,6 +1956,42 @@ lead's observed deceleration ratio) was written for.
 This is failure 2 of 3a, so a whole-contract review by Fable comes before any patch. The safety finding
 stands: TI's back-off worked in all 3 commits (0 contacts).
 
+### 6.46 Fable review of 3a failure 2; D1 diagnostic (Fable APPROVED WITH NOTES)
+
+**Correction to 6.45 (Fable).**
+- The Pro/Am block holds two different sets, not identical runs. Pro/Am SU commits are 2 in 20, equal
+  braking 3 in 20.
+- `v_ok` refuses about equally in both arms, and every commit lost `v_ok` within 3-10 ticks and aborted
+  at turn-in.
+- One Pro/Am run at s_lead 3437 (set 3.0) had an excursion, unreported in 6.45.
+- No sign error: in `MirrorTable::v_mb` a higher `k_b` means later braking and more speed.
+
+**D1 (read-only telemetry `EngagementStatus::v_debug`, harness `SCRIPT_VD=1`; evidence
+`plan-a-d1.txt`).**
+
+| Item | Pro/Am | Equal braking |
+|---|---|---|
+| Refused ticks | 1808 | 1929 |
+| ... of them with `k = None` (horizon) | 0 | 0 |
+| Hairpin prediction rows | 739 | 736 |
+| ... with `v_ok` true | 208 | 136 |
+| Predicted ego gain (`xe - xc`), median | 13.9 m | 12.8 m |
+| Predicted gap, median (threshold -0.6) | 1.2 m | 1.3 m |
+| `p_c` | 0.874 | 0.873 |
+
+- `pair_k_b` (0.94) and `self_k_b` (0.983) are the same in both arms.
+- The realised travel cannot be compared, because the follower mostly stayed in line without a commit.
+- The engagement's `s_d` lies about 15 m beyond the harness `s_d` (3260): the two are computed from
+  different scans.
+
+**Reading.**
+- Fix A (horizon) is excluded.
+- V's prediction is the same for a lead braking at 0.35 and one at 1.0. Its lead model carries no
+  information about the lead's real braking (`pair_k_b` comes from the ego's risk, `p_c` is the same in
+  both arms). So V cannot select the Pro/Am case.
+- Under D1's rule this points to the lead part (fix B, lead), though the ego/lead split itself was not
+  measurable. Back to Fable for the decision.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter
