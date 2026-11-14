@@ -2049,7 +2049,7 @@ harness `SCRIPT_OBS=1`. sim-driver passes its 346 tests.
 | Contacts (row <= 1 in 40) | 0 of 40, met |
 | Equal arm | every SU commit ended in a clean TI abort, behind, 0 contacts; met |
 | Excursions (row 0) | 1 (Pro/Am, set 3.0); missed |
-| Engagement `s_d` | logged (`ESD` lines) |
+| Engagement `s_d` vs 3260 (row: within 2 m) | 3260.1-3260.9 at the hairpin; met |
 | sim-driver tests | 346 pass; all behind the switch |
 
 **Verdict: failure 3 of 3a. Plan A closes** under its preregistered rule.
