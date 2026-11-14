@@ -794,6 +794,50 @@ the follower "ahead" there is not a pass). Contacts 0.
   is larger than 6.19 scoped.
 - By the coordinating session's instruction, (a) is not implemented without the user; reported.
 
+### 6.20 (a) contract notes from the user's realism questions (Opus, 2026-11-14; (a) not started)
+
+The user asked (1) that the lead's room must not look staged, and (2) whether backing off at any overlap
+is realistic. The coordinating session's explanation and the corrections Opus found:
+
+**Room is earned, not given.**
+- Reference: the FIA F1 Driving Standards Guidelines (v4.1, 2025; guidelines, not regulations). For an
+  inside pass, the attacker's front axle must be at least alongside the other car's mirror *before and at
+  the apex*, and the car must be under control, not "dived in". For an outside pass, the attacker's front
+  axle must be ahead of the defender's at the apex, and the car must make the corner within track limits.
+  We use the same etiquette for GT.
+- Correction 1: the coordinating session said "at turn-in". The guideline judges before and at the apex,
+  so the condition is held from the lead's turn-in through the apex.
+- Correction 2 (code differs): today the defender's room trigger is the qualifying overlap Q, which is
+  the attacker's nose only 1.0 m past the lead's tail (`interaction.rs:450`, `risk.rs:33`). That is
+  "barely overlapping", so room is given too early.
+- (a) introduces the mirror condition M and uses it as the room trigger.
+  - M: the attacker's front axle (nose - 0.98 m, `gt_proto_a` front overhang) is at least level with the
+    lead's mirror.
+  - The mirror is 1.9 m behind the lead's nose. This is an assumed value: the asset has no mirror station.
+  - So M needs about 3.8 m of overlap past the lead's tail, not 1.0 m.
+- With M, the lead keeps its natural line but leaves a car's width on the inside. Without M, it is the
+  lead's corner: normal line, the door closes.
+- The lead never moves to the outside unnaturally and never slows down deliberately.
+
+**An abort is not "any overlap".**
+- An attacker that has M at the braking point stays alongside.
+- An attacker without M backs off.
+- The 6.19 rule is about order: while the bodies still overlap lengthwise, the attacker never moves back
+  sideways onto the lead's line. It brakes, drops behind, then moves over. That rule removes the cause of
+  the 20 straight-kind contacts at the hairpin approach (6.19).
+
+**Realism rows, preregistered with (a), in addition to 6.12 and 6.19:**
+
+| Row | Limit |
+|---|---|
+| Room-obligation ticks in which M does not hold (from the lead's turn-in through the apex) | 0 |
+| The lead's lateral deviation from its own solo line, away from the attacker, while holding room | ≤ 2.6 m (a car width plus 0.6 m clearance) |
+| The lead's lateral speed away from the attacker while holding room | ≤ the 95th percentile of its solo lateral speed at that station |
+| Defending ticks with the lead more than 2 m/s below its solo speed at the same station, while no body-aware bound binds it | ≤ 1 % |
+| The lead's deceleration while defending | ≤ its solo deceleration at the same station + 1.0 m/s² (except when a body-aware bound binds) |
+| Abort ticks with a lateral move toward the lead's line while \|ds\| < the sum of the half lengths | 0 |
+| Attacks that held M at the braking point and then aborted | ≤ 10 % |
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter
