@@ -432,7 +432,7 @@ fn scripted_inside_dive() {
                         println!("OBS k{k} tick {tick} lead_s {:.1} obs {:?}", w.vehicles()[0].coord.s, last_obs);
                     }
                     if let Some(d) = st.v_debug {
-                        if (d[10] - last_sd).abs() > 0.5 {
+                        if last_sd.is_nan() || (d[10] - last_sd).abs() > 0.5 {
                             last_sd = d[10];
                             println!("ESD k{k} tick {tick} engagement_s_d {:.1} harness_s_d {s_d:.1}", d[10]);
                         }

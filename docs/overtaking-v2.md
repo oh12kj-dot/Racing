@@ -2028,6 +2028,41 @@ harness `SCRIPT_OBS=1`. sim-driver passes its 346 tests.
 
 **Step 0 misses**, so V is unchanged, and the result goes back to Fable.
 
+### 6.48 V removed as a gate; 3a: failure 3, plan A closes (Fable APPROVED WITH NOTES)
+
+**Decision (Fable).**
+- (b), a V threshold revision, is rejected: it would be tuning to the result.
+- SU commits on proximity only. A set-up attack waives `v_X` until TI.
+- TI's early clause uses the measured closing (C): the current perceived closing, extrapolated over the
+  lead's time to `s_d`, must reach M's longitudinal condition.
+- Pt is implemented (per opponent and zone, `2^n` laps; two aborts in a lap block one lap).
+- V's prediction is telemetry only.
+- Stop rule: Pro/Am M below 8/10 with the safety rows clean is failure 3 of 3a. No further patch; plan A
+  closes as F2's limit.
+
+**3a (evidence `plan-a-3a-3.txt`, live R2, `SCRIPT_NATURAL=1`, 40 runs).**
+
+| Row | Result |
+|---|---|
+| SU commits | 1-2 per run; every one aborted at turn-in (TI) |
+| Pro/Am M (row >= 8/10 per set) | 1 of 10, 0 of 10 (the one M came from an old dive) |
+| Contacts (row <= 1 in 40) | 0 of 40, met |
+| Equal arm | every SU commit ended in a clean TI abort, behind, 0 contacts; met |
+| Excursions (row 0) | 1 (Pro/Am, set 3.0); missed |
+| Engagement `s_d` | logged (`ESD` lines) |
+| sim-driver tests | 346 pass; all behind the switch |
+
+**Verdict: failure 3 of 3a. Plan A closes** under its preregistered rule.
+
+**Unresolved:** why the natural set-up from the same Pressure state does not reach M while step 1's
+scripted pull-out did (M 9/10/10). The differences not yet isolated: the attack's offset owner and target
+(`attack_offset` against a fixed 3 m), the conflict-station abort, and the commit point at 3.5 v.
+
+The rule allows no further patch. The next direction is the user's.
+
+**Behind the switch (default races unchanged by construction):** T, P (prediction release), M room, A,
+W1, SU, TI, Pt, V telemetry, the braking observation, and the fast-transition hook (no-op).
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter

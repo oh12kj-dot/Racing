@@ -590,6 +590,8 @@ struct AttackState {
     v_ok: bool,
     /// Overtaking v2 6.42 TI: this attack was aborted at the lead's turn-in.
     ti_abort: bool,
+    /// Overtaking v2 6.48 Pt: the zone key of a set-up attack.
+    zone_key: i64,
     /// The qualifying overlap `Q` has held on some tick of this attack.
     q_seen: bool,
     /// Station of the previous attack tick (wrapped) [m].
@@ -640,6 +642,16 @@ pub(crate) struct EngagementMachine {
     /// 6.47 step 0: the latest completed observation `[id, zone start, a_obs, ratio, p_c, k_obs,
     /// valid (1/0)]` (telemetry; V does not read it yet).
     brake_obs_last: Option<[f64; 7]>,
+    /// 6.48 Pt: the travelled distance [m] (odometer) and the previous station.
+    odo: f64,
+    odo_prev_s: Option<f64>,
+    /// 6.48 Pt: per `(opponent, zone key)`: consecutive set-up commits without M, blocked until
+    /// the odometer reading.
+    patience: Vec<(u32, i64, u32, f64)>,
+    /// 6.48 Pt: odometer readings of the recent set-up aborts.
+    setup_aborts: VecDeque<f64>,
+    /// 6.48 Pt: no set-up commit before this odometer reading.
+    setup_blocked_until: f64,
 }
 
 /// 6.47 step 0: one braking observation of the car ahead in a heavy zone.
@@ -677,6 +689,11 @@ impl EngagementMachine {
             brake_obs: None,
             obs_prev_in_zone: false,
             brake_obs_last: None,
+            odo: 0.0,
+            odo_prev_s: None,
+            patience: Vec::new(),
+            setup_aborts: VecDeque::new(),
+            setup_blocked_until: 0.0,
         }
     }
 
@@ -752,6 +769,13 @@ impl EngagementMachine {
         self.target = None;
         self.abort_cap = None;
         self.v_debug = None;
+        {
+            let s_now = i.track.wrap_s(i.perceived.s);
+            if let Some(p) = self.odo_prev_s {
+                self.odo += i.track.signed_delta_s(p, s_now).max(0.0);
+            }
+            self.odo_prev_s = Some(s_now);
+        }
         if i.suppressed {
             self.counters.suppressed_ticks = self.counters.suppressed_ticks.saturating_add(1);
             self.calm_ticks = 0;
@@ -1340,6 +1364,7 @@ impl EngagementMachine {
             s_d: 0.0,
             v_ok: false,
             ti_abort: false,
+            zone_key: 0,
             q_seen: false,
             last_s: s,
             returned_at: None,
@@ -1492,6 +1517,17 @@ impl EngagementMachine {
             self.counters.setup_refusals[1] += 1;
             return false;
         }
+        // 6.48 Pt: patience per opponent and zone, and after two aborts within a lap.
+        let zone_key = (track.wrap_s(s + d_start) / 10.0).round() as i64;
+        if self.odo < self.setup_blocked_until
+            || self
+                .patience
+                .iter()
+                .any(|&(id, z, _, until)| id == opp.id && z == zone_key && self.odo < until)
+        {
+            self.counters.setup_refusals[3] += 1;
+            return false;
+        }
         let corner = corner_ahead(track, env.trajectory, s, d_start, d_end);
         let sign = if corner.inside_sign < 0.0 { -1.0 } else { 1.0 };
         let (opp_hl, opp_hw) = projected_half_extents(opp.half_length, opp.half_width, opp.yaw_rel);
@@ -1510,12 +1546,9 @@ impl EngagementMachine {
         // curvature at `TURN_IN_KAPPA`, less `S_D_LEAD_M`.
         let _ = d_end;
         let s_d = turn_in_station(track, env.trajectory, track.wrap_s(s + d_start));
-        let (ok, dbg) = predict_v_ok_dbg(i, env, opp, s_d, opp_hl);
+        // 6.48: V is not a gate; its prediction is telemetry only.
+        let (_, dbg) = predict_v_ok_dbg(i, env, opp, s_d, opp_hl);
         self.v_debug = Some(dbg);
-        if !ok {
-            self.counters.setup_refusals[3] += 1;
-            return false;
-        }
         let path = OffsetPath {
             start_s: s,
             start_offset: q_hold,
@@ -1604,6 +1637,7 @@ impl EngagementMachine {
             s_d,
             v_ok: true,
             ti_abort: false,
+            zone_key,
             q_seen: false,
             last_s: s,
             returned_at: None,
@@ -1735,6 +1769,11 @@ impl EngagementMachine {
             && lateral_gap >= env.ego_half_width + opp_hw;
         if m_now && !st.m_seen {
             st.m_seen = true;
+            if st.setup {
+                // 6.48 Pt: M earned resets the patience of this opponent and zone.
+                let key = st.zone_key;
+                self.patience.retain(|e| !(e.0 == opp.id && e.1 == key));
+            }
             self.counters.m_reached = self.counters.m_reached.saturating_add(1);
         }
         // The conflict bound `v_X`: waived by Q, re-armed only at a positive bumper gap
@@ -1752,15 +1791,13 @@ impl EngagementMachine {
             && matches!(phase, EngagementPhase::Attack | EngagementPhase::Alongside)
             && st.returned_at.is_none()
         {
+            // 6.48: a set-up attack waives `v_X` until TI (or the anomalous abort); V's
+            // prediction is telemetry only.
             let (ok, dbg) = predict_v_ok_dbg(i, env, opp, st.s_d, opp_hl);
             self.v_debug = Some(dbg);
-            st.v_ok = !env.pred.model.is_anomalous(opp.id) && ok;
-            if st.v_ok {
-                st.armed = false;
-                self.counters.v_waived_ticks = self.counters.v_waived_ticks.saturating_add(1);
-            } else if ds > sum_hl {
-                st.armed = true;
-            }
+            st.v_ok = ok;
+            st.armed = false;
+            self.counters.v_waived_ticks = self.counters.v_waived_ticks.saturating_add(1);
         }
 
         // Ahead by the pass distance: Complete, from Attack, Alongside or Abort.
@@ -1798,13 +1835,44 @@ impl EngagementMachine {
                 // a second before it once M is no longer predicted while overlapping.
                 let ti = st.setup && !st.m_seen && !m_now && {
                     let d_sd = track.signed_delta_s(track.wrap_s(s + ds), st.s_d);
-                    d_sd <= 0.0 || (d_sd <= TI_EARLY_S * opp.s_dot.max(0.0) && !st.v_ok && ds <= sum_hl)
+                    // 6.48 C: the current perceived closing extrapolated over the lead's time to
+                    // `s_d` must reach M's longitudinal condition.
+                    let t_l = d_sd / opp.s_dot.max(1.0);
+                    let ds_at_sd = ds - (i.perceived.speed - opp.s_dot) * t_l;
+                    let c_ok = ds_at_sd <= env.ego_half_length - opp_hl + MIRROR_MINUS_AXLE_M;
+                    d_sd <= 0.0 || (d_sd <= TI_EARLY_S * opp.s_dot.max(0.0) && !c_ok && ds <= sum_hl)
                 };
                 if ti {
                     st.ti_abort = true;
                     self.counters.aborts_turn_in = self.counters.aborts_turn_in.saturating_add(1);
                 }
-                if anomalous || ti || (st.abort_remaining <= 0.0 && !q && lines_met) {
+                let aborting = anomalous || ti || (st.abort_remaining <= 0.0 && !q && lines_met);
+                if aborting && st.setup {
+                    // 6.48 Pt: a set-up commit that ended without M.
+                    let lap = track.length();
+                    let odo = self.odo;
+                    let entry = match self
+                        .patience
+                        .iter_mut()
+                        .find(|e| e.0 == opp.id && e.1 == st.zone_key)
+                    {
+                        Some(e) => e,
+                        None => {
+                            self.patience.push((opp.id, st.zone_key, 0, 0.0));
+                            self.patience.last_mut().unwrap()
+                        }
+                    };
+                    entry.2 = (entry.2 + 1).min(4);
+                    entry.3 = odo + f64::from(1u32 << entry.2) * lap;
+                    self.setup_aborts.push_back(odo);
+                    while self.setup_aborts.front().is_some_and(|&a| odo - a > lap) {
+                        self.setup_aborts.pop_front();
+                    }
+                    if self.setup_aborts.len() >= 2 {
+                        self.setup_blocked_until = odo + lap;
+                    }
+                }
+                if aborting {
                     phase = EngagementPhase::Abort;
                     self.set_phase(phase, i.tick);
                     self.counters.aborts = self.counters.aborts.saturating_add(1);
