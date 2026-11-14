@@ -654,6 +654,61 @@ engaged cars and is a large, multi-subsystem change):**
 - (b) Stop overtaking v2 at the current state (everything behind the switch, default races unchanged),
   record the findings, and move to another phase.
 
+### 6.17 Option (c): fewer, better attacks plus real pace gaps (Fable proposal; Opus APPROVED WITH NOTES, 2026-11-14)
+
+The user asked Fable to weigh (a), (b) and (c) instead of choosing. Fable recommended (c); Opus checked the
+key numbers against `stage1-r2.txt` (851 entries, 1 completion over 4 races) and `World::set_pace_bias`
+(`world.rs:535`) and approved with notes.
+
+**Why not (a) now:** the success row (completions/entries 10-70 %) is the binding one: 0.1 % (R2) and
+0.1 % (S4+S5). About 98 % of attacks never reach overlap, and (a) acts after overlap; its small form (I2)
+was refuted twice. Excursions scale with the attack count (about 2.5 % of attacks after removing the
+baseline cluster at s 3738-3797, read as pit entry, an inference to check), so 50 attacks or fewer would
+put them near 1.3 per race. The field's median spread (1.3-1.8 %) is below the passing threshold
+(about 1.5 s/lap), so a pace-gap source is needed as well (6.12 Stage 3/4).
+
+**Plan (each step with its falsifier):**
+1. Attack ledger, no behaviour change (harness only): per attack kind, side, gap, metric and time-gap
+   closing, `A_str`, `c_corner`, distance to the braking point, outcome, minimum `ds`; per excursion and
+   contact: phase, side, clamp active, speed vs realised-line cap. Replay `0x0E20_0015..18` and Stage 0 at
+   1.0/1.5 s/lap. *Falsifier:* digests differ from f6ae412.
+2. Opus reads the ledger. *Falsifier for (c):* no commit-time predicate keeps at least 80 % of
+   Q-reaching attacks while dropping at least 80 % of the rest; then report (b) and stop.
+3. Selective commit (`engagement.rs`, frozen-crate gate 1): the predicate from step 2 (expected: inside
+   side, run as time-gap closing, a larger measured advantage to retry at the same lead).
+   *Falsifier:* the fixture rows below.
+4. Realised-line speed cap (`planner.rs`, gate 2), only if step 1 shows excursions with the corridor clamp
+   active and the speed above the cap (`kappa_path` sees only the parallel offset, `planner.rs:194-198`).
+   *Falsifier:* Stage 0 excursions remain, or S-04 fails.
+5. Pace gaps: first count tyre-age encounters (no code); then a per-stint driver pace offset set at stops
+   through `set_pace_bias` on its own derived stream, sized inside the 3 % spread row, summed with the 6C
+   pace mode in the wiring layer. *Falsifier:* fewer than 10 encounters per race with at least a
+   1.0 s/lap advantage.
+6. Exploration on `0x0E20_0019..1C` (control arm with the switch off, and on); retries `0x0E20_001D..20`,
+   then `..21..24`.
+7. Gate: two failures of the fixture threshold or of step 6 mean a whole-design review, default (b),
+   reported to the user (no implementation of (a) without the user).
+
+**Opus notes:** (1) randomness acts only on the cause (the stint pace offset), never on the result;
+derived stream, no global RNG; (2) the pace offset changes the field only with the switch on, default
+races stay bitwise; (3) the spread row stays at 3 % (the 4.5 % Pro/Am variant of 6.12 is the user's call);
+(4) step 2 is a real gate: if the ledger finds no predicate, stop with (b), do not invent one.
+
+**Preregistered rows.** Fixture: S-03, S-04, S-09, S-10 pass with no incident (S-09 no pass); Stage 0
+braking 0.6/0.8: a pass within 5 laps at 1.5 and 2.5 s/lap, at most 2 attacks per 7 laps at 0.3 and 0.6,
+no excursion at any delta; passing threshold at most 1.0 s/lap. Exploration (6.12 rows, unchanged):
+passes 4-40 per race (mean); at least 40 % in braking zones or corner entry; completions/entries 10-70 %;
+contact per attempt at most 10 %; major at most 0.5 per race; criteria 2/4/11/12 failing in at most 1 of 4
+and no worse than control; retirements and stranded at most control mean + 0.5; per-car median spread at
+most 3 %; mean (median - best) at most 2.5 s; settled Pressure gap median 0.25-0.50 s; same-pair swaps
+within two laps at most 3; default races bitwise. Reported only: attack entries per race (expected 60 or
+fewer), excursions by an engaged car, pace-offset encounters.
+
+**Time:** no exploration wall time is recorded; one 60-min race costs about 1,270 s CPU (`run9/perf.txt`);
+one code-to-4-races cycle took about 11 min (commit times 9ddcb4b to f6ae412). Expected 2-3 cycles plus the
+ledger and control arm, about 1-1.5 h before acceptance; Fable's chance of passing within 3 cycles, about
+40 %, is a judgement, not a measurement.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter
