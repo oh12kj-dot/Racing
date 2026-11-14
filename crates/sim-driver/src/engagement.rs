@@ -103,7 +103,7 @@ use crate::interaction::{bumper_gap, conflict_speed, ConflictReq, D0_M, SIDE_CLE
 use crate::lateral::{GeometryCtx, KnotTable, LateralPath, PathOwner};
 use crate::perception::{PerceivedCar, PerceivedSelf};
 use crate::planner::{clamp_target, offset_transition_length, OffsetPath};
-use crate::predictive::PredictCtx;
+use crate::predictive::{conflict_step, lead_trajectory_braking, LeadMode, PredictCtx};
 use crate::risk::{pair_k_b, pair_time_gap, q_overlap_attacker_m, two_wide_extra_m, v_x_margin_m};
 use crate::traffic_gate::projected_half_extents;
 use crate::traffic_view::TrafficView;
@@ -244,6 +244,15 @@ pub struct EngagementCounters {
     pub dive_entries: u32,
     /// Overtaking v2 6.21: attacks that reached the mirror condition M, once per attack.
     pub m_reached: u32,
+    /// Overtaking v2 6.42 SU: set-up commits.
+    pub setup_entries: u32,
+    /// Overtaking v2 6.42 SU refusals: [zone/gap, heavy/too far, fit, v_ok, geometry/traffic,
+    /// two-wide/bail-out].
+    pub setup_refusals: [u32; 6],
+    /// Overtaking v2 6.42 V: ticks on which a predicted M replaced `v_X` in a set-up attack.
+    pub v_waived_ticks: u32,
+    /// Overtaking v2 6.42 TI: set-up attacks aborted at the lead's turn-in without M.
+    pub aborts_turn_in: u32,
     /// Ticks on which this driver, as a defender, held a room obligation (B2).
     pub room_obligation_ticks: u32,
     /// Ticks on which the body-aware limit bound overrode the room obligation (B2).
@@ -343,6 +352,26 @@ pub const MIRROR_MINUS_AXLE_M: f64 = 1.9 - 0.98;
 /// Overtaking v2 6.25 W1: how far ahead of the lead a re-anchored conflict station is searched;
 /// with no meeting within it the station is that far ahead (beyond the prediction horizon) [m].
 pub const REANCHOR_SPAN_M: f64 = 400.0;
+/// Overtaking v2 6.42 SU: the least inside offset of a set-up attack [m].
+pub const I_INSIDE_OFFSET_M: f64 = 3.0;
+/// Overtaking v2 6.42 SU: the largest centre gap to the lead at a set-up commit [m] (step M band).
+pub const SETUP_CENTRE_GAP_MAX_M: f64 = 21.0;
+/// Overtaking v2 6.42 SU: a heavy braking zone drops the profile by at least this [m/s].
+pub const HEAVY_DROP_MPS: f64 = 25.0;
+/// Overtaking v2 6.42 SU: the braking point is at most this far ahead in time [s].
+pub const T_SETUP_S: f64 = 3.5;
+/// Overtaking v2 6.42 SU: the move must finish this long before the braking point [s].
+pub const SETUP_FIT_S: f64 = 1.5;
+/// Overtaking v2 6.42 V: the margin on M of the prediction [m].
+pub const V_MARGIN_M: f64 = 1.5;
+/// Overtaking v2 6.42 TI: how early before the lead's turn-in the abort may come [s].
+pub const TI_EARLY_S: f64 = 1.0;
+/// Overtaking v2 6.42 TI: how far below the lead a turn-in abort keeps [m/s].
+pub const ABORT_DROP_TURN_IN_MPS: f64 = 3.0;
+/// Overtaking v2 6.42: the reference curvature of the lead's turn-in [1/m].
+pub const TURN_IN_KAPPA_ENG: f64 = 0.004;
+/// Overtaking v2 6.41: `s_d` lies this far before that station [m].
+pub const S_D_LEAD_ENG_M: f64 = 6.0;
 /// Overtaking v2 6.21 A: an Abort keeps below the lead until the bumper gap is this positive [m].
 pub const ABORT_CLEAR_M: f64 = 1.0;
 /// Overtaking v2 6.21 A: how far below the lead's speed it keeps [m/s].
@@ -464,6 +493,9 @@ impl Default for HeldUpWindow {
 /// What the attack reads beyond the Pressure inputs. All of it is already available to the
 /// Driver. `None` in [`EngagementInput`] switches the attack off (the Pressure machine alone).
 pub(crate) struct AttackEnv<'a> {
+    /// Overtaking v2 6.42 V: the ego's own pace scale (the Planner's) and its braking factor.
+    pub self_pace: f64,
+    pub self_k_b: f64,
     pub corridor: &'a Corridor,
     pub trajectory: &'a Trajectory,
     pub envelope: &'a PerformanceEnvelope,
@@ -546,6 +578,14 @@ struct AttackState {
     armed: bool,
     /// M was reached in this attack.
     m_seen: bool,
+    /// Overtaking v2 6.42 SU: a set-up attack (pulled out before the braking point).
+    setup: bool,
+    /// Overtaking v2 6.42: the lead's turn-in station `s_d` of this attack (wrapped) [m].
+    s_d: f64,
+    /// Overtaking v2 6.42 V: M is predicted by the lead's turn-in.
+    v_ok: bool,
+    /// Overtaking v2 6.42 TI: this attack was aborted at the lead's turn-in.
+    ti_abort: bool,
     /// The qualifying overlap `Q` has held on some tick of this attack.
     q_seen: bool,
     /// Station of the previous attack tick (wrapped) [m].
@@ -1010,6 +1050,10 @@ impl EngagementMachine {
         let dive = dive_window(track, i.speed_profile, s, v);
         let straight_ok =
             i.cd_mult <= COMMIT_CD_MAX && power_limited(track, env.trajectory, i.speed_profile, s);
+        // Overtaking v2 6.42 SU: with the live switch, the set-up commit is tried first.
+        if self.live_abort && straight_ok && self.try_setup(i, env, opp, v, q_hold, ahead) {
+            return;
+        }
         if dive.is_none() && !straight_ok {
             return;
         }
@@ -1249,6 +1293,10 @@ impl EngagementMachine {
             k_b: pair_k_b(env.risk),
             armed: true,
             m_seen: false,
+            setup: false,
+            s_d: 0.0,
+            v_ok: false,
+            ti_abort: false,
             q_seen: false,
             last_s: s,
             returned_at: None,
@@ -1269,6 +1317,168 @@ impl EngagementMachine {
             }
         }
         self.target = Some(offset);
+    }
+
+    /// Overtaking v2 6.42 SU: the set-up commit. In Pressure (the caller), on a power-limited
+    /// straight with a felt wake, before a heavy braking zone whose start is within
+    /// `[l_att + 1.5 v, 3.5 v]`, with the lead at most `SETUP_CENTRE_GAP_MAX_M` ahead (centre):
+    /// pull out to the inside (at least `I_INSIDE_OFFSET_M` from the reference line) when gates G
+    /// and T, two-wide and bail-out hold and M is predicted by the lead's turn-in. `true` when it
+    /// committed.
+    fn try_setup(
+        &mut self,
+        i: &EngagementInput<'_>,
+        env: &AttackEnv<'_>,
+        opp: &PerceivedCar,
+        v: f64,
+        q_hold: f64,
+        ahead: crate::attack::BrakingAhead,
+    ) -> bool {
+        let track = i.track;
+        let s = track.wrap_s(i.perceived.s);
+        if ahead.in_zone || !(opp.ds > 0.0 && opp.ds <= SETUP_CENTRE_GAP_MAX_M) {
+            self.counters.setup_refusals[0] += 1;
+            return false;
+        }
+        let (Some(d_start), Some(d_end)) = (ahead.start, ahead.end) else {
+            return false;
+        };
+        // A heavy zone: the profile falls by at least `HEAVY_DROP_MPS` over it.
+        let v_in = i.speed_profile.v_at(track.wrap_s(s + d_start));
+        let mut v_min = v_in;
+        let mut x = d_start;
+        while x <= d_end {
+            v_min = v_min.min(i.speed_profile.v_at(track.wrap_s(s + x)));
+            x += 5.0;
+        }
+        if v_in - v_min < HEAVY_DROP_MPS || d_start > v * T_SETUP_S {
+            self.counters.setup_refusals[1] += 1;
+            return false;
+        }
+        let corner = corner_ahead(track, env.trajectory, s, d_start, d_end);
+        let sign = if corner.inside_sign < 0.0 { -1.0 } else { 1.0 };
+        let (opp_hl, opp_hw) = projected_half_extents(opp.half_length, opp.half_width, opp.yaw_rel);
+        let required = env.ego_half_width + opp_hw + SIDE_CLEARANCE_M;
+        let s_lead = track.wrap_s(s + opp.ds);
+        let offset = attack_offset(env.trajectory, track, s_lead, opp.t, sign, required);
+        let offset = sign * (sign * offset).max(I_INSIDE_OFFSET_M);
+        let l_att = offset_transition_length(offset - q_hold, v, env.reaction_time, env.envelope);
+        if d_start < l_att + v * SETUP_FIT_S {
+            self.counters.setup_refusals[2] += 1;
+            return false;
+        }
+        // The lead's turn-in `s_d`: the first station after the braking point with the reference
+        // curvature at `TURN_IN_KAPPA`, less `S_D_LEAD_M`.
+        let mut x = d_start;
+        while env.trajectory.curvature_at(track.wrap_s(s + x)).abs() < TURN_IN_KAPPA_ENG
+            && x < d_end + 300.0
+        {
+            x += 1.0;
+        }
+        let s_d = track.wrap_s(s + x - S_D_LEAD_ENG_M);
+        if !predict_v_ok(i, env, opp, s_d, opp_hl) {
+            self.counters.setup_refusals[3] += 1;
+            return false;
+        }
+        let path = OffsetPath {
+            start_s: s,
+            start_offset: q_hold,
+            target: offset,
+            l_trans: l_att,
+        };
+        let span = (corner.exit + HOLD_PROBE_M).min(SPAN_MAX_M);
+        let length = span.max(l_att + HOLD_PROBE_M);
+        let snapshot = i.view.snapshot().without_car(opp.id);
+        let geometry = self.with_ctx(i, env, |ctx| {
+            attack_geometry_ok(
+                ctx,
+                v,
+                &|x| i.speed_profile.v_at(track.wrap_s(x)),
+                &path,
+                s,
+                length,
+                l_att + HOLD_PROBE_M,
+            )
+        });
+        if !geometry {
+            self.counters.setup_refusals[4] += 1;
+            return false;
+        }
+        let traffic = self.with_ctx(i, env, |ctx| {
+            traffic_ok(ctx, &snapshot, &path, s, v, l_att + HOLD_PROBE_M, env.reaction_time)
+        });
+        if !traffic {
+            self.counters.setup_refusals[4] += 1;
+            return false;
+        }
+        let t_shift = opp.t - env.trajectory.t_at(s_lead);
+        let t_attack = |x: f64| {
+            clamp_target(
+                env.corridor,
+                Some(env.ego_half_width),
+                x,
+                env.trajectory.t_at(x) + path.dt(track, x),
+            )
+        };
+        let t_lead = |x: f64| env.corridor.clamp_limits(x, env.trajectory.t_at(x) + t_shift);
+        let d_to = corner.exit + HOLD_PROBE_M;
+        let d_x = conflict_station(track, s, l_att, d_to, required, &t_attack, &t_lead);
+        let needed = two_wide_width(
+            env.ego_half_width,
+            opp_hw,
+            SIDE_CLEARANCE_M,
+            two_wide_extra_m(env.risk),
+        );
+        let width = |x: f64| {
+            let (right, left) = env.corridor.limit_bounds(x);
+            left - right
+        };
+        if !two_wide_ok(track, s, d_x, corner.exit, needed, &width) {
+            self.counters.setup_refusals[5] += 1;
+            return false;
+        }
+        let s_x = track.wrap_s(s + d_x);
+        let v_x = conflict_speed(
+            env.pred,
+            track,
+            i.perceived.s,
+            env.ego_half_length,
+            opp,
+            s_x,
+            v,
+            env.a_brake,
+            env.tau,
+            v_x_margin_m(env.risk),
+            pair_k_b(env.risk),
+        );
+        if v_x < v {
+            self.counters.setup_refusals[5] += 1;
+            return false;
+        }
+        self.attack = Some(AttackState {
+            kind: AttackKind::Braking,
+            offset,
+            abort_remaining: d_x,
+            s_x,
+            d_pred: v_x_margin_m(env.risk),
+            k_b: pair_k_b(env.risk),
+            armed: false,
+            m_seen: false,
+            setup: true,
+            s_d,
+            v_ok: true,
+            ti_abort: false,
+            q_seen: false,
+            last_s: s,
+            returned_at: None,
+        });
+        self.set_phase(EngagementPhase::Attack, i.tick);
+        self.counters.attack_entries = self.counters.attack_entries.saturating_add(1);
+        self.counters.setup_entries = self.counters.setup_entries.saturating_add(1);
+        self.counters.attack_braking_entries =
+            self.counters.attack_braking_entries.saturating_add(1);
+        self.target = Some(offset);
+        true
     }
 
     /// The checked return to the scenario offset: gate G and gate T (every car, the passed
@@ -1399,6 +1609,21 @@ impl EngagementMachine {
         } else if !st.armed && ds > sum_hl {
             st.armed = true;
         }
+        // Overtaking v2 6.42 V: a set-up attack keeps `v_X` off while M is predicted by the lead's
+        // turn-in; once the prediction fails behind the lead, `v_X` re-arms at once.
+        if st.setup
+            && !st.m_seen
+            && matches!(phase, EngagementPhase::Attack | EngagementPhase::Alongside)
+            && st.returned_at.is_none()
+        {
+            st.v_ok = !env.pred.model.is_anomalous(opp.id) && predict_v_ok(i, env, opp, st.s_d, opp_hl);
+            if st.v_ok {
+                st.armed = false;
+                self.counters.v_waived_ticks = self.counters.v_waived_ticks.saturating_add(1);
+            } else if ds > sum_hl {
+                st.armed = true;
+            }
+        }
 
         // Ahead by the pass distance: Complete, from Attack, Alongside or Abort.
         if phase != EngagementPhase::Complete && ds <= -(sum_hl + COMPLETE_MARGIN_M) {
@@ -1431,7 +1656,17 @@ impl EngagementMachine {
                 } else {
                     true
                 };
-                if anomalous || (st.abort_remaining <= 0.0 && !q && lines_met) {
+                // Overtaking v2 6.42 TI: a set-up attack without M aborts at the lead's turn-in, or
+                // a second before it once M is no longer predicted while overlapping.
+                let ti = st.setup && !st.m_seen && !m_now && {
+                    let d_sd = track.signed_delta_s(track.wrap_s(s + ds), st.s_d);
+                    d_sd <= 0.0 || (d_sd <= TI_EARLY_S * opp.s_dot.max(0.0) && !st.v_ok && ds <= sum_hl)
+                };
+                if ti {
+                    st.ti_abort = true;
+                    self.counters.aborts_turn_in = self.counters.aborts_turn_in.saturating_add(1);
+                }
+                if anomalous || ti || (st.abort_remaining <= 0.0 && !q && lines_met) {
                     phase = EngagementPhase::Abort;
                     self.set_phase(phase, i.tick);
                     self.counters.aborts = self.counters.aborts.saturating_add(1);
@@ -1451,7 +1686,8 @@ impl EngagementMachine {
             EngagementPhase::Abort => {
                 // Overtaking v2 6.21 A: brake and drop behind first; the side is held below.
                 if self.live_abort && st.returned_at.is_none() && ds < sum_hl + ABORT_CLEAR_M {
-                    self.abort_cap = Some((opp.s_dot - ABORT_DROP_MPS).max(0.0));
+                    let drop = if st.ti_abort { ABORT_DROP_TURN_IN_MPS } else { ABORT_DROP_MPS };
+                    self.abort_cap = Some((opp.s_dot - drop).max(0.0));
                 }
                 if let Some(at) = st.returned_at {
                     // Returned behind the lead: the dwell, then Pressure again.
@@ -1497,6 +1733,48 @@ impl EngagementMachine {
         self.attack = Some(st);
         self.pressure_request(phase != EngagementPhase::Complete, opp.id)
     }
+}
+
+/// Overtaking v2 6.42 V: whether M is predicted when the lead reaches its turn-in `s_d`. The lead
+/// is predicted with the mirror braking model at `pair_k_b(risk)`, the ego with its own pace and
+/// braking; `true` when the predicted centre gap is at most `ego_hl - opp_hl + 0.92 - V_MARGIN_M`.
+fn predict_v_ok(
+    i: &EngagementInput<'_>,
+    env: &AttackEnv<'_>,
+    opp: &PerceivedCar,
+    s_d: f64,
+    opp_hl: f64,
+) -> bool {
+    let track = i.track;
+    let s = track.wrap_s(i.perceived.s);
+    let s_c = track.wrap_s(s + opp.ds);
+    let d_l = track.signed_delta_s(s_c, s_d);
+    if d_l <= 0.0 {
+        return false;
+    }
+    let xc = lead_trajectory_braking(
+        env.pred,
+        track,
+        s_c,
+        opp.s_dot,
+        env.pred.model.pace(opp.id),
+        LeadMode::Mirror { k_b: pair_k_b(env.risk) },
+        0.0,
+    );
+    let Some(k) = conflict_step(&xc, d_l) else {
+        return false;
+    };
+    let xe = lead_trajectory_braking(
+        env.pred,
+        track,
+        s,
+        i.perceived.speed,
+        env.self_pace,
+        LeadMode::Mirror { k_b: env.self_k_b },
+        0.0,
+    );
+    let m_thr = env.ego_half_length - opp_hl + MIRROR_MINUS_AXLE_M;
+    opp.ds + xc[k] - xe[k] <= m_thr - V_MARGIN_M
 }
 
 /// Overtaking v2 R1 (docs/overtaking-v2.md 6.9): an aborting attacker still closing on the

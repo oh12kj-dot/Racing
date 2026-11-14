@@ -321,7 +321,11 @@ fn scripted_inside_dive() {
                 )
                 .expect("spawn");
             }
-            if std::env::var("SCRIPT_SWITCH_ON").is_ok() {
+            // 6.44 step 3a: `SCRIPT_NATURAL=1` keeps the follower's commits on and lets its own set-up
+            // commit (SU) pull out; the harness only starts counting at `x_pull`.
+            let natural = std::env::var("SCRIPT_NATURAL").is_ok();
+            if natural {
+            } else if std::env::var("SCRIPT_SWITCH_ON").is_ok() {
                 w.driver_mut_for_tests(VehicleId(1)).unwrap().pause_attack_commits_for_tests(true);
             } else {
                 w.driver_mut_for_tests(VehicleId(1)).unwrap().set_attack_commits_enabled(false);
@@ -391,7 +395,9 @@ fn scripted_inside_dive() {
                         bel.is_some_and(|(o, _)| o == 0) && (ds_p - 14.65).abs() <= 1.0
                     };
                     pull_info = format!("pull ds {ds_p:.2} belief {bel:?}");
-                    w.set_lateral_offset_target(VehicleId(1), script_off());
+                    if !natural {
+                        w.set_lateral_offset_target(VehicleId(1), script_off());
+                    }
                     pulled = true;
                 }
                 if runin && pulled && w.vehicles()[0].coord.s < s_d {
@@ -469,6 +475,16 @@ fn scripted_inside_dive() {
                 if pulled && l.coord.s > 3420.0 {
                     break;
                 }
+            }
+            {
+                let c = w.driver(VehicleId(1)).unwrap().engagement_status();
+                let (l, f) = (&w.vehicles()[0], &w.vehicles()[1]);
+                println!(
+                    "SU3A s_lead {s_lead:.0}: refusals {:?} attacks {} setup {} v_waived {} aborts {} aborts_turn_in {} completions {} q {} m {} final_ds {:.1} phase {:?}",
+                    c.counters.setup_refusals, c.counters.attack_entries, c.counters.setup_entries, c.counters.v_waived_ticks, c.counters.aborts,
+                    c.counters.aborts_turn_in, c.counters.completions, c.counters.q_reached, c.counters.m_reached,
+                    w.track().signed_delta_s(f.coord.s, l.coord.s), c.belief.map(|b| b.phase)
+                );
             }
             n_m += u32::from(m_at.is_some());
             n_contact += u32::from(contact);

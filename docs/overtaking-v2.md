@@ -1892,6 +1892,39 @@ Unchanged:
 - the major-incident row (at most 0.5 per race);
 - every other row.
 
+### 6.44 Step 3 implemented (SU, V, TI behind the switch); 3a: SU never fires
+
+**Implemented in `engagement.rs`, behind the live switch:**
+- `try_setup`: the 6.42 conditions, with the offset at least 3 m inside.
+- `predict_v_ok` (V), with the lead on the Mirror `pair_k_b(risk)` model and the ego on its own pace and
+  `self_k_b`.
+- V and TI in `attack_step`, with `s_d` 6 m before the curvature threshold.
+- `ABORT_DROP_TURN_IN_MPS` 3 m/s for TI aborts.
+- New `AttackEnv` fields `self_pace` and `self_k_b`.
+- Counters: setup entries, waived ticks, turn-in aborts, refusals by reason.
+- The room's "only before its own `s_d`" gate is not implemented yet.
+- No test hook was needed: the R2 harness lets the follower's own logic commit (`SCRIPT_NATURAL=1`).
+- sim-driver passes its 346 tests.
+
+**3a (evidence `plan-a-3a.txt`, Pro/Am, live R2): SU fired 0 times.** Refusal counts per placement:
+
+| Gate | Refusals |
+|---|---|
+| Zone or gap | 0-780 |
+| Heavy zone or too far | 595-1569 |
+| Fit (`d_start < l_att + 1.5 v`) | 300-380 |
+| `v_ok` | 0 |
+| Geometry | 0 |
+| Two-wide | 0 |
+
+Only the old dives fired (1-3 per placement, M 1 of 10).
+
+**Cause:** with L at 2.5 (6.34) the move takes about 2.4 s, so `l_att + 1.5 v` is about 3.9 v, beyond the
+3.5 v upper limit. The window is empty by construction. 6.33 sized it for the fast move (1.3 s), which
+failed its sweep.
+
+This is a contract contradiction, so it goes back to Fable.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter

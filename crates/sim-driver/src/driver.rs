@@ -716,6 +716,9 @@ impl Driver {
             cd_mult: obs.own_aero_wake.cd_mult,
             opponent_laps_down: &lead_lapped,
             attack: self.attack_commits_enabled.then_some(AttackEnv {
+                self_pace: crate::planner::pace_scale(&self.model, self.state.confidence),
+                self_k_b: (0.80 + 0.20 * self.model.braking_skill.clamp(0.0, 1.0))
+                    * late_braking_factor(self.risk),
                 corridor: obs.corridor,
                 trajectory: obs.trajectory,
                 envelope,

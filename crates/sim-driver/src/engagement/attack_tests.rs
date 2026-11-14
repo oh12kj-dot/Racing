@@ -330,6 +330,8 @@ impl<'a> Run<'a> {
             cd_mult: sc.cd_mult,
             opponent_laps_down: &|_| false,
             attack: Some(AttackEnv {
+                self_pace: 0.95,
+                self_k_b: 1.0,
                 corridor: &fx.corridor,
                 trajectory: &fx.trajectory,
                 envelope: &fx.envelope,
