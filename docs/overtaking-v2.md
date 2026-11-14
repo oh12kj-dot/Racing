@@ -1716,6 +1716,32 @@ from the harness switch, not from P.
 
 **Next:** Fable revises the gate term.
 
+### 6.38 Fable: keep P's gate, harness R; R validity misses (Fable APPROVED)
+
+**Decision (Fable).** The gate stays.
+- `obs.target_offset_m` is 0 in every race, and give-way offsets go through `scenario_offset`, so a
+  gate on the in-path lead would add a branch that only tests reach.
+- The fix is tests-only harness R (`SCRIPT_RUNIN=1`): both cars spawn in line 160 m before the pull-out
+  station, at steady speeds, switch on, commits paused. The offset is set when the lead reaches the
+  station.
+- Validity row at the pull-out tick: belief `Some(lead)`, and centre gap 14.65 ± 1.0 m. If fewer than 8
+  placements are valid, the row is not judged; that is a harness miss returned to Fable.
+
+**Results (evidence `plan-a-r.txt`): harness miss.**
+
+| Trigger | Valid placements | M (all) | Contacts | Contacts after an early M |
+|---|---|---|---|---|
+| 3.5 s | 0 | 1 of 10 | 10 | 0 |
+| 3.0 s | 1 | 1 of 10 | 10 | 0 |
+| 2.5 s | 1 | 1 of 10 | 4 | 0 |
+
+- During the run-in the follower drifts back to 16-31 m centre gap at the pull-out. That is the
+  Assess comfort gap; Pressure did not form.
+- Some placements have no belief at the pull-out.
+- Gate misses: 1 tick (the pull tick) where a belief exists, and 78-84 where it does not.
+
+The C1 row is not judged; back to Fable.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter

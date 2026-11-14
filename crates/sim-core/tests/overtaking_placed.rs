@@ -258,7 +258,9 @@ fn scripted_inside_dive() {
                 for _ in 0..8 {
                     x = 3188.0 - t_before * prof.v_at(x) * 0.97;
                 }
-                x - 3.0 * k as f64
+                let x_k = x - 3.0 * k as f64;
+                // 6.38 R: `SCRIPT_RUNIN=1` spawns in line 160 m earlier and pulls out at `x_k`.
+                if std::env::var("SCRIPT_RUNIN").is_ok() { x_k - 160.0 } else { x_k }
             } else if inline {
                 2850.0 + 10.0 * k as f64
             } else {
@@ -316,7 +318,10 @@ fn scripted_inside_dive() {
             }
             w.set_lateral_offset_target(VehicleId(1), if inline { 0.0 } else { 3.0 });
             let mut pulled = !inline;
-            if std::env::var("SCRIPT_SPAWN_AT_TRIGGER").is_ok() {
+            let runin = std::env::var("SCRIPT_RUNIN").is_ok();
+            let x_pull = s_lead + 160.0;
+            let (mut valid_r, mut pull_info, mut gate_miss) = (true, String::new(), 0u32);
+            if std::env::var("SCRIPT_SPAWN_AT_TRIGGER").is_ok() && !runin {
                 w.set_lateral_offset_target(VehicleId(1), script_off());
                 pulled = true;
             }
@@ -347,7 +352,22 @@ fn scripted_inside_dive() {
                     lead_decel = lead_decel.max((v_prev - vl) * 60.0);
                     v_prev = vl;
                 }
-                if !pulled {
+                if runin && !pulled && w.vehicles()[0].coord.s >= x_pull {
+                    let (l, f) = (&w.vehicles()[0], &w.vehicles()[1]);
+                    let ds_p = w.track().signed_delta_s(f.coord.s, l.coord.s);
+                    let bel = w.driver(VehicleId(1)).unwrap().engagement().map(|b| (b.opponent, b.phase));
+                    valid_r = bel.is_some_and(|(o, _)| o == 0) && (ds_p - 14.65).abs() <= 1.0;
+                    pull_info = format!("pull ds {ds_p:.2} belief {bel:?}");
+                    w.set_lateral_offset_target(VehicleId(1), script_off());
+                    pulled = true;
+                }
+                if runin && pulled && w.vehicles()[0].coord.s < s_d {
+                    let pd = w.driver(VehicleId(1)).unwrap().p_debug();
+                    if pd.3 == Some(0) && pd.0.is_none() {
+                        gate_miss += 1;
+                    }
+                }
+                if !pulled && !runin {
                     let l = &w.vehicles()[0];
                     let v_l = l.vehicle.state().forward_speed().max(1.0);
                     if 3188.0 - l.coord.s <= 3.5 * v_l {
@@ -421,7 +441,7 @@ fn scripted_inside_dive() {
             n_contact += u32::from(contact);
             n_exc += u32::from(exc);
             println!(
-                "SCRIPT delta {label} gap {gap0} inline {inline} s_lead {s_lead:.0}: M {m_at:?} min_ds {min_ds:.2} contact {contact} excursion {exc} first_vsafe_bind_s {first_bind:?} s_d {s_d:.0} contact_m_early {contact_m_early} lead_first_1s_dev {lead_dev:.2} max_decel {lead_decel:.2} valid {}", lead_dev <= 1.0 && lead_decel <= 3.0
+                "SCRIPT delta {label} gap {gap0} inline {inline} s_lead {s_lead:.0}: M {m_at:?} min_ds {min_ds:.2} contact {contact} excursion {exc} first_vsafe_bind_s {first_bind:?} runin_valid {valid_r} {pull_info} gate_miss_ticks {gate_miss} s_d {s_d:.0} contact_m_early {contact_m_early} lead_first_1s_dev {lead_dev:.2} max_decel {lead_decel:.2} valid {}", lead_dev <= 1.0 && lead_decel <= 3.0
             );
         }
         println!("SCRIPT SUMMARY delta {label} gap {gap0} inline {inline}: M in {n_m} of 10; contact {n_contact}; excursion {n_exc}");
