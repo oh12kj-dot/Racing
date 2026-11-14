@@ -152,6 +152,10 @@ pub(crate) fn lapped_by(laps_completed: &[u32], ego_id: u32, id: u32) -> bool {
 /// `pair_h` (Phase 5 GT-style design, G2) is the risk-scaled time gap behind the engagement
 /// opponent (`0.20 s - 0.10 s r`), used across the whole engagement; without it the Pressure time
 /// gap stays (tests, and the lapping approach below).
+/// Overtaking v2 6.36 P: the least lateral target that counts as a set-up offset [m].
+pub(crate) const P_SETUP_OFFSET_MIN_M: f64 = 2.0;
+/// Overtaking v2 6.36 P: the reference curvature at which the lead has turned in [1/m].
+pub(crate) const TURN_IN_KAPPA: f64 = 0.004;
 /// Overtaking v2 6.21 T: the pair time gap in the slipstream at a power-limited station [s].
 pub(crate) const H_TOW_S: f64 = 0.05;
 
@@ -442,6 +446,24 @@ impl Driver {
         // `v_S`、車間調整則（Pressure なら時間車間と追加車間が変わる）。
         let s_p = obs.track.wrap_s(perceived.s);
         let committed_offset = self.last_plan.offset.map(|o| o.lateral);
+        // Overtaking v2 6.36 P: while the ego holds a set-up offset on the latched opponent and
+        // that opponent has not turned in yet (its station's reference curvature below
+        // `TURN_IN_KAPPA`), the opponent's predicted overlap does not put it in path; its current
+        // overlap still does. Behind the overtaking switch.
+        let release_predicted = if self.tow_close {
+            self.engagement.belief().and_then(|b| {
+                let target = self.engagement.target_offset().unwrap_or(obs.target_offset_m);
+                if target.abs() < P_SETUP_OFFSET_MIN_M {
+                    return None;
+                }
+                let opp = view.relative_cars(obs.track).find(|c| c.id == b.opponent)?;
+                let s_c = obs.track.wrap_s(perceived.s + opp.ds);
+                (opp.ds > 0.0 && obs.trajectory.curvature_at(s_c).abs() < TURN_IN_KAPPA)
+                    .then_some(b.opponent)
+            })
+        } else {
+            None
+        };
         let a_brake = brake_accel(
             envelope,
             v_p,
@@ -552,6 +574,7 @@ impl Driver {
                     line_t: &|s: f64| obs.trajectory.t_at(s),
                     offset_active: committed_offset.is_some(),
                     transition_len: &transition_len,
+                    release_predicted,
                 },
                 Some(&pred_ctx),
                 conflict.as_ref(),
@@ -1307,6 +1330,12 @@ impl Driver {
     /// default off.
     pub fn set_pressure_mistakes_enabled(&mut self, enabled: bool) {
         self.pressure_mistakes_enabled = enabled;
+    }
+
+    /// Overtaking v2 6.36 (test hook): pause only the attack commits, keeping the overtaking
+    /// switch's other parts (T, S4, P, the mirror rule) as set.
+    pub fn pause_attack_commits_for_tests(&mut self, paused: bool) {
+        self.attack_commits_enabled = !paused;
     }
 
     /// Overtaking v2 6.33 L (test hook): every new lateral transition uses the fast set-up length.

@@ -500,6 +500,7 @@ impl Decision {
             line_t: &racing_line,
             offset_active: committed.is_some(),
             transition_len: &transition_len,
+            release_predicted: None,
         };
         let return_path = PathCtx {
             planned_t: &return_planned,

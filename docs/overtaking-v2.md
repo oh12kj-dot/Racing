@@ -1634,6 +1634,58 @@ deceleration about 3.0 m/s². After 1 s it is +0.2 m/s over the spawn speed. Thi
 **This is failure 2 of step 1, so a whole-contract review by Fable follows** before any patch. Contacts
 are high wherever M comes late (C2 at 11 and 14 m, C1), which TI must answer.
 
+### 6.36 Fable whole-contract review; step 1a diagnostic; step 1b P (Fable APPROVED)
+
+**Review (Fable).** The early latch has one mechanism:
+- the in-path predictor caps closing time at 2 s at equal speed;
+- it leaves only about 0.7 m of lateral slack;
+- a lead drifting toward the apex therefore enters the predicted path of an attacker 3 m to the side;
+- the gap law then follows.
+
+This is correct for ordinary traffic, and a defect for a deliberate inside set-up. Convergence at the apex
+belongs to `v_X`, V and TI.
+
+Revised step 1:
+- **1a:** tests-only diagnostic.
+- **1b:** P. For the latched opponent only, while the ego holds a set-up offset (2 m or more) and before
+  the opponent's turn-in (reference curvature at its station below 0.004), its predicted overlap does not
+  put it in path. Its current overlap still does.
+
+Fable moved the 0-contact clause of C1 to step 3, where TI exists, because a scripted follower cannot
+yield. **This is the user's decision** if they count it as relaxing a criterion.
+
+**1a results (evidence `plan-a-p.txt`): all three predictions held.**
+
+| Case | Prediction | Result |
+|---|---|---|
+| 2981, early latch | predicted overlap from the lead's brake onset, closing time 2 s, not overlapping now | held |
+| 2984 | never predicted | held |
+| C1 at +4 m | latch gone | held: M 10 of 10 |
+
+The late group (2960) has the same predicted term. It flickers on during the pull-out, the gap law binds
+(`v_gap` 37-41), and the follower slows early. It is not a separate cause.
+
+**1b results (P behind the switch; harness `SCRIPT_SWITCH_ON=1` keeps the follower's switch on with
+commits paused, test hook `pause_attack_commits_for_tests`).**
+
+| Check | Row | Result |
+|---|---|---|
+| C1 at 3.5 s | M >= 8 of 10 | M 7 of 10, contacts 6 |
+| C1 at 3.0 s | M >= 8 of 10 | M 9 of 10, contacts 1 |
+| C1 at 2.5 s | M >= 8 of 10 | M 9 of 10, contacts 2 |
+| contacts after an M before the lead's `s_d` (3266) | 0 | 0 in all three |
+| control (switch on) | unchanged from 6.35 | M 0 of 10, contacts 10 (6.35: 7) |
+| default races | bitwise | P is off without the switch (by construction; sim-driver 346 tests pass) |
+
+- Attribution: the same C1 with the switch on and P disabled gives 5 of 10 at 3.5 s and 8 of 10 at 3.0 s,
+  so P adds 2 at 3.5 s.
+- C2 is unchanged (10, 10 and 7 of 10).
+- The control row changed, but the harness changed as well (follower switch on), so the comparison is
+  confounded.
+
+**Verdict.** At 3.5 s the row is neither passed (>= 8) nor falsified (< 5), so the next step is Fable's
+decision under the stop rule.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter

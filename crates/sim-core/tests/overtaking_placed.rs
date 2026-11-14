@@ -41,6 +41,11 @@ fn base() -> World {
 
 /// Spawn cars `(pace, s, rolling)`.
 /// 6.27: `PLACED_SPECS = "lead,follower"` (variant indices: 0 A, 1 B, 2 C, 3 D); default A, A.
+/// 6.36 step 1a: the scripted inside offset (`SCRIPT_OFFSET`, default 3 m).
+fn script_off() -> f64 {
+    std::env::var("SCRIPT_OFFSET").ok().and_then(|v| v.parse().ok()).unwrap_or(3.0)
+}
+
 fn specs() -> Option<(usize, usize)> {
     let v = std::env::var("PLACED_SPECS").ok()?;
     let (a, b) = v.split_once(',')?;
@@ -304,16 +309,32 @@ fn scripted_inside_dive() {
                 )
                 .expect("spawn");
             }
-            w.driver_mut_for_tests(VehicleId(1)).unwrap().set_attack_commits_enabled(false);
+            if std::env::var("SCRIPT_SWITCH_ON").is_ok() {
+                w.driver_mut_for_tests(VehicleId(1)).unwrap().pause_attack_commits_for_tests(true);
+            } else {
+                w.driver_mut_for_tests(VehicleId(1)).unwrap().set_attack_commits_enabled(false);
+            }
             w.set_lateral_offset_target(VehicleId(1), if inline { 0.0 } else { 3.0 });
             let mut pulled = !inline;
             if std::env::var("SCRIPT_SPAWN_AT_TRIGGER").is_ok() {
-                w.set_lateral_offset_target(VehicleId(1), 3.0);
+                w.set_lateral_offset_target(VehicleId(1), script_off());
                 pulled = true;
             }
             let (mut m_at, mut contact, mut exc, mut min_ds) = (None, false, false, f64::INFINITY);
             let mut first_bind: Option<f64> = None;
+            // 6.36: the lead's turn-in `s_d` (first station after 3188 with |kappa_ref| >= 0.004)
+            // and contacts after an M reached before it (the lead-side defect row).
+            let s_d = {
+                let tr = w.racing_line().unwrap().trajectory();
+                let mut x = 3188.0;
+                while tr.curvature_at(x).abs() < 0.004 && x < 3400.0 {
+                    x += 1.0;
+                }
+                x
+            };
+            let mut contact_m_early = false;
             let v_spawn = w.vehicles()[0].vehicle.state().forward_speed();
+            let mut prev_lead_off = w.vehicles()[0].coord.t - w.racing_line().unwrap().trajectory().t_at(w.vehicles()[0].coord.s);
             let (mut lead_dev, mut lead_decel, mut v_prev) = (0.0f64, 0.0f64, v_spawn);
             for tick in 0..60 * 12u64 {
                 w.step_sim_tick();
@@ -330,7 +351,7 @@ fn scripted_inside_dive() {
                     let l = &w.vehicles()[0];
                     let v_l = l.vehicle.state().forward_speed().max(1.0);
                     if 3188.0 - l.coord.s <= 3.5 * v_l {
-                        w.set_lateral_offset_target(VehicleId(1), 3.0);
+                        w.set_lateral_offset_target(VehicleId(1), script_off());
                         pulled = true;
                     }
                 }
@@ -343,6 +364,9 @@ fn scripted_inside_dive() {
                 min_ds = min_ds.min(ds);
                 if ds.abs() < car_len && dt < car_w {
                     contact = true;
+                    if m_at.is_some_and(|(_, sl): (f64, f64)| sl < s_d) {
+                        contact_m_early = true;
+                    }
                 }
                 if !w.track().is_within_limits(f.coord) {
                     exc = true;
@@ -355,6 +379,29 @@ fn scripted_inside_dive() {
                         tick as f64 / 60.0, l.coord.s, f.vehicle.state().forward_speed(), l.vehicle.state().forward_speed(),
                         d.safe_bound().0, d.safe_bound().1, d.gap_speeds(), d.free_parts()
                     );
+                    // 6.36 step 1a: the in-path prediction rebuilt in the harness (an approximation
+                    // of `PathCtx::relation`: closing time floored at 1 m/s and capped at 2 s; ego at
+                    // the line plus its scripted offset; lead at its offset plus drift times dt, the
+                    // drift clamped to 1 m; reach = both half widths + 0.3 m).
+                    let tr = w.racing_line().unwrap().trajectory();
+                    let vf = f.vehicle.state().forward_speed();
+                    let vl = l.vehicle.state().forward_speed();
+                    let dtc = (ds / (vf - vl).max(1.0)).clamp(0.0, 2.0);
+                    let s_meet = w.track().wrap_s(l.coord.s + vl * dtc);
+                    let lead_off = l.coord.t - tr.t_at(l.coord.s);
+                    let drift = (lead_off - prev_lead_off) * 10.0;
+                    let lead_pred = tr.t_at(s_meet) + lead_off + (drift * dtc).clamp(-1.0, 1.0);
+                    let ego_pred = tr.t_at(s_meet) + script_off();
+                    let reach = car_w + 0.3;
+                    println!(
+                        "PRED t {:.1} dtc {dtc:.2} drift {drift:.2} pred_sep {:.2} reach {reach:.2} predicted {} overlapping_now {} lead_set {}",
+                        tick as f64 / 60.0,
+                        (ego_pred - lead_pred).abs(),
+                        (ego_pred - lead_pred).abs() < reach,
+                        dt < car_w,
+                        d.gap_speeds().1.is_finite()
+                    );
+                    prev_lead_off = lead_off;
                 }
                 if first_bind.is_none() && d.safe_bound().1 == Some(0) && d.safe_bound().0 < f.vehicle.state().forward_speed() {
                     first_bind = Some(f.coord.s);
@@ -370,7 +417,7 @@ fn scripted_inside_dive() {
             n_contact += u32::from(contact);
             n_exc += u32::from(exc);
             println!(
-                "SCRIPT delta {label} gap {gap0} inline {inline} s_lead {s_lead:.0}: M {m_at:?} min_ds {min_ds:.2} contact {contact} excursion {exc} first_vsafe_bind_s {first_bind:?} lead_first_1s_dev {lead_dev:.2} max_decel {lead_decel:.2} valid {}", lead_dev <= 1.0 && lead_decel <= 3.0
+                "SCRIPT delta {label} gap {gap0} inline {inline} s_lead {s_lead:.0}: M {m_at:?} min_ds {min_ds:.2} contact {contact} excursion {exc} first_vsafe_bind_s {first_bind:?} s_d {s_d:.0} contact_m_early {contact_m_early} lead_first_1s_dev {lead_dev:.2} max_decel {lead_decel:.2} valid {}", lead_dev <= 1.0 && lead_decel <= 3.0
             );
         }
         println!("SCRIPT SUMMARY delta {label} gap {gap0} inline {inline}: M in {n_m} of 10; contact {n_contact}; excursion {n_exc}");

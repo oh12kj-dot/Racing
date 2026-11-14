@@ -304,6 +304,10 @@ pub(crate) struct PathCtx<'a> {
     pub offset_active: bool,
     /// The production transition length for a lateral change of `|delta|` [m].
     pub transition_len: &'a dyn Fn(f64) -> f64,
+    /// Overtaking v2 6.36 P: the latched opponent whose predicted (not current) overlap does
+    /// not make it in path while the ego holds a set-up offset before the opponent's turn-in.
+    /// `None` everywhere else (bitwise).
+    pub release_predicted: Option<u32>,
 }
 
 impl PathCtx<'_> {
@@ -363,7 +367,8 @@ impl PathCtx<'_> {
         let dt = closing_time(c, self.ego_speed);
         let ds_m = c.ds + c.s_dot.max(0.0) * dt;
         let t_e = self.predicted_ego_t(ds_m);
-        let predicted = (self.predicted_car_t(c, dt, ds_m) - t_e).abs() < reach;
+        let predicted = (self.predicted_car_t(c, dt, ds_m) - t_e).abs() < reach
+            && self.release_predicted != Some(c.id);
         // Phase 6C strategy section 17.1: the current overlap with the clearance `margin`
         // counts only for a car the ego reaches within `T_OVERLAP_NOW_S` (alongside or behind
         // always). Overtaking v2 section 2 (N1/N2): a car the ego's body overlaps laterally
@@ -734,6 +739,7 @@ mod tests {
             line_t: planned,
             offset_active: false,
             transition_len: &|_| 5.0,
+            release_predicted: None,
         };
         assess(cars.iter().copied(), v, 8.0, 8.0, 0.4, &ctx)
     }
@@ -895,6 +901,7 @@ mod tests {
                     line_t: &|_| 0.0,
                     offset_active: false,
                     transition_len: &|_| 50.0,
+                    release_predicted: None,
                 };
                 let out = assess(
                     std::iter::once(car(1, ds, car_t, 0.0)),
@@ -959,6 +966,7 @@ mod tests {
             line_t: &|_| 0.0,
             offset_active: true,
             transition_len: &|_| 1e9,
+            release_predicted: None,
         };
         let out = assess(std::iter::once(c), 40.0, 8.0, 8.0, 0.4, &ctx);
         assert_eq!(out.lead, None);
@@ -990,6 +998,7 @@ mod tests {
             line_t: &|_| 0.0,
             offset_active: true,
             transition_len,
+            release_predicted: None,
         }
     }
 
@@ -1220,6 +1229,7 @@ mod tests {
             line_t: &|_| 0.0,
             offset_active: false,
             transition_len: &|_| 5.0,
+            release_predicted: None,
         };
         let stopped = car(1, 500.0, 0.0, 0.0);
         assert!(500.0 > look_ahead(60.0));
@@ -1253,6 +1263,7 @@ mod tests {
             line_t: &|_| 0.0,
             offset_active: false,
             transition_len: &|_| 5.0,
+            release_predicted: None,
         };
         let edge = EGO_HW + 0.95 + IN_PATH_MARGIN_M;
         let between = car(1, 60.0, edge + 0.5 * HOLD_EXTRA_MARGIN_M, 0.0);
@@ -1297,6 +1308,7 @@ mod tests {
             line_t: &|_| 0.0,
             offset_active: true,
             transition_len: &|_| 5.0,
+            release_predicted: None,
         };
         let slower = car(1, 20.0, -4.0, 30.0);
         assert_eq!(ctx.relation(&slower), (true, false), "in path where the ego meets it");
@@ -1349,6 +1361,7 @@ mod tests {
             line_t: &swing,
             offset_active: false,
             transition_len: &|_| 5.0,
+            release_predicted: None,
         };
         let holding = car(1, 30.0, -4.0, 30.0);
         assert_eq!(ctx.relation(&holding), (true, false), "a car holding its t");
@@ -1391,6 +1404,7 @@ mod tests {
             line_t: &|_| 0.0,
             offset_active: false,
             transition_len: &|_| 5.0,
+            release_predicted: None,
         };
         let ahead = car(1, 26.0, -2.5, 30.0);
         assert_eq!(ctx.relation(&ahead), (false, false), "clear where they meet");
@@ -1419,6 +1433,7 @@ mod tests {
             line_t: &line,
             offset_active: false,
             transition_len: &|_| 30.0,
+            release_predicted: None,
         };
         let ahead = PerceivedCar {
             t_dot: -0.4,
