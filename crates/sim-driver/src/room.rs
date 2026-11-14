@@ -19,7 +19,7 @@
 //! Nothing here draws a random number or writes a vehicle state.
 
 use crate::attack::HOLD_PROBE_M;
-use crate::engagement::COMPLETE_MARGIN_M;
+use crate::engagement::{COMPLETE_MARGIN_M, MIRROR_MINUS_AXLE_M};
 use crate::interaction::{room_bound, EgoBody, Q_OVERLAP_M, SIDE_KEEP_OUT_LONG_MARGIN_M};
 use crate::perception::PerceivedCar;
 use crate::traffic_gate::projected_half_extents;
@@ -72,10 +72,17 @@ pub(crate) struct RoomCtx<'a> {
 #[derive(Default)]
 pub(crate) struct RoomTracker {
     entries: Vec<Entry>,
+    /// Overtaking v2 6.21 M: room only while the attacker's front axle is at the defender's mirror.
+    mirror_rule: bool,
 }
 
 impl RoomTracker {
     /// The cars whose room obligation is held now (the defender's engagement pairs).
+    /// Overtaking v2 6.21 M (behind the overtaking switch; default off, bitwise).
+    pub(crate) fn set_mirror_rule(&mut self, on: bool) {
+        self.mirror_rule = on;
+    }
+
     pub(crate) fn held_ids(&self) -> impl Iterator<Item = u32> + '_ {
         self.entries.iter().filter(|e| !e.done).map(|e| e.id)
     }
@@ -108,8 +115,11 @@ impl RoomTracker {
             let sum_hl = ego_hl + c_hl;
             let lateral = c.t - ctx.ego_t;
             let required = ego_hw + c_hw + ctx.room_clearance;
+            // M: X's front axle at or ahead of this car's mirror (`c.ds` is X relative to the ego).
+            let mirror = c.ds >= ego_hl - c_hl - MIRROR_MINUS_AXLE_M;
             if let Some(e) = self.entries.iter_mut().find(|e| e.id == c.id) {
-                let fell_back = -c.ds > sum_hl + SIDE_KEEP_OUT_LONG_MARGIN_M;
+                let fell_back = -c.ds > sum_hl + SIDE_KEEP_OUT_LONG_MARGIN_M
+                    || (self.mirror_rule && !mirror);
                 let passed = c.ds >= sum_hl + COMPLETE_MARGIN_M;
                 if fell_back || passed {
                     continue; // not seen: removed below
@@ -119,7 +129,12 @@ impl RoomTracker {
                 e.bounds = room_bound(e.sigma, q_x, t_ref_ego, required);
                 continue;
             }
-            let in_zone = -c.ds <= sum_hl - Q_OVERLAP_M && c.ds < sum_hl + COMPLETE_MARGIN_M;
+            let reached = if self.mirror_rule {
+                mirror
+            } else {
+                -c.ds <= sum_hl - Q_OVERLAP_M
+            };
+            let in_zone = reached && c.ds < sum_hl + COMPLETE_MARGIN_M;
             if !(in_zone && lateral.abs() >= ego_hw + c_hw) || self.entries.len() >= MAX_ENTRIES {
                 continue;
             }

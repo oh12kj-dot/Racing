@@ -773,6 +773,8 @@ impl Driver {
             pit_cmd.and_then(|c| c.speed_cap),
             give_way.and_then(|g| g.cap),
             bypass.map(|b| b.cap),
+            // Overtaking v2 6.21 A: an Abort still overlapping drops behind first.
+            self.engagement.abort_speed_cap(),
         ]
         .into_iter()
         .flatten()
@@ -1313,6 +1315,7 @@ impl Driver {
         self.planner.set_gap_floor_at_lead(enabled);
         self.engagement.set_live_abort(enabled);
         self.tow_close = enabled;
+        self.room.set_mirror_rule(enabled);
     }
     /// See [`Driver::set_attack_commits_enabled`].
     pub fn attack_commits_enabled(&self) -> bool {

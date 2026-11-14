@@ -952,6 +952,55 @@ design.
   1 of 10.
 - A second failure means stopping and reporting.
 
+### 6.24 V check failed (failure 1 under 6.23); V2 (Opus)
+
+**What was implemented (behind the switch):**
+- V: a predicted M waives `v_X`.
+- The M counter `m_reached`.
+- M as the room trigger (`room.rs`, mirror rule): the obligation is held only while M holds.
+- A: an Abort that still overlaps keeps 1 m/s below the lead until the bumper gap is +1 m.
+- sim-driver tests: 346 pass.
+
+**Result:** placed check at 1.5 s/lap, M in 0 of 10 (the gate is at least 5).
+
+**Trace (`PLACED_TRACE=1.5:4`):**
+- **Hairpin dive.** V waives `v_X` for 60 ticks, but the attacker gains only about 2 m under braking
+  (13.7 to 11.6 m centre). Its own free target binds: `v_pace`, the profile times the driver's pace scale
+  of about 0.95, equals `vfree` through the braking zone.
+- **The prediction is inconsistent with what the attacker does.** It assumes the attacker brakes late to
+  the lead's apex speed. In fact the planner keeps the attacker at 95 % of the limit profile the whole
+  way, so it never brakes later than its normal lap.
+- **Straight-kind attack (s 982-1300).** `v_X` binds for about 200 ticks on the straight while the
+  attacker is 5.5 m centre behind and 3 m to the side. It holds the attacker at the lead's speed until
+  the attack aborts. This is a realism defect, reported here and not fixed in this step.
+
+**V2 (Opus, one causal variable):** with the switch, an attacker in Attack or Alongside drives at the
+limit for the move: pace scale 1.0, while the corner margin and the late-braking factor stay. The real
+cue is that a driver going for a gap pushes to the limit of the car; a pass is not made at 95 %.
+
+**Preregistered check:** the same placed check. Pass if M is reached in at least 5 of 10 placements at
+1.5 s/lap, with contact or excursion in at most 1 of 10. A failure is failure 2 under 6.23: stop and
+report.
+
+**V2 result: M in 0 of 10 at 1.5 s/lap; Q in 1 of 10; contact or excursion in 1 of 10.** This is failure 2
+under 6.23, so the work stops here and is reported.
+
+**What stays and what was reverted:**
+- V and V2 are reverted; their hypotheses are refuted.
+- Kept behind the switch: T, P, the M room trigger, A, and the `m_reached` counter.
+- None of these has been run in a race. The switch-off paths are unchanged by construction, and
+  sim-driver passes its 346 tests. test-fast has not been rerun.
+
+**What the evidence says now:**
+- With `v_X` waived and the pace at the limit, the attacker still gains only a few metres at the hairpin.
+- Between two copies of the same car with braking skill 1, the attacker's own braking cannot find the
+  about 10 m it needs from the tow to the mirror line.
+- In this model a pass needs one of two things:
+  - a real braking or traction difference: tyre age, braking skill, or the lead's mistake under
+    pressure;
+  - a run built on the previous corner's exit, which the field's pace spread (1.3-1.8 %) rarely gives.
+- Deciding which of these to add, or to stop, changes the project's direction and is the user's call.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter

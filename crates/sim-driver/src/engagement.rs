@@ -242,6 +242,8 @@ pub struct EngagementCounters {
     pub q_reached: u32,
     /// Commits taken in the dive window (GT Amendment 1).
     pub dive_entries: u32,
+    /// Overtaking v2 6.21: attacks that reached the mirror condition M, once per attack.
+    pub m_reached: u32,
     /// Ticks on which this driver, as a defender, held a room obligation (B2).
     pub room_obligation_ticks: u32,
     /// Ticks on which the body-aware limit bound overrode the room obligation (B2).
@@ -335,6 +337,13 @@ pub const ABORT_RETURN_MARGIN_M: f64 = 2.0;
 pub const RETURN_AHEAD_MARGIN_M: f64 = 2.0;
 /// Ticks of the dwell after an Abort return before Pressure resumes (3 s).
 pub const ABORT_DWELL_TICKS: u64 = 180;
+/// Overtaking v2 6.21 M: the lead's mirror behind its nose minus the attacker's front axle
+/// behind its nose (1.9 m assumed, 0.98 m `gt_proto_a` front overhang) [m].
+pub const MIRROR_MINUS_AXLE_M: f64 = 1.9 - 0.98;
+/// Overtaking v2 6.21 A: an Abort keeps below the lead until the bumper gap is this positive [m].
+pub const ABORT_CLEAR_M: f64 = 1.0;
+/// Overtaking v2 6.21 A: how far below the lead's speed it keeps [m/s].
+pub const ABORT_DROP_MPS: f64 = 1.0;
 /// Overtaking v2 6.21 P: a straight commit only with the next braking point within this time [s].
 pub const T_PULL_S: f64 = 2.0;
 /// The longest an attack runs past its precomputed station while the lines are still apart [m]
@@ -532,6 +541,8 @@ struct AttackState {
     k_b: f64,
     /// The conflict bound `v_X` is armed (see the module documentation).
     armed: bool,
+    /// M was reached in this attack.
+    m_seen: bool,
     /// The qualifying overlap `Q` has held on some tick of this attack.
     q_seen: bool,
     /// Station of the previous attack tick (wrapped) [m].
@@ -571,6 +582,8 @@ pub(crate) struct EngagementMachine {
     table: Option<KnotTable>,
     /// Overtaking v2 S5: the attack ends past its station only when the lines meet.
     live_abort: bool,
+    /// Overtaking v2 6.21 A: the speed cap of an Abort that still overlaps the lead [m/s].
+    abort_cap: Option<f64>,
 }
 
 impl EngagementMachine {
@@ -590,6 +603,7 @@ impl EngagementMachine {
             target: None,
             table: None,
             live_abort: false,
+            abort_cap: None,
         }
     }
 
@@ -603,6 +617,12 @@ impl EngagementMachine {
     }
 
     /// The lateral target offset (from the reference line) asked for on the latest step.
+    /// Overtaking v2 6.21 A: an aborting attacker that still overlaps the lead lengthwise keeps
+    /// below the lead's speed (`None` otherwise).
+    pub(crate) fn abort_speed_cap(&self) -> Option<f64> {
+        self.abort_cap
+    }
+
     pub(crate) fn target_offset(&self) -> Option<f64> {
         self.target
     }
@@ -655,6 +675,7 @@ impl EngagementMachine {
     /// next interaction law, if any; the lateral target is [`Self::target_offset`].
     pub(crate) fn step(&mut self, i: &EngagementInput<'_>) -> Option<Pressure> {
         self.target = None;
+        self.abort_cap = None;
         if i.suppressed {
             self.counters.suppressed_ticks = self.counters.suppressed_ticks.saturating_add(1);
             self.calm_ticks = 0;
@@ -1224,6 +1245,7 @@ impl EngagementMachine {
             d_pred: v_x_margin_m(env.risk),
             k_b: pair_k_b(env.risk),
             armed: true,
+            m_seen: false,
             q_seen: false,
             last_s: s,
             returned_at: None,
@@ -1305,6 +1327,7 @@ impl EngagementMachine {
             self.drop_belief();
             return None;
         };
+        self.abort_cap = None;
         let track = i.track;
         let s = track.wrap_s(i.perceived.s);
         let advance = track.signed_delta_s(st.last_s, s);
@@ -1324,6 +1347,13 @@ impl EngagementMachine {
             self.counters.q_reached = self.counters.q_reached.saturating_add(1);
         }
 
+        // Overtaking v2 6.21 M: the attacker's front axle at or ahead of the lead's mirror.
+        let m_now = ds <= env.ego_half_length - opp_hl + MIRROR_MINUS_AXLE_M
+            && lateral_gap >= env.ego_half_width + opp_hw;
+        if m_now && !st.m_seen {
+            st.m_seen = true;
+            self.counters.m_reached = self.counters.m_reached.saturating_add(1);
+        }
         // The conflict bound `v_X`: waived by Q, re-armed only at a positive bumper gap
         // (`ds > sum_hl`); never again after Complete or once the Abort's checked return has
         // released the target.
@@ -1382,6 +1412,10 @@ impl EngagementMachine {
                 self.target = Some(st.offset);
             }
             EngagementPhase::Abort => {
+                // Overtaking v2 6.21 A: brake and drop behind first; the side is held below.
+                if self.live_abort && st.returned_at.is_none() && ds < sum_hl + ABORT_CLEAR_M {
+                    self.abort_cap = Some((opp.s_dot - ABORT_DROP_MPS).max(0.0));
+                }
                 if let Some(at) = st.returned_at {
                     // Returned behind the lead: the dwell, then Pressure again.
                     if i.tick.saturating_sub(at) >= ABORT_DWELL_TICKS {

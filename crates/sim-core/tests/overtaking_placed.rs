@@ -105,7 +105,7 @@ fn placed_in_the_tow() {
             }
         }
         println!("DELTA {delta:.1} follower pace {pace:.3}");
-        let (mut n_q, mut n_bad) = (0, 0);
+        let (mut n_q, mut n_bad, mut n_m) = (0, 0, 0);
         for k in 0..10 {
             let s_lead = 2400.0 + 50.0 * k as f64;
             let s_fol = s_lead - car_len - BUMPER_GAP_M;
@@ -142,18 +142,18 @@ fn placed_in_the_tow() {
                 if trace && tick % 6 == 0 {
                     let d = w.driver(VehicleId(1)).unwrap();
                     let st = d.engagement_status();
-                    if let Some(b) = st.belief.or(st.belief) {
+                    if let Some(b) = st.belief.filter(|b| b.phase.in_attack()) {
                         let (vf, vg) = d.gap_speeds();
                         let (vs, _) = d.safe_bound();
                         let fp = d.free_parts();
                         let ld = w.driver(VehicleId(0)).unwrap();
                         println!(
-                            "TR t {:.1} s {:.0} ph {:?} held {:?} ds {ds:.2} dt {:.2} vF {:.2} vL {:.2} vfree {vf:.2} vgap {vg:.2} vsafe {vs:.2} vx_bind {} parts [{:.1} {:.1} {:.1} {:.1} {:.1}] off {:?} lead_room {}",
+                            "TR t {:.1} s {:.0} ph {:?} held {:?} ds {ds:.2} dt {:.2} vF {:.2} vL {:.2} vfree {vf:.2} vgap {vg:.2} vsafe {vs:.2} vx_bind {} parts [{:.1} {:.1} {:.1} {:.1} {:.1}] off {:?} lead_room {} armed_bind {}",
                             tick as f64 / 60.0, f.coord.s, b.phase, st.held_up_fraction.map(|x| (x * 100.0).round() / 100.0), f.coord.t - l.coord.t,
                             f.vehicle.state().forward_speed(), l.vehicle.state().forward_speed(),
                             st.counters.v_x_binding_ticks, fp[0], fp[1], fp[2], fp[3], fp[4],
                             st.target_offset.map(|x| (x * 100.0).round() / 100.0),
-                            ld.engagement_status().counters.room_obligation_ticks,
+                            ld.engagement_status().counters.room_obligation_ticks, st.counters.v_x_binding_ticks,
                         );
                     }
                 }
@@ -167,11 +167,13 @@ fn placed_in_the_tow() {
             let ahead = pos(&w.vehicles()[1]) > pos(&w.vehicles()[0]);
             let q = c.q_reached > 0;
             n_q += u32::from(q);
+            n_m += u32::from(c.m_reached > 0);
             n_bad += u32::from(contact_runs > 0 || exc_ticks > 0);
             println!(
-                "PLACE delta {delta:.1} s_lead {s_lead:.0}: attacks {} dives {} Q {} (first at {:.1} s, s {:.0}) completions {} aborts {} ahead_at_end {ahead} contact_runs {contact_runs} excursion_ticks {exc_ticks} min_centre_ds {min_ds:.2} brake_zone_bumper_gaps {:?}",
+                "PLACE delta {delta:.1} s_lead {s_lead:.0}: attacks {} dives {} M {} Q {} (first at {:.1} s, s {:.0}) completions {} aborts {} ahead_at_end {ahead} contact_runs {contact_runs} excursion_ticks {exc_ticks} min_centre_ds {min_ds:.2} brake_zone_bumper_gaps {:?}",
                 c.attack_entries,
                 c.dive_entries,
+                c.m_reached,
                 c.q_reached,
                 first_q.map_or(f64::NAN, |t| t as f64 / 60.0),
                 s_lead,
@@ -180,6 +182,6 @@ fn placed_in_the_tow() {
                 bz_gaps.iter().map(|(x, g)| format!("{x:.0}:{g:.1}")).collect::<Vec<_>>(),
             );
         }
-        println!("SUMMARY delta {delta:.1}: Q in {n_q} of 10; placements with contact or excursion {n_bad}");
+        println!("SUMMARY delta {delta:.1}: M in {n_m} of 10; Q in {n_q} of 10; placements with contact or excursion {n_bad}");
     }
 }
