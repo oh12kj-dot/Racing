@@ -1,0 +1,48 @@
+SCRIPT delta 2.5 gap 8 inline false s_lead 3040: M Some((3.7, 3241.2230378394897)) min_ds -27.28 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 gap 8 inline false s_lead 3050: M Some((3.6166666666666667, 3244.8726657861766)) min_ds -28.35 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 gap 8 inline false s_lead 3060: M Some((3.6, 3250.9391905478187)) min_ds -28.69 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 gap 8 inline false s_lead 3070: M Some((3.6166666666666667, 3257.678495249855)) min_ds -26.35 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 gap 8 inline false s_lead 3080: M Some((3.533333333333333, 3260.595716611295)) min_ds -24.91 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 gap 8 inline false s_lead 3090: M Some((3.4, 3261.771537310307)) min_ds -27.65 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 gap 8 inline false s_lead 3100: M Some((3.2666666666666666, 3262.9502419975015)) min_ds -26.81 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 gap 8 inline false s_lead 3110: M Some((3.1333333333333333, 3264.1760121987195)) min_ds -25.51 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 gap 8 inline false s_lead 3120: M Some((3.0166666666666666, 3265.629104622021)) min_ds -24.81 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 gap 8 inline false s_lead 3130: M Some((2.8833333333333333, 3266.6269243427573)) min_ds -25.75 contact false excursion false first_vsafe_bind_s None
+SCRIPT SUMMARY delta 2.5 gap 8 inline false: M in 10 of 10; contact 0; excursion 0
+SCRIPT delta 2.5 gap 11 inline false s_lead 3040: M Some((4.133333333333334, 3255.9942806045055)) min_ds -25.85 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 gap 11 inline false s_lead 3050: M Some((4.0, 3257.4265652664412)) min_ds -26.41 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 gap 11 inline false s_lead 3060: M Some((3.9833333333333334, 3262.5653843840178)) min_ds -24.88 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 gap 11 inline false s_lead 3070: M Some((3.9833333333333334, 3267.815794684796)) min_ds -22.96 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 gap 11 inline false s_lead 3080: M Some((3.9, 3270.271589010855)) min_ds -22.04 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 gap 11 inline false s_lead 3090: M Some((3.75, 3270.7990684578544)) min_ds -22.64 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 gap 11 inline false s_lead 3100: M Some((3.6, 3271.39143218855)) min_ds -20.14 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 gap 11 inline false s_lead 3110: M Some((3.466666666666667, 3272.4227461630067)) min_ds -22.69 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 gap 11 inline false s_lead 3120: M Some((3.3333333333333335, 3273.2560723757238)) min_ds -0.22 contact true excursion false first_vsafe_bind_s Some(3292.528091346919)
+SCRIPT delta 2.5 gap 11 inline false s_lead 3130: M Some((3.183333333333333, 3273.70013158263)) min_ds -0.24 contact true excursion false first_vsafe_bind_s Some(3292.8179209061527)
+SCRIPT SUMMARY delta 2.5 gap 11 inline false: M in 10 of 10; contact 2; excursion 0
+SCRIPT delta 3.0 gap 11 inline false s_lead 3100: M Some((3.35, 3265.2000897996923)) min_ds -29.17 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 gap 14 inline false s_lead 3040: M Some((4.466666666666667, 3265.348808906304)) min_ds -22.87 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 gap 14 inline false s_lead 3050: M Some((4.316666666666666, 3266.0845166002186)) min_ds -23.77 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 gap 14 inline false s_lead 3060: M Some((4.3, 3270.5469897698335)) min_ds -21.47 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 gap 14 inline false s_lead 3070: M Some((4.3, 3275.1803698380045)) min_ds -0.06 contact true excursion false first_vsafe_bind_s Some(3287.7273016852)
+SCRIPT delta 2.5 gap 14 inline false s_lead 3080: M Some((4.233333333333333, 3277.714319342454)) min_ds 0.33 contact true excursion false first_vsafe_bind_s Some(3288.854492599595)
+SCRIPT delta 2.5 gap 14 inline false s_lead 3090: M Some((4.05, 3277.3829667442483)) min_ds 0.31 contact true excursion false first_vsafe_bind_s Some(3283.885560214899)
+SCRIPT delta 2.5 gap 14 inline false s_lead 3100: M Some((3.933333333333333, 3278.662430980577)) min_ds 0.55 contact true excursion false first_vsafe_bind_s Some(3283.9372376427027)
+SCRIPT delta 2.5 gap 14 inline false s_lead 3110: M Some((3.8, 3279.562946763928)) min_ds 0.56 contact true excursion false first_vsafe_bind_s Some(3285.3971224540637)
+SCRIPT delta 2.5 gap 14 inline false s_lead 3120: M Some((3.7, 3281.0450801816423)) min_ds 0.77 contact true excursion false first_vsafe_bind_s Some(3286.5923093932943)
+SCRIPT delta 2.5 gap 14 inline false s_lead 3130: M Some((3.55, 3281.357651545033)) min_ds 0.79 contact true excursion false first_vsafe_bind_s Some(3286.5234374061033)
+SCRIPT SUMMARY delta 2.5 gap 14 inline false: M in 10 of 10; contact 7; excursion 0
+SCRIPT delta 3.0 gap 14 inline false s_lead 3120: M Some((3.3833333333333333, 3274.369277113831)) min_ds -17.27 contact false excursion false first_vsafe_bind_s Some(3295.266577278671)
+SCRIPT delta 3.0 gap 14 inline false s_lead 3130: M Some((3.25, 3275.1606648217544)) min_ds -0.27 contact true excursion false first_vsafe_bind_s Some(3294.620042416793)
+SCRIPT delta 2.5 gap 10 inline true s_lead 2850: M None min_ds 9.35 contact false excursion false first_vsafe_bind_s Some(2851.533786273289)
+SCRIPT delta 2.5 gap 10 inline true s_lead 2860: M None min_ds 10.94 contact false excursion true first_vsafe_bind_s Some(2872.287536154433)
+SCRIPT delta 2.5 gap 10 inline true s_lead 2870: M None min_ds 13.99 contact false excursion true first_vsafe_bind_s None
+SCRIPT delta 2.5 gap 10 inline true s_lead 2880: M None min_ds 14.31 contact false excursion false first_vsafe_bind_s Some(3200.272566412474)
+SCRIPT delta 2.5 gap 10 inline true s_lead 2890: M None min_ds 14.10 contact false excursion false first_vsafe_bind_s Some(3201.974749138641)
+SCRIPT delta 2.5 gap 10 inline true s_lead 2900: M None min_ds 12.45 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 gap 10 inline true s_lead 2910: M None min_ds 11.32 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 gap 10 inline true s_lead 2920: M None min_ds 11.00 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 gap 10 inline true s_lead 2930: M None min_ds 10.45 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 gap 10 inline true s_lead 2940: M None min_ds 7.49 contact false excursion false first_vsafe_bind_s Some(2948.7367785511824)
+SCRIPT SUMMARY delta 2.5 gap 10 inline true: M in 0 of 10; contact 0; excursion 2
+SCRIPT delta 3.0 gap 10 inline true s_lead 2850: M None min_ds 8.49 contact false excursion false first_vsafe_bind_s Some(2851.6284910151503)

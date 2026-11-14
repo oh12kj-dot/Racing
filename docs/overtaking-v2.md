@@ -1390,6 +1390,78 @@ reference (`I_INSIDE_OFFSET_M`), clamped by the corridor as now. A separate insi
 - Overtaking v2 stops here and is reported. What remains behind the switch: T, P, the M room rule, A
   and W1.
 
+### 6.32 Whole review (Fable, user's instruction): root cause F1 and F2; plan A (Opus APPROVED WITH NOTES, 2026-11-14)
+
+**F1, structural: no commit can fire before the braking point.**
+- The P gate (`engagement.rs:1061`) needs the braking point within `2 v`.
+- The transition fit (`engagement.rs:1108`) needs `d_start >= l_trans + v`. `l_trans` is about 2.4 s of
+  travel (`docs/phase-4-traffic-avoidance.md:432`), so the fit needs about `3.4 v`.
+- Opus checked: P (`v * T_PULL_S`, 2 s) and the fit (`l_trans + v * T_COMMIT_MIN_S`) cannot both hold.
+  Straight commits have been dead code since 6.21.
+- R2 needs closing that the gap law and the in-path bound forbid (5,501 no-advantage refusals against 14
+  attacks in `vi-631`).
+- So every attack starts in line, inside the braking zone, after the lead has braked. It then has to make
+  a 2.4 s lateral move under braking while bound by the lead, `v_X` and the fit gates.
+- 6.30's scripted pass started in exactly the state the natural attack cannot reach. 6.31 changed only the
+  offset size and `v_X`, not the commit timing, so it is not evidence against the 6.30 state.
+
+**F2, physical: equal braking cannot gain the 9-13 m.** This explains the equal-driver rows (6.19,
+6.24, 6.26, 6.28). Even with F1 fixed, passes will come almost only from Pro/Am-sized braking gaps.
+
+**The safety bounds are sound.** The fault is that the only way out of "able to stop behind" requires
+closing, and that state forbids it.
+
+**Plan A: a set-up move.**
+- From Pressure, pull out to the inside 3-3.5 s before a heavy braking zone, using a learned per-corner
+  braking advantage as the cue.
+- Then V, A and Pt as before. The lead does nothing new; the 6.20 rows are untouched.
+- Cost: 4 sim-driver gates, plus G1 for the Pro/Am field.
+
+**Opus notes:**
+1. Run only the 0-gate scripted check below.
+2. If it fails, stop overtaking v2 for good.
+3. If it passes, building A is a large frozen implementation, so stop and report before it.
+4. The F2 limit (passes only between Pro/Am-sized braking gaps) is told to the user plainly.
+
+**Check (preregistered; extends `scripted_inside_dive`).** Lead pace 0.3 and braking 0.35; follower
+braking 0.75 at 2.5 s/lap (pace 0.795).
+
+| Case | Setup | Falsifier |
+|---|---|---|
+| (i) | Already at +3 m, starting bumper gap 8, 11 or 14 m | M in fewer than 5 of 10 at 11 m |
+| (ii) | In line at 10 m bumper; the +3 m target set when the lead is 3.5 s before the braking point at s 3188 | M in fewer than 5 of 10 |
+
+- In (ii) the follower's commits are off, so the comfort gap law acts while it is in line. That biases (ii)
+  low, so (i) is read first.
+
+**Result (evidence `setup-632.txt`):**
+
+| Case | Starting bumper gap | M | Contact | Excursion |
+|---|---|---|---|---|
+| (i) already at +3 m | 8 m | 10 of 10 | 0 | 0 |
+| (i) | 11 m | 10 of 10 | 2 | 0 |
+| (i) | 14 m | 10 of 10 | 7 | 0 |
+| (ii) in line, pull-out 3.5 s before | 10 m | 0 of 10 | 0 | 2 |
+
+- (i): at 14 m, M comes late, with the lead at s 3265-3275 near the apex. The contacts are coarse box hits
+  as the lead turns in; in some placements the follower finishes level instead of ahead.
+- (ii): the follower never gets closer than it started (minimum centre gap 7.5-14 m). The comfort gap law
+  holds it while it is in line, and the 2.4 s lateral move uses up the window.
+
+**Verdict (Opus).** The preregistered falsifier fires on (ii). Its caveat (the follower's commits are off,
+so the comfort gap law acts) was recorded before the run, and it is confounded.
+
+What the two cases show together:
+- A Pro/Am braking gap converts from any in-line gap up to 14 m, if the attacker is already off-line
+  before the braking point.
+- With today's planner the pull-out from line takes too long to reach that state.
+
+Contacts rise when M comes late, near the lead's turn-in. That is a safety risk for any build: room
+reaches the lead's view only when M has been held before turn-in, and this must be checked.
+
+**Stop and report**, as the instruction asks, whatever the result. The next step, a faster pull-out (the
+planner's `l_trans` for an attack) plus plan A's commit, is frozen work in sim-driver.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter

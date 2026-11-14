@@ -230,6 +230,10 @@ fn scripted_inside_dive() {
     let car_len = sim_core::variants::variant_params(0).dimensions.length;
     let car_w = sim_core::variants::variant_params(0).dimensions.width;
     let control = std::env::var("SCRIPT_CONTROL").is_ok();
+    // 6.32: `SCRIPT_GAP` bumper gap [m] (default 5); `SCRIPT_INLINE=1`: start in line, the +3 m
+    // target set when the lead is 3.5 s before the braking point at s 3188.
+    let gap0: f64 = std::env::var("SCRIPT_GAP").ok().and_then(|v| v.parse().ok()).unwrap_or(5.0);
+    let inline = std::env::var("SCRIPT_INLINE").is_ok();
     let cases: Vec<(&str, f64, f64)> = if control {
         vec![("ctl-equal", 0.3, 0.35)]
     } else {
@@ -238,13 +242,13 @@ fn scripted_inside_dive() {
     for (label, pace_f, brk_f) in cases {
         let (mut n_m, mut n_contact, mut n_exc) = (0, 0, 0);
         for k in 0..10 {
-            let s_lead = 3040.0 + 10.0 * k as f64;
-            let s_fol = s_lead - car_len - 5.0;
+            let s_lead = if inline { 2850.0 } else { 3040.0 } + 10.0 * k as f64;
+            let s_fol = s_lead - car_len - gap0;
             let mut w = base();
             w.set_attack_commits_enabled(true);
             let race = Rng::from_seed(0x0E20_5000);
             for (i, (s, pace, brk, off)) in
-                [(s_lead, 0.3, 0.35, 0.0), (s_fol, pace_f, brk_f, 3.0)].into_iter().enumerate()
+                [(s_lead, 0.3, 0.35, 0.0), (s_fol, pace_f, brk_f, if inline { 0.0 } else { 3.0 })].into_iter().enumerate()
             {
                 let line = w.racing_line().unwrap();
                 let t = line.trajectory().t_at(s) + off;
@@ -260,11 +264,20 @@ fn scripted_inside_dive() {
                 .expect("spawn");
             }
             w.driver_mut_for_tests(VehicleId(1)).unwrap().set_attack_commits_enabled(false);
-            w.set_lateral_offset_target(VehicleId(1), 3.0);
+            w.set_lateral_offset_target(VehicleId(1), if inline { 0.0 } else { 3.0 });
+            let mut pulled = !inline;
             let (mut m_at, mut contact, mut exc, mut min_ds) = (None, false, false, f64::INFINITY);
             let mut first_bind: Option<f64> = None;
             for tick in 0..60 * 12u64 {
                 w.step_sim_tick();
+                if !pulled {
+                    let l = &w.vehicles()[0];
+                    let v_l = l.vehicle.state().forward_speed().max(1.0);
+                    if 3188.0 - l.coord.s <= 3.5 * v_l {
+                        w.set_lateral_offset_target(VehicleId(1), 3.0);
+                        pulled = true;
+                    }
+                }
                 if w.vehicles()[1].coord.s > 3350.0 {
                     w.set_lateral_offset_target(VehicleId(1), 0.0);
                 }
@@ -293,10 +306,10 @@ fn scripted_inside_dive() {
             n_contact += u32::from(contact);
             n_exc += u32::from(exc);
             println!(
-                "SCRIPT delta {label} s_lead {s_lead:.0}: M {m_at:?} min_ds {min_ds:.2} contact {contact} excursion {exc} first_vsafe_bind_s {first_bind:?}"
+                "SCRIPT delta {label} gap {gap0} inline {inline} s_lead {s_lead:.0}: M {m_at:?} min_ds {min_ds:.2} contact {contact} excursion {exc} first_vsafe_bind_s {first_bind:?}"
             );
         }
-        println!("SCRIPT SUMMARY delta {label}: M in {n_m} of 10; contact {n_contact}; excursion {n_exc}");
+        println!("SCRIPT SUMMARY delta {label} gap {gap0} inline {inline}: M in {n_m} of 10; contact {n_contact}; excursion {n_exc}");
     }
 }
 
