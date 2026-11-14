@@ -55,6 +55,9 @@ fn world(cars: &[(f64, f64, f64)]) -> World {
     .expect("Aoyama loads");
     let mut w = World::new(track);
     w.set_attack_commits_enabled(true);
+    if std::env::var("STAGE0_PMISTAKE").as_deref() == Ok("1") {
+        w.set_pressure_mistakes_enabled(true);
+    }
     w.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
     let race = Rng::from_seed(0x0E20_5000);
     for (i, &(pace, back, braking_skill)) in cars.iter().enumerate() {
@@ -210,13 +213,14 @@ fn stage0_passing_threshold() {
             if l.laps_completed != last_lap {
                 last_lap = l.laps_completed;
                 println!(
-                    "LAP delta {delta:.1} lead lap {} gap {:.1} m phase {:?} cum m_reached {} q {} attacks {}",
+                    "LAP delta {delta:.1} lead lap {} gap {:.1} m phase {:?} cum m_reached {} q {} attacks {} lead_mistakes {}",
                     last_lap,
                     pos(l) - pos(f) - 4.8,
                     w.driver(VehicleId(1)).unwrap().engagement().map(|b| b.phase),
                     w.driver(VehicleId(1)).unwrap().engagement_status().counters.m_reached,
                     w.driver(VehicleId(1)).unwrap().engagement_status().counters.q_reached,
-                    w.driver(VehicleId(1)).unwrap().engagement_status().counters.attack_entries
+                    w.driver(VehicleId(1)).unwrap().engagement_status().counters.attack_entries,
+                    w.driver(VehicleId(0)).unwrap().pressure_mistakes()
                 );
             }
             let ld0 = w.driver(VehicleId(0)).unwrap();

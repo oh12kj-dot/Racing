@@ -1094,6 +1094,101 @@ re-anchored to the next meeting of the lines.
 - Under the switch this leaves: T, P, M room, A, W1, and the `m_reached` counter. None has been run in a
   race. Switch-off paths are unchanged by construction, and sim-driver passes 346 tests.
 
+### 6.27 A real speed difference: car character (Fable design; Opus APPROVED WITH NOTES, 2026-11-14)
+
+**Fable's finding.** Both duel harnesses spawn `variant_params(0)` for both cars. So 6.19-6.26 measured
+A against A. The real straight-line difference already exists in the assets. Opus checked
+`docs/phase-5-car-variation-results.md` at pace 1:
+
+| Car | Top speed (m/s) | Best lap (s) |
+|---|---|---|
+| A | 55.54 | 97.52 |
+| B | 56.59 | 97.00 |
+| C | 54.90 | 97.75 |
+
+- B is 1.69 m/s faster than C (6.1 km/h). This is a GT/BoP-style character spread: a low-drag car
+  against a high-downforce one.
+- The spread is 0.75 s per lap (0.77 %), already inside the measured field spread of 1.4-1.9 %.
+  No new spread is added; the 3 % row holds and 4.5 % is not needed.
+- No frozen-crate gate is needed and no new randomness. Encounters come from the existing strategy and
+  pit streams.
+- Tyre age stays the realistic source of encounters, with no code.
+- The lead's exit mistake under pressure is held in reserve: a new stream `exit_mistake`, controls only,
+  one sim-driver gate.
+
+**Opus notes:**
+1. All-A races (R2) get nothing from this. If the race rows pass only on mixed fields, whether the mixed
+   field is the product, or the reserve is needed for R2, goes to the user. It is not relaxed silently.
+2. The car specs are not enlarged. A larger difference would no longer be real-sized and would push
+   passes onto the straight, which works against the 40 % braking-zone row.
+3. The success row (completions/entries 10-70 %) is the likeliest failure. It is judged as preregistered.
+
+**First check (preregistered).** The placed check with the switch on and the same driver pace for both
+cars (0.3), with `PLACED_SPECS=lead,follower`. Rows over the 9 valid placements (s 2400 is the known
+artefact):
+
+| Case | Lead, follower | Row |
+|---|---|---|
+| (i) | C, B | M in at least 5; contact or excursion in at most 1 |
+| (ii) | A, B | reported |
+| (iii) | C, A | reported |
+| (iv) | B, C | control: no pass |
+
+If (i) reaches M in fewer than 2, a real-size straight-line difference does not convert: stop the spec
+route and go to the reserve. Then Stage 0, B behind C, needs a pass within 5 laps.
+
+### 6.28 6.27 check result: the spec route is falsified; reserve E (Opus)
+
+**Result:** placed check, both drivers at pace 0.3.
+
+| Lead | Follower | Attacks | M |
+|---|---|---|---|
+| C | B | 0 | 0 |
+| A | B | 0 | 0 |
+| C | A | 0 | 0 |
+| B (control) | C | 0 | 0 |
+
+Contact or excursion appears in 1 of 10 in each pair, and it is always the s 2400 artefact.
+
+- Trace (C ahead, B behind): after the spawn transient, B sits 38-44 m centre behind C for the rest of the
+  lap and never closes into the tow.
+- At real size (0.75 s/lap, +1.69 m/s at top speed), the car difference does not even bring the follower
+  close within a lap.
+- By 6.27 the falsifier fires (M in fewer than 2), so the spec route stops. The specs are not enlarged.
+
+**Reserve E, an exit mistake under pressure (Opus gate: APPROVED, behind
+`set_pressure_mistakes_enabled`):**
+- Cause: a pressured driver over-drives the entry and is late on the throttle.
+- Trigger: at the end of a braking zone (the apex-to-exit event), with the same pressure level and
+  probability law as step 4.
+- Effect: throttle held at 0 for 0.2-0.4 s.
+- Randomness: its own stream `exit_mistake`. Controls only; the physics decides the cost.
+
+**Preregistered check:**
+- Stage 0, A against A, braking 1/1, at 1.5 s/lap, with mistakes on (`STAGE0_PMISTAKE=1`).
+- E holds if there is a pass within 7 laps and a lap with M.
+- If not, the reserve has failed too, and per 6.27 the recommendation is to stop (b), reported to the
+  user.
+- Mistakes are rare events, so a single duel is a weak test. That weakness is accepted and recorded
+  here before the run.
+
+**E result:**
+- Stage 0, A against A, at 1.5 s/lap with mistakes on: no pass, M never reached, and lead mistakes 0.
+- The follower holds 22-38 m bumper behind, about 0.6 s. That is outside the lead's pressure window, so
+  the cause never occurs.
+- E is reverted: it never fired and is unverified. The harness keeps `STAGE0_PMISTAKE`, `PLACED_SPECS`
+  and the lead-mistake count.
+
+**Stop (b), as preregistered in 6.27 and 6.28.**
+- Within real-sized differences (car character 0.75 s/lap, braking skill 0.4-0.9, tyre age), no pass
+  converts in the duel harnesses.
+- A faster car does not even close into the tow: it settles 0.3-0.6 s behind.
+- What remains open is a direction question for the user:
+  - accept the current state behind the switch, or
+  - allow larger differences than real-sized; for the lap-time spread this means the 4.5 % row.
+- Behind the switch: T, P, the M room rule, A and W1. None has been raced. The switch-off paths are
+  unchanged, and sim-driver passes 346 tests.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter

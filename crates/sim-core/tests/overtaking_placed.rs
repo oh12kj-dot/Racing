@@ -40,6 +40,17 @@ fn base() -> World {
 }
 
 /// Spawn cars `(pace, s, rolling)`.
+/// 6.27: `PLACED_SPECS = "lead,follower"` (variant indices: 0 A, 1 B, 2 C, 3 D); default A, A.
+fn specs() -> Option<(usize, usize)> {
+    let v = std::env::var("PLACED_SPECS").ok()?;
+    let (a, b) = v.split_once(',')?;
+    Some((a.parse().ok()?, b.parse().ok()?))
+}
+
+fn spec_of(i: usize) -> usize {
+    specs().map_or(0, |(a, b)| if i == 0 { a } else { b })
+}
+
 fn world(cars: &[(f64, f64, bool)]) -> World {
     let mut w = base();
     let race = Rng::from_seed(0x0E20_5000);
@@ -50,7 +61,7 @@ fn world(cars: &[(f64, f64, bool)]) -> World {
         let v = if rolling { line.speed_profile().v_at(s) * 0.97 } else { 0.0 };
         let id = w
             .spawn_with_driver_rolling(
-                sim_core::variants::variant_params(0),
+                sim_core::variants::variant_params(spec_of(i)),
                 s,
                 t,
                 model(pace),
@@ -88,16 +99,21 @@ fn solo_lap(pace: f64) -> f64 {
 #[test]
 #[ignore = "overtaking v2 6.19 cheap check"]
 fn placed_in_the_tow() {
-    let cal: Vec<(f64, f64)> = PACE_GRID.iter().map(|&p| (p, solo_lap(p))).collect();
+    let cal: Vec<(f64, f64)> = if specs().is_some() { vec![(0.0, 0.0), (1.0, 0.0)] } else { PACE_GRID.iter().map(|&p| (p, solo_lap(p))).collect() };
     let lead_lap = solo_lap(LEAD_PACE);
     println!("LEAD solo lap {lead_lap:.2}");
     let len = base().track().length();
     let car_len = sim_core::variants::variant_params(0).dimensions.length;
     let car_w = sim_core::variants::variant_params(0).dimensions.width;
-    for delta in [1.0, 1.5] {
+    let deltas: Vec<f64> = if specs().is_some() { vec![0.0] } else { vec![1.0, 1.5] };
+    println!("SPECS {:?}", specs());
+    for delta in deltas {
         let want = lead_lap - delta;
-        let mut pace = f64::NAN;
+        let mut pace = if specs().is_some() { LEAD_PACE } else { f64::NAN };
         for k in 0..cal.len() - 1 {
+            if specs().is_some() {
+                break;
+            }
             let ((p0, t0), (p1, t1)) = (cal[k], cal[k + 1]);
             if (want <= t0 && want >= t1) || (want >= t0 && want <= t1) {
                 pace = p0 + (p1 - p0) * (want - t0) / (t1 - t0);
@@ -144,7 +160,7 @@ fn placed_in_the_tow() {
                 if trace && (tick % 6 == 0 || (f.coord.s > 1325.0 && f.coord.s < 1375.0)) {
                     let d = w.driver(VehicleId(1)).unwrap();
                     let st = d.engagement_status();
-                    if let Some(b) = st.belief.filter(|b| b.phase.in_attack()) {
+                    if let Some(b) = st.belief {
                         let (vf, vg) = d.gap_speeds();
                         let (vs, _) = d.safe_bound();
                         let fp = d.free_parts();
