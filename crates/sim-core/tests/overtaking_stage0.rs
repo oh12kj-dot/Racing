@@ -163,6 +163,26 @@ fn stage0_passing_threshold() {
         }
         let (_, v_solo) = solo(pace, b_fol);
         let mut w = world(&[(LEAD_PACE, 0.0, b_lead), (pace, START_BEHIND_M, b_fol)]);
+        // 6.39 step M: `STAGE0_PAUSE=1` pauses the follower's commits (switch on otherwise);
+        // `STAGE0_LAPS` duel laps; at the lead's crossing of each station of `STAGE0_STATIONS`
+        // the follower's phase, centre gap, speeds, offset and held-up fraction are printed.
+        if std::env::var("STAGE0_PAUSE").is_ok() {
+            w.driver_mut_for_tests(VehicleId(1)).unwrap().pause_attack_commits_for_tests(true);
+        }
+        let duel_laps: u32 = std::env::var("STAGE0_LAPS").ok().and_then(|v| v.parse().ok()).unwrap_or(DUEL_LAPS);
+        let stations: Vec<f64> = std::env::var("STAGE0_STATIONS")
+            .ok()
+            .map(|v| v.split(',').filter_map(|x| x.parse().ok()).collect())
+            .unwrap_or_default();
+        let mut prev_lead_s = w.vehicles()[0].coord.s;
+        if !stations.is_empty() {
+            let line = w.racing_line().unwrap();
+            let mut x = 2760.0;
+            while x <= 3000.0 {
+                println!("PROFILE s {x:.0} v {:.2} kappa {:.5}", line.speed_profile().v_at(x), line.trajectory().curvature_at(x));
+                x += 10.0;
+            }
+        }
         let len = w.track().length();
         let nb = v_solo.len();
         let mut ahead_since: Option<u64> = None;
@@ -187,7 +207,7 @@ fn stage0_passing_threshold() {
         let mut cause_lost = [[0.0f64; 4]; 3];
         let mut phases: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
         let mut trace_left: u32 = if std::env::var("STAGE0_WHY").is_ok() && (delta - 1.0).abs() < 1e-9 { 400 } else { 0 };
-        while w.vehicles()[0].laps_completed < DUEL_LAPS && tick < 60 * 900 {
+        while w.vehicles()[0].laps_completed < duel_laps && tick < 60 * 1300 {
             w.step_sim_tick();
             tick += 1;
             let (l, f) = (&w.vehicles()[0], &w.vehicles()[1]);
@@ -202,6 +222,22 @@ fn stage0_passing_threshold() {
                 }
                 bz_prev_s0 = bz;
             }
+            for &st in &stations {
+                if prev_lead_s < st && l.coord.s >= st {
+                    let d1 = w.driver(VehicleId(1)).unwrap();
+                    let es = d1.engagement_status();
+                    println!(
+                        "MST lap {} station {st:.0} phase {:?} centre_gap {:.2} vL {:.2} vF {:.2} f_off {:.2} held {:?}",
+                        l.laps_completed,
+                        es.belief.map(|b| b.phase),
+                        pos(l) - pos(f),
+                        l.vehicle.state().forward_speed(),
+                        f.vehicle.state().forward_speed(),
+                        f.coord.t - w.racing_line().unwrap().trajectory().t_at(f.coord.s),
+                        es.held_up_fraction
+                    );
+                }
+            }
             let ahead = pos(f) > pos(l);
             match (ahead, ahead_since) {
                 (true, None) => ahead_since = Some(tick),
@@ -211,6 +247,7 @@ fn stage0_passing_threshold() {
             if pass_lap.is_none() && ahead_since.is_some_and(|t0| tick - t0 >= PASS_HOLD_TICKS) {
                 pass_lap = Some(f.laps_completed);
             }
+            prev_lead_s = l.coord.s;
             if l.laps_completed != last_lap {
                 last_lap = l.laps_completed;
                 println!(

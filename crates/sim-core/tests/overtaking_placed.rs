@@ -250,6 +250,7 @@ fn scripted_inside_dive() {
             // 6.33 S0: spawn at the trigger (`SCRIPT_SPAWN_AT_TRIGGER`), `SCRIPT_T_BEFORE` s before
             // the braking point at s 3188, in line, and pull out at once.
             let at_trigger = std::env::var("SCRIPT_SPAWN_AT_TRIGGER").is_ok();
+            let mut live_x = f64::NAN;
             let s_lead = if at_trigger {
                 let t_before: f64 = std::env::var("SCRIPT_T_BEFORE").ok().and_then(|v| v.parse().ok()).unwrap_or(3.5);
                 let w0 = base();
@@ -260,7 +261,16 @@ fn scripted_inside_dive() {
                 }
                 let x_k = x - 3.0 * k as f64;
                 // 6.38 R: `SCRIPT_RUNIN=1` spawns in line 160 m earlier and pulls out at `x_k`.
-                if std::env::var("SCRIPT_RUNIN").is_ok() { x_k - 160.0 } else { x_k }
+                // 6.39 R2: `SCRIPT_LIVE=1` spawns 150 m past the turn-in (3416 + 3k) and pulls out
+                // at `x_k` on the next lap.
+                if std::env::var("SCRIPT_LIVE").is_ok() {
+                    live_x = x_k;
+                    3416.0 + 3.0 * k as f64
+                } else if std::env::var("SCRIPT_RUNIN").is_ok() {
+                    x_k - 160.0
+                } else {
+                    x_k
+                }
             } else if inline {
                 2850.0 + 10.0 * k as f64
             } else {
@@ -318,8 +328,10 @@ fn scripted_inside_dive() {
             }
             w.set_lateral_offset_target(VehicleId(1), if inline { 0.0 } else { 3.0 });
             let mut pulled = !inline;
-            let runin = std::env::var("SCRIPT_RUNIN").is_ok();
-            let x_pull = s_lead + 160.0;
+            let live = std::env::var("SCRIPT_LIVE").is_ok();
+            let runin = std::env::var("SCRIPT_RUNIN").is_ok() || live;
+            let x_pull = if live { live_x } else { s_lead + 160.0 };
+            let lap_spawn = w.vehicles()[0].laps_completed;
             let (mut valid_r, mut pull_info, mut gate_miss) = (true, String::new(), 0u32);
             if std::env::var("SCRIPT_SPAWN_AT_TRIGGER").is_ok() && !runin {
                 w.set_lateral_offset_target(VehicleId(1), script_off());
@@ -341,7 +353,7 @@ fn scripted_inside_dive() {
             let v_spawn = w.vehicles()[0].vehicle.state().forward_speed();
             let mut prev_lead_off = w.vehicles()[0].coord.t - w.racing_line().unwrap().trajectory().t_at(w.vehicles()[0].coord.s);
             let (mut lead_dev, mut lead_decel, mut v_prev) = (0.0f64, 0.0f64, v_spawn);
-            for tick in 0..60 * 12u64 {
+            for tick in 0..60 * if live { 110 } else { 12 } {
                 w.step_sim_tick();
                 if tick < 60 {
                     let vl = w.vehicles()[0].vehicle.state().forward_speed();
@@ -352,11 +364,32 @@ fn scripted_inside_dive() {
                     lead_decel = lead_decel.max((v_prev - vl) * 60.0);
                     v_prev = vl;
                 }
-                if runin && !pulled && w.vehicles()[0].coord.s >= x_pull {
+                if runin
+                    && !pulled
+                    && w.vehicles()[0].coord.s >= x_pull
+                    && (!live || w.vehicles()[0].laps_completed > lap_spawn)
+                {
                     let (l, f) = (&w.vehicles()[0], &w.vehicles()[1]);
                     let ds_p = w.track().signed_delta_s(f.coord.s, l.coord.s);
                     let bel = w.driver(VehicleId(1)).unwrap().engagement().map(|b| (b.opponent, b.phase));
-                    valid_r = bel.is_some_and(|(o, _)| o == 0) && (ds_p - 14.65).abs() <= 1.0;
+                    let f_off = f.coord.t - w.racing_line().unwrap().trajectory().t_at(f.coord.s);
+                    valid_r = if live {
+                        // 6.39: Pressure on the lead, centre gap inside the step M band +- 1 m
+                        // (2981: 9.55-20.66; 3008: 10.58-20.19; 3036: 11.49-19.69), on the line.
+                        let (lo, hi) = if x_pull > 3030.0 {
+                            (11.49, 19.69)
+                        } else if x_pull > 3000.0 {
+                            (10.58, 20.19)
+                        } else {
+                            (9.55, 20.66)
+                        };
+                        bel.is_some_and(|(o, ph)| o == 0 && format!("{ph:?}") == "Pressure")
+                            && ds_p >= lo - 1.0
+                            && ds_p <= hi + 1.0
+                            && f_off.abs() <= 0.5
+                    } else {
+                        bel.is_some_and(|(o, _)| o == 0) && (ds_p - 14.65).abs() <= 1.0
+                    };
                     pull_info = format!("pull ds {ds_p:.2} belief {bel:?}");
                     w.set_lateral_offset_target(VehicleId(1), script_off());
                     pulled = true;
@@ -382,7 +415,7 @@ fn scripted_inside_dive() {
                 let ds = w.track().signed_delta_s(f.coord.s, l.coord.s);
                 let dt = (f.coord.t - l.coord.t).abs();
                 min_ds = min_ds.min(ds);
-                if ds.abs() < car_len && dt < car_w {
+                if ds.abs() < car_len && dt < car_w && pulled {
                     contact = true;
                     if m_at.is_some_and(|(_, sl): (f64, f64)| sl < s_d) {
                         contact_m_early = true;
@@ -430,10 +463,10 @@ fn scripted_inside_dive() {
                 if first_bind.is_none() && d.safe_bound().1 == Some(0) && d.safe_bound().0 < f.vehicle.state().forward_speed() {
                     first_bind = Some(f.coord.s);
                 }
-                if m_at.is_none() && l.coord.s < 3300.0 && ds <= 0.92 && dt >= car_w {
+                if m_at.is_none() && pulled && l.coord.s < 3300.0 && ds <= 0.92 && dt >= car_w {
                     m_at = Some((tick as f64 / 60.0, l.coord.s));
                 }
-                if l.coord.s > 3420.0 {
+                if pulled && l.coord.s > 3420.0 {
                     break;
                 }
             }

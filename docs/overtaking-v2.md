@@ -1742,6 +1742,39 @@ from the harness switch, not from P.
 
 The C1 row is not judged; back to Fable.
 
+### 6.39 Step M and harness R2: step 1 passes; P not the reason (Fable APPROVED plan, results)
+
+**Fable's plan.**
+- Step M measures the real pull-out state in Stage 0 (Pro/Am at 2.5 s/lap, follower commits paused,
+  10 laps, stations 2981/3008/3036).
+- Harness R2 (`SCRIPT_LIVE=1`): spawn 150 m past the turn-in, run one lap, pull out at `x_k` from the
+  real Pressure state.
+- Validity row: Pressure on the lead, gap inside the step-M band ± 1 m, follower within 0.5 m of the
+  line.
+
+**Step M (evidence `plan-a-m.txt`).** At 2981 the follower is in Pressure on 8 of 9 measured laps (lap 1
+is Assess). Pressure centre-gap bands: 2981 9.6-20.7 m, 3008 10.6-20.2 m, 3036 11.5-19.7 m. The follower
+is within 0.4 m of the line and about 2-3 m/s slower than the lead at these stations.
+
+**R2 C1 (evidence `plan-a-r2.txt`).** All rows met.
+
+| Row | Result |
+|---|---|
+| Validity (per trigger) | 10 of 10 |
+| M at 3.5 / 3.0 / 2.5 s | 9 / 10 / 10 of 10 (row: at least 8) |
+| P's gate | exercised: one miss tick, the pull tick itself |
+| Contacts after an M before `s_d` | 0 |
+| Control | M 0 of 10, 0 contacts |
+| C2 | unchanged: 10, 10, 7 of 10 |
+| Default races | no production diff in this step; sim-driver 346 tests pass |
+
+**Step 1 passes.** Contacts are 2 per trigger, and none comes after an early M. The 0-contact clause of
+C1 was moved to step 3 (TI), and that move is still the user's decision.
+
+**Attribution.** With P disabled, C1 at 3.5 s also gives M 9 of 10. In the real Pressure state the early
+latch of 6.35-6.36 does not occur, so P is not what makes step 1 pass. Fable decides at step 3 whether P
+stays.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter
