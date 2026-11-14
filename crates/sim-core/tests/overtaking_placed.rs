@@ -365,6 +365,8 @@ fn scripted_inside_dive() {
             };
             let mut contact_m_early = false;
             let mut prev_l_s = w.vehicles()[0].coord.s;
+            let mut last_obs: Option<[f64; 7]> = None;
+            let mut last_sd = f64::NAN;
             let v_spawn = w.vehicles()[0].vehicle.state().forward_speed();
             let mut prev_lead_off = w.vehicles()[0].coord.t - w.racing_line().unwrap().trajectory().t_at(w.vehicles()[0].coord.s);
             let (mut lead_dev, mut lead_decel, mut v_prev) = (0.0f64, 0.0f64, v_spawn);
@@ -421,6 +423,19 @@ fn scripted_inside_dive() {
                     }
                     if prev_l_s < s_d && l.coord.s >= s_d {
                         println!("SD k{k} tick {tick} pl {pl:.2} pf {pf:.2} centre_gap {:.2}", pl - pf);
+                    }
+                }
+                if std::env::var("SCRIPT_OBS").is_ok() {
+                    let st = w.driver(VehicleId(1)).unwrap().engagement_status();
+                    if st.brake_obs_last != last_obs {
+                        last_obs = st.brake_obs_last;
+                        println!("OBS k{k} tick {tick} lead_s {:.1} obs {:?}", w.vehicles()[0].coord.s, last_obs);
+                    }
+                    if let Some(d) = st.v_debug {
+                        if (d[10] - last_sd).abs() > 0.5 {
+                            last_sd = d[10];
+                            println!("ESD k{k} tick {tick} engagement_s_d {:.1} harness_s_d {s_d:.1}", d[10]);
+                        }
                     }
                 }
                 prev_l_s = w.vehicles()[0].coord.s;

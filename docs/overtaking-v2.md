@@ -1992,6 +1992,42 @@ stands: TI's back-off worked in all 3 commits (0 contacts).
 - Under D1's rule this points to the lead part (fix B, lead), though the ego/lead split itself was not
   measurable. Back to Fable for the decision.
 
+### 6.47 Fable: fix B-lead gated by step 0; step 0 misses (Fable APPROVED WITH NOTES)
+
+**Decision (Fable).**
+- `s_d` design value is 3260. It is computed by one shared function: `turn_in_station`, scanning from
+  the zone start; SU uses it now.
+- Step 0 is a harness-only observation of the car ahead's braking in heavy zones:
+  - perceived speeds, 5-tick means at `zs + 0.35 L` and `zs + 0.80 L`;
+  - `a_obs` over the mean planning deceleration gives the ratio;
+  - `k_obs = ratio / p_c^2`, clamped to [0.25, 1].
+- Only if step 0 separates the arms does V use `k_obs` for the lead.
+
+**Implemented as telemetry only:** `EngagementMachine::observe_braking`, `brake_obs_last` in the status,
+harness `SCRIPT_OBS=1`. sim-driver passes its 346 tests.
+
+**Step 0 (evidence `plan-a-obs.txt`, hairpin zone, valid observations).**
+
+| | Pro/Am (lead braking 0.35) | Equal (lead braking 1.0) |
+|---|---|---|
+| Valid observations | 19 | 20 |
+| Ratio | 0.855-0.884 | 0.943-0.975 |
+| `k_obs` | 1.0 (clamped) | 1.0 (clamped) |
+
+| Row | Result |
+|---|---|
+| Within-arm range of `k_obs` <= 0.15 | met (ratio ranges about 0.03) |
+| max(Pro/Am) < min(equal) - 0.15 | missed: the ratio gap is only 0.06, and `k_obs` saturates at 1.0 in both arms because `p_c^2` (about 0.77) is below the ratio |
+
+- The ratio separates the arms consistently, but by much less than the row asks.
+- Braking skill 0.35 against 1.0 changes deceleration by only about 13 %, which is the planner's
+  0.80-1.00 lerp. The braking difference is real but small; most of the Am's loss is pace (an earlier,
+  softer approach).
+- The engagement-vs-harness `s_d` comparison did not print (a NaN comparison in the harness log), so the
+  alignment is not verified.
+
+**Step 0 misses**, so V is unchanged, and the result goes back to Fable.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter

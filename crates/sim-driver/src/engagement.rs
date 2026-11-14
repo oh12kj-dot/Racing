@@ -288,7 +288,9 @@ pub struct EngagementStatus {
     /// is full) [m/s].
     pub a_str: Option<f64>,
     /// 6.46 D1 (read-only telemetry): the latest V prediction record of this tick.
-    pub v_debug: Option<[f64; 10]>,
+    pub v_debug: Option<[f64; 11]>,
+    /// 6.47 step 0 (read-only telemetry): the latest completed braking observation.
+    pub brake_obs_last: Option<[f64; 7]>,
 }
 
 // ----------------------------------------------------------------- constants
@@ -630,7 +632,27 @@ pub(crate) struct EngagementMachine {
     /// Overtaking v2 6.21 A: the speed cap of an Abort that still overlaps the lead [m/s].
     abort_cap: Option<f64>,
     /// 6.46 D1 telemetry: the latest V prediction record (see `predict_v_ok_dbg`).
-    v_debug: Option<[f64; 10]>,
+    v_debug: Option<[f64; 11]>,
+    /// 6.47 step 0: the braking observation of the car ahead in progress.
+    brake_obs: Option<BrakeObs>,
+    /// 6.47 step 0: whether the car ahead was in a braking zone on the previous tick.
+    obs_prev_in_zone: bool,
+    /// 6.47 step 0: the latest completed observation `[id, zone start, a_obs, ratio, p_c, k_obs,
+    /// valid (1/0)]` (telemetry; V does not read it yet).
+    brake_obs_last: Option<[f64; 7]>,
+}
+
+/// 6.47 step 0: one braking observation of the car ahead in a heavy zone.
+#[derive(Clone, Debug)]
+struct BrakeObs {
+    id: u32,
+    zs: f64,
+    st1: f64,
+    st2: f64,
+    v_hist: VecDeque<f64>,
+    v1: Option<f64>,
+    prev_s: f64,
+    valid: bool,
 }
 
 impl EngagementMachine {
@@ -652,6 +674,9 @@ impl EngagementMachine {
             live_abort: false,
             abort_cap: None,
             v_debug: None,
+            brake_obs: None,
+            obs_prev_in_zone: false,
+            brake_obs_last: None,
         }
     }
 
@@ -686,6 +711,7 @@ impl EngagementMachine {
             attack_kind: self.attack.map(|a| a.kind),
             a_str: self.a_str(),
             v_debug: self.v_debug,
+            brake_obs_last: self.brake_obs_last,
         }
     }
 
@@ -766,6 +792,16 @@ impl EngagementMachine {
         let track = i.track;
         let v = i.perceived.speed.max(0.0);
         let nearest = following.and_then(|id| i.view.car(id, track));
+        // Overtaking v2 6.47 step 0: observe the braking of the car ahead (telemetry only).
+        if self.live_abort {
+            let target = self
+                .belief
+                .and_then(|b| i.view.car(b.opponent, track))
+                .or(nearest);
+            if let (Some(env), Some(car)) = (i.attack.as_ref(), target) {
+                self.observe_braking(i, env, &car);
+            }
+        }
         let bound_now = i.gap_speeds.1 < i.gap_speeds.0;
 
         let opponent = match self.belief {
@@ -1326,6 +1362,100 @@ impl EngagementMachine {
         self.target = Some(offset);
     }
 
+    /// Overtaking v2 6.47 step 0: the observed braking of the car ahead in a heavy zone. From the
+    /// zone start `zs` (the car's entry into a decreasing stretch of the reference profile) to the
+    /// turn-in `s_d`, the mean perceived speed of the 5 ticks before the stations `zs + 0.35 L` and
+    /// `zs + 0.80 L` gives `a_obs = (v1^2 - v2^2) / (2 ds)`; over the mean planning deceleration of
+    /// the reference there it is the ratio, and `k_obs = ratio / p_c^2` within `[0.25, 1]`. Valid
+    /// with the car at most 60 m ahead at both stations, not anomalous, a speed drop of at least
+    /// 5 m/s, and the ego Following or in Pressure. Telemetry only.
+    fn observe_braking(&mut self, i: &EngagementInput<'_>, env: &AttackEnv<'_>, car: &PerceivedCar) {
+        let track = i.track;
+        let s = track.wrap_s(i.perceived.s);
+        let s_c = track.wrap_s(s + car.ds);
+        let in_zone = crate::attack::in_braking_zone(track, i.speed_profile, s_c);
+        let entry = in_zone && !self.obs_prev_in_zone;
+        self.obs_prev_in_zone = in_zone;
+        let ego_ok = i.mode == DriverMode::Following
+            || self.belief.is_some_and(|b| b.phase == EngagementPhase::Pressure);
+        if entry {
+            // A heavy zone only.
+            let v_in = i.speed_profile.v_at(s_c);
+            let mut v_min = v_in;
+            let mut x = 0.0;
+            while x < 400.0 && crate::attack::in_braking_zone(track, i.speed_profile, track.wrap_s(s_c + x)) {
+                v_min = v_min.min(i.speed_profile.v_at(track.wrap_s(s_c + x)));
+                x += 5.0;
+            }
+            self.brake_obs = None;
+            if v_in - v_min >= HEAVY_DROP_MPS {
+                let s_d = turn_in_station(track, env.trajectory, s_c);
+                let l = track.signed_delta_s(s_c, s_d);
+                if l > 10.0 {
+                    self.brake_obs = Some(BrakeObs {
+                        id: car.id,
+                        zs: s_c,
+                        st1: track.wrap_s(s_c + 0.35 * l),
+                        st2: track.wrap_s(s_c + 0.80 * l),
+                        v_hist: VecDeque::with_capacity(5),
+                        v1: None,
+                        prev_s: s_c,
+                        valid: true,
+                    });
+                }
+            }
+        }
+        let Some(mut o) = self.brake_obs.take() else {
+            return;
+        };
+        if o.id != car.id {
+            return;
+        }
+        if o.v_hist.len() == 5 {
+            o.v_hist.pop_front();
+        }
+        o.v_hist.push_back(car.s_dot);
+        let crossed = |st: f64, prev: f64| {
+            track.signed_delta_s(prev, st) > 0.0 && track.signed_delta_s(s_c, st) <= 0.0
+        };
+        let mean = |h: &VecDeque<f64>| h.iter().sum::<f64>() / h.len().max(1) as f64;
+        o.valid &= ego_ok && !env.pred.model.is_anomalous(car.id);
+        if o.v1.is_none() && crossed(o.st1, o.prev_s) {
+            o.valid &= car.ds <= 60.0;
+            o.v1 = Some(mean(&o.v_hist));
+        } else if let Some(v1) = o.v1 {
+            if crossed(o.st2, o.prev_s) {
+                let v2 = mean(&o.v_hist);
+                let ds_st = track.signed_delta_s(o.st1, o.st2).max(1.0);
+                let a_obs = (v1 * v1 - v2 * v2) / (2.0 * ds_st);
+                let mut a_plan = 0.0;
+                let mut n = 0.0;
+                let mut x = 0.0;
+                while x <= ds_st {
+                    a_plan += crate::predictive::plan_decel(env.pred, track, track.wrap_s(o.st1 + x));
+                    n += 1.0;
+                    x += 5.0;
+                }
+                let ratio = a_obs / (a_plan / n).max(1.0);
+                let p_c = env.pred.model.pace(car.id).max(0.1);
+                let k_obs = (ratio / (p_c * p_c)).clamp(0.25, 1.0);
+                let valid = o.valid && car.ds <= 60.0 && v1 - v2 >= 5.0;
+                self.brake_obs_last = Some([
+                    car.id as f64,
+                    o.zs,
+                    a_obs,
+                    ratio,
+                    p_c,
+                    k_obs,
+                    if valid { 1.0 } else { 0.0 },
+                ]);
+                return;
+            }
+        }
+        o.prev_s = s_c;
+        self.brake_obs = Some(o);
+    }
+
     /// Overtaking v2 6.42 SU: the set-up commit. In Pressure (the caller), on a power-limited
     /// straight with a felt wake, before a heavy braking zone whose start is within
     /// `[l_att + 1.5 v, 3.5 v]`, with the lead at most `SETUP_CENTRE_GAP_MAX_M` ahead (centre):
@@ -1378,13 +1508,8 @@ impl EngagementMachine {
         }
         // The lead's turn-in `s_d`: the first station after the braking point with the reference
         // curvature at `TURN_IN_KAPPA`, less `S_D_LEAD_M`.
-        let mut x = d_start;
-        while env.trajectory.curvature_at(track.wrap_s(s + x)).abs() < TURN_IN_KAPPA_ENG
-            && x < d_end + 300.0
-        {
-            x += 1.0;
-        }
-        let s_d = track.wrap_s(s + x - S_D_LEAD_ENG_M);
+        let _ = d_end;
+        let s_d = turn_in_station(track, env.trajectory, track.wrap_s(s + d_start));
         let (ok, dbg) = predict_v_ok_dbg(i, env, opp, s_d, opp_hl);
         self.v_debug = Some(dbg);
         if !ok {
@@ -1748,29 +1873,30 @@ impl EngagementMachine {
     }
 }
 
-/// Overtaking v2 6.42 V: whether M is predicted when the lead reaches its turn-in `s_d`. The lead
-/// is predicted with the mirror braking model at `pair_k_b(risk)`, the ego with its own pace and
-/// braking; `true` when the predicted centre gap is at most `ego_hl - opp_hl + 0.92 - V_MARGIN_M`.
-fn predict_v_ok(
-    i: &EngagementInput<'_>,
-    env: &AttackEnv<'_>,
-    opp: &PerceivedCar,
-    s_d: f64,
-    opp_hl: f64,
-) -> bool {
-    predict_v_ok_dbg(i, env, opp, s_d, opp_hl).0
+/// Overtaking v2 6.47: the turn-in `s_d` of the heavy zone starting at `zs`: the first station
+/// with `|kappa_ref| >= TURN_IN_KAPPA_ENG` (scanned in 1 m steps, at most 300 m), less
+/// `S_D_LEAD_ENG_M`. One function for the set-up commit, TI and the braking observation.
+fn turn_in_station(track: &Track, trajectory: &Trajectory, zs: f64) -> f64 {
+    let mut x = 0.0;
+    while trajectory.curvature_at(track.wrap_s(zs + x)).abs() < TURN_IN_KAPPA_ENG && x < 300.0 {
+        x += 1.0;
+    }
+    track.wrap_s(zs + x - S_D_LEAD_ENG_M)
 }
 
-/// [`predict_v_ok`] with its diagnostic record (6.46 D1, read-only telemetry):
-/// `[d_l, k (-1 = None), p_c, pair_k_b, self_pace, self_k_b, xc[k], xe[k], gap, threshold]`.
+/// Overtaking v2 6.42 V: whether M is predicted when the lead reaches its turn-in `s_d` (lead on
+/// the mirror braking model at `pair_k_b(risk)`, ego on its own pace and braking), with its
+/// diagnostic record (6.46 D1, read-only telemetry):
+/// `[d_l, k (-1 = None), p_c, pair_k_b, self_pace, self_k_b, xc[k], xe[k], gap, threshold, s_d]`.
 fn predict_v_ok_dbg(
     i: &EngagementInput<'_>,
     env: &AttackEnv<'_>,
     opp: &PerceivedCar,
     s_d: f64,
     opp_hl: f64,
-) -> (bool, [f64; 10]) {
-    let mut dbg = [f64::NAN; 10];
+) -> (bool, [f64; 11]) {
+    let mut dbg = [f64::NAN; 11];
+    dbg[10] = s_d;
     let track = i.track;
     let s = track.wrap_s(i.perceived.s);
     let s_c = track.wrap_s(s + opp.ds);
