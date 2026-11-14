@@ -1875,6 +1875,23 @@ V uses the deceleration ratio instead of the Mirror `k_b`, and the run restarts 
 - Expected outcome under F2: passes only Pro-on-Am, on the inside, at heavy braking zones. Fable makes no
   estimate of reaching 4-40 per race.
 
+### 6.43 User decision: contact row of step 3a (2026-11-15)
+
+The user's question: an attacker takes a risk of contact, so is "0 contacts" a realistic criterion?
+
+Decision (the user's own words, "40回中1回まで", up to 1 in 40):
+- The move of C1's 0-contact clause to step 3 is approved.
+- Step 3a's contact row changes from 0 in 40 to **at most 1 in 40 (2.5 %)**. This is a criterion change
+  the user approved.
+
+Reason: in real racing, a share of attacks ends in contact. This row checks that the back-off mechanism
+works, not that contact never happens.
+
+Unchanged:
+- the race contact row (at most 10 % per attempt);
+- the major-incident row (at most 0.5 per race);
+- every other row.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter
