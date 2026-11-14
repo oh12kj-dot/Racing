@@ -136,6 +136,9 @@ const A_LAT_PATH_UTIL: f64 = 0.95;
 /// （`reaction_time = 0.25`）の静止発進で `L` がグリッドの 78 m 予算に収まる最大の
 /// 切りのよい値（TASK-3-1b 裁定 §5 の幾何から決まり、P2 の結果から決めていない）。
 const N_PREVIEW: f64 = 2.5;
+/// Overtaking v2 6.33 L: the preview constraint of an attack's fast set-up move (the measured spin
+/// boundary is about 2.2, `docs/phase-4-lateral-authority.md`).
+pub(crate) const N_PREVIEW_ATTACK: f64 = 2.5;
 
 /// オフセット経路（基準線からの横オフセット `Δt(s)`）。`start_offset` から `target` へ
 /// quintic ease（C2 連続）で遷移する。`TASK-4-4` A-1。
@@ -220,6 +223,18 @@ const CONSTANT_HOLD_SPAN_M: f64 = 1.0;
 /// 遷移長 `l_trans`（TASK-4-4 A-2）。`a = target - start_offset`。決定論的に固定 3 回反復。
 /// 拘束 (iii)（予見追従・`N_PREVIEW`）は TASK-4-4 P2 Architect 裁定で追加。
 fn compute_l_trans(a: f64, v0: f64, reaction_time: f64, envelope: &PerformanceEnvelope) -> f64 {
+    compute_l_trans_n(a, v0, reaction_time, envelope, N_PREVIEW)
+}
+
+/// [`compute_l_trans`] with the preview constraint at `n_preview` (overtaking v2 6.33 L: an
+/// attack's set-up move uses [`N_PREVIEW_ATTACK`]; the lateral-acceleration constraint is the same).
+fn compute_l_trans_n(
+    a: f64,
+    v0: f64,
+    reaction_time: f64,
+    envelope: &PerformanceEnvelope,
+    n_preview: f64,
+) -> f64 {
     let a_abs = a.abs();
     let mut l = (F1_MAX * a_abs / HEADING_ADD_MAX_RAD.dtan()).max(L_TRANS_MIN_M);
     for _ in 0..3 {
@@ -227,7 +242,7 @@ fn compute_l_trans(a: f64, v0: f64, reaction_time: f64, envelope: &PerformanceEn
         let a_av = envelope.max_lat_accel(v_pk, 0.0, 1.0, 1.0);
         l = l.max((F2_MAX * a_abs * v_pk * v_pk / (FRAC_LAT * a_av)).sqrt());
         let d_preview = LOOKAHEAD_BASE_M + (LOOKAHEAD_TIME_S + reaction_time) * v_pk;
-        l = l.max(N_PREVIEW * d_preview);
+        l = l.max(n_preview * d_preview);
     }
     l
 }
@@ -240,13 +255,24 @@ fn start_offset_path(
     v0: f64,
     reaction_time: f64,
     envelope: &PerformanceEnvelope,
+    n_preview: f64,
 ) -> OffsetPath {
     OffsetPath {
         start_s: s,
         start_offset,
         target,
-        l_trans: compute_l_trans(target - start_offset, v0, reaction_time, envelope),
+        l_trans: compute_l_trans_n(target - start_offset, v0, reaction_time, envelope, n_preview),
     }
+}
+
+/// Overtaking v2 6.33 L: the transition length of an attack's fast set-up move.
+pub(crate) fn attack_transition_length(
+    delta: f64,
+    v0: f64,
+    reaction_time: f64,
+    envelope: &PerformanceEnvelope,
+) -> f64 {
+    compute_l_trans_n(delta, v0, reaction_time, envelope, N_PREVIEW_ATTACK)
 }
 
 /// [`compute_l_trans`] の薄いラッパー（TASK-4-7b A-5・是正 7）。`decision.rs` の横目標
@@ -333,6 +359,8 @@ pub struct Planner {
     /// The late-braking factor on the planning decel `a_min` on the attack line (Phase 5 A+B
     /// Amendment R1). `None` (the default) changes nothing.
     late_braking: Option<f64>,
+    /// Overtaking v2 6.33 L (behind the overtaking switch; default false, bitwise).
+    fast_transition: bool,
     /// The parts of the free target of the latest update (read-only telemetry, overtaking v2):
     /// `[v_cap_eff, corner margin, v_horizon, v_pace, offset-path cap]` [m/s].
     last_free_parts: [f64; 5],
@@ -399,6 +427,19 @@ impl Planner {
     /// Overtaking v2 S4: floor the gap law's speed at the lead's speed.
     pub(crate) fn set_gap_floor_at_lead(&mut self, on: bool) {
         self.gap_floor_at_lead = on;
+    }
+
+    /// Overtaking v2 6.33 L: new transitions use the fast set-up preview while set.
+    pub(crate) fn set_fast_transition(&mut self, on: bool) {
+        self.fast_transition = on;
+    }
+
+    fn n_preview(&self) -> f64 {
+        if self.fast_transition {
+            N_PREVIEW_ATTACK
+        } else {
+            N_PREVIEW
+        }
     }
 
     pub(crate) fn set_late_braking(&mut self, f: Option<f64>) {
@@ -548,6 +589,7 @@ impl Planner {
                     perceived.speed.max(0.0),
                     model.reaction_time,
                     envelope,
+                    self.n_preview(),
                 )))
             } else if target_offset != 0.0 {
                 Some(LateralPath::Offset(start_offset_path(
@@ -557,6 +599,7 @@ impl Planner {
                     perceived.speed.max(0.0),
                     model.reaction_time,
                     envelope,
+                    self.n_preview(),
                 )))
             } else {
                 None
@@ -580,6 +623,7 @@ impl Planner {
                             perceived.speed.max(0.0),
                             model.reaction_time,
                             envelope,
+                            self.n_preview(),
                         )));
                         self.owner = self.target_owner;
                     }
@@ -600,6 +644,7 @@ impl Planner {
                         perceived.speed.max(0.0),
                         model.reaction_time,
                         envelope,
+                        self.n_preview(),
                     )));
                     self.owner = self.target_owner;
                 }
@@ -615,6 +660,7 @@ impl Planner {
                             perceived.speed.max(0.0),
                             model.reaction_time,
                             envelope,
+                            self.n_preview(),
                         )));
                         self.owner = self.target_owner;
                     }

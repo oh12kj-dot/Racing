@@ -242,7 +242,23 @@ fn scripted_inside_dive() {
     for (label, pace_f, brk_f) in cases {
         let (mut n_m, mut n_contact, mut n_exc) = (0, 0, 0);
         for k in 0..10 {
-            let s_lead = if inline { 2850.0 } else { 3040.0 } + 10.0 * k as f64;
+            // 6.33 S0: spawn at the trigger (`SCRIPT_SPAWN_AT_TRIGGER`), `SCRIPT_T_BEFORE` s before
+            // the braking point at s 3188, in line, and pull out at once.
+            let at_trigger = std::env::var("SCRIPT_SPAWN_AT_TRIGGER").is_ok();
+            let s_lead = if at_trigger {
+                let t_before: f64 = std::env::var("SCRIPT_T_BEFORE").ok().and_then(|v| v.parse().ok()).unwrap_or(3.5);
+                let w0 = base();
+                let prof = w0.racing_line().unwrap().speed_profile();
+                let mut x = 3000.0;
+                for _ in 0..8 {
+                    x = 3188.0 - t_before * prof.v_at(x) * 0.97;
+                }
+                x - 3.0 * k as f64
+            } else if inline {
+                2850.0 + 10.0 * k as f64
+            } else {
+                3040.0 + 10.0 * k as f64
+            };
             let s_fol = s_lead - car_len - gap0;
             let mut w = base();
             w.set_attack_commits_enabled(true);
@@ -266,6 +282,10 @@ fn scripted_inside_dive() {
             w.driver_mut_for_tests(VehicleId(1)).unwrap().set_attack_commits_enabled(false);
             w.set_lateral_offset_target(VehicleId(1), if inline { 0.0 } else { 3.0 });
             let mut pulled = !inline;
+            if std::env::var("SCRIPT_SPAWN_AT_TRIGGER").is_ok() {
+                w.set_lateral_offset_target(VehicleId(1), 3.0);
+                pulled = true;
+            }
             let (mut m_at, mut contact, mut exc, mut min_ds) = (None, false, false, f64::INFINITY);
             let mut first_bind: Option<f64> = None;
             for tick in 0..60 * 12u64 {
@@ -292,6 +312,14 @@ fn scripted_inside_dive() {
                     exc = true;
                 }
                 let d = w.driver(VehicleId(1)).unwrap();
+                if std::env::var("SCRIPT_TRACE").ok().and_then(|v| v.parse::<usize>().ok()) == Some(k) && tick % 6 == 0 {
+                    let off = f.coord.t - w.racing_line().unwrap().trajectory().t_at(f.coord.s);
+                    println!(
+                        "ST t {:.1} sL {:.0} ds {ds:.2} dt {dt:.2} off {off:.2} vF {:.1} vL {:.1} vsafe {:.1} car {:?} gap_speeds {:?} free {:?}",
+                        tick as f64 / 60.0, l.coord.s, f.vehicle.state().forward_speed(), l.vehicle.state().forward_speed(),
+                        d.safe_bound().0, d.safe_bound().1, d.gap_speeds(), d.free_parts()
+                    );
+                }
                 if first_bind.is_none() && d.safe_bound().1 == Some(0) && d.safe_bound().0 < f.vehicle.state().forward_speed() {
                     first_bind = Some(f.coord.s);
                 }
@@ -387,4 +415,64 @@ fn natural_inside_dive() {
         );
     }
     println!("NATURAL SUMMARY {label}: M {n_m} of 10; passes {n_pass}; contact or excursion {n_bad}");
+}
+
+/// Overtaking v2 6.33 step 1 sweep: a 3 m set-up move with the fast transition (test hook) on the
+/// straight before the hairpin, at 50/60/66/72 m/s and reaction 0.15/0.25/0.40 s. Rows: no spin or
+/// excursion; overshoot beyond 3 m at most 0.3 m.
+#[test]
+#[ignore = "overtaking v2 6.33 L sweep"]
+fn fast_move_sweep() {
+    let mut fails = 0;
+    for v0 in [50.0, 60.0, 66.0, 72.0] {
+        for rt in [0.15, 0.25, 0.40] {
+            let mut w = base();
+            w.set_attack_commits_enabled(true);
+            let race = Rng::from_seed(0x0E20_5000);
+            let s0 = 2600.0;
+            let t0 = w.racing_line().unwrap().trajectory().t_at(s0);
+            w.spawn_with_driver_rolling(
+                sim_core::variants::variant_params(0),
+                s0,
+                t0,
+                DriverModel { reaction_time: rt, pace: 1.0, ..model(1.0) },
+                sim_core::rng::driver_rng(&race, VehicleId(0)),
+                v0,
+            )
+            .expect("spawn");
+            w.driver_mut_for_tests(VehicleId(0)).unwrap().set_fast_transition_for_tests(std::env::var("SWEEP_BASELINE").is_err());
+            let (mut max_off, mut exc, mut min_v) = (f64::NEG_INFINITY, false, f64::INFINITY);
+            let mut start_s = f64::NAN;
+            let mut reach_s = f64::NAN;
+            for tick in 0..60 * 5u64 {
+                if tick == 30 {
+                    w.set_lateral_offset_target(VehicleId(0), 3.0);
+                    start_s = w.vehicles()[0].coord.s;
+                }
+                w.step_sim_tick();
+                let e = &w.vehicles()[0];
+                let off = e.coord.t - w.racing_line().unwrap().trajectory().t_at(e.coord.s);
+                if tick > 30 {
+                    max_off = max_off.max(off);
+                    if reach_s.is_nan() && off >= 2.9 {
+                        reach_s = e.coord.s;
+                    }
+                }
+                exc |= !w.track().is_within_limits(e.coord);
+                min_v = min_v.min(e.vehicle.state().forward_speed());
+                if e.coord.s > 3150.0 {
+                    break;
+                }
+            }
+            let over = max_off - 3.0;
+            let spin = min_v < 0.5 * v0.min(60.0);
+            let ok = !exc && !spin && over <= 0.3;
+            fails += u32::from(!ok);
+            println!(
+                "SWEEP v0 {v0} rt {rt}: move length {:.0} m overshoot {over:.2} excursion {exc} min_v {min_v:.1} ok {ok}",
+                reach_s - start_s
+            );
+        }
+    }
+    println!("SWEEP SUMMARY fails {fails}");
 }

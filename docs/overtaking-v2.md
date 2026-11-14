@@ -1544,6 +1544,45 @@ the comfort-gap confound of 6.32 (ii).
 - Constants change only by Fable's preregistered revision.
 - The user is asked only to relax a row or to accept a failing one.
 
+### 6.34 Plan A steps 0-1: step 1 failed, stopped for Fable (2026-11-15)
+
+Evidence: `plan-a-step1.txt`.
+
+**Step 0 (S0, record only).** Follower in line, 10 m bumper behind, spawned at the trigger and pulled out
+at once. No run reached M.
+
+| Trigger before braking | M | Contact |
+|---|---|---|
+| 3.5 s | 0 of 10 | 0 |
+| 3.0 s | 0 of 10 | 8 |
+| 2.5 s | 0 of 10 | 10 |
+
+**Step 1 (L) sweep.** Rows: no spin, no excursion, overshoot at most 0.3 m.
+- Fast move at `N_PREVIEW_ATTACK` 1.8: 8 of 12 fail (overshoot up to 0.82 m).
+- Fallback 2.2: 5 of 12 fail.
+- The normal transition (2.5) itself fails 3 of 12 (overshoot 0.30-0.47 m at reaction 0.15 s).
+- No spin or excursion anywhere.
+
+Per the contract (fails again: keep 2.5), L stays at 2.5. The fast-move code and hooks remain, and are
+identical to the normal path.
+
+**Step 1 row: failed.** S0 at 3.5 s with L at 2.5 gives M 0 of 10 (the gate is at least 5).
+
+**Trace (S0 at 3.5 s, placement 0).**
+- At the spawn the follower is in the lead's path at 14.7 m centre. `v_safe` from the lead binds from
+  0.4 s while the lead slows from 59 to 53 m/s. The follower drops to 47 m/s while moving out.
+- The follower is clear laterally at 2.0 s, 21 m behind, but now 6 m/s slower. It is power-limited and
+  cannot recover.
+- At 2.5-2.7 s, `v_safe` and the gap law bind again (`v_gap` 48 m/s) as the lead's line converges. The
+  follower ends 36 m back.
+
+So pulling out from line costs more than the move gains: the in-path bound brakes the follower during
+the move.
+
+**Stop.** The stop rule hands the next decision to Fable. Fable's usage limit was reached (resets
+2026-11-17), so the work stops here and is reported. Nothing past step 1 was implemented (SU, V, TI,
+Pt, G1).
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter

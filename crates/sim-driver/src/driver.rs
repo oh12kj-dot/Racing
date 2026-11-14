@@ -204,6 +204,8 @@ pub struct Driver {
     /// Overtaking v2 6.21 T: in Pressure at a power-limited station the pair time gap is the tow
     /// gap. Set only by [`Driver::set_attack_commits_enabled`] (default false, bitwise).
     tow_close: bool,
+    /// Overtaking v2 6.33 L: test hook, the fast set-up transition for every new path.
+    fast_transition_for_tests: bool,
     /// The defender's room obligations (Phase 5 A+B, B2).
     room: RoomTracker,
     /// The risk appetite `r` of this driver (Amendment R1), fixed by the model.
@@ -300,6 +302,7 @@ impl Driver {
             last_v_safe: (f64::INFINITY, None),
             attack_commits_enabled: true,
             tow_close: false,
+            fast_transition_for_tests: false,
             room: RoomTracker::default(),
             risk,
             lead_model: LeadModel::new(),
@@ -792,6 +795,7 @@ impl Driver {
         };
         // Amendment R1: late braking on the attack line (Attack and Alongside only) scales the
         // planning decel, never `v_cap`. `None` outside an attack, bitwise.
+        self.planner.set_fast_transition(self.fast_transition_for_tests);
         self.planner.set_late_braking(
             self.engagement
                 .belief()
@@ -1303,6 +1307,11 @@ impl Driver {
     /// default off.
     pub fn set_pressure_mistakes_enabled(&mut self, enabled: bool) {
         self.pressure_mistakes_enabled = enabled;
+    }
+
+    /// Overtaking v2 6.33 L (test hook): every new lateral transition uses the fast set-up length.
+    pub fn set_fast_transition_for_tests(&mut self, on: bool) {
+        self.fast_transition_for_tests = on;
     }
 
     /// Whether the engagement machine may commit an attack (the overtaking pause switch).
