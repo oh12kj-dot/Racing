@@ -709,6 +709,37 @@ one code-to-4-races cycle took about 11 min (commit times 9ddcb4b to f6ae412). E
 ledger and control arm, about 1-1.5 h before acceptance; Fable's chance of passing within 3 cycles, about
 40 %, is a judgement, not a measurement.
 
+**Realism note (user, via the coordinating session, 2026-11-14):** the attack conditions must be the
+cues a real driver uses (close enough in a braking zone, the inside free, the lead's mistake), not fitted
+thresholds; a stint pace gap must have a real cause and size (tyre age, fuel load, driver form); after the
+rows, look for scenes that look unnatural (sudden lateral moves, the same pair swapping repeatedly,
+unnatural slowing). Criteria are not relaxed.
+
+### 6.18 Step 1 ledger and the step 2 gate: (c) refuted; report (b) (Opus, 2026-11-14)
+
+**Ledger** (harness only, `PB2_LEDGER=1`; replay of `0x0E20_0015..18`, digests identical to the R2 runs;
+evidence `ledger-617.txt`, CSVs and scripts in `ledger-617/`): 849 attacks, 16 reached Q, 1 completion,
+21 with contact, 13 followed by an excursion of the attacker.
+
+**Gate (preregistered in 6.17 step 2): failed.** No commit-time predicate keeps at least 80 % of the
+Q-reaching attacks while dropping at least 80 % of the rest. The best single (`dv <= 1.44 m/s`) keeps
+81 % and drops 45 %; the best pair (`d_brake <= 300 m` and time gap `<= 0.35 s`) keeps 81 % and drops
+65 %; both are fitted thresholds, which the realism note rejects anyway. The realistic cue fares no better:
+of 546 braking-zone dives, 532 aborted and 6 reached Q.
+
+**What the ledger shows:**
+- Q-reaching attacks look like the others at commit: gap about 13-14 m, time gap 0.31 s, run 2.4 m/s,
+  speed difference 0.7 m/s (others 1.3). The outcome is decided after the commit, not at it.
+- The attacker almost never gets near overlap: median minimum distance to the opponent over an attack is
+  9.5 m; median attack length 7.5 s (90th percentile 17 s).
+- Unnatural repetition: the same pair attacks 48-99 times in one race (car 2 on car 1 in all four races).
+- Contacts come from straight-kind attacks (20 of 21), not dives.
+
+**Conclusion:** filtering commits cannot create overlap, which the attacker does not reach with a speed
+advantage of about 1 m/s; by 6.17 step 2 the plan stops here and goes to (b). A pace-gap source alone
+(6.17 step 5) is not covered by this approval: it changes the field, not the attack, and would need its
+own decision.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter

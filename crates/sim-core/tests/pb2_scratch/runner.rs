@@ -1839,6 +1839,12 @@ pub fn run(opts: &RunOptions) -> RunResult {
     let mut att_contact_runs = [0u64; 4];
     let mut att_contact_eps: std::collections::BTreeSet<(usize, u32)> = Default::default();
     let mut att_contact_log: Vec<String> = Vec::new();
+    // Overtaking v2 6.17 step 1: the attack ledger (`PB2_LEDGER=1`; harness only, reads the world).
+    let ledger_on = std::env::var("PB2_LEDGER").as_deref() == Ok("1");
+    let mut ledger_hist: std::collections::VecDeque<Vec<f64>> = Default::default();
+    let mut ledger_prev: Vec<(u32, u32, u32, u32)> = vec![(0, 0, 0, 0); N];
+    let mut ledger_open: Vec<Option<LedgerEp>> = vec![None; N];
+    let mut ledger_rows: Vec<String> = Vec::new();
     let mut phase_ticks = std::collections::BTreeMap::<String, u64>::new();
     // A+B+R race metrics (Amendment R / R.1a): incidents, stranded cars, overtakes.
     let mut incident_tracker = IncidentTracker::new(N);
@@ -2588,6 +2594,9 @@ pub fn run(opts: &RunOptions) -> RunResult {
             trackers[i].step(&obs, &mut agg);
         }
 
+        if ledger_on {
+            ledger_step(&world, tick, &finite, &mut ledger_hist, &mut ledger_prev, &mut ledger_open, &mut ledger_rows);
+        }
         // Contacts between any two cars (SAT on the footprints).
         let obbs: Vec<Obb> = world.vehicles().iter().map(obb_of).collect();
         let mut tick_contacts: Vec<ContactTick> = Vec::new();
@@ -3737,6 +3746,19 @@ pub fn run(opts: &RunOptions) -> RunResult {
                 std::fs::write(dir.join(format!("{}.abr", opts.label)), abr).expect("abr file");
             }
             writeln!(s, "SCRATCH contacts during Attack/Alongside/Complete/Abort by kind [start, rear-end, side, other]: ticks {att_contact_ticks:?} runs {att_contact_runs:?}; attack episodes with a contact {} of {} attack episodes (rate {:.4})", att_contact_eps.len(), tot.attack_entries, if tot.attack_entries > 0 { att_contact_eps.len() as f64 / tot.attack_entries as f64 } else { f64::NAN }).unwrap();
+            if ledger_on {
+                let mut csv = String::from("car,opp,entry,exit,s,kind,gap,gap_prev,v,v_opp,a_str,c_corner,in_zone,d_brake,dive,q,complete,abort,min_ds,dt_at_min,contact
+");
+                for r in &ledger_rows {
+                    let f: Vec<&str> = r.split(',').collect();
+                    let car: usize = f[0].parse().unwrap();
+                    let ent: u32 = f[f.len() - 1].parse().unwrap();
+                    let body = f[..f.len() - 1].join(",");
+                    csv.push_str(&format!("{body},{}
+", u8::from(att_contact_eps.contains(&(car, ent)))));
+                }
+                std::fs::write(dir.join(format!("{}.ledger.csv", opts.label)), csv).expect("ledger file");
+            }
             for l in &att_contact_log {
                 writeln!(s, "SCRATCH attack contact: {l}").unwrap();
             }
@@ -3830,4 +3852,125 @@ pub fn read_text(dir: &str, name: &str) -> Option<String> {
 
 pub fn write_text(dir: &str, name: &str, text: &str) {
     std::fs::write(evidence_dir(dir).join(name), text).expect("evidence file");
+}
+
+/// One open attack episode of the ledger (6.17 step 1).
+#[derive(Clone)]
+struct LedgerEp {
+    opp: usize,
+    head: String,
+    q0: u32,
+    c0: u32,
+    a0: u32,
+    entries: u32,
+    min_ds: f64,
+    dt_at_min: f64,
+}
+
+/// Distance to the next braking zone of the reference profile and whether `s` is in one
+/// (mirrors `sim_driver::attack::braking_ahead`, scan step 5 m).
+fn ledger_braking(world: &World, s: f64) -> (bool, f64) {
+    let track = world.track();
+    let prof = world.racing_line().expect("line").speed_profile();
+    let dec = |x: f64| prof.v_at(track.wrap_s(x + 5.0)) < prof.v_at(track.wrap_s(x)) - 1.0e-6;
+    let in_zone = dec(s);
+    let steps = (track.length() / 5.0).ceil() as usize;
+    let mut prev = in_zone;
+    for k in 1..=steps {
+        let d = k as f64 * 5.0;
+        let cur = dec(s + d);
+        if cur && !prev {
+            return (in_zone, d);
+        }
+        prev = cur;
+    }
+    (in_zone, f64::NAN)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ledger_step(
+    world: &World,
+    tick: u64,
+    finite: &[bool],
+    hist: &mut std::collections::VecDeque<Vec<f64>>,
+    prev: &mut [(u32, u32, u32, u32)],
+    open: &mut [Option<LedgerEp>],
+    rows: &mut Vec<String>,
+) {
+    let track = world.track();
+    let vs = world.vehicles();
+    let now: Vec<f64> = vs.iter().map(|v| v.coord.s).collect();
+    hist.push_back(now);
+    if hist.len() > 31 {
+        hist.pop_front();
+    }
+    let old = &hist[0];
+    for c in 0..vs.len() {
+        let Some(d) = world.driver(VehicleId(c)) else { continue };
+        let st = d.engagement_status();
+        let k = st.counters;
+        let in_att = d.engagement().filter(|b| b.phase.in_attack());
+        // Close an open episode when the attack ends or its opponent changes.
+        let close = match (&open[c], in_att) {
+            (Some(ep), Some(b)) => b.opponent as usize != ep.opp,
+            (Some(_), None) => true,
+            _ => false,
+        };
+        if close {
+            let ep = open[c].take().unwrap();
+            rows.push(format!(
+                "{},{},{},{},{:.3},{:.3},{}",
+                ep.head.replacen("EXIT", &tick.to_string(), 1),
+                k.q_reached > ep.q0,
+                k.completions > ep.c0,
+                k.aborts > ep.a0,
+                ep.min_ds,
+                ep.dt_at_min,
+                ep.entries
+            ));
+        }
+        if let (Some(ep), true) = (open[c].as_mut(), finite[c]) {
+            let o = ep.opp;
+            if o < vs.len() {
+                let ds = track.signed_delta_s(vs[c].coord.s, vs[o].coord.s);
+                if ds.abs() < ep.min_ds.abs() {
+                    ep.min_ds = ds;
+                    ep.dt_at_min = vs[c].coord.t - vs[o].coord.t;
+                }
+            }
+        }
+        if k.attack_entries > prev[c].0 {
+            if let Some(b) = in_att {
+                let o = b.opponent as usize;
+                if o < vs.len() {
+                    let gap = track.signed_delta_s(vs[c].coord.s, vs[o].coord.s);
+                    let gap_prev = track.signed_delta_s(old[c], old[o]);
+                    let (in_zone, d_brake) = ledger_braking(world, vs[c].coord.s);
+                    let head = format!(
+                        "{c},{o},{tick},EXIT,{:.1},{:?},{gap:.3},{gap_prev:.3},{:.3},{:.3},{:.3},{:.3},{},{:.1},{}",
+                        vs[c].coord.s,
+                        st.attack_kind,
+                        vs[c].vehicle.state().forward_speed(),
+                        vs[o].vehicle.state().forward_speed(),
+                        st.a_str.unwrap_or(f64::NAN),
+                        st.c_corner,
+                        in_zone,
+                        d_brake,
+                        k.dive_entries > prev[c].1,
+                    );
+                    open[c] = Some(LedgerEp {
+                        opp: o,
+                        head,
+                        q0: k.q_reached,
+                        c0: k.completions,
+                        a0: k.aborts,
+                        entries: k.attack_entries,
+                        min_ds: gap,
+                        dt_at_min: vs[c].coord.t - vs[o].coord.t,
+                    });
+                }
+            }
+        }
+        prev[c] = (k.attack_entries, k.dive_entries, k.q_reached, k.completions);
+    }
 }
