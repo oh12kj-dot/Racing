@@ -740,6 +740,60 @@ advantage of about 1 m/s; by 6.17 step 2 the plan stops here and goes to (b). A 
 (6.17 step 5) is not covered by this approval: it changes the field, not the attack, and would need its
 own decision.
 
+### 6.19 Fable review of the 6.18 ledger: the approach binds; (a) recommended (Opus APPROVED WITH NOTES, 2026-11-14)
+
+**Fable's reading (checked by Opus: car length 4.72 m, `DRAG_REDUCTION_MAX` 0.15, 20 of 21 contacts at
+s 2893-2907):**
+- The binder is the distance: commits start at a median 13.5 m centre (about 8.8 m bumper, the S4 settle
+  at 0.32 s); overlap needs about 9 m, the median gain over an attack is 2.8 m (braking-kind 1.5 m,
+  straight-kind 6.2 m).
+- Dives collapse after the commit: their +1.75 m/s at commit is the lead braking first; the attacker has
+  no later braking point of its own (the fastest third gains 4.7 m and reaches Q 0 times).
+- Straight attacks commit with no speed advantage (median -0.01 m/s); their gain is the tow, which the
+  attacker probably leaves at commit (lateral offset at closest approach 2.3-2.6 m against a wake
+  half-width of about 1.7 m; an inference from `dt_at_min`).
+- A pace gap alone is small: tyre age gives -1.15 to -1.39 s/lap for laps +3 to +6 after a stop
+  (`phase-6c-strategy.md`), about 1.3-1.5 %, inside the 3 % row but only inside the pit window; fuel gives
+  no gap between cars (no refuelling); the 6C pace mode about 0.7 s/lap. So the passing threshold must
+  fall to about 1.0 s/lap, which is the approach problem again.
+- Repetition: median 4.6 s between attacks on the same lead, 30 % re-commit at once; a driver's patience
+  (no retry at the same corner unless closer than last time; after two failures in a lap, one lap in
+  Pressure) is missing.
+- Contacts: all 20 straight-kind contacts are commits 285-300 m before the hairpin braking point
+  (20 of 237 there, 0 of 65 elsewhere), aborts merging back with partial overlap.
+
+**Recommendation: (a), scoped to the approach and the dive** (engaged-pair proximity in the tow, an inside
+line with its own braking point and apex speed, room at turn-in and an abort that tucks in behind while
+any body overlap remains, patience memory); all in frozen `sim-driver`, behind the switch, `sim-vehicle`
+untouched; no criterion relaxed; Pro/Am 4.5 % stays the user's call.
+
+**Opus verdict: APPROVED WITH NOTES.** (1) The diagnosis is accepted. (2) Building (a) is a multi-subsystem
+contract change and, by the coordinating session's instruction, is not started without the user; only
+the harness-only checks below run now. (3) Realism rows to preregister with (a): attacks per pair per
+race at most 12, per pair per lap at most 2, attack entries per race at most 60, re-commits on the same
+lead within 10 s at most 5 %, share of attacks reaching Q at least 25 %, median minimum centre distance
+over attacks at most 6 m, share of contacts from any one 100 m section at most 50 %, aborts with body
+overlap 0; all 6.12 rows unchanged.
+
+**Cheap check (harness only, digests unchanged), preregistered:** the follower placed in the lead's tow at
+a 2.5 m bumper gap, rolling at the profile speed, current code (switch on), 10 placements along the
+straight before the hairpin, at 1.0 and 1.5 s/lap advantage; record Q, completion, contact, excursion.
+- Falsifier of "the approach binds": Q in fewer than 5 of 10 at 1.5 s/lap; then the corner part of (a)
+  is the whole job and its scope grows.
+- Falsifier of "(a) can be small": Q reached but more than 1 contact or excursion in 10; then the room
+  and abort rule comes first.
+
+**Cheap check result (`overtaking_placed.rs`, evidence `placed-619.txt`): Q in 0 of 10 at both 1.0 and
+1.5 s/lap.** Placed 2.5 m behind in the tow, the follower stays close (minimum centre distance 4.8-7.0 m,
+about 0-2 m bumper) but commits only 0-3 times per 90 s, and every dive aborts; no placement reaches Q.
+The placement at s 2400 is an artefact (the spawn puts a car off the track at once: excursion, no attack;
+the follower "ahead" there is not a pass). Contacts 0.
+- The falsifier of "the approach binds" is met (Q in fewer than 5 of 10 at 1.5 s/lap): closing the gap
+  is not enough; even from the tow the current attack cannot reach overlap. The corner part of (a) (an
+  inside line with its own braking point and apex speed, room at turn-in) is the whole job, and its scope
+  is larger than 6.19 scoped.
+- By the coordinating session's instruction, (a) is not implemented without the user; reported.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter

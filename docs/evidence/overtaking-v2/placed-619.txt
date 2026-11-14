@@ -1,0 +1,25 @@
+LEAD solo lap 89.63
+DELTA 1.0 follower pace 0.509
+PLACE delta 1.0 s_lead 2400: attacks 0 dives 0 Q 0 (first at NaN s, s 2400) completions 0 aborts 0 ahead_at_end true contact_runs 0 excursion_ticks 218 min_centre_ds 0.03
+PLACE delta 1.0 s_lead 2450: attacks 0 dives 0 Q 0 (first at NaN s, s 2450) completions 0 aborts 0 ahead_at_end false contact_runs 0 excursion_ticks 0 min_centre_ds 7.12
+PLACE delta 1.0 s_lead 2500: attacks 0 dives 0 Q 0 (first at NaN s, s 2500) completions 0 aborts 0 ahead_at_end false contact_runs 0 excursion_ticks 0 min_centre_ds 5.68
+PLACE delta 1.0 s_lead 2550: attacks 0 dives 0 Q 0 (first at NaN s, s 2550) completions 0 aborts 0 ahead_at_end false contact_runs 0 excursion_ticks 0 min_centre_ds 5.58
+PLACE delta 1.0 s_lead 2600: attacks 1 dives 1 Q 0 (first at NaN s, s 2600) completions 0 aborts 1 ahead_at_end false contact_runs 0 excursion_ticks 47 min_centre_ds 5.50
+PLACE delta 1.0 s_lead 2650: attacks 0 dives 0 Q 0 (first at NaN s, s 2650) completions 0 aborts 0 ahead_at_end false contact_runs 0 excursion_ticks 0 min_centre_ds 5.47
+PLACE delta 1.0 s_lead 2700: attacks 0 dives 0 Q 0 (first at NaN s, s 2700) completions 0 aborts 0 ahead_at_end false contact_runs 0 excursion_ticks 0 min_centre_ds 5.54
+PLACE delta 1.0 s_lead 2750: attacks 1 dives 1 Q 0 (first at NaN s, s 2750) completions 0 aborts 1 ahead_at_end false contact_runs 0 excursion_ticks 0 min_centre_ds 6.47
+PLACE delta 1.0 s_lead 2800: attacks 1 dives 1 Q 0 (first at NaN s, s 2800) completions 0 aborts 0 ahead_at_end false contact_runs 0 excursion_ticks 0 min_centre_ds 5.41
+PLACE delta 1.0 s_lead 2850: attacks 1 dives 1 Q 0 (first at NaN s, s 2850) completions 0 aborts 0 ahead_at_end false contact_runs 0 excursion_ticks 0 min_centre_ds 5.09
+SUMMARY delta 1.0: Q in 0 of 10; placements with contact or excursion 2
+DELTA 1.5 follower pace 0.609
+PLACE delta 1.5 s_lead 2400: attacks 0 dives 0 Q 0 (first at NaN s, s 2400) completions 0 aborts 0 ahead_at_end true contact_runs 0 excursion_ticks 222 min_centre_ds 0.10
+PLACE delta 1.5 s_lead 2450: attacks 2 dives 2 Q 0 (first at NaN s, s 2450) completions 0 aborts 2 ahead_at_end false contact_runs 0 excursion_ticks 0 min_centre_ds 6.95
+PLACE delta 1.5 s_lead 2500: attacks 3 dives 3 Q 0 (first at NaN s, s 2500) completions 0 aborts 2 ahead_at_end false contact_runs 0 excursion_ticks 0 min_centre_ds 5.70
+PLACE delta 1.5 s_lead 2550: attacks 2 dives 2 Q 0 (first at NaN s, s 2550) completions 0 aborts 2 ahead_at_end false contact_runs 0 excursion_ticks 0 min_centre_ds 5.54
+PLACE delta 1.5 s_lead 2600: attacks 2 dives 2 Q 0 (first at NaN s, s 2600) completions 0 aborts 2 ahead_at_end false contact_runs 0 excursion_ticks 0 min_centre_ds 5.45
+PLACE delta 1.5 s_lead 2650: attacks 1 dives 1 Q 0 (first at NaN s, s 2650) completions 0 aborts 1 ahead_at_end false contact_runs 0 excursion_ticks 0 min_centre_ds 5.51
+PLACE delta 1.5 s_lead 2700: attacks 0 dives 0 Q 0 (first at NaN s, s 2700) completions 0 aborts 0 ahead_at_end false contact_runs 0 excursion_ticks 0 min_centre_ds 5.49
+PLACE delta 1.5 s_lead 2750: attacks 1 dives 1 Q 0 (first at NaN s, s 2750) completions 0 aborts 0 ahead_at_end false contact_runs 0 excursion_ticks 0 min_centre_ds 6.45
+PLACE delta 1.5 s_lead 2800: attacks 2 dives 1 Q 0 (first at NaN s, s 2800) completions 0 aborts 0 ahead_at_end false contact_runs 0 excursion_ticks 0 min_centre_ds 5.38
+PLACE delta 1.5 s_lead 2850: attacks 0 dives 0 Q 0 (first at NaN s, s 2850) completions 0 aborts 0 ahead_at_end false contact_runs 0 excursion_ticks 0 min_centre_ds 4.84
+SUMMARY delta 1.5: Q in 0 of 10; placements with contact or excursion 1

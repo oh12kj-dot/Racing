@@ -1,0 +1,154 @@
+//! Overtaking v2 6.19 cheap check (measurement only, no behaviour change): the follower placed in
+//! the lead's tow at a 2.5 m bumper gap, both rolling at the reference profile speed, attack
+//! commits on, 10 placements along the straight before the hairpin, at 1.0 and 1.5 s/lap of
+//! pace advantage. Records per placement: attacks, Q reached, completion, contact, excursion.
+//!
+//! Run: `cargo test --release -p sim-core --test overtaking_placed -- --ignored --nocapture`.
+
+use sim_core::{DriverModel, RacingLine, VehicleId, World};
+use sim_math::Rng;
+use sim_track::load_track;
+use std::path::PathBuf;
+
+const LEAD_PACE: f64 = 0.3;
+const PACE_GRID: [f64; 8] = [0.0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1.0];
+const BUMPER_GAP_M: f64 = 2.5;
+const RUN_TICKS: u64 = 60 * 90;
+
+fn model(pace: f64) -> DriverModel {
+    DriverModel {
+        pace,
+        braking_skill: 1.0,
+        cornering_skill: 1.0,
+        error_rate: 0.0,
+        aggression: 1.0,
+        overtaking_skill: 1.0,
+        risk_tolerance: 0.5,
+        ..DriverModel::balanced()
+    }
+}
+
+fn base() -> World {
+    let track = load_track(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/tracks/aoyama_ring.track.json"),
+    )
+    .expect("Aoyama loads");
+    let mut w = World::new(track);
+    w.set_attack_commits_enabled(true);
+    w.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
+    w
+}
+
+/// Spawn cars `(pace, s, rolling)`.
+fn world(cars: &[(f64, f64, bool)]) -> World {
+    let mut w = base();
+    let race = Rng::from_seed(0x0E20_5000);
+    for (i, &(pace, s, rolling)) in cars.iter().enumerate() {
+        let s = w.track().wrap_s(s);
+        let line = w.racing_line().unwrap();
+        let t = line.trajectory().t_at(s);
+        let v = if rolling { line.speed_profile().v_at(s) * 0.97 } else { 0.0 };
+        let id = w
+            .spawn_with_driver_rolling(
+                sim_core::variants::variant_params(0),
+                s,
+                t,
+                model(pace),
+                sim_core::rng::driver_rng(&race, VehicleId(i)),
+                v,
+            )
+            .expect("spawn");
+        assert_eq!(id, VehicleId(i));
+    }
+    w
+}
+
+/// The third solo lap from a standing start.
+fn solo_lap(pace: f64) -> f64 {
+    let mut w = base();
+    let race = Rng::from_seed(0x0E20_5000);
+    let s = w.track().wrap_s(w.track().start_finish_s() - 52.0);
+    let t = w.racing_line().unwrap().trajectory().t_at(s);
+    w.spawn_with_driver(sim_core::variants::variant_params(0), s, t, model(pace), sim_core::rng::driver_rng(&race, VehicleId(0)))
+        .expect("spawn");
+    let mut start = None;
+    for tick in 0..60 * 400u64 {
+        w.step_sim_tick();
+        let l = w.vehicles()[0].laps_completed;
+        if l == 3 && start.is_none() {
+            start = Some(tick);
+        }
+        if l == 4 {
+            return (tick - start.unwrap()) as f64 / 60.0;
+        }
+    }
+    f64::NAN
+}
+
+#[test]
+#[ignore = "overtaking v2 6.19 cheap check"]
+fn placed_in_the_tow() {
+    let cal: Vec<(f64, f64)> = PACE_GRID.iter().map(|&p| (p, solo_lap(p))).collect();
+    let lead_lap = solo_lap(LEAD_PACE);
+    println!("LEAD solo lap {lead_lap:.2}");
+    let len = base().track().length();
+    let car_len = sim_core::variants::variant_params(0).dimensions.length;
+    let car_w = sim_core::variants::variant_params(0).dimensions.width;
+    for delta in [1.0, 1.5] {
+        let want = lead_lap - delta;
+        let mut pace = f64::NAN;
+        for k in 0..cal.len() - 1 {
+            let ((p0, t0), (p1, t1)) = (cal[k], cal[k + 1]);
+            if (want <= t0 && want >= t1) || (want >= t0 && want <= t1) {
+                pace = p0 + (p1 - p0) * (want - t0) / (t1 - t0);
+                break;
+            }
+        }
+        println!("DELTA {delta:.1} follower pace {pace:.3}");
+        let (mut n_q, mut n_bad) = (0, 0);
+        for k in 0..10 {
+            let s_lead = 2400.0 + 50.0 * k as f64;
+            let s_fol = s_lead - car_len - BUMPER_GAP_M;
+            let mut w = world(&[(LEAD_PACE, s_lead, true), (pace, s_fol, true)]);
+            let (mut contact_runs, mut in_contact, mut exc_ticks) = (0u32, false, 0u32);
+            let mut first_q: Option<u64> = None;
+            let mut min_ds = f64::INFINITY;
+            for tick in 0..RUN_TICKS {
+                w.step_sim_tick();
+                let (l, f) = (&w.vehicles()[0], &w.vehicles()[1]);
+                let ds = w.track().signed_delta_s(f.coord.s, l.coord.s);
+                let dt = (f.coord.t - l.coord.t).abs();
+                min_ds = min_ds.min(ds.abs());
+                let touching = ds.abs() < car_len && dt < car_w;
+                if touching && !in_contact {
+                    contact_runs += 1;
+                }
+                in_contact = touching;
+                if !w.track().is_within_limits(f.coord) || !w.track().is_within_limits(l.coord) {
+                    exc_ticks += 1;
+                }
+                let c = w.driver(VehicleId(1)).unwrap().engagement_status().counters;
+                if c.q_reached > 0 && first_q.is_none() {
+                    first_q = Some(tick);
+                }
+            }
+            let c = w.driver(VehicleId(1)).unwrap().engagement_status().counters;
+            let pos = |e: &sim_core::VehicleEntry| e.laps_completed as f64 * len + e.coord.s;
+            let ahead = pos(&w.vehicles()[1]) > pos(&w.vehicles()[0]);
+            let q = c.q_reached > 0;
+            n_q += u32::from(q);
+            n_bad += u32::from(contact_runs > 0 || exc_ticks > 0);
+            println!(
+                "PLACE delta {delta:.1} s_lead {s_lead:.0}: attacks {} dives {} Q {} (first at {:.1} s, s {:.0}) completions {} aborts {} ahead_at_end {ahead} contact_runs {contact_runs} excursion_ticks {exc_ticks} min_centre_ds {min_ds:.2}",
+                c.attack_entries,
+                c.dive_entries,
+                c.q_reached,
+                first_q.map_or(f64::NAN, |t| t as f64 / 60.0),
+                s_lead,
+                c.completions,
+                c.aborts,
+            );
+        }
+        println!("SUMMARY delta {delta:.1}: Q in {n_q} of 10; placements with contact or excursion {n_bad}");
+    }
+}
