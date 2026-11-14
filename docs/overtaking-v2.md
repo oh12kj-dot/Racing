@@ -838,6 +838,53 @@ is realistic. The coordinating session's explanation and the corrections Opus fo
 | Abort ticks with a lateral move toward the lead's line while \|ds\| < the sum of the half lengths | 0 |
 | Attacks that held M at the braking point and then aborted | ≤ 10 % |
 
+### 6.21 (a) the racing-proximity contract (Opus, 2026-11-14; the user said go; preregistered before any run)
+
+**Evidence that fixes the parts (placed-check trace, `PLACED_TRACE=1.5:2`):**
+- On the straight the follower sits 14-17 m centre behind: the pair time gap `0.20 - 0.10 r` holds it
+  there, and the S4 floor stops at the lead's speed, so it cannot close further in the tow.
+- A straight attack pulls out at once, loses the tow, and gains nothing: the pace limit `v_pace` binds
+  both cars, with about 1 m/s between them.
+- At the hairpin the parallel attack offset is clamped by the track. The reference line already runs at
+  the inside edge at the apex, so the lateral gap shrinks to about 0.6 m. The lines meet and the attack
+  aborts at 8-9 m centre.
+
+**Parts (all behind `set_attack_commits_enabled`; default races bitwise):**
+- **T, closing in the tow.** In Pressure, at a power-limited station, the pair time gap is
+  `H_TOW_S = 0.05 s` (bumper `D0 + 0.05 v`, about 5 m at 60 m/s): a driver tucks in on the gearbox.
+  Safety is unchanged (`v_safe`, ruling A).
+- **P, pull out late.** A straight-kind commit is allowed only when the next braking point is within
+  `T_PULL_S = 2.0 s` (`v * 2 s`). Dives are unchanged.
+- **I, an inside line with its own speed profile.** A derived trajectory (`Trajectory::derived`). In each
+  braking zone it moves to the inside white bound (the corner's curvature sign; corridor half-width
+  already included), starting from `L_IN_M = 120 m` before the braking point. It holds there to the
+  apex, then returns to the reference by the exit (smoothstep ramps). Everywhere else it equals the
+  reference. Its own `SpeedProfile::generate` gives its own braking point and apex speed. In Attack and
+  Alongside on the inside, the attacker's lateral target is this line, its speed limit is this profile,
+  and the late-braking factor applies as now.
+- **M, room earned (6.20).** The defender holds a room obligation only while M holds, from its turn-in
+  through the apex. M means the attacker's front axle (its nose minus 0.98 m) is at or ahead of the
+  lead's mirror (the lead's nose minus 1.9 m). That is, the attacker's nose is no more than 0.92 m behind
+  the lead's nose (centre `ds <= 0.92 m` for equal cars). `MIRROR_FROM_NOSE_M = 1.9` is an assumed
+  value. With room, the lead's lateral target is no further inside than the attacker's `t` plus the
+  required clearance, and never further outside than that. Room adds no speed cap.
+- **A, abort order.** In Abort, while `|ds| < sum_hl + 1 m`, the lateral target holds (no move toward the
+  lead's line). The speed target is at most the lead's speed minus 1 m/s until the bumper gap is
+  positive by 1 m; then the checked return.
+- **Pt, patience.** No new commit on the same lead within the same braking zone after an abort. The next
+  commit on it needs a bumper gap at commit at least 1 m smaller than the failed one, or a lap since.
+  After two aborts on the same lead within one lap, no commit on it for one lap.
+
+**Order and checks (each a falsifier; stop rule applies):**
+1. T+P, then the placed check. Falsifier: at 1.5 s/lap the median bumper gap at the hairpin braking
+   point is above 3 m.
+2. I, then the placed check. Falsifier: M reached in fewer than 5 of 10 at 1.5 s/lap.
+3. M, A and Pt, then fixtures S-03/04/09/10 and the placed check; then exploration `0x0E20_0019..1C`
+   (two mixed and two R2 races, arm All, control arm with the switch off). All rows of 6.12, 6.19 and
+   6.20 apply, unchanged.
+4. Two failures under this contract mean a whole-design review by Opus. The user is asked only to relax
+   a criterion or to accept a failing row.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter
