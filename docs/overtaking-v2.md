@@ -1925,6 +1925,37 @@ failed its sweep.
 
 This is a contract contradiction, so it goes back to Fable.
 
+### 6.45 SU window time-only (Fable APPROVED WITH NOTES); 3a rerun: failure 2 of 3a
+
+**Decision (Fable).** SU's window becomes `2.5 v <= d_start <= 3.5 v` (`T_SETUP_MIN_S` 2.5), which is step
+1's tested range. The fit term is deleted.
+
+**Rerun (evidence `plan-a-3a-2.txt`, live R2, `SCRIPT_NATURAL=1`).** In live mode the spawn does not
+depend on the trigger, so the three Pro/Am sets are identical runs: 10 unique runs.
+
+Refusals per placement:
+
+| Gate | Pro/Am (lead 0.35, follower 0.75) | Equal braking (1.0/1.0, Pro/Am pace gap) |
+|---|---|---|
+| Closer than 2.5 v | 166-287 | 23-321 |
+| `v_ok` | 64-88 | 8-102 |
+| Geometry | 0-25 | 0-34 |
+| SU commits | 0 in 10 | 3 in 10 |
+
+- Pro/Am: M 1 of 10, from an old dive.
+- Equal braking: each of the 3 SU commits waived `v_X` for 5-10 ticks, then aborted at turn-in (TI). No
+  contact, and the attacker ended behind each time; M 0 of 10.
+- The equal-braking arm is valid: it reaches a 15-20 m centre gap.
+
+**Reading.** V's lead prediction uses the Mirror model at `pair_k_b(risk)` (the ego's own risk). It does
+not know the lead's real, weaker braking. So V predicts no M for the Pro/Am pair (where a pass would
+work), but does predict it for a strong-braking equal pair (where it does not), which TI then aborts
+cleanly. That inverts the intended selection. It is the case 6.42's preregistered fallback (V on the
+lead's observed deceleration ratio) was written for.
+
+This is failure 2 of 3a, so a whole-contract review by Fable comes before any patch. The safety finding
+stands: TI's back-off worked in all 3 commits (0 contacts).
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter

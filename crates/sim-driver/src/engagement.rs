@@ -360,8 +360,8 @@ pub const SETUP_CENTRE_GAP_MAX_M: f64 = 21.0;
 pub const HEAVY_DROP_MPS: f64 = 25.0;
 /// Overtaking v2 6.42 SU: the braking point is at most this far ahead in time [s].
 pub const T_SETUP_S: f64 = 3.5;
-/// Overtaking v2 6.42 SU: the move must finish this long before the braking point [s].
-pub const SETUP_FIT_S: f64 = 1.5;
+/// Overtaking v2 6.45 SU: the braking point is at least this far ahead in time [s].
+pub const T_SETUP_MIN_S: f64 = 2.5;
 /// Overtaking v2 6.42 V: the margin on M of the prediction [m].
 pub const V_MARGIN_M: f64 = 1.5;
 /// Overtaking v2 6.42 TI: how early before the lead's turn-in the abort may come [s].
@@ -1363,7 +1363,9 @@ impl EngagementMachine {
         let offset = attack_offset(env.trajectory, track, s_lead, opp.t, sign, required);
         let offset = sign * (sign * offset).max(I_INSIDE_OFFSET_M);
         let l_att = offset_transition_length(offset - q_hold, v, env.reaction_time, env.envelope);
-        if d_start < l_att + v * SETUP_FIT_S {
+        // 6.45: the window is time-only, `T_SETUP_MIN_S v <= d_start` (the move may still be under
+        // way at the braking point; TI judges the outcome).
+        if d_start < v * T_SETUP_MIN_S {
             self.counters.setup_refusals[2] += 1;
             return false;
         }

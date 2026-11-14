@@ -306,7 +306,17 @@ fn scripted_inside_dive() {
             w.set_attack_commits_enabled(true);
             let race = Rng::from_seed(0x0E20_5000);
             for (i, (s, pace, brk, off)) in
-                [(s_lead, 0.3, 0.35, 0.0), (s_fol, pace_f, brk_f, if inline { 0.0 } else { 3.0 })].into_iter().enumerate()
+                {
+                // 6.45: `SCRIPT_BRK="lead,follower"` overrides the braking skills.
+                let (bl, bf) = std::env::var("SCRIPT_BRK")
+                    .ok()
+                    .and_then(|v| {
+                        let (a, b) = v.split_once(',')?;
+                        Some((a.parse().ok()?, b.parse().ok()?))
+                    })
+                    .unwrap_or((0.35, brk_f));
+                [(s_lead, 0.3, bl, 0.0), (s_fol, pace_f, bf, if inline { 0.0 } else { 3.0 })]
+            }.into_iter().enumerate()
             {
                 let line = w.racing_line().unwrap();
                 let t = line.trajectory().t_at(s) + off;
