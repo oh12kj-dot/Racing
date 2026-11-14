@@ -1,0 +1,33 @@
+SCRIPT delta 2.5 s_lead 3040: M Some((3.1166666666666667, 3216.423261930867)) min_ds -29.38 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 s_lead 3050: M Some((3.0833333333333335, 3223.36349130943)) min_ds -30.19 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 s_lead 3060: M Some((3.066666666666667, 3230.788254879064)) min_ds -30.00 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 s_lead 3070: M Some((3.1166666666666667, 3240.450402095438)) min_ds -29.87 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 s_lead 3080: M Some((3.05, 3244.7012224274154)) min_ds -29.80 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 s_lead 3090: M Some((2.933333333333333, 3246.855135550772)) min_ds -31.23 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 s_lead 3100: M Some((2.816666666666667, 3248.9508381233923)) min_ds -29.75 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 s_lead 3110: M Some((2.7333333333333334, 3252.1573159953755)) min_ds -29.92 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 s_lead 3120: M Some((2.6333333333333333, 3254.526714977625)) min_ds -29.81 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 2.5 s_lead 3130: M Some((2.5, 3255.797723221592)) min_ds -29.06 contact false excursion false first_vsafe_bind_s None
+SCRIPT SUMMARY delta 2.5: M in 10 of 10; contact 0; excursion 0
+SCRIPT delta 3.0 s_lead 3040: M Some((2.6333333333333333, 3191.2390209796417)) min_ds -31.42 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 3.0 s_lead 3050: M Some((2.6333333333333333, 3201.307695439658)) min_ds -31.61 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 3.0 s_lead 3060: M Some((2.65, 3211.59412168167)) min_ds -32.94 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 3.0 s_lead 3070: M Some((2.7333333333333334, 3224.3945049024637)) min_ds -33.17 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 3.0 s_lead 3080: M Some((2.683333333333333, 3230.0651024831973)) min_ds -33.45 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 3.0 s_lead 3090: M Some((2.6, 3234.018471361918)) min_ds -33.61 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 3.0 s_lead 3100: M Some((2.5, 3237.130797846934)) min_ds -34.96 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 3.0 s_lead 3110: M Some((2.45, 3242.0931599992414)) min_ds -32.19 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 3.0 s_lead 3120: M Some((2.35, 3244.8257523560824)) min_ds -31.27 contact false excursion false first_vsafe_bind_s None
+SCRIPT delta 3.0 s_lead 3130: M Some((2.283333333333333, 3248.6624113779903)) min_ds -30.98 contact false excursion false first_vsafe_bind_s None
+SCRIPT SUMMARY delta 3.0: M in 10 of 10; contact 0; excursion 0
+SCRIPT delta ctl-equal s_lead 3040: M None min_ds 3.72 contact true excursion false first_vsafe_bind_s Some(3285.0569999144163)
+SCRIPT delta ctl-equal s_lead 3050: M None min_ds 3.85 contact true excursion false first_vsafe_bind_s Some(3281.9828549730123)
+SCRIPT delta ctl-equal s_lead 3060: M None min_ds 4.28 contact false excursion false first_vsafe_bind_s Some(3281.639925374217)
+SCRIPT delta ctl-equal s_lead 3070: M None min_ds 4.74 contact false excursion false first_vsafe_bind_s Some(3282.2998049743455)
+SCRIPT delta ctl-equal s_lead 3080: M None min_ds 4.42 contact false excursion false first_vsafe_bind_s Some(3281.31922924377)
+SCRIPT delta ctl-equal s_lead 3090: M None min_ds 3.89 contact true excursion false first_vsafe_bind_s Some(3279.265424768021)
+SCRIPT delta ctl-equal s_lead 3100: M None min_ds 3.67 contact true excursion false first_vsafe_bind_s Some(3282.6057951480957)
+SCRIPT delta ctl-equal s_lead 3110: M None min_ds 3.73 contact true excursion false first_vsafe_bind_s Some(3282.689999087157)
+SCRIPT delta ctl-equal s_lead 3120: M None min_ds 3.89 contact true excursion false first_vsafe_bind_s Some(3282.669907748881)
+SCRIPT delta ctl-equal s_lead 3130: M None min_ds 3.84 contact true excursion false first_vsafe_bind_s Some(3283.357728247326)
+SCRIPT SUMMARY delta ctl-equal: M in 0 of 10; contact 7; excursion 0

@@ -1250,6 +1250,79 @@ structural:
 Further widening the spread would not help. The next direction (build the inside line and its dive, or
 stop overtaking v2) is the user's call.
 
+### 6.30 Fable review: the three causes are one chain; one scripted check, then stop unless it passes (Opus APPROVED WITH NOTES)
+
+**Fable's reading:**
+1. **The in-path bound under braking is correct.** It sets the starting distance: in Pressure the
+   follower enters the hairpin zone 7-14 m bumper back. M needs the bumper gap plus 3.8 m.
+2. **The clamped parallel offset is the root of the attack failure.** A conflict station always exists
+   before the apex, so `v_X` stays armed until Q.
+3. **The mirror back-off follows from M not being earned.**
+4. **A braking difference and an attacker free of `v_X` have never been run together.** V and V2 ran with
+   braking skill 1.0 for both cars.
+
+Building I is 5-6 Opus gates in `sim-driver` (a large frozen implementation). Fable's estimate of the
+chance of the full target is 5-10 %; 11 preregistered pass rows have failed since 6.17.
+
+**Opus verdict: APPROVED WITH NOTES.** Opus checked that `World::set_lateral_offset_target` and
+`driver_mut_for_tests` are public. Notes:
+1. Run only the scripted check below; do not build I.
+2. To keep the upper bound clean, the follower starts already pulled out to the inside (not in the lead's
+   path), 5 m bumper back.
+3. The follower's commits are off, so it has no `v_X`.
+4. The lead has the switch on (mirror room, A).
+
+**Scripted check (preregistered, harness only, 0 gates):**
+- Lead: pace 0.3, braking 0.35. Follower: braking 0.75, at pace 0.795 (2.5 s/lap) and 0.947 (3.0 s/lap),
+  the 6.29 calibration.
+- The follower is placed 5 m bumper behind and +3 m to the inside of the left hairpin. The lead is at
+  s 3040 to 3130 in 10 m steps, 0.9-2.5 s before the braking point at 3188. Both cars roll at the
+  profile speed. The follower's lateral target holds +3 m until s 3350.
+- M is computed in the harness: centre `ds <= 0.92 m` and lateral gap of at least a car width, before
+  the lead passes s 3300.
+
+| Outcome | Row |
+|---|---|
+| Pass | M in at least 5 of 10 at 2.5 s/lap; no contact; excursion in at most 1 |
+| Falsifier | M in fewer than 2 of 10 at 3.0 s/lap: no attack logic can pass in the braking zone; stop (b) |
+| In between | Opus reads the trace; building I still means stopping to report (large frozen implementation) |
+
+**Result (`scripted_inside_dive` in `overtaking_placed.rs`; evidence `scripted-630.txt`): the pass row
+is met.**
+
+| Case | M | Contact | Excursion |
+|---|---|---|---|
+| 2.5 s/lap | 10 of 10 | 0 | 0 |
+| 3.0 s/lap | 10 of 10 | 0 | 0 |
+| Control (equal drivers, `SCRIPT_CONTROL=1`) | 0 of 10 | 7 | 0 |
+
+- At 2.5 s/lap, M comes at the lead's station 3216-3256 (before the apex), 2.5-3.1 s after the
+  placement.
+- In both delta cases the follower ends about 30 m ahead (minimum `ds` about -30 m): a completed pass on
+  the inside with no contact.
+- `v_safe` from the lead never binds.
+- The control has the same pace and braking as the lead (0.3/0.35). The minimum centre gap is 3.7-4.7 m,
+  and `v_safe` binds from about s 3280.
+- So the check discriminates: the pass comes from the braking-skill gap, not from the setup.
+
+**What this shows.** With the attacker already on the inside and no `v_X`, a real Pro/Am braking gap
+(0.75 against 0.35) earns M before the lead's turn-in every time.
+
+The missing parts are the attack logic, not the physics or the safety bounds:
+- moving to the inside before the braking point (today's parallel offset is clamped at the apex);
+- `v_X` armed until Q (it should give way when M is earned, which is V of 6.23).
+
+**Caution from the control.** With the follower held on the inside without M (scripted, no abort), the
+lead turned in and touched it in 7 of 10 placements. The harness's contact test is a coarse box test.
+- Real rules make this the attacker's fault: without M it must back off. A covers that, but it has not
+  been raced.
+- Whether the lead's side clearance should still avoid the car is a safety question to settle before
+  any build.
+
+**Stop (instruction).** Building I and V is a large implementation in frozen `sim-driver` (5-6 Opus
+gates), so the work stops here and is reported. Fable's estimate for the full target along this
+direction was 5-10 % before this check; the check removes its first risk (about 40 %).
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter

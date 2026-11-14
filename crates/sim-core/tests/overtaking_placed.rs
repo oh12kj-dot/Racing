@@ -216,3 +216,86 @@ fn placed_in_the_tow() {
         println!("SUMMARY delta {delta:.1}: M in {n_m} of 10; Q in {n_q} of 10; placements with contact or excursion {n_bad}");
     }
 }
+
+/// Overtaking v2 6.30 scripted check: the follower already pulled out to the inside of the left
+/// hairpin (+3 m), 5 m bumper behind, commits off (no `v_X`); the lead with the switch on. Does a
+/// braking-skill gap put the follower's front axle at the lead's mirror (M) before s 3300?
+#[test]
+#[ignore = "overtaking v2 6.30 scripted check"]
+fn scripted_inside_dive() {
+    let mk = |pace: f64, braking: f64| DriverModel {
+        braking_skill: braking,
+        ..model(pace)
+    };
+    let car_len = sim_core::variants::variant_params(0).dimensions.length;
+    let car_w = sim_core::variants::variant_params(0).dimensions.width;
+    let control = std::env::var("SCRIPT_CONTROL").is_ok();
+    let cases: Vec<(&str, f64, f64)> = if control {
+        vec![("ctl-equal", 0.3, 0.35)]
+    } else {
+        vec![("2.5", 0.795, 0.75), ("3.0", 0.947, 0.75)]
+    };
+    for (label, pace_f, brk_f) in cases {
+        let (mut n_m, mut n_contact, mut n_exc) = (0, 0, 0);
+        for k in 0..10 {
+            let s_lead = 3040.0 + 10.0 * k as f64;
+            let s_fol = s_lead - car_len - 5.0;
+            let mut w = base();
+            w.set_attack_commits_enabled(true);
+            let race = Rng::from_seed(0x0E20_5000);
+            for (i, (s, pace, brk, off)) in
+                [(s_lead, 0.3, 0.35, 0.0), (s_fol, pace_f, brk_f, 3.0)].into_iter().enumerate()
+            {
+                let line = w.racing_line().unwrap();
+                let t = line.trajectory().t_at(s) + off;
+                let v = line.speed_profile().v_at(s) * 0.97;
+                w.spawn_with_driver_rolling(
+                    sim_core::variants::variant_params(0),
+                    s,
+                    t,
+                    mk(pace, brk),
+                    sim_core::rng::driver_rng(&race, VehicleId(i)),
+                    v,
+                )
+                .expect("spawn");
+            }
+            w.driver_mut_for_tests(VehicleId(1)).unwrap().set_attack_commits_enabled(false);
+            w.set_lateral_offset_target(VehicleId(1), 3.0);
+            let (mut m_at, mut contact, mut exc, mut min_ds) = (None, false, false, f64::INFINITY);
+            let mut first_bind: Option<f64> = None;
+            for tick in 0..60 * 12u64 {
+                w.step_sim_tick();
+                if w.vehicles()[1].coord.s > 3350.0 {
+                    w.set_lateral_offset_target(VehicleId(1), 0.0);
+                }
+                let (l, f) = (&w.vehicles()[0], &w.vehicles()[1]);
+                let ds = w.track().signed_delta_s(f.coord.s, l.coord.s);
+                let dt = (f.coord.t - l.coord.t).abs();
+                min_ds = min_ds.min(ds);
+                if ds.abs() < car_len && dt < car_w {
+                    contact = true;
+                }
+                if !w.track().is_within_limits(f.coord) {
+                    exc = true;
+                }
+                let d = w.driver(VehicleId(1)).unwrap();
+                if first_bind.is_none() && d.safe_bound().1 == Some(0) && d.safe_bound().0 < f.vehicle.state().forward_speed() {
+                    first_bind = Some(f.coord.s);
+                }
+                if m_at.is_none() && l.coord.s < 3300.0 && ds <= 0.92 && dt >= car_w {
+                    m_at = Some((tick as f64 / 60.0, l.coord.s));
+                }
+                if l.coord.s > 3420.0 {
+                    break;
+                }
+            }
+            n_m += u32::from(m_at.is_some());
+            n_contact += u32::from(contact);
+            n_exc += u32::from(exc);
+            println!(
+                "SCRIPT delta {label} s_lead {s_lead:.0}: M {m_at:?} min_ds {min_ds:.2} contact {contact} excursion {exc} first_vsafe_bind_s {first_bind:?}"
+            );
+        }
+        println!("SCRIPT SUMMARY delta {label}: M in {n_m} of 10; contact {n_contact}; excursion {n_exc}");
+    }
+}
