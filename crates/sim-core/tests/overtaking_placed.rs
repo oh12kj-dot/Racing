@@ -334,6 +334,16 @@ fn scripted_inside_dive() {
             // 6.44 step 3a: `SCRIPT_NATURAL=1` keeps the follower's commits on and lets its own set-up
             // commit (SU) pull out; the harness only starts counting at `x_pull`.
             let natural = std::env::var("SCRIPT_NATURAL").is_ok();
+            if std::env::var("SCRIPT_N_CS_OFF").is_ok() {
+                w.driver_mut_for_tests(VehicleId(1)).unwrap().set_setup_station_abort_off_for_tests(true);
+            }
+            let hold = natural && std::env::var("SCRIPT_NATURAL_HOLD").is_ok();
+            if hold {
+                w.driver_mut_for_tests(VehicleId(1)).unwrap().pause_attack_commits_for_tests(true);
+            }
+            if std::env::var("SCRIPT_N_TI_OFF").is_ok() {
+                w.driver_mut_for_tests(VehicleId(1)).unwrap().set_setup_ti_off_for_tests(true);
+            }
             if natural {
             } else if std::env::var("SCRIPT_SWITCH_ON").is_ok() {
                 w.driver_mut_for_tests(VehicleId(1)).unwrap().pause_attack_commits_for_tests(true);
@@ -364,6 +374,7 @@ fn scripted_inside_dive() {
                 x - 6.0 // 6.41 S_D_LEAD_M
             };
             let mut contact_m_early = false;
+            let mut m_by_sd: Option<f64> = None;
             let mut prev_l_s = w.vehicles()[0].coord.s;
             let mut last_obs: Option<[f64; 7]> = None;
             let mut last_sd = f64::NAN;
@@ -410,6 +421,9 @@ fn scripted_inside_dive() {
                     pull_info = format!("pull ds {ds_p:.2} belief {bel:?}");
                     if !natural {
                         w.set_lateral_offset_target(VehicleId(1), script_off());
+                    }
+                    if hold {
+                        w.driver_mut_for_tests(VehicleId(1)).unwrap().pause_attack_commits_for_tests(false);
                     }
                     pulled = true;
                 }
@@ -508,6 +522,9 @@ fn scripted_inside_dive() {
                 if first_bind.is_none() && d.safe_bound().1 == Some(0) && d.safe_bound().0 < f.vehicle.state().forward_speed() {
                     first_bind = Some(f.coord.s);
                 }
+                if m_by_sd.is_none() && pulled && l.coord.s < s_d && ds <= 0.92 && dt >= car_w {
+                    m_by_sd = Some(l.coord.s);
+                }
                 if m_at.is_none() && pulled && l.coord.s < 3300.0 && ds <= 0.92 && dt >= car_w {
                     m_at = Some((tick as f64 / 60.0, l.coord.s));
                 }
@@ -529,7 +546,7 @@ fn scripted_inside_dive() {
             n_contact += u32::from(contact);
             n_exc += u32::from(exc);
             println!(
-                "SCRIPT delta {label} gap {gap0} inline {inline} s_lead {s_lead:.0}: M {m_at:?} min_ds {min_ds:.2} contact {contact} excursion {exc} first_vsafe_bind_s {first_bind:?} runin_valid {valid_r} {pull_info} gate_miss_ticks {gate_miss} s_d {s_d:.0} contact_m_early {contact_m_early} lead_first_1s_dev {lead_dev:.2} max_decel {lead_decel:.2} valid {}", lead_dev <= 1.0 && lead_decel <= 3.0
+                "SCRIPT delta {label} gap {gap0} inline {inline} s_lead {s_lead:.0}: M {m_at:?} min_ds {min_ds:.2} contact {contact} excursion {exc} first_vsafe_bind_s {first_bind:?} runin_valid {valid_r} {pull_info} gate_miss_ticks {gate_miss} m_by_sd {m_by_sd:?} s_d {s_d:.0} contact_m_early {contact_m_early} lead_first_1s_dev {lead_dev:.2} max_decel {lead_decel:.2} valid {}", lead_dev <= 1.0 && lead_decel <= 3.0
             );
         }
         println!("SCRIPT SUMMARY delta {label} gap {gap0} inline {inline}: M in {n_m} of 10; contact {n_contact}; excursion {n_exc}");

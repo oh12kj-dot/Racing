@@ -652,6 +652,10 @@ pub(crate) struct EngagementMachine {
     setup_aborts: VecDeque<f64>,
     /// 6.48 Pt: no set-up commit before this odometer reading.
     setup_blocked_until: f64,
+    /// 6.49 (tests-only hook): TI off for set-up attacks.
+    ti_off_for_tests: bool,
+    /// 6.49 (tests-only hook): the conflict-station abort off for set-up attacks.
+    cs_off_for_tests: bool,
 }
 
 /// 6.47 step 0: one braking observation of the car ahead in a heavy zone.
@@ -694,10 +698,21 @@ impl EngagementMachine {
             patience: Vec::new(),
             setup_aborts: VecDeque::new(),
             setup_blocked_until: 0.0,
+            ti_off_for_tests: false,
+            cs_off_for_tests: false,
         }
     }
 
     /// Overtaking v2 S5 (docs/overtaking-v2.md 6.15).
+    /// 6.49 (tests-only hook): TI off for set-up attacks.
+    pub(crate) fn set_cs_off_for_tests(&mut self, on: bool) {
+        self.cs_off_for_tests = on;
+    }
+
+    pub(crate) fn set_ti_off_for_tests(&mut self, on: bool) {
+        self.ti_off_for_tests = on;
+    }
+
     pub(crate) fn set_live_abort(&mut self, on: bool) {
         self.live_abort = on;
     }
@@ -1833,7 +1848,7 @@ impl EngagementMachine {
                 };
                 // Overtaking v2 6.42 TI: a set-up attack without M aborts at the lead's turn-in, or
                 // a second before it once M is no longer predicted while overlapping.
-                let ti = st.setup && !st.m_seen && !m_now && {
+                let ti = !self.ti_off_for_tests && st.setup && !st.m_seen && !m_now && {
                     let d_sd = track.signed_delta_s(track.wrap_s(s + ds), st.s_d);
                     // 6.48 C: the current perceived closing extrapolated over the lead's time to
                     // `s_d` must reach M's longitudinal condition.
@@ -1846,7 +1861,8 @@ impl EngagementMachine {
                     st.ti_abort = true;
                     self.counters.aborts_turn_in = self.counters.aborts_turn_in.saturating_add(1);
                 }
-                let aborting = anomalous || ti || (st.abort_remaining <= 0.0 && !q && lines_met);
+                let cs = st.abort_remaining <= 0.0 && !q && lines_met && !(st.setup && self.cs_off_for_tests);
+                let aborting = anomalous || ti || cs;
                 if aborting && st.setup {
                     // 6.48 Pt: a set-up commit that ended without M.
                     let lap = track.length();

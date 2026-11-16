@@ -2063,6 +2063,80 @@ The rule allows no further patch. The next direction is the user's.
 **Behind the switch (default races unchanged by construction):** T, P (prediction release), M room, A,
 W1, SU, TI, Pt, V telemetry, the braking observation, and the fast-transition hook (no-op).
 
+### 6.49 Isolation study approved by the user; Fable's design (Fable APPROVED WITH NOTES)
+
+Plan A stays closed. The user approved isolating 6.48's unresolved difference ("Fable に差を調べさせる").
+
+**Step 0, from existing evidence: the two arms were judged against different deadlines.**
+- The harness counts M until the lead reaches s 3300. TI aborts a set-up attack at `s_d` 3260.
+- In `plan-a-r2.txt` the scripted M stations are 3250.3, 3250.9 and 3261.7-3284.2. Only 2 M per set come
+  before 3260 (2/9, 2/10, 2/10).
+- Natural `min_ds` is 5.4-8.3 m, so the early TI clause never fired: the aborts were the `d_sd <= 0`
+  clause.
+
+So judged at TI's deadline, the scripted pull-out scores about 2 of 10. The TI station is the leading
+candidate, still to be confirmed from the natural end.
+
+**Rows.**
+- A single swap that brings natural to M >= 8/10 in both Pro/Am sets, or cuts scripted to <= 2/10, names
+  the cause.
+- Contacts (6.43 row: at most 1 in 40) and excursions (row: 0) are recorded but do not gate the
+  isolation.
+
+**Order, one variable each:**
+1. D1: trace both baselines (M before `s_d` and before 3300).
+2. N-TI: natural with TI off.
+3. N-HOLD: natural with commits held until the pull station.
+4. S-OWN: scripted with an engagement-owned target.
+5. N-OFF: the offset.
+6. N-CS: conflict-station abort off.
+
+Hooks are tests-only (`*_for_tests`, default no-op).
+
+**Fix if the TI deadline is the cause (F1, behind the switch).** At `s_d` a set-up attack continues only
+if it overlaps (`ds <= sum_hl`) and the measured-closing clause, extrapolated to the conflict station
+`s_x` instead of `s_d`, reaches M's longitudinal condition. Otherwise it aborts at `s_d` as now. The
+conflict-station abort stays as the hard end; no new constant.
+
+**Stop conditions:** no single swap meets a row (cause not isolated), or the fix fails twice.
+
+### 6.50 Isolation results: no single cause; both deadlines together (evidence `iso-649.txt`)
+
+M counts the follower's front axle reaching the lead's mirror. "By s_d" means before the lead's turn-in
+`s_d` (3260); "by 3300" is the harness's later cut-off.
+
+| Swap (one variable unless noted) | Pro/Am M by s_d (by 3300) | Contacts | Excursions |
+|---|---|---|---|
+| D1 scripted baseline | 2/10 (9/10) | 2 | 0 |
+| D1 natural baseline | 1/10 and 0/10 (1, 0) | 0 | 1 |
+| N-TI: TI off | 1/10 and 0/10 | 0 | 1 |
+| N-HOLD: commits held until the pull station | 0/10 and 0/10; SU never fired (window passed) | 0 | 0 |
+| N-CS: conflict-station abort off (TI on) | 1/10 and 0/10 | 0 | 1 |
+| N-CS + N-TI: both off (two variables) | 9/10 and 7/10 (10, 9) | 1 and 3 | 0 and 2 |
+| Equal arm, both off | 6/10 and 2/10 (10, 4) | 1 | 3 |
+
+**Reading.**
+- Step 1's "M 9/10/10" was judged by s 3300. At TI's deadline (`s_d`) the scripted pull-out scored
+  2/10. So step 1 did not show that the move earns M before the lead's turn-in.
+- The natural SU is ended by two deadlines, each sufficient: TI at `s_d` and the conflict-station
+  abort. Removing either alone changes nothing; removing both gives M mostly after `s_d`.
+- With both removed, the safety rows fail: 4 contacts in 20 Pro/Am runs (row: at most 1 in 40) and 2
+  excursions (row: 0).
+- The equal arm then reaches M too (10/10 by 3300), so the selection by braking skill is lost.
+- The M that comes after the lead's turn-in is exactly what the 6.20 realism rule forbids. Without M
+  before turn-in it is the lead's corner.
+
+**Verdict: no single swap meets a row, so the cause is not isolated to one variable.** Per the user's
+stop condition this is reported.
+
+The evidence says the set-up move, even with a Pro/Am braking gap, earns M only after the lead's
+turn-in. That is consistent with F2: the braking difference is too small to be alongside by the lead's
+turn-in from a 12-21 m Pressure gap.
+
+Hooks added (tests only, default off): `set_setup_ti_off_for_tests`,
+`set_setup_station_abort_off_for_tests`; harness `SCRIPT_N_TI_OFF`, `SCRIPT_N_CS_OFF`,
+`SCRIPT_NATURAL_HOLD`, `m_by_sd`.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter

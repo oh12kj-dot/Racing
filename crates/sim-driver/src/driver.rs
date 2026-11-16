@@ -1355,6 +1355,16 @@ impl Driver {
         self.last_p_debug
     }
 
+    /// Overtaking v2 6.49 (test hook): the conflict-station abort off for set-up attacks.
+    pub fn set_setup_station_abort_off_for_tests(&mut self, on: bool) {
+        self.engagement.set_cs_off_for_tests(on);
+    }
+
+    /// Overtaking v2 6.49 (test hook): TI off for set-up attacks.
+    pub fn set_setup_ti_off_for_tests(&mut self, on: bool) {
+        self.engagement.set_ti_off_for_tests(on);
+    }
+
     /// Overtaking v2 6.36 (test hook): pause only the attack commits, keeping the overtaking
     /// switch's other parts (T, S4, P, the mirror rule) as set.
     pub fn pause_attack_commits_for_tests(&mut self, paused: bool) {
