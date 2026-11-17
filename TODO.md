@@ -106,7 +106,7 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 - [x] （上の「診断済み」で原因特定、lock release で対処）Stage C窓外でteleport 117件・wheel out 18,790 car-tick・投影非収束多数（青旗非帰属）。上記ヘアピン非収束と合わせevidence-firstで調査。
 
-- [ ] 青旗なしでもヘアピン（s≈3,300m、v≈17m/s）で車輪接地点のworld_to_trackが8反復で非収束（v2 fixture証拠）。sim-core ground/sim-trackの既存挙動。evidence-firstで別途調査。
+- [x] （解消: Phase 5 Amendment 7 の Newton fallback。9回目の受け入れ 25 本 x 60 分（target/pb2-accept-ov9、2026-11-14）で ref/wheel の非収束 0、teleport 0。固定点ループは上限 8 回に達するが fallback で収束）青旗なしでもヘアピン（s≈3,300m、v≈17m/s）で車輪接地点のworld_to_trackが8反復で非収束（v2 fixture証拠）。sim-core ground/sim-trackの既存挙動。evidence-firstで別途調査。
 
 ## M-B / F-4-7-15 再評価
 
