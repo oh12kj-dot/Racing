@@ -10,8 +10,8 @@ use crate::blue_flag::{BlueFlagSignal, BlueFlagStatus, BlueFlagTransport};
 use crate::controller::Controller;
 use crate::dash::{DashDelay, DashReading};
 use crate::decision::{
-    centreline_curvature, flagged, near_hazard, queue_cap, time_gap, Decision, DriverIntent, EyePass,
-    EyeSteer, HazardContext, RetireStop,
+    centreline_curvature, flagged, near_hazard, pedal_cut, queue_cap, time_gap, Decision,
+    DriverIntent, EyePass, EyeSteer, HazardContext, RetireStop,
 };
 use crate::engagement::{
     AttackEnv, EngagementBelief, EngagementInput, EngagementMachine, EngagementStatus, Pressure,
@@ -582,8 +582,42 @@ impl Driver {
             transition_len: &hz_transition_len,
             release_predicted: None,
         };
+        // REJOIN-1: off the track (or spun at low speed) the rejoin owns the steering and caps
+        // the speed. `None` without an entry condition (bitwise unchanged).
+        // In the pit's box area REJOIN is off (procedure contract section 6).
+        let pit_box_area = pit_cmd.is_some_and(|c| c.box_area);
+        if pit_box_area && self.rejoin.active() {
+            self.rejoin.end_episode();
+        }
+        let rejoin_cmd = (!pit_box_area)
+            .then(|| {
+                self.rejoin.update(
+                    &RejoinInput {
+                        tick: obs.sim_tick,
+                        grip: self.last_grip.map(|g| g.g_plan),
+                        perceived: &perceived,
+                        track: obs.track,
+                        corridor: obs.corridor,
+                        trajectory: obs.trajectory,
+                        half_length: obs.ego_half_length,
+                        half_width: obs.ego_half_width,
+                        rear_slip: obs.state.wheels[WheelIndex::RearLeft as usize]
+                            .slip_ratio
+                            .abs()
+                            .max(
+                                obs.state.wheels[WheelIndex::RearRight as usize]
+                                    .slip_ratio
+                                    .abs(),
+                            ),
+                    },
+                    view.relative_cars(obs.track),
+                )
+            })
+            .flatten();
         // The low-speed pass by eye (A1.3). The retiring car does not pass anything.
-        let eye_cmd = if any_hazard && retire.is_none() {
+        // REJOIN owns the steering and the car's state when it is active (A3.5): the pass ends and
+        // gives no command, no cap and no aim.
+        let eye_cmd = if any_hazard && retire.is_none() && rejoin_cmd.is_none() {
             self.eye
                 .step(&view, &perceived, &stabilise, &hz_entry_path, &hazard_ctx)
         } else {
@@ -742,39 +776,7 @@ impl Driver {
         // No passing in a yellow zone (A2.3): every car ahead in the zone is followed under a
         // worst-case law, at any lateral position. The retiring car follows nobody.
         let queue_cap = (any_hazard && retire.is_none())
-            .then(|| queue_cap(&view, s_p, v_p, tau, &hazard_ctx))
-            .flatten();
-        // REJOIN-1: off the track (or spun at low speed) the rejoin owns the steering and caps
-        // the speed. `None` without an entry condition (bitwise unchanged).
-        // In the pit's box area REJOIN is off (procedure contract section 6).
-        let pit_box_area = pit_cmd.is_some_and(|c| c.box_area);
-        if pit_box_area && self.rejoin.active() {
-            self.rejoin.end_episode();
-        }
-        let rejoin_cmd = (!pit_box_area)
-            .then(|| {
-                self.rejoin.update(
-                    &RejoinInput {
-                        tick: obs.sim_tick,
-                        grip: self.last_grip.map(|g| g.g_plan),
-                        perceived: &perceived,
-                        track: obs.track,
-                        corridor: obs.corridor,
-                        trajectory: obs.trajectory,
-                        half_length: obs.ego_half_length,
-                        half_width: obs.ego_half_width,
-                        rear_slip: obs.state.wheels[WheelIndex::RearLeft as usize]
-                            .slip_ratio
-                            .abs()
-                            .max(
-                                obs.state.wheels[WheelIndex::RearRight as usize]
-                                    .slip_ratio
-                                    .abs(),
-                            ),
-                    },
-                    view.relative_cars(obs.track),
-                )
-            })
+            .then(|| queue_cap(&view, s_p, v_p, tau, perceived.t, obs.ego_id, &hazard_ctx))
             .flatten();
         // BlueFlag yielding state machine (B2-3). Without a signal it is Idle and
         // returns `YieldOutput::NONE` without touching anything.
@@ -934,6 +936,15 @@ impl Driver {
         .into_iter()
         .flatten()
         .reduce(f64::min);
+        // The flagged caps alone (A3.6): the eye cap, the approach/yellow cap and the queue cap.
+        let hz_pedal_cap = [
+            eye_cmd.map(|e| e.cap),
+            near_hazard.and_then(|h| h.cap),
+            queue_cap,
+        ]
+        .into_iter()
+        .flatten()
+        .reduce(f64::min);
         self.planner.set_speed_cap(match pit_cap {
             Some(p) => Some(speed_cap.map_or(p, |c| c.min(p))),
             None => speed_cap,
@@ -1016,6 +1027,16 @@ impl Driver {
             &mut self.rng_precision,
             obs.own_aero_wake,
         );
+        // Flagged caps at the pedals (docs/stopped-car-on-track.md A3.6): the eye, approach/yellow
+        // and queue caps are Planner targets; an overshoot is cut here, the way a driver lifts and
+        // dabs the brake under a yellow. Not the retiring car, REJOIN or the pit. `None` (and
+        // nothing touched) without a flag.
+        if let Some(v_hz) = hz_pedal_cap {
+            if rejoin_cmd.is_none() && pit_cmd.is_none() && retire.is_none() {
+                (input.throttle, input.brake) =
+                    pedal_cut(stabilise.speed, v_hz, input.throttle, input.brake);
+            }
+        }
         // Front-lock release (docs/phase-4-lock-release.md): the driver feels a front
         // lock-up (true slip, read-only from the state, 3-tick tactile delay) and lifts
         // the pedal. Applied after every Controller cap / rate limit; only lowers.
@@ -1097,7 +1118,13 @@ impl Driver {
         // The track-frame tracker (docs/stopped-car-on-track.md A1.3, A1.4): the pass by eye round a
         // standing flagged car and the retiring car's approach to the park side. It alone steers
         // the car then, like the lane bypass. `None` without a flag.
-        if let Some(aim) = retire.and_then(|r| r.aim_t).or(eye_cmd.map(|e| e.aim_t)) {
+        // REJOIN keeps the steering while it is active (A3.5).
+        let track_aim = if rejoin_cmd.is_none() {
+            retire.and_then(|r| r.aim_t).or(eye_cmd.map(|e| e.aim_t))
+        } else {
+            None
+        };
+        if let Some(aim) = track_aim {
             let s = obs.track.wrap_s(stabilise.s);
             let psi = wrap_angle(stabilise.heading_error + obs.trajectory.heading_offset_at(s));
             input.steer = self.eye_steer.steer(

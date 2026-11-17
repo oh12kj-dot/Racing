@@ -9,7 +9,9 @@ use sim_math::DetMath;
 
 mod hazard;
 pub(crate) use hazard::eye::centreline_curvature;
-pub(crate) use hazard::{flagged, near_hazard, queue_cap, EyePass, EyeSteer, RetireStop};
+pub(crate) use hazard::{
+    flagged, near_hazard, pedal_cut, queue_cap, EyePass, EyeSteer, RetireStop,
+};
 
 use crate::interaction::{
     bumper_gap, look_ahead, predicted_drift, required_decel, GapLaw, Interaction, PathCtx,

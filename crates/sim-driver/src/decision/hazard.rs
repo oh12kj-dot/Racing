@@ -16,7 +16,7 @@
 use super::{
     candidate_geom, w_obj, CandidateGeom, HazardContext, LAT_FEAS_STEP_M, W_CLEAR_MARGIN_M,
 };
-use crate::interaction::{bumper_gap, look_ahead, safe_speed, PathCtx};
+use crate::interaction::{bumper_gap, look_ahead, PathCtx, D0_M};
 use crate::perception::PerceivedCar;
 use crate::planner::offset_transition_length;
 use crate::traffic_view::TrafficView;
@@ -51,6 +51,9 @@ const A_YELLOW: f64 = 4.0;
 const YELLOW_STATION_STEP_M: f64 = 5.0;
 /// Deceleration of the worst-case following law in a yellow zone [m/s^2] (A2.3).
 const A_QUEUE: f64 = 4.0;
+/// A car overlapping the ego in station whose centre is ahead is followed at its speed less this
+/// [m/s] (A3.3).
+const V_DROP: f64 = 1.0;
 /// A slow car this far upstream of a flagged car is the tail of a long queue [m] (A2.3).
 const QUEUE_TAIL_M: f64 = 400.0;
 /// The yellow cap: this fraction of the reference speed profile.
@@ -496,19 +499,26 @@ pub(crate) fn near_hazard(
     NearHazard { cap, yellow }
 }
 
-/// No passing in a yellow zone (A2.3; the ego is not the retiring car). Every running car `c`
-/// ahead with a positive bumper gap within `look_ahead(v)`, at any lateral position, whose centre
-/// is inside the track limits at its station, is a car to follow when the ego is in a yellow zone
-/// (`ds_H` in `[-50, +200]`) or `c` is: `ds_H - c.ds` in `[-50, +200]`, or in `(+200, +400]` with
-/// `c.s_dot < 0.5 v_profile(s_c)` (the tail of a long queue). Then
-/// `v <= sqrt(max(0, v_c)^2 + 2 A_Q max(0, g - D0 - v tau))`, the minimum over such cars. A
-/// flagged car, a car off the track (or in the pit lane) and a car alongside (`g <= 0`) are not
+/// No passing in a yellow zone (A2.3, in the station frame by A3.2, no overlap by A3.3; the ego
+/// is not the retiring car). A running car `c` ahead within `look_ahead(v)`, at any lateral
+/// position, whose centre is inside the track limits at its station, is a car to follow when the ego
+/// is in a yellow zone (`ds_H` in `[-50, +200]`) or `c` is: `ds_H - c.ds` in `[-50, +200]`, or in
+/// `(+200, +400]` with `c.s_dot < 0.5 v_profile(s_c)` (the tail of a long queue). With
+/// `f = clamp(1 - kappa_c(s_ego) t_ego, 0.5, 1)` (the ego's station rate is `v / f`):
+/// - bumper gap `g > 0`: `v <= f sqrt(max(0, v_c)^2 + 2 A_Q max(0, g - D0 - (v / f) tau))` (A3.2);
+/// - `g <= 0` and `c`'s centre ahead of the ego's (`c.ds > 0`, or `c.ds == 0` and `c.id < ego_id`):
+///   `v <= f max(0, v_c - V_DROP)` (A3.3): the car behind drops back until `g > 0`. Of two
+///   overlapping cars exactly one is bound.
+///
+/// The minimum over such cars. A flagged car and a car off the track (or in the pit lane) are not
 /// counted. `None` when no car qualifies, and at once without a flagged car.
 pub(crate) fn queue_cap(
     view: &TrafficView,
     s_ego: f64,
     v_self: f64,
     tau: f64,
+    ego_t: f64,
+    ego_id: u32,
     ctx: &HazardContext<'_>,
 ) -> Option<f64> {
     let hz: Vec<f64> = view
@@ -523,13 +533,15 @@ pub(crate) fn queue_cap(
         .iter()
         .any(|d| (-YELLOW_BEHIND_M..=YELLOW_AHEAD_M).contains(d));
     let reach = look_ahead(v_self);
+    let f = (1.0 - eye::centreline_curvature(ctx.track, s_ego) * ego_t).clamp(0.5, 1.0);
     let mut cap: Option<f64> = None;
     for c in view.relative_cars(ctx.track) {
         if flagged(ctx.hazards, c.id) || c.ds > reach {
             continue;
         }
         let g = bumper_gap(&c, ctx.ego_half_length);
-        if g <= 0.0 {
+        // An overlapping car binds the ego only when its centre is the one ahead.
+        if g <= 0.0 && !(c.ds > 0.0 || (c.ds == 0.0 && c.id < ego_id)) {
             continue;
         }
         let s_c = ctx.track.wrap_s(s_ego + c.ds);
@@ -548,10 +560,37 @@ pub(crate) fn queue_cap(
         if !counts {
             continue;
         }
-        let v = safe_speed(c.s_dot, g, v_self, A_QUEUE, tau);
+        let v = if g > 0.0 {
+            let v_c = c.s_dot.max(0.0);
+            let room = (g - D0_M - (v_self.max(0.0) / f) * tau).max(0.0);
+            f * (v_c * v_c + 2.0 * A_QUEUE * room).sqrt()
+        } else {
+            f * (c.s_dot - V_DROP).max(0.0)
+        };
         cap = Some(cap.map_or(v, |x: f64| x.min(v)));
     }
     cap
+}
+
+/// Flagged caps at the pedals (A3.6): the speed above its cap at which the brake starts [m/s] ...
+const PEDAL_DEADBAND_MPS: f64 = 0.3;
+/// ... the brake per m/s above that ...
+const PEDAL_GAIN: f64 = 0.3;
+/// ... and its largest value.
+const PEDAL_BRAKE_MAX: f64 = 0.5;
+
+/// The pedals after a flagged cap `v_hz` (A3.6): above the cap the throttle is 0; more than
+/// [`PEDAL_DEADBAND_MPS`] above it the brake is at least `min(0.5, 0.3 (speed - v_hz - 0.3))`. A
+/// car at its cap is untouched. Returns `(throttle, brake)`.
+pub(crate) fn pedal_cut(speed: f64, v_hz: f64, throttle: f64, brake: f64) -> (f64, f64) {
+    let over = speed - v_hz;
+    let throttle = if over > 0.0 { 0.0 } else { throttle };
+    let brake = if over > PEDAL_DEADBAND_MPS {
+        brake.max((PEDAL_GAIN * (over - PEDAL_DEADBAND_MPS)).min(PEDAL_BRAKE_MAX))
+    } else {
+        brake
+    };
+    (throttle, brake)
 }
 
 #[cfg(all(test, feature = "serde"))]

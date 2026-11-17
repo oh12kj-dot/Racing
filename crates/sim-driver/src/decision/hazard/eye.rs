@@ -138,6 +138,54 @@ pub(crate) fn back_aim(t: f64, t_line_ahead: f64, a: f64) -> f64 {
     t + (t_line_ahead - t).clamp(-step, step)
 }
 
+/// A car on the line side is given way to while it overlaps the ego in station or is behind it by
+/// at most this bumper gap [m] (A3.4; at least `D0 + V_EYE tau`).
+pub(crate) const D_GIVE_M: f64 = 5.0;
+/// The returning car keeps this lateral clearance beyond the half widths to the car it gives way to [m].
+pub(crate) const GIVE_MARGIN_M: f64 = 0.5;
+
+/// A3.4: the car coming back gives way. `aim` is the (clamped) A2.4 way-back aim, `t` the ego's
+/// position. For every running unflagged car `o` inside the limits, with `ds_o` in
+/// `[-(hl_sum + D_GIVE_M), +hl_sum]` and on the line side of the ego (`sign(t_o - t) = sign(aim - t)`),
+/// the aim goes only as far toward the line as keeps `|aim - t_o| >= hw_ego + hw_o_proj + 0.5 m`,
+/// and never back past `t`: a car already nearer than that holds its lane (`aim = t`).
+pub(crate) fn give_way_aim(
+    aim: f64,
+    t: f64,
+    perceived_s: f64,
+    ctx: &HazardContext<'_>,
+    view: &TrafficView,
+) -> f64 {
+    let dir = aim - t;
+    if dir == 0.0 {
+        return aim;
+    }
+    let mut aim = aim;
+    for o in view.relative_cars(ctx.track) {
+        if flagged(ctx.hazards, o.id) {
+            continue;
+        }
+        let hl_sum = ctx.ego_half_length + o.half_length;
+        if !(-(hl_sum + D_GIVE_M)..=hl_sum).contains(&o.ds) {
+            continue;
+        }
+        let (r, l) = ctx
+            .corridor
+            .limit_bounds(ctx.track.wrap_s(perceived_s + o.ds));
+        if !(r <= o.t && o.t <= l) || (o.t - t) * dir <= 0.0 {
+            continue;
+        }
+        let (_, hw_o) = projected_half_extents(o.half_length, o.half_width, o.yaw_rel);
+        let keep = ctx.ego_half_width + hw_o + GIVE_MARGIN_M;
+        aim = if dir > 0.0 {
+            aim.min(o.t - keep).max(t)
+        } else {
+            aim.max(o.t + keep).min(t)
+        };
+    }
+    aim
+}
+
 /// A1.1: whether another car (not `except`) blocks a lateral target `target_t` from behind or
 /// alongside. A car alongside (`|ds| <= hl_sum`) blocks a target it overlaps; a car behind
 /// (`-OTHER_CARS_REAR_M <= ds < -hl_sum`) blocks it only if it closes on the ego by at least
@@ -322,7 +370,11 @@ impl EyePass {
             let (lo_s, hi_s) = body_bounds_yawed(ctx, s, psi);
             let (lo_a, hi_a) = body_bounds_yawed(ctx, s_aim, psi);
             let (lo, hi) = (lo_s.max(lo_a), hi_s.min(hi_a));
-            let aim_t = back_aim(steady.t, ctx.trajectory.t_at(s_aim), a)
+            let aim_back = back_aim(steady.t, ctx.trajectory.t_at(s_aim), a)
+                .max(lo)
+                .min(hi);
+            // A3.4: give way to the cars on the line side.
+            let aim_t = give_way_aim(aim_back, steady.t, perceived.s, ctx, view)
                 .max(lo)
                 .min(hi);
             return Some(EyeCmd {

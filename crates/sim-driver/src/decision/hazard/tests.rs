@@ -439,7 +439,7 @@ fn queue_cap_follows_every_running_car_ahead_in_the_zone() {
     let ctx = fx.ctx(&flags);
     let cap = |v: f64, others: &[Other]| {
         let (_, view) = fx.view(S, v, others);
-        queue_cap(&view, S, v, tau, &ctx)
+        queue_cap(&view, S, v, tau, 0.0, 0, &ctx)
     };
     let at = |ds: f64, t: f64, s_dot: f64| Other {
         id: 2,
@@ -464,10 +464,10 @@ fn queue_cap_follows_every_running_car_ahead_in_the_zone() {
     let c = cap(v, &[clone_other(&h), at(ds, -3.0, v)]).unwrap();
     assert!(c >= v - 1e-9, "following at equal speed is unchanged: {c}");
     // A flagged car is not counted (only the hazard in view), nor a car off the track, nor a car
-    // alongside.
+    // overlapping whose centre is behind (A3.3 binds only the car behind).
     assert_eq!(cap(25.0, &[clone_other(&h)]), None);
     assert_eq!(cap(25.0, &[clone_other(&h), at(22.0, 12.0, 5.0)]), None, "off the track");
-    assert_eq!(cap(25.0, &[clone_other(&h), at(2.0, -3.0, 5.0)]), None, "alongside");
+    assert_eq!(cap(25.0, &[clone_other(&h), at(-2.0, -3.0, 5.0)]), None, "alongside, behind");
     // Beyond the look-ahead it is not counted (v 25: 98 m).
     assert_eq!(cap(25.0, &[clone_other(&h), at(120.0, -3.0, 5.0)]), None);
     // The tail of a long queue: the hazard 340 m ahead (the ego is not in the zone), car c
@@ -480,8 +480,160 @@ fn queue_cap_follows_every_running_car_ahead_in_the_zone() {
     assert!(cap(40.0, &[clone_other(&hz), at(150.0, -3.0, 20.0)]).is_some());
     // Without a flag nothing is returned.
     let (_, view) = fx.view(S, 25.0, &[at(22.0, -3.0, 5.0)]);
-    assert_eq!(queue_cap(&view, S, 25.0, tau, &fx.ctx(&[])), None);
+    assert_eq!(queue_cap(&view, S, 25.0, tau, 0.0, 0, &fx.ctx(&[])), None);
 }
+
+/// A3.2: the follower's bound is on its station rate `v / f`, `f = clamp(1 - kappa t, 0.5, 1)`.
+/// FB tick 11760: ego t +3.3 on the hairpin (kappa 0.053), lead t -3.2 at `s_dot` 9.4.
+#[test]
+fn a3_2_following_in_the_station_frame() {
+    let fx = fx();
+    let tau = crate::interaction::reaction_lag(rt());
+    let flags = [false, true, false, false];
+    let ctx = fx.ctx(&flags);
+    let s_e = 3330.0;
+    let kappa = eye::centreline_curvature(&fx.track, s_e);
+    assert!(kappa > 0.05 && kappa < 0.056, "the FB hairpin: kappa {kappa}");
+    let at = |ds: f64, t: f64, s_dot: f64| Other {
+        id: 2,
+        ds,
+        t,
+        s_dot,
+        t_dot: 0.0,
+    };
+    let v = 10.5;
+    let hz = stopped(1, 60.0, 3.9);
+    let lead = at(14.0, -3.2, 9.4);
+    let (_, view) = fx.view(s_e, v, &[clone_other(&hz), clone_other(&lead)]);
+    let g = lead.ds - fx.half_length - CAR_HL;
+    let f = (1.0 - kappa * 3.3).clamp(0.5, 1.0);
+    assert!((0.8..0.86).contains(&f), "f about 0.83: {f}");
+    let cap = queue_cap(&view, s_e, v, tau, 3.3, 0, &ctx).expect("binds");
+    let expect = f * (9.4_f64.powi(2) + 2.0 * 4.0 * (g - 2.0 - (v / f) * tau).max(0.0)).sqrt();
+    assert!((cap - expect).abs() < 1e-9, "{cap} vs {expect}");
+    let a2_3 = crate::interaction::safe_speed(9.4, g, v, 4.0, tau);
+    assert!(cap < a2_3, "below the A2.3 value {a2_3}: {cap}");
+    // On the outside of a curve (or a straight) f = 1: the A2.3 law.
+    let plain = queue_cap(&view, s_e, v, tau, 0.0, 0, &ctx).unwrap();
+    assert!((plain - a2_3).abs() < 1e-9);
+    let outside = queue_cap(&view, s_e, v, tau, -3.0, 0, &ctx).unwrap();
+    assert!((outside - a2_3).abs() < 1e-9, "f is clamped to 1");
+}
+
+/// A3.3: a car overlapping in station whose centre is ahead binds at `f (v_c - 1)`; the car
+/// behind does not; of a pair exactly one binds, at `ds == 0` the lower id is the one ahead.
+#[test]
+fn a3_3_no_overlap_in_a_yellow_zone() {
+    let fx = fx();
+    let tau = crate::interaction::reaction_lag(rt());
+    let flags = [false, true, false, false, false, false];
+    let ctx = fx.ctx(&flags);
+    let hz = stopped(1, 150.0, 6.0);
+    let at = |id: u32, ds: f64, t: f64, s_dot: f64| Other {
+        id,
+        ds,
+        t,
+        s_dot,
+        t_dot: 0.0,
+    };
+    let cap_for = |ego_id: u32, ego_t: f64, ds: f64, id: u32, s_dot: f64| {
+        let (_, view) = fx.view(S, 20.0, &[clone_other(&hz), at(id, ds, -3.0, s_dot)]);
+        queue_cap(&view, S, 20.0, tau, ego_t, ego_id, &ctx)
+    };
+    // Alongside, centre ahead (ds 2.0, gap < 0): the ego is bound at v_c - 1 (f = 1 at t 0).
+    let c = cap_for(0, 0.0, 2.0, 2, 12.0).expect("binds");
+    assert!((c - 11.0).abs() < 1e-9, "{c}");
+    // With f < 1: f (v_c - 1) (ego t 3.3 on the hairpin).
+    let s_h = 3330.0;
+    let (_, view) = fx.view(s_h, 20.0, &[clone_other(&hz), at(2, 2.0, -3.0, 12.0)]);
+    let kappa = eye::centreline_curvature(&fx.track, s_h);
+    let f = (1.0 - kappa * 3.3).clamp(0.5, 1.0);
+    let c = queue_cap(&view, s_h, 20.0, tau, 3.3, 0, &ctx).unwrap();
+    assert!((c - f * 11.0).abs() < 1e-9, "{c} vs {}", f * 11.0);
+    // Never negative.
+    assert_eq!(cap_for(0, 0.0, 2.0, 2, 0.4), Some(0.0));
+    // Centre behind: no bound.
+    assert_eq!(cap_for(0, 0.0, -2.0, 2, 12.0), None);
+    // Of a pair exactly one binds (the same two cars seen from each side).
+    let a_binds = cap_for(0, 0.0, 2.0, 2, 12.0).is_some();
+    let b_binds = cap_for(3, 0.0, -2.0, 2, 12.0).is_some();
+    assert!(a_binds, "a");
+    assert!(!b_binds, "b");
+    // At ds == 0 the lower id is the one ahead.
+    assert!(cap_for(5, 0.0, 0.0, 2, 12.0).is_some(), "ego 5 sees 2 ahead");
+    assert!(cap_for(0, 0.0, 0.0, 2, 12.0).is_none(), "ego 0 sees 2 behind");
+    // A flagged car does not bind (only the hazard in view, overlapping).
+    let (_, view) = fx.view(S, 20.0, &[stopped(1, 2.0, -3.0)]);
+    assert_eq!(queue_cap(&view, S, 20.0, tau, 0.0, 0, &ctx), None);
+    // Nothing without a flag.
+    let (_, view) = fx.view(S, 20.0, &[at(2, 2.0, -3.0, 12.0)]);
+    assert_eq!(queue_cap(&view, S, 20.0, tau, 0.0, 0, &fx.ctx(&[])), None);
+}
+
+/// A3.4: the car coming back gives way to a line-side car overlapping or just behind.
+#[test]
+fn a3_4_the_returning_car_gives_way() {
+    let fx = fx();
+    let flags = [false, false];
+    let ctx = fx.ctx(&flags);
+    let hl_sum = fx.half_length + CAR_HL;
+    let keep = fx.half_width + CAR_HW + eye::GIVE_MARGIN_M;
+    let at = |ds: f64, t: f64| Other {
+        id: 1,
+        ds,
+        t,
+        s_dot: 8.0,
+        t_dot: 0.0,
+    };
+    // The ego at t 0 wants to come back to the line on its left (+): aim 3.0.
+    let (t, aim) = (0.0_f64, 3.0_f64);
+    let give = |others: &[Other]| {
+        let (_, view) = fx.view(S, 10.0, others);
+        eye::give_way_aim(aim, t, S, &ctx, &view)
+    };
+    // No such car: the A2.4 aim.
+    assert_eq!(give(&[]), aim);
+    // A car on the line side (t 4.5), overlapping (ds -1): the aim stops `keep` short of it.
+    let c = give(&[at(-1.0, 4.5)]);
+    assert!((c - (4.5 - keep)).abs() < 1e-9 && c < aim, "{c}");
+    // Already nearer than `keep`: the car holds its lane (aim = t).
+    assert_eq!(give(&[at(-1.0, 2.0)]), t);
+    // Within D_GIVE behind: still counts. Beyond it: ignored.
+    let near = -(hl_sum + eye::D_GIVE_M - 0.5);
+    assert!(give(&[at(near, 4.0)]) < aim);
+    let far = -(hl_sum + eye::D_GIVE_M + 0.5);
+    assert_eq!(give(&[at(far, 4.0)]), aim);
+    // A car ahead of the overlap is not given way to; a far-side car is ignored.
+    assert_eq!(give(&[at(hl_sum + 1.0, 4.0)]), aim);
+    assert_eq!(give(&[at(-1.0, -5.0)]), aim);
+    // A flagged car is not traffic; a car off the track is not either.
+    let (_, view) = fx.view(S, 10.0, &[stopped(1, -1.0, 3.5)]);
+    assert_eq!(eye::give_way_aim(aim, t, S, &fx.ctx(&[false, true]), &view), aim);
+    assert_eq!(give(&[at(-1.0, 14.0)]), aim);
+    // To the right (-): symmetric.
+    let (_, view) = fx.view(S, 10.0, &[at(-1.0, -4.5)]);
+    let c = eye::give_way_aim(-3.0, 0.0, S, &ctx, &view);
+    assert!((c - (-4.5 + keep)).abs() < 1e-9 && c > -3.0, "{c}");
+}
+
+/// A3.6: above its flagged cap the throttle is 0; more than 0.3 m/s above it the brake is at
+/// least `min(0.5, 0.3 (over - 0.3))`; at the cap nothing changes.
+#[test]
+fn a3_6_flagged_caps_at_the_pedals() {
+    // At or below the cap: untouched.
+    assert_eq!(pedal_cut(10.0, 10.0, 0.6, 0.0), (0.6, 0.0));
+    assert_eq!(pedal_cut(9.0, 10.0, 0.6, 0.1), (0.6, 0.1));
+    // Slightly above (within 0.3): lift only.
+    assert_eq!(pedal_cut(10.2, 10.0, 0.6, 0.0), (0.0, 0.0));
+    // Run 3 car 6: 15.6 m/s against a 14.4 cap, throttle 0.6.
+    let (th, br) = pedal_cut(15.6, 14.4, 0.6, 0.0);
+    assert_eq!(th, 0.0);
+    assert!((br - 0.3 * (1.2 - 0.3)).abs() < 1e-12, "{br}");
+    // The brake law is capped at 0.5, and never lowers an existing brake.
+    assert_eq!(pedal_cut(30.0, 10.0, 0.0, 0.0).1, 0.5);
+    assert_eq!(pedal_cut(15.6, 14.4, 0.0, 0.9).1, 0.9);
+}
+
 
 /// A2.4: the way back after a pass by eye asks for at most `PSI_BACK_RAD` of heading, and the aim
 /// clamp uses the yawed footprint.
