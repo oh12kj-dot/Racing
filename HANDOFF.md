@@ -1,7 +1,7 @@
 # HANDOFF.md — 現在状態
 
 更新: 2026-11-18。作業場所: C:\AI\App_Dev\Racing。
-更新開始HEAD: f9c0e48。文書自身のcommitは git log -1 で確認。
+更新開始HEAD: f85258c。文書自身のcommitは git log -1 で確認。
 
 ## 再開点
 
@@ -23,10 +23,10 @@
   - 起動: `.claude/launch.json` の `engineering-view`（port 8080、`tools/serve_view.py`）、<http://localhost:8080/view-engineering/>。
   - 確認: runner と session の digest 一致（`pb2_session_equivalence`、0xe464f34bb119e614）、ブラウザ内で移動・スレッド有無に依らず同じビット（tick 96000 で 7f2507d14c69dc34）、test-fast 881 合格、アプリでピットストップの流れを確認。
   - **リタイア車（DNF）の表示は画面で確認済み（2026-11-17）。** 自然なリタイアは受け入れ約 500 本で 0 件なので、確認用の `?retire=car@秒`（`RaceSession::schedule_retire`、レースコントロールが理由「その他」でリタイアさせる。指定がなければビット不変、テスト `no_schedule_is_bit_identical`）で起こした。`?retire=5@120`: タワー最下段に灰色の行「その他」「DNF」、車体は暗い色でその場に停止。
-  - **コース上で止まった車（停止車）: 契約 [docs/stopped-car-on-track.md](docs/stopped-car-on-track.md)（§4.1-4.4 実装 54ba24c、Amendment 1 実装 f9c0e48）。フラグなしの既定レースはビット不変（workspace 901 合格、session equivalence 0xe928535caac4a0de）。受け入れは 2 回とも不合格（[結果](docs/stopped-car-on-track-results.md) §2、§6）。2 回目なので、Opus が設計全体を見直すまでパッチしない（契約 A1.7 項目 5、CLAUDE.md §4）。**
-    - run 2（1 回実行、基準は緩めていない）: FC 全合格。F0 は R2（接触 2 件）、R3（car 14 が 6.45 m コース外）、R5b（順位変化 4）が不合格。FB は R3（0.105 m）、R5a（26/39 台が 14.93 m/s 超）、R5b（2）が不合格。R1、R4、R6 は 3 本とも合格（run 1 の R1 0/53、0/57 から改善）。
-    - 原因（結果 §6.3、読み取りのみ）: (1) F0 は停止列の最後尾への追突（car 14 が 18 m/s で car 13 に、tick 8391）からスピン、REJOIN の低速スライド、他車が追い抜く連鎖。列の最後尾を守る規則がない。(2) FB R5a は黄色上限が現在地の `0.85 v_profile` で、ヘアピンの下りプロファイルを先読みしない。(3) FB R3 は戻りの経路がヘアピン出口を横切り、aim が車体の向きを考えない。(4) FB R5b は by-eye の車がライン上の車に抜かれる。
-    - 未実施（行が落ちたため）: Engineering View の目視、WASM 再ビルド、独立 Opus audit。ハーネス `crates/sim-session/examples/stopped_car.rs`（`scan`、`run <T>`、`diag`）。
+  - **コース上で止まった車（停止車）: 契約 [docs/stopped-car-on-track.md](docs/stopped-car-on-track.md)（§4.1-4.4 実装 54ba24c、Amendment 1 実装 f9c0e48、Amendment 2 実装 f85258c）。フラグなしの既定レースはビット不変（workspace 903 合格、session equivalence 0xe928535caac4a0de、clippy 新規なし）。受け入れは 3 回とも不合格（[結果](docs/stopped-car-on-track-results.md) §2、§6、§7）。パッチの前に Opus の決定（CLAUDE.md §4）。**
+    - run 3（Amendment 2 の 1 回実行、基準は緩めていない）: F0=FA と FC は R1-R6 全合格（run 2 の F0 R2/R3/R5b は解消、R1 最悪 23.8 s / 30 s）。FB は R2（41 件）、R3（car 15 が 4.723 m コース外）、R5a（car 6 が動いている停止車の位置を 15.36 m/s で通過、上限 15.22。run 2 は 26 件）、R5b（1 件）が不合格。R1、R4、R6 は 3 本とも合格。
+    - FB の原因（結果 §7.3、読み取りのみ）: by-eye で通過した car 15 の戻り（hand-back 時に psi 0.23 rad、線から 4.9 m）が、線側を通る car 16 と station で重なる（g <= 0）並走になり、`queue_cap` は g <= 0 を数えない（A2 の「named residual risk」）。接触から car 15 がスピン、REJOIN で 4.7 m 外へ、後ろに列ができ接触が連鎖。R5a の 0.14 m/s は上限ではなく速度ループの遅れ（car 6 の v_free 13.7 に対し実速度 15.4）。
+    - 未実施（行が落ちたため）: Engineering View の目視、WASM 再ビルド、独立 Opus audit。ハーネス `crates/sim-session/examples/stopped_car.rs`（`scan`、`run <T>`、`diag`）。Opus 監査用の差分範囲: cacd0e0..HEAD のうち f85258c（`crates/sim-driver/src/decision/hazard.rs`、`hazard/eye.rs`、`hazard/tests.rs`、`decision.rs`、`driver.rs`）。
   - 写しの配線（sim-session）とテストの配線（tests/phase6b、blue_flag_stage_c、runner）は二重。どちらかを変えたら等価テストを通す。UE は C++ アダプタ未着手（`sim_race_*` は使える）。
 - **案 B 実施済み（2026-11-13、06c4610、[詳細](docs/phase-6d-native-wasm-bits.md)）**: `sim_math::DetMath`（libm =0.2.16）、267 か所、`clippy.toml` の disallowed-methods で漏れ 0。**ネイティブと WASM が同じビット**（tick 0/3600/96000）。速度は 1 スレッド −1.2 %。digest 固定 10 個を再凍結（表は詳細文書）。新しい数学関数は必ず `DetMath` を使う。
 - **注記の消化（2026-11-13）**: (a) 挙動を変えないもの 743f25a（N7、N8、doc、`psi_true`、停止リタイアの記録）。(b) B1 `released_tick`、B2 レース停止中は期限を数えない（851f9f0）、B4 N5 狭め幅 0.15 m（ff9e4cb）。B3（6B Open 8）、B5（N4）は設計が要るので未着手。
