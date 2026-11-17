@@ -256,3 +256,116 @@ A1.1-A1.5 stay unchanged except for the yellow cap (A2.2) and `eye.rs` (A2.4). E
 6. After the rows pass: the bounded Opus audit of 6.6.
 
 Recommended effort: Sonnet high (frozen crate). Where the work goes: A2.2 `hazard.rs::near_hazard` (pass the profile and `tau`); A2.3 a new `hazard.rs::queue_cap` called from `driver.rs` next to `near_hazard`; A2.4 `eye.rs`. Expected size about 150-250 lines with tests.
+
+## Amendment 3 (after failure 3: review of the whole design)
+
+Opus APPROVED (2026-11-18, CLAUDE.md section 4 stop rule, third failure of this contract: whole-design review before any patch; section 2 gate: frozen crate `sim-driver`). Results of run 3: [stopped-car-on-track-results.md](stopped-car-on-track-results.md) section 7 (implementation f85258c, doc bb562ff). Fixtures F0/FA/FB/FC, the window W and rows R1-R6 (section 5, results section 1) are **unchanged**. No criterion is loosened.
+
+### A3.0 Review of the design
+
+Kept: everything of A2.0 and Amendment 2. F0 and FC pass every row, and FB passes R1, R4 and R6. The FB failures come from three gaps, not from the parts that work:
+1. A2.3 compares the ego's **speed** with the lead's **station rate** `s_dot`. Two cars at different `t` in a tight corner are then in different frames, and the car on the inside closes in station while it "follows". This is how the overlap (`g <= 0`) that A2.3 left to the existing laws arose. It was not two cars arriving alongside.
+2. Nothing keeps two cars that overlap in station apart in a yellow zone. The car coming back by eye steers to the line without looking at other cars, and the line car only matches the speed of a car it overlaps. Real racing has the rule: under yellow the car behind drops back, and a car rejoining the line gives way to cars on it.
+3. Two ownership and enforcement defects: the eye tracker keeps the steering while REJOIN is active, and a flagged speed cap is a Planner target, not a limit at the pedals.
+
+### A3.1 Verified causes (code and `target/stopped-car/diag3_fb*.txt`)
+
+The implementer's chain (R2, R3 and R5b are one event at cars 15-16) is confirmed. Two points of the diagnosis are corrected.
+
+1. **Car 15 was never handed back to the Planner.** The hand-back test needs `|t - t_line| <= 0.4 m` and `|heading_error| <= 0.07` for 15 ticks (`eye.rs`, `HANDBACK_*`). Car 15 was 4.5-4.9 m off the line the whole time: car 16, on the line with offset 0, is at t +4.48 at almost the same station. Car 15's `v_tgt` and `v_free` are exactly 10.0 (`V_EYE`) at every sample from 11655 to 11970, before REJOIN. The `off` printed from 11865 is the Planner's plan for side clearance (target -2.77 m, away from car 16), and the eye tracker overrides its steering. The diag `psi` is the heading error against the line, not against the track. So the steering through the contacts was the back phase of A2.4. Its aim reads no other car.
+2. **How the overlap arose.** At tick 11760 the centre gap was 12.9 m (bumper about 8 m). By tick 11880 it was 4.4 m, so g < 0 (length 4.72 m, so `hl_sum` = 4.72). Car 16 was at or below car 15's speed for most of this (8.2-11.9 m/s against 9.2-10.6). In the hairpin (kappa about 0.053), car 16 is on the inside at t +4.5 (`1 - kappa t` about 0.76). Its station rate was 13.6 m/s at 10.5 m/s, while car 15 at t -0.4 covered 9.2 m/s of station (ds of each, 15 ticks apart). Through `safe_speed(c.s_dot, g, v, ...)`, A2.3 and the ordinary law bound car 16's speed by car 15's station rate, so car 16 closed by about 4 m/s in station while "following".
+3. **The contact.** Car 15's back aim moved it left, about 0.44 m per 15 ticks. Over the same ticks the line runs right across the exit, from +4.5 to about 0, with car 16 on it. The lateral gap fell 4.9, 4.2, 3.5, 2.8, 2.2, 1.8, 1.3, 0.3 m (ticks 11865-11970), with the station overlap held at a 3.9-4.4 m centre gap. Car 16's cap from car 15 with `g <= 0` is `safe_speed = v_c`, so it matches speed and never opens the gap. A1.5 forbids it a lateral target. The contacts at 11919-11977 come next, then car 15's spin (psi 0.37 to 1.2, speed 9.7 to 2.9).
+4. **R3 (car 15, 4.72 m out).** REJOIN starts at 11985. The back phase ends only on hand-back or when no flag is left, so it stays latched. In `driver.rs` the eye tracker writes `input.steer` (the block after the bay and bypass trackers, about lines 1091-1100) after the REJOIN block has set it (about lines 1027-1060). The tracker, with its 10 m/s cap and pure pursuit to the line, steers a car that is spun (psi -1.9 to -2.9) or rolling backward. REJOIN never owns the steering, and the car slides out at 13069. This is code-path evidence. A3.8 item 1 confirms it before the patch.
+5. **R5a (car 6, 15.36 against 15.22).** From 10564 to 10584 car 6 runs with throttle 0.53-0.64 while it is already above its own planned speed (v 14.1 to 15.6, `v_free` 13.7 to 14.4). Brake is 0.0 until 10588. This is not brake lag. The speed loop accelerates out of the apex against the cap, because the flagged cap only sets the Planner's target and nothing enforces it at the pedals.
+6. The other 37 contacts and the R5b change (car 16 past the stranded car 15, tick 12078) are consequences of items 3-4.
+
+### A3.2 Following in the station frame (replaces the formula of A2.3; its car selection is unchanged)
+
+For every car `c` that A2.3 selects (with `g > 0`), with `f = clamp(1 - kappa_c(s_ego) t_ego, 0.5, 1.0)` (`kappa_c` the centreline curvature, `centreline_curvature`):
+
+`v <= f * sqrt( max(0, c.s_dot)^2 + 2 A_Q max(0, g - D0 - (v / f) tau) )`
+
+- The bound is on the ego's **station rate** (`v / f`), the frame of `g` and `c.s_dot`.
+- `f <= 1` keeps it never above the A2.3 value. On a straight (`kappa_c` about 0) it is the A2.3 law.
+- `cos psi <= 1` is left out, which errs toward the tighter cap.
+
+### A3.3 No overlap in a yellow zone (new; extends A2.3 to `g <= 0`)
+
+A car `c` that passes every A2.3 condition except `g > 0`, with `g <= 0`, whose centre is ahead of the ego's (`c.ds > 0`, or `c.ds == 0` and `c.id < ego_id`), at any lateral position, bounds the ego at
+
+`v <= f * max(0, c.s_dot - V_DROP)`, `V_DROP = 1.0 m/s`.
+
+The car behind drops back until `g > 0`, and A3.2 takes over from there.
+
+No deadlock: of two overlapping cars exactly one has the other's centre ahead (a total order in station, with the id as tie-break), and only that one is bound. This replaces the sentence "a car alongside (`g <= 0`) is left to the existing laws" of A2.3. The flagged car stays excluded.
+
+### A3.4 The car coming back gives way (`eye.rs`, back phase; the A2.4 aim stays its upper bound)
+
+A car `o` counts as traffic to give way to when all of these hold:
+- it is running, unflagged, not the ego, and its centre is inside the limits;
+- `ds_o` is in `[-(hl_sum + D_GIVE), +hl_sum]` (overlapping, or behind within `D_GIVE = 5 m` of bumper gap, which is at least `D0 + V_EYE tau`);
+- it is on the line side of the ego: `sign(t_o - t_ego) = sign(aim_A2.4 - t_ego)`.
+
+For every such car, the back-phase aim lies between `steady.t` and the A2.4 back aim, as far toward the line as keeps `|aim - t_o| >= hw_ego + hw_o_proj + 0.5 m`. Here `hw_o_proj` is the yaw-projected half width of `o`, and the ego's own yaw is in the A2.4 bounds. If no such point exists, `aim = steady.t`: the car holds its lane. The cap `V_EYE`, the body bounds of A2.4 and the hand-back test are unchanged.
+
+Together with A3.3: a line car overlapping from behind drops back, the returning car holds its lane until that car is `D_GIVE` behind, and then merges ahead of it. A3.2 makes it follow. A line car whose centre is ahead makes the returning car drop back (A3.3). Once it is clear ahead, the returning car merges behind it (A2.3). Order is kept in both cases.
+
+### A3.5 REJOIN owns the steering (`driver.rs`, `eye.rs`)
+
+When REJOIN is active (`rejoin_cmd` is `Some`):
+- the eye machine ends any latch or back phase (`EyePass` reset) and gives no command, so no cap and no aim;
+- neither track-frame tracker (the eye pass and the retiring car's `aim_t`) writes `input.steer`.
+
+Once REJOIN ends, the Planner and Controller drive as usual. A flagged car still ahead can latch A1.3 again through the normal trigger.
+
+### A3.6 Flagged caps at the pedals (R5a; `driver.rs`)
+
+Let `v_hz` be the minimum of the eye cap, the `near_hazard` cap (A1.2/A2.2) and the queue cap (A2.3, A3.2, A3.3). The retiring car's cap, REJOIN and the pit are excluded. When `v_hz` exists, `rejoin_cmd` and `pit_cmd` are `None`, and the ego is not the retiring car, then after the Controller and before `lock_release`:
+- if `stabilise.speed > v_hz`, `throttle = 0`;
+- if `stabilise.speed > v_hz + 0.3 m/s`, `brake = max(brake, min(0.5, 0.3 * (stabilise.speed - v_hz - 0.3)))`.
+
+A car at its cap is untouched. Only an overshoot is cut, the way a driver lifts and dabs the brake under a yellow. Car 6 in run 3 would have had throttle 0 from 10564, at 14.1 m/s against the 15.22 limit. The cap values (A2.2's `0.85 v_profile(s_H)` and the `v tau` term) are unchanged.
+
+### A3.7 Unchanged, and bit-identity
+
+- A1.1-A1.5, A2.2 and A2.4 are unchanged except as stated.
+- Not changed: the approach cap (A1.2, against a standing car), the ordinary longitudinal law (unflagged, a non-goal), and the retiring car's stop.
+- Everything new is reached only with a flag (`any_hazard`). Flag-free races stay bit-identical.
+- F0 and FC numbers may move slightly where `f < 1` in a curve. This is a flagged branch.
+
+### A3.8 Verification (same order as A2.6)
+
+1. **Before the patch (evidence of A3.1 items 1 and 4).** Add the eye phase (latched, back or idle) and whether the tracker wrote the steering to the harness `diag` line (an example change, not production). Rerun `diag` for FB 11640-12100 on f85258c, then confirm:
+   - car 15 is in the back phase from about 11725 through 11985 and later;
+   - the tracker writes its steering while `rejoin` is true.
+
+   If either is false, stop and return to Opus before any patch.
+2. **Unit tests in `sim-driver`:**
+   - (a) A3.2: on the FB tick-11760 geometry (ego t +3.3, kappa 0.053, lead t -3.2 at `s_dot` 9.4), the cap equals the A3.2 formula with `f` about 0.83 and is below the A2.3 value. On a straight it equals A2.3.
+   - (b) A3.3: an overlapping car whose centre is ahead binds at `f (v_c - 1)`. One whose centre is behind does not bind. Of a pair, exactly one binds, including at `ds == 0`. A flagged car does not bind, and nothing binds without a flag.
+   - (c) A3.4: the back aim never closes on an overlapping line-side car below `hw + hw_o + 0.5`. It holds `steady.t` when the car is already nearer. It ignores a car on the far side and a car more than `D_GIVE` behind. It equals the A2.4 aim with no such car.
+   - (d) A3.5: with REJOIN active the tracker does not write the steering and the back phase is cleared.
+   - (e) A3.6: throttle 0 above the cap, the brake law, inactive at the cap, without a flag, with REJOIN, and for the retiring car.
+   - (f) The empty-slice golden and the A1/A2 tests are unchanged.
+3. **G1-G3 of 5.3, digests first** (session equivalence 0xe928535caac4a0de).
+4. **Run 4.** One run of each fixture F0=FA, FB and FC with rows R1-R6 as preregistered, appended to the results document as run 4. Nothing is re-run or tuned.
+5. **Expected, stated before the run:**
+   - FB: car 16 never overlaps car 15 in station in the zone. Car 15 holds its lane, then merges ahead of car 16. No contact and no excursion. Every crossing is at or below about 14.5 m/s.
+   - F0 and FC: as in run 3.
+
+   Named risks:
+   - R1 for the FB tail: car 23 at 28.0 s of 30 s in run 3, and cars now drop back and give way.
+   - R1 if a car stands overlapping a standing unflagged car (A3.3 with `v_c = 0`).
+
+   These are not a reason to change any number before the run.
+6. **A failed row** follows CLAUDE.md section 4. Opus decides the next fix without asking the user, and since this contract has failed more than twice, another whole-design review comes before any patch.
+7. **After the rows pass:** the bounded Opus audit of 6.6.
+
+Recommended effort: Sonnet high (frozen crate). Where the work goes:
+- A3.2 and A3.3: `hazard.rs::queue_cap` (pass `t_ego`, `kappa_c` and `ego_id`);
+- A3.4: `eye.rs` back phase (the view is already passed);
+- A3.5 and A3.6: `driver.rs`.
+
+Expected size about 150-250 lines with tests.
+
+**Question for the user (row R5a, not changed here).** R5a checks every crossing of the hazard's *current* station from the retirement tick onward. The one violation in run 3 is car 6 passing the retiring car while it was still rolling to the side at 3.9 m/s, about 0.4 s after the flag. Should the yellow speed limit apply while the retiring car is still moving, or only once it has stopped (below 0.5 m/s)? A3.6 aims to pass the row as written. The row stays unchanged unless the user decides otherwise.
