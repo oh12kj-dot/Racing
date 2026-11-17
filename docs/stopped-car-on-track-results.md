@@ -303,3 +303,15 @@ FB: car 16 does not overlap car 15 any more (R2 0, R3 0, R5b 0); every crossing 
 - Run 4: all rows of all three fixtures pass. The contract's acceptance rows are met.
 - Not done: the Engineering View check `?retire=5@120` (contract 6.4) and the independent Opus audit (contract 6.6, frozen crate `sim-driver`; diff range `f85258c..HEAD`, files `crates/sim-driver/src/decision/hazard.rs`, `hazard/eye.rs`, `hazard/tests.rs`, `decision.rs`, `driver.rs`, `tests/hazard_rejoin.rs`).
 - Named in the code, not run here: the A3.6 pedal cut for the REJOIN, pit and retiring-car exclusions is a condition in `driver.rs` (the formula `pedal_cut` has the unit test); the A3.5 integration test covers the steering and the pass state.
+
+## 9. Engineering View check and independent Opus audit (2026-11-18)
+
+**Engineering View** (`?retire=5@120`, WASM from fec3ac1): car 6 retires at 120 s, brakes gently to the right edge and is stopped at s 1256, t -7.2 by 140 s; cars 7-9 pass it at 1-4 m/s around 140 s and are back at racing speed by 160 s; car 6 is withdrawn by 260 s. The tower keeps #7-#24 in order; only car 6 is retired (failure 1 of the same case: 4 retired).
+
+**Independent Opus audit** of `cd824ee..fec3ac1`: **APPROVED WITH NOTES**, nothing blocking (diff read, no tests run). Invariants OK (only ControlInput written, sim-core passes `track_hazards` through, no RNG, DetMath trig, `wrap_s`/`signed_delta_s`). Flag-free bit identity holds by construction (all-false slice every tick; the REJOIN step moved ahead of code that neither reads nor writes it). `Driver::eye_status` stays (read-only, like `rejoin_status`).
+
+Open notes (not fixed):
+1. A hazard flag can stay set for the rest of the race (`sim-session/src/lib.rs:771-779`): recovery starts only once the retiring car first drops below 0.5 m/s; a retiring car in REJOIN Roll (`driver.rs:1072`, `roll_throttle` ignores the retire cap) may never stop, so it is never held or withdrawn and its yellow zone lasts. The contract (line 51) has the same gap. Suggested: withdraw N s after retirement regardless.
+2. The back phase has no timeout (`eye.rs:359-384`): with line-side traffic the A3.4 give-way can keep a car at `V_EYE` off-line until hand-back, possibly over 120 s. Suggested: a timeout or a release once the line beside it is clear (contract question).
+3. `RetireStop` reads the car's true state (as the pit code does for its own car): acceptable.
+4. The hazard unit tests compile only with `feature = "serde"` (on by default).

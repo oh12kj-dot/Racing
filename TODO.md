@@ -90,7 +90,8 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 - [x] ツール: C8 は最初のコール前だけを `pb2_c8_check` で比べる（a650f72、DESIGN=43/49 も同じ）。
 - [ ] 残りの注記: B3（6B Open 8、ラッチの時間上限）、B5（N4、Hold cap の時間上限）は設計が要る。
 - [ ] 次のフェーズはユーザーが決める。
-- [x] 見つかった挙動（2026-11-17）: コース上で止まった車を後続が回り込めない。契約 [stopped-car-on-track.md](docs/stopped-car-on-track.md)（Amendment 1-3）。run 4（実装 b123ec1、[結果](docs/stopped-car-on-track-results.md) §8）で F0=FA、FB、FC の R1-R6 全合格（run 1-3 は不合格）。
+- [x] 見つかった挙動（2026-11-17）: コース上で止まった車を後続が回り込めない。契約 [stopped-car-on-track.md](docs/stopped-car-on-track.md)（Amendment 1-3）。run 4（実装 b123ec1、[結果](docs/stopped-car-on-track-results.md) §8）で F0=FA、FB、FC の R1-R6 全合格（run 1-3 は不合格）。画面確認済み、独立 Opus 監査 APPROVED WITH NOTES（結果 §9）。
+- [ ] 停止車の監査注記（結果 §9）: (1) 止まらないリタイア車の旗が残り続ける（時間での片付けが要る）、(2) 戻り中の譲りに時間の上限がない。設計は Opus。
 - [ ] 停止車: 独立 Opus audit（差分 f85258c..HEAD）と Engineering View の目視（`?retire=5@120`）。
 - [ ] 6B の残りの注記（[結果の Open](docs/phase-6b-results.md)）: 薄いマージン 2 件、小さな残り、バイパス解除後の戻り、出口道路の並走ラッチ、期限とレース状態。
 
