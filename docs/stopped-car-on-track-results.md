@@ -162,3 +162,51 @@ The contract as approved cannot pass R1 where it matters (a follower within abou
 4. R1 asks every running car within 200 m behind to be past in 30 s: a queue of 18 cars then needs a throughput of about one car per 1.5 s.
 
 No further fix was attempted (CLAUDE.md section 4 and the task's fail rule).
+
+## 6. Run 2 (Amendment 1, implementation f9c0e48; one run per fixture, nothing re-run or tuned)
+
+Contract: [stopped-car-on-track.md](stopped-car-on-track.md) Amendment 1 (A1.1-A1.5, Opus APPROVED 2026-11-18). Fixtures F0 = FA (T 7200), FB (T 10380), FC (T 7440) and rows R1-R6 are the preregistered ones of section 1 (the same harness, `stopped_car run <T>`; the only later change to the harness is the extra fields of the `diag` mode used in section 6.3). The raw outputs are `target/stopped-car/run2_<T>.txt` (not committed; failure 1 is kept in section 2).
+
+### 6.1 Regression (blocking), before the rows
+
+- G1 `cargo test --release --workspace`: **901 passed, 0 failed**, 214 ignored (896 of failure 1 plus 5 net new unit tests). No frozen digest moved (fixture 11, `blue_flag_transport`, `task4_4_inactivity` (b), the `no_signal_golden` goldens, `no_schedule_is_bit_identical`, `an_unflagged_hazard_slice_changes_nothing_and_a_flag_does` all pass unchanged). `pb2_session_equivalence` (SIM_THREADS 14): runner and session both **0xe928535caac4a0de** over 114120 ticks.
+- G2: `cargo clippy --release -p sim-driver -p sim-core -p sim-session --all-targets` shows no warning in any file of this work (53 warnings, all in files not touched); `-D clippy::disallowed_methods` (DetMath) clean for sim-driver.
+- Unit tests (`crates/sim-driver/src/decision/hazard/tests.rs`, 11 in the module): A1.1 (18.7 m behind at 0 m/s does not reject, 0.9 m/s closing does not, 2 m/s closing does, alongside does, 25 m behind not checked); A1.2 formula, continuity at `D_EYE` (10 m/s), zero at `D_WAIT`, hazard speed added, absent when the committed path clears the car, for the car passed by eye and for an unflagged car; A1.3 trigger (speed, range, flagged), fixed side for two followers, the min/max rule, the beside guard, release and the way back, the rear check inside the side choice; tracker (feed-forward, clamp, steady state on a 0.053 1/m arc within 0.2 m at 10 m/s); A1.4 window offset on the FC geometry (every window, every 5 m station, only park-ward), reachability extension (6 m move at 12 m/s: extended, cap never above the speed; short move: none), aim never closes on a car alongside; A1.5 (target `None` in a yellow zone, chosen without a flag).
+
+### 6.2 Rows
+
+| row | F0 = FA (T 7200) | FB (T 10380) | FC (T 7440) |
+|---|---|---|---|
+| R1 pass | PASS: 34 approaches, all past in 3.8-24.6 s (first wave cars 6-14: 21.3, 22.7, 20.0, 18.4, 17.1, 18.0, 18.1, 17.7, 24.6 s; deadline 30 s), min lateral clearance 0.15 m (car 15) to 1.39 m on the first wave | PASS: 39 approaches, 3.8-11.8 s; min clearance 0.64 m (cars 8, 9) and 0.69 m (car 6, second wave) = eye passes, all others 5.95-6.62 m (on the line side) | PASS: 41 approaches, 3.6-9.3 s, min clearance 10.25-11.53 m |
+| R2 contact | **FAIL**: 2 events: tick 8391 cars 13-14 depth 0.053 m; tick 8432 cars 12-13 depth 0.047 m | PASS: 0 | PASS: 0 |
+| R3 limits | **FAIL**: car 14, 1982 car-ticks, max 6.453 m beyond, first at tick 8524 | **FAIL**: car 6, 33 ticks, max 0.105 m (first tick 16535); car 14, 25 ticks, max 0.053 m (first tick 16702) | PASS: 0 cars (the hazard car included) |
+| R4 other retired | PASS | PASS | PASS |
+| R5a yellow speed | PASS: 34 crossings, none above the limit | **FAIL**: 26 of 39 crossings above 0.85 v_profile + 1.0 = 14.93 m/s, at 15.18-17.58 m/s (first wave 12 cars 15.18-17.32, second wave 14 cars 15.50-17.58) | PASS: 41 crossings |
+| R5b order | **FAIL**: 4 changes (14-15 t8812, 14-16 t8909, 14-17 t9009, 14-18 t9225) | **FAIL**: 2 changes (9-10 t11089, 6-7 t16384) | PASS: 0 |
+| R6 retiring car | PASS: stops at tick 8179, s 1256.0, t -7.18; 504.2 m (budget 524.3); mean 3.89 m/s^2; park side right; withdrawn +7201 ticks | PASS: stops at tick 10656, s 3317.8, t -5.99 (on the right, out of the line's path at the hairpin inside, which is at about +3.5); 28.7 m (budget 48.8); 3.30 m/s^2; withdrawn +7201 | PASS: 418.0 m (budget 438.1); 3.89 m/s^2; left, t +7.18; withdrawn +7201 |
+
+Verdict: **F0/FA FAIL (R2, R3, R5b), FB FAIL (R3, R5a, R5b), FC ALL PASS.** No criterion was changed. Against failure 1: R1 now passes in all three fixtures (F0 0 of 53 and FB 0 of 57 before), R4 passes everywhere (18/22 stall retirements before), R6 passes everywhere (FB side, which failed), FC passes entirely (R3 was the hazard car 0.756 m out).
+
+Stated before the run (A1.7 item 4): the F0 train passed in single file on the left by eye, the FB hazard stopped at the right (outside) edge near t -6.2 (observed -5.99, out of the line's path), FC as before. The named risk (R1 for the tail of the F0 train) did not materialise (last pass 24.6 s).
+
+### 6.3 Evidence and diagnosis (read-only, nothing was patched; `stopped_car diag`, `target/stopped-car/diag2_*.txt`)
+
+**F0 R2, R3, R5b are one chain: a rear-end contact at the tail of the queue.**
+- The F0 queue: cars 12 and 13 stand or crawl 42-60 m behind the hazard (v 0-7 m/s) while the pass by eye serves the cars ahead of them one per about 1.4 s (cars 6-11 pass the hazard at ticks 8477, 8562, 8644, 8731, 8807, 8937). The followers keep arriving at speed: at tick 8325 car 14 is at 29.1 m/s, 21.7 m (centre) behind car 13, which is at 16.7 m/s and braking for the standing car 12 (car 13: 20.1 -> 3.5 m/s in 90 ticks, about 11 m/s^2).
+- Contact at tick 8391 (car 14 at 18.4 m/s at tick 8385 on car 13 at 4.2 m/s, depth 0.053 m). Car 13's speed then jumps 3.5 -> 10.5 m/s; both cars command steering lock from tick 8395 (`last_input.steer` -0.14, -0.46, -0.82, then -1.00 by about 8410; psi 0.0 -> -0.2 ... -1.4 rad: a spin). Car 14 enters REJOIN ("Recovering", tick about 8455) at t -5.0 and slides out at 0-3 m/s to t -9.7, 6.45 m beyond the limit, and stays there 1982 car-ticks (R3). The second contact (8432, cars 12-13) is the rotated car 13 against the standing car 12 (R2). The 4 order changes of R5b are cars 15-18 passing the stranded car 14 inside the zone (8812-9225), a consequence of R3.
+- Where the code lets this happen: the only bounds on a car arriving at the standing tail are the ordinary lead law (`interaction.rs:413 safe_speed`, `assess_with` at `interaction.rs:611`) and the yellow cap `0.85 v_profile` (`hazard.rs:444`, applied through `driver.rs:927`), which is far above a safe speed for a standing tail. The new approach cap (`hazard.rs:374 approach_cap`) acts only on the flagged car, 40-60 m beyond the tail, and equals 38.7 m/s at 200 m. Nothing in Amendment 1 slows the field for the standing queue ahead of the hazard. This is a gap in the design (a queue-end rule), not a deviation of the implementation.
+
+**FB R5a: the yellow cap is a station cap, the hairpin profile falls steeply.**
+- Limit 14.93 = 0.85 x 16.4 (`v_profile(s_H)`) + 1.0. Cars arrive at the apex region at 17-19 m/s, still braking: car 14 (first wave) at tick 11328: 19.4 m/s at ds 9.6 m behind the hazard, `v_tgt` 17.5, brake 0.0-0.2; it crosses at 17.3 m/s. The cap applies as `0.85 v_profile(s_ego)` at the ego's own station (`hazard.rs:444-446`); the Planner's braking plan before the apex follows the profile's look-ahead, not the factor of 0.85, so the car crosses the hazard station at about the normal hairpin speed (profile 16.4) plus the braking lag. 26 of 39 crossings exceed the limit by 0.2-2.6 m/s. (Failure 1 passed this row only because nobody passed.)
+
+**FB R3: the way back to the line crosses the hairpin exit at a large heading angle.**
+- Car 6, second approach: it passes the hazard by eye on the track side (clearance 0.69 m), then the "back" phase (`eye.rs:278-296`, cap 10 m/s) steers to the line, which at the hairpin exit is 9 m away laterally. t goes from -3.1 to +6.3 in 150 ticks with psi up to 0.78 rad (tick 16476: t 2.87, psi 0.748, mode Following). The aim is clamped on the body centre only (`eye.rs:114 body_bounds`: limit minus half width minus 0.3 m); the yawed footprint is not considered, so the wheel contact points end 0.105 m (car 6) and 0.053 m (car 14) outside the left limit.
+
+**FB R5b: a car passing by eye is overtaken by a car on the line.**
+- 9-10 (t11089): car 9 passes by eye (clearance 0.64 m, pass at 11014), car 10 passes on the line (6.58 m, pass at 11044), and overtakes car 9 while car 9 is still in the back phase at 10 m/s (`eye.rs` cap `V_EYE`, line 285-290). 6-7 (t16384): the same pattern (car 6 by eye 0.69 m at 16346, car 7 on the line 6.62 m at 16363). The contract allows no order change in the zone (R5b); a by-eye pass at 10 m/s beside cars that only meet the yellow cap makes some inevitable in FB.
+
+### 6.4 Status
+
+- Second failure of this contract. A1.7 item 5 and CLAUDE.md section 4: no patch before Opus reviews the whole design. No row was changed or relaxed; nothing was re-run.
+- Not run because a row failed: the Engineering View screenshot (`?retire=5@120`), the WASM rebuild, the independent Opus audit.
+- Findings for the review: (1) a queue-end rule is missing (F0 R2/R3/R5b); (2) the yellow cap does not anticipate a falling profile (FB R5a); (3) the back phase and the aim ignore the yawed footprint and cross a hairpin exit at 10 m/s (FB R3); (4) a by-eye car and a line car sharing a yellow zone change places (FB R5b).

@@ -90,7 +90,7 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 - [x] ツール: C8 は最初のコール前だけを `pb2_c8_check` で比べる（a650f72、DESIGN=43/49 も同じ）。
 - [ ] 残りの注記: B3（6B Open 8、ラッチの時間上限）、B5（N4、Hold cap の時間上限）は設計が要る。
 - [ ] 次のフェーズはユーザーが決める。
-- [ ] 見つかった挙動（2026-11-17）: コース上（レーシングライン）で止まった車を後続が回り込めない。契約 [stopped-car-on-track.md](docs/stopped-car-on-track.md) を実装したが（54ba24c）、受け入れは F0/FA・FB・FC とも不合格（[結果](docs/stopped-car-on-track-results.md)）。**Opus 判断待ち**: S_STAND 内で止まった車の通し方（C1 の発動条件 25 m が成立しない）、(ii) の停止列、駐車オフセットの区間確認と到達可能性（R3、R6）。
+- [ ] 見つかった挙動（2026-11-17）: コース上で止まった車を後続が回り込めない。契約 [stopped-car-on-track.md](docs/stopped-car-on-track.md) の実装（54ba24c）と Amendment 1（f9c0e48）は、受け入れが 2 回とも不合格（[結果](docs/stopped-car-on-track-results.md) §6: F0 は R2/R3/R5b、FB は R3/R5a/R5b、FC は全合格）。**2 回目の不合格なので、Opus が設計全体を見直す（パッチ前）**。論点: 停止列の最後尾の保護、黄色上限の先読み、by-eye の戻りの向きと足回り、by-eye の車と通常車の順位変化。
 - [ ] 6B の残りの注記（[結果の Open](docs/phase-6b-results.md)）: 薄いマージン 2 件、小さな残り、バイパス解除後の戻り、出口道路の並走ラッチ、期限とレース状態。
 
 追い抜き v2（study §3）は 2026-11-14 に開始（[契約](docs/overtaking-v2.md)）。

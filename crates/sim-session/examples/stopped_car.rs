@@ -683,9 +683,14 @@ fn diag(t_retire: u64, from: u64, to: u64, every: u64, watch: &[usize]) {
             let (v_safe, v_safe_car) = d.safe_bound();
             let (v_free, v_gap) = d.gap_speeds();
             println!(
-                "  #{i} ds{ds:.1} t{:.2} v{:.1} mode {:?} avoid {:?} v_tgt {:.1} off {:?} v_safe {:.1}/{:?} v_free {:.1} v_gap {:.1} run {}",
+                "  #{i} ds{ds:.1} t{:.2} v{:.1} psi {:.3} in(st {:.2} th {:.2} br {:.2}) rejoin {:?} mode {:?} avoid {:?} v_tgt {:.1} off {:?} v_safe {:.1}/{:?} v_free {:.1} v_gap {:.1} run {}",
                 c[i].t,
                 c[i].speed,
+                d.perceived().heading_error,
+                d.last_input().steer,
+                d.last_input().throttle,
+                d.last_input().brake,
+                d.rejoin_status(),
                 intent.mode,
                 intent.avoidance.map(|a| a.lateral_target),
                 plan.v_target,
