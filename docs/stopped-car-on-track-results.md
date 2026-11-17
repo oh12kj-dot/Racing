@@ -254,3 +254,20 @@ All four FB failing rows are one chain at the second approach pair, plus a 0.14 
 - Third run: F0 and FC pass all rows (R1-R6); FB fails R2/R3/R5a/R5b. This is the third failure of this contract (the contract's first run failed in all three fixtures, run 2 in F0 and FB, run 3 in FB). CLAUDE.md section 4: no patch before an Opus decision; the contract's rule that a second failure of the same contract goes to a whole-design review applies again (the review of A2.0 left the alongside case open by name). No row was changed or relaxed; nothing was re-run.
 - Not run because a row failed: the Engineering View screenshot (`?retire=5@120`), the WASM rebuild, the independent Opus audit.
 - Findings for the next decision: (1) alongside (g <= 0) is exactly the case that ends FB: the by-eye car coming back and the line car are overlapping in station within a 2-3 m lateral gap; the back phase gives the car back to the Planner at psi 0.23 rad (the line's own heading in the hairpin) and a 4.9 m lateral offset; (2) the 0.14 m/s R5a overshoot at the moving hazard is a speed-loop lag, not a cap; (3) F0 is clean (R1 worst 23.8 s of 30 s).
+
+## 8. Run 4 (Amendment 3)
+
+Contract: [stopped-car-on-track.md](stopped-car-on-track.md) Amendment 3 (A3.2-A3.6, Opus APPROVED 2026-11-18). Fixtures F0 = FA (T 7200), FB (T 10380), FC (T 7440) and rows R1-R6 are the preregistered ones (section 1, the same harness, `stopped_car run <T>`, unchanged).
+
+### 8.1 Cause check before the patch (A3.8 item 1; code of f85258c plus a read-only telemetry accessor)
+
+The harness `diag` line now prints the eye phase (`eye`: 0 idle, 1 latched, 2 way back) and whether the track-frame tracker wrote the steering this tick (`trk`), read through the new read-only `Driver::eye_status()` (a telemetry field of the Driver; nothing in the control path reads it). `stopped_car diag 10380 11640 12100 5 15 16`, raw `target/stopped-car/diag4_fb.txt` (not committed). Car 15, state changes of `(eye, trk, rejoin)`:
+
+| tick | eye | trk | rejoin | note |
+|---|---|---|---|---|
+| 11645-11755 | 1 (latched) | true | false | passes the hazard by eye (t -3.3) |
+| 11760 | 2 (way back) | true | false | ds -10.1, t -3.19, v 10.2 |
+| 11760-11980 | 2 | true | false | never 0: no hand-back to the Planner (t -2.4 at 11800, 0.03 at 11880, 1.33 at 11960; the car-16 line is at about +4.5) |
+| 11985-12100 | 2 | **true** | **true** | REJOIN active (psi 1.67 at 12000, -3.0 at 12040, speed -1.7 to 0.1) and the tracker still writes the steering |
+
+Sampled every 5 ticks (92 samples: eye 1 for 23, eye 2 for 69, tracker true in all 92, rejoin true in 24, all with eye 2). Cause 1 (car 15 in the back phase from about 11725-11760 and never handed back) and cause 3 (the tracker writes the steering while REJOIN is active) of A3.1 are both **confirmed**. Proceeding with the patch.

@@ -249,6 +249,10 @@ pub struct Driver {
     eye: EyePass,
     /// The track-frame tracker of the pass by eye and of the retiring car's park approach.
     eye_steer: EyeSteer,
+    /// Read-only telemetry of the pass by eye (docs/stopped-car-on-track.md A3.8): the phase at the
+    /// end of the tick (0 idle, 1 latched, 2 way back) and whether the track-frame tracker wrote the
+    /// steering. Nothing in the control path reads it.
+    diag_eye: (u8, bool),
     stab_buffer: VecDeque<PerceivedSelf>,
     stab_capacity: usize,
     rng_mistake: Rng,
@@ -342,6 +346,7 @@ impl Driver {
             retire_stop: None,
             eye: EyePass::default(),
             eye_steer: EyeSteer::new(params),
+            diag_eye: (0, false),
             stab_buffer: VecDeque::with_capacity(stab_capacity),
             stab_capacity,
             rng_mistake: rng.derive("mistake"),
@@ -586,6 +591,7 @@ impl Driver {
             None
         };
         let eye_id = eye_cmd.and_then(|e| e.id);
+        self.diag_eye = (self.eye.phase(), false);
         self.decision.set_eye_pass(eye_id);
         // Pace estimates and anomaly flags of the other cars (ADR-0012), from the same view
         // the consumers read. A view that is lost for good leaves the state as it was.
@@ -1102,6 +1108,7 @@ impl Driver {
                 psi,
             );
             self.controller.sync_steer(input.steer);
+            self.diag_eye.1 = true;
         }
         // Pit limiter (Phase 6B Amendment 2): no throttle at the limiter's speed.
         if let Some(c) = pit_cmd {
@@ -1356,6 +1363,11 @@ impl Driver {
     /// `(v_safe, the car that sets it)` of the latest update [m/s] (read-only telemetry).
     pub fn safe_bound(&self) -> (f64, Option<u32>) {
         self.last_v_safe
+    }
+    /// The pass by eye of the latest update: `(phase, tracker wrote the steering)`, phase 0 idle,
+    /// 1 latched on a flagged car, 2 way back to the line (read-only telemetry).
+    pub fn eye_status(&self) -> (u8, bool) {
+        self.diag_eye
     }
     /// Whether the REJOIN-1 off-track rejoin is active, and how many rejoins have started.
     pub fn rejoin_status(&self) -> (bool, u32) {

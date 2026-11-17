@@ -217,6 +217,17 @@ impl EyePass {
         *self = EyePass::default();
     }
 
+    /// 0 idle, 1 latched on a flagged car, 2 way back to the line (read-only telemetry).
+    pub(crate) fn phase(&self) -> u8 {
+        if self.latch.is_some() {
+            1
+        } else if self.back {
+            2
+        } else {
+            0
+        }
+    }
+
     /// Latches on car `id` with the target `target` (tests).
     #[cfg(test)]
     pub(crate) fn latch_for_test(&mut self, id: u32, target: f64) {
