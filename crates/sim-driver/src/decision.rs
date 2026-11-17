@@ -8,7 +8,8 @@
 use sim_math::DetMath;
 
 mod hazard;
-pub(crate) use hazard::{flagged, near_hazard, RetireStop};
+pub(crate) use hazard::eye::centreline_curvature;
+pub(crate) use hazard::{flagged, near_hazard, EyePass, EyeSteer, RetireStop};
 
 use crate::interaction::{
     bumper_gap, look_ahead, predicted_drift, required_decel, GapLaw, Interaction, PathCtx,
@@ -456,6 +457,8 @@ pub struct Decision {
     ticks_in_mode: u64,
     /// 回避ラッチ（TASK-4-7b A-4）。
     latch: Option<AvoidLatch>,
+    /// The flagged car the Driver passes by eye (A1.3): no lateral target is evaluated for it.
+    eye_id: Option<u32>,
 }
 
 impl Default for Decision {
@@ -471,7 +474,14 @@ impl Decision {
             mode: DriverMode::FreeAir,
             ticks_in_mode: 0,
             latch: None,
+            eye_id: None,
         }
+    }
+
+    /// The flagged car being passed by eye this tick (`docs/stopped-car-on-track.md` A1.3), or
+    /// `None`. Set by the Driver before [`Decision::update`]; never set without a hazard flag.
+    pub(crate) fn set_eye_pass(&mut self, id: Option<u32>) {
+        self.eye_id = id;
     }
 
     /// 現在のモード（読み出し）。
@@ -618,14 +628,29 @@ impl Decision {
                     if latch.lateral_target.is_none() {
                         if let Some(c) = view.car(latch.id, ctx.track) {
                             let lt = if flagged(ctx.hazards, c.id) {
-                                hazard::evaluate_lateral_target(
+                                // A car passed by eye (A1.3) gets no lateral target.
+                                if self.eye_id == Some(c.id) {
+                                    None
+                                } else {
+                                    hazard::evaluate_lateral_target(
+                                        &c,
+                                        perceived.s,
+                                        v_self,
+                                        model.reaction_time,
+                                        ctx,
+                                        view,
+                                    )
+                                }
+                            } else if hazard::in_hazard_zone(view, v_self, ctx)
+                                && !hazard_4_2_entry(&candidate_geom(
                                     &c,
                                     perceived.s,
                                     v_self,
-                                    model.reaction_time,
                                     ctx,
-                                    view,
-                                )
+                                ))
+                            {
+                                // A1.5: no passing round a running car in a yellow zone.
+                                None
                             } else {
                                 evaluate_lateral_target(
                                     &c,

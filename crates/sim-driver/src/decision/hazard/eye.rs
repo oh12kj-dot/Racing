@@ -1,0 +1,305 @@
+//! The low-speed pass by eye (`docs/stopped-car-on-track.md`, Amendment 1, A1.3): a car that
+//! cannot take the Planner's offset pass goes round a standing flagged car in the track frame,
+//! the way the pit lane bypass does (`pit.rs`, procedure 7.4), at a speed its steering allows.
+//!
+//! Reached only with a hazard flag in the observation. Without one the machine is idle and
+//! returns `None`.
+
+use super::{flagged, A_STAND, V_EYE};
+use crate::decision::{candidate_geom, lateral_overlap, HazardContext, OTHER_CARS_REAR_M};
+use crate::interaction::{bumper_gap, PathCtx};
+use crate::perception::{PerceivedCar, PerceivedSelf};
+use crate::traffic_view::TrafficView;
+use sim_math::{wrap_angle, DetMath};
+use sim_track::Track;
+use sim_vehicle::VehicleParams;
+
+/// Trigger: the latched car stands slower than this [m/s].
+const EYE_STANDING_MPS: f64 = 0.5;
+/// Trigger: the ego is at most this much faster than [`V_EYE`] [m/s].
+const EYE_ENTRY_SLACK_MPS: f64 = 1.0;
+/// Trigger range: the bumper gap is at most this [m].
+pub(crate) const D_EYE: f64 = 25.0;
+/// Lateral margin to the standing car [m].
+pub(crate) const EYE_MARGIN_M: f64 = 0.6;
+/// Beside it: this lateral clearance beyond the half widths [m].
+pub(crate) const EYE_BESIDE_M: f64 = 0.25;
+/// The pass ends this far past the standing car, beyond the half lengths [m].
+pub(crate) const EYE_CLEAR_M: f64 = 2.0;
+/// Until beside, the speed plans to stop this far before the car [m].
+const EYE_STOP_GAP_M: f64 = 1.0;
+/// The aim keeps the body this far inside the track limit [m].
+pub(crate) const EYE_LIMIT_MARGIN_M: f64 = 0.3;
+/// A car behind rejects a side only if it closes on the ego by at least this much [m/s] (A1.1).
+pub(crate) const REAR_CLOSING_MPS: f64 = 1.0;
+/// The tracker's lateral acceleration budget [m/s^2].
+const A_LAT_EYE: f64 = 6.0;
+/// Tracker look-ahead: `max(MIN, v * TIME)` (the pit bay tracker's values).
+const AIM_MIN_M: f64 = 4.0;
+const AIM_TIME_S: f64 = 0.6;
+/// Hand-back to the Planner (the pit's `HANDBACK_*`): within this of the line [m] ...
+const HANDBACK_DT_M: f64 = 0.4;
+/// ... and this of its tangent [rad] ...
+const HANDBACK_PSI_RAD: f64 = 0.07;
+/// ... for this long [ticks].
+const HANDBACK_TICKS: u32 = 15;
+
+/// The tracker's look-ahead distance at speed `v` [m].
+pub(crate) fn look_ahead_m(v: f64) -> f64 {
+    AIM_MIN_M.max(v.max(0.0) * AIM_TIME_S)
+}
+
+/// The track-frame tracker (A1.3): pure pursuit to a lateral position with the centreline
+/// curvature as feed-forward. It never touches the Planner; the Driver applies its steering
+/// command after the Controller, like the pit bay tracker.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct EyeSteer {
+    /// `wheelbase / max_steer_angle`: the normalised steering for a curvature (`steer = -gain * kappa`).
+    gain: f64,
+}
+
+impl EyeSteer {
+    pub(crate) fn new(params: &VehicleParams) -> EyeSteer {
+        EyeSteer {
+            gain: params.dimensions.wheelbase / params.steering.max_steer_angle,
+        }
+    }
+
+    /// The curvature command [1/m] (left positive): `kappa_c / (1 - kappa_c t)` plus the
+    /// pursuit correction `2 sin(alpha) / ahead`, clamped to `A_LAT_EYE / max(v, 1)^2`.
+    /// `t` is the ego's lateral position, `psi` its yaw from the centreline tangent.
+    pub(crate) fn curvature(aim_t: f64, kappa_c: f64, t: f64, v: f64, psi: f64) -> f64 {
+        let ahead = look_ahead_m(v);
+        let alpha = wrap_angle((aim_t - t).datan2(ahead) - psi);
+        let v1 = v.max(1.0);
+        let limit = A_LAT_EYE / (v1 * v1);
+        let correction = (2.0 * alpha.dsin() / ahead).clamp(-limit, limit);
+        kappa_c / (1.0 - kappa_c * t) + correction
+    }
+
+    /// The normalised steering command that pursues `aim_t`.
+    pub(crate) fn steer(&self, aim_t: f64, kappa_c: f64, t: f64, v: f64, psi: f64) -> f64 {
+        (-self.gain * Self::curvature(aim_t, kappa_c, t, v, psi)).clamp(-1.0, 1.0)
+    }
+}
+
+/// What the pass asks of the Driver this tick.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct EyeCmd {
+    /// The flagged car being passed (excluded from `assess`), `None` on the way back to the line.
+    pub id: Option<u32>,
+    /// The speed cap [m/s].
+    pub cap: f64,
+    /// The lateral position to pursue [m].
+    pub aim_t: f64,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct EyeLatch {
+    id: u32,
+    /// Target position, fixed at the latch [m].
+    target: f64,
+}
+
+/// The pass state machine of one car.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct EyePass {
+    latch: Option<EyeLatch>,
+    /// Past the car and steering back to the line until the hand-back test holds.
+    back: bool,
+    converged_ticks: u32,
+}
+
+/// The track-limit bounds of a body of half width `hw` at station `s` [m].
+pub(crate) fn body_bounds(ctx: &HazardContext<'_>, s: f64) -> (f64, f64) {
+    let (r, l) = ctx.corridor.limit_bounds(ctx.track.wrap_s(s));
+    (
+        r + ctx.ego_half_width + EYE_LIMIT_MARGIN_M,
+        l - ctx.ego_half_width - EYE_LIMIT_MARGIN_M,
+    )
+}
+
+/// A1.1: whether another car (not `except`) blocks a lateral target `target_t` from behind or
+/// alongside. A car alongside (`|ds| <= hl_sum`) blocks a target it overlaps; a car behind
+/// (`-OTHER_CARS_REAR_M <= ds < -hl_sum`) blocks it only if it closes on the ego by at least
+/// [`REAR_CLOSING_MPS`]; a car ahead is not checked.
+pub(crate) fn rear_blocked(
+    target_t: f64,
+    except: u32,
+    perceived_s: f64,
+    v_self: f64,
+    ctx: &HazardContext<'_>,
+    view: &TrafficView,
+) -> bool {
+    for other in view.relative_cars(ctx.track) {
+        let hl_sum = ctx.ego_half_length + other.half_length;
+        if other.id == except
+            || !(-OTHER_CARS_REAR_M..=hl_sum).contains(&other.ds)
+        {
+            continue;
+        }
+        if other.ds < -hl_sum && other.s_dot - v_self < REAR_CLOSING_MPS {
+            continue;
+        }
+        let og = candidate_geom(&other, perceived_s, v_self, ctx);
+        if lateral_overlap(&other, &og, ctx.ego_half_width, target_t, 0.0) {
+            return true;
+        }
+    }
+    false
+}
+
+/// A1.3 side and target for standing car `c`: the side with more room at the car's station
+/// (room = distance from `c.t +- away` to that limit), the other if the roomier one is not
+/// feasible. Feasible: `c.t +- away` within the body bounds at the car and the target (the
+/// ego's own `t` kept when it is already clear) passes the A1.1 rear check. Fixed by the hazard
+/// alone, so every follower of one hazard takes the same side.
+pub(crate) fn choose_side(
+    c: &PerceivedCar,
+    perceived: &PerceivedSelf,
+    v_self: f64,
+    ctx: &HazardContext<'_>,
+    view: &TrafficView,
+) -> Option<f64> {
+    let away = ctx.ego_half_width + c.half_width + EYE_MARGIN_M;
+    let s_c = ctx.track.wrap_s(perceived.s + c.ds);
+    let (r, l) = ctx.corridor.limit_bounds(s_c);
+    let (lo, hi) = body_bounds(ctx, s_c);
+    let left_t = c.t + away;
+    let right_t = c.t - away;
+    let room_left = l - left_t;
+    let room_right = right_t - r;
+    let order: [bool; 2] = if room_left >= room_right {
+        [true, false]
+    } else {
+        [false, true]
+    };
+    for left in order {
+        let side_t = if left { left_t } else { right_t };
+        if !(lo <= side_t && side_t <= hi) {
+            continue;
+        }
+        let target = if left {
+            perceived.t.max(side_t)
+        } else {
+            perceived.t.min(side_t)
+        };
+        if rear_blocked(target, c.id, perceived.s, v_self, ctx, view) {
+            continue;
+        }
+        return Some(target);
+    }
+    None
+}
+
+impl EyePass {
+    /// Forgets everything (no flag in the observation).
+    pub(crate) fn reset(&mut self) {
+        *self = EyePass::default();
+    }
+
+    /// Latches on car `id` with the target `target` (tests).
+    #[cfg(test)]
+    pub(crate) fn latch_for_test(&mut self, id: u32, target: f64) {
+        self.latch = Some(EyeLatch { id, target });
+    }
+
+    /// Whether the pass owns the steering.
+    #[cfg(test)]
+    pub(crate) fn active(&self) -> bool {
+        self.latch.is_some() || self.back
+    }
+
+    /// One tick. `perceived` is the delayed self (decisions), `steady` the short-delay state
+    /// the tracker and the hand-back read. `None` when the pass does not own the car.
+    pub(crate) fn step(
+        &mut self,
+        view: &TrafficView,
+        perceived: &PerceivedSelf,
+        steady: &PerceivedSelf,
+        entry_path: &PathCtx<'_>,
+        ctx: &HazardContext<'_>,
+    ) -> Option<EyeCmd> {
+        let v_self = perceived.speed.max(0.0);
+        // Release: past the car (plus the clearance), or it is no longer flagged or seen.
+        if let Some(l) = self.latch {
+            let keep = view.car(l.id, ctx.track).is_some_and(|c| {
+                flagged(ctx.hazards, c.id)
+                    && c.ds >= -(ctx.ego_half_length + c.half_length + EYE_CLEAR_M)
+            });
+            if !keep {
+                self.latch = None;
+                self.back = true;
+                self.converged_ticks = 0;
+            }
+        }
+        // Trigger: no waiting time.
+        if self.latch.is_none() && v_self <= V_EYE + EYE_ENTRY_SLACK_MPS {
+            let mut chosen: Option<PerceivedCar> = None;
+            for c in view.relative_cars(ctx.track) {
+                let g = bumper_gap(&c, ctx.ego_half_length);
+                if !flagged(ctx.hazards, c.id)
+                    || c.s_dot.abs() >= EYE_STANDING_MPS
+                    || !(g > 0.0 && g <= D_EYE)
+                {
+                    continue;
+                }
+                let (in_path, overlapping) = entry_path.relation(&c);
+                if (in_path || overlapping) && chosen.is_none_or(|b| c.ds < b.ds) {
+                    chosen = Some(c);
+                }
+            }
+            if let Some(c) = chosen {
+                if let Some(target) = choose_side(&c, perceived, v_self, ctx, view) {
+                    self.latch = Some(EyeLatch { id: c.id, target });
+                    self.back = false;
+                    self.converged_ticks = 0;
+                }
+            }
+        }
+        let s = ctx.track.wrap_s(steady.s);
+        if let Some(l) = self.latch {
+            let c = view.car(l.id, ctx.track)?;
+            let (lo, hi) = body_bounds(ctx, s);
+            let aim_t = l.target.max(lo).min(hi);
+            let beside = (perceived.t - c.t).abs()
+                >= ctx.ego_half_width + c.half_width + EYE_BESIDE_M;
+            let mut cap = V_EYE;
+            if !beside {
+                let g = bumper_gap(&c, ctx.ego_half_length);
+                cap = cap.min((2.0 * A_STAND * (g - EYE_STOP_GAP_M).max(0.0)).sqrt());
+            }
+            return Some(EyeCmd {
+                id: Some(l.id),
+                cap,
+                aim_t,
+            });
+        }
+        if self.back {
+            let t_line = ctx.trajectory.t_at(s);
+            let near = (steady.t - t_line).abs() <= HANDBACK_DT_M
+                && steady.heading_error.abs() <= HANDBACK_PSI_RAD;
+            self.converged_ticks = if near { self.converged_ticks + 1 } else { 0 };
+            if self.converged_ticks >= HANDBACK_TICKS {
+                self.back = false;
+                return None;
+            }
+            let s_aim = ctx
+                .track
+                .wrap_s(s + look_ahead_m(steady.speed));
+            let (lo, hi) = body_bounds(ctx, s);
+            let aim_t = ctx.trajectory.t_at(s_aim).max(lo).min(hi);
+            return Some(EyeCmd {
+                id: None,
+                cap: V_EYE,
+                aim_t,
+            });
+        }
+        None
+    }
+}
+
+/// The centreline curvature at station `s` [1/m] (left positive).
+pub(crate) fn centreline_curvature(track: &Track, s: f64) -> f64 {
+    track.frame_at(track.wrap_s(s)).curvature
+}

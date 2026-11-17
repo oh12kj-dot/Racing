@@ -10,7 +10,8 @@ use crate::blue_flag::{BlueFlagSignal, BlueFlagStatus, BlueFlagTransport};
 use crate::controller::Controller;
 use crate::dash::{DashDelay, DashReading};
 use crate::decision::{
-    flagged, near_hazard, time_gap, Decision, DriverIntent, HazardContext, RetireStop,
+    centreline_curvature, flagged, near_hazard, time_gap, Decision, DriverIntent, EyePass,
+    EyeSteer, HazardContext, RetireStop,
 };
 use crate::engagement::{
     AttackEnv, EngagementBelief, EngagementInput, EngagementMachine, EngagementStatus, Pressure,
@@ -244,6 +245,10 @@ pub struct Driver {
     /// The retiring car's stop plan (`docs/stopped-car-on-track.md` 4.2), fixed on the first tick
     /// its own hazard flag is set. `None` (always, without a flag) touches nothing.
     retire_stop: Option<RetireStop>,
+    /// The low-speed pass by eye round a standing flagged car (A1.3); idle without a flag.
+    eye: EyePass,
+    /// The track-frame tracker of the pass by eye and of the retiring car's park approach.
+    eye_steer: EyeSteer,
     stab_buffer: VecDeque<PerceivedSelf>,
     stab_capacity: usize,
     rng_mistake: Rng,
@@ -335,6 +340,8 @@ impl Driver {
             rejoin: Rejoin::default(),
             pit: PitMachine::new(params),
             retire_stop: None,
+            eye: EyePass::default(),
+            eye_steer: EyeSteer::new(params),
             stab_buffer: VecDeque::with_capacity(stab_capacity),
             stab_capacity,
             rng_mistake: rng.derive("mistake"),
@@ -436,7 +443,7 @@ impl Driver {
         // track edge (docs/stopped-car-on-track.md 4.2): a scenario-level offset toward the
         // park side and a speed cap to the stop point. Without the flag nothing here runs.
         let retire = if flagged(obs.track_hazards, obs.ego_id) {
-            let stop = *self.retire_stop.get_or_insert_with(|| {
+            let stop = self.retire_stop.get_or_insert_with(|| {
                 RetireStop::begin(
                     obs.track,
                     obs.corridor,
@@ -445,16 +452,23 @@ impl Driver {
                     truth.speed.max(0.0),
                 )
             });
-            Some(stop)
+            Some(stop.step(
+                obs.track,
+                obs.corridor,
+                obs.trajectory,
+                truth.s,
+                truth.t,
+                truth.speed,
+                obs.ego_half_width,
+                view.relative_cars(obs.track),
+                obs.ego_half_length,
+            ))
         } else {
             self.retire_stop = None;
             None
         };
         let scenario_offset = match retire {
-            Some(r) => {
-                scenario_offset
-                    + r.offset(obs.corridor, obs.trajectory, obs.ego_half_width)
-            }
+            Some(r) => scenario_offset + r.offset,
             None => scenario_offset,
         };
         // 安定化経路: 遅延 0 の最新真値を短いバッファに通す（0.08 s 相当）。
@@ -539,6 +553,40 @@ impl Driver {
             avoidance_enabled: obs.avoidance_enabled,
             hazards: obs.track_hazards,
         };
+        // Flagged cars (docs/stopped-car-on-track.md, Amendment 1): the path of the ego for the
+        // approach cap and the pass by eye. Nothing below runs, and nothing is read, without a flag
+        // in the observation.
+        let any_hazard = obs.track_hazards.iter().any(|&h| h);
+        let hz_planned_t = |s: f64| {
+            obs.trajectory.t_at(s) + committed_offset.map_or(0.0, |p| p.dt(obs.track, s))
+        };
+        let hz_line_t = |s: f64| obs.trajectory.t_at(s);
+        let hz_transition_len = |delta: f64| {
+            offset_transition_length(delta, v_p, self.model.reaction_time, envelope)
+        };
+        let hz_entry_path = PathCtx {
+            track: obs.track,
+            ego_s: perceived.s,
+            ego_t: perceived.t,
+            ego_speed: v_p,
+            ego_half_length: obs.ego_half_length,
+            ego_half_width: obs.ego_half_width,
+            planned_t: &hz_planned_t,
+            line_t: &hz_line_t,
+            offset_active: committed_offset.is_some(),
+            transition_len: &hz_transition_len,
+            release_predicted: None,
+        };
+        // The low-speed pass by eye (A1.3). The retiring car does not pass anything.
+        let eye_cmd = if any_hazard && retire.is_none() {
+            self.eye
+                .step(&view, &perceived, &stabilise, &hz_entry_path, &hazard_ctx)
+        } else {
+            self.eye.reset();
+            None
+        };
+        let eye_id = eye_cmd.and_then(|e| e.id);
+        self.decision.set_eye_pass(eye_id);
         // Pace estimates and anomaly flags of the other cars (ADR-0012), from the same view
         // the consumers read. A view that is lost for good leaves the state as it was.
         if view.is_complete() {
@@ -591,6 +639,7 @@ impl Driver {
             assess_with(
                 view.relative_cars(obs.track).filter(|c| {
                     bypass_id != Some(c.id)
+                        && eye_id != Some(c.id)
                         && !parked_box_t.is_some_and(|box_t| {
                             let size = (obs.ego_half_length, obs.ego_half_width);
                             self.pit
@@ -678,45 +727,19 @@ impl Driver {
             &law,
             &hazard_ctx,
         );
-        // Flagged cars near the ego (docs/stopped-car-on-track.md 4.4): the stand-off cap behind a
-        // car that cannot be passed at speed, the yellow cap and no racing in the yellow zone.
-        // Nothing runs, and the result is `None`, without a flag in the observation.
-        let near_hazard = obs
-            .track_hazards
-            .iter()
-            .any(|&h| h)
-            .then(|| {
-                let planned_t = |s: f64| {
-                    obs.trajectory.t_at(s)
-                        + committed_offset.map_or(0.0, |p| p.dt(obs.track, s))
-                };
-                let line_t = |s: f64| obs.trajectory.t_at(s);
-                let transition_len = |delta: f64| {
-                    offset_transition_length(delta, v_p, self.model.reaction_time, envelope)
-                };
-                let entry_path = PathCtx {
-                    track: obs.track,
-                    ego_s: perceived.s,
-                    ego_t: perceived.t,
-                    ego_speed: v_p,
-                    ego_half_length: obs.ego_half_length,
-                    ego_half_width: obs.ego_half_width,
-                    planned_t: &planned_t,
-                    line_t: &line_t,
-                    offset_active: committed_offset.is_some(),
-                    transition_len: &transition_len,
-                    release_predicted: None,
-                };
-                near_hazard(
-                    &view,
-                    &perceived,
-                    v_p,
-                    self.model.reaction_time,
-                    obs.speed_profile.v_at(s_p),
-                    &entry_path,
-                    &hazard_ctx,
-                )
-            });
+        // Flagged cars near the ego (docs/stopped-car-on-track.md 4.4, A1.2): the approach cap
+        // behind a hazard the ego is not passing by eye, the yellow cap and no racing in the
+        // yellow zone. `None` without a flag in the observation.
+        let near_hazard = any_hazard.then(|| {
+            near_hazard(
+                &view,
+                v_p,
+                obs.speed_profile.v_at(s_p),
+                &hz_entry_path,
+                &hazard_ctx,
+                eye_id,
+            )
+        });
         // REJOIN-1: off the track (or spun at low speed) the rejoin owns the steering and caps
         // the speed. `None` without an entry condition (bitwise unchanged).
         // In the pit's box area REJOIN is off (procedure contract section 6).
@@ -899,7 +922,8 @@ impl Driver {
             self.engagement.abort_speed_cap(),
             // A flagged car on the track (docs/stopped-car-on-track.md 4.2, 4.4): the retiring
             // car's stop profile; the stand-off and yellow caps behind and beside a hazard.
-            retire.map(|r| r.speed_cap(obs.track, truth.s)),
+            retire.map(|r| r.cap),
+            eye_cmd.map(|e| e.cap),
             near_hazard.and_then(|h| h.cap),
         ]
         .into_iter()
@@ -1064,6 +1088,21 @@ impl Driver {
                 input.steer = self.pit.steer_to_t(target_t, &stabilise, psi);
                 self.controller.sync_steer(input.steer);
             }
+        }
+        // The track-frame tracker (docs/stopped-car-on-track.md A1.3, A1.4): the pass by eye round a
+        // standing flagged car and the retiring car's approach to the park side. It alone steers
+        // the car then, like the lane bypass. `None` without a flag.
+        if let Some(aim) = retire.and_then(|r| r.aim_t).or(eye_cmd.map(|e| e.aim_t)) {
+            let s = obs.track.wrap_s(stabilise.s);
+            let psi = wrap_angle(stabilise.heading_error + obs.trajectory.heading_offset_at(s));
+            input.steer = self.eye_steer.steer(
+                aim,
+                centreline_curvature(obs.track, s),
+                stabilise.t,
+                stabilise.speed,
+                psi,
+            );
+            self.controller.sync_steer(input.steer);
         }
         // Pit limiter (Phase 6B Amendment 2): no throttle at the limiter's speed.
         if let Some(c) = pit_cmd {
