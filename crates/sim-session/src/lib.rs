@@ -104,6 +104,9 @@ pub const PACE_BIAS_SAVE: f64 = -0.10;
 pub const RECOVERY_TICKS: u64 = 7200;
 /// A retired car below this speed has stopped; from then on it is held [m/s].
 const STOPPED_MPS: f64 = 0.5;
+/// A retired hazard car that has not stopped this long after its retirement is withdrawn at
+/// once [ticks] (`docs/stopped-car-on-track.md` A4.1: 45 s).
+pub const STOP_TIMEOUT_TICKS: u64 = 2700;
 
 /// Largest per-tick movement `RaceTiming` accepts before it resynchronises [m]
 /// (`blue_flag_stage_c/wiring.rs`).
@@ -115,6 +118,15 @@ const BLUE_FLAG_CONFIG: BlueFlagConfig = BlueFlagConfig {
     release_clearance_m: RELEASE_CLEARANCE_M,
     max_progress_m: MAX_PROGRESS_M,
 };
+
+/// Whether a latched hazard car is withdrawn on `tick`: `RECOVERY_TICKS` after its hold started,
+/// or `STOP_TIMEOUT_TICKS` after its retirement if it never stopped (4.2, A4.1).
+fn recovery_due(retire_tick: Option<u64>, hold_start: Option<u64>, tick: u64) -> bool {
+    match hold_start {
+        Some(start) => tick >= start + RECOVERY_TICKS,
+        None => retire_tick.is_some_and(|r| tick >= r + STOP_TIMEOUT_TICKS),
+    }
+}
 
 /// `phase6b/mod.rs::race_rules`.
 pub fn race_rules() -> PitRules {
@@ -534,6 +546,8 @@ pub struct RaceSession {
     /// Per car: retired with reason "other" with its centre inside the track limits when it was
     /// retired. Such a car is a track hazard until it is recovered.
     hazard_latched: Vec<bool>,
+    /// Per car: the tick the retirement was classified (A4.1).
+    retire_tick: Vec<Option<u64>>,
     /// Per car: the tick its hold started (it first stopped), for the recovery.
     hold_start: Vec<Option<u64>>,
     /// The track hazard flags delivered on the last tick.
@@ -644,6 +658,7 @@ impl RaceSession {
             hazard_decided: vec![false; CARS],
             hazard_latched: vec![false; CARS],
             hold_start: vec![None; CARS],
+            retire_tick: vec![None; CARS],
             last_hazards: [false; CARS],
         })
     }
@@ -761,6 +776,7 @@ impl RaceSession {
             }
             if !self.hazard_decided[i] {
                 self.hazard_decided[i] = true;
+                self.retire_tick[i] = Some(tick);
                 self.hazard_latched[i] = self.dnf_reason(i) == DNF_OTHER && self.on_track(i);
             }
             if !self.hazard_latched[i] || self.world.is_withdrawn(id) {
@@ -772,7 +788,7 @@ impl RaceSession {
                     self.hold_start[i] = Some(tick);
                 }
             }
-            if self.hold_start[i].is_some_and(|start| tick >= start + RECOVERY_TICKS) {
+            if recovery_due(self.retire_tick[i], self.hold_start[i], tick) {
                 self.world.withdraw(id);
                 continue;
             }
@@ -1063,6 +1079,20 @@ mod tests {
         // Held where it is: it comes to a stop.
         s.step(1200);
         assert!(s.car_status()[5].speed_mps < 0.5);
+    }
+
+    #[test]
+    fn a_hazard_car_that_never_stops_is_recovered_after_the_stop_timeout() {
+        // A4.1: still rolling (no hold) -> withdrawn STOP_TIMEOUT_TICKS after the retirement.
+        assert!(!recovery_due(Some(100), None, 100 + STOP_TIMEOUT_TICKS - 1));
+        assert!(recovery_due(Some(100), None, 100 + STOP_TIMEOUT_TICKS));
+        // Stopped in time: the hold path, 120 s after the stop, not the timeout.
+        let stop = 100 + 600;
+        assert!(!recovery_due(Some(100), Some(stop), 100 + STOP_TIMEOUT_TICKS));
+        assert!(!recovery_due(Some(100), Some(stop), stop + RECOVERY_TICKS - 1));
+        assert!(recovery_due(Some(100), Some(stop), stop + RECOVERY_TICKS));
+        // Not classified: never.
+        assert!(!recovery_due(None, None, u64::MAX / 2));
     }
 
     #[test]

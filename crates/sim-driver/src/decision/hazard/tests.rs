@@ -772,17 +772,18 @@ fn c_the_pass_by_eye_trigger_the_fixed_side_and_the_beside_guard() {
         .step(&mut EyePass::default(), 5.0, haz_t, ds_for_gap(g), haz_t, &[])
         .unwrap();
     let expect = (2.0 * A_STAND * (g - 1.0)).sqrt().min(V_EYE);
-    assert!((not_beside.cap - expect).abs() < 1e-9, "{} vs {expect}", not_beside.cap);
+    let nb = not_beside.cap.expect("latched: capped");
+    assert!((nb - expect).abs() < 1e-9, "{nb} vs {expect}");
     let near = e
         .step(&mut EyePass::default(), 5.0, haz_t, ds_for_gap(4.0), haz_t, &[])
         .unwrap();
-    assert!((near.cap - (2.0 * A_STAND * 3.0_f64).sqrt()).abs() < 1e-9);
+    assert!((near.cap.unwrap() - (2.0 * A_STAND * 3.0_f64).sqrt()).abs() < 1e-9);
     // Beside: V_EYE.
     let beside_t = haz_t - (fx.half_width + CAR_HW + EYE_BESIDE_M);
     let mut b = EyePass::default();
     b.latch_for_test(1, haz_t - away);
     let cmd = e.step(&mut b, 5.0, beside_t, ds_for_gap(4.0), haz_t, &[]).unwrap();
-    assert_eq!(cmd.cap, V_EYE, "beside: the speed is V_EYE");
+    assert_eq!(cmd.cap, Some(V_EYE), "beside: the speed is V_EYE");
     // Release past the car, then the way back to the line.
     let mut q = EyePass::default();
     e.step(&mut q, 5.0, haz_t, ds, haz_t, &[]).expect("latched");
@@ -791,7 +792,26 @@ fn c_the_pass_by_eye_trigger_the_fixed_side_and_the_beside_guard() {
         .step(&mut q, 5.0, haz_t - away, past, haz_t, &[])
         .expect("way back");
     assert_eq!(back.id, None);
-    assert_eq!(back.cap, V_EYE);
+    assert_eq!(back.cap, Some(V_EYE));
+    // A4.2: the way back crawls at V_EYE for BACK_CRAWL_TICKS ticks, then sets no cap of its
+    // own; the aim stays the way-back aim.
+    for k in 2..=eye::BACK_CRAWL_TICKS {
+        let c = e
+            .step(&mut q, 5.0, haz_t - away, past, haz_t, &[])
+            .expect("still on the way back");
+        assert_eq!(c.cap, Some(V_EYE), "back tick {k}");
+    }
+    let late = e
+        .step(&mut q, 5.0, haz_t - away, past, haz_t, &[])
+        .expect("still on the way back");
+    assert_eq!(late.id, None);
+    assert_eq!(late.cap, None, "after 10 s on the way back: no eye cap");
+    assert!((late.aim_t - back.aim_t).abs() < 1e-9, "the aim is unchanged");
+    // A new latch on the same pass starts a new count.
+    let relatch = e.step(&mut q, 5.0, haz_t, ds, haz_t, &[]).expect("latched again");
+    assert!(relatch.id.is_some());
+    let again = e.step(&mut q, 5.0, haz_t - away, past, haz_t, &[]).unwrap();
+    assert_eq!((again.id, again.cap), (None, Some(V_EYE)));
 }
 
 /// A1.1 inside the side choice: a car closing from behind on the roomier side's position

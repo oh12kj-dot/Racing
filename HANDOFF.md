@@ -23,9 +23,9 @@
   - 起動: `.claude/launch.json` の `engineering-view`（port 8080、`tools/serve_view.py`）、<http://localhost:8080/view-engineering/>。
   - 確認: runner と session の digest 一致（`pb2_session_equivalence`、0xe464f34bb119e614）、ブラウザ内で移動・スレッド有無に依らず同じビット（tick 96000 で 7f2507d14c69dc34）、test-fast 881 合格、アプリでピットストップの流れを確認。
   - **リタイア車（DNF）の表示は画面で確認済み（2026-11-17）。** 自然なリタイアは受け入れ約 500 本で 0 件なので、確認用の `?retire=car@秒`（`RaceSession::schedule_retire`、レースコントロールが理由「その他」でリタイアさせる。指定がなければビット不変、テスト `no_schedule_is_bit_identical`）で起こした。`?retire=5@120`: タワー最下段に灰色の行「その他」「DNF」、車体は暗い色でその場に停止。
-  - **コース上で止まった車（停止車）: 契約 [docs/stopped-car-on-track.md](docs/stopped-car-on-track.md)（Amendment 1-3、実装 54ba24c / f9c0e48 / f85258c / b123ec1）。run 4（Amendment 3、b123ec1、[結果](docs/stopped-car-on-track-results.md) §8）で F0=FA、FB、FC の R1-R6 が全合格。基準は緩めていない。** 事前の原因確認（car 15 は back phase のまま戻されない、REJOIN 中も tracker が舵を書く）は a66dcf2 で確認済み。
-    - 回帰: workspace 908 合格、session equivalence 0xe928535caac4a0de、clippy 新規なし。フラグなしの既定レースはビット不変。
-    - 未実施: Engineering View の目視（`?retire=5@120`）、独立 Opus audit（凍結クレート `sim-driver`、差分範囲 f85258c..HEAD: `crates/sim-driver/src/decision/hazard.rs`、`hazard/eye.rs`、`hazard/tests.rs`、`decision.rs`、`driver.rs`、`tests/hazard_rejoin.rs`）。WASM は run 4 合格後に再ビルド（`view-engineering/pkg` は gitignore）。
+  - **コース上で止まった車（停止車）: 契約 [docs/stopped-car-on-track.md](docs/stopped-car-on-track.md)（Amendment 1-4、実装 54ba24c / f9c0e48 / f85258c / b123ec1、Amendment 4 は監査の注記 1・2）。run 4（Amendment 3、b123ec1、[結果](docs/stopped-car-on-track-results.md) §8）で F0=FA、FB、FC の R1-R6 が全合格。基準は緩めていない。** 事前の原因確認（car 15 は back phase のまま戻されない、REJOIN 中も tracker が舵を書く）は a66dcf2 で確認済み。
+    - 回帰: workspace 909 合格、session equivalence 0xe928535caac4a0de、clippy 新規なし。フラグなしの既定レースはビット不変。
+    - 画面確認済み（`?retire=5@120`）、独立 Opus 監査 APPROVED WITH NOTES（結果 §9）。注記 1（止まらないリタイア車の旗が残る）と注記 2（戻りの徐行に上限がない）は Amendment 4 で修正し、run 5 は run 4 と同一出力（結果 §10）。WASM は再ビルド済み（`view-engineering/pkg` は gitignore）。
     - ハーネス `crates/sim-session/examples/stopped_car.rs`（`scan`、`run <T>`、`diag`）。`Driver::eye_status()` は読み出し専用の telemetry。
   - 写しの配線（sim-session）とテストの配線（tests/phase6b、blue_flag_stage_c、runner）は二重。どちらかを変えたら等価テストを通す。UE は C++ アダプタ未着手（`sim_race_*` は使える）。
 - **案 B 実施済み（2026-11-13、06c4610、[詳細](docs/phase-6d-native-wasm-bits.md)）**: `sim_math::DetMath`（libm =0.2.16）、267 か所、`clippy.toml` の disallowed-methods で漏れ 0。**ネイティブと WASM が同じビット**（tick 0/3600/96000）。速度は 1 スレッド −1.2 %。digest 固定 10 個を再凍結（表は詳細文書）。新しい数学関数は必ず `DetMath` を使う。

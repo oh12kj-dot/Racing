@@ -369,3 +369,32 @@ Recommended effort: Sonnet high (frozen crate). Where the work goes:
 Expected size about 150-250 lines with tests.
 
 **Question for the user (row R5a, not changed here).** R5a checks every crossing of the hazard's *current* station from the retirement tick onward. The one violation in run 3 is car 6 passing the retiring car while it was still rolling to the side at 3.9 m/s, about 0.4 s after the flag. Should the yellow speed limit apply while the retiring car is still moving, or only once it has stopped (below 0.5 m/s)? A3.6 aims to pass the row as written. The row stays unchanged unless the user decides otherwise.
+
+## Amendment 4 (after the audit of run 4: the two open notes; Opus APPROVED, 2026-11-18)
+
+The audit of run 4 approved the design with two notes. Neither happened in F0, FB or FC. This amendment closes both. No row and no fixture changes.
+
+### A4.1 A retiring car that never stops is recovered anyway (`sim-session`)
+
+The flag ends only through the hold: the car must fall below `STOPPED_MPS`, then `RECOVERY_TICKS` later it is withdrawn. A car that keeps rolling (for example in REJOIN Roll, whose throttle ignores the retire cap) would carry the flag to the end of the race.
+
+New rule: the session records the tick the retirement was classified (`retire_tick`). A latched hazard car that has not started its hold `STOP_TIMEOUT_TICKS` = 2700 ticks (45 s) after that tick is withdrawn at once. 45 s is twice the time a car at 90 m/s needs to stop at the retire profile's 4 m/s², plus the pull to the edge. A car that stops in time is unchanged (recovered 120 s after it stopped).
+
+### A4.2 The way back stops crawling after 10 s (`eye.rs`, back phase)
+
+A3.4's give-way can keep the returning car off the line for as long as line traffic keeps coming, and the back phase caps it at `V_EYE` all that time.
+
+New rule: the back phase counts its ticks. After `BACK_CRAWL_TICKS` = 600 ticks (10 s) the eye command carries no speed cap of its own (`EyeCmd::cap` becomes `Option`, `None`). The aim is unchanged: the A2.4 aim with A3.4's give-way, and the hand-back test is unchanged. The car picks up speed beside the line and merges when the line side is clear. The yellow-zone, approach and queue caps (A1.2, A2.2, A2.3) still apply, so this does not let a car speed in the zone. The A3.6 pedal cut uses the same flagged caps without the eye cap.
+
+The back phase is not ended by the timeout: handing the car to the tracker while it overlaps a line car was the FB failure of run 3 (A3.1).
+
+### A4.3 Unchanged, and bit-identity
+
+- Flag-free races are bit-identical (both rules are reached only with a latched hazard car or an active eye pass).
+- F0, FB and FC are expected to be unchanged unless a back phase lasted over 10 s or a retiring car took over 45 s to stop. Rerun all three with rows R1-R6; a changed number is reported, a failed row follows CLAUDE.md section 4.
+
+### A4.4 Verification
+
+1. Unit tests: (a) the session withdraws a latched car still rolling at `retire_tick + 2700` and keeps the hold path otherwise; (b) the eye cap is `V_EYE` for the first 600 back ticks and `None` after, and resets with a new latch.
+2. Regression: workspace tests, session equivalence `0xe928535caac4a0de`, clippy no new warnings.
+3. F0, FB and FC rerun (run 5), rows R1-R6 as preregistered.

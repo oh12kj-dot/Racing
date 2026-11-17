@@ -310,8 +310,27 @@ FB: car 16 does not overlap car 15 any more (R2 0, R3 0, R5b 0); every crossing 
 
 **Independent Opus audit** of `cd824ee..fec3ac1`: **APPROVED WITH NOTES**, nothing blocking (diff read, no tests run). Invariants OK (only ControlInput written, sim-core passes `track_hazards` through, no RNG, DetMath trig, `wrap_s`/`signed_delta_s`). Flag-free bit identity holds by construction (all-false slice every tick; the REJOIN step moved ahead of code that neither reads nor writes it). `Driver::eye_status` stays (read-only, like `rejoin_status`).
 
-Open notes (not fixed):
+Notes (1 and 2 fixed by Amendment 4, section 10):
 1. A hazard flag can stay set for the rest of the race (`sim-session/src/lib.rs:771-779`): recovery starts only once the retiring car first drops below 0.5 m/s; a retiring car in REJOIN Roll (`driver.rs:1072`, `roll_throttle` ignores the retire cap) may never stop, so it is never held or withdrawn and its yellow zone lasts. The contract (line 51) has the same gap. Suggested: withdraw N s after retirement regardless.
 2. The back phase has no timeout (`eye.rs:359-384`): with line-side traffic the A3.4 give-way can keep a car at `V_EYE` off-line until hand-back, possibly over 120 s. Suggested: a timeout or a release once the line beside it is clear (contract question).
 3. `RetireStop` reads the car's true state (as the pit code does for its own car): acceptable.
 4. The hazard unit tests compile only with `feature = "serde"` (on by default).
+
+## 10. Run 5 (Amendment 4: audit notes 1 and 2)
+
+Contract: [stopped-car-on-track.md](stopped-car-on-track.md) Amendment 4 (Opus APPROVED 2026-11-18).
+- A4.1: a latched hazard car that has not stopped 2700 ticks (45 s) after its retirement is withdrawn at once (`sim-session::recovery_due`, `STOP_TIMEOUT_TICKS`).
+- A4.2: after 600 ticks (10 s) on the way back the eye pass sets no speed cap of its own (`EyeCmd::cap: Option<f64>`, `BACK_CRAWL_TICKS`). The aim, the give-way and the hand-back are unchanged, and the yellow, approach and queue caps still apply.
+
+Regression:
+- `cargo test --release --workspace`: **909 passed, 0 failed**, 214 ignored. That is 908 plus the new `a_hazard_car_that_never_stops_is_recovered_after_the_stop_timeout`; the eye-pass test gained the A4.2 checks.
+- `pb2_session_equivalence` (SIM_THREADS 14): runner and session both **0xe928535caac4a0de**.
+- clippy: 39 warnings before and after, none in a file of this work.
+
+Rows: `stopped_car run <T>` for F0 = FA (7200), FB (10380) and FC (7440). Each output is **byte-identical to run 4** apart from a compiler warning line, so every row R1-R6 passes with the numbers of section 8.3. As A4.3 expected, neither rule changes these fixtures: the retiring car stops 276-979 ticks after its retirement (limit 2700), and the identical outputs show that no back phase lasting over 10 s depended on the eye cap.
+
+Independent Opus audit (bounded, diff of the crates plus A4): **APPROVED**. Both rules are implemented as written, with no correctness or invariant issue. Two non-blocking notes:
+- a car withdrawn by the timeout keeps `hold_start` None, which no code reads afterwards;
+- the reset of the back count was only tested on a fresh pass. The test now also checks a second back phase on the same pass.
+
+WASM rebuilt (single and multi-thread).

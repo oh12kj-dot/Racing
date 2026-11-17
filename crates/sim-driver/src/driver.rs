@@ -929,7 +929,7 @@ impl Driver {
             // A flagged car on the track (docs/stopped-car-on-track.md 4.2, 4.4): the retiring
             // car's stop profile; the stand-off and yellow caps behind and beside a hazard.
             retire.map(|r| r.cap),
-            eye_cmd.map(|e| e.cap),
+            eye_cmd.and_then(|e| e.cap),
             near_hazard.and_then(|h| h.cap),
             queue_cap,
         ]
@@ -938,7 +938,7 @@ impl Driver {
         .reduce(f64::min);
         // The flagged caps alone (A3.6): the eye cap, the approach/yellow cap and the queue cap.
         let hz_pedal_cap = [
-            eye_cmd.map(|e| e.cap),
+            eye_cmd.and_then(|e| e.cap),
             near_hazard.and_then(|h| h.cap),
             queue_cap,
         ]

@@ -44,6 +44,9 @@ const HANDBACK_DT_M: f64 = 0.4;
 const HANDBACK_PSI_RAD: f64 = 0.07;
 /// ... for this long [ticks].
 const HANDBACK_TICKS: u32 = 15;
+/// The way back caps the speed at `V_EYE` for this long, then sets no cap of its own [ticks]
+/// (A4.2: 10 s).
+pub(crate) const BACK_CRAWL_TICKS: u32 = 600;
 /// The way back to the line asks for at most this heading change per look-ahead [rad] (A2.4; the
 /// heading of the retiring car's reachability, `REACH_HEADING_RAD`).
 pub(crate) const PSI_BACK_RAD: f64 = 0.15;
@@ -92,8 +95,8 @@ impl EyeSteer {
 pub(crate) struct EyeCmd {
     /// The flagged car being passed (excluded from `assess`), `None` on the way back to the line.
     pub id: Option<u32>,
-    /// The speed cap [m/s].
-    pub cap: f64,
+    /// The speed cap [m/s]; `None` on a way back longer than `BACK_CRAWL_TICKS` (A4.2).
+    pub cap: Option<f64>,
     /// The lateral position to pursue [m].
     pub aim_t: f64,
 }
@@ -112,6 +115,8 @@ pub(crate) struct EyePass {
     /// Past the car and steering back to the line until the hand-back test holds.
     back: bool,
     converged_ticks: u32,
+    /// Ticks spent on the way back (A4.2).
+    back_ticks: u32,
 }
 
 /// The track-limit bounds of a body of half width `hw` at station `s` [m].
@@ -309,6 +314,7 @@ impl EyePass {
                 self.latch = None;
                 self.back = true;
                 self.converged_ticks = 0;
+                self.back_ticks = 0;
             }
         }
         // Trigger: no waiting time.
@@ -351,7 +357,7 @@ impl EyePass {
             }
             return Some(EyeCmd {
                 id: Some(l.id),
-                cap,
+                cap: Some(cap),
                 aim_t,
             });
         }
@@ -377,9 +383,10 @@ impl EyePass {
             let aim_t = give_way_aim(aim_back, steady.t, perceived.s, ctx, view)
                 .max(lo)
                 .min(hi);
+            self.back_ticks = self.back_ticks.saturating_add(1);
             return Some(EyeCmd {
                 id: None,
-                cap: V_EYE,
+                cap: (self.back_ticks <= BACK_CRAWL_TICKS).then_some(V_EYE),
                 aim_t,
             });
         }
