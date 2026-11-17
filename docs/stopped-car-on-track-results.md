@@ -271,3 +271,35 @@ The harness `diag` line now prints the eye phase (`eye`: 0 idle, 1 latched, 2 wa
 | 11985-12100 | 2 | **true** | **true** | REJOIN active (psi 1.67 at 12000, -3.0 at 12040, speed -1.7 to 0.1) and the tracker still writes the steering |
 
 Sampled every 5 ticks (92 samples: eye 1 for 23, eye 2 for 69, tracker true in all 92, rejoin true in 24, all with eye 2). Cause 1 (car 15 in the back phase from about 11725-11760 and never handed back) and cause 3 (the tracker writes the steering while REJOIN is active) of A3.1 are both **confirmed**. Proceeding with the patch.
+
+Nothing in the harness changed between run 3 and run 4 except the diagnostic fields of `diag` (8.1). Raw outputs `target/stopped-car/run4_<T>.txt` (not committed; the numbers below are copied from them). Implementation: b123ec1 (A3.2-A3.6; the cause-check commit is a66dcf2).
+
+### 8.2 Regression (blocking), before the rows
+
+- G1 `cargo test --release --workspace`: **908 passed, 0 failed**, 214 ignored (903 of run 3 plus 5 new tests: A3.2, A3.3, A3.4, A3.6 unit tests and the A3.5 integration test `hazard_rejoin`). No frozen digest moved (fixture 11, `blue_flag_transport`, `task4_4_inactivity` (b), the `no_signal_golden` goldens, `no_schedule_is_bit_identical` and `an_unflagged_hazard_slice_changes_nothing_and_a_flag_does` all pass unchanged). `pb2_session_equivalence` (SIM_THREADS 14): runner and session both **0xe928535caac4a0de** over 114120 ticks.
+- G2: clippy (`cargo clippy --release -p sim-driver -p sim-core -p sim-session --all-targets`): 39 warnings before and 39 after, none in a file of this work.
+- The A3.5 test fails without the rule (235 ticks with the pass active or the tracker writing while REJOIN is active) and passes with it.
+
+### 8.3 Rows
+
+| row | F0 = FA (T 7200) | FB (T 10380) | FC (T 7440) |
+|---|---|---|---|
+| R1 pass | PASS: 35 approaches, all past in 3.9-23.3 s (first wave cars 6-23: 13.1-23.3 s, second wave 3.9-4.1 s; deadline 30 s), min lateral clearance 0.39 m (car 11) | PASS: 34 approaches, 3.9-13.2 s; min clearance 0.64 m (car 4, by eye), the others 6.1-6.8 m (line side) | PASS: 41 approaches, 4.4-11.2 s, min clearance 9.45-11.37 m |
+| R2 contact | PASS: 0 | PASS: 0 (41 events in run 3) | PASS: 0 |
+| R3 limits | PASS: 0 cars | PASS: 0 cars (car 15 was 4.723 m out in run 3) | PASS: 0 cars |
+| R4 other retired | PASS | PASS | PASS |
+| R5a yellow speed | PASS: 35 crossings, none above the limit | PASS: 34 crossings, none above the limit (car 6 at 15.36 against 15.22 in run 3) | PASS: 41 crossings |
+| R5b order | PASS: 0 | PASS: 0 (1 change in run 3) | PASS: 0 |
+| R6 retiring car | PASS: stops tick 8179, s 1256.0, t -7.18; 504.2 m (budget 524.3); 3.89 m/s^2; park side right; withdrawn +7201 | PASS: stops tick 10656, s 3317.8, t -5.99; 28.7 m (budget 48.8); 3.30 m/s^2; right; withdrawn +7201 | PASS: stops tick 8333, s 1427.9, t +7.18; 418.0 m (budget 438.1); 3.89 m/s^2; left; withdrawn +7201 |
+
+Verdict: **F0 = FA ALL PASS, FB ALL PASS, FC ALL PASS.** No criterion was changed or loosened; nothing was re-run or tuned. R5a was run as written (the contract question about a moving hazard stays open and unused: the row passed).
+
+### 8.4 Expected before the run (A3.8 item 5) against what happened
+
+FB: car 16 does not overlap car 15 any more (R2 0, R3 0, R5b 0); every crossing is at or below the limit (R5a). The named risks did not materialise: the FB tail is 13.2 s (28.0 s in run 3) and F0's worst is 23.3 s of 30 s (23.8 s in run 3). F0 and FC match run 3 (all pass), the numbers moving slightly.
+
+### 8.5 Status
+
+- Run 4: all rows of all three fixtures pass. The contract's acceptance rows are met.
+- Not done: the Engineering View check `?retire=5@120` (contract 6.4) and the independent Opus audit (contract 6.6, frozen crate `sim-driver`; diff range `f85258c..HEAD`, files `crates/sim-driver/src/decision/hazard.rs`, `hazard/eye.rs`, `hazard/tests.rs`, `decision.rs`, `driver.rs`, `tests/hazard_rejoin.rs`).
+- Named in the code, not run here: the A3.6 pedal cut for the REJOIN, pit and retiring-car exclusions is a condition in `driver.rs` (the formula `pedal_cut` has the unit test); the A3.5 integration test covers the steering and the pass state.
