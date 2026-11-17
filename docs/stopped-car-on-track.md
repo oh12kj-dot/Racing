@@ -178,3 +178,81 @@ While a flagged car is within `ds in [-50 m, hazard_range(v)]` of the ego, the u
 6. After the rows pass: the bounded Opus audit of 6.6.
 
 Recommended effort: Sonnet high (frozen crate; A1.1-A1.3 in `decision/hazard.rs` and `driver.rs`, A1.4 in `RetireStop` and `driver.rs`, A1.5 in `decision.rs`). Expected size about 350-500 lines with tests.
+
+## Amendment 2 (after failure 2: review of the whole design)
+
+Opus APPROVED (2026-11-18, CLAUDE.md section 4 stop rule, second failure of this contract: whole-design review before any patch; section 2 gate: frozen crate `sim-driver`). Results of run 2: [stopped-car-on-track-results.md](stopped-car-on-track-results.md) section 6 (implementation f9c0e48, doc 794753f). Fixtures F0/FA/FB/FC, the window W and rows R1-R6 (section 5, results section 1) are **unchanged**. No criterion is loosened.
+
+### A2.0 Review of the design
+
+Kept: the hazard flag (4.1), the retiring car (4.2 with A1.4), the flagged Avoidance variant with the path-shaped check (4.3, A1.1), the approach cap (A1.2), the pass by eye (A1.3), A1.5. Run 2 shows these parts doing their job: R1, R4 and R6 pass in every fixture, FC passes every row, and no contact or excursion involves the hazard car or a car passing it.
+
+Wrong in structure, and replaced or extended here:
+1. The yellow zone was a **station** cap `0.85 v_profile(s_ego)`. A real yellow is a limit **on the zone**, met on entry: the car has slowed before it reaches the zone's stations. A2.2 makes the cap a braking-aware limit over the zone's stations, anchored upstream.
+2. Nothing in the design said "no passing under yellow". Order is kept only by the in-path relation, which misses a car 2 m to the side, and by the expected-behaviour bound, which predicts the lead keeps its pace when in fact it is about to stop. A2.3 adds the real rule: in the zone every running car ahead is a car to follow, whatever its lateral position, with a worst-case law at a gentle deceleration. The same rule protects the tail of a standing queue and makes a car passing by eye a car ahead for the line cars.
+3. The way back to the line after a pass by eye had no heading bound and no yawed footprint. A2.4 bounds both.
+
+Considered and rejected: dropping the Planner pass at speed (it is the realistic pass of a car parked at the side, and FC passes with it); a separate queue detector (A2.3 covers the queue without one); changing A1.2 to the worst-case form (it passed, and A2.3 leaves the followers their full braking in reserve).
+
+### A2.1 Verified causes (code and `target/stopped-car/diag2_*.txt`)
+
+1. F0 R2 (then R3 and R5b, which follow from it). Car 14 is on the flagged Planner pass (`Avoiding`, committed offset +1.91 m latched at s 1077, target t about -4.1). Car 13 is in the queue at t -5.4 to -6.0, decelerating from 20.1 m/s, and is 1.7-3.3 m to the side of car 14. From tick 8310 to 8345, car 14's safety bound is set by cars 10 and 11 (`v_safe` 32.5-33.6 m/s, `v_safe_car` 10/11) while it runs at 27-29 m/s, 22-24 m behind car 13. Car 13 binds it only from about tick 8350 (`v_safe_car` 12, 13), when the room is already gone: at tick 8370 car 14 is at 22.5 m/s against a bound of 11.1 m/s, then comes the contact at 8391. The ordinary longitudinal law missed car 13: either the in-path relation (reach `hw + hw + 0.3`, about 2.3 m, against the lateral offset) or the expected-behaviour bound (`predictive.rs::expected_bound`, which predicts the lead's pace, not a stop) did not treat it as a car about to stop. The spin, the REJOIN slide off (R3, 6.45 m) and the 4 order changes round the stranded car 14 (R5b) are consequences. The yellow cap (about 55 m/s on that straight) gives no bound.
+2. FB R5a. `near_hazard` (`hazard.rs:443-446`) caps at `0.85 v_profile(s_ego)`. Car 14 at tick 11328: ds 9.6 m, `v_free` 17.5 (= 0.85 x 20.6 at its own station) against 0.85 x 16.4 = 13.9 at the hazard's station. It crosses at 17.3 m/s. The cap only follows the falling profile. Its own braking lag adds to this.
+3. FB R3. In the back phase (`eye.rs:278-296`) the aim is `t_line(s + max(4, 0.6 v))`: a lateral error of 9 m over a 6 m look-ahead asks for about 1 rad of heading. Car 6 at 10 m/s reaches psi 0.784 (tick 16488). `body_bounds` (`eye.rs:114`) uses the unyawed half width. At 0.78 rad the projected half width is `hl sin + hw cos`, about 1.3 m more, which uses up the 0.3 m margin: the wheels end 0.105 m out.
+4. FB R5b. A car in the back phase is capped at `V_EYE` (`eye.rs:294`), and a line car at the yellow cap is not in path of it, so the line car passes it. No rule forbids this.
+
+### A2.2 Yellow limit over the zone (replaces the yellow cap of 4.4; the Engagement suppression is unchanged)
+
+For each flagged car H ahead within `look_ahead(v) + 200 m`, the zone stations are `S_H` = {`s_H`} together with the stations in 5 m steps from `max(s_ego, s_H - 200)` to `s_H + 50` (the R5b zone). The cap is
+
+`v <= min over s' in S_H of sqrt( (0.85 v_profile(s'))^2 + 2 A_Y max(0, signed_delta_s(s_ego, s') - v tau) )`,
+
+with `A_Y = 4.0 m/s^2`, `tau` the driver's `reaction_lag`, and the minimum taken over every such H. `v_profile` is the reference speed profile, the one R5a reads. At a station inside the zone this is at most the old cap (the `s' = s_ego` term). At the hazard's station it is `0.85 v_profile(s_H)`, which R5a allows plus 1 m/s, and the `v tau` term takes up the speed loop's lag. No station of a zone that is behind the ego counts.
+
+### A2.3 No passing in a yellow zone (new; the ego is not the retiring car)
+
+The ego takes a car `c` into account when:
+- `c` is not flagged;
+- its centre is inside the track limits at its station (this excludes a car off the track and the pit lane);
+- `c` is ahead with a positive bumper gap `g` and `c.ds <= look_ahead(v)`;
+- any lateral position;
+- and either the ego is in a yellow zone (`ds_H` in `[-50, +200]`), or `c` is: `ds_H - c.ds` in `[-50, +200]`, or in `(+200, +400]` with `c.s_dot < 0.5 v_profile(s_c)` (the tail of a long queue).
+
+For each such car: `v <= safe_speed(c.s_dot, g, v, A_Q, tau) = sqrt(max(0, c.s_dot)^2 + 2 A_Q max(0, g - D0 - v tau))` with `A_Q = 4.0 m/s^2`. It goes through the same Planner speed cap, the minimum with the others.
+
+Reasons:
+- At equal speed it does not bind once `g >= D0 + v tau`, so following is unchanged.
+- It binds only on closing, which yellow forbids, and so it also serves R5b.
+- Every car in the zone now brakes at about `A_Q` (A1.2, A1.3, A2.2 and this rule are all 4 m/s^2 laws), so a follower keeps its full braking in reserve.
+- `look_ahead(v) = v^2/8 + 20` is exactly the reach that this law needs.
+
+A car alongside (`g <= 0`) is left to the existing laws. Holding both cars there could deadlock with the A1.1 side check, and this is a named residual risk for R5b. A running car standing anywhere in the zone holds the field behind it until race control flags it. This is the accepted consequence of R5b, the same as A1.5.
+
+### A2.4 Way back after a pass by eye, and the yawed body (eye.rs only)
+
+- Back phase: the aim is `t + clamp(t_line(s + a) - t, -a tan(PSI_BACK), +a tan(PSI_BACK))` with `a = look_ahead_m(v)` and `PSI_BACK = 0.15 rad` (the heading of `REACH_HEADING_RAD`). The cap `V_EYE` and the hand-back test are unchanged. A2.3 holds the cars behind it.
+- Every per-tick aim clamp of the pass (latched phase and back phase) uses the yaw-projected half width `projected_half_extents(hl, hw, psi)` of the ego at its current yaw to the track. The back phase also clamps at the aim's station and uses the tighter of the two. `choose_side` and the retiring car's aim (A1.4) are unchanged.
+
+### A2.5 Unchanged, and bit-identity
+
+A1.1-A1.5 stay unchanged except for the yellow cap (A2.2) and `eye.rs` (A2.4). Everything new is reached only with a flag set (`any_hazard`). Without one, nothing new is read or computed.
+
+### A2.6 Verification (same order as A1.7)
+
+1. Unit tests in `sim-driver`:
+   - (a) A2.2: on the FB geometry the cap at `s_H` equals `0.85 v_profile(s_H)`. Upstream it is at most `sqrt(V_H^2 + 2 A_Y max(0, d - v tau))`. It is never above the old station cap inside the zone. It is `None` past `s_H + 50`.
+   - (b) A2.3 on the F0 snapshot of tick 8310: car 13 at 20.1 m/s, 1.9-3.3 m to the side, bounds car 14 to at most `safe_speed(20.1, g, v, 4, tau)`. It does not bind at equal speed beyond `D0 + v tau`. It skips a flagged car, a car with its centre off the track, a car alongside, and a fast car 200-400 m upstream of H, but takes a slow one. It applies when only `c` is in the zone. It returns `None` without a flag.
+   - (c) A2.4: kinematic integration of the tracker in the back phase at 10 m/s for a 9 m lateral move keeps `|psi| <= 0.2 rad`. The aim clamp shrinks with yaw by the projected half width.
+   - (d) the empty-slice golden is unchanged.
+2. G1-G3 of 5.3, digests first (session equivalence 0xe928535caac4a0de).
+3. One run of each fixture F0=FA, FB, FC with rows R1-R6 as preregistered, appended to the results document as run 3. Nothing is re-run or tuned.
+4. Expected, stated before the run:
+   - F0: car 14 joins the queue behind car 13, with no contact, no excursion and no order change.
+   - FB: every crossing at or below 14.93 m/s, and the cars coming back from a pass by eye at no more than about 0.2 rad. No line car passes them in the zone.
+   - FC: as in run 2.
+   - Named risks: R1 for the F0 tail (the cars that went round the queue now wait in it: last pass 24.6 s in run 2, deadline 30 s); R5b for two cars arriving alongside (A2.3); R1 in FB from the slower way back.
+   These are not a reason to change any number before the run.
+5. A failed row follows CLAUDE.md section 4 (Opus decides the next fix without asking the user).
+6. After the rows pass: the bounded Opus audit of 6.6.
+
+Recommended effort: Sonnet high (frozen crate). Where the work goes: A2.2 `hazard.rs::near_hazard` (pass the profile and `tau`); A2.3 a new `hazard.rs::queue_cap` called from `driver.rs` next to `near_hazard`; A2.4 `eye.rs`. Expected size about 150-250 lines with tests.
