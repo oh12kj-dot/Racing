@@ -2137,6 +2137,21 @@ Hooks added (tests only, default off): `set_setup_ti_off_for_tests`,
 `set_setup_station_abort_off_for_tests`; harness `SCRIPT_N_TI_OFF`, `SCRIPT_N_CS_OFF`,
 `SCRIPT_NATURAL_HOLD`, `m_by_sd`.
 
+### 6.51 Exploration closed (user decision, 2026-11-17)
+
+The user decided to stop overtaking v2 here.
+
+**Final conclusion (F2).** From the Pressure gap of 12-21 m, even the Pro/Am braking gap does not put the
+follower at M before the lead's turn-in. The 6.50 isolation agrees: the set-up move earns M only after
+`s_d`, which the 6.20 realism rule gives to the lead.
+
+**Criteria.** None was relaxed beyond the user's own changes: the 4.5 % spread row for Pro/Am (6.29) and
+the 3a contact row of at most 1 in 40 (6.43). The target of 4-40 passes per race was not reached.
+
+**State.** Everything built here stays behind the overtaking switch (`set_attack_commits_enabled`,
+default off) and the test-only hooks. Default races are bitwise unchanged; the full release suite passes
+at the closing commit. Plan A is closed (6.48). The next phase is the user's decision.
+
 ## 7. Later (not this step): the lead's defence, pressure mistakes, an optimised inside line
 
 Study section 3.1-3.3 in its smallest form: per corner an inside line (later braking point, tighter
@@ -2144,3 +2159,8 @@ apex, slower exit), the attacker switching to it on the approach when held up, t
 turn-in once overlapped, and the lead's one defensive move. Its own preregistered rows (passes per
 race with a band from real GT sprint racing, share in braking zones, success and contact rate per
 attempt) against this acceptance's baseline.
+
+**Unverified (from the 6.51 close).** Whether the model's braking-skill gap (about 5.8 m between Pro and
+Am in one heavy zone) is realistic against real Pro/Am braking gaps. No data backs it either way. If it is
+too small, F2 is a calibration question rather than a mechanism one; check it against real data before
+reopening overtaking.
