@@ -1,6 +1,6 @@
 # HANDOFF.md — 現在状態
 
-更新: 2026-11-17。作業場所: C:\AI\App_Dev\Racing。
+更新: 2026-11-18。作業場所: C:\AI\App_Dev\Racing。
 更新開始HEAD: 0772275。文書自身のcommitは git log -1 で確認。
 
 ## 再開点
@@ -23,7 +23,10 @@
   - 起動: `.claude/launch.json` の `engineering-view`（port 8080、`tools/serve_view.py`）、<http://localhost:8080/view-engineering/>。
   - 確認: runner と session の digest 一致（`pb2_session_equivalence`、0xe464f34bb119e614）、ブラウザ内で移動・スレッド有無に依らず同じビット（tick 96000 で 7f2507d14c69dc34）、test-fast 881 合格、アプリでピットストップの流れを確認。
   - **リタイア車（DNF）の表示は画面で確認済み（2026-11-17）。** 自然なリタイアは受け入れ約 500 本で 0 件なので、確認用の `?retire=car@秒`（`RaceSession::schedule_retire`、レースコントロールが理由「その他」でリタイアさせる。指定がなければビット不変、テスト `no_schedule_is_bit_identical`）で起こした。`?retire=5@120`: タワー最下段に灰色の行「その他」「DNF」、車体は暗い色でその場に停止。
-  - **見つかった挙動（未修正、設計が要る）**: レーシングライン上（s 899、t −6.3）で止まった車を、後続の #7・#8・#9 が避けずに真後ろで止まり（約 6.6 m 間隔、速度 0）、60 s 後に停滞ルール（`retire_stall_ticks` 3600）で 3 台ともリタイア。受け入れ済みのレースではリタイアは Beached（コース外）だけなので起きないが、コース上で止まった車を回り込めない。
+  - **コース上で止まった車（停止車）: 契約 [docs/stopped-car-on-track.md](docs/stopped-car-on-track.md) §4.1-4.4 を実装（54ba24c、フラグなしの既定レースはビット不変）。受け入れ行は不合格（[結果](docs/stopped-car-on-track-results.md)）。Opus 判断待ち。**
+    - リタイア車自身（R6）は F0（T 7200）と FC で合格: 4 m/s^2 で減速、近い側のエッジへ寄せて停止、120 s 後に撤去。FB（ヘアピン）は停止距離 29 m < 遷移長で駐車側に届かず不合格。FC は停止車の車輪が 0.76 m コース外（駐車オフセットを停止点でしか確認していない）。
+    - 後続（R1）は F0 と FB で全員不合格: 停止車の 50-80 m 手前（stand-off 距離 S_STAND の内側か縁）で止まり、横目標が選べず（(iii) 遷移長、(ii) 後方 20 m の列）、停滞ルールで 18-22 台がリタイア。C1 の発動条件（25 m 以内）は成立しない。
+    - 次: 結果文書 §5 の質問（S_STAND 内の車をどう通すか、(ii) の列、駐車オフセットの区間確認）を Opus が決める。ハーネス `crates/sim-session/examples/stopped_car.rs`（`scan`、`run <T>`、`diag`）。
   - 写しの配線（sim-session）とテストの配線（tests/phase6b、blue_flag_stage_c、runner）は二重。どちらかを変えたら等価テストを通す。UE は C++ アダプタ未着手（`sim_race_*` は使える）。
 - **案 B 実施済み（2026-11-13、06c4610、[詳細](docs/phase-6d-native-wasm-bits.md)）**: `sim_math::DetMath`（libm =0.2.16）、267 か所、`clippy.toml` の disallowed-methods で漏れ 0。**ネイティブと WASM が同じビット**（tick 0/3600/96000）。速度は 1 スレッド −1.2 %。digest 固定 10 個を再凍結（表は詳細文書）。新しい数学関数は必ず `DetMath` を使う。
 - **注記の消化（2026-11-13）**: (a) 挙動を変えないもの 743f25a（N7、N8、doc、`psi_true`、停止リタイアの記録）。(b) B1 `released_tick`、B2 レース停止中は期限を数えない（851f9f0）、B4 N5 狭め幅 0.15 m（ff9e4cb）。B3（6B Open 8）、B5（N4）は設計が要るので未着手。

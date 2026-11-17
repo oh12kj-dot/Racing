@@ -11,6 +11,8 @@
 //!
 //! `cargo run --release -p sim-session --example stopped_car -- scan`
 
+#![allow(clippy::needless_range_loop)]
+
 use sim_session::{RaceSession, StrategyArm, CARS, RECOVERY_TICKS, RUN_RUNNING, RUN_WITHDRAWN};
 use sim_vehicle::WheelIndex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -269,7 +271,6 @@ struct PassRec {
     deadline: u64,
     min_clear: f64,
     peak_speed: f64,
-    v_cross: Option<(f64, f64)>,
 }
 
 fn run(t_retire: u64, retire: bool, trace: bool) {
@@ -301,10 +302,10 @@ fn run(t_retire: u64, retire: bool, trace: bool) {
     let mut prev_ds: Vec<Option<f64>> = vec![None; CARS];
     let mut v_cross_viol: Vec<(u64, usize, f64, f64)> = Vec::new();
     let mut crossings = 0u32;
-    let mut contact_last: Vec<bool> = vec![false; CARS * CARS];
+    let mut contact_last = [false; CARS * CARS];
     let mut contacts: Vec<(u64, usize, usize, f64)> = Vec::new();
-    let mut out_ticks = vec![0u64; CARS];
-    let mut out_max = vec![0.0f64; CARS];
+    let mut out_ticks = [0u64; CARS];
+    let mut out_max = [0.0f64; CARS];
     let mut first_out: Vec<Option<u64>> = vec![None; CARS];
     let mut other_retired: Vec<(u64, usize)> = Vec::new();
     let mut seen_other = [false; CARS];
@@ -444,7 +445,6 @@ fn run(t_retire: u64, retire: bool, trace: bool) {
                             deadline: stop.max(ep.start) + PASS_WINDOW_TICKS,
                             min_clear: ep.min_clear,
                             peak_speed: ep.peak_speed,
-                            v_cross: None,
                         });
                     }
                 }
@@ -463,7 +463,6 @@ fn run(t_retire: u64, retire: bool, trace: bool) {
                                 deadline,
                                 min_clear: ep.min_clear,
                                 peak_speed: ep.peak_speed,
-                                v_cross: None,
                             });
                         }
                     }
@@ -655,6 +654,52 @@ fn run(t_retire: u64, retire: bool, trace: bool) {
     }
 }
 
+/// Driver internals of some cars every `every` ticks in `[from, to)`.
+fn diag(t_retire: u64, from: u64, to: u64, every: u64, watch: &[usize]) {
+    let mut race = new_race();
+    race.schedule_retire(HAZARD, t_retire);
+    race.step(from as u32);
+    while race.sim_tick() < to {
+        race.step(1);
+        let tick = race.sim_tick();
+        if tick % every != 0 {
+            continue;
+        }
+        let c = cars(&race);
+        let track = race.world().track();
+        let h = &c[HAZARD];
+        println!(
+            "t{tick} H s{:.1} t{:.2} v{:.1} flag {}",
+            h.s,
+            h.t,
+            h.speed,
+            race.track_hazards()[HAZARD]
+        );
+        for &i in watch {
+            let d = race.world().driver(sim_core::VehicleId(i)).expect("driver");
+            let ds = track.signed_delta_s(c[i].s, h.s);
+            let intent = d.intent();
+            let plan = d.plan();
+            let (v_safe, v_safe_car) = d.safe_bound();
+            let (v_free, v_gap) = d.gap_speeds();
+            println!(
+                "  #{i} ds{ds:.1} t{:.2} v{:.1} mode {:?} avoid {:?} v_tgt {:.1} off {:?} v_safe {:.1}/{:?} v_free {:.1} v_gap {:.1} run {}",
+                c[i].t,
+                c[i].speed,
+                intent.mode,
+                intent.avoidance.map(|a| a.lateral_target),
+                plan.v_target,
+                plan.offset.map(|o| (o.path.start_s as i64, o.path.start_offset, o.path.target, o.path.l_trans)),
+                v_safe,
+                v_safe_car,
+                v_free,
+                v_gap,
+                c[i].running
+            );
+        }
+    }
+}
+
 fn verdict(ok: bool) -> &'static str {
     if ok {
         "PASS"
@@ -674,6 +719,14 @@ fn main() {
         Some("run") => {
             let t: u64 = args.get(2).and_then(|s| s.parse().ok()).expect("T");
             run(t, true, args.get(3).is_some_and(|a| a == "trace"));
+        }
+        Some("diag") => {
+            let t: u64 = args.get(2).and_then(|s| s.parse().ok()).expect("T");
+            let from: u64 = args.get(3).and_then(|s| s.parse().ok()).expect("from");
+            let to: u64 = args.get(4).and_then(|s| s.parse().ok()).expect("to");
+            let every: u64 = args.get(5).and_then(|s| s.parse().ok()).unwrap_or(30);
+            let watch: Vec<usize> = args[6..].iter().filter_map(|s| s.parse().ok()).collect();
+            diag(t, from, to, every, &watch);
         }
         Some("control") => {
             let t: u64 = args.get(2).and_then(|s| s.parse().ok()).expect("T");

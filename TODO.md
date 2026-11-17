@@ -1,5 +1,5 @@
 # TODO.md — 現在実行するタスク
-更新: 2026-11-17。まず[HANDOFF](HANDOFF.md)を読む。
+更新: 2026-11-18。まず[HANDOFF](HANDOFF.md)を読む。
 現在: **Phase 4 完了（ACCEPTED WITH NOTE, ACCEPTED_BY_TEST, ADR-0008）**。以下のTASK-4-8/B2記述は履歴（Phase 4内で完了）。Phase 5は P5-1〜P5-1g 実装済み（P5-1g は gap述語 PASS・P3のみ FAIL）、Amendment 7（周回遅れ除外・world_to_track Newton fallback・最小車間確認）実装・検証済み。P5-2（実装9f7f57c）・Amendment 1（実装3f94120）実装済み、fixture P5-2a/P5-2b は2回ともFAIL（下記）。次は Opus の再設計提案（stop rule）。
 [有限観測](docs/phase-4-blue-flag-forward-settling-results.md)は2,503,008候補の全件照合と全6出力の未改変SHA256再現まで完了。
 B2は[ハイブリッド契約](docs/phase-4-blue-flag-b2-hybrid.md)で凍結（ADR-0008）、B2-1〜B2-3、Amendment 2（448ea2d）、Amendment 3（cdae4d0）、Amendment 4（ea9a1ef）、Amendment 5（c642e98: 通過回廊=基準trajectory周り）実装済み。fixture v1は4/11 PASS、v2は1/11、v3は4/11、v4は8/11、v5（事前登録2caefa6、event-relative trigger）は8/11 PASS・3 FAIL、v6（事前登録7b81b60、Amendment 6）は9/11 PASS・2 FAIL、v7（事前登録777660d、Amendment 7）は10/11 PASS・1 FAIL（[結果v7](docs/phase-4-blue-flag-b2-fixture-results-v7.md)、[結果v6](docs/phase-4-blue-flag-b2-fixture-results-v6.md)、[v5](docs/phase-4-blue-flag-b2-fixture-results-v5.md)、[v4](docs/phase-4-blue-flag-b2-fixture-results-v4.md)、[v3](docs/phase-4-blue-flag-b2-fixture-results-v3.md)、v1/v2は[v1](docs/phase-4-blue-flag-b2-fixture-results.md)・[v2](docs/phase-4-blue-flag-b2-fixture-results-v2.md)に保持）。reserved-C2-ownershipは未証明。
@@ -90,7 +90,7 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 - [x] ツール: C8 は最初のコール前だけを `pb2_c8_check` で比べる（a650f72、DESIGN=43/49 も同じ）。
 - [ ] 残りの注記: B3（6B Open 8、ラッチの時間上限）、B5（N4、Hold cap の時間上限）は設計が要る。
 - [ ] 次のフェーズはユーザーが決める。
-- [ ] 見つかった挙動（2026-11-17）: コース上（レーシングライン）で止まった車を後続が回り込めず真後ろで停止し、60 s 後に停滞ルールで連鎖リタイア（`?retire=5@120` で #7-#9）。凍結クレート（sim-driver）の挙動。設計が要る（Fable）。
+- [ ] 見つかった挙動（2026-11-17）: コース上（レーシングライン）で止まった車を後続が回り込めない。契約 [stopped-car-on-track.md](docs/stopped-car-on-track.md) を実装したが（54ba24c）、受け入れは F0/FA・FB・FC とも不合格（[結果](docs/stopped-car-on-track-results.md)）。**Opus 判断待ち**: S_STAND 内で止まった車の通し方（C1 の発動条件 25 m が成立しない）、(ii) の停止列、駐車オフセットの区間確認と到達可能性（R3、R6）。
 - [ ] 6B の残りの注記（[結果の Open](docs/phase-6b-results.md)）: 薄いマージン 2 件、小さな残り、バイパス解除後の戻り、出口道路の並走ラッチ、期限とレース状態。
 
 追い抜き v2（study §3）は 2026-11-14 に開始（[契約](docs/overtaking-v2.md)）。

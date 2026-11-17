@@ -96,3 +96,69 @@ Definitions of the rows as the harness computes them (fixed here, before the run
 - R4: a car other than 5 not running (retired or withdrawn) at any tick of W.
 - R5a: when a running car crosses the hazard's current station (`ds` from positive to non-positive) its speed is at most `0.85 v_profile(s_H) + 1.0` with `v_profile` the reference speed profile. R5b: a change of the order of two running cars (rank by `(laps, s)`, `World::standings`) at a tick when either is in `ds in [-50, +200]` of the flagged hazard.
 - R6: stopping distance from the tick-`T` state is at most `v0^2 / 8 + 20` m; mean deceleration `v0 / time to stop` in 3-5 m/s^2; the stop is on the park side (the side of the track middle that holds the limit nearer to its `t` at the retirement point); withdrawn 7200-7202 ticks after the stop tick.
+
+## 2. Rows (implementation commit 54ba24c, one run per fixture, nothing re-run or tuned)
+
+`stopped_car run <T>`; the raw output is `target/stopped-car/run_<T>.txt` (not committed; the numbers below are copied from it).
+
+| row | F0 = FA (T 7200) | FB (T 10380) | FC (T 7440) |
+|---|---|---|---|
+| R1 pass | **FAIL**: 53 approaches, 0 passed (cars 6-23 stand behind the hazard until the stall rule retires them) | **FAIL**: 57 approaches, 0 passed | PASS: 41 approaches, every car past in 3.6-9.3 s, min lateral clearance 10.7-12.3 m |
+| R2 contact | **FAIL**: 23 events, depth 0.000-0.006 m, all between cars standing in the queue (first at tick 10322) | PASS: 0 | PASS: 0 |
+| R3 limits | PASS: 0 cars | PASS: 0 cars | **FAIL**: the hazard car, 262 ticks, 0.756 m beyond, first at tick 7694 |
+| R4 other retired | **FAIL**: 18 cars retired by the stall rule (ticks 11762-16657) | **FAIL**: 22 cars (ticks 14191-19462) | PASS |
+| R5a yellow speed | PASS (0 crossings: nobody passes) | PASS (0 crossings) | PASS: 41 crossings, none above the limit |
+| R5b order | PASS: 0 | **FAIL**: 21 order changes (cars 18 and 20 go round the queue, ticks 11213-11444) | PASS: 0 |
+| R6 retiring car | PASS: stops at tick 8179, s 1256.0, t -7.18; 504.2 m (budget 524.3); mean 3.89 m/s^2; park side right (limits -8.50..8.50); withdrawn 7201 ticks after the stop | **FAIL (side)**: stops at s 3318.0, t +3.93 (the inside of the hairpin, on the line) with the park side right (t0 -5.62); distance 29.0 m (budget 48.8) PASS, 4.42 m/s^2 PASS, withdrawn +7201 PASS | PASS: 418.0 m (budget 438.1); 3.88 m/s^2; park side left (t +7.15); withdrawn +7201 |
+
+Verdict: **F0/FA FAIL, FB FAIL, FC FAIL.** No criterion was changed.
+
+## 3. Evidence and diagnosis (read-only, nothing was patched)
+
+Per-car driver internals (`stopped_car diag`, `target/stopped-car/diag_*.txt`) and a temporary stderr probe in `evaluate_lateral_target` (removed, not committed).
+
+### 3.1 R1 (F0 and FB): the followers stop inside the stand-off distance and cannot start the pass
+
+F0: the hazard brakes from 63.5 m/s and stops at s 1256 at tick 8179 (R6 passes). Car 6 was 66 m behind it (centre) at the retirement, cars 7 and 8 were 147 m and 225 m behind. All three are in Avoiding with `lateral_target: None` until the end of the run and stand at centre distances 55.6 m (car 6), 74.3 m (car 7), 81.0 m (car 8) behind the stopped car (bumper gaps 50.8, 69.5, 76 m), speed 0, `v_target` 0. The stand-off distance of contract 4.4 for the left side (move 1.9 m, `offset_transition_length(d_geo, 0, ...) + 5`) is about 70 m (65-80 m with the drivers' reaction times; contract 4.4 says about 75 m for a 3 m move), so all three stand inside it or at its edge (bumper gaps 50.8, 69.5, 76 m).
+
+Why there is no target at standstill (probe at ticks 8250-8262, car 6, left side `t -4.12`, `lt +1.91`): `decision/hazard.rs::evaluate_lateral_target` rejects it at check (ii) (`other 7 ds -18.7 t -5.65`: car 7 stands 18.7 m behind car 6 and is laterally within `ego_hw + w_obj + 0.3` of the left target; the rule looks 20 m behind, `OTHER_CARS_REAR_M` in `decision.rs`). The right side (`t -10.23`) fails check (i) (outside the limit). If (ii) did not reject it, check (iii) would: the bumper gap 50.8 m is less than the transition length from standstill (about 65-70 m). During the approach (v = 17 m/s) the same probe shows `gap 54.2 < l_trans 90.8` for the left side. Cars 7 and 8 are latched to the nearer stopped car 6 (not flagged: the ordinary emergency Avoidance, no room) and wait for it.
+
+Cause: the stand-off cap `v <= max(0, v_c) + sqrt(2 A_STAND max(0, gap - S_STAND))` (`hazard.rs::stand_off_cap`) is zero inside `S_STAND`. A car that is already inside it when the hazard slows (car 6 starts 61 m behind at the same speed; the hazard decelerates at 3.9 m/s^2 and the follower's lag closes the gap from 61 to 50.8 m) can neither pass (the Planner's transition needs about 65-70 m from standstill) nor creep forward. Every following car queues behind it; after 3600 ticks the stall rule retires them (R4), and each of them becomes a hazard in turn.
+
+FB is the same at a hairpin: the hazard stops on the line (t +3.93, s 3318, tick 10586); car 6 stands 16 m behind it (centre) at t -0.33 with `v_target` 0 from the stand-off cap (its planned path rejoins the line at the car); cars 7 and 8 queue behind it.
+
+### 3.2 C1 (contract 4.5) does not apply as written
+
+C1 is preapproved for "a follower stands inside S_STAND of a stopped flagged car", which is the F0/FB case. Its trigger is "below 1 m/s for 60 ticks behind it within 25 m". The followers stand 50-80 m behind (inside `S_STAND` or at its edge; for the ones inside it the stand-off cap holds them there), so the trigger never fires: C1 built as written would be dead code in F0. Making it fire needs a changed trigger distance or a creep rule, which changes the contract. **Not built; question for Opus in section 5.**
+
+### 3.3 R3 (FC, the hazard car)
+
+The retiring car's scenario offset is `t_park(s_stop) - t_ref(s_stop)`, held from the first tick (contract 4.2). FC retires at s 1010 inside a left-hander where the line is at +2.6..+5.5; the stop point is 418 m on, where the line is at -5.8, so the offset is +12.9 m and the target `t_ref(s) + 12.9` is outside the corridor for the whole braking zone. The only guard is the planner's final clamp, `clamp_target(corridor, None, ...)` = `corridor.clamp_limits` (`planner.rs`), which allows the car's centre up to the track limit, so the wheels are 0.756 m beyond it (tick 7694 on, 262 ticks). Suspected cause: the park offset is checked only at `s_stop`, not along the way.
+
+### 3.4 R6 (FB, side)
+
+Stop distance `v0^2 / (2 A_RETIRE)` = 29 m; the offset to the park side is -10.1 m (`t_park` -6.2 against the line at +3.9 at the stop point), whose transition length is at least `1.875 * 10.1 / tan(0.15)` = 125 m (`planner.rs::compute_l_trans_n`). The car cannot reach the park side in the distance it brakes in and follows the line through the hairpin to the inside. Suspected cause: the park side is chosen at the retirement point without checking that the transition fits the stop distance.
+
+### 3.5 Other notes
+
+- F0 is not the stop of the observation any more: the old hook brake-tested the car to a stop at s 899 (t -6.3); now it stops at s 1256 (t -7.18, 1.2 m from the line), still in the path of cars on the line (contract 3).
+- The scan shows stops far off the limits in some phases (k = 3 t -9.4, k = 7 t -12.1, k = 20 t -30.8, k = 49 t -87.9, k = 50 t -10.0): the retiring car itself can leave the track (the family of 3.3). They are not chosen fixtures.
+
+## 4. Regression
+
+- G1 `cargo test --release --workspace`: **896 passed, 0 failed**, 214 ignored (the long runs). No frozen digest moved: fixture 11 flag-free 0x7c6e1ec346ba7172 (`blue_flag_b2`), `blue_flag_transport` 0xe5deb2a0ba5efafd, `task4_4_inactivity` (b) 0x6e780c1041b740cd, the three Driver goldens of `no_signal_golden` (scenario, capture, avoidance), `no_schedule_is_bit_identical`. New test `an_unflagged_hazard_slice_changes_nothing_and_a_flag_does`: the avoidance golden with `track_hazards` `&[false, false]` and `&[false]` equals the golden; with the stopped car flagged the digest differs.
+- G1 ignored: `pb2_session_equivalence` (SIM_THREADS 14): runner and session digest both 0xe928535caac4a0de over 114120 ticks. The same test on a clean checkout of cd824ee (before this work) gives the same 0xe928535caac4a0de for both, so the digest did not move. (The 0xe464f34bb119e614 of HANDOFF/contract is an older value: it is not what cd824ee produces.)
+- G2: clippy shows no new warning in the files of this work (`cargo clippy --release -p sim-driver -p sim-core -p sim-session --all-targets`); the warnings left are in files this work did not touch.
+- G3: `scheduled_retire_shows_as_dnf_other_and_moves_to_the_back` passes unchanged (DNF "other" at the retirement tick, last place, speed below 0.5 m/s 1200 ticks later).
+- New unit tests (`crates/sim-driver/src/decision/hazard/tests.rs`, 6): (a) a flagged entry latches at `v_self = 0`, the unflagged one does not; (b) the path-shaped check accepts geometries the old check rejects (s_c 930-980, 1010-1110, 1140-1180 with the reference trajectory, the left-hander after the F0 stop) and never a target outside the limits; (c) a car ahead on the target is ignored, a car alongside rejects that side, 15 m behind is checked and 25 m behind is not, no target while `|t_dot| > 0.3`; (d) `S_STAND` (formula; 8 m with no side) and the stand-off cap (formula, zero inside, none once the committed path clears the car, none unflagged); the yellow zone (-50..+200 m, 0.85 of the profile); the retire plan (stop point, nearer limit, park offset).
+
+## 5. Open question for Opus (stop rule)
+
+The contract as approved cannot pass R1 where it matters (a follower within about 80 m of the hazard when it retires at speed, the normal case in a pack) and has two further defects (R3, R6). The code follows the contract (4.1-4.4 as written); the failures are in the design, not in a deviation. Decisions needed, in the order they matter:
+
+1. A car inside `S_STAND` behind a stopped flagged car: what lets it pass? The contract points at C1 with a trigger distance of at least `S_STAND` (not 25 m), or a creep rule (the stand-off cap does not go to zero inside `S_STAND` but allows a low speed so the car closes to where a pass is possible), or a pass that does not need the Planner's transition from standstill.
+2. Check (ii) with a standing queue: a car 18.7 m behind that is laterally 1.5 m from the target blocks the head of the queue (`OTHER_CARS_REAR_M`, `hazard.rs::evaluate_lateral_target`). Should standing cars behind (speed below a threshold) be exempt?
+3. The retiring car's park offset has to hold along the whole braking zone (R3, FC): limit it per station to `limit - (half_width + 0.3)`; and the park side has to be reachable in the stopping distance (R6, FB): the choice of the side or the size of the offset has to use the transition length.
+4. R1 asks every running car within 200 m behind to be past in 30 s: a queue of 18 cars then needs a throughput of about one car per 1.5 s.
+
+No further fix was attempted (CLAUDE.md section 4 and the task's fail rule).

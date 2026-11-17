@@ -178,8 +178,8 @@ fn b_the_path_shaped_check_accepts_what_the_old_check_rejects() {
             &view,
         );
         let new = evaluate_lateral_target(&c, ego.s, 8.0, model.reaction_time, &ctx, &view);
-        if old.is_none() && new.is_some() {
-            found.push((s_c, new.unwrap()));
+        if let (None, Some(lt)) = (old, new) {
+            found.push((s_c, lt));
         }
         // The new check never accepts a side whose position leaves the limits at the car.
         if let Some(lt) = new {
