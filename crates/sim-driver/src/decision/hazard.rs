@@ -16,7 +16,7 @@
 use super::{
     candidate_geom, w_obj, CandidateGeom, HazardContext, LAT_FEAS_STEP_M, W_CLEAR_MARGIN_M,
 };
-use crate::interaction::{bumper_gap, look_ahead, PathCtx};
+use crate::interaction::{bumper_gap, look_ahead, safe_speed, PathCtx};
 use crate::perception::PerceivedCar;
 use crate::planner::offset_transition_length;
 use crate::traffic_view::TrafficView;
@@ -45,6 +45,14 @@ const D_WAIT: f64 = 12.0;
 const YELLOW_BEHIND_M: f64 = 50.0;
 /// The yellow zone ends this far ahead of a flagged car [m].
 const YELLOW_AHEAD_M: f64 = HAZARD_RANGE_M;
+/// Deceleration the yellow limit over the zone's stations plans for [m/s^2] (A2.2).
+const A_YELLOW: f64 = 4.0;
+/// Step of the zone stations the yellow limit is taken over [m] (A2.2).
+const YELLOW_STATION_STEP_M: f64 = 5.0;
+/// Deceleration of the worst-case following law in a yellow zone [m/s^2] (A2.3).
+const A_QUEUE: f64 = 4.0;
+/// A slow car this far upstream of a flagged car is the tail of a long queue [m] (A2.3).
+const QUEUE_TAIL_M: f64 = 400.0;
 /// The yellow cap: this fraction of the reference speed profile.
 pub(crate) const YELLOW_FACTOR: f64 = 0.85;
 /// No lateral target is chosen while the flagged car still moves sideways faster than this
@@ -421,32 +429,129 @@ pub(crate) fn in_hazard_zone(view: &TrafficView, v_self: f64, ctx: &HazardContex
 /// What the flagged cars near the ego do to its speed and its racing (contract 4.4).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct NearHazard {
-    /// The speed cap [m/s]: the approach cap and the yellow cap, whichever applies (the
+    /// The speed cap [m/s]: the approach cap and the yellow limit, whichever applies (the
     /// minimum when both do).
     pub cap: Option<f64>,
     /// A flagged car is in the yellow zone: Engagement is suppressed.
     pub yellow: bool,
 }
 
-/// The approach cap and the yellow zone of the flagged cars in `view`. `v_profile` is the
-/// reference speed profile at the ego's station [m/s]; `passing` the car being passed by eye.
+/// The yellow limit over the zone of the flagged cars (A2.2). For each flagged car H with
+/// `ds_H` in `[-50 m, look_ahead(v) + 200 m]`, the zone stations are H's own station (if ahead)
+/// and the stations in 5 m steps from `max(ego, s_H - 200 m)` to `s_H + 50 m`; the cap is
+/// `min over stations of sqrt((0.85 v_profile(s'))^2 + 2 A_Y max(0, d - v tau))` with `d` the
+/// distance from the ego to the station, taken over every such H. A real yellow is a limit on the
+/// zone met on entry: the car has slowed before it reaches the zone's stations. `s_ego` is the
+/// ego's station [m], `tau` its reaction lag [s]. `None` when no flagged car qualifies.
+pub(crate) fn yellow_cap(
+    view: &TrafficView,
+    s_ego: f64,
+    v_self: f64,
+    tau: f64,
+    ctx: &HazardContext<'_>,
+) -> Option<f64> {
+    let reach = look_ahead(v_self) + HAZARD_RANGE_M;
+    let lag = v_self.max(0.0) * tau;
+    let mut cap: Option<f64> = None;
+    for h in view.relative_cars(ctx.track) {
+        if !flagged(ctx.hazards, h.id) || !(-YELLOW_BEHIND_M..=reach).contains(&h.ds) {
+            continue;
+        }
+        let mut station = |d: f64| {
+            let v_p = YELLOW_FACTOR * ctx.speed_profile.v_at(ctx.track.wrap_s(s_ego + d));
+            let v = (v_p * v_p + 2.0 * A_YELLOW * (d - lag).max(0.0)).sqrt();
+            cap = Some(cap.map_or(v, |x: f64| x.min(v)));
+        };
+        if h.ds >= 0.0 {
+            station(h.ds);
+        }
+        let start = (h.ds - HAZARD_RANGE_M).max(0.0);
+        let end = h.ds + YELLOW_BEHIND_M;
+        let n = ((end - start) / YELLOW_STATION_STEP_M).ceil() as usize;
+        for k in 0..=n {
+            station((start + k as f64 * YELLOW_STATION_STEP_M).min(end));
+        }
+    }
+    cap
+}
+
+/// The approach cap and the yellow zone of the flagged cars in `view`. `s_ego` is the ego's
+/// station [m], `tau` its reaction lag [s]; `passing` the car being passed by eye.
 pub(crate) fn near_hazard(
     view: &TrafficView,
+    s_ego: f64,
     v_self: f64,
-    v_profile: f64,
+    tau: f64,
     entry_path: &PathCtx<'_>,
     ctx: &HazardContext<'_>,
     passing: Option<u32>,
 ) -> NearHazard {
     let approach = approach_cap(view, v_self, entry_path, ctx, passing);
     let yellow = in_yellow_zone(view, ctx);
-    let cap = match (approach, yellow) {
-        (Some(a), true) => Some(a.min(YELLOW_FACTOR * v_profile)),
-        (Some(a), false) => Some(a),
-        (None, true) => Some(YELLOW_FACTOR * v_profile),
-        (None, false) => None,
+    let limit = yellow_cap(view, s_ego, v_self, tau, ctx);
+    let cap = match (approach, limit) {
+        (Some(a), Some(y)) => Some(a.min(y)),
+        (a, y) => a.or(y),
     };
     NearHazard { cap, yellow }
+}
+
+/// No passing in a yellow zone (A2.3; the ego is not the retiring car). Every running car `c`
+/// ahead with a positive bumper gap within `look_ahead(v)`, at any lateral position, whose centre
+/// is inside the track limits at its station, is a car to follow when the ego is in a yellow zone
+/// (`ds_H` in `[-50, +200]`) or `c` is: `ds_H - c.ds` in `[-50, +200]`, or in `(+200, +400]` with
+/// `c.s_dot < 0.5 v_profile(s_c)` (the tail of a long queue). Then
+/// `v <= sqrt(max(0, v_c)^2 + 2 A_Q max(0, g - D0 - v tau))`, the minimum over such cars. A
+/// flagged car, a car off the track (or in the pit lane) and a car alongside (`g <= 0`) are not
+/// counted. `None` when no car qualifies, and at once without a flagged car.
+pub(crate) fn queue_cap(
+    view: &TrafficView,
+    s_ego: f64,
+    v_self: f64,
+    tau: f64,
+    ctx: &HazardContext<'_>,
+) -> Option<f64> {
+    let hz: Vec<f64> = view
+        .relative_cars(ctx.track)
+        .filter(|c| flagged(ctx.hazards, c.id))
+        .map(|c| c.ds)
+        .collect();
+    if hz.is_empty() {
+        return None;
+    }
+    let ego_in_zone = hz
+        .iter()
+        .any(|d| (-YELLOW_BEHIND_M..=YELLOW_AHEAD_M).contains(d));
+    let reach = look_ahead(v_self);
+    let mut cap: Option<f64> = None;
+    for c in view.relative_cars(ctx.track) {
+        if flagged(ctx.hazards, c.id) || c.ds > reach {
+            continue;
+        }
+        let g = bumper_gap(&c, ctx.ego_half_length);
+        if g <= 0.0 {
+            continue;
+        }
+        let s_c = ctx.track.wrap_s(s_ego + c.ds);
+        let (r, l) = ctx.corridor.limit_bounds(s_c);
+        if !(r <= c.t && c.t <= l) {
+            continue;
+        }
+        let counts = ego_in_zone
+            || hz.iter().any(|&dh| {
+                let rel = dh - c.ds;
+                (-YELLOW_BEHIND_M..=YELLOW_AHEAD_M).contains(&rel)
+                    || (rel > YELLOW_AHEAD_M
+                        && rel <= QUEUE_TAIL_M
+                        && c.s_dot < 0.5 * ctx.speed_profile.v_at(s_c))
+            });
+        if !counts {
+            continue;
+        }
+        let v = safe_speed(c.s_dot, g, v_self, A_QUEUE, tau);
+        cap = Some(cap.map_or(v, |x: f64| x.min(v)));
+    }
+    cap
 }
 
 #[cfg(all(test, feature = "serde"))]

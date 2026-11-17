@@ -9,6 +9,7 @@ use super::{flagged, A_STAND, V_EYE};
 use crate::decision::{candidate_geom, lateral_overlap, HazardContext, OTHER_CARS_REAR_M};
 use crate::interaction::{bumper_gap, PathCtx};
 use crate::perception::{PerceivedCar, PerceivedSelf};
+use crate::traffic_gate::projected_half_extents;
 use crate::traffic_view::TrafficView;
 use sim_math::{wrap_angle, DetMath};
 use sim_track::Track;
@@ -43,6 +44,9 @@ const HANDBACK_DT_M: f64 = 0.4;
 const HANDBACK_PSI_RAD: f64 = 0.07;
 /// ... for this long [ticks].
 const HANDBACK_TICKS: u32 = 15;
+/// The way back to the line asks for at most this heading change per look-ahead [rad] (A2.4; the
+/// heading of the retiring car's reachability, `REACH_HEADING_RAD`).
+pub(crate) const PSI_BACK_RAD: f64 = 0.15;
 
 /// The tracker's look-ahead distance at speed `v` [m].
 pub(crate) fn look_ahead_m(v: f64) -> f64 {
@@ -117,6 +121,21 @@ pub(crate) fn body_bounds(ctx: &HazardContext<'_>, s: f64) -> (f64, f64) {
         r + ctx.ego_half_width + EYE_LIMIT_MARGIN_M,
         l - ctx.ego_half_width - EYE_LIMIT_MARGIN_M,
     )
+}
+
+/// The track-limit bounds of the ego body at station `s` for the yaw `psi` to the track (A2.4):
+/// the half width is the yaw-projected one, `hl |sin psi| + hw |cos psi|`.
+pub(crate) fn body_bounds_yawed(ctx: &HazardContext<'_>, s: f64, psi: f64) -> (f64, f64) {
+    let (_, hw) = projected_half_extents(ctx.ego_half_length, ctx.ego_half_width, psi);
+    let (r, l) = ctx.corridor.limit_bounds(ctx.track.wrap_s(s));
+    (r + hw + EYE_LIMIT_MARGIN_M, l - hw - EYE_LIMIT_MARGIN_M)
+}
+
+/// The aim of the way back (A2.4): toward the line `a` ahead (the tracker's look-ahead), but no
+/// more than `a tan(PSI_BACK_RAD)` from the current position `t`.
+pub(crate) fn back_aim(t: f64, t_line_ahead: f64, a: f64) -> f64 {
+    let step = a * PSI_BACK_RAD.dtan();
+    t + (t_line_ahead - t).clamp(-step, step)
 }
 
 /// A1.1: whether another car (not `except`) blocks a lateral target `target_t` from behind or
@@ -258,9 +277,11 @@ impl EyePass {
             }
         }
         let s = ctx.track.wrap_s(steady.s);
+        // The yaw of the ego to the track, for the yawed footprint of the aim clamp (A2.4).
+        let psi = wrap_angle(steady.heading_error + ctx.trajectory.heading_offset_at(s));
         if let Some(l) = self.latch {
             let c = view.car(l.id, ctx.track)?;
-            let (lo, hi) = body_bounds(ctx, s);
+            let (lo, hi) = body_bounds_yawed(ctx, s, psi);
             let aim_t = l.target.max(lo).min(hi);
             let beside = (perceived.t - c.t).abs()
                 >= ctx.ego_half_width + c.half_width + EYE_BESIDE_M;
@@ -284,11 +305,15 @@ impl EyePass {
                 self.back = false;
                 return None;
             }
-            let s_aim = ctx
-                .track
-                .wrap_s(s + look_ahead_m(steady.speed));
-            let (lo, hi) = body_bounds(ctx, s);
-            let aim_t = ctx.trajectory.t_at(s_aim).max(lo).min(hi);
+            let a = look_ahead_m(steady.speed);
+            let s_aim = ctx.track.wrap_s(s + a);
+            // The tighter of the bounds at the ego's station and at the aim's (A2.4).
+            let (lo_s, hi_s) = body_bounds_yawed(ctx, s, psi);
+            let (lo_a, hi_a) = body_bounds_yawed(ctx, s_aim, psi);
+            let (lo, hi) = (lo_s.max(lo_a), hi_s.min(hi_a));
+            let aim_t = back_aim(steady.t, ctx.trajectory.t_at(s_aim), a)
+                .max(lo)
+                .min(hi);
             return Some(EyeCmd {
                 id: None,
                 cap: V_EYE,

@@ -10,7 +10,7 @@ use crate::blue_flag::{BlueFlagSignal, BlueFlagStatus, BlueFlagTransport};
 use crate::controller::Controller;
 use crate::dash::{DashDelay, DashReading};
 use crate::decision::{
-    centreline_curvature, flagged, near_hazard, time_gap, Decision, DriverIntent, EyePass,
+    centreline_curvature, flagged, near_hazard, queue_cap, time_gap, Decision, DriverIntent, EyePass,
     EyeSteer, HazardContext, RetireStop,
 };
 use crate::engagement::{
@@ -731,15 +731,13 @@ impl Driver {
         // behind a hazard the ego is not passing by eye, the yellow cap and no racing in the
         // yellow zone. `None` without a flag in the observation.
         let near_hazard = any_hazard.then(|| {
-            near_hazard(
-                &view,
-                v_p,
-                obs.speed_profile.v_at(s_p),
-                &hz_entry_path,
-                &hazard_ctx,
-                eye_id,
-            )
+            near_hazard(&view, s_p, v_p, tau, &hz_entry_path, &hazard_ctx, eye_id)
         });
+        // No passing in a yellow zone (A2.3): every car ahead in the zone is followed under a
+        // worst-case law, at any lateral position. The retiring car follows nobody.
+        let queue_cap = (any_hazard && retire.is_none())
+            .then(|| queue_cap(&view, s_p, v_p, tau, &hazard_ctx))
+            .flatten();
         // REJOIN-1: off the track (or spun at low speed) the rejoin owns the steering and caps
         // the speed. `None` without an entry condition (bitwise unchanged).
         // In the pit's box area REJOIN is off (procedure contract section 6).
@@ -925,6 +923,7 @@ impl Driver {
             retire.map(|r| r.cap),
             eye_cmd.map(|e| e.cap),
             near_hazard.and_then(|h| h.cap),
+            queue_cap,
         ]
         .into_iter()
         .flatten()

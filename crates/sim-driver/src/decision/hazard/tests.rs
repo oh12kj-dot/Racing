@@ -345,30 +345,174 @@ fn d_the_approach_cap() {
     assert_eq!(approach_cap(&view, 25.0, &pc, &fx.ctx(&[]), None), None);
 }
 
-/// The yellow zone is `[-50 m, +200 m]` of a flagged car and caps at 0.85 of the profile.
+/// A2.2: the yellow limit over the zone. The zone is `[-50 m, +200 m]` of a flagged car for the
+/// Engagement suppression; the speed limit is the minimum over the zone's stations of
+/// `sqrt((0.85 v_profile(s'))^2 + 2 A_Y max(0, d - v tau))`, anchored upstream, never above the old
+/// station cap inside the zone, and `None` past `s_H + 50`.
 #[test]
-fn the_yellow_zone_caps_the_speed_and_suppresses_engagement() {
+fn the_yellow_limit_is_braking_aware_over_the_zone_stations() {
     let fx = fx();
     let flags = [false, true];
     let ctx = fx.ctx(&flags);
     let planned = |s: f64| fx.trajectory.t_at(s);
     let trans = |d: f64| offset_transition_length(d, 25.0, rt(), &fx.envelope);
-    let zone = |ds: f64| {
-        // Off the line, so no stand-off applies: only the yellow zone.
-        let (ego, view) = fx.view(S, 25.0, &[stopped(1, ds, fx.line(ds) + 9.0)]);
+    let tau = crate::interaction::reaction_lag(rt());
+    let vp = |d: f64| fx.speed_profile.v_at(fx.track.wrap_s(S + d));
+    let zone = |s_ego: f64, v: f64, ds: f64| {
+        // Off the line, so no approach cap applies: only the yellow limit.
+        let t_h = fx.trajectory.t_at(fx.track.wrap_s(s_ego + ds)) + 9.0;
+        let (ego, view) = fx.view(s_ego, v, &[stopped(1, ds, t_h)]);
         let pc = path_ctx(&fx, &ego, &planned, &planned, &trans);
-        near_hazard(&view, 25.0, 60.0, &pc, &ctx, None)
+        near_hazard(&view, s_ego, v, tau, &pc, &ctx, None)
     };
+    // The suppression zone is unchanged.
     for ds in [-49.0, 0.0, 150.0, 199.0] {
-        let z = zone(ds);
-        assert!(z.yellow, "ds {ds}");
-        assert_eq!(z.cap, Some(YELLOW_FACTOR * 60.0), "ds {ds}");
+        assert!(zone(S, 25.0, ds).yellow, "ds {ds}");
     }
     for ds in [-55.0, 205.0] {
-        let z = zone(ds);
-        assert!(!z.yellow, "ds {ds}");
-        assert_eq!(z.cap, None, "ds {ds}");
+        assert!(!zone(S, 25.0, ds).yellow, "ds {ds}");
     }
+    // Inside the zone the limit is never above the old station cap 0.85 v_profile(s_ego), and
+    // never above the term of the hazard's own station.
+    for ds in [-49.0, 0.0, 1.0, 60.0, 150.0, 199.0] {
+        let cap = zone(S, 25.0, ds).cap.expect("in the zone");
+        assert!(cap <= YELLOW_FACTOR * vp(0.0) + 1e-9, "ds {ds}: {cap}");
+        if ds >= 0.0 {
+            let at_h = (YELLOW_FACTOR * YELLOW_FACTOR * vp(ds) * vp(ds)
+                + 2.0 * 4.0 * (ds - 25.0 * tau).max(0.0))
+            .sqrt();
+            assert!(cap <= at_h + 1e-9, "ds {ds}: {cap} vs the station term {at_h}");
+        }
+    }
+    // Where the lag distance covers the way to the hazard's station, that station's term is
+    // 0.85 v_profile(s_H).
+    let v_fast = 40.0;
+    let ds = 0.5 * v_fast * tau;
+    let cap = zone(S, v_fast, ds).cap.unwrap();
+    assert!(cap <= YELLOW_FACTOR * vp(ds) + 1e-9, "{cap} vs {}", YELLOW_FACTOR * vp(ds));
+    // Anchored upstream: a hazard 250 m ahead (outside the suppression zone) already limits the
+    // speed, by at most the term of its own station.
+    let z = zone(S, 25.0, 250.0);
+    assert!(!z.yellow);
+    let at_h = (YELLOW_FACTOR * YELLOW_FACTOR * vp(250.0) * vp(250.0)
+        + 2.0 * 4.0 * (250.0 - 25.0 * tau))
+    .sqrt();
+    assert!(z.cap.expect("anchored upstream") <= at_h + 1e-9);
+    // None past s_H + 50 and beyond look_ahead + 200 m (v 25: 98 + 200).
+    assert_eq!(zone(S, 25.0, -55.0).cap, None);
+    assert_eq!(zone(S, 25.0, 300.0).cap, None);
+    // No flag: nothing.
+    let (ego, view) = fx.view(S, 25.0, &[stopped(1, 100.0, fx.line(100.0))]);
+    let pc = path_ctx(&fx, &ego, &planned, &planned, &trans);
+    let none = near_hazard(&view, S, 25.0, tau, &pc, &fx.ctx(&[]), None);
+    assert_eq!((none.cap, none.yellow), (None, false));
+    // The FB geometry (the hairpin at s 3318): the cap on the way in follows the falling profile.
+    let (s_ego, v) = (3150.0, 60.0);
+    let s_h = 3318.0;
+    let ds = s_h - s_ego;
+    let t_h = fx.trajectory.t_at(s_h) + 9.0;
+    let (ego, view) = fx.view(s_ego, v, &[stopped(1, ds, t_h)]);
+    let pc = path_ctx(&fx, &ego, &planned, &planned, &trans);
+    let cap = near_hazard(&view, s_ego, v, tau, &pc, &ctx, None).cap.unwrap();
+    let v_h = YELLOW_FACTOR * fx.speed_profile.v_at(s_h);
+    let at_h = (v_h * v_h + 2.0 * 4.0 * (ds - v * tau)).sqrt();
+    assert!(cap <= at_h + 1e-9, "FB: {cap} vs {at_h}");
+    assert!(cap < v, "FB: the cap {cap} limits a car at {v} m/s");
+}
+
+fn clone_other(o: &Other) -> Other {
+    Other {
+        id: o.id,
+        ds: o.ds,
+        t: o.t,
+        s_dot: o.s_dot,
+        t_dot: o.t_dot,
+    }
+}
+
+/// A2.3: no passing in a yellow zone.
+#[test]
+fn queue_cap_follows_every_running_car_ahead_in_the_zone() {
+    let fx = fx();
+    let tau = crate::interaction::reaction_lag(rt());
+    let flags = [false, true, false, false];
+    let ctx = fx.ctx(&flags);
+    let cap = |v: f64, others: &[Other]| {
+        let (_, view) = fx.view(S, v, others);
+        queue_cap(&view, S, v, tau, &ctx)
+    };
+    let at = |ds: f64, t: f64, s_dot: f64| Other {
+        id: 2,
+        ds,
+        t,
+        s_dot,
+        t_dot: 0.0,
+    };
+    let gap = |ds: f64| ds - fx.half_length - CAR_HL;
+    let h = stopped(1, 150.0, 6.0);
+    // F0 tick 8310: car 13 at 20.1 m/s, 1.9-3.3 m to the side of the ego line, 22 m ahead.
+    for t_c in [-1.9, -3.3, -5.4] {
+        let v = 28.0;
+        let c = cap(v, &[clone_other(&h), at(22.0, t_c, 20.1)]).expect("binds");
+        let expect = crate::interaction::safe_speed(20.1, gap(22.0), v, 4.0, tau);
+        assert!((c - expect).abs() < 1e-9, "t {t_c}: {c} vs {expect}");
+        assert!(c < v, "it limits the follower at {v} m/s: {c}");
+    }
+    // At equal speed it does not bind once g >= D0 + v tau.
+    let v = 20.0;
+    let ds = fx.half_length + CAR_HL + 2.0 + v * tau + 1.0;
+    let c = cap(v, &[clone_other(&h), at(ds, -3.0, v)]).unwrap();
+    assert!(c >= v - 1e-9, "following at equal speed is unchanged: {c}");
+    // A flagged car is not counted (only the hazard in view), nor a car off the track, nor a car
+    // alongside.
+    assert_eq!(cap(25.0, &[clone_other(&h)]), None);
+    assert_eq!(cap(25.0, &[clone_other(&h), at(22.0, 12.0, 5.0)]), None, "off the track");
+    assert_eq!(cap(25.0, &[clone_other(&h), at(2.0, -3.0, 5.0)]), None, "alongside");
+    // Beyond the look-ahead it is not counted (v 25: 98 m).
+    assert_eq!(cap(25.0, &[clone_other(&h), at(120.0, -3.0, 5.0)]), None);
+    // The tail of a long queue: the hazard 340 m ahead (the ego is not in the zone), car c
+    // 90 m ahead and so 250 m upstream of it: a slow car counts, a fast one does not.
+    let far = stopped(1, 340.0, 6.0);
+    assert!(cap(25.0, &[clone_other(&far), at(90.0, -3.0, 2.0)]).is_some());
+    assert_eq!(cap(25.0, &[clone_other(&far), at(90.0, -3.0, 60.0)]), None);
+    // It applies when only c is in the zone: the hazard 300 m ahead, c 150 m ahead (v 40: reach 220).
+    let hz = stopped(1, 300.0, 6.0);
+    assert!(cap(40.0, &[clone_other(&hz), at(150.0, -3.0, 20.0)]).is_some());
+    // Without a flag nothing is returned.
+    let (_, view) = fx.view(S, 25.0, &[at(22.0, -3.0, 5.0)]);
+    assert_eq!(queue_cap(&view, S, 25.0, tau, &fx.ctx(&[])), None);
+}
+
+/// A2.4: the way back after a pass by eye asks for at most `PSI_BACK_RAD` of heading, and the aim
+/// clamp uses the yawed footprint.
+#[test]
+fn the_way_back_is_bounded_in_heading_and_the_aim_uses_the_yawed_footprint() {
+    // Kinematic car on a straight at 10 m/s, 9 m from the line (the aim walks toward it).
+    let (mut t, mut psi, v, dt) = (0.0_f64, 0.0_f64, 10.0_f64, 0.002_f64);
+    let line = 9.0;
+    let mut psi_max = 0.0_f64;
+    for _ in 0..(10.0 / dt) as usize {
+        let a = eye::look_ahead_m(v);
+        let aim = eye::back_aim(t, line, a);
+        assert!((aim - t).abs() <= a * eye::PSI_BACK_RAD.dtan() + 1e-12);
+        let kappa = EyeSteer::curvature(aim, 0.0, t, v, psi);
+        psi += v * kappa * dt;
+        t += v * psi.dsin() * dt;
+        psi_max = psi_max.max(psi.abs());
+    }
+    assert!(psi_max <= 0.2, "the way back reached {psi_max} rad");
+    assert!((t - line).abs() < 0.5, "it gets there: t {t}");
+    // The aim clamp shrinks with yaw by the projected half width.
+    let fx = fx();
+    let ctx = fx.ctx(&[]);
+    let (lo0, hi0) = eye::body_bounds_yawed(&ctx, S, 0.0);
+    let (lo_b, hi_b) = eye::body_bounds(&ctx, S);
+    assert_eq!((lo0, hi0), (lo_b, hi_b), "no yaw: the unyawed bound");
+    let psi = 0.78_f64;
+    let (lo, hi) = eye::body_bounds_yawed(&ctx, S, psi);
+    let grow = fx.half_length * psi.dsin() + fx.half_width * psi.dcos() - fx.half_width;
+    assert!(grow > 1.0, "the projected half width grows by {grow}");
+    assert!((hi0 - hi - grow).abs() < 1e-9 && (lo - lo0 - grow).abs() < 1e-9);
 }
 
 /// A flagged hazard standing `ds` ahead of [`S`]; the ego at `ego_t`.
