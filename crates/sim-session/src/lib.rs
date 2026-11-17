@@ -520,6 +520,9 @@ pub struct RaceSession {
     /// Per car: `cross[k]` is the sim tick at which `laps_completed` became `k + 1`.
     cross: Vec<Vec<u64>>,
     compound_id: u32,
+    /// Inspection only (Engineering View `?retire=`): `(car, sim tick)` race-control retirements
+    /// scheduled from outside, e.g. to look at the DNF display. Empty in every accepted race.
+    scheduled_retire: Vec<(usize, u64)>,
 }
 
 impl RaceSession {
@@ -622,7 +625,18 @@ impl RaceSession {
             last_blue: vec![None; CARS],
             cross: vec![Vec::new(); CARS],
             compound_id: consumables.compound_id,
+            scheduled_retire: Vec::new(),
         })
+    }
+
+    /// Inspection only: race control retires `car` (DNF reason "other", as a mechanical
+    /// failure would) in the first step that starts at a sim tick at or after `at_sim_tick`. The car is then held
+    /// where it is like any retired car. Not used by any accepted race; a race without a
+    /// schedule is bit-identical. An unknown car index is ignored.
+    pub fn schedule_retire(&mut self, car: usize, at_sim_tick: u64) {
+        if car < CARS {
+            self.scheduled_retire.push((car, at_sim_tick));
+        }
     }
 
     /// Speed only: the per-car phases run on the pool; the result bits are the same.
@@ -661,6 +675,11 @@ impl RaceSession {
                     .driver(VehicleId(i))
                     .is_some_and(|d| d.beached().is_some())
             {
+                self.rc.retire(i);
+            }
+        }
+        for &(i, at) in &self.scheduled_retire {
+            if tick >= at && !self.rc.is_retired(i) {
                 self.rc.retire(i);
             }
         }
@@ -947,6 +966,37 @@ mod tests {
             assert_eq!(c.stops, 0);
         }
         assert!(st.iter().any(|c| c.speed_mps > 5.0), "the field is moving");
+    }
+
+    #[test]
+    fn scheduled_retire_shows_as_dnf_other_and_moves_to_the_back() {
+        let mut s = session(StrategyArm::All);
+        s.schedule_retire(5, 1200);
+        s.schedule_retire(CARS + 3, 600); // unknown car: ignored
+        s.step(1200); // the step that starts at sim tick 1200 retires it
+        assert_eq!(s.car_status()[5].run_state, RUN_RUNNING);
+        s.step(1);
+        let st = s.car_status();
+        assert_eq!(st[5].run_state, RUN_RETIRED);
+        assert_eq!(st[5].dnf_reason, DNF_OTHER);
+        assert_eq!(st.iter().filter(|c| c.run_state != RUN_RUNNING).count(), 1);
+        assert_eq!(*s.classification().last().unwrap(), 5, "retired car is last");
+        // Held where it is: it comes to a stop.
+        s.step(1200);
+        assert!(s.car_status()[5].speed_mps < 0.5);
+    }
+
+    #[test]
+    fn no_schedule_is_bit_identical() {
+        let digest = |sched: bool| {
+            let mut s = session(StrategyArm::All);
+            if sched {
+                s.schedule_retire(5, u64::MAX);
+            }
+            s.step(900);
+            s.world().vehicles().iter().map(|e| e.vehicle.state().position).collect::<Vec<_>>()
+        };
+        assert_eq!(digest(false), digest(true));
     }
 
     #[test]

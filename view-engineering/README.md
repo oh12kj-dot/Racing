@@ -96,7 +96,7 @@ python -I tools/serve_view.py 8080
 計算は Web Worker（`src/race_worker.js`）がページを開いた時から最大速度で先行し、画面（`src/race_replay.js`）は
 その記録を再生する（[契約 §7](../docs/phase-6d-viewer-wiring.md)）。
 
-- URL: `?seed=0x6C0A0051`（既定）、`?arm=all|odd|even|none`（戦略を持つ車、既定 all）、`?world=free` で従来の自由走行。
+- URL: `?seed=0x6C0A0051`（既定）、`?arm=all|odd|even|none`（戦略を持つ車、既定 all）、`?world=free` で従来の自由走行。確認用 `?retire=5@120,12@900`: 車 index 5 を計算開始から 120 s でレースコントロールがリタイアさせる（DNF 表示の確認。指定がなければレースは同じ）。
 - タイミングタワー（右上、行クリックで車を選ぶ）: 順位、車番、差、タイヤ（コンパウンド文字と周回数）、ストップ回数、
   ペース（▲ Push、– Normal、▼ Save）、状態（BOX コール済み、PIT ピット走行中、STOP 停止中、OUT リリース後、DNF）。
   ヘッダはレース時間（グリーンから）、先頭の周回、ピットウィンドウ。

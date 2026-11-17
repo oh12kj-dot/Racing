@@ -619,6 +619,12 @@ impl RaceView {
         self.session.set_step_pool(pool);
     }
 
+    /// 確認用（Engineering View `?retire=`）: `car` を `at_sim_tick` 以降の最初の tick で
+    /// レースコントロールがリタイアさせる（[`sim_session::RaceSession::schedule_retire`]）。
+    pub fn schedule_retire(&mut self, car: usize, at_sim_tick: u64) {
+        self.session.schedule_retire(car, at_sim_tick);
+    }
+
     /// `sim_steps` Simulation Tick 進める（[`MAX_RACE_SIM_STEPS_PER_CALL`] でクランプ）。
     pub fn step_sim(&mut self, sim_steps: u32) {
         self.session.step(sim_steps.min(MAX_RACE_SIM_STEPS_PER_CALL));
@@ -1021,6 +1027,12 @@ mod bindings {
         /// `sim_steps` Simulation Tick 進める（1 回 1024 でクランプ）。
         pub fn step_sim(&mut self, sim_steps: u32) {
             self.view.step_sim(sim_steps);
+        }
+
+        /// 確認用（`?retire=`）: `car` を `at_sim_tick` 以降の最初の tick でリタイアさせる。
+        /// 最初の `step_sim` の前に呼ぶ。`at_sim_tick` は Number（整数）。
+        pub fn schedule_retire(&mut self, car: usize, at_sim_tick: f64) {
+            self.view.schedule_retire(car, at_sim_tick.max(0.0) as u64);
         }
 
         /// Phase 6D-3: 車ごとの処理を `threads` スレッドで並列にする（`sim_core::pool::StepPool`。

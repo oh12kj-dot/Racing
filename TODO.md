@@ -79,7 +79,7 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 - [x] 6B（ピット、DNF）: ACCEPTED WITH NOTES（ユーザー判断 2026-11-06、Opus audit APPROVED WITH NOTES）。[現行契約](docs/phase-6b-pit-procedure.md)、[結果](docs/phase-6b-results.md)。T8 の基準 2 は不合格のまま記録。
 - [x] 6B の重い注記 3 件の修正（契約 §16、e631065、run 5 全合格、監査 APPROVED WITH NOTES、ユーザーが受け入れ 2026-11-06）。
 - [x] 6C（戦略）: ACCEPTED WITH NOTES（2026-11-13、監査 APPROVED WITH NOTES）。
-- [x] 6D（アプリ表示）: 完了（2026-11-13、[契約](docs/phase-6d-viewer-wiring.md)）。タワー・ピットレーン・退場車・再生操作・Worker 先行計算・ブラウザ内マルチスレッド（25 分地点まで約 80 秒）。リタイア車の表示は画面で未確認（20 本でリタイア 0）。
+- [x] 6D（アプリ表示）: 完了（2026-11-13、[契約](docs/phase-6d-viewer-wiring.md)）。タワー・ピットレーン・退場車・再生操作・Worker 先行計算・ブラウザ内マルチスレッド（25 分地点まで約 80 秒）。リタイア車の表示は画面で確認済み（2026-11-17、`?retire=`、HANDOFF）。
 - [x] 案 B（全プラットフォームで libm）と易しい注記 B1/B2/B4: 実施（2026-11-13、06c4610 ほか）。ネイティブと WASM は同じビット。
 - [x] 8 回目の受け入れ（strategy §20）: ACCEPTED WITH NOTES（ユーザー判断 2026-11-13）。6B R2 と T12 の基準 4 は不合格のまま受け入れ（N1/N2 系）。
 - [x] N1/N2（予測器）: 裁定 A（f4838a3、[契約](docs/overtaking-v2.md) §2）。9 回目の受け入れ（§5.1）はレース・プール・REG・C8・perf・fixtures が全合格。
@@ -90,6 +90,7 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 - [x] ツール: C8 は最初のコール前だけを `pb2_c8_check` で比べる（a650f72、DESIGN=43/49 も同じ）。
 - [ ] 残りの注記: B3（6B Open 8、ラッチの時間上限）、B5（N4、Hold cap の時間上限）は設計が要る。
 - [ ] 次のフェーズはユーザーが決める。
+- [ ] 見つかった挙動（2026-11-17）: コース上（レーシングライン）で止まった車を後続が回り込めず真後ろで停止し、60 s 後に停滞ルールで連鎖リタイア（`?retire=5@120` で #7-#9）。凍結クレート（sim-driver）の挙動。設計が要る（Fable）。
 - [ ] 6B の残りの注記（[結果の Open](docs/phase-6b-results.md)）: 薄いマージン 2 件、小さな残り、バイパス解除後の戻り、出口道路の並走ラッチ、期限とレース状態。
 
 追い抜き v2（study §3）は 2026-11-14 に開始（[契約](docs/overtaking-v2.md)）。

@@ -160,6 +160,8 @@ self.onmessage = async (ev) => {
   const m = ev.data;
   if (m.type === 'start') {
     race = await createRace(m);
+    // 確認用（`?retire=`）: 最初の step_sim の前に。
+    for (const [car, tick] of m.retire ?? []) race.schedule_retire(car, tick);
     count = race.vehicle_count();
     stride = race.car_status_stride();
     frameLen = count * (7 + 28);

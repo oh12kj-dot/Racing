@@ -41,6 +41,14 @@ const PARAMS = new URLSearchParams(window.location.search);
 const RACE_MODE = PARAMS.get('world') !== 'free';
 const RACE_SEED = BigInt(PARAMS.get('seed') ?? '0x6C0A0051');
 const RACE_ARM = { none: 0, all: 1, odd: 2, even: 3 }[PARAMS.get('arm') ?? 'all'] ?? 1;
+// 確認用: `?retire=5@600,12@1500` で車 5 をレース時刻 600 s（グリーンからではなく計算の先頭から）に
+// レースコントロールがリタイアさせる（DNF 表示を見るため。RaceSession::schedule_retire）。
+// [車番号（0 始まりの index）, sim tick] の並び。
+const RACE_RETIRE = (PARAMS.get('retire') ?? '')
+  .split(',')
+  .map((x) => x.split('@').map(Number))
+  .filter(([car, sec]) => Number.isInteger(car) && car >= 0 && Number.isFinite(sec) && sec >= 0)
+  .map(([car, sec]) => [car, Math.round(sec * 60)]);
 // Phase 6D-3: 計算のスレッド数（`?threads=1` で 1 スレッド）。既定はコア数 - 1（最大 16）。
 // この PC（16 スレッド）で 25 分地点まで: 15 スレッド 82 s、8 スレッド 99 s。
 const RACE_THREADS = Number(
@@ -176,6 +184,7 @@ async function main() {
       pitText: raceInputs.pitText,
       seed: RACE_SEED,
       arm: RACE_ARM,
+      retire: RACE_RETIRE,
       lineStep: RACING_LINE_STEP_M,
       threads: RACE_THREADS,
     });
@@ -786,6 +795,7 @@ async function main() {
     async digestCheck(t) {
       const fromWorker = world.digestAt(t);
       const ref = new WasmRace(json, specText, raceInputs.pitText, RACE_SEED, RACE_ARM);
+      for (const [car, tick] of RACE_RETIRE) ref.schedule_retire(car, tick);
       const pattern = [8, 3, 8, 1, 8, 5];
       let k = 0;
       while (ref.sim_tick() < t) {

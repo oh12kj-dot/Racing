@@ -30,7 +30,7 @@ class Pages {
 
 export class RaceReplay {
   /** Worker を起動し、meta が届いたら解決する。 */
-  static start({ trackJson, specText, pitText, seed, arm, lineStep, threads }) {
+  static start({ trackJson, specText, pitText, seed, arm, retire, lineStep, threads }) {
     const worker = new Worker(new URL('./race_worker.js', import.meta.url), { type: 'module' });
     return new Promise((resolve, reject) => {
       const replay = new RaceReplay(worker);
@@ -49,6 +49,7 @@ export class RaceReplay {
         pitText,
         seed: String(seed),
         arm,
+        retire: retire ?? [],
         lineStep,
         threads: threads ?? 1,
       });

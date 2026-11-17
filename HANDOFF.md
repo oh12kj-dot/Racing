@@ -22,7 +22,8 @@
   - 計算は Web Worker が開いた時から先行し、画面は記録を再生する（§7）。ブラウザ内マルチスレッド（§8: `StepPool::with_spawner`、`pkg-mt`、`tools/build-wasm-mt.sh`、`tools/serve_view.py`、使えなければ 1 スレッド）。**ページを開いてから 25 分地点まで約 80 秒**（15 スレッド 81.8 s、8 スレッド 99 s）。
   - 起動: `.claude/launch.json` の `engineering-view`（port 8080、`tools/serve_view.py`）、<http://localhost:8080/view-engineering/>。
   - 確認: runner と session の digest 一致（`pb2_session_equivalence`、0xe464f34bb119e614）、ブラウザ内で移動・スレッド有無に依らず同じビット（tick 96000 で 7f2507d14c69dc34）、test-fast 881 合格、アプリでピットストップの流れを確認。
-  - **未確認: リタイア車（DNF）の表示は画面で見ていない。** 60 分レース 20 本（arm All 0x6D0A0001-0C、arm None 0x6D0B0001-08、example `scan_dnf`）でリタイア 0 件。
+  - **リタイア車（DNF）の表示は画面で確認済み（2026-11-17）。** 自然なリタイアは受け入れ約 500 本で 0 件なので、確認用の `?retire=car@秒`（`RaceSession::schedule_retire`、レースコントロールが理由「その他」でリタイアさせる。指定がなければビット不変、テスト `no_schedule_is_bit_identical`）で起こした。`?retire=5@120`: タワー最下段に灰色の行「その他」「DNF」、車体は暗い色でその場に停止。
+  - **見つかった挙動（未修正、設計が要る）**: レーシングライン上（s 899、t −6.3）で止まった車を、後続の #7・#8・#9 が避けずに真後ろで止まり（約 6.6 m 間隔、速度 0）、60 s 後に停滞ルール（`retire_stall_ticks` 3600）で 3 台ともリタイア。受け入れ済みのレースではリタイアは Beached（コース外）だけなので起きないが、コース上で止まった車を回り込めない。
   - 写しの配線（sim-session）とテストの配線（tests/phase6b、blue_flag_stage_c、runner）は二重。どちらかを変えたら等価テストを通す。UE は C++ アダプタ未着手（`sim_race_*` は使える）。
 - **案 B 実施済み（2026-11-13、06c4610、[詳細](docs/phase-6d-native-wasm-bits.md)）**: `sim_math::DetMath`（libm =0.2.16）、267 か所、`clippy.toml` の disallowed-methods で漏れ 0。**ネイティブと WASM が同じビット**（tick 0/3600/96000）。速度は 1 スレッド −1.2 %。digest 固定 10 個を再凍結（表は詳細文書）。新しい数学関数は必ず `DetMath` を使う。
 - **注記の消化（2026-11-13）**: (a) 挙動を変えないもの 743f25a（N7、N8、doc、`psi_true`、停止リタイアの記録）。(b) B1 `released_tick`、B2 レース停止中は期限を数えない（851f9f0）、B4 N5 狭め幅 0.15 m（ff9e4cb）。B3（6B Open 8）、B5（N4）は設計が要るので未着手。
