@@ -6,6 +6,10 @@
 //! **横だけ**で、速度の規則を持たない（制動は `v_S` が受け持つ。ADR-0011 §4）。
 
 use sim_math::DetMath;
+
+mod hazard;
+pub(crate) use hazard::{flagged, near_hazard, RetireStop};
+
 use crate::interaction::{
     bumper_gap, look_ahead, predicted_drift, required_decel, GapLaw, Interaction, PathCtx,
     HOLD_EXTRA_MARGIN_M, IN_PATH_MARGIN_M,
@@ -137,6 +141,9 @@ pub struct HazardContext<'a> {
     pub preview_delay_s: f64,
     /// Avoidance（緊急回避の横移動）を始めてよいか。`false` でも縦の相互作用則は働く。
     pub avoidance_enabled: bool,
+    /// Track hazard flags of the race cars, indexed by car id (`docs/stopped-car-on-track.md`;
+    /// empty: none). A flagged car is avoided by the flagged variant of Avoidance.
+    pub hazards: &'a [bool],
 }
 
 /// ラッチ中の回避対象（TASK-4-7b A-4）。
@@ -292,9 +299,11 @@ fn entry_qualifies(
     ctx: &HazardContext<'_>,
 ) -> bool {
     let (in_path, overlapping) = entry_path.relation(c);
+    // A car race control has flagged is a known hazard: no stop, spin or closing predicate, so
+    // a stopped ego can latch too (docs/stopped-car-on-track.md 4.3).
     c.ds >= 0.0
         && (in_path || overlapping)
-        && emergency_entry(c, g, v_self, ctx.ego_half_length, ia)
+        && (flagged(ctx.hazards, c.id) || emergency_entry(c, g, v_self, ctx.ego_half_length, ia))
 }
 
 /// 保持: 全車の後方に抜け切っておらず、戻り線（回避しない経路）に対する `relation`
@@ -307,6 +316,9 @@ fn hold_qualifies(
     ia: &Interaction,
     ctx: &HazardContext<'_>,
 ) -> bool {
+    if flagged(ctx.hazards, c.id) {
+        return hazard::hold_qualifies(c, return_path, ctx.ego_half_length);
+    }
     let alongside = bumper_gap(c, ctx.ego_half_length) <= 0.0;
     let (in_path, overlapping) =
         return_path.relation_with_margin(c, IN_PATH_MARGIN_M + HOLD_EXTRA_MARGIN_M);
@@ -326,7 +338,12 @@ fn find_best_entry_candidate(
     let horizon = look_ahead(v_self);
     let mut best: Option<PerceivedCar> = None;
     for c in view.relative_cars(ctx.track) {
-        if !(0.0..=horizon).contains(&c.ds) {
+        let range = if flagged(ctx.hazards, c.id) {
+            hazard::hazard_range(v_self)
+        } else {
+            horizon
+        };
+        if !(0.0..=range).contains(&c.ds) {
             continue;
         }
         let g = candidate_geom(&c, perceived_s, v_self, ctx);
@@ -600,14 +617,25 @@ impl Decision {
                 if let Some(latch) = self.latch {
                     if latch.lateral_target.is_none() {
                         if let Some(c) = view.car(latch.id, ctx.track) {
-                            let lt = evaluate_lateral_target(
-                                &c,
-                                perceived.s,
-                                v_self,
-                                model.reaction_time,
-                                ctx,
-                                view,
-                            );
+                            let lt = if flagged(ctx.hazards, c.id) {
+                                hazard::evaluate_lateral_target(
+                                    &c,
+                                    perceived.s,
+                                    v_self,
+                                    model.reaction_time,
+                                    ctx,
+                                    view,
+                                )
+                            } else {
+                                evaluate_lateral_target(
+                                    &c,
+                                    perceived.s,
+                                    v_self,
+                                    model.reaction_time,
+                                    ctx,
+                                    view,
+                                )
+                            };
                             if let Some(l) = &mut self.latch {
                                 l.lateral_target = lt;
                             }
@@ -946,6 +974,7 @@ mod avoidance_path_tests {
                 ego_half_width: self.half_width,
                 preview_delay_s: 0.0,
                 avoidance_enabled: true,
+                hazards: &[],
             }
         }
 

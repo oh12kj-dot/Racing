@@ -384,6 +384,7 @@ fn run_case(
             dash: None,
             profile_family: None,
             pit: None,
+            track_hazards: &[],
         };
         let drv = driver.update(&obs);
         if settle

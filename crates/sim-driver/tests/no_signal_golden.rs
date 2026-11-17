@@ -71,6 +71,18 @@ fn run(
     script: impl Fn(usize) -> f64,
     lead: Option<(f64, f64)>,
 ) -> Run {
+    run_h(seed, ticks, lateral_error, script, lead, &[])
+}
+
+/// [`run`] with the track hazard flags of the observation (`docs/stopped-car-on-track.md`).
+fn run_h(
+    seed: u64,
+    ticks: usize,
+    lateral_error: f64,
+    script: impl Fn(usize) -> f64,
+    lead: Option<(f64, f64)>,
+    hazards: &[bool],
+) -> Run {
     let track = track();
     let params = params();
     let line = Line::build(&track, &params);
@@ -125,6 +137,7 @@ fn run(
             dash: None,
             profile_family: None,
             pit: None,
+            track_hazards: hazards,
         };
         let out = d.update(&obs);
         assert_eq!(
@@ -269,4 +282,29 @@ fn no_signal_avoidance_matches_head() {
     );
     assert!(r.offset_ticks > 0);
     assert_eq!(r.digest, GOLDEN_AVOIDANCE);
+}
+
+/// A hazard slice with nothing flagged is the empty slice: every output bit is the same
+/// (`docs/stopped-car-on-track.md` 6.1 (e)). The flag of the stopped car (id 1) is not: the
+/// ego treats it as a known hazard and the run differs.
+#[test]
+fn an_unflagged_hazard_slice_changes_nothing_and_a_flag_does() {
+    let scenario = |hazards: &[bool]| {
+        run_h(
+            0xB2_03,
+            2400,
+            0.0,
+            |tick| if tick < 100 { 0.0 } else { -2.2 },
+            Some((90.0, 0.0)),
+            hazards,
+        )
+    };
+    assert_eq!(scenario(&[false, false]).digest, GOLDEN_AVOIDANCE);
+    assert_eq!(scenario(&[false]).digest, GOLDEN_AVOIDANCE);
+    let flagged = scenario(&[false, true]);
+    assert_ne!(flagged.digest, GOLDEN_AVOIDANCE, "the flag changes the drive");
+    println!(
+        "flagged: avoiding={} lateral_target={}",
+        flagged.avoiding_ticks, flagged.lateral_target_ticks
+    );
 }

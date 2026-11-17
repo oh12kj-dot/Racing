@@ -57,6 +57,7 @@ impl Fx {
             ego_half_width: EGO_HW,
             preview_delay_s: 0.0,
             avoidance_enabled: true,
+            hazards: &[],
         }
     }
 

@@ -9,7 +9,9 @@ use crate::attack::{next_corner_exit, power_limited};
 use crate::blue_flag::{BlueFlagSignal, BlueFlagStatus, BlueFlagTransport};
 use crate::controller::Controller;
 use crate::dash::{DashDelay, DashReading};
-use crate::decision::{time_gap, Decision, DriverIntent, HazardContext};
+use crate::decision::{
+    flagged, near_hazard, time_gap, Decision, DriverIntent, HazardContext, RetireStop,
+};
 use crate::engagement::{
     AttackEnv, EngagementBelief, EngagementInput, EngagementMachine, EngagementStatus, Pressure,
 };
@@ -131,6 +133,12 @@ pub struct DriverObservation<'a> {
     /// The pit call (Phase 6B). `None` touches nothing. While `Some`, the corridor, trajectory
     /// and profiles above are the pit line's.
     pub pit: Option<PitInstruction>,
+    /// Track hazard flags set by race control, indexed by `NeighbourTruth::id` (a retired car
+    /// stopped on the track: `docs/stopped-car-on-track.md`). The ego's own flag makes it park
+    /// by the track side; a flagged other car is a known hazard (yellow zone, stand-off,
+    /// flagged Avoidance). An empty slice or a missing index means not flagged, and then no
+    /// branch of that contract runs and the output is bitwise what it was.
+    pub track_hazards: &'a [bool],
 }
 
 /// Whether car `id` is a lap down of the ego (`laps_completed[id] < laps_completed[ego_id]`);
@@ -233,6 +241,9 @@ pub struct Driver {
     rejoin: Rejoin,
     /// The pit stop machine (Phase 6B). Inert without an instruction.
     pit: PitMachine,
+    /// The retiring car's stop plan (`docs/stopped-car-on-track.md` 4.2), fixed on the first tick
+    /// its own hazard flag is set. `None` (always, without a flag) touches nothing.
+    retire_stop: Option<RetireStop>,
     stab_buffer: VecDeque<PerceivedSelf>,
     stab_capacity: usize,
     rng_mistake: Rng,
@@ -323,6 +334,7 @@ impl Driver {
             lock_release: LockRelease::new(),
             rejoin: Rejoin::default(),
             pit: PitMachine::new(params),
+            retire_stop: None,
             stab_buffer: VecDeque::with_capacity(stab_capacity),
             stab_capacity,
             rng_mistake: rng.derive("mistake"),
@@ -420,6 +432,31 @@ impl Driver {
             Some(g) => obs.target_offset_m + g.offset,
             None => obs.target_offset_m,
         };
+        // A car race control has retired on the track brakes moderately and pulls to the nearer
+        // track edge (docs/stopped-car-on-track.md 4.2): a scenario-level offset toward the
+        // park side and a speed cap to the stop point. Without the flag nothing here runs.
+        let retire = if flagged(obs.track_hazards, obs.ego_id) {
+            let stop = *self.retire_stop.get_or_insert_with(|| {
+                RetireStop::begin(
+                    obs.track,
+                    obs.corridor,
+                    truth.s,
+                    truth.t,
+                    truth.speed.max(0.0),
+                )
+            });
+            Some(stop)
+        } else {
+            self.retire_stop = None;
+            None
+        };
+        let scenario_offset = match retire {
+            Some(r) => {
+                scenario_offset
+                    + r.offset(obs.corridor, obs.trajectory, obs.ego_half_width)
+            }
+            None => scenario_offset,
+        };
         // 安定化経路: 遅延 0 の最新真値を短いバッファに通す（0.08 s 相当）。
         self.stab_buffer.push_front(self.perception.latest());
         while self.stab_buffer.len() > self.stab_capacity {
@@ -500,6 +537,7 @@ impl Driver {
             ego_half_width: obs.ego_half_width,
             preview_delay_s: self.perception.preview_delay_ticks() as f64 * SIM_DT,
             avoidance_enabled: obs.avoidance_enabled,
+            hazards: obs.track_hazards,
         };
         // Pace estimates and anomaly flags of the other cars (ADR-0012), from the same view
         // the consumers read. A view that is lost for good leaves the state as it was.
@@ -640,6 +678,45 @@ impl Driver {
             &law,
             &hazard_ctx,
         );
+        // Flagged cars near the ego (docs/stopped-car-on-track.md 4.4): the stand-off cap behind a
+        // car that cannot be passed at speed, the yellow cap and no racing in the yellow zone.
+        // Nothing runs, and the result is `None`, without a flag in the observation.
+        let near_hazard = obs
+            .track_hazards
+            .iter()
+            .any(|&h| h)
+            .then(|| {
+                let planned_t = |s: f64| {
+                    obs.trajectory.t_at(s)
+                        + committed_offset.map_or(0.0, |p| p.dt(obs.track, s))
+                };
+                let line_t = |s: f64| obs.trajectory.t_at(s);
+                let transition_len = |delta: f64| {
+                    offset_transition_length(delta, v_p, self.model.reaction_time, envelope)
+                };
+                let entry_path = PathCtx {
+                    track: obs.track,
+                    ego_s: perceived.s,
+                    ego_t: perceived.t,
+                    ego_speed: v_p,
+                    ego_half_length: obs.ego_half_length,
+                    ego_half_width: obs.ego_half_width,
+                    planned_t: &planned_t,
+                    line_t: &line_t,
+                    offset_active: committed_offset.is_some(),
+                    transition_len: &transition_len,
+                    release_predicted: None,
+                };
+                near_hazard(
+                    &view,
+                    &perceived,
+                    v_p,
+                    self.model.reaction_time,
+                    obs.speed_profile.v_at(s_p),
+                    &entry_path,
+                    &hazard_ctx,
+                )
+            });
         // REJOIN-1: off the track (or spun at low speed) the rejoin owns the steering and caps
         // the speed. `None` without an entry condition (bitwise unchanged).
         // In the pit's box area REJOIN is off (procedure contract section 6).
@@ -706,7 +783,9 @@ impl Driver {
             lead: interaction.lead.map(|l| l.id),
             suppressed: intent.avoidance.is_some()
                 || self.yielding.is_active()
-                || pit_cmd.is_some(),
+                || pit_cmd.is_some()
+                || retire.is_some()
+                || near_hazard.is_some_and(|h| h.yellow),
             view: &view,
             perceived: &perceived,
             track: obs.track,
@@ -818,6 +897,10 @@ impl Driver {
             bypass.map(|b| b.cap),
             // Overtaking v2 6.21 A: an Abort still overlapping drops behind first.
             self.engagement.abort_speed_cap(),
+            // A flagged car on the track (docs/stopped-car-on-track.md 4.2, 4.4): the retiring
+            // car's stop profile; the stand-off and yellow caps behind and beside a hazard.
+            retire.map(|r| r.speed_cap(obs.track, truth.s)),
+            near_hazard.and_then(|h| h.cap),
         ]
         .into_iter()
         .flatten()

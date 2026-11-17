@@ -176,6 +176,7 @@ fn t_drv_02_countersteer_sign_and_throttle_cut() {
                 dash: None,
                 profile_family: None,
                 pit: None,
+                track_hazards: &[],
             };
             input = d.update(&obs);
         }
@@ -234,6 +235,7 @@ fn t_drv_02_countersteer_sign_and_throttle_cut() {
             dash: None,
             profile_family: None,
             pit: None,
+            track_hazards: &[],
         };
         let out = d.update(&obs);
         let kap = line.trajectory.curvature_at(s);
@@ -333,6 +335,7 @@ fn t_drv_task226_pure_pursuit_frame_fix() {
                 dash: None,
                 profile_family: None,
                 pit: None,
+                track_hazards: &[],
             };
             out = d.update(&obs);
         }
@@ -488,6 +491,7 @@ fn t_drv_05_performance() {
             dash: None,
             profile_family: None,
             pit: None,
+            track_hazards: &[],
         };
         let _ = d.update(&obs);
     }
@@ -516,6 +520,7 @@ fn t_drv_05_performance() {
             dash: None,
             profile_family: None,
             pit: None,
+            track_hazards: &[],
         };
         sink += d.update(&obs).steer;
     }
@@ -611,6 +616,7 @@ fn t_drv_n5_1_target_gap_varies_with_driver_model() {
         ego_half_width: 0.5 * params.dimensions.width,
         preview_delay_s: 0.0,
         avoidance_enabled: true,
+        hazards: &[],
     };
     let perceived = PerceivedSelf {
         speed: 30.0,
@@ -716,6 +722,7 @@ fn t_drv_n5_3_out_of_path_cars_do_not_change_the_outputs() {
                     dash: None,
                     profile_family: None,
                     pit: None,
+                    track_hazards: &[],
                 };
                 let out = d.update(&obs);
                 (out, *d.plan(), d.intent().mode)
@@ -789,6 +796,7 @@ fn t_drv_lock_release_front_slip_scales_brake_only() {
                     dash: None,
                     profile_family: None,
                     pit: None,
+                    track_hazards: &[],
                 };
                 d.update(&obs)
             })
@@ -915,6 +923,7 @@ fn t_drv_lateral_command_is_bitwise_head_at_or_below_45() {
                 dash: None,
                 profile_family: None,
                 pit: None,
+                track_hazards: &[],
             };
             fnv(&mut h, d.update(&obs).steer.to_bits());
         }

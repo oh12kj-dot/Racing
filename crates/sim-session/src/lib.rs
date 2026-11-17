@@ -99,6 +99,12 @@ pub const PACE_BIAS_PUSH: f64 = 0.10;
 /// `phase6b/mod.rs::PACE_BIAS_SAVE`.
 pub const PACE_BIAS_SAVE: f64 = -0.10;
 
+/// A retired car on the track is recovered (withdrawn) this long after it stopped [ticks]
+/// (`docs/stopped-car-on-track.md` 4.2: 120 s).
+pub const RECOVERY_TICKS: u64 = 7200;
+/// A retired car below this speed has stopped; from then on it is held [m/s].
+const STOPPED_MPS: f64 = 0.5;
+
 /// Largest per-tick movement `RaceTiming` accepts before it resynchronises [m]
 /// (`blue_flag_stage_c/wiring.rs`).
 const TIMING_MAX_DS_M: f64 = 5.0;
@@ -523,6 +529,15 @@ pub struct RaceSession {
     /// Inspection only (Engineering View `?retire=`): `(car, sim tick)` race-control retirements
     /// scheduled from outside, e.g. to look at the DNF display. Empty in every accepted race.
     scheduled_retire: Vec<(usize, u64)>,
+    /// Per car: the retirement has been classified (`docs/stopped-car-on-track.md` 4.1).
+    hazard_decided: Vec<bool>,
+    /// Per car: retired with reason "other" with its centre inside the track limits when it was
+    /// retired. Such a car is a track hazard until it is recovered.
+    hazard_latched: Vec<bool>,
+    /// Per car: the tick its hold started (it first stopped), for the recovery.
+    hold_start: Vec<Option<u64>>,
+    /// The track hazard flags delivered on the last tick.
+    last_hazards: [bool; CARS],
 }
 
 impl RaceSession {
@@ -626,6 +641,10 @@ impl RaceSession {
             cross: vec![Vec::new(); CARS],
             compound_id: consumables.compound_id,
             scheduled_retire: Vec::new(),
+            hazard_decided: vec![false; CARS],
+            hazard_latched: vec![false; CARS],
+            hold_start: vec![None; CARS],
+            last_hazards: [false; CARS],
         })
     }
 
@@ -706,8 +725,19 @@ impl RaceSession {
             .expect("valid authority batch");
         self.last_blue = batch;
 
+        // A car race control retired on the track (reason other, centre inside the limits) is a
+        // track hazard: the others know it (yellow zone, go around). It brakes and pulls to the
+        // track edge on its own Driver until it stops, is held from then on and is recovered
+        // after RECOVERY_TICKS (docs/stopped-car-on-track.md 4.1, 4.2). Without such a car
+        // nothing below changes anything.
+        let hazards = self.update_track_hazards(tick);
+        self.world.set_track_hazards(&hazards);
+        self.last_hazards = hazards;
         let overrides: Vec<Option<ControlInput>> = (0..CARS)
-            .map(|i| self.rc.is_held(i).then_some(STATIONARY_HOLD))
+            .map(|i| {
+                (self.rc.is_held(i) && !(self.hazard_latched[i] && self.hold_start[i].is_none()))
+                    .then_some(STATIONARY_HOLD)
+            })
             .collect();
         self.world.step_sim_tick_with_overrides(&overrides);
 
@@ -720,9 +750,58 @@ impl RaceSession {
         }
     }
 
+    /// Classifies new retirements, starts the hold of a stopped hazard car, recovers it after
+    /// [`RECOVERY_TICKS`] and returns the hazard flags of this tick.
+    fn update_track_hazards(&mut self, tick: u64) -> [bool; CARS] {
+        let mut hazards = [false; CARS];
+        for (i, flag) in hazards.iter_mut().enumerate() {
+            let id = VehicleId(i);
+            if !self.rc.is_retired(i) {
+                continue;
+            }
+            if !self.hazard_decided[i] {
+                self.hazard_decided[i] = true;
+                self.hazard_latched[i] = self.dnf_reason(i) == DNF_OTHER && self.on_track(i);
+            }
+            if !self.hazard_latched[i] || self.world.is_withdrawn(id) {
+                continue;
+            }
+            if self.hold_start[i].is_none() {
+                let speed = self.world.vehicles()[i].vehicle.state().forward_speed().abs();
+                if speed < STOPPED_MPS {
+                    self.hold_start[i] = Some(tick);
+                }
+            }
+            if self.hold_start[i].is_some_and(|start| tick >= start + RECOVERY_TICKS) {
+                self.world.withdraw(id);
+                continue;
+            }
+            *flag = true;
+        }
+        hazards
+    }
+
+    /// Whether car `i`'s centre is inside the track limits of its racing line's corridor.
+    fn on_track(&self, i: usize) -> bool {
+        let Some(line) = self.world.racing_line() else {
+            return false;
+        };
+        let c = self.world.vehicles()[i].coord;
+        let (right, left) = line
+            .corridor()
+            .limit_bounds(self.world.track().wrap_s(c.s));
+        right <= c.t && c.t <= left
+    }
+
     /// The World (read-only).
     pub fn world(&self) -> &World {
         &self.world
+    }
+
+    /// The track hazard flags delivered on the last tick (one per car): a car retired on the
+    /// track (reason other, centre inside the limits) until it is recovered.
+    pub fn track_hazards(&self) -> &[bool] {
+        &self.last_hazards
     }
 
     /// The blue-flag batch delivered on the last tick (one entry per car).

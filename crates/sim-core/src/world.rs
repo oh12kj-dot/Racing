@@ -269,6 +269,10 @@ pub struct World {
     pit_calls: Vec<Option<PitInstruction>>,
     /// Cars the marshals have cleared from the pit surface (procedure contract section 8).
     withdrawn: Vec<bool>,
+    /// Per-car track hazard flags set by race control (a retired car stopped on the track, a
+    /// yellow-flag zone; `docs/stopped-car-on-track.md` 4.1). Passed unchanged to every Driver;
+    /// the core does not interpret it. Empty (the default) means no flag.
+    track_hazards: Vec<bool>,
     /// `vehicles`-parallel. Fits seen and the lap of the last fit (dash `stint_laps`).
     tyre_fit: Vec<(u32, u32)>,
     tick: u64,
@@ -309,6 +313,7 @@ impl World {
             car_pit_line: Vec::new(),
             pit_calls: Vec::new(),
             withdrawn: Vec::new(),
+            track_hazards: Vec::new(),
             tyre_fit: Vec::new(),
             tick: 0,
             sim_tick: 0,
@@ -622,6 +627,15 @@ impl World {
             Err(_) => self.blue_flags.fill(None),
         }
         result
+    }
+
+    /// Replaces the per-car track hazard flags (indexed by `VehicleId`; an empty slice means no
+    /// car is flagged) for the next Driver tick. Race-control input
+    /// (`docs/stopped-car-on-track.md` 4.1); the core only passes it on to the Drivers
+    /// (invariant 4). Never read by physics, so it changes no vehicle state.
+    pub fn set_track_hazards(&mut self, flags: &[bool]) {
+        self.track_hazards.clear();
+        self.track_hazards.extend_from_slice(flags);
     }
 
     /// 空力ウェイク（TASK-4-6）を計算するか。**既定 `true`**。`false` は
@@ -1097,6 +1111,7 @@ impl World {
                 aero_wake_enabled,
                 last_aero_wakes,
                 blue_flags,
+                track_hazards,
                 sim_tick,
                 dash_held,
                 families,
@@ -1130,6 +1145,7 @@ impl World {
                 &*pit_calls,
             );
             let (neighbours, laps_scratch) = (&neighbours, &laps_scratch);
+            let track_hazards: &[bool] = track_hazards;
 
             // One car's Driver phase. Reads only the shared tick-start data above and writes only
             // `driver_slot`, so the serial loop and the pool give the same bits
@@ -1160,6 +1176,7 @@ impl World {
                             let obs = DriverObservation {
                                 sim_tick: *sim_tick,
                                 blue_flag: blue_flags[i],
+                                track_hazards,
                                 track,
                                 corridor: pit_line.map_or(line.corridor(), |p| &p.corridor),
                                 trajectory: pit_line.map_or(line.trajectory(), |p| &p.trajectory),
