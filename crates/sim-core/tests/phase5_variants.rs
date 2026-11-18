@@ -95,3 +95,73 @@ fn spawn_without_any_line_still_errors() {
     );
     assert!(matches!(r, Err(sim_core::WorldError::NoRacingLine)));
 }
+
+/// Overtaking step 0 (report only): each spec's planned time per stretch of track, from its
+/// speed profile (`∫ ds / v`), and where on the lap the specs gain on one another.
+#[test]
+#[ignore = "probe: per-stretch planned times of the four specs (report only)"]
+fn probe_spec_stretch_times() {
+    let mut w = world();
+    w.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
+    let race = Rng::from_seed(1);
+    let ids: Vec<VehicleId> = (0..VARIANT_COUNT)
+        .map(|i| {
+            w.spawn_with_driver(
+                mixed_field_params(i),
+                10.0 + 12.0 * i as f64,
+                0.0,
+                sim_core::DriverModel::balanced(),
+                sim_core::rng::driver_rng(&race, VehicleId(i)),
+            )
+            .unwrap()
+        })
+        .collect();
+    let length = w.track().length();
+    let ds = 1.0;
+    let n = (length / ds) as usize;
+    // Stretches: runs of the same kind (straight |kappa| < 2e-3, else corner), at least 60 m.
+    let traj = w.racing_line().unwrap().trajectory();
+    let kind = |s: f64| traj.curvature_at(s).abs() < 2e-3;
+    let mut stretches: Vec<(f64, f64, bool)> = Vec::new();
+    let mut start = 0.0;
+    for k in 1..=n {
+        let s = k as f64 * ds;
+        if k == n || kind(s) != kind(start) {
+            if s - start >= 60.0 || stretches.is_empty() {
+                stretches.push((start, s, kind(start)));
+            } else {
+                stretches.last_mut().unwrap().1 = s;
+            }
+            start = s;
+        }
+    }
+    let names = ["A", "B", "C", "D"];
+    let mut totals = [0.0f64; 4];
+    println!("stretch s0-s1 kind | time A B C D [s] | vmin/vmax A | B-A C-A D-A [s]");
+    for &(s0, s1, straight) in &stretches {
+        let mut t = [0.0f64; 4];
+        let (mut vmin, mut vmax) = (f64::INFINITY, 0.0f64);
+        for (j, id) in ids.iter().enumerate() {
+            let p = w.racing_line_of(*id).unwrap().speed_profile();
+            let mut s = s0;
+            while s < s1 {
+                let v = p.v_at(s + 0.5 * ds).max(1.0);
+                t[j] += ds / v;
+                if j == 0 {
+                    vmin = vmin.min(v);
+                    vmax = vmax.max(v);
+                }
+                s += ds;
+            }
+            totals[j] += t[j];
+        }
+        println!(
+            "{s0:.0}-{s1:.0} {} | {:.3} {:.3} {:.3} {:.3} | {vmin:.1}/{vmax:.1} | {:+.3} {:+.3} {:+.3}",
+            if straight { "straight" } else { "corner" },
+            t[0], t[1], t[2], t[3], t[1] - t[0], t[2] - t[0], t[3] - t[0]
+        );
+    }
+    for j in 0..4 {
+        println!("total {}: {:.3} s (vs A {:+.3})", names[j], totals[j], totals[j] - totals[0]);
+    }
+}

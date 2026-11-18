@@ -90,6 +90,7 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 - [x] ツール: C8 は最初のコール前だけを `pb2_c8_check` で比べる（a650f72、DESIGN=43/49 も同じ）。
 - [ ] 次のフェーズはユーザーが決める。
 - [x] 見つかった挙動（2026-11-17）: コース上で止まった車を後続が回り込めない。契約 [stopped-car-on-track.md](docs/stopped-car-on-track.md)（Amendment 1-3）。run 4（実装 b123ec1、[結果](docs/stopped-car-on-track-results.md) §8）で F0=FA、FB、FC の R1-R6 全合格（run 1-3 は不合格）。画面確認済み、独立 Opus 監査 APPROVED WITH NOTES（結果 §9）。注記 1・2 は Amendment 4 で修正（結果 §10）。
+- [x] 追い抜き v3 段階 0（測定のみ、2026-11-18、[結果](docs/overtaking-v3-step0.md)）: 列は約 1.3 s 間隔で同じペースで走り、0.5 s 以内は 0.7 %。新しいタイヤの差（約 1 s/周）は先にいる古いタイヤの車とほぼ出会わない。車種の型はあるが小さく、B は 1 周で 0.24 s 速い（BoP でない）。次（段階 1 以降）はユーザー判断。
 - [x] 6B の重い注記（2026-11-18、[契約](docs/phase-6b-pit-procedure.md) §19・§20）: Open 9（出口道路で止まった車）と Open 4（入口の膨らみ 59 → 0）を修正（run 3 で事前登録の全行が合格、監査 APPROVED WITH NOTES）。Open 5 は出典で更新、Open 6 は復元不可で閉じた。F-OFF のスピンは既知の限界のまま。
 - [x] 6B Open 13 のピット出口の接触（2026-11-18、[契約](docs/phase-6b-pit-procedure.md) §18）: 出口の譲りの横ずれを、先 6 s のコース幅で決めるようにした。出口の接触レースは 0/0（前は 1/1）、監査 APPROVED WITH NOTES。
 - [x] 6B の小さな注記と B3・B5（2026-11-18、[契約](docs/phase-6b-pit-procedure.md) §17）: Open 1、7、8 と N4 の一部を修正。Open 2、10 はコードなしで閉じ、N4 の残り 2 点は判断で据え置き。案②の 26 本は RUN PASS、監査 APPROVED WITH NOTES。
