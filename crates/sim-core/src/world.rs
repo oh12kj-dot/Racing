@@ -395,6 +395,18 @@ impl World {
         }
     }
 
+    /// Like [`World::attach_variant_racing_lines`] for any set of specs: the first spec's line
+    /// is the default, each other spec gets its own (overtaking v3 step 1, the BoP field).
+    pub fn attach_field_racing_lines(&mut self, specs: &[VehicleParams], step_m: f64) {
+        let first = RacingLine::generate(&self.track, &specs[0], step_m);
+        self.attach_racing_line(first);
+        self.spec_lines.clear();
+        for p in &specs[1..] {
+            let line = RacingLine::generate(&self.track, p, step_m);
+            self.attach_spec_racing_line(&p.name, line);
+        }
+    }
+
     /// The racing line a spec uses (its registered one, else the default).
     pub fn racing_line_of_spec(&self, spec_name: &str) -> Option<&RacingLine> {
         match self.spec_lines.iter().find(|(n, _)| n == spec_name) {

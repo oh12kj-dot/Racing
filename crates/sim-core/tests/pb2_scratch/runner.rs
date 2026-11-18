@@ -1649,6 +1649,8 @@ pub fn run(opts: &RunOptions) -> RunResult {
         std::fs::File::create(dir.join(format!("{}.log", opts.label))).expect("log file"),
     );
 
+    // Overtaking v3 step 1: `PB2_BOP = 1` makes a mixed field the BoP set (exploration only).
+    let bop = opts.mixed && std::env::var("PB2_BOP").as_deref() == Ok("1");
     let mut world = if opts.mixed {
         let track = load_track(
             PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -1656,7 +1658,13 @@ pub fn run(opts: &RunOptions) -> RunResult {
         )
         .expect("Aoyama loads");
         let mut w = World::new(track);
-        w.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
+        if bop {
+            let specs: Vec<VehicleParams> =
+                (0..sim_core::variants::BOP_COUNT).map(sim_core::variants::bop_params).collect();
+            w.attach_field_racing_lines(&specs, RacingLine::DEFAULT_STEP_M);
+        } else {
+            w.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
+        }
         w
     } else {
         world_with_line()
@@ -1682,6 +1690,10 @@ pub fn run(opts: &RunOptions) -> RunResult {
     if std::env::var("PB2_ATTACK").as_deref() == Ok("1") {
         world.set_attack_commits_enabled(true);
     }
+    // Overtaking v3 step 1 (diagnosis only): `PB2_NOWAKE = 1` turns the aero wake off.
+    if std::env::var("PB2_NOWAKE").as_deref() == Ok("1") {
+        world.set_aero_wake_enabled(false);
+    }
     // Overtaking v2 step 4 / Stage 2: `PB2_PMISTAKE = 1` turns the mistakes under pressure on.
     if std::env::var("PB2_PMISTAKE").as_deref() == Ok("1") {
         world.set_pressure_mistakes_enabled(true);
@@ -1689,7 +1701,9 @@ pub fn run(opts: &RunOptions) -> RunResult {
     // Phase 6A: before any spawn; `None` leaves the World untouched.
     world.set_consumables(opts.consumables);
     if opts.pits {
-        let specs: Vec<VehicleParams> = if opts.mixed {
+        let specs: Vec<VehicleParams> = if bop {
+            (0..sim_core::variants::BOP_COUNT).map(sim_core::variants::bop_params).collect()
+        } else if opts.mixed {
             (0..sim_core::variants::VARIANT_COUNT)
                 .map(sim_core::variants::variant_params)
                 .collect()
@@ -1710,6 +1724,16 @@ pub fn run(opts: &RunOptions) -> RunResult {
     let mut flag_log: Vec<(u64, usize)> = Vec::new();
     let coords = build_real_grid(&world, N);
     let models = id::abilities();
+    // Overtaking v3 step 1 (read-only): `PB2_ABIL = 1` prints each car's abilities and stops.
+    if std::env::var("PB2_ABIL").as_deref() == Ok("1") {
+        for (i, m) in models.iter().enumerate() {
+            eprintln!(
+                "ABIL {i} pace {:.3} braking {:.3} cornering {:.3} aggression {:.3} tyre {:.3} consistency {:.3}",
+                m.pace, m.braking_skill, m.cornering_skill, m.aggression, m.tyre_management, m.consistency
+            );
+        }
+        std::process::exit(0);
+    }
     if opts.mixed {
         let race = Rng::from_seed(opts.seed);
         for (i, coord) in coords.iter().enumerate() {
@@ -1717,7 +1741,11 @@ pub fn run(opts: &RunOptions) -> RunResult {
             let rng = sim_core::rng::driver_rng(&race, vid);
             let got = world
                 .spawn_with_driver(
-                    sim_core::variants::mixed_field_params(i),
+                    if bop {
+                        sim_core::variants::bop_field_params(i)
+                    } else {
+                        sim_core::variants::mixed_field_params(i)
+                    },
                     coord.s,
                     coord.t,
                     models[i],
@@ -2201,6 +2229,85 @@ pub fn run(opts: &RunOptions) -> RunResult {
                         }
                     }
                 }
+            }
+        }
+        // Overtaking v3 step 1 (read-only): `PB2_PAIR = "a,b,t0,t1"` prints cars a and b every
+        // 15 ticks between t0 and t1: station, speed, the free target's parts, grip, tyres.
+        if let Ok(spec) = std::env::var("PB2_PAIR") {
+            let v: Vec<u64> = spec.split(',').map(|x| x.parse().unwrap()).collect();
+            if tick >= v[2] && tick <= v[3] && tick % 15 == 0 {
+                for &c in &v[..2] {
+                    let c = c as usize;
+                    let e = &world.vehicles()[c];
+                    let d = world.driver(VehicleId(c)).expect("driver");
+                    let st = e.vehicle.state();
+                    let (gmin, tmean, wear) = st.consumables.as_ref().map_or((1.0, 0.0, 0.0), |k| {
+                        (
+                            k.tyres.iter().map(|x| x.grip_factor).fold(1.0, f64::min),
+                            k.tyres.iter().map(|x| x.temp_c).sum::<f64>() / 4.0,
+                            k.tyres.iter().map(|x| x.wear).sum::<f64>() / 4.0,
+                        )
+                    });
+                    eprintln!(
+                        "PAIR {tick} c{c} lap {} s {:.1} v {:.2} parts {:?} conf {:.3} gmin {gmin:.4} temp {tmean:.1} wear {wear:.4} th {:.2} br {:.2} mode {:?}",
+                        e.laps_completed, e.coord.s, st.forward_speed(),
+                        d.free_parts().map(|x| (x * 100.0).round() / 100.0),
+                        d.confidence(), d.last_input().throttle, d.last_input().brake, d.intent().mode,
+                    );
+                }
+            }
+        }
+        // Overtaking v3 step 1 evidence (read-only): `PB2_GAPLOG=1` prints, every 30 ticks after
+        // tick 12000, each car in Pressure: its opponent, the bumper gap, the speeds and whether
+        // the gap regulation binds (`v_G < v_free`).
+        if std::env::var("PB2_GAPLOG").as_deref() == Ok("1") && tick > 12000 && tick % 30 == 0 {
+            for (c, e) in world.vehicles().iter().enumerate() {
+                let d = world.driver(VehicleId(c)).expect("driver");
+                // A free-air control row (no belief, FreeAir, nobody within 150 m ahead).
+                let free = d.engagement().is_none()
+                    && d.intent().mode == sim_core::DriverMode::FreeAir
+                    && world.vehicles().iter().enumerate().all(|(j, x)| {
+                        j == c || {
+                            let ds = track_for_trace(&world, e.coord.s, x.coord.s);
+                            !(0.0..150.0).contains(&ds)
+                        }
+                    });
+                if free {
+                    let (v_free, _) = d.gap_speeds();
+                    eprintln!(
+                        "FREE {tick} c{c} spec {} s {:.0} v {:.2} vfree {v_free:.2} parts {:?}",
+                        e.vehicle.params().name,
+                        e.coord.s,
+                        e.vehicle.state().forward_speed(),
+                        d.free_parts().map(|x| (x * 10.0).round() / 10.0),
+                    );
+                }
+                let Some(b) = d.engagement() else { continue };
+                if b.phase != sim_core::EngagementPhase::Pressure {
+                    continue;
+                }
+                let o = b.opponent as usize;
+                let oe = &world.vehicles()[o];
+                let ds = track_for_trace(&world, e.coord.s, oe.coord.s);
+                let bumper = ds
+                    - 0.5 * e.vehicle.params().dimensions.length
+                    - 0.5 * oe.vehicle.params().dimensions.length;
+                let (v_free, v_g) = d.gap_speeds();
+                let v = e.vehicle.state().forward_speed();
+                eprintln!(
+                    "GAP {tick} c{c} o{o} spec {} {} s {:.0} bumper {bumper:.2} tgap {:.3} v {v:.2} vo {:.2} vfree {v_free:.2} vg {v_g:.2} bind {} vsafe {:.2} by {:?} parts {:?} th {:.2} br {:.2}",
+                    e.vehicle.params().name,
+                    oe.vehicle.params().name,
+                    e.coord.s,
+                    bumper / v.max(1.0),
+                    oe.vehicle.state().forward_speed(),
+                    u8::from(v_g < v_free),
+                    d.safe_bound().0,
+                    d.safe_bound().1,
+                    d.free_parts().map(|x| (x * 10.0).round() / 10.0),
+                    d.last_input().throttle,
+                    d.last_input().brake,
+                );
             }
         }
         if let Ok(spec) = std::env::var("PB2_TRACE") {

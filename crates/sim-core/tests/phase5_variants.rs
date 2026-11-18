@@ -103,18 +103,20 @@ fn spawn_without_any_line_still_errors() {
 fn probe_spec_stretch_times() {
     let mut w = world();
     w.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
-    let race = Rng::from_seed(1);
-    let ids: Vec<VehicleId> = (0..VARIANT_COUNT)
-        .map(|i| {
-            w.spawn_with_driver(
-                mixed_field_params(i),
-                10.0 + 12.0 * i as f64,
-                0.0,
-                sim_core::DriverModel::balanced(),
-                sim_core::rng::driver_rng(&race, VehicleId(i)),
-            )
-            .unwrap()
-        })
+    // `SPEC_FILES` (comma separated spec paths): those specs instead of A-D, against the first.
+    let params: Vec<sim_core::VehicleParams> = match std::env::var("SPEC_FILES") {
+        Ok(v) => v
+            .split(',')
+            .map(|f| {
+                sim_core::VehicleParams::from_json_str(&std::fs::read_to_string(f).unwrap())
+                    .unwrap()
+            })
+            .collect(),
+        Err(_) => (0..VARIANT_COUNT).map(mixed_field_params).collect(),
+    };
+    let lines: Vec<RacingLine> = params
+        .iter()
+        .map(|p| RacingLine::generate(w.track(), p, RacingLine::DEFAULT_STEP_M))
         .collect();
     let length = w.track().length();
     let ds = 1.0;
@@ -135,14 +137,14 @@ fn probe_spec_stretch_times() {
             start = s;
         }
     }
-    let names = ["A", "B", "C", "D"];
-    let mut totals = [0.0f64; 4];
-    println!("stretch s0-s1 kind | time A B C D [s] | vmin/vmax A | B-A C-A D-A [s]");
+    let k = lines.len();
+    let mut totals = vec![0.0f64; k];
+    println!("stretch s0-s1 kind | time per spec [s] | vmin/vmax first | each minus first [s]");
     for &(s0, s1, straight) in &stretches {
-        let mut t = [0.0f64; 4];
+        let mut t = vec![0.0f64; k];
         let (mut vmin, mut vmax) = (f64::INFINITY, 0.0f64);
-        for (j, id) in ids.iter().enumerate() {
-            let p = w.racing_line_of(*id).unwrap().speed_profile();
+        for (j, line) in lines.iter().enumerate() {
+            let p = line.speed_profile();
             let mut s = s0;
             while s < s1 {
                 let v = p.v_at(s + 0.5 * ds).max(1.0);
@@ -155,13 +157,16 @@ fn probe_spec_stretch_times() {
             }
             totals[j] += t[j];
         }
+        let times: Vec<String> = t.iter().map(|x| format!("{x:.3}")).collect();
+        let diffs: Vec<String> = t.iter().skip(1).map(|x| format!("{:+.3}", x - t[0])).collect();
         println!(
-            "{s0:.0}-{s1:.0} {} | {:.3} {:.3} {:.3} {:.3} | {vmin:.1}/{vmax:.1} | {:+.3} {:+.3} {:+.3}",
+            "{s0:.0}-{s1:.0} {} | {} | {vmin:.1}/{vmax:.1} | {}",
             if straight { "straight" } else { "corner" },
-            t[0], t[1], t[2], t[3], t[1] - t[0], t[2] - t[0], t[3] - t[0]
+            times.join(" "),
+            diffs.join(" ")
         );
     }
-    for j in 0..4 {
-        println!("total {}: {:.3} s (vs A {:+.3})", names[j], totals[j], totals[j] - totals[0]);
+    for j in 0..k {
+        println!("total {}: {:.3} s (vs first {:+.3})", params[j].name, totals[j], totals[j] - totals[0]);
     }
 }

@@ -34,9 +34,64 @@ pub fn mixed_field_params(car_index: usize) -> VehicleParams {
     variant_params(mixed_field_variant(car_index))
 }
 
+/// Overtaking v3 step 1 (`docs/overtaking-v3-step1.md`): the BoP set, four specs with the same
+/// planned lap and different strengths (A, Straight, Corner, Light). Opt-in only.
+pub const BOP_COUNT: usize = 4;
+
+const BOP_JSON: [&str; BOP_COUNT] = [
+    include_str!("../../../assets/vehicles/gt_proto_a.spec.json"),
+    include_str!("../../../assets/vehicles/gt_bop_straight.spec.json"),
+    include_str!("../../../assets/vehicles/gt_bop_corner.spec.json"),
+    include_str!("../../../assets/vehicles/gt_bop_light.spec.json"),
+];
+
+/// BoP spec `index` (0 = A, 1 = Straight, 2 = Corner, 3 = Light).
+///
+/// # Panics
+/// `index >= BOP_COUNT`, or a bundled spec is invalid (checked by a test).
+pub fn bop_params(index: usize) -> VehicleParams {
+    VehicleParams::from_json_str(BOP_JSON[index]).expect("bundled BoP spec is valid")
+}
+
+/// The BoP field: car `car_index` is BoP spec `car_index mod 4`.
+pub fn bop_field_params(car_index: usize) -> VehicleParams {
+    bop_params(car_index % BOP_COUNT)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_bop_spec_loads_and_differs_from_a_only_in_its_factors() {
+        let a = bop_params(0);
+        // (torque x, cd x, cl x, mass): tools/make_bop_specs.py
+        let table = [
+            (0.9959, 0.88, 0.90, 1245.0),
+            (0.9939, 1.10, 1.12, 1245.0),
+            (0.9598, 1.00, 1.00, 1195.0),
+        ];
+        let near = |x: f64, y: f64| (x - y).abs() < 1e-5 * y.abs().max(1.0);
+        for (k, (tq, cd, cl, mass)) in table.into_iter().enumerate() {
+            let p = bop_params(k + 1);
+            p.validate().unwrap();
+            assert!(near(p.mass.total_kg, mass), "mass {k}");
+            assert!(near(p.aero.cd, a.aero.cd * cd), "cd {k}");
+            assert!(near(p.aero.cl_front, a.aero.cl_front * cl), "clf {k}");
+            assert!(near(p.aero.cl_rear, a.aero.cl_rear * cl), "clr {k}");
+            for (pt, pt_a) in p.engine.torque_curve.iter().zip(a.engine.torque_curve.iter()) {
+                assert!(near(pt[1], pt_a[1] * tq), "torque {k}");
+            }
+            assert_eq!(p.dimensions.length, a.dimensions.length);
+            assert_eq!(p.brakes.max_torque_front, a.brakes.max_torque_front);
+        }
+        let names: Vec<_> = (0..BOP_COUNT).map(|k| bop_params(k).name).collect();
+        for i in 0..names.len() {
+            for j in i + 1..names.len() {
+                assert_ne!(names[i], names[j], "spec names are the cache key");
+            }
+        }
+    }
 
     #[test]
     fn every_variant_loads_and_validates_with_expected_factors() {
