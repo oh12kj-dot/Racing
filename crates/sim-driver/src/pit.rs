@@ -1291,7 +1291,7 @@ mod tests {
         m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
         let g = m.give_way(std::iter::once(c), &t, &tr, &p).unwrap();
         // Section 18: the line comes nearer the white line ahead, so the offset is the least
-        // room over the 3 s preview, below the 2 m here.
+        // room over 6 s of road (`GIVE_WAY_ROOM_REACH_S`), below the 2 m here.
         let least = path_least_room(&t, &tr, p.s, p.speed * GIVE_WAY_ROOM_REACH_S);
         assert!(least < 2.0 && (g.offset - least).abs() < 1e-9, "offset {}", g.offset);
         assert_eq!(g.cap, Some(47.0));

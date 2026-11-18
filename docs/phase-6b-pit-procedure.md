@@ -472,7 +472,7 @@ On the way back to the lane after a latch ends, the aim is `way_back_t`. That is
 - The Planner does not re-target a running Scenario transition (`planner.rs` "遷移中"), so the car is asked for line + 4 m, beyond the white line, through the corner. It cannot hold that: it slides about 5 m to the right in 1.2 s and touches car 5, which is alongside (0.016 m and 0.006 m deep).
 - This is not the N1/N2 in-path family. It is the give-way sized by the room *at the car's station* only (`give_way_now`, section 16.1).
 
-**Change.** Past the road, the give-way offset is `min(room here, least room over the 3 s preview)`, with `room = width_left - line_t` sampled every 10 m. That is the stretch the transition is driven over (`path_least_room`, the preview `path_lowest_t` already uses).
+**Change** (the reach amended to 6 s in run 2, 18.1). Past the road, the give-way offset is `min(room here, least room over the 3 s preview)`, with `room = width_left - line_t` sampled every 10 m. That is the stretch the transition is driven over (`path_least_room`, the preview `path_lowest_t` already uses).
 - Where the room does not narrow ahead, the offset is unchanged (test `with_more_room_than_the_offset_...`).
 - The Planner rule is unchanged.
 
@@ -504,3 +504,14 @@ Evidence, from a replay of the new code with temporary prints (reverted):
 One new contact, race 9 all, tick 104276, cars 9-19, 0.023 m at s 3330. That is about 160 s after car 19's call, so not its out-lap. It is at the corner where the recurring 20-21 contacts happen, and it is an ordinary incident in a race whose bits changed.
 
 Workspace 912 passed. The 6B procedure fixtures S1, S2, S2b and P9-P14 pass.
+
+**Audit** (independent Opus, bounded): **APPROVED WITH NOTES**.
+- Negative room clamps to a 0 offset, and the lift cap still acts.
+- Conflict detection and the give-way's end are unchanged.
+- The cost is at most about 31 samples per tick while a give-way is on.
+- The early narrowing before a far corner is conservative.
+
+Notes applied:
+- this section states the 6 s reach;
+- the test comment is corrected;
+- the look-ahead also applies before the road ends: a give-way that has not started yet on the road starts at the size it can hold, so this is intended.

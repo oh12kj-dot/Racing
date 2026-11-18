@@ -90,6 +90,7 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 - [x] ツール: C8 は最初のコール前だけを `pb2_c8_check` で比べる（a650f72、DESIGN=43/49 も同じ）。
 - [ ] 次のフェーズはユーザーが決める。
 - [x] 見つかった挙動（2026-11-17）: コース上で止まった車を後続が回り込めない。契約 [stopped-car-on-track.md](docs/stopped-car-on-track.md)（Amendment 1-3）。run 4（実装 b123ec1、[結果](docs/stopped-car-on-track-results.md) §8）で F0=FA、FB、FC の R1-R6 全合格（run 1-3 は不合格）。画面確認済み、独立 Opus 監査 APPROVED WITH NOTES（結果 §9）。注記 1・2 は Amendment 4 で修正（結果 §10）。
+- [x] 6B Open 13 のピット出口の接触（2026-11-18、[契約](docs/phase-6b-pit-procedure.md) §18）: 出口の譲りの横ずれを、先 6 s のコース幅で決めるようにした。出口の接触レースは 0/0（前は 1/1）、監査 APPROVED WITH NOTES。
 - [x] 6B の小さな注記と B3・B5（2026-11-18、[契約](docs/phase-6b-pit-procedure.md) §17）: Open 1、7、8 と N4 の一部を修正。Open 2、10 はコードなしで閉じ、N4 の残り 2 点は判断で据え置き。案②の 26 本は RUN PASS、監査 APPROVED WITH NOTES。
 
 追い抜き v2（study §3）は 2026-11-14 に開始（[契約](docs/overtaking-v2.md)）。
@@ -98,7 +99,7 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 - [x] 既知の欠陥: REJOIN が小さなはみ出しを長いコース外滞在に広げる（2026-11-04 記録）。REJOIN 修正の進入条件で解消（F-TOUCH 合格、mixed の car 22 は 27.3 s → 0.7 s）。
 
-- [ ] Phase 7前提: グリップ不一致への頑健性（横剛性×0.8で30ケース中6件が僅差不合格、×0.6で右4–6m車線変更がコース外）。ドライバーのグリップ知覚とplannerの遷移長・速度のグリップ依存化が必要（docs/phase-5-overtaking.md 第3裁定）。
+- [ ] （2026-11-18 確認: 今のレースでは摩耗・温度でグリップと剛性が一緒に下がり、g_plan が追う。残るのは剛性だけが下がる場合で、天候などの Phase 7 で起きる。着手はユーザーの判断）Phase 7前提: グリップ不一致への頑健性（横剛性×0.8で30ケース中6件が僅差不合格、×0.6で右4–6m車線変更がコース外）。ドライバーのグリップ知覚とplannerの遷移長・速度のグリップ依存化が必要（docs/phase-5-overtaking.md 第3裁定）。
 
 - [x] sim-race BlueFlagAuthority の 4 µm 後退（2026-11-18、[判断](docs/blue-flag-highwater-tolerance.md)）: 1 cm の許容を試したが、ピットボックスで止まる車に効いて 25 本中 14 本の結果が動いたので不採用（Opus REJECTED）。実レースでは起きない既知の限界として閉じる。
 
