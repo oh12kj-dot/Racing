@@ -1897,6 +1897,8 @@ pub fn run(opts: &RunOptions) -> RunResult {
     )
     .unwrap();
 
+    let mut phase_prev: Vec<Option<(sim_core::EngagementPhase, u32)>> = Vec::new();
+    let mut exit_watch: Vec<Option<(u64, u32, u32)>> = Vec::new();
     let trace: Option<(u64, u64, u64)> = std::env::var("PB2_FIELD_TRACE").ok().map(|v| {
         let p: Vec<u64> = v.split(',').map(|x| x.parse().unwrap()).collect();
         (p[0], p[1], p[2])
@@ -2227,6 +2229,47 @@ pub fn run(opts: &RunOptions) -> RunResult {
                                 world.driver(VehicleId(o)).unwrap().intent().mode,
                             );
                         }
+                    }
+                }
+            }
+        }
+        // Overtaking v3 step 1 (read-only): `PB2_PHASELOG = 1` prints every change of a car's
+        // engagement phase, with its mode, station and the centre distance to the opponent; and
+        // the next 3 s of each Pressure exit: braking ticks while Following with `v_G < v_free`.
+        if std::env::var("PB2_PHASELOG").as_deref() == Ok("1") {
+            for (c, e) in world.vehicles().iter().enumerate() {
+                let d = world.driver(VehicleId(c)).expect("driver");
+                let ph = d.engagement().map(|b| (b.phase, b.opponent));
+                if phase_prev.len() <= c {
+                    phase_prev.resize(c + 1, None);
+                    exit_watch.resize(c + 1, None);
+                }
+                if ph.map(|p| p.0) != phase_prev[c].map(|p: (sim_core::EngagementPhase, u32)| p.0) {
+                    let ds = ph.map(|(_, o)| {
+                        track_for_trace(&world, e.coord.s, world.vehicles()[o as usize].coord.s)
+                    });
+                    eprintln!(
+                        "PH {tick} c{c} {:?} -> {:?} mode {:?} s {:.0} v {:.1} ds {:?} avoid {} held {:?}",
+                        phase_prev[c].map(|p| p.0), ph.map(|p| p.0), d.intent().mode, e.coord.s,
+                        e.vehicle.state().forward_speed(), ds.map(|x| (x * 10.0).round() / 10.0),
+                        d.intent().avoidance.is_some(), d.engagement_status().held_up_fraction,
+                    );
+                    if phase_prev[c].map(|p| p.0) == Some(sim_core::EngagementPhase::Pressure)
+                        && ph.map(|p| p.0) == Some(sim_core::EngagementPhase::Assess)
+                    {
+                        exit_watch[c] = Some((tick, 0u32, 0u32));
+                    }
+                }
+                phase_prev[c] = ph;
+                if let Some((t0, bound, braking)) = exit_watch[c] {
+                    let (vf, vg) = d.gap_speeds();
+                    let b = d.intent().mode == sim_core::DriverMode::Following && vg < vf;
+                    let nb = (bound + u32::from(b), braking + u32::from(b && d.last_input().brake > 0.05));
+                    if tick >= t0 + 180 {
+                        eprintln!("PX {t0} c{c} bound_ticks {} braking_ticks {}", nb.0, nb.1);
+                        exit_watch[c] = None;
+                    } else {
+                        exit_watch[c] = Some((t0, nb.0, nb.1));
                     }
                 }
             }

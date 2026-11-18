@@ -96,11 +96,41 @@ The prints:
   - the equal-pace trains follow from that, and so does the absence of closing.
   - **Not yet shown:** whether the shortfall is the controller (speed tracking and braking onset) or a deliberate margin elsewhere.
 
+**3.5 Correction to 3.4.** 3.4 compared the apex speed with the braking horizon `v_horizon`. At the apex the binding target is the corner margin or the driver's pace, and the cars do follow that.
+- The lap time split by stage (car 17 / car 19, ticks 150 000-166 000):
+
+| stage | car 17 | car 19 |
+|---|---|---|
+| car's speed cap | 79.5 s | 80.5 s |
+| planner's free target (margin, pace, braking) | 84.2 s | 86.6 s |
+| final target | 85.3 s | 86.7 s |
+| actual | 88.9 s | 89.9 s |
+
+- The cars miss their final target by 3.1-3.6 s per lap, mostly at full throttle (2.4-2.9 s): the car accelerates more slowly than its profile assumes. That applies to every car alike, so it does not remove skill.
+- **So "every car takes the corners 7-14% below its plan" was the wrong reference. It is withdrawn.** On paper car 17 is 2.4 s per lap faster than car 19, yet its laps are the same, and 3.6 below shows where that time goes.
+
+**3.6 The cause: Pressure switches itself off, and the normal gap returns as the car catches up.**
+- **One pass, per tick** (`PB2_TRACE`, ticks 152 100-153 000, cars 17 and 19):
+  - car 17 reaches the hairpin about 5 m behind car 19 (centre distance 9.7 m at 13.6 m/s), in Pressure;
+  - at tick 152 619 its engagement drops from Pressure to Assess. Its mode is still FreeAir, with no avoidance, yielding or pit;
+  - on the next tick the normal following gap applies: mode Following, `v_G` 10.0 against `v_free` 14.6 m/s;
+  - car 17 brakes on the hairpin exit (14.0 to 10.4 m/s) and re-enters Pressure 3 s later on the straight, about 1 s behind again;
+  - by sector, car 17 gains 0.21 s at s 1428-1616 and gives back 0.18 s through the hairpin section (s 3258-3481).
+- **Why Pressure ends:** its exit rule is a held-up fraction below 20% for 10 s. "Held up" means `v_G < v_free` under the active law, and in Pressure that law is the short Pressure gap, which by design seldom binds. So the evidence that keeps Pressure on disappears because Pressure is on.
+  - P5-1g measured it against the counterfactual normal following law (`phase-5-p5-1g-results.md`). ADR-0012 replaced that counterfactual with the `v_G` fraction (`interaction-model.md` section 5, "Deleted").
+- **The whole race (race 1 all, `PB2_PHASELOG`):**
+  - 440 Pressure to Assess exits, about 18 per car. 112 come from suppression (avoidance); the others from the calm rule.
+  - In the 3 s after an exit, the normal gap law binds while Following in 255 of 430 cases, and the car brakes under it in 220.
+  - 80 of the exits are in the hairpin section, 360 elsewhere.
+- **So a faster car never stays at the short gap.** Pressure ends, the normal gap (0.4-0.9 s) returns, the car backs off, and the evidence then brings Pressure back. That cycle holds it about 1 s behind.
+
 ## 4. What this means
 
 - **Followers do not close because, once tyres are worn, race pace is set by something common to every car, not by the driver.** A faster driver behind a slower one runs at the same speed. The gap law is not the limit.
-- **So the next step is not a shorter gap, and not more spec difference.** It is to find why every car drives the corners 7-14% below its own plan, and then let driver skill show in that part.
-  - The grip belief is ruled out (3.4).
-  - The candidates left are the longitudinal controller (when braking starts, how speed is tracked to the target) and a margin elsewhere.
-  - The controller is in the frozen crate sim-driver, so changing it needs the Opus gate and an audit.
+- **So the next step is not a shorter gap, and not more spec difference.** It is to keep Pressure on while the follower is still held up by the normal standard (3.6).
+- **The fix candidate (not made):**
+  - measure the Pressure exit's held-up evidence against the counterfactual normal following law, as P5-1g did, so that Pressure ends only when the follower would no longer be held up at the normal gap;
+  - and look at whether a moment of avoidance should end Pressure (112 of the 440 exits).
+  - This is a frozen-crate change (sim-driver `engagement.rs`), so it needs the Opus gate and an audit.
+  - **Check:** the same races, with the time gap held at the line, position swaps, Pressure exits followed by braking, and every acceptance gate.
 - The BoP specs stay available behind `PB2_BOP`. Whether they become the default field is the user's decision.
