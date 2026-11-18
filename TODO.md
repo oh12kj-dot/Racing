@@ -100,7 +100,7 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 - [ ] Phase 7前提: グリップ不一致への頑健性（横剛性×0.8で30ケース中6件が僅差不合格、×0.6で右4–6m車線変更がコース外）。ドライバーのグリップ知覚とplannerの遷移長・速度のグリップ依存化が必要（docs/phase-5-overtaking.md 第3裁定）。
 
-- [ ] sim-race BlueFlagAuthority: 停止車がS/F線上で4µm後退するとexact highwater規則（travel>=highwater）で恒久的に対象外になる（ADR-0011 S2でblue_flag_transportの実時間fixtureにtick1500再anchorを追加して回避）。Stage A凍結契約の再検討が必要（Opus）。
+- [x] sim-race BlueFlagAuthority の 4 µm 後退（2026-11-18、[判断](docs/blue-flag-highwater-tolerance.md)）: 1 cm の許容を試したが、ピットボックスで止まる車に効いて 25 本中 14 本の結果が動いたので不採用（Opus REJECTED）。実レースでは起きない既知の限界として閉じる。
 
 - 診断済み（7b1f4e7, e67998d, e18e67b）: Stage C窓外のteleport/wheel out/非収束はcar5の縁石上前輪lockによるヘアピン逸脱86sが原因、B2以前から。lock releaseで対処済み（逸脱消失、Stage Cの再実行はTASK-4-9）。world_to_trackはoff-track |κt|>1で固定点反復が2周期発散（damped Newton fallback候補、未実装）。
 
