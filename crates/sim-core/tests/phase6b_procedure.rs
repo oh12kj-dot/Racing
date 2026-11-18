@@ -610,12 +610,16 @@ fn p12_the_latched_car_drives_off() {
     assert!(!p.ctl.wants_retire(1));
 }
 
-/// P14 (contract section 16.7): a car stands on the lane's line just past the limit zone's end.
+/// P14 (contract sections 16.7 and 19): a car stands on the lane's line past the limit zone's
+/// end, from just past it to 200 m down the exit road.
 #[test]
 #[ignore = "preregistered fixture"]
 fn p14_car_stands_just_past_the_zone() {
     const K: u32 = 8;
-    let cases: Vec<f64> = vec![0.0, 2.0, 5.0, 10.0];
+    // `P14_CASES` (read-only probe): other distances, comma separated.
+    let cases: Vec<f64> = std::env::var("P14_CASES").map_or(vec![0.0, 2.0, 5.0, 10.0, 15.0, 22.0, 40.0, 80.0, 110.0, 200.0], |v| {
+        v.split(',').map(|x| x.parse().unwrap()).collect()
+    });
     let rows = par_map(&cases, |&d| {
         let mut w = world(true);
         let def = pit_def();
@@ -646,11 +650,13 @@ fn p14_car_stands_just_past_the_zone() {
         let done = w.vehicles()[1].laps_completed >= 2;
         (d, contact, outside, retire, done, p.ctl.outcome(1))
     });
-    for (d, contact, outside, retire, done, outcome) in rows {
+    for (d, contact, outside, retire, done, outcome) in &rows {
         println!(
             "P14 +{d} m: contact {contact} outside {outside} retire {retire} lap done {done} \
              outcome {outcome:?}"
         );
+    }
+    for &(_, contact, outside, retire, done, _) in &rows {
         assert_eq!(contact, 0);
         assert_eq!(outside, 0);
         assert!(!retire);

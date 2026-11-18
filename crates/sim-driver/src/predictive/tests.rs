@@ -58,6 +58,7 @@ impl Fx {
             preview_delay_s: 0.0,
             avoidance_enabled: true,
             hazards: &[],
+            pit_queue: false,
         }
     }
 

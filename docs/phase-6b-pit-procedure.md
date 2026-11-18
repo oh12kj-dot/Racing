@@ -53,6 +53,20 @@ Marked **[sourced]** where a retrieved document supports it, otherwise **[memory
 
 Consequence: over 216 stops (section 10), about 1 unsafe release and about 0.5 contacts are expected, so zero is plausible and no lower bound is set. The gates are upper limits, somewhat above the real range because this model has no crew to fix a stop.
 
+**Sourced update (2026-11-18, 6B Open 5).** Two of these numbers now have sources.
+- **Stops per season:** 890 stops in F1 2023, "for tire changes or repairs" ([Motorsinside](https://www.motorsinside.com/en/f1/news/32715-pit-stops-in-2023-in-numbers)) [sourced]. Its scope is the Grands Prix; whether sprints are included is not stated.
+- **Unsafe-release rulings:** counted from the dated stewards' list at [timepenalty.com](https://timepenalty.com/offence/unsafe-release) [sourced; the per-season totals are my count of the list]:
+  - 2021: 2; 2022: 9; 2023: 8; 2024: 13.
+  - These include fines, reprimands and no further action, not only penalties.
+  - The list gives only the Grand Prix, not the session, so some are from practice or qualifying.
+- **So the 2023 rate is at most 8 / 890, about 0.9% of race stops,** and the race-only rate is lower by an unknown share. That fits the estimate above (0.3-1%).
+- **The other rates** (contact in the lane, off-mark, unserved, stranded) **remain estimates.** No sourced count was found.
+
+**What this says about the model.** The latest design-2 run had 576 stops and 0 unsafe releases, 0 pit contacts and 0 off-mark stops.
+- At a race-only rate of 0.3%, 0 unsafe releases in 576 stops has a probability of about 18%. At 0.9% it is about 0.6%.
+- So zero is plausible only if most rulings are outside races. The crew gate never releases into traffic, which is cleaner than real crews.
+- This is a realism gap, not a defect. Adding crew errors would be a new feature, and that is the user's decision. No change is made here.
+
 ## 5. Interfaces
 
 **sim-track, `PitLaneDef` (one definition, used by Driver and race control):**
@@ -515,3 +529,100 @@ Notes applied:
 - this section states the 6 s reach;
 - the test comment is corrected;
 - the look-ahead also applies before the road ends: a give-way that has not started yet on the road starts at the size it can hold, so this is intended.
+
+## 19. A car standing on the exit road (6B Open 9, Opus, 2026-11-18)
+
+Asked by the user ("３を順に進めて": the remaining heavy 6B notes, in order). A frozen-crate change (`sim-driver/src/pit.rs`), designed and approved by Opus as the gate.
+
+### 19.1 Evidence (read-only probe; the trace is reverted)
+
+- **Probe:** P14 at more distances (`P14_CASES`, now a test option). Before this change a car standing on the lane's line 15, 22, 40, 80, 90, 100 or 110 m past `limit_end_s` made the leaving car stop behind it and retire by the stuck rule, with no contact. At 120 m and beyond it was driven around. So the gap is not 15-25 m (Open 9's wording) but 15-110 m.
+- **Trace at 40 m:** the leaving car is in `Avoiding` with `lateral_target` None (no side) from 50 m out, and stops 6.4 m behind.
+  - The Controller's avoidance looks for room within the track's limits, and the standing car is beyond them, on the pit road.
+  - The bypass (section 7.4) could not help, because it starts only in the limit zone.
+  - From about 120 m the strip bends back toward the track, and the avoidance finds a side.
+- **Trace at 110 m, first version of the fix:** the standing car is at t 15, the strip's centre there is 12.2. A trigger on "the lane's line" missed it while the leaving car, on the strip's centre, still overlapped it.
+- **First version, with no stand-off on the exit road:** the car stopped 6.4 m short. A bypass at full lock from there touches the standing car (contact at 15-100 m). The zone's stand-off (8 m bumper gap) gives the room.
+
+### 19.2 Rule
+
+On the exit road (past `limit_end_s`, up to `exit_end_s`), as in the zone:
+- the wait (5 s below 1 m/s), the latch and the stand-off (`STAND_OFF_*`) apply;
+- "in the way" means the standing car overlaps the leaving car's own `t` (plus `BYPASS_TRIGGER_M`), since the strip bends there. In the zone it stays the lane's line, as before;
+- the side and the target use the strip at the standing car: its centre (`road_center_t`), the lane's half width below, and `left_bound` above (the bays where they are, else the strip's edge). In the zone they stay `lane_t`, `lane_half_width` and `box_t + bay_half_width`, as before.
+
+Unchanged: the release past the zone of a moving latched car (17.3), the way back (it means nothing past the zone), the zone's rules, and everything before the zone. Only the pit-lane bypass's `target_t` and cap reach the controls (ControlInput only). No RNG.
+
+### 19.3 Verification (preregistered)
+
+1. **P14** with distances 0, 2, 5, 10, 15, 22, 40, 80, 110 and 200 m: no contact, no wheel outside the limits while called, no retire, lap done. It failed at 15-110 m on the old code.
+2. sim-driver unit tests, the workspace, the 6B procedure fixtures (S1, S2, S2b, P9-P14).
+3. The 26 races of design 2, digest by digest, against the run of 26d6bcc. Expected bit-identical: no race has had a car standing on the exit road. A moved race must be explained by a diagnostic replay.
+4. A failure follows CLAUDE.md section 4.
+
+### 19.4 Result
+
+- P14, all 10 distances: contact 0, outside 0, retire none, lap done.
+- sim-driver 366 passed; the 6B procedure fixtures, 9 of 9, pass.
+- Race 1 all with this rule alone: bit-identical to the 26d6bcc run (0xde16095a0de4802d). The 26 races ran together with section 20 (20.4).
+
+## 20. The entry's wide runs (6B Open 4, Opus, 2026-11-18)
+
+Asked by the user ("３を順に進めて"). A frozen-crate change (`sim-driver/src/decision.rs`, `driver.rs`), designed and approved by Opus as the gate.
+
+### 20.1 Evidence (read-only replays of race 1 all of the 26d6bcc run; the prints are reverted)
+
+- **Where:** the 25 races have 59 pit-entry episodes (s 3660-3830), up to 5.4 s, and 1 elsewhere.
+- **Geometry:** the entry road's strip leaves the track's left edge (7.5 m) at about s 3724. Up to the zone (s 3780) a strip of grass lies between the track and the strip's lower edge, which reaches 9.8 m at s 3742.
+- **Car 5, the 4.0 s episode at tick 99016:**
+  - At s 3677 it entered `Avoiding`. Its lateral target was −3.07 m off its pit line.
+  - The avoidance ended within a second. But the offset path had started, and a running transition keeps its target, so the car held about 3 m right of the pit line to s 3784 (owner `Avoidance`, then a slow `Scenario` return).
+  - Meanwhile the pit line sweeps 9 m left, so the right wheels ran over the grass gap: 3.0 m beyond the limits at s 3784.
+- **What it avoided:** a print where an Avoidance latch starts, for cars at s 3600-3830 (44 latches in the race). Car 5 latched car 1, 173 m ahead, on the pit lane at t 16.1, at 7.5 m/s: a car already slowing in the lane. Most of the 44 latches have the same form: a called car on its way in latches a car ahead on the pit surface, which is slowing to the limit or to its box, 20-170 m ahead.
+
+So the wide runs come from Avoidance on the way in, not from tracking the pit line.
+
+### 20.2 Rule
+
+While the ego is called and in `PitPhase::Approach` (on its way to the box), **a car on the pit surface** (`PitLaneDef::contains` at its station) **does not start an Avoidance latch**.
+- The ego queues behind such a car under the interaction law, as a real car on the entry does. Inside the zone a standing car is still passed by the bypass (sections 7.4, 19).
+- Cars on the track are avoided as before. A latch that already holds is not changed. After the stop (`Leave`) nothing changes.
+- No RNG. The controls stay ControlInput only.
+
+### 20.3 Verification (preregistered)
+
+1. sim-driver unit tests; the workspace; the 6B procedure fixtures (S1, S2, S2b, P9-P14); session equivalence.
+2. The 26 races of design 2, against the run of 26d6bcc (target/pb2-accept-gw2):
+   - **RUN PASS** (every gate);
+   - **pit-entry episodes (s 3660-3830): at most half of 59 (so 29 or fewer)**, each at most 7 s (prediction: most go);
+   - **pit contact, rear-end and forced, and criterion 2 (contacts) of every race:** no worse in sum than the baseline;
+   - pit-lane time per stop: the median within ±1 s of the baseline, since the queue may slow a car behind another.
+3. Digests are expected to move in races with stops. Section 19's rule is in the same run; race 1 all was bit-identical with it alone.
+4. A failure follows CLAUDE.md section 4.
+
+### 20.4 Result (run 1, target/pb2-accept-pq, with section 19)
+
+| check | baseline (26d6bcc) | run 1 | verdict |
+|---|---|---|---|
+| RUN PASS (every pool gate, 33 rows; C8; workspace) | pass | pass: 33 of 33 rows; C8 PASS; workspace 778 passed, 0 failed | PASS |
+| pit-entry episodes (s 3660-3830) | 59, longest 5.4 s | **0** | PASS (limit 29) |
+| other 1b episodes | 1 (race 9 all car 19, s 3319, 0.6 s) | 2: race 10 all car 20, s 900, 25.3 s, right after its rear-end contact; race 2 all car 6, s 3307 (the hairpin), 24.7 s | report (criterion 11 passes in both races) |
+| pit contact, forced (576 stops) | 0, 0 | 0, 0 | PASS |
+| pit-merge contact races (strategy, control) | 0, 0 | 0, 0 | PASS |
+| **criterion 2 (rear-end) failing races** | 0 | **2** (race 10 all: 2 runs; race 6 none: 1 run) | **FAIL** |
+| criterion 4 failing races | 2 (race 3 all, race 9 all) | 1 (race 6 none) | report |
+| contact incidents after tick 1000 (strategy, control) | 4, 3 | 4, 5 | report (pool gate passes) |
+| call to release per stop (600 stops), median | 64.43 s | 64.58 s | PASS (±1 s) |
+| 6B procedure fixtures; sim-driver | pass | 9 of 9; 366 passed | PASS |
+| session equivalence (runner vs session) | 0xe928535caac4a0de | 0x518e5c1017055ae3 on both (moved with the races) | PASS |
+
+Every one of the 25 races moved, as expected: each has stops whose entries changed.
+
+**The criterion 2 failure, evidence:**
+- **Race 10 all**, ticks 122658 and 122667, at s 859 and 868: car 20 (Following) runs into car 18 (FreeAir). Car 18 was called at tick 116587, so this is about 45 s after its release, on its out-lap.
+- **Race 6 none**, tick 99687, at s 920: car 0 (Following) runs into car 13 (FreeAir). Car 13 was called at 93584 and had just been given a blue flag for car 0 (tick 99590). The same incident fails criterion 4 there.
+- **Neither rule can act there.** Section 20 acts only on candidates on the pit surface, which runs from s 3660 to 520. Section 19 acts only while the ego is on the exit road (s 120-520).
+- **Both are 6B Open 13's kind:** an incident with a car in its first 50 s after a stop, at s 330-1530. They are new because every race's history changed from its first pit entry on, not because of a local action of either rule.
+- The earlier runs compared here (gw, gw2, hw, rejoin6, 6bnotes) are largely the same races bit for bit, so they are not independent samples of the rear-end rate.
+
+**Decision (Opus, under CLAUDE.md section 4):** no further patch to sections 19 or 20, since the evidence gives them no part in the contacts. The failing row stays recorded. Whether to accept it is the user's decision. The out-lap incidents (Open 13) remain the open question behind it.

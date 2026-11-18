@@ -147,6 +147,10 @@ pub struct HazardContext<'a> {
     /// Track hazard flags of the race cars, indexed by car id (`docs/stopped-car-on-track.md`;
     /// empty: none). A flagged car is avoided by the flagged variant of Avoidance.
     pub hazards: &'a [bool],
+    /// 6B Open 4 (`docs/phase-6b-pit-procedure.md` section 20): the ego is called and on its
+    /// way to the box. A car on the pit surface is then not an Avoidance candidate: the ego
+    /// queues behind it under the interaction law.
+    pub pit_queue: bool,
 }
 
 /// ラッチ中の回避対象（TASK-4-7b A-4）。
@@ -349,6 +353,9 @@ fn find_best_entry_candidate(
         if !(0.0..=range).contains(&c.ds) {
             continue;
         }
+        if ctx.pit_queue && on_pit_surface(&c, perceived_s, ctx.track) {
+            continue;
+        }
         let g = candidate_geom(&c, perceived_s, v_self, ctx);
         if entry_qualifies(&c, &g, v_self, entry_path, ia, ctx) {
             let better = match best {
@@ -361,6 +368,13 @@ fn find_best_entry_candidate(
         }
     }
     best
+}
+
+/// Whether car `c` is on the pit surface (6B Open 4).
+fn on_pit_surface(c: &PerceivedCar, perceived_s: f64, track: &Track) -> bool {
+    track.pit_lane().is_some_and(|def| {
+        def.contains(track.wrap_s(perceived_s + c.ds), c.t, track.length())
+    })
 }
 
 /// ラッチ中の対象の横目標を評価する（TASK-4-7b A-4 手順 4）。
@@ -1002,6 +1016,7 @@ mod avoidance_path_tests {
                 preview_delay_s: 0.0,
                 avoidance_enabled: true,
                 hazards: &[],
+                pit_queue: false,
             }
         }
 

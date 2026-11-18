@@ -646,8 +646,29 @@ impl PitMachine {
             self.bypass_wait = 0;
             return None;
         }
-        let eligible = def.in_limit_zone(track.wrap_s(p.s), track.length());
-        self.bypass_wait = if eligible && p.speed.abs() < BYPASS_SLOW_MPS {
+        let length = track.length();
+        let eligible = def.in_limit_zone(track.wrap_s(p.s), length);
+        // Section 19 (6B Open 9): a bypass may also start on the exit road, where the
+        // Controller's avoidance finds no side of a car standing on the pit road (it is beyond
+        // the track's limits). There the strip at the standing car bounds it.
+        let on_exit = |s: f64| {
+            let d = track.signed_delta_s(def.limit_end_s, s);
+            d > 0.0 && d <= track.signed_delta_s(def.limit_end_s, def.exit_end_s)
+        };
+        let may_start = eligible || on_exit(p.s);
+        // The strip at `s`: its centre, half width and upper bound (the zone's as before).
+        let strip = |s: f64| {
+            if !on_exit(s) || def.in_limit_zone(track.wrap_s(s), length) {
+                return (def.lane_t, def.lane_half_width, def.box_t, def.bay_half_width);
+            }
+            let c = def.road_center_t(s, length).unwrap_or(def.lane_t);
+            let hi = def.left_bound(s, length).unwrap_or(c + def.lane_half_width);
+            (c, def.lane_half_width, hi, 0.0)
+        };
+        // In the way of: in the zone the lane's line, as before; on the exit road, where the
+        // strip bends back to the track, the car's own path.
+        let in_way_t = if eligible { def.lane_t } else { p.t };
+        self.bypass_wait = if may_start && p.speed.abs() < BYPASS_SLOW_MPS {
             self.bypass_wait.saturating_add(1)
         } else {
             0
@@ -666,14 +687,14 @@ impl PitMachine {
             let in_way = c.ds > 0.0
                 && c.ds <= BYPASS_RANGE_M
                 && c.s_dot.abs() < BYPASS_STANDING_MPS
-                && (c.t - def.lane_t).abs() < ego_half_width + c.half_width + BYPASS_TRIGGER_M;
+                && (c.t - in_way_t).abs() < ego_half_width + c.half_width + BYPASS_TRIGGER_M;
             if in_way && chosen.is_none_or(|b| c.ds < b.ds) {
                 chosen = Some(c);
             }
             let in_lane_ahead = c.ds > 0.0
                 && c.ds <= STAND_OFF_RANGE_M
                 && c.s_dot.abs() < BYPASS_STANDING_MPS
-                && (c.t - def.lane_t).abs() < ego_half_width + c.half_width + BYPASS_TRIGGER_M;
+                && (c.t - in_way_t).abs() < ego_half_width + c.half_width + BYPASS_TRIGGER_M;
             if in_lane_ahead && stand_off.is_none_or(|b: PerceivedCar| c.ds < b.ds) {
                 stand_off = Some(c);
             }
@@ -708,17 +729,10 @@ impl PitMachine {
         if !self.bypass_back {
             self.bypass_left = None;
         }
-        if self.bypass_on.is_none() && eligible && self.bypass_wait >= BYPASS_WAIT_TICKS {
+        if self.bypass_on.is_none() && may_start && self.bypass_wait >= BYPASS_WAIT_TICKS {
             let side = chosen.and_then(|c| {
-                bypass_side(
-                    &c,
-                    def.lane_t,
-                    def.lane_half_width,
-                    def.box_t,
-                    def.bay_half_width,
-                    ego_half_width,
-                )
-                .map(|below| (c, below))
+                let (lane_t, half, top, bay) = strip(p.s + c.ds);
+                bypass_side(&c, lane_t, half, top, bay, ego_half_width).map(|below| (c, below))
             });
             if let Some((c, below)) = side {
                 self.bypass_on = Some(c.id);
@@ -729,15 +743,9 @@ impl PitMachine {
             }
         }
         if let Some(c) = latched {
-            let target_t = bypass_target_t(
-                &c,
-                def.lane_t,
-                def.lane_half_width,
-                def.box_t,
-                def.bay_half_width,
-                ego_half_width,
-                self.bypass_below,
-            );
+            let (lane_t, half, top, bay) = strip(p.s + c.ds);
+            let target_t =
+                bypass_target_t(&c, lane_t, half, top, bay, ego_half_width, self.bypass_below);
             let beside = (p.t - c.t).abs() >= ego_half_width + c.half_width + BYPASS_BESIDE_M;
             return Some(Bypass {
                 target_t: Some(target_t),
@@ -768,7 +776,7 @@ impl PitMachine {
             });
         }
         // Room to pass, should the car ahead not move.
-        stand_off.filter(|_| eligible).map(|c| {
+        stand_off.filter(|_| may_start).map(|c| {
             let gap = c.ds - (ego_half_length + c.half_length) - STAND_OFF_GAP_M;
             Bypass {
                 target_t: None,

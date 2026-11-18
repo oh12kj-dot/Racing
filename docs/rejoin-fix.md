@@ -748,3 +748,9 @@ The hysteresis and full lock at 30 deg are unchanged. Below 30 m nothing changes
 - F-OFF is bit-identical to before (no episode goes past 30 m).
 
 No row is worse, and no row was changed. Remaining checks: 13.4 item 5 (workspace, equivalence, the 26 races).
+
+**Revisited 2026-11-18 (the user's "３を順に進めて"): no change.** Could a narrower rule (a), lifting only in a real slide, spare F-RUN?
+- **Check:** a read-only trace of F-RUN with the perceived body sideslip added (the trace change is reverted).
+- **Result:** F-RUN's good turn back to the track, the one rule (a) broke, already runs at 22-53 deg of body sideslip at full lock (1.5-3.0 s).
+- F-OFF's body sideslip was not traced. Its front slip angles are 24-43 deg (13.1), the same range.
+- **So a sideslip threshold low enough to catch F-OFF's slide would also catch F-RUN's turn.** No narrower rule was found, and the spin stays a known limit, as decided above.
