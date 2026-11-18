@@ -550,6 +550,7 @@ On the exit road (past `limit_end_s`, up to `exit_end_s`), as in the zone:
 - the wait (5 s below 1 m/s), the latch and the stand-off (`STAND_OFF_*`) apply;
 - "in the way" means the standing car overlaps the leaving car's own `t` (plus `BYPASS_TRIGGER_M`), since the strip bends there. In the zone it stays the lane's line, as before;
 - the side and the target use the strip at the standing car: its centre (`road_center_t`), the lane's half width below, and `left_bound` above (the bays where they are, else the strip's edge). In the zone they stay `lane_t`, `lane_half_width` and `box_t + bay_half_width`, as before.
+  - *Correction (audit note 1):* this is decided by the standing car's station, not the ego's. So an ego still in the zone, with the standing car just past `limit_end_s`, now uses the exit road's bounds (upper bound `left_bound`, the strip's edge, in place of `box_t + bay_half_width`). That keeps the target on the pit surface; the old bound (22.5 m) lay 4 m beyond the strip's edge (18.5 m) there, past the bays' end. Zone behaviour is unchanged only while the standing car is in the zone. P14 at 0, 2, 5 and 10 m covers this case and passes.
 
 Unchanged: the release past the zone of a moving latched car (17.3), the way back (it means nothing past the zone), the zone's rules, and everything before the zone. Only the pit-lane bypass's `target_t` and cap reach the controls (ControlInput only). No RNG.
 
@@ -585,6 +586,7 @@ So the wide runs come from Avoidance on the way in, not from tracking the pit li
 ### 20.2 Rule
 
 While the ego is called and in `PitPhase::Approach` (on its way to the box), **a car on the pit surface** (`PitLaneDef::contains` at its station) **does not start an Avoidance latch**.
+- *Narrowed after the audit (note 2), for run 2:* the car must also be **beyond the track's limits** there, and **not flagged** as a track hazard. Where the strip overlaps the track (s 3660-3724, and near `exit_end_s`), a car within the limits is ordinary traffic, and a stopped car with a flag is passed as before. `pit_queue` holds from the call on, since `Approach` is the default phase.
 - The ego queues behind such a car under the interaction law, as a real car on the entry does. Inside the zone a standing car is still passed by the bypass (sections 7.4, 19).
 - Cars on the track are avoided as before. A latch that already holds is not changed. After the stop (`Leave`) nothing changes.
 - No RNG. The controls stay ControlInput only.
@@ -625,4 +627,36 @@ Every one of the 25 races moved, as expected: each has stops whose entries chang
 - **Both are 6B Open 13's kind:** an incident with a car in its first 50 s after a stop, at s 330-1530. They are new because every race's history changed from its first pit entry on, not because of a local action of either rule.
 - The earlier runs compared here (gw, gw2, hw, rejoin6, 6bnotes) are largely the same races bit for bit, so they are not independent samples of the rear-end rate.
 
+**Unchecked path (audit note 3):** a lateral offset started by a section 19 bypass on the exit road could outlive the bypass as a running transition (the effect of 20.1). Race 1 all was checked with section 19 alone; races 10 all and 6 none were not.
+
+**Audit** (independent Opus, bounded, of a5b8dce): **APPROVED WITH NOTES**, none blocking. Notes 1 and 3 are stated above. Note 2 (the rule also skipped cars on the track where the strip overlaps it, and flagged cars) is fixed in 20.2, and the races are run again (run 2).
+
 **Decision (Opus, under CLAUDE.md section 4):** no further patch to sections 19 or 20, since the evidence gives them no part in the contacts. The failing row stays recorded. Whether to accept it is the user's decision. The out-lap incidents (Open 13) remain the open question behind it.
+
+### 20.5 Run 2 (the audit's note 2): void, the rule never fired
+
+- The first narrowing tested "beyond the track's limits" with `Track::is_within_limits`. But the pit-lane surface counts as within the limits (`SurfaceKind::PitLane`, `within_limits: true`), so no car was ever skipped.
+- Run 2 (target/pb2-accept-pq2): all 25 races bit-identical to the 26d6bcc run, 59 entry episodes as before. RUN PASS, but it tests nothing.
+- **Correction for run 3:** "off the track" is decided by the track's own edges at the car's station (`t > width_left` or `t < -width_right`).
+- A unit test now shows the rule fires: `pit_queue_tests::only_cars_on_the_pit_surface_beyond_the_track_edges_are_skipped`. A car in the lane and one on the entry strip past the edge are skipped; a car on the track where the strip overlaps it, and a car on the racing line, are not. The run 2 version fails it.
+
+### 20.6 Run 3 (target/pb2-accept-pq3): every preregistered row passes
+
+The code: section 20 with the edge-based narrowing (20.5), section 19 unchanged.
+
+| check | baseline (26d6bcc) | run 3 | verdict |
+|---|---|---|---|
+| RUN PASS (33 pool rows; C8; workspace) | pass | pass: 33 of 33; C8 PASS; workspace 779 passed, 0 failed; fixtures pass | PASS |
+| pit-entry episodes (s 3660-3830) | 59, longest 5.4 s | **0** | PASS (limit 29) |
+| criterion 2 (rear-end) failing races | 0 | **0** | PASS |
+| pit contact, forced (576 stops) | 0, 0 | 0, 0 | PASS |
+| pit-merge contact races (strategy, control) | 0, 0 | 0, 0 | PASS |
+| call to release per stop (600), median | 64.43 s | 64.57 s | PASS (±1 s) |
+| session equivalence (runner vs session) | 0xe928535caac4a0de | 0x349e3ea7bc9117db on both | PASS |
+| criterion 4 failing races | 2 (race 3 all, race 9 all) | 2 (race 3 all, race 6 none) | report (the N1/N2 family, as accepted before) |
+| other 1b episodes | 1 | 5: race 2 all car 6, s 3307, 24.7 s (the hairpin); race 6 none cars 21 and 10, s 2492-2533, 12.7 s and 18.7 s; car 22 twice at s 2068-2069, under 1 s | report (criterion 11 passes in every race) |
+| contact incidents after tick 1000 (strategy, control) | 4, 3 | 3, 6 | report (the pool gate passes) |
+
+Every race moved, as expected.
+
+**Run 1's criterion 2 failure is gone in run 3.** That fits run 1's evidence that those contacts were incidents of a changed race history, not an action of either rule. The control arm's incidents after tick 1000 are 6 (3 in the baseline). The pool's relaxed gate passes and the contract set no tighter row, so this is reported, not judged.

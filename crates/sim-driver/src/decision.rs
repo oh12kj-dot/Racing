@@ -353,7 +353,9 @@ fn find_best_entry_candidate(
         if !(0.0..=range).contains(&c.ds) {
             continue;
         }
-        if ctx.pit_queue && on_pit_surface(&c, perceived_s, ctx.track) {
+        // A flagged car (a stopped car) is still passed (audit note 2).
+        if ctx.pit_queue && !flagged(ctx.hazards, c.id) && on_pit_surface(&c, perceived_s, ctx.track)
+        {
             continue;
         }
         let g = candidate_geom(&c, perceived_s, v_self, ctx);
@@ -370,11 +372,14 @@ fn find_best_entry_candidate(
     best
 }
 
-/// Whether car `c` is on the pit surface (6B Open 4).
+/// Whether car `c` is on the pit surface and off the track (6B Open 4, audit note 2): where
+/// the strip overlaps the track, a car between the track's edges is ordinary traffic.
 fn on_pit_surface(c: &PerceivedCar, perceived_s: f64, track: &Track) -> bool {
-    track.pit_lane().is_some_and(|def| {
-        def.contains(track.wrap_s(perceived_s + c.ds), c.t, track.length())
-    })
+    let s = track.wrap_s(perceived_s + c.ds);
+    let f = track.frame_at(s);
+    // The pit surface counts as within the limits, so the track's own edges decide.
+    let on_track = c.t <= f.width_left && c.t >= -f.width_right;
+    !on_track && track.pit_lane().is_some_and(|def| def.contains(s, c.t, track.length()))
 }
 
 /// ラッチ中の対象の横目標を評価する（TASK-4-7b A-4 手順 4）。
@@ -1152,5 +1157,57 @@ mod avoidance_path_tests {
             g.t_pred,
             t_line
         );
+    }
+}
+
+/// 6B Open 4 (`docs/phase-6b-pit-procedure.md` section 20, audit note 2): which cars the pit
+/// queue rule skips.
+#[cfg(all(test, feature = "serde"))]
+mod pit_queue_tests {
+    use super::*;
+    use sim_track::{load_track, PitLaneDef};
+
+    fn track() -> Track {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/tracks");
+        let mut t = load_track(dir.join("aoyama_ring.track.json")).expect("bundled circuit loads");
+        let def = PitLaneDef::from_json_str(
+            &std::fs::read_to_string(dir.join("aoyama_ring.pit.json")).expect("pit asset"),
+        )
+        .expect("pit asset parses");
+        t.attach_pit_lane(def);
+        t
+    }
+
+    fn at(track: &Track, ego_s: f64, s: f64, t: f64) -> PerceivedCar {
+        PerceivedCar {
+            id: 1,
+            ds: track.signed_delta_s(ego_s, s),
+            t,
+            s_dot: 10.0,
+            t_dot: 0.0,
+            yaw_rel: 0.0,
+            half_length: 2.3,
+            half_width: 0.95,
+        }
+    }
+
+    #[test]
+    fn only_cars_on_the_pit_surface_beyond_the_track_edges_are_skipped() {
+        let tr = track();
+        let ego = 3600.0;
+        // In the lane in the zone, and on the entry strip past the track's edge: skipped.
+        assert!(on_pit_surface(&at(&tr, ego, 3800.0, 15.0), ego, &tr));
+        assert!(on_pit_surface(&at(&tr, ego, 3745.0, 13.0), ego, &tr));
+        // On the track where the entry strip overlaps it (s 3690, t 6), and on the racing
+        // line elsewhere: ordinary traffic.
+        assert!(!on_pit_surface(&at(&tr, ego, 3690.0, 6.0), ego, &tr));
+        assert!(!on_pit_surface(&at(&tr, ego, 3745.0, 0.0), ego, &tr));
+        // Without a pit lane: never.
+        let plain = load_track(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../assets/tracks/aoyama_ring.track.json"),
+        )
+        .unwrap();
+        assert!(!on_pit_surface(&at(&plain, ego, 3800.0, 15.0), ego, &plain));
     }
 }
