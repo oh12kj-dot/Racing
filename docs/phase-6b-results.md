@@ -122,6 +122,12 @@ Workspace: 817 passed, 0 failed, 182 ignored. No golden re-frozen.
 
 The audit's three heaviest notes are closed by the section above, so the rest are renumbered.
 
+*Update 2026-11-18 (contract section 17, the user's request to clear the small notes):*
+- **Fixed:** items 1 (bypass side with room, the path rule counts the car's own deviation), 7 (the way back keeps clear of the car it let go of) and 8 (the side is fixed at the latch, and past the zone a moving latched car is let go of). Also 6C audit N4 in part: each Hold has its own 30 s bound.
+- **Closed without code:** item 2 (fixed earlier, or harmless by reasoning) and item 10 (B2).
+- **Kept by decision:** two parts of N4 (section 17.4).
+- **Evidence:** workspace 911 passed, 0 failed; session equivalence 0xe928535caac4a0de; the 6B procedure fixtures S1, S2, S2b, P9-P14 pass; the 26 races of design 2 give RUN PASS (every gate; pool 576 stops, 0 ServedOffMark, Unserved, UnsafeRelease, pit contact or forced); independent Opus audit APPROVED WITH NOTES (its three notes applied).
+
 1. **Two thin margins:** a standing car at t 14.5-14.59 gives the bypass clamp up to 0.09 m of overlap; the path rule can disregard a parked car when 0.4 m off the path towards it. S2 shows neither.
 2. **Small leftovers:** `psi_true` in the diagnostic prints the perceived heading error; `released_tick` is rewritten after an UnsafeRelease (0 in run 3); a doc comment displaced in `controller.rs`; read-only telemetry beyond the contract's list; `parked_clear` applies wherever a call is held, harmlessly.
 3. **Not in the product yet:** `PitWiring` lives in tests, so pit stops do not reach `sim-ffi` or `sim-wasm`; rendering must hide withdrawn cars.

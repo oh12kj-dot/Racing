@@ -248,7 +248,8 @@ pub(crate) fn parked_clear(
     true
 }
 
-/// The bypass target of section 7.4: `t` beside standing car `c`.
+/// The bypass target of section 7.4: `t` beside standing car `c`, on its lower-`t` side when
+/// `below`.
 fn bypass_target_t(
     c: &PerceivedCar,
     lane_t: f64,
@@ -256,17 +257,68 @@ fn bypass_target_t(
     box_t: f64,
     bay_half_width: f64,
     ego_half_width: f64,
+    below: bool,
 ) -> f64 {
     let away = ego_half_width + c.half_width + BYPASS_MARGIN_M;
-    let raw = if c.t >= lane_t - 0.5 {
-        c.t - away
-    } else {
-        c.t + away
-    };
+    let raw = if below { c.t - away } else { c.t + away };
     raw.clamp(
         lane_t - lane_half_width + ego_half_width,
         box_t + bay_half_width - ego_half_width,
     )
+}
+
+/// The side of the bypass of standing car `c` (`true`: its lower-`t` side), fixed at the latch
+/// (6B Open 1 and 8, `docs/phase-6b-pit-procedure.md` section 17.1). The usual side unless its
+/// clamped target leaves the bodies less than `BYPASS_BESIDE_M` apart, then the other side if
+/// that one does not; `None` when neither does (no bypass: the stand-off holds the car).
+fn bypass_side(
+    c: &PerceivedCar,
+    lane_t: f64,
+    lane_half_width: f64,
+    box_t: f64,
+    bay_half_width: f64,
+    ego_half_width: f64,
+) -> Option<bool> {
+    let usual = c.t >= lane_t - 0.5;
+    let need = ego_half_width + c.half_width + BYPASS_BESIDE_M;
+    [usual, !usual].into_iter().find(|&below| {
+        let t = bypass_target_t(
+            c,
+            lane_t,
+            lane_half_width,
+            box_t,
+            bay_half_width,
+            ego_half_width,
+            below,
+        );
+        (t - c.t).abs() >= need
+    })
+}
+
+/// The way back to the lane (section 17.2, 6B Open 7): toward `lane_t`, but not closer than
+/// `BYPASS_BESIDE_M` between the bodies to `left`, the car the latch let go of, while it is
+/// still alongside (centres within the half lengths plus `BYPASS_CLEAR_M`) on the lane's side;
+/// never back past the car's own `t`.
+fn way_back_t(
+    t: f64,
+    lane_t: f64,
+    left: Option<&PerceivedCar>,
+    ego_half_length: f64,
+    ego_half_width: f64,
+) -> f64 {
+    let Some(c) = left else {
+        return lane_t;
+    };
+    let dir = lane_t - t;
+    if c.ds.abs() > ego_half_length + c.half_length + BYPASS_CLEAR_M || (c.t - t) * dir <= 0.0 {
+        return lane_t;
+    }
+    let need = ego_half_width + c.half_width + BYPASS_BESIDE_M;
+    if dir > 0.0 {
+        lane_t.min(c.t - need).max(t)
+    } else {
+        lane_t.max(c.t + need).min(t)
+    }
 }
 
 /// The path the tracker pursues this tick.
@@ -331,6 +383,10 @@ pub(crate) struct PitMachine {
     handed_back: bool,
     bypass_wait: u32,
     bypass_on: Option<u32>,
+    /// The side of the latched car's bypass, fixed at the latch (`bypass_side`).
+    bypass_below: bool,
+    /// The car the last latch let go of, checked on the way back to the lane (section 17.2).
+    bypass_left: Option<u32>,
     bypass_back: bool,
     last_aim: Option<BayAim>,
     give_way_held: bool,
@@ -347,6 +403,8 @@ impl PitMachine {
             handed_back: false,
             bypass_wait: 0,
             bypass_on: None,
+            bypass_below: false,
+            bypass_left: None,
             bypass_back: false,
             last_aim: None,
             give_way_held: false,
@@ -557,22 +615,27 @@ impl PitMachine {
         // The box area owns the car from the turn-in on.
         if phase == PitPhase::Hold || (phase == PitPhase::Approach && d <= BAY_LENGTH_M) {
             self.bypass_on = None;
+            self.bypass_left = None;
             self.bypass_back = false;
             self.bypass_wait = 0;
             return None;
         }
         let eligible = def.in_limit_zone(track.wrap_s(p.s), track.length());
         self.bypass_wait = if eligible && p.speed.abs() < BYPASS_SLOW_MPS {
-            self.bypass_wait + 1
+            self.bypass_wait.saturating_add(1)
         } else {
             0
         };
         let mut chosen: Option<PerceivedCar> = None;
         let mut latched: Option<PerceivedCar> = None;
+        let mut left: Option<PerceivedCar> = None;
         let mut stand_off: Option<PerceivedCar> = None;
         for c in cars {
             if self.bypass_on == Some(c.id) {
                 latched = Some(c);
+            }
+            if self.bypass_left == Some(c.id) {
+                left = Some(c);
             }
             let in_way = c.ds > 0.0
                 && c.ds <= BYPASS_RANGE_M
@@ -590,12 +653,16 @@ impl PitMachine {
             }
         }
         match latched {
+            // Past the zone a moving latched car is let go of wherever it is: it is ordinary
+            // traffic there, which the Controller assesses (section 17.3, 6B Open 8).
             Some(c)
                 if c.ds < -(ego_half_length + c.half_length + BYPASS_CLEAR_M)
                     || (c.s_dot.abs() >= BYPASS_RELEASE_MPS
-                        && c.ds > ego_half_length + c.half_length) =>
+                        && (c.ds > ego_half_length + c.half_length || !eligible)) =>
             {
                 self.bypass_on = None;
+                self.bypass_left = Some(c.id);
+                left = Some(c);
                 self.bypass_back = true;
                 self.bypass_wait = 0;
                 latched = None;
@@ -612,10 +679,28 @@ impl PitMachine {
         if !eligible {
             self.bypass_back = false;
         }
+        if !self.bypass_back {
+            self.bypass_left = None;
+        }
         if self.bypass_on.is_none() && eligible && self.bypass_wait >= BYPASS_WAIT_TICKS {
-            self.bypass_on = chosen.map(|c| c.id);
-            latched = chosen;
-            self.bypass_back = false;
+            let side = chosen.and_then(|c| {
+                bypass_side(
+                    &c,
+                    def.lane_t,
+                    def.lane_half_width,
+                    def.box_t,
+                    def.bay_half_width,
+                    ego_half_width,
+                )
+                .map(|below| (c, below))
+            });
+            if let Some((c, below)) = side {
+                self.bypass_on = Some(c.id);
+                self.bypass_below = below;
+                self.bypass_left = None;
+                latched = Some(c);
+                self.bypass_back = false;
+            }
         }
         if let Some(c) = latched {
             let target_t = bypass_target_t(
@@ -625,6 +710,7 @@ impl PitMachine {
                 def.box_t,
                 def.bay_half_width,
                 ego_half_width,
+                self.bypass_below,
             );
             let beside = (p.t - c.t).abs() >= ego_half_width + c.half_width + BYPASS_BESIDE_M;
             return Some(Bypass {
@@ -640,10 +726,18 @@ impl PitMachine {
         if self.bypass_back {
             if (p.t - def.lane_t).abs() <= HANDBACK_DT_M {
                 self.bypass_back = false;
+                self.bypass_left = None;
                 return None;
             }
+            let target_t = way_back_t(
+                p.t,
+                def.lane_t,
+                left.as_ref(),
+                ego_half_length,
+                ego_half_width,
+            );
             return Some(Bypass {
-                target_t: Some(def.lane_t),
+                target_t: Some(target_t),
                 cap: BYPASS_CAP_MPS,
             });
         }
@@ -666,9 +760,8 @@ impl PitMachine {
         (ego_half_length, ego_half_width): (f64, f64),
     ) -> Option<bool> {
         let aim = self.last_aim?;
-        if c.s_dot.abs() >= PARKED_MPS
-            || (ego_t - (aim.lane_t + aim.path_offset(aim.d))).abs() > PARKED_ON_PATH_M
-        {
+        let deviation = ego_t - (aim.lane_t + aim.path_offset(aim.d));
+        if c.s_dot.abs() >= PARKED_MPS || deviation.abs() > PARKED_ON_PATH_M {
             return None;
         }
         // The station range of the car's centre while the bodies overlap, about the box.
@@ -679,7 +772,8 @@ impl PitMachine {
         } else {
             at_car.abs() - reach
         };
-        let worst_t = aim.lane_t + aim.offset_at(nearest);
+        // The car's own deviation toward the parked car counts (section 17.1, 6B Open 1).
+        let worst_t = aim.lane_t + aim.offset_at(nearest) + deviation.max(0.0);
         let need = ego_half_width + c.half_width + PARKED_CLEARANCE_M;
         Some(c.t - worst_t >= need)
     }
@@ -808,15 +902,38 @@ mod tests {
     #[test]
     fn the_bypass_side_and_the_clamp() {
         // On the lane line: to the right, by the widths and the margin.
-        let t = bypass_target_t(&car(10.0, 15.0, 0.0), 15.0, 3.5, 20.0, 2.5, 1.0);
+        let t = bypass_target_t(&car(10.0, 15.0, 0.0), 15.0, 3.5, 20.0, 2.5, 1.0, true);
         // 15 - 2.6 = 12.4, clamped to the lane's right edge plus the half width.
         assert!((t - 12.5).abs() < 1e-12);
         // Standing at t 11.5: to the left.
-        let t = bypass_target_t(&car(10.0, 12.0, 0.0), 15.0, 3.5, 20.0, 2.5, 1.0);
+        let t = bypass_target_t(&car(10.0, 12.0, 0.0), 15.0, 3.5, 20.0, 2.5, 1.0, false);
         assert!((t - 14.6).abs() < 1e-12);
         // Clamped to the lane's right edge plus the half width.
-        let t = bypass_target_t(&car(10.0, 14.6, 0.0), 15.0, 3.5, 20.0, 2.5, 1.0);
+        let t = bypass_target_t(&car(10.0, 14.6, 0.0), 15.0, 3.5, 20.0, 2.5, 1.0, true);
         assert!((t - 12.5).abs() < 1e-12);
+        // Section 17.1: that clamped side leaves 0.1 m between the bodies, so the other side.
+        assert_eq!(bypass_side(&car(10.0, 14.6, 0.0), 15.0, 3.5, 20.0, 2.5, 1.0), Some(false));
+        assert_eq!(bypass_side(&car(10.0, 15.0, 0.0), 15.0, 3.5, 20.0, 2.5, 1.0), Some(true));
+        assert_eq!(bypass_side(&car(10.0, 12.0, 0.0), 15.0, 3.5, 20.0, 2.5, 1.0), Some(false));
+        // No room either side: no bypass.
+        assert_eq!(bypass_side(&car(10.0, 14.6, 0.0), 15.0, 1.5, 15.5, 1.0, 1.0), None);
+    }
+
+    #[test]
+    fn the_way_back_keeps_clear_of_the_car_it_let_go_of() {
+        // Ego at t 12.5 going back to the lane at 15; the car let go of stands beside at 14.6.
+        let c = car(0.0, 14.6, 3.0);
+        let need = 1.0 + c.half_width + BYPASS_BESIDE_M;
+        let aim = way_back_t(12.5, 15.0, Some(&c), 2.5, 1.0);
+        assert!((aim - 12.5_f64.max(14.6 - need)).abs() < 1e-12, "{aim}");
+        assert!(aim <= 14.6 - need + 1e-12 || aim == 12.5);
+        // Ahead past the alongside range, on the far side, or none: the lane.
+        let far = car(2.5 + c.half_length + BYPASS_CLEAR_M + 0.1, 14.6, 3.0);
+        assert_eq!(way_back_t(12.5, 15.0, Some(&far), 2.5, 1.0), 15.0);
+        assert_eq!(way_back_t(12.5, 15.0, Some(&car(0.0, 10.0, 3.0)), 2.5, 1.0), 15.0);
+        assert_eq!(way_back_t(12.5, 15.0, None, 2.5, 1.0), 15.0);
+        // Already nearer than that: holds its own t.
+        assert_eq!(way_back_t(13.5, 15.0, Some(&c), 2.5, 1.0), 13.5);
     }
 
     #[test]
@@ -1059,7 +1176,16 @@ mod tests {
         assert_eq!(
             m.path_clears(&car(6.4, 19.86, 0.0), path_t + 1.0, size),
             None
-        );
+        );        // Section 17.1: the car's own deviation toward the parked car counts. The nearest
+        // parked car that the path clears is not cleared from 0.4 m off the path toward it,
+        // and still is from 0.4 m off it the other way.
+        let ds = 15.0 - d_past;
+        let edge = (0..400)
+            .map(|k| 17.0 + 0.01 * f64::from(k))
+            .find(|&ct| m.path_clears(&car(ds, ct, 0.0), path_t, size) == Some(true))
+            .expect("some t clears");
+        assert_eq!(m.path_clears(&car(ds, edge, 0.0), path_t + 0.4, size), Some(false));
+        assert_eq!(m.path_clears(&car(ds, edge, 0.0), path_t - 0.4, size), Some(true));
     }
 
     #[test]
@@ -1251,6 +1377,29 @@ mod tests {
         p.s = 121.0;
         m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
         assert_eq!(m.bypass(std::iter::once(past), &t, Some(&i), &p, 2.36, 1.0), None);
+    }
+
+    #[test]
+    fn past_the_zone_a_car_moving_alongside_is_let_go_of_and_the_side_stays_fixed() {
+        let t = pit_track();
+        // Section 17.3: inside the zone the latch holds a car moving alongside (as before)...
+        let (mut m, mut p, i) = latched_in_leave(&t, 100.0);
+        p.t = 12.5;
+        // ...and its side stays the latch's even when the car's t moves below the usual
+        // threshold (14.5): the target does not flip across it.
+        let drifted = car(1.0, 14.0, 0.0);
+        m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
+        let b = m
+            .bypass(std::iter::once(drifted), &t, Some(&i), &p, 2.36, 1.0)
+            .unwrap();
+        assert_eq!(m.bypass_id(), Some(1));
+        assert!(b.target_t.unwrap() < 14.0, "same side: {:?}", b.target_t);
+        // Past the zone the same car moving alongside is let go of at once.
+        p.s = 121.0;
+        m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
+        let alongside = car(1.0, 15.0, 5.0);
+        assert_eq!(m.bypass(std::iter::once(alongside), &t, Some(&i), &p, 2.36, 1.0), None);
+        assert_eq!(m.bypass_id(), None);
     }
 
     #[test]

@@ -29,13 +29,13 @@
     - ハーネス `crates/sim-session/examples/stopped_car.rs`（`scan`、`run <T>`、`diag`）。`Driver::eye_status()` は読み出し専用の telemetry。
   - 写しの配線（sim-session）とテストの配線（tests/phase6b、blue_flag_stage_c、runner）は二重。どちらかを変えたら等価テストを通す。UE は C++ アダプタ未着手（`sim_race_*` は使える）。
 - **案 B 実施済み（2026-11-13、06c4610、[詳細](docs/phase-6d-native-wasm-bits.md)）**: `sim_math::DetMath`（libm =0.2.16）、267 か所、`clippy.toml` の disallowed-methods で漏れ 0。**ネイティブと WASM が同じビット**（tick 0/3600/96000）。速度は 1 スレッド −1.2 %。digest 固定 10 個を再凍結（表は詳細文書）。新しい数学関数は必ず `DetMath` を使う。
-- **注記の消化（2026-11-13）**: (a) 挙動を変えないもの 743f25a（N7、N8、doc、`psi_true`、停止リタイアの記録）。(b) B1 `released_tick`、B2 レース停止中は期限を数えない（851f9f0）、B4 N5 狭め幅 0.15 m（ff9e4cb）。B3（6B Open 8）、B5（N4）は設計が要るので未着手。
+- **注記の消化（2026-11-13）**: (a) 挙動を変えないもの 743f25a（N7、N8、doc、`psi_true`、停止リタイアの記録）。(b) B1 `released_tick`、B2 レース停止中は期限を数えない（851f9f0）、B4 N5 狭め幅 0.15 m（ff9e4cb）。B3（6B Open 8）と B5（N4 の一部）、6B Open 1・7 は 2026-11-18 に修正（6B 契約 §17）。
 - **8 回目の受け入れ（案 B + B1/B2/B4 の再受け入れ、strategy §20、2941648）は ACCEPTED WITH NOTES（ユーザー判断 2026-11-13）**。不合格の 2 行は不合格のまま、ユーザーが受け入れた:
   - 6B R2 の基準 4: ヘアピン手前の追突 0.097 m。前の車を「前の車」と見るのが約 12 tick 遅れた（N1/N2 系）。
   - 6B T12 の基準 4: アウトラップ車の真後ろで約 2.4 s、かすり接触 7 回（最大 0.019 m）。同じ系統 × アウトラップ（6B Open 13）。ff9e4cb の T12 は以前の合格版とビット同一・接触 0 → 案 B の新しいビットで表に出たもの。
   - ほかは全部合格（6B 16 本、6C 25 本と 6C プール全行、6B プール、workspace 885、fixtures、perf 0.996）。C8 は契約の定義（最初のコール前は一致）で合格。証拠 `docs/evidence/phase-6c/run8/`。
 - **今後の受け入れの形（ユーザー判断 2026-11-13）: 見直し案の案②、26 本（6C 案 A の 25 本 + REG）、C8 は短い 2 本で見る。実装済み（a650f72、`tools/accept-run.sh` の既定、[docs/acceptance-option-2.md](docs/acceptance-option-2.md)）。**
-- Open: N1/N2 は裁定 A で修正（上）。B3、B5、そのほかの重い注記は未着手。
+- Open: N1/N2 は裁定 A で修正（上）。B3、B5 は 6B 契約 §17 で修正済み。そのほかの重い注記は未着手。
 
 - 完了（2026-11-03）
   - S-13b の時間基準: ADR-0012 fixture と同じく知覚遅れ 15 tick を差し引く定義に修正（18a9ff6）。21 tick = 15 + 6 で、ADR-0012 の受け入れ値と同じ。安全コードの変更なし。

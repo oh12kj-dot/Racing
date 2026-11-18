@@ -1125,6 +1125,9 @@ impl YieldMachine {
     /// keeps its gates.
     fn bound_hold_cap(&mut self, t: &Tick<'_>, planner: &Planner) {
         if self.state != YieldState::Hold {
+            // Each Hold has its own bound (6C audit N4): a second Hold of one episode starts
+            // a new count.
+            self.hold_since = None;
             return;
         }
         let since = *self.hold_since.get_or_insert(t.i.tick);

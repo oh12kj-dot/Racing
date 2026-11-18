@@ -88,10 +88,9 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 - [x] 受け入れの仕組み: 時間を測るテストはレースの後に単独で走らせる（8ac0906）。
 - [x] 今後の受け入れは案②（26 本: 6C 案 A の 25 本 + REG、C8 は短い 2 本）。実装済み（a650f72、`tools/accept-run.sh` の既定 `DESIGN=2`、[事前登録文](docs/acceptance-option-2.md)）。契約に §2 の文を写して使う。
 - [x] ツール: C8 は最初のコール前だけを `pb2_c8_check` で比べる（a650f72、DESIGN=43/49 も同じ）。
-- [ ] 残りの注記: B3（6B Open 8、ラッチの時間上限）、B5（N4、Hold cap の時間上限）は設計が要る。
 - [ ] 次のフェーズはユーザーが決める。
 - [x] 見つかった挙動（2026-11-17）: コース上で止まった車を後続が回り込めない。契約 [stopped-car-on-track.md](docs/stopped-car-on-track.md)（Amendment 1-3）。run 4（実装 b123ec1、[結果](docs/stopped-car-on-track-results.md) §8）で F0=FA、FB、FC の R1-R6 全合格（run 1-3 は不合格）。画面確認済み、独立 Opus 監査 APPROVED WITH NOTES（結果 §9）。注記 1・2 は Amendment 4 で修正（結果 §10）。
-- [ ] 6B の残りの注記（[結果の Open](docs/phase-6b-results.md)）: 薄いマージン 2 件、小さな残り、バイパス解除後の戻り、出口道路の並走ラッチ、期限とレース状態。
+- [x] 6B の小さな注記と B3・B5（2026-11-18、[契約](docs/phase-6b-pit-procedure.md) §17）: Open 1、7、8 と N4 の一部を修正。Open 2、10 はコードなしで閉じ、N4 の残り 2 点は判断で据え置き。案②の 26 本は RUN PASS、監査 APPROVED WITH NOTES。
 
 追い抜き v2（study §3）は 2026-11-14 に開始（[契約](docs/overtaking-v2.md)）。
 

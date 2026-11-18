@@ -418,3 +418,48 @@ One independent Opus audit (frozen area): diff, this section, evidence.
 **Audit's finding 1, not changed.** On release the way back to the lane does not check the car that has just moved, which could close on it if the car is still alongside. Not reproduced: 21 probe cases over two set-ups, 0 contact, smallest lateral centre distance 1.56 m, car speed about 3 m/s at the moment of release. The audit's own scenario, up to 8 m/s and under 1 m of bumper gap, was not reached in them.
 
 **Run 5.** Everything as in 16.4, with P14. No row is relaxed, the pool stays 360 stops with the same limits. **All seeds are seen, T11 and T12 included.** 16.5 applies to run 5. One bounded Opus recheck of this correction after the run.
+
+## 17. The small open notes (Opus, 2026-11-18, at the user's request "3の小さいものを全て片付けて")
+
+These rules close 6B Open 1, 2, 7, 8 and 10 (`phase-6b-results.md`) and 6C audit N4 (`phase-6c-results.md` item 11). Nothing here changes a fixture, a row or a threshold. Every rule is reached only in the situation its note names, so the races must not move. That is checked by digests, not assumed (17.6).
+
+### 17.1 Bypass side and the parked-car path rule (Open 1, the two thin margins)
+
+- **Side, with room.** The bypass side is chosen once, at the latch, by `bypass_side`. It is the usual side (below the car when `c.t >= lane_t - 0.5`), unless the clamped target leaves the bodies less than `BYPASS_BESIDE_M` (0.25 m) apart. Then it is the other side, if that side leaves them that far apart. With neither, nothing is latched: the stand-off keeps the car behind, and the stuck rule applies as before. This replaces the clamp that could leave up to 0.09 m of overlap for a car standing at t 14.5-14.59.
+- **Path rule.** On the bay path the parked-car test (`path_clears`) adds the car's own deviation from its path toward the parked car, `max(0, ego_t - path_t)`, to the path's worst `t`. A car 0.4 m off its path toward a parked car no longer disregards it.
+
+### 17.2 The way back checks the car it let go of (Open 7, run 4 audit finding 1)
+
+On the way back to the lane after a latch ends, the aim is `way_back_t`. That is the lane, but never closer than `BYPASS_BESIDE_M` between the bodies to the car the latch let go of, while that car is alongside (centres within the half lengths plus `BYPASS_CLEAR_M`) and on the lane's side. The aim is never back past the car's own `t`. With no such car, the aim is the lane, as before. The memory of that car ends with the way back.
+
+### 17.3 The exit-road latch (Open 8, the 16.7 known limit)
+
+- **Side fixed at the latch** (17.1). A car that moves while latched cannot flip the target across itself.
+- **Past the zone a moving latched car is let go of** (at or above `BYPASS_RELEASE_MPS`, wherever it is). It is then ordinary traffic, which the Controller assesses. Inside the zone the 16.2 rule is unchanged: a car moving alongside stays latched on its side. A standing car past the zone stays latched until passed (16.7). This bounds the latch on a speed-matched car alongside on the exit road.
+
+### 17.4 Hold cap bound per Hold (6C audit N4)
+
+- **Changed.** `hold_since` is cleared whenever the state is not Hold. A second Hold in one episode gets its own `HOLD_CAP_BOUND_S` instead of being released at once. The counter `hold_cap_releases` still counts episodes, not Holds (`hold_released` is reset at the episode's start).
+- **Not changed, by decision:**
+  - *The release still lifts the `Overlap` cap past 30 s.* That is the purpose of the hold bound (`phase-6c-hold-bound.md`: a car on the tail inside the overlap margin otherwise holds a slow cap with no end). Keeping the overlap cap fails its test `a_car_on_the_tail_does_not_hold_the_cap_past_the_bound`.
+  - *A `Limited` cap past 30 s stays while the hold geometry does not fit.* Lifting it would let the car run at the offset faster than the offset fits, trading a slow car for an excursion. The car keeps 0.8 of its speed, not a stop, and the Hold still ends by the ordinary Return gates.
+
+### 17.5 Closed without code (Open 2, 10)
+
+- **Open 2.**
+  - `psi_true` and `released_tick` were fixed in 743f25a and 851f9f0.
+  - The `controller.rs` doc comment is in place (`sync_steer` and `steer_state` carry their own comments, and `gear` its own).
+  - The read-only telemetry beyond the list stays: it is read-only.
+  - `parked_clear` applying wherever a call is held stays. It needs a car standing within 2.5 m of the box row's `t`, which is off the circuit, so it cannot act on the track.
+- **Open 10.** Done by B2 (851f9f0): the deadlines do not run while the race is held. `SafetyCar` and `RedFlag` are still unreachable.
+
+### 17.6 Verification
+
+- Unit tests (`pit.rs`):
+  - the side choice, including the 14.6 case and no room on either side;
+  - `way_back_t`;
+  - the deviation term of the path rule (fails on the old code);
+  - past the zone a moving car is let go of and the side stays fixed (fails on the old code, where the target flips and the latch holds).
+- Workspace tests and session equivalence `0xe928535caac4a0de`.
+- The 6B procedure fixtures S1, S2, S2b, P9-P14.
+- The 26 races of acceptance design 2, compared digest by digest with the last accepted set: identical digests mean no accepted race moved. A moved digest is reported and judged as section 4 of CLAUDE.md says.
