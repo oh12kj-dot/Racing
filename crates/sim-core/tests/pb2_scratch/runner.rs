@@ -2249,10 +2249,13 @@ pub fn run(opts: &RunOptions) -> RunResult {
                         )
                     });
                     eprintln!(
-                        "PAIR {tick} c{c} lap {} s {:.1} v {:.2} parts {:?} conf {:.3} gmin {gmin:.4} temp {tmean:.1} wear {wear:.4} th {:.2} br {:.2} mode {:?}",
+                        "PAIR {tick} c{c} lap {} s {:.1} v {:.2} parts {:?} conf {:.3} gmin {gmin:.4} temp {tmean:.1} wear {wear:.4} th {:.2} br {:.2} mode {:?} gplan {:?} feel {:.3} usage {:.3} vt {:.2}",
                         e.laps_completed, e.coord.s, st.forward_speed(),
                         d.free_parts().map(|x| (x * 100.0).round() / 100.0),
                         d.confidence(), d.last_input().throttle, d.last_input().brake, d.intent().mode,
+                        d.perceived_grip(), d.grip_feel(),
+                        st.wheels.iter().map(|w| w.grip_usage).fold(0.0, f64::max),
+                        d.plan().v_target,
                     );
                 }
             }

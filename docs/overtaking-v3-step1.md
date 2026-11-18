@@ -73,13 +73,34 @@ The prints:
   - On fresh tyres it does appear, which suggests the common limit is the worn tyres' real grip below what the plan assumes.
   - **Not yet shown which limiter it is.**
 
+**3.4 The discriminating check (pair trace with grip, `PB2_PAIR`, ticks 150 000-166 000).**
+- **The grip hypothesis is falsified.** Each driver's grip belief `g_plan` matches the tyres' real grip, or sits slightly below it: car 17 0.94 against 0.95 real, car 19 0.945 against 0.948. The plan is not optimistic.
+- **Per corner (three passes each):**
+
+| corner | car 17 apex | car 19 apex | planned apex (`v_horizon`, both) | first brake (17 / 19) |
+|---|---|---|---|---|
+| T 1400 | 29.92 m/s | 29.39 | 34.8 | s 1416 / 1421 |
+| T 1800 | 28.99 | 28.32 | 31.3 | s 1754 / 1786 |
+| hairpin | 13.76 | 13.73 | 15.2 | s 3187 / 3189 |
+
+  - Both cars reach the apex 2-5 m/s (about 7-14%) below their own planned apex speed.
+  - Car 17 brakes no later than car 19, and once 32 m earlier, although its braking skill is 0.85 against 0.50.
+- **The same holds in free air.** Slowest 20 m stretch, free-air cars against the pair:
+  - T 1400: 29.69 against 29.98 m/s;
+  - T 1800: 27.22 against 29.89;
+  - hairpin: 14.02 against 14.52.
+  - So traffic costs nothing at the apex. The shortfall against the plan is general.
+- **Reading:**
+  - every car drives the corners well below its own plan, and the race laps (about 90 s) are about 12% slower than the planned lap (about 80 s);
+  - the driver's pace and braking skill act on the plan, so this common shortfall leaves only tenths of a second between drivers;
+  - the equal-pace trains follow from that, and so does the absence of closing.
+  - **Not yet shown:** whether the shortfall is the controller (speed tracking and braking onset) or a deliberate margin elsewhere.
+
 ## 4. What this means
 
 - **Followers do not close because, once tyres are worn, race pace is set by something common to every car, not by the driver.** A faster driver behind a slower one runs at the same speed. The gap law is not the limit.
-- **So the next step is not a shorter gap, and not more spec difference.** It is to find the common corner limit (the discriminating check below), and then let driver skill show on worn tyres.
-  - This is close to the Phase 7 item on grip robustness (the driver's grip perception against real grip).
-- **Next discriminating check (read-only):**
-  - At the apex and braking points, for one pair: the planner's `v_target`, the controller's commanded speed, the grip usage, and the tyres' real grip against `g_plan`.
-  - Prediction if the grip hypothesis holds: both cars run near grip usage 1 with `g_plan` above the real grip.
-  - Falsifier: grip usage well below 1, which would make it a controller limit.
+- **So the next step is not a shorter gap, and not more spec difference.** It is to find why every car drives the corners 7-14% below its own plan, and then let driver skill show in that part.
+  - The grip belief is ruled out (3.4).
+  - The candidates left are the longitudinal controller (when braking starts, how speed is tracked to the target) and a margin elsewhere.
+  - The controller is in the frozen crate sim-driver, so changing it needs the Opus gate and an audit.
 - The BoP specs stay available behind `PB2_BOP`. Whether they become the default field is the user's decision.
