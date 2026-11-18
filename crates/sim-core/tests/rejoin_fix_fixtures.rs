@@ -1098,6 +1098,17 @@ fn f_beach() {
         ),
         row && judged >= BEACH_MIN_JUDGED,
     );
+    // Amendment 6 row (docs/rejoin-fix.md 13.4 item 2): in the baseline no traffic car is left
+    // off the track (car 3 ended 254 m out on grass before Amendment 6).
+    let stranded: Vec<usize> = b
+        .last
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| !matches!(l.2, SurfaceKind::Asphalt | SurfaceKind::Kerb))
+        .map(|(k, _)| k)
+        .collect();
+    println!("F-BEACH baseline: traffic cars off the track at the end: {stranded:?}");
+    v.check("baseline: every traffic car ends on the track (Amendment 6)", stranded.is_empty());
     v.finish();
 }
 

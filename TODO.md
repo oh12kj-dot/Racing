@@ -75,7 +75,7 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 
 - [x] 6A の Opus audit: APPROVED WITH NOTES、低い指摘6件は修正済み（a85c417）。
 - [x] REJOIN 修正（[契約](docs/rejoin-fix.md) §12、[結果](docs/rejoin-fix-results.md)）: ACCEPTED WITH NOTES（ユーザー判断 2026-11-05）。最終コード 80ca278。S1 と F-DENSE は不合格のまま、F-OFF の窓と Beached の `d_in` は緩めたまま。
-- [ ] 候補: REJOIN の深い低速スライド（全ロックで約 9.4 m/s を保ったまま外へ滑る。新旧でほぼ同じ、R2 car 21 で 25.4 m。F-BEACH の基準走行の car 3 は 120 s 後も t -254 m の芝の上）。別タスク。
+- [x] REJOIN の深い低速スライド（2026-11-18、[契約](docs/rejoin-fix.md) §13 Amendment 6）: コースから 30 m を超えて離れた車は、ワールド座標でコースへの方位を取る（F-BEACH の基準走行の car 3 は 254 m 外 → コースに戻る、S2 も合格に）。全ロックで滑る件（F-OFF）は大半が物理で、アクセルを抜く案は F-RUN を壊すので取り下げ、スピンは既知の限界として残す。案②の 25 本はビット同一、監査 APPROVED WITH NOTES。
 - [x] 6B（ピット、DNF）: ACCEPTED WITH NOTES（ユーザー判断 2026-11-06、Opus audit APPROVED WITH NOTES）。[現行契約](docs/phase-6b-pit-procedure.md)、[結果](docs/phase-6b-results.md)。T8 の基準 2 は不合格のまま記録。
 - [x] 6B の重い注記 3 件の修正（契約 §16、e631065、run 5 全合格、監査 APPROVED WITH NOTES、ユーザーが受け入れ 2026-11-06）。
 - [x] 6C（戦略）: ACCEPTED WITH NOTES（2026-11-13、監査 APPROVED WITH NOTES）。

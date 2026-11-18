@@ -666,3 +666,85 @@ The user decides or is told:
    - One seed per race, and F-RUN is non-discriminating.
    - TASK-4-9 is covered by a substitute only, with its provenance lock stale.
 5. From 10.4: the g 0.90 boundary and the Beached count.
+
+## 13. Amendment 6 (Opus, 2026-11-18): the deep low-speed slide (the open behaviour of 12.8 item 3)
+
+Asked by the user ("３から順に初めて": the REJOIN deep slide first). This is a frozen-crate change (`sim-driver/src/rejoin.rs`), designed and approved by Opus as the gate.
+
+### 13.1 Evidence (read-only traces; the trace code is reverted)
+
+**Case A: F-OFF's second episode** (`probe_f_off_trace`, 28.3-34 s).
+- The car leaves a corner on worn tyres and reaches grass at 12.8 m/s.
+- Below 15 m/s the REJOIN-1 law steers at full lock (-1.00) toward the track. The fronts run at 24-43 deg slip, against a peak near 10 deg, with grip usage 0.94-0.97. The speed holds 9.2-9.4 m/s at the 10 m/s cap, with throttle 0.1-0.4.
+- The car slides from 4.8 m to 19.4 m beyond the limit and then spins round (|psi| up to 142 deg).
+
+**Discriminating check (an experiment, reverted):** no throttle and a 5 m/s cap while the car moves away from the track at lock.
+- Peak 17.3 m (from 19.4 m) and |psi| max 66 deg (from 142 deg): the spin is gone.
+- So the depth is mostly the physics of entering grass at 12.8 m/s outside a corner. Grass at about 0.4 g needs about 20 m to scrub that speed. The throttle at full lock is what turns the slide into a spin.
+
+**Case B: F-BEACH baseline, traffic car 3** (`F_TRAFFIC_TRACE=3`, the whole run).
+- It is spawned at 50 m/s before a corner and goes off into the infield. REJOIN is active from 2 s to the end.
+- From about 40 s it faces backwards (psi about ±180 deg) and the steering flips between +1 and -1 every 1-1.5 s. It creeps away at 4 m/s, from t -101 m at 40 s to t -253 m at 120 s.
+- There `kappa t` is -2 to -4: the frame's metric `1 - kappa t` is 3-5, so 1 m of `s` is 3-5 m of ground. The projection also jumps between segments (`s` 1988, 2080, 1962).
+- The law's bearing `atan2(t_aim - t, ahead) - psi` treats `s` and `t` as one flat metric. Its aim lies `max(20, 2 |dt|)` (here about 480 m) ahead along `s`. Both are meaningless that far off.
+- *Ruled out:* a flipped frame (`1 - kappa t <= 0`) is not the cause, since `kappa t` is negative throughout.
+
+### 13.2 Rules
+
+**(a) Lift while sliding away (F-OFF, case A). Withdrawn after run 1 (13.5).** While REJOIN steers with the Law drive off gravel, not blocked by gate T, outside the limits, with `|steer| >= 0.9`, and moving away from the track (`v sin(psi)` toward the outside):
+- the throttle ceiling is 0, and the speed cap is `REJOIN_SLIDE_CAP_MPS` = 5 m/s (the Planner may brake);
+- once the nose points back toward the track (the inward velocity is not negative), the ordinary law resumes.
+
+Gravel keeps its own law (10.2).
+
+**(b) Far from the track, steer in the world (case B).** When the body-aware distance to the edge `dt_edge` exceeds `REJOIN_FAR_M` = 30 m:
+- the aim lies `2 REJOIN_FAR_M` = 60 m ahead, which is the normal law's value at 30 m, so the aim is continuous there;
+- the bearing is computed in world coordinates: the aim point and the car's position by `track_to_world`, and the car's heading as the tangent at its station rotated by `psi`.
+
+The hysteresis and full lock at 30 deg are unchanged. Below 30 m nothing changes. Every excursion seen in a race is shallower (27.3 m at most, R2 car 21), so races are expected to be bit-identical unless rule (a) fires.
+
+### 13.3 Must-preserve
+
+- The 10.4 / 12.4 rows of every fixture keep their verdicts or improve. S1 and F-DENSE stay failed as accepted.
+- Only `steer`, `speed_cap` and `throttle_cap` of the RejoinCommand change, so the controls stay ControlInput only. No RNG is used.
+
+### 13.4 Verification (preregistered)
+
+1. Unit tests:
+   - (a) fires only in its situation: not on gravel, not when blocked, not at `|steer| < 0.9`, not when moving inward;
+   - (b) gives the flat-frame bearing on a straight and a world-correct bearing outside a tight corner far off.
+2. **Case B row:** in the F-BEACH baseline every traffic car ends the 120 s on the track surface (asphalt or kerb); car 3 ended on grass 254 m out before this amendment.
+3. **Case A row (report):** F-OFF peak and |psi| over 35 s are reported. The relaxed 20 s rows must still pass. Expected: no spin over 35 s.
+4. All rejoin fixtures (S1, S2, F-BEACH, F-RUN, F-DENSE, F-GRASS, F-TOUCH, F-OFF) keep their verdicts.
+5. Workspace and session equivalence. The 26 races of design 2, compared digest by digest with the run of 69ac0c0: a moved race must be explained by rule (a) or (b) firing (diagnostic replay), and must pass its criteria.
+6. A failure follows CLAUDE.md section 4.
+
+### 13.5 Run 1 and the decision (Opus, 2026-11-18): rule (a) is withdrawn
+
+**Run 1** (both rules as in 13.2), all rejoin fixtures. Against the same fixtures on the code before (8edfd1f's `rejoin.rs`):
+
+| fixture | before | run 1 |
+|---|---|---|
+| F-BEACH (with the new baseline row) | FAIL (baseline car 3 ends on grass) | PASS |
+| F-STRAND S2 | FAIL | PASS |
+| F-RUN | PASS | **FAIL** (Beached at 61 s) |
+| F-RUN g 0.76 | PASS | **FAIL** (Beached at 61 s) |
+| F-OFF (20 s rows) | PASS (35 s: 19.46 m, 142 deg) | PASS (35 s: 17.26 m, 66 deg) |
+| F-GRASS, F-TOUCH | PASS | PASS |
+| S1, F-DENSE | FAIL (accepted) | FAIL (accepted) |
+| F-EDGE | no verdict (placement panics) | the same |
+
+**Evidence (diagnostic runs, not verdicts):**
+- With rule (b) disabled, both F-RUN rows still fail. With rule (a) disabled, both pass. So rule (a) is the cause.
+- A throttle-only variant (cap kept at 10 m/s) still fails F-RUN, and F-RUN g 0.76 gains 6 contacts.
+- The F-RUN trace: the car starts slowly, 10 m/s and 8 m out, nearly parallel to the track. The old law's throttle at lock swings it round to the track. Lifting changes the path from the first second: it crosses the track, gate T holds it outside on the far side, and it ends in the gravel. On low grip, throttle at lock is how a slow car is turned round. Lifting is right only for a fast slide.
+- Rule (a)'s gain was small: about 2 m of depth in F-OFF, which is mostly physics (13.1).
+
+**Decision:** rule (a) is withdrawn, so this amendment does not change F-OFF's spin. The spin stays a known limit: the 20 s rows pass and the 35 s window still shows it. Rule (b) stays alone; it is the fix for the clearly unnatural defect (a car 254 m out after 2 minutes).
+
+**Run 2** (rule (b) only): every fixture as "before", except these:
+- F-BEACH PASS and F-STRAND S2 PASS (both FAIL before);
+- F-RUN g 0.76's late second episode is shallower, 38.99 m against 47.64 m;
+- F-OFF is bit-identical to before (no episode goes past 30 m).
+
+No row is worse, and no row was changed. Remaining checks: 13.4 item 5 (workspace, equivalence, the 26 races).

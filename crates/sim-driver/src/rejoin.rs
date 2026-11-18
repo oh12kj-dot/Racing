@@ -13,6 +13,10 @@ use sim_line::{Corridor, Trajectory};
 use sim_math::{clamp, wrap_angle};
 use sim_track::{SurfaceKind, Track, TrackCoord};
 
+/// Amendment 6 (`docs/rejoin-fix.md` 13.2, 13.5): beyond this body-aware distance from the edge the bearing is taken in the
+/// world, to an aim `2 REJOIN_FAR_M` ahead [m].
+pub const REJOIN_FAR_M: f64 = 30.0;
+
 /// Settle regime (docs/rejoin-fix.md 3.2): above this speed the ordinary Controller steers
 /// and the rejoin only lifts and brakes lightly [m/s].
 pub const REJOIN_SETTLE_SPEED_MPS: f64 = 15.0;
@@ -203,6 +207,26 @@ pub(crate) fn gate_gap_s(tau: f64) -> f64 {
     }
 }
 
+/// Amendment 6: the bearing (positive left) from the car at `(s, t)` with yaw `psi` to the
+/// track point `(s_aim, t_aim)`, both placed in the world, the heading being the tangent at `s`
+/// turned by `psi`.
+pub(crate) fn world_bearing(
+    track: &Track,
+    s: f64,
+    t: f64,
+    psi: f64,
+    s_aim: f64,
+    t_aim: f64,
+) -> f64 {
+    let f = track.frame_at(s);
+    let d = track.track_to_world(TrackCoord::new(s_aim, t_aim))
+        - track.track_to_world(TrackCoord::new(s, t));
+    let (sp, cp) = (psi.dsin(), psi.dcos());
+    let fwd = f.tangent * cp + f.lateral * sp;
+    let lat = f.lateral * cp + f.tangent * (-sp);
+    d.dot(lat).datan2(d.dot(fwd))
+}
+
 /// How far behind a car blocks the ego: `min(150, 25 + h * max(s_dot - v, 0))` [m].
 pub(crate) fn gate_distance_m(h: f64, s_dot: f64, v: f64) -> f64 {
     (REJOIN_GATE_FLOOR_M + h * (s_dot - v).max(0.0)).min(REJOIN_GATE_BEHIND_M)
@@ -279,7 +303,13 @@ impl Rejoin {
         // The rejoin point: the nearest body-aware edge, ahead by max(20 m, 2 |Δt|).
         let (lo0, hi0) = engagement_bounds(i.corridor, s, i.half_width);
         let dt_edge = (lo0 - p.t).max(p.t - hi0).max(0.0);
-        let ahead = REJOIN_AIM_MIN_M.max(2.0 * dt_edge);
+        // Amendment 6: far off, the aim is 60 m ahead (the near law's value at 30 m).
+        let far = dt_edge > REJOIN_FAR_M;
+        let ahead = if far {
+            2.0 * REJOIN_FAR_M
+        } else {
+            REJOIN_AIM_MIN_M.max(2.0 * dt_edge)
+        };
         let s_rj = i.track.wrap_s(s + ahead);
         let (lo, hi) = engagement_bounds(i.corridor, s_rj, i.half_width);
         let outside = !p.within_limits;
@@ -352,7 +382,11 @@ impl Rejoin {
         }
 
         // Bearing of the aim in the vehicle frame (positive left), with hysteresis behind.
-        let bearing = wrap_angle((t_aim - p.t).datan2(ahead) - psi);
+        let bearing = if far {
+            world_bearing(i.track, s, p.t, psi, s_rj, t_aim)
+        } else {
+            wrap_angle((t_aim - p.t).datan2(ahead) - psi)
+        };
         if bearing.abs() <= REJOIN_HYSTERESIS_BEARING_RAD || self.turn == 0.0 {
             self.turn = if bearing >= 0.0 { 1.0 } else { -1.0 };
         }
@@ -508,6 +542,55 @@ mod tests {
             track,
             corridor,
             trajectory,
+        }
+    }
+
+    /// Amendment 6: the world bearing points at the aim. On a near-straight station close to
+    /// the track it equals the flat-frame bearing; far outside the tightest corner a 1 m step
+    /// along it closes 1 m on the aim, where the flat-frame bearing does not.
+    #[test]
+    fn the_far_bearing_points_at_the_aim_in_the_world() {
+        let fx = fx();
+        let tr = &fx.track;
+        let len = tr.length();
+        let stations: Vec<f64> = (0..(len as usize)).map(|k| k as f64).collect();
+        let k_of = |s: f64| tr.frame_at(s).curvature;
+        let straight = *stations
+            .iter()
+            .min_by(|a, b| k_of(**a).abs().total_cmp(&k_of(**b).abs()))
+            .unwrap();
+        let tight = *stations
+            .iter()
+            .max_by(|a, b| k_of(**a).abs().total_cmp(&k_of(**b).abs()))
+            .unwrap();
+        // Near and straight: the flat bearing.
+        for psi in [-0.6, 0.0, 0.4] {
+            let (t, s_aim, t_aim) = (-6.0, tr.wrap_s(straight + 20.0), -2.0);
+            let flat = wrap_angle((t_aim - t).datan2(20.0) - psi);
+            let w = world_bearing(tr, straight, t, psi, s_aim, t_aim);
+            assert!((w - flat).abs() < 0.02, "psi {psi}: world {w} flat {flat}");
+        }
+        // Far outside the tightest corner (kappa t = -4).
+        let kappa = k_of(tight);
+        let t = -4.0 / kappa;
+        let (s_aim, t_aim) = (tr.wrap_s(tight + 60.0), 0.0);
+        let p = tr.track_to_world(TrackCoord::new(tight, t));
+        let a = tr.track_to_world(TrackCoord::new(s_aim, t_aim));
+        let f = tr.frame_at(tight);
+        let step_along = |psi: f64, b: f64| {
+            let h = psi + b;
+            p + (f.tangent * h.dcos() + f.lateral * h.dsin()) * 1.0
+        };
+        for psi in [-2.5, -1.0, 0.0, 1.0, 3.0] {
+            let b = world_bearing(tr, tight, t, psi, s_aim, t_aim);
+            let closed = (a - p).length() - (a - step_along(psi, b)).length();
+            assert!(closed > 0.999, "psi {psi}: closes {closed} m");
+            let flat = wrap_angle((t_aim - t).datan2(60.0) - psi);
+            let closed_flat = (a - p).length() - (a - step_along(psi, flat)).length();
+            assert!(
+                closed_flat < 0.99,
+                "the flat bearing misses here: {closed_flat}"
+            );
         }
     }
 

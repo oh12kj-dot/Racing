@@ -472,3 +472,20 @@ Open behaviour, not fixed here:
 The user was told before deciding that S1 and F-DENSE stay failed, that F-OFF's window and the Beached `d_in` race row were relaxed after results, that the gravel escape is undemonstrated, that Roll and the Beached change did not act in any race, that TASK-4-9 is by substitute only, and that fixing the escape first would need a new Opus design.
 
 The decision covers exactly those S1 and F-DENSE failed rows. **They stay failed, and the relaxed rows stay relaxed; the table above is not rewritten.** The deep low-speed slide stays open in TODO.
+
+
+## Amendment 6 (2026-11-18): the deep low-speed slide
+
+See `rejoin-fix.md` sections 13.1-13.5. Rule (b) was kept: far off (more than 30 m), the bearing is taken in the world. Rule (a) was withdrawn after run 1, where it failed F-RUN and F-RUN g 0.76.
+
+Run 2, against the same fixtures on the code before:
+- F-BEACH: PASS, with the new baseline row (traffic car 3 used to end 254 m out on grass);
+- F-STRAND S2: PASS (FAIL before);
+- F-RUN g 0.76: its late episode is shallower, 38.99 m against 47.64 m;
+- F-OFF: bit-identical (35 s window: 19.46 m, 142 deg; the spin stays a known limit);
+- everything else unchanged (S1 and F-DENSE stay failed as accepted; F-EDGE still gives no verdict).
+
+Checks:
+- Workspace 912 passed, 0 failed.
+- The 25 races of acceptance design 2 are bit-identical to the run before, and the run gives RUN PASS. Session equivalence 0xe928535caac4a0de.
+- Independent Opus audit: APPROVED WITH NOTES. The notes: the bearing steps a little at the 30 m switch, the frame is that of the projected station, and one formatting nit, which is fixed.
