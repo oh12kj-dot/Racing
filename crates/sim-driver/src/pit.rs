@@ -101,6 +101,9 @@ const GIVE_WAY_LIFT_MPS: f64 = 5.0;
 const GIVE_WAY_MIN_CAP_MPS: f64 = 15.0;
 /// Sampling of the path along the give-way's preview [m].
 const GIVE_WAY_SAMPLE_M: f64 = 10.0;
+/// Section 18: the give-way offset fits the least room over this many seconds of road ahead
+/// (the 3 s preview plus a transition of about 3 s at race speed).
+const GIVE_WAY_ROOM_REACH_S: f64 = 6.0;
 /// A give-way holding when the call ends goes on for at most this long [ticks] (Amendment 1 of
 /// the procedure contract).
 const GIVE_WAY_AFTER_CALL_TICKS: u32 = 1200;
@@ -200,6 +203,22 @@ fn path_lowest_t(track: &Track, trajectory: &Trajectory, s: f64, reach: f64) -> 
         d += GIVE_WAY_SAMPLE_M;
     }
     lowest
+}
+
+/// The least room left of the line, `width_left - line_t`, from `s` to `reach` metres ahead
+/// (section 18).
+fn path_least_room(track: &Track, trajectory: &Trajectory, s: f64, reach: f64) -> f64 {
+    let room_at = |x: f64| {
+        let s = track.wrap_s(x);
+        track.frame_at(s).width_left - trajectory.t_at(s)
+    };
+    let mut least = room_at(s + reach);
+    let mut d = 0.0;
+    while d < reach {
+        least = least.min(room_at(s + d));
+        d += GIVE_WAY_SAMPLE_M;
+    }
+    least
 }
 
 /// Whether car `c` is in the way of merging, and the lift it asks for: `Some(cap)`.
@@ -577,12 +596,19 @@ impl PitMachine {
         if room < GIVE_WAY_OFFSET_M && def.on_road(s_now, track.length()) {
             return None;
         }
-        let path_lowest = path_lowest_t(
+        let preview = p.speed.max(0.0) * GIVE_WAY_PREVIEW_S;
+        // Section 18: the offset is driven as one transition, which the Planner does not
+        // re-target, so it fits the narrowest room over the preview and the transition's own
+        // length (`GIVE_WAY_ROOM_REACH_S`), not just the room here: a give-way started before a
+        // corner otherwise holds line + 4 m through it, and a room shrinking tick by tick starts
+        // a transition at its first small step.
+        let room = room.min(path_least_room(
             track,
             trajectory,
             s_now,
-            p.speed.max(0.0) * GIVE_WAY_PREVIEW_S,
-        );
+            p.speed.max(0.0) * GIVE_WAY_ROOM_REACH_S,
+        ));
+        let path_lowest = path_lowest_t(track, trajectory, s_now, preview);
         let mut out = None;
         for c in cars {
             if let Some(lift) = merge_conflict(p.t, p.speed, path_lowest, &c) {
@@ -1264,7 +1290,10 @@ mod tests {
         let mut m = machine();
         m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
         let g = m.give_way(std::iter::once(c), &t, &tr, &p).unwrap();
-        assert!((g.offset - 2.0).abs() < 1e-9, "offset {}", g.offset);
+        // Section 18: the line comes nearer the white line ahead, so the offset is the least
+        // room over the 3 s preview, below the 2 m here.
+        let least = path_least_room(&t, &tr, p.s, p.speed * GIVE_WAY_ROOM_REACH_S);
+        assert!(least < 2.0 && (g.offset - least).abs() < 1e-9, "offset {}", g.offset);
         assert_eq!(g.cap, Some(47.0));
         // After the call as well: it stays held, and the conflict's end still ends it.
         m.update(None, &t, (p.s, p.t, p.speed, 0.0));

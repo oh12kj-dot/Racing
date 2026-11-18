@@ -463,3 +463,44 @@ On the way back to the lane after a latch ends, the aim is `way_back_t`. That is
 - Workspace tests and session equivalence `0xe928535caac4a0de`.
 - The 6B procedure fixtures S1, S2, S2b, P9-P14.
 - The 26 races of acceptance design 2, compared digest by digest with the last accepted set: identical digests mean no accepted race moved. A moved digest is reported and judged as section 4 of CLAUDE.md says.
+
+## 18. The exit give-way into a corner (Opus, 2026-11-18; 6B Open 13, the out-lap incidents)
+
+**Evidence** (race 10 all, ticks 106106 and 106125, cars 5 and 19; read-only replay, traces reverted):
+- Car 19 is on its out-lap (released at tick 104146). Its exit give-way is on because car 5 is behind it on the right, within reach.
+- From s 1007 the give-way adds 4.0 m to the left as one Scenario transition (149 m long) into a left-hand corner. There the room left of the line falls to about 1.5 m, and the white line is at t 7.0.
+- The Planner does not re-target a running Scenario transition (`planner.rs` "遷移中"), so the car is asked for line + 4 m, beyond the white line, through the corner. It cannot hold that: it slides about 5 m to the right in 1.2 s and touches car 5, which is alongside (0.016 m and 0.006 m deep).
+- This is not the N1/N2 in-path family. It is the give-way sized by the room *at the car's station* only (`give_way_now`, section 16.1).
+
+**Change.** Past the road, the give-way offset is `min(room here, least room over the 3 s preview)`, with `room = width_left - line_t` sampled every 10 m. That is the stretch the transition is driven over (`path_least_room`, the preview `path_lowest_t` already uses).
+- Where the room does not narrow ahead, the offset is unchanged (test `with_more_room_than_the_offset_...`).
+- The Planner rule is unchanged.
+
+**Verification:**
+- unit tests: the narrowing case now gives the least room over the preview, and failed on the old code;
+- the workspace and the 6B procedure fixtures;
+- the 26 races of design 2: digests are expected to move where a give-way meets a narrowing; every gate must pass, and the race 10 all contact is expected to go.
+
+### 18.1 Runs
+
+**Run 1** (least room over the 3 s preview): RUN PASS, 21 digests moved. The race 10 all contact stayed, shallower (0.008 m, was 0.016 m), and race 9 none was 0.024 m (was 0.037 m). That missed the expectation.
+
+Evidence, from a replay of the new code with temporary prints (reverted):
+- As the preview reached the narrowing, the offset shrank a little each tick (4.0, 3.874, ... 1.48).
+- The first small drop started a transition (planner.rs "first change"), and every later drop was ignored ("遷移中"). So car 19 still aimed at about line + 3 m in the corner.
+
+**Change for run 2:** the least room is taken over `GIVE_WAY_ROOM_REACH_S` = 6 s of road (the preview plus about a 3 s transition), so the first change already aims at the corner's least room.
+
+**Run 2:** **RUN PASS.**
+
+| check | run 2 | before (3eb5f64) |
+|---|---|---|
+| race 10 all, car 5-19 contact | gone | present |
+| race 9 none, car 6-19 contact | gone | present |
+| pit-merge contact races (strategy, control) | 0 and 0 of 12 | 1 and 1 |
+| controls failing an incident criterion | 0 | 1 (race 9) |
+| contact incidents after tick 1000 (strategy, control) | 4 and 3 | 4 and 5 |
+
+One new contact, race 9 all, tick 104276, cars 9-19, 0.023 m at s 3330. That is about 160 s after car 19's call, so not its out-lap. It is at the corner where the recurring 20-21 contacts happen, and it is an ordinary incident in a race whose bits changed.
+
+Workspace 912 passed. The 6B procedure fixtures S1, S2, S2b and P9-P14 pass.
