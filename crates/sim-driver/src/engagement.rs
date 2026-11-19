@@ -542,6 +542,9 @@ pub(crate) struct EngagementInput<'a> {
     /// ([`crate::Planner::gap_speeds`]). `v_free` is the free target the advantage `A_str`
     /// measures the held surplus against.
     pub gap_speeds: (f64, f64),
+    /// `(v_free, v_G_normal)` ([`crate::Planner::held_up_speeds`]): the held-up evidence while
+    /// the belief is in Pressure (overtaking v3 step 1, 5.1).
+    pub held_up_speeds: (f64, f64),
     /// The binding limiter of the previous tick was the latched opponent's bound
     /// (`v_P`/`v_S`/`v_G`): the minimum of the safety bound and the gap regulation was below
     /// `v_free` and came from the opponent.
@@ -631,6 +634,10 @@ pub(crate) struct EngagementMachine {
     table: Option<KnotTable>,
     /// Overtaking v2 S5: the attack ends past its station only when the lines meet.
     live_abort: bool,
+    /// Overtaking v3 step 1 (`docs/overtaking-v3-step1.md` 5.1, 5.4), behind
+    /// `set_pressure_hold_enabled`, default off: Pressure's held-up evidence from the normal
+    /// law, and suppression pausing Pressure.
+    pressure_hold: bool,
     /// Overtaking v2 6.21 A: the speed cap of an Abort that still overlaps the lead [m/s].
     abort_cap: Option<f64>,
     /// 6.46 D1 telemetry: the latest V prediction record (see `predict_v_ok_dbg`).
@@ -688,6 +695,7 @@ impl EngagementMachine {
             target: None,
             table: None,
             live_abort: false,
+            pressure_hold: false,
             abort_cap: None,
             v_debug: None,
             brake_obs: None,
@@ -711,6 +719,10 @@ impl EngagementMachine {
 
     pub(crate) fn set_ti_off_for_tests(&mut self, on: bool) {
         self.ti_off_for_tests = on;
+    }
+
+    pub(crate) fn set_pressure_hold(&mut self, on: bool) {
+        self.pressure_hold = on;
     }
 
     pub(crate) fn set_live_abort(&mut self, on: bool) {
@@ -801,7 +813,14 @@ impl EngagementMachine {
                     self.counters.attacks_suppressed.saturating_add(1);
                 self.attack = None;
             }
-            if self
+            if self.pressure_hold {
+                // Overtaking v3 step 1 (5.4): a moment of suppression pauses Pressure, it does
+                // not end it. Pressure keeps its phase, opponent and windows and requests
+                // nothing; an attack phase ends into Pressure.
+                if self.belief.is_some_and(|b| b.phase.in_attack()) {
+                    self.set_phase(EngagementPhase::Pressure, i.tick);
+                }
+            } else if self
                 .belief
                 .is_some_and(|b| b.phase != EngagementPhase::Assess)
             {
@@ -842,6 +861,15 @@ impl EngagementMachine {
             }
         }
         let bound_now = i.gap_speeds.1 < i.gap_speeds.0;
+        // Overtaking v3 step 1 (5.1): in Pressure the held-up window reads the normal law, so
+        // Pressure ends when the ego would no longer be held up at its normal gap.
+        let held_now = if self.pressure_hold
+            && self.belief.is_some_and(|b| b.phase == EngagementPhase::Pressure)
+        {
+            i.held_up_speeds.1 < i.held_up_speeds.0
+        } else {
+            bound_now
+        };
 
         let opponent = match self.belief {
             // An existing belief keeps its opponent: in Pressure and the attack phases always,
@@ -879,7 +907,7 @@ impl EngagementMachine {
                     }
                 }
                 if !attacking {
-                    self.held_up.push(bound_now);
+                    self.held_up.push(held_now);
                 }
                 tracked
             }

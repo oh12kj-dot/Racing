@@ -250,6 +250,7 @@ pub struct World {
     attack_commits_enabled: bool,
     /// Mistakes under pressure (overtaking v2 step 4); default `false`.
     pressure_mistakes_enabled: bool,
+    pressure_hold_enabled: bool,
     /// Consumables (tyre heat/wear, fuel; Phase 6A). `None` (default) leaves the World
     /// bitwise as before: no `VehicleInit`, no dash, no profile family.
     consumables: Option<ConsumablesConfig>,
@@ -305,6 +306,7 @@ impl World {
             traffic_avoidance_enabled: true,
             attack_commits_enabled: false,
             pressure_mistakes_enabled: false,
+            pressure_hold_enabled: false,
             consumables: None,
             dash_held: Vec::new(),
             families: Vec::new(),
@@ -681,6 +683,17 @@ impl World {
         }
     }
 
+    /// Overtaking v3 step 1 (`docs/overtaking-v3-step1.md` section 5): Pressure held by the
+    /// normal-law evidence, paused by suppression, with the braking-zone gap floor, for every
+    /// driver. **Default `false`** (bitwise the previous behaviour). Applies to drivers spawned
+    /// before and after the call.
+    pub fn set_pressure_hold_enabled(&mut self, enabled: bool) {
+        self.pressure_hold_enabled = enabled;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_pressure_hold_enabled(enabled);
+        }
+    }
+
     /// 直近 tick でその車へ実際に渡した `AeroWake`（TASK-4-6）。1 tick も
     /// 進めていなければ `None`。読み出し専用。
     #[inline]
@@ -863,6 +876,7 @@ impl World {
         if let Some(d) = driver.as_mut() {
             d.set_attack_commits_enabled(self.attack_commits_enabled);
             d.set_pressure_mistakes_enabled(self.pressure_mistakes_enabled);
+            d.set_pressure_hold_enabled(self.pressure_hold_enabled);
         }
         let id = VehicleId(self.vehicles.len());
         self.vehicles.push(VehicleEntry {

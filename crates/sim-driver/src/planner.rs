@@ -353,6 +353,11 @@ pub struct Planner {
     /// regulation `v_G` (`+inf` when it is not active). Engagement counts a tick as held up
     /// when `v_gap < v_free`. Read-only telemetry for the engagement machine.
     last_gap_speeds: (f64, f64),
+    /// `(v_free, v_G_normal)` of the latest update [m/s] (overtaking v3 step 1, the fix
+    /// contract 5.1): the gap law at the driver's normal time gap for the interaction lead,
+    /// where a driver at that law would be Following (`+inf` otherwise). The engagement
+    /// machine reads it as the held-up evidence while in Pressure.
+    last_held_up_speeds: (f64, f64),
     /// The felt-slipstream factor `k_tow > 1` of the free target (Phase 5 A+B, A1). `None` (the
     /// default) leaves every expression as it was.
     k_tow: Option<f64>,
@@ -459,6 +464,13 @@ impl Planner {
     /// `v_gap < v_free`. `(0, +inf)` before the first update.
     pub fn gap_speeds(&self) -> (f64, f64) {
         self.last_gap_speeds
+    }
+
+    /// `(v_free, v_G_normal)` of the latest `update` [m/s]: the free target and the gap law at
+    /// the driver's normal time gap (overtaking v3 step 1, 5.1; `+inf` beyond its Following
+    /// reach). The held-up evidence of Pressure.
+    pub fn held_up_speeds(&self) -> (f64, f64) {
+        self.last_held_up_speeds
     }
 
     /// `[v_cap_eff, corner margin, v_horizon, v_pace, offset-path cap]` of the latest update
@@ -830,6 +842,24 @@ impl Planner {
         v_target = clamp(v_target, 0.0, v_cap_eff); // ★構造的保証・省略禁止（T-AI-04）。
         v_free = clamp(v_free, 0.0, v_cap_eff);
         self.last_gap_speeds = (v_free, v_gap);
+        // Overtaking v3 step 1 (5.1): the counterfactual normal law, read only by Engagement.
+        let normal = GapLaw {
+            h: crate::decision::time_gap(model),
+        };
+        let v_gap_normal = match interaction.lead {
+            Some(lead)
+                if lead.gap < normal.desired_gap(v) * crate::decision::FOLLOW_EXIT_FACTOR =>
+            {
+                let v_g = normal.speed(&lead, v).max(0.0);
+                if self.gap_floor_at_lead {
+                    v_g.max(lead.speed)
+                } else {
+                    v_g
+                }
+            }
+            _ => f64::INFINITY,
+        };
+        self.last_held_up_speeds = (v_free, v_gap_normal);
 
         // --- 3. 先読み距離 ---
         // TASK-2-5 Round 2（Architect 裁定 2026-09-11）: Pure Pursuit 弦カット
@@ -1146,6 +1176,66 @@ mod interaction_law_tests {
             }),
             ..Interaction::none(8.0, 0.4)
         }
+    }
+
+    /// Overtaking v3 step 1 (5.1): `held_up_speeds` holds the normal law's `v_G` for the lead
+    /// whatever the mode, `+inf` without a lead or beyond `FOLLOW_EXIT_FACTOR` times its gap.
+    #[test]
+    fn the_normal_law_speed_is_kept_for_the_lead_within_its_following_reach() {
+        let fx = fx();
+        let run = |mode: DriverMode, inter: &Interaction| {
+            let intent = DriverIntent {
+                mode,
+                target_gap: 0.6,
+                avoidance: None,
+            };
+            let perceived = PerceivedSelf {
+                s: S,
+                t: fx.trajectory.t_at(S),
+                speed: V,
+                within_limits: true,
+                ..PerceivedSelf::zeroed()
+            };
+            let mut pl = Planner::new();
+            pl.update(
+                &intent,
+                &perceived,
+                &fx.trajectory,
+                &fx.corridor,
+                &fx.speed_profile,
+                &fx.track,
+                &fx.envelope,
+                &DriverModel::balanced(),
+                0.7,
+                inter,
+                &GapLaw { h: 0.2 },
+                0.0,
+            );
+            (pl.gap_speeds(), pl.held_up_speeds())
+        };
+        let model = DriverModel::balanced();
+        let normal = GapLaw {
+            h: crate::decision::time_gap(&model),
+        };
+        let lead = with_lead();
+        let l = lead.lead.unwrap();
+        assert!(l.gap < normal.desired_gap(V) * crate::decision::FOLLOW_EXIT_FACTOR);
+        // FreeAir (as in Pressure, where the short gap does not make it Following).
+        let ((vf, vg), (vf2, vn)) = run(DriverMode::FreeAir, &lead);
+        assert_eq!(vg, f64::INFINITY, "the active law is not on in FreeAir");
+        assert_eq!(vf, vf2);
+        assert_eq!(vn, normal.speed(&l, V).max(0.0));
+        assert!(vn < vf, "this lead would hold the ego at the normal gap");
+        // No lead, and a lead beyond the reach.
+        assert_eq!(run(DriverMode::FreeAir, &Interaction::none(8.0, 0.4)).1 .1, f64::INFINITY);
+        let far = Interaction {
+            lead: Some(Lead {
+                gap: normal.desired_gap(V) * crate::decision::FOLLOW_EXIT_FACTOR + 1.0,
+                ..l
+            }),
+            ..lead
+        };
+        assert_eq!(run(DriverMode::FreeAir, &far).1 .1, f64::INFINITY);
     }
 
     /// N5: the gap regulation `v_G` limits the speed only in Following. In Avoiding (and

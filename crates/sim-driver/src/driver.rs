@@ -171,6 +171,23 @@ pub(crate) const S_D_LEAD_M: f64 = 6.0;
 /// Overtaking v2 6.21 T: the pair time gap in the slipstream at a power-limited station [s].
 pub(crate) const H_TOW_S: f64 = 0.05;
 
+/// Overtaking v3 step 1 (5.5): a braking zone is ahead when the speed profile this long ahead
+/// (`s + PRESSURE_BRAKE_LOOK_S v`) ...
+pub(crate) const PRESSURE_BRAKE_LOOK_S: f64 = 3.0;
+/// ... is this much below the current speed [m/s].
+pub(crate) const PRESSURE_BRAKE_DROP_MPS: f64 = 3.0;
+
+/// Overtaking v3 step 1 (5.5): the Pressure time gap with its braking-zone floor. Ahead of a
+/// braking zone the gap is at least the driver's braking-onset latency (reaction time plus the
+/// perception delay); elsewhere it is unchanged.
+pub(crate) fn pressure_gap_with_floor(h: f64, brake_ahead: bool, latency_s: f64) -> f64 {
+    if brake_ahead {
+        h.max(latency_s)
+    } else {
+        h
+    }
+}
+
 pub(crate) fn select_gap_law(
     model: &DriverModel,
     pressure: Option<Pressure>,
@@ -266,6 +283,8 @@ pub struct Driver {
     pressure_mistakes: u32,
     /// Overtaking v2 step 4 / Stage 2: mistakes under pressure on (default off).
     pressure_mistakes_enabled: bool,
+    /// Overtaking v3 step 1 (`docs/overtaking-v3-step1.md` 5.1, 5.4, 5.5), default off.
+    pressure_hold_enabled: bool,
     rng_precision: Rng,
     // --- 読み出しキャッシュ ---
     last_intent: DriverIntent,
@@ -355,6 +374,7 @@ impl Driver {
             prev_in_zone: false,
             pressure_mistakes: 0,
             pressure_mistakes_enabled: false,
+            pressure_hold_enabled: false,
             rng_precision: rng.derive("precision"),
             last_intent: DriverIntent {
                 mode: crate::DriverMode::FreeAir,
@@ -743,7 +763,7 @@ impl Driver {
         // The gap law (see [`select_gap_law`]); lapped = fewer confirmed laps, the race-public
         // data Engagement reads.
         let lead_lapped = |id: u32| lapped_by(obs.laps_completed, obs.ego_id, id);
-        let law = select_gap_law(
+        let mut law = select_gap_law(
             &self.model,
             self.pressure,
             interaction.lead.map(|l| l.id),
@@ -759,6 +779,20 @@ impl Driver {
                 }
             }),
         );
+        // Overtaking v3 step 1 (5.5): ahead of a braking zone the Pressure gap keeps the
+        // braking-onset latency.
+        if let (true, Some(p), Some(lead)) =
+            (self.pressure_hold_enabled, self.pressure, interaction.lead)
+        {
+            if lead.id == p.opponent {
+                let v = perceived.speed.max(0.0);
+                let ahead = obs.track.wrap_s(s_p + PRESSURE_BRAKE_LOOK_S * v);
+                let brake_ahead = obs.speed_profile.v_at(ahead) < v - PRESSURE_BRAKE_DROP_MPS;
+                let latency = self.model.reaction_time
+                    + self.perception.preview_delay_ticks() as f64 * SIM_DT;
+                law.h = pressure_gap_with_floor(law.h, brake_ahead, latency);
+            }
+        }
 
         // Decision → Planner → Controller。
         let intent = self.decision.update(
@@ -822,6 +856,7 @@ impl Driver {
             track: obs.track,
             speed_profile: obs.speed_profile,
             gap_speeds: self.planner.gap_speeds(),
+            held_up_speeds: self.planner.held_up_speeds(),
             opp_bound: self.opp_bound,
             cd_mult: obs.own_aero_wake.cd_mult,
             opponent_laps_down: &lead_lapped,
@@ -1510,6 +1545,13 @@ impl Driver {
     pub fn set_pressure_mistakes_enabled(&mut self, enabled: bool) {
         self.pressure_mistakes_enabled = enabled;
     }
+    /// Overtaking v3 step 1 (`docs/overtaking-v3-step1.md` 5.1, 5.4, 5.5): Pressure held by the
+    /// normal-law evidence, paused by suppression, with the braking-zone gap floor. Default off;
+    /// off is bitwise the previous behaviour.
+    pub fn set_pressure_hold_enabled(&mut self, enabled: bool) {
+        self.pressure_hold_enabled = enabled;
+        self.engagement.set_pressure_hold(enabled);
+    }
 
     /// Overtaking v2 6.36 1c (read-only telemetry): `(release_predicted, v_X, mirror pair, lead
     /// id before C1)` of the latest update.
@@ -1821,5 +1863,23 @@ mod view_hold_tests {
         d.last_view = back;
         let (held, cap) = d.hold_view(view(&track, false, 203.0), 203.0, 31.5, &track);
         assert!(held.is_complete() && cap.is_none());
+    }
+}
+
+/// Overtaking v3 step 1 (`docs/overtaking-v3-step1.md` 5.5): the braking-zone floor of the
+/// Pressure gap.
+#[cfg(test)]
+mod pressure_gap_floor_tests {
+    use super::*;
+
+    #[test]
+    fn the_floor_applies_only_ahead_of_a_braking_zone_and_never_shortens() {
+        // Ahead of a braking zone the pair gap (0.15 s) rises to the latency (0.35 s).
+        assert_eq!(pressure_gap_with_floor(0.15, true, 0.35), 0.35);
+        // A gap already longer is kept.
+        assert_eq!(pressure_gap_with_floor(0.50, true, 0.35), 0.50);
+        // Elsewhere nothing changes, bitwise.
+        assert_eq!(pressure_gap_with_floor(0.15, false, 0.35).to_bits(), 0.15f64.to_bits());
+        assert_eq!(pressure_gap_with_floor(H_TOW_S, false, 0.35), H_TOW_S);
     }
 }

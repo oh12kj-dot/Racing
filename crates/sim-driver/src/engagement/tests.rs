@@ -87,6 +87,8 @@ struct Run<'a> {
     fx: &'a Fx,
     m: EngagementMachine,
     tick: u64,
+    /// The normal-law held-up evidence (5.1); `None`: the same as the tick's `bound`.
+    normal_bound: Option<bool>,
 }
 
 impl<'a> Run<'a> {
@@ -95,6 +97,7 @@ impl<'a> Run<'a> {
             fx,
             m: EngagementMachine::new(),
             tick: 0,
+            normal_bound: None,
         }
     }
 
@@ -120,6 +123,11 @@ impl<'a> Run<'a> {
             track: &self.fx.track,
             speed_profile: &self.fx.profile,
             gap_speeds: if t.bound {
+                (50.0, 30.0)
+            } else {
+                (50.0, f64::INFINITY)
+            },
+            held_up_speeds: if self.normal_bound.unwrap_or(t.bound) {
                 (50.0, 30.0)
             } else {
                 (50.0, f64::INFINITY)
@@ -249,6 +257,38 @@ fn held_up_evidence_enters_pressure_and_calm_leaves_it() {
     assert_eq!(st.m.status().counters.pressure_exits_released, 1);
 }
 
+/// Overtaking v3 step 1 (`docs/overtaking-v3-step1.md` 5.1): in Pressure the held-up window
+/// reads the normal law. A follower the short Pressure gap no longer binds, but the normal gap
+/// would, stays in Pressure; outside Pressure the actual law decides.
+#[test]
+fn pressure_holds_while_the_normal_law_would_bind() {
+    let fx = Fx::new();
+    let mut st = Run::new(&fx);
+    st.m.set_pressure_hold(true);
+    st.reach_pressure();
+    // The Pressure law does not bind, the normal law would: Pressure is kept.
+    st.normal_bound = Some(true);
+    for _ in 0..(CLOSING_WINDOW_TICKS as u64 + PRESSURE_CALM_TICKS + 60) {
+        assert!(st.follow(1, false).is_some(), "Pressure ended while held up at the normal gap");
+    }
+    assert_eq!(st.phase(), Some(EngagementPhase::Pressure));
+    // Neither binds: the calm time ends Pressure as before.
+    st.normal_bound = Some(false);
+    let mut left = false;
+    for _ in 0..(CLOSING_WINDOW_TICKS as u64 + PRESSURE_CALM_TICKS + 20) {
+        if st.follow(1, false).is_none() {
+            left = true;
+            break;
+        }
+    }
+    assert!(left, "Pressure is left once not held up at the normal gap either");
+    assert_eq!(st.phase(), Some(EngagementPhase::Assess));
+    // In Assess the normal-law evidence is not read: it does not enter Pressure alone.
+    st.normal_bound = Some(true);
+    assert_eq!(st.follow(CLOSING_WINDOW_TICKS as u64 * 2, false), None);
+    assert_eq!(st.phase(), Some(EngagementPhase::Assess));
+}
+
 #[test]
 fn suppression_returns_pressure_to_assess_without_a_request() {
     let fx = Fx::new();
@@ -262,6 +302,29 @@ fn suppression_returns_pressure_to_assess_without_a_request() {
     assert_eq!(st.step(t), None);
     assert_eq!(st.phase(), Some(EngagementPhase::Assess));
     assert!(st.m.status().counters.suppressed_ticks >= 1);
+}
+
+/// Overtaking v3 step 1 (`docs/overtaking-v3-step1.md` 5.4, behind the Pressure hold):
+/// suppression pauses Pressure with no request, and Pressure resumes.
+#[test]
+fn suppression_pauses_pressure_without_a_request() {
+    let fx = Fx::new();
+    let mut st = Run::new(&fx);
+    st.m.set_pressure_hold(true);
+    st.reach_pressure();
+    let t = Tick {
+        lead: Some(1),
+        suppressed: true,
+        ..straight(&fx)
+    };
+    for _ in 0..30 {
+        assert_eq!(st.step(t), None, "no Pressure law while suppressed");
+    }
+    assert_eq!(st.phase(), Some(EngagementPhase::Pressure));
+    assert!(st.m.status().counters.suppressed_ticks >= 30);
+    // Suppression over: the Pressure request is back at once.
+    assert!(st.follow(1, true).is_some());
+    assert_eq!(st.phase(), Some(EngagementPhase::Pressure));
 }
 
 #[test]

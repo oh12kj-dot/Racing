@@ -134,3 +134,150 @@ The prints:
   - This is a frozen-crate change (sim-driver `engagement.rs`), so it needs the Opus gate and an audit.
   - **Check:** the same races, with the time gap held at the line, position swaps, Pressure exits followed by braking, and every acceptance gate.
 - The BoP specs stay available behind `PB2_BOP`. Whether they become the default field is the user's decision.
+
+## 5. Fix contract: the Pressure exit measured against the normal law (Opus, 2026-11-19)
+
+Asked by the user ("Yes, make the fix"). A frozen-crate change (`sim-driver`: `planner.rs`, `engagement.rs`, `driver.rs`), designed and approved by Opus as the gate. One causal variable: the evidence the Pressure exit reads.
+
+### 5.1 Rule
+
+- **The Planner keeps a second pair, `held_up_speeds = (v_free, v_G_normal)`.** `v_G_normal` is the gap law at the driver's normal time gap `time_gap(model)`, for the interaction lead, whenever the lead is within `FOLLOW_EXIT_FACTOR` times that law's desired gap. That is where a driver at the normal law would be Following. Otherwise it is `+inf`. The S4 floor (`gap_floor_at_lead`) applies to it as to `v_G`.
+- **The engagement machine, while its belief is in Pressure,** records a tick as held up when `v_G_normal < v_free`, instead of `v_G < v_free`. In every other phase the old rule is used.
+  - So Pressure ends when the follower would no longer be held up at its normal gap, and not because the short Pressure gap stopped binding.
+  - This is P5-1g's counterfactual, restored for the held-up window only.
+- **Unchanged:**
+  - the Pressure entry rule (50% over 5 s, in Assess, from the actual law);
+  - the 20%/10 s exit numbers;
+  - suppression;
+  - `c_corner` sampling (it keeps the actual binding);
+  - the attack phases;
+  - the gap laws themselves.
+- **No RNG.** Controls stay ControlInput only. The new Planner value is read-only telemetry until the machine reads it.
+
+### 5.2 Verification (preregistered before the runs)
+
+1. **Unit tests:**
+   - in Pressure, a tick on which the normal law would bind but the Pressure law does not counts as held up. This fails on the old code;
+   - outside Pressure the held-up rule is the old one;
+   - `v_G_normal` is `+inf` with no lead, or with a lead beyond the factor.
+2. **Regression:** sim-driver tests, the workspace (`tools/test-fast.py`) and session equivalence. The digests of races with Pressure are expected to move.
+3. **Races:** the 26 races of design 2. **RUN PASS** on every gate; no criterion relaxed.
+4. **The mechanism, race 1 all (`PB2_PHASELOG`):**
+   - Pressure exits followed within 3 s by braking under the normal law: at most half of 220 (so 110 or fewer);
+   - Pressure exits: fewer than 440.
+5. **Report only (no pass line, the attack commits stay off):**
+   - the line gap distribution (median, under 0.5 s), over the 24 races;
+   - position swaps off the pit road;
+   - the same on the BoP field (races 7-12, both arms).
+6. A failure follows CLAUDE.md section 4.
+
+### 5.3 Run 1 (target/pb2-accept-ph1): RUN NOT PASSED, first failure of this contract
+
+| check | baseline (pq3) | run 1 | verdict |
+|---|---|---|---|
+| unit tests (5.2 item 1) | | pass; the Pressure test fails on the old rule | PASS |
+| sim-driver, fixtures (6B procedure 9/9, 6B fixtures 7/7, rejoin 3/3) | | pass | PASS |
+| workspace | 914 passed | 781 passed, 1 failed: `task4_4_inactivity` scenario (b), a pinned digest of a race with Pressure | expected to move (5.2 item 2); not re-pinned yet |
+| session equivalence | 0xe928535caac4a0de | 0x349e3ea7bc9117db before this fix; now 0xfa993d4402303704 on both | PASS |
+| pool gates | 33 of 33 | **32 of 33: "peaks > 8 m" strategy 4, control 0** (baseline 1 and 1) | **FAIL** |
+| race 1 all: Pressure exits | 440 (112 by suppression) | **528 (434 by suppression)** | **FAIL** (limit fewer than 440) |
+| race 1 all: exits followed by braking under the normal law within 3 s | 220 | **164** | **FAIL** (limit 110) |
+| line gap under 0.5 s (report) | 0.7% | **15.1%** (p10 0.81 to 0.34 s) | report |
+| position swaps off the pit road (report) | 62 | 99 | report |
+| per-race criteria failing | 2 (c4 twice) | 5 (c4 three times; race 5 all c2 and c12) | report |
+
+**Evidence for the failures:**
+- **Deep excursions, all in race 5 all** (3) and race 2 all (1). Per-tick replays (`PB2_TRACE`, `PB2_PHASELOG`):
+  - car 10 closes at about 6 m/s on car 6 on the main straight (64 against 58 m/s, both FreeAir), turns Following only at s 910, touches it (0.007 m) under braking and leaves the track avoiding;
+  - car 21 closes on car 20 at 65 m/s, avoids to the right and runs 41 m off at turn 1;
+  - **none of these cars was in Pressure** (engagement None throughout). The rule acts only in Pressure, so these are incidents of the changed race history, of a kind the baseline has once per arm.
+- **The mechanism moved to the other exit path.**
+  - Calm exits fell from 328 to 94.
+  - Suppression exits rose from 112 to 434. With followers close behind, a moment of Avoidance is more frequent, and suppression drops Pressure to Assess and clears its windows.
+  - So the fix works on the calm path, and the churn now runs through suppression.
+
+**Decision (Opus, CLAUDE.md section 4): the next fix is the suppression path.** Section 5.4 states it.
+
+### 5.4 Run 2 rule (preregistered)
+
+**Rule.** Suppression no longer moves a Pressure belief to Assess.
+- While suppressed (Avoidance, yielding, pit, retire, yellow), Pressure keeps its phase, its opponent and its windows, and requests nothing (no Pressure law), as before.
+- Calm counting stays reset while suppressed, as before.
+- An attack phase that is suppressed still ends as before, and its belief now goes to Pressure, not Assess.
+- After suppression the ordinary Pressure rules apply (5.1).
+- A real driver avoiding for a moment keeps attacking.
+
+**Checks:** the same as 5.2, with two additions.
+- A unit test: suppression in Pressure keeps the phase. It fails on run 1's code.
+- The same mechanism limits on race 1 all:
+  - Pressure exits fewer than 440;
+  - exits followed by braking 110 or fewer.
+
+A failure here is the second failure of this contract, so it is followed by an Opus review of the whole design (CLAUDE.md section 4).
+
+### 5.5 Run 2 (target/pb2-accept-ph2): RUN NOT PASSED, the second failure; design review and run 3 rule
+
+**Run 2:**
+- every pool gate passes;
+- workspace: `task4_4` (b) again (the expected digest move);
+- **6B fixture P6 (the 12-car small race) fails: 20 contact ticks** (it must be 0), where run 1 passed;
+- line gap under 0.5 s 15.7%;
+- per-race failures: c2 twice, c4 four times.
+
+**P6 evidence** (a temporary trace in the fixture, reverted):
+- tick 4704: car 9 is in Pressure behind car 8, 0.22 s (12.8 m) back at 57 m/s;
+- car 8 starts braking for the hairpin about tick 4720;
+- car 9 is 1.4 m/s faster in the tow and starts braking about 0.4 s later;
+- both then brake at 0.55-0.70, their normal hard braking, so the gap closes: 11.2, 8.9, 6.7, 4.7, 2.7, 0.7 m;
+- contact at tick 4881. From 4740 car 9 is in Avoiding with no free side, and its speed is 4-5 m/s above the safety bound `v_safe` for 2 s at full braking.
+
+**Review of the whole design (Opus, CLAUDE.md section 4, after two failures):**
+- **5.1 does what it should.** Pressure stays on, and gaps under 0.5 s rose from 0.7% to about 15%. It stays.
+- **5.4 is not the cause of the P6 contact.** The 0.22 s gap came from the Pressure law before any suppression, and run 1's code allows it too. It stays.
+- **The exposed weakness is the Pressure gap itself, ahead of a braking zone.**
+  - In Pressure the effective time gap is the pair gap `pair_time_gap(risk)` (0.10-0.20 s).
+  - That is shorter than a driver's braking-onset latency (reaction 0.15-0.35 s plus perception delay).
+  - With the attack commits off, a car cannot pull out. So straight behind, with more speed from the tow and the same deceleration, it reaches the car ahead.
+  - Before 5.1, Pressure seldom lasted to the braking zone, which hid this.
+  - Real drivers into a braking zone either pull out or keep about a reaction time.
+
+**Run 3 rule (5.5):** while a braking zone is ahead, Pressure's gap is at least `reaction_time + perception delay`.
+- "A braking zone is ahead" means the speed profile 3 s ahead (`s + 3 v`) is more than 3 m/s below the current speed (`PRESSURE_BRAKE_LOOK_S`, `PRESSURE_BRAKE_DROP_MPS`).
+- The 3 s gives the car time to drop back before it brakes.
+- Everywhere else the gap is unchanged: the short Pressure and pair gap on straights and in corners, and the tow gap at power-limited stations.
+- 5.1 and 5.4 stay.
+
+**Checks for run 3:**
+- 5.2, plus a unit test of the floor;
+- 6B fixture P6 passes;
+- the mechanism limits on race 1 all;
+- RUN PASS.
+
+A failure in run 3 is reported to the user with the evidence, as the third failure after a full review.
+
+### 5.6 Run 3 (target/pb2-accept-ph3): RUN NOT PASSED, the third failure; reported to the user
+
+| check | baseline (pq3) | run 1 | run 2 | run 3 |
+|---|---|---|---|---|
+| pool gates failing | 0 | 1 (peaks > 8 m) | 0 | **4**: criterion 4 in 4 strategy races (control 1); criteria 2/11/12 in 2 races; 1 race with a Beached car or an episode over 60 s |
+| 6B fixture P6 | pass | pass | **fail** (20 contact ticks) | pass |
+| rear-end contacts (24 races) | 0 | 2 | 1 | **5** |
+| line gap under 0.5 s | 0.7% | 15.1% | 15.7% | 7.1% |
+| position swaps off the pit road | 62 | 99 | 58 | 96 |
+| per-race criteria failing | 2 | 5 | 6 | 9 |
+
+**Reading:**
+- **5.1 keeps cars close behind,** as intended: 15-16% of crossings under 0.5 s, against 0.7%.
+- **That closeness costs incidents.** No run met every gate. Each fix of one failure moved it elsewhere:
+  - run 1 had a deep excursion and the suppression churn;
+  - run 2 had a braking-zone rear-end in P6;
+  - run 3's braking-zone floor halves the closeness and still has more rear-ends and blue-flag failures.
+- **The underlying conflict:** a car that sits 0.2-0.4 s behind for long, with the attack commits off, cannot pull out. Straight behind it meets every braking zone and every lapped car with no way past.
+  - Real close racing works because the follower moves aside: it attacks or takes a different line. That is the overtaking v2 machinery, which stopped at F2.
+- **So close following and passing have to come together.** Pressure persistence alone gives the incidents without the passes.
+
+**State: the three changes stay in the code behind a switch, default off.**
+- The switch is `World::set_pressure_hold_enabled` (the runner's `PB2_PHOLD=1`), and it covers 5.1, 5.4 and 5.5.
+- Off is bitwise the previous behaviour.
+- Their unit tests run with the switch on.
+- The next direction is the user's decision.
