@@ -287,6 +287,9 @@ pub struct Driver {
     pressure_mistakes_enabled: bool,
     /// Overtaking v3 step 1 (`docs/overtaking-v3-step1.md` 5.1, 5.4, 5.5), default off.
     pressure_hold_enabled: bool,
+    /// Overtaking v3 A1 (`docs/overtaking-v3-step4.md`): the tyre skill in the grip belief,
+    /// default off.
+    tyre_skill_enabled: bool,
     rng_precision: Rng,
     // --- 読み出しキャッシュ ---
     last_intent: DriverIntent,
@@ -377,6 +380,7 @@ impl Driver {
             pressure_mistakes: 0,
             pressure_mistakes_enabled: false,
             pressure_hold_enabled: false,
+            tyre_skill_enabled: false,
             rng_precision: rng.derive("precision"),
             last_intent: DriverIntent {
                 mode: crate::DriverMode::FreeAir,
@@ -1315,7 +1319,11 @@ impl Driver {
             return None;
         }
         let dash = self.last_dash?;
-        let plan = self.grip.plan(&brief, &dash, self.envelope.mass_kg);
+        let skill = self.tyre_skill_enabled.then(|| crate::grip_belief::TyreSkill {
+            management: self.model.tyre_management,
+            read: 0.5 * (self.model.braking_skill + self.model.cornering_skill),
+        });
+        let plan = self.grip.plan_with(&brief, &dash, self.envelope.mass_kg, skill);
         #[cfg(feature = "grip-belief-override")]
         let plan = match self.forced_g_plan {
             Some(g) => GripPlan { g_plan: g, ..plan },
@@ -1554,6 +1562,11 @@ impl Driver {
     pub fn set_pressure_hold_enabled(&mut self, enabled: bool) {
         self.pressure_hold_enabled = enabled;
         self.engagement.set_pressure_hold(enabled);
+    }
+    /// Overtaking v3 A1 (`docs/overtaking-v3-step4.md`): tyre management and reading the wear
+    /// in the grip belief. Default off; off is bitwise the previous belief.
+    pub fn set_tyre_skill_enabled(&mut self, enabled: bool) {
+        self.tyre_skill_enabled = enabled;
     }
 
     /// Overtaking v2 6.36 1c (read-only telemetry): `(release_predicted, v_X, mirror pair, lead

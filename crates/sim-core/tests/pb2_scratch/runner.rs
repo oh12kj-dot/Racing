@@ -1690,6 +1690,10 @@ pub fn run(opts: &RunOptions) -> RunResult {
     if std::env::var("PB2_ATTACK").as_deref() == Ok("1") {
         world.set_attack_commits_enabled(true);
     }
+    // Overtaking v3 A1: `PB2_NOTYRESKILL = 1` turns the tyre skill off (comparison only).
+    if std::env::var("PB2_NOTYRESKILL").as_deref() == Ok("1") {
+        world.set_tyre_skill_enabled(false);
+    }
     // Overtaking v3 step 1 (exploration only): `PB2_PHOLD = 1` turns the Pressure hold on
     // (docs/overtaking-v3-step1.md section 5).
     if std::env::var("PB2_PHOLD").as_deref() == Ok("1") {

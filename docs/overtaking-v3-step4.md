@@ -39,3 +39,67 @@ The user's order (2026-11-19): first, the driver skill gap kept on worn tyres; t
 - calibrated so that a driver's skill gap on worn tyres stays at a chosen share of the fresh gap.
 
 It is a frozen-crate change: Opus gate and an audit.
+
+## A1 contract (Opus, 2026-11-19; the user's "Yes, start A1")
+
+A frozen-crate change (`sim-driver/src/grip_belief.rs`, `driver.rs`), designed and approved by Opus as the gate.
+
+### Added evidence (probe, the tyre temperatures)
+
+- The optimum is `t_opt` 90 C, with a hot-side band of 25 C.
+- At lap 20 the tyres run 78-99 C for the slow driver and 80-104 C for the fast one; the rear right is the hottest.
+- The fast driver loses grip both to wear and to the temperature factor above 90 C: lowest grip factor 0.917, against 0.949 for the slow one.
+- The grip belief assumes the nominal wear of 0.00133 per lap (2.7% over 20 laps) for every driver. That is near the slow driver's real loss (about 3%) and well below the fast one's (6.8%).
+
+### Rule (both act only on the driver's grip belief `g_plan`, so the controls stay ControlInput only, with no RNG)
+
+1. **Tyre management.**
+   - With the hotter dash axle temperature `T` (`DashReading::tyre_temp_c`) above `t_opt + MGMT_DT0_C`, the driver lowers its plan:
+     `g_plan -= MGMT_GAIN * tyre_management * min(1, (T - t_opt - MGMT_DT0_C) / d_t_hot)`.
+   - It takes the corners a touch slower while the tyres are hot. That cools them, keeps their grip and slows the wear.
+   - A better manager reacts more, so it trades a little pace for better tyres later.
+2. **Reading the wear.**
+   - The wear a driver assumes is the nominal one scaled by its skill: `deg_assumed = deg_nominal * (READ_LO + (READ_HI - READ_LO) * skill)`, where `skill = (braking_skill + cornering_skill) / 2`.
+   - A less skilled driver assumes less wear than there is. Late in a stint it overdrives, and the physics decides the cost (slides, time, tyre).
+   - The existing feel (`c_feel`, lowered by slides) still corrects it in part.
+3. **The switch.** `Driver::set_tyre_skill_enabled`, through `World::set_tyre_skill_enabled`, applies to drivers spawned before and after the call. The default is on in the World once the checks pass. Off is bitwise the previous behaviour.
+
+The constants are calibrated once on the solo probe, against criterion 1 below, before the races run. They are not tuned on race results.
+
+### Preregistered checks
+
+1. **Solo probe:** the slow-against-fast gap in the last 3 laps over the gap in laps 3-5 is 1.10-1.30. The same for mid against fast: 1.00-1.40.
+2. **Every driver still fades:** last 3 laps slower than laps 3-5.
+3. **Fresh tyres keep their worth:** in the races, the pace step at a stop (laps 2-4 after it against 3 before) has a median of at least 0.8 s (now 1.14 s).
+4. **Races:** the 26 races of design 2 give RUN PASS.
+   - Position swaps off the pit road do not fall: at least the baseline's 62 over 25 races, in run 4 of step 1.
+   - Time within 1 s at the line does not fall: at least 29.3% of crossings.
+5. **Regression:** sim-driver unit tests, the workspace, session equivalence.
+6. A failure follows CLAUDE.md section 4.
+
+## A1 calibration (solo probe): the criterion is not reached; reported to the user
+
+| setting | slow fade | mid fade | fast fade | slow-fast late/early | mid-fast late/early |
+|---|---|---|---|---|---|
+| off (baseline) | 0.25 | 0.96 | 1.49 | 0.50 | 0.46 |
+| reading with less wear assumed (first form, READ 0.4-1.0), management 0.03 | 0.22 | 0.91 | 1.53 | 0.47 | - |
+| caution 2.0, management 0.03 (from 3 C) | 0.68 | 1.31 | 1.62 | 0.63 | - |
+| caution 3.0, management 0.10 (from 0 C) | 1.14 | 1.29 | 1.49 | 0.86 | - |
+| **caution 3.0, management 0 (kept)** | 1.03 | 1.32 | 1.53 | **0.82** | **0.81** |
+
+Fades in seconds. The criterion asks for late/early 1.10-1.30 (slow-fast) and 1.00-1.40 (mid-fast).
+
+**Findings:**
+- **The first form of "reading the wear" pointed the wrong way.** A less skilled driver assuming less wear than there is just has more margin; its pace is a margin below the limit, so it hides the misjudgement. The realistic form is the reverse: on worn tyres a less skilled driver loses confidence and backs off more than needed. With that the slow driver fades 1.03 s instead of 0.25 s.
+- **A uniform management margin does not pay.**
+  - Fast driver, gain 0.25: the hottest tyre goes from 104 C to 100 C, and the real grip at the end from 0.921 to 0.943. But the planned grip falls to 0.896, so the laps get slower (fade 1.67 s).
+  - Taking every corner a touch slower costs more than the cooler tyres return.
+  - Real management is targeted: lifting before braking zones, gentle throttle out of corners. Here those are the high-energy phases (braking 35%, full throttle 33% of the slip energy).
+  - So `MGMT_GAIN` is 0 until management acts on those phases only.
+- **The fast driver's fade is physics:** its real grip falls 6-7% over the stint (wear and heat at the limit), against 3% for the slow one.
+
+**State:**
+- The code stays behind `World::set_tyre_skill_enabled`, default **off** (bitwise; workspace passes). The kept form is caution 3.0 with management 0.
+- The criterion is not met, and the next step is the user's decision. Either:
+  - (a) the targeted management (lift-and-coast and traction finesse), which is more modelling, with an uncertain reach; or
+  - (b) a revised target, such as the skill gap kept at 80-100%.

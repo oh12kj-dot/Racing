@@ -26,6 +26,26 @@ const G_PLAN_MARGIN: f64 = 0.01;
 const G_PLAN_MIN: f64 = 0.60;
 const G_PLAN_MAX: f64 = 1.00;
 
+/// Overtaking v3 A1 (`docs/overtaking-v3-step4.md`): the driver's tyre skill, read by the
+/// belief only when the switch is on (`None` is bitwise the previous belief).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct TyreSkill {
+    /// `DriverModel::tyre_management`, 0..1.
+    pub management: f64,
+    /// `(braking_skill + cornering_skill) / 2`, 0..1: how well the driver reads the wear.
+    pub read: f64,
+}
+
+/// A1 tyre management: the hot-side margin over `t_opt` before a driver manages [degC] ...
+pub(crate) const MGMT_DT0_C: f64 = 3.0;
+/// ... and the most it lowers `g_plan` (at `tyre_management` 1, `d_t_hot` above the margin).
+/// Calibration (step 4): a uniform margin cools the tyres but costs more pace than it saves, so
+/// it is 0 until management acts on the high-energy phases only.
+pub(crate) const MGMT_GAIN: f64 = 0.0;
+/// A1 reading the wear: a less skilled driver loses confidence on worn tyres and assumes more
+/// wear than the nominal: the assumed wear is `nominal * (1 + CAUTION * (1 - skill))`.
+pub(crate) const CAUTION: f64 = 3.0;
+
 /// スライド 1 回あたりの `c_feel` 低下。
 const C_FEEL_STEP: f64 = 0.01;
 /// `c_feel` の下限。
@@ -171,11 +191,44 @@ impl GripBelief {
     /// `g_plan = clamp(c_feel * g_prior - 0.01 - u, 0.60, 1.00)`、`m_plan = m_dry + dash.fuel_kg`。
     /// 温度窓の外のタイヤは窓内より大きな余裕を取る（窓内では u ~ 0.009）。
     pub(crate) fn plan(&self, brief: &CompoundBrief, dash: &DashReading, m_dry: f64) -> GripPlan {
+        self.plan_with(brief, dash, m_dry, None)
+    }
+
+    /// [`GripBelief::plan`] with the A1 tyre skill (`None`: bitwise `plan`).
+    pub(crate) fn plan_with(
+        &self,
+        brief: &CompoundBrief,
+        dash: &DashReading,
+        m_dry: f64,
+        skill: Option<TyreSkill>,
+    ) -> GripPlan {
         let f_min = brief
             .temp_factor(dash.tyre_temp_c[0])
             .min(brief.temp_factor(dash.tyre_temp_c[1]));
         let u = 1.0 - f_min;
-        let g = self.c_feel * brief.g_prior(dash) - G_PLAN_MARGIN - u;
+        let prior = match skill {
+            None => brief.g_prior(dash),
+            Some(k) => {
+                // A1 reading the wear: less skill, more caution on worn tyres.
+                let read = 1.0 + CAUTION * (1.0 - k.read.clamp(0.0, 1.0));
+                let f = brief
+                    .temp_factor(dash.tyre_temp_c[0])
+                    .min(brief.temp_factor(dash.tyre_temp_c[1]));
+                brief.mu_scale
+                    * f
+                    * (1.0 - read * brief.deg_per_lap_nominal * dash.stint_laps as f64)
+            }
+        };
+        // A1 tyre management: hot tyres, a better manager plans for less grip.
+        let manage = skill.map_or(0.0, |k| {
+            let hot = dash.tyre_temp_c[0].max(dash.tyre_temp_c[1])
+                - brief.t_opt_c
+                - MGMT_DT0_C;
+            MGMT_GAIN
+                * k.management.clamp(0.0, 1.0)
+                * (hot / brief.d_t_hot_c.max(1e-9)).clamp(0.0, 1.0)
+        });
+        let g = self.c_feel * prior - G_PLAN_MARGIN - u - manage;
         GripPlan {
             g_plan: g.clamp(G_PLAN_MIN, G_PLAN_MAX),
             m_plan: m_dry + dash.fuel_kg,

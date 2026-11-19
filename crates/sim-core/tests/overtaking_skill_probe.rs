@@ -21,6 +21,8 @@ fn solo_laps(model: DriverModel) -> (Vec<(f64, f64, f64)>, [[f64; 2]; 3]) {
     let mut w = World::new(load_track(path).expect("track loads"));
     w.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
     w.set_consumables(Some(ConsumablesConfig::race_default()));
+    // `SKILL_ON=1`: the A1 tyre skill on (off by default, as in the World).
+    w.set_tyre_skill_enabled(std::env::var("SKILL_ON").is_ok());
     let params = variant_params(0);
     let t = RacingLine::generate(w.track(), &params, RacingLine::DEFAULT_STEP_M)
         .trajectory()
@@ -54,6 +56,14 @@ fn solo_laps(model: DriverModel) -> (Vec<(f64, f64, f64)>, [[f64; 2]; 3]) {
             let cs = e.vehicle.state().consumables.expect("consumables");
             let g = cs.tyres.iter().map(|x| x.grip_factor).fold(1.0, f64::min);
             let wear = cs.tyres.iter().map(|x| x.wear).sum::<f64>() / 4.0;
+            if std::env::var("SKILL_GPLAN").is_ok() {
+                let d = w.driver(id).unwrap();
+                eprintln!("GPLAN {:?} lap {} gplan {:?} real_min {g:.3} parts {:?}", model.pace, e.laps_completed, d.perceived_grip(), d.free_parts().map(|x| (x * 10.0).round() / 10.0));
+            }
+            if std::env::var("SKILL_TEMP").is_ok() {
+                let t: Vec<String> = cs.tyres.iter().map(|x| format!("{:.0}", x.temp_c)).collect();
+                eprintln!("TEMP {:?} lap {} tyres {}", model.pace, e.laps_completed, t.join(" "));
+            }
             out.push(((k - start) as f64 / 60.0, g, wear));
             start = k;
         }
