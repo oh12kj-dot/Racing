@@ -330,3 +330,15 @@ If the run passes, the switch stays on by default. That makes it the user's requ
 - As preregistered, the switch stays on by default (`World::pressure_hold_enabled: true`). It is the user's requested behaviour.
 - Run 1 to run 3 stay on record as failures.
 - The independent Opus audit follows (the frozen crate).
+
+**Audit** (independent Opus, bounded, of 073ac00 and 9812073): **APPROVED WITH NOTES**, none blocking. Recorded, no code changed:
+1. **Lapped leads count as "held" more readily.** The counterfactual uses the normal gap for every lead, while the actual law gives a lapped lead the short gap. A backmarker in between keeps Pressure on a little more readily. Minor.
+2. **Windows survive a long suppression.** Suppression keeps the Pressure windows (`held_up`, `closing`, `surplus`), so after a long one (a pit stop, a long yellow) Pressure, or an attack commit, could act on evidence from before it.
+   - After a pit stop the opponent is usually more than 120 m away, and the belief is then dropped.
+   - The attack commits are off by default.
+   - **Open:** clear the windows after a suppression longer than the 5 s window, before the attack commits are ever turned on.
+3. **The floor reads the reference profile.** The braking-zone test uses the reference `speed_profile`, not the consumables family the planner plans on, as `in_braking_zone` already does. On worn tyres the 3 m/s drop can be slightly off.
+4. **The workspace counts differ by suite.** 783 against 914 is a different suite, not lost tests. The acceptance script runs a workspace subset of 56 test binaries; `tools/test-fast.py` runs 68.
+5. **Open risks of the hold** (report rows, no gate):
+   - per-race criteria failing went from 2 to 4, with one c2 (rear-end) race;
+   - rear-end contacts in 24 races went from 0 to 1.
