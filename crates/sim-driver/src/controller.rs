@@ -205,6 +205,9 @@ fn longitudinal_demand(mode: LongMode, e: f64) -> (f64, f64) {
 
 /// Controller 層の状態。
 pub struct Controller {
+    /// Overtaking v3 A1 (`docs/overtaking-v3-step4.md`): the tyre-saving level 0..1 of this tick
+    /// (tyre management times how hot the tyres run). 0 is bitwise the previous controller.
+    tyre_save: f64,
     // --- 車両定数（`new` で `VehicleParams` から写す）---
     wheelbase: f64,
     max_steer_angle: f64,
@@ -247,10 +250,15 @@ pub struct Controller {
 }
 
 impl Controller {
+    /// Overtaking v3 A1: the tyre-saving level for the next update (0..1).
+    pub(crate) fn set_tyre_save(&mut self, level: f64) {
+        self.tyre_save = level.clamp(0.0, 1.0);
+    }
     /// `model` からゲイン、`params` から車両定数を写して構築する。
     pub fn new(model: &DriverModel, params: &VehicleParams) -> Controller {
         let precision = model.precision().clamp(0.0, 1.0);
         Controller {
+            tyre_save: 0.0,
             wheelbase: params.dimensions.wheelbase,
             max_steer_angle: params.steering.max_steer_angle,
             gear_ratios: params.drivetrain.gear_ratios.clone(),
@@ -534,11 +542,13 @@ impl Controller {
         // 横需要は経路曲率に加え、知覚した実ヨーレート（`|v·r|`）の大きいほうを使う
         // （docs/controller-throttle-law.md Amendment 3: 計画が予見しない横需要 =
         // 発達中の振動もリア軸の縦グリップから差し引く）。
+        // Overtaking v3 A1: a tyre-saving driver uses less of the rear grip on the throttle
+        // (less wheelspin). At `tyre_save` 0 the factor is 1.0, bitwise.
         throttle_raw = throttle_raw.min(self.traction_throttle_cap(
             stabilise.speed,
             kappa_path,
             stabilise.yaw_rate,
-            1.0,
+            1.0 - TRACTION_SAVE * self.tyre_save,
         ));
 
         // ★構造的保証: ペダルもレート制限を通す。
@@ -774,6 +784,10 @@ pub(crate) fn deliverable_brake_decel(
 
 /// トラクション上限が差し引く横加速度 [m/s²] = `max(v²·|κ_path|, |v·r|)`。
 /// 計画経路の横需要と、知覚した実横加速度（ヨーレート由来）の大きいほう。
+/// Overtaking v3 A1: the share of the rear grip a fully tyre-saving driver leaves unused on
+/// the throttle.
+pub(crate) const TRACTION_SAVE: f64 = 0.12;
+
 fn traction_lateral_accel(speed: f64, kappa_path: f64, yaw_rate: f64) -> f64 {
     let v = speed.max(0.0);
     (v * v * kappa_path.abs()).max((v * yaw_rate).abs())

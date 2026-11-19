@@ -103,3 +103,33 @@ Fades in seconds. The criterion asks for late/early 1.10-1.30 (slow-fast) and 1.
 - The criterion is not met, and the next step is the user's decision. Either:
   - (a) the targeted management (lift-and-coast and traction finesse), which is more modelling, with an uncertain reach; or
   - (b) a revised target, such as the skill gap kept at 80-100%.
+
+## A1 (a): targeted management (the user's "aで進めて")
+
+**Rule:**
+- The tyre-saving level is `tyre_management * hot * SAVE_SCALE` (clamped 0..1), where `hot` is the dash's hotter axle over `t_opt + 3 C`, in units of `d_t_hot`, and `SAVE_SCALE` is 4.
+- **Traction finesse:** the throttle's traction cap uses `1 - TRACTION_SAVE * level` of the rear grip (`controller.rs`), so less wheelspin.
+- **Earlier, gentler braking:** the planner's braking skill factor is multiplied by `1 - BRAKE_SAVE * level` (`planner.rs`). That is lift-and-coast in effect, consistent with the speed target.
+- Level 0 is bitwise the previous driver. The whole rule is behind `set_tyre_skill_enabled`, default off.
+
+**Solo probe (with caution 3.0):**
+
+| TRACTION_SAVE, BRAKE_SAVE | fast slip energy | slow / mid / fast fade | slow-fast late/early | mid-fast late/early |
+|---|---|---|---|---|
+| none (caution only) | 59.1 MJ | 1.03 / 1.32 / 1.53 s | 0.82 | 0.81 |
+| **0.12, 0.10 (kept)** | 56.5 MJ | 1.05 / 1.33 / 1.38 s | **0.88** | **0.96** |
+| 0.25, 0.20 | 55.5 MJ | 1.07 / 1.32 / 1.53 s | 0.82 | - |
+| 0.40, 0.10 | 55.1 MJ | 1.03 / 1.27 / 1.64 s | 0.78 | - |
+| 0.15, 0.30 | 55.3 MJ | 1.04 / 1.37 / 1.48 s | 0.83 | - |
+
+**Why it stops near 0.9:**
+- About 60% of the slip energy is lateral: braking-lat 17%, throttle-lat 15%, the rest 31%.
+- The tyre model gives a cornering force only for a slip angle. So the same cornering speed cannot be had with less slip, and saving lateral energy means cornering slower, which costs more than it saves.
+- Throttle and braking savings can trim only the longitudinal third. Beyond 0.12 and 0.10 they cost more pace than they save in fade.
+
+**State:**
+- Kept: caution 3.0, management through the controls at 0.12 and 0.10. Default off; workspace passes; sim-driver 371.
+- Reached 0.88 (slow-fast) and 0.96 (mid-fast), against the criterion of 1.10-1.30 and 1.00-1.40. **Not met.**
+- The remaining levers are the user's decision:
+  - more caution for less skilled drivers on worn tyres (a stronger confidence loss; real size unknown);
+  - accept a target of about 90-100% (the gap kept, not grown).

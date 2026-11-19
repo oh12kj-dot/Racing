@@ -364,6 +364,8 @@ pub struct Planner {
     /// The late-braking factor on the planning decel `a_min` on the attack line (Phase 5 A+B
     /// Amendment R1). `None` (the default) changes nothing.
     late_braking: Option<f64>,
+    /// Overtaking v3 A1: the tyre-saving level 0..1 (0 is bitwise the previous planner).
+    tyre_save: f64,
     /// Overtaking v2 6.33 L (behind the overtaking switch; default false, bitwise).
     fast_transition: bool,
     /// The parts of the free target of the latest update (read-only telemetry, overtaking v2):
@@ -445,6 +447,11 @@ impl Planner {
         } else {
             N_PREVIEW
         }
+    }
+
+    /// Overtaking v3 A1: the tyre-saving level for the next update (0..1).
+    pub(crate) fn set_tyre_save(&mut self, level: f64) {
+        self.tyre_save = level.clamp(0.0, 1.0);
     }
 
     pub(crate) fn set_late_braking(&mut self, f: Option<f64>) {
@@ -716,7 +723,11 @@ impl Planner {
         // PDC-6: 計画減速度は地点ごとの摩擦楕円の残り（[`plan_brake_decel`]）。
         // 走査中は「走査済み区間の最小値」を使う — 区間平均減速度の保守的な下界であり、
         // `reachable` が進入速度の妥当な上界であり続ける。
-        let skill = lerp(0.80, 1.00, model.braking_skill.clamp(0.0, 1.0));
+        // Overtaking v3 A1: a tyre-saving driver plans its braking a little below the
+        // deliverable decel: it brakes earlier and less hard (as a lift-and-coast does). At
+        // `tyre_save` 0 the factor is 1.0, bitwise.
+        let skill = lerp(0.80, 1.00, model.braking_skill.clamp(0.0, 1.0))
+            * (1.0 - BRAKE_SAVE * self.tyre_save);
         // 先読み区間長は直線制動（κ = 0）能力で決める（有限に保つため）。
         let a_ref = (deliverable_brake_decel(envelope, v, 0.0, model.braking_skill, 1.0) * skill)
             .max(A_BRAKE_FLOOR);
@@ -912,6 +923,9 @@ impl Planner {
         }
     }
 }
+
+/// Overtaking v3 A1: the share of the deliverable braking a fully tyre-saving driver gives up.
+pub(crate) const BRAKE_SAVE: f64 = 0.10;
 
 /// The final lateral clamp: the corridor's track limits, or (for an engagement-owned path,
 /// `engaged = Some(half_width)`) the body-aware engagement bounds.

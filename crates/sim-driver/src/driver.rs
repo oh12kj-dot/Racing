@@ -1022,6 +1022,21 @@ impl Driver {
             obs.own_aero_wake.cd_mult,
             power_limited(obs.track, obs.trajectory, obs.speed_profile, s_p),
         ));
+        // Overtaking v3 A1: the tyre-saving level, tyre management times how hot the dash says
+        // the tyres run (0 with the switch off or no reading: bitwise the previous driver).
+        let tyre_save = match (self.tyre_skill_enabled, self.compound_brief, self.last_dash) {
+            (true, Some(b), Some(d)) => {
+                let hot = d.tyre_temp_c[0].max(d.tyre_temp_c[1])
+                    - b.t_opt_c
+                    - crate::grip_belief::MGMT_DT0_C;
+                self.model.tyre_management.clamp(0.0, 1.0)
+                    * (hot / b.d_t_hot_c.max(1e-9)).clamp(0.0, 1.0)
+                    * crate::grip_belief::SAVE_SCALE
+            }
+            _ => 0.0,
+        };
+        self.planner.set_tyre_save(tyre_save);
+        self.controller.set_tyre_save(tyre_save);
         let plan = self.planner.update_with_family(
             &intent,
             &perceived,

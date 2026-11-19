@@ -42,6 +42,10 @@ pub(crate) const MGMT_DT0_C: f64 = 3.0;
 /// Calibration (step 4): a uniform margin cools the tyres but costs more pace than it saves, so
 /// it is 0 until management acts on the high-energy phases only.
 pub(crate) const MGMT_GAIN: f64 = 0.0;
+/// A1 targeted management: the tyre-saving level is `tyre_management * hot * SAVE_SCALE`, where
+/// `hot` is the excess over `t_opt + MGMT_DT0_C` in units of `d_t_hot` (0..1). The level scales
+/// the throttle and braking savings (`controller::TRACTION_SAVE`, `planner::BRAKE_SAVE`).
+pub(crate) const SAVE_SCALE: f64 = 4.0;
 /// A1 reading the wear: a less skilled driver loses confidence on worn tyres and assumes more
 /// wear than the nominal: the assumed wear is `nominal * (1 + CAUTION * (1 - skill))`.
 pub(crate) const CAUTION: f64 = 3.0;
