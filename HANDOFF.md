@@ -36,7 +36,7 @@
   - ほかは全部合格（6B 16 本、6C 25 本と 6C プール全行、6B プール、workspace 885、fixtures、perf 0.996）。C8 は契約の定義（最初のコール前は一致）で合格。証拠 `docs/evidence/phase-6c/run8/`。
 - **今後の受け入れの形（ユーザー判断 2026-11-13）: 見直し案の案②、26 本（6C 案 A の 25 本 + REG）、C8 は短い 2 本で見る。実装済み（a650f72、`tools/accept-run.sh` の既定、[docs/acceptance-option-2.md](docs/acceptance-option-2.md)）。**
 - Open: N1/N2 は裁定 A で修正（上）。B3、B5 は 6B 契約 §17 で修正済み。
-- **追い抜き v3 段階 1（2026-11-19、[docs/overtaking-v3-step1.md](docs/overtaking-v3-step1.md)）**: BoP 車種は作成済み（既定は不変、workspace 914 合格）。近づけない原因: Pressure が自分で切れ、通常の間隔に戻って減速する（§3.6）。修正案は抜ける判定を反実仮想の通常の法則で測ること（未実施、凍結クレート）。
+- **追い抜き v3 段階 1（2026-11-19、[docs/overtaking-v3-step1.md](docs/overtaking-v3-step1.md) §5）**: Pressure の保持を既定でオン（`World::set_pressure_hold_enabled`、runner `PB2_PHOLD`）。run 4 で事前登録の全行合格、task4_4 (b) は 0xeee97e5b4fdb7716 に再凍結、session equivalence 0x74e13c9d63f9ac2e。近くで走るようになったが、攻撃（横に出る動き）がオフなので抜く回数は増えていない。BoP 車種は `PB2_BOP` の時だけ。
 - **追い抜き v3 の案と段階 0（2026-11-18、[docs/overtaking-v3-step0.md](docs/overtaking-v3-step0.md)）**: 案は BoP 型の車の個性＋近づける間隔＋3 つの場面。段階 0 の測定で、最初の壁は「後ろの車が近づけない」こと（0.5 s 以内 0.7 %、近くでもペース差 0.03 s/周）と分かった。段階 1 へ進むかはユーザー判断。
 - **6B の重い注記（2026-11-18、ユーザー「３を順に進めて」）**:
   - Open 9（出口道路で止まった車）: §19 で修正。P14 は 0-200 m 全部合格（前は 15-110 m で後続がリタイア）。

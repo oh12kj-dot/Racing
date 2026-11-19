@@ -245,7 +245,7 @@ fn t_core_task4_4_p1_offline_inactivity_matches_pristine_hash() {
                                                    // Re-frozen for section 18 (a lead seen braking is
                                                    // expected to keep braking for 1 s); the previous (b)
                                                    // was 0xc6ef_99e0_8761_2a21.
-    const EXPECTED_B: u64 = 0x6e78_0c10_41b7_40cd; // re-frozen 2026-11-13: overtaking v2 ruling A (physical overlap always bounds, docs/overtaking-v2.md section 2); was 0xc808_380d_a419_7d9f (plan B libm (+B4)); was 0xfcb6_734f_1c37_b17f
+    const EXPECTED_B: u64 = 0xeee9_7e5b_4fdb_7716; // re-frozen 2026-11-19: overtaking v3 step 1 Pressure hold on by default (docs/overtaking-v3-step1.md 5.8; with the hold off (b) was still 0x6e78_0c10_41b7_40cd); was 0x6e78_0c10_41b7_40cd, re-frozen 2026-11-13: overtaking v2 ruling A (physical overlap always bounds, docs/overtaking-v2.md section 2); was 0xc808_380d_a419_7d9f (plan B libm (+B4)); was 0xfcb6_734f_1c37_b17f
     const EXPECTED_C: u64 = 0x1d4d_a78c_8fc4_3459; // lateral redesign Amendment 2; previous 0x584b_9010_c234_f1be // re-frozen 2026-11-13: plan B libm (+B4); was 0xeabd_f31e_7fc4_6e82
 
     let a = scenario_a_hash();

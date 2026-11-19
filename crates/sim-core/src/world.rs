@@ -306,7 +306,7 @@ impl World {
             traffic_avoidance_enabled: true,
             attack_commits_enabled: false,
             pressure_mistakes_enabled: false,
-            pressure_hold_enabled: false,
+            pressure_hold_enabled: true,
             consumables: None,
             dash_held: Vec::new(),
             families: Vec::new(),
@@ -685,8 +685,8 @@ impl World {
 
     /// Overtaking v3 step 1 (`docs/overtaking-v3-step1.md` section 5): Pressure held by the
     /// normal-law evidence, paused by suppression, with the braking-zone gap floor, for every
-    /// driver. **Default `false`** (bitwise the previous behaviour). Applies to drivers spawned
-    /// before and after the call.
+    /// driver. **Default `true`** since run 4 (`docs/overtaking-v3-step1.md` 5.8); `false` is
+    /// bitwise the behaviour before it. Applies to drivers spawned before and after the call.
     pub fn set_pressure_hold_enabled(&mut self, enabled: bool) {
         self.pressure_hold_enabled = enabled;
         for d in self.drivers.iter_mut().flatten() {

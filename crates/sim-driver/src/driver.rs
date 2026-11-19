@@ -173,9 +173,11 @@ pub(crate) const H_TOW_S: f64 = 0.05;
 
 /// Overtaking v3 step 1 (5.5): a braking zone is ahead when the speed profile this long ahead
 /// (`s + PRESSURE_BRAKE_LOOK_S v`) ...
-pub(crate) const PRESSURE_BRAKE_LOOK_S: f64 = 3.0;
+pub(crate) const PRESSURE_BRAKE_LOOK_S: f64 = 2.0;
 /// ... is this much below the current speed [m/s].
 pub(crate) const PRESSURE_BRAKE_DROP_MPS: f64 = 3.0;
+/// 5.5b: the floor applies only while the ego closes on its opponent faster than this [m/s].
+pub(crate) const PRESSURE_CLOSING_MPS: f64 = 0.5;
 
 /// Overtaking v3 step 1 (5.5): the Pressure time gap with its braking-zone floor. Ahead of a
 /// braking zone the gap is at least the driver's braking-onset latency (reaction time plus the
@@ -787,7 +789,8 @@ impl Driver {
             if lead.id == p.opponent {
                 let v = perceived.speed.max(0.0);
                 let ahead = obs.track.wrap_s(s_p + PRESSURE_BRAKE_LOOK_S * v);
-                let brake_ahead = obs.speed_profile.v_at(ahead) < v - PRESSURE_BRAKE_DROP_MPS;
+                let brake_ahead = obs.speed_profile.v_at(ahead) < v - PRESSURE_BRAKE_DROP_MPS
+                    && v - lead.speed > PRESSURE_CLOSING_MPS;
                 let latency = self.model.reaction_time
                     + self.perception.preview_delay_ticks() as f64 * SIM_DT;
                 law.h = pressure_gap_with_floor(law.h, brake_ahead, latency);

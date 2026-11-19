@@ -281,3 +281,52 @@ A failure in run 3 is reported to the user with the evidence, as the third failu
 - Off is bitwise the previous behaviour.
 - Their unit tests run with the switch on.
 - The next direction is the user's decision.
+
+### 5.7 Run 4 (the user's "もう一度試してください", 2026-11-19): preregistered
+
+**Base:** run 2 (5.1 + 5.4). It passed every pool gate. Its only real failure was the P6 braking-zone rear-end.
+
+**5.5 narrowed (5.5b).** The braking-zone floor of the Pressure gap applies only when the ego is closing on its opponent: `v - v_lead > PRESSURE_CLOSING_MPS` = 0.5 m/s, with the look-ahead cut to 2 s.
+- In P6, car 9 was 1.4 m/s faster at the braking onset.
+- A car at the same speed brakes at the same point on the road and does not close.
+- Run 3's floor applied to every Pressure car ahead of every braking zone, which halved the closeness and cost blue flags and rear-ends.
+
+**For this run the switch is on by default** (`pressure_hold_enabled: true` in the World), so that the races and the fixtures (P6) both run with it.
+
+**Checks:**
+- every 5.2 check, and P6 passes;
+- the 26 races give RUN PASS;
+- the mechanism limits on race 1 all;
+- report: the line gaps and the swaps.
+
+If the run passes, the switch stays on by default. That makes it the user's requested behaviour, and `task4_4` (b) is re-pinned with this evidence. If it fails, it is reported.
+
+### 5.8 Run 4 (target/pb2-accept-ph4)
+
+| check | baseline (pq3) | run 2 | run 4 | verdict |
+|---|---|---|---|---|
+| pool gates | 33 of 33 | 33 of 33 | **33 of 33** | PASS |
+| 6B fixtures (7), procedure fixtures (9), rejoin fixtures (3); P6 contact ticks | pass, 0 | P6 fails, 20 | **pass, 0** | PASS |
+| workspace | 914 passed | `task4_4` (b) | 783 passed, `task4_4` (b) only (see below) | expected move |
+| line gap under 0.5 s (report) | 0.7% | 15.7% | 11.9% (p10 0.46 s) | report |
+| position swaps off the pit road (report) | 62 | 58 | 62 | report |
+| rear-end contacts, 24 races (report) | 0 | 1 | 1 | report |
+| per-race criteria failing (report) | 2 (c4 twice) | 6 | 4 (c4 three times, c2 once) | report |
+
+**`task4_4` scenario (b):**
+- With the switch off (073ac00), (a), (b) and (c) all match their pins. So the move of (b) comes from the Pressure hold alone.
+- With it on: (a) 0x747a103b4beb5334 and (c) 0x1d4da78c8fc43459 are unchanged; (b) is 0xeee97e5b4fdb7716.
+- Re-pinned to 0xeee97e5b4fdb7716, and the test passes.
+
+**The mechanism (race 1 all, `PB2_PHASELOG`):**
+- Pressure entries 117, exits 105 (baseline 440 and 440). The limit was fewer than 440: PASS.
+- Exits followed within 3 s by braking under the normal law: 1 (baseline 220). The limit was 110 or fewer: PASS.
+- Pressure now lasts. Each car enters it about 5 times a race instead of 18.
+
+**Session equivalence:** 0x74e13c9d63f9ac2e on both the runner and the session: PASS.
+
+**Verdict: every preregistered check of 5.7 passes.**
+- The only failing line of the run is the `task4_4` pin, which moved as expected and is re-pinned with the evidence above.
+- As preregistered, the switch stays on by default (`World::pressure_hold_enabled: true`). It is the user's requested behaviour.
+- Run 1 to run 3 stay on record as failures.
+- The independent Opus audit follows (the frozen crate).
