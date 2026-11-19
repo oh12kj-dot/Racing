@@ -1695,6 +1695,11 @@ pub fn run(opts: &RunOptions) -> RunResult {
     if std::env::var("PB2_PHOLD").as_deref() == Ok("1") {
         world.set_pressure_hold_enabled(true);
     }
+    // Overtaking v3 step 2 (exploration only): `PB2_WAKE_DRAG = x` sets the wake's maximum drag
+    // reduction (default 0.15).
+    if let Some(x) = std::env::var("PB2_WAKE_DRAG").ok().and_then(|v| v.parse::<f64>().ok()) {
+        world.set_wake_drag_reduction(x);
+    }
     // Overtaking v3 step 1 (diagnosis only): `PB2_NOWAKE = 1` turns the aero wake off.
     if std::env::var("PB2_NOWAKE").as_deref() == Ok("1") {
         world.set_aero_wake_enabled(false);

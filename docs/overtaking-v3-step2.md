@@ -52,3 +52,29 @@ The blocker has moved from closing up to deciding to pull out.
 **A design candidate, not made:** let the straight commit read the tow surplus the follower would have without the gap law (`v_free` with the tow, against the opponent's speed), instead of the regulated closing. Pull out when that surplus, carried to the next braking point, reaches Q. Keep the existing gates (tow window, side gates G and T, the conflict station, the bail-out).
 
 This is a frozen-crate behaviour change to the attack machinery, which v2 left stopped by the user's decision.
+
+## Building the straight-pass fix (the user's "Yes, build it"): what the evidence showed first
+
+**Check 1: is the slipstream too weak?** The model's maximum drag reduction is 15% at 5 m (centre to centre), fading to zero at 40 m. Sources put close-range drag reduction at about 20-40%:
+- the NC State platooning thesis, with early 3/8-scale tests at 37% for the trailing car;
+- the SimScale CFD example, about 22%;
+- the NASCAR CFD study, with some reduction even at three car lengths.
+- So `World::set_wake_drag_reduction` (runner `PB2_WAKE_DRAG`, default 0.15, bitwise) was added, and the 12 attack races were run at 0.30.
+- **Result: no change.** 3,293 attacks, 1 completion, Q reached 1-12 times per race, closing at commit 0.33 m/s (was 0.65), gap at commit 13.0 m. The tow's extra speed is absorbed by the gap law, which holds the follower at the pair gap.
+
+**Check 2: what the drive gate reads** (ledger, wake 0.30):
+- The held surplus `A_str` at commit has a median of 1.14 m/s and is above zero in 45% of commits.
+- But `A_str` is `v_free - v` on ticks where the opponent binds. Free-air cars run 1.4-1.6 m/s below `v_free` as well (step 1, 3.5), because that is how the target sits against the actual speed. So `A_str` reports the target offset, not an advantage over the opponent.
+- **"0 straight commits" is mostly a label.** 1,304 of the 3,293 attacks start outside the dive window, on straights. They are labelled Braking because `A_str` exceeds the measured closing.
+- **They start on a false advantage.** The true closing is 0.3-0.65 m/s, so the attacker pulls out, loses the tow, gains nothing and aborts at the conflict station. That is the source of the roughly 250 aborts per race.
+
+**Reading:**
+- The straight-pass decision does not lack a tow measure. It uses a false one (`A_str`), and the true advantage between cars in a train is only a few tenths of a m/s.
+- Replacing `A_str` with a true advantage would remove most of the pointless attacks, which is safer and more realistic. It would not create passes by itself, because between equal-pace cars there is nothing to pass with.
+- **Passes need real speed differences between the two cars, and the field does not have them today** (step 0 and step 1: race pace converges; tyre offsets rarely meet).
+- The levers are:
+  - a larger car spread (BoP shape);
+  - different strategies, so that fresh-tyre cars meet old-tyre cars;
+  - a wider driver spread on worn tyres;
+  - mistakes that cost the defender more.
+- Which of these to pursue is the user's decision.

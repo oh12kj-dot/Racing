@@ -23,7 +23,8 @@ const WAKE_HALF_WIDTH_M0: f64 = 1.2;
 /// ウェイク幅の下流拡散率（無次元）。同 §1.4。
 const WAKE_SPREAD_RATE: f64 = 0.05;
 /// 抗力低減の最大値（GT3 級の近接走行のドラフト効果の目安・15%）。同 §1.5。
-const DRAG_REDUCTION_MAX: f64 = 0.15;
+/// Overtaking v3 step 2: the World may set another value (`World::set_wake_drag_reduction`).
+pub(crate) const DRAG_REDUCTION_MAX: f64 = 0.15;
 /// 前輪ダウンフォース低減の最大値。同 §1.5。
 const DOWNFORCE_LOSS_FRONT_MAX: f64 = 0.10;
 /// 後輪ダウンフォース低減の最大値（リアウイングは乱流の影響をより強く受ける）。同 §1.5。
@@ -57,7 +58,7 @@ fn pair_wake_factor(gap_s: f64, gap_t: f64, v_follow: f64, v_lead: f64) -> (f64,
 /// （`contact::compute_external_forces` と同じ形。車ループ内で逐次更新しない）。
 #[cfg(test)]
 pub(crate) fn compute_aero_wakes(track: &Track, vehicles: &[VehicleEntry]) -> Vec<AeroWake> {
-    compute_aero_wakes_masked(track, vehicles, &[])
+    compute_aero_wakes_masked(track, vehicles, &[], DRAG_REDUCTION_MAX)
 }
 
 /// [`compute_aero_wakes`] without the withdrawn cars as leaders (an empty mask: none).
@@ -65,6 +66,7 @@ pub(crate) fn compute_aero_wakes_masked(
     track: &Track,
     vehicles: &[VehicleEntry],
     withdrawn: &[bool],
+    drag_reduction_max: f64,
 ) -> Vec<AeroWake> {
     let n = vehicles.len();
     if n < 2 {
@@ -91,7 +93,7 @@ pub(crate) fn compute_aero_wakes_masked(
                 wf_d = f_d;
             }
         }
-        let cd_mult = (1.0 - DRAG_REDUCTION_MAX * wf).clamp(WAKE_MULT_MIN, WAKE_MULT_MAX);
+        let cd_mult = (1.0 - drag_reduction_max * wf).clamp(WAKE_MULT_MIN, WAKE_MULT_MAX);
         let cl_front_mult =
             (1.0 - DOWNFORCE_LOSS_FRONT_MAX * wf_d).clamp(WAKE_MULT_MIN, WAKE_MULT_MAX);
         let cl_rear_mult =

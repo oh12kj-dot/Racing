@@ -234,6 +234,9 @@ pub struct World {
     /// Driver は自車へ実適用された wake を縦方向の制動能力へ反映する）。`false` は
     /// 回帰試験・比較用のスイッチで、`wake.rs`/`AeroWake` はそのまま保持する。
     aero_wake_enabled: bool,
+    /// The wake's maximum drag reduction (overtaking v3 step 2); the default is the TASK-4-6
+    /// value, bitwise.
+    wake_drag_reduction: f64,
     /// 直近 tick で各車へ実際に渡した `AeroWake`。`vehicles` と並行。読み出し専用。
     last_aero_wakes: Vec<sim_vehicle::AeroWake>,
     /// Avoidance（緊急回避の横移動。ADR-0011 §4）を許すか。**既定 `true`**（回避既定有効化の
@@ -302,6 +305,7 @@ impl World {
             lap_credit: Vec::new(),
             lateral_offset_target: Vec::new(),
             aero_wake_enabled: true,
+            wake_drag_reduction: crate::wake::DRAG_REDUCTION_MAX,
             last_aero_wakes: Vec::new(),
             traffic_avoidance_enabled: true,
             attack_commits_enabled: false,
@@ -658,6 +662,12 @@ impl World {
         self.aero_wake_enabled = enabled;
     }
 
+    /// The slipstream's maximum drag reduction (overtaking v3 step 2, exploration). The default
+    /// is the TASK-4-6 value 0.15; the downforce loss is unchanged.
+    pub fn set_wake_drag_reduction(&mut self, max: f64) {
+        self.wake_drag_reduction = max;
+    }
+
     /// Avoidance（緊急回避の横移動）を許すか。**既定 `true`**（struct 定義の doc 参照）。
     /// `false` は回帰試験・比較用のスイッチで、AI 出力の直接操作ではない。
     pub fn set_traffic_avoidance_enabled(&mut self, enabled: bool) {
@@ -922,6 +932,7 @@ impl World {
             track,
             vehicles,
             aero_wake_enabled,
+            wake_drag_reduction,
             last_aero_wakes,
             tick,
             withdrawn,
@@ -940,7 +951,7 @@ impl World {
         // 全車ぶんを一括計算し、車ループ内で逐次更新しない（決定性・処理順非依存）。
         *last_aero_wakes = if *aero_wake_enabled {
             crate::prof::time(crate::prof::Slot::Wake, || {
-                crate::wake::compute_aero_wakes_masked(track, vehicles, withdrawn)
+                crate::wake::compute_aero_wakes_masked(track, vehicles, withdrawn, *wake_drag_reduction)
             })
         } else {
             vec![sim_vehicle::AeroWake::NEUTRAL; vehicles.len()]
