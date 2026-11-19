@@ -36,6 +36,7 @@
   - ほかは全部合格（6B 16 本、6C 25 本と 6C プール全行、6B プール、workspace 885、fixtures、perf 0.996）。C8 は契約の定義（最初のコール前は一致）で合格。証拠 `docs/evidence/phase-6c/run8/`。
 - **今後の受け入れの形（ユーザー判断 2026-11-13）: 見直し案の案②、26 本（6C 案 A の 25 本 + REG）、C8 は短い 2 本で見る。実装済み（a650f72、`tools/accept-run.sh` の既定、[docs/acceptance-option-2.md](docs/acceptance-option-2.md)）。**
 - Open: N1/N2 は裁定 A で修正（上）。B3、B5 は 6B 契約 §17 で修正済み。
+- **追い抜き v3 段階 2（2026-11-19、[docs/overtaking-v3-step2.md](docs/overtaking-v3-step2.md)）**: 攻撃をオンにした探索（既定はオフのまま）。攻撃は 1 レース約 250 回始まるが、完走はほぼ 0（12 レースで 0〜2）。全部ブレーキ区間の飛び込みで、スリップストリームの直線での仕掛けは 0 回。原因: 直線の仕掛けは「測った接近速度 1 m/s 以上」が条件だが、牽引の中では車間の法則が速度を前の車に合わせるので接近速度がほぼ 0。次の設計案（未実施）: 法則がなければ出せた牽引の余裕で仕掛けを判断する。
 - **追い抜き v3 段階 1（2026-11-19、[docs/overtaking-v3-step1.md](docs/overtaking-v3-step1.md) §5）**: Pressure の保持を既定でオン（`World::set_pressure_hold_enabled`、runner `PB2_PHOLD`）。run 4 で事前登録の全行合格、task4_4 (b) は 0xeee97e5b4fdb7716 に再凍結、session equivalence 0x74e13c9d63f9ac2e。近くで走るようになったが、攻撃（横に出る動き）がオフなので抜く回数は増えていない。BoP 車種は `PB2_BOP` の時だけ。独立 Opus 監査 APPROVED WITH NOTES。未解決: 長い抑制（ピット・長い黄旗）の後に Pressure の窓が残る（攻撃をオンにする前に消す）、レースごとの不合格が 2→4（追突 0→1、c2 1 レース）。
 - **追い抜き v3 の案と段階 0（2026-11-18、[docs/overtaking-v3-step0.md](docs/overtaking-v3-step0.md)）**: 案は BoP 型の車の個性＋近づける間隔＋3 つの場面。段階 0 の測定で、最初の壁は「後ろの車が近づけない」こと（0.5 s 以内 0.7 %、近くでもペース差 0.03 s/周）と分かった。段階 1 へ進むかはユーザー判断。
 - **6B の重い注記（2026-11-18、ユーザー「３を順に進めて」）**:

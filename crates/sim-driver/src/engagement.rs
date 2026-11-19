@@ -638,6 +638,8 @@ pub(crate) struct EngagementMachine {
     /// `set_pressure_hold_enabled`, default off: Pressure's held-up evidence from the normal
     /// law, and suppression pausing Pressure.
     pressure_hold: bool,
+    /// Consecutive suppressed ticks (overtaking v3, audit note 2 of step 1).
+    suppressed_run: u64,
     /// Overtaking v2 6.21 A: the speed cap of an Abort that still overlaps the lead [m/s].
     abort_cap: Option<f64>,
     /// 6.46 D1 telemetry: the latest V prediction record (see `predict_v_ok_dbg`).
@@ -696,6 +698,7 @@ impl EngagementMachine {
             table: None,
             live_abort: false,
             pressure_hold: false,
+            suppressed_run: 0,
             abort_cap: None,
             v_debug: None,
             brake_obs: None,
@@ -804,6 +807,7 @@ impl EngagementMachine {
             self.odo_prev_s = Some(s_now);
         }
         if i.suppressed {
+            self.suppressed_run = self.suppressed_run.saturating_add(1);
             self.counters.suppressed_ticks = self.counters.suppressed_ticks.saturating_add(1);
             self.calm_ticks = 0;
             if self.belief.is_some_and(|b| b.phase.in_attack()) {
@@ -832,6 +836,16 @@ impl EngagementMachine {
             }
             return None;
         }
+        // Overtaking v3 (step 1 audit note 2): with the attacks on, evidence older than a
+        // suppression longer than the held-up window (a pit stop, a long yellow) is cleared, so
+        // neither Pressure nor a commit acts on it.
+        if self.suppressed_run > CLOSING_WINDOW_TICKS as u64 && self.pressure_hold && i.attack.is_some() {
+            self.held_up.clear();
+            self.surplus.clear();
+            self.closing.clear();
+            self.calm_ticks = 0;
+        }
+        self.suppressed_run = 0;
         // The Following mode with a lead. Without it a belief is not dropped at once: its
         // opponent is tracked from the view.
         let following = i.lead.filter(|_| i.mode == DriverMode::Following);
