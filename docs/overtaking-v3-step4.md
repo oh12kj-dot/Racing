@@ -240,3 +240,19 @@ New incidents in races 4, 8, 9, 11 (all). Traces (runner `PB2_TRACE`, read-only)
 ### Run target/pb2-accept-a1c (A1 + 5.7): pool 33 of 33, 6B fixtures 7 of 7 (P6 passes), procedure 9 of 9, rejoin 3 of 3, C8 pass
 
 Open (not yet done): the three `blue_flag_transport` digest pins fail (to be checked that they move only with the two switches, then re-pinned); swaps, the stop step and the crossings to be read from the races; the independent Opus audit (frozen crate). Both switches are on by default in this commit.
+
+**a1c, the A1 rows (read with `tools/overtaking_step1.py`):**
+
+| check | ph4 | A1 | A1 + 5.6 | A1 + 5.7 | verdict |
+|---|---|---|---|---|---|
+| position swaps off the pit road | 62 | 63 | 104 (incident-driven: races with 16 and 24) | **46** | **FAIL** (at least 62) |
+| median swaps per race | 1 | 2 | 3 | 2 | report |
+| crossings under 1.0 s | 29.3% | 27.4% | 25.0% | 25.4% | report (the user's decision) |
+| crossings under 0.5 s | 11.9% | 11.6% | 9.8% | 10.5% | report |
+| rear-end contacts outside the windows | 1 | 0 | 5 | 0 (one race fails criterion 2 by its own rule; the pool passes) | report |
+
+**Swaps, A1 against A1 + 5.7 on the same seeds:** mean difference -0.68 per race, standard error 0.47 (t about -1.4). The total is carried by a few races (A1 had two races with 9). The fall is within the race-to-race noise, but the row fails as registered.
+
+**`blue_flag_transport`:** with both switches off all 5 tests pass; with only A1 off they still fail, so 5.7 moves them too. With both on the pins would be 0xad5d9b0fd94088d9 (pre-B1 trace, twice) and 0x65848cc7f4d39f97 (straight launch). Not re-pinned, since the switches go back off.
+
+**State:** A1 and 5.7 are back to default **off**; the swaps row goes to the user (accept it as noise, or keep the row). The independent Opus audit waits for that decision.
