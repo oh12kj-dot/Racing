@@ -48,7 +48,7 @@ pub(crate) const MGMT_GAIN: f64 = 0.0;
 pub(crate) const SAVE_SCALE: f64 = 4.0;
 /// A1 reading the wear: a less skilled driver loses confidence on worn tyres and assumes more
 /// wear than the nominal: the assumed wear is `nominal * (1 + CAUTION * (1 - skill))`.
-pub(crate) const CAUTION: f64 = 3.0;
+pub(crate) const CAUTION: f64 = 3.5;
 
 /// スライド 1 回あたりの `c_feel` 低下。
 const C_FEEL_STEP: f64 = 0.01;

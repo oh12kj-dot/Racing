@@ -27,7 +27,9 @@ fn solo_laps(model: DriverModel) -> (Vec<(f64, f64, f64)>, [[f64; 2]; 3]) {
     let t = RacingLine::generate(w.track(), &params, RacingLine::DEFAULT_STEP_M)
         .trajectory()
         .t_at(GRID_S);
-    let rng = driver_rng(&Rng::from_seed(7), VehicleId(0));
+    // `SKILL_SEED`: the driver's RNG seed (default 7).
+    let seed = std::env::var("SKILL_SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(7u64);
+    let rng = driver_rng(&Rng::from_seed(seed), VehicleId(0));
     let id = w
         .spawn_with_driver_rolling(params, GRID_S, t, model, rng, ROLLING_MPS)
         .expect("spawn");

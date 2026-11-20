@@ -133,3 +133,61 @@ Fades in seconds. The criterion asks for late/early 1.10-1.30 (slow-fast) and 1.
 - The remaining levers are the user's decision:
   - more caution for less skilled drivers on worn tyres (a stronger confidence loss; real size unknown);
   - accept a target of about 90-100% (the gap kept, not grown).
+
+## A1 target revised (the user's decision, 2026-11-20)
+
+The user asked which method fits reality.
+
+**The answer (reasoning, not sourced):**
+- Between drivers of similar skill, the gap stays about the same as the tyres wear.
+- Between very different drivers it widens. That comes mainly from the less skilled driver's slides and small errors on low grip, not from extra caution.
+
+**Decision ("よいです"):**
+- **A1 targets a gap kept at 90-100%** (criterion 1 now: slow-fast and mid-fast late/early in 0.90-1.00), with no more caution than needed.
+- **The widening comes in A2**, as mistakes and slides that rise with tyre wear and fall with skill.
+
+This replaces criterion 1's 1.10-1.30 and 1.00-1.40, a relaxation the user decided. Criteria 2-6 are unchanged.
+
+### Final calibration (solo probe, before the races)
+
+**`CAUTION` 3.5.** The probe now takes a seed (`SKILL_SEED`). Three-lap means are noisy: mid against fast ranges 0.79-1.01 over the seeds. So the ratio is the mean over seeds, a change of the estimator only.
+
+| CAUTION | slow-fast (3 seeds) | mid-fast (3 seeds) |
+|---|---|---|
+| 3.0 | 0.867 | 0.901 |
+| 3.25 | 0.916 | 0.886 |
+| 3.5 | 0.934 | 0.894 |
+
+At 3.5, over six seeds (7-12):
+- **slow-fast 0.938** (se 0.009): in 0.90-1.00. PASS.
+- **mid-fast 0.894** (se 0.035): 0.006 under the band, within one standard error. **Recorded as a borderline fail, reported.**
+- Criterion 2: every driver fades. Mean fade slow 1.24 s, mid 1.29 s, fast 1.40 s; the smallest is 1.17 s. PASS.
+
+## A1 race run (target/pb2-accept-a1, A1 on, caution 3.5): RUN NOT PASSED, first failure
+
+| check | baseline (ph4) | A1 | verdict |
+|---|---|---|---|
+| pool gates | 33 of 33 | 33 of 33 | PASS |
+| workspace | pass | 784 passed, 0 failed | PASS |
+| 6B fixtures | 7 of 7 | **6 of 7: P6, 6 contact ticks** | **FAIL** |
+| 3. pace step at a stop, median | 1.14 s | 1.45 s | PASS (at least 0.8 s) |
+| 4. position swaps off the pit road | 62 | 63 | PASS |
+| 4. crossings within 1 s | 29.3% | **27.4%** | **FAIL** (at least 29.3%) |
+| crossings within 0.5 s (report) | 11.9% | 11.6% | report |
+| rear-end contacts, 24 races (report) | 1 | 0 | report |
+| per-race criteria failing (report) | 4 | 2 (c4) | report |
+
+**P6 evidence:**
+- Isolation: caution 0 gives 0 contact ticks; the braking saving or the throttle saving at 0 still give 6. So caution is the variable.
+- The per-tick trace (temporary, reverted) shows it does not act locally:
+  - it is stint lap 1, so both cars plan with about the same grip (0.900-0.914);
+  - car 9, in Pressure, is 8 m behind car 8 in the hairpin braking zone, 4.6 m/s faster, because car 8 started braking earlier;
+  - both brake at about 0.6, the gap closes from 8.0 to 0.3 m, and car 9 is in Avoiding with no side.
+- This is step 1 run 2's braking-zone case. Caution's small change only moves the race onto it.
+- The 5.5b floor misses it: the speeds were equal before the zone, and the closing arises inside it, from the lead braking earlier.
+
+**Crossings within 1 s:** with the skill gap kept instead of halving, the field spreads more over a stint, which lowers time within 1 s. This is a direct consequence of A1's aim.
+
+**State:** A1 is back to default **off**. The two rows are reported to the user. Both touch decisions already planned:
+- P6 is a zero-contact fixture, which stage C would turn into a rate;
+- the 1 s row conflicts with keeping the skill gap.
