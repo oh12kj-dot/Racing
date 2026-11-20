@@ -191,3 +191,52 @@ At 3.5, over six seeds (7-12):
 **State:** A1 is back to default **off**. The two rows are reported to the user. Both touch decisions already planned:
 - P6 is a zero-contact fixture, which stage C would turn into a rate;
 - the 1 s row conflicts with keeping the skill gap.
+
+## The user's decision on the 1 s row (2026-11-20)
+
+The user accepted the lower time within 1 s ("Accept it") as a consequence of keeping the skill gap. From here, crossings within 1 s are **reported, not judged**, for A1.
+
+## P6: the cause and the fix (Opus, preregistered 2026-11-20)
+
+**Evidence** (temporary per-tick trace of cars 8 and 9 with A1 on, reverted):
+- Car 9 follows car 8 at a 12 m bumper gap at 57 m/s (about 0.28 s centre to centre) into the hairpin.
+- At s 3124, just before the braking zone, car 9 enters **Avoiding** on car 8, with no lateral target, and stays there to the contact. Engagement is suppressed, so the Pressure law (and the 5.5b floor) is not in force.
+- In Avoiding the planner applies only the safety bound `v_S` (audit N5): `v_G` is Following-only. With the room `g - d0 - v tau` at 0, `v_S` equals the lead's perceived speed. The ego matches the lead's speed but never restores the gap.
+- Both cars drive the same speed at the same place through the braking zone. So the time gap stays about 0.28 s while the speed falls from 58 to 17 m/s, and the bumper gap shrinks from 12 m to 0: contact at the apex.
+- Car 8 brakes earlier than the track's point because its own bound is set by the car ahead of it.
+- A first candidate (the 5.5b floor also for a lead in a train) was tried and never fired, because Pressure was suppressed; reverted.
+
+**Fix (5.6, Opus gate, sim-driver):** in an avoidance with **no lateral target** (braking only: the ego cannot go round), the gap law `v_G` also applies. An avoidance with a side to go to keeps N5 (`v_S` alone). Switch: `World::set_gap_law_braking_avoidance_enabled`; off is bitwise the previous driver. Unit test `the_gap_law_holds_in_a_braking_only_avoidance_with_the_switch_on`.
+
+**Discriminating check, done:** P6 with A1 on: 6 contact ticks without the fix, **0** with it (fixture passes).
+
+**Race run (target/pb2-accept-a1b), A1 and 5.6 both on by default:**
+- pool gates 33 of 33;
+- workspace passes, apart from digest pins that move with the default change (each re-pinned only with the evidence that it moves for this reason alone);
+- 6B fixtures 7 of 7, P6 0 contact ticks;
+- the pace step at a stop, median, at least 0.8 s;
+- position swaps off the pit road at least 62;
+- report: crossings within 1 s and 0.5 s, rear-end contacts, per-race criteria.
+
+If it passes, both switches stay on by default and an independent Opus audit follows (frozen crate). If it fails, the stop rule applies.
+
+### Run target/pb2-accept-a1b (A1 + 5.6): RUN NOT PASSED
+
+| check | A1 run | A1 + 5.6 | verdict |
+|---|---|---|---|
+| pool gates | 33 of 33 | **30 of 33**: criteria 2/11/12 on the pairs (strategy 3, control 1), all strategy arms (3 of 12), peaks > 8 m (strategy 8, control 1) | **FAIL** |
+| P6 | 6 contact ticks | 0 | PASS |
+| workspace | pass | `blue_flag_transport` pins (3) move | expected move, not yet checked |
+
+New incidents in races 4, 8, 9, 11 (all). Traces (runner `PB2_TRACE`, read-only):
+- **Race 11, car 12:** in a braking-only avoidance behind a much slower car 7, 5.6's `v_G` is 18 m/s at 56 m/s (the full gap law at a small gap asks for an emergency stop; `v_S` was 36.7). It brakes hard in the corner and runs off. **5.6 acting directly.**
+- **Race 4, car 10:** already sliding in an avoidance, steering at full lock; the same pattern.
+- **Race 9, car 6:** a different case, without 5.6 acting locally. Car 21 (in Pressure on car 20) moves onto its corner line while car 6, about 6 m/s faster, is beside and just behind it. Car 6 runs off. Recorded as a known weakness for stage B (a defender's awareness of a car alongside).
+
+**Two failures of the A1 race contract: design review (Opus).** A1 itself (the solo criteria, swaps, the stop step) holds in both runs. Both failures come from close-following mechanics that the changed race histories reach. 5.6's cause analysis stands: a braking-only avoidance has no way to reopen the gap. Its size was wrong. The full gap law is a regulator for Following, not a target for an emergency.
+
+**5.7 (replaces 5.6):** in a braking-only avoidance, the target is `max(v_G, v_lead - 3 m/s)` (`AVOID_GAP_OPEN_MPS`), still under `v_S`. The gap reopens at up to 3 m/s, about the closing P6 builds, and never by an emergency stop. P6 with 5.7: 0 contact ticks (passes). Run target/pb2-accept-a1c with the checks of 5.6.
+
+### Run target/pb2-accept-a1c (A1 + 5.7): pool 33 of 33, 6B fixtures 7 of 7 (P6 passes), procedure 9 of 9, rejoin 3 of 3, C8 pass
+
+Open (not yet done): the three `blue_flag_transport` digest pins fail (to be checked that they move only with the two switches, then re-pinned); swaps, the stop step and the crossings to be read from the races; the independent Opus audit (frozen crate). Both switches are on by default in this commit.

@@ -366,6 +366,9 @@ pub struct Planner {
     late_braking: Option<f64>,
     /// Overtaking v3 A1: the tyre-saving level 0..1 (0 is bitwise the previous planner).
     tyre_save: f64,
+    /// Overtaking v3 A1 race run (P6): the gap law also holds in an avoidance with no lateral
+    /// target (a braking-only avoidance), where the ego cannot go round the car ahead.
+    gap_law_braking_avoidance: bool,
     /// Overtaking v2 6.33 L (behind the overtaking switch; default false, bitwise).
     fast_transition: bool,
     /// The parts of the free target of the latest update (read-only telemetry, overtaking v2):
@@ -447,6 +450,11 @@ impl Planner {
         } else {
             N_PREVIEW
         }
+    }
+
+    /// Overtaking v3 A1 race run (P6): see `gap_law_braking_avoidance`.
+    pub(crate) fn set_gap_law_braking_avoidance(&mut self, enabled: bool) {
+        self.gap_law_braking_avoidance = enabled;
     }
 
     /// Overtaking v3 A1: the tyre-saving level for the next update (0..1).
@@ -826,6 +834,20 @@ impl Planner {
         let v_gap = match interaction.lead {
             // Overtaking v2 S4 (docs/overtaking-v2.md 6.15): with the floor set, the gap law never
             // asks for less than the lead's own speed.
+            // Overtaking v3 A1 race run (5.7): in a braking-only avoidance the gap law opens the
+            // gap at most `AVOID_GAP_OPEN_MPS` below the lead's speed (the full law can ask for
+            // an emergency stop at a small gap).
+            Some(lead)
+                if self.gap_law_braking_avoidance
+                    && intent.mode == DriverMode::Avoiding
+                    && intent
+                        .avoidance
+                        .is_some_and(|a| a.lateral_target.is_none()) =>
+            {
+                law.speed(&lead, v)
+                    .max(lead.speed - AVOID_GAP_OPEN_MPS)
+                    .max(0.0)
+            }
             Some(lead) if intent.mode == DriverMode::Following => {
                 let v_g = law.speed(&lead, v).max(0.0);
                 if self.gap_floor_at_lead {
@@ -923,6 +945,10 @@ impl Planner {
         }
     }
 }
+
+/// Overtaking v3 A1 race run (5.7): the most a braking-only avoidance asks below the lead's
+/// speed to reopen the gap [m/s].
+pub(crate) const AVOID_GAP_OPEN_MPS: f64 = 3.0;
 
 /// Overtaking v3 A1: the share of the deliverable braking a fully tyre-saving driver gives up.
 pub(crate) const BRAKE_SAVE: f64 = 0.10;
@@ -1269,6 +1295,52 @@ mod interaction_law_tests {
             let v = plan(&fx, mode, &ia).v_target;
             assert_eq!(v.to_bits(), free.to_bits(), "{mode:?}: no v_G, no v_S");
         }
+    }
+
+    /// Overtaking v3 A1 race run (P6): with the switch on, the gap law also holds in an
+    /// avoidance with no lateral target (braking only), and not in one with a side to go to.
+    #[test]
+    fn the_gap_law_holds_in_a_braking_only_avoidance_with_the_switch_on() {
+        let fx = fx();
+        let ia = with_lead();
+        let v_g = GapLaw { h: 0.6 }.speed(&ia.lead.unwrap(), V);
+        let run = |on: bool, lateral_target: Option<f64>| {
+            let intent = DriverIntent {
+                mode: DriverMode::Avoiding,
+                target_gap: 0.6,
+                avoidance: Some(crate::decision::AvoidanceRequest { lateral_target }),
+            };
+            let perceived = PerceivedSelf {
+                s: S,
+                t: fx.trajectory.t_at(S),
+                speed: V,
+                within_limits: true,
+                ..PerceivedSelf::zeroed()
+            };
+            let mut p = Planner::new();
+            p.set_gap_law_braking_avoidance(on);
+            p.update(
+                &intent,
+                &perceived,
+                &fx.trajectory,
+                &fx.corridor,
+                &fx.speed_profile,
+                &fx.track,
+                &fx.envelope,
+                &DriverModel::balanced(),
+                0.7,
+                &ia,
+                &GapLaw { h: 0.6 },
+                0.0,
+            )
+            .v_target
+        };
+        let free = plan(&fx, DriverMode::FreeAir, &Interaction::none(8.0, 0.4)).v_target;
+        let want = v_g.max(ia.lead.unwrap().speed - AVOID_GAP_OPEN_MPS);
+        assert!(want < free, "the scenario binds");
+        assert!((run(true, None) - want).abs() < 1e-9, "braking only: the bounded v_G binds");
+        assert_eq!(run(true, Some(1.0)).to_bits(), free.to_bits(), "a side to go to: no v_G");
+        assert_eq!(run(false, None).to_bits(), free.to_bits(), "switch off: bitwise N5");
     }
 
     /// N3: the fail-open cap keeps the speed target at or below the perceived speed.

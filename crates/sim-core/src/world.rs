@@ -255,6 +255,7 @@ pub struct World {
     pressure_mistakes_enabled: bool,
     pressure_hold_enabled: bool,
     tyre_skill_enabled: bool,
+    gap_law_braking_avoidance: bool,
     /// Consumables (tyre heat/wear, fuel; Phase 6A). `None` (default) leaves the World
     /// bitwise as before: no `VehicleInit`, no dash, no profile family.
     consumables: Option<ConsumablesConfig>,
@@ -312,7 +313,8 @@ impl World {
             attack_commits_enabled: false,
             pressure_mistakes_enabled: false,
             pressure_hold_enabled: true,
-            tyre_skill_enabled: false,
+            tyre_skill_enabled: true,
+            gap_law_braking_avoidance: true,
             consumables: None,
             dash_held: Vec::new(),
             families: Vec::new(),
@@ -706,6 +708,16 @@ impl World {
         }
     }
 
+    /// Overtaking v3 A1 race run (P6, `docs/overtaking-v3-step4.md`): every driver's gap law
+    /// also holds in an avoidance with no lateral target (braking only). Default `false`;
+    /// `false` is bitwise the behaviour before. Applies to drivers spawned before and after.
+    pub fn set_gap_law_braking_avoidance_enabled(&mut self, enabled: bool) {
+        self.gap_law_braking_avoidance = enabled;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_gap_law_braking_avoidance_enabled(enabled);
+        }
+    }
+
     /// Overtaking v3 A1 (`docs/overtaking-v3-step4.md`): tyre management and reading the wear
     /// in every driver's grip belief. **Default `false`** (not yet passing its checks); `false` is
     /// bitwise the behaviour before.
@@ -901,6 +913,7 @@ impl World {
             d.set_pressure_mistakes_enabled(self.pressure_mistakes_enabled);
             d.set_pressure_hold_enabled(self.pressure_hold_enabled);
             d.set_tyre_skill_enabled(self.tyre_skill_enabled);
+            d.set_gap_law_braking_avoidance_enabled(self.gap_law_braking_avoidance);
         }
         let id = VehicleId(self.vehicles.len());
         self.vehicles.push(VehicleEntry {

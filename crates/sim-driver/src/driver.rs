@@ -1583,6 +1583,11 @@ impl Driver {
     pub fn set_tyre_skill_enabled(&mut self, enabled: bool) {
         self.tyre_skill_enabled = enabled;
     }
+    /// Overtaking v3 A1 race run (P6, `docs/overtaking-v3-step4.md`): the gap law also holds in
+    /// an avoidance with no lateral target. Default off; off is bitwise the previous driver.
+    pub fn set_gap_law_braking_avoidance_enabled(&mut self, enabled: bool) {
+        self.planner.set_gap_law_braking_avoidance(enabled);
+    }
 
     /// Overtaking v2 6.36 1c (read-only telemetry): `(release_predicted, v_X, mirror pair, lead
     /// id before C1)` of the latest update.
