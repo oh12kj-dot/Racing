@@ -1699,6 +1699,17 @@ impl Driver {
     /// bitwise the previous driver.
     pub fn set_corner_mistakes_enabled(&mut self, enabled: bool) {
         self.corner_mistakes_enabled = enabled;
+        // Switched off mid-race: an active mistake ends now (audit 2026-11-22, finding 1), or
+        // the planner would keep its scales for the rest of the race.
+        if !enabled {
+            self.cm_active = None;
+            self.planner.set_mistake_brake_scale(None);
+            self.planner.set_mistake_speed_scale(None);
+        }
+    }
+    /// Overtaking v3 A2: whether a corner mistake's planner scales are set (read-only).
+    pub fn corner_mistake_active(&self) -> bool {
+        self.planner.mistake_scales_set()
     }
     /// A2 corner mistakes made so far (read-only telemetry).
     pub fn corner_mistakes(&self) -> u32 {
@@ -2050,5 +2061,28 @@ mod pressure_gap_floor_tests {
         // Elsewhere nothing changes, bitwise.
         assert_eq!(pressure_gap_with_floor(0.15, false, 0.35).to_bits(), 0.15f64.to_bits());
         assert_eq!(pressure_gap_with_floor(H_TOW_S, false, 0.35), H_TOW_S);
+    }
+}
+
+#[cfg(test)]
+mod corner_mistake_switch_tests {
+    use super::*;
+
+    /// Audit 2026-11-22 finding 1: switching corner mistakes off mid-race ends an active mistake.
+    #[test]
+    fn switching_corner_mistakes_off_clears_an_active_mistake() {
+        let params = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt_proto_a.spec.json"
+        ))
+        .expect("bundled spec");
+        let mut d = Driver::new(DriverModel::balanced(), &params, Rng::from_seed(3)).expect("model valid");
+        d.set_corner_mistakes_enabled(true);
+        d.cm_active = Some((CornerMistake::Overslow(0.8), u32::MAX));
+        d.planner.set_mistake_speed_scale(Some(0.8));
+        d.planner.set_mistake_brake_scale(Some(1.2));
+        assert!(d.corner_mistake_active());
+        d.set_corner_mistakes_enabled(false);
+        assert!(!d.corner_mistake_active());
+        assert!(d.cm_active.is_none());
     }
 }

@@ -1,17 +1,18 @@
 # HANDOFF.md — 現在状態
 
-更新: 2026-11-21。作業場所: C:\AI\App_Dev\Racing。
+更新: 2026-11-22。作業場所: C:\AI\App_Dev\Racing。
 更新開始HEAD: 6d505d0。文書自身のcommitは git log -1 で確認。
 
 ## 再開点
 
-**追い抜き v3 の段階 A1（タイヤが減っても腕の差が残る）は完了、既定でオン（ユーザー判断 2026-11-21「Accept, turn on」）。次は計画（[docs/overtaking-v3-plan.md](docs/overtaking-v3-plan.md)、ユーザー合意済み）の A2: 現実的な大きさのミス（単独でも、プレッシャー下でも）。** 詳細は [docs/overtaking-v3-step4.md](docs/overtaking-v3-step4.md)。
-- A1: 腕の劣る人ほど減ったタイヤを慎重に読む（caution 3.5）、タイヤ管理の上手い人は熱いときにトラクションとブレーキを控える（`World::set_tyre_skill_enabled`、既定 true）。1 台走行で遅い人と速い人の差の割合 0.50→0.94。
-- 5.8（P6 の追突の修正）: 横に逃げる先がない回避で、この先のコーナーまで今の時間差のまま減速すると車間がなくなるときだけ、前の車より最大 3 m/s 下まで落とす（`World::set_gap_law_braking_avoidance_enabled`、既定 true）。5.6（いつも通常の車間に戻す）は急ブレーキ事故、5.7（条件なしで 3 m/s 下）は 1 レース約 2,000 回働いて詰めを削り、どちらも不合格。
-- run a1d（target/pb2-accept-a1d）: プール 33/33、6B 7/7（P6 接触 0）、手順 9/9、復帰 3/3、C8、workspace 785/0、ピット直後のペース差 1.43 s。不合格のまま受け入れた行: 順位の入れ替わり 59 < 62（同じ種で −0.16 ± 0.36/レース）、1 s 以内の割合 27.2 % < 29.3 %（ユーザーが報告のみと決定）。
-- 独立 Opus 監査 APPROVED WITH NOTES（ブロッキングなし、step4 末尾）。
-- 段階 B の既知の弱点: 速い車が斜め後ろに並んでいるのに、遅い車が自分のラインへ寄って接触する（a1b の race 9）。守る側が横の車に気づかない。
-- 計測: runner `PB2_TYRESKILL`、`PB2_AVOIDGAP`、`PB2_AVOIDLOG`（`tools/overtaking_avoidgap.py`）、`tools/overtaking_step1.py`（入れ替わり・車間）、`tools/overtaking_step0.py <dir>`（ピット直後のペース差）。
+**追い抜き v3 の段階 A2（現実的な大きさのコーナーのミス）と段階 C（事故の基準を実際のレースの発生率に）は完了。ミスは既定でオン（ユーザー判断 2026-11-22「Turn them on」）。次は計画（[docs/overtaking-v3-plan.md](docs/overtaking-v3-plan.md)）の A3（スタート）、そのあと B1-B3。** 詳細は [docs/overtaking-v3-step5.md](docs/overtaking-v3-step5.md)。
+- A2: ブレーキ区間の入口で、減速しすぎ（目標速度を 0.74〜0.92 倍、区間の終わり +1.5 s まで）かブレーキの遅れ（区間の長さで縮める）が起きる。頻度は `error_rate`・`consistency`・タイヤの減り・プレッシャーで上がる。乱数は原因だけ（専用の流れ `corner_mistake`）。`World::set_corner_mistakes_enabled`、既定 true。1 台走行で 0.5〜2 s 遅い周は 3.8〜9.4 %（IMSA VIR 2026 GT3 の範囲内）。
+- 段階 C: 事故の行を 2026 GTWC Europe Sprint 10 レース（公式のスチュワード裁定と結果）の発生率を 22 台に換算して判定（ユーザー判断「Use real rates」）。責任のある接触 1 レース 4 件以下・平均 2.0 以下、8 m を超えるコースアウト 1 レース 2 以下・平均 1.06 以下、リタイア平均 2.0 以下。Beached の車はリタイア扱い。スピンでピット路面を横切った車は事故として記録（ユーザー判断「事故として進めて」）。
+- 修正: 運営の「動かない車」の予備ルールを 60 s → 120 s（グラベルで絡んだ 2 台が Beached 判定の前にリタイアされ、記録が残らなかった）。
+- run a2d（target/pb2-accept-a2d、`PB2_CMISTAKE=1`）: RUN PASS、プール 38/38、6B 7、手順 9、fixtures 3、C8、workspace 786/0。入れ替わり 64（A1 59）、追突 2。報告のみ: リタイア 1 レース 0.08 台（現実 2.0）。
+- 独立 Opus 監査 APPROVED WITH NOTES。指摘 1（途中でオフにしてもミスが残る）は修正済み。残りの注記（step5 末尾）: 続くコーナーで減速しすぎが延びる、ピット入口などでもミスが出る、減速しすぎの上限が「計画速度」でなく区間の制限速度。
+- 計測: runner `PB2_CMISTAKE`（今は既定オンなので不要）、`PB2_REJOIN_D1_SPEC=t0,t1,every,cars`。
+- 既定オンで task4_4 の 3 つのハッシュを再固定（オフなら前の値に戻る）。
 
 **追い抜き v2 は停止（ユーザー判断 2026-11-17、契約 [docs/overtaking-v2.md](docs/overtaking-v2.md) §6.51）。次のフェーズは未定で、ユーザーが決める。**
 - 最終結論 F2: Pressure の車間 12-21 m からは、Pro/Am のブレーキ差でも前の車のターンイン（`s_d`）までに M（ミラー位置）に届かない。§6.50 の切り分け（TI と conflict-station abort の 2 つの期限。両方外すと M は `s_d` の後で、接触・はみ出しの行が落ちる）と一致。目標（1 レース 4-40 回）は未達。

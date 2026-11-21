@@ -316,7 +316,7 @@ impl World {
             pressure_hold_enabled: true,
             tyre_skill_enabled: true,
             gap_law_braking_avoidance: true,
-            corner_mistakes_enabled: false,
+            corner_mistakes_enabled: true,
             consumables: None,
             dash_held: Vec::new(),
             families: Vec::new(),

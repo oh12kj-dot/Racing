@@ -466,6 +466,11 @@ impl Planner {
         self.mistake_speed_scale = scale;
     }
 
+    /// Overtaking v3 A2: whether either mistake scale is set.
+    pub(crate) fn mistake_scales_set(&self) -> bool {
+        self.mistake_speed_scale.is_some() || self.mistake_brake_scale.is_some()
+    }
+
     /// Overtaking v3 A2: see `mistake_brake_scale`.
     pub(crate) fn set_mistake_brake_scale(&mut self, scale: Option<f64>) {
         self.mistake_brake_scale = scale;

@@ -257,4 +257,21 @@ misuse list empty.
 - Swaps off the pit road 64 (A1 59); line gap median 1.38 s; rear-end contacts 2 (A1 1).
 - Information: retirements 0.08 a race and contact incidents of any size 2.92 a race; real races
   retire far more cars (2.0 a race).
-- Mistakes stay default off until the user decides.
+- The user (2026-11-22): "Turn them on". `corner_mistakes_enabled` default true; task4_4's
+  three hashes re-frozen (with the switch off the previous values return).
+
+## 10. Independent Opus audit: APPROVED WITH NOTES (no blocking finding)
+
+- No invariant violation; switch off is bitwise the old driver; the new stream is a pure derive;
+  no env reads, HashMaps or clocks in sim-driver; the T-AI-04 clamp stays last; all scales finite.
+- 1 (fixed): switched off mid-race, an active mistake kept the planner scales for the rest of
+  the race. `Driver::set_corner_mistakes_enabled(false)` now clears them; unit test
+  `switching_corner_mistakes_off_clears_an_active_mistake`.
+- 2 (open): an over-slowed corner whose 1.5 s tail reaches the next zone covers that zone too, and
+  no new draw happens there; a one-station gap in the profile's slowing ends a late brake early.
+- 3 (open): mistakes are drawn under a pit call, a retire stop, a rejoin and a blue flag too; a
+  late brake at the pit entry adds a little risk of running wide there.
+- 4 (open, wording): late braking replaces the braking skill (drops its lerp and the tyre-save
+  factor); an over-slowed corner caps at the profile limit times f, not at the driver's own
+  planned speed, so for a low-skill driver it is a little weaker than "planned speed" says. The
+  calibration (section 5) was measured with this code.
