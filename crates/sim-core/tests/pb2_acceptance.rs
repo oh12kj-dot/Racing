@@ -932,6 +932,8 @@ const C6_REAL_CONTACT_MEAN_MAX: f64 = 2.0;
 const C6_REAL_DEEP_RACE_MAX: f64 = 2.0;
 const C6_REAL_DEEP_MEAN_MAX: f64 = 1.06;
 const C6_WIDE_RACE_MAX: usize = 6;
+/// Stage C: retirements (each a Beached car, criterion 7: at most 3 a race) [a race].
+const C6_REAL_RETIRE_MEAN_MAX: f64 = 2.0;
 
 /// Stage C: the simulator's at-fault contacts in a race (see `C6_REAL_CONTACT_RACE_MAX`).
 fn c6_at_fault(r: &C6Race) -> f64 {
@@ -972,6 +974,12 @@ fn c6_real_rows(races: &[&C6Race], planned: usize, complete: bool) -> Vec<(Strin
         format!("stopped or crashed cars (peak > 8 m) a race, mean <= {C6_REAL_DEEP_MEAN_MAX} (real, stage C)"),
         sd / n <= C6_REAL_DEEP_MEAN_MAX,
         format!("{sd} in {} races{}", races.len(), if complete { "" } else { " so far" }),
+    ));
+    let sr = sum(&|r| r.retired);
+    out.push((
+        format!("retirements a race, mean <= {C6_REAL_RETIRE_MEAN_MAX} (real, stage C)"),
+        sr / n <= C6_REAL_RETIRE_MEAN_MAX,
+        format!("{sr} in {} races{}", races.len(), if complete { "" } else { " so far" }),
     ));
     let ww = races.iter().map(|r| c6_wide(r)).max().unwrap_or(0);
     out.push((
@@ -1083,16 +1091,19 @@ fn c6_certain_fails_d(d: &C6Design, get: &dyn Fn(u64, &str) -> Option<C6Race>) -
     if open != 0.0 {
         fail("episodes open at the finish, not Beached (zero)", format!("{open}"));
     }
-    let serious = |r: &C6Race| r.beached + r.long > 0.0;
+    // Stage C: with the controls a Beached car is a retirement (judged by criterion 7 and the
+    // real retirement rate); only an episode over 60 s stays here.
+    let serious = |r: &C6Race| if d.ctl { r.long > 0.0 } else { r.beached + r.long > 0.0 };
+    let (n1, n2) = if d.ctl { ("races with an episode over 60 s (stage C: a Beached car is a retirement)", "over 60 s on the pairs (stage C)") } else { ("races with a Beached car or an episode over 60 s (relaxed, P1)", "Beached or over 60 s on the pairs (relaxed, P1)") };
     let zs = arms.iter().filter(|r| serious(r)).count();
     if zs as f64 > 2.0 * d.ea {
-        fail("races with a Beached car or an episode over 60 s (relaxed, P1)", format!("{zs} of {n_arms}"));
+        fail(n1, format!("{zs} of {n_arms}"));
     }
     let zp = all.iter().filter(|x| serious(&x.1)).count();
     let zc = none.iter().filter(|r| serious(r)).count();
     if zp as f64 > (zc + m_ctl) as f64 + 1.0 * d.ep {
         fail(
-            "Beached or over 60 s on the pairs (relaxed, P1)",
+            n2,
             format!("strategy {zp}, control {zc} ({m_ctl} to run)"),
         );
     }
@@ -1236,7 +1247,10 @@ fn c6_certain_fails_d(d: &C6Design, get: &dyn Fn(u64, &str) -> Option<C6Race>) -
 }
 
 /// The rows `c6_certain_fails` judges (their pool names).
-const C6_JUDGED: [&str; 31] = [
+const C6_JUDGED: [&str; 34] = [
+    "races with an episode over 60 s (stage C: a Beached car is a retirement)",
+    "over 60 s on the pairs (stage C)",
+    "retirements a race, mean <= 2 (real, stage C)",
     "at-fault contacts in a race <= 4 (real, stage C)",
     "at-fault contacts a race, mean <= 2 (real, stage C)",
     "stopped or crashed cars (peak > 8 m) in a race <= 2 (real, stage C)",
@@ -1907,16 +1921,18 @@ fn c6_pool_rows_d(d: &C6Design, get: &dyn Fn(u64, &str) -> C6Race) -> (Vec<(Stri
     // the seventh acceptance on): Beached and over-60 s become a race rate; open stays zero.
     let open: f64 = arms.iter().map(|r| r.open).sum();
     row("episodes open at the finish, not Beached (zero)", open == 0.0, format!("{open}"));
-    let serious = |r: &C6Race| r.beached + r.long > 0.0;
+    // Stage C: see `c6_certain_fails_d`.
+    let serious = |r: &C6Race| if d.ctl { r.long > 0.0 } else { r.beached + r.long > 0.0 };
+    let (n1, n2) = if d.ctl { ("races with an episode over 60 s (stage C: a Beached car is a retirement)", "over 60 s on the pairs (stage C)") } else { ("races with a Beached car or an episode over 60 s (relaxed, P1)", "Beached or over 60 s on the pairs (relaxed, P1)") };
     let zs = arms.iter().filter(|r| serious(r)).count();
     row(
-        "races with a Beached car or an episode over 60 s (relaxed, P1)",
+        n1,
         zs as f64 <= 2.0 * d.ea,
         format!("{zs} of {}", arms.len()),
     );
     let (zp, zc) = (all.iter().filter(|r| serious(r)).count(), none.iter().filter(|r| serious(r)).count());
     row(
-        "Beached or over 60 s on the pairs (relaxed, P1)",
+        n2,
         zp as f64 <= zc as f64 + 1.0 * d.ep,
         format!("strategy {zp}, control {zc}"),
     );
@@ -2241,7 +2257,7 @@ fn stage_c_real_rows_fail_beyond_the_real_rates() {
     // At the bounds: a race with 3 rear-end runs and blue-flag contact (4), one with 2 deep; mean
     // contacts 2.0 and deep 1.0 over 4 races.
     let ok = [race(3.0, 7.0, 2.0), race(4.0, 0.0, 2.0), race(0.0, 0.0, 0.0), race(0.0, 0.0, 0.0)];
-    assert_eq!(judge(&ok), vec![true; 5]);
+    assert_eq!(judge(&ok), vec![true; 6]);
     // A race with 5 at-fault contacts fails the worst-race row.
     let five = [race(4.0, 1.0, 0.0), race(0.0, 0.0, 0.0), race(0.0, 0.0, 0.0)];
     assert_eq!(judge(&five)[0], false);
@@ -2251,4 +2267,8 @@ fn stage_c_real_rows_fail_beyond_the_real_rates() {
     // 3 deep excursions in a race, and a mean above 1.06.
     let deep = [race(0.0, 0.0, 3.0), race(0.0, 0.0, 0.0)];
     assert_eq!(judge(&deep)[2..4], [false, false]);
+    // Retirements: 2.0 a race passes, more fails.
+    let ret = |n: f64| C6Race { retired: n, ..Default::default() };
+    assert!(judge(&[ret(3.0), ret(1.0)])[4]);
+    assert!(!judge(&[ret(3.0), ret(2.0)])[4]);
 }

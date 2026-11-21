@@ -212,3 +212,32 @@ Run a2c re-judged: every stage C row passes (at-fault contacts worst 1, 6 in 24 
 together and stranded to the finish, criterion 7) and race 4 all (an uncalled car on the pit lane
 over 2 s, criterion 6). Information: retirements 0.08 a race (real 2.0); contact incidents of any
 size 2.92 a race.
+
+### Stage C: the stranded pair (race 6 none), cause and fix
+
+- Replayed with the corner mistakes on (`PB2_CMISTAKE=1`, new runner switch), traced with
+  `PB2_REJOIN_D1_SPEC=t0,t1,every,cars` (new) and a temporary print in the rejoin (reverted).
+- Cars 20 and 21 leave the track together after side contact (s 86-148) and end nose to nose in
+  the gravel at s 165-171: car 20 at -155 deg pushes with throttle, car 21 brakes (the gravel
+  brake exception: a car overlapping ahead within 15 m). Neither moves.
+- The gravel law would beach both at the end of their second 30 s Crawl (d_in < 0.3 m, so the
+  first Crawl does not beach): about 71 s after the stop. The runner's race-control stall
+  fallback (`retire_stall_ticks` 3600, 60 s) retired them first, at about 59 s. A retired car
+  is held, its Driver no longer runs, so the Beached latch never fired: criterion 7 "retired
+  without a Beached record", criterion 11 "open at the finish", criterion 12 "stopped off track".
+- Fix (runner only): `retire_stall_ticks` 7200 (120 s), longer than the gravel law's worst case.
+  Replay: car 21 Beached at tick 28702, car 20 at 28764, both recorded DNFs; criteria 7 and 11 pass.
+- The per-race REJOIN-fix rows of criterion 12 (rear-axle g >= 0.90 at the Crawl, more than one
+  Beached car, a stop over 45 s before the flag) still list the pair: they assumed a Beached car
+  is trapped by worn tyres, not by another car. They are not pool gates under stage C.
+- Under stage C a Beached car is a retirement: the pool rows "races with a Beached car or an
+  episode over 60 s" and "Beached or over 60 s on the pairs" keep only the episodes over 60 s
+  (option 2), and a new row bounds retirements at the real mean (2.0 a race); criterion 7
+  (at most 3 a race, each Beached) stays hard.
+
+### Stage C: the uncalled car on the pit lane (race 4 all), open
+
+Car 20 spins near the pit exit at s 190-205 (heading to 180 deg, rolling backwards), and while its
+rejoin is active it crosses the pit surface (t 9-16, s 199-250) for about 5 s before it rejoins.
+Criterion 6 (a hard row: "lane only for called cars") counts it as an uncalled car on the lane.
+Excluding a car whose rejoin is active would relax a hard row: the user's decision.

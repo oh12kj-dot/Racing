@@ -97,7 +97,12 @@ fn race_config() -> RaceConfig {
         sim_dt: sim_core::SIM_DT,
         countdown_ticks: 120,
         total_laps: 1_000_000,
-        retire_stall_ticks: 3600,
+        // Race control's stall fallback (no 0.5 m of progress for 120 s). It must not fire
+        // before the gravel law's own end: a stuck car starts its first Crawl after the 10 s stuck
+        // window and beaches at the latest at the end of its second 30 s Crawl (about 71 s). At
+        // 60 s the fallback retired two cars tangled in a gravel trap first, which froze them
+        // without a Beached record (run a2c, race 6 none, cars 20 and 21: stage C section).
+        retire_stall_ticks: 7200,
         retire_stall_ds: 0.5,
     }
 }
@@ -742,6 +747,16 @@ impl RejoinD1 {
 
     /// `tick` is the pre-step tick; the state is the one after the step.
     fn observe(&mut self, world: &World, tick: u64) {
+        // `PB2_REJOIN_D1_SPEC` = "t0,t1,every,car,car,...": these rows instead of the fixed ones.
+        if let Ok(spec) = std::env::var("PB2_REJOIN_D1_SPEC") {
+            let v: Vec<u64> = spec.split(',').map(|x| x.parse().unwrap()).collect();
+            if tick >= v[0] && tick <= v[1] && tick % v[2] == 0 {
+                for &c in &v[3..] {
+                    self.lines.push(format!("S {}", Self::row(world, c as usize, tick)));
+                }
+            }
+            return;
+        }
         if (132100..=132400).contains(&tick) {
             self.lines.push(format!("G {}", Self::row(world, 22, tick)));
         }
@@ -1701,6 +1716,10 @@ pub fn run(opts: &RunOptions) -> RunResult {
     // Overtaking v3 A1: `PB2_NOTYRESKILL = 1` turns the tyre skill off (comparison only).
     if std::env::var("PB2_NOTYRESKILL").as_deref() == Ok("1") {
         world.set_tyre_skill_enabled(false);
+    }
+    // Overtaking v3 A2 (exploration only): `PB2_CMISTAKE = 1` turns the corner mistakes on.
+    if std::env::var("PB2_CMISTAKE").as_deref() == Ok("1") {
+        world.set_corner_mistakes_enabled(true);
     }
     // Overtaking v3 step 1 (exploration only): `PB2_PHOLD = 1` turns the Pressure hold on
     // (docs/overtaking-v3-step1.md section 5).
