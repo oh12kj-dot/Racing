@@ -275,3 +275,10 @@ misuse list empty.
   factor); an over-slowed corner caps at the profile limit times f, not at the driver's own
   planned speed, so for a low-skill driver it is a little weaker than "planned speed" says. The
   calibration (section 5) was measured with this code.
+
+## 11. Correction (2026-11-22): the field is 24 cars, not 22
+
+The stage C scaling used 22 cars by mistake; the races run 24 (`id::CARS`). Factor 24 / 41.7:
+at-fault contacts mean 2.19 (worst 4.6, the row stays at most 4 a race), stopped or crashed cars
+mean 1.15 (worst 1.7, the row stays at most 2), retirements mean 2.19. Every bound is the same or
+looser than the 22-car one, so run a2d (which passed the stricter bounds) also passes these.

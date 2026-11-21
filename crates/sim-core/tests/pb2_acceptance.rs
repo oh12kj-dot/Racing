@@ -916,24 +916,25 @@ fn c6_pit_limits(stops: u32) -> [u32; 5] {
 // incident rows are judged against real GT3 sprint races instead of near zero. Source: the
 // official stewards' decisions and final classifications of the ten 60-minute races of the 2026
 // GT World Challenge Europe Sprint Cup (Brands Hatch, Misano, Magny-Cours, Zandvoort, Barcelona;
-// 41.7 starters on average), scaled to the simulator's 22 cars (x 22 / 41.7):
+// 41.7 starters on average), scaled to the simulator's 24 cars (x 24 / 41.7; first written for
+// 22 cars by mistake, corrected 2026-11-22):
 // - at-fault contacts (collisions and forcing off penalised by the stewards, a lower bound of
-//   all contacts): 38 in 10 races, 1 to 8 a race -> mean 2.0, worst 4.2;
+//   all contacts): 38 in 10 races, 1 to 8 a race -> mean 2.19, worst 4.6;
 // - safety-car and full-course-yellow periods (a car stopped, crashed or beached): 18 in 9 races,
-//   0 to 3 a race -> mean 1.06, worst 1.6;
-// - retirements: 38 of 417 starters (9.1 %) -> 2.0 a race, worst 6 -> 3.2 (criterion 7, at most 3,
+//   0 to 3 a race -> mean 1.15, worst 1.7;
+// - retirements: 38 of 417 starters (9.1 %) -> 2.19 a race, worst 6 -> 3.5 (criterion 7, at most 3,
 //   is inside it and stays a hard row).
 // The simulator's at-fault contacts are the rear-end runs (criterion 2) plus one for a race with
 // attributable blue-flag contact (criterion 4); its stopped or crashed cars are the excursion
 // episodes with a peak beyond 8 m (criterion 12). Wide runs (criterion 11, at most 6 outside the
 // pit entry) are far fewer than the real track-limit breaches and keep their bound.
 const C6_REAL_CONTACT_RACE_MAX: f64 = 4.0;
-const C6_REAL_CONTACT_MEAN_MAX: f64 = 2.0;
+const C6_REAL_CONTACT_MEAN_MAX: f64 = 2.19;
 const C6_REAL_DEEP_RACE_MAX: f64 = 2.0;
-const C6_REAL_DEEP_MEAN_MAX: f64 = 1.06;
+const C6_REAL_DEEP_MEAN_MAX: f64 = 1.15;
 const C6_WIDE_RACE_MAX: usize = 6;
 /// Stage C: retirements (each a Beached car, criterion 7: at most 3 a race) [a race].
-const C6_REAL_RETIRE_MEAN_MAX: f64 = 2.0;
+const C6_REAL_RETIRE_MEAN_MAX: f64 = 2.19;
 
 /// Stage C: the simulator's at-fault contacts in a race (see `C6_REAL_CONTACT_RACE_MAX`).
 fn c6_at_fault(r: &C6Race) -> f64 {
@@ -996,7 +997,7 @@ fn c6_real_info(races: &[&C6Race]) -> String {
     let ret: f64 = races.iter().map(|r| r.retired).sum();
     let inc: f64 = races.iter().map(|r| r.contact_incidents).sum();
     format!(
-        "INFO stage C, a race (real GT3 sprint, 22 cars): retirements {:.2} (real 2.0); contact incidents of any size {:.2} (real penalised ones alone 2.0)",
+        "INFO stage C, a race (real GT3 sprint, 24 cars): retirements {:.2} (real 2.19); contact incidents of any size {:.2} (real penalised ones alone 2.19)",
         ret / n,
         inc / n
     )
@@ -1250,11 +1251,11 @@ fn c6_certain_fails_d(d: &C6Design, get: &dyn Fn(u64, &str) -> Option<C6Race>) -
 const C6_JUDGED: [&str; 34] = [
     "races with an episode over 60 s (stage C: a Beached car is a retirement)",
     "over 60 s on the pairs (stage C)",
-    "retirements a race, mean <= 2 (real, stage C)",
+    "retirements a race, mean <= 2.19 (real, stage C)",
     "at-fault contacts in a race <= 4 (real, stage C)",
-    "at-fault contacts a race, mean <= 2 (real, stage C)",
+    "at-fault contacts a race, mean <= 2.19 (real, stage C)",
     "stopped or crashed cars (peak > 8 m) in a race <= 2 (real, stage C)",
-    "stopped or crashed cars (peak > 8 m) a race, mean <= 1.06 (real, stage C)",
+    "stopped or crashed cars (peak > 8 m) a race, mean <= 1.15 (real, stage C)",
     "wide runs outside the pit entry in a race <= 6 (stage C)",
     "10.3 hard criteria, every strategy race",
     "hard criteria and F1-F6, every control race (option 2)",
