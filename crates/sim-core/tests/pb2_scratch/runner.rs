@@ -1841,6 +1841,10 @@ pub fn run(opts: &RunOptions) -> RunResult {
     let mut dnf_log: Vec<(u64, usize)> = Vec::new();
     let mut overlay_run = vec![0u32; N];
     let mut overlay_misuse: Vec<(u64, usize)> = Vec::new();
+    // Stage C (the user's decision 2026-11-22: "事故として進めて"): an uncalled car on the lane
+    // while its off-track rejoin is active (a spin across the pit surface) is an incident, listed
+    // and judged by the real rates, not lane misuse.
+    let mut overlay_rejoin: Vec<(u64, usize)> = Vec::new();
     // Procedure contract 10.5: forbidden events and pit contact.
     let mut f2_run = vec![0u32; N];
     let mut f2_events: Vec<(u64, usize, f64, f64)> = Vec::new();
@@ -2161,7 +2165,14 @@ pub fn run(opts: &RunOptions) -> RunResult {
                 {
                     overlay_run[i] += 1;
                     if overlay_run[i] == 121 {
-                        overlay_misuse.push((diag_tick, i));
+                        let rejoining = world
+                            .driver(VehicleId(i))
+                            .is_some_and(|d| d.rejoin_status().0);
+                        if rejoining {
+                            overlay_rejoin.push((diag_tick, i));
+                        } else {
+                            overlay_misuse.push((diag_tick, i));
+                        }
                     }
                 } else {
                     overlay_run[i] = 0;
@@ -3375,10 +3386,11 @@ pub fn run(opts: &RunOptions) -> RunResult {
             name: "pit stops (one ended stop each, called in the window, lane only for called cars)",
             pass: open_stops.is_empty() && count(PV::MissedWindow) == 0 && overlay_misuse.is_empty(),
             detail: format!(
-                "cars with an open stop {:?}; MissedWindow {}; uncalled cars on the lane over 2 s {:?}; first call tick {:?}; largest |t - lane| 45 m past the box {:.2}; [{}]",
+                "cars with an open stop {:?}; MissedWindow {}; uncalled cars on the lane over 2 s {:?}; rejoining cars across the lane over 2 s (stage C, incidents) {:?}; first call tick {:?}; largest |t - lane| 45 m past the box {:.2}; [{}]",
                 open_stops,
                 count(PV::MissedWindow),
                 overlay_misuse,
+                overlay_rejoin,
                 (0..N).filter_map(|i| ctl.called_tick(i)).min(),
                 lane_dev_far,
                 rows.join("; ")

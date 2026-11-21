@@ -241,3 +241,7 @@ Car 20 spins near the pit exit at s 190-205 (heading to 180 deg, rolling backwar
 rejoin is active it crosses the pit surface (t 9-16, s 199-250) for about 5 s before it rejoins.
 Criterion 6 (a hard row: "lane only for called cars") counts it as an uncalled car on the lane.
 Excluding a car whose rejoin is active would relax a hard row: the user's decision.
+The user (2026-11-22): "事故として進めて". A rejoining car across the pit surface for over 2 s is
+listed under criterion 6 as an incident and no longer fails it; an uncalled car on the lane
+without an active rejoin still fails. Replay of race 4 all: `[(58132, 20)]` listed, criterion 6's
+misuse list empty.
