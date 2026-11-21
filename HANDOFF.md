@@ -1,9 +1,17 @@
 # HANDOFF.md — 現在状態
 
-更新: 2026-11-18。作業場所: C:\AI\App_Dev\Racing。
-更新開始HEAD: b123ec1。文書自身のcommitは git log -1 で確認。
+更新: 2026-11-21。作業場所: C:\AI\App_Dev\Racing。
+更新開始HEAD: 6d505d0。文書自身のcommitは git log -1 で確認。
 
 ## 再開点
+
+**追い抜き v3 の段階 A1（タイヤが減っても腕の差が残る）は完了、既定でオン（ユーザー判断 2026-11-21「Accept, turn on」）。次は計画（[docs/overtaking-v3-plan.md](docs/overtaking-v3-plan.md)、ユーザー合意済み）の A2: 現実的な大きさのミス（単独でも、プレッシャー下でも）。** 詳細は [docs/overtaking-v3-step4.md](docs/overtaking-v3-step4.md)。
+- A1: 腕の劣る人ほど減ったタイヤを慎重に読む（caution 3.5）、タイヤ管理の上手い人は熱いときにトラクションとブレーキを控える（`World::set_tyre_skill_enabled`、既定 true）。1 台走行で遅い人と速い人の差の割合 0.50→0.94。
+- 5.8（P6 の追突の修正）: 横に逃げる先がない回避で、この先のコーナーまで今の時間差のまま減速すると車間がなくなるときだけ、前の車より最大 3 m/s 下まで落とす（`World::set_gap_law_braking_avoidance_enabled`、既定 true）。5.6（いつも通常の車間に戻す）は急ブレーキ事故、5.7（条件なしで 3 m/s 下）は 1 レース約 2,000 回働いて詰めを削り、どちらも不合格。
+- run a1d（target/pb2-accept-a1d）: プール 33/33、6B 7/7（P6 接触 0）、手順 9/9、復帰 3/3、C8、workspace 785/0、ピット直後のペース差 1.43 s。不合格のまま受け入れた行: 順位の入れ替わり 59 < 62（同じ種で −0.16 ± 0.36/レース）、1 s 以内の割合 27.2 % < 29.3 %（ユーザーが報告のみと決定）。
+- 独立 Opus 監査 APPROVED WITH NOTES（ブロッキングなし、step4 末尾）。
+- 段階 B の既知の弱点: 速い車が斜め後ろに並んでいるのに、遅い車が自分のラインへ寄って接触する（a1b の race 9）。守る側が横の車に気づかない。
+- 計測: runner `PB2_TYRESKILL`、`PB2_AVOIDGAP`、`PB2_AVOIDLOG`（`tools/overtaking_avoidgap.py`）、`tools/overtaking_step1.py`（入れ替わり・車間）、`tools/overtaking_step0.py <dir>`（ピット直後のペース差）。
 
 **追い抜き v2 は停止（ユーザー判断 2026-11-17、契約 [docs/overtaking-v2.md](docs/overtaking-v2.md) §6.51）。次のフェーズは未定で、ユーザーが決める。**
 - 最終結論 F2: Pressure の車間 12-21 m からは、Pro/Am のブレーキ差でも前の車のターンイン（`s_d`）までに M（ミラー位置）に届かない。§6.50 の切り分け（TI と conflict-station abort の 2 つの期限。両方外すと M は `s_d` の後で、接触・はみ出しの行が落ちる）と一致。目標（1 レース 4-40 回）は未達。
