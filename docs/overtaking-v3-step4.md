@@ -256,3 +256,33 @@ Open (not yet done): the three `blue_flag_transport` digest pins fail (to be che
 **`blue_flag_transport`:** with both switches off all 5 tests pass; with only A1 off they still fail, so 5.7 moves them too. With both on the pins would be 0xad5d9b0fd94088d9 (pre-B1 trace, twice) and 0x65848cc7f4d39f97 (straight launch). Not re-pinned, since the switches go back off.
 
 **State:** A1 and 5.7 are back to default **off**; the swaps row goes to the user (accept it as noise, or keep the row). The independent Opus audit waits for that decision.
+
+## How often the braking-only avoidance gap acts (the user's question, 2026-11-21)
+
+The user asked whether a car going for a pass usually has no side to go to, so that 5.7 would act at the passes. Measured with `PB2_AVOIDLOG=1` (read-only; A1 on, 5.7 off, the 12 "all" races; digests equal run a1's) and `tools/overtaking_avoidgap.py`:
+- episodes where 5.7's target would bind: **about 2 000 per race**, median 0.23 s long; 65% with no engagement, 31% in Pressure (about 600 per race), 4% in Assess;
+- of 42 passes off the pit road, **2** came within 20 s after an episode of the passing car on the passed car.
+
+So 5.7 seldom acts at the pass itself, but it acts all the time while cars run close, including about 600 times a race in Pressure, each time asking for up to 3 m/s below the lead. That is the likely cause of the swap fall: it takes away the closeness that passes need. The earlier description of it as an emergency-only measure was wrong.
+
+## 5.8 (replaces 5.7's condition; preregistered)
+
+The bounded gap speed of 5.7 acts only when the gap would close at the corner ahead: with the present time gap kept down to the lowest planned speed within 3 s ahead (`AVOID_CORNER_LOOK_S`), the bumper gap would fall below `d0` (`gap_closes_into_corner`: `ds v_min / v - lengths < d0`). That is P6's mechanism; on straights and in light braking it does not act. Unit test `the_gap_law_holds_in_a_braking_only_avoidance_with_the_switch_on` covers both sides. P6 with A1 + 5.8: 0 contact ticks.
+
+**Run target/pb2-accept-a1d (A1 + 5.8 on by default):** the checks of 5.6, with swaps off the pit road at least 62 judged. If `blue_flag_transport` moves, it is checked against both switches off.
+
+### Run target/pb2-accept-a1d (A1 + 5.8)
+
+| check | ph4 | A1 | A1 + 5.7 | A1 + 5.8 | verdict |
+|---|---|---|---|---|---|
+| pool gates | 33/33 | 33/33 | 33/33 | **33/33** | PASS |
+| 6B fixtures, P6 | 7/7 | 6/7 (P6) | 7/7 | **7/7, P6 0** | PASS |
+| procedure 9, rejoin 3, C8 | pass | pass | pass | **pass** | PASS |
+| workspace | pass | pass | 3 pins | **785 passed, 0 failed** (5.8 does not act in `blue_flag_transport`) | PASS |
+| pace step at a stop, median | 1.14 s | 1.45 s | - | **1.43 s** | PASS (at least 0.8 s) |
+| swaps off the pit road | 62 | 63 | 46 | **59** | **FAIL** (at least 62) |
+| median swaps per race | 1 | 2 | 2 | 2 | report |
+| crossings under 1.0 s / 0.5 s | 29.3 / 11.9% | 27.4 / 11.6% | 25.4 / 10.5% | 27.2 / 11.9% | report |
+| rear-end contacts outside the windows | 1 | 0 | 0 | 1 (criterion 2 in one race; the pool allows it) | report |
+
+Swaps on the same seeds: against A1, -0.16 per race (standard error 0.36); against ph4, -0.12 (0.48). No measurable change. The row misses 62 by 3, which goes to the user. A1 and 5.8 are default **off** until then.

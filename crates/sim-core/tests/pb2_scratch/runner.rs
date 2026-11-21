@@ -1690,6 +1690,14 @@ pub fn run(opts: &RunOptions) -> RunResult {
     if std::env::var("PB2_ATTACK").as_deref() == Ok("1") {
         world.set_attack_commits_enabled(true);
     }
+    // Overtaking v3 A1 (exploration only): `PB2_TYRESKILL = 1` / `PB2_AVOIDGAP = 1` turn the
+    // tyre skill / the braking-only avoidance gap on.
+    if std::env::var("PB2_TYRESKILL").as_deref() == Ok("1") {
+        world.set_tyre_skill_enabled(true);
+    }
+    if std::env::var("PB2_AVOIDGAP").as_deref() == Ok("1") {
+        world.set_gap_law_braking_avoidance_enabled(true);
+    }
     // Overtaking v3 A1: `PB2_NOTYRESKILL = 1` turns the tyre skill off (comparison only).
     if std::env::var("PB2_NOTYRESKILL").as_deref() == Ok("1") {
         world.set_tyre_skill_enabled(false);
@@ -1913,6 +1921,10 @@ pub fn run(opts: &RunOptions) -> RunResult {
 
     let mut phase_prev: Vec<Option<(sim_core::EngagementPhase, u32)>> = Vec::new();
     let mut exit_watch: Vec<Option<(u64, u32, u32)>> = Vec::new();
+    // `PB2_AVOIDLOG = 1` (read-only): episodes where the braking-only avoidance gap speed is
+    // below the car's other targets (it binds, or would bind with the switch off).
+    let avoid_log = std::env::var("PB2_AVOIDLOG").as_deref() == Ok("1");
+    let mut avoid_ep: Vec<Option<(u64, f64)>> = Vec::new();
     let trace: Option<(u64, u64, u64)> = std::env::var("PB2_FIELD_TRACE").ok().map(|v| {
         let p: Vec<u64> = v.split(',').map(|x| x.parse().unwrap()).collect();
         (p[0], p[1], p[2])
@@ -2285,6 +2297,33 @@ pub fn run(opts: &RunOptions) -> RunResult {
                     } else {
                         exit_watch[c] = Some((t0, nb.0, nb.1));
                     }
+                }
+            }
+        }
+        if avoid_log {
+            let n = world.vehicles().len();
+            avoid_ep.resize(n, None);
+            for c in 0..n {
+                let Some(d) = world.driver(VehicleId(c)) else { continue };
+                let (vf, vg) = d.gap_speeds();
+                let (vs, lead) = d.safe_bound();
+                let other = vf.min(vg).min(vs);
+                let bind = d.avoid_gap_speed().filter(|&a| a < other - 0.1);
+                let v = world.vehicles()[c].vehicle.state().forward_speed();
+                match (avoid_ep[c], bind) {
+                    (None, Some(a)) => {
+                        avoid_ep[c] = Some((tick, v));
+                        eprintln!(
+                            "AVOIDGAP start {tick} c{c} lead {lead:?} eng {:?} v {v:.2} target {a:.2} other {other:.2} s {:.1}",
+                            d.engagement().map(|b| (b.phase, b.opponent)),
+                            world.vehicles()[c].coord.s
+                        );
+                    }
+                    (Some((t0, v0)), None) => {
+                        avoid_ep[c] = None;
+                        eprintln!("AVOIDGAP end {tick} c{c} dur {} dv {:.2}", tick - t0, v - v0);
+                    }
+                    _ => {}
                 }
             }
         }

@@ -353,6 +353,9 @@ pub struct Planner {
     /// regulation `v_G` (`+inf` when it is not active). Engagement counts a tick as held up
     /// when `v_gap < v_free`. Read-only telemetry for the engagement machine.
     last_gap_speeds: (f64, f64),
+    /// Read-only telemetry: the bounded braking-avoidance gap speed this tick, computed whether
+    /// or not the switch applies it (`None` outside a braking-only avoidance with a lead).
+    last_avoid_gap: Option<f64>,
     /// `(v_free, v_G_normal)` of the latest update [m/s] (overtaking v3 step 1, the fix
     /// contract 5.1): the gap law at the driver's normal time gap for the interaction lead,
     /// where a driver at that law would be Following (`+inf` otherwise). The engagement
@@ -479,6 +482,11 @@ impl Planner {
     /// `v_gap < v_free`. `(0, +inf)` before the first update.
     pub fn gap_speeds(&self) -> (f64, f64) {
         self.last_gap_speeds
+    }
+
+    /// Read-only telemetry: see `last_avoid_gap`.
+    pub fn avoid_gap_speed(&self) -> Option<f64> {
+        self.last_avoid_gap
     }
 
     /// `(v_free, v_G_normal)` of the latest `update` [m/s]: the free target and the gap law at
@@ -842,7 +850,8 @@ impl Planner {
                     && intent.mode == DriverMode::Avoiding
                     && intent
                         .avoidance
-                        .is_some_and(|a| a.lateral_target.is_none()) =>
+                        .is_some_and(|a| a.lateral_target.is_none())
+                    && gap_closes_into_corner(&lead, v, s, track, speed_profile) =>
             {
                 law.speed(&lead, v)
                     .max(lead.speed - AVOID_GAP_OPEN_MPS)
@@ -875,6 +884,18 @@ impl Planner {
         v_target = clamp(v_target, 0.0, v_cap_eff); // ★構造的保証・省略禁止（T-AI-04）。
         v_free = clamp(v_free, 0.0, v_cap_eff);
         self.last_gap_speeds = (v_free, v_gap);
+        self.last_avoid_gap = match interaction.lead {
+            Some(lead)
+                if intent.mode == DriverMode::Avoiding
+                    && intent
+                        .avoidance
+                        .is_some_and(|a| a.lateral_target.is_none())
+                    && gap_closes_into_corner(&lead, v, s, track, speed_profile) =>
+            {
+                Some(law.speed(&lead, v).max(lead.speed - AVOID_GAP_OPEN_MPS).max(0.0))
+            }
+            _ => None,
+        };
         // Overtaking v3 step 1 (5.1): the counterfactual normal law, read only by Engagement.
         let normal = GapLaw {
             h: crate::decision::time_gap(model),
@@ -944,6 +965,31 @@ impl Planner {
             safe_brake_decel,
         }
     }
+}
+
+/// Overtaking v3 A1 race run (5.8): how far ahead the braking-only avoidance looks for the
+/// corner's lowest speed [s at the current speed] ...
+pub(crate) const AVOID_CORNER_LOOK_S: f64 = 3.0;
+/// ... sampled at this step [m].
+const AVOID_CORNER_STEP_M: f64 = 5.0;
+
+/// 5.8: whether the gap to `lead` would close at the corner ahead if both cars kept the present
+/// time gap down to the lowest planned speed within [`AVOID_CORNER_LOOK_S`] (the centre distance
+/// shrinks with the speed while the car lengths do not; the P6 rear-end).
+pub(crate) fn gap_closes_into_corner(
+    lead: &crate::interaction::Lead,
+    v: f64,
+    s: f64,
+    track: &Track,
+    speed_profile: &SpeedProfile,
+) -> bool {
+    let v = v.max(1.0);
+    let n = ((AVOID_CORNER_LOOK_S * v) / AVOID_CORNER_STEP_M).ceil() as usize;
+    let v_min = (0..=n)
+        .map(|k| speed_profile.v_at(track.wrap_s(s + k as f64 * AVOID_CORNER_STEP_M)))
+        .fold(v, f64::min);
+    let lengths = lead.ds - lead.gap;
+    lead.ds * v_min / v - lengths < crate::interaction::D0_M
 }
 
 /// Overtaking v3 A1 race run (5.7): the most a braking-only avoidance asks below the lead's
@@ -1302,9 +1348,19 @@ mod interaction_law_tests {
     #[test]
     fn the_gap_law_holds_in_a_braking_only_avoidance_with_the_switch_on() {
         let fx = fx();
-        let ia = with_lead();
-        let v_g = GapLaw { h: 0.6 }.speed(&ia.lead.unwrap(), V);
-        let run = |on: bool, lateral_target: Option<f64>| {
+        // 5.8: a lead 1.5 m ahead closes at any corner speed; the far lead of `with_lead` does
+        // not (its gap would close only below about 8 m/s).
+        let near = Interaction {
+            lead: Some(Lead {
+                id: 1,
+                gap: 1.5,
+                ds: 6.3,
+                speed: 38.0,
+            }),
+            ..Interaction::none(8.0, 0.4)
+        };
+        let far = with_lead();
+        let run = |on: bool, lateral_target: Option<f64>, ia: &Interaction| {
             let intent = DriverIntent {
                 mode: DriverMode::Avoiding,
                 target_gap: 0.6,
@@ -1329,18 +1385,22 @@ mod interaction_law_tests {
                 &fx.envelope,
                 &DriverModel::balanced(),
                 0.7,
-                &ia,
+                ia,
                 &GapLaw { h: 0.6 },
                 0.0,
             )
             .v_target
         };
+        assert!(gap_closes_into_corner(&near.lead.unwrap(), V, S, &fx.track, &fx.speed_profile));
+        assert!(!gap_closes_into_corner(&far.lead.unwrap(), V, S, &fx.track, &fx.speed_profile));
         let free = plan(&fx, DriverMode::FreeAir, &Interaction::none(8.0, 0.4)).v_target;
-        let want = v_g.max(ia.lead.unwrap().speed - AVOID_GAP_OPEN_MPS);
+        let lead = near.lead.unwrap();
+        let want = GapLaw { h: 0.6 }.speed(&lead, V).max(lead.speed - AVOID_GAP_OPEN_MPS);
         assert!(want < free, "the scenario binds");
-        assert!((run(true, None) - want).abs() < 1e-9, "braking only: the bounded v_G binds");
-        assert_eq!(run(true, Some(1.0)).to_bits(), free.to_bits(), "a side to go to: no v_G");
-        assert_eq!(run(false, None).to_bits(), free.to_bits(), "switch off: bitwise N5");
+        assert!((run(true, None, &near) - want).abs() < 1e-9, "braking only: the bounded v_G binds");
+        assert_eq!(run(true, Some(1.0), &near).to_bits(), free.to_bits(), "a side to go to: no v_G");
+        assert_eq!(run(false, None, &near).to_bits(), free.to_bits(), "switch off: bitwise N5");
+        assert_eq!(run(true, None, &far).to_bits(), free.to_bits(), "the gap does not close: no v_G");
     }
 
     /// N3: the fail-open cap keeps the speed target at or below the perceived speed.
