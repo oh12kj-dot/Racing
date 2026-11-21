@@ -1450,12 +1450,12 @@ impl Driver {
     pub fn free_parts(&self) -> [f64; 5] {
         self.planner.free_parts()
     }
-    /// `(v_safe, the car that sets it)` of the latest update [m/s] (read-only telemetry).
     /// Read-only telemetry: the braking-only avoidance gap speed of the latest update, computed
     /// whether or not the switch applies it.
     pub fn avoid_gap_speed(&self) -> Option<f64> {
         self.planner.avoid_gap_speed()
     }
+    /// `(v_safe, the car that sets it)` of the latest update [m/s] (read-only telemetry).
     pub fn safe_bound(&self) -> (f64, Option<u32>) {
         self.last_v_safe
     }

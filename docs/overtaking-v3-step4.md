@@ -288,3 +288,10 @@ The bounded gap speed of 5.7 acts only when the gap would close at the corner ah
 Swaps on the same seeds: against A1, -0.16 per race (standard error 0.36); against ph4, -0.12 (0.48). No measurable change. The row misses 62 by 3, which goes to the user. A1 and 5.8 are default **off** until then.
 
 **The user's decision (2026-11-21): "Accept, turn on".** The swaps row (59) is accepted as noise. A1 and 5.8 are on by default (`World`); off is bitwise the earlier behaviour. The run a1d evidence is that of this default. The independent Opus audit follows.
+
+**Audit** (independent Opus, bounded, of 6f4e53b..ba8925c in sim-driver and `world.rs`): **APPROVED WITH NOTES**, none blocking; no CRITICAL invariant touched; off is bitwise. Notes:
+1. With 5.8 on, the planner's gap speed is finite in a braking-only avoidance, so `opp_bound` can read true one tick after an avoidance against the engagement opponent ends. Run a1d contains it; recorded as behaviour.
+2. The telemetry recomputes `gap_closes_into_corner` (the loop runs twice a tick in such an avoidance). Cost only; not changed.
+3. The check uses the ego's own speed profile for the lead's future speed; a lead that brakes earlier is under-predicted, `v_safe` still bounds it.
+4. A misplaced doc comment on `Driver::safe_bound`: fixed.
+5. `Driver` defaults both switches off, `World` on (as documented).
