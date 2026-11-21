@@ -372,6 +372,12 @@ pub struct Planner {
     /// Overtaking v3 A1 race run (P6): the gap law also holds in an avoidance with no lateral
     /// target (a braking-only avoidance), where the ego cannot go round the car ahead.
     gap_law_braking_avoidance: bool,
+    /// Overtaking v3 A2 (`docs/overtaking-v3-step5.md`): a late-braking corner mistake scales
+    /// the planned braking above the deliverable (`None`: bitwise the previous planner).
+    mistake_brake_scale: Option<f64>,
+    /// Overtaking v3 A2: an over-slowed corner caps the target at this share of the planned
+    /// speed (`None`: bitwise the previous planner).
+    mistake_speed_scale: Option<f64>,
     /// Overtaking v2 6.33 L (behind the overtaking switch; default false, bitwise).
     fast_transition: bool,
     /// The parts of the free target of the latest update (read-only telemetry, overtaking v2):
@@ -453,6 +459,16 @@ impl Planner {
         } else {
             N_PREVIEW
         }
+    }
+
+    /// Overtaking v3 A2: see `mistake_speed_scale`.
+    pub(crate) fn set_mistake_speed_scale(&mut self, scale: Option<f64>) {
+        self.mistake_speed_scale = scale;
+    }
+
+    /// Overtaking v3 A2: see `mistake_brake_scale`.
+    pub(crate) fn set_mistake_brake_scale(&mut self, scale: Option<f64>) {
+        self.mistake_brake_scale = scale;
     }
 
     /// Overtaking v3 A1 race run (P6): see `gap_law_braking_avoidance`.
@@ -742,8 +758,13 @@ impl Planner {
         // Overtaking v3 A1: a tyre-saving driver plans its braking a little below the
         // deliverable decel: it brakes earlier and less hard (as a lift-and-coast does). At
         // `tyre_save` 0 the factor is 1.0, bitwise.
-        let skill = lerp(0.80, 1.00, model.braking_skill.clamp(0.0, 1.0))
+        let mut skill = lerp(0.80, 1.00, model.braking_skill.clamp(0.0, 1.0))
             * (1.0 - BRAKE_SAVE * self.tyre_save);
+        // Overtaking v3 A2: a late-braking mistake plans this zone at a multiple of the
+        // deliverable, beyond the driver's own skill (the car arrives too fast).
+        if let Some(f) = self.mistake_brake_scale {
+            skill = f;
+        }
         // 先読み区間長は直線制動（κ = 0）能力で決める（有限に保つため）。
         let a_ref = (deliverable_brake_decel(envelope, v, 0.0, model.braking_skill, 1.0) * skill)
             .max(A_BRAKE_FLOOR);
@@ -881,6 +902,10 @@ impl Planner {
             v_free = v_free.min(cap);
         }
 
+        // Overtaking v3 A2: an over-slowed corner (only ever lowers the target).
+        if let Some(f) = self.mistake_speed_scale {
+            v_target = v_target.min(v_cap_eff * f);
+        }
         v_target = clamp(v_target, 0.0, v_cap_eff); // ★構造的保証・省略禁止（T-AI-04）。
         v_free = clamp(v_free, 0.0, v_cap_eff);
         self.last_gap_speeds = (v_free, v_gap);

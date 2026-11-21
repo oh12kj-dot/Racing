@@ -40,7 +40,7 @@ use crate::traffic_view::TrafficView;
 use crate::yielding::{YieldInput, YieldMachine};
 use crate::SIM_DT;
 use sim_line::{Corridor, PerformanceEnvelope, ProfileFamily, SpeedProfile, Trajectory};
-use sim_math::{wrap_angle, Rng, Vec3};
+use sim_math::{lerp, wrap_angle, Rng, Vec3};
 use sim_track::{Track, TrackCoord};
 use sim_vehicle::AeroWake;
 use sim_vehicle::{ControlInput, VehicleParams, VehicleState, WheelIndex};
@@ -67,6 +67,34 @@ const PRESSURE_RISE_S: f64 = 10.0;
 const PRESSURE_FALL_S: f64 = 5.0;
 /// Late-braking probability per braking-zone entry at full pressure and `consistency = 0.5`.
 const PRESSURE_MISTAKE_P: f64 = 0.04;
+/// Overtaking v3 A2 (`docs/overtaking-v3-step5.md`): the corner-mistake probability per
+/// braking-zone entry at `error_rate` and `consistency` 0.5, fresh tyres, no pressure (calibrated).
+pub(crate) const CM_P0: f64 = 0.025;
+/// A2: the rise of the probability over a 20-lap stint (estimate, not sourced) ...
+pub(crate) const CM_K_WEAR: f64 = 0.5;
+/// ... and at full pressure (estimate, not sourced).
+pub(crate) const CM_K_PRESS: f64 = 1.0;
+
+/// A2: a late-braking excess is scaled by `CM_LATE_REF_ZONE_M / zone length` in zones longer
+/// than this [m] ...
+pub(crate) const CM_LATE_REF_ZONE_M: f64 = 80.0;
+/// ... scanning the zone ahead at most this far [m].
+const CM_ZONE_SCAN_MAX_M: f64 = 600.0;
+
+/// A2: how long an over-slowed corner lasts after the braking zone ends [s] (the apex and exit).
+pub(crate) const CM_OVERSLOW_AFTER_S: f64 = 1.5;
+
+/// A2: one corner mistake (a cause; the physics decides its cost).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum CornerMistake {
+    /// The corner over-slowed: the target speed at this share of the planned speed, from the
+    /// zone entry to `CM_OVERSLOW_AFTER_S` after its end (a GT3 car has ABS, so an over-braking
+    /// error costs speed, not a lock).
+    Overslow(f64),
+    /// The zone's planned braking at this multiple of the deliverable (beyond the limit).
+    LateBrake(f64),
+}
+
 /// Range of the brake under-application of a pressure mistake.
 const PRESSURE_BRAKE_BIAS: (f64, f64) = (0.10, 0.25);
 
@@ -285,6 +313,12 @@ pub struct Driver {
     pressure_mistakes: u32,
     /// Overtaking v2 step 4 / Stage 2: mistakes under pressure on (default off).
     pressure_mistakes_enabled: bool,
+    /// Overtaking v3 A2 (`docs/overtaking-v3-step5.md`), default off.
+    corner_mistakes_enabled: bool,
+    rng_corner: Rng,
+    cm_prev_zone: bool,
+    cm_active: Option<(CornerMistake, u32)>,
+    corner_mistakes: u32,
     /// Overtaking v3 step 1 (`docs/overtaking-v3-step1.md` 5.1, 5.4, 5.5), default off.
     pressure_hold_enabled: bool,
     /// Overtaking v3 A1 (`docs/overtaking-v3-step4.md`): the tyre skill in the grip belief,
@@ -379,6 +413,11 @@ impl Driver {
             prev_in_zone: false,
             pressure_mistakes: 0,
             pressure_mistakes_enabled: false,
+            corner_mistakes_enabled: false,
+            rng_corner: rng.derive("corner_mistake"),
+            cm_prev_zone: false,
+            cm_active: None,
+            corner_mistakes: 0,
             pressure_hold_enabled: false,
             tyre_skill_enabled: false,
             rng_precision: rng.derive("precision"),
@@ -518,6 +557,10 @@ impl Driver {
         // only. Formed only with the dash, the brief and the car's profile family; otherwise
         // `env_eff` is `None` and every consumer below reads the nominal envelope and the
         // reference profile exactly as before.
+        // Overtaking v3 A2: corner mistakes (their causes act on this tick's plan and controls).
+        if self.corner_mistakes_enabled {
+            self.corner_mistake_step(obs, obs.track.wrap_s(perceived.s));
+        }
         let grip_plan = self.form_grip_belief(&perceived, obs.profile_family.is_some());
         self.last_grip = grip_plan;
         let env_eff = grip_plan.map(|p| scaled_envelope(&self.envelope, p.g_plan, p.m_plan));
@@ -1219,6 +1262,8 @@ impl Driver {
         self.maybe_make_mistake();
         if self.pressure_mistakes_enabled {
             self.maybe_pressure_mistake(&view, obs, &perceived);
+        } else if self.corner_mistakes_enabled {
+            self.update_pressure_level(&view, obs, &perceived);
         }
         self.state.advance(clean);
 
@@ -1379,18 +1424,7 @@ impl Driver {
         obs: &DriverObservation<'_>,
         perceived: &PerceivedSelf,
     ) {
-        let pressed = view.relative_cars(obs.track).any(|c| {
-            if c.ds >= 0.0 || (c.t - perceived.t).abs() >= PRESSURE_DT_M {
-                return false;
-            }
-            let gap = -c.ds - obs.ego_half_length - c.half_length;
-            gap / c.s_dot.max(1.0) <= PRESSURE_GAP_S
-        });
-        self.pressure_level = if pressed {
-            (self.pressure_level + SIM_DT / PRESSURE_RISE_S).min(1.0)
-        } else {
-            (self.pressure_level - SIM_DT / PRESSURE_FALL_S).max(0.0)
-        };
+        self.update_pressure_level(view, obs, perceived);
         let in_zone = crate::attack::in_braking_zone(obs.track, obs.speed_profile, perceived.s);
         let entry = in_zone && !self.prev_in_zone;
         self.prev_in_zone = in_zone;
@@ -1406,6 +1440,91 @@ impl Driver {
             self.state.ticks_since_mistake = 0;
             self.pressure_mistakes = self.pressure_mistakes.saturating_add(1);
         }
+    }
+
+    /// The pressure level (overtaking v2 step 4): a car close behind and nearly in line raises
+    /// it over `PRESSURE_RISE_S`, it falls over `PRESSURE_FALL_S`.
+    fn update_pressure_level(
+        &mut self,
+        view: &TrafficView,
+        obs: &DriverObservation<'_>,
+        perceived: &PerceivedSelf,
+    ) {
+        let pressed = view.relative_cars(obs.track).any(|c| {
+            if c.ds >= 0.0 || (c.t - perceived.t).abs() >= PRESSURE_DT_M {
+                return false;
+            }
+            let gap = -c.ds - obs.ego_half_length - c.half_length;
+            gap / c.s_dot.max(1.0) <= PRESSURE_GAP_S
+        });
+        self.pressure_level = if pressed {
+            (self.pressure_level + SIM_DT / PRESSURE_RISE_S).min(1.0)
+        } else {
+            (self.pressure_level - SIM_DT / PRESSURE_FALL_S).max(0.0)
+        };
+    }
+
+    /// Overtaking v3 A2 (`docs/overtaking-v3-step5.md`): draw a corner mistake at a braking-zone
+    /// entry and apply the active one through the plan's causes (an over-slowed corner, or the
+    /// planned braking beyond the deliverable).
+    fn corner_mistake_step(&mut self, obs: &DriverObservation<'_>, s_p: f64) {
+        let in_zone = crate::attack::in_braking_zone(obs.track, obs.speed_profile, s_p);
+        let entry = in_zone && !self.cm_prev_zone;
+        let exit = !in_zone && self.cm_prev_zone;
+        self.cm_prev_zone = in_zone;
+        if entry && self.cm_active.is_none() {
+            let stint = self.last_dash.map_or(0.0, |d| d.stint_laps as f64);
+            let p = CM_P0
+                * lerp(0.6, 1.4, self.model.error_rate.clamp(0.0, 1.0))
+                * lerp(1.3, 0.7, self.model.consistency.clamp(0.0, 1.0))
+                * (1.0 + CM_K_WEAR * (stint / 20.0).min(1.0))
+                * (1.0 + CM_K_PRESS * self.pressure_level);
+            if self.rng_corner.bool_with_probability(p.clamp(0.0, 1.0)) {
+                // A less skilled braker errs further (estimate).
+                let size = lerp(1.3, 1.0, self.model.braking_skill.clamp(0.0, 1.0));
+                if self.rng_corner.bool_with_probability(0.5) {
+                    let f = 1.0 - self.rng_corner.range_f64(0.08, 0.20) * size;
+                    self.cm_active = Some((CornerMistake::Overslow(f), u32::MAX));
+                } else {
+                    // The excess is smaller in a longer zone, so that the overshoot is about the
+                    // same in a short and a long braking zone (a run of 2-3 s at the hairpin after
+                    // the long straight is not the same error as a short stab).
+                    let mut len = 0.0;
+                    while len < CM_ZONE_SCAN_MAX_M
+                        && crate::attack::in_braking_zone(obs.track, obs.speed_profile, s_p + len)
+                    {
+                        len += crate::attack::SCAN_STEP_M;
+                    }
+                    let shorten = (CM_LATE_REF_ZONE_M / len.max(CM_LATE_REF_ZONE_M)).min(1.0);
+                    let f = 1.0 + self.rng_corner.range_f64(0.12, 0.25) * size * shorten;
+                    self.cm_active = Some((CornerMistake::LateBrake(f), u32::MAX));
+                }
+                self.corner_mistakes = self.corner_mistakes.saturating_add(1);
+            }
+        }
+        if exit {
+            match self.cm_active {
+                Some((CornerMistake::LateBrake(_), _)) => self.cm_active = None,
+                Some((m @ CornerMistake::Overslow(_), _)) => {
+                    self.cm_active = Some((m, (CM_OVERSLOW_AFTER_S / SIM_DT).round() as u32));
+                }
+                _ => {}
+            }
+        }
+        let mut brake_scale = None;
+        let mut speed_scale = None;
+        if let Some((m, left)) = self.cm_active.as_mut() {
+            match *m {
+                CornerMistake::Overslow(f) => speed_scale = Some(f),
+                CornerMistake::LateBrake(f) => brake_scale = Some(f),
+            }
+            *left = left.saturating_sub(1);
+            if *left == 0 {
+                self.cm_active = None;
+            }
+        }
+        self.planner.set_mistake_brake_scale(brake_scale);
+        self.planner.set_mistake_speed_scale(speed_scale);
     }
 
     /// The driver's confidence, 0..1 (read-only telemetry, overtaking v2 Stage 0).
@@ -1575,6 +1694,15 @@ impl Driver {
     /// default off.
     pub fn set_pressure_mistakes_enabled(&mut self, enabled: bool) {
         self.pressure_mistakes_enabled = enabled;
+    }
+    /// Overtaking v3 A2 (`docs/overtaking-v3-step5.md`): corner mistakes. Default off; off is
+    /// bitwise the previous driver.
+    pub fn set_corner_mistakes_enabled(&mut self, enabled: bool) {
+        self.corner_mistakes_enabled = enabled;
+    }
+    /// A2 corner mistakes made so far (read-only telemetry).
+    pub fn corner_mistakes(&self) -> u32 {
+        self.corner_mistakes
     }
     /// Overtaking v3 step 1 (`docs/overtaking-v3-step1.md` 5.1, 5.4, 5.5): Pressure held by the
     /// normal-law evidence, paused by suppression, with the braking-zone gap floor. Default off;

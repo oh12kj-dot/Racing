@@ -14,6 +14,10 @@ use sim_track::load_track;
 const GRID_S: f64 = 40.0;
 const ROLLING_MPS: f64 = 30.0;
 const LAPS: u32 = 22;
+// `SKILL_LAPS`: laps per driver (default 22).
+fn laps() -> u32 {
+    std::env::var("SKILL_LAPS").ok().and_then(|v| v.parse().ok()).unwrap_or(LAPS)
+}
 
 fn solo_laps(model: DriverModel) -> (Vec<(f64, f64, f64)>, [[f64; 2]; 3]) {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -23,6 +27,8 @@ fn solo_laps(model: DriverModel) -> (Vec<(f64, f64, f64)>, [[f64; 2]; 3]) {
     w.set_consumables(Some(ConsumablesConfig::race_default()));
     // `SKILL_ON=1`: the A1 tyre skill on (off by default, as in the World).
     w.set_tyre_skill_enabled(std::env::var("SKILL_ON").is_ok());
+    // `SKILL_MISTAKES=1`: the A2 corner mistakes on.
+    w.set_corner_mistakes_enabled(std::env::var("SKILL_MISTAKES").is_ok());
     let params = variant_params(0);
     let t = RacingLine::generate(w.track(), &params, RacingLine::DEFAULT_STEP_M)
         .trajectory()
@@ -40,7 +46,7 @@ fn solo_laps(model: DriverModel) -> (Vec<(f64, f64, f64)>, [[f64; 2]; 3]) {
     let mut prev = 0u32;
     let mut start = 0u64;
     let mut k = 0u64;
-    while w.vehicles()[id.0].laps_completed < LAPS && k < 60 * 60 * 45 {
+    while w.vehicles()[id.0].laps_completed < laps() && k < 60 * 60 * 45 * 4 {
         w.step_sim_tick();
         k += 1;
         let e = &w.vehicles()[id.0];
@@ -70,6 +76,7 @@ fn solo_laps(model: DriverModel) -> (Vec<(f64, f64, f64)>, [[f64; 2]; 3]) {
             start = k;
         }
     }
+    eprintln!("MISTAKES {:?}: {}", model.pace, w.driver(id).unwrap().corner_mistakes());
     (out, split)
 }
 
@@ -82,6 +89,8 @@ fn probe_skill_gap_on_worn_tyres() {
         braking_skill: p,
         cornering_skill: p,
         tyre_management: tm,
+        error_rate: 1.0 - p,
+        consistency: p,
         ..base
     };
     let drivers = [
@@ -109,7 +118,7 @@ fn probe_skill_gap_on_worn_tyres() {
     }
     let runs: Vec<(&str, Vec<(f64, f64, f64)>)> = runs.into_iter().map(|(n, (l, _))| (n, l)).collect();
     println!("lap | {}", runs.iter().map(|r| r.0).collect::<Vec<_>>().join(" | "));
-    for k in 0..LAPS as usize {
+    for k in 0..laps() as usize {
         let row: Vec<String> = runs
             .iter()
             .map(|(_, l)| {
@@ -118,6 +127,25 @@ fn probe_skill_gap_on_worn_tyres() {
             })
             .collect();
         println!("{:>3} | {}", k + 1, row.join(" | "));
+    }
+    // A2 bands (docs/overtaking-v3-step5.md section 1): each lap against the median of the 7
+    // laps around it, lap 1 excluded.
+    for (n, l) in &runs {
+        let t: Vec<f64> = l.iter().skip(1).map(|x| x.0).collect();
+        let mut d = Vec::new();
+        for i in 0..t.len() {
+            let mut w: Vec<f64> = t[i.saturating_sub(3)..(i + 4).min(t.len())].to_vec();
+            w.sort_by(f64::total_cmp);
+            d.push(t[i] - w[w.len() / 2]);
+        }
+        let band = |lo: f64, hi: f64| 100.0 * d.iter().filter(|x| **x >= lo && **x < hi).count() as f64 / d.len() as f64;
+        let mut q = d.clone();
+        q.sort_by(f64::total_cmp);
+        println!(
+            "BANDS {n}: laps {} IQR {:.3} | 0.3-0.5 {:.1}% | 0.5-1 {:.1}% | 1-2 {:.1}% | 2-5 {:.1}% | >5 {:.1}%",
+            d.len(), q[3 * q.len() / 4] - q[q.len() / 4],
+            band(0.3, 0.5), band(0.5, 1.0), band(1.0, 2.0), band(2.0, 5.0), band(5.0, 1e9)
+        );
     }
     for (n, l) in &runs {
         let early: f64 = l[2..5].iter().map(|x| x.0).sum::<f64>() / 3.0;
