@@ -177,3 +177,38 @@ Probe after the fix (6 seeds x 40 laps): skill 0.4 9.4%, skill 0.65 6.4%, skill 
 **State:**
 - A2 stays in the code behind `World::set_corner_mistakes_enabled`, default **off**; off is bitwise the previous behaviour (`task4_4` passes).
 - The next decision is the user's: stage C (incident criteria as real-world rates) before A2 is judged, or another way.
+
+## Stage C: incident criteria from real races (user's decision 2026-11-21)
+
+The user: realistic mistakes should pass; too many incidents should not; the criteria must come
+from real racing, not estimates ("Use real rates").
+
+Data: the official stewards' decisions and final classifications of the ten 60-minute races of
+the 2026 GT World Challenge Europe Sprint Cup (Brands Hatch, Misano, Magny-Cours, Zandvoort,
+Barcelona; gt-world-challenge-europe.com noticeboards), 41.7 starters a race.
+
+| Real, 10 races | total | a race | x 22/41.7 |
+|---|---|---|---|
+| at-fault contacts (collisions, forcing off; penalised) | 38 | 3.8 (1-8) | 2.0 (worst 4.2) |
+| safety car + full-course yellow (9 races) | 18 | 2.0 (0-3) | 1.06 (worst 1.6) |
+| retirements | 38 of 417 | 3.8 (2-6) | 2.0 (worst 3.2) |
+| red flags | 2 races | | |
+
+Penalised contacts are a lower bound of all contacts (racing incidents leave no document).
+
+Mapping (option 2 pool, every strategy and control race), replacing "controls failing an
+incident criterion, at most 2 of 12" and the two criteria 2, 11, 12 rate rows:
+- at-fault contacts = rear-end runs (criterion 2) + 1 for a race with attributable blue-flag
+  contact (criterion 4): every race <= 4, mean <= 2.0;
+- stopped or crashed cars = excursion episodes with a peak beyond 8 m (criterion 12): every race
+  <= 2 (worst 1.6 rounded), mean <= 1.06;
+- wide runs outside the pit entry <= 6 a race (unchanged; real track-limit breaches are far more);
+- unchanged hard rows: retirements at most 3 and each with a Beached record (criterion 7), no
+  stop off track, no open episode, the pit-lane and procedure rows.
+- information, not gates: retirements a race (real 2.0) and contact incidents of any size.
+
+Run a2c re-judged: every stage C row passes (at-fault contacts worst 1, 6 in 24 races; deep worst
+2, 6 in 24; wide worst 3). It still fails on two hard rows: race 6 none (cars 20 and 21 off track
+together and stranded to the finish, criterion 7) and race 4 all (an uncalled car on the pit lane
+over 2 s, criterion 6). Information: retirements 0.08 a race (real 2.0); contact incidents of any
+size 2.92 a race.

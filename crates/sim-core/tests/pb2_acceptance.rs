@@ -902,8 +902,6 @@ struct C6Design {
 const C6_NOW: C6Design = C6Design { half: true, ea: 1.0, ep: 1.0, ctl: false };
 const C6_A: C6Design = C6Design { half: false, ea: 1.25 * 12.0 / 36.0, ep: 1.25, ctl: false };
 const C6_O2: C6Design = C6Design { ctl: true, ..C6_A };
-/// Option 2: at most this many of the 12 controls may fail an incident criterion.
-const C6_CTL_INCIDENT_MAX: usize = 2;
 
 /// Pool limits of the pit rows (ServedOffMark, Unserved, UnsafeRelease, pit contact, forced) for
 /// `stops`: 6B's rates per 360 stops (16, 3, 3, 6), rounded as the 6C pool's 288-stop limits
@@ -913,12 +911,87 @@ fn c6_pit_limits(stops: u32) -> [u32; 5] {
     [r(16.0), r(3.0), r(3.0), r(6.0), 2]
 }
 
-/// An incident criterion of a control race (option 2): 2, 4, 11, 12, or the rate rule of 13.1
-/// item 1 (more than 6 wide runs outside the pit entry).
-fn c6_incident_fail(r: &C6Race) -> bool {
-    let in_entry = |s: f64| (3660.0..=3830.0).contains(&s);
-    let others = r.excursions.iter().filter(|e| !in_entry(e.0)).count();
-    [2u32, 4, 11, 12].iter().any(|c| r.failing.contains(c)) || others > 6
+
+// Stage C (user's decision 2026-11-21: "Use real rates"): with the controls (option 2) the
+// incident rows are judged against real GT3 sprint races instead of near zero. Source: the
+// official stewards' decisions and final classifications of the ten 60-minute races of the 2026
+// GT World Challenge Europe Sprint Cup (Brands Hatch, Misano, Magny-Cours, Zandvoort, Barcelona;
+// 41.7 starters on average), scaled to the simulator's 22 cars (x 22 / 41.7):
+// - at-fault contacts (collisions and forcing off penalised by the stewards, a lower bound of
+//   all contacts): 38 in 10 races, 1 to 8 a race -> mean 2.0, worst 4.2;
+// - safety-car and full-course-yellow periods (a car stopped, crashed or beached): 18 in 9 races,
+//   0 to 3 a race -> mean 1.06, worst 1.6;
+// - retirements: 38 of 417 starters (9.1 %) -> 2.0 a race, worst 6 -> 3.2 (criterion 7, at most 3,
+//   is inside it and stays a hard row).
+// The simulator's at-fault contacts are the rear-end runs (criterion 2) plus one for a race with
+// attributable blue-flag contact (criterion 4); its stopped or crashed cars are the excursion
+// episodes with a peak beyond 8 m (criterion 12). Wide runs (criterion 11, at most 6 outside the
+// pit entry) are far fewer than the real track-limit breaches and keep their bound.
+const C6_REAL_CONTACT_RACE_MAX: f64 = 4.0;
+const C6_REAL_CONTACT_MEAN_MAX: f64 = 2.0;
+const C6_REAL_DEEP_RACE_MAX: f64 = 2.0;
+const C6_REAL_DEEP_MEAN_MAX: f64 = 1.06;
+const C6_WIDE_RACE_MAX: usize = 6;
+
+/// Stage C: the simulator's at-fault contacts in a race (see `C6_REAL_CONTACT_RACE_MAX`).
+fn c6_at_fault(r: &C6Race) -> f64 {
+    r.rear_runs + if r.bf_contact_ticks > 0.0 { 1.0 } else { 0.0 }
+}
+
+/// Stage C: wide runs outside the pit entry.
+fn c6_wide(r: &C6Race) -> usize {
+    r.excursions.iter().filter(|e| !(3660.0..=3830.0).contains(&e.0)).count()
+}
+
+/// Stage C rows over every race of the pool (strategy and control): (name, pass, detail).
+/// `complete` is false while races are missing (the interim check): the means are then judged
+/// only on their certain part, the sums so far over every planned race (they only grow).
+fn c6_real_rows(races: &[&C6Race], planned: usize, complete: bool) -> Vec<(String, bool, String)> {
+    let mut out = Vec::new();
+    let worst = |f: &dyn Fn(&C6Race) -> f64| races.iter().map(|r| f(r)).fold(0.0f64, f64::max);
+    let sum = |f: &dyn Fn(&C6Race) -> f64| races.iter().map(|r| f(r)).sum::<f64>();
+    let n = planned as f64;
+    let (wc, sc) = (worst(&c6_at_fault), sum(&c6_at_fault));
+    out.push((
+        format!("at-fault contacts in a race <= {C6_REAL_CONTACT_RACE_MAX} (real, stage C)"),
+        wc <= C6_REAL_CONTACT_RACE_MAX,
+        format!("worst {wc}"),
+    ));
+    out.push((
+        format!("at-fault contacts a race, mean <= {C6_REAL_CONTACT_MEAN_MAX} (real, stage C)"),
+        sc / n <= C6_REAL_CONTACT_MEAN_MAX,
+        format!("{sc} in {} races{}", races.len(), if complete { "" } else { " so far" }),
+    ));
+    let (wd, sd) = (worst(&|r| r.big), sum(&|r| r.big));
+    out.push((
+        format!("stopped or crashed cars (peak > 8 m) in a race <= {C6_REAL_DEEP_RACE_MAX} (real, stage C)"),
+        wd <= C6_REAL_DEEP_RACE_MAX,
+        format!("worst {wd}"),
+    ));
+    out.push((
+        format!("stopped or crashed cars (peak > 8 m) a race, mean <= {C6_REAL_DEEP_MEAN_MAX} (real, stage C)"),
+        sd / n <= C6_REAL_DEEP_MEAN_MAX,
+        format!("{sd} in {} races{}", races.len(), if complete { "" } else { " so far" }),
+    ));
+    let ww = races.iter().map(|r| c6_wide(r)).max().unwrap_or(0);
+    out.push((
+        format!("wide runs outside the pit entry in a race <= {C6_WIDE_RACE_MAX} (stage C)"),
+        ww <= C6_WIDE_RACE_MAX,
+        format!("worst {ww}"),
+    ));
+    out
+}
+
+/// Stage C information (not gates): the simulator's rates beside the real ones.
+fn c6_real_info(races: &[&C6Race]) -> String {
+    let n = races.len().max(1) as f64;
+    let ret: f64 = races.iter().map(|r| r.retired).sum();
+    let inc: f64 = races.iter().map(|r| r.contact_incidents).sum();
+    format!(
+        "INFO stage C, a race (real GT3 sprint, 22 cars): retirements {:.2} (real 2.0); contact incidents of any size {:.2} (real penalised ones alone 2.0)",
+        ret / n,
+        inc / n
+    )
 }
 
 fn c6_certain_fails(get: &dyn Fn(u64, &str) -> Option<C6Race>) -> Vec<String> {
@@ -976,9 +1049,12 @@ fn c6_certain_fails_d(d: &C6Design, get: &dyn Fn(u64, &str) -> Option<C6Race>) -
         if !badc.is_empty() {
             fail("hard criteria and F1-F6, every control race (option 2)", format!("{badc:?}"));
         }
-        let inc = none.iter().filter(|r| c6_incident_fail(r)).count();
-        if inc > C6_CTL_INCIDENT_MAX {
-            fail("controls failing an incident criterion, at most 2 of 12 (option 2)", format!("{inc} so far"));
+        // Stage C: worst-race rows and the sums so far are certain (they only grow).
+        let every: Vec<&C6Race> = all.iter().map(|x| &x.1).chain(none.iter()).collect();
+        for (name, pass, detail) in c6_real_rows(&every, 24, every.len() == 24) {
+            if !pass {
+                fail(&name, detail);
+            }
         }
     }
     let badh: Vec<(u64, &str, Vec<u32>)> = half
@@ -1020,17 +1096,19 @@ fn c6_certain_fails_d(d: &C6Design, get: &dyn Fn(u64, &str) -> Option<C6Race>) -
             format!("strategy {zp}, control {zc} ({m_ctl} to run)"),
         );
     }
-    let fa_r = all.iter().filter(|x| rate_fail(&x.1)).count();
-    let fn_r = none.iter().filter(|r| rate_fail(r)).count();
-    if fa_r as f64 > (fn_r + m_ctl) as f64 + 1.0 * d.ep {
-        fail(
-            "criteria 2, 11, 12 on the pairs (relaxed, 13.1 item 1)",
-            format!("strategy {fa_r}, control {fn_r} ({m_ctl} to run)"),
-        );
-    }
-    let farms = arms.iter().filter(|r| rate_fail(r)).count();
-    if farms as f64 > 4.0 * d.ea {
-        fail("criteria 2, 11, 12, all strategy arms (relaxed, 13.1 item 1)", format!("{farms} of {n_arms}"));
+    if !d.ctl {
+        let fa_r = all.iter().filter(|x| rate_fail(&x.1)).count();
+        let fn_r = none.iter().filter(|r| rate_fail(r)).count();
+        if fa_r as f64 > (fn_r + m_ctl) as f64 + 1.0 * d.ep {
+            fail(
+                "criteria 2, 11, 12 on the pairs (relaxed, 13.1 item 1)",
+                format!("strategy {fa_r}, control {fn_r} ({m_ctl} to run)"),
+            );
+        }
+        let farms = arms.iter().filter(|r| rate_fail(r)).count();
+        if farms as f64 > 4.0 * d.ea {
+            fail("criteria 2, 11, 12, all strategy arms (relaxed, 13.1 item 1)", format!("{farms} of {n_arms}"));
+        }
     }
     let entries: Vec<usize> = arms
         .iter()
@@ -1158,7 +1236,12 @@ fn c6_certain_fails_d(d: &C6Design, get: &dyn Fn(u64, &str) -> Option<C6Race>) -
 }
 
 /// The rows `c6_certain_fails` judges (their pool names).
-const C6_JUDGED: [&str; 26] = [
+const C6_JUDGED: [&str; 31] = [
+    "at-fault contacts in a race <= 4 (real, stage C)",
+    "at-fault contacts a race, mean <= 2 (real, stage C)",
+    "stopped or crashed cars (peak > 8 m) in a race <= 2 (real, stage C)",
+    "stopped or crashed cars (peak > 8 m) a race, mean <= 1.06 (real, stage C)",
+    "wide runs outside the pit entry in a race <= 6 (stage C)",
     "10.3 hard criteria, every strategy race",
     "hard criteria and F1-F6, every control race (option 2)",
     "controls failing an incident criterion, at most 2 of 12 (option 2)",
@@ -1585,6 +1668,14 @@ struct C6Race {
     retired_no_box: f64,
     /// The `.digest` file, when written.
     digest: Option<String>,
+    /// Stage C: rear-end contact runs outside the excluded windows (criterion 2).
+    rear_runs: f64,
+    /// Stage C: attributable blue-flag contact ticks (criterion 4).
+    bf_contact_ticks: f64,
+    /// Stage C: retired cars (criterion 7).
+    retired: f64,
+    /// Stage C: contact incidents after tick 1000 (lines within 10 s and 100 m are one).
+    contact_incidents: f64,
 }
 
 fn c6_read(n: u64, arm: &str) -> C6Race {
@@ -1667,6 +1758,12 @@ fn c6_read_in(dir: &std::path::Path, n: u64, arm: &str) -> C6Race {
                     }
                 }
             }
+            if num == 2 {
+                r.rear_runs = c6_num_after(l, "(runs ").unwrap_or(0.0);
+            }
+            if num == 4 {
+                r.bf_contact_ticks = c6_num_after(l, "attributable contact ticks ").unwrap_or(0.0);
+            }
             if num == 12 {
                 r.big = c6_num_after(l, "episodes with a peak > 8 m ").unwrap_or(0.0);
                 r.beached = c6_num_after(l, "Beached cars ").unwrap_or(0.0);
@@ -1696,6 +1793,14 @@ fn c6_read_in(dir: &std::path::Path, n: u64, arm: &str) -> C6Race {
         .map(|x| x.parse().unwrap())
         .collect();
     r.digest = std::fs::read_to_string(dir.join(format!("{label}.digest"))).ok();
+    r.retired = retired.len() as f64;
+    let mut last: Option<(u64, f64)> = None;
+    for &(tick, s) in &r.contacts {
+        if !last.is_some_and(|(t0, s0)| tick - t0 <= 600 && (s - s0).abs() <= 100.0) {
+            r.contact_incidents += 1.0;
+        }
+        last = Some((tick, s));
+    }
     r.retired_no_box = strat_ids
         .iter()
         .filter(|id| retired.contains(id) && !boxed.contains(id))
@@ -1758,12 +1863,12 @@ fn c6_pool_rows_d(d: &C6Design, get: &dyn Fn(u64, &str) -> C6Race) -> (Vec<(Stri
             .filter(|x| !x.1.is_empty())
             .collect();
         row("hard criteria and F1-F6, every control race (option 2)", badc.is_empty(), format!("{badc:?}"));
-        let inc: Vec<u64> = seeds.iter().zip(&none).filter(|(_, r)| c6_incident_fail(r)).map(|(&n, _)| n).collect();
-        row(
-            "controls failing an incident criterion, at most 2 of 12 (option 2)",
-            inc.len() <= C6_CTL_INCIDENT_MAX,
-            format!("{} {inc:?}", inc.len()),
-        );
+        // Stage C replaces "controls failing an incident criterion, at most 2 of 12" and the
+        // two rows of criteria 2, 11, 12 below.
+        let every: Vec<&C6Race> = all.iter().chain(none.iter()).collect();
+        for (name, pass, detail) in c6_real_rows(&every, every.len(), true) {
+            row(&name, pass, detail);
+        }
     }
     let half: Vec<(u64, &str, Vec<u32>)> = seeds
         .iter()
@@ -1815,19 +1920,21 @@ fn c6_pool_rows_d(d: &C6Design, get: &dyn Fn(u64, &str) -> C6Race) -> (Vec<(Stri
         zp as f64 <= zc as f64 + 1.0 * d.ep,
         format!("strategy {zp}, control {zc}"),
     );
-    let fa_r = all.iter().filter(|r| rate_fail(r)).count();
-    let fn_r = none.iter().filter(|r| rate_fail(r)).count();
-    row(
-        "criteria 2, 11, 12 on the pairs (relaxed, 13.1 item 1)",
-        fa_r as f64 <= fn_r as f64 + 1.0 * d.ep,
-        format!("strategy {fa_r}, control {fn_r}"),
-    );
-    let farms = arms.iter().filter(|r| rate_fail(r)).count();
-    row(
-        "criteria 2, 11, 12, all strategy arms (relaxed, 13.1 item 1)",
-        farms as f64 <= 4.0 * d.ea,
-        format!("{farms} of {}", arms.len()),
-    );
+    if !d.ctl {
+        let fa_r = all.iter().filter(|r| rate_fail(r)).count();
+        let fn_r = none.iter().filter(|r| rate_fail(r)).count();
+        row(
+            "criteria 2, 11, 12 on the pairs (relaxed, 13.1 item 1)",
+            fa_r as f64 <= fn_r as f64 + 1.0 * d.ep,
+            format!("strategy {fa_r}, control {fn_r}"),
+        );
+        let farms = arms.iter().filter(|r| rate_fail(r)).count();
+        row(
+            "criteria 2, 11, 12, all strategy arms (relaxed, 13.1 item 1)",
+            farms as f64 <= 4.0 * d.ea,
+            format!("{farms} of {}", arms.len()),
+        );
+    }
     let entries: Vec<usize> = arms
         .iter()
         .map(|r| r.excursions.iter().filter(|e| in_entry(e.0)).count())
@@ -1984,6 +2091,12 @@ fn c6_pool_rows_d(d: &C6Design, get: &dyn Fn(u64, &str) -> C6Race) -> (Vec<(Stri
             d.ea, d.ep
         )
     };
+    let info = if d.ctl {
+        let every: Vec<&C6Race> = all.iter().chain(none.iter()).collect();
+        format!("{info}\n{}", c6_real_info(&every))
+    } else {
+        info
+    };
     drop(row);
     (rows, info)
 }
@@ -2115,4 +2228,27 @@ fn pb2_session_equivalence() {
         "RaceSession digest {hash:#018x} != runner digest {:#018x}",
         result.digest
     );
+}
+
+/// Stage C: the real-rate rows pass at the real bounds and fail just beyond them.
+#[test]
+fn stage_c_real_rows_fail_beyond_the_real_rates() {
+    let race = |rear: f64, bf: f64, big: f64| C6Race { rear_runs: rear, bf_contact_ticks: bf, big, ..Default::default() };
+    let judge = |v: &[C6Race]| {
+        let refs: Vec<&C6Race> = v.iter().collect();
+        c6_real_rows(&refs, refs.len(), true).iter().map(|r| r.1).collect::<Vec<bool>>()
+    };
+    // At the bounds: a race with 3 rear-end runs and blue-flag contact (4), one with 2 deep; mean
+    // contacts 2.0 and deep 1.0 over 4 races.
+    let ok = [race(3.0, 7.0, 2.0), race(4.0, 0.0, 2.0), race(0.0, 0.0, 0.0), race(0.0, 0.0, 0.0)];
+    assert_eq!(judge(&ok), vec![true; 5]);
+    // A race with 5 at-fault contacts fails the worst-race row.
+    let five = [race(4.0, 1.0, 0.0), race(0.0, 0.0, 0.0), race(0.0, 0.0, 0.0)];
+    assert_eq!(judge(&five)[0], false);
+    // Mean over 2.0 with no single race over 4 fails the mean row only.
+    let mean = [race(3.0, 0.0, 0.0), race(3.0, 0.0, 0.0)];
+    assert_eq!(judge(&mean)[..2], [true, false]);
+    // 3 deep excursions in a race, and a mean above 1.06.
+    let deep = [race(0.0, 0.0, 3.0), race(0.0, 0.0, 0.0)];
+    assert_eq!(judge(&deep)[2..4], [false, false]);
 }
