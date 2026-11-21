@@ -313,8 +313,8 @@ impl World {
             attack_commits_enabled: false,
             pressure_mistakes_enabled: false,
             pressure_hold_enabled: true,
-            tyre_skill_enabled: false,
-            gap_law_braking_avoidance: false,
+            tyre_skill_enabled: true,
+            gap_law_braking_avoidance: true,
             consumables: None,
             dash_held: Vec::new(),
             families: Vec::new(),
@@ -709,7 +709,7 @@ impl World {
     }
 
     /// Overtaking v3 A1 race run (P6, `docs/overtaking-v3-step4.md`): every driver's gap law
-    /// also holds in an avoidance with no lateral target (braking only). Default `false`;
+    /// also holds in an avoidance with no lateral target (braking only). **Default `true`**;
     /// `false` is bitwise the behaviour before. Applies to drivers spawned before and after.
     pub fn set_gap_law_braking_avoidance_enabled(&mut self, enabled: bool) {
         self.gap_law_braking_avoidance = enabled;
@@ -719,7 +719,7 @@ impl World {
     }
 
     /// Overtaking v3 A1 (`docs/overtaking-v3-step4.md`): tyre management and reading the wear
-    /// in every driver's grip belief. **Default `false`** (not yet passing its checks); `false` is
+    /// in every driver's grip belief. **Default `true`** (the user accepted run a1d, 2026-11-21); `false` is
     /// bitwise the behaviour before.
     /// Applies to drivers spawned before and after the call.
     pub fn set_tyre_skill_enabled(&mut self, enabled: bool) {

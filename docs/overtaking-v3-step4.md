@@ -286,3 +286,5 @@ The bounded gap speed of 5.7 acts only when the gap would close at the corner ah
 | rear-end contacts outside the windows | 1 | 0 | 0 | 1 (criterion 2 in one race; the pool allows it) | report |
 
 Swaps on the same seeds: against A1, -0.16 per race (standard error 0.36); against ph4, -0.12 (0.48). No measurable change. The row misses 62 by 3, which goes to the user. A1 and 5.8 are default **off** until then.
+
+**The user's decision (2026-11-21): "Accept, turn on".** The swaps row (59) is accepted as noise. A1 and 5.8 are on by default (`World`); off is bitwise the earlier behaviour. The run a1d evidence is that of this default. The independent Opus audit follows.
