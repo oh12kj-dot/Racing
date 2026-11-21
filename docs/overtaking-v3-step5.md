@@ -245,3 +245,16 @@ The user (2026-11-22): "事故として進めて". A rejoining car across the pi
 listed under criterion 6 as an incident and no longer fails it; an uncalled car on the lane
 without an active rejoin still fails. Replay of race 4 all: `[(58132, 20)]` listed, criterion 6's
 misuse list empty.
+
+## 9. Race run target/pb2-accept-a2d (stage C criteria, mistakes on with PB2_CMISTAKE=1): RUN PASS
+
+- Pool 38/38 (stage C rows included); hard rows pass in every race; 6B fixtures 7, procedure 9,
+  phase 6C fixtures 3, C8, workspace 786 passed 0 failed.
+- Stage C: at-fault contacts worst 1, 6 in 24 races (real 2.0 a race); peaks > 8 m worst 2, 6 in
+  24 (real 1.06); retirements 2 in 24 races (cars 20 and 21 of race 6 none, both Beached and
+  recorded; real 2.0 a race); wide runs worst 3. Race 4 all: car 20's spin across the pit surface
+  listed as an incident.
+- Swaps off the pit road 64 (A1 59); line gap median 1.38 s; rear-end contacts 2 (A1 1).
+- Information: retirements 0.08 a race and contact incidents of any size 2.92 a race; real races
+  retire far more cars (2.0 a race).
+- Mistakes stay default off until the user decides.
