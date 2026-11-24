@@ -90,7 +90,7 @@ scalar/world-body証明不足をサンプルPASSで埋めず、過去の範囲/�
 - [x] ツール: C8 は最初のコール前だけを `pb2_c8_check` で比べる（a650f72、DESIGN=43/49 も同じ）。
 - [ ] 次のフェーズはユーザーが決める。
 - [x] 見つかった挙動（2026-11-17）: コース上で止まった車を後続が回り込めない。契約 [stopped-car-on-track.md](docs/stopped-car-on-track.md)（Amendment 1-3）。run 4（実装 b123ec1、[結果](docs/stopped-car-on-track-results.md) §8）で F0=FA、FB、FC の R1-R6 全合格（run 1-3 は不合格）。画面確認済み、独立 Opus 監査 APPROVED WITH NOTES（結果 §9）。注記 1・2 は Amendment 4 で修正（結果 §10）。
-- [ ] **次: 追い抜き v3 A3（スタート）**（[計画](docs/overtaking-v3-plan.md) §3）。そのあと B1-B3。
+- [ ] **次: 追い抜き v3 B1**（[契約](docs/overtaking-v3-step7.md) 手順 1）。A3（スタート）は未完成、`wip/a3-starts`。
 - [x] 追い抜き v3 A2 と段階 C（2026-11-22、[結果](docs/overtaking-v3-step5.md)）: コーナーのミス既定オン、事故の基準は実際のレースの発生率。run a2d 全合格、監査 APPROVED WITH NOTES（指摘 1 修正済み）。
 - [x] 追い抜き v3 A1（2026-11-21、[結果](docs/overtaking-v3-step4.md)）: タイヤの腕の差と P6 修正 5.8、既定オン。run a1d は入れ替わり 59 < 62 をユーザーが受け入れ。監査 APPROVED WITH NOTES。
 - [ ] 追い抜き v3 段階 2（2026-11-19、[結果](docs/overtaking-v3-step2.md)）: 攻撃オンの探索。完走ほぼ 0、直線の仕掛け 0。判断に使う A_str が偽の優位（目標速度の差）で、本当の接近速度は 0.3〜0.65 m/s。牽引を 2 倍にしても変化なし。追い抜きには本当の速度差の源が要る（ユーザー判断待ち）。

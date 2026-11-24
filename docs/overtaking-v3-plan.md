@@ -120,3 +120,5 @@ Real: IMSA GT-only races, official time cards (Al Kamel): VIR 2022-2026, Lime Ro
 | both cars 5 laps clear of a stop (real: and of a caution) | 262 of 9 888 = 2.65 | 37 of 15 906 = 0.23 | 9 of 16 065 = 0.06 |
 
 On the simulator's 782 car-laps a race the real rate is about 24 passes (15 of a car at normal pace); a2d has 2.4 (0.08). Not corrected for: lap length (53 s and 108 s real, 91 s here), class mix (225 of the 358 are within a class), restarts beyond the 5-lap filter.
+
+Correction (2026-11-24): section 2 calls the speed difference "largely missing". Clear-air pace is spread about as in real GT3 races (`docs/overtaking-v3-step7.md`).

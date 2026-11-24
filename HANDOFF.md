@@ -1,9 +1,11 @@
 # HANDOFF.md — 現在状態
 
-更新: 2026-11-22。作業場所: C:\AI\App_Dev\Racing。
+更新: 2026-11-24。作業場所: C:\AI\App_Dev\Racing。
 更新開始HEAD: 6d505d0。文書自身のcommitは git log -1 で確認。
 
 ## 再開点
+
+**次: 追い抜き（B1）の契約 [docs/overtaking-v3-step7.md](docs/overtaking-v3-step7.md) の手順 1（物理的な上限の測定）。ユーザー判断 2026-11-24「Overtaking first」。** 実車は 100 周回あたり 3.12 回、今は 0.31 回（同じ数え方）。クリア時のペース差は足りている。足りないのは、0.3 s より近づくこと（攻撃オフ）と、近づいてから横に出て抜き切ること（攻撃オン）。スタート（A3）は未完成でブランチ `wip/a3-starts` に退避。未解決の決定: 段階 C の接触の基準に横の接触を含めるか（step5 §12）、sim-session の予備ルールは 60 s のまま。
 
 **追い抜き v3 の段階 A2（現実的な大きさのコーナーのミス）と段階 C（事故の基準を実際のレースの発生率に）は完了。ミスは既定でオン（ユーザー判断 2026-11-22「Turn them on」）。次は計画（[docs/overtaking-v3-plan.md](docs/overtaking-v3-plan.md)）の A3（スタート）、そのあと B1-B3。** 詳細は [docs/overtaking-v3-step5.md](docs/overtaking-v3-step5.md)。
 - A2: ブレーキ区間の入口で、減速しすぎ（目標速度を 0.74〜0.92 倍、区間の終わり +1.5 s まで）かブレーキの遅れ（区間の長さで縮める）が起きる。頻度は `error_rate`・`consistency`・タイヤの減り・プレッシャーで上がる。乱数は原因だけ（専用の流れ `corner_mistake`）。`World::set_corner_mistakes_enabled`、既定 true。1 台走行で 0.5〜2 s 遅い周は 3.8〜9.4 %（IMSA VIR 2026 GT3 の範囲内）。
