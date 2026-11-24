@@ -105,3 +105,18 @@ The acceptance today allows practically no contact. Real racing has a small, ste
 - **More incidents,** by design. Stage C sets the bound.
 - **Processional again after sorting.** Once lap 1 and the early laps sort the field by pace, passes could fall later. Tyre fade (A1) and mistakes (A2) keep bringing cars together, which is the reason for the order.
 - **Unsourced sizes.** Every estimate is labelled, and real data is looked for first.
+
+## Real passing rate, counted the same way in the simulator (2026-11-24)
+
+Rule (`tools/overtaking_linepasses.py`): A behind B at the line on lap k-1 and ahead on lap k, same lap number, neither on an in or out lap on k-1 or k; in the real data also both crossings under green. It misses passes undone within the lap, in both.
+Real: IMSA GT-only races, official time cards (Al Kamel): VIR 2022-2026, Lime Rock 2022-2023 (15-23 cars, rolling starts). Simulator: run a2d (mistakes on) and a1d (off), 24 races each, 24 cars, 60 min (782 counted car-laps a race).
+
+| per 100 car-laps | real, 7 races | a2d | a1d |
+|---|---|---|---|
+| car-laps | 11 487 | 18 778 | 18 945 |
+| passes | 358 = 3.12 (races 2.10-5.15) | 58 = 0.31 | 21 = 0.11 |
+| of them, passed car over 3 s slower than its median that lap | 131 | 56 | 20 |
+| passes of a car at normal pace | 227 = 1.98 | 2 = 0.011 | 1 = 0.005 |
+| both cars 5 laps clear of a stop (real: and of a caution) | 262 of 9 888 = 2.65 | 37 of 15 906 = 0.23 | 9 of 16 065 = 0.06 |
+
+On the simulator's 782 car-laps a race the real rate is about 24 passes (15 of a car at normal pace); a2d has 2.4 (0.08). Not corrected for: lap length (53 s and 108 s real, 91 s here), class mix (225 of the 358 are within a class), restarts beyond the 5-lap filter.
