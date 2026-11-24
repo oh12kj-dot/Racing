@@ -248,7 +248,7 @@ misuse list empty.
 
 ## 9. Race run target/pb2-accept-a2d (stage C criteria, mistakes on with PB2_CMISTAKE=1): RUN PASS
 
-- Pool 38/38 (stage C rows included); hard rows pass in every race; 6B fixtures 7, procedure 9,
+- Pool 36/36 (stage C rows included; first written 38 by mistake); hard rows pass in every race; 6B fixtures 7, procedure 9,
   phase 6C fixtures 3, C8, workspace 786 passed 0 failed.
 - Stage C: at-fault contacts worst 1, 6 in 24 races (real 2.0 a race); peaks > 8 m worst 2, 6 in
   24 (real 1.06); retirements 2 in 24 races (cars 20 and 21 of race 6 none, both Beached and
@@ -282,3 +282,11 @@ The stage C scaling used 22 cars by mistake; the races run 24 (`id::CARS`). Fact
 at-fault contacts mean 2.19 (worst 4.6, the row stays at most 4 a race), stopped or crashed cars
 mean 1.15 (worst 1.7, the row stays at most 2), retirements mean 2.19. Every bound is the same or
 looser than the 22-car one, so run a2d (which passed the stricter bounds) also passes these.
+
+## 12. Corrections (2026-11-24)
+
+- "Swaps 64" counts race 1 twice (`race-1,again`): 62 in 24 races. 59 of the 62 fall at 26-33 min, in the pit-stop period; 3 elsewhere. They are not evidence of racing passes.
+- The stage C contact gate is weaker than the real figure it is bounded by: it counts rear-ends plus blue-flag contact (6 in 24 races), while the real 38 also include side contact and forcing off. Contact incidents of any size were 70 in 24 races (2.9 a race), against penalised contacts only in the real data. Neither is a like-for-like comparison. Open: the user's decision.
+- Criterion 12's other parts (stopped off track over 45 s without the flag, Beached off gravel, a lost latch, rear g) no longer gate the option 2 pool. Open.
+- The 120 s stall fallback is in the test runner only: `sim-session` (the demo) still has 60 s.
+- The demo (rebuilt from 2f61def) reproduces race 6 all's off at 6.7 min. In race 8 all, three order changes were found up to 43 min, all past a car leaving the pits; the record's later ones (31.1-31.3 min) were not found in the demo. Cause not checked.
