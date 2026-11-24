@@ -37,3 +37,10 @@ Step 1 (no behaviour change): the ceiling. Placed pairs (`overtaking_placed.rs`)
 - It does not: the tow, the braking difference or the corner model is the loss. Fix that first, against its own sources, not the gates.
 
 Step 2 follows from step 1 and gets its own preregistered rows (passes per 100 car-laps against real 3.12, of a car at normal pace 1.98, contacts by the stage C rows), an Opus audit (frozen crate) and the 26 races. Attacks stay off by default until the user decides.
+
+## 4. First attempt at step 1 (2026-11-24): invalid, no result
+
+A placed-pair test (spawn at s 540, `set_traffic_avoidance_enabled(false)`, lateral target from `set_lateral_offset_target`; copy in `target/diag-strand/ceiling_invalid.rs`) does not isolate the physics:
+- that switch does not remove the gap law or `v_safe`: in every case from 4 m the follower brakes away to 63-67 m behind;
+- the two spawned cars have a start transient (follower +3.7 to +4.3 m/s within 20 m, a brake touch by the lead at s 567).
+The next attempt needs a test-only hook that takes the follower off the gap law and the in-path bound (frozen crate, Opus gate), and a run-in so both cars are settled before s 540 (start the pair a lap earlier, or on the previous straight).
