@@ -81,6 +81,11 @@ pub(crate) const CM_LATE_REF_ZONE_M: f64 = 80.0;
 /// ... scanning the zone ahead at most this far [m].
 const CM_ZONE_SCAN_MAX_M: f64 = 600.0;
 
+/// A3 S2: the race launch begins at the first update after the release, below this speed [m/s].
+const LAUNCH_BEGIN_MPS: f64 = 1.0;
+/// A3 S2: ... and lasts this many ticks (10 s).
+const LAUNCH_MAX_TICKS: u32 = 600;
+
 /// A2: how long an over-slowed corner lasts after the braking zone ends [s] (the apex and exit).
 pub(crate) const CM_OVERSLOW_AFTER_S: f64 = 1.5;
 
@@ -315,6 +320,13 @@ pub struct Driver {
     pressure_mistakes_enabled: bool,
     /// Overtaking v3 A2 (`docs/overtaking-v3-step5.md`), default off.
     corner_mistakes_enabled: bool,
+    /// Overtaking v3 A3 S2 (`docs/overtaking-v3-step6.md`): launch anticipation, default off.
+    launch_anticipation_enabled: bool,
+    /// A3 S2: the race launch: `None` not begun, `Some(ticks)` running, `Some(u32::MAX)` done.
+    launch: Option<u32>,
+    /// A3 S2: the grid column's offset from the line at the first update, held during the
+    /// launch [m] (both columns run parallel to the line, as the in-path prediction expects).
+    launch_offset: f64,
     rng_corner: Rng,
     cm_prev_zone: bool,
     cm_active: Option<(CornerMistake, u32)>,
@@ -414,6 +426,9 @@ impl Driver {
             pressure_mistakes: 0,
             pressure_mistakes_enabled: false,
             corner_mistakes_enabled: false,
+            launch_anticipation_enabled: false,
+            launch: None,
+            launch_offset: 0.0,
             rng_corner: rng.derive("corner_mistake"),
             cm_prev_zone: false,
             cm_active: None,
@@ -540,6 +555,30 @@ impl Driver {
         let scenario_offset = match retire {
             Some(r) => scenario_offset + r.offset,
             None => scenario_offset,
+        };
+        // Overtaking v3 A3 S2: the race launch (once a race, from the first movement after the
+        // release, for LAUNCH_MAX_TICKS). The driver keeps its grid column: its offset from the
+        // line at the first update is held. Off: nothing here runs.
+        if self.launch_anticipation_enabled {
+            let v = obs.state.forward_speed();
+            self.launch = match self.launch {
+                // The first update after the release (a held car's Driver does not run). A car
+                // first updated at speed (no standing start) never launches.
+                None if v.abs() < LAUNCH_BEGIN_MPS => {
+                    self.launch_offset = obs.coord.t - obs.trajectory.t_at(obs.coord.s);
+                    self.planner.hold_offset_from(obs.coord.s, self.launch_offset);
+                    Some(0)
+                }
+                None => Some(u32::MAX),
+                Some(t) if t != u32::MAX && t >= LAUNCH_MAX_TICKS => Some(u32::MAX),
+                Some(t) if t != u32::MAX => Some(t + 1),
+                other => other,
+            };
+        }
+        let scenario_offset = if self.launch_active() {
+            scenario_offset + self.launch_offset
+        } else {
+            scenario_offset
         };
         // 安定化経路: 遅延 0 の最新真値を短いバッファに通す（0.08 s 相当）。
         self.stab_buffer.push_front(self.perception.latest());
@@ -932,10 +971,13 @@ impl Driver {
         });
         // 調停（R8）: Avoidance > BlueFlag > Engagement > Scenario。いずれも非活性なら
         // `obs.target_offset_m` がそのまま通る（原則 1 適合・AI 出力の直接操作ではない）。
+        // Overtaking v3 A3 S2: in the race launch the driver keeps its grid column (no lateral
+        // avoidance or engagement target; the speed bounds still hold). Off: unchanged.
+        let launching = self.launch_active();
         let (target_offset, target_owner) = arbitrate_lateral(
-            intent.avoidance.and_then(|a| a.lateral_target),
+            intent.avoidance.and_then(|a| a.lateral_target).filter(|_| !launching),
             yield_out.target,
-            self.engagement.target_offset(),
+            self.engagement.target_offset().filter(|_| !launching),
             scenario_offset,
         );
         // Side clearance (Phase 5 P5-A1, audit N6): whoever owns the lateral target, it keeps
@@ -1079,6 +1121,9 @@ impl Driver {
             _ => 0.0,
         };
         self.planner.set_tyre_save(tyre_save);
+        if self.launch_anticipation_enabled {
+            self.planner.set_launch(self.launch_active());
+        }
         self.controller.set_tyre_save(tyre_save);
         let plan = self.planner.update_with_family(
             &intent,
@@ -1710,6 +1755,18 @@ impl Driver {
     /// Overtaking v3 A2: whether a corner mistake's planner scales are set (read-only).
     pub fn corner_mistake_active(&self) -> bool {
         self.planner.mistake_scales_set()
+    }
+    /// Overtaking v3 A3 S2 (`docs/overtaking-v3-step6.md`): launch anticipation. Default off;
+    /// off is bitwise the previous driver.
+    pub fn set_launch_anticipation_enabled(&mut self, enabled: bool) {
+        self.launch_anticipation_enabled = enabled;
+        if !enabled {
+            self.planner.set_launch(false);
+        }
+    }
+    /// A3 S2: whether the race launch is running (read-only).
+    pub fn launch_active(&self) -> bool {
+        self.launch.is_some_and(|t| t != u32::MAX)
     }
     /// A2 corner mistakes made so far (read-only telemetry).
     pub fn corner_mistakes(&self) -> u32 {

@@ -257,6 +257,7 @@ pub struct World {
     tyre_skill_enabled: bool,
     gap_law_braking_avoidance: bool,
     corner_mistakes_enabled: bool,
+    launch_anticipation_enabled: bool,
     /// Consumables (tyre heat/wear, fuel; Phase 6A). `None` (default) leaves the World
     /// bitwise as before: no `VehicleInit`, no dash, no profile family.
     consumables: Option<ConsumablesConfig>,
@@ -317,6 +318,7 @@ impl World {
             tyre_skill_enabled: true,
             gap_law_braking_avoidance: true,
             corner_mistakes_enabled: true,
+            launch_anticipation_enabled: false,
             consumables: None,
             dash_held: Vec::new(),
             families: Vec::new(),
@@ -720,6 +722,16 @@ impl World {
         }
     }
 
+    /// Overtaking v3 A3 S2 (`docs/overtaking-v3-step6.md`): standing-start launch anticipation
+    /// for every driver (in the race launch the soft gap law is off; the safety bound stays).
+    /// Default `false`; `false` is bitwise the behaviour before.
+    pub fn set_launch_anticipation_enabled(&mut self, enabled: bool) {
+        self.launch_anticipation_enabled = enabled;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_launch_anticipation_enabled(enabled);
+        }
+    }
+
     /// Overtaking v3 A1 race run (P6, `docs/overtaking-v3-step4.md`): every driver's gap law
     /// also holds in an avoidance with no lateral target (braking only). **Default `true`**;
     /// `false` is bitwise the behaviour before. Applies to drivers spawned before and after.
@@ -927,6 +939,7 @@ impl World {
             d.set_tyre_skill_enabled(self.tyre_skill_enabled);
             d.set_gap_law_braking_avoidance_enabled(self.gap_law_braking_avoidance);
             d.set_corner_mistakes_enabled(self.corner_mistakes_enabled);
+            d.set_launch_anticipation_enabled(self.launch_anticipation_enabled);
         }
         let id = VehicleId(self.vehicles.len());
         self.vehicles.push(VehicleEntry {

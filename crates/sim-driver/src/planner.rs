@@ -378,6 +378,9 @@ pub struct Planner {
     /// Overtaking v3 A2: an over-slowed corner caps the target at this share of the planned
     /// speed (`None`: bitwise the previous planner).
     mistake_speed_scale: Option<f64>,
+    /// Overtaking v3 A3 S2: in the race launch the soft gap law is off (the hard bound `v_safe`
+    /// stays): every driver launches flat out, trusting the car ahead to launch too.
+    launch: bool,
     /// Overtaking v2 6.33 L (behind the overtaking switch; default false, bitwise).
     fast_transition: bool,
     /// The parts of the free target of the latest update (read-only telemetry, overtaking v2):
@@ -464,6 +467,23 @@ impl Planner {
     /// Overtaking v3 A2: see `mistake_speed_scale`.
     pub(crate) fn set_mistake_speed_scale(&mut self, scale: Option<f64>) {
         self.mistake_speed_scale = scale;
+    }
+
+    /// Overtaking v3 A3 S2: see `launch`.
+    pub(crate) fn set_launch(&mut self, on: bool) {
+        self.launch = on;
+    }
+
+    /// Overtaking v3 A3 S2: at the race launch the lateral plan holds `offset` from the line
+    /// from station `s` (the car's own grid column), with no transition from the line.
+    pub(crate) fn hold_offset_from(&mut self, s: f64, offset: f64) {
+        self.lateral = Some(LateralPath::Offset(OffsetPath {
+            start_s: s,
+            start_offset: offset,
+            target: offset,
+            l_trans: 1.0,
+        }));
+        self.owner = PathOwner::Scenario;
     }
 
     /// Overtaking v3 A2: whether either mistake scale is set.
@@ -883,6 +903,8 @@ impl Planner {
                     .max(lead.speed - AVOID_GAP_OPEN_MPS)
                     .max(0.0)
             }
+            // Overtaking v3 A3 S2: no soft gap law in the race launch.
+            Some(_) if self.launch => f64::INFINITY,
             Some(lead) if intent.mode == DriverMode::Following => {
                 let v_g = law.speed(&lead, v).max(0.0);
                 if self.gap_floor_at_lead {

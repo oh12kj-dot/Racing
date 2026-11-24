@@ -25,6 +25,11 @@ use sim_track::{Track, TrackCoord};
 /// （左右分離だけでは対角長を確保できない）ことを防ぐために**必須**である。
 pub const ROW_SPACING_FACTOR: f64 = 2.0;
 
+/// Overtaking v3 A3 (`docs/overtaking-v3-step6.md` S1): the FIA circuit minimum distance
+/// between consecutive staggered grid positions [m] (8 m for F1). With it the same-column pitch
+/// is twice this ([`build_spaced`]).
+pub const FIA_GRID_POSITION_M: f64 = 6.0;
+
 /// 先頭列（ポールポジション）と S/F ラインとの間に残す縦方向ギャップを、
 /// 車長の何倍に取るか。ライン上に頭を出さないための余裕。
 pub const HEAD_GAP_FACTOR: f64 = 1.0;
@@ -141,6 +146,38 @@ where
     TRef: Fn(f64) -> f64,
     WhiteBounds: Fn(f64) -> (f64, f64),
 {
+    let row_spacing = ROW_SPACING_FACTOR * spec.car_length;
+    build_with_row_spacing(track, spec, row_spacing, t_ref, white_bounds)
+}
+
+/// Overtaking v3 A3 S1: as [`build`], with consecutive staggered positions `position_m` apart
+/// (same-column pitch `2 position_m`, at least the [`build`] pitch). Pure.
+pub fn build_spaced<TRef, WhiteBounds>(
+    track: &Track,
+    spec: GridSpec,
+    position_m: f64,
+    t_ref: TRef,
+    white_bounds: WhiteBounds,
+) -> Result<Vec<TrackCoord>, GridError>
+where
+    TRef: Fn(f64) -> f64,
+    WhiteBounds: Fn(f64) -> (f64, f64),
+{
+    let row_spacing = (2.0 * position_m).max(ROW_SPACING_FACTOR * spec.car_length);
+    build_with_row_spacing(track, spec, row_spacing, t_ref, white_bounds)
+}
+
+fn build_with_row_spacing<TRef, WhiteBounds>(
+    track: &Track,
+    spec: GridSpec,
+    row_spacing: f64,
+    t_ref: TRef,
+    white_bounds: WhiteBounds,
+) -> Result<Vec<TrackCoord>, GridError>
+where
+    TRef: Fn(f64) -> f64,
+    WhiteBounds: Fn(f64) -> (f64, f64),
+{
     let GridSpec {
         n,
         car_length,
@@ -173,7 +210,6 @@ where
         });
     }
 
-    let row_spacing = ROW_SPACING_FACTOR * car_length;
     let head_gap = HEAD_GAP_FACTOR * car_length;
 
     let mut coords = Vec::with_capacity(n);

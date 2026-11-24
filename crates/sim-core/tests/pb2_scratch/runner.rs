@@ -68,6 +68,18 @@ fn build_real_grid(world: &World, n: usize) -> Vec<TrackCoord> {
         d_lat: 2.117,
         start_finish_s: track.start_finish_s(),
     };
+    // Overtaking v3 A3 S1 (exploration until accepted): `PB2_A3 = 1` spaces the grid at the
+    // FIA minimum, 6 m between staggered positions.
+    if std::env::var("PB2_A3").as_deref() == Ok("1") {
+        return sim_race::build_grid_spaced(
+            track,
+            spec,
+            sim_race::FIA_GRID_POSITION_M,
+            |s| trajectory.t_at(s),
+            |s| corridor.white_bounds(s),
+        )
+        .expect("24-car FIA-spaced grid fits the real S/F straight");
+    }
     build_grid(
         track,
         spec,
@@ -1717,6 +1729,11 @@ pub fn run(opts: &RunOptions) -> RunResult {
     if std::env::var("PB2_NOTYRESKILL").as_deref() == Ok("1") {
         world.set_tyre_skill_enabled(false);
     }
+    // Overtaking v3 A3 S2 (exploration until accepted): `PB2_A3 = 1` turns the launch
+    // anticipation on (with the S1 grid above).
+    if std::env::var("PB2_A3").as_deref() == Ok("1") {
+        world.set_launch_anticipation_enabled(true);
+    }
     // Overtaking v3 A2 (exploration only): `PB2_CMISTAKE = 1` turns the corner mistakes on.
     if std::env::var("PB2_CMISTAKE").as_deref() == Ok("1") {
         world.set_corner_mistakes_enabled(true);
@@ -1884,6 +1901,8 @@ pub fn run(opts: &RunOptions) -> RunResult {
         .then(|| crate::blue_flag_b2::baseline::PipedFnv::new(FNV_OFFSET));
     let mut ticks_run = 0u64;
     let mut green_tick: Option<u64> = None;
+    let mut lap1_target = u32::MAX;
+    let mut lap1_order: Vec<usize> = Vec::new();
 
     let mut trackers: Vec<FollowTracker> = (0..N).map(FollowTracker::new).collect();
     let mut agg = Aggregates::default();
@@ -2006,6 +2025,25 @@ pub fn run(opts: &RunOptions) -> RunResult {
         if green_tick.is_none() && rc.state() == RaceState::Green {
             green_tick = Some(tick);
             writeln!(log, "tick {tick}: green flag").unwrap();
+            // A3 (read-only): the grid order and the line crossing that ends lap 1 (the first
+            // crossing at least half a lap past the pole's grid spot).
+            let grid = rank_order(&world);
+            let len = world.track().length();
+            let p = &world.vehicles()[grid[0]];
+            let d_pole = f64::from(p.laps_completed) * len + p.coord.s;
+            lap1_target = ((d_pole + 0.5 * len) / len).ceil() as u32;
+            writeln!(log, "START grid {grid:?} lap1 crossing {lap1_target}").unwrap();
+        }
+        if green_tick.is_some() && lap1_order.len() < N {
+            for i in 0..N {
+                if !lap1_order.contains(&i) && world.vehicles()[i].laps_completed >= lap1_target {
+                    lap1_order.push(i);
+                }
+            }
+            if lap1_order.len() == N || green_tick.is_some_and(|g| tick == g + 600 * 60) {
+                writeln!(log, "LAP1 order {lap1_order:?} tick {tick}").unwrap();
+                lap1_order.resize(N, usize::MAX);
+            }
         }
         // Phase 6B: Beached -> DNF on that tick, then the pit calls and releases.
         if let Some(p) = pit_wiring.as_mut() {
@@ -2449,7 +2487,8 @@ pub fn run(opts: &RunOptions) -> RunResult {
                     let d = world.driver(VehicleId(c)).expect("driver");
                     let st = e.vehicle.state();
                     eprintln!(
-                        "TR {tick} c{c} s {:.2} t {:.3} v {:.2} mode {:?} eng {:?} gs {:?} vs {:?} ctl {:?}",
+                        "TR {tick} c{c} launch {} s {:.2} t {:.3} v {:.2} mode {:?} eng {:?} gs {:?} vs {:?} ctl {:?}",
+                        d.launch_active(),
                         e.coord.s,
                         e.coord.t,
                         st.forward_speed(),
