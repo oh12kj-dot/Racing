@@ -162,8 +162,10 @@ decided on the straight, when the car behind would dive with success: `M_hat(Div
 a driver of low skill underrates the threat. The move must be complete before its braking point and not begin after the other has moved. No
 other car beside. The return leaves a car width while anything is beside. It costs the slower inside entry (S3 makes that so).
 
-**4.6 The grid.** Random start order (user decision 2026-11-25: no qualifying for now). It is what the code does today: the pace of the car
-in each slot is drawn from the session seed (`sim-session`, 0.4-0.9), so order and pace are unrelated. No work. Consequence for the judgement:
+**4.6 The grid.** Random start order (user decision 2026-11-25: no qualifying for now). Today order and pace are
+unrelated, but the 24 abilities and their slots come from one fixed seed (`ABILITY_SEED` 0xB2), so **every race has the same order**. Small
+change (G4): the session and the acceptance harness shuffle the abilities over the slots by a stream derived from the race seed. It changes
+every race digest, so it goes in with the re-baseline at S6. Consequence for the judgement:
 fast cars start behind slow ones more often than in a real (qualified) race, so the passes per 100 car-laps are biased upwards against the real
 2.10-5.15; the conversion by gap is the cleaner comparison and is reported beside it.
 
