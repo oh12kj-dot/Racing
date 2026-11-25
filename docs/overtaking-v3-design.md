@@ -202,6 +202,9 @@ pass. It changes sections 4.2-4.4: the Dive goes up to the car's limit in the zo
 5-15 % of the car unused. **The 0.3 s diagnosis is done (`overtaking-v3-gap.md`): the gaps in races are near the real ones; what decides the pass rate is how far the lead's normal braking is
 from the attacker's limit.** The dive is to the limit for every driver (risk decides whether), and the normal braking margin is calibrated in S5 against the passer's net loss (real +0.08 s).
 
+**Mechanism from real data (2026-11-26, `overtaking-v3-mechanism.md`):** passes come after the lead has lost time and the follower has closed to under 0.2 s; the tow is not the mechanism.
+The simulator has the approach and lacks the execution and the close end. The normal braking margin is fitted on the real chance by gap.
+
 ## 7. Risks and what is not known
 
 - **Arithmetic ceiling (not causal):** the gaps the simulator already produces (step 7 table) times the real pass share by gap give 1.1 (attacks
