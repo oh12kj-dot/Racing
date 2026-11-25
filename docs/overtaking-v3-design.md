@@ -196,6 +196,11 @@ nothing fails. This document is the design; each step gets its own contract with
 prediction `M_hat`, its `sigma`, a plain G1 and G2, judged by the G2 row (pass share against the gap, contacts per pass). If it fails, the design
 goes back before Part S is paid for. P2 is not fixed in it, so it can show that the idea fails, or that it is plausible; not that it is done.
 
+**Prototype done (2026-11-25, `overtaking-v3-prototype.md`): not a Go by its rows** (the pass rate is about a third of the real one); the prediction and the contact row
+pass. It changes sections 4.2-4.4: the Dive goes up to the car's limit in the zone (T2, T3 1.15 of the deliverable, hairpin 1.03; `1 + 0.05 r` gains nothing);
+`s_x` is replaced by the first moment the predicted *paths* meet; the concession is decided until then. New in Part S: **P4**, the normal braking plan leaves
+5-15 % of the car unused; and the diagnosis of what holds followers at 0.3 s, before G.
+
 ## 7. Risks and what is not known
 
 - **Arithmetic ceiling (not causal):** the gaps the simulator already produces (step 7 table) times the real pass share by gap give 1.1 (attacks
