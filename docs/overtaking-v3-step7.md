@@ -110,3 +110,28 @@ Row 1 pass: the workspace with the switch off, 788 passed, 0 failed, no hash re-
 1. Conversion at a loss of 0.5 s or more: above the 2 of 74 without it, reported against the real 24 / 30 / 37 %.
 2. Contacts of the attack phases, excursions and stage C rows: reported. If the at-fault contacts per race exceed the stage C mean (2.19 a race, real), B2 as designed fails.
 3. If the conversion does not rise, the events are traced by the refusing gate before any further change (no second guess).
+
+## 10. B2 exploration run 1 (2026-11-25): row 1 up, row 2 fails
+
+Attacks, F1 and the opportunity on, 7 races of 26 min (seeds 1, 2, 3, 5, 6, 8, 10), against the same without the opportunity:
+- Conversion at a loss of 0.5 s or more: 6 of 85 (4 / 12 / 20 % by loss bin) against 2 of 74 (2 / 7 / 0 %). Real 24 / 30 / 37 %. Completions 11 against 2, alongside 59 against 13.
+- **Fails:** contact runs in the attack phases 157 (rear-end 55, side 69, other 33) against 24; race 2 ends with all 24 cars retired: 16 and 18 stop at s 3607 and the field jams behind them (race control's stall rule).
+- **Evidence for the first cause:** the detection is wrong, not only the passing. 957 of 1 355 attacks are opportunities; they come in heaps at s 1000, 1600, 2000 (491) with a median smallest centre distance of 9-11 m and a closing of -1 to +3 m/s at the commit, so nobody was slow there. `u` compares with the reference profile times the ego's present share of it, and the share is not constant (braking, exits). 42 of 68 episodes with a contact are at s 2800-3000 (217 attacks).
+
+### B2.1 (preregistered, one causal change): the reference is the ego's own last lap
+
+`u = v_own(s_opp) - v_opp`, with `v_own` the ego's own speed at that station on its latest lap (5 m bins, written by the ego as it drives; no bin, or older than a lap: no opportunity). Nothing else changes. Rows as in section 9, plus: the share of opportunity attacks whose smallest centre distance stays over 9 m goes down from its present value.
+
+## 11. B2.1 run (2026-11-25): the contacts fall, the conversion does not rise. Failure 2 of B2; code reverted
+
+Same 7 races. Contact runs 44 (B2 157, none 24), nobody retired; opportunity attacks with the smallest centre distance over 9 m 52 % (B2 55 %, so this row does not move); non-dive attacks 514 (957). Conversion at 0.5 s or more: 3 of 94 (2 / 5 / 9 %), B2 6 of 85, without 2 of 74: no rise that the numbers can show. One race fails criterion 2.
+- B2 and B2.1 are not adopted; the code is reverted (`docs/evidence/overtaking-v3/b2-b21-not-adopted.diff`). The measuring tools stay.
+
+### Design review (Opus, CLAUDE.md section 4, after failure 2)
+
+The premise of B2 (the follower does not use the lead's mistakes) reads the conversion table the wrong way round:
+- Real leads with nobody behind lose 0.5 s or more in 5.3 % of sector-laps, with a follower within 0.5 s in 14.0 %. The passes are 3.9 % of those sector-laps (131 of 3 359). If they all came out of the 5.3 % ordinary mistakes, three of four mistakes would be punished with a pass: not plausible. So most of the lost 0.8 s is the **effect** of the pass, not its cause: the passing car takes the inside under braking and the passed car yields the corner.
+- The right measure is therefore the passes per close sector-lap (a follower within 0.5 s at a sector start, lead under 3 s slow): real 170 of 3 491 = 4.9 % (6.8 / 3.0 / 4.8 % by sector); simulator to be counted by the same rule.
+- In the simulator the attacker would have to be alongside before the lead turns in, from 11-13 m (bumper) at the brake onset, and the lead never gives up a corner (it holds its line unless the attacker is at its mirror, rule M). Real passes start from the same distance (0.24 s).
+
+**Next question (one measurement, before any code):** how many metres can an attacker gain on the same braking zone if it brakes at the tyre limit while the lead brakes as its driver does (blind follower, inside line, late-braking factor up to the deliverable; the hairpin s 3188 and the zone at s 2800), and with which gain at the turn-in does a real driver count as "alongside, the corner is mine"? The first is a placed-pair test as in section 5 (`set_blind_for_tests`); the second is a sporting rule (FIA/SRO overlap guidelines) to be sourced, against rule M (the front axle at the mirror).
