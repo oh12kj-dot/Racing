@@ -1,0 +1,17 @@
+diff --git a/crates/sim-vehicle/src/tyre.rs b/crates/sim-vehicle/src/tyre.rs
+index edc1c98..40a9c98 100644
+--- a/crates/sim-vehicle/src/tyre.rs
++++ b/crates/sim-vehicle/src/tyre.rs
+@@ -132,7 +132,11 @@ pub(crate) fn step_tyre(
+     let sa = alpha / d.alpha_peak;
+     let sigma = (sn * sn + sa * sa).sqrt();
+     let (fx_mf, fy_mf) = if sigma > 1.0e-9 {
+-        (fx0 * sn.abs() / sigma, fy0 * sa.abs() / sigma)
++        let _ = (fx0, fy0);
++        (
++            (sn / sigma) * limit * (p.cx * (p.bx * sigma * d.kappa_peak).datan()).dsin(),
++            -(sa / sigma) * limit * (p.cy * (p.by * sigma * d.alpha_peak).datan()).dsin(),
++        )
+     } else {
+         (0.0, 0.0)
+     };
