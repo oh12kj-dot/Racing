@@ -1,0 +1,104 @@
+diff --git a/crates/sim-core/src/wake.rs b/crates/sim-core/src/wake.rs
+index 30585e1..529d567 100644
+--- a/crates/sim-core/src/wake.rs
++++ b/crates/sim-core/src/wake.rs
+@@ -94,6 +94,8 @@ pub(crate) fn compute_aero_wakes_masked(
+             }
+         }
+         let cd_mult = (1.0 - drag_reduction_max * wf).clamp(WAKE_MULT_MIN, WAKE_MULT_MAX);
++        static X: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
++        let wf_d = wf_d * *X.get_or_init(|| std::env::var("X_DIRTY").map_or(1.0, |x| x.parse().unwrap()));
+         let cl_front_mult =
+             (1.0 - DOWNFORCE_LOSS_FRONT_MAX * wf_d).clamp(WAKE_MULT_MIN, WAKE_MULT_MAX);
+         let cl_rear_mult =
+diff --git a/crates/sim-driver/src/driver.rs b/crates/sim-driver/src/driver.rs
+index fd12b25..05dae16 100644
+--- a/crates/sim-driver/src/driver.rs
++++ b/crates/sim-driver/src/driver.rs
+@@ -600,7 +600,7 @@ impl Driver {
+             self.model.braking_skill,
+             obs.own_aero_wake,
+         );
+-        let tau = reaction_lag(self.model.reaction_time);
++        let tau = crate::risk::xenv(2, "X_TAU").unwrap_or_else(|| reaction_lag(self.model.reaction_time));
+         let hazard_ctx = HazardContext {
+             track: obs.track,
+             trajectory: obs.trajectory,
+@@ -830,6 +830,11 @@ impl Driver {
+             }
+         }
+ 
++        // EXPERIMENT (not for commit)
++        static H: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
++        if let Some(h) = H.get_or_init(|| std::env::var("GAP_H").ok().and_then(|x| x.parse().ok())) {
++            law.h = law.h.min(*h);
++        }
+         // Decision → Planner → Controller。
+         let intent = self.decision.update(
+             &self.model,
+diff --git a/crates/sim-driver/src/interaction.rs b/crates/sim-driver/src/interaction.rs
+index 7b0bd6c..a30862c 100644
+--- a/crates/sim-driver/src/interaction.rs
++++ b/crates/sim-driver/src/interaction.rs
+@@ -45,7 +45,7 @@ use sim_track::Track;
+ use sim_vehicle::AeroWake;
+ 
+ /// Bumper gap kept at standstill [m].
+-pub(crate) const D0_M: f64 = 2.0;
++pub(crate) const D0_M: f64 = 2.0; // X
+ /// Gap regulation gain `k` [1/s].
+ pub(crate) const GAP_GAIN: f64 = 0.6;
+ /// Lateral clearance of the in-path test [m] (the Avoidance entry clearance).
+diff --git a/crates/sim-driver/src/planner.rs b/crates/sim-driver/src/planner.rs
+index bbd4bd1..949a55c 100644
+--- a/crates/sim-driver/src/planner.rs
++++ b/crates/sim-driver/src/planner.rs
+@@ -878,11 +878,16 @@ impl Planner {
+             }
+             _ => f64::INFINITY,
+         };
++        // EXPERIMENT (not for commit)
++        static X: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
++        let (nogap, nosafe) = *X.get_or_init(|| (std::env::var("X_NOGAP").is_ok(), std::env::var("X_NOSAFE").is_ok()));
++        let v_gap = if nogap { f64::INFINITY } else { v_gap };
++        let v_safe = if nosafe { f64::INFINITY } else { interaction.v_safe };
+         v_target = v_target
+-            .min(interaction.v_safe)
++            .min(v_safe)
+             .min(v_gap)
+             .min(interaction.stale_cap.unwrap_or(f64::INFINITY));
+-        let safe_brake_decel = (v > interaction.v_safe).then_some(interaction.a_brake);
++        let safe_brake_decel = (v > v_safe).then_some(interaction.a_brake);
+ 
+         // BlueFlag speed cap (B2 Amendment 4): an absolute speed. `None` does nothing
+         // (no-signal stays bitwise).
+diff --git a/crates/sim-driver/src/predictive.rs b/crates/sim-driver/src/predictive.rs
+index 7706368..463295f 100644
+--- a/crates/sim-driver/src/predictive.rs
++++ b/crates/sim-driver/src/predictive.rs
+@@ -89,7 +89,7 @@ pub(crate) struct WindowStats {
+ /// sample and the spacing (at most [`WINDOW_STEP_M`]; both ends are sampled), and the count.
+ fn window_samples(s: f64, v: f64) -> (f64, f64, usize) {
+     let start = s - WINDOW_BEHIND_M;
+-    let len = WINDOW_BEHIND_M + v.max(0.0) * T_EARLY_S;
++    let len = WINDOW_BEHIND_M + v.max(0.0) * crate::risk::xenv(1, "X_EARLY").unwrap_or(T_EARLY_S);
+     let n = ((len / WINDOW_STEP_M).ceil() as usize).max(1);
+     (start, len / n as f64, n)
+ }
+diff --git a/crates/sim-driver/src/risk.rs b/crates/sim-driver/src/risk.rs
+index 0a19874..46071b8 100644
+--- a/crates/sim-driver/src/risk.rs
++++ b/crates/sim-driver/src/risk.rs
+@@ -56,7 +56,11 @@ pub(crate) fn pair_time_gap(r: f64) -> f64 {
+ /// `r = 0` the lead is assumed to brake like the earliest-braking driver, at `r = 1` at the
+ /// latest physically planned point.
+ pub(crate) fn pair_k_b(r: f64) -> f64 {
+-    0.8 + 0.2 * r
++    crate::risk::xenv(0, "X_KB").unwrap_or(0.8 + 0.2 * r)
++}
++pub(crate) fn xenv(i: usize, k: &str) -> Option<f64> {
++    static X: [std::sync::OnceLock<Option<f64>>; 6] = [const { std::sync::OnceLock::new() }; 6];
++    *X[i].get_or_init(|| std::env::var(k).ok().and_then(|x| x.parse().ok()))
+ }
+ 
+ /// The predicted gap kept to the pair opponent: `D_PRED_M (1 - 0.7 r)`, 1.0 to 0.3 m (G1).

@@ -66,7 +66,13 @@ fn skill(m: &DriverModel) -> f64 {
 const LIMITS: [f64; 3] = [1.15, 1.15, 1.03];
 /// Run 2: the dive uses the car up to its own limit in the zone, by risk appetite.
 fn dive_f(m: &DriverModel, z: usize) -> f64 {
-    skill(m) + risk(m) * (LIMITS[z] - skill(m)).max(0.0)
+    let r = std::env::var("PROTO_R").map_or(risk(m), |x| x.parse().unwrap());
+    let n = normal_f(m, z).unwrap_or(skill(m));
+    n + r * (LIMITS[z] - n).max(0.0)
+}
+/// The normal braking scale; `PROTO_P4` = the share of the limit everybody plans normally.
+fn normal_f(_m: &DriverModel, z: usize) -> Option<f64> {
+    std::env::var("PROTO_P4").ok().map(|x| LIMITS[z] * x.parse::<f64>().unwrap())
 }
 
 #[derive(Clone)]
@@ -132,6 +138,9 @@ fn zones(w: &World) -> Vec<Zone> {
 /// A lap alone. `inside`: 3 m inside through the zones (from `pos` before the onset of `normal`),
 /// `f`: braking scale there.
 fn solo(m: DriverModel, zs: &[Zone], normal: Option<&Trace>, f: &dyn Fn(usize) -> Option<f64>) -> Trace {
+    solo_line(m, zs, normal, f, INSIDE)
+}
+fn solo_line(m: DriverModel, zs: &[Zone], normal: Option<&Trace>, f: &dyn Fn(usize) -> Option<f64>, inside: f64) -> Trace {
     let mut w = fresh();
     let len = w.track().length();
     let s0 = len - 700.0;
@@ -163,7 +172,7 @@ fn solo(m: DriverModel, zs: &[Zone], normal: Option<&Trace>, f: &dyn Fn(usize) -
                     let (b, _) = n.onset(z.start, z.off);
                     let a = apex(n, z);
                     if s > b - 180.0 && s < a + 10.0 {
-                        off = INSIDE * z.sign;
+                        off = inside * z.sign;
                     }
                     if s > b - 60.0 && s < a {
                         sc = f(zi);
@@ -203,6 +212,10 @@ fn solo(m: DriverModel, zs: &[Zone], normal: Option<&Trace>, f: &dyn Fn(usize) -
     }
     Trace { u, t: tt, tau }
 }
+/// The normal line with the normal braking scale in the zones.
+fn solo_normal(m: DriverModel, zs: &[Zone], first: &Trace) -> Trace {
+    solo_line(m, zs, Some(first), &|z| normal_f(&m, z), 0.0)
+}
 fn apex(n: &Trace, z: &Zone) -> f64 {
     let (b, _) = n.onset(z.start, z.off);
     let mut best = b;
@@ -224,8 +237,9 @@ struct Know {
     dive: Trace,
 }
 fn know(m: DriverModel, zs: &[Zone]) -> Know {
-    let normal = solo(m, zs, None, &|_| None);
-    let inside = solo(m, zs, Some(&normal), &|_| None);
+    let first = solo(m, zs, None, &|_| None);
+    let normal = if std::env::var("PROTO_P4").is_ok() { solo_normal(m, zs, &first) } else { first.clone() };
+    let inside = solo(m, zs, Some(&normal), &|z| normal_f(&m, z));
     let dive = solo(m, zs, Some(&normal), &|z| Some(dive_f(&m, z)));
     Know { m, normal, inside, dive }
 }
@@ -551,7 +565,7 @@ fn run(kl: &Know, kf: &Know, gap: f64, seed: u64, zs: &[Zone], mode: &Mode) -> O
                         if n >= th || dd >= th {
                             st = St::Dive;
                             out.go += 1;
-                            dive_scale = if n >= th { None } else { Some(dive_f(&kf.m, cur)) };
+                            dive_scale = if n >= th { normal_f(&kf.m, cur) } else { Some(dive_f(&kf.m, cur)) };
                             set(&mut w, true, INSIDE * z.sign, dive_scale);
                         } else {
                             st = St::GiveUp;
@@ -586,6 +600,18 @@ fn run(kl: &Know, kf: &Know, gap: f64, seed: u64, zs: &[Zone], mode: &Mode) -> O
                         cur += 1;
                     }
                 }
+            }
+        }
+        if std::env::var("PROTO_P4").is_ok() {
+            for (id, k, i) in [(lead, kl, 0usize), (fol, kf, 1)] {
+                if i == 1 && st != St::Follow {
+                    continue;
+                }
+                let sc = (0..zs.len()).find(|&zi| {
+                    let (b, _) = k.normal.onset(zs[zi].start, zs[zi].off);
+                    prog[i] > b - 60.0 && prog[i] < apex(&k.normal, &zs[zi])
+                }).and_then(|zi| normal_f(&k.m, zi));
+                w.driver_mut_for_tests(id).unwrap().set_brake_scale_for_tests(sc);
             }
         }
         // ---- the defender ----

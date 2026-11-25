@@ -199,7 +199,8 @@ goes back before Part S is paid for. P2 is not fixed in it, so it can show that 
 **Prototype done (2026-11-25, `overtaking-v3-prototype.md`): not a Go by its rows** (the pass rate is about a third of the real one); the prediction and the contact row
 pass. It changes sections 4.2-4.4: the Dive goes up to the car's limit in the zone (T2, T3 1.15 of the deliverable, hairpin 1.03; `1 + 0.05 r` gains nothing);
 `s_x` is replaced by the first moment the predicted *paths* meet; the concession is decided until then. New in Part S: **P4**, the normal braking plan leaves
-5-15 % of the car unused; and the diagnosis of what holds followers at 0.3 s, before G.
+5-15 % of the car unused. **The 0.3 s diagnosis is done (`overtaking-v3-gap.md`): the gaps in races are near the real ones; what decides the pass rate is how far the lead's normal braking is
+from the attacker's limit.** The dive is to the limit for every driver (risk decides whether), and the normal braking margin is calibrated in S5 against the passer's net loss (real +0.08 s).
 
 ## 7. Risks and what is not known
 
