@@ -27,6 +27,20 @@ use sim_vehicle::{
     ControlInput, ServiceRequest, Vehicle, VehicleParams, VehicleParamsError, PHYSICS_DT,
 };
 
+/// The steady handling map of a spec, measured once per process (the same bits for the same
+/// parameters, so sharing it changes nothing).
+fn handling_of(p: &VehicleParams) -> std::sync::Arc<sim_line::HandlingMap> {
+    use std::sync::{Arc, Mutex};
+    static MAPS: Mutex<Vec<(String, Arc<sim_line::HandlingMap>)>> = Mutex::new(Vec::new());
+    let key = format!("{p:?}");
+    if let Some((_, m)) = MAPS.lock().unwrap().iter().find(|(k, _)| *k == key) {
+        return m.clone();
+    }
+    let m = Arc::new(sim_line::HandlingMap::measure(p));
+    MAPS.lock().unwrap().push((key, m.clone()));
+    m
+}
+
 /// [`detect_lap_crossing`] にテレポートと判定させる、1 tick あたりの
 /// **センターライン弧長 `s` の変化量**のしきい値 [m]。
 ///
@@ -254,6 +268,9 @@ pub struct World {
     attack_commits_enabled: bool,
     /// The tyres' combined slip for every vehicle (`docs/overtaking-v3-s1.md`); `Scaled` default.
     combined_slip: CombinedSlip,
+    /// Overtaking v3 S2 (`docs/overtaking-v3-s2.md`): drivers follow their line by the measured
+    /// steady handling of their spec. Default `false`.
+    line_tracking_enabled: bool,
     pressure_hold_enabled: bool,
     tyre_skill_enabled: bool,
     flat_out_straights_enabled: bool,
@@ -319,6 +336,7 @@ impl World {
             traffic_avoidance_enabled: true,
             attack_commits_enabled: false,
             combined_slip: CombinedSlip::Scaled,
+            line_tracking_enabled: false,
             pressure_hold_enabled: true,
             tyre_skill_enabled: true,
             flat_out_straights_enabled: false,
@@ -717,6 +735,27 @@ impl World {
         for e in &mut self.vehicles {
             e.vehicle.set_combined_slip(self.combined_slip);
         }
+        self.refresh_handling();
+    }
+
+    /// Overtaking v3 S2 (`docs/overtaking-v3-s2.md`): every driver follows its line by the steady
+    /// handling measured for its spec. **Default `false`** (bitwise the behaviour before). The map of
+    /// a spec is measured once per process (about 0.3 s). Meant for the S1 tyre.
+    pub fn set_line_tracking_enabled(&mut self, enabled: bool) {
+        self.line_tracking_enabled = enabled;
+        self.refresh_handling();
+    }
+
+    fn refresh_handling(&mut self) {
+        for (e, d) in self.vehicles.iter().zip(&mut self.drivers) {
+            if let Some(d) = d {
+                d.set_handling(if self.line_tracking_enabled {
+                    Some(handling_of(e.vehicle.params()))
+                } else {
+                    None
+                });
+            }
+        }
     }
 
     /// Overtaking v3 step 1 (`docs/overtaking-v3-step1.md` section 5): Pressure held by the
@@ -961,6 +1000,11 @@ impl World {
         let mut vehicle = vehicle;
         if self.combined_slip == CombinedSlip::Similarity {
             vehicle.set_combined_slip(self.combined_slip);
+        }
+        if self.line_tracking_enabled {
+            if let Some(d) = driver.as_mut() {
+                d.set_handling(Some(handling_of(vehicle.params())));
+            }
         }
         let id = VehicleId(self.vehicles.len());
         self.vehicles.push(VehicleEntry {

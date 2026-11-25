@@ -1674,6 +1674,11 @@ impl Driver {
     pub fn set_tyre_skill_enabled(&mut self, enabled: bool) {
         self.tyre_skill_enabled = enabled;
     }
+    /// Overtaking v3 S2 (`docs/overtaking-v3-s2.md`): the car follows its line by the measured
+    /// steady handling of its spec. `None` (default) is bitwise the previous driver.
+    pub fn set_handling(&mut self, map: Option<std::sync::Arc<sim_line::HandlingMap>>) {
+        self.controller.set_handling(map);
+    }
     /// Overtaking v3 F1 (`docs/overtaking-v3-step7.md` 6): flat out where the car is
     /// power-limited. Default off; off is bitwise the previous driver.
     pub fn set_flat_out_straights_enabled(&mut self, enabled: bool) {

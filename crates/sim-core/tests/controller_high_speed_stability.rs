@@ -293,6 +293,15 @@ fn run_case(
     let mut driver = Driver::new(model, &p, Rng::from_seed(0xC0DE_5AFE).derive("driver:00"))
         .map_err(|e| format!("driver: {e:?}"))?;
 
+    // Overtaking v3 S2 (docs/overtaking-v3-s2.md row 3): S2_ON drives the same cases with the S1 tyre and
+    // the line-tracking law (the map is measured on the nominal spec).
+    if std::env::var("S2_ON").is_ok() {
+        vehicle.set_combined_slip(sim_vehicle::CombinedSlip::Similarity);
+        let mut q = p.clone();
+        q.tyre.combined_slip = sim_vehicle::CombinedSlip::Similarity;
+        driver.set_handling(Some(std::sync::Arc::new(sim_line::HandlingMap::measure(&q))));
+    }
+
     let mut ground = TrackGround::new(&track);
     let mut coord = track.world_to_track(vehicle.state().position, Some(start_s));
     let dims = p.dimensions;

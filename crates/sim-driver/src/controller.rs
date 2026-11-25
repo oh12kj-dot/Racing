@@ -22,7 +22,7 @@ use crate::model::{DriverModel, DriverState};
 use crate::perception::PerceivedSelf;
 use crate::planner::Plan;
 use crate::SIM_DT;
-use sim_line::{PerformanceEnvelope, Trajectory};
+use sim_line::{HandlingMap, PerformanceEnvelope, Trajectory};
 use sim_math::{approach_exponential, clamp, lerp, move_towards, saturate, smoothstep, Rng, Vec3};
 use sim_track::Track;
 use sim_vehicle::{AeroWake, ControlInput, VehicleParams, AIR_DENSITY};
@@ -91,6 +91,14 @@ const STATE_CLAMP_EY_M: f64 = 3.0;
 pub(crate) const BLEND_V_LO_MS: f64 = 45.0;
 /// ブレンドが完了する（モデルベース則のみ）安定化速度 [m/s]。
 const BLEND_V_HI_MS: f64 = 55.0;
+/// Overtaking v3 S2 (`docs/overtaking-v3-s2.md`): with the handling map the LQR law takes over from
+/// the older law at these speeds [m/s] ...
+const TRACK_V_LO_MS: f64 = 10.0;
+const TRACK_V_HI_MS: f64 = 14.0;
+/// ... the steady sideslip is read this far ahead [s] (the tyre and steering lag) ...
+const TRACK_PREVIEW_S: f64 = 0.12;
+/// ... and the yaw disturbance is filtered with this time constant [s].
+const TRACK_DIST_TAU_S: f64 = 0.2;
 /// LQR 入力の線形域ガード: 経路相対ヘディング誤差 [rad]。
 const STATE_CLAMP_EPSI_RAD: f64 = 0.6;
 /// LQR 入力の線形域ガード: 横偏差変化率 [m/s]。
@@ -241,6 +249,13 @@ pub struct Controller {
     // --- 横制御（設計モデル + LQR ゲイン表。`lateral_control.rs`）---
     /// spec・precision ごとのゲイン表（プロセス内で共有）。
     lateral: Arc<LateralGains>,
+    /// Overtaking v3 S2 (`docs/overtaking-v3-s2.md`): the steady handling of this car's spec;
+    /// `None` (default) is bitwise the previous lateral laws.
+    handling: Option<Arc<HandlingMap>>,
+    /// S2 disturbance observer: the filtered yaw acceleration the model does not explain [rad/s^2]
+    /// and the yaw rate of the previous tick.
+    yaw_dist: f64,
+    yaw_prev: f64,
     /// 舵角推定 `δ̂`（road wheel [rad]、+ が左）。モデルの第 5 状態。
     delta_hat: f64,
     /// `x5 = δ̂ − δ_ff` の履歴（`[0]` が今 tick、`[d]` が `d` tick 前）。
@@ -251,6 +266,12 @@ pub struct Controller {
 
 impl Controller {
     /// Overtaking v3 A1: the tyre-saving level for the next update (0..1).
+    /// Overtaking v3 S2 (`docs/overtaking-v3-s2.md`): the car follows its line by the measured
+    /// steady handling; `None` is the previous lateral laws, bitwise.
+    pub(crate) fn set_handling(&mut self, map: Option<Arc<HandlingMap>>) {
+        self.handling = map;
+    }
+
     pub(crate) fn set_tyre_save(&mut self, level: f64) {
         self.tyre_save = level.clamp(0.0, 1.0);
     }
@@ -287,6 +308,9 @@ impl Controller {
             gear_dwell: u32::MAX / 2,
             min_gear_dwell: (MIN_GEAR_DWELL_S / SIM_DT).ceil() as u32,
             stall_ticks: 0,
+            handling: None,
+            yaw_dist: 0.0,
+            yaw_prev: 0.0,
             lateral: LateralGains::shared(
                 &SingleTrack::from_params(params, steer_tau_s(precision)),
                 SIM_DT,
@@ -405,7 +429,13 @@ impl Controller {
             Some(po) => po.lateral.kappa_path(track, trajectory, s_ff),
         };
         let delta_ff = clamp(
-            (self.wheelbase + K_UNDERSTEER * v_s * v_s) * kappa_ff,
+            match &self.handling {
+                None => (self.wheelbase + K_UNDERSTEER * v_s * v_s) * kappa_ff,
+                Some(m) => {
+                    self.wheelbase * kappa_ff
+                        + m.steer_beyond(v_s, v_s * v_s * kappa_ff.abs()) * kappa_ff.signum()
+                }
+            },
             -self.max_steer_angle,
             self.max_steer_angle,
         );
@@ -420,7 +450,11 @@ impl Controller {
         let w = if rejoin {
             0.0
         } else {
-            smoothstep(BLEND_V_LO_MS, BLEND_V_HI_MS, stabilise.speed)
+            let (lo, hi) = match self.handling {
+                None => (BLEND_V_LO_MS, BLEND_V_HI_MS),
+                Some(_) => (TRACK_V_LO_MS, TRACK_V_HI_MS),
+            };
+            smoothstep(lo, hi, stabilise.speed)
         };
         let delta_target = if w == 0.0 {
             // 旧則そのもの。加算順も redesign 前と同じ（`pp + ff + cs + hd + bias`）。
@@ -441,7 +475,19 @@ impl Controller {
                 t_path += po.aim_t - (trajectory.t_at(aim_s) + po.lateral.dt(track, aim_s));
             }
             let e_y = clamp(stabilise.t - t_path, -STATE_CLAMP_EY_M, STATE_CLAMP_EY_M);
-            let e_psi = clamp(he_stab, -STATE_CLAMP_EPSI_RAD, STATE_CLAMP_EPSI_RAD);
+            // S2: in a steady turn the nose points inside the path by the sideslip the turn needs.
+            let beta_ss = match &self.handling {
+                None => 0.0,
+                Some(m) => {
+                    let s_b = track.wrap_s(stabilise.s + v_s * TRACK_PREVIEW_S);
+                    let k = match &plan.offset {
+                        None => trajectory.curvature_at(s_b),
+                        Some(po) => po.lateral.kappa_path(track, trajectory, s_b),
+                    };
+                    m.sideslip(v_s, v_s * v_s * k.abs()) * k.signum()
+                }
+            };
+            let e_psi = clamp(he_stab - beta_ss, -STATE_CLAMP_EPSI_RAD, STATE_CLAMP_EPSI_RAD);
             let e_y_dot = clamp(
                 stabilise.speed * (he_stab - stabilise.sideslip),
                 -STATE_CLAMP_EYD_MPS,
@@ -456,7 +502,11 @@ impl Controller {
                 self.x5_hist[SENSE_DELAY_TICKS],
             ];
             let delta_fb = self.lateral.at(v_s).feedback(&x_meas, &self.u_hist);
-            let delta_new = delta_ff + delta_fb;
+            let delta_new = delta_ff + delta_fb
+                + match &self.handling {
+                    None => 0.0,
+                    Some(_) => self.yaw_disturbance_steer(stabilise, delta_ff, v_s),
+                };
             let delta_core = if w >= 1.0 {
                 delta_new
             } else {
@@ -593,6 +643,23 @@ impl Controller {
             gear: self.current_gear,
             drs: false, // Phase 2 は常に false。
         }
+    }
+
+    /// S2: the steer that cancels the part of the yaw acceleration the nominal single-track model
+    /// does not explain (a first-order observer, `TRACK_DIST_TAU_S`).
+    fn yaw_disturbance_steer(&mut self, stabilise: &PerceivedSelf, delta_ff: f64, v_s: f64) -> f64 {
+        let m = &self.lateral.model;
+        let (cf, cr) = m.axle_stiffness(v_s);
+        let v = v_s.max(5.0);
+        let (beta, r) = (-stabilise.sideslip, stabilise.yaw_rate);
+        let delta = self.x5_hist[SENSE_DELAY_TICKS] + delta_ff;
+        let model = (m.a * cf * (delta - beta - m.a * r / v)
+            - m.b * cr * (-beta + m.b * r / v))
+            / m.iz;
+        let d = ((r - self.yaw_prev) / SIM_DT - model).clamp(-3.0, 3.0);
+        self.yaw_prev = r;
+        self.yaw_dist += (d - self.yaw_dist) * (SIM_DT / TRACK_DIST_TAU_S);
+        -self.yaw_dist * m.iz / (m.a * cf)
     }
 
     /// 旧則（redesign 前の横指令）の 2 項 `(δ_pp + δ_ff, δ_hd)`。

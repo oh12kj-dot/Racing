@@ -16,10 +16,12 @@
 
 mod corridor;
 mod family;
+mod handling;
 mod speed;
 mod trajectory;
 
 pub use corridor::Corridor;
+pub use handling::HandlingMap;
 pub use family::{default_grip_grid, default_mass_grid, ProfileFamily};
 pub use speed::{PerformanceEnvelope, SpeedProfile};
 pub use trajectory::{Trajectory, TrajectoryKind};

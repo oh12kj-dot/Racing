@@ -1,0 +1,121 @@
+diff --git a/crates/sim-driver/src/controller.rs b/crates/sim-driver/src/controller.rs
+index 0dba9a0..e9e5f0a 100644
+--- a/crates/sim-driver/src/controller.rs
++++ b/crates/sim-driver/src/controller.rs
+@@ -231,6 +231,9 @@ pub struct Controller {
+     prev_steer: f64,
+     steer_filt: f64,
+     steer_noise: f64,
++    x_int: f64,
++    x_dob: f64,
++    x_r_prev: f64,
+     prev_throttle: f64,
+     prev_brake: f64,
+     long_mode: LongMode,
+@@ -249,6 +252,30 @@ pub struct Controller {
+     u_hist: [f64; SENSE_DELAY_TICKS],
+ }
+ 
++fn xv(i: usize, k: &str, d: f64) -> f64 {
++    static X: [std::sync::OnceLock<Option<f64>>; 8] = [const { std::sync::OnceLock::new() }; 8];
++    X[i].get_or_init(|| std::env::var(k).ok().and_then(|x| x.parse().ok())).unwrap_or(d)
++}
++/// EXPERIMENT: measured steer beyond L kappa (gt_proto_a, similarity tyre; overtaking v3 S0 e).
++fn x_map(v: f64, a: f64) -> f64 { x_tab(v, a, false) }
++fn x_beta(v: f64, a: f64) -> f64 { x_tab(v, a, true) }
++fn x_tab(v: f64, a: f64, beta: bool) -> f64 {
++    const V: [f64; 5] = [20.0, 30.0, 40.0, 50.0, 60.0];
++    const A: [[f64; 7]; 5] = [[4.1, 6.9, 9.6, 11.0, 11.7, 12.4, 12.8], [4.4, 7.4, 10.4, 11.8, 12.6, 13.3, 13.7], [4.9, 8.1, 11.3, 12.9, 13.8, 14.5, 14.9], [5.3, 8.9, 12.4, 14.2, 15.1, 15.9, 16.3], [5.9, 9.8, 13.7, 15.6, 16.6, 17.5, 18.0]];
++    const BT: [[f64; 7]; 5] = [[0.0095, 0.0183, 0.0323, 0.0437, 0.0517, 0.0624, 0.0706], [0.0159, 0.0287, 0.0464, 0.0594, 0.0679, 0.0787, 0.0862], [0.0180, 0.0321, 0.0510, 0.0643, 0.0728, 0.0831, 0.0898], [0.0190, 0.0338, 0.0532, 0.0666, 0.0751, 0.0851, 0.0914], [0.0197, 0.0349, 0.0547, 0.0683, 0.0770, 0.0870, 0.0933]];
++    const US: [[f64; 7]; 5] = [[0.0002, 0.0009, 0.0036, 0.0077, 0.0121, 0.0213, 0.0335], [0.0008, 0.0022, 0.0060, 0.0112, 0.0164, 0.0268, 0.0389], [0.0014, 0.0033, 0.0082, 0.0145, 0.0207, 0.0326, 0.0454], [0.0019, 0.0042, 0.0097, 0.0167, 0.0235, 0.0359, 0.0485], [0.0020, 0.0045, 0.0101, 0.0171, 0.0238, 0.0356, 0.0471]];
++    let U = if beta { &BT } else { &US };
++    let at = |i: usize| -> f64 {
++        if a <= A[i][0] { return U[i][0] * a / A[i][0]; }
++        for j in 0..6 { if a <= A[i][j + 1] { return U[i][j] + (U[i][j + 1] - U[i][j]) * (a - A[i][j]) / (A[i][j + 1] - A[i][j]); } }
++        U[i][6] + (U[i][6] - U[i][5]) / (A[i][6] - A[i][5]) * (a - A[i][6]).min(1.5)
++    };
++    let v = v.clamp(20.0, 60.0);
++    let i = (((v - 20.0) / 10.0) as usize).min(3);
++    let f = (v - V[i]) / 10.0;
++    (1.0 - f) * at(i) + f * at(i + 1)
++}
++
+ impl Controller {
+     /// Overtaking v3 A1: the tyre-saving level for the next update (0..1).
+     pub(crate) fn set_tyre_save(&mut self, level: f64) {
+@@ -280,6 +307,9 @@ impl Controller {
+             prev_steer: 0.0,
+             steer_filt: 0.0,
+             steer_noise: 0.0,
++            x_int: 0.0,
++            x_dob: 0.0,
++            x_r_prev: 0.0,
+             prev_throttle: 0.0,
+             prev_brake: 0.0,
+             long_mode: LongMode::Coast,
+@@ -405,7 +435,7 @@ impl Controller {
+             Some(po) => po.lateral.kappa_path(track, trajectory, s_ff),
+         };
+         let delta_ff = clamp(
+-            (self.wheelbase + K_UNDERSTEER * v_s * v_s) * kappa_ff,
++            if xv(2, "X_MAP", 0.0) > 0.0 { self.wheelbase * kappa_ff + (v_s * v_s * kappa_ff).signum() * x_map(v_s, (v_s * v_s * kappa_ff).abs()) * xv(3, "X_GAIN", 1.0) } else { (self.wheelbase + K_UNDERSTEER * v_s * v_s) * kappa_ff },
+             -self.max_steer_angle,
+             self.max_steer_angle,
+         );
+@@ -420,7 +450,7 @@ impl Controller {
+         let w = if rejoin {
+             0.0
+         } else {
+-            smoothstep(BLEND_V_LO_MS, BLEND_V_HI_MS, stabilise.speed)
++            smoothstep(xv(0, "X_LO", BLEND_V_LO_MS), xv(1, "X_HI", BLEND_V_HI_MS), stabilise.speed)
+         };
+         let delta_target = if w == 0.0 {
+             // 旧則そのもの。加算順も redesign 前と同じ（`pp + ff + cs + hd + bias`）。
+@@ -441,7 +471,19 @@ impl Controller {
+                 t_path += po.aim_t - (trajectory.t_at(aim_s) + po.lateral.dt(track, aim_s));
+             }
+             let e_y = clamp(stabilise.t - t_path, -STATE_CLAMP_EY_M, STATE_CLAMP_EY_M);
+-            let e_psi = clamp(he_stab, -STATE_CLAMP_EPSI_RAD, STATE_CLAMP_EPSI_RAD);
++            let xm = xv(2, "X_MAP", 0.0);
++            let beta_ss = if xm > 1.5 && xm < 2.5 {
++                let k = trajectory.curvature_at(stabilise.s);
++                k.signum() * x_beta(v_s, v_s * v_s * k.abs())
++            } else if xm > 2.5 && xm < 3.5 {
++                stabilise.sideslip
++            } else if xm > 3.5 {
++                let k = trajectory.curvature_at(track.wrap_s(stabilise.s + v_s * xv(1, "X_HI", 0.0) * 0.0 + v_s * 0.12));
++                k.signum() * x_beta(v_s, v_s * v_s * k.abs())
++            } else {
++                0.0
++            };
++            let e_psi = clamp(he_stab - beta_ss, -STATE_CLAMP_EPSI_RAD, STATE_CLAMP_EPSI_RAD);
+             let e_y_dot = clamp(
+                 stabilise.speed * (he_stab - stabilise.sideslip),
+                 -STATE_CLAMP_EYD_MPS,
+@@ -456,7 +498,25 @@ impl Controller {
+                 self.x5_hist[SENSE_DELAY_TICKS],
+             ];
+             let delta_fb = self.lateral.at(v_s).feedback(&x_meas, &self.u_hist);
+-            let delta_new = delta_ff + delta_fb;
++            let ki = xv(4, "X_KI", 0.0);
++            let tau = xv(5, "X_LEAK", 1.0);
++            self.x_int = (self.x_int + (e_y - self.x_int / tau) * SIM_DT).clamp(-1.5, 1.5);
++            // disturbance observer on the yaw acceleration: what the linear model does not explain
++            let (cf, cr) = self.lateral.model.axle_stiffness(v_s);
++            let (ma, ia, aa, bb) = (self.lateral.model.mass, self.lateral.model.iz, self.lateral.model.a, self.lateral.model.b);
++            let _ = ma;
++            let v1 = v_s.max(5.0);
++            let y1 = stabilise.speed * (stabilise.yaw_rate);
++            let _ = y1;
++            let beta_m = -stabilise.sideslip;
++            let mz = (aa * cf * (self.x5_hist[SENSE_DELAY_TICKS] + delta_ff - beta_m - aa * stabilise.yaw_rate / v1) - bb * cr * (-beta_m + bb * stabilise.yaw_rate / v1)) / ia;
++            let rdot = (stabilise.yaw_rate - self.x_r_prev) / SIM_DT;
++            self.x_r_prev = stabilise.yaw_rate;
++            let d = (rdot - mz).clamp(-3.0, 3.0);
++            let tf = xv(6, "X_DOBT", 0.2);
++            self.x_dob += (d - self.x_dob) * (SIM_DT / tf).min(1.0);
++            let dob = -xv(7, "X_DOB", 0.0) * self.x_dob * ia / (aa * cf);
++            let delta_new = delta_ff + delta_fb - ki * self.x_int + dob;
+             let delta_core = if w >= 1.0 {
+                 delta_new
+             } else {
