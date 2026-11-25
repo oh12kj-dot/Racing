@@ -35,6 +35,7 @@ fn base() -> World {
     .expect("Aoyama loads");
     let mut w = World::new(track);
     w.set_attack_commits_enabled(true);
+    w.set_flat_out_straights_enabled(std::env::var("CEIL_FLATOUT").is_ok());
     w.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
     w
 }
@@ -687,4 +688,126 @@ fn fast_move_sweep() {
         }
     }
     println!("SWEEP SUMMARY fails {fails}");
+}
+
+/// Overtaking v3 step 7, contract step 1 (measurement only): the physics ceiling on the main
+/// straight. Both Drivers see no other car (`set_blind_for_tests`): no gap law, no safety bound.
+/// Wake and contact stay. The follower is placed at `CEIL_AT` (s, default 300) with the lead a
+/// bumper gap ahead, each at its own settled solo speed at its station (the lead and the follower
+/// then differ as a pair at a constant time gap does). The follower holds the line and moves
+/// `CEIL_OFFSET` m aside (both sides) at a bumper gap of `CEIL_PULL_GAP` or at `CEIL_PULL_S`.
+/// Rows: gap and speed difference at the pull-out, overlap (nose past the lead's tail) and speed
+/// difference at the lead's brake onset and at its turn-in, contact.
+#[test]
+#[ignore = "overtaking v3 step 7 ceiling"]
+fn ceiling_on_the_straight() {
+    let env = |k: &str, d: f64| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
+    let (off, pull_gap, at) = (env("CEIL_OFFSET", 3.0), env("CEIL_PULL_GAP", 3.0), env("CEIL_AT", 300.0));
+    let pull_s = env("CEIL_PULL_S", 850.0);
+    let lead_pace = env("CEIL_PACE", 0.65);
+    let len = sim_core::variants::variant_params(0).dimensions.length;
+    let wid = sim_core::variants::variant_params(0).dimensions.width;
+    // Settled solo speed, lateral position and throttle by station (each 5 m), from a start 1 100 m back.
+    let solo = |pace: f64| {
+        let mut w = world(&[(pace, base().track().length() - 1100.0, true)]);
+        let mut v: Vec<(f64, f64, f64, f64)> = Vec::new();
+        for _ in 0..60 * 90 {
+            w.step_sim_tick();
+            let e = &w.vehicles()[0];
+            let s = e.coord.s;
+            if s > 2000.0 {
+                continue;
+            }
+            if v.last().is_none_or(|x| s > x.0 + 5.0) {
+                v.push((s, e.vehicle.state().forward_speed(), e.coord.t, w.driver(VehicleId(0)).unwrap().last_input().throttle));
+            }
+            if s > 1300.0 {
+                break;
+            }
+        }
+        v
+    };
+    let at_s = |t: &[(f64, f64, f64, f64)], s: f64| *t.iter().find(|x| x.0 >= s).unwrap();
+    let lead_lap = solo_lap(lead_pace);
+    let cal: Vec<(f64, f64)> = [0.0, 0.2, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0].iter().map(|&p| (p, solo_lap(p))).collect();
+    let pace_for = |want: f64| {
+        cal.windows(2)
+            .find(|c| (want <= c[0].1 && want >= c[1].1) || (want >= c[0].1 && want <= c[1].1))
+            .map(|c| c[0].0 + (c[1].0 - c[0].0) * (want - c[0].1) / (c[1].1 - c[0].1))
+    };
+    for p in [0.4, 0.5, 0.65, 0.8, 0.9] {
+        let t = solo(p);
+        let r: Vec<_> = t.iter().filter(|x| x.0 > 350.0 && x.0 < 960.0).collect();
+        println!("CEIL SOLO pace {p}: lap {:.2}, flat-out share {:.2}, v at 900 {:.2}", solo_lap(p), r.iter().filter(|x| x.3 >= 0.99).count() as f64 / r.len() as f64, at_s(&t, 900.0).1);
+    }
+    let tl = solo(lead_pace);
+    println!("CEIL at {at} pull_gap {pull_gap} pull_s {pull_s} off {off} lead pace {lead_pace} lap {lead_lap:.2}; lead v at {at}: {:.1}, at 900: {:.1}", at_s(&tl, at).1, at_s(&tl, 900.0).1);
+    for wake in [0.15, 0.30] {
+        for adv in [0.0, 0.5, 1.0] {
+            let Some(pace) = (if adv == 0.0 { Some(lead_pace) } else { pace_for(lead_lap * (1.0 - adv / 100.0)) }) else {
+                println!("wake {wake} adv {adv}: no such pace");
+                continue;
+            };
+            let tf = solo(pace);
+            for gap in [4.0, 6.0, 8.0, 12.0] {
+                for side in [off, -off] {
+                    let mut w = base();
+                    let race = Rng::from_seed(0x0E20_5000);
+                    for (i, (p, s, t)) in [(lead_pace, at + len + gap, &tl), (pace, at, &tf)].into_iter().enumerate() {
+                        let (_, v, t, _) = at_s(t, s);
+                        w.spawn_with_driver_rolling(sim_core::variants::variant_params(0), s, t, model(p), sim_core::rng::driver_rng(&race, VehicleId(i)), v)
+                            .expect("spawn");
+                    }
+                    w.set_attack_commits_enabled(false);
+                    w.set_wake_drag_reduction(wake);
+                    let (lead, fol) = (VehicleId(0), VehicleId(1));
+                    w.set_blind_for_tests(lead, true);
+                    w.set_blind_for_tests(fol, true);
+                    let (mut pull, mut at_b, mut at_t, mut contact): (Option<(f64, f64, f64)>, Option<(f64, f64, f64)>, Option<(f64, f64, f64)>, bool) = (None, None, None, false);
+                    let (mut best_dv, mut v_lead_dev) = (-99.0f64, 0.0f64);
+                    let mut min_thr = 1.0f64;
+                    for tick in 0..60 * 25 {
+                        w.step_sim_tick();
+                        let (a, b) = (&w.vehicles()[0], &w.vehicles()[1]);
+                        let g = w.track().signed_delta_s(b.coord.s, a.coord.s) - len;
+                        let va = a.vehicle.state().forward_speed();
+                        let dv = b.vehicle.state().forward_speed() - va;
+                        let dt = (a.coord.t - b.coord.t).abs();
+                        contact |= g < 0.0 && g > -2.0 * len && dt < wid;
+                        let (s_a, s_b) = (a.coord.s, b.coord.s);
+                        if s_a < 940.0 {
+                            v_lead_dev = v_lead_dev.max((va - at_s(&tl, s_a).1).abs());
+                        }
+                        if at_b.is_none() && tick > 30 {
+                            best_dv = best_dv.max(dv);
+                            if s_b < 950.0 {
+                                min_thr = min_thr.min(w.driver(fol).unwrap().last_input().throttle);
+                            }
+                        }
+                        if std::env::var("CEIL_TRACE").is_ok_and(|v| v == format!("{wake}:{adv}:{gap}:{side}")) && tick % 15 == 0 {
+                            println!("    T s_f {s_b:.0} g {g:.2} dv {dv:+.2} dt {dt:.2} thr {:.2}/{:.2} brk {:.2}/{:.2} cd {:.3} parts {:.1?}",
+                                w.driver(lead).unwrap().last_input().throttle, w.driver(fol).unwrap().last_input().throttle,
+                                w.driver(lead).unwrap().last_input().brake, w.driver(fol).unwrap().last_input().brake,
+                                w.aero_wake(fol).unwrap().cd_mult, w.driver(fol).unwrap().free_parts());
+                        }
+                        let k = w.racing_line().unwrap().trajectory().curvature_at(s_a).abs();
+                        let brk = w.driver(lead).unwrap().last_input().brake;
+                        if pull.is_none() && (g <= pull_gap || s_b >= pull_s) {
+                            pull = Some((s_b, g, dv));
+                            w.set_lateral_offset_target(fol, side);
+                        }
+                        if at_b.is_none() && s_a > 800.0 && brk > 0.1 {
+                            at_b = Some((s_a, -g, dv));
+                        }
+                        if at_b.is_some() && k >= 0.004 {
+                            at_t = Some((s_a, -g, dv));
+                            break;
+                        }
+                    }
+                    let f3 = |x: Option<(f64, f64, f64)>| x.map_or("none".into(), |(a, b, c)| format!("{a:.0} {b:+.1} {c:+.2}"));
+                    println!("  wake {wake:.2} adv {adv:.1} gap {gap:4.1} side {side:+.1} | pull s,gap,dv {} | brake s,overlap,dv {} | turn-in {} | best dv {best_dv:+.2} min thr {min_thr:.2} lead dev {v_lead_dev:.1} contact {contact}", f3(pull), f3(at_b), f3(at_t));
+                }
+            }
+        }
+    }
 }

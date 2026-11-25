@@ -4,7 +4,7 @@
 
 Real: IMSA GT-only races (time cards, green laps, no in/out laps). Simulator: a2d (attacks off, 24 races), `target/pb2-attack-a2` (attacks on, 12 strategy races, mistakes on). Tools: `overtaking_encounters.py`, `overtaking_straight.py`.
 
-**Pace spread is not what is missing.** Clear-air pace p10-p90: simulator 1.79 %; real 0.97-2.75 % by race. This corrects step 2 and the plan ("real speed differences: largely missing"). Limit: clear-air pace is known for few close pairs here (245 of 4 855 within 1 s).
+**Pace spread is not what is missing.** Clear-air pace p10-p90: simulator 1.79 %; real 1.01-2.75 % by race (corrected 2026-11-25; first written 0.97). This corrects step 2 and the plan ("real speed differences: largely missing"). Limit: clear-air pace is known for few close pairs here (245 of 4 855 within 1 s).
 
 **Passing chance per lap, by gap at the line** (nearest car ahead, VIR 2022-2026, 6 750 car-laps; passed within the next lap):
 
@@ -44,3 +44,69 @@ A placed-pair test (spawn at s 540, `set_traffic_avoidance_enabled(false)`, late
 - that switch does not remove the gap law or `v_safe`: in every case from 4 m the follower brakes away to 63-67 m behind;
 - the two spawned cars have a start transient (follower +3.7 to +4.3 m/s within 20 m, a brake touch by the lead at s 567).
 The next attempt needs a test-only hook that takes the follower off the gap law and the in-path bound (frozen crate, Opus gate), and a run-in so both cars are settled before s 540 (start the pair a lap earlier, or on the previous straight).
+
+## 5. Step 1 done (2026-11-25): where the straight-line pass is lost
+
+**Method.** `ceiling_on_the_straight` (`overtaking_placed.rs`): two cars placed at s 300, each at its own settled solo speed; both Drivers see no other car (`World::set_blind_for_tests`, test feature, no frozen crate): no gap law, no `v_safe`. Wake and contact stay. The follower pulls out 3 m (to the inside of the track; the other side is off the road there) at a 3 m bumper gap or at s 850.
+
+**Result (wake 0.15, equal pace 0.65, 8 m):** in the tow the follower gains up to +2.2 m/s and reaches the pull-out at 3 m. Then, in 80 m, the surplus goes to -0.1 m/s and it never gets alongside (nose 1.1 m short of the tail at the lead's brake onset).
+- It is not the drag alone: losing the tow costs about 0.3 m/s^2 (estimate), about 0.4-0.6 m/s here. The trace shows the follower's **throttle going 1.00 to 0.17**: out of the tow its target falls from 70.3 to 67.5 m/s (`v_pace`, the clear-air profile times the driver's pace scale, 0.90-0.98) and it lifts.
+- The same scale makes slower drivers lift on an empty straight: pace 0.4 drives it at 0.88 mean throttle and never flat out; 0.65 at 0.95; only 0.9 is flat out. Speed at s 950: 64.7 against 67.2 m/s in the same car. The field's pace is drawn from 0.4-0.9.
+- With a follower 1 % faster from 4-6 m it gets +1.6 to +1.8 m of overlap at the brake onset; with wake 0.30 up to +5.6 m. So neither the gap law nor the wake model alone is the loss.
+
+This is a defect against real driving: nobody lifts on a straight, and nobody lifts because he has a run. Overtaking v2 W2 (6.25) tried it for attacking cars only and was judged together with W3 on another row; the lift on an empty straight and at the pull-out were not traced then.
+
+## 6. Contract F1 (Opus, 2026-11-25; frozen `sim-driver`): flat out where the car is power-limited
+
+**Change.** At a power-limited station (`attack::power_limited`: the reference line straight, the profile not decreasing) the driver's pace scale and corner margin do not lower the speed target (`v_pace = v_cap_eff`). Everywhere else (corners, corner exits, braking zones) they act as before. `v_horizon`, `v_safe`, the gap law, the blue flag cap, hazards, the pit and mistakes are unchanged, and the T-AI-04 clamp holds.
+- The pace difference between drivers then comes from braking, corners and exits only.
+- Switch `Driver/World::set_flat_out_straights_enabled`; default off until the rows below pass; off is bitwise.
+- Not changed: the engagement predictions that use `pace_scale` (the lead trajectory). Judged in the next step if the races show it.
+
+**Rows (before any run).**
+1. Off: the workspace passes with no re-frozen hash.
+2. Ceiling test, on: after the pull-out the follower's throttle stays at 1.00 until its own braking; at equal pace, wake 0.15, 8 m, the surplus at the lead's brake onset is at least half of that at the pull-out. Otherwise this is not (only) the cause.
+3. Solo: every pace 0.4-0.9 is flat out on 95 % of s 350-960.
+4. Races (12 strategy seeds, attacks off and on): clear-air pace spread p10-p90 within the real 1.01-2.75 %; every stage C row. Reported, not gated: passes per 100 car-laps by `overtaking_linepasses.py` against real 3.12.
+5. Then the 26-race acceptance and one bounded Opus audit before the default changes.
+
+## 7. F1 results so far (2026-11-25, switch on)
+
+- **Row 3 pass:** solo, every pace 0.4-0.9 flat out on 100 % of s 350-960 (before: 0 to 100 %). The lap spread between pace 0.4 and 0.9 goes from 1.93 s to 1.28 s (88.40 to 87.12).
+- **Row 2, partly:** the surplus kept at the lead's brake onset is +1.16 of +1.49 m/s (78 %, row: half); before it was -0.06 of +2.10. The literal "throttle stays at 1.00" fails for about 0.2 s at the pull-out: the traction cap during the fast 3 m move cuts it to 0.44 (it costs about 0.45 m/s; the move is a 1.3 s swerve). Not the pace lift; not changed.
+- **Races** (`target/pb2-f1a` attacks off, `pb2-f1b` attacks on, 12 strategy seeds, whole races): clear-air pace p10-p90 2.13 % and 2.10 % (row: 1.01-2.75, pass). Passes per 100 car-laps 0.43 off (a2d: 0.31 over 24 races) and 0.77 on (attacks before F1: 0.59); of a car at normal pace 0 off, 9 on. Gap under 0.5 s: passed within a lap 0 of 825 off, 6 of 1 097 on (0.55 %); real 8.4 %.
+- So F1 removes a real defect, but it is not the missing conversion.
+
+## 8. What is, and is not, missing (measured the same way on both sides)
+
+| | real | simulator | verdict |
+|---|---|---|---|
+| clear-air pace spread p10-p90 | 1.01-2.75 % | 2.1 % (F1 on) | same |
+| tow: top speed against own clear-air median, car ahead 0.35-0.45 s at a timing line (median) | GT3, 6 IMSA 2026 races: +2.7 km/h (0.45 s), +0.9 at 1.1-1.6 s; one-make (Carrera Cup, Super Trofeo): about 0 | +1.4 to +2.0, +0.4 | same order; `DRAG_REDUCTION_MAX` 0.15 stays |
+| lap-to-lap consistency, clear air: robust sigma of consecutive laps / sqrt 2 | 0.20 s (VIR 2022-2026, n 2 891) | 0.21 s (n 3 432) | same |
+| a car with a follower within 0.5 s loses at least 0.5 s in a sector | 14.0 % of sector-laps (5.3 % with nobody behind) | 6.5-6.8 % (6.2-7.7 %) | opportunity rate in clear air the same; more loss in company in the real data (part of it is being passed) |
+| **passed in that sector, when it lost 0.5-0.8 / 0.8-1.2 / 1.2-3 s** | **24 / 30 / 37 %** | **2 / 7 / 0 % attacks on; 0 / 0 / 0 off** | **the missing part** |
+
+Real passes (VIR, 203 with the lead less than 3 s slow): gap at the sector start median 0.24 s; the passed car loses 0.78 s in the sector (0.55-1.29), the passing car 0.08 s. Tools: `overtaking_consistency.py`, `overtaking_opportunity.py`; the real numbers were read in the browser from the IMSA time cards (nothing saved).
+- The VIR 2026 race alone gave +3.4 km/h for the tow; the six-race figure above replaces it.
+- Limit: the real loss mixes cause (a mistake) and effect (being passed costs time).
+- Limit: the simulator sector table is 7 races of about 23 min (seeds 1, 2, 3, 5, 6, 8, 10), 0.5 s or more: 54 (off), 74 (on) events.
+
+**What the simulator follower does there** (`target/ev.txt`, 32 events in 4 races with attacks on, `PB2_BIND_ALL`): in 24 of the 32 it stays in Pressure around the largest closing and brakes behind the slow car (closing up to 9.7 m/s, smallest gap 0.2-18 m); in 8 an attack or its abort shows up. Race 1, cars 17/18: closing +9.6 m/s at a 4.8 m gap, then `Avoiding` and the safety bound, down to a 0.3 m gap, then following it out of the corner. By code reading, the attack machine does not evaluate a commit in mid-corner or at the exit: `try_attack` returns unless the car is in a dive window (1 s before to 30 % into a braking zone) or on a power-limited straight in a felt wake.
+- Where it does evaluate, the live-switch gate R2 (the measured closing must reach overlap before the next braking point) refuses nearly everything: at the hairpin (s 3000-3250) one commit in four races.
+
+Row 1 pass: the workspace with the switch off, 788 passed, 0 failed, no hash re-frozen.
+
+## 9. Contract B2 (Opus, 2026-11-25; frozen `sim-driver`): the opportunity commit, exploration first
+
+**Change** (behind its own switch on top of the attack switch; off is bitwise): `try_attack` gets a third commit interval next to the dive window and the straight interval.
+- **Opportunity:** the opponent is slower than the ego would be there. `u = v_prof(s_opp) r - v_opp`, with `r = v / v_prof(s)` the ego's own present share of the reference speed at its own station, so that the geometric closing of a braking zone or an acceleration phase cancels. The interval is open when the mean of `u` over 0.25 s (15 ticks of delayed perception) is at least `U_MIN` = 2.0 m/s and the mean closing over the same ticks is positive.
+  - `U_MIN` is an estimate, not a sourced number: 0.5 s lost in a 5 s corner at 30 m/s is about 3 m/s. It is judged by the conversion table, not tuned to pass counts.
+- The drive is `u` (the gates `A_MIN` and R2 are replaced by: the bumper gap plus `RUN_OVERLAP_M` is closed at `u` within 3 s). The tow gap condition (1), the side order, gates G (as in the dive window: the start point only, the speed adapts along the path) and T, the conflict station, the fit (`l_trans + DIVE_FIT_M <= d_x`), two wide, and the bail-out (7) are unchanged.
+- After the commit nothing is new: Attack, Alongside, `v_X`, Q, M, Abort and Return as they are.
+- The avoidance is not changed: a car that cannot find a side still brakes behind.
+
+**Exploration rows** (7 races of 26 min, F1 on, attacks on; the sector table of section 8; the decision is by the direction, and the acceptance rows come after):
+1. Conversion at a loss of 0.5 s or more: above the 2 of 74 without it, reported against the real 24 / 30 / 37 %.
+2. Contacts of the attack phases, excursions and stage C rows: reported. If the at-fault contacts per race exceed the stage C mean (2.19 a race, real), B2 as designed fails.
+3. If the conversion does not rise, the events are traced by the refusing gate before any further change (no second guess).

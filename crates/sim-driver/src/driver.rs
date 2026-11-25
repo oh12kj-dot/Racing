@@ -324,6 +324,7 @@ pub struct Driver {
     /// Overtaking v3 A1 (`docs/overtaking-v3-step4.md`): the tyre skill in the grip belief,
     /// default off.
     tyre_skill_enabled: bool,
+    flat_out_straights_enabled: bool,
     rng_precision: Rng,
     // --- 読み出しキャッシュ ---
     last_intent: DriverIntent,
@@ -420,6 +421,7 @@ impl Driver {
             corner_mistakes: 0,
             pressure_hold_enabled: false,
             tyre_skill_enabled: false,
+            flat_out_straights_enabled: false,
             rng_precision: rng.derive("precision"),
             last_intent: DriverIntent {
                 mode: crate::DriverMode::FreeAir,
@@ -1065,6 +1067,11 @@ impl Driver {
             obs.own_aero_wake.cd_mult,
             power_limited(obs.track, obs.trajectory, obs.speed_profile, s_p),
         ));
+        // Overtaking v3 F1: flat out where the car is power-limited.
+        self.planner.set_flat_out(
+            self.flat_out_straights_enabled
+                && power_limited(obs.track, obs.trajectory, obs.speed_profile, s_p),
+        );
         // Overtaking v3 A1: the tyre-saving level, tyre management times how hot the dash says
         // the tyres run (0 with the switch off or no reading: bitwise the previous driver).
         let tyre_save = match (self.tyre_skill_enabled, self.compound_brief, self.last_dash) {
@@ -1726,6 +1733,11 @@ impl Driver {
     /// in the grip belief. Default off; off is bitwise the previous belief.
     pub fn set_tyre_skill_enabled(&mut self, enabled: bool) {
         self.tyre_skill_enabled = enabled;
+    }
+    /// Overtaking v3 F1 (`docs/overtaking-v3-step7.md` 6): flat out where the car is
+    /// power-limited. Default off; off is bitwise the previous driver.
+    pub fn set_flat_out_straights_enabled(&mut self, enabled: bool) {
+        self.flat_out_straights_enabled = enabled;
     }
     /// Overtaking v3 A1 race run (P6, `docs/overtaking-v3-step4.md`): the gap law also holds in
     /// an avoidance with no lateral target. Default off; off is bitwise the previous driver.

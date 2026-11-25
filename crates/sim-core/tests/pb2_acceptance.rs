@@ -837,7 +837,8 @@ fn pb2_6c_run() {
     let result = runner::run(&runner::RunOptions {
         seed: 0x6C0A_0080 + n,
         ticks: identity::DURATION_SIM_TICKS,
-        dir: C6_DIR,
+        // `PB2_6C_OUT`: another directory under `target/` (exploration runs side by side).
+        dir: std::env::var("PB2_6C_OUT").map_or(C6_DIR, |d| &*Box::leak(d.into_boxed_str())),
         label,
         require_exposure: false,
         mixed: c6_mixed(n),

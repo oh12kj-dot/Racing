@@ -255,6 +255,7 @@ pub struct World {
     pressure_mistakes_enabled: bool,
     pressure_hold_enabled: bool,
     tyre_skill_enabled: bool,
+    flat_out_straights_enabled: bool,
     gap_law_braking_avoidance: bool,
     corner_mistakes_enabled: bool,
     /// Consumables (tyre heat/wear, fuel; Phase 6A). `None` (default) leaves the World
@@ -276,6 +277,10 @@ pub struct World {
     pit_calls: Vec<Option<PitInstruction>>,
     /// Cars the marshals have cleared from the pit surface (procedure contract section 8).
     withdrawn: Vec<bool>,
+    /// Test-only measurement hook: cars whose Drivers see no other car (see
+    /// [`World::set_blind_for_tests`]). Wake and contact are unchanged.
+    #[cfg(feature = "test-hooks")]
+    blind_for_tests: Vec<bool>,
     /// Per-car track hazard flags set by race control (a retired car stopped on the track, a
     /// yellow-flag zone; `docs/stopped-car-on-track.md` 4.1). Passed unchanged to every Driver;
     /// the core does not interpret it. Empty (the default) means no flag.
@@ -315,6 +320,7 @@ impl World {
             pressure_mistakes_enabled: false,
             pressure_hold_enabled: true,
             tyre_skill_enabled: true,
+            flat_out_straights_enabled: false,
             gap_law_braking_avoidance: true,
             corner_mistakes_enabled: true,
             consumables: None,
@@ -325,6 +331,8 @@ impl World {
             car_pit_line: Vec::new(),
             pit_calls: Vec::new(),
             withdrawn: Vec::new(),
+            #[cfg(feature = "test-hooks")]
+            blind_for_tests: Vec::new(),
             track_hazards: Vec::new(),
             tyre_fit: Vec::new(),
             tick: 0,
@@ -594,6 +602,17 @@ impl World {
         self.drivers.get_mut(id.0).and_then(|d| d.as_mut())
     }
 
+    /// Test-only: while set, car `id`'s Driver sees no other car, so it drives its free speed
+    /// with no gap law and no safety bound (`docs/overtaking-v3-step7.md` step 1). It still takes
+    /// the wake and contact. Not a race feature.
+    #[cfg(feature = "test-hooks")]
+    pub fn set_blind_for_tests(&mut self, id: VehicleId, blind: bool) {
+        if self.blind_for_tests.len() <= id.0 {
+            self.blind_for_tests.resize(id.0 + 1, false);
+        }
+        self.blind_for_tests[id.0] = blind;
+    }
+
     /// The engagement log (Phase 5, ADR-0009): every driver's current
     /// [`sim_driver::EngagementBelief`], derived from the read-only beliefs when
     /// called. Nothing is stored and nothing is fed back to any driver.
@@ -727,6 +746,16 @@ impl World {
         self.gap_law_braking_avoidance = enabled;
         for d in self.drivers.iter_mut().flatten() {
             d.set_gap_law_braking_avoidance_enabled(enabled);
+        }
+    }
+
+    /// Overtaking v3 F1 (`docs/overtaking-v3-step7.md` 6): every driver is flat out where the car
+    /// is power-limited. Default `false`; `false` is bitwise the behaviour before. Applies to
+    /// drivers spawned before and after the call.
+    pub fn set_flat_out_straights_enabled(&mut self, enabled: bool) {
+        self.flat_out_straights_enabled = enabled;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_flat_out_straights_enabled(enabled);
         }
     }
 
@@ -925,6 +954,7 @@ impl World {
             d.set_pressure_mistakes_enabled(self.pressure_mistakes_enabled);
             d.set_pressure_hold_enabled(self.pressure_hold_enabled);
             d.set_tyre_skill_enabled(self.tyre_skill_enabled);
+            d.set_flat_out_straights_enabled(self.flat_out_straights_enabled);
             d.set_gap_law_braking_avoidance_enabled(self.gap_law_braking_avoidance);
             d.set_corner_mistakes_enabled(self.corner_mistakes_enabled);
         }
@@ -1197,8 +1227,12 @@ impl World {
                 car_pit_line,
                 pit_calls,
                 step_pool,
+                #[cfg(feature = "test-hooks")]
+                blind_for_tests,
                 ..
             } = &mut *self;
+            #[cfg(feature = "test-hooks")]
+            let blind_for_tests = &*blind_for_tests;
             let track: &Track = track;
             let (vehicles, racing_line, spec_lines, car_line, lateral_offset_target) = (
                 &*vehicles,
@@ -1249,6 +1283,22 @@ impl World {
                             let pit_line = match (pit, car_pit_line[i]) {
                                 (Some(_), Some(k)) => Some(&pit_lines[k].1),
                                 _ => None,
+                            };
+                            #[cfg(feature = "test-hooks")]
+                            let unseen: Vec<NeighbourTruth>;
+                            #[cfg(feature = "test-hooks")]
+                            let neighbours = if blind_for_tests.get(i).copied().unwrap_or(false) {
+                                unseen = neighbours
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(j, n)| NeighbourTruth {
+                                        withdrawn: n.withdrawn || j != i,
+                                        ..*n
+                                    })
+                                    .collect();
+                                &unseen
+                            } else {
+                                neighbours
                             };
                             let obs = DriverObservation {
                                 sim_tick: *sim_tick,

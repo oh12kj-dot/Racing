@@ -1721,6 +1721,10 @@ pub fn run(opts: &RunOptions) -> RunResult {
     if std::env::var("PB2_CMISTAKE").as_deref() == Ok("1") {
         world.set_corner_mistakes_enabled(true);
     }
+    // Overtaking v3 F1 (exploration only): `PB2_FLATOUT = 1` turns flat-out straights on.
+    if std::env::var("PB2_FLATOUT").as_deref() == Ok("1") {
+        world.set_flat_out_straights_enabled(true);
+    }
     // Overtaking v3 step 1 (exploration only): `PB2_PHOLD = 1` turns the Pressure hold on
     // (docs/overtaking-v3-step1.md section 5).
     if std::env::var("PB2_PHOLD").as_deref() == Ok("1") {
@@ -1952,6 +1956,13 @@ pub fn run(opts: &RunOptions) -> RunResult {
         let p: Vec<u64> = v.split(',').map(|x| x.parse().unwrap()).collect();
         (p[0], p[1], p[2])
     });
+    let refuse_on = std::env::var("PB2_REFUSE_MAP").is_ok();
+    let mut refuse_prev = [[0u32; 14]; N];
+    let mut refuse_map = std::collections::BTreeMap::<usize, [u64; 15]>::new();
+    let bind_trace: Option<(u64, u64, u64)> = std::env::var("PB2_BIND_TRACE").ok().map(|v| {
+        let p: Vec<u64> = v.split(',').map(|x| x.parse().unwrap()).collect();
+        (p[0], p[1], p[2])
+    });
     let hash_every: Option<u64> = std::env::var("PB2_HASH_EVERY")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -2001,6 +2012,72 @@ pub fn run(opts: &RunOptions) -> RunResult {
                     );
                 }
                 println!("{row}");
+            }
+        }
+        // Read-only diagnosis (overtaking v3 step 7): commit evaluations by station.
+        // PB2_REFUSE_MAP = 1.
+        if refuse_on {
+            for (i, e) in world.vehicles().iter().enumerate() {
+                let Some(d) = world.driver(VehicleId(i)) else { continue };
+                let c = d.engagement_status().counters;
+                let now = [
+                    c.refused_not_in_tow, c.refused_no_advantage, c.refused_window, c.refused_not_two_wide,
+                    c.refused_bailout_infeasible, c.side_blocked_geometry, c.side_blocked_traffic,
+                    c.attack_entries, c.setup_refusals[0], c.setup_refusals[1], c.setup_refusals[2],
+                    c.setup_refusals[3], c.setup_refusals[4], c.setup_refusals[5],
+                ];
+                let bin = (e.coord.s / 50.0) as usize;
+                let pressing = d.engagement().is_some_and(|b| format!("{:?}", b.phase) == "Pressure");
+                let row = refuse_map.entry(bin).or_insert([0u64; 15]);
+                for k in 0..14 {
+                    row[k] += u64::from(now[k].saturating_sub(refuse_prev[i][k]));
+                }
+                row[14] += u64::from(pressing);
+                refuse_prev[i] = now;
+            }
+            if tick + 1 == opts.ticks as u64 {
+                for (b, r) in &refuse_map {
+                    println!("REFUSE s {} pressure_ticks {} tow {} adv {} window {} 2wide {} bail {} geom {} traffic {} attacks {} setup {:?}", b * 50, r[14], r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], &r[8..14]);
+                }
+            }
+        }
+        // Read-only diagnosis (overtaking v3 step 7): what limits a close follower on the main
+        // straight. PB2_BIND_TRACE = "from,to,every" [ticks].
+        if let Some((from, to, every)) = bind_trace {
+            if tick >= from && tick <= to && (tick - from) % every == 0 {
+                let vs = world.vehicles();
+                for (i, e) in vs.iter().enumerate() {
+                    if std::env::var("PB2_BIND_ALL").is_err() && !(250.0..=1010.0).contains(&e.coord.s) {
+                        continue;
+                    }
+                    let Some(d) = world.driver(VehicleId(i)) else { continue };
+                    let ahead = vs
+                        .iter()
+                        .enumerate()
+                        .filter(|&(j, o)| j != i && !rc.is_retired(j) && o.vehicle.state().forward_speed() > 20.0)
+                        .map(|(j, o)| (j, world.track().signed_delta_s(e.coord.s, o.coord.s)))
+                        .filter(|&(_, ds)| ds > 0.0 && ds < 35.0)
+                        .min_by(|a, b| a.1.total_cmp(&b.1));
+                    let Some((j, ds)) = ahead else { continue };
+                    let (o, inp) = (&vs[j], d.last_input());
+                    let (vf, vg) = d.gap_speeds();
+                    let (vs_, vs_car) = d.safe_bound();
+                    println!(
+                        "BIND {tick} {i} {j} s {:.0} g {:.2} dt {:.2} v {:.2} dv {:.2} thr {:.2} brk {:.2} vfree {vf:.2} vgap {vg:.2} vsafe {vs_:.2} car {} cd {:.3} mode {:?} phase {:?} lo {:.2}",
+                        e.coord.s,
+                        ds - e.vehicle.params().dimensions.length,
+                        e.coord.t - o.coord.t,
+                        e.vehicle.state().forward_speed(),
+                        e.vehicle.state().forward_speed() - o.vehicle.state().forward_speed(),
+                        inp.throttle,
+                        inp.brake,
+                        vs_car.map_or(-1, |c| c as i64),
+                        world.aero_wake(VehicleId(i)).map_or(1.0, |w| w.cd_mult),
+                        d.intent().mode,
+                        d.engagement().map(|b| b.phase),
+                        world.driver(VehicleId(j)).map_or(1.0, |l| l.last_input().throttle),
+                    );
+                }
             }
         }
         if green_tick.is_none() && rc.state() == RaceState::Green {

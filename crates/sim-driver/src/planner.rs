@@ -378,6 +378,9 @@ pub struct Planner {
     /// Overtaking v3 A2: an over-slowed corner caps the target at this share of the planned
     /// speed (`None`: bitwise the previous planner).
     mistake_speed_scale: Option<f64>,
+    /// Overtaking v3 F1 (`docs/overtaking-v3-step7.md`): the car is at a power-limited station and
+    /// the driver is flat out there (`false`: bitwise the previous planner).
+    flat_out: bool,
     /// Overtaking v2 6.33 L (behind the overtaking switch; default false, bitwise).
     fast_transition: bool,
     /// The parts of the free target of the latest update (read-only telemetry, overtaking v2):
@@ -484,6 +487,11 @@ impl Planner {
     /// Overtaking v3 A1: the tyre-saving level for the next update (0..1).
     pub(crate) fn set_tyre_save(&mut self, level: f64) {
         self.tyre_save = level.clamp(0.0, 1.0);
+    }
+
+    /// Overtaking v3 F1: see `flat_out`.
+    pub(crate) fn set_flat_out(&mut self, on: bool) {
+        self.flat_out = on;
     }
 
     pub(crate) fn set_late_braking(&mut self, f: Option<f64>) {
@@ -831,7 +839,13 @@ impl Planner {
             d += HORIZON_STEP_M;
         }
 
-        let pace_scale = pace_scale(model, confidence);
+        // Overtaking v3 F1: nobody lifts on a straight; the driver's margins act where a corner or
+        // a braking zone limits the speed.
+        let (pace_scale, corner_margin) = if self.flat_out {
+            (1.0, 1.0)
+        } else {
+            (pace_scale(model, confidence), corner_margin)
+        };
         let v_pace = v_cap_eff * pace_scale;
 
         let mut v_target = v_cap_eff
@@ -1119,6 +1133,69 @@ mod interaction_law_tests {
         assert_eq!(tow_factor(0.5, true), Some(K_TOW_MAX), "clamped");
         assert_eq!(tow_factor(1.2, true), None, "never above 1.0");
         assert_eq!(tow_factor(f64::NAN, true), None);
+    }
+
+    /// Overtaking v3 F1: flat out, the driver's pace scale and corner margin leave the target at
+    /// the profile, for every driver, and never above it (T-AI-04); off is bitwise unchanged.
+    #[test]
+    fn flat_out_takes_the_drivers_margins_off_and_off_is_bitwise_unchanged() {
+        let fx = fx();
+        let s = (0..(fx.track.length() / 5.0) as usize)
+            .map(|k| k as f64 * 5.0)
+            .filter(|&s| {
+                crate::attack::power_limited(&fx.track, &fx.trajectory, &fx.speed_profile, s)
+            })
+            .max_by(|a, b| {
+                fx.speed_profile
+                    .v_at(*a)
+                    .total_cmp(&fx.speed_profile.v_at(*b))
+            })
+            .expect("a straight");
+        let v_cap = fx.speed_profile.v_at(s);
+        let target = |pace: f64, on: Option<bool>| {
+            let mut pl = Planner::new();
+            if let Some(on) = on {
+                pl.set_flat_out(on);
+            }
+            let p = pl.update(
+                &DriverIntent {
+                    mode: DriverMode::FreeAir,
+                    target_gap: 0.6,
+                    avoidance: None,
+                },
+                &PerceivedSelf {
+                    s,
+                    t: fx.trajectory.t_at(s),
+                    speed: 0.8 * v_cap,
+                    within_limits: true,
+                    ..PerceivedSelf::zeroed()
+                },
+                &fx.trajectory,
+                &fx.corridor,
+                &fx.speed_profile,
+                &fx.track,
+                &fx.envelope,
+                &DriverModel {
+                    pace,
+                    cornering_skill: pace,
+                    ..DriverModel::balanced()
+                },
+                0.7,
+                &Interaction::none(8.0, 0.4),
+                &GapLaw { h: 0.6 },
+                0.0,
+            );
+            (p.v_target, pl.free_parts())
+        };
+        for pace in [0.0, 0.4, 1.0] {
+            let (off, parts_off) = target(pace, None);
+            assert_eq!(off.to_bits(), target(pace, Some(false)).0.to_bits());
+            assert!(parts_off[3] < v_cap * 0.99, "the pace scale binds: {parts_off:?}");
+            let (on, parts) = target(pace, Some(true));
+            assert_eq!(parts[3].to_bits(), v_cap.to_bits());
+            assert_eq!(parts[1].to_bits(), v_cap.to_bits());
+            assert!(on > off && on <= v_cap, "{on} {off} {v_cap}");
+        }
     }
 
     /// A+B U1: the free target scales with `k_tow` only at the stations the driver marks
