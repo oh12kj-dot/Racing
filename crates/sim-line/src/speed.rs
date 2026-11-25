@@ -226,6 +226,18 @@ impl PerformanceEnvelope {
         }
     }
 
+    /// The share of each axle's lateral capacity a steady turn of lateral acceleration `a_lat` uses,
+    /// `(front, rear)`, 1 at the axle's limit (flat road, no drive or brake force; the S2
+    /// feed-forward of `docs/overtaking-v3-s2.md`).
+    pub fn axle_usage(&self, v: f64, a_lat: f64) -> (f64, f64) {
+        let pre = self.axle_pre(v, 0.0);
+        let st = self.axle_state_with(pre, self.axle_lat(a_lat), 1.0, 0.0);
+        (
+            self.mass_kg * a_lat.abs() * st.frac_f / st.fy_f_max.max(1.0),
+            self.mass_kg * a_lat.abs() * st.frac_r / st.fy_r_max.max(1.0),
+        )
+    }
+
     /// (3-d)+(3-e): 定常旋回でこの地点が支えられる横加速度の上限 [m/s²]。
     ///
     /// 各軸が許す横加速度は `fy_A_max / (mass·frac_A)`、車としての上限は小さいほう。

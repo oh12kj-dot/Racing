@@ -265,10 +265,11 @@ mod tests {
         let h = 1e-4;
         let slope = |p: &TyreParams, kappa: f64| force(p, kappa, h).force_lat / h;
         let pure = slope(&params.tyre, 0.0);
-        let limit = force(&sim, 0.0, h).friction_limit;
-        let s = 0.5f64;
-        let want = -(1.0 / ap / s) * limit * (sim.cy * (sim.by * s * ap).datan()).dsin();
-        assert!((slope(&sim, 0.5 * kp) - want).abs() < 0.01 * want.abs(), "{} {want}", slope(&sim, 0.5 * kp));
+        let o = force(&sim, 0.5 * kp, h);
+        let sa = h / ap;
+        let sg = (0.25 + sa * sa).sqrt();
+        let want = -(sa / sg) * o.friction_limit * (sim.cy * (sim.by * sg * ap).datan()).dsin();
+        assert!((o.force_lat - want).abs() <= 1.0e-9 * want.abs(), "{} {want}", o.force_lat);
         assert!(slope(&params.tyre, 0.5 * kp).abs() < 0.01 * pure.abs());
         assert!(slope(&sim, 0.5 * kp).abs() > 0.5 * pure.abs());
     }

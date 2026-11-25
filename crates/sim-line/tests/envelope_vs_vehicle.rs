@@ -525,3 +525,117 @@ fn t_line_29_steady_state_capacity_is_not_optimistic() {
 // 閉じる。**レポート専用（ゲートではない）——Phase 1 はこの結果に関わらず実施する**
 // （契約: `TODO.md` `## TASK-2-23` Pre-step。Architect 監査 2026-09-17 のルーリング）。
 // ============================================================================================
+
+/// S0 (a) (docs/overtaking-v3-s0.md): the cornering capacity held by a closed-loop steer (PI on the
+/// yaw rate, so an open-loop divergence does not end it) while the demand is ramped at constant speed,
+/// against the envelope, 15-60 m/s, both combined-slip forms (measurement).
+#[test]
+#[ignore = "overtaking v3 S0 measurement"]
+fn s0_steady_capacity() {
+    let p = params();
+    let env = PerformanceEnvelope::from_params(&p);
+    let g = FlatGround::asphalt(0.0);
+    for mode in [sim_vehicle::CombinedSlip::Scaled, sim_vehicle::CombinedSlip::Similarity] {
+        let mut q = p.clone();
+        q.tyre.combined_slip = mode;
+        for vt in [15.0f64, 20.0, 25.0, 30.0, 35.0, 40.0, 50.0, 60.0] {
+            let model = env.max_lat_accel(vt, 0.0, 1.0, 1.0);
+            let mut v = car(&q, vt);
+            let (mut thr, mut integ) = (0.15f64, 0.0f64);
+            let gear: i8 = if vt < 24.0 { 3 } else { 4 };
+            let n = (40.0 / PHYSICS_DT) as usize;
+            let win = (1.0 / PHYSICS_DT) as usize;
+            let (mut sum, mut ring) = (0.0f64, vec![0.0f64; win]);
+            let (mut best, mut last_ok) = (0.0f64, 0.0f64);
+            for i in 0..n {
+                let s = v.state();
+                let speed = s.velocity.length();
+                let r = s.angular_velocity.y;
+                let beta = beta_of(s.orientation, s.velocity);
+                let t = i as f64 * PHYSICS_DT;
+                if beta.abs() > 0.4 || speed < 0.9 * vt {
+                    break;
+                }
+                let a_d = model * (0.3 + 0.9 * (t / 40.0));
+                let e = a_d / vt - r;
+                integ = (integ + e * 0.6 * PHYSICS_DT).clamp(-0.25, 0.25);
+                let steer = -(0.25 * e + integ + a_d / vt * 0.06).clamp(-0.6, 0.6);
+                thr = (thr + (vt - speed) * 1.5 * PHYSICS_DT).clamp(0.0, 1.0);
+                v.step(&ControlInput { steer, throttle: thr, gear, ..Default::default() }, &g, &[], PHYSICS_DT);
+                let a = v.state().angular_velocity.y.abs() * v.state().velocity.length();
+                sum += a - ring[i % win];
+                ring[i % win] = a;
+                if i > win {
+                    let m = sum / win as f64;
+                    best = best.max(m);
+                    // the largest demand the car still follows within 3 %
+                    if (m - a_d).abs() < 0.03 * a_d {
+                        last_ok = a_d;
+                    }
+                }
+            }
+            println!("S0a {mode:?} v {vt}: peak held {best:.2} (1 s mean), followed to {last_ok:.2}; envelope {model:.2}; ratio followed {:.3} peak {:.3}", last_ok / model, best / model);
+        }
+    }
+}
+
+/// S0 (e): the road-wheel steer beyond `L kappa` the car needs in a steady turn, against the inverse
+/// tyre formula at the axle usage (measurement).
+#[test]
+#[ignore = "overtaking v3 S0 measurement"]
+fn s0_steer_map() {
+    let p = params();
+    let env = PerformanceEnvelope::from_params(&p);
+    let g = FlatGround::asphalt(0.0);
+    let wb = p.dimensions.wheelbase;
+    for mode in [sim_vehicle::CombinedSlip::Scaled, sim_vehicle::CombinedSlip::Similarity] {
+        let mut q = p.clone();
+        q.tyre.combined_slip = mode;
+        for vt in [20.0f64, 30.0, 40.0, 50.0, 60.0] {
+            let model = env.max_lat_accel(vt, 0.0, 1.0, 1.0);
+            let mut line = String::new();
+            for frac in [0.3, 0.5, 0.7, 0.8, 0.85, 0.9, 0.93] {
+                let mut v = car(&q, vt);
+                let (mut thr, mut integ) = (0.15f64, 0.0f64);
+                let gear: i8 = if vt < 24.0 { 3 } else { 4 };
+                let n = (20.0 / PHYSICS_DT) as usize;
+                let (mut us, mut al, mut k, mut bt) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+                let (mut amax, mut bad) = (0.0f64, false);
+                for i in 0..n {
+                    let s = v.state();
+                    let speed = s.velocity.length();
+                    let r = s.angular_velocity.y;
+                    if beta_of(s.orientation, s.velocity).abs() > 0.4 || speed < 0.8 * vt {
+                        bad = true;
+                        break;
+                    }
+                    let a_d = frac * model * ((i as f64 * PHYSICS_DT) / 6.0).min(1.0);
+                    let e = a_d / vt - r;
+                    integ = (integ + e * 0.6 * PHYSICS_DT).clamp(-0.25, 0.25);
+                    let steer = -(0.25 * e + integ + a_d / vt * 0.06).clamp(-0.6, 0.6);
+                    thr = (thr + (vt - speed) * 1.5 * PHYSICS_DT).clamp(0.0, 1.0);
+                    v.step(&ControlInput { steer, throttle: thr, gear, ..Default::default() }, &g, &[], PHYSICS_DT);
+                    if i > n * 3 / 4 {
+                        let s2 = v.state();
+                        let delta = 0.5 * (s2.wheels[0].steer_angle + s2.wheels[1].steer_angle).abs();
+                        let rr = s2.angular_velocity.y.abs();
+                        us += delta - wb * rr / s2.velocity.length();
+                        al += rr * s2.velocity.length();
+                        bt += beta_of(s2.orientation, s2.velocity) * s2.angular_velocity.y.signum();
+                        k += 1.0;
+                        amax = amax.max(rr * s2.velocity.length());
+                    }
+                }
+                if bad || k == 0.0 {
+                    line += &format!(" {frac:.2}:--");
+                    continue;
+                }
+                let (us, a, bt) = (us / k, al / k, bt / k);
+                let (qf, qr) = env.axle_usage(vt, a);
+                let inv = |q: f64| ((q.min(0.99)).asin() / p.tyre.cy).tan() / p.tyre.by;
+                line += &format!(" {frac:.2}:a {a:.1} us {us:+.4} beta {bt:+.4} form {:+.4}", inv(qf) - inv(qr));
+            }
+            println!("S0e {mode:?} v {vt}:{line}");
+        }
+    }
+}
