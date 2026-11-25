@@ -20,7 +20,7 @@ use crate::consumable::{tyre_design_loads, tyre_size_factors, TyreCompoundParams
 use crate::contact::ContactWrench;
 use crate::ground::GroundProbe;
 use crate::input::ControlInput;
-use crate::params::{need_range, Derived, VehicleParams, VehicleParamsError};
+use crate::params::{need_range, CombinedSlip, Derived, VehicleParams, VehicleParamsError};
 use crate::powertrain::{step_powertrain, Powertrain, RPM_TO_RAD_PER_S};
 use crate::state::{ConsumableState, VehicleState, WheelIndex, WheelState};
 use crate::tyre::{step_tyre, TyreInput, TyreMemory};
@@ -277,6 +277,12 @@ impl Vehicle {
     /// パラメータ。
     pub fn params(&self) -> &VehicleParams {
         &self.params
+    }
+
+    /// How the tyres combine slips from now on (a parameter, not a state;
+    /// `docs/overtaking-v3-s1.md`).
+    pub fn set_combined_slip(&mut self, mode: CombinedSlip) {
+        self.params.tyre.combined_slip = mode;
     }
 
     /// タイヤモデルが有効ならそのコンパウンド。
@@ -989,6 +995,7 @@ pub(crate) mod tests_support {
                 stick_stiffness_per_n: 40.0,
                 stick_damping_ratio: 0.5,
                 wheel_inertia_factor: 0.35,
+                combined_slip: CombinedSlip::Scaled,
             },
             engine: EngineParams {
                 idle_rpm: 1200.0,

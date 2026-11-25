@@ -31,6 +31,7 @@ fn base() -> World {
     let mut w = World::new(track);
     w.set_attack_commits_enabled(true);
     w.set_flat_out_straights_enabled(std::env::var("CEIL_FLATOUT").is_ok());
+    w.set_similarity_tyre_enabled(std::env::var("TYRE_SIM").is_ok());
     w.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
     w
 }
@@ -387,6 +388,10 @@ fn weave() {
             }
             if std::env::var("WV_TRACE").is_ok() { for x in xs.iter().step_by(6) { println!("  x {:.1} ey {:+.3} r {:+.3} ay {:+.2} steer {:+.4}", x[0], x[1], x[2], x[3], x[4]); } }
             let sd = |k: usize| { let m = xs.iter().map(|x| x[k]).sum::<f64>() / xs.len() as f64; (m, (xs.iter().map(|x| (x[k] - m).powi(2)).sum::<f64>() / xs.len() as f64).sqrt()) };
+            // the yaw rate beyond what the reference line itself asks for (v kappa)
+            let mut r2 = 0.0;
+            for x in &xs { let v = if x[2].abs() > 1e-9 { x[3] / x[2] } else { 0.0 }; r2 += (x[2] - v * x[5]).powi(2); }
+            println!("WV residual yaw rate rms {:.4}", (r2 / xs.len() as f64).sqrt());
             println!("WV {name} s {a}: n {} e_y mean/sd {:.2?} yaw rate {:.3?} v*r {:.2?} steer {:.4?} kappa_ref {:.5?} max|v r| {:.1}", xs.len(), sd(1), sd(2), sd(3), sd(4), sd(5), xs.iter().map(|x| x[3].abs()).fold(0.0, f64::max));
         }
     }

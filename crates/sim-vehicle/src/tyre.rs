@@ -13,7 +13,7 @@
 //! ここを自己流にするとグリッドスタートとピットで必ず破綻する。
 
 use sim_math::DetMath;
-use crate::params::{Derived, TyreParams};
+use crate::params::{CombinedSlip, Derived, TyreParams};
 use sim_math::util::{approach_exponential, smoothstep};
 
 /// スリップ比 / スリップ角の分母の下限 [m/s]。低速ブレンドの上端も兼ねる。
@@ -131,10 +131,16 @@ pub(crate) fn step_tyre(
     let sn = kappa / d.kappa_peak;
     let sa = alpha / d.alpha_peak;
     let sigma = (sn * sn + sa * sa).sqrt();
-    let (fx_mf, fy_mf) = if sigma > 1.0e-9 {
-        (fx0 * sn.abs() / sigma, fy0 * sa.abs() / sigma)
-    } else {
+    let (fx_mf, fy_mf) = if sigma <= 1.0e-9 {
         (0.0, 0.0)
+    } else {
+        match p.combined_slip {
+            CombinedSlip::Scaled => (fx0 * sn.abs() / sigma, fy0 * sa.abs() / sigma),
+            CombinedSlip::Similarity => (
+                (sn / sigma) * limit * (p.cx * (p.bx * sigma * d.kappa_peak).datan()).dsin(),
+                -(sa / sigma) * limit * (p.cy * (p.by * sigma * d.alpha_peak).datan()).dsin(),
+            ),
+        }
     };
 
     // --- 静止摩擦ばね ----------------------------------------------------------------
@@ -212,6 +218,59 @@ mod tests {
                 out.friction_limit
             );
         }
+    }
+
+    /// S1 row 2: similarity is the pure-slip force in pure slip, never above the limit, and has a
+    /// lateral slope at a driven tyre where `Scaled` has almost none.
+    #[test]
+    fn similarity_combined_slip_rows() {
+        let params = test_params();
+        let d = Derived::new(&params);
+        let mut sim = params.tyre.clone();
+        sim.combined_slip = CombinedSlip::Similarity;
+        // steady forces: slips held in the memory, a speed above the low-speed blend
+        let force = |p: &TyreParams, kappa: f64, alpha: f64| {
+            let v = 40.0;
+            let input = TyreInput {
+                load: 4000.0,
+                grip: 1.0,
+                v_long: v,
+                v_lat: v * alpha.dtan(),
+                spin: v * (1.0 + kappa) / params.tyre.front.radius,
+                radius: params.tyre.front.radius,
+            };
+            let mut mem = TyreMemory {
+                slip_ratio: kappa,
+                slip_angle: alpha,
+                ..Default::default()
+            };
+            step_tyre(p, &d, &input, &mut mem, 1.0e-9)
+        };
+        let (kp, ap) = (d.kappa_peak, d.alpha_peak);
+        for k in 1..20 {
+            let x = k as f64 / 10.0;
+            for (kappa, alpha) in [(x * kp, 0.0), (0.0, x * ap)] {
+                let a = force(&params.tyre, kappa, alpha);
+                let b = force(&sim, kappa, alpha);
+                assert!((a.force_long - b.force_long).abs() <= 1e-9 * a.friction_limit);
+                assert!((a.force_lat - b.force_lat).abs() <= 1e-9 * a.friction_limit);
+            }
+            for j in 1..20 {
+                let o = force(&sim, x * kp, j as f64 / 10.0 * ap);
+                let m = (o.force_long.powi(2) + o.force_lat.powi(2)).sqrt();
+                assert!(m <= o.friction_limit * (1.0 + 1e-12));
+            }
+        }
+        // lateral slope at alpha -> 0 with half the peak drive slip
+        let h = 1e-4;
+        let slope = |p: &TyreParams, kappa: f64| force(p, kappa, h).force_lat / h;
+        let pure = slope(&params.tyre, 0.0);
+        let limit = force(&sim, 0.0, h).friction_limit;
+        let s = 0.5f64;
+        let want = -(1.0 / ap / s) * limit * (sim.cy * (sim.by * s * ap).datan()).dsin();
+        assert!((slope(&sim, 0.5 * kp) - want).abs() < 0.01 * want.abs(), "{} {want}", slope(&sim, 0.5 * kp));
+        assert!(slope(&params.tyre, 0.5 * kp).abs() < 0.01 * pure.abs());
+        assert!(slope(&sim, 0.5 * kp).abs() > 0.5 * pure.abs());
     }
 
     #[test]

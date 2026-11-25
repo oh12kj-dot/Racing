@@ -59,7 +59,7 @@ pub use contact::ContactWrench;
 pub use ground::{FlatGround, GroundHit, GroundProbe};
 pub use input::ControlInput;
 pub use params::{
-    AeroParams, BrakeParams, Dimensions, DrivetrainLayout, DrivetrainParams, EngineParams,
+    AeroParams, BrakeParams, CombinedSlip, Dimensions, DrivetrainLayout, DrivetrainParams, EngineParams,
     MassParams, SuspensionParams, TyreParams, TyreSize, VehicleParams, VehicleParamsError,
     VEHICLE_SCHEMA_VERSION,
 };

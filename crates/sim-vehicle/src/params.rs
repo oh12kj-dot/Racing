@@ -237,6 +237,22 @@ pub struct TyreParams {
     /// 円板（0.5）より小さい `0.35` を既定とする。
     #[cfg_attr(feature = "serde", serde(default = "d_wheel_inertia_factor"))]
     pub wheel_inertia_factor: f64,
+    /// 縦と横のすべりが同時にあるときの力の合成（`docs/overtaking-v3-s1.md`）。
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub combined_slip: CombinedSlip,
+}
+
+/// How the pure-slip forces combine (`docs/overtaking-v3-s1.md`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum CombinedSlip {
+    /// Each pure force at its own slip, scaled by its share of the combined slip. The lateral force
+    /// vanishes as the square of a small slip angle while the tyre is driven.
+    #[default]
+    Scaled,
+    /// Both forces at the combined slip, split by direction. The same as `Scaled` in pure slip.
+    Similarity,
 }
 
 /// 駆動レイアウト。

@@ -23,6 +23,7 @@ use sim_line::{
 use sim_math::{wrap_angle, Rng, Vec3};
 use sim_track::{detect_lap_crossing, LapCrossing, PitLaneDef, Track, TrackCoord};
 use sim_vehicle::{
+    CombinedSlip,
     ControlInput, ServiceRequest, Vehicle, VehicleParams, VehicleParamsError, PHYSICS_DT,
 };
 
@@ -251,6 +252,8 @@ pub struct World {
     /// with Assess/Pressure, the room obligation, REJOIN and the safety layers only.
     /// `set_attack_commits_enabled(true)` restores the commit (Phase 5 fixtures, studies).
     attack_commits_enabled: bool,
+    /// The tyres' combined slip for every vehicle (`docs/overtaking-v3-s1.md`); `Scaled` default.
+    combined_slip: CombinedSlip,
     pressure_hold_enabled: bool,
     tyre_skill_enabled: bool,
     flat_out_straights_enabled: bool,
@@ -315,6 +318,7 @@ impl World {
             last_aero_wakes: Vec::new(),
             traffic_avoidance_enabled: true,
             attack_commits_enabled: false,
+            combined_slip: CombinedSlip::Scaled,
             pressure_hold_enabled: true,
             tyre_skill_enabled: true,
             flat_out_straights_enabled: false,
@@ -705,6 +709,16 @@ impl World {
         }
     }
 
+    /// Overtaking v3 S1 (`docs/overtaking-v3-s1.md`): the tyres combine drive and side slip by
+    /// similarity, for every vehicle present and spawned later. **Default `false`** (bitwise the
+    /// behaviour before).
+    pub fn set_similarity_tyre_enabled(&mut self, enabled: bool) {
+        self.combined_slip = if enabled { CombinedSlip::Similarity } else { CombinedSlip::Scaled };
+        for e in &mut self.vehicles {
+            e.vehicle.set_combined_slip(self.combined_slip);
+        }
+    }
+
     /// Overtaking v3 step 1 (`docs/overtaking-v3-step1.md` section 5): Pressure held by the
     /// normal-law evidence, paused by suppression, with the braking-zone gap floor, for every
     /// driver. **Default `true`** since run 4 (`docs/overtaking-v3-step1.md` 5.8); `false` is
@@ -943,6 +957,10 @@ impl World {
             d.set_flat_out_straights_enabled(self.flat_out_straights_enabled);
             d.set_gap_law_braking_avoidance_enabled(self.gap_law_braking_avoidance);
             d.set_corner_mistakes_enabled(self.corner_mistakes_enabled);
+        }
+        let mut vehicle = vehicle;
+        if self.combined_slip == CombinedSlip::Similarity {
+            vehicle.set_combined_slip(self.combined_slip);
         }
         let id = VehicleId(self.vehicles.len());
         self.vehicles.push(VehicleEntry {
