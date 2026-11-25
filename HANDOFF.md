@@ -1,11 +1,17 @@
 # HANDOFF.md — 現在状態
 
-更新: 2026-11-24。作業場所: C:\AI\App_Dev\Racing。
-更新開始HEAD: 6d505d0。文書自身のcommitは git log -1 で確認。
+更新: 2026-11-25。作業場所: C:\AI\App_Dev\Racing。
+更新開始HEAD: 99869ad。文書自身のcommitは git log -1 で確認。
 
 ## 再開点
 
-**次: 追い抜き（B1）の契約 [docs/overtaking-v3-step7.md](docs/overtaking-v3-step7.md) の手順 1（物理的な上限の測定）。ユーザー判断 2026-11-24「Overtaking first」。** 実車は 100 周回あたり 3.12 回、今は 0.31 回（同じ数え方）。クリア時のペース差は足りている。足りないのは、0.3 s より近づくこと（攻撃オフ）と、近づいてから横に出て抜き切ること（攻撃オン）。スタート（A3）は未完成でブランチ `wip/a3-starts` に退避。未解決の決定: 段階 C の接触の基準に横の接触を含めるか（step5 §12）、sim-session の予備ルールは 60 s のまま。
+**次: 追い抜き（B1 段階、[docs/overtaking-v3-step7.md](docs/overtaking-v3-step7.md)）。ユーザー判断 2026-11-24「Overtaking first」。2026-11-25 の状態:**
+- 手順 1（物理の上限）は測定済み。直線でドライバーが自分のペース倍率でアクセルを戻していた（横に出た瞬間に 1.00 → 0.17、空いた直線でも 0.8〜0.95）。
+- **F1（直線は全開、`set_flat_out_straights_enabled`、runner `PB2_FLATOUT=1`）は実装済み・既定オフ**（7816491、オフで 788 合格・再凍結なし、Opus 監査 APPROVED WITH NOTES §12）。**26 レースの受け入れは不合格（§13、失敗 1）**: 青旗の基準 4 が 12 レース中 5（上限 3.75）。原因はピット出口の戻り（s 850 以降、横に車がいるのにラインへ戻る。6B の既知の弱点 T4）。次は **F1b = ピット出口の戻りを、横と後ろの車が抜け切るまで待たせる**契約を書いてから実装し、受け入れをやり直す。
+- fixture F-U の不合格は F1 ではない: コーナーのミスを既定オンにした時に壊れていた（ミスなし 4.20 s、あり 5.72 s、帯 1.5〜5.0）。扱いはユーザーの判断待ち。
+- 実データ比較（§8）: ペース差・風よけ（最高速の伸び）・周回のばらつき・単独でのミスは同じ。違うのは抜き方。実車は 0.24 秒後ろから抜き、抜かれた側がその区間で 0.8 秒失う。
+- B2（遅い車を見て抜きにいく）は 2 回不合格で不採用・コードは戻した（§10-11、`docs/evidence/overtaking-v3/b2-b21-not-adopted.diff`）。設計見直しの結論: 次の一測定は、同じブレーキ区間で飛び込む側が何 m 稼げるか、と競技規則の「並んだ」の定義。
+- 攻撃は既定オフのまま（ユーザーが決める）。計測道具: `overtaking_placed.rs` の `ceiling_on_the_straight`（`CEIL_*`）、`World::set_blind_for_tests`、runner `PB2_BIND_TRACE` / `PB2_BIND_ALL` / `PB2_REFUSE_MAP` / `PB2_6C_OUT`、`tools/overtaking_{consistency,opportunity}.py`。
 
 **追い抜き v3 の段階 A2（現実的な大きさのコーナーのミス）と段階 C（事故の基準を実際のレースの発生率に）は完了。ミスは既定でオン（ユーザー判断 2026-11-22「Turn them on」）。次は計画（[docs/overtaking-v3-plan.md](docs/overtaking-v3-plan.md)）の A3（スタート）、そのあと B1-B3。** 詳細は [docs/overtaking-v3-step5.md](docs/overtaking-v3-step5.md)。
 - A2: ブレーキ区間の入口で、減速しすぎ（目標速度を 0.74〜0.92 倍、区間の終わり +1.5 s まで）かブレーキの遅れ（区間の長さで縮める）が起きる。頻度は `error_rate`・`consistency`・タイヤの減り・プレッシャーで上がる。乱数は原因だけ（専用の流れ `corner_mistake`）。`World::set_corner_mistakes_enabled`、既定 true。1 台走行で 0.5〜2 s 遅い周は 3.8〜9.4 %（IMSA VIR 2026 GT3 の範囲内）。

@@ -135,3 +135,23 @@ The premise of B2 (the follower does not use the lead's mistakes) reads the conv
 - In the simulator the attacker would have to be alongside before the lead turns in, from 11-13 m (bumper) at the brake onset, and the lead never gives up a corner (it holds its line unless the attacker is at its mirror, rule M). Real passes start from the same distance (0.24 s).
 
 **Next question (one measurement, before any code):** how many metres can an attacker gain on the same braking zone if it brakes at the tyre limit while the lead brakes as its driver does (blind follower, inside line, late-braking factor up to the deliverable; the hairpin s 3188 and the zone at s 2800), and with which gain at the turn-in does a real driver count as "alongside, the corner is mine"? The first is a placed-pair test as in section 5 (`set_blind_for_tests`); the second is a sporting rule (FIA/SRO overlap guidelines) to be sourced, against rule M (the front axle at the mirror).
+
+## 12. F1 audit (independent Opus, 2026-11-25): APPROVED WITH NOTES, nothing blocking
+
+1. **Pit:** with a pit call the pit line's constant 16.0 m/s zone counts as power-limited, so the target there rises from about 14-15.7 to 16.0 m/s. The caps and the limiter hold (limit 16.67). This goes past section 6's "the pit is unchanged"; stated here, to be judged by the Speeding rows (0 required).
+2. The opponent pace estimate (`predictive.rs`, `v / v_profile` on non-decreasing stretches) sees slow drivers up to about 4 % faster on straights while they brake and corner at the old scale: the expected-behaviour bound is mildly optimistic at the braking onset. Judged by the contact and rear-end rows.
+3. `v_free` is higher, so `A_str`, held-up and `opp_bound` trigger more readily: attack selection only, no bound.
+4. Save / Push (pace bias) now acts off the straights only; fuel burn on straights rises: check the fuel and stint rows.
+5. Leaving a power-limited station the target steps down by 7-13 %: a lift (brake 0.11-0.33 at the kinks s 2370-2400 and 3975-4020), no oscillation in the traces. Re-check on another track.
+
+## 13. F1 acceptance run 1 (2026-11-25, `target/pb2-accept-f1`, `PB2_FLATOUT=1`): FAIL (F1 failure 1; default stays off)
+
+- Pool 36 rows: 34 pass. **Fail: criterion 4 (blue flag) 5 of 12 strategy races (limit 3.75; a2d 2) and its row of `races failing 4` (strategy 5, control 0; a2d 2 and 2).** Over all 24 races the count is 5 against 4 in a2d: not clearly worse, but the preregistered row fails.
+- **Fail: fixture F-U** (undercut gain 5.72 s, band 1.5-5.0). **Not F1:** it gives the same 5.72 s without F1, and 4.20 s with the corner mistakes off (one-line check, reverted). It broke when the mistakes went on by default (07bc789); it was not run since. The band was set for a world without mistakes.
+- Everything else passes: workspace 788/0, 6B fixtures 7, procedure 9, C8, REG; incident rows 8 at-fault contacts in 24 races, 2 stopped cars, 0 retirements.
+- Clear-air pace p10-p90 2.13 % (strategy) and 1.92 % (control). Passes per 100 car-laps 0.43 and 0.16 (a2d 0.37 and 0.25).
+
+**Evidence for criterion 4** (races 10 and 12 re-run with a trace): an out-lap car at the pit exit give-way (offset about -2.5 m, lifting to 53-58 m/s) lets a faster car past, and moves back toward the line from s 850 while that car is alongside (bumper overlap -0.6 to -2.8 m, lateral distance 3.9 to 1.9 m in 1 s). Contact at s 879-892. 4 of the 5 failing races' contacts that can be placed there: races 10 (891), 11 (884, 889), 12 (879, 887); race 11 has also a side contact at 939-981. Race 3 (s 3262) and race 8 (s 2404, 2662) are elsewhere.
+- Known weakness, not new: `docs/phase-6b-pit-procedure.md` (T4: the call ends at s 820, the offset ends; the give-way had already let go). a2d has contacts at s 856, 861, 935, 951 too. F1 raises the speed difference on this straight (closing +7 to +9 m/s here).
+
+**Next (F1b, before F1 is judged again):** the return to the line after the pit exit must wait while a car is alongside or closing within the return (the checked return that engagement and the blue flag already use: gate T), instead of following the end of the call. Design contract first (6B pit, frozen `sim-driver`); then the 26 races again.
