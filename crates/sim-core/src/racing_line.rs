@@ -39,9 +39,7 @@ impl RacingLine {
     /// 棄却された**（`w ∝ 1/κ_track²` へ退化し、全コーナーの頂点で曲率ペナルティが
     /// 桁落ちして帯行列解が破綻——K-7 だけでなく全周でスイープが 51/51 breach + spin へ
     /// 悪化した。`HANDOFF.md`「TASK-2-6 / 2-6′ 総括」節参照）。`sim-line::Trajectory` は
-    /// 純 ∫κ² の [`Trajectory::reference`] へ戻す。`reference_speed_weighted` /
-    /// `geometric_weights` は棄却の証拠として `trajectory.rs` に残置されているが
-    /// **本番経路からは呼ばない**。
+    /// 純 ∫κ² の [`Trajectory::reference`] だけを使う（棄却した実装は Git 履歴にある）。
     ///
     /// Phase 2 は全車が同一スペック（`gt_proto_a`）なので `SpeedProfile` は 1 本を
     /// 共有してよい。**車種別プロファイルは Phase 3 以降の課題**であり、ここでは作らない。

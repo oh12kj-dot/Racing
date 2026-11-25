@@ -27,34 +27,18 @@ use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile, Trajectory};
 use sim_math::{clamp, lerp, saturate, wrap_angle};
 use sim_track::Track;
 
-/// `ARCHITECTURE.md` §6 のドライバーモード。**enum は全体を定義する**
-/// （後から形式を変えないため）。生成されるのは `FreeAir` / `Following` / `Avoiding`。
+/// `ARCHITECTURE.md` §6 のドライバーモード。判別子は固定（WASM の telemetry と画面の表示名が
+/// 番号で対応する）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DriverMode {
     /// フリーエア（前走車の影響なし）。
-    FreeAir,
+    FreeAir = 0,
     /// 追走。
-    Following,
-    /// 攻撃（追い抜きを狙う）。
-    Attacking,
-    /// 防御。
-    Defending,
-    /// 並走。
-    SideBySide,
+    Following = 1,
     /// 接触回避。
-    Avoiding,
+    Avoiding = 5,
     /// コースオフからの復帰。
-    Recovering,
-    /// ピットイン。
-    PitIn,
-    /// ピットアウト。
-    PitOut,
-    /// イエロー区間。
-    UnderYellow,
-    /// セーフティカー。
-    SafetyCar,
-    /// ブルーフラッグ（周回遅れ）。
-    BlueFlag,
+    Recovering = 6,
 }
 
 /// Decision 層の出力。
@@ -546,13 +530,11 @@ impl Decision {
             ego_half_width: ctx.ego_half_width,
             planned_t: &entry_planned,
             line_t: &racing_line,
-            offset_active: committed.is_some(),
             transition_len: &transition_len,
             release_predicted: None,
         };
         let return_path = PathCtx {
             planned_t: &return_planned,
-            offset_active: false,
             ..entry_path
         };
 

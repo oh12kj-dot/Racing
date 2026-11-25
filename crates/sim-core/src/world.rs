@@ -251,8 +251,6 @@ pub struct World {
     /// with Assess/Pressure, the room obligation, REJOIN and the safety layers only.
     /// `set_attack_commits_enabled(true)` restores the commit (Phase 5 fixtures, studies).
     attack_commits_enabled: bool,
-    /// Mistakes under pressure (overtaking v2 step 4); default `false`.
-    pressure_mistakes_enabled: bool,
     pressure_hold_enabled: bool,
     tyre_skill_enabled: bool,
     flat_out_straights_enabled: bool,
@@ -317,7 +315,6 @@ impl World {
             last_aero_wakes: Vec::new(),
             traffic_avoidance_enabled: true,
             attack_commits_enabled: false,
-            pressure_mistakes_enabled: false,
             pressure_hold_enabled: true,
             tyre_skill_enabled: true,
             flat_out_straights_enabled: false,
@@ -708,16 +705,6 @@ impl World {
         }
     }
 
-    /// Mistakes under pressure for every driver (overtaking v2 step 4 / Stage 2,
-    /// docs/overtaking-v2.md 6.11). **Default `false`.** Applies to drivers spawned before and
-    /// after the call.
-    pub fn set_pressure_mistakes_enabled(&mut self, enabled: bool) {
-        self.pressure_mistakes_enabled = enabled;
-        for d in self.drivers.iter_mut().flatten() {
-            d.set_pressure_mistakes_enabled(enabled);
-        }
-    }
-
     /// Overtaking v3 step 1 (`docs/overtaking-v3-step1.md` section 5): Pressure held by the
     /// normal-law evidence, paused by suppression, with the braking-zone gap floor, for every
     /// driver. **Default `true`** since run 4 (`docs/overtaking-v3-step1.md` 5.8); `false` is
@@ -951,7 +938,6 @@ impl World {
     ) -> VehicleId {
         if let Some(d) = driver.as_mut() {
             d.set_attack_commits_enabled(self.attack_commits_enabled);
-            d.set_pressure_mistakes_enabled(self.pressure_mistakes_enabled);
             d.set_pressure_hold_enabled(self.pressure_hold_enabled);
             d.set_tyre_skill_enabled(self.tyre_skill_enabled);
             d.set_flat_out_straights_enabled(self.flat_out_straights_enabled);

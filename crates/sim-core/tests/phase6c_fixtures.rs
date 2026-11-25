@@ -13,8 +13,6 @@ use sim_race::PitPlan;
 use sim_track::load_track;
 
 const SEED: u64 = 0x6C00_0001;
-const NEVER: u32 = 1_000_000;
-
 fn world() -> World {
     let track = load_track(
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -103,8 +101,11 @@ const F_P_LAP_BAND_S: (f64, f64) = (0.2, 1.5);
 
 /// Two equal cars with the given road gap; A (behind) stops on `lap_a`, B on `lap_b`. Returns the
 /// gap A - B [s] before the first stop and after both, positive when A is behind.
+/// The drivers make no corner mistakes: the F-U band was set before they were on by default
+/// (user decision 2026-11-25).
 fn duel(road_gap_m: f64, lap_a: u32, lap_b: u32) -> (f64, f64) {
     let mut w = world();
+    w.set_corner_mistakes_enabled(false);
     spawn(&mut w, 800.0);
     spawn(&mut w, 800.0 - road_gap_m);
     let mut p = PitWiring::new(
@@ -167,35 +168,6 @@ fn f_u_undercut_in_the_physics() {
 
 /// Gain of stopping 3 laps earlier on open road [s] (contract section 10).
 const F_U_GAIN_BAND_S: (f64, f64) = (1.5, 5.0);
-
-/// Exploration: the undercut's reach by how many laps apart the stops are.
-#[test]
-#[ignore = "exploration"]
-fn x_duel_laps_apart() {
-    let cases: Vec<(f64, u32)> = [50.0, 100.0, 200.0]
-        .iter()
-        .flat_map(|&g| [2u32, 3, 4, 5, 6, 8].map(|n| (g, n)))
-        .collect();
-    let rows: Vec<String> = std::thread::scope(|s| {
-        let hs: Vec<_> = cases
-            .chunks(3)
-            .map(|c| {
-                s.spawn(move || {
-                    c.iter()
-                        .map(|&(g, n)| {
-                            let d = duel(g, 15, 15 + n);
-                            format!("X road {g} m, {n} laps apart: before {:.2} after {:.2}", d.0, d.1)
-                        })
-                        .collect::<Vec<_>>()
-                })
-            })
-            .collect();
-        hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
-    });
-    for r in rows {
-        println!("{r}");
-    }
-}
 
 /// F-H (`docs/phase-6c-hold-bound.md`): a flagged car with a car on its tail that doesn't pass.
 /// Returns the leader's mean speed over the last 60 s, and its yield state then.
@@ -263,36 +235,4 @@ fn f_h_hold_with_a_car_on_the_tail() {
     }
     // Free running on this circuit is about 45 m/s. Before the fix the first two run at 16-18.
     assert!(worst >= 30.0, "worst {worst:.1} m/s");
-}
-
-/// Exploration: where a flagged car with a car on its tail gets trapped.
-#[test]
-#[ignore = "exploration"]
-fn x_tail_sweep() {
-    let mut cases = Vec::new();
-    let mut a = 0.0;
-    while a < 4100.0 {
-        cases.push((a, 15.0));
-        cases.push((a, 25.0));
-        a += 200.0;
-    }
-    let rows: Vec<String> = std::thread::scope(|s| {
-        let hs: Vec<_> = cases
-            .chunks(cases.len() / 10 + 1)
-            .map(|c| {
-                s.spawn(move || {
-                    c.iter()
-                        .map(|&(a, g)| {
-                            let (v, st) = tail(a, g);
-                            format!("X start {a} gap {g}: {v:.1} m/s; {st}")
-                        })
-                        .collect::<Vec<_>>()
-                })
-            })
-            .collect();
-        hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
-    });
-    for r in rows {
-        println!("{r}");
-    }
 }

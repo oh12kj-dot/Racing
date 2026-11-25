@@ -136,9 +136,6 @@ const A_LAT_PATH_UTIL: f64 = 0.95;
 /// （`reaction_time = 0.25`）の静止発進で `L` がグリッドの 78 m 予算に収まる最大の
 /// 切りのよい値（TASK-3-1b 裁定 §5 の幾何から決まり、P2 の結果から決めていない）。
 const N_PREVIEW: f64 = 2.5;
-/// Overtaking v2 6.33 L: the preview constraint of an attack's fast set-up move (the measured spin
-/// boundary is about 2.2, `docs/phase-4-lateral-authority.md`).
-pub(crate) const N_PREVIEW_ATTACK: f64 = 2.5;
 
 /// オフセット経路（基準線からの横オフセット `Δt(s)`）。`start_offset` から `target` へ
 /// quintic ease（C2 連続）で遷移する。`TASK-4-4` A-1。
@@ -226,8 +223,7 @@ fn compute_l_trans(a: f64, v0: f64, reaction_time: f64, envelope: &PerformanceEn
     compute_l_trans_n(a, v0, reaction_time, envelope, N_PREVIEW)
 }
 
-/// [`compute_l_trans`] with the preview constraint at `n_preview` (overtaking v2 6.33 L: an
-/// attack's set-up move uses [`N_PREVIEW_ATTACK`]; the lateral-acceleration constraint is the same).
+/// [`compute_l_trans`] with the preview constraint at `n_preview`.
 fn compute_l_trans_n(
     a: f64,
     v0: f64,
@@ -263,16 +259,6 @@ fn start_offset_path(
         target,
         l_trans: compute_l_trans_n(target - start_offset, v0, reaction_time, envelope, n_preview),
     }
-}
-
-/// Overtaking v2 6.33 L: the transition length of an attack's fast set-up move.
-pub(crate) fn attack_transition_length(
-    delta: f64,
-    v0: f64,
-    reaction_time: f64,
-    envelope: &PerformanceEnvelope,
-) -> f64 {
-    compute_l_trans_n(delta, v0, reaction_time, envelope, N_PREVIEW_ATTACK)
 }
 
 /// [`compute_l_trans`] の薄いラッパー（TASK-4-7b A-5・是正 7）。`decision.rs` の横目標
@@ -381,8 +367,6 @@ pub struct Planner {
     /// Overtaking v3 F1 (`docs/overtaking-v3-step7.md`): the car is at a power-limited station and
     /// the driver is flat out there (`false`: bitwise the previous planner).
     flat_out: bool,
-    /// Overtaking v2 6.33 L (behind the overtaking switch; default false, bitwise).
-    fast_transition: bool,
     /// The parts of the free target of the latest update (read-only telemetry, overtaking v2):
     /// `[v_cap_eff, corner margin, v_horizon, v_pace, offset-path cap]` [m/s].
     last_free_parts: [f64; 5],
@@ -449,19 +433,6 @@ impl Planner {
     /// Overtaking v2 S4: floor the gap law's speed at the lead's speed.
     pub(crate) fn set_gap_floor_at_lead(&mut self, on: bool) {
         self.gap_floor_at_lead = on;
-    }
-
-    /// Overtaking v2 6.33 L: new transitions use the fast set-up preview while set.
-    pub(crate) fn set_fast_transition(&mut self, on: bool) {
-        self.fast_transition = on;
-    }
-
-    fn n_preview(&self) -> f64 {
-        if self.fast_transition {
-            N_PREVIEW_ATTACK
-        } else {
-            N_PREVIEW
-        }
     }
 
     /// Overtaking v3 A2: see `mistake_speed_scale`.
@@ -653,7 +624,7 @@ impl Planner {
                     perceived.speed.max(0.0),
                     model.reaction_time,
                     envelope,
-                    self.n_preview(),
+                    N_PREVIEW,
                 )))
             } else if target_offset != 0.0 {
                 Some(LateralPath::Offset(start_offset_path(
@@ -663,7 +634,7 @@ impl Planner {
                     perceived.speed.max(0.0),
                     model.reaction_time,
                     envelope,
-                    self.n_preview(),
+                    N_PREVIEW,
                 )))
             } else {
                 None
@@ -687,7 +658,7 @@ impl Planner {
                             perceived.speed.max(0.0),
                             model.reaction_time,
                             envelope,
-                            self.n_preview(),
+                            N_PREVIEW,
                         )));
                         self.owner = self.target_owner;
                     }
@@ -708,7 +679,7 @@ impl Planner {
                         perceived.speed.max(0.0),
                         model.reaction_time,
                         envelope,
-                        self.n_preview(),
+                        N_PREVIEW,
                     )));
                     self.owner = self.target_owner;
                 }
@@ -724,7 +695,7 @@ impl Planner {
                             perceived.speed.max(0.0),
                             model.reaction_time,
                             envelope,
-                            self.n_preview(),
+                            N_PREVIEW,
                         )));
                         self.owner = self.target_owner;
                     }

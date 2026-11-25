@@ -65,8 +65,6 @@ const PRESSURE_DT_M: f64 = 3.0;
 const PRESSURE_RISE_S: f64 = 10.0;
 /// Time for the pressure level to fall from 1 to 0 [s].
 const PRESSURE_FALL_S: f64 = 5.0;
-/// Late-braking probability per braking-zone entry at full pressure and `consistency = 0.5`.
-const PRESSURE_MISTAKE_P: f64 = 0.04;
 /// Overtaking v3 A2 (`docs/overtaking-v3-step5.md`): the corner-mistake probability per
 /// braking-zone entry at `error_rate` and `consistency` 0.5, fresh tyres, no pressure (calibrated).
 pub(crate) const CM_P0: f64 = 0.025;
@@ -95,8 +93,6 @@ pub(crate) enum CornerMistake {
     LateBrake(f64),
 }
 
-/// Range of the brake under-application of a pressure mistake.
-const PRESSURE_BRAKE_BIAS: (f64, f64) = (0.10, 0.25);
 
 /// How long the last complete [`TrafficView`] is kept, dead reckoned, while the delayed
 /// snapshot is incomplete [ticks] (1.0 s; ADR-0011 audit N3). After that the speed target
@@ -269,8 +265,7 @@ pub struct Driver {
     /// Overtaking v2 6.21 T: in Pressure at a power-limited station the pair time gap is the tow
     /// gap. Set only by [`Driver::set_attack_commits_enabled`] (default false, bitwise).
     tow_close: bool,
-    /// Overtaking v2 6.33 L: test hook, the fast set-up transition for every new path.
-    fast_transition_for_tests: bool,
+    brake_scale_for_tests: Option<Option<f64>>,
     /// The defender's room obligations (Phase 5 A+B, B2).
     room: RoomTracker,
     /// The risk appetite `r` of this driver (Amendment R1), fixed by the model.
@@ -303,16 +298,8 @@ pub struct Driver {
     stab_buffer: VecDeque<PerceivedSelf>,
     stab_capacity: usize,
     rng_mistake: Rng,
-    /// Overtaking v2 step 4: its own stream, so the other mistakes are untouched.
-    rng_pressure: Rng,
     /// Perceived pressure from behind, 0..1.
     pressure_level: f64,
-    /// The previous tick's station was in a braking zone.
-    prev_in_zone: bool,
-    /// Pressure mistakes made (telemetry).
-    pressure_mistakes: u32,
-    /// Overtaking v2 step 4 / Stage 2: mistakes under pressure on (default off).
-    pressure_mistakes_enabled: bool,
     /// Overtaking v3 A2 (`docs/overtaking-v3-step5.md`), default off.
     corner_mistakes_enabled: bool,
     rng_corner: Rng,
@@ -391,7 +378,7 @@ impl Driver {
             last_p_debug: (None, f64::INFINITY, false, None),
             attack_commits_enabled: true,
             tow_close: false,
-            fast_transition_for_tests: false,
+            brake_scale_for_tests: None,
             room: RoomTracker::default(),
             risk,
             lead_model: LeadModel::new(),
@@ -409,11 +396,7 @@ impl Driver {
             stab_buffer: VecDeque::with_capacity(stab_capacity),
             stab_capacity,
             rng_mistake: rng.derive("mistake"),
-            rng_pressure: rng.derive("pressure_mistake"),
             pressure_level: 0.0,
-            prev_in_zone: false,
-            pressure_mistakes: 0,
-            pressure_mistakes_enabled: false,
             corner_mistakes_enabled: false,
             rng_corner: rng.derive("corner_mistake"),
             cm_prev_zone: false,
@@ -563,6 +546,9 @@ impl Driver {
         if self.corner_mistakes_enabled {
             self.corner_mistake_step(obs, obs.track.wrap_s(perceived.s));
         }
+        if let Some(f) = self.brake_scale_for_tests {
+            self.planner.set_mistake_brake_scale(f);
+        }
         let grip_plan = self.form_grip_belief(&perceived, obs.profile_family.is_some());
         self.last_grip = grip_plan;
         let env_eff = grip_plan.map(|p| scaled_envelope(&self.envelope, p.g_plan, p.m_plan));
@@ -651,7 +637,6 @@ impl Driver {
             ego_half_width: obs.ego_half_width,
             planned_t: &hz_planned_t,
             line_t: &hz_line_t,
-            offset_active: committed_offset.is_some(),
             transition_len: &hz_transition_len,
             release_predicted: None,
         };
@@ -780,7 +765,6 @@ impl Driver {
                     ego_half_width: obs.ego_half_width,
                     planned_t: &planned_t,
                     line_t: &|s: f64| obs.trajectory.t_at(s),
-                    offset_active: committed_offset.is_some(),
                     transition_len: &transition_len,
                     release_predicted,
                 },
@@ -913,9 +897,6 @@ impl Driver {
             cd_mult: obs.own_aero_wake.cd_mult,
             opponent_laps_down: &lead_lapped,
             attack: self.attack_commits_enabled.then_some(AttackEnv {
-                self_pace: crate::planner::pace_scale(&self.model, self.state.confidence),
-                self_k_b: (0.80 + 0.20 * self.model.braking_skill.clamp(0.0, 1.0))
-                    * late_braking_factor(self.risk),
                 corridor: obs.corridor,
                 trajectory: obs.trajectory,
                 envelope,
@@ -1047,7 +1028,6 @@ impl Driver {
         };
         // Amendment R1: late braking on the attack line (Attack and Alongside only) scales the
         // planning decel, never `v_cap`. `None` outside an attack, bitwise.
-        self.planner.set_fast_transition(self.fast_transition_for_tests);
         self.planner.set_late_braking(
             self.engagement
                 .belief()
@@ -1267,9 +1247,7 @@ impl Driver {
             && truth.grip_usage_max < CLEAN_GRIP_MAX
             && truth.sideslip.abs() < CLEAN_SIDESLIP_MAX;
         self.maybe_make_mistake();
-        if self.pressure_mistakes_enabled {
-            self.maybe_pressure_mistake(&view, obs, &perceived);
-        } else if self.corner_mistakes_enabled {
+        if self.corner_mistakes_enabled {
             self.update_pressure_level(&view, obs, &perceived);
         }
         self.state.advance(clean);
@@ -1387,7 +1365,6 @@ impl Driver {
         }
         let dash = self.last_dash?;
         let skill = self.tyre_skill_enabled.then(|| crate::grip_belief::TyreSkill {
-            management: self.model.tyre_management,
             read: 0.5 * (self.model.braking_skill + self.model.cornering_skill),
         });
         let plan = self.grip.plan_with(&brief, &dash, self.envelope.mass_kg, skill);
@@ -1419,33 +1396,6 @@ impl Driver {
             self.state.mistake_brake_bias =
                 self.rng_mistake.normal(0.0, MISTAKE_BRAKE_SIGMA * spread);
             self.state.ticks_since_mistake = 0;
-        }
-    }
-
-    /// Overtaking v2 step 4 (docs/overtaking-v2.md 6.11): perceived pressure from a car close
-    /// behind and nearly in line raises the chance of braking late at a braking-zone entry (a
-    /// cause: the brake under-application; the physics decides the cost).
-    fn maybe_pressure_mistake(
-        &mut self,
-        view: &TrafficView,
-        obs: &DriverObservation<'_>,
-        perceived: &PerceivedSelf,
-    ) {
-        self.update_pressure_level(view, obs, perceived);
-        let in_zone = crate::attack::in_braking_zone(obs.track, obs.speed_profile, perceived.s);
-        let entry = in_zone && !self.prev_in_zone;
-        self.prev_in_zone = in_zone;
-        if !entry || self.pressure_level <= 0.0 {
-            return;
-        }
-        let p = PRESSURE_MISTAKE_P
-            * self.pressure_level
-            * (0.5 + (1.0 - self.model.consistency.clamp(0.0, 1.0)));
-        if self.rng_pressure.bool_with_probability(p.clamp(0.0, 1.0)) {
-            let (lo, hi) = PRESSURE_BRAKE_BIAS;
-            self.state.mistake_brake_bias = -self.rng_pressure.range_f64(lo, hi);
-            self.state.ticks_since_mistake = 0;
-            self.pressure_mistakes = self.pressure_mistakes.saturating_add(1);
         }
     }
 
@@ -1537,11 +1487,6 @@ impl Driver {
     /// The driver's confidence, 0..1 (read-only telemetry, overtaking v2 Stage 0).
     pub fn confidence(&self) -> f64 {
         self.state.confidence
-    }
-
-    /// Pressure mistakes made so far (telemetry, overtaking v2 step 4).
-    pub fn pressure_mistakes(&self) -> u32 {
-        self.pressure_mistakes
     }
 
     /// 能力値（読み出し）。
@@ -1697,11 +1642,6 @@ impl Driver {
     pub fn predictive_status(&self) -> PredictiveStatus {
         self.lead_model.status()
     }
-    /// Mistakes under pressure (overtaking v2 step 4 / Stage 2, docs/overtaking-v2.md 6.11);
-    /// default off.
-    pub fn set_pressure_mistakes_enabled(&mut self, enabled: bool) {
-        self.pressure_mistakes_enabled = enabled;
-    }
     /// Overtaking v3 A2 (`docs/overtaking-v3-step5.md`): corner mistakes. Default off; off is
     /// bitwise the previous driver.
     pub fn set_corner_mistakes_enabled(&mut self, enabled: bool) {
@@ -1751,16 +1691,6 @@ impl Driver {
         self.last_p_debug
     }
 
-    /// Overtaking v2 6.49 (test hook): the conflict-station abort off for set-up attacks.
-    pub fn set_setup_station_abort_off_for_tests(&mut self, on: bool) {
-        self.engagement.set_cs_off_for_tests(on);
-    }
-
-    /// Overtaking v2 6.49 (test hook): TI off for set-up attacks.
-    pub fn set_setup_ti_off_for_tests(&mut self, on: bool) {
-        self.engagement.set_ti_off_for_tests(on);
-    }
-
     /// Overtaking v2 6.36 (test hook): pause only the attack commits, keeping the overtaking
     /// switch's other parts (T, S4, P, the mirror rule) as set.
     pub fn pause_attack_commits_for_tests(&mut self, paused: bool) {
@@ -1768,10 +1698,9 @@ impl Driver {
     }
 
     /// Overtaking v2 6.33 L (test hook): every new lateral transition uses the fast set-up length.
-    pub fn set_fast_transition_for_tests(&mut self, on: bool) {
-        self.fast_transition_for_tests = on;
+    pub fn set_brake_scale_for_tests(&mut self, f: Option<f64>) {
+        self.brake_scale_for_tests = Some(f);
     }
-
     /// Whether the engagement machine may commit an attack (the overtaking pause switch).
     /// `false` leaves Assess/Pressure, the room obligation, REJOIN and every safety layer on.
     pub fn set_attack_commits_enabled(&mut self, enabled: bool) {

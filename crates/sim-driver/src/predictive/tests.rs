@@ -600,7 +600,6 @@ fn path_ctx<'a>(fx: &'a Fx, ego_s: f64, v: f64) -> PathCtx<'a> {
         ego_half_width: EGO_HW,
         planned_t: &|_| 0.0,
         line_t: &|_| 0.0,
-        offset_active: false,
         transition_len: &|_| 5.0,
         release_predicted: None,
     }

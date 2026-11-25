@@ -1739,10 +1739,6 @@ pub fn run(opts: &RunOptions) -> RunResult {
     if std::env::var("PB2_NOWAKE").as_deref() == Ok("1") {
         world.set_aero_wake_enabled(false);
     }
-    // Overtaking v2 step 4 / Stage 2: `PB2_PMISTAKE = 1` turns the mistakes under pressure on.
-    if std::env::var("PB2_PMISTAKE").as_deref() == Ok("1") {
-        world.set_pressure_mistakes_enabled(true);
-    }
     // Phase 6A: before any spawn; `None` leaves the World untouched.
     world.set_consumables(opts.consumables);
     if opts.pits {
@@ -3779,14 +3775,6 @@ pub fn run(opts: &RunOptions) -> RunResult {
     )
     .unwrap();
     writeln!(s, "== overtakes (position swaps of near pairs) ==").unwrap();
-    writeln!(
-        s,
-        "pressure mistakes {}",
-        (0..N)
-            .filter_map(|i| world.driver(VehicleId(i)).map(|d| d.pressure_mistakes()))
-            .sum::<u32>()
-    )
-    .unwrap();
     for &(i, j, t0, at, b) in &overtake_detector.located {
         writeln!(s, "OVT cars {i}-{j} began tick {t0} s {at:.1} braking {b}").unwrap();
     }

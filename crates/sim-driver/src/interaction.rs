@@ -297,11 +297,6 @@ pub(crate) struct PathCtx<'a> {
     /// The racing line `t_L(s)` the other cars are predicted to follow: the ego's
     /// followed line without any offset (Phase 6C strategy section 17, M3) [m].
     pub line_t: &'a dyn Fn(f64) -> f64,
-    /// Whether an offset path is active (`planned_t` is that path). The ego's prediction
-    /// is the same either way since Phase 6C strategy section 17 (M2); kept for the
-    /// callers' record.
-    #[allow(dead_code)]
-    pub offset_active: bool,
     /// The production transition length for a lateral change of `|delta|` [m].
     pub transition_len: &'a dyn Fn(f64) -> f64,
     /// Overtaking v2 6.36 P: the latched opponent whose predicted (not current) overlap does
@@ -737,7 +732,6 @@ mod tests {
             ego_half_width: EGO_HW,
             planned_t: planned,
             line_t: planned,
-            offset_active: false,
             transition_len: &|_| 5.0,
             release_predicted: None,
         };
@@ -899,7 +893,6 @@ mod tests {
                     ego_half_width: EGO_HW,
                     planned_t: &|_| 0.0,
                     line_t: &|_| 0.0,
-                    offset_active: false,
                     transition_len: &|_| 50.0,
                     release_predicted: None,
                 };
@@ -964,7 +957,6 @@ mod tests {
             ego_half_width: EGO_HW,
             planned_t: &|_| 3.0,
             line_t: &|_| 0.0,
-            offset_active: true,
             transition_len: &|_| 1e9,
             release_predicted: None,
         };
@@ -974,7 +966,6 @@ mod tests {
         // here the ego starts on the car's line and 1e9 m of convergence keeps it there.
         let ctx = PathCtx {
             ego_t: 0.0,
-            offset_active: false,
             ..ctx
         };
         let out = assess(std::iter::once(c), 40.0, 8.0, 8.0, 0.4, &ctx);
@@ -996,7 +987,6 @@ mod tests {
             ego_half_width: EGO_HW,
             planned_t,
             line_t: &|_| 0.0,
-            offset_active: true,
             transition_len,
             release_predicted: None,
         }
@@ -1227,7 +1217,6 @@ mod tests {
             ego_half_width: EGO_HW,
             planned_t: &|_| 0.0,
             line_t: &|_| 0.0,
-            offset_active: false,
             transition_len: &|_| 5.0,
             release_predicted: None,
         };
@@ -1261,7 +1250,6 @@ mod tests {
             ego_half_width: EGO_HW,
             planned_t: &|_| 0.0,
             line_t: &|_| 0.0,
-            offset_active: false,
             transition_len: &|_| 5.0,
             release_predicted: None,
         };
@@ -1306,7 +1294,6 @@ mod tests {
             ego_half_width: EGO_HW,
             planned_t: &swing,
             line_t: &|_| 0.0,
-            offset_active: true,
             transition_len: &|_| 5.0,
             release_predicted: None,
         };
@@ -1331,7 +1318,6 @@ mod tests {
         let planned = |s: f64| 0.37 + 0.013 * (s - 1000.0) + 1e-3 * (s * 0.1).dsin();
         let len = |d: f64| 20.0 + 3.0 * d;
         let ctx = PathCtx {
-            offset_active: false,
             ..offset_ctx(&track, planned(1000.0), &planned, &len)
         };
         for ds in [0.0, 0.5, 4.72, 17.0, 60.0, 400.0] {
@@ -1359,7 +1345,6 @@ mod tests {
             ego_half_width: EGO_HW,
             planned_t: &swing,
             line_t: &swing,
-            offset_active: false,
             transition_len: &|_| 5.0,
             release_predicted: None,
         };
@@ -1402,7 +1387,6 @@ mod tests {
             ego_half_width: EGO_HW,
             planned_t: &|_| 0.0,
             line_t: &|_| 0.0,
-            offset_active: false,
             transition_len: &|_| 5.0,
             release_predicted: None,
         };
@@ -1431,7 +1415,6 @@ mod tests {
             ego_half_width: EGO_HW,
             planned_t: &line,
             line_t: &line,
-            offset_active: false,
             transition_len: &|_| 30.0,
             release_predicted: None,
         };

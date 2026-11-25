@@ -10,11 +10,6 @@ use sim_math::Rng;
 use sim_track::load_track;
 use std::path::PathBuf;
 
-const LEAD_PACE: f64 = 0.3;
-const PACE_GRID: [f64; 8] = [0.0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1.0];
-const BUMPER_GAP_M: f64 = 2.5;
-const RUN_TICKS: u64 = 60 * 90;
-
 fn model(pace: f64) -> DriverModel {
     DriverModel {
         pace,
@@ -38,13 +33,6 @@ fn base() -> World {
     w.set_flat_out_straights_enabled(std::env::var("CEIL_FLATOUT").is_ok());
     w.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
     w
-}
-
-/// Spawn cars `(pace, s, rolling)`.
-/// 6.27: `PLACED_SPECS = "lead,follower"` (variant indices: 0 A, 1 B, 2 C, 3 D); default A, A.
-/// 6.36 step 1a: the scripted inside offset (`SCRIPT_OFFSET`, default 3 m).
-fn script_off() -> f64 {
-    std::env::var("SCRIPT_OFFSET").ok().and_then(|v| v.parse().ok()).unwrap_or(3.0)
 }
 
 fn specs() -> Option<(usize, usize)> {
@@ -100,594 +88,6 @@ fn solo_lap(pace: f64) -> f64 {
         }
     }
     f64::NAN
-}
-
-#[test]
-#[ignore = "overtaking v2 6.19 cheap check"]
-fn placed_in_the_tow() {
-    let cal: Vec<(f64, f64)> = if specs().is_some() { vec![(0.0, 0.0), (1.0, 0.0)] } else { PACE_GRID.iter().map(|&p| (p, solo_lap(p))).collect() };
-    let lead_lap = solo_lap(LEAD_PACE);
-    println!("LEAD solo lap {lead_lap:.2}");
-    let len = base().track().length();
-    let car_len = sim_core::variants::variant_params(0).dimensions.length;
-    let car_w = sim_core::variants::variant_params(0).dimensions.width;
-    let deltas: Vec<f64> = if specs().is_some() { vec![0.0] } else { vec![1.0, 1.5] };
-    println!("SPECS {:?}", specs());
-    for delta in deltas {
-        let want = lead_lap - delta;
-        let mut pace = if specs().is_some() { LEAD_PACE } else { f64::NAN };
-        for k in 0..cal.len() - 1 {
-            if specs().is_some() {
-                break;
-            }
-            let ((p0, t0), (p1, t1)) = (cal[k], cal[k + 1]);
-            if (want <= t0 && want >= t1) || (want >= t0 && want <= t1) {
-                pace = p0 + (p1 - p0) * (want - t0) / (t1 - t0);
-                break;
-            }
-        }
-        println!("DELTA {delta:.1} follower pace {pace:.3}");
-        let (mut n_q, mut n_bad, mut n_m) = (0, 0, 0);
-        for k in 0..10 {
-            let s_lead = 2400.0 + 50.0 * k as f64;
-            let s_fol = s_lead - car_len - BUMPER_GAP_M;
-            let mut w = world(&[(LEAD_PACE, s_lead, true), (pace, s_fol, true)]);
-            let (mut contact_runs, mut in_contact, mut exc_ticks) = (0u32, false, 0u32);
-            let mut first_q: Option<u64> = None;
-            let mut min_ds = f64::INFINITY;
-            let mut bz_prev = true;
-            let mut prev_entries = 0u32;
-            let mut commit_dv: Vec<String> = Vec::new();
-            let mut bz_gaps: Vec<(f64, f64)> = Vec::new();
-            let trace = std::env::var("PLACED_TRACE").ok().is_some_and(|v| v == format!("{delta}:{k}"));
-            for tick in 0..RUN_TICKS {
-                w.step_sim_tick();
-                let (l, f) = (&w.vehicles()[0], &w.vehicles()[1]);
-                let ds = w.track().signed_delta_s(f.coord.s, l.coord.s);
-                let dt = (f.coord.t - l.coord.t).abs();
-                min_ds = min_ds.min(ds.abs());
-                {
-                    let prof = w.racing_line().unwrap().speed_profile();
-                    let x = f.coord.s;
-                    let bz = prof.v_at(w.track().wrap_s(x + 5.0)) < prof.v_at(w.track().wrap_s(x)) - 1e-6;
-                    if bz && !bz_prev && ds > 0.0 {
-                        bz_gaps.push((x, ds - car_len));
-                    }
-                    bz_prev = bz;
-                }
-                let touching = ds.abs() < car_len && dt < car_w;
-                if touching && !in_contact {
-                    contact_runs += 1;
-                }
-                in_contact = touching;
-                if !w.track().is_within_limits(f.coord) || !w.track().is_within_limits(l.coord) {
-                    exc_ticks += 1;
-                }
-                if trace && (tick % 6 == 0 || (f.coord.s > 1325.0 && f.coord.s < 1375.0)) {
-                    let d = w.driver(VehicleId(1)).unwrap();
-                    let st = d.engagement_status();
-                    if let Some(b) = st.belief {
-                        let (vf, vg) = d.gap_speeds();
-                        let (vs, _) = d.safe_bound();
-                        let fp = d.free_parts();
-                        let ld = w.driver(VehicleId(0)).unwrap();
-                        println!(
-                            "TR t {:.1} s {:.0} ph {:?} held {:?} ds {ds:.2} dt {:.2} vF {:.2} vL {:.2} vfree {vf:.2} vgap {vg:.2} vsafe {vs:.2} vx_bind {} parts [{:.1} {:.1} {:.1} {:.1} {:.1}] off {:?} lead_room {} armed_bind {} vs_car {:?} rejoin {:?} tl {:.2} tf {:.2} wl {:?}",
-                            tick as f64 / 60.0, f.coord.s, b.phase, st.held_up_fraction.map(|x| (x * 100.0).round() / 100.0), f.coord.t - l.coord.t,
-                            f.vehicle.state().forward_speed(), l.vehicle.state().forward_speed(),
-                            st.counters.v_x_binding_ticks, fp[0], fp[1], fp[2], fp[3], fp[4],
-                            st.target_offset.map(|x| (x * 100.0).round() / 100.0),
-                            ld.engagement_status().counters.room_obligation_ticks, st.counters.v_x_binding_ticks, d.safe_bound().1, d.rejoin_status(), l.coord.t, f.coord.t, w.track().is_within_limits(f.coord),
-                        );
-                    }
-                }
-                {
-                    let st = w.driver(VehicleId(1)).unwrap().engagement_status();
-                    if st.counters.attack_entries > prev_entries {
-                        prev_entries = st.counters.attack_entries;
-                        let (l, f) = (&w.vehicles()[0], &w.vehicles()[1]);
-                        commit_dv.push(format!(
-                            "{:?}:{:.2}",
-                            st.attack_kind,
-                            f.vehicle.state().forward_speed() - l.vehicle.state().forward_speed()
-                        ));
-                    }
-                }
-                let c = w.driver(VehicleId(1)).unwrap().engagement_status().counters;
-                if c.q_reached > 0 && first_q.is_none() {
-                    first_q = Some(tick);
-                }
-            }
-            let c = w.driver(VehicleId(1)).unwrap().engagement_status().counters;
-            let pos = |e: &sim_core::VehicleEntry| e.laps_completed as f64 * len + e.coord.s;
-            let ahead = pos(&w.vehicles()[1]) > pos(&w.vehicles()[0]);
-            let q = c.q_reached > 0;
-            n_q += u32::from(q);
-            n_m += u32::from(c.m_reached > 0);
-            n_bad += u32::from(contact_runs > 0 || exc_ticks > 0);
-            println!(
-                "PLACE delta {delta:.1} s_lead {s_lead:.0}: attacks {} dives {} M {} Q {} (first at {:.1} s, s {:.0}) completions {} aborts {} ahead_at_end {ahead} contact_runs {contact_runs} excursion_ticks {exc_ticks} min_centre_ds {min_ds:.2} commit_dv {:?} brake_zone_bumper_gaps {:?}",
-                c.attack_entries,
-                c.dive_entries,
-                c.m_reached,
-                c.q_reached,
-                first_q.map_or(f64::NAN, |t| t as f64 / 60.0),
-                s_lead,
-                c.completions,
-                c.aborts,
-                commit_dv,
-                bz_gaps.iter().map(|(x, g)| format!("{x:.0}:{g:.1}")).collect::<Vec<_>>(),
-            );
-        }
-        println!("SUMMARY delta {delta:.1}: M in {n_m} of 10; Q in {n_q} of 10; placements with contact or excursion {n_bad}");
-    }
-}
-
-/// Overtaking v2 6.30 scripted check: the follower already pulled out to the inside of the left
-/// hairpin (+3 m), 5 m bumper behind, commits off (no `v_X`); the lead with the switch on. Does a
-/// braking-skill gap put the follower's front axle at the lead's mirror (M) before s 3300?
-#[test]
-#[ignore = "overtaking v2 6.30 scripted check"]
-fn scripted_inside_dive() {
-    let mk = |pace: f64, braking: f64| DriverModel {
-        braking_skill: braking,
-        ..model(pace)
-    };
-    let car_len = sim_core::variants::variant_params(0).dimensions.length;
-    let car_w = sim_core::variants::variant_params(0).dimensions.width;
-    let control = std::env::var("SCRIPT_CONTROL").is_ok();
-    // 6.32: `SCRIPT_GAP` bumper gap [m] (default 5); `SCRIPT_INLINE=1`: start in line, the +3 m
-    // target set when the lead is 3.5 s before the braking point at s 3188.
-    let gap0: f64 = std::env::var("SCRIPT_GAP").ok().and_then(|v| v.parse().ok()).unwrap_or(5.0);
-    let inline = std::env::var("SCRIPT_INLINE").is_ok();
-    let cases: Vec<(&str, f64, f64)> = if control {
-        vec![("ctl-equal", 0.3, 0.35)]
-    } else {
-        vec![("2.5", 0.795, 0.75), ("3.0", 0.947, 0.75)]
-    };
-    for (label, pace_f, brk_f) in cases {
-        let (mut n_m, mut n_contact, mut n_exc) = (0, 0, 0);
-        for k in 0..10 {
-            // 6.33 S0: spawn at the trigger (`SCRIPT_SPAWN_AT_TRIGGER`), `SCRIPT_T_BEFORE` s before
-            // the braking point at s 3188, in line, and pull out at once.
-            let at_trigger = std::env::var("SCRIPT_SPAWN_AT_TRIGGER").is_ok();
-            let mut live_x = f64::NAN;
-            let s_lead = if at_trigger {
-                let t_before: f64 = std::env::var("SCRIPT_T_BEFORE").ok().and_then(|v| v.parse().ok()).unwrap_or(3.5);
-                let w0 = base();
-                let prof = w0.racing_line().unwrap().speed_profile();
-                let mut x = 3000.0;
-                for _ in 0..8 {
-                    x = 3188.0 - t_before * prof.v_at(x) * 0.97;
-                }
-                let x_k = x - 3.0 * k as f64;
-                // 6.38 R: `SCRIPT_RUNIN=1` spawns in line 160 m earlier and pulls out at `x_k`.
-                // 6.39 R2: `SCRIPT_LIVE=1` spawns 150 m past the turn-in (3416 + 3k) and pulls out
-                // at `x_k` on the next lap.
-                if std::env::var("SCRIPT_LIVE").is_ok() {
-                    live_x = x_k;
-                    3416.0 + 3.0 * k as f64
-                } else if std::env::var("SCRIPT_RUNIN").is_ok() {
-                    x_k - 160.0
-                } else {
-                    x_k
-                }
-            } else if inline {
-                2850.0 + 10.0 * k as f64
-            } else {
-                3040.0 + 10.0 * k as f64
-            };
-            let s_fol = s_lead - car_len - gap0;
-            // 6.35 H: `SCRIPT_STEADY=1` spawns both cars at the lead model's own steady speed at
-            // `s_lead` (a solo run from 400 m before), so the lead does not brake from a spawn.
-            let steady = std::env::var("SCRIPT_STEADY").is_ok().then(|| {
-                let mut ws = base();
-                let race = Rng::from_seed(0x0E20_5000);
-                let s0 = ws.track().wrap_s(s_lead - 400.0);
-                let line = ws.racing_line().unwrap();
-                let (t0, v0) = (line.trajectory().t_at(s0), line.speed_profile().v_at(s0) * 0.97);
-                ws.spawn_with_driver_rolling(
-                    sim_core::variants::variant_params(0),
-                    s0,
-                    t0,
-                    mk(0.3, 0.35),
-                    sim_core::rng::driver_rng(&race, VehicleId(0)),
-                    v0,
-                )
-                .expect("spawn");
-                for _ in 0..60 * 20 {
-                    ws.step_sim_tick();
-                    if ws.track().signed_delta_s(ws.vehicles()[0].coord.s, s_lead) <= 0.0 {
-                        break;
-                    }
-                }
-                ws.vehicles()[0].vehicle.state().forward_speed()
-            });
-            let mut w = base();
-            w.set_attack_commits_enabled(true);
-            let race = Rng::from_seed(0x0E20_5000);
-            for (i, (s, pace, brk, off)) in
-                {
-                // 6.45: `SCRIPT_BRK="lead,follower"` overrides the braking skills.
-                let (bl, bf) = std::env::var("SCRIPT_BRK")
-                    .ok()
-                    .and_then(|v| {
-                        let (a, b) = v.split_once(',')?;
-                        Some((a.parse().ok()?, b.parse().ok()?))
-                    })
-                    .unwrap_or((0.35, brk_f));
-                [(s_lead, 0.3, bl, 0.0), (s_fol, pace_f, bf, if inline { 0.0 } else { 3.0 })]
-            }.into_iter().enumerate()
-            {
-                let line = w.racing_line().unwrap();
-                let t = line.trajectory().t_at(s) + off;
-                let v = steady.unwrap_or(line.speed_profile().v_at(s) * 0.97);
-                w.spawn_with_driver_rolling(
-                    sim_core::variants::variant_params(0),
-                    s,
-                    t,
-                    mk(pace, brk),
-                    sim_core::rng::driver_rng(&race, VehicleId(i)),
-                    v,
-                )
-                .expect("spawn");
-            }
-            // 6.44 step 3a: `SCRIPT_NATURAL=1` keeps the follower's commits on and lets its own set-up
-            // commit (SU) pull out; the harness only starts counting at `x_pull`.
-            let natural = std::env::var("SCRIPT_NATURAL").is_ok();
-            if std::env::var("SCRIPT_N_CS_OFF").is_ok() {
-                w.driver_mut_for_tests(VehicleId(1)).unwrap().set_setup_station_abort_off_for_tests(true);
-            }
-            let hold = natural && std::env::var("SCRIPT_NATURAL_HOLD").is_ok();
-            if hold {
-                w.driver_mut_for_tests(VehicleId(1)).unwrap().pause_attack_commits_for_tests(true);
-            }
-            if std::env::var("SCRIPT_N_TI_OFF").is_ok() {
-                w.driver_mut_for_tests(VehicleId(1)).unwrap().set_setup_ti_off_for_tests(true);
-            }
-            if natural {
-            } else if std::env::var("SCRIPT_SWITCH_ON").is_ok() {
-                w.driver_mut_for_tests(VehicleId(1)).unwrap().pause_attack_commits_for_tests(true);
-            } else {
-                w.driver_mut_for_tests(VehicleId(1)).unwrap().set_attack_commits_enabled(false);
-            }
-            w.set_lateral_offset_target(VehicleId(1), if inline { 0.0 } else { 3.0 });
-            let mut pulled = !inline;
-            let live = std::env::var("SCRIPT_LIVE").is_ok();
-            let runin = std::env::var("SCRIPT_RUNIN").is_ok() || live;
-            let x_pull = if live { live_x } else { s_lead + 160.0 };
-            let lap_spawn = w.vehicles()[0].laps_completed;
-            let (mut valid_r, mut pull_info, mut gate_miss) = (true, String::new(), 0u32);
-            if std::env::var("SCRIPT_SPAWN_AT_TRIGGER").is_ok() && !runin {
-                w.set_lateral_offset_target(VehicleId(1), script_off());
-                pulled = true;
-            }
-            let (mut m_at, mut contact, mut exc, mut min_ds) = (None, false, false, f64::INFINITY);
-            let mut first_bind: Option<f64> = None;
-            // 6.36: the lead's turn-in `s_d` (first station after 3188 with |kappa_ref| >= 0.004)
-            // and contacts after an M reached before it (the lead-side defect row).
-            let s_d = {
-                let tr = w.racing_line().unwrap().trajectory();
-                let mut x = 3188.0;
-                while tr.curvature_at(x).abs() < 0.004 && x < 3400.0 {
-                    x += 1.0;
-                }
-                x - 6.0 // 6.41 S_D_LEAD_M
-            };
-            let mut contact_m_early = false;
-            let mut m_by_sd: Option<f64> = None;
-            let mut prev_l_s = w.vehicles()[0].coord.s;
-            let mut last_obs: Option<[f64; 7]> = None;
-            let mut last_sd = f64::NAN;
-            let v_spawn = w.vehicles()[0].vehicle.state().forward_speed();
-            let mut prev_lead_off = w.vehicles()[0].coord.t - w.racing_line().unwrap().trajectory().t_at(w.vehicles()[0].coord.s);
-            let (mut lead_dev, mut lead_decel, mut v_prev) = (0.0f64, 0.0f64, v_spawn);
-            for tick in 0..60 * if live { 110 } else { 12 } {
-                w.step_sim_tick();
-                if tick < 60 {
-                    let vl = w.vehicles()[0].vehicle.state().forward_speed();
-                    lead_dev = lead_dev.max((vl - v_spawn).abs());
-                    if tick == 59 && std::env::var("SCRIPT_VDEBUG").is_ok() {
-                        println!("VDEBUG spawn {v_spawn:.2} at1s {vl:.2}");
-                    }
-                    lead_decel = lead_decel.max((v_prev - vl) * 60.0);
-                    v_prev = vl;
-                }
-                if runin
-                    && !pulled
-                    && w.vehicles()[0].coord.s >= x_pull
-                    && (!live || w.vehicles()[0].laps_completed > lap_spawn)
-                {
-                    let (l, f) = (&w.vehicles()[0], &w.vehicles()[1]);
-                    let ds_p = w.track().signed_delta_s(f.coord.s, l.coord.s);
-                    let bel = w.driver(VehicleId(1)).unwrap().engagement().map(|b| (b.opponent, b.phase));
-                    let f_off = f.coord.t - w.racing_line().unwrap().trajectory().t_at(f.coord.s);
-                    valid_r = if live {
-                        // 6.39: Pressure on the lead, centre gap inside the step M band +- 1 m
-                        // (2981: 9.55-20.66; 3008: 10.58-20.19; 3036: 11.49-19.69), on the line.
-                        let (lo, hi) = if x_pull > 3030.0 {
-                            (11.49, 19.69)
-                        } else if x_pull > 3000.0 {
-                            (10.58, 20.19)
-                        } else {
-                            (9.55, 20.66)
-                        };
-                        bel.is_some_and(|(o, ph)| o == 0 && format!("{ph:?}") == "Pressure")
-                            && ds_p >= lo - 1.0
-                            && ds_p <= hi + 1.0
-                            && f_off.abs() <= 0.5
-                    } else {
-                        bel.is_some_and(|(o, _)| o == 0) && (ds_p - 14.65).abs() <= 1.0
-                    };
-                    pull_info = format!("pull ds {ds_p:.2} belief {bel:?}");
-                    if !natural {
-                        w.set_lateral_offset_target(VehicleId(1), script_off());
-                    }
-                    if hold {
-                        w.driver_mut_for_tests(VehicleId(1)).unwrap().pause_attack_commits_for_tests(false);
-                    }
-                    pulled = true;
-                }
-                if std::env::var("SCRIPT_VD").is_ok() {
-                    let len = w.track().length();
-                    let (l, f) = (&w.vehicles()[0], &w.vehicles()[1]);
-                    let pl = l.laps_completed as f64 * len + l.coord.s;
-                    let pf = f.laps_completed as f64 * len + f.coord.s;
-                    if let Some(d) = w.driver(VehicleId(1)).unwrap().engagement_status().v_debug {
-                        println!("VD k{k} tick {tick} pl {pl:.2} pf {pf:.2} dbg {:?}", d.map(|x| (x * 1000.0).round() / 1000.0));
-                    }
-                    if prev_l_s < s_d && l.coord.s >= s_d {
-                        println!("SD k{k} tick {tick} pl {pl:.2} pf {pf:.2} centre_gap {:.2}", pl - pf);
-                    }
-                }
-                if std::env::var("SCRIPT_OBS").is_ok() {
-                    let st = w.driver(VehicleId(1)).unwrap().engagement_status();
-                    if st.brake_obs_last != last_obs {
-                        last_obs = st.brake_obs_last;
-                        println!("OBS k{k} tick {tick} lead_s {:.1} obs {:?}", w.vehicles()[0].coord.s, last_obs);
-                    }
-                    if let Some(d) = st.v_debug {
-                        if last_sd.is_nan() || (d[10] - last_sd).abs() > 0.5 {
-                            last_sd = d[10];
-                            println!("ESD k{k} tick {tick} engagement_s_d {:.1} harness_s_d {s_d:.1}", d[10]);
-                        }
-                    }
-                }
-                prev_l_s = w.vehicles()[0].coord.s;
-                if runin && pulled && w.vehicles()[0].coord.s < s_d {
-                    let pd = w.driver(VehicleId(1)).unwrap().p_debug();
-                    if pd.3 == Some(0) && pd.0.is_none() {
-                        gate_miss += 1;
-                    }
-                }
-                if !pulled && !runin {
-                    let l = &w.vehicles()[0];
-                    let v_l = l.vehicle.state().forward_speed().max(1.0);
-                    if 3188.0 - l.coord.s <= 3.5 * v_l {
-                        w.set_lateral_offset_target(VehicleId(1), script_off());
-                        pulled = true;
-                    }
-                }
-                if w.vehicles()[1].coord.s > 3350.0 {
-                    w.set_lateral_offset_target(VehicleId(1), 0.0);
-                }
-                let (l, f) = (&w.vehicles()[0], &w.vehicles()[1]);
-                let ds = w.track().signed_delta_s(f.coord.s, l.coord.s);
-                let dt = (f.coord.t - l.coord.t).abs();
-                min_ds = min_ds.min(ds);
-                if ds.abs() < car_len && dt < car_w && pulled {
-                    contact = true;
-                    if m_at.is_some_and(|(_, sl): (f64, f64)| sl < s_d) {
-                        contact_m_early = true;
-                    }
-                }
-                if !w.track().is_within_limits(f.coord) {
-                    exc = true;
-                }
-                let d = w.driver(VehicleId(1)).unwrap();
-                if std::env::var("SCRIPT_TRACE").ok().and_then(|v| v.parse::<usize>().ok()) == Some(k) && tick % 6 == 0 {
-                    let off = f.coord.t - w.racing_line().unwrap().trajectory().t_at(f.coord.s);
-                    println!(
-                        "ST t {:.1} sL {:.0} ds {ds:.2} dt {dt:.2} off {off:.2} vF {:.1} vL {:.1} vsafe {:.1} car {:?} gap_speeds {:?} free {:?}",
-                        tick as f64 / 60.0, l.coord.s, f.vehicle.state().forward_speed(), l.vehicle.state().forward_speed(),
-                        d.safe_bound().0, d.safe_bound().1, d.gap_speeds(), d.free_parts()
-                    );
-                    // 6.36 step 1a: the in-path prediction rebuilt in the harness (an approximation
-                    // of `PathCtx::relation`: closing time floored at 1 m/s and capped at 2 s; ego at
-                    // the line plus its scripted offset; lead at its offset plus drift times dt, the
-                    // drift clamped to 1 m; reach = both half widths + 0.3 m).
-                    let tr = w.racing_line().unwrap().trajectory();
-                    let vf = f.vehicle.state().forward_speed();
-                    let vl = l.vehicle.state().forward_speed();
-                    let dtc = (ds / (vf - vl).max(1.0)).clamp(0.0, 2.0);
-                    let s_meet = w.track().wrap_s(l.coord.s + vl * dtc);
-                    let lead_off = l.coord.t - tr.t_at(l.coord.s);
-                    let drift = (lead_off - prev_lead_off) * 10.0;
-                    let lead_pred = tr.t_at(s_meet) + lead_off + (drift * dtc).clamp(-1.0, 1.0);
-                    let ego_pred = tr.t_at(s_meet) + script_off();
-                    let reach = car_w + 0.3;
-                    println!(
-                        "PRED t {:.1} dtc {dtc:.2} drift {drift:.2} pred_sep {:.2} reach {reach:.2} predicted {} overlapping_now {} lead_set {} | p_debug {:?} belief {:?} eng_target {:?} kappa_lead {:.4}",
-                        tick as f64 / 60.0,
-                        (ego_pred - lead_pred).abs(),
-                        (ego_pred - lead_pred).abs() < reach,
-                        dt < car_w,
-                        d.gap_speeds().1.is_finite(),
-                        d.p_debug(),
-                        d.engagement().map(|b| (b.opponent, b.phase)),
-                        d.engagement_status().target_offset,
-                        w.racing_line().unwrap().trajectory().curvature_at(l.coord.s)
-                    );
-                    prev_lead_off = lead_off;
-                }
-                if first_bind.is_none() && d.safe_bound().1 == Some(0) && d.safe_bound().0 < f.vehicle.state().forward_speed() {
-                    first_bind = Some(f.coord.s);
-                }
-                if m_by_sd.is_none() && pulled && l.coord.s < s_d && ds <= 0.92 && dt >= car_w {
-                    m_by_sd = Some(l.coord.s);
-                }
-                if m_at.is_none() && pulled && l.coord.s < 3300.0 && ds <= 0.92 && dt >= car_w {
-                    m_at = Some((tick as f64 / 60.0, l.coord.s));
-                }
-                if pulled && l.coord.s > 3420.0 {
-                    break;
-                }
-            }
-            {
-                let c = w.driver(VehicleId(1)).unwrap().engagement_status();
-                let (l, f) = (&w.vehicles()[0], &w.vehicles()[1]);
-                println!(
-                    "SU3A s_lead {s_lead:.0}: refusals {:?} attacks {} setup {} v_waived {} aborts {} aborts_turn_in {} completions {} q {} m {} final_ds {:.1} phase {:?}",
-                    c.counters.setup_refusals, c.counters.attack_entries, c.counters.setup_entries, c.counters.v_waived_ticks, c.counters.aborts,
-                    c.counters.aborts_turn_in, c.counters.completions, c.counters.q_reached, c.counters.m_reached,
-                    w.track().signed_delta_s(f.coord.s, l.coord.s), c.belief.map(|b| b.phase)
-                );
-            }
-            n_m += u32::from(m_at.is_some());
-            n_contact += u32::from(contact);
-            n_exc += u32::from(exc);
-            println!(
-                "SCRIPT delta {label} gap {gap0} inline {inline} s_lead {s_lead:.0}: M {m_at:?} min_ds {min_ds:.2} contact {contact} excursion {exc} first_vsafe_bind_s {first_bind:?} runin_valid {valid_r} {pull_info} gate_miss_ticks {gate_miss} m_by_sd {m_by_sd:?} s_d {s_d:.0} contact_m_early {contact_m_early} lead_first_1s_dev {lead_dev:.2} max_decel {lead_decel:.2} valid {}", lead_dev <= 1.0 && lead_decel <= 3.0
-            );
-        }
-        println!("SCRIPT SUMMARY delta {label} gap {gap0} inline {inline}: M in {n_m} of 10; contact {n_contact}; excursion {n_exc}");
-    }
-}
-
-/// Overtaking v2 6.31 check 1: the follower's own attack logic (switch on for both), placed in line
-/// 12 m bumper behind before the hairpin straight's end; Pro/Am braking 0.35 (lead) vs 0.75.
-/// `NATURAL_CONTROL=1`: equal drivers.
-#[test]
-#[ignore = "overtaking v2 6.31 natural check"]
-fn natural_inside_dive() {
-    let mk = |pace: f64, braking: f64| DriverModel {
-        braking_skill: braking,
-        ..model(pace)
-    };
-    let car_len = sim_core::variants::variant_params(0).dimensions.length;
-    let car_w = sim_core::variants::variant_params(0).dimensions.width;
-    let (label, pace_f, brk_f) = if std::env::var("NATURAL_CONTROL").is_ok() {
-        ("ctl-equal", 0.3, 0.35)
-    } else {
-        ("2.5", 0.795, 0.75)
-    };
-    let (mut n_m, mut n_pass, mut n_bad) = (0, 0, 0);
-    for k in 0..10 {
-        let s_lead = 2700.0 + 20.0 * k as f64;
-        let s_fol = s_lead - car_len - 12.0;
-        let mut w = base();
-        w.set_attack_commits_enabled(true);
-        let race = Rng::from_seed(0x0E20_5000);
-        for (i, (s, pace, brk)) in [(s_lead, 0.3, 0.35), (s_fol, pace_f, brk_f)].into_iter().enumerate() {
-            let line = w.racing_line().unwrap();
-            let t = line.trajectory().t_at(s);
-            let v = line.speed_profile().v_at(s) * 0.97;
-            w.spawn_with_driver_rolling(
-                sim_core::variants::variant_params(0),
-                s,
-                t,
-                mk(pace, brk),
-                sim_core::rng::driver_rng(&race, VehicleId(i)),
-                v,
-            )
-            .expect("spawn");
-        }
-        let (mut m_at, mut contact, mut exc, mut min_ds) = (None, false, false, f64::INFINITY);
-        let mut lap0 = None;
-        for tick in 0..60 * 20u64 {
-            w.step_sim_tick();
-            let (l, f) = (&w.vehicles()[0], &w.vehicles()[1]);
-            let ds = w.track().signed_delta_s(f.coord.s, l.coord.s);
-            let dt = (f.coord.t - l.coord.t).abs();
-            min_ds = min_ds.min(ds);
-            if ds.abs() < car_len && dt < car_w {
-                contact = true;
-            }
-            if !w.track().is_within_limits(f.coord) || !w.track().is_within_limits(l.coord) {
-                exc = true;
-            }
-            if m_at.is_none() && ds <= 0.92 && dt >= car_w {
-                m_at = Some((tick as f64 / 60.0, l.coord.s));
-            }
-            let lap = l.laps_completed;
-            if lap0.is_none() {
-                lap0 = Some(lap);
-            }
-            if l.coord.s > 3420.0 && l.coord.s < 3500.0 && lap0 == Some(lap) {
-                break;
-            }
-        }
-        let c = w.driver(VehicleId(1)).unwrap().engagement_status().counters;
-        let passed = min_ds < -car_len;
-        n_m += u32::from(m_at.is_some());
-        n_pass += u32::from(passed);
-        n_bad += u32::from(contact || exc);
-        println!(
-            "NATURAL {label} s_lead {s_lead:.0}: attacks {} dives {} q {} M {m_at:?} min_ds {min_ds:.2} passed {passed} contact {contact} excursion {exc}",
-            c.attack_entries, c.dive_entries, c.q_reached
-        );
-    }
-    println!("NATURAL SUMMARY {label}: M {n_m} of 10; passes {n_pass}; contact or excursion {n_bad}");
-}
-
-/// Overtaking v2 6.33 step 1 sweep: a 3 m set-up move with the fast transition (test hook) on the
-/// straight before the hairpin, at 50/60/66/72 m/s and reaction 0.15/0.25/0.40 s. Rows: no spin or
-/// excursion; overshoot beyond 3 m at most 0.3 m.
-#[test]
-#[ignore = "overtaking v2 6.33 L sweep"]
-fn fast_move_sweep() {
-    let mut fails = 0;
-    for v0 in [50.0, 60.0, 66.0, 72.0] {
-        for rt in [0.15, 0.25, 0.40] {
-            let mut w = base();
-            w.set_attack_commits_enabled(true);
-            let race = Rng::from_seed(0x0E20_5000);
-            let s0 = 2600.0;
-            let t0 = w.racing_line().unwrap().trajectory().t_at(s0);
-            w.spawn_with_driver_rolling(
-                sim_core::variants::variant_params(0),
-                s0,
-                t0,
-                DriverModel { reaction_time: rt, pace: 1.0, ..model(1.0) },
-                sim_core::rng::driver_rng(&race, VehicleId(0)),
-                v0,
-            )
-            .expect("spawn");
-            w.driver_mut_for_tests(VehicleId(0)).unwrap().set_fast_transition_for_tests(std::env::var("SWEEP_BASELINE").is_err());
-            let (mut max_off, mut exc, mut min_v) = (f64::NEG_INFINITY, false, f64::INFINITY);
-            let mut start_s = f64::NAN;
-            let mut reach_s = f64::NAN;
-            for tick in 0..60 * 5u64 {
-                if tick == 30 {
-                    w.set_lateral_offset_target(VehicleId(0), 3.0);
-                    start_s = w.vehicles()[0].coord.s;
-                }
-                w.step_sim_tick();
-                let e = &w.vehicles()[0];
-                let off = e.coord.t - w.racing_line().unwrap().trajectory().t_at(e.coord.s);
-                if tick > 30 {
-                    max_off = max_off.max(off);
-                    if reach_s.is_nan() && off >= 2.9 {
-                        reach_s = e.coord.s;
-                    }
-                }
-                exc |= !w.track().is_within_limits(e.coord);
-                min_v = min_v.min(e.vehicle.state().forward_speed());
-                if e.coord.s > 3150.0 {
-                    break;
-                }
-            }
-            let over = max_off - 3.0;
-            let spin = min_v < 0.5 * v0.min(60.0);
-            let ok = !exc && !spin && over <= 0.3;
-            fails += u32::from(!ok);
-            println!(
-                "SWEEP v0 {v0} rt {rt}: move length {:.0} m overshoot {over:.2} excursion {exc} min_v {min_v:.1} ok {ok}",
-                reach_s - start_s
-            );
-        }
-    }
-    println!("SWEEP SUMMARY fails {fails}");
 }
 
 /// Overtaking v3 step 7, contract step 1 (measurement only): the physics ceiling on the main
@@ -808,6 +208,186 @@ fn ceiling_on_the_straight() {
                     println!("  wake {wake:.2} adv {adv:.1} gap {gap:4.1} side {side:+.1} | pull s,gap,dv {} | brake s,overlap,dv {} | turn-in {} | best dv {best_dv:+.2} min thr {min_thr:.2} lead dev {v_lead_dev:.1} contact {contact}", f3(pull), f3(at_b), f3(at_t));
                 }
             }
+        }
+    }
+}
+
+/// How much of the tyre limit a car driving alone uses in each braking zone, and how many metres a
+/// car braking at the limit to the same turn-in speed gains on it (docs/overtaking-v3-step8.md).
+#[test]
+#[ignore = "overtaking v3 step 8 measurement"]
+fn braking_use() {
+    let env_v: Vec<f64> = std::env::var("BRK_PACE").ok().map_or(vec![0.4, 0.65, 0.9], |v| v.split(',').map(|x| x.parse().unwrap()).collect());
+    for pace in env_v {
+        let mut w = world(&[(pace, 100.0, true)]);
+        w.set_corner_mistakes_enabled(false);
+        let mut rec: Vec<[f64; 6]> = Vec::new();
+        for _ in 0..60 * 260 {
+            w.step_sim_tick();
+            let e = &w.vehicles()[0];
+            if e.laps_completed == 1 {
+                let st = e.vehicle.state();
+                let inp = w.driver(VehicleId(0)).unwrap().last_input();
+                rec.push([e.coord.s, st.forward_speed(), inp.brake, inp.throttle, e.coord.t,
+                    st.wheels.iter().map(|x| x.grip_usage).fold(0.0, f64::max)]);
+            }
+            if e.laps_completed == 2 {
+                break;
+            }
+        }
+        let env = sim_line::PerformanceEnvelope::from_params(&sim_core::variants::variant_params(0));
+        let line = w.racing_line().unwrap();
+        let (prof, traj) = (line.speed_profile(), line.trajectory());
+        let l = w.track().length();
+        let dec = |s: f64| prof.v_at(w.track().wrap_s(s + 5.0)) < prof.v_at(w.track().wrap_s(s)) - 1e-6;
+        let n = (l / 5.0) as usize;
+        println!("BRK pace {pace} lap {:.2}", rec.len() as f64 / 60.0);
+        let mut k = 1;
+        while k < n {
+            let z0 = k as f64 * 5.0;
+            if !(dec(z0) && !dec(z0 - 5.0)) {
+                k += 1;
+                continue;
+            }
+            let mut z1 = z0;
+            while dec(z1) && z1 < l - 10.0 {
+                z1 += 5.0;
+            }
+            k = (z1 / 5.0) as usize + 1;
+            let (v0, v1) = (prof.v_at(z0), prof.v_at(z1));
+            if v0 - v1 < 8.0 {
+                continue;
+            }
+            let at = |s: f64| rec.iter().find(|r| r[0] >= s).copied().unwrap_or(*rec.last().unwrap());
+            // Turn-in: the first station in the zone with curvature >= 0.004.
+            let mut ti = z0;
+            while traj.curvature_at(ti).abs() < 0.004 && ti < z1 {
+                ti += 1.0;
+            }
+            let on = rec.iter().position(|r| r[0] > z0 - 150.0 && r[0] < z1 && r[2] > 0.1);
+            let Some(on) = on else { println!("  zone {z0:.0}-{z1:.0}: no braking"); continue };
+            let (s_on, v_on) = (rec[on][0], rec[on][1]);
+            let ti = ti.max(s_on + 5.0);
+            let e = at(ti);
+            let t_act = rec.iter().filter(|r| r[0] >= s_on && r[0] < ti).count() as f64 / 60.0;
+            let peak = rec.iter().filter(|r| r[0] >= s_on && r[0] < ti).map(|r| r[2]).fold(0.0, f64::max);
+            let usage = {
+                let u: Vec<f64> = rec.iter().filter(|r| r[0] >= s_on && r[0] < ti).map(|r| r[5]).collect();
+                u.iter().sum::<f64>() / u.len().max(1) as f64
+            };
+            // Limit braking backwards from (ti, v_e) at 1.0 of the tyre limit (and 0.95).
+            let lim = |f: f64| {
+                let (mut s, mut v, mut t) = (ti, e[1], 0.0);
+                let mut d_lim = 0.0;
+                while s > s_on - 200.0 && v < v_on {
+                    let a = f * env.tyre_brake_decel(v, 0.0, 1.0, v * v * traj.curvature_at(w.track().wrap_s(s)).abs()).min(env.max_brake_decel)
+                        + 0.5 * sim_vehicle::AIR_DENSITY * v * v * env.cd_a / env.mass_kg;
+                    let dt = 0.002;
+                    v += a * dt;
+                    s -= v * dt;
+                    t += dt;
+                    d_lim = ti - s;
+                }
+                (d_lim, t)
+            };
+            let mut out = String::new();
+            for f in [1.0, 0.95, 0.90] {
+                let (d, t) = lim(f);
+                let later = (ti - s_on) - d;
+                // Coasting at v_on until the limit braking point, then braking: the time saved.
+                let dt = t_act - (t + later / v_on);
+                out += &format!(" | f {f}: brakes {later:+.1} m later, gains {:.1} m", dt * e[1]);
+            }
+            let a_mean = (v_on * v_on - e[1] * e[1]) / (2.0 * (ti - s_on));
+            println!("  zone {z0:.0}-{z1:.0} prof {v0:.1}->{v1:.1} | onset {s_on:.0} ({:+.0} of prof) v {v_on:.1} ({:.2} of prof) turn-in {ti:.0} v {:.1} ({:.2} of prof) mean decel {a_mean:.1} peak brake {peak:.2} grip {usage:.2}{out}",
+                s_on - z0, v_on / prof.v_at(s_on), e[1], e[1] / prof.v_at(ti));
+        }
+    }
+}
+
+/// Metres gained against the same car alone on the line, by braking later (the brake plan scaled
+/// by f) on the line or on the inside (docs/overtaking-v3-step8.md).
+#[test]
+#[ignore = "overtaking v3 step 8 measurement"]
+fn dive_gain() {
+    let lap = base().track().length();
+    for (name, start, on, off_s, inside) in [
+        ("T2 1390", 1050.0, 1280.0, 1500.0, 0.0f64),
+        ("T3 1795", 1560.0, 1700.0, 1905.0, 0.0),
+        ("T5 2810", 2450.0, 2700.0, 2880.0, 0.0),
+        ("hairpin 3190", 2900.0, 3080.0, 3315.0, 0.0),
+    ] {
+        let _ = inside;
+        let sign = { let w = base(); let t = w.racing_line().unwrap().trajectory(); let mut b = 0.0f64; let mut x = on; while x < off_s + 20.0 { let k = t.curvature_at(x); if k.abs() > b.abs() { b = k; } x += 1.0; } b.signum() };
+        let run = |off: f64, f: Option<f64>| {
+            let mut w = world(&[(0.65, start, true)]);
+            w.set_corner_mistakes_enabled(false);
+            let mut tr: Vec<(f64, f64, f64, bool)> = Vec::new();
+            for tick in 0..60 * 30 {
+                let s = w.vehicles()[0].coord.s;
+                let id = VehicleId(0);
+                w.set_lateral_offset_target(id, if tick > 30 && s < off_s { off * sign } else { 0.0 });
+                if f.is_some() {
+                    w.driver_mut_for_tests(id).unwrap().set_brake_scale_for_tests(if s > on && s < off_s { f } else { None });
+                }
+                w.step_sim_tick();
+                let e = &w.vehicles()[0];
+                let lim = w.track().is_within_limits(e.coord);
+                tr.push((w.track().signed_delta_s(start, e.coord.s), e.vehicle.state().forward_speed(), e.coord.t, lim));
+            }
+            tr
+        };
+        let b = run(0.0, None);
+        let apex = b.iter().filter(|x| x.0 + start > on && x.0 + start < off_s + 40.0).min_by(|a, c| a.1.total_cmp(&c.1)).copied().unwrap();
+        let ti_s = { let w = base(); let t = w.racing_line().unwrap().trajectory(); let mut x = on + 60.0; while t.curvature_at(x).abs() < 0.004 { x += 1.0; } x };
+        println!("DIVE {name}: inside sign {sign:+} turn-in {ti_s:.0} apex s {:.0} v {:.1}", apex.0 + start, apex.1);
+        for off in [0.0, 2.0, 3.0, 4.0] {
+            for f in [1.0, 1.05, 1.1, 1.15, 1.2, 1.3] {
+                let r = run(off, Some(f));
+                let gain = |s_ref: f64| { let i = b.iter().position(|x| x.0 + start >= s_ref).unwrap_or(b.len() - 1); r[i].0 - b[i].0 };
+                let t_at = |t: &[(f64, f64, f64, bool)], s: f64| t.iter().position(|x| x.0 + start >= s).unwrap_or(t.len()) as f64 / 60.0;
+                let ti = r.iter().find(|x| x.0 + start >= ti_s).copied().unwrap_or(r[0]);
+                let bti = b.iter().find(|x| x.0 + start >= ti_s).copied().unwrap_or(b[0]);
+                let out = r.iter().filter(|x| !x.3 && x.0 + start < off_s + 250.0).count();
+                let dev = r.iter().zip(0..).filter(|(x, _)| x.0 + start > ti_s && x.0 + start < off_s + 100.0).map(|(x, _)| { let w0 = b.iter().find(|y| y.0 >= x.0).map_or(x.2, |y| y.2); (x.2 - w0) * -sign }).fold(-99.0, f64::max);
+                println!("  off {off} f {f:.2} | gain at brake {:+.1} turn-in {:+.1} apex {:+.1} +100 {:+.1} +300 {:+.1} m | v turn-in {:.1} (base {:.1}) apex min {:.1} | time +300 {:+.2} s | wide {dev:+.1} out {out}",
+                    gain(on + 100.0), gain(ti_s), gain(apex.0 + start), gain(apex.0 + start + 100.0), gain(apex.0 + start + 300.0), ti.1, bti.1,
+                    r.iter().filter(|x| x.0 + start > on && x.0 + start < off_s + 60.0).map(|x| x.1).fold(99.0, f64::min),
+                    t_at(&r, apex.0 + start + 300.0) - t_at(&b, apex.0 + start + 300.0));
+            }
+        }
+        let _ = lap;
+    }
+}
+
+#[test]
+#[ignore = "overtaking v3 step 8 measurement"]
+fn weave() {
+    for (name, cons, aware) in [("balanced", None, None), ("consistency 1", Some(1.0), None), ("cons 1 aware 1", Some(1.0), Some(1.0))] {
+        for (a, start) in [(400.0f64, 3700.0f64), (2980.0, 2300.0)] {
+            let mut w = base();
+            w.set_corner_mistakes_enabled(false);
+            let race = Rng::from_seed(0x0E20_5000);
+            let s = w.track().wrap_s(start);
+            let t = w.racing_line().unwrap().trajectory().t_at(s);
+            let v = w.racing_line().unwrap().speed_profile().v_at(s) * 0.9;
+            let mut m = model(0.65);
+            if let Some(c) = cons { m.consistency = c; }
+            if let Some(c) = aware { m.spatial_awareness = c; }
+            let id = w.spawn_with_driver_rolling(sim_core::variants::variant_params(0), s, t, m, sim_core::rng::driver_rng(&race, VehicleId(0)), v).unwrap();
+            let mut xs: Vec<[f64; 6]> = Vec::new();
+            for _ in 0..60 * 40 {
+                w.step_sim_tick();
+                let e = &w.vehicles()[0];
+                let sc = e.coord.s;
+                if sc > a && sc < a + std::env::var("WV_LEN").ok().and_then(|v| v.parse().ok()).unwrap_or(200.0) {
+                    let tr = w.racing_line().unwrap().trajectory();
+                    xs.push([sc, e.coord.t - tr.t_at(sc), e.vehicle.state().angular_velocity.y, e.vehicle.state().forward_speed() * e.vehicle.state().angular_velocity.y, w.driver(id).unwrap().last_input().steer, tr.curvature_at(sc)]);
+                } else if xs.len() > 10 { break; }
+            }
+            if std::env::var("WV_TRACE").is_ok() { for x in xs.iter().step_by(6) { println!("  x {:.1} ey {:+.3} r {:+.3} ay {:+.2} steer {:+.4}", x[0], x[1], x[2], x[3], x[4]); } }
+            let sd = |k: usize| { let m = xs.iter().map(|x| x[k]).sum::<f64>() / xs.len() as f64; (m, (xs.iter().map(|x| (x[k] - m).powi(2)).sum::<f64>() / xs.len() as f64).sqrt()) };
+            println!("WV {name} s {a}: n {} e_y mean/sd {:.2?} yaw rate {:.3?} v*r {:.2?} steer {:.4?} kappa_ref {:.5?} max|v r| {:.1}", xs.len(), sd(1), sd(2), sd(3), sd(4), sd(5), xs.iter().map(|x| x[3].abs()).fold(0.0, f64::max));
         }
     }
 }

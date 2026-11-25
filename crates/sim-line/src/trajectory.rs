@@ -1,20 +1,10 @@
 //! [`Trajectory`] — 走行軌跡。横位置 `t(s)` の C1 連続関数。
 
 use sim_math::DetMath;
-use crate::{Corridor, PerformanceEnvelope, Stations};
+use crate::{Corridor, Stations};
 use sim_math::Vec3;
-use sim_track::{Track, TrackCoord};
+use sim_track::Track;
 
-/// [`Trajectory::reference_speed_weighted`] の重み下限（系の SPD 性・条件数を保つ）。
-/// TASK-2-6（Architect 裁定 (b′)）。
-const W_FLOOR: f64 = 0.02;
-/// 重み計算に使う点ごとコーナー速度のダウンフォース依存反復回数（固定・データ依存の
-/// 打ち切りは禁止。`CLAUDE.md` 原則 5。`speed.rs::SpeedProfile::DF_ITERS` と同じ方式だが
-/// 別定数——重み計算はラインに依存しない `(Track, PerformanceEnvelope)` の純関数として
-/// 独立させる。TASK-2-6′（Architect 裁定・重み入力の再設計。第 6 便））。
-const W_DF_ITERS: u32 = 4;
-/// 重み計算の直線判定用の曲率下限 [1/m]（`speed.rs::SpeedProfile::KAPPA_MIN` と独立）。
-const W_KAPPA_MIN: f64 = 1.0e-6;
 /// [`Trajectory::heading_offset_at`] の前後差分間隔 [m]。旧
 /// `sim-driver::Driver::HEADING_DIFF_M` と同じ値 `1.0`（TASK-2-26 §3-6・ビット一致必須）。
 const HEADING_OFFSET_DIFF_M: f64 = 1.0;
@@ -27,20 +17,8 @@ const HEADING_OFFSET_DIFF_M: f64 = 1.0;
 pub enum TrajectoryKind {
     /// 基準走行ライン（フリーエア）。
     Reference,
-    /// 防御ライン。
-    Defensive,
-    /// 追い抜き（イン側）。
-    OvertakeInside,
-    /// 追い抜き（アウト側）。
-    OvertakeOutside,
-    /// ウェットライン。
-    Wet,
-    /// 復帰ライン（コースオフからの復帰）。
-    Recovery,
     /// ピットイン。
     PitIn,
-    /// ピットアウト。
-    PitOut,
 }
 
 /// 走行軌跡。横位置 `t(s)` を C1 連続関数として返す。
@@ -97,64 +75,12 @@ impl Trajectory {
         Self::solve_and_finish(system, track, TrajectoryKind::Reference)
     }
 
-    /// **速度重み付き基準走行ライン**（TASK-2-6・Architect 裁定 (b′) → TASK-2-6′
-    /// 重み入力の再設計・第 6 便）。
-    ///
-    /// 目的関数 `E = Σ w_i·|D²P_i|²`、`w_i = (v_geo(s_i) / envelope.v_max)^4` を
-    /// [`W_FLOOR`] で下限クランプしたもの。`v_geo(s)` は [`geometric_weights`] が
-    /// **トラック曲率・バンク・センターライン路面グリップ・[`PerformanceEnvelope::max_lat_accel`]
-    /// のみ**から決める点ごとのコーナー速度で、現在のトラジェクトリの形（`t(s)`・
-    /// `SpeedProfile`）には一切依存しない。
-    ///
-    /// 当初案（`v_i` を直前反復の `SpeedProfile` から作る外側不動点）は自己参照
-    /// フィードバックになることが判明した——ヘアピン頂点よりずっと手前から
-    /// 重みが底に張り付き、「どこでターンインすべきか」の勾配が消えてしまう
-    /// （`HANDOFF.md`「TASK-2-6 実装状況」節）。`v_geo` はラインに依存しないので
-    /// この自己参照が構造的に起こり得ず、外側不動点そのものが不要になった
-    /// （QP は 1 回だけ解く）。
-    ///
-    /// `v⁴` 重みは `a_lat = v²κ` の二乗和 `Σ(v²κ)²` を最小化することに相当する
-    /// （純幾何の曲げエネルギーではなく**横加速度**を平滑化する）。速い区間ほど
-    /// 曲率が高価になるため、`κ_track ≈ 0` のストレート上でヘアピンの
-    /// 先出しターンインを行う旧解法の欠陥（K-7/K-11。`HANDOFF.md`
-    /// 「Architect 裁定（Round 4 結果を受けて）」参照）を目的関数レベルで解消する。
-    pub fn reference_speed_weighted(
-        corridor: &Corridor,
-        track: &Track,
-        step_m: f64,
-        envelope: &PerformanceEnvelope,
-    ) -> Trajectory {
-        let weights = geometric_weights(track, step_m, envelope);
-        let system = assemble_reference_system_weighted(corridor, track, step_m, &weights);
-        Self::solve_and_finish(system, track, TrajectoryKind::Reference)
-    }
-
-    /// **テスト専用**。任意の重み配列で解く（T-LINE-18 の退化検証・T-LINE-21 用）。
-    /// `weights` は [`Self::station_count_for_test`] と同じ長さでなければならない。
-    #[doc(hidden)]
-    pub fn reference_weighted_for_test(
-        corridor: &Corridor,
-        track: &Track,
-        step_m: f64,
-        weights: &[f64],
-    ) -> Trajectory {
-        let system = assemble_reference_system_weighted(corridor, track, step_m, weights);
-        Self::solve_and_finish(system, track, TrajectoryKind::Reference)
-    }
-
-    /// **テスト専用**。`reference_weighted_for_test` が要求する重み配列の長さ
-    /// （= 内部ステーション数。`Corridor`/`SpeedProfile` 等と一致するとは限らない）。
-    #[doc(hidden)]
-    pub fn station_count_for_test(track: &Track, step_m: f64) -> usize {
-        effective_stations(track, step_m).count
-    }
-
     /// **テスト専用**（TASK-2-26 §5-1 の合成幾何ユニットテスト）。`t(s) = slope · s`
     /// の厳密な直線オフセット・曲率 0（`curvature_at` 恒等的にゼロ）のトラジェクトリを
     /// QP を経由せず閉形式で構成する。等間隔・共線な点列に対する Catmull-Rom は
     /// 厳密に線形補間と一致するため、`t_at` はステーション間でも `slope·s` に正確に等しく、
     /// `heading_offset_at` は恒等的に `atan(slope)` になる。他のテストの計測系列
-    /// （QP 経由の `reference`/`reference_weighted_for_test` 等）には一切影響しない。
+    /// （QP 経由の `reference` 等）には一切影響しない。
     #[doc(hidden)]
     pub fn linear_for_test(track: &Track, step_m: f64, slope: f64) -> Trajectory {
         let stations = Stations::new(track.length(), step_m);
@@ -171,19 +97,7 @@ impl Trajectory {
         }
     }
 
-    /// **テスト専用**（T-LINE-23）。トラック形状のみから決まる速度重み
-    /// （ライン非依存。[`geometric_weights`] をそのまま公開する）。
-    #[doc(hidden)]
-    pub fn geometric_weights_for_test(
-        track: &Track,
-        step_m: f64,
-        envelope: &PerformanceEnvelope,
-    ) -> Vec<f64> {
-        geometric_weights(track, step_m, envelope)
-    }
-
-    /// 系を解いて曲率をキャッシュした [`Trajectory`] を組み立てる（`reference` /
-    /// `reference_weighted_for_test` / `reference_speed_weighted` の共有出口）。
+    /// 系を解いて曲率をキャッシュした [`Trajectory`] を組み立てる（`reference` の出口）。
     fn solve_and_finish(
         system: ReferenceSystem,
         track: &Track,
@@ -340,32 +254,6 @@ impl Trajectory {
         )
     }
 
-    /// **テスト専用**（T-LINE-21 KKT 残差）。`reference_kkt_for_test` の重み付き版
-    /// （TASK-2-6）。`reference_weighted_for_test` と同じ `assemble_reference_system_weighted`
-    /// を呼ぶので、重み付き求解が機械精度の厳密最小化子であることの同じ形の証明になる。
-    #[doc(hidden)]
-    pub fn reference_weighted_kkt_for_test(
-        corridor: &Corridor,
-        track: &Track,
-        step_m: f64,
-        weights: &[f64],
-    ) -> (f64, f64, u32, usize) {
-        let ReferenceSystem {
-            stations,
-            d0,
-            d1,
-            d2,
-            rhs,
-            bounds,
-        } = assemble_reference_system_weighted(corridor, track, step_m, weights);
-        let (_, diag) = solve_box_qp(stations.count, &d0, &d1, &d2, &rhs, &bounds, &stations);
-        (
-            diag.max_free_grad,
-            diag.worst_inward_clamp,
-            diag.iters,
-            diag.n_clamped,
-        )
-    }
 }
 
 /// 基準線の求解系（[`assemble_reference_system`] の出力）。`A t = -c` の周期 5 重対角
@@ -392,40 +280,6 @@ fn effective_stations(track: &Track, step_m: f64) -> Stations {
     Stations::new(track.length(), step_m)
 }
 
-/// [`Trajectory::reference_speed_weighted`] の重み `w_i`。**トラック曲率・バンク・
-/// センターライン路面グリップ・[`PerformanceEnvelope::max_lat_accel`] のみ**から決まる
-/// 点ごとのコーナー速度限界 `v_geo(s_i)` を正規化・4 乗・[`W_FLOOR`] クランプしたもの
-/// （TASK-2-6′・Architect 裁定・重み入力の再設計・第 6 便）。
-///
-/// `speed.rs::SpeedProfile::generate` の手順 1（コーナー速度・ダウンフォース反復）と
-/// 同型だが、**後退パス（ブレーキング伝播）・前進パス（トラクション伝播）を含めない**。
-/// 後退パスは「コーナーの遅さを進入ストレート側へ塗り広げる」ため、それを重み計算に
-/// 使うと当初案（`SpeedProfile` ベース）と同じ自己参照的な塗り広げが再発する。
-/// `κ_track ≈ 0 ⇒ v_geo = v_max ⇒ w = 1.0` が厳密に成り立つことが必須要件
-/// （T-LINE-23 が検証する）。**`Trajectory`/`Corridor`/`SpeedProfile` の値には一切
-/// 依存しない**——これが自己参照を構造的にゼロにする（決定性の強化。原則 5）。
-fn geometric_weights(track: &Track, step_m: f64, envelope: &PerformanceEnvelope) -> Vec<f64> {
-    let stations = effective_stations(track, step_m);
-    (0..stations.count)
-        .map(|i| {
-            let s = stations.s_of(i);
-            let frame = track.frame_at(s);
-            let k = frame.curvature.abs().max(W_KAPPA_MIN);
-            let sign = frame.curvature.signum();
-            let grip = track
-                .surface_at(TrackCoord::new(s, 0.0))
-                .properties()
-                .grip_multiplier;
-            let mut v = envelope.v_max;
-            for _ in 0..W_DF_ITERS {
-                let a_lat = envelope.max_lat_accel(v, frame.banking, grip, sign);
-                v = (a_lat / k).sqrt().min(envelope.v_max);
-            }
-            (v / envelope.v_max).powi(4).max(W_FLOOR)
-        })
-        .collect()
-}
-
 /// 基準線の求解系 `A t = -c`（対角 `d0/d1/d2`・右辺 `rhs`）と白線の箱制約 `bounds` を組む
 /// （**重み `w≡1`**。`Trajectory::reference` / `reference_kkt_for_test` が使う）。
 fn assemble_reference_system(corridor: &Corridor, track: &Track, step_m: f64) -> ReferenceSystem {
@@ -436,8 +290,7 @@ fn assemble_reference_system(corridor: &Corridor, track: &Track, step_m: f64) ->
 
 /// 基準線の**重み付き**求解系 `A t = -c` を組む（TASK-2-6・Architect 裁定 (b′)）。
 ///
-/// **`Trajectory::reference` / `reference_kkt_for_test` / `reference_weighted_for_test` /
-/// `reference_speed_weighted` の唯一の組み立て箇所。** 全経路が構造的に同一の系を解くことを
+/// **`Trajectory::reference` / `reference_kkt_for_test` の唯一の組み立て箇所。** 全経路が構造的に同一の系を解くことを
 /// 保証する（Architect MEDIUM-3 の系譜。以前は `w≡1` 専用だったが本タスクで一般化した）。
 ///
 /// 目的関数 `E = Σ_i w_i·|D²P_i|²`（`D²P_i = P_{i-1} - 2P_i + P_{i+1}`）の

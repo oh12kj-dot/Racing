@@ -283,7 +283,6 @@ fn path_ctx<'a>(
         ego_half_width: fx.half_width,
         planned_t: planned,
         line_t: line,
-        offset_active: false,
         transition_len: trans,
         release_predicted: None,
     }

@@ -30,18 +30,12 @@ const G_PLAN_MAX: f64 = 1.00;
 /// belief only when the switch is on (`None` is bitwise the previous belief).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct TyreSkill {
-    /// `DriverModel::tyre_management`, 0..1.
-    pub management: f64,
     /// `(braking_skill + cornering_skill) / 2`, 0..1: how well the driver reads the wear.
     pub read: f64,
 }
 
 /// A1 tyre management: the hot-side margin over `t_opt` before a driver manages [degC] ...
 pub(crate) const MGMT_DT0_C: f64 = 3.0;
-/// ... and the most it lowers `g_plan` (at `tyre_management` 1, `d_t_hot` above the margin).
-/// Calibration (step 4): a uniform margin cools the tyres but costs more pace than it saves, so
-/// it is 0 until management acts on the high-energy phases only.
-pub(crate) const MGMT_GAIN: f64 = 0.0;
 /// A1 targeted management: the tyre-saving level is `tyre_management * hot * SAVE_SCALE`, where
 /// `hot` is the excess over `t_opt + MGMT_DT0_C` in units of `d_t_hot` (0..1). The level scales
 /// the throttle and braking savings (`controller::TRACTION_SAVE`, `planner::BRAKE_SAVE`).
@@ -194,6 +188,7 @@ impl GripBelief {
     /// `u = 1 - min(f_T(T_front), f_T(T_rear))`（ダッシュの軸温度）、
     /// `g_plan = clamp(c_feel * g_prior - 0.01 - u, 0.60, 1.00)`、`m_plan = m_dry + dash.fuel_kg`。
     /// 温度窓の外のタイヤは窓内より大きな余裕を取る（窓内では u ~ 0.009）。
+    #[cfg(test)]
     pub(crate) fn plan(&self, brief: &CompoundBrief, dash: &DashReading, m_dry: f64) -> GripPlan {
         self.plan_with(brief, dash, m_dry, None)
     }
@@ -223,16 +218,7 @@ impl GripBelief {
                     * (1.0 - read * brief.deg_per_lap_nominal * dash.stint_laps as f64)
             }
         };
-        // A1 tyre management: hot tyres, a better manager plans for less grip.
-        let manage = skill.map_or(0.0, |k| {
-            let hot = dash.tyre_temp_c[0].max(dash.tyre_temp_c[1])
-                - brief.t_opt_c
-                - MGMT_DT0_C;
-            MGMT_GAIN
-                * k.management.clamp(0.0, 1.0)
-                * (hot / brief.d_t_hot_c.max(1e-9)).clamp(0.0, 1.0)
-        });
-        let g = self.c_feel * prior - G_PLAN_MARGIN - u - manage;
+        let g = self.c_feel * prior - G_PLAN_MARGIN - u;
         GripPlan {
             g_plan: g.clamp(G_PLAN_MIN, G_PLAN_MAX),
             m_plan: m_dry + dash.fuel_kg,
