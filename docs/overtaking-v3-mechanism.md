@@ -44,7 +44,7 @@ the lead less than 3 s slow; 163 passes inside a sector. **Simulator:** present 
 - **It does not: the execution.** Where the conditions are the same the pass does not come: gap 0.1-0.2 s 0 of 56 against 26 %, lead loss 0.3 s or more 0 of 169 against 9 %, closing of
   0.3 s or more 0 of 105 against 16 %.
 - **It does not: the close end.** 4 % of sector-laps under 0.2 s against 8.9 %, and 41 % at 0.2-0.3 s against 18 %: cars pile up at about 0.25 s (the floor of `overtaking-v3-gap.md`).
-- **Big losses are rarer:** 1 s or more in 1 % of the sectors before, real 8 % (below 1 s they match: 8 and 4 % against 13 and 7.5 %).
+- **Lead losses are rarer:** 0.3-0.6 s in 8 % of the sectors before (real 13), 0.6-1 s 4 % (7.5), 1 s or more 1 % (8).
 
 ## 4. Consequence for the design
 
@@ -53,7 +53,7 @@ the lead less than 3 s slow; 163 passes inside a sector. **Simulator:** present 
 - **The normal braking margin (P4) gets a real target:** the pass chance by gap in the table above (45 / 26 / 5.6 / 2.6 / 0.8 % per sector), with the passer's net loss (+0.08 s) and the passed car's
   (0.78 s). One number is free (the margin of the lead's normal braking against the limit); five shares and two losses check it. Nothing is chosen.
 - The close end: what holds the cars at 0.25 s is the braking-zone growth (reaction lag in the safety bound, 2 m plus `h`) and, before Pressure, the 0.4-0.9 s law. In Part S / G.
-- S5 also gets: losses of 1 s or more at the real rate, the wake's range.
+- S5 also gets: the lead's losses at the real rates, the wake's range.
 
 Order unchanged: Part S first (S1, S0, S2, S3, ...), then the prototype is repeated on the repaired car with the free margin fitted on this table, then the
 production version.
