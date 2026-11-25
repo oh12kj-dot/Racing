@@ -1,0 +1,75 @@
+diff --git a/crates/sim-core/src/racing_line.rs b/crates/sim-core/src/racing_line.rs
+index 1f882d4..2d952a5 100644
+--- a/crates/sim-core/src/racing_line.rs
++++ b/crates/sim-core/src/racing_line.rs
+@@ -58,6 +58,7 @@ impl RacingLine {
+         // `wheel_mu` / `max_lat_accel` が織り込む。ここでの `mu` 上書きは廃止した。
+         let envelope = PerformanceEnvelope::from_params(params);
+ 
++        let trajectory = experiment_opt(trajectory, &corridor, track, &envelope, step_m);
+         let speed = SpeedProfile::generate(&trajectory, track, &envelope, step_m);
+ 
+         RacingLine {
+@@ -92,3 +93,62 @@ impl RacingLine {
+         &self.speed
+     }
+ }
++
++/// EXPERIMENT (not for commit): profile-time coordinate descent on the reference line.
++fn experiment_opt(base: Trajectory, cor: &Corridor, track: &Track, env: &PerformanceEnvelope, step: f64) -> Trajectory {
++    let Ok(cfg) = std::env::var("LINE_OPT") else { return base };
++    let mut it = cfg.split(',').map(|x| x.parse::<f64>().unwrap());
++    let (knot, passes, lam) = (it.next().unwrap(), it.next().unwrap() as usize, it.next().unwrap());
++    static CACHE: std::sync::Mutex<Option<Vec<f64>>> = std::sync::Mutex::new(None);
++    let l = track.length();
++    let k_n = (l / knot) as usize;
++    let build = |off: &[f64]| {
++        Trajectory::derived(&base, track, sim_line::TrajectoryKind::Reference, |s, t0| {
++            let u = s / l * k_n as f64;
++            let i = u.floor() as isize;
++            let f = u - i as f64;
++            let o = |j: isize| off[(j.rem_euclid(k_n as isize)) as usize];
++            let b = [(1.0 - f).powi(3) / 6.0, (3.0 * f.powi(3) - 6.0 * f * f + 4.0) / 6.0, (-3.0 * f.powi(3) + 3.0 * f * f + 3.0 * f + 1.0) / 6.0, f.powi(3) / 6.0];
++            let d = b[0] * o(i - 1) + b[1] * o(i) + b[2] * o(i + 1) + b[3] * o(i + 2);
++            let (lo, hi) = cor.white_bounds(s);
++            (t0 + d).clamp(lo + 0.3, hi - 0.3)
++        })
++    };
++    let lap = |tr: &Trajectory| {
++        let sp = SpeedProfile::generate(tr, track, env, step);
++        let (mut t, mut s) = (0.0, 0.0);
++        let mut dk = 0.0;
++        while s < l {
++            let k = track.frame_at(s).curvature;
++            let x = tr.t_at(s);
++            let ds = (1.0 - k * x) / tr.heading_offset_at(s).cos();
++            t += ds / sp.v_at(track.wrap_s(s + 0.5));
++            let v = sp.v_at(s);
++            let d = (tr.curvature_at(track.wrap_s(s + 2.0)) - tr.curvature_at(track.wrap_s(s - 2.0))) / 4.0 * v * v * v;
++            dk += (d.abs() - 25.0).max(0.0) * ds / v;
++            s += 1.0;
++        }
++        (t + lam * dk, t)
++    };
++    let mut c = CACHE.lock().unwrap();
++    if c.is_none() {
++        let mut off = vec![0.0f64; k_n];
++        let b0 = lap(&base);
++        let mut best = b0.0;
++        for p in 0..passes {
++            let h = [0.8, 0.8, 0.4, 0.4, 0.4, 0.2, 0.2, 0.1, 0.1][p.min(8)];
++            for j in 0..k_n { let sj = j as f64 * l / k_n as f64; if sj > l - 360.0 || sj < 40.0 { continue; }
++                for sgn in [1.0, -1.0] {
++                    let old = off[j];
++                    off[j] = old + sgn * h;
++                    let e = lap(&build(&off)).0;
++                    if e < best - 1e-5 { best = e; break; }
++                    off[j] = old;
++                }
++            }
++        }
++        println!("LINE_OPT base {:.3}/{:.3} opt {:.3}/{:.3}", b0.0, b0.1, best, lap(&build(&off)).1);
++        *c = Some(off);
++    }
++    build(c.as_ref().unwrap())
++}

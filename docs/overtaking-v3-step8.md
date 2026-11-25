@@ -78,6 +78,8 @@ hairpin apex speed and 6-7 m at T2. A 7 m (hairpin) or 4 m (T2) gain by the apex
 the hairpin and half alongside at T2. Passing there is physically possible, decided by braking, not by
 closing speed on the straight. Not yet shown with two cars.
 
+> The plan below is replaced by `overtaking-v3-design.md` (2026-11-25).
+
 ## 4. The plan (each step its own contract, rows before any run, switch off = bitwise)
 
 1. **T1 tyre:** the similarity combined-slip form. Opus gate (frozen physics), audit, re-freeze of the

@@ -391,3 +391,212 @@ fn weave() {
         }
     }
 }
+
+/// Two cars in a braking zone (docs/overtaking-v3-design.md): both blind to each other, the follower
+/// `gap` m (bumper) behind at the start of the straight, 3 m inside from 60 m before the zone to the
+/// apex, its brake plan scaled by f there. The lead holds its line, or concedes (2.5 m outside from
+/// the moment the follower's front axle is at its mirror, or its nose 1 m past its tail: `con` 1, 2).
+/// Rows: the front axle past the mirror `M` [m] at the lead's onset, turn-in and apex, the order 300 m
+/// later, the time lost by both against solo, contact, ticks off the track.
+#[test]
+#[ignore = "overtaking v3 design measurement"]
+fn two_car_dive() {
+    let par = sim_core::variants::variant_params(0);
+    let (len, wid) = (par.dimensions.length, par.dimensions.width);
+    let only = std::env::var("TC_CORNER").ok();
+    for (name, start, on, off_s) in [
+        ("T2", 650.0, 1230.0, 1500.0),
+        ("T3", 1480.0, 1690.0, 1905.0),
+        ("T5", 2300.0, 2680.0, 2880.0),
+        ("hairpin", 2880.0, 3040.0, 3315.0),
+    ] {
+        if only.as_deref().is_some_and(|o| o != name) {
+            continue;
+        }
+        let w0 = base();
+        let tr = w0.racing_line().unwrap().trajectory();
+        let (mut b, mut x) = (0.0f64, on);
+        while x < off_s + 20.0 {
+            let k = tr.curvature_at(x);
+            if k.abs() > b.abs() {
+                b = k;
+            }
+            x += 1.0;
+        }
+        let sign = b.signum();
+        let mut ti_s = on + 60.0;
+        while tr.curvature_at(ti_s).abs() < 0.004 {
+            ti_s += 1.0;
+        }
+        let solo = |pace: f64| {
+            let mut w = world(&[(pace, start - 500.0, true)]);
+            w.set_corner_mistakes_enabled(false);
+            let mut v: Vec<(f64, f64, f64, f64)> = Vec::new();
+            for tick in 0..60 * 70 {
+                w.step_sim_tick();
+                let e = &w.vehicles()[0];
+                let s = e.coord.s;
+                if s > start - 100.0 && s < off_s + 700.0 {
+                    v.push((s, e.vehicle.state().forward_speed(), e.coord.t, tick as f64 / 60.0));
+                }
+            }
+            v
+        };
+        let at = |t: &[(f64, f64, f64, f64)], s: f64| *t.iter().find(|x| x.0 >= s).unwrap();
+        let tl = solo(0.65);
+        let apex_s = tl
+            .iter()
+            .filter(|x| x.0 > on && x.0 < off_s + 40.0)
+            .min_by(|a, c| a.1.total_cmp(&c.1))
+            .unwrap()
+            .0;
+        let t_end = apex_s + 300.0;
+        println!(
+            "TC {name} sign {sign:+} turn-in {ti_s:.0} apex {apex_s:.0} v {:.1}; v at {on}: {:.1}",
+            at(&tl, apex_s).1,
+            at(&tl, on).1
+        );
+        for gap in [3.0, 6.0, 9.0, 13.0] {
+            for f in [1.0, 1.05, 1.1, 1.15] {
+                for concede in [0, 1, 2] {
+                    let mut w = base();
+                    let race = Rng::from_seed(0x0E20_5000);
+                    for (i, s) in [start + len + gap, start].into_iter().enumerate() {
+                        let (_, v, t, _) = at(&tl, s);
+                        w.spawn_with_driver_rolling(
+                            sim_core::variants::variant_params(0),
+                            s,
+                            t,
+                            model(0.65),
+                            sim_core::rng::driver_rng(&race, VehicleId(i)),
+                            v,
+                        )
+                        .expect("spawn");
+                    }
+                    w.set_attack_commits_enabled(false);
+                    w.set_corner_mistakes_enabled(false);
+                    let (lead, fol) = (VehicleId(0), VehicleId(1));
+                    w.set_blind_for_tests(lead, true);
+                    w.set_blind_for_tests(fol, true);
+                    let (mut m_on, mut m_ti, mut m_ap, mut tg) = (None, None, None, 0.0);
+                    let (mut contact, mut out_f, mut out_l) = (None, 0, 0);
+                    let mut given = None::<f64>;
+                    let (mut te_l, mut te_f, mut t0_l, mut t0_f) = (None, None, None, None);
+                    let (mut order, mut min_lat) = (0.0, 99.0f64);
+                    for tick in 0..60 * 40 {
+                        let sb = w.vehicles()[1].coord.s;
+                        let in_dive = sb > on - 60.0 && sb < apex_s - 5.0;
+                        w.set_lateral_offset_target(fol, if in_dive { 3.0 * sign } else { 0.0 });
+                        let scale = if sb > on - 60.0 && sb < apex_s { Some(f) } else { None };
+                        w.driver_mut_for_tests(fol).unwrap().set_brake_scale_for_tests(scale);
+                        w.step_sim_tick();
+                        let (a, b) = (&w.vehicles()[0], &w.vehicles()[1]);
+                        let (sa, sb) = (a.coord.s, b.coord.s);
+                        let d = w.track().signed_delta_s(sa, sb);
+                        let m = d + 0.92;
+                        let lat = (a.coord.t - b.coord.t).abs();
+                        let t = tick as f64 / 60.0;
+                        let vb = b.vehicle.state().forward_speed();
+                        out_l += usize::from(!w.track().is_within_limits(a.coord));
+                        out_f += usize::from(!w.track().is_within_limits(b.coord));
+                        if d.abs() < len {
+                            min_lat = min_lat.min(lat);
+                        }
+                        if contact.is_none() && d.abs() < len && lat < wid {
+                            contact = Some((sb, m));
+                        }
+                        if m_on.is_none() && sa >= on {
+                            m_on = Some(m);
+                            tg = -d / vb;
+                        }
+                        if m_ti.is_none() && sa >= ti_s {
+                            m_ti = Some(m);
+                        }
+                        if m_ap.is_none() && sa.max(sb) >= apex_s {
+                            m_ap = Some(m);
+                        }
+                        if given.is_none()
+                            && sa > on
+                            && sa < apex_s
+                            && ((concede == 1 && m >= 0.0) || (concede == 2 && d + len >= 1.0))
+                        {
+                            given = Some(sa);
+                        }
+                        let yielding = given.is_some() && sa < apex_s + 40.0;
+                        w.set_lateral_offset_target(lead, if yielding { -2.5 * sign } else { 0.0 });
+                        if t0_l.is_none() && sa >= on - 100.0 {
+                            t0_l = Some(t);
+                        }
+                        if t0_f.is_none() && sb >= on - 100.0 {
+                            t0_f = Some(t);
+                        }
+                        if te_l.is_none() && sa >= t_end {
+                            te_l = Some(t);
+                        }
+                        if te_f.is_none() && sb >= t_end {
+                            te_f = Some(t);
+                        }
+                        if te_l.is_some() && te_f.is_some() {
+                            order = d;
+                            break;
+                        }
+                    }
+                    let base_t = at(&tl, t_end).3 - at(&tl, on - 100.0).3;
+                    let loss = |a: Option<f64>, b: Option<f64>| match (a, b) {
+                        (Some(a), Some(b)) => b - a - base_t,
+                        _ => f64::NAN,
+                    };
+                    let f1 = |x: Option<f64>| x.map_or("  -- ".into(), |v| format!("{v:+5.1}"));
+                    println!(
+                        "  gap {gap:4.1} f {f:.2} con {concede} | tg {tg:.2} s M onset {} turn-in {} apex {} | +300 {order:+.1} m | loss lead {:+.2} fol {:+.2} | given {} min lat {min_lat:.1} contact {} out {out_l}/{out_f}",
+                        f1(m_on),
+                        f1(m_ti),
+                        f1(m_ap),
+                        loss(t0_l, te_l),
+                        loss(t0_f, te_f),
+                        given.map_or("--".into(), |v| format!("{v:.0}")),
+                        contact.map_or("no".into(), |(s, m): (f64, f64)| format!("s {s:.0} M {m:+.1}"))
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// How far a car alone (no mistakes) runs from its own line, per 50 m (docs/overtaking-v3-design.md).
+#[test]
+#[ignore = "overtaking v3 design measurement"]
+fn line_deviation() {
+    for pace in [0.4, 0.65, 0.9] {
+        let mut w = base();
+        w.set_corner_mistakes_enabled(false);
+        w.set_flat_out_straights_enabled(true);
+        let race = Rng::from_seed(0x0E20_5000);
+        let s = w.track().wrap_s(w.track().start_finish_s() - 52.0);
+        let t = w.racing_line().unwrap().trajectory().t_at(s);
+        let m = model(pace);
+        w.spawn_with_driver(sim_core::variants::variant_params(0), s, t, m, sim_core::rng::driver_rng(&race, VehicleId(0)))
+            .expect("spawn");
+        let mut start = None;
+        let mut dev = std::collections::BTreeMap::<i64, f64>::new();
+        for tick in 0..60 * 500u64 {
+            w.step_sim_tick();
+            let e = &w.vehicles()[0];
+            if e.laps_completed == 3 {
+                start.get_or_insert(tick);
+                let tr = w.racing_line().unwrap().trajectory();
+                // Positive: outside the line.
+                let d = -(e.coord.t - tr.t_at(e.coord.s)) * tr.curvature_at(e.coord.s).signum();
+                let x = dev.entry((e.coord.s / 50.0) as i64 * 50).or_insert(0.0);
+                if d.abs() > x.abs() {
+                    *x = d;
+                }
+            }
+            if e.laps_completed == 4 {
+                let far: Vec<_> = dev.iter().filter(|x| x.1.abs() > 0.5).map(|x| format!("{}:{:+.1}", x.0, x.1)).collect();
+                println!("LINE pace {pace} lap {:.2}: outside(+) {far:?}", (tick - start.unwrap()) as f64 / 60.0);
+                break;
+            }
+        }
+    }
+}
