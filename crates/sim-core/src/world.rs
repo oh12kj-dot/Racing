@@ -271,6 +271,9 @@ pub struct World {
     /// Overtaking v3 S2 (`docs/overtaking-v3-s2.md`): drivers follow their line by the measured
     /// steady handling of their spec. Default `false`.
     line_tracking_enabled: bool,
+    /// Overtaking v3 S3 (`docs/overtaking-v3-s3.md`): the attach functions use the baked time-optimal
+    /// lines. Default `false`.
+    optimal_lines_enabled: bool,
     pressure_hold_enabled: bool,
     tyre_skill_enabled: bool,
     flat_out_straights_enabled: bool,
@@ -337,6 +340,7 @@ impl World {
             attack_commits_enabled: false,
             combined_slip: CombinedSlip::Scaled,
             line_tracking_enabled: false,
+            optimal_lines_enabled: false,
             pressure_hold_enabled: true,
             tyre_skill_enabled: true,
             flat_out_straights_enabled: false,
@@ -424,24 +428,39 @@ impl World {
     /// 登録する。混合フィールド用（単一 spec の World はこれを呼ばない）。
     pub fn attach_variant_racing_lines(&mut self, step_m: f64) {
         let a = crate::variants::variant_params(0);
-        let line_a = RacingLine::generate(&self.track, &a, step_m);
+        let line_a = self.line_for(&a, step_m);
         self.attach_racing_line(line_a);
         self.spec_lines.clear();
         for k in 1..crate::variants::VARIANT_COUNT {
             let p = crate::variants::variant_params(k);
-            let line = RacingLine::generate(&self.track, &p, step_m);
+            let line = self.line_for(&p, step_m);
             self.attach_spec_racing_line(&p.name, line);
+        }
+    }
+
+    /// Overtaking v3 S3 (`docs/overtaking-v3-s3.md`): the attach functions after this call use the baked
+    /// time-optimal line of each spec. **Default `false`**. A spec without a baked line for this track
+    /// is an error (a panic at attach), not a fallback.
+    pub fn set_optimal_lines_enabled(&mut self, enabled: bool) {
+        self.optimal_lines_enabled = enabled;
+    }
+
+    fn line_for(&self, p: &VehicleParams, step_m: f64) -> RacingLine {
+        if self.optimal_lines_enabled {
+            RacingLine::generate_optimal(&self.track, p, step_m).unwrap_or_else(|e| panic!("{e}"))
+        } else {
+            RacingLine::generate(&self.track, p, step_m)
         }
     }
 
     /// Like [`World::attach_variant_racing_lines`] for any set of specs: the first spec's line
     /// is the default, each other spec gets its own (overtaking v3 step 1, the BoP field).
     pub fn attach_field_racing_lines(&mut self, specs: &[VehicleParams], step_m: f64) {
-        let first = RacingLine::generate(&self.track, &specs[0], step_m);
+        let first = self.line_for(&specs[0], step_m);
         self.attach_racing_line(first);
         self.spec_lines.clear();
         for p in &specs[1..] {
-            let line = RacingLine::generate(&self.track, p, step_m);
+            let line = self.line_for(p, step_m);
             self.attach_spec_racing_line(&p.name, line);
         }
     }

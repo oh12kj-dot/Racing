@@ -5,7 +5,7 @@
 //! （`HANDOFF.md` §5 sim-line「`reference` の生成は起動時 1 回」）。
 //! `RacingLine::generate` は `World::step_sim_tick` の経路からは呼ばれない。
 
-use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile, Trajectory};
+use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile, Trajectory, TrajectoryKind};
 use sim_track::Track;
 use sim_vehicle::VehicleParams;
 
@@ -68,6 +68,62 @@ impl RacingLine {
         }
     }
 
+    /// The reference line moved by a cubic B-spline of `offsets` (evenly spaced knots around the lap),
+    /// kept 0.3 m inside the white-line bounds of the car's centre, with its speed profile
+    /// (`docs/overtaking-v3-s3.md`). Deterministic; the bake tool uses it too.
+    pub fn with_offsets(
+        track: &Track,
+        params: &VehicleParams,
+        step_m: f64,
+        offsets: &[f64],
+    ) -> RacingLine {
+        let base = Self::generate(track, params, step_m);
+        let l = track.length();
+        let n = offsets.len() as isize;
+        let trajectory = Trajectory::derived(
+            &base.trajectory,
+            track,
+            TrajectoryKind::Reference,
+            |s, t0| {
+                let u = s / l * n as f64;
+                let i = u.floor() as isize;
+                let f = u - i as f64;
+                let o = |j: isize| offsets[j.rem_euclid(n) as usize];
+                let d = (1.0 - f).powi(3) / 6.0 * o(i - 1)
+                    + (3.0 * f.powi(3) - 6.0 * f * f + 4.0) / 6.0 * o(i)
+                    + (-3.0 * f.powi(3) + 3.0 * f * f + 3.0 * f + 1.0) / 6.0 * o(i + 1)
+                    + f.powi(3) / 6.0 * o(i + 2);
+                let (lo, hi) = base.corridor.white_bounds(s);
+                (t0 + d).clamp(lo + 0.3, hi - 0.3)
+            },
+        );
+        let envelope = PerformanceEnvelope::from_params(params);
+        let speed = SpeedProfile::generate(&trajectory, track, &envelope, base.step_m);
+        RacingLine {
+            corridor: base.corridor,
+            trajectory,
+            speed,
+            step_m: base.step_m,
+        }
+    }
+
+    /// The baked time-optimal line of this track and spec. An error when there is none (the data is
+    /// keyed by the hash of both; there is no fallback).
+    pub fn generate_optimal(
+        track: &Track,
+        params: &VehicleParams,
+        step_m: f64,
+    ) -> Result<RacingLine, String> {
+        let (t, p) = (track_hash(track), spec_hash(params));
+        let entry = crate::baked_lines::LINES
+            .iter()
+            .find(|l| l.track == t && l.spec == p)
+            .ok_or_else(|| {
+                format!("no baked line for track {t:#018x} spec {p:#018x} ({})", params.name)
+            })?;
+        Ok(Self::with_offsets(track, params, step_m, entry.offsets))
+    }
+
     /// 生成時のサンプル間隔 [m]（正規化後）。
     #[inline]
     pub fn step_m(&self) -> f64 {
@@ -91,4 +147,31 @@ impl RacingLine {
     pub fn speed_profile(&self) -> &SpeedProfile {
         &self.speed
     }
+}
+
+/// FNV-1a over the bits of `x` (stable across platforms).
+fn fnv(h: u64, x: u64) -> u64 {
+    (h ^ x).wrapping_mul(0x0000_0100_0000_01B3)
+}
+
+/// The hash of a track's geometry and limits, sampled every metre (`docs/overtaking-v3-s3.md`).
+pub fn track_hash(track: &Track) -> u64 {
+    let mut h = 0xCBF2_9CE4_8422_2325;
+    let n = track.length().ceil() as usize;
+    for i in 0..n {
+        let s = i as f64;
+        let f = track.frame_at(s);
+        for v in [f.position.x, f.position.y, f.position.z, f.curvature] {
+            h = fnv(h, v.to_bits());
+        }
+    }
+    h
+}
+
+/// The hash of a spec's parameters. The tyre's combined-slip mode is not part of it (the line is baked
+/// with the S1 tyre).
+pub fn spec_hash(params: &VehicleParams) -> u64 {
+    let mut p = params.clone();
+    p.tyre.combined_slip = sim_vehicle::CombinedSlip::Similarity;
+    format!("{p:?}").bytes().fold(0xCBF2_9CE4_8422_2325, |h, b| fnv(h, u64::from(b)))
 }

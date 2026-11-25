@@ -31,6 +31,7 @@ mod ground;
 #[allow(unsafe_code)]
 pub mod pool;
 pub mod prof;
+mod baked_lines;
 mod racing_line;
 pub mod rng;
 pub mod variants;
@@ -43,7 +44,7 @@ pub use consumables::{
 };
 pub use engagement::{EngagementLog, EngagementLogEntry};
 pub use ground::TrackGround;
-pub use racing_line::RacingLine;
+pub use racing_line::{spec_hash, track_hash, RacingLine};
 pub use world::{
     BlueFlagInputError, VehicleEntry, VehicleId, World, WorldError, LAP_MAX_DS, STATIONARY_HOLD,
 };
