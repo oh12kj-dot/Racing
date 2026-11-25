@@ -36,7 +36,6 @@ Incidents: stage C (`overtaking-v3-step5.md`).
 | P3 | **the reference line is slow:** the minimum-curvature line. A line found by coordinate descent on the profile time is 2.5 s faster in the profile, and 2.3 s faster when the car drives it (86.82 to 84.55 s, corrected tyre) | `docs/evidence/overtaking-v3/line-time-experiment.diff` |
 | D2 | the attack asks for closing speed on the straight, a guaranteed retreat, and the mirror at the turn-in | 84 attacks, 191 ticks alongside |
 | D3 | the passed car never gives the corner up and never defends | it turns in on the attacker |
-| D5 | the grid is not a qualifying order | |
 
 P2 and P3 decide whether an off-line car wins or loses: with them, 3 m inside is *faster* than the line
 (0.12 s at the hairpin) and nobody can be held beside anybody (the side clearance is 0.6 m).
@@ -163,8 +162,10 @@ decided on the straight, when the car behind would dive with success: `M_hat(Div
 a driver of low skill underrates the threat. The move must be complete before its braking point and not begin after the other has moved. No
 other car beside. The return leaves a car width while anything is beside. It costs the slower inside entry (S3 makes that so).
 
-**4.6 The grid (G4).** A simulated qualifying: each car alone, flying laps by the real driver with its own derived streams; the order is the
-best lap. Nothing is drawn (the first version, pace plus a drawn scatter, broke CRITICAL 2 and 3). Cost: 24 single-car runs.
+**4.6 The grid.** Random start order (user decision 2026-11-25: no qualifying for now). It is what the code does today: the pace of the car
+in each slot is drawn from the session seed (`sim-session`, 0.4-0.9), so order and pace are unrelated. No work. Consequence for the judgement:
+fast cars start behind slow ones more often than in a real (qualified) race, so the passes per 100 car-laps are biased upwards against the real
+2.10-5.15; the conversion by gap is the cleaner comparison and is reported beside it.
 
 **Not in this design:** outside lines, switchbacks, exit passes, team orders, multi-class, damage.
 
@@ -186,10 +187,18 @@ Stop rule of `CLAUDE.md` §4. G-switches stay off by default until the user deci
 
 ## 6. Order and cost
 
-S1 -> S0 -> S2, S3 -> S4, S5 -> S6, P-row (telemetry, can run beside S4), G1, G2, G3, G4, the final 26 races. Two 26-race runs in all if
+S1 -> S0 -> S2, S3 -> S4, S5 -> S6, P-row (telemetry, can run beside S4), G1, G2, G3, the final 26 races. Two 26-race runs in all if
 nothing fails. This document is the design; each step gets its own contract with frozen rows before code.
 
+**Feasibility first (proposed 2026-11-25).** Before the long Part S: a throwaway two-car prototype on the two experiment diffs (tyre, line): the
+prediction `M_hat`, its `sigma`, a plain G1 and G2, judged by the G2 row (pass share against the gap, contacts per pass). If it fails, the design
+goes back before Part S is paid for. P2 is not fixed in it, so it can show that the idea fails, or that it is plausible; not that it is done.
+
 ## 7. Risks and what is not known
+
+- **Arithmetic ceiling (not causal):** the gaps the simulator already produces (step 7 table) times the real pass share by gap give 1.1 (attacks
+  off) to 2.0 (attacks on) passes per 100 car-laps; the passes on slow cars, 0.4-0.7 today, come on top: 1.5-2.7 against 2.10-5.15. So the
+  lower end is in reach only if the conversion becomes real *and* the cars follow as closely as with attacks on. On the old tyre.
 
 - S0 may find that the frozen vehicle cannot hold the line at the envelope: then the envelope and profile come down.
 - The measured 0.3 m tracking row may be unreachable; then the side clearance and the two-wide width change with it.
