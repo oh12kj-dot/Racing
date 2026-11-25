@@ -1,5 +1,0 @@
-laps per car [39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39, 39]; retired cars 0; race state Green
-CRITERION 11 1b excursion episodes (<= 6, each <= 60 s, none open): PASS -- episodes 4 (gate <= 6, R1 report only); longer than 60 s (120 s after a Crawl) 0; open at the finish 0 (Beached cars excluded); [car 5 tick 93403 s 3742.2 dur 1.0s; car 9 tick 94028 s 
-CRITERION 12 REJOIN fix rows (stops off track, Beached, peak > 8 m): PASS -- Beached cars 0 (R1 report only); episodes with a peak > 8 m 0 (R1 report only); Crawls started 0; flags issued to Beached cars (excluded from the blue-flag judgement, listed) []; ; fa
-CRITERION 7 DNF (at most 3, each Beached): PASS -- retired []; retired without a Beached record []; DNF log []
-CRITERION 5 consumables (fuel > 0, T window, wear monotone): PASS -- cars with fuel <= 0 or no fuel model at the finish 0 (minimum fuel 9.14 kg); wheel-ticks with T outside [29, 150] C 0 (T range seen 58.6 .. 109.7 C); wear decreases 0; car-ticks without a con

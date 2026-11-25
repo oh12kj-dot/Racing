@@ -1,5 +1,0 @@
-test interaction::tests::the_current_overlap_counts_only_for_a_car_about_to_be_reached ... FAILED
-assertion `left == right` failed: clear where they meet
-  left: (false, true)
- right: (false, false)
-test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 344 filtered out; finished in 0.03s

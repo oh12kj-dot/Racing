@@ -1,5 +1,0 @@
-{"run":"a6_perception","ticks":16785,"laps":3,"digest":"0x0b54a826ccb3c2f4","laps_detail":[
-{"lap":1,"time_s":93.450,"fuel_kg":NaN,"fuel_per_lap_kg":NaN,"t_mean":[90.000,90.000,90.000,90.000],"t_max":[90.000,90.000,90.000,90.000],"wear":[0.550,0.550,0.550,0.550],"g":[0.890,0.890,0.890,0.890],"g_plan":0.8796,"c_feel":1.0000,"slides":0,"off_ticks":0},
-{"lap":2,"time_s":93.183,"fuel_kg":NaN,"fuel_per_lap_kg":NaN,"t_mean":[90.000,90.000,90.000,90.000],"t_max":[90.000,90.000,90.000,90.000],"wear":[0.550,0.550,0.550,0.550],"g":[0.890,0.890,0.890,0.890],"g_plan":0.8783,"c_feel":1.0000,"slides":0,"off_ticks":0},
-{"lap":3,"time_s":93.117,"fuel_kg":NaN,"fuel_per_lap_kg":NaN,"t_mean":[90.000,90.000,90.000,90.000],"t_max":[90.000,90.000,90.000,90.000],"wear":[0.550,0.550,0.550,0.550],"g":[0.890,0.890,0.890,0.890],"g_plan":0.8770,"c_feel":1.0000,"slides":0,"off_ticks":0}
-],"wear_end":[0.550,0.550,0.550,0.550],"g_end":[0.890,0.890,0.890,0.890],"fuel_end":NaN,"off_ticks":0,"recovered_delta":0,"slide_events":0}

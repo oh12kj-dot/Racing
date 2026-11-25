@@ -1,3 +1,0 @@
-slowest: task4_4_inactivity/test 73.1 s, task4_5_grid_widen/test 64.3 s, world_ai/test 64.1 s
-binaries 65 + doc-tests; passed 885 failed 0 ignored 204; build 57 s, run 158 s (-j 8)
-ALL PASSED

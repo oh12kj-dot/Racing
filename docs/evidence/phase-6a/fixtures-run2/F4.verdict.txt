@@ -1,7 +1,0 @@
-FIXTURE F4
-PREDICATE F4p.off_track PASS: 0 off-track ticks over the 600 s cold start
-PREDICATE F4p.recovered PASS: recovered_steps delta 0
-INFO (information only, lumped-model limit) F4.axles_75 would be FAIL: first tick with both axle means >= 75 C: Some((19174, 3.3367128258663383)) (tick, laps driven); deadline tick (laps_completed = 3): Some(17484)
-INFO first tick/laps with each wheel >= 75 C (FL FR RL RR; not gated): [Some((25511, 4.45980621711702)), Some((16219, 2.783915967715544)), Some((17257, 2.9255000352826097)), Some((13161, 2.241076199809973))]
-INFO laps 6 ticks 36000 lap-time slope n/a off-track ticks 0 recovered delta 0 fuel end Some(60.426347694563844) wear end [0.028735459170275188, 0.03670264148288608, 0.03438140682177085, 0.042840926152775904] g end [0.9823352684839626, 0.9926592744476043, 0.9929056822521386, 0.9795621594340752] slide events 1 digest 0xdf931049459fca28 wheel lap-means [71.88, 81.13, 80.14, 87.34] axle lap-means (76.51, 83.74)
-VERDICT F4: PASS

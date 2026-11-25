@@ -1,2 +1,0 @@
-e415407 fix: Phase 6C section 18: a lead seen braking is expected to keep braking for 1 s (6A R2 hairpin chain); 6B set 18 of 18 pass; section 19 freezes the seventh acceptance (seeds 0x6C0A_0061..6C, proposal P1 adopted by the user, interim stop and CPU-time perf row preregistered)
-?? .claude/

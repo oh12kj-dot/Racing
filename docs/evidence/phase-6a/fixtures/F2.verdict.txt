@@ -1,5 +1,0 @@
-FIXTURE F2
-PREDICATE F2.consumption PASS: 1.51441 kg/lap in [1.2, 1.7]
-PREDICATE F2.slope FAIL: -0.00251 s/lap in [-0.06, -0.012]
-INFO laps 40 ticks 216000 lap-time slope -0.00251 off-track ticks 0 recovered delta 0 fuel end Some(8.937468878394979) wear end [0.0, 0.0, 0.0, 0.0] g end [1.0, 1.0, 1.0, 1.0] slide events 0 digest 0x4205228d7cd1a0e6 wheel lap-means [60.00, 60.00, 60.00, 60.00] axle lap-means (60.00, 60.00)
-VERDICT F2: FAIL

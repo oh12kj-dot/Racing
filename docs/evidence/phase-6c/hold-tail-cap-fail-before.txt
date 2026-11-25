@@ -1,5 +1,0 @@
-test yielding::tests::a_car_following_behind_is_not_a_reason_to_drop_behind_it ... FAILED
-thread 'yielding::tests::a_car_following_behind_is_not_a_reason_to_drop_behind_it' (19060) panicked at crates\sim-driver\src\yielding.rs:3275:13:
-Overlap after 14 ticks
-test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 340 filtered out; finished in 0.21s
-code: 03cd16e + section 10 (uncommitted), before section 11

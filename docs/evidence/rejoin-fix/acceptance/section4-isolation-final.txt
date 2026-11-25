@@ -1,7 +1,0 @@
-samples 3600 3600
-entries old 3 [(133428, 21, 1), (133529, 20, 1), (214305, 14, 1)]
-entries new 3 [(133435, 21, 1), (133529, 20, 1), (214330, 14, 1)]
-first entry disagreement (old, new): ((133428, 21, 1), (133435, 21, 1))
-first entry-disagreement tick 133428
-first differing sample tick 133440 cars [21]
-last identical sample tick 133380

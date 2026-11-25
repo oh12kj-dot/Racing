@@ -5,7 +5,7 @@
 //! meaning of a band) are preregistered in `phase6a/spec.rs`, committed before any run of this
 //! file. This file only interprets that spec: it builds the World, steps it, evaluates every
 //! predicate (all of them, even after one fails), prints and stores the evidence under
-//! `docs/evidence/phase-6a/fixtures/`, and asserts at the end.
+//! `target/phase-6a-fixtures/`, and asserts at the end.
 //!
 //! Every fixture is `#[ignore]`: run each once, explicitly (see the preregistration document).
 //! The evaluator functions are pure and are checked by ordinary (non-ignored) tests on synthetic

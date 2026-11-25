@@ -1,5 +1,0 @@
-thread 'interaction::tests::a_car_physically_overlapping_ahead_always_bounds_the_speed' (31128) panicked at crates\sim-driver\src\interaction.rs:1421:9:
-assertion `left == right` failed: overlapping laterally now
-  left: false
- right: true
-note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

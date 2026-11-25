@@ -1,5 +1,7 @@
 # DECISIONS.md — Architecture Decision Record
 
+> 2026-11-25: 終わった結果文書・生ログ・一回きりのツールは削除した。本文やコードの注釈が指す文書で `docs/` に無いものは、タグ `pre-cleanup-2026-11-25` にある（`git show pre-cleanup-2026-11-25:docs/<名前>`）。
+
 > **再開するときは先に [`HANDOFF.md`](HANDOFF.md) を読むこと。** 現在地・実装済み API・環境・手順が 1 本にまとまっている。
 
 

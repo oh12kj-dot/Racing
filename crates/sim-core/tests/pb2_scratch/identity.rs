@@ -52,8 +52,6 @@ pub fn abilities() -> Vec<DriverModel> {
 /// run once with `B2_WRITE_EVIDENCE=1 B2_EVIDENCE_DIR=blue-flag-b2-fixtures-v7-run4`.
 pub const WIRING: &str = "Stage C wiring (StageCWiring), see the doc comment";
 
-/// R3 evidence directory below `target/` (the fixtures' own variable).
-pub const R3_EVIDENCE_DIR: &str = "blue-flag-b2-fixtures-v7-run4";
 /// R1/R2 evidence directory below `target/`.
 pub const EVIDENCE_DIR: &str = "task4-9";
 

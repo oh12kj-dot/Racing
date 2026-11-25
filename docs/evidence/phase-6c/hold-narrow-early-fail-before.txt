@@ -1,7 +1,0 @@
-test yielding::tests::past_the_window_the_narrowing_keeps_the_wheels_inside_the_limits ... FAILED
----- yielding::tests::past_the_window_the_narrowing_keeps_the_wheels_inside_the_limits stdout ----
-thread 'yielding::tests::past_the_window_the_narrowing_keeps_the_wheels_inside_the_limits' (35728) panicked at crates\sim-driver\src\yielding.rs:3214:9:
-the wheels were 1.977 m past the limits, 32.8 m from the window's end
-    yielding::tests::past_the_window_the_narrowing_keeps_the_wheels_inside_the_limits
-test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 339 filtered out; finished in 0.45s
-03cd16e

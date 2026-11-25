@@ -1,9 +1,0 @@
-onset | v_start v_end | max|beta| deg (tick) | beta at -10s..-0s every 2s | rear max|alpha| | min-rear usage>=0.97 ticks | owner set | phase set | mode set | throttle0 brake share | last-5s kappa RR
-onset#0 | 46.0 25.2 | 32.8 tick 158637 | beta/2s [3.6, 3.1, 5.6, 7.2, 2.5] | rear a 34.1 front a 9.6 | rear-usage>=.97 ticks 143 front 48 | ['Reference'] ['-'] ['Free'] | mean thr 0.39
-onset#1 | 10.0 31.9 | 15.1 tick 171427 | beta/2s [1.5, 2.9, 0.2, 1.9, 2.1] | rear a 15.7 front a 5.1 | rear-usage>=.97 ticks 114 front 19 | ['Avoidance', 'Scenario', 'SideClearance'] ['-'] ['Avoid', 'Free'] | mean thr 0.57
-onset#2 | 8.5 27.2 | 3.7 tick 171497 | beta/2s [0.1, 0.9, 1.1, 0.9, 1.0] | rear a 4.0 front a 1.5 | rear-usage>=.97 ticks 172 front 19 | ['Avoidance', 'Scenario', 'SideClearance'] ['-', 'Assess'] ['Avoid', 'Free'] | mean thr 0.55
-onset#3 | 13.2 32.7 | 16.8 tick 171959 | beta/2s [5.4, 3.0, 3.9, 2.8, 1.4] | rear a 16.9 front a 5.5 | rear-usage>=.97 ticks 60 front 22 | ['Reference'] ['-'] ['Avoid'] | mean thr 0.58
-onset#4 | 51.8 10.8 | 76.9 tick 172768 | beta/2s [4.5, 4.6, 12.6, 0.7, 27.5] | rear a 76.8 front a 48.8 | rear-usage>=.97 ticks 118 front 107 | ['Reference'] ['-'] ['Avoid', 'Free'] | mean thr 0.2
-onset#5 | 48.2 23.7 | 34.2 tick 176802 | beta/2s [0.9, 3.1, 13.6, 2.5, 19.6] | rear a 35.8 front a 7.4 | rear-usage>=.97 ticks 167 front 37 | ['Reference'] ['-'] ['Free'] | mean thr 0.27
-onset#6 | 22.3 25.3 | 17.7 tick 177690 | beta/2s [3.2, 2.7, 3.5, 2.8, 9.1] | rear a 19.5 front a 7.6 | rear-usage>=.97 ticks 221 front 21 | ['Reference', 'Scenario'] ['-'] ['Avoid', 'Free'] | mean thr 0.46
-onset#7 | 16.5 33.6 | 10.3 tick 179635 | beta/2s [3.7, 6.0, 1.8, 7.3, 3.5] | rear a 10.9 front a 5.3 | rear-usage>=.97 ticks 106 front 0 | ['Reference'] ['-'] ['Free'] | mean thr 0.42

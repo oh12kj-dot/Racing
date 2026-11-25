@@ -1,8 +1,0 @@
-attributable contacts: ticks 43 runs 7
-  tick 102705: attributable contact cars 6-17 depth 0.002 at s=2475.3 (participants ab)
-  tick 102708: attributable contact cars 6-17 depth 0.001 at s=2476.9 (participants ab)
-  tick 102744: attributable contact cars 6-17 depth 0.019 at s=2494.5 (participants ab)
-  tick 102793: attributable contact cars 6-17 depth 0.009 at s=2515.0 (participants ab)
-  tick 102841: attributable contact cars 6-17 depth 0.014 at s=2531.7 (participants ab)
-  tick 103169: attributable contact cars 6-17 depth 0.001 at s=2645.1 (participants ab)
-  tick 103308: attributable contact cars 6-17 depth 0.004 at s=2693.5 (participants ab)

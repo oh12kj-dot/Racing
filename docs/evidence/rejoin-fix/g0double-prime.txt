@@ -1,9 +1,0 @@
-G0'' (docs/rejoin-fix.md 9.4): real Driver, section 9.2 slip regulator (sigma* = max(2.0, 0.30 v); ceiling -0.01/+0.004 per tick; start 0.25; floor 0.32 once reached; max 0.5; Unstick ends only at v > 3). Gravel s 2392, 6 m outside, 30 s. Run once.
-G0' g 0.930 (wear 0.35, T 90) start A straight: 14.0 m in 30 s, final v 0.32, heading at release 0 deg, peak |yaw rate| 1.79 rad/s, episodes 1
-G0' g 0.930 (wear 0.35, T 90) start B full lock, rears spinning: 5.8 m in 30 s, final v 0.15, heading at release -13 deg, peak |yaw rate| 0.78 rad/s, episodes 1
-G0' g 0.752 (wear 0.70, T 49) start A straight: 12.9 m in 30 s, final v 0.01, heading at release 0 deg, peak |yaw rate| 1.40 rad/s, episodes 1
-G0' g 0.752 (wear 0.70, T 49) start B full lock, rears spinning: 2.6 m in 30 s, final v 0.05, heading at release -13 deg, peak |yaw rate| 0.65 rad/s, episodes 1
-G0' g 0.600 (wear 0.90, T 30) start A straight: 11.1 m in 30 s, final v 0.00, heading at release 0 deg, peak |yaw rate| 1.03 rad/s, episodes 1  [report only]
-G0' g 0.600 (wear 0.90, T 30) start B full lock, rears spinning: 2.5 m in 30 s, final v 0.00, heading at release -9 deg, peak |yaw rate| 0.56 rad/s, episodes 1  [report only]
-G0' worst required distance: 2.6 m (need >= 30)
-G0' fails: 2.6 m

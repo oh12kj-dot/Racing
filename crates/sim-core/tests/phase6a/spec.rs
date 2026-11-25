@@ -220,6 +220,5 @@ pub const A6_MAX_S: f64 = 900.0;
 pub const A6_FORCED_G_PLAN: f64 = 1.0;
 pub const A6_DISCRIMINATING_MIN_TICKS: u64 = 1;
 
-/// Evidence directory below the repository root. Run 2 writes to its own directory so the run-1
-/// evidence stays untouched.
-pub const EVIDENCE_DIR: &str = "docs/evidence/phase-6a/fixtures-run2";
+/// Evidence directory below the repository root (not tracked).
+pub const EVIDENCE_DIR: &str = "target/phase-6a-fixtures";
