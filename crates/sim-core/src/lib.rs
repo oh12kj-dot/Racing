@@ -44,7 +44,7 @@ pub use consumables::{
 };
 pub use engagement::{EngagementLog, EngagementLogEntry};
 pub use ground::TrackGround;
-pub use racing_line::{spec_hash, track_hash, RacingLine};
+pub use racing_line::{spec_hash, track_hash, LocalOffsets, RacingLine};
 pub use world::{
     BlueFlagInputError, VehicleEntry, VehicleId, World, WorldError, LAP_MAX_DS, STATIONARY_HOLD,
 };

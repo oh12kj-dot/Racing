@@ -68,7 +68,7 @@ fn model(pace: f64) -> DriverModel {
 fn no_constant_inside_offset_is_faster() {
     // zones: (start of the straight, end of the zone) as in docs/overtaking-v3-prototype.md
     let zones = [(1250.0, 1560.0), (1680.0, 1920.0), (3000.0, 3330.0)];
-    let lap = |offset: f64, zone: usize| -> (Vec<(f64, f64)>, f64, f64) {
+    let lap = |offset: f64, zone: usize| -> (Vec<(f64, f64, f64, f64, f64)>, f64, f64) {
         let mut w = World::new(track());
         w.set_corner_mistakes_enabled(false);
         w.set_flat_out_straights_enabled(true);
@@ -99,7 +99,9 @@ fn no_constant_inside_offset_is_faster() {
             let e = &w.vehicles()[0];
             let s = e.coord.s;
             if e.laps_completed == 2 {
-                trace.push((s, tick as f64 / 60.0));
+                let st = w.vehicles()[0].vehicle.state();
+                let g = st.wheels.iter().map(|x| x.grip_usage).fold(0.0, f64::max);
+                trace.push((s, tick as f64 / 60.0, st.forward_speed(), g, e.coord.t));
                 on = s > a + 150.0 - 180.0 && s < b;
             }
             w.set_lateral_offset_target(VehicleId(0), if on { offset * side } else { 0.0 });
@@ -110,7 +112,7 @@ fn no_constant_inside_offset_is_faster() {
         }
         (trace, a, b)
     };
-    let at = |t: &[(f64, f64)], s: f64| t.iter().find(|x| x.0 >= s).map_or(f64::NAN, |x| x.1);
+    let at = |t: &[(f64, f64, f64, f64, f64)], s: f64| t.iter().find(|x| x.0 >= s).map_or(f64::NAN, |x| x.1);
     for (zi, name) in ["T2", "T3", "hairpin"].iter().enumerate() {
         let (base, a, b) = lap(0.0, zi);
         // the apex: the slowest point of the zone on the line
@@ -131,6 +133,15 @@ fn no_constant_inside_offset_is_faster() {
             let (tr, _, _) = lap(off, zi);
             let d = at(&tr, apex + 300.0) - at(&tr, a - 200.0) - t_base;
             line += &format!(" offset {off}: {d:+.3} s");
+            if std::env::var("S3TRACE").is_ok() {
+                let mut sb = apex - 260.0;
+                while sb < apex + 80.0 {
+                    let x = *base.iter().find(|q| q.0 >= sb).unwrap();
+                    let q = *tr.iter().find(|q| q.0 >= sb).unwrap();
+                    println!("   {name} off {off} s {sb:.0}: v {:.1}/{:.1} grip {:.2}/{:.2} t {:+.1}/{:+.1} time {:+.3}", x.2, q.2, x.3, q.3, x.4, q.4, (q.1 - at(&tr, a - 200.0)) - (x.1 - at(&base, a - 200.0)));
+                    sb += 15.0;
+                }
+            }
         }
         println!("{line}");
     }

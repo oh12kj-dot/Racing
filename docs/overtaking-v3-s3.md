@@ -31,3 +31,24 @@ Not a frozen crate (`sim-core`). Switch `World::set_optimal_lines_enabled` (defa
   hairpin the inside is still faster: the line there is not time-optimal for the driven car (40 m knots against a radius of about 18 m, and the profile, not the driven lap, is optimised).
 - **Row 5 FAIL**: largest distance from the line 1.37 m (A, pace 0.9) and 1.48 m (C, pace 0.4) against 1.3; B 1.11, D 1.13. No excursion.
 - Next (preregistered before it runs, Opus): the polish the design names, coordinate descent on the **driven** time through each heavy zone with finer knots there, judged by rows 4 and 5 again.
+
+## Polish (Opus, preregistered 2026-11-26, before it runs)
+
+- In each heavy zone (T2, T3, hairpin: 200 m before the braking point to 200 m after the apex of the minimum-curvature line) a second cubic B-spline with 10 m knots is added to the line,
+  zero outside the zone. Its knots are found by coordinate descent (steps 0.4, 0.2, 0.1 m) on the **driven** time of the zone (from 200 m before the onset to 300 m after the apex),
+  the mean of paces 0.4, 0.65, 0.9, the car placed rolling 400 m before the zone (S1 tyre, S2 law). A step is kept only if no pace leaves the limits and the largest distance from the line in the zone stays at most 1.3 m.
+- Baked with the global offsets. Then rows 4 and 5 again, rows 1-3 and 6 again. Row 5 outside the zones is not changed by the polish.
+
+## Polish 1 result (2026-11-26): rows 4 and 5 FAIL again
+
+- Driven laps after the polish: A 84.38 / 83.18 / 82.45, B 83.87 / 82.73 / 82.27, C 84.38 / 83.35 / 82.63, D 84.20 / 83.10 / 82.48 (3.0-3.5 s faster than the minimum-curvature line). Rows 1, 2, 3, 6 pass.
+- Row 4: T2 2 m -0.017 s and T3 2 m -0.017 s (one tick, not more: pass), **hairpin 2 m -0.067 s: FAIL** (was -0.150).
+- Row 5: largest distance 1.25-1.68 m: **FAIL**. Where (A, pace 0.65 / 0.9): the hairpin entry +1.5 / +1.4 m (the car does not turn in as tightly as the polished line asks), the kink at s 1050-1100 -1.0 / -1.4 m
+  (outside the polish zones).
+- Trace of row 4 at the hairpin: the speeds are the same; the inside car gains in s 3308-3338 by a shorter path (its centre 4.4 m from the centreline at s 3323 against 3.0 on the line), at a grip use of 1.00 against 0.96.
+  So the line is not the inside-most the car can drive at the apex, and the single-knot descent cannot find a move of the whole entry.
+
+## Design review after two failures (Opus) and polish 2 (preregistered before it runs)
+
+The rows stand. Changes: (1) a fourth zone for the kink (knots 950-1180 m, time 900-1250 m); (2) block moves: the same step on 7, then 3, then 1 consecutive knots; (3) a step is kept only if the
+largest distance in the zone stays at most 1.2 m at every pace (margin for the rest of the lap). Polish from zero, the global offsets unchanged. Then rows 1-6 again.

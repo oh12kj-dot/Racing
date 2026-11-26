@@ -33,6 +33,7 @@ fn base() -> World {
     w.set_flat_out_straights_enabled(std::env::var("CEIL_FLATOUT").is_ok());
     w.set_similarity_tyre_enabled(std::env::var("TYRE_SIM").is_ok());
     w.set_line_tracking_enabled(std::env::var("TRACK_ON").is_ok());
+    w.set_optimal_lines_enabled(std::env::var("OPT_LINES").is_ok());
     w.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
     w
 }

@@ -76,6 +76,7 @@ impl RacingLine {
         params: &VehicleParams,
         step_m: f64,
         offsets: &[f64],
+        local: &[LocalOffsets<'_>],
     ) -> RacingLine {
         let base = Self::generate(track, params, step_m);
         let l = track.length();
@@ -92,7 +93,8 @@ impl RacingLine {
                 let d = (1.0 - f).powi(3) / 6.0 * o(i - 1)
                     + (3.0 * f.powi(3) - 6.0 * f * f + 4.0) / 6.0 * o(i)
                     + (-3.0 * f.powi(3) + 3.0 * f * f + 3.0 * f + 1.0) / 6.0 * o(i + 1)
-                    + f.powi(3) / 6.0 * o(i + 2);
+                    + f.powi(3) / 6.0 * o(i + 2)
+                    + local.iter().map(|z| z.at(s)).sum::<f64>();
                 let (lo, hi) = base.corridor.white_bounds(s);
                 (t0 + d).clamp(lo + 0.3, hi - 0.3)
             },
@@ -121,7 +123,12 @@ impl RacingLine {
             .ok_or_else(|| {
                 format!("no baked line for track {t:#018x} spec {p:#018x} ({})", params.name)
             })?;
-        Ok(Self::with_offsets(track, params, step_m, entry.offsets))
+        let local: Vec<LocalOffsets<'_>> = entry
+            .local
+            .iter()
+            .map(|&(start, step, knots)| LocalOffsets { start, step, knots })
+            .collect();
+        Ok(Self::with_offsets(track, params, step_m, entry.offsets, &local))
     }
 
     /// 生成時のサンプル間隔 [m]（正規化後）。
@@ -174,4 +181,31 @@ pub fn spec_hash(params: &VehicleParams) -> u64 {
     let mut p = params.clone();
     p.tyre.combined_slip = sim_vehicle::CombinedSlip::Similarity;
     format!("{p:?}").bytes().fold(0xCBF2_9CE4_8422_2325, |h, b| fnv(h, u64::from(b)))
+}
+
+/// A cubic B-spline of lateral offsets [m] over one stretch of the lap (the S3 polish of a braking zone):
+/// knot `j` at `start + j step`, zero beyond both ends (`docs/overtaking-v3-s3.md`).
+#[derive(Clone, Copy, Debug)]
+pub struct LocalOffsets<'a> {
+    /// Station of the first knot [m] (not wrapped across the line).
+    pub start: f64,
+    /// Knot spacing [m].
+    pub step: f64,
+    /// Knot values [m].
+    pub knots: &'a [f64],
+}
+
+impl LocalOffsets<'_> {
+    /// The offset at station `s` [m].
+    pub fn at(&self, s: f64) -> f64 {
+        let u = (s - self.start) / self.step;
+        let i = u.floor() as isize;
+        let f = u - i as f64;
+        let n = self.knots.len() as isize;
+        let o = |j: isize| if (0..n).contains(&j) { self.knots[j as usize] } else { 0.0 };
+        (1.0 - f).powi(3) / 6.0 * o(i - 1)
+            + (3.0 * f.powi(3) - 6.0 * f * f + 4.0) / 6.0 * o(i)
+            + (-3.0 * f.powi(3) + 3.0 * f * f + 3.0 * f + 1.0) / 6.0 * o(i + 1)
+            + f.powi(3) / 6.0 * o(i + 2)
+    }
 }
