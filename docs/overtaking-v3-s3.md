@@ -80,3 +80,5 @@ largest distance in the zone stays at most 1.2 m at every pace (margin for the r
 - Standing state (polish 1): rows 1, 2, 3, 6 pass; row 4 hairpin -0.067 s (4 ticks); row 5 1.25-1.68 m against 1.3.
 - Reading of four tries: the line search cannot remove a gap that comes from the driving law: the S2 law drives a different path from the line it is given at the hairpin entry (late turn-in, +1.5 m), and any line moved to match is driven differently again.
   Fixing that is the S2 tracking law (frozen `sim-driver`), and S5 changes the spec and rebakes every line.
+
+- **User decision 2026-11-26: S3 accepted with rows 4 and 5 failing** (polish 1). The steering-law cause stays open for S5 / S6.
