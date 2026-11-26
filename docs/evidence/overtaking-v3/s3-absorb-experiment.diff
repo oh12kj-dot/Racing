@@ -1,0 +1,189 @@
+diff --git a/crates/sim-core/tests/bake_lines.rs b/crates/sim-core/tests/bake_lines.rs
+index 780f6b6..b501881 100644
+--- a/crates/sim-core/tests/bake_lines.rs
++++ b/crates/sim-core/tests/bake_lines.rs
+@@ -317,3 +317,184 @@ fn report() {
+         println!("S3REPORT spec {k}: optimal {:?} | min-curvature {:?}", r.iter().map(|x| (format!("{:.2}", x.0), format!("{:.2}", x.1), x.2)).collect::<Vec<_>>(), b.iter().map(|x| format!("{:.2}", x.0)).collect::<Vec<_>>());
+     }
+ }
++
++/// The third lap with an optional held lateral target `(from, to, metres)`: `(lap, largest distance,
++/// ticks outside, the driven t at every metre of the lap)`.
++fn driven_path(k: usize, line: RacingLine, pace: f64, hold: Option<(f64, f64, f64)>) -> (f64, f64, usize, Vec<f64>) {
++    let mut w = World::new(track());
++    w.set_corner_mistakes_enabled(false);
++    w.set_flat_out_straights_enabled(true);
++    w.set_similarity_tyre_enabled(true);
++    w.set_line_tracking_enabled(true);
++    w.attach_racing_line(line);
++    let race = Rng::from_seed(0x0E20_5000);
++    let s = w.track().wrap_s(w.track().start_finish_s() - 52.0);
++    let t = w.racing_line().unwrap().trajectory().t_at(s);
++    w.spawn_with_driver(sim_core::variants::variant_params(k), s, t, model(pace), sim_core::rng::driver_rng(&race, VehicleId(0)))
++        .expect("spawn");
++    let n = w.track().length().ceil() as usize + 1;
++    let mut path = vec![f64::NAN; n];
++    let (mut start, mut dev, mut out) = (None, 0.0f64, 0usize);
++    for tick in 0..60 * 500u64 {
++        let (lc, s) = (w.vehicles()[0].laps_completed, w.vehicles()[0].coord.s);
++        let target = match hold {
++            Some((a, b, m)) if lc >= 1 && s > a && s < b => m,
++            _ => 0.0,
++        };
++        w.set_lateral_offset_target(VehicleId(0), target);
++        w.step_sim_tick();
++        let e = &w.vehicles()[0];
++        if e.laps_completed == 3 {
++            start.get_or_insert(tick);
++            let tr = w.racing_line().unwrap().trajectory();
++            if hold.is_none() {
++                dev = dev.max((e.coord.t - tr.t_at(e.coord.s)).abs());
++            }
++            out += usize::from(!w.track().is_within_limits(e.coord));
++            let i = (e.coord.s.round() as usize).min(n - 1);
++            path[i] = e.coord.t;
++        }
++        if e.laps_completed == 4 {
++            // fill the metres between samples
++            let mut last = f64::NAN;
++            for x in path.iter_mut() {
++                if x.is_nan() {
++                    *x = last;
++                } else {
++                    last = *x;
++                }
++            }
++            return ((tick - start.unwrap()) as f64 / 60.0, dev, out, path);
++        }
++    }
++    (f64::NAN, dev, out, path)
++}
++
++type Run = (f64, f64, usize, Vec<f64>);
++
++/// S3 polish 3 (`docs/overtaking-v3-s3.md`): the line absorbs the path the car drives, judged on full laps.
++#[test]
++#[ignore = "S3 polish 3 tool: absorbs the driven path into the local offsets of crates/sim-core/src/baked_lines.rs"]
++fn absorb() {
++    let track = track();
++    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/baked_lines.rs");
++    let mut src = std::fs::read_to_string(&path).unwrap();
++    let globals: Vec<Vec<f64>> = src
++        .match_indices("offsets: &[")
++        .map(|(i, m)| {
++            let body = &src[i + m.len()..];
++            body[..body.find(']').unwrap()].split(',').map(|x| x.trim().parse().unwrap()).collect()
++        })
++        .collect();
++    let mut locals_src = Vec::new();
++    for k in 0..sim_core::variants::VARIANT_COUNT {
++        let p = params(k);
++        let g = &globals[k];
++        let build = |zs: &[Vec<f64>]| {
++            let l: Vec<LocalOffsets<'_>> = ZONES.iter().zip(zs).map(|(z, kn)| LocalOffsets { start: z.0, step: LOCAL_STEP_M, knots: kn }).collect();
++            RacingLine::with_offsets(&track, &p, RacingLine::DEFAULT_STEP_M, g, &l)
++        };
++        // the polish-1 locals, sampled at the knots of the four zones
++        let cur = RacingLine::generate_optimal(&track, &p, RacingLine::DEFAULT_STEP_M).unwrap();
++        let glob = RacingLine::with_offsets(&track, &p, RacingLine::DEFAULT_STEP_M, g, &[]);
++        let mut zones: Vec<Vec<f64>> = ZONES
++            .iter()
++            .map(|z| {
++                (0..=((z.1 - z.0) / LOCAL_STEP_M) as usize)
++                    .map(|j| {
++                        let s = z.0 + j as f64 * LOCAL_STEP_M;
++                        ((cur.trajectory().t_at(s) - glob.trajectory().t_at(s)) * 10.0).round() / 10.0
++                    })
++                    .collect()
++            })
++            .collect();
++        let run = |zs: &[Vec<f64>], hold: Option<(usize, f64)>| -> Vec<Run> {
++            std::thread::scope(|sc| {
++                let h: Vec<_> = PACES
++                    .iter()
++                    .map(|&pace| {
++                        let line = build(zs);
++                        let hold = hold.map(|(zi, m)| {
++                            let z = ZONES[zi];
++                            let tr = line.trajectory();
++                            let (mut kmax, mut x) = (0.0f64, z.0);
++                            while x < z.1 {
++                                if tr.curvature_at(x).abs() > kmax.abs() {
++                                    kmax = tr.curvature_at(x);
++                                }
++                                x += 1.0;
++                            }
++                            (z.0 + 20.0, z.1 - 60.0, m * kmax.signum())
++                        });
++                        sc.spawn(move || driven_path(k, line, pace, hold))
++                    })
++                    .collect();
++                h.into_iter().map(|x| x.join().unwrap()).collect()
++            })
++        };
++        let score = |r: &[Run]| -> Option<(f64, f64)> {
++            let dev = r.iter().map(|x| x.1).fold(0.0, f64::max);
++            r.iter().all(|x| x.2 == 0 && x.0.is_finite()).then(|| (r.iter().map(|x| x.0).sum::<f64>() / 3.0, dev))
++        };
++        // move the knots of zone `zi` toward the mean driven path, tapered over 3 knots at each end
++        let absorb_zone = |zs: &mut [Vec<f64>], zi: usize, r: &[Run]| -> f64 {
++            let line = build(zs);
++            let z = ZONES[zi];
++            let n = zs[zi].len();
++            let mut most = 0.0f64;
++            for j in 0..n {
++                let s = z.0 + j as f64 * LOCAL_STEP_M;
++                let d = r.iter().map(|x| x.3[s.round() as usize]).sum::<f64>() / 3.0 - line.trajectory().t_at(s);
++                let taper = (j.min(n - 1 - j) as f64 / 3.0).min(1.0);
++                let step = (d * taper * 10.0).round() / 10.0;
++                zs[zi][j] += step;
++                most = most.max(step.abs());
++            }
++            most
++        };
++        let mut best = score(&run(&zones, None));
++        println!("ABSORB spec {k}: start {best:?}");
++        for zi in 0..ZONES.len() {
++            for m in [0.0, 1.0, 2.0] {
++                let mut zs = zones.clone();
++                let mut r = run(&zs, if m > 0.0 { Some((zi, m)) } else { None });
++                for _ in 0..4 {
++                    if absorb_zone(&mut zs, zi, &r) < 0.05 {
++                        break;
++                    }
++                    r = run(&zs, None);
++                }
++                let sc = score(&run(&zs, None));
++                // kept: within 1.3 m and faster; or, while the best is beyond 1.3 m, closer and not slower by 0.05 s
++                let better = match (sc, best) {
++                    (Some((t, d)), Some((bt, bd))) => (d <= 1.3 && t < bt - 1e-6 && bd <= 1.3) || (bd > 1.3 && d < bd && t <= bt + 0.05),
++                    (Some((_, d)), None) => d <= 1.3,
++                    _ => false,
++                };
++                println!("ABSORB spec {k} zone {zi} inside {m}: {sc:?} kept {better}");
++                if better {
++                    zones = zs;
++                    best = sc;
++                }
++            }
++        }
++        println!("ABSORB spec {k}: end {best:?}");
++        locals_src.push(
++            ZONES
++                .iter()
++                .zip(&zones)
++                .map(|(z, kn)| format!("({:?}, {LOCAL_STEP_M:?}, &[{}])", z.0, kn.iter().map(|x| format!("{x:?}")).collect::<Vec<_>>().join(", ")))
++                .collect::<Vec<_>>()
++                .join(", "),
++        );
++    }
++    while let Some(i) = src.find("local: &[(") {
++        let end = i + src[i..].find("])],").unwrap() + "])],".len();
++        src.replace_range(i..end, "local: &[],");
++    }
++    let mut it = locals_src.into_iter();
++    while let Some(i) = src.find("local: &[],") {
++        src.replace_range(i..i + "local: &[],".len(), &format!("local: &[{}],", it.next().unwrap()));
++    }
++    std::fs::write(&path, src).unwrap();
++}
