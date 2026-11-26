@@ -1725,6 +1725,10 @@ pub fn run(opts: &RunOptions) -> RunResult {
     if std::env::var("PB2_FLATOUT").as_deref() == Ok("1") {
         world.set_flat_out_straights_enabled(true);
     }
+    // Overtaking v3 S4 (F1b): `PB2_PITRETURN = 1` turns the checked pit-exit return on.
+    if std::env::var("PB2_PITRETURN").as_deref() == Ok("1") {
+        world.set_pit_return_check_enabled(true);
+    }
     // Overtaking v3 step 1 (exploration only): `PB2_PHOLD = 1` turns the Pressure hold on
     // (docs/overtaking-v3-step1.md section 5).
     if std::env::var("PB2_PHOLD").as_deref() == Ok("1") {

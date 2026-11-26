@@ -312,6 +312,8 @@ pub struct Driver {
     /// default off.
     tyre_skill_enabled: bool,
     flat_out_straights_enabled: bool,
+    /// Overtaking v3 S4 (F1b): the pit-exit return waits while a car is alongside or closing.
+    pit_return_check_enabled: bool,
     rng_precision: Rng,
     // --- 読み出しキャッシュ ---
     last_intent: DriverIntent,
@@ -405,6 +407,7 @@ impl Driver {
             pressure_hold_enabled: false,
             tyre_skill_enabled: false,
             flat_out_straights_enabled: false,
+            pit_return_check_enabled: false,
             rng_precision: rng.derive("precision"),
             last_intent: DriverIntent {
                 mode: crate::DriverMode::FreeAir,
@@ -475,6 +478,7 @@ impl Driver {
                 obs.track,
                 obs.trajectory,
                 &perceived,
+                self.pit_return_check_enabled.then_some((obs.ego_half_length, obs.ego_half_width)),
             )
         } else {
             None
@@ -1683,6 +1687,12 @@ impl Driver {
     /// power-limited. Default off; off is bitwise the previous driver.
     pub fn set_flat_out_straights_enabled(&mut self, enabled: bool) {
         self.flat_out_straights_enabled = enabled;
+    }
+    /// Overtaking v3 S4 (F1b, `docs/overtaking-v3-s4.md`): when the pit-exit give-way lets go,
+    /// the car keeps its offset while a car on the return side is alongside or closing within
+    /// the return. Default off; off is bitwise the previous driver.
+    pub fn set_pit_return_check_enabled(&mut self, enabled: bool) {
+        self.pit_return_check_enabled = enabled;
     }
     /// Overtaking v3 A1 race run (P6, `docs/overtaking-v3-step4.md`): the gap law also holds in
     /// an avoidance with no lateral target. Default off; off is bitwise the previous driver.

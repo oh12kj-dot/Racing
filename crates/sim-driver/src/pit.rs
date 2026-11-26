@@ -107,6 +107,16 @@ const GIVE_WAY_ROOM_REACH_S: f64 = 6.0;
 /// A give-way holding when the call ends goes on for at most this long [ticks] (Amendment 1 of
 /// the procedure contract).
 const GIVE_WAY_AFTER_CALL_TICKS: u32 = 1200;
+/// Overtaking v3 S4 (F1b): a car this far ahead of the ego beyond the half lengths no longer
+/// blocks the return to the line [m] ...
+const RETURN_AHEAD_MARGIN_M: f64 = 2.0;
+/// ... and a car behind blocks it when it would be alongside within this time [s].
+const RETURN_TIME_S: f64 = GIVE_WAY_PREVIEW_S;
+/// ... and only a car whose body comes within this of the line the return goes to [m].
+const RETURN_SIDE_MARGIN_M: f64 = 0.5;
+/// ... and the offset keeps the bodies of a blocking car and the ego this far apart [m] (the
+/// corridor's side clearance).
+const RETURN_CLEARANCE_M: f64 = 0.6;
 /// Bay tracker look-ahead: `max(MIN, v * TIME)`.
 const AIM_MIN_M: f64 = 4.0;
 const AIM_TIME_S: f64 = 0.6;
@@ -410,6 +420,8 @@ pub(crate) struct PitMachine {
     last_aim: Option<BayAim>,
     give_way_held: bool,
     after_call_ticks: u32,
+    /// The give-way's offset of the previous tick (S4 F1b), 0 when none.
+    last_give_way_offset: f64,
 }
 
 impl PitMachine {
@@ -428,6 +440,7 @@ impl PitMachine {
             last_aim: None,
             give_way_held: false,
             after_call_ticks: 0,
+            last_give_way_offset: 0.0,
         }
     }
 
@@ -476,6 +489,10 @@ impl PitMachine {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
         };
+        if self.phase.is_none() {
+            // A new call: nothing of an earlier give-way carries into it (S4 F1b).
+            self.last_give_way_offset = 0.0;
+        }
         let mut phase = self.phase.unwrap_or_default();
         if phase == PitPhase::Approach {
             self.slow_ticks = if speed.abs() < BOX_STOPPED_MPS {
@@ -554,14 +571,28 @@ impl PitMachine {
 
     /// The exit give-way of this tick (Amendment 2): `None` unless a car is in the way of the
     /// merge. Perception only; it acts through the scenario offset and the speed cap.
+    ///
+    /// `return_check` (overtaking v3 S4, F1b, `docs/overtaking-v3-s4.md`): when the give-way
+    /// lets go, the previous offset is kept while a car on the return side is alongside or would
+    /// be within the return. `false` is bitwise the give-way before.
     pub(crate) fn give_way(
         &mut self,
         cars: impl Iterator<Item = PerceivedCar>,
         track: &Track,
         trajectory: &Trajectory,
         p: &PerceivedSelf,
+        return_check: Option<(f64, f64)>,
     ) -> Option<GiveWay> {
-        let out = self.give_way_now(cars, track, trajectory, p);
+        let out = match return_check {
+            None => self.give_way_now(cars, track, trajectory, p),
+            Some(ego_half) => {
+                let cars: Vec<PerceivedCar> = cars.collect();
+                let base = self.give_way_now(cars.iter().copied(), track, trajectory, p);
+                let out = self.return_guard(cars.iter().copied(), track, trajectory, p, ego_half, base);
+                self.last_give_way_offset = out.map_or(0.0, |g| g.offset);
+                out
+            }
+        };
         self.give_way_held = out.is_some();
         // After the call: until no conflict remains, or the time is up.
         if self.after_call_ticks > 0 {
@@ -623,6 +654,60 @@ impl PitMachine {
             }
         }
         out
+    }
+
+    /// S4 F1b (`docs/overtaking-v3-s4.md`, fix 2): while a car blocks the return, the offset is
+    /// at least side by side with it (limited by the room here) and the car lifts for it; when
+    /// the give-way has let go, the previous offset (narrowed to the room ahead) is kept as well.
+    /// `base` is the give-way of this tick.
+    fn return_guard(
+        &self,
+        cars: impl Iterator<Item = PerceivedCar>,
+        track: &Track,
+        trajectory: &Trajectory,
+        p: &PerceivedSelf,
+        (ego_half_length, ego_half_width): (f64, f64),
+        base: Option<GiveWay>,
+    ) -> Option<GiveWay> {
+        if base.is_none() && self.last_give_way_offset <= 0.0 {
+            return None;
+        }
+        let v = p.speed.max(0.0);
+        let s_now = track.wrap_s(p.s);
+        let line_t = trajectory.t_at(s_now);
+        // The line the return goes to: its lowest `t` over the return.
+        let target_lowest = path_lowest_t(track, trajectory, s_now, v * RETURN_TIME_S);
+        let (mut floor, mut cap) = (f64::NEG_INFINITY, None::<f64>);
+        for c in cars {
+            let hl = ego_half_length + c.half_length;
+            let need = c.t + c.half_width + ego_half_width;
+            let blocks = p.t - c.t >= GIVE_WAY_MERGED_DT_M
+                && need + RETURN_SIDE_MARGIN_M > target_lowest
+                && c.ds <= hl + RETURN_AHEAD_MARGIN_M
+                && c.ds >= -(hl + RETURN_AHEAD_MARGIN_M + (c.s_dot - v).max(0.0) * RETURN_TIME_S);
+            if blocks {
+                floor = floor.max(need + RETURN_CLEARANCE_M - line_t);
+                let lift = (c.s_dot - GIVE_WAY_LIFT_MPS).max(GIVE_WAY_MIN_CAP_MPS);
+                cap = Some(cap.map_or(lift, |x| x.min(lift)));
+            }
+        }
+        if cap.is_none() {
+            return base;
+        }
+        let room_here = track.frame_at(s_now).width_left - line_t;
+        let offset = match base {
+            Some(g) => g.offset,
+            None => (room_here.min(path_least_room(track, trajectory, s_now, v * GIVE_WAY_ROOM_REACH_S)))
+                .clamp(0.0, self.last_give_way_offset),
+        };
+        let cap = match base.and_then(|g| g.cap) {
+            Some(a) => cap.map(|b| a.min(b)),
+            None => cap,
+        };
+        Some(GiveWay {
+            offset: offset.max(floor.min(room_here)).max(0.0),
+            cap,
+        })
     }
 
     /// The lane bypass of this tick (section 7.4). Latched on the standing car.
@@ -1253,23 +1338,23 @@ mod tests {
         // Holding under the call.
         let mut m = machine();
         m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
-        assert!(m.give_way(std::iter::once(behind), &t, tr, &p).is_some());
+        assert!(m.give_way(std::iter::once(behind), &t, tr, &p, None).is_some());
         // The call ends: it goes on.
         m.update(None, &t, (p.s, p.t, p.speed, 0.0));
         assert!(m.give_way_after_call());
-        assert!(m.give_way(std::iter::once(behind), &t, tr, &p).is_some());
+        assert!(m.give_way(std::iter::once(behind), &t, tr, &p, None).is_some());
         // Clear: it ends, and does not come back.
         m.update(None, &t, (p.s, p.t, p.speed, 0.0));
-        assert!(m.give_way(std::iter::empty(), &t, tr, &p).is_none());
+        assert!(m.give_way(std::iter::empty(), &t, tr, &p, None).is_none());
         assert!(!m.give_way_after_call());
         // Time up with a train: at most the bound.
         let mut m = machine();
         m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
-        m.give_way(std::iter::once(behind), &t, tr, &p);
+        m.give_way(std::iter::once(behind), &t, tr, &p, None);
         m.update(None, &t, (p.s, p.t, p.speed, 0.0));
         for _ in 0..GIVE_WAY_AFTER_CALL_TICKS {
             assert!(m.give_way_after_call());
-            m.give_way(std::iter::once(behind), &t, tr, &p);
+            m.give_way(std::iter::once(behind), &t, tr, &p, None);
         }
         assert!(!m.give_way_after_call());
         // Not holding at the end of the call: nothing after it.
@@ -1297,7 +1382,7 @@ mod tests {
         let (tr, p, c) = wide_of_a_car_ahead(&t, 1023.0, 2.0);
         let mut m = machine();
         m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
-        let g = m.give_way(std::iter::once(c), &t, &tr, &p).unwrap();
+        let g = m.give_way(std::iter::once(c), &t, &tr, &p, None).unwrap();
         // Section 18: the line comes nearer the white line ahead, so the offset is the least
         // room over 6 s of road (`GIVE_WAY_ROOM_REACH_S`), below the 2 m here.
         let least = path_least_room(&t, &tr, p.s, p.speed * GIVE_WAY_ROOM_REACH_S);
@@ -1306,10 +1391,10 @@ mod tests {
         // After the call as well: it stays held, and the conflict's end still ends it.
         m.update(None, &t, (p.s, p.t, p.speed, 0.0));
         assert!(m.give_way_after_call());
-        assert!(m.give_way(std::iter::once(c), &t, &tr, &p).is_some());
+        assert!(m.give_way(std::iter::once(c), &t, &tr, &p, None).is_some());
         assert!(m.give_way_after_call());
         let clear = car(8.1, c.t, 52.0);
-        assert!(m.give_way(std::iter::once(clear), &t, &tr, &p).is_none());
+        assert!(m.give_way(std::iter::once(clear), &t, &tr, &p, None).is_none());
         assert!(!m.give_way_after_call());
     }
 
@@ -1320,14 +1405,69 @@ mod tests {
         let (tr, p, c) = wide_of_a_car_ahead(&t, 1023.0, 5.0);
         let mut m = machine();
         m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
-        let g = m.give_way(std::iter::once(c), &t, &tr, &p).unwrap();
+        let g = m.give_way(std::iter::once(c), &t, &tr, &p, None).unwrap();
         assert_eq!(g.offset, GIVE_WAY_OFFSET_M);
         // The line beyond the white line: no offset at all, never a negative one.
         let (tr, mut p, c) = wide_of_a_car_ahead(&t, 1023.0, -1.0);
         p.t += 1.0;
         let c = car(c.ds, c.t + 4.0, c.s_dot);
-        let g = m.give_way(std::iter::once(c), &t, &tr, &p).unwrap();
+        let g = m.give_way(std::iter::once(c), &t, &tr, &p, None).unwrap();
         assert_eq!(g.offset, 0.0);
+    }
+
+    /// S4 row 2 (`docs/overtaking-v3-s4.md`): on the exit road the give-way lets go (no room for
+    /// its offset); with the return check the offset is kept while the return is blocked.
+    #[test]
+    fn s4_the_return_waits_for_a_car_alongside_or_closing() {
+        let t = pit_track();
+        let i = call(true);
+        // in the limit zone, where the give-way gives nothing
+        let tr = Trajectory::linear_for_test(&t, 2.0, 0.0);
+        let mut p = PerceivedSelf::zeroed();
+        p.s = BOX_S - 40.0;
+        p.t = 2.0;
+        p.speed = 50.0;
+        let half = Some((2.3, 1.0));
+        let w = p.t;
+        let held = |c: PerceivedCar, check: Option<(f64, f64)>| {
+            let mut m = machine();
+            m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
+            m.last_give_way_offset = 2.0;
+            m.give_way(std::iter::once(c), &t, &tr, &p, check)
+        };
+        let room = (t.frame_at(p.s).width_left - tr.t_at(p.s))
+            .min(path_least_room(&t, &tr, p.s, p.speed * GIVE_WAY_ROOM_REACH_S));
+        assert!(room > 0.5, "room {room}");
+        // alongside on the return side, 2.5 m away
+        let g = held(car(0.0, w - 2.5, 50.0), half).expect("alongside holds");
+        // fix 2: at least side by side with it (0.6 m between the bodies), and a lift for it
+        let floor = (w - 2.5) + 1.0 + 1.0 + 0.6 - tr.t_at(p.s);
+        assert!((g.offset - room.clamp(0.0, 2.0).max(floor)).abs() < 1e-12, "offset {}", g.offset);
+        assert_eq!(g.cap, Some(45.0));
+        // 20 m behind, closing at 8 m/s
+        assert!(held(car(-20.0, w - 2.5, 58.0), half).is_some());
+        // released: entirely ahead, behind and not closing, on the far side, far from the line
+        assert!(held(car(7.0, w - 2.5, 50.0), half).is_none());
+        assert!(held(car(-20.0, w - 2.5, 50.0), half).is_none());
+        assert!(held(car(0.0, w + 2.5, 50.0), half).is_none());
+        assert!(held(car(0.0, w - 6.0, 50.0), half).is_none());
+        // switch off: as before
+        assert!(held(car(0.0, w - 2.5, 50.0), None).is_none());
+        // after the call: the hold counts as holding, bounded by the 20 s
+        let mut m = machine();
+        m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
+        m.last_give_way_offset = 2.0;
+        let c = car(0.0, w - 2.5, 50.0);
+        assert!(m.give_way(std::iter::once(c), &t, &tr, &p, half).is_some());
+        m.update(None, &t, (p.s, p.t, p.speed, 0.0));
+        for _ in 0..GIVE_WAY_AFTER_CALL_TICKS {
+            assert!(m.give_way_after_call());
+            assert!(m.give_way(std::iter::once(c), &t, &tr, &p, half).is_some());
+        }
+        assert!(!m.give_way_after_call());
+        // a new call starts with nothing held
+        m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
+        assert!(m.give_way(std::iter::once(c), &t, &tr, &p, half).is_none());
     }
 
     #[test]
@@ -1337,7 +1477,7 @@ mod tests {
         let (tr, p, c) = wide_of_a_car_ahead(&t, 300.0, 2.0);
         let mut m = machine();
         m.update(Some(&i), &t, (p.s, p.t, p.speed, 0.0));
-        assert!(m.give_way(std::iter::once(c), &t, &tr, &p).is_none());
+        assert!(m.give_way(std::iter::once(c), &t, &tr, &p, None).is_none());
     }
 
     /// Latches a machine in `Leave` on a standing car 14 m ahead, at `s` in the zone.

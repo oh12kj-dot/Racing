@@ -277,6 +277,7 @@ pub struct World {
     pressure_hold_enabled: bool,
     tyre_skill_enabled: bool,
     flat_out_straights_enabled: bool,
+    pit_return_check_enabled: bool,
     gap_law_braking_avoidance: bool,
     corner_mistakes_enabled: bool,
     /// Consumables (tyre heat/wear, fuel; Phase 6A). `None` (default) leaves the World
@@ -344,6 +345,7 @@ impl World {
             pressure_hold_enabled: true,
             tyre_skill_enabled: true,
             flat_out_straights_enabled: false,
+            pit_return_check_enabled: false,
             gap_law_braking_avoidance: true,
             corner_mistakes_enabled: true,
             consumables: None,
@@ -818,6 +820,16 @@ impl World {
         }
     }
 
+    /// Overtaking v3 S4 (F1b, `docs/overtaking-v3-s4.md`): the pit-exit return waits while a car
+    /// is alongside or closing. Default `false` (bitwise the behaviour before); applies to drivers
+    /// spawned before and after the call.
+    pub fn set_pit_return_check_enabled(&mut self, enabled: bool) {
+        self.pit_return_check_enabled = enabled;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_pit_return_check_enabled(enabled);
+        }
+    }
+
     /// Overtaking v3 A1 (`docs/overtaking-v3-step4.md`): tyre management and reading the wear
     /// in every driver's grip belief. **Default `true`** (the user accepted run a1d, 2026-11-21); `false` is
     /// bitwise the behaviour before.
@@ -1013,6 +1025,7 @@ impl World {
             d.set_pressure_hold_enabled(self.pressure_hold_enabled);
             d.set_tyre_skill_enabled(self.tyre_skill_enabled);
             d.set_flat_out_straights_enabled(self.flat_out_straights_enabled);
+            d.set_pit_return_check_enabled(self.pit_return_check_enabled);
             d.set_gap_law_braking_avoidance_enabled(self.gap_law_braking_avoidance);
             d.set_corner_mistakes_enabled(self.corner_mistakes_enabled);
         }
