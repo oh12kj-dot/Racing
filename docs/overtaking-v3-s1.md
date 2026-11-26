@@ -30,3 +30,4 @@ User OK 2026-11-26 to start Part S. Frozen crate `sim-vehicle`: **APPROVED for t
 - Reported: lap 88.50 / 87.70 / 87.18 off, 87.68 / 86.82 / 86.35 on (pace 0.4 / 0.65 / 0.9); the largest distance outside the line 6.4 / 6.3 / 7.3 m off, 3.8 / 3.5 / 4.8 m on (first corner).
 - Forced on, `test-fast`: 883 passed, 6 failed: three bitwise traces (`frozen_pre_b1_trace`, `refreshed_signals...`, `a_deferred_maneuver...`), `t_core_task4_4_p1...` (hash), `fixture_11` (blue flag fixture),
   `t_core_task4_4_p4_p5...` (offset tracking bands, 0.13 against 0.12 and 1.61 against 1.50). The S5 list.
+- **User decision 2026-11-26: row 3 accepted** with the one point at 0.0101 (a decaying response after the corner exit).
