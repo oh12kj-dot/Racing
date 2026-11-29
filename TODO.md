@@ -4,7 +4,7 @@
 
 # NEXT SONNET TASK
 
-**なし（Opus の契約待ち）。** 次は [設計 §3](docs/overtaking-v3-design.md) の S1（タイヤの式）と S0（ライン追従の原因）。Opus が契約を書いてから実装する。
+**なし（Opus の契約待ち）。** 次は [設計 §3](docs/overtaking-v3-design.md) の S5 再調整（下の一覧）。Opus が契約を書いてから実装する。S1・S2・S4 の凍結クレート変更は未監査（S5 後に 1 回でまとめて監査）。
 
 ## 追い抜き（順番）
 
