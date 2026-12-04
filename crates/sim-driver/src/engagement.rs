@@ -102,6 +102,7 @@ use crate::attack::{
 use crate::decision::DriverMode;
 use crate::interaction::{bumper_gap, conflict_speed, ConflictReq, D0_M, SIDE_CLEARANCE_M};
 use crate::lateral::{GeometryCtx, KnotTable, LateralPath, PathOwner};
+use crate::ownership::{self, OwnEgo, OwnInput, OwnTelemetry, OWN_EVAL_TICKS};
 use crate::perception::{PerceivedCar, PerceivedSelf};
 use crate::planner::{clamp_target, offset_transition_length, OffsetPath};
 use crate::predictive::PredictCtx;
@@ -329,6 +330,9 @@ pub struct EngagementStatus {
     /// `A_str`: the held surplus over the last second of Assess/Pressure (`None` until the second
     /// is full) [m/s].
     pub a_str: Option<f64>,
+    /// Overtaking v3 G2: the latest ownership predictions of a set-up attack (`None` before the
+    /// first one of the attack).
+    pub ownership: Option<OwnTelemetry>,
 }
 
 // ----------------------------------------------------------------- constants
@@ -556,6 +560,8 @@ pub(crate) struct AttackEnv<'a> {
     /// The attacker's risk appetite `r` (Amendment R1): its Q threshold, `v_X` margin and
     /// two-wide extra scale with it.
     pub risk: f64,
+    /// The numbers the ego's own braking plan needs (overtaking v3 G2).
+    pub own: OwnEgo,
 }
 
 /// Everything one machine step reads. All of it is already available to the Driver.
@@ -692,6 +698,8 @@ pub(crate) struct EngagementMachine {
     setup_aborts: VecDeque<f64>,
     /// 6.48 Pt: no set-up commit before this odometer reading.
     setup_blocked_until: f64,
+    /// Overtaking v3 G2: the latest ownership predictions (held for [`OWN_EVAL_TICKS`] ticks).
+    own_last: Option<OwnTelemetry>,
 }
 
 impl EngagementMachine {
@@ -724,6 +732,7 @@ impl EngagementMachine {
             patience: Vec::new(),
             setup_aborts: VecDeque::new(),
             setup_blocked_until: 0.0,
+            own_last: None,
         }
     }
 
@@ -771,6 +780,7 @@ impl EngagementMachine {
             conflict_remaining_m: self.attack.map(|a| a.abort_remaining),
             mirror_seen: self.attack.is_some_and(|a| a.m_seen),
             a_str: self.a_str(),
+            ownership: self.own_last,
         }
     }
 
@@ -1816,6 +1826,37 @@ impl EngagementMachine {
         reason == "-"
     }
 
+    /// Overtaking v3 G2: the ownership predictions for the opponent now, repeated at most every
+    /// [`OWN_EVAL_TICKS`] ticks (in between the last is held). `path` is the ego's lateral path.
+    fn own_refresh(
+        &mut self,
+        i: &EngagementInput<'_>,
+        env: &AttackEnv<'_>,
+        opp: &PerceivedCar,
+        path: Option<&LateralPath>,
+    ) -> OwnTelemetry {
+        if let Some(t) = self.own_last {
+            if t.opponent == opp.id && i.tick.saturating_sub(t.tick) < OWN_EVAL_TICKS {
+                return t;
+            }
+        }
+        let table_and_inp = OwnInput {
+            track: i.track,
+            corridor: env.corridor,
+            pred: env.pred,
+            ego: env.own,
+            ego_s: i.perceived.s,
+            ego_v: i.perceived.speed.max(0.0),
+            ego_half_length: env.ego_half_length,
+            ego_half_width: env.ego_half_width,
+            path,
+            opp,
+        };
+        let t = ownership::evaluate(&table_and_inp, i.tick);
+        self.own_last = Some(t);
+        t
+    }
+
     /// One step of Attack, Alongside, Complete or Abort.
     fn attack_step(&mut self, i: &EngagementInput<'_>, opp: &PerceivedCar) -> Option<Pressure> {
         let (Some(env), Some(mut st)) = (i.attack.as_ref(), self.attack) else {
@@ -1889,6 +1930,14 @@ impl EngagementMachine {
                 self.patience.retain(|e| !(e.0 == opp.id && e.1 == key));
             }
             self.counters.m_reached = self.counters.m_reached.saturating_add(1);
+        }
+        // Overtaking v3 G2 telemetry (no behaviour): the ownership predictions of a set-up attack.
+        if st.setup
+            && st.returned_at.is_none()
+            && matches!(phase, EngagementPhase::Attack | EngagementPhase::Alongside)
+        {
+            let path = env.lateral.map(|(_, p)| p);
+            self.own_refresh(i, env, opp, path.as_ref());
         }
         // The conflict bound `v_X`: waived by Q, re-armed only at a positive bumper gap
         // (`ds > sum_hl`); never again after Complete or once the Abort's checked return has

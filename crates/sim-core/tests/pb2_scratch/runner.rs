@@ -1999,7 +1999,7 @@ pub fn run(opts: &RunOptions) -> RunResult {
     let mut overtake_previous = [None; N];
     if overtake_trace {
         println!("OVERTAKE_CONFIG seed {} foundation {foundation} optimal_lines {optimal_lines} attack {attack_options:?}", opts.seed);
-        println!("OVERTAKE_FIELDS tick ego nearest opponent lap s ds dv speed vfree vgap vsafe safe_car phase decision setup return t dt target conflict_remaining mirror_seen");
+        println!("OVERTAKE_FIELDS tick ego nearest opponent lap s ds dv speed vfree vgap vsafe safe_car phase decision setup return t dt target conflict_remaining mirror_seen own dive_meet dive_apex normal_meet normal_apex");
     }
     let refuse_on = std::env::var("PB2_REFUSE_MAP").is_ok();
     let mut refuse_prev = [[0u32; 14]; N];
@@ -2118,7 +2118,7 @@ pub fn run(opts: &RunOptions) -> RunResult {
                 let (vfree, vgap) = driver.gap_speeds();
                 let (vsafe, safe_car) = driver.safe_bound();
                 println!(
-                    "OVERTAKE {tick} {i} {} {} {} {:.2} {ds:.2} {dv:.2} {speed:.2} {vfree:.2} {vgap:.2} {vsafe:.2} {} {phase:?} {} {} {} {:.2} {dt:.2} {:.2} {:.2} {}",
+                    "OVERTAKE {tick} {i} {} {} {} {:.2} {ds:.2} {dv:.2} {speed:.2} {vfree:.2} {vgap:.2} {vsafe:.2} {} {phase:?} {} {} {} {:.2} {dt:.2} {:.2} {:.2} {} own {:.2} {:.2} {:.2} {:.2}",
                     nearest.map_or(-1, |j| j as i64),
                     opponent.map_or(-1, |j| j as i64),
                     ego.laps_completed,
@@ -2131,6 +2131,10 @@ pub fn run(opts: &RunOptions) -> RunResult {
                     status.target_offset.unwrap_or(f64::NAN),
                     status.conflict_remaining_m.unwrap_or(f64::NAN),
                     status.mirror_seen,
+                    status.ownership.and_then(|o| o.dive).map_or(f64::NAN, |m| m.m_meet),
+                    status.ownership.and_then(|o| o.dive).map_or(f64::NAN, |m| m.m_apex),
+                    status.ownership.and_then(|o| o.normal).map_or(f64::NAN, |m| m.m_meet),
+                    status.ownership.and_then(|o| o.normal).map_or(f64::NAN, |m| m.m_apex),
                 );
             }
         }

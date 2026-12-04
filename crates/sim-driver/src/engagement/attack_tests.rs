@@ -359,6 +359,13 @@ impl<'a> Run<'a> {
                 a_brake: sc.a_brake,
                 tau: TAU,
                 risk: sc.risk,
+                own: crate::ownership::OwnEgo {
+                    braking_skill: 0.5,
+                    skill_plan: 0.9,
+                    speed_scale: 0.97,
+                    flat_out: false,
+                    late_factor: 1.0,
+                },
             }),
         });
         self.tick += 1;

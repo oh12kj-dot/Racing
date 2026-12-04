@@ -27,7 +27,10 @@ use crate::lock_release::LockRelease;
 use crate::model::{DriverModel, DriverModelError, DriverState};
 use crate::perception::{NeighbourTruth, PerceivedGap, PerceivedSelf, Perception};
 use crate::pit::{PitInstruction, PitMachine};
-use crate::planner::{offset_transition_length, tow_factor, FamilyCap, Plan, Planner};
+use crate::ownership::{OwnEgo, OwnTelemetry};
+use crate::planner::{
+    corner_margin, offset_transition_length, pace_scale, tow_factor, FamilyCap, Plan, Planner,
+};
 use crate::predictive::PairExpect;
 use crate::predictive::{LeadModel, PredictCtx, PredictiveStatus, UpdateCtx};
 use crate::rejoin::{Rejoin, RejoinInput};
@@ -268,6 +271,14 @@ pub struct Driver {
     /// gap. Set only by [`Driver::set_attack_commits_enabled`] (default false, bitwise).
     tow_close: bool,
     brake_scale_for_tests: Option<Option<f64>>,
+    /// Overtaking v3 G2 (P row, test hook): evaluate the ownership predictions against this car
+    /// every tick, and keep the first one taken at the braking onset.
+    own_probe_for_tests: Option<u32>,
+    own_probe_last: Option<OwnTelemetry>,
+    own_probe_onset: Option<OwnTelemetry>,
+    /// Test hook: the ego's interaction with other cars is dropped (no gap law, no safety bound),
+    /// while the view and the lead model stay (the prediction reads them).
+    safety_off_for_tests: bool,
     /// The defender's room obligations (Phase 5 A+B, B2).
     room: RoomTracker,
     /// The risk appetite `r` of this driver (Amendment R1), fixed by the model.
@@ -384,6 +395,10 @@ impl Driver {
             script_attack_without_gap_for_tests: false,
             tow_close: false,
             brake_scale_for_tests: None,
+            own_probe_for_tests: None,
+            own_probe_last: None,
+            own_probe_onset: None,
+            safety_off_for_tests: false,
             room: RoomTracker::default(),
             risk,
             lead_model: LeadModel::new(),
@@ -797,6 +812,9 @@ impl Driver {
         if self.script_attack_without_gap_for_tests {
             interaction.lead = None;
         }
+        if self.safety_off_for_tests {
+            interaction = crate::interaction::Interaction::none(a_brake, tau);
+        }
         self.last_p_debug = (
             release_predicted,
             interaction.v_x,
@@ -925,9 +943,60 @@ impl Driver {
                     a_brake,
                     tau,
                     risk: self.risk,
+                    own: OwnEgo {
+                        braking_skill: self.model.braking_skill,
+                        skill_plan: self.planner.plan_skill(&self.model),
+                        speed_scale: corner_margin(&self.model)
+                            .min(pace_scale(&self.model, self.state.confidence)),
+                        flat_out: self.flat_out_straights_enabled,
+                        late_factor: late_braking_factor(self.risk),
+                    },
                 },
             ),
         });
+        // Overtaking v3 G2 (P row, test hook): the ownership predictions against a chosen car,
+        // for a car that is not in an attack. Read-only; changes nothing.
+        if let Some(opp_id) = self.own_probe_for_tests {
+            if view.is_complete() {
+                if let Some(opp) = view.relative_cars(obs.track).find(|c| c.id == opp_id) {
+                    let path = self.planner.lateral_path().map(|(_, p)| p);
+                    let t = crate::ownership::evaluate(
+                        &crate::ownership::OwnInput {
+                            track: obs.track,
+                            corridor: obs.corridor,
+                            pred: &pred_ctx,
+                            ego: OwnEgo {
+                                braking_skill: self.model.braking_skill,
+                                skill_plan: self.planner.plan_skill(&self.model),
+                                speed_scale: corner_margin(&self.model)
+                                    .min(pace_scale(&self.model, self.state.confidence)),
+                                flat_out: self.flat_out_straights_enabled,
+                                late_factor: 1.0,
+                            },
+                            ego_s: perceived.s,
+                            ego_v: perceived.speed.max(0.0),
+                            ego_half_length: obs.ego_half_length,
+                            ego_half_width: obs.ego_half_width,
+                            path: path.as_ref(),
+                            opp: &opp,
+                        },
+                        obs.sim_tick,
+                    );
+                    self.own_probe_last = Some(t);
+                    if self.own_probe_onset.is_none()
+                        && crate::ownership::at_braking_onset(
+                            obs.track,
+                            obs.speed_profile,
+                            s_p,
+                            perceived.speed,
+                            self.model.reaction_time,
+                        )
+                    {
+                        self.own_probe_onset = Some(t);
+                    }
+                }
+            }
+        }
         // 調停（R8）: Avoidance > BlueFlag > Engagement > Scenario。いずれも非活性なら
         // `obs.target_offset_m` がそのまま通る（原則 1 適合・AI 出力の直接操作ではない）。
         let (target_offset, target_owner) = arbitrate_lateral(
@@ -1728,6 +1797,27 @@ impl Driver {
     /// switch's other parts (T, S4, P, the mirror rule) as set.
     pub fn pause_attack_commits_for_tests(&mut self, paused: bool) {
         self.attack_commits_enabled = !paused;
+    }
+
+    /// Overtaking v3 G2 (P row, test hook): evaluate the ownership predictions against car
+    /// `opponent` every tick (`None` stops). Read-only telemetry.
+    #[doc(hidden)]
+    pub fn set_ownership_probe_for_tests(&mut self, opponent: Option<u32>) {
+        self.own_probe_for_tests = opponent;
+        self.own_probe_last = None;
+        self.own_probe_onset = None;
+    }
+
+    /// The latest probe predictions and the first one taken at the braking onset.
+    #[doc(hidden)]
+    pub fn ownership_probe_for_tests(&self) -> (Option<OwnTelemetry>, Option<OwnTelemetry>) {
+        (self.own_probe_last, self.own_probe_onset)
+    }
+
+    /// Test hook: the ego ignores the other cars' safety bounds and gap law (the view is kept).
+    #[doc(hidden)]
+    pub fn set_safety_off_for_tests(&mut self, off: bool) {
+        self.safety_off_for_tests = off;
     }
 
     /// Overtaking v2 6.33 L (test hook): every new lateral transition uses the fast set-up length.

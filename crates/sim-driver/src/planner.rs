@@ -465,6 +465,12 @@ impl Planner {
         self.flat_out = on;
     }
 
+    /// Overtaking v3 G2: the planning skill factor of the braking plan (the factor `skill` of
+    /// the look-ahead, before a mistake's scale).
+    pub(crate) fn plan_skill(&self, model: &DriverModel) -> f64 {
+        lerp(0.80, 1.00, model.braking_skill.clamp(0.0, 1.0)) * (1.0 - BRAKE_SAVE * self.tyre_save)
+    }
+
     pub(crate) fn set_late_braking(&mut self, f: Option<f64>) {
         self.late_braking = f;
     }

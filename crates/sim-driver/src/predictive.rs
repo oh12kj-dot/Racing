@@ -562,6 +562,58 @@ pub(crate) fn lead_trajectory_braking(
     x
 }
 
+/// A lead seen braking harder than this keeps its measured deceleration for a second in the
+/// ownership prediction [m/s^2] (overtaking v3 G2).
+pub(crate) const OWN_BRAKING_DECEL_MPS2: f64 = 2.0;
+
+/// Overtaking v3 G2 (`docs/overtaking-v3-g2.md`, P): the mirror-braking trajectory of the
+/// opponent over `steps` steps of [`PREDICT_STEP_S`] (a longer, separate scan: the 6 s horizon of
+/// [`lead_trajectory_braking`] is not changed). `x[k]` is the arc length travelled at `k dt`.
+/// The expected speed is `min(p_c v_mb, v_acc)` as in [`LeadMode::Mirror`]; a lead seen braking
+/// above [`OWN_BRAKING_DECEL_MPS2`] keeps that measured deceleration for [`T_KEEP_BRAKING_S`]
+/// (its speed is at most `v_c - decel t` then), as [`lead_trajectory_braking`] does in the
+/// normal mode.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn mirror_trajectory_long(
+    ctx: &PredictCtx<'_>,
+    track: &Track,
+    s0: f64,
+    v_c: f64,
+    pace: f64,
+    k_b: f64,
+    decel: f64,
+    steps: usize,
+) -> Vec<f64> {
+    let keep = decel > OWN_BRAKING_DECEL_MPS2;
+    let mut x = vec![0.0; steps + 1];
+    let mut v_acc = v_c.max(0.0);
+    let mut v_cur = v_c.max(0.0);
+    let mut table = MirrorTable {
+        ctx,
+        track,
+        s0,
+        k_b,
+        samples: Vec::new(),
+    };
+    for k in 0..steps {
+        let t = k as f64 * PREDICT_STEP_S;
+        if keep && t < T_KEEP_BRAKING_S {
+            v_acc = v_acc.min((v_c.max(0.0) - decel * t).max(0.0));
+        }
+        let s = track.wrap_s(s0 + x[k]);
+        let v_base = table.v_mb(x[k], v_cur);
+        let v_exp = (pace * v_base).min(v_acc).max(0.0);
+        v_cur = v_exp;
+        x[k + 1] = x[k] + v_exp * PREDICT_STEP_S;
+        let a_acc = ctx
+            .envelope
+            .drive_accel(v_acc, 0.0, 1.0, ctx.trajectory.curvature_at(s))
+            .max(0.0);
+        v_acc += a_acc * PREDICT_STEP_S;
+    }
+    x
+}
+
 /// The smallest predicted bumper gap over the horizon [m] when the ego, now at `ego_s` with
 /// the speed `u`, holds `u` for `tau` and then follows the lower of braking at `a_brake` and
 /// its own profile, against the predicted lead trajectory `xc` (`gap` is the bumper gap now).
