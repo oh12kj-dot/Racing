@@ -110,3 +110,18 @@ Sonnet, effort high. Order:
 4. G2 rows, then the bits checks, then `python -I tools/test-fast.py`.
 
 One commit per step. The results go to `docs/overtaking-v3-g2-result.md`.
+
+## Amendment 1 (Opus, 2026-12-04, after the user's decision)
+
+**User decision 2026-12-04:** the P row is accepted as failing at the hairpin and T3 (bias -5.5 / -8.7 m at the hairpin, -0.4 / -0.6 m at T3;
+[result](overtaking-v3-g2-result.md)). The measured bias is used as a correction, and G2 is judged by its own rows.
+
+The bias comes from the slowest part of a corner, where the car drives faster than its plan (the foundation's tracking defect).
+So the correction is a function of the zone's apex speed `v_a` (the reference profile at `apex_station`), not a per-corner table.
+It holds until S5 fixes the tracking, and S5 re-runs the P row and removes it.
+- Correction added to the predicted `M` (both `m_meet` and `m_apex`): `c(v_a) = b_plan * max(0, 30 - v_a)`, with
+  `b_Normal = 0.34` and `b_Dive = 0.54` [m per m/s]. That is +5.5 / +8.7 m at the hairpin (14.0 m/s) and 0 at T2 (36.8) and T3 (30.0).
+- Sigma of the thresholds: `sigma(v_a) = 2.1 + 0.24 * max(0, 30 - v_a)` [m], i.e. 2.1 m at T2 and T3 and 5.9 m at the hairpin
+  (the measured Dive sigma). `OWN_SIGMA_M` is replaced by this function.
+- Re-check (reported, not a gate): the P row with the correction must give `|median| <= 1 m` per corner. If it does not, the
+  fit is wrong and is re-fitted before G2 runs.
