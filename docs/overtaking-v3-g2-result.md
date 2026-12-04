@@ -170,3 +170,24 @@ further patch was made.
 
 Open for Opus (per the stop rule, no change made): the opponent table works as specified; the ego half does not (a held-up
 warm-up lap, and the free replay is about 30 m short). The criterion `|median| <= 0.3 m` is not loosened.
+
+## Opus review after the third P failure (2026-12-04)
+
+- The learned-table code is reverted (929ad96, d99a4c2). It changed no driving, and the result is kept above.
+- Re-measured without tables (seed 0, hairpin, 0.4 s, `target/pb2-overtake-check/owndbg4.stdout`, perceived delay aligned):
+  the ego's Normal replay is **not** 30 m short.
+  - From the first evaluation it is +7 to +14 m ahead on the straight, because the replay holds 67.8 m/s and the real car
+    dips to 65.5-66.
+  - It is -4 to -9 m behind in the slow exit, because the real car is faster than its plan at 15-19 m/s.
+  - From the braking onset it is +2 to -6 m.
+  - The opponent model was within 1 m from the onset (earlier trace). The 30 m in the table run came from the held-up own
+    table. The opponent table making things 15 m worse, although its speeds match, points to an integration error.
+    Not pursued.
+- What is left of the hairpin bias (-5.5 Normal, -8.7 Dive): the attacker's own speed in the slowest part of the hairpin
+  is above its plan. This is the hairpin tracking defect of the foundation (S2/S3 row 5, accepted as failing). T2 passes,
+  and T3 is 0.4-0.6 m out.
+- **The 0.3 m bias row cannot be met at the hairpin without fixing the foundation's hairpin driving (S5).** Two ways on:
+  (a) the user accepts the P row as failing at the hairpin and T3, with the measured bias kept as a correction
+  (+5.5 m Normal, +8.7 m Dive at the hairpin) and sigma (2-6 m) in the G2 thresholds, and G2 is judged by its own rows
+  (pass share, contacts); or (b) the hairpin tracking is fixed first (part of S5), then P is re-run.
+  Either way the criterion is not loosened here without the user (`CLAUDE.md` §4).
