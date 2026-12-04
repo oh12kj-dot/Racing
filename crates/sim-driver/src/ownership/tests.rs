@@ -239,7 +239,7 @@ fn the_correction_and_sigma_follow_the_apex_speed() {
     assert_eq!(own_correction_m(OwnPlan::Normal, 36.8), 0.0);
     assert_eq!(own_correction_m(OwnPlan::Dive, 30.0), 0.0);
     assert!((own_correction_m(OwnPlan::Normal, 14.0) - 0.34 * 16.0).abs() < 1e-12);
-    assert!((own_correction_m(OwnPlan::Dive, 14.0) - 0.54 * 16.0).abs() < 1e-12);
+    assert!((own_correction_m(OwnPlan::Dive, 14.0) - 0.47 * 16.0).abs() < 1e-12);
     assert!((own_sigma_m(36.8) - 2.1).abs() < 1e-12);
     assert!((own_sigma_m(14.0) - (2.1 + 0.24 * 16.0)).abs() < 1e-12);
 }

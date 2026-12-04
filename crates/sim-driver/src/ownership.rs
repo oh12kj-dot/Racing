@@ -47,8 +47,9 @@ pub const OWN_CORR_V_REF_MPS: f64 = 30.0;
 /// (the P row, `docs/overtaking-v3-g2-result.md`: the attacker drives faster than its plan in the
 /// slowest part of a corner; the foundation's tracking defect, removed by S5).
 pub const OWN_BIAS_NORMAL: f64 = 0.34;
-/// The same for the Dive plan.
-pub const OWN_BIAS_DIVE: f64 = 0.54;
+/// The same for the Dive plan (0.54 with the Dive at the deliverable; refitted to 0.47 with the Dive at the
+/// zone's baked limit, Amendment 2: the hairpin median was +1.11 m).
+pub const OWN_BIAS_DIVE: f64 = 0.47;
 /// Standard deviation of the corrected prediction at a fast apex [m].
 pub const OWN_SIGMA_BASE_M: f64 = 2.1;
 /// Growth of that standard deviation per m/s of apex speed below [`OWN_CORR_V_REF_MPS`] [m per m/s].
