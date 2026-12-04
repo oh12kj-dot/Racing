@@ -191,3 +191,22 @@ warm-up lap, and the free replay is about 30 m short). The criterion `|median| <
   (+5.5 m Normal, +8.7 m Dive at the hairpin) and sigma (2-6 m) in the G2 thresholds, and G2 is judged by its own rows
   (pass share, contacts); or (b) the hairpin tracking is fixed first (part of S5), then P is re-run.
   Either way the criterion is not loosened here without the user (`CLAUDE.md` §4).
+
+## Amendment 1 in the prediction (step A, 2026-12-04)
+
+`ownership.rs`: the predicted `m_meet` and `m_apex` each get `c(v_a) = b_plan max(0, 30 - v_a)` (`b_Normal` 0.34, `b_Dive` 0.54 m per m/s;
+`Full`, which the amendment does not name, takes the Normal slope), `v_a` the reference profile at the apex station. `Ownership` carries
+`sigma(v_a) = 2.1 + 0.24 max(0, 30 - v_a)`; `OWN_SIGMA_M` is replaced by `own_sigma_m`. P row re-run (same flags, 480 runs, log
+`target/pb2-overtake-check/prow-corr.stdout`), corrected prediction against the realised `m_apex`:
+
+| corner | plan | median [m] | mean [m] | sigma [m] | re-check `|median| <= 1 m` |
+|---|---|---|---|---|---|
+| T2 | Normal | -0.00 | -0.14 | 1.75 | yes |
+| T2 | Dive | -0.11 | -0.64 | 2.13 | yes |
+| T3 | Normal | -0.42 | +0.00 | 2.04 | yes |
+| T3 | Dive | -0.61 | -0.15 | 1.99 | yes |
+| hairpin | Normal | -0.10 | -0.31 | 4.65 | yes |
+| hairpin | Dive | -0.08 | -0.50 | 5.88 | yes |
+| all | Normal / Dive | -0.07 / -0.20 | -0.15 / -0.43 | 3.10 / 3.79 | yes |
+
+The fit holds: no re-fit. The original 0.3 m row stays failing at T3 (0.42 / 0.61) by the user decision.

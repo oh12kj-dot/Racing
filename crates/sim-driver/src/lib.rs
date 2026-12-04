@@ -64,7 +64,7 @@ pub use grip_belief::{CompoundBrief, DEG_PER_LAP_NOMINAL};
 pub use interaction::{GapLaw, Interaction, Lead};
 pub use lateral::{LateralPath, PathOwner, SettlingPath};
 pub use model::{DriverModel, DriverModelError, DriverState};
-pub use ownership::{apex_station, OwnTelemetry, Ownership, K_C, OWN_SIGMA_M};
+pub use ownership::{apex_station, own_correction_m, own_sigma_m, OwnPlan, OwnTelemetry, Ownership, K_C};
 pub use perception::{NeighbourTruth, PerceivedCar, PerceivedGap, PerceivedSelf, Perception};
 pub use pit::{PitInstruction, PitPhase};
 pub use planner::{OffsetPath, Plan, PlanOffset, Planner};

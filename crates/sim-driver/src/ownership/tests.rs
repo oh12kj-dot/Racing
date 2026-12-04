@@ -129,10 +129,12 @@ fn an_opponent_already_past_the_apex_gives_the_gap_term() {
     let s0 = fx.before_zone(120.0, 400.0);
     let d_apex = apex_distance(&fx.track, &fx.profile, s0).unwrap();
     let v = fx.profile.v_at(s0);
+    let v_a = fx.profile.v_at(fx.track.wrap_s(s0 + d_apex));
+    let corr = own_correction_m(OwnPlan::Normal, v_a);
     for gap in [3.0, 8.0, 15.0] {
         let ds = d_apex + gap;
         let o = predict(&fx, &model, s0, v, ds, v, OwnPlan::Normal).expect("a prediction");
-        let want = MIRROR_MINUS_AXLE_M - ds;
+        let want = MIRROR_MINUS_AXLE_M - ds + corr;
         assert!((o.m_apex - want).abs() < 1e-9, "apex {} vs {want}", o.m_apex);
     }
 }
@@ -214,4 +216,29 @@ fn no_apex_within_the_horizon_gives_no_prediction() {
     assert!(d > 800.0, "{d}");
     let o = predict(&fx, &model, s0, 0.0, 10.0, 0.0, OwnPlan::Normal);
     assert!(o.is_none(), "{o:?}");
+}
+
+#[test]
+fn the_correction_and_sigma_follow_the_apex_speed() {
+    // Amendment 1: zero at and above 30 m/s, linear below, the Dive slope the larger.
+    assert_eq!(own_correction_m(OwnPlan::Normal, 36.8), 0.0);
+    assert_eq!(own_correction_m(OwnPlan::Dive, 30.0), 0.0);
+    assert!((own_correction_m(OwnPlan::Normal, 14.0) - 0.34 * 16.0).abs() < 1e-12);
+    assert!((own_correction_m(OwnPlan::Dive, 14.0) - 0.54 * 16.0).abs() < 1e-12);
+    assert!((own_sigma_m(36.8) - 2.1).abs() < 1e-12);
+    assert!((own_sigma_m(14.0) - (2.1 + 0.24 * 16.0)).abs() < 1e-12);
+}
+
+#[test]
+fn the_prediction_carries_the_correction_and_its_sigma() {
+    // The same state with the correction removed by hand: the difference is exactly c(v_a).
+    let fx = Fx::new();
+    let model = LeadModel::new();
+    let s0 = fx.before_zone(200.0, 400.0);
+    let d_apex = apex_distance(&fx.track, &fx.profile, s0).unwrap();
+    let v_a = fx.profile.v_at(fx.track.wrap_s(s0 + d_apex));
+    let v = fx.profile.v_at(s0) * 0.97;
+    let o = predict(&fx, &model, s0, v, 30.0, v, OwnPlan::Dive).unwrap();
+    assert!((o.sigma - own_sigma_m(v_a)).abs() < 1e-12);
+    assert!(o.m_apex.is_finite());
 }

@@ -39,9 +39,36 @@ pub const K_C: f64 = 0.9;
 pub const OWN_HORIZON_S: f64 = 10.0;
 /// Steps over the horizon.
 const OWN_STEPS: usize = (OWN_HORIZON_S / PREDICT_STEP_S + 0.5) as usize;
-/// The standard deviation of the prediction error of the Dive plan at the apex [m] (the P row,
-/// `docs/overtaking-v3-g2-result.md`); the Go threshold is `(1 - r) OWN_SIGMA_M`.
-pub const OWN_SIGMA_M: f64 = 0.8;
+/// Apex speed [m/s] above which the prediction needs no correction (Amendment 1 of
+/// `docs/overtaking-v3-g2.md`).
+pub const OWN_CORR_V_REF_MPS: f64 = 30.0;
+/// Bias of the predicted `M` per m/s of apex speed below [`OWN_CORR_V_REF_MPS`], Normal plan [m per m/s]
+/// (the P row, `docs/overtaking-v3-g2-result.md`: the attacker drives faster than its plan in the
+/// slowest part of a corner; the foundation's tracking defect, removed by S5).
+pub const OWN_BIAS_NORMAL: f64 = 0.34;
+/// The same for the Dive plan.
+pub const OWN_BIAS_DIVE: f64 = 0.54;
+/// Standard deviation of the corrected prediction at a fast apex [m].
+pub const OWN_SIGMA_BASE_M: f64 = 2.1;
+/// Growth of that standard deviation per m/s of apex speed below [`OWN_CORR_V_REF_MPS`] [m per m/s].
+pub const OWN_SIGMA_SLOPE: f64 = 0.24;
+
+/// Correction added to the predicted `M` (`m_meet` and `m_apex`) for the apex speed `v_a`:
+/// `b_plan max(0, 30 - v_a)`. `Full` (braking as hard as it can) takes the Normal slope (not
+/// fitted separately; the smaller of the two).
+pub fn own_correction_m(plan: OwnPlan, v_a: f64) -> f64 {
+    let b = match plan {
+        OwnPlan::Dive => OWN_BIAS_DIVE,
+        OwnPlan::Normal | OwnPlan::Full => OWN_BIAS_NORMAL,
+    };
+    b * (OWN_CORR_V_REF_MPS - v_a).max(0.0)
+}
+
+/// The standard deviation of the corrected prediction at an apex of speed `v_a` [m]
+/// (`2.1 + 0.24 max(0, 30 - v_a)`); the Go threshold is `(1 - r) sigma`.
+pub fn own_sigma_m(v_a: f64) -> f64 {
+    OWN_SIGMA_BASE_M + OWN_SIGMA_SLOPE * (OWN_CORR_V_REF_MPS - v_a).max(0.0)
+}
 /// Ego evaluations are repeated at most every this many ticks; in between the last is held.
 pub const OWN_EVAL_TICKS: u64 = 6;
 /// Point of no return: the attacker braking as hard as it can from now still has the meet at or
@@ -58,6 +85,8 @@ pub struct Ownership {
     pub m_meet: f64,
     /// `M` when the first car reaches the apex.
     pub m_apex: f64,
+    /// The standard deviation of the prediction at this apex [m] ([`own_sigma_m`]).
+    pub sigma: f64,
 }
 
 impl Ownership {
@@ -349,6 +378,7 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
     }
     let ego_s = track.wrap_s(inp.ego_s);
     let d_apex_ego = apex_distance(track, pred.profile, ego_s)?;
+    let v_a = pred.profile.v_at(track.wrap_s(ego_s + d_apex_ego));
     let d_apex_opp = d_apex_ego - opp.ds;
     let s_opp = track.wrap_s(ego_s + opp.ds);
 
@@ -416,9 +446,12 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
             if m_meet.is_none() && meets(k) {
                 m_meet = Some(m_at(k));
             }
+            // Amendment 1: the correction for the attacker's speed above its plan in the slow part.
+            let corr = own_correction_m(plan, v_a);
             return Some(Ownership {
-                m_meet: m_meet.unwrap_or(m_apex),
-                m_apex,
+                m_meet: m_meet.unwrap_or(m_apex) + corr,
+                m_apex: m_apex + corr,
+                sigma: own_sigma_m(v_a),
             });
         }
         if m_meet.is_none() && meets(k) {
