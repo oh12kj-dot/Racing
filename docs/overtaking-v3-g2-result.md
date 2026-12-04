@@ -389,3 +389,27 @@ race 3: 2 / 15 / 2, race 10: 7 / 2 / 5, race 12: 7 / 2 / 3; total 20 / 32 / 14.
   - Confirms the defect: in at least 80 % of no-Go evaluations the meet is the first step inside the window, the separation is
     already below reach, and `M` is within 0.3 m of -6.7.
   - Falsifier: the meet comes later, with the separation falling from reach or more.
+
+### The registered `m_meet` measurement (2026-12-05; logs `target/pb2-overtake-check/meetdbg-{T2,T3}.stdout`, all Dive evaluations)
+
+| | T2 | T3 |
+|---|---|---|
+| evaluations | 2406 | 1405 |
+| meet at the first step inside the window | 36 % | 82 % |
+| ... and `M` within 0.3 m of -6.7 and separation below reach | 23 % | 55 % |
+| median (separation - reach) at window entry | +0.16 m | -0.18 m |
+| corridor clamp active | 1 % | 1 % |
+
+- **The registered confirmation (at least 80 %) is not met.** It is partly confirmed at T3. At T2 most meets are later, with
+  separation falling from above reach: real turn-in conflicts, some with `M` > 0.
+- What it shows: with the 3 m inside offset, `reach` (2.66-2.80 m) and the lead's `t_shift` (about +0.2 m toward the inside)
+  leave -0.2 to +0.2 m. The attacker is laterally in or at the edge of the lead's path when it closes in. The clamp is not the cause.
+
+**Opus decision (G2 amendment 3).** With ownership on:
+- The set-up offset is `max(I_INSIDE_OFFSET_M, sign * t_shift + reach + 0.3 m)`, clamped to the corridor, so that the attacker
+  lines up clear of the lead's body.
+- The meet is the first step inside the window at which the separation **falls** below reach. A separation already below reach
+  at entry is in-path: refuse, decision `offset_insufficient`.
+- Dive limit at T3: 1.15 (the prototype's value) until a re-bake with a higher cap finds a real limit.
+- Harness: bucket by the realised gap at the lead's braking onset.
+- Then G1 by design §4.4. G2-1, G2-2 and G2-4 are judged together with G1. G2-3 and the bit checks stay as they are.
