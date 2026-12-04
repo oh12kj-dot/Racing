@@ -758,6 +758,8 @@ struct OwnCorner {
     /// The braking point of the zone (the last station before the apex from which the reference
     /// speed falls to it).
     zone_start: f64,
+    /// The baked dive limit of the zone for spec 0 (Amendment 2; 1.00 without the foundation).
+    dive_f: f64,
 }
 
 impl OwnCorner {
@@ -805,7 +807,16 @@ impl OwnCorner {
         while (1..=8).any(|k| prof.v_at(w.track().wrap_s(zone_start - 5.0 * f64::from(k))) > prof.v_at(zone_start) + 1e-6) {
             zone_start -= 5.0;
         }
-        OwnCorner { name, on, off_s, sign: b.signum(), apex_s, solo, zone_start }
+        // The baked limit of the zone: the heavy zone of this apex, spec 0 on its line.
+        let dive_f = {
+            let spec = sim_core::variants::variant_params(0);
+            let zones = sim_driver::heavy_braking_zones(w.track(), prof);
+            match (sim_core::dive_limits(w.track(), &spec, sim_vehicle::CombinedSlip::Similarity, line), zones.iter().find(|z| (z.apex - apex_s).abs() < 1.0)) {
+                (Ok(l), Some(z)) => l.factor(z.key),
+                _ => 1.0,
+            }
+        };
+        OwnCorner { name, on, off_s, sign: b.signum(), apex_s, solo, zone_start, dive_f }
     }
 
     /// The solo speed and lateral position at `s`.
@@ -877,8 +888,8 @@ struct PRun {
 }
 
 /// The P row: the follower scripted 3 m to the inside from `on - 60`, blind to the lead's safety
-/// bounds (its view and lead model stay), braking normally or, `dive`, at the deliverable from its
-/// braking onset (brake scale 1.0). The lead holds its line and is blind. The prediction taken at the
+/// bounds (its view and lead model stay), braking normally or, `dive`, at the zone's baked limit from its
+/// braking onset (brake scale `c.dive_f`; Amendment 2). The lead holds its line and is blind. The prediction taken at the
 /// onset against the `M` realised at the apex.
 fn p_run(c: &OwnCorner, gap: f64, seed: u64, dive: bool) -> Option<PRun> {
     let par = sim_core::variants::variant_params(0);
@@ -887,10 +898,15 @@ fn p_run(c: &OwnCorner, gap: f64, seed: u64, dive: bool) -> Option<PRun> {
     own_spawn(&mut w, c, gap, seed);
     let (lead, fol) = (VehicleId(0), VehicleId(1));
     w.set_blind_for_tests(lead, true);
+    let limits = sim_core::dive_limits(w.track(), &par, sim_vehicle::CombinedSlip::Similarity, w.racing_line().unwrap());
     {
         let d = w.driver_mut_for_tests(fol).unwrap();
         d.set_safety_off_for_tests(true);
         d.set_ownership_probe_for_tests(Some(0));
+        // The Dive plan and its prediction at the zone's baked limit (Amendment 2).
+        if let Ok(l) = &limits {
+            d.set_dive_limits(l.clone());
+        }
     }
     let (mut real_apex, mut real_meet, mut contact) = (None, None, false);
     let mut tick_n = 0u64;
@@ -902,7 +918,7 @@ fn p_run(c: &OwnCorner, gap: f64, seed: u64, dive: bool) -> Option<PRun> {
         let onset = w.driver(fol).unwrap().ownership_probe_for_tests().1.is_some();
         w.driver_mut_for_tests(fol)
             .unwrap()
-            .set_brake_scale_for_tests(if dive && onset { Some(1.0) } else { None });
+            .set_brake_scale_for_tests(if dive && onset { Some(c.dive_f) } else { None });
         w.step_sim_tick();
         let (a, b) = (&w.vehicles()[0], &w.vehicles()[1]);
         let (sa, sb) = (a.coord.s, b.coord.s);

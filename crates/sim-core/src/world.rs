@@ -267,6 +267,9 @@ pub struct World {
     /// with Assess/Pressure, the room obligation, REJOIN and the safety layers only.
     /// `set_attack_commits_enabled(true)` restores the commit (Phase 5 fixtures, studies).
     attack_options: AttackOptions,
+    /// Overtaking v3 G2 Amendment 2: the baked dive limits that no car could be given (a hash mismatch: its
+    /// track, spec, tyre or line has no entry). Such a car dives with 1.00 in every zone.
+    dive_limit_errors: Vec<String>,
     /// The tyres' combined slip for every vehicle (`docs/overtaking-v3-s1.md`); `Scaled` default.
     combined_slip: CombinedSlip,
     /// Overtaking v3 S2 (`docs/overtaking-v3-s2.md`): drivers follow their line by the measured
@@ -340,6 +343,7 @@ impl World {
             last_aero_wakes: Vec::new(),
             traffic_avoidance_enabled: true,
             attack_options: AttackOptions::default(),
+            dive_limit_errors: Vec::new(),
             combined_slip: CombinedSlip::Scaled,
             line_tracking_enabled: false,
             optimal_lines_enabled: false,
@@ -761,6 +765,46 @@ impl World {
         for driver in self.drivers.iter_mut().flatten() {
             driver.set_attack_options(options);
         }
+        if options.ownership {
+            for i in 0..self.drivers.len() {
+                self.install_dive_limits(i);
+            }
+        }
+    }
+
+    /// Overtaking v3 G2 Amendment 2: gives car `i` the baked dive limits of its track, spec, tyre and line.
+    /// A car without an entry (a hash mismatch) is recorded in [`World::dive_limit_errors`] and dives with
+    /// 1.00 in every zone.
+    fn install_dive_limits(&mut self, i: usize) {
+        if self.drivers.get(i).is_none_or(|d| d.is_none()) {
+            return;
+        }
+        let line = match self.car_line.get(i).copied().flatten() {
+            Some(k) => Some(&self.spec_lines[k].1),
+            None => self.racing_line.as_ref(),
+        };
+        let Some(line) = line else { return };
+        let limits = match crate::dive_limits(
+            &self.track,
+            self.vehicles[i].vehicle.params(),
+            self.combined_slip,
+            line,
+        ) {
+            Ok(l) => l,
+            Err(e) => {
+                self.dive_limit_errors.push(e);
+                sim_driver::DiveLimits::default()
+            }
+        };
+        if let Some(d) = self.drivers[i].as_mut() {
+            d.set_dive_limits(limits);
+        }
+    }
+
+    /// The baked dive limits no car could be given (empty when every car has its table): a hash mismatch of
+    /// the track, spec, tyre or line. Meant for harnesses to assert on.
+    pub fn dive_limit_errors(&self) -> &[String] {
+        &self.dive_limit_errors
     }
 
     /// Enables S1-S4 for an opt-in evaluation. Call before attaching lines and spawning.
@@ -779,6 +823,11 @@ impl World {
         self.combined_slip = if enabled { CombinedSlip::Similarity } else { CombinedSlip::Scaled };
         for e in &mut self.vehicles {
             e.vehicle.set_combined_slip(self.combined_slip);
+        }
+        if self.attack_options.ownership {
+            for i in 0..self.drivers.len() {
+                self.install_dive_limits(i);
+            }
         }
         self.refresh_handling();
     }
@@ -926,6 +975,9 @@ impl World {
         let id = self.push_entry(vehicle, coord, Some(driver));
         self.car_line[id.0] = spec_line;
         self.car_pit_line[id.0] = pit_line;
+        if self.attack_options.ownership {
+            self.install_dive_limits(id.0);
+        }
         if let Some((name, envelope, capacity_kg)) = family_spec {
             self.car_family[id.0] =
                 Some(self.ensure_family(name, &envelope, capacity_kg, spec_line));

@@ -69,6 +69,7 @@ fn ego_params() -> OwnEgo {
         speed_scale: 0.97,
         flat_out: false,
         late_factor: 1.0,
+        dive_f: 1.0,
     }
 }
 
@@ -96,6 +97,20 @@ fn predict(
     v_opp: f64,
     plan: OwnPlan,
 ) -> Option<Ownership> {
+    predict_with(fx, model, s, v, ds, v_opp, plan, ego_params())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn predict_with(
+    fx: &Fx,
+    model: &LeadModel,
+    s: f64,
+    v: f64,
+    ds: f64,
+    v_opp: f64,
+    plan: OwnPlan,
+    ego: OwnEgo,
+) -> Option<Ownership> {
     let pred = PredictCtx {
         model,
         profile: &fx.profile,
@@ -108,7 +123,7 @@ fn predict(
             track: &fx.track,
             corridor: &fx.corridor,
             pred: &pred,
-            ego: ego_params(),
+            ego,
             ego_s: s,
             ego_v: v,
             ego_half_length: HL,
@@ -241,4 +256,22 @@ fn the_prediction_carries_the_correction_and_its_sigma() {
     let o = predict(&fx, &model, s0, v, 30.0, v, OwnPlan::Dive).unwrap();
     assert!((o.sigma - own_sigma_m(v_a)).abs() < 1e-12);
     assert!(o.m_apex.is_finite());
+}
+
+#[test]
+fn the_dive_plan_follows_its_zones_baked_factor() {
+    let fx = Fx::new();
+    let model = LeadModel::new();
+    let s0 = fx.before_zone(200.0, 400.0);
+    let v = fx.profile.v_at(s0) * 0.97;
+    let get = |dive_f: f64, plan: OwnPlan| {
+        let ego = OwnEgo { dive_f, ..ego_params() };
+        predict_with(&fx, &model, s0, v, 14.0 + 2.0 * HL, v, plan, ego).expect("a prediction")
+    };
+    // A higher limit brakes later and owns more at the apex; the factor is the Dive's alone.
+    let (d100, d115, d130) = (get(1.00, OwnPlan::Dive), get(1.15, OwnPlan::Dive), get(1.30, OwnPlan::Dive));
+    assert!(d115.m_apex > d100.m_apex + 0.5, "{d115:?} {d100:?}");
+    assert!(d130.m_apex > d115.m_apex, "{d130:?} {d115:?}");
+    assert_eq!(get(1.30, OwnPlan::Normal), get(1.00, OwnPlan::Normal), "the Normal plan ignores the factor");
+    assert_eq!(get(1.30, OwnPlan::Full), get(1.00, OwnPlan::Full), "the Full plan ignores the factor");
 }

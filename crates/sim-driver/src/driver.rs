@@ -276,6 +276,7 @@ pub struct Driver {
     own_probe_for_tests: Option<u32>,
     own_probe_last: Option<OwnTelemetry>,
     own_probe_onset: Option<OwnTelemetry>,
+    own_probe_zones: Option<Vec<crate::dive_limits::HeavyZone>>,
     /// Test hook: the ego's interaction with other cars is dropped (no gap law, no safety bound),
     /// while the view and the lead model stay (the prediction reads them).
     safety_off_for_tests: bool,
@@ -396,6 +397,7 @@ impl Driver {
             tow_close: false,
             brake_scale_for_tests: None,
             own_probe_for_tests: None,
+            own_probe_zones: None,
             own_probe_last: None,
             own_probe_onset: None,
             safety_off_for_tests: false,
@@ -956,6 +958,8 @@ impl Driver {
                             .min(pace_scale(&self.model, self.state.confidence)),
                         flat_out: self.flat_out_straights_enabled,
                         late_factor: late_braking_factor(self.risk),
+                        // The engagement replaces it with the zone's baked limit.
+                        dive_f: crate::dive_limits::DIVE_FACTOR_DEFAULT,
                     },
                 },
             ),
@@ -978,6 +982,13 @@ impl Driver {
                                     .min(pace_scale(&self.model, self.state.confidence)),
                                 flat_out: self.flat_out_straights_enabled,
                                 late_factor: 1.0,
+                                dive_f: probe_dive_factor(
+                                    &mut self.own_probe_zones,
+                                    &self.engagement,
+                                    obs.track,
+                                    obs.speed_profile,
+                                    s_p,
+                                ),
                             },
                             ego_s: perceived.s,
                             ego_v: perceived.speed.max(0.0),
@@ -1118,9 +1129,11 @@ impl Driver {
         };
         // Amendment R1: late braking on the attack line (Attack and Alongside only) scales the
         // planning decel, never `v_cap`. `None` outside an attack, bitwise.
-        // Overtaking v3 G2: the dive brakes at the planner's cap (factor `1 / skill_plan`).
-        let late = if self.engagement.dive_braking() {
-            Some(1.0 / self.planner.plan_skill(&self.model))
+        // Overtaking v3 G2 Amendment 2: the dive plans at the zone's baked limit (the planner's
+        // `mistake_brake_scale` path); the late-braking factor does not apply while diving.
+        self.planner.set_dive_brake_scale(self.engagement.dive_brake_scale());
+        let late = if self.engagement.dive_brake_scale().is_some() {
+            None
         } else {
             self.engagement
                 .belief()
@@ -1809,6 +1822,11 @@ impl Driver {
         self.attack_commits_enabled = !paused;
     }
 
+    /// The baked dive factors of this car's zones (set by the world with the ownership switch).
+    pub fn set_dive_limits(&mut self, limits: crate::dive_limits::DiveLimits) {
+        self.engagement.set_dive_limits(limits);
+    }
+
     /// Overtaking v3 G2 (P row, test hook): evaluate the ownership predictions against car
     /// `opponent` every tick (`None` stops). Read-only telemetry.
     #[doc(hidden)]
@@ -1916,6 +1934,25 @@ pub(crate) fn arbitrate_lateral(
         (None, Some(t), _) => (t, PathOwner::BlueFlag),
         (None, None, Some(t)) => (t, PathOwner::Engagement),
         (None, None, None) => (scenario, PathOwner::Scenario),
+    }
+}
+
+/// The Dive factor of the zone whose apex is next ahead of `s` (the P row probe; the zones of the
+/// profile are found once).
+fn probe_dive_factor(
+    zones: &mut Option<Vec<crate::dive_limits::HeavyZone>>,
+    engagement: &crate::engagement::EngagementMachine,
+    track: &sim_track::Track,
+    profile: &sim_line::SpeedProfile,
+    s: f64,
+) -> f64 {
+    let zones = zones.get_or_insert_with(|| crate::dive_limits::heavy_braking_zones(track, profile));
+    let Some(apex) = crate::ownership::apex_station(track, profile, s) else {
+        return crate::dive_limits::DIVE_FACTOR_DEFAULT;
+    };
+    match zones.iter().find(|z| track.signed_delta_s(z.apex, apex).abs() < 1.0) {
+        Some(z) => engagement.dive_factor(z.key),
+        None => crate::dive_limits::DIVE_FACTOR_DEFAULT,
     }
 }
 

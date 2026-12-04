@@ -242,6 +242,56 @@ fn late_braking_scales_the_planning_decel_only() {
     assert!(late <= v_cap, "v_cap is untouched");
 }
 
+/// G2 Amendment 2: the dive plans at the zone's baked limit (`dive_brake_scale`). `None` is bitwise
+/// the plain plan; a factor beyond the planning skill raises the braking-reach bound, and is not capped
+/// at the deliverable decel (the late-braking cap does not apply to it).
+#[test]
+fn the_dive_scale_plans_beyond_the_deliverable_decel_and_none_is_bitwise() {
+    let fx = Fx::new();
+    // The braking look-ahead's bound at the station `s` (full speed there).
+    let bound = |s: f64, dive: Option<f64>| {
+        let intent = crate::DriverIntent {
+            mode: crate::DriverMode::FreeAir,
+            target_gap: 0.6,
+            avoidance: None,
+        };
+        let perceived = crate::perception::PerceivedSelf {
+            s,
+            t: fx.trajectory.t_at(s),
+            speed: fx.profile.v_at(s),
+            within_limits: true,
+            ..crate::perception::PerceivedSelf::zeroed()
+        };
+        let mut pl = Planner::new();
+        pl.set_dive_brake_scale(dive);
+        let _ = pl.update(
+            &intent,
+            &perceived,
+            &fx.trajectory,
+            &fx.corridor,
+            &fx.profile,
+            &fx.track,
+            &fx.envelope,
+            &crate::DriverModel::balanced(),
+            0.7,
+            &crate::Interaction::none(8.0, 0.4),
+            &crate::GapLaw { h: 0.6 },
+            0.0,
+        );
+        pl.free_parts()[2]
+    };
+    // A station at which the look-ahead binds (inside the braking distance of a heavy zone).
+    let s = (0..(fx.track.length() / 5.0) as usize)
+        .map(|k| k as f64 * 5.0)
+        .find(|&s| bound(s, None) < fx.profile.v_at(s) - 3.0)
+        .expect("a station where the look-ahead binds");
+    let (plain, d100, d115, d130) = (bound(s, None), bound(s, Some(1.00)), bound(s, Some(1.15)), bound(s, Some(1.30)));
+    assert_eq!(plain.to_bits(), bound(s, None).to_bits());
+    assert!(d100 >= plain, "the deliverable at skill 1.0 reaches at least the balanced plan: {d100} {plain}");
+    assert!(d115 > d100 && d130 > d115, "{d100} {d115} {d130}");
+    assert!(d130 <= fx.profile.v_at(s), "v_cap is untouched");
+}
+
 /// The two-wide threshold shrinks by 0.7 m at `r = 1` and is bitwise at `r = 0`.
 #[test]
 fn the_two_wide_threshold_follows_the_attackers_risk() {

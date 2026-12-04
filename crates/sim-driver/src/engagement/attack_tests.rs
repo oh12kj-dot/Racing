@@ -365,6 +365,7 @@ impl<'a> Run<'a> {
                     speed_scale: 0.97,
                     flat_out: false,
                     late_factor: 1.0,
+                    dive_f: 1.0,
                 },
             }),
         });
@@ -1786,13 +1787,13 @@ fn go_needs_the_threshold_z_sigma_and_the_dive_only_when_normal_does_not_own() {
                 assert_eq!((c.ownership_go, c.ownership_no_go), (0, 1));
                 // `v_X` is armed at once, nothing is waived and the dive is off.
                 assert!(r.m.attack.unwrap().armed && r.m.conflict().is_some(), "case {k}");
-                assert_eq!((r.m.ownership_waiver(), r.m.dive_braking()), (None, false));
+                assert_eq!((r.m.ownership_waiver(), r.m.dive_brake_scale().is_some()), (None, false));
             }
             _ => {
                 assert_eq!((c.ownership_go, c.ownership_no_go), (1, 0));
                 assert_eq!(c.ownership_go_dive, u32::from(want == "go_dive"));
                 assert_eq!(r.m.ownership_waiver(), Some(1), "case {k}");
-                assert_eq!(r.m.dive_braking(), want == "go_dive", "case {k}");
+                assert_eq!(r.m.dive_brake_scale().is_some(), want == "go_dive", "case {k}");
                 // `v_X` stays disarmed through the waiver.
                 assert!(r.m.conflict().is_none(), "case {k}");
             }
@@ -1817,8 +1818,31 @@ fn go_needs_the_threshold_z_sigma_and_the_dive_only_when_normal_does_not_own() {
     hold(&mut r, pred(5.0, 5.0), pred(5.0, 5.0), pred(5.0, 5.0));
     r.step(&sc);
     assert_eq!(own_of(&r), OwnPhase::Off);
-    assert_eq!((r.m.ownership_waiver(), r.m.dive_braking()), (None, false));
+    assert_eq!((r.m.ownership_waiver(), r.m.dive_brake_scale().is_some()), (None, false));
     assert_eq!(r.m.status().counters.ownership_go, 0);
+}
+
+#[test]
+fn the_dive_brakes_at_the_baked_limit_of_its_zone_and_at_one_without_an_entry() {
+    let fx = Fx::new();
+    let s = fx.onset_station(2.0, 14.0, 0);
+    // The attack's zone key is 7 (`own_run`).
+    for (entries, want) in [(vec![(7, 1.17), (9, 1.03)], 1.17), (vec![(9, 1.03)], 1.00), (vec![], 1.00)] {
+        let (mut r, sc) = own_run(&fx, true, OwnPhase::Pending, s, 12.0);
+        r.m.set_dive_limits(crate::dive_limits::DiveLimits::new(entries));
+        hold(&mut r, pred(0.2, 0.2), pred(1.5, 1.5), pred(-9.0, -9.0));
+        r.step(&sc);
+        assert_eq!(own_of(&r).label(), "go_dive");
+        assert_eq!(r.m.dive_brake_scale(), Some(want));
+        assert_eq!(r.m.status().dive_brake_scale, Some(want));
+    }
+    // No Go with the dive: no scale, whatever the table says.
+    let (mut r, sc) = own_run(&fx, true, OwnPhase::Pending, s, 12.0);
+    r.m.set_dive_limits(crate::dive_limits::DiveLimits::new(vec![(7, 1.17)]));
+    hold(&mut r, pred(0.2, 0.2), pred(0.0, 0.0), pred(-9.0, -9.0));
+    r.step(&sc);
+    assert_eq!(own_of(&r).label(), "no_go");
+    assert_eq!(r.m.dive_brake_scale(), None);
 }
 
 #[test]
@@ -1875,7 +1899,7 @@ fn the_give_up_before_the_point_of_no_return_rearms_v_x_and_aborts() {
         // `v_X` is re-armed; the waivers are gone; the patience counts it like a turn-in abort.
         assert!(r.m.attack.unwrap().armed && r.m.conflict().is_some());
         assert!(!r.m.attack.unwrap().ti_abort);
-        assert_eq!((r.m.ownership_waiver(), r.m.dive_braking()), (None, false));
+        assert_eq!((r.m.ownership_waiver(), r.m.dive_brake_scale().is_some()), (None, false));
         assert_eq!((r.m.patience.len(), r.m.setup_aborts.len()), (1, 1));
         assert_eq!(c.aborts_turn_in, 0);
     }

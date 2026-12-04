@@ -1847,6 +1847,8 @@ pub fn run(opts: &RunOptions) -> RunResult {
     } else {
         spawn_grid_varied(&mut world, &coords, opts.seed, &models);
     }
+    // Overtaking v3 G2 Amendment 2: every car has its baked dive limits (a hash mismatch is an error).
+    assert!(world.dive_limit_errors().is_empty(), "{:?}", world.dive_limit_errors());
     let reaction_times: Vec<f64> = models.iter().map(|m| m.reaction_time).collect();
     let mut rc = RaceControl::new(&reaction_times, race_config());
     rc.try_transition(RaceState::Gridded).unwrap();

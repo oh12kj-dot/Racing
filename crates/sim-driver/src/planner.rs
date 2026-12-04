@@ -361,6 +361,9 @@ pub struct Planner {
     /// Overtaking v3 A2 (`docs/overtaking-v3-step5.md`): a late-braking corner mistake scales
     /// the planned braking above the deliverable (`None`: bitwise the previous planner).
     mistake_brake_scale: Option<f64>,
+    /// Overtaking v3 G2 Amendment 2: the dive plans this zone at the baked limit factor times the
+    /// deliverable decel (the `mistake_brake_scale` path; the larger of the two when both are set).
+    dive_brake_scale: Option<f64>,
     /// Overtaking v3 A2: an over-slowed corner caps the target at this share of the planned
     /// speed (`None`: bitwise the previous planner).
     mistake_speed_scale: Option<f64>,
@@ -443,6 +446,11 @@ impl Planner {
     /// Overtaking v3 A2: whether either mistake scale is set.
     pub(crate) fn mistake_scales_set(&self) -> bool {
         self.mistake_speed_scale.is_some() || self.mistake_brake_scale.is_some()
+    }
+
+    /// Overtaking v3 G2 Amendment 2: see `dive_brake_scale`.
+    pub(crate) fn set_dive_brake_scale(&mut self, scale: Option<f64>) {
+        self.dive_brake_scale = scale;
     }
 
     /// Overtaking v3 A2: see `mistake_brake_scale`.
@@ -754,6 +762,9 @@ impl Planner {
         // deliverable, beyond the driver's own skill (the car arrives too fast).
         if let Some(f) = self.mistake_brake_scale {
             skill = f;
+        }
+        if let Some(f) = self.dive_brake_scale {
+            skill = self.mistake_brake_scale.map_or(f, |m| m.max(f));
         }
         // 先読み区間長は直線制動（κ = 0）能力で決める（有限に保つため）。
         let a_ref = (deliverable_brake_decel(envelope, v, 0.0, model.braking_skill, 1.0) * skill)

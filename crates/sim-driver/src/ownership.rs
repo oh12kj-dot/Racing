@@ -12,7 +12,8 @@
 //! * the **ego** from its perceived `s` and speed, its own pace scale and its own plan on its own
 //!   path (the Planner's braking look-ahead, replayed): [`OwnPlan::Normal`] at the planning decel
 //!   (skill factor and the attack's late-braking factor, as the Planner has them), [`OwnPlan::Dive`]
-//!   at the Planner's late-braking cap (the deliverable decel at skill 1.0).
+//!   at the zone's baked limit factor times the deliverable decel (Amendment 2: the Planner's
+//!   `mistake_brake_scale` path, no cap).
 //!
 //! `m_meet` is `M` at the first step at which the two paths, at their own stations, are closer than
 //! the bodies and the side clearance while the cars are longitudinally near; `m_apex` is `M` when
@@ -116,7 +117,7 @@ pub struct OwnTelemetry {
 pub enum OwnPlan {
     /// Braking at the planning decel (skill factor and the late-braking factor of the attack).
     Normal,
-    /// Braking at the Planner's late-braking cap: the deliverable decel at skill 1.0.
+    /// Braking at the zone's baked limit: `dive_f` times the deliverable decel.
     Dive,
     /// Braking as hard as the car can from now on (the point-of-no-return predicate).
     Full,
@@ -135,6 +136,9 @@ pub(crate) struct OwnEgo {
     pub flat_out: bool,
     /// The late-braking factor of the Normal plan inside an attack (`1 + 0.05 r`).
     pub late_factor: f64,
+    /// The Dive plan's braking skill: the baked limit of the zone (Amendment 2 of
+    /// `docs/overtaking-v3-g2.md`, [`crate::dive_limits`]); `1.0` is the deliverable decel.
+    pub dive_f: f64,
 }
 
 /// Everything one prediction reads.
@@ -253,6 +257,15 @@ impl<'a> EgoLong<'a> {
         deliverable_brake_decel(self.inp.pred.envelope, v, self.kappa_path(s), 1.0, 1.0)
     }
 
+    /// The plan's braking skill: the Planner's own, or the baked limit of the zone for the Dive (the
+    /// Planner's `mistake_brake_scale` path).
+    fn skill(&self) -> f64 {
+        match self.plan {
+            OwnPlan::Dive => self.inp.ego.dive_f,
+            _ => self.inp.ego.skill_plan,
+        }
+    }
+
     fn sample(&mut self, j: usize) -> (f64, f64) {
         let i = self.inp;
         while self.table.len() <= j {
@@ -272,7 +285,7 @@ impl<'a> EgoLong<'a> {
             };
             let kappa_i = if i.path.is_some() { kappa_path_i } else { kappa_ref_i };
             let a_i = (deliverable_brake_decel(env, v_i, kappa_i, i.ego.braking_skill, 1.0)
-                * i.ego.skill_plan)
+                * self.skill())
                 .max(A_BRAKE_FLOOR);
             self.table.push((v_i, a_i));
         }
@@ -307,15 +320,15 @@ impl<'a> EgoLong<'a> {
             i.ego.speed_scale
         };
         let v_free = v_cap * scale;
-        let skill = i.ego.skill_plan;
+        let skill = self.skill();
         let a_ref = (deliverable_brake_decel(env, v, 0.0, i.ego.braking_skill, 1.0) * skill)
             .max(A_BRAKE_FLOOR);
         let horizon = braking_horizon(v, a_ref);
-        // Late braking: `Some(f)` scales the planning decel and caps it at the deliverable now.
+        // Late braking: `Some(f)` scales the planning decel and caps it at the deliverable now. The
+        // Dive plans at its skill (the baked limit) with no cap, as the Planner does with a scale set.
         let late = match self.plan {
             OwnPlan::Normal => (i.ego.late_factor != 1.0).then_some(i.ego.late_factor),
-            OwnPlan::Dive => Some(1.0 / skill),
-            OwnPlan::Full => None,
+            OwnPlan::Dive | OwnPlan::Full => None,
         };
         let a_deliv = late.map(|_| self.a_cap(v, s));
         let mut v_horizon = v_cap;
@@ -347,7 +360,11 @@ impl<'a> EgoLong<'a> {
         let mut v = v0.max(0.0);
         for k in 0..steps {
             let s = i.track.wrap_s(self.s0 + x[k]);
-            let a_brake = self.a_cap(v, s);
+            // The Dive brakes at what it plans (the limit factor times the deliverable).
+            let a_brake = match self.plan {
+                OwnPlan::Dive => self.a_cap(v, s) * i.ego.dive_f.max(1.0),
+                _ => self.a_cap(v, s),
+            };
             let v_t = match self.plan {
                 OwnPlan::Full => 0.0,
                 _ => self.target(x[k], v),

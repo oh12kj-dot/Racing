@@ -356,6 +356,9 @@ pub struct EngagementStatus {
     /// Overtaking v3 G2: the Dive plan's `(m_meet, m_apex)` of the latest Position check (the set-up
     /// commit), refused or not.
     pub own_position: Option<(f64, f64)>,
+    /// Overtaking v3 G2 Amendment 2: the planner's braking skill while the dive brakes this tick (the
+    /// zone's baked limit); `None` outside the dive.
+    pub dive_brake_scale: Option<f64>,
 }
 
 /// Where a set-up attack is in the ownership logic of G2 (`docs/overtaking-v3-g2.md`).
@@ -764,8 +767,11 @@ pub(crate) struct EngagementMachine {
     ownership: bool,
     /// The opponent against whom the waivers of a Go attack hold this tick (set by the attack step).
     own_waiver: Option<u32>,
-    /// The planner brakes at its late-braking cap this tick (the dive).
-    own_dive: bool,
+    /// The planner's braking skill while diving this tick: the zone's baked limit (Amendment 2 of
+    /// `docs/overtaking-v3-g2.md`), `None` outside the dive.
+    own_dive: Option<f64>,
+    /// The baked dive factors of this car's zones.
+    dive_limits: crate::dive_limits::DiveLimits,
     /// The latest Position check: the Dive plan's `(m_meet, m_apex)`.
     own_position: Option<(f64, f64)>,
 }
@@ -803,7 +809,8 @@ impl EngagementMachine {
             own_last: None,
             ownership: false,
             own_waiver: None,
-            own_dive: false,
+            own_dive: None,
+            dive_limits: crate::dive_limits::DiveLimits::default(),
             own_position: None,
         }
     }
@@ -831,9 +838,19 @@ impl EngagementMachine {
         self.own_waiver
     }
 
-    /// The planner brakes at its late-braking cap this tick (a Go attack with the dive).
-    pub(crate) fn dive_braking(&self) -> bool {
+    /// The planner's braking skill this tick while a Go attack dives: the zone's baked limit.
+    pub(crate) fn dive_brake_scale(&self) -> Option<f64> {
         self.own_dive
+    }
+
+    /// The baked dive factors of this car's zones.
+    pub(crate) fn set_dive_limits(&mut self, limits: crate::dive_limits::DiveLimits) {
+        self.dive_limits = limits;
+    }
+
+    /// The dive factor of the braking zone `key` (1.00 without a baked entry).
+    pub(crate) fn dive_factor(&self, key: i64) -> f64 {
+        self.dive_limits.factor(key)
     }
 
     pub(crate) fn set_pressure_hold(&mut self, on: bool) {
@@ -883,6 +900,7 @@ impl EngagementMachine {
             ownership: self.own_last,
             own_phase: self.attack.map(|a| a.own),
             own_position: self.own_position,
+            dive_brake_scale: self.own_dive,
         }
     }
 
@@ -923,7 +941,7 @@ impl EngagementMachine {
         self.target = None;
         self.abort_cap = None;
         self.own_waiver = None;
-        self.own_dive = false;
+        self.own_dive = None;
         self.decision = "no_lead";
         self.setup_decision = "-";
         self.return_decision = "-";
@@ -1843,7 +1861,7 @@ impl EngagementMachine {
                     track,
                     corridor: env.corridor,
                     pred: env.pred,
-                    ego: env.own,
+                    ego: OwnEgo { dive_f: self.dive_limits.factor(zone_key), ..env.own },
                     ego_s: i.perceived.s,
                     ego_v: i.perceived.speed.max(0.0),
                     ego_half_length: env.ego_half_length,
@@ -1969,6 +1987,7 @@ impl EngagementMachine {
         env: &AttackEnv<'_>,
         opp: &PerceivedCar,
         path: Option<&LateralPath>,
+        zone_key: i64,
     ) -> OwnTelemetry {
         if let Some(t) = self.own_last {
             if t.opponent == opp.id && i.tick.saturating_sub(t.tick) < OWN_EVAL_TICKS {
@@ -1979,7 +1998,7 @@ impl EngagementMachine {
             track: i.track,
             corridor: env.corridor,
             pred: env.pred,
-            ego: env.own,
+            ego: OwnEgo { dive_f: self.dive_limits.factor(zone_key), ..env.own },
             ego_s: i.perceived.s,
             ego_v: i.perceived.speed.max(0.0),
             ego_half_length: env.ego_half_length,
@@ -2075,7 +2094,7 @@ impl EngagementMachine {
             && matches!(phase, EngagementPhase::Attack | EngagementPhase::Alongside)
         {
             let path = env.lateral.map(|(_, p)| p);
-            let t = self.own_refresh(i, env, opp, path.as_ref());
+            let t = self.own_refresh(i, env, opp, path.as_ref(), st.zone_key);
             let past = |a: f64| track.signed_delta_s(s, a) <= 0.0
                 || track.signed_delta_s(track.wrap_s(s + ds), a) <= 0.0;
             let body_overlap = ds.abs() < sum_hl && lateral_gap < env.ego_half_width + opp_hw;
@@ -2152,7 +2171,7 @@ impl EngagementMachine {
                     } else if !body_overlap {
                         own_waive = true;
                         self.own_waiver = Some(opp.id);
-                        self.own_dive = dive;
+                        self.own_dive = dive.then(|| self.dive_limits.factor(st.zone_key));
                     }
                 }
             }
