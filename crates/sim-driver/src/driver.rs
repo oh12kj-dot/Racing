@@ -27,6 +27,7 @@ use crate::lock_release::LockRelease;
 use crate::model::{DriverModel, DriverModelError, DriverState};
 use crate::perception::{NeighbourTruth, PerceivedGap, PerceivedSelf, Perception};
 use crate::pit::{PitInstruction, PitMachine};
+use crate::observed::{ObservedSpeeds, OBS_RANGE_M};
 use crate::ownership::{OwnEgo, OwnTelemetry};
 use crate::planner::{
     corner_margin, offset_transition_length, pace_scale, tow_factor, FamilyCap, Plan, Planner,
@@ -274,6 +275,8 @@ pub struct Driver {
     /// Overtaking v3 G2 (P row, test hook): evaluate the ownership predictions against this car
     /// every tick, and keep the first one taken at the braking onset.
     own_probe_for_tests: Option<u32>,
+    /// The speeds observed per station (ownership prediction telemetry; nothing drives from it).
+    observed: ObservedSpeeds,
     own_probe_last: Option<OwnTelemetry>,
     own_probe_onset: Option<OwnTelemetry>,
     /// Test hook: the ego's interaction with other cars is dropped (no gap law, no safety bound),
@@ -395,6 +398,7 @@ impl Driver {
             script_attack_without_gap_for_tests: false,
             tow_close: false,
             brake_scale_for_tests: None,
+            observed: ObservedSpeeds::default(),
             own_probe_for_tests: None,
             own_probe_last: None,
             own_probe_onset: None,
@@ -485,6 +489,17 @@ impl Driver {
                 .observe_traffic(&raw, perceived.s, obs.track)
         };
         let view_fresh = fresh_view.is_complete();
+        // The speeds this driver perceives, per station (G2 prediction; read-only telemetry).
+        self.observed
+            .observe_ego(obs.track, perceived.s, perceived.speed);
+        if view_fresh {
+            for c in fresh_view.cars() {
+                let ds = obs.track.signed_delta_s(perceived.s, c.s);
+                if ds > 0.0 && ds <= OBS_RANGE_M {
+                    self.observed.observe_opp(obs.track, c.id, c.s, c.s_dot);
+                }
+            }
+        }
         let v_p = perceived.speed.max(0.0);
         // 不完全なスナップショットは最後の完全な view を保持し（定速の推測航法、最長 1.0 s）、
         // それを超えたら知覚速度で速度目標を頭打ちにする（監査 N3。fail-open の是正）。
@@ -951,6 +966,7 @@ impl Driver {
                         flat_out: self.flat_out_straights_enabled,
                         late_factor: late_braking_factor(self.risk),
                     },
+                    observed: Some(&self.observed),
                 },
             ),
         });
@@ -979,6 +995,7 @@ impl Driver {
                             ego_half_width: obs.ego_half_width,
                             path: path.as_ref(),
                             opp: &opp,
+                            observed: Some(&self.observed),
                         },
                         obs.sim_tick,
                     );
@@ -1806,6 +1823,18 @@ impl Driver {
         self.own_probe_for_tests = opponent;
         self.own_probe_last = None;
         self.own_probe_onset = None;
+    }
+
+    /// The speeds this driver has observed (the ego's own and the cars it followed).
+    #[doc(hidden)]
+    pub fn observed_speeds_for_tests(&self) -> &ObservedSpeeds {
+        &self.observed
+    }
+
+    /// Replaces the observed speeds (test hook: a warm-up lap recorded elsewhere).
+    #[doc(hidden)]
+    pub fn set_observed_speeds_for_tests(&mut self, observed: ObservedSpeeds) {
+        self.observed = observed;
     }
 
     /// The latest probe predictions and the first one taken at the braking onset.

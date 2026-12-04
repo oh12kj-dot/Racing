@@ -96,6 +96,20 @@ fn predict(
     v_opp: f64,
     plan: OwnPlan,
 ) -> Option<Ownership> {
+    predict_observed(fx, model, s, v, ds, v_opp, plan, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn predict_observed(
+    fx: &Fx,
+    model: &LeadModel,
+    s: f64,
+    v: f64,
+    ds: f64,
+    v_opp: f64,
+    plan: OwnPlan,
+    observed: Option<&ObservedSpeeds>,
+) -> Option<Ownership> {
     let pred = PredictCtx {
         model,
         profile: &fx.profile,
@@ -115,6 +129,7 @@ fn predict(
             ego_half_width: HW,
             path: None,
             opp: &car,
+            observed,
         },
         plan,
     )
@@ -214,4 +229,85 @@ fn no_apex_within_the_horizon_gives_no_prediction() {
     assert!(d > 800.0, "{d}");
     let o = predict(&fx, &model, s0, 0.0, 10.0, 0.0, OwnPlan::Normal);
     assert!(o.is_none(), "{o:?}");
+}
+
+/// A record of constant speed `v` along `[from, to]` (ego's own, `opp` = car 1's).
+fn record(tr: &Track, obs: &mut ObservedSpeeds, from: f64, to: f64, v_ego: Option<f64>, v_opp: Option<f64>) {
+    let mut s = from;
+    while s <= to {
+        if let Some(v) = v_ego {
+            obs.observe_ego(tr, s, v);
+        }
+        if let Some(v) = v_opp {
+            obs.observe_opp(tr, 1, s, v);
+        }
+        s += 3.0;
+    }
+}
+
+#[test]
+fn an_observed_entry_replaces_the_model_at_its_station() {
+    // Both cars observed at one constant speed through the zone: they stay a constant gap apart,
+    // so `M` is the gap term although both models would brake for the corner (and differently).
+    let fx = Fx::new();
+    let model = LeadModel::new();
+    let s0 = fx.before_zone(200.0, 400.0);
+    let v = fx.profile.v_at(s0) * 0.97;
+    let d_apex = apex_distance(&fx.track, &fx.profile, s0).unwrap();
+    let ds = 20.0;
+    let mut obs = ObservedSpeeds::default();
+    record(&fx.track, &mut obs, s0 - 10.0, s0 + d_apex + 400.0, Some(v), Some(v));
+    let model_only = predict(&fx, &model, s0, v, ds, v, OwnPlan::Normal).unwrap();
+    let seen = predict_observed(&fx, &model, s0, v, ds, v, OwnPlan::Normal, Some(&obs)).unwrap();
+    let gap_term = MIRROR_MINUS_AXLE_M - ds;
+    assert!((seen.m_apex - gap_term).abs() < 1e-6, "{seen:?} vs gap term {gap_term}");
+    assert!((model_only.m_apex - gap_term).abs() > 0.05, "the models differ from the table: {model_only:?}");
+    // Opponent observed only: the ego keeps its replay, so it brakes and the opponent does not.
+    let mut opp_only = ObservedSpeeds::default();
+    record(&fx.track, &mut opp_only, s0 - 10.0, s0 + d_apex + 400.0, None, Some(v));
+    let o = predict_observed(&fx, &model, s0, v, ds, v, OwnPlan::Normal, Some(&opp_only)).unwrap();
+    assert!(o.m_apex < model_only.m_apex - 1.0, "a faster opponent owns more: {o:?} vs {model_only:?}");
+}
+
+#[test]
+fn a_station_without_an_entry_falls_back_to_the_models() {
+    let fx = Fx::new();
+    let model = LeadModel::new();
+    let s0 = fx.before_zone(200.0, 400.0);
+    let v = fx.profile.v_at(s0) * 0.97;
+    let d_apex = apex_distance(&fx.track, &fx.profile, s0).unwrap();
+    let base = predict(&fx, &model, s0, v, 20.0, v, OwnPlan::Normal).unwrap();
+    // No tables at all, and tables with no entries: bitwise the models.
+    let empty = ObservedSpeeds::default();
+    assert_eq!(predict_observed(&fx, &model, s0, v, 20.0, v, OwnPlan::Normal, Some(&empty)).unwrap(), base);
+    // Entries only on stations the paths never reach: bitwise the models.
+    let mut elsewhere = ObservedSpeeds::default();
+    record(&fx.track, &mut elsewhere, s0 + d_apex + 300.0, s0 + d_apex + 600.0, Some(5.0), Some(5.0));
+    assert_eq!(predict_observed(&fx, &model, s0, v, 20.0, v, OwnPlan::Normal, Some(&elsewhere)).unwrap(), base);
+    // A hole in the table (a station missing): that part follows the model, the rest the table;
+    // the prediction is finite and differs from neither extreme by an unrelated amount.
+    let mut holed = ObservedSpeeds::default();
+    record(&fx.track, &mut holed, s0 - 10.0, s0 + 0.5 * d_apex, Some(v), Some(v));
+    let h = predict_observed(&fx, &model, s0, v, 20.0, v, OwnPlan::Normal, Some(&holed)).unwrap();
+    assert!(h.m_apex.is_finite());
+}
+
+#[test]
+fn the_dive_ignores_the_ego_table_and_the_full_brake_too() {
+    // The ego has not driven the line a Dive takes: its own last lap does not enter it.
+    let fx = Fx::new();
+    let model = LeadModel::new();
+    let s0 = fx.before_zone(200.0, 400.0);
+    let v = fx.profile.v_at(s0) * 0.97;
+    let d_apex = apex_distance(&fx.track, &fx.profile, s0).unwrap();
+    let mut ego_only = ObservedSpeeds::default();
+    record(&fx.track, &mut ego_only, s0 - 10.0, s0 + d_apex + 400.0, Some(3.0), None);
+    for plan in [OwnPlan::Dive, OwnPlan::Full] {
+        let a = predict(&fx, &model, s0, v, 20.0, v, plan).unwrap();
+        let b = predict_observed(&fx, &model, s0, v, 20.0, v, plan, Some(&ego_only)).unwrap();
+        assert_eq!(a, b, "{plan:?}");
+    }
+    let n0 = predict(&fx, &model, s0, v, 20.0, v, OwnPlan::Normal).unwrap();
+    let n1 = predict_observed(&fx, &model, s0, v, 20.0, v, OwnPlan::Normal, Some(&ego_only)).unwrap();
+    assert!(n1.m_apex < n0.m_apex - 5.0, "a slow last lap lowers the Normal plan: {n1:?} {n0:?}");
 }

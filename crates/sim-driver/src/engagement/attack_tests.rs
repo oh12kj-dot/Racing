@@ -366,6 +366,7 @@ impl<'a> Run<'a> {
                     flat_out: false,
                     late_factor: 1.0,
                 },
+                observed: None,
             }),
         });
         self.tick += 1;
