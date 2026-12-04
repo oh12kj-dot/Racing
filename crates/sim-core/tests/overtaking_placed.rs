@@ -1103,7 +1103,7 @@ fn own_back(c: &OwnCorner) -> f64 {
     }
     let idx = OWN_CORNERS.iter().position(|o| o.0 == c.name).expect("a corner");
     let v_zone = c.at(c.zone_start).0;
-    let start = (c.zone_start - 3.5 * v_zone - 40.0).max(OWN_STRAIGHT_START[idx]);
+    let start = (c.zone_start - 4.0 * v_zone - 40.0).max(OWN_STRAIGHT_START[idx]);
     c.on - start
 }
 
@@ -1195,6 +1195,11 @@ struct GRun {
     min_gap: f64,
     /// The Dive plan's `m_apex` of the Position checks: (smallest, largest) over the run.
     position: (f64, f64),
+    /// The predictions the Go decision used `(tick, Normal (m_meet, m_apex), Dive (m_meet, m_apex), sigma)`
+    /// and its tick, at the first tick the ownership phase left Pending.
+    go_pred: Option<(u64, Option<(f64, f64)>, Option<(f64, f64)>, f64)>,
+    /// The largest braking skill the follower's dive planned at (the zone's baked limit; 0 without a dive).
+    dive_scale: f64,
     /// The follower's lead-model anomaly onsets by reason (hard braking, too slow, stopped or spun, outside).
     anomalies: [u32; 4],
     /// The follower's decision and set-up decision tokens, with the ticks they held.
@@ -1205,6 +1210,7 @@ fn g_run(c: &OwnCorner, gap: f64, seed: u64, ownership: bool) -> GRun {
     let mut w = own_world(true);
     w.set_dive_ownership_enabled(ownership);
     own_spawn_back(&mut w, c, gap, seed, own_back(c));
+    assert!(w.dive_limit_errors().is_empty(), "{:?}", w.dive_limit_errors());
     let (lead, fol) = (VehicleId(0), VehicleId(1));
     let end_s = c.apex_s + 300.0;
     let mut out = GRun {
@@ -1228,6 +1234,8 @@ fn g_run(c: &OwnCorner, gap: f64, seed: u64, ownership: bool) -> GRun {
         completions: 0,
         min_gap: f64::INFINITY,
         position: (f64::INFINITY, f64::NEG_INFINITY),
+        dive_scale: 0.0,
+        go_pred: None,
         anomalies: [0; 4],
         why: Default::default(),
     };
@@ -1269,6 +1277,14 @@ fn g_run(c: &OwnCorner, gap: f64, seed: u64, ownership: bool) -> GRun {
         in_contact = touching;
         {
             let st = w.driver(fol).unwrap().engagement_status();
+            out.dive_scale = out.dive_scale.max(st.dive_brake_scale.unwrap_or(0.0));
+            if out.go_pred.is_none() && st.own_phase.is_some_and(|p| !matches!(p.label(), "off" | "pending")) {
+                if let Some(o) = st.ownership {
+                    let f = |x: Option<sim_driver::Ownership>| x.map(|x| (x.m_meet, x.m_apex));
+                    let sg = o.dive.or(o.normal).map_or(f64::NAN, |x| x.sigma);
+                    out.go_pred = Some((o.tick, f(o.normal), f(o.dive), sg));
+                }
+            }
             if let Some((_, a)) = st.own_position {
                 out.position = (out.position.0.min(a), out.position.1.max(a));
             }
@@ -1281,6 +1297,20 @@ fn g_run(c: &OwnCorner, gap: f64, seed: u64, ownership: bool) -> GRun {
                     st.own_phase
                 );
             }
+        }
+        if own_env("OWN_TRACE2", "") == format!("{seed}:{gap}:{ownership}") && tick % 6 == 0 && w.vehicles()[1].coord.s > c.zone_start - 260.0 {
+            let st = w.driver(fol).unwrap().engagement_status();
+            let (a, b) = (&w.vehicles()[0], &w.vehicles()[1]);
+            let dd = w.track().signed_delta_s(b.coord.s, a.coord.s);
+            println!(
+                "GTRACE {tick} L s {:.0} v {:.1} t {:+.1} F s {:.0} v {:.1} t {:+.1} ds {dd:.1} M {:+.1} brake_f {:.2} brake_l {:.2} {}/{}/{} dive {:?} off {:?} pos {:?} pred normal {:?} dive {:?}",
+                a.coord.s, a.vehicle.state().forward_speed(), a.coord.t, b.coord.s, b.vehicle.state().forward_speed(), b.coord.t, own_m(&w),
+                w.driver(fol).unwrap().last_input().brake, w.driver(lead).unwrap().last_input().brake,
+                st.decision, st.setup_decision, st.own_phase.map_or("-", |p| p.label()), st.dive_brake_scale, st.target_offset.map(|x| (x * 10.0).round() / 10.0),
+                st.own_position.map(|p| (p.0 as f32, p.1 as f32)),
+                st.ownership.and_then(|o| o.normal).map(|o| (o.m_meet as f32, o.m_apex as f32)),
+                st.ownership.and_then(|o| o.dive).map(|o| (o.m_meet as f32, o.m_apex as f32)),
+            );
         }
         out.beyond.0 = out.beyond.0.max(beyond_limits(&w, 1));
         out.beyond.1 = out.beyond.1.max(beyond_limits(&w, 0));
@@ -1342,10 +1372,10 @@ fn two_car_ownership() {
     let runs = parallel(&cases, |&(ci, gap, seed, m)| g_run(&corners[ci], gap, seed, m));
     for r in &runs {
         println!(
-            "GROW {} gap {:.2} seed {} own {} ended {} ahead {} contacts {} beyond_f {:.2} beyond_l {:.2} attacks {} setups {} refused {} go {} dive {} nogo {} giveup {} late {} aborts {} done {} min_gap {:.2} position_apex [{:.1}, {:.1}] anomalies {:?}",
+            "GROW {} gap {:.2} seed {} own {} ended {} ahead {} contacts {} beyond_f {:.2} beyond_l {:.2} attacks {} setups {} refused {} go {} dive {} nogo {} giveup {} late {} aborts {} done {} min_gap {:.2} position_apex [{:.1}, {:.1}] dive_f {:.2} go_pred {:?} anomalies {:?}",
             r.corner, r.gap, r.seed, r.ownership, r.ended, r.ahead, r.contacts, r.beyond.0, r.beyond.1,
             r.attacks, r.setups, r.refused, r.go, r.go_dive, r.no_go, r.give_up, r.give_up_late, r.aborts,
-            r.completions, r.min_gap, r.position.0, r.position.1, r.anomalies
+            r.completions, r.min_gap, r.position.0, r.position.1, r.dive_scale, r.go_pred, r.anomalies
         );
         if own_env("OWN_WHY", "") == "1" {
             println!("GWHY {} gap {:.2} seed {} {:?}", r.corner, r.gap, r.seed, r.why);
@@ -1364,6 +1394,25 @@ fn two_car_ownership() {
                 line += &format!(" | gap {gap:.2} ahead {a}/{n}");
             }
             println!("{line}");
+        }
+        // Why the Position and Go checks refused: the follower's set-up decision and ownership phase,
+        // ticks summed over the runs of a corner (the per-run map is `OWN_WHY=1`).
+        for corner in corners.iter().map(|c| c.name) {
+            let mut setup: std::collections::BTreeMap<&str, u32> = Default::default();
+            let mut phase: std::collections::BTreeMap<&str, u32> = Default::default();
+            for r in runs.iter().filter(|r| r.ownership == m && r.corner == corner) {
+                for (k, n) in &r.why {
+                    let mut it = k.split('/');
+                    let (_, su, ph) = (it.next(), it.next().unwrap_or("-"), it.next().unwrap_or("-"));
+                    if su != "-" {
+                        *setup.entry(su).or_insert(0) += n;
+                    }
+                    if ph != "-" {
+                        *phase.entry(ph).or_insert(0) += n;
+                    }
+                }
+            }
+            println!("G2WHY own {m} {corner:8} set-up decisions (ticks) {setup:?} ownership phases (ticks) {phase:?}");
         }
         let passes = sel(&|r| r.ahead);
         let contacts: u32 = runs.iter().filter(|r| r.ownership == m).map(|r| r.contacts).sum();
