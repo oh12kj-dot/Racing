@@ -1745,6 +1745,8 @@ fn own_run<'a>(fx: &'a Fx, ownership: bool, own: OwnPhase, ego_s: f64, ds: f64) 
         last_s: ego_s,
         returned_at: None,
         own,
+        // The lead's braking already measured (amendment 4 B); `go_waits_*` sets it to 0.
+        own_lead_braking_ticks: OWN_GO_SETTLE_TICKS,
     });
     let mut sc = Scene::tow(ego_s, ds, 0.0);
     sc.ego_t = fx.trajectory.t_at(ego_s) + offset;
@@ -1759,6 +1761,21 @@ fn hold(r: &mut Run<'_>, normal: Option<Ownership>, dive: Option<Ownership>, ful
 
 fn own_of(r: &Run<'_>) -> OwnPhase {
     r.m.attack.expect("an attack").own
+}
+
+#[test]
+fn go_waits_until_the_leads_braking_is_measured() {
+    // Amendment 4 B: at the onset with predictions that own, but the lead not yet seen braking,
+    // the attack stays Pending (no Go, no no-Go).
+    let fx = Fx::new();
+    let s = fx.onset_station(2.0, 14.0, 0);
+    let (mut r, sc) = own_run(&fx, true, OwnPhase::Pending, s, 12.0);
+    r.m.attack.as_mut().unwrap().own_lead_braking_ticks = 0;
+    hold(&mut r, pred(2.0, 2.0), pred(3.0, 3.0), pred(-9.0, -9.0));
+    r.step(&sc);
+    assert_eq!(own_of(&r).label(), "pending");
+    let c = r.m.status().counters;
+    assert_eq!((c.ownership_go, c.ownership_no_go), (0, 0));
 }
 
 #[test]

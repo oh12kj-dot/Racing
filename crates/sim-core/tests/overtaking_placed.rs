@@ -870,6 +870,10 @@ fn own_spawn_back(w: &mut World, c: &OwnCorner, gap: f64, seed: u64, back: f64) 
 }
 
 /// `M` (the follower's front axle past the lead's mirror) from the true stations.
+fn ph_label(st: &sim_driver::EngagementStatus) -> &'static str {
+    st.own_phase.map_or("-", |p| p.label())
+}
+
 fn own_m(w: &World) -> f64 {
     let (a, b) = (&w.vehicles()[0], &w.vehicles()[1]);
     w.track().signed_delta_s(a.coord.s, b.coord.s) + 0.92
@@ -1325,6 +1329,18 @@ fn g_run(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool) ->
     let mut snap = None;
     let mut last_anom = 0u32;
     let len = w.vehicles()[0].vehicle.params().dimensions.length;
+    let wid = w.vehicles()[0].vehicle.params().dimensions.width;
+    // OWN_DIAG=1: the per-run event log for failure attribution (printed for runs with a Go or a contact).
+    let diag = own_env("OWN_DIAG", "") == "1";
+    let mut dlog: Vec<String> = Vec::new();
+    let mut d_phase = String::from("-");
+    let mut d_go_tick: Option<u64> = None;
+    let mut d_meet: Option<f64> = None;
+    let mut d_apex: Option<f64> = None;
+    let mut d_lead_onset: Option<u64> = None;
+    let mut prev_t = [w.vehicles()[0].coord.t, w.vehicles()[1].coord.t];
+    let mut d_ret: std::collections::BTreeMap<String, u32> = Default::default();
+    let mut d_ret_last = String::new();
     for tick in 0..60 * 60 {
         // The follower is in Pressure on the lead whenever it has no belief and the lead is ahead
         // (the view is empty for the first ticks, which drops a belief at once).
@@ -1360,6 +1376,66 @@ fn g_run(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool) ->
         let touching = overlap(&Foot::of(&w.vehicles()[0]), &Foot::of(&w.vehicles()[1]));
         if touching && !in_contact {
             out.contacts += 1;
+        }
+        if diag {
+            let (a, b) = (&w.vehicles()[0], &w.vehicles()[1]);
+            let st = w.driver(fol).unwrap().engagement_status();
+            let ph = st.own_phase.map_or("-", |p| p.label()).to_string();
+            let d = w.track().signed_delta_s(b.coord.s, a.coord.s);
+            let lat = (a.coord.t - b.coord.t).abs();
+            let rel = w.track().signed_delta_s(c.apex_s, a.coord.s);
+            let pr = |o: Option<sim_driver::OwnTelemetry>| {
+                let f = |x: Option<sim_driver::Ownership>| x.map(|x| (x.m_meet as f32, x.m_apex as f32, x.entry_in_path));
+                o.map(|o| format!("eval@{} N {:?} D {:?} full {:?}", o.tick, f(o.normal), f(o.dive), f(o.full)))
+                    .unwrap_or_else(|| "none".into())
+            };
+            if d_lead_onset.is_none() && rel > -(c.apex_s - c.zone_start) - LEAD_ONSET_BEFORE_M && rel < 0.0
+                && w.driver(lead).unwrap().last_input().brake > LEAD_ONSET_BRAKE
+            {
+                d_lead_onset = Some(tick);
+                dlog.push(format!("  t{tick} LEAD_BRAKE_ON lead_rel_apex {rel:.0} ds {:.1} M {:+.2}", d - len, own_m(&w)));
+            }
+            if ph != d_phase {
+                if ph.starts_with("go") && d_go_tick.is_none() {
+                    d_go_tick = Some(tick);
+                }
+                dlog.push(format!(
+                    "  t{tick} PHASE {d_phase}->{ph} lead_rel_apex {rel:.0} bumper {:.1} lat {lat:.1} M {:+.2} v_l {:.1} v_f {:.1} brake_l {:.2} brake_f {:.2} dec {} pred {}",
+                    d - len, own_m(&w), a.vehicle.state().forward_speed(), b.vehicle.state().forward_speed(),
+                    w.driver(lead).unwrap().last_input().brake, w.driver(fol).unwrap().last_input().brake,
+                    st.decision, pr(st.ownership)
+                ));
+                d_phase = ph;
+            }
+            if d_go_tick.is_some() && d_meet.is_none() && d.abs() < len + 3.0 && lat < wid + 0.6 {
+                d_meet = Some(own_m(&w));
+                dlog.push(format!("  t{tick} MEET_REALISED lead_rel_apex {rel:.0} M {:+.2} lat {lat:.1}", own_m(&w)));
+            }
+            if d_go_tick.is_some() && d_apex.is_none() && w.track().signed_delta_s(c.apex_s, a.coord.s.max(b.coord.s)) >= 0.0 {
+                d_apex = Some(own_m(&w));
+                dlog.push(format!("  t{tick} APEX_REALISED M {:+.2} t_l {:+.1} t_f {:+.1}", own_m(&w), a.coord.t, b.coord.t));
+            }
+            if st.decision == "abort_wait_return" {
+                let k = format!("{} (ds {:.0})", st.return_decision, (d / 2.0).round() * 2.0);
+                *d_ret.entry(st.return_decision.to_string()).or_insert(0) += 1;
+                if st.return_decision != d_ret_last {
+                    dlog.push(format!("  t{tick} RETURN {k} lead_rel_apex {rel:.0} lat {lat:.1}"));
+                    d_ret_last = st.return_decision.to_string();
+                }
+            }
+            if touching && !in_contact {
+                let dt_l = (a.coord.t - prev_t[0]) * 60.0;
+                let dt_f = (b.coord.t - prev_t[1]) * 60.0;
+                // Who closes: the lateral closing speed of each car toward the other [m/s].
+                let sgn = (b.coord.t - a.coord.t).signum();
+                dlog.push(format!(
+                    "  t{tick} CONTACT lead_rel_apex {rel:.0} ds {d:.1} t_l {:+.2} t_f {:+.2} closing_l {:+.2} closing_f {:+.2} v_l {:.1} v_f {:.1} brake_l {:.2} brake_f {:.2} fol {}/{} target {:?} lead_conceding {}",
+                    a.coord.t, b.coord.t, dt_l * sgn, -dt_f * sgn, a.vehicle.state().forward_speed(), b.vehicle.state().forward_speed(),
+                    w.driver(lead).unwrap().last_input().brake, w.driver(fol).unwrap().last_input().brake,
+                    st.decision, ph_label(&st), st.target_offset, w.driver(lead).unwrap().engagement_status().conceding
+                ));
+            }
+            prev_t = [a.coord.t, b.coord.t];
         }
         in_contact = touching;
         {
@@ -1421,6 +1497,17 @@ fn g_run(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool) ->
             out.ahead = d > 0.0;
             break;
         }
+    }
+    if diag && (d_go_tick.is_some() || out.contacts > 0) {
+        println!(
+            "GDIAG {} seed {} gap {:.2} own {} ahead {} contacts {} go_tick {:?} lead_onset {:?} go_minus_onset {:?} meet_M {:?} apex_M {:?}",
+            c.name, seed, gap, ownership, out.ahead, out.contacts, d_go_tick, d_lead_onset,
+            d_go_tick.zip(d_lead_onset).map(|(g, o)| g as i64 - o as i64), d_meet, d_apex
+        );
+        for l in &dlog {
+            println!("{l}");
+        }
+        println!("  RETURN_TICKS {d_ret:?}");
     }
     // The counters of the corner (to 50 m past the apex): the run goes on to 300 m, where the next
     // corner's attack may start.

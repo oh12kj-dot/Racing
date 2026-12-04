@@ -308,6 +308,10 @@ pub(crate) struct GeometryCtx<'a> {
     /// Sorted partition points in `[0, length)`: corridor/trajectory stations and
     /// their +-1 m neighbours, plus the caller's extra knots.
     knots: Cow<'a, [f64]>,
+    /// Overtaking v3 G2 amendment 4 A: the heading test of [`check_geometry_realised`] is not
+    /// applied to samples clamped at the engagement bound (set only by the engagement machine's
+    /// commit checks with ownership on).
+    pub(crate) exempt_clamped_heading: bool,
 }
 
 /// The partition points of a [`GeometryCtx`], built once and shared so that the
@@ -371,6 +375,7 @@ impl<'a> GeometryCtx<'a> {
             vehicle_width,
             station_step: table.station_step,
             knots: Cow::Owned(table.knots),
+            exempt_clamped_heading: false,
         }
     }
 
@@ -393,6 +398,7 @@ impl<'a> GeometryCtx<'a> {
             vehicle_width,
             station_step: table.station_step,
             knots: Cow::Borrowed(&table.knots),
+            exempt_clamped_heading: false,
         }
     }
 
@@ -712,7 +718,8 @@ pub(crate) fn check_geometry_realised(
         let t_ref = ctx.trajectory.t_at(s);
         let (right, left) = engagement_bounds(ctx.corridor, s, 0.5 * ctx.vehicle_width);
         let raw = t_ref + q_path;
-        let (q, d, e) = if raw >= right && raw <= left {
+        let clamped = !(raw >= right && raw <= left);
+        let (q, d, e) = if !clamped {
             (q_path, path.dt1(ctx.track, s), path.dt2(ctx.track, s))
         } else {
             let (m, c, p) = (q_eff(s - REALISED_FD_M), q_eff(s), q_eff(s + REALISED_FD_M));
@@ -725,7 +732,9 @@ pub(crate) fn check_geometry_realised(
         let v_eval = v.max(0.0).min(speed_at(s).max(0.0));
         let g = point_gates(ctx, v_eval, s, q, d, e);
         report.denominator_ok &= g.denominator >= DENOMINATOR_LIMIT;
-        report.heading_ok &= g.heading_add <= HEADING_ADD_LIMIT_RAD;
+        // Amendment 4 A: along the bound the realised path runs along the track edge.
+        report.heading_ok &=
+            g.heading_add <= HEADING_ADD_LIMIT_RAD || (clamped && ctx.exempt_clamped_heading);
         if dist <= envelope_length {
             report.envelope_ok &= g.envelope_ratio <= 1.0;
             if g.envelope_ratio.is_nan() || g.envelope_ratio > report.max_envelope_ratio {

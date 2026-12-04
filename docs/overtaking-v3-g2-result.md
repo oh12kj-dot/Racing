@@ -551,3 +551,57 @@ Logs: `target/g4/rows_g2.stdout` (rows, harness fix), `target/g4/exp_hairpin.std
   (1) the Go before the lead's braking onset: is the hairpin Go prediction biased while the lead has not braked (compare `m_meet` at Go with the realised `M` at the meet,
   all Go runs, seeds 0-19; falsifier: the Go `m_meet` is within 2 sigma of the realised); (2) the exit contact after a give-up: the given-up attacker's lateral target
   (abort return) against the lead's exit line, seeds 0, 6, 8 (contact ticks, both cars' `t`). Gate G is changed only together with fixes for both, as one amendment.
+
+## Amendment 4, 4b, 4c (2026-12-05): hairpin first, failures attributable
+
+User 2026-12-05: hairpin first; make each failure attributable. Contract: `docs/overtaking-v3-g2.md` Amendment 4 / 4b / 4c.
+
+**Diagnostics added (test only).** `OWN_DIAG=1` in `two_car_ownership` prints, for every run with a Go or a contact, an event log:
+the lead's braking onset, each ownership phase change with the predictions, the realised `M` at the meet and the apex, each
+contact with both cars' `t`, their lateral speeds toward each other, the follower's phase and target, and the return decisions.
+Logs: `target/g5/diag_hairpin2.stdout` (before, with the old experiment switch), `a4_rows.stdout`, `a4b_rows.stdout`,
+`final_rows2.stdout` (final code).
+
+**Answers to the registered questions (before the change).** Q2: 34 of 36 hairpin contacts were the follower in
+`abort_wait_return`, moving into the lead near the apex from the inside, in the dead band between the Abort cap (`sum_hl + 1 m`)
+and the return margin (`sum_hl + 2 m`); with ownership off as well. Q1: every Go taken within 9 ticks of the lead's braking onset
+was given up (6 of 6); the Go read a lead deceleration not yet measured (`DECEL_TAU_S` 0.1 s).
+
+**Hairpin, A-C (`a4_rows.stdout`).** P4-A pass (Go 2). P4-B: give-ups 0 of 2 (pass); Go bias +6.7 m (n = 2) above one sigma: **fail**.
+P4-C: abort contacts 1 (was 34): pass. The event log attributes the bias: 9 ticks after the realised meet the prediction (meet at
+its first step, `M` observed) was +4.6 m against -2.8 m: the Amendment-1 correction is applied at zero horizon (4b).
+
+**4b.** P row re-check (hairpin): Normal median -0.07 m, Dive -0.00 m (pass, `a4b_prow.stdout`). Rows: no Go at any corner (the
+predictions no longer own the hairpin from the realised gaps).
+
+**Rows, final code (`final_rows2.stdout`, identical to 4b):**
+- G2-1 **FAIL**: follower ahead 1/60, 0/60, 0/60, 1/60 (0.10 / 0.20 / 0.30 / 0.40 s); hairpin 1/20 at 0.10. Realised buckets:
+  <0.15 s 0/10, 0.15-0.25 0/78, 0.25-0.35 0/56, 0.35-0.50 2/52.
+- G2-2 **FAIL**: 1 contact episode for 2 passes (0.5 per pass, limit 0.09). The contact (hairpin seed 10, gap 0.10): after a no-Go,
+  in `abort_wait_return`, the follower 4.2 m/s faster than the lead despite the cap, the lead turning in across it (5.4 m/s
+  lateral) while conceding; the follower then completed the pass.
+- G2-3 pass (off: 1 pass; on: 2).
+- G1: hairpin 24 concessions, 1 contact run; T2 and T3 0.
+
+**G2-4 races (1, 3, 10, 12, 93600 ticks; on = final code `target/g5/ft2`, off = same exe path, `target/g5/ft`).**
+- Before 4c, race 12 with ownership on stopped the whole field from tick 24000 to the end (the release yield ratchet, 4c).
+  With 4c no interval of 10 s with 3 cars below 1 m/s in any race.
+- Totals on / off: attacks 191 / 193; pair incidents **33 / 10**; attack episodes with a contact 5 / 6; contact ticks **98 / 87**;
+  excursion episodes **33 / 15** (car-ticks 2922 / 4079); Go / no-Go / give-up 31 / 39 / 28. Race 12 alone: 18 pair incidents,
+  19 excursion episodes. **G2-4 FAIL** (pair incidents, contact ticks, excursion episodes above off).
+- Passes by the real-data rule (`tools/overtaking_passes_sector.py`): on 4 in 293 close sector-laps (0.1-0.2 s: 1/36), off 1 in 300.
+  Real (VIR): 0.1-0.2 s 26 %, 0.2-0.3 s 5.6 %.
+
+**Bits and tests.** Ownership off, final code: attacks off race 1 `0x3101e77ebe400a2b`; attacks on race 3 `0xafdc90af8795acc2`.
+`cargo test -p sim-driver --lib` 417 passed (new: `go_waits_until_the_leads_braking_is_measured`); `python -I tools/test-fast.py`
+ALL PASSED (943 passed, 0 failed, 136 ignored).
+
+**Conclusions.**
+- The hairpin contacts and the early Go were two attributable defects and are fixed (contacts 22 -> 1, give-ups 6 -> 0).
+- With the prediction now honest, no corner is owned from the realised gaps (>= 0.15 s at the lead's onset, the lead braking
+  normally). The P row and the event logs agree: the dive ends about 3 m short at the hairpin meet. In this harness the lead has
+  no braking margin against the dive (P4); passes there need it, and P4 is fitted in S5 to the real gap table. G2-1 cannot
+  pass before that.
+- Amendment 4 has failed twice (rows, races): by the stop rule the next patch waits for the Opus review of the whole design. Its first
+  input is the race-12 incident attribution (18 pair incidents, 19 excursions) with the same event-log method.
+- The release-yield ratchet (4c) is also in the ownership-off path (kept for bit identity).

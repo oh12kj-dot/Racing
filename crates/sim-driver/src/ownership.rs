@@ -69,6 +69,40 @@ pub fn own_correction_m(plan: OwnPlan, v_a: f64) -> f64 {
     b * (OWN_CORR_V_REF_MPS - v_a).max(0.0)
 }
 
+/// Amendment 4b: the slow part of a zone (the reference speed below [`OWN_CORR_V_REF_MPS`]),
+/// contiguous before the apex and at most [`SLOW_PART_MAX_M`] long, measured from the ego.
+struct SlowPart {
+    /// Distance from the ego to the start of the slow part (negative: already in it) [m].
+    start: f64,
+    /// Distance from the ego to the apex [m].
+    apex: f64,
+}
+
+/// The longest slow part counted before an apex [m].
+const SLOW_PART_MAX_M: f64 = 400.0;
+
+impl SlowPart {
+    fn new(track: &Track, profile: &sim_line::SpeedProfile, ego_s: f64, d_apex: f64) -> Self {
+        let mut back = 0.0;
+        while back < SLOW_PART_MAX_M
+            && profile.v_at(track.wrap_s(ego_s + d_apex - back - 1.0)) < OWN_CORR_V_REF_MPS
+        {
+            back += 1.0;
+        }
+        Self { start: d_apex - back, apex: d_apex }
+    }
+
+    /// The share of the slow part between the ego now and `x` metres ahead (0 to 1; 1 with no slow part).
+    fn fraction(&self, x: f64) -> f64 {
+        let total = self.apex - self.start;
+        if total <= 0.0 {
+            return 1.0;
+        }
+        let covered = x.min(self.apex) - self.start.max(0.0);
+        clamp(covered / total, 0.0, 1.0)
+    }
+}
+
 /// The standard deviation of the corrected prediction at an apex of speed `v_a` [m]
 /// (`2.1 + 0.24 max(0, 30 - v_a)`); the Go threshold is `(1 - r) sigma`.
 pub fn own_sigma_m(v_a: f64) -> f64 {
@@ -454,6 +488,7 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
     // below `reach`. A separation already below `reach` at the entry is in-path: no meet to be
     // won by an offset (`entry_in_path`), `m_meet` is `M` at that step.
     let mut m_meet: Option<f64> = None;
+    let mut k_meet: Option<usize> = None;
     let mut entry_in_path = false;
     let (mut was_inside, mut was_sep) = (false, f64::INFINITY);
     for k in 0..=OWN_STEPS {
@@ -463,9 +498,11 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
                 if sep < reach {
                     entry_in_path = true;
                     m_meet = Some(m_at(k));
+                    k_meet = Some(k);
                 }
             } else if was_sep >= reach && sep < reach {
                 m_meet = Some(m_at(k));
+                k_meet = Some(k);
             }
         }
         (was_inside, was_sep) = (inside, sep);
@@ -491,10 +528,18 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
                 m_at(k - 1) + f * (m_at(k) - m_at(k - 1))
             };
             // Amendment 1: the correction for the attacker's speed above its plan in the slow part.
+            // Amendment 4b: only the part of the slow section still ahead of the ego up to the
+            // evaluated step carries it (none for an `M` observed now).
             let corr = own_correction_m(plan, v_a);
+            let slow = SlowPart::new(track, pred.profile, ego_s, d_apex_ego);
+            let corr_apex = corr * slow.fraction(d_apex_ego);
+            let corr_meet = match k_meet {
+                Some(km) => corr * slow.fraction(x_ego[km]),
+                None => corr_apex,
+            };
             return Some(Ownership {
-                m_meet: m_meet.unwrap_or(m_apex) + corr,
-                m_apex: m_apex + corr,
+                m_meet: m_meet.unwrap_or(m_apex) + corr_meet,
+                m_apex: m_apex + corr_apex,
                 sigma: own_sigma_m(v_a),
                 entry_in_path,
             });

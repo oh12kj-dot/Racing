@@ -105,7 +105,7 @@ use crate::lateral::{GeometryCtx, KnotTable, LateralPath, PathOwner};
 use crate::ownership::{self, OwnEgo, OwnInput, OwnPlan, OwnTelemetry, OWN_EVAL_TICKS, PNR_M};
 use crate::perception::{PerceivedCar, PerceivedSelf};
 use crate::planner::{clamp_target, offset_transition_length, OffsetPath};
-use crate::predictive::PredictCtx;
+use crate::predictive::{PredictCtx, OWN_BRAKING_DECEL_MPS2};
 use crate::risk::{pair_k_b, pair_time_gap, q_overlap_attacker_m, two_wide_extra_m, v_x_margin_m};
 use crate::traffic_gate::{projected_half_extents, LON_ACCEL_ALLOWANCE};
 use crate::traffic_view::TrafficView;
@@ -482,6 +482,9 @@ pub const T_SETUP_S: f64 = 3.5;
 pub const T_SETUP_MIN_S: f64 = 2.5;
 /// Overtaking v2 6.42 TI: how early before the lead's turn-in the abort may come [s].
 pub const TI_EARLY_S: f64 = 1.0;
+/// Overtaking v3 G2 amendment 4 B: the opponent seen braking this many ticks before a Go
+/// (3 `DECEL_TAU_S`: the deceleration estimate at 95 %).
+pub const OWN_GO_SETTLE_TICKS: u32 = 18;
 /// Overtaking v2 6.42 TI: how far below the lead a turn-in abort keeps [m/s].
 pub const ABORT_DROP_TURN_IN_MPS: f64 = 3.0;
 /// Overtaking v2 6.42: the reference curvature of the lead's turn-in [1/m].
@@ -715,6 +718,9 @@ struct AttackState {
     returned_at: Option<u64>,
     /// Overtaking v3 G2: the state of the ownership logic.
     own: OwnPhase,
+    /// G2 amendment 4 B: consecutive ticks the opponent's model deceleration has been above
+    /// [`OWN_BRAKING_DECEL_MPS2`] (held once it reaches [`OWN_GO_SETTLE_TICKS`]).
+    own_lead_braking_ticks: u32,
 }
 
 /// The per-driver engagement state machine (attacker Assess, Pressure and attack).
@@ -1075,7 +1081,12 @@ impl EngagementMachine {
                     // Audit finding 2: yield only to a car on the return side; with nobody
                     // there the side is held without a speed cap.
                     if let Some((_, speed)) = nearby {
-                        self.abort_cap = Some(v.min((speed - ABORT_DROP_MPS).max(15.0)));
+                        let yield_cap = (speed - ABORT_DROP_MPS).max(15.0);
+                        // G2 amendment 4c (ownership on): no ratchet. Capped at its own speed,
+                        // a car below 15 m/s could never speed up again and stopped the field
+                        // behind it (race 12, car 9 at the hairpin exit).
+                        self.abort_cap =
+                            Some(if self.ownership { yield_cap } else { v.min(yield_cap) });
                         self.decision = "release_yield";
                     }
                 }
@@ -1392,11 +1403,22 @@ impl EngagementMachine {
         env: &AttackEnv<'_>,
         f: impl FnOnce(&GeometryCtx<'_>) -> R,
     ) -> R {
+        self.with_ctx_ex(i, env, false, f)
+    }
+
+    /// [`Self::with_ctx`] with the heading exemption at the bound (G2 amendment 4 A).
+    fn with_ctx_ex<R>(
+        &mut self,
+        i: &EngagementInput<'_>,
+        env: &AttackEnv<'_>,
+        exempt_clamped_heading: bool,
+        f: impl FnOnce(&GeometryCtx<'_>) -> R,
+    ) -> R {
         let table = self
             .table
             .take()
             .unwrap_or_else(|| KnotTable::for_corridor(i.track, env.corridor));
-        let ctx = GeometryCtx::from_table(
+        let mut ctx = GeometryCtx::from_table(
             i.track,
             env.corridor,
             env.trajectory,
@@ -1405,6 +1427,7 @@ impl EngagementMachine {
             2.0 * env.ego_half_width,
             &table,
         );
+        ctx.exempt_clamped_heading = exempt_clamped_heading;
         let out = f(&ctx);
         self.table = Some(table);
         out
@@ -1562,7 +1585,8 @@ impl EngagementMachine {
                 l_trans,
             };
             let length = span.max(l_trans + HOLD_PROBE_M);
-            let geometry = self.with_ctx(i, env, |ctx| {
+            let exempt = self.ownership;
+            let geometry = self.with_ctx_ex(i, env, exempt, |ctx| {
                 attack_geometry_ok(
                     ctx,
                     v,
@@ -1711,6 +1735,7 @@ impl EngagementMachine {
             last_s: s,
             returned_at: None,
             own: OwnPhase::Off,
+            own_lead_braking_ticks: 0,
         });
         self.decision = "attack_committed";
         self.set_phase(EngagementPhase::Attack, i.tick);
@@ -1820,7 +1845,8 @@ impl EngagementMachine {
         let span = (corner.exit + HOLD_PROBE_M).min(SPAN_MAX_M);
         let length = span.max(l_att + HOLD_PROBE_M);
         let snapshot = i.view.snapshot().without_car(opp.id);
-        let geometry = self.with_ctx(i, env, |ctx| {
+        let exempt = self.ownership;
+        let geometry = self.with_ctx_ex(i, env, exempt, |ctx| {
             attack_geometry_ok(
                 ctx,
                 v,
@@ -1944,6 +1970,7 @@ impl EngagementMachine {
             last_s: s,
             returned_at: None,
             own,
+            own_lead_braking_ticks: 0,
         });
         self.decision = "setup_committed";
         self.set_phase(EngagementPhase::Attack, i.tick);
@@ -2151,10 +2178,18 @@ impl EngagementMachine {
                 let d_sd = track.signed_delta_s(track.wrap_s(s + ds), st.s_d);
                 d_sd <= 0.0
             };
+            // Amendment 4 B: the Go waits until the opponent's braking has been measured.
+            // Latched once settled (a lift after that does not undo it).
+            if env.pred.model.decel(opp.id) > OWN_BRAKING_DECEL_MPS2 {
+                st.own_lead_braking_ticks = st.own_lead_braking_ticks.saturating_add(1);
+            } else if st.own_lead_braking_ticks < OWN_GO_SETTLE_TICKS {
+                st.own_lead_braking_ticks = 0;
+            }
+            let lead_braking_settled = st.own_lead_braking_ticks >= OWN_GO_SETTLE_TICKS;
             match st.own {
                 OwnPhase::Pending
                     if ti_due
-                        || ownership::at_braking_onset(
+                        || lead_braking_settled && ownership::at_braking_onset(
                             track,
                             i.speed_profile,
                             s,
@@ -2354,8 +2389,11 @@ impl EngagementMachine {
             EngagementPhase::Abort => {
                 self.decision = "abort_wait_return";
                 // Overtaking v2 6.21 A: brake and drop behind first; the side is held below.
-                if self.live_abort && st.returned_at.is_none() && ds < sum_hl + ABORT_CLEAR_M {
-                    let drop = if st.ti_abort { ABORT_DROP_TURN_IN_MPS } else { ABORT_DROP_MPS };
+                // Amendment 4 C (ownership on): no dead band up to the return margin.
+                let clear = if self.ownership { ABORT_RETURN_MARGIN_M } else { ABORT_CLEAR_M };
+                if self.live_abort && st.returned_at.is_none() && ds < sum_hl + clear {
+                    let gave_up = self.ownership && st.own == OwnPhase::GaveUp;
+                    let drop = if st.ti_abort || gave_up { ABORT_DROP_TURN_IN_MPS } else { ABORT_DROP_MPS };
                     self.abort_cap = Some((opp.s_dot - drop).max(0.0));
                 }
                 if let Some(at) = st.returned_at {
@@ -2385,6 +2423,15 @@ impl EngagementMachine {
                             && matches!(self.return_decision, "traffic" | "closing_on_opponent")
                         {
                             self.abort_cap = Some((opp.s_dot - ABORT_DROP_MPS).max(0.0));
+                        }
+                        // Amendment 4 C: any refused return keeps the drop below the lead.
+                        if self.live_abort && self.ownership {
+                            let drop = if st.ti_abort || st.own == OwnPhase::GaveUp {
+                                ABORT_DROP_TURN_IN_MPS
+                            } else {
+                                ABORT_DROP_MPS
+                            };
+                            self.abort_cap = Some((opp.s_dot - drop).max(0.0));
                         }
                         self.counters.return_blocked_ticks =
                             self.counters.return_blocked_ticks.saturating_add(1);

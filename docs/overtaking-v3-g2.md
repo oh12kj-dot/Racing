@@ -155,3 +155,73 @@ It holds until S5 fixes the tracking, and S5 re-runs the P row and removes it.
 pooled share falls with the gap. G2-2: contacts per pass at most 0.09. G2-4: pair incidents and contact ticks not above
 ownership off (14 / 111 measured against 10 / 87 now; this row stays as registered). If G2-1 is still 0 everywhere, depth is not the
 cause and the next suspect is Position/Go gating (refusal reasons logged per run).
+
+## Amendment 4 (Opus, 2026-12-05, after the review of the third failure; user: "hairpin first, make failures attributable")
+
+Evidence: `target/g5/diag_hairpin2.stdout` (hairpin rows with the Gate G experiment switch and the per-run event log `OWN_DIAG=1`:
+Go and give-up ticks, the lead's braking onset, the predictions at each phase change, the realised `M` at the meet and the apex,
+every contact with both cars' `t` and lateral speeds, the follower's phase and its return decisions).
+
+**Q2, the contacts (answered).** 34 of 36 contact episodes have the follower in `abort_wait_return`, on the inside (`t` +4.1 to +6.5 m)
+within 15 m of the apex, the lead at +2.4 to +4.1 m and moving away (lateral speed toward the follower -0.1 to -2.5 m/s), the
+follower moving toward the lead (+0.3 to +4.8 m/s). They happen with ownership off as well (no Go). The follower is 5-6 m (centre,
+along `s`) behind: inside `[sum_hl + ABORT_CLEAR_M, sum_hl + ABORT_RETURN_MARGIN_M)` it is neither capped below the lead (the cap
+holds only below `sum_hl + 1 m`) nor allowed to return (`opponent_still_alongside` below `sum_hl + 2 m`): a dead band in which it
+drifts up beside the lead into the apex. Earlier in the zone its return is refused (`traffic`, `closing_on_opponent`), so it is
+still on the inside when it gets there.
+
+**Q1, the Go bias (answered).** The 6 Go runs that gave up took the Go -2 to +9 ticks from the lead's braking onset; the 4 that kept
+it took it +8 to +14 ticks after. The opponent's deceleration estimate has the time constant `DECEL_TAU_S` 0.1 s, so a Go taken in
+the first ticks of the lead's braking uses a partly measured (or no) deceleration and predicts the lead too fast to be caught;
+the next evaluations flip the sign (Dive `m_meet` +4 to +9 m at the Go, -1.7 m at the give-up). In the kept runs the Go Dive
+`m_meet` (3.7 to 6.7 m) against the realised `M` (-2.2 to +8.8 m, mean bias +2.6 m) is inside one sigma (5.9 m).
+
+**Changes (all behind `ownership`; ownership off and attacks off are bit-identical):**
+- **A. Gate G at the bound.** In `check_geometry_realised` the heading test is not applied to samples clamped at the engagement
+  bound when the context comes from the engagement machine with ownership on (the realised path there runs along the bound, i.e.
+  along the track edge; the denominator and envelope tests still apply). The returns and the non-engagement callers keep it.
+- **B. Go after the lead's braking is measured.** In Pending, the Go decision at the ego's braking onset waits until the
+  opponent has been seen braking (its model deceleration above `OWN_BRAKING_DECEL_MPS2` 2 m/s^2) for `OWN_GO_SETTLE_TICKS` = 18
+  ticks (3 `DECEL_TAU_S`, the estimate at 95 %; chosen from the filter, not fitted to the runs). If the turn-in abort is due
+  first, the decision is taken then as before.
+- **C. No dead band in the Abort.** Until it has returned, an aborting attacker within `sum_hl + ABORT_RETURN_MARGIN_M` of the
+  lead, or whose return is refused for any reason, is capped at the lead's `s_dot` minus the drop (`ABORT_DROP_TURN_IN_MPS` after a
+  turn-in abort or a give-up, `ABORT_DROP_MPS` otherwise). It drops behind, then returns.
+
+**Registered predictions (hairpin rows, then all rows).**
+- P4-A: the hairpin has Go decisions (more than 0, as in the experiment: 10).
+- P4-B: give-ups after a Go at most 2 of the Go runs (was 6 of 10); the Go Dive `m_meet` minus the realised `M` at the meet, over
+  the Go runs without a give-up, has a mean inside one sigma (5.9 m).
+- P4-C: contact episodes with the follower in `abort_wait_return` at most 3 at the hairpin, both modes together (was 34).
+- Then the registered rows G2-1 to G2-4, G1-1, and the bits checks, unchanged.
+
+**Attribution of a failure (from the event log, before any further change).** A contact is classified by the follower's phase at
+the contact (dive / abort / other) and, for an abort contact, by the return decision held and the bumper gap: an abort contact
+with the follower capped and still closing points at the cap's speed (the lateral geometry next); a dive contact points at the
+Go (its timing against the lead's onset and its prediction against the realised `M`). A missing pass with a kept Go and a
+negative realised `M` is a prediction error of the size measured; with a give-up, the give-up tick against the lead's onset.
+
+### Amendment 4b (Opus, 2026-12-05, after the amendment-4 rows)
+
+Evidence (`target/g5/a4_rows.stdout`): with A-C the hairpin Go runs kept their Go (no give-up) and still ended 2.8-2.9 m short at
+the meet; the Go Dive `m_meet` was +3.8 m (bias +6.7 m, n = 2, above one sigma: P4-B fails). The event log of seed 13 shows the
+cause: at tick 469, 9 ticks after the realised meet, the prediction with the meet at its first step (`entry_in_path`, `M`
+observed, nothing predicted) is still +4.6 m against an observed -2.8 m: the Amendment-1 correction (+8.7 m Dive at the hairpin)
+is added at every horizon, including zero. It was fitted at the braking onset, where the whole slow part of the corner lies ahead.
+- **Change:** the correction is scaled by the share of the zone's slow part (reference speed below 30 m/s, contiguous before the
+  apex, at most 400 m) that lies between the ego now and the evaluated step (the meet step for `m_meet`, the apex for `m_apex`).
+  At the onset before the slow part the `m_apex` correction is unchanged; at zero horizon it is 0. T2 and T3 (no correction) are
+  unchanged.
+- **Registered:** the P row with 4b keeps `|median| <= 1 m` at the hairpin for `m_apex` (re-check of Amendment 1); the hairpin Go
+  bias (Go Dive `m_meet` minus realised `M` at the meet, Go runs) inside one sigma; P4-C still at most 3. Then the rows.
+
+### Amendment 4c (Opus, 2026-12-05, G2-4 race 12 with ownership on: the field stopped)
+
+Evidence (`target/g5/ft/r12_o1.stdout`, `target/g5/r12t/trace.stdout`): from tick 10914 car 9, in `release_wait` / `release_yield`
+after a suppressed attack (return refused for `traffic`, held at t +7 m), had the cap `v.min((speed - 1).max(15))`. Below 15 m/s
+this is its own speed: the free speed followed the speed down (14.9 -> 4.5 m/s over 1700 ticks) and the queue behind it stopped;
+all 24 cars stood from tick 24000 to the end. The ratchet is old code (audit finding 2 of the release); ownership on makes the
+suppressed attacks at the hairpin exit more frequent.
+- **Change (behind ownership; off unchanged):** the release yield cap is `(speed - ABORT_DROP_MPS).max(15)` without the own-speed min.
+- **Registered:** race 12 with ownership on has no interval of 10 s with 3 or more cars below 1 m/s after the start phase, and the
+  four G2-4 races are re-run. The off path keeps the defect (bit identity); it is listed for the next off-path change.
