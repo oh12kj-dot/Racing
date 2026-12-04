@@ -862,50 +862,11 @@ struct PRun {
     contact: bool,
 }
 
-/// The warm-up lap of a case (G2 P row, Opus 2026-12-04): the pair as spawned (same seed and gap)
-/// drive one lap and a bit with everything on and the lead sighted, so that the follower follows the
-/// lead for a lap; the speeds the follower observed (its own, and the lead's) are what the measured
-/// run starts with. `OWN_WARM=0` gives the empty record (the models alone).
-fn warm_up(c: &OwnCorner, gap: f64, seed: u64) -> sim_driver::ObservedSpeeds {
-    if own_env("OWN_WARM", "1") == "0" {
-        return sim_driver::ObservedSpeeds::default();
-    }
-    let mut w = own_world(false);
-    own_spawn(&mut w, c, gap, seed);
-    let lap = w.track().length();
-    let mut prev = [w.vehicles()[0].coord.s, w.vehicles()[1].coord.s];
-    let mut run = [0.0f64; 2];
-    for _ in 0..60 * 400 {
-        w.step_sim_tick();
-        for i in 0..2 {
-            let s = w.vehicles()[i].coord.s;
-            run[i] += w.track().signed_delta_s(prev[i], s);
-            prev[i] = s;
-        }
-        if run[0] >= lap + 30.0 && run[1] >= lap + 30.0 {
-            break;
-        }
-    }
-    let rec = w.driver(VehicleId(1)).unwrap().observed_speeds_for_tests().clone();
-    // `OWN_WARM=opp` keeps only the followed car's table, `ego` only the driver's own (diagnostics).
-    match own_env("OWN_WARM", "1").as_str() {
-        "opp" => rec.without_ego(),
-        "ego" => rec.without_opponents(),
-        _ => rec,
-    }
-}
-
 /// The P row: the follower scripted 3 m to the inside from `on - 60`, blind to the lead's safety
 /// bounds (its view and lead model stay), braking normally or, `dive`, at the deliverable from its
 /// braking onset (brake scale 1.0). The lead holds its line and is blind. The prediction taken at the
 /// onset against the `M` realised at the apex.
-fn p_run(
-    c: &OwnCorner,
-    gap: f64,
-    seed: u64,
-    dive: bool,
-    warm: &sim_driver::ObservedSpeeds,
-) -> Option<PRun> {
+fn p_run(c: &OwnCorner, gap: f64, seed: u64, dive: bool) -> Option<PRun> {
     let par = sim_core::variants::variant_params(0);
     let (len, wid) = (par.dimensions.length, par.dimensions.width);
     let mut w = own_world(false);
@@ -916,7 +877,6 @@ fn p_run(
         let d = w.driver_mut_for_tests(fol).unwrap();
         d.set_safety_off_for_tests(true);
         d.set_ownership_probe_for_tests(Some(0));
-        d.set_observed_speeds_for_tests(warm.clone());
     }
     let (mut real_apex, mut real_meet, mut contact) = (None, None, false);
     let mut tick_n = 0u64;
@@ -947,16 +907,6 @@ fn p_run(
                 pl.and_then(|p| p.dive).map(|o| (o.m_meet as f32, o.m_apex as f32)),
                 dr.gap_speeds(),
                 w.driver(lead).unwrap().free_parts().map(|x| (x * 10.0).round() / 10.0),
-            );
-        }
-        if own_env("OWN_TRACE", "") == format!("{seed}:{gap}:{dive}") && tick_n % 6 == 0 {
-            let ob = w.driver(fol).unwrap().observed_speeds_for_tests();
-            let tl = ob.opp(0).and_then(|t| t.get(w.track(), sa));
-            let tf = ob.ego().and_then(|t| t.get(w.track(), sb));
-            println!(
-                "TTRACE {tick_n} L s {sa:.0} v {:.1} table {:?} | F s {sb:.0} v {:.1} table {:?}",
-                a.vehicle.state().forward_speed(), tl.map(|x| (x * 10.0).round() / 10.0),
-                b.vehicle.state().forward_speed(), tf.map(|x| (x * 10.0).round() / 10.0),
             );
         }
         if sb < c.apex_s && d.abs() < len && lat < wid {
@@ -1053,20 +1003,7 @@ fn two_car_ownership_p_row() {
             }
         }
     }
-    // One warm-up per (corner, gap, seed), shared by the Normal and the Dive run.
-    let warm_keys: Vec<(usize, f64, u64)> = cases
-        .iter()
-        .filter(|c| !c.3)
-        .map(|&(ci, gap, seed, _)| (ci, gap, seed))
-        .collect();
-    let warms = parallel(&warm_keys, |&(ci, gap, seed)| warm_up(&corners[ci], gap, seed));
-    let runs = parallel(&cases, |&(ci, gap, seed, dive)| {
-        let k = warm_keys
-            .iter()
-            .position(|&(a, b, c)| a == ci && b == gap && c == seed)
-            .expect("a warm-up");
-        p_run(&corners[ci], gap, seed, dive, &warms[k])
-    });
+    let runs = parallel(&cases, |&(ci, gap, seed, dive)| p_run(&corners[ci], gap, seed, dive));
     for r in runs.iter().flatten() {
         println!(
             "PROW {} gap {:.2} seed {} {} pred_apex {:+.2} real_apex {:+.2} err {:+.2} pred_meet {:+.2} real_meet {} contact {}",

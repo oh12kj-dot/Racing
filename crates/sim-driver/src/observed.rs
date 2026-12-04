@@ -135,20 +135,6 @@ impl ObservedSpeeds {
             .observe(track, s, v);
     }
 
-    /// Diagnostic split: the record without the driver's own table (test hook use).
-    #[doc(hidden)]
-    pub fn without_ego(mut self) -> ObservedSpeeds {
-        self.ego = None;
-        self
-    }
-
-    /// Diagnostic split: the record without the followed cars' tables (test hook use).
-    #[doc(hidden)]
-    pub fn without_opponents(mut self) -> ObservedSpeeds {
-        self.opp.clear();
-        self
-    }
-
     /// The driver's own table.
     pub fn ego(&self) -> Option<&SpeedTable> {
         self.ego.as_ref()
