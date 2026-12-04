@@ -1033,3 +1033,24 @@ fn two_car_ownership_p_row() {
         }
     }
 }
+
+/// The apex of a zone is one station wherever in the zone it is asked from (G2 P row, Opus fix
+/// 2026-12-04): every station from 65 m before the zone to 10 m before its apex gives the same apex.
+#[test]
+fn the_apex_is_the_same_from_anywhere_in_the_zone() {
+    let w = own_world(false);
+    let prof = w.racing_line().unwrap().speed_profile();
+    for &(name, on, _) in &OWN_CORNERS {
+        let apex = sim_driver::apex_station(w.track(), prof, on - 65.0).expect("a braking zone");
+        let mut s = on - 65.0;
+        while s < apex - 10.0 {
+            let a = sim_driver::apex_station(w.track(), prof, s).expect("a braking zone");
+            assert_eq!(a, apex, "{name}: asked from {s} gives {a}, from the zone start {apex}");
+            s += 1.0;
+        }
+        let v_apex = prof.v_at(apex);
+        let lowest = (0..400).map(|k| prof.v_at(w.track().wrap_s(on + f64::from(k)))).fold(f64::INFINITY, f64::min);
+        println!("APEX {name} {apex:.0} v {v_apex:.2} lowest within 400 m {lowest:.2}");
+        assert!(v_apex <= lowest + 0.5, "{name}: the apex is not the lowest speed of the zone");
+    }
+}
