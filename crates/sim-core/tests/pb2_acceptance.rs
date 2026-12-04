@@ -1798,7 +1798,10 @@ fn pb2_session_equivalence() {
     use std::fmt::Write as _;
     const SEED: u64 = 0x6C0A_0051;
     // 120 countdown ticks + 1900 s: past the first stops (window opens 1500 s after green).
-    let ticks: u64 = 120 + 1900 * 60;
+    let full_ticks: u64 = 120 + 1900 * 60;
+    let ticks = std::env::var("PB2_TICKS")
+        .ok().and_then(|v| v.parse::<u64>().ok())
+        .map_or(full_ticks, |cap| cap.min(full_ticks));
     let started = std::time::Instant::now();
 
     let result = runner::run(&runner::RunOptions {
@@ -1816,12 +1819,14 @@ fn pb2_session_equivalence() {
     println!("runner digest {:#018x} ({} ticks, {runner_wall:.0} s)", result.digest, result.ticks_run);
 
     let started = std::time::Instant::now();
-    let mut session = sim_session::RaceSession::new(
+    let mut session = sim_session::RaceSession::new_with_overtaking(
         include_str!("../../../assets/tracks/aoyama_ring.track.json"),
         include_str!("../../../assets/vehicles/gt_proto_a.spec.json"),
         include_str!("../../../assets/tracks/aoyama_ring.pit.json"),
         SEED,
         sim_session::StrategyArm::All,
+        std::env::var("PB2_FOUNDATION").as_deref() == Ok("1"),
+        runner::attack_options_from_env(),
     )
     .expect("session builds");
     let pool = std::env::var("SIM_THREADS")

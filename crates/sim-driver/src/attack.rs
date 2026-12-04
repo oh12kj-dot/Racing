@@ -74,6 +74,29 @@ pub(crate) fn in_braking_zone(track: &Track, profile: &SpeedProfile, s: f64) -> 
     decreasing(track, profile, s)
 }
 
+/// Stable key for the braking onset seen by a relative scan. The absolute grid wraps at the
+/// track seam, whose last interval can be shorter than the other intervals.
+pub(crate) fn braking_zone_key(track: &Track, profile: &SpeedProfile, estimated_s: f64) -> i64 {
+    let count = (track.length() / SCAN_STEP_M).ceil() as i64;
+    let s = track.wrap_s(estimated_s);
+    let cell = (s / SCAN_STEP_M).floor() as i64;
+    (cell - 2..=cell + 1)
+        .map(|k| k.rem_euclid(count))
+        .filter(|&k| {
+            decreasing(track, profile, k as f64 * SCAN_STEP_M)
+                && !decreasing(
+                    track,
+                    profile,
+                    (k - 1).rem_euclid(count) as f64 * SCAN_STEP_M,
+                )
+        })
+        .min_by(|a, b| {
+            let distance = |&k: &i64| track.signed_delta_s(s, k as f64 * SCAN_STEP_M).abs();
+            distance(a).total_cmp(&distance(b))
+        })
+        .unwrap_or(cell)
+}
+
 pub(crate) fn braking_ahead(track: &Track, profile: &SpeedProfile, s: f64) -> BrakingAhead {
     let steps = (track.length() / SCAN_STEP_M).ceil() as usize;
     let in_zone = decreasing(track, profile, s);

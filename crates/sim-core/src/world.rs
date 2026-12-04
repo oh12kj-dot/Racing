@@ -13,8 +13,9 @@ use crate::consumables::{sense_dash, ConsumablesConfig, DASH_PERIOD_TICKS};
 use crate::ground::TrackGround;
 use crate::racing_line::RacingLine;
 use sim_driver::{
-    BlueFlagSignal, CompoundBrief, DashReading, Driver, DriverModel, DriverModelError,
-    DriverObservation, NeighbourTruth, PitInstruction, PHYSICS_TICKS_PER_SIM_TICK,
+    AttackOptions, BlueFlagSignal, CompoundBrief, DashReading, Driver, DriverModel,
+    DriverModelError, DriverObservation, NeighbourTruth, PitInstruction,
+    PHYSICS_TICKS_PER_SIM_TICK,
 };
 use sim_line::{
     default_grip_grid, default_mass_grid, Corridor, PerformanceEnvelope, ProfileFamily,
@@ -265,7 +266,7 @@ pub struct World {
     /// commit designs gave no overtakes and dive overshoots broke criterion 1, so races run
     /// with Assess/Pressure, the room obligation, REJOIN and the safety layers only.
     /// `set_attack_commits_enabled(true)` restores the commit (Phase 5 fixtures, studies).
-    attack_commits_enabled: bool,
+    attack_options: AttackOptions,
     /// The tyres' combined slip for every vehicle (`docs/overtaking-v3-s1.md`); `Scaled` default.
     combined_slip: CombinedSlip,
     /// Overtaking v3 S2 (`docs/overtaking-v3-s2.md`): drivers follow their line by the measured
@@ -338,7 +339,7 @@ impl World {
             wake_drag_reduction: crate::wake::DRAG_REDUCTION_MAX,
             last_aero_wakes: Vec::new(),
             traffic_avoidance_enabled: true,
-            attack_commits_enabled: false,
+            attack_options: AttackOptions::default(),
             combined_slip: CombinedSlip::Scaled,
             line_tracking_enabled: false,
             optimal_lines_enabled: false,
@@ -742,10 +743,24 @@ impl World {
     /// Whether the drivers may commit an attack. **Default `false`** (the overtaking pause,
     /// struct definition doc). Applies to every driver spawned before and after the call.
     pub fn set_attack_commits_enabled(&mut self, enabled: bool) {
-        self.attack_commits_enabled = enabled;
-        for d in self.drivers.iter_mut().flatten() {
-            d.set_attack_commits_enabled(enabled);
+        self.set_attack_options(AttackOptions::coupled(enabled));
+    }
+
+    /// Sets overtaking controls independently for all current and future drivers.
+    pub fn set_attack_options(&mut self, options: AttackOptions) {
+        self.attack_options = options;
+        for driver in self.drivers.iter_mut().flatten() {
+            driver.set_attack_options(options);
         }
+    }
+
+    /// Enables S1-S4 for an opt-in evaluation. Call before attaching lines and spawning.
+    pub fn enable_overtaking_foundation(&mut self) {
+        self.set_similarity_tyre_enabled(true);
+        self.set_line_tracking_enabled(true);
+        self.set_optimal_lines_enabled(true);
+        self.set_flat_out_straights_enabled(true);
+        self.set_pit_return_check_enabled(true);
     }
 
     /// Overtaking v3 S1 (`docs/overtaking-v3-s1.md`): the tyres combine drive and side slip by
@@ -1021,7 +1036,7 @@ impl World {
         mut driver: Option<Driver>,
     ) -> VehicleId {
         if let Some(d) = driver.as_mut() {
-            d.set_attack_commits_enabled(self.attack_commits_enabled);
+            d.set_attack_options(self.attack_options);
             d.set_pressure_hold_enabled(self.pressure_hold_enabled);
             d.set_tyre_skill_enabled(self.tyre_skill_enabled);
             d.set_flat_out_straights_enabled(self.flat_out_straights_enabled);

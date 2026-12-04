@@ -453,6 +453,8 @@ pub enum SessionError {
     Pit(String),
     /// The 24-car grid does not fit the track.
     Grid(GridError),
+    /// No matching time-optimal line exists for the requested track and spec.
+    OvertakingLine(String),
     /// A spawn failed.
     World(sim_core::WorldError),
     /// The blue-flag authority configuration is invalid.
@@ -466,6 +468,7 @@ impl core::fmt::Display for SessionError {
             SessionError::Vehicle(e) => write!(f, "vehicle spec JSON: {e}"),
             SessionError::Pit(e) => write!(f, "pit lane JSON: {e}"),
             SessionError::Grid(e) => write!(f, "grid: {e}"),
+            SessionError::OvertakingLine(e) => write!(f, "overtaking line: {e}"),
             SessionError::World(e) => write!(f, "world: {e}"),
             SessionError::Wiring(e) => write!(f, "wiring: {e:?}"),
         }
@@ -564,6 +567,27 @@ impl RaceSession {
         seed: u64,
         arm: StrategyArm,
     ) -> Result<RaceSession, SessionError> {
+        Self::new_with_overtaking(
+            track_json,
+            spec_json,
+            pit_json,
+            seed,
+            arm,
+            false,
+            sim_core::AttackOptions::default(),
+        )
+    }
+
+    /// Builds an opt-in race for overtaking evaluation using the same S1-S4 setup as the runner.
+    pub fn new_with_overtaking(
+        track_json: &str,
+        spec_json: &str,
+        pit_json: &str,
+        seed: u64,
+        arm: StrategyArm,
+        foundation: bool,
+        attack: sim_core::AttackOptions,
+    ) -> Result<RaceSession, SessionError> {
         let def = sim_track::track_from_json_str(track_json).map_err(SessionError::Track)?;
         let track = Track::build(&def).map_err(|e| SessionError::Track(TrackIoError::Invalid(e)))?;
         let params = VehicleParams::from_json_str(spec_json).map_err(SessionError::Vehicle)?;
@@ -574,8 +598,15 @@ impl RaceSession {
         }
 
         let mut world = World::new(track);
-        let line = RacingLine::generate(world.track(), &params, RacingLine::DEFAULT_STEP_M);
+        let line = if foundation {
+            world.enable_overtaking_foundation();
+            RacingLine::generate_optimal(world.track(), &params, RacingLine::DEFAULT_STEP_M)
+                .map_err(SessionError::OvertakingLine)?
+        } else {
+            RacingLine::generate(world.track(), &params, RacingLine::DEFAULT_STEP_M)
+        };
         world.attach_racing_line(line);
+        world.set_attack_options(attack);
         // Phase 6A: before any spawn.
         let consumables = sim_core::ConsumablesConfig::race_default();
         world.set_consumables(Some(consumables));

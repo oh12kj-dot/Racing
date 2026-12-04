@@ -1,4 +1,4 @@
-//! Phase 5 engagement: the attacker's **Assess** and **Pressure** phases (ADR-0011 §5) and,
+//! Phase 5 engagement: the attacker's **Assess** and **Pressure** phases (ADR-0011 ﾂｧ5) and,
 //! on that base, **Attack**, **Alongside**, **Complete** and **Abort**
 //! (`docs/phase-5-overtaking.md`, P5-B; `docs/phase-5-engagement.md`, ADR-0009).
 //!
@@ -28,7 +28,7 @@
 //!   ahead, gone, or lapped.
 //! * **Effect.** Pressure changes only the gap regulation of the interaction law
 //!   ([`crate::interaction`]): the time gap `h` (`pressure_time_gap`). The corner extra gap
-//!   `c_corner t_corner` of the earlier design is deleted (ADR-0012 §5): the predicted lead
+//!   `c_corner t_corner` of the earlier design is deleted (ADR-0012 ﾂｧ5): the predicted lead
 //!   trajectory covers a lead that is slower in corners. `c_corner` is a measurement
 //!   (the advantage `A_cor` of the committed pass): the mean realised
 //!   closing speed over the last [`CORNER_WINDOW_TICKS`] (20 s) of Pressure corner ticks on
@@ -55,7 +55,7 @@
 //!   felt wake (`cd_mult <= COMMIT_CD_MAX`), the bumper gap in `(0, g_pair + TOW_MARGIN_M]`, the
 //!   measured drive `M = max(closing_05, A_str) >= A_MIN_MPS`, `d_start >= l_trans + v
 //!   T_COMMIT_MIN` (no upper bound), a side passing gate G and gate T, the conflict station `s_x`,
-//!   two wide and a feasible bail-out (the checks of redesign §2.2). The label is `Straight` if
+//!   two wide and a feasible bail-out (the checks of redesign ﾂｧ2.2). The label is `Straight` if
 //!   `closing_05 >= A_str`.
 //! * **Dive window** (GT Amendment 1): a second commit interval,
 //!   `s in [s_brake - v T_DIVE_PRE_S, s_brake + DIVE_FRAC L_brake]` ([`crate::attack::dive_window`]),
@@ -95,8 +95,9 @@
 //! offset the Driver arbitrates (below Avoidance and Blue Flag, above the scenario offset).
 
 use crate::attack::{
-    attack_geometry_ok, attack_offset, braking_ahead, conflict_station, corner_ahead, dive_window,
-    power_limited, traffic_ok, two_wide_ok, two_wide_width, HOLD_PROBE_M, SPAN_MAX_M,
+    attack_geometry_ok, attack_offset, braking_ahead, braking_zone_key, conflict_station,
+    corner_ahead, dive_window, power_limited, traffic_ok, two_wide_ok, two_wide_width,
+    HOLD_PROBE_M, SPAN_MAX_M,
 };
 use crate::decision::DriverMode;
 use crate::interaction::{bumper_gap, conflict_speed, ConflictReq, D0_M, SIDE_CLEARANCE_M};
@@ -105,7 +106,7 @@ use crate::perception::{PerceivedCar, PerceivedSelf};
 use crate::planner::{clamp_target, offset_transition_length, OffsetPath};
 use crate::predictive::PredictCtx;
 use crate::risk::{pair_k_b, pair_time_gap, q_overlap_attacker_m, two_wide_extra_m, v_x_margin_m};
-use crate::traffic_gate::projected_half_extents;
+use crate::traffic_gate::{projected_half_extents, LON_ACCEL_ALLOWANCE};
 use crate::traffic_view::TrafficView;
 use crate::SIM_DT;
 use sim_line::{Corridor, PerformanceEnvelope, SpeedProfile, Trajectory};
@@ -262,6 +263,37 @@ pub struct EngagementCounters {
     pub abort_min_gap_m: Option<f64>,
 }
 
+/// Compatibility switches for isolating the effects of the current overtaking logic.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AttackOptions {
+    /// Permit an engagement to start an attack.
+    pub commit: bool,
+    /// Permit the opponent model's slow-corner allowance.
+    pub slow_allowance: bool,
+    /// Apply the planner's floor at the lead's path.
+    pub gap_floor_at_lead: bool,
+    /// Use the live set-up and abort rules used by attacks enabled in a World.
+    pub live_abort: bool,
+    /// Use the close tow gap and its release rule.
+    pub tow_close: bool,
+    /// Use the mirror threshold for the defender's room obligation.
+    pub mirror_rule: bool,
+}
+
+impl AttackOptions {
+    /// Reproduce the original one-switch setting.
+    pub const fn coupled(enabled: bool) -> Self {
+        Self {
+            commit: enabled,
+            slow_allowance: enabled,
+            gap_floor_at_lead: enabled,
+            live_abort: enabled,
+            tow_close: enabled,
+            mirror_rule: enabled,
+        }
+    }
+}
+
 /// Read-only telemetry of the engagement machine.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EngagementStatus {
@@ -269,6 +301,14 @@ pub struct EngagementStatus {
     pub belief: Option<EngagementBelief>,
     /// Counters.
     pub counters: EngagementCounters,
+    /// Last decision of this tick. Stable tokens used by the race trace.
+    pub decision: &'static str,
+    /// Why the optional set-up branch declined, before the regular commit is evaluated.
+    pub setup_decision: &'static str,
+    /// The check that blocked a return to the line, if any.
+    pub return_decision: &'static str,
+    /// The car evaluated this tick, retained through completion or loss of the belief.
+    pub decision_opponent: Option<u32>,
     /// Fraction of the last 5 s on which the gap regulation bound (`None` until the window
     /// holds 5 s of the same lead).
     pub held_up_fraction: Option<f64>,
@@ -282,6 +322,10 @@ pub struct EngagementStatus {
     pub target_offset: Option<f64>,
     /// The trigger of the current attack, if one is running.
     pub attack_kind: Option<AttackKind>,
+    /// Distance to the current attack's conflict station, negative after passing it.
+    pub conflict_remaining_m: Option<f64>,
+    /// Whether the front axle has reached the mirror during the current attack.
+    pub mirror_seen: bool,
     /// `A_str`: the held surplus over the last second of Assess/Pressure (`None` until the second
     /// is full) [m/s].
     pub a_str: Option<f64>,
@@ -613,6 +657,12 @@ pub(crate) struct EngagementMachine {
     surplus: VecDeque<f64>,
     /// The running attack (a belief in an attack phase has one).
     attack: Option<AttackState>,
+    /// Side retained after losing the opponent while the Planner still holds the attack path.
+    release: Option<(f64, u64, u32)>,
+    decision: &'static str,
+    setup_decision: &'static str,
+    return_decision: &'static str,
+    decision_opponent: Option<u32>,
     /// `v - v_opponent` of the last [`T_CLOSE_TICKS`] ticks of Assess/Pressure (`closing_05`).
     closing: VecDeque<f64>,
     /// The lateral target offset asked for this tick.
@@ -654,6 +704,11 @@ impl EngagementMachine {
             c_corner: 0.0,
             surplus: VecDeque::with_capacity(CLOSING_1S_TICKS),
             attack: None,
+            release: None,
+            decision: "no_lead",
+            setup_decision: "-",
+            return_decision: "-",
+            decision_opponent: None,
             closing: VecDeque::with_capacity(T_CLOSE_TICKS),
             target: None,
             table: None,
@@ -677,6 +732,11 @@ impl EngagementMachine {
         self.live_abort = on;
     }
 
+    /// Keep the geometry inputs available until an outstanding return is resolved.
+    pub(crate) fn needs_return(&self) -> bool {
+        self.release.is_some()
+    }
+
     pub(crate) fn belief(&self) -> Option<EngagementBelief> {
         self.belief
     }
@@ -696,11 +756,17 @@ impl EngagementMachine {
         EngagementStatus {
             belief: self.belief,
             counters: self.counters,
+            decision: self.decision,
+            setup_decision: self.setup_decision,
+            return_decision: self.return_decision,
+            decision_opponent: self.decision_opponent,
             held_up_fraction: self.held_up.bound_fraction(),
             calm_ticks: self.calm_ticks,
             c_corner: self.c_corner,
             target_offset: self.target,
             attack_kind: self.attack.map(|a| a.kind),
+            conflict_remaining_m: self.attack.map(|a| a.abort_remaining),
+            mirror_seen: self.attack.is_some_and(|a| a.m_seen),
             a_str: self.a_str(),
         }
     }
@@ -741,6 +807,38 @@ impl EngagementMachine {
     pub(crate) fn step(&mut self, i: &EngagementInput<'_>) -> Option<Pressure> {
         self.target = None;
         self.abort_cap = None;
+        self.decision = "no_lead";
+        self.setup_decision = "-";
+        self.return_decision = "-";
+        self.decision_opponent = self.belief.map(|b| b.opponent).or(i.lead);
+        let lost = self.counters.attacks_lost;
+        let held_attack = self
+            .attack
+            .filter(|a| a.returned_at.is_none())
+            .and_then(|_| {
+                let (owner, path) = i.attack.as_ref()?.lateral?;
+                (owner == PathOwner::Engagement).then_some((
+                    path.target(),
+                    i.tick,
+                    self.belief?.opponent,
+                ))
+            });
+        let pressure = self.step_engagement(i);
+        if self.counters.attacks_lost != lost
+            || (i.suppressed && self.attack.is_none() && held_attack.is_some())
+        {
+            self.release = held_attack;
+            if let Some((offset, _, _)) = self.release {
+                self.target = Some(offset);
+                if i.suppressed {
+                    self.decision = "release_suppressed";
+                }
+            }
+        }
+        pressure
+    }
+
+    fn step_engagement(&mut self, i: &EngagementInput<'_>) -> Option<Pressure> {
         {
             let s_now = i.track.wrap_s(i.perceived.s);
             if let Some(p) = self.odo_prev_s {
@@ -749,6 +847,21 @@ impl EngagementMachine {
             self.odo_prev_s = Some(s_now);
         }
         if i.suppressed {
+            self.decision = "suppressed";
+            if i.attack
+                .as_ref()
+                .and_then(|env| env.lateral)
+                .is_some_and(|(owner, _)| {
+                    matches!(owner, PathOwner::Avoidance | PathOwner::BlueFlag)
+                })
+            {
+                self.release = None;
+            }
+            if let Some((offset, _, opponent)) = self.release {
+                self.target = Some(offset);
+                self.decision = "release_suppressed";
+                self.decision_opponent = Some(opponent);
+            }
             self.suppressed_run = self.suppressed_run.saturating_add(1);
             self.counters.suppressed_ticks = self.counters.suppressed_ticks.saturating_add(1);
             self.calm_ticks = 0;
@@ -778,6 +891,44 @@ impl EngagementMachine {
             }
             return None;
         }
+        if let Some((offset, since, opponent)) = self.release {
+            self.decision_opponent = Some(opponent);
+            self.decision = "release_wait";
+            self.return_decision = "view_incomplete";
+            self.target = Some(offset);
+            if let Some(env) = i.attack.as_ref().filter(|_| i.view.is_complete()) {
+                self.return_decision = "path_unavailable";
+                let at_scenario = env.lateral.is_none()
+                    && (i.perceived.t
+                        - env.trajectory.t_at(i.track.wrap_s(i.perceived.s))
+                        - env.scenario_offset)
+                        .abs()
+                        <= SIDE_CLEARANCE_M / 2.0;
+                if at_scenario || (env.lateral.is_some() && self.checked_return(i, env)) {
+                    self.release = None;
+                    self.target = None;
+                    self.decision = "release_checked";
+                    self.return_decision = "-";
+                } else if i.tick.saturating_sub(since) >= ABORT_DWELL_TICKS {
+                    let v = i.perceived.speed.max(0.0);
+                    let side = (env.scenario_offset - offset).signum();
+                    let nearby = i
+                        .view
+                        .snapshot()
+                        .cars()
+                        .iter()
+                        .filter(|c| side * (c.t - i.perceived.t) > 0.0)
+                        .map(|c| (i.track.signed_delta_s(i.perceived.s, c.s).abs(), c.s_dot))
+                        .filter(|&(ds, _)| ds <= v.max(15.0))
+                        .min_by(|a, b| a.0.total_cmp(&b.0));
+                    let target =
+                        nearby.map_or(15.0, |(_, speed)| (speed - ABORT_DROP_MPS).max(15.0));
+                    self.abort_cap = Some(v.min(target));
+                    self.decision = "release_yield";
+                }
+            }
+            return None;
+        }
         // Overtaking v3 (step 1 audit note 2): with the attacks on, evidence older than a
         // suppression longer than the held-up window (a pit stop, a long yellow) is cleared, so
         // neither Pressure nor a commit acts on it.
@@ -796,6 +947,7 @@ impl EngagementMachine {
             return None;
         }
         if !i.view.is_complete() {
+            self.decision = "view_incomplete";
             // A missing sample is the normal start-up state; either way nothing can be
             // believed.
             self.counters.view_incomplete = self.counters.view_incomplete.saturating_add(1);
@@ -834,10 +986,12 @@ impl EngagementMachine {
                     }
                 });
                 let Some(tracked) = tracked else {
+                    self.decision = "opponent_lost";
                     self.drop_belief();
                     return None;
                 };
-                if (i.opponent_laps_down)(tracked.id) {
+                if !attacking && (i.opponent_laps_down)(tracked.id) {
+                    self.decision = "lapped_car";
                     self.drop_belief();
                     return None;
                 }
@@ -866,6 +1020,7 @@ impl EngagementMachine {
                 };
                 // A lapped car is not an Engagement opponent.
                 if (i.opponent_laps_down)(lead.id) {
+                    self.decision = "lapped_car";
                     self.drop_belief();
                     return None;
                 }
@@ -889,6 +1044,7 @@ impl EngagementMachine {
                 self.held_up.push(bound_now);
                 if self.belief.is_none() {
                     if i.tick.saturating_sub(since) < FOLLOW_MIN_TICKS {
+                        self.decision = "follow_dwell";
                         return None;
                     }
                     self.belief = Some(EngagementBelief {
@@ -922,12 +1078,19 @@ impl EngagementMachine {
         let dwell = i.tick.saturating_sub(entered);
         let fraction = self.held_up.bound_fraction();
         let id = opponent.id;
+        self.decision_opponent = Some(id);
         match phase {
             EngagementPhase::Assess => {
+                self.decision = if dwell < ASSESS_MIN_DWELL_TICKS {
+                    "assess_dwell"
+                } else {
+                    "held_up_evidence"
+                };
                 self.counters.assess_ticks = self.counters.assess_ticks.saturating_add(1);
                 if dwell >= ASSESS_MIN_DWELL_TICKS
                     && fraction.is_some_and(|f| f >= PRESSURE_ENTER_FRACTION)
                 {
+                    self.decision = "pressure_entered";
                     self.set_phase(EngagementPhase::Pressure, i.tick);
                     self.calm_ticks = 0;
                     self.counters.pressure_entries =
@@ -944,6 +1107,7 @@ impl EngagementMachine {
                     self.calm_ticks = 0;
                 }
                 if self.calm_ticks >= PRESSURE_CALM_TICKS {
+                    self.decision = "pressure_released";
                     self.set_phase(EngagementPhase::Assess, i.tick);
                     self.calm_ticks = 0;
                     // Assess starts a fresh persistence window.
@@ -1080,14 +1244,20 @@ impl EngagementMachine {
         out
     }
 
-    /// The commit (module documentation, §2.2 of the redesign). Enters Attack with the first
+    /// The commit (module documentation, ﾂｧ2.2 of the redesign). Enters Attack with the first
     /// side that passes every check; the lateral target is then the side's offset. A refusal is
     /// counted by its reason and does not start the dwell.
     fn try_attack(&mut self, i: &EngagementInput<'_>, opp: &PerceivedCar, v: f64, dwell: u64) {
         let Some(env) = i.attack.as_ref() else {
+            self.decision = "attack_disabled";
             return;
         };
-        if !env.view_fresh || dwell < attack_dwell_ticks(env.aggression) {
+        if !env.view_fresh {
+            self.decision = "view_stale";
+            return;
+        }
+        if dwell < attack_dwell_ticks(env.aggression) {
+            self.decision = "attack_dwell";
             return;
         }
         let track = i.track;
@@ -1096,7 +1266,10 @@ impl EngagementMachine {
         let q_hold = match env.lateral {
             None => 0.0,
             Some((_, p)) if p.is_complete(track, s) => p.target(),
-            Some(_) => return,
+            Some(_) => {
+                self.decision = "path_in_motion";
+                return;
+            }
         };
         // Two commit intervals (GT Amendment 1). The dive window,
         // `s in [s_brake - v T_DIVE_PRE, s_brake + DIVE_FRAC L_brake]`, drops the straight, wake and
@@ -1111,6 +1284,7 @@ impl EngagementMachine {
             return;
         }
         if dive.is_none() && !straight_ok {
+            self.decision = "no_dive_or_tow_straight";
             return;
         }
         // (1) Close: the bumper gap in `(0, g_pair + 5 m]` with `g_pair = d0 + h_pair v`
@@ -1118,6 +1292,7 @@ impl EngagementMachine {
         let gap = bumper_gap(opp, env.ego_half_length);
         let g_pair = D0_M + pair_time_gap(env.risk) * v;
         if !(gap > 0.0 && gap <= g_pair + TOW_MARGIN_M) {
+            self.decision = "commit_gap";
             self.counters.refused_not_in_tow = self.counters.refused_not_in_tow.saturating_add(1);
             return;
         }
@@ -1136,6 +1311,7 @@ impl EngagementMachine {
             drive
         };
         if drive < A_MIN_MPS {
+            self.decision = "measured_advantage";
             self.counters.refused_no_advantage =
                 self.counters.refused_no_advantage.saturating_add(1);
             return;
@@ -1149,6 +1325,7 @@ impl EngagementMachine {
                 .start
                 .map_or(T_COMMIT_MIN_S, |d| (d / v.max(1.0)).max(T_COMMIT_MIN_S));
             if run < A_MIN_MPS || gap + RUN_OVERLAP_M > run * t_avail {
+                self.decision = "insufficient_run";
                 self.counters.refused_no_advantage =
                     self.counters.refused_no_advantage.saturating_add(1);
                 return;
@@ -1160,6 +1337,7 @@ impl EngagementMachine {
             && dive.is_none()
             && ahead.start.is_none_or(|d| d > v * T_PULL_S)
         {
+            self.decision = "commit_window";
             self.counters.refused_window = self.counters.refused_window.saturating_add(1);
             return;
         }
@@ -1176,10 +1354,12 @@ impl EngagementMachine {
             Some(zone) => zone,
             None => {
                 let (Some(d_start), Some(d_end)) = (ahead.start, ahead.end) else {
+                    self.decision = "commit_window";
                     self.counters.refused_window = self.counters.refused_window.saturating_add(1);
                     return;
                 };
                 if ahead.in_zone {
+                    self.decision = "commit_window";
                     self.counters.refused_window = self.counters.refused_window.saturating_add(1);
                     return;
                 }
@@ -1328,6 +1508,14 @@ impl EngagementMachine {
             break;
         }
         let Some((offset, d_x, s_x)) = chosen else {
+            self.decision = match worst {
+                Refusal::None => "no_candidate_side",
+                Refusal::Window => "commit_window",
+                Refusal::Geometry => "geometry",
+                Refusal::Traffic => "traffic",
+                Refusal::NotTwoWide => "two_wide",
+                Refusal::Bailout => "bailout_infeasible",
+            };
             let c = &mut self.counters;
             let n = match worst {
                 Refusal::None => return,
@@ -1357,6 +1545,7 @@ impl EngagementMachine {
             last_s: s,
             returned_at: None,
         });
+        self.decision = "attack_committed";
         self.set_phase(EngagementPhase::Attack, i.tick);
         self.counters.attack_entries = self.counters.attack_entries.saturating_add(1);
         if dive.is_some() {
@@ -1393,10 +1582,12 @@ impl EngagementMachine {
         let track = i.track;
         let s = track.wrap_s(i.perceived.s);
         if ahead.in_zone || !(opp.ds > 0.0 && opp.ds <= SETUP_CENTRE_GAP_MAX_M) {
+            self.setup_decision = "zone_or_gap";
             self.counters.setup_refusals[0] += 1;
             return false;
         }
         let (Some(d_start), Some(d_end)) = (ahead.start, ahead.end) else {
+            self.setup_decision = "no_braking_zone";
             return false;
         };
         // A heavy zone: the profile falls by at least `HEAVY_DROP_MPS` over it.
@@ -1408,17 +1599,19 @@ impl EngagementMachine {
             x += 5.0;
         }
         if v_in - v_min < HEAVY_DROP_MPS || d_start > v * T_SETUP_S {
+            self.setup_decision = "heavy_zone_or_distance";
             self.counters.setup_refusals[1] += 1;
             return false;
         }
         // 6.48 Pt: patience per opponent and zone, and after two aborts within a lap.
-        let zone_key = (track.wrap_s(s + d_start) / 10.0).round() as i64;
+        let zone_key = braking_zone_key(track, i.speed_profile, s + d_start);
         if self.odo < self.setup_blocked_until
             || self
                 .patience
                 .iter()
                 .any(|&(id, z, _, until)| id == opp.id && z == zone_key && self.odo < until)
         {
+            self.setup_decision = "patience";
             self.counters.setup_refusals[3] += 1;
             return false;
         }
@@ -1433,6 +1626,7 @@ impl EngagementMachine {
         // 6.45: the window is time-only, `T_SETUP_MIN_S v <= d_start` (the move may still be under
         // way at the braking point; TI judges the outcome).
         if d_start < v * T_SETUP_MIN_S {
+            self.setup_decision = "setup_window";
             self.counters.setup_refusals[2] += 1;
             return false;
         }
@@ -1462,6 +1656,7 @@ impl EngagementMachine {
             )
         });
         if !geometry {
+            self.setup_decision = "geometry";
             self.counters.setup_refusals[4] += 1;
             return false;
         }
@@ -1469,6 +1664,7 @@ impl EngagementMachine {
             traffic_ok(ctx, &snapshot, &path, s, v, l_att + HOLD_PROBE_M, env.reaction_time)
         });
         if !traffic {
+            self.setup_decision = "traffic";
             self.counters.setup_refusals[4] += 1;
             return false;
         }
@@ -1495,6 +1691,7 @@ impl EngagementMachine {
             left - right
         };
         if !two_wide_ok(track, s, d_x, corner.exit, needed, &width) {
+            self.setup_decision = "two_wide";
             self.counters.setup_refusals[5] += 1;
             return false;
         }
@@ -1513,6 +1710,7 @@ impl EngagementMachine {
             pair_k_b(env.risk),
         );
         if v_x < v {
+            self.setup_decision = "bailout_infeasible";
             self.counters.setup_refusals[5] += 1;
             return false;
         }
@@ -1533,6 +1731,7 @@ impl EngagementMachine {
             last_s: s,
             returned_at: None,
         });
+        self.decision = "setup_committed";
         self.set_phase(EngagementPhase::Attack, i.tick);
         self.counters.attack_entries = self.counters.attack_entries.saturating_add(1);
         self.counters.setup_entries = self.counters.setup_entries.saturating_add(1);
@@ -1546,6 +1745,7 @@ impl EngagementMachine {
     /// or overtaken one included) for the return path from where the Planner holds the
     /// attack line. `true` when the engagement may release its target now.
     fn checked_return(&mut self, i: &EngagementInput<'_>, env: &AttackEnv<'_>) -> bool {
+        self.return_decision = "-";
         let track = i.track;
         let s = track.wrap_s(i.perceived.s);
         let v = i.perceived.speed.max(0.0);
@@ -1554,7 +1754,10 @@ impl EngagementMachine {
             None => return true,
             Some((_, p)) if p.is_complete(track, s) => p.target(),
             // A path is still moving: the Planner would ignore a new target.
-            Some(_) => return false,
+            Some(_) => {
+                self.return_decision = "path_in_motion";
+                return false;
+            }
         };
         if (q_hold - env.scenario_offset).abs() < 1e-9 {
             return true;
@@ -1574,15 +1777,20 @@ impl EngagementMachine {
         let length = l_ret + HOLD_PROBE_M;
         // Amendment 3: a car entirely ahead of the ego (by the projected half lengths plus
         // 2 m, at the ego's time) is ordinary following once the ego is back in its path;
-        // gate T keeps the cars alongside or behind.
+        // gate T keeps cars alongside, behind, or reachable during the return.
         let age = i.view.snapshot().age_ticks().unwrap_or(0) as f64 * SIM_DT;
         let snapshot = i.view.snapshot().without_cars_where(|c| {
             let (hl, _) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
-            let ds = track.signed_delta_s(s, c.s + c.speed * age);
-            ds >= env.ego_half_length + hl + RETURN_AHEAD_MARGIN_M
+            let ds = track.signed_delta_s(s + v * age, c.s + c.s_dot * age);
+            let sweep_time = length / v.max(1.0) + env.reaction_time;
+            let closing = (v - c.s_dot).max(0.0);
+            let horizon = age + sweep_time;
+            let uncertainty = 0.5 * LON_ACCEL_ALLOWANCE * horizon * horizon;
+            ds - closing * sweep_time - uncertainty
+                >= env.ego_half_length + hl + RETURN_AHEAD_MARGIN_M
         });
-        self.with_ctx(i, env, |ctx| {
-            attack_geometry_ok(
+        let reason = self.with_ctx(i, env, |ctx| {
+            if !attack_geometry_ok(
                 ctx,
                 v,
                 &|x| i.speed_profile.v_at(track.wrap_s(x)),
@@ -1590,14 +1798,23 @@ impl EngagementMachine {
                 s,
                 length,
                 0.0,
-            ) && traffic_ok(ctx, &snapshot, &path, s, v, length, env.reaction_time)
-        })
+            ) {
+                "geometry"
+            } else if !traffic_ok(ctx, &snapshot, &path, s, v, length, env.reaction_time) {
+                "traffic"
+            } else {
+                "-"
+            }
+        });
+        self.return_decision = reason;
+        reason == "-"
     }
 
     /// One step of Attack, Alongside, Complete or Abort.
     fn attack_step(&mut self, i: &EngagementInput<'_>, opp: &PerceivedCar) -> Option<Pressure> {
         let (Some(env), Some(mut st)) = (i.attack.as_ref(), self.attack) else {
             // An attack phase without its inputs cannot continue.
+            self.decision = "attack_inputs_lost";
             self.drop_belief();
             return None;
         };
@@ -1695,9 +1912,11 @@ impl EngagementMachine {
         }
         match phase {
             EngagementPhase::Attack | EngagementPhase::Alongside => {
+                self.decision = "attack_running";
                 if phase == EngagementPhase::Attack {
                     self.counters.attack_ticks = self.counters.attack_ticks.saturating_add(1);
                     if ds <= sum_hl {
+                        self.decision = "alongside_entered";
                         phase = EngagementPhase::Alongside;
                         self.set_phase(phase, i.tick);
                         self.counters.alongside_entries =
@@ -1761,6 +1980,13 @@ impl EngagementMachine {
                     }
                 }
                 if aborting {
+                    self.decision = if anomalous {
+                        "abort_anomalous"
+                    } else if ti {
+                        "abort_turn_in"
+                    } else {
+                        "abort_conflict"
+                    };
                     phase = EngagementPhase::Abort;
                     self.set_phase(phase, i.tick);
                     self.counters.aborts = self.counters.aborts.saturating_add(1);
@@ -1768,7 +1994,9 @@ impl EngagementMachine {
                 self.target = Some(st.offset);
             }
             EngagementPhase::Complete => {
+                self.decision = "complete_wait_return";
                 if self.checked_return(i, env) {
+                    self.decision = "pass_completed";
                     self.counters.completions = self.counters.completions.saturating_add(1);
                     self.clear_belief();
                     return None;
@@ -1778,6 +2006,7 @@ impl EngagementMachine {
                 self.target = Some(st.offset);
             }
             EngagementPhase::Abort => {
+                self.decision = "abort_wait_return";
                 // Overtaking v2 6.21 A: brake and drop behind first; the side is held below.
                 if self.live_abort && st.returned_at.is_none() && ds < sum_hl + ABORT_CLEAR_M {
                     let drop = if st.ti_abort { ABORT_DROP_TURN_IN_MPS } else { ABORT_DROP_MPS };
@@ -1797,12 +2026,20 @@ impl EngagementMachine {
                 } else if ds >= sum_hl + ABORT_RETURN_MARGIN_M {
                     // Behind the lead by the return margin: the checked return to the lead's
                     // line, gate T included, once not closing on it (overtaking v2 R1).
-                    if !closing_on_return(ds - sum_hl, i.perceived.speed - opp.s_dot)
-                        && self.checked_return(i, env)
-                    {
+                    let closing = closing_on_return(ds - sum_hl, i.perceived.speed - opp.s_dot);
+                    if closing {
+                        self.return_decision = "closing_on_opponent";
+                    }
+                    if !closing && self.checked_return(i, env) {
+                        self.decision = "abort_returned";
                         st.returned_at = Some(i.tick);
                         st.armed = false;
                     } else {
+                        if self.live_abort
+                            && matches!(self.return_decision, "traffic" | "closing_on_opponent")
+                        {
+                            self.abort_cap = Some((opp.s_dot - ABORT_DROP_MPS).max(0.0));
+                        }
                         self.counters.return_blocked_ticks =
                             self.counters.return_blocked_ticks.saturating_add(1);
                         self.target = Some(st.offset);
@@ -1810,6 +2047,7 @@ impl EngagementMachine {
                 } else {
                     // Still overlapping the lead (or not yet behind the return point): keep the
                     // side. No offset is ever held across a changing reference.
+                    self.return_decision = "opponent_still_alongside";
                     self.target = Some(st.offset);
                 }
             }

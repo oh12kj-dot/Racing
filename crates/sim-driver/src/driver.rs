@@ -14,7 +14,8 @@ use crate::decision::{
     DriverIntent, EyePass, EyeSteer, HazardContext, RetireStop,
 };
 use crate::engagement::{
-    AttackEnv, EngagementBelief, EngagementInput, EngagementMachine, EngagementStatus, Pressure,
+    AttackEnv, AttackOptions, EngagementBelief, EngagementInput, EngagementMachine,
+    EngagementStatus, Pressure,
 };
 use crate::grip_belief::{fuel_only_plan, CompoundBrief, GripBelief, GripPlan};
 use crate::interaction::{
@@ -262,6 +263,7 @@ pub struct Driver {
     /// keeps Assess/Pressure, the room obligation and every safety layer, and only removes the
     /// commit (the overtaking pause, phase-5-overtaking-study.md §4.2). Default `true`.
     attack_commits_enabled: bool,
+    script_attack_without_gap_for_tests: bool,
     /// Overtaking v2 6.21 T: in Pressure at a power-limited station the pair time gap is the tow
     /// gap. Set only by [`Driver::set_attack_commits_enabled`] (default false, bitwise).
     tow_close: bool,
@@ -379,6 +381,7 @@ impl Driver {
             last_v_safe: (f64::INFINITY, None),
             last_p_debug: (None, f64::INFINITY, false, None),
             attack_commits_enabled: true,
+            script_attack_without_gap_for_tests: false,
             tow_close: false,
             brake_scale_for_tests: None,
             room: RoomTracker::default(),
@@ -789,6 +792,11 @@ impl Driver {
                 interaction.lead = None;
             }
         }
+        // The two-car experiment can reproduce the attack's gap-law release once its
+        // scripted path is separated. The interaction and its safety bounds were computed above.
+        if self.script_attack_without_gap_for_tests {
+            interaction.lead = None;
+        }
         self.last_p_debug = (
             release_predicted,
             interaction.v_x,
@@ -900,22 +908,24 @@ impl Driver {
             opp_bound: self.opp_bound,
             cd_mult: obs.own_aero_wake.cd_mult,
             opponent_laps_down: &lead_lapped,
-            attack: self.attack_commits_enabled.then_some(AttackEnv {
-                corridor: obs.corridor,
-                trajectory: obs.trajectory,
-                envelope,
-                reaction_time: self.model.reaction_time,
-                aggression: self.model.aggression,
-                ego_half_length: obs.ego_half_length,
-                ego_half_width: obs.ego_half_width,
-                scenario_offset,
-                lateral: self.planner.lateral_path(),
-                view_fresh,
-                pred: &pred_ctx,
-                a_brake,
-                tau,
-                risk: self.risk,
-            }),
+            attack: (self.attack_commits_enabled || self.engagement.needs_return()).then_some(
+                AttackEnv {
+                    corridor: obs.corridor,
+                    trajectory: obs.trajectory,
+                    envelope,
+                    reaction_time: self.model.reaction_time,
+                    aggression: self.model.aggression,
+                    ego_half_length: obs.ego_half_length,
+                    ego_half_width: obs.ego_half_width,
+                    scenario_offset,
+                    lateral: self.planner.lateral_path(),
+                    view_fresh,
+                    pred: &pred_ctx,
+                    a_brake,
+                    tau,
+                    risk: self.risk,
+                },
+            ),
         });
         // 調停（R8）: Avoidance > BlueFlag > Engagement > Scenario。いずれも非活性なら
         // `obs.target_offset_m` がそのまま通る（原則 1 適合・AI 出力の直接操作ではない）。
@@ -1706,6 +1716,13 @@ impl Driver {
         self.last_p_debug
     }
 
+    /// Lets a placed two-car test reproduce attack gap-law release after moving aside.
+    /// Keeps current and predicted safety bounds active. Regular races leave this off.
+    #[doc(hidden)]
+    pub fn release_attack_gap_for_tests(&mut self, released: bool) {
+        self.script_attack_without_gap_for_tests = released;
+    }
+
     /// Overtaking v2 6.36 (test hook): pause only the attack commits, keeping the overtaking
     /// switch's other parts (T, S4, P, the mirror rule) as set.
     pub fn pause_attack_commits_for_tests(&mut self, paused: bool) {
@@ -1719,14 +1736,18 @@ impl Driver {
     /// Whether the engagement machine may commit an attack (the overtaking pause switch).
     /// `false` leaves Assess/Pressure, the room obligation, REJOIN and every safety layer on.
     pub fn set_attack_commits_enabled(&mut self, enabled: bool) {
-        self.attack_commits_enabled = enabled;
-        // Overtaking v2 S2 and S4 (docs/overtaking-v2.md 6.13, 6.15) ride on this switch until an
-        // acceptance.
-        self.lead_model.set_slow_allowance(enabled);
-        self.planner.set_gap_floor_at_lead(enabled);
-        self.engagement.set_live_abort(enabled);
-        self.tow_close = enabled;
-        self.room.set_mirror_rule(enabled);
+        self.set_attack_options(AttackOptions::coupled(enabled));
+    }
+
+    /// Sets current overtaking controls independently for controlled comparisons.
+    pub fn set_attack_options(&mut self, options: AttackOptions) {
+        self.attack_commits_enabled = options.commit;
+        self.lead_model.set_slow_allowance(options.slow_allowance);
+        self.planner
+            .set_gap_floor_at_lead(options.gap_floor_at_lead);
+        self.engagement.set_live_abort(options.live_abort);
+        self.tow_close = options.tow_close;
+        self.room.set_mirror_rule(options.mirror_rule);
     }
     /// See [`Driver::set_attack_commits_enabled`].
     pub fn attack_commits_enabled(&self) -> bool {

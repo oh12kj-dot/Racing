@@ -333,3 +333,22 @@ fn the_defender_trigger_is_not_scaled_but_its_clearance_follows_its_risk() {
         "the squeeze leaves 0.5 m less: {risky} {full}"
     );
 }
+
+#[test]
+fn mirror_obligation_has_hysteresis_only_on_release() {
+    let fx = Fx::new();
+    let s = fx.station();
+    let mut tracker = RoomTracker::default();
+    tracker.set_mirror_rule(true);
+    for (ds, active) in [
+        (-MIRROR_MINUS_AXLE_M, true),
+        (-MIRROR_MINUS_AXLE_M - 0.3, true),
+        (-MIRROR_MINUS_AXLE_M - 0.6, false),
+        (-MIRROR_MINUS_AXLE_M - 0.3, false),
+    ] {
+        assert_eq!(
+            run(&fx, &mut tracker, s, &[car(&fx, s, 1, ds, 3.0)]).active,
+            active
+        );
+    }
+}

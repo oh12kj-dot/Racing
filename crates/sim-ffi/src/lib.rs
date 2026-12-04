@@ -893,7 +893,7 @@ pub mod ffi {
             E::Vehicle(_) => SIM_ERR_VEHICLE,
             E::Pit(_) => SIM_ERR_PIT,
             E::Grid(_) => SIM_ERR_GRID,
-            E::World(_) | E::Wiring(_) => SIM_ERR_WORLD,
+            E::World(_) | E::Wiring(_) | E::OvertakingLine(_) => SIM_ERR_WORLD,
         }
     }
 

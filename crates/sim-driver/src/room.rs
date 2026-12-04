@@ -116,10 +116,11 @@ impl RoomTracker {
             let lateral = c.t - ctx.ego_t;
             let required = ego_hw + c_hw + ctx.room_clearance;
             // M: X's front axle at or ahead of this car's mirror (`c.ds` is X relative to the ego).
-            let mirror = c.ds >= ego_hl - c_hl - MIRROR_MINUS_AXLE_M;
+            let mirror_ds = ego_hl - c_hl - MIRROR_MINUS_AXLE_M;
+            let mirror = c.ds >= mirror_ds;
             if let Some(e) = self.entries.iter_mut().find(|e| e.id == c.id) {
                 let fell_back = -c.ds > sum_hl + SIDE_KEEP_OUT_LONG_MARGIN_M
-                    || (self.mirror_rule && !mirror);
+                    || (self.mirror_rule && c.ds < mirror_ds - 0.5);
                 let passed = c.ds >= sum_hl + COMPLETE_MARGIN_M;
                 if fell_back || passed {
                     continue; // not seen: removed below

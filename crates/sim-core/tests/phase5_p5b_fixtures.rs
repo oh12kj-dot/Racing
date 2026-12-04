@@ -1963,6 +1963,23 @@ const HANDOVER_IN_TO_M: f64 = 15.0;
 /// and perceive; their outputs are discarded), then reports whether the release preconditions
 /// hold. `Err` is INVALID: the harness, not the design, failed.
 fn paced_lap(world: &mut World, plan: &StartPlan, hash: &mut u64) -> Result<String, String> {
+    if !plan.need_pressure {
+        return paced_lap_with_controls(world, plan, hash);
+    }
+    // The harness drives both cars up to release. Let Pressure form, but prevent an
+    // attack from committing to a lateral path that the harness cannot execute.
+    let attacker = VehicleId(ATTACKER_ID);
+    let driver = world.driver_mut_for_tests(attacker).expect("attacker");
+    let was_enabled = driver.attack_commits_enabled();
+    driver.pause_attack_commits_for_tests(true);
+    let result = paced_lap_with_controls(world, plan, hash);
+    world.driver_mut_for_tests(attacker)
+        .expect("attacker")
+        .pause_attack_commits_for_tests(!was_enabled);
+    result
+}
+
+fn paced_lap_with_controls(world: &mut World, plan: &StartPlan, hash: &mut u64) -> Result<String, String> {
     let lap = world.track().length();
     let max_ticks = (2.0 * lap / spec::PACED_SPEED_FRAC / 30.0 * 60.0) as u64;
     let fresh = Paced {

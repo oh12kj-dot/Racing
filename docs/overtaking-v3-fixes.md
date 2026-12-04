@@ -23,7 +23,8 @@ by the existing bit-identity runs (3 races) and `pb2_session_equivalence`.
   `ds = signed_delta_s(s + v * age, c.s + c.s_dot * age)` (`s_dot`: gate T's own prediction rate).
 - **Tests.** (1) The harness gets a snapshot age (`Scene::snap_age`, default 0; the frame is pushed at `tick - age` and at
   `tick`). (2) `the_checked_return_ignores_cars_entirely_ahead_only` runs at age 0, 12 and 21: alongside, 4 m and 8 m behind are
-  refused at every age; `edge + 1e-6` and 40 m ahead (at the ego's time) are released. Fails before, passes after.
+  refused at every age. Keep a car barely beyond the static edge in the sweep, even at equal speed.
+  In the fixture, 40 m ahead is released. Fails before, passes after.
 
 ### F2 (medium, code path): an attack is lost when the ego crosses the line first
 
@@ -44,13 +45,14 @@ by the existing bit-identity runs (3 races) and `pb2_session_equivalence`.
 - **Defect.** Every exit from an attack phase except the checked return (belief dropped: opponent beyond 120 m in Complete,
   opponent gone, view incomplete) clears the target in one tick; the lateral target falls back to the scenario offset with only
   the side clearance, never gate T against a third car.
-- **Fix.** A release hold. When an attack phase ends by any path other than the checked return or suppression, the machine keeps
-  `release = Some((offset, tick))` with no belief: the target stays `offset`, and each tick it runs the checked return (gate G,
-  gate T against every car, F1's exemption); it releases when the return passes, after `RELEASE_HOLD_MAX_TICKS` = 180 (3 s,
-  the abort dwell), or when a higher lateral owner takes over. No speed bound, no pair clearance in the hold. A new belief can
-  form during the hold; an attack commit cannot (`try_attack` requires no path in motion and no hold).
-- **Tests.** Complete with the return blocked by a third car, then the opponent beyond 120 m: target kept, released when the
-  third car leaves (one tick after); with the third car staying: released at tick 180, not before.
+- **Fix.** Retain the planner's current attack side when the opponent is lost. Keep the geometry and
+  traffic checks available if commits are switched off. A missing snapshot cannot clear the hold.
+  At 180 ticks, yield speed if the path is still blocked and the view is complete. Release the target
+  after a checked return, after the car is already back on the scenario path without an owned path,
+  or when a higher-priority lateral owner takes over. No new engagement starts during the hold.
+- **Tests.** A third car remains alongside after the opponent leaves range. Keep the side past 180 ticks
+  and reduce speed. With no complete view, continue holding. When the view is complete and the third
+  car has cleared the return, release the hold.
 
 ### F3 (medium): the mirror rule releases the room on any tick behind the mirror
 
@@ -82,18 +84,18 @@ by the existing bit-identity runs (3 races) and `pb2_session_equivalence`.
   `lines_met = true`, no re-anchoring of `s_x`, no abort speed cap) are production-dead. All unit tests in
   `engagement/attack_tests.rs` use `EngagementMachine::new()` (`live_abort` false): they verify the dead configuration. In it a
   passed `s_x` makes `v_X` an in-path bound (`conflict_step` returns 0), i.e. full braking beside the lead.
-- **Fix.** Remove the field and its false branches; the machine always behaves as `live_abort = true`. Port the unit tests to that
-  behaviour, with expectations taken from the module documentation and `docs/overtaking-v2.md` 6.13-6.48, not from the output of
-  the code. A test that only covered a removed branch is removed and listed in the result document.
-- **Bits.** Attacks on: identical (the branch taken is the same). Attacks off: unreachable. Checked by one attacks-on race digest
-  before and after (any race of the 4-race set, `PB2_ATTACK=1`).
+- **Compatibility evidence.** The standalone public `Driver::new` constructor enables commits with
+  `live_abort == false`. The World path configures the bundled switch when adding the driver. Removing
+  the false branches would also change the standalone constructor's reachable behavior.
+- **Current coverage.** Explicitly exercise the live World configuration in targeted tests and race
+  traces. Revisit retiring the legacy branches when replacing the attack rules under Part G.
 
 ### F7 (process): one switch carries six behaviours
 
 - **Defect.** `set_attack_commits_enabled` sets attack commits, the lead model's slow allowance, the gap floor at the lead, live
   abort (F5 removes it), the tow gap and the mirror rule. A result cannot be attributed to one of them.
-- **Fix.** One `World`/`Driver` setter per behaviour; `set_attack_commits_enabled(b)` keeps its meaning by calling all of them with
-  `b` (callers and harnesses unchanged). No default changes.
+- **Fix.** `AttackOptions` selects each behavior independently for current and newly spawned drivers.
+  `set_attack_commits_enabled(b)` still sets all six to `b`. No default changes.
 - **Test.** Bit identity of the attacks-on race digest (as F5).
 
 ### Not changed

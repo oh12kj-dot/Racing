@@ -43,15 +43,21 @@ fn params() -> VehicleParams {
     .expect("gt_proto_a loads")
 }
 
-fn world_with_line() -> World {
+fn world_with_line(foundation: bool, optimal_lines: bool) -> World {
     let track = load_track(
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../assets/tracks/aoyama_ring.track.json"),
     )
     .expect("Aoyama loads");
     let mut world = World::new(track);
-    let line = RacingLine::generate(world.track(), &params(), RacingLine::DEFAULT_STEP_M);
-    world.attach_racing_line(line);
+    if foundation {
+        world.enable_overtaking_foundation();
+        world.set_optimal_lines_enabled(optimal_lines);
+        world.attach_field_racing_lines(&[params()], RacingLine::DEFAULT_STEP_M);
+    } else {
+        let line = RacingLine::generate(world.track(), &params(), RacingLine::DEFAULT_STEP_M);
+        world.attach_racing_line(line);
+    }
     world
 }
 
@@ -1647,6 +1653,29 @@ fn git_line(args: &[&str]) -> String {
         .unwrap_or_else(|| "unknown".to_string())
 }
 
+pub fn attack_options_from_env() -> sim_core::AttackOptions {
+    if let Ok(components) = std::env::var("PB2_ATTACK_COMPONENTS") {
+        let mut options = sim_core::AttackOptions::default();
+        for component in components.split(',').filter(|part| !part.is_empty()) {
+            match component {
+                "commit" => options.commit = true,
+                "slow_allowance" => options.slow_allowance = true,
+                "gap_floor_at_lead" => options.gap_floor_at_lead = true,
+                "live_abort" => options.live_abort = true,
+                "tow_close" => options.tow_close = true,
+                "mirror_rule" => options.mirror_rule = true,
+                _ => panic!("unknown PB2_ATTACK_COMPONENTS entry {component}"),
+            }
+        }
+        return options;
+    }
+    // Overtaking v2 study: `PB2_ATTACK = 1` turns the attack commits on (exploration only).
+    if std::env::var("PB2_ATTACK").as_deref() == Ok("1") {
+        return sim_core::AttackOptions::coupled(true);
+    }
+    sim_core::AttackOptions::default()
+}
+
 pub fn run(opts: &RunOptions) -> RunResult {
     // `PB2_TICKS` (smoke runs of the launchers only, docs/sim-speedup.md section 14): caps the
     // race length. Unset in every acceptance; then `opts` is used as given.
@@ -1666,6 +1695,13 @@ pub fn run(opts: &RunOptions) -> RunResult {
 
     // Overtaking v3 step 1: `PB2_BOP = 1` makes a mixed field the BoP set (exploration only).
     let bop = opts.mixed && std::env::var("PB2_BOP").as_deref() == Ok("1");
+    let foundation = std::env::var("PB2_FOUNDATION").as_deref() == Ok("1");
+    // Disable only the baked lines to isolate the effect of S3 on the same seed.
+    let optimal_lines = foundation && std::env::var("PB2_NO_OPT_LINES").as_deref() != Ok("1");
+    assert!(
+        !(optimal_lines && bop),
+        "the experimental BoP specs have no baked S3 lines"
+    );
     let mut world = if opts.mixed {
         let track = load_track(
             PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -1673,6 +1709,10 @@ pub fn run(opts: &RunOptions) -> RunResult {
         )
         .expect("Aoyama loads");
         let mut w = World::new(track);
+        if foundation {
+            w.enable_overtaking_foundation();
+            w.set_optimal_lines_enabled(optimal_lines);
+        }
         if bop {
             let specs: Vec<VehicleParams> =
                 (0..sim_core::variants::BOP_COUNT).map(sim_core::variants::bop_params).collect();
@@ -1682,7 +1722,7 @@ pub fn run(opts: &RunOptions) -> RunResult {
         }
         w
     } else {
-        world_with_line()
+        world_with_line(foundation, optimal_lines)
     };
     // docs/sim-speedup.md section 9: `SIM_THREADS = n` runs the per-car phases on n threads
     // (speed only; the digest is the same bits).
@@ -1701,10 +1741,8 @@ pub fn run(opts: &RunOptions) -> RunResult {
         });
     let mut cur_threads = step_pool.as_ref().map_or(1, |p| p.threads());
     world.set_step_pool(step_pool.clone());
-    // Overtaking v2 study: `PB2_ATTACK = 1` turns the attack commits on (exploration only).
-    if std::env::var("PB2_ATTACK").as_deref() == Ok("1") {
-        world.set_attack_commits_enabled(true);
-    }
+    let attack_options = attack_options_from_env();
+    world.set_attack_options(attack_options);
     // Overtaking v3 A1 (exploration only): `PB2_TYRESKILL = 1` / `PB2_AVOIDGAP = 1` turn the
     // tyre skill / the braking-only avoidance gap on.
     if std::env::var("PB2_TYRESKILL").as_deref() == Ok("1") {
@@ -1956,6 +1994,13 @@ pub fn run(opts: &RunOptions) -> RunResult {
         let p: Vec<u64> = v.split(',').map(|x| x.parse().unwrap()).collect();
         (p[0], p[1], p[2])
     });
+    // Read-only; write changes immediately and a sample each second while a pair is near.
+    let overtake_trace = std::env::var("PB2_OVERTAKE_TRACE").as_deref() == Ok("1");
+    let mut overtake_previous = [None; N];
+    if overtake_trace {
+        println!("OVERTAKE_CONFIG seed {} foundation {foundation} optimal_lines {optimal_lines} attack {attack_options:?}", opts.seed);
+        println!("OVERTAKE_FIELDS tick ego nearest opponent lap s ds dv speed vfree vgap vsafe safe_car phase decision setup return t dt target conflict_remaining mirror_seen");
+    }
     let refuse_on = std::env::var("PB2_REFUSE_MAP").is_ok();
     let mut refuse_prev = [[0u32; 14]; N];
     let mut refuse_map = std::collections::BTreeMap::<usize, [u64; 15]>::new();
@@ -2012,6 +2057,81 @@ pub fn run(opts: &RunOptions) -> RunResult {
                     );
                 }
                 println!("{row}");
+            }
+        }
+        if overtake_trace && rc.state() == RaceState::Green {
+            let cars = world.vehicles();
+            for (i, ego) in cars.iter().enumerate() {
+                let Some(driver) = world.driver(VehicleId(i)) else {
+                    continue;
+                };
+                let status = driver.engagement_status();
+                let speed = ego.vehicle.state().forward_speed();
+                let nearest = cars
+                    .iter()
+                    .enumerate()
+                    .filter(|(j, _)| *j != i && !rc.is_retired(*j))
+                    .map(|(j, car)| (j, world.track().signed_delta_s(ego.coord.s, car.coord.s)))
+                    .filter(|&(_, ds)| ds > 0.0 && ds <= speed.max(20.0))
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                    .map(|(j, _)| j);
+                let opponent = status.decision_opponent.map(|j| j as usize);
+                let phase = status.belief.map(|b| b.phase);
+                let key = (
+                    nearest,
+                    opponent,
+                    phase,
+                    status.decision,
+                    status.setup_decision,
+                    status.return_decision,
+                    status.mirror_seen,
+                );
+                let old = overtake_previous[i].replace(key);
+                let in_attack = phase.is_some_and(|phase| phase.in_attack());
+                let was_in_attack =
+                    old.is_some_and(|old| old.2.is_some_and(|phase| phase.in_attack()));
+                let in_release = status.decision.starts_with("release_");
+                let was_in_release = old.is_some_and(|old| old.3.starts_with("release_"));
+                if tick % 60 != 0
+                    && nearest.is_none()
+                    && !in_attack
+                    && !was_in_attack
+                    && !in_release
+                    && !was_in_release
+                    && old.is_none_or(|old| old.0.is_none())
+                {
+                    continue;
+                }
+                if old == Some(key) && tick % 60 != 0 {
+                    continue;
+                }
+                let (ds, dv, dt) = opponent.or(nearest).and_then(|j| cars.get(j)).map_or(
+                    (f64::NAN, f64::NAN, f64::NAN),
+                    |car| {
+                        (
+                            world.track().signed_delta_s(ego.coord.s, car.coord.s),
+                            speed - car.vehicle.state().forward_speed(),
+                            ego.coord.t - car.coord.t,
+                        )
+                    },
+                );
+                let (vfree, vgap) = driver.gap_speeds();
+                let (vsafe, safe_car) = driver.safe_bound();
+                println!(
+                    "OVERTAKE {tick} {i} {} {} {} {:.2} {ds:.2} {dv:.2} {speed:.2} {vfree:.2} {vgap:.2} {vsafe:.2} {} {phase:?} {} {} {} {:.2} {dt:.2} {:.2} {:.2} {}",
+                    nearest.map_or(-1, |j| j as i64),
+                    opponent.map_or(-1, |j| j as i64),
+                    ego.laps_completed,
+                    ego.coord.s,
+                    safe_car.map_or(-1, i64::from),
+                    status.decision,
+                    status.setup_decision,
+                    status.return_decision,
+                    ego.coord.t,
+                    status.target_offset.unwrap_or(f64::NAN),
+                    status.conflict_remaining_m.unwrap_or(f64::NAN),
+                    status.mirror_seen,
+                );
             }
         }
         // Read-only diagnosis (overtaking v3 step 7): commit evaluations by station.

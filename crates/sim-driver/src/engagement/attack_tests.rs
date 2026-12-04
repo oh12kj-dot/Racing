@@ -197,6 +197,9 @@ struct Scene {
     lateral: Option<(PathOwner, LateralPath)>,
     fresh: bool,
     suppressed: bool,
+    snap_age: u64,
+    view_missing: bool,
+    opponent_laps_down: bool,
     /// The Planner's free target [m/s]: `A_str` is `v_free - v` while `opp_bound`.
     v_free: f64,
     /// The binding limiter of the previous tick was the opponent's bound.
@@ -227,6 +230,9 @@ impl Scene {
             lateral: None,
             fresh: true,
             suppressed: false,
+            snap_age: 0,
+            view_missing: false,
+            opponent_laps_down: false,
             v_free: V + 2.0,
             opp_bound: true,
             a_brake: A_BRAKE,
@@ -292,8 +298,13 @@ impl<'a> Run<'a> {
                 c
             })
             .collect();
-        let mut buf = SnapshotBuffer::new(0);
-        buf.push(self.tick, 0, cars.len() as u32 + 1, &cars);
+        let mut buf = SnapshotBuffer::new(sc.snap_age as usize);
+        if !sc.view_missing {
+            buf.push(self.tick - sc.snap_age, 0, cars.len() as u32 + 1, &cars);
+            if sc.snap_age != 0 {
+                buf.push(self.tick, 0, cars.len() as u32 + 1, &cars);
+            }
+        }
         let view = TrafficNoise::new([0.0; 5]).perceive(
             &buf.snapshot(self.tick),
             sc.ego_s,
@@ -329,7 +340,7 @@ impl<'a> Run<'a> {
             held_up_speeds: (sc.v_free, 30.0),
             opp_bound: sc.opp_bound,
             cd_mult: sc.cd_mult,
-            opponent_laps_down: &|_| false,
+            opponent_laps_down: &|id| id == 1 && sc.opponent_laps_down,
             attack: Some(AttackEnv {
                 corridor: &fx.corridor,
                 trajectory: &fx.trajectory,
@@ -875,23 +886,104 @@ fn the_checked_return_ignores_cars_entirely_ahead_only() {
     let fx = Fx::new();
     let sum_hl = 2.0 * HL;
     let edge = sum_hl + RETURN_AHEAD_MARGIN_M;
-    // Car 2 on the racing line `ds` ahead, slower than the ego; the return is released or not.
-    let released = |ds: f64| {
+    // Car 2 on the racing line `ds` ahead; the return must also account for closing.
+    let released = |ds: f64, speed: f64| {
         let (mut r, sc, offset) = attacking(&fx);
         let mut at = after_pullout(&r, &sc, offset, JUMP_M);
         at.cars[0].1 = -30.0;
-        at.cars.push((2, ds, 0.0, V - 5.0));
+        at.cars.push((2, ds, 0.0, speed));
         r.step(&at);
         r.m.target_offset().is_none()
     };
-    // Entirely ahead (by the half lengths plus 2 m, at the edge inclusive): ignored.
-    // (A hair more: the perceived gap is rounded.)
-    assert!(released(edge + 1e-6), "at the edge");
-    assert!(released(40.0), "well ahead");
+    // The car must remain clear throughout the sweep, including prediction uncertainty.
+    assert!(
+        !released(edge + 1e-6, V),
+        "uncertainty can reach the return path"
+    );
+    assert!(released(40.0, V), "well ahead");
+    assert!(!released(edge + 1e-6, V - 5.0), "closing during the return");
     // Just inside the edge it is still a conflict, as are alongside and behind.
-    assert!(!released(edge - 0.05), "just inside the edge");
-    assert!(!released(0.0), "alongside");
-    assert!(!released(-8.0), "behind");
+    assert!(!released(edge - 0.05, V), "just inside the edge");
+    assert!(!released(0.0, V), "alongside");
+    assert!(!released(-8.0, V), "behind");
+}
+
+#[test]
+fn delayed_return_cannot_ignore_a_car_alongside_or_behind() {
+    let fx = Fx::new();
+    for age in [0, 12, 21] {
+        for ds in [0.0, -4.0, -8.0] {
+            let (mut r, sc, offset) = attacking(&fx);
+            let mut at = after_pullout(&r, &sc, offset, JUMP_M);
+            at.cars[0].1 = -30.0;
+            at.snap_age = age;
+            at.cars.push((2, ds, 0.0, V));
+            r.step(&at);
+            assert_eq!(r.m.target_offset(), Some(offset), "age {age}, gap {ds}");
+        }
+    }
+}
+
+#[test]
+fn alongside_keeps_its_opponent_when_the_ego_crosses_the_lap_line_first() {
+    let fx = Fx::new();
+    let (mut r, sc, offset) = attacking(&fx);
+    let mut at = after_pullout(&r, &sc, offset, JUMP_M);
+    at.cars[0].1 = -1.0;
+    r.step(&at);
+    assert_eq!(r.m.belief().unwrap().phase, EngagementPhase::Alongside);
+    at.opponent_laps_down = true;
+    r.step(&at);
+    assert_eq!(
+        r.m.belief().map(|b| b.phase),
+        Some(EngagementPhase::Alongside)
+    );
+    assert_eq!(r.m.target_offset(), Some(offset));
+    at.opponent_laps_down = false;
+    r.step(&at);
+    assert_eq!(r.m.belief().unwrap().phase, EngagementPhase::Alongside);
+}
+
+#[test]
+fn lost_opponent_does_not_force_a_return_into_a_third_car_after_the_timeout() {
+    let fx = Fx::new();
+    let (mut r, sc, offset) = attacking(&fx);
+    let mut at = after_pullout(&r, &sc, offset, JUMP_M);
+    at.cars[0].1 = -(OPPONENT_RANGE_M - 5.0);
+    at.cars.push((2, 0.0, 0.0, V));
+    r.step(&at);
+    assert_eq!(r.phase(), Some(EngagementPhase::Complete));
+    at.cars[0].1 = -(OPPONENT_RANGE_M + 5.0);
+    for _ in 0..=ABORT_DWELL_TICKS {
+        r.step(&at);
+        assert_eq!(r.m.target_offset(), Some(offset));
+    }
+    assert!(r.m.abort_speed_cap().is_some_and(|cap| cap < V));
+    at.cars.pop();
+    at.view_missing = true;
+    r.step(&at);
+    assert_eq!(
+        r.m.target_offset(),
+        Some(offset),
+        "incomplete view cannot clear the return"
+    );
+    assert_eq!(r.m.status().return_decision, "view_incomplete");
+    at.view_missing = false;
+    r.step(&at);
+    assert_eq!(r.m.target_offset(), None);
+}
+
+#[test]
+fn the_same_braking_zone_has_one_patience_key() {
+    let fx = Fx::new();
+    let s = fx.station_with_start(130.0, 150.0).unwrap();
+    let key = |s| {
+        let start = braking_ahead(&fx.track, &fx.profile, s).start.unwrap();
+        braking_zone_key(&fx.track, &fx.profile, s + start)
+    };
+    for k in 0..20 {
+        assert_eq!(key(s + 0.25 * f64::from(k)), key(s));
+    }
 }
 
 /// Moves the ego to the abort station of the running attack (`abort_remaining <= 0` after the
@@ -1057,6 +1149,14 @@ fn an_abort_keeps_the_side_while_overlapping_then_returns_behind_and_dwells() {
     assert_eq!(r.m.target_offset(), Some(offset), "held while closing (R1)");
     assert_eq!(r.m.status().counters.return_blocked_ticks, 3);
     at.cars[0].3 = at.v;
+    r.step(&at);
+    assert_eq!(
+        r.m.status().return_decision,
+        "traffic",
+        "equal speed alone is insufficient"
+    );
+    assert_eq!(r.m.target_offset(), Some(offset));
+    at.cars[0].1 = 40.0;
     r.step(&at);
     assert_eq!(r.m.target_offset(), None, "returned behind the lead");
     assert_eq!(r.phase(), Some(EngagementPhase::Abort));
@@ -1393,6 +1493,23 @@ fn dive_scene(s: f64, v: f64) -> Scene {
     sc.cars[0].3 = v - 2.0;
     sc.cd_mult = 1.0;
     sc
+}
+
+#[test]
+fn the_live_dive_records_a_failed_run_to_overlap() {
+    let fx = Fx::new();
+    let v = 40.0;
+    let station = fx
+        .station_before_zone(0.5 * v, |s| attack_run(&fx, &dive_scene(s, v)).1.is_some())
+        .unwrap();
+    let mut r = Run::in_pressure(&fx);
+    r.m.set_live_abort(true);
+    let scene = dive_scene(station, v);
+    assert!(r.run_for(&scene, CLOSING_1S_TICKS as u64 + 40).is_none());
+    let status = r.m.status();
+    assert_eq!(status.decision, "insufficient_run");
+    assert_eq!(status.decision_opponent, Some(1));
+    assert!(status.counters.refused_no_advantage > 0);
 }
 
 /// GT Amendment 1 (1): inside `[s_brake - v 1 s, s_brake + 0.3 L]` the straight, wake and

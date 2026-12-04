@@ -411,6 +411,18 @@ fn two_car_dive() {
     let par = sim_core::variants::variant_params(0);
     let (len, wid) = (par.dimensions.length, par.dimensions.width);
     let only = std::env::var("TC_CORNER").ok();
+    let release_gap = std::env::var("TC_RELEASE_GAP").as_deref() == Ok("1");
+    let live_safety = std::env::var("TC_LIVE_SAFETY").as_deref() == Ok("1");
+    let only_scale = std::env::var("TC_FACTOR").ok()
+        .map(|value| value.parse::<f64>().expect("TC_FACTOR is a number"));
+    let near_entry = std::env::var("TC_NEAR_ENTRY").as_deref() == Ok("1");
+    let lead_scale = std::env::var("TC_LEAD_BRAKE")
+        .ok()
+        .map(|value| value.parse::<f64>().expect("TC_LEAD_BRAKE is a number"));
+    assert!(lead_scale.is_none_or(|value| value.is_finite() && value > 0.0));
+    println!(
+        "TC_CONFIG live_safety {live_safety} near_entry {near_entry} lead_brake {lead_scale:?}"
+    );
     for (name, start, on, off_s) in [
         ("T2", 650.0, 1230.0, 1500.0),
         ("T3", 1480.0, 1690.0, 1905.0),
@@ -431,10 +443,13 @@ fn two_car_dive() {
             x += 1.0;
         }
         let sign = b.signum();
-        let mut ti_s = on + 60.0;
-        while tr.curvature_at(ti_s).abs() < 0.004 {
-            ti_s += 1.0;
-        }
+        let turn_in = ((on + 60.0) as u32..=(off_s + 40.0) as u32)
+            .map(f64::from)
+            .find(|&s| tr.curvature_at(s).abs() >= 0.004);
+        let Some(ti_s) = turn_in else {
+            println!("TC_SKIP {name}: no turn-in in the scripted braking zone");
+            continue;
+        };
         let solo = |pace: f64| {
             let mut w = world(&[(pace, start - 500.0, true)]);
             w.set_corner_mistakes_enabled(false);
@@ -465,10 +480,14 @@ fn two_car_dive() {
         );
         for gap in [3.0, 6.0, 9.0, 13.0] {
             for f in [1.0, 1.05, 1.1, 1.15] {
+                if only_scale.is_some_and(|value| value != f) {
+                    continue;
+                }
                 for concede in [0, 1, 2] {
                     let mut w = base();
                     let race = Rng::from_seed(0x0E20_5000);
-                    for (i, s) in [start + len + gap, start].into_iter().enumerate() {
+                    let placement = if near_entry { on - 65.0 } else { start };
+                    for (i, s) in [placement + len + gap, placement].into_iter().enumerate() {
                         let (_, v, t, _) = at(&tl, s);
                         w.spawn_with_driver_rolling(
                             sim_core::variants::variant_params(0),
@@ -483,16 +502,38 @@ fn two_car_dive() {
                     w.set_attack_commits_enabled(false);
                     w.set_corner_mistakes_enabled(false);
                     let (lead, fol) = (VehicleId(0), VehicleId(1));
-                    w.set_blind_for_tests(lead, true);
-                    w.set_blind_for_tests(fol, true);
+                    if !live_safety {
+                        w.set_blind_for_tests(lead, true);
+                        w.set_blind_for_tests(fol, true);
+                    }
                     let (mut m_on, mut m_ti, mut m_ap, mut tg) = (None, None, None, 0.0);
                     let (mut contact, mut out_f, mut out_l) = (None, 0, 0);
                     let mut given = None::<f64>;
                     let (mut te_l, mut te_f, mut t0_l, mut t0_f) = (None, None, None, None);
                     let (mut order, mut min_lat) = (0.0, 99.0f64);
+                    let (mut safe_bound_ticks, mut following_bound_ticks) = (0, 0);
+                    let (mut approach_safe_ticks, mut approach_follow_ticks) = (0, 0);
+                    let (mut real_onset, mut first_conflict, mut lead_apex) = (None, None, None);
+                    let (mut brake_ticks, mut side_ticks) = (0, 0);
                     for tick in 0..60 * 40 {
                         let sb = w.vehicles()[1].coord.s;
+                        let sa = w.vehicles()[0].coord.s;
+                        if lead_scale.is_some() {
+                            w.driver_mut_for_tests(lead)
+                                .unwrap()
+                                .set_brake_scale_for_tests(if sa > on - 60.0 && sa < apex_s {
+                                    lead_scale
+                                } else {
+                                    None
+                                });
+                        }
                         let in_dive = sb > on - 60.0 && sb < apex_s - 5.0;
+                        let separated = sign * (w.vehicles()[1].coord.t - w.vehicles()[0].coord.t)
+                            >= wid + 0.3;
+                        side_ticks += usize::from(in_dive && separated);
+                        if release_gap {
+                            w.driver_mut_for_tests(fol).unwrap().release_attack_gap_for_tests(in_dive && separated);
+                        }
                         w.set_lateral_offset_target(fol, if in_dive { 3.0 * sign } else { 0.0 });
                         let scale = if sb > on - 60.0 && sb < apex_s { Some(f) } else { None };
                         w.driver_mut_for_tests(fol).unwrap().set_brake_scale_for_tests(scale);
@@ -503,7 +544,36 @@ fn two_car_dive() {
                         let m = d + 0.92;
                         let lat = (a.coord.t - b.coord.t).abs();
                         let t = tick as f64 / 60.0;
+                        if sa >= on && sa < apex_s && real_onset.is_none() {
+                            let brake = w.driver(lead).unwrap().last_input().brake;
+                            brake_ticks = if brake > 0.25 { brake_ticks + 1 } else { 0 };
+                            if brake_ticks >= 3 {
+                                let speed = a.vehicle.state().forward_speed();
+                                real_onset = Some((sa, -d / speed.max(1.0), speed, t));
+                            }
+                        }
+                        if sa >= apex_s && lead_apex.is_none() {
+                            lead_apex = Some((a.vehicle.state().forward_speed(), t));
+                        }
+                        if in_dive && first_conflict.is_none() && d.abs() <= len + 0.5 && lat <= wid + 0.3 {
+                            first_conflict = Some(m);
+                        }
                         let vb = b.vehicle.state().forward_speed();
+                        if sb < apex_s {
+                            let driver = w.driver(fol).unwrap();
+                            let (free, gap) = driver.gap_speeds();
+                            let (safe, safe_car) = driver.safe_bound();
+                            let safe_binds =
+                                safe_car == Some(lead.0 as u32) && safe < free.min(gap);
+                            let following_binds = gap < free && gap <= safe;
+                            if in_dive {
+                                safe_bound_ticks += usize::from(safe_binds);
+                                following_bound_ticks += usize::from(following_binds);
+                            } else {
+                                approach_safe_ticks += usize::from(safe_binds);
+                                approach_follow_ticks += usize::from(following_binds);
+                            }
+                        }
                         out_l += usize::from(!w.track().is_within_limits(a.coord));
                         out_f += usize::from(!w.track().is_within_limits(b.coord));
                         if d.abs() < len {
@@ -553,16 +623,27 @@ fn two_car_dive() {
                         (Some(a), Some(b)) => b - a - base_t,
                         _ => f64::NAN,
                     };
+                    let onset = real_onset.map_or_else(|| "--".to_owned(), |(s, time_gap, speed, t)| {
+                        let mean_decel = lead_apex
+                            .filter(|&(_, apex_t)| apex_t > t)
+                            .map_or_else(|| "--".to_owned(), |(apex_v, apex_t)| {
+                                format!("{:.1}", (speed - apex_v) / (apex_t - t))
+                            });
+                        format!("s {s:.0} gap {time_gap:.2} speed {speed:.1} mean_decel {mean_decel}")
+                    });
                     let f1 = |x: Option<f64>| x.map_or("  -- ".into(), |v| format!("{v:+5.1}"));
                     println!(
-                        "  gap {gap:4.1} f {f:.2} con {concede} | tg {tg:.2} s M onset {} turn-in {} apex {} | +300 {order:+.1} m | loss lead {:+.2} fol {:+.2} | given {} min lat {min_lat:.1} contact {} out {out_l}/{out_f}",
+                        "  gap {gap:4.1} f {f:.2} con {concede} | tg {tg:.2} s M onset {} turn-in {} apex {} | +300 {order:+.1} m | loss lead {:+.2} fol {:+.2} | given {} min lat {min_lat:.1} contact {} out {out_l}/{out_f} | exit {}/{} approach safe {approach_safe_ticks} follow {approach_follow_ticks} | dive safe {safe_bound_ticks} follow {following_bound_ticks} side_ticks {side_ticks} | actual_onset {onset} | M first_conflict {}",
                         f1(m_on),
                         f1(m_ti),
                         f1(m_ap),
                         loss(t0_l, te_l),
                         loss(t0_f, te_f),
                         given.map_or("--".into(), |v| format!("{v:.0}")),
-                        contact.map_or("no".into(), |(s, m): (f64, f64)| format!("s {s:.0} M {m:+.1}"))
+                        contact.map_or("no".into(), |(s, m): (f64, f64)| format!("s {s:.0} M {m:+.1}")),
+                        te_l.is_some(),
+                        te_f.is_some(),
+                        f1(first_conflict),
                     );
                 }
             }
