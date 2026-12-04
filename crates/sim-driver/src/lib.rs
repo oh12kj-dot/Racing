@@ -56,7 +56,7 @@ pub use decision::{AvoidanceRequest, Decision, DriverIntent, DriverMode, HazardC
 pub use driver::{Driver, DriverObservation};
 pub use engagement::{
     attack_dwell_ticks, AttackKind, AttackOptions, EngagementBelief, EngagementCounters,
-    EngagementPhase, EngagementRole, EngagementStatus, HeldUpWindow, ASSESS_MIN_DWELL_TICKS,
+    EngagementPhase, EngagementRole, EngagementStatus, HeldUpWindow, OwnPhase, ASSESS_MIN_DWELL_TICKS,
     ASSESS_PERSIST_TICKS, CLOSING_WINDOW_TICKS, CORNER_WINDOW_TICKS, FOLLOW_MIN_TICKS,
     OPPONENT_RANGE_M, PRESSURE_CALM_TICKS, PRESSURE_ENTER_FRACTION, PRESSURE_EXIT_FRACTION,
 };

@@ -746,6 +746,15 @@ impl World {
         self.set_attack_options(AttackOptions::coupled(enabled));
     }
 
+    /// Overtaking v3 G2 (`docs/overtaking-v3-g2.md`): whether a set-up attack is committed, dived and
+    /// given up by the predicted ownership of the corner. **Default `false`.** Applies to current and
+    /// new drivers; it acts only with the live attack options on.
+    pub fn set_dive_ownership_enabled(&mut self, enabled: bool) {
+        let mut options = self.attack_options;
+        options.ownership = enabled;
+        self.set_attack_options(options);
+    }
+
     /// Sets overtaking controls independently for all current and future drivers.
     pub fn set_attack_options(&mut self, options: AttackOptions) {
         self.attack_options = options;

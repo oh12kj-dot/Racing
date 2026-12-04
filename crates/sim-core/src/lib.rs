@@ -53,7 +53,7 @@ pub use world::{
 pub use sim_driver::{
     AttackKind, AttackOptions, BlueFlagReason, BlueFlagSignal, BlueFlagStatus, DashReading, Driver,
     DriverMode, DriverModel, DriverModelError, EngagementBelief, EngagementCounters,
-    EngagementPhase, EngagementRole, EngagementStatus, SnapshotIssue, TrafficSnapshot, TrafficView,
+    EngagementPhase, EngagementRole, EngagementStatus, OwnPhase, SnapshotIssue, TrafficSnapshot, TrafficView,
     YieldCounters, YieldReason, YieldSide, YieldState, YieldStatus, SIM_DT,
 };
 pub use sim_line::{Corridor, ProfileFamily, SpeedProfile, Trajectory};

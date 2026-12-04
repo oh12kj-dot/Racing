@@ -102,7 +102,7 @@ use crate::attack::{
 use crate::decision::DriverMode;
 use crate::interaction::{bumper_gap, conflict_speed, ConflictReq, D0_M, SIDE_CLEARANCE_M};
 use crate::lateral::{GeometryCtx, KnotTable, LateralPath, PathOwner};
-use crate::ownership::{self, OwnEgo, OwnInput, OwnTelemetry, OWN_EVAL_TICKS};
+use crate::ownership::{self, OwnEgo, OwnInput, OwnPlan, OwnTelemetry, OWN_EVAL_TICKS, PNR_M};
 use crate::perception::{PerceivedCar, PerceivedSelf};
 use crate::planner::{clamp_target, offset_transition_length, OffsetPath};
 use crate::predictive::PredictCtx;
@@ -253,6 +253,19 @@ pub struct EngagementCounters {
     pub setup_refusals: [u32; 6],
     /// Overtaking v2 6.42 TI: set-up attacks aborted at the lead's turn-in without M.
     pub aborts_turn_in: u32,
+    /// Overtaking v3 G2: set-up commits refused because the dive was not predicted to own the apex
+    /// (`no_ownership`).
+    pub ownership_refused: u32,
+    /// Overtaking v3 G2: Go decisions (dive braking or not), once per attack.
+    pub ownership_go: u32,
+    /// Overtaking v3 G2: of those, with the dive braking.
+    pub ownership_go_dive: u32,
+    /// Overtaking v3 G2: no-Go decisions at the braking onset, once per attack.
+    pub ownership_no_go: u32,
+    /// Overtaking v3 G2: Go attacks given up before the apex.
+    pub ownership_give_up: u32,
+    /// Overtaking v3 G2: of those, after the point of no return.
+    pub ownership_give_up_late: u32,
     /// Ticks on which this driver, as a defender, held a room obligation (B2).
     pub room_obligation_ticks: u32,
     /// Ticks on which the body-aware limit bound overrode the room obligation (B2).
@@ -279,6 +292,9 @@ pub struct AttackOptions {
     pub tow_close: bool,
     /// Use the mirror threshold for the defender's room obligation.
     pub mirror_rule: bool,
+    /// Overtaking v3 G2 (`docs/overtaking-v3-g2.md`): a set-up attack is committed, dived and given
+    /// up by the predicted ownership of the corner. Default off; [`Self::coupled`] leaves it off.
+    pub ownership: bool,
 }
 
 impl AttackOptions {
@@ -291,6 +307,7 @@ impl AttackOptions {
             live_abort: enabled,
             tow_close: enabled,
             mirror_rule: enabled,
+            ownership: false,
         }
     }
 }
@@ -333,6 +350,44 @@ pub struct EngagementStatus {
     /// Overtaking v3 G2: the latest ownership predictions of a set-up attack (`None` before the
     /// first one of the attack).
     pub ownership: Option<OwnTelemetry>,
+    /// Overtaking v3 G2: where the current set-up attack is in the ownership logic (`None` outside
+    /// an attack).
+    pub own_phase: Option<OwnPhase>,
+}
+
+/// Where a set-up attack is in the ownership logic of G2 (`docs/overtaking-v3-g2.md`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum OwnPhase {
+    /// The switch is off, or the attack is not a set-up attack: the existing rules only.
+    Off,
+    /// Committed by position; the Go decision waits for the braking onset.
+    Pending,
+    /// Go: the waivers hold (against the opponent only) until the first car reaches the apex
+    /// `s_a`; `dive` is the dive braking.
+    Go {
+        /// The planner brakes at its late-braking cap.
+        dive: bool,
+        /// The apex station (wrapped) [m].
+        s_a: f64,
+    },
+    /// No Go at the onset: `v_X` was armed and the existing aborts end the attack.
+    NoGo,
+    /// Gone for the abort by the ownership prediction.
+    GaveUp,
+}
+
+impl OwnPhase {
+    /// A stable token for the traces.
+    pub fn label(self) -> &'static str {
+        match self {
+            OwnPhase::Off => "off",
+            OwnPhase::Pending => "pending",
+            OwnPhase::Go { dive: false, .. } => "go",
+            OwnPhase::Go { dive: true, .. } => "go_dive",
+            OwnPhase::NoGo => "no_go",
+            OwnPhase::GaveUp => "gave_up",
+        }
+    }
 }
 
 // ----------------------------------------------------------------- constants
@@ -641,6 +696,8 @@ struct AttackState {
     last_s: f64,
     /// Tick on which the checked return after an Abort was issued.
     returned_at: Option<u64>,
+    /// Overtaking v3 G2: the state of the ownership logic.
+    own: OwnPhase,
 }
 
 /// The per-driver engagement state machine (attacker Assess, Pressure and attack).
@@ -700,6 +757,12 @@ pub(crate) struct EngagementMachine {
     setup_blocked_until: f64,
     /// Overtaking v3 G2: the latest ownership predictions (held for [`OWN_EVAL_TICKS`] ticks).
     own_last: Option<OwnTelemetry>,
+    /// Overtaking v3 G2: the switch ([`AttackOptions::ownership`]).
+    ownership: bool,
+    /// The opponent against whom the waivers of a Go attack hold this tick (set by the attack step).
+    own_waiver: Option<u32>,
+    /// The planner brakes at its late-braking cap this tick (the dive).
+    own_dive: bool,
 }
 
 impl EngagementMachine {
@@ -733,7 +796,27 @@ impl EngagementMachine {
             setup_aborts: VecDeque::new(),
             setup_blocked_until: 0.0,
             own_last: None,
+            ownership: false,
+            own_waiver: None,
+            own_dive: false,
         }
+    }
+
+    /// Overtaking v3 G2: the ownership switch.
+    pub(crate) fn set_ownership(&mut self, on: bool) {
+        self.ownership = on;
+    }
+
+    /// The opponent whose predicted in-path overlap, `v_P`, `v_X`, pair gap law, turn-in abort and
+    /// lines-met abort are waived this tick (a Go attack before the apex), if any. Nothing else is
+    /// waived and no other car is affected.
+    pub(crate) fn ownership_waiver(&self) -> Option<u32> {
+        self.own_waiver
+    }
+
+    /// The planner brakes at its late-braking cap this tick (a Go attack with the dive).
+    pub(crate) fn dive_braking(&self) -> bool {
+        self.own_dive
     }
 
     pub(crate) fn set_pressure_hold(&mut self, on: bool) {
@@ -781,6 +864,7 @@ impl EngagementMachine {
             mirror_seen: self.attack.is_some_and(|a| a.m_seen),
             a_str: self.a_str(),
             ownership: self.own_last,
+            own_phase: self.attack.map(|a| a.own),
         }
     }
 
@@ -820,6 +904,8 @@ impl EngagementMachine {
     pub(crate) fn step(&mut self, i: &EngagementInput<'_>) -> Option<Pressure> {
         self.target = None;
         self.abort_cap = None;
+        self.own_waiver = None;
+        self.own_dive = false;
         self.decision = "no_lead";
         self.setup_decision = "-";
         self.return_decision = "-";
@@ -1560,6 +1646,7 @@ impl EngagementMachine {
             q_seen: false,
             last_s: s,
             returned_at: None,
+            own: OwnPhase::Off,
         });
         self.decision = "attack_committed";
         self.set_phase(EngagementPhase::Attack, i.tick);
@@ -1730,6 +1817,34 @@ impl EngagementMachine {
             self.counters.setup_refusals[5] += 1;
             return false;
         }
+        // Overtaking v3 G2 step 1 (Position): the dive must be predicted to own the apex.
+        let own = if self.ownership {
+            let lateral = LateralPath::Offset(path);
+            let owns = ownership::ownership_prediction(
+                &OwnInput {
+                    track,
+                    corridor: env.corridor,
+                    pred: env.pred,
+                    ego: env.own,
+                    ego_s: i.perceived.s,
+                    ego_v: i.perceived.speed.max(0.0),
+                    ego_half_length: env.ego_half_length,
+                    ego_half_width: env.ego_half_width,
+                    path: Some(&lateral),
+                    opp,
+                },
+                OwnPlan::Dive,
+            )
+            .is_some_and(|o| o.m_apex >= 0.0);
+            if !owns {
+                self.setup_decision = "no_ownership";
+                self.counters.ownership_refused = self.counters.ownership_refused.saturating_add(1);
+                return false;
+            }
+            OwnPhase::Pending
+        } else {
+            OwnPhase::Off
+        };
         self.attack = Some(AttackState {
             kind: AttackKind::Braking,
             offset,
@@ -1746,6 +1861,7 @@ impl EngagementMachine {
             q_seen: false,
             last_s: s,
             returned_at: None,
+            own,
         });
         self.decision = "setup_committed";
         self.set_phase(EngagementPhase::Attack, i.tick);
@@ -1931,13 +2047,87 @@ impl EngagementMachine {
             }
             self.counters.m_reached = self.counters.m_reached.saturating_add(1);
         }
-        // Overtaking v3 G2 telemetry (no behaviour): the ownership predictions of a set-up attack.
+        // Overtaking v3 G2: the ownership predictions of a set-up attack (telemetry with the switch
+        // off) and, with it on, the Go decision, the waivers and the give-up.
+        let mut own_waive = false;
+        let mut own_giveup = false;
         if st.setup
             && st.returned_at.is_none()
             && matches!(phase, EngagementPhase::Attack | EngagementPhase::Alongside)
         {
             let path = env.lateral.map(|(_, p)| p);
-            self.own_refresh(i, env, opp, path.as_ref());
+            let t = self.own_refresh(i, env, opp, path.as_ref());
+            let past = |a: f64| track.signed_delta_s(s, a) <= 0.0
+                || track.signed_delta_s(track.wrap_s(s + ds), a) <= 0.0;
+            let body_overlap = ds.abs() < sum_hl && lateral_gap < env.ego_half_width + opp_hw;
+            match st.own {
+                OwnPhase::Pending
+                    if ownership::at_braking_onset(
+                        track,
+                        i.speed_profile,
+                        s,
+                        i.perceived.speed,
+                        env.reaction_time,
+                    ) =>
+                {
+                    let z = 1.0 - env.risk;
+                    let meets = |o: Option<ownership::Ownership>| {
+                        o.is_some_and(|o| o.at_least(z * o.sigma))
+                    };
+                    let a = ownership::apex_station(track, i.speed_profile, s);
+                    st.own = match a {
+                        Some(s_a) if meets(t.normal) => OwnPhase::Go { dive: false, s_a },
+                        Some(s_a) if meets(t.dive) => OwnPhase::Go { dive: true, s_a },
+                        _ => OwnPhase::NoGo,
+                    };
+                    match st.own {
+                        OwnPhase::Go { dive, .. } => {
+                            self.counters.ownership_go = self.counters.ownership_go.saturating_add(1);
+                            if dive {
+                                self.counters.ownership_go_dive =
+                                    self.counters.ownership_go_dive.saturating_add(1);
+                            }
+                        }
+                        _ => {
+                            // No Go: `v_X` is armed at once; the existing aborts end the attack.
+                            st.armed = true;
+                            self.counters.ownership_no_go =
+                                self.counters.ownership_no_go.saturating_add(1);
+                        }
+                    }
+                }
+                _ => {}
+            }
+            if let OwnPhase::Go { dive, s_a } = st.own {
+                if !past(s_a) {
+                    // Owned or not: the opponent already behind the ego's mirror is owned.
+                    let plan = if dive { t.dive } else { t.normal };
+                    let lost = ds > 0.0
+                        && plan.is_none_or(|o| o.m_meet < 0.0 || o.m_apex < 0.0);
+                    if lost {
+                        // Give up. Before the point of no return the ego can still brake behind:
+                        // `v_X` is re-armed. After it the ego holds its side, capped below the
+                        // opponent, and makes the checked return.
+                        let late = t.full.is_some_and(|f| f.m_meet >= PNR_M);
+                        st.own = OwnPhase::GaveUp;
+                        own_giveup = true;
+                        self.counters.ownership_give_up =
+                            self.counters.ownership_give_up.saturating_add(1);
+                        if late {
+                            st.ti_abort = true;
+                            st.armed = false;
+                            self.counters.ownership_give_up_late =
+                                self.counters.ownership_give_up_late.saturating_add(1);
+                        } else {
+                            st.armed = true;
+                        }
+                    } else if !body_overlap {
+                        own_waive = true;
+                        self.own_waiver = Some(opp.id);
+                        self.own_dive = dive;
+                    }
+                }
+            }
         }
         // The conflict bound `v_X`: waived by Q, re-armed only at a positive bumper gap
         // (`ds > sum_hl`); never again after Complete or once the Abort's checked return has
@@ -1950,12 +2140,13 @@ impl EngagementMachine {
         // Overtaking v2 6.42 V: a set-up attack keeps `v_X` off while M is predicted by the lead's
         // turn-in; once the prediction fails behind the lead, `v_X` re-arms at once.
         if st.setup
-            && !st.m_seen
+            && (!st.m_seen || own_waive)
+            && !matches!(st.own, OwnPhase::NoGo | OwnPhase::GaveUp)
             && matches!(phase, EngagementPhase::Attack | EngagementPhase::Alongside)
             && st.returned_at.is_none()
         {
             // 6.48: a set-up attack waives `v_X` until TI (or the anomalous abort); V's
-            // prediction is telemetry only.
+            // prediction is telemetry only. G2: ownership (a Go) waives it until the apex.
             st.armed = false;
         }
 
@@ -1994,7 +2185,7 @@ impl EngagementMachine {
                 };
                 // Overtaking v2 6.42 TI: a set-up attack without M aborts at the lead's turn-in, or
                 // a second before it once M is no longer predicted while overlapping.
-                let ti = st.setup && !st.m_seen && !m_now && {
+                let ti = st.setup && !st.m_seen && !m_now && !own_waive && !own_giveup && {
                     let d_sd = track.signed_delta_s(track.wrap_s(s + ds), st.s_d);
                     // 6.48 C: the current perceived closing extrapolated over the lead's time to
                     // `s_d` must reach M's longitudinal condition.
@@ -2007,8 +2198,8 @@ impl EngagementMachine {
                     st.ti_abort = true;
                     self.counters.aborts_turn_in = self.counters.aborts_turn_in.saturating_add(1);
                 }
-                let cs = st.abort_remaining <= 0.0 && !q && lines_met;
-                let aborting = anomalous || ti || cs;
+                let cs = st.abort_remaining <= 0.0 && !q && lines_met && !own_waive;
+                let aborting = anomalous || own_giveup || ti || cs;
                 if aborting && st.setup {
                     // 6.48 Pt: a set-up commit that ended without M.
                     let lap = track.length();
@@ -2037,6 +2228,8 @@ impl EngagementMachine {
                 if aborting {
                     self.decision = if anomalous {
                         "abort_anomalous"
+                    } else if own_giveup {
+                        "abort_ownership"
                     } else if ti {
                         "abort_turn_in"
                     } else {

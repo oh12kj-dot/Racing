@@ -595,6 +595,21 @@ pub(crate) fn assess(
     )
 }
 
+/// The cars of `cars` without the waived opponent of a Go attack (overtaking v3 G2): its predicted
+/// in-path overlap, `v_P` and gap law are waived while no other car is touched.
+pub(crate) fn without_waived(
+    cars: impl Iterator<Item = PerceivedCar>,
+    waived: Option<u32>,
+) -> impl Iterator<Item = PerceivedCar> {
+    cars.filter(move |c| waived != Some(c.id))
+}
+
+/// The engagement pair without the waived opponent (overtaking v3 G2): the pair gap law and the
+/// mirror expectation are waived for it only.
+pub(crate) fn pair_without_waived(pair: Option<PairReq>, waived: Option<u32>) -> Option<PairReq> {
+    pair.filter(|p| waived != Some(p.opp_id))
+}
+
 /// [`assess`] with the predictive safety bound (ADR-0012): a normal car is bounded by the
 /// expected-behaviour bound `v_P`, an anomalous one (or every car without `pred`) by `v_S`.
 /// With a `conflict` request (and `pred`) the conflict bound `v_X` of the latched opponent

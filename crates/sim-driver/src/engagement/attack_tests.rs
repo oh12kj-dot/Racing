@@ -1663,3 +1663,456 @@ fn the_straight_interval_is_unchanged_and_the_dive_window_is_closed_there() {
         }
     }
 }
+
+// ------------------------------------------------------------- overtaking v3 G2 (ownership)
+
+use crate::ownership::Ownership;
+
+/// The sigma of the synthetic predictions below [m].
+const OWN_TEST_SIGMA: f64 = 2.0;
+
+fn pred(m_meet: f64, m_apex: f64) -> Option<Ownership> {
+    Some(Ownership { m_meet, m_apex, sigma: OWN_TEST_SIGMA })
+}
+
+impl Fx {
+    /// A station outside a braking zone whose next braking point is `lo..=hi` metres ahead (no
+    /// other condition), `skip` stations of that kind skipped.
+    fn onset_station(&self, lo: f64, hi: f64, skip: usize) -> f64 {
+        self.onset_stations_all(lo, hi)
+            .into_iter()
+            .nth(skip)
+            .expect("a station just before a braking point")
+    }
+
+    /// One station per heavy braking zone (the first of its run).
+    fn onset_stations(&self, lo: f64, hi: f64) -> Vec<f64> {
+        let mut out: Vec<f64> = Vec::new();
+        for s in self.onset_stations_all(lo, hi) {
+            if out.last().is_none_or(|&p| s - p > 30.0) {
+                out.push(s);
+            }
+        }
+        out
+    }
+
+    fn onset_stations_all(&self, lo: f64, hi: f64) -> Vec<f64> {
+        (0..self.track.length() as usize)
+            .map(|k| k as f64)
+            .filter(|&s| {
+                let a = braking_ahead(&self.track, &self.profile, s);
+                // A heavy zone: the profile falls by at least `HEAVY_DROP_MPS` within 400 m.
+                let low = (0..80)
+                    .map(|k| self.profile.v_at(self.track.wrap_s(s + 5.0 * f64::from(k))))
+                    .fold(f64::INFINITY, f64::min);
+                !a.in_zone
+                    && a.start.is_some_and(|d| (lo..=hi).contains(&d))
+                    && self.profile.v_at(s) - low >= HEAVY_DROP_MPS
+            })
+            .collect()
+    }
+}
+
+/// A running set-up attack on car 1 at the braking onset: the machine in `Attack` with the state
+/// `own`, the lead `ds` ahead on the racing line, the ego `offset` inside.
+fn own_run<'a>(fx: &'a Fx, ownership: bool, own: OwnPhase, ego_s: f64, ds: f64) -> (Run<'a>, Scene) {
+    let mut r = Run::in_pressure(fx);
+    r.m.live_abort = true;
+    r.m.ownership = ownership;
+    let sign = fx.inside_sign(ego_s);
+    let offset = 3.0 * sign;
+    r.m.belief = Some(EngagementBelief {
+        role: EngagementRole::Attacker,
+        opponent: 1,
+        phase: EngagementPhase::Attack,
+        phase_entered_at: r.tick - 30,
+    });
+    r.m.attack = Some(AttackState {
+        kind: AttackKind::Braking,
+        offset,
+        abort_remaining: 400.0,
+        s_x: fx.track.wrap_s(ego_s + 400.0),
+        d_pred: 0.5,
+        k_b: 0.9,
+        armed: false,
+        m_seen: false,
+        setup: true,
+        s_d: fx.track.wrap_s(ego_s + 120.0),
+        ti_abort: false,
+        zone_key: 7,
+        q_seen: false,
+        last_s: ego_s,
+        returned_at: None,
+        own,
+    });
+    let mut sc = Scene::tow(ego_s, ds, 0.0);
+    sc.ego_t = fx.trajectory.t_at(ego_s) + offset;
+    sc.risk = 0.5;
+    (r, sc)
+}
+
+/// Seeds the held predictions the next step reads (the machine holds one for 6 ticks).
+fn hold(r: &mut Run<'_>, normal: Option<Ownership>, dive: Option<Ownership>, full: Option<Ownership>) {
+    r.m.own_last = Some(OwnTelemetry { tick: r.tick, opponent: 1, normal, dive, full });
+}
+
+fn own_of(r: &Run<'_>) -> OwnPhase {
+    r.m.attack.expect("an attack").own
+}
+
+#[test]
+fn go_needs_the_threshold_z_sigma_and_the_dive_only_when_normal_does_not_own() {
+    let fx = Fx::new();
+    let s = fx.onset_station(2.0, 14.0, 0);
+    // r = 0.5: z = 0.5, threshold 1.0 m (sigma 2). The Pending attack decides at the onset.
+    let cases = [
+        // (normal, dive) -> expected
+        (pred(0.2, 0.2), pred(1.5, 1.5), "go_dive"),
+        (pred(1.0, 1.0), pred(0.0, 0.0), "go"), // the threshold itself owns; Normal needs no dive
+        (pred(0.99, 1.2), pred(1.5, 0.99), "no_go"), // m_apex below the threshold: not owned
+        (pred(0.0, 3.0), pred(1.5, 1.0), "go_dive"), // m_meet below on Normal only
+        (None, pred(2.0, 2.0), "go_dive"),
+        (pred(2.0, 2.0), None, "go"),
+        (None, None, "no_go"),
+    ];
+    for (k, (normal, dive, want)) in cases.into_iter().enumerate() {
+        let (mut r, sc) = own_run(&fx, true, OwnPhase::Pending, s, 12.0);
+        hold(&mut r, normal, dive, pred(-9.0, -9.0));
+        r.step(&sc);
+        assert_eq!(own_of(&r).label(), want, "case {k}");
+        let c = r.m.status().counters;
+        match want {
+            "no_go" => {
+                assert_eq!((c.ownership_go, c.ownership_no_go), (0, 1));
+                // `v_X` is armed at once, nothing is waived and the dive is off.
+                assert!(r.m.attack.unwrap().armed && r.m.conflict().is_some(), "case {k}");
+                assert_eq!((r.m.ownership_waiver(), r.m.dive_braking()), (None, false));
+            }
+            _ => {
+                assert_eq!((c.ownership_go, c.ownership_no_go), (1, 0));
+                assert_eq!(c.ownership_go_dive, u32::from(want == "go_dive"));
+                assert_eq!(r.m.ownership_waiver(), Some(1), "case {k}");
+                assert_eq!(r.m.dive_braking(), want == "go_dive", "case {k}");
+                // `v_X` stays disarmed through the waiver.
+                assert!(r.m.conflict().is_none(), "case {k}");
+            }
+        }
+    }
+    // The threshold scales with `1 - r`: at r = 1 the threshold is 0, at r = 0 it is the full sigma.
+    for (risk, dive_m, want) in [(1.0, 0.0, "go_dive"), (0.0, 1.9, "no_go"), (0.0, 2.0, "go_dive")] {
+        let (mut r, mut sc) = own_run(&fx, true, OwnPhase::Pending, s, 12.0);
+        sc.risk = risk;
+        hold(&mut r, pred(-1.0, -1.0), pred(dive_m, dive_m), pred(-9.0, -9.0));
+        r.step(&sc);
+        assert_eq!(own_of(&r).label(), want, "risk {risk} dive {dive_m}");
+    }
+    // Before the onset nothing is decided; with the switch off nothing is ever decided.
+    let early = fx.onset_station(200.0, 260.0, 0);
+    let (mut r, sc) = own_run(&fx, true, OwnPhase::Pending, early, 12.0);
+    hold(&mut r, pred(5.0, 5.0), pred(5.0, 5.0), pred(5.0, 5.0));
+    r.step(&sc);
+    assert_eq!(own_of(&r), OwnPhase::Pending);
+    assert_eq!(r.m.ownership_waiver(), None);
+    let (mut r, sc) = own_run(&fx, false, OwnPhase::Off, s, 12.0);
+    hold(&mut r, pred(5.0, 5.0), pred(5.0, 5.0), pred(5.0, 5.0));
+    r.step(&sc);
+    assert_eq!(own_of(&r), OwnPhase::Off);
+    assert_eq!((r.m.ownership_waiver(), r.m.dive_braking()), (None, false));
+    assert_eq!(r.m.status().counters.ownership_go, 0);
+}
+
+#[test]
+fn the_real_prediction_gives_go_for_a_close_follower_and_no_go_for_a_far_one() {
+    let fx = Fx::new();
+    let (mut go, mut no_go) = (0, 0);
+    for s in fx.onset_stations(2.0, 14.0) {
+        for closing in [4.0, 10.0] {
+            for k in 0..30 {
+                let ds = 4.0 + f64::from(k);
+                let (mut r, mut sc) = own_run(&fx, true, OwnPhase::Pending, s, ds);
+                // The lead is slower than the ego (the closing that made the attack).
+                sc.cars[0].3 = V - closing;
+                r.step(&sc);
+                let t = r.m.own_last.expect("the prediction ran");
+                let z = 1.0 - sc.risk;
+                let meets = |o: Option<Ownership>| o.is_some_and(|o| o.at_least(z * o.sigma));
+                let want_go = meets(t.normal) || meets(t.dive);
+                match own_of(&r) {
+                    OwnPhase::Go { dive, .. } => {
+                        assert!(want_go && dive == !meets(t.normal), "s {s} ds {ds}: {t:?}");
+                        go += 1;
+                    }
+                    OwnPhase::NoGo => {
+                        assert!(!want_go, "s {s} ds {ds}: {t:?}");
+                        no_go += 1;
+                    }
+                    other => panic!("s {s} ds {ds}: {other:?}"),
+                }
+            }
+        }
+    }
+    assert!(go > 0 && no_go > 0, "both outcomes occur over the gaps: go {go}, no go {no_go}");
+}
+
+#[test]
+fn the_give_up_before_the_point_of_no_return_rearms_v_x_and_aborts() {
+    let fx = Fx::new();
+    let s = fx.onset_station(2.0, 14.0, 0);
+    let s_a = ownership::apex_station(&fx.track, &fx.profile, s).unwrap();
+    for plan_dive in [true, false] {
+        let (mut r, sc) = own_run(&fx, true, OwnPhase::Go { dive: plan_dive, s_a }, s, 8.0);
+        // The plan in force lost the apex (`m_apex < 0`); full braking would still stay behind.
+        let bad = pred(0.5, -0.1);
+        let ok = pred(3.0, 3.0);
+        let (normal, dive) = if plan_dive { (ok, bad) } else { (bad, ok) };
+        hold(&mut r, normal, dive, pred(-6.0, -6.0));
+        r.step(&sc);
+        assert_eq!(r.m.status().decision, "abort_ownership", "dive {plan_dive}");
+        assert_eq!(r.phase(), Some(EngagementPhase::Abort));
+        assert_eq!(own_of(&r), OwnPhase::GaveUp);
+        let c = r.m.status().counters;
+        assert_eq!((c.ownership_give_up, c.ownership_give_up_late, c.aborts), (1, 0, 1));
+        // `v_X` is re-armed; the waivers are gone; the patience counts it like a turn-in abort.
+        assert!(r.m.attack.unwrap().armed && r.m.conflict().is_some());
+        assert!(!r.m.attack.unwrap().ti_abort);
+        assert_eq!((r.m.ownership_waiver(), r.m.dive_braking()), (None, false));
+        assert_eq!((r.m.patience.len(), r.m.setup_aborts.len()), (1, 1));
+        assert_eq!(c.aborts_turn_in, 0);
+    }
+}
+
+#[test]
+fn after_the_point_of_no_return_the_attacker_holds_its_side_capped_below_the_opponent() {
+    let fx = Fx::new();
+    let s = fx.onset_station(2.0, 14.0, 0);
+    let s_a = ownership::apex_station(&fx.track, &fx.profile, s).unwrap();
+    // Even full braking can no longer put the ego behind (`m_meet >= -1`), yet the dive lost the apex.
+    let (mut r, sc) = own_run(&fx, true, OwnPhase::Go { dive: true, s_a }, s, 4.0);
+    hold(&mut r, pred(-0.5, -0.5), pred(0.2, -0.3), pred(-1.0, -0.5));
+    r.step(&sc);
+    assert_eq!(r.m.status().decision, "abort_ownership");
+    let c = r.m.status().counters;
+    assert_eq!((c.ownership_give_up, c.ownership_give_up_late), (1, 1));
+    let st = r.m.attack.unwrap();
+    // `v_X` stays off (a bound that demands more than the car can brake); the turn-in cap applies.
+    assert!(!st.armed && st.ti_abort && r.m.conflict().is_none());
+    let side = st.offset;
+    r.step(&sc);
+    assert_eq!(r.m.target_offset(), Some(side), "it holds its side, it does not steer out");
+    let lead_speed = V;
+    assert_eq!(
+        r.m.abort_speed_cap(),
+        Some(lead_speed - ABORT_DROP_TURN_IN_MPS),
+        "capped below the opponent while overlapped"
+    );
+    assert_eq!(r.phase(), Some(EngagementPhase::Abort));
+}
+
+#[test]
+fn a_prediction_that_cannot_be_made_gives_up_but_an_opponent_already_passed_does_not() {
+    let fx = Fx::new();
+    let s = fx.onset_station(2.0, 14.0, 0);
+    let s_a = ownership::apex_station(&fx.track, &fx.profile, s).unwrap();
+    let (mut r, sc) = own_run(&fx, true, OwnPhase::Go { dive: true, s_a }, s, 8.0);
+    hold(&mut r, None, None, None);
+    r.step(&sc);
+    assert_eq!(r.m.status().decision, "abort_ownership");
+    // The ego already beside or past the opponent's centre owns it whatever the prediction says.
+    let (mut r, sc) = own_run(&fx, true, OwnPhase::Go { dive: true, s_a }, s, -1.0);
+    hold(&mut r, None, pred(-5.0, -5.0), None);
+    r.step(&sc);
+    assert_eq!(own_of(&r).label(), "go_dive");
+    assert_eq!(r.m.ownership_waiver(), Some(1));
+}
+
+#[test]
+fn ownership_replaces_the_turn_in_and_lines_met_aborts_until_the_apex_only() {
+    let fx = Fx::new();
+    let s = fx.onset_station(2.0, 14.0, 0);
+    let s_a = ownership::apex_station(&fx.track, &fx.profile, s).unwrap();
+    let past_apex = fx.track.wrap_s(s - 1.0);
+    let good = pred(3.0, 3.0);
+    // The conflict station is reached (`abort_remaining <= 0`), the lines have met (2.0 m apart
+    // laterally) and Q does not hold; the lead's turn-in station is already behind the lead.
+    let scene = |own: OwnPhase| {
+        let (mut r, mut sc) = own_run(&fx, true, own, s, 12.0);
+        sc.ego_t = fx.trajectory.t_at(s) + 2.0 * fx.inside_sign(s);
+        {
+            let st = r.m.attack.as_mut().unwrap();
+            st.abort_remaining = -1.0;
+            st.s_d = fx.track.wrap_s(s - 20.0);
+        }
+        hold(&mut r, good, good, pred(-9.0, -9.0));
+        r.step(&sc);
+        r
+    };
+    // Without ownership the same state aborts at once (the turn-in, which comes first).
+    let r = scene(OwnPhase::Off);
+    assert_eq!(r.phase(), Some(EngagementPhase::Abort));
+    assert_eq!(r.m.status().decision, "abort_turn_in");
+    // A Go before the apex neither turns in nor ends at the conflict station.
+    let r = scene(OwnPhase::Go { dive: true, s_a });
+    assert_eq!(r.phase(), Some(EngagementPhase::Attack));
+    assert_eq!(r.m.status().counters.aborts, 0);
+    assert_eq!(r.m.ownership_waiver(), Some(1));
+    // Past the apex the waivers are gone and the existing aborts apply again.
+    let r = scene(OwnPhase::Go { dive: true, s_a: past_apex });
+    assert_eq!(r.phase(), Some(EngagementPhase::Abort));
+    assert_eq!(r.m.ownership_waiver(), None);
+    // The anomalous-opponent abort is never waived.
+    let (mut r, sc) = own_run(&fx, true, OwnPhase::Go { dive: true, s_a }, s, 12.0);
+    r.model.force_anomalous(1);
+    hold(&mut r, good, good, good);
+    r.step(&sc);
+    assert_eq!(r.m.status().decision, "abort_anomalous");
+}
+
+#[test]
+fn a_body_overlap_now_lifts_the_waiver_without_ending_the_attack() {
+    let fx = Fx::new();
+    let s = fx.onset_station(2.0, 14.0, 0);
+    let s_a = ownership::apex_station(&fx.track, &fx.profile, s).unwrap();
+    let good = pred(3.0, 3.0);
+    let (mut r, mut sc) = own_run(&fx, true, OwnPhase::Go { dive: true, s_a }, s, 2.0);
+    sc.ego_t = fx.trajectory.t_at(s) + 0.5 * fx.inside_sign(s);
+    hold(&mut r, good, good, good);
+    r.step(&sc);
+    assert_eq!(r.m.ownership_waiver(), None, "the bodies overlap now");
+    assert_eq!(own_of(&r).label(), "go_dive");
+    assert_eq!(r.m.status().counters.ownership_give_up, 0);
+}
+
+#[test]
+fn the_waiver_is_for_the_opponent_only() {
+    use crate::interaction::{assess, assess_with, pair_without_waived, without_waived, PairReq, PathCtx};
+    use crate::perception::PerceivedCar;
+    use crate::predictive::PairExpect;
+    let fx = Fx::new();
+    let car = |id: u32, ds: f64, t: f64, v: f64| PerceivedCar {
+        id,
+        ds,
+        t,
+        s_dot: v,
+        t_dot: 0.0,
+        yaw_rel: 0.0,
+        half_length: HL,
+        half_width: HW,
+    };
+    let s0 = 1000.0;
+    let ctx = PathCtx {
+        track: &fx.track,
+        ego_s: s0,
+        ego_t: 0.0,
+        ego_speed: 50.0,
+        ego_half_length: HL,
+        ego_half_width: HW,
+        planned_t: &|_| 0.0,
+        line_t: &|_| 0.0,
+        transition_len: &|_| 5.0,
+        release_predicted: None,
+    };
+    // The opponent (id 1) and another car (id 2) both in path and slower.
+    let cars = [car(1, 14.0, 0.0, 30.0), car(2, 90.0, 0.0, 45.0)];
+    let run = |cars: Vec<PerceivedCar>| assess(cars.into_iter(), 50.0, 8.0, 8.0, 0.4, &ctx);
+    let all = run(cars.to_vec());
+    let only_other = run(vec![cars[1]]);
+    let only_opp = run(vec![cars[0]]);
+    let waived = run(without_waived(cars.into_iter(), Some(1)).collect());
+    // The opponent bound is gone; the other car's bound is exactly what it was without the opponent.
+    assert_eq!(waived.v_safe.to_bits(), only_other.v_safe.to_bits());
+    assert_eq!(waived.lead.map(|l| l.id), Some(2));
+    assert!(only_opp.v_safe < waived.v_safe, "the opponent alone would have bound lower");
+    assert!(all.v_safe <= waived.v_safe);
+    // Nobody waived: every car stays; waiving a car that is not there changes nothing.
+    let none = run(without_waived(cars.into_iter(), None).collect());
+    assert_eq!(none.v_safe.to_bits(), all.v_safe.to_bits());
+    let other = run(without_waived(cars.into_iter(), Some(9)).collect());
+    assert_eq!(other.v_safe.to_bits(), all.v_safe.to_bits());
+    // The pair: dropped for the waived opponent, kept for any other.
+    let pair = PairReq { opp_id: 1, expect: PairExpect { k_b: 0.9, d_pair: 0.5 } };
+    assert_eq!(pair_without_waived(Some(pair), Some(1)), None);
+    assert_eq!(pair_without_waived(Some(pair), Some(2)), Some(pair));
+    assert_eq!(pair_without_waived(Some(pair), None), Some(pair));
+    // `assess_with` still applies the mirror pair expectation to a car that is not waived.
+    let pred_model = LeadModel::new();
+    let pctx = PredictCtx {
+        model: &pred_model,
+        profile: &fx.profile,
+        envelope: &fx.envelope,
+        trajectory: &fx.trajectory,
+    };
+    let with_pair = assess_with(cars.into_iter(), 50.0, 8.0, 8.0, 0.4, &ctx, Some(&pctx), None, pair_without_waived(Some(pair), Some(2)).as_ref());
+    assert!(with_pair.mirror_pair);
+    let waived_pair = assess_with(
+        without_waived(cars.into_iter(), Some(1)),
+        50.0, 8.0, 8.0, 0.4, &ctx, Some(&pctx), None,
+        pair_without_waived(Some(pair), Some(1)).as_ref(),
+    );
+    assert!(!waived_pair.mirror_pair);
+    // A tick of the machine waives the id of its opponent and nobody else.
+    let s = fx.onset_station(2.0, 14.0, 0);
+    let s_a = ownership::apex_station(&fx.track, &fx.profile, s).unwrap();
+    let (mut r, mut sc) = own_run(&fx, true, OwnPhase::Go { dive: false, s_a }, s, 12.0);
+    sc.cars.push((2, 40.0, 0.0, 30.0));
+    hold(&mut r, pred(3.0, 3.0), pred(3.0, 3.0), pred(3.0, 3.0));
+    r.step(&sc);
+    assert_eq!(r.m.ownership_waiver(), Some(1));
+}
+
+/// The set-up commit with the switch on or off: `Some(setup_decision)` of the run, `None` when it
+/// committed.
+fn setup_run(fx: &Fx, ownership: bool, s: f64, ds: f64, closing: f64) -> (Run<'_>, bool) {
+    let mut r = Run::in_pressure(fx);
+    r.m.live_abort = true;
+    r.m.ownership = ownership;
+    let sc = Scene::tow(s, ds, closing);
+    let _ = r.run_for(&sc, CLOSING_1S_TICKS as u64 + 90);
+    let committed = r.m.status().counters.setup_entries == 1;
+    (r, committed)
+}
+
+#[test]
+fn position_commits_a_set_up_attack_only_where_the_dive_is_predicted_to_own_the_apex() {
+    let fx = Fx::new();
+    let (mut both, mut refused, mut seen) = (0, 0, 0);
+    for s in (0..fx.track.length() as usize).step_by(23).map(|k| k as f64) {
+        let a = braking_ahead(&fx.track, &fx.profile, s);
+        if a.in_zone || !a.start.is_some_and(|d| (2.5 * V..=3.4 * V).contains(&d)) {
+            continue;
+        }
+        if !power_limited(&fx.track, &fx.trajectory, &fx.profile, s) {
+            continue;
+        }
+        for ds in [8.0, 16.0] {
+            for closing in [2.0, 8.0] {
+                let (_, base) = setup_run(&fx, false, s, ds, closing);
+                if !base {
+                    continue;
+                }
+                seen += 1;
+                let (r, with) = setup_run(&fx, true, s, ds, closing);
+                let c = r.m.status().counters;
+                if with {
+                    both += 1;
+                    assert_eq!(own_of(&r), OwnPhase::Pending);
+                    assert_eq!(c.ownership_refused, 0);
+                } else {
+                    // Refused for the ownership alone: the same scene committed without it.
+                    refused += 1;
+                    assert!(c.ownership_refused > 0, "s {s} ds {ds} closing {closing}");
+                    assert_eq!(r.m.status().setup_decision, "no_ownership");
+                    assert!(r.m.attack.is_none());
+                }
+            }
+        }
+    }
+    assert!(seen > 0, "some scene commits a set-up attack without the switch");
+    assert!(both > 0 && refused > 0, "committed {both}, refused {refused}");
+}
+
+#[test]
+fn the_ownership_switch_is_off_by_default_and_not_part_of_the_coupled_switch() {
+    assert!(!AttackOptions::default().ownership);
+    assert!(!AttackOptions::coupled(true).ownership);
+    assert!(!AttackOptions::coupled(false).ownership);
+}

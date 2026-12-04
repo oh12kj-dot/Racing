@@ -19,8 +19,8 @@ use crate::engagement::{
 };
 use crate::grip_belief::{fuel_only_plan, CompoundBrief, GripBelief, GripPlan};
 use crate::interaction::{
-    assess_with, brake_accel, pressure_time_gap, reaction_lag, side_clearance_target_with_room,
-    EgoBody, GapLaw, PairReq, PathCtx,
+    assess_with, brake_accel, pair_without_waived, pressure_time_gap, reaction_lag,
+    side_clearance_target_with_room, without_waived, EgoBody, GapLaw, PairReq, PathCtx,
 };
 use crate::lateral::{engagement_bounds, PathOwner};
 use crate::lock_release::LockRelease;
@@ -733,13 +733,19 @@ impl Driver {
         let conflict = self.engagement.conflict();
         // The engagement pair (G1): the latched opponent is expected to brake by the mirror braking
         // model and kept `d_pair` away; every other car stays under ADR-0012.
-        let pair_req = self.engagement.pair_opponent().map(|opp_id| PairReq {
-            opp_id,
-            expect: PairExpect {
-                k_b: pair_k_b(self.risk),
-                d_pair: pair_d_pred(self.risk),
-            },
-        });
+        // Overtaking v3 G2: a Go attack waives the predicted bounds against the opponent only (it leaves
+        // the pair and the expected-bound scan below); every other car keeps every bound.
+        let own_waiver = self.engagement.ownership_waiver();
+        let pair_req = pair_without_waived(
+            self.engagement.pair_opponent().map(|opp_id| PairReq {
+                opp_id,
+                expect: PairExpect {
+                    k_b: pair_k_b(self.risk),
+                    d_pair: pair_d_pred(self.risk),
+                },
+            }),
+            own_waiver,
+        );
         let mut interaction = {
             let planned_t = |s: f64| {
                 obs.trajectory.t_at(s) + committed_offset.map_or(0.0, |p| p.dt(obs.track, s))
@@ -757,7 +763,7 @@ impl Driver {
                         .heading_offset_at(obs.track.wrap_s(perceived.s)),
             );
             assess_with(
-                view.relative_cars(obs.track).filter(|c| {
+                without_waived(view.relative_cars(obs.track), own_waiver).filter(|c| {
                     bypass_id != Some(c.id)
                         && eye_id != Some(c.id)
                         && !parked_box_t.is_some_and(|box_t| {
@@ -1112,7 +1118,10 @@ impl Driver {
         };
         // Amendment R1: late braking on the attack line (Attack and Alongside only) scales the
         // planning decel, never `v_cap`. `None` outside an attack, bitwise.
-        self.planner.set_late_braking(
+        // Overtaking v3 G2: the dive brakes at the planner's cap (factor `1 / skill_plan`).
+        let late = if self.engagement.dive_braking() {
+            Some(1.0 / self.planner.plan_skill(&self.model))
+        } else {
             self.engagement
                 .belief()
                 .filter(|b| {
@@ -1123,8 +1132,9 @@ impl Driver {
                     )
                 })
                 .map(|_| late_braking_factor(self.risk))
-                .filter(|f| *f != 1.0),
-        );
+                .filter(|f| *f != 1.0)
+        };
+        self.planner.set_late_braking(late);
         // Phase 5 A+B, A1: the felt slipstream raises the power-limited speed of the free target.
         // `None` (nothing felt, or not a power-limited station) changes nothing, bitwise.
         self.planner.set_tow_factor(tow_factor(
@@ -1839,6 +1849,7 @@ impl Driver {
         self.engagement.set_live_abort(options.live_abort);
         self.tow_close = options.tow_close;
         self.room.set_mirror_rule(options.mirror_rule);
+        self.engagement.set_ownership(options.ownership);
     }
     /// See [`Driver::set_attack_commits_enabled`].
     pub fn attack_commits_enabled(&self) -> bool {

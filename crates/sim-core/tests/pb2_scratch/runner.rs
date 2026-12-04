@@ -1654,6 +1654,13 @@ fn git_line(args: &[&str]) -> String {
 }
 
 pub fn attack_options_from_env() -> sim_core::AttackOptions {
+    let mut options = attack_options_base_from_env();
+    // Overtaking v3 G2: `PB2_OWNERSHIP = 1` turns the ownership dive on (exploration and G2-4 only).
+    options.ownership = std::env::var("PB2_OWNERSHIP").as_deref() == Ok("1");
+    options
+}
+
+fn attack_options_base_from_env() -> sim_core::AttackOptions {
     if let Ok(components) = std::env::var("PB2_ATTACK_COMPONENTS") {
         let mut options = sim_core::AttackOptions::default();
         for component in components.split(',').filter(|part| !part.is_empty()) {
@@ -2085,6 +2092,7 @@ pub fn run(opts: &RunOptions) -> RunResult {
                     status.setup_decision,
                     status.return_decision,
                     status.mirror_seen,
+                    status.own_phase.map(|p| p.label()),
                 );
                 let old = overtake_previous[i].replace(key);
                 let in_attack = phase.is_some_and(|phase| phase.in_attack());
@@ -2118,7 +2126,7 @@ pub fn run(opts: &RunOptions) -> RunResult {
                 let (vfree, vgap) = driver.gap_speeds();
                 let (vsafe, safe_car) = driver.safe_bound();
                 println!(
-                    "OVERTAKE {tick} {i} {} {} {} {:.2} {ds:.2} {dv:.2} {speed:.2} {vfree:.2} {vgap:.2} {vsafe:.2} {} {phase:?} {} {} {} {:.2} {dt:.2} {:.2} {:.2} {} own {:.2} {:.2} {:.2} {:.2}",
+                    "OVERTAKE {tick} {i} {} {} {} {:.2} {ds:.2} {dv:.2} {speed:.2} {vfree:.2} {vgap:.2} {vsafe:.2} {} {phase:?} {} {} {} {:.2} {dt:.2} {:.2} {:.2} {} own {:.2} {:.2} {:.2} {:.2} ownphase {} go {} nogo {} giveup {} refused {}",
                     nearest.map_or(-1, |j| j as i64),
                     opponent.map_or(-1, |j| j as i64),
                     ego.laps_completed,
@@ -2135,6 +2143,11 @@ pub fn run(opts: &RunOptions) -> RunResult {
                     status.ownership.and_then(|o| o.dive).map_or(f64::NAN, |m| m.m_apex),
                     status.ownership.and_then(|o| o.normal).map_or(f64::NAN, |m| m.m_meet),
                     status.ownership.and_then(|o| o.normal).map_or(f64::NAN, |m| m.m_apex),
+                    status.own_phase.map_or("-", |p| p.label()),
+                    status.counters.ownership_go,
+                    status.counters.ownership_no_go,
+                    status.counters.ownership_give_up,
+                    status.counters.ownership_refused,
                 );
             }
         }
