@@ -283,3 +283,93 @@ lead's anomaly latch caused by the rolling spawn is cleared at tick 30 (it block
 - G2-1 and G2-2 fail as registered; G2-4 fails on pair incidents (14 against 10) and contact ticks (111 against 87) while attack episodes with a contact and excursion car-ticks fall.
 - In the row harness every committed T3 attempt has `m_apex(Dive) < 0`, T2 mostly no-Go, and the hairpin never reaches a commit from the 160 m approach. The cause (prediction, plan limit, or the harness start) is not separated by evidence yet. Next discriminating check: log `(m_meet, m_apex)` for the Normal and Dive plans at the first Position test per run, against the realised `M` at the apex, at T3.
 - In races the ownership switch gives 8 Go, 41 no-Go and 4 give-up (a Go ends in a give-up in 4 of 8), and 6 overtakes against 2; the sample is small.
+
+## Amendment 2 (2026-12-05): the Dive at the baked per-zone limit, the harness from 4.0 s before braking
+
+Commits: `296d406` (step 1: bake tool, `baked_dive_limits.rs`, `heavy_braking_zones`, `DiveLimits`), `4ba9e9d` and `3e4eaa9` (step 2: Dive plan and
+ownership prediction at `f_lim`, `b_Dive` refit), `ab56670` (step 3: harness). Ownership off is untouched (the planner's `dive_brake_scale` is `None`
+unless the ownership switch is on).
+
+### Step 1: baked limits (`cargo test --release -p sim-core --test bake_dive_limits -- --ignored --nocapture bake`, about 12 s for 4 specs)
+
+Rule as implemented: from `f = 1.00` in steps of 0.01 up to 1.30, one car alone, no mistakes, foundation on, 3 m inside; a step passes when the time
+300 m after the apex is within 0.05 s of the `f = 1.00` time and the wheel excursion (the harness's `beyond_limits`) is within 0.25 m of the
+`f = 1.00` excursion (the literal "within limits" failed at `f = 1.00` itself at T3). The limit is the last `f` before the first failure.
+
+| zone (braking point / apex) | GT Proto A | B | C | D |
+|---|---|---|---|---|
+| T2 (about 1380 / 1515) | 1.29 | 1.30 | 1.10 | 1.07 |
+| T3 (about 1790 / 1920) | 1.30 | 1.30 | 1.30 | 1.30 |
+| hairpin (about 3165 / 3340) | 1.00 | 1.01 | 1.00 | 1.02 |
+
+Spec B and C have a second entry for a wobbling zone (same apex). Hashes of track, spec, tyre (Similarity) and line key each table; a mismatch is an
+error (`every_race_spec_has_its_baked_limits`, `a_different_tyre_or_line_is_an_error`, `any_hash_mismatch_is_an_error`), an unlisted zone uses 1.00.
+These limits differ from the prototype's (1.15 / 1.15 / 1.03): T2 and T3 are higher, the hairpin the same in effect.
+
+### Step 2: P row with the Dive at `f_lim`
+
+| Dive median error [m] (predicted - realised `m_apex`) | T2 | T3 | hairpin |
+|---|---|---|---|
+| Dive at `f_lim`, `b_Dive` = 0.54 | -1.85 | -0.83 | +1.11 |
+| refit, `b_Dive` = 0.47 | -1.85 | -0.83 | -0.00 |
+
+Only the hairpin was beyond 1 m with a correction that can act (T2's apex speed is 30 m/s or more, where `c = 0`, so `b_Dive` cannot move T2; it stays at
+-1.85 m, reported, not fitted). Dive sigma is unchanged (hairpin 5.95 m, T2 1.94 m, T3 2.03 m).
+
+### Step 3: rows G2-1 .. G2-3 with the pair starting 4.0 s before the braking point (240 runs per mode)
+
+| gap [s] | ownership on, ahead | off |
+|---|---|---|
+| 0.10 / 0.20 / 0.30 | 0 / 60 each | 0 / 60 each |
+| 0.40 | 1 / 60 (hairpin) | 1 / 60 (hairpin) |
+
+- **G2-1: FAIL.** Ahead at 0.10 s at the hairpin and at T2 is 0 / 20 each (registered prediction falsified); the pooled share does not fall with the gap (0, 0, 0, 1).
+- **G2-2: FAIL.** Contacts per pass 0 / 1 = 0.000 (at most 0.09: ok), but the one Go run (the one pass) has an excursion, and the row requires none.
+  Runs with an excursion 35 on (deep > 1 m: 3), 34 off (3).
+- **G2-3: PASS** (1 on, 1 off).
+- Counters, ownership on: attacks 99, set-ups 96, refused 84, Go 1 (Dive 1), no-Go 95, give-up 1, aborts 96. Off: attacks 101, set-ups 99, aborts 99.
+
+Refusal and gating evidence (G2WHY, ticks, per corner): the existing set-up gates decide almost everything.
+- Hairpin: no ownership phase ever starts. Set-up decisions: `setup_window` 3782, `geometry` 1944 (Gate G `heading_add` 0.166 rad > 0.15), `heavy_zone_or_distance` 451.
+  The existing Gate G refuses the hairpin set-up geometry. A design limit, not a bug: not fixed.
+- T2: ownership phases `no_go` 17212, `pending` 12787, `gave_up` 475, `go_dive` 1. T3: `no_go` 13573, `pending` 7463.
+- `m_meet` (Normal and Dive) is constant at about -6.7 m, so the meet never passes the Go threshold `(1 - r) * sigma`; `m_apex(Dive)` at Go is mostly negative.
+  The follower's gap law opens the nominal gap to about 0.2 s before the zone, which costs the position the Dive then has to win back.
+
+### G2-4: races 1, 3, 10, 12, 93600 ticks, PB2_FOUNDATION=1 PB2_ATTACK=1 PB2_FLATOUT=1 (copied exe, 4 parallel)
+
+| race | attacks | overtakes | pair incidents | attack episodes with a contact | contact ticks [start, rear, side, other] | excursion episodes (car-ticks) | digest |
+|---|---|---|---|---|---|---|---|
+| 1 off | 53 | 0 | 0 | 0 | [0,0,0,0] | 2 (52) | `0xd5662db6e2695c1e` |
+| 1 on | 49 | 0 | 0 | 0 | [0,0,0,0] | 2 (48) | `0x7d47b7f23d771720` |
+| 3 off | 56 | 0 | 0 | 0 | [0,0,0,0] | 5 (2134) | `0xfd18f06b5cf72b63` |
+| 3 on | 50 | 1 | 2 | 1 | [0,0,0,6] | 3 (1593) | `0xe5920cfa4f7d9110` |
+| 10 off | 28 | 2 | 3 | 2 | [0,19,43,0] | 6 (1820) | `0x07556b9f663f9143` |
+| 10 on | 44 | 1 | 6 | 2 | [0,16,43,19] | 5 (647) | `0x85a0ae56bd57d82d` |
+| 12 off | 56 | 0 | 7 | 4 | [0,7,8,10] | 2 (73) | `0x7f740e6e38b5dd11` |
+| 12 on | 48 | 2 | 11 | 4 | [0,6,61,35] | 5 (137) | `0x26cd85626fb19bd8` |
+| total off | 193 | 2 | 10 | 6 | 87 | 15 (4079) | |
+| total on | 191 | 4 | 19 | 7 | 186 | 15 (2425) | |
+
+Ownership on, Go / no-Go / give-up (from the OVERTAKE trace, last line per ego car summed; trace runs reproduce the digests above): race 1: 4 / 13 / 4,
+race 3: 2 / 15 / 2, race 10: 7 / 2 / 5, race 12: 7 / 2 / 3; total 20 / 32 / 14.
+
+- **G2-4: FAIL.** Pair incidents 19 against 10 and contact ticks 186 against 87 are above the off runs (the registered prediction said not above); attack episodes
+  with a contact 7 against 6; excursion episodes equal (15), car-ticks lower (2425 against 4079). Overtakes 4 against 2.
+- The extra contacts are at races 10 and 12 (side and other contact ticks), where more attacks and Go decisions occur
+  (Go 20 against 8 in the first G2 result).
+
+### Bits and tests
+
+- Ownership off, final sim code: attacks off, 15000 ticks, race 1 `0x3101e77ebe400a2b`; attacks on, PB2_FOUNDATION=1, ownership off, race 3 `0xafdc90af8795acc2`. Both identical.
+  (Step 3 changes only `tests/overtaking_placed.rs`.)
+- `python -I tools/test-fast.py`: ALL PASSED (929 passed, 0 failed, 134 ignored).
+- `pb2_session_equivalence` (`--ignored`): ok (1 passed, 837 s).
+
+### Open risks and next suspects
+
+- All three behavioural rows (G2-1, G2-2, G2-4) still fail. Depth is not the cause alone: with the Dive at `f_lim` and a long approach, the hairpin never reaches a Go (Gate G),
+  and at T2 and T3 the Go almost never passes because `m_meet` is about -6.7 m. Next suspects, in this order: the meet term (m_meet) construction, the follower's
+  gap law opening the gap before the zone, Gate G at the hairpin.
+- The stop rule's single fix was not used: no code bug was shown by the evidence.
+- The Dive prediction at T2 stays 1.85 m pessimistic (no correction acts there).
