@@ -63,7 +63,7 @@ pub(crate) struct BrakingAhead {
     pub end: Option<f64>,
 }
 
-fn decreasing(track: &Track, profile: &SpeedProfile, x: f64) -> bool {
+pub(crate) fn decreasing(track: &Track, profile: &SpeedProfile, x: f64) -> bool {
     profile.v_at(track.wrap_s(x + SCAN_STEP_M)) < profile.v_at(track.wrap_s(x)) - BRAKE_DROP_EPS_MPS
 }
 

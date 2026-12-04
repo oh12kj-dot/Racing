@@ -368,6 +368,8 @@ pub struct EngagementStatus {
     /// Overtaking v3 G2 Amendment 2: the planner's braking skill while the dive brakes this tick (the
     /// zone's baked limit); `None` outside the dive.
     pub dive_brake_scale: Option<f64>,
+    /// Overtaking v3 G1: this car, as a defender, holds a conceded room obligation.
+    pub conceding: bool,
 }
 
 /// Where a set-up attack is in the ownership logic of G2 (`docs/overtaking-v3-g2.md`).
@@ -781,6 +783,8 @@ pub(crate) struct EngagementMachine {
     own_dive: Option<f64>,
     /// The baked dive factors of this car's zones.
     dive_limits: crate::dive_limits::DiveLimits,
+    /// Overtaking v3 G1: a conceded room obligation is held (telemetry).
+    g1_active: bool,
     /// The latest Position check: the Dive plan's `(m_meet, m_apex)`.
     own_position: Option<(f64, f64)>,
 }
@@ -820,6 +824,7 @@ impl EngagementMachine {
             own_waiver: None,
             own_dive: None,
             dive_limits: crate::dive_limits::DiveLimits::default(),
+            g1_active: false,
             own_position: None,
         }
     }
@@ -910,6 +915,7 @@ impl EngagementMachine {
             own_phase: self.attack.map(|a| a.own),
             own_position: self.own_position,
             dive_brake_scale: self.own_dive,
+            conceding: self.g1_active,
         }
     }
 
@@ -1343,6 +1349,19 @@ impl EngagementMachine {
 
     /// Counts a tick of a room obligation held by this driver as a defender (B2), and whether the
     /// limit bound overrode it.
+    /// Overtaking v3 G1: the defender's concession counters of this tick and whether one is held.
+    pub(crate) fn note_g1(&mut self, counts: crate::room::G1Counts, active: bool) {
+        self.counters.concede = self.counters.concede.saturating_add(counts.concede);
+        self.counters.concede_released = self.counters.concede_released.saturating_add(counts.released);
+        self.counters.no_concede = self.counters.no_concede.saturating_add(counts.no_concede);
+        self.g1_active = active;
+    }
+
+    /// The dive limits of this car (the defender's stand-in for the follower's, G1).
+    pub(crate) fn dive_limits(&self) -> &crate::dive_limits::DiveLimits {
+        &self.dive_limits
+    }
+
     pub(crate) fn note_room(&mut self, conflict: bool) {
         self.counters.room_obligation_ticks = self.counters.room_obligation_ticks.saturating_add(1);
         if conflict {

@@ -1,6 +1,7 @@
 //! Unit tests of the room obligation (Phase 5 A+B, B2).
 
 use super::*;
+use crate::ownership::G1Eval;
 use crate::attack::{braking_ahead, next_corner_exit, power_limited};
 use crate::driver::side_clamped;
 use crate::interaction::{room_bound, side_clearance_target_with_room, SIDE_CLEARANCE_M};
@@ -70,6 +71,7 @@ impl Fx {
                 yaw_rel: 0.0,
             },
             room_clearance: SIDE_CLEARANCE_M,
+            g1: None,
         }
     }
 
@@ -351,4 +353,163 @@ fn mirror_obligation_has_hysteresis_only_on_release() {
             active
         );
     }
+}
+
+// ------------------------------------------------------------------ G1: the defender gives the corner
+
+/// The defender's view of a follower as a fixed answer.
+fn eval_with(ev: G1Eval) -> impl Fn(&PerceivedCar) -> G1Eval {
+    move |_| ev
+}
+
+const GIVE: G1Eval = G1Eval { candidate: true, give: true, release: false };
+const CANDIDATE_NOT_GIVEN: G1Eval = G1Eval { candidate: true, give: false, release: false };
+const RELEASE: G1Eval = G1Eval { candidate: true, give: false, release: true };
+
+fn run_g1(fx: &Fx, tr: &mut RoomTracker, ego_s: f64, cars: &[PerceivedCar], f: &dyn Fn(&PerceivedCar) -> G1Eval) -> RoomOut {
+    let mut ctx = fx.ctx(ego_s);
+    ctx.g1 = Some(f);
+    tr.update(cars.iter().copied(), &ctx, &|| fx.exit(ego_s))
+}
+
+fn g1_tracker() -> RoomTracker {
+    let mut tr = RoomTracker::default();
+    tr.set_g1(true);
+    tr
+}
+
+#[test]
+fn a_candidate_that_is_given_the_corner_gets_the_bound_with_the_extra_clearance() {
+    let fx = Fx::new();
+    let s = fx.station();
+    let t_ego = fx.trajectory.t_at(s);
+    // 12 m behind (nowhere near the mirror rule's trigger), 3.5 m to the left.
+    let x = car(&fx, s, 7, -12.0, 3.5);
+    let mut tr = g1_tracker();
+    let out = run_g1(&fx, &mut tr, s, &[x], &eval_with(GIVE));
+    assert!(out.active && tr.g1_active());
+    let q_x = x.t - fx.trajectory.t_at(fx.track.wrap_s(s + x.ds));
+    let want = t_ego + q_x - (REQUIRED + G1_EXTRA_M);
+    assert!((out.bounds.1 - want).abs() < 1e-9, "{} vs {want}", out.bounds.1);
+    assert_eq!(out.bounds.0, f64::NEG_INFINITY);
+    assert_eq!(tr.take_g1_counts(), G1Counts { concede: 1, released: 0, no_concede: 0 });
+    // On the right the lower bound.
+    let r = car(&fx, s, 8, -12.0, -3.5);
+    let mut tr = g1_tracker();
+    let out = run_g1(&fx, &mut tr, s, &[r], &eval_with(GIVE));
+    assert!(out.active && out.bounds.1 == f64::INFINITY && out.bounds.0 > f64::NEG_INFINITY);
+    // The same follower with the mirror rule's own trigger (G1 off) gets nothing 12 m behind.
+    let mut tr = RoomTracker::default();
+    tr.set_mirror_rule(true);
+    assert!(!run(&fx, &mut tr, s, &[x]).active);
+}
+
+#[test]
+fn a_follower_that_is_not_a_candidate_or_not_given_the_corner_gets_nothing() {
+    let fx = Fx::new();
+    let s = fx.station();
+    let x = car(&fx, s, 7, -12.0, 3.5);
+    // Not a candidate (in the defender's path, outside, no zone): nothing and nothing counted.
+    let mut tr = g1_tracker();
+    assert!(!run_g1(&fx, &mut tr, s, &[x], &eval_with(G1Eval::NONE)).active);
+    assert_eq!(tr.take_g1_counts(), G1Counts::default());
+    // A candidate not given the corner: no bound, counted once however long it stays.
+    let mut tr = g1_tracker();
+    for _ in 0..30 {
+        assert!(!run_g1(&fx, &mut tr, s, &[x], &eval_with(CANDIDATE_NOT_GIVEN)).active);
+    }
+    assert_eq!(tr.take_g1_counts(), G1Counts { concede: 0, released: 0, no_concede: 1 });
+    // A release verdict never starts a concession.
+    let mut tr = g1_tracker();
+    assert!(!run_g1(&fx, &mut tr, s, &[x], &eval_with(RELEASE)).active);
+    // With the switch off the evaluation is not even read: the same follower is untouched.
+    let mut tr = RoomTracker::default();
+    assert!(!run_g1(&fx, &mut tr, s, &[x], &eval_with(GIVE)).active);
+    let mut ctx = fx.ctx(s);
+    ctx.g1 = None;
+    let mut tr = g1_tracker();
+    assert!(!tr.update([x].into_iter(), &ctx, &|| fx.exit(s)).active);
+}
+
+#[test]
+fn before_the_meet_the_decision_is_taken_again_and_released_on_the_registered_rules() {
+    let fx = Fx::new();
+    let s = fx.station();
+    let x = car(&fx, s, 7, -12.0, 3.5);
+    // Given, then the prediction says it is not given but not behind by 2 sigma either: the band keeps it.
+    let mut tr = g1_tracker();
+    assert!(run_g1(&fx, &mut tr, s, &[x], &eval_with(GIVE)).active);
+    // (the evaluation is held for G1_EVAL_UPDATES updates: the new answer is read after the hold)
+    for _ in 0..=G1_EVAL_UPDATES {
+        assert!(run_g1(&fx, &mut tr, s, &[x], &eval_with(CANDIDATE_NOT_GIVEN)).active, "the band keeps it");
+    }
+    // Predicted behind by more than 2 sigma at the meet (or in path, or no prediction): released.
+    for _ in 0..=G1_EVAL_UPDATES {
+        run_g1(&fx, &mut tr, s, &[x], &eval_with(RELEASE));
+    }
+    assert!(!run_g1(&fx, &mut tr, s, &[x], &eval_with(RELEASE)).active);
+    let c = tr.take_g1_counts();
+    assert_eq!((c.concede, c.released), (1, 1));
+    // No longer a candidate (it moved into the path, the zone is behind): released.
+    let mut tr = g1_tracker();
+    assert!(run_g1(&fx, &mut tr, s, &[x], &eval_with(GIVE)).active);
+    for _ in 0..=G1_EVAL_UPDATES {
+        run_g1(&fx, &mut tr, s, &[x], &eval_with(G1Eval::NONE));
+    }
+    assert!(!run_g1(&fx, &mut tr, s, &[x], &eval_with(G1Eval::NONE)).active);
+    // Lost from the view: released and counted.
+    let mut tr = g1_tracker();
+    assert!(run_g1(&fx, &mut tr, s, &[x], &eval_with(GIVE)).active);
+    assert!(!run_g1(&fx, &mut tr, s, &[], &eval_with(GIVE)).active);
+    assert_eq!(tr.take_g1_counts().released, 1);
+}
+
+#[test]
+fn after_the_meet_the_decision_is_kept_to_the_exit_or_until_the_follower_is_fully_behind() {
+    let fx = Fx::new();
+    let s = fx.station();
+    let met = car(&fx, s, 7, -(SUM_HL - 1.0), 3.5);
+    // Given before the meet, the cars meet: whatever the evaluation says now, the concession is kept.
+    let mut tr = g1_tracker();
+    let far = car(&fx, s, 7, -12.0, 3.5);
+    assert!(run_g1(&fx, &mut tr, s, &[far], &eval_with(GIVE)).active);
+    for _ in 0..=G1_EVAL_UPDATES + 1 {
+        assert!(run_g1(&fx, &mut tr, s, &[met], &eval_with(RELEASE)).active, "kept after the meet");
+    }
+    assert!(!tr.entries[0].done && tr.entries[0].kept);
+    // Beside the defender: still kept.
+    let beside = car(&fx, s, 7, 0.5, 3.5);
+    assert!(run_g1(&fx, &mut tr, s, &[beside], &eval_with(RELEASE)).active);
+    // Fully behind (bumper gap more than 2 m): released, counted.
+    let behind = car(&fx, s, 7, -(SUM_HL + G1_FULLY_BEHIND_M + 0.1), 3.5);
+    assert!(!run_g1(&fx, &mut tr, s, &[behind], &eval_with(G1Eval::NONE)).active);
+    assert_eq!(tr.take_g1_counts().released, 1);
+    // A pass is not a release.
+    let mut tr = g1_tracker();
+    assert!(run_g1(&fx, &mut tr, s, &[met], &eval_with(GIVE)).active);
+    let ahead = car(&fx, s, 7, SUM_HL + COMPLETE_MARGIN_M, 3.5);
+    assert!(!run_g1(&fx, &mut tr, s, &[ahead], &eval_with(GIVE)).active);
+    assert_eq!(tr.take_g1_counts(), G1Counts { concede: 1, released: 0, no_concede: 0 });
+    // The defender passes the exit of its corner: the obligation ends and does not restart at once.
+    let mut tr = g1_tracker();
+    assert!(run_g1(&fx, &mut tr, s, &[met], &eval_with(GIVE)).active);
+    let end = fx.exit(s).unwrap() + HOLD_PROBE_M;
+    let s2 = fx.track.wrap_s(s + end + 1.0);
+    let met2 = car(&fx, s2, 7, -(SUM_HL - 1.0), 3.5);
+    assert!(!run_g1(&fx, &mut tr, s2, &[met2], &eval_with(GIVE)).active);
+    assert!(!run_g1(&fx, &mut tr, s2, &[met2], &eval_with(GIVE)).active);
+}
+
+#[test]
+fn the_mirror_rule_stays_the_fallback_with_g1_on() {
+    let fx = Fx::new();
+    let s = fx.station();
+    let mut tr = g1_tracker();
+    tr.set_mirror_rule(true);
+    // Not a candidate, but its front axle is at the mirror: the ordinary obligation, without the extra.
+    let x = car(&fx, s, 7, -MIRROR_MINUS_AXLE_M, 3.0);
+    let out = run_g1(&fx, &mut tr, s, &[x], &eval_with(G1Eval::NONE));
+    assert!(out.active && !tr.g1_active());
+    let q_x = x.t - fx.trajectory.t_at(fx.track.wrap_s(s + x.ds));
+    assert!((out.bounds.1 - (fx.trajectory.t_at(s) + q_x - REQUIRED)).abs() < 1e-9);
 }

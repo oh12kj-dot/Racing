@@ -20,13 +20,16 @@
 //! the first car reaches `s_a`. Nothing here keeps state, draws a random number or writes a vehicle
 //! state; the decisions that use it live in [`crate::engagement`].
 
-use crate::attack::{braking_ahead, in_braking_zone, SCAN_STEP_M};
+use crate::attack::{braking_ahead, braking_zone_key, corner_ahead, decreasing, in_braking_zone, SCAN_STEP_M};
 use crate::controller::deliverable_brake_decel;
-use crate::engagement::{COMPLETE_MARGIN_M, MIRROR_MINUS_AXLE_M};
+use crate::dive_limits::DiveLimits;
+use crate::engagement::{
+    COMPLETE_MARGIN_M, HEAVY_DROP_MPS, MIRROR_MINUS_AXLE_M, SETUP_CENTRE_GAP_MAX_M, T_SETUP_S,
+};
 use crate::interaction::SIDE_CLEARANCE_M;
 use crate::lateral::LateralPath;
 use crate::perception::PerceivedCar;
-use crate::planner::{braking_horizon, clamp_target, A_BRAKE_FLOOR};
+use crate::planner::{braking_horizon, clamp_target, OffsetPath, A_BRAKE_FLOOR};
 use crate::predictive::{mirror_trajectory_long, PredictCtx, OWN_SCAN_STEP_M, PREDICT_STEP_S};
 use crate::traffic_gate::projected_half_extents;
 use sim_line::Corridor;
@@ -508,6 +511,141 @@ pub(crate) fn evaluate(inp: &OwnInput<'_>, tick: u64) -> OwnTelemetry {
         normal: ownership_prediction(inp, OwnPlan::Normal),
         dive: ownership_prediction(inp, OwnPlan::Dive),
         full: ownership_prediction(inp, OwnPlan::Full),
+    }
+}
+
+/// G1 (`docs/overtaking-v3-g1.md`): what the defender makes of one follower.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct G1Eval {
+    /// The follower is a candidate: behind, its body clear of the defender's on the inside of the corner
+    /// ahead, within the set-up window of a heavy braking zone.
+    pub candidate: bool,
+    /// The follower is predicted to own the corner (at the Dive): `m_hat >= -z_d sigma` and not in the
+    /// defender's path at the window's entry.
+    pub give: bool,
+    /// Before the meet, the concession is released: no prediction, the follower in the path at the entry,
+    /// or predicted behind by more than `2 sigma` at the meet.
+    pub release: bool,
+}
+
+impl G1Eval {
+    /// Not a candidate.
+    pub(crate) const NONE: G1Eval = G1Eval { candidate: false, give: false, release: false };
+}
+
+/// The defender's frame for [`defender_eval`] (its own perceived state; nothing is shared).
+pub(crate) struct DefenderCtx<'a> {
+    pub track: &'a Track,
+    pub corridor: &'a Corridor,
+    pub pred: &'a PredictCtx<'a>,
+    /// The follower's plan numbers: the defender cannot know them, it uses its own (the late factor is
+    /// not used, the Dive's factor is the zone's baked limit).
+    pub ego: OwnEgo,
+    pub dive_limits: &'a DiveLimits,
+    /// The defender's perceived station, speed, lateral position and heading error.
+    pub own_s: f64,
+    pub own_v: f64,
+    pub own_t: f64,
+    pub own_yaw_rel: f64,
+    pub own_half_length: f64,
+    pub own_half_width: f64,
+    /// The defender's risk appetite `r`: the give threshold is `-(1 - r) sigma`.
+    pub risk: f64,
+}
+
+/// The heavy braking zone of the station `s`, if the car is in one or is within `3.5 v` of its start:
+/// `(start offset, end offset)` from `s` (the start is negative inside the zone), or `None`.
+fn zone_window(track: &Track, profile: &sim_line::SpeedProfile, s: f64, v: f64) -> Option<(f64, f64)> {
+    let ahead = braking_ahead(track, profile, s);
+    let (d0, d1) = if ahead.in_zone {
+        let mut back = 0.0;
+        while back < 600.0 && decreasing(track, profile, s - back - SCAN_STEP_M) {
+            back += SCAN_STEP_M;
+        }
+        let mut e = SCAN_STEP_M;
+        while e < 1200.0 && decreasing(track, profile, s + e) {
+            e += SCAN_STEP_M;
+        }
+        (-back, e)
+    } else {
+        let (d0, d1) = (ahead.start?, ahead.end?);
+        if d0 > v.max(0.0) * T_SETUP_S {
+            return None;
+        }
+        (d0, d1)
+    };
+    // Heavy: the profile falls by at least `HEAVY_DROP_MPS` over the zone (the set-up attack's test).
+    let v_in = profile.v_at(track.wrap_s(s + d0));
+    let mut v_min = v_in;
+    let mut x = d0;
+    while x <= d1 {
+        v_min = v_min.min(profile.v_at(track.wrap_s(s + x)));
+        x += SCAN_STEP_M;
+    }
+    (v_in - v_min >= HEAVY_DROP_MPS).then_some((d0, d1))
+}
+
+/// G1: the defender's view of the follower `c` (`c.ds` is the follower relative to the defender, negative
+/// behind). Candidate: behind within [`SETUP_CENTRE_GAP_MAX_M`], laterally clear of the defender by the two
+/// half widths, on the inside of the corner of a heavy braking zone it is in or within the set-up window of.
+/// The prediction is [`ownership_prediction`] with the roles swapped: the follower (its present offset
+/// held, planning the Dive at the zone's baked limit) against the defender (held on its present line).
+pub(crate) fn defender_eval(ctx: &DefenderCtx<'_>, c: &PerceivedCar) -> G1Eval {
+    if !(c.ds < 0.0) || -c.ds > SETUP_CENTRE_GAP_MAX_M {
+        return G1Eval::NONE;
+    }
+    let (_, own_hw) = projected_half_extents(ctx.own_half_length, ctx.own_half_width, ctx.own_yaw_rel);
+    let (_, c_hw) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+    let lateral = c.t - ctx.own_t;
+    if lateral.abs() < own_hw + c_hw {
+        return G1Eval::NONE;
+    }
+    let (track, pred) = (ctx.track, ctx.pred);
+    let s_f = track.wrap_s(ctx.own_s + c.ds);
+    let v_f = c.s_dot.max(0.0);
+    let Some((d0, d1)) = zone_window(track, pred.profile, s_f, v_f) else {
+        return G1Eval::NONE;
+    };
+    let corner = corner_ahead(track, pred.trajectory, s_f, d0.max(0.0), d1);
+    if lateral * corner.inside_sign <= 0.0 {
+        return G1Eval::NONE;
+    }
+    // The follower holds its present offset to the exit.
+    let q_f = c.t - pred.trajectory.t_at(s_f);
+    let held = LateralPath::Offset(OffsetPath { start_s: s_f, start_offset: q_f, target: q_f, l_trans: 1.0 });
+    let me = PerceivedCar {
+        id: u32::MAX,
+        ds: -c.ds,
+        t: ctx.own_t,
+        t_dot: 0.0,
+        s_dot: ctx.own_v,
+        yaw_rel: ctx.own_yaw_rel,
+        half_length: ctx.own_half_length,
+        half_width: ctx.own_half_width,
+    };
+    let key = braking_zone_key(track, pred.profile, s_f + d0);
+    let o = ownership_prediction(
+        &OwnInput {
+            track,
+            corridor: ctx.corridor,
+            pred,
+            ego: OwnEgo { dive_f: ctx.dive_limits.factor(key), late_factor: 1.0, ..ctx.ego },
+            ego_s: s_f,
+            ego_v: v_f,
+            ego_half_length: c.half_length,
+            ego_half_width: c.half_width,
+            path: Some(&held),
+            opp: &me,
+        },
+        OwnPlan::Dive,
+    );
+    match o {
+        None => G1Eval { candidate: true, give: false, release: true },
+        Some(o) => G1Eval {
+            candidate: true,
+            give: o.at_least(-(1.0 - ctx.risk) * o.sigma),
+            release: o.entry_in_path || o.m_meet < -2.0 * o.sigma,
+        },
     }
 }
 

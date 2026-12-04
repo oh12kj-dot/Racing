@@ -2128,7 +2128,7 @@ pub fn run(opts: &RunOptions) -> RunResult {
                 let (vfree, vgap) = driver.gap_speeds();
                 let (vsafe, safe_car) = driver.safe_bound();
                 println!(
-                    "OVERTAKE {tick} {i} {} {} {} {:.2} {ds:.2} {dv:.2} {speed:.2} {vfree:.2} {vgap:.2} {vsafe:.2} {} {phase:?} {} {} {} {:.2} {dt:.2} {:.2} {:.2} {} own {:.2} {:.2} {:.2} {:.2} ownphase {} go {} nogo {} giveup {} refused {}",
+                    "OVERTAKE {tick} {i} {} {} {} {:.2} {ds:.2} {dv:.2} {speed:.2} {vfree:.2} {vgap:.2} {vsafe:.2} {} {phase:?} {} {} {} {:.2} {dt:.2} {:.2} {:.2} {} own {:.2} {:.2} {:.2} {:.2} ownphase {} go {} nogo {} giveup {} refused {} concede {} {} {}",
                     nearest.map_or(-1, |j| j as i64),
                     opponent.map_or(-1, |j| j as i64),
                     ego.laps_completed,
@@ -2150,6 +2150,9 @@ pub fn run(opts: &RunOptions) -> RunResult {
                     status.counters.ownership_no_go,
                     status.counters.ownership_give_up,
                     status.counters.ownership_refused,
+                    u8::from(status.conceding),
+                    status.counters.concede,
+                    status.counters.no_concede,
                 );
             }
         }
@@ -4113,6 +4116,16 @@ pub fn run(opts: &RunOptions) -> RunResult {
                     tot.v_x_binding_ticks += c.v_x_binding_ticks;
                     tot.mirror_pair_ticks += c.mirror_pair_ticks;
                     tot.q_reached += c.q_reached;
+                    tot.ownership_refused += c.ownership_refused;
+                    tot.ownership_go += c.ownership_go;
+                    tot.ownership_go_dive += c.ownership_go_dive;
+                    tot.ownership_no_go += c.ownership_no_go;
+                    tot.ownership_give_up += c.ownership_give_up;
+                    tot.ownership_give_up_late += c.ownership_give_up_late;
+                    tot.ownership_offset_insufficient += c.ownership_offset_insufficient;
+                    tot.concede += c.concede;
+                    tot.concede_released += c.concede_released;
+                    tot.no_concede += c.no_concede;
                     tot.room_obligation_ticks += c.room_obligation_ticks;
                     tot.room_conflicts += c.room_conflicts;
                     tot.abort_min_gap_m = match (tot.abort_min_gap_m, c.abort_min_gap_m) {

@@ -1208,6 +1208,46 @@ struct GRun {
     /// first tick with its brake input above `LEAD_ONSET_BRAKE` from `LEAD_ONSET_BEFORE_M` before the
     /// zone): the bucket of the run. `None` when the lead never braked there.
     onset_gap: Option<f64>,
+    /// G1 (the lead as the defender, counters to 50 m past the apex): concessions made, released, and
+    /// follower candidates not given the corner.
+    concede: u32,
+    concede_released: u32,
+    no_concede: u32,
+    /// Position and Go refusals for an insufficient offset (the follower's counter).
+    offset_insufficient: u32,
+    /// Ticks the lead held a conceded obligation (any time in the run).
+    conceding_ticks: u32,
+    /// The lead's time to the point 300 m after the apex against the same lead alone [s] (`None` if it
+    /// did not get there).
+    lead_loss: Option<f64>,
+}
+
+/// The lead alone, as the run starts it: ticks to the point `end_s` (`None` if not reached in 60 s).
+fn lead_solo_ticks(c: &OwnCorner, gap: f64, seed: u64, end_s: f64) -> Option<u64> {
+    let mut w = own_world(true);
+    w.set_dive_ownership_enabled(true);
+    let par = sim_core::variants::variant_params(0);
+    let len = par.dimensions.length;
+    let (ml, _) = own_models(seed);
+    let race = Rng::from_seed(0x0E20_5000 ^ seed.wrapping_mul(0x9E37_79B9));
+    let s_f = c.on - own_back(c);
+    let (v_f, _) = c.at(s_f);
+    let s_l = s_f + len + gap * v_f;
+    let (v_l, t_l) = c.at(s_l);
+    w.spawn_with_driver_rolling(par, s_l, t_l, ml, sim_core::rng::driver_rng(&race, VehicleId(0)), v_l)
+        .expect("spawn");
+    let mut prog = 0.0;
+    let mut prev = w.vehicles()[0].coord.s;
+    for tick in 0..60 * 60 {
+        w.step_sim_tick();
+        let s = w.vehicles()[0].coord.s;
+        prog += w.track().signed_delta_s(prev, s);
+        prev = s;
+        if s_l + prog >= end_s {
+            return Some(tick + 1);
+        }
+    }
+    None
 }
 
 /// The lead's brake input from which it is braking.
@@ -1230,10 +1270,15 @@ fn bucket_label(b: usize) -> String {
     }
 }
 
-fn g_run(c: &OwnCorner, gap: f64, seed: u64, ownership: bool) -> GRun {
+/// `scripted`: the follower never attacks (its attack options are off): it stays behind in the lead's
+/// path (the G1-1 row).
+fn g_run(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool) -> GRun {
     let mut w = own_world(true);
     w.set_dive_ownership_enabled(ownership);
     own_spawn_back(&mut w, c, gap, seed, own_back(c));
+    if scripted {
+        w.driver_mut_for_tests(VehicleId(1)).unwrap().set_attack_options(sim_core::AttackOptions::default());
+    }
     assert!(w.dive_limit_errors().is_empty(), "{:?}", w.dive_limit_errors());
     let (lead, fol) = (VehicleId(0), VehicleId(1));
     let end_s = c.apex_s + 300.0;
@@ -1263,8 +1308,17 @@ fn g_run(c: &OwnCorner, gap: f64, seed: u64, ownership: bool) -> GRun {
         anomalies: [0; 4],
         why: Default::default(),
         onset_gap: None,
+        concede: 0,
+        concede_released: 0,
+        no_concede: 0,
+        offset_insufficient: 0,
+        conceding_ticks: 0,
+        lead_loss: None,
     };
     let start_s = c.on - own_back(c);
+    let lead_s0 = w.vehicles()[0].coord.s;
+    let mut lead_ticks = None;
+    let mut snap_lead = None;
     let mut prog = [0.0f64; 2];
     let mut prev = [w.vehicles()[0].coord.s, w.vehicles()[1].coord.s];
     let mut in_contact = false;
@@ -1294,6 +1348,12 @@ fn g_run(c: &OwnCorner, gap: f64, seed: u64, ownership: bool) -> GRun {
             let s = w.vehicles()[i].coord.s;
             prog[i] += w.track().signed_delta_s(prev[i], s);
             prev[i] = s;
+        }
+        if lead_ticks.is_none() && lead_s0 + prog[0] >= end_s {
+            lead_ticks = Some(tick + 1);
+        }
+        if w.driver(lead).unwrap().engagement_status().conceding {
+            out.conceding_ticks += 1;
         }
         let touching = overlap(&Foot::of(&w.vehicles()[0]), &Foot::of(&w.vehicles()[1]));
         if touching && !in_contact {
@@ -1352,6 +1412,7 @@ fn g_run(c: &OwnCorner, gap: f64, seed: u64, ownership: bool) -> GRun {
         out.min_gap = out.min_gap.min(d.abs() - len);
         if snap.is_none() && prog[0].max(prog[1]) + start_s >= c.apex_s + 50.0 {
             snap = Some(w.driver(fol).unwrap().engagement_status().counters);
+            snap_lead = Some(w.driver(lead).unwrap().engagement_status().counters);
         }
         if prog[0].max(prog[1]) + start_s >= end_s {
             out.ended = true;
@@ -1373,7 +1434,18 @@ fn g_run(c: &OwnCorner, gap: f64, seed: u64, ownership: bool) -> GRun {
     out.aborts = cn.aborts;
     out.completions = cn.completions;
     out.anomalies = w.driver(fol).unwrap().predictive_status().onsets_by_reason;
-    let _ = lead;
+    let cl = snap_lead.unwrap_or_else(|| w.driver(lead).unwrap().engagement_status().counters);
+    out.concede = cl.concede;
+    out.concede_released = cl.concede_released;
+    out.no_concede = cl.no_concede;
+    out.offset_insufficient = cn.ownership_offset_insufficient;
+    // The lead's loss against the same lead alone, for the runs with a concession (the cost is the
+    // cost of the second car, not of a different draw).
+    if ownership && out.concede > 0 {
+        if let (Some(t), Some(solo)) = (lead_ticks, lead_solo_ticks(c, gap, seed, end_s)) {
+            out.lead_loss = Some((t as f64 - solo as f64) / 60.0);
+        }
+    }
     out
 }
 
@@ -1403,14 +1475,16 @@ fn two_car_ownership() {
             c.name, c.on, c.zone_start, c.apex_s, c.on - own_back(c), c.at(c.zone_start).0
         );
     }
-    let runs = parallel(&cases, |&(ci, gap, seed, m)| g_run(&corners[ci], gap, seed, m));
+    let runs = parallel(&cases, |&(ci, gap, seed, m)| g_run(&corners[ci], gap, seed, m, false));
     for r in &runs {
         println!(
-            "GROW {} gap {:.2} seed {} own {} ended {} ahead {} contacts {} beyond_f {:.2} beyond_l {:.2} attacks {} setups {} refused {} go {} dive {} nogo {} giveup {} late {} aborts {} done {} min_gap {:.2} position_apex [{:.1}, {:.1}] dive_f {:.2} go_pred {:?} anomalies {:?} onset_gap {}",
+            "GROW {} gap {:.2} seed {} own {} ended {} ahead {} contacts {} beyond_f {:.2} beyond_l {:.2} attacks {} setups {} refused {} go {} dive {} nogo {} giveup {} late {} aborts {} done {} min_gap {:.2} position_apex [{:.1}, {:.1}] dive_f {:.2} go_pred {:?} anomalies {:?} onset_gap {} concede {} released {} no_concede {} offset_insufficient {} lead_loss {}",
             r.corner, r.gap, r.seed, r.ownership, r.ended, r.ahead, r.contacts, r.beyond.0, r.beyond.1,
             r.attacks, r.setups, r.refused, r.go, r.go_dive, r.no_go, r.give_up, r.give_up_late, r.aborts,
             r.completions, r.min_gap, r.position.0, r.position.1, r.dive_scale, r.go_pred, r.anomalies,
-            r.onset_gap.map_or("none".to_owned(), |g| format!("{g:.3}"))
+            r.onset_gap.map_or("none".to_owned(), |g| format!("{g:.3}")),
+            r.concede, r.concede_released, r.no_concede, r.offset_insufficient,
+            r.lead_loss.map_or("-".to_owned(), |l| format!("{l:.3}"))
         );
         if own_env("OWN_WHY", "") == "1" {
             println!("GWHY {} gap {:.2} seed {} {:?}", r.corner, r.gap, r.seed, r.why);
@@ -1471,6 +1545,29 @@ fn two_car_ownership() {
             }
             println!("G2WHY own {m} {corner:8} set-up decisions (ticks) {setup:?} ownership phases (ticks) {phase:?}");
         }
+        if m {
+            // G1-2: the lead as the defender in the real-attacker runs.
+            for corner in std::iter::once("all").chain(corners.iter().map(|c| c.name)) {
+                let pick = |r: &&GRun| r.ownership && (corner == "all" || r.corner == corner);
+                let all = runs.iter().filter(pick).count();
+                let with: Vec<&GRun> = runs.iter().filter(pick).filter(|r| r.concede > 0).collect();
+                let contact_runs = with.iter().filter(|r| r.contacts > 0).count();
+                let exc_runs = with.iter().filter(|r| r.beyond.0 > 0.0 || r.beyond.1 > 0.0).count();
+                let ahead = with.iter().filter(|r| r.ahead).count();
+                let mut losses: Vec<f64> = with.iter().filter_map(|r| r.lead_loss).collect();
+                let med = if losses.is_empty() { f64::NAN } else { median(&mut losses) };
+                println!(
+                    "G1 {corner:8} runs {all} with a concession {} (released {}), candidates not given {}, contact runs among them {contact_runs}, excursion runs {exc_runs}, follower ahead {ahead}, lead loss median {med:.3} s (n {}), conceding ticks {}",
+                    with.len(),
+                    with.iter().map(|r| r.concede_released).sum::<u32>(),
+                    runs.iter().filter(pick).map(|r| r.no_concede).sum::<u32>(),
+                    losses.len(),
+                    runs.iter().filter(pick).map(|r| r.conceding_ticks).sum::<u32>(),
+                );
+            }
+            let oi: u32 = runs.iter().filter(|r| r.ownership).map(|r| r.offset_insufficient).sum();
+            println!("G2 offset_insufficient (Position refusals and no-Go decisions) {oi}");
+        }
         let passes = sel(&|r| r.ahead);
         let contacts: u32 = runs.iter().filter(|r| r.ownership == m).map(|r| r.contacts).sum();
         let runs_with_contact = sel(&|r| r.contacts > 0);
@@ -1484,6 +1581,36 @@ fn two_car_ownership() {
             f64::from(contacts) / passes.max(1) as f64,
             tot(&|r| r.attacks), tot(&|r| r.setups), tot(&|r| r.refused), tot(&|r| r.go), tot(&|r| r.go_dive),
             tot(&|r| r.no_go), tot(&|r| r.give_up), tot(&|r| r.give_up_late), tot(&|r| r.aborts), tot(&|r| r.completions)
+        );
+    }
+}
+
+/// G1-1: the follower never attacks (it stays behind in the lead's path); the lead, the defender with the
+/// ownership switch on, concedes in no run.
+#[test]
+#[ignore = "overtaking v3 G1 row G1-1"]
+fn two_car_g1_scripted() {
+    let corners = own_corners();
+    let mut cases = Vec::new();
+    for (ci, _) in corners.iter().enumerate() {
+        for &gap in &OWN_GAPS {
+            for seed in 0..own_seeds() {
+                cases.push((ci, gap, seed));
+            }
+        }
+    }
+    let runs = parallel(&cases, |&(ci, gap, seed)| g_run(&corners[ci], gap, seed, true, true));
+    for corner in std::iter::once("all").chain(corners.iter().map(|c| c.name)) {
+        let pick = |r: &&GRun| corner == "all" || r.corner == corner;
+        let n = runs.iter().filter(pick).count();
+        let conceded = runs.iter().filter(pick).filter(|r| r.concede > 0).count();
+        println!(
+            "G1-1 {corner:8} runs {n} ended {} with a concession {conceded} (concede {}, candidates not given {}, conceding ticks {}); attacks by the follower {}",
+            runs.iter().filter(pick).filter(|r| r.ended).count(),
+            runs.iter().filter(pick).map(|r| r.concede).sum::<u32>(),
+            runs.iter().filter(pick).map(|r| r.no_concede).sum::<u32>(),
+            runs.iter().filter(pick).map(|r| r.conceding_ticks).sum::<u32>(),
+            runs.iter().filter(pick).map(|r| r.attacks).sum::<u32>(),
         );
     }
 }

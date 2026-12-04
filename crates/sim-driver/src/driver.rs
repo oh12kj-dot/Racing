@@ -1034,6 +1034,30 @@ impl Driver {
         // The room obligation (Phase 5 A+B, B2): a qualified attacker beside this car keeps the
         // room it needs to the end of the corner. Merged with the side clearance; the body-aware
         // limit bound applied below still wins.
+        // G1 (ownership on): the defender's view of a follower on the inside.
+        let g1_ctx = self.room.g1_enabled().then(|| crate::ownership::DefenderCtx {
+            track: obs.track,
+            corridor: obs.corridor,
+            pred: &pred_ctx,
+            ego: OwnEgo {
+                braking_skill: self.model.braking_skill,
+                skill_plan: self.planner.plan_skill(&self.model),
+                speed_scale: corner_margin(&self.model)
+                    .min(pace_scale(&self.model, self.state.confidence)),
+                flat_out: self.flat_out_straights_enabled,
+                late_factor: 1.0,
+                dive_f: crate::dive_limits::DIVE_FACTOR_DEFAULT,
+            },
+            dive_limits: self.engagement.dive_limits(),
+            own_s: perceived.s,
+            own_v: perceived.speed.max(0.0),
+            own_t: perceived.t,
+            own_yaw_rel: perceived.heading_error,
+            own_half_length: obs.ego_half_length,
+            own_half_width: obs.ego_half_width,
+            risk: self.risk,
+        });
+        let g1_eval = g1_ctx.as_ref().map(|c| move |car: &crate::perception::PerceivedCar| crate::ownership::defender_eval(c, car));
         let room = self.room.update(
             view.relative_cars(obs.track),
             &RoomCtx {
@@ -1043,9 +1067,14 @@ impl Driver {
                 ego_t: perceived.t,
                 ego: ego_body,
                 room_clearance: room_clearance_m(self.risk),
+                g1: g1_eval.as_ref().map(|f| f as &dyn Fn(&crate::perception::PerceivedCar) -> crate::ownership::G1Eval),
             },
             &|| next_corner_exit(obs.track, obs.trajectory, obs.speed_profile, s_p),
         );
+        if g1_ctx.is_some() {
+            let counts = self.room.take_g1_counts();
+            self.engagement.note_g1(counts, self.room.g1_active());
+        }
         // The engagement pair (Amendment R1): the latched opponent during an attack and the cars
         // whose room obligation this car holds. Only they get the risk side clearance.
         let mut pair = PairClearance::new(self.risk);
@@ -1880,6 +1909,7 @@ impl Driver {
         self.engagement.set_live_abort(options.live_abort);
         self.tow_close = options.tow_close;
         self.room.set_mirror_rule(options.mirror_rule);
+        self.room.set_g1(options.ownership);
         self.engagement.set_ownership(options.ownership);
     }
     /// See [`Driver::set_attack_commits_enabled`].

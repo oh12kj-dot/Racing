@@ -411,3 +411,143 @@ fn the_set_up_offset_adds_the_clearance_and_stays_inside_the_corridor() {
     }
     assert_eq!(OFFSET_CLEAR_EXTRA_M, 0.3);
 }
+
+// ------------------------------------------------------------ G1: the defender's view of a follower
+
+struct Def<'a> {
+    fx: &'a Fx,
+    model: LeadModel,
+    limits: DiveLimits,
+}
+
+impl<'a> Def<'a> {
+    fn new(fx: &'a Fx) -> Def<'a> {
+        Def { fx, model: LeadModel::new(), limits: DiveLimits::default() }
+    }
+
+    /// The defender `ds` ahead of the station `s0` at speed `v`; the follower at `s0` at `v_f`, `lat`
+    /// metres to the left of the defender.
+    fn eval(&self, s0: f64, ds: f64, v: f64, v_f: f64, lat: f64, risk: f64) -> G1Eval {
+        let fx = self.fx;
+        let pred = PredictCtx {
+            model: &self.model,
+            profile: &fx.profile,
+            envelope: &fx.envelope,
+            trajectory: &fx.trajectory,
+        };
+        let own_s = fx.track.wrap_s(s0 + ds);
+        let own_t = fx.trajectory.t_at(own_s);
+        let ctx = DefenderCtx {
+            track: &fx.track,
+            corridor: &fx.corridor,
+            pred: &pred,
+            ego: ego_params(),
+            dive_limits: &self.limits,
+            own_s,
+            own_v: v,
+            own_t,
+            own_yaw_rel: 0.0,
+            own_half_length: HL,
+            own_half_width: HW,
+            risk,
+        };
+        let c = PerceivedCar {
+            id: 3,
+            ds: -ds,
+            t: own_t + lat,
+            s_dot: v_f,
+            t_dot: 0.0,
+            yaw_rel: 0.0,
+            half_length: HL,
+            half_width: HW,
+        };
+        defender_eval(&ctx, &c)
+    }
+
+    /// The side (`+1` left) of the inside of the corner of the zone ahead of `s0`.
+    fn inside(&self, s0: f64) -> f64 {
+        let a = braking_ahead(&self.fx.track, &self.fx.profile, s0);
+        crate::attack::corner_ahead(&self.fx.track, &self.fx.trajectory, s0, a.start.unwrap(), a.end.unwrap()).inside_sign
+    }
+}
+
+#[test]
+fn only_a_follower_clear_on_the_inside_in_the_set_up_window_is_a_candidate() {
+    let fx = Fx::new();
+    let d = Def::new(&fx);
+    let s0 = fx.before_zone(100.0, 200.0);
+    let v = fx.profile.v_at(s0) * 0.97;
+    let side = d.inside(s0);
+    assert!(side != 0.0);
+    let ok = d.eval(s0, 14.0, v, v, 3.5 * side, 0.5);
+    assert!(ok.candidate, "{ok:?}");
+    // On the outside of the corner: the ordinary side clearance, no concession.
+    assert_eq!(d.eval(s0, 14.0, v, v, -3.5 * side, 0.5), G1Eval::NONE);
+    // In the defender's path (the bodies overlap laterally): nothing, however fast it closes.
+    for lat in [0.0, 1.0, 1.8] {
+        assert_eq!(d.eval(s0, 14.0, v, v + 8.0, lat * side, 0.5), G1Eval::NONE, "lat {lat}");
+    }
+    // Too far behind (beyond the set-up gap), or the zone not yet within the window.
+    assert_eq!(d.eval(s0, 30.0, v, v, 3.5 * side, 0.5), G1Eval::NONE);
+    let early = fx.before_zone(260.0, 400.0);
+    let v2 = fx.profile.v_at(early) * 0.97;
+    assert_eq!(d.eval(early, 14.0, v2, v2, 3.5 * d.inside(early), 0.5), G1Eval::NONE);
+    // A follower ahead of the defender is nothing to give a corner to.
+    assert_eq!(d.eval(s0, -14.0, v, v, 3.5 * side, 0.5), G1Eval::NONE);
+}
+
+#[test]
+fn the_corner_is_given_to_a_follower_predicted_to_own_it_and_not_to_one_far_behind() {
+    let fx = Fx::new();
+    let d = Def::new(&fx);
+    let s0 = fx.before_zone(100.0, 200.0);
+    let v = fx.profile.v_at(s0) * 0.97;
+    let side = d.inside(s0);
+    let at = |ds: f64, risk: f64| d.eval(s0, ds, v, v, 3.5 * side, risk);
+    // Close behind (the Dive owns the apex): given at a cautious and a middling risk; far behind:
+    // released, not given.
+    for risk in [0.0, 0.5] {
+        let e = at(5.5, risk);
+        assert!(e.candidate && e.give && !e.release, "risk {risk}: {e:?}");
+    }
+    let far = at(20.0, 0.5);
+    assert!(far.candidate && !far.give && far.release, "{far:?}");
+    // Along the gap (the verdict is not strictly ordered: the steps of the prediction move the window's
+    // entry): given only close behind, released from about 1.5 car lengths on, and all three verdicts occur.
+    let rank = |e: G1Eval| if e.give { 0 } else if e.release { 2 } else { 1 };
+    let ranks: Vec<(f64, i32)> = (55..=200).map(|k| (f64::from(k) / 10.0, rank(at(f64::from(k) / 10.0, 0.5)))).collect();
+    assert!(ranks.iter().filter(|r| r.1 == 0).all(|r| r.0 < 14.0), "{ranks:?}");
+    assert!(ranks.iter().filter(|r| r.0 >= 16.0).all(|r| r.1 == 2), "{ranks:?}");
+    assert!([0, 1, 2].iter().all(|k| ranks.iter().any(|r| r.1 == *k)), "all three verdicts occur: {ranks:?}");
+    // The threshold scales with the defender's `1 - r`: a cautious defender gives to more.
+    let mut cautious_only = 0;
+    for k in 55..=200 {
+        let ds = f64::from(k) / 10.0;
+        let (cautious, bold) = (at(ds, 0.0), at(ds, 1.0));
+        assert!(!bold.give || cautious.give, "ds {ds}: the bold defender gives only where the cautious does");
+        cautious_only += usize::from(cautious.give && !bold.give);
+    }
+    assert!(cautious_only > 0, "some gap is given the corner by the cautious defender only");
+}
+
+#[test]
+fn a_follower_already_in_the_defenders_path_at_the_window_entry_is_released_not_given() {
+    // Clear by the half widths (a candidate) but not by `reach`: when it closes in it is in path.
+    let fx = Fx::new();
+    let d = Def::new(&fx);
+    let s0 = fx.before_zone(100.0, 200.0);
+    let v = fx.profile.v_at(s0) * 0.97;
+    let side = d.inside(s0);
+    let mut shown = 0;
+    for k in 55..=200 {
+        let ds = f64::from(k) / 10.0;
+        let (near, wide) = (d.eval(s0, ds, v, v, 2.0 * side, 0.5), d.eval(s0, ds, v, v, 3.5 * side, 0.5));
+        assert!(near.candidate && wide.candidate);
+        assert!(!near.give, "ds {ds}: never given the corner while in path ({near:?})");
+        if wide.give {
+            assert!(near.release, "ds {ds}: {near:?}");
+            shown += 1;
+        }
+    }
+    assert!(shown > 0, "there are gaps given to the wide follower");
+}
