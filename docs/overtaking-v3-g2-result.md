@@ -373,3 +373,19 @@ race 3: 2 / 15 / 2, race 10: 7 / 2 / 5, race 12: 7 / 2 / 3; total 20 / 32 / 14.
   gap law opening the gap before the zone, Gate G at the hairpin.
 - The stop rule's single fix was not used: no code bug was shown by the evidence.
 - The Dive prediction at T2 stays 1.85 m pessimistic (no correction acts there).
+
+## Opus design review after the second G2 failure (2026-12-05): APPROVED WITH NOTES
+
+- The obstacles, most binding first:
+  1. Suspected: the construction of `m_meet`. The window is `sum_hl + COMPLETE_MARGIN_M` (about 7.6 m) and `reach` is 2.66 m, so a 3 m
+     offset leaves 0.34 m of slack. The meet may fire at the first step inside the window, giving `M = 0.92 - 7.6 = -6.7` m.
+  2. Gate G at the hairpin (`heading_add` 0.166 > 0.15).
+  3. The gap law and the harness bucketing (use the realised gap at the braking point).
+  4. No G1.
+  5. The 1.30 bake at T3 is unverified; use 1.15 there until a re-bake with a higher cap.
+- G2 is judged together with G1 after `m_meet` is fixed. The contacts with ownership on block a default-on, not the next step.
+- **Registered measurement** (T2 and T3, gap 0.10 s, 20 seeds, ownership on, Dive): log the meet step, `ds`, `|t_e - t_o|`, `reach` and the
+  terms (corridor clamp, `t_shift`, projected `opp_hw`) at each Go evaluation.
+  - Confirms the defect: in at least 80 % of no-Go evaluations the meet is the first step inside the window, the separation is
+    already below reach, and `M` is within 0.3 m of -6.7.
+  - Falsifier: the meet comes later, with the separation falling from reach or more.
