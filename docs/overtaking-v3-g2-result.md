@@ -538,8 +538,16 @@ Logs: `target/g4/rows_g2.stdout` (rows, harness fix), `target/g4/exp_hairpin.std
   - ownership on: set-ups 25, Go 10 (dive 7), follower ahead 3 of 80 (gap 0.10: 2/19, gap 0.40: 1/20); the lowest realised bucket <0.15 s: 1/9;
   - **contacts 22 episodes in 14 runs (per pass 7.3)**; 25 concessions, contact in 14 of them; excursions 8 runs (deep 4); one run did not end;
   - ownership off: 40 set-ups, 1 pass, contacts 14 episodes in 11 runs.
-  - In the contact runs the attacker was predicted ahead at the meet (`m_meet` +0.4 to +4.8 m) and was 5-10 m ahead at the apex, then **gave up**, with contact after the apex.
+  - In the contact runs the Go was taken on a positive prediction (`m_meet` +0.4 to +4.8 m) and then **given up**. (Corrected after the trace below: the `position_apex`
+    values 5-10 m in the `GROW` lines are the Position prediction, not the realised position.)
+- **Trace (hairpin, gap 0.10, seed 0, experiment switch on; reverted after).** Go (dive) at tick 270 with `m_meet` +0.43 m while the follower is 15.7 m (centre) behind,
+  before the lead brakes; one update later (tick 276) the lead is braking and the Dive `m_meet` is -5.2 m: given up, the follower brakes behind (12-15 m). In the hairpin the
+  follower, on the inside (+3.3 m) and faster at the apex (15.8 against 13.5 m/s), closes to 3.4-4 m (centre) beside the lead at the exit while the lead's exit line comes back
+  across: the contact is there, after a give-up, not in the dive. So at the hairpin the Go prediction flips sign at the lead's braking onset (the P row's known hairpin bias,
+  accepted with a correction on 2026-12-04, is not covered by that correction for this case), and a given-up attacker left on the inside at the exit is not separated from the
+  lead's exit line.
 - **Decision.** No production change from this review. The hairpin pass is reachable (the attacker gets ahead at the apex) once Gate G admits the pinned apex, but it then gives
-  up and collides. Next registered question (Opus, before any patch): why an attacker 5-10 m ahead at the apex gives up, and where the contact is (the clamp exit kink after the
-  apex vs the give-up rule vs the defender's concession). Discriminating trace: hairpin, gap 0.10, seeds 0, 6, 8 with the experiment switch, `OWN_TRACE2`, from the apex to 150 m
-  past it (give-up reason, lateral targets of both cars, contact ticks). Gate G is changed only after that, with the contact cause fixed in the same amendment.
+  up and collides. Next registered questions (Opus, before any patch), with the experiment switch at the hairpin:
+  (1) the Go before the lead's braking onset: is the hairpin Go prediction biased while the lead has not braked (compare `m_meet` at Go with the realised `M` at the meet,
+  all Go runs, seeds 0-19; falsifier: the Go `m_meet` is within 2 sigma of the realised); (2) the exit contact after a give-up: the given-up attacker's lateral target
+  (abort return) against the lead's exit line, seeds 0, 6, 8 (contact ticks, both cars' `t`). Gate G is changed only together with fixes for both, as one amendment.
