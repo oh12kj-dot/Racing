@@ -433,7 +433,9 @@ struct MirrorTable<'a> {
     track: &'a Track,
     s0: f64,
     k_b: f64,
-    /// `(v_ref, a_plan)` at `s0 + j MIRROR_STEP_M`.
+    /// Scan step [m] ([`MIRROR_STEP_M`], the planner's, except for the ownership prediction).
+    step: f64,
+    /// `(v_ref, a_plan)` at `s0 + j step`.
     samples: Vec<(f64, f64)>,
 }
 
@@ -458,7 +460,7 @@ impl<'a> MirrorTable<'a> {
         while self.samples.len() <= j {
             let st = self
                 .track
-                .wrap_s(self.s0 + self.samples.len() as f64 * MIRROR_STEP_M);
+                .wrap_s(self.s0 + self.samples.len() as f64 * self.step);
             self.samples.push((
                 self.ctx.profile.v_at(st),
                 plan_decel(self.ctx, self.track, st),
@@ -476,10 +478,10 @@ impl<'a> MirrorTable<'a> {
                 .max(crate::planner::A_BRAKE_FLOOR);
         let h = crate::planner::braking_horizon(v, a_ref);
         let mut best = self.ctx.profile.v_at(s);
-        let j0 = (x / MIRROR_STEP_M).ceil() as usize;
+        let j0 = (x / self.step).ceil() as usize;
         let mut j = j0;
         loop {
-            let d = j as f64 * MIRROR_STEP_M - x;
+            let d = j as f64 * self.step - x;
             if d > h {
                 break;
             }
@@ -537,6 +539,7 @@ pub(crate) fn lead_trajectory_braking(
             track,
             s0,
             k_b,
+            step: MIRROR_STEP_M,
             samples: Vec::new(),
         }),
     };
@@ -561,6 +564,10 @@ pub(crate) fn lead_trajectory_braking(
     }
     x
 }
+
+/// Scan step of the braking look-ahead in the ownership prediction [m]: finer than the planner's
+/// 5 m, so that the prediction does not move by metres with the phase of the grid.
+pub(crate) const OWN_SCAN_STEP_M: f64 = 1.0;
 
 /// A lead seen braking harder than this keeps its measured deceleration for a second in the
 /// ownership prediction [m/s^2] (overtaking v3 G2).
@@ -593,6 +600,7 @@ pub(crate) fn mirror_trajectory_long(
         track,
         s0,
         k_b,
+        step: OWN_SCAN_STEP_M,
         samples: Vec::new(),
     };
     for k in 0..steps {
@@ -602,7 +610,19 @@ pub(crate) fn mirror_trajectory_long(
         }
         let s = track.wrap_s(s0 + x[k]);
         let v_base = table.v_mb(x[k], v_cur);
-        let v_exp = (pace * v_base).min(v_acc).max(0.0);
+        // The mirror speed is the speed the lead should have; it cannot lose more than its brakes
+        // deliver in a step (without the limit it drops by 15 m/s in one step and then oscillates).
+        let a_brake = crate::controller::deliverable_brake_decel(
+            ctx.envelope,
+            v_cur,
+            ctx.trajectory.curvature_at(s),
+            1.0,
+            1.0,
+        );
+        let v_exp = (pace * v_base)
+            .max(v_cur - a_brake * PREDICT_STEP_S)
+            .min(v_acc)
+            .max(0.0);
         v_cur = v_exp;
         x[k + 1] = x[k] + v_exp * PREDICT_STEP_S;
         let a_acc = ctx

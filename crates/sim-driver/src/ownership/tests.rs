@@ -138,27 +138,32 @@ fn an_opponent_already_past_the_apex_gives_the_gap_term() {
 }
 
 #[test]
-fn the_apex_is_where_the_reference_speed_stops_falling() {
+fn the_apex_is_the_station_after_which_the_reference_speed_goes_no_lower() {
     let fx = Fx::new();
     let s0 = fx.before_zone(120.0, 400.0);
-    let d = apex_distance(&fx.track, &fx.profile, s0).unwrap();
-    let apex = fx.track.wrap_s(s0 + d);
-    assert!(
-        fx.profile.v_at(fx.track.wrap_s(apex + 2.0 * SCAN_STEP_M)) >= fx.profile.v_at(apex) - 1e-9,
-        "the profile does not fall after the apex"
-    );
-    assert!(
-        fx.profile.v_at(fx.track.wrap_s(apex - 3.0 * SCAN_STEP_M)) > fx.profile.v_at(apex),
-        "it fell before it"
-    );
-    // Inside the zone the same apex.
-    let inside = fx.track.wrap_s(s0 + d - 40.0);
-    let d2 = apex_distance(&fx.track, &fx.profile, inside).unwrap();
-    assert!((d2 - 40.0).abs() <= SCAN_STEP_M, "{d2}");
+    let a = apex_station(&fx.track, &fx.profile, s0).unwrap();
+    let v_a = fx.profile.v_at(a);
+    for k in 1..=(APEX_WINDOW_M / SCAN_STEP_M) as usize {
+        assert!(fx.profile.v_at(fx.track.wrap_s(a + k as f64 * SCAN_STEP_M)) >= v_a);
+    }
+    assert!(fx.profile.v_at(fx.track.wrap_s(a - 3.0 * SCAN_STEP_M)) > v_a, "it fell before it");
+    // The same station from inside the zone, and from any phase of the 5 m grid.
+    for back in [60.0, 41.0, 7.3, 2.5] {
+        let inside = fx.track.wrap_s(a - back);
+        let a2 = apex_station(&fx.track, &fx.profile, inside).unwrap();
+        assert!(fx.track.signed_delta_s(a, a2).abs() < 1e-9, "from {back} m before: {a2} vs {a}");
+    }
+    // Hairpin: the profile wobbles after the first fall (16.2, 16.9, 15.2 m/s); the apex is the
+    // lowest point of the corner, not the first dip, from every phase of the scan.
+    for k in 0..10 {
+        let from = 3200.0 + 0.7 * k as f64;
+        let a = apex_station(&fx.track, &fx.profile, from).unwrap();
+        assert!((a - 3330.0).abs() < 1e-9, "from {from}: {a}");
+    }
 }
 
 #[test]
-fn a_faster_ego_owns_more_and_the_dive_owns_at_least_the_normal_plan() {
+fn a_slower_ego_owns_less_and_the_dive_owns_at_least_the_normal_plan() {
     let fx = Fx::new();
     let model = LeadModel::new();
     let s0 = fx.before_zone(200.0, 400.0);
@@ -174,9 +179,9 @@ fn a_faster_ego_owns_more_and_the_dive_owns_at_least_the_normal_plan() {
         "dive {dive:?} vs normal {normal:?}"
     );
     assert!(dive.m_apex > normal.m_apex, "the dive gains something: {dive:?} {normal:?}");
-    // A faster ego (the same plan) is further forward at the apex.
-    let faster = get(v + 3.0, OwnPlan::Normal);
-    assert!(faster.m_apex > normal.m_apex, "{faster:?} vs {normal:?}");
+    // A much slower ego (the same plan) is further back at the apex.
+    let slower = get(v - 12.0, OwnPlan::Normal);
+    assert!(slower.m_apex < normal.m_apex - 1.0, "{slower:?} vs {normal:?}");
     // Braking as hard as it can from now never owns more than the dive.
     let full = get(v, OwnPlan::Full);
     assert!(full.m_apex < dive.m_apex, "{full:?} {dive:?}");
@@ -198,11 +203,15 @@ fn an_anomalous_or_absent_opponent_gives_no_prediction() {
 
 #[test]
 fn no_apex_within_the_horizon_gives_no_prediction() {
-    // From a standstill, 10 s do not reach an apex 875 m away (the longest run on the circuit).
+    // From a standstill, 10 s do not reach the apex that is the furthest from where the car is.
     let fx = Fx::new();
     let model = LeadModel::new();
-    let s0 = 128.0;
-    assert!(apex_distance(&fx.track, &fx.profile, s0).unwrap() > 800.0);
+    let (s0, d) = (0..fx.track.length() as usize)
+        .map(|k| k as f64)
+        .filter_map(|s| apex_distance(&fx.track, &fx.profile, s).map(|d| (s, d)))
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .unwrap();
+    assert!(d > 800.0, "{d}");
     let o = predict(&fx, &model, s0, 0.0, 10.0, 0.0, OwnPlan::Normal);
     assert!(o.is_none(), "{o:?}");
 }

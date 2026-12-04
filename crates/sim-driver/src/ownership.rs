@@ -26,7 +26,7 @@ use crate::interaction::SIDE_CLEARANCE_M;
 use crate::lateral::LateralPath;
 use crate::perception::PerceivedCar;
 use crate::planner::{braking_horizon, clamp_target, A_BRAKE_FLOOR};
-use crate::predictive::{mirror_trajectory_long, PredictCtx, PREDICT_STEP_S};
+use crate::predictive::{mirror_trajectory_long, PredictCtx, OWN_SCAN_STEP_M, PREDICT_STEP_S};
 use crate::traffic_gate::projected_half_extents;
 use sim_line::Corridor;
 use sim_math::clamp;
@@ -48,8 +48,6 @@ pub const OWN_EVAL_TICKS: u64 = 6;
 /// above this `M` [m] (it can no longer be behind).
 #[allow(dead_code)]
 pub const PNR_M: f64 = -1.0;
-/// Planner scan step [m] (the planner's `HORIZON_STEP_M`).
-const PLAN_STEP_M: f64 = 5.0;
 /// Utilisation of the lateral budget on the offset path (the planner's `A_LAT_PATH_UTIL`).
 const A_LAT_PATH_UTIL: f64 = 0.95;
 
@@ -126,24 +124,54 @@ pub(crate) struct OwnInput<'a> {
     pub opp: &'a PerceivedCar,
 }
 
-/// Distance from `s` to the apex of the braking zone the car is in or approaches: the first
-/// station at which the reference speed stops decreasing (the lowest speed of the zone). `None`
-/// without a braking zone in a lap.
+/// Window after a candidate apex in which no lower reference speed may follow [m]: the profile of a
+/// hairpin wobbles by a few m/s over 20 m after the first fall, which is not the apex.
+pub const APEX_WINDOW_M: f64 = 40.0;
+/// Tolerance of "the profile falls" on the absolute grid [m/s per 5 m].
+const APEX_FALL_EPS_MPS: f64 = 1.0e-6;
+
+/// The apex station (wrapped) of the braking zone the car is in or approaches: the first station
+/// of the **absolute** 5 m grid (not one relative to `s`: the relative scan of
+/// [`braking_ahead`] moves the end of a wobbling zone by 20 m with the phase of `s`) after the
+/// zone start at which no lower reference speed follows within [`APEX_WINDOW_M`]. `None` without
+/// a braking zone in a lap.
+pub fn apex_station(track: &Track, profile: &sim_line::SpeedProfile, s: f64) -> Option<f64> {
+    let step = SCAN_STEP_M;
+    let falls = |g: f64| {
+        profile.v_at(track.wrap_s(g + step)) < profile.v_at(track.wrap_s(g)) - APEX_FALL_EPS_MPS
+    };
+    let lap_cells = (track.length() / step).ceil() as usize;
+    let mut g = (track.wrap_s(s) / step).floor() * step;
+    // Find a station on a falling run (the zone the car is in, or the next one).
+    let mut n = 0usize;
+    while !falls(g) {
+        g += step;
+        n += 1;
+        if n > lap_cells {
+            return None;
+        }
+    }
+    // Follow it to the first station from which the speed does not go lower.
+    let window = (APEX_WINDOW_M / step).round() as usize;
+    for _ in 0..2 * lap_cells {
+        let v0 = profile.v_at(track.wrap_s(g));
+        let lower_ahead = (1..=window).any(|k| profile.v_at(track.wrap_s(g + k as f64 * step)) < v0);
+        if !lower_ahead {
+            return Some(track.wrap_s(g));
+        }
+        g += step;
+    }
+    None
+}
+
+/// Distance from `s` to the apex ([`apex_station`]), `0..lap`.
 pub(crate) fn apex_distance(
     track: &Track,
     profile: &sim_line::SpeedProfile,
     s: f64,
 ) -> Option<f64> {
-    if in_braking_zone(track, profile, s) {
-        let limit = 2 * (track.length() / SCAN_STEP_M).ceil() as usize;
-        let mut e = 1usize;
-        while e < limit && in_braking_zone(track, profile, s + e as f64 * SCAN_STEP_M) {
-            e += 1;
-        }
-        Some(e as f64 * SCAN_STEP_M)
-    } else {
-        braking_ahead(track, profile, s).end
-    }
+    let a = apex_station(track, profile, s)?;
+    Some(track.signed_delta_s(track.wrap_s(s), a).rem_euclid(track.length()))
 }
 
 /// The ego's braking onset (G2 step 2): the first tick at which the next braking point is within
@@ -160,13 +188,29 @@ pub(crate) fn at_braking_onset(
 }
 
 /// The ego's longitudinal replay: the Planner's free target and braking look-ahead along the
-/// ego's own path, at the speed `v` after `x` metres.
+/// ego's own path, at the speed `v` after `x` metres. The look-ahead is scanned every
+/// [`OWN_SCAN_STEP_M`] (the Planner's own scan is 5 m: its phase moves the braking onset by metres
+/// from one tick to the next, which a prediction taken at one tick must not inherit); the per-station
+/// terms are tabulated once per prediction.
 struct EgoLong<'a> {
     inp: &'a OwnInput<'a>,
     plan: OwnPlan,
+    /// `(v_i, a_i)` at `s0 + j step`: the reference speed on the path (lateral cap applied) and the
+    /// planning decel `deliverable(v_i, kappa_i) skill` there.
+    table: Vec<(f64, f64)>,
+    s0: f64,
 }
 
-impl EgoLong<'_> {
+impl<'a> EgoLong<'a> {
+    fn new(inp: &'a OwnInput<'a>, plan: OwnPlan) -> Self {
+        EgoLong {
+            inp,
+            plan,
+            table: Vec::new(),
+            s0: inp.track.wrap_s(inp.ego_s),
+        }
+    }
+
     fn kappa_path(&self, s: f64) -> f64 {
         let i = self.inp;
         match i.path {
@@ -180,39 +224,11 @@ impl EgoLong<'_> {
         deliverable_brake_decel(self.inp.pred.envelope, v, self.kappa_path(s), 1.0, 1.0)
     }
 
-    /// The Planner's target speed at the station `s` (wrapped) for the speed `v`: the free
-    /// target `min(v_cap, v_cap scale)` and the braking look-ahead `v_horizon`.
-    fn target(&self, s: f64, v: f64) -> f64 {
+    fn sample(&mut self, j: usize) -> (f64, f64) {
         let i = self.inp;
-        let (track, env, traj, profile) = (i.track, i.pred.envelope, i.pred.trajectory, i.pred.profile);
-        let v_cap = profile.v_at(s);
-        let scale = if i.ego.flat_out
-            && traj.curvature_at(s).abs() < crate::attack::KAPPA_STRAIGHT
-            && !in_braking_zone(track, profile, s)
-        {
-            1.0
-        } else {
-            i.ego.speed_scale
-        };
-        let v_free = v_cap * scale;
-        let skill = i.ego.skill_plan;
-        let bs = i.ego.braking_skill;
-        let a_ref = (deliverable_brake_decel(env, v, 0.0, bs, 1.0) * skill).max(A_BRAKE_FLOOR);
-        let horizon = braking_horizon(v, a_ref);
-        // Late braking: `Some(f)` scales the planning decel and caps it at the deliverable now.
-        let late = match self.plan {
-            OwnPlan::Normal => {
-                (i.ego.late_factor != 1.0).then_some(i.ego.late_factor)
-            }
-            OwnPlan::Dive => Some(1.0 / skill),
-            OwnPlan::Full => None,
-        };
-        let a_deliv = late.map(|_| self.a_cap(v, s));
-        let mut v_horizon = v_cap;
-        let mut a_min = a_ref;
-        let mut d = PLAN_STEP_M;
-        while d <= horizon {
-            let s_i = track.wrap_s(s + d);
+        while self.table.len() <= j {
+            let s_i = i.track.wrap_s(self.s0 + self.table.len() as f64 * OWN_SCAN_STEP_M);
+            let (env, traj, profile) = (i.pred.envelope, i.pred.trajectory, i.pred.profile);
             let v_prof = profile.v_at(s_i);
             let kappa_path_i = self.kappa_path(s_i);
             let kappa_ref_i = traj.curvature_at(s_i);
@@ -226,8 +242,60 @@ impl EgoLong<'_> {
                 v_prof
             };
             let kappa_i = if i.path.is_some() { kappa_path_i } else { kappa_ref_i };
-            let a_i = (deliverable_brake_decel(env, v_i, kappa_i, bs, 1.0) * skill)
+            let a_i = (deliverable_brake_decel(env, v_i, kappa_i, i.ego.braking_skill, 1.0)
+                * i.ego.skill_plan)
                 .max(A_BRAKE_FLOOR);
+            self.table.push((v_i, a_i));
+        }
+        self.table[j]
+    }
+
+    /// The table at the (fractional) index `u`, linearly interpolated.
+    fn at(&mut self, u: f64) -> (f64, f64) {
+        let j = u.floor().max(0.0) as usize;
+        let f = u - j as f64;
+        let (v0, a0) = self.sample(j);
+        if f <= 0.0 {
+            return (v0, a0);
+        }
+        let (v1, a1) = self.sample(j + 1);
+        (v0 + f * (v1 - v0), a0 + f * (a1 - a0))
+    }
+
+    /// The Planner's target speed after travelling `x` metres, at the speed `v`: the free target
+    /// `v_cap scale` and the braking look-ahead `v_horizon`.
+    fn target(&mut self, x: f64, v: f64) -> f64 {
+        let i = self.inp;
+        let s = i.track.wrap_s(self.s0 + x);
+        let (track, env, traj, profile) = (i.track, i.pred.envelope, i.pred.trajectory, i.pred.profile);
+        let v_cap = profile.v_at(s);
+        let scale = if i.ego.flat_out
+            && traj.curvature_at(s).abs() < crate::attack::KAPPA_STRAIGHT
+            && !in_braking_zone(track, profile, s)
+        {
+            1.0
+        } else {
+            i.ego.speed_scale
+        };
+        let v_free = v_cap * scale;
+        let skill = i.ego.skill_plan;
+        let a_ref = (deliverable_brake_decel(env, v, 0.0, i.ego.braking_skill, 1.0) * skill)
+            .max(A_BRAKE_FLOOR);
+        let horizon = braking_horizon(v, a_ref);
+        // Late braking: `Some(f)` scales the planning decel and caps it at the deliverable now.
+        let late = match self.plan {
+            OwnPlan::Normal => (i.ego.late_factor != 1.0).then_some(i.ego.late_factor),
+            OwnPlan::Dive => Some(1.0 / skill),
+            OwnPlan::Full => None,
+        };
+        let a_deliv = late.map(|_| self.a_cap(v, s));
+        let mut v_horizon = v_cap;
+        let mut a_min = a_ref;
+        let u0 = x / OWN_SCAN_STEP_M;
+        let n = (horizon / OWN_SCAN_STEP_M) as usize;
+        for k in 1..=n {
+            let d = k as f64 * OWN_SCAN_STEP_M;
+            let (v_i, a_i) = self.at(u0 + k as f64);
             if a_i < a_min {
                 a_min = a_i;
             }
@@ -239,22 +307,21 @@ impl EgoLong<'_> {
             if reachable < v_horizon {
                 v_horizon = reachable;
             }
-            d += PLAN_STEP_M;
         }
         v_free.min(v_horizon)
     }
 
     /// The trajectory `x[k]` over `steps` steps from the station `s0` at the speed `v0`.
-    fn trajectory(&self, s0: f64, v0: f64, steps: usize) -> Vec<f64> {
+    fn trajectory(&mut self, v0: f64, steps: usize) -> Vec<f64> {
         let i = self.inp;
         let mut x = vec![0.0; steps + 1];
         let mut v = v0.max(0.0);
         for k in 0..steps {
-            let s = i.track.wrap_s(s0 + x[k]);
+            let s = i.track.wrap_s(self.s0 + x[k]);
             let a_brake = self.a_cap(v, s);
             let v_t = match self.plan {
                 OwnPlan::Full => 0.0,
-                _ => self.target(s, v),
+                _ => self.target(x[k], v),
             };
             if v_t < v {
                 v = v_t.max(v - a_brake * PREDICT_STEP_S).max(0.0);
@@ -285,7 +352,7 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
     let d_apex_opp = d_apex_ego - opp.ds;
     let s_opp = track.wrap_s(ego_s + opp.ds);
 
-    let x_ego = EgoLong { inp, plan }.trajectory(ego_s, inp.ego_v, OWN_STEPS);
+    let x_ego = EgoLong::new(inp, plan).trajectory(inp.ego_v, OWN_STEPS);
     let x_opp = mirror_trajectory_long(
         pred,
         track,
