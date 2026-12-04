@@ -590,7 +590,6 @@ pub(crate) fn mirror_trajectory_long(
     k_b: f64,
     decel: f64,
     steps: usize,
-    observed: Option<&crate::observed::SpeedTable>,
 ) -> Vec<f64> {
     let keep = decel > OWN_BRAKING_DECEL_MPS2;
     let mut x = vec![0.0; steps + 1];
@@ -610,13 +609,7 @@ pub(crate) fn mirror_trajectory_long(
             v_acc = v_acc.min((v_c.max(0.0) - decel * t).max(0.0));
         }
         let s = track.wrap_s(s0 + x[k]);
-        // The speed the lead is expected to have: the one this driver observed at the station on
-        // the lead's last lap where there is an entry (already the lead's own speed, pace included),
-        // the mirror model's otherwise.
-        let v_want = match observed.and_then(|t| t.get(track, s)) {
-            Some(v_obs) => v_obs,
-            None => pace * table.v_mb(x[k], v_cur),
-        };
+        let v_base = table.v_mb(x[k], v_cur);
         // The mirror speed is the speed the lead should have; it cannot lose more than its brakes
         // deliver in a step (without the limit it drops by 15 m/s in one step and then oscillates).
         let a_brake = crate::controller::deliverable_brake_decel(
@@ -626,7 +619,7 @@ pub(crate) fn mirror_trajectory_long(
             1.0,
             1.0,
         );
-        let v_exp = v_want
+        let v_exp = (pace * v_base)
             .max(v_cur - a_brake * PREDICT_STEP_S)
             .min(v_acc)
             .max(0.0);

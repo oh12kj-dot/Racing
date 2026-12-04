@@ -24,7 +24,6 @@ use crate::controller::deliverable_brake_decel;
 use crate::engagement::{COMPLETE_MARGIN_M, MIRROR_MINUS_AXLE_M};
 use crate::interaction::SIDE_CLEARANCE_M;
 use crate::lateral::LateralPath;
-use crate::observed::{ObservedSpeeds, SpeedTable};
 use crate::perception::PerceivedCar;
 use crate::planner::{braking_horizon, clamp_target, A_BRAKE_FLOOR};
 use crate::predictive::{mirror_trajectory_long, PredictCtx, OWN_SCAN_STEP_M, PREDICT_STEP_S};
@@ -123,9 +122,6 @@ pub(crate) struct OwnInput<'a> {
     /// The ego's lateral path (offset from the reference line), if any.
     pub path: Option<&'a LateralPath>,
     pub opp: &'a PerceivedCar,
-    /// The speeds this driver has observed (its own last lap, and the cars it has followed). Where
-    /// a station has an entry it replaces the model; `None` keeps the models everywhere.
-    pub observed: Option<&'a ObservedSpeeds>,
 }
 
 /// Window after a candidate apex in which no lower reference speed may follow [m]: the profile of a
@@ -318,11 +314,6 @@ impl<'a> EgoLong<'a> {
     /// The trajectory `x[k]` over `steps` steps from the station `s0` at the speed `v0`.
     fn trajectory(&mut self, v0: f64, steps: usize) -> Vec<f64> {
         let i = self.inp;
-        // Normal: the speed this driver itself carried through each station on its last lap.
-        let own_lap: Option<&SpeedTable> = match self.plan {
-            OwnPlan::Normal => i.observed.and_then(ObservedSpeeds::ego),
-            _ => None,
-        };
         let mut x = vec![0.0; steps + 1];
         let mut v = v0.max(0.0);
         for k in 0..steps {
@@ -330,10 +321,7 @@ impl<'a> EgoLong<'a> {
             let a_brake = self.a_cap(v, s);
             let v_t = match self.plan {
                 OwnPlan::Full => 0.0,
-                _ => match own_lap.and_then(|t| t.get(i.track, s)) {
-                    Some(v_obs) => v_obs,
-                    None => self.target(x[k], v),
-                },
+                _ => self.target(x[k], v),
             };
             if v_t < v {
                 v = v_t.max(v - a_brake * PREDICT_STEP_S).max(0.0);
@@ -374,7 +362,6 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
         K_C,
         pred.model.decel(opp.id),
         OWN_STEPS,
-        inp.observed.and_then(|o| o.opp(opp.id)),
     );
 
     let (opp_hl, opp_hw) = projected_half_extents(opp.half_length, opp.half_width, opp.yaw_rel);

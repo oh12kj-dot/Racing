@@ -562,8 +562,6 @@ pub(crate) struct AttackEnv<'a> {
     pub risk: f64,
     /// The numbers the ego's own braking plan needs (overtaking v3 G2).
     pub own: OwnEgo,
-    /// The speeds the ego has observed per station (the ownership prediction's tables).
-    pub observed: Option<&'a crate::observed::ObservedSpeeds>,
 }
 
 /// Everything one machine step reads. All of it is already available to the Driver.
@@ -1853,7 +1851,6 @@ impl EngagementMachine {
             ego_half_width: env.ego_half_width,
             path,
             opp,
-            observed: env.observed,
         };
         let t = ownership::evaluate(&table_and_inp, i.tick);
         self.own_last = Some(t);
