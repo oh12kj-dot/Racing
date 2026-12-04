@@ -516,3 +516,30 @@ stop is not established.
 - `overtaking_placed.rs` has a clippy `eq_op` error (`wid - wid`, in `p_run`) from before this work; not touched.
 - Open: the offset rule needs the line's convergence (above); the T3 limit needs a re-bake with a higher range; G1 has to be judged again once G2 produces Go decisions
   (G1-2 had n = 1); the race 3 pile-up with ownership on is not diagnosed; the hairpin still never commits (Gate G).
+
+## Opus review after the third failure (2026-12-05): the binding constraints, measured
+
+Logs: `target/g4/rows_g2.stdout` (rows, harness fix), `target/g4/exp_hairpin.stdout` (experiment, reverted). Diagnostic test `inside_room_at_the_zones` (ignored, prints only).
+
+- **Inside room is not the limit (amendment-4 "go further inside" idea dropped).** Track limits are +-8.5 m at T2/T3/the hairpin approach (7.5 m at the hairpin apex); the
+  racing line runs at -5.5 to -6 m on every approach, so there is about 14 m on the inside. But the meet is where the lead's line converges on the inside limit near the apex
+  (the line reaches +4 to +5 at the apexes); a larger set-up offset does not move that station, and a path pinned to the inside edge while the line sweeps across exceeds the
+  0.15 rad heading gate (the line's own heading reaches 0.22-0.34 rad in the turn-ins).
+- **Harness artefact fixed (test-only).** The start-up latch ("lead stopped") was cleared only at tick 30; the follower braked (0.53) on it before and lost 2.4 m/s (trace T2 seed 0
+  gap 0.10). Now cleared on every tick to 30. Effect on the rows: none worth noting (G2-1 table unchanged within one run per bucket): the realised gap is set by the follower's
+  own gap law (it lifts to its Pressure gap; the braking-zone latency floor), not by the spawn.
+- **The tow is weak at the set-up distances.** At 11-13 m behind and 0.5 m lateral the wake gives about 11 % drag reduction (about 0.2 m/s^2 at 60 m/s); the follower's speed
+  deficit after the spawn stayed 1.1-1.5 m/s in the tow. The set-up (3 s before the braking point, production transition about 140 m for 3.2 m) takes it out of the tow; the
+  time gap went 0.19 -> 0.30 s from the spawn to the braking point at T2. A later pull-out would gain under 0.1 m/s: not the lever.
+- **T2/T3: the turn-in comes 50-80 m after the braking point**, so the attacker must be nearly alongside at the braking point; from 0.15-0.25 s it is not. The dive prediction is
+  then correctly negative. These corners are hard passing places by geometry.
+- **Hairpin: Gate G is the blocker, and it is about the apex.** The heading violation is where the inside offset is pinned at the engagement bound around the apex (3315-3350 m;
+  the line's heading 0.15-0.19 rad there while the attacker follows the kerb). **Experiment (reverted):** heading test skipped on clamped samples, hairpin rows only:
+  - ownership on: set-ups 25, Go 10 (dive 7), follower ahead 3 of 80 (gap 0.10: 2/19, gap 0.40: 1/20); the lowest realised bucket <0.15 s: 1/9;
+  - **contacts 22 episodes in 14 runs (per pass 7.3)**; 25 concessions, contact in 14 of them; excursions 8 runs (deep 4); one run did not end;
+  - ownership off: 40 set-ups, 1 pass, contacts 14 episodes in 11 runs.
+  - In the contact runs the attacker was predicted ahead at the meet (`m_meet` +0.4 to +4.8 m) and was 5-10 m ahead at the apex, then **gave up**, with contact after the apex.
+- **Decision.** No production change from this review. The hairpin pass is reachable (the attacker gets ahead at the apex) once Gate G admits the pinned apex, but it then gives
+  up and collides. Next registered question (Opus, before any patch): why an attacker 5-10 m ahead at the apex gives up, and where the contact is (the clamp exit kink after the
+  apex vs the give-up rule vs the defender's concession). Discriminating trace: hairpin, gap 0.10, seeds 0, 6, 8 with the experiment switch, `OWN_TRACE2`, from the apex to 150 m
+  past it (give-up reason, lateral targets of both cars, contact ticks). Gate G is changed only after that, with the contact cause fixed in the same amendment.

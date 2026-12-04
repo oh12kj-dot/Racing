@@ -1332,8 +1332,10 @@ fn g_run(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool) ->
         if tick >= 5 && ahead_of > 0.0 && ahead_of < 100.0 && w.driver(fol).unwrap().engagement().is_none() {
             w.driver_mut_for_tests(fol).unwrap().force_pressure_for_tests(0);
         }
-        // The start-up transient of a rolling spawn latches the lead as stopped for 2 s.
-        if tick == 30 {
+        // The start-up transient of a rolling spawn latches the lead as stopped for 2 s. Cleared on
+        // every tick to 30 (G2 amendment 4): cleared only at tick 30 the follower braked (0.53) on the
+        // latch before it and lost 2.4 m/s, which opened every realised gap.
+        if tick <= 30 {
             w.driver_mut_for_tests(fol).unwrap().clear_anomalies_for_tests();
         }
         w.step_sim_tick();
@@ -1383,14 +1385,14 @@ fn g_run(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool) ->
                 );
             }
         }
-        if own_env("OWN_TRACE2", "") == format!("{seed}:{gap}:{ownership}") && tick % 6 == 0 && w.vehicles()[1].coord.s > c.zone_start - 260.0 {
+        if own_env("OWN_TRACE2", "") == format!("{seed}:{gap}:{ownership}") && tick % 6 == 0 && (w.vehicles()[1].coord.s > c.zone_start - 260.0 || own_env("OWN_TRACE_ALL", "") == "1") {
             let st = w.driver(fol).unwrap().engagement_status();
             let (a, b) = (&w.vehicles()[0], &w.vehicles()[1]);
             let dd = w.track().signed_delta_s(b.coord.s, a.coord.s);
             println!(
-                "GTRACE {tick} L s {:.0} v {:.1} t {:+.1} F s {:.0} v {:.1} t {:+.1} ds {dd:.1} M {:+.1} brake_f {:.2} brake_l {:.2} {}/{}/{} dive {:?} off {:?} pos {:?} pred normal {:?} dive {:?}",
+                "GTRACE {tick} L s {:.0} v {:.1} t {:+.1} F s {:.0} v {:.1} t {:+.1} ds {dd:.1} M {:+.1} thr_f {:.2} brake_f {:.2} brake_l {:.2} {}/{}/{} dive {:?} off {:?} pos {:?} pred normal {:?} dive {:?}",
                 a.coord.s, a.vehicle.state().forward_speed(), a.coord.t, b.coord.s, b.vehicle.state().forward_speed(), b.coord.t, own_m(&w),
-                w.driver(fol).unwrap().last_input().brake, w.driver(lead).unwrap().last_input().brake,
+                w.driver(fol).unwrap().last_input().throttle, w.driver(fol).unwrap().last_input().brake, w.driver(lead).unwrap().last_input().brake,
                 st.decision, st.setup_decision, st.own_phase.map_or("-", |p| p.label()), st.dive_brake_scale, st.target_offset.map(|x| (x * 10.0).round() / 10.0),
                 st.own_position.map(|p| (p.0 as f32, p.1 as f32)),
                 st.ownership.and_then(|o| o.normal).map(|o| (o.m_meet as f32, o.m_apex as f32)),
@@ -1612,5 +1614,44 @@ fn two_car_g1_scripted() {
             runs.iter().filter(pick).map(|r| r.conceding_ticks).sum::<u32>(),
             runs.iter().filter(pick).map(|r| r.attacks).sum::<u32>(),
         );
+    }
+}
+
+/// Diagnostic (amendment 4 check): the racing line and the track limits from 300 m before each braking
+/// point to the apex, every 20 m. Prints only.
+#[test]
+#[ignore]
+fn inside_room_at_the_zones() {
+    let w = own_world(false);
+    let rl = w.racing_line().unwrap();
+    let prof = rl.speed_profile();
+    for &(name, on, _) in &OWN_CORNERS {
+        let apex = sim_driver::apex_station(w.track(), prof, on - 65.0).expect("a braking zone");
+        let mut s = on - 300.0;
+        while s <= apex + 0.5 {
+            let ss = w.track().wrap_s(s);
+            let t = rl.trajectory().t_at(ss);
+            let (r, l) = rl.corridor().limit_bounds(ss);
+            println!("ROOM {name} s {ss:7.1} line {t:6.2} right {r:6.2} left {l:6.2} room_left {:5.2} room_right {:5.2} v {:5.1}", l - t, t - r, prof.v_at(ss));
+            s += 20.0;
+        }
+        println!("ROOM {name} apex {apex:.1}");
+        // The reference heading against the centreline where an inside offset of 3 m is clamped at the
+        // engagement bound (half width 1.0 m assumed + 0.5 m), from 300 m before `on` to 150 m past the apex.
+        let mut s = on - 300.0;
+        while s <= apex + 150.0 {
+            let ss = w.track().wrap_s(s);
+            let t = rl.trajectory().t_at(ss);
+            let h = rl.trajectory().heading_offset_at(ss);
+            let (r, l) = rl.corridor().limit_bounds(ss);
+            let (lo, hi) = (r + 1.5, l - 1.5);
+            let side = if name == "T3" || name == "T2" || name == "hairpin" { 1.0 } else { -1.0 };
+            let raw = t + side * 3.0;
+            let clamped = raw > hi || raw < lo;
+            if h.abs() > 0.12 {
+                println!("HEAD {name} s {ss:7.1} line {t:6.2} h {h:+.3} clamp {clamped}");
+            }
+            s += 5.0;
+        }
     }
 }
