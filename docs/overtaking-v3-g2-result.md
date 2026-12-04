@@ -413,3 +413,106 @@ race 3: 2 / 15 / 2, race 10: 7 / 2 / 5, race 12: 7 / 2 / 3; total 20 / 32 / 14.
 - Dive limit at T3: 1.15 (the prototype's value) until a re-bake with a higher cap finds a real limit.
 - Harness: bucket by the realised gap at the lead's braking onset.
 - Then G1 by design §4.4. G2-1, G2-2 and G2-4 are judged together with G1. G2-3 and the bit checks stay as they are.
+
+## Amendment 3 and G1 (2026-12-05)
+
+Commits: `88796e3` (G2 amendment 3), `0218bb4` (G1), and the one with this section (rows). Logs: `target/g3/` (`rows_g2.stdout`, `rows_g11.stdout`, `rt/r{1,3,10,12}_o{0,1}.stdout`,
+`trace_r3.stdout`). All rows as registered; no row was loosened; no bug fix was made (the stop rule's single fix was not used: see "Why the rows fail").
+
+### What was built
+
+- **Offset (G2 amendment 3).** With ownership on the set-up offset is `max(I_INSIDE_OFFSET_M, sign t_shift + reach + 0.3 m)`, then clamped to the corridor at the lead's station
+  (`clamp_target` with the ego half width). Off: unchanged.
+- **Meet rule.** `ownership_prediction` takes the first step inside the window (`|ds| < sum_hl + 3 m`) at which the separation **falls** below `reach`. A separation already
+  below `reach` at the window's entry sets `Ownership::entry_in_path`; `at_least` is then false. Position refuses with the set-up decision `offset_insufficient`
+  (`ownership_refused` and `ownership_offset_insufficient`); at the Go decision an in-path prediction is a no-Go and is counted in `ownership_offset_insufficient`.
+- **T3 dive limit 1.15: a cap on the baked value, not a re-bake.** `baked_dive_limits.rs` (above the bake marker, so a re-bake keeps it) has `ZONE_CAPS = [(350, 366, 1.15)]`,
+  applied in `dive_limits_in`. Zone keys 350-366 are braking points 1750-1830 m: T3 for all four specs (keys 354, 358, 360). T2 (1.29 / 1.30 / 1.10 / 1.07) and the hairpin
+  (1.00-1.02) are untouched. A re-bake with a higher range remains to be done.
+- **Harness.** `two_car_ownership` buckets by the bumper gap in seconds of the follower's speed at the lead's braking onset (its brake input above 0.10 from 120 m before the
+  braking point): edges 0.15, 0.25, 0.35, 0.50; prints `G2B` lines and the G1 lines. `two_car_g1_scripted` is G1-1. The race runner sums the ownership and G1 counters
+  (`SCRATCH attack counters`).
+- **G1** (`docs/overtaking-v3-g1.md`; `ownership::defender_eval`, `room.rs`, driver wiring). Candidate: behind within 21 m (centre), laterally clear of the defender by the two
+  half widths, on the inside of the corner of a heavy zone it is in or within 3.5 s of. The defender predicts the follower at the Dive with `ownership_prediction`, roles swapped
+  (the follower holds its present offset; the follower's plan numbers are the defender's own; the zone's baked limit). Gives the corner at `at_least(-(1 - r_d) sigma)`;
+  releases (before the meet) when there is no prediction, the follower is in path at the entry, or `m_meet < -2 sigma`. The obligation is the existing room bound with the follower's
+  present offset held and `+0.3 m`. Decision re-taken (held for 6 updates) until the follower is within `sum_hl + 2 m` behind or beside; after that kept to the exit or until it is
+  more than `sum_hl + 2 m` behind; a pass is not a release. Counters `concede`, `concede_released`, `no_concede`, `status.conceding`, and `concede {0|1} {n} {no_concede}` at the end
+  of the `OVERTAKE` trace line.
+- Unit tests: meet rule (falling vs already below at entry, `a_separation_*`), offset (`the_set_up_offset_*`), `offset_insufficient` at Go, T3 cap, the defender's candidate
+  (inside only, not in path, window, gap), give / release / risk scaling / in path, the room tracker (bound with 0.3 m, band, release rules, kept after the meet, pass is not a release,
+  no concession to a follower not a candidate, mirror rule as fallback).
+
+### Rows G1-1, G1-2, G2-1, G2-2, G2-3 (two-car, 20 seeds x 3 corners x 4 gaps = 240 runs per mode)
+
+**G2-1: FAIL.** Follower ahead 300 m after the apex, ownership on (off is the same): nominal gap 0.10 / 0.20 / 0.30 / 0.40: 0 / 0 / 0 / 1 of 60 each.
+By the realised gap at the lead's braking onset (the follower's gap law opens the gap: no run is below 0.15 s):
+
+| realised gap [s] | pooled ahead | T2 | T3 | hairpin |
+|---|---|---|---|---|
+| <0.15 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| 0.15-0.25 | 0 / 88 | 0 / 47 | 0 / 18 | 0 / 23 |
+| 0.25-0.35 | 0 / 56 | 0 / 13 | 0 / 22 | 0 / 21 |
+| 0.35-0.50 | 1 / 52 | 0 / 0 | 0 / 18 | 1 / 34 |
+| >=0.50 | 0 / 44 | 0 / 20 | 0 / 22 | 0 / 2 |
+
+The share does not fall with the gap (0, 0, 1.9 %, 0) and is 0 in the lowest populated bucket at the hairpin (0 / 23). Ownership off: the same table.
+**G2-2: contacts per pass 0 / 1 = 0.000 (at most 0.09: ok, one pass, which is also the ownership-off pass);** the registered clause of the G2 contract "no excursion of
+either car in a run with a Go" fails: 3 runs with a Go, 2 with an excursion (runs with an excursion 31, deep > 1 m: 1; off 34, deep 3). Read on the G1 contract's wording the row is met
+on a sample of one pass; read as registered in the G2 contract it fails. **G2-3: PASS** (off 1, on 1).
+Counters on: attacks 87, set-ups 67, Position refusals 1535, Go 3 (dive 3), no-Go 64, give-up 3 (late 0), aborts 67, `offset_insufficient` 1595 (Position and no-Go).
+(Before amendment 3: set-ups 96, refused 84, Go 1, no-Go 95.) Per corner, set-up decisions (ticks): T2 `offset_insufficient` 395, T3 1535; hairpin: no ownership phase,
+Gate G `geometry` 1944 (as before: design limit, not touched).
+
+**G1-1: PASS.** Scripted follower (attack options off, stays behind in the lead's path), 240 runs: concessions 0; candidates not given 5 (hairpin); follower attacks 0.
+**G1-2: not exercised.** Real follower, ownership on: 1 run of 240 with a concession (T2, released, no contact, follower not ahead); candidates not given 73 (T2 49, T3 21, hairpin 3);
+contact runs among the runs with a concession 0 of 1; the lead's loss to 300 m after the apex in that run 0.000 s (n = 1: not comparable with the real 0.78 s).
+
+### Why the rows fail (evidence, no fix made)
+
+- At the Go decision the Dive `m_meet` is the entry value (about -6.7 m) in 37 of 51 decisions at T2 and 19 of 19 at T3 (none at the hairpin: no commit); `m_meet >= 1 m` in 0.
+- Diagnostic print (not committed), T3, 3 seeds: at the window entry the separation exceeds `reach` by only 0.03-0.2 m (offset 3.0-3.3 m, `reach` 2.65-2.74 m). The reference line moves
+  toward the inside as the lead's station is ahead of the attacker's (`t_ref` -5.93 at the attacker's station, -5.70 at the lead's, 7 m ahead, at the zone start), and the separation
+  falls below `reach` one to three steps after the entry. So the meet is again at the window's entry, now by the line's convergence rather than by the clamp; the 0.3 m margin is
+  smaller than that convergence. That is a design shortfall of the offset rule (a margin that does not include the line's slope over the window), not a code defect: the code does what the
+  decision says. An Opus design question: size the offset on the predicted paths (the largest convergence over the window), or evaluate the Go on a plan with that offset.
+- The two-car T3 Go never happens, the hairpin never commits (Gate G, unchanged), so G1 is almost never exercised in the rows (1 concession in 240 runs).
+
+### G2-4: races 1, 3, 10, 12, 93600 ticks, PB2_FOUNDATION=1 PB2_ATTACK=1 PB2_FLATOUT=1 (copied exe, 8 in parallel), ownership off / on
+
+| race | attacks | overtakes | pair incidents | attack episodes with a contact | contact ticks [start, rear, side, other] | excursion episodes (car-ticks) | Go / no-Go / give-up | concede / released / no_concede (offset_insufficient) | digest |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 off | 53 | 0 | 0 | 0 | [0,0,0,0] | 2 (52) | - | - | `0xd5662db6e2695c1e` |
+| 1 on | 60 | 0 | 1 | 1 | [0,0,3,0] | 5 (1573) | 6 / 15 / 5 | 0 / 0 / 38 (15) | `0x7eb48a3cf63f49e9` |
+| 3 off | 56 | 0 | 0 | 0 | [0,0,0,0] | 5 (2134) | - | - | `0xfd18f06b5cf72b63` |
+| 3 on | 29 | 0 | 2 | 1 | [0,1,9,0] | 6 (4225) | 4 / 9 / 4 | 1 / 1 / 18 (54) | `0x4a0ca2dde9942bd3` |
+| 10 off | 28 | 2 | 3 | 2 | [0,19,43,0] | 6 (1820) | - | - | `0x07556b9f663f9143` |
+| 10 on | 31 | 1 | 1 | 2 | [0,16,43,19] | 2 (11) | 5 / 2 / 3 | 9 / 7 / 28 (2) | `0xdb0f624f903ca7e8` |
+| 12 off | 56 | 0 | 7 | 4 | [0,7,8,10] | 2 (73) | - | - | `0x7f740e6e38b5dd11` |
+| 12 on | 28 | 3 | 6 | 2 | [0,0,57,0] | 4 (1864) | 4 / 3 / 1 | 16 / 13 / 11 (3) | `0x3cf514fd96d0473c` |
+| total off | 193 | 2 | 10 | 6 | 87 | 15 (4079) | | | |
+| total on | 148 | 4 | 10 | 6 | 148 | 17 (7673) | 19 / 29 / 13 (Position refusals 45) | 29 / 21 / 95 (74) | |
+
+(The off digests equal the earlier G2-4 off digests.) **G2-4: FAIL on contact ticks (148 against 87).** Pair incidents are equal (10 against 10: not above), attack episodes with a
+contact equal (6), overtakes 4 against 2; excursion car-ticks 7673 against 4079 (not a registered criterion). Pair incidents are no longer above off (before: 19 against 10).
+Concessions: 29 made (released 21), 95 candidates not given the corner.
+The excess is race 3 on: four MAJOR incidents at ticks 30079-30954 (cars 17-22, a pile-up at s about 1560, the exit of T2); a traced re-run (33000 ticks, `trace_r3.stdout`) shows
+no concession by any of those cars (`conceding` 0, `concede` 0), car 17 with one earlier Go and give-up, car 18 slowing to a stop at s 1560 behind it at tick 29876; the cause of that
+stop is not established.
+
+### Bits and tests
+
+- Ownership off, final code: attacks off, race 1, 15000 ticks `0x3101e77ebe400a2b`; attacks on, PB2_FOUNDATION=1, ownership off, race 3, 15000 ticks `0xafdc90af8795acc2`. Both identical.
+- `python -I tools/test-fast.py`: ALL PASSED (942 passed, 0 failed, 135 ignored).
+- `pb2_session_equivalence` (`--ignored`): ok (1 passed, 925 s).
+
+### Deviations and open risks
+
+- G1: the mirror-rule trigger is kept as the fallback beside the decision (the contract says "replacing"): a follower that has earned the mirror keeps its room.
+  "The meet" of the G1 decision is the follower within `sum_hl + 2 m` behind or beside, not the prediction's window (`sum_hl + 3 m`), so that "kept until fully behind" has a band.
+  The evaluation is held for 6 updates (the engagement's own period). The defender uses its own plan numbers for the follower and the lead model's defaults for its own pace and decel.
+- The offset clamp at the lead's station is one station, the planner clamps along the path.
+- `entry_in_path` also makes the Go a no-Go (not only the Position refusal).
+- `overtaking_placed.rs` has a clippy `eq_op` error (`wid - wid`, in `p_run`) from before this work; not touched.
+- Open: the offset rule needs the line's convergence (above); the T3 limit needs a re-bake with a higher range; G1 has to be judged again once G2 produces Go decisions
+  (G1-2 had n = 1); the race 3 pile-up with ownership on is not diagnosed; the hairpin still never commits (Gate G).
