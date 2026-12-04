@@ -105,3 +105,68 @@ prediction learns speeds from observation.** The prototype's traces did this and
 - P-row harness: one warm-up lap (the follower follows the lead for a lap before the measured zone), seeds and gaps unchanged.
 - Registered prediction: hairpin and T3 `|median| <= 0.3 m`, T2 still passing; Dive `sigma` at most 3 m. If the hairpin
   is still beyond 1 m, the ego's replay on the inside line (Dive) is the next suspect.
+
+## Observed-speed tables: implementation and P row (2026-12-04, after the Opus design review) - FAILED
+
+Implementation (commits `1741c4e` tables, `6639580` harness):
+- `crates/sim-driver/src/observed.rs`: `SpeedTable` (one `f32` per 5 m station, `NaN` = none; written when the observed `s`
+  crosses a station, speed interpolated linearly at the crossing; a jump above 30 m or a step back does not write; the
+  last cell wraps at the lap line) and `ObservedSpeeds` (own table, one per followed car, `BTreeMap`). The driver records its own
+  perceived `(s, speed)` and every car perceived 0 to 200 m ahead (`OBS_RANGE_M`; the view itself has no range limit) from the fresh
+  view, each tick. Nothing reads them to drive.
+- Use (`ownership.rs`, `predictive.rs`): the opponent's expected speed is the table entry at its station (the model
+  `pace * v_mb` where an entry is missing; the rate limit, `v_acc` and the measured decel are unchanged); `Normal`'s ego target is its own
+  last-lap entry (the replay where missing); `Dive` and `Full` are unchanged. Interpolation needs both neighbouring stations.
+- Unit tests (7 new, `cargo test --release -p sim-driver --lib`: 394 passed): an entry replaces the model (equal tables give exactly the gap
+  term); no entries / entries elsewhere are bitwise the models; the Dive and Full plans ignore the ego table; the lap line wraps; jumps
+  and jitter; the latest lap replaces the earlier.
+- **Bits (unchanged behaviour):** attacks off, 15000 ticks, race 1 `0x3101e77ebe400a2b`; attacks on, race 3 `0xafdc90af8795acc2`. Both identical.
+- Harness: `warm_up` runs the pair as spawned (same seed and gap, everything on, lead sighted) for one lap and 30 m; the follower's
+  `ObservedSpeeds` are handed to the measured run (a hook), so the follower has followed the lead for a lap; seeds, gaps, the
+  fixture and the measured quantities are unchanged. Deviation: the lap is a separate world, not the same world before the zone,
+  because a lap with the follower's gap law on does not return to the nominal gap 0.1-0.4 s. `OWN_WARM=0|opp|ego` switch the tables.
+
+**P row** (same flags `TYRE_SIM=1 TRACK_ON=1 OPT_LINES=1 CEIL_FLATOUT=1`, 3 corners x 4 gaps x 20 seeds, 480 runs, all with a prediction;
+log `target/pb2-overtake-check/prow-warm.stdout`). Registered: `|median| <= 0.3 m` (hairpin and T3, Normal and Dive), T2 still passing,
+Dive sigma at most 3 m.
+
+| corner | plan | n | median [m] | mean [m] | sigma [m] | row |
+|---|---|---|---|---|---|---|
+| T2 | Normal | 80 | -1.72 | -1.77 | 1.85 | FAIL (was -0.00) |
+| T2 | Dive | 80 | -5.78 | -6.32 | 2.52 | FAIL (was -0.11) |
+| T3 | Normal | 80 | -1.40 | -0.74 | 5.91 | FAIL (was -0.42) |
+| T3 | Dive | 80 | -4.74 | -5.06 | 4.58 | FAIL (was -0.61) |
+| hairpin | Normal | 80 | -11.86 | -11.70 | 5.96 | FAIL (was -5.53) |
+| hairpin | Dive | 80 | -23.93 | -23.72 | 6.56 | FAIL (was -8.69) |
+| all | Normal | 240 | -3.10 | -4.74 | 7.00 | FAIL |
+| all | Dive | 240 | -9.31 | -11.70 | 9.79 | FAIL (sigma limit 3) |
+
+Worse than before everywhere (T2, which passed, now fails). `OWN_SIGMA_M` is **not** set (still the placeholder 0.8). Stop rule: no
+further patch was made.
+
+**Evidence (not a fix)**, same row split by table (`OWN_WARM`):
+
+| tables | T2 N / D | T3 N / D | hairpin N / D |
+|---|---|---|---|
+| none (earlier row) | -0.00 / -0.11 | -0.42 / -0.61 | -5.53 / -8.69 |
+| opponent only | -5.55 / -5.78 | -4.70 / -4.74 | -20.67 / -23.93 |
+| ego only | +4.30 / -0.11 | +3.96 / -0.61 | +4.87 / -8.69 |
+| both | -1.72 / -5.78 | -1.40 / -4.74 | -11.86 / -23.93 |
+
+- The opponent table is accurate: in the seed 0, 0.4 s hairpin trace (`OWN_TRACE=0:0.4:false`, `TTRACE` lines) the table
+  at the lead's station equals the lead's real speed (58.0 / 58.0 at s 3212, 47.4 / 47.4 at 3244, 12.6 vs 12.4 at 3337). Yet the error
+  grows by 5 to 15 m. The old model lead (early, hard braking) was *cancelling* a too-slow ego replay.
+- With the real lead the prediction at the first evaluation (tick 12, M now -31.0) gives `m_apex` -46.6 (Normal) and -45.6 (Dive),
+  against the realised -16.6: the ego is predicted to cover about 315 m while the lead covers 331 m to the apex, but it really covers
+  about 346 m. The **ego's longitudinal replay is about 30 m short** over the straight and the zone, for both Normal and Dive
+  (the replay, not the lead, is now the dominant error; the previous "4 to 9 m" was measured only from the braking onset).
+- The ego table is wrong in the other direction for this fixture: the warm-up follower, held by the lead (gap law, safety on), runs
+  56 to 59 m/s on s 3061 to 3181 where the measured follower (safety off, free) runs 66 to 67 m/s. The last-lap speed of a car that has
+  been following is its held-up speed, not the speed it takes when it attacks. This is a property of the design (last lap, own
+  perception), not a bug: the unit tests pin the lookups.
+- Not yet measured: why the Dive replay (free target `v_cap * scale`, the offset path, controller lag) is slow on the straight
+  before the zone. The next discriminating check is the replay's `x_ego(t)` against the real ego's `s(t)` on the straight (no braking),
+  at one seed, for the `Dive` plan; it needs a trace of the prediction's trajectories (not exported now).
+
+Open for Opus (per the stop rule, no change made): the opponent table works as specified; the ego half does not (a held-up
+warm-up lap, and the free replay is about 30 m short). The criterion `|median| <= 0.3 m` is not loosened.
