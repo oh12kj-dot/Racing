@@ -120,3 +120,17 @@ The attacks-on races are a sanity check of a logic that G replaces, not an accep
 Sonnet, effort medium. Order F1, F2, F6, F3, F4, F5, F7 (F1 and F2 first: small and independent; F5 before F7 because it
 removes one of F7's behaviours). One commit per fix. Then one bounded Opus audit (`CLAUDE.md` §3) with the diff, this document and
 the verification evidence.
+
+## Audit (Opus, 2026-12-04): APPROVED WITH NOTES
+
+- Finding 1 (medium, fixed): the F6 hold survived a retire or a pit call (a scenario offset that Engagement outranks).
+  `EngagementInput::scenario_move` (pit call or retire) now ends the hold at once; test `a_scenario_move_ends_the_release_hold`
+  fails before, passes after.
+- Finding 2 (low, fixed): after 180 ticks the hold yields only to a car on the return side; with nobody there it keeps the
+  side without the 15 m/s cap.
+- Finding 3 (recorded): in Abort with the return blocked by traffic or by closing on the opponent, speed is capped at the
+  lead's `s_dot - 1` m/s. Not in the original contract; kept (safe direction).
+- Finding 4 (recorded): F1 also subtracts the closing distance and `LON_ACCEL_ALLOWANCE` over the age plus the sweep, so
+  more cars stay in gate T than the contract's formula alone (safe direction).
+- Finding 5 (fixed): `§` restored in the `engagement.rs` doc comments. F3's 0.5 m is now `ROOM_MIRROR_HYST_M`.
+- Note 6: `Driver::release_attack_gap_for_tests` is public (doc-hidden) and clears the lead; tests only.

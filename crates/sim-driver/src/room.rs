@@ -27,6 +27,9 @@ use sim_line::Trajectory;
 use sim_track::Track;
 
 /// Most simultaneous obligations kept.
+/// Overtaking fixes F3: an obligation ends on the mirror rule only once the attacker's front axle is
+/// this far behind the mirror [m] (about 5 std of the perceived longitudinal noise).
+pub(crate) const ROOM_MIRROR_HYST_M: f64 = 0.5;
 const MAX_ENTRIES: usize = 4;
 
 #[derive(Clone, Copy, Debug)]
@@ -120,7 +123,7 @@ impl RoomTracker {
             let mirror = c.ds >= mirror_ds;
             if let Some(e) = self.entries.iter_mut().find(|e| e.id == c.id) {
                 let fell_back = -c.ds > sum_hl + SIDE_KEEP_OUT_LONG_MARGIN_M
-                    || (self.mirror_rule && c.ds < mirror_ds - 0.5);
+                    || (self.mirror_rule && c.ds < mirror_ds - ROOM_MIRROR_HYST_M);
                 let passed = c.ds >= sum_hl + COMPLETE_MARGIN_M;
                 if fell_back || passed {
                     continue; // not seen: removed below

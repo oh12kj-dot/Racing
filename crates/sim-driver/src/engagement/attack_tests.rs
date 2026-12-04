@@ -197,6 +197,7 @@ struct Scene {
     lateral: Option<(PathOwner, LateralPath)>,
     fresh: bool,
     suppressed: bool,
+    scenario_move: bool,
     snap_age: u64,
     view_missing: bool,
     opponent_laps_down: bool,
@@ -230,6 +231,7 @@ impl Scene {
             lateral: None,
             fresh: true,
             suppressed: false,
+            scenario_move: false,
             snap_age: 0,
             view_missing: false,
             opponent_laps_down: false,
@@ -332,6 +334,7 @@ impl<'a> Run<'a> {
             mode: DriverMode::Following,
             lead: Some(1),
             suppressed: sc.suppressed,
+            scenario_move: sc.scenario_move,
             view: &view,
             perceived: &perceived,
             track: &fx.track,
@@ -973,6 +976,27 @@ fn lost_opponent_does_not_force_a_return_into_a_third_car_after_the_timeout() {
     assert_eq!(r.m.target_offset(), None);
 }
 
+/// Audit of the F1-F7 fixes, finding 1: a retire or a pit call (a scenario move) ends the release
+/// hold at once; another suppression keeps it.
+#[test]
+fn a_scenario_move_ends_the_release_hold() {
+    let fx = Fx::new();
+    let (mut r, sc, offset) = attacking(&fx);
+    let mut at = after_pullout(&r, &sc, offset, JUMP_M);
+    at.cars[0].1 = -(OPPONENT_RANGE_M - 5.0);
+    at.cars.push((2, 0.0, 0.0, V));
+    r.step(&at);
+    at.cars[0].1 = -(OPPONENT_RANGE_M + 5.0);
+    r.step(&at);
+    assert_eq!(r.m.target_offset(), Some(offset), "the hold runs");
+    at.suppressed = true;
+    r.step(&at);
+    assert_eq!(r.m.target_offset(), Some(offset), "a plain suppression keeps the hold");
+    at.scenario_move = true;
+    r.step(&at);
+    assert_eq!(r.m.target_offset(), None, "a retire or pit call ends it");
+}
+
 #[test]
 fn the_same_braking_zone_has_one_patience_key() {
     let fx = Fx::new();
@@ -1304,6 +1328,7 @@ fn the_attack_stays_off_without_its_inputs() {
             mode: DriverMode::Following,
             lead: Some(1),
             suppressed: false,
+            scenario_move: false,
             view: &view,
             perceived: &perceived,
             track: &fx.track,

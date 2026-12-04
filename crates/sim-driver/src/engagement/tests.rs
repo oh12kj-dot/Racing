@@ -118,6 +118,7 @@ impl<'a> Run<'a> {
             mode,
             lead: t.lead,
             suppressed: t.suppressed,
+            scenario_move: false,
             view: &view,
             perceived: &perceived,
             track: &self.fx.track,

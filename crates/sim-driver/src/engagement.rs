@@ -1,4 +1,4 @@
-//! Phase 5 engagement: the attacker's **Assess** and **Pressure** phases (ADR-0011 ﾂｧ5) and,
+//! Phase 5 engagement: the attacker's **Assess** and **Pressure** phases (ADR-0011 §5) and,
 //! on that base, **Attack**, **Alongside**, **Complete** and **Abort**
 //! (`docs/phase-5-overtaking.md`, P5-B; `docs/phase-5-engagement.md`, ADR-0009).
 //!
@@ -28,7 +28,7 @@
 //!   ahead, gone, or lapped.
 //! * **Effect.** Pressure changes only the gap regulation of the interaction law
 //!   ([`crate::interaction`]): the time gap `h` (`pressure_time_gap`). The corner extra gap
-//!   `c_corner t_corner` of the earlier design is deleted (ADR-0012 ﾂｧ5): the predicted lead
+//!   `c_corner t_corner` of the earlier design is deleted (ADR-0012 §5): the predicted lead
 //!   trajectory covers a lead that is slower in corners. `c_corner` is a measurement
 //!   (the advantage `A_cor` of the committed pass): the mean realised
 //!   closing speed over the last [`CORNER_WINDOW_TICKS`] (20 s) of Pressure corner ticks on
@@ -55,7 +55,7 @@
 //!   felt wake (`cd_mult <= COMMIT_CD_MAX`), the bumper gap in `(0, g_pair + TOW_MARGIN_M]`, the
 //!   measured drive `M = max(closing_05, A_str) >= A_MIN_MPS`, `d_start >= l_trans + v
 //!   T_COMMIT_MIN` (no upper bound), a side passing gate G and gate T, the conflict station `s_x`,
-//!   two wide and a feasible bail-out (the checks of redesign ﾂｧ2.2). The label is `Straight` if
+//!   two wide and a feasible bail-out (the checks of redesign §2.2). The label is `Straight` if
 //!   `closing_05 >= A_str`.
 //! * **Dive window** (GT Amendment 1): a second commit interval,
 //!   `s in [s_brake - v T_DIVE_PRE_S, s_brake + DIVE_FRAC L_brake]` ([`crate::attack::dive_window`]),
@@ -567,6 +567,9 @@ pub(crate) struct EngagementInput<'a> {
     pub lead: Option<u32>,
     /// Avoidance or the blue-flag maneuver is active (higher lateral priority).
     pub suppressed: bool,
+    /// A race-control retire or a pit call owns the scenario offset this tick: a release hold
+    /// ends at once (audit of the F1-F7 fixes, finding 1).
+    pub scenario_move: bool,
     pub view: &'a TrafficView,
     pub perceived: &'a PerceivedSelf,
     pub track: &'a Track,
@@ -854,6 +857,7 @@ impl EngagementMachine {
                 .is_some_and(|(owner, _)| {
                     matches!(owner, PathOwner::Avoidance | PathOwner::BlueFlag)
                 })
+                || i.scenario_move
             {
                 self.release = None;
             }
@@ -921,10 +925,12 @@ impl EngagementMachine {
                         .map(|c| (i.track.signed_delta_s(i.perceived.s, c.s).abs(), c.s_dot))
                         .filter(|&(ds, _)| ds <= v.max(15.0))
                         .min_by(|a, b| a.0.total_cmp(&b.0));
-                    let target =
-                        nearby.map_or(15.0, |(_, speed)| (speed - ABORT_DROP_MPS).max(15.0));
-                    self.abort_cap = Some(v.min(target));
-                    self.decision = "release_yield";
+                    // Audit finding 2: yield only to a car on the return side; with nobody
+                    // there the side is held without a speed cap.
+                    if let Some((_, speed)) = nearby {
+                        self.abort_cap = Some(v.min((speed - ABORT_DROP_MPS).max(15.0)));
+                        self.decision = "release_yield";
+                    }
                 }
             }
             return None;
@@ -1244,7 +1250,7 @@ impl EngagementMachine {
         out
     }
 
-    /// The commit (module documentation, ﾂｧ2.2 of the redesign). Enters Attack with the first
+    /// The commit (module documentation, §2.2 of the redesign). Enters Attack with the first
     /// side that passes every check; the lateral target is then the side's offset. A refusal is
     /// counted by its reason and does not start the dwell.
     fn try_attack(&mut self, i: &EngagementInput<'_>, opp: &PerceivedCar, v: f64, dwell: u64) {

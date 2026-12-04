@@ -899,6 +899,7 @@ impl Driver {
                 || pit_cmd.is_some()
                 || retire.is_some()
                 || near_hazard.is_some_and(|h| h.yellow),
+            scenario_move: pit_cmd.is_some() || retire.is_some(),
             view: &view,
             perceived: &perceived,
             track: obs.track,
