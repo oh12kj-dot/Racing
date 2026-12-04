@@ -1204,6 +1204,30 @@ struct GRun {
     anomalies: [u32; 4],
     /// The follower's decision and set-up decision tokens, with the ticks they held.
     why: std::collections::BTreeMap<String, u32>,
+    /// Amendment 3: the bumper gap in seconds of the follower's speed at the lead's braking onset (the
+    /// first tick with its brake input above `LEAD_ONSET_BRAKE` from `LEAD_ONSET_BEFORE_M` before the
+    /// zone): the bucket of the run. `None` when the lead never braked there.
+    onset_gap: Option<f64>,
+}
+
+/// The lead's brake input from which it is braking.
+const LEAD_ONSET_BRAKE: f64 = 0.10;
+/// The lead's onset is looked for from this far before the zone's braking point [m].
+const LEAD_ONSET_BEFORE_M: f64 = 120.0;
+/// Upper edges of the realised-gap buckets [s]; the last bucket is open.
+const GAP_BUCKETS: [f64; 4] = [0.15, 0.25, 0.35, 0.50];
+
+/// The bucket of a realised gap (`GAP_BUCKETS.len()` is the open one; `None` has no bucket).
+fn gap_bucket(g: Option<f64>) -> Option<usize> {
+    g.map(|g| GAP_BUCKETS.iter().position(|&e| g < e).unwrap_or(GAP_BUCKETS.len()))
+}
+
+fn bucket_label(b: usize) -> String {
+    match b {
+        0 => format!("<{:.2}", GAP_BUCKETS[0]),
+        b if b == GAP_BUCKETS.len() => format!(">={:.2}", GAP_BUCKETS[b - 1]),
+        b => format!("{:.2}-{:.2}", GAP_BUCKETS[b - 1], GAP_BUCKETS[b]),
+    }
 }
 
 fn g_run(c: &OwnCorner, gap: f64, seed: u64, ownership: bool) -> GRun {
@@ -1238,6 +1262,7 @@ fn g_run(c: &OwnCorner, gap: f64, seed: u64, ownership: bool) -> GRun {
         go_pred: None,
         anomalies: [0; 4],
         why: Default::default(),
+        onset_gap: None,
     };
     let start_s = c.on - own_back(c);
     let mut prog = [0.0f64; 2];
@@ -1312,6 +1337,15 @@ fn g_run(c: &OwnCorner, gap: f64, seed: u64, ownership: bool) -> GRun {
                 st.ownership.and_then(|o| o.dive).map(|o| (o.m_meet as f32, o.m_apex as f32)),
             );
         }
+        if out.onset_gap.is_none()
+            && tick >= 30
+            && w.vehicles()[0].coord.s > c.zone_start - LEAD_ONSET_BEFORE_M
+            && w.vehicles()[0].coord.s < c.apex_s
+            && w.driver(lead).unwrap().last_input().brake > LEAD_ONSET_BRAKE
+        {
+            let bumper = w.track().signed_delta_s(w.vehicles()[1].coord.s, w.vehicles()[0].coord.s) - len;
+            out.onset_gap = Some(bumper / w.vehicles()[1].vehicle.state().forward_speed().max(1.0));
+        }
         out.beyond.0 = out.beyond.0.max(beyond_limits(&w, 1));
         out.beyond.1 = out.beyond.1.max(beyond_limits(&w, 0));
         let d = w.track().signed_delta_s(w.vehicles()[0].coord.s, w.vehicles()[1].coord.s);
@@ -1372,10 +1406,11 @@ fn two_car_ownership() {
     let runs = parallel(&cases, |&(ci, gap, seed, m)| g_run(&corners[ci], gap, seed, m));
     for r in &runs {
         println!(
-            "GROW {} gap {:.2} seed {} own {} ended {} ahead {} contacts {} beyond_f {:.2} beyond_l {:.2} attacks {} setups {} refused {} go {} dive {} nogo {} giveup {} late {} aborts {} done {} min_gap {:.2} position_apex [{:.1}, {:.1}] dive_f {:.2} go_pred {:?} anomalies {:?}",
+            "GROW {} gap {:.2} seed {} own {} ended {} ahead {} contacts {} beyond_f {:.2} beyond_l {:.2} attacks {} setups {} refused {} go {} dive {} nogo {} giveup {} late {} aborts {} done {} min_gap {:.2} position_apex [{:.1}, {:.1}] dive_f {:.2} go_pred {:?} anomalies {:?} onset_gap {}",
             r.corner, r.gap, r.seed, r.ownership, r.ended, r.ahead, r.contacts, r.beyond.0, r.beyond.1,
             r.attacks, r.setups, r.refused, r.go, r.go_dive, r.no_go, r.give_up, r.give_up_late, r.aborts,
-            r.completions, r.min_gap, r.position.0, r.position.1, r.dive_scale, r.go_pred, r.anomalies
+            r.completions, r.min_gap, r.position.0, r.position.1, r.dive_scale, r.go_pred, r.anomalies,
+            r.onset_gap.map_or("none".to_owned(), |g| format!("{g:.3}"))
         );
         if own_env("OWN_WHY", "") == "1" {
             println!("GWHY {} gap {:.2} seed {} {:?}", r.corner, r.gap, r.seed, r.why);
@@ -1393,6 +1428,28 @@ fn two_car_ownership() {
                 let a = sel(&|r| (corner == "all" || r.corner == corner) && r.gap == gap && r.ended && r.ahead);
                 line += &format!(" | gap {gap:.2} ahead {a}/{n}");
             }
+            println!("{line}");
+        }
+        // Amendment 3: the passes by the realised gap at the lead's braking onset (the nominal gap is the
+        // spawn gap; the follower's gap law and the start-up move it). G2-1: the share ahead falls with
+        // the realised gap (pooled, the buckets with at least 10 runs) and is above 0 in the lowest bucket
+        // at the hairpin.
+        let nb = GAP_BUCKETS.len() + 1;
+        for corner in std::iter::once("all").chain(corners.iter().map(|c| c.name)) {
+            let mut line = format!("G2B own {m} {corner:8}");
+            let mut shares: Vec<(usize, f64)> = Vec::new();
+            for b in 0..nb {
+                let pick = |r: &&GRun| r.ownership == m && r.ended && (corner == "all" || r.corner == corner) && gap_bucket(r.onset_gap) == Some(b);
+                let n = runs.iter().filter(pick).count();
+                let a = runs.iter().filter(pick).filter(|r| r.ahead).count();
+                line += &format!(" | {} ahead {a}/{n}", bucket_label(b));
+                if n >= 10 {
+                    shares.push((b, a as f64 / n as f64));
+                }
+            }
+            let none = runs.iter().filter(|r| r.ownership == m && r.ended && (corner == "all" || r.corner == corner) && r.onset_gap.is_none()).count();
+            let falls = shares.windows(2).all(|p| p[1].1 <= p[0].1 + 1e-12) && shares.first().zip(shares.last()).is_none_or(|(f, l)| l.1 < f.1);
+            line += &format!(" | no onset {none} | buckets with >= 10 runs {} falling {falls}", shares.len());
             println!("{line}");
         }
         // Why the Position and Go checks refused: the follower's set-up decision and ownership phase,

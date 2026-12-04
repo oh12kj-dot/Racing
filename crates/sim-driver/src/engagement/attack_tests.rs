@@ -1673,7 +1673,7 @@ use crate::ownership::Ownership;
 const OWN_TEST_SIGMA: f64 = 2.0;
 
 fn pred(m_meet: f64, m_apex: f64) -> Option<Ownership> {
-    Some(Ownership { m_meet, m_apex, sigma: OWN_TEST_SIGMA })
+    Some(Ownership { m_meet, m_apex, sigma: OWN_TEST_SIGMA, entry_in_path: false })
 }
 
 impl Fx {
@@ -1822,6 +1822,35 @@ fn go_needs_the_threshold_z_sigma_and_the_dive_only_when_normal_does_not_own() {
     assert_eq!(r.m.status().counters.ownership_go, 0);
 }
 
+/// A prediction whose paths were already closer than `reach` when the cars entered the window.
+fn pred_in_path(m_meet: f64, m_apex: f64) -> Option<Ownership> {
+    pred(m_meet, m_apex).map(|o| Ownership { entry_in_path: true, ..o })
+}
+
+#[test]
+fn a_dive_in_the_opponents_path_at_the_window_entry_is_no_go_offset_insufficient() {
+    // Amendment 3: however large `M` is, a prediction in path at the entry is not owned.
+    let fx = Fx::new();
+    let s = fx.onset_station(2.0, 14.0, 0);
+    let (mut r, sc) = own_run(&fx, true, OwnPhase::Pending, s, 12.0);
+    hold(&mut r, pred_in_path(9.0, 9.0), pred_in_path(9.0, 9.0), pred(-9.0, -9.0));
+    r.step(&sc);
+    assert_eq!(own_of(&r), OwnPhase::NoGo);
+    let c = r.m.status().counters;
+    assert_eq!((c.ownership_go, c.ownership_no_go, c.ownership_offset_insufficient), (0, 1, 1));
+    // The same numbers with the paths falling into conflict inside the window: Go.
+    let (mut r, sc) = own_run(&fx, true, OwnPhase::Pending, s, 12.0);
+    hold(&mut r, pred(9.0, 9.0), pred(9.0, 9.0), pred(-9.0, -9.0));
+    r.step(&sc);
+    assert_eq!(own_of(&r).label(), "go");
+    assert_eq!(r.m.status().counters.ownership_offset_insufficient, 0);
+    // A no-Go for the plain reason (`M` too small) is not counted as an insufficient offset.
+    let (mut r, sc) = own_run(&fx, true, OwnPhase::Pending, s, 12.0);
+    hold(&mut r, pred(-9.0, -9.0), pred(-9.0, -9.0), pred(-9.0, -9.0));
+    r.step(&sc);
+    assert_eq!(r.m.status().counters.ownership_offset_insufficient, 0);
+}
+
 #[test]
 fn the_dive_brakes_at_the_baked_limit_of_its_zone_and_at_one_without_an_entry() {
     let fx = Fx::new();
@@ -1854,8 +1883,10 @@ fn the_real_prediction_gives_go_for_a_close_follower_and_no_go_for_a_far_one() {
             for k in 0..30 {
                 let ds = 4.0 + f64::from(k);
                 let (mut r, mut sc) = own_run(&fx, true, OwnPhase::Pending, s, ds);
-                // The lead is slower than the ego (the closing that made the attack).
+                // The lead is slower than the ego (the closing that made the attack); the ego holds the
+                // set-up line (Amendment 3: a car on the lead's own line is in its path at the entry).
                 sc.cars[0].3 = V - closing;
+                sc.lateral = held(&fx, &sc, 3.0 * fx.inside_sign(s));
                 r.step(&sc);
                 let t = r.m.own_last.expect("the prediction ran");
                 let z = 1.0 - sc.risk;
@@ -2124,7 +2155,9 @@ fn position_commits_a_set_up_attack_only_where_the_dive_is_predicted_to_own_the_
                     // Refused for the ownership alone: the same scene committed without it.
                     refused += 1;
                     assert!(c.ownership_refused > 0, "s {s} ds {ds} closing {closing}");
-                    assert_eq!(r.m.status().setup_decision, "no_ownership");
+                    let why = r.m.status().setup_decision;
+                    assert!(matches!(why, "no_ownership" | "offset_insufficient"), "{why}");
+                    assert_eq!(c.ownership_offset_insufficient > 0, why == "offset_insufficient");
                     assert!(r.m.attack.is_none());
                 }
             }

@@ -275,3 +275,139 @@ fn the_dive_plan_follows_its_zones_baked_factor() {
     assert_eq!(get(1.30, OwnPlan::Normal), get(1.00, OwnPlan::Normal), "the Normal plan ignores the factor");
     assert_eq!(get(1.30, OwnPlan::Full), get(1.00, OwnPlan::Full), "the Full plan ignores the factor");
 }
+
+// ------------------------------------------------------------ Amendment 3: the meet rule
+
+use crate::planner::OffsetPath;
+
+/// The prediction for an ego `ds` behind a car that is `lat` m to the side of the reference line at its
+/// station, the ego on `path` (the reference line without one).
+#[allow(clippy::too_many_arguments)]
+fn predict_lat(
+    fx: &Fx,
+    model: &LeadModel,
+    s: f64,
+    v: f64,
+    ds: f64,
+    lat: f64,
+    path: Option<LateralPath>,
+    plan: OwnPlan,
+) -> Option<Ownership> {
+    let pred = PredictCtx {
+        model,
+        profile: &fx.profile,
+        envelope: &fx.envelope,
+        trajectory: &fx.trajectory,
+    };
+    let mut car = opp_car(ds, v);
+    car.t = fx.trajectory.t_at(fx.track.wrap_s(s + ds)) + lat;
+    ownership_prediction(
+        &OwnInput {
+            track: &fx.track,
+            corridor: &fx.corridor,
+            pred: &pred,
+            ego: OwnEgo { dive_f: 1.15, ..ego_params() },
+            ego_s: s,
+            ego_v: v,
+            ego_half_length: HL,
+            ego_half_width: HW,
+            path: path.as_ref(),
+            opp: &car,
+        },
+        plan,
+    )
+}
+
+/// The first centre gap (m) from which the Dive plan, at the speed of the opponent, closes inside the
+/// window (found as the first gap at which two paths in the same place give `entry_in_path`).
+fn gap_that_enters_the_window(fx: &Fx, model: &LeadModel, s0: f64, v: f64) -> f64 {
+    (8..40)
+        .map(f64::from)
+        .find(|&ds| {
+            predict_lat(fx, model, s0, v, ds, 0.0, None, OwnPlan::Dive).is_some_and(|o| o.entry_in_path)
+        })
+        .expect("a gap from which the dive closes into the window")
+}
+
+#[test]
+fn a_separation_already_below_reach_at_the_window_entry_is_in_path() {
+    let fx = Fx::new();
+    let model = LeadModel::new();
+    let s0 = fx.before_zone(200.0, 400.0);
+    let v = fx.profile.v_at(s0) * 0.97;
+    let ds = gap_that_enters_the_window(&fx, &model, s0, v);
+    let o = predict_lat(&fx, &model, s0, v, ds, 0.0, None, OwnPlan::Dive).unwrap();
+    assert!(o.entry_in_path, "{o:?}");
+    // In path: whatever `M` is, the prediction does not own the corner.
+    assert!(!o.at_least(-1.0e6), "{o:?}");
+    // The same cars far apart never enter the window: no meet at all, `m_meet = m_apex`.
+    let far = predict_lat(&fx, &model, s0, v, 60.0, 0.0, None, OwnPlan::Dive).unwrap();
+    assert!(!far.entry_in_path && far.m_meet == far.m_apex, "{far:?}");
+    // Clear of the lead's path (5 m beside it): in the window, but never closer than `reach`.
+    let clear = predict_lat(&fx, &model, s0, v, ds, 5.0, None, OwnPlan::Dive).unwrap();
+    assert!(!clear.entry_in_path && clear.m_meet == clear.m_apex, "{clear:?}");
+}
+
+#[test]
+fn a_separation_that_falls_below_reach_inside_the_window_is_a_meet() {
+    let fx = Fx::new();
+    let model = LeadModel::new();
+    let s0 = fx.before_zone(200.0, 400.0);
+    let v = fx.profile.v_at(s0) * 0.97;
+    let ds = gap_that_enters_the_window(&fx, &model, s0, v);
+    // The ego's own trajectory, to put the offset ramp inside the window: it starts 3.5 m clear of
+    // the opponent's line and ends on it, from a station a few steps after the window's entry.
+    let pred = PredictCtx {
+        model: &model,
+        profile: &fx.profile,
+        envelope: &fx.envelope,
+        trajectory: &fx.trajectory,
+    };
+    let car = opp_car(ds, v);
+    let inp = OwnInput {
+        track: &fx.track,
+        corridor: &fx.corridor,
+        pred: &pred,
+        ego: OwnEgo { dive_f: 1.15, ..ego_params() },
+        ego_s: s0,
+        ego_v: v,
+        ego_half_length: HL,
+        ego_half_width: HW,
+        path: None,
+        opp: &car,
+    };
+    let x_ego = EgoLong::new(&inp, OwnPlan::Dive).trajectory(v, OWN_STEPS);
+    let x_opp = mirror_trajectory_long(&pred, &fx.track, fx.track.wrap_s(s0 + ds), v, 1.0, K_C, 0.0, OWN_STEPS);
+    let sum_hl = 2.0 * HL;
+    let k_in = (0..=OWN_STEPS)
+        .find(|&k| (ds + x_opp[k] - x_ego[k]).abs() < sum_hl + COMPLETE_MARGIN_M)
+        .expect("the window is entered");
+    // The ramp starts three steps after the entry, over 100 m (gentle: a steep ramp slows the plan): the entry has the full 3.5 m.
+    let start_s = fx.track.wrap_s(s0 + x_ego[k_in + 3]);
+    let ramp = LateralPath::Offset(OffsetPath { start_s, start_offset: 3.5, target: 0.0, l_trans: 100.0 });
+    let falling = predict_lat(&fx, &model, s0, v, ds, 0.0, Some(ramp), OwnPlan::Dive).unwrap();
+    assert!(!falling.entry_in_path, "{falling:?}");
+    assert!(falling.m_meet < falling.m_apex, "the meet is inside the window, before the apex: {falling:?}");
+    // The same ramp, already complete at the entry: in path at the entry.
+    let done = LateralPath::Offset(OffsetPath { start_s: fx.track.wrap_s(s0 - 100.0), start_offset: 3.5, target: 0.0, l_trans: 100.0 });
+    let in_path = predict_lat(&fx, &model, s0, v, ds, 0.0, Some(done), OwnPlan::Dive).unwrap();
+    assert!(in_path.entry_in_path, "{in_path:?}");
+    // The meet of the falling case is where the in-path case starts: `M` is the same function of the step.
+    assert!(falling.m_meet >= in_path.m_meet - 1e-9, "{falling:?} {in_path:?}");
+}
+
+#[test]
+fn the_set_up_offset_adds_the_clearance_and_stays_inside_the_corridor() {
+    // `attack_offset` is `t_shift + sign (reach + OFFSET_CLEAR_EXTRA_M)`.
+    let fx = Fx::new();
+    let s = fx.before_zone(200.0, 400.0);
+    let reach = 2.0 * HW + SIDE_CLEARANCE_M;
+    let t_lead = fx.trajectory.t_at(s) + 0.2;
+    for sign in [1.0, -1.0] {
+        let plain = crate::attack::attack_offset(&fx.trajectory, &fx.track, s, t_lead, sign, reach);
+        let wide = crate::attack::attack_offset(&fx.trajectory, &fx.track, s, t_lead, sign, reach + OFFSET_CLEAR_EXTRA_M);
+        assert!((wide - plain - sign * OFFSET_CLEAR_EXTRA_M).abs() < 1e-12);
+        assert!((sign * wide - (sign * 0.2 + reach + 0.3)).abs() < 1e-9, "{wide}");
+    }
+    assert_eq!(OFFSET_CLEAR_EXTRA_M, 0.3);
+}

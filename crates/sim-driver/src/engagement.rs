@@ -266,6 +266,15 @@ pub struct EngagementCounters {
     pub ownership_give_up: u32,
     /// Overtaking v3 G2: of those, after the point of no return.
     pub ownership_give_up_late: u32,
+    /// Overtaking v3 G2 Amendment 3: Position refusals and no-Go decisions whose dive prediction was
+    /// in the opponent's path at the window's entry (`offset_insufficient`).
+    pub ownership_offset_insufficient: u32,
+    /// Overtaking v3 G1: concessions made as a defender (the corner given to a follower on the inside).
+    pub concede: u32,
+    /// Overtaking v3 G1: concessions released before the exit (the follower predicted behind, or lost).
+    pub concede_released: u32,
+    /// Overtaking v3 G1: candidates (a follower clear on the inside in the window) not given the corner.
+    pub no_concede: u32,
     /// Ticks on which this driver, as a defender, held a room obligation (B2).
     pub room_obligation_ticks: u32,
     /// Ticks on which the body-aware limit bound overrode the room obligation (B2).
@@ -1759,8 +1768,17 @@ impl EngagementMachine {
         let (_, opp_hw) = projected_half_extents(opp.half_length, opp.half_width, opp.yaw_rel);
         let required = env.ego_half_width + opp_hw + SIDE_CLEARANCE_M;
         let s_lead = track.wrap_s(s + opp.ds);
-        let offset = attack_offset(env.trajectory, track, s_lead, opp.t, sign, required);
+        // Amendment 3 (ownership on): the attacker lines up clear of the lead's body, `reach` and
+        // 0.3 m beyond the lead's present shift, at least `I_INSIDE_OFFSET_M`, inside the corridor.
+        let extra = if self.ownership { ownership::OFFSET_CLEAR_EXTRA_M } else { 0.0 };
+        let offset = attack_offset(env.trajectory, track, s_lead, opp.t, sign, required + extra);
         let offset = sign * (sign * offset).max(I_INSIDE_OFFSET_M);
+        let offset = if self.ownership {
+            let t_ref = env.trajectory.t_at(s_lead);
+            clamp_target(env.corridor, Some(env.ego_half_width), s_lead, t_ref + offset) - t_ref
+        } else {
+            offset
+        };
         let l_att = offset_transition_length(offset - q_hold, v, env.reaction_time, env.envelope);
         // 6.45: the window is time-only, `T_SETUP_MIN_S v <= d_start` (the move may still be under
         // way at the braking point; TI judges the outcome).
@@ -1872,6 +1890,14 @@ impl EngagementMachine {
                 OwnPlan::Dive,
             );
             self.own_position = position.map(|o| (o.m_meet, o.m_apex));
+            if position.is_some_and(|o| o.entry_in_path) {
+                // Amendment 3: the paths are already in conflict when the cars close in.
+                self.setup_decision = "offset_insufficient";
+                self.counters.ownership_refused = self.counters.ownership_refused.saturating_add(1);
+                self.counters.ownership_offset_insufficient =
+                    self.counters.ownership_offset_insufficient.saturating_add(1);
+                return false;
+            }
             let owns = position.is_some_and(|o| o.m_apex >= 0.0);
             if !owns {
                 self.setup_decision = "no_ownership";
@@ -2137,6 +2163,12 @@ impl EngagementMachine {
                         }
                         _ => {
                             // No Go: `v_X` is armed at once; the existing aborts end the attack.
+                            if t.normal.is_some_and(|o| o.entry_in_path)
+                                || t.dive.is_some_and(|o| o.entry_in_path)
+                            {
+                                self.counters.ownership_offset_insufficient =
+                                    self.counters.ownership_offset_insufficient.saturating_add(1);
+                            }
                             st.armed = true;
                             self.counters.ownership_no_go =
                                 self.counters.ownership_no_go.saturating_add(1);

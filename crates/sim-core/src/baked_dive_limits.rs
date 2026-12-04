@@ -10,6 +10,21 @@ use sim_driver::DiveLimits;
 use sim_track::Track;
 use sim_vehicle::{CombinedSlip, VehicleParams};
 
+/// Caps on the baked value of a zone (G2 amendment 3 of `docs/overtaking-v3-g2.md`), kept here above the
+/// bake marker so a re-bake does not remove them: `(first key, last key, cap)`. Zone keys are the braking
+/// point on the 5 m grid. T3 (braking point about 1770-1800 m, keys 350-366): the baked 1.30 is the top of
+/// the bake's search range, not a measured limit, so the Dive uses 1.15 (the prototype's value) there until a
+/// re-bake with a higher range finds the real limit. The other zones are untouched.
+pub(crate) const ZONE_CAPS: &[(i64, i64, f64)] = &[(350, 366, 1.15)];
+
+/// The factor of the zone `key` after the caps of [`ZONE_CAPS`].
+pub(crate) fn capped(key: i64, factor: f64) -> f64 {
+    ZONE_CAPS
+        .iter()
+        .filter(|c| (c.0..=c.1).contains(&key))
+        .fold(factor, |f, c| f.min(c.2))
+}
+
 /// The baked limits of one track, spec, tyre mode and line.
 pub(crate) struct BakedDiveLimits {
     /// [`track_hash`].
@@ -62,7 +77,7 @@ fn dive_limits_in(
 ) -> Result<DiveLimits, String> {
     let e = lookup(entries, track_hash(track), spec_hash(params), tyre_hash(mode), line_hash(line, track))
         .map_err(|m| format!("{m} ({})", params.name))?;
-    Ok(DiveLimits::new(e.zones.to_vec()))
+    Ok(DiveLimits::new(e.zones.iter().map(|&(k, f)| (k, capped(k, f))).collect()))
 }
 
 #[cfg(test)]
@@ -118,6 +133,31 @@ mod tests {
                 .unwrap_or_else(|e| panic!("spec {k}: {e}"));
             assert!(!l.entries().is_empty(), "spec {k} has no heavy zone");
             assert!(l.entries().iter().all(|e| (1.0..=1.3).contains(&e.1)), "spec {k}: {:?}", l.entries());
+        }
+    }
+
+    /// Amendment 3: T3 is capped at 1.15 (its baked 1.30 is the top of the bake's range); the other zones
+    /// keep their baked values, and a cap never raises a value.
+    #[test]
+    fn the_t3_zone_is_capped_and_the_others_are_not() {
+        assert_eq!(capped(358, 1.30), 1.15);
+        assert_eq!(capped(354, 1.30), 1.15);
+        assert_eq!(capped(358, 1.05), 1.05, "a cap never raises a value");
+        assert_eq!(capped(276, 1.29), 1.29, "T2");
+        assert_eq!(capped(633, 1.00), 1.00, "hairpin");
+        let track = aoyama();
+        for k in 0..crate::variants::VARIANT_COUNT {
+            let p = crate::variants::variant_params(k);
+            let line = RacingLine::generate_optimal(&track, &p, RacingLine::DEFAULT_STEP_M).expect("baked line");
+            let l = dive_limits(&track, &p, CombinedSlip::Similarity, &line).unwrap();
+            for &(key, f) in l.entries() {
+                if (350..=366).contains(&key) {
+                    assert_eq!(f, 1.15, "spec {k} key {key}");
+                } else {
+                    assert!(f <= 1.30);
+                }
+            }
+            assert!(l.entries().iter().any(|e| (350..=366).contains(&e.0)), "spec {k} has a T3 zone");
         }
     }
 

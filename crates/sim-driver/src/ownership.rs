@@ -71,6 +71,9 @@ pub fn own_correction_m(plan: OwnPlan, v_a: f64) -> f64 {
 pub fn own_sigma_m(v_a: f64) -> f64 {
     OWN_SIGMA_BASE_M + OWN_SIGMA_SLOPE * (OWN_CORR_V_REF_MPS - v_a).max(0.0)
 }
+/// Amendment 3 of `docs/overtaking-v3-g2.md`: the set-up offset leaves this much more than `reach`
+/// (the half widths and the side clearance) between the attacker's path and the lead's [m].
+pub const OFFSET_CLEAR_EXTRA_M: f64 = 0.3;
 /// Ego evaluations are repeated at most every this many ticks; in between the last is held.
 pub const OWN_EVAL_TICKS: u64 = 6;
 /// Point of no return: the attacker braking as hard as it can from now still has the meet at or
@@ -89,12 +92,16 @@ pub struct Ownership {
     pub m_apex: f64,
     /// The standard deviation of the prediction at this apex [m] ([`own_sigma_m`]).
     pub sigma: f64,
+    /// Amendment 3: the paths were already closer than `reach` at the first step inside the window
+    /// (`offset_insufficient`): the attacker is in the opponent's path when it closes in, so the
+    /// corner is not owned by its offset whatever `M` says. `m_meet` is `M` at that step.
+    pub entry_in_path: bool,
 }
 
 impl Ownership {
-    /// Both at least `threshold`.
+    /// Both at least `threshold`, and the paths not already in conflict at the window's entry.
     pub fn at_least(&self, threshold: f64) -> bool {
-        self.m_meet >= threshold && self.m_apex >= threshold
+        !self.entry_in_path && self.m_meet >= threshold && self.m_apex >= threshold
     }
 }
 
@@ -418,10 +425,12 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
     let t_shift = opp.t - pred.trajectory.t_at(s_opp);
     let reach = inp.ego_half_width + opp_hw + SIDE_CLEARANCE_M;
     let m_at = |k: usize| thr - (opp.ds + x_opp[k] - x_ego[k]);
-    let meets = |k: usize| {
+    // Whether the cars are longitudinally inside the window at step `k`, and the separation of
+    // the two paths at their own stations there.
+    let probe = |k: usize| {
         let ds = opp.ds + x_opp[k] - x_ego[k];
         if ds.abs() >= sum_hl + COMPLETE_MARGIN_M {
-            return false;
+            return (false, f64::INFINITY);
         }
         let s_e = track.wrap_s(ego_s + x_ego[k]);
         let s_o = track.wrap_s(s_opp + x_opp[k]);
@@ -435,11 +444,28 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
         let t_o = inp
             .corridor
             .clamp_limits(s_o, pred.trajectory.t_at(s_o) + t_shift);
-        (t_e - t_o).abs() < reach
+        (true, (t_e - t_o).abs())
     };
 
+    // The meet (Amendment 3): the first step inside the window at which the separation **falls**
+    // below `reach`. A separation already below `reach` at the entry is in-path: no meet to be
+    // won by an offset (`entry_in_path`), `m_meet` is `M` at that step.
     let mut m_meet: Option<f64> = None;
+    let mut entry_in_path = false;
+    let (mut was_inside, mut was_sep) = (false, f64::INFINITY);
     for k in 0..=OWN_STEPS {
+        let (inside, sep) = probe(k);
+        if m_meet.is_none() && inside {
+            if !was_inside {
+                if sep < reach {
+                    entry_in_path = true;
+                    m_meet = Some(m_at(k));
+                }
+            } else if was_sep >= reach && sep < reach {
+                m_meet = Some(m_at(k));
+            }
+        }
+        (was_inside, was_sep) = (inside, sep);
         // The first car at the apex: interpolate inside the step.
         let ego_there = x_ego[k] >= d_apex_ego;
         let opp_there = x_opp[k] >= d_apex_opp;
@@ -461,19 +487,14 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
                 let f = if f.is_finite() { f } else { 1.0 };
                 m_at(k - 1) + f * (m_at(k) - m_at(k - 1))
             };
-            if m_meet.is_none() && meets(k) {
-                m_meet = Some(m_at(k));
-            }
             // Amendment 1: the correction for the attacker's speed above its plan in the slow part.
             let corr = own_correction_m(plan, v_a);
             return Some(Ownership {
                 m_meet: m_meet.unwrap_or(m_apex) + corr,
                 m_apex: m_apex + corr,
                 sigma: own_sigma_m(v_a),
+                entry_in_path,
             });
-        }
-        if m_meet.is_none() && meets(k) {
-            m_meet = Some(m_at(k));
         }
     }
     None
