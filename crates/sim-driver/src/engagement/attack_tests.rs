@@ -2116,3 +2116,25 @@ fn the_ownership_switch_is_off_by_default_and_not_part_of_the_coupled_switch() {
     assert!(!AttackOptions::coupled(true).ownership);
     assert!(!AttackOptions::coupled(false).ownership);
 }
+
+#[test]
+fn the_go_is_decided_before_the_turn_in_abort_can_end_the_attack() {
+    let fx = Fx::new();
+    // Far from the braking onset, but the lead has passed its turn-in station.
+    let early = fx.onset_station(200.0, 260.0, 0);
+    let good = pred(3.0, 3.0);
+    let (mut r, sc) = own_run(&fx, true, OwnPhase::Pending, early, 12.0);
+    r.m.attack.as_mut().unwrap().s_d = fx.track.wrap_s(early - 20.0);
+    hold(&mut r, good, good, good);
+    r.step(&sc);
+    assert_eq!(own_of(&r).label(), "go", "decided at the turn-in, not at the onset");
+    assert_eq!(r.phase(), Some(EngagementPhase::Attack), "the turn-in abort is waived by the Go");
+    // A no-Go at that moment lets the abort end the attack, as before.
+    let bad = pred(-3.0, -3.0);
+    let (mut r, sc) = own_run(&fx, true, OwnPhase::Pending, early, 12.0);
+    r.m.attack.as_mut().unwrap().s_d = fx.track.wrap_s(early - 20.0);
+    hold(&mut r, bad, bad, bad);
+    r.step(&sc);
+    assert_eq!(own_of(&r), OwnPhase::NoGo);
+    assert_eq!(r.m.status().decision, "abort_turn_in");
+}

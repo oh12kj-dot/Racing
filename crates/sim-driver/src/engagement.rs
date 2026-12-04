@@ -353,6 +353,9 @@ pub struct EngagementStatus {
     /// Overtaking v3 G2: where the current set-up attack is in the ownership logic (`None` outside
     /// an attack).
     pub own_phase: Option<OwnPhase>,
+    /// Overtaking v3 G2: the Dive plan's `(m_meet, m_apex)` of the latest Position check (the set-up
+    /// commit), refused or not.
+    pub own_position: Option<(f64, f64)>,
 }
 
 /// Where a set-up attack is in the ownership logic of G2 (`docs/overtaking-v3-g2.md`).
@@ -763,6 +766,8 @@ pub(crate) struct EngagementMachine {
     own_waiver: Option<u32>,
     /// The planner brakes at its late-braking cap this tick (the dive).
     own_dive: bool,
+    /// The latest Position check: the Dive plan's `(m_meet, m_apex)`.
+    own_position: Option<(f64, f64)>,
 }
 
 impl EngagementMachine {
@@ -799,7 +804,19 @@ impl EngagementMachine {
             ownership: false,
             own_waiver: None,
             own_dive: false,
+            own_position: None,
         }
+    }
+
+    /// Test hook (overtaking v3 G2 rows): the machine is in Pressure on `opponent`, entered long ago.
+    pub(crate) fn force_pressure_for_tests(&mut self, opponent: u32) {
+        self.belief = Some(EngagementBelief {
+            role: EngagementRole::Attacker,
+            opponent,
+            phase: EngagementPhase::Pressure,
+            phase_entered_at: 0,
+        });
+        self.follow = Some((opponent, 0));
     }
 
     /// Overtaking v3 G2: the ownership switch.
@@ -865,6 +882,7 @@ impl EngagementMachine {
             a_str: self.a_str(),
             ownership: self.own_last,
             own_phase: self.attack.map(|a| a.own),
+            own_position: self.own_position,
         }
     }
 
@@ -1820,7 +1838,7 @@ impl EngagementMachine {
         // Overtaking v3 G2 step 1 (Position): the dive must be predicted to own the apex.
         let own = if self.ownership {
             let lateral = LateralPath::Offset(path);
-            let owns = ownership::ownership_prediction(
+            let position = ownership::ownership_prediction(
                 &OwnInput {
                     track,
                     corridor: env.corridor,
@@ -1834,8 +1852,9 @@ impl EngagementMachine {
                     opp,
                 },
                 OwnPlan::Dive,
-            )
-            .is_some_and(|o| o.m_apex >= 0.0);
+            );
+            self.own_position = position.map(|o| (o.m_meet, o.m_apex));
+            let owns = position.is_some_and(|o| o.m_apex >= 0.0);
             if !owns {
                 self.setup_decision = "no_ownership";
                 self.counters.ownership_refused = self.counters.ownership_refused.saturating_add(1);
@@ -2060,15 +2079,24 @@ impl EngagementMachine {
             let past = |a: f64| track.signed_delta_s(s, a) <= 0.0
                 || track.signed_delta_s(track.wrap_s(s + ds), a) <= 0.0;
             let body_overlap = ds.abs() < sum_hl && lateral_gap < env.ego_half_width + opp_hw;
+            // The Go decision is taken at the ego's braking onset, or before it when the turn-in abort
+            // is due: the lead is ahead of the ego, so it reaches its turn-in station earlier than the
+            // ego reaches its own braking onset, and an abort that comes first would leave no Go
+            // ever (found in the G2 rows: every attack ended at the turn-in with the decision pending).
+            let ti_due = !st.m_seen && !m_now && {
+                let d_sd = track.signed_delta_s(track.wrap_s(s + ds), st.s_d);
+                d_sd <= 0.0
+            };
             match st.own {
                 OwnPhase::Pending
-                    if ownership::at_braking_onset(
-                        track,
-                        i.speed_profile,
-                        s,
-                        i.perceived.speed,
-                        env.reaction_time,
-                    ) =>
+                    if ti_due
+                        || ownership::at_braking_onset(
+                            track,
+                            i.speed_profile,
+                            s,
+                            i.perceived.speed,
+                            env.reaction_time,
+                        ) =>
                 {
                     let z = 1.0 - env.risk;
                     let meets = |o: Option<ownership::Ownership>| {

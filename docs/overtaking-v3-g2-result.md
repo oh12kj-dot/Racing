@@ -210,3 +210,76 @@ warm-up lap, and the free replay is about 30 m short). The criterion `|median| <
 | all | Normal / Dive | -0.07 / -0.20 | -0.15 / -0.43 | 3.10 / 3.79 | yes |
 
 The fit holds: no re-fit. The original 0.3 m row stays failing at T3 (0.42 / 0.61) by the user decision.
+
+## G2 behaviour (steps B and C, 2026-12-05)
+
+Code (commits in `git log`): `AttackOptions::ownership`, `World::set_dive_ownership_enabled`, `PB2_OWNERSHIP=1`; Position, Go, dive braking,
+waivers against the opponent only, give-up with the point of no return, counters and trace fields (`go / nogo / giveup / refused`,
+last `(m_meet, m_apex)`). Unit tests for each step in `engagement/attack_tests.rs` and `ownership/tests.rs`.
+Three small test hooks (not in a production path): `Driver::force_pressure_for_tests`, `clear_anomalies_for_tests` (`LeadModel::clear_anomalies`),
+and `OwnTelemetry`/`own_position` read-outs. Row harness: `two_car_ownership` in `crates/sim-core/tests/overtaking_placed.rs`
+(`OWN_SEEDS`, `OWN_ONLY`; both modes run by default; log `target/g2/rows1.stdout`).
+
+One fix found while building the harness (a bug, not a retune): the Go decision waited for the ego's braking onset, but the
+lead's turn-in station comes first and the existing TI abort ended the attack before any Go. With ownership on, the Go is now
+also due when the ego's front axle is at the lead's turn-in station and M has not been seen (`ti_due`). Ownership off is untouched.
+
+### Rows G2-1 .. G2-3 (20 seeds x 3 corners x 4 gaps = 240 runs per mode)
+
+| gap [s] | ownership on, follower ahead 300 m after the apex | ownership off |
+|---|---|---|
+| 0.10 | 0 / 60 | 0 / 60 |
+| 0.20 | 0 / 60 | 0 / 60 |
+| 0.30 | 0 / 60 | 0 / 60 |
+| 0.40 | 0 / 60 | 0 / 60 |
+
+Per corner (T2, T3, hairpin) the share is 0/20 at every gap in both modes.
+
+- **G2-1: FAIL.** No run ends with the follower ahead, so there is no fall with the gap and nothing at 0.10 s at the hairpin.
+- **G2-2: FAIL as registered.** Contact episodes 1 in 0 passes (per pass undefined, the row needs at most 0.09). Runs with a Go: 0 (so no
+  excursion in a Go run, trivially). Runs with an excursion: 15 with ownership on (deep > 1 m: 1), 24 off (deep > 1 m: 5).
+- **G2-3: PASS, vacuous.** Off 0 ahead, on 0 ahead.
+- Ownership-on counters over the 240 runs: attacks 46, set-ups 10, refusals 4046 ticks (`no_ownership`), Go 0, no-Go 10, give-up 0, aborts 11.
+  Ownership off: attacks 96, set-ups 96, Go 0, aborts 96 (every set-up ends in the existing abort; the baseline here also has 0 passes).
+
+What the smoke runs showed (evidence, not a fix): at T2 the Position check refuses or the Go is a no-Go; at T3 `m_apex(Dive)` is
+negative in every committed attempt (-2 to -10 m); at the hairpin no set-up ever reaches a commit in the 160 m approach, so
+the prediction is never evaluated. The contract's `on - 65 m` start gives a braking point under 1 s ahead at 65 m/s, below the
+set-up window (2.5-3.5 s), so no set-up is possible from there. No bug was shown for these, so the stop rule's single fix was not used on them.
+
+Harness deviations from the contract: the follower starts at the straight start before the set-up window, not at `on - 65 m`, for T3 and
+the hairpin (starting in the corner gave 90 m excursions); the Pressure hook is applied from tick 5 once a lead is seen, and the
+lead's anomaly latch caused by the rolling spawn is cleared at tick 30 (it blocked every prediction for about 2 s).
+
+### G2-4: races 1, 3, 10, 12, 93600 ticks, PB2_FOUNDATION=1 PB2_ATTACK=1 PB2_FLATOUT=1, ownership off / on
+
+| race | attacks | overtakes | pair incidents | attack episodes with a contact | contact ticks [start, rear, side, other] | excursion episodes (car-ticks beyond 1 m) | Go / no-Go / give-up |
+|---|---|---|---|---|---|---|---|
+| 1 off | 53 | 0 | 0 | 0 | [0,0,0,0] | 2 (52) | - |
+| 1 on | 50 | 0 | 0 | 0 | [0,0,0,0] | 2 (45) | 2 / 16 / 2 |
+| 3 off | 56 | 0 | 0 | 0 | [0,0,0,0] | 5 (2134) | - |
+| 3 on | 55 | 1 | 3 | 0 | [0,0,0,0] | 4 (779) | 1 / 15 / 1 |
+| 10 off | 28 | 2 | 3 | 2 | [0,19,43,0] | 6 (1820) | - |
+| 10 on | 28 | 2 | 5 | 2 | [0,16,43,7] | 6 (1820) | 3 / 4 / 1 |
+| 12 off | 56 | 0 | 7 | 4 | [0,7,8,10] | 2 (73) | - |
+| 12 on | 46 | 3 | 6 | 2 | [0,0,30,15] | 4 (289) | 2 / 6 / 0 |
+| total off | 193 | 2 | 10 | 6 | 87 | 15 (4079) | - |
+| total on | 179 | 6 | 14 | 4 | 111 | 16 (2933) | 8 / 41 / 4 |
+
+- **G2-4: FAIL on the strict reading.** Pair incidents 14 against 10 and contact ticks 111 against 87 are above the off run;
+  attack episodes with a contact (4 against 6), excursion car-ticks (2933 against 4079) are below. Excursion episodes 16 against 15.
+  Passes (overtakes) 6 against 2. Race 1 and 3 attacks-on-ownership-off digests below are unchanged. The "refused" column of the trace stays 0
+  (the trace prints the Go counters, the refusal count is in the row harness only).
+- Criteria 6 and 13 of the runner fail in all eight runs: the 26-min cut leaves every stop open (pre-existing for these runs, not caused by G2).
+
+### Bits and tests
+
+- Attacks off, 15000 ticks, race 1 (no FLATOUT): `0x3101e77ebe400a2b`, identical. Attacks on, PB2_FOUNDATION=1, ownership off, race 3: `0xafdc90af8795acc2`, identical.
+- Re-run after the final code: both digests identical (attacks off race 1 `0x3101e77ebe400a2b`; attacks on, ownership off, race 3 `0xafdc90af8795acc2`); `pb2_session_equivalence` ok.
+- `python -I tools/test-fast.py`: ALL PASSED (919 passed, 0 failed, 133 ignored).
+
+### Open risks
+
+- G2-1 and G2-2 fail as registered; G2-4 fails on pair incidents (14 against 10) and contact ticks (111 against 87) while attack episodes with a contact and excursion car-ticks fall.
+- In the row harness every committed T3 attempt has `m_apex(Dive) < 0`, T2 mostly no-Go, and the hairpin never reaches a commit from the 160 m approach. The cause (prediction, plan limit, or the harness start) is not separated by evidence yet. Next discriminating check: log `(m_meet, m_apex)` for the Normal and Dive plans at the first Position test per run, against the realised `M` at the apex, at T3.
+- In races the ownership switch gives 8 Go, 41 no-Go and 4 give-up (a Go ends in a give-up in 4 of 8), and 6 overtakes against 2; the sample is small.

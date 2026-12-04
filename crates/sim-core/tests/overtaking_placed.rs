@@ -697,6 +697,8 @@ fn line_deviation() {
 
 const OWN_CORNERS: [(&str, f64, f64); 3] =
     [("T2", 1230.0, 1500.0), ("T3", 1690.0, 1905.0), ("hairpin", 3040.0, 3315.0)];
+/// The start of the straight before each corner of [`OWN_CORNERS`] (the G2 rows must not start in a corner).
+const OWN_STRAIGHT_START: [f64; 3] = [650.0, 1500.0, 2880.0];
 const OWN_GAPS: [f64; 4] = [0.10, 0.20, 0.30, 0.40];
 
 fn own_env(name: &str, default: &str) -> String {
@@ -751,8 +753,11 @@ struct OwnCorner {
     sign: f64,
     /// The apex: the station where the reference speed stops falling after the braking zone.
     apex_s: f64,
-    /// `(s, speed, t)` of a solo lap (pace 0.65) every 5 m from `on - 150` to the apex.
+    /// `(s, speed, t)` of a solo lap (pace 0.65) every 5 m from `on - 400` to the apex.
     solo: Vec<(f64, f64, f64)>,
+    /// The braking point of the zone (the last station before the apex from which the reference
+    /// speed falls to it).
+    zone_start: f64,
 }
 
 impl OwnCorner {
@@ -789,14 +794,18 @@ impl OwnCorner {
             w.step_sim_tick();
             let e = &w.vehicles()[0];
             let s = e.coord.s;
-            if s > on - 150.0 && s < apex_s + 100.0 && solo.last().is_none_or(|l| s >= l.0 + 5.0) {
+            if s > on - 420.0 && s < apex_s + 100.0 && solo.last().is_none_or(|l| s >= l.0 + 5.0) {
                 solo.push((s, e.vehicle.state().forward_speed(), e.coord.t));
             }
             if s >= apex_s + 100.0 {
                 break;
             }
         }
-        OwnCorner { name, on, off_s, sign: b.signum(), apex_s, solo }
+        let mut zone_start = apex_s;
+        while (1..=8).any(|k| prof.v_at(w.track().wrap_s(zone_start - 5.0 * f64::from(k))) > prof.v_at(zone_start) + 1e-6) {
+            zone_start -= 5.0;
+        }
+        OwnCorner { name, on, off_s, sign: b.signum(), apex_s, solo, zone_start }
     }
 
     /// The solo speed and lateral position at `s`.
@@ -823,11 +832,16 @@ fn own_models(seed: u64) -> (DriverModel, DriverModel) {
 
 /// Spawns lead (id 0) and follower (id 1): the follower `gap` s behind (bumper) at `on - 65 m`.
 fn own_spawn(w: &mut World, c: &OwnCorner, gap: f64, seed: u64) {
+    own_spawn_back(w, c, gap, seed, 65.0);
+}
+
+/// [`own_spawn`] with the follower `back` m before the braking point.
+fn own_spawn_back(w: &mut World, c: &OwnCorner, gap: f64, seed: u64, back: f64) {
     let par = sim_core::variants::variant_params(0);
     let len = par.dimensions.length;
     let (ml, mf) = own_models(seed);
     let race = Rng::from_seed(0x0E20_5000 ^ seed.wrapping_mul(0x9E37_79B9));
-    let s_f = c.on - 65.0;
+    let s_f = c.on - back;
     let (v_f, t_f) = c.at(s_f);
     let s_l = s_f + len + gap * v_f;
     let (v_l, t_l) = c.at(s_l);
@@ -1052,5 +1066,302 @@ fn the_apex_is_the_same_from_anywhere_in_the_zone() {
         let lowest = (0..400).map(|k| prof.v_at(w.track().wrap_s(on + f64::from(k)))).fold(f64::INFINITY, f64::min);
         println!("APEX {name} {apex:.0} v {v_apex:.2} lowest within 400 m {lowest:.2}");
         assert!(v_apex <= lowest + 0.5, "{name}: the apex is not the lowest speed of the zone");
+    }
+}
+
+// --------------------------------------------------------------------------------------------
+// The G2 rows (docs/overtaking-v3-g2.md "Rows"): both drivers real, attacks on, live safety, the
+// follower put in Pressure by a test hook; the same cases with the ownership switch on and off.
+// --------------------------------------------------------------------------------------------
+
+use sim_math::{Vec2, Vec3};
+use sim_track::TrackCoord;
+
+/// Where the follower starts before `on` [m] in the G2 rows: `3.5 v + 40 m` before the braking point
+/// (the set-up window of `T_SETUP_S` opens 3.5 s ahead of it), but not before the straight begins. The
+/// contract names 65 m before `on`, which is under 1 s from the braking point at these speeds: no set-up
+/// attack (2.5-3.5 s ahead, `T_SETUP_MIN_S`, `T_SETUP_S`) can be made from there. `OWN_BACK` overrides.
+fn own_back(c: &OwnCorner) -> f64 {
+    if let Ok(v) = std::env::var("OWN_BACK") {
+        return v.parse().expect("OWN_BACK is a number");
+    }
+    let idx = OWN_CORNERS.iter().position(|o| o.0 == c.name).expect("a corner");
+    let v_zone = c.at(c.zone_start).0;
+    let start = (c.zone_start - 3.5 * v_zone - 40.0).max(OWN_STRAIGHT_START[idx]);
+    c.on - start
+}
+
+/// A footprint: centre, unit forward, half length, half width.
+struct Foot {
+    c: Vec2,
+    f: Vec2,
+    hl: f64,
+    hw: f64,
+}
+
+impl Foot {
+    fn of(e: &sim_core::VehicleEntry) -> Foot {
+        let st = e.vehicle.state();
+        let f = (st.orientation * Vec3::X).xz().try_normalize().unwrap_or(Vec2::X);
+        let d = e.vehicle.params().dimensions;
+        Foot { c: st.position.xz(), f, hl: d.length * 0.5, hw: d.width * 0.5 }
+    }
+
+    fn radius(&self, axis: Vec2) -> f64 {
+        let r = Vec2::new(-self.f.y, self.f.x);
+        self.hl * self.f.dot(axis).abs() + self.hw * r.dot(axis).abs()
+    }
+}
+
+/// Whether two footprints overlap (separating axis test).
+fn overlap(a: &Foot, b: &Foot) -> bool {
+    let d = b.c - a.c;
+    [a.f, Vec2::new(-a.f.y, a.f.x), b.f, Vec2::new(-b.f.y, b.f.x)]
+        .into_iter()
+        .all(|axis| a.radius(axis) + b.radius(axis) - d.dot(axis).abs() > 0.0)
+}
+
+/// How far the car's wheel contact points are beyond the track limits [m] (0 inside).
+fn beyond_limits(w: &World, i: usize) -> f64 {
+    let track = w.track();
+    let e = &w.vehicles()[i];
+    let st = e.vehicle.state();
+    let params = e.vehicle.params();
+    let mut worst = 0.0f64;
+    for wh in sim_vehicle::WheelIndex::ALL {
+        let (centre, _) = e.vehicle.wheel_world_transform(wh);
+        let contact = centre - st.up() * params.tyre_radius(wh);
+        let (coord, _, _) = track.world_to_track_checked(contact, Some(e.coord.s));
+        if track.is_within_limits(coord) {
+            continue;
+        }
+        // The lateral distance back to the limit, by bisection over `is_within_limits`.
+        let sign = if coord.t >= 0.0 { 1.0 } else { -1.0 };
+        let (mut lo, mut hi) = (0.0f64, coord.t.abs());
+        for _ in 0..30 {
+            let mid = 0.5 * (lo + hi);
+            if track.is_within_limits(TrackCoord::new(coord.s, sign * mid)) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        worst = worst.max(coord.t.abs() - lo);
+    }
+    worst
+}
+
+#[derive(Clone, Debug)]
+struct GRun {
+    corner: &'static str,
+    gap: f64,
+    seed: u64,
+    ownership: bool,
+    /// The follower is ahead of the lead 300 m after the apex.
+    ahead: bool,
+    /// The run reached the point 300 m after the apex.
+    ended: bool,
+    /// Contact episodes (runs of consecutive ticks with overlapping bodies).
+    contacts: u32,
+    /// Any wheel of the car beyond the limits [m]: (follower, lead).
+    beyond: (f64, f64),
+    attacks: u32,
+    setups: u32,
+    refused: u32,
+    go: u32,
+    go_dive: u32,
+    no_go: u32,
+    give_up: u32,
+    give_up_late: u32,
+    aborts: u32,
+    completions: u32,
+    /// The smallest bumper gap [m] over the run.
+    min_gap: f64,
+    /// The Dive plan's `m_apex` of the Position checks: (smallest, largest) over the run.
+    position: (f64, f64),
+    /// The follower's lead-model anomaly onsets by reason (hard braking, too slow, stopped or spun, outside).
+    anomalies: [u32; 4],
+    /// The follower's decision and set-up decision tokens, with the ticks they held.
+    why: std::collections::BTreeMap<String, u32>,
+}
+
+fn g_run(c: &OwnCorner, gap: f64, seed: u64, ownership: bool) -> GRun {
+    let mut w = own_world(true);
+    w.set_dive_ownership_enabled(ownership);
+    own_spawn_back(&mut w, c, gap, seed, own_back(c));
+    let (lead, fol) = (VehicleId(0), VehicleId(1));
+    let end_s = c.apex_s + 300.0;
+    let mut out = GRun {
+        corner: c.name,
+        gap,
+        seed,
+        ownership,
+        ahead: false,
+        ended: false,
+        contacts: 0,
+        beyond: (0.0, 0.0),
+        attacks: 0,
+        setups: 0,
+        refused: 0,
+        go: 0,
+        go_dive: 0,
+        no_go: 0,
+        give_up: 0,
+        give_up_late: 0,
+        aborts: 0,
+        completions: 0,
+        min_gap: f64::INFINITY,
+        position: (f64::INFINITY, f64::NEG_INFINITY),
+        anomalies: [0; 4],
+        why: Default::default(),
+    };
+    let start_s = c.on - own_back(c);
+    let mut prog = [0.0f64; 2];
+    let mut prev = [w.vehicles()[0].coord.s, w.vehicles()[1].coord.s];
+    let mut in_contact = false;
+    let mut snap = None;
+    let mut last_anom = 0u32;
+    let len = w.vehicles()[0].vehicle.params().dimensions.length;
+    for tick in 0..60 * 60 {
+        // The follower is in Pressure on the lead whenever it has no belief and the lead is ahead
+        // (the view is empty for the first ticks, which drops a belief at once).
+        let ahead_of = w.track().signed_delta_s(w.vehicles()[1].coord.s, w.vehicles()[0].coord.s);
+        if tick >= 5 && ahead_of > 0.0 && ahead_of < 100.0 && w.driver(fol).unwrap().engagement().is_none() {
+            w.driver_mut_for_tests(fol).unwrap().force_pressure_for_tests(0);
+        }
+        // The start-up transient of a rolling spawn latches the lead as stopped for 2 s.
+        if tick == 30 {
+            w.driver_mut_for_tests(fol).unwrap().clear_anomalies_for_tests();
+        }
+        w.step_sim_tick();
+        if own_env("OWN_WHY", "") == "3" {
+            let a = w.driver(fol).unwrap().predictive_status().anomalous_now;
+            if a != last_anom {
+                println!("GANOM {} seed {} gap {:.2} tick {tick} anomalous_now {a} lead s {:.0} v {:.1} ego s {:.0} v {:.1}", c.name, seed, gap, w.vehicles()[0].coord.s, w.vehicles()[0].vehicle.state().forward_speed(), w.vehicles()[1].coord.s, w.vehicles()[1].vehicle.state().forward_speed());
+                last_anom = a;
+            }
+        }
+        for i in 0..2 {
+            let s = w.vehicles()[i].coord.s;
+            prog[i] += w.track().signed_delta_s(prev[i], s);
+            prev[i] = s;
+        }
+        let touching = overlap(&Foot::of(&w.vehicles()[0]), &Foot::of(&w.vehicles()[1]));
+        if touching && !in_contact {
+            out.contacts += 1;
+        }
+        in_contact = touching;
+        {
+            let st = w.driver(fol).unwrap().engagement_status();
+            if let Some((_, a)) = st.own_position {
+                out.position = (out.position.0.min(a), out.position.1.max(a));
+            }
+            *out.why.entry(format!("{}/{}/{}", st.decision, st.setup_decision, st.own_phase.map_or("-", |p| p.label()))).or_insert(0) += 1;
+            if own_env("OWN_WHY", "") == "2" && (st.decision.starts_with("abort_") && st.decision != "abort_wait_return" || st.decision.starts_with("setup_") || st.decision.starts_with("attack_comm")) {
+                println!(
+                    "GEVT {} seed {} gap {:.2} tick {tick} {} ego s {:.1} v {:.1} lead s {:.1} v {:.1} zone {:.0} apex {:.0} own {:?}",
+                    c.name, seed, gap, st.decision, w.vehicles()[1].coord.s, w.vehicles()[1].vehicle.state().forward_speed(),
+                    w.vehicles()[0].coord.s, w.vehicles()[0].vehicle.state().forward_speed(), c.zone_start, c.apex_s,
+                    st.own_phase
+                );
+            }
+        }
+        out.beyond.0 = out.beyond.0.max(beyond_limits(&w, 1));
+        out.beyond.1 = out.beyond.1.max(beyond_limits(&w, 0));
+        let d = w.track().signed_delta_s(w.vehicles()[0].coord.s, w.vehicles()[1].coord.s);
+        out.min_gap = out.min_gap.min(d.abs() - len);
+        if snap.is_none() && prog[0].max(prog[1]) + start_s >= c.apex_s + 50.0 {
+            snap = Some(w.driver(fol).unwrap().engagement_status().counters);
+        }
+        if prog[0].max(prog[1]) + start_s >= end_s {
+            out.ended = true;
+            out.ahead = d > 0.0;
+            break;
+        }
+    }
+    // The counters of the corner (to 50 m past the apex): the run goes on to 300 m, where the next
+    // corner's attack may start.
+    let cn = snap.unwrap_or_else(|| w.driver(fol).unwrap().engagement_status().counters);
+    out.attacks = cn.attack_entries;
+    out.setups = cn.setup_entries;
+    out.refused = cn.ownership_refused;
+    out.go = cn.ownership_go;
+    out.go_dive = cn.ownership_go_dive;
+    out.no_go = cn.ownership_no_go;
+    out.give_up = cn.ownership_give_up;
+    out.give_up_late = cn.ownership_give_up_late;
+    out.aborts = cn.aborts;
+    out.completions = cn.completions;
+    out.anomalies = w.driver(fol).unwrap().predictive_status().onsets_by_reason;
+    let _ = lead;
+    out
+}
+
+/// The G2 rows. `OWN_ONLY=on|off` runs one mode only.
+#[test]
+#[ignore = "overtaking v3 G2 rows"]
+fn two_car_ownership() {
+    let corners = own_corners();
+    let modes: Vec<bool> = match own_env("OWN_ONLY", "").as_str() {
+        "on" => vec![true],
+        "off" => vec![false],
+        _ => vec![true, false],
+    };
+    let mut cases = Vec::new();
+    for (ci, _) in corners.iter().enumerate() {
+        for &gap in &OWN_GAPS {
+            for seed in 0..own_seeds() {
+                for &m in &modes {
+                    cases.push((ci, gap, seed, m));
+                }
+            }
+        }
+    }
+    for c in &corners {
+        println!(
+            "G2START {} on {} zone start {} apex {} start {} (v at the zone start {:.1})",
+            c.name, c.on, c.zone_start, c.apex_s, c.on - own_back(c), c.at(c.zone_start).0
+        );
+    }
+    let runs = parallel(&cases, |&(ci, gap, seed, m)| g_run(&corners[ci], gap, seed, m));
+    for r in &runs {
+        println!(
+            "GROW {} gap {:.2} seed {} own {} ended {} ahead {} contacts {} beyond_f {:.2} beyond_l {:.2} attacks {} setups {} refused {} go {} dive {} nogo {} giveup {} late {} aborts {} done {} min_gap {:.2} position_apex [{:.1}, {:.1}] anomalies {:?}",
+            r.corner, r.gap, r.seed, r.ownership, r.ended, r.ahead, r.contacts, r.beyond.0, r.beyond.1,
+            r.attacks, r.setups, r.refused, r.go, r.go_dive, r.no_go, r.give_up, r.give_up_late, r.aborts,
+            r.completions, r.min_gap, r.position.0, r.position.1, r.anomalies
+        );
+        if own_env("OWN_WHY", "") == "1" {
+            println!("GWHY {} gap {:.2} seed {} {:?}", r.corner, r.gap, r.seed, r.why);
+        }
+    }
+    for &m in &modes {
+        let sel = |f: &dyn Fn(&GRun) -> bool| runs.iter().filter(|r| r.ownership == m && f(r)).count();
+        let all = sel(&|_| true);
+        let ended = sel(&|r| r.ended);
+        println!("G2 mode own {m}: runs {all} ended {ended}");
+        for corner in std::iter::once("all").chain(corners.iter().map(|c| c.name)) {
+            let mut line = format!("G2 own {m} {corner:8}");
+            for &gap in &OWN_GAPS {
+                let n = sel(&|r| (corner == "all" || r.corner == corner) && r.gap == gap && r.ended);
+                let a = sel(&|r| (corner == "all" || r.corner == corner) && r.gap == gap && r.ended && r.ahead);
+                line += &format!(" | gap {gap:.2} ahead {a}/{n}");
+            }
+            println!("{line}");
+        }
+        let passes = sel(&|r| r.ahead);
+        let contacts: u32 = runs.iter().filter(|r| r.ownership == m).map(|r| r.contacts).sum();
+        let runs_with_contact = sel(&|r| r.contacts > 0);
+        let go_runs = sel(&|r| r.go > 0);
+        let go_exc = sel(&|r| r.go > 0 && (r.beyond.0 > 0.0 || r.beyond.1 > 0.0));
+        let exc = sel(&|r| r.beyond.0 > 0.0 || r.beyond.1 > 0.0);
+        let deep = sel(&|r| r.beyond.0 > 1.0 || r.beyond.1 > 1.0);
+        let tot = |f: &dyn Fn(&GRun) -> u32| runs.iter().filter(|r| r.ownership == m).map(|r| f(r)).sum::<u32>();
+        println!(
+            "G2 own {m}: passes {passes} contact episodes {contacts} (runs {runs_with_contact}) per pass {:.3}; runs with a Go {go_runs}, with an excursion {go_exc}; runs with an excursion {exc} (deep > 1 m: {deep}); attacks {} setups {} refused {} go {} (dive {}) no-go {} give-up {} (late {}) aborts {} completions {}",
+            f64::from(contacts) / passes.max(1) as f64,
+            tot(&|r| r.attacks), tot(&|r| r.setups), tot(&|r| r.refused), tot(&|r| r.go), tot(&|r| r.go_dive),
+            tot(&|r| r.no_go), tot(&|r| r.give_up), tot(&|r| r.give_up_late), tot(&|r| r.aborts), tot(&|r| r.completions)
+        );
     }
 }

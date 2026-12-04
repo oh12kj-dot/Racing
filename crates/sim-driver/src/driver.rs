@@ -1824,6 +1824,19 @@ impl Driver {
         (self.own_probe_last, self.own_probe_onset)
     }
 
+    /// Test hook (overtaking v3 G2 rows): releases the lead model's anomaly latches (the start-up
+    /// transient of a rolling spawn).
+    #[doc(hidden)]
+    pub fn clear_anomalies_for_tests(&mut self) {
+        self.lead_model.clear_anomalies();
+    }
+
+    /// Test hook (overtaking v3 G2 rows): the engagement machine starts in Pressure on `opponent`.
+    #[doc(hidden)]
+    pub fn force_pressure_for_tests(&mut self, opponent: u32) {
+        self.engagement.force_pressure_for_tests(opponent);
+    }
+
     /// Test hook: the ego ignores the other cars' safety bounds and gap law (the view is kept).
     #[doc(hidden)]
     pub fn set_safety_off_for_tests(&mut self, off: bool) {

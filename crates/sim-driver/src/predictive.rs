@@ -255,6 +255,16 @@ impl LeadModel {
         self.state(id).is_some_and(|s| s.anomalous)
     }
 
+    /// Test hook (the G2 rows): releases every anomaly latch. The first ticks after a rolling
+    /// spawn latch the car ahead as stopped for 2 s, which is no property of the pair.
+    pub(crate) fn clear_anomalies(&mut self) {
+        for st in self.cars.iter_mut().flatten() {
+            st.anomalous = false;
+            st.clear_ticks = 0;
+            st.decel_ticks = 0;
+        }
+    }
+
     /// Test hook: latches the anomaly flag of `id` (a car the model has seen or not).
     #[cfg(test)]
     pub(crate) fn force_anomalous(&mut self, id: u32) {
