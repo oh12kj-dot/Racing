@@ -183,6 +183,24 @@ pub fn spec_hash(params: &VehicleParams) -> u64 {
     format!("{p:?}").bytes().fold(0xCBF2_9CE4_8422_2325, |h, b| fnv(h, u64::from(b)))
 }
 
+/// The hash of a tyre's combined-slip mode (the baked dive limits are measured with one).
+pub fn tyre_hash(mode: sim_vehicle::CombinedSlip) -> u64 {
+    format!("{mode:?}").bytes().fold(0xCBF2_9CE4_8422_2325, |h, b| fnv(h, u64::from(b)))
+}
+
+/// The hash of a racing line as the cars drive it: its lateral position and reference speed every metre
+/// (the baked dive limits are measured on one line).
+pub fn line_hash(line: &RacingLine, track: &Track) -> u64 {
+    let mut h = 0xCBF2_9CE4_8422_2325;
+    let n = track.length().ceil() as usize;
+    for i in 0..n {
+        let s = i as f64;
+        h = fnv(h, line.trajectory().t_at(s).to_bits());
+        h = fnv(h, line.speed_profile().v_at(s).to_bits());
+    }
+    h
+}
+
 /// A cubic B-spline of lateral offsets [m] over one stretch of the lap (the S3 polish of a braking zone):
 /// knot `j` at `start + j step`, zero beyond both ends (`docs/overtaking-v3-s3.md`).
 #[derive(Clone, Copy, Debug)]

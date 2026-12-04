@@ -27,6 +27,7 @@ mod blue_flag;
 mod controller;
 mod dash;
 mod decision;
+mod dive_limits;
 mod driver;
 mod engagement;
 mod grip_belief;
@@ -53,6 +54,7 @@ pub use blue_flag::{BlueFlagReason, BlueFlagSignal, BlueFlagStatus};
 pub use controller::Controller;
 pub use dash::DashReading;
 pub use decision::{AvoidanceRequest, Decision, DriverIntent, DriverMode, HazardContext};
+pub use dive_limits::{heavy_braking_zones, DiveLimits, HeavyZone, DIVE_FACTOR_DEFAULT};
 pub use driver::{Driver, DriverObservation};
 pub use engagement::{
     attack_dwell_ticks, AttackKind, AttackOptions, EngagementBelief, EngagementCounters,

@@ -1,0 +1,169 @@
+//! The dive limit of each heavy braking zone (`docs/overtaking-v3-g2.md`, Amendment 2), baked by
+//! `tests/bake_dive_limits.rs` (the data below the marker; the code above it is kept by the bake tool).
+//!
+//! An entry holds the hashes of the track, the spec, the tyre mode and the racing line it was measured on.
+//! A car whose track, spec, tyre or line has no entry gets an error (like `generate_optimal`); a zone
+//! without an entry in a table is not limited: 1.00 (the deliverable decel).
+
+use crate::racing_line::{line_hash, spec_hash, track_hash, tyre_hash, RacingLine};
+use sim_driver::DiveLimits;
+use sim_track::Track;
+use sim_vehicle::{CombinedSlip, VehicleParams};
+
+/// The baked limits of one track, spec, tyre mode and line.
+pub(crate) struct BakedDiveLimits {
+    /// [`track_hash`].
+    pub track: u64,
+    /// [`spec_hash`].
+    pub spec: u64,
+    /// [`tyre_hash`].
+    pub tyre: u64,
+    /// [`line_hash`].
+    pub line: u64,
+    /// `(braking zone key, factor)`.
+    pub zones: &'static [(i64, f64)],
+}
+
+/// The entry of these hashes. An error when there is none (a hash mismatch: the data is keyed by all four).
+pub(crate) fn lookup(
+    entries: &'static [BakedDiveLimits],
+    track: u64,
+    spec: u64,
+    tyre: u64,
+    line: u64,
+) -> Result<&'static BakedDiveLimits, String> {
+    entries
+        .iter()
+        .find(|e| e.track == track && e.spec == spec && e.tyre == tyre && e.line == line)
+        .ok_or_else(|| {
+            format!(
+                "no baked dive limits for track {track:#018x} spec {spec:#018x} tyre {tyre:#018x} line {line:#018x}"
+            )
+        })
+}
+
+/// The table a car of `params` on `line` uses on `track` with the tyre mode `mode`. An error on a hash
+/// mismatch (no entry); a zone without an entry in the table is 1.00 ([`DiveLimits::factor`]).
+pub fn dive_limits(
+    track: &Track,
+    params: &VehicleParams,
+    mode: CombinedSlip,
+    line: &RacingLine,
+) -> Result<DiveLimits, String> {
+    dive_limits_in(LIMITS, track, params, mode, line)
+}
+
+fn dive_limits_in(
+    entries: &'static [BakedDiveLimits],
+    track: &Track,
+    params: &VehicleParams,
+    mode: CombinedSlip,
+    line: &RacingLine,
+) -> Result<DiveLimits, String> {
+    let e = lookup(entries, track_hash(track), spec_hash(params), tyre_hash(mode), line_hash(line, track))
+        .map_err(|m| format!("{m} ({})", params.name))?;
+    Ok(DiveLimits::new(e.zones.to_vec()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sim_track::load_track;
+    use std::path::PathBuf;
+
+    static FIXTURE: &[BakedDiveLimits] = &[
+        BakedDiveLimits { track: 1, spec: 2, tyre: 3, line: 4, zones: &[(10, 1.15), (20, 1.03)] },
+        BakedDiveLimits { track: 1, spec: 5, tyre: 3, line: 4, zones: &[] },
+    ];
+
+    #[test]
+    fn lookup_finds_the_entry_and_its_zones() {
+        let e = lookup(FIXTURE, 1, 2, 3, 4).expect("an entry");
+        assert_eq!(e.zones, &[(10, 1.15), (20, 1.03)]);
+        let l = DiveLimits::new(e.zones.to_vec());
+        assert_eq!(l.factor(10), 1.15);
+        assert_eq!(l.factor(20), 1.03);
+    }
+
+    #[test]
+    fn a_zone_without_an_entry_is_one() {
+        let e = lookup(FIXTURE, 1, 2, 3, 4).unwrap();
+        assert_eq!(DiveLimits::new(e.zones.to_vec()).factor(15), 1.00);
+        let empty = lookup(FIXTURE, 1, 5, 3, 4).unwrap();
+        assert_eq!(DiveLimits::new(empty.zones.to_vec()).factor(10), 1.00);
+    }
+
+    #[test]
+    fn any_hash_mismatch_is_an_error() {
+        for (t, s, y, l) in [(9, 2, 3, 4), (1, 9, 3, 4), (1, 2, 9, 4), (1, 2, 3, 9)] {
+            assert!(lookup(FIXTURE, t, s, y, l).is_err(), "{t} {s} {y} {l}");
+        }
+    }
+
+    fn aoyama() -> Track {
+        load_track(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/tracks/aoyama_ring.track.json"))
+            .expect("Aoyama loads")
+    }
+
+    /// The data is measured on the lines and tyre the races use: every variant spec on its baked line
+    /// finds its entry. A stale table (the track, a spec, the line or the tyre changed) fails here, and
+    /// the fix is to bake again.
+    #[test]
+    fn every_race_spec_has_its_baked_limits() {
+        let track = aoyama();
+        for k in 0..crate::variants::VARIANT_COUNT {
+            let p = crate::variants::variant_params(k);
+            let line = RacingLine::generate_optimal(&track, &p, RacingLine::DEFAULT_STEP_M).expect("baked line");
+            let l = dive_limits(&track, &p, CombinedSlip::Similarity, &line)
+                .unwrap_or_else(|e| panic!("spec {k}: {e}"));
+            assert!(!l.entries().is_empty(), "spec {k} has no heavy zone");
+            assert!(l.entries().iter().all(|e| (1.0..=1.3).contains(&e.1)), "spec {k}: {:?}", l.entries());
+        }
+    }
+
+    #[test]
+    fn a_different_tyre_or_line_is_an_error() {
+        let track = aoyama();
+        let p = crate::variants::variant_params(0);
+        let line = RacingLine::generate_optimal(&track, &p, RacingLine::DEFAULT_STEP_M).unwrap();
+        assert!(dive_limits(&track, &p, CombinedSlip::Scaled, &line).is_err());
+        let other = RacingLine::generate(&track, &p, RacingLine::DEFAULT_STEP_M);
+        assert!(dive_limits(&track, &p, CombinedSlip::Similarity, &other).is_err());
+    }
+}
+
+/// Every baked table (`tests/bake_dive_limits.rs`).
+pub(crate) const LIMITS: &[BakedDiveLimits] = &[
+    // GT Proto A: key 276 start 1380 apex 1515 -> 1.29; key 358 start 1790 apex 1920 -> 1.30; key 633 start 3165 apex 3340 -> 1.00
+    BakedDiveLimits {
+        track: 0x78e69259156ca31f,
+        spec: 0x101aee4c5427d200,
+        tyre: 0x2092fd3d77342056,
+        line: 0xa456ed112739adca,
+        zones: &[(276, 1.29), (358, 1.30), (633, 1.00)],
+    },
+    // GT Proto B: key 272 start 1360 apex 1515 -> 1.30; key 358 start 1790 apex 1920 -> 1.30; key 632 start 3160 apex 3340 -> 1.01
+    BakedDiveLimits {
+        track: 0x78e69259156ca31f,
+        spec: 0x2d2b4caddc06eec5,
+        tyre: 0x2092fd3d77342056,
+        line: 0x0235fe63b70999b3,
+        zones: &[(272, 1.30), (278, 1.30), (358, 1.30), (632, 1.01)],
+    },
+    // GT Proto C: key 273 start 1365 apex 1515 -> 1.10; key 354 start 1770 apex 1920 -> 1.30; key 634 start 3170 apex 3340 -> 1.00
+    BakedDiveLimits {
+        track: 0x78e69259156ca31f,
+        spec: 0x8ed05542ebbd9505,
+        tyre: 0x2092fd3d77342056,
+        line: 0x12a12d04da9a9aa1,
+        zones: &[(273, 1.10), (282, 1.10), (354, 1.30), (360, 1.30), (634, 1.00)],
+    },
+    // GT Proto D: key 277 start 1385 apex 1515 -> 1.07; key 354 start 1770 apex 1920 -> 1.30; key 633 start 3165 apex 3340 -> 1.02
+    BakedDiveLimits {
+        track: 0x78e69259156ca31f,
+        spec: 0xcac2fa398cb68fca,
+        tyre: 0x2092fd3d77342056,
+        line: 0x50ae9ebdca75172c,
+        zones: &[(277, 1.07), (354, 1.30), (360, 1.30), (633, 1.02)],
+    },
+];
