@@ -125,3 +125,33 @@ It holds until S5 fixes the tracking, and S5 re-runs the P row and removes it.
   (the measured Dive sigma). `OWN_SIGMA_M` is replaced by this function.
 - Re-check (reported, not a gate): the P row with the correction must give `|median| <= 1 m` per corner. If it does not, the
   fit is wrong and is re-fitted before G2 runs.
+
+## Amendment 2 (Opus, 2026-12-05, after the first G2 row failure)
+
+**Evidence.** G2-1 failed: no run ends with the follower ahead (0 of 240, ownership on and off). In the races there were
+6 overtakes against 2, and 8 Go decisions.
+- At T3, `m_apex(Dive)` is -2 to -10 m in every committed attempt. T2 is mostly a no-Go.
+- The placed runs with the attacker's safety off ([diagnostics](overtaking-v3-diagnostics.md)) never put the follower ahead at the T3 apex,
+  even at a brake scale of 1.15. They put it at about 0 at T2.
+- The design after the prototype ([design §6](overtaking-v3-design.md), [prototype run 2](overtaking-v3-prototype.md)) says: **the Dive
+  goes to the car's limit in the zone**, 1.15 of the deliverable at T2 and T3 and 1.03 at the hairpin.
+  This contract's step 3 capped the Dive at the deliverable. That is a contract error, not an implementation error.
+
+**Change.**
+1. **Dive limit per zone, baked.** An offline tool (`crates/sim-core/tests/bake_dive_limits.rs`, ignored test, the pattern of `bake_lines.rs`)
+   finds the limit for each heavy braking zone (`HEAVY_DROP_MPS`) of a track and each spec. One car, alone, no mistakes, foundation on,
+   3 m inside, brake scale `f` from the onset, `f` in 1.00 to 1.30 in steps of 0.01. The limit is the largest `f` that keeps the car
+   within track limits and loses no time 300 m after the apex against `f = 1.00`; the prototype's `limit` test
+   (`docs/evidence/overtaking-v3/overtaking_proto.rs`) is the reference.
+   - Stored in `baked_dive_limits.rs`, keyed by `braking_zone_key`, with the hash of track, spec, tyre and line, as `baked_lines.rs`
+     does. A hash mismatch is an error. A zone without an entry uses 1.00.
+2. **Dive plan:** skill `f_lim(zone)` in place of the skill plan (the planner's `mistake_brake_scale` path, which already plans beyond
+   the deliverable). The ownership prediction's Dive uses the same `f_lim`. The Amendment 1 correction for Dive is re-measured with
+   it: re-run the P row with the Dive at `f_lim`, and if the Dive median per corner is beyond 1 m, refit `b_Dive` (reported).
+3. **Harness:** every corner starts the pair where the braking point is at least 4.0 s ahead (the set-up window is 2.5-3.5 s). The
+   gaps, seeds and rows are unchanged.
+
+**Registered prediction (falsifier).** G2-1: the follower is ahead in more than 0 runs at 0.10 s at the hairpin and at T2, and the
+pooled share falls with the gap. G2-2: contacts per pass at most 0.09. G2-4: pair incidents and contact ticks not above
+ownership off (14 / 111 measured against 10 / 87 now; this row stays as registered). If G2-1 is still 0 everywhere, depth is not the
+cause and the next suspect is Position/Go gating (refusal reasons logged per run).
