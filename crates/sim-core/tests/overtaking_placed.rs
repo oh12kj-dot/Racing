@@ -1274,6 +1274,12 @@ struct GRun {
     bind: [u32; 5],
     /// Realistic R4: closing commits and their `abort_closing_lost` aborts.
     closing: (u32, u32, u32),
+    /// Inventory step 2: corner mistakes over the run (lead, follower).
+    mistakes: (u32, u32),
+    /// Inventory step 2: the lead's first mistake: (station, gap behind [m]) and the follower's
+    /// decisions and anomaly latches over the 2 s after it.
+    mis_ev: Option<(f64, f64)>,
+    mis_after: std::collections::BTreeMap<String, u32>,
     /// The Dive plan's `m_apex` of the Position checks: (smallest, largest) over the run.
     position: (f64, f64),
     /// The predictions the Go decision used `(tick, Normal (m_meet, m_apex), Dive (m_meet, m_apex), sigma)`
@@ -1404,6 +1410,9 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
         min_gap: f64::INFINITY,
         bind: [0; 5],
         closing: (0, 0, 0),
+        mistakes: (0, 0),
+        mis_ev: None,
+        mis_after: Default::default(),
         position: (f64::INFINITY, f64::NEG_INFINITY),
         dive_scale: 0.0,
         go_pred: None,
@@ -1442,6 +1451,7 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     let mut d_ret: std::collections::BTreeMap<String, u32> = Default::default();
     let mut d_ret_last = String::new();
     let mut lead_hist: Vec<(f64, f64)> = Vec::new();
+    let mut mis_tick: Option<u64> = None;
     for tick in 0..60 * 60 {
         // The follower is in Pressure on the lead whenever it has no belief and the lead is ahead
         // (the view is empty for the first ticks, which drops a belief at once).
@@ -1616,6 +1626,20 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             }
         }
         lead_hist.push((w.vehicles()[0].coord.s, w.vehicles()[0].vehicle.state().forward_speed()));
+        if out.mis_ev.is_none() && w.driver(lead).unwrap().corner_mistakes() > 0 {
+            let gap_m = w.track().signed_delta_s(w.vehicles()[1].coord.s, w.vehicles()[0].coord.s) - len;
+            out.mis_ev = Some((w.vehicles()[0].coord.s, gap_m));
+            mis_tick = Some(tick);
+        }
+        if let Some(t0) = mis_tick {
+            if tick < t0 + 120 {
+                let d = w.driver(fol).unwrap();
+                let st = d.engagement_status();
+                let an = d.predictive_status().latched_by_reason;
+                let key = format!("{} anom{:?} mode {:?}", st.decision, an, d.intent().mode);
+                *out.mis_after.entry(key).or_default() += 1;
+            }
+        }
         if out.onset_gap.is_none()
             && tick >= 30
             && w.vehicles()[0].coord.s > c.zone_start - LEAD_ONSET_BEFORE_M
@@ -1671,6 +1695,7 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     out.give_up = cn.ownership_give_up;
     out.give_up_late = cn.ownership_give_up_late;
     out.aborts = cn.aborts;
+    out.mistakes = (w.driver(lead).unwrap().corner_mistakes(), w.driver(fol).unwrap().corner_mistakes());
     out.completions = cn.completions;
     out.anomalies = w.driver(fol).unwrap().predictive_status().onsets_by_reason;
     let cl = snap_lead.unwrap_or_else(|| w.driver(lead).unwrap().engagement_status().counters);
@@ -1989,6 +2014,31 @@ fn two_car_realistic() {
                 median(&mut g),
                 median(&mut cl)
             );
+        }
+        // Inventory step 2: what the follower does in the 2 s after the lead's first mistake.
+        for corner in corners.iter().map(|c| c.name) {
+            let sel: Vec<&GRun> = runs.iter().filter(|(_, _, r)| r.ownership == m && r.corner == corner && r.mis_ev.is_some()).map(|x| &x.2).collect();
+            let near = sel.iter().filter(|r| r.mis_ev.is_some_and(|e| e.1 < 30.0)).count();
+            let mut agg: std::collections::BTreeMap<String, u32> = Default::default();
+            for r in &sel { for (k, v) in &r.mis_after { *agg.entry(k.clone()).or_default() += v; } }
+            let mut v: Vec<(String, u32)> = agg.into_iter().collect();
+            v.sort_by(|a, b| b.1.cmp(&a.1));
+            let mut ss: Vec<f64> = sel.iter().filter_map(|r| r.mis_ev.map(|e| e.0)).collect();
+            ss.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            println!("REALMISEV own {m} {corner}: runs with a lead mistake {} (gap < 30 m at it: {near}); mistake s p10/p50/p90 {:.0}/{:.0}/{:.0}; follower in the 2 s after (ticks): {:?}",
+                sel.len(), ss.get(ss.len() / 10).copied().unwrap_or(f64::NAN), ss.get(ss.len() / 2).copied().unwrap_or(f64::NAN), ss.get(ss.len() * 9 / 10).copied().unwrap_or(f64::NAN), &v[..v.len().min(8)]);
+        }
+        // Inventory step 2: pass share with and without a lead mistake, by corner and onset gap.
+        for corner in std::iter::once("all").chain(corners.iter().map(|c| c.name)) {
+            for lead_err in [false, true] {
+                let sel: Vec<&GRun> = runs.iter().filter(|(_, _, r)| r.ownership == m && r.ended && (corner == "all" || r.corner == corner) && (r.mistakes.0 > 0) == lead_err).map(|x| &x.2).collect();
+                let mut line = format!("REALMIS own {m} {corner:8} lead_mistake {lead_err:5}: runs {} passes {}", sel.len(), sel.iter().filter(|r| r.ahead).count());
+                for b in 0..=edges.len() {
+                    let in_b = |r: &&&GRun| r.onset_gap.is_some_and(|g| (b == 0 || g >= edges[b - 1]) && (b == edges.len() || g < edges[b]));
+                    line += &format!(" | {} {}/{}", if b == edges.len() { ">=0.5".to_owned() } else if b == 0 { "<0.1".to_owned() } else { format!("{:.1}-{:.1}", edges[b - 1], edges[b]) }, sel.iter().filter(in_b).filter(|r| r.ahead).count(), sel.iter().filter(in_b).count());
+                }
+                println!("{line}");
+            }
         }
         for corner in corners.iter().map(|c| c.name) {
             for &dv in &dvs {
