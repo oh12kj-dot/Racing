@@ -793,7 +793,31 @@ pub(crate) struct EngagementMachine {
     g1_active: bool,
     /// The latest Position check: the Dive plan's `(m_meet, m_apex)`.
     own_position: Option<(f64, f64)>,
+    /// Contract M3b (`docs/overtaking-inventory.md` I): 0 off (bitwise), 1 the detector only
+    /// (telemetry), 2 the detector and the pull-out.
+    loss_mode: u8,
+    /// M3b: when the opponent passed each place: `(odometer station, tick)`.
+    loss_trace: VecDeque<(f64, f64)>,
+    /// M3b: the time gap at the same place over the last [`LOSS_WINDOW_TICKS`] ticks [s].
+    loss_gaps: VecDeque<f64>,
+    /// M3b: the opponent the trace belongs to.
+    loss_opp: Option<u32>,
+    /// M3b: the detector holds until this tick.
+    loss_until: u64,
+    /// M3b: the detector is on this tick.
+    loss_now: bool,
+    /// M3b: the ego's speed along the track tangent this tick [m/s].
+    ego_sdot: f64,
+    /// M3b telemetry: the time gap at the ego's place this tick [s].
+    loss_v_lead: Option<f64>,
 }
+
+/// M3b: the time gap at the same place must shrink by this much [s] ...
+const LOSS_CLOSE_S: f64 = 0.10;
+/// M3b: ... from its largest value over this window (2 s).
+const LOSS_WINDOW_TICKS: usize = 120;
+/// M3b: the detector holds this long after the last "faster" (1 s).
+const LOSS_HOLD_TICKS: u64 = 60;
 
 impl EngagementMachine {
     pub(crate) fn new() -> Self {
@@ -832,7 +856,73 @@ impl EngagementMachine {
             dive_limits: crate::dive_limits::DiveLimits::default(),
             g1_active: false,
             own_position: None,
+            loss_mode: 0,
+            loss_trace: VecDeque::new(),
+            loss_gaps: VecDeque::new(),
+            loss_opp: None,
+            loss_until: 0,
+            loss_now: false,
+            ego_sdot: 0.0,
+            loss_v_lead: None,
         }
+    }
+
+    /// Contract M3b: 0 off, 1 detector only, 2 detector and pull-out.
+    pub(crate) fn set_loss_mode(&mut self, mode: u8) {
+        self.loss_mode = mode;
+    }
+
+    /// Contract M3b: the detector "the opponent is losing time" is on this tick.
+    pub(crate) fn lead_losing(&self) -> bool {
+        self.loss_now
+    }
+
+    /// M3b telemetry: `(ego along-track speed, the time gap at this place [s])`.
+    pub(crate) fn loss_debug(&self) -> (f64, Option<f64>) {
+        (self.ego_sdot, self.loss_v_lead)
+    }
+
+    /// Contract M3b: records the opponent's speed at the place it is, and compares the ego's speed
+    /// with the opponent's at the place the ego is now.
+    fn update_loss(&mut self, tick: u64, opp: &PerceivedCar) {
+        if self.loss_opp != Some(opp.id) {
+            self.loss_trace.clear();
+            self.loss_gaps.clear();
+            self.loss_opp = Some(opp.id);
+            self.loss_until = 0;
+        }
+        // The view's delay and the ego's perception delay are constant offsets of this gap; only
+        // its change is read.
+        let now = tick as f64 * SIM_DT;
+        let x = self.odo + opp.ds;
+        if self.loss_trace.back().is_none_or(|b| x > b.0) {
+            self.loss_trace.push_back((x, now));
+        }
+        while self.loss_trace.len() >= 2 && self.loss_trace[1].0 <= self.odo {
+            self.loss_trace.pop_front();
+        }
+        let t_lead = match (self.loss_trace.front(), self.loss_trace.get(1)) {
+            (Some(a), Some(b)) if a.0 <= self.odo && b.0 > a.0 && b.0 - a.0 < 20.0 => {
+                Some(a.1 + (b.1 - a.1) * (self.odo - a.0) / (b.0 - a.0))
+            }
+            _ => None,
+        };
+        self.loss_v_lead = t_lead.map(|t| now - t);
+        match t_lead {
+            Some(t) => {
+                let g = now - t;
+                if self.loss_gaps.len() == LOSS_WINDOW_TICKS {
+                    self.loss_gaps.pop_front();
+                }
+                self.loss_gaps.push_back(g);
+                let g_max = self.loss_gaps.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                if g <= g_max - LOSS_CLOSE_S {
+                    self.loss_until = tick + LOSS_HOLD_TICKS;
+                }
+            }
+            None => self.loss_gaps.clear(),
+        }
+        self.loss_now = tick < self.loss_until;
     }
 
     /// Test hook (overtaking v3 G2 rows): the machine is in Pressure on `opponent`, entered long ago.
@@ -1002,6 +1092,9 @@ impl EngagementMachine {
             }
             self.odo_prev_s = Some(s_now);
         }
+        self.loss_now = false;
+        // M3b: the ego's speed along the track tangent, as the view gives the others' `s_dot`.
+        self.ego_sdot = i.perceived.speed.max(0.0) * i.perceived.heading_error.cos();
         if i.suppressed {
             self.decision = "suppressed";
             if i.attack
@@ -1223,6 +1316,9 @@ impl EngagementMachine {
             }
         };
 
+        if self.loss_mode > 0 {
+            self.update_loss(i.tick, &opponent);
+        }
         let phase = self.belief.map_or(EngagementPhase::Assess, |b| b.phase);
         if !phase.in_attack() {
             if self.surplus.len() == CLOSING_1S_TICKS {
@@ -1472,7 +1568,10 @@ impl EngagementMachine {
         if self.live_abort && straight_ok && self.try_setup(i, env, opp, v, q_hold, ahead) {
             return;
         }
-        if dive.is_none() && !straight_ok {
+        // Contract M3b: while the opponent is losing time the straight and wake condition and the
+        // late pull-out window are waived; every other check holds.
+        let loss = self.loss_mode == 2 && self.loss_now;
+        if dive.is_none() && !straight_ok && !loss {
             self.decision = "no_dive_or_tow_straight";
             return;
         }
@@ -1510,6 +1609,8 @@ impl EngagementMachine {
         // the overlap reachable before the next braking point.
         if self.live_abort {
             let run = closing_05.unwrap_or(f64::NEG_INFINITY);
+            // M3b: held in the opponent's path the ego cannot close; the held surplus counts.
+            let run = if loss { run.max(a_str.unwrap_or(f64::NEG_INFINITY)) } else { run };
             let t_avail = braking_ahead(i.track, i.speed_profile, i.track.wrap_s(i.perceived.s))
                 .start
                 .map_or(T_COMMIT_MIN_S, |d| (d / v.max(1.0)).max(T_COMMIT_MIN_S));
@@ -1524,6 +1625,7 @@ impl EngagementMachine {
         // the next braking point within `T_PULL_S`.
         if self.live_abort
             && dive.is_none()
+            && !loss
             && ahead.start.is_none_or(|d| d > v * T_PULL_S)
         {
             self.decision = "commit_window";
@@ -1737,7 +1839,7 @@ impl EngagementMachine {
             own: OwnPhase::Off,
             own_lead_braking_ticks: 0,
         });
-        self.decision = "attack_committed";
+        self.decision = if loss && dive.is_none() && !straight_ok { "loss_committed" } else { "attack_committed" };
         self.set_phase(EngagementPhase::Attack, i.tick);
         self.counters.attack_entries = self.counters.attack_entries.saturating_add(1);
         if dive.is_some() {

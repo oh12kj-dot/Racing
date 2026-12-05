@@ -1289,6 +1289,10 @@ struct GRun {
     /// anomaly onsets by reason in the 4 s after it.
     mis_kind: Option<u8>,
     mis_onsets: [u32; 4],
+    /// M3b: (ticks from 90 with the loss detector on, ticks from 90).
+    loss_ticks: (u32, u32),
+    /// M3b: the detector came on within 4 s after the lead's first mistake.
+    loss_after_mistake: bool,
     /// M3 attribution: gap-law metres after the mistake by the law's kind [normal, pair, tow,
     /// floor], and the lead-onset gap [s] at the next braking (`onset_gap`) is the outcome.
     mis_law_m: [f64; 5],
@@ -1403,6 +1407,11 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     if cfg.aligned && own_env("OWN_M2", "1") == "1" {
         w.set_mistake_not_breakdown(true);
     }
+    // Contract M3b: the loss detector / pull-out (`OWN_M3B=0|1|2`, default 1: the detector only).
+    let m3b: u8 = own_env("OWN_M3B", "1").parse().expect("OWN_M3B");
+    if cfg.aligned && m3b > 0 {
+        w.set_loss_mode(m3b);
+    }
     // Contract M1: a follower placed within the pressure gap (0.6 s) has been there for a while
     // in a race, so the lead starts pressed (`OWN_PRESSURE_WARM=0` starts it at 0).
     if cfg.aligned && gap <= 0.6 && own_env("OWN_PRESSURE_WARM", "1") == "1" {
@@ -1447,6 +1456,8 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
         mis_gap_after: None,
         mis_kind: None,
         mis_onsets: [0; 4],
+        loss_ticks: (0, 0),
+        loss_after_mistake: false,
         mis_law_m: [0.0; 5],
         events: Vec::new(),
 
@@ -1664,10 +1675,18 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             }
         }
         lead_hist.push((w.vehicles()[0].coord.s, w.vehicles()[0].vehicle.state().forward_speed()));
+        if tick >= 90 {
+            let on = w.driver(fol).unwrap().lead_losing_for_tests();
+            out.loss_ticks.1 += 1;
+            out.loss_ticks.0 += u32::from(on);
+            if on && mis_tick.is_some_and(|t0| tick < t0 + 240) {
+                out.loss_after_mistake = true;
+            }
+        }
 
         {
             let dec = w.driver(fol).unwrap().engagement_status().decision;
-            if matches!(dec, "attack_committed" | "setup_committed" | "alongside_entered" | "abort_anomalous" | "abort_ownership" | "abort_turn_in" | "abort_conflict" | "pass_completed")
+            if matches!(dec, "attack_committed" | "loss_committed" | "setup_committed" | "alongside_entered" | "abort_anomalous" | "abort_ownership" | "abort_turn_in" | "abort_conflict" | "pass_completed")
                 && out.events.last() != Some(&dec)
             {
                 out.events.push(dec);
@@ -2119,6 +2138,30 @@ fn two_car_realistic() {
             println!("REALMISBIND own {m} {corner} kind {}: gap-law metres by law [normal, pair, tow, floor, loss] [{:.2}, {:.2}, {:.2}, {:.2}, {:.2}], onset gap median {:.3} s; anomaly onsets by reason {on:?}; runs {} gap at the mistake {:.1} m, 4 s later {:.1} m (change median {:+.1} m); metres below free speed per run [free, gap law, vP, vS anomaly, other] [{:.2}, {:.2}, {:.2}, {:.2}, {:.2}]",
                 if kind == 0 { "overslow" } else { "late_brake" }, lw[0], lw[1], lw[2], lw[3], lw[4], median(&mut og), sel.len(), median(&mut g0), median(&mut g1), median(&mut dg), b[0] / n, b[1] / n, b[2] / n, b[3] / n, b[4] / n);
           }
+        }
+        // Contract M3b rows 1 and 2: the loss detector.
+        for &dv in &dvs {
+            for lead_err in [false, true] {
+                let sel: Vec<&GRun> = runs.iter().filter(|(d, _, r)| r.ownership == m && *d == dv && r.ended && (r.mistakes.0 > 0) == lead_err).map(|x| &x.2).collect();
+                let on: u32 = sel.iter().map(|r| r.loss_ticks.0).sum();
+                let all: u32 = sel.iter().map(|r| r.loss_ticks.1).sum();
+                let det = sel.iter().filter(|r| r.loss_after_mistake).count();
+                let runs_on = sel.iter().filter(|r| r.loss_ticks.0 > 0).count();
+                println!("REALLOSS own {m} dv {dv:.0} lead_mistake {lead_err:5}: runs {} detector ticks {on}/{all} ({:.1} %), runs with it on {runs_on}, on within 4 s after the mistake {det}",
+                    sel.len(), 100.0 * f64::from(on) / f64::from(all.max(1)));
+            }
+        }
+        // M3b row 2 evidence: detected or not, by the closing in the 4 s after the mistake and its kind.
+        for det in [true, false] {
+            for kind in [0u8, 1] {
+                let sel: Vec<&GRun> = runs.iter().filter(|(_, _, r)| r.ownership == m && r.mis_kind == Some(kind) && r.mis_gap_after.is_some() && r.loss_after_mistake == det).map(|x| &x.2).collect();
+                let mut dg: Vec<f64> = sel.iter().map(|r| r.mis_gap_after.unwrap() - r.mis_ev.unwrap().1).collect();
+                dg.sort_by(|a, b| a.partial_cmp(b).unwrap());
+                let q = |f: f64| dg.get(((dg.len() as f64 - 1.0) * f) as usize).copied().unwrap_or(f64::NAN);
+                let mut g0: Vec<f64> = sel.iter().map(|r| r.mis_ev.unwrap().1).collect();
+                println!("REALLOSSWHO own {m} detected {det} kind {}: runs {} gap change 4 s after p10/p50/p90 {:+.1}/{:+.1}/{:+.1} m, gap at the mistake median {:.1} m, passes {}",
+                    if kind == 0 { "overslow" } else { "late_brake" }, sel.len(), q(0.1), q(0.5), q(0.9), median(&mut g0), sel.iter().filter(|r| r.ahead).count());
+            }
         }
         // M3 attribution: the engagement events of the runs with a lead mistake, by corner.
         for corner in corners.iter().map(|c| c.name) {

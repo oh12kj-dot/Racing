@@ -1822,6 +1822,22 @@ impl Driver {
         self.lead_model.set_mistake_not_breakdown(on);
     }
 
+    /// Contract M3b (`docs/overtaking-inventory.md` I): 0 off (bitwise), 1 the detector "the car
+    /// ahead is losing time" only, 2 the detector and the pull-out while it is on.
+    pub fn set_loss_mode(&mut self, mode: u8) {
+        self.engagement.set_loss_mode(mode);
+    }
+
+    /// Contract M3b telemetry: the detector is on this tick.
+    pub fn lead_losing_for_tests(&self) -> bool {
+        self.engagement.lead_losing()
+    }
+
+    /// Contract M3b telemetry: `(ego along-track speed, the car ahead's recorded speed here)`.
+    pub fn loss_debug_for_tests(&self) -> (f64, Option<f64>) {
+        self.engagement.loss_debug()
+    }
+
     /// Contract M1 (`docs/overtaking-inventory.md` F): the pressure factor of a corner
     /// mistake's size, `1 + k * pressure_level`. 0 (default) is bitwise the behaviour before.
     pub fn set_mistake_press_size(&mut self, k: f64) {

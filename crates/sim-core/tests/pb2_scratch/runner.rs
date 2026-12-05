@@ -1774,6 +1774,10 @@ pub fn run(opts: &RunOptions) -> RunResult {
     if std::env::var("PB2_M2").as_deref() == Ok("1") {
         world.set_mistake_not_breakdown(true);
     }
+    // Contract M3b (exploration): `PB2_M3B = 1|2`, the loss detector / the pull-out on it.
+    if let Ok(m) = std::env::var("PB2_M3B") {
+        world.set_loss_mode(m.parse().expect("PB2_M3B is 0, 1 or 2"));
+    }
     // Overtaking v3 F1 (exploration only): `PB2_FLATOUT = 1` turns flat-out straights on.
     if std::env::var("PB2_FLATOUT").as_deref() == Ok("1") {
         world.set_flat_out_straights_enabled(true);
