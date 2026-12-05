@@ -1378,6 +1378,16 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     if cfg.aligned && own_env("OWN_R4_MISTAKES", "1") == "1" {
         w.set_corner_mistakes_enabled(true);
     }
+    // Contract M1: a pressed driver's mistakes grow (`OWN_MISTAKE_PSIZE=k`, default 1, the chosen K).
+    let k: f64 = own_env("OWN_MISTAKE_PSIZE", "1").parse().expect("OWN_MISTAKE_PSIZE");
+    if k > 0.0 {
+        w.set_mistake_press_size(k);
+    }
+    // Contract M1: a follower placed within the pressure gap (0.6 s) has been there for a while
+    // in a race, so the lead starts pressed (`OWN_PRESSURE_WARM=0` starts it at 0).
+    if cfg.aligned && gap <= 0.6 && own_env("OWN_PRESSURE_WARM", "1") == "1" {
+        w.driver_mut_for_tests(VehicleId(0)).unwrap().set_pressure_level_for_tests(1.0);
+    }
     // Diagnostic only (R4 Q2): the wake off (`OWN_NOWAKE=1`).
     if own_env("OWN_NOWAKE", "") == "1" {
         w.set_aero_wake_enabled(false);

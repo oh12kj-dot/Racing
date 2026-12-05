@@ -1766,6 +1766,10 @@ pub fn run(opts: &RunOptions) -> RunResult {
     if std::env::var("PB2_CMISTAKE").as_deref() == Ok("1") {
         world.set_corner_mistakes_enabled(true);
     }
+    // Contract M1 (exploration): `PB2_MISTAKE_PSIZE = k` grows a pressed driver's mistakes.
+    if let Ok(k) = std::env::var("PB2_MISTAKE_PSIZE") {
+        world.set_mistake_press_size(k.parse().expect("PB2_MISTAKE_PSIZE is a number"));
+    }
     // Overtaking v3 F1 (exploration only): `PB2_FLATOUT = 1` turns flat-out straights on.
     if std::env::var("PB2_FLATOUT").as_deref() == Ok("1") {
         world.set_flat_out_straights_enabled(true);

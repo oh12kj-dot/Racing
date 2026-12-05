@@ -284,6 +284,7 @@ pub struct World {
     pit_return_check_enabled: bool,
     gap_law_braking_avoidance: bool,
     corner_mistakes_enabled: bool,
+    mistake_press_size_k: f64,
     /// Consumables (tyre heat/wear, fuel; Phase 6A). `None` (default) leaves the World
     /// bitwise as before: no `VehicleInit`, no dash, no profile family.
     consumables: Option<ConsumablesConfig>,
@@ -353,6 +354,7 @@ impl World {
             pit_return_check_enabled: false,
             gap_law_braking_avoidance: true,
             corner_mistakes_enabled: true,
+            mistake_press_size_k: 0.0,
             consumables: None,
             dash_held: Vec::new(),
             families: Vec::new(),
@@ -863,6 +865,16 @@ impl World {
         }
     }
 
+    /// Contract M1 (`docs/overtaking-inventory.md` F): a corner mistake's size grows with the
+    /// pressure from behind, `1 + k * pressure_level`. Default 0 (bitwise the behaviour before).
+    /// Applies to drivers spawned before and after the call.
+    pub fn set_mistake_press_size(&mut self, k: f64) {
+        self.mistake_press_size_k = k;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_mistake_press_size(k);
+        }
+    }
+
     /// Overtaking v3 A2 (`docs/overtaking-v3-step5.md`): corner mistakes of realistic size for
     /// every driver. Default `false`; `false` is bitwise the behaviour before. Applies to drivers
     /// spawned before and after the call.
@@ -1122,6 +1134,7 @@ impl World {
             d.set_pit_return_check_enabled(self.pit_return_check_enabled);
             d.set_gap_law_braking_avoidance_enabled(self.gap_law_braking_avoidance);
             d.set_corner_mistakes_enabled(self.corner_mistakes_enabled);
+            d.set_mistake_press_size(self.mistake_press_size_k);
         }
         let mut vehicle = vehicle;
         if self.combined_slip == CombinedSlip::Similarity {

@@ -85,6 +85,8 @@ const CM_ZONE_SCAN_MAX_M: f64 = 600.0;
 
 /// A2: how long an over-slowed corner lasts after the braking zone ends [s] (the apex and exit).
 pub(crate) const CM_OVERSLOW_AFTER_S: f64 = 1.5;
+/// Contract M1: an over-slowed corner keeps at least this share of its planned speed.
+const CM_OVERSLOW_MIN: f64 = 0.5;
 
 /// A2: one corner mistake (a cause; the physics decides its cost).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -316,6 +318,9 @@ pub struct Driver {
     rng_mistake: Rng,
     /// Perceived pressure from behind, 0..1.
     pressure_level: f64,
+    /// Contract M1 (`docs/overtaking-inventory.md` F): a corner mistake's size grows by
+    /// `1 + k * pressure_level`. Default 0 (bitwise the behaviour before).
+    mistake_press_size_k: f64,
     /// Overtaking v3 A2 (`docs/overtaking-v3-step5.md`), default off.
     corner_mistakes_enabled: bool,
     rng_corner: Rng,
@@ -422,6 +427,7 @@ impl Driver {
             stab_capacity,
             rng_mistake: rng.derive("mistake"),
             pressure_level: 0.0,
+            mistake_press_size_k: 0.0,
             corner_mistakes_enabled: false,
             rng_corner: rng.derive("corner_mistake"),
             cm_prev_zone: false,
@@ -1581,9 +1587,14 @@ impl Driver {
                 * (1.0 + CM_K_PRESS * self.pressure_level);
             if self.rng_corner.bool_with_probability(p.clamp(0.0, 1.0)) {
                 // A less skilled braker errs further (estimate).
-                let size = lerp(1.3, 1.0, self.model.braking_skill.clamp(0.0, 1.0));
+                let mut size = lerp(1.3, 1.0, self.model.braking_skill.clamp(0.0, 1.0));
+                // Contract M1: a pressed driver overdrives and errs further. With k = 0 the
+                // factor is exactly 1 and the floor below is never reached (bitwise as before).
+                if self.mistake_press_size_k > 0.0 {
+                    size *= 1.0 + self.mistake_press_size_k * self.pressure_level;
+                }
                 if self.rng_corner.bool_with_probability(0.5) {
-                    let f = 1.0 - self.rng_corner.range_f64(0.08, 0.20) * size;
+                    let f = (1.0 - self.rng_corner.range_f64(0.08, 0.20) * size).max(CM_OVERSLOW_MIN);
                     self.cm_active = Some((CornerMistake::Overslow(f), u32::MAX));
                 } else {
                     // The excess is smaller in a longer zone, so that the overshoot is about the
@@ -1785,6 +1796,12 @@ impl Driver {
     pub fn predictive_status(&self) -> PredictiveStatus {
         self.lead_model.status()
     }
+    /// Contract M1 (`docs/overtaking-inventory.md` F): the pressure factor of a corner
+    /// mistake's size, `1 + k * pressure_level`. 0 (default) is bitwise the behaviour before.
+    pub fn set_mistake_press_size(&mut self, k: f64) {
+        self.mistake_press_size_k = k.max(0.0);
+    }
+
     /// Overtaking v3 A2 (`docs/overtaking-v3-step5.md`): corner mistakes. Default off; off is
     /// bitwise the previous driver.
     pub fn set_corner_mistakes_enabled(&mut self, enabled: bool) {
@@ -1896,6 +1913,12 @@ impl Driver {
     #[doc(hidden)]
     pub fn set_throttle_cap_for_tests(&mut self, cap: Option<f64>) {
         self.throttle_cap_for_tests = cap;
+    }
+    /// Test hook (contract M1, the two-car test): the pressure felt from behind, as if the
+    /// follower had already been close for a while before the placed start.
+    #[doc(hidden)]
+    pub fn set_pressure_level_for_tests(&mut self, level: f64) {
+        self.pressure_level = level.clamp(0.0, 1.0);
     }
     /// Test hook (the realistic two-car test): start in the gear for `speed` (a rolling spawn).
     #[doc(hidden)]
