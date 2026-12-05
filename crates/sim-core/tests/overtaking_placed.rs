@@ -1289,6 +1289,13 @@ struct GRun {
     /// anomaly onsets by reason in the 4 s after it.
     mis_kind: Option<u8>,
     mis_onsets: [u32; 4],
+    /// M3 attribution: gap-law metres after the mistake by the law's kind [normal, pair, tow,
+    /// floor], and the lead-onset gap [s] at the next braking (`onset_gap`) is the outcome.
+    mis_law_m: [f64; 5],
+    /// The engagement's one-tick events over the whole run (commit, alongside, abort reason,
+    /// completion), in order.
+    events: Vec<&'static str>,
+
     /// The Dive plan's `m_apex` of the Position checks: (smallest, largest) over the run.
     position: (f64, f64),
     /// The predictions the Go decision used `(tick, Normal (m_meet, m_apex), Dive (m_meet, m_apex), sigma)`
@@ -1440,6 +1447,9 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
         mis_gap_after: None,
         mis_kind: None,
         mis_onsets: [0; 4],
+        mis_law_m: [0.0; 5],
+        events: Vec::new(),
+
         position: (f64::INFINITY, f64::NEG_INFINITY),
         dive_scale: 0.0,
         go_pred: None,
@@ -1654,6 +1664,15 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             }
         }
         lead_hist.push((w.vehicles()[0].coord.s, w.vehicles()[0].vehicle.state().forward_speed()));
+
+        {
+            let dec = w.driver(fol).unwrap().engagement_status().decision;
+            if matches!(dec, "attack_committed" | "setup_committed" | "alongside_entered" | "abort_anomalous" | "abort_ownership" | "abort_turn_in" | "abort_conflict" | "pass_completed")
+                && out.events.last() != Some(&dec)
+            {
+                out.events.push(dec);
+            }
+        }
         if out.mis_ev.is_none() && w.driver(lead).unwrap().corner_mistakes() > 0 {
             let gap_m = w.track().signed_delta_s(w.vehicles()[1].coord.s, w.vehicles()[0].coord.s) - len;
             out.mis_ev = Some((w.vehicles()[0].coord.s, gap_m));
@@ -1662,11 +1681,11 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             mis_tick = Some(tick);
         }
         if let Some(t0) = mis_tick {
-            if tick < t0 + 120 {
+            if tick < t0 + 240 {
                 let d = w.driver(fol).unwrap();
                 let st = d.engagement_status();
                 let an = d.predictive_status().latched_by_reason;
-                let key = format!("{} anom{:?} mode {:?}", st.decision, an, d.intent().mode);
+                let key = format!("{} setup {} anom{:?} mode {:?}", st.decision, st.setup_decision, an, d.intent().mode);
                 *out.mis_after.entry(key).or_default() += 1;
             }
             if tick < t0 + 240 {
@@ -1684,6 +1703,9 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
                     4
                 };
                 out.mis_bind_m[k] += (vf - vt).max(0.0) / 60.0;
+                if k == 1 {
+                    out.mis_law_m[d.gap_law_for_tests().1 as usize] += (vf - vt).max(0.0) / 60.0;
+                }
             }
             if tick == t0 + 240 {
                 let o = w.driver(fol).unwrap().predictive_status().onsets_by_reason;
@@ -2076,7 +2098,7 @@ fn two_car_realistic() {
             v.sort_by(|a, b| b.1.cmp(&a.1));
             let mut ss: Vec<f64> = sel.iter().filter_map(|r| r.mis_ev.map(|e| e.0)).collect();
             ss.sort_by(|a, b| a.partial_cmp(b).unwrap());
-            println!("REALMISEV own {m} {corner}: runs with a lead mistake {} (gap < 30 m at it: {near}); mistake s p10/p50/p90 {:.0}/{:.0}/{:.0}; follower in the 2 s after (ticks): {:?}",
+            println!("REALMISEV own {m} {corner}: runs with a lead mistake {} (gap < 30 m at it: {near}); mistake s p10/p50/p90 {:.0}/{:.0}/{:.0}; follower in the 4 s after (ticks): {:?}",
                 sel.len(), ss.get(ss.len() / 10).copied().unwrap_or(f64::NAN), ss.get(ss.len() / 2).copied().unwrap_or(f64::NAN), ss.get(ss.len() * 9 / 10).copied().unwrap_or(f64::NAN), &v[..v.len().min(8)]);
         }
         // M1 follow-up: what slows the follower in the 4 s after the lead's first mistake.
@@ -2085,15 +2107,33 @@ fn two_car_realistic() {
             let sel: Vec<&GRun> = runs.iter().filter(|(_, _, r)| r.ownership == m && r.corner == corner && r.mis_kind == Some(kind) && r.mis_gap_after.is_some()).map(|x| &x.2).collect();
             let mut on = [0u32; 4];
             for r in &sel { for k in 0..4 { on[k] += r.mis_onsets[k]; } }
+            let mut lw = [0.0; 5];
+            for r in &sel { for k in 0..5 { lw[k] += r.mis_law_m[k] / sel.len().max(1) as f64; } }
+            let mut og: Vec<f64> = sel.iter().filter_map(|r| r.onset_gap).collect();
             let mut b = [0.0; 5];
             for r in &sel { for k in 0..5 { b[k] += r.mis_bind_m[k]; } }
             let n = sel.len().max(1) as f64;
             let mut g0: Vec<f64> = sel.iter().map(|r| r.mis_ev.unwrap().1).collect();
             let mut g1: Vec<f64> = sel.iter().map(|r| r.mis_gap_after.unwrap()).collect();
             let mut dg: Vec<f64> = sel.iter().map(|r| r.mis_gap_after.unwrap() - r.mis_ev.unwrap().1).collect();
-            println!("REALMISBIND own {m} {corner} kind {}: anomaly onsets by reason {on:?}; runs {} gap at the mistake {:.1} m, 4 s later {:.1} m (change median {:+.1} m); metres below free speed per run [free, gap law, vP, vS anomaly, other] [{:.2}, {:.2}, {:.2}, {:.2}, {:.2}]",
-                if kind == 0 { "overslow" } else { "late_brake" }, sel.len(), median(&mut g0), median(&mut g1), median(&mut dg), b[0] / n, b[1] / n, b[2] / n, b[3] / n, b[4] / n);
+            println!("REALMISBIND own {m} {corner} kind {}: gap-law metres by law [normal, pair, tow, floor, loss] [{:.2}, {:.2}, {:.2}, {:.2}, {:.2}], onset gap median {:.3} s; anomaly onsets by reason {on:?}; runs {} gap at the mistake {:.1} m, 4 s later {:.1} m (change median {:+.1} m); metres below free speed per run [free, gap law, vP, vS anomaly, other] [{:.2}, {:.2}, {:.2}, {:.2}, {:.2}]",
+                if kind == 0 { "overslow" } else { "late_brake" }, lw[0], lw[1], lw[2], lw[3], lw[4], median(&mut og), sel.len(), median(&mut g0), median(&mut g1), median(&mut dg), b[0] / n, b[1] / n, b[2] / n, b[3] / n, b[4] / n);
           }
+        }
+        // M3 attribution: the engagement events of the runs with a lead mistake, by corner.
+        for corner in corners.iter().map(|c| c.name) {
+            for lead_err in [true, false] {
+                let sel: Vec<&GRun> = runs.iter().filter(|(_, _, r)| r.ownership == m && r.corner == corner && r.ended && (r.mistakes.0 > 0) == lead_err).map(|x| &x.2).collect();
+                let mut ev: std::collections::BTreeMap<&str, u32> = Default::default();
+                let mut seqs: std::collections::BTreeMap<String, u32> = Default::default();
+                for r in &sel {
+                    for e in &r.events { *ev.entry(e).or_default() += 1; }
+                    *seqs.entry(r.events.join(">")).or_default() += 1;
+                }
+                let mut sv: Vec<(String, u32)> = seqs.into_iter().collect();
+                sv.sort_by(|a, b| b.1.cmp(&a.1));
+                println!("REALEV own {m} {corner} lead_mistake {lead_err}: runs {} events {ev:?} top sequences {:?}", sel.len(), &sv[..sv.len().min(6)]);
+            }
         }
         // Inventory step 2: pass share with and without a lead mistake, by corner and onset gap.
         for corner in std::iter::once("all").chain(corners.iter().map(|c| c.name)) {

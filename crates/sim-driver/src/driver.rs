@@ -262,6 +262,9 @@ pub struct Driver {
     opp_bound: bool,
     /// `(v_safe, its car)` of the latest update (telemetry only).
     last_v_safe: (f64, Option<u32>),
+    /// The gap law of the latest update (telemetry): `(h, kind)`, kind 0 the normal following
+    /// gap, 1 the Pressure pair gap, 2 the tow gap, 3 raised by the braking-zone floor.
+    last_law: (f64, u8),
     /// Overtaking v2 6.36 1c telemetry: (`release_predicted`, `v_X`, mirror pair, lead id).
     last_p_debug: (Option<u32>, f64, bool, Option<u32>),
     /// Whether the engagement machine may commit an attack (Pressure to Attack). `false`
@@ -398,6 +401,7 @@ impl Driver {
             pressure: None,
             opp_bound: false,
             last_v_safe: (f64::INFINITY, None),
+            last_law: (0.0, 0),
             last_p_debug: (None, f64::INFINITY, false, None),
             attack_commits_enabled: true,
             script_attack_without_gap_for_tests: false,
@@ -845,6 +849,7 @@ impl Driver {
         // The gap law (see [`select_gap_law`]); lapped = fewer confirmed laps, the race-public
         // data Engagement reads.
         let lead_lapped = |id: u32| lapped_by(obs.laps_completed, obs.ego_id, id);
+        let mut law_kind = 0u8;
         let mut law = select_gap_law(
             &self.model,
             self.pressure,
@@ -855,8 +860,10 @@ impl Driver {
                 if self.tow_close
                     && power_limited(obs.track, obs.trajectory, obs.speed_profile, s_p)
                 {
+                    law_kind = 2;
                     H_TOW_S
                 } else {
+                    law_kind = 1;
                     pair_time_gap(self.risk)
                 }
             }),
@@ -873,9 +880,17 @@ impl Driver {
                     && v - lead.speed > PRESSURE_CLOSING_MPS;
                 let latency = self.model.reaction_time
                     + self.perception.preview_delay_ticks() as f64 * SIM_DT;
+                let h0 = law.h;
                 law.h = pressure_gap_with_floor(law.h, brake_ahead, latency);
+                if law.h > h0 {
+                    law_kind = 3;
+                }
             }
         }
+        if self.pressure.is_none_or(|p| interaction.lead.is_none_or(|l| l.id != p.opponent)) {
+            law_kind = 0;
+        }
+        self.last_law = (law.h, law_kind);
 
         // Decision → Planner → Controller。
         let intent = self.decision.update(
@@ -1679,6 +1694,11 @@ impl Driver {
     /// whether or not the switch applies it.
     pub fn avoid_gap_speed(&self) -> Option<f64> {
         self.planner.avoid_gap_speed()
+    }
+    /// `(h, kind)` of the latest gap law (read-only telemetry): kind 0 normal following gap,
+    /// 1 Pressure pair gap, 2 tow gap, 3 raised by the braking-zone floor.
+    pub fn gap_law_for_tests(&self) -> (f64, u8) {
+        self.last_law
     }
     /// `(v_safe, the car that sets it)` of the latest update [m/s] (read-only telemetry).
     pub fn safe_bound(&self) -> (f64, Option<u32>) {
