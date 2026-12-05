@@ -812,10 +812,17 @@ pub(crate) struct EngagementMachine {
     loss_v_lead: Option<f64>,
 }
 
-/// M3b: the time gap at the same place must shrink by this much [s] ...
-const LOSS_CLOSE_S: f64 = 0.10;
-/// M3b: ... from its largest value over this window (2 s).
-const LOSS_WINDOW_TICKS: usize = 120;
+/// M3b (second design, 2026-12-06): the time gap at the same place must shrink over the last
+/// [`LOSS_RECENT_TICKS`] by this much [s] more than its own trend over the [`LOSS_TREND_TICKS`]
+/// before (per the same time), so that a faster car closing at a steady rate is not "a car
+/// ahead losing time".
+const LOSS_EXTRA_S: f64 = 0.08;
+/// M3b: the recent window (1 s) ...
+const LOSS_RECENT_TICKS: usize = 60;
+/// M3b: ... and the trend before it (2 s).
+const LOSS_TREND_TICKS: usize = 120;
+/// M3b: the samples kept (the trend and the recent window, plus the newest sample).
+const LOSS_WINDOW_TICKS: usize = LOSS_RECENT_TICKS + LOSS_TREND_TICKS + 1;
 /// M3b: the detector holds this long after the last "faster" (1 s).
 const LOSS_HOLD_TICKS: u64 = 60;
 
@@ -915,9 +922,14 @@ impl EngagementMachine {
                     self.loss_gaps.pop_front();
                 }
                 self.loss_gaps.push_back(g);
-                let g_max = self.loss_gaps.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-                if g <= g_max - LOSS_CLOSE_S {
-                    self.loss_until = tick + LOSS_HOLD_TICKS;
+                if self.loss_gaps.len() == LOSS_WINDOW_TICKS {
+                    let g_old = self.loss_gaps[0];
+                    let g_mid = self.loss_gaps[LOSS_TREND_TICKS];
+                    let recent = g_mid - g;
+                    let trend = (g_old - g_mid) * LOSS_RECENT_TICKS as f64 / LOSS_TREND_TICKS as f64;
+                    if recent - trend >= LOSS_EXTRA_S {
+                        self.loss_until = tick + LOSS_HOLD_TICKS;
+                    }
                 }
             }
             None => self.loss_gaps.clear(),

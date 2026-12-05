@@ -1431,7 +1431,18 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     }
     assert!(w.dive_limit_errors().is_empty(), "{:?}", w.dive_limit_errors());
     let (lead, fol) = (VehicleId(0), VehicleId(1));
-    let end_s = c.apex_s + 300.0;
+    // M3b review (2026-12-06): `OWN_END=next` runs on to 50 m past the apex of the next heavy
+    // braking zone (a mistake at this corner's apex is passed at the next zone, not within 300 m).
+    let end_s = if own_env("OWN_END", "") == "next" {
+        let line = w.racing_line().unwrap();
+        let zones = sim_driver::heavy_braking_zones(w.track(), line.speed_profile());
+        let len = w.track().length();
+        let ahead = |z: f64| (z - c.apex_s).rem_euclid(len);
+        let d = zones.iter().map(|z| ahead(z.apex)).filter(|&d| d > 30.0).fold(f64::INFINITY, f64::min);
+        c.apex_s + d + 50.0
+    } else {
+        c.apex_s + 300.0
+    };
     let mut out = GRun {
         corner: c.name,
         gap,
