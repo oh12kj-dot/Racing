@@ -1272,6 +1272,8 @@ struct GRun {
     /// Realistic R4 Q2 step 1: ticks from 90 to the lead's braking onset with `v_free >= v`, by the
     /// limit that binds the follower: free, gap law, v_P, v_S (an anomaly latched), other.
     bind: [u32; 5],
+    /// Realistic R4: closing commits and their `abort_closing_lost` aborts.
+    closing: (u32, u32, u32),
     /// The Dive plan's `m_apex` of the Position checks: (smallest, largest) over the run.
     position: (f64, f64),
     /// The predictions the Go decision used `(tick, Normal (m_meet, m_apex), Dive (m_meet, m_apex), sigma)`
@@ -1401,6 +1403,7 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
         completions: 0,
         min_gap: f64::INFINITY,
         bind: [0; 5],
+        closing: (0, 0, 0),
         position: (f64::INFINITY, f64::NEG_INFINITY),
         dive_scale: 0.0,
         go_pred: None,
@@ -1926,12 +1929,13 @@ fn two_car_realistic() {
     });
     for (dv, faster, r) in &runs {
         println!(
-            "RROW {} gap {:.2} dv {dv:.0} faster {faster} seed {} own {} ended {} ahead {} contacts {} beyond_f {:.2} beyond_l {:.2} setups {} go {} nogo {} giveup {} aborts {} onset_gap {} closing {} concede {}",
+            "RROW {} gap {:.2} dv {dv:.0} faster {faster} seed {} own {} ended {} ahead {} contacts {} beyond_f {:.2} beyond_l {:.2} setups {} go {} nogo {} giveup {} aborts {} onset_gap {} closing {} concede {} closing_commits {:?}",
             r.corner, r.gap, r.seed, r.ownership, r.ended, r.ahead, r.contacts, r.beyond.0, r.beyond.1, r.setups, r.go, r.no_go,
             r.give_up, r.aborts,
             r.onset_gap.map_or("none".to_owned(), |g| format!("{g:.3}")),
             r.onset_closing.map_or("none".to_owned(), |g| format!("{g:+.1}")),
-            r.concede
+            r.concede,
+            r.closing
         );
     }
     let edges = [0.1, 0.2, 0.3, 0.4, 0.5];

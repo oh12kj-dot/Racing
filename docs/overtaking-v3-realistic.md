@@ -179,3 +179,38 @@ pass <= 0.6, none on straights; (5) digests bit-identical. Row 2 alone failing w
 not a failure.
 
 Order: harness commit -> Q2 step 1 -> Q1 + `broken_lead` -> rerun -> Q2 step 2 if triggered.
+
+### R4 revision (Opus, after the attribution and the broken_lead baseline; registered before the code)
+Evidence: the follower is free-bound 75-100 % of approach ticks (gap law <= 25 %, H_TOW trigger met only at hairpin dv9:
+Q2 step 2 **not taken**). Wake off -> 0 passes (the slipstream helps). broken_lead baseline (30 % throttle cap): 1/30 ahead
+within 600 m, 7 contacts, 2 exits; the lead is **not** latched anomalous (53 m/s > 0.85 pace min_v); on the straight after
+T2 the follower closes at +6..8 m/s from 23 m but is refused by the tow gate (`no_dive_or_tow_straight`, cd_mult > 0.97 beyond
+~20 m) and then by `commit_gap`/`commit_window`. Q1's Slow/Erratic `avoid_pass` is **dropped** (it needs a latch); Avoiding
+stays the emergency fallback.
+
+**Closing commit** (ownership and live abort only), in `try_attack` before the tow check, on a power-limited straight, not in a
+zone, no dive window: `closing_05 >= V_CLOSE_MPS = 3.0`; `0 < gap <= G_CLOSE_MAX_M = 40`; overlap before braking
+`gap + sum_hl <= closing_05 t_avail` (`t_avail = d_brake / v`); transition before the tail `gap / closing_05 >= l_trans / v`
+(else `closing_late`); lead not Erratic (`is_erratic = anomalous && !speed_only`, else `closing_erratic`). Skips the tow,
+`commit_gap`, `T_PULL_S` and `insufficient_run` gates; keeps dwell, view, path, `d_start`, geometry, traffic, conflict
+station, two wide, bail-out. `AttackState.closing`; for it `abort_anomalous` only when Erratic, and `abort_closing_lost`
+while `ds > sum_hl` and `closing_05 < 1.0`.
+
+Acceptance: broken_lead (cap 0.3 kept): (a) >= 27/30 ahead within 600 m, (b) 0 contacts, (c) 0 follower exits; spin variant
+(d) no closing commit on an Erratic lead, (e) 0 contacts; (f) ownership-off digests identical. two_car_realistic vs 6962db3:
+contacts per pass not higher, no bin > 2.5x real, total passes not lower, closing entries at dv 0-3 <= ~1 per 100 runs.
+
+### R4 closing commit: results (failed; reverted)
+- First version (`target/g6/real_r4c2.stdout`): two_car_realistic regressed: passes 38 -> 35, contacts 70 -> 140
+  (hairpin 50 -> 120), contacts per pass 1.84 -> 4.0. Closing commits in 75 runs, all at the hairpin, dv 6/9; most ended
+  `abort_closing_lost` and the pair reached the hairpin braking side by side. broken_lead: (a) 1/30 (unchanged),
+  (b) 7 contacts, (c) 3 exits; 2 closing commits, 268 `closing_late` ticks. (`abort_closing_lost` was implemented with the
+  instantaneous closing `< 1.0`, not the registered `closing_05`.)
+- Opus fix: closing-trend gate (instantaneous closing >= `closing_05`), falsifier F1: if dv 6/9 closing entries stay >= 30
+  runs, the "recovering lead" diagnosis is wrong, revert. Result (`target/g6/real_r4d.stdout`): **69 runs with closing
+  commits** (F1 falsified); passes 37, contacts 107 (2.89 per pass). **Reverted** (engagement.rs, predictive.rs at 6962db3).
+- Second failure of the closing-commit design: Opus reviews the whole design before the next patch.
+- Open questions recorded: the broken_lead row (a) "ahead within 600 m" may be geometrically unreachable with a 0.3 cap
+  (the lead only drops 65 -> 53 m/s before T2; 600 m from the failure is on the short straight before T3) - a
+  feasibility oracle is registered before any change to it (a change needs the user); the `path_in_motion` lock behind a
+  crippled car (a long return transition blocks every commit for ~5 s while v_P pins the follower to the lead's speed).
