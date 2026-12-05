@@ -1609,3 +1609,24 @@ fn a_slower_driver_braking_to_its_corner_speed_is_not_anomalous() {
     assert!(latched(false), "ADR-0012's detector latches it");
     assert!(!latched(true), "with the allowance it is normal braking");
 }
+
+/// Contract M2: a slow car that still moves is a slow normal car; a stopped, a very slow or an
+/// off-track car stays a breakdown; with the switch off nothing changes.
+#[test]
+fn m2_slow_moving_car_is_not_a_breakdown() {
+    let set = |ratio: f64, breakdown: bool, on: bool| {
+        let mut m = LeadModel::new();
+        m.set_mistake_not_breakdown(on);
+        m.force_anomalous(3);
+        let st = m.cars[3].as_mut().unwrap();
+        st.ratio = ratio;
+        st.breakdown = breakdown;
+        st.pace = 1.0;
+        (m.is_anomalous(3), m.pace(3), m.status().anomalous_now)
+    };
+    assert_eq!(set(0.8, false, false), (true, 1.0, 1), "switch off: as before");
+    assert_eq!(set(0.8, false, true), (false, 0.8, 0), "slow but moving: a slow normal car");
+    assert_eq!(set(0.3, false, true), (true, 1.0, 1), "30 % of the reference: a breakdown");
+    assert_eq!(set(0.0, false, true), (true, 1.0, 1), "stopped: a breakdown");
+    assert_eq!(set(0.8, true, true), (true, 1.0, 1), "stop, spin or off track seen: a breakdown");
+}

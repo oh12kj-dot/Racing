@@ -58,6 +58,10 @@ pub(crate) const ANOMALY_SLOW_RATIO: f64 = 0.85;
 pub(crate) const SLOW_ACCEL_WAIVER_MPS2: f64 = 1.0;
 /// How long an anomaly must have been clear before the latch is released [ticks] (2.0 s).
 pub(crate) const ANOMALY_CLEAR_TICKS: u32 = 120;
+/// Contract M2 (`docs/overtaking-inventory.md` G): a car latched by hard braking or slowness
+/// alone that still moves at this share of the reference speed or more is a slow car (a
+/// mistake), not a breakdown.
+pub(crate) const MISTAKE_MOVING_RATIO: f64 = 0.5;
 /// Distance behind the car that the anticipation window reaches [m] (Amendment 1).
 pub(crate) const WINDOW_BEHIND_M: f64 = 30.0;
 /// How early a driver starts braking before the profile's braking point [s]; the window
@@ -183,6 +187,10 @@ struct CarState {
     decel: f64,
     /// Realistic R2: the latch was set, and held since, by the speed criterion alone.
     speed_only: bool,
+    /// Contract M2: a stop, spin or excursion was seen while latched.
+    breakdown: bool,
+    /// Contract M2: the latest speed over the reference speed.
+    ratio: f64,
 }
 
 /// Read-only telemetry of the lead model.
@@ -232,6 +240,9 @@ pub(crate) struct LeadModel {
     /// Test hook (the realistic two-car test): no car is marked while set (the rolling spawn's
     /// first second without drive).
     suspended: bool,
+    /// Contract M2: a latched car that is only slow and still moving counts as a slow normal
+    /// car. `false` keeps the detector's consumers bitwise.
+    mistake_not_breakdown: bool,
 }
 
 impl LeadModel {
@@ -243,14 +254,33 @@ impl LeadModel {
             slow_allowance: false,
             slow_accel_waiver: false,
             suspended: false,
+            mistake_not_breakdown: false,
             onsets_by_reason: [0; 4],
             last_onset: None,
         }
     }
 
     /// The pace estimate `p_c` of `id` (1.0 for a car not seen yet).
+    /// Contract M2: for a slow latched car, at most its present share of the reference speed
+    /// (it is predicted to stay slow).
     pub(crate) fn pace(&self, id: u32) -> f64 {
-        self.state(id).map_or(1.0, |s| s.pace)
+        self.state(id).map_or(1.0, |s| {
+            if self.slow_not_broken(s) {
+                s.pace.min(s.ratio)
+            } else {
+                s.pace
+            }
+        })
+    }
+
+    /// Contract M2: latched by hard braking or slowness only, nothing worse seen, still moving.
+    fn slow_not_broken(&self, s: &CarState) -> bool {
+        self.mistake_not_breakdown && s.anomalous && !s.breakdown && s.ratio >= MISTAKE_MOVING_RATIO
+    }
+
+    /// Contract M2: a latched car that is only slow and still moving is a slow normal car.
+    pub(crate) fn set_mistake_not_breakdown(&mut self, on: bool) {
+        self.mistake_not_breakdown = on;
     }
 
     /// The observed deceleration of `id` [m/s^2], at least 0 (0 for a car not seen yet).
@@ -280,7 +310,7 @@ impl LeadModel {
 
     /// Whether the anomaly flag of `id` is latched.
     pub(crate) fn is_anomalous(&self, id: u32) -> bool {
-        self.state(id).is_some_and(|s| s.anomalous)
+        self.state(id).is_some_and(|s| s.anomalous && !self.slow_not_broken(s))
     }
 
     /// Test hook (the G2 rows): releases every anomaly latch. The first ticks after a rolling
@@ -309,6 +339,8 @@ impl LeadModel {
             onset_reason: 0,
             decel: 0.0,
             speed_only: false,
+            breakdown: false,
+            ratio: 1.0,
         });
         st.anomalous = true;
         self.cars[i] = Some(st);
@@ -329,7 +361,12 @@ impl LeadModel {
         PredictiveStatus {
             anomaly_onsets: self.onsets,
             last_onset: self.last_onset,
-            anomalous_now: self.cars.iter().flatten().filter(|s| s.anomalous).count() as u32,
+            anomalous_now: self
+                .cars
+                .iter()
+                .flatten()
+                .filter(|s| s.anomalous && !self.slow_not_broken(s))
+                .count() as u32,
             onsets_by_reason: self.onsets_by_reason,
             latched_by_reason: {
                 let mut by = [0u32; 4];
@@ -364,10 +401,13 @@ impl LeadModel {
                 onset_reason: 0,
                 decel: 0.0,
                 speed_only: false,
+                breakdown: false,
+                ratio: 1.0,
             });
             let s_abs = ctx.track.wrap_s(ctx.ego_s + c.ds);
             let v_ref = ctx.profile.v_at(s_abs).max(V_REF_FLOOR_MPS);
             let v_c = c.s_dot.max(0.0);
+            st.ratio = v_c / v_ref;
 
             // Pace estimate: updated only where the profile does not fall over the window,
             // so a braking lead does not drag it down.
@@ -403,6 +443,7 @@ impl LeadModel {
                 st.clear_ticks = 0;
             } else if hard_brake || too_slow || stop_spin || outside {
                 if !st.anomalous {
+                    st.breakdown = false;
                     st.onset_reason = if hard_brake {
                         0
                     } else if too_slow {
@@ -419,6 +460,7 @@ impl LeadModel {
                     st.speed_only = st.onset_reason == 1;
                 }
                 st.speed_only &= !(hard_brake || stop_spin || outside);
+                st.breakdown |= stop_spin || outside;
                 st.anomalous = true;
                 st.clear_ticks = 0;
             } else if st.anomalous {

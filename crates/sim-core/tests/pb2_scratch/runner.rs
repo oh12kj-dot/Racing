@@ -1770,6 +1770,10 @@ pub fn run(opts: &RunOptions) -> RunResult {
     if let Ok(k) = std::env::var("PB2_MISTAKE_PSIZE") {
         world.set_mistake_press_size(k.parse().expect("PB2_MISTAKE_PSIZE is a number"));
     }
+    // Contract M2 (exploration): `PB2_M2 = 1`, a slow car ahead is not a breakdown.
+    if std::env::var("PB2_M2").as_deref() == Ok("1") {
+        world.set_mistake_not_breakdown(true);
+    }
     // Overtaking v3 F1 (exploration only): `PB2_FLATOUT = 1` turns flat-out straights on.
     if std::env::var("PB2_FLATOUT").as_deref() == Ok("1") {
         world.set_flat_out_straights_enabled(true);

@@ -285,6 +285,7 @@ pub struct World {
     gap_law_braking_avoidance: bool,
     corner_mistakes_enabled: bool,
     mistake_press_size_k: f64,
+    mistake_not_breakdown: bool,
     /// Consumables (tyre heat/wear, fuel; Phase 6A). `None` (default) leaves the World
     /// bitwise as before: no `VehicleInit`, no dash, no profile family.
     consumables: Option<ConsumablesConfig>,
@@ -355,6 +356,7 @@ impl World {
             gap_law_braking_avoidance: true,
             corner_mistakes_enabled: true,
             mistake_press_size_k: 0.0,
+            mistake_not_breakdown: false,
             consumables: None,
             dash_held: Vec::new(),
             families: Vec::new(),
@@ -865,6 +867,16 @@ impl World {
         }
     }
 
+    /// Contract M2 (`docs/overtaking-inventory.md` G): a car ahead latched only for hard braking
+    /// or slowness that still moves is a slow car, not a breakdown. Default `false` (bitwise).
+    /// Applies to drivers spawned before and after the call.
+    pub fn set_mistake_not_breakdown(&mut self, on: bool) {
+        self.mistake_not_breakdown = on;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_mistake_not_breakdown(on);
+        }
+    }
+
     /// Contract M1 (`docs/overtaking-inventory.md` F): a corner mistake's size grows with the
     /// pressure from behind, `1 + k * pressure_level`. Default 0 (bitwise the behaviour before).
     /// Applies to drivers spawned before and after the call.
@@ -1135,6 +1147,7 @@ impl World {
             d.set_gap_law_braking_avoidance_enabled(self.gap_law_braking_avoidance);
             d.set_corner_mistakes_enabled(self.corner_mistakes_enabled);
             d.set_mistake_press_size(self.mistake_press_size_k);
+            d.set_mistake_not_breakdown(self.mistake_not_breakdown);
         }
         let mut vehicle = vehicle;
         if self.combined_slip == CombinedSlip::Similarity {

@@ -1796,6 +1796,12 @@ impl Driver {
     pub fn predictive_status(&self) -> PredictiveStatus {
         self.lead_model.status()
     }
+    /// Contract M2 (`docs/overtaking-inventory.md` G): a car ahead latched only for hard
+    /// braking or slowness that still moves is a slow car, not a breakdown. Default off (bitwise).
+    pub fn set_mistake_not_breakdown(&mut self, on: bool) {
+        self.lead_model.set_mistake_not_breakdown(on);
+    }
+
     /// Contract M1 (`docs/overtaking-inventory.md` F): the pressure factor of a corner
     /// mistake's size, `1 + k * pressure_level`. 0 (default) is bitwise the behaviour before.
     pub fn set_mistake_press_size(&mut self, k: f64) {
@@ -1821,6 +1827,14 @@ impl Driver {
     /// A2 corner mistakes made so far (read-only telemetry).
     pub fn corner_mistakes(&self) -> u32 {
         self.corner_mistakes
+    }
+    /// The active corner mistake (read-only telemetry): `(0, f)` over-slowed corner at `f` of
+    /// the planned speed, `(1, f)` late braking at `f` times the deliverable.
+    pub fn corner_mistake_kind(&self) -> Option<(u8, f64)> {
+        self.cm_active.map(|(m, _)| match m {
+            CornerMistake::Overslow(f) => (0, f),
+            CornerMistake::LateBrake(f) => (1, f),
+        })
     }
     /// Overtaking v3 step 1 (`docs/overtaking-v3-step1.md` 5.1, 5.4, 5.5): Pressure held by the
     /// normal-law evidence, paused by suppression, with the braking-zone gap floor. Default off;

@@ -1280,6 +1280,15 @@ struct GRun {
     /// decisions and anomaly latches over the 2 s after it.
     mis_ev: Option<(f64, f64)>,
     mis_after: std::collections::BTreeMap<String, u32>,
+    /// Contract M1 follow-up: in the 4 s after the lead's first mistake, the metres the follower's
+    /// target falls below its free speed, by the binding limit [free, gap law, vP, vS anomaly, other].
+    mis_bind_m: [f64; 5],
+    /// The bumper gap [m] 4 s after the lead's first mistake.
+    mis_gap_after: Option<f64>,
+    /// The kind of the lead's first mistake (0 over-slowed, 1 late braking) and the follower's
+    /// anomaly onsets by reason in the 4 s after it.
+    mis_kind: Option<u8>,
+    mis_onsets: [u32; 4],
     /// The Dive plan's `m_apex` of the Position checks: (smallest, largest) over the run.
     position: (f64, f64),
     /// The predictions the Go decision used `(tick, Normal (m_meet, m_apex), Dive (m_meet, m_apex), sigma)`
@@ -1383,6 +1392,10 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     if k > 0.0 {
         w.set_mistake_press_size(k);
     }
+    // Contract M2: a slow car ahead is not a breakdown (`OWN_M2=1`; default 1).
+    if cfg.aligned && own_env("OWN_M2", "1") == "1" {
+        w.set_mistake_not_breakdown(true);
+    }
     // Contract M1: a follower placed within the pressure gap (0.6 s) has been there for a while
     // in a race, so the lead starts pressed (`OWN_PRESSURE_WARM=0` starts it at 0).
     if cfg.aligned && gap <= 0.6 && own_env("OWN_PRESSURE_WARM", "1") == "1" {
@@ -1423,6 +1436,10 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
         mistakes: (0, 0),
         mis_ev: None,
         mis_after: Default::default(),
+        mis_bind_m: [0.0; 5],
+        mis_gap_after: None,
+        mis_kind: None,
+        mis_onsets: [0; 4],
         position: (f64::INFINITY, f64::NEG_INFINITY),
         dive_scale: 0.0,
         go_pred: None,
@@ -1462,6 +1479,7 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     let mut d_ret_last = String::new();
     let mut lead_hist: Vec<(f64, f64)> = Vec::new();
     let mut mis_tick: Option<u64> = None;
+    let mut mis_onsets0 = [0u32; 4];
     for tick in 0..60 * 60 {
         // The follower is in Pressure on the lead whenever it has no belief and the lead is ahead
         // (the view is empty for the first ticks, which drops a belief at once).
@@ -1639,6 +1657,8 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
         if out.mis_ev.is_none() && w.driver(lead).unwrap().corner_mistakes() > 0 {
             let gap_m = w.track().signed_delta_s(w.vehicles()[1].coord.s, w.vehicles()[0].coord.s) - len;
             out.mis_ev = Some((w.vehicles()[0].coord.s, gap_m));
+            out.mis_kind = w.driver(lead).unwrap().corner_mistake_kind().map(|m| m.0);
+            mis_onsets0 = w.driver(fol).unwrap().predictive_status().onsets_by_reason;
             mis_tick = Some(tick);
         }
         if let Some(t0) = mis_tick {
@@ -1648,6 +1668,27 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
                 let an = d.predictive_status().latched_by_reason;
                 let key = format!("{} anom{:?} mode {:?}", st.decision, an, d.intent().mode);
                 *out.mis_after.entry(key).or_default() += 1;
+            }
+            if tick < t0 + 240 {
+                let d = w.driver(fol).unwrap();
+                let vt = d.plan().v_target;
+                let (vf, vg) = d.gap_speeds();
+                let (vs, _) = d.safe_bound();
+                let k = if vt >= vf - 0.05 {
+                    0
+                } else if vg <= vt + 0.05 && vg <= vs {
+                    1
+                } else if vs <= vt + 0.05 {
+                    if d.predictive_status().anomalous_now != 0 { 3 } else { 2 }
+                } else {
+                    4
+                };
+                out.mis_bind_m[k] += (vf - vt).max(0.0) / 60.0;
+            }
+            if tick == t0 + 240 {
+                let o = w.driver(fol).unwrap().predictive_status().onsets_by_reason;
+                for r in 0..4 { out.mis_onsets[r] = o[r] - mis_onsets0[r]; }
+                out.mis_gap_after = Some(w.track().signed_delta_s(w.vehicles()[1].coord.s, w.vehicles()[0].coord.s) - len);
             }
         }
         if out.onset_gap.is_none()
@@ -2037,6 +2078,22 @@ fn two_car_realistic() {
             ss.sort_by(|a, b| a.partial_cmp(b).unwrap());
             println!("REALMISEV own {m} {corner}: runs with a lead mistake {} (gap < 30 m at it: {near}); mistake s p10/p50/p90 {:.0}/{:.0}/{:.0}; follower in the 2 s after (ticks): {:?}",
                 sel.len(), ss.get(ss.len() / 10).copied().unwrap_or(f64::NAN), ss.get(ss.len() / 2).copied().unwrap_or(f64::NAN), ss.get(ss.len() * 9 / 10).copied().unwrap_or(f64::NAN), &v[..v.len().min(8)]);
+        }
+        // M1 follow-up: what slows the follower in the 4 s after the lead's first mistake.
+        for corner in corners.iter().map(|c| c.name) {
+          for kind in [0u8, 1] {
+            let sel: Vec<&GRun> = runs.iter().filter(|(_, _, r)| r.ownership == m && r.corner == corner && r.mis_kind == Some(kind) && r.mis_gap_after.is_some()).map(|x| &x.2).collect();
+            let mut on = [0u32; 4];
+            for r in &sel { for k in 0..4 { on[k] += r.mis_onsets[k]; } }
+            let mut b = [0.0; 5];
+            for r in &sel { for k in 0..5 { b[k] += r.mis_bind_m[k]; } }
+            let n = sel.len().max(1) as f64;
+            let mut g0: Vec<f64> = sel.iter().map(|r| r.mis_ev.unwrap().1).collect();
+            let mut g1: Vec<f64> = sel.iter().map(|r| r.mis_gap_after.unwrap()).collect();
+            let mut dg: Vec<f64> = sel.iter().map(|r| r.mis_gap_after.unwrap() - r.mis_ev.unwrap().1).collect();
+            println!("REALMISBIND own {m} {corner} kind {}: anomaly onsets by reason {on:?}; runs {} gap at the mistake {:.1} m, 4 s later {:.1} m (change median {:+.1} m); metres below free speed per run [free, gap law, vP, vS anomaly, other] [{:.2}, {:.2}, {:.2}, {:.2}, {:.2}]",
+                if kind == 0 { "overslow" } else { "late_brake" }, sel.len(), median(&mut g0), median(&mut g1), median(&mut dg), b[0] / n, b[1] / n, b[2] / n, b[3] / n, b[4] / n);
+          }
         }
         // Inventory step 2: pass share with and without a lead mistake, by corner and onset gap.
         for corner in std::iter::once("all").chain(corners.iter().map(|c| c.name)) {
