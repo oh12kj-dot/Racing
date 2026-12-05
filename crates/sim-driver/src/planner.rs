@@ -398,6 +398,15 @@ pub struct Planner {
     /// Overtaking v3 A2: an over-slowed corner caps the target at this share of the planned
     /// speed (`None`: bitwise the previous planner).
     mistake_speed_scale: Option<f64>,
+    /// Late-brake contract LB1 (`docs/overtaking-inventory.md` J): a late-braking mistake, the
+    /// braking point misjudged by this many metres. The plan brakes at the car's full deliverable
+    /// decel (no driver margin) as if every limit ahead were this much further; the current
+    /// station's limit is unchanged (T-AI-04), so the car meets the corner too fast.
+    /// `None`: bitwise the previous planner.
+    mistake_entry_scale: Option<f64>,
+    /// LB1: the hot entry's scrub: the target at most this share of the driver's own planned
+    /// speed here (its corner margin and pace; `None`: bitwise the previous planner).
+    mistake_scrub: Option<f64>,
     /// Overtaking v3 F1 (`docs/overtaking-v3-step7.md`): the car is at a power-limited station and
     /// the driver is flat out there (`false`: bitwise the previous planner).
     flat_out: bool,
@@ -476,6 +485,16 @@ impl Planner {
         self.gap_floor_at_lead = on;
     }
 
+    /// Late-brake contract LB1: see `mistake_scrub`.
+    pub(crate) fn set_mistake_scrub(&mut self, scale: Option<f64>) {
+        self.mistake_scrub = scale;
+    }
+
+    /// Late-brake contract LB1: see `mistake_entry_scale`.
+    pub(crate) fn set_mistake_entry_scale(&mut self, scale: Option<f64>) {
+        self.mistake_entry_scale = scale;
+    }
+
     /// Overtaking v3 A2: see `mistake_speed_scale`.
     pub(crate) fn set_mistake_speed_scale(&mut self, scale: Option<f64>) {
         self.mistake_speed_scale = scale;
@@ -483,7 +502,10 @@ impl Planner {
 
     /// Overtaking v3 A2: whether either mistake scale is set.
     pub(crate) fn mistake_scales_set(&self) -> bool {
-        self.mistake_speed_scale.is_some() || self.mistake_brake_scale.is_some()
+        self.mistake_speed_scale.is_some()
+            || self.mistake_brake_scale.is_some()
+            || self.mistake_entry_scale.is_some()
+            || self.mistake_scrub.is_some()
     }
 
     /// Overtaking v3 G2 Amendment 2: see `dive_brake_scale`.
@@ -846,9 +868,14 @@ impl Planner {
                 }
                 None => (profile_v_at(s_i), trajectory.curvature_at(s_i)),
             };
-            let a_i = (deliverable_brake_decel(envelope, v_i, kappa_i, model.braking_skill, 1.0)
-                * skill)
-                .max(A_BRAKE_FLOOR);
+            // Late-brake LB1: the misjudged braking uses the car's full deliverable decel (no
+            // driver margin) toward a too-high speed ahead, so the car truly cannot slow in time.
+            let a_i = match self.mistake_entry_scale {
+                Some(_) => deliverable_brake_decel(envelope, v_i, kappa_i, 1.0, 1.0).max(A_BRAKE_FLOOR),
+                None => (deliverable_brake_decel(envelope, v_i, kappa_i, model.braking_skill, 1.0)
+                    * skill)
+                    .max(A_BRAKE_FLOOR),
+            };
             if a_i < a_min {
                 a_min = a_i;
             }
@@ -858,7 +885,10 @@ impl Planner {
                 (Some(f), Some(cap)) => (a_min * f).min(cap),
                 _ => a_min,
             };
-            let reachable = (v_i * v_i + 2.0 * a_plan * ds_i).sqrt();
+            // Late-brake LB1: the driver misjudges the braking point by `late_m` metres (it
+            // thinks it has that much more road). `None`: bitwise the previous scan.
+            let ds_plan = self.mistake_entry_scale.map_or(ds_i, |late_m| ds_i + late_m);
+            let reachable = (v_i * v_i + 2.0 * a_plan * ds_plan).sqrt();
             if reachable < v_horizon {
                 v_horizon = reachable;
             }
@@ -950,6 +980,10 @@ impl Planner {
         // Overtaking v3 A2: an over-slowed corner (only ever lowers the target).
         if let Some(f) = self.mistake_speed_scale {
             v_target = v_target.min(v_cap_eff * f);
+        }
+        // LB1: the hot entry's scrub, below the driver's own corner speed (only ever lowers).
+        if let Some(f) = self.mistake_scrub {
+            v_target = v_target.min(v_cap_eff.min(v_cap_eff * corner_margin).min(v_pace) * f);
         }
         v_target = clamp(v_target, 0.0, v_cap_eff); // ★構造的保証・省略禁止（T-AI-04）。
         v_free = clamp(v_free, 0.0, v_cap_eff);

@@ -1778,6 +1778,10 @@ pub fn run(opts: &RunOptions) -> RunResult {
     if let Ok(m) = std::env::var("PB2_M3B") {
         world.set_loss_mode(m.parse().expect("PB2_M3B is 0, 1 or 2"));
     }
+    // Late-brake contract LB1 (exploration): `PB2_LB = 1`, the hot-entry late braking.
+    if let Ok(m) = std::env::var("PB2_LB") {
+        world.set_late_brake_mode(m.parse().expect("PB2_LB is 0 or 1"));
+    }
     // Overtaking v3 F1 (exploration only): `PB2_FLATOUT = 1` turns flat-out straights on.
     if std::env::var("PB2_FLATOUT").as_deref() == Ok("1") {
         world.set_flat_out_straights_enabled(true);

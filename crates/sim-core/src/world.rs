@@ -288,6 +288,8 @@ pub struct World {
     mistake_not_breakdown: bool,
     /// Contract M3b: the loss detector / pull-out mode of every driver (0 off).
     loss_mode: u8,
+    /// Late-brake contract LB1 (`docs/overtaking-inventory.md` J): see [`World::set_late_brake_mode`].
+    late_brake_mode: u8,
     /// Consumables (tyre heat/wear, fuel; Phase 6A). `None` (default) leaves the World
     /// bitwise as before: no `VehicleInit`, no dash, no profile family.
     consumables: Option<ConsumablesConfig>,
@@ -360,6 +362,7 @@ impl World {
             mistake_press_size_k: 0.0,
             mistake_not_breakdown: false,
             loss_mode: 0,
+            late_brake_mode: 0,
             consumables: None,
             dash_held: Vec::new(),
             families: Vec::new(),
@@ -890,6 +893,16 @@ impl World {
         }
     }
 
+    /// Late-brake contract LB1 (`docs/overtaking-inventory.md` J): 0 the A2 late braking
+    /// (default, bitwise), 1 the hot entry (a misjudged braking point and the scrub it forces).
+    /// Applies to drivers spawned before and after the call.
+    pub fn set_late_brake_mode(&mut self, mode: u8) {
+        self.late_brake_mode = mode;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_late_brake_mode(mode);
+        }
+    }
+
     /// Contract M1 (`docs/overtaking-inventory.md` F): a corner mistake's size grows with the
     /// pressure from behind, `1 + k * pressure_level`. Default 0 (bitwise the behaviour before).
     /// Applies to drivers spawned before and after the call.
@@ -1162,6 +1175,7 @@ impl World {
             d.set_mistake_press_size(self.mistake_press_size_k);
             d.set_mistake_not_breakdown(self.mistake_not_breakdown);
             d.set_loss_mode(self.loss_mode);
+            d.set_late_brake_mode(self.late_brake_mode);
         }
         let mut vehicle = vehicle;
         if self.combined_slip == CombinedSlip::Similarity {

@@ -1408,6 +1408,11 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
         w.set_mistake_not_breakdown(true);
     }
     // Contract M3b: the loss detector / pull-out (`OWN_M3B=0|1|2`, default 1: the detector only).
+    // Late-brake LB1: `OWN_LB = 1` the hot-entry late braking (default 0, the A2 late braking).
+    let lb: u8 = own_env("OWN_LB", "0").parse().expect("OWN_LB");
+    if cfg.aligned && lb > 0 {
+        w.set_late_brake_mode(lb);
+    }
     let m3b: u8 = own_env("OWN_M3B", "1").parse().expect("OWN_M3B");
     if cfg.aligned && m3b > 0 {
         w.set_loss_mode(m3b);
@@ -2320,4 +2325,170 @@ fn broken_lead() {
     let exits = runs.iter().filter(|r| r.beyond_f > 0.0).count();
     println!("BROKEN (a) ahead within 600 m {a}/{n} (>= 90 %) | (b) contacts {contacts} (0) | (c) follower exits {exits} (0)");
     println!("BROKEN modes free/following/avoiding {modes:?}; decisions {dec:?}");
+}
+
+// --------------------------------------------------------------------------------------------
+// Late-brake probe (2026-12-06, measurement only): one car alone through each corner, once with
+// a late-braking mistake forced over the braking zone (the size the race draws: `1 + U(0.12,
+// 0.25) * lerp(1.3, 1.0, braking_skill) * min(1, 80 / zone length)`) and once without. Same
+// driver, same spawn. Reports the time at stations after the corner, speeds and line.
+// --------------------------------------------------------------------------------------------
+
+struct LbTrace {
+    /// `(s along from spawn, tick, speed, t)` every tick.
+    pts: Vec<(f64, f64, f64, f64)>,
+}
+
+impl LbTrace {
+    fn at(&self, x: f64) -> Option<(f64, f64, f64)> {
+        let i = self.pts.iter().position(|p| p.0 >= x)?;
+        if i == 0 {
+            return None;
+        }
+        let (a, b) = (self.pts[i - 1], self.pts[i]);
+        let k = (x - a.0) / (b.0 - a.0).max(1e-9);
+        Some((a.1 + k * (b.1 - a.1), a.2 + k * (b.2 - a.2), a.3 + k * (b.3 - a.3)))
+    }
+}
+
+fn lb_run(c: &OwnCorner, seed: u64, f: Option<f64>, end_s: f64) -> LbTrace {
+    lb_run_k(c, seed, f, end_s, false)
+}
+
+/// LB1: the race's own mistake code, the late-braking kind forced at the corner's zone entry
+/// (`mode` the late-brake mode; the base run has no mistake).
+fn lb_run_forced(c: &OwnCorner, seed: u64, mode: Option<u8>, end_s: f64) -> LbTrace {
+    let cfg = SpawnCfg { lead_dv: 0.0, faster: false, aligned: true };
+    let mut w = own_world(false);
+    if let Some(m) = mode {
+        w.set_corner_mistakes_enabled(true);
+        w.set_late_brake_mode(m);
+    }
+    let par = sim_core::variants::variant_params(0);
+    let (ml, _) = cfg_models(seed, cfg);
+    let race = Rng::from_seed(0x0E20_5000 ^ seed.wrapping_mul(0x9E37_79B9));
+    let s_l = warm_start(c, c.on - 65.0, cfg) + 40.0;
+    let (v_l, t_l) = c.at(s_l);
+    w.spawn_with_driver_rolling_heading(par, s_l, t_l, ml, sim_core::rng::driver_rng(&race, VehicleId(0)), v_l, spawn_yaw(c, s_l, cfg))
+        .expect("spawn");
+    w.driver_mut_for_tests(VehicleId(0)).unwrap().select_gear_for_speed_for_tests(v_l);
+    let mut pts = Vec::new();
+    let mut prog = 0.0;
+    let mut prev = w.vehicles()[0].coord.s;
+    let mut forced = false;
+    for tick in 0..60 * 40 {
+        let s_now = s_l + prog;
+        // Force once, shortly before the zone (the driver draws at its own zone entry).
+        if mode.is_some() && !forced && s_now > c.zone_start - 150.0 {
+            w.driver_mut_for_tests(VehicleId(0)).unwrap().force_corner_mistake_for_tests(1);
+            forced = true;
+        }
+        // Only this corner's mistake: no new draw after the apex.
+        if mode.is_some() && s_now > c.apex_s + 60.0 && w.driver(VehicleId(0)).unwrap().corner_mistake_kind().is_none() {
+            w.driver_mut_for_tests(VehicleId(0)).unwrap().set_corner_mistakes_enabled(false);
+        }
+        w.step_sim_tick();
+        let e = &w.vehicles()[0];
+        prog += w.track().signed_delta_s(prev, e.coord.s);
+        prev = e.coord.s;
+        pts.push((s_l + prog, (tick + 1) as f64, e.vehicle.state().forward_speed(), e.coord.t));
+        if s_l + prog >= end_s {
+            break;
+        }
+    }
+    LbTrace { pts }
+}
+
+/// `entry`: `f` is the entry overspeed scale (LB1) instead of the brake scale.
+fn lb_run_k(c: &OwnCorner, seed: u64, f: Option<f64>, end_s: f64, entry: bool) -> LbTrace {
+    let cfg = SpawnCfg { lead_dv: 0.0, faster: false, aligned: true };
+    let mut w = own_world(false);
+    let par = sim_core::variants::variant_params(0);
+    let (ml, _) = cfg_models(seed, cfg);
+    let race = Rng::from_seed(0x0E20_5000 ^ seed.wrapping_mul(0x9E37_79B9));
+    let s_l = warm_start(c, c.on - 65.0, cfg) + 40.0;
+    let (v_l, t_l) = c.at(s_l);
+    w.spawn_with_driver_rolling_heading(par, s_l, t_l, ml, sim_core::rng::driver_rng(&race, VehicleId(0)), v_l, spawn_yaw(c, s_l, cfg))
+        .expect("spawn");
+    w.driver_mut_for_tests(VehicleId(0)).unwrap().select_gear_for_speed_for_tests(v_l);
+    let mut pts = Vec::new();
+    let mut prog = 0.0;
+    let mut prev = w.vehicles()[0].coord.s;
+    for tick in 0..60 * 40 {
+        let s_now = s_l + prog;
+        let in_zone = s_now >= c.zone_start && s_now < c.apex_s;
+        let d = w.driver_mut_for_tests(VehicleId(0)).unwrap();
+        if entry {
+            d.set_entry_scale_for_tests(if in_zone { f } else { None });
+        } else {
+            d.set_brake_scale_for_tests(if in_zone { f } else { None });
+        }
+        w.step_sim_tick();
+        let e = &w.vehicles()[0];
+        prog += w.track().signed_delta_s(prev, e.coord.s);
+        prev = e.coord.s;
+        pts.push((s_l + prog, (tick + 1) as f64, e.vehicle.state().forward_speed(), e.coord.t));
+        if s_l + prog >= end_s {
+            break;
+        }
+    }
+    LbTrace { pts }
+}
+
+#[test]
+#[ignore = "late-brake probe"]
+fn late_brake_probe() {
+    let corners = own_corners();
+    let mut cases = Vec::new();
+    for ci in 0..corners.len() {
+        for seed in 0..own_seeds() {
+            cases.push((ci, seed));
+        }
+    }
+    let rows = parallel(&cases, |&(ci, seed)| {
+        let c = &corners[ci];
+        let (ml, _) = cfg_models(seed, SpawnCfg { lead_dv: 0.0, faster: false, aligned: true });
+        let size = 1.3 + (1.0 - 1.3) * ml.braking_skill.clamp(0.0, 1.0);
+        let len = c.apex_s - c.zone_start;
+        let shorten = (80.0 / len.max(80.0)).min(1.0);
+        let mut r = Rng::from_seed(0x1B0B_0000 + seed);
+        let mut f = 1.0 + r.range_f64(0.12, 0.25) * size * shorten;
+        let end = c.apex_s + 250.0;
+        let a = lb_run(c, seed, None, end);
+        let entry: Option<f64> = std::env::var("LB_ENTRY").ok().map(|x| x.parse().expect("LB_ENTRY"));
+        if let Some(e) = entry {
+            f = e;
+        }
+        let forced: Option<u8> = std::env::var("LB_MODE").ok().map(|x| x.parse().expect("LB_MODE"));
+        let b = match forced {
+            Some(m) => lb_run_forced(c, seed, Some(m), end),
+            None => lb_run_k(c, seed, Some(f), end, entry.is_some()),
+        };
+        let mut out = format!("LB {} seed {seed} bskill {:.2} f {f:.3} zone {:.0}-{:.0}", c.name, ml.braking_skill, c.zone_start, c.apex_s);
+        for x in [c.zone_start, c.apex_s - 40.0, c.apex_s, c.apex_s + 40.0, c.apex_s + 100.0, c.apex_s + 250.0 - 1.0] {
+            match (a.at(x), b.at(x)) {
+                (Some(p), Some(q)) => out += &format!(" | {:+.0}: dt {:+.3} v {:.1}/{:.1} t {:+.1}/{:+.1}", x - c.apex_s, (q.0 - p.0) / 60.0, p.1, q.1, p.2, q.2),
+                _ => out += &format!(" | {:+.0}: none", x - c.apex_s),
+            }
+        }
+        let win = |t: &LbTrace| {
+            let mut vmin = f64::INFINITY;
+            let mut tdev: f64 = 0.0;
+            let mut tmax: f64 = 0.0;
+            for p in &t.pts {
+                if p.0 > c.zone_start && p.0 < c.apex_s + 100.0 {
+                    vmin = vmin.min(p.2);
+                    tdev = tdev.max((p.3 - c.at(p.0).1).abs());
+                    tmax = tmax.max(p.3.abs());
+                }
+            }
+            (vmin, tdev, tmax)
+        };
+        let (wa, wb) = (win(&a), win(&b));
+        out += &format!(" | vmin {:.1}/{:.1} line_dev {:.1}/{:.1} |t|max {:.1}/{:.1}", wa.0, wb.0, wa.1, wb.1, wa.2, wb.2);
+        out
+    });
+    for r in rows {
+        println!("{r}");
+    }
 }

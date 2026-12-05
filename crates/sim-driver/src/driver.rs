@@ -97,7 +97,19 @@ pub(crate) enum CornerMistake {
     Overslow(f64),
     /// The zone's planned braking at this multiple of the deliverable (beyond the limit).
     LateBrake(f64),
+    /// Late-brake contract LB1 (`docs/overtaking-inventory.md` J): the braking point misjudged
+    /// by `late_m` metres (braking at the car's full deliverable decel), and the hot entry that
+    /// follows: the driver must scrub speed to make the corner, the target at `scrub` times the
+    /// limit from the zone entry to `CM_OVERSLOW_AFTER_S` after its end.
+    HotEntry { late_m: f64, scrub: f64 },
 }
+
+/// LB1: the late braking distance at the smallest and largest draw, before the size [m]
+/// (estimate: a misjudged braking point of a few car lengths).
+const CM_HOT_LATE_M: (f64, f64) = (4.0, 12.0);
+/// LB1: the scrub for an entry `x` times too fast is `1 - CM_HOT_K * (x - 1)` (calibrated by
+/// the solo late-brake probe).
+const CM_HOT_K: f64 = 0.5;
 
 
 /// How long the last complete [`TrafficView`] is kept, dead reckoned, while the delayed
@@ -276,6 +288,13 @@ pub struct Driver {
     /// gap. Set only by [`Driver::set_attack_commits_enabled`] (default false, bitwise).
     tow_close: bool,
     brake_scale_for_tests: Option<Option<f64>>,
+    /// LB1: 0 the A2 late braking (bitwise), 1 the hot entry ([`CornerMistake::HotEntry`]).
+    late_brake_mode: u8,
+    /// LB1 probe (test hook): the next braking-zone entry draws this mistake kind for sure
+    /// (0 over-slowed, 1 late braking), once.
+    cm_force_for_tests: Option<u8>,
+    /// Late-brake LB1 probe (test hook): the planner's entry overspeed scale, set every tick.
+    entry_scale_for_tests: Option<Option<f64>>,
     /// Test hook (realistic R4 `broken_lead`): a power failure, the throttle output capped.
     throttle_cap_for_tests: Option<f64>,
     /// Overtaking v3 G2 (P row, test hook): evaluate the ownership predictions against this car
@@ -407,6 +426,9 @@ impl Driver {
             script_attack_without_gap_for_tests: false,
             tow_close: false,
             brake_scale_for_tests: None,
+            late_brake_mode: 0,
+            cm_force_for_tests: None,
+            entry_scale_for_tests: None,
             throttle_cap_for_tests: None,
             own_probe_for_tests: None,
             own_probe_zones: None,
@@ -585,6 +607,9 @@ impl Driver {
         }
         if let Some(f) = self.brake_scale_for_tests {
             self.planner.set_mistake_brake_scale(f);
+        }
+        if let Some(f) = self.entry_scale_for_tests {
+            self.planner.set_mistake_entry_scale(f);
         }
         let grip_plan = self.form_grip_belief(&perceived, obs.profile_family.is_some());
         self.last_grip = grip_plan;
@@ -1600,6 +1625,8 @@ impl Driver {
                 * lerp(1.3, 0.7, self.model.consistency.clamp(0.0, 1.0))
                 * (1.0 + CM_K_WEAR * (stint / 20.0).min(1.0))
                 * (1.0 + CM_K_PRESS * self.pressure_level);
+            let force = self.cm_force_for_tests.take();
+            let p = if force.is_some() { 1.0 } else { p };
             if self.rng_corner.bool_with_probability(p.clamp(0.0, 1.0)) {
                 // A less skilled braker errs further (estimate).
                 let mut size = lerp(1.3, 1.0, self.model.braking_skill.clamp(0.0, 1.0));
@@ -1608,7 +1635,8 @@ impl Driver {
                 if self.mistake_press_size_k > 0.0 {
                     size *= 1.0 + self.mistake_press_size_k * self.pressure_level;
                 }
-                if self.rng_corner.bool_with_probability(0.5) {
+                let over = self.rng_corner.bool_with_probability(0.5);
+                if force.map_or(over, |k| k == 0) {
                     let f = (1.0 - self.rng_corner.range_f64(0.08, 0.20) * size).max(CM_OVERSLOW_MIN);
                     self.cm_active = Some((CornerMistake::Overslow(f), u32::MAX));
                 } else {
@@ -1622,8 +1650,21 @@ impl Driver {
                         len += crate::attack::SCAN_STEP_M;
                     }
                     let shorten = (CM_LATE_REF_ZONE_M / len.max(CM_LATE_REF_ZONE_M)).min(1.0);
-                    let f = 1.0 + self.rng_corner.range_f64(0.12, 0.25) * size * shorten;
-                    self.cm_active = Some((CornerMistake::LateBrake(f), u32::MAX));
+                    let u = self.rng_corner.range_f64(0.12, 0.25);
+                    if self.late_brake_mode == 1 {
+                        // LB1: the same draw maps onto the late distance; the scrub follows from
+                        // the speed this distance would add at the zone's end (the apex).
+                        let (lo, hi) = CM_HOT_LATE_M;
+                        let late_m = (lo + (u - 0.12) / 0.13 * (hi - lo)) * size;
+                        let v_apex = obs.speed_profile.v_at(obs.track.wrap_s(s_p + len)).max(1.0);
+                        let a = crate::controller::deliverable_brake_decel(&self.envelope, v_apex, 0.0, 1.0, 1.0);
+                        let x = (v_apex * v_apex + 2.0 * a * late_m).sqrt() / v_apex;
+                        let scrub = (1.0 - CM_HOT_K * (x - 1.0)).max(CM_OVERSLOW_MIN);
+                        self.cm_active = Some((CornerMistake::HotEntry { late_m, scrub }, u32::MAX));
+                    } else {
+                        let f = 1.0 + u * size * shorten;
+                        self.cm_active = Some((CornerMistake::LateBrake(f), u32::MAX));
+                    }
                 }
                 self.corner_mistakes = self.corner_mistakes.saturating_add(1);
             }
@@ -1634,15 +1675,28 @@ impl Driver {
                 Some((m @ CornerMistake::Overslow(_), _)) => {
                     self.cm_active = Some((m, (CM_OVERSLOW_AFTER_S / SIM_DT).round() as u32));
                 }
+                // LB1: the late braking ends with the zone; the scrub runs on like an over-slowed corner.
+                Some((CornerMistake::HotEntry { scrub, .. }, _)) => {
+                    self.cm_active = Some((
+                        CornerMistake::HotEntry { late_m: 0.0, scrub },
+                        (CM_OVERSLOW_AFTER_S / SIM_DT).round() as u32,
+                    ));
+                }
                 _ => {}
             }
         }
         let mut brake_scale = None;
         let mut speed_scale = None;
+        let mut late = None;
+        let mut scrub_f = None;
         if let Some((m, left)) = self.cm_active.as_mut() {
             match *m {
                 CornerMistake::Overslow(f) => speed_scale = Some(f),
                 CornerMistake::LateBrake(f) => brake_scale = Some(f),
+                CornerMistake::HotEntry { late_m, scrub } => {
+                    scrub_f = Some(scrub);
+                    late = (late_m > 0.0).then_some(late_m);
+                }
             }
             *left = left.saturating_sub(1);
             if *left == 0 {
@@ -1651,6 +1705,8 @@ impl Driver {
         }
         self.planner.set_mistake_brake_scale(brake_scale);
         self.planner.set_mistake_speed_scale(speed_scale);
+        self.planner.set_mistake_entry_scale(late);
+        self.planner.set_mistake_scrub(scrub_f);
     }
 
     /// The driver's confidence, 0..1 (read-only telemetry, overtaking v2 Stage 0).
@@ -1854,7 +1910,21 @@ impl Driver {
             self.cm_active = None;
             self.planner.set_mistake_brake_scale(None);
             self.planner.set_mistake_speed_scale(None);
+            self.planner.set_mistake_entry_scale(None);
+            self.planner.set_mistake_scrub(None);
         }
+    }
+
+    /// Late-brake contract LB1 (`docs/overtaking-inventory.md` J): 0 the A2 late braking
+    /// (default, bitwise), 1 the hot entry.
+    pub fn set_late_brake_mode(&mut self, mode: u8) {
+        self.late_brake_mode = mode;
+    }
+
+    /// LB1 probe: the next braking-zone entry draws this mistake kind (0 over-slowed, 1 late).
+    #[doc(hidden)]
+    pub fn force_corner_mistake_for_tests(&mut self, kind: u8) {
+        self.cm_force_for_tests = Some(kind);
     }
     /// Overtaking v3 A2: whether a corner mistake's planner scales are set (read-only).
     pub fn corner_mistake_active(&self) -> bool {
@@ -1870,6 +1940,7 @@ impl Driver {
         self.cm_active.map(|(m, _)| match m {
             CornerMistake::Overslow(f) => (0, f),
             CornerMistake::LateBrake(f) => (1, f),
+            CornerMistake::HotEntry { scrub, .. } => (1, scrub),
         })
     }
     /// Overtaking v3 step 1 (`docs/overtaking-v3-step1.md` 5.1, 5.4, 5.5): Pressure held by the
@@ -1995,6 +2066,11 @@ impl Driver {
     /// Overtaking v2 6.33 L (test hook): every new lateral transition uses the fast set-up length.
     pub fn set_brake_scale_for_tests(&mut self, f: Option<f64>) {
         self.brake_scale_for_tests = Some(f);
+    }
+    /// Late-brake LB1 probe: the planner's entry overspeed scale (`None` clears it).
+    #[doc(hidden)]
+    pub fn set_entry_scale_for_tests(&mut self, f: Option<f64>) {
+        self.entry_scale_for_tests = Some(f);
     }
     /// Whether the engagement machine may commit an attack (the overtaking pause switch).
     /// `false` leaves Assess/Pressure, the room obligation, REJOIN and every safety layer on.
