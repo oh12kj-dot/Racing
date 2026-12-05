@@ -271,6 +271,8 @@ pub struct Driver {
     /// gap. Set only by [`Driver::set_attack_commits_enabled`] (default false, bitwise).
     tow_close: bool,
     brake_scale_for_tests: Option<Option<f64>>,
+    /// Test hook (realistic R4 `broken_lead`): a power failure, the throttle output capped.
+    throttle_cap_for_tests: Option<f64>,
     /// Overtaking v3 G2 (P row, test hook): evaluate the ownership predictions against this car
     /// every tick, and keep the first one taken at the braking onset.
     own_probe_for_tests: Option<u32>,
@@ -396,6 +398,7 @@ impl Driver {
             script_attack_without_gap_for_tests: false,
             tow_close: false,
             brake_scale_for_tests: None,
+            throttle_cap_for_tests: None,
             own_probe_for_tests: None,
             own_probe_zones: None,
             own_probe_last: None,
@@ -1396,6 +1399,10 @@ impl Driver {
             relative_speed: l.speed - perceived.speed,
         });
         self.last_view = view;
+        let mut input = input;
+        if let Some(cap) = self.throttle_cap_for_tests {
+            input.throttle = input.throttle.min(cap);
+        }
         self.last_input = input;
         input
     }
@@ -1884,6 +1891,18 @@ impl Driver {
     pub fn suspend_anomalies_for_tests(&mut self, on: bool) {
         self.lead_model.set_suspended(on);
     }
+    /// Test hook (realistic R4 `broken_lead`): a power failure, the throttle output capped at
+    /// `cap` (a cause; the vehicle state is untouched). `None` removes it.
+    #[doc(hidden)]
+    pub fn set_throttle_cap_for_tests(&mut self, cap: Option<f64>) {
+        self.throttle_cap_for_tests = cap;
+    }
+    /// Test hook (the realistic two-car test): start in the gear for `speed` (a rolling spawn).
+    #[doc(hidden)]
+    pub fn select_gear_for_speed_for_tests(&mut self, speed: f64) {
+        self.controller.select_gear_for_speed_for_tests(speed);
+    }
+    #[doc(hidden)]
     pub fn clear_anomalies_for_tests(&mut self) {
         self.lead_model.clear_anomalies();
     }

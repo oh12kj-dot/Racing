@@ -875,6 +875,13 @@ fn warm_start(c: &OwnCorner, s_f: f64, cfg: SpawnCfg) -> f64 {
     if !cfg.aligned || c.name == "T3" {
         return s_f;
     }
+    // Realistic R4 harness: at T2 the 1.5 s warm-up put the spawn at about 1000 m, the entry of the
+    // kink at 950-1120 m (the line swings from t -6 to +6); a car spawned there with no yaw rate
+    // left the line and lifted (the lead lost about 9 m/s and latched as hard braking). Spawn on
+    // the straight before the kink (t steady at -6 from 830 to 920 m) and run through it.
+    if c.name == "T2" {
+        return own_env("OWN_T2_SPAWN", "880").parse().expect("OWN_T2_SPAWN is a number");
+    }
     s_f - 1.5 * c.at(s_f).0
 }
 
@@ -924,6 +931,13 @@ fn own_spawn_cfg(w: &mut World, c: &OwnCorner, gap: f64, seed: u64, back: f64, c
             spawn_yaw(c, s, cfg),
         )
         .expect("spawn");
+    }
+    // Realistic R4 harness: both cars start in the gear for their spawn speed (a climb from
+    // first gear coasted the lead about 10 m/s at T2 and latched it as hard braking at tick 90).
+    if cfg.aligned && own_env("OWN_R4_GEAR", "1") == "1" {
+        for (i, v) in [(0usize, v_l), (1, v_f)] {
+            w.driver_mut_for_tests(VehicleId(i)).unwrap().select_gear_for_speed_for_tests(v);
+        }
     }
 }
 
@@ -1255,6 +1269,9 @@ struct GRun {
     completions: u32,
     /// The smallest bumper gap [m] over the run.
     min_gap: f64,
+    /// Realistic R4 Q2 step 1: ticks from 90 to the lead's braking onset with `v_free >= v`, by the
+    /// limit that binds the follower: free, gap law, v_P, v_S (an anomaly latched), other.
+    bind: [u32; 5],
     /// The Dive plan's `m_apex` of the Position checks: (smallest, largest) over the run.
     position: (f64, f64),
     /// The predictions the Go decision used `(tick, Normal (m_meet, m_apex), Dive (m_meet, m_apex), sigma)`
@@ -1272,6 +1289,10 @@ struct GRun {
     onset_gap: Option<f64>,
     /// The follower's speed minus the lead's at the lead's braking onset [m/s].
     onset_closing: Option<f64>,
+    /// Realistic R4: the closing at the onset at the same station: the follower's speed minus the
+    /// lead's speed when the lead was where the follower is (the plain closing compares two points
+    /// of an accelerating straight, about -1 m/s for equal cars).
+    onset_closing_same_s: Option<f64>,
     /// G1 (the lead as the defender, counters to 50 m past the apex): concessions made, released, and
     /// follower candidates not given the corner.
     concede: u32,
@@ -1345,6 +1366,14 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     let mut w = own_world(true);
     w.set_dive_ownership_enabled(ownership);
     own_spawn_cfg(&mut w, c, gap, seed, own_back(c), cfg);
+    // Realistic R4: the corner mistakes the races have (both cars, by their `error_rate`).
+    if cfg.aligned && own_env("OWN_R4_MISTAKES", "1") == "1" {
+        w.set_corner_mistakes_enabled(true);
+    }
+    // Diagnostic only (R4 Q2): the wake off (`OWN_NOWAKE=1`).
+    if own_env("OWN_NOWAKE", "") == "1" {
+        w.set_aero_wake_enabled(false);
+    }
     if scripted {
         w.driver_mut_for_tests(VehicleId(1)).unwrap().set_attack_options(sim_core::AttackOptions::default());
     }
@@ -1371,6 +1400,7 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
         aborts: 0,
         completions: 0,
         min_gap: f64::INFINITY,
+        bind: [0; 5],
         position: (f64::INFINITY, f64::NEG_INFINITY),
         dive_scale: 0.0,
         go_pred: None,
@@ -1378,6 +1408,7 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
         why: Default::default(),
         onset_gap: None,
         onset_closing: None,
+        onset_closing_same_s: None,
         concede: 0,
         concede_released: 0,
         no_concede: 0,
@@ -1407,6 +1438,7 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     let mut prev_t = [w.vehicles()[0].coord.t, w.vehicles()[1].coord.t];
     let mut d_ret: std::collections::BTreeMap<String, u32> = Default::default();
     let mut d_ret_last = String::new();
+    let mut lead_hist: Vec<(f64, f64)> = Vec::new();
     for tick in 0..60 * 60 {
         // The follower is in Pressure on the lead whenever it has no belief and the lead is ahead
         // (the view is empty for the first ticks, which drops a belief at once).
@@ -1561,6 +1593,26 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
                 w.driver(fol).unwrap().lead_model_decel_pace_for_tests(0).map(|(d, p)| ((d * 100.0).round() / 100.0, (p * 1000.0).round() / 1000.0)),
             );
         }
+        if tick >= 90 && out.onset_gap.is_none() {
+            let d = w.driver(fol).unwrap();
+            let vt = d.plan().v_target;
+            let (vf, vg) = d.gap_speeds();
+            let (vs, _) = d.safe_bound();
+            let v = w.vehicles()[1].vehicle.state().forward_speed();
+            if vf >= v {
+                let k = if vt >= vf - 0.05 {
+                    0
+                } else if vg <= vt + 0.05 && vg <= vs {
+                    1
+                } else if vs <= vt + 0.05 {
+                    if d.predictive_status().anomalous_now != 0 { 3 } else { 2 }
+                } else {
+                    4
+                };
+                out.bind[k] += 1;
+            }
+        }
+        lead_hist.push((w.vehicles()[0].coord.s, w.vehicles()[0].vehicle.state().forward_speed()));
         if out.onset_gap.is_none()
             && tick >= 30
             && w.vehicles()[0].coord.s > c.zone_start - LEAD_ONSET_BEFORE_M
@@ -1572,6 +1624,12 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             out.onset_closing = Some(
                 w.vehicles()[1].vehicle.state().forward_speed() - w.vehicles()[0].vehicle.state().forward_speed(),
             );
+            let s_f = w.vehicles()[1].coord.s;
+            out.onset_closing_same_s = lead_hist
+                .iter()
+                .rev()
+                .find(|h| h.0 <= s_f)
+                .map(|h| w.vehicles()[1].vehicle.state().forward_speed() - h.1);
         }
         out.beyond.0 = out.beyond.0.max(beyond_limits(&w, 1));
         out.beyond.1 = out.beyond.1.max(beyond_limits(&w, 0));
@@ -1928,5 +1986,134 @@ fn two_car_realistic() {
                 median(&mut cl)
             );
         }
+        for corner in corners.iter().map(|c| c.name) {
+            for &dv in &dvs {
+                for faster in [false, true] {
+                    let sel: Vec<&GRun> = runs.iter().filter(|(d, f, r)| r.ownership == m && *d == dv && *f == faster && r.corner == corner && r.ended).map(|x| &x.2).collect();
+                    let mut b = [0u32; 5];
+                    for r in &sel { for k in 0..5 { b[k] += r.bind[k]; } }
+                    let n: u32 = b.iter().sum::<u32>().max(1);
+                    let mut cl: Vec<f64> = sel.iter().filter_map(|r| r.onset_closing_same_s).collect();
+                    println!(
+                        "REALBIND own {m} {corner:8} dv {dv:.0} faster {faster:5}: free {:.0} % gap {:.0} % vP {:.0} % vS {:.0} % other {:.0} % | median closing at the same s {:+.2} m/s passes {}/{}",
+                        100.0 * b[0] as f64 / n as f64, 100.0 * b[1] as f64 / n as f64, 100.0 * b[2] as f64 / n as f64,
+                        100.0 * b[3] as f64 / n as f64, 100.0 * b[4] as f64 / n as f64, median(&mut cl),
+                        sel.iter().filter(|r| r.ahead).count(), sel.len()
+                    );
+                }
+            }
+        }
     }
+}
+
+// --------------------------------------------------------------------------------------------
+// Realistic R4 Q1 (docs/overtaking-v3-realistic.md): `broken_lead`. The lead loses power (its
+// throttle output capped at 30 %, a cause) on the straight before T2; the follower should go round
+// it. Acceptance (a) ahead within 600 m of the failure in >= 90 % of runs, (b) no contact,
+// (c) no follower track-limit exit.
+// --------------------------------------------------------------------------------------------
+
+struct BrokenRun {
+    gap: f64,
+    seed: u64,
+    ahead_at: Option<f64>,
+    contacts: u32,
+    beyond_f: f64,
+    decisions: std::collections::BTreeMap<String, u32>,
+    modes: [u32; 3],
+}
+
+fn broken_run(c: &OwnCorner, gap: f64, seed: u64) -> BrokenRun {
+    let mut w = own_world(true);
+    w.set_dive_ownership_enabled(own_env("BROKEN_OWN", "1") == "1");
+    let cfg = SpawnCfg { lead_dv: 0.0, faster: false, aligned: true };
+    own_spawn_cfg(&mut w, c, gap, seed, own_back(c), cfg);
+    w.set_corner_mistakes_enabled(true);
+    let (lead, fol) = (VehicleId(0), VehicleId(1));
+    let fail_tick: u64 = own_env("BROKEN_TICK", "90").parse().unwrap();
+    let cap: f64 = own_env("BROKEN_CAP", "0.3").parse().unwrap();
+    let mut out = BrokenRun { gap, seed, ahead_at: None, contacts: 0, beyond_f: 0.0, decisions: Default::default(), modes: [0; 3] };
+    let mut fail_prog: Option<f64> = None;
+    let mut prog = [0.0f64; 2];
+    let mut prev = [w.vehicles()[0].coord.s, w.vehicles()[1].coord.s];
+    let lead_off0 = w.track().signed_delta_s(prev[1], prev[0]);
+    let mut in_contact = false;
+    let trace = own_env("BROKEN_TRACE", "") == format!("{seed}:{gap}");
+    for tick in 0..60 * 40u64 {
+        w.driver_mut_for_tests(fol).unwrap().suspend_anomalies_for_tests(tick < 90);
+        if tick == fail_tick {
+            w.driver_mut_for_tests(lead).unwrap().set_throttle_cap_for_tests(Some(cap));
+            fail_prog = Some(prog[0] + lead_off0);
+        }
+        w.step_sim_tick();
+        for i in 0..2 {
+            let s = w.vehicles()[i].coord.s;
+            prog[i] += w.track().signed_delta_s(prev[i], s);
+            prev[i] = s;
+        }
+        let touching = overlap(&Foot::of(&w.vehicles()[0]), &Foot::of(&w.vehicles()[1]));
+        if touching && !in_contact {
+            out.contacts += 1;
+        }
+        in_contact = touching;
+        out.beyond_f = out.beyond_f.max(beyond_limits(&w, 1));
+        if let Some(f) = fail_prog {
+            let d = w.driver(fol).unwrap();
+            *out.decisions.entry(d.engagement_status().decision.to_owned()).or_default() += 1;
+            let m = match d.intent().mode { sim_driver::DriverMode::Avoiding => 2, sim_driver::DriverMode::Following => 1, _ => 0 };
+            out.modes[m] += 1;
+            // The follower's front ahead of the lead's front.
+            let lead_rel = lead_off0 + prog[0] - prog[1];
+            if out.ahead_at.is_none() && lead_rel < 0.0 {
+                out.ahead_at = Some(prog[1] - f);
+            }
+            if trace && tick % 12 == 0 {
+                let (a, b) = (&w.vehicles()[0], &w.vehicles()[1]);
+                println!(
+                    "BTRACE {tick} L s {:.0} v {:.1} t {:+.1} F s {:.0} v {:.1} t {:+.1} rel {lead_rel:.1} thr_f {:.2} brk_f {:.2} mode {:?} dec {} safe {:?} anom {}",
+                    a.coord.s, a.vehicle.state().forward_speed(), a.coord.t, b.coord.s, b.vehicle.state().forward_speed(), b.coord.t,
+                    d.last_input().throttle, d.last_input().brake, d.intent().mode, d.engagement_status().decision, d.safe_bound(),
+                    d.predictive_status().anomalous_now
+                );
+            }
+            if prog[1] - f > 900.0 {
+                break;
+            }
+        }
+    }
+    out
+}
+
+#[test]
+#[ignore = "overtaking: realistic R4 broken lead"]
+fn broken_lead() {
+    let corners = own_corners();
+    let c = corners.iter().find(|c| c.name == "T2").expect("T2");
+    let mut cases = Vec::new();
+    for &gap in &[0.3, 0.5, 0.8] {
+        for seed in 0..own_seeds() {
+            cases.push((gap, seed));
+        }
+    }
+    let runs = parallel(&cases, |&(gap, seed)| broken_run(c, gap, seed));
+    let mut dec: std::collections::BTreeMap<String, u32> = Default::default();
+    let mut modes = [0u32; 3];
+    for r in &runs {
+        println!(
+            "BROW gap {:.1} seed {} ahead_at {} contacts {} beyond_f {:.2} modes {:?}",
+            r.gap, r.seed, r.ahead_at.map_or("none".into(), |a| format!("{a:.0}")), r.contacts, r.beyond_f, r.modes
+        );
+        for (k, v) in &r.decisions {
+            *dec.entry(k.clone()).or_default() += v;
+        }
+        for k in 0..3 {
+            modes[k] += r.modes[k];
+        }
+    }
+    let n = runs.len();
+    let a = runs.iter().filter(|r| r.ahead_at.is_some_and(|x| x <= 600.0)).count();
+    let contacts: u32 = runs.iter().map(|r| r.contacts).sum();
+    let exits = runs.iter().filter(|r| r.beyond_f > 0.0).count();
+    println!("BROKEN (a) ahead within 600 m {a}/{n} (>= 90 %) | (b) contacts {contacts} (0) | (c) follower exits {exits} (0)");
+    println!("BROKEN modes free/following/avoiding {modes:?}; decisions {dec:?}");
 }

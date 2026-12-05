@@ -135,3 +135,47 @@ Registered (ownership on, 10 seeds, 720 runs):
 **Where the passes are now stopped:** T2 has 89 runs under 0.2 s at the onset and T3 30, with 0 passes; their Go attacks all give
 up (T2 go 7 give-up 7, T3 go 10 give-up 10), and most runs never Go (no_go). The gap is no longer the limit at these corners;
 the G2 decision (the ownership prediction) is. Next: trace a T2 run under 0.1 s that does not Go and one that gives up.
+
+## R4 (registered 2026-12-05 before the behaviour changes; Opus contract)
+
+### Harness fixes found by trace (test-only; Opus Q3 APPROVED WITH NOTES)
+1. **T2 spawn at s = 880 m** (`OWN_T2_SPAWN`). The R3 warm-up put the T2 spawn at about 1000 m, the entry of the
+   kink at 950-1120 m. A car spawned there with no yaw rate left its line and lifted (thr 0 for 1.2 s, the lead fell
+   from 65 to 56 m/s) and latched as hard braking at tick 90. The fix is not a driver fault.
+2. **Rolling spawns start in the gear for their speed** (`select_gear_for_speed_for_tests`, `#[doc(hidden)]`, called
+   only from the realistic harness). The controller climbed from first gear one dwell at a time.
+3. **Corner mistakes on** (`OWN_R4_MISTAKES`), as in races (`error_rate` x 0.3 Hz, each car's own seeded stream).
+
+Result with the harness fixes (`target/g6/real_r4m.stdout`, 20 seeds, 1431 runs): 38 passes, all at the hairpin
+(<0.1 s 32/97, 0.1-0.2 3/71, 0.2-0.3 3/59). T2 0/480 (no Go), T3 0/480 (Go 11, give-up 11). 70 contacts (50 at the
+hairpin). Median closing at the lead's braking onset is negative in every dv group (dv 0/3/6/9: -0.59/-0.11/-0.57/-0.43 m/s).
+
+### Q1: an anomalous lead is passed, not queued behind (user's question; APPROVED WITH NOTES)
+With ownership only. The anomaly is split: **Slow** (reason 0 or 1, |t_dot| <= 1.0 m/s, inside the limits) and
+**Erratic** (reason 2 or 3, or |t_dot| > 1.0 m/s; Erratic wins). Erratic keeps today's behaviour (v_S, no commit,
+abort). Slow: an `avoid_pass` branch in `try_attack` ahead of the dwell/tow/gap/advantage gates picks a side with free
+width >= car width + 2 x 0.5 m to the point of being clear ahead, no other car in that corridor, and the Planner fit;
+both sides free -> the side away from the lead's t. v_S binds while the path overlaps the lead's corridor
+(|dt| < half widths + 0.5 m) within the stopping distance, and is released once laterally clear. `abort_anomalous`
+alongside fires only for Erratic. No side -> v_S, reason `avoid_no_side`.
+
+Acceptance, new test `broken_lead` (the lead slowed by a cause: a test-only 30 % power cap from the straight before T2;
+follower 0.3/0.5/0.8 s behind; seeds 0..20):
+- (a) >= 90 % of runs the follower is ahead within 600 m of the failure; (b) 0 contacts; (c) 0 follower track-limit exits.
+- Spin variant (steering perturbed): (d) 0 commits while Erratic; (e) 0 contacts.
+- (f) Both digests bit-identical; `cargo test --release` passes.
+
+### Q2: why the follower has no run
+Step 1 (read-only): per tick from spawn to the onset, which limit binds the follower (free, v_P, gap law, v_S, path);
+shares by dv and pairing; closing at the onset faster vs random.
+Step 2 (only if the gap law or v_P binds > 30 % of straight ticks in dv 6/9): on a power-limited straight with a
+non-anomalous pair opponent, h_pair = H_TOW = 0.10 s. v_P unchanged; corners keep h_pair.
+Falsifier: free-bound > 90 % of straight ticks in dv 9 with negative closing -> not the gap law; revert, back to Opus.
+Wake strength unchanged (REJECTED as a first change). T2's small dive gain is accepted (T2 is a low-pass corner).
+
+Acceptance after Step 2 (1431 runs): (1) median closing at the T2 onset >= +0.5 m/s in dv 6 and 9; (2) >= 10 passes at
+T2+T3; (3) per bin <= 2.5 x real (<0.1 <= 70 %, 0.1-0.2 <= 65 %, 0.2-0.3 <= 15 %, >= 0.3 <= 7 %); (4) contacts per
+pass <= 0.6, none on straights; (5) digests bit-identical. Row 2 alone failing with 1, 3, 4, 5 holding is reported,
+not a failure.
+
+Order: harness commit -> Q2 step 1 -> Q1 + `broken_lead` -> rerun -> Q2 step 2 if triggered.

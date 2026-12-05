@@ -339,6 +339,18 @@ impl Controller {
         (self.prev_steer, self.steer_filt, self.delta_hat)
     }
 
+    /// Test hook (the realistic two-car test): the gear the shift state machine settles in at
+    /// `speed` (the lowest forward gear below the upshift rpm), so a rolling spawn does not climb
+    /// from first gear one dwell at a time.
+    pub(crate) fn select_gear_for_speed_for_tests(&mut self, speed: f64) {
+        let n = self.gear_ratios.len() as i8;
+        let mut g = 1;
+        while g < n && self.est_rpm(g, speed) > UPSHIFT_FRACTION * self.limiter_rpm {
+            g += 1;
+        }
+        self.current_gear = g;
+    }
+
     /// 現在ギア（読み出し）。
     pub fn gear(&self) -> i8 {
         self.current_gear
