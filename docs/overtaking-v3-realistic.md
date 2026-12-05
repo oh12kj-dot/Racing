@@ -1,0 +1,137 @@
+# Overtaking v3: the realistic two-car test (2026-12-05)
+
+User 2026-12-05: keep the two-car test, with the conditions of real passes (the lead's loss, the drivers' skill); more passes
+than the real ones are acceptable for now. Test: `two_car_realistic` in `crates/sim-core/tests/overtaking_placed.rs`
+(the lead starts the straight `lead_dv` 0/3/6/9 m/s below its line speed: a slow exit; `faster`: the follower is the better
+of the two drawn drivers; spawn gaps 0.3/0.5/0.8 s; T2, T3, hairpin; 10 seeds; passes by the realised gap at the lead's braking
+onset against the VIR table).
+
+## Baseline (current code, `target/g6/real0.stdout`)
+
+- Ownership on: 1 pass in 720 runs; off: 0. Realised gaps at the onset: <0.1 s 0, 0.1-0.2 s 30 runs.
+- **The follower does not close on a slow lead.** Median onset gap by `lead_dv` 0/3/6/9: 0.59/0.57/0.58/0.62 s; median closing
+  at the onset -1.4/-0.8/-2.0/-2.6 m/s (the follower slower than the lead). From spawn 0.3 s with the lead 9 m/s slower, T2
+  ends 0.51 s behind.
+- **Cause (trace, hairpin seed 0, gap 0.3, dv 9):** the safety bound `v_S` (lead 56.5 m/s) sets the safety brake
+  feed-forward (`safe_brake_decel` 16-17 m/s^2) while `perceived.speed > v_S`. The Planner and the speed loop use the speed
+  delayed by `reaction_time` (preview path): perceived 57.9 m/s while the true speed is 54.6. The braking runs on to 52.6 m/s,
+  4 m/s below the lead, and the follower (power-limited at 55 m/s) never gets the distance back (19 -> 34 m).
+
+## Amendment R1 (Opus, registered before the change)
+
+Behind the ownership switch (off: bitwise unchanged). The speed loop and the release of the safety brake feed-forward use the
+stabilisation-path speed (0.08 s, the vestibular path) instead of the preview-delayed one: a driver feels its own deceleration
+much faster than it sees the scene.
+- Change: `Plan.fast_speed` (set by the Planner from the ownership switch) and `Plan.safe_v` (`v_S`); in the Controller, with
+  `fast_speed`, `e = v_target - stabilise.speed`, and the feed-forward only while `stabilise.speed > safe_v`.
+- Registered: the trace case undershoots `v_S` by at most 1 m/s (was 3.9); the median closing at the onset is >= 0 for
+  `lead_dv` >= 3; more runs reach 0.1-0.2 s at the onset than the baseline (30). Contacts per pass reported.
+
+### R1 result (`target/g6/real_r1.stdout`): fails as registered
+
+- Undershoot of `v_S` in the trace case: 2.4 m/s (registered <= 1; was 3.9). **Fails.**
+- Median closing at the onset by `lead_dv` 0/3/6/9: -1.30/-0.53/-0.99/-1.42 m/s (registered >= 0 for dv >= 3). **Fails.**
+- Runs at 0.1-0.2 s at the onset: 25 (registered > 30). **Fails.** Passes: 1 of 720 (contacts 2).
+- R1 stays in (behind the switch): it reduces the undershoot and is the realistic path; it is not the main cause.
+
+### Cause found after R1 (trace `GANOM`, `OWN_WHY=3`, hairpin T2 seed 0, all 24 configurations)
+
+The follower treats the lead as an **anomalous car** (a stopped or broken car) for the first 2-4 s of nearly every run, so
+the worst-case bound `v_S = sqrt(v_c^2 + 2 a (g - d0 - v tau))` applies: with `v tau` about 25 m at 55 m/s, it holds the
+follower at the lead's speed 20-28 m back, and the follower's speed advantage is braked away (trace dv 6: 55.5 -> 49.8 m/s
+behind a lead at 52.8).
+- **Speed criterion (reason 1)** in every dv 6 and 9 run and some dv 3 runs: a lead below `0.85 pace v_ref` (pace starts at
+  1.0) is latched, and the latch holds 2 s after the speed recovers (released at ticks 210-245). This is the lead's loss
+  itself: the slow exit that makes real passes (53 % of them) is read as a breakdown. It would happen in races as well.
+- **Stop-or-spin criterion (reason 2)** at ticks 10-21 in dv 0 and 3 runs: the spawn transient. The harness clears the latch
+  only to tick 30; when the criterion holds past it (to about tick 35), the latch holds to tick 155-195.
+
+## Amendment R2 (Opus, registered before the change)
+
+1. **Driver (behind the ownership switch; off bitwise unchanged).** The speed criterion does not mark a car that is
+   accelerating: measured mean acceleration (`-decel`) at least 1.0 m/s^2. The normal prediction already starts such a car
+   from its own speed and accelerates it by the envelope, capped by `pace v_base`. A crawling or broken car (not
+   accelerating) is still marked; the stop-or-spin, hard-braking and track-limit criteria are unchanged.
+2. **Harness.** The spawn transient: the latch is cleared on every tick to 60 (was 30). A lead that is still slow after
+   tick 60 is judged by the driver's rule.
+
+Registered (ownership on, 10 seeds, the same 720 runs):
+- (a) Speed-criterion latches (reason 1) in the run starts fall by at least 80 %; stop-or-spin latches after tick 60: 0.
+- (b) Median closing at the onset >= 0 m/s for `lead_dv` 6 and 9.
+- (c) More than 10 passes in 720 runs; contacts per pass reported (no limit registered at this stage).
+- (d) Ownership-off digests unchanged (`0x3101e77ebe400a2b`, `0xafdc90af8795acc2`).
+
+### R2 result (`target/g6/real_r2c.stdout`, with the spawn fix below)
+
+- (a) **Passes.** Speed latches after tick 60: 17 in 720 runs (before: about one in every dv 6/9 run, held to tick 210-245);
+  stop-or-spin latches after tick 60: 0.
+- (b) **Fails.** Median closing at the onset by dv 0/3/6/9: -0.94/-0.90/-0.81/-0.76 m/s. Median onset gap 0.57/0.57/0.50/0.48 s.
+- (c) **Fails.** 2 passes in 720 (hairpin; contacts 2).
+- (d) **Passes**, after a fix: R1's two new `Plan` fields changed the digest text (the race digest hashes `{:?}` of the plan)
+  without changing any behaviour (bisected: R2 alone and the controller alone were identical). `Plan` now prints the derived
+  text of the old fields and the new ones only when `fast_speed` is set: attacks off race 1 `0x3101e77ebe400a2b`, attacks
+  on ownership off race 3 `0xafdc90af8795acc2`, both identical.
+
+Harness fix found on the way (`spawn_yaw`, `World::spawn_with_driver_rolling_heading`, default 0 = the plain rolling spawn
+bit for bit): T2's spawn is in a kink where the line crosses the track at about 10 deg; the plain rolling spawn points the car
+along the track, and the lead lifted (throttle 0) for about 1 s after the spawn, so "the lead 6 m/s slower" became "the lead
+not accelerating", which also latched the anomaly. The realistic test now spawns both cars along the line. A settling lift of
+about 0.3 s after any rolling spawn remains (the solo car takes the same bends flat); the result is binned by the realised
+gap at the onset, so it is reported, not corrected.
+
+### Cause after R2 (trace T2 seed 0, gap 0.3, dv 6, faster; `target/g6/t_dv6f.stdout`)
+
+The follower closes from 25 m to 13.8 m (centre) at 5.5 m/s. Then the Pressure gap law switches on (Following region), already
+inside its desired gap (`d0 + h v` = 11 m bumper at h 0.15 s), and asks for the lead's speed at once: `v_target` 72 -> 60.1 m/s,
+brake 0.62. The follower undershoots to 58.7 m/s (lead 61) and then runs 1.5-2.5 m/s slower and 14-24 m back to the braking
+zone, full throttle; at that distance the tow does not give the speed back. The speed advantage is braked away by the soft
+gap law, not by a safety bound (`v_safe` was +inf).
+
+## Amendment R3 (Opus, registered before the change)
+
+Behind the ownership switch (off: bitwise; `Plan`'s debug text unchanged off). A driver catching a car lifts and lets the
+car run in; it does not brake for the gap it would like to keep. When the gap law is the binding limit of `v_target` (below
+the free target and below `v_safe`), the Controller does not brake for it: the brake demand of the speed loop is 0 (coast;
+throttle 0 as before). Every safety bound (`v_safe`, the safety feed-forward, the mirror pair) is unchanged and still brakes.
+- `Plan.gap_coast` (set by the Planner with `fast_speed` when `v_gap < v_free` and `v_gap < v_safe` and `v_target == v_gap`).
+
+Registered (ownership on, 10 seeds, 720 runs):
+- (a) Trace case: no brake from the gap-law entry; the follower's lowest speed before the lead's braking onset is at least the
+  lead's speed there - 0.5 m/s.
+- (b) Median onset gap <= 0.25 s for dv >= 3.
+- (c) More than 10 passes.
+- (d) Contacts before the lead's braking onset (a rear-end on the straight) in at most 2 % of runs (14); all contacts
+  reported per pass.
+- (e) Ownership-off digests unchanged.
+
+### Corrections before the R3 run was measured
+
+- **R3 hole (found in the first trace, fixed before the measured run):** in a braking zone the gap law can also be the binding
+  limit; coasting there took the follower into T2 at 47-51 m/s (profile 37) and off the track. `gap_coast` now also needs
+  `v_free >= v` (the free target itself does not brake); in a braking zone the gap law brakes as before.
+- **Harness: the rolling spawn starts in gear 0 at idle rpm** (`Vehicle::new_with_init`): every spawned car has no drive for
+  about 0.6 s and the lead loses up to 2 m/s at full throttle; the follower sees that deceleration (4.4 m/s^2) through its
+  perception delay and latches the lead. With `aligned`, the follower starts 1.5 s further back (not at T3: its straight starts
+  in T2's exit, and 1.5 s further back is inside T2, 66 of 240 runs left the track) and the follower's anomaly detector is
+  suspended for the first 90 ticks (`Driver::suspend_anomalies_for_tests`, a test hook; off by default).
+
+### R3 result (`target/g6/real_r3c.stdout`, ownership on and off, 10 seeds, 720 runs each)
+
+| | before (R1) | R3 |
+|---|---|---|
+| runs with the onset gap < 0.1 s | 1 | 62 |
+| runs at 0.1-0.2 s | 25 | 140 |
+| passes | 1 | 17 (all at the hairpin: 12 of 40 at < 0.1 s, 5 of 43 at 0.1-0.2 s) |
+| contact ticks | 2 | 20, in 12 runs, all at the hairpin apex during an abort with the lead conceding; none before the onset |
+
+- (a) **Fails in part.** No brake from the gap-law entry (coast). The lowest follower speed before the onset is 1.8 m/s below
+  the lead's (registered 0.5): the gap law's floor is the lead's *perceived* speed, which lags.
+- (b) **Fails for dv 3 and 6.** Median onset gap by dv 0/3/6/9: 0.48/0.36/0.29/0.17 s (registered <= 0.25 for dv >= 3).
+- (c) **Passes.** 17 passes (> 10).
+- (d) **Passes.** No contact before the lead's braking onset.
+- (e) **Passes.** Attacks off race 1 `0x3101e77ebe400a2b`, attacks on ownership off race 3 `0xafdc90af8795acc2`.
+- Ownership off for comparison: 0 passes, 0 runs < 0.1 s.
+
+**Where the passes are now stopped:** T2 has 89 runs under 0.2 s at the onset and T3 30, with 0 passes; their Go attacks all give
+up (T2 go 7 give-up 7, T3 go 10 give-up 10), and most runs never Go (no_go). The gap is no longer the limit at these corners;
+the G2 decision (the ownership prediction) is. Next: trace a T2 run under 0.1 s that does not Go and one that gives up.

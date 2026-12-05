@@ -1028,11 +1028,29 @@ impl World {
         rng: Rng,
         speed: f64,
     ) -> Result<VehicleId, WorldError> {
+        self.spawn_with_driver_rolling_heading(params, start_s, start_t, model, rng, speed, 0.0)
+    }
+
+    /// [`World::spawn_with_driver_rolling`] with the car (and its velocity) turned `yaw_offset`
+    /// [rad] from the track's heading (positive to the left, `+t`): a car placed on a line that
+    /// crosses the track starts along that line. `0.0` is exactly the plain rolling spawn.
+    #[allow(clippy::too_many_arguments)]
+    pub fn spawn_with_driver_rolling_heading(
+        &mut self,
+        params: VehicleParams,
+        start_s: f64,
+        start_t: f64,
+        model: DriverModel,
+        rng: Rng,
+        speed: f64,
+        yaw_offset: f64,
+    ) -> Result<VehicleId, WorldError> {
         let id = self.spawn_with_driver(params, start_s, start_t, model, rng)?;
         if speed != 0.0 {
             let entry = &mut self.vehicles[id.0];
             let state = entry.vehicle.state();
-            let (position, yaw) = (state.position, state.yaw());
+            let yaw = if yaw_offset == 0.0 { state.yaw() } else { state.yaw() + yaw_offset };
+            let position = state.position;
             let forward = Vec3::new(yaw.dcos(), 0.0, -yaw.dsin());
             let params = entry.vehicle.params().clone();
             entry.vehicle = match self.consumables {

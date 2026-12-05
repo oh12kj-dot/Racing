@@ -527,6 +527,40 @@ fn a_slow_car_is_anomalous_and_the_latch_holds_for_two_seconds() {
     assert_eq!(rig.model.status().anomaly_onsets, 1);
 }
 
+/// Realistic R2: a slow exit (a car well below the profile but accelerating) is released by the
+/// speed criterion with the switch on; with it off, or for a car that is not accelerating, the
+/// latch holds as before.
+#[test]
+fn an_accelerating_slow_car_is_released_only_with_the_waiver() {
+    let fx = Fx::new();
+    let run = |waiver: bool, accel: f64| {
+        let mut rig = rig_on_flat(&fx);
+        rig.model.set_slow_accel_waiver(waiver);
+        let v_ref = rig.v_ref(60.0);
+        let mut v = 0.6 * v_ref;
+        let mut latched = Vec::new();
+        for _ in 0..60 {
+            rig.step(&[car(1, 60.0, v)]);
+            latched.push(rig.model.is_anomalous(1));
+            v += accel * SIM_DT;
+        }
+        // Still well below 0.85 v_ref after 1 s.
+        assert!(v < 0.75 * v_ref, "v {v} v_ref {v_ref}");
+        latched
+    };
+    // First seen slow (no acceleration measured yet): latched at once in every case.
+    for (w, a) in [(true, 2.0), (false, 2.0), (true, 0.0)] {
+        assert!(run(w, a)[0], "waiver {w} accel {a}");
+    }
+    // Waiver on, accelerating 2 m/s^2: released once the mean acceleration passes 1 m/s^2.
+    let on = run(true, 2.0);
+    assert!(!on[59], "released while accelerating");
+    // Waiver off: the 2 s latch holds.
+    assert!(run(false, 2.0).iter().all(|&x| x), "off: latched throughout");
+    // Waiver on, not accelerating (a crawling car): latched throughout.
+    assert!(run(true, 0.0).iter().all(|&x| x), "crawling car stays latched");
+}
+
 #[test]
 fn a_new_anomaly_restarts_the_clear_time() {
     let fx = Fx::new();

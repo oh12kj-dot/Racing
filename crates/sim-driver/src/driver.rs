@@ -1874,6 +1874,16 @@ impl Driver {
     /// Test hook (overtaking v3 G2 rows): releases the lead model's anomaly latches (the start-up
     /// transient of a rolling spawn).
     #[doc(hidden)]
+    /// Telemetry: the lead model's `(mean deceleration, pace)` of car `id`.
+    #[doc(hidden)]
+    pub fn lead_model_decel_pace_for_tests(&self, id: u32) -> Option<(f64, f64)> {
+        self.lead_model.raw_decel_pace(id)
+    }
+    /// Test hook (the realistic two-car test): no car is marked anomalous while set.
+    #[doc(hidden)]
+    pub fn suspend_anomalies_for_tests(&mut self, on: bool) {
+        self.lead_model.set_suspended(on);
+    }
     pub fn clear_anomalies_for_tests(&mut self) {
         self.lead_model.clear_anomalies();
     }
@@ -1904,8 +1914,10 @@ impl Driver {
     pub fn set_attack_options(&mut self, options: AttackOptions) {
         self.attack_commits_enabled = options.commit;
         self.lead_model.set_slow_allowance(options.slow_allowance);
+        self.lead_model.set_slow_accel_waiver(options.ownership);
         self.planner
             .set_gap_floor_at_lead(options.gap_floor_at_lead);
+        self.planner.set_fast_speed(options.ownership);
         self.engagement.set_live_abort(options.live_abort);
         self.tow_close = options.tow_close;
         self.room.set_mirror_rule(options.mirror_rule);

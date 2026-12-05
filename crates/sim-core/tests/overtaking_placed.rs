@@ -816,6 +816,11 @@ impl OwnCorner {
                 _ => 1.0,
             }
         };
+        if own_env("OWN_SOLO_DUMP", "") == "1" {
+            for p in &solo {
+                println!("SOLO {name} s {:.0} v {:.1} t {:+.2} line_t {:+.2}", p.0, p.1, p.2, line.trajectory().t_at(p.0));
+            }
+        }
         OwnCorner { name, on, off_s, sign: b.signum(), apex_s, solo, zone_start, dive_f }
     }
 
@@ -846,24 +851,77 @@ fn own_spawn(w: &mut World, c: &OwnCorner, gap: f64, seed: u64) {
     own_spawn_back(w, c, gap, seed, 65.0);
 }
 
+/// The realistic two-car case (2026-12-05): the lead starts `lead_dv` slower than its line speed
+/// (a slow exit from the corner before: the follower closes on the straight), and with `faster` the
+/// follower is the better of the two drawn drivers (pace + braking + cornering).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct SpawnCfg {
+    lead_dv: f64,
+    faster: bool,
+    /// Realistic R2: both cars spawn heading along the line (the plain rolling spawn points the car
+    /// along the track; in T2's kink the line crosses it at about 10 deg and the lead lifted for 1 s
+    /// after the spawn).
+    aligned: bool,
+}
+
+impl SpawnCfg {
+    const DEFAULT: SpawnCfg = SpawnCfg { lead_dv: 0.0, faster: false, aligned: false };
+}
+
+/// Realistic R3 harness: with `cfg.aligned` the follower starts 1.5 s further back (a rolling spawn
+/// has no drive for about 0.6 s, seen through the perception delay). Not at T3: its straight starts
+/// in T2's exit, and 1.5 s further back is inside T2 (66 of 240 runs left the track).
+fn warm_start(c: &OwnCorner, s_f: f64, cfg: SpawnCfg) -> f64 {
+    if !cfg.aligned || c.name == "T3" {
+        return s_f;
+    }
+    s_f - 1.5 * c.at(s_f).0
+}
+
+/// Realistic R2: the line's heading against the track at `s` from the solo trace,
+/// `atan(dt/ds)` (central difference over 10 m) [rad], with `cfg.aligned`; else 0.
+fn spawn_yaw(c: &OwnCorner, s: f64, cfg: SpawnCfg) -> f64 {
+    if cfg.aligned {
+        ((c.at(s + 5.0).1 - c.at(s - 5.0).1) / 10.0).atan()
+    } else {
+        0.0
+    }
+}
+
+fn cfg_models(seed: u64, cfg: SpawnCfg) -> (DriverModel, DriverModel) {
+    let (ml, mf) = own_models(seed);
+    let score = |m: &DriverModel| m.pace + m.braking_skill + m.cornering_skill;
+    if cfg.faster && score(&mf) < score(&ml) {
+        (mf, ml)
+    } else {
+        (ml, mf)
+    }
+}
+
 /// [`own_spawn`] with the follower `back` m before the braking point.
 fn own_spawn_back(w: &mut World, c: &OwnCorner, gap: f64, seed: u64, back: f64) {
+    own_spawn_cfg(w, c, gap, seed, back, SpawnCfg::DEFAULT);
+}
+
+fn own_spawn_cfg(w: &mut World, c: &OwnCorner, gap: f64, seed: u64, back: f64, cfg: SpawnCfg) {
     let par = sim_core::variants::variant_params(0);
     let len = par.dimensions.length;
-    let (ml, mf) = own_models(seed);
+    let (ml, mf) = cfg_models(seed, cfg);
     let race = Rng::from_seed(0x0E20_5000 ^ seed.wrapping_mul(0x9E37_79B9));
-    let s_f = c.on - back;
+    let s_f = warm_start(c, c.on - back, cfg);
     let (v_f, t_f) = c.at(s_f);
     let s_l = s_f + len + gap * v_f;
     let (v_l, t_l) = c.at(s_l);
+    let v_l = (v_l - cfg.lead_dv).max(5.0);
     for (i, (m, s, v, t)) in [(ml, s_l, v_l, t_l), (mf, s_f, v_f, t_f)].into_iter().enumerate() {
-        w.spawn_with_driver_rolling(
+        w.spawn_with_driver_rolling_heading(
             sim_core::variants::variant_params(0),
             s,
             t,
             m,
             sim_core::rng::driver_rng(&race, VehicleId(i)),
             v,
+            spawn_yaw(c, s, cfg),
         )
         .expect("spawn");
     }
@@ -1212,6 +1270,8 @@ struct GRun {
     /// first tick with its brake input above `LEAD_ONSET_BRAKE` from `LEAD_ONSET_BEFORE_M` before the
     /// zone): the bucket of the run. `None` when the lead never braked there.
     onset_gap: Option<f64>,
+    /// The follower's speed minus the lead's at the lead's braking onset [m/s].
+    onset_closing: Option<f64>,
     /// G1 (the lead as the defender, counters to 50 m past the apex): concessions made, released, and
     /// follower candidates not given the corner.
     concede: u32,
@@ -1227,18 +1287,19 @@ struct GRun {
 }
 
 /// The lead alone, as the run starts it: ticks to the point `end_s` (`None` if not reached in 60 s).
-fn lead_solo_ticks(c: &OwnCorner, gap: f64, seed: u64, end_s: f64) -> Option<u64> {
+fn lead_solo_ticks(c: &OwnCorner, gap: f64, seed: u64, end_s: f64, cfg: SpawnCfg) -> Option<u64> {
     let mut w = own_world(true);
     w.set_dive_ownership_enabled(true);
     let par = sim_core::variants::variant_params(0);
     let len = par.dimensions.length;
-    let (ml, _) = own_models(seed);
+    let (ml, _) = cfg_models(seed, cfg);
     let race = Rng::from_seed(0x0E20_5000 ^ seed.wrapping_mul(0x9E37_79B9));
-    let s_f = c.on - own_back(c);
+    let s_f = warm_start(c, c.on - own_back(c), cfg);
     let (v_f, _) = c.at(s_f);
     let s_l = s_f + len + gap * v_f;
     let (v_l, t_l) = c.at(s_l);
-    w.spawn_with_driver_rolling(par, s_l, t_l, ml, sim_core::rng::driver_rng(&race, VehicleId(0)), v_l)
+    let v_l = (v_l - cfg.lead_dv).max(5.0);
+    w.spawn_with_driver_rolling_heading(par, s_l, t_l, ml, sim_core::rng::driver_rng(&race, VehicleId(0)), v_l, spawn_yaw(c, s_l, cfg))
         .expect("spawn");
     let mut prog = 0.0;
     let mut prev = w.vehicles()[0].coord.s;
@@ -1277,9 +1338,13 @@ fn bucket_label(b: usize) -> String {
 /// `scripted`: the follower never attacks (its attack options are off): it stays behind in the lead's
 /// path (the G1-1 row).
 fn g_run(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool) -> GRun {
+    g_run_cfg(c, gap, seed, ownership, scripted, SpawnCfg::DEFAULT)
+}
+
+fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool, cfg: SpawnCfg) -> GRun {
     let mut w = own_world(true);
     w.set_dive_ownership_enabled(ownership);
-    own_spawn_back(&mut w, c, gap, seed, own_back(c));
+    own_spawn_cfg(&mut w, c, gap, seed, own_back(c), cfg);
     if scripted {
         w.driver_mut_for_tests(VehicleId(1)).unwrap().set_attack_options(sim_core::AttackOptions::default());
     }
@@ -1312,6 +1377,7 @@ fn g_run(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool) ->
         anomalies: [0; 4],
         why: Default::default(),
         onset_gap: None,
+        onset_closing: None,
         concede: 0,
         concede_released: 0,
         no_concede: 0,
@@ -1351,14 +1417,20 @@ fn g_run(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool) ->
         // The start-up transient of a rolling spawn latches the lead as stopped for 2 s. Cleared on
         // every tick to 30 (G2 amendment 4): cleared only at tick 30 the follower braked (0.53) on the
         // latch before it and lost 2.4 m/s, which opened every realised gap.
-        if tick <= 30 {
+        // Realistic R2: to tick 60 (the stop-or-spin criterion of the spawn transient held to about tick 35).
+        if cfg.aligned {
+            // Realistic R3 harness: a rolling spawn starts in gear 0 at idle (no drive for about
+            // 0.6 s, seen through the perception delay); the detector is suspended for 1.5 s.
+            w.driver_mut_for_tests(fol).unwrap().suspend_anomalies_for_tests(tick < 90);
+        }
+        if tick <= 60 {
             w.driver_mut_for_tests(fol).unwrap().clear_anomalies_for_tests();
         }
         w.step_sim_tick();
         if own_env("OWN_WHY", "") == "3" {
             let a = w.driver(fol).unwrap().predictive_status().anomalous_now;
             if a != last_anom {
-                println!("GANOM {} seed {} gap {:.2} tick {tick} anomalous_now {a} lead s {:.0} v {:.1} ego s {:.0} v {:.1}", c.name, seed, gap, w.vehicles()[0].coord.s, w.vehicles()[0].vehicle.state().forward_speed(), w.vehicles()[1].coord.s, w.vehicles()[1].vehicle.state().forward_speed());
+                println!("GANOM {} seed {} gap {:.2} dv {} faster {} tick {tick} anomalous_now {a} by {:?} lead s {:.0} v {:.1} ego s {:.0} v {:.1}", c.name, seed, gap, cfg.lead_dv, cfg.faster, w.driver(fol).unwrap().predictive_status().latched_by_reason, w.vehicles()[0].coord.s, w.vehicles()[0].vehicle.state().forward_speed(), w.vehicles()[1].coord.s, w.vehicles()[1].vehicle.state().forward_speed());
                 last_anom = a;
             }
         }
@@ -1461,18 +1533,32 @@ fn g_run(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool) ->
                 );
             }
         }
-        if own_env("OWN_TRACE2", "") == format!("{seed}:{gap}:{ownership}") && tick % 6 == 0 && (w.vehicles()[1].coord.s > c.zone_start - 260.0 || own_env("OWN_TRACE_ALL", "") == "1") {
+        let key = own_env("OWN_TRACE2", "");
+        let key_hit = if cfg == SpawnCfg::DEFAULT {
+            key == format!("{seed}:{gap}:{ownership}")
+        } else {
+            key == format!("{seed}:{gap}:{ownership}:{}:{}", cfg.lead_dv, cfg.faster)
+        };
+        if key_hit && tick % 6 == 0 && (w.vehicles()[1].coord.s > c.zone_start - 260.0 || own_env("OWN_TRACE_ALL", "") == "1") {
             let st = w.driver(fol).unwrap().engagement_status();
             let (a, b) = (&w.vehicles()[0], &w.vehicles()[1]);
             let dd = w.track().signed_delta_s(b.coord.s, a.coord.s);
             println!(
-                "GTRACE {tick} L s {:.0} v {:.1} t {:+.1} F s {:.0} v {:.1} t {:+.1} ds {dd:.1} M {:+.1} thr_f {:.2} brake_f {:.2} brake_l {:.2} {}/{}/{} dive {:?} off {:?} pos {:?} pred normal {:?} dive {:?}",
+                "GTRACE {tick} L s {:.0} v {:.1} t {:+.1} F s {:.0} v {:.1} t {:+.1} ds {dd:.1} M {:+.1} thr_f {:.2} brake_f {:.2} brake_l {:.2} thr_l {:.2} {}/{}/{} dive {:?} off {:?} pos {:?} pred normal {:?} dive {:?} free_gap {:?} safe {:?} vt {:.1} sbd {:?} vperc {:.1} ph {:?} mp {} Lvt {:.1} Lgap {:?} Lsafe {:?} dp {:?}",
                 a.coord.s, a.vehicle.state().forward_speed(), a.coord.t, b.coord.s, b.vehicle.state().forward_speed(), b.coord.t, own_m(&w),
-                w.driver(fol).unwrap().last_input().throttle, w.driver(fol).unwrap().last_input().brake, w.driver(lead).unwrap().last_input().brake,
+                w.driver(fol).unwrap().last_input().throttle, w.driver(fol).unwrap().last_input().brake, w.driver(lead).unwrap().last_input().brake, w.driver(lead).unwrap().last_input().throttle,
                 st.decision, st.setup_decision, st.own_phase.map_or("-", |p| p.label()), st.dive_brake_scale, st.target_offset.map(|x| (x * 10.0).round() / 10.0),
                 st.own_position.map(|p| (p.0 as f32, p.1 as f32)),
                 st.ownership.and_then(|o| o.normal).map(|o| (o.m_meet as f32, o.m_apex as f32)),
                 st.ownership.and_then(|o| o.dive).map(|o| (o.m_meet as f32, o.m_apex as f32)),
+                { let g = w.driver(fol).unwrap().gap_speeds(); ((g.0 * 10.0).round() / 10.0, (g.1 * 10.0).round() / 10.0) },
+                { let b = w.driver(fol).unwrap().safe_bound(); ((b.0 * 10.0).round() / 10.0, b.1) },
+                w.driver(fol).unwrap().plan().v_target,
+                w.driver(fol).unwrap().plan().safe_brake_decel.map(|x| (x * 10.0).round() / 10.0),
+                w.driver(fol).unwrap().perceived().speed,
+                st.belief.map(|b| b.phase), st.counters.mirror_pair_ticks,
+                w.driver(lead).unwrap().plan().v_target, w.driver(lead).unwrap().gap_speeds(), w.driver(lead).unwrap().safe_bound(),
+                w.driver(fol).unwrap().lead_model_decel_pace_for_tests(0).map(|(d, p)| ((d * 100.0).round() / 100.0, (p * 1000.0).round() / 1000.0)),
             );
         }
         if out.onset_gap.is_none()
@@ -1483,6 +1569,9 @@ fn g_run(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool) ->
         {
             let bumper = w.track().signed_delta_s(w.vehicles()[1].coord.s, w.vehicles()[0].coord.s) - len;
             out.onset_gap = Some(bumper / w.vehicles()[1].vehicle.state().forward_speed().max(1.0));
+            out.onset_closing = Some(
+                w.vehicles()[1].vehicle.state().forward_speed() - w.vehicles()[0].vehicle.state().forward_speed(),
+            );
         }
         out.beyond.0 = out.beyond.0.max(beyond_limits(&w, 1));
         out.beyond.1 = out.beyond.1.max(beyond_limits(&w, 0));
@@ -1531,7 +1620,7 @@ fn g_run(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool) ->
     // The lead's loss against the same lead alone, for the runs with a concession (the cost is the
     // cost of the second car, not of a different draw).
     if ownership && out.concede > 0 {
-        if let (Some(t), Some(solo)) = (lead_ticks, lead_solo_ticks(c, gap, seed, end_s)) {
+        if let (Some(t), Some(solo)) = (lead_ticks, lead_solo_ticks(c, gap, seed, end_s, cfg)) {
             out.lead_loss = Some((t as f64 - solo as f64) / 60.0);
         }
     }
@@ -1739,6 +1828,105 @@ fn inside_room_at_the_zones() {
                 println!("HEAD {name} s {ss:7.1} line {t:6.2} h {h:+.3} clamp {clamped}");
             }
             s += 5.0;
+        }
+    }
+}
+
+
+/// Realistic two-car case (2026-12-05, user: "keep the two-car test, with mistakes and skill"):
+/// the lead comes out of the corner before slowly (`lead_dv` below its line speed at the straight's
+/// start) so the follower closes on the straight, as in the real passes (the lead loses time, the
+/// follower closes to under 0.2 s, the pass comes at the next braking zone); with `faster` the
+/// follower is the better driver of the pair. Ownership on (production attack options). The pass
+/// shares are reported by the realised gap at the lead's braking onset against the real table
+/// (VIR: <0.1 s 45 %, 0.1-0.2 26 %, 0.2-0.3 5.6 %, 0.3-0.4 2.6 %, 0.4-0.5 0.8 %). `OWN_REAL_OFF=1`
+/// adds ownership off. `OWN_DIAG=1` prints the per-run event logs.
+#[test]
+#[ignore = "overtaking: realistic two-car case"]
+fn two_car_realistic() {
+    let corners = own_corners();
+    let gaps = [0.3, 0.5, 0.8];
+    let dvs = [0.0, 3.0, 6.0, 9.0];
+    let modes: Vec<bool> = if own_env("OWN_REAL_OFF", "") == "1" { vec![true, false] } else { vec![true] };
+    let mut cases = Vec::new();
+    for ci in 0..corners.len() {
+        for &gap in &gaps {
+            for &dv in &dvs {
+                for faster in [false, true] {
+                    for seed in 0..own_seeds() {
+                        for &m in &modes {
+                            cases.push((ci, gap, dv, faster, seed, m));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let runs = parallel(&cases, |&(ci, gap, dv, faster, seed, m)| {
+        let r = g_run_cfg(&corners[ci], gap, seed, m, false, SpawnCfg { lead_dv: dv, faster, aligned: true });
+        (dv, faster, r)
+    });
+    for (dv, faster, r) in &runs {
+        println!(
+            "RROW {} gap {:.2} dv {dv:.0} faster {faster} seed {} own {} ended {} ahead {} contacts {} beyond_f {:.2} beyond_l {:.2} setups {} go {} nogo {} giveup {} aborts {} onset_gap {} closing {} concede {}",
+            r.corner, r.gap, r.seed, r.ownership, r.ended, r.ahead, r.contacts, r.beyond.0, r.beyond.1, r.setups, r.go, r.no_go,
+            r.give_up, r.aborts,
+            r.onset_gap.map_or("none".to_owned(), |g| format!("{g:.3}")),
+            r.onset_closing.map_or("none".to_owned(), |g| format!("{g:+.1}")),
+            r.concede
+        );
+    }
+    let edges = [0.1, 0.2, 0.3, 0.4, 0.5];
+    let real = ["45 %", "26 %", "5.6 %", "2.6 %", "0.8 %", "-"];
+    for &m in &modes {
+        for corner in std::iter::once("all").chain(corners.iter().map(|c| c.name)) {
+            for pairing in ["any", "random", "faster"] {
+                let sel: Vec<&GRun> = runs
+                    .iter()
+                    .filter(|(_, f, r)| {
+                        r.ownership == m
+                            && r.ended
+                            && (corner == "all" || r.corner == corner)
+                            && (pairing == "any" || (pairing == "faster") == *f)
+                    })
+                    .map(|x| &x.2)
+                    .collect();
+                let mut line = format!("REAL own {m} {corner:8} {pairing:7}");
+                for b in 0..=edges.len() {
+                    let in_b = |r: &&&GRun| {
+                        r.onset_gap.is_some_and(|g| {
+                            (b == 0 || g >= edges[b - 1]) && (b == edges.len() || g < edges[b])
+                        })
+                    };
+                    let n = sel.iter().filter(in_b).count();
+                    let a = sel.iter().filter(in_b).filter(|r| r.ahead).count();
+                    let lab = if b == edges.len() { ">=0.5".to_owned() } else if b == 0 { "<0.1".to_owned() } else { format!("{:.1}-{:.1}", edges[b - 1], edges[b]) };
+                    line += &format!(" | {lab} {a}/{n} (real {})", real[b]);
+                }
+                let passes = sel.iter().filter(|r| r.ahead).count();
+                let contacts: u32 = sel.iter().map(|r| r.contacts).sum();
+                let exc = sel.iter().filter(|r| r.beyond.0 > 1.0 || r.beyond.1 > 1.0).count();
+                let go: u32 = sel.iter().map(|r| r.go).sum();
+                let gu: u32 = sel.iter().map(|r| r.give_up).sum();
+                line += &format!(
+                    " || runs {} passes {passes} contacts {contacts} per pass {:.2} excursion runs {exc} go {go} give-up {gu}",
+                    sel.len(),
+                    if passes > 0 { f64::from(contacts) / passes as f64 } else { f64::NAN }
+                );
+                println!("{line}");
+            }
+        }
+        for &dv in &dvs {
+            let sel: Vec<&GRun> = runs.iter().filter(|(d, _, r)| r.ownership == m && *d == dv && r.ended).map(|x| &x.2).collect();
+            let mut g: Vec<f64> = sel.iter().filter_map(|r| r.onset_gap).collect();
+            let mut cl: Vec<f64> = sel.iter().filter_map(|r| r.onset_closing).collect();
+            println!(
+                "REALDV own {m} dv {dv:.0}: runs {} passes {} median onset gap {:.3} s median closing {:+.2} m/s",
+                sel.len(),
+                sel.iter().filter(|r| r.ahead).count(),
+                median(&mut g),
+                median(&mut cl)
+            );
         }
     }
 }

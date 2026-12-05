@@ -53,6 +53,9 @@ pub(crate) const ANOMALY_DECEL_EXCESS_MPS2: f64 = 3.0;
 pub(crate) const ANOMALY_DECEL_TICKS: u32 = 6;
 /// Speed below this fraction of `p_c v_ref` marks an anomaly.
 pub(crate) const ANOMALY_SLOW_RATIO: f64 = 0.85;
+/// Overtaking v3 realistic R2: a car accelerating at least this much is not marked by the speed
+/// criterion with the switch on (a slow exit is not a breakdown) [m/s^2].
+pub(crate) const SLOW_ACCEL_WAIVER_MPS2: f64 = 1.0;
 /// How long an anomaly must have been clear before the latch is released [ticks] (2.0 s).
 pub(crate) const ANOMALY_CLEAR_TICKS: u32 = 120;
 /// Distance behind the car that the anticipation window reaches [m] (Amendment 1).
@@ -178,6 +181,8 @@ struct CarState {
     /// Mean of the observed deceleration over [`DECEL_TAU_S`] [m/s^2] (negative while
     /// accelerating).
     decel: f64,
+    /// Realistic R2: the latch was set, and held since, by the speed criterion alone.
+    speed_only: bool,
 }
 
 /// Read-only telemetry of the lead model.
@@ -221,6 +226,12 @@ pub(crate) struct LeadModel {
     /// Overtaking v2 S2: the hard-braking test allows a slower driver's braking to its own
     /// corner speed. `false` keeps ADR-0012's detector bitwise.
     slow_allowance: bool,
+    /// Overtaking v3 realistic R2: the speed criterion skips an accelerating car. `false` keeps
+    /// the detector bitwise.
+    slow_accel_waiver: bool,
+    /// Test hook (the realistic two-car test): no car is marked while set (the rolling spawn's
+    /// first second without drive).
+    suspended: bool,
 }
 
 impl LeadModel {
@@ -230,6 +241,8 @@ impl LeadModel {
             cars: Vec::new(),
             onsets: 0,
             slow_allowance: false,
+            slow_accel_waiver: false,
+            suspended: false,
             onsets_by_reason: [0; 4],
             last_onset: None,
         }
@@ -248,6 +261,21 @@ impl LeadModel {
     /// Overtaking v2 S2: allow a slower driver's braking to its own corner speed.
     pub(crate) fn set_slow_allowance(&mut self, on: bool) {
         self.slow_allowance = on;
+    }
+
+    /// Overtaking v3 realistic R2: the speed criterion does not mark an accelerating car.
+    pub(crate) fn set_slow_accel_waiver(&mut self, on: bool) {
+        self.slow_accel_waiver = on;
+    }
+
+    /// Telemetry: `(mean deceleration (negative accelerating), pace)` of `id`.
+    pub(crate) fn raw_decel_pace(&self, id: u32) -> Option<(f64, f64)> {
+        self.state(id).map(|s| (s.decel, s.pace))
+    }
+
+    /// Test hook: while set, no car is marked anomalous (and a latch is dropped).
+    pub(crate) fn set_suspended(&mut self, on: bool) {
+        self.suspended = on;
     }
 
     /// Whether the anomaly flag of `id` is latched.
@@ -280,6 +308,7 @@ impl LeadModel {
             clear_ticks: 0,
             onset_reason: 0,
             decel: 0.0,
+            speed_only: false,
         });
         st.anomalous = true;
         self.cars[i] = Some(st);
@@ -334,6 +363,7 @@ impl LeadModel {
                 clear_ticks: 0,
                 onset_reason: 0,
                 decel: 0.0,
+                speed_only: false,
             });
             let s_abs = ctx.track.wrap_s(ctx.ego_s + c.ds);
             let v_ref = ctx.profile.v_at(s_abs).max(V_REF_FLOOR_MPS);
@@ -364,10 +394,14 @@ impl LeadModel {
             }
 
             let hard_brake = st.decel_ticks >= ANOMALY_DECEL_TICKS;
-            let too_slow = v_c < ANOMALY_SLOW_RATIO * st.pace * w.min_v;
+            let too_slow = v_c < ANOMALY_SLOW_RATIO * st.pace * w.min_v
+                && !(self.slow_accel_waiver && -st.decel >= SLOW_ACCEL_WAIVER_MPS2);
             let stop_spin = stop_or_spin(&c, ctx.ego_s, ctx.ego_speed, ctx.hazard);
             let outside = !ctx.track.is_within_limits(TrackCoord::new(s_abs, c.t));
-            if hard_brake || too_slow || stop_spin || outside {
+            if self.suspended {
+                st.anomalous = false;
+                st.clear_ticks = 0;
+            } else if hard_brake || too_slow || stop_spin || outside {
                 if !st.anomalous {
                     st.onset_reason = if hard_brake {
                         0
@@ -382,12 +416,17 @@ impl LeadModel {
                     self.onsets_by_reason[r] = self.onsets_by_reason[r].saturating_add(1);
                     self.onsets = self.onsets.saturating_add(1);
                     self.last_onset = Some((c.id, ctx.tick));
+                    st.speed_only = st.onset_reason == 1;
                 }
+                st.speed_only &= !(hard_brake || stop_spin || outside);
                 st.anomalous = true;
                 st.clear_ticks = 0;
             } else if st.anomalous {
                 st.clear_ticks += 1;
-                if st.clear_ticks >= ANOMALY_CLEAR_TICKS {
+                // Realistic R2: a car latched by its speed alone is released once it accelerates
+                // (the slow exit is over; the normal prediction starts from its own speed).
+                let accelerating = self.slow_accel_waiver && -st.decel >= SLOW_ACCEL_WAIVER_MPS2;
+                if st.clear_ticks >= ANOMALY_CLEAR_TICKS || (st.speed_only && accelerating) {
                     st.anomalous = false;
                     st.clear_ticks = 0;
                 }

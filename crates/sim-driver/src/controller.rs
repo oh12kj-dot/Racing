@@ -550,7 +550,10 @@ impl Controller {
         self.u_hist[0] = delta_applied - delta_ff;
 
         // ================= 縦方向 =================
-        let e = plan.v_target - perceived.speed;
+        // Overtaking realistic R1 (ownership on): the stabilisation-path speed (0.08 s) in the
+        // speed loop; the preview speed lags by `reaction_time` and overshot every safety braking.
+        let v_fb = if plan.fast_speed { stabilise.speed } else { perceived.speed };
+        let e = plan.v_target - v_fb;
         // デッドバンド + ヒステリシス。
         self.long_mode = match self.long_mode {
             LongMode::Throttle if e < -DEADBAND_MS => LongMode::Brake,
@@ -560,6 +563,11 @@ impl Controller {
             other => other,
         };
         let (mut throttle_raw, mut brake_raw) = longitudinal_demand(self.long_mode, e);
+        // Overtaking realistic R3: no brake for the gap law alone (the safety feed-forward below
+        // still brakes).
+        if plan.gap_coast {
+            brake_raw = 0.0;
+        }
 
         // タイヤ限界ブレーキフィードフォワード（TASK-2-18・(M2) 是正）。
         let brake_cap = self.tyre_brake_pedal_cap(stabilise.speed, kappa_path, 1.0, own_aero_wake);
@@ -574,7 +582,8 @@ impl Controller {
         // 安全距離の保証（`a_b` で止まれる）が成り立たない。`a_b` を出すペダル開度
         // （ペダルは制動トルクに線形）を下限とする。上限は従来どおりタイヤ限界キャップ。
         // `None`（`v <= v_S`、単独走行は常にこちら）では何も変えない。
-        if let Some(a_b) = plan.safe_brake_decel {
+        let safe_ff = plan.safe_brake_decel.filter(|_| !plan.fast_speed || stabilise.speed > plan.safe_v);
+        if let Some(a_b) = safe_ff {
             let a_full = self.envelope.max_brake_decel;
             if a_full > 1.0e-6 {
                 brake_raw = brake_raw.max(saturate(a_b / a_full).min(brake_cap));

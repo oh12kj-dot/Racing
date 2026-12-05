@@ -26,7 +26,7 @@ use sim_track::Track;
 use std::sync::Arc;
 
 /// Planner 1 tick の出力。
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Plan {
     /// 目標横位置 [m]（トラック局所 `t`。+t が左）。`Corridor` のクランプが唯一の出口。
     pub t_target: f64,
@@ -43,6 +43,34 @@ pub struct Plan {
     /// （ADR-0011 監査 N1）。Controller はこの減速度を出すペダルをフィードフォワードで
     /// 踏む（タイヤ限界キャップが上限）。`None` は超えていない（単独走行は常に `None`）。
     pub safe_brake_decel: Option<f64>,
+    /// Overtaking realistic R1 (ownership on): the Controller's speed loop and the release of the
+    /// safety feed-forward use the stabilisation-path speed. `false`: the preview speed, as before.
+    pub fast_speed: bool,
+    /// The safety bound `v_S` of this plan [m/s] (`+inf` without one).
+    pub safe_v: f64,
+    /// Overtaking realistic R3 (with `fast_speed`): the gap law alone limits `v_target`; the
+    /// Controller does not brake for it (coast).
+    pub gap_coast: bool,
+}
+
+/// The derived format of the fields before realistic R1; `fast_speed` and `safe_v` only when
+/// `fast_speed` is set (the race digests hash this text; off stays the same text).
+impl std::fmt::Debug for Plan {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut d = f.debug_struct("Plan");
+        d.field("t_target", &self.t_target)
+            .field("v_target", &self.v_target)
+            .field("lookahead_m", &self.lookahead_m)
+            .field("aim_s", &self.aim_s)
+            .field("offset", &self.offset)
+            .field("safe_brake_decel", &self.safe_brake_decel);
+        if self.fast_speed {
+            d.field("fast_speed", &self.fast_speed)
+                .field("safe_v", &self.safe_v)
+                .field("gap_coast", &self.gap_coast);
+        }
+        d.finish()
+    }
 }
 
 impl Plan {
@@ -54,6 +82,9 @@ impl Plan {
             aim_s: 0.0,
             offset: None,
             safe_brake_decel: None,
+            fast_speed: false,
+            safe_v: f64::INFINITY,
+            gap_coast: false,
         }
     }
 }
@@ -375,6 +406,8 @@ pub struct Planner {
     last_free_parts: [f64; 5],
     /// Overtaking v2 S4: the gap law's speed is floored at the lead's speed.
     gap_floor_at_lead: bool,
+    /// Overtaking realistic R1 (ownership on).
+    fast_speed: bool,
     /// The car's own designed lateral gain table (spec, precision). When set,
     /// [`Planner::interrupt_with_settling`] bounds the settling time by its closed-loop
     /// bandwidth above the blend start speed (Amendment 2 item 3). `None` (the default) is
@@ -434,6 +467,11 @@ impl Planner {
     /// Sets the late-braking factor for the next update (attack line, Attack and Alongside
     /// only; Amendment R1): `a_min` is scaled, never `v_cap`.
     /// Overtaking v2 S4: floor the gap law's speed at the lead's speed.
+    /// Overtaking realistic R1: the fast speed feedback (ownership on).
+    pub(crate) fn set_fast_speed(&mut self, on: bool) {
+        self.fast_speed = on;
+    }
+
     pub(crate) fn set_gap_floor_at_lead(&mut self, on: bool) {
         self.gap_floor_at_lead = on;
     }
@@ -916,6 +954,15 @@ impl Planner {
         v_target = clamp(v_target, 0.0, v_cap_eff); // ★構造的保証・省略禁止（T-AI-04）。
         v_free = clamp(v_free, 0.0, v_cap_eff);
         self.last_gap_speeds = (v_free, v_gap);
+        // Overtaking realistic R3: the gap law is the binding limit (not the free target, not a
+        // safety bound); the Controller coasts instead of braking for it.
+        // Only where the free target itself does not brake (`v_free >= v`): in a braking zone the
+        // gap law brakes as before.
+        let gap_coast = self.fast_speed
+            && v_gap < v_free
+            && v_free >= v
+            && v_gap < interaction.v_safe
+            && v_target == v_gap;
         self.last_avoid_gap = match interaction.lead {
             Some(lead)
                 if intent.mode == DriverMode::Avoiding
@@ -995,6 +1042,9 @@ impl Planner {
             aim_s,
             offset,
             safe_brake_decel,
+            fast_speed: self.fast_speed,
+            safe_v: interaction.v_safe,
+            gap_coast,
         }
     }
 }
