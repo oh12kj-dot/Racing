@@ -1955,6 +1955,18 @@ impl Driver {
         self.engagement.set_abort_ahead_free(on);
     }
 
+    /// Contract AO1 (`docs/overtaking-inventory.md` Y): with ownership on, a plain attack commit
+    /// passes the Position check and runs the ownership logic. Default off (bitwise).
+    pub fn set_attack_ownership(&mut self, on: bool) {
+        self.engagement.set_attack_ownership(on);
+    }
+
+    /// Contract AA2 (`docs/overtaking-inventory.md` Y): an aborting attacker whose nose is ahead
+    /// of its opponent gets no drop-behind cap. Default off (bitwise).
+    pub fn set_abort_nose_ahead_free(&mut self, on: bool) {
+        self.engagement.set_abort_nose_ahead_free(on);
+    }
+
     /// Contract M3b telemetry: the detector is on this tick.
     pub fn lead_losing_for_tests(&self) -> bool {
         self.engagement.lead_losing()

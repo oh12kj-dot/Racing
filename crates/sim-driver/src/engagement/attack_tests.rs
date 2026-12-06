@@ -2213,3 +2213,73 @@ fn the_go_is_decided_before_the_turn_in_abort_can_end_the_attack() {
     assert_eq!(own_of(&r), OwnPhase::NoGo);
     assert_eq!(r.m.status().decision, "abort_turn_in");
 }
+
+/// Contract AO1: `own_run` as a plain (not set-up) attack, with the AO1 switch `ao`.
+fn plain_own_run<'a>(fx: &'a Fx, ao: bool, own: OwnPhase, ego_s: f64, ds: f64) -> (Run<'a>, Scene) {
+    let (mut r, sc) = own_run(fx, true, own, ego_s, ds);
+    r.m.attack_own = ao;
+    let st = r.m.attack.as_mut().unwrap();
+    st.setup = false;
+    st.armed = true;
+    (r, sc)
+}
+
+#[test]
+fn ao1_a_plain_attack_with_ownership_goes_and_dives_with_v_x_waived() {
+    let fx = Fx::new();
+    let s = fx.onset_station(2.0, 14.0, 0);
+    let (mut r, sc) = plain_own_run(&fx, true, OwnPhase::Pending, s, 12.0);
+    hold(&mut r, pred(0.2, 0.2), pred(1.5, 1.5), pred(-9.0, -9.0));
+    r.step(&sc);
+    assert_eq!(own_of(&r).label(), "go_dive");
+    assert_eq!(r.m.status().counters.ownership_go_dive, 1);
+    assert!(r.m.dive_brake_scale().is_some(), "the dive brakes late");
+    assert_eq!(r.m.ownership_waiver(), Some(1));
+    assert!(r.m.conflict().is_none(), "v_X is waived through the Go");
+    assert!(r.phase().is_some_and(|p| p.in_attack()));
+}
+
+#[test]
+fn ao1_a_plain_no_go_ends_the_attack_at_once_but_a_set_up_no_go_does_not() {
+    let fx = Fx::new();
+    let s = fx.onset_station(2.0, 14.0, 0);
+    let (mut r, sc) = plain_own_run(&fx, true, OwnPhase::Pending, s, 12.0);
+    hold(&mut r, pred(-3.0, -3.0), pred(-3.0, -3.0), pred(-9.0, -9.0));
+    r.step(&sc);
+    assert_eq!(own_of(&r), OwnPhase::NoGo);
+    assert_eq!(r.phase(), Some(EngagementPhase::Abort));
+    assert_eq!(r.m.status().decision, "abort_ownership");
+    assert_eq!(r.m.status().counters.attack_own_no_go_aborts, 1);
+    // The set-up attack with the same predictions keeps running to its turn-in (TI).
+    let (mut r, sc) = own_run(&fx, true, OwnPhase::Pending, s, 12.0);
+    hold(&mut r, pred(-3.0, -3.0), pred(-3.0, -3.0), pred(-9.0, -9.0));
+    r.step(&sc);
+    assert_eq!(own_of(&r), OwnPhase::NoGo);
+    assert_eq!(r.phase(), Some(EngagementPhase::Attack));
+    assert_eq!(r.m.status().counters.attack_own_no_go_aborts, 0);
+}
+
+#[test]
+fn ao1_a_plain_attack_without_the_ownership_logic_is_unchanged() {
+    // `own` Off (every plain commit without the switch): no Go, no dive, no waiver, v_X armed.
+    let fx = Fx::new();
+    let s = fx.onset_station(2.0, 14.0, 0);
+    for ao in [false, true] {
+        let (mut r, sc) = plain_own_run(&fx, ao, OwnPhase::Off, s, 12.0);
+        hold(&mut r, pred(5.0, 5.0), pred(5.0, 5.0), pred(5.0, 5.0));
+        r.step(&sc);
+        assert_eq!(own_of(&r), OwnPhase::Off);
+        assert_eq!((r.m.ownership_waiver(), r.m.dive_brake_scale().is_some()), (None, false));
+        assert!(r.m.conflict().is_some(), "v_X armed");
+        let c = r.m.status().counters;
+        assert_eq!((c.ownership_go, c.ownership_no_go, c.attack_own_no_go_aborts), (0, 0, 0));
+        assert!(r.phase().is_some_and(|p| p.in_attack()));
+    }
+}
+
+#[test]
+fn ao1_is_off_by_default() {
+    let fx = Fx::new();
+    let r = Run::in_pressure(&fx);
+    assert!(!r.m.attack_own);
+}

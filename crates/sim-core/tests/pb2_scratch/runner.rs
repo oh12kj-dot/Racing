@@ -1798,6 +1798,14 @@ pub fn run(opts: &RunOptions) -> RunResult {
     if std::env::var("PB2_AAF").is_ok_and(|v| v == "1") {
         world.set_abort_ahead_free(true);
     }
+    // Contract AO1: `PB2_AO = 1`, plain attack commits run the ownership logic.
+    if std::env::var("PB2_AO").is_ok_and(|v| v == "1") {
+        world.set_attack_ownership(true);
+    }
+    // Contract AA2: `PB2_AAF2 = 1`, an aborting attacker with its nose ahead is not capped.
+    if std::env::var("PB2_AAF2").is_ok_and(|v| v == "1") {
+        world.set_abort_nose_ahead_free(true);
+    }
     // Overtaking v3 F1 (exploration only): `PB2_FLATOUT = 1` turns flat-out straights on.
     if std::env::var("PB2_FLATOUT").as_deref() == Ok("1") {
         world.set_flat_out_straights_enabled(true);
@@ -2040,6 +2048,7 @@ pub fn run(opts: &RunOptions) -> RunResult {
     // Attack funnel trace (test-only): `PB2_ATK_TRACE = 1` prints each engagement event.
     let atk_trace = std::env::var("PB2_ATK_TRACE").as_deref() == Ok("1");
     let mut atk_prev: Vec<&'static str> = vec!["-"; N];
+    let mut atk_dive_prev: Vec<u32> = vec![0; N];
     let mut overtake_previous = [None; N];
     if overtake_trace {
         println!("OVERTAKE_CONFIG seed {} foundation {foundation} optimal_lines {optimal_lines} attack {attack_options:?}", opts.seed);
@@ -2100,7 +2109,12 @@ pub fn run(opts: &RunOptions) -> RunResult {
                         let o = &world.vehicles()[j as usize];
                         (world.track().signed_delta_s(ego.coord.s, o.coord.s), ego.vehicle.state().forward_speed() - o.vehicle.state().forward_speed())
                     });
-                    println!("ATK {tick} car {i} {dec} opp {:?} ds {gap:.1} dv {dv:+.2} s {:.0} v {:.1}", st.decision_opponent, ego.coord.s, ego.vehicle.state().forward_speed());
+                    // Commit classification (read-only): the per-driver dive counter moves on a
+                    // dive-window commit; the set-up decision is the last set-up evaluation.
+                    let dive_n = st.counters.dive_entries;
+                    let dive = dive_n != atk_dive_prev[i];
+                    atk_dive_prev[i] = dive_n;
+                    println!("ATK {tick} car {i} {dec} opp {:?} ds {gap:.1} dv {dv:+.2} s {:.0} v {:.1} kind {:?} dive {} setup {} own {} xrem {:.1} tgt {:.2}", st.decision_opponent, ego.coord.s, ego.vehicle.state().forward_speed(), st.attack_kind, u8::from(dive), st.setup_decision, st.own_phase.map_or("-", |p| p.label()), st.conflict_remaining_m.unwrap_or(f64::NAN), st.target_offset.unwrap_or(f64::NAN));
                 }
                 atk_prev[i] = dec;
             }
@@ -4176,6 +4190,13 @@ pub fn run(opts: &RunOptions) -> RunResult {
                     tot.ownership_give_up += c.ownership_give_up;
                     tot.ownership_give_up_late += c.ownership_give_up_late;
                     tot.ownership_offset_insufficient += c.ownership_offset_insufficient;
+                    tot.dive_entries += c.dive_entries;
+                    tot.setup_entries += c.setup_entries;
+                    tot.m_reached += c.m_reached;
+                    tot.aborts_turn_in += c.aborts_turn_in;
+                    tot.attack_own_refused += c.attack_own_refused;
+                    tot.attack_own_entries += c.attack_own_entries;
+                    tot.attack_own_no_go_aborts += c.attack_own_no_go_aborts;
                     tot.concede += c.concede;
                     tot.concede_released += c.concede_released;
                     tot.no_concede += c.no_concede;

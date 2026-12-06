@@ -298,6 +298,10 @@ pub struct World {
     pl_by_grip: bool,
     /// Contract AA1 (`docs/overtaking-inventory.md` X): see [`World::set_abort_ahead_free`].
     abort_ahead_free: bool,
+    /// Contract AO1 (`docs/overtaking-inventory.md` Y): see [`World::set_attack_ownership`].
+    attack_own: bool,
+    /// Contract AA2 (`docs/overtaking-inventory.md` Y): see [`World::set_abort_nose_ahead_free`].
+    abort_nose_ahead_free: bool,
     /// Consumables (tyre heat/wear, fuel; Phase 6A). `None` (default) leaves the World
     /// bitwise as before: no `VehicleInit`, no dash, no profile family.
     consumables: Option<ConsumablesConfig>,
@@ -375,6 +379,8 @@ impl World {
             hot_wide: false,
             pl_by_grip: false,
             abort_ahead_free: false,
+            attack_own: false,
+            abort_nose_ahead_free: false,
             consumables: None,
             dash_held: Vec::new(),
             families: Vec::new(),
@@ -942,6 +948,27 @@ impl World {
         }
     }
 
+    /// Contract AO1 (`docs/overtaking-inventory.md` Y): with ownership on, a plain attack commit
+    /// (dive window or straight) passes the set-up's Position check and runs the ownership logic
+    /// (Go, the dive, the give-up); a No-Go ends it at once. Default off (bitwise). Applies to
+    /// drivers spawned before and after the call.
+    pub fn set_attack_ownership(&mut self, on: bool) {
+        self.attack_own = on;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_attack_ownership(on);
+        }
+    }
+
+    /// Contract AA2 (`docs/overtaking-inventory.md` Y): an aborting attacker whose nose is ahead
+    /// of its opponent (`ds < 0`) gets no drop-behind cap (the half-overlapped standstill).
+    /// Default off (bitwise). Applies to drivers spawned before and after the call.
+    pub fn set_abort_nose_ahead_free(&mut self, on: bool) {
+        self.abort_nose_ahead_free = on;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_abort_nose_ahead_free(on);
+        }
+    }
+
     /// Contract HW1 (`docs/overtaking-inventory.md` L): a hot entry (LB1 mode 1) runs wide, and
     /// the ownership prediction reads a lead above the reference profile as running wide.
     /// Default off (bitwise). Applies to drivers spawned before and after the call.
@@ -1228,6 +1255,8 @@ impl World {
             d.set_hot_wide(self.hot_wide);
             d.set_power_limited_by_grip(self.pl_by_grip);
             d.set_abort_ahead_free(self.abort_ahead_free);
+            d.set_attack_ownership(self.attack_own);
+            d.set_abort_nose_ahead_free(self.abort_nose_ahead_free);
         }
         let mut vehicle = vehicle;
         if self.combined_slip == CombinedSlip::Similarity {

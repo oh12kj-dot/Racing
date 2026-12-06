@@ -284,6 +284,13 @@ pub struct EngagementCounters {
     /// The smallest bumper gap to the opponent [m] over the ticks of an Abort with less than a
     /// half-car overlap on which the bodies overlap laterally (`None` without such a tick).
     pub abort_min_gap_m: Option<f64>,
+    /// Contract AO1: plain attack commits refused by the Position check (the dive not predicted to
+    /// own the apex, or in the opponent's path at the entry).
+    pub attack_own_refused: u32,
+    /// Contract AO1: plain attack commits taken with the ownership logic.
+    pub attack_own_entries: u32,
+    /// Contract AO1: plain attacks ended at once by a No-Go.
+    pub attack_own_no_go_aborts: u32,
 }
 
 /// Compatibility switches for isolating the effects of the current overtaking logic.
@@ -798,6 +805,13 @@ pub(crate) struct EngagementMachine {
     loss_mode: u8,
     /// Contract AA1 (`docs/overtaking-inventory.md` X): no drop-behind cap once entirely ahead.
     abort_ahead_free: bool,
+    /// Contract AO1 (`docs/overtaking-inventory.md` Y): with ownership on, a plain attack commit
+    /// (the dive window or the straight) passes the set-up's Position check and runs the
+    /// ownership logic (Go, the dive, the give-up); a No-Go ends it at once.
+    attack_own: bool,
+    /// Contract AA2 (`docs/overtaking-inventory.md` Y): no drop-behind cap once the nose is ahead
+    /// (`ds < 0`), the half-overlapped case of AA1.
+    abort_nose_ahead_free: bool,
     /// M3b: when the opponent passed each place: `(odometer station, tick)`.
     loss_trace: VecDeque<(f64, f64)>,
     /// M3b: the time gap at the same place over the last [`LOSS_WINDOW_TICKS`] ticks [s].
@@ -867,6 +881,8 @@ impl EngagementMachine {
             own_position: None,
             loss_mode: 0,
             abort_ahead_free: false,
+            attack_own: false,
+            abort_nose_ahead_free: false,
             loss_trace: VecDeque::new(),
             loss_gaps: VecDeque::new(),
             loss_opp: None,
@@ -885,6 +901,16 @@ impl EngagementMachine {
     /// Contract AA1: an aborting attacker entirely ahead of its opponent is not capped.
     pub(crate) fn set_abort_ahead_free(&mut self, on: bool) {
         self.abort_ahead_free = on;
+    }
+
+    /// Contract AO1: plain attack commits run the ownership logic (effective with ownership on).
+    pub(crate) fn set_attack_ownership(&mut self, on: bool) {
+        self.attack_own = on;
+    }
+
+    /// Contract AA2: an aborting attacker whose nose is ahead of its opponent is not capped.
+    pub(crate) fn set_abort_nose_ahead_free(&mut self, on: bool) {
+        self.abort_nose_ahead_free = on;
     }
 
     /// Contract M3b: the detector "the opponent is losing time" is on this tick.
@@ -1816,10 +1842,10 @@ impl EngagementMachine {
                 worst = worst.max(Refusal::Bailout);
                 continue;
             }
-            chosen = Some((offset, d_x, s_x));
+            chosen = Some((offset, d_x, s_x, l_trans));
             break;
         }
-        let Some((offset, d_x, s_x)) = chosen else {
+        let Some((offset, d_x, s_x, l_trans)) = chosen else {
             self.decision = match worst {
                 Refusal::None => "no_candidate_side",
                 Refusal::Window => "commit_window",
@@ -1840,6 +1866,45 @@ impl EngagementMachine {
             *n = n.saturating_add(1);
             return;
         };
+        // Contract AO1: with ownership on, the plain commit passes the set-up's Position check
+        // (the Dive plan on the chosen path owns the apex and is not in the opponent's path at the
+        // entry) and runs the ownership logic; off (or ownership off) it is as before.
+        let (own, s_d, zone_key) = if self.attack_own && self.ownership {
+            let zone_key = braking_zone_key(track, i.speed_profile, s + d_start);
+            let s_d = turn_in_station(track, env.trajectory, track.wrap_s(s + d_start));
+            let lateral = LateralPath::Offset(OffsetPath {
+                start_s: s,
+                start_offset: q_hold,
+                target: offset,
+                l_trans,
+            });
+            let position = ownership::ownership_prediction(
+                &OwnInput {
+                    track,
+                    corridor: env.corridor,
+                    pred: env.pred,
+                    ego: OwnEgo { dive_f: self.dive_limits.factor(zone_key), ..env.own },
+                    ego_s: i.perceived.s,
+                    ego_v: i.perceived.speed.max(0.0),
+                    ego_half_length: env.ego_half_length,
+                    ego_half_width: env.ego_half_width,
+                    path: Some(&lateral),
+                    opp,
+                },
+                OwnPlan::Dive,
+            );
+            self.own_position = position.map(|o| (o.m_meet, o.m_apex));
+            let in_path = position.is_some_and(|o| o.entry_in_path);
+            if in_path || !position.is_some_and(|o| o.m_apex >= 0.0) {
+                self.decision = if in_path { "attack_offset_insufficient" } else { "attack_no_ownership" };
+                self.counters.attack_own_refused = self.counters.attack_own_refused.saturating_add(1);
+                return;
+            }
+            self.counters.attack_own_entries = self.counters.attack_own_entries.saturating_add(1);
+            (OwnPhase::Pending, s_d, zone_key)
+        } else {
+            (OwnPhase::Off, 0.0, 0)
+        };
         self.attack = Some(AttackState {
             kind,
             offset,
@@ -1850,13 +1915,13 @@ impl EngagementMachine {
             armed: true,
             m_seen: false,
             setup: false,
-            s_d: 0.0,
+            s_d,
             ti_abort: false,
-            zone_key: 0,
+            zone_key,
             q_seen: false,
             last_s: s,
             returned_at: None,
-            own: OwnPhase::Off,
+            own,
             own_lead_braking_ticks: 0,
         });
         self.decision = if loss && dive.is_none() && !straight_ok { "loss_committed" } else { "attack_committed" };
@@ -2283,7 +2348,10 @@ impl EngagementMachine {
         // off) and, with it on, the Go decision, the waivers and the give-up.
         let mut own_waive = false;
         let mut own_giveup = false;
-        if st.setup
+        // Contract AO1: a plain attack committed with the ownership logic (`own` not `Off`; plain
+        // attacks are always `Off` without the switch).
+        let plain_own = !st.setup && st.own != OwnPhase::Off;
+        if (st.setup || plain_own)
             && st.returned_at.is_none()
             && matches!(phase, EngagementPhase::Attack | EngagementPhase::Alongside)
         {
@@ -2384,6 +2452,13 @@ impl EngagementMachine {
                 }
             }
         }
+        // Contract AO1: a plain attack's No-Go ends it at once while not yet alongside (the set-up's
+        // No-Go ends at the lead's turn-in, TI, which a plain attack does not have).
+        let plain_no_go = plain_own
+            && st.own == OwnPhase::NoGo
+            && ds > sum_hl
+            && st.returned_at.is_none()
+            && matches!(phase, EngagementPhase::Attack);
         // The conflict bound `v_X`: waived by Q, re-armed only at a positive bumper gap
         // (`ds > sum_hl`); never again after Complete or once the Abort's checked return has
         // released the target.
@@ -2394,8 +2469,7 @@ impl EngagementMachine {
         }
         // Overtaking v2 6.42 V: a set-up attack keeps `v_X` off while M is predicted by the lead's
         // turn-in; once the prediction fails behind the lead, `v_X` re-arms at once.
-        if st.setup
-            && (!st.m_seen || own_waive)
+        if (st.setup && (!st.m_seen || own_waive) || plain_own && own_waive)
             && !matches!(st.own, OwnPhase::NoGo | OwnPhase::GaveUp)
             && matches!(phase, EngagementPhase::Attack | EngagementPhase::Alongside)
             && st.returned_at.is_none()
@@ -2454,7 +2528,11 @@ impl EngagementMachine {
                     self.counters.aborts_turn_in = self.counters.aborts_turn_in.saturating_add(1);
                 }
                 let cs = st.abort_remaining <= 0.0 && !q && lines_met && !own_waive;
-                let aborting = anomalous || own_giveup || ti || cs;
+                let aborting = anomalous || own_giveup || plain_no_go || ti || cs;
+                if plain_no_go && !anomalous && !own_giveup {
+                    self.counters.attack_own_no_go_aborts =
+                        self.counters.attack_own_no_go_aborts.saturating_add(1);
+                }
                 if aborting && st.setup {
                     // 6.48 Pt: a set-up commit that ended without M.
                     let lap = track.length();
@@ -2483,7 +2561,7 @@ impl EngagementMachine {
                 if aborting {
                     self.decision = if anomalous {
                         "abort_anomalous"
-                    } else if own_giveup {
+                    } else if own_giveup || plain_no_go {
                         "abort_ownership"
                     } else if ti {
                         "abort_turn_in"
@@ -2515,7 +2593,9 @@ impl EngagementMachine {
                 let clear = if self.ownership { ABORT_RETURN_MARGIN_M } else { ABORT_CLEAR_M };
                 // Contract AA1: entirely ahead (`ds < -sum_hl`), dropping behind would hold the
                 // opponent, which is held by the ego in turn (the two-car standstill).
-                let ahead = self.abort_ahead_free && ds < -sum_hl;
+                let ahead = self.abort_ahead_free && ds < -sum_hl
+                    // Contract AA2: half-overlapped with the nose ahead, the same mutual hold.
+                    || self.abort_nose_ahead_free && ds < 0.0;
                 if self.live_abort && st.returned_at.is_none() && ds < sum_hl + clear && !ahead {
                     let gave_up = self.ownership && st.own == OwnPhase::GaveUp;
                     let drop = if st.ti_abort || gave_up { ABORT_DROP_TURN_IN_MPS } else { ABORT_DROP_MPS };
