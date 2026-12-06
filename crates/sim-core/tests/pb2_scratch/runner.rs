@@ -2033,6 +2033,9 @@ pub fn run(opts: &RunOptions) -> RunResult {
     });
     // Read-only; write changes immediately and a sample each second while a pair is near.
     let overtake_trace = std::env::var("PB2_OVERTAKE_TRACE").as_deref() == Ok("1");
+    // Attack funnel trace (test-only): `PB2_ATK_TRACE = 1` prints each engagement event.
+    let atk_trace = std::env::var("PB2_ATK_TRACE").as_deref() == Ok("1");
+    let mut atk_prev: Vec<&'static str> = vec!["-"; N];
     let mut overtake_previous = [None; N];
     if overtake_trace {
         println!("OVERTAKE_CONFIG seed {} foundation {foundation} optimal_lines {optimal_lines} attack {attack_options:?}", opts.seed);
@@ -2079,6 +2082,24 @@ pub fn run(opts: &RunOptions) -> RunResult {
         for i in (0..N).filter(|&i| !retired_before[i] && rc.is_retired(i)) {
             writeln!(log, "tick {tick}: car {i} retired by race control (stall), s {:.1}", snapshots[i].s)
                 .unwrap();
+        }
+        if atk_trace && rc.state() == RaceState::Green {
+            for i in 0..N {
+                let Some(d) = world.driver(VehicleId(i)) else { continue };
+                let st = d.engagement_status();
+                let dec = st.decision;
+                if dec != atk_prev[i]
+                    && matches!(dec, "attack_committed" | "setup_committed" | "loss_committed" | "alongside_entered" | "pass_completed" | "abort_anomalous" | "abort_ownership" | "abort_turn_in" | "abort_conflict" | "abort_returned" | "abort_wait_return")
+                {
+                    let ego = &world.vehicles()[i];
+                    let (gap, dv) = st.decision_opponent.map_or((f64::NAN, f64::NAN), |j| {
+                        let o = &world.vehicles()[j as usize];
+                        (world.track().signed_delta_s(ego.coord.s, o.coord.s), ego.vehicle.state().forward_speed() - o.vehicle.state().forward_speed())
+                    });
+                    println!("ATK {tick} car {i} {dec} opp {:?} ds {gap:.1} dv {dv:+.2} s {:.0} v {:.1}", st.decision_opponent, ego.coord.s, ego.vehicle.state().forward_speed());
+                }
+                atk_prev[i] = dec;
+            }
         }
         // Read-only trace for diagnosis: PB2_FIELD_TRACE = "from,to,every".
         if let Some((from, to, every)) = trace {
