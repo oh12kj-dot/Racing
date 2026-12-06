@@ -2135,9 +2135,16 @@ pub fn run(opts: &RunOptions) -> RunResult {
                         let o = &world.vehicles()[j as usize];
                         (world.track().signed_delta_s(ego.coord.s, o.coord.s), ego.vehicle.state().forward_speed() - o.vehicle.state().forward_speed())
                     });
-                    let f = |o: Option<sim_driver::Ownership>| o.map_or("nan nan nan".to_string(), |o| format!("{:.2} {:.2} {:.2}", o.m_meet, o.m_apex, o.sigma));
+                    let f = |o: Option<sim_driver::Ownership>| o.map_or("nan nan nan".to_string(), |o| format!("{:.2} {:.2} {:.2}{}", o.m_meet, o.m_apex, o.sigma, if o.entry_in_path { "/E" } else { "" }));
                     let (n, dv_, fu, age) = st.ownership.map_or(("nan nan nan".to_string(), "nan nan nan".to_string(), "nan nan nan".to_string(), u64::MAX), |t| (f(t.normal), f(t.dive), f(t.full), tick.saturating_sub(t.tick)));
-                    println!("OWNT {tick} car {i} opp {:?} {ph} ds {gap:.2} dv {dv:+.2} s {:.0} normal {n} dive {dv_} full {fu} age {age} dec {}", st.decision_opponent, ego.coord.s, st.decision);
+                    // Both relative to the ego's racing line (the line the prediction uses).
+                    let line = world.racing_line_of_spec(&ego.vehicle.params().name);
+                    let lt = |x: f64| line.map_or(f64::NAN, |l| l.trajectory().t_at(x));
+                    let (t_o, t_o_line) = st.decision_opponent.map_or((f64::NAN, f64::NAN), |j| {
+                        let o = &world.vehicles()[j as usize];
+                        (o.coord.t, o.coord.t - lt(o.coord.s))
+                    });
+                    println!("OWNT {tick} car {i} opp {:?} {ph} ds {gap:.2} dv {dv:+.2} s {:.0} normal {n} dive {dv_} full {fu} age {age} dec {} t_e {:.2} t_e_line {:.2} t_o {t_o:.2} t_o_line {t_o_line:.2} tgt {:.2}", st.decision_opponent, ego.coord.s, st.decision, ego.coord.t, ego.coord.t - lt(ego.coord.s), st.target_offset.unwrap_or(f64::NAN));
                 }
                 own_prev[i] = going;
             }
