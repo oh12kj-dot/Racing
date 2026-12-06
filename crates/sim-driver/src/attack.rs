@@ -200,6 +200,33 @@ pub(crate) fn power_limited(
         && !decreasing(track, profile, s)
 }
 
+/// Contract PL1 (`docs/overtaking-inventory.md` N): the profile sits this far below the station's
+/// lateral-grip speed where the speed is set by the power, not the grip.
+const PL_GRIP_MARGIN: f64 = 0.98;
+
+/// Contract PL1: power-limited by the grip instead of the curvature. As [`power_limited`] where the
+/// curvature is below [`KAPPA_STRAIGHT`]; above it, also where the reference speed is below
+/// `PL_GRIP_MARGIN` times the lateral-grip speed `sqrt(a_lat_max / |kappa|)` (a flat-out kink).
+pub(crate) fn power_limited_by_grip(
+    track: &Track,
+    trajectory: &Trajectory,
+    profile: &SpeedProfile,
+    envelope: &sim_line::PerformanceEnvelope,
+    s: f64,
+) -> bool {
+    let s = track.wrap_s(s);
+    if decreasing(track, profile, s) {
+        return false;
+    }
+    let k = trajectory.curvature_at(s);
+    if k.abs() < KAPPA_STRAIGHT {
+        return true;
+    }
+    let v = profile.v_at(s);
+    let a_lat = envelope.max_lat_accel(v, 0.0, 1.0, k.signum());
+    v < PL_GRIP_MARGIN * (a_lat / k.abs()).sqrt()
+}
+
 /// The dive window's reach before the braking point, in seconds of travel (GT Amendment 1).
 pub(crate) const T_DIVE_PRE_S: f64 = 1.0;
 /// The dive window's reach into the braking zone, as a fraction of the zone's length.

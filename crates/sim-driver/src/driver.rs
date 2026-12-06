@@ -300,6 +300,8 @@ pub struct Driver {
     hot_wide_offset: f64,
     /// HW1: the wide line of the present hot entry, kept for its corner (not the mistake's time).
     hot_wide_cur: Option<crate::hot_wide::HotWide>,
+    /// Contract PL1: power-limited by the grip, not the curvature (default false, bitwise).
+    pl_by_grip: bool,
     /// LB1 probe (test hook): the next braking-zone entry draws this mistake kind for sure
     /// (0 over-slowed, 1 late braking), once.
     cm_force_for_tests: Option<u8>,
@@ -440,6 +442,7 @@ impl Driver {
             hot_wide: false,
             hot_wide_offset: 0.0,
             hot_wide_cur: None,
+            pl_by_grip: false,
             cm_force_for_tests: None,
             entry_scale_for_tests: None,
             throttle_cap_for_tests: None,
@@ -931,9 +934,7 @@ impl Driver {
             &lead_lapped,
             self.pressure.map(|_| {
                 // Overtaking v2 6.21 T: tuck in on the gearbox in the slipstream.
-                if self.tow_close
-                    && power_limited(obs.track, obs.trajectory, obs.speed_profile, s_p)
-                {
+                if self.tow_close && self.power_limited_at(obs, s_p) {
                     law_kind = 2;
                     H_TOW_S
                 } else {
@@ -1282,12 +1283,11 @@ impl Driver {
         // `None` (nothing felt, or not a power-limited station) changes nothing, bitwise.
         self.planner.set_tow_factor(tow_factor(
             obs.own_aero_wake.cd_mult,
-            power_limited(obs.track, obs.trajectory, obs.speed_profile, s_p),
+            self.power_limited_at(obs, s_p),
         ));
         // Overtaking v3 F1: flat out where the car is power-limited.
         self.planner.set_flat_out(
-            self.flat_out_straights_enabled
-                && power_limited(obs.track, obs.trajectory, obs.speed_profile, s_p),
+            self.flat_out_straights_enabled && self.power_limited_at(obs, s_p),
         );
         // Overtaking v3 A1: the tyre-saving level, tyre management times how hot the dash says
         // the tyres run (0 with the switch off or no reading: bitwise the previous driver).
@@ -1990,6 +1990,21 @@ impl Driver {
     /// prediction reads a lead above the reference profile as running wide. Default off (bitwise).
     pub fn set_hot_wide(&mut self, on: bool) {
         self.hot_wide = on;
+    }
+
+    /// Contract PL1 (`docs/overtaking-inventory.md` N): a flat-out kink counts as power-limited
+    /// (full throttle, the slipstream target and gap). Default off (bitwise).
+    pub fn set_power_limited_by_grip(&mut self, on: bool) {
+        self.pl_by_grip = on;
+    }
+
+    /// The power-limited test of this driver at `s` (PL1 by the grip, else by the curvature).
+    fn power_limited_at(&self, obs: &DriverObservation<'_>, s: f64) -> bool {
+        if self.pl_by_grip {
+            crate::attack::power_limited_by_grip(obs.track, obs.trajectory, obs.speed_profile, &self.envelope, s)
+        } else {
+            power_limited(obs.track, obs.trajectory, obs.speed_profile, s)
+        }
     }
 
     /// HW1 telemetry: this tick's outward target offset of a hot entry [m] (0 without one).

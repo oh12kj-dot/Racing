@@ -292,6 +292,8 @@ pub struct World {
     late_brake_mode: u8,
     /// Contract HW1 (`docs/overtaking-inventory.md` L): see [`World::set_hot_wide`].
     hot_wide: bool,
+    /// Contract PL1 (`docs/overtaking-inventory.md` N): see [`World::set_power_limited_by_grip`].
+    pl_by_grip: bool,
     /// Consumables (tyre heat/wear, fuel; Phase 6A). `None` (default) leaves the World
     /// bitwise as before: no `VehicleInit`, no dash, no profile family.
     consumables: Option<ConsumablesConfig>,
@@ -366,6 +368,7 @@ impl World {
             loss_mode: 0,
             late_brake_mode: 0,
             hot_wide: false,
+            pl_by_grip: false,
             consumables: None,
             dash_held: Vec::new(),
             families: Vec::new(),
@@ -906,6 +909,16 @@ impl World {
         }
     }
 
+    /// Contract PL1 (`docs/overtaking-inventory.md` N): a flat-out kink counts as power-limited
+    /// (full throttle, the slipstream target and gap), judged by the grip instead of the curvature.
+    /// Default off (bitwise). Applies to drivers spawned before and after the call.
+    pub fn set_power_limited_by_grip(&mut self, on: bool) {
+        self.pl_by_grip = on;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_power_limited_by_grip(on);
+        }
+    }
+
     /// Contract HW1 (`docs/overtaking-inventory.md` L): a hot entry (LB1 mode 1) runs wide, and
     /// the ownership prediction reads a lead above the reference profile as running wide.
     /// Default off (bitwise). Applies to drivers spawned before and after the call.
@@ -1190,6 +1203,7 @@ impl World {
             d.set_loss_mode(self.loss_mode);
             d.set_late_brake_mode(self.late_brake_mode);
             d.set_hot_wide(self.hot_wide);
+            d.set_power_limited_by_grip(self.pl_by_grip);
         }
         let mut vehicle = vehicle;
         if self.combined_slip == CombinedSlip::Similarity {

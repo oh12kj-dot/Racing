@@ -1421,6 +1421,10 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     if cfg.aligned && own_env("OWN_HW", "0") == "1" {
         w.set_hot_wide(true);
     }
+    // Contract PL1: `OWN_PLG = 1` a flat-out kink counts as power-limited.
+    if cfg.aligned && own_env("OWN_PLG", "0") == "1" {
+        w.set_power_limited_by_grip(true);
+    }
     let m3b: u8 = own_env("OWN_M3B", "1").parse().expect("OWN_M3B");
     if cfg.aligned && m3b > 0 {
         w.set_loss_mode(m3b);
