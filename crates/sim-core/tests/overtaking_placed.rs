@@ -1518,6 +1518,11 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     let mut prev = [w.vehicles()[0].coord.s, w.vehicles()[1].coord.s];
     let mut in_contact = false;
     let mut snap = None;
+    // OWN_PO_TRACE: the set-up pull-out, 0.6 s from its start (start tick, min throttle, max |v r|, max |beta|, base v^2 kappa at start, max v^2 kappa_base over the window, min steer, max steer, dv to lead at start, dv at end).
+    let mut po: Option<(u64, f64, f64, f64, f64, f64, f64, f64, f64)> = None;
+    let mut po_prev = "";
+    // OWN_APX_TRACE: at the lead's apex: (inside room [m], bumper gap [m], follower inside of the lead [m], dv, own phase).
+    let mut apx: Option<(f64, f64, f64, f64, &'static str)> = None;
     let mut last_anom = 0u32;
     let len = w.vehicles()[0].vehicle.params().dimensions.length;
     let wid = w.vehicles()[0].vehicle.params().dimensions.width;
@@ -1653,7 +1658,8 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
         {
             let st = w.driver(fol).unwrap().engagement_status();
             out.dive_scale = out.dive_scale.max(st.dive_brake_scale.unwrap_or(0.0));
-            if out.go_pred.is_none() && st.own_phase.is_some_and(|p| !matches!(p.label(), "off" | "pending")) {
+            // Only this corner's decision (to 50 m past its apex, where the counters are taken).
+            if snap.is_none() && out.go_pred.is_none() && st.own_phase.is_some_and(|p| !matches!(p.label(), "off" | "pending")) {
                 if let Some(o) = st.ownership {
                     let f = |x: Option<sim_driver::Ownership>| x.map(|x| (x.m_meet, x.m_apex));
                     let sg = o.dive.or(o.normal).map_or(f64::NAN, |x| x.sigma);
@@ -1752,6 +1758,49 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             }
         }
 
+        if apx.is_none() && w.track().signed_delta_s(c.apex_s, w.vehicles()[lead.0 as usize].coord.s) >= 0.0 && w.track().signed_delta_s(c.apex_s, w.vehicles()[lead.0 as usize].coord.s) < 30.0 && own_env("OWN_APX_TRACE", "") == "1" {
+            let (el, ef) = (&w.vehicles()[lead.0 as usize], &w.vehicles()[fol.0 as usize]);
+            let (r, l) = w.racing_line().unwrap().corridor().limit_bounds(el.coord.s);
+            let room = if c.sign > 0.0 { l - el.coord.t } else { el.coord.t - r } - 1.0;
+            let g = w.track().signed_delta_s(ef.coord.s, el.coord.s) - len;
+            let inside = c.sign * (ef.coord.t - el.coord.t);
+            let dv = ef.vehicle.state().forward_speed() - el.vehicle.state().forward_speed();
+            let ph = w.driver(fol).unwrap().engagement_status().own_phase.map_or("-", |p| p.label());
+            apx = Some((room, g, inside, dv, ph));
+        }
+        if own_env("OWN_PO_TRACE", "") == "1" {
+            let dec = w.driver(fol).unwrap().engagement_status().decision;
+            let e = &w.vehicles()[fol.0 as usize];
+            let st = e.vehicle.state();
+            let v = st.forward_speed();
+            let r = st.angular_velocity.y;
+            let loc = st.orientation.inverse().rotate_vec3(st.velocity);
+            let beta = loc.z.atan2(loc.x.max(0.1));
+            let thr = w.driver(fol).unwrap().last_input().throttle;
+            let steer = w.driver(fol).unwrap().last_input().steer;
+            let kb = w.racing_line().unwrap().trajectory().curvature_at(e.coord.s) * v * v;
+            let dv = st.forward_speed() - w.vehicles()[lead.0 as usize].vehicle.state().forward_speed();
+            if dec == "setup_committed" && po_prev != "setup_committed" && snap.is_none() {
+                po = Some((tick, 1.0, 0.0, 0.0, kb, kb.abs(), steer, steer, dv));
+            }
+            po_prev = dec;
+            if let Some(p) = po.as_mut() {
+                let k = tick - p.0;
+                if k <= 36 {
+                    p.1 = p.1.min(thr);
+                    p.2 = p.2.max((v * r).abs());
+                    p.3 = p.3.max(beta.abs());
+                    p.5 = p.5.max(kb.abs());
+                    p.6 = p.6.min(steer);
+                    p.7 = p.7.max(steer);
+                }
+                if k == 36 {
+                    println!("POX {} gap {:.1} seed {seed} faster {} t0 {} min_thr {:.2} max_vr {:.1} max_beta {:.3} kb0 {:+.1} kbmax {:.1} steer {:+.3}..{:+.3} dv0 {:+.2} dv36 {:+.2} s36 {:.0}",
+                        c.name, gap, cfg.faster, p.0, p.1, p.2, p.3, p.4, p.5, p.6, p.7, p.8, dv, e.coord.s);
+                    po = None;
+                }
+            }
+        }
         {
             let dec = w.driver(fol).unwrap().engagement_status().decision;
             if matches!(dec, "attack_committed" | "loss_committed" | "setup_committed" | "alongside_entered" | "abort_anomalous" | "abort_ownership" | "abort_turn_in" | "abort_conflict" | "pass_completed")
@@ -1855,6 +1904,10 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             out.ahead = d > 0.0;
             break;
         }
+    }
+    if let Some(a) = apx {
+        println!("APX {} gap {:.1} seed {seed} faster {} room {:.2} bumper {:.1} inside {:+.2} dv {:+.2} phase {} ahead {} contacts {}",
+            c.name, gap, cfg.faster, a.0, a.1, a.2, a.3, a.4, out.ahead, out.contacts);
     }
     if diag && (d_go_tick.is_some() || out.contacts > 0) {
         println!(
