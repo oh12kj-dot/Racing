@@ -184,7 +184,14 @@ pub(crate) struct OwnEgo {
     /// The Dive plan's braking skill: the baked limit of the zone (Amendment 2 of
     /// `docs/overtaking-v3-g2.md`, [`crate::dive_limits`]); `1.0` is the deliverable decel.
     pub dive_f: f64,
+    /// Contract HW1: a lead seen above the reference profile before its apex is predicted to
+    /// run wide ([`crate::hot_wide`]). `false` is bitwise as before.
+    pub read_hot: bool,
 }
+
+/// HW1: the lead's perceived speed must exceed the reference profile by this much to be read as
+/// a hot entry [m/s] (above the perception noise of a car braking on its limit).
+pub const HOT_READ_MARGIN_MPS: f64 = 0.5;
 
 /// Everything one prediction reads.
 pub(crate) struct OwnInput<'a> {
@@ -460,6 +467,20 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
     let sum_hl = inp.ego_half_length + opp_hl;
     let thr = inp.ego_half_length - opp_hl + MIRROR_MINUS_AXLE_M;
     let t_shift = opp.t - pred.trajectory.t_at(s_opp);
+    // HW1: a lead seen above the limit-braking line before its apex runs wide at this corner.
+    let hot = if inp.ego.read_hot && d_apex_opp > 0.0 {
+        let v_p = pred.profile.v_at(s_opp);
+        let v_apex = v_a.max(1.0);
+        let v_l = opp.s_dot;
+        if v_l > v_p + HOT_READ_MARGIN_MPS {
+            let x = (1.0 + (v_l * v_l - v_p * v_p) / (v_apex * v_apex)).sqrt();
+            crate::hot_wide::hot_wide(track, pred.trajectory, inp.corridor, opp.half_width, ego_s + d_apex_ego, x)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let reach = inp.ego_half_width + opp_hw + SIDE_CLEARANCE_M;
     let m_at = |k: usize| thr - (opp.ds + x_opp[k] - x_ego[k]);
     // Whether the cars are longitudinally inside the window at step `k`, and the separation of
@@ -478,9 +499,10 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
             s_e,
             pred.trajectory.t_at(s_e) + dt,
         );
+        let wide = hot.filter(|h| h.covers(track, s_o)).map_or(0.0, |h| h.offset);
         let t_o = inp
             .corridor
-            .clamp_limits(s_o, pred.trajectory.t_at(s_o) + t_shift);
+            .clamp_limits(s_o, pred.trajectory.t_at(s_o) + t_shift + wide);
         (true, (t_e - t_o).abs())
     };
 

@@ -1417,6 +1417,10 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     if cfg.aligned && lb > 0 {
         w.set_late_brake_mode(lb);
     }
+    // Contract HW1: `OWN_HW = 1` the hot entry runs wide and the follower reads it.
+    if cfg.aligned && own_env("OWN_HW", "0") == "1" {
+        w.set_hot_wide(true);
+    }
     let m3b: u8 = own_env("OWN_M3B", "1").parse().expect("OWN_M3B");
     if cfg.aligned && m3b > 0 {
         w.set_loss_mode(m3b);
@@ -1783,7 +1787,31 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
                 .map(|h| w.vehicles()[1].vehicle.state().forward_speed() - h.1);
         }
         out.beyond.0 = out.beyond.0.max(beyond_limits(&w, 1));
-        out.beyond.1 = out.beyond.1.max(beyond_limits(&w, 0));
+        let bl0 = beyond_limits(&w, 0);
+        if own_env("OWN_HW_TRACE", "") == "3" {
+            let d0 = w.driver(VehicleId(0)).unwrap();
+            if d0.hot_wide_offset() != 0.0 || d0.corner_mistake_kind().is_some_and(|k| k.0 == 1) {
+                println!("HW3 {} seed {seed} s {:.0} wide {:+.2} mk {:?}", c.name, w.vehicles()[0].coord.s, d0.hot_wide_offset(), d0.corner_mistake_kind());
+            }
+        }
+        if own_env("OWN_HW_TRACE", "") == "2" && seed == 1 && c.name == "hairpin" && (gap - 0.8).abs() < 1e-9 && cfg.lead_dv == 0.0 && !cfg.faster {
+            let e0 = &w.vehicles()[0];
+            let rel = w.track().signed_delta_s(c.apex_s, e0.coord.s);
+            if rel > -120.0 && rel < 90.0 && tick % 6 == 0 {
+                let line = w.racing_line().unwrap();
+                println!("HWT rel {rel:+.0} t {:+.2} line {:+.2} v {:.1} prof {:.1} wide {:+.2} mk {:?} bl {bl0:.2} brk {:.2} thr {:.2} steer {:+.2}",
+                    e0.coord.t, line.trajectory().t_at(e0.coord.s), e0.vehicle.state().forward_speed(), line.speed_profile().v_at(e0.coord.s),
+                    w.driver(VehicleId(0)).unwrap().hot_wide_offset(), w.driver(VehicleId(0)).unwrap().corner_mistake_kind(),
+                    w.driver(VehicleId(0)).unwrap().last_input().brake, w.driver(VehicleId(0)).unwrap().last_input().throttle, w.driver(VehicleId(0)).unwrap().last_input().steer);
+            }
+        }
+        if bl0 > 1.0 && out.beyond.1 <= 1.0 && own_env("OWN_HW_TRACE", "") == "1" {
+            let e0 = &w.vehicles()[0];
+            println!("HWX {} gap {:.2} seed {seed} lead beyond 1 m at s {:.0} t {:+.2} v {:.1} wide {:+.2} mistake {:?}",
+                c.name, gap, e0.coord.s, e0.coord.t, e0.vehicle.state().forward_speed(),
+                w.driver(VehicleId(0)).unwrap().hot_wide_offset(), w.driver(VehicleId(0)).unwrap().corner_mistake_kind());
+        }
+        out.beyond.1 = out.beyond.1.max(bl0);
         let d = w.track().signed_delta_s(w.vehicles()[0].coord.s, w.vehicles()[1].coord.s);
         out.min_gap = out.min_gap.min(d.abs() - len);
         if snap.is_none() && prog[0].max(prog[1]) + start_s >= c.apex_s + 50.0 {
@@ -2378,6 +2406,9 @@ fn broken_lead() {
 struct LbTrace {
     /// `(s along from spawn, tick, speed, t)` every tick.
     pts: Vec<(f64, f64, f64, f64)>,
+    /// HW1: the largest outward offset target, the station where it was first set, and the
+    /// largest beyond-limits excursion [m].
+    wide: (f64, f64, f64),
 }
 
 impl LbTrace {
@@ -2404,6 +2435,9 @@ fn lb_run_forced(c: &OwnCorner, seed: u64, mode: Option<u8>, end_s: f64) -> LbTr
     if let Some(m) = mode {
         w.set_corner_mistakes_enabled(true);
         w.set_late_brake_mode(m);
+        if own_env("OWN_HW", "0") == "1" {
+            w.set_hot_wide(true);
+        }
     }
     let par = sim_core::variants::variant_params(0);
     let (ml, _) = cfg_models(seed, cfg);
@@ -2417,6 +2451,7 @@ fn lb_run_forced(c: &OwnCorner, seed: u64, mode: Option<u8>, end_s: f64) -> LbTr
     let mut prog = 0.0;
     let mut prev = w.vehicles()[0].coord.s;
     let mut forced = false;
+    let mut wide = (0.0f64, f64::NAN, 0.0f64);
     for tick in 0..60 * 40 {
         let s_now = s_l + prog;
         // Force once, shortly before the zone (the driver draws at its own zone entry).
@@ -2433,11 +2468,23 @@ fn lb_run_forced(c: &OwnCorner, seed: u64, mode: Option<u8>, end_s: f64) -> LbTr
         prog += w.track().signed_delta_s(prev, e.coord.s);
         prev = e.coord.s;
         pts.push((s_l + prog, (tick + 1) as f64, e.vehicle.state().forward_speed(), e.coord.t));
+        let off = w.driver(VehicleId(0)).unwrap().hot_wide_offset();
+        if off != 0.0 && wide.1.is_nan() {
+            wide.1 = s_l + prog - c.apex_s;
+        }
+        wide.0 = wide.0.max(off.abs());
+        let bl = beyond_limits(&w, 0);
+        if bl > wide.2 {
+            wide.2 = bl;
+            if std::env::var("LB_TRACE").is_ok() && bl > 1.0 && bl < 1.2 {
+                println!("LBX {} first beyond 1 m at {:+.0} from apex, t {:+.2}, line t {:+.2}, v {:.1}, offset {:+.2}", c.name, s_l + prog - c.apex_s, e.coord.t, c.at(s_l + prog).1, e.vehicle.state().forward_speed(), off);
+            }
+        }
         if s_l + prog >= end_s {
             break;
         }
     }
-    LbTrace { pts }
+    LbTrace { pts, wide }
 }
 
 /// `entry`: `f` is the entry overspeed scale (LB1) instead of the brake scale.
@@ -2473,7 +2520,7 @@ fn lb_run_k(c: &OwnCorner, seed: u64, f: Option<f64>, end_s: f64, entry: bool) -
             break;
         }
     }
-    LbTrace { pts }
+    LbTrace { pts, wide: (0.0, f64::NAN, 0.0) }
 }
 
 #[test]
@@ -2527,6 +2574,7 @@ fn late_brake_probe() {
         };
         let (wa, wb) = (win(&a), win(&b));
         out += &format!(" | vmin {:.1}/{:.1} line_dev {:.1}/{:.1} |t|max {:.1}/{:.1}", wa.0, wb.0, wa.1, wb.1, wa.2, wb.2);
+        out += &format!(" | wide {:.2} from {:+.0} beyond {:.2}", b.wide.0, b.wide.1, b.wide.2);
         out
     });
     for r in rows {

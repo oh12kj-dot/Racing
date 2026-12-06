@@ -366,6 +366,7 @@ impl<'a> Run<'a> {
                     flat_out: false,
                     late_factor: 1.0,
                     dive_f: 1.0,
+                    read_hot: false,
                 },
             }),
         });

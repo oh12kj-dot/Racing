@@ -104,6 +104,9 @@ pub(crate) enum CornerMistake {
     HotEntry { late_m: f64, scrub: f64 },
 }
 
+/// HW1: a braking-zone entry closer than this to its apex is a zone starting again inside the
+/// corner, not a braking point [m].
+const CM_MIN_TO_APEX_M: f64 = 50.0;
 /// LB1: the late braking distance at the smallest and largest draw, before the size [m]
 /// (estimate: a misjudged braking point of a few car lengths).
 const CM_HOT_LATE_M: (f64, f64) = (4.0, 12.0);
@@ -290,6 +293,13 @@ pub struct Driver {
     brake_scale_for_tests: Option<Option<f64>>,
     /// LB1: 0 the A2 late braking (bitwise), 1 the hot entry ([`CornerMistake::HotEntry`]).
     late_brake_mode: u8,
+    /// Contract HW1: the hot entry runs wide and the ownership prediction reads a hot lead
+    /// (default false, bitwise).
+    hot_wide: bool,
+    /// HW1: this tick's outward target offset of a hot entry [m] (0 without one).
+    hot_wide_offset: f64,
+    /// HW1: the wide line of the present hot entry, kept for its corner (not the mistake's time).
+    hot_wide_cur: Option<crate::hot_wide::HotWide>,
     /// LB1 probe (test hook): the next braking-zone entry draws this mistake kind for sure
     /// (0 over-slowed, 1 late braking), once.
     cm_force_for_tests: Option<u8>,
@@ -427,6 +437,9 @@ impl Driver {
             tow_close: false,
             brake_scale_for_tests: None,
             late_brake_mode: 0,
+            hot_wide: false,
+            hot_wide_offset: 0.0,
+            hot_wide_cur: None,
             cm_force_for_tests: None,
             entry_scale_for_tests: None,
             throttle_cap_for_tests: None,
@@ -605,6 +618,42 @@ impl Driver {
         if self.corner_mistakes_enabled {
             self.corner_mistake_step(obs, obs.track.wrap_s(perceived.s));
         }
+        // HW1: the wide line of a hot entry (0 without one: the sum is unchanged bitwise only
+        // when the switch is on; with it off nothing is added).
+        let scenario_offset = if self.hot_wide {
+            // HW1: from the turn-in, the outward offset clamped to the room left on the road at
+            // every station; it ends where the line itself reaches the outside (the clamp leaves
+            // nothing) after the tightest point, or at the corner's end.
+            self.hot_wide_offset = 0.0;
+            let s_w = obs.track.wrap_s(perceived.s);
+            if let Some(w) = self.hot_wide_cur {
+                if w.past(obs.track, s_w) {
+                    self.hot_wide_cur = None;
+                } else if w.started(obs.track, s_w) {
+                    let look = offset_transition_length(
+                        w.offset.abs(),
+                        v_p,
+                        self.model.reaction_time,
+                        &self.envelope,
+                    );
+                    self.hot_wide_offset = w.offset_at(
+                        obs.track,
+                        obs.trajectory,
+                        obs.corridor,
+                        obs.ego_half_width,
+                        s_w,
+                        look,
+                    );
+                    if w.after_apex(obs.track, s_w) && self.hot_wide_offset.abs() < crate::hot_wide::END_OFFSET_M {
+                        self.hot_wide_offset = 0.0;
+                        self.hot_wide_cur = None;
+                    }
+                }
+            }
+            scenario_offset + self.hot_wide_offset
+        } else {
+            scenario_offset
+        };
         if let Some(f) = self.brake_scale_for_tests {
             self.planner.set_mistake_brake_scale(f);
         }
@@ -1009,6 +1058,7 @@ impl Driver {
                         late_factor: late_braking_factor(self.risk),
                         // The engagement replaces it with the zone's baked limit.
                         dive_f: crate::dive_limits::DIVE_FACTOR_DEFAULT,
+                        read_hot: self.hot_wide,
                     },
                 },
             ),
@@ -1038,6 +1088,7 @@ impl Driver {
                                     obs.speed_profile,
                                     s_p,
                                 ),
+                                read_hot: false,
                             },
                             ego_s: perceived.s,
                             ego_v: perceived.speed.max(0.0),
@@ -1096,6 +1147,7 @@ impl Driver {
                 flat_out: self.flat_out_straights_enabled,
                 late_factor: 1.0,
                 dive_f: crate::dive_limits::DIVE_FACTOR_DEFAULT,
+                read_hot: false,
             },
             dive_limits: self.engagement.dive_limits(),
             own_s: perceived.s,
@@ -1616,6 +1668,13 @@ impl Driver {
     fn corner_mistake_step(&mut self, obs: &DriverObservation<'_>, s_p: f64) {
         let in_zone = crate::attack::in_braking_zone(obs.track, obs.speed_profile, s_p);
         let entry = in_zone && !self.cm_prev_zone;
+        // HW1 (failure 2): the braking zone falls out and starts again inside some corners, close
+        // to the apex; that is not where a braking point is misjudged. With HW1 on, an entry with
+        // the apex nearer than `CM_MIN_TO_APEX_M` draws nothing.
+        let entry = entry
+            && !(self.hot_wide
+                && crate::ownership::apex_station(obs.track, obs.speed_profile, s_p)
+                    .is_some_and(|a| obs.track.signed_delta_s(s_p, a) < CM_MIN_TO_APEX_M));
         let exit = !in_zone && self.cm_prev_zone;
         self.cm_prev_zone = in_zone;
         if entry && self.cm_active.is_none() {
@@ -1660,6 +1719,12 @@ impl Driver {
                         let a = crate::controller::deliverable_brake_decel(&self.envelope, v_apex, 0.0, 1.0, 1.0);
                         let x = (v_apex * v_apex + 2.0 * a * late_m).sqrt() / v_apex;
                         let scrub = (1.0 - CM_HOT_K * (x - 1.0)).max(CM_OVERSLOW_MIN);
+                        // HW1: the same x runs the car wide at this corner, when the braking point
+                        // was misjudged before the turn-in (not a zone that starts again inside it).
+                        if self.hot_wide {
+                            self.hot_wide_cur = crate::hot_wide::hot_wide(obs.track, obs.trajectory, obs.corridor, obs.ego_half_width, s_p + len, x)
+                                .filter(|w| obs.track.signed_delta_s(s_p, w.s_turn_in) > 0.0);
+                        }
                         self.cm_active = Some((CornerMistake::HotEntry { late_m, scrub }, u32::MAX));
                     } else {
                         let f = 1.0 + u * size * shorten;
@@ -1919,6 +1984,17 @@ impl Driver {
     /// (default, bitwise), 1 the hot entry.
     pub fn set_late_brake_mode(&mut self, mode: u8) {
         self.late_brake_mode = mode;
+    }
+
+    /// Contract HW1 (`docs/overtaking-inventory.md` L): a hot entry runs wide, and the ownership
+    /// prediction reads a lead above the reference profile as running wide. Default off (bitwise).
+    pub fn set_hot_wide(&mut self, on: bool) {
+        self.hot_wide = on;
+    }
+
+    /// HW1 telemetry: this tick's outward target offset of a hot entry [m] (0 without one).
+    pub fn hot_wide_offset(&self) -> f64 {
+        self.hot_wide_offset
     }
 
     /// LB1 probe: the next braking-zone entry draws this mistake kind (0 over-slowed, 1 late).

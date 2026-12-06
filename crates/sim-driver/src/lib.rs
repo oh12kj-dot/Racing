@@ -31,6 +31,7 @@ mod dive_limits;
 mod driver;
 mod engagement;
 mod grip_belief;
+mod hot_wide;
 mod interaction;
 mod lateral;
 mod lateral_control;
