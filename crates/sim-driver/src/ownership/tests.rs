@@ -131,6 +131,7 @@ fn predict_with(
             ego_half_width: HW,
             path: None,
             opp: &car,
+            meet_margin: 0.0,
         },
         plan,
     )
@@ -294,6 +295,22 @@ fn predict_lat(
     path: Option<LateralPath>,
     plan: OwnPlan,
 ) -> Option<Ownership> {
+    predict_lat_m(fx, model, s, v, ds, lat, path, plan, 0.0)
+}
+
+/// [`predict_lat`] with the meet margin of contract MM1.
+#[allow(clippy::too_many_arguments)]
+fn predict_lat_m(
+    fx: &Fx,
+    model: &LeadModel,
+    s: f64,
+    v: f64,
+    ds: f64,
+    lat: f64,
+    path: Option<LateralPath>,
+    plan: OwnPlan,
+    meet_margin: f64,
+) -> Option<Ownership> {
     let pred = PredictCtx {
         model,
         profile: &fx.profile,
@@ -314,6 +331,7 @@ fn predict_lat(
             ego_half_width: HW,
             path: path.as_ref(),
             opp: &car,
+            meet_margin,
         },
         plan,
     )
@@ -350,6 +368,31 @@ fn a_separation_already_below_reach_at_the_window_entry_is_in_path() {
 }
 
 #[test]
+fn mm1_a_graze_of_reach_is_no_meet_with_the_margin_and_a_real_overlap_still_is() {
+    let fx = Fx::new();
+    let model = LeadModel::new();
+    let s0 = fx.before_zone(200.0, 400.0);
+    let v = fx.profile.v_at(s0) * 0.97;
+    let ds = gap_that_enters_the_window(&fx, &model, s0, v);
+    let reach = HW + HW + SIDE_CLEARANCE_M;
+    for side in [1.0, -1.0] {
+        // Beside the lead by 0.1 m less than `reach`: a graze.
+        let graze = side * (reach - 0.1);
+        let before = predict_lat_m(&fx, &model, s0, v, ds, graze, None, OwnPlan::Dive, 0.0).unwrap();
+        assert!(before.entry_in_path, "{before:?}");
+        let mm1 = predict_lat_m(&fx, &model, s0, v, ds, graze, None, OwnPlan::Dive, MEET_MARGIN_M).unwrap();
+        assert!(!mm1.entry_in_path, "{mm1:?}");
+        // A later meet (the corridor can close the paths in) lies inside the margin.
+        assert!(mm1.dbg.k_meet < 0 || mm1.dbg.sep < reach - MEET_MARGIN_M, "{mm1:?}");
+        assert!(mm1.dbg.k_meet != mm1.dbg.k_entry, "{mm1:?}");
+        // 0.1 m more than the margin inside `reach`: still in path with the margin.
+        let real = side * (reach - MEET_MARGIN_M - 0.1);
+        let o = predict_lat_m(&fx, &model, s0, v, ds, real, None, OwnPlan::Dive, MEET_MARGIN_M).unwrap();
+        assert!(o.entry_in_path, "{o:?}");
+    }
+}
+
+#[test]
 fn a_separation_that_falls_below_reach_inside_the_window_is_a_meet() {
     let fx = Fx::new();
     let model = LeadModel::new();
@@ -376,6 +419,7 @@ fn a_separation_that_falls_below_reach_inside_the_window_is_a_meet() {
         ego_half_width: HW,
         path: None,
         opp: &car,
+        meet_margin: 0.0,
     };
     let x_ego = EgoLong::new(&inp, OwnPlan::Dive).trajectory(v, OWN_STEPS);
     let x_opp = mirror_trajectory_long(&pred, &fx.track, fx.track.wrap_s(s0 + ds), v, 1.0, K_C, 0.0, OWN_STEPS);

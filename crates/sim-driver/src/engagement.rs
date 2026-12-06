@@ -814,6 +814,8 @@ pub(crate) struct EngagementMachine {
     /// Contract AA2 (`docs/overtaking-inventory.md` Y): no drop-behind cap once the nose is ahead
     /// (`ds < 0`), the half-overlapped case of AA1.
     abort_nose_ahead_free: bool,
+    /// Contract MM1 (`docs/overtaking-inventory.md` Z): the attacker's meet needs [`ownership::MEET_MARGIN_M`].
+    meet_margin: bool,
     /// M3b: when the opponent passed each place: `(odometer station, tick)`.
     loss_trace: VecDeque<(f64, f64)>,
     /// M3b: the time gap at the same place over the last [`LOSS_WINDOW_TICKS`] ticks [s].
@@ -885,6 +887,7 @@ impl EngagementMachine {
             abort_ahead_free: false,
             attack_own: false,
             abort_nose_ahead_free: false,
+            meet_margin: false,
             loss_trace: VecDeque::new(),
             loss_gaps: VecDeque::new(),
             loss_opp: None,
@@ -911,6 +914,14 @@ impl EngagementMachine {
     }
 
     /// Contract AA2: an aborting attacker whose nose is ahead of its opponent is not capped.
+    pub(crate) fn set_meet_margin(&mut self, on: bool) {
+        self.meet_margin = on;
+    }
+
+    fn meet_margin_m(&self) -> f64 {
+        if self.meet_margin { ownership::MEET_MARGIN_M } else { 0.0 }
+    }
+
     pub(crate) fn set_abort_nose_ahead_free(&mut self, on: bool) {
         self.abort_nose_ahead_free = on;
     }
@@ -1908,6 +1919,7 @@ impl EngagementMachine {
                     ego_half_width: env.ego_half_width,
                     path: Some(&lateral),
                     opp,
+                    meet_margin: self.meet_margin_m(),
                 },
                 OwnPlan::Dive,
             );
@@ -2136,6 +2148,7 @@ impl EngagementMachine {
                     ego_half_width: env.ego_half_width,
                     path: Some(&lateral),
                     opp,
+                    meet_margin: self.meet_margin_m(),
                 },
                 OwnPlan::Dive,
             );
@@ -2282,6 +2295,7 @@ impl EngagementMachine {
             ego_half_width: env.ego_half_width,
             path,
             opp,
+            meet_margin: self.meet_margin_m(),
         };
         let t = ownership::evaluate(&table_and_inp, i.tick);
         self.own_last = Some(t);

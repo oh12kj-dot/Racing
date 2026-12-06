@@ -113,6 +113,9 @@ pub fn own_sigma_m(v_a: f64) -> f64 {
 pub const OFFSET_CLEAR_EXTRA_M: f64 = 0.3;
 /// Ego evaluations are repeated at most every this many ticks; in between the last is held.
 pub const OWN_EVAL_TICKS: u64 = 6;
+/// Contract MM1 (`docs/overtaking-inventory.md` Z): with the switch on, the attacker's meet needs
+/// the two paths this much closer than `reach`; a graze of `reach` is not a conflict.
+pub const MEET_MARGIN_M: f64 = 0.2;
 /// Point of no return: the attacker braking as hard as it can from now still has the meet at or
 /// above this `M` [m] (it can no longer be behind).
 #[allow(dead_code)]
@@ -134,6 +137,7 @@ pub struct Ownership {
     /// corner is not owned by its offset whatever `M` says. `m_meet` is `M` at that step.
     pub entry_in_path: bool,
     /// Telemetry only (no decision reads it): where the meet was found.
+    /// Telemetry of the meet search.
     pub dbg: MeetDbg,
 }
 
@@ -148,14 +152,18 @@ pub struct MeetDbg {
     pub k_apex: i32,
     /// Separation of the two paths at the meet step and `reach` [m].
     pub sep: f64,
+    /// `reach` [m].
     pub reach: f64,
     /// Ego and opponent travel to the meet step [m].
     pub x_ego: f64,
+    /// Opponent travel to the meet step [m].
     pub x_opp: f64,
     /// Predicted lateral positions at the meet step [m] and whether the ego's was moved by the
     /// corridor clamp (more than 1 cm).
     pub t_e: f64,
+    /// Opponent lateral position at the meet step [m].
     pub t_o: f64,
+    /// Whether the corridor clamp moved the ego's position.
     pub clamped: bool,
 }
 
@@ -231,6 +239,8 @@ pub(crate) struct OwnInput<'a> {
     /// The ego's lateral path (offset from the reference line), if any.
     pub path: Option<&'a LateralPath>,
     pub opp: &'a PerceivedCar,
+    /// Contract MM1: how far below `reach` the separation must fall to meet (0 = as before).
+    pub meet_margin: f64,
 }
 
 /// Window after a candidate apex in which no lower reference speed may follow [m]: the profile of a
@@ -556,14 +566,15 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
         if inside && k_entry < 0 {
             k_entry = k as i32;
         }
+        let cut = reach - inp.meet_margin;
         if m_meet.is_none() && inside {
             if !was_inside {
-                if sep < reach {
+                if sep < cut {
                     entry_in_path = true;
                     m_meet = Some(m_at(k));
                     k_meet = Some(k);
                 }
-            } else if was_sep >= reach && sep < reach {
+            } else if was_sep >= cut && sep < cut {
                 m_meet = Some(m_at(k));
                 k_meet = Some(k);
             }
@@ -763,6 +774,7 @@ pub(crate) fn defender_eval(ctx: &DefenderCtx<'_>, c: &PerceivedCar) -> G1Eval {
             ego_half_width: c.half_width,
             path: Some(&held),
             opp: &me,
+            meet_margin: 0.0,
         },
         OwnPlan::Dive,
     );

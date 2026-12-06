@@ -1806,6 +1806,10 @@ pub fn run(opts: &RunOptions) -> RunResult {
     if std::env::var("PB2_AAF2").is_ok_and(|v| v == "1") {
         world.set_abort_nose_ahead_free(true);
     }
+    // Contract MM1: `PB2_MM = 1`, the attacker's meet needs a margin inside `reach`.
+    if std::env::var("PB2_MM").is_ok_and(|v| v == "1") {
+        world.set_meet_margin(true);
+    }
     // Overtaking v3 F1 (exploration only): `PB2_FLATOUT = 1` turns flat-out straights on.
     if std::env::var("PB2_FLATOUT").as_deref() == Ok("1") {
         world.set_flat_out_straights_enabled(true);

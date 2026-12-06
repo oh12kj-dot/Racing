@@ -2376,4 +2376,5 @@ fn ao1_is_off_by_default() {
     let fx = Fx::new();
     let r = Run::in_pressure(&fx);
     assert!(!r.m.attack_own);
+    assert!(!r.m.meet_margin && r.m.meet_margin_m() == 0.0);
 }

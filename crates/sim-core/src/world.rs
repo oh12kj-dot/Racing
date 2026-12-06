@@ -302,6 +302,8 @@ pub struct World {
     attack_own: bool,
     /// Contract AA2 (`docs/overtaking-inventory.md` Y): see [`World::set_abort_nose_ahead_free`].
     abort_nose_ahead_free: bool,
+    /// Contract MM1 (`docs/overtaking-inventory.md` Z): see [`World::set_meet_margin`].
+    meet_margin: bool,
     /// Consumables (tyre heat/wear, fuel; Phase 6A). `None` (default) leaves the World
     /// bitwise as before: no `VehicleInit`, no dash, no profile family.
     consumables: Option<ConsumablesConfig>,
@@ -381,6 +383,7 @@ impl World {
             abort_ahead_free: false,
             attack_own: false,
             abort_nose_ahead_free: false,
+            meet_margin: false,
             consumables: None,
             dash_held: Vec::new(),
             families: Vec::new(),
@@ -959,9 +962,19 @@ impl World {
         }
     }
 
+    /// Contract MM1 (`docs/overtaking-inventory.md` Z): the attacker's ownership meet needs the
+    /// paths `MEET_MARGIN_M` inside `reach`. Default off (bitwise); applies to existing and later drivers.
+    pub fn set_meet_margin(&mut self, on: bool) {
+        self.meet_margin = on;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_meet_margin(on);
+        }
+    }
+
     /// Contract AA2 (`docs/overtaking-inventory.md` Y): an aborting attacker whose nose is ahead
     /// of its opponent (`ds < 0`) gets no drop-behind cap (the half-overlapped standstill).
     /// Default off (bitwise). Applies to drivers spawned before and after the call.
+
     pub fn set_abort_nose_ahead_free(&mut self, on: bool) {
         self.abort_nose_ahead_free = on;
         for d in self.drivers.iter_mut().flatten() {
@@ -1257,6 +1270,7 @@ impl World {
             d.set_abort_ahead_free(self.abort_ahead_free);
             d.set_attack_ownership(self.attack_own);
             d.set_abort_nose_ahead_free(self.abort_nose_ahead_free);
+            d.set_meet_margin(self.meet_margin);
         }
         let mut vehicle = vehicle;
         if self.combined_slip == CombinedSlip::Similarity {

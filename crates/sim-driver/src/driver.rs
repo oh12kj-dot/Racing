@@ -1097,6 +1097,7 @@ impl Driver {
                             ego_half_width: obs.ego_half_width,
                             path: path.as_ref(),
                             opp: &opp,
+                            meet_margin: 0.0,
                         },
                         obs.sim_tick,
                     );
@@ -1959,6 +1960,12 @@ impl Driver {
     /// passes the Position check and runs the ownership logic. Default off (bitwise).
     pub fn set_attack_ownership(&mut self, on: bool) {
         self.engagement.set_attack_ownership(on);
+    }
+
+    /// Contract MM1 (`docs/overtaking-inventory.md` Z): the attacker's ownership meet needs the
+    /// paths a margin inside `reach`. Default off (bitwise).
+    pub fn set_meet_margin(&mut self, on: bool) {
+        self.engagement.set_meet_margin(on);
     }
 
     /// Contract AA2 (`docs/overtaking-inventory.md` Y): an aborting attacker whose nose is ahead
