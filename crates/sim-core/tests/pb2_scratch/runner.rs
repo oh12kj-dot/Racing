@@ -1970,6 +1970,10 @@ pub fn run(opts: &RunOptions) -> RunResult {
         ..Integrity::default()
     };
     let mut last_contact_tick = vec![u64::MAX; N * N];
+    // Criterion 2 attribution (read-only): `PB2_C2_TRACE = 1` prints each new rear-end run outside
+    // the excluded windows with both cars' speeds, accelerations, phases and decisions.
+    let c2_trace = std::env::var("PB2_C2_TRACE").as_deref() == Ok("1");
+    let mut c2_prev_v = vec![f64::NAN; N];
     let mut contacts = ContactStats::default();
     let mut hash = FNV_OFFSET;
     // docs/sim-speedup.md section 9: with a step pool the digest texts are hashed on their own
@@ -3196,6 +3200,38 @@ pub fn run(opts: &RunOptions) -> RunResult {
                     None => excl_pair,
                 };
                 contacts.record(kind, new_run, excl_pair, excl_fo);
+                if c2_trace && new_run && !excl_pair {
+                    if let Some(f) = rear_follower {
+                        let l = if f == a { b } else { a };
+                        let desc = |c: usize| {
+                            let v = world.vehicles()[c].vehicle.state().forward_speed();
+                            let acc = (v - c2_prev_v[c]) / sim_core::SIM_DT;
+                            let (ph, dec, opp, own) = world.driver(VehicleId(c)).map_or(
+                                ("-".to_string(), "-", None, "-"),
+                                |d| {
+                                    let st = d.engagement_status();
+                                    (
+                                        st.belief.map_or("-".to_string(), |bb| format!("{:?}", bb.phase)),
+                                        st.decision,
+                                        st.decision_opponent,
+                                        st.own_phase.map_or("-", |p| p.label()),
+                                    )
+                                },
+                            );
+                            format!(
+                                "car {c} mode {:?} v {v:.1} a {acc:+.1} t {:.2} phase {ph} dec {dec} opp {opp:?} own {own}",
+                                modes[c],
+                                world.vehicles()[c].coord.t
+                            )
+                        };
+                        println!(
+                            "C2 {tick} s {:.0} depth {depth:.3} follower [{}] lead [{}]",
+                            world.vehicles()[f].coord.s,
+                            desc(f),
+                            desc(l)
+                        );
+                    }
+                }
                 // The engagement pair: one car attacks the other (its latched opponent in an
                 // attack phase).
                 let mut engaged: Option<(usize, u32)> = None;
@@ -3264,6 +3300,11 @@ pub fn run(opts: &RunOptions) -> RunResult {
                         }
                     }
                 }
+            }
+        }
+        if c2_trace {
+            for (c, pv) in c2_prev_v.iter_mut().enumerate() {
+                *pv = world.vehicles()[c].vehicle.state().forward_speed();
             }
         }
 

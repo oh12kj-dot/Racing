@@ -115,7 +115,7 @@ pub const OFFSET_CLEAR_EXTRA_M: f64 = 0.3;
 pub const OWN_EVAL_TICKS: u64 = 6;
 /// Contract MM1 (`docs/overtaking-inventory.md` Z): with the switch on, the attacker's meet needs
 /// the two paths this much closer than `reach`; a graze of `reach` is not a conflict.
-pub const MEET_MARGIN_M: f64 = 0.2;
+pub const MEET_MARGIN_M: f64 = 0.4;
 /// Point of no return: the attacker braking as hard as it can from now still has the meet at or
 /// above this `M` [m] (it can no longer be behind).
 #[allow(dead_code)]
