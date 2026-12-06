@@ -1703,6 +1703,17 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
                 w.driver(fol).unwrap().lead_model_decel_pace_for_tests(0).map(|(d, p)| ((d * 100.0).round() / 100.0, (p * 1000.0).round() / 1000.0)),
             );
         }
+        if own_env("OWN_STR_TRACE", "") == "1" && out.onset_gap.is_none() && seed < 3 && (gap - 0.1).abs() < 1e-9 && cfg.lead_dv == 0.0 && !cfg.faster && tick % 15 == 0 {
+            let (a, b) = (&w.vehicles()[0], &w.vehicles()[1]);
+            let df = w.driver(fol).unwrap();
+            let dl = w.driver(lead).unwrap();
+            let g = w.track().signed_delta_s(b.coord.s, a.coord.s) - sim_core::variants::variant_params(0).dimensions.length;
+            let (vl, vf) = (a.vehicle.state().forward_speed(), b.vehicle.state().forward_speed());
+            println!("STR {} seed {seed} t {:.2} s_f {:.0} gap {g:.1} m v_l {vl:.2} v_f {vf:.2} thr_l {:.2} thr_f {:.2} brk_f {:.2} vt_f {:.2} free/gap {:.2?} vS {:.2} cd {:.3} dt {:.2} parts {:.1?} dec {} tgt {:?}",
+                c.name, tick as f64 / 60.0, b.coord.s, dl.last_input().throttle, df.last_input().throttle, df.last_input().brake,
+                df.plan().v_target, df.gap_speeds(), df.safe_bound().0, w.aero_wake(fol).map_or(f64::NAN, |x| x.cd_mult), (a.coord.t - b.coord.t).abs(),
+                df.free_parts(), df.engagement_status().decision, df.engagement_status().target_offset.map(|x| (x * 10.0).round() / 10.0));
+        }
         if tick >= 90 && out.onset_gap.is_none() {
             let d = w.driver(fol).unwrap();
             let vt = d.plan().v_target;
