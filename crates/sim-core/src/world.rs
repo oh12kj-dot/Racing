@@ -296,6 +296,8 @@ pub struct World {
     hot_wide: bool,
     /// Contract PL1 (`docs/overtaking-inventory.md` N): see [`World::set_power_limited_by_grip`].
     pl_by_grip: bool,
+    /// Contract AA1 (`docs/overtaking-inventory.md` X): see [`World::set_abort_ahead_free`].
+    abort_ahead_free: bool,
     /// Consumables (tyre heat/wear, fuel; Phase 6A). `None` (default) leaves the World
     /// bitwise as before: no `VehicleInit`, no dash, no profile family.
     consumables: Option<ConsumablesConfig>,
@@ -372,6 +374,7 @@ impl World {
             late_brake_mode: 0,
             hot_wide: false,
             pl_by_grip: false,
+            abort_ahead_free: false,
             consumables: None,
             dash_held: Vec::new(),
             families: Vec::new(),
@@ -929,6 +932,16 @@ impl World {
         }
     }
 
+    /// Contract AA1 (`docs/overtaking-inventory.md` X): an aborting attacker that is entirely
+    /// ahead of its opponent gets no drop-behind cap (the cap held both cars to a standstill).
+    /// Default off (bitwise). Applies to drivers spawned before and after the call.
+    pub fn set_abort_ahead_free(&mut self, on: bool) {
+        self.abort_ahead_free = on;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_abort_ahead_free(on);
+        }
+    }
+
     /// Contract HW1 (`docs/overtaking-inventory.md` L): a hot entry (LB1 mode 1) runs wide, and
     /// the ownership prediction reads a lead above the reference profile as running wide.
     /// Default off (bitwise). Applies to drivers spawned before and after the call.
@@ -1214,6 +1227,7 @@ impl World {
             d.set_late_brake_mode(self.late_brake_mode);
             d.set_hot_wide(self.hot_wide);
             d.set_power_limited_by_grip(self.pl_by_grip);
+            d.set_abort_ahead_free(self.abort_ahead_free);
         }
         let mut vehicle = vehicle;
         if self.combined_slip == CombinedSlip::Similarity {

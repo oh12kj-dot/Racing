@@ -796,6 +796,8 @@ pub(crate) struct EngagementMachine {
     /// Contract M3b (`docs/overtaking-inventory.md` I): 0 off (bitwise), 1 the detector only
     /// (telemetry), 2 the detector and the pull-out.
     loss_mode: u8,
+    /// Contract AA1 (`docs/overtaking-inventory.md` X): no drop-behind cap once entirely ahead.
+    abort_ahead_free: bool,
     /// M3b: when the opponent passed each place: `(odometer station, tick)`.
     loss_trace: VecDeque<(f64, f64)>,
     /// M3b: the time gap at the same place over the last [`LOSS_WINDOW_TICKS`] ticks [s].
@@ -864,6 +866,7 @@ impl EngagementMachine {
             g1_active: false,
             own_position: None,
             loss_mode: 0,
+            abort_ahead_free: false,
             loss_trace: VecDeque::new(),
             loss_gaps: VecDeque::new(),
             loss_opp: None,
@@ -877,6 +880,11 @@ impl EngagementMachine {
     /// Contract M3b: 0 off, 1 detector only, 2 detector and pull-out.
     pub(crate) fn set_loss_mode(&mut self, mode: u8) {
         self.loss_mode = mode;
+    }
+
+    /// Contract AA1: an aborting attacker entirely ahead of its opponent is not capped.
+    pub(crate) fn set_abort_ahead_free(&mut self, on: bool) {
+        self.abort_ahead_free = on;
     }
 
     /// Contract M3b: the detector "the opponent is losing time" is on this tick.
@@ -2505,7 +2513,10 @@ impl EngagementMachine {
                 // Overtaking v2 6.21 A: brake and drop behind first; the side is held below.
                 // Amendment 4 C (ownership on): no dead band up to the return margin.
                 let clear = if self.ownership { ABORT_RETURN_MARGIN_M } else { ABORT_CLEAR_M };
-                if self.live_abort && st.returned_at.is_none() && ds < sum_hl + clear {
+                // Contract AA1: entirely ahead (`ds < -sum_hl`), dropping behind would hold the
+                // opponent, which is held by the ego in turn (the two-car standstill).
+                let ahead = self.abort_ahead_free && ds < -sum_hl;
+                if self.live_abort && st.returned_at.is_none() && ds < sum_hl + clear && !ahead {
                     let gave_up = self.ownership && st.own == OwnPhase::GaveUp;
                     let drop = if st.ti_abort || gave_up { ABORT_DROP_TURN_IN_MPS } else { ABORT_DROP_MPS };
                     self.abort_cap = Some((opp.s_dot - drop).max(0.0));

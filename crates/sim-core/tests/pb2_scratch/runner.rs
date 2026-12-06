@@ -1794,6 +1794,10 @@ pub fn run(opts: &RunOptions) -> RunResult {
     if std::env::var("PB2_WT").is_ok_and(|v| v == "1") {
         world.set_wake_trail(true);
     }
+    // Contract AA1: `PB2_AAF = 1`, an aborting attacker entirely ahead is not capped.
+    if std::env::var("PB2_AAF").is_ok_and(|v| v == "1") {
+        world.set_abort_ahead_free(true);
+    }
     // Overtaking v3 F1 (exploration only): `PB2_FLATOUT = 1` turns flat-out straights on.
     if std::env::var("PB2_FLATOUT").as_deref() == Ok("1") {
         world.set_flat_out_straights_enabled(true);

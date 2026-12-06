@@ -1949,6 +1949,12 @@ impl Driver {
         self.engagement.set_loss_mode(mode);
     }
 
+    /// Contract AA1 (`docs/overtaking-inventory.md` X): an aborting attacker that is entirely
+    /// ahead of its opponent gets no drop-behind cap. Default off (bitwise).
+    pub fn set_abort_ahead_free(&mut self, on: bool) {
+        self.engagement.set_abort_ahead_free(on);
+    }
+
     /// Contract M3b telemetry: the detector is on this tick.
     pub fn lead_losing_for_tests(&self) -> bool {
         self.engagement.lead_losing()
