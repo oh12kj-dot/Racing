@@ -2264,17 +2264,105 @@ fn ao1_a_plain_attack_without_the_ownership_logic_is_unchanged() {
     // `own` Off (every plain commit without the switch): no Go, no dive, no waiver, v_X armed.
     let fx = Fx::new();
     let s = fx.onset_station(2.0, 14.0, 0);
-    for ao in [false, true] {
-        let (mut r, sc) = plain_own_run(&fx, ao, OwnPhase::Off, s, 12.0);
-        hold(&mut r, pred(5.0, 5.0), pred(5.0, 5.0), pred(5.0, 5.0));
-        r.step(&sc);
-        assert_eq!(own_of(&r), OwnPhase::Off);
-        assert_eq!((r.m.ownership_waiver(), r.m.dive_brake_scale().is_some()), (None, false));
-        assert!(r.m.conflict().is_some(), "v_X armed");
+    let (mut r, sc) = plain_own_run(&fx, false, OwnPhase::Off, s, 12.0);
+    hold(&mut r, pred(5.0, 5.0), pred(5.0, 5.0), pred(5.0, 5.0));
+    r.step(&sc);
+    assert_eq!(own_of(&r), OwnPhase::Off);
+    assert_eq!((r.m.ownership_waiver(), r.m.dive_brake_scale().is_some()), (None, false));
+    assert!(r.m.conflict().is_some(), "v_X armed");
+    let c = r.m.status().counters;
+    assert_eq!((c.ownership_go, c.ownership_no_go, c.attack_own_no_go_aborts), (0, 0, 0));
+    assert!(r.phase().is_some_and(|p| p.in_attack()));
+}
+
+/// Audit F2: the dive-window commit itself through `try_attack`. Without the switch (or without
+/// ownership) the commit is as before (`own` Off, `s_d` and `zone_key` 0); with both, it either is
+/// refused by the Position check (counted, no attack) or enters `Pending` with the zone's key and
+/// turn-in, and the counters add up.
+#[test]
+fn ao1_the_plain_commit_runs_the_position_check_only_with_the_switch_and_ownership() {
+    let fx = Fx::new();
+    let v = 40.0;
+    let s = fx
+        .station_before_zone(0.5 * v, |s| attack_run(&fx, &dive_scene(s, v)).1.is_some())
+        .expect("a dive-window station");
+    let sc = dive_scene(s, v);
+    for (ao, own) in [(false, false), (true, false), (false, true)] {
+        let mut r = Run::in_pressure(&fx);
+        r.m.attack_own = ao;
+        r.m.ownership = own;
+        assert!(r.run_for(&sc, 400).is_some(), "ao {ao} own {own}: the old commit");
+        let st = r.m.attack.expect("attack");
+        assert_eq!((st.own, st.s_d, st.zone_key), (OwnPhase::Off, 0.0, 0), "ao {ao} own {own}");
         let c = r.m.status().counters;
-        assert_eq!((c.ownership_go, c.ownership_no_go, c.attack_own_no_go_aborts), (0, 0, 0));
-        assert!(r.phase().is_some_and(|p| p.in_attack()));
+        assert_eq!((c.attack_own_refused, c.attack_own_entries), (0, 0));
     }
+    let (mut refused, mut entered) = (0, 0);
+    for ds in [8.0, 10.0, 14.0, 18.0] {
+        for closing in [2.0, 6.0, 12.0] {
+            let mut sc = dive_scene(s, v);
+            sc.cars[0].1 = 2.0 * HL + ds;
+            sc.cars[0].3 = v - closing;
+            let mut r = Run::in_pressure(&fx);
+            r.m.attack_own = true;
+            r.m.ownership = true;
+            let began = r.run_for(&sc, 400);
+            let c = r.m.status().counters;
+            match began {
+                Some(_) => {
+                    let st = r.m.attack.expect("attack");
+                    assert_eq!(st.own, OwnPhase::Pending, "ds {ds} closing {closing}");
+                    assert!(!st.setup);
+                    assert_ne!(st.zone_key, 0, "the zone's key");
+                    assert!(st.s_d != 0.0, "the lead's turn-in");
+                    assert_eq!(c.attack_own_entries, 1);
+                    let (_, m_apex) = r.m.own_position.expect("the Position check ran");
+                    assert!(m_apex >= 0.0, "entered only when the dive owns the apex: {m_apex}");
+                    entered += 1;
+                }
+                None => {
+                    if c.attack_own_refused > 0 {
+                        assert_eq!(c.attack_own_entries, 0);
+                        let d = r.m.status().decision;
+                        assert!(d == "attack_no_ownership" || d == "attack_offset_insufficient", "{d}");
+                        let (_, m_apex) = r.m.own_position.expect("the Position check ran");
+                        assert!(d == "attack_offset_insufficient" || m_apex < 0.0, "{m_apex}");
+                        refused += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(refused > 0, "some dives are predicted not to own the apex");
+    let _ = entered;
+}
+
+/// Audit F2 (contract AA2): in an Abort with the nose ahead (ds < 0) the drop-behind cap is lifted
+/// only with the switch; with the nose behind it is kept either way.
+#[test]
+fn aa2_lifts_the_abort_cap_only_with_the_nose_ahead() {
+    let fx = Fx::new();
+    let sum_hl = 2.0 * HL;
+    let cap_at = |aa2: bool, ds: f64| {
+        let (mut r, sc, offset) = attacking(&fx);
+        r.m.abort_nose_ahead_free = aa2;
+        let mut at = at_abort_station(&r, &sc);
+        at.lateral = held(&fx, &at, offset);
+        at.ego_dt = Some(offset);
+        at.cars[0].1 = sum_hl + 1.0;
+        r.step(&at);
+        assert_eq!(r.phase(), Some(EngagementPhase::Abort));
+        // The cap is a live-abort rule: on from here.
+        r.m.live_abort = true;
+        at.cars[0].1 = ds;
+        r.step(&at);
+        assert_eq!(r.phase(), Some(EngagementPhase::Abort), "still aborting at ds {ds}");
+        (r.m.abort_speed_cap(), r.m.status().counters.abort_nose_ahead_free_ticks)
+    };
+    assert!(cap_at(false, -0.5).0.is_some(), "the old cap with the nose ahead");
+    assert_eq!(cap_at(true, -0.5), (None, 1), "AA2 lifts it and counts the tick");
+    assert!(cap_at(true, 0.5).0.is_some(), "nose behind: capped");
+    assert_eq!(cap_at(true, 0.5).1, 0);
 }
 
 #[test]

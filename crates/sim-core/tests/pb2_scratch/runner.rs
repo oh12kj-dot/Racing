@@ -2049,6 +2049,8 @@ pub fn run(opts: &RunOptions) -> RunResult {
     let atk_trace = std::env::var("PB2_ATK_TRACE").as_deref() == Ok("1");
     let mut atk_prev: Vec<&'static str> = vec!["-"; N];
     let mut atk_dive_prev: Vec<u32> = vec![0; N];
+    let own_trace = std::env::var("PB2_OWN_TRACE").as_deref() == Ok("1");
+    let mut own_prev: Vec<bool> = vec![false; N];
     let mut overtake_previous = [None; N];
     if overtake_trace {
         println!("OVERTAKE_CONFIG seed {} foundation {foundation} optimal_lines {optimal_lines} attack {attack_options:?}", opts.seed);
@@ -2117,6 +2119,27 @@ pub fn run(opts: &RunOptions) -> RunResult {
                     println!("ATK {tick} car {i} {dec} opp {:?} ds {gap:.1} dv {dv:+.2} s {:.0} v {:.1} kind {:?} dive {} setup {} own {} xrem {:.1} tgt {:.2}", st.decision_opponent, ego.coord.s, ego.vehicle.state().forward_speed(), st.attack_kind, u8::from(dive), st.setup_decision, st.own_phase.map_or("-", |p| p.label()), st.conflict_remaining_m.unwrap_or(f64::NAN), st.target_offset.unwrap_or(f64::NAN));
                 }
                 atk_prev[i] = dec;
+            }
+        }
+        // Read-only Go -> give-up trace (AO1 audit design review): `PB2_OWN_TRACE = 1` prints every
+        // tick of a Go (and the tick it is given up) with the held predictions.
+        if own_trace && rc.state() == RaceState::Green {
+            for i in 0..N {
+                let Some(d) = world.driver(VehicleId(i)) else { continue };
+                let st = d.engagement_status();
+                let ph = st.own_phase.map_or("-", |p| p.label());
+                let going = ph.starts_with("go");
+                if going || (ph == "gave_up" && own_prev[i]) {
+                    let ego = &world.vehicles()[i];
+                    let (gap, dv) = st.decision_opponent.map_or((f64::NAN, f64::NAN), |j| {
+                        let o = &world.vehicles()[j as usize];
+                        (world.track().signed_delta_s(ego.coord.s, o.coord.s), ego.vehicle.state().forward_speed() - o.vehicle.state().forward_speed())
+                    });
+                    let f = |o: Option<sim_driver::Ownership>| o.map_or("nan nan nan".to_string(), |o| format!("{:.2} {:.2} {:.2}", o.m_meet, o.m_apex, o.sigma));
+                    let (n, dv_, fu, age) = st.ownership.map_or(("nan nan nan".to_string(), "nan nan nan".to_string(), "nan nan nan".to_string(), u64::MAX), |t| (f(t.normal), f(t.dive), f(t.full), tick.saturating_sub(t.tick)));
+                    println!("OWNT {tick} car {i} opp {:?} {ph} ds {gap:.2} dv {dv:+.2} s {:.0} normal {n} dive {dv_} full {fu} age {age} dec {}", st.decision_opponent, ego.coord.s, st.decision);
+                }
+                own_prev[i] = going;
             }
         }
         // Read-only trace for diagnosis: PB2_FIELD_TRACE = "from,to,every".

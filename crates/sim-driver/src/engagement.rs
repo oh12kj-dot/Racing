@@ -291,6 +291,8 @@ pub struct EngagementCounters {
     pub attack_own_entries: u32,
     /// Contract AO1: plain attacks ended at once by a No-Go.
     pub attack_own_no_go_aborts: u32,
+    /// Contract AA2: Abort ticks on which the nose-ahead rule alone lifted the drop-behind cap.
+    pub abort_nose_ahead_free_ticks: u32,
 }
 
 /// Compatibility switches for isolating the effects of the current overtaking logic.
@@ -1719,7 +1721,23 @@ impl EngagementMachine {
         let mut worst = Refusal::None;
         let mut chosen = None;
         for sign in order {
-            let offset = attack_offset(env.trajectory, track, s_lead, opp.t, sign, required);
+            // Contract AO1 (audit F1): with the ownership logic a Go waives v_X, so the plain
+            // offset keeps the set-up's clearance (Amendment 3: `OFFSET_CLEAR_EXTRA_M` and the
+            // corridor clamp).
+            let offset = if self.attack_own && self.ownership {
+                let o = attack_offset(
+                    env.trajectory,
+                    track,
+                    s_lead,
+                    opp.t,
+                    sign,
+                    required + ownership::OFFSET_CLEAR_EXTRA_M,
+                );
+                let t_ref = env.trajectory.t_at(s_lead);
+                clamp_target(env.corridor, Some(env.ego_half_width), s_lead, t_ref + o) - t_ref
+            } else {
+                attack_offset(env.trajectory, track, s_lead, opp.t, sign, required)
+            };
             let l_trans =
                 offset_transition_length(offset - q_hold, v, env.reaction_time, env.envelope);
             if dive.is_none() && d_start < l_trans + v * T_COMMIT_MIN_S {
@@ -2596,6 +2614,15 @@ impl EngagementMachine {
                 let ahead = self.abort_ahead_free && ds < -sum_hl
                     // Contract AA2: half-overlapped with the nose ahead, the same mutual hold.
                     || self.abort_nose_ahead_free && ds < 0.0;
+                // Contract AA2 (audit N2): ticks on which AA2 alone lifted the cap (telemetry).
+                if self.live_abort
+                    && st.returned_at.is_none()
+                    && ahead
+                    && !(self.abort_ahead_free && ds < -sum_hl)
+                {
+                    self.counters.abort_nose_ahead_free_ticks =
+                        self.counters.abort_nose_ahead_free_ticks.saturating_add(1);
+                }
                 if self.live_abort && st.returned_at.is_none() && ds < sum_hl + clear && !ahead {
                     let gave_up = self.ownership && st.own == OwnPhase::GaveUp;
                     let drop = if st.ti_abort || gave_up { ABORT_DROP_TURN_IN_MPS } else { ABORT_DROP_MPS };
