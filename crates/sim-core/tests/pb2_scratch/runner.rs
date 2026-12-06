@@ -2135,7 +2135,7 @@ pub fn run(opts: &RunOptions) -> RunResult {
                         let o = &world.vehicles()[j as usize];
                         (world.track().signed_delta_s(ego.coord.s, o.coord.s), ego.vehicle.state().forward_speed() - o.vehicle.state().forward_speed())
                     });
-                    let f = |o: Option<sim_driver::Ownership>| o.map_or("nan nan nan".to_string(), |o| format!("{:.2} {:.2} {:.2}{}", o.m_meet, o.m_apex, o.sigma, if o.entry_in_path { "/E" } else { "" }));
+                    let f = |o: Option<sim_driver::Ownership>| o.map_or("nan nan nan".to_string(), |o| format!("{:.2} {:.2} {:.2}{} [{} {} {} {:.2} {:.2} {:.1} {:.1} {:.2} {:.2} {}]", o.m_meet, o.m_apex, o.sigma, if o.entry_in_path { "/E" } else { "" }, o.dbg.k_entry, o.dbg.k_meet, o.dbg.k_apex, o.dbg.sep, o.dbg.reach, o.dbg.x_ego, o.dbg.x_opp, o.dbg.t_e, o.dbg.t_o, u8::from(o.dbg.clamped)));
                     let (n, dv_, fu, age) = st.ownership.map_or(("nan nan nan".to_string(), "nan nan nan".to_string(), "nan nan nan".to_string(), u64::MAX), |t| (f(t.normal), f(t.dive), f(t.full), tick.saturating_sub(t.tick)));
                     // Both relative to the ego's racing line (the line the prediction uses).
                     let line = world.racing_line_of_spec(&ego.vehicle.params().name);

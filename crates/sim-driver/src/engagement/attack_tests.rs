@@ -1674,7 +1674,13 @@ use crate::ownership::Ownership;
 const OWN_TEST_SIGMA: f64 = 2.0;
 
 fn pred(m_meet: f64, m_apex: f64) -> Option<Ownership> {
-    Some(Ownership { m_meet, m_apex, sigma: OWN_TEST_SIGMA, entry_in_path: false })
+    Some(Ownership {
+        m_meet,
+        m_apex,
+        sigma: OWN_TEST_SIGMA,
+        entry_in_path: false,
+        dbg: crate::ownership::MeetDbg::default(),
+    })
 }
 
 impl Fx {

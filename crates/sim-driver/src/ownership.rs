@@ -133,6 +133,30 @@ pub struct Ownership {
     /// (`offset_insufficient`): the attacker is in the opponent's path when it closes in, so the
     /// corner is not owned by its offset whatever `M` says. `m_meet` is `M` at that step.
     pub entry_in_path: bool,
+    /// Telemetry only (no decision reads it): where the meet was found.
+    pub dbg: MeetDbg,
+}
+
+/// Telemetry of the meet search of one prediction (no decision reads it; `docs/overtaking-inventory.md` Y).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MeetDbg {
+    /// First step inside the longitudinal window (`-1`: never before the apex).
+    pub k_entry: i32,
+    /// The meet step (`-1`: none, `m_meet` is `m_apex`).
+    pub k_meet: i32,
+    /// The apex step.
+    pub k_apex: i32,
+    /// Separation of the two paths at the meet step and `reach` [m].
+    pub sep: f64,
+    pub reach: f64,
+    /// Ego and opponent travel to the meet step [m].
+    pub x_ego: f64,
+    pub x_opp: f64,
+    /// Predicted lateral positions at the meet step [m] and whether the ego's was moved by the
+    /// corridor clamp (more than 1 cm).
+    pub t_e: f64,
+    pub t_o: f64,
+    pub clamped: bool,
 }
 
 impl Ownership {
@@ -505,6 +529,20 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
             .clamp_limits(s_o, pred.trajectory.t_at(s_o) + t_shift + wide);
         (true, (t_e - t_o).abs())
     };
+    // Telemetry only: the same lateral terms, with the clamp flag.
+    let probe_dbg = |k: usize| {
+        let s_e = track.wrap_s(ego_s + x_ego[k]);
+        let s_o = track.wrap_s(s_opp + x_opp[k]);
+        let dt = inp.path.map_or(0.0, |p| p.dt(track, s_e));
+        let raw = pred.trajectory.t_at(s_e) + dt;
+        let t_e = clamp_target(inp.corridor, Some(inp.ego_half_width), s_e, raw);
+        let wide = hot.filter(|h| h.covers(track, s_o)).map_or(0.0, |h| h.offset);
+        let t_o = inp
+            .corridor
+            .clamp_limits(s_o, pred.trajectory.t_at(s_o) + t_shift + wide);
+        (t_e, t_o, (t_e - raw).abs() > 0.01)
+    };
+    let mut k_entry: i32 = -1;
 
     // The meet (Amendment 3): the first step inside the window at which the separation **falls**
     // below `reach`. A separation already below `reach` at the entry is in-path: no meet to be
@@ -515,6 +553,9 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
     let (mut was_inside, mut was_sep) = (false, f64::INFINITY);
     for k in 0..=OWN_STEPS {
         let (inside, sep) = probe(k);
+        if inside && k_entry < 0 {
+            k_entry = k as i32;
+        }
         if m_meet.is_none() && inside {
             if !was_inside {
                 if sep < reach {
@@ -559,11 +600,30 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
                 Some(km) => corr * slow.fraction(x_ego[km]),
                 None => corr_apex,
             };
+            let dbg = match k_meet {
+                Some(km) => {
+                    let (t_e, t_o, clamped) = probe_dbg(km);
+                    MeetDbg {
+                        k_entry,
+                        k_meet: km as i32,
+                        k_apex: k as i32,
+                        sep: probe(km).1,
+                        reach,
+                        x_ego: x_ego[km],
+                        x_opp: x_opp[km],
+                        t_e,
+                        t_o,
+                        clamped,
+                    }
+                }
+                None => MeetDbg { k_entry, k_meet: -1, k_apex: k as i32, reach, ..MeetDbg::default() },
+            };
             return Some(Ownership {
                 m_meet: m_meet.unwrap_or(m_apex) + corr_meet,
                 m_apex: m_apex + corr_apex,
                 sigma: own_sigma_m(v_a),
                 entry_in_path,
+                dbg,
             });
         }
     }
