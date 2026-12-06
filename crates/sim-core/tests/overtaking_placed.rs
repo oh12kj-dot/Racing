@@ -1721,7 +1721,7 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
                 c.name, tick as f64 / 60.0, b.coord.s, dl.last_input().throttle, df.last_input().throttle, df.last_input().brake,
                 df.plan().v_target, df.gap_speeds(), df.safe_bound().0, w.aero_wake(fol).map_or(f64::NAN, |x| x.cd_mult), (a.coord.t - b.coord.t).abs(),
                 df.free_parts(), df.engagement_status().decision, df.engagement_status().target_offset.map(|x| (x * 10.0).round() / 10.0));
-            { let tr = w.racing_line().unwrap().trajectory(); println!("STRT {} seed {seed} t {:.2} dref {:.2} off_l {:.2} off_f {:.2}", c.name, tick as f64 / 60.0, (tr.t_at(a.coord.s) - tr.t_at(b.coord.s)).abs(), a.coord.t - tr.t_at(a.coord.s), b.coord.t - tr.t_at(b.coord.s)); }
+            { let tr = w.racing_line().unwrap().trajectory(); println!("STRT {} seed {seed} t {:.2} su {} dref {:.2} off_l {:.2} off_f {:.2}", c.name, tick as f64 / 60.0, df.engagement_status().setup_decision, (tr.t_at(a.coord.s) - tr.t_at(b.coord.s)).abs(), a.coord.t - tr.t_at(a.coord.s), b.coord.t - tr.t_at(b.coord.s)); }
         }
         if tick >= 90 && out.onset_gap.is_none() {
             let d = w.driver(fol).unwrap();
