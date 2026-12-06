@@ -1305,6 +1305,10 @@ struct GRun {
     /// The predictions the Go decision used `(tick, Normal (m_meet, m_apex), Dive (m_meet, m_apex), sigma)`
     /// and its tick, at the first tick the ownership phase left Pending.
     go_pred: Option<(u64, Option<(f64, f64)>, Option<(f64, f64)>, f64)>,
+    /// The normal and dive predictions at the Go decision (m_meet, m_apex, entry_in_path).
+    go_full: Option<(Option<(f64, f64, bool)>, Option<(f64, f64, bool)>)>,
+    /// At the Go decision: lead and follower offset from the reference line, the follower's target offset, bumper ds.
+    go_lat: Option<(f64, f64, f64, f64)>,
     /// The largest braking skill the follower's dive planned at (the zone's baked limit; 0 without a dive).
     dive_scale: f64,
     /// The follower's lead-model anomaly onsets by reason (hard braking, too slow, stopped or spun, outside).
@@ -1480,6 +1484,8 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
         position: (f64::INFINITY, f64::NEG_INFINITY),
         dive_scale: 0.0,
         go_pred: None,
+        go_full: None,
+        go_lat: None,
         anomalies: [0; 4],
         why: Default::default(),
         onset_gap: None,
@@ -1628,6 +1634,16 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
                     let f = |x: Option<sim_driver::Ownership>| x.map(|x| (x.m_meet, x.m_apex));
                     let sg = o.dive.or(o.normal).map_or(f64::NAN, |x| x.sigma);
                     out.go_pred = Some((o.tick, f(o.normal), f(o.dive), sg));
+                    let g = |x: Option<sim_driver::Ownership>| x.map(|x| (x.m_meet, x.m_apex, x.entry_in_path));
+                    out.go_full = Some((g(o.normal), g(o.dive)));
+                    let (ea, eb) = (&w.vehicles()[lead.0 as usize], &w.vehicles()[fol.0 as usize]);
+                    let tr = w.racing_line().unwrap().trajectory();
+                    out.go_lat = Some((
+                        ea.coord.t - tr.t_at(ea.coord.s),
+                        eb.coord.t - tr.t_at(eb.coord.s),
+                        st.target_offset.unwrap_or(f64::NAN),
+                        w.track().signed_delta_s(eb.coord.s, ea.coord.s),
+                    ));
                 }
             }
             if let Some((_, a)) = st.own_position {
@@ -2062,14 +2078,28 @@ fn two_car_realistic() {
     });
     for (dv, faster, r) in &runs {
         println!(
-            "RROW {} gap {:.2} dv {dv:.0} faster {faster} seed {} own {} ended {} ahead {} contacts {} beyond_f {:.2} beyond_l {:.2} setups {} go {} nogo {} giveup {} aborts {} onset_gap {} closing {} concede {} closing_commits {:?}",
+            "RROW {} gap {:.2} dv {dv:.0} faster {faster} seed {} own {} ended {} ahead {} contacts {} beyond_f {:.2} beyond_l {:.2} setups {} go {} nogo {} giveup {} aborts {} onset_gap {} closing {} concede {} closing_commits {:?} go_pred {}",
             r.corner, r.gap, r.seed, r.ownership, r.ended, r.ahead, r.contacts, r.beyond.0, r.beyond.1, r.setups, r.go, r.no_go,
             r.give_up, r.aborts,
             r.onset_gap.map_or("none".to_owned(), |g| format!("{g:.3}")),
             r.onset_closing.map_or("none".to_owned(), |g| format!("{g:+.1}")),
             r.concede,
-            r.closing
+            r.closing,
+            // m_apex of the normal and the dive plan, and sigma, at the Go decision ("x" = no plan).
+            r.go_pred.map_or("none".to_owned(), |(_, n, d, sg)| {
+                let m = |x: Option<(f64, f64)>| x.map_or("x".to_owned(), |x| format!("{:.2}", x.1));
+                format!("{} {} {sg:.2}", m(n), m(d))
+            })
         );
+        // The full predictions at the Go decision: plan meet/apex/entry_in_path.
+        if let Some((n, d)) = r.go_full {
+            let m = |x: Option<(f64, f64, bool)>| x.map_or("x x x".to_owned(), |x| format!("{:.2} {:.2} {}", x.0, x.1, x.2));
+            println!("RGO {} gap {:.2} dv {dv:.0} seed {} go {} ahead {} onset_gap {} normal {} dive {} sigma {} lat {}",
+                r.corner, r.gap, r.seed, r.go, r.ahead,
+                r.onset_gap.map_or("none".to_owned(), |g| format!("{g:.3}")),
+                m(n), m(d), r.go_pred.map_or(f64::NAN, |p| p.3),
+                r.go_lat.map_or("none".to_owned(), |x| format!("{:+.2} {:+.2} {:+.2} {:.1}", x.0, x.1, x.2, x.3)));
+        }
     }
     let edges = [0.1, 0.2, 0.3, 0.4, 0.5];
     let real = ["45 %", "26 %", "5.6 %", "2.6 %", "0.8 %", "-"];
