@@ -58,7 +58,27 @@ fn pair_wake_factor(gap_s: f64, gap_t: f64, v_follow: f64, v_lead: f64) -> (f64,
 /// （`contact::compute_external_forces` と同じ形。車ループ内で逐次更新しない）。
 #[cfg(test)]
 pub(crate) fn compute_aero_wakes(track: &Track, vehicles: &[VehicleEntry]) -> Vec<AeroWake> {
-    compute_aero_wakes_masked(track, vehicles, &[], DRAG_REDUCTION_MAX)
+    compute_aero_wakes_masked(track, vehicles, &[], DRAG_REDUCTION_MAX, false)
+}
+
+/// Contract WT1 (`docs/overtaking-inventory.md` P): the largest lateral slope `dt/ds` of the
+/// lead's path used to trace it back to the follower.
+const TRAIL_SLOPE_MAX: f64 = 0.25;
+
+/// Contract WT1: the lead's path at `gap_s` behind it, `t_l - slope gap_s`, with `slope` the lead's
+/// present `dt/ds` (its velocity in the track frame at its station). The present `t_l` when the
+/// lead barely moves along the track.
+fn trail_t(track: &Track, leader: &VehicleEntry, gap_s: f64) -> f64 {
+    let t_l = leader.coord.t;
+    let f = track.frame_at(leader.coord.s);
+    let v = leader.vehicle.state().velocity;
+    let along = v.dot(f.tangent);
+    if !(along >= V_WAKE_MIN_MPS) {
+        return t_l;
+    }
+    let slope = (v.dot(f.lateral) * (1.0 - f.curvature * t_l) / along)
+        .clamp(-TRAIL_SLOPE_MAX, TRAIL_SLOPE_MAX);
+    t_l - slope * gap_s
 }
 
 /// [`compute_aero_wakes`] without the withdrawn cars as leaders (an empty mask: none).
@@ -67,6 +87,7 @@ pub(crate) fn compute_aero_wakes_masked(
     vehicles: &[VehicleEntry],
     withdrawn: &[bool],
     drag_reduction_max: f64,
+    trail: bool,
 ) -> Vec<AeroWake> {
     let n = vehicles.len();
     if n < 2 {
@@ -83,7 +104,12 @@ pub(crate) fn compute_aero_wakes_masked(
                 continue;
             }
             let gap_s = track.signed_delta_s(follower.coord.s, leader.coord.s);
-            let gap_t = leader.coord.t - follower.coord.t;
+            // Contract WT1: with `trail`, the offset from the lead's path at the follower's station.
+            let gap_t = if trail && gap_s > 0.0 && gap_s < WAKE_FAR_M {
+                trail_t(track, leader, gap_s) - follower.coord.t
+            } else {
+                leader.coord.t - follower.coord.t
+            };
             let v_lead = leader.vehicle.state().velocity.length();
             let (f, f_d) = pair_wake_factor(gap_s, gap_t, v_follow, v_lead);
             if f > wf {

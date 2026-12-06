@@ -253,6 +253,8 @@ pub struct World {
     /// The wake's maximum drag reduction (overtaking v3 step 2); the default is the TASK-4-6
     /// value, bitwise.
     wake_drag_reduction: f64,
+    /// Contract WT1 (`docs/overtaking-inventory.md` P): see [`World::set_wake_trail`].
+    wake_trail: bool,
     /// 直近 tick で各車へ実際に渡した `AeroWake`。`vehicles` と並行。読み出し専用。
     last_aero_wakes: Vec<sim_vehicle::AeroWake>,
     /// Avoidance（緊急回避の横移動。ADR-0011 §4）を許すか。**既定 `true`**（回避既定有効化の
@@ -350,6 +352,7 @@ impl World {
             lateral_offset_target: Vec::new(),
             aero_wake_enabled: true,
             wake_drag_reduction: crate::wake::DRAG_REDUCTION_MAX,
+            wake_trail: false,
             last_aero_wakes: Vec::new(),
             traffic_avoidance_enabled: true,
             attack_options: AttackOptions::default(),
@@ -752,6 +755,13 @@ impl World {
     /// is the TASK-4-6 value 0.15; the downforce loss is unchanged.
     pub fn set_wake_drag_reduction(&mut self, max: f64) {
         self.wake_drag_reduction = max;
+    }
+
+    /// Contract WT1 (`docs/overtaking-inventory.md` P): the wake's lateral offset is measured from
+    /// the lead's path traced back to the follower's station, not from the lead's present `t`.
+    /// Default off (bitwise).
+    pub fn set_wake_trail(&mut self, on: bool) {
+        self.wake_trail = on;
     }
 
     /// Avoidance（緊急回避の横移動）を許すか。**既定 `true`**（struct 定義の doc 参照）。
@@ -1259,6 +1269,7 @@ impl World {
             vehicles,
             aero_wake_enabled,
             wake_drag_reduction,
+            wake_trail,
             last_aero_wakes,
             tick,
             withdrawn,
@@ -1277,7 +1288,7 @@ impl World {
         // 全車ぶんを一括計算し、車ループ内で逐次更新しない（決定性・処理順非依存）。
         *last_aero_wakes = if *aero_wake_enabled {
             crate::prof::time(crate::prof::Slot::Wake, || {
-                crate::wake::compute_aero_wakes_masked(track, vehicles, withdrawn, *wake_drag_reduction)
+                crate::wake::compute_aero_wakes_masked(track, vehicles, withdrawn, *wake_drag_reduction, *wake_trail)
             })
         } else {
             vec![sim_vehicle::AeroWake::NEUTRAL; vehicles.len()]

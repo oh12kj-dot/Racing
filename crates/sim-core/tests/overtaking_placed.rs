@@ -1425,6 +1425,10 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     if cfg.aligned && own_env("OWN_PLG", "0") == "1" {
         w.set_power_limited_by_grip(true);
     }
+    // Contract WT1: `OWN_WT = 1` the wake is measured from the lead's path.
+    if cfg.aligned && own_env("OWN_WT", "0") == "1" {
+        w.set_wake_trail(true);
+    }
     let m3b: u8 = own_env("OWN_M3B", "1").parse().expect("OWN_M3B");
     if cfg.aligned && m3b > 0 {
         w.set_loss_mode(m3b);

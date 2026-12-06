@@ -1790,6 +1790,10 @@ pub fn run(opts: &RunOptions) -> RunResult {
     if std::env::var("PB2_PLG").is_ok_and(|v| v == "1") {
         world.set_power_limited_by_grip(true);
     }
+    // Contract WT1: `PB2_WT = 1`, the wake is measured from the lead's path.
+    if std::env::var("PB2_WT").is_ok_and(|v| v == "1") {
+        world.set_wake_trail(true);
+    }
     // Overtaking v3 F1 (exploration only): `PB2_FLATOUT = 1` turns flat-out straights on.
     if std::env::var("PB2_FLATOUT").as_deref() == Ok("1") {
         world.set_flat_out_straights_enabled(true);
