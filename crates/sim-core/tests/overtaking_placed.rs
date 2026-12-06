@@ -1527,6 +1527,7 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     let mut lead_hist: Vec<(f64, f64)> = Vec::new();
     let mut mis_tick: Option<u64> = None;
     let mut mis_onsets0 = [0u32; 4];
+    let mut forced_lb = false;
     for tick in 0..60 * 60 {
         // The follower is in Pressure on the lead whenever it has no belief and the lead is ahead
         // (the view is empty for the first ticks, which drops a belief at once).
@@ -1545,6 +1546,17 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
         }
         if tick <= 60 {
             w.driver_mut_for_tests(fol).unwrap().clear_anomalies_for_tests();
+        }
+        // Forced late braking (2026-12-06, user: "the cars must be close for a passing test"):
+        // `OWN_FORCE_LB=1` makes the lead draw the late-braking mistake at this corner's zone entry
+        // for sure (the race's own code, `force_corner_mistake_for_tests`), once.
+        if own_env("OWN_FORCE_LB", "") == "1" && !forced_lb {
+            let s_lead = w.vehicles()[0].coord.s;
+            let d = w.track().signed_delta_s(s_lead, c.zone_start);
+            if d > 0.0 && d < 150.0 {
+                w.driver_mut_for_tests(lead).unwrap().force_corner_mistake_for_tests(1);
+                forced_lb = true;
+            }
         }
         w.step_sim_tick();
         if own_env("OWN_WHY", "") == "3" {
@@ -2083,8 +2095,12 @@ fn inside_room_at_the_zones() {
 #[ignore = "overtaking: realistic two-car case"]
 fn two_car_realistic() {
     let corners = own_corners();
-    let gaps = [0.3, 0.5, 0.8];
-    let dvs = [0.0, 3.0, 6.0, 9.0];
+    // `OWN_REAL_GAPS` / `OWN_REAL_DVS` (comma lists) replace the gaps [s] and the lead's speed deficits [m/s].
+    let list = |k: &str, d: &[f64]| -> Vec<f64> {
+        std::env::var(k).map_or(d.to_vec(), |v| v.split(',').map(|x| x.trim().parse().expect(k)).collect())
+    };
+    let gaps = list("OWN_REAL_GAPS", &[0.3, 0.5, 0.8]);
+    let dvs = list("OWN_REAL_DVS", &[0.0, 3.0, 6.0, 9.0]);
     let modes: Vec<bool> = if own_env("OWN_REAL_OFF", "") == "1" { vec![true, false] } else { vec![true] };
     let mut cases = Vec::new();
     for ci in 0..corners.len() {
