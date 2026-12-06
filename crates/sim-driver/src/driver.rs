@@ -282,6 +282,10 @@ pub struct Driver {
     last_law: (f64, u8),
     /// Overtaking v2 6.36 1c telemetry: (`release_predicted`, `v_X`, mirror pair, lead id).
     last_p_debug: (Option<u32>, f64, bool, Option<u32>),
+    /// Telemetry only (`docs/overtaking-inventory.md` Z, ego-bias measurement): the binding
+    /// speed limiter of the latest update, `(kind, v_lim, v_free)`; kind 0 the free target, 1 the
+    /// gap law, 2 the safety bound of a car, 3 the conflict bound `v_X`.
+    last_limiter: (u8, f64, f64),
     /// Whether the engagement machine may commit an attack (Pressure to Attack). `false`
     /// keeps Assess/Pressure, the room obligation and every safety layer, and only removes the
     /// commit (the overtaking pause, phase-5-overtaking-study.md §4.2). Default `true`.
@@ -434,6 +438,7 @@ impl Driver {
             last_v_safe: (f64::INFINITY, None),
             last_law: (0.0, 0),
             last_p_debug: (None, f64::INFINITY, false, None),
+            last_limiter: (0, f64::INFINITY, f64::INFINITY),
             attack_commits_enabled: true,
             script_attack_without_gap_for_tests: false,
             tow_close: false,
@@ -1342,6 +1347,11 @@ impl Driver {
                 && interaction.v_x <= v_gap
             {
                 self.engagement.note_v_x_binding();
+                self.last_limiter = (3, interaction.v_x, v_free);
+            } else if v_lim < v_free {
+                self.last_limiter = (if interaction.v_safe <= v_gap { 2 } else { 1 }, v_lim, v_free);
+            } else {
+                self.last_limiter = (0, v_free, v_free);
             }
         }
         let mut input = self.controller.update(
@@ -2091,6 +2101,12 @@ impl Driver {
     /// an avoidance with no lateral target. Default off; off is bitwise the previous driver.
     pub fn set_gap_law_braking_avoidance_enabled(&mut self, enabled: bool) {
         self.planner.set_gap_law_braking_avoidance(enabled);
+    }
+
+    /// Ego-bias measurement (read-only telemetry): `(kind, v_lim, v_free)` of the binding speed
+    /// limiter of the latest update (kind 0 free, 1 gap law, 2 car safety bound, 3 `v_X`).
+    pub fn limiter_debug(&self) -> (u8, f64, f64) {
+        self.last_limiter
     }
 
     /// Overtaking v2 6.36 1c (read-only telemetry): `(release_predicted, v_X, mirror pair, lead

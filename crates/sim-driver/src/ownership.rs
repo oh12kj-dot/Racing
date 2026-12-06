@@ -165,6 +165,8 @@ pub struct MeetDbg {
     pub t_o: f64,
     /// Whether the corridor clamp moved the ego's position.
     pub clamped: bool,
+    /// The ego's planned travel over the first step [m] (`PREDICT_STEP_S`).
+    pub x1: f64,
 }
 
 impl Ownership {
@@ -625,9 +627,10 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
                         t_e,
                         t_o,
                         clamped,
+                        x1: x_ego[1],
                     }
                 }
-                None => MeetDbg { k_entry, k_meet: -1, k_apex: k as i32, reach, ..MeetDbg::default() },
+                None => MeetDbg { k_entry, k_meet: -1, k_apex: k as i32, reach, x1: x_ego[1], ..MeetDbg::default() },
             };
             return Some(Ownership {
                 m_meet: m_meet.unwrap_or(m_apex) + corr_meet,

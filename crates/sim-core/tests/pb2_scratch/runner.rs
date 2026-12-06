@@ -2152,7 +2152,7 @@ pub fn run(opts: &RunOptions) -> RunResult {
                         let o = &world.vehicles()[j as usize];
                         (o.coord.t, o.coord.t - lt(o.coord.s))
                     });
-                    println!("OWNT {tick} car {i} opp {:?} {ph} ds {gap:.2} dv {dv:+.2} s {:.0} normal {n} dive {dv_} full {fu} age {age} dec {} t_e {:.2} t_e_line {:.2} t_o {t_o:.2} t_o_line {t_o_line:.2} tgt {:.2}", st.decision_opponent, ego.coord.s, st.decision, ego.coord.t, ego.coord.t - lt(ego.coord.s), st.target_offset.unwrap_or(f64::NAN));
+                    println!("OWNT {tick} car {i} opp {:?} {ph} ds {gap:.2} dv {dv:+.2} s {:.0} normal {n} dive {dv_} full {fu} age {age} dec {} t_e {:.2} t_e_line {:.2} t_o {t_o:.2} t_o_line {t_o_line:.2} tgt {:.2} sx {:.3} so {:.3} v {:.3} thr {:.2} brk {:.2} lim {} vlim {:.2} vfree {:.2} x1n {:.3} x1d {:.3}", st.decision_opponent, ego.coord.s, st.decision, ego.coord.t, ego.coord.t - lt(ego.coord.s), st.target_offset.unwrap_or(f64::NAN), ego.coord.s, st.decision_opponent.map_or(f64::NAN, |j| world.vehicles()[j as usize].coord.s), ego.vehicle.state().forward_speed(), d.last_input().throttle, d.last_input().brake, d.limiter_debug().0, d.limiter_debug().1, d.limiter_debug().2, st.ownership.and_then(|t| t.normal).map_or(f64::NAN, |o| o.dbg.x1), st.ownership.and_then(|t| t.dive).map_or(f64::NAN, |o| o.dbg.x1));
                 }
                 own_prev[i] = going;
             }
