@@ -12,7 +12,8 @@
 - [ ] S6 26レース、S1〜S5の監査。予選なし。レースのシードでスタート順を並べ替える。
 - [ ] G3 防御 → 最終26レース。
 
-- [ ] **仕掛けの途中止まり（[棚卸し Y・Z・Z2 節](docs/overtaking-inventory.md)）**: AO1・AA2・MM1・MJ1 は実装済み（既定オフ）。MJ1 の行 1（定義 (b) の五分五分の諦め 10）と行 3（重い接触 0.29）が不合格で、受け入れるかをユーザーに確認中。次: (1) 判断に従って MM1・MJ1 の監査（別の Opus、凍結クレート）。(2) criterion 2 の欠陥候補（取りやめて戻る車に後ろの追従車が触れる、s ≈ 1900）の原因を確かめる。(3) 所有オン・AO1・AA2・MM1・MJ1 をレースの既定にするかをユーザーに報告する。
+- [ ] **仕掛けの途中止まり（[棚卸し Y・Z・Z2 節](docs/overtaking-inventory.md)）**: AO1・AA2・MM1・MJ1 は実装済み（既定オフ）。ユーザー決定（2026-12-07、推奨どおり）: 五分五分の諦めは欠陥と数えない（行 1 は跳んだ交わり 2 回で合格）、重い接触は 8 本で判定。次: (1) `target/gp/mj.sh` の設定（`PB2_MM=1 PB2_MJ=1 PB2_AO=1 PB2_AAF2=1` ほか）で、別のレース 4 本（例 r2・r4・r5・r6）を回し、race_mj の 4 本と合わせた 8 本で重い接触 / 抜き ≤ 0.25 を判定する（`python -I target/gp/rows.py` を 8 本対応にする）。(2) 合格なら MM1・MJ1 の監査（別の Opus、凍結クレート）。(3) criterion 2 の欠陥候補（取りやめて戻る車に後ろの追従車が触れる、s ≈ 1900）の原因を確かめる。(4) 所有オン・AO1・AA2・MM1・MJ1 をレースの既定にするかをユーザーに報告する。
+- [ ] **追い抜きの瞬間を demo で見せる（ユーザー依頼 2026-12-07）**: いまの demo（`view-engineering`、`.claude/launch.json` の `engineering-view`、`sim-session::RaceSession` → `sim-wasm`）は `AttackOptions` しか受けず、PB2 のレースの設定（foundation、所有、LB・HW・M3B・WT・PLG・AAF、AO1・AA2・MM1・MJ1、平らな直線 など）を入れられない。やること: (1) `sim-session` に「PB2 レースの設定」を 1 つの構成として渡す口を作り、`pb2_scratch/runner.rs` の環境変数の設定と同じ setter を呼ぶ。(2) `sim-wasm` と demo の UI にその切り替えを出す。(3) `wasm-pack build crates/sim-wasm --target web --out-dir ../../view-engineering/pkg --release` で作り直す。(4) 抜き（`pass_completed`）の tick へ飛ぶ操作を demo に足す（例: race_mj r12 の ATK 行の `pass_completed` の tick）。凍結クレートには触れない。
 
 ## ユーザーの判断待ち
 
