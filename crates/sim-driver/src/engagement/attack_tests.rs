@@ -2412,22 +2412,23 @@ fn mj1_a_jumped_meet_does_not_give_up_the_go_but_a_lost_apex_or_a_continued_meet
     let prev = |r: &mut Run<'_>| {
         r.m.own_prev = Some(OwnTelemetry { tick: r.tick, opponent: 1, normal: ok, dive: ok, full: pred(-6.0, -6.0) });
     };
-    // (guard, now) -> gives up?
+    // (gap, guard, prediction, gives up, kept ticks)
     let cases = [
-        (true, pred_k(-4.0, 3.0, 10, 30), false), // jumped: kept
-        (false, pred_k(-4.0, 3.0, 10, 30), true), // switch off: as before
-        (true, pred_k(-0.5, 3.0, 23, 30), true),  // continued meet, negative: given up
-        (true, pred_k(-4.0, -0.2, 10, 30), true), // jumped, but the apex is lost
+        (8.0, true, pred_k(-4.0, 3.0, 10, 30), false, 1), // jumped: kept
+        (8.0, false, pred_k(-4.0, 3.0, 10, 30), true, 0), // switch off: as before
+        (8.0, true, pred_k(-0.5, 3.0, 23, 30), true, 0), // continued meet, negative: given up
+        (8.0, true, pred_k(-4.0, -0.2, 10, 30), true, 0), // jumped, but the apex is lost
+        (-1.0, true, pred_k(-4.0, 3.0, 10, 30), false, 0), // already ahead: no give-up to prevent
     ];
-    for (guard, now, gives_up) in cases {
-        let (mut r, sc) = own_run(&fx, true, OwnPhase::Go { dive: false, s_a }, s, 8.0);
+    for (gap, guard, now, gives_up, expected_kept) in cases {
+        let (mut r, sc) = own_run(&fx, true, OwnPhase::Go { dive: false, s_a }, s, gap);
         r.m.set_meet_jump_guard(guard);
         hold(&mut r, now, ok, pred(-6.0, -6.0));
         prev(&mut r);
         r.step(&sc);
         assert_eq!(own_of(&r) == OwnPhase::GaveUp, gives_up, "guard {guard} {now:?}");
         let kept = r.m.status().counters.meet_jump_kept_ticks;
-        assert_eq!(kept, u32::from(guard && !gives_up), "guard {guard} {now:?}");
+        assert_eq!(kept, expected_kept, "gap {gap} guard {guard} {now:?}");
     }
 }
 

@@ -2481,7 +2481,10 @@ impl EngagementMachine {
                         && plan.zip(prev).is_some_and(|(o, p)| meet_jumped(&o, &p));
                     let lost = ds > 0.0
                         && plan.is_none_or(|o| (!jumped && o.m_meet < 0.0) || o.m_apex < 0.0);
-                    if jumped && plan.is_some_and(|o| o.m_meet < 0.0 && o.m_apex >= 0.0) {
+                    if ds > 0.0
+                        && jumped
+                        && plan.is_some_and(|o| o.m_meet < 0.0 && o.m_apex >= 0.0)
+                    {
                         self.counters.meet_jump_kept_ticks =
                             self.counters.meet_jump_kept_ticks.saturating_add(1);
                     }

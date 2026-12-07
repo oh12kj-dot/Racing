@@ -975,3 +975,5 @@ PO1 は移動が「終わる」時刻で窓を決めたので、移動の長さ�
 | r6 | `0xfb5f222af587950e` | 3 | 13 |
 
 - ログは `target/gp/race_mj/` と `target/gp/race_mj_8/`。集計は `python -I target/gp/race_mj_8/rows.py target/gp/race_mj target/gp/race_mj_8`。
+
+**MM1・MJ1 の独立レビュー（2026-12-07）: 合格。** 初回は、相手が後ろ（例 `ds = -1`）でガードの有無にかかわらず諦めない tick も `meet_jump_kept_ticks` に加算する、という指摘を採用した。加算 1（期待 0）をテストで再現し、加算条件に `ds > 0` を加えた。走行判断と行 3 の集計は同じ。既存 4 ケースと追加ケースは合格、`cargo test --release -p sim-driver --lib` は 429 合格・2 ignored。別エージェントの差分再レビューで指摘の解消を確認。却下した指摘なし。
