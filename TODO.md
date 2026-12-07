@@ -12,7 +12,7 @@
 - [ ] S6 26レース、S1〜S5の監査。予選なし。レースのシードでスタート順を並べ替える。
 - [ ] G3 防御 → 最終26レース。
 
-- [ ] **仕掛けの途中止まり（[棚卸し Y・Z・Z2 節](docs/overtaking-inventory.md)）**: AO1・AA2・MM1・MJ1 は実装済み（既定オフ）。ユーザー決定（2026-12-07、推奨どおり）: 五分五分の諦めは欠陥と数えない（行 1 は跳んだ交わり 2 回で合格）、重い接触は 8 本で判定。**行 3 は 8 本で合格**（追加 r2・r4・r5・r6、20 件 / 105 回 = 0.190476）。MM1・MJ1 の独立レビューと修正差分の再レビューは合格。次: (1) criterion 2 の欠陥候補（取りやめて戻る車に後ろの追従車が触れる、s ≈ 1900）の原因を確かめる。(2) 所有オン・AO1・AA2・MM1・MJ1 をレースの既定にするかをユーザーに報告する。
+- [ ] **仕掛けの途中止まり（[棚卸し Y・Z・Z2 節](docs/overtaking-inventory.md)）**: AO1・AA2・MM1・MJ1 は実装済み（既定オフ）。ユーザー決定（2026-12-07、推奨どおり）: 五分五分の諦めは欠陥と数えない（行 1 は跳んだ交わり 2 回で合格）、重い接触は 8 本で判定。**行 3 は 8 本で合格**（追加 r2・r4・r5・r6、20 件 / 105 回 = 0.190476）。MM1・MJ1 の独立レビューと修正差分の再レビューは合格。次: (1) criterion 2 の原因を絞る。s ≈ 1900 の 5 件中、Abort 車が前は 3 件。r1 の速度制限解除と r3 の制限相手切替を再現したので、次はその tick の認知位置・進路判定・横重なりを計測する。(2) 所有オン・AO1・AA2・MM1・MJ1 をレースの既定にするかをユーザーに報告する。
 - [ ] **追い抜きの瞬間を demo で見せる（ユーザー依頼 2026-12-07）**: いまの demo（`view-engineering`、`.claude/launch.json` の `engineering-view`、`sim-session::RaceSession` → `sim-wasm`）は `AttackOptions` しか受けず、PB2 のレースの設定（foundation、所有、LB・HW・M3B・WT・PLG・AAF、AO1・AA2・MM1・MJ1、平らな直線 など）を入れられない。やること: (1) `sim-session` に「PB2 レースの設定」を 1 つの構成として渡す口を作り、`pb2_scratch/runner.rs` の環境変数の設定と同じ setter を呼ぶ。(2) `sim-wasm` と demo の UI にその切り替えを出す。(3) `wasm-pack build crates/sim-wasm --target web --out-dir ../../view-engineering/pkg --release` で作り直す。(4) 抜き（`pass_completed`）の tick へ飛ぶ操作を demo に足す（例: race_mj r12 の ATK 行の `pass_completed` の tick）。凍結クレートには触れない。
 
 ## ユーザーの判断待ち
