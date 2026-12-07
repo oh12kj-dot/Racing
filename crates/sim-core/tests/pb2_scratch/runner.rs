@@ -1810,6 +1810,10 @@ pub fn run(opts: &RunOptions) -> RunResult {
     if std::env::var("PB2_MM").is_ok_and(|v| v == "1") {
         world.set_meet_margin(true);
     }
+    // Contract MJ1: `PB2_MJ = 1`, a jumped meet does not give up a Go.
+    if std::env::var("PB2_MJ").is_ok_and(|v| v == "1") {
+        world.set_meet_jump_guard(true);
+    }
     // Overtaking v3 F1 (exploration only): `PB2_FLATOUT = 1` turns flat-out straights on.
     if std::env::var("PB2_FLATOUT").as_deref() == Ok("1") {
         world.set_flat_out_straights_enabled(true);

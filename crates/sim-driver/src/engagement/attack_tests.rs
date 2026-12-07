@@ -2378,3 +2378,62 @@ fn ao1_is_off_by_default() {
     assert!(!r.m.attack_own);
     assert!(!r.m.meet_margin && r.m.meet_margin_m() == 0.0);
 }
+
+/// A prediction with a meet at step `k_meet` (`-1`: none) and the apex at `k_apex`.
+fn pred_k(m_meet: f64, m_apex: f64, k_meet: i32, k_apex: i32) -> Option<Ownership> {
+    pred(m_meet, m_apex).map(|mut o| {
+        o.dbg.k_meet = k_meet;
+        o.dbg.k_apex = k_apex;
+        o
+    })
+}
+
+#[test]
+fn mj1_a_meet_is_jumped_only_more_than_three_steps_before_the_continuation() {
+    let o = |k| pred_k(-3.0, 2.0, k, 30).unwrap();
+    let prev = pred_k(2.0, 3.0, 20, 31).unwrap();
+    // Continuation of 20 is 19; 15 is 4 steps earlier (a jump), 16 is 3 (not).
+    assert!(meet_jumped(&o(15), &prev));
+    assert!(!meet_jumped(&o(16), &prev));
+    assert!(!meet_jumped(&o(19), &prev));
+    // No meet before: the reference is the previous apex step.
+    let no_meet = pred_k(3.0, 3.0, -1, 31).unwrap();
+    assert!(meet_jumped(&o(26), &no_meet) && !meet_jumped(&o(27), &no_meet));
+    // No meet now: nothing jumped.
+    assert!(!meet_jumped(&o(-1), &prev));
+}
+
+#[test]
+fn mj1_a_jumped_meet_does_not_give_up_the_go_but_a_lost_apex_or_a_continued_meet_does() {
+    let fx = Fx::new();
+    let s = fx.onset_station(2.0, 14.0, 0);
+    let s_a = ownership::apex_station(&fx.track, &fx.profile, s).unwrap();
+    let ok = pred_k(3.0, 3.0, 25, 30);
+    let prev = |r: &mut Run<'_>| {
+        r.m.own_prev = Some(OwnTelemetry { tick: r.tick, opponent: 1, normal: ok, dive: ok, full: pred(-6.0, -6.0) });
+    };
+    // (guard, now) -> gives up?
+    let cases = [
+        (true, pred_k(-4.0, 3.0, 10, 30), false), // jumped: kept
+        (false, pred_k(-4.0, 3.0, 10, 30), true), // switch off: as before
+        (true, pred_k(-0.5, 3.0, 23, 30), true),  // continued meet, negative: given up
+        (true, pred_k(-4.0, -0.2, 10, 30), true), // jumped, but the apex is lost
+    ];
+    for (guard, now, gives_up) in cases {
+        let (mut r, sc) = own_run(&fx, true, OwnPhase::Go { dive: false, s_a }, s, 8.0);
+        r.m.set_meet_jump_guard(guard);
+        hold(&mut r, now, ok, pred(-6.0, -6.0));
+        prev(&mut r);
+        r.step(&sc);
+        assert_eq!(own_of(&r) == OwnPhase::GaveUp, gives_up, "guard {guard} {now:?}");
+        let kept = r.m.status().counters.meet_jump_kept_ticks;
+        assert_eq!(kept, u32::from(guard && !gives_up), "guard {guard} {now:?}");
+    }
+}
+
+#[test]
+fn mj1_is_off_by_default() {
+    let fx = Fx::new();
+    let r = Run::in_pressure(&fx);
+    assert!(!r.m.meet_jump_guard && r.m.own_prev.is_none());
+}

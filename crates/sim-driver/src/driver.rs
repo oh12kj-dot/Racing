@@ -1972,6 +1972,12 @@ impl Driver {
         self.engagement.set_attack_ownership(on);
     }
 
+    /// Contract MJ1 (`docs/overtaking-inventory.md` Z2): a meet that jumped earlier than the last
+    /// evaluation's does not give up a Go. Default off (bitwise).
+    pub fn set_meet_jump_guard(&mut self, on: bool) {
+        self.engagement.set_meet_jump_guard(on);
+    }
+
     /// Contract MM1 (`docs/overtaking-inventory.md` Z): the attacker's ownership meet needs the
     /// paths a margin inside `reach`. Default off (bitwise).
     pub fn set_meet_margin(&mut self, on: bool) {

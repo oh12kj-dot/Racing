@@ -141,7 +141,8 @@ pub struct Ownership {
     pub dbg: MeetDbg,
 }
 
-/// Telemetry of the meet search of one prediction (no decision reads it; `docs/overtaking-inventory.md` Y).
+/// Telemetry of the meet search of one prediction (`docs/overtaking-inventory.md` Y). Contract MJ1
+/// (Z2, switch off by default) reads `k_meet` and `k_apex` for its jump guard.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MeetDbg {
     /// First step inside the longitudinal window (`-1`: never before the apex).

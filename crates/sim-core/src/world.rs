@@ -304,6 +304,8 @@ pub struct World {
     abort_nose_ahead_free: bool,
     /// Contract MM1 (`docs/overtaking-inventory.md` Z): see [`World::set_meet_margin`].
     meet_margin: bool,
+    /// Contract MJ1 (`docs/overtaking-inventory.md` Z2): see [`World::set_meet_jump_guard`].
+    meet_jump_guard: bool,
     /// Consumables (tyre heat/wear, fuel; Phase 6A). `None` (default) leaves the World
     /// bitwise as before: no `VehicleInit`, no dash, no profile family.
     consumables: Option<ConsumablesConfig>,
@@ -384,6 +386,7 @@ impl World {
             attack_own: false,
             abort_nose_ahead_free: false,
             meet_margin: false,
+            meet_jump_guard: false,
             consumables: None,
             dash_held: Vec::new(),
             families: Vec::new(),
@@ -962,6 +965,15 @@ impl World {
         }
     }
 
+    /// Contract MJ1 (`docs/overtaking-inventory.md` Z2): a meet that jumped earlier than the last
+    /// evaluation's does not give up a Go. Default off (bitwise); applies to existing and later drivers.
+    pub fn set_meet_jump_guard(&mut self, on: bool) {
+        self.meet_jump_guard = on;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_meet_jump_guard(on);
+        }
+    }
+
     /// Contract MM1 (`docs/overtaking-inventory.md` Z): the attacker's ownership meet needs the
     /// paths `MEET_MARGIN_M` inside `reach`. Default off (bitwise); applies to existing and later drivers.
     pub fn set_meet_margin(&mut self, on: bool) {
@@ -1271,6 +1283,7 @@ impl World {
             d.set_attack_ownership(self.attack_own);
             d.set_abort_nose_ahead_free(self.abort_nose_ahead_free);
             d.set_meet_margin(self.meet_margin);
+            d.set_meet_jump_guard(self.meet_jump_guard);
         }
         let mut vehicle = vehicle;
         if self.combined_slip == CombinedSlip::Similarity {

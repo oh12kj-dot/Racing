@@ -293,6 +293,8 @@ pub struct EngagementCounters {
     pub attack_own_no_go_aborts: u32,
     /// Contract AA2: Abort ticks on which the nose-ahead rule alone lifted the drop-behind cap.
     pub abort_nose_ahead_free_ticks: u32,
+    /// Contract MJ1: ticks on which a jumped meet with `m_meet < 0` did not give up the Go.
+    pub meet_jump_kept_ticks: u32,
 }
 
 /// Compatibility switches for isolating the effects of the current overtaking logic.
@@ -789,6 +791,11 @@ pub(crate) struct EngagementMachine {
     setup_blocked_until: f64,
     /// Overtaking v3 G2: the latest ownership predictions (held for [`OWN_EVAL_TICKS`] ticks).
     own_last: Option<OwnTelemetry>,
+    /// The evaluation before `own_last` against the same opponent (contract MJ1).
+    own_prev: Option<OwnTelemetry>,
+    /// Contract MJ1 (`docs/overtaking-inventory.md` Z2): a meet that jumps more than
+    /// [`MEET_JUMP_STEPS`] steps earlier than the last evaluation's does not give up the Go.
+    meet_jump_guard: bool,
     /// Overtaking v3 G2: the switch ([`AttackOptions::ownership`]).
     ownership: bool,
     /// The opponent against whom the waivers of a Go attack hold this tick (set by the attack step).
@@ -877,6 +884,8 @@ impl EngagementMachine {
             setup_aborts: VecDeque::new(),
             setup_blocked_until: 0.0,
             own_last: None,
+            own_prev: None,
+            meet_jump_guard: false,
             ownership: false,
             own_waiver: None,
             own_dive: None,
@@ -914,6 +923,10 @@ impl EngagementMachine {
     }
 
     /// Contract AA2: an aborting attacker whose nose is ahead of its opponent is not capped.
+    pub(crate) fn set_meet_jump_guard(&mut self, on: bool) {
+        self.meet_jump_guard = on;
+    }
+
     pub(crate) fn set_meet_margin(&mut self, on: bool) {
         self.meet_margin = on;
     }
@@ -2298,6 +2311,10 @@ impl EngagementMachine {
             meet_margin: self.meet_margin_m(),
         };
         let t = ownership::evaluate(&table_and_inp, i.tick);
+        // Only the evaluation just before (same opponent, consecutive) is a continuation.
+        self.own_prev = self
+            .own_last
+            .filter(|p| p.opponent == opp.id && i.tick.saturating_sub(p.tick) <= 2 * OWN_EVAL_TICKS);
         self.own_last = Some(t);
         t
     }
@@ -2457,8 +2474,17 @@ impl EngagementMachine {
                 if !past(s_a) {
                     // Owned or not: the opponent already behind the ego's mirror is owned.
                     let plan = if dive { t.dive } else { t.normal };
+                    // Contract MJ1: a meet that jumped earlier than the last evaluation's
+                    // continuation is not used for the give-up (the apex still is).
+                    let prev = self.own_prev.and_then(|p| if dive { p.dive } else { p.normal });
+                    let jumped = self.meet_jump_guard
+                        && plan.zip(prev).is_some_and(|(o, p)| meet_jumped(&o, &p));
                     let lost = ds > 0.0
-                        && plan.is_none_or(|o| o.m_meet < 0.0 || o.m_apex < 0.0);
+                        && plan.is_none_or(|o| (!jumped && o.m_meet < 0.0) || o.m_apex < 0.0);
+                    if jumped && plan.is_some_and(|o| o.m_meet < 0.0 && o.m_apex >= 0.0) {
+                        self.counters.meet_jump_kept_ticks =
+                            self.counters.meet_jump_kept_ticks.saturating_add(1);
+                    }
                     if lost {
                         // Give up. Before the point of no return the ego can still brake behind:
                         // `v_X` is re-armed. After it the ego holds its side, capped below the
@@ -2737,6 +2763,17 @@ enum Refusal {
 
 fn phase_is_pressure(b: Option<EngagementBelief>) -> bool {
     b.is_some_and(|b| b.phase == EngagementPhase::Pressure)
+}
+
+/// Contract MJ1 (`docs/overtaking-inventory.md` Z2): steps a meet may move earlier than the
+/// last evaluation's continuation (`k_prev - 1`) before it is taken for a jump.
+pub(crate) const MEET_JUMP_STEPS: i32 = 3;
+
+/// Whether `o`'s meet jumped earlier than the continuation of `prev`'s (its apex step when it
+/// had no meet).
+fn meet_jumped(o: &ownership::Ownership, prev: &ownership::Ownership) -> bool {
+    let k_prev = if prev.dbg.k_meet >= 0 { prev.dbg.k_meet } else { prev.dbg.k_apex };
+    o.dbg.k_meet >= 0 && k_prev >= 0 && o.dbg.k_meet < k_prev - 1 - MEET_JUMP_STEPS
 }
 
 #[cfg(test)]
