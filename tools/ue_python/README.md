@@ -49,6 +49,15 @@ print(r.exit_code, r.ok)
 print(r.summary)
 ```
 
+### 複数の観戦用車両
+
+`tools/blender/README.md` の手順で3種類の GLB を生成した後、
+`run_ue_python("tools/ue_python/import_vehicle.py", script_args=["--grid"])` で取り込み、
+続けて `build_scene.py` を実行する。3車種がそれぞれ8台ずつ配置される。
+この操作は UE の車両アセットと `L_Spike` を生成・更新するため、
+既存の UE Content に保持したい編集がある場合は先に保全する。
+パッケージ版への反映には、その後の再ビルドが必要。
+
 ### レンダーパス（`-game`）
 
 `-run=pythonscript` の commandlet はフルレンダリングコンテキストを持たない

@@ -44,6 +44,8 @@ def main(argv=None) -> int:
     parser.add_argument("--spec", required=True, help="Path to the vehicle spec.json")
     parser.add_argument("--out", default=None, help="Output GLB path (default: build/vehicles/<name>.glb)")
     parser.add_argument("--summary", default=None, help="Summary JSON path (default: build/vehicles/<name>.summary.json)")
+    parser.add_argument("--variant", choices=("crest", "flare", "ridge"),
+                        help="Generate a fictional spectator car on the same wheelbase")
     parser.add_argument("--timeout", type=float, default=300.0, help="Timeout in seconds for the Blender subprocess")
     args = parser.parse_args(argv)
 
@@ -54,11 +56,18 @@ def main(argv=None) -> int:
 
     out_path = Path(args.out).resolve() if args.out else default_out_path(spec_path)
     summary_path = Path(args.summary).resolve() if args.summary else default_summary_path(spec_path)
+    if args.variant:
+        if args.out is None:
+            out_path = out_path.with_name(f"gt_grid_{args.variant}.glb")
+        if args.summary is None:
+            summary_path = out_path.with_suffix(".summary.json")
+    variant_args = ["--variant", args.variant] if args.variant else []
 
     try:
         result = blender_env.run_blender_script(
             script_path=BUILD_VEHICLE_SCRIPT,
-            script_args=["--spec", str(spec_path), "--out", str(out_path), "--summary", str(summary_path)],
+            script_args=["--spec", str(spec_path), "--out", str(out_path),
+                         "--summary", str(summary_path), *variant_args],
             summary_path=summary_path,
             timeout_s=args.timeout,
         )

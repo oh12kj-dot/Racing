@@ -41,6 +41,7 @@ import json
 import math
 import sys
 import traceback
+from copy import deepcopy
 from pathlib import Path
 
 import bpy
@@ -56,7 +57,7 @@ def parse_args():
         argv = argv[argv.index("--") + 1 :]
     else:
         argv = []
-    args = {"spec": None, "out": None, "summary": None}
+    args = {"spec": None, "out": None, "summary": None, "variant": None}
     i = 0
     while i < len(argv):
         tok = argv[i]
@@ -68,6 +69,9 @@ def parse_args():
             i += 2
         elif tok == "--summary":
             args["summary"] = argv[i + 1]
+            i += 2
+        elif tok == "--variant":
+            args["variant"] = argv[i + 1]
             i += 2
         else:
             i += 1
@@ -409,7 +413,186 @@ DISC_VANE_LENGTH_SEGMENTS = 2
 # ---------------------------------------------------------------------------
 
 
-def build_vehicle(spec, warnings):
+GRID_VARIANTS = {
+    "crest": (0.48, -0.74, 0.88, 0.38, 1.64, 0.32, (0.018, 0.11, 0.48), (0.96, 0.57, 0.035)),
+    "flare": (0.12, -1.03, 0.78, 0.46, 1.83, 0.27, (0.56, 0.025, 0.045), (0.92, 0.88, 0.74)),
+    "ridge": (0.65, -0.50, 0.96, 0.43, 1.74, 0.37, (0.025, 0.37, 0.24), (0.78, 0.93, 0.20)),
+}
+
+
+def build_grid_body(spec, variant):
+    """Build the fictional bodywork on the same chassis and wheel centres."""
+    roof_front, roof_rear, nose_scale, tail_width, wing_span, wing_rise, paint, accent = GRID_VARIANTS[variant]
+    dims = spec["dimensions"]
+    bp = spec["visual"]["body_profile"]
+    front = dims["wheelbase"] / 2
+    rear = -front
+    nose = front + dims["front_overhang"]
+    tail = rear - dims["rear_overhang"]
+    width = dims["width"]
+    sill = bp["sill_height"]
+    roof = bp["roof_height"]
+    front_deck = bp["nose_height"] * (0.25 + nose_scale * 0.75)
+    rear_deck = roof * 0.61
+    roof_front *= front
+    roof_rear *= front
+    half_width = width / 2
+    front_radius = spec["tyre"]["front"]["radius"]
+    rear_radius = spec["tyre"]["rear"]["radius"]
+
+    # A low hood between raised wheel shoulders, a pinched waist, and a
+    # high rear haunch. Moving the outer underside up over each wheel
+    # forms a real opening while the central undertray stays low.
+    keys = [
+        (tail, width * tail_width, 0.17, rear_deck * 0.83, rear_deck * 0.83),
+        (tail + (rear - tail) * 0.35, width * 0.465, 0.14, rear_deck * 0.97, rear_deck),
+        (rear - rear_radius, half_width, 0.12, rear_deck, 2 * rear_radius + 0.035),
+        (rear, half_width, 0.12, rear_deck, 2 * rear_radius + 0.105),
+        (rear + rear_radius, half_width, 0.12, rear_deck * 0.98, 2 * rear_radius + 0.030),
+        (rear * 0.42, width * 0.451, 0.12, rear_deck * 0.88, rear_deck * 0.85),
+        (front * 0.42, width * 0.436, 0.11, max(front_deck, sill * 1.63), rear_deck * 0.80),
+        (front - front_radius, half_width, 0.12, front_deck * 1.09, 2 * front_radius + 0.020),
+        (front, half_width, 0.12, front_deck * 1.04, 2 * front_radius + 0.095),
+        (front + front_radius, half_width, 0.12, front_deck * 0.99, 2 * front_radius + 0.025),
+        (front + (nose - front) * 0.66, width * 0.46, 0.12, front_deck * 0.94, front_deck * 1.08),
+        (nose - 0.007, width * 0.412, 0.13, front_deck * 0.80, front_deck * 0.86),
+    ]
+    stations = []
+    for a, b in zip(keys, keys[1:]):
+        for step in range(40):
+            t = step / 40
+            ease = t * t * (3 - 2 * t)
+            stations.append((a[0] + (b[0] - a[0]) * t,
+                             *(left + (right - left) * ease for left, right in zip(a[1:], b[1:]))))
+    stations.append(keys[-1])
+
+    # Fractions of body half-width and the opening-to-deck vertical range.
+    # Extra sections near the shoulder define the painted arch lip.
+    upper = [
+        (0.00, 1.00), (0.16, 1.00), (0.27, 1.00), (0.39, 1.00),
+        (0.51, 1.00), (0.62, 1.00), (0.72, 1.00), (0.79, 0.99),
+        (0.86, 0.97), (0.92, 0.92), (0.965, 0.84), (0.989, 0.70),
+        (1.00, 0.53), (1.00, 0.31), (0.991, 0.13), (0.979, 0.00),
+    ]
+    profile = upper + [(0.90, 0), (0.76, 0), (0.62, 0), (0.39, 0), (0.16, 0), (0, 0)]
+    profile += [(-u, v) for u, v in reversed(profile[1:-1])]
+    verts = []
+    faces = []
+    for x, body_width, bottom, deck, shoulder in stations:
+        opening = bottom
+        for axle_x, radius in ((front, front_radius), (rear, rear_radius)):
+            arch_radius = radius + 0.035
+            distance = abs(x - axle_x)
+            if distance < arch_radius:
+                opening = radius + math.sqrt(arch_radius ** 2 - distance ** 2)
+            elif distance < arch_radius + 0.060:
+                opening = radius - (radius - bottom) * (distance - arch_radius) / 0.060
+        for u, v in profile:
+            lateral = abs(u)
+            deck_blend = min(1.0, max(0.0, (lateral - 0.32) / 0.43))
+            top = deck + (shoulder - deck) * deck_blend
+            arch_blend = min(1.0, max(0.0, (lateral - 0.56) / 0.20))
+            lower = bottom + (opening - bottom) * arch_blend
+            verts.append(real_to_blender(x, lower + (top - lower) * v, body_width * u))
+
+    for ring in range(len(stations) - 1):
+        base = ring * len(profile)
+        for section in range(len(profile)):
+            following = (section + 1) % len(profile)
+            faces.append((base + section, base + following,
+                          base + following + len(profile), base + section + len(profile)))
+    faces.append(tuple(range(len(profile))))
+    faces.append(tuple(range(len(verts) - 1, len(verts) - len(profile) - 1, -1)))
+    body = make_object("body", verts, faces, "M_Body", (*paint, 1.0))
+    accent_material = get_or_create_material("M_GridAccent", (*accent, 1.0))
+    body.data.materials.append(accent_material)
+
+    def striped(lateral_fraction):
+        if variant == "crest":
+            return abs(lateral_fraction) < 0.16
+        if variant == "flare":
+            return 0.16 < abs(lateral_fraction) < 0.30
+        return abs(lateral_fraction - 0.13) < 0.18
+
+    for poly in body.data.polygons:
+        poly.use_smooth = len(poly.vertices) == 4
+        if poly.use_smooth and poly.normal.z > 0.40:
+            section = poly.index % len(profile)
+            left = profile[section][0]
+            right = profile[(section + 1) % len(profile)][0]
+            if striped((left + right) / 2):
+                poly.material_index = 1
+
+    # Upper glazing and painted pillars share vertices so each window
+    # has a frame without coincident glass and paint surfaces.
+    rear_belt = rear * 0.96
+    front_belt = front * (0.80 if variant == "ridge" else 0.72)
+    cabin_keys = [
+        (rear_belt, width * 0.325, rear_deck * 0.88, rear_deck * 1.015),
+        (rear_belt + 0.10, width * 0.337, rear_deck * 0.87, rear_deck * 1.11),
+        (roof_rear, width * 0.335, rear_deck * 0.83, roof * 0.98),
+        (roof_front, width * 0.315, rear_deck * 0.79, roof),
+        (front_belt - 0.11, width * 0.337, front_deck * 0.87, front_deck * 1.20),
+        (front_belt, width * 0.323, front_deck * 0.87, front_deck * 1.09),
+    ]
+    cabin_stations = [dict(zip(("x", "half_width", "y_bottom", "y_top"), station))
+                      for station in cabin_keys]
+    verts, faces = build_loft(interpolate_stations(cabin_stations, 44), 40, 2.45)
+    cabin = make_object("glass", verts, faces, "M_Glass", (0.026, 0.043, 0.061, 1.0))
+    cabin.data.materials.append(body.data.materials[0])
+    cabin.data.materials.append(accent_material)
+    for poly in cabin.data.polygons:
+        poly.use_smooth = len(poly.vertices) == 4
+        x, lateral, height = poly.center
+        bottom = field_at_x(cabin_stations, x, "y_bottom")
+        top = field_at_x(cabin_stations, x, "y_top")
+        glass_height = (height - bottom) / (top - bottom)
+        side = abs(lateral) / field_at_x(cabin_stations, x, "half_width")
+        side_window = 0.36 < glass_height < 0.90 and side > 0.65
+        pillar = abs(x - roof_front) < 0.041 or abs(x - roof_rear) < 0.048
+        if variant == "crest":
+            pillar |= abs(x - (roof_rear * 0.65 + roof_front * 0.35)) < 0.030
+        elif variant == "ridge":
+            pillar |= abs(x - (roof_rear * 0.71 + roof_front * 0.29)) < 0.041
+        sloped_end = rear_belt + 0.075 < x < roof_rear - 0.055 or roof_front + 0.055 < x < front_belt - 0.075
+        end_glass = sloped_end and side < 0.82 and glass_height > 0.68
+        if poly.use_smooth and (end_glass or (side_window and not pillar and rear_belt + 0.16 < x < front_belt - 0.20)):
+            continue
+        roof_stripe = roof_rear < x < roof_front and glass_height > 0.94 and striped(lateral / half_width)
+        poly.material_index = 2 if roof_stripe else 1
+
+    lamps = []
+    intake = []
+    for side in (-1, 1):
+        lamps.append(build_box(
+            (nose - 0.016, front_deck * 0.68, side * width * 0.31),
+            0.032, 0.046, width * 0.137,
+        ))
+        intake.append(build_box(
+            (nose - 0.012, front_deck * 0.44, side * width * 0.275),
+            0.024, 0.087, width * 0.18,
+        ))
+    grille = build_box((nose - 0.017, front_deck * 0.45, 0), 0.034, 0.11, width * 0.29)
+    tail_lamps = [
+        build_box((tail + 0.007, rear_deck * 0.73, side * width * (tail_width - 0.10)),
+                  0.020, 0.039, width * 0.15)
+        for side in (-1, 1)
+    ]
+    wing = spec["visual"].get("rear_wing")
+    if wing is not None:
+        wing.update(span=wing_span, height_above_body=wing_rise)
+    return [
+        body,
+        cabin,
+        merge_parts("front_lamps", lamps, "M_GridHeadlight", (0.83, 0.91, 1.0, 1.0)),
+        merge_parts("air_intakes", [grille, *intake], "M_Carbon", (0.02, 0.02, 0.02, 1.0)),
+        merge_parts("rear_lamps", tail_lamps, "M_GridTaillight", (0.65, 0.012, 0.025, 1.0)),
+    ]
+
+
+def build_vehicle(spec, warnings, variant=None):
+    if variant is not None:
+        spec = deepcopy(spec)
     dims = spec["dimensions"]
     visual = spec["visual"]
     bp = visual["body_profile"]
@@ -447,20 +630,22 @@ def build_vehicle(spec, warnings):
                 "(body loft stations are not monotonically increasing in x)"
             )
 
-    objects = []
+    if variant is not None:
+        objects = build_grid_body(spec, variant)
+    else:
+        objects = []
+        body_stations = interpolate_stations(key_stations, BODY_KEY_SUBDIV)
+        body_verts, body_faces = build_loft(body_stations, BODY_SEGMENTS)
+        objects.append(make_object("body", body_verts, body_faces, "M_Body", base_color))
 
-    body_stations = interpolate_stations(key_stations, BODY_KEY_SUBDIV)
-    body_verts, body_faces = build_loft(body_stations, BODY_SEGMENTS)
-    objects.append(make_object("body", body_verts, body_faces, "M_Body", base_color))
-
-    # Glass: the cabin greenhouse band only, slightly inset from the body.
-    glass_key = [
-        {"x": bp["roof_end_x"], "half_width": bp["cabin_width"] * 0.48, "y_bottom": sill * 1.05, "y_top": roof_h * 0.985},
-        {"x": bp["roof_start_x"], "half_width": bp["cabin_width"] * 0.48, "y_bottom": sill * 1.05, "y_top": roof_h * 0.985},
-    ]
-    glass_stations = interpolate_stations(glass_key, GLASS_KEY_SUBDIV)
-    glass_verts, glass_faces = build_loft(glass_stations, GLASS_SEGMENTS)
-    objects.append(make_object("glass", glass_verts, glass_faces, "M_Glass", (0.05, 0.08, 0.10, 0.35)))
+        # Glass: the cabin greenhouse band only, slightly inset from the body.
+        glass_key = [
+            {"x": bp["roof_end_x"], "half_width": bp["cabin_width"] * 0.48, "y_bottom": sill * 1.05, "y_top": roof_h * 0.985},
+            {"x": bp["roof_start_x"], "half_width": bp["cabin_width"] * 0.48, "y_bottom": sill * 1.05, "y_top": roof_h * 0.985},
+        ]
+        glass_stations = interpolate_stations(glass_key, GLASS_KEY_SUBDIV)
+        glass_verts, glass_faces = build_loft(glass_stations, GLASS_SEGMENTS)
+        objects.append(make_object("glass", glass_verts, glass_faces, "M_Glass", (0.05, 0.08, 0.10, 0.35)))
 
     # Cockpit floor: simple flat panel, onboard-camera reference plane.
     floor_y = sill * 0.30
@@ -539,6 +724,14 @@ def build_vehicle(spec, warnings):
             angle_z=rw["angle"],
         )
         objects.append(make_object("rear_wing", wv, wf, "M_Carbon", (0.02, 0.02, 0.02, 1.0)))
+        if variant is not None:
+            stay_height = wing_cy - 0.43
+            stays = [
+                build_box((rw["offset_x"], wing_cy - stay_height / 2, side * span * 0.22),
+                          chord * 0.32, stay_height, 0.035)
+                for side in (-1, 1)
+            ]
+            objects.append(merge_parts("rear_wing_stays", stays, "M_Carbon", (0.02, 0.02, 0.02, 1.0)))
 
         plate_h = chord * 0.9
         plate_t = 0.012
@@ -584,8 +777,15 @@ def build_vehicle(spec, warnings):
             edge_factor = (2.0 * t - 1.0) ** 2  # 0 at center, 1 at edges
             r = radius * (1.0 - 0.06 * edge_factor)
             rings.append((r, dz))
-        tv, tf = build_revolve(rings, TYRE_SEGMENTS, center)
-        objects.append(make_object(f"tyre_{corner}", tv, tf, "M_Tyre", (0.02, 0.02, 0.02, 1.0)))
+        if variant is not None:
+            bead = rim_radius * 0.96
+            rings.extend(((bead, tyre_width * 0.40), (bead, -tyre_width * 0.40), rings[0]))
+        tv, tf = build_revolve(rings, TYRE_SEGMENTS, center, caps=variant is None)
+        tyre_obj = make_object(f"tyre_{corner}", tv, tf, "M_Tyre", (0.02, 0.02, 0.02, 1.0))
+        if variant is not None:
+            for poly in tyre_obj.data.polygons:
+                poly.use_smooth = True
+        objects.append(tyre_obj)
 
         # Wheel: rim barrel + hub + spokes, all sharing the same revolve axis.
         rim_width = tyre_width * 0.88
@@ -594,7 +794,7 @@ def build_vehicle(spec, warnings):
             t = i / (RIM_BARREL_RINGS - 1)
             dz = -rim_width / 2.0 + rim_width * t
             barrel_rings.append((rim_radius, dz))
-        rim_v, rim_f = build_revolve(barrel_rings, RIM_SEGMENTS, center)
+        rim_v, rim_f = build_revolve(barrel_rings, RIM_SEGMENTS, center, caps=variant is None)
 
         hub_radius = rim_radius * 0.28
         hub_rings = [(hub_radius, -rim_width * 0.22), (hub_radius, rim_width * 0.22)]
@@ -719,7 +919,10 @@ def main():
 
         bpy.ops.wm.read_factory_settings(use_empty=True)
 
-        objects = build_vehicle(spec, warnings)
+        variant = args["variant"]
+        if variant is not None and variant not in GRID_VARIANTS:
+            raise SpecError(f"unknown grid variant: {variant}")
+        objects = build_vehicle(spec, warnings, variant)
 
         for obj in bpy.context.scene.objects:
             obj.select_set(True)

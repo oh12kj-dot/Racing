@@ -19,8 +19,8 @@ Responsibility (docs/phase-0.5-tasks.md, TASK-05-1, M9):
 
 Summary contract (see ue_env.REQUIRED_SUMMARY_KEYS): JSON is written to
 the UE_SPIKE_SUMMARY path on every exit path. ``UE_SPIKE_ARGS`` may carry
-a single token overriding the GLB path (default: the repo's
-build/vehicles/gt_proto_a.glb).
+a single token overriding the GLB path or ``--grid [directory]`` to import
+the three spectator variants.
 """
 from __future__ import annotations
 
@@ -33,6 +33,7 @@ from datetime import datetime, timezone
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 DEFAULT_GLB = os.path.join(REPO_ROOT, "build", "vehicles", "gt_proto_a.glb")
 DEST_PATH = "/Game/Spike/Vehicles"
+GRID_MODELS = ("gt_grid_crest", "gt_grid_flare", "gt_grid_ridge")
 
 # The seven slot names Blender assigns (docs/phase-0.5-tasks.md); UE-side
 # materials are keyed off these.
@@ -49,16 +50,19 @@ def _summary_path() -> str:
     return os.path.join(os.getcwd(), "import_vehicle.summary.json")
 
 
-def _glb_path() -> str:
+def _glb_paths() -> list[str]:
     raw = os.environ.get("UE_SPIKE_ARGS")
     if raw:
         try:
             args = json.loads(raw)
+            if args and args[0] == "--grid":
+                directory = os.path.abspath(args[1]) if len(args) > 1 else os.path.dirname(DEFAULT_GLB)
+                return [os.path.join(directory, f"{model}.glb") for model in GRID_MODELS]
             if args:
-                return os.path.abspath(str(args[0]))
+                return [os.path.abspath(str(args[0]))]
         except (ValueError, TypeError):
             pass
-    return DEFAULT_GLB
+    return [DEFAULT_GLB]
 
 
 def _write_summary(path: str, payload: dict) -> None:
@@ -88,8 +92,9 @@ def _import_glb(unreal, glb_path: str) -> list[str]:
     if not paths:
         # Fall back to scanning the destination folder.
         registry = unreal.AssetRegistryHelpers.get_asset_registry()
-        registry.scan_paths_synchronous([DEST_PATH], force_rescan=True)
-        paths = list(unreal.EditorAssetLibrary.list_assets(DEST_PATH, recursive=True))
+        package = f"{DEST_PATH}/{os.path.splitext(os.path.basename(glb_path))[0]}"
+        registry.scan_paths_synchronous([package], force_rescan=True)
+        paths = list(unreal.EditorAssetLibrary.list_assets(package, recursive=True))
     return paths
 
 
@@ -112,9 +117,8 @@ def _inspect(unreal, asset_paths: list[str]) -> list[dict]:
 
 def main() -> int:
     summary_path = _summary_path()
-    glb_path = _glb_path()
     started = datetime.now(timezone.utc).isoformat()
-    details: dict = {"glb": glb_path, "dest": DEST_PATH}
+    details: dict = {"dest": DEST_PATH}
     ok = False
     ue_version = "unknown"
     warnings: list[str] = []
@@ -126,14 +130,24 @@ def main() -> int:
         ue_version = unreal.SystemLibrary.get_engine_version()
         details["ue_version"] = ue_version
 
-        if not os.path.isfile(glb_path):
-            raise FileNotFoundError(
-                f"GLB not found: {glb_path} — run tools/blender/generate.py first"
-            )
+        glb_paths = _glb_paths()
+        details["glb"] = glb_paths[0]
+        details["glbs"] = glb_paths
+        for glb_path in glb_paths:
+            if not os.path.isfile(glb_path):
+                raise FileNotFoundError(
+                    f"GLB not found: {glb_path} — run tools/blender/generate.py first"
+                )
 
-        imported = _import_glb(unreal, glb_path)
-        details["imported_object_paths"] = imported
-        details["assets"] = _inspect(unreal, imported)
+        details["imported_object_paths"] = []
+        details["assets"] = []
+        for glb_path in glb_paths:
+            paths = _import_glb(unreal, glb_path)
+            assets = _inspect(unreal, paths)
+            if not any(asset.get("class") == "StaticMesh" for asset in assets):
+                errors.append(f"Interchange produced no StaticMesh for {glb_path}")
+            details["imported_object_paths"].extend(paths)
+            details["assets"].extend(assets)
 
         meshes = [a for a in details["assets"] if a.get("class") == "StaticMesh"]
         details["static_mesh_count"] = len(meshes)
@@ -145,11 +159,7 @@ def main() -> int:
         missing = [s for s in EXPECTED_SLOTS if s not in all_slots]
         details["expected_slots_missing"] = missing
 
-        ok = bool(imported) and len(meshes) >= 1
-        if not imported:
-            errors.append("Interchange import produced no assets")
-        if imported and not meshes:
-            errors.append("import produced assets but no StaticMesh")
+        ok = not errors
         if missing:
             warnings.append(
                 f"material slots not found on any mesh: {missing} "

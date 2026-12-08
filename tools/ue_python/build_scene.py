@@ -37,6 +37,9 @@ import sys
 import traceback
 from datetime import datetime, timezone
 
+sys.path.insert(0, os.path.dirname(__file__))
+from import_vehicle import GRID_MODELS
+
 LEVEL_PACKAGE = "/Game/Spike/Maps/L_Spike"
 
 # tools/ue_python/build_scene.py -> repo root is two levels up.
@@ -477,12 +480,21 @@ def _step_vehicles_x24(unreal) -> dict:
     """
     registry = unreal.AssetRegistryHelpers.get_asset_registry()
     registry.scan_paths_synchronous([VEHICLES_ASSET_DIR], force_rescan=True)
-    parts: list[tuple[str, object]] = []
+    legacy_parts: list[tuple[str, object]] = []
+    grid_parts: dict[str, list[tuple[str, object]]] = {model: [] for model in GRID_MODELS}
     for path in unreal.EditorAssetLibrary.list_assets(VEHICLES_ASSET_DIR, recursive=True):
         obj = unreal.EditorAssetLibrary.load_asset(path)
         if isinstance(obj, unreal.StaticMesh):
-            parts.append((path, obj))
-    if not parts:
+            folder = path[len(VEHICLES_ASSET_DIR) + 1:].split("/", 1)[0]
+            grid_parts.get(folder, legacy_parts).append((path, obj))
+    if any(grid_parts.values()):
+        missing = [model for model, model_parts in grid_parts.items() if not model_parts]
+        if missing:
+            raise RuntimeError(f"missing grid models: {', '.join(missing)}; re-run import_vehicle.py --grid")
+        models = grid_parts
+    else:
+        models = {"legacy": legacy_parts}
+    if not any(models.values()):
         raise RuntimeError(
             f"no StaticMesh under {VEHICLES_ASSET_DIR}; run "
             "tools/ue_python/import_vehicle.py first"
@@ -492,7 +504,7 @@ def _step_vehicles_x24(unreal) -> dict:
     # single run tells us whether the parts share a car-space origin
     # (reassemble) or are each centred on their own origin (need merge).
     part_bounds = []
-    for name, mesh in parts:
+    for name, mesh in next(iter(models.values())):
         b = mesh.get_bounds()
         o, e = b.origin, b.box_extent
         part_bounds.append({
@@ -504,6 +516,9 @@ def _step_vehicles_x24(unreal) -> dict:
     samples = _load_spike_centerline()
     eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     cars = 0
+    actors_spawned = 0
+    cars_by_model = dict.fromkeys(models, 0)
+    model_names = tuple(models)
     lod0: list[str] = []
     for row in range(GRID_ROWS):
         arc = GRID_START_M + row * GRID_ROW_SPACING_M
@@ -517,7 +532,9 @@ def _step_vehicles_x24(unreal) -> dict:
                                  yaw=yaw + VEHICLE_YAW_OFFSET_DEG)
             idx = row * GRID_COLS + col
             is_lod0 = idx < 6
-            for name, mesh in parts:
+            # Pair each shape with a different neighbour on successive rows.
+            model = model_names[idx % len(model_names)]
+            for name, mesh in models[model]:
                 actor = eas.spawn_actor_from_class(unreal.StaticMeshActor, loc, rot)
                 if actor is None:
                     raise RuntimeError("spawn StaticMeshActor (vehicle) returned None")
@@ -535,14 +552,19 @@ def _step_vehicles_x24(unreal) -> dict:
                 if is_lod0:
                     tags.append(unreal.Name("LOD0"))
                 actor.tags = tags
+                actors_spawned += 1
             if is_lod0:
                 lod0.append(f"SpikeCar_{idx:02d}")
             cars += 1
+            cars_by_model[model] += 1
 
+    parts_per_model = {model: len(parts) for model, parts in models.items()}
     return {
         "cars": cars,
-        "parts_per_car": len(parts),
-        "actors_spawned": cars * len(parts),
+        "parts_per_car": next(iter(parts_per_model.values())),
+        "parts_per_model": parts_per_model,
+        "cars_by_model": cars_by_model,
+        "actors_spawned": actors_spawned,
         "grid": f"{GRID_ROWS}x{GRID_COLS}",
         "lod0_cars": lod0,
         "part_bounds": part_bounds,
@@ -741,8 +763,14 @@ def _step_materials(unreal) -> dict:
         mesh = unreal.EditorAssetLibrary.load_asset(path)
         if not isinstance(mesh, unreal.StaticMesh):
             continue
+        folder = path[len(VEHICLES_ASSET_DIR) + 1:].split("/", 1)[0]
         for slot in mesh.get_editor_property("static_materials"):
             name = str(slot.get_editor_property("material_slot_name"))
+            if folder in GRID_MODELS and name in (
+                "M_Body", "M_GridAccent", "M_GridHeadlight", "M_GridTaillight",
+            ):
+                # The GLB carries its own paint and accent colours.
+                continue
             mic = role_mic.get(name)
             if mic is None:
                 unmatched.append(name)

@@ -20,6 +20,18 @@
 python tools/blender/generate.py --spec assets/vehicles/gt_proto_a.spec.json
 ```
 
+観戦用の架空 GT 車両を3種類生成する場合:
+
+```
+python tools/blender/generate.py --spec assets/vehicles/gt_proto_a.spec.json --variant crest
+python tools/blender/generate.py --spec assets/vehicles/gt_proto_a.spec.json --variant flare
+python tools/blender/generate.py --spec assets/vehicles/gt_proto_a.spec.json --variant ridge
+```
+
+`build/vehicles/gt_grid_<variant>.glb` に出力する。外観のみを変更し、
+シミュレーションの車両性能や車輪位置は変更しない。UE への取り込みは
+`tools/ue_python/README.md` を参照。
+
 デフォルトでは `build/vehicles/<spec のファイル名>.glb` と
 `build/vehicles/<spec のファイル名>.summary.json` に出力する
 （`--out` / `--summary` で明示指定も可）。`build/` は `.gitignore` 済み
