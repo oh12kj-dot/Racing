@@ -1477,6 +1477,18 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             }
         }
     }
+    // The gap fields of `SAFE` without a hindsight run: an empty hindsight (its `truev`/`hind`
+    // fields are then meaningless; the gap and ds fields are not).
+    if hs_r.is_empty() && own_env("OWN_SAFE_TRACE", "") == "1" {
+        w.driver_mut_for_tests(VehicleId(1)).unwrap().set_safe_hindsight_for_tests(0, std::sync::Arc::new(Vec::new()));
+    }
+    // Safety bound contract C-d1/C-d2: `FOLLOW_GAP_DR = 1` (delay), `FOLLOW_GAP_GEOM = 1` (geometry).
+    if cfg.aligned {
+        let (dr, geom) = (own_env("FOLLOW_GAP_DR", "0") == "1", own_env("FOLLOW_GAP_GEOM", "0") == "1");
+        if dr || geom {
+            w.set_follow_gap_fix(dr, geom);
+        }
+    }
     // Contract DI1-B: `OWN_DI = 1`, a dive Go takes the inside line at the window entry.
     if cfg.aligned && own_env("OWN_DI", "0") == "1" {
         w.set_dive_inside_hold(true);
@@ -1685,7 +1697,7 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             let g_true_s = ds_true - hl_ego - proj(a);
             let g_curv = ds_true * (1.0 - kappa * t_mid) - proj(b) - proj(a);
             let geo = format!("{g_true_s:.3}/{g_curv:.3}/{kappa:.5}/{t_mid:.2}");
-            let sd = df.safe_diag_for_tests().map_or("-".to_owned(), |x| format!("{:.2}/{:.2}/{:.2}/{:.2}/{:.2}/{:.2}/{:.2}/{}/{:.3}/{:.3}/{:.3}", x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8], x[9], x[10]));
+            let sd = df.safe_diag_for_tests().map_or("-".to_owned(), |x| format!("{:.2}/{:.2}/{:.2}/{:.2}/{:.2}/{:.2}/{:.2}/{}/{:.3}/{:.3}/{:.3}/{:.3}/{:.3}", x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8], x[9], x[10], x[11], x[12]));
             s_ring.push_back(format!(
                 "SAFE {} seed {seed} gap {gap:.2} dv {} faster {} t{tick} rel {:.0} ds {:.2} dt {:+.2} vf {:.2} vl {:.2} bf {:.2} vsafe {vs:.2} car {} vfree {vfree:.2} vgap {vgap:.2} sd {sd} geo {geo} ph {} dec {}",
                 c.name, cfg.lead_dv, cfg.faster, w.track().signed_delta_s(c.apex_s, a.coord.s),

@@ -19,7 +19,7 @@ use crate::engagement::{
 };
 use crate::grip_belief::{fuel_only_plan, CompoundBrief, GripBelief, GripPlan};
 use crate::interaction::{
-    assess_with, brake_accel, pair_without_waived, pressure_time_gap, reaction_lag,
+    assess_with_fix, brake_accel, pair_without_waived, pressure_time_gap, reaction_lag,
     side_clearance_target_with_room, without_waived, EgoBody, GapLaw, PairReq, PathCtx,
 };
 use crate::lateral::{engagement_bounds, PathOwner};
@@ -283,7 +283,10 @@ pub struct Driver {
     /// Telemetry only: `[vc_used, vl_true, vsafe_truev, vsafe_hind, gap, a_brake, the same bound
     /// recomputed unchanged, paired, ds, projected hl of the lead, perception delay]` when the
     /// hindsight lead sets `v_safe` through the expected bound this tick.
-    safe_diag: Option<[f64; 11]>,
+    safe_diag: Option<[f64; 13]>,
+    /// Safety bound contract C-d1/C-d2: `(delay, geometry)` corrections of the following gap
+    /// (default off, bitwise).
+    follow_gap_fix: (bool, bool),
     /// The gap law of the latest update (telemetry): `(h, kind)`, kind 0 the normal following
     /// gap, 1 the Pressure pair gap, 2 the tow gap, 3 raised by the braking-zone floor.
     last_law: (f64, u8),
@@ -449,6 +452,7 @@ impl Driver {
             last_v_safe: (f64::INFINITY, None),
             safe_hs: None,
             safe_diag: None,
+            follow_gap_fix: (false, false),
             last_law: (0.0, 0),
             last_p_debug: (None, f64::INFINITY, false, None),
             last_limiter: (0, f64::INFINITY, f64::INFINITY),
@@ -856,6 +860,7 @@ impl Driver {
             }),
             own_waiver,
         );
+        let gap_fix_used;
         let mut interaction = {
             let planned_t = |s: f64| {
                 obs.trajectory.t_at(s) + committed_offset.map_or(0.0, |p| p.dt(obs.track, s))
@@ -872,7 +877,15 @@ impl Driver {
                         .trajectory
                         .heading_offset_at(obs.track.wrap_s(perceived.s)),
             );
-            assess_with(
+            let gap_fix = crate::interaction::GapFix {
+                delay_s: self
+                    .follow_gap_fix
+                    .0
+                    .then(|| self.perception.preview_delay_ticks() as f64 * SIM_DT),
+                geom_ego_yaw: self.follow_gap_fix.1.then_some(psi_p),
+            };
+            gap_fix_used = gap_fix;
+            assess_with_fix(
                 without_waived(view.relative_cars(obs.track), own_waiver).filter(|c| {
                     bypass_id != Some(c.id)
                         && eye_id != Some(c.id)
@@ -909,6 +922,7 @@ impl Driver {
                 Some(&pred_ctx),
                 conflict.as_ref(),
                 pair_req.as_ref(),
+                gap_fix,
             )
         };
         // Telemetry only (safety bound observation): the expected bound of the hindsight lead
@@ -944,6 +958,21 @@ impl Driver {
                         &pred_ctx, obs.track, perceived.s, &c, gap, a_brake, tau, paired,
                     );
                     let (hl_c, _) = crate::traffic_gate::projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+                    // The gap and ds the safety bound used (the corrections of C-d1/C-d2).
+                    let noop = |_: f64| 0.0;
+                    let fctx = crate::interaction::PathCtx {
+                        track: obs.track,
+                        ego_s: perceived.s,
+                        ego_t: perceived.t,
+                        ego_speed: v_p,
+                        ego_half_length: obs.ego_half_length,
+                        ego_half_width: obs.ego_half_width,
+                        planned_t: &noop,
+                        line_t: &noop,
+                        transition_len: &noop,
+                        release_predicted: None,
+                    };
+                    let (c_u, gap_u) = gap_fix_used.apply(&fctx, &c, v_p, gap);
                     self.safe_diag = Some([
                         c.s_dot,
                         vl_true,
@@ -956,6 +985,8 @@ impl Driver {
                         c.ds,
                         hl_c,
                         self.perception.preview_delay_ticks() as f64 * SIM_DT,
+                        c_u.ds,
+                        gap_u,
                     ]);
                 }
             }
@@ -1912,7 +1943,7 @@ impl Driver {
         self.safe_hs = Some((id, hs));
     }
     /// Telemetry only: `[vc_used, vl_true, vsafe_truev, vsafe_hind, gap, a_brake]` of this tick.
-    pub fn safe_diag_for_tests(&self) -> Option<[f64; 11]> {
+    pub fn safe_diag_for_tests(&self) -> Option<[f64; 13]> {
         self.safe_diag
     }
     /// The pass by eye of the latest update: `(phase, tracker wrote the steering)`, phase 0 idle,
@@ -2055,6 +2086,13 @@ impl Driver {
     /// evaluation's does not give up a Go. Default off (bitwise).
     pub fn set_meet_jump_guard(&mut self, on: bool) {
         self.engagement.set_meet_jump_guard(on);
+    }
+
+    /// Safety bound contract C-d1/C-d2 (`docs/overtaking-v3-realistic.md`): correct the following
+    /// gap of the safety bound for the perception delay (`dr`) and for the curvature and the ego's
+    /// yaw (`geom`). Default off (bitwise).
+    pub fn set_follow_gap_fix(&mut self, dr: bool, geom: bool) {
+        self.follow_gap_fix = (dr, geom);
     }
 
     /// Contract OK1 (`docs/overtaking-v3-realistic.md`): the lead's mirror braking factor in the

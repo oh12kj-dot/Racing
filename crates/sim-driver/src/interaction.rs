@@ -404,6 +404,74 @@ pub(crate) fn bumper_gap(c: &PerceivedCar, ego_half_length: f64) -> f64 {
     c.ds - ego_half_length - hl_c
 }
 
+/// The following-gap corrections of the safety bound (safety bound contract C-d1/C-d2, both
+/// default off). They change only the gap (and the lead's start station) the safety bound of an
+/// in-path or overlapping car is computed from; the in-path relation, the lead and every other
+/// consumer keep the perceived gap.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct GapFix {
+    /// C-d1: the perception delay `d` [s]. `ds' = ds + (v_c - v_ego) d` with the perceived
+    /// (equally delayed) speeds: the relative motion over the delay.
+    pub(crate) delay_s: Option<f64>,
+    /// C-d2: the ego's perceived yaw relative to the track [rad]. The gap is measured along the
+    /// mid lateral position, `ds (1 - kappa(s_mid) t_mid)`, less both half lengths projected on
+    /// the track axis (the ego's by this yaw).
+    pub(crate) geom_ego_yaw: Option<f64>,
+}
+
+impl GapFix {
+    /// Both corrections off.
+    #[cfg(test)]
+    pub(crate) const OFF: GapFix = GapFix {
+        delay_s: None,
+        geom_ego_yaw: None,
+    };
+
+    /// `(c with the corrected ds, corrected bumper gap)` for the safety bound; `(c, gap)`
+    /// unchanged when both are off. `v` is the perceived ego speed.
+    pub(crate) fn apply(
+        &self,
+        ctx: &PathCtx<'_>,
+        c: &PerceivedCar,
+        v: f64,
+        gap: f64,
+    ) -> (PerceivedCar, f64) {
+        if self.delay_s.is_none() && self.geom_ego_yaw.is_none() {
+            return (*c, gap);
+        }
+        let ds = match self.delay_s {
+            Some(d) => c.ds + (c.s_dot - v) * d,
+            None => c.ds,
+        };
+        let (hl_c, _) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+        let gap = match self.geom_ego_yaw {
+            Some(psi) => {
+                let (hl_e, _) =
+                    projected_half_extents(ctx.ego_half_length, ctx.ego_half_width, psi);
+                let s_mid = ctx.ego_s + 0.5 * ds;
+                let kappa = centreline_curvature(ctx.track, s_mid);
+                let t_mid = 0.5 * (ctx.ego_t + c.t);
+                ds * (1.0 - kappa * t_mid) - hl_e - hl_c
+            }
+            None => ds - ctx.ego_half_length - hl_c,
+        };
+        (PerceivedCar { ds, ..*c }, gap)
+    }
+}
+
+/// The centreline curvature at `s` [1/m] (left positive): the heading change of the track
+/// tangent over `s +- 1 m`, divided by 2 m.
+pub(crate) fn centreline_curvature(track: &Track, s: f64) -> f64 {
+    use sim_math::DetMath;
+    let heading = |x: f64| {
+        let f = track.frame_at(track.wrap_s(x));
+        (-f.tangent.z).datan2(f.tangent.x)
+    };
+    let dth = heading(s + 1.0) - heading(s - 1.0);
+    let (sn, cs) = dth.dsin_cos();
+    sn.datan2(cs) / 2.0
+}
+
 /// The safety bound of one in-path car: `sqrt(v_c^2 + 2 a_b max(0, g - d0 - v tau))`.
 pub(crate) fn safe_speed(v_c: f64, gap: f64, v: f64, a_brake: f64, tau: f64) -> f64 {
     let v_c = v_c.max(0.0);
@@ -617,6 +685,7 @@ pub(crate) fn pair_without_waived(pair: Option<PairReq>, waived: Option<u32>) ->
 /// with `min`; without one nothing here differs from the call before the committed pass.
 /// With a `pair` the latched opponent is expected to brake by the mirror braking model and kept
 /// `d_pair` away (G1); no other car is affected.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn assess_with(
     cars: impl Iterator<Item = PerceivedCar>,
@@ -628,6 +697,34 @@ pub(crate) fn assess_with(
     pred: Option<&PredictCtx<'_>>,
     conflict: Option<&ConflictReq>,
     pair: Option<&PairReq>,
+) -> Interaction {
+    assess_with_fix(
+        cars,
+        v,
+        a_brake,
+        a_brake_straight,
+        tau,
+        ctx,
+        pred,
+        conflict,
+        pair,
+        GapFix::OFF,
+    )
+}
+
+/// [`assess_with`] with the following-gap corrections `fix` of the safety bound ([`GapFix`]).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn assess_with_fix(
+    cars: impl Iterator<Item = PerceivedCar>,
+    v: f64,
+    a_brake: f64,
+    a_brake_straight: f64,
+    tau: f64,
+    ctx: &PathCtx<'_>,
+    pred: Option<&PredictCtx<'_>>,
+    conflict: Option<&ConflictReq>,
+    pair: Option<&PairReq>,
+    fix: GapFix,
 ) -> Interaction {
     let horizon = assess_horizon(v, tau, a_brake_straight);
     let mut out = Interaction::none(a_brake, tau);
@@ -668,15 +765,16 @@ pub(crate) fn assess_with(
             continue;
         }
         let gap = ctx.bumper_gap(&c);
+        let (c_b, gap_b) = fix.apply(ctx, &c, v, gap);
         let bound = match pred {
             Some(p) if !p.model.is_anomalous(c.id) => {
                 let paired = pair.filter(|q| q.opp_id == c.id).map(|q| q.expect);
                 out.mirror_pair |= paired.is_some();
-                expected_bound(p, ctx.track, ctx.ego_s, &c, gap, a_brake, tau, paired)
+                expected_bound(p, ctx.track, ctx.ego_s, &c_b, gap_b, a_brake, tau, paired)
             }
             _ => {
                 out.worst_case.insert(c.id);
-                safe_speed(c.s_dot, gap, v, a_brake, tau)
+                safe_speed(c.s_dot, gap_b, v, a_brake, tau)
             }
         };
         if bound < out.v_safe {
@@ -1005,6 +1103,57 @@ mod tests {
             transition_len,
             release_predicted: None,
         }
+    }
+
+    /// Safety bound contract C-d1/C-d2: off is bitwise the perceived car and gap; the delay
+    /// correction moves ds by the relative motion over the delay; the geometry correction is
+    /// the mid-line arc less both projected half lengths, and a yawed ego is longer on the axis.
+    #[test]
+    fn the_following_gap_corrections() {
+        let track = track();
+        let zero = |_: f64| 0.0;
+        let ctx = offset_ctx(&track, 0.0, &zero, &zero);
+        let c = car(1, 20.0, 1.5, 30.0);
+        let gap = ctx.bumper_gap(&c);
+        let (c0, g0) = GapFix::OFF.apply(&ctx, &c, 40.0, gap);
+        assert_eq!((c0.ds.to_bits(), g0.to_bits()), (c.ds.to_bits(), gap.to_bits()));
+        // Closing at 10 m/s over 0.2 s: 2 m nearer.
+        let dr = GapFix { delay_s: Some(0.2), geom_ego_yaw: None };
+        let (c1, g1) = dr.apply(&ctx, &c, 40.0, gap);
+        assert!((c1.ds - 18.0).abs() < 1e-12 && (g1 - (gap - 2.0)).abs() < 1e-12, "{c1:?} {g1}");
+        // Geometry: the formula, and a yawed ego takes more of the gap.
+        let geom = |psi: f64| GapFix { delay_s: None, geom_ego_yaw: Some(psi) }.apply(&ctx, &c, 40.0, gap).1;
+        let kappa = centreline_curvature(&track, 1000.0 + 10.0);
+        let want = 20.0 * (1.0 - kappa * 0.75) - EGO_HL - 2.4;
+        assert!((geom(0.0) - want).abs() < 1e-9, "{} {want}", geom(0.0));
+        assert!(geom(0.1) < geom(0.0));
+        // Both: the delay-corrected ds goes into the geometry.
+        let both = GapFix { delay_s: Some(0.2), geom_ego_yaw: Some(0.0) };
+        let (c2, g2) = both.apply(&ctx, &c, 40.0, gap);
+        let kappa2 = centreline_curvature(&track, 1000.0 + 9.0);
+        assert!((c2.ds - 18.0).abs() < 1e-12);
+        assert!((g2 - (18.0 * (1.0 - kappa2 * 0.75) - EGO_HL - 2.4)).abs() < 1e-9, "{g2}");
+    }
+
+    /// The heading-change curvature is left positive like the track's own signed curvature, and
+    /// matches it on the bends (where the centreline tangent field is smooth).
+    #[test]
+    fn centreline_curvature_is_left_positive() {
+        let track = track();
+        let (mut agree, mut total, mut close) = (0, 0, 0);
+        let mut s = 0.0;
+        while s < track.length() {
+            let k = centreline_curvature(&track, s);
+            let r = track.frame_at(track.wrap_s(s)).curvature;
+            if r.abs() > 5e-3 {
+                total += 1;
+                agree += usize::from(k.signum() == r.signum());
+                close += usize::from((k - r).abs() < 0.2 * r.abs());
+            }
+            s += 10.0;
+        }
+        eprintln!("curvature sign {agree}/{total}, within 20 % {close}/{total}");
+        assert!(total > 10 && agree == total && close * 10 >= total * 9, "{agree} {close}/{total}");
     }
 
     /// Ruling 2026-10-28: on the path the prediction is the path value, bitwise.
