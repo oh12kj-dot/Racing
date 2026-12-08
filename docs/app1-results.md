@@ -100,3 +100,61 @@ python -I tools/ue_build/check_coords.py target/app1/m1_run.log
 - ホイールの回転（車体と一緒に動くだけ。忠実度は Phase 10）。
 - コースは L_Spike の 600 m のスライスだけ。それ以外の場所では車が地面のない所を走る（全周のコースは M4 のコース脇カメラの前に必要）。
 - パッケージ版（M5）。
+
+## M2 レース設定と抜きイベント（2026-12-08、合格）
+
+ブランチ `claude/app1-g0`、実装 commit 2931509a。Opus 監査（C1〜C6）全合格、APPROVED WITH NOTES、必須指摘なし。最初に 023a816c（demo の `Pb2Config`・`RaceSession::passes()`）を merge（ee0ce36a、衝突なし）。
+
+### 構成
+- `Pb2Config` に `follow_gap_dr`・`follow_gap_geom`（既定 false）と `total_laps`（既定 `UNLIMITED_LAPS` = 1,000,000、従来の `race_rules()` と同じ）を追加。`Pb2Config::app(mixed, total_laps)` は `pb2_current` に補正両方オンと周回数を足したもの。補正の setter は既定値でないときだけ、他の setter の後で呼ぶ（runner の `FOLLOW_GAP_DR/GEOM` と同じ順序）。
+- 先頭が `total_laps` に達すると RaceState が Finished になる（車は走り続け、青旗と抜きの観測が止まる）。チェッカー後の表示は M3。
+- `sim-ffi` ABI 3: `SimRaceSetup`（32 B、パディングなし。真偽値は u32 で 0/1 以外は INVALID_ARGUMENT）、`sim_race_create_with_setup`、`SimPassEvent {tick u64, car u32, opponent i32(-1)}`、`sim_race_passes(out, cap, written)`（`written == cap` なら大きな配列で呼び直す）。旧 `sim_race_create` は不変。ヘッダ再生成、コメントは「1 本の専有スレッド専用」。
+- UE: `FSimWorker` は `SimRaceSetup` で生成し、記録を公開するたびに新しい抜きを読み、`FCriticalSection` 付きのリストに追記する。ゲームスレッドは `CopyPasses` で写しを取る。既定はアプリ用プリセット（`-SimAppPreset=1 -SimAppMixed=1 -SimAppFollowGap=1 -SimAppLaps=5`）。
+- `ref_digest.py --setup app` と `app_race_check.py`（完走・NaN・抜き・ピット・DNF を JSON に出す）。
+
+### コマンド
+```powershell
+cargo test --release --workspace
+cargo test --release -p sim-core --test pb2_acceptance -- --ignored --exact pb2_session_equivalence
+cargo test --release -p sim-ffi -- --ignored --exact race_tests::pb2_current_passes_match_session_race12 --nocapture
+powershell -ExecutionPolicy Bypass -File tools/ue_build/run_m1.ps1 -Seconds 60
+python -I tools/ue_build/ref_digest.py --setup app --mode frames --ticks 3600
+python -I tools/ue_build/app_race_check.py --seed 1812594824 --follow-gap 1
+```
+
+### 結果
+| 項目 | 値 | 判定 |
+|------|----|------|
+| `cargo test --release --workspace` | 967 合格、失敗 0（ignored 141）| 合格 |
+| `pb2_session_equivalence`（既定経路）| runner ＝ session `0xd0c6151ba97c28ff`（114,120 tick）。M2 前の値は記録がないので、既定経路が変わっていない証拠は下の旧 `sim_race_create` のハッシュ一致で取る | 合格 |
+| 旧 `sim_race_create` | 10,800 tick 全フレームのハッシュ `0xb2d9e0318a4513d7`（M1 と同じ）。既定の setup との 4 点ビット一致テストも合格 | 合格 |
+| `sim_race_passes` 対 `passes()`（レース 12、`pb2_current`、93,600 tick）| 17 行が一致（demo の記録も 17 行）| 合格 |
+| UE（アプリ用設定、60 s、1080p）| ハッシュ `0x801ca39c0e28a140` ＝ 参照、abi 3、NaN 0、先読みの待ち 0、frame p95 8.74 ms、sim 実時間倍率 3.09 | 合格 |
+| アプリ用設定で 5 周完走（seed 3 つ）| 下表。全車完走、NaN 0、panic 0、DNF 0 | 合格 |
+
+完走確認（`app_race_check.py`、tick は 60 Hz。ピットは 5 周では 0 回）:
+| seed | 補正 | 先頭のチェッカー | 全車チェッカー | 抜き |
+|------|------|------|------|------|
+| 1812594824 | オン | 20,862 | 25,020 | 6 |
+| 1812594824 | オフ | 20,866 | 22,540 | 3 |
+| 1812594826 | オン | 20,822 | 22,667 | 5 |
+| 1812594826 | オフ | 20,822 | 23,050 | 1 |
+| 1812594828 | オン | 20,797 | 22,530 | 4 |
+| 1812594828 | オフ | 20,797 | 22,519 | 1 |
+
+補正オン・オフの比較（報告のみ、ゲートではない。runner の race_mj 設定、レース 8・10・12、600 s、`target/app1/m2_cmp/`）:
+| | 抜き（`pass_completed`）| ブレーキ区間外の追突 tick | コース外の回数 | うち 8 m 超 | 詰まり（中心 6 m 未満 1 s 超）|
+|---|---|---|---|---|---|
+| オン | 10 / 9 / 7（計 26）| 0 / 3 / 0 | 8 / 7 / 2（計 17）| 3 / 0 / 0 | 1 / 2 / 0 |
+| オフ | 8 / 3 / 6（計 17）| 0 / 0 / 0 | 1 / 4 / 0（計 5）| 0 / 0 / 0 | 1 / 0 / 0 |
+
+補正オンは抜きが増えるが、コース外も増える（レース 8 で 8 回、1 m 超はみ出した車輪点 22,428 対 15）。600 s ではピット窓に届かないので、ピットの行（criterion 6・F1）は全車未停止で比較できない。補正を採用したときの評価（commit 2a9dcc42、両方オンでコース外 34→36）より差が大きい。原因は調べていない（追い抜きの作業は保留中）。
+
+### 監査の非必須指摘（修正していない）
+1. `RecordFrame` は記録を公開してから抜きを読むので、走行中に読むと、表示中のフレームと同じ tick の抜きが 1 回分遅れて見えることがある。今は join 後にしか読まない。M3 で抜きを使うときは「tick ≤ 表示中の tick」で絞る（または読む順序を入れ替える）。
+2. `sim_race_passes` には `catch_unwind` と `set_last_error` がない（`sim_race_classification` と同じ形。panic する経路はない）。
+3. `app_race_check.py` と `ref_digest.py --passes` は 4,096 行で打ち切り、`written == cap` を確かめない（26 分のレースで 17 行なので届かない）。
+
+### 未検証
+- `total_laps` 到達後の表示（M3）。チェッカー後も車は走り続ける。
+- 15 分を超える長いレースのアプリ実行。

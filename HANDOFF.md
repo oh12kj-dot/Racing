@@ -1,15 +1,15 @@
 # HANDOFF.md — 現在状態
 
-更新: 2026-12-08（G0・M1 合格）。作業場所: C:\AI\App_Dev\Racing。過去の全文は Git（`git show 7d679ff:HANDOFF.md`）。
+更新: 2026-12-08（G0・M1・M2 合格）。作業場所: C:\AI\App_Dev\Racing。過去の全文は Git（`git show 7d679ff:HANDOFF.md`）。
 整理前の状態はタグ `pre-cleanup-2026-11-25`。
 
 ## 再開点
 
-**現行フェーズは APP1（UE5 リアルタイム観戦アプリ、[PLAN.md](PLAN.md) の Opus 契約 2026-12-08、APPROVED WITH NOTES）。G0・M1 は合格（2026-12-08、ブランチ `claude/app1-g0`、[結果](docs/app1-results.md)）: M1 はワーカースレッド＋先読み記録＋補間再生で L_Spike の 24 台を 3 分動かし、全フレームのハッシュが ctypes 参照と一致、1080p で frame p95 8.8 ms、VRAM 5.2 GB、Opus 監査合格。次は [TODO](TODO.md) 先頭の M2（023a816c の merge、`sim_race_create_with_setup`・`sim_race_passes`）。**
+**現行フェーズは APP1（UE5 リアルタイム観戦アプリ、[PLAN.md](PLAN.md) の Opus 契約 2026-12-08、APPROVED WITH NOTES）。G0・M1・M2 は合格（2026-12-08、ブランチ `claude/app1-g0`、[結果](docs/app1-results.md)）。M1: ワーカースレッド＋先読み記録＋補間再生、1080p で frame p95 8.8 ms、VRAM 5.2 GB。M2: `Pb2Config` に追従ギャップ補正と `total_laps`、sim-ffi ABI 3（`sim_race_create_with_setup`・`sim_race_passes`）、UE はアプリ用設定（`pb2_current`＋補正両方、5 周）で動き抜きをロック付きリストで渡す。両方 Opus 監査合格。次は [TODO](TODO.md) 先頭の M3（計時タワーと再生操作）。**
 - ユーザー決定（2026-12-08）: PC アプリでリアルタイム観戦、自動 TV 中継が既定で車とカメラはいつでも手動選択、最初の版は短いレース（既定 5 周）＋早送り・巻き戻し・次の抜きへ。挙動は `pb2_current`＋追従ギャップ補正（DR・GEOM 両方オン）。
 - 構成: UE 側の専用ワーカースレッドが sim を先行計算して 60 Hz で記録、描画は記録を補間再生（sim へ書き戻さない）。段階 G0 → M1（駆動）→ M2（設定・抜きイベント）→ M3（計時・再生操作）→ M4（カメラ・ディレクター v0）→ M5（パッケージ）。
-- 事実: VS Community 2026（18.6、MSVC 14.44・14.51）導入済み（Phase 0.5 当時は C++ 環境なしで M8 は Python 焼き込みの代替経路、M5 動きの判定は未了）。`ue/Source/RaceSpectator/` は M1 の GameMode＋`FSimWorker`＋`FSimRecording`（`?game=` 指定、DLL は BeginPlay で明示読み込み）。L_Spike は 600 m のスライスだけで全周のコースはない（M4 の前に必要）。録画は ffmpeg の ddagrab（gdigrab は DX12 で止まる）。`sim-ffi` に `sim_race_*` API あり。`race_rules()` は `total_laps: 1_000_000`。追従ギャップ補正はまだセッション設定の口がない（M2）。
-- demo の抜きへ飛ぶ操作は demo-pb2 セッションがブランチ `claude/charming-ardinghelli-81ada8`（023a816c）で実装済み、未 merge。M2 の最初に merge。
+- 事実: VS Community 2026（18.6、MSVC 14.44・14.51）導入済み（Phase 0.5 当時は C++ 環境なしで M8 は Python 焼き込みの代替経路、M5 動きの判定は未了）。`ue/Source/RaceSpectator/` は M1 の GameMode＋`FSimWorker`＋`FSimRecording`（`?game=` 指定、DLL は BeginPlay で明示読み込み）。L_Spike は 600 m のスライスだけで全周のコースはない（M4 の前に必要）。録画は ffmpeg の ddagrab（gdigrab は DX12 で止まる）。`sim-ffi` ABI 3。`Pb2Config::app(mixed, total_laps)` がアプリ用設定、既定の `total_laps` は 1,000,000（従来どおり終わらない）。補正オンは 600 s の 3 レース比較で抜き 26 対 17、コース外 17 対 5（報告のみ、原因は未調査）。
+- demo の抜きへ飛ぶ操作（023a816c）は M2 で merge 済み。
 - 追い抜きの以下の記述は保留中の状態（再開は TODO「後で」）。
 
 **追い抜きの実行・診断は [追い抜き診断](docs/overtaking-v3-diagnostics.md) と [TODO](TODO.md)。**

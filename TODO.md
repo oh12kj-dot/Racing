@@ -1,20 +1,21 @@
 # TODO.md — 現在実行するタスク
 
 更新: 2026-12-08。まず [HANDOFF](HANDOFF.md) を読む。完了した項目は Git（`git show 7d679ff:TODO.md`）。
-現行フェーズは [PLAN.md の APP1](PLAN.md)（UE5 リアルタイム観戦アプリ、Opus 契約 2026-12-08）。順番は G0（済）→ M1（済） → M2 → M3 → M4 → M5。
+現行フェーズは [PLAN.md の APP1](PLAN.md)（UE5 リアルタイム観戦アプリ、Opus 契約 2026-12-08）。順番は G0（済）→ M1（済）→ M2（済）→ M3 → M4 → M5。
 
-# NEXT SONNET TASK — APP1 M2: レース設定と抜きイベント
+# NEXT SONNET TASK — APP1 M3: 計時タワーと再生操作
 
-G0・M1 は合格（2026-12-08、[結果](docs/app1-results.md)、ブランチ `claude/app1-g0`）。M2 の内容と受け入れ条件は [PLAN APP1 §1-8・§2・§3](PLAN.md)。推論レベル: Sonnet medium。実装後に Opus 監査 1 回（公開 FFI・設定経路）。
-- 最初に `claude/charming-ardinghelli-81ada8`（023a816c）をこのブランチへ merge する。
-- `sim-ffi` に `sim_race_create_with_setup` と `sim_race_passes` を足し、ABI を 3 に上げてヘッダを再生成する。ヘッダのコメント「ゲームスレッド専用」を「1 本の専有スレッド専用」に直す（ADR-0007 追記）。
-- UE 側: `FSimWorker` が新しい生成関数でアプリ用プリセット（`pb2_current`＋補正両方オン、5 周）を使い、抜きイベントを mutex 付きリストで渡す。参照スクリプト（`ref_digest.py`）も同じ設定を使えるようにする。
-- M1 の土台: `run_m1.ps1`（録画・VRAM）、`check_coords.py`。全周のコースはまだなく、L_Spike の 600 m だけ（M4 の前に必要）。
+G0・M1・M2 は合格（2026-12-08、[結果](docs/app1-results.md)、ブランチ `claude/app1-g0`）。M3 の内容と受け入れ条件は [PLAN APP1 §3](PLAN.md)（Slate、C++ のみ。Opus 監査なし）。推論レベル: Sonnet medium。
+- 計時タワー: 順位・車番・先頭差・前車差・PIT/DNF・周回。順位は記録した `classification` を表示するだけ。先頭が `total_laps`（既定 5）に達したら最終結果を表示（sim は先頭のチェッカー後も車を走らせる）。
+- 再生バー: 一時停止、×0.5/1/2/4/8、−10 s、−60 s、シーク、LIVE、次の抜きへ（抜きの 4 秒前へ飛び、抜いた車を追う）。キーボードでも操作。
+- 抜きは `FSimWorker::CopyPasses` から取り、**`tick ≤ 表示中の tick` で絞る**（記録の公開が抜きの追記より先。M2 監査の非必須指摘 1）。
+- 受け入れ: 各操作のスクリーンショット、巻き戻し後に同じ時刻の姿勢がバイト一致。
+- 土台: `run_m1.ps1`（録画・VRAM）、`check_coords.py`、`app_race_check.py`。全周のコースはまだなく L_Spike の 600 m だけ（M4 の前に必要）。
 
 ## APP1 の残り（[PLAN](PLAN.md) の表と受け入れ条件）
 
 - [x] M1 リアルタイム駆動（2026-12-08 合格、Opus 監査 C1〜C7 合格）
-- [ ] M2 レース設定と抜きイベント（最初に `claude/charming-ardinghelli-81ada8` の 023a816c を merge。Opus 監査）
+- [x] M2 レース設定と抜きイベント（2026-12-08 合格、Opus 監査 C1〜C6 合格。補正オンは 600 s の比較でコース外 17 対 5、報告のみ）
 - [ ] M3 計時タワーと再生操作
 - [ ] M4 カメラ 3 種とディレクター v0、手動上書き（前提: 全周のコースを build_scene で作る。L_Spike は 600 m だけ）
 - [ ] M5 見られるアプリ版（パッケージ、Opus 監査）
@@ -32,7 +33,7 @@ G0・M1 は合格（2026-12-08、[結果](docs/app1-results.md)、ブランチ `
 
 - [ ] **仕掛けの途中止まり（[棚卸し Y・Z・Z2 節と末尾](docs/overtaking-inventory.md)）**: AO1・AA2・MM1・MJ1 は実装済み（既定オフ）。行 1・3 は合格（8 本、0.190）。criterion 2 は原因を特定済み。保持系の 7 案と連続上限は、帰属判定と事前の予測確認で採らない（2026-12-08）。**ユーザー決定（2026-12-08）: criterion 2 は既知の制約として先送りし、現実的な2台試験へ進む。** 残りは判断待ち（下）の 2 件。
 
-- [x] **追い抜きの瞬間を demo で見せる（ユーザー依頼 2026-12-07）**: 別セッション demo-pb2 がブランチ `claude/charming-ardinghelli-81ada8`（commit 023a816c）で実装済み。`Pb2Config` と `RaceSession::new_with_config`、`RaceSession::passes()`、sim-wasm の `with_preset`、Web の「次の抜きへ」。cargo test 955 合格、既定 digest 不変、レース12の抜き 17 行がネイティブ・WASM とも一致。**この作業ブランチへは未 merge。APP1 M2 の最初に merge** し、UE と Web 共通のレース設定・抜きイベントの入口にする。
+- [x] **追い抜きの瞬間を demo で見せる（ユーザー依頼 2026-12-07）**: 別セッション demo-pb2 がブランチ `claude/charming-ardinghelli-81ada8`（commit 023a816c）で実装済み。`Pb2Config` と `RaceSession::new_with_config`、`RaceSession::passes()`、sim-wasm の `with_preset`、Web の「次の抜きへ」。cargo test 955 合格、既定 digest 不変、レース12の抜き 17 行がネイティブ・WASM とも一致。APP1 M2 で merge 済み（ee0ce36a）。
 
 ## ユーザーの判断待ち
 
