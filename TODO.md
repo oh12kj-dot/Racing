@@ -1,50 +1,15 @@
 # TODO.md — 現在実行するタスク
 
 更新: 2026-12-08。まず [HANDOFF](HANDOFF.md) を読む。完了した項目は Git（`git show 7d679ff:TODO.md`）。
-現行フェーズは [PLAN.md の APP1](PLAN.md)（UE5 リアルタイム観戦アプリ、Opus 契約 2026-12-08）。順番は G0 → M1 → M2 → M3 → M4 → M5。
+現行フェーズは [PLAN.md の APP1](PLAN.md)（UE5 リアルタイム観戦アプリ、Opus 契約 2026-12-08）。順番は G0（済）→ M1 → M2 → M3 → M4 → M5。
 
-# NEXT SONNET TASK — APP1 G0: UE 5.8 C++ モジュールのツールチェーンゲート
+# NEXT SONNET TASK — APP1 M1: リアルタイム駆動
 
-**目的**: VS2026 の MSVC で、UE 5.8 の C++ ゲームモジュールをエディタ GUI なしでビルドし、`sim_ffi.dll` をリンクする。`-game` 起動で 24 台のレースをリアルタイムに進め、正しい値が読めることを示す（描画への反映は M1）。推論レベル: Sonnet medium。Opus 監査なし。
-
-**作業前**: `git status` と HEAD を記録する。作業ブランチを切る（例: `claude/app1-g0`、分岐元は今の HEAD）。
-
-**触ってよいファイル**:
-- `ue/Source/**`（新規: `RaceSpectator.Target.cs`、`RaceSpectatorEditor.Target.cs`、`RaceSpectator/RaceSpectator.Build.cs`、モジュールの .h/.cpp、`ARaceSpectatorGameMode`）
-- `ue/RaceSpectator.uproject`（`Modules` 欄だけ）
-- `.gitignore`（`ue/Binaries`・`ue/Intermediate`・`ue/Saved` は登録済み。足りないものがあれば追加）
-- `tools/ue_build/**`（新規: `build_app.ps1`、`run_g0.ps1`、`ref_digest.py`）
-- `docs/app1-results.md`（新規、G0 の節）
-- `TODO.md`、`HANDOFF.md`（状態の更新）
-
-**変えてはいけないもの**:
-- `crates/**`（Rust は一切変えない。既存 API だけを使う）。`crates/sim-vehicle/**`・`crates/sim-driver/**` は凍結
-- `ue/Content/**`（.uasset を編集しない。GameMode は URL 引数 `?game=` で指定する）
-- `tools/ue_python/**`、`view-engineering/**`
-- エンジンのインストール先、ユーザー単位や全体の UBT 設定ファイル
-- 新しいソフトのインストール
-
-**手順**:
-1. `cargo build --release -p sim-ffi` で `target/release/sim_ffi.dll` と `sim_ffi.dll.lib` ができ、`crates/sim-ffi/include/sim_ffi.h` があることを確かめる。`sim_race_create` の `arm` の値と、`sim_race_step` の 1 step が 1/240 秒か 1/60 秒かをソースのドキュメントから確かめて記録する。
-2. `Build.cs`: `PublicIncludePaths` に `<repo>/crates/sim-ffi/include`（`ModuleDirectory` からの相対パスで解決）。`PublicAdditionalLibraries` に `sim_ffi.dll.lib`。`PublicDelayLoadDLLs` に `sim_ffi.dll`。`RuntimeDependencies` で `$(BinaryOutputDir)/sim_ffi.dll` へ複写。
-3. `ARaceSpectatorGameMode`:
-   - BeginPlay: `ProjectDir/../assets/tracks/aoyama_ring.track.json`、`.pit.json`、既存の ctypes スモークテスト（`tools/sim_ffi_smoke`）と同じ車両 spec を読み、`sim_race_create` を呼ぶ（seed と arm はスモークテストと同じ）。
-   - Tick: 固定の時間アキュムレータで、実時間 20 秒ぶんを sim に進める（ゲームスレッドでよい。スレッド化は M1）。
-   - 進め終えたら 1 行ずつログに出す: `SIMAPP abi=`、`cars=`、`sim_tick=`、`nan=`（全ボディ姿勢の NaN/Inf 数）、`digest=0x...`（全ボディ姿勢 `SimPose` 配列のバイト列の FNV-1a 64）、`step_ms_per_sim_s=`（sim 1 秒あたりの計算時間）、`class=`（`classification` の先頭 5 台）。
-   - そのあと `sim_race_destroy`、`RequestExit`。失敗コードなら `sim_last_error` をログに出し 0 以外で終了。
-4. `build_app.ps1`: `Engine/Build/BatchFiles/Build.bat RaceSpectatorEditor Win64 Development -Project=<abs>/ue/RaceSpectator.uproject -WaitMutex`。ログは `target/app1/g0_build.log`。コンパイラが選ばれない・失敗するときは `-Compiler=` / `-CompilerVersion=` で 14.44 と 14.51 を順に試す（設定ファイルは書かない）。
-5. `run_g0.ps1`: `UnrealEditor.exe <uproject> /Game/Spike/Maps/L_Spike?game=/Script/RaceSpectator.RaceSpectatorGameMode -game -windowed -ResX=1280 -ResY=720 -nosplash -log -abslog=<abs>/target/app1/g0_run.log`。終了コードと `SIMAPP` の行を抜き出す。
-6. `ref_digest.py`: 同じ DLL を ctypes で呼び、同じ設定・seed・step 数で同じハッシュを出す。
-
-**受け入れ条件**（すべて）:
-- Build.bat の終了コード 0。使われたコンパイラの版をログから記録。
-- `-game` 起動の終了コード 0、クラッシュなし、エディタ GUI 操作なし。
-- ログに `abi`、`cars=24`、`nan=0` があり、`sim_tick` が 20 秒ぶん。
-- `digest` が `ref_digest.py` の出力と一致。
-- `step_ms_per_sim_s` を記録（ゲートではない。M1 の先読み設計の入力）。
-- `docs/app1-results.md` の G0 節に、コマンド・ログのパス・上の値・未検証の事項を書く。自分が変えたファイルだけ個別に指定してコミット。
-
-**不合格時**: 手順 4 の引数固定まで試しても通らなければ止める。UBT のエラー全文、`vswhere` の出力、試した引数を添えて Opus に判定させる。インストールや要件変更は [PLAN APP1 §5](PLAN.md) のとおりユーザー判断。修正するかどうかをユーザーに聞かない。
+G0 は合格（2026-12-08、[結果](docs/app1-results.md#g0-ツールチェーンゲート2026-12-08合格)、ブランチ `claude/app1-g0`）。M1 の内容と受け入れ条件は [PLAN APP1 §1・§3](PLAN.md)。推論レベル: Sonnet high。実装後に Opus 監査 1 回（並行処理・ADR-0007 追記）。
+- 土台: `ue/Source/RaceSpectator/`（G0 の GameMode は `?game=` 指定、DLL は BeginPlay で明示読み込み）。ビルド `tools/ue_build/build_app.ps1`、起動 `tools/ue_build/run_g0.ps1`、参照ハッシュ `tools/ue_build/ref_digest.py`（`--ticks` で 3 分 = 10800 tick）。
+- G0 の実測: sim 1 秒の計算 124.6 ms（ゲームスレッド 1 本、約 8 倍速）→ 先読みワーカー 1 本で 10 秒先読みは約 1.3 秒。
+- 最初に DECISIONS.md の ADR-0007 へ「1 本の専有スレッド専用」の追記（PLAN の注記で承認済み）。
+- 注意: `-game` 起動の初回は約 93 秒の読み込みがある。ゲーム時間は DeltaTime 上限で実時間より遅れることがあるので、M1 の再生時刻は実時間（`FPlatformTime`）基準か DeltaTime 基準かを決めて文書に書く。
 
 ## APP1 の残り（[PLAN](PLAN.md) の表と受け入れ条件）
 
