@@ -242,3 +242,32 @@ pick the smallest k_b in {0.95, 1.0} with T3 |median k10| < 0.5 and |median k20|
 (k10 -4.20, k20 -7.35, the lead travels less) and T2 k20 +0.85. At the Go eval tick the lead model's measured decel is
 median -1.62 at T3 (only 19/89 above the 2.0 keep gate, while the lead's brake input is median 0.51), but 18.8 / 19.8 at
 T2 / hairpin (all kept for 1 s). Per the registration the next step is Opus's per-corner diagnosis.
+
+### Per-corner diagnosis of the bias (Opus; `GTERM`, `target/g6/real_race/term.stdout`)
+Terms per prediction step: the full-brake floor F (`v_cur - a_brake dt`) leads the first ~1 s at every corner, then
+`pace v_mb` (A). Wrong inputs: v_c = `opp.s_dot` is the perception-delayed speed (+5.7 / +1.65 / +6.2 m/s vs the true
+speed at T2 / T3 / hairpin; the snapshot is `preview_delay` = reaction time old, by design), and the modelled pace
+(0.86 / 0.91) is below the effective pace 0.97-0.99. The relative `ds` is *not* stale (ego and lead delayed alike).
+
+### OK2 / OK2' (default off, `OWN_PSF_A` / `OWN_PSF_B`; read-only precheck `psf_pre.stdout`): failed
+| median act - pred [m] | T3 k10 / k20 | T2 k10 / k20 | hairpin k10 / k20 |
+|---|---|---|---|
+| off | +2.15 / +6.71 | -1.56 / +0.85 | -4.20 / -7.35 |
+| (a') extrapolate ds and v | +2.23 / +8.03 | +3.24 / +6.98 | +0.28 / +0.95 |
+| (b) pace 1.0 | +0.13 / -0.24 | -1.80 / -2.43 | unchanged |
+| both | +0.95 / +1.93 | +2.84 / +4.49 | +0.28 / +0.95 |
+Position check failed ((a') puts the lead 11-19 m ahead of the true gap). Second failure of the prediction contract:
+Opus rejected further input corrections.
+
+### Give-up counterfactual (`OWN_CF=1`, `cf.stdout`; reproduces 100% of the give-ups)
+Give-ups that would not fire: (b) 0/88 T3, 0/16 T2, 0/4 hairpin; (v) speed-only extrapolation 46/88, 16/16, 0/4. The
+accurate prediction (b) keeps every give-up; only (v), which is *more optimistic* at T3/T2 (k20 +8.03 / +6.98), removes
+them. Verdict (Opus): prediction error is not the cause; the give-ups are physically right. Interpretation note: the
+registration assumed the variants move toward the actual travel; this premise was not written down - an interpretation
+supplement, not a relaxed criterion.
+
+### Go inventory (`OWN_CF=1`, hindsight = the lead's actual travel from a first pass, `hs2.stdout`; diagnosis only)
+Off reproduces 100% of the Go. Owned in hindsight (m_meet >= 0 and m_apex >= 0) at the Go tick: T3 2/89, T2 4/23,
+hairpin 24/24. Go with (b): T3 0/89, T2 0/23, hairpin 18/24. Median m_meet at Go (off / (b) / hindsight): T3 +2.08 /
+-8.60 / -9.75, T2 +2.36 / -3.24 / -1.86, hairpin +6.28 / +2.52 / +12.33. Verdict A at T3: the T3 Go are false Go
+from the pace error and the give-up is right; these T3 states hold no real ownership chance.
