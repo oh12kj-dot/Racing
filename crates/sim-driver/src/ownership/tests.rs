@@ -133,6 +133,9 @@ fn predict_with(
             opp: &car,
             meet_margin: 0.0,
             lead_kb: K_C,
+            opp_delay_s: 0.0,
+            fix_extrap: false,
+            fix_pace_one: false,
         },
         plan,
     )
@@ -334,6 +337,9 @@ fn predict_lat_m(
             opp: &car,
             meet_margin,
             lead_kb: K_C,
+            opp_delay_s: 0.0,
+            fix_extrap: false,
+            fix_pace_one: false,
         },
         plan,
     )
@@ -423,6 +429,9 @@ fn a_separation_that_falls_below_reach_inside_the_window_is_a_meet() {
         opp: &car,
         meet_margin: 0.0,
         lead_kb: K_C,
+        opp_delay_s: 0.0,
+        fix_extrap: false,
+        fix_pace_one: false,
     };
     let x_ego = EgoLong::new(&inp, OwnPlan::Dive).trajectory(v, OWN_STEPS);
     let x_opp = mirror_trajectory_long(&pred, &fx.track, fx.track.wrap_s(s0 + ds), v, 1.0, K_C, 0.0, OWN_STEPS);

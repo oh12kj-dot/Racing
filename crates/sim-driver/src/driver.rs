@@ -432,7 +432,11 @@ impl Driver {
             perception,
             snapshots: SnapshotBuffer::new(preview_delay),
             yielding: YieldMachine::new(),
-            engagement: EngagementMachine::new(),
+            engagement: {
+                let mut e = EngagementMachine::new();
+                e.set_own_delay_s(preview_delay as f64 * SIM_DT);
+                e
+            },
             pressure: None,
             opp_bound: false,
             last_v_safe: (f64::INFINITY, None),
@@ -1104,6 +1108,9 @@ impl Driver {
                             opp: &opp,
                             meet_margin: 0.0,
                             lead_kb: crate::ownership::K_C,
+                            opp_delay_s: 0.0,
+                            fix_extrap: false,
+                            fix_pace_one: false,
                         },
                         obs.sim_tick,
                     );
@@ -1983,6 +1990,12 @@ impl Driver {
     /// attacker's ownership prediction (`None`: `K_C`, bitwise as before).
     pub fn set_own_lead_kb(&mut self, kb: Option<f64>) {
         self.engagement.set_own_lead_kb(kb);
+    }
+
+    /// Contract OK2' (`docs/overtaking-v3-realistic.md`): in the attacker's ownership prediction,
+    /// (a') extrapolate the perceived lead over the perception delay, (b) pace 1.0. Default off.
+    pub fn set_own_pred_fix(&mut self, extrap: bool, pace_one: bool) {
+        self.engagement.set_own_pred_fix(extrap, pace_one);
     }
 
     /// Contract DI1-B (`docs/overtaking-v3-realistic.md`): a dive Go takes the inside line at the

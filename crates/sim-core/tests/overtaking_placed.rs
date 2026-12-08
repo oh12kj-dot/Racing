@@ -1452,6 +1452,13 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             w.set_own_lead_kb(Some(kb.parse().expect("OWN_KC")));
         }
     }
+    // Contract OK2': `OWN_PSF_A = 1` (a') extrapolation, `OWN_PSF_B = 1` (b) pace 1.0.
+    if cfg.aligned {
+        let (a, b) = (own_env("OWN_PSF_A", "0") == "1", own_env("OWN_PSF_B", "0") == "1");
+        if a || b {
+            w.set_own_pred_fix(a, b);
+        }
+    }
     // Contract DI1-B: `OWN_DI = 1`, a dive Go takes the inside line at the window entry.
     if cfg.aligned && own_env("OWN_DI", "0") == "1" {
         w.set_dive_inside_hold(true);
@@ -1570,7 +1577,7 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     let mut d_hist: Vec<(f64, f64)> = Vec::new();
     let mut d_vl: Vec<f64> = Vec::new();
     let mut d_terms: Option<sim_driver::MirrorTerms> = None;
-    let mut d_gopred: Option<(u64, bool, [f64; 5], [f64; 5], f64, Option<(f64, f64)>, [[f64; 5]; 2])> = None;
+    let mut d_gopred: Option<(u64, bool, [f64; 5], [f64; 5], f64, Option<(f64, f64)>, [[f64; 5]; 4], f64, f64, f64)> = None;
     let mut d_giveup: Option<u64> = None;
     let mut prev_t = [w.vehicles()[0].coord.t, w.vehicles()[1].coord.t];
     let mut d_ret: std::collections::BTreeMap<String, u32> = Default::default();
@@ -1660,7 +1667,8 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
                         let p = if dive { o.dive } else { o.normal }?;
                         d_terms = Some(p.dbg.terms);
                         Some((o.tick, dive, p.dbg.xe_k, p.dbg.xo_k, w.driver(lead).unwrap().last_input().brake,
-                            w.driver(fol).unwrap().lead_model_decel_pace_for_tests(0), p.dbg.xo_kb))
+                            w.driver(fol).unwrap().lead_model_decel_pace_for_tests(0), p.dbg.xo_fix, p.dbg.ext_dds, p.dbg.ds_raw,
+                            w.track().signed_delta_s(w.vehicles()[1].coord.s, w.vehicles()[0].coord.s)))
                     });
                 }
                 if ph == "gave_up" && d_giveup.is_none() {
@@ -1986,18 +1994,19 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
         println!("APX {} gap {:.1} seed {seed} faster {} room {:.2} bumper {:.1} inside {:+.2} dv {:+.2} phase {} ahead {} contacts {}",
             c.name, gap, cfg.faster, a.0, a.1, a.2, a.3, a.4, out.ahead, out.contacts);
     }
-    if let Some((te, dive, xe, xo, brake_l, model, xo_kb)) = d_gopred {
+    if let Some((te, dive, xe, xo, brake_l, model, xo_fix, ext_dds, ds_raw, ds_true)) = d_gopred {
         // Actual travel from the evaluation tick, step `k` = 6 ticks (`hist[tick]` is after the tick).
         let base = d_hist.get(te as usize).copied();
-        let mut line = format!("GOPRED {} seed {} gap {:.2} eval {te} go {:?} giveup {:?} dive {dive} brake_l {brake_l:.2} model {model:?} |",
-            c.name, seed, gap, d_go_tick, d_giveup);
+        let mut line = format!("GOPRED {} seed {} gap {:.2} eval {te} go {:?} giveup {:?} dive {dive} brake_l {brake_l:.2} model {model:?} pos0 {:.3} {:.3} |",
+            c.name, seed, gap, d_go_tick, d_giveup, ds_raw - ds_true, ds_raw + ext_dds - ds_true);
         for (j, &k) in sim_driver::DBG_STEPS.iter().enumerate() {
             let tk = te as usize + 6 * k;
             let act = base.zip(d_hist.get(tk)).map(|(b, h)| (h.0 - b.0, h.1 - b.1));
             let f_ok = d_giveup.is_none_or(|g| (tk as u64) <= g);
-            line += &format!(" k{k} L {:.2}/{:.2}/{:.2}/{} F {:.2}/{}", xo[j], xo_kb[0][j], xo_kb[1][j],
+            line += &format!(" k{k} L {:.2}/{} F {:.2}/{} V {:.2}/{:.2}/{:.2}/{:.2}", xo[j],
                 act.map_or("na".to_owned(), |a| format!("{:.2}", a.0)), xe[j],
-                act.filter(|_| f_ok).map_or("na".to_owned(), |a| format!("{:.2}", a.1)));
+                act.filter(|_| f_ok).map_or("na".to_owned(), |a| format!("{:.2}", a.1)),
+                xo_fix[0][j], xo_fix[1][j], xo_fix[2][j], xo_fix[3][j]);
         }
         println!("{line}");
         // OK1 diagnosis: the prediction's terms per step against the lead's actual speed (step 6 ticks).

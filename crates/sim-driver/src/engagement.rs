@@ -826,6 +826,10 @@ pub(crate) struct EngagementMachine {
     /// Contract OK1: the opponent's mirror braking factor in the ownership prediction (`None`:
     /// [`ownership::K_C`], bitwise as before).
     own_lead_kb: Option<f64>,
+    /// Contract OK2': the driver's perception (preview) delay [s].
+    own_delay_s: f64,
+    /// Contract OK2': (a') extrapolation and (b) pace 1.0 in the ownership prediction (default off).
+    own_fix: (bool, bool),
     /// Overtaking v3 G2: the switch ([`AttackOptions::ownership`]).
     ownership: bool,
     /// The opponent against whom the waivers of a Go attack hold this tick (set by the attack step).
@@ -918,6 +922,8 @@ impl EngagementMachine {
             meet_jump_guard: false,
             dive_inside_hold: false,
             own_lead_kb: None,
+            own_delay_s: 0.0,
+            own_fix: (false, false),
             ownership: false,
             own_waiver: None,
             own_dive: None,
@@ -969,6 +975,16 @@ impl EngagementMachine {
     /// Contract OK1: the opponent's mirror braking factor in the attacker's ownership prediction.
     pub(crate) fn set_own_lead_kb(&mut self, kb: Option<f64>) {
         self.own_lead_kb = kb;
+    }
+
+    /// Contract OK2': the driver's perception delay [s] the (a') extrapolation covers.
+    pub(crate) fn set_own_delay_s(&mut self, d: f64) {
+        self.own_delay_s = d;
+    }
+
+    /// Contract OK2': (a') extrapolation and (b) pace 1.0 in the attacker's ownership prediction.
+    pub(crate) fn set_own_pred_fix(&mut self, extrap: bool, pace_one: bool) {
+        self.own_fix = (extrap, pace_one);
     }
 
     pub(crate) fn set_meet_margin(&mut self, on: bool) {
@@ -1978,6 +1994,9 @@ impl EngagementMachine {
                     opp,
                     meet_margin: self.meet_margin_m(),
                     lead_kb: self.own_lead_kb.unwrap_or(ownership::K_C),
+                    opp_delay_s: self.own_delay_s,
+                    fix_extrap: self.own_fix.0,
+                    fix_pace_one: self.own_fix.1,
                 },
                 OwnPlan::Dive,
             );
@@ -2209,6 +2228,9 @@ impl EngagementMachine {
                     opp,
                     meet_margin: self.meet_margin_m(),
                     lead_kb: self.own_lead_kb.unwrap_or(ownership::K_C),
+                    opp_delay_s: self.own_delay_s,
+                    fix_extrap: self.own_fix.0,
+                    fix_pace_one: self.own_fix.1,
                 },
                 OwnPlan::Dive,
             );
@@ -2358,6 +2380,9 @@ impl EngagementMachine {
             opp,
             meet_margin: self.meet_margin_m(),
             lead_kb: self.own_lead_kb.unwrap_or(ownership::K_C),
+            opp_delay_s: self.own_delay_s,
+            fix_extrap: self.own_fix.0,
+            fix_pace_one: self.own_fix.1,
         };
         let t = ownership::evaluate(&table_and_inp, i.tick);
         // Only the evaluation just before (same opponent, consecutive) is a continuation.

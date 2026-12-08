@@ -175,10 +175,15 @@ pub struct MeetDbg {
     pub xe_k: [f64; 5],
     /// See [`MeetDbg::xe_k`].
     pub xo_k: [f64; 5],
-    /// Telemetry only: [`MeetDbg::xo_k`] with the mirror factor 0.95 and 1.0.
-    pub xo_kb: [[f64; 5]; 2],
     /// Telemetry only: the opponent prediction's terms per step ([`MirrorTerms`]).
     pub terms: MirrorTerms,
+    /// Telemetry only (contract OK2'): [`MeetDbg::xo_k`] from the raw perceived state: off, (a'),
+    /// (b), both.
+    pub xo_fix: [[f64; 5]; 4],
+    /// Telemetry only (contract OK2'): the (a') shift of the opponent's station [m].
+    pub ext_dds: f64,
+    /// Telemetry only (contract OK2'): the raw perceived `ds` of the opponent [m].
+    pub ds_raw: f64,
 }
 
 /// The steps of [`MeetDbg::xe_k`] (0.1 s each).
@@ -261,6 +266,22 @@ pub(crate) struct OwnInput<'a> {
     /// Contract OK1: the mirror braking factor of the opponent's predicted braking ([`K_C`] as
     /// before).
     pub lead_kb: f64,
+    /// Contract OK2': the opponent's perception delay [s] (the ego's preview delay; used by
+    /// [`OwnInput::fix_extrap`] and by the telemetry only).
+    pub opp_delay_s: f64,
+    /// Contract OK2' (a'): extrapolate the perceived opponent over [`OwnInput::opp_delay_s`] with
+    /// its perceived speed and modelled deceleration (default off).
+    pub fix_extrap: bool,
+    /// Contract OK2' (b): the opponent prediction's pace is 1.0 (default off).
+    pub fix_pace_one: bool,
+}
+
+/// Contract OK2' (a'): the perceived opponent `(ds, s_dot)` moved forward by `d` seconds with the
+/// deceleration `a` (braking positive), never below zero speed.
+pub(crate) fn extrapolate_opp(ds: f64, s_dot: f64, a: f64, d: f64) -> (f64, f64) {
+    let v0 = s_dot.max(0.0);
+    let t = if a > 0.0 { d.min(v0 / a) } else { d };
+    (ds + v0 * t - 0.5 * a * t * t, (v0 - a * d).max(0.0))
 }
 
 /// Window after a candidate apex in which no lower reference speed may follow [m]: the profile of a
@@ -502,18 +523,22 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
     let ego_s = track.wrap_s(inp.ego_s);
     let d_apex_ego = apex_distance(track, pred.profile, ego_s)?;
     let v_a = pred.profile.v_at(track.wrap_s(ego_s + d_apex_ego));
-    let d_apex_opp = d_apex_ego - opp.ds;
-    let s_opp = track.wrap_s(ego_s + opp.ds);
+    let decel_opp = pred.model.decel(opp.id);
+    let ext = extrapolate_opp(opp.ds, opp.s_dot, decel_opp, inp.opp_delay_s);
+    let (opp_ds, opp_v) = if inp.fix_extrap { ext } else { (opp.ds, opp.s_dot) };
+    let opp_pace = if inp.fix_pace_one { 1.0 } else { pred.model.pace(opp.id) };
+    let d_apex_opp = d_apex_ego - opp_ds;
+    let s_opp = track.wrap_s(ego_s + opp_ds);
 
     let x_ego = EgoLong::new(inp, plan).trajectory(inp.ego_v, OWN_STEPS);
     let x_opp = mirror_trajectory_long(
         pred,
         track,
         s_opp,
-        opp.s_dot,
-        pred.model.pace(opp.id),
+        opp_v,
+        opp_pace,
         inp.lead_kb,
-        pred.model.decel(opp.id),
+        decel_opp,
         OWN_STEPS,
     );
 
@@ -536,11 +561,11 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
         None
     };
     let reach = inp.ego_half_width + opp_hw + SIDE_CLEARANCE_M;
-    let m_at = |k: usize| thr - (opp.ds + x_opp[k] - x_ego[k]);
+    let m_at = |k: usize| thr - (opp_ds + x_opp[k] - x_ego[k]);
     // Whether the cars are longitudinally inside the window at step `k`, and the separation of
     // the two paths at their own stations there.
     let probe = |k: usize| {
-        let ds = opp.ds + x_opp[k] - x_ego[k];
+        let ds = opp_ds + x_opp[k] - x_ego[k];
         if ds.abs() >= sum_hl + COMPLETE_MARGIN_M {
             return (false, f64::INFINITY);
         }
@@ -638,29 +663,32 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
             };
             let at = |x: &[f64]| DBG_STEPS.map(|j| x.get(j).copied().unwrap_or(f64::NAN));
             let (xe_k, xo_k) = (at(&x_ego), at(&x_opp));
-            // Telemetry only (contract OK1's read-only check): the opponent's travel with k_b 0.95 / 1.0.
-            let alt = |kb: f64| {
+            // Telemetry only (contract OK2' precheck): the opponent's travel from the raw perceived
+            // state with (a') extrapolation, (b) pace 1.0, and both; `ext_dds` is the (a') shift.
+            let alt = |a: bool, b: bool| {
+                let (ds, v) = if a { ext } else { (opp.ds, opp.s_dot) };
                 at(&mirror_trajectory_long(
                     pred,
                     track,
-                    s_opp,
-                    opp.s_dot,
-                    pred.model.pace(opp.id),
-                    kb,
-                    pred.model.decel(opp.id),
+                    track.wrap_s(ego_s + ds),
+                    v,
+                    if b { 1.0 } else { pred.model.pace(opp.id) },
+                    inp.lead_kb,
+                    decel_opp,
                     OWN_STEPS,
                 ))
             };
-            let xo_kb = [alt(0.95), alt(1.0)];
+            let xo_fix = [alt(false, false), alt(true, false), alt(false, true), alt(true, true)];
+            let ext_dds = ext.0 - opp.ds;
             let mut terms: MirrorTerms = [[f64::NAN; 8]; crate::predictive::MIRROR_TERM_STEPS];
             mirror_trajectory_long_terms(
                 pred,
                 track,
                 s_opp,
-                opp.s_dot,
-                pred.model.pace(opp.id),
+                opp_v,
+                opp_pace,
                 inp.lead_kb,
-                pred.model.decel(opp.id),
+                decel_opp,
                 OWN_STEPS,
                 Some(&mut terms),
             );
@@ -683,8 +711,10 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
                         s_entry,
                         xe_k,
                         xo_k,
-                        xo_kb,
                         terms,
+                        xo_fix,
+                        ext_dds,
+                        ds_raw: opp.ds,
                     }
                 }
                 None => MeetDbg {
@@ -696,8 +726,10 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
                     s_entry,
                     xe_k,
                     xo_k,
-                    xo_kb,
                     terms,
+                    xo_fix,
+                    ext_dds,
+                    ds_raw: opp.ds,
                     ..MeetDbg::default()
                 },
             };
@@ -848,6 +880,9 @@ pub(crate) fn defender_eval(ctx: &DefenderCtx<'_>, c: &PerceivedCar) -> G1Eval {
             opp: &me,
             meet_margin: 0.0,
             lead_kb: K_C,
+            opp_delay_s: 0.0,
+            fix_extrap: false,
+            fix_pace_one: false,
         },
         OwnPlan::Dive,
     );
