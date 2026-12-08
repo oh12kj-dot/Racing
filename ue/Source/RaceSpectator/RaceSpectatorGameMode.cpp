@@ -13,8 +13,11 @@
 #include "Engine/Engine.h"
 #include <limits>
 #include "Engine/GameViewportClient.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Components/InputComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "InputCoreTypes.h"
 #include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
@@ -151,6 +154,111 @@ namespace
 		const FVector Loc = SimCoords::ToUeLocation(P.position) + Rot.RotateVector(FVector(0.0, 0.0, -CgHeightM * 100.0));
 		return FTransform(Rot, Loc);
 	}
+
+	constexpr int32 WheelsPerCar = 4;
+	const TCHAR* const WheelSuffixes[WheelsPerCar] = {TEXT("fl"), TEXT("fr"), TEXT("rl"), TEXT("rr")};
+	enum class EWheelPart : uint8 { Tyre, Rim, Disc, Caliper };
+	const TCHAR* const WheelPrefixes[] = {TEXT("tyre"), TEXT("wheel"), TEXT("brake_disc"), TEXT("brake_caliper")};
+
+	struct FWheelPartBinding
+	{
+		int32 Corner;
+		EWheelPart Part;
+		FVector Pivot;
+		double TyreRadiusCm;
+	};
+
+	struct FWheelPlayback
+	{
+		TMap<TWeakObjectPtr<AActor>, FWheelPartBinding> Parts;
+		double HubOffsetCm = 0.0;
+	};
+
+	// Keep each PIE world independent. All access is on the game thread.
+	TMap<TWeakObjectPtr<ARaceSpectatorGameMode>, FWheelPlayback> WheelPlaybackByGameMode;
+
+	void BindWheelParts(const TArray<TWeakObjectPtr<AActor>>& Actors, FWheelPlayback& Playback)
+	{
+		TOptional<FVector> Pivots[WheelsPerCar];
+		double TyreRadiiCm[WheelsPerCar] = {};
+		TMap<TWeakObjectPtr<AActor>, FWheelPartBinding> Parts;
+		for (const TWeakObjectPtr<AActor>& Weak : Actors)
+		{
+			const AStaticMeshActor* Actor = Cast<AStaticMeshActor>(Weak.Get());
+			const UStaticMesh* Mesh = Actor ? Actor->GetStaticMeshComponent()->GetStaticMesh() : nullptr;
+			if (!Mesh)
+			{
+				continue;
+			}
+			const FString Name = Mesh->GetName();
+			for (int32 Corner = 0; Corner < WheelsPerCar; ++Corner)
+			{
+				const FString Suffix = FString(TEXT("_")) + WheelSuffixes[Corner];
+				if (!Name.EndsWith(Suffix))
+				{
+					continue;
+				}
+				const FString Prefix = Name.LeftChop(Suffix.Len());
+				for (int32 Part = 0; Part < UE_ARRAY_COUNT(WheelPrefixes); ++Part)
+				{
+					if (Prefix.Equals(WheelPrefixes[Part]))
+					{
+						const EWheelPart Kind = static_cast<EWheelPart>(Part);
+						Parts.Add(Weak, {Corner, Kind, FVector::ZeroVector, 0.0});
+						if (Kind == EWheelPart::Tyre)
+						{
+							Pivots[Corner] = Mesh->GetBounds().Origin;
+							TyreRadiiCm[Corner] = Mesh->GetBounds().BoxExtent.Z;
+						}
+						break;
+					}
+				}
+				break;
+			}
+		}
+		// All four meshes contain vertices in car space. The tyre bounds locate the common hub.
+		for (const auto& Entry : Parts)
+		{
+			FWheelPartBinding Binding = Entry.Value;
+			if (Pivots[Binding.Corner].IsSet())
+			{
+				Binding.Pivot = Pivots[Binding.Corner].GetValue();
+				Binding.TyreRadiusCm = TyreRadiiCm[Binding.Corner];
+				Playback.Parts.Add(Entry.Key, Binding);
+			}
+		}
+	}
+
+	FQuat CaliperRotation(const FQuat& Body, const FQuat& Wheel)
+	{
+		// Wheel = body * steer about up * spin about the axle. Spin leaves the axle invariant.
+		const FVector AxleInBody = Body.UnrotateVector(Wheel.GetRightVector());
+		const double Steer = FMath::Atan2(-AxleInBody.X, AxleInBody.Y);
+		return Body * FQuat(FVector::UpVector, Steer);
+	}
+
+	FQuat WheelRotation(const FQuat& Caliper, const FQuat& SpinA, const FQuat& SpinB,
+		double Alpha, double SpeedMps, double TyreRadiusCm)
+	{
+		const FQuat Delta = SpinA.Inverse() * SpinB;
+		// The right axis is unchanged by spin. This formula gives the same angle for q and -q.
+		double Angle = FMath::Atan2(2.0 * Delta.Y * Delta.W, FMath::Square(Delta.W) - FMath::Square(Delta.Y));
+		if (TyreRadiusCm > 0.0 && FMath::IsFinite(SpeedMps))
+		{
+			// At 60 Hz an unloaded or fast wheel can turn more than half a revolution per sample.
+			// Use rolling speed to resolve opposite signs. A stopped or slow wheel can skid at speed.
+			const double Expected = SpeedMps * 100.0 / (TyreRadiusCm * SimFrameHz);
+			if (!FMath::IsNearlyZero(Angle) && Angle * Expected < 0.0)
+			{
+				const double OtherArc = Angle + FMath::Sign(Expected) * UE_DOUBLE_TWO_PI;
+				if (FMath::Abs(OtherArc - Expected) < FMath::Abs(Angle - Expected))
+				{
+					Angle = OtherArc;
+				}
+			}
+		}
+		return (Caliper * SpinA * FQuat(FVector::RightVector, Alpha * Angle)).GetNormalized();
+	}
 }
 
 ARaceSpectatorGameMode::ARaceSpectatorGameMode()
@@ -216,6 +324,7 @@ void ARaceSpectatorGameMode::BeginPlay()
 		return;
 	}
 
+	FWheelPlayback& WheelPlayback = WheelPlaybackByGameMode.FindOrAdd(this);
 	{
 		TSharedPtr<FJsonObject> Spec;
 		const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(UTF8_TO_TCHAR(Inputs.SpecJson.c_str()));
@@ -223,10 +332,26 @@ void ARaceSpectatorGameMode::BeginPlay()
 		if (FJsonSerializer::Deserialize(Reader, Spec) && Spec.IsValid() && Spec->TryGetObjectField(TEXT("mass"), Mass))
 		{
 			(*Mass)->TryGetNumberField(TEXT("cg_height"), CgHeightM);
+			const TSharedPtr<FJsonObject>* Dimensions = nullptr;
+			double WheelbaseM = 0.0;
+			double FrontDistribution = 0.5;
+			if (Spec->TryGetObjectField(TEXT("dimensions"), Dimensions)
+				&& (*Dimensions)->TryGetNumberField(TEXT("wheelbase"), WheelbaseM)
+				&& (*Mass)->TryGetNumberField(TEXT("distribution_front"), FrontDistribution))
+			{
+				// Sim hubs are measured from the CG. The meshes put the axles at +/- half the wheelbase.
+				WheelPlayback.HubOffsetCm = (FrontDistribution - 0.5) * WheelbaseM * 100.0;
+			}
 		}
 	}
 
 	FindCarActors();
+	for (const auto& Group : CarActors)
+	{
+		BindWheelParts(Group, WheelPlayback);
+	}
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP wheel parts=%d hub_offset_cm=%.2f"),
+		WheelPlayback.Parts.Num(), WheelPlayback.HubOffsetCm);
 	FlagFrame.Init(-1, SimMaxCars);
 	FlagLaps.Init(0, SimMaxCars);
 	LapsAtFinish.Init(0, SimMaxCars);
@@ -947,6 +1072,7 @@ void ARaceSpectatorGameMode::ApplyPlayback(double Seconds)
 	const double Alpha = FMath::Clamp(FramePos - static_cast<double>(F0), 0.0, 1.0);
 	const FSimFrame& A = Recording->Get(F0);
 	const FSimFrame& B = Recording->Get(F1);
+	const FWheelPlayback* WheelPlayback = WheelPlaybackByGameMode.Find(this);
 
 	const int32 Cars = FMath::Min<int32>(static_cast<int32>(A.CarCount), CarActors.Num());
 	for (int32 C = 0; C < Cars; ++C)
@@ -957,11 +1083,49 @@ void ARaceSpectatorGameMode::ApplyPlayback(double Seconds)
 		const FQuat Rot = FQuat::Slerp(TA.GetRotation(), TB.GetRotation(), Alpha);
 		CarTransforms[C] = FTransform(Rot, Loc);
 		const bool bWithdrawn = A.Status[C].run_state == SIM_RUN_WITHDRAWN;
+		struct FWheelVisualPose
+		{
+			FVector Hub;
+			FQuat Wheel;
+			FQuat Caliper;
+		};
+		TOptional<FWheelVisualPose> WheelPoses[WheelsPerCar];
 		for (const TWeakObjectPtr<AActor>& Weak : CarActors[C])
 		{
 			if (AActor* Actor = Weak.Get())
 			{
-				Actor->SetActorLocationAndRotation(Loc, Rot, false, nullptr, ETeleportType::TeleportPhysics);
+				FVector PartLoc = Loc;
+				FQuat PartRot = Rot;
+				const FWheelPartBinding* Binding = WheelPlayback ? WheelPlayback->Parts.Find(Weak) : nullptr;
+				if (Binding)
+				{
+					TOptional<FWheelVisualPose>& Pose = WheelPoses[Binding->Corner];
+					if (!Pose.IsSet())
+					{
+						const int32 WheelIndex = C * WheelsPerCar + Binding->Corner;
+						const SimPose& WA = A.Wheel[WheelIndex];
+						const SimPose& WB = B.Wheel[WheelIndex];
+						const FQuat WheelA = SimCoords::ToUeRotation(WA.orientation);
+						const FQuat WheelB = SimCoords::ToUeRotation(WB.orientation);
+						const FQuat BodyA = TA.GetRotation();
+						const FQuat BodyB = TB.GetRotation();
+						const FQuat CaliperA = CaliperRotation(BodyA, WheelA);
+						const FQuat CaliperB = CaliperRotation(BodyB, WheelB);
+						const FQuat Caliper = FQuat::Slerp(CaliperA, CaliperB, Alpha);
+						const double SpeedMps = (A.Status[C].speed_mps + B.Status[C].speed_mps) * 0.5;
+						const FVector HubA = SimCoords::ToUeLocation(WA.position) + BodyA.GetForwardVector() * WheelPlayback->HubOffsetCm;
+						const FVector HubB = SimCoords::ToUeLocation(WB.position) + BodyB.GetForwardVector() * WheelPlayback->HubOffsetCm;
+						Pose = FWheelVisualPose{
+							FMath::Lerp(HubA, HubB, Alpha),
+							WheelRotation(Caliper, CaliperA.Inverse() * WheelA, CaliperB.Inverse() * WheelB,
+								Alpha, SpeedMps, Binding->TyreRadiusCm),
+							Caliper};
+					}
+					const FWheelVisualPose& Visual = Pose.GetValue();
+					PartRot = Binding->Part == EWheelPart::Caliper ? Visual.Caliper : Visual.Wheel;
+					PartLoc = Visual.Hub - PartRot.RotateVector(Binding->Pivot * Actor->GetActorScale3D());
+				}
+				Actor->SetActorLocationAndRotation(PartLoc, PartRot, false, nullptr, ETeleportType::TeleportPhysics);
 				Actor->SetActorHiddenInGame(bWithdrawn);
 			}
 		}
@@ -1167,6 +1331,7 @@ void ARaceSpectatorGameMode::ShutdownWorker()
 
 void ARaceSpectatorGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	WheelPlaybackByGameMode.Remove(this);
 	if (Hud && GEngine && GEngine->GameViewport)
 	{
 		GEngine->GameViewport->RemoveViewportWidgetContent(Hud.ToSharedRef());
