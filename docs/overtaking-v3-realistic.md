@@ -356,3 +356,15 @@ Opus: no extrapolation (a cap inside the zone fights the tyre limit, OV1); AF1b 
 by E7. **E7 falsified** (`gf/e7_both_hp.stdout`, registered `gf/e7_registered.txt`): at the lead's deceleration onset
 contact and no-contact episodes are both at equal speed (v_f - v_l -0.08 vs +0.31, a_need 0.00 vs 0.01, bumper 6.5 m);
 the closing builds inside the braking zone. AF1 failure 2 -> Opus reviews offset-only-after-Go.
+
+### Opus review after AF1 failure 2 (2026-12-08)
+AF1 closed (REJECTED after two failures); offset-only-after-Go REJECTED (the offset is universal, E6; the groups are equal
+at the lead's onset, E7). The defect: the follower out-brakes on its attack offset before the ownership decision; the
+No-Go comes after the late braking is committed and dropping back is then infeasible (OV1). Candidate contract BP1 "no
+out-braking before Go": decision deadline at the follower's own brake point (OK3 prediction there), and until Go a
+planner target `v_l_pred + sqrt(2·0.8·max(0, g - 1))` with `v_l_pred` the lead line's reference profile at its
+extrapolated station (switch `BRAKE_WITH_LEAD`, default off; rows: passes >= 45, contacts <= 67 no corner up, hairpin
+No-Go contact episodes <= 11, excursions <= 39, median v_f - v_l at No-Go <= 1.0; then OK3 again). BP1 is the deferred
+braking-battle area and a third contract only for OK3: a phase choice for the user (option 1, recommended: shelve OK3,
+keep "both", go to graphics/app with BP1 first in the advanced overtaking phase; option 2: BP1 now). Record: AF1's
+plain-following branch cut T2 contacts 26 -> 6 at a cost in passes (candidate for the advanced phase).
