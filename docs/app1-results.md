@@ -330,3 +330,11 @@ python -I tools/ue_build/ref_digest.py --setup app --mode frames --ticks 54000 -
 - 監査後の修正（F1・F3）を入れた再パッケージ版で、5 周の通し実行はしていない。5 周では記録の容量が修正前と同じ 54,001 フレームになるので、通しの結果は変わらない。
 - Shipping 構成（今回は Development。`SIMAPP` ログの判定に Development を使う）。
 - M4 の完全なログと動画（`m4_run.log`、`m4_video.mp4`）は、M5 中に設定変更後の確認で `run_m4.ps1` を短く実行したとき上書きされた。M4 の数値は上の M4 節に記録済み。M5 のパッケージ版で、同じ digest とディレクターの数値が再現した。
+
+### 観戦用の版（2026-12-08、ユーザー依頼「実行ファイルクリックで起動して見られるように」）
+- `package_app.ps1 -Config Shipping -Shortcut` で観戦用の版を作り、`dist/RaceSpectator/` に置く（git 管理外、`cargo clean` でも消えない）。デスクトップに「Race Spectator」のショートカットを作り、`README.txt` に操作説明を入れる。検証用の版は従来どおり Development（`target/app1/package_Development`、`run_m5.ps1` が読む）。
+- Shipping にした理由: Development の版では Unreal Trace の制御用ポート（TCP 1985）が開き、初回起動で Windows ファイアウォールの許可ダイアログが出た。これはコンパイル時の設定で、起動引数では止められない。Shipping 版では待ち受けのポートが TCP・UDP とも 0 で、ダイアログも出ないことを確認した。
+- 既定の seed を 1 から 1812594824 に変えた（seed 1 は 5 周で抜きが 1 回、1812594824 は 6 回）。
+- ショートカットから起動すると、全画面で seed 1812594824、5 周の中継が始まる。Shipping でもウィンドウ表示・全画面とも、ゲーム内スクリーンショットは Development と同じ絵になる。
+- 白飛びについて: これまでの動画やデスクトップ取り込み（ffmpeg ddagrab）で白く飛んで見えたのは取り込み側の問題。同じ全画面の実行で、ゲーム内のスクリーンショットは正常で、取り込みは HUD まで含めて全体が白っぽい（HDR のデスクトップを SDR に変換するときのずれと推定。未確定）。M1・M4・M5 の動画の色は実際の表示より明るい。
+- 未検証: Shipping 版のフレーム時間（ログがないため。Development 版で p95 11.3 ms）。Shipping 版で 5 周を最後まで見ること。

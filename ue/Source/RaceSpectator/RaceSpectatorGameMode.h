@@ -109,7 +109,9 @@ private:
 	double PlaySeconds = 0.0;   // race time being shown, seconds since frame 0
 	double RunSeconds = 0.0;    // -SimAppSeconds (0 = no auto exit)
 	double PrerollSeconds = 10.0;
-	uint64 Seed = 1;
+	// The default race when the exe is double-clicked: the APP1 acceptance race (6 passes in 5 laps;
+	// seed 1 has only one). -SimAppSeed= picks another.
+	uint64 Seed = 1812594824;
 	uint32 TotalLaps = 0;
 	double CgHeightM = 0.42;    // read from the vehicle spec; body pose is the CG, the mesh origin is on the ground
 

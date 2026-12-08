@@ -1,7 +1,7 @@
-# APP1 M5: runs the PACKAGED app (target/app1/package, from package_app.ps1) through a whole 5-lap
+# APP1 M5: runs the PACKAGED app (target/app1/package_Development, from package_app.ps1 -Config Development) through a whole 5-lap
 # race at x1, records the window with ffmpeg (ddagrab), samples VRAM with nvidia-smi and prints the
 # SIMAPP evidence (digest, frame times, director). Same flow as run_m4.ps1 / run_m1.ps1.
-# -Stub launches Windows/RaceSpectator.exe (the launcher a user double-clicks) instead of the real
+# -Stub launches RaceSpectator.exe (the launcher a user double-clicks) instead of the real
 # binary; the launcher starts a child process, so the window/exit code are then not tracked.
 param(
     [int]$Seed = 1812594824,
@@ -17,7 +17,7 @@ param(
 
 $Repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $OutDir = Join-Path $Repo "target\app1"
-$Pkg = Join-Path $OutDir "package\Windows"
+$Pkg = Join-Path $OutDir "package_Development\Windows"
 $Log = Join-Path $OutDir "$($Tag)_run.log"
 $Video = Join-Path $OutDir "$($Tag)_video.mp4"
 $VramCsv = Join-Path $OutDir "$($Tag)_vram.csv"

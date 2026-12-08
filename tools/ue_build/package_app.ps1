@@ -11,22 +11,27 @@
 #   3. cargo build --release -p sim-ffi   (sim_ffi.dll / sim_ffi.dll.lib; rebuild after any sim
 #        change, this script packages whatever DLL is in target/release)
 #   4. this script (it builds the RaceSpectator game target itself)
-# Output: target/app1/package/Windows/RaceSpectator.exe. Double-click it: a 5-lap race starts
-# (-SimAppSeed=<n> / -SimAppLaps=<1..50> optional). The folder target/app1/package/Windows is
+# Output: target/app1/package_<Config>/Windows. -Config Development (default) is the test build
+# (run_m5.ps1 reads its SIMAPP log lines). -Config Shipping is the viewer build: no log, and no
+# Unreal Trace control listener on TCP 1985 (the Development build's listener makes Windows
+# Firewall ask for network access on first start). It is mirrored to dist/RaceSpectator (outside
+# target/, so cargo clean keeps it). Double-click RaceSpectator.exe: a 5-lap race starts
+# (-SimAppSeed=<n> / -SimAppLaps=<1..50> optional); README.txt lists the controls. The folder is
 # self-contained and can be copied elsewhere. The sim inputs are copied to
-# Windows/RaceSpectator/SimAssets (read by SimAssetsDir()); the log is
-# Windows/RaceSpectator/Saved/Logs/RaceSpectator.log.
+# RaceSpectator/SimAssets (read by SimAssetsDir()); the log is RaceSpectator/Saved/Logs/RaceSpectator.log.
+# -Shortcut also puts a "Race Spectator" shortcut on the desktop.
 param(
     [string]$EngineDir = "C:\Program Files\Epic Games\UE_5.8",
-    [string]$Config = "Development"
+    [string]$Config = "Development",
+    [switch]$Shortcut
 )
 
 $Repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $Uproject = Join-Path $Repo "ue\RaceSpectator.uproject"
 $OutDir = Join-Path $Repo "target\app1"
-$Archive = Join-Path $OutDir "package"
+$Archive = Join-Path $OutDir "package_$Config"
 New-Item -ItemType Directory -Force $OutDir | Out-Null
-$Log = Join-Path $OutDir "m5_package.log"
+$Log = Join-Path $OutDir "m5_package_$Config.log"
 
 foreach ($F in @("target\release\sim_ffi.dll", "target\release\sim_ffi.dll.lib")) {
     if (-not (Test-Path (Join-Path $Repo $F))) {
@@ -64,7 +69,30 @@ if (-not (Test-Path $Dll)) {
     Write-Error "sim_ffi.dll was not staged at $Dll"
     exit 3
 }
-$Exe = Join-Path $Archive "Windows\RaceSpectator.exe"
-$Size = (Get-ChildItem -Recurse (Join-Path $Archive "Windows") | Measure-Object -Sum Length).Sum
+# The viewer's copy (Shipping only). /MIR keeps it identical to the archive (its own Saved/ logs survive: /XD).
+if ($Config -ne "Shipping") {
+    $Exe = Join-Path $Archive "Windows\RaceSpectator.exe"
+    $Size = (Get-ChildItem -Recurse (Join-Path $Archive "Windows") | Measure-Object -Sum Length).Sum
+    Write-Output ("package exit=0 exe={0} size_mb={1:N0} log={2}" -f $Exe, ($Size / 1MB), $Log)
+    exit 0
+}
+$Dist = Join-Path $Repo "dist\RaceSpectator"
+New-Item -ItemType Directory -Force $Dist | Out-Null
+& robocopy (Join-Path $Archive "Windows") $Dist /MIR /XD Saved /NFL /NDL /NJH /NJS /NP | Out-Null
+if ($LASTEXITCODE -ge 8) {
+    Write-Error "robocopy to $Dist failed ($LASTEXITCODE)"
+    exit 4
+}
+Copy-Item (Join-Path $PSScriptRoot "package_readme.txt") (Join-Path $Dist "README.txt") -Force
+$Exe = Join-Path $Dist "RaceSpectator.exe"
+if ($Shortcut) {
+    $Wsh = New-Object -ComObject WScript.Shell
+    $Lnk = $Wsh.CreateShortcut((Join-Path ([Environment]::GetFolderPath("Desktop")) "Race Spectator.lnk"))
+    $Lnk.TargetPath = $Exe
+    $Lnk.WorkingDirectory = $Dist
+    $Lnk.Save()
+    Write-Output "shortcut: $($Lnk.FullName)"
+}
+$Size = (Get-ChildItem -Recurse $Dist | Measure-Object -Sum Length).Sum
 Write-Output ("package exit=0 exe={0} size_mb={1:N0} log={2}" -f $Exe, ($Size / 1MB), $Log)
 exit 0

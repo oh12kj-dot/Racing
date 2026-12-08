@@ -27,3 +27,5 @@ __pycache__/
 /ue/Content/
 # BuildCookRun file-open-order logs (APP1 M5 package_app.ps1)
 /ue/Build/
+# APP1 viewer package (package_app.ps1)
+/dist/
