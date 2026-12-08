@@ -316,3 +316,16 @@ decision - a partial-overlap zone (1-2 m offset next to the lead) that no contro
 contacts after > 0.3 s of partial overlap with bumper gap < 1.5 m), registered before reading; then one contract
 "partial-overlap following and return" (switch, default off); then OK3 again. If that contract fails twice or OK3 a third
 time, re-review whether the pre-decision partial offset (`attack_offset`) should exist.
+
+### E1-E3 evidence (read-only, registered in `gf/e123_registered.txt`)
+- E1 hairpin No-Go/give-up return: episodes 78 -> 88; contacts per episode 0.359 -> 0.477 (+33 %, just past the +-30 %
+  falsifier), but runs with a contact per episode 0.256 -> 0.261 (same); the rise is repeat contacts in a run. No-Go
+  decided at the same place (130 vs 128 m before the apex, bumper 5.1 vs 4.5 m). First return: bumper median 1.2 m,
+  < 1 m in about half. Example: the lead moves laterally into the follower holding its offset (`lead_conceding`).
+- E2 T3 (5 contacts): prediction not confirmed. From t-0.5 s the follower is 2-3 m/s above `vsafe` with brake only
+  0.28-0.45; the used gap (C-d1+C-d2) is 1-1.5 m below the true bumper gap under hard braking (second-order delay
+  residual, d 0.35 s) and goes negative. The bound is conservative; the speed tracking does not follow it.
+  vf > vsafe + 1 in the last 0.5 s: T2 8/13, T3 4/7, hairpin 13/46 (OK3+both).
+- E3 partial overlap (|dt| < 2.2 m, bumper < 1.5 m, > 0.3 s) before contact: T3 71 %, hairpin 80 %, T2 15 % -> one
+  contract. Pending: Opus contract "partial-overlap following and return" ((i) standoff, (ii) return gate, (iii) a
+  pedal response to a v_safe overshoot?) - the request was cut off by the usage limit.
