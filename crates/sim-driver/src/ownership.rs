@@ -42,7 +42,7 @@ pub const K_C: f64 = 0.9;
 /// Longest time the prediction looks ahead [s].
 pub const OWN_HORIZON_S: f64 = 10.0;
 /// Steps over the horizon.
-const OWN_STEPS: usize = (OWN_HORIZON_S / PREDICT_STEP_S + 0.5) as usize;
+pub(crate) const OWN_STEPS: usize = (OWN_HORIZON_S / PREDICT_STEP_S + 0.5) as usize;
 /// Apex speed [m/s] above which the prediction needs no correction (Amendment 1 of
 /// `docs/overtaking-v3-g2.md`).
 pub const OWN_CORR_V_REF_MPS: f64 = 30.0;
@@ -210,8 +210,9 @@ pub struct OwnTelemetry {
     /// The same braking as hard as the car can from now (the point-of-no-return predicate).
     pub full: Option<Ownership>,
     /// Telemetry only (give-up counterfactual, [`OwnInput::cf_telemetry`]): the Normal and Dive
-    /// predictions with (b) pace 1.0, then with (v) the speed-only extrapolation.
-    pub cf: [Option<Ownership>; 4],
+    /// predictions with (b) pace 1.0, then with (v) the speed-only extrapolation, then with the
+    /// hindsight travel ([`OwnInput::hindsight`]; `None` without it).
+    pub cf: [Option<Ownership>; 6],
 }
 
 /// The ego's plan in the prediction.
@@ -282,6 +283,11 @@ pub(crate) struct OwnInput<'a> {
     pub extrap_speed_only: bool,
     /// Telemetry only: [`evaluate`] also fills [`OwnTelemetry::cf`] (default off).
     pub cf_telemetry: bool,
+    /// Telemetry only: the opponent's travel replacing its prediction (`OWN_STEPS + 1` steps).
+    pub opp_x: Option<&'a [f64]>,
+    /// Telemetry only (Go inventory): the opponent's actual travel from this tick, for
+    /// [`OwnTelemetry::cf`]'s hindsight entries. Diagnosis only: it is the true future.
+    pub hindsight: Option<&'a [f64]>,
 }
 
 /// Contract OK2' (a'): the perceived opponent `(ds, s_dot)` moved forward by `d` seconds with the
@@ -543,16 +549,19 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
     let s_opp = track.wrap_s(ego_s + opp_ds);
 
     let x_ego = EgoLong::new(inp, plan).trajectory(inp.ego_v, OWN_STEPS);
-    let x_opp = mirror_trajectory_long(
-        pred,
-        track,
-        s_opp,
-        opp_v,
-        opp_pace,
-        inp.lead_kb,
-        decel_opp,
-        OWN_STEPS,
-    );
+    let x_opp = match inp.opp_x {
+        Some(x) => x.to_vec(),
+        None => mirror_trajectory_long(
+            pred,
+            track,
+            s_opp,
+            opp_v,
+            opp_pace,
+            inp.lead_kb,
+            decel_opp,
+            OWN_STEPS,
+        ),
+    };
 
     let (opp_hl, opp_hw) = projected_half_extents(opp.half_length, opp.half_width, opp.yaw_rel);
     let sum_hl = inp.ego_half_length + opp_hl;
@@ -768,14 +777,18 @@ pub(crate) fn evaluate(inp: &OwnInput<'_>, tick: u64) -> OwnTelemetry {
         cf: if inp.cf_telemetry {
             let b = OwnInput { fix_pace_one: true, cf_telemetry: false, ..*inp };
             let v = OwnInput { fix_extrap: true, extrap_speed_only: true, cf_telemetry: false, ..*inp };
+            let h = OwnInput { opp_x: inp.hindsight, cf_telemetry: false, ..*inp };
+            let hs = |plan| inp.hindsight.and_then(|_| ownership_prediction(&h, plan));
             [
                 ownership_prediction(&b, OwnPlan::Normal),
                 ownership_prediction(&b, OwnPlan::Dive),
                 ownership_prediction(&v, OwnPlan::Normal),
                 ownership_prediction(&v, OwnPlan::Dive),
+                hs(OwnPlan::Normal),
+                hs(OwnPlan::Dive),
             ]
         } else {
-            [None; 4]
+            [None; 6]
         },
     }
 }
@@ -909,6 +922,8 @@ pub(crate) fn defender_eval(ctx: &DefenderCtx<'_>, c: &PerceivedCar) -> G1Eval {
             fix_pace_one: false,
             extrap_speed_only: false,
             cf_telemetry: false,
+            opp_x: None,
+            hindsight: None,
         },
         OwnPlan::Dive,
     );

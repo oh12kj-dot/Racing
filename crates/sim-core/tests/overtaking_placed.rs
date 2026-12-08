@@ -1463,6 +1463,16 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     if cfg.aligned && own_env("OWN_CF", "0") == "1" {
         w.set_own_cf(true);
     }
+    // Go inventory (diagnosis only): `OWN_HS_W = dir` writes the lead's progress per tick,
+    // `OWN_HS_R = dir` feeds it back to the follower as the hindsight of the same run.
+    let hs_key = format!("{}_{seed}_{gap}_{}_{}_{ownership}", c.name, cfg.lead_dv, cfg.faster);
+    let hs_r = own_env("OWN_HS_R", "");
+    if !hs_r.is_empty() {
+        if let Ok(txt) = std::fs::read_to_string(format!("{hs_r}/{hs_key}.txt")) {
+            let v: Vec<f64> = txt.lines().map(|l| l.parse().expect("hs")).collect();
+            w.driver_mut_for_tests(VehicleId(1)).unwrap().set_own_hindsight_for_tests(Some(std::sync::Arc::new(v)));
+        }
+    }
     // Contract DI1-B: `OWN_DI = 1`, a dive Go takes the inside line at the window entry.
     if cfg.aligned && own_env("OWN_DI", "0") == "1" {
         w.set_dive_inside_hold(true);
@@ -1581,6 +1591,7 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     let mut d_hist: Vec<(f64, f64)> = Vec::new();
     let mut d_vl: Vec<f64> = Vec::new();
     let mut d_cf: [Option<u64>; 3] = [None; 3];
+    let (mut d_cfm_go, mut d_cfm_gu) = ([None; 3], [None; 3]);
     let mut d_terms: Option<sim_driver::MirrorTerms> = None;
     let mut d_gopred: Option<(u64, bool, [f64; 5], [f64; 5], f64, Option<(f64, f64)>, [[f64; 5]; 4], f64, f64, f64)> = None;
     let mut d_giveup: Option<u64> = None;
@@ -1674,6 +1685,7 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             if ph != d_phase {
                 if ph.starts_with("go") && d_go_tick.is_none() {
                     d_go_tick = Some(tick);
+                    d_cfm_go = st.own_cf_m;
                     let dive = ph == "go_dive";
                     d_gopred = st.ownership.and_then(|o| {
                         let p = if dive { o.dive } else { o.normal }?;
@@ -1685,6 +1697,7 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
                 }
                 if ph == "gave_up" && d_giveup.is_none() {
                     d_giveup = Some(tick);
+                    d_cfm_gu = st.own_cf_gu;
                 }
                 dlog.push(format!(
                     "  t{tick} PHASE {d_phase}->{ph} lead_rel_apex {rel:.0} bumper {:.1} lat {lat:.1} M {:+.2} v_l {:.1} v_f {:.1} brake_l {:.2} brake_f {:.2} dec {} pred {}",
@@ -2006,6 +2019,12 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
         println!("APX {} gap {:.1} seed {seed} faster {} room {:.2} bumper {:.1} inside {:+.2} dv {:+.2} phase {} ahead {} contacts {}",
             c.name, gap, cfg.faster, a.0, a.1, a.2, a.3, a.4, out.ahead, out.contacts);
     }
+    let hs_w = own_env("OWN_HS_W", "");
+    if !hs_w.is_empty() && diag {
+        let txt: String = d_hist.iter().map(|h| format!("{}
+", h.0)).collect();
+        std::fs::write(format!("{hs_w}/{hs_key}.txt"), txt).expect("hs write");
+    }
     if let Some((te, dive, xe, xo, brake_l, model, xo_fix, ext_dds, ds_raw, ds_true)) = d_gopred {
         // Actual travel from the evaluation tick, step `k` = 6 ticks (`hist[tick]` is after the tick).
         let base = d_hist.get(te as usize).copied();
@@ -2021,8 +2040,9 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
                 xo_fix[0][j], xo_fix[1][j], xo_fix[2][j], xo_fix[3][j]);
         }
         println!("{line}");
-        println!("GCF {} seed {} gap {:.2} go {:?} giveup {:?} off {:?} b {:?} v {:?}", c.name, seed, gap,
-            d_go_tick, d_giveup, d_cf[0], d_cf[1], d_cf[2]);
+        let fm = |m: [Option<(bool, f64, f64)>; 3]| m.map(|x| x.map_or("na".to_owned(), |(g, a, b)| format!("{}:{a:.2}:{b:.2}", u8::from(g)))).join(",");
+        println!("GCF {} seed {} gap {:.2} go {:?} giveup {:?} off {:?} b {:?} v {:?} mgo {} mgu {}", c.name, seed, gap,
+            d_go_tick, d_giveup, d_cf[0], d_cf[1], d_cf[2], fm(d_cfm_go), fm(d_cfm_gu));
         // OK1 diagnosis: the prediction's terms per step against the lead's actual speed (step 6 ticks).
         if let Some(tm) = d_terms {
             let te = te as usize;

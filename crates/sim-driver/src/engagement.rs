@@ -375,6 +375,11 @@ pub struct EngagementStatus {
     pub own_phase: Option<OwnPhase>,
     /// Telemetry only: the give-up condition this tick, as is, with (b), with (v).
     pub own_cf_lost: [bool; 3],
+    /// Telemetry only (Go inventory): per prediction (as is, (b), hindsight) whether the Go
+    /// condition holds and `(m_meet, m_apex)` of the plan in use.
+    pub own_cf_m: [Option<(bool, f64, f64)>; 3],
+    /// Telemetry only: the same `M` at the give-up check of a Go (flag unused).
+    pub own_cf_gu: [Option<(bool, f64, f64)>; 3],
     /// Overtaking v3 G2: the Dive plan's `(m_meet, m_apex)` of the latest Position check (the set-up
     /// commit), refused or not.
     pub own_position: Option<(f64, f64)>,
@@ -836,6 +841,13 @@ pub(crate) struct EngagementMachine {
     own_cf: bool,
     /// Telemetry only: the give-up condition this tick, as is, with (b), with (v).
     own_cf_lost: [bool; 3],
+    /// Telemetry only (Go inventory): the opponent's actual unwrapped progress per tick.
+    own_hs: Option<std::sync::Arc<Vec<f64>>>,
+    /// Telemetry only (Go inventory): per prediction (as is, (b), hindsight) whether the Go
+    /// condition holds and `(m_meet, m_apex)` of the plan in use; set while deciding or in a Go.
+    own_cf_m: [Option<(bool, f64, f64)>; 3],
+    /// Telemetry only: the same `M` at the give-up check of a Go (flag unused).
+    own_cf_gu: [Option<(bool, f64, f64)>; 3],
     /// Overtaking v3 G2: the switch ([`AttackOptions::ownership`]).
     ownership: bool,
     /// The opponent against whom the waivers of a Go attack hold this tick (set by the attack step).
@@ -932,6 +944,9 @@ impl EngagementMachine {
             own_fix: (false, false),
             own_cf: false,
             own_cf_lost: [false; 3],
+            own_hs: None,
+            own_cf_m: [None; 3],
+            own_cf_gu: [None; 3],
             ownership: false,
             own_waiver: None,
             own_dive: None,
@@ -998,6 +1013,11 @@ impl EngagementMachine {
     /// Telemetry only: the give-up counterfactual of the ownership prediction.
     pub(crate) fn set_own_cf(&mut self, on: bool) {
         self.own_cf = on;
+    }
+
+    /// Telemetry only (Go inventory): the opponent's actual unwrapped progress per tick.
+    pub(crate) fn set_own_hindsight(&mut self, hs: Option<std::sync::Arc<Vec<f64>>>) {
+        self.own_hs = hs;
     }
 
     pub(crate) fn set_meet_margin(&mut self, on: bool) {
@@ -1155,6 +1175,8 @@ impl EngagementMachine {
             ownership: self.own_last,
             own_phase: self.attack.map(|a| a.own),
             own_cf_lost: self.own_cf_lost,
+            own_cf_m: self.own_cf_m,
+            own_cf_gu: self.own_cf_gu,
             own_position: self.own_position,
             dive_brake_scale: self.own_dive,
             conceding: self.g1_active,
@@ -2013,6 +2035,8 @@ impl EngagementMachine {
                     fix_pace_one: self.own_fix.1,
                     extrap_speed_only: false,
                     cf_telemetry: self.own_cf,
+                    opp_x: None,
+                    hindsight: None,
                 },
                 OwnPlan::Dive,
             );
@@ -2249,6 +2273,8 @@ impl EngagementMachine {
                     fix_pace_one: self.own_fix.1,
                     extrap_speed_only: false,
                     cf_telemetry: self.own_cf,
+                    opp_x: None,
+                    hindsight: None,
                 },
                 OwnPlan::Dive,
             );
@@ -2385,6 +2411,12 @@ impl EngagementMachine {
                 return t;
             }
         }
+        let hs_x: Option<Vec<f64>> = self.own_hs.as_ref().map(|h| {
+            let t0 = i.tick as usize;
+            let at = |j: usize| h.get(j).copied().or_else(|| h.last().copied()).unwrap_or(0.0);
+            let base = at(t0);
+            (0..=ownership::OWN_STEPS).map(|k| at(t0 + 6 * k) - base).collect()
+        });
         let table_and_inp = OwnInput {
             track: i.track,
             corridor: env.corridor,
@@ -2403,6 +2435,8 @@ impl EngagementMachine {
             fix_pace_one: self.own_fix.1,
             extrap_speed_only: false,
             cf_telemetry: self.own_cf,
+            opp_x: None,
+            hindsight: hs_x.as_deref(),
         };
         let t = ownership::evaluate(&table_and_inp, i.tick);
         // Only the evaluation just before (same opponent, consecutive) is a continuation.
@@ -2537,6 +2571,17 @@ impl EngagementMachine {
                         o.is_some_and(|o| o.at_least(z * o.sigma))
                     };
                     let a = ownership::apex_station(track, i.speed_profile, s);
+                    if self.own_cf {
+                        // Telemetry only: the Go condition with each prediction, and M of the plan
+                        // the decision as is takes (Normal if it meets, else Dive).
+                        let dive_used = !meets(t.normal);
+                        let row = |n: Option<ownership::Ownership>, d: Option<ownership::Ownership>| {
+                            let o = if dive_used { d } else { n };
+                            o.map(|o| (a.is_some() && (meets(n) || meets(d)), o.m_meet, o.m_apex))
+                                .or(Some((a.is_some() && (meets(n) || meets(d)), f64::NAN, f64::NAN)))
+                        };
+                        self.own_cf_m = [row(t.normal, t.dive), row(t.cf[0], t.cf[1]), row(t.cf[4], t.cf[5])];
+                    }
                     st.own = match a {
                         Some(s_a) if meets(t.normal) => OwnPhase::Go { dive: false, s_a },
                         Some(s_a) if meets(t.dive) => OwnPhase::Go { dive: true, s_a },
@@ -2602,6 +2647,11 @@ impl EngagementMachine {
                                 && plan.is_none_or(|o| (!jumped && o.m_meet < 0.0) || o.m_apex < 0.0)
                         };
                         self.own_cf_lost = [lost, cf_lost(0), cf_lost(2)];
+                        let m = |o: Option<ownership::Ownership>| {
+                            Some((false, o.map_or(f64::NAN, |o| o.m_meet), o.map_or(f64::NAN, |o| o.m_apex)))
+                        };
+                        let d = usize::from(dive);
+                        self.own_cf_gu = [m(plan), m(t.cf[d]), m(t.cf[4 + d])];
                     }
                     if ds > 0.0
                         && jumped

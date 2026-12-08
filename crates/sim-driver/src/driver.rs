@@ -1113,6 +1113,8 @@ impl Driver {
                             fix_pace_one: false,
                             extrap_speed_only: false,
                             cf_telemetry: false,
+                            opp_x: None,
+                            hindsight: None,
                         },
                         obs.sim_tick,
                     );
@@ -2004,6 +2006,12 @@ impl Driver {
     /// the engagement status). Default off.
     pub fn set_own_cf(&mut self, on: bool) {
         self.engagement.set_own_cf(on);
+    }
+
+    /// Telemetry only (Go inventory): the opponent's actual unwrapped progress per tick, read
+    /// by the hindsight entries of the give-up / Go counterfactual. Diagnosis only.
+    pub fn set_own_hindsight_for_tests(&mut self, hs: Option<std::sync::Arc<Vec<f64>>>) {
+        self.engagement.set_own_hindsight(hs);
     }
 
     /// Contract DI1-B (`docs/overtaking-v3-realistic.md`): a dive Go takes the inside line at the

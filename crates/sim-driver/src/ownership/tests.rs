@@ -138,6 +138,8 @@ fn predict_with(
             fix_pace_one: false,
             extrap_speed_only: false,
             cf_telemetry: false,
+            opp_x: None,
+            hindsight: None,
         },
         plan,
     )
@@ -344,6 +346,8 @@ fn predict_lat_m(
             fix_pace_one: false,
             extrap_speed_only: false,
             cf_telemetry: false,
+            opp_x: None,
+            hindsight: None,
         },
         plan,
     )
@@ -438,6 +442,8 @@ fn a_separation_that_falls_below_reach_inside_the_window_is_a_meet() {
         fix_pace_one: false,
         extrap_speed_only: false,
         cf_telemetry: false,
+        opp_x: None,
+        hindsight: None,
     };
     let x_ego = EgoLong::new(&inp, OwnPlan::Dive).trajectory(v, OWN_STEPS);
     let x_opp = mirror_trajectory_long(&pred, &fx.track, fx.track.wrap_s(s0 + ds), v, 1.0, K_C, 0.0, OWN_STEPS);
