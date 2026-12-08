@@ -200,9 +200,18 @@ export function buildPitLane(strip, boxes) {
  * レース時間 X 分へ、計算の先端へ。タイムラインのクリックでも移動する。
  * 移動は RaceReplay.seek（記録のどこを見るか）だけで、計算には触れない。
  */
+/** 抜きの何 tick 前へ移動するか（4 s。並びかけから見えるように）。 */
+export const PASS_LEAD_TICKS = 240;
+
 export class Timeline {
-  constructor(parent, replay) {
+  /**
+   * setup: { preset: 'default' | 'pb2', race: 1..12 | null }（いまのレースの設定。表示と作り直し用）。
+   * onPass(pass): 抜きへ移動したときに呼ぶ（車の選択など）。
+   */
+  constructor(parent, replay, { setup = { preset: 'default', race: null }, onPass = null } = {}) {
     this.replay = replay;
+    this.onPass = onPass;
+    this.passShown = -1;
     this.root = document.createElement('div');
     this.root.id = 'timeline';
     this.root.innerHTML = `
@@ -215,6 +224,22 @@ export class Timeline {
         <button data-act="edge">計算の先端へ</button>
         <input data-act="min" type="number" min="0" max="60" step="1" value="25" />分<button data-act="go">へ</button>
       </div>
+      <div class="tl-row">
+        設定 <select data-role="preset">
+          <option value="default">既定（全部オフ）</option>
+          <option value="pb2">PB2 現行: AO1+AA2+MM1+MJ1 オン</option>
+        </select>
+        レース <select data-role="race">
+          <option value="">既定の種</option>
+          ${[...Array(12).keys()].map((k) => `<option value="${k + 1}">6C ${k + 1}${k + 1 >= 7 ? '（混成）' : ''}</option>`).join('')}
+        </select>
+        <button data-act="rebuild">作り直す</button>
+      </div>
+      <div class="tl-row">
+        抜き <select data-role="passes"><option value="">（まだない）</option></select>
+        <button data-act="pass">へ</button>
+        <button data-act="nextpass">次の抜きへ</button>
+      </div>
       <div class="tl-bar"><div class="tl-done"></div><div class="tl-cur"></div></div>
       <div class="tl-info"></div>`;
     parent.appendChild(this.root);
@@ -223,7 +248,17 @@ export class Timeline {
     this.info = this.root.querySelector('.tl-info');
     this.pauseBtn = this.root.querySelector('[data-act="pause"]');
     this.minInput = this.root.querySelector('[data-act="min"]');
+    this.presetSel = this.root.querySelector('[data-role="preset"]');
+    this.raceSel = this.root.querySelector('[data-role="race"]');
+    this.passSel = this.root.querySelector('[data-role="passes"]');
+    this.presetSel.value = setup.preset;
+    this.raceSel.value = setup.race ? String(setup.race) : '';
     this.message = '';
+    // select の操作はクリックの act に渡さない（data-act を持たない）。キーも全体へ渡さない。
+    for (const el of [this.presetSel, this.raceSel, this.passSel]) {
+      el.addEventListener('keydown', (ev) => ev.stopPropagation());
+    }
+    this.passSel.addEventListener('change', () => this.act('pass'));
     this.root.addEventListener('click', (ev) => {
       const act = ev.target.dataset?.act;
       if (act) this.act(act);
@@ -237,6 +272,31 @@ export class Timeline {
       ev.stopPropagation();
       if (ev.key === 'Enter') this.act('go');
     });
+  }
+
+  /** 抜きの 4 s 前へ移動し、抜いた車を選ぶ。 */
+  goPass(p) {
+    this.replay.seek(Math.max(0, p.tick - PASS_LEAD_TICKS));
+    this.replay.paused = false;
+    if (this.onPass) this.onPass(p);
+  }
+
+  /** 抜きの一覧を、計算済みの抜きに合わせる。 */
+  updatePasses() {
+    const passes = this.replay.passes;
+    if (passes.length === this.passShown) return;
+    const g = this.greenTick();
+    const keep = this.passSel.value;
+    this.passSel.innerHTML = passes.length
+      ? passes
+          .map(
+            (p, k) =>
+              `<option value="${k}">${fmtClock((p.tick - g) / 60)} #${p.car + 1} が #${p.opp >= 0 ? p.opp + 1 : '?'} を抜く（tick ${p.tick}）</option>`
+          )
+          .join('')
+      : '<option value="">（まだない）</option>';
+    if (keep !== '' && Number(keep) < passes.length) this.passSel.value = keep;
+    this.passShown = passes.length;
   }
 
   greenTick() {
@@ -264,6 +324,31 @@ export class Timeline {
       case 'edge':
         r.seek(r.edge);
         break;
+      case 'rebuild': {
+        // 設定を URL に入れて読み直す（計算は最初からやり直し）。
+        const q = new URLSearchParams(window.location.search);
+        q.set('preset', this.presetSel.value);
+        if (this.raceSel.value) {
+          q.set('race', this.raceSel.value);
+          q.delete('seed');
+        } else q.delete('race');
+        window.location.search = q.toString();
+        break;
+      }
+      case 'pass': {
+        const k = Number(this.passSel.value);
+        if (this.passSel.value !== '' && r.passes[k]) this.goPass(r.passes[k]);
+        break;
+      }
+      case 'nextpass': {
+        // 見ている時刻より後に終わる最初の抜き（移動直後に同じ抜きを選ばないよう、移動先より後）。
+        const k = r.passes.findIndex((p) => p.tick - PASS_LEAD_TICKS > r.viewTick + 1);
+        if (k >= 0) {
+          this.passSel.value = String(k);
+          this.goPass(r.passes[k]);
+        } else this.message = 'まだ計算した範囲に次の抜きがない';
+        break;
+      }
       case 'go': {
         const m = Number(this.minInput.value);
         if (Number.isFinite(m)) r.seek(g + m * 3600);
@@ -307,6 +392,7 @@ export class Timeline {
     this.done.style.width = `${(100 * r.edge) / end}%`;
     this.cur.style.left = `${(100 * Math.min(r.viewTick, end)) / end}%`;
     this.pauseBtn.textContent = r.paused ? '▶' : '❚❚';
+    this.updatePasses();
     const t = (k) => fmtClock((k - g) / 60);
     const ti = r.meta.threadInfo ?? { threads: 1 };
     const speed =
@@ -355,6 +441,8 @@ export const TOWER_CSS = `
 #timeline { position:absolute; bottom:80px; left:8px; width:min(760px, calc(100% - 320px)); padding:6px 8px;
   background:rgba(0,0,0,0.78); border:1px solid #333c46; pointer-events:auto; }
 #timeline .tl-row { display:flex; flex-wrap:wrap; gap:4px; align-items:center; }
+#timeline .tl-row + .tl-row { margin-top:4px; }
+#timeline select { font:inherit; color:#dfe4ea; background:#1b2027; border:1px solid #444e59; max-width:360px; }
 #timeline button, #timeline input { font:inherit; color:#dfe4ea; background:#1b2027;
   border:1px solid #444e59; padding:1px 6px; cursor:pointer; }
 #timeline input { width:44px; cursor:text; }

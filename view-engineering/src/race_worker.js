@@ -39,7 +39,7 @@ async function createRace(m) {
     try {
       const t = await loadThreaded(want);
       WasmRace = t.mod.WasmRace;
-      const r = new WasmRace(m.trackJson, m.specText, m.pitText, BigInt(m.seed), m.arm);
+      const r = newRace(m);
       const n = r.enable_threads(want);
       // 全ワーカーが走り始めるまで最初の step を出さない（プールの契約）。
       await Promise.all(t.ready);
@@ -54,7 +54,21 @@ async function createRace(m) {
   const mod = await import('../pkg/sim_wasm.js');
   await mod.default();
   WasmRace = mod.WasmRace;
-  return new WasmRace(m.trackJson, m.specText, m.pitText, BigInt(m.seed), m.arm);
+  return newRace(m);
+}
+
+// PB2 のレースの設定（sim_session::Pb2Config）。preset 0 は既定（全部オフ、new と同じレース）、
+// 1 は PB2 現行（AO1 + AA2 + MM1 + MJ1 オン）。mixed は 4 車種の混成フィールド。
+function newRace(m) {
+  return WasmRace.with_preset(
+    m.trackJson,
+    m.specText,
+    m.pitText,
+    BigInt(m.seed),
+    m.arm,
+    m.preset ?? 0,
+    Boolean(m.mixed)
+  );
 }
 
 // 記録の間隔 [sim tick]。姿勢は 10 Hz、タイミングは 2 Hz。
@@ -76,6 +90,8 @@ let statuses = [];
 let statusTicks = [];
 let lastPost = 0;
 let digestAt = new Map();
+// 送った抜き（RaceSession::passes）の数。
+let passesSent = 0;
 const tickTimes = [];
 
 function recordFrame() {
@@ -117,6 +133,9 @@ function flush(force) {
   while (tickTimes.length > 20) tickTimes.shift();
   const [t0, k0] = tickTimes[0];
   const rate = now > t0 ? ((race.sim_tick() - k0) * 1000) / (now - t0) : 0;
+  // 新しく記録された抜き [tick, car, 抜かれた車] x k（読み出しのみ）。
+  const passes = race.passes_from(passesSent);
+  passesSent = race.pass_count();
   self.postMessage(
     {
       type: 'batch',
@@ -126,6 +145,7 @@ function flush(force) {
       statuses: sbuf,
       computed: race.sim_tick(),
       rate,
+      passes,
     },
     [fbuf.buffer, sbuf.buffer]
   );
