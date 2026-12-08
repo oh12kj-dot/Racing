@@ -69,18 +69,58 @@ bool FSimWorker::RecordFrame(SimRace* Race)
 	F->ClassCount = Written;
 
 	Recording.Publish();
+	return ReadPasses(Race);
+}
+
+bool FSimWorker::ReadPasses(SimRace* Race)
+{
+	if (PassScratch.Num() == 0)
+	{
+		PassScratch.SetNumZeroed(256);
+	}
+	uint32 Written = 0;
+	for (;;)
+	{
+		const int32 Rc = sim_race_passes(Race, PassScratch.GetData(), static_cast<uint32>(PassScratch.Num()), &Written);
+		if (Rc != SIM_OK) { SetError(TEXT("sim_race_passes"), Rc); return false; }
+		if (Written < static_cast<uint32>(PassScratch.Num()))
+		{
+			break;
+		}
+		PassScratch.SetNumZeroed(PassScratch.Num() * 2); // full: there may be more, read again
+	}
+	FScopeLock Lock(&PassLock);
+	for (int32 I = Passes.Num(); I < static_cast<int32>(Written); ++I)
+	{
+		Passes.Add(PassScratch[I]);
+	}
 	return true;
+}
+
+void FSimWorker::CopyPasses(int32 From, TArray<SimPassEvent>& Out) const
+{
+	FScopeLock Lock(&PassLock);
+	for (int32 I = FMath::Max(0, From); I < Passes.Num(); ++I)
+	{
+		Out.Add(Passes[I]);
+	}
+}
+
+int32 FSimWorker::NumPasses() const
+{
+	FScopeLock Lock(&PassLock);
+	return Passes.Num();
 }
 
 uint32 FSimWorker::Run()
 {
 	Abi = sim_ffi_abi_version();
 	SimRace* Race = nullptr;
-	const int32 Rc = sim_race_create(Inputs.TrackJson.c_str(), Inputs.SpecJson.c_str(), Inputs.PitJson.c_str(),
-		Inputs.Seed, Inputs.Arm, &Race);
+	const int32 Rc = sim_race_create_with_setup(Inputs.TrackJson.c_str(), Inputs.SpecJson.c_str(), Inputs.PitJson.c_str(),
+		&Inputs.Setup, &Race);
 	if (Rc != SIM_OK)
 	{
-		SetError(TEXT("sim_race_create"), Rc);
+		SetError(TEXT("sim_race_create_with_setup"), Rc);
 		return 1;
 	}
 	if (sim_race_vehicle_count(Race) > static_cast<uint32>(SimMaxCars))

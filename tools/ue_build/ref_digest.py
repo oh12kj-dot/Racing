@@ -9,7 +9,12 @@ after the given number of sim ticks (60 Hz). The UE log line `SIMAPP digest=` mu
 --mode frames (M1): hash of the body poses of every frame 0..ticks in order (frame 0 is the
 state right after creation), the same bytes the UE recording hashes (`SIMAPP digest=`).
 
-Usage: python -I tools/ue_build/ref_digest.py [--ticks 1200] [--mode final|frames] [--seed 1] [--arm 1] [--dll ...]
+--setup create (G0/M1): sim_race_create(seed, arm). --setup app (M2): sim_race_create_with_setup
+with the app's race (preset pb2_current, mixed, following-gap fix on, 5 laps; override with
+--preset/--mixed/--follow-gap/--laps), the same as the UE game mode's defaults. With
+--passes the completed passes (sim_race_passes) are printed as `REF pass tick= car= opp=`.
+
+Usage: python -I tools/ue_build/ref_digest.py [--ticks 1200] [--mode final|frames] [--setup create|app] [--seed 1] [--arm 1] [--dll ...]
 """
 from __future__ import annotations
 
@@ -36,6 +41,22 @@ class SimRaceClock(Structure):
     ]
 
 
+class SimRaceSetup(Structure):
+    _fields_ = [
+        ("preset", c_uint32),
+        ("mixed", c_uint32),
+        ("follow_gap_dr", c_uint32),
+        ("follow_gap_geom", c_uint32),
+        ("seed", c_uint64),
+        ("arm", c_uint32),
+        ("total_laps", c_uint32),
+    ]
+
+
+class SimPassEvent(Structure):
+    _fields_ = [("tick", c_uint64), ("car", c_uint32), ("opponent", c_int32)]
+
+
 def fnv1a64(data: bytes) -> int:
     h = 0xCBF29CE484222325
     for b in data:
@@ -51,12 +72,22 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--arm", type=int, default=1)
     ap.add_argument("--mode", choices=["final", "frames"], default="final")
+    ap.add_argument("--setup", choices=["create", "app"], default="create")
+    ap.add_argument("--preset", type=int, default=1)
+    ap.add_argument("--mixed", type=int, default=1)
+    ap.add_argument("--follow-gap", type=int, default=1)
+    ap.add_argument("--laps", type=int, default=5)
+    ap.add_argument("--passes", action="store_true")
     ap.add_argument("--chunk", type=int, default=7, help="ticks per sim_race_step call (result must not depend on it)")
     a = ap.parse_args()
 
     lib = ctypes.CDLL(str(a.dll))
     lib.sim_race_create.argtypes = [c_char_p, c_char_p, c_char_p, c_uint64, c_uint32, POINTER(c_void_p)]
     lib.sim_race_create.restype = c_int32
+    lib.sim_race_create_with_setup.argtypes = [c_char_p, c_char_p, c_char_p, POINTER(SimRaceSetup), POINTER(c_void_p)]
+    lib.sim_race_create_with_setup.restype = c_int32
+    lib.sim_race_passes.argtypes = [c_void_p, POINTER(SimPassEvent), c_uint32, POINTER(c_uint32)]
+    lib.sim_race_passes.restype = c_int32
     lib.sim_race_step.argtypes = [c_void_p, c_uint32]
     lib.sim_race_step.restype = c_int32
     lib.sim_race_vehicle_count.argtypes = [c_void_p]
@@ -76,9 +107,13 @@ def main() -> int:
     pit = (assets / "tracks" / "aoyama_ring.pit.json").read_bytes()
 
     race = c_void_p()
-    rc = lib.sim_race_create(track, spec, pit, a.seed, a.arm, byref(race))
+    if a.setup == "app":
+        st = SimRaceSetup(a.preset, a.mixed, a.follow_gap, a.follow_gap, a.seed, a.arm, a.laps)
+        rc = lib.sim_race_create_with_setup(track, spec, pit, byref(st), byref(race))
+    else:
+        rc = lib.sim_race_create(track, spec, pit, a.seed, a.arm, byref(race))
     if rc != 0:
-        print(f"sim_race_create rc={rc} err={lib.sim_last_error()!r}")
+        print(f"create ({a.setup}) rc={rc} err={lib.sim_last_error()!r}")
         return 1
     cars = lib.sim_race_vehicle_count(race)
     poses = (SimPose * cars)()
@@ -125,6 +160,14 @@ def main() -> int:
         print(f"REF nan={nan}")
         if a.mode == "frames":
             print(f"REF frames_hashed={a.ticks + 1}")
+        if a.passes:
+            cap = 4096
+            buf = (SimPassEvent * cap)()
+            got = c_uint32()
+            lib.sim_race_passes(race, buf, cap, byref(got))
+            for i in range(got.value):
+                print(f"REF pass tick={buf[i].tick} car={buf[i].car} opp={buf[i].opponent}")
+            print(f"REF passes={got.value}")
         print(f"REF digest=0x{h:016x}")
     finally:
         lib.sim_race_destroy(race)

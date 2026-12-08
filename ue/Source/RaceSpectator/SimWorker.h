@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "HAL/CriticalSection.h"
 #include "HAL/Runnable.h"
 #include "SimRecording.h"
 #include <atomic>
@@ -14,15 +15,15 @@ struct FSimRaceInputs
 	std::string TrackJson;
 	std::string SpecJson;
 	std::string PitJson;
-	uint64 Seed = 1;
-	uint32 Arm = SIM_ARM_ALL;
+	SimRaceSetup Setup{};
 };
 
 /**
  * The only thread that touches the SimRace handle (ADR-0007 addendum, APP1): it creates the
- * race, steps it one 60 Hz tick at a time as fast as it can, appends every frame (frame 0 is
- * the state right after creation) to the recording and destroys the race before it returns.
- * Nothing flows back from the renderer into the sim.
+ * race with `sim_race_create_with_setup`, steps it one 60 Hz tick at a time as fast as it can,
+ * appends every frame (frame 0 is the state right after creation) to the recording, copies new
+ * completed passes into a mutex-guarded list and destroys the race before it returns. Nothing
+ * flows back from the renderer into the sim.
  */
 class FSimWorker : public FRunnable
 {
@@ -43,12 +44,17 @@ public:
 	double GetComputeSeconds() const { return ComputeSeconds; }
 	uint32 GetAbi() const { return Abi; }
 
+	/** Any thread. Copies the completed passes recorded so far (oldest first) from index From on. */
+	void CopyPasses(int32 From, TArray<SimPassEvent>& Out) const;
+	int32 NumPasses() const;
+
 	// FRunnable
 	virtual uint32 Run() override;
 	virtual void Stop() override { bStopRequested.store(true, std::memory_order_release); }
 
 private:
 	bool RecordFrame(SimRace* Race);
+	bool ReadPasses(SimRace* Race);
 	void SetError(const FString& What, int32 Code);
 
 	FSimRaceInputs Inputs;
@@ -60,4 +66,8 @@ private:
 	FString Error; // written by the worker before bFailed/bFinished is released
 	double ComputeSeconds = 0.0;
 	uint32 Abi = 0;
+
+	TArray<SimPassEvent> PassScratch; // worker-private read buffer
+	mutable FCriticalSection PassLock;
+	TArray<SimPassEvent> Passes; // guarded by PassLock
 };

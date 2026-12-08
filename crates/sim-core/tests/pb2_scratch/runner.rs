@@ -1826,6 +1826,15 @@ pub fn run(opts: &RunOptions) -> RunResult {
     if std::env::var("PB2_PITRETURN").as_deref() == Ok("1") {
         world.set_pit_return_check_enabled(true);
     }
+    // Safety bound contract C-d1/C-d2 (APP1 M2 comparison): `FOLLOW_GAP_DR = 1` / `FOLLOW_GAP_GEOM = 1`,
+    // the same names and the same place as `sim_session::Pb2Config::apply`.
+    {
+        let dr = std::env::var("FOLLOW_GAP_DR").as_deref() == Ok("1");
+        let geom = std::env::var("FOLLOW_GAP_GEOM").as_deref() == Ok("1");
+        if dr || geom {
+            world.set_follow_gap_fix(dr, geom);
+        }
+    }
     // Overtaking v3 step 1 (exploration only): `PB2_PHOLD = 1` turns the Pressure hold on
     // (docs/overtaking-v3-step1.md section 5).
     if std::env::var("PB2_PHOLD").as_deref() == Ok("1") {

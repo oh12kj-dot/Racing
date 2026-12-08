@@ -428,8 +428,8 @@ pub mod ffi {
 
     /// オペークハンドル。UE5 側は中身を見ず、ポインタとして受け渡すだけ。
     ///
-    /// **`Sync` ではない**（ゲームスレッド専用。ADR-0007 が明記）。複数スレッドから
-    /// 同時に同じハンドルへアクセスしてはならない。
+    /// **`Sync` ではない**（1 本の専有スレッド専用。ADR-0007 とその APP1 追記）。生成から破棄まで
+    /// 同じ 1 本のスレッドだけが触ること。複数スレッドから同じハンドルへアクセスしてはならない。
     pub struct SimWorld {
         inner: WorldHandle,
     }
@@ -744,7 +744,8 @@ pub mod ffi {
     // ------------------------------------------------------------------------------------
 
     /// ABI 版。旧ヘッダ（`sim_world_*` のみ）は暗黙の 1。Phase 6D で `sim_race_*` を足して 2。
-    pub const SIM_FFI_ABI_VERSION: u32 = 2;
+    /// APP1 M2 で `sim_race_create_with_setup` と `sim_race_passes` を足して 3。
+    pub const SIM_FFI_ABI_VERSION: u32 = 3;
     /// ステータスコード: ピットレーン定義 JSON が不正。
     pub const SIM_ERR_PIT: i32 = -9;
 
@@ -793,13 +794,93 @@ pub mod ffi {
     /// `sim_race_create` の `arm`: 偶数番の車。
     pub const SIM_ARM_EVEN: u32 = 3;
 
+    /// `SimRaceSetup::preset`: 既定（[`sim_race_create`] と同じ。追い抜きの仕掛けなし）。
+    pub const SIM_PRESET_DEFAULT: u32 = 0;
+    /// `SimRaceSetup::preset`: `Pb2Config::pb2_current`（AO1・AA2・MM1・MJ1 ほか）。
+    pub const SIM_PRESET_PB2_CURRENT: u32 = 1;
+    /// `SimRaceSetup::total_laps` の 0: 周回数の上限なし（[`sim_race_create`] と同じ）。
+    pub const SIM_LAPS_UNLIMITED: u32 = 0;
+
+    /// レース設定（APP1 PLAN §1-8）。真偽値は 0 / 1 の `u32`（それ以外は引数エラー）。
+    /// パディングなしの 32 バイト。
+    #[repr(C)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct SimRaceSetup {
+        /// `SIM_PRESET_*`。
+        pub preset: u32,
+        /// 4 車種の混走（`Pb2Config::mixed`）。0 なら全車が渡した spec。
+        pub mixed: u32,
+        /// 追従ギャップ補正 C-d1（認知遅れ）。
+        pub follow_gap_dr: u32,
+        /// 追従ギャップ補正 C-d2（曲率と自車ヨー）。
+        pub follow_gap_geom: u32,
+        /// レース乱数種。
+        pub seed: u64,
+        /// `SIM_ARM_*`。
+        pub arm: u32,
+        /// 周回数。首位がこの周回を終えるとレースは Finished（全車は走り続け、抜きの記録は止まる）。
+        /// [`SIM_LAPS_UNLIMITED`] は上限なし。
+        pub total_laps: u32,
+    }
+
+    /// 完了した追い抜き 1 件（`RaceSession::passes()` の 1 行）。
+    #[repr(C)]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct SimPassEvent {
+        /// 抜きが確定した sim tick（60 Hz）。
+        pub tick: u64,
+        /// 抜いた車（`VehicleId`）。
+        pub car: u32,
+        /// 抜かれた車。-1 は不明。
+        pub opponent: i32,
+    }
+
+    impl From<sim_session::PassEvent> for SimPassEvent {
+        fn from(p: sim_session::PassEvent) -> Self {
+            SimPassEvent {
+                tick: p.tick,
+                car: p.car as u32,
+                opponent: p.opponent.map_or(-1, |o| o as i32),
+            }
+        }
+    }
+
+    /// `SimRaceSetup` を `Pb2Config` と arm に読み替える（不正値は文字列のエラー）。
+    fn config_from_setup(
+        setup: &SimRaceSetup,
+    ) -> Result<(sim_session::Pb2Config, sim_session::StrategyArm), String> {
+        let flag = |name: &str, v: u32| -> Result<bool, String> {
+            match v {
+                0 => Ok(false),
+                1 => Ok(true),
+                _ => Err(format!("{name} must be 0 or 1, got {v}")),
+            }
+        };
+        let mixed = flag("mixed", setup.mixed)?;
+        let mut config = match setup.preset {
+            SIM_PRESET_DEFAULT => sim_session::Pb2Config { mixed, ..Default::default() },
+            SIM_PRESET_PB2_CURRENT => sim_session::Pb2Config::pb2_current(mixed),
+            p => return Err(format!("unknown preset {p}")),
+        };
+        config.follow_gap_dr = flag("follow_gap_dr", setup.follow_gap_dr)?;
+        config.follow_gap_geom = flag("follow_gap_geom", setup.follow_gap_geom)?;
+        config.total_laps = match setup.total_laps {
+            SIM_LAPS_UNLIMITED => sim_session::UNLIMITED_LAPS,
+            n => n,
+        };
+        let arm = sim_session::StrategyArm::from_code(setup.arm)
+            .ok_or_else(|| format!("unknown arm {}", setup.arm))?;
+        Ok((config, arm))
+    }
+
     /// ABI 版を返す（[`SIM_FFI_ABI_VERSION`]）。
     #[no_mangle]
     pub extern "C" fn sim_ffi_abi_version() -> u32 {
         SIM_FFI_ABI_VERSION
     }
 
-    /// レースセッションのオペークハンドル。**`Sync` ではない**（ゲームスレッド専用）。
+    /// レースセッションのオペークハンドル。**`Sync` ではない**（1 本の専有スレッド専用。
+    /// 生成から破棄まで同じスレッドだけが触る。ADR-0007 の APP1 追記）。
     pub struct SimRace {
         inner: sim_session::RaceSession,
     }
@@ -1100,6 +1181,86 @@ pub mod ffi {
         copy_to_buffer(order, out, cap, written)
     }
 
+    /// 設定付きでレースセッションを構築する（APP1 PLAN §1-8）。`setup` の既定値
+    /// （preset 0・mixed 0・補正 0・total_laps 0）は [`sim_race_create`] とビット一致。
+    ///
+    /// # Safety
+    /// `track_json` / `vehicle_spec_json` / `pit_json` は有効な NUL 終端 C 文字列。
+    /// `setup` は読み取り可能な `SimRaceSetup` 1 個分。`out` は書き込み可能な `*mut SimRace` 1 個分。
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_create_with_setup(
+        track_json: *const c_char,
+        vehicle_spec_json: *const c_char,
+        pit_json: *const c_char,
+        setup: *const SimRaceSetup,
+        out: *mut *mut SimRace,
+    ) -> i32 {
+        if out.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_OUTPUT;
+        }
+        if setup.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_INVALID_ARGUMENT;
+        }
+        // SAFETY: 呼び出し側契約により読み取り可能な POD。
+        let setup = unsafe { ptr::read(setup) };
+        let (track_ptr, spec_ptr, pit_ptr) = (track_json, vehicle_spec_json, pit_json);
+        let result = catch_unwind(AssertUnwindSafe(
+            || -> Result<sim_session::RaceSession, (i32, String)> {
+                let (config, arm) =
+                    config_from_setup(&setup).map_err(|e| (SIM_ERR_INVALID_ARGUMENT, e))?;
+                // SAFETY: 呼び出し側契約により有効な NUL 終端文字列。
+                let t = unsafe { str_from_c(track_ptr) }
+                    .map_err(|e| (SIM_ERR_INVALID_ARGUMENT, e.to_string()))?;
+                let s = unsafe { str_from_c(spec_ptr) }
+                    .map_err(|e| (SIM_ERR_INVALID_ARGUMENT, e.to_string()))?;
+                let p = unsafe { str_from_c(pit_ptr) }
+                    .map_err(|e| (SIM_ERR_INVALID_ARGUMENT, e.to_string()))?;
+                sim_session::RaceSession::new_with_config(t, s, p, setup.seed, arm, &config)
+                    .map_err(|e| (race_code_for(&e), e.to_string()))
+            },
+        ));
+        match result {
+            Ok(Ok(session)) => {
+                let boxed = Box::new(SimRace { inner: session });
+                // SAFETY: `out` の非 null は上で確認済み。
+                unsafe { ptr::write(out, Box::into_raw(boxed)) };
+                SIM_OK
+            }
+            Ok(Err((code, msg))) => {
+                set_last_error(msg);
+                code
+            }
+            Err(payload) => {
+                set_last_error(panic_message(payload));
+                SIM_ERR_PANIC
+            }
+        }
+    }
+
+    /// 完了した追い抜きを古い順に `out` へ書く（[`sim_world_body_poses`] と同じ `cap` / `written` の
+    /// 契約）。`written == cap` なら続きがある可能性があるので、より大きな `cap` で呼び直す。
+    ///
+    /// # Safety
+    /// `race` は有効なハンドル。`out` は `cap` 個分の `SimPassEvent` を書き込める領域
+    /// （`cap > 0` の場合）。`written` は null でなければ `u32` 1 個分の書き込み可能領域。
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_passes(
+        race: *const SimRace,
+        out: *mut SimPassEvent,
+        cap: u32,
+        written: *mut u32,
+    ) -> i32 {
+        if race.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_HANDLE;
+        }
+        // SAFETY: 呼び出し側契約により有効なポインタ。
+        let passes: Vec<sim_session::PassEvent> = unsafe { &*race }.inner.passes().to_vec();
+        copy_to_buffer(passes, out, cap, written)
+    }
+
     /// レースセッションを破棄する（null なら何もしない）。
     ///
     /// # Safety
@@ -1116,7 +1277,10 @@ pub mod ffi {
     }
 }
 
-pub use ffi::{SimCarStatus, SimCarTelemetry, SimPose, SimRace, SimRaceClock, SimWorld};
+pub use ffi::{
+    SimCarStatus, SimCarTelemetry, SimPassEvent, SimPose, SimRace, SimRaceClock, SimRaceSetup,
+    SimWorld,
+};
 
 // テストは `ffi` の unsafe extern "C" 関数を直接呼ぶ（DLL を経由しない rlib 境界テスト）。
 // 呼び出し側の契約（ポインタの有効性等）を満たしていることは各テストが保証する。
@@ -1355,7 +1519,7 @@ mod race_tests {
     #[test]
     fn abi_version_matches_constant() {
         assert_eq!(sim_ffi_abi_version(), SIM_FFI_ABI_VERSION);
-        assert_eq!(SIM_FFI_ABI_VERSION, 2);
+        assert_eq!(SIM_FFI_ABI_VERSION, 3);
     }
 
     #[test]
@@ -1417,6 +1581,133 @@ mod race_tests {
 
         unsafe { sim_race_destroy(race) };
         unsafe { sim_race_destroy(ptr::null_mut()) };
+    }
+
+    fn cstrings() -> (CString, CString, CString) {
+        (CString::new(AOYAMA).unwrap(), CString::new(SPEC).unwrap(), CString::new(PIT).unwrap())
+    }
+
+    fn setup(preset: u32, mixed: u32, dr: u32, geom: u32, seed: u64, total_laps: u32) -> SimRaceSetup {
+        SimRaceSetup { preset, mixed, follow_gap_dr: dr, follow_gap_geom: geom, seed, arm: SIM_ARM_ALL, total_laps }
+    }
+
+    fn body_bytes(race: *mut SimRace) -> Vec<u8> {
+        let pose = SimPose { position: [0.0; 3], orientation: [0.0; 4] };
+        let mut bodies = vec![pose; 24];
+        let mut written = 0u32;
+        assert_eq!(unsafe { sim_race_body_poses(race, bodies.as_mut_ptr(), 24, &mut written) }, SIM_OK);
+        assert_eq!(written, 24);
+        bodies.iter().flat_map(|p| p.position.iter().chain(p.orientation.iter()).flat_map(|x| x.to_le_bytes())).collect()
+    }
+
+    fn read_passes(race: *mut SimRace) -> Vec<SimPassEvent> {
+        let mut cap = 1u32;
+        loop {
+            let mut buf = vec![SimPassEvent { tick: 0, car: 0, opponent: 0 }; cap as usize];
+            let mut written = 0u32;
+            assert_eq!(unsafe { sim_race_passes(race, buf.as_mut_ptr(), cap, &mut written) }, SIM_OK);
+            if written < cap {
+                buf.truncate(written as usize);
+                return buf;
+            }
+            cap *= 2;
+        }
+    }
+
+    #[test]
+    fn setup_struct_is_32_bytes_without_padding() {
+        assert_eq!(std::mem::size_of::<SimRaceSetup>(), 32);
+        assert_eq!(std::mem::size_of::<SimPassEvent>(), 16);
+    }
+
+    /// The default setup is the old `sim_race_create`, bit for bit.
+    #[test]
+    fn default_setup_matches_sim_race_create() {
+        let (t, s, p) = cstrings();
+        let seed = 0x6C0A_0051;
+        let mut old: *mut SimRace = ptr::null_mut();
+        let mut new: *mut SimRace = ptr::null_mut();
+        assert_eq!(unsafe { sim_race_create(t.as_ptr(), s.as_ptr(), p.as_ptr(), seed, SIM_ARM_ALL, &mut old) }, SIM_OK);
+        let st = setup(SIM_PRESET_DEFAULT, 0, 0, 0, seed, SIM_LAPS_UNLIMITED);
+        assert_eq!(unsafe { sim_race_create_with_setup(t.as_ptr(), s.as_ptr(), p.as_ptr(), &st, &mut new) }, SIM_OK);
+        for _ in 0..4 {
+            assert_eq!(unsafe { sim_race_step(old, 300) }, SIM_OK);
+            assert_eq!(unsafe { sim_race_step(new, 300) }, SIM_OK);
+            assert_eq!(body_bytes(old), body_bytes(new));
+        }
+        unsafe { sim_race_destroy(old) };
+        unsafe { sim_race_destroy(new) };
+    }
+
+    #[test]
+    fn setup_rejects_bad_values() {
+        let (t, s, p) = cstrings();
+        let mut race: *mut SimRace = ptr::null_mut();
+        for bad in [
+            setup(9, 0, 0, 0, 1, 0),
+            setup(0, 2, 0, 0, 1, 0),
+            setup(1, 0, 3, 0, 1, 0),
+            setup(1, 0, 0, 7, 1, 0),
+            SimRaceSetup { arm: 9, ..setup(0, 0, 0, 0, 1, 0) },
+        ] {
+            let rc = unsafe { sim_race_create_with_setup(t.as_ptr(), s.as_ptr(), p.as_ptr(), &bad, &mut race) };
+            assert_eq!(rc, SIM_ERR_INVALID_ARGUMENT, "{bad:?}");
+            assert!(race.is_null());
+        }
+        let rc = unsafe { sim_race_create_with_setup(t.as_ptr(), s.as_ptr(), p.as_ptr(), ptr::null(), &mut race) };
+        assert_eq!(rc, SIM_ERR_INVALID_ARGUMENT);
+        let ok = setup(0, 0, 0, 0, 1, 0);
+        let rc = unsafe { sim_race_create_with_setup(t.as_ptr(), s.as_ptr(), p.as_ptr(), &ok, ptr::null_mut()) };
+        assert_eq!(rc, SIM_ERR_NULL_OUTPUT);
+        assert_eq!(unsafe { sim_race_passes(ptr::null(), ptr::null_mut(), 0, ptr::null_mut()) }, SIM_ERR_NULL_HANDLE);
+    }
+
+    /// The setup through the FFI builds the same race as `RaceSession::new_with_config` with
+    /// `config`, and `sim_race_passes` returns the session's `passes()` rows.
+    fn ffi_passes_match_session(st: SimRaceSetup, config: sim_session::Pb2Config, ticks: u32) -> Vec<SimPassEvent> {
+        let (t, s, p) = cstrings();
+        let mut race: *mut SimRace = ptr::null_mut();
+        assert_eq!(unsafe { sim_race_create_with_setup(t.as_ptr(), s.as_ptr(), p.as_ptr(), &st, &mut race) }, SIM_OK);
+        let mut session = sim_session::RaceSession::new_with_config(
+            AOYAMA, SPEC, PIT, st.seed, sim_session::StrategyArm::All, &config,
+        )
+        .unwrap();
+        assert_eq!(unsafe { sim_race_step(race, ticks) }, SIM_OK);
+        session.step(ticks);
+        let want: Vec<SimPassEvent> = session.passes().iter().map(|&e| e.into()).collect();
+        assert_eq!(read_passes(race), want);
+        if !want.is_empty() {
+            // A smaller cap writes the oldest rows only.
+            let mut written = 0u32;
+            let mut one = [SimPassEvent { tick: 0, car: 0, opponent: 0 }];
+            assert_eq!(unsafe { sim_race_passes(race, one.as_mut_ptr(), 1, &mut written) }, SIM_OK);
+            assert_eq!((written, one[0]), (1, want[0]));
+        }
+        unsafe { sim_race_destroy(race) };
+        want
+    }
+
+    #[test]
+    fn app_setup_passes_match_session_short() {
+        let seed = sim_session::Pb2Config::race_6c(12).0;
+        ffi_passes_match_session(setup(SIM_PRESET_PB2_CURRENT, 1, 1, 1, seed, 5), sim_session::Pb2Config::app(true, 5), 6000);
+    }
+
+    /// Race 12 with `pb2_current` to the runner's 93600 ticks: the rows of the demo evidence
+    /// (023a816c: 17 `pass_completed` rows). Long; run with `--ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn pb2_current_passes_match_session_race12() {
+        let seed = sim_session::Pb2Config::race_6c(12).0;
+        let rows = ffi_passes_match_session(
+            setup(SIM_PRESET_PB2_CURRENT, 1, 0, 0, seed, SIM_LAPS_UNLIMITED),
+            sim_session::Pb2Config::pb2_current(true),
+            93_600,
+        );
+        for r in &rows {
+            eprintln!("PASS {} car {} opp {}", r.tick, r.car, r.opponent);
+        }
+        eprintln!("race 12 pb2_current: {} passes", rows.len());
     }
 
     #[test]

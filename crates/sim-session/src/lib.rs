@@ -139,12 +139,17 @@ pub fn race_rules() -> PitRules {
     }
 }
 
-/// `pb2_scratch/runner.rs::race_config`.
-fn race_config() -> RaceConfig {
+/// The runner's race length: no finish within any run (`pb2_scratch/runner.rs::race_config`).
+pub const UNLIMITED_LAPS: u32 = 1_000_000;
+
+/// `pb2_scratch/runner.rs::race_config`, with the race length (`total_laps`; the runner's is
+/// [`UNLIMITED_LAPS`]). When the leader completes `total_laps` the race control goes to
+/// `Finished`: every car keeps running (none is held), blue flags and the pass observation stop.
+fn race_config(total_laps: u32) -> RaceConfig {
     RaceConfig {
         sim_dt: sim_core::SIM_DT,
         countdown_ticks: 120,
-        total_laps: 1_000_000,
+        total_laps,
         retire_stall_ticks: 3600,
         retire_stall_ds: 0.5,
     }
@@ -573,6 +578,13 @@ pub struct Pb2Config {
     pub flat_out_straights: bool,
     /// `PB2_PITRETURN` (F1b): `World::set_pit_return_check_enabled(true)`.
     pub pit_return_check: bool,
+    /// `FOLLOW_GAP_DR` (C-d1, the perception delay in the following gap):
+    /// `World::set_follow_gap_fix(dr, geom)`, called only when either is on.
+    pub follow_gap_dr: bool,
+    /// `FOLLOW_GAP_GEOM` (C-d2, curvature and own yaw in the following gap).
+    pub follow_gap_geom: bool,
+    /// The race length in laps ([`UNLIMITED_LAPS`]: the runner's, no finish).
+    pub total_laps: u32,
 }
 
 impl Default for Pb2Config {
@@ -595,6 +607,9 @@ impl Default for Pb2Config {
             meet_jump_guard: false,
             flat_out_straights: false,
             pit_return_check: false,
+            follow_gap_dr: false,
+            follow_gap_geom: false,
+            total_laps: UNLIMITED_LAPS,
         }
     }
 }
@@ -624,6 +639,20 @@ impl Pb2Config {
             meet_jump_guard: true,
             flat_out_straights: true,
             pit_return_check: false,
+            follow_gap_dr: false,
+            follow_gap_geom: false,
+            total_laps: UNLIMITED_LAPS,
+        }
+    }
+
+    /// The APP1 spectator app's race (PLAN APP1, user decision 2026-12-08): [`Self::pb2_current`]
+    /// with the following-gap fix on (both C-d1 and C-d2) and `total_laps` laps.
+    pub fn app(mixed: bool, total_laps: u32) -> Self {
+        Pb2Config {
+            follow_gap_dr: true,
+            follow_gap_geom: true,
+            total_laps,
+            ..Self::pb2_current(mixed)
         }
     }
 
@@ -678,6 +707,9 @@ impl Pb2Config {
         }
         if self.pit_return_check {
             world.set_pit_return_check_enabled(true);
+        }
+        if self.follow_gap_dr || self.follow_gap_geom {
+            world.set_follow_gap_fix(self.follow_gap_dr, self.follow_gap_geom);
         }
     }
 }
@@ -866,7 +898,7 @@ impl RaceSession {
             )));
         }
         let reaction_times: Vec<f64> = models.iter().map(|m| m.reaction_time).collect();
-        let mut rc = RaceControl::new(&reaction_times, race_config());
+        let mut rc = RaceControl::new(&reaction_times, race_config(config.total_laps));
         rc.try_transition(RaceState::Gridded).expect("Gridded");
         rc.try_transition(RaceState::Countdown).expect("Countdown");
         let wiring = StageCWiring::new(&world).map_err(SessionError::Wiring)?;

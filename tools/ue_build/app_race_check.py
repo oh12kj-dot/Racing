@@ -1,0 +1,134 @@
+"""tools/ue_build/app_race_check.py — APP1 M2: does the app's race run to the finish?
+
+Runs sim_race_create_with_setup with the app's race (preset pb2_current, mixed field,
+following-gap fix on unless --follow-gap 0, --laps laps) through the same sim_ffi.dll the UE
+app loads, and steps it until every car still running has completed the race distance after
+the leader finished (or --max-minutes of race time). Every tick it checks body and wheel poses
+for NaN/Inf. A Rust panic would surface as SIM_ERR_PANIC or as the process dying (release
+cdylib), either of which fails the run.
+
+Prints one JSON line: seed, finish tick of the leader, tick when the last running car took
+the flag, passes (sim_race_passes), pit stops, DNFs, classification, nan count, ok.
+
+Usage: python -I tools/ue_build/app_race_check.py --seed 1812594828 [--laps 5] [--follow-gap 1]
+"""
+from __future__ import annotations
+
+import argparse
+import ctypes
+import json
+import math
+import sys
+from ctypes import POINTER, Structure, byref, c_char_p, c_double, c_int32, c_uint32, c_uint64, c_void_p
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ref_digest import SimPassEvent, SimPose, SimRaceSetup  # noqa: E402
+
+
+class SimCarStatus(Structure):
+    _fields_ = [
+        ("car", c_uint32), ("position", c_uint32), ("laps", c_uint32), ("pit_phase", c_uint32),
+        ("stops", c_uint32), ("compound_id", c_uint32), ("stint_laps", c_uint32), ("pace_mode", c_uint32),
+        ("run_state", c_uint32), ("dnf_reason", c_uint32),
+        ("s", c_double), ("t", c_double), ("speed_mps", c_double), ("fuel_kg", c_double),
+        ("tyre_temp_c", c_double * 2), ("gap_to_leader_s", c_double), ("interval_s", c_double),
+        ("last_lap_s", c_double),
+    ]
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dll", type=Path, default=REPO / "target" / "release" / "sim_ffi.dll")
+    ap.add_argument("--seed", type=int, required=True)
+    ap.add_argument("--laps", type=int, default=5)
+    ap.add_argument("--follow-gap", type=int, default=1)
+    ap.add_argument("--mixed", type=int, default=1)
+    ap.add_argument("--max-minutes", type=float, default=30.0)
+    a = ap.parse_args()
+
+    lib = ctypes.CDLL(str(a.dll))
+    lib.sim_race_create_with_setup.argtypes = [c_char_p, c_char_p, c_char_p, POINTER(SimRaceSetup), POINTER(c_void_p)]
+    lib.sim_race_create_with_setup.restype = c_int32
+    lib.sim_race_step.argtypes = [c_void_p, c_uint32]
+    lib.sim_race_step.restype = c_int32
+    for name, t in (("sim_race_body_poses", SimPose), ("sim_race_wheel_poses", SimPose),
+                    ("sim_race_car_status", SimCarStatus), ("sim_race_passes", SimPassEvent)):
+        fn = getattr(lib, name)
+        fn.argtypes = [c_void_p, POINTER(t), c_uint32, POINTER(c_uint32)]
+        fn.restype = c_int32
+    lib.sim_race_classification.argtypes = [c_void_p, POINTER(c_uint32), c_uint32, POINTER(c_uint32)]
+    lib.sim_race_destroy.argtypes = [c_void_p]
+    lib.sim_ffi_abi_version.restype = c_uint32
+    lib.sim_last_error.restype = c_char_p
+
+    assets = REPO / "assets"
+    st = SimRaceSetup(1, a.mixed, a.follow_gap, a.follow_gap, a.seed, 1, a.laps)
+    race = c_void_p()
+    rc = lib.sim_race_create_with_setup((assets / "tracks/aoyama_ring.track.json").read_bytes(),
+                                        (assets / "vehicles/gt_proto_a.spec.json").read_bytes(),
+                                        (assets / "tracks/aoyama_ring.pit.json").read_bytes(),
+                                        byref(st), byref(race))
+    if rc != 0:
+        print(json.dumps({"seed": a.seed, "ok": False, "error": f"create rc={rc} {lib.sim_last_error()!r}"}))
+        return 1
+
+    n = 24
+    bodies, wheels = (SimPose * n)(), (SimPose * (4 * n))()
+    status = (SimCarStatus * n)()
+    w = c_uint32()
+    nan = 0
+    leader_finish = None
+    last_flag = None
+    max_ticks = int(a.max_minutes * 60 * 60)
+    tick = 0
+    error = None
+    try:
+        while tick < max_ticks:
+            rc = lib.sim_race_step(race, 1)
+            if rc != 0:
+                error = f"step rc={rc} {lib.sim_last_error()!r}"
+                break
+            tick += 1
+            lib.sim_race_body_poses(race, bodies, n, byref(w))
+            lib.sim_race_wheel_poses(race, wheels, 4 * n, byref(w))
+            for p in list(bodies) + list(wheels):
+                for v in list(p.position) + list(p.orientation):
+                    if not math.isfinite(v):
+                        nan += 1
+            lib.sim_race_car_status(race, status, n, byref(w))
+            running = [c for c in status if c.run_state == 0]
+            if leader_finish is None and any(c.laps >= a.laps for c in status):
+                leader_finish = tick
+            if leader_finish is not None and all(c.laps >= a.laps for c in running):
+                last_flag = tick
+                break
+        passes = (SimPassEvent * 4096)()
+        lib.sim_race_passes(race, passes, 4096, byref(w))
+        n_passes = w.value
+        order = (c_uint32 * n)()
+        lib.sim_race_classification(race, order, n, byref(w))
+        out = {
+            "seed": a.seed,
+            "laps": a.laps,
+            "follow_gap": a.follow_gap,
+            "abi": lib.sim_ffi_abi_version(),
+            "leader_finish_tick": leader_finish,
+            "all_flagged_tick": last_flag,
+            "passes": n_passes,
+            "pit_stops": sum(c.stops for c in status),
+            "dnf": [c.car for c in status if c.run_state != 0],
+            "classification_top10": list(order)[:10],
+            "nan": nan,
+            "error": error,
+        }
+        out["ok"] = error is None and nan == 0 and leader_finish is not None and last_flag is not None
+    finally:
+        lib.sim_race_destroy(race)
+    print(json.dumps(out))
+    return 0 if out["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

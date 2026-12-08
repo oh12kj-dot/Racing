@@ -58,8 +58,9 @@
 
 /**
  * ABI 版。旧ヘッダ（`sim_world_*` のみ）は暗黙の 1。Phase 6D で `sim_race_*` を足して 2。
+ * APP1 M2 で `sim_race_create_with_setup` と `sim_race_passes` を足して 3。
  */
-#define SIM_FFI_ABI_VERSION 2
+#define SIM_FFI_ABI_VERSION 3
 
 /**
  * ステータスコード: ピットレーン定義 JSON が不正。
@@ -167,15 +168,31 @@
 #define SIM_ARM_EVEN 3
 
 /**
- * レースセッションのオペークハンドル。**`Sync` ではない**（ゲームスレッド専用）。
+ * `SimRaceSetup::preset`: 既定（[`sim_race_create`] と同じ。追い抜きの仕掛けなし）。
+ */
+#define SIM_PRESET_DEFAULT 0
+
+/**
+ * `SimRaceSetup::preset`: `Pb2Config::pb2_current`（AO1・AA2・MM1・MJ1 ほか）。
+ */
+#define SIM_PRESET_PB2_CURRENT 1
+
+/**
+ * `SimRaceSetup::total_laps` の 0: 周回数の上限なし（[`sim_race_create`] と同じ）。
+ */
+#define SIM_LAPS_UNLIMITED 0
+
+/**
+ * レースセッションのオペークハンドル。**`Sync` ではない**（1 本の専有スレッド専用。
+ * 生成から破棄まで同じスレッドだけが触る。ADR-0007 の APP1 追記）。
  */
 typedef struct SimRace SimRace;
 
 /**
  * オペークハンドル。UE5 側は中身を見ず、ポインタとして受け渡すだけ。
  *
- * **`Sync` ではない**（ゲームスレッド専用。ADR-0007 が明記）。複数スレッドから
- * 同時に同じハンドルへアクセスしてはならない。
+ * **`Sync` ではない**（1 本の専有スレッド専用。ADR-0007 とその APP1 追記）。生成から破棄まで
+ * 同じ 1 本のスレッドだけが触ること。複数スレッドから同じハンドルへアクセスしてはならない。
  */
 typedef struct SimWorld SimWorld;
 
@@ -327,6 +344,60 @@ typedef struct SimCarStatus {
      */
     double last_lap_s;
 } SimCarStatus;
+
+/**
+ * レース設定（APP1 PLAN §1-8）。真偽値は 0 / 1 の `u32`（それ以外は引数エラー）。
+ * パディングなしの 32 バイト。
+ */
+typedef struct SimRaceSetup {
+    /**
+     * `SIM_PRESET_*`。
+     */
+    uint32_t preset;
+    /**
+     * 4 車種の混走（`Pb2Config::mixed`）。0 なら全車が渡した spec。
+     */
+    uint32_t mixed;
+    /**
+     * 追従ギャップ補正 C-d1（認知遅れ）。
+     */
+    uint32_t follow_gap_dr;
+    /**
+     * 追従ギャップ補正 C-d2（曲率と自車ヨー）。
+     */
+    uint32_t follow_gap_geom;
+    /**
+     * レース乱数種。
+     */
+    uint64_t seed;
+    /**
+     * `SIM_ARM_*`。
+     */
+    uint32_t arm;
+    /**
+     * 周回数。首位がこの周回を終えるとレースは Finished（全車は走り続け、抜きの記録は止まる）。
+     * [`SIM_LAPS_UNLIMITED`] は上限なし。
+     */
+    uint32_t total_laps;
+} SimRaceSetup;
+
+/**
+ * 完了した追い抜き 1 件（`RaceSession::passes()` の 1 行）。
+ */
+typedef struct SimPassEvent {
+    /**
+     * 抜きが確定した sim tick（60 Hz）。
+     */
+    uint64_t tick;
+    /**
+     * 抜いた車（`VehicleId`）。
+     */
+    uint32_t car;
+    /**
+     * 抜かれた車。-1 は不明。
+     */
+    int32_t opponent;
+} SimPassEvent;
 
 #ifdef __cplusplus
 extern "C" {
@@ -523,6 +594,35 @@ int32_t sim_race_classification(const struct SimRace *race,
                                 uint32_t *out,
                                 uint32_t cap,
                                 uint32_t *written);
+
+/**
+ * 設定付きでレースセッションを構築する（APP1 PLAN §1-8）。`setup` の既定値
+ * （preset 0・mixed 0・補正 0・total_laps 0）は [`sim_race_create`] とビット一致。
+ *
+ * # Safety
+ * `track_json` / `vehicle_spec_json` / `pit_json` は有効な NUL 終端 C 文字列。
+ * `setup` は読み取り可能な `SimRaceSetup` 1 個分。`out` は書き込み可能な `*mut SimRace` 1 個分。
+ */
+
+int32_t sim_race_create_with_setup(const char *track_json,
+                                   const char *vehicle_spec_json,
+                                   const char *pit_json,
+                                   const struct SimRaceSetup *setup,
+                                   struct SimRace **out);
+
+/**
+ * 完了した追い抜きを古い順に `out` へ書く（[`sim_world_body_poses`] と同じ `cap` / `written` の
+ * 契約）。`written == cap` なら続きがある可能性があるので、より大きな `cap` で呼び直す。
+ *
+ * # Safety
+ * `race` は有効なハンドル。`out` は `cap` 個分の `SimPassEvent` を書き込める領域
+ * （`cap > 0` の場合）。`written` は null でなければ `u32` 1 個分の書き込み可能領域。
+ */
+
+int32_t sim_race_passes(const struct SimRace *race,
+                        struct SimPassEvent *out,
+                        uint32_t cap,
+                        uint32_t *written);
 
 /**
  * レースセッションを破棄する（null なら何もしない）。

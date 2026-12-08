@@ -29,6 +29,9 @@
 namespace
 {
 	constexpr uint32 RaceArm = SIM_ARM_ALL; // accepted race wiring (same as G0)
+	// The app's race (PLAN APP1, user decision 2026-12-08): pb2_current + following-gap fix (both), 5 laps.
+	constexpr uint32 DefaultPreset = SIM_PRESET_PB2_CURRENT;
+	constexpr uint32 DefaultLaps = 5;
 	// Recording cap when running without -SimAppSeconds: 15 min of race (~0.5 GB, PLAN APP1 §1-3).
 	constexpr double MaxRaceSeconds = 15.0 * 60.0;
 	// Fixed long-lens camera: frame about this many metres of track width at the target.
@@ -90,6 +93,11 @@ void ARaceSpectatorGameMode::BeginPlay()
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppSeconds="), RunSeconds);
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppPreroll="), PrerollSeconds);
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppSeed="), Seed);
+	uint32 Preset = DefaultPreset, Mixed = 1, FollowGap = 1, Laps = DefaultLaps;
+	FParse::Value(FCommandLine::Get(), TEXT("SimAppPreset="), Preset);
+	FParse::Value(FCommandLine::Get(), TEXT("SimAppMixed="), Mixed);
+	FParse::Value(FCommandLine::Get(), TEXT("SimAppFollowGap="), FollowGap);
+	FParse::Value(FCommandLine::Get(), TEXT("SimAppLaps="), Laps);
 	PrerollSeconds = FMath::Max(0.0, PrerollSeconds);
 
 	// The editor exe lives in the engine directory, so delay-load would not find the DLL that
@@ -105,8 +113,14 @@ void ARaceSpectatorGameMode::BeginPlay()
 
 	const FString Assets = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("../assets")));
 	FSimRaceInputs Inputs;
-	Inputs.Seed = Seed;
-	Inputs.Arm = RaceArm;
+	Inputs.Setup.preset = Preset;
+	Inputs.Setup.mixed = Mixed;
+	Inputs.Setup.follow_gap_dr = FollowGap;
+	Inputs.Setup.follow_gap_geom = FollowGap;
+	Inputs.Setup.seed = Seed;
+	Inputs.Setup.arm = RaceArm;
+	Inputs.Setup.total_laps = Laps;
+	TotalLaps = Laps;
 	if (!LoadUtf8(Assets / TEXT("tracks/aoyama_ring.track.json"), Inputs.TrackJson)
 		|| !LoadUtf8(Assets / TEXT("vehicles/gt_proto_a.spec.json"), Inputs.SpecJson)
 		|| !LoadUtf8(Assets / TEXT("tracks/aoyama_ring.pit.json"), Inputs.PitJson))
@@ -140,8 +154,8 @@ void ARaceSpectatorGameMode::BeginPlay()
 		Fail(TEXT("cannot start the sim worker thread"), 3);
 		return;
 	}
-	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP start seed=%llu arm=%u run_s=%.1f preroll_s=%.1f max_frames=%lld frame_bytes=%d cg_height_m=%.3f car_actor_groups=%d camera=%s"),
-		Seed, RaceArm, RunSeconds, PrerollSeconds, Recording->MaxFrames(), static_cast<int32>(sizeof(FSimFrame)),
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP start preset=%u mixed=%u follow_gap=%u laps=%u seed=%llu arm=%u run_s=%.1f preroll_s=%.1f max_frames=%lld frame_bytes=%d cg_height_m=%.3f car_actor_groups=%d camera=%s"),
+		Preset, Mixed, FollowGap, Laps, Seed, RaceArm, RunSeconds, PrerollSeconds, Recording->MaxFrames(), static_cast<int32>(sizeof(FSimFrame)),
 		CgHeightM, NumCarGroups, Camera ? *Camera->GetName() : TEXT("none"));
 }
 
@@ -390,6 +404,38 @@ void ARaceSpectatorGameMode::FinishRun()
 		Top += FString::Printf(TEXT("%s%u"), I ? TEXT(",") : TEXT(""), Last.Classification[I]);
 	}
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP class=%s"), *Top);
+
+	// Passes completed within the hashed range (the worker may have computed further).
+	TArray<SimPassEvent> AllPasses;
+	if (Worker)
+	{
+		Worker->CopyPasses(0, AllPasses);
+	}
+	int32 Shown = 0;
+	for (const SimPassEvent& P : AllPasses)
+	{
+		if (P.tick <= Last.SimTick)
+		{
+			UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP pass tick=%llu car=%u opp=%d"), P.tick, P.car, P.opponent);
+			++Shown;
+		}
+	}
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP passes=%d (worker total %d)"), Shown, AllPasses.Num());
+
+	// Finish: the first recorded frame in which the leader has completed TotalLaps.
+	int64 FinishFrame = -1;
+	if (TotalLaps > 0)
+	{
+		for (int64 I = 0; I < Recording->NumPublished() && FinishFrame < 0; ++I)
+		{
+			const FSimFrame& F = Recording->Get(I);
+			for (uint32 C = 0; C < F.CarCount; ++C)
+			{
+				if (F.Status[C].laps >= TotalLaps) { FinishFrame = I; break; }
+			}
+		}
+	}
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP finish_frame=%lld"), FinishFrame);
 	for (int64 Frame : {int64(600), int64(3000), int64(9000)})
 	{
 		LogCoordSample(Frame);
