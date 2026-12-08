@@ -306,6 +306,10 @@ pub struct World {
     meet_margin: bool,
     /// Contract MJ1 (`docs/overtaking-inventory.md` Z2): see [`World::set_meet_jump_guard`].
     meet_jump_guard: bool,
+    /// Contract DI1-B: see [`World::set_dive_inside_hold`].
+    dive_inside_hold: bool,
+    /// Contract OK1: see [`World::set_own_lead_kb`].
+    own_lead_kb: Option<f64>,
     /// Consumables (tyre heat/wear, fuel; Phase 6A). `None` (default) leaves the World
     /// bitwise as before: no `VehicleInit`, no dash, no profile family.
     consumables: Option<ConsumablesConfig>,
@@ -387,6 +391,8 @@ impl World {
             abort_nose_ahead_free: false,
             meet_margin: false,
             meet_jump_guard: false,
+            dive_inside_hold: false,
+            own_lead_kb: None,
             consumables: None,
             dash_held: Vec::new(),
             families: Vec::new(),
@@ -974,6 +980,26 @@ impl World {
         }
     }
 
+    /// Contract DI1-B (`docs/overtaking-v3-realistic.md`): a dive Go takes the inside line at the
+    /// ownership window's entry and holds it to the apex. Default off (bitwise); applies to
+    /// existing and later drivers.
+    pub fn set_dive_inside_hold(&mut self, on: bool) {
+        self.dive_inside_hold = on;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_dive_inside_hold(on);
+        }
+    }
+
+    /// Contract OK1 (`docs/overtaking-v3-realistic.md`): the mirror braking factor of the lead in
+    /// the attacker's ownership prediction (`None`: `K_C`, bitwise as before). Applies to
+    /// existing and later drivers.
+    pub fn set_own_lead_kb(&mut self, kb: Option<f64>) {
+        self.own_lead_kb = kb;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_own_lead_kb(kb);
+        }
+    }
+
     /// Contract MM1 (`docs/overtaking-inventory.md` Z): the attacker's ownership meet needs the
     /// paths `MEET_MARGIN_M` inside `reach`. Default off (bitwise); applies to existing and later drivers.
     pub fn set_meet_margin(&mut self, on: bool) {
@@ -1284,6 +1310,8 @@ impl World {
             d.set_abort_nose_ahead_free(self.abort_nose_ahead_free);
             d.set_meet_margin(self.meet_margin);
             d.set_meet_jump_guard(self.meet_jump_guard);
+            d.set_dive_inside_hold(self.dive_inside_hold);
+            d.set_own_lead_kb(self.own_lead_kb);
         }
         let mut vehicle = vehicle;
         if self.combined_slip == CombinedSlip::Similarity {

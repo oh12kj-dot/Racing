@@ -214,3 +214,31 @@ contacts per pass not higher, no bin > 2.5x real, total passes not lower, closin
   (the lead only drops 65 -> 53 m/s before T2; 600 m from the failure is on the short straight before T3) - a
   feasibility oracle is registered before any change to it (a change needs the user); the `path_in_motion` lock behind a
   crippled car (a long return transition blocks every commit for ~5 s while v_P pins the follower to the lead's speed).
+
+## Race settings (2026-12-08): ownership + AO1/AA2/MM1/MJ1, 20 seeds, 1440 runs
+Env `OWN_LB OWN_HW OWN_PLG OWN_WT OWN_AAF OWN_AO OWN_AAF2 OWN_MM OWN_MJ = 1` (`target/g6/real_race/race.stdout`).
+
+| corner | passes | contacts | Go | give-up | off-track runs |
+|---|---|---|---|---|---|
+| T3 | 2 | 22 | 89 | 88 | 0 |
+| T2 | 7 | 29 | 23 (run logs) | 16 | 12 |
+| hairpin | 33 | 53 | 24 | | 22 |
+
+T2's RROW counters read 0 although the run logs show Go (open; the wrap hypothesis was disproved: start 1079 < apex 1515).
+
+### DI1-B (dive takes the inside bound at the window entry; default off, kept): failed
+`OWN_DI=1` (`race_di1.stdout`): T3 give-up stayed 88/89, T3 contacts 22 -> 40, off-track runs 0 -> 54. Cause: the
+transition is not cancelled at give-up, and at the edge clamp the path curvature term reached kappa*dt 0.147. Opus rule:
+any later path-changing contract restarts the transition back to the original target at give-up.
+
+### Go prediction bias (`OWN_DIAG=1`, `GOPRED`, `MeetDbg::xe_k/xo_k`)
+Median lead travel error act - pred at Go (step = 6 ticks): T3 k3 -0.06, k6 +0.42, k10 +2.15, k15 +4.38, k20 +6.71 m
+(n 89): the lead travels further than predicted, so the meet is found and then lost. Follower error +0.1..+0.9 m.
+
+### OK1 (lead mirror factor `k_b` in the attacker's ownership prediction; `OWN_KC`, default off, bitwise checked)
+Pre-registered read-only precheck (same Go states recomputed, `MeetDbg::xo_kb`, `target/g6/real_race/kc_pre.stdout`):
+pick the smallest k_b in {0.95, 1.0} with T3 |median k10| < 0.5 and |median k20| < 1.5 m. **Failed**: T3 k10
++2.15/+2.08/+2.03, k20 +6.71/+6.49/+6.28 for k_b 0.9/0.95/1.0; k_b is not the lever. Hairpin is biased the other way
+(k10 -4.20, k20 -7.35, the lead travels less) and T2 k20 +0.85. At the Go eval tick the lead model's measured decel is
+median -1.62 at T3 (only 19/89 above the 2.0 keep gate, while the lead's brake input is median 0.51), but 18.8 / 19.8 at
+T2 / hairpin (all kept for 1 s). Per the registration the next step is Opus's per-corner diagnosis.

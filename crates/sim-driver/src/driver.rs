@@ -1103,6 +1103,7 @@ impl Driver {
                             path: path.as_ref(),
                             opp: &opp,
                             meet_margin: 0.0,
+                            lead_kb: crate::ownership::K_C,
                         },
                         obs.sim_tick,
                     );
@@ -1976,6 +1977,18 @@ impl Driver {
     /// evaluation's does not give up a Go. Default off (bitwise).
     pub fn set_meet_jump_guard(&mut self, on: bool) {
         self.engagement.set_meet_jump_guard(on);
+    }
+
+    /// Contract OK1 (`docs/overtaking-v3-realistic.md`): the lead's mirror braking factor in the
+    /// attacker's ownership prediction (`None`: `K_C`, bitwise as before).
+    pub fn set_own_lead_kb(&mut self, kb: Option<f64>) {
+        self.engagement.set_own_lead_kb(kb);
+    }
+
+    /// Contract DI1-B (`docs/overtaking-v3-realistic.md`): a dive Go takes the inside line at the
+    /// ownership window's entry and holds it to the apex. Default off (bitwise).
+    pub fn set_dive_inside_hold(&mut self, on: bool) {
+        self.engagement.set_dive_inside_hold(on);
     }
 
     /// Contract MM1 (`docs/overtaking-inventory.md` Z): the attacker's ownership meet needs the

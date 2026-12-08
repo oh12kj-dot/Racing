@@ -132,6 +132,7 @@ fn predict_with(
             path: None,
             opp: &car,
             meet_margin: 0.0,
+            lead_kb: K_C,
         },
         plan,
     )
@@ -332,6 +333,7 @@ fn predict_lat_m(
             path: path.as_ref(),
             opp: &car,
             meet_margin,
+            lead_kb: K_C,
         },
         plan,
     )
@@ -420,6 +422,7 @@ fn a_separation_that_falls_below_reach_inside_the_window_is_a_meet() {
         path: None,
         opp: &car,
         meet_margin: 0.0,
+        lead_kb: K_C,
     };
     let x_ego = EgoLong::new(&inp, OwnPlan::Dive).trajectory(v, OWN_STEPS);
     let x_opp = mirror_trajectory_long(&pred, &fx.track, fx.track.wrap_s(s0 + ds), v, 1.0, K_C, 0.0, OWN_STEPS);

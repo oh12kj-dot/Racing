@@ -732,6 +732,31 @@ struct AttackState {
     /// G2 amendment 4 B: consecutive ticks the opponent's model deceleration has been above
     /// [`OWN_BRAKING_DECEL_MPS2`] (held once it reaches [`OWN_GO_SETTLE_TICKS`]).
     own_lead_braking_ticks: u32,
+    /// Contract DI1-B: the offset a dive Go holds to the apex (set once at the Go, switch on).
+    dive_hold: Option<f64>,
+}
+
+/// Contract DI1-B: the offset that puts the planned path at the inside engagement bound less
+/// `SIDE_CLEARANCE_M` at the window-entry station `s_entry` (the side of `offset`), never
+/// narrower than `offset`. `None` without an entry (`k_entry < 0`) or a side.
+fn dive_inside_offset(
+    corridor: &Corridor,
+    line: &Trajectory,
+    ego_half_width: f64,
+    track: &Track,
+    k_entry: i32,
+    s_entry: f64,
+    offset: f64,
+) -> Option<f64> {
+    if k_entry < 0 || offset == 0.0 {
+        return None;
+    }
+    let s_e = track.wrap_s(s_entry);
+    let (right, left) = crate::lateral::engagement_bounds(corridor, s_e, ego_half_width);
+    let side = offset.signum();
+    let t_lim = if side > 0.0 { left - SIDE_CLEARANCE_M } else { right + SIDE_CLEARANCE_M };
+    let want = t_lim - line.t_at(s_e);
+    Some(if side * want > side * offset { want } else { offset })
 }
 
 /// The per-driver engagement state machine (attacker Assess, Pressure and attack).
@@ -796,6 +821,11 @@ pub(crate) struct EngagementMachine {
     /// Contract MJ1 (`docs/overtaking-inventory.md` Z2): a meet that jumps more than
     /// [`MEET_JUMP_STEPS`] steps earlier than the last evaluation's does not give up the Go.
     meet_jump_guard: bool,
+    /// Contract DI1-B: a dive Go takes the inside line at the window entry (default off).
+    dive_inside_hold: bool,
+    /// Contract OK1: the opponent's mirror braking factor in the ownership prediction (`None`:
+    /// [`ownership::K_C`], bitwise as before).
+    own_lead_kb: Option<f64>,
     /// Overtaking v3 G2: the switch ([`AttackOptions::ownership`]).
     ownership: bool,
     /// The opponent against whom the waivers of a Go attack hold this tick (set by the attack step).
@@ -886,6 +916,8 @@ impl EngagementMachine {
             own_last: None,
             own_prev: None,
             meet_jump_guard: false,
+            dive_inside_hold: false,
+            own_lead_kb: None,
             ownership: false,
             own_waiver: None,
             own_dive: None,
@@ -925,6 +957,18 @@ impl EngagementMachine {
     /// Contract AA2: an aborting attacker whose nose is ahead of its opponent is not capped.
     pub(crate) fn set_meet_jump_guard(&mut self, on: bool) {
         self.meet_jump_guard = on;
+    }
+
+    /// Contract DI1-B: at a dive Go the attack's offset is widened (never narrowed) so that the
+    /// planned path reaches the inside engagement bound less `SIDE_CLEARANCE_M` at the station
+    /// where the cars enter the ownership window; held to the apex or the give-up.
+    pub(crate) fn set_dive_inside_hold(&mut self, on: bool) {
+        self.dive_inside_hold = on;
+    }
+
+    /// Contract OK1: the opponent's mirror braking factor in the attacker's ownership prediction.
+    pub(crate) fn set_own_lead_kb(&mut self, kb: Option<f64>) {
+        self.own_lead_kb = kb;
     }
 
     pub(crate) fn set_meet_margin(&mut self, on: bool) {
@@ -1933,6 +1977,7 @@ impl EngagementMachine {
                     path: Some(&lateral),
                     opp,
                     meet_margin: self.meet_margin_m(),
+                    lead_kb: self.own_lead_kb.unwrap_or(ownership::K_C),
                 },
                 OwnPlan::Dive,
             );
@@ -1966,6 +2011,7 @@ impl EngagementMachine {
             returned_at: None,
             own,
             own_lead_braking_ticks: 0,
+            dive_hold: None,
         });
         self.decision = if loss && dive.is_none() && !straight_ok { "loss_committed" } else { "attack_committed" };
         self.set_phase(EngagementPhase::Attack, i.tick);
@@ -2162,6 +2208,7 @@ impl EngagementMachine {
                     path: Some(&lateral),
                     opp,
                     meet_margin: self.meet_margin_m(),
+                    lead_kb: self.own_lead_kb.unwrap_or(ownership::K_C),
                 },
                 OwnPlan::Dive,
             );
@@ -2202,6 +2249,7 @@ impl EngagementMachine {
             returned_at: None,
             own,
             own_lead_braking_ticks: 0,
+            dive_hold: None,
         });
         self.decision = "setup_committed";
         self.set_phase(EngagementPhase::Attack, i.tick);
@@ -2309,6 +2357,7 @@ impl EngagementMachine {
             path,
             opp,
             meet_margin: self.meet_margin_m(),
+            lead_kb: self.own_lead_kb.unwrap_or(ownership::K_C),
         };
         let t = ownership::evaluate(&table_and_inp, i.tick);
         // Only the evaluation just before (same opponent, consecutive) is a continuation.
@@ -2400,6 +2449,8 @@ impl EngagementMachine {
         // Contract AO1: a plain attack committed with the ownership logic (`own` not `Off`; plain
         // attacks are always `Off` without the switch).
         let plain_own = !st.setup && st.own != OwnPhase::Off;
+        // Contract DI1-B: the dive Go's held offset is the target while the Go stands.
+        let mut dive_hold_active = false;
         if (st.setup || plain_own)
             && st.returned_at.is_none()
             && matches!(phase, EngagementPhase::Attack | EngagementPhase::Alongside)
@@ -2446,6 +2497,19 @@ impl EngagementMachine {
                         Some(s_a) if meets(t.dive) => OwnPhase::Go { dive: true, s_a },
                         _ => OwnPhase::NoGo,
                     };
+                    if self.dive_inside_hold && matches!(st.own, OwnPhase::Go { dive: true, .. }) {
+                        st.dive_hold = t.dive.and_then(|o| {
+                            dive_inside_offset(
+                                env.corridor,
+                                env.pred.trajectory,
+                                env.ego_half_width,
+                                track,
+                                o.dbg.k_entry,
+                                o.dbg.s_entry,
+                                st.offset,
+                            )
+                        });
+                    }
                     match st.own {
                         OwnPhase::Go { dive, .. } => {
                             self.counters.ownership_go = self.counters.ownership_go.saturating_add(1);
@@ -2471,6 +2535,7 @@ impl EngagementMachine {
                 _ => {}
             }
             if let OwnPhase::Go { dive, s_a } = st.own {
+                dive_hold_active = dive && !past(s_a);
                 if !past(s_a) {
                     // Owned or not: the opponent already behind the ego's mirror is owned.
                     let plan = if dive { t.dive } else { t.normal };
@@ -2633,7 +2698,10 @@ impl EngagementMachine {
                     self.set_phase(phase, i.tick);
                     self.counters.aborts = self.counters.aborts.saturating_add(1);
                 }
-                self.target = Some(st.offset);
+                self.target = Some(match st.dive_hold {
+                    Some(h) if dive_hold_active && matches!(st.own, OwnPhase::Go { dive: true, .. }) => h,
+                    _ => st.offset,
+                });
             }
             EngagementPhase::Complete => {
                 self.decision = "complete_wait_return";

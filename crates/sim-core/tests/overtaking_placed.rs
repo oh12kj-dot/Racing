@@ -1429,6 +1429,33 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     if cfg.aligned && own_env("OWN_WT", "0") == "1" {
         w.set_wake_trail(true);
     }
+    // The race's attack contracts (default 0, as before): `OWN_AAF` AA1, `OWN_AO` AO1, `OWN_AAF2`
+    // AA2, `OWN_MM` MM1, `OWN_MJ` MJ1 (the `PB2_*` switches of the race runner).
+    if cfg.aligned && own_env("OWN_AAF", "0") == "1" {
+        w.set_abort_ahead_free(true);
+    }
+    if cfg.aligned && own_env("OWN_AO", "0") == "1" {
+        w.set_attack_ownership(true);
+    }
+    if cfg.aligned && own_env("OWN_AAF2", "0") == "1" {
+        w.set_abort_nose_ahead_free(true);
+    }
+    if cfg.aligned && own_env("OWN_MM", "0") == "1" {
+        w.set_meet_margin(true);
+    }
+    if cfg.aligned && own_env("OWN_MJ", "0") == "1" {
+        w.set_meet_jump_guard(true);
+    }
+    // Contract OK1: `OWN_KC = <k_b>`, the attacker's ownership prediction of the lead's braking.
+    if cfg.aligned {
+        if let Ok(kb) = std::env::var("OWN_KC") {
+            w.set_own_lead_kb(Some(kb.parse().expect("OWN_KC")));
+        }
+    }
+    // Contract DI1-B: `OWN_DI = 1`, a dive Go takes the inside line at the window entry.
+    if cfg.aligned && own_env("OWN_DI", "0") == "1" {
+        w.set_dive_inside_hold(true);
+    }
     let m3b: u8 = own_env("OWN_M3B", "1").parse().expect("OWN_M3B");
     if cfg.aligned && m3b > 0 {
         w.set_loss_mode(m3b);
@@ -1511,6 +1538,9 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
         lead_loss: None,
     };
     let start_s = c.on - own_back(c);
+    if own_env("OWN_START_DBG", "") == "1" {
+        println!("GSTART {} start_s {start_s:.1} apex_s {:.1} track_len {:.1}", c.name, c.apex_s, w.track().length());
+    }
     let lead_s0 = w.vehicles()[0].coord.s;
     let mut lead_ticks = None;
     let mut snap_lead = None;
@@ -1534,6 +1564,12 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     let mut d_meet: Option<f64> = None;
     let mut d_apex: Option<f64> = None;
     let mut d_lead_onset: Option<u64> = None;
+    // T3 review: the progress of both cars per tick and the Go's prediction (eval tick, dive,
+    // predicted ego and lead travel at `DBG_STEPS`, the lead's brake at the Go, the follower's
+    // lead model (decel, pace) at the Go) and the give-up tick.
+    let mut d_hist: Vec<(f64, f64)> = Vec::new();
+    let mut d_gopred: Option<(u64, bool, [f64; 5], [f64; 5], f64, Option<(f64, f64)>, [[f64; 5]; 2])> = None;
+    let mut d_giveup: Option<u64> = None;
     let mut prev_t = [w.vehicles()[0].coord.t, w.vehicles()[1].coord.t];
     let mut d_ret: std::collections::BTreeMap<String, u32> = Default::default();
     let mut d_ret_last = String::new();
@@ -1598,6 +1634,7 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             let (a, b) = (&w.vehicles()[0], &w.vehicles()[1]);
             let st = w.driver(fol).unwrap().engagement_status();
             let ph = st.own_phase.map_or("-", |p| p.label()).to_string();
+            d_hist.push((prog[0], prog[1]));
             let d = w.track().signed_delta_s(b.coord.s, a.coord.s);
             let lat = (a.coord.t - b.coord.t).abs();
             let rel = w.track().signed_delta_s(c.apex_s, a.coord.s);
@@ -1615,6 +1652,15 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             if ph != d_phase {
                 if ph.starts_with("go") && d_go_tick.is_none() {
                     d_go_tick = Some(tick);
+                    let dive = ph == "go_dive";
+                    d_gopred = st.ownership.and_then(|o| {
+                        let p = if dive { o.dive } else { o.normal }?;
+                        Some((o.tick, dive, p.dbg.xe_k, p.dbg.xo_k, w.driver(lead).unwrap().last_input().brake,
+                            w.driver(fol).unwrap().lead_model_decel_pace_for_tests(0), p.dbg.xo_kb))
+                    });
+                }
+                if ph == "gave_up" && d_giveup.is_none() {
+                    d_giveup = Some(tick);
                 }
                 dlog.push(format!(
                     "  t{tick} PHASE {d_phase}->{ph} lead_rel_apex {rel:.0} bumper {:.1} lat {lat:.1} M {:+.2} v_l {:.1} v_f {:.1} brake_l {:.2} brake_f {:.2} dec {} pred {}",
@@ -1716,6 +1762,33 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
                 w.driver(lead).unwrap().plan().v_target, w.driver(lead).unwrap().gap_speeds(), w.driver(lead).unwrap().safe_bound(),
                 w.driver(fol).unwrap().lead_model_decel_pace_for_tests(0).map(|(d, p)| ((d * 100.0).round() / 100.0, (p * 1000.0).round() / 1000.0)),
             );
+        }
+        // Read-only (T3 give-up diagnosis): every tick of the keyed run near the zone, the meet
+        // search telemetry of both plans and the cars' actual lateral positions.
+        if key_hit && own_env("OWN_MEET_DBG", "") == "1" && w.vehicles()[1].coord.s > c.zone_start - 150.0
+            && w.vehicles()[1].coord.s < c.apex_s
+        {
+            let st = w.driver(fol).unwrap().engagement_status();
+            let (a, b) = (&w.vehicles()[0], &w.vehicles()[1]);
+            let f = |o: Option<sim_driver::Ownership>| o.map_or("x".to_owned(), |o| {
+                let d = o.dbg;
+                format!("m {:.2} {:.2} in {} ke {} km {} ka {} sep {:.2} reach {:.2} xe {:.1} xo {:.1} te {:+.2} to {:+.2} cl {}",
+                    o.m_meet, o.m_apex, o.entry_in_path, d.k_entry, d.k_meet, d.k_apex, d.sep, d.reach, d.x_ego, d.x_opp, d.t_e, d.t_o, d.clamped)
+            });
+            // Contract DI1-B row 6: the follower's path offset, the clamp and the curvature terms.
+            let df = w.driver(fol).unwrap();
+            let traj = w.racing_line_of(fol).unwrap().trajectory();
+            let fs = b.coord.s;
+            let (dt, kp) = df.plan().offset.map_or((0.0, traj.curvature_at(fs)), |po| {
+                (po.lateral.dt(w.track(), fs), po.lateral.kappa_path(w.track(), traj, fs))
+            });
+            println!("GKAP {tick} dt {dt:+.2} kref {:.5} kdt {:+.4} kpath {:.5} tpath {:+.2} ttarget {:+.2} vt {:.2} v {:.2} steer {:+.4}",
+                traj.curvature_at(fs), traj.curvature_at(fs) * dt, kp, traj.t_at(fs) + dt, df.plan().t_target,
+                df.plan().v_target, b.vehicle.state().forward_speed(), df.last_input().steer);
+            println!("GMEET {tick} Lt {:+.2} Ft {:+.2} ds {:.1} ph {} dec {} | N {} | D {}",
+                a.coord.t, b.coord.t, w.track().signed_delta_s(b.coord.s, a.coord.s),
+                st.own_phase.map_or("-", |p| p.label()), st.decision,
+                f(st.ownership.and_then(|o| o.normal)), f(st.ownership.and_then(|o| o.dive)));
         }
         if own_env("OWN_STR_TRACE", "") == "1" && out.onset_gap.is_none() && seed < 3 && (gap - 0.1).abs() < 1e-9 && cfg.lead_dv == 0.0 && !cfg.faster && tick % 15 == 0 {
             let (a, b) = (&w.vehicles()[0], &w.vehicles()[1]);
@@ -1908,6 +1981,21 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     if let Some(a) = apx {
         println!("APX {} gap {:.1} seed {seed} faster {} room {:.2} bumper {:.1} inside {:+.2} dv {:+.2} phase {} ahead {} contacts {}",
             c.name, gap, cfg.faster, a.0, a.1, a.2, a.3, a.4, out.ahead, out.contacts);
+    }
+    if let Some((te, dive, xe, xo, brake_l, model, xo_kb)) = d_gopred {
+        // Actual travel from the evaluation tick, step `k` = 6 ticks (`hist[tick]` is after the tick).
+        let base = d_hist.get(te as usize).copied();
+        let mut line = format!("GOPRED {} seed {} gap {:.2} eval {te} go {:?} giveup {:?} dive {dive} brake_l {brake_l:.2} model {model:?} |",
+            c.name, seed, gap, d_go_tick, d_giveup);
+        for (j, &k) in sim_driver::DBG_STEPS.iter().enumerate() {
+            let tk = te as usize + 6 * k;
+            let act = base.zip(d_hist.get(tk)).map(|(b, h)| (h.0 - b.0, h.1 - b.1));
+            let f_ok = d_giveup.is_none_or(|g| (tk as u64) <= g);
+            line += &format!(" k{k} L {:.2}/{:.2}/{:.2}/{} F {:.2}/{}", xo[j], xo_kb[0][j], xo_kb[1][j],
+                act.map_or("na".to_owned(), |a| format!("{:.2}", a.0)), xe[j],
+                act.filter(|_| f_ok).map_or("na".to_owned(), |a| format!("{:.2}", a.1)));
+        }
+        println!("{line}");
     }
     if diag && (d_go_tick.is_some() || out.contacts > 0) {
         println!(

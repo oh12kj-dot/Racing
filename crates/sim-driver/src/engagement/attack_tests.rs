@@ -1754,6 +1754,7 @@ fn own_run<'a>(fx: &'a Fx, ownership: bool, own: OwnPhase, ego_s: f64, ds: f64) 
         own,
         // The lead's braking already measured (amendment 4 B); `go_waits_*` sets it to 0.
         own_lead_braking_ticks: OWN_GO_SETTLE_TICKS,
+        dive_hold: None,
     });
     let mut sc = Scene::tow(ego_s, ds, 0.0);
     sc.ego_t = fx.trajectory.t_at(ego_s) + offset;
@@ -2437,4 +2438,42 @@ fn mj1_is_off_by_default() {
     let fx = Fx::new();
     let r = Run::in_pressure(&fx);
     assert!(!r.m.meet_jump_guard && r.m.own_prev.is_none());
+}
+
+/// Contract DI1-B: the dive hold widens the offset (never narrows it) so that the path is at the
+/// inside engagement bound less `SIDE_CLEARANCE_M` at the entry station; nothing without an entry.
+#[test]
+fn the_dive_hold_reaches_the_inside_bound_at_the_entry_and_never_narrows() {
+    let fx = Fx::new();
+    let hw = 0.95;
+    let mut checked = 0;
+    for s in fx.stations() {
+        let (right, left) = crate::lateral::engagement_bounds(&fx.corridor, s, hw);
+        let line = fx.trajectory.t_at(s);
+        for side in [1.0f64, -1.0] {
+            let t_lim = if side > 0.0 { left - SIDE_CLEARANCE_M } else { right + SIDE_CLEARANCE_M };
+            for offset in [side * 0.5, side * 3.0, side * 30.0] {
+                let h = dive_inside_offset(&fx.corridor, &fx.trajectory, hw, &fx.track, 3, s, offset)
+                    .expect("an entry and a side give a hold");
+                assert!(side * h >= side * offset - 1e-12, "narrowed: s {s} offset {offset} hold {h}");
+                if side * (t_lim - line) > side * offset {
+                    assert!((line + h - t_lim).abs() < 1e-9, "not at the bound: s {s} {h}");
+                } else {
+                    assert_eq!(h, offset);
+                }
+                checked += 1;
+            }
+        }
+        assert_eq!(dive_inside_offset(&fx.corridor, &fx.trajectory, hw, &fx.track, -1, s, 3.0), None);
+        assert_eq!(dive_inside_offset(&fx.corridor, &fx.trajectory, hw, &fx.track, 3, s, 0.0), None);
+    }
+    assert!(checked > 100);
+}
+
+/// Contract DI1-B: the switch is off by default (the existing paths, bitwise).
+#[test]
+fn the_dive_hold_is_off_by_default() {
+    let fx = Fx::new();
+    let r = Run::new(&fx);
+    assert!(!r.m.dive_inside_hold);
 }
