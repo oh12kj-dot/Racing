@@ -73,8 +73,9 @@ CVAR_CHECKS: list[tuple[str, str, object, str, bool]] = [
     ("r.AntiAliasingMethod", "int", 4, "M5", False),
     ("r.DefaultFeature.AutoExposure", "bool", False, "M1", False),
     ("r.DefaultFeature.AutoExposure.Method", "int", 0, "M1", False),
-    ("r.DefaultFeature.MotionBlur", "bool", True, "M5", True),
-    ("r.MotionBlurQuality", "int", 4, "M5", False),
+    # The spectator app disables motion blur to avoid wheel trails.
+    ("r.DefaultFeature.MotionBlur", "bool", False, "M5", True),
+    ("r.MotionBlurQuality", "int", 0, "M5", False),
     ("r.Streaming.PoolSize", "int", 3000, "M4", False),
     ("r.Streaming.LimitPoolSizeToVRAM", "int", 1, "M4", False),
 ]

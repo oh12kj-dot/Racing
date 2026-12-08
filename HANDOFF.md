@@ -5,6 +5,8 @@
 
 ## 再開点
 
+**車輪周辺の残像・ちらつき軽減（2026-12-09）:** 走行中の車輪下の尾はモーションブラーを無効化して軽減。TSR は維持。加えて架空 GT 車3種のリムをサテン仕上げ、タイヤをマットにし、白い粒と強い反射を抑えた。隔離 Shipping の実画面で停止・走行とスポーク回転を確認し、`dist/RaceSpectator` に反映。リム中央には弱い粒が残る。モーションブラーは画面全体で無効。証拠: `build/spectator-grid-20261208/build/ue/wheel-no-motion-blur/wheel-residue-comparison.png` と `build/spectator-grid-20261208/build/ue/rim-alias-study/shipping-wheel-comparison.png`。配布版の実走行は52秒まで確認、完走待ちの別試験はタイムアウト。既存 Blender テストは9件合格、残りの環境プローブは Blender 5.2 固定に対し実機5.3で失敗。変更前の配布版は `dist/RaceSpectator-before-no-blur-20261209`、ブラーのみ無効化した版は `dist/RaceSpectator-before-matte-wheels-20261209`。本番 UE Content は未更新。
+
 **車輪の可動表示（2026-12-09）:** 観戦アプリで記録済みの車輪姿勢を再生し、タイヤ・リム・ディスクを回転、キャリパーを操舵・上下動に追従させる。配布版 `dist/RaceSpectator` に反映し、旧版は `dist/RaceSpectator-before-wheel-motion-20261209` に保存。隔離 Shipping で24台完走、実画面でスポーク回転・停止・巻戻し後の同時刻再現を確認。合成検証と24台384部品の計測は `target/app1/wheel-playback-check/run_instrumented.log`、画面・記録は `build/spectator-grid-20261208/build/ue/gt3-wheels/`。実走行中の操舵・サスペンション伸縮は通常カメラ映像では独立に確認できていない。60 Hz の記録には車輪角速度がないため、高速時の補間には車速による推定を使い、強い空転・スリップ時は実際の回転方向を一意に復元できない。物理ハブと視覚モデルの軸基準の差は spec 値から表示用に補正する。
 
 **車両グラフィック（2026-12-08）:** 架空の3車種 crest / flare / ridge の造形・灯火・吸気口・ミラー等を改善し、各8台を観戦用 `dist/RaceSpectator` に反映。隔離 UE で保存済み24台×38部品を再読込し、配布版で1周・全24台 FIN を確認した。実車相当の造形・質感には未達で、Crest / Ridge の片側ダクトに細い切れ込み、Flare に小さな分離片が残る。前後比較・実画面・検証記録は `build/spectator-grid-20261208/build/ue/gt3-fascia/`。元の配布版は `dist/RaceSpectator-before-gt3-20261208`、試作反映直後の版は `dist/RaceSpectator-prototype-20261208` に保存。本番 UE Content は未更新。生成・取込は `tools/blender/README.md` と `tools/ue_python/README.md` の手順を使う。既存 Blender テストは環境 5.3 に対する 5.2 固定のバージョン検査1件が失敗し、他9件は合格。今後の実車品質化では造形・リバリー・質感と残るダクト表示を改善し、観戦画面で確認する。

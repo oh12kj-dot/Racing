@@ -998,6 +998,15 @@ def build_vehicle(spec, warnings, variant=None):
     disc_visual = visual.get("brake_disc", {})
     vane_count = int(disc_visual.get("vane_count", 24))
 
+    if variant is not None:
+        # Lower the contrast of fast-spinning spokes and remove the sharp
+        # highlight from the rubber sidewall in the trackside camera.
+        rim_material = get_or_create_material("M_WheelRim", (0.42, 0.42, 0.46, 1.0))
+        set_surface(rim_material, 0.68, metallic=1.0)
+        tyre_material = get_or_create_material("M_Tyre", (0.02, 0.02, 0.02, 1.0))
+        set_surface(tyre_material, 0.90)
+        tyre_material.node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = 0.0
+
     # +Z is right (fixed convention — see module docstring), so the "right"
     # corners (fr/rr) get positive z and the "left" corners (fl/rl) negative.
     corners = [
