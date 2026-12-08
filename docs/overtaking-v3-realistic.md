@@ -271,3 +271,13 @@ Off reproduces 100% of the Go. Owned in hindsight (m_meet >= 0 and m_apex >= 0) 
 hairpin 24/24. Go with (b): T3 0/89, T2 0/23, hairpin 18/24. Median m_meet at Go (off / (b) / hindsight): T3 +2.08 /
 -8.60 / -9.75, T2 +2.36 / -3.24 / -1.86, hairpin +6.28 / +2.52 / +12.33. Verdict A at T3: the T3 Go are false Go
 from the pace error and the give-up is right; these T3 states hold no real ownership chance.
+
+### OK3 (pace 1.0 in the ownership prediction, `OWN_PSF_B=1`): race comparison (`ok3.stdout` vs `hs2.stdout`)
+Rows: T3 give-up 88 -> 0 pass; hairpin passes 32 (>= 30) pass; hairpin contacts 56 (<= 58) pass; total contacts 106
+(<= 114) pass but **T3 contacts 22 -> 34 fail**; excursions 30 (<= 37) pass; `cargo test --release` pass, off bitwise.
+Record only: T3 passes 2 -> 4, T2 passes 7 -> 2 (T2 also loses its 4/23 Go owned in hindsight), hairpin Go 24 -> 14.
+Observation (`OWN_SAFE_TRACE`, `safe_on/off.stdout`): 19 new T3 contacts (9 runs); in all 19 the lead is the safety
+bound's car over the last 1 s (H1 0/19); v_safe >= v_f + 1 at t-0.5 s in 10/19 (H2 threshold 67% not met), v_safe ~ v_f
+in the other 9. Off: 11 of the 22 T3 contacts have the same form. Opus judgment (in the "none of these" branch, not H2
+re-read as a pass): the following safety bound, aimed at the right car, lets the follower close at 1.5-4 m/s inside the
+corner; not an OK3 defect and not criterion 2 (in-path threshold outside braking zones). OK3 stays failed; user decides.
