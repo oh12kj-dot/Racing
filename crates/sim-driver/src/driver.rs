@@ -281,9 +281,9 @@ pub struct Driver {
     /// tick)`; diagnosis only, the true future.
     safe_hs: Option<(u32, std::sync::Arc<Vec<(f64, f64)>>)>,
     /// Telemetry only: `[vc_used, vl_true, vsafe_truev, vsafe_hind, gap, a_brake, the same bound
-    /// recomputed unchanged, paired]` when the
+    /// recomputed unchanged, paired, ds, projected hl of the lead, perception delay]` when the
     /// hindsight lead sets `v_safe` through the expected bound this tick.
-    safe_diag: Option<[f64; 8]>,
+    safe_diag: Option<[f64; 11]>,
     /// The gap law of the latest update (telemetry): `(h, kind)`, kind 0 the normal following
     /// gap, 1 the Pressure pair gap, 2 the tow gap, 3 raised by the braking-zone floor.
     last_law: (f64, u8),
@@ -943,7 +943,20 @@ impl Driver {
                     let same = crate::predictive::expected_bound(
                         &pred_ctx, obs.track, perceived.s, &c, gap, a_brake, tau, paired,
                     );
-                    self.safe_diag = Some([c.s_dot, vl_true, truev, hind, gap, a_brake, same, f64::from(u8::from(paired.is_some()))]);
+                    let (hl_c, _) = crate::traffic_gate::projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+                    self.safe_diag = Some([
+                        c.s_dot,
+                        vl_true,
+                        truev,
+                        hind,
+                        gap,
+                        a_brake,
+                        same,
+                        f64::from(u8::from(paired.is_some())),
+                        c.ds,
+                        hl_c,
+                        self.perception.preview_delay_ticks() as f64 * SIM_DT,
+                    ]);
                 }
             }
         }
@@ -1899,7 +1912,7 @@ impl Driver {
         self.safe_hs = Some((id, hs));
     }
     /// Telemetry only: `[vc_used, vl_true, vsafe_truev, vsafe_hind, gap, a_brake]` of this tick.
-    pub fn safe_diag_for_tests(&self) -> Option<[f64; 8]> {
+    pub fn safe_diag_for_tests(&self) -> Option<[f64; 11]> {
         self.safe_diag
     }
     /// The pass by eye of the latest update: `(phase, tracker wrote the steering)`, phase 0 idle,

@@ -1665,9 +1665,29 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             let (vfree, vgap) = df.gap_speeds();
             let (vs, car) = df.safe_bound();
             let st = df.engagement_status();
-            let sd = df.safe_diag_for_tests().map_or("-".to_owned(), |x| format!("{:.2}/{:.2}/{:.2}/{:.2}/{:.2}/{:.2}/{:.2}/{}", x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7]));
+            // True geometry for the gap decomposition (diagnosis only).
+            let heading = |s_: f64| { let f = w.track().frame_at(w.track().wrap_s(s_)); (-f.tangent.z).atan2(f.tangent.x) };
+            let yaw_rel = |e: &sim_core::VehicleEntry| {
+                let d = e.vehicle.state().yaw() - heading(e.coord.s);
+                d.sin().atan2(d.cos())
+            };
+            let ds_true = w.track().signed_delta_s(b.coord.s, a.coord.s);
+            let s_mid = b.coord.s + 0.5 * ds_true;
+            let dth = heading(s_mid + 1.0) - heading(s_mid - 1.0);
+            let kappa = dth.sin().atan2(dth.cos()) / 2.0;
+            let t_mid = 0.5 * (a.coord.t + b.coord.t);
+            let proj = |e: &sim_core::VehicleEntry| {
+                let dims = e.vehicle.params().dimensions;
+                let y = yaw_rel(e);
+                0.5 * dims.length * y.cos().abs() + 0.5 * dims.width * y.sin().abs()
+            };
+            let hl_ego = 0.5 * b.vehicle.params().dimensions.length;
+            let g_true_s = ds_true - hl_ego - proj(a);
+            let g_curv = ds_true * (1.0 - kappa * t_mid) - proj(b) - proj(a);
+            let geo = format!("{g_true_s:.3}/{g_curv:.3}/{kappa:.5}/{t_mid:.2}");
+            let sd = df.safe_diag_for_tests().map_or("-".to_owned(), |x| format!("{:.2}/{:.2}/{:.2}/{:.2}/{:.2}/{:.2}/{:.2}/{}/{:.3}/{:.3}/{:.3}", x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8], x[9], x[10]));
             s_ring.push_back(format!(
-                "SAFE {} seed {seed} gap {gap:.2} dv {} faster {} t{tick} rel {:.0} ds {:.2} dt {:+.2} vf {:.2} vl {:.2} bf {:.2} vsafe {vs:.2} car {} vfree {vfree:.2} vgap {vgap:.2} sd {sd} ph {} dec {}",
+                "SAFE {} seed {seed} gap {gap:.2} dv {} faster {} t{tick} rel {:.0} ds {:.2} dt {:+.2} vf {:.2} vl {:.2} bf {:.2} vsafe {vs:.2} car {} vfree {vfree:.2} vgap {vgap:.2} sd {sd} geo {geo} ph {} dec {}",
                 c.name, cfg.lead_dv, cfg.faster, w.track().signed_delta_s(c.apex_s, a.coord.s),
                 w.track().signed_delta_s(b.coord.s, a.coord.s), b.coord.t - a.coord.t,
                 b.vehicle.state().forward_speed(), a.vehicle.state().forward_speed(), df.last_input().brake,
