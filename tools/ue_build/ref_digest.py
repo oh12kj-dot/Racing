@@ -5,7 +5,11 @@ Calls the same sim_ffi.dll through ctypes with the same setup as the UE game mod
 spec, seed 1, arm SIM_ARM_ALL) and prints the FNV-1a 64 of the body-pose array bytes
 after the given number of sim ticks (60 Hz). The UE log line `SIMAPP digest=` must match.
 
-Usage: python -I tools/ue_build/ref_digest.py [--ticks 1200] [--seed 1] [--arm 1] [--dll ...]
+--mode final (G0): hash of the body poses after the last tick.
+--mode frames (M1): hash of the body poses of every frame 0..ticks in order (frame 0 is the
+state right after creation), the same bytes the UE recording hashes (`SIMAPP digest=`).
+
+Usage: python -I tools/ue_build/ref_digest.py [--ticks 1200] [--mode final|frames] [--seed 1] [--arm 1] [--dll ...]
 """
 from __future__ import annotations
 
@@ -46,6 +50,7 @@ def main() -> int:
     ap.add_argument("--ticks", type=int, default=1200)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--arm", type=int, default=1)
+    ap.add_argument("--mode", choices=["final", "frames"], default="final")
     ap.add_argument("--chunk", type=int, default=7, help="ticks per sim_race_step call (result must not depend on it)")
     a = ap.parse_args()
 
@@ -75,34 +80,52 @@ def main() -> int:
     if rc != 0:
         print(f"sim_race_create rc={rc} err={lib.sim_last_error()!r}")
         return 1
+    cars = lib.sim_race_vehicle_count(race)
+    poses = (SimPose * cars)()
+    written = c_uint32()
+
+    def read_poses() -> None:
+        rc = lib.sim_race_body_poses(race, poses, cars, byref(written))
+        if rc != 0 or written.value != cars:
+            raise RuntimeError(f"sim_race_body_poses rc={rc} written={written.value}")
+
+    h = 0xCBF29CE484222325
+    nan = 0
+
+    def absorb() -> None:
+        nonlocal h, nan
+        read_poses()
+        raw = bytes(poses)
+        for b in raw:
+            h ^= b
+            h = (h * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+        nan += sum(0 if math.isfinite(v) else 1 for p in poses for v in list(p.position) + list(p.orientation))
+
     try:
+        chunk = 1 if a.mode == "frames" else a.chunk
+        if a.mode == "frames":
+            absorb()
         done = 0
         while done < a.ticks:
-            n = min(a.chunk, a.ticks - done)
+            n = min(chunk, a.ticks - done)
             rc = lib.sim_race_step(race, n)
             if rc != 0:
                 print(f"sim_race_step rc={rc} err={lib.sim_last_error()!r}")
                 return 1
             done += n
-        cars = lib.sim_race_vehicle_count(race)
-        poses = (SimPose * cars)()
-        written = c_uint32()
-        rc = lib.sim_race_body_poses(race, poses, cars, byref(written))
-        if rc != 0 or written.value != cars:
-            print(f"sim_race_body_poses rc={rc} written={written.value}")
-            return 1
+            if a.mode == "frames":
+                absorb()
+        if a.mode == "final":
+            absorb()
         clock = SimRaceClock()
         lib.sim_race_clock(race, byref(clock))
-        nan = sum(
-            0 if math.isfinite(v) else 1
-            for p in poses
-            for v in list(p.position) + list(p.orientation)
-        )
         print(f"REF abi={lib.sim_ffi_abi_version()}")
         print(f"REF cars={cars}")
         print(f"REF sim_tick={clock.sim_tick}")
         print(f"REF nan={nan}")
-        print(f"REF digest=0x{fnv1a64(bytes(poses)):016x}")
+        if a.mode == "frames":
+            print(f"REF frames_hashed={a.ticks + 1}")
+        print(f"REF digest=0x{h:016x}")
     finally:
         lib.sim_race_destroy(race)
     return 0

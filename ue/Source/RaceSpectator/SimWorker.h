@@ -1,0 +1,63 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "HAL/Runnable.h"
+#include "SimRecording.h"
+#include <atomic>
+#include <string>
+
+class FRunnableThread;
+
+/** Race inputs, copied into the worker so it owns everything it touches. */
+struct FSimRaceInputs
+{
+	std::string TrackJson;
+	std::string SpecJson;
+	std::string PitJson;
+	uint64 Seed = 1;
+	uint32 Arm = SIM_ARM_ALL;
+};
+
+/**
+ * The only thread that touches the SimRace handle (ADR-0007 addendum, APP1): it creates the
+ * race, steps it one 60 Hz tick at a time as fast as it can, appends every frame (frame 0 is
+ * the state right after creation) to the recording and destroys the race before it returns.
+ * Nothing flows back from the renderer into the sim.
+ */
+class FSimWorker : public FRunnable
+{
+public:
+	FSimWorker(FSimRaceInputs InInputs, FSimRecording& InRecording);
+	virtual ~FSimWorker() override;
+
+	/** Starts the thread. */
+	bool Start();
+	/** Requests a stop and joins the thread (safe to call more than once). */
+	void StopAndJoin();
+
+	bool HasFailed() const { return bFailed.load(std::memory_order_acquire); }
+	bool IsFinished() const { return bFinished.load(std::memory_order_acquire); }
+	/** Valid once HasFailed() or IsFinished() is true. */
+	FString GetError() const;
+	/** Wall seconds the worker spent from first step to the last frame (valid once finished). */
+	double GetComputeSeconds() const { return ComputeSeconds; }
+	uint32 GetAbi() const { return Abi; }
+
+	// FRunnable
+	virtual uint32 Run() override;
+	virtual void Stop() override { bStopRequested.store(true, std::memory_order_release); }
+
+private:
+	bool RecordFrame(SimRace* Race);
+	void SetError(const FString& What, int32 Code);
+
+	FSimRaceInputs Inputs;
+	FSimRecording& Recording;
+	FRunnableThread* Thread = nullptr;
+	std::atomic<bool> bStopRequested{false};
+	std::atomic<bool> bFailed{false};
+	std::atomic<bool> bFinished{false};
+	FString Error; // written by the worker before bFailed/bFinished is released
+	double ComputeSeconds = 0.0;
+	uint32 Abi = 0;
+};

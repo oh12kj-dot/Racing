@@ -1,0 +1,62 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include <atomic>
+
+THIRD_PARTY_INCLUDES_START
+#include "sim_ffi.h"
+THIRD_PARTY_INCLUDES_END
+
+/** Upper bound on cars per frame (sim-race grid is 24). */
+constexpr int32 SimMaxCars = 24;
+/** Simulation tick rate: one recorded frame per `sim_race_step(race, 1)` (SIM_DT = 1/60 s). */
+constexpr int32 SimFrameHz = 60;
+
+/** One recorded 60 Hz frame. Plain data, copied straight out of the sim-ffi buffers. */
+struct FSimFrame
+{
+	uint64 SimTick = 0;
+	uint32 CarCount = 0;
+	uint32 ClassCount = 0;
+	SimPose Body[SimMaxCars];
+	SimPose Wheel[SimMaxCars * 4];
+	SimCarStatus Status[SimMaxCars];
+	uint32 Classification[SimMaxCars];
+};
+
+/**
+ * Append-only frame store shared by exactly one writer (the sim worker) and readers on any
+ * thread (the game thread). Frames live in fixed-size chunks that are never moved or freed
+ * while the recording exists; the chunk table is sized once in the constructor and never
+ * reallocated. The writer fills a frame completely and then publishes the new count with a
+ * release store; a reader that acquire-loads the count may read every frame below it.
+ */
+class FSimRecording
+{
+public:
+	static constexpr int64 FramesPerChunk = 256;
+
+	explicit FSimRecording(int64 InMaxFrames);
+	~FSimRecording();
+
+	FSimRecording(const FSimRecording&) = delete;
+	FSimRecording& operator=(const FSimRecording&) = delete;
+
+	/** Writer only. Returns the slot for the next frame, or nullptr when full. Not visible to readers until Publish(). */
+	FSimFrame* BeginAppend();
+	/** Writer only. Makes the frame returned by the last BeginAppend() visible. */
+	void Publish();
+
+	/** Any thread. Number of frames that are complete and safe to read. */
+	int64 NumPublished() const { return Published.load(std::memory_order_acquire); }
+	int64 MaxFrames() const { return Capacity; }
+
+	/** Any thread. Index must be < NumPublished(). */
+	const FSimFrame& Get(int64 Index) const;
+
+private:
+	int64 Capacity;
+	int64 Written = 0; // writer-private
+	TArray<FSimFrame*> Chunks; // sized once; entries written by the writer before the count that covers them is published
+	std::atomic<int64> Published{0};
+};
