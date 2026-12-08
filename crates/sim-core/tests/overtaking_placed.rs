@@ -1579,6 +1579,8 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     let wid = w.vehicles()[0].vehicle.params().dimensions.width;
     // OWN_DIAG=1: the per-run event log for failure attribution (printed for runs with a Go or a contact).
     let diag = own_env("OWN_DIAG", "") == "1";
+    let safe_trace = own_env("OWN_SAFE_TRACE", "") == "1";
+    let mut s_ring: std::collections::VecDeque<String> = std::collections::VecDeque::new();
     let mut dlog: Vec<String> = Vec::new();
     let mut d_phase = String::from("-");
     let mut d_go_tick: Option<u64> = None;
@@ -1652,6 +1654,29 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             out.conceding_ticks += 1;
         }
         let touching = overlap(&Foot::of(&w.vehicles()[0]), &Foot::of(&w.vehicles()[1]));
+        // OK3 observation: the follower's safety bound over the 2 s before each contact onset.
+        if safe_trace {
+            let (a, b) = (&w.vehicles()[0], &w.vehicles()[1]);
+            let df = w.driver(fol).unwrap();
+            let (vfree, vgap) = df.gap_speeds();
+            let (vs, car) = df.safe_bound();
+            let st = df.engagement_status();
+            s_ring.push_back(format!(
+                "SAFE {} seed {seed} gap {gap:.2} dv {} faster {} t{tick} rel {:.0} ds {:.2} dt {:+.2} vf {:.2} vl {:.2} bf {:.2} vsafe {vs:.2} car {} vfree {vfree:.2} vgap {vgap:.2} ph {} dec {}",
+                c.name, cfg.lead_dv, cfg.faster, w.track().signed_delta_s(c.apex_s, a.coord.s),
+                w.track().signed_delta_s(b.coord.s, a.coord.s), b.coord.t - a.coord.t,
+                b.vehicle.state().forward_speed(), a.vehicle.state().forward_speed(), df.last_input().brake,
+                car.map_or(-1, |c| c as i64), st.own_phase.map_or("-", |p| p.label()), st.decision));
+            if s_ring.len() > 120 {
+                s_ring.pop_front();
+            }
+            if touching && !in_contact {
+                for l in s_ring.drain(..) {
+                    println!("{l}");
+                }
+                println!("SAFE_CONTACT {} seed {seed} gap {gap:.2} dv {} faster {} t{tick}", c.name, cfg.lead_dv, cfg.faster);
+            }
+        }
         if touching && !in_contact {
             out.contacts += 1;
         }
