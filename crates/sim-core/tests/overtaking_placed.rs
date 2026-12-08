@@ -74,10 +74,11 @@ fn world(cars: &[(f64, f64, bool)]) -> World {
 /// Contract OV1: a single car runs bitwise the same with the overlap-track switch on (no bound,
 /// no engagement: the pedal step is a no-op).
 #[test]
-fn ov1_single_car_is_bitwise() {
+fn ov1_af1_single_car_is_bitwise() {
     let run = |on: bool| {
         let mut w = base();
         w.set_overlap_track(on);
+        w.set_abort_feasible(on);
         let race = Rng::from_seed(0x0E20_5000);
         let s = w.track().wrap_s(w.track().start_finish_s() - 52.0);
         let t = w.racing_line().unwrap().trajectory().t_at(s);
@@ -1512,6 +1513,10 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             w.set_follow_gap_fix(dr, geom);
         }
     }
+    // Contract AF1: `ABORT_FEASIBLE = 1`.
+    if cfg.aligned && own_env("ABORT_FEASIBLE", "0") == "1" {
+        w.set_abort_feasible(true);
+    }
     // Contract OV1: `OVERLAP_TRACK = 1`.
     if cfg.aligned && own_env("OVERLAP_TRACK", "0") == "1" {
         w.set_overlap_track(true);
@@ -1789,11 +1794,13 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
                     d_cfm_gu = st.own_cf_gu;
                 }
                 dlog.push(format!(
-                    "  t{tick} PHASE {d_phase}->{ph} lead_rel_apex {rel:.0} bumper {:.1} lat {lat:.1} M {:+.2} v_l {:.1} v_f {:.1} brake_l {:.2} brake_f {:.2} dec {} a_l {:.2} pred {}",
+                    "  t{tick} PHASE {d_phase}->{ph} lead_rel_apex {rel:.0} bumper {:.1} lat {lat:.1} M {:+.2} v_l {:.1} v_f {:.1} brake_l {:.2} brake_f {:.2} dec {} a_l {:.2} af {:.2} vtgt {:.2} pred {}",
                     d - len, own_m(&w), a.vehicle.state().forward_speed(), b.vehicle.state().forward_speed(),
                     w.driver(lead).unwrap().last_input().brake, w.driver(fol).unwrap().last_input().brake,
                     st.decision,
                     if d_vl.len() > 6 { (d_vl[d_vl.len() - 1] - d_vl[d_vl.len() - 7]) / 0.1 } else { f64::NAN },
+                    w.driver(fol).unwrap().af_cap_for_tests(),
+                    w.driver(fol).unwrap().gap_speeds().1.min(w.driver(fol).unwrap().gap_speeds().0),
                     pr(st.ownership)
                 ));
                 d_phase = ph;

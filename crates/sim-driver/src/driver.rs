@@ -287,6 +287,13 @@ pub struct Driver {
     /// Safety bound contract C-d1/C-d2: `(delay, geometry)` corrections of the following gap
     /// (default off, bitwise).
     follow_gap_fix: (bool, bool),
+    /// Contract AF1 (switch): the abort-feasible closing cap. Default off (bitwise).
+    abort_feasible: bool,
+    /// Contract AF1: the target car's perceived speed over the last ticks `(id, s_dot)`
+    /// (the lead acceleration over 0.1 s). Only kept while the switch is on.
+    af_hist: std::collections::VecDeque<(u32, f64)>,
+    /// Contract AF1 (telemetry): the cap of the latest update (`inf` when none).
+    last_af_cap: f64,
     /// Contract OV1 (telemetry): the hard bound of the latest update [m/s].
     last_v_hard: f64,
     /// The gap law of the latest update (telemetry): `(h, kind)`, kind 0 the normal following
@@ -455,6 +462,9 @@ impl Driver {
             safe_hs: None,
             safe_diag: None,
             follow_gap_fix: (false, false),
+            abort_feasible: false,
+            af_hist: std::collections::VecDeque::new(),
+            last_af_cap: f64::INFINITY,
             last_v_hard: f64::INFINITY,
             last_law: (0.0, 0),
             last_p_debug: (None, f64::INFINITY, false, None),
@@ -1332,8 +1342,17 @@ impl Driver {
             // Settle (docs/rejoin-fix.md 3.2) sets no cap of its own.
             _ => yield_out.cap,
         };
+        // Contract AF1: before a committed Go, closing on the target only as fast as can still be
+        // taken back (a planner target, never the pedals).
+        let af = if self.abort_feasible {
+            Self::abort_feasible_cap(&mut self.af_hist, &self.engagement, &view, obs, &perceived, v_p)
+        } else {
+            None
+        };
+        self.last_af_cap = af.unwrap_or(f64::INFINITY);
         let pit_cap = [
             pit_cmd.and_then(|c| c.speed_cap),
+            af,
             give_way.and_then(|g| g.cap),
             bypass.map(|b| b.cap),
             // Overtaking v2 6.21 A: an Abort still overlapping drops behind first.
@@ -2111,6 +2130,75 @@ impl Driver {
     /// yaw (`geom`). Default off (bitwise).
     pub fn set_follow_gap_fix(&mut self, dr: bool, geom: bool) {
         self.follow_gap_fix = (dr, geom);
+    }
+
+    /// Contract AF1 (`docs/overtaking-v3-realistic.md`): the abort-feasible closing cap before a
+    /// committed Go. Default off (bitwise).
+    pub fn set_abort_feasible(&mut self, on: bool) {
+        self.abort_feasible = on;
+    }
+
+    /// Contract AF1 (telemetry): the cap of the latest update [m/s] (`inf` when none).
+    pub fn af_cap_for_tests(&self) -> f64 {
+        self.last_af_cap
+    }
+
+    /// Contract AF1: the cap for this tick, `None` when lifted (perceived values only).
+    fn abort_feasible_cap(
+        af_hist: &mut std::collections::VecDeque<(u32, f64)>,
+        engagement: &EngagementMachine,
+        view: &TrafficView,
+        obs: &DriverObservation<'_>,
+        perceived: &PerceivedSelf,
+        v_p: f64,
+    ) -> Option<f64> {
+        use crate::engagement::{
+            af_applies, af_cap, turn_in_station, AF_A_LEAD_BRAKE, AF_LAT_M, AF_T_S,
+        };
+        let status = engagement.status();
+        let target = match engagement.belief() {
+            Some(b) => {
+                if af_applies(b.phase, status.own_phase, engagement.abort_returned()) { view.car(b.opponent, obs.track) } else { None }
+            }
+            None => view
+                .relative_cars(obs.track)
+                .filter(|c| {
+                    let (_, hw_c) = crate::traffic_gate::projected_half_extents(
+                        c.half_length,
+                        c.half_width,
+                        c.yaw_rel,
+                    );
+                    c.ds > 0.0 && (c.t - perceived.t).abs() < obs.ego_half_width + hw_c + AF_LAT_M
+                })
+                .min_by(|a, b| a.ds.total_cmp(&b.ds).then(a.id.cmp(&b.id))),
+        };
+        let Some(c) = target else {
+            af_hist.clear();
+            return None;
+        };
+        if af_hist.back().is_some_and(|&(id, _)| id != c.id) {
+            af_hist.clear();
+        }
+        af_hist.push_back((c.id, c.s_dot));
+        while af_hist.len() > 7 {
+            af_hist.pop_front();
+        }
+        if c.ds <= 0.0 {
+            return None;
+        }
+        let a_l = if af_hist.len() == 7 {
+            (c.s_dot - af_hist[0].1) / (6.0 * SIM_DT)
+        } else {
+            0.0
+        };
+        let s = obs.track.wrap_s(perceived.s);
+        let s_d = turn_in_station(obs.track, obs.trajectory, s);
+        let to_turn_in = obs.track.signed_delta_s(s, s_d);
+        let window = (0.0..=v_p * AF_T_S).contains(&to_turn_in) || a_l < AF_A_LEAD_BRAKE;
+        if !window {
+            return None;
+        }
+        Some(af_cap(c.s_dot, crate::interaction::bumper_gap(&c, obs.ego_half_length)))
     }
 
     /// Contract OV1 (`docs/overtaking-v3-realistic.md`): the hard speed bound at the pedals and the

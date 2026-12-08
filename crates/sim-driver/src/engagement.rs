@@ -505,6 +505,74 @@ pub const TI_EARLY_S: f64 = 1.0;
 pub const OWN_GO_SETTLE_TICKS: u32 = 18;
 /// Overtaking v2 6.42 TI: how far below the lead a turn-in abort keeps [m/s].
 pub const ABORT_DROP_TURN_IN_MPS: f64 = 3.0;
+/// Contract AF1: the closing deceleration the follower may still need at a decision [m/s^2].
+pub(crate) const AF_A_AB: f64 = 0.8;
+/// Contract AF1: the bumper gap kept at the end of the feasible closing [m].
+pub(crate) const AF_G_MIN_M: f64 = 1.0;
+/// Contract AF1: the look-ahead before the next turn-in [s].
+pub(crate) const AF_T_S: f64 = 3.0;
+/// Contract AF1: a perceived lead acceleration below this is "the lead is braking" [m/s^2].
+pub(crate) const AF_A_LEAD_BRAKE: f64 = -5.0;
+/// Contract AF1: the lateral reach added to the summed half widths for plain following [m].
+pub(crate) const AF_LAT_M: f64 = 1.0;
+
+/// Contract AF1: whether the cap applies to the engagement opponent: Assess and Pressure, an Attack
+/// whose own phase is pending, No-Go or given up, and an Abort until it has returned. Lifted by a
+/// committed Go (or a plain attack without the ownership logic), Alongside and Complete.
+pub(crate) fn af_applies(phase: EngagementPhase, own: Option<OwnPhase>, abort_returned: bool) -> bool {
+    match phase {
+        EngagementPhase::Assess | EngagementPhase::Pressure => true,
+        EngagementPhase::Attack => {
+            matches!(own, Some(OwnPhase::Pending | OwnPhase::NoGo | OwnPhase::GaveUp))
+        }
+        EngagementPhase::Abort => !abort_returned,
+        EngagementPhase::Alongside | EngagementPhase::Complete => false,
+    }
+}
+
+#[cfg(test)]
+mod af1_tests {
+    use super::*;
+
+    #[test]
+    fn af_cap_is_the_lead_speed_up_to_g_min_and_grows_with_the_gap() {
+        assert_eq!(af_cap(30.0, 0.5), 30.0);
+        assert_eq!(af_cap(30.0, AF_G_MIN_M), 30.0);
+        assert!((af_cap(30.0, 6.0) - (30.0 + (2.0 * 0.8 * 5.0_f64).sqrt())).abs() < 1e-12);
+        let mut last = 0.0;
+        for k in 0..200 {
+            let c = af_cap(25.0, 0.1 * k as f64);
+            assert!(c >= last);
+            last = c;
+        }
+    }
+
+    #[test]
+    fn af_applies_before_a_committed_go_only() {
+        use EngagementPhase::*;
+        for p in [Assess, Pressure] {
+            assert!(af_applies(p, None, false));
+        }
+        for o in [OwnPhase::Pending, OwnPhase::NoGo, OwnPhase::GaveUp] {
+            assert!(af_applies(Attack, Some(o), false));
+        }
+        for o in [OwnPhase::Go { dive: false, s_a: 0.0 }, OwnPhase::Go { dive: true, s_a: 0.0 }, OwnPhase::Off] {
+            assert!(!af_applies(Attack, Some(o), false));
+        }
+        assert!(!af_applies(Attack, None, false));
+        assert!(af_applies(Abort, Some(OwnPhase::NoGo), false));
+        assert!(!af_applies(Abort, Some(OwnPhase::NoGo), true));
+        assert!(!af_applies(Alongside, Some(OwnPhase::Pending), false));
+        assert!(!af_applies(Complete, Some(OwnPhase::Pending), false));
+    }
+}
+
+/// Contract AF1: the abort-feasible speed cap `v_l + sqrt(2 A_AB max(0, g - G_MIN))` [m/s] for a
+/// lead at perceived speed `v_l` and bumper gap `g`: closing faster could not be taken back at
+/// `A_AB` before the gap is `G_MIN`.
+pub(crate) fn af_cap(v_l: f64, g: f64) -> f64 {
+    v_l.max(0.0) + (2.0 * AF_A_AB * (g - AF_G_MIN_M).max(0.0)).sqrt()
+}
 /// Contract OV1: the lateral body gap within which an Abort's cap is a hard bound [m].
 const LAT_NEAR_M: f64 = 0.2;
 /// Contract OV1 P2: the lateral body gap below which a closing opponent is a threat [m].
@@ -1183,6 +1251,11 @@ impl EngagementMachine {
     /// Contract OV1 switch state.
     pub(crate) fn overlap_track(&self) -> bool {
         self.overlap_track
+    }
+
+    /// Contract AF1: an Abort that has returned behind the lead (its cap no longer applies).
+    pub(crate) fn abort_returned(&self) -> bool {
+        self.attack.is_some_and(|a| a.returned_at.is_some())
     }
 
     pub(crate) fn target_offset(&self) -> Option<f64> {
@@ -2965,7 +3038,7 @@ impl EngagementMachine {
 /// Overtaking v2 6.47: the turn-in `s_d` of the heavy zone starting at `zs`: the first station
 /// with `|kappa_ref| >= TURN_IN_KAPPA_ENG` (scanned in 1 m steps, at most 300 m), less
 /// `S_D_LEAD_ENG_M`. One function for the set-up commit, TI and the braking observation.
-fn turn_in_station(track: &Track, trajectory: &Trajectory, zs: f64) -> f64 {
+pub(crate) fn turn_in_station(track: &Track, trajectory: &Trajectory, zs: f64) -> f64 {
     let mut x = 0.0;
     while trajectory.curvature_at(track.wrap_s(zs + x)).abs() < TURN_IN_KAPPA_ENG && x < 300.0 {
         x += 1.0;

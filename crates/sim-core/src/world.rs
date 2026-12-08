@@ -318,6 +318,8 @@ pub struct World {
     follow_gap_fix: (bool, bool),
     /// Contract OV1: see [`World::set_overlap_track`].
     overlap_track: bool,
+    /// Contract AF1: see [`World::set_abort_feasible`].
+    abort_feasible: bool,
     /// Consumables (tyre heat/wear, fuel; Phase 6A). `None` (default) leaves the World
     /// bitwise as before: no `VehicleInit`, no dash, no profile family.
     consumables: Option<ConsumablesConfig>,
@@ -405,6 +407,7 @@ impl World {
             own_cf: false,
             follow_gap_fix: (false, false),
             overlap_track: false,
+            abort_feasible: false,
             consumables: None,
             dash_held: Vec::new(),
             families: Vec::new(),
@@ -1022,6 +1025,15 @@ impl World {
         }
     }
 
+    /// Contract AF1 (`docs/overtaking-v3-realistic.md`): the abort-feasible closing cap before a
+    /// committed Go. Default off (bitwise); applies to existing and later drivers.
+    pub fn set_abort_feasible(&mut self, on: bool) {
+        self.abort_feasible = on;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_abort_feasible(on);
+        }
+    }
+
     /// Contract OV1 (`docs/overtaking-v3-realistic.md`): the hard speed bound at the pedals and the
     /// overlap exit on a lateral threat. Default off (bitwise); applies to existing and later drivers.
     pub fn set_overlap_track(&mut self, on: bool) {
@@ -1366,6 +1378,7 @@ impl World {
             d.set_own_cf(self.own_cf);
             d.set_follow_gap_fix(self.follow_gap_fix.0, self.follow_gap_fix.1);
             d.set_overlap_track(self.overlap_track);
+            d.set_abort_feasible(self.abort_feasible);
         }
         let mut vehicle = vehicle;
         if self.combined_slip == CombinedSlip::Similarity {
