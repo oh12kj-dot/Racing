@@ -593,5 +593,55 @@ pub(crate) fn pedal_cut(speed: f64, v_hz: f64, throttle: f64, brake: f64) -> (f6
     (throttle, brake)
 }
 
+/// Contract OV1: the deadband of the hard-bound pedal response [m/s].
+pub(crate) const OV_DEADBAND_MPS: f64 = 0.3;
+/// Contract OV1: brake per m/s above the hard bound beyond the deadband.
+pub(crate) const OV_GAIN: f64 = 0.4;
+/// Contract OV1: the largest brake the hard-bound response asks for (the lock release covers the rest).
+pub(crate) const OV_BRAKE_MAX: f64 = 0.8;
+
+/// Contract OV1 P1: the pedal response to a speed `over` [m/s] above the hard bound. Above it the
+/// throttle is cut; beyond the deadband the brake is at least `min(OV_BRAKE_MAX, OV_GAIN (over -
+/// OV_DEADBAND_MPS))`. Only lowers the throttle and only raises the brake; at or below the bound
+/// (and for an infinite bound, `over = -inf`) both pedals are returned unchanged.
+pub(crate) fn bound_pedal(over: f64, throttle: f64, brake: f64) -> (f64, f64) {
+    let throttle = if over > 0.0 { 0.0 } else { throttle };
+    let brake = if over > OV_DEADBAND_MPS {
+        brake.max((OV_GAIN * (over - OV_DEADBAND_MPS)).min(OV_BRAKE_MAX))
+    } else {
+        brake
+    };
+    (throttle, brake)
+}
+
+#[cfg(test)]
+mod ov1_tests {
+    use super::*;
+
+    #[test]
+    fn bound_pedal_only_lowers_the_throttle_and_raises_the_brake() {
+        // At or below the bound (and an infinite bound): untouched, bitwise.
+        for over in [f64::NEG_INFINITY, -2.0, 0.0] {
+            let (t, b) = bound_pedal(over, 0.7, 0.1);
+            assert_eq!((t.to_bits(), b.to_bits()), (0.7_f64.to_bits(), 0.1_f64.to_bits()));
+        }
+        // Inside the deadband: only the throttle is cut.
+        assert_eq!(bound_pedal(0.2, 0.7, 0.1), (0.0, 0.1));
+        // Beyond: the brake rises with the overshoot, capped, never lowered.
+        let (_, b1) = bound_pedal(1.3, 0.7, 0.0);
+        assert!((b1 - 0.4).abs() < 1e-12, "{b1}");
+        let (_, b2) = bound_pedal(2.3, 0.7, 0.0);
+        assert!(b2 > b1 && (b2 - 0.8).abs() < 1e-12, "{b2}");
+        assert_eq!(bound_pedal(10.0, 0.7, 0.0).1, OV_BRAKE_MAX);
+        assert_eq!(bound_pedal(1.3, 0.0, 0.9).1, 0.9);
+        let mut last = 0.0;
+        for k in 0..100 {
+            let (t, b) = bound_pedal(0.05 * k as f64, 0.5, 0.0);
+            assert!(b >= last && t <= 0.5);
+            last = b;
+        }
+    }
+}
+
 #[cfg(all(test, feature = "serde"))]
 mod tests;

@@ -505,6 +505,14 @@ pub const TI_EARLY_S: f64 = 1.0;
 pub const OWN_GO_SETTLE_TICKS: u32 = 18;
 /// Overtaking v2 6.42 TI: how far below the lead a turn-in abort keeps [m/s].
 pub const ABORT_DROP_TURN_IN_MPS: f64 = 3.0;
+/// Contract OV1: the lateral body gap within which an Abort's cap is a hard bound [m].
+const LAT_NEAR_M: f64 = 0.2;
+/// Contract OV1 P2: the lateral body gap below which a closing opponent is a threat [m].
+const LAT_THREAT_M: f64 = 1.0;
+/// Contract OV1 P2: the opponent's lateral speed toward the ego above which it closes [m/s].
+const LAT_CLOSE_MIN_MPS: f64 = 0.5;
+/// Contract OV1 P2: the lateral time to contact below which the ego drops out [s].
+const TTC_LAT_S: f64 = 0.8;
 /// Overtaking v2 6.42: the reference curvature of the lead's turn-in [1/m].
 pub const TURN_IN_KAPPA_ENG: f64 = 0.004;
 /// Overtaking v2 6.41: `s_d` lies this far before that station [m].
@@ -811,6 +819,12 @@ pub(crate) struct EngagementMachine {
     suppressed_run: u64,
     /// Overtaking v2 6.21 A: the speed cap of an Abort that still overlaps the lead [m/s].
     abort_cap: Option<f64>,
+    /// Contract OV1: the abort cap while the bodies are laterally near (`lateral_gap <
+    /// ego_hw + opp_hw + LAT_NEAR_M`) in an Abort; the driver's hard bound takes it at the
+    /// pedals. Computed whatever the switch (read only when it is on).
+    ov_cap: Option<f64>,
+    /// Contract OV1 (switch): the hard-bound pedal response and the overlap exit on a lateral threat.
+    overlap_track: bool,
     /// 6.48 Pt: the travelled distance [m] (odometer) and the previous station.
     odo: f64,
     odo_prev_s: Option<f64>,
@@ -930,6 +944,8 @@ impl EngagementMachine {
             pressure_hold: false,
             suppressed_run: 0,
             abort_cap: None,
+            ov_cap: None,
+            overlap_track: false,
             odo: 0.0,
             odo_prev_s: None,
             patience: Vec::new(),
@@ -1152,6 +1168,23 @@ impl EngagementMachine {
         self.abort_cap
     }
 
+    /// Contract OV1: the abort cap of the latest step while the bodies are laterally near
+    /// (`None` otherwise).
+    pub(crate) fn overlap_abort_cap(&self) -> Option<f64> {
+        self.ov_cap
+    }
+
+    /// Contract OV1: the hard-bound pedal response and the overlap exit on a lateral threat.
+    /// Default off (bitwise).
+    pub(crate) fn set_overlap_track(&mut self, on: bool) {
+        self.overlap_track = on;
+    }
+
+    /// Contract OV1 switch state.
+    pub(crate) fn overlap_track(&self) -> bool {
+        self.overlap_track
+    }
+
     pub(crate) fn target_offset(&self) -> Option<f64> {
         self.target
     }
@@ -1219,6 +1252,7 @@ impl EngagementMachine {
     pub(crate) fn step(&mut self, i: &EngagementInput<'_>) -> Option<Pressure> {
         self.target = None;
         self.abort_cap = None;
+        self.ov_cap = None;
         self.own_waiver = None;
         self.own_dive = None;
         self.decision = "no_lead";
@@ -2895,6 +2929,24 @@ impl EngagementMachine {
                 }
             }
             EngagementPhase::Assess | EngagementPhase::Pressure => {}
+        }
+        if phase == EngagementPhase::Abort {
+            let returned = st.returned_at.is_some();
+            // Contract OV1 P2: an opponent closing laterally on the ego while it still overlaps
+            // lengthwise: drop out of the overlap (longitudinal only; P1 enforces the cap).
+            let clear = if self.ownership { ABORT_RETURN_MARGIN_M } else { ABORT_CLEAR_M };
+            if self.overlap_track && !returned && ds < sum_hl + clear {
+                let g_lat = lateral_gap - (env.ego_half_width + opp_hw);
+                let side = if i.perceived.t >= opp.t { 1.0 } else { -1.0 };
+                let c_lat = opp.t_dot * side;
+                if g_lat < LAT_THREAT_M && c_lat > LAT_CLOSE_MIN_MPS && g_lat / c_lat < TTC_LAT_S {
+                    let cap = (opp.s_dot - ABORT_DROP_TURN_IN_MPS).max(0.0);
+                    self.abort_cap = Some(self.abort_cap.map_or(cap, |c| c.min(cap)));
+                }
+            }
+            if lateral_gap < env.ego_half_width + opp_hw + LAT_NEAR_M {
+                self.ov_cap = self.abort_cap;
+            }
         }
         let lateral_overlap = lateral_gap < env.ego_half_width + opp_hw;
         if phase == EngagementPhase::Abort && lateral_overlap {

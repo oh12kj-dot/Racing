@@ -71,6 +71,29 @@ fn world(cars: &[(f64, f64, bool)]) -> World {
     w
 }
 
+/// Contract OV1: a single car runs bitwise the same with the overlap-track switch on (no bound,
+/// no engagement: the pedal step is a no-op).
+#[test]
+fn ov1_single_car_is_bitwise() {
+    let run = |on: bool| {
+        let mut w = base();
+        w.set_overlap_track(on);
+        let race = Rng::from_seed(0x0E20_5000);
+        let s = w.track().wrap_s(w.track().start_finish_s() - 52.0);
+        let t = w.racing_line().unwrap().trajectory().t_at(s);
+        w.spawn_with_driver(sim_core::variants::variant_params(0), s, t, model(0.9), sim_core::rng::driver_rng(&race, VehicleId(0)))
+            .expect("spawn");
+        let mut h = Vec::new();
+        for _ in 0..3000 {
+            w.step_sim_tick();
+            let v = &w.vehicles()[0];
+            h.push((v.coord.s.to_bits(), v.coord.t.to_bits(), v.vehicle.state().forward_speed().to_bits()));
+        }
+        h
+    };
+    assert!(run(false) == run(true));
+}
+
 /// The third solo lap from a standing start.
 fn solo_lap(pace: f64) -> f64 {
     let mut w = base();
@@ -1489,6 +1512,10 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             w.set_follow_gap_fix(dr, geom);
         }
     }
+    // Contract OV1: `OVERLAP_TRACK = 1`.
+    if cfg.aligned && own_env("OVERLAP_TRACK", "0") == "1" {
+        w.set_overlap_track(true);
+    }
     // Contract DI1-B: `OWN_DI = 1`, a dive Go takes the inside line at the window entry.
     if cfg.aligned && own_env("OWN_DI", "0") == "1" {
         w.set_dive_inside_hold(true);
@@ -1699,10 +1726,10 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             let geo = format!("{g_true_s:.3}/{g_curv:.3}/{kappa:.5}/{t_mid:.2}");
             let sd = df.safe_diag_for_tests().map_or("-".to_owned(), |x| format!("{:.2}/{:.2}/{:.2}/{:.2}/{:.2}/{:.2}/{:.2}/{}/{:.3}/{:.3}/{:.3}/{:.3}/{:.3}", x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8], x[9], x[10], x[11], x[12]));
             s_ring.push_back(format!(
-                "SAFE {} seed {seed} gap {gap:.2} dv {} faster {} t{tick} rel {:.0} ds {:.2} dt {:+.2} vf {:.2} vl {:.2} bf {:.2} vsafe {vs:.2} car {} vfree {vfree:.2} vgap {vgap:.2} sd {sd} geo {geo} ph {} dec {}",
+                "SAFE {} seed {seed} gap {gap:.2} dv {} faster {} t{tick} rel {:.0} ds {:.2} dt {:+.2} vf {:.2} vl {:.2} bf {:.2} vsafe {vs:.2} vh {:.2} car {} vfree {vfree:.2} vgap {vgap:.2} sd {sd} geo {geo} ph {} dec {}",
                 c.name, cfg.lead_dv, cfg.faster, w.track().signed_delta_s(c.apex_s, a.coord.s),
                 w.track().signed_delta_s(b.coord.s, a.coord.s), b.coord.t - a.coord.t,
-                b.vehicle.state().forward_speed(), a.vehicle.state().forward_speed(), df.last_input().brake,
+                b.vehicle.state().forward_speed(), a.vehicle.state().forward_speed(), df.last_input().brake, df.hard_bound_for_tests(),
                 car.map_or(-1, |c| c as i64), st.own_phase.map_or("-", |p| p.label()), st.decision));
             if s_ring.len() > 120 {
                 s_ring.pop_front();

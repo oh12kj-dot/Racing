@@ -10,7 +10,7 @@ use crate::blue_flag::{BlueFlagSignal, BlueFlagStatus, BlueFlagTransport};
 use crate::controller::Controller;
 use crate::dash::{DashDelay, DashReading};
 use crate::decision::{
-    centreline_curvature, flagged, near_hazard, pedal_cut, queue_cap, time_gap, Decision,
+    bound_pedal, centreline_curvature, flagged, near_hazard, pedal_cut, queue_cap, time_gap, Decision,
     DriverIntent, EyePass, EyeSteer, HazardContext, RetireStop,
 };
 use crate::engagement::{
@@ -287,6 +287,8 @@ pub struct Driver {
     /// Safety bound contract C-d1/C-d2: `(delay, geometry)` corrections of the following gap
     /// (default off, bitwise).
     follow_gap_fix: (bool, bool),
+    /// Contract OV1 (telemetry): the hard bound of the latest update [m/s].
+    last_v_hard: f64,
     /// The gap law of the latest update (telemetry): `(h, kind)`, kind 0 the normal following
     /// gap, 1 the Pressure pair gap, 2 the tow gap, 3 raised by the braking-zone floor.
     last_law: (f64, u8),
@@ -453,6 +455,7 @@ impl Driver {
             safe_hs: None,
             safe_diag: None,
             follow_gap_fix: (false, false),
+            last_v_hard: f64::INFINITY,
             last_law: (0.0, 0),
             last_p_debug: (None, f64::INFINITY, false, None),
             last_limiter: (0, f64::INFINITY, f64::INFINITY),
@@ -1475,6 +1478,21 @@ impl Driver {
                     pedal_cut(stabilise.speed, v_hz, input.throttle, input.brake);
             }
         }
+        // Contract OV1 P1: the hard speed bound (the safety bound, and an Abort's cap while the
+        // bodies are laterally near) at the pedals. Not the retiring car, REJOIN or the pit.
+        let v_hard = self
+            .engagement
+            .overlap_abort_cap()
+            .map_or(interaction.v_safe, |c| c.min(interaction.v_safe));
+        self.last_v_hard = v_hard;
+        if self.engagement.overlap_track()
+            && rejoin_cmd.is_none()
+            && pit_cmd.is_none()
+            && retire.is_none()
+        {
+            (input.throttle, input.brake) =
+                bound_pedal(stabilise.speed - v_hard, input.throttle, input.brake);
+        }
         // Front-lock release (docs/phase-4-lock-release.md): the driver feels a front
         // lock-up (true slip, read-only from the state, 3-tick tactile delay) and lifts
         // the pedal. Applied after every Controller cap / rate limit; only lowers.
@@ -2093,6 +2111,18 @@ impl Driver {
     /// yaw (`geom`). Default off (bitwise).
     pub fn set_follow_gap_fix(&mut self, dr: bool, geom: bool) {
         self.follow_gap_fix = (dr, geom);
+    }
+
+    /// Contract OV1 (`docs/overtaking-v3-realistic.md`): the hard speed bound at the pedals and the
+    /// overlap exit on a lateral threat. Default off (bitwise).
+    pub fn set_overlap_track(&mut self, on: bool) {
+        self.engagement.set_overlap_track(on);
+    }
+
+    /// Contract OV1 (telemetry): the hard bound of the latest update [m/s] (computed whatever
+    /// the switch).
+    pub fn hard_bound_for_tests(&self) -> f64 {
+        self.last_v_hard
     }
 
     /// Contract OK1 (`docs/overtaking-v3-realistic.md`): the lead's mirror braking factor in the

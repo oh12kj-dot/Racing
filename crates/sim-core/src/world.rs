@@ -316,6 +316,8 @@ pub struct World {
     own_cf: bool,
     /// Safety bound contract C-d1/C-d2: see [`World::set_follow_gap_fix`].
     follow_gap_fix: (bool, bool),
+    /// Contract OV1: see [`World::set_overlap_track`].
+    overlap_track: bool,
     /// Consumables (tyre heat/wear, fuel; Phase 6A). `None` (default) leaves the World
     /// bitwise as before: no `VehicleInit`, no dash, no profile family.
     consumables: Option<ConsumablesConfig>,
@@ -402,6 +404,7 @@ impl World {
             own_pred_fix: (false, false),
             own_cf: false,
             follow_gap_fix: (false, false),
+            overlap_track: false,
             consumables: None,
             dash_held: Vec::new(),
             families: Vec::new(),
@@ -1019,6 +1022,15 @@ impl World {
         }
     }
 
+    /// Contract OV1 (`docs/overtaking-v3-realistic.md`): the hard speed bound at the pedals and the
+    /// overlap exit on a lateral threat. Default off (bitwise); applies to existing and later drivers.
+    pub fn set_overlap_track(&mut self, on: bool) {
+        self.overlap_track = on;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_overlap_track(on);
+        }
+    }
+
     /// Contract OK2' (`docs/overtaking-v3-realistic.md`): in the attacker's ownership prediction,
     /// (a') extrapolate the perceived lead over the perception delay, (b) pace 1.0. Default off
     /// (bitwise); applies to existing and later drivers.
@@ -1353,6 +1365,7 @@ impl World {
             d.set_own_pred_fix(self.own_pred_fix.0, self.own_pred_fix.1);
             d.set_own_cf(self.own_cf);
             d.set_follow_gap_fix(self.follow_gap_fix.0, self.follow_gap_fix.1);
+            d.set_overlap_track(self.overlap_track);
         }
         let mut vehicle = vehicle;
         if self.combined_slip == CombinedSlip::Similarity {
