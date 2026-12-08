@@ -12,13 +12,12 @@
 - [ ] S6 26レース、S1〜S5の監査。予選なし。レースのシードでスタート順を並べ替える。
 - [ ] G3 防御 → 最終26レース。
 
-- [ ] **仕掛けの途中止まり（[棚卸し Y・Z・Z2 節と末尾](docs/overtaking-inventory.md)）**: AO1・AA2・MM1・MJ1 は実装済み（既定オフ）。行 1・3 は合格（8 本、0.190）。criterion 2 は原因を特定済み。保持系の 7 案と連続上限は、帰属判定と事前の予測確認で採らない（2026-12-08）。残りはユーザーの判断待ち（下）の 3 件。
+- [ ] **仕掛けの途中止まり（[棚卸し Y・Z・Z2 節と末尾](docs/overtaking-inventory.md)）**: AO1・AA2・MM1・MJ1 は実装済み（既定オフ）。行 1・3 は合格（8 本、0.190）。criterion 2 は原因を特定済み。保持系の 7 案と連続上限は、帰属判定と事前の予測確認で採らない（2026-12-08）。**ユーザー決定（2026-12-08）: criterion 2 は既知の制約として先送りし、現実的な2台試験へ進む。** 残りは判断待ち（下）の 2 件。
 
 - [ ] **追い抜きの瞬間を demo で見せる（ユーザー依頼 2026-12-07）**: いまの demo（`view-engineering`、`.claude/launch.json` の `engineering-view`、`sim-session::RaceSession` → `sim-wasm`）は `AttackOptions` しか受けず、PB2 のレースの設定（foundation、所有、LB・HW・M3B・WT・PLG・AAF、AO1・AA2・MM1・MJ1、平らな直線 など）を入れられない。やること: (1) `sim-session` に「PB2 レースの設定」を 1 つの構成として渡す口を作り、`pb2_scratch/runner.rs` の環境変数の設定と同じ setter を呼ぶ。(2) `sim-wasm` と demo の UI にその切り替えを出す。(3) `wasm-pack build crates/sim-wasm --target web --out-dir ../../view-engineering/pkg --release` で作り直す。(4) 抜き（`pass_completed`）の tick へ飛ぶ操作を demo に足す（例: race_mj r12 の ATK 行の `pass_completed` の tick）。凍結クレートには触れない。
 
 ## ユーザーの判断待ち
 
-- [ ] **criterion 2 を既知の制約として先送りするか**（2026-12-08）: 閾値の近くで上限を残すべき相手（r1 の 17）と、残すと悪化する相手（スピン車、Abort 車）を、今の認知値では分けられていない。先送りは棚卸し 870 行の方針「欠陥は頻度に関係なく直す」の変更になる。
 - [ ] **プラセボ判定（P4）を報告だけにするか**: 1 tick の揺らしでは分岐が弱く（r1〜r5 は重い接触の数が変わらない）、合否に使えない。
 - [ ] **所有オン＋AO1・AA2・MM1・MJ1 をレースの既定にするか**: 8 レースで抜き 126、重い接触 / 仕掛け成立 0.190、区間の順位逆転 12.0 %（VIR 4.9 %）。
 
