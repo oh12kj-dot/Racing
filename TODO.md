@@ -1,22 +1,22 @@
 # TODO.md — 現在実行するタスク
 
 更新: 2026-12-08。まず [HANDOFF](HANDOFF.md) を読む。完了した項目は Git（`git show 7d679ff:TODO.md`）。
-現行フェーズは [PLAN.md の APP1](PLAN.md)（UE5 リアルタイム観戦アプリ、Opus 契約 2026-12-08）。順番は G0（済）→ M1 → M2 → M3 → M4 → M5。
+現行フェーズは [PLAN.md の APP1](PLAN.md)（UE5 リアルタイム観戦アプリ、Opus 契約 2026-12-08）。順番は G0（済）→ M1（済） → M2 → M3 → M4 → M5。
 
-# NEXT SONNET TASK — APP1 M1: リアルタイム駆動
+# NEXT SONNET TASK — APP1 M2: レース設定と抜きイベント
 
-G0 は合格（2026-12-08、[結果](docs/app1-results.md#g0-ツールチェーンゲート2026-12-08合格)、ブランチ `claude/app1-g0`）。M1 の内容と受け入れ条件は [PLAN APP1 §1・§3](PLAN.md)。推論レベル: Sonnet high。実装後に Opus 監査 1 回（並行処理・ADR-0007 追記）。
-- 土台: `ue/Source/RaceSpectator/`（G0 の GameMode は `?game=` 指定、DLL は BeginPlay で明示読み込み）。ビルド `tools/ue_build/build_app.ps1`、起動 `tools/ue_build/run_g0.ps1`、参照ハッシュ `tools/ue_build/ref_digest.py`（`--ticks` で 3 分 = 10800 tick）。
-- G0 の実測: sim 1 秒の計算 124.6 ms（ゲームスレッド 1 本、約 8 倍速）→ 先読みワーカー 1 本で 10 秒先読みは約 1.3 秒。
-- 最初に DECISIONS.md の ADR-0007 へ「1 本の専有スレッド専用」の追記（PLAN の注記で承認済み）。
-- 注意: `-game` 起動の初回は約 93 秒の読み込みがある。ゲーム時間は DeltaTime 上限で実時間より遅れることがあるので、M1 の再生時刻は実時間（`FPlatformTime`）基準か DeltaTime 基準かを決めて文書に書く。
+G0・M1 は合格（2026-12-08、[結果](docs/app1-results.md)、ブランチ `claude/app1-g0`）。M2 の内容と受け入れ条件は [PLAN APP1 §1-8・§2・§3](PLAN.md)。推論レベル: Sonnet medium。実装後に Opus 監査 1 回（公開 FFI・設定経路）。
+- 最初に `claude/charming-ardinghelli-81ada8`（023a816c）をこのブランチへ merge する。
+- `sim-ffi` に `sim_race_create_with_setup` と `sim_race_passes` を足し、ABI を 3 に上げてヘッダを再生成する。ヘッダのコメント「ゲームスレッド専用」を「1 本の専有スレッド専用」に直す（ADR-0007 追記）。
+- UE 側: `FSimWorker` が新しい生成関数でアプリ用プリセット（`pb2_current`＋補正両方オン、5 周）を使い、抜きイベントを mutex 付きリストで渡す。参照スクリプト（`ref_digest.py`）も同じ設定を使えるようにする。
+- M1 の土台: `run_m1.ps1`（録画・VRAM）、`check_coords.py`。全周のコースはまだなく、L_Spike の 600 m だけ（M4 の前に必要）。
 
 ## APP1 の残り（[PLAN](PLAN.md) の表と受け入れ条件）
 
-- [ ] M1 リアルタイム駆動（Sonnet high、Opus 監査。ADR-0007 の「1 本の専有スレッド」追記を DECISIONS.md へ）
+- [x] M1 リアルタイム駆動（2026-12-08 合格、Opus 監査 C1〜C7 合格）
 - [ ] M2 レース設定と抜きイベント（最初に `claude/charming-ardinghelli-81ada8` の 023a816c を merge。Opus 監査）
 - [ ] M3 計時タワーと再生操作
-- [ ] M4 カメラ 3 種とディレクター v0、手動上書き
+- [ ] M4 カメラ 3 種とディレクター v0、手動上書き（前提: 全周のコースを build_scene で作る。L_Spike は 600 m だけ）
 - [ ] M5 見られるアプリ版（パッケージ、Opus 監査）
 
 ## 追い抜き（保留中。ユーザー決定 2026-12-08: アプリとして見られるまで新しい修正をしない）
