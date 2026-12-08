@@ -71,7 +71,7 @@ pub use ownership::{apex_station, own_correction_m, own_sigma_m, MeetDbg, OwnPla
 pub use perception::{NeighbourTruth, PerceivedCar, PerceivedGap, PerceivedSelf, Perception};
 pub use pit::{PitInstruction, PitPhase};
 pub use planner::{OffsetPath, Plan, PlanOffset, Planner};
-pub use predictive::PredictiveStatus;
+pub use predictive::{MirrorTerms, PredictiveStatus, MIRROR_TERM_STEPS};
 pub use rejoin::BeachedInfo;
 pub use snapshot::{SnapshotIssue, TrafficSnapshot};
 pub use traffic_gate::projected_half_extents;

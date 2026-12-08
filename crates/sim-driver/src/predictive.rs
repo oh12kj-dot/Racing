@@ -682,6 +682,30 @@ pub(crate) fn mirror_trajectory_long(
     decel: f64,
     steps: usize,
 ) -> Vec<f64> {
+    mirror_trajectory_long_terms(ctx, track, s0, v_c, pace, k_b, decel, steps, None)
+}
+
+/// Number of steps of [`MirrorTerms`] recorded for the diagnosis.
+pub const MIRROR_TERM_STEPS: usize = 20;
+
+/// Telemetry only (OK1 diagnosis): per step `k`, `[pace v_mb, v_mb, v_at(s), v_cur - a_brake dt,
+/// a_brake, v_acc, v_exp, v_c]` of [`mirror_trajectory_long`].
+pub type MirrorTerms = [[f64; 8]; MIRROR_TERM_STEPS];
+
+/// [`mirror_trajectory_long`] that also records the terms of its first steps into `sink`
+/// (the arithmetic is the same with or without it).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn mirror_trajectory_long_terms(
+    ctx: &PredictCtx<'_>,
+    track: &Track,
+    s0: f64,
+    v_c: f64,
+    pace: f64,
+    k_b: f64,
+    decel: f64,
+    steps: usize,
+    mut sink: Option<&mut MirrorTerms>,
+) -> Vec<f64> {
     let keep = decel > OWN_BRAKING_DECEL_MPS2;
     let mut x = vec![0.0; steps + 1];
     let mut v_acc = v_c.max(0.0);
@@ -714,6 +738,18 @@ pub(crate) fn mirror_trajectory_long(
             .max(v_cur - a_brake * PREDICT_STEP_S)
             .min(v_acc)
             .max(0.0);
+        if let Some(t) = sink.as_deref_mut().and_then(|m| m.get_mut(k)) {
+            *t = [
+                pace * v_base,
+                v_base,
+                ctx.profile.v_at(s),
+                v_cur - a_brake * PREDICT_STEP_S,
+                a_brake,
+                v_acc,
+                v_exp,
+                v_c,
+            ];
+        }
         v_cur = v_exp;
         x[k + 1] = x[k] + v_exp * PREDICT_STEP_S;
         let a_acc = ctx

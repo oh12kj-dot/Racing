@@ -1568,6 +1568,8 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     // predicted ego and lead travel at `DBG_STEPS`, the lead's brake at the Go, the follower's
     // lead model (decel, pace) at the Go) and the give-up tick.
     let mut d_hist: Vec<(f64, f64)> = Vec::new();
+    let mut d_vl: Vec<f64> = Vec::new();
+    let mut d_terms: Option<sim_driver::MirrorTerms> = None;
     let mut d_gopred: Option<(u64, bool, [f64; 5], [f64; 5], f64, Option<(f64, f64)>, [[f64; 5]; 2])> = None;
     let mut d_giveup: Option<u64> = None;
     let mut prev_t = [w.vehicles()[0].coord.t, w.vehicles()[1].coord.t];
@@ -1635,6 +1637,7 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             let st = w.driver(fol).unwrap().engagement_status();
             let ph = st.own_phase.map_or("-", |p| p.label()).to_string();
             d_hist.push((prog[0], prog[1]));
+            d_vl.push(a.vehicle.state().forward_speed());
             let d = w.track().signed_delta_s(b.coord.s, a.coord.s);
             let lat = (a.coord.t - b.coord.t).abs();
             let rel = w.track().signed_delta_s(c.apex_s, a.coord.s);
@@ -1655,6 +1658,7 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
                     let dive = ph == "go_dive";
                     d_gopred = st.ownership.and_then(|o| {
                         let p = if dive { o.dive } else { o.normal }?;
+                        d_terms = Some(p.dbg.terms);
                         Some((o.tick, dive, p.dbg.xe_k, p.dbg.xo_k, w.driver(lead).unwrap().last_input().brake,
                             w.driver(fol).unwrap().lead_model_decel_pace_for_tests(0), p.dbg.xo_kb))
                     });
@@ -1996,6 +2000,20 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
                 act.filter(|_| f_ok).map_or("na".to_owned(), |a| format!("{:.2}", a.1)));
         }
         println!("{line}");
+        // OK1 diagnosis: the prediction's terms per step against the lead's actual speed (step 6 ticks).
+        if let Some(tm) = d_terms {
+            let te = te as usize;
+            let mut l = format!("GTERM {} seed {} gap {:.2} dive {dive} vtrue0 {}", c.name, seed, gap,
+                d_vl.get(te).map_or("na".to_owned(), |v| format!("{v:.3}")));
+            for (k, t) in tm.iter().enumerate() {
+                let (i0, i1) = (te + 6 * k, te + 6 * (k + 1));
+                let vact = d_hist.get(i0).zip(d_hist.get(i1)).map(|(a, b)| (b.0 - a.0) / 0.1);
+                let aact = d_vl.get(i0).zip(d_vl.get(i1)).map(|(a, b)| (b - a) / 0.1);
+                l += &format!(" | k{k} {:.3} {:.3} {:.3} {:.3} {:.3} {:.3} {:.3} {:.3} {} {}", t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7],
+                    vact.map_or("na".to_owned(), |v| format!("{v:.3}")), aact.map_or("na".to_owned(), |v| format!("{v:.3}")));
+            }
+            println!("{l}");
+        }
     }
     if diag && (d_go_tick.is_some() || out.contacts > 0) {
         println!(

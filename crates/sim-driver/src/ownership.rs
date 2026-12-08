@@ -30,7 +30,7 @@ use crate::interaction::SIDE_CLEARANCE_M;
 use crate::lateral::LateralPath;
 use crate::perception::PerceivedCar;
 use crate::planner::{braking_horizon, clamp_target, OffsetPath, A_BRAKE_FLOOR};
-use crate::predictive::{mirror_trajectory_long, PredictCtx, OWN_SCAN_STEP_M, PREDICT_STEP_S};
+use crate::predictive::{mirror_trajectory_long, mirror_trajectory_long_terms, MirrorTerms, PredictCtx, OWN_SCAN_STEP_M, PREDICT_STEP_S};
 use crate::traffic_gate::projected_half_extents;
 use sim_line::Corridor;
 use sim_math::clamp;
@@ -177,6 +177,8 @@ pub struct MeetDbg {
     pub xo_k: [f64; 5],
     /// Telemetry only: [`MeetDbg::xo_k`] with the mirror factor 0.95 and 1.0.
     pub xo_kb: [[f64; 5]; 2],
+    /// Telemetry only: the opponent prediction's terms per step ([`MirrorTerms`]).
+    pub terms: MirrorTerms,
 }
 
 /// The steps of [`MeetDbg::xe_k`] (0.1 s each).
@@ -650,6 +652,19 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
                 ))
             };
             let xo_kb = [alt(0.95), alt(1.0)];
+            let mut terms: MirrorTerms = [[f64::NAN; 8]; crate::predictive::MIRROR_TERM_STEPS];
+            mirror_trajectory_long_terms(
+                pred,
+                track,
+                s_opp,
+                opp.s_dot,
+                pred.model.pace(opp.id),
+                inp.lead_kb,
+                pred.model.decel(opp.id),
+                OWN_STEPS,
+                Some(&mut terms),
+            );
+
             let dbg = match k_meet {
                 Some(km) => {
                     let (t_e, t_o, clamped) = probe_dbg(km);
@@ -669,6 +684,7 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
                         xe_k,
                         xo_k,
                         xo_kb,
+                        terms,
                     }
                 }
                 None => MeetDbg {
@@ -681,6 +697,7 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
                     xe_k,
                     xo_k,
                     xo_kb,
+                    terms,
                     ..MeetDbg::default()
                 },
             };
