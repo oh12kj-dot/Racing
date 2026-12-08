@@ -281,3 +281,38 @@ bound's car over the last 1 s (H1 0/19); v_safe >= v_f + 1 at t-0.5 s in 10/19 (
 in the other 9. Off: 11 of the 22 T3 contacts have the same form. Opus judgment (in the "none of these" branch, not H2
 re-read as a pass): the following safety bound, aimed at the right car, lets the follower close at 1.5-4 m/s inside the
 corner; not an OK3 defect and not criterion 2 (in-path threshold outside braking zones). OK3 stays failed; user decides.
+
+### Safety bound C-d1/C-d2 (following-gap corrections; default off; commit 2a9dcc42)
+Contract (Opus APPROVED WITH NOTES): only the gap of the following safety bound in `assess_with_fix` (the expected
+bound's gap and start ds, `safe_speed`'s gap) changes. In-path relation, lead record, v_X, ownership unchanged.
+C-d1 `FOLLOW_GAP_DR`: ds' = ds + (v_c - v_ego)·d (perceived, equally delayed; d = preview delay).
+C-d2 `FOLLOW_GAP_GEOM`: gap' = ds·(1 - κ(s_mid)·t_mid) - hl_ego,proj(psi_p) - hl_c,proj (κ from the frame heading change
+over ±1 m). Both: ds' into C-d2. Race settings, 1440 runs, `target/g6/real_race/gf/{off,dr,geom,both}.stdout`.
+
+| variant | passes T2/T3/hp (all) | contacts T2/T3/hp (all) | excursion runs | T3 following contacts |
+|---|---|---|---|---|
+| off | 7/2/33 (42) | 29/22/53 (104) | 34 | 11 |
+| C-d1 | 7/1/44 (52) | 26/15/41 (82) | 35 | 3 |
+| C-d2 | 7/1/32 (40) | 28/15/35 (78) | 30 | 8 |
+| **both** | 7/2/41 (50) | 26/3/38 (67) | 36 | 0 |
+
+Rows (judged on both): 1 T3 following contacts 11 -> 0, T3 contacts 3 <= 22 pass; 2 passes 50 >= 38, per corner >= floors
+pass; 3 contacts 67 <= 109, excursions 36 <= 37 pass (close to the limit); 4 mechanism pass; 5 off RROW/REAL identical to
+`race.stdout`, `cargo test --release` pass (+2 unit tests). Row 4, all SAFE ticks in the 2 s before each contact:
+E_delay median 0.565 -> -0.005 (C-d1), E_geom 0.441 -> 0.056 (C-d2), sum 1.168 -> 0.094 (both). At the contact tick only:
+both sum 0.21; C-d1 alone E_delay 0.34 vs off 0.29 is not comparable (the contact set changed). Opus audit: APPROVED WITH
+NOTES. Known limits: first-order delay (relative acceleration over d ignored, ~0.2 m), over-compensation in the first
+`preview_delay` ticks after spawn, symmetric correction (a pulling-away lead or the outside of a bend gets a larger gap).
+
+### OK3 re-judged on top of both (second failure)
+Rows registered before reading (`gf/ok3_rows_registered.txt`, same form as the original OK3 rows), `gf/ok3_both.stdout`:
+T3 give-up 81 -> 0 pass; hairpin passes 40 >= 37 pass; **hairpin contacts 46 > 41 fail**; total contacts 66 <= 73 pass,
+**T3 contacts 7 > 3 fail**; excursions 36 <= 39 pass; tests pass. Record only: T2 passes 7 -> 2, Go 129 -> 29.
+Contacts: T3 5 x (phase '-', path_in_motion, follower 1.0-1.9 m laterally offset, bound active on the lead with a used
+gap ~0.1-1 m, closing 0.5-1.5 m/s at contact) in 4 runs; hairpin 31 x no_go/abort_wait_return at ~2 m offset (both: 19).
+Opus whole-design review (APPROVED WITH NOTES): OK3 does what it says; both failing rows are in the layer below the
+decision - a partial-overlap zone (1-2 m offset next to the lead) that no controller owns. Next: read-only evidence E1
+(hairpin No-Go return: rate per episode vs volume), E2 (T3: required gap vs bumper gap in the overlap zone), E3 (share of
+contacts after > 0.3 s of partial overlap with bumper gap < 1.5 m), registered before reading; then one contract
+"partial-overlap following and return" (switch, default off); then OK3 again. If that contract fails twice or OK3 a third
+time, re-review whether the pre-decision partial offset (`attack_offset`) should exist.
