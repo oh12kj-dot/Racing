@@ -2,11 +2,14 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
+#include "InputCoreTypes.h"
 #include "SimRecording.h"
 #include "SimWorker.h"
+#include "RaceHud.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
+class SRaceHud;
 
 /**
  * APP1 M1/M2: real-time drive of the app's race setup. A dedicated worker thread (FSimWorker) owns the race and records
@@ -21,6 +24,11 @@ class ACineCameraActor;
  *   -SimAppMixed=0|1   mixed field (default 1)
  *   -SimAppFollowGap=0|1  following-gap fix C-d1 + C-d2 (default 1)
  *   -SimAppLaps=N      race length, 0 = unlimited (default 5)
+ *   -SimAppScript="a;b;..."  scripted playback operations for verification (M3), see RunScript()
+ *   -SimAppNoHud       hide the timing tower and playback bar
+ *
+ * Keys (M3): Space pause/play, Left -10 s, Shift+Left -60 s, Right +10 s, Up/Down speed,
+ *   Home start, L live, N next pass, Esc quit (logs the SIMAPP summary).
  * Select with `?game=/Script/RaceSpectator.RaceSpectatorGameMode`.
  */
 UCLASS()
@@ -45,6 +53,33 @@ private:
 	void FinishRun();
 	void Fail(const FString& What, int32 ExitCode);
 	void ShutdownWorker();
+
+	// Playback control (M3). Only the read position moves; nothing is recomputed or written back.
+	double LiveEdgeSeconds() const;
+	void TogglePause();
+	void SetSpeed(float NewSpeed);
+	void StepSpeed(int32 Dir);
+	void SkipSeconds(double Delta);
+	void SeekSeconds(double Seconds);
+	void GoLive();
+	void NextPass();
+	void BindKeys();
+	void CreateHud();
+	void UpdateHud();
+	void RefreshPasses();
+	int64 OvertakeFrame(const SimPassEvent& P) const;
+	void ScanFlags();
+	int64 ShownFrame() const;
+	uint64 PoseHash() const;
+	double TimeBehind(int64 FrameIdx, uint32 AheadCar, const SimCarStatus& Car) const;
+	void RunScript(float DeltaSeconds);
+	void Quit();
+	void KeyBack10() { SkipSeconds(-10.0); }
+	void KeyBack60() { SkipSeconds(-60.0); }
+	void KeyFwd10() { SkipSeconds(10.0); }
+	void KeyFaster() { StepSpeed(1); }
+	void KeySlower() { StepSpeed(-1); }
+	void KeyStart() { SeekSeconds(0.0); }
 
 	TUniquePtr<FSimRecording> Recording;
 	TUniquePtr<FSimWorker> Worker;
@@ -74,4 +109,33 @@ private:
 	double PlayWallStart = 0.0;
 	int32 StarvedFrames = 0;
 	int32 NextCoordSample = 0;
+
+	// Playback state (M3).
+	bool bPaused = false;
+	float Speed = 1.f;
+	bool bWaiting = false;      // clamped at the computed edge while the worker is still running
+	int32 FocusCar = INDEX_NONE; // car followed after "next pass"
+	uint64 BannerUntilTick = 0;
+	FString BannerText;
+	TArray<SimPassEvent> PassCache; // copy of the worker's list, oldest first
+
+	// Chequered flag, derived from the recording only (so rewinding shows the same result).
+	int64 LeaderFinishFrame = -1;
+	TArray<int64> FlagFrame;       // per car: frame in which it took the flag, -1 = not yet
+	TArray<uint32> FlagLaps;       // per car: laps completed when flagged
+	TArray<uint32> LapsAtFinish;   // per car: laps at the leader's finish frame
+	int64 ScannedFrames = 0;
+
+	TSharedRef<FHudModel> HudModel = MakeShared<FHudModel>();
+	TSharedRef<FHudActions> HudActions = MakeShared<FHudActions>();
+	TSharedPtr<SRaceHud> Hud;
+	bool bNoHud = false;
+
+	// Verification script (M3).
+	TArray<FString> Script;
+	int32 ScriptPos = 0;
+	double ScriptWaitUntil = 0.0;
+	bool bScripted = false;
+	FKey PendingRelease;
+	bool bShiftHeld = false;
 };

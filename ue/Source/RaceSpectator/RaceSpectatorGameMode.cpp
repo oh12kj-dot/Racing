@@ -9,7 +9,11 @@
 #include "CineCameraComponent.h"
 #include "Dom/JsonObject.h"
 #include "Engine/Engine.h"
+#include <limits>
 #include "Engine/GameViewportClient.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Components/InputComponent.h"
+#include "InputCoreTypes.h"
 #include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
 #include "UnrealClient.h"
@@ -39,6 +43,50 @@ namespace
 	// Follow only cars within this range: from the 40 m rig, cars farther away put the view at a
 	// grazing angle where the placeholder road renders washed out (M1 run, 2026-12-08).
 	constexpr double CameraFollowRangeCm = 20000.0;
+	// "Next pass" lands this long before the pass tick (PLAN APP1 §3 M3).
+	constexpr double PassLeadSeconds = 4.0;
+	constexpr float Speeds[] = {0.5f, 1.f, 2.f, 4.f, 8.f};
+
+	FString Clock(double Seconds)
+	{
+		Seconds = FMath::Max(0.0, Seconds);
+		const int32 Min = static_cast<int32>(Seconds / 60.0);
+		return FString::Printf(TEXT("%02d:%04.1f"), Min, Seconds - Min * 60.0);
+	}
+
+	const SimCarStatus* FindStatus(const FSimFrame& F, uint32 Car)
+	{
+		if (Car < F.CarCount && F.Status[Car].car == Car)
+		{
+			return &F.Status[Car];
+		}
+		for (uint32 I = 0; I < F.CarCount; ++I)
+		{
+			if (F.Status[I].car == Car) { return &F.Status[I]; }
+		}
+		return nullptr;
+	}
+
+	// Whole laps a car is behind another: the (laps, s) distance divided by a lap, floored.
+	int32 LapsDown(const SimCarStatus& Ahead, const SimCarStatus& Car)
+	{
+		return static_cast<int32>(Ahead.laps) - static_cast<int32>(Car.laps) - (Car.s > Ahead.s ? 1 : 0);
+	}
+
+	// (laps, s) lexicographic order: the same order the classification uses.
+	bool AtOrPast(const SimCarStatus& A, const SimCarStatus& B)
+	{
+		return A.laps != B.laps ? A.laps > B.laps : A.s >= B.s;
+	}
+
+	FString GapText(double Seconds, int32 Down)
+	{
+		if (Down >= 1)
+		{
+			return FString::Printf(TEXT("+%d LAP%s"), Down, Down > 1 ? TEXT("S") : TEXT(""));
+		}
+		return FMath::IsFinite(Seconds) ? FString::Printf(TEXT("+%.3f"), Seconds) : FString(TEXT("-"));
+	}
 
 	bool LoadUtf8(const FString& Path, std::string& Out)
 	{
@@ -99,6 +147,13 @@ void ARaceSpectatorGameMode::BeginPlay()
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppFollowGap="), FollowGap);
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppLaps="), Laps);
 	PrerollSeconds = FMath::Max(0.0, PrerollSeconds);
+	bNoHud = FParse::Param(FCommandLine::Get(), TEXT("SimAppNoHud"));
+	FString ScriptText;
+	if (FParse::Value(FCommandLine::Get(), TEXT("SimAppScript="), ScriptText, false))
+	{
+		ScriptText.ParseIntoArray(Script, TEXT(";"), true);
+		bScripted = Script.Num() > 0;
+	}
 
 	// The editor exe lives in the engine directory, so delay-load would not find the DLL that
 	// RuntimeDependencies copied next to the module. Load it explicitly by full path.
@@ -140,6 +195,9 @@ void ARaceSpectatorGameMode::BeginPlay()
 	}
 
 	FindCarActors();
+	FlagFrame.Init(-1, SimMaxCars);
+	FlagLaps.Init(0, SimMaxCars);
+	LapsAtFinish.Init(0, SimMaxCars);
 	for (TActorIterator<ACineCameraActor> It(GetWorld()); It; ++It)
 	{
 		Camera = *It;
@@ -210,6 +268,11 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 			bViewTargetSet = true;
 		}
 	}
+	if (!Hud && !bNoHud)
+	{
+		CreateHud();
+		BindKeys();
+	}
 
 	const int64 Published = Recording->NumPublished();
 	if (Phase == EPhase::Preroll)
@@ -241,24 +304,535 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 	RenderMs.Add(FPlatformTime::ToMilliseconds(GRenderThreadTime));
 	GpuMs.Add(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles(0)));
 
-	PlaySeconds += DeltaSeconds;
-	const double LiveEdge = static_cast<double>(Published - 1) / SimFrameHz;
+	bWaiting = false;
+	if (!bPaused)
+	{
+		PlaySeconds += DeltaSeconds * Speed;
+	}
+	const double LiveEdge = LiveEdgeSeconds();
 	if (PlaySeconds > LiveEdge)
 	{
 		PlaySeconds = LiveEdge;
-		if (!Worker->IsFinished())
+		if (!Worker->IsFinished() && !bPaused)
 		{
 			++StarvedFrames;
+			bWaiting = true;
 		}
 	}
+	RefreshPasses();
+	ScanFlags();
 	ApplyPlayback(PlaySeconds);
 	UpdateCamera(DeltaSeconds);
+	UpdateHud();
 
-	if (RunSeconds > 0.0 && PlaySeconds >= RunSeconds - 1e-9)
+	if (bScripted)
+	{
+		RunScript(DeltaSeconds);
+	}
+	else if (RunSeconds > 0.0 && PlaySeconds >= RunSeconds - 1e-9)
 	{
 		FinishRun();
 	}
 }
+
+double ARaceSpectatorGameMode::LiveEdgeSeconds() const
+{
+	const int64 Published = Recording ? Recording->NumPublished() : 0;
+	return Published > 0 ? static_cast<double>(Published - 1) / SimFrameHz : 0.0;
+}
+
+int64 ARaceSpectatorGameMode::ShownFrame() const
+{
+	const int64 Published = Recording ? Recording->NumPublished() : 0;
+	if (Published == 0)
+	{
+		return -1;
+	}
+	// The frame at or just before the shown time (the HUD shows recorded values, not interpolated ones).
+	return FMath::Clamp<int64>(static_cast<int64>(FMath::FloorToDouble(PlaySeconds * SimFrameHz + 1e-6)), 0, Published - 1);
+}
+
+void ARaceSpectatorGameMode::TogglePause()
+{
+	bPaused = !bPaused;
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op %s play_s=%.3f"), bPaused ? TEXT("pause") : TEXT("play"), PlaySeconds);
+}
+
+void ARaceSpectatorGameMode::SetSpeed(float NewSpeed)
+{
+	Speed = FMath::Clamp(NewSpeed, 0.5f, 8.f);
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op speed=%.1f play_s=%.3f"), Speed, PlaySeconds);
+}
+
+void ARaceSpectatorGameMode::StepSpeed(int32 Dir)
+{
+	int32 Idx = 1;
+	for (int32 I = 0; I < static_cast<int32>(UE_ARRAY_COUNT(Speeds)); ++I)
+	{
+		if (FMath::IsNearlyEqual(Speeds[I], Speed)) { Idx = I; }
+	}
+	SetSpeed(Speeds[FMath::Clamp(Idx + Dir, 0, static_cast<int32>(UE_ARRAY_COUNT(Speeds)) - 1)]);
+}
+
+void ARaceSpectatorGameMode::SeekSeconds(double Seconds)
+{
+	if (Phase != EPhase::Playing)
+	{
+		return;
+	}
+	PlaySeconds = FMath::Clamp(Seconds, 0.0, LiveEdgeSeconds());
+	ApplyPlayback(PlaySeconds);
+	UpdateHud();
+}
+
+void ARaceSpectatorGameMode::SkipSeconds(double Delta)
+{
+	SeekSeconds(PlaySeconds + Delta);
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op skip=%+.0f play_s=%.3f"), Delta, PlaySeconds);
+}
+
+void ARaceSpectatorGameMode::GoLive()
+{
+	SeekSeconds(LiveEdgeSeconds());
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op live play_s=%.3f"), PlaySeconds);
+}
+
+void ARaceSpectatorGameMode::NextPass()
+{
+	if (Phase != EPhase::Playing || Recording->NumPublished() == 0)
+	{
+		return;
+	}
+	RefreshPasses();
+	const uint64 Tick0 = Recording->Get(0).SimTick;
+	for (const SimPassEvent& P : PassCache)
+	{
+		const double PassSeconds = static_cast<double>(P.tick - Tick0) / SimFrameHz;
+		if (PassSeconds > LiveEdgeSeconds())
+		{
+			break;
+		}
+		const int64 SwapFrame = OvertakeFrame(P);
+		const double Target = FMath::Max(0.0, static_cast<double>(SwapFrame) / SimFrameHz - PassLeadSeconds);
+		// Strictly after the shown time, so pressing again moves on to the following pass.
+		// A pass is only listed once the frame of its tick is published, so it is always reachable.
+		if (Target > PlaySeconds + 0.5)
+		{
+			FocusCar = static_cast<int32>(P.car);
+			BannerText = P.opponent >= 0
+				? FString::Printf(TEXT("PASS   #%u  ON  #%d"), P.car + 1, P.opponent + 1)
+				: FString::Printf(TEXT("PASS   #%u"), P.car + 1);
+			BannerUntilTick = P.tick + 3 * SimFrameHz;
+			SeekSeconds(Target);
+			UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op next_pass tick=%llu car=%u opp=%d swap_frame=%lld play_s=%.3f"), P.tick, P.car, P.opponent, SwapFrame, PlaySeconds);
+			return;
+		}
+	}
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op next_pass none play_s=%.3f passes=%d"), PlaySeconds, PassCache.Num());
+}
+
+int64 ARaceSpectatorGameMode::OvertakeFrame(const SimPassEvent& P) const
+{
+	// The event is logged when the engagement is resolved, after the cars have swapped places.
+	// The overtake on screen is the first frame of the last stretch in which the passing car is
+	// ahead of the opponent (by (laps, s), the classification order), looking back up to 60 s.
+	const int64 PassFrame = FMath::Clamp<int64>(static_cast<int64>(P.tick - Recording->Get(0).SimTick), 0, Recording->NumPublished() - 1);
+	if (P.opponent < 0)
+	{
+		return PassFrame;
+	}
+	auto Ahead = [this, &P](int64 I)
+	{
+		const FSimFrame& F = Recording->Get(I);
+		const SimCarStatus* Car = FindStatus(F, P.car);
+		const SimCarStatus* Opp = FindStatus(F, static_cast<uint32>(P.opponent));
+		return Car && Opp && AtOrPast(*Car, *Opp);
+	};
+	if (!Ahead(PassFrame))
+	{
+		return PassFrame;
+	}
+	const int64 Floor = FMath::Max<int64>(0, PassFrame - 60 * SimFrameHz);
+	int64 I = PassFrame;
+	while (I > Floor && Ahead(I - 1))
+	{
+		--I;
+	}
+	return I;
+}
+
+void ARaceSpectatorGameMode::RefreshPasses()
+{
+	if (Worker)
+	{
+		TArray<SimPassEvent> New;
+		Worker->CopyPasses(PassCache.Num(), New);
+		PassCache.Append(New);
+	}
+}
+
+void ARaceSpectatorGameMode::ScanFlags()
+{
+	// Incremental and from the recording only: the result is a fact about the race; the HUD then
+	// shows the part of it that has happened by the shown frame, so rewinding shows the same thing.
+	const int64 Published = Recording->NumPublished();
+	if (TotalLaps == 0)
+	{
+		ScannedFrames = Published;
+		return;
+	}
+	for (; ScannedFrames < Published; ++ScannedFrames)
+	{
+		const FSimFrame& F = Recording->Get(ScannedFrames);
+		if (LeaderFinishFrame >= 0)
+		{
+			// After the leader's finish every running car takes the flag at its next line crossing.
+			for (uint32 I = 0; I < F.CarCount; ++I)
+			{
+				const SimCarStatus& S = F.Status[I];
+				if (S.car < static_cast<uint32>(SimMaxCars) && FlagFrame[S.car] < 0
+					&& S.run_state == SIM_RUN_RUNNING && S.laps > LapsAtFinish[S.car])
+				{
+					FlagFrame[S.car] = ScannedFrames;
+					FlagLaps[S.car] = S.laps;
+				}
+			}
+			continue;
+		}
+		bool bFinished = false;
+		for (uint32 I = 0; I < F.CarCount; ++I)
+		{
+			bFinished |= F.Status[I].laps >= TotalLaps;
+		}
+		if (!bFinished)
+		{
+			continue;
+		}
+		LeaderFinishFrame = ScannedFrames;
+		for (uint32 I = 0; I < F.CarCount; ++I)
+		{
+			const SimCarStatus& S = F.Status[I];
+			if (S.car >= static_cast<uint32>(SimMaxCars)) { continue; }
+			LapsAtFinish[S.car] = S.laps;
+			if (S.laps >= TotalLaps)
+			{
+				FlagFrame[S.car] = ScannedFrames;
+				FlagLaps[S.car] = S.laps;
+			}
+		}
+	}
+}
+
+void ARaceSpectatorGameMode::CreateHud()
+{
+	if (!GEngine || !GEngine->GameViewport)
+	{
+		return;
+	}
+	HudActions->TogglePause = [this]() { TogglePause(); };
+	HudActions->SetSpeed = [this](float S) { SetSpeed(S); };
+	HudActions->Skip = [this](double D) { SkipSeconds(D); };
+	HudActions->SeekFraction = [this](float V) { SeekSeconds(static_cast<double>(V) * LiveEdgeSeconds()); };
+	HudActions->GoLive = [this]() { GoLive(); };
+	HudActions->NextPass = [this]() { NextPass(); };
+	SAssignNew(Hud, SRaceHud, HudModel, HudActions);
+	GEngine->GameViewport->AddViewportWidgetContent(Hud.ToSharedRef(), 10);
+	UpdateHud();
+}
+
+void ARaceSpectatorGameMode::BindKeys()
+{
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	if (!PC)
+	{
+		return;
+	}
+	EnableInput(PC);
+	if (!InputComponent)
+	{
+		return;
+	}
+	InputComponent->BindKey(EKeys::SpaceBar, IE_Pressed, this, &ARaceSpectatorGameMode::TogglePause);
+	InputComponent->BindKey(FInputChord(EKeys::Left, false, false, false, false), IE_Pressed, this, &ARaceSpectatorGameMode::KeyBack10);
+	InputComponent->BindKey(FInputChord(EKeys::Left, true, false, false, false), IE_Pressed, this, &ARaceSpectatorGameMode::KeyBack60);
+	InputComponent->BindKey(EKeys::Right, IE_Pressed, this, &ARaceSpectatorGameMode::KeyFwd10);
+	InputComponent->BindKey(EKeys::Up, IE_Pressed, this, &ARaceSpectatorGameMode::KeyFaster);
+	InputComponent->BindKey(EKeys::Down, IE_Pressed, this, &ARaceSpectatorGameMode::KeySlower);
+	InputComponent->BindKey(EKeys::Home, IE_Pressed, this, &ARaceSpectatorGameMode::KeyStart);
+	InputComponent->BindKey(EKeys::L, IE_Pressed, this, &ARaceSpectatorGameMode::GoLive);
+	InputComponent->BindKey(EKeys::N, IE_Pressed, this, &ARaceSpectatorGameMode::NextPass);
+	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ARaceSpectatorGameMode::Quit);
+
+	PC->bShowMouseCursor = true;
+	FInputModeGameAndUI Mode;
+	Mode.SetHideCursorDuringCapture(false);
+	Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	PC->SetInputMode(Mode);
+}
+
+void ARaceSpectatorGameMode::UpdateHud()
+{
+	FHudModel& M = *HudModel;
+	const double Edge = LiveEdgeSeconds();
+	M.Speed = Speed;
+	M.bPaused = bPaused;
+	M.bAtLive = Phase == EPhase::Playing && PlaySeconds >= Edge - 0.5;
+	M.SeekFraction = Edge > 0.0 ? static_cast<float>(PlaySeconds / Edge) : 0.f;
+	M.TimeText = FString::Printf(TEXT("%s / %s"), *Clock(PlaySeconds), *Clock(Edge));
+	M.StateText = Phase == EPhase::Preroll ? FString(TEXT("LOADING"))
+		: bPaused ? FString(TEXT("PAUSED"))
+		: bWaiting ? FString(TEXT("WAITING"))
+		: M.bAtLive ? FString(TEXT("LIVE"))
+		: FString::Printf(TEXT("x%g"), Speed);
+
+	const int64 FrameIdx = ShownFrame();
+	if (FrameIdx < 0)
+	{
+		M.NumRows = 0;
+		M.Header = TEXT("RACE");
+		M.Banner.Reset();
+		return;
+	}
+	const FSimFrame& F = Recording->Get(FrameIdx);
+	M.Banner = F.SimTick <= BannerUntilTick ? BannerText : FString();
+
+	const SimCarStatus* Leader = F.ClassCount > 0 ? FindStatus(F, F.Classification[0]) : nullptr;
+	const bool bFinal = LeaderFinishFrame >= 0 && FrameIdx >= LeaderFinishFrame;
+	int32 Row = 0;
+	if (!bFinal)
+	{
+		// Running order is the recorded classification, shown as is.
+		const uint32 LeaderLap = Leader ? Leader->laps + 1 : 1;
+		M.Header = TotalLaps > 0
+			? FString::Printf(TEXT("LAP %u / %u"), FMath::Min(LeaderLap, TotalLaps), TotalLaps)
+			: FString::Printf(TEXT("LAP %u"), LeaderLap);
+		for (uint32 I = 0; I < F.ClassCount && Row < FHudModel::MaxRows; ++I)
+		{
+			const SimCarStatus* S = FindStatus(F, F.Classification[I]);
+			if (!S)
+			{
+				continue;
+			}
+			FTowerRow& R = M.Rows[Row++];
+			const bool bOut = S->run_state != SIM_RUN_RUNNING;
+			const SimCarStatus* Ahead = I > 0 ? FindStatus(F, F.Classification[I - 1]) : nullptr;
+			R.Pos = FString::Printf(TEXT("%u"), I + 1);
+			R.Num = FString::Printf(TEXT("#%u"), S->car + 1);
+			R.Gap = I == 0 ? FString(TEXT("LEADER")) : bOut ? FString()
+				: GapText(TimeBehind(FrameIdx, F.Classification[0], *S), Leader ? LapsDown(*Leader, *S) : 0);
+			R.Interval = I == 0 || bOut ? FString()
+				: GapText(TimeBehind(FrameIdx, F.Classification[I - 1], *S), Ahead ? LapsDown(*Ahead, *S) : 0);
+			R.State = bOut ? FString(TEXT("DNF"))
+				: (S->pit_phase == SIM_PIT_IN_LANE || S->pit_phase == SIM_PIT_STATIONARY || S->pit_phase == SIM_PIT_RELEASED) ? FString(TEXT("PIT"))
+				: FString();
+			R.Lap = FString::Printf(TEXT("%u"), S->laps);
+			R.bFocus = static_cast<int32>(S->car) == FocusCar;
+		}
+	}
+	else
+	{
+		// Final result: cars that have taken the flag by the shown frame, by laps then flag time;
+		// then the cars still on their last lap in running order; then the retirements.
+		M.Header = TEXT("FINAL RESULT");
+		if (M.Banner.IsEmpty() && FrameIdx < LeaderFinishFrame + 5 * SimFrameHz)
+		{
+			M.Banner = TEXT("CHEQUERED FLAG");
+		}
+		uint32 LeaderLaps = 0;
+		TArray<uint32> Flagged, Running, Out;
+		for (uint32 I = 0; I < F.ClassCount; ++I)
+		{
+			const uint32 Car = F.Classification[I];
+			const SimCarStatus* S = FindStatus(F, Car);
+			if (!S || Car >= static_cast<uint32>(SimMaxCars)) { continue; }
+			if (FlagFrame[Car] >= 0 && FlagFrame[Car] <= FrameIdx) { Flagged.Add(Car); LeaderLaps = FMath::Max(LeaderLaps, FlagLaps[Car]); }
+			else if (S->run_state == SIM_RUN_RUNNING) { Running.Add(Car); }
+			else { Out.Add(Car); }
+		}
+		Flagged.StableSort([this](uint32 A, uint32 B)
+		{
+			return FlagLaps[A] != FlagLaps[B] ? FlagLaps[A] > FlagLaps[B] : FlagFrame[A] < FlagFrame[B];
+		});
+		int32 Pos = 0;
+		uint32 Prev = 0;
+		for (uint32 Car : Flagged)
+		{
+			if (Row >= FHudModel::MaxRows) { break; }
+			FTowerRow& R = M.Rows[Row++];
+			const int32 Down = static_cast<int32>(LeaderLaps) - static_cast<int32>(FlagLaps[Car]);
+			R.Pos = FString::Printf(TEXT("%d"), ++Pos);
+			R.Num = FString::Printf(TEXT("#%u"), Car + 1);
+			R.Gap = Pos == 1 ? FString(TEXT("WINNER")) : GapText(static_cast<double>(FlagFrame[Car] - LeaderFinishFrame) / SimFrameHz, Down);
+			R.Interval = Pos == 1 ? FString()
+				: GapText(static_cast<double>(FlagFrame[Car] - FlagFrame[Prev]) / SimFrameHz, static_cast<int32>(FlagLaps[Prev]) - static_cast<int32>(FlagLaps[Car]));
+			R.State = TEXT("FIN");
+			R.Lap = FString::Printf(TEXT("%u"), FlagLaps[Car]);
+			R.bFocus = static_cast<int32>(Car) == FocusCar;
+			Prev = Car;
+		}
+		for (const TArray<uint32>* List : {&Running, &Out})
+		{
+			for (uint32 Car : *List)
+			{
+				if (Row >= FHudModel::MaxRows) { break; }
+				const SimCarStatus* S = FindStatus(F, Car);
+				FTowerRow& R = M.Rows[Row++];
+				R.Pos = FString::Printf(TEXT("%d"), ++Pos);
+				R.Num = FString::Printf(TEXT("#%u"), Car + 1);
+				R.Gap = FString();
+				R.Interval = FString();
+				R.State = List == &Out ? FString(TEXT("DNF")) : FString();
+				R.Lap = FString::Printf(TEXT("%u"), S ? S->laps : 0u);
+				R.bFocus = static_cast<int32>(Car) == FocusCar;
+			}
+		}
+	}
+	M.NumRows = Row;
+}
+
+double ARaceSpectatorGameMode::TimeBehind(int64 FrameIdx, uint32 AheadCar, const SimCarStatus& Car) const
+{
+	// Timing-loop gap from the recording: how long ago the car ahead was where this car is now
+	// (first recorded frame in which its (laps, s) reached this car's). Display only.
+	auto Reached = [this, AheadCar, &Car](int64 I)
+	{
+		const SimCarStatus* A = FindStatus(Recording->Get(I), AheadCar);
+		return A && AtOrPast(*A, Car);
+	};
+	if (!Reached(FrameIdx) || Reached(0))
+	{
+		return std::numeric_limits<double>::quiet_NaN();
+	}
+	int64 Lo = 0, Hi = FrameIdx; // Reached(Lo) false, Reached(Hi) true
+	while (Hi - Lo > 1)
+	{
+		const int64 Mid = Lo + (Hi - Lo) / 2;
+		(Reached(Mid) ? Hi : Lo) = Mid;
+	}
+	return static_cast<double>(FrameIdx - Hi) / SimFrameHz;
+}
+
+uint64 ARaceSpectatorGameMode::PoseHash() const
+{
+	// FNV-1a 64 over the applied car transforms (location then rotation, as doubles).
+	uint64 H = 0xcbf29ce484222325ull;
+	auto Mix = [&H](double V)
+	{
+		const uint8* B = reinterpret_cast<const uint8*>(&V);
+		for (int32 I = 0; I < 8; ++I) { H ^= B[I]; H *= 0x100000001b3ull; }
+	};
+	for (const FTransform& T : CarTransforms)
+	{
+		const FVector L = T.GetLocation();
+		const FQuat Q = T.GetRotation();
+		Mix(L.X); Mix(L.Y); Mix(L.Z); Mix(Q.X); Mix(Q.Y); Mix(Q.Z); Mix(Q.W);
+	}
+	return H;
+}
+
+void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
+{
+	// Operations, one per frame, separated by ';':
+	//   wait:S (wall seconds)  waitframes:N (until N frames are computed)  pause  play  speed:X
+	//   skip:S  seek:S  live  nextpass  shot:NAME  pose:LABEL  key:NAME[+shift]  quit
+	const double Now = FPlatformTime::Seconds();
+	if (Now < ScriptWaitUntil || Phase != EPhase::Playing)
+	{
+		return;
+	}
+	if (PendingRelease.IsValid())
+	{
+		if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
+		{
+			if (PendingRelease.IsValid()) { PC->InputKey(FInputKeyEventArgs::CreateSimulated(PendingRelease, IE_Released, 0.f)); }
+			if (bShiftHeld) { PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::LeftShift, IE_Released, 0.f)); }
+		}
+		PendingRelease = FKey();
+		bShiftHeld = false;
+		return;
+	}
+	if (ScriptPos >= Script.Num())
+	{
+		Quit();
+		return;
+	}
+	FString Op, Arg;
+	if (!Script[ScriptPos].Split(TEXT(":"), &Op, &Arg))
+	{
+		Op = Script[ScriptPos];
+	}
+	Op.TrimStartAndEndInline();
+	Arg.TrimStartAndEndInline();
+	if (Op == TEXT("waitframes"))
+	{
+		if (Recording->NumPublished() < FCString::Atoi64(*Arg) && !Worker->IsFinished())
+		{
+			return;
+		}
+	}
+	else if (Op == TEXT("wait")) { ScriptWaitUntil = Now + FCString::Atod(*Arg); }
+	else if (Op == TEXT("pause")) { if (!bPaused) { TogglePause(); } }
+	else if (Op == TEXT("play")) { if (bPaused) { TogglePause(); } }
+	else if (Op == TEXT("speed")) { SetSpeed(FCString::Atof(*Arg)); }
+	else if (Op == TEXT("skip")) { SkipSeconds(FCString::Atod(*Arg)); }
+	else if (Op == TEXT("seek")) { SeekSeconds(FCString::Atod(*Arg)); UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op seek play_s=%.3f"), PlaySeconds); }
+	else if (Op == TEXT("seekfinish"))
+	{
+		// Relative to the leader's chequered flag (needs the frames to be computed already).
+		if (LeaderFinishFrame >= 0) { SeekSeconds(static_cast<double>(LeaderFinishFrame) / SimFrameHz + FCString::Atod(*Arg)); }
+		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op seekfinish play_s=%.3f finish_frame=%lld"), PlaySeconds, LeaderFinishFrame);
+	}
+	else if (Op == TEXT("live")) { GoLive(); }
+	else if (Op == TEXT("nextpass")) { NextPass(); }
+	else if (Op == TEXT("key"))
+	{
+		// Through the player controller's input stack, so the key bindings themselves are exercised.
+		const bool bShift = Arg.EndsWith(TEXT("+shift"));
+		const FKey Key(*Arg.Replace(TEXT("+shift"), TEXT("")));
+		if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
+		{
+			// Shift goes down a frame before the key and everything is released at the next step,
+			// as with a real keyboard (a chord reads the modifier state when the key is processed).
+			if (bShift && !bShiftHeld)
+			{
+				PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::LeftShift, IE_Pressed, 1.f));
+				bShiftHeld = true;
+				return; // same step again next frame
+			}
+			PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Pressed, 1.f));
+			PendingRelease = Key;
+		}
+		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op key=%s"), *Arg);
+		ScriptWaitUntil = Now + 0.3; // let the player input run before the next operation
+	}
+	else if (Op == TEXT("shot"))
+	{
+		const FString Path = FPaths::ConvertRelativePathToFull(
+			FPaths::Combine(FPaths::ProjectDir(), TEXT("../target/app1"), FString::Printf(TEXT("m3_%s.png"), *Arg)));
+		FScreenshotRequest::RequestScreenshot(Path, true, false);
+		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op shot=%s play_s=%.3f frame=%lld"), *Path, PlaySeconds, ShownFrame());
+		ScriptWaitUntil = Now + 0.5; // the request is served at the end of a later frame
+	}
+	else if (Op == TEXT("pose"))
+	{
+		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP pose label=%s play_s=%.6f frame=%lld hash=0x%016llx"), *Arg, PlaySeconds, ShownFrame(), PoseHash());
+	}
+	else if (Op == TEXT("quit")) { Quit(); return; }
+	else
+	{
+		UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP script unknown op '%s'"), *Script[ScriptPos]);
+	}
+	++ScriptPos;
+}
+
+void ARaceSpectatorGameMode::Quit()
+{
+	if (Phase == EPhase::Playing)
+	{
+		FinishRun();
+	}
+}
+
 
 void ARaceSpectatorGameMode::ApplyPlayback(double Seconds)
 {
@@ -352,8 +926,10 @@ void ARaceSpectatorGameMode::FinishRun()
 
 	// Determinism evidence: FNV-1a 64 over the recorded body-pose bytes of frames 0..N
 	// (same as tools/ue_build/ref_digest.py --mode frames).
-	const int64 HashFrames = FMath::Min<int64>(static_cast<int64>(FMath::RoundToDouble(RunSeconds * SimFrameHz)) + 1,
-		Recording->NumPublished());
+	// Without -SimAppSeconds (scripted or interactive runs) every computed frame is hashed.
+	const int64 HashFrames = RunSeconds > 0.0
+		? FMath::Min<int64>(static_cast<int64>(FMath::RoundToDouble(RunSeconds * SimFrameHz)) + 1, Recording->NumPublished())
+		: Recording->NumPublished();
 	uint64 Digest = 0xcbf29ce484222325ull;
 	int64 NonFinite = 0;
 	uint32 Cars = 0;
@@ -435,7 +1011,15 @@ void ARaceSpectatorGameMode::FinishRun()
 			}
 		}
 	}
-	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP finish_frame=%lld"), FinishFrame);
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP finish_frame=%lld hud_finish_frame=%lld"), FinishFrame, LeaderFinishFrame);
+	{
+		FString Flags;
+		for (int32 C = 0; C < SimMaxCars; ++C)
+		{
+			Flags += FString::Printf(TEXT("%s%lld"), C ? TEXT(",") : TEXT(""), FlagFrame[C]);
+		}
+		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP flag_frames=%s"), *Flags);
+	}
 	for (int64 Frame : {int64(600), int64(3000), int64(9000)})
 	{
 		LogCoordSample(Frame);
@@ -462,6 +1046,11 @@ void ARaceSpectatorGameMode::ShutdownWorker()
 
 void ARaceSpectatorGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (Hud && GEngine && GEngine->GameViewport)
+	{
+		GEngine->GameViewport->RemoveViewportWidgetContent(Hud.ToSharedRef());
+	}
+	Hud.Reset();
 	ShutdownWorker();
 	Worker.Reset();
 	Recording.Reset(); // after the join: nothing reads or writes it any more

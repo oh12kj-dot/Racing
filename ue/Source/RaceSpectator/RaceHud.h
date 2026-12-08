@@ -1,0 +1,69 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/SCompoundWidget.h"
+
+/** One timing-tower line, already formatted (the game mode fills it from the recorded frame). */
+struct FTowerRow
+{
+	FString Pos;
+	FString Num;
+	FString Gap;
+	FString Interval;
+	FString State; // "", "PIT", "DNF", "FIN"
+	FString Lap;
+	bool bFocus = false;
+};
+
+/** Everything the HUD shows. Owned by the game mode, rewritten every frame on the game thread. */
+struct FHudModel
+{
+	static constexpr int32 MaxRows = 24;
+
+	FString Header;        // "LAP 3 / 5", "FINAL RESULT"
+	FString Banner;        // centre-top message, empty = hidden
+	TArray<FTowerRow> Rows; // sized MaxRows; NumRows are shown
+	int32 NumRows = 0;
+
+	FString TimeText;      // "03:12.4 / 05:40.0"
+	FString StateText;     // "LIVE", "PAUSED", "WAITING", "x2"
+	float SeekFraction = 0.f; // play time / computed edge
+	float Speed = 1.f;
+	bool bPaused = false;
+	bool bAtLive = false;
+
+	FHudModel() { Rows.SetNum(MaxRows); }
+};
+
+/** What the HUD buttons call. Bound by the game mode to the same functions the keys use. */
+struct FHudActions
+{
+	TFunction<void()> TogglePause;
+	TFunction<void(float)> SetSpeed;
+	TFunction<void(double)> Skip;      // seconds, negative = back
+	TFunction<void(float)> SeekFraction;
+	TFunction<void()> GoLive;
+	TFunction<void()> NextPass;
+};
+
+/**
+ * APP1 M3 overlay: timing tower (top left), banner (top centre) and playback bar (bottom).
+ * It only reads FHudModel and forwards clicks to FHudActions; it never touches the recording.
+ */
+class SRaceHud : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SRaceHud) {}
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel, TSharedRef<FHudActions> InActions);
+
+private:
+	TSharedRef<SWidget> MakeTower();
+	TSharedRef<SWidget> MakeBar();
+	TSharedRef<SWidget> MakeButton(const FString& Label, TFunction<void()> OnClick, TAttribute<FSlateColor> Color);
+
+	TSharedPtr<FHudModel> Model;
+	TSharedPtr<FHudActions> Actions;
+};

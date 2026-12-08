@@ -1,0 +1,239 @@
+#include "RaceHud.h"
+
+#include "Brushes/SlateColorBrush.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SSlider.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SOverlay.h"
+#include "Widgets/Text/STextBlock.h"
+
+namespace
+{
+	const FSlateColorBrush& PanelBrush()
+	{
+		static const FSlateColorBrush Brush(FLinearColor(0.f, 0.f, 0.f, 0.62f));
+		return Brush;
+	}
+
+	const FSlateColorBrush& HeaderBrush()
+	{
+		static const FSlateColorBrush Brush(FLinearColor(0.55f, 0.02f, 0.02f, 0.85f));
+		return Brush;
+	}
+
+	FSlateFontInfo Font(int32 Size, bool bBold = false)
+	{
+		return FCoreStyle::GetDefaultFontStyle(bBold ? "Bold" : "Regular", Size);
+	}
+
+	const FLinearColor TextColor(0.92f, 0.92f, 0.92f, 1.f);
+	const FLinearColor FocusColor(1.f, 0.82f, 0.15f, 1.f);
+	const FLinearColor DimColor(0.6f, 0.6f, 0.6f, 1.f);
+
+	// Column widths (px at 1080p): pos, number, gap, interval, state, lap.
+	constexpr float ColW[] = {34.f, 50.f, 92.f, 84.f, 44.f, 34.f};
+
+	// Keep keyboard input with the game after a click (the buttons are not focusable either).
+	void ReturnFocus()
+	{
+		if (FSlateApplication::IsInitialized())
+		{
+			FSlateApplication::Get().SetAllUserFocusToGameViewport();
+		}
+	}
+}
+
+void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel, TSharedRef<FHudActions> InActions)
+{
+	Model = InModel;
+	Actions = InActions;
+
+	ChildSlot
+	[
+		SNew(SOverlay)
+		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(24.f, 24.f)
+		[
+			MakeTower()
+		]
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0.f, 28.f)
+		[
+			SNew(SBorder)
+			.BorderImage(&HeaderBrush())
+			.Padding(FMargin(18.f, 6.f))
+			.Visibility_Lambda([M = Model]() { return M->Banner.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
+			[
+				SNew(STextBlock)
+				.Font(Font(20, true))
+				.ColorAndOpacity(FLinearColor::White)
+				.Text_Lambda([M = Model]() { return FText::FromString(M->Banner); })
+			]
+		]
+		+ SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Bottom).Padding(24.f, 0.f, 24.f, 20.f)
+		[
+			MakeBar()
+		]
+	];
+}
+
+TSharedRef<SWidget> SRaceHud::MakeTower()
+{
+	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+	Box->AddSlot().AutoHeight()
+	[
+		SNew(SBorder)
+		.BorderImage(&HeaderBrush())
+		.Padding(FMargin(8.f, 4.f))
+		[
+			SNew(STextBlock)
+			.Font(Font(14, true))
+			.ColorAndOpacity(FLinearColor::White)
+			.Text_Lambda([M = Model]() { return FText::FromString(M->Header); })
+		]
+	];
+
+	auto Cell = [](float Width, TAttribute<FText> Text, TAttribute<FSlateColor> Color, bool bRight, int32 Size)
+	{
+		return SNew(SBox)
+			.WidthOverride(Width)
+			.HAlign(bRight ? HAlign_Right : HAlign_Left)
+			[
+				SNew(STextBlock).Font(Font(Size)).Text(Text).ColorAndOpacity(Color)
+			];
+	};
+	auto Titles = [&Cell](const TCHAR* A, const TCHAR* B, const TCHAR* C, const TCHAR* D, const TCHAR* E, const TCHAR* F)
+	{
+		const FSlateColor Dim(DimColor);
+		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[0], FText::FromString(A), Dim, false, 9)]
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[1], FText::FromString(B), Dim, false, 9)]
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[2], FText::FromString(C), Dim, true, 9)]
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[3], FText::FromString(D), Dim, true, 9)]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(8.f, 0.f, 0.f, 0.f)[Cell(ColW[4], FText::FromString(E), Dim, false, 9)]
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[5], FText::FromString(F), Dim, true, 9)];
+	};
+
+	TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
+	Rows->AddSlot().AutoHeight().Padding(0.f, 2.f)[Titles(TEXT("POS"), TEXT("CAR"), TEXT("GAP"), TEXT("INT"), TEXT(""), TEXT("LAP"))];
+	for (int32 I = 0; I < FHudModel::MaxRows; ++I)
+	{
+		auto Field = [M = Model, I](FString FTowerRow::* Member)
+		{
+			return TAttribute<FText>::CreateLambda([M, I, Member]() { return FText::FromString(M->Rows[I].*Member); });
+		};
+		const TAttribute<FSlateColor> Color = TAttribute<FSlateColor>::CreateLambda([M = Model, I]()
+		{
+			return FSlateColor(M->Rows[I].bFocus ? FocusColor : TextColor);
+		});
+		Rows->AddSlot().AutoHeight().Padding(0.f, 1.f)
+		[
+			SNew(SHorizontalBox)
+			.Visibility_Lambda([M = Model, I]() { return I < M->NumRows ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[0], Field(&FTowerRow::Pos), Color, false, 12)]
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[1], Field(&FTowerRow::Num), Color, false, 12)]
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[2], Field(&FTowerRow::Gap), Color, true, 12)]
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[3], Field(&FTowerRow::Interval), Color, true, 12)]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(8.f, 0.f, 0.f, 0.f)[Cell(ColW[4], Field(&FTowerRow::State), Color, false, 12)]
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[5], Field(&FTowerRow::Lap), Color, true, 12)]
+		];
+	}
+	Box->AddSlot().AutoHeight()
+	[
+		SNew(SBorder).BorderImage(&PanelBrush()).Padding(FMargin(8.f, 4.f))[Rows]
+	];
+	return Box;
+}
+
+TSharedRef<SWidget> SRaceHud::MakeButton(const FString& Label, TFunction<void()> OnClick, TAttribute<FSlateColor> Color)
+{
+	return SNew(SButton)
+		.IsFocusable(false)
+		.ButtonColorAndOpacity(Color)
+		.ContentPadding(FMargin(10.f, 3.f))
+		.OnClicked_Lambda([OnClick]() { if (OnClick) { OnClick(); } ReturnFocus(); return FReply::Handled(); })
+		[
+			SNew(STextBlock).Font(Font(11, true)).Text(FText::FromString(Label))
+		];
+}
+
+TSharedRef<SWidget> SRaceHud::MakeBar()
+{
+	const TSharedPtr<FHudActions> A = Actions;
+	const TSharedPtr<FHudModel> M = Model;
+	const FSlateColor Plain(FLinearColor(0.25f, 0.25f, 0.25f, 1.f));
+
+	TSharedRef<SHorizontalBox> Buttons = SNew(SHorizontalBox);
+	auto Add = [&Buttons](TSharedRef<SWidget> W) { Buttons->AddSlot().AutoWidth().Padding(3.f, 0.f)[W]; };
+	Add(MakeButton(TEXT("-60s"), [A]() { A->Skip(-60.0); }, Plain));
+	Add(MakeButton(TEXT("-10s"), [A]() { A->Skip(-10.0); }, Plain));
+	Add(SNew(SButton)
+		.IsFocusable(false)
+		.ButtonColorAndOpacity(Plain)
+		.ContentPadding(FMargin(10.f, 3.f))
+		.OnClicked_Lambda([A]() { A->TogglePause(); ReturnFocus(); return FReply::Handled(); })
+		[
+			SNew(SBox).WidthOverride(56.f).HAlign(HAlign_Center)
+			[
+				SNew(STextBlock).Font(Font(11, true))
+				.Text_Lambda([M]() { return FText::FromString(M->bPaused ? TEXT("PLAY") : TEXT("PAUSE")); })
+			]
+		]);
+	Add(MakeButton(TEXT("+10s"), [A]() { A->Skip(10.0); }, Plain));
+	for (float S : {0.5f, 1.f, 2.f, 4.f, 8.f})
+	{
+		const FString Label = S < 1.f ? TEXT("x0.5") : FString::Printf(TEXT("x%d"), static_cast<int32>(S));
+		Add(MakeButton(Label, [A, S]() { A->SetSpeed(S); },
+			TAttribute<FSlateColor>::CreateLambda([M, S]()
+			{
+				return FSlateColor(FMath::IsNearlyEqual(M->Speed, S) ? FLinearColor(0.7f, 0.08f, 0.08f, 1.f) : FLinearColor(0.25f, 0.25f, 0.25f, 1.f));
+			})));
+	}
+	Add(MakeButton(TEXT("LIVE"), [A]() { A->GoLive(); },
+		TAttribute<FSlateColor>::CreateLambda([M]()
+		{
+			return FSlateColor(M->bAtLive ? FLinearColor(0.7f, 0.08f, 0.08f, 1.f) : FLinearColor(0.25f, 0.25f, 0.25f, 1.f));
+		})));
+	Add(MakeButton(TEXT("NEXT PASS"), [A]() { A->NextPass(); }, Plain));
+
+	return SNew(SBorder)
+		.BorderImage(&PanelBrush())
+		.Padding(FMargin(12.f, 8.f))
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 6.f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 12.f, 0.f)
+				[
+					SNew(SBox).WidthOverride(170.f)
+					[
+						SNew(STextBlock).Font(Font(13, true)).ColorAndOpacity(TextColor)
+						.Text_Lambda([M]() { return FText::FromString(M->TimeText); })
+					]
+				]
+				+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+				[
+					SNew(SSlider)
+					.IsFocusable(false)
+					.Value_Lambda([M]() { return M->SeekFraction; })
+					.OnValueChanged_Lambda([A](float V) { A->SeekFraction(V); })
+					.OnMouseCaptureEnd_Lambda([]() { ReturnFocus(); })
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12.f, 0.f, 0.f, 0.f)
+				[
+					SNew(SBox).WidthOverride(90.f)
+					[
+						SNew(STextBlock).Font(Font(13, true)).ColorAndOpacity(FocusColor)
+						.Text_Lambda([M]() { return FText::FromString(M->StateText); })
+					]
+				]
+			]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+			[
+				Buttons
+			]
+		];
+}
