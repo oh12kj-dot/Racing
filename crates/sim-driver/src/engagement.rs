@@ -373,6 +373,8 @@ pub struct EngagementStatus {
     /// Overtaking v3 G2: where the current set-up attack is in the ownership logic (`None` outside
     /// an attack).
     pub own_phase: Option<OwnPhase>,
+    /// Telemetry only: the give-up condition this tick, as is, with (b), with (v).
+    pub own_cf_lost: [bool; 3],
     /// Overtaking v3 G2: the Dive plan's `(m_meet, m_apex)` of the latest Position check (the set-up
     /// commit), refused or not.
     pub own_position: Option<(f64, f64)>,
@@ -830,6 +832,10 @@ pub(crate) struct EngagementMachine {
     own_delay_s: f64,
     /// Contract OK2': (a') extrapolation and (b) pace 1.0 in the ownership prediction (default off).
     own_fix: (bool, bool),
+    /// Telemetry only: the give-up counterfactual (default off).
+    own_cf: bool,
+    /// Telemetry only: the give-up condition this tick, as is, with (b), with (v).
+    own_cf_lost: [bool; 3],
     /// Overtaking v3 G2: the switch ([`AttackOptions::ownership`]).
     ownership: bool,
     /// The opponent against whom the waivers of a Go attack hold this tick (set by the attack step).
@@ -924,6 +930,8 @@ impl EngagementMachine {
             own_lead_kb: None,
             own_delay_s: 0.0,
             own_fix: (false, false),
+            own_cf: false,
+            own_cf_lost: [false; 3],
             ownership: false,
             own_waiver: None,
             own_dive: None,
@@ -985,6 +993,11 @@ impl EngagementMachine {
     /// Contract OK2': (a') extrapolation and (b) pace 1.0 in the attacker's ownership prediction.
     pub(crate) fn set_own_pred_fix(&mut self, extrap: bool, pace_one: bool) {
         self.own_fix = (extrap, pace_one);
+    }
+
+    /// Telemetry only: the give-up counterfactual of the ownership prediction.
+    pub(crate) fn set_own_cf(&mut self, on: bool) {
+        self.own_cf = on;
     }
 
     pub(crate) fn set_meet_margin(&mut self, on: bool) {
@@ -1141,6 +1154,7 @@ impl EngagementMachine {
             a_str: self.a_str(),
             ownership: self.own_last,
             own_phase: self.attack.map(|a| a.own),
+            own_cf_lost: self.own_cf_lost,
             own_position: self.own_position,
             dive_brake_scale: self.own_dive,
             conceding: self.g1_active,
@@ -1997,6 +2011,8 @@ impl EngagementMachine {
                     opp_delay_s: self.own_delay_s,
                     fix_extrap: self.own_fix.0,
                     fix_pace_one: self.own_fix.1,
+                    extrap_speed_only: false,
+                    cf_telemetry: self.own_cf,
                 },
                 OwnPlan::Dive,
             );
@@ -2231,6 +2247,8 @@ impl EngagementMachine {
                     opp_delay_s: self.own_delay_s,
                     fix_extrap: self.own_fix.0,
                     fix_pace_one: self.own_fix.1,
+                    extrap_speed_only: false,
+                    cf_telemetry: self.own_cf,
                 },
                 OwnPlan::Dive,
             );
@@ -2383,6 +2401,8 @@ impl EngagementMachine {
             opp_delay_s: self.own_delay_s,
             fix_extrap: self.own_fix.0,
             fix_pace_one: self.own_fix.1,
+            extrap_speed_only: false,
+            cf_telemetry: self.own_cf,
         };
         let t = ownership::evaluate(&table_and_inp, i.tick);
         // Only the evaluation just before (same opponent, consecutive) is a continuation.
@@ -2571,6 +2591,18 @@ impl EngagementMachine {
                         && plan.zip(prev).is_some_and(|(o, p)| meet_jumped(&o, &p));
                     let lost = ds > 0.0
                         && plan.is_none_or(|o| (!jumped && o.m_meet < 0.0) || o.m_apex < 0.0);
+                    if self.own_cf {
+                        // Telemetry only: the same condition with the counterfactual predictions.
+                        let cf_lost = |i: usize| {
+                            let plan = t.cf[i + usize::from(dive)];
+                            let prev = self.own_prev.and_then(|p| p.cf[i + usize::from(dive)]);
+                            let jumped = self.meet_jump_guard
+                                && plan.zip(prev).is_some_and(|(o, p)| meet_jumped(&o, &p));
+                            ds > 0.0
+                                && plan.is_none_or(|o| (!jumped && o.m_meet < 0.0) || o.m_apex < 0.0)
+                        };
+                        self.own_cf_lost = [lost, cf_lost(0), cf_lost(2)];
+                    }
                     if ds > 0.0
                         && jumped
                         && plan.is_some_and(|o| o.m_meet < 0.0 && o.m_apex >= 0.0)

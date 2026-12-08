@@ -1459,6 +1459,10 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             w.set_own_pred_fix(a, b);
         }
     }
+    // Telemetry only: `OWN_CF = 1`, the give-up counterfactual (`GCF` lines).
+    if cfg.aligned && own_env("OWN_CF", "0") == "1" {
+        w.set_own_cf(true);
+    }
     // Contract DI1-B: `OWN_DI = 1`, a dive Go takes the inside line at the window entry.
     if cfg.aligned && own_env("OWN_DI", "0") == "1" {
         w.set_dive_inside_hold(true);
@@ -1576,6 +1580,7 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     // lead model (decel, pace) at the Go) and the give-up tick.
     let mut d_hist: Vec<(f64, f64)> = Vec::new();
     let mut d_vl: Vec<f64> = Vec::new();
+    let mut d_cf: [Option<u64>; 3] = [None; 3];
     let mut d_terms: Option<sim_driver::MirrorTerms> = None;
     let mut d_gopred: Option<(u64, bool, [f64; 5], [f64; 5], f64, Option<(f64, f64)>, [[f64; 5]; 4], f64, f64, f64)> = None;
     let mut d_giveup: Option<u64> = None;
@@ -1658,6 +1663,13 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             {
                 d_lead_onset = Some(tick);
                 dlog.push(format!("  t{tick} LEAD_BRAKE_ON lead_rel_apex {rel:.0} ds {:.1} M {:+.2}", d - len, own_m(&w)));
+            }
+            if d_go_tick.is_some() && (d_giveup.is_none() || ph == "gave_up" && d_phase != "gave_up") {
+                for (i, f) in st.own_cf_lost.iter().enumerate() {
+                    if *f && d_cf[i].is_none() {
+                        d_cf[i] = Some(tick);
+                    }
+                }
             }
             if ph != d_phase {
                 if ph.starts_with("go") && d_go_tick.is_none() {
@@ -2009,6 +2021,8 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
                 xo_fix[0][j], xo_fix[1][j], xo_fix[2][j], xo_fix[3][j]);
         }
         println!("{line}");
+        println!("GCF {} seed {} gap {:.2} go {:?} giveup {:?} off {:?} b {:?} v {:?}", c.name, seed, gap,
+            d_go_tick, d_giveup, d_cf[0], d_cf[1], d_cf[2]);
         // OK1 diagnosis: the prediction's terms per step against the lead's actual speed (step 6 ticks).
         if let Some(tm) = d_terms {
             let te = te as usize;

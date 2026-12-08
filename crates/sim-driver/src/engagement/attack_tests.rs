@@ -1764,7 +1764,7 @@ fn own_run<'a>(fx: &'a Fx, ownership: bool, own: OwnPhase, ego_s: f64, ds: f64) 
 
 /// Seeds the held predictions the next step reads (the machine holds one for 6 ticks).
 fn hold(r: &mut Run<'_>, normal: Option<Ownership>, dive: Option<Ownership>, full: Option<Ownership>) {
-    r.m.own_last = Some(OwnTelemetry { tick: r.tick, opponent: 1, normal, dive, full });
+    r.m.own_last = Some(OwnTelemetry { tick: r.tick, opponent: 1, normal, dive, full, cf: [None; 4] });
 }
 
 fn own_of(r: &Run<'_>) -> OwnPhase {
@@ -2411,7 +2411,7 @@ fn mj1_a_jumped_meet_does_not_give_up_the_go_but_a_lost_apex_or_a_continued_meet
     let s_a = ownership::apex_station(&fx.track, &fx.profile, s).unwrap();
     let ok = pred_k(3.0, 3.0, 25, 30);
     let prev = |r: &mut Run<'_>| {
-        r.m.own_prev = Some(OwnTelemetry { tick: r.tick, opponent: 1, normal: ok, dive: ok, full: pred(-6.0, -6.0) });
+        r.m.own_prev = Some(OwnTelemetry { tick: r.tick, opponent: 1, normal: ok, dive: ok, full: pred(-6.0, -6.0), cf: [None; 4] });
     };
     // (gap, guard, prediction, gives up, kept ticks)
     let cases = [

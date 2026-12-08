@@ -1111,6 +1111,8 @@ impl Driver {
                             opp_delay_s: 0.0,
                             fix_extrap: false,
                             fix_pace_one: false,
+                            extrap_speed_only: false,
+                            cf_telemetry: false,
                         },
                         obs.sim_tick,
                     );
@@ -1996,6 +1998,12 @@ impl Driver {
     /// (a') extrapolate the perceived lead over the perception delay, (b) pace 1.0. Default off.
     pub fn set_own_pred_fix(&mut self, extrap: bool, pace_one: bool) {
         self.engagement.set_own_pred_fix(extrap, pace_one);
+    }
+
+    /// Telemetry only: the give-up counterfactual of the ownership prediction (`own_cf_lost` in
+    /// the engagement status). Default off.
+    pub fn set_own_cf(&mut self, on: bool) {
+        self.engagement.set_own_cf(on);
     }
 
     /// Contract DI1-B (`docs/overtaking-v3-realistic.md`): a dive Go takes the inside line at the

@@ -312,6 +312,8 @@ pub struct World {
     own_lead_kb: Option<f64>,
     /// Contract OK2': see [`World::set_own_pred_fix`].
     own_pred_fix: (bool, bool),
+    /// Telemetry only: see [`World::set_own_cf`].
+    own_cf: bool,
     /// Consumables (tyre heat/wear, fuel; Phase 6A). `None` (default) leaves the World
     /// bitwise as before: no `VehicleInit`, no dash, no profile family.
     consumables: Option<ConsumablesConfig>,
@@ -396,6 +398,7 @@ impl World {
             dive_inside_hold: false,
             own_lead_kb: None,
             own_pred_fix: (false, false),
+            own_cf: false,
             consumables: None,
             dash_held: Vec::new(),
             families: Vec::new(),
@@ -1013,6 +1016,15 @@ impl World {
         }
     }
 
+    /// Telemetry only: the give-up counterfactual of the ownership prediction. Default off;
+    /// applies to existing and later drivers.
+    pub fn set_own_cf(&mut self, on: bool) {
+        self.own_cf = on;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_own_cf(on);
+        }
+    }
+
     /// Contract MM1 (`docs/overtaking-inventory.md` Z): the attacker's ownership meet needs the
     /// paths `MEET_MARGIN_M` inside `reach`. Default off (bitwise); applies to existing and later drivers.
     pub fn set_meet_margin(&mut self, on: bool) {
@@ -1326,6 +1338,7 @@ impl World {
             d.set_dive_inside_hold(self.dive_inside_hold);
             d.set_own_lead_kb(self.own_lead_kb);
             d.set_own_pred_fix(self.own_pred_fix.0, self.own_pred_fix.1);
+            d.set_own_cf(self.own_cf);
         }
         let mut vehicle = vehicle;
         if self.combined_slip == CombinedSlip::Similarity {

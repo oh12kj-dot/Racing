@@ -209,6 +209,9 @@ pub struct OwnTelemetry {
     pub dive: Option<Ownership>,
     /// The same braking as hard as the car can from now (the point-of-no-return predicate).
     pub full: Option<Ownership>,
+    /// Telemetry only (give-up counterfactual, [`OwnInput::cf_telemetry`]): the Normal and Dive
+    /// predictions with (b) pace 1.0, then with (v) the speed-only extrapolation.
+    pub cf: [Option<Ownership>; 4],
 }
 
 /// The ego's plan in the prediction.
@@ -274,6 +277,11 @@ pub(crate) struct OwnInput<'a> {
     pub fix_extrap: bool,
     /// Contract OK2' (b): the opponent prediction's pace is 1.0 (default off).
     pub fix_pace_one: bool,
+    /// Telemetry only (give-up counterfactual): with [`OwnInput::fix_extrap`], extrapolate the
+    /// speed only, not the station.
+    pub extrap_speed_only: bool,
+    /// Telemetry only: [`evaluate`] also fills [`OwnTelemetry::cf`] (default off).
+    pub cf_telemetry: bool,
 }
 
 /// Contract OK2' (a'): the perceived opponent `(ds, s_dot)` moved forward by `d` seconds with the
@@ -525,7 +533,11 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
     let v_a = pred.profile.v_at(track.wrap_s(ego_s + d_apex_ego));
     let decel_opp = pred.model.decel(opp.id);
     let ext = extrapolate_opp(opp.ds, opp.s_dot, decel_opp, inp.opp_delay_s);
-    let (opp_ds, opp_v) = if inp.fix_extrap { ext } else { (opp.ds, opp.s_dot) };
+    let (opp_ds, opp_v) = match (inp.fix_extrap, inp.extrap_speed_only) {
+        (true, false) => ext,
+        (true, true) => (opp.ds, ext.1),
+        (false, _) => (opp.ds, opp.s_dot),
+    };
     let opp_pace = if inp.fix_pace_one { 1.0 } else { pred.model.pace(opp.id) };
     let d_apex_opp = d_apex_ego - opp_ds;
     let s_opp = track.wrap_s(ego_s + opp_ds);
@@ -753,6 +765,18 @@ pub(crate) fn evaluate(inp: &OwnInput<'_>, tick: u64) -> OwnTelemetry {
         normal: ownership_prediction(inp, OwnPlan::Normal),
         dive: ownership_prediction(inp, OwnPlan::Dive),
         full: ownership_prediction(inp, OwnPlan::Full),
+        cf: if inp.cf_telemetry {
+            let b = OwnInput { fix_pace_one: true, cf_telemetry: false, ..*inp };
+            let v = OwnInput { fix_extrap: true, extrap_speed_only: true, cf_telemetry: false, ..*inp };
+            [
+                ownership_prediction(&b, OwnPlan::Normal),
+                ownership_prediction(&b, OwnPlan::Dive),
+                ownership_prediction(&v, OwnPlan::Normal),
+                ownership_prediction(&v, OwnPlan::Dive),
+            ]
+        } else {
+            [None; 4]
+        },
     }
 }
 
@@ -883,6 +907,8 @@ pub(crate) fn defender_eval(ctx: &DefenderCtx<'_>, c: &PerceivedCar) -> G1Eval {
             opp_delay_s: 0.0,
             fix_extrap: false,
             fix_pace_one: false,
+            extrap_speed_only: false,
+            cf_telemetry: false,
         },
         OwnPlan::Dive,
     );
