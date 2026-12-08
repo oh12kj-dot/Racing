@@ -344,3 +344,15 @@ a_need = max(0, v_f - v_l)^2 / (2 max(bumper - 1, 0.1)) at the No-Go/give-up tic
 1.54 m/s^2 (22), no-contact 0.27 (58): confirmed. T3: 28.8 (2) vs 0.44 (208). The offset (>= 2.1 m) precedes the
 decision in every episode (22/22 contact, 58/58 no contact): universal, not discriminating. Next: Opus finalises
 contract AF1 (abort feasibility: before Go, `v_f <= v_l + sqrt(2 A_AB max(0, g - G_MIN))` as a planner target).
+
+### AF1 (abort-feasible closing cap before a committed Go; `ABORT_FEASIBLE`, default off, kept): failed twice
+Contract (Opus): planner cap `v_l + sqrt(2·0.8·max(0, g - 1))` on the engagement opponent before a committed Go (and
+the nearest car ahead when not engaged), in a window of 3 s before the turn-in or while the lead brakes.
+Row A (`gf/both_af1.stdout`): **passes 39 < 45**; contacts 67 -> 44 (T2 26 -> 6, T3 3 -> 2, hairpin 38 -> 36), no
+corner up; excursions 36; **hairpin contact episodes 22 -> 17 (> 11)**; off bitwise. B (record): OK3+both+AF1 passes
+31, contacts 31. Cause (`gf/af1_hp_trace.stdout`): at the hairpin No-Go the cap is in window at 77/77 decisions but
+binds at 0: the perceived lead speed is ~0.35 s old while the lead brakes at ~20 m/s^2 (cap ~10 m/s too high).
+Opus: no extrapolation (a cap inside the zone fights the tyre limit, OV1); AF1b = the same cap before the zone, gated
+by E7. **E7 falsified** (`gf/e7_both_hp.stdout`, registered `gf/e7_registered.txt`): at the lead's deceleration onset
+contact and no-contact episodes are both at equal speed (v_f - v_l -0.08 vs +0.31, a_need 0.00 vs 0.01, bumper 6.5 m);
+the closing builds inside the braking zone. AF1 failure 2 -> Opus reviews offset-only-after-Go.

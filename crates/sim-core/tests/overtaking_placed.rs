@@ -1645,6 +1645,7 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     let mut d_terms: Option<sim_driver::MirrorTerms> = None;
     let mut d_gopred: Option<(u64, bool, [f64; 5], [f64; 5], f64, Option<(f64, f64)>, [[f64; 5]; 4], f64, f64, f64)> = None;
     let mut d_giveup: Option<u64> = None;
+    let mut d_decel_on = false;
     let mut prev_t = [w.vehicles()[0].coord.t, w.vehicles()[1].coord.t];
     let mut d_ret: std::collections::BTreeMap<String, u32> = Default::default();
     let mut d_ret_last = String::new();
@@ -1763,6 +1764,14 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
                 o.map(|o| format!("eval@{} N {:?} D {:?} full {:?}", o.tick, f(o.normal), f(o.dive), f(o.full)))
                     .unwrap_or_else(|| "none".into())
             };
+            // E7: the lead's deceleration onset (accel over 0.1 s < -5 m/s^2) before the apex, with the speeds.
+            if !d_decel_on && rel < 0.0 && rel > -(c.apex_s - c.zone_start) - LEAD_ONSET_BEFORE_M
+                && d_vl.len() > 6 && (d_vl[d_vl.len() - 1] - d_vl[d_vl.len() - 7]) / 0.1 < -5.0
+            {
+                d_decel_on = true;
+                dlog.push(format!("  t{tick} LEAD_DECEL_ON lead_rel_apex {rel:.0} bumper {:.2} v_l {:.2} v_f {:.2} lat {lat:.2}",
+                    d - len, a.vehicle.state().forward_speed(), b.vehicle.state().forward_speed()));
+            }
             if d_lead_onset.is_none() && rel > -(c.apex_s - c.zone_start) - LEAD_ONSET_BEFORE_M && rel < 0.0
                 && w.driver(lead).unwrap().last_input().brake > LEAD_ONSET_BRAKE
             {
