@@ -453,7 +453,8 @@ pub enum SessionError {
     Pit(String),
     /// The 24-car grid does not fit the track.
     Grid(GridError),
-    /// No matching time-optimal line exists for the requested track and spec.
+    /// No matching time-optimal line exists for the requested track and spec, or a car has no
+    /// baked dive limits (overtaking v3 G2 Amendment 2).
     OvertakingLine(String),
     /// A spawn failed.
     World(sim_core::WorldError),
@@ -522,6 +523,178 @@ pub struct CarStatus {
 }
 
 // ---------------------------------------------------------------------------------------
+// The PB2 race setup
+// ---------------------------------------------------------------------------------------
+
+/// The settings of a `pb2_scratch/runner.rs::run` race, as one value: the switches the runner
+/// reads from its environment variables (`PB2_FOUNDATION`, `PB2_ATTACK` / `PB2_OWNERSHIP`,
+/// `PB2_MISTAKE_PSIZE`, `PB2_M2`, `PB2_M3B`, `PB2_LB`, `PB2_HW`, `PB2_PLG`, `PB2_WT`, `PB2_AAF`,
+/// `PB2_AO`, `PB2_AAF2`, `PB2_MM`, `PB2_MJ`, `PB2_FLATOUT`, `PB2_PITRETURN`) and the field
+/// (`RunOptions::mixed`).
+///
+/// [`RaceSession::new_with_config`] calls the same `World` setters in the runner's order, and a
+/// setter only when its value differs from the default, as the runner does when the variable is
+/// unset. [`Pb2Config::default`] is every switch off: the race is bit-identical to
+/// [`RaceSession::new`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pb2Config {
+    /// The mixed field of the 6C races `n >= 7` (four variants, `RunOptions::mixed`). Off: every
+    /// car is the given spec.
+    pub mixed: bool,
+    /// `PB2_FOUNDATION`: S1-S4 (`World::enable_overtaking_foundation`) with the baked lines.
+    pub foundation: bool,
+    /// `PB2_ATTACK` / `PB2_ATTACK_COMPONENTS` / `PB2_OWNERSHIP`: the attack options.
+    pub attack: sim_core::AttackOptions,
+    /// `PB2_MISTAKE_PSIZE`: `World::set_mistake_press_size` (`None`: not called).
+    pub mistake_press_size: Option<f64>,
+    /// `PB2_M2`: `World::set_mistake_not_breakdown`.
+    pub mistake_not_breakdown: bool,
+    /// `PB2_M3B`: `World::set_loss_mode` (0: not called).
+    pub loss_mode: u8,
+    /// `PB2_LB`: `World::set_late_brake_mode` (0: not called).
+    pub late_brake_mode: u8,
+    /// `PB2_HW` (HW1): `World::set_hot_wide`.
+    pub hot_wide: bool,
+    /// `PB2_PLG` (PL1): `World::set_power_limited_by_grip`.
+    pub power_limited_by_grip: bool,
+    /// `PB2_WT` (WT1): `World::set_wake_trail`.
+    pub wake_trail: bool,
+    /// `PB2_AAF` (AA1): `World::set_abort_ahead_free`.
+    pub abort_ahead_free: bool,
+    /// `PB2_AO` (AO1): `World::set_attack_ownership`.
+    pub attack_ownership: bool,
+    /// `PB2_AAF2` (AA2): `World::set_abort_nose_ahead_free`.
+    pub abort_nose_ahead_free: bool,
+    /// `PB2_MM` (MM1): `World::set_meet_margin`.
+    pub meet_margin: bool,
+    /// `PB2_MJ` (MJ1): `World::set_meet_jump_guard`.
+    pub meet_jump_guard: bool,
+    /// `PB2_FLATOUT` (F1): `World::set_flat_out_straights_enabled(true)`.
+    pub flat_out_straights: bool,
+    /// `PB2_PITRETURN` (F1b): `World::set_pit_return_check_enabled(true)`.
+    pub pit_return_check: bool,
+}
+
+impl Default for Pb2Config {
+    fn default() -> Self {
+        Pb2Config {
+            mixed: false,
+            foundation: false,
+            attack: sim_core::AttackOptions::default(),
+            mistake_press_size: None,
+            mistake_not_breakdown: false,
+            loss_mode: 0,
+            late_brake_mode: 0,
+            hot_wide: false,
+            power_limited_by_grip: false,
+            wake_trail: false,
+            abort_ahead_free: false,
+            attack_ownership: false,
+            abort_nose_ahead_free: false,
+            meet_margin: false,
+            meet_jump_guard: false,
+            flat_out_straights: false,
+            pit_return_check: false,
+        }
+    }
+}
+
+impl Pb2Config {
+    /// The present PB2 overtaking setup, the MJ1 races (`target/gp/mj.sh`, `race_mj`):
+    /// foundation, attack with ownership, flat-out straights, `PB2_MISTAKE_PSIZE = 1`, M2,
+    /// M3B 1, LB 1, HW, WT, PLG, AAF, and AO1 + AA2 + MM1 + MJ1. The field is `mixed`.
+    pub fn pb2_current(mixed: bool) -> Self {
+        let mut attack = sim_core::AttackOptions::coupled(true);
+        attack.ownership = true;
+        Pb2Config {
+            mixed,
+            foundation: true,
+            attack,
+            mistake_press_size: Some(1.0),
+            mistake_not_breakdown: true,
+            loss_mode: 1,
+            late_brake_mode: 1,
+            hot_wide: true,
+            power_limited_by_grip: true,
+            wake_trail: true,
+            abort_ahead_free: true,
+            attack_ownership: true,
+            abort_nose_ahead_free: true,
+            meet_margin: true,
+            meet_jump_guard: true,
+            flat_out_straights: true,
+            pit_return_check: false,
+        }
+    }
+
+    /// The 6C acceptance race `n` (`pb2_6c_run`, `PB2_6C_RUN = n,...`): its seed and whether its
+    /// field is mixed (`n >= 7`).
+    pub fn race_6c(n: u64) -> (u64, bool) {
+        (0x6C0A_0080 + n, n >= 7)
+    }
+
+    /// Calls the runner's setters after the lines are attached and before any spawn, in the
+    /// runner's order.
+    fn apply(&self, world: &mut World) {
+        world.set_attack_options(self.attack);
+        if let Some(k) = self.mistake_press_size {
+            world.set_mistake_press_size(k);
+        }
+        if self.mistake_not_breakdown {
+            world.set_mistake_not_breakdown(true);
+        }
+        if self.loss_mode != 0 {
+            world.set_loss_mode(self.loss_mode);
+        }
+        if self.late_brake_mode != 0 {
+            world.set_late_brake_mode(self.late_brake_mode);
+        }
+        if self.hot_wide {
+            world.set_hot_wide(true);
+        }
+        if self.power_limited_by_grip {
+            world.set_power_limited_by_grip(true);
+        }
+        if self.wake_trail {
+            world.set_wake_trail(true);
+        }
+        if self.abort_ahead_free {
+            world.set_abort_ahead_free(true);
+        }
+        if self.attack_ownership {
+            world.set_attack_ownership(true);
+        }
+        if self.abort_nose_ahead_free {
+            world.set_abort_nose_ahead_free(true);
+        }
+        if self.meet_margin {
+            world.set_meet_margin(true);
+        }
+        if self.meet_jump_guard {
+            world.set_meet_jump_guard(true);
+        }
+        if self.flat_out_straights {
+            world.set_flat_out_straights_enabled(true);
+        }
+        if self.pit_return_check {
+            world.set_pit_return_check_enabled(true);
+        }
+    }
+}
+
+/// A completed pass, read from the engagement status (`decision == "pass_completed"`) exactly as
+/// the runner's `PB2_ATK_TRACE` prints its `ATK <tick> car <car> pass_completed opp <opp>` line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PassEvent {
+    /// The sim tick of the runner's line (the tick the decision is first read, under green).
+    pub tick: u64,
+    /// The passing car.
+    pub car: usize,
+    /// The car passed (`None` if the status names none).
+    pub opponent: Option<usize>,
+}
+
+// ---------------------------------------------------------------------------------------
 // The session
 // ---------------------------------------------------------------------------------------
 
@@ -555,6 +728,10 @@ pub struct RaceSession {
     hold_start: Vec<Option<u64>>,
     /// The track hazard flags delivered on the last tick.
     last_hazards: [bool; CARS],
+    /// Read-only: per car, the engagement decision last read under green (the runner's `atk_prev`).
+    decision_prev: Vec<&'static str>,
+    /// Read-only: the completed passes so far.
+    passes: Vec<PassEvent>,
 }
 
 impl RaceSession {
@@ -588,6 +765,25 @@ impl RaceSession {
         foundation: bool,
         attack: sim_core::AttackOptions,
     ) -> Result<RaceSession, SessionError> {
+        let config = Pb2Config {
+            foundation,
+            attack,
+            ..Pb2Config::default()
+        };
+        Self::new_with_config(track_json, spec_json, pit_json, seed, arm, &config)
+    }
+
+    /// Builds the race of `pb2_scratch/runner.rs::run` with the runner's switches set as in
+    /// `config` ([`Pb2Config`]; the default is [`RaceSession::new`]).
+    pub fn new_with_config(
+        track_json: &str,
+        spec_json: &str,
+        pit_json: &str,
+        seed: u64,
+        arm: StrategyArm,
+        config: &Pb2Config,
+    ) -> Result<RaceSession, SessionError> {
+        let foundation = config.foundation;
         let def = sim_track::track_from_json_str(track_json).map_err(SessionError::Track)?;
         let track = Track::build(&def).map_err(|e| SessionError::Track(TrackIoError::Invalid(e)))?;
         let params = VehicleParams::from_json_str(spec_json).map_err(SessionError::Vehicle)?;
@@ -598,19 +794,34 @@ impl RaceSession {
         }
 
         let mut world = World::new(track);
-        let line = if foundation {
-            world.enable_overtaking_foundation();
-            RacingLine::generate_optimal(world.track(), &params, RacingLine::DEFAULT_STEP_M)
-                .map_err(SessionError::OvertakingLine)?
+        if config.mixed {
+            // The runner's mixed field: the four variants' lines (baked ones with the foundation).
+            if foundation {
+                world.enable_overtaking_foundation();
+            }
+            world.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
         } else {
-            RacingLine::generate(world.track(), &params, RacingLine::DEFAULT_STEP_M)
-        };
-        world.attach_racing_line(line);
-        world.set_attack_options(attack);
+            let line = if foundation {
+                world.enable_overtaking_foundation();
+                RacingLine::generate_optimal(world.track(), &params, RacingLine::DEFAULT_STEP_M)
+                    .map_err(SessionError::OvertakingLine)?
+            } else {
+                RacingLine::generate(world.track(), &params, RacingLine::DEFAULT_STEP_M)
+            };
+            world.attach_racing_line(line);
+        }
+        config.apply(&mut world);
         // Phase 6A: before any spawn.
         let consumables = sim_core::ConsumablesConfig::race_default();
         world.set_consumables(Some(consumables));
-        world.enable_pit_lane(pit_def, std::slice::from_ref(&params));
+        let pit_specs: Vec<VehicleParams> = if config.mixed {
+            (0..sim_core::variants::VARIANT_COUNT)
+                .map(sim_core::variants::variant_params)
+                .collect()
+        } else {
+            vec![params.clone()]
+        };
+        world.enable_pit_lane(pit_def, &pit_specs);
 
         let coords: Vec<TrackCoord> = {
             let track = world.track();
@@ -637,10 +848,22 @@ impl RaceSession {
         for (i, coord) in coords.iter().enumerate() {
             let vid = VehicleId(i);
             let rng = sim_core::rng::driver_rng(&race, vid);
+            let car_params = if config.mixed {
+                sim_core::variants::mixed_field_params(i)
+            } else {
+                params.clone()
+            };
             let got = world
-                .spawn_with_driver(params.clone(), coord.s, coord.t, models[i], rng)
+                .spawn_with_driver(car_params, coord.s, coord.t, models[i], rng)
                 .map_err(SessionError::World)?;
             assert_eq!(got, vid, "spawn_with_driver must assign VehicleId in call order");
+        }
+        // Overtaking v3 G2 Amendment 2: every car has its baked dive limits (the runner asserts it).
+        if !world.dive_limit_errors().is_empty() {
+            return Err(SessionError::OvertakingLine(format!(
+                "dive limits: {:?}",
+                world.dive_limit_errors()
+            )));
         }
         let reaction_times: Vec<f64> = models.iter().map(|m| m.reaction_time).collect();
         let mut rc = RaceControl::new(&reaction_times, race_config());
@@ -691,6 +914,8 @@ impl RaceSession {
             hold_start: vec![None; CARS],
             retire_tick: vec![None; CARS],
             last_hazards: [false; CARS],
+            decision_prev: vec![""; CARS],
+            passes: Vec::new(),
         })
     }
 
@@ -731,6 +956,10 @@ impl RaceSession {
         self.rc.update(tick, &snapshots);
         if self.green_tick.is_none() && self.rc.state() == RaceState::Green {
             self.green_tick = Some(tick);
+        }
+        // Read-only observation: completed passes, read where the runner's `PB2_ATK_TRACE` reads them.
+        if self.rc.state() == RaceState::Green {
+            self.observe_passes(tick);
         }
         // Phase 6B: Beached -> DNF on that tick, then the pit calls and releases.
         for i in 0..CARS {
@@ -794,6 +1023,29 @@ impl RaceSession {
                 self.cross[i].push(now);
             }
         }
+    }
+
+    /// Records the cars whose engagement decision has just become `pass_completed` (read-only).
+    fn observe_passes(&mut self, tick: u64) {
+        for i in 0..CARS {
+            let Some(d) = self.world.driver(VehicleId(i)) else {
+                continue;
+            };
+            let st = d.engagement_status();
+            if st.decision != self.decision_prev[i] && st.decision == "pass_completed" {
+                self.passes.push(PassEvent {
+                    tick,
+                    car: i,
+                    opponent: st.decision_opponent.map(|j| j as usize),
+                });
+            }
+            self.decision_prev[i] = st.decision;
+        }
+    }
+
+    /// The completed passes so far, in tick order (read-only, [`PassEvent`]).
+    pub fn passes(&self) -> &[PassEvent] {
+        &self.passes
     }
 
     /// Classifies new retirements, starts the hold of a stopped hazard car, recovers it after

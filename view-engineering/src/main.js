@@ -39,7 +39,18 @@ const PIT_URL = new URL('../../assets/tracks/aoyama_ring.pit.json', import.meta.
 // `?world=free` で従来の自由走行。`?seed=0x...`、`?arm=all|odd|even|none`。
 const PARAMS = new URLSearchParams(window.location.search);
 const RACE_MODE = PARAMS.get('world') !== 'free';
-const RACE_SEED = BigInt(PARAMS.get('seed') ?? '0x6C0A0051');
+// PB2 のレースの設定（sim_session::Pb2Config）: `?preset=pb2` で PB2 現行（AO1+AA2+MM1+MJ1 オン）、
+// 既定は全部オフ。`?race=n`（1..12）で 6C の受け入れレース n の種と車種構成（n >= 7 は混成）。
+// `?field=mixed` で混成フィールド。
+const RACE_PRESET = PARAMS.get('preset') === 'pb2' ? 'pb2' : 'default';
+const RACE_N = (() => {
+  const n = Number(PARAMS.get('race'));
+  return Number.isInteger(n) && n >= 1 && n <= 12 ? n : null;
+})();
+const RACE_SEED =
+  RACE_N !== null ? 0x6c0a0080n + BigInt(RACE_N) : BigInt(PARAMS.get('seed') ?? '0x6C0A0051');
+const RACE_MIXED = RACE_N !== null ? RACE_N >= 7 : PARAMS.get('field') === 'mixed';
+const RACE_PRESET_CODE = RACE_PRESET === 'pb2' ? 1 : 0;
 const RACE_ARM = { none: 0, all: 1, odd: 2, even: 3 }[PARAMS.get('arm') ?? 'all'] ?? 1;
 // 確認用: `?retire=5@600,12@1500` で車 5 をレース時刻 600 s（グリーンからではなく計算の先頭から）に
 // レースコントロールがリタイアさせる（DNF 表示を見るため。RaceSession::schedule_retire）。
@@ -187,6 +198,8 @@ async function main() {
       retire: RACE_RETIRE,
       lineStep: RACING_LINE_STEP_M,
       threads: RACE_THREADS,
+      preset: RACE_PRESET_CODE,
+      mixed: RACE_MIXED,
     });
   } else {
     world = new WasmWorld(json, specText);
@@ -237,7 +250,14 @@ async function main() {
     scene.add(pitLane);
     objects.byId.pitlane = pitLane;
     tower = new TimingTower(document.getElementById('overlay'), carColors, (i) => selectCar(i));
-    timeline = new Timeline(document.getElementById('overlay'), world);
+    timeline = new Timeline(document.getElementById('overlay'), world, {
+      setup: { preset: RACE_PRESET, race: RACE_N },
+      // 抜きへ移動したら、抜いた車をチェイスカメラで追う。
+      onPass: (p) => {
+        selectCar(p.car);
+        setCameraMode('chase');
+      },
+    });
   }
   let timeScaleIndex = 0;
 
@@ -794,7 +814,15 @@ async function main() {
     /// Worker がまだ着いていない tick にする。
     async digestCheck(t) {
       const fromWorker = world.digestAt(t);
-      const ref = new WasmRace(json, specText, raceInputs.pitText, RACE_SEED, RACE_ARM);
+      const ref = WasmRace.with_preset(
+        json,
+        specText,
+        raceInputs.pitText,
+        RACE_SEED,
+        RACE_ARM,
+        RACE_PRESET_CODE,
+        RACE_MIXED
+      );
       for (const [car, tick] of RACE_RETIRE) ref.schedule_retire(car, tick);
       const pattern = [8, 3, 8, 1, 8, 5];
       let k = 0;

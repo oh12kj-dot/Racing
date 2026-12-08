@@ -614,6 +614,56 @@ impl RaceView {
         Ok(RaceView { session })
     }
 
+    /// [`RaceView::from_json`] with a PB2 race setup ([`sim_session::Pb2Config`]). `preset`:
+    /// 0 the default (every switch off, the same race as `from_json`), 1 the present PB2 setup
+    /// (`Pb2Config::pb2_current`: foundation, attack with ownership, AO1 + AA2 + MM1 + MJ1, ...).
+    /// `mixed`: the four-variant field of the 6C races `n >= 7`.
+    pub fn from_json_with_preset(
+        track_json: &str,
+        vehicle_spec_json: &str,
+        pit_json: &str,
+        seed: u64,
+        arm: u32,
+        preset: u32,
+        mixed: bool,
+    ) -> Result<RaceView, String> {
+        let arm = sim_session::StrategyArm::from_code(arm)
+            .ok_or_else(|| format!("unknown strategy arm {arm} (0 none, 1 all, 2 odd, 3 even)"))?;
+        let config = match preset {
+            0 => sim_session::Pb2Config { mixed, ..sim_session::Pb2Config::default() },
+            1 => sim_session::Pb2Config::pb2_current(mixed),
+            _ => return Err(format!("unknown preset {preset} (0 default, 1 pb2 current)")),
+        };
+        let session = sim_session::RaceSession::new_with_config(
+            track_json,
+            vehicle_spec_json,
+            pit_json,
+            seed,
+            arm,
+            &config,
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(RaceView { session })
+    }
+
+    /// The completed passes so far from the `from`-th on, 3 elements each:
+    /// `sim tick, car, passed car (-1 if none)` (read-only, `RaceSession::passes`).
+    pub fn passes_from(&self, from: usize) -> Vec<f64> {
+        let passes = self.session.passes();
+        let mut out = Vec::with_capacity(passes.len().saturating_sub(from) * 3);
+        for p in passes.iter().skip(from) {
+            out.push(p.tick as f64);
+            out.push(p.car as f64);
+            out.push(p.opponent.map_or(-1.0, |o| o as f64));
+        }
+        out
+    }
+
+    /// The number of completed passes so far.
+    pub fn pass_count(&self) -> usize {
+        self.session.passes().len()
+    }
+
     /// 車ごとの処理のプール（速度だけ。結果のビットは同じ）。
     pub fn set_step_pool(&mut self, pool: Option<std::sync::Arc<sim_core::pool::StepPool>>) {
         self.session.set_step_pool(pool);
@@ -1022,6 +1072,40 @@ mod bindings {
             let view = super::RaceView::from_json(track_json, vehicle_spec_json, pit_json, seed, arm)
                 .map_err(|e| JsError::new(&e))?;
             Ok(WasmRace { view })
+        }
+
+        /// [`WasmRace::new`] with a PB2 race setup: `preset` 0 default (same race as `new`),
+        /// 1 the present PB2 setup (AO1 + AA2 + MM1 + MJ1 on); `mixed` the four-variant field.
+        pub fn with_preset(
+            track_json: &str,
+            vehicle_spec_json: &str,
+            pit_json: &str,
+            seed: u64,
+            arm: u32,
+            preset: u32,
+            mixed: bool,
+        ) -> Result<WasmRace, JsError> {
+            let view = super::RaceView::from_json_with_preset(
+                track_json,
+                vehicle_spec_json,
+                pit_json,
+                seed,
+                arm,
+                preset,
+                mixed,
+            )
+            .map_err(|e| JsError::new(&e))?;
+            Ok(WasmRace { view })
+        }
+
+        /// Completed passes from the `from`-th on: `[tick, car, passed car (-1 none)] x k`.
+        pub fn passes_from(&self, from: usize) -> Vec<f64> {
+            self.view.passes_from(from)
+        }
+
+        /// The number of completed passes so far.
+        pub fn pass_count(&self) -> usize {
+            self.view.pass_count()
         }
 
         /// `sim_steps` Simulation Tick 進める（1 回 1024 でクランプ）。

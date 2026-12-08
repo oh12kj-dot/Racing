@@ -30,7 +30,7 @@ class Pages {
 
 export class RaceReplay {
   /** Worker を起動し、meta が届いたら解決する。 */
-  static start({ trackJson, specText, pitText, seed, arm, retire, lineStep, threads }) {
+  static start({ trackJson, specText, pitText, seed, arm, retire, lineStep, threads, preset, mixed }) {
     const worker = new Worker(new URL('./race_worker.js', import.meta.url), { type: 'module' });
     return new Promise((resolve, reject) => {
       const replay = new RaceReplay(worker);
@@ -52,6 +52,8 @@ export class RaceReplay {
         retire: retire ?? [],
         lineStep,
         threads: threads ?? 1,
+        preset: preset ?? 0,
+        mixed: Boolean(mixed),
       });
     });
   }
@@ -65,6 +67,8 @@ export class RaceReplay {
     this.paused = false;
     this.pending = null; // { target, from }
     this.digestWaiters = new Map();
+    // 完了した抜き（計算済みの範囲）。{ tick, car, opp }。
+    this.passes = [];
   }
 
   setMeta(m) {
@@ -83,6 +87,8 @@ export class RaceReplay {
       this.status.push(m.statuses, m.statusTicks.length);
       this.computed = m.computed;
       this.rate = m.rate;
+      const p = m.passes ?? [];
+      for (let i = 0; i + 2 < p.length; i += 3) this.passes.push({ tick: p[i], car: p[i + 1], opp: p[i + 2] });
       if (this.pending && this.computed >= this.pending.target) {
         this.viewTick = this.pending.target;
         this.pending = null;
