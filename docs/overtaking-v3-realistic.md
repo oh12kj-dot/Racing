@@ -368,3 +368,6 @@ No-Go contact episodes <= 11, excursions <= 39, median v_f - v_l at No-Go <= 1.0
 braking-battle area and a third contract only for OK3: a phase choice for the user (option 1, recommended: shelve OK3,
 keep "both", go to graphics/app with BP1 first in the advanced overtaking phase; option 2: BP1 now). Record: AF1's
 plain-following branch cut T2 contacts 26 -> 6 at a cost in passes (candidate for the advanced phase).
+User decision (2026-12-08): option 1. OK3 is shelved (not adopted, no row relaxed); the "both" following-gap corrections
+are the behaviour going forward; known limitations: the T3 false Go from the pace error, and hairpin side contacts after a
+No-Go from out-braking before the decision. BP1 is the first task of the advanced overtaking phase.
