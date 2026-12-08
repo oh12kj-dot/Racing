@@ -329,3 +329,18 @@ time, re-review whether the pre-decision partial offset (`attack_offset`) should
 - E3 partial overlap (|dt| < 2.2 m, bumper < 1.5 m, > 0.3 s) before contact: T3 71 %, hairpin 80 %, T2 15 % -> one
   contract. Pending: Opus contract "partial-overlap following and return" ((i) standoff, (ii) return gate, (iii) a
   pedal response to a v_safe overshoot?) - the request was cut off by the usage limit.
+
+### OV1 (hard bound at the pedals; `OVERLAP_TRACK`, default off, kept): REJECTED (premise falsified)
+Contract (Opus): P1 pedal response to an overshoot above v_hard = min(v_safe, Abort cap while laterally near),
+`bound_pedal` 0.3 / 0.4 / 0.8; P2 Abort cap on a lateral threat. Row A (`gf/both_ov1.stdout`): passes 50 -> 74,
+**contacts 67 -> 152** (hairpin 38 -> 102), **excursion runs 36 -> 44**, **overshoot contacts 24 -> 80**; off bitwise.
+Cause: at the hairpin the follower already brakes at the grip limit; the extra demand locks the fronts and the lock
+release holds the brake at 0.56 (brake histogram 0.6:2411 of 2720 ticks), losing lateral grip side by side. Opus: the
+Abort cap ("drop behind") is an infeasible order at the No-Go; no second OV1 patch. OK3+both+OV1 recorded only
+(contacts 131).
+
+### E5/E6 (`gf/e56_both.stdout`, both with `OWN_DIAG_ALL=1`; registered in `gf/e56_registered.txt`)
+a_need = max(0, v_f - v_l)^2 / (2 max(bumper - 1, 0.1)) at the No-Go/give-up tick. Hairpin: contact episodes median
+1.54 m/s^2 (22), no-contact 0.27 (58): confirmed. T3: 28.8 (2) vs 0.44 (208). The offset (>= 2.1 m) precedes the
+decision in every episode (22/22 contact, 58/58 no contact): universal, not discriminating. Next: Opus finalises
+contract AF1 (abort feasibility: before Go, `v_f <= v_l + sqrt(2 A_AB max(0, g - G_MIN))` as a planner target).

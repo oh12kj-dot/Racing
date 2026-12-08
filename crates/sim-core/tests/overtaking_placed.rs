@@ -1789,10 +1789,12 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
                     d_cfm_gu = st.own_cf_gu;
                 }
                 dlog.push(format!(
-                    "  t{tick} PHASE {d_phase}->{ph} lead_rel_apex {rel:.0} bumper {:.1} lat {lat:.1} M {:+.2} v_l {:.1} v_f {:.1} brake_l {:.2} brake_f {:.2} dec {} pred {}",
+                    "  t{tick} PHASE {d_phase}->{ph} lead_rel_apex {rel:.0} bumper {:.1} lat {lat:.1} M {:+.2} v_l {:.1} v_f {:.1} brake_l {:.2} brake_f {:.2} dec {} a_l {:.2} pred {}",
                     d - len, own_m(&w), a.vehicle.state().forward_speed(), b.vehicle.state().forward_speed(),
                     w.driver(lead).unwrap().last_input().brake, w.driver(fol).unwrap().last_input().brake,
-                    st.decision, pr(st.ownership)
+                    st.decision,
+                    if d_vl.len() > 6 { (d_vl[d_vl.len() - 1] - d_vl[d_vl.len() - 7]) / 0.1 } else { f64::NAN },
+                    pr(st.ownership)
                 ));
                 d_phase = ph;
             }
@@ -2149,7 +2151,7 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             println!("{l}");
         }
     }
-    if diag && (d_go_tick.is_some() || out.contacts > 0) {
+    if diag && (d_go_tick.is_some() || out.contacts > 0 || own_env("OWN_DIAG_ALL", "") == "1") {
         println!(
             "GDIAG {} seed {} gap {:.2} own {} ahead {} contacts {} go_tick {:?} lead_onset {:?} go_minus_onset {:?} meet_M {:?} apex_M {:?}",
             c.name, seed, gap, ownership, out.ahead, out.contacts, d_go_tick, d_lead_onset,
