@@ -13,6 +13,7 @@ struct FTowerRow
 	FString Interval;
 	FString State; // "", "PIT", "DNF", "FIN"
 	FString Lap;
+	int32 Car = INDEX_NONE;
 	bool bFocus = false;
 };
 
@@ -45,6 +46,7 @@ struct FHudActions
 	TFunction<void(float)> SeekFraction;
 	TFunction<void()> GoLive;
 	TFunction<void()> NextPass;
+	TFunction<void(int32)> SelectCar; // car id, from a click on a tower row
 };
 
 /**

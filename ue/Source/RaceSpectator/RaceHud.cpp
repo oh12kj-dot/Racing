@@ -130,14 +130,25 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 		});
 		Rows->AddSlot().AutoHeight().Padding(0.f, 1.f)
 		[
+			SNew(SBorder)
+			.BorderImage(FCoreStyle::Get().GetBrush("NoBorder"))
+			.Padding(0.f)
+			.Visibility_Lambda([M = Model, I]() { return I < M->NumRows ? EVisibility::Visible : EVisibility::Collapsed; })
+			.OnMouseButtonDown_Lambda([M = Model, A = Actions, I](const FGeometry&, const FPointerEvent&)
+			{
+				if (A->SelectCar && M->Rows[I].Car != INDEX_NONE) { A->SelectCar(M->Rows[I].Car); }
+				ReturnFocus();
+				return FReply::Handled();
+			})
+			[
 			SNew(SHorizontalBox)
-			.Visibility_Lambda([M = Model, I]() { return I < M->NumRows ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[0], Field(&FTowerRow::Pos), Color, false, 12)]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[1], Field(&FTowerRow::Num), Color, false, 12)]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[2], Field(&FTowerRow::Gap), Color, true, 12)]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[3], Field(&FTowerRow::Interval), Color, true, 12)]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(8.f, 0.f, 0.f, 0.f)[Cell(ColW[4], Field(&FTowerRow::State), Color, false, 12)]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[5], Field(&FTowerRow::Lap), Color, true, 12)]
+			]
 		];
 	}
 	Box->AddSlot().AutoHeight()

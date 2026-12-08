@@ -6,6 +6,8 @@
 #include "SimRecording.h"
 #include "SimWorker.h"
 #include "RaceHud.h"
+#include "RaceDirector.h"
+#include "TrackMesh.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -29,6 +31,9 @@ class SRaceHud;
  *
  * Keys (M3): Space pause/play, Left -10 s, Shift+Left -60 s, Right +10 s, Up/Down speed,
  *   Home start, L live, N next pass, Esc quit (logs the SIMAPP summary).
+ * Keys (M4): 1-24 (digits, typed within 0.8 s) watch a car, C next camera (trackside / chase /
+ *   onboard), A back to the automatic director. Clicking a tower row also picks the car.
+ *   -SimAppNoDirector keeps the M1 fixed camera.
  * Select with `?game=/Script/RaceSpectator.RaceSpectatorGameMode`.
  */
 UCLASS()
@@ -80,6 +85,21 @@ private:
 	void KeyFaster() { StepSpeed(1); }
 	void KeySlower() { StepSpeed(-1); }
 	void KeyStart() { SeekSeconds(0.0); }
+
+	// Cameras and director (M4).
+	bool SetupTrackAndRigs();
+	void BuildDirectorInput(int64 FrameIdx, FDirectorInput& Out);
+	void UpdateDirector(float DeltaSeconds);
+	void AimCamera(float DeltaSeconds, bool bSnap);
+	bool IsOnScreen(int32 Car) const;
+	void TrackPassVisibility();
+	void SelectCar(int32 Car);
+	void KeyDigit(int32 Digit);
+	void KeyCamera();
+	void KeyAuto();
+	void KeyD0() { KeyDigit(0); } void KeyD1() { KeyDigit(1); } void KeyD2() { KeyDigit(2); } void KeyD3() { KeyDigit(3); }
+	void KeyD4() { KeyDigit(4); } void KeyD5() { KeyDigit(5); } void KeyD6() { KeyDigit(6); } void KeyD7() { KeyDigit(7); }
+	void KeyD8() { KeyDigit(8); } void KeyD9() { KeyDigit(9); }
 
 	TUniquePtr<FSimRecording> Recording;
 	TUniquePtr<FSimWorker> Worker;
@@ -138,4 +158,28 @@ private:
 	bool bScripted = false;
 	FKey PendingRelease;
 	bool bShiftHeld = false;
+
+	// Cameras and director (M4).
+	bool bUseDirector = true;
+	FTrackGeometry Track;
+	TArray<FVector> RigLoc;        // UE cm
+	TArray<double> RigS;
+	UPROPERTY()
+	TObjectPtr<ACineCameraActor> AppCam;
+	FRaceDirector Director;
+	FShot AppliedShot;             // last shot the camera was set up for
+	bool bHasAppliedShot = false;
+	bool bJumpedSinceDirector = false;
+	TArray<FDirectorPass> DirPasses; // parallel to PassCache
+	FVector CamLoc = FVector::ZeroVector;
+	FRotator CamRot = FRotator::ZeroRotator;
+	float CamFocal = 35.f;
+	FString DigitBuffer;
+	double DigitDeadline = 0.0;
+	// Evidence for the acceptance rows: cuts and pass coverage.
+	int32 CutsCounted = 0;
+	int32 CutsShort = 0;
+	double ShortestCutShot = 1e9;
+	double LongestShot = 0.0;
+	TArray<uint8> PassSeen;        // bit 0 swap window played, 1 seen in it, 2 done window played, 3 seen in it
 };
