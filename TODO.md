@@ -1,19 +1,15 @@
 # TODO.md — 現在実行するタスク
 
 更新: 2026-12-08。まず [HANDOFF](HANDOFF.md) を読む。完了した項目は Git（`git show 7d679ff:TODO.md`）。
-現行フェーズは [PLAN.md の APP1](PLAN.md)（UE5 リアルタイム観戦アプリ、Opus 契約 2026-12-08）。順番は G0（済）→ M1（済）→ M2（済）→ M3（済）→ M4（済）→ M5。
+現行フェーズは [PLAN.md の APP1](PLAN.md)（UE5 リアルタイム観戦アプリ、Opus 契約 2026-12-08）。順番は G0（済）→ M1（済）→ M2（済）→ M3（済）→ M4（済）→ M5（済）。
 
-# NEXT SONNET TASK — APP1 M5: 見られるアプリ版（Win64 パッケージ）
+# NEXT SONNET TASK — なし（APP1 は M5 まで合格。次のフェーズはユーザーが決める）
 
-G0〜M4 は合格（2026-12-08、[結果](docs/app1-results.md)、ブランチ `claude/app1-g0`）。M5 の内容と受け入れ条件は [PLAN APP1 §3](PLAN.md)。推論レベル: Sonnet medium。**Opus 監査が要る（重要リリース）**。
-- BuildCookRun で Win64 パッケージを作る。exe を起動すると、すぐ 5 周の中継が始まる。seed・周回数は引数でも指定できる。`sim_ffi.dll` と `assets/tracks/aoyama_ring.{frames,cameras}.json` を同梱し、パッケージ内のパスで読む。
-- 確認すること: M4 のマテリアル（`/Game/Spike/Materials/M_VehicleMaster` をパス指定で読み込み）と L_Spike がクックに含まれること。スライスを隠す処理がパッケージ版でも効くこと。
-- 受け入れ:
-  - パッケージ版で、最初から最後まで見られる動画を撮る。
-  - p95 ≤ 16.6 ms、VRAM ≤ 7 GB。
-  - ハッシュが参照（`ref_digest.py`）と一致する。
-  - エディタ GUI を使わない再ビルド手順を文書にする。
-- 土台: `build_app.ps1`、`run_m4.ps1`（録画・`-SimAppScript`）、`run_m1.ps1`（VRAM）。
+APP1 の G0〜M5 は合格（2026-12-08、[結果](docs/app1-results.md)、ブランチ `claude/app1-g0`、未 push）。パッケージは `tools/ue_build/package_app.ps1` で作る。
+次の候補（ユーザーの判断待ち）:
+- APP1 の見た目（Phase 10: 白飛び、車ごとの塗装、コース脇の小物）
+- ディレクター v1（Phase 9）
+- 追い抜き拡張フェーズ（下の「後で」、BP1 から）
 
 ## APP1 の残り（[PLAN](PLAN.md) の表と受け入れ条件）
 
@@ -21,7 +17,7 @@ G0〜M4 は合格（2026-12-08、[結果](docs/app1-results.md)、ブランチ `
 - [x] M2 レース設定と抜きイベント（2026-12-08 合格、Opus 監査 C1〜C6 合格。補正オンは 600 s の比較でコース外 17 対 5、報告のみ）
 - [x] M3 計時タワーと再生操作（2026-12-08 合格。巻き戻し後の姿勢一致、全フレームのハッシュ一致）
 - [x] M4 カメラ 3 種とディレクター v0、手動上書き（2026-12-08 合格。3 秒未満のカット 0、抜きイベント ±2 秒のカバー 6/6、全周のコースは実行時のメッシュ）
-- [ ] M5 見られるアプリ版（パッケージ、Opus 監査）
+- [x] M5 見られるアプリ版（2026-12-08 合格。パッケージ版で digest 一致、p95 11.3 ms、VRAM 5.2 GB。Opus 監査 C1〜C7 合格、F1〜F3 は修正済み）
 
 ## 追い抜き（保留中。ユーザー決定 2026-12-08: アプリとして見られるまで新しい修正をしない）
 

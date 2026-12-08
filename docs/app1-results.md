@@ -263,3 +263,70 @@ python -I tools/ue_build/ref_digest.py --setup app --mode frames --ticks 54000 -
 - ピットレーンの形は描いていない（5 周ではピットに入らない）。
 - L_Spike のスライスはレベルから消さず、実行時に隠している。マテリアルはパス指定で読み込んでいる（M5 のパッケージで、クックに含まれるか確認する）。
 - 見た目: 明るい場面で白飛びする（自動露出・素材）。全車が同じカラーリング。Phase 10 の範囲。
+
+## M5 見られるアプリ版（Win64 パッケージ）（2026-12-08、合格）
+
+- ブランチ `claude/app1-g0`。
+- Opus 監査: C1〜C7 で合格（C5 は不足あり）。指摘 3 件（F1〜F3）は修正済み。下の判断台帳を参照。
+
+### 構成
+- `tools/ue_build/package_app.ps1`: BuildCookRun で Win64 Development のパッケージを作る（ビルド、クック、ステージ、pak、アーカイブ）。
+  - 出力は `target/app1/package/Windows/`。
+  - sim の入力 JSON 5 つを `Windows/RaceSpectator/SimAssets` へコピーする。
+  - `sim_ffi.dll` は既存の RuntimeDependencies で `Binaries/Win64` に入る。
+- 設定:
+  - `GameDefaultMap` を L_Spike、`GlobalDefaultGameMode` を RaceSpectatorGameMode にした。exe を起動すると、すぐ 5 周の中継が始まる。
+  - `MapsToCook` に L_Spike、`DirectoriesToAlwaysCook` に `/Game/Spike/Materials` を加えた（パス指定で読み込むマスターマテリアルのため）。
+- コード:
+  - `SimAssetsDir()`: `<project>/SimAssets` があればそこを読み、なければ `<repo>/assets` を読む。パッケージは自己完結する。
+  - `-SimAppOut=`: スクリーンショットの出力先。
+  - `-SimAppLaps=` は 1〜50 に制限し、範囲外なら警告ログを出す。記録の容量は周回数から決める（1 周 120 秒 + 300 秒、最低 15 分）。
+  - 起動に失敗したときは、無人実行でなければ理由とログの場所をダイアログで出す。
+- 引数（任意）: `-SimAppSeed=<n>`、`-SimAppLaps=<1..50>`。ログは `Windows/RaceSpectator/Saved/Logs/RaceSpectator.log`。
+
+### エディタ GUI なしの再ビルド手順（新しく clone した場合）
+1. 前提:
+   - UE 5.8（既定 `C:\Program Files\Epic Games\UE_5.8`）と Win64 C++ ツールチェーン（VS 2026 / MSVC 14.44）。
+   - Rust（cargo）、Python 3.10、Store 版 Blender。
+2. 車両: `python tools/blender/generate.py --spec assets/vehicles/gt_proto_a.spec.json` → `build/vehicles/gt_proto_a.glb`。Blender は blender-launcher 経由で起動する（[tools/blender/README.md](../tools/blender/README.md)）。
+3. シーン: `tools/ue_python/import_vehicle.py`、次に `tools/ue_python/build_scene.py` を、`ue_env.py` の `run_ue_python`（UnrealEditor-Cmd `-run=pythonscript`）で実行する（[tools/ue_python/README.md](../tools/ue_python/README.md)）。これで `ue/Content/Spike` ができる（git 管理外）。
+4. `cargo build --release -p sim-ffi`。sim を変えたら必ず作り直す。スクリプトは `target/release` にある DLL をそのまま入れる。
+5. `powershell -ExecutionPolicy Bypass -File tools/ue_build/package_app.ps1` を実行する。ゲームターゲットのビルドもこの中で行う。約 3 分、出力は約 1 GB。
+
+### 確認のコマンド
+```powershell
+powershell -ExecutionPolicy Bypass -File tools/ue_build/run_m5.ps1          # 実体の exe で 5 周を x1、動画・VRAM・digest
+powershell -ExecutionPolicy Bypass -File tools/ue_build/run_m5.ps1 -Stub -NoSeed -Tag m5_stub -VideoSec 0 -Script "waitplay:15;shot:m5_stub;quit"
+python -I tools/ue_build/ref_digest.py --setup app --mode frames --ticks 54000 --seed 1812594824
+```
+
+### 結果（パッケージ版、seed 1812594824、5 周、x1、1920×1080）
+| 項目 | 値 | 判定 |
+|------|----|------|
+| パッケージ | BuildCookRun 成功（終了コード 0、クックのエラー 0、警告 3 は cvar の優先度だけ）。約 1,006 MB | 合格 |
+| 起動ですぐ中継 | 起動用の `RaceSpectator.exe` を seed 指定なしで起動すると、既定の seed で 5 周の中継が始まる（コース、リグ 17 基、NaN 0） | 合格 |
+| 最初から最後までの動画 | `target/app1/m5_video.mp4`（440 s、48 MB）。レース 425 s を再生し、先読みの待ち 0、終了コード 0 | 合格 |
+| フレーム時間 | p50 7.98 ms、p95 11.29 ms、最大 25.5 ms（録画中） | 合格（≤ 16.6 ms） |
+| VRAM ピーク（nvidia-smi、GPU 全体） | 5,214 MiB（起動前 1,940 MiB） | 合格（≤ 7.0 GB） |
+| 決定性 | 全 54,001 フレームのハッシュ `0xfdb3f78d57749a15` ＝ ctypes 参照、NaN 0 | 合格 |
+| ディレクター（M4 と同じ数値） | カット 60、3 秒未満 0、抜きイベント ±2 秒 6/6、交代 5/6 | 合格 |
+| エディタでの実行（設定変更後） | `run_m4.ps1` の短い実行で終了コード 0、コースを読み込み、カットあり | 合格 |
+| 周回数の引数 | `-SimAppLaps=13` で記録の容量が 111,601 フレーム（1,860 s）、`-SimAppLaps=0` は警告を出して 1 に制限。最後まで見たのは 5 周だけ | 合格 |
+
+### 監査の判断台帳
+| 指摘 | 採否 | 対応 |
+|------|------|------|
+| F1（C1）: `-SimAppLaps=13` は記録の上限 900 s を超え、チェッカーも結果も出ずに黙って終わる | 採用 | 周回数から記録の容量を決め、1〜50 に制限して警告ログを出す |
+| F2（C5）: 手順の前提が不足（Blender の GLB → import_vehicle → build_scene の順） | 採用 | 上の手順と `package_app.ps1` の冒頭に書いた。L_Spike がなければ先に止める |
+| F3（C7）: 失敗の理由がログにしか出ない | 採用 | 無人実行でなければダイアログを出す |
+| 注記: DLL が古くても気づかない、`ue/SimAssets` があるとエディタ実行でも優先される、cvar 警告 3 件 | 修正せず（具体的な失敗例なし） | 手順に「sim を変えたら DLL を作り直す」と書いた。他は記録のみ |
+
+### 未検証・既知の制約
+- 失敗時のダイアログの表示（無人実行の経路だけ確認）。
+- パッケージのフォルダを別の場所へ移して動かすこと（コード上のパスは相対で、自己完結している）。
+- 新しく clone したところからの手順 1〜3 の通し実行（各段は Phase 0.5 と M1〜M4 で実行済み）。
+- 起動用 exe をダブルクリックしたときの既定の画面モード（検証は `-windowed` 1920×1080）。
+- 13 周以上を最後まで通すこと（容量の計算だけ確認）。記録はフレームあたり 9,520 B なので、50 周を最後まで記録すると約 3.6 GB のメモリを使う。
+- 監査後の修正（F1・F3）を入れた再パッケージ版で、5 周の通し実行はしていない。5 周では記録の容量が修正前と同じ 54,001 フレームになるので、通しの結果は変わらない。
+- Shipping 構成（今回は Development。`SIMAPP` ログの判定に Development を使う）。
+- M4 の完全なログと動画（`m4_run.log`、`m4_video.mp4`）は、M5 中に設定変更後の確認で `run_m4.ps1` を短く実行したとき上書きされた。M4 の数値は上の M4 節に記録済み。M5 のパッケージ版で、同じ digest とディレクターの数値が再現した。
