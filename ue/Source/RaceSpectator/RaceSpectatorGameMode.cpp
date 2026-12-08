@@ -4,6 +4,8 @@
 #include "SimCoords.h"
 #include "SimRecording.h"
 #include "SimWorker.h"
+#include "Misc/App.h"
+#include "Misc/MessageDialog.h"
 
 #include "CineCameraActor.h"
 #include "CineCameraComponent.h"
@@ -38,6 +40,8 @@ namespace
 	constexpr uint32 DefaultLaps = 5;
 	// Recording cap when running without -SimAppSeconds: 15 min of race (~0.5 GB, PLAN APP1 §1-3).
 	constexpr double MaxRaceSeconds = 15.0 * 60.0;
+	// -SimAppLaps= is clamped to this (the recording grows with the race length).
+	constexpr uint32 MaxLaps = 50;
 	// Fixed long-lens camera: frame about this many metres of track width at the target.
 	constexpr double CameraFrameWidthM = 30.0;
 	// Follow only cars within this range: from the 40 m rig, cars farther away put the view at a
@@ -88,6 +92,28 @@ namespace
 		return FMath::IsFinite(Seconds) ? FString::Printf(TEXT("+%.3f"), Seconds) : FString(TEXT("-"));
 	}
 
+	// Sim inputs (track, vehicle, pit, frames, cameras). A packaged build carries them in
+	// <project>/SimAssets (copied by package_app.ps1); a source checkout reads <repo>/assets.
+	FString SimAssetsDir()
+	{
+		const FString Packaged = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("SimAssets")));
+		if (FPaths::DirectoryExists(Packaged))
+		{
+			return Packaged;
+		}
+		return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("../assets")));
+	}
+
+	// Where script screenshots go: -SimAppOut=<dir>, else <repo>/target/app1.
+	FString SimOutDir()
+	{
+		FString Dir;
+		if (FParse::Value(FCommandLine::Get(), TEXT("SimAppOut="), Dir))
+		{
+			return FPaths::ConvertRelativePathToFull(Dir);
+		}
+		return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("../target/app1")));
+	}
 	bool LoadUtf8(const FString& Path, std::string& Out)
 	{
 		FString S;
@@ -166,7 +192,7 @@ void ARaceSpectatorGameMode::BeginPlay()
 		return;
 	}
 
-	const FString Assets = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("../assets")));
+	const FString Assets = SimAssetsDir();
 	FSimRaceInputs Inputs;
 	Inputs.Setup.preset = Preset;
 	Inputs.Setup.mixed = Mixed;
@@ -175,6 +201,12 @@ void ARaceSpectatorGameMode::BeginPlay()
 	Inputs.Setup.seed = Seed;
 	Inputs.Setup.arm = RaceArm;
 	Inputs.Setup.total_laps = Laps;
+	if (Laps < 1 || Laps > MaxLaps)
+	{
+		UE_LOG(LogRaceSpectator, Warning, TEXT("SIMAPP setup laps=%u out of range, clamped to [1, %u]"), Laps, MaxLaps);
+		Laps = FMath::Clamp<uint32>(Laps, 1, MaxLaps);
+		Inputs.Setup.total_laps = Laps;
+	}
 	TotalLaps = Laps;
 	if (!LoadUtf8(Assets / TEXT("tracks/aoyama_ring.track.json"), Inputs.TrackJson)
 		|| !LoadUtf8(Assets / TEXT("vehicles/gt_proto_a.spec.json"), Inputs.SpecJson)
@@ -209,7 +241,10 @@ void ARaceSpectatorGameMode::BeginPlay()
 		return; // Fail() already called
 	}
 
-	const double RecordSeconds = RunSeconds > 0.0 ? RunSeconds + PrerollSeconds + 5.0 : MaxRaceSeconds;
+	// A whole race must fit: about 70-85 s a lap here, so 120 s a lap plus 5 minutes for the field
+	// to finish. Chunks are allocated as they fill, so a large capacity costs nothing until used.
+	const double RaceSeconds = FMath::Max(MaxRaceSeconds, 120.0 * TotalLaps + 300.0);
+	const double RecordSeconds = RunSeconds > 0.0 ? RunSeconds + PrerollSeconds + 5.0 : RaceSeconds;
 	Recording = MakeUnique<FSimRecording>(static_cast<int64>(RecordSeconds * SimFrameHz) + 1);
 	Worker = MakeUnique<FSimWorker>(MoveTemp(Inputs), *Recording);
 	if (!Worker->Start())
@@ -873,7 +908,7 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
 	else if (Op == TEXT("shot"))
 	{
 		const FString Path = FPaths::ConvertRelativePathToFull(
-			FPaths::Combine(FPaths::ProjectDir(), TEXT("../target/app1"), FString::Printf(TEXT("m3_%s.png"), *Arg)));
+			FPaths::Combine(SimOutDir(), FString::Printf(TEXT("m3_%s.png"), *Arg)));
 		FScreenshotRequest::RequestScreenshot(Path, true, false);
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op shot=%s play_s=%.3f frame=%lld"), *Path, PlaySeconds, ShownFrame());
 		ScriptWaitUntil = Now + 0.5; // the request is served at the end of a later frame
@@ -1111,6 +1146,13 @@ void ARaceSpectatorGameMode::Fail(const FString& What, int32 ExitCode)
 {
 	Phase = EPhase::Done;
 	UE_LOG(LogRaceSpectator, Error, TEXT("SIMAPP error %s"), *What);
+	if (!FApp::IsUnattended())
+	{
+		// A double-clicked package has no console: say why it is closing and where the log is.
+		FMessageDialog::Open(EAppMsgType::Ok, FText::FromString(FString::Printf(
+			TEXT("Race Spectator cannot start:\n%s\n\nLog: %s"), *What,
+			*FPaths::ConvertRelativePathToFull(FPaths::ProjectLogDir()))));
+	}
 	ShutdownWorker();
 	FPlatformMisc::RequestExitWithStatus(false, static_cast<uint8>(ExitCode));
 }
@@ -1149,7 +1191,7 @@ namespace
 
 bool ARaceSpectatorGameMode::SetupTrackAndRigs()
 {
-	const FString Assets = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("../assets")));
+	const FString Assets = SimAssetsDir();
 	FString Error;
 	if (!Track.Load(Assets / TEXT("tracks/aoyama_ring.frames.json"), Error) || !SpawnTrackMesh(GetWorld(), Track, Error))
 	{

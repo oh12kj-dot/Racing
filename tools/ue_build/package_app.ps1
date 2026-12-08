@@ -1,0 +1,70 @@
+# APP1 M5: packages RaceSpectator for Win64 from the command line (no editor GUI).
+# Usage: powershell -ExecutionPolicy Bypass -File tools/ue_build/package_app.ps1
+# Prerequisites (from a fresh clone, in this order; ue/Content is not in git):
+#   0. UE 5.8 at -EngineDir (default C:\Program Files\Epic Games\UE_5.8) with the Win64 C++
+#      toolchain (Visual Studio 2026 / MSVC 14.44), Rust (cargo), Python 3.10, Store Blender.
+#   1. python tools/blender/generate.py --spec assets/vehicles/gt_proto_a.spec.json
+#        -> build/vehicles/gt_proto_a.glb (Blender via blender-launcher; see tools/blender/README.md)
+#   2. tools/ue_python/import_vehicle.py, then tools/ue_python/build_scene.py, each run headless
+#        through tools/ue_python/ue_env.py run_ue_python (UnrealEditor-Cmd -run=pythonscript;
+#        see tools/ue_python/README.md) -> ue/Content/Spike (L_Spike, M_VehicleMaster, the cars)
+#   3. cargo build --release -p sim-ffi   (sim_ffi.dll / sim_ffi.dll.lib; rebuild after any sim
+#        change, this script packages whatever DLL is in target/release)
+#   4. this script (it builds the RaceSpectator game target itself)
+# Output: target/app1/package/Windows/RaceSpectator.exe. Double-click it: a 5-lap race starts
+# (-SimAppSeed=<n> / -SimAppLaps=<1..50> optional). The folder target/app1/package/Windows is
+# self-contained and can be copied elsewhere. The sim inputs are copied to
+# Windows/RaceSpectator/SimAssets (read by SimAssetsDir()); the log is
+# Windows/RaceSpectator/Saved/Logs/RaceSpectator.log.
+param(
+    [string]$EngineDir = "C:\Program Files\Epic Games\UE_5.8",
+    [string]$Config = "Development"
+)
+
+$Repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+$Uproject = Join-Path $Repo "ue\RaceSpectator.uproject"
+$OutDir = Join-Path $Repo "target\app1"
+$Archive = Join-Path $OutDir "package"
+New-Item -ItemType Directory -Force $OutDir | Out-Null
+$Log = Join-Path $OutDir "m5_package.log"
+
+foreach ($F in @("target\release\sim_ffi.dll", "target\release\sim_ffi.dll.lib")) {
+    if (-not (Test-Path (Join-Path $Repo $F))) {
+        Write-Error "missing $F - run: cargo build --release -p sim-ffi"
+        exit 2
+    }
+}
+if (-not (Test-Path (Join-Path $Repo "ue\Content\Spike\Maps\L_Spike.umap"))) {
+    Write-Error "missing ue/Content/Spike/Maps/L_Spike.umap - run import_vehicle.py and build_scene.py (prerequisite 2)"
+    exit 2
+}
+
+$Uat = Join-Path $EngineDir "Engine\Build\BatchFiles\RunUAT.bat"
+$ArgList = @("BuildCookRun", "-project=$Uproject", "-noP4", "-platform=Win64", "-clientconfig=$Config",
+    "-build", "-cook", "-stage", "-pak", "-archive", "-archivedirectory=$Archive", "-unattended", "-utf8output")
+"package: $Uat $($ArgList -join ' ')" | Out-File -Encoding utf8 $Log
+& $Uat @ArgList | Out-File -Encoding utf8 -Append $Log
+$Code = $LASTEXITCODE
+"exit=$Code" | Out-File -Encoding utf8 -Append $Log
+if ($Code -ne 0) {
+    Write-Output "package exit=$Code log=$Log"
+    exit $Code
+}
+
+$Game = Join-Path $Archive "Windows\RaceSpectator"
+$SimAssets = Join-Path $Game "SimAssets"
+foreach ($Rel in @("tracks\aoyama_ring.track.json", "tracks\aoyama_ring.pit.json", "tracks\aoyama_ring.frames.json",
+        "tracks\aoyama_ring.cameras.json", "vehicles\gt_proto_a.spec.json")) {
+    $Dst = Join-Path $SimAssets $Rel
+    New-Item -ItemType Directory -Force (Split-Path $Dst) | Out-Null
+    Copy-Item (Join-Path $Repo "assets\$Rel") $Dst -Force
+}
+$Dll = Join-Path $Game "Binaries\Win64\sim_ffi.dll"
+if (-not (Test-Path $Dll)) {
+    Write-Error "sim_ffi.dll was not staged at $Dll"
+    exit 3
+}
+$Exe = Join-Path $Archive "Windows\RaceSpectator.exe"
+$Size = (Get-ChildItem -Recurse (Join-Path $Archive "Windows") | Measure-Object -Sum Length).Sum
+Write-Output ("package exit=0 exe={0} size_mb={1:N0} log={2}" -f $Exe, ($Size / 1MB), $Log)
+exit 0

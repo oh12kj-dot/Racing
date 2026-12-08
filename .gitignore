@@ -25,3 +25,5 @@ __pycache__/
 # build_scene.py / import_vehicle.py が生成する .umap / .uasset。
 # ADR-0006「100% テキストから再生成可能」— コミットしない。
 /ue/Content/
+# BuildCookRun file-open-order logs (APP1 M5 package_app.ps1)
+/ue/Build/
