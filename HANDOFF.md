@@ -5,7 +5,14 @@
 
 ## 再開点
 
-**現在の実行・診断は [追い抜き診断](docs/overtaking-v3-diagnostics.md) と [TODO](TODO.md)。**
+**現行フェーズは APP1（UE5 リアルタイム観戦アプリ、[PLAN.md](PLAN.md) の Opus 契約 2026-12-08、APPROVED WITH NOTES）。次は [TODO](TODO.md) 先頭の G0（UE 5.8 の C++ モジュールを VS2026/MSVC でコマンドラインからビルドし `sim_ffi.dll` をリンク）。**
+- ユーザー決定（2026-12-08）: PC アプリでリアルタイム観戦、自動 TV 中継が既定で車とカメラはいつでも手動選択、最初の版は短いレース（既定 5 周）＋早送り・巻き戻し・次の抜きへ。挙動は `pb2_current`＋追従ギャップ補正（DR・GEOM 両方オン）。
+- 構成: UE 側の専用ワーカースレッドが sim を先行計算して 60 Hz で記録、描画は記録を補間再生（sim へ書き戻さない）。段階 G0 → M1（駆動）→ M2（設定・抜きイベント）→ M3（計時・再生操作）→ M4（カメラ・ディレクター v0）→ M5（パッケージ）。
+- 事実: VS Community 2026（18.6、MSVC 14.44・14.51）導入済み（Phase 0.5 当時は C++ 環境なしで M8 は Python 焼き込みの代替経路、M5 動きの判定は未了）。`ue/Source` はまだない。`sim-ffi` に `sim_race_*` API あり。`race_rules()` は `total_laps: 1_000_000`。追従ギャップ補正はまだセッション設定の口がない（M2）。
+- demo の抜きへ飛ぶ操作は demo-pb2 セッションがブランチ `claude/charming-ardinghelli-81ada8`（023a816c）で実装済み、未 merge。M2 の最初に merge。
+- 追い抜きの以下の記述は保留中の状態（再開は TODO「後で」）。
+
+**追い抜きの実行・診断は [追い抜き診断](docs/overtaking-v3-diagnostics.md) と [TODO](TODO.md)。**
 現行攻防の復帰・ラップ境界・譲り・セットアップの修正、および S1〜S4 を選択できる診断配線を実装。
 S5 の調整値、S6、G1〜G3 は未完。短縮レースの結果は診断用。
 **抜けない原因（2026-12-04、[診断](docs/overtaking-v3-diagnostics.md#抜けない原因の切り分け2026-12-04)）**: 1) 後車の通常の安全制御（車間維持・予測安全）が内側 3 m でもブレーキ区間の大半で効き、頂点までに 10〜15 m 失う（ヘアピンは安全制御なしなら全件で前を取れる）。2) T2・T3 は前車の制動の余り（P4）が小さい。3) 前車が譲らない（G1）。S5 の P4 は G2 なしでは抜く割合で合わせられない。**順番は P 行 → G2 → G1 → S5 → S6 → G3（ユーザー判断 2026-12-04）**。F1〜F7 は Opus 監査済み（APPROVED WITH NOTES、指摘は修正・記録済み）。
@@ -74,8 +81,8 @@ S5 の調整値、S6、G1〜G3 は未完。短縮レースの結果は診断用�
 - 数学関数は `sim_math::DetMath`（ネイティブと WASM が同じビット。clippy が監視）。
 - `DriverMode` の番号は画面の表示名と対応するので変えない。
 - M-B/F-4-7-15 は回避無効限定の既知制約（再オープン条件は Git の TODO）。グリップ低下を伴わない剛性低下（天候）は Phase 7。
-- TASK-05-1（UE）は暫定受け入れ、M2/M5 は Phase 8。
+- TASK-05-1（UE）は暫定受け入れ、M2/M5（反射・動きの判定）は APP1 M1 の動画で判定する。
 
 ## Git
 
-master。push しない。reset/rebase しない。
+作業ブランチ `codex/racing-mj1-eight-race-validation`（既定は master）。push しない。reset/rebase しない。
