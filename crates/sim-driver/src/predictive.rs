@@ -42,7 +42,7 @@ pub(crate) const PREDICT_STEP_S: f64 = 0.1;
 /// Horizon `T_h` of the predicted trajectories [s].
 pub(crate) const PREDICT_HORIZON_S: f64 = 6.0;
 /// Steps over the horizon.
-const PREDICT_STEPS: usize = (PREDICT_HORIZON_S / PREDICT_STEP_S + 0.5) as usize;
+pub(crate) const PREDICT_STEPS: usize = (PREDICT_HORIZON_S / PREDICT_STEP_S + 0.5) as usize;
 /// Bisection iterations of `v_P`.
 pub(crate) const BISECT_ITERS: usize = 24;
 /// Predicted bumper gap kept to the predicted lead, `d_pred` [m].
@@ -831,10 +831,26 @@ pub(crate) fn expected_bound(
         mode,
         ctx.model.decel(c.id),
     );
+    expected_bound_xc(ctx, track, ego_s, &xc, gap, a_brake, tau, d_req)
+}
+
+/// [`expected_bound`] against a given lead trajectory `xc` and required gap `d_req` (the same
+/// bisection; also used by the telemetry with a hindsight trajectory).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn expected_bound_xc(
+    ctx: &PredictCtx<'_>,
+    track: &Track,
+    ego_s: f64,
+    xc: &[f64; PREDICT_STEPS + 1],
+    gap: f64,
+    a_brake: f64,
+    tau: f64,
+    d_req: f64,
+) -> f64 {
     let g_req = d_req.min(gap);
     let v_cap = ctx.profile.v_at(track.wrap_s(ego_s));
     let feasible =
-        |u: f64| min_predicted_gap(ctx, track, ego_s, &xc, gap, a_brake, tau, u, 0) >= g_req;
+        |u: f64| min_predicted_gap(ctx, track, ego_s, xc, gap, a_brake, tau, u, 0) >= g_req;
     if feasible(v_cap) {
         return f64::INFINITY;
     }

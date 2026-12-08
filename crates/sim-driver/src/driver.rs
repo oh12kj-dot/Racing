@@ -277,6 +277,13 @@ pub struct Driver {
     opp_bound: bool,
     /// `(v_safe, its car)` of the latest update (telemetry only).
     last_v_safe: (f64, Option<u32>),
+    /// Telemetry only (safety bound observation): `(lead id, its actual (progress, speed) per
+    /// tick)`; diagnosis only, the true future.
+    safe_hs: Option<(u32, std::sync::Arc<Vec<(f64, f64)>>)>,
+    /// Telemetry only: `[vc_used, vl_true, vsafe_truev, vsafe_hind, gap, a_brake, the same bound
+    /// recomputed unchanged, paired]` when the
+    /// hindsight lead sets `v_safe` through the expected bound this tick.
+    safe_diag: Option<[f64; 8]>,
     /// The gap law of the latest update (telemetry): `(h, kind)`, kind 0 the normal following
     /// gap, 1 the Pressure pair gap, 2 the tow gap, 3 raised by the braking-zone floor.
     last_law: (f64, u8),
@@ -440,6 +447,8 @@ impl Driver {
             pressure: None,
             opp_bound: false,
             last_v_safe: (f64::INFINITY, None),
+            safe_hs: None,
+            safe_diag: None,
             last_law: (0.0, 0),
             last_p_debug: (None, f64::INFINITY, false, None),
             last_limiter: (0, f64::INFINITY, f64::INFINITY),
@@ -902,6 +911,42 @@ impl Driver {
                 pair_req.as_ref(),
             )
         };
+        // Telemetry only (safety bound observation): the expected bound of the hindsight lead
+        // again with its true speed, and with its actual trajectory.
+        if let Some((lid, hs)) = &self.safe_hs {
+            self.safe_diag = None;
+            if interaction.v_safe_car == Some(*lid) && !pred_ctx.model.is_anomalous(*lid) {
+                if let Some(c) = view.car(*lid, obs.track) {
+                    let t0 = obs.sim_tick as usize;
+                    let at = |j: usize| hs.get(j).or(hs.last()).copied().unwrap_or((0.0, 0.0));
+                    let (p0, vl_true) = at(t0);
+                    let gap = crate::interaction::bumper_gap(&c, obs.ego_half_length);
+                    let ct = crate::perception::PerceivedCar { s_dot: vl_true, ..c };
+                    let paired = pair_req.as_ref().filter(|q| q.opp_id == *lid).map(|q| q.expect);
+                    let truev = crate::predictive::expected_bound(
+                        &pred_ctx, obs.track, perceived.s, &ct, gap, a_brake, tau, paired,
+                    );
+                    let mut xc = [0.0; crate::predictive::PREDICT_STEPS + 1];
+                    for (k, x) in xc.iter_mut().enumerate() {
+                        *x = at(t0 + 6 * k).0 - p0;
+                    }
+                    let hind = crate::predictive::expected_bound_xc(
+                        &pred_ctx,
+                        obs.track,
+                        perceived.s,
+                        &xc,
+                        gap,
+                        a_brake,
+                        tau,
+                        paired.map_or(crate::predictive::D_PRED_M, |p| p.d_pair),
+                    );
+                    let same = crate::predictive::expected_bound(
+                        &pred_ctx, obs.track, perceived.s, &c, gap, a_brake, tau, paired,
+                    );
+                    self.safe_diag = Some([c.s_dot, vl_true, truev, hind, gap, a_brake, same, f64::from(u8::from(paired.is_some()))]);
+                }
+            }
+        }
         // Overtaking v2 C1 (docs/overtaking-v2.md 6.9): an attacker does not regulate a gap to
         // the car it is passing; the hard bounds (`v_safe`, ruling A) stay.
         if let Some(b) = self.engagement.belief() {
@@ -1847,6 +1892,15 @@ impl Driver {
     /// `(v_safe, the car that sets it)` of the latest update [m/s] (read-only telemetry).
     pub fn safe_bound(&self) -> (f64, Option<u32>) {
         self.last_v_safe
+    }
+    /// Telemetry only (safety bound observation): the lead `id`'s actual `(progress, speed)` per
+    /// tick. Diagnosis only (the true future).
+    pub fn set_safe_hindsight_for_tests(&mut self, id: u32, hs: std::sync::Arc<Vec<(f64, f64)>>) {
+        self.safe_hs = Some((id, hs));
+    }
+    /// Telemetry only: `[vc_used, vl_true, vsafe_truev, vsafe_hind, gap, a_brake]` of this tick.
+    pub fn safe_diag_for_tests(&self) -> Option<[f64; 8]> {
+        self.safe_diag
     }
     /// The pass by eye of the latest update: `(phase, tracker wrote the steering)`, phase 0 idle,
     /// 1 latched on a flagged car, 2 way back to the line (read-only telemetry).

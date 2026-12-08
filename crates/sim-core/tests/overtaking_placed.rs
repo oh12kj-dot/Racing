@@ -1470,7 +1470,11 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     if !hs_r.is_empty() {
         if let Ok(txt) = std::fs::read_to_string(format!("{hs_r}/{hs_key}.txt")) {
             let v: Vec<f64> = txt.lines().map(|l| l.parse().expect("hs")).collect();
-            w.driver_mut_for_tests(VehicleId(1)).unwrap().set_own_hindsight_for_tests(Some(std::sync::Arc::new(v)));
+            w.driver_mut_for_tests(VehicleId(1)).unwrap().set_own_hindsight_for_tests(Some(std::sync::Arc::new(v.clone())));
+            if let Ok(tv) = std::fs::read_to_string(format!("{hs_r}/{hs_key}_v.txt")) {
+                let pv: Vec<(f64, f64)> = v.iter().zip(tv.lines()).map(|(p, l)| (*p, l.parse().expect("hs v"))).collect();
+                w.driver_mut_for_tests(VehicleId(1)).unwrap().set_safe_hindsight_for_tests(0, std::sync::Arc::new(pv));
+            }
         }
     }
     // Contract DI1-B: `OWN_DI = 1`, a dive Go takes the inside line at the window entry.
@@ -1661,8 +1665,9 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
             let (vfree, vgap) = df.gap_speeds();
             let (vs, car) = df.safe_bound();
             let st = df.engagement_status();
+            let sd = df.safe_diag_for_tests().map_or("-".to_owned(), |x| format!("{:.2}/{:.2}/{:.2}/{:.2}/{:.2}/{:.2}/{:.2}/{}", x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7]));
             s_ring.push_back(format!(
-                "SAFE {} seed {seed} gap {gap:.2} dv {} faster {} t{tick} rel {:.0} ds {:.2} dt {:+.2} vf {:.2} vl {:.2} bf {:.2} vsafe {vs:.2} car {} vfree {vfree:.2} vgap {vgap:.2} ph {} dec {}",
+                "SAFE {} seed {seed} gap {gap:.2} dv {} faster {} t{tick} rel {:.0} ds {:.2} dt {:+.2} vf {:.2} vl {:.2} bf {:.2} vsafe {vs:.2} car {} vfree {vfree:.2} vgap {vgap:.2} sd {sd} ph {} dec {}",
                 c.name, cfg.lead_dv, cfg.faster, w.track().signed_delta_s(c.apex_s, a.coord.s),
                 w.track().signed_delta_s(b.coord.s, a.coord.s), b.coord.t - a.coord.t,
                 b.vehicle.state().forward_speed(), a.vehicle.state().forward_speed(), df.last_input().brake,
@@ -2049,6 +2054,8 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
         let txt: String = d_hist.iter().map(|h| format!("{}
 ", h.0)).collect();
         std::fs::write(format!("{hs_w}/{hs_key}.txt"), txt).expect("hs write");
+        let txt: String = d_vl.iter().map(|v| format!("{v}\n")).collect();
+        std::fs::write(format!("{hs_w}/{hs_key}_v.txt"), txt).expect("hs write");
     }
     if let Some((te, dive, xe, xo, brake_l, model, xo_fix, ext_dds, ds_raw, ds_true)) = d_gopred {
         // Actual travel from the evaluation tick, step `k` = 6 ticks (`hist[tick]` is after the tick).
