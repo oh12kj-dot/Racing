@@ -513,11 +513,11 @@ def build_grid_body(spec, variant):
         if x > front + front_radius:
             ramp = (x - front - front_radius) / (nose - front - front_radius)
             lean = min(1.0, max(0.0, (height - 0.39) / 0.23))
-            fascia_setback = 0.039 if crest else 0.010  # Clearance behind the splitter.
+            fascia_setback = 0.039  # Clearance behind the splitter.
             return x - ramp ** 2 * (fascia_setback + style.nose_sweep * abs(u) ** 3 + 0.07 * lean)
         if x < rear - rear_radius:
             ramp = (rear - rear_radius - x) / (rear - rear_radius - tail)
-            return x + ramp ** 2 * ((0.034 if crest else 0.010) + 0.15 * abs(u) ** 3)
+            return x + ramp ** 2 * (0.034 + 0.15 * abs(u) ** 3)
         return x
 
     def body_point(x, u, v, section=None, opening=None):
@@ -531,6 +531,12 @@ def build_grid_body(spec, variant):
             crown = 0.019 * (1 - min(1.0, abs(u) / 0.56) ** 2)
             fender = 0.012 * math.exp(-((abs(u) - 0.81) / 0.13) ** 2)
             top += crown + fender
+        elif variant == "flare":
+            hood_channel = math.exp(-((x - front * 1.03) / 0.46) ** 4)
+            top -= 0.039 * hood_channel * math.exp(-(abs(u) / 0.51) ** 4)
+        else:
+            haunch = math.exp(-((x - rear * 0.80) / 0.55) ** 4)
+            top += 0.029 * haunch * math.exp(-((abs(u) - 0.72) / 0.18) ** 2)
         arch_blend = min(1.0, max(0.0, (abs(u) - 0.62) / 0.15))
         lower = bottom + (opening - bottom) * arch_blend
         height = lower + (top - lower) * v
@@ -620,11 +626,11 @@ def build_grid_body(spec, variant):
     cabin = make_object("glass", verts, faces, "M_Glass", (0.014, 0.025, 0.038, 1.0))
     glass = cabin.data.materials[0]
     set_surface(glass, 0.21, metallic=0.21, coat=0.22)
-    if crest:
-        shader = glass.node_tree.nodes.get("Principled BSDF")
-        shader.inputs["Metallic"].default_value = 0.0
-        shader.inputs["Alpha"].default_value = 0.56
-        glass.diffuse_color = (0.014, 0.025, 0.038, 0.56)
+    shader = glass.node_tree.nodes.get("Principled BSDF")
+    shader.inputs["Metallic"].default_value = 0.0
+    glass_alpha = {"crest": 0.56, "flare": 0.51, "ridge": 0.55}[variant]
+    shader.inputs["Alpha"].default_value = glass_alpha
+    glass.diffuse_color = (0.014, 0.025, 0.038, glass_alpha)
     cabin.data.materials.append(body.data.materials[0])
     cabin.data.materials.append(accent)
     for poly in cabin.data.polygons:
@@ -640,31 +646,29 @@ def build_grid_body(spec, variant):
         windscreen = 0.055 < front_rake < 0.89 and u < 0.777 + 0.075 * front_rake and v > 0.61
         backlight = 0.10 < rear_rake < 0.85 and u < 0.76 and v > 0.69
         pillar = abs(x - (0.69 * roof_rear + 0.31 * roof_front) + 0.20 * (v - 0.6)) < 0.025
-        side_window = (
-            u > 0.76 + 0.19 * max(0.0, front_rake)
-            and 0.43 < v < 0.86 - 0.12 * (max(0.0, front_rake) + max(0.0, rear_rake))
-            and max(front_rake, rear_rake) < 0.62 and not pillar
-        )
         if crest:
             # Keep the corners of the windscreen clear of the separate side glazing.
             side_window = u > 0.80 and 0.49 < v < 0.84 and max(front_rake, rear_rake) < 0.04 and not pillar
+        elif variant == "flare":
+            span = (x - roof_rear) / (roof_front - roof_rear)
+            side_window = u > 0.81 and 0.54 - 0.10 * span < v < 0.84 and -0.04 < span < 1.12
+        else:
+            side_window = (u > 0.82 and 0.50 < v < 0.84 - 0.21 * max(0.0, rear_rake)
+                           and front_rake < 0.18 and rear_rake < 0.46 and not pillar)
         if poly.use_smooth and (windscreen or backlight or side_window):
             continue
         roof_stripe = roof_rear < x < roof_front and v > 0.93 and striped(lateral / half_width)
         poly.material_index = 2 if roof_stripe else 1
 
-    crest_skin = None
-    if crest:
-        body.data.calc_loop_triangles()
-        crest_skin = BVHTree.FromPolygons(
-            [vert.co for vert in body.data.vertices],
-            [tri.vertices for tri in body.data.loop_triangles],
-            all_triangles=True,
-        )
-    details = build_grid_details(spec, variant, style, nose, tail, front_belt, body_point, upper, crest_skin)
-    if crest:
-        details.extend(build_crest_interior(roof_front, roof_rear, front_belt, rear_belt,
-                                           rear_deck, roof, width, body_point))
+    body.data.calc_loop_triangles()
+    body_skin = BVHTree.FromPolygons(
+        [vert.co for vert in body.data.vertices],
+        [tri.vertices for tri in body.data.loop_triangles],
+        all_triangles=True,
+    )
+    details = build_grid_details(spec, variant, style, nose, tail, front_belt, body_point, upper, body_skin)
+    details.extend(build_grid_interior(roof_front, roof_rear, front_belt, rear_belt,
+                                       rear_deck, roof, width, body_point, variant, cabin_stations))
     wing = spec["visual"].get("rear_wing")
     if wing is not None:
         wing.update(span=style.wing_span, height_above_body=style.wing_rise)
@@ -711,7 +715,8 @@ def fascia_bezel(outline, inner, project, outer_depth, inner_depth):
     return verts, faces
 
 
-def build_crest_interior(roof_front, roof_rear, cowl, rear_sill, belt, roof, width, body_point):
+def build_grid_interior(roof_front, roof_rear, cowl, rear_sill, belt, roof, width,
+                        body_point, variant, cabin_stations):
     """Build the main hoop, forward stays, diagonal brace and driver's seat."""
     cabin_floor = belt - 0.10
     top = roof - 0.10
@@ -722,11 +727,22 @@ def build_crest_interior(roof_front, roof_rear, cowl, rear_sill, belt, roof, wid
             (hoop_x, top - 0.09, rail), (hoop_x, cabin_floor, rail)]
     beams = list(zip(hoop, hoop[1:]))
     beams.append((hoop[1], (hoop_x, cabin_floor + 0.039, rail)))
+    stay_x = cowl - 0.22
+    stay_height = belt + 0.025
+    if variant != "crest":
+        # Tuck the stays beneath the low, outboard portion of the windscreen.
+        stay_x = cowl - 0.30
+        half_width = field_at_x(cabin_stations, stay_x, "half_width")
+        cabin_bottom = field_at_x(cabin_stations, stay_x, "y_bottom")
+        cabin_top = field_at_x(cabin_stations, stay_x, "y_top")
+        top_fraction = (1 + (1 - (rail * 0.91 / half_width) ** 2.12) ** (1 / 2.12)) / 2
+        canopy = cabin_bottom + (cabin_top - cabin_bottom) * top_fraction
+        stay_height = min(stay_height, canopy - 0.048)
     for side in (-1, 1):
         shoulder = (hoop_x, top, side * rail * 0.81)
         header = (roof_front - 0.04, top, side * rail * 0.82)
         beams.extend(((shoulder, header),
-                      (header, (cowl - 0.22, belt + 0.025, side * rail * 0.91)),
+                      (header, (stay_x, stay_height, side * rail * 0.91)),
                       (shoulder, (roof_rear - 0.26, belt + 0.045, side * rail))))
 
     tubes = []
@@ -744,7 +760,8 @@ def build_crest_interior(roof_front, roof_rear, cowl, rear_sill, belt, roof, wid
         tubes.append((verts, faces))
 
     driver = -width * 0.139
-    cage = merge_parts("roll_cage", tubes, "M_Cage", (0.11, 0.12, 0.135, 1.0))
+    cage_color = {"crest": (0.11, 0.12, 0.135), "flare": (0.30, 0.28, 0.23), "ridge": (0.21, 0.26, 0.24)}
+    cage = merge_parts("roll_cage", tubes, "M_Cage", (*cage_color[variant], 1.0))
     for poly in cage.data.polygons:
         poly.use_smooth = len(poly.vertices) == 4
     seat_height = roof - belt - 0.11
@@ -769,7 +786,7 @@ def build_crest_interior(roof_front, roof_rear, cowl, rear_sill, belt, roof, wid
     return [cage, seat, trim]
 
 
-def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper, crest_skin):
+def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper, body_skin):
     width = spec["dimensions"]["width"]
     wheelbase = spec["dimensions"]["wheelbase"]
     parts = {}
@@ -786,11 +803,10 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
 
     def top_project(x, u, lift):
         px, y, z = body_point(x, u, top_fraction(u))
-        if crest_skin is not None:
-            # Follow the mesh actually exported, including its triangulation at the shoulder.
-            hit, _, _, _ = crest_skin.ray_cast(Vector((px, -z, y + 1.0)), Vector((0, 0, -1)))
-            if hit is not None:
-                y = hit.z
+        # Follow the mesh actually exported, including its triangulation at the shoulder.
+        hit, _, _, _ = body_skin.ray_cast(Vector((px, -z, y + 1.0)), Vector((0, 0, -1)))
+        if hit is not None:
+            y = hit.z
         return px, y + lift, z
 
     def fascia(point, side, lift, outline):
@@ -863,18 +879,16 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
                                  (u + 0.009, 0.71), (u - 0.009, 0.71)],
             ))
     else:
-        add("intakes", "M_GridDuct", duct, fascia(nose, 1, 0.005, center_grilles[variant]))
-        for v in (0.36, 0.44, 0.50):
+        pocket("intakes", nose, 1, center_grilles[variant], 0.89, 0.030, 0.009)
+        grille_slats = (0.37, 0.46, 0.53) if variant == "flare" else (0.34, 0.42, 0.48)
+        for v in grille_slats:
             add("grille_vanes", "M_GridVane", (0.085, 0.092, 0.098, 1.0), fascia(
-                nose, 1, 0.007, [(-0.30, v), (0.30, v), (0.30, v + 0.025), (-0.30, v + 0.025)],
+                nose, 1, 0.016, [(-0.30, v), (0.30, v), (0.30, v + 0.019), (-0.30, v + 0.019)],
             ))
 
     lower_valence = [(-0.87, 0.08), (0.87, 0.08), (0.78, 0.34), (0.53, 0.44),
                      (-0.53, 0.44), (-0.78, 0.34)]
-    if variant == "crest":
-        pocket("rear_valence", tail, 1, lower_valence, 0.91, 0.037, 0.013)
-    else:
-        add("rear_valence", "M_GridDuct", duct, fascia(tail, 1, -0.014, lower_valence))
+    pocket("rear_valence", tail, 1, lower_valence, 0.91, 0.037, 0.013)
 
     for side in (-1, 1):
         exhaust_u = 0.38 if variant == "ridge" else 0.55
@@ -906,14 +920,37 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
             pocket("rear_lamp_housings", tail, side, rear_lens, 0.93, 0.028, 0.009, "M_GridRedLens", (0.16, 0.012, 0.021, 1.0))
             add("rear_lamps", "M_GridTaillight", red, fascia(tail, side, -0.016, rear_light))
         else:
+            def exhaust_project(u, v, depth):
+                x, y, z = body_point(tail, side * u, v)
+                return x - depth, y, z
+
             add("exhaust_surrounds", "M_GridExhaust", (0.18, 0.20, 0.22, 1.0),
-                fascia(tail, side, -0.016, exhaust))
-            add("exhaust_outlets", "M_Carbon", carbon, fascia(tail, side, -0.018, outlet))
-            add("headlamp_housings", "M_GridLens", lens, decal(side, 0.005, housing))
-            add("headlamp_elements", "M_GridHeadlight", light, decal(side, 0.009, optic))
-            add("headlamp_elements", "M_GridHeadlight", light, fascia(nose, side, 0.005, running_light))
-            add("intakes", "M_GridDuct", duct, fascia(nose, side, 0.006, corner_grilles[variant]))
-            add("rear_lamps", "M_GridTaillight", red, fascia(tail, side, -0.008, rear_light))
+                fascia_bezel(exhaust, outlet, exhaust_project, 0.034, 0.019))
+            add("exhaust_outlets", "M_Carbon", carbon, fascia(tail, side, -0.019, outlet))
+            add("headlamp_housings", "M_GridLens", lens, decal(side, 0.007, housing))
+            add("headlamp_elements", "M_GridHeadlight", light, decal(side, 0.016, optic))
+            lamp_lip = [(u + (u - 0.72) * 0.13, v + (v - 0.83) * 0.25) for u, v in running_light]
+            pocket("front_lamp_recesses", nose, side, lamp_lip, 0.90, 0.029, 0.009, "M_GridLens", lens)
+            add("headlamp_elements", "M_GridHeadlight", light, fascia(nose, side, 0.017, running_light))
+            pocket("intakes", nose, side, corner_grilles[variant], 0.88, 0.030, 0.009)
+            for v in (0.34, 0.42):
+                vane = [(0.66, v), (0.83, v), (0.83, v + 0.017), (0.66, v + 0.017)]
+                add("grille_vanes", "M_GridVane", (0.085, 0.092, 0.098, 1.0), fascia(nose, side, 0.016, vane))
+
+            if variant == "flare":
+                rear_lens = [(0.08, 0.78), (0.85, 0.76), (0.93, 0.87), (0.88, 0.96), (0.08, 0.94)]
+                rear_emitters = [[(0.13, 0.835), (0.83, 0.805), (0.88, 0.87), (0.13, 0.875)]]
+            else:
+                rear_lens = [(0.44, 0.72), (0.86, 0.77), (0.92, 0.87), (0.87, 0.96), (0.50, 0.91)]
+                rear_emitters = [
+                    [(0.51, 0.76), (0.60, 0.77), (0.64, 0.89), (0.55, 0.88)],
+                    [(0.65, 0.78), (0.73, 0.79), (0.77, 0.91), (0.69, 0.90)],
+                    [(0.77, 0.80), (0.84, 0.81), (0.88, 0.91), (0.81, 0.91)],
+                ]
+            pocket("rear_lamp_housings", tail, side, rear_lens, 0.92, 0.030, 0.009,
+                   "M_GridRedLens", (0.16, 0.012, 0.021, 1.0))
+            for emitter in rear_emitters:
+                add("rear_lamps", "M_GridTaillight", red, fascia(tail, side, -0.017, emitter))
         mirror_x = cowl - (0.21 if variant == "crest" else 0.29)
         mirror_y = body_point(mirror_x, side * 0.70, 1)[1] + 0.13
         add("mirror_stems", "M_Carbon", carbon,
@@ -947,7 +984,25 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
 
         if variant == "flare":
             scoop = [(-0.87, 0.61), (-0.86, 0.78), (-0.51, 0.69), (-0.22, 0.42), (-0.74, 0.47)]
-            add("side_scoops", "M_GridDuct", duct, surface_panel(scoop, lambda x, v: side_panel(x, v, 0.013)))
+            inset = [(-0.83, 0.61), (-0.82, 0.74), (-0.52, 0.65), (-0.31, 0.46), (-0.73, 0.51)]
+            add("side_scoop_bezels", "M_Carbon", carbon, fascia_bezel(scoop, inset, side_panel, 0.023, 0.008))
+            add("side_scoops", "M_GridDuct", duct, surface_panel(inset, lambda x, v: side_panel(x, v, 0.008)))
+        if variant != "crest":
+            rear_seam = -0.78 if variant == "flare" else -0.86
+            fore_seam = 0.79 if variant == "flare" else 0.68
+            seams = [
+                [(rear_seam, 0.43), (rear_seam + 0.009, 0.43),
+                 (rear_seam + 0.14, 0.16), (rear_seam + 0.13, 0.16)],
+                [(rear_seam + 0.13, 0.15), (fore_seam - 0.1, 0.15),
+                 (fore_seam - 0.1, 0.161), (rear_seam + 0.13, 0.161)],
+                [(fore_seam - 0.11, 0.15), (fore_seam - 0.1, 0.15),
+                 (fore_seam, 0.53), (fore_seam - 0.01, 0.53)],
+            ]
+            for seam in seams:
+                add("door_shutlines", "M_GridDuct", duct, surface_panel(seam, lambda x, v: side_panel(x, v, 0.007)))
+            handle = [(rear_seam + 0.15, 0.38), (rear_seam + 0.28, 0.38),
+                      (rear_seam + 0.29, 0.405), (rear_seam + 0.15, 0.405)]
+            add("door_handles", "M_Carbon", carbon, surface_panel(handle, lambda x, v: side_panel(x, v, 0.009)))
         for offset in (0.0, 0.072, 0.144):
             vent = [(-0.72 - offset, 0.63), (-0.74 - offset, 0.80),
                     (-0.70 - offset, 0.82), (-0.67 - offset, 0.66)]
@@ -967,8 +1022,7 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
     set_surface(get_or_create_material("M_GridTaillight", red), 0.27, coat=0.40)
     set_surface(get_or_create_material("M_GridMirror"), 0.17, metallic=0.80)
     set_surface(get_or_create_material("M_GridExhaust"), 0.33, metallic=0.82)
-    if variant == "crest":
-        set_surface(get_or_create_material("M_GridRedLens"), 0.20, metallic=0.12, coat=0.58)
+    set_surface(get_or_create_material("M_GridRedLens"), 0.20, metallic=0.12, coat=0.58)
     return objects
 
 
