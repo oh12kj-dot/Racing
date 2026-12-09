@@ -611,6 +611,9 @@ pub struct Pb2Config {
     /// track limits is a known hazard to the others (`World::set_track_incidents`).
     /// Off: bit-identical.
     pub incident_flags: bool,
+    /// APP1 fix Y1 (`World::set_start_yield_crossing`): the start yield only for a car fully
+    /// ahead that closes laterally. Off: bit-identical.
+    pub start_yield_crossing: bool,
 }
 
 impl Default for Pb2Config {
@@ -639,6 +642,7 @@ impl Default for Pb2Config {
             real_grid: false,
             start_lanes: false,
             incident_flags: false,
+            start_yield_crossing: false,
         }
     }
 }
@@ -674,6 +678,7 @@ impl Pb2Config {
             real_grid: false,
             start_lanes: false,
             incident_flags: false,
+            start_yield_crossing: false,
         }
     }
 
@@ -688,6 +693,7 @@ impl Pb2Config {
             real_grid: true,
             start_lanes: true,
             incident_flags: true,
+            start_yield_crossing: false, // Y1 failed (2026-12-09); Y1' under evaluation
             ..Self::pb2_current(mixed)
         }
     }
@@ -749,6 +755,9 @@ impl Pb2Config {
         }
         if self.start_lanes {
             world.set_start_lanes(true);
+        }
+        if self.start_yield_crossing {
+            world.set_start_yield_crossing(true);
         }
     }
 }

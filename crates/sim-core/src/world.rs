@@ -318,6 +318,8 @@ pub struct World {
     follow_gap_fix: (bool, bool),
     /// APP1 fix S: see [`World::set_start_lanes`].
     start_lanes: bool,
+    /// APP1 fix Y1: see [`World::set_start_yield_crossing`].
+    start_yield_crossing: bool,
     /// Contract OV1: see [`World::set_overlap_track`].
     overlap_track: bool,
     /// Contract AF1: see [`World::set_abort_feasible`].
@@ -415,6 +417,7 @@ impl World {
             own_cf: false,
             follow_gap_fix: (false, false),
             start_lanes: false,
+            start_yield_crossing: false,
             overlap_track: false,
             abort_feasible: false,
             consumables: None,
@@ -1057,6 +1060,15 @@ impl World {
         }
     }
 
+    /// APP1 fix Y1 (`Driver::set_start_yield_crossing`). Default off (bitwise); set before the
+    /// first step (applies to existing and later drivers).
+    pub fn set_start_yield_crossing(&mut self, on: bool) {
+        self.start_yield_crossing = on;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_start_yield_crossing(on);
+        }
+    }
+
     /// Contract AF1 (`docs/overtaking-v3-realistic.md`): the abort-feasible closing cap before a
     /// committed Go. Default off (bitwise); applies to existing and later drivers.
     pub fn set_abort_feasible(&mut self, on: bool) {
@@ -1411,6 +1423,9 @@ impl World {
             d.set_follow_gap_fix(self.follow_gap_fix.0, self.follow_gap_fix.1);
             if self.start_lanes {
                 d.set_start_lanes(true);
+            }
+            if self.start_yield_crossing {
+                d.set_start_yield_crossing(true);
             }
             d.set_overlap_track(self.overlap_track);
             d.set_abort_feasible(self.abort_feasible);

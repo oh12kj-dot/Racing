@@ -290,6 +290,9 @@ pub struct Driver {
     /// APP1 fix S (switch, `Driver::set_start_lanes`): hold the grid lane and follow at the
     /// minimum gap from the start until near the first corner. Default off (bitwise).
     start_lanes: bool,
+    /// APP1 fix Y1 (switch, `Driver::set_start_yield_crossing`): the start yield only for a car
+    /// fully ahead that is closing laterally (Opus 2026-12-09). Default off (bitwise).
+    start_yield_crossing: bool,
     /// APP1 fix S4: the start, from the first update with the switch on.
     start_phase: Option<StartPhase>,
     /// Telemetry only (APP1 S3 D1): `(wanted t, clamped t, final target offset)` of the side
@@ -478,6 +481,7 @@ impl Driver {
             safe_diag: None,
             follow_gap_fix: (false, false),
             start_lanes: false,
+            start_yield_crossing: false,
             start_phase: None,
             diag_side: (0.0, 0.0, 0.0),
             diag_yield: (0, None),
@@ -1411,6 +1415,14 @@ impl Driver {
             let yield_cap = if !self.start_yield_over
                 && self.planner.start_distance(obs.track, perceived.s).is_some()
             {
+                // Y1: the ego's own lateral speed (perceived state only; +t is left).
+                let crossing = self.start_yield_crossing.then(|| {
+                    let psi = wrap_angle(
+                        perceived.heading_error
+                            + obs.trajectory.heading_offset_at(obs.track.wrap_s(perceived.s)),
+                    );
+                    v * psi.sin()
+                });
                 start_yield(
                     perceived.t,
                     v,
@@ -1418,6 +1430,7 @@ impl Driver {
                     obs.ego_half_width,
                     view.relative_cars(obs.track),
                     t_line,
+                    crossing,
                 )
             } else {
                 None
@@ -2232,6 +2245,15 @@ impl Driver {
         self.planner.set_start_lane(on);
     }
 
+    /// APP1 fix Y1 (Opus 2026-12-09): with [`Self::set_start_lanes`], the start yield applies only
+    /// to a car whose tail is ahead of the ego's nose and that closes laterally on the ego at
+    /// [`START_YIELD_W_MIN_MPS`] or more, reaching it within [`START_YIELD_T_CROSS_S`]. A car
+    /// beside or running parallel in its own lane is left to the merge gate, avoidance and the
+    /// safety bounds. Default off (bitwise).
+    pub fn set_start_yield_crossing(&mut self, on: bool) {
+        self.start_yield_crossing = on;
+    }
+
     /// APP1 fix S2 (telemetry): `(latched ids, first update tick)`, `None` before the first
     /// update or with the switch off.
     pub fn side_clearance_debug(&self) -> (f64, f64, f64) {
@@ -2987,6 +3009,7 @@ pub(crate) fn start_yield(
     half_width: f64,
     cars: impl Iterator<Item = crate::perception::PerceivedCar>,
     t_line: impl Fn(f64) -> f64,
+    crossing: Option<f64>,
 ) -> Option<(f64, u32)> {
     // S8a: only once speed has built (the grid launch is never held).
     if v < START_V_YIELD_MPS {
@@ -3012,6 +3035,17 @@ pub(crate) fn start_yield(
             continue;
         }
         let gap = c.ds - half_length - c.half_length;
+        if let Some(ego_t_dot) = crossing {
+            // Y1a: its tail is ahead of the ego's nose.
+            if gap <= 0.0 {
+                continue;
+            }
+            // Y1b: it closes laterally on the ego and reaches it soon.
+            let w = (c.t_dot - ego_t_dot) * (ego_t - c.t).signum();
+            if w < START_YIELD_W_MIN_MPS || ((c.t - ego_t).abs() - widths) / w > START_YIELD_T_CROSS_S {
+                continue;
+            }
+        }
         let cap = (c.s_dot + crate::interaction::GAP_GAIN * (gap - reach)).max(0.0);
         if out.map_or(true, |(y, _)| cap < y) {
             out = Some((cap, c.id));
@@ -3032,6 +3066,10 @@ const START_V_YIELD_MPS: f64 = 30.0;
 const START_T_LAG_S: f64 = 0.2;
 const START_YIELD_RANGE_M: f64 = 1000.0;
 const START_H_HOLD_S: f64 = 3.0;
+/// APP1 fix Y1 (Opus 2026-12-09, pre-registered, not tuned): the lateral closing speed [m/s] and
+/// the time to reach the ego [s] for the start yield.
+const START_YIELD_W_MIN_MPS: f64 = 0.5;
+const START_YIELD_T_CROSS_S: f64 = 2.5;
 /// APP1 fix S4: then it ramps to its value over this time [s].
 const START_H_RAMP_S: f64 = 7.0;
 
@@ -3072,7 +3110,7 @@ mod start_yield_tests {
     #[test]
     fn s8_trailing_car_yields_to_a_car_ahead_that_must_cross_its_lane() {
         let pole = car(0, 8.0, 2.0, 40.0);
-        let y = start_yield(-2.0, 40.0, 2.3, 1.0, [pole].into_iter(), |_| -4.0);
+        let y = start_yield(-2.0, 40.0, 2.3, 1.0, [pole].into_iter(), |_| -4.0, None);
         let (cap, id) = y.expect("yield");
         assert_eq!(id, 0);
         assert!(cap < 40.0, "cap {cap}");
@@ -3097,9 +3135,9 @@ mod start_yield_tests {
     #[test]
     fn s8a_no_yield_below_30_mps() {
         let ahead = car(0, 8.0, 2.0, 25.0);
-        assert!(start_yield(-2.0, 0.0, 2.3, 1.0, [ahead].into_iter(), |_| -4.0).is_none());
-        assert!(start_yield(-2.0, 29.9, 2.3, 1.0, [ahead].into_iter(), |_| -4.0).is_none());
-        assert!(start_yield(-2.0, 30.0, 2.3, 1.0, [ahead].into_iter(), |_| -4.0).is_some());
+        assert!(start_yield(-2.0, 0.0, 2.3, 1.0, [ahead].into_iter(), |_| -4.0, None).is_none());
+        assert!(start_yield(-2.0, 29.9, 2.3, 1.0, [ahead].into_iter(), |_| -4.0, None).is_none());
+        assert!(start_yield(-2.0, 30.0, 2.3, 1.0, [ahead].into_iter(), |_| -4.0, None).is_some());
     }
 
     /// APP1 S8: no yield when the car ahead reaches the line without crossing the ego's lane,
@@ -3107,14 +3145,50 @@ mod start_yield_tests {
     #[test]
     fn s8_no_yield_without_a_crossing_car_ahead() {
         // The line is on the car's own side: it does not cross.
-        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [car(0, 8.0, 2.0, 40.0)].into_iter(), |_| 4.0).is_none());
+        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [car(0, 8.0, 2.0, 40.0)].into_iter(), |_| 4.0, None).is_none());
         // Beside (lateral overlap).
-        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [car(0, 8.0, -1.0, 40.0)].into_iter(), |_| -4.0).is_none());
+        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [car(0, 8.0, -1.0, 40.0)].into_iter(), |_| -4.0, None).is_none());
         // Behind.
-        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [car(0, -8.0, 2.0, 40.0)].into_iter(), |_| -4.0).is_none());
+        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [car(0, -8.0, 2.0, 40.0)].into_iter(), |_| -4.0, None).is_none());
         // Beyond L + v T_ACC + 10 m (4.6 + 16 + 10 = 30.6 m).
-        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [car(0, 31.0, 2.0, 40.0)].into_iter(), |_| -4.0).is_none());
+        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [car(0, 31.0, 2.0, 40.0)].into_iter(), |_| -4.0, None).is_none());
         // Already on the line (no crossing left).
-        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [car(0, 8.0, 2.0, 40.0)].into_iter(), |_| 2.0).is_none());
+        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [car(0, 8.0, 2.0, 40.0)].into_iter(), |_| 2.0, None).is_none());
+    }
+
+    fn moving(id: u32, ds: f64, t: f64, t_dot: f64) -> PerceivedCar {
+        PerceivedCar { t_dot, ..car(id, ds, t, 40.0) }
+    }
+
+    /// APP1 Y1: a car in the other lane running parallel is not yielded to with the switch on
+    /// (it is with it off: the S8 behaviour).
+    #[test]
+    fn y1_parallel_car_is_not_yielded_to() {
+        let c = || [moving(0, 8.0, 2.0, 0.0)].into_iter();
+        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, c(), |_| -4.0, None).is_some(), "off: S8 yields");
+        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, c(), |_| -4.0, Some(0.0)).is_none());
+    }
+
+    /// APP1 Y1: a car ahead closing laterally at 1 m/s (2 m to go: 2 s <= 2.5 s) is yielded to;
+    /// the ego's own lateral speed counts the same way (+t is left: the ego moving left closes
+    /// on a car on its left).
+    #[test]
+    fn y1_closing_car_is_yielded_to() {
+        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [moving(0, 8.0, 2.0, -1.0)].into_iter(), |_| -4.0, Some(0.0)).is_some());
+        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [moving(0, 8.0, 2.0, 0.0)].into_iter(), |_| -4.0, Some(1.0)).is_some());
+        // Too slow to arrive within 2.5 s (2 m at 0.6 m/s = 3.3 s).
+        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [moving(0, 8.0, 2.0, -0.6)].into_iter(), |_| -4.0, Some(0.0)).is_none());
+    }
+
+    /// APP1 Y1: a car overlapping the ego lengthwise (gap <= 0) is not yielded to even when closing.
+    #[test]
+    fn y1_overlapping_car_is_not_yielded_to() {
+        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [moving(0, 4.0, 2.0, -1.0)].into_iter(), |_| -4.0, Some(0.0)).is_none());
+    }
+
+    /// APP1 Y1: a car moving away laterally is not yielded to.
+    #[test]
+    fn y1_departing_car_is_not_yielded_to() {
+        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [moving(0, 8.0, 2.0, 1.0)].into_iter(), |_| -4.0, Some(0.0)).is_none());
     }
 }

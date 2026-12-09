@@ -51,8 +51,9 @@ fn main() {
     let to: u64 = a.get(3).and_then(|s| s.parse().ok()).unwrap_or(1_812_594_828);
     let config = match cfg.as_str() {
         "control" => Pb2Config::app(true, 5),
-        "off" => Pb2Config { start_lanes: false, real_grid: false, incident_flags: false, ..Pb2Config::app(true, 5) },
-        _ => Pb2Config { start_lanes: true, ..Pb2Config::app(true, 5) },
+        "off" => Pb2Config { start_lanes: false, real_grid: false, incident_flags: false, start_yield_crossing: false, ..Pb2Config::app(true, 5) },
+        "y1" => Pb2Config::app(true, 5),
+        _ => Pb2Config { start_lanes: true, start_yield_crossing: false, ..Pb2Config::app(true, 5) },
     };
     println!("cfg {cfg}");
     for seed in from..=to {
