@@ -18,7 +18,7 @@
 **走りの単調さ・跳ね・うねり（ユーザー依頼 2026-12-09〜10）:**
 - 跳ね: s 2370・2437 のバンク急変（10 m で 5.7°）が車を打ち上げていた。`Track::ground_frame_at`（バンクを 60 m の移動平均）を路面とUEのコース面だけに使う（コースデータ・基準ライン・焼き込みは不変）。浮いた tick 317→0。固定ハッシュ 4 値を再固定（`task4_4_inactivity`・`spec_v13`）。Opus 監査 C1〜C5 合格。残るリスク: 速度プロファイルと横の包絡線は生のバンクを読む（バンク両端で約 3 %、`sim-driver` は凍結）。
 - 毎回同じ走り: UE の既定シードは起動ごとにランダム。`Pb2Config::seeded_field`（app で既定オン）= レースごとの調子の揺れ＋ペース＋ノイズ順のグリッド（車番 1 が先頭）。10 シードで順位の変動 2.1→2.95。**スタート評価 P4 は 8 シード中 2 つで不合格のままユーザーが採用（2026-12-10）。**
-- 直線のうねりは TODO「後で」。UE 側（ランダムシード・新しいコース面）は未ビルド。診断: `examples/ride_diag.rs`・`straight_diag.rs`・`variety.rs`。
+- 直線のうねりは TODO「後で」。配布版 `dist/RaceSpectator` に反映済み（2026-12-10、`build/startfix-20261209/out4`、SimAssets は手でコピー。旧版は `dist/RaceSpectator-before-seedfix-20261210`）。Shipping で停止グリッドから 12 秒までを別シード 2 回で確認（順位の差とタイム差が出る）。走行中の跳ねは実画面では未確認（シミュレーション側で 0 回）。診断: `examples/ride_diag.rs`・`straight_diag.rs`・`variety.rs`。
 
 **スタートと事故の修正（2026-12-09、[結果](docs/app1-results.md#スタートと事故の修正2026-12-09ユーザー依頼)）:** `Pb2Config::app` で `real_grid`（8 m グリッド）・`start_lanes`（S10b: ラインに沿う 2 列のレーン、横に車がいないときだけ合流、1 周目末で引き継ぎ）・`incident_flags` を有効化。sim-ffi に `SIM_PRESET_APP = 2`、UE の既定プリセットを変更、HUD に HELP ボタン（H）。P1・P2・P4・P4b・P5・P6 は 5 seed 合格。**P3（後方車がターン1入口で約 35→15 m/s）と修正 I の I1（停止時間 3.0→2.4 s、旧設定の再現）は不合格のままユーザーが受け入れ**、改善は後続タスク「1 周目の密集」（TODO）。Opus 監査 APPROVED WITH NOTES（F1 修正済み）。不採用: S5〜S9、S10、S10a、S10d、S10e。未特定: 端に寄ったレーンで、目標速度より下の層でブレーキを踏む原因（seed 27 の車 3、s 248〜304、`p3_diag`）。
 配布版 `dist/RaceSpectator` は、GT 車の見た目を持つ分離プロジェクトの Content にこの修正のソースと DLL を入れて作った（`build/startfix-20261209`、本番 UE Content は GT 車未反映のため `package_app.ps1` の版は使わない）。旧版は `dist/RaceSpectator-before-startfix-20261209`。Shipping の実画面で停止グリッド・2 列の発進・HELP 開閉を確認（`build/startfix-20261209/shots/`）。

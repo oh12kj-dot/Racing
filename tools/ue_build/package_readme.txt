@@ -6,7 +6,7 @@ Race Spectator — 観戦のしかた
   最初の約 10 秒は準備（先読み）です。終わるときは Esc。
 
   別のレースを見るとき（ショートカットのリンク先の末尾に付けるか、コマンドラインで）:
-    RaceSpectator.exe -SimAppSeed=1812594826      レースの種（同じ種なら毎回同じレース）
+    RaceSpectator.exe -SimAppSeed=1812594826      レースの種（省略すると起動のたびに別のレース。同じ種なら同じレース）
     RaceSpectator.exe -SimAppLaps=10              周回数（1〜50）
     RaceSpectator.exe -windowed -ResX=1920 -ResY=1080   ウィンドウで表示
 
