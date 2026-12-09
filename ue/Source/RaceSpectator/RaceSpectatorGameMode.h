@@ -22,7 +22,7 @@ class SRaceHud;
  * Command line (all optional):
  *   -SimAppSeconds=N   play N seconds of race time, then log the SIMAPP summary and exit (0 = run forever)
  *   -SimAppPreroll=N   seconds recorded ahead before playback starts (default 10)
- *   -SimAppSeed=N      race seed (default 1)
+ *   -SimAppSeed=N      race seed (default: random per launch)
  *   -SimAppPreset=N    SIM_PRESET_* (default 1 = pb2_current)
  *   -SimAppMixed=0|1   mixed field (default 1)
  *   -SimAppFollowGap=0|1  following-gap fix C-d1 + C-d2 (default 1)
@@ -114,9 +114,9 @@ private:
 	double PlaySeconds = 0.0;   // race time being shown, seconds since frame 0
 	double RunSeconds = 0.0;    // -SimAppSeconds (0 = no auto exit)
 	double PrerollSeconds = 10.0;
-	// The default race when the exe is double-clicked: the APP1 acceptance race (6 passes in 5 laps;
-	// seed 1 has only one). -SimAppSeed= picks another.
-	uint64 Seed = 1812594824;
+	// Race seed. Unless -SimAppSeed=N is given (reproducible runs, the scripted checks), BeginPlay
+	// picks a new random seed so every launch is a different race (user 2026-12-09).
+	uint64 Seed = 0;
 	uint32 TotalLaps = 0;
 	double CgHeightM = 0.42;    // read from the vehicle spec; body pose is the CG, the mesh origin is on the ground
 

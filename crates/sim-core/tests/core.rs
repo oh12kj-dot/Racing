@@ -54,7 +54,7 @@ fn t_core_01_probe_point_matches_track_surface() {
     let n = 200;
 
     // 路面点の「真上」から鉛直下方へ探索し、返る接地点が
-    //   - y   : frame_at 由来の路面高さと 1e-9 以内
+    //   - y   : ground_frame_at（バンクをなだらかにした路面）由来の高さと 1e-9 以内
     //   - x,z : 探索開始点と厳密一致（鉛直探索なので動いてはならない）
     // であることを確認する。センターライン（t=0）だけでなく横オフセット付きでも見る
     // ので、GroundProbe の「鉛直下方」契約と、法線が傾いた区間での鉛直交点の
@@ -66,7 +66,7 @@ fn t_core_01_probe_point_matches_track_surface() {
 
     for i in 0..n {
         let s = l * i as f64 / n as f64;
-        let frame = track.frame_at(s);
+        let frame = track.ground_frame_at(s);
         ground.set_hint(s);
 
         for t in offsets {
@@ -81,7 +81,7 @@ fn t_core_01_probe_point_matches_track_surface() {
         }
     }
 
-    // 仕様: frame_at 由来の高さと 1e-9 以内。
+    // 仕様: ground_frame_at 由来の高さと 1e-9 以内。
     assert!(
         max_height_err < 1.0e-9,
         "max surface height error {max_height_err:e} exceeds 1e-9"
@@ -108,7 +108,7 @@ fn t_core_01b_vertical_probe_is_exact_on_max_banking() {
     let mut max_bank = 0.0f64;
     for i in 0..n {
         let s = l * i as f64 / n as f64;
-        let b = track.frame_at(s).banking.abs();
+        let b = track.ground_frame_at(s).banking.abs();
         if b > max_bank {
             max_bank = b;
             banked_s = s;
@@ -119,7 +119,7 @@ fn t_core_01b_vertical_probe_is_exact_on_max_banking() {
         "expected a meaningfully banked corner, got max |banking| {max_bank}"
     );
 
-    let frame = track.frame_at(banked_s);
+    let frame = track.ground_frame_at(banked_s);
     ground.set_hint(banked_s);
 
     // バンク面上の複数点の真上から鉛直に探索する。法線が鉛直から
@@ -161,7 +161,7 @@ fn t_core_02_normal_tilts_on_banking_and_is_unit() {
 
     for i in 0..n {
         let s = l * i as f64 / n as f64;
-        let frame = track.frame_at(s);
+        let frame = track.ground_frame_at(s);
         ground.set_hint(s);
         // センターライン点の真上から鉛直下方へ探索する（GroundProbe の契約どおり）。
         let from = frame.position + Vec3::Y * 0.5;
@@ -185,7 +185,7 @@ fn t_core_02_normal_tilts_on_banking_and_is_unit() {
     );
 
     // バンク区間では法線が鉛直から傾く。センターライン点の真上から鉛直に探索する。
-    let frame = track.frame_at(banked_s);
+    let frame = track.ground_frame_at(banked_s);
     ground.set_hint(banked_s);
     let from = frame.position + Vec3::Y * 0.5;
     let hit = ground.probe(from, 5.0).expect("probe hits on banking");
@@ -616,4 +616,33 @@ fn t_core_09_twentyfour_cars_step_under_2ms() {
 #[allow(dead_code)]
 fn _touch(id: VehicleId) -> usize {
     id.0
+}
+
+// ------------------------------------------------------------------------------------------
+// T-CORE-GB — 路面のバンクは急変しない（2026-12-09、出口で車が跳ねた不具合の回帰）
+// ------------------------------------------------------------------------------------------
+
+/// 青山リングのバンクは 10 m ほどで 5.7 度変わる所があり、55 m/s では路面が車を打ち上げた。
+/// 路面（`ground_frame_at`）のバンクの変化率は 4 mrad/m 以下、軌道そのもの（`frame_at`）には
+/// それより急な所が残る（前提の確認）。バンクが一定の所では路面は `frame_at` とビット一致。
+#[test]
+fn t_core_gb_ground_bank_changes_gently() {
+    let track = track();
+    let l = track.length();
+    let (mut raw_max, mut ground_max) = (0.0f64, 0.0f64);
+    let mut s = 0.0;
+    while s + 2.0 < l {
+        let (a, b) = (track.frame_at(s), track.frame_at(s + 2.0));
+        let (ga, gb) = (track.ground_frame_at(s), track.ground_frame_at(s + 2.0));
+        raw_max = raw_max.max((b.banking - a.banking).abs() / 2.0);
+        ground_max = ground_max.max((gb.banking - ga.banking).abs() / 2.0);
+        assert!((ga.normal.length() - 1.0).abs() < 1.0e-12, "ground normal not unit at s={s}");
+        assert!(ga.normal.dot(ga.tangent).abs() < 1.0e-9, "ground normal not orthogonal at s={s}");
+        if a.banking == b.banking && (ga.banking - a.banking).abs() < 1.0e-12 {
+            assert_eq!(ga.normal.y.to_bits(), a.normal.y.to_bits(), "constant bank must be bit-identical at s={s}");
+        }
+        s += 2.0;
+    }
+    assert!(raw_max > 0.006, "premise: the track's bank changes fast somewhere (max {raw_max})");
+    assert!(ground_max < 0.004, "ground bank rate {ground_max} rad/m exceeds 4 mrad/m");
 }

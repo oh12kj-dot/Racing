@@ -282,6 +282,13 @@ void ARaceSpectatorGameMode::BeginPlay()
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppSeconds="), RunSeconds);
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppPreroll="), PrerollSeconds);
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppSeed="), Seed);
+	if (Seed == 0)
+	{
+		// Not given: a different race at every launch (wall clock mixed with the cycle counter;
+		// the seed only picks the race, the sim itself stays deterministic for a given seed).
+		Seed = static_cast<uint64>(FDateTime::UtcNow().GetTicks()) ^ (FPlatformTime::Cycles64() * 0x9E3779B97F4A7C15ull);
+		Seed = (Seed & 0x7FFFFFFFFFFFFFFFull) | 1ull;
+	}
 	uint32 Preset = DefaultPreset, Mixed = 1, FollowGap = 1, Laps = DefaultLaps;
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppPreset="), Preset);
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppMixed="), Mixed);
@@ -516,6 +523,11 @@ void ARaceSpectatorGameMode::ApplyLiveries()
 				}
 				UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(bNumberBody ? NumberPaint : Base, Comp);
 				Mid->SetVectorParameterValue(LiveryParam, bBody ? Body : Accent);
+				// Suppress the grazing-angle Fresnel term on paint too: the
+				// long-lens trackside camera blew out to white at distance
+				// (docs/vehicle-visual-upgrade.md 3.1). No-op if the parent
+				// glTF material has no SpecularFactor parameter.
+				Mid->SetScalarParameterValue(TEXT("SpecularFactor"), 0.05f);
 				if (bNumberBody)
 				{
 					CopyPaintScalar(*Base, *Mid, TEXT("MetallicFactor"), bBody ? 0.30f : 0.0f);

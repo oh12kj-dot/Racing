@@ -66,7 +66,7 @@ impl GroundProbe for TrackGround<'_> {
         let mut drop = 0.0;
         // 上限 4 回。発散経路は無いが、未収束でも必ず終了させる。
         for _ in 0..4 {
-            let frame = self.track.frame_at(coord.s);
+            let frame = self.track.ground_frame_at(coord.s);
             let n = frame.normal;
             // 法線がほぼ水平だと鉛直線と交わらない（数値的にも発散する）。
             if n.y.abs() < 1.0e-6 {
@@ -91,7 +91,7 @@ impl GroundProbe for TrackGround<'_> {
         // 探索は鉛直方向（FlatGround と同じ規約）。路面下でも接地扱いにする。
         let point = guess;
         // surface_at / normal は収束後の coord.s の frame から取る。
-        let frame = self.track.frame_at(coord.s);
+        let frame = self.track.ground_frame_at(coord.s);
 
         // 種別ではなく物理量を渡す。SurfaceKind::properties() から詰め替える。
         let props = self.track.surface_at(coord).properties();

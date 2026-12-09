@@ -148,6 +148,9 @@ pub const UNLIMITED_LAPS: u32 = 1_000_000;
 /// APP1: a real starting grid's distance between successive positions [m] (formula1.com: each
 /// car 8 m ahead of the next, staggered two-wide).
 pub const REAL_GRID_POSITION_M: f64 = 8.0;
+/// Qualifying noise on a driver's pace score (pace spans 0.4..0.9): the seeded grid is the drivers sorted by
+/// `pace + N(0, this)` (`Pb2Config::seeded_field`).
+pub const QUALI_NOISE: f64 = 0.06;
 
 /// Line crossings a car makes before its first racing lap: every grid slot is behind the
 /// start/finish line (sim-race grid N4), so the launch crosses it once and `laps_completed`
@@ -168,6 +171,27 @@ fn race_config(total_laps: u32) -> RaceConfig {
         retire_stall_ticks: 3600,
         retire_stall_ds: 0.5,
     }
+}
+
+/// The race's drivers (`Pb2Config::seeded_field`): each one's form jittered from the seed, then sorted into
+/// the grid by `pace + N(0, QUALI_NOISE)`, best first (index = grid slot = car number - 1).
+fn seeded_field(race: &Rng, models: Vec<DriverModel>) -> Vec<DriverModel> {
+    let mut g = race.derive("field");
+    let mut scored: Vec<(f64, DriverModel)> = models
+        .into_iter()
+        .map(|mut m| {
+            let mut jit = |v: f64, sd: f64, lo: f64, hi: f64| (v + g.normal(0.0, sd)).clamp(lo, hi);
+            m.pace = jit(m.pace, 0.03, 0.4, 0.9);
+            m.aggression = jit(m.aggression, 0.06, 0.1, 0.9);
+            m.risk_tolerance = jit(m.risk_tolerance, 0.06, 0.1, 0.9);
+            m.consistency = jit(m.consistency, 0.04, 0.5, 1.0);
+            m.error_rate = jit(m.error_rate, 0.02, 0.0, 0.2);
+            let quali = m.pace + g.normal(0.0, QUALI_NOISE);
+            (quali, m)
+        })
+        .collect();
+    scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+    scored.into_iter().map(|(_, m)| m).collect()
 }
 
 /// `grid_spawn.rs::varied_models(0xB2, 24)`, the abilities of Stage C (values verbatim).
@@ -607,6 +631,12 @@ pub struct Pb2Config {
     /// APP1 launch driver changes (`World::set_start_lanes`: the first path starts at the car's
     /// actual offset, the time gap ramps in after the start). Off: bit-identical.
     pub start_lanes: bool,
+    /// APP1 (user 2026-12-09): the field differs per race seed. Each driver gets a seeded "form"
+    /// (small jitter on pace, aggression, risk tolerance, consistency and error rate), and the drivers
+    /// are sorted by `pace + qualifying noise` into the grid, so car number `i + 1` always starts in
+    /// slot `i` (the pole sitter is car 1) while who sits in it varies. Off: the fixed drivers in
+    /// fixed slots, bit-identical.
+    pub seeded_field: bool,
     /// APP1 fix I (incident flags): a spun, unretired car in REJOIN with its centre inside the
     /// track limits is a known hazard to the others (`World::set_track_incidents`).
     /// Off: bit-identical.
@@ -643,6 +673,7 @@ impl Default for Pb2Config {
             start_lanes: false,
             incident_flags: false,
             start_yield_crossing: false,
+            seeded_field: false,
         }
     }
 }
@@ -679,6 +710,7 @@ impl Pb2Config {
             start_lanes: false,
             incident_flags: false,
             start_yield_crossing: false,
+            seeded_field: false,
         }
     }
 
@@ -694,6 +726,7 @@ impl Pb2Config {
             start_lanes: true,
             incident_flags: true,
             start_yield_crossing: false, // Y1 failed (2026-12-09); Y1' under evaluation
+            seeded_field: true,
             ..Self::pb2_current(mixed)
         }
     }
@@ -936,9 +969,13 @@ impl RaceSession {
                 .map_err(SessionError::Grid)?
             }
         };
-        let models = abilities();
+        let mut models = abilities();
         let race = Rng::from_seed(seed);
-        for (i, coord) in coords.iter().enumerate() {
+        if config.seeded_field {
+            models = seeded_field(&race, models);
+        }
+        for i in 0..coords.len() {
+            let coord = &coords[i];
             let vid = VehicleId(i);
             let rng = sim_core::rng::driver_rng(&race, vid);
             let car_params = if config.mixed {

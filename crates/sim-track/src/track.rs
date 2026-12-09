@@ -100,6 +100,10 @@ pub struct Track {
     frame_lateral: Vec<Vec3>,
     frame_curvature: Vec<f64>,
     frame_banking: Vec<f64>,
+    /// Ground-only bank smoothing (user 2026-12-09, a step in the bank launched the cars): the
+    /// moving average of `frame_banking` over [`Self::GROUND_BANK_WINDOW_M`] minus the raw value, 0.0
+    /// where it is negligible. Used by [`Track::ground_frame_at`] only; `frame_at` is unchanged.
+    frame_bank_delta: Vec<f64>,
     frame_camber: Vec<f64>,
     frame_width_left: Vec<f64>,
     frame_width_right: Vec<f64>,
@@ -110,6 +114,8 @@ pub struct Track {
 impl Track {
     /// フレームテーブルのサンプル間隔 [m]。
     pub const FRAME_SPACING_M: f64 = 0.5;
+    /// Length of the moving average that smooths the bank for the ground surface [m].
+    pub const GROUND_BANK_WINDOW_M: f64 = 60.0;
 
     /// 定義から構築する。フレームテーブルを事前計算する。
     pub fn build(def: &TrackDefinition) -> Result<Track, TrackError> {
@@ -217,6 +223,8 @@ impl Track {
             frame_width_right.push(sec.width_right);
         }
 
+        let frame_bank_delta = smoothed_bank_delta(&frame_banking, closed, spacing);
+
         Ok(Track {
             name: def.name.clone(),
             closed,
@@ -232,6 +240,7 @@ impl Track {
             frame_lateral,
             frame_curvature,
             frame_banking,
+            frame_bank_delta,
             frame_camber,
             frame_width_left,
             frame_width_right,
@@ -349,6 +358,26 @@ impl Track {
             width_left,
             width_right,
         }
+    }
+
+    /// The frame the ground surface uses at `s`: [`Track::frame_at`] with the bank replaced by its
+    /// moving average over [`Self::GROUND_BANK_WINDOW_M`], so a bank that changes within a few
+    /// metres does not tilt the road under the wheels faster than the car can follow (it
+    /// launched the cars at the corner exits). Bitwise equal to `frame_at` wherever the bank is
+    /// constant over the window.
+    pub fn ground_frame_at(&self, s: f64) -> TrackFrame {
+        let mut frame = self.frame_at(s);
+        let s = self.wrap_s(s);
+        let (i, j, f) = self.frame_bracket(s);
+        let delta = lerp(self.frame_bank_delta[i], self.frame_bank_delta[j], f);
+        if delta != 0.0 {
+            let rot = Quat::from_axis_angle(frame.tangent, delta);
+            let lateral = rot.rotate_vec3(frame.lateral).normalize();
+            frame.lateral = lateral;
+            frame.normal = frame.tangent.cross(lateral);
+            frame.banking += delta;
+        }
+        frame
     }
 
     /// `(frame_at(s).position, frame_at(s).tangent)`, bit for bit, without the rest of the
@@ -503,6 +532,36 @@ impl Track {
     pub fn start_finish_s(&self) -> f64 {
         self.start_finish_s
     }
+}
+
+/// `moving_average(bank, window) - bank` per frame (the ground's bank smoothing), `0.0` where the
+/// difference is below `1e-9` rad so that flat or constant-bank stretches stay bit-identical.
+fn smoothed_bank_delta(bank: &[f64], closed: bool, spacing: f64) -> Vec<f64> {
+    let n = bank.len();
+    let half = (Track::GROUND_BANK_WINDOW_M / spacing / 2.0).round() as isize;
+    // A closed track repeats frame 0 as the last frame: average over the unique frames.
+    let m = if closed && n > 1 { n - 1 } else { n } as isize;
+    let mut out = vec![0.0; n];
+    if bank.iter().all(|b| *b == bank[0]) {
+        return out;
+    }
+    for i in 0..n {
+        let mut sum = 0.0;
+        let mut cnt = 0.0;
+        for k in -half..=half {
+            let idx = i as isize + k;
+            let idx = if closed {
+                idx.rem_euclid(m)
+            } else {
+                idx.clamp(0, m - 1)
+            };
+            sum += bank[idx as usize];
+            cnt += 1.0;
+        }
+        let d = sum / cnt - bank[i];
+        out[i] = if d.abs() < 1.0e-9 { 0.0 } else { d };
+    }
+    out
 }
 
 #[cfg(test)]

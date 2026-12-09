@@ -1,5 +1,5 @@
 //! APP1 M4: dumps the track's own geometry frames for the UE app's road mesh, so the drawn
-//! surface is exactly the surface the cars drive on (`frame_at` interpolates linearly between
+//! surface is exactly the surface the cars drive on (`ground_frame_at`, the ground surface, interpolates linearly between
 //! these stations). Rendering-side data only; the sim never reads it.
 //!
 //! cargo run --release -p sim-track --example track_frames -- assets/tracks/aoyama_ring.track.json assets/tracks/aoyama_ring.frames.json
@@ -23,7 +23,7 @@ fn main() {
         track.start_finish_s()
     );
     for (i, s) in knots.iter().enumerate() {
-        let f = track.frame_at(*s);
+        let f = track.ground_frame_at(*s);
         let _ = write!(
             out,
             "[{:.6},{:.6},{:.6},{:.6},{:.9},{:.9},{:.9},{:.9},{:.9},{:.9},{:.4},{:.4},{:.9}]{}\n",

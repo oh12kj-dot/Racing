@@ -53,6 +53,7 @@ fn main() {
         "control" => Pb2Config::app(true, 5),
         "off" => Pb2Config { start_lanes: false, real_grid: false, incident_flags: false, start_yield_crossing: false, ..Pb2Config::app(true, 5) },
         "y1" => Pb2Config::app(true, 5),
+        "noshuf" => Pb2Config { start_lanes: true, seeded_field: false, ..Pb2Config::app(true, 5) },
         _ => Pb2Config { start_lanes: true, start_yield_crossing: false, ..Pb2Config::app(true, 5) },
     };
     println!("cfg {cfg}");
