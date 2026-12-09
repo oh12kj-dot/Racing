@@ -461,6 +461,12 @@ namespace
 		{FColor(0xC9, 0xA2, 0x27), FColor(0x14, 0x14, 0x16)}, {FColor(0xA3, 0x1F, 0x6B), FColor(0x26, 0xA6, 0xD9)},
 	};
 	constexpr TCHAR LiveryParam[] = TEXT("BaseColorFactor"); // glTF-imported material instances
+
+	void CopyPaintScalar(UMaterialInterface& Base, UMaterialInstanceDynamic& MID, FName Name, float Default)
+	{
+		Base.GetScalarParameterValue(FMaterialParameterInfo(Name), Default);
+		MID.SetScalarParameterValue(Name, Default);
+	}
 }
 
 void ARaceSpectatorGameMode::ApplyLiveries()
@@ -470,7 +476,10 @@ void ARaceSpectatorGameMode::ApplyLiveries()
 		return;
 	}
 	HudModel->CarColors.Init(FLinearColor::Transparent, SimMaxCars);
+	UMaterialInterface* NumberPaint = LoadObject<UMaterialInterface>(nullptr,
+		TEXT("/Game/Spike/Materials/M_RaceNumber.M_RaceNumber"), nullptr, LOAD_NoWarn);
 	int32 Painted = 0;
+	int32 Numbered = 0;
 	for (int32 Car = 0; Car < CarActors.Num(); ++Car)
 	{
 		const FLivery& L = Liveries[Car % UE_ARRAY_COUNT(Liveries)];
@@ -487,6 +496,11 @@ void ARaceSpectatorGameMode::ApplyLiveries()
 				continue;
 			}
 			const TArray<FStaticMaterial>& Slots = Mesh->GetStaticMaterials();
+			const bool bNumberBody = NumberPaint && Mesh->GetFName() == TEXT("body")
+				&& Slots.ContainsByPredicate([](const FStaticMaterial& Slot)
+				{
+					return Slot.MaterialSlotName == TEXT("M_GridAccent");
+				});
 			for (int32 Slot = 0; Slot < Slots.Num(); ++Slot)
 			{
 				const FName Name = Slots[Slot].MaterialSlotName;
@@ -500,14 +514,24 @@ void ARaceSpectatorGameMode::ApplyLiveries()
 				{
 					continue;
 				}
-				UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(Base, Comp);
+				UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(bNumberBody ? NumberPaint : Base, Comp);
 				Mid->SetVectorParameterValue(LiveryParam, bBody ? Body : Accent);
+				if (bNumberBody)
+				{
+					CopyPaintScalar(*Base, *Mid, TEXT("MetallicFactor"), bBody ? 0.30f : 0.0f);
+					CopyPaintScalar(*Base, *Mid, TEXT("RoughnessFactor"), bBody ? 0.29f : 0.31f);
+					CopyPaintScalar(*Base, *Mid, TEXT("ClearCoatFactor"), bBody ? 0.45f : 0.40f);
+					CopyPaintScalar(*Base, *Mid, TEXT("ClearCoatRoughnessFactor"), 0.0f);
+					Mid->SetScalarParameterValue(TEXT("LiveryNumber"), Car + 1);
+					Mid->SetVectorParameterValue(TEXT("LiveryTrim"), Accent);
+					Numbered += bBody ? 1 : 0;
+				}
 				Comp->SetMaterial(Slot, Mid);
 				++Painted;
 			}
 		}
 	}
-	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP liveries slots=%d"), Painted);
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP liveries slots=%d numbered=%d"), Painted, Numbered);
 }
 
 void ARaceSpectatorGameMode::Tick(float DeltaSeconds)

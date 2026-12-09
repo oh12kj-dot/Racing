@@ -39,6 +39,7 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(__file__))
 from import_vehicle import GRID_MODELS
+from build_livery import build_livery_material
 
 LEVEL_PACKAGE = "/Game/Spike/Maps/L_Spike"
 
@@ -889,6 +890,7 @@ def main() -> int:
         log.run("broadcast_camera", lambda: _step_broadcast_camera(unreal))
         log.run("player_start", lambda: _step_player_start(unreal))
         log.run("materials", lambda: _step_materials(unreal))
+        log.run("race_number_material", lambda: build_livery_material(unreal))
         # Save last so every actor spawned above is persisted into the .umap.
         log.run("save_level", lambda: _step_save_level(unreal))
 
