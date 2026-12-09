@@ -6,6 +6,8 @@
 ## 再開点
 
 **スタートと事故の修正（2026-12-09、[結果](docs/app1-results.md#スタートと事故の修正2026-12-09ユーザー依頼)）:** `Pb2Config::app` で `real_grid`（8 m グリッド）・`start_lanes`（S10b: ラインに沿う 2 列のレーン、横に車がいないときだけ合流、1 周目末で引き継ぎ）・`incident_flags` を有効化。sim-ffi に `SIM_PRESET_APP = 2`、UE の既定プリセットを変更、HUD に HELP ボタン（H）。P1・P2・P4・P4b・P5・P6 は 5 seed 合格。**P3（後方車がターン1入口で約 35→15 m/s）と修正 I の I1（停止時間 3.0→2.4 s、旧設定の再現）は不合格のままユーザーが受け入れ**、改善は後続タスク「1 周目の密集」（TODO）。Opus 監査 APPROVED WITH NOTES（F1 修正済み）。不採用: S5〜S9、S10、S10a、S10d、S10e。未特定: 端に寄ったレーンで、目標速度より下の層でブレーキを踏む原因（seed 27 の車 3、s 248〜304、`p3_diag`）。
+配布版 `dist/RaceSpectator` は、GT 車の見た目を持つ分離プロジェクトの Content にこの修正のソースと DLL を入れて作った（`build/startfix-20261209`、本番 UE Content は GT 車未反映のため `package_app.ps1` の版は使わない）。旧版は `dist/RaceSpectator-before-startfix-20261209`。Shipping の実画面で停止グリッド・2 列の発進・HELP 開閉を確認（`build/startfix-20261209/shots/`）。
+**既知の不具合（以前から）:** グリッドはスタートラインの後ろ（N4）にあり、最初の通過で `laps_completed` が 1 になる。終了判定もタワーの LAP もこれを数えるので、「5 周」は実際は 4 周＋スタート直後の区間（`-SimAppLaps=1` では約 6 秒で先頭がチェッカー）。順位 `(laps, s)` はこの数え方で正しいので、直すなら終了判定と表示側（TODO）。
 
 **車輪周辺の残像・ちらつき軽減（2026-12-09）:** 走行中の車輪下の尾はモーションブラーを無効化して軽減。TSR は維持。加えて架空 GT 車3種のリムをサテン仕上げ、タイヤをマットにし、白い粒と強い反射を抑えた。隔離 Shipping の実画面で停止・走行とスポーク回転を確認し、`dist/RaceSpectator` に反映。リム中央には弱い粒が残る。モーションブラーは画面全体で無効。証拠: `build/spectator-grid-20261208/build/ue/wheel-no-motion-blur/wheel-residue-comparison.png` と `build/spectator-grid-20261208/build/ue/rim-alias-study/shipping-wheel-comparison.png`。配布版の実走行は52秒まで確認、完走待ちの別試験はタイムアウト。既存 Blender テストは9件合格、残りの環境プローブは Blender 5.2 固定に対し実機5.3で失敗。変更前の配布版は `dist/RaceSpectator-before-no-blur-20261209`、ブラーのみ無効化した版は `dist/RaceSpectator-before-matte-wheels-20261209`。本番 UE Content は未更新。
 
