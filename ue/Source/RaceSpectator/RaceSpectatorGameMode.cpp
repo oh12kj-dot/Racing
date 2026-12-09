@@ -38,8 +38,9 @@
 namespace
 {
 	constexpr uint32 RaceArm = SIM_ARM_ALL; // accepted race wiring (same as G0)
-	// The app's race (PLAN APP1, user decision 2026-12-08): pb2_current + following-gap fix (both), 5 laps.
-	constexpr uint32 DefaultPreset = SIM_PRESET_PB2_CURRENT;
+	// The app's race (PLAN APP1, user decisions 2026-12-08/09): Pb2Config::app — pb2_current + following-gap fix
+	// (both), real 8 m grid, two-wide start lanes (S10b), incident flags; 5 laps.
+	constexpr uint32 DefaultPreset = SIM_PRESET_APP;
 	constexpr uint32 DefaultLaps = 5;
 	// Recording cap when running without -SimAppSeconds: 15 min of race (~0.5 GB, PLAN APP1 §1-3).
 	constexpr double MaxRaceSeconds = 15.0 * 60.0;
@@ -725,6 +726,7 @@ void ARaceSpectatorGameMode::CreateHud()
 	HudActions->GoLive = [this]() { GoLive(); };
 	HudActions->NextPass = [this]() { NextPass(); };
 	HudActions->SelectCar = [this](int32 Car) { SelectCar(Car); };
+	HudActions->ToggleHelp = [this]() { ToggleHelp(); };
 	SAssignNew(Hud, SRaceHud, HudModel, HudActions);
 	GEngine->GameViewport->AddViewportWidgetContent(Hud.ToSharedRef(), 10);
 	UpdateHud();
@@ -754,6 +756,7 @@ void ARaceSpectatorGameMode::BindKeys()
 	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ARaceSpectatorGameMode::Quit);
 	InputComponent->BindKey(EKeys::C, IE_Pressed, this, &ARaceSpectatorGameMode::KeyCamera);
 	InputComponent->BindKey(EKeys::A, IE_Pressed, this, &ARaceSpectatorGameMode::KeyAuto);
+	InputComponent->BindKey(EKeys::H, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleHelp);
 	InputComponent->BindKey(EKeys::Zero, IE_Pressed, this, &ARaceSpectatorGameMode::KeyD0);
 	InputComponent->BindKey(EKeys::One, IE_Pressed, this, &ARaceSpectatorGameMode::KeyD1);
 	InputComponent->BindKey(EKeys::Two, IE_Pressed, this, &ARaceSpectatorGameMode::KeyD2);
@@ -1596,6 +1599,12 @@ void ARaceSpectatorGameMode::KeyCamera()
 	const ECamKind Next = K == ECamKind::Trackside ? ECamKind::Chase : K == ECamKind::Chase ? ECamKind::Onboard : ECamKind::Trackside;
 	Director.SetManual(INDEX_NONE, Next, PlaySeconds);
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op camera kind=%s car=%d"), CamKindName(Next), Director.Shot().Car);
+}
+
+void ARaceSpectatorGameMode::ToggleHelp()
+{
+	HudModel->bShowHelp = !HudModel->bShowHelp;
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op help=%d"), HudModel->bShowHelp ? 1 : 0);
 }
 
 void ARaceSpectatorGameMode::KeyAuto()

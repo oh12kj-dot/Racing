@@ -65,7 +65,7 @@ pub use engagement::{
 };
 pub use grip_belief::{CompoundBrief, DEG_PER_LAP_NOMINAL};
 pub use interaction::{GapLaw, Interaction, Lead};
-pub use lateral::{LateralPath, PathOwner, SettlingPath};
+pub use lateral::{LaneMerge, LanePath, LateralPath, PathOwner, SettlingPath};
 pub use model::{DriverModel, DriverModelError, DriverState};
 pub use ownership::{apex_station, own_correction_m, own_sigma_m, MeetDbg, OwnPlan, OwnTelemetry, Ownership, DBG_STEPS, K_C};
 pub use perception::{NeighbourTruth, PerceivedCar, PerceivedGap, PerceivedSelf, Perception};

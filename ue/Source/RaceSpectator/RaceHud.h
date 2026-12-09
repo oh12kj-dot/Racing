@@ -33,6 +33,7 @@ struct FHudModel
 	float Speed = 1.f;
 	bool bPaused = false;
 	bool bAtLive = false;
+	bool bShowHelp = false; // controls panel, toggled by the HELP button or H
 
 	FHudModel() { Rows.SetNum(MaxRows); }
 };
@@ -47,6 +48,7 @@ struct FHudActions
 	TFunction<void()> GoLive;
 	TFunction<void()> NextPass;
 	TFunction<void(int32)> SelectCar; // car id, from a click on a tower row
+	TFunction<void()> ToggleHelp;
 };
 
 /**
@@ -64,6 +66,7 @@ public:
 private:
 	TSharedRef<SWidget> MakeTower();
 	TSharedRef<SWidget> MakeBar();
+	TSharedRef<SWidget> MakeHelp();
 	TSharedRef<SWidget> MakeButton(const FString& Label, TFunction<void()> OnClick, TAttribute<FSlateColor> Color);
 
 	TSharedPtr<FHudModel> Model;

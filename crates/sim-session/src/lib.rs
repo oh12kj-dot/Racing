@@ -145,6 +145,10 @@ pub const UNLIMITED_LAPS: u32 = 1_000_000;
 /// `pb2_scratch/runner.rs::race_config`, with the race length (`total_laps`; the runner's is
 /// [`UNLIMITED_LAPS`]). When the leader completes `total_laps` the race control goes to
 /// `Finished`: every car keeps running (none is held), blue flags and the pass observation stop.
+/// APP1: a real starting grid's distance between successive positions [m] (formula1.com: each
+/// car 8 m ahead of the next, staggered two-wide).
+pub const REAL_GRID_POSITION_M: f64 = 8.0;
+
 fn race_config(total_laps: u32) -> RaceConfig {
     RaceConfig {
         sim_dt: sim_core::SIM_DT,
@@ -585,6 +589,17 @@ pub struct Pb2Config {
     pub follow_gap_geom: bool,
     /// The race length in laps ([`UNLIMITED_LAPS`]: the runner's, no finish).
     pub total_laps: u32,
+    /// APP1 (user decision 2026-12-08): the standing grid at real spacing, successive positions
+    /// [`REAL_GRID_POSITION_M`] apart (twice that within a column). Off: the 2-car-length
+    /// grid, bit-identical.
+    pub real_grid: bool,
+    /// APP1 launch driver changes (`World::set_start_lanes`: the first path starts at the car's
+    /// actual offset, the time gap ramps in after the start). Off: bit-identical.
+    pub start_lanes: bool,
+    /// APP1 fix I (incident flags): a spun, unretired car in REJOIN with its centre inside the
+    /// track limits is a known hazard to the others (`World::set_track_incidents`).
+    /// Off: bit-identical.
+    pub incident_flags: bool,
 }
 
 impl Default for Pb2Config {
@@ -610,6 +625,9 @@ impl Default for Pb2Config {
             follow_gap_dr: false,
             follow_gap_geom: false,
             total_laps: UNLIMITED_LAPS,
+            real_grid: false,
+            start_lanes: false,
+            incident_flags: false,
         }
     }
 }
@@ -642,16 +660,23 @@ impl Pb2Config {
             follow_gap_dr: false,
             follow_gap_geom: false,
             total_laps: UNLIMITED_LAPS,
+            real_grid: false,
+            start_lanes: false,
+            incident_flags: false,
         }
     }
 
     /// The APP1 spectator app's race (PLAN APP1, user decision 2026-12-08): [`Self::pb2_current`]
-    /// with the following-gap fix on (both C-d1 and C-d2) and `total_laps` laps.
+    /// with the following-gap fix on (both C-d1 and C-d2), `total_laps` laps, and the APP1 start and
+    /// incident fixes (real 8 m grid, S10b two-wide start lanes, incident flags; user 2026-12-09).
     pub fn app(mixed: bool, total_laps: u32) -> Self {
         Pb2Config {
             follow_gap_dr: true,
             follow_gap_geom: true,
             total_laps,
+            real_grid: true,
+            start_lanes: true,
+            incident_flags: true,
             ..Self::pb2_current(mixed)
         }
     }
@@ -711,6 +736,9 @@ impl Pb2Config {
         if self.follow_gap_dr || self.follow_gap_geom {
             world.set_follow_gap_fix(self.follow_gap_dr, self.follow_gap_geom);
         }
+        if self.start_lanes {
+            world.set_start_lanes(true);
+        }
     }
 }
 
@@ -764,6 +792,8 @@ pub struct RaceSession {
     decision_prev: Vec<&'static str>,
     /// Read-only: the completed passes so far.
     passes: Vec<PassEvent>,
+    /// [`Pb2Config::incident_flags`].
+    incident_flags: bool,
 }
 
 impl RaceSession {
@@ -867,13 +897,24 @@ impl RaceSession {
                 d_lat: GRID_D_LAT_M,
                 start_finish_s: track.start_finish_s(),
             };
-            build_grid(
-                track,
-                spec,
-                |s| trajectory.t_at(s),
-                |s| corridor.white_bounds(s),
-            )
-            .map_err(SessionError::Grid)?
+            if config.real_grid {
+                sim_race::build_grid_with_row_spacing(
+                    track,
+                    spec,
+                    Some(2.0 * REAL_GRID_POSITION_M),
+                    |s| trajectory.t_at(s),
+                    |s| corridor.white_bounds(s),
+                )
+                .map_err(SessionError::Grid)?
+            } else {
+                build_grid(
+                    track,
+                    spec,
+                    |s| trajectory.t_at(s),
+                    |s| corridor.white_bounds(s),
+                )
+                .map_err(SessionError::Grid)?
+            }
         };
         let models = abilities();
         let race = Rng::from_seed(seed);
@@ -948,6 +989,7 @@ impl RaceSession {
             last_hazards: [false; CARS],
             decision_prev: vec![""; CARS],
             passes: Vec::new(),
+            incident_flags: config.incident_flags,
         })
     }
 
@@ -1040,6 +1082,10 @@ impl RaceSession {
         let hazards = self.update_track_hazards(tick);
         self.world.set_track_hazards(&hazards);
         self.last_hazards = hazards;
+        if self.incident_flags {
+            let incidents = self.track_incidents();
+            self.world.set_track_incidents(&incidents);
+        }
         let overrides: Vec<Option<ControlInput>> = (0..CARS)
             .map(|i| {
                 (self.rc.is_held(i) && !(self.hazard_latched[i] && self.hold_start[i].is_none()))
@@ -1110,6 +1156,21 @@ impl RaceSession {
             *flag = true;
         }
         hazards
+    }
+
+    /// APP1 fix I: per car, running (not retired, not withdrawn), its REJOIN active and its
+    /// centre inside the track limits. Read-only.
+    pub fn track_incidents(&self) -> [bool; CARS] {
+        let mut out = [false; CARS];
+        for (i, flag) in out.iter_mut().enumerate() {
+            let id = VehicleId(i);
+            if self.rc.is_retired(i) || self.world.is_withdrawn(id) {
+                continue;
+            }
+            let rejoin = self.world.driver(id).is_some_and(|d| d.rejoin_status().0);
+            *flag = rejoin && self.on_track(i);
+        }
+        out
     }
 
     /// Whether car `i`'s centre is inside the track limits of its racing line's corridor.

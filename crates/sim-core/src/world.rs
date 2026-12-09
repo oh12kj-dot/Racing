@@ -316,6 +316,8 @@ pub struct World {
     own_cf: bool,
     /// Safety bound contract C-d1/C-d2: see [`World::set_follow_gap_fix`].
     follow_gap_fix: (bool, bool),
+    /// APP1 fix S: see [`World::set_start_lanes`].
+    start_lanes: bool,
     /// Contract OV1: see [`World::set_overlap_track`].
     overlap_track: bool,
     /// Contract AF1: see [`World::set_abort_feasible`].
@@ -347,6 +349,12 @@ pub struct World {
     /// yellow-flag zone; `docs/stopped-car-on-track.md` 4.1). Passed unchanged to every Driver;
     /// the core does not interpret it. Empty (the default) means no flag.
     track_hazards: Vec<bool>,
+    /// Per-car track incident flags (APP1 fix I, `World::set_track_incidents`): a spun, unretired
+    /// car standing in the track limits. Every Driver except the incident car's own sees it as a
+    /// flagged car (merged into its `track_hazards`); the incident car's own entry stays the race
+    /// control flag, so it does not start the retire-and-park routine. Empty (the default): the
+    /// Drivers get `track_hazards` unchanged, bit for bit.
+    track_incidents: Vec<bool>,
     /// `vehicles`-parallel. Fits seen and the lap of the last fit (dash `stint_laps`).
     tyre_fit: Vec<(u32, u32)>,
     tick: u64,
@@ -406,6 +414,7 @@ impl World {
             own_pred_fix: (false, false),
             own_cf: false,
             follow_gap_fix: (false, false),
+            start_lanes: false,
             overlap_track: false,
             abort_feasible: false,
             consumables: None,
@@ -419,6 +428,7 @@ impl World {
             #[cfg(feature = "test-hooks")]
             blind_for_tests: Vec::new(),
             track_hazards: Vec::new(),
+            track_incidents: Vec::new(),
             tyre_fit: Vec::new(),
             tick: 0,
             sim_tick: 0,
@@ -781,6 +791,18 @@ impl World {
         self.track_hazards.extend_from_slice(flags);
     }
 
+    /// Replaces the per-car track incident flags (APP1 fix I; indexed by `VehicleId`, empty means
+    /// none). For every Driver but car `c`'s own, a set `incidents[c]` reads as a set
+    /// `track_hazards[c]`: the others treat the car as a known hazard (yellow zone, flagged
+    /// Avoidance, pass by eye). Car `c`'s own Driver sees only the race control flag. With no
+    /// incident set the observation is exactly `track_hazards`. Changes no vehicle state.
+    pub fn set_track_incidents(&mut self, flags: &[bool]) {
+        self.track_incidents.clear();
+        if flags.iter().any(|&f| f) {
+            self.track_incidents.extend_from_slice(flags);
+        }
+    }
+
     /// 空力ウェイク（TASK-4-6）を計算するか。**既定 `true`**。`false` は
     /// 回帰試験・比較用に明示する（struct 定義の doc 参照）。
     pub fn set_aero_wake_enabled(&mut self, enabled: bool) {
@@ -1022,6 +1044,16 @@ impl World {
         self.follow_gap_fix = (dr, geom);
         for d in self.drivers.iter_mut().flatten() {
             d.set_follow_gap_fix(dr, geom);
+        }
+    }
+
+    /// APP1 fix S (`Driver::set_start_lanes`): each car holds its grid lane and follows at the
+    /// minimum gap from the start until near the first corner. Default off (bitwise); set before
+    /// the first step (applies to existing and later drivers).
+    pub fn set_start_lanes(&mut self, on: bool) {
+        self.start_lanes = on;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_start_lanes(on);
         }
     }
 
@@ -1377,6 +1409,9 @@ impl World {
             d.set_own_pred_fix(self.own_pred_fix.0, self.own_pred_fix.1);
             d.set_own_cf(self.own_cf);
             d.set_follow_gap_fix(self.follow_gap_fix.0, self.follow_gap_fix.1);
+            if self.start_lanes {
+                d.set_start_lanes(true);
+            }
             d.set_overlap_track(self.overlap_track);
             d.set_abort_feasible(self.abort_feasible);
         }
@@ -1651,6 +1686,7 @@ impl World {
                 last_aero_wakes,
                 blue_flags,
                 track_hazards,
+                track_incidents,
                 sim_tick,
                 dash_held,
                 families,
@@ -1689,6 +1725,7 @@ impl World {
             );
             let (neighbours, laps_scratch) = (&neighbours, &laps_scratch);
             let track_hazards: &[bool] = track_hazards;
+            let track_incidents: &[bool] = track_incidents;
 
             // One car's Driver phase. Reads only the shared tick-start data above and writes only
             // `driver_slot`, so the serial loop and the pool give the same bits
@@ -1731,6 +1768,22 @@ impl World {
                                 &unseen
                             } else {
                                 neighbours
+                            };
+                            // APP1 fix I: another car's incident reads as its hazard flag;
+                            // the ego's own entry stays race control's.
+                            let merged: Vec<bool>;
+                            let track_hazards = if track_incidents.is_empty() {
+                                track_hazards
+                            } else {
+                                let n = track_hazards.len().max(track_incidents.len());
+                                merged = (0..n)
+                                    .map(|c| {
+                                        track_hazards.get(c).copied().unwrap_or(false)
+                                            || (c != i
+                                                && track_incidents.get(c).copied().unwrap_or(false))
+                                    })
+                                    .collect();
+                                &merged
                             };
                             let obs = DriverObservation {
                                 sim_tick: *sim_tick,

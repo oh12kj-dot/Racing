@@ -76,6 +76,10 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
 		[
 			MakeBar()
 		]
+		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+		[
+			MakeHelp()
+		]
 	];
 }
 
@@ -208,6 +212,11 @@ TSharedRef<SWidget> SRaceHud::MakeBar()
 			return FSlateColor(M->bAtLive ? FLinearColor(0.7f, 0.08f, 0.08f, 1.f) : FLinearColor(0.25f, 0.25f, 0.25f, 1.f));
 		})));
 	Add(MakeButton(TEXT("NEXT PASS"), [A]() { A->NextPass(); }, Plain));
+	Add(MakeButton(TEXT("HELP"), [A]() { if (A->ToggleHelp) { A->ToggleHelp(); } },
+		TAttribute<FSlateColor>::CreateLambda([M]()
+		{
+			return FSlateColor(M->bShowHelp ? FLinearColor(0.7f, 0.08f, 0.08f, 1.f) : FLinearColor(0.25f, 0.25f, 0.25f, 1.f));
+		})));
 
 	return SNew(SBorder)
 		.BorderImage(&PanelBrush())
@@ -246,5 +255,78 @@ TSharedRef<SWidget> SRaceHud::MakeBar()
 			[
 				Buttons
 			]
+		];
+}
+
+TSharedRef<SWidget> SRaceHud::MakeHelp()
+{
+	// Same content as the package README (tools/ue_build/package_readme.txt), shown on request only.
+	static const TCHAR* Lines[][2] = {
+		{TEXT("カメラ"), nullptr},
+		{TEXT("1 2 … 数字"), TEXT("その車番を映す（2 桁は続けて押す）")},
+		{TEXT("タワーの行をクリック"), TEXT("その車を映す")},
+		{TEXT("C"), TEXT("カメラ切り替え（コース脇 → チェイス → オンボード）")},
+		{TEXT("A"), TEXT("自動の TV 中継に戻す")},
+		{TEXT("再生"), nullptr},
+		{TEXT("Space"), TEXT("一時停止 / 再開")},
+		{TEXT("← / Shift+←"), TEXT("10 秒 / 60 秒戻る")},
+		{TEXT("→"), TEXT("10 秒進む")},
+		{TEXT("↑ / ↓"), TEXT("速度を上げる / 下げる（x0.5〜x8）")},
+		{TEXT("Home"), TEXT("最初へ")},
+		{TEXT("L"), TEXT("ライブ（最新）へ")},
+		{TEXT("N"), TEXT("次の抜きへ")},
+		{TEXT("その他"), nullptr},
+		{TEXT("H"), TEXT("この説明を開く / 閉じる")},
+		{TEXT("Esc"), TEXT("終了")},
+	};
+
+	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
+	Box->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, 8.f)
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+		[
+			SNew(STextBlock).Font(Font(16, true)).ColorAndOpacity(FLinearColor::White)
+			.Text(FText::FromString(TEXT("操作説明")))
+		]
+		+ SHorizontalBox::Slot().AutoWidth()
+		[
+			MakeButton(TEXT("CLOSE"), [A = Actions]() { if (A->ToggleHelp) { A->ToggleHelp(); } },
+				FSlateColor(FLinearColor(0.25f, 0.25f, 0.25f, 1.f)))
+		]
+	];
+	for (const auto& L : Lines)
+	{
+		if (L[1] == nullptr)
+		{
+			Box->AddSlot().AutoHeight().Padding(0.f, 8.f, 0.f, 2.f)
+			[
+				SNew(STextBlock).Font(Font(12, true)).ColorAndOpacity(FocusColor).Text(FText::FromString(L[0]))
+			];
+			continue;
+		}
+		Box->AddSlot().AutoHeight().Padding(0.f, 1.f)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()
+			[
+				SNew(SBox).WidthOverride(190.f)
+				[
+					SNew(STextBlock).Font(Font(12, true)).ColorAndOpacity(TextColor).Text(FText::FromString(L[0]))
+				]
+			]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[
+				SNew(STextBlock).Font(Font(12)).ColorAndOpacity(TextColor).Text(FText::FromString(L[1]))
+			]
+		];
+	}
+
+	return SNew(SBorder)
+		.BorderImage(&PanelBrush())
+		.Padding(FMargin(20.f, 14.f))
+		.Visibility_Lambda([M = Model]() { return M->bShowHelp ? EVisibility::Visible : EVisibility::Collapsed; })
+		[
+			Box
 		];
 }

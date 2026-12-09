@@ -287,6 +287,21 @@ pub struct Driver {
     /// Safety bound contract C-d1/C-d2: `(delay, geometry)` corrections of the following gap
     /// (default off, bitwise).
     follow_gap_fix: (bool, bool),
+    /// APP1 fix S (switch, `Driver::set_start_lanes`): hold the grid lane and follow at the
+    /// minimum gap from the start until near the first corner. Default off (bitwise).
+    start_lanes: bool,
+    /// APP1 fix S4: the start, from the first update with the switch on.
+    start_phase: Option<StartPhase>,
+    /// Telemetry only (APP1 S3 D1): `(wanted t, clamped t, final target offset)` of the side
+    /// clearance on the latest update.
+    diag_side: (f64, f64, f64),
+    /// APP1 S8 telemetry: start-yield ticks and the last yield target.
+    diag_yield: (u32, Option<u32>),
+    /// APP1 S9 telemetry: ticks a wanted merge was blocked by gate (a) lead, (b) lag, (c) beside,
+    /// and ticks in tuck-in.
+    diag_gate: [u32; 4],
+    /// APP1 S9: the start-yield range has been passed (latched).
+    start_yield_over: bool,
     /// Contract AF1 (switch): the abort-feasible closing cap. Default off (bitwise).
     abort_feasible: bool,
     /// Contract AF1: the target car's perceived speed over the last ticks `(id, s_dot)`
@@ -462,6 +477,12 @@ impl Driver {
             safe_hs: None,
             safe_diag: None,
             follow_gap_fix: (false, false),
+            start_lanes: false,
+            start_phase: None,
+            diag_side: (0.0, 0.0, 0.0),
+            diag_yield: (0, None),
+            diag_gate: [0; 4],
+            start_yield_over: false,
             abort_feasible: false,
             af_hist: std::collections::VecDeque::new(),
             last_af_cap: f64::INFINITY,
@@ -718,6 +739,10 @@ impl Driver {
         // that opponent has not turned in yet (its station's reference curvature below
         // `TURN_IN_KAPPA`), the opponent's predicted overlap does not put it in path; its current
         // overlap still does. Behind the overtaking switch.
+        // APP1 fix S4: the start (the first update's tick) for the time-gap ramp.
+        if self.start_lanes && self.start_phase.is_none() {
+            self.start_phase = Some(StartPhase { t0: obs.sim_tick });
+        }
         let release_predicted = if self.tow_close {
             self.engagement.belief().and_then(|b| {
                 let target = self.engagement.target_offset().unwrap_or(obs.target_offset_m);
@@ -1054,6 +1079,11 @@ impl Driver {
                 }
             }),
         );
+        // APP1 fix S: in the start phase the following law keeps the minimum gap only (h = 0),
+        // then h ramps back to its value over START_H_RAMP_S. The safety bound is unchanged.
+        if let Some(sp) = self.start_phase.as_ref().filter(|_| self.start_lanes) {
+            law.h *= sp.h_scale(obs.sim_tick);
+        }
         // Overtaking v3 step 1 (5.5): ahead of a braking zone the Pressure gap keeps the
         // braking-onset latency.
         if let (true, Some(p), Some(lead)) =
@@ -1327,6 +1357,7 @@ impl Driver {
                     side_clamped(obs.corridor, s_p, obs.ego_half_width, clamped, target_owner);
                 (t - t_ref, owner)
             };
+            self.diag_side = (wanted, clamped, target_offset);
             if room.active {
                 // The limit bound overriding the obligation is a conflict.
                 let t_final = t_ref + target_offset;
@@ -1337,6 +1368,66 @@ impl Driver {
         };
         // 新規開始する横経路の所有者タグ（値・分岐には影響しない。TASK-4-8 B2-1）。
         self.planner.set_target_owner(target_owner);
+        if self.start_lanes {
+            // APP1 S10 (Opus 2026-12-09). A triggered lane merge starts only when nothing is beside
+            // it ([`start_merge_clear`]). The S8a yield (v >= 30) runs while the car is within
+            // 1000 m of its slot.
+            let v = perceived.speed.max(0.0);
+            let t_line = |ds: f64| obs.trajectory.t_at(obs.track.wrap_s(perceived.s + ds));
+            let clear = match self.planner.lane_merge_span(
+                obs.track,
+                obs.trajectory,
+                perceived.s,
+                perceived.t,
+                v,
+                self.model.reaction_time,
+                envelope,
+            ) {
+                None => true,
+                Some(span) => {
+                    let clear = start_merge_clear(
+                        v,
+                        obs.ego_half_length,
+                        obs.ego_half_width,
+                        span,
+                        view.relative_cars(obs.track),
+                    );
+                    if !clear && self.planner.lane_merge_wanted(obs.track, perceived.s, v) {
+                        self.diag_gate[2] += 1;
+                    }
+                    clear
+                }
+            };
+            self.planner.set_lane_gap_clear(clear);
+            // The yield range is latched off once passed (the wrapped distance would restart it
+            // after half a lap).
+            if self
+                .planner
+                .start_distance(obs.track, perceived.s)
+                .is_some_and(|x| x >= START_YIELD_RANGE_M)
+            {
+                self.start_yield_over = true;
+            }
+            let yield_cap = if !self.start_yield_over
+                && self.planner.start_distance(obs.track, perceived.s).is_some()
+            {
+                start_yield(
+                    perceived.t,
+                    v,
+                    obs.ego_half_length,
+                    obs.ego_half_width,
+                    view.relative_cars(obs.track),
+                    t_line,
+                )
+            } else {
+                None
+            };
+            if let Some((_, id)) = yield_cap {
+                self.diag_yield.0 += 1;
+                self.diag_yield.1 = Some(id);
+            }
+            self.planner.set_start_yield_cap(yield_cap.map(|(y, _)| y));
+        }
         let speed_cap = match rejoin_cmd {
             Some(c) if !c.settle => Some(yield_out.cap.map_or(c.speed_cap, |y| y.min(c.speed_cap))),
             // Settle (docs/rejoin-fix.md 3.2) sets no cap of its own.
@@ -2132,6 +2223,44 @@ impl Driver {
         self.follow_gap_fix = (dr, geom);
     }
 
+    /// APP1 fix S4 (rolling start): on its first update the planned path starts at the car's
+    /// actual offset from the line (not only above 2.5 m), and its following time gap is 0 for
+    /// [`START_H_HOLD_S`], then ramps to its value over [`START_H_RAMP_S`]. The safety bounds
+    /// are unchanged. Default off (bitwise). Set before the first update.
+    pub fn set_start_lanes(&mut self, on: bool) {
+        self.start_lanes = on;
+        self.planner.set_start_lane(on);
+    }
+
+    /// APP1 fix S2 (telemetry): `(latched ids, first update tick)`, `None` before the first
+    /// update or with the switch off.
+    pub fn side_clearance_debug(&self) -> (f64, f64, f64) {
+        self.diag_side
+    }
+
+    /// APP1 fix S6 (telemetry): the start lane's merge trigger `(x, v, reason)` and the ticks
+    /// it was held off by a car alongside.
+    pub fn lane_debug(&self) -> (Option<(f64, f64, u8)>, u32) {
+        self.planner.lane_debug()
+    }
+
+    /// APP1 fix S8 (telemetry): `(ticks the start yield was active, last yield target)`.
+    pub fn start_yield_debug(&self) -> (u32, Option<u32>) {
+        self.diag_yield
+    }
+
+    /// APP1 fix S9 (telemetry): blocked ticks by gate (a) lead, (b) lag, (c) beside, and tuck-in
+    /// ticks.
+    pub fn start_gate_debug(&self) -> [u32; 4] {
+        self.diag_gate
+    }
+
+
+    /// APP1 fix S4 (telemetry): the first update's tick.
+    pub fn start_phase(&self) -> Option<u64> {
+        self.start_phase.as_ref().map(|p| p.t0)
+    }
+
     /// Contract AF1 (`docs/overtaking-v3-realistic.md`): the abort-feasible closing cap before a
     /// committed Go. Default off (bitwise).
     pub fn set_abort_feasible(&mut self, on: bool) {
@@ -2826,5 +2955,166 @@ mod corner_mistake_switch_tests {
         d.set_corner_mistakes_enabled(false);
         assert!(!d.corner_mistake_active());
         assert!(d.cm_active.is_none());
+    }
+}
+
+/// APP1 fix S4: the following time gap is 0 for this long [s] after the first update.
+/// APP1 fix S10: the beside gate of a start-lane merge: `true` when no car (on the line or not)
+/// overlaps the absolute span `(lo, hi)` the merge sweeps, padded by both half widths and the
+/// margin, within `|ds| <= L + 0.2 v`.
+pub(crate) fn start_merge_clear(
+    v: f64,
+    half_length: f64,
+    half_width: f64,
+    span: (f64, f64),
+    mut cars: impl Iterator<Item = crate::perception::PerceivedCar>,
+) -> bool {
+    let window = 2.0 * half_length + START_T_LAG_S * v.max(0.0);
+    !cars.any(|c| {
+        let band = half_width + c.half_width + START_PAD_M;
+        c.ds.abs() <= window && c.t >= span.0 - band && c.t <= span.1 + band
+    })
+}
+
+/// APP1 fix S8/S8a: the start-phase yield of a trailing car (only at `v >= 30 m/s`), `(speed cap, car id)` of the most
+/// restrictive car ahead within `0 < ds <= L + v T_ACC + extra` that is not beside the ego and
+/// must cross the ego's lateral position to reach the line (`t_line(ds)`): it is followed at the
+/// bumper gap `L + v T_ACC` with the gap-law gain.
+pub(crate) fn start_yield(
+    ego_t: f64,
+    v: f64,
+    half_length: f64,
+    half_width: f64,
+    cars: impl Iterator<Item = crate::perception::PerceivedCar>,
+    t_line: impl Fn(f64) -> f64,
+) -> Option<(f64, u32)> {
+    // S8a: only once speed has built (the grid launch is never held).
+    if v < START_V_YIELD_MPS {
+        return None;
+    }
+    let reach = 2.0 * half_length + v.max(0.0) * START_T_ACC_S;
+    let mut out: Option<(f64, u32)> = None;
+    for c in cars {
+        if c.ds <= 0.0 || c.ds > reach + START_YIELD_EXTRA_M {
+            continue;
+        }
+        let widths = half_width + c.half_width;
+        if (c.t - ego_t).abs() <= widths {
+            continue; // beside or in path: the normal laws handle it
+        }
+        let tl = t_line(c.ds);
+        // S9: the band includes the line strip (widths + the margin).
+        let band = widths + START_PAD_M;
+        let crosses = (c.t - tl).abs() > band
+            && ego_t >= c.t.min(tl) - band
+            && ego_t <= c.t.max(tl) + band;
+        if !crosses {
+            continue;
+        }
+        let gap = c.ds - half_length - c.half_length;
+        let cap = (c.s_dot + crate::interaction::GAP_GAIN * (gap - reach)).max(0.0);
+        if out.map_or(true, |(y, _)| cap < y) {
+            out = Some((cap, c.id));
+        }
+    }
+    out
+}
+
+/// APP1 fix S8 (Opus 2026-12-09, pre-registered, not tuned): the start-phase time window [s],
+/// the lateral margin [m] and the extra yield window [m].
+const START_T_ACC_S: f64 = 0.4;
+const START_PAD_M: f64 = 0.3;
+const START_YIELD_EXTRA_M: f64 = 10.0;
+/// APP1 fix S8a (Opus 2026-12-09, pre-registered): the yield runs only at or above this speed [m/s].
+const START_V_YIELD_MPS: f64 = 30.0;
+/// APP1 fix S9/S10 (Opus 2026-12-09, pre-registered, not tuned): the beside-window time [s] and the
+/// yield range from the grid slot [m].
+const START_T_LAG_S: f64 = 0.2;
+const START_YIELD_RANGE_M: f64 = 1000.0;
+const START_H_HOLD_S: f64 = 3.0;
+/// APP1 fix S4: then it ramps to its value over this time [s].
+const START_H_RAMP_S: f64 = 7.0;
+
+/// APP1 fix S4: the start of one car.
+#[derive(Clone, Debug)]
+struct StartPhase {
+    /// The first update's tick.
+    t0: u64,
+}
+
+impl StartPhase {
+    fn h_scale(&self, tick: u64) -> f64 {
+        let age = tick.saturating_sub(self.t0) as f64 * SIM_DT;
+        ((age - START_H_HOLD_S) / START_H_RAMP_S).clamp(0.0, 1.0)
+    }
+}
+
+#[cfg(test)]
+mod start_yield_tests {
+    use super::*;
+    use crate::perception::PerceivedCar;
+
+    fn car(id: u32, ds: f64, t: f64, v: f64) -> PerceivedCar {
+        PerceivedCar {
+            id,
+            ds,
+            t,
+            s_dot: v,
+            t_dot: 0.0,
+            yaw_rel: 0.0,
+            half_length: 2.3,
+            half_width: 1.0,
+        }
+    }
+
+    /// APP1 S8: the pole ahead in the other lane must cross the trailing car's lane to reach
+    /// the line: the trailing car yields (below the pole's speed at a short gap).
+    #[test]
+    fn s8_trailing_car_yields_to_a_car_ahead_that_must_cross_its_lane() {
+        let pole = car(0, 8.0, 2.0, 40.0);
+        let y = start_yield(-2.0, 40.0, 2.3, 1.0, [pole].into_iter(), |_| -4.0);
+        let (cap, id) = y.expect("yield");
+        assert_eq!(id, 0);
+        assert!(cap < 40.0, "cap {cap}");
+    }
+
+    /// APP1 S10: a car beside in the merge corridor blocks (on the line or in its lane); a car
+    /// on the far side, or beyond the beside window, does not.
+    #[test]
+    fn s10_beside_blocks_the_merge() {
+        let span = (-6.5, -1.0);
+        let c = |ds, t| [car(1, ds, t, 50.0)].into_iter();
+        assert!(!start_merge_clear(50.0, 2.3, 1.0, span, c(2.0, -3.5)));
+        assert!(!start_merge_clear(50.0, 2.3, 1.0, span, c(-8.0, -6.5)), "on the line, beside");
+        assert!(start_merge_clear(50.0, 2.3, 1.0, span, c(2.0, 3.0)), "far side");
+        // Window L + 0.2 v = 4.6 + 10 = 14.6 m.
+        assert!(start_merge_clear(50.0, 2.3, 1.0, span, c(15.0, -6.5)), "ahead of the window");
+        assert!(start_merge_clear(50.0, 2.3, 1.0, span, std::iter::empty()));
+    }
+
+    /// APP1 S8a: on the grid and through the launch (below 30 m/s) there is no yield; the same
+    /// geometry yields at 30 m/s.
+    #[test]
+    fn s8a_no_yield_below_30_mps() {
+        let ahead = car(0, 8.0, 2.0, 25.0);
+        assert!(start_yield(-2.0, 0.0, 2.3, 1.0, [ahead].into_iter(), |_| -4.0).is_none());
+        assert!(start_yield(-2.0, 29.9, 2.3, 1.0, [ahead].into_iter(), |_| -4.0).is_none());
+        assert!(start_yield(-2.0, 30.0, 2.3, 1.0, [ahead].into_iter(), |_| -4.0).is_some());
+    }
+
+    /// APP1 S8: no yield when the car ahead reaches the line without crossing the ego's lane,
+    /// when it is beside the ego, when it is behind, or when it is beyond the window.
+    #[test]
+    fn s8_no_yield_without_a_crossing_car_ahead() {
+        // The line is on the car's own side: it does not cross.
+        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [car(0, 8.0, 2.0, 40.0)].into_iter(), |_| 4.0).is_none());
+        // Beside (lateral overlap).
+        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [car(0, 8.0, -1.0, 40.0)].into_iter(), |_| -4.0).is_none());
+        // Behind.
+        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [car(0, -8.0, 2.0, 40.0)].into_iter(), |_| -4.0).is_none());
+        // Beyond L + v T_ACC + 10 m (4.6 + 16 + 10 = 30.6 m).
+        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [car(0, 31.0, 2.0, 40.0)].into_iter(), |_| -4.0).is_none());
+        // Already on the line (no crossing left).
+        assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [car(0, 8.0, 2.0, 40.0)].into_iter(), |_| 2.0).is_none());
     }
 }

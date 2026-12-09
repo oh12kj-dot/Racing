@@ -141,6 +141,23 @@ where
     TRef: Fn(f64) -> f64,
     WhiteBounds: Fn(f64) -> (f64, f64),
 {
+    build_with_row_spacing(track, spec, None, t_ref, white_bounds)
+}
+
+/// [`build`] with the spacing between slots of one column given in metres (`None`:
+/// [`ROW_SPACING_FACTOR`] car lengths, exactly [`build`]). The other column stays staggered by
+/// half of it. APP1: a real grid puts successive positions 8 m apart (16 m within a column).
+pub fn build_with_row_spacing<TRef, WhiteBounds>(
+    track: &Track,
+    spec: GridSpec,
+    row_spacing_m: Option<f64>,
+    t_ref: TRef,
+    white_bounds: WhiteBounds,
+) -> Result<Vec<TrackCoord>, GridError>
+where
+    TRef: Fn(f64) -> f64,
+    WhiteBounds: Fn(f64) -> (f64, f64),
+{
     let GridSpec {
         n,
         car_length,
@@ -173,7 +190,7 @@ where
         });
     }
 
-    let row_spacing = ROW_SPACING_FACTOR * car_length;
+    let row_spacing = row_spacing_m.unwrap_or(ROW_SPACING_FACTOR * car_length);
     let head_gap = HEAD_GAP_FACTOR * car_length;
 
     let mut coords = Vec::with_capacity(n);

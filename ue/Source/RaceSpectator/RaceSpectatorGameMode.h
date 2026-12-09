@@ -97,6 +97,7 @@ private:
 	void KeyDigit(int32 Digit);
 	void KeyCamera();
 	void KeyAuto();
+	void ToggleHelp();
 	void KeyD0() { KeyDigit(0); } void KeyD1() { KeyDigit(1); } void KeyD2() { KeyDigit(2); } void KeyD3() { KeyDigit(3); }
 	void KeyD4() { KeyDigit(4); } void KeyD5() { KeyDigit(5); } void KeyD6() { KeyDigit(6); } void KeyD7() { KeyDigit(7); }
 	void KeyD8() { KeyDigit(8); } void KeyD9() { KeyDigit(9); }

@@ -31,7 +31,7 @@ mod timing;
 pub use blue_flag::{BlueFlag, BlueFlagAuthority, BlueFlagCar, BlueFlagConfig, BlueFlagError};
 pub use classification::{CarInput, Classification, ClassificationEntry, GapTime};
 pub use grid::{
-    build as build_grid, GridError, GridSpec, HEAD_GAP_FACTOR, LATERAL_SAFETY_M, ROW_SPACING_FACTOR,
+    build as build_grid, build_with_row_spacing as build_grid_with_row_spacing, GridError, GridSpec, HEAD_GAP_FACTOR, LATERAL_SAFETY_M, ROW_SPACING_FACTOR,
 };
 pub use lap_timer::{LapTime, LapTimer, SectorTime};
 pub use pit::{PitCarInput, PitControl, PitPlan, PitRules, PitState, PitViolation, StopOutcome};

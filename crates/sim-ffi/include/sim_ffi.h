@@ -178,6 +178,12 @@
 #define SIM_PRESET_PB2_CURRENT 1
 
 /**
+ * `SimRaceSetup::preset`: `Pb2Config::app`（観戦アプリ: `pb2_current` に実グリッド・2 列の
+ * スタートレーン・事故フラグ。追従ギャップ補正と周回数は setup の値で上書き）。
+ */
+#define SIM_PRESET_APP 2
+
+/**
  * `SimRaceSetup::total_laps` の 0: 周回数の上限なし（[`sim_race_create`] と同じ）。
  */
 #define SIM_LAPS_UNLIMITED 0

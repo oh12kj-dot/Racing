@@ -14,7 +14,8 @@ use crate::controller::deliverable_brake_decel;
 use crate::decision::{DriverIntent, DriverMode};
 use crate::interaction::{GapLaw, Interaction};
 use crate::lateral::{
-    engagement_bounds, plan_settling, GeometryCtx, LateralPath, PathOwner, SettlingOutcome,
+    engagement_bounds, plan_settling, GeometryCtx, LaneMerge, LanePath, LateralPath, PathOwner,
+    SettlingOutcome,
 };
 use crate::lateral_control::LateralGains;
 use crate::model::DriverModel;
@@ -153,6 +154,18 @@ const F2_MAX: f64 = 5.773_502_691_896_258;
 /// spawn 時の横偏差 `e0` をオフセット経路として取り込む下限 [m]。
 /// 既存グリッドの恒久制約 `d_lat <= 2.117 m` の上に置く（TASK-4-2 ゲート裁定 是正 3）。
 const E_CAPTURE_MIN_M: f64 = 2.5;
+/// APP1 fix S5/S10b (Opus 2026-12-09, pre-registered, not tuned): a start lane wants to merge
+/// once the car reaches this speed [m/s] ...
+const V_LANE_REL_MPS: f64 = 40.0;
+/// ... or has run this far from its grid slot [m] at no less than this speed [m/s] (S10b: the
+/// lane phase stays short, and no merge starts below 30 m/s).
+const D_LANE_MAX_M: f64 = 400.0;
+const V_LANE_FLOOR_MPS: f64 = 30.0;
+
+/// APP1 S10b merge trigger at speed `v` [m/s] and lane distance `x` [m].
+fn lane_trigger(v: f64, x: f64) -> bool {
+    v >= V_LANE_REL_MPS || (x >= D_LANE_MAX_M && v >= V_LANE_FLOOR_MPS)
+}
 /// A side-clearance transition is re-targeted when the request moves by more than this [m]
 /// (Phase 5 Amendment 5 §3).
 pub(crate) const SIDE_RETARGET_EPS_M: f64 = 0.5;
@@ -355,6 +368,22 @@ pub(crate) struct FamilyCap<'a> {
 pub struct Planner {
     t_target: f64,
     initialised: bool,
+    /// APP1 fix S5: the first update starts a grid [`LanePath`] (standing start). Default
+    /// off (bitwise).
+    start_lane: bool,
+    /// APP1 S6 telemetry: the merge trigger `(x, v, reason)` (1 speed, 2 distance, 3 window
+    /// room / S10 lap-1 hand-over) and the ticks a wanted merge was held off by a car beside.
+    lane_merge_debug: Option<(f64, f64, u8)>,
+    lane_hold_ticks: u32,
+    /// APP1 S8: no car ahead is in the corridor of a lane merge starting now (set every tick).
+    lane_gap_clear: bool,
+    /// APP1 S9: the start station of the grid lane (kept after the merge) [m].
+    start_s0: Option<f64>,
+    /// APP1 S10: distance run since the grid lane started [m] and the previous station.
+    start_travel: f64,
+    start_prev_s: Option<f64>,
+    /// APP1 S8: the start-phase yield speed [m/s] (`v_target <= cap`; `None` is no yield).
+    start_yield_cap: Option<f64>,
     /// 横経路の状態（TASK-4-4・TASK-4-8 B2-1）。`None` は逐語の基準線追従。
     /// `Some(LateralPath::Offset(_))` は従来の `Option<OffsetPath>` と同一に扱う。
     lateral: Option<LateralPath>,
@@ -453,6 +482,73 @@ impl Planner {
     /// （`Driver::new` が `Controller` の表を渡す。未設定は制約なし）。
     pub(crate) fn set_settle_bandwidth(&mut self, gains: Arc<LateralGains>) {
         self.settle_bandwidth = Some(gains);
+    }
+
+    /// APP1 fix S5: start from a grid lane on the first update (see [`LanePath`]).
+    pub(crate) fn set_start_lane(&mut self, on: bool) {
+        self.start_lane = on;
+    }
+
+    /// APP1 S8: whether a lane merge starting now has its corridor clear of cars ahead.
+    pub(crate) fn set_lane_gap_clear(&mut self, clear: bool) {
+        self.lane_gap_clear = clear;
+    }
+
+    /// APP1 S8: the start-phase yield speed (`None`: no yield).
+    pub(crate) fn set_start_yield_cap(&mut self, cap: Option<f64>) {
+        self.start_yield_cap = cap;
+    }
+
+    /// APP1 S9: distance run from the grid lane's start [m] (`None` without a start lane).
+    pub(crate) fn start_distance(&self, track: &Track, s: f64) -> Option<f64> {
+        self.start_s0.map(|s0| track.signed_delta_s(s0, track.wrap_s(s)).max(0.0))
+    }
+
+    /// APP1 S10b: an unmerged grid lane wants to merge (speed, or distance with a speed floor).
+    pub(crate) fn lane_merge_wanted(&self, track: &Track, s: f64, v: f64) -> bool {
+        match self.lateral {
+            Some(LateralPath::Lane(lp)) if lp.merge.is_none() => {
+                lane_trigger(v, lp.x(track, track.wrap_s(s)))
+            }
+            _ => false,
+        }
+    }
+
+    /// APP1 S8: the lateral span `[lo, hi]` (absolute `t`) a lane merge starting now would sweep
+    /// (from `t_now` to the line over the merge length), or `None` without an unmerged lane.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn lane_merge_span(
+        &self,
+        track: &Track,
+        trajectory: &Trajectory,
+        s: f64,
+        t_now: f64,
+        v: f64,
+        reaction_time: f64,
+        envelope: &PerformanceEnvelope,
+    ) -> Option<(f64, f64)> {
+        let Some(LateralPath::Lane(lp)) = self.lateral else {
+            return None;
+        };
+        if lp.merge.is_some() {
+            return None;
+        }
+        let s = track.wrap_s(s);
+        let g = lp.g(lp.x(track, s)).0;
+        let l = compute_l_trans_n(0.0 - g, v.max(0.0), reaction_time, envelope, N_PREVIEW);
+        let (mut lo, mut hi) = (t_now, t_now);
+        let n = (l / 5.0).ceil() as usize;
+        for k in 0..=n {
+            let t = trajectory.t_at(track.wrap_s(s + (k as f64 * 5.0).min(l)));
+            lo = lo.min(t);
+            hi = hi.max(t);
+        }
+        Some((lo, hi))
+    }
+
+    /// APP1 S6 telemetry: see `lane_merge_debug` / `lane_hold_ticks`.
+    pub(crate) fn lane_debug(&self) -> (Option<(f64, f64, u8)>, u32) {
+        (self.lane_merge_debug, self.lane_hold_ticks)
     }
 
     /// 車の静的半幅 [m] を設定する（engagement 所有目標の車体考慮クランプ用。
@@ -690,7 +786,19 @@ impl Planner {
         // 既存の完了済み経路規則に従う。
         if !self.initialised {
             let e0 = perceived.t - t_ref;
-            self.lateral = if e0.abs() > E_CAPTURE_MIN_M {
+            self.lateral = if self.start_lane {
+                {
+                    self.start_s0 = Some(s);
+                    Some(LateralPath::Lane(LanePath::new(
+                        track,
+                        trajectory,
+                        corridor,
+                        s,
+                        perceived.t,
+                        self.ego_half_width,
+                    )))
+                }
+            } else if e0.abs() > E_CAPTURE_MIN_M {
                 Some(LateralPath::Offset(start_offset_path(
                     s,
                     e0,
@@ -713,8 +821,65 @@ impl Planner {
             } else {
                 None
             };
-            self.owner = self.target_owner;
+            self.owner = if self.start_lane { PathOwner::Scenario } else { self.target_owner };
         } else {
+            // APP1 S5/S10: a grid lane (one of a pair following the line) ignores the requested
+            // offset. Once it wants to merge (speed or distance) it eases onto the line (offset 0)
+            // when nothing is beside it (`lane_gap_clear`); it is never forced. A lane still
+            // unmerged at the end of lap 1 hands over to the race logic as a side-clearance hold.
+            if self.start_s0.is_some() {
+                if let Some(prev) = self.start_prev_s {
+                    self.start_travel += track.signed_delta_s(prev, s).max(0.0);
+                }
+                self.start_prev_s = Some(s);
+            }
+            if let Some(LateralPath::Lane(mut lp)) = self.lateral {
+                if !lp.lapped && self.start_travel > 0.75 * track.length() {
+                    lp.lapped = true;
+                    self.lateral = Some(LateralPath::Lane(lp));
+                }
+                let x = lp.x(track, s);
+                let lap1_end = self.start_s0.map_or(f64::INFINITY, |s0| {
+                    let d1 = track.length() - s0;
+                    if d1 < 0.5 * track.length() { d1 + track.length() } else { d1 }
+                });
+                if lp.is_complete(track, s) {
+                    self.lateral = None;
+                    self.owner = PathOwner::Scenario;
+                } else if lp.merge.is_none() {
+                    let v0 = perceived.speed.max(0.0);
+                    let g = lp.g(x).0;
+                    let wanted = lane_trigger(v0, x);
+                    if self.start_travel >= lap1_end {
+                        self.lateral = Some(LateralPath::Offset(OffsetPath {
+                            start_s: s,
+                            start_offset: g,
+                            target: g,
+                            l_trans: CONSTANT_HOLD_SPAN_M,
+                        }));
+                        self.owner = PathOwner::SideClearance;
+                        self.lane_merge_debug = Some((x, v0, 3));
+                    } else if wanted && self.lane_gap_clear {
+                        let l = compute_l_trans_n(
+                            0.0 - g,
+                            v0,
+                            model.reaction_time,
+                            envelope,
+                            N_PREVIEW,
+                        );
+                        lp.merge = Some(LaneMerge {
+                            x_m: x,
+                            l_m: l.max(L_TRANS_MIN_M),
+                            target: 0.0,
+                        });
+                        self.lateral = Some(LateralPath::Lane(lp));
+                        let reason = if v0 >= V_LANE_REL_MPS { 1 } else { 2 };
+                        self.lane_merge_debug = Some((x, v0, reason));
+                    } else if wanted {
+                        self.lane_hold_ticks += 1;
+                    }
+                }
+            }
             if let Some(LateralPath::Settling(sp)) = self.lateral {
                 if sp.is_complete(track, s) {
                     self.lateral = Some(LateralPath::Offset(sp.hold_path()));
@@ -967,6 +1132,10 @@ impl Planner {
             .min(interaction.v_safe)
             .min(v_gap)
             .min(interaction.stale_cap.unwrap_or(f64::INFINITY));
+        // APP1 S8: the start-phase yield (`None` with the switch off: bitwise).
+        if let Some(cap) = self.start_yield_cap {
+            v_target = v_target.min(cap);
+        }
         let safe_brake_decel = (v > interaction.v_safe).then_some(interaction.a_brake);
 
         // BlueFlag speed cap (B2 Amendment 4): an absolute speed. `None` does nothing
@@ -1732,5 +1901,117 @@ mod family_tests {
             e.fz_nominal_n, base.fz_nominal_n,
             "tyre nominal load stays dry"
         );
+    }
+}
+
+#[cfg(all(test, feature = "serde"))]
+mod start_lane_tests {
+    use super::*;
+    use sim_track::load_track;
+    use sim_vehicle::VehicleParams;
+
+    /// Drives a start-lane planner along the track at a fixed speed with a fixed request.
+    fn run(owner: PathOwner, request: f64, v: f64, metres: f64) -> Planner {
+        run_with(owner, request, v, metres, true)
+    }
+
+    fn run_with(owner: PathOwner, request: f64, v: f64, metres: f64, clear: bool) -> Planner {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/tracks/aoyama_ring.track.json");
+        let track = load_track(path).expect("bundled circuit loads");
+        let params = VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt_proto_a.spec.json"
+        ))
+        .expect("gt_proto_a loads");
+        let corridor = Corridor::from_track(&track, 2.0, 0.5 * params.dimensions.width, 0.20);
+        let trajectory = Trajectory::reference(&corridor, &track, 2.0);
+        let envelope = PerformanceEnvelope::from_params(&params);
+        let speed_profile = SpeedProfile::generate(&trajectory, &track, &envelope, 2.0);
+        let intent = DriverIntent { mode: DriverMode::FreeAir, target_gap: 0.6, avoidance: None };
+        let mut pl = Planner::new();
+        pl.set_start_lane(true);
+        pl.set_target_owner(owner);
+        pl.set_lane_gap_clear(clear);
+        let s0 = 50.0;
+        let t0 = trajectory.t_at(s0) + 3.0;
+        let mut s = s0;
+        while s < s0 + metres {
+            let perceived = PerceivedSelf {
+                s,
+                t: t0,
+                speed: v,
+                within_limits: true,
+                ..PerceivedSelf::zeroed()
+            };
+            pl.update(
+                &intent,
+                &perceived,
+                &trajectory,
+                &corridor,
+                &speed_profile,
+                &track,
+                &envelope,
+                &DriverModel::balanced(),
+                0.7,
+                &Interaction::none(10.0, 0.3),
+                &GapLaw { h: 0.6 },
+                request,
+            );
+            s += 1.0;
+        }
+        pl
+    }
+
+    /// APP1 S6: the merge eases onto the line (never the request of that tick) and hands over
+    /// with nothing pending.
+    #[test]
+    fn s6_merge_ends_on_the_line_with_nothing_pending() {
+        let pl = run(PathOwner::Scenario, -5.0, 45.0, 1.5);
+        let Some(LateralPath::Lane(lp)) = pl.lateral else { panic!("lane") };
+        assert_eq!(lp.merge.map(|m| m.target), Some(0.0), "target is the line");
+        assert_eq!(pl.lane_debug().0.map(|d| d.2), Some(1), "speed trigger");
+        let pl = run(PathOwner::Scenario, 0.0, 45.0, 700.0);
+        assert!(pl.lateral.is_none(), "handed over: {:?}", pl.lateral.map(|l| l.target()));
+    }
+
+    /// APP1 S10: a triggered merge waits while a car is beside, with no cap (still a lane after
+    /// 1500 m); with the zone clear it starts at once.
+    #[test]
+    fn s10_merge_waits_while_a_car_is_beside_without_a_cap() {
+        let pl = run_gap(false, 1500.0);
+        let Some(LateralPath::Lane(lp)) = pl.lateral else { panic!("lane") };
+        assert!(lp.merge.is_none(), "held");
+        assert!(pl.lane_debug().1 > 1400, "held ticks {}", pl.lane_debug().1);
+        assert!(pl.lane_debug().0.is_none(), "no forced merge");
+        let pl = run_gap(true, 1.5);
+        assert_eq!(pl.lane_debug().0.map(|d| d.2), Some(1), "clear: merges at once");
+    }
+
+    /// APP1 S10: a lane still blocked at the end of lap 1 hands over (reason 3) from its own
+    /// offset.
+    #[test]
+    fn s10_blocked_lane_hands_over_at_the_end_of_lap_1() {
+        let pl = run_gap(false, 4800.0);
+        assert_eq!(pl.lane_debug().0.map(|d| d.2), Some(3));
+        assert!(!matches!(pl.lateral, Some(LateralPath::Lane(_))));
+    }
+
+    /// APP1 S10b: past 400 m a merge is wanted only at v >= 30; below it, never.
+    #[test]
+    fn s10b_distance_trigger_has_a_speed_floor() {
+        let pl = run(PathOwner::Scenario, 0.0, 29.0, 900.0);
+        let Some(LateralPath::Lane(lp)) = pl.lateral else { panic!("lane") };
+        assert!(lp.merge.is_none(), "no merge below 30 m/s at x 900");
+        assert!(pl.lane_debug().0.is_none());
+        assert_eq!(pl.lane_debug().1, 0, "not wanted, so never held");
+        let pl = run(PathOwner::Scenario, 0.0, 30.0, 420.0);
+        assert_eq!(pl.lane_debug().0.map(|d| d.2), Some(2), "distance trigger at v 30");
+        let pl = run(PathOwner::Scenario, 0.0, 30.0, 390.0);
+        assert!(pl.lane_debug().0.is_none(), "not before 400 m");
+        assert!(!lane_trigger(29.9, 500.0) && lane_trigger(30.0, 400.0) && lane_trigger(40.0, 0.0));
+    }
+
+    fn run_gap(clear: bool, metres: f64) -> Planner {
+        run_with(PathOwner::Scenario, 0.0, 45.0, metres, clear)
     }
 }

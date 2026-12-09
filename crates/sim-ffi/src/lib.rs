@@ -798,6 +798,9 @@ pub mod ffi {
     pub const SIM_PRESET_DEFAULT: u32 = 0;
     /// `SimRaceSetup::preset`: `Pb2Config::pb2_current`（AO1・AA2・MM1・MJ1 ほか）。
     pub const SIM_PRESET_PB2_CURRENT: u32 = 1;
+    /// `SimRaceSetup::preset`: `Pb2Config::app`（観戦アプリ: `pb2_current` に実グリッド・2 列の
+    /// スタートレーン・事故フラグ。追従ギャップ補正と周回数は setup の値で上書き）。
+    pub const SIM_PRESET_APP: u32 = 2;
     /// `SimRaceSetup::total_laps` の 0: 周回数の上限なし（[`sim_race_create`] と同じ）。
     pub const SIM_LAPS_UNLIMITED: u32 = 0;
 
@@ -860,6 +863,7 @@ pub mod ffi {
         let mut config = match setup.preset {
             SIM_PRESET_DEFAULT => sim_session::Pb2Config { mixed, ..Default::default() },
             SIM_PRESET_PB2_CURRENT => sim_session::Pb2Config::pb2_current(mixed),
+            SIM_PRESET_APP => sim_session::Pb2Config::app(mixed, sim_session::UNLIMITED_LAPS),
             p => return Err(format!("unknown preset {p}")),
         };
         config.follow_gap_dr = flag("follow_gap_dr", setup.follow_gap_dr)?;
@@ -1690,7 +1694,7 @@ mod race_tests {
     #[test]
     fn app_setup_passes_match_session_short() {
         let seed = sim_session::Pb2Config::race_6c(12).0;
-        ffi_passes_match_session(setup(SIM_PRESET_PB2_CURRENT, 1, 1, 1, seed, 5), sim_session::Pb2Config::app(true, 5), 6000);
+        ffi_passes_match_session(setup(SIM_PRESET_APP, 1, 1, 1, seed, 5), sim_session::Pb2Config::app(true, 5), 6000);
     }
 
     /// Race 12 with `pb2_current` to the runner's 93600 ticks: the rows of the demo evidence

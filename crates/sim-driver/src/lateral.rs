@@ -168,6 +168,178 @@ fn roots_in_unit(c: &[f64]) -> Vec<f64> {
     out
 }
 
+// ---------------------------------------------------------------------------
+// APP1 S5 grid lane (standing start)
+// ---------------------------------------------------------------------------
+
+/// Sample spacing of a [`LanePath`] window [m].
+pub(crate) const LANE_DS_M: f64 = 5.0;
+/// Samples of a [`LanePath`] window (`(LANE_SAMPLES - 1) * LANE_DS_M` = 2000 m, S10).
+pub(crate) const LANE_SAMPLES: usize = 401;
+/// Length of a [`LanePath`] window [m].
+pub(crate) const LANE_WINDOW_M: f64 = (LANE_SAMPLES - 1) as f64 * LANE_DS_M;
+
+/// The merge of a [`LanePath`] onto a constant offset: from `x_m` (distance from the lane
+/// start) over `l_m` with the quintic ease.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LaneMerge {
+    /// Merge start, distance from the lane start [m].
+    pub x_m: f64,
+    /// Merge length [m].
+    pub l_m: f64,
+    /// Constant offset from the line at the end of the merge [m].
+    pub target: f64,
+}
+
+/// APP1 fix S5/S10 (Opus 2026-12-09): a standing-start grid lane. S10: the lane follows the
+/// line as one of a pair, `lane(s) = c(s) + d_i`, with the pair centre `c(s) = t_ref(s)` clamped
+/// `D_PAIR + w + margin` inside the track limits and `d_i = t_grid - c(s0)` (the lane itself is
+/// kept `w + margin` inside the limits). Relative to the line the offset is
+/// `g(x) = lane(s0 + x) - t_ref(s0 + x)`, sampled once at creation (the trajectory is not available
+/// to the path queries) and read by uniform Catmull-Rom; beyond the window `g` holds its last
+/// value. The merge then eases onto a constant offset from the line with the quintic ease.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LanePath {
+    /// Station of the lane start (wrapped) [m].
+    pub s0: f64,
+    /// Absolute lateral position of the grid slot [m].
+    pub t_lane: f64,
+    /// Track length [m] (distance along the lane is unwrapped with it).
+    length: f64,
+    /// The car has run more than three quarters of a lap from `s0` (set by the planner).
+    pub(crate) lapped: bool,
+    samples: [f64; LANE_SAMPLES],
+    gs: [f64; LANE_SAMPLES],
+    /// The merge, once triggered.
+    pub merge: Option<LaneMerge>,
+}
+
+/// APP1 fix S10 (pre-registered): half separation of a grid pair [m] (the grid's `d_lat`) and
+/// the lateral margin [m].
+pub(crate) const LANE_PAIR_HALF_M: f64 = 2.117;
+pub(crate) const LANE_MARGIN_M: f64 = 0.3;
+impl LanePath {
+    pub(crate) fn new(
+        track: &Track,
+        trajectory: &Trajectory,
+        corridor: &Corridor,
+        s0: f64,
+        t_lane: f64,
+        half_width: f64,
+    ) -> LanePath {
+        let centre = |s: f64| {
+            let (r, l) = corridor.limit_bounds(s);
+            let (lo, hi) = (
+                r + LANE_PAIR_HALF_M + half_width + LANE_MARGIN_M,
+                l - LANE_PAIR_HALF_M - half_width - LANE_MARGIN_M,
+            );
+            let t = trajectory.t_at(s);
+            if lo <= hi { t.clamp(lo, hi) } else { 0.5 * (lo + hi) }
+        };
+        let d_i = t_lane - centre(track.wrap_s(s0));
+        let mut samples = [0.0; LANE_SAMPLES];
+        let mut gs = [0.0; LANE_SAMPLES];
+        for k in 0..LANE_SAMPLES {
+            let s = track.wrap_s(s0 + k as f64 * LANE_DS_M);
+            let t_ref = trajectory.t_at(s);
+            let (r, l) = corridor.limit_bounds(s);
+            let (lo, hi) = (r + half_width + LANE_MARGIN_M, l - half_width - LANE_MARGIN_M);
+            let lane = centre(s) + d_i;
+            let lane = if lo <= hi { lane.clamp(lo, hi) } else { 0.5 * (lo + hi) };
+            samples[k] = t_ref;
+            gs[k] = lane - t_ref;
+        }
+        LanePath { s0, t_lane, length: track.length(), lapped: false, samples, gs, merge: None }
+    }
+
+    /// Distance from the lane start [m]: unwrapped over a lap with `lapped`, never negative (before
+    /// `lapped`, raw x > 0.9 lap reads as behind the slot; the planner sets `lapped` at 0.75 lap of
+    /// travel, so a look-ahead point never wraps to 0 — audit F1).
+    pub fn x(&self, track: &Track, s: f64) -> f64 {
+        let x = (track.wrap_s(s) - self.s0).rem_euclid(self.length);
+        if self.lapped {
+            if x < 0.5 * self.length { x + self.length } else { x }
+        } else if x > 0.9 * self.length {
+            0.0
+        } else {
+            x
+        }
+    }
+
+    /// Catmull-Rom value and first two derivatives of `table` at `x`; constant beyond the window.
+    fn cr(table: &[f64; LANE_SAMPLES], x: f64) -> (f64, f64, f64) {
+        let h = LANE_DS_M;
+        let n = LANE_SAMPLES;
+        if x >= LANE_WINDOW_M {
+            return (table[n - 1], 0.0, 0.0);
+        }
+        let xc = x.max(0.0);
+        let i = ((xc / h).floor() as usize).min(n - 2);
+        let tau = xc / h - i as f64;
+        let p1 = table[i];
+        let p2 = table[i + 1];
+        let p0 = if i == 0 { 2.0 * p1 - p2 } else { table[i - 1] };
+        let p3 = if i + 2 < n { table[i + 2] } else { 2.0 * p2 - p1 };
+        let c1 = -p0 + p2;
+        let c2 = 2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3;
+        let c3 = -p0 + 3.0 * p1 - 3.0 * p2 + p3;
+        let v = 0.5 * (2.0 * p1 + c1 * tau + c2 * tau * tau + c3 * tau * tau * tau);
+        let d1 = 0.5 * (c1 + 2.0 * c2 * tau + 3.0 * c3 * tau * tau) / h;
+        let d2 = 0.5 * (2.0 * c2 + 6.0 * c3 * tau) / (h * h);
+        (v, d1, d2)
+    }
+
+    /// The lane relative to the line, `g = lane - t_ref`, and its derivatives.
+    pub fn g(&self, x: f64) -> (f64, f64, f64) {
+        Self::cr(&self.gs, x)
+    }
+
+    /// The planned absolute lane `t` at `x` (inside the window; telemetry and tests).
+    pub fn lane_t(&self, x: f64) -> f64 {
+        Self::cr(&self.gs, x).0 + Self::cr(&self.samples, x).0
+    }
+
+    fn ease(&self, x: f64) -> (f64, f64, f64) {
+        let Some(m) = self.merge else {
+            return (0.0, 0.0, 0.0);
+        };
+        let u = ((x - m.x_m) / m.l_m).clamp(0.0, 1.0);
+        let f = 10.0 * u.powi(3) - 15.0 * u.powi(4) + 6.0 * u.powi(5);
+        if u <= 0.0 || u >= 1.0 {
+            return (f, 0.0, 0.0);
+        }
+        let f1 = 30.0 * u * u * (1.0 - u) * (1.0 - u) / m.l_m;
+        let f2 = 60.0 * u * (1.0 - u) * (1.0 - 2.0 * u) / (m.l_m * m.l_m);
+        (f, f1, f2)
+    }
+
+    fn eval(&self, track: &Track, s: f64) -> (f64, f64, f64) {
+        let x = self.x(track, s);
+        let (g, g1, g2) = self.g(x);
+        let (f, f1, f2) = self.ease(x);
+        let tgt = self.merge.map_or(0.0, |m| m.target);
+        let dt = (1.0 - f) * g + f * tgt;
+        let dt1 = (1.0 - f) * g1 + f1 * (tgt - g);
+        let dt2 = (1.0 - f) * g2 - 2.0 * f1 * g1 + f2 * (tgt - g);
+        (dt, dt1, dt2)
+    }
+
+    /// The merge has finished: the offset is the constant `target` from here on.
+    pub fn is_complete(&self, track: &Track, s: f64) -> bool {
+        self.merge.is_some_and(|m| self.x(track, s) >= m.x_m + m.l_m)
+    }
+
+    /// Terminal offset: the merge target, or the lane's offset at its start.
+    pub fn target(&self) -> f64 {
+        self.merge.map_or(self.gs[0], |m| m.target)
+    }
+
+    /// Length from the lane start to the end of the merge (the window before one) [m].
+    pub fn span(&self) -> f64 {
+        self.merge.map_or(LANE_WINDOW_M, |m| m.x_m + m.l_m)
+    }
+}
+
 /// The active lateral path of a Planner: the production [`OffsetPath`] or an R5B
 /// [`SettlingPath`]. Every query dispatches to the variant's own formula, so the
 /// `Offset` variant is bitwise the existing behaviour.
@@ -177,6 +349,8 @@ pub enum LateralPath {
     Offset(OffsetPath),
     /// R5B forward settling (TASK-4-8 B2).
     Settling(SettlingPath),
+    /// Standing-start grid lane (APP1 S5).
+    Lane(LanePath),
 }
 
 impl LateralPath {
@@ -185,6 +359,7 @@ impl LateralPath {
         match self {
             LateralPath::Offset(p) => p.dt(track, s),
             LateralPath::Settling(p) => p.dt(track, s),
+            LateralPath::Lane(p) => p.eval(track, s).0,
         }
     }
 
@@ -193,6 +368,7 @@ impl LateralPath {
         match self {
             LateralPath::Offset(p) => p.dt1(track, s),
             LateralPath::Settling(p) => p.dt1(track, s),
+            LateralPath::Lane(p) => p.eval(track, s).1,
         }
     }
 
@@ -201,6 +377,7 @@ impl LateralPath {
         match self {
             LateralPath::Offset(p) => p.dt2(track, s),
             LateralPath::Settling(p) => p.dt2(track, s),
+            LateralPath::Lane(p) => p.eval(track, s).2,
         }
     }
 
@@ -209,6 +386,7 @@ impl LateralPath {
         match self {
             LateralPath::Offset(p) => p.is_complete(track, s),
             LateralPath::Settling(p) => p.is_complete(track, s),
+            LateralPath::Lane(p) => p.is_complete(track, s),
         }
     }
 
@@ -222,6 +400,11 @@ impl LateralPath {
                 let dt = p.dt(track, s);
                 kappa / (1.0 - kappa * dt).max(0.5) + p.dt2(track, s)
             }
+            LateralPath::Lane(p) => {
+                let kappa = trajectory.curvature_at(s);
+                let (dt, _, dt2) = p.eval(track, s);
+                kappa / (1.0 - kappa * dt).max(0.5) + dt2
+            }
         }
     }
 
@@ -230,6 +413,7 @@ impl LateralPath {
         match self {
             LateralPath::Offset(p) => p.target,
             LateralPath::Settling(p) => p.target(),
+            LateralPath::Lane(p) => p.target(),
         }
     }
 
@@ -238,6 +422,7 @@ impl LateralPath {
         match self {
             LateralPath::Offset(p) => p.start_s,
             LateralPath::Settling(p) => p.start_s(),
+            LateralPath::Lane(p) => p.s0,
         }
     }
 
@@ -246,6 +431,7 @@ impl LateralPath {
         match self {
             LateralPath::Offset(p) => p.l_trans,
             LateralPath::Settling(p) => p.span(),
+            LateralPath::Lane(p) => p.span(),
         }
     }
 
@@ -262,6 +448,12 @@ impl LateralPath {
                 target: p.target(),
                 l_trans: p.span(),
             },
+            LateralPath::Lane(p) => OffsetPath {
+                start_s: p.s0,
+                start_offset: p.gs[0],
+                target: p.target(),
+                l_trans: p.span(),
+            },
         }
     }
 
@@ -269,7 +461,7 @@ impl LateralPath {
     /// stationary point (closed form for the quintic ease, roots for R5B).
     fn critical_fractions(&self) -> Vec<f64> {
         match self {
-            LateralPath::Offset(_) => {
+            LateralPath::Offset(_) | LateralPath::Lane(_) => {
                 let r = 3.0_f64.sqrt();
                 vec![0.5, (3.0 - r) / 6.0, (3.0 + r) / 6.0]
             }
@@ -1730,5 +1922,65 @@ mod tests {
             assert!(b >= a * (1.0 - 1e-9), "curvature max {a} vs critical {b}");
         }
         assert!(checked >= 3, "checked = {checked}");
+    }
+
+    /// APP1 S10: the lane follows the line as one of a pair: the pair separation is kept where
+    /// the line runs to an edge (centre clamped), the lane stays inside the limits, it follows the
+    /// line through curves, and `dt1` matches finite differences of `dt`.
+    #[test]
+    fn t_lane_follows_the_line_as_a_pair() {
+        let fx = Fx::new();
+        let s0 = fx.track.wrap_s(fx.track.length() - 150.0);
+        let t_ref0 = fx.trajectory.t_at(s0);
+        let hw = 1.0;
+        let a = LanePath::new(&fx.track, &fx.trajectory, &fx.corridor, s0, t_ref0 + 2.117, hw);
+        let b = LanePath::new(&fx.track, &fx.trajectory, &fx.corridor, s0, t_ref0 - 2.117, hw);
+        let (la, lb) = (LateralPath::Lane(a), LateralPath::Lane(b));
+        let mut clamped_somewhere = false;
+        for k in 0..390 {
+            let x = 2.5 + 5.0 * k as f64;
+            let s = fx.track.wrap_s(s0 + x);
+            let t_ref = fx.trajectory.t_at(s);
+            let (ta, tb) = (t_ref + la.dt(&fx.track, s), t_ref + lb.dt(&fx.track, s));
+            let (r, l) = fx.corridor.limit_bounds(s);
+            // 0.05 m: Catmull-Rom overshoot between clamped 5 m samples.
+            assert!(ta <= l - hw - 0.3 + 0.05 && tb >= r + hw + 0.3 - 0.05, "inside limits at {s}: ta {ta} tb {tb} r {r} l {l} tref {t_ref}");
+            if (ta - tb - 2.0 * 2.117).abs() < 0.05 {
+                if (ta + tb) * 0.5 - t_ref > 0.5 || t_ref - (ta + tb) * 0.5 > 0.5 {
+                    clamped_somewhere = true;
+                }
+            }
+            let h = 0.05;
+            let d1 = (la.dt(&fx.track, s + h) - la.dt(&fx.track, s - h)) / (2.0 * h);
+            assert!((d1 - la.dt1(&fx.track, s)).abs() < 1e-3, "dt1 at {s}");
+        }
+        assert!(clamped_somewhere, "the centre is clamped somewhere with the pair kept apart");
+        assert!((t_ref0 + la.dt(&fx.track, s0) - (t_ref0 + 2.117)).abs() < 1e-9, "starts at the slot");
+        // Beyond the window the offset holds its last value.
+        let far = fx.track.wrap_s(s0 + 2100.0);
+        assert_eq!(la.dt1(&fx.track, far), 0.0);
+    }
+
+    /// APP1 S5: a merge eases from the lane onto the target offset, continuous in value and
+    /// slope at its start, and ends exactly on the target (then the lane is complete).
+    #[test]
+    fn t_lane_merge_is_c1_and_ends_on_target() {
+        let fx = Fx::new();
+        let s0 = 100.0;
+        let mut lp = LanePath::new(&fx.track, &fx.trajectory, &fx.corridor, s0, 2.0, 1.0);
+        let before = LateralPath::Lane(lp);
+        let x_m = 200.0;
+        lp.merge = Some(LaneMerge { x_m, l_m: 120.0, target: 0.5 });
+        let merged = LateralPath::Lane(lp);
+        let sm = s0 + x_m;
+        for d in [-30.0, -1.0, 0.0] {
+            let s = sm + d;
+            assert_eq!(before.dt(&fx.track, s), merged.dt(&fx.track, s));
+        }
+        let e = 0.01;
+        assert!((merged.dt1(&fx.track, sm + e) - before.dt1(&fx.track, sm + e)).abs() < 1e-3);
+        assert!(!merged.is_complete(&fx.track, sm + 119.0));
+        assert!(merged.is_complete(&fx.track, sm + 120.0));
+        assert!((merged.dt(&fx.track, sm + 120.0) - 0.5).abs() < 1e-12);
     }
 }
