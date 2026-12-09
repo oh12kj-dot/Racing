@@ -46,6 +46,11 @@ namespace
 	constexpr double MaxRaceSeconds = 15.0 * 60.0;
 	// -SimAppLaps= is clamped to this (the recording grows with the race length).
 	constexpr uint32 MaxLaps = 50;
+	// The grid is behind the start/finish line, so the launch crosses it once and the sim's `laps`
+	// counts that crossing (sim-session GRID_LINE_CROSSINGS). A race of N laps ends at N + 1
+	// crossings; laps shown to the viewer are completed racing laps (`laps` - 1).
+	constexpr uint32 GridLineCrossings = 1;
+	uint32 RacingLaps(uint32 Laps) { return Laps > GridLineCrossings ? Laps - GridLineCrossings : 0; }
 	// Fixed long-lens camera: frame about this many metres of track width at the target.
 	constexpr double CameraFrameWidthM = 30.0;
 	// Follow only cars within this range: from the 40 m rig, cars farther away put the view at a
@@ -369,7 +374,7 @@ void ARaceSpectatorGameMode::BeginPlay()
 
 	// A whole race must fit: about 70-85 s a lap here, so 120 s a lap plus 5 minutes for the field
 	// to finish. Chunks are allocated as they fill, so a large capacity costs nothing until used.
-	const double RaceSeconds = FMath::Max(MaxRaceSeconds, 120.0 * TotalLaps + 300.0);
+	const double RaceSeconds = FMath::Max(MaxRaceSeconds, 120.0 * (TotalLaps + GridLineCrossings) + 300.0);
 	const double RecordSeconds = RunSeconds > 0.0 ? RunSeconds + PrerollSeconds + 5.0 : RaceSeconds;
 	Recording = MakeUnique<FSimRecording>(static_cast<int64>(RecordSeconds * SimFrameHz) + 1);
 	Worker = MakeUnique<FSimWorker>(MoveTemp(Inputs), *Recording);
@@ -692,7 +697,7 @@ void ARaceSpectatorGameMode::ScanFlags()
 		bool bFinished = false;
 		for (uint32 I = 0; I < F.CarCount; ++I)
 		{
-			bFinished |= F.Status[I].laps >= TotalLaps;
+			bFinished |= F.Status[I].laps >= TotalLaps + GridLineCrossings;
 		}
 		if (!bFinished)
 		{
@@ -704,7 +709,7 @@ void ARaceSpectatorGameMode::ScanFlags()
 			const SimCarStatus& S = F.Status[I];
 			if (S.car >= static_cast<uint32>(SimMaxCars)) { continue; }
 			LapsAtFinish[S.car] = S.laps;
-			if (S.laps >= TotalLaps)
+			if (S.laps >= TotalLaps + GridLineCrossings)
 			{
 				FlagFrame[S.car] = ScannedFrames;
 				FlagLaps[S.car] = S.laps;
@@ -807,7 +812,7 @@ void ARaceSpectatorGameMode::UpdateHud()
 	if (!bFinal)
 	{
 		// Running order is the recorded classification, shown as is.
-		const uint32 LeaderLap = Leader ? Leader->laps + 1 : 1;
+		const uint32 LeaderLap = Leader ? RacingLaps(Leader->laps) + 1 : 1;
 		M.Header = TotalLaps > 0
 			? FString::Printf(TEXT("LAP %u / %u"), FMath::Min(LeaderLap, TotalLaps), TotalLaps)
 			: FString::Printf(TEXT("LAP %u"), LeaderLap);
@@ -830,7 +835,7 @@ void ARaceSpectatorGameMode::UpdateHud()
 			R.State = bOut ? FString(TEXT("DNF"))
 				: (S->pit_phase == SIM_PIT_IN_LANE || S->pit_phase == SIM_PIT_STATIONARY || S->pit_phase == SIM_PIT_RELEASED) ? FString(TEXT("PIT"))
 				: FString();
-			R.Lap = FString::Printf(TEXT("%u"), S->laps);
+			R.Lap = FString::Printf(TEXT("%u"), RacingLaps(S->laps));
 			R.Car = static_cast<int32>(S->car);
 			R.bFocus = static_cast<int32>(S->car) == FocusCar;
 		}
@@ -872,7 +877,7 @@ void ARaceSpectatorGameMode::UpdateHud()
 			R.Interval = Pos == 1 ? FString()
 				: GapText(static_cast<double>(FlagFrame[Car] - FlagFrame[Prev]) / SimFrameHz, static_cast<int32>(FlagLaps[Prev]) - static_cast<int32>(FlagLaps[Car]));
 			R.State = TEXT("FIN");
-			R.Lap = FString::Printf(TEXT("%u"), FlagLaps[Car]);
+			R.Lap = FString::Printf(TEXT("%u"), RacingLaps(FlagLaps[Car]));
 			R.Car = static_cast<int32>(Car);
 			R.bFocus = static_cast<int32>(Car) == FocusCar;
 			Prev = Car;
@@ -889,7 +894,7 @@ void ARaceSpectatorGameMode::UpdateHud()
 				R.Gap = FString();
 				R.Interval = FString();
 				R.State = List == &Out ? FString(TEXT("DNF")) : FString();
-				R.Lap = FString::Printf(TEXT("%u"), S ? S->laps : 0u);
+				R.Lap = FString::Printf(TEXT("%u"), S ? RacingLaps(S->laps) : 0u);
 				R.Car = static_cast<int32>(Car);
 			R.bFocus = static_cast<int32>(Car) == FocusCar;
 			}
@@ -1274,7 +1279,7 @@ void ARaceSpectatorGameMode::FinishRun()
 			const FSimFrame& F = Recording->Get(I);
 			for (uint32 C = 0; C < F.CarCount; ++C)
 			{
-				if (F.Status[C].laps >= TotalLaps) { FinishFrame = I; break; }
+				if (F.Status[C].laps >= TotalLaps + GridLineCrossings) { FinishFrame = I; break; }
 			}
 		}
 	}

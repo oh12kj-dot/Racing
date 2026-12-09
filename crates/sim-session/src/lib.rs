@@ -149,11 +149,22 @@ pub const UNLIMITED_LAPS: u32 = 1_000_000;
 /// car 8 m ahead of the next, staggered two-wide).
 pub const REAL_GRID_POSITION_M: f64 = 8.0;
 
+/// Line crossings a car makes before its first racing lap: every grid slot is behind the
+/// start/finish line (sim-race grid N4), so the launch crosses it once and `laps_completed`
+/// counts that crossing. The ordering `(laps_completed, s)` needs that count; the race length
+/// does not include it (a 5-lap race is five full laps after the launch crossing).
+pub const GRID_LINE_CROSSINGS: u32 = 1;
+
 fn race_config(total_laps: u32) -> RaceConfig {
     RaceConfig {
         sim_dt: sim_core::SIM_DT,
         countdown_ticks: 120,
-        total_laps,
+        // `laps_completed` includes the launch crossing (GRID_LINE_CROSSINGS).
+        total_laps: if total_laps >= UNLIMITED_LAPS {
+            total_laps
+        } else {
+            total_laps + GRID_LINE_CROSSINGS
+        },
         retire_stall_ticks: 3600,
         retire_stall_ds: 0.5,
     }
@@ -1416,6 +1427,32 @@ mod tests {
 
     fn session(arm: StrategyArm) -> RaceSession {
         RaceSession::new(AOYAMA, SPEC, PIT, 0x6C0A_0051, arm).expect("session builds")
+    }
+
+    /// The launch from a grid behind the line is not a racing lap: a 1-lap race is still running
+    /// after every car has crossed the line once and ends when the leader crosses it again.
+    #[test]
+    fn launch_crossing_is_not_a_racing_lap() {
+        let cfg = Pb2Config::app(true, 1);
+        let mut s = RaceSession::new_with_config(AOYAMA, SPEC, PIT, 1_812_594_824, StrategyArm::All, &cfg)
+            .expect("session builds");
+        let max_laps = |s: &RaceSession| s.world().vehicles().iter().map(|e| e.laps_completed).max().unwrap();
+        let min_laps = |s: &RaceSession| s.world().vehicles().iter().map(|e| e.laps_completed).min().unwrap();
+        let mut ticks = 0;
+        while min_laps(&s) < GRID_LINE_CROSSINGS {
+            s.step(60);
+            ticks += 60;
+            assert!(ticks < 60 * 60, "the whole field crosses the line within a minute of the launch");
+        }
+        s.step(2);
+        assert_eq!(s.rc.state(), RaceState::Green, "the launch crossing does not finish a 1-lap race");
+        while max_laps(&s) < 1 + GRID_LINE_CROSSINGS {
+            s.step(60);
+            ticks += 60;
+            assert!(ticks < 60 * 400, "the leader completes a racing lap");
+        }
+        s.step(2);
+        assert_eq!(s.rc.state(), RaceState::Finished, "the race ends when the leader completes one racing lap");
     }
 
     #[test]
