@@ -34,6 +34,7 @@ struct FHudModel
 	bool bPaused = false;
 	bool bAtLive = false;
 	bool bShowHelp = false; // controls panel, toggled by the HELP button or H
+	TArray<FLinearColor> CarColors; // per car id: livery body colour (tower swatch); empty = none
 
 	FHudModel() { Rows.SetNum(MaxRows); }
 };

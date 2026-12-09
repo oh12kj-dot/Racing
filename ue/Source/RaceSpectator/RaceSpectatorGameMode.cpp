@@ -15,6 +15,7 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Components/InputComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -356,6 +357,7 @@ void ARaceSpectatorGameMode::BeginPlay()
 	{
 		BindWheelParts(Group, WheelPlayback);
 	}
+	ApplyLiveries();
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP wheel parts=%d hub_offset_cm=%.2f"),
 		WheelPlayback.Parts.Num(), WheelPlayback.HubOffsetCm);
 	FlagFrame.Init(-1, SimMaxCars);
@@ -410,6 +412,76 @@ void ARaceSpectatorGameMode::FindCarActors()
 	}
 	NumCarGroups = 0;
 	for (const auto& G : CarActors) { NumCarGroups += G.Num() > 0 ? 1 : 0; }
+}
+
+namespace
+{
+	// Per-car liveries (Phase 10, user request 2026-12-09): every car its own body and accent colour, so
+	// a viewer can tell the 24 cars apart (the three models each carried one paint for all 8 of theirs).
+	// sRGB, body then accent; neighbouring ids differ in hue.
+	struct FLivery { FColor Body; FColor Accent; };
+	const FLivery Liveries[] = {
+		{FColor(0x1F, 0x4E, 0xB4), FColor(0xF2, 0xC2, 0x1B)}, {FColor(0xC8, 0x10, 0x2E), FColor(0xF5, 0xF5, 0xF5)},
+		{FColor(0x0E, 0x8A, 0x6E), FColor(0x10, 0x10, 0x10)}, {FColor(0xF5, 0x82, 0x0A), FColor(0x1A, 0x2A, 0x5A)},
+		{FColor(0xEE, 0xEE, 0xEA), FColor(0xC8, 0x10, 0x2E)}, {FColor(0x14, 0x14, 0x16), FColor(0xE8, 0xD2, 0x2A)},
+		{FColor(0x6A, 0x2C, 0x91), FColor(0xF0, 0xF0, 0xF0)}, {FColor(0x9B, 0xC5, 0x3D), FColor(0x12, 0x12, 0x12)},
+		{FColor(0x8C, 0x0F, 0x1E), FColor(0xD4, 0xAF, 0x37)}, {FColor(0x26, 0xA6, 0xD9), FColor(0xF5, 0x5A, 0x0A)},
+		{FColor(0xF2, 0xD0, 0x1B), FColor(0x14, 0x30, 0x80)}, {FColor(0x3B, 0x3F, 0x46), FColor(0x2E, 0xD1, 0xC4)},
+		{FColor(0xE0, 0x4A, 0x8F), FColor(0x1C, 0x1C, 0x1C)}, {FColor(0x0B, 0x2A, 0x5B), FColor(0xE0, 0x1B, 0x24)},
+		{FColor(0x2F, 0x6B, 0x2F), FColor(0xF0, 0xE6, 0xC8)}, {FColor(0xB8, 0xBC, 0xC2), FColor(0x0A, 0x5C, 0xC8)},
+		{FColor(0xD9, 0x5D, 0x1F), FColor(0xF2, 0xF2, 0xF2)}, {FColor(0x16, 0x8F, 0xA8), FColor(0xF2, 0xC2, 0x1B)},
+		{FColor(0x5C, 0x1A, 0x1A), FColor(0xE8, 0xE8, 0xE8)}, {FColor(0x7F, 0xD1, 0x3B), FColor(0x5A, 0x1E, 0x8C)},
+		{FColor(0xF4, 0xF1, 0xE6), FColor(0x0E, 0x8A, 0x6E)}, {FColor(0x2A, 0x2A, 0x6E), FColor(0xF5, 0x82, 0x0A)},
+		{FColor(0xC9, 0xA2, 0x27), FColor(0x14, 0x14, 0x16)}, {FColor(0xA3, 0x1F, 0x6B), FColor(0x26, 0xA6, 0xD9)},
+	};
+	constexpr TCHAR LiveryParam[] = TEXT("BaseColorFactor"); // glTF-imported material instances
+}
+
+void ARaceSpectatorGameMode::ApplyLiveries()
+{
+	if (FParse::Param(FCommandLine::Get(), TEXT("SimAppNoLivery")))
+	{
+		return;
+	}
+	HudModel->CarColors.Init(FLinearColor::Transparent, SimMaxCars);
+	int32 Painted = 0;
+	for (int32 Car = 0; Car < CarActors.Num(); ++Car)
+	{
+		const FLivery& L = Liveries[Car % UE_ARRAY_COUNT(Liveries)];
+		const FLinearColor Body = FLinearColor::FromSRGBColor(L.Body);
+		const FLinearColor Accent = FLinearColor::FromSRGBColor(L.Accent);
+		HudModel->CarColors[Car] = Body;
+		for (const TWeakObjectPtr<AActor>& Weak : CarActors[Car])
+		{
+			const AStaticMeshActor* Actor = Cast<AStaticMeshActor>(Weak.Get());
+			UStaticMeshComponent* Comp = Actor ? Actor->GetStaticMeshComponent() : nullptr;
+			const UStaticMesh* Mesh = Comp ? Comp->GetStaticMesh() : nullptr;
+			if (!Mesh)
+			{
+				continue;
+			}
+			const TArray<FStaticMaterial>& Slots = Mesh->GetStaticMaterials();
+			for (int32 Slot = 0; Slot < Slots.Num(); ++Slot)
+			{
+				const FName Name = Slots[Slot].MaterialSlotName;
+				const bool bBody = Name == TEXT("M_Body");
+				if (!bBody && Name != TEXT("M_GridAccent"))
+				{
+					continue;
+				}
+				UMaterialInterface* Base = Comp->GetMaterial(Slot);
+				if (!Base)
+				{
+					continue;
+				}
+				UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(Base, Comp);
+				Mid->SetVectorParameterValue(LiveryParam, bBody ? Body : Accent);
+				Comp->SetMaterial(Slot, Mid);
+				++Painted;
+			}
+		}
+	}
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP liveries slots=%d"), Painted);
 }
 
 void ARaceSpectatorGameMode::Tick(float DeltaSeconds)

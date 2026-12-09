@@ -52,6 +52,7 @@ private:
 	enum class EPhase : uint8 { Preroll, Playing, Done };
 
 	void FindCarActors();
+	void ApplyLiveries();
 	void ApplyPlayback(double PlaySeconds);
 	void UpdateCamera(float DeltaSeconds);
 	void LogCoordSample(int64 FrameIndex);

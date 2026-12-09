@@ -3,6 +3,7 @@
 #include "Brushes/SlateColorBrush.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Styling/CoreStyle.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SSlider.h"
 #include "Widgets/Layout/SBorder.h"
@@ -147,6 +148,20 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 			[
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[0], Field(&FTowerRow::Pos), Color, false, 12)]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 4.f, 0.f)
+			[
+				// The car's livery colour, as broadcast towers show a team colour beside the number.
+				SNew(SBox).WidthOverride(5.f).HeightOverride(14.f)
+				[
+					SNew(SImage)
+					.Image(FCoreStyle::Get().GetBrush("WhiteBrush"))
+					.ColorAndOpacity_Lambda([M = Model, I]()
+					{
+						const int32 Car = M->Rows[I].Car;
+						return FSlateColor(M->CarColors.IsValidIndex(Car) ? M->CarColors[Car] : FLinearColor::Transparent);
+					})
+				]
+			]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[1], Field(&FTowerRow::Num), Color, false, 12)]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[2], Field(&FTowerRow::Gap), Color, true, 12)]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[3], Field(&FTowerRow::Interval), Color, true, 12)]

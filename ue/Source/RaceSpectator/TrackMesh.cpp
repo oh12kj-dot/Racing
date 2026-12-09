@@ -25,6 +25,19 @@ namespace
 	// On the inside of a tight corner an offset larger than the radius folds the strip; keep
 	// every offset on the inner side under this share of the local radius.
 	constexpr double InnerRadiusShare = 0.85;
+	// Phase 10 trackside detail (user request 2026-12-09), all generated from the track frames:
+	// kerbs only at corners (|curvature| above this, extended along the lap) in red/white stripes,
+	// a painted white line at both road edges, and advertising hoardings on the barriers.
+	constexpr double KerbCurvature = 1.0 / 300.0;
+	constexpr double KerbExtendM = 25.0;
+	constexpr double KerbStripeM = 1.5;
+	constexpr double EdgeLineM = 0.15;
+	constexpr double LineLiftM = 0.006;
+	constexpr double BoardLengthM = 10.0;
+	constexpr double BoardGapM = 2.0;
+	constexpr double BoardBottomM = 1.0; // overlaps the barrier top (1.1 m): mounted on it
+	constexpr double BoardTopM = 2.05;
+	constexpr double BoardInsetM = 0.15; // towards the track from the barrier face
 
 	FVector UeVec(const FVector3d& Sim) { return FVector(Sim.X, Sim.Z, Sim.Y); }
 	FVector UePos(const FVector3d& Sim) { return FVector(Sim.X, Sim.Z, Sim.Y) * 100.0; }
@@ -141,6 +154,16 @@ namespace
 				Tris.Append({A0, A1, B0, A1, B1, B0});
 			}
 		}
+
+		// One quad between stations (A0, B0) and (A1, B1), both windings.
+		void AddQuad(const FVector& A0v, const FVector& B0v, const FVector& A1v, const FVector& B1v, const FVector& N0, const FVector& N1)
+		{
+			const int32 A0 = Verts.Num(), B0 = A0 + 1, A1 = A0 + 2, B1 = A0 + 3;
+			Verts.Append({A0v, B0v, A1v, B1v});
+			Normals.Append({N0, N0, N1, N1});
+			Tris.Append({A0, B0, A1, A1, B0, B1});
+			Tris.Append({A0, A1, B0, A1, B1, B0});
+		}
 	};
 
 	UMaterialInstanceDynamic* MakeMaterial(UObject* Outer, UMaterialInterface* Parent, const FLinearColor& Color, float Roughness)
@@ -214,14 +237,87 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 		Up[I] = UeVec(St.Normal);
 	}
 
-	FStrip Road, Kerb, Verge, Barrier;
+	// Corner kerbs: stations within KerbExtendM of a corner station.
+	TArray<bool> KerbAt;
+	KerbAt.Init(false, N);
+	{
+		const double Step = N > 1 ? Track.Length / N : 1.0;
+		const int32 Reach = FMath::CeilToInt(KerbExtendM / Step);
+		for (int32 I = 0; I < N; ++I)
+		{
+			if (FMath::Abs(Track.Stations[I].Curvature) > KerbCurvature)
+			{
+				for (int32 J = -Reach; J <= Reach; ++J) { KerbAt[(I + J + N) % N] = true; }
+			}
+		}
+	}
+	TArray<FVector> LineLi(RoadL), LineRi(RoadR), LineLo(RoadL), LineRo(RoadR);
+	for (int32 I = 0; I < N; ++I)
+	{
+		const FTrackStation& St = Track.Stations[I];
+		auto P = [&St](double T, double H) { return UePos(St.Pos + St.Lateral * T + St.Normal * H); };
+		LineLi[I] = P(St.WidthLeft - EdgeLineM, LineLiftM);
+		LineLo[I] = P(St.WidthLeft, LineLiftM);
+		LineRi[I] = P(-(St.WidthRight - EdgeLineM), LineLiftM);
+		LineRo[I] = P(-St.WidthRight, LineLiftM);
+	}
+
+	FStrip Road, KerbRed, KerbWhite, Verge, Barrier, Lines;
+	constexpr int32 NumBoardColors = 5;
+	FStrip Boards[NumBoardColors];
 	Road.AddStrip(RoadL, RoadR, Up);
-	Kerb.AddStrip(KerbLo, RoadL, Up);
-	Kerb.AddStrip(RoadR, KerbRo, Up);
+	Lines.AddStrip(LineLi, LineLo, Up);
+	Lines.AddStrip(LineRo, LineRi, Up);
+	for (int32 I = 0; I < N; ++I)
+	{
+		const int32 J = (I + 1) % N;
+		if (KerbAt[I])
+		{
+			const int32 Stripe = FMath::FloorToInt(Track.Stations[I].S / KerbStripeM);
+			FStrip& K = (Stripe % 2 == 0) ? KerbRed : KerbWhite;
+			K.AddQuad(KerbLo[I], RoadL[I], KerbLo[J], RoadL[J], Up[I], Up[J]);
+			K.AddQuad(RoadR[I], KerbRo[I], RoadR[J], KerbRo[J], Up[I], Up[J]);
+		}
+		else
+		{
+			// No kerb: the grass runs up to the road edge.
+			Verge.AddQuad(KerbLo[I], RoadL[I], KerbLo[J], RoadL[J], Up[I], Up[J]);
+			Verge.AddQuad(RoadR[I], KerbRo[I], RoadR[J], KerbRo[J], Up[I], Up[J]);
+		}
+	}
 	Verge.AddStrip(VergeLo, VergeLoIn, Up);
 	Verge.AddStrip(VergeRoIn, VergeRo, Up);
 	Barrier.AddStrip(VergeLo, BarLtop, Up);
 	Barrier.AddStrip(VergeRo, BarRtop, Up);
+
+	// Hoardings: BoardLengthM panels with BoardGapM gaps on both barriers, colours cycling.
+	{
+		const double Pitch = BoardLengthM + BoardGapM;
+		for (int32 I = 0; I + 1 < N; ++I)
+		{
+			const int32 J = I + 1;
+			const double S0 = Track.Stations[I].S;
+			if (FMath::Fmod(S0, Pitch) >= BoardLengthM)
+			{
+				continue;
+			}
+			const int32 Panel = FMath::FloorToInt(S0 / Pitch);
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				const bool bLeft = Side == 0;
+				FStrip& B = Boards[(Panel * 2 + Side) % NumBoardColors];
+				auto Q = [&](int32 K, double H)
+				{
+					const FTrackStation& St = Track.Stations[K];
+					const double Off = bLeft
+						? InnerClamp(St, St.WidthLeft + KerbWidthM + VergeWidthM, true) - BoardInsetM
+						: -(InnerClamp(St, St.WidthRight + KerbWidthM + VergeWidthM, false) - BoardInsetM);
+					return UePos(St.Pos + St.Lateral * Off + St.Normal * H);
+				};
+				B.AddQuad(Q(I, BoardBottomM), Q(I, BoardTopM), Q(J, BoardBottomM), Q(J, BoardTopM), Up[I], Up[J]);
+			}
+		}
+	}
 
 	FActorSpawnParameters Params;
 	Params.Name = TEXT("AppTrack");
@@ -235,16 +331,37 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 	const TArray<FProcMeshTangent> NoTangent;
 	int32 Section = 0;
 	struct FBand { FStrip* Strip; FLinearColor Color; float Rough; };
-	for (const FBand& B : {
+	TArray<FBand> Bands = {
 		FBand{&Road, FLinearColor(0.045f, 0.045f, 0.05f), 0.85f},
-		FBand{&Kerb, FLinearColor(0.55f, 0.06f, 0.05f), 0.7f},
+		FBand{&KerbRed, FLinearColor(0.55f, 0.03f, 0.03f), 0.7f},
+		FBand{&KerbWhite, FLinearColor(0.75f, 0.75f, 0.74f), 0.7f},
+		FBand{&Lines, FLinearColor(0.70f, 0.70f, 0.68f), 0.8f},
 		FBand{&Verge, FLinearColor(0.09f, 0.20f, 0.06f), 0.95f},
-		FBand{&Barrier, FLinearColor(0.55f, 0.56f, 0.58f), 0.6f}})
+		FBand{&Barrier, FLinearColor(0.55f, 0.56f, 0.58f), 0.6f}};
+	// Hoarding colours (linear): fictional sponsors' panels.
+	const FLinearColor BoardColors[NumBoardColors] = {
+		FLinearColor(0.02f, 0.06f, 0.35f), FLinearColor(0.60f, 0.03f, 0.02f), FLinearColor(0.80f, 0.62f, 0.02f),
+		FLinearColor(0.02f, 0.02f, 0.02f), FLinearColor(0.01f, 0.30f, 0.12f)};
+	for (int32 C = 0; C < NumBoardColors; ++C)
 	{
+		Bands.Add(FBand{&Boards[C], BoardColors[C], 0.5f});
+	}
+	int32 BoardQuads = 0;
+	for (const FStrip& B : Boards) { BoardQuads += B.Verts.Num() / 4; }
+	for (const FBand& B : Bands)
+	{
+		if (B.Strip->Verts.Num() == 0)
+		{
+			continue;
+		}
 		Mesh->CreateMeshSection_LinearColor(Section, B.Strip->Verts, B.Strip->Tris, B.Strip->Normals, NoUv, NoColor, NoTangent, false);
 		Mesh->SetMaterial(Section, MakeMaterial(Mesh, Master, B.Color, B.Rough));
 		++Section;
 	}
+	int32 KerbStations = 0;
+	for (bool K : KerbAt) { KerbStations += K ? 1 : 0; }
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP track detail kerb_share=%.3f board_quads=%d"),
+		N > 0 ? double(KerbStations) / N : 0.0, BoardQuads);
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP track stations=%d length_m=%.1f road_verts=%d hidden_slice_actors=%d"),
 		N, Track.Length, Road.Verts.Num(), Hidden);
 	return Actor;
