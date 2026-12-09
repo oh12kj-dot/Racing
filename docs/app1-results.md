@@ -426,4 +426,4 @@ python -I tools/ue_build/ref_digest.py --setup app --mode frames --ticks 54000 -
   - 映した車 22 台
   - 平均ショット 5.59 s
   - ダイジェストは v0 と一致
-- A5 の v0 比較の条項は A6 と両立しない（v0 の air_battle が 0.997 のため）。外すかどうかはユーザーの確認待ち。
+- A5 の v0 比較の条項は A6 と両立しない（v0 の air_battle が 0.997 のため）。ユーザー承認（2026-12-09）で削除し、全行合格。

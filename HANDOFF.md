@@ -11,7 +11,7 @@
 - ディレクター v1（080b340f）: 既定は v1、`-SimAppDirector=v0` で旧版。
   - 自己テストは `-SimAppDirectorTest`（6/6）。
   - 評価は `run_m4.ps1 -Director v0|v1` で行い、根拠は `director_air` の行に出る。
-  - 合格基準と結果は [docs/director-v1.md](docs/director-v1.md)。A5 の v0 比較の条項だけはユーザーの確認待ち。
+  - 合格基準と結果は [docs/director-v1.md](docs/director-v1.md)。A5 の v0 比較の条項はユーザー承認で削除し、全行合格。
 - Y1（43a5804a）: 不採用で既定オフ。Opus 監査 C1〜C4 は合格。1 周目の P3 はレーンの作り直しが必要で、ユーザーの判断待ち（TODO）。
 - 配布版: 分離プロジェクトから Shipping を作り直す（`build/startfix-20261209/out3`）。
 
