@@ -29,6 +29,22 @@ struct FDirectorInput
 	TArray<bool> RunningByPos;
 	TArray<double> CarS;            // per car id, track s [m]
 	TArrayView<const FDirectorPass> Passes;
+	// Director v1 (docs/director-v1.md); v0 ignores these.
+	TArray<double> IntervalAgoByPos; // the same pair's interval 5 s earlier, NaN = unknown
+	TArray<uint8> PitPhaseByPos;     // SIM_PIT_*
+	TArray<uint8> RunStateByPos;     // SIM_RUN_*
+	TArrayView<const struct FDirectorIncident> Incidents;
+	double GreenT = 0.0;             // play seconds of the green flag
+};
+
+/** Director v1: an incident found in the recording (off track, spin, slow, retired). */
+struct FDirectorIncident
+{
+	double StartT = 0.0;
+	double EndT = 0.0;
+	int32 Car = INDEX_NONE;
+	uint8 Kind = 0; // 0 off track, 1 spin, 2 slow, 3 retired
+	bool bMinor = false; // off track at near-normal speed: 30 points, not urgent
 };
 
 /** The shot on air. */
@@ -40,6 +56,28 @@ struct FShot
 	double StartT = 0.0;
 	int32 Priority = 0;      // 4 pass window not yet on air, 3 pass (served or between windows), 2 battle, 1 leader, 5 manual
 	FString Reason;
+	// Director v1 (defaults in v0).
+	int32 Car2 = INDEX_NONE; // second car to keep in frame (trackside)
+	bool bWide = false;      // wide framing (packs, incidents)
+	FString Story;           // story id, e.g. "battle:3-7"
+	double Score = 0.0;      // the story's score at the cut
+	bool bUrgent = false;    // cut through the urgent rule
+	bool bSwapWindow = false; // a pass swap window is open for this story (no onboard)
+};
+
+/** What the game mode drives: director v0 or v1. */
+class IRaceDirector
+{
+public:
+	virtual ~IRaceDirector() = default;
+	virtual void SetRigs(TArray<double> InRigS, double InLapLength) = 0;
+	virtual bool Update(const FDirectorInput& In) = 0;
+	virtual void SetManual(int32 Car, ECamKind Kind, double T) = 0;
+	virtual void ClearManual(double T) = 0;
+	virtual bool IsManual() const = 0;
+	virtual const FShot& Shot() const = 0;
+	virtual const FShot& Previous() const = 0;
+	virtual bool LastCutCounted() const = 0;
 };
 
 /**
@@ -47,7 +85,7 @@ struct FShot
  * leader; a shot lasts 3 to 12 s of race time. Pure logic: the game mode supplies the race view
  * and moves the camera. Cuts forced by the viewer (seek, manual) are marked as not counted.
  */
-class FRaceDirector
+class FRaceDirector : public IRaceDirector
 {
 public:
 	static constexpr double MinShotS = 3.0;
@@ -58,20 +96,20 @@ public:
 	static constexpr double DoneHalfS = 2.0;  // done window: pass_completed +- this
 
 	/** Trackside rigs by arc length, and the lap length, for picking and dropping rigs. */
-	void SetRigs(TArray<double> InRigS, double InLapLength);
+	void SetRigs(TArray<double> InRigS, double InLapLength) override;
 
 	/** Returns true when the shot changed this frame. */
-	bool Update(const FDirectorInput& In);
+	bool Update(const FDirectorInput& In) override;
 
 	/** Manual override: car (INDEX_NONE = keep current) and kind; ClearManual returns to auto. */
-	void SetManual(int32 Car, ECamKind Kind, double T);
-	void ClearManual(double T);
-	bool IsManual() const { return bManual; }
+	void SetManual(int32 Car, ECamKind Kind, double T) override;
+	void ClearManual(double T) override;
+	bool IsManual() const override { return bManual; }
 
-	const FShot& Shot() const { return Current; }
+	const FShot& Shot() const override { return Current; }
 	/** The shot that just ended (valid right after Update returned true). */
-	const FShot& Previous() const { return Prev; }
-	bool LastCutCounted() const { return bLastCounted; }
+	const FShot& Previous() const override { return Prev; }
+	bool LastCutCounted() const override { return bLastCounted; }
 
 	int32 PickRig(double CarS) const;
 	bool RigLost(int32 Rig, double CarS) const;

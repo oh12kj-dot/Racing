@@ -7,6 +7,7 @@
 #include "SimWorker.h"
 #include "RaceHud.h"
 #include "RaceDirector.h"
+#include "RaceDirectorV1.h"
 #include "TrackMesh.h"
 #include "RaceSpectatorGameMode.generated.h"
 
@@ -94,6 +95,8 @@ private:
 	void AimCamera(float DeltaSeconds, bool bSnap);
 	bool IsOnScreen(int32 Car) const;
 	void TrackPassVisibility();
+	void ScanIncidents();
+	void AccumulateAir(const FDirectorInput& In, bool bNewShot, bool bCounted);
 	void SelectCar(int32 Car);
 	void KeyDigit(int32 Digit);
 	void KeyCamera();
@@ -170,7 +173,29 @@ private:
 	TArray<double> RigS;
 	UPROPERTY()
 	TObjectPtr<ACineCameraActor> AppCam;
-	FRaceDirector Director;
+	TUniquePtr<IRaceDirector> Director; // v1 by default, -SimAppDirector=v0 for M4's
+	bool bDirectorV0 = false;
+	// Director v1 inputs and evidence (docs/director-v1.md).
+	TArray<FDirectorIncident> Incidents;
+	int64 IncidentScanned = 0;
+	double GreenT = -1.0;
+	TArray<int32> OffRun;
+	TArray<int32> LastIncident; // per car: index into Incidents, INDEX_NONE
+	TArray<bool> IncidentOpen;
+	TArray<uint32> LastRunState;
+	TArray<int32> SlowRun;
+	TArray<int32> RefLastBin;
+	struct FRefBin { TArray<double> Samples; int32 Next = 0; int32 Count = 0; double Median = 0.0; };
+	static constexpr double RefBinM = 10.0;
+	TArray<FRefBin> RefBins;
+	int32 RefBinsReady = 0;
+	double RefReadyT = -1.0;
+	double AirRace = 0.0, AirBattleAvail = 0.0, AirBattle = 0.0, AirLeader = 0.0, AirOnboard = 0.0, AirShotSum = 0.0;
+	int32 AirShots = 0, AirPingPong = 0, AirWide = 0, AirWideEarly = 0;
+	TArray<double> AirByCar;
+	TMap<FString, double> AirStoryEnd;
+	TMap<int32, double> AirCarEnd;
+	TArray<uint8> IncidentSeen;
 	FShot AppliedShot;             // last shot the camera was set up for
 	bool bHasAppliedShot = false;
 	bool bJumpedSinceDirector = false;

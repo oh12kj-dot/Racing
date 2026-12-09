@@ -7,7 +7,9 @@ param(
     [double]$PlayUntil = 425,
     [int]$VideoSec = 440,
     [int]$TimeoutSec = 1200,
-    [string]$Script = ""
+    [string]$Script = "",
+    [string]$Director = "",   # v0 | v1 (default v1, docs/director-v1.md)
+    [switch]$SelfTest         # -SimAppDirectorTest: the director v1 scripted checks only
 )
 
 $Repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
@@ -37,6 +39,8 @@ $Map = "/Game/Spike/Maps/L_Spike?game=/Script/RaceSpectator.RaceSpectatorGameMod
 $ArgList = @("`"$Uproject`"", $Map, "-game", "-windowed", "-ResX=1920", "-ResY=1080",
     "-WinX=0", "-WinY=40", "-nosplash", "-log", "-unattended", "-SimAppSeed=$Seed",
     "-SimAppScript=`"$Script`"", "-abslog=`"$Log`"")
+if ($Director -ne "") { $ArgList += "-SimAppDirector=$Director" }
+if ($SelfTest) { $ArgList += "-SimAppDirectorTest" }
 
 $P = Start-Process -FilePath $Exe -ArgumentList $ArgList -PassThru
 $Deadline = (Get-Date).AddSeconds($TimeoutSec)
@@ -68,5 +72,5 @@ if (-not $P.HasExited) {
 $P.WaitForExit()
 if ($Ff -and -not $Ff.HasExited) { $Ff.WaitForExit(60000) | Out-Null; if (-not $Ff.HasExited) { Stop-Process -Id $Ff.Id -Force } }
 Write-Output "exit=$($P.ExitCode) log=$Log"
-Select-String -Path $Log -Pattern "SIMAPP (cut|pass_cover|director|error|track|rigs|digest|nan|frames_hashed|frame_ms|playback race|passes=|finish_frame)" | ForEach-Object { $_.Line -replace '^.*SIMAPP ', '' }
+Select-String -Path $Log -Pattern "SIMAPP (cut|pass_cover|director|director_air|director_test|director_version|incident|incident_kinds|incident_ref|error|track|rigs|digest|nan|frames_hashed|frame_ms|playback race|passes=|finish_frame)" | ForEach-Object { $_.Line -replace '^.*SIMAPP ', '' }
 if (Test-Path $Video) { "video bytes: $((Get-Item $Video).Length)" }

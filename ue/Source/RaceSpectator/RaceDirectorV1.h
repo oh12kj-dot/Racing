@@ -1,0 +1,89 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "RaceDirector.h"
+
+/**
+ * Director v1 (docs/director-v1.md, Opus 2026-12-09): every frame the candidate stories (passes,
+ * battles, packs, incidents, the leader, pit stops) get a ViewerInterestScore; the director cuts
+ * when a challenger beats the story on air by a margin, with minimum and maximum shot lengths, no
+ * ping-pong, and camera kinds chosen by the story. Pure logic: time is In.T only.
+ */
+class FRaceDirectorV1 : public IRaceDirector
+{
+public:
+	enum class EStory : uint8 { Pass, Battle, Pack, Incident, Leader, Pit };
+
+	struct FCandidate
+	{
+		EStory Kind = EStory::Leader;
+		FString Story;
+		int32 Car = INDEX_NONE;
+		int32 Car2 = INDEX_NONE;
+		double Base = 0.0;
+		bool bUrgent = false;     // unserved pass window (>= 65) or a fresh incident (>= 60)
+		bool bNoFatigue = false;  // a pass or incident window is open
+		bool bSwapWindow = false; // pass swap window open: no onboard
+		bool bWide = false;
+		double Gap = NAN;         // battle gap [s] (onboard only under 0.8 s)
+		FString Reason;
+	};
+
+	// Cut rules (contract §2).
+	static constexpr double MinShotS = 3.0;
+	static constexpr double NormalCutS = 5.0;
+	static constexpr double MaxShotS = 12.0;
+	static constexpr double NormalMargin = 12.0;
+	static constexpr double UrgentMargin = 5.0;
+	static constexpr double PingPongS = 10.0;
+	static constexpr double OnboardMaxS = 6.0;
+	static constexpr double OnboardRestS = 40.0;
+	static constexpr double OnboardShare = 0.20;
+
+	void SetRigs(TArray<double> InRigS, double InLapLength) override { Rigs.SetRigs(MoveTemp(InRigS), InLapLength); }
+	bool Update(const FDirectorInput& In) override;
+	void SetManual(int32 Car, ECamKind Kind, double T) override;
+	void ClearManual(double T) override;
+	bool IsManual() const override { return bManual; }
+	const FShot& Shot() const override { return Current; }
+	const FShot& Previous() const override { return Prev; }
+	bool LastCutCounted() const override { return bLastCounted; }
+
+	/** The candidates of this input (public for the self-test and logs). */
+	TArray<FCandidate> BuildCandidates(const FDirectorInput& In) const;
+	/** Update with given candidates (the self-test's seam; Update calls it). */
+	bool UpdateWith(const FDirectorInput& In, const TArray<FCandidate>& Cands);
+
+private:
+	double Scored(const FCandidate& C, double T, bool bOnAir) const;
+	bool Allowed(const FCandidate& C, double T) const;
+	ECamKind KindFor(const FCandidate& C, bool bSameStory, double T) const;
+	void Cut(const FDirectorInput& In, const FCandidate& C, double Score, bool bCounted, bool bUrgent, bool bSameStory);
+	void MarkServed(const FDirectorInput& In);
+	void ResetMemory();
+
+	FRaceDirector Rigs; // rig picking shared with v0 (its decision logic is not used)
+	FShot Current;
+	FShot Prev;
+	bool bHasShot = false;
+	bool bLastCounted = false;
+	bool bManual = false;
+	EStory CurrentKind = EStory::Leader;
+	double StoryStartT = 0.0;
+	int32 ShotInStory = 0;
+	double LastT = 0.0;
+	double OnboardTime = 0.0;
+	double TotalTime = 0.0;
+	double LastOnboardEndT = -1e9;
+	TMap<FString, double> StoryEndT; // story id -> when it last went off air
+	TMap<int32, double> CarEndT;     // main car -> when it last went off air
+	TMap<int32, double> CarAirT;     // main car -> last time on air
+	TMap<int32, double> ShownT;      // car on air as main or Car2 -> last time
+	double SeekT = 0.0;
+	double LeaderLockTau = 0.0;
+	static constexpr double LeaderHoldS = 10.0;
+	TArray<uint8> Served;            // per pass: bit 0 swap, bit 1 done window had a participant on air
+};
+
+/** Scripted checks of the cut rules (`-SimAppDirectorTest`): name and pass per check. */
+TArray<TPair<FString, bool>> RunDirectorSelfTest();
