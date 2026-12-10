@@ -376,6 +376,40 @@ def build_airfoil(center, chord, thickness_ratio, camber, span, aoa, samples=14)
     return verts, faces
 
 
+def build_spoke(center, theta, r_in, r_out, widths, thicknesses, z_in, z_out, sweep, stations=5):
+    """Tapered, swept wheel spoke running from r_in to r_out.
+
+    center is the hub (x_fwd, y_up, z_right). The spoke starts at angle theta and sweeps by
+    ``sweep`` radians toward r_out; width/thickness taper linearly from the hub to the rim and
+    the section moves laterally from z_in (hub) to z_out (rim), giving a dished face.
+    """
+    cx, cy, cz = center
+    verts = []
+    for k in range(stations):
+        t = k / (stations - 1)
+        r = r_in + (r_out - r_in) * t
+        ang = theta + sweep * t
+        half_w = (widths[0] + (widths[1] - widths[0]) * t) / 2.0
+        half_t = (thicknesses[0] + (thicknesses[1] - thicknesses[0]) * t) / 2.0
+        zc = z_in + (z_out - z_in) * t
+        ux, uy = math.cos(ang), math.sin(ang)
+        vx, vy = -uy, ux
+        for sw, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+            verts.append(real_to_blender(cx + r * ux + sw * half_w * vx,
+                                         cy + r * uy + sw * half_w * vy,
+                                         cz + zc + sz * half_t))
+    faces = []
+    for k in range(stations - 1):
+        a, b = 4 * k, 4 * (k + 1)
+        for i in range(4):
+            j = (i + 1) % 4
+            faces.append((a + i, a + j, b + j, b + i))
+    faces.append((3, 2, 1, 0))
+    last = 4 * (stations - 1)
+    faces.append((last, last + 1, last + 2, last + 3))
+    return verts, faces
+
+
 def recalc_outward_normals(mesh):
     import bmesh
 
@@ -412,6 +446,16 @@ def make_object(name, verts, faces, material_name, base_color=(0.6, 0.6, 0.6, 1.
     mat = get_or_create_material(material_name, base_color)
     obj.data.materials.append(mat)
     return obj
+
+
+def merge_parts_data(parts):
+    verts = []
+    faces = []
+    for pverts, pfaces in parts:
+        base = len(verts)
+        verts.extend(pverts)
+        faces.extend(tuple(idx + base for idx in f) for f in pfaces)
+    return verts, faces
 
 
 def merge_parts(name, parts, material_name, base_color=(0.6, 0.6, 0.6, 1.0)):
@@ -1287,38 +1331,66 @@ def build_vehicle(spec, warnings, variant=None):
                 poly.use_smooth = True
         objects.append(tyre_obj)
 
-        # Wheel: rim barrel + hub + spokes, all sharing the same revolve axis.
-        rim_width = tyre_width * 0.88
-        barrel_rings = []
-        for i in range(RIM_BARREL_RINGS):
-            t = i / (RIM_BARREL_RINGS - 1)
-            dz = -rim_width / 2.0 + rim_width * t
-            barrel_rings.append((rim_radius, dz))
-        rim_v, rim_f = build_revolve(barrel_rings, RIM_SEGMENTS, center, caps=variant is None)
+        if variant is not None:
+            # Race-car wheel (reference: GT3 18-inch centre-lock): flat-faced barrel with an outer
+            # lip, a recessed hub carrying a hexagonal centre nut, and slender swept spokes whose
+            # face is concave (hub inboard of the rim lip).
+            out = 1.0 if z >= 0 else -1.0
+            rim_width = tyre_width * 0.88
+            half = rim_width / 2.0
+            lip = [(rim_radius * 0.985, -out * half), (rim_radius, -out * half * 0.88),
+                   (rim_radius, out * half * 0.90), (rim_radius + 0.004, out * half),
+                   (rim_radius * 0.90, out * half)]
+            rim_v, rim_f = build_revolve(lip, RIM_SEGMENTS, center, caps=False)
+            dish = wheel_visual.get("dish_depth", 0.06)
+            z_hub = out * (half - dish)
+            z_rim = out * (half - 0.018)
+            hub_radius = 0.088
+            hub_v, hub_f = build_revolve([(hub_radius, z_hub - out * 0.020), (hub_radius, z_hub + out * 0.008),
+                                          (hub_radius * 0.62, z_hub + out * 0.016)],
+                                         HUB_SEGMENTS, center)
+            nut_v, nut_f = build_revolve([(0.046, z_hub + out * 0.012), (0.046, z_hub + out * 0.046)],
+                                         6, center)
+            wheel_parts = [(rim_v, rim_f), (hub_v, hub_f), (nut_v, nut_f)]
+            for i in range(spoke_count):
+                theta = 2.0 * math.pi * i / spoke_count
+                wheel_parts.append(build_spoke(center, theta, hub_radius * 0.8, rim_radius * 0.965,
+                                               (0.030, 0.056), (0.020, 0.030),
+                                               z_hub, z_rim, 0.20))
+            objects.append(merge_parts(f"wheel_{corner}", wheel_parts, "M_WheelRim", (0.75, 0.75, 0.78, 1.0)))
+        else:
+            # Wheel: rim barrel + hub + spokes, all sharing the same revolve axis.
+            rim_width = tyre_width * 0.88
+            barrel_rings = []
+            for i in range(RIM_BARREL_RINGS):
+                t = i / (RIM_BARREL_RINGS - 1)
+                dz = -rim_width / 2.0 + rim_width * t
+                barrel_rings.append((rim_radius, dz))
+            rim_v, rim_f = build_revolve(barrel_rings, RIM_SEGMENTS, center, caps=variant is None)
 
-        hub_radius = rim_radius * 0.28
-        hub_rings = [(hub_radius, -rim_width * 0.22), (hub_radius, rim_width * 0.22)]
-        hub_v, hub_f = build_revolve(hub_rings, HUB_SEGMENTS, center)
+            hub_radius = rim_radius * 0.28
+            hub_rings = [(hub_radius, -rim_width * 0.22), (hub_radius, rim_width * 0.22)]
+            hub_v, hub_f = build_revolve(hub_rings, HUB_SEGMENTS, center)
 
-        wheel_parts = [(rim_v, rim_f), (hub_v, hub_f)]
-        for i in range(spoke_count):
-            theta = 2.0 * math.pi * i / spoke_count
-            r_mid = (hub_radius + rim_radius) / 2.0
-            sx = x + r_mid * math.cos(theta)
-            sy = radius + r_mid * math.sin(theta)
-            spoke_len = rim_radius - hub_radius
-            spoke_v, spoke_f = build_box(
-                center=(sx, sy, z),
-                size_x=spoke_len,
-                size_y=spoke_width,
-                size_z=rim_width * 0.7,
-                angle_z=theta,
-            )
-            # build_box pitches about Z using (size_x, size_y) as the
-            # in-plane axes already aligned with the spoke's radial
-            # direction via angle_z, so no further rotation is needed.
-            wheel_parts.append((spoke_v, spoke_f))
-        objects.append(merge_parts(f"wheel_{corner}", wheel_parts, "M_WheelRim", (0.75, 0.75, 0.78, 1.0)))
+            wheel_parts = [(rim_v, rim_f), (hub_v, hub_f)]
+            for i in range(spoke_count):
+                theta = 2.0 * math.pi * i / spoke_count
+                r_mid = (hub_radius + rim_radius) / 2.0
+                sx = x + r_mid * math.cos(theta)
+                sy = radius + r_mid * math.sin(theta)
+                spoke_len = rim_radius - hub_radius
+                spoke_v, spoke_f = build_box(
+                    center=(sx, sy, z),
+                    size_x=spoke_len,
+                    size_y=spoke_width,
+                    size_z=rim_width * 0.7,
+                    angle_z=theta,
+                )
+                # build_box pitches about Z using (size_x, size_y) as the
+                # in-plane axes already aligned with the spoke's radial
+                # direction via angle_z, so no further rotation is needed.
+                wheel_parts.append((spoke_v, spoke_f))
+            objects.append(merge_parts(f"wheel_{corner}", wheel_parts, "M_WheelRim", (0.75, 0.75, 0.78, 1.0)))
 
         # Brake disc: a vented washer (outer/inner cylindrical walls + two
         # annular caps) plus radial cooling vanes (visual.brake_disc.vane_count).
@@ -1350,12 +1422,22 @@ def build_vehicle(spec, warnings, variant=None):
         objects.append(merge_parts(f"brake_disc_{corner}", disc_parts, "M_BrakeDisc", (0.35, 0.30, 0.28, 1.0)))
 
         # Caliper: simple bracket straddling the disc's upper edge.
-        cal_v, cal_f = build_box(
-            center=(x, radius + disc_radius * 0.55, z + (0.02 if z >= 0 else -0.02)),
-            size_x=disc_radius * 0.55,
-            size_y=disc_radius * 0.42,
-            size_z=0.06,
-        )
+        if variant is not None:
+            # Arc-shaped multi-piston caliper hugging the disc rim (three blocks around 12 o'clock).
+            blocks = []
+            for delta in (-0.30, 0.0, 0.30):
+                ang = math.pi / 2.0 + delta
+                rr = disc_radius * 0.80
+                blocks.append(build_box((x + rr * math.cos(ang), radius + rr * math.sin(ang), z),
+                                        disc_radius * 0.30, disc_radius * 0.27, 0.075, angle_z=ang))
+            cal_v, cal_f = merge_parts_data(blocks)
+        else:
+            cal_v, cal_f = build_box(
+                center=(x, radius + disc_radius * 0.55, z + (0.02 if z >= 0 else -0.02)),
+                size_x=disc_radius * 0.55,
+                size_y=disc_radius * 0.42,
+                size_z=0.06,
+            )
         objects.append(make_object(f"brake_caliper_{corner}", cal_v, cal_f, "M_Caliper", (0.75, 0.05, 0.05, 1.0)))
 
     return objects
