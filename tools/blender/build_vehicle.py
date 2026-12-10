@@ -674,7 +674,7 @@ def build_grid_body(spec, variant):
     def add_panel(**kw):
         gt3_body.build_panel(mesh, skin, accent=accent_face, **kw)
 
-    add_panel(x0=front_belt, x1=x_front_line, s0=-s_hood, s1=s_hood,
+    add_panel(x0=min(front_belt, 1.10), x1=x_front_line, s0=-s_hood, s1=s_hood,
               edges={"x0": "open", "x1": "seam", "s0": "seam", "s1": "seam"})
     add_panel(x0=x_rear_line, x1=rear_belt, s0=-s_hood, s1=s_hood,
               edges={"x0": "seam", "x1": "open", "s0": "seam", "s1": "seam"})
@@ -688,14 +688,22 @@ def build_grid_body(spec, variant):
     for sign in (1, -1):
         mirrored = lambda fn, sign=sign: (fn if sign > 0 else (lambda s: fn(1.0 - s)))
         lo, hi = (s_hood, s_sill) if sign > 0 else (1.0 - s_sill, 1.0 - s_hood)
+        side_edges = ({"s0": "seam", "s1": "free"} if sign > 0 else {"s0": "free", "s1": "seam"})
         add_panel(x0=mirrored(door_front_edge),
-                  x1=x_front_line, s0=lo, s1=hi,
-                  edges={"x0": "seam", "x1": "seam", "s0": "seam", "s1": "free"})
+                  x1=x_front_line, s0=lo, s1=hi, edges={"x0": "seam", "x1": "seam", **side_edges})
         add_panel(x0=mirrored(door_rear_edge), x1=mirrored(door_front_edge), s0=lo, s1=hi,
-                  edges={"x0": "seam", "x1": "seam", "s0": "seam", "s1": "free"})
+                  edges={"x0": "seam", "x1": "seam", **side_edges})
         add_panel(x0=x_rear_line, x1=mirrored(door_rear_edge), s0=lo, s1=hi,
-                  edges={"x0": "seam", "x1": "seam", "s0": "seam", "s1": "free"})
+                  edges={"x0": "seam", "x1": "seam", **side_edges})
 
+    def face_area(idx):
+        total = Vector((0.0, 0.0, 0.0))
+        pts = [Vector(mesh.verts[i]) for i in idx]
+        for k in range(1, len(pts) - 1):
+            total += (pts[k] - pts[0]).cross(pts[k + 1] - pts[0])
+        return total.length / 2.0
+
+    mesh.faces = [f for f in mesh.faces if len(set(f[0])) == len(f[0]) and face_area(f[0]) > 1e-9]
     verts = [real_to_blender(*v) for v in mesh.verts]
     faces = [list(f[0]) for f in mesh.faces]
     body_mesh = bpy.data.meshes.new("body_mesh")

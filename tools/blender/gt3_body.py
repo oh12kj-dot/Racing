@@ -77,16 +77,21 @@ class Skin:
         u, v = self.uv(s)
         return self.bp(x, u, v)
 
-    def normal(self, x, s):
+    def raw_normal(self, x, s):
         e, es = 1e-3, 2e-4
         p = self.point(x, s)
         a = _sub(self.point(x + e, s), p)
         b = _sub(self.point(x, s + es), p)
-        n = _cross(a, b)
+        return _norm(_cross(a, b))
+
+    def outward_sign(self, x, s):
+        """+1 if raw_normal points away from the body axis at (x, s), else -1 (decided once per panel)."""
+        p = self.point(x, s)
         axis = (p[0], self.bp(x, 0.0, 0.5)[1], 0.0)
-        if _dot(n, _sub(p, axis)) < 0:
-            n = _mul(n, -1.0)
-        return _norm(n)
+        return 1.0 if _dot(self.raw_normal(x, s), _sub(p, axis)) >= 0 else -1.0
+
+    def normal(self, x, s):
+        return self.raw_normal(x, s)
 
     def s_at_index(self, k):
         return k / self.n
@@ -160,6 +165,8 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
         span = (cum[hi] - cum[lo]) or 1.0
         return table_s[lo] + (table_s[hi] - table_s[lo]) * (target - cum[lo]) / span
 
+    sign = skin.outward_sign(xm, s_mid)
+
     def x_range(s):
         lo = fx0(s) + (half_gap if edges.get("x0") == "seam" else 0.0)
         hi = fx1(s) - (half_gap if edges.get("x1") == "seam" else 0.0)
@@ -184,7 +191,7 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
             lo, hi = x_range(s)
             x = lo + (hi - lo) * a_lines[i]
             params[key] = (x, s)
-            norms[key] = skin.normal(x, s)
+            norms[key] = _mul(skin.raw_normal(x, s), sign)
             grid[key] = mesh.add_vertex(skin.point(x, s))
         return grid[key]
 
