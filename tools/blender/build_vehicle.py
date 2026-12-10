@@ -686,7 +686,7 @@ def build_grid_body(spec, variant):
     if variant == "crest":
         front_pockets.append({"end": "x1", "mirror": True, "depth": 0.03,
                               "poly": [(0.48, 0.77), (0.54, 0.97), (0.88, 0.96), (0.94, 0.84), (0.89, 0.72), (0.57, 0.69)]})
-    tail_pockets = [{"end": "x0", "mirror": True, "depth": 0.03, "poly": tail_lens}]
+    tail_pockets = []   # tail lamps are proud units mounted on the surface (no rough hole in the bodywork)
     # flare/ridge carry their headlamps on the top shoulder of the bumper band: cut real pockets there.
     lamp_boxes = {"flare": ((-0.50, -0.01), (0.44, 0.97)), "ridge": ((-0.53, -0.01), (0.52, 0.95))}
     lamp_holes = []
@@ -713,13 +713,24 @@ def build_grid_body(spec, variant):
               edges={"x0": "cap", "x1": "seam"}, cap_pockets=tail_pockets)
     add_panel(x0=x_rear_line, x1=x_front_line, s0=s_sill, s1=1.0 - s_sill, material=gt3_body.SLOT_DUCT,
               edges={})
+    def s_at_height(y_target, x=-0.69):
+        for k in range(401):
+            sv = s_hood + (s_sill - s_hood) * k / 400
+            if body_point(x, *skin.uv(sv))[1] <= y_target:
+                return sv
+        return s_sill
+
+    side_intake_s = (s_at_height(SIDE_INTAKE_Y[1]), s_at_height(SIDE_INTAKE_Y[0]))
     for sign in (1, -1):
         mirrored = lambda fn, sign=sign: (fn if sign > 0 else (lambda s: fn(1.0 - s)))
         lo, hi = (s_hood, s_sill) if sign > 0 else (1.0 - s_sill, 1.0 - s_hood)
         side_edges = ({"s0": "seam", "s1": "free"} if sign > 0 else {"s0": "free", "s1": "seam"})
+        s_top, s_bot = side_intake_s
+        intake_s = (s_top, s_bot) if sign > 0 else (1.0 - s_bot, 1.0 - s_top)
         add_panel(x0=mirrored(door_front_edge),
                   x1=x_front_line, s0=lo, s1=hi, edges={"x0": "seam", "x1": "seam", **side_edges})
         add_panel(x0=mirrored(door_rear_edge), x1=mirrored(door_front_edge), s0=lo, s1=hi,
+                  holes=[{"x": SIDE_INTAKE_X, "s": intake_s, "depth": 0.05}],
                   edges={"x0": "seam", "x1": "seam", **side_edges})
         add_panel(x0=x_rear_line, x1=mirrored(door_rear_edge), s0=lo, s1=hi,
                   edges={"x0": "seam", "x1": "seam", **side_edges})
@@ -833,6 +844,10 @@ def build_grid_body(spec, variant):
     return [body, cabin, *details]
 
 
+SIDE_INTAKE_X = (-0.80, -0.58)   # side intake: a real opening cut into the rear of the door panel
+SIDE_INTAKE_Y = (0.27, 0.40)
+
+
 def surface_panel(outline, project):
     """Project a convex trim outline and its interior onto a body surface."""
     center = tuple(sum(point[axis] for point in outline) / len(outline) for axis in range(2))
@@ -939,6 +954,11 @@ def build_grid_interior(roof_front, roof_rear, cowl, rear_sill, belt, roof, widt
         build_box((hoop_x + 0.09 + seat_shift, belt + seat_height * 0.25, driver), 0.10, seat_height * 0.78, 0.32, -0.20),
         build_box((hoop_x + 0.10 + seat_shift, belt + seat_height * 0.72, driver), 0.12, seat_height * 0.42, 0.23, -0.20),
         build_box((hoop_x + 0.24 + seat_shift, belt - 0.085, driver), 0.42, 0.085, 0.35),
+        build_box((hoop_x + 0.085 + seat_shift, belt + seat_height * 0.86, driver), 0.08, 0.14, 0.21, -0.20),   # headrest
+        *[build_box((hoop_x + 0.14 + seat_shift, belt + seat_height * 0.46, driver + sd * 0.155), 0.10, seat_height * 0.50, 0.06, -0.20)
+          for sd in (-1, 1)],                                                                                      # back bolsters
+        *[build_box((hoop_x + 0.30 + seat_shift, belt - 0.045, driver + sd * 0.155), 0.38, 0.055, 0.055)
+          for sd in (-1, 1)],                                                                                      # cushion bolsters
     ], "M_Seat", (0.085, 0.09, 0.105, 1.0))
     # The opaque dashboard and parcel shelf mask painted bodywork seen through the glass.
     shelf = [(rear_sill + 0.13, -0.49), (cowl - 0.13, -0.49),
@@ -1172,6 +1192,22 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
             add(part, material, color, surface_panel(
                 outline, lambda u, v: project(u, v, 0.002 + 0.007 * (1 - radial_q(outline, c, (u, v)) ** 2))))
 
+    def raised_lamp(prefix, outline, project, floor, bars, bar, cover):
+        """A lamp unit mounted ON the bodywork: sloped moulded frame, recessed floor, LED cells, domed lens."""
+        c = centroid(outline)
+        outer = shrink(outline, 1.10, c)
+        inner = shrink(outline, 0.95, c)
+        rim_top, floor_d = 0.016, 0.003
+        add(f"{prefix}_bezels", "M_Carbon", carbon, fascia_bezel(outer, outline, project, -0.004, rim_top))
+        add(f"{prefix}_bezels", "M_Carbon", carbon, fascia_bezel(outline, inner, project, rim_top, floor_d + 0.002))
+        add(*floor, surface_panel(inner, lambda u, v: project(u, v, floor_d)))
+        for poly in bars:
+            for geometry in prism(poly, project, floor_d, floor_d + 0.010):
+                add(*bar, geometry)
+        part, material, color = cover
+        add(part, material, color, surface_panel(
+            inner, lambda u, v: project(u, v, 0.013 + 0.006 * (1 - radial_q(inner, c, (u, v)) ** 2))))
+
     def front_project(side):
         def project(u, v, d):
             x, y, z = body_point(nose, side * u, v)
@@ -1258,9 +1294,8 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
                 vane = [(0.57, v), (0.79, v), (0.795, v + 0.015), (0.569, v + 0.015)]
                 add("grille_vanes", "M_GridVane", (0.085, 0.092, 0.098, 1.0), fascia(nose, side, 0.015, vane))
             rear_lens = [(0.40, 0.77), (0.86, 0.79), (0.94, 0.87), (0.93, 0.96), (0.40, 0.91)]
-            lamp_assembly("rear_lamp_housings", rear_lens, rear_project(side), 0.024, rear_floor,
-                          cells(rear_light, 9), rear_bar, cover=rear_cover)
-            trim_ring("rear_lamp_housings", tail, side, rear_lens)
+            raised_lamp("rear_lamp_housings", rear_lens, rear_project(side), rear_floor,
+                        cells(rear_light, 9), rear_bar, rear_cover)
         else:
             def exhaust_project(u, v, depth):
                 x, y, z = body_point(tail, side * u, v)
@@ -1295,9 +1330,7 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
                 ]
             bars = [piece for emitter in rear_emitters
                     for piece in (cells(emitter, 10) if variant == "flare" else [emitter])]
-            lamp_assembly("rear_lamp_housings", rear_lens, rear_project(side), 0.024, rear_floor, bars, rear_bar,
-                          cover=rear_cover)
-            trim_ring("rear_lamp_housings", tail, side, rear_lens)
+            raised_lamp("rear_lamp_housings", rear_lens, rear_project(side), rear_floor, bars, rear_bar, rear_cover)
         # Hood extractor vent: a dark recess with louvre slats, one on each side of the centre line.
         hood_length = nose - cowl
         vent_far, vent_near = -0.70 * hood_length, -0.50 * hood_length
@@ -1310,13 +1343,24 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
                     (slat_x + 0.007, vent_outer), (slat_x - 0.007, vent_outer)]
             add("grille_vanes", "M_GridVane", (0.085, 0.092, 0.098, 1.0), decal(side, 0.012, slat))
         # Side blade intake behind the door: a dark box that stands proud of the flank, with fins.
-        blade_x = -0.80
-        blade_y = 0.38
+        blade_x = -0.69
+        blade_y = 0.335
         blade_z = side * width * 0.462
-        add("intakes", "M_GridDuct", duct, build_box((blade_x, blade_y, blade_z), 0.34, 0.11, 0.07))
-        for k in range(3):
+        # The opening itself is cut into the quarter panel (see SIDE_INTAKE_*); fit a dark duct and fins inside.
+        floor_hit, _, _, _ = body_skin.ray_cast(Vector((blade_x, -side * 1.5, blade_y)), Vector((0, side, 0)))
+        floor_z = side * (-floor_hit.y) if floor_hit is not None else blade_z
+        floor_z = abs(floor_z) * side
+        slot_x = (SIDE_INTAKE_X[0] + SIDE_INTAKE_X[1]) / 2
+        add("intakes", "M_GridDuct", duct,
+            build_box((slot_x, blade_y, floor_z - side * 0.004), SIDE_INTAKE_X[1] - SIDE_INTAKE_X[0], 0.13, 0.012))
+        for k in range(4):
             add("grille_vanes", "M_GridVane", (0.085, 0.092, 0.098, 1.0),
-                build_box((blade_x - 0.10 + 0.10 * k, blade_y, side * width * 0.4985), 0.016, 0.085, 0.012))
+                build_box((SIDE_INTAKE_X[0] + 0.03 + 0.04 * k, blade_y, floor_z + side * 0.012), 0.010, 0.105, 0.034))
+        # Front canards (dive planes) on the splitter corners.
+        add("front_canards", "M_Carbon", carbon,
+            build_box((nose - 0.30, 0.135, side * width * 0.405), 0.20, 0.012, 0.15, 0.0))
+        add("front_canards", "M_Carbon", carbon,
+            build_box((nose - 0.30, 0.15, side * width * 0.478), 0.20, 0.07, 0.008, 0.0))
         mirror_x = cowl - (0.21 if variant == "crest" else 0.29)
         mirror_y = body_point(mirror_x, side * 0.70, 1)[1] + 0.13
         add("mirror_stems", "M_Carbon", carbon,
@@ -1352,8 +1396,8 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
             add("side_scoops", "M_GridDuct", duct, surface_panel(inset, lambda x, v: side_panel(x, v, 0.008)))
         if variant != "crest":
             rear_seam = -0.78 if variant == "flare" else -0.86
-            handle = [(rear_seam + 0.15, 0.38), (rear_seam + 0.28, 0.38),
-                      (rear_seam + 0.29, 0.405), (rear_seam + 0.15, 0.405)]
+            handle = [(rear_seam + 0.31, 0.38), (rear_seam + 0.44, 0.38),
+                      (rear_seam + 0.45, 0.405), (rear_seam + 0.31, 0.405)]
             add("door_handles", "M_Carbon", carbon, surface_panel(handle, lambda x, v: side_panel(x, v, 0.009)))
         for offset in (0.0, 0.072, 0.144):
             vent = [(-0.72 - offset, 0.63), (-0.74 - offset, 0.80),
