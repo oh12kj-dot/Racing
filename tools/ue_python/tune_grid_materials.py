@@ -9,7 +9,7 @@ try:
     # (material, base colour, scalar overrides)
     tune = {
         "M_WheelRim": ((0.030, 0.030, 0.034, 1.0), {"MetallicFactor": 0.85, "RoughnessFactor": 0.36}),
-        "M_Glass": ((0.004, 0.006, 0.009, 1.0), {"MetallicFactor": 0.0, "RoughnessFactor": 0.06, "ClearCoatFactor": 0.9}),
+        "M_Glass": ((0.010, 0.016, 0.022, 0.38), {"MetallicFactor": 0.0, "RoughnessFactor": 0.06}),
         "M_Carbon": ((0.016, 0.019, 0.024, 1.0), {"RoughnessFactor": 0.30}),
         "M_Tyre": ((0.034, 0.034, 0.036, 1.0), {"RoughnessFactor": 0.92}),
     }
@@ -18,6 +18,12 @@ try:
         for name,(color,scalars) in tune.items():
             path=f"/Game/Spike/Vehicles/{v}/Materials/{name}"
             a=lib.load_asset(path)
+            if name=="M_Glass":
+                # glass must blend: the importer picks an opaque clear-coat parent, so switch to a translucent one
+                for cand in ("MI_Default_Blend_DS","MI_Default_Blend"):
+                    par=unreal.load_object(None,f"/InterchangeAssets/gltf/MaterialInstances/{cand}.{cand}")
+                    if par:
+                        a.set_editor_property("parent",par); res.setdefault("glass_parent",cand); break
             ml.set_material_instance_vector_parameter_value(a,"BaseColorFactor",unreal.LinearColor(*color))
             for k,val in scalars.items():
                 ml.set_material_instance_scalar_parameter_value(a,k,val)

@@ -310,15 +310,27 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
         i_edge = na if end == "x1" else 0
         direction = 1.0 if end == "x1" else -1.0
         steps = cap_steps
-        rim = [(params[(i_edge, j)][0], skin.uv(params[(i_edge, j)][1])) for j in range(nb)]
-        x_centre = sum(x for x, _ in rim) / nb
-        rings = [[grid[(i_edge, j)] for j in range(nb)]]
+        rim0 = [(params[(i_edge, j)][0], skin.uv(params[(i_edge, j)][1])) for j in range(nb)]
+        refine = 2
+        nbf = nb * refine
+        rim = []
+        for j in range(nb):
+            (xa, (ua, va)), (xb, (ub, vb)) = rim0[j], rim0[(j + 1) % nb]
+            for r in range(refine):
+                t = r / refine
+                rim.append((xa + (xb - xa) * t, (ua + (ub - ua) * t, va + (vb - va) * t)))
+        x_centre = sum(x for x, _ in rim) / nbf
+        first = []
+        for j in range(nbf):
+            first.append(grid[(i_edge, j // refine)] if j % refine == 0
+                         else mesh.add_vertex(skin.bp(rim[j][0], rim[j][1][0], rim[j][1][1])))
+        rings = [first]
         for k in range(1, steps + 1):
             blend = 1.0 - k / steps
             if k < steps:
                 rings.append([mesh.add_vertex(skin.bp(x, u * blend, 0.5 + (v - 0.5) * blend)) for x, (u, v) in rim])
             else:
-                rings.append([mesh.add_vertex(skin.bp(x_centre, 0.0, 0.5))] * nb)
+                rings.append([mesh.add_vertex(skin.bp(x_centre, 0.0, 0.5))] * nbf)
         pockets = [pk for pk in cap_pockets if pk.get("end", "x1") == end]
 
         ring_uv = []
@@ -336,12 +348,12 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
         pocket_cache = {}
 
         def in_pocket(k, j):
-            j %= nb
+            j %= nbf
             if (k, j) in pocket_cache:
                 return pocket_cache[(k, j)]
             found = None
             if 1 <= k <= steps:
-                j2 = (j + 1) % nb
+                j2 = (j + 1) % nbf
                 cu = (ring_uv[k - 1][j][0] + ring_uv[k - 1][j2][0] + ring_uv[k][j][0] + ring_uv[k][j2][0]) / 4
                 cv = (ring_uv[k - 1][j][1] + ring_uv[k - 1][j2][1] + ring_uv[k][j][1] + ring_uv[k][j2][1]) / 4
                 for pk in pockets:
@@ -358,9 +370,9 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
         shifted = {}
 
         def shift(k, j, depth):
-            key = (k, j % nb, depth)
+            key = (k, j % nbf, depth)
             if key not in shifted:
-                p = mesh.verts[rings[k][j % nb]]
+                p = mesh.verts[rings[k][j % nbf]]
                 shifted[key] = mesh.add_vertex((p[0] - direction * depth, p[1], p[2]))
             return shifted[key]
 
@@ -377,8 +389,8 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
             mesh.add_face(quad, slot, slot == SLOT_BODY)
 
         for k in range(1, steps + 1):
-            for j in range(nb):
-                j2 = (j + 1) % nb
+            for j in range(nbf):
+                j2 = (j + 1) % nbf
                 pk = in_pocket(k, j)
                 if pk is None:
                     emit([rings[k - 1][j], rings[k - 1][j2], rings[k][j2], rings[k][j]], SLOT_BODY)
@@ -388,11 +400,11 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
                 for (nk, nj), (ea, eb) in (
                     ((k - 1, j), ((k - 1, j), (k - 1, j2))),
                     ((k + 1, j), ((k, j), (k, j2))),
-                    ((k, (j - 1) % nb), ((k - 1, j), (k, j))),
+                    ((k, (j - 1) % nbf), ((k - 1, j), (k, j))),
                     ((k, j2), ((k - 1, j2), (k, j2))),
                 ):
                     if 0 <= nk <= steps and in_pocket(nk, nj) is None or nk < 1 or nk > steps:
                         a_k, a_j = ea
                         b_k, b_j = eb
-                        emit([rings[a_k][a_j % nb], rings[b_k][b_j % nb], shift(b_k, b_j, d), shift(a_k, a_j, d)], SLOT_DUCT)
+                        emit([rings[a_k][a_j % nbf], rings[b_k][b_j % nbf], shift(b_k, b_j, d), shift(a_k, a_j, d)], SLOT_DUCT)
     return mesh

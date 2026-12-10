@@ -765,7 +765,7 @@ def build_grid_body(spec, variant):
     verts, faces = build_loft(interpolate_stations(cabin_stations, 39), 80, 2.12)
     cabin = make_object("glass", verts, faces, "M_Glass", (0.014, 0.025, 0.038, 1.0))
     glass = cabin.data.materials[0]
-    set_surface(glass, 0.21, metallic=0.21, coat=0.22)
+    set_surface(glass, 0.21, metallic=0.21, coat=0.0)
     shader = glass.node_tree.nodes.get("Principled BSDF")
     shader.inputs["Metallic"].default_value = 0.0
     glass_alpha = {"crest": 0.56, "flare": 0.51, "ridge": 0.55}[variant]
@@ -1079,6 +1079,14 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
             for u in (0.63, 0.77):
                 emitter = [(u - 0.043, 0.812), (u + 0.030, 0.812), (u + 0.046, 0.85),
                            (u + 0.036, 0.91), (u - 0.034, 0.91), (u - 0.047, 0.86)]
+                ec = (sum(p[0] for p in emitter) / len(emitter), sum(p[1] for p in emitter) / len(emitter))
+                bowl = [(ec[0] + (pu - ec[0]) * 1.55, ec[1] + (pv - ec[1]) * 1.55) for pu, pv in emitter]
+
+                def bowl_project(pu, pv, depth, _side=side):
+                    bx, by, bz = body_point(nose, _side * pu, pv)
+                    return bx + depth, by, bz
+
+                add("headlamp_housings_bezels", "M_Carbon", carbon, fascia_bezel(bowl, emitter, bowl_project, -0.010, -0.023))
                 add("headlamp_elements", "M_GridHeadlight", light, fascia(nose, side, -0.024, emitter))
             drl = [(0.55, 0.762), (0.87, 0.773), (0.897, 0.801), (0.894, 0.826),
                    (0.849, 0.795), (0.551, 0.785)]
