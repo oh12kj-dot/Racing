@@ -83,7 +83,7 @@ def build_livery_material(unreal):
         (graph, "BaseColor"),
         (scalar("MetallicFactor", 0.30, 300), "Metallic"),
         (scalar("RoughnessFactor", 0.29, 450), "Roughness"),
-        (scalar("ClearCoatFactor", 0.45, 600), "ClearCoat"),
+        (scalar("ClearCoatFactor", 1.0, 600), "ClearCoat"),
         (scalar("ClearCoatRoughnessFactor", 0.0, 750), "ClearCoatRoughness"),
     ):
         if not editing.connect_material_expressions(node, "", attributes, target):
