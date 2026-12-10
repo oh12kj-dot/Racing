@@ -43,6 +43,42 @@ else
 }
 livery = lerp(livery, trim, mask);
 
+// Extra livery layers modelled on real GT3 cars: a contrasting roof, a halftone-dot fade on the front
+// fender, and rows of block "lettering" on the rear quarter that read as sponsor text from a distance.
+float lum = dot(livery, float3(0.3, 0.55, 0.15));
+float3 tone = (number % 2 == 0) ? paper : ink * 2.0;
+float3 textInk = lum > 0.30 ? ink * 2.0 : paper;
+
+// Roof panel in a second colour on every third car.
+if (number % 3 == 0 && pz > 98.0 && py < 62.0)
+    livery = lerp(livery, tone, saturate(0.5 + (pz - 98.0) / 1.5));
+
+// Halftone dots fading toward the nose on the front fender.
+if (number % 3 != 1 && flank && px > 70.0 && px < 205.0 && pz > 22.0 && pz < 78.0)
+{
+    float2 cell = float2(px, pz) / 11.0;
+    float2 local = frac(cell) - 0.5;
+    float grade = saturate((px - 70.0) / 120.0) * saturate((78.0 - pz) / 30.0);
+    float dotMask = saturate(0.5 + (grade * 0.55 - length(local)) * 9.0);
+    livery = lerp(livery, (number % 2 == 0) ? trim : tone, dotMask * 0.9);
+}
+
+// Sponsor-style lettering rows on both rear quarters.
+if (flank && px > -215.0 && px < -62.0 && pz > 34.0 && pz < 60.0)
+{
+    float row = floor((pz - 34.0) / 8.5);
+    float col = floor((px + 215.0) / 6.0);
+    float h1 = frac(sin(dot(float2(col * 1.7 + row * 5.3, number * 3.1 + row), float2(12.9898, 78.233))) * 43758.5453);
+    float h2 = frac(sin(dot(float2(col + 17.0 * row, number), float2(39.346, 11.135))) * 24634.6345);
+    float within = frac((pz - 34.0) / 8.5);
+    float xin = frac((px + 215.0) / 6.0);
+    float bar = (h1 > 0.28 && within > 0.15 && within < 0.62 && xin < (0.45 + 0.5 * h2)) ? 1.0 : 0.0;
+    // Every third row is a short coloured "logo" block instead of letters.
+    float logo = (row == 1.0 && col > 6.0 && col < 13.0 && within > 0.1 && within < 0.75) ? 1.0 : 0.0;
+    livery = lerp(livery, textInk, bar * 0.92);
+    livery = lerp(livery, trim, logo * 0.95);
+}
+
 // Black splitter, skirts and diffuser region at the bottom of the shell. Real GT3 cars carry black
 // sills and a deep black front mouth, which gives the body its visual weight.
 bool isFront = px > 0.0;

@@ -24,6 +24,8 @@
 配布版 `dist/RaceSpectator` は、GT 車の見た目を持つ分離プロジェクトの Content にこの修正のソースと DLL を入れて作った（`build/startfix-20261209`、本番 UE Content は GT 車未反映のため `package_app.ps1` の版は使わない）。旧版は `dist/RaceSpectator-before-startfix-20261209`。Shipping の実画面で停止グリッド・2 列の発進・HELP 開閉を確認（`build/startfix-20261209/shots/`）。
 **周回数の不具合は修正済み（1535f293）。**
 
+**多色グラフィック（2026-12-10）:** 塗装シェーダー `race_number.hlsl` に、ルーフの色替え（番号が3の倍数）、前フェンダーのハーフトーンドット、後部側面のスポンサー文字風ブロック列を追加。`out11` を `dist/RaceSpectator` に反映、旧版は `dist/RaceSpectator-before-graphics-20261210`。走行カメラでは車が小さく、側面の細部は近接時のみ判別可能。
+
 **立体感の調整（2026-12-10）:** 実車 GT3 の写真4枚（Wikimedia Commons: マクラーレン／ランボルギーニ／アストン、メルセデス AMG GT3 の側面・前3/4 ほか）と並べ、差を洗い出して修正。(1) 塗装シェーダー: 擬似 AO（下部とアーチ周りを暗く）、黒いサイドシル（z<17 cm）、前の黒い大きな開口（z<34 cm）、後ろの黒い下部（z<26 cm）。(2) マテリアル（`tools/ue_python/tune_grid_materials.py` で隔離プロジェクトの3車種に適用）: ホイールを黒のサテン（実車は黒ホイールが多い）、ガラスをほぼ黒の高光沢、カーボンの艶、タイヤをやや明るい黒。`out10` を `dist/RaceSpectator` に反映、旧版は `dist/RaceSpectator-before-depth-20261210`。残り: 実車のような多色の大きなスポンサー風グラフィック、ルーフスクープ、アーチのフレア、サイドのブレード吸気口、ボディのパネル継ぎ目。
 
 **ボディ細部（2026-12-10）:** ボンネットの通気口（左右、凹み＋ルーバー、既存部品 `intakes`/`grille_vanes` に統合）、フロントガラス上端の日除け帯（`glass` の上端面をアクセント色スロット `M_GridAccent` に割当て＝車ごとのアクセント色）。参照: Wikipedia の GT3 実走写真（マクラーレン／ランボルギーニ／アストン）で日除け帯・ボンネット通気口・大きいグリルを確認。`out9` を `dist/RaceSpectator` に反映、旧版は `dist/RaceSpectator-before-details-20261210`。ルーフスクープ、アーチのフレア、パネル継ぎ目は未着手。
