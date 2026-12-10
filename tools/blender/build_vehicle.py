@@ -941,7 +941,50 @@ def build_grid_interior(roof_front, roof_rear, cowl, rear_sill, belt, roof, widt
     set_surface(trim.data.materials[0], 0.85)
     set_surface(cage.data.materials[0], 0.51, metallic=0.36)
     set_surface(seat.data.materials[0], 0.73)
-    return [cage, seat, trim]
+
+    # Cockpit furniture so the cabin is not empty when seen through the glass.
+    def tube(a, b, radius, steps=10):
+        a, b = Vector(real_to_blender(*a)), Vector(real_to_blender(*b))
+        axis = (b - a).normalized()
+        n = axis.orthogonal().normalized()
+        bn = axis.cross(n)
+        verts = [tuple(pt + radius * (math.cos(ang) * n + math.sin(ang) * bn))
+                 for pt in (a, b) for ang in (math.tau * i / steps for i in range(steps))]
+        faces = [(i, (i + 1) % steps, (i + 1) % steps + steps, i + steps) for i in range(steps)]
+        faces.extend((tuple(reversed(range(steps))), tuple(range(steps, 2 * steps))))
+        return verts, faces
+
+    dash_parts = [
+        build_box((cowl - 0.29, belt - 0.015, 0.0), 0.32, 0.11, width * 0.60),            # dashboard
+        build_box((cowl - 0.55, belt - 0.045, 0.0), 0.60, 0.09, 0.17),                    # centre tunnel / console
+        build_box((rear_sill + 0.55, belt - 0.04, 0.0), 0.55, 0.10, 0.17),
+    ]
+    for side in (-1, 1):                                                                  # door cards
+        dash_parts.append(build_box(((cowl + hoop_x) / 2 - 0.05, belt + 0.07, side * width * 0.292),
+                                    cowl - hoop_x - 0.55, 0.20, 0.022))
+    dash = merge_parts("cockpit_dash", dash_parts, "M_CockpitLiner", (0.05, 0.056, 0.066, 1.0))
+    set_surface(dash.data.materials[0], 0.62)
+
+    t = 0.45
+    centre = (cowl - 0.62, belt + 0.11, driver)
+    e2 = (math.sin(t), math.cos(t), 0.0)
+    ring = [(centre[0] + 0.125 * math.cos(a) * e2[0], centre[1] + 0.125 * math.cos(a) * e2[1],
+             centre[2] + 0.125 * math.sin(a)) for a in (math.tau * i / 20 for i in range(20))]
+    wheel_parts = [tube(ring[i], ring[(i + 1) % 20], 0.014, 8) for i in range(20)]
+    wheel_parts.append(tube(centre, (cowl - 0.40, belt - 0.01, driver), 0.022))
+    wheel_parts.append(tube((centre[0], centre[1], centre[2] - 0.125), (centre[0], centre[1], centre[2] + 0.125), 0.012, 8))
+    steering = merge_parts("steering_wheel", wheel_parts, "M_Carbon", (0.016, 0.019, 0.024, 1.0))
+
+    display = merge_parts("dash_display", [
+        build_box((cowl - 0.43, belt + 0.075, driver), 0.025, 0.07, 0.20, -0.5),
+    ], "M_GridHeadlight", (0.30, 0.78, 0.95, 1.0))
+
+    strap = [build_box((hoop_x + 0.15, belt + seat_height * 0.55, driver + side * 0.10), 0.014, seat_height * 0.80, 0.045, -0.22)
+             for side in (-1, 1)]
+    strap.append(build_box((hoop_x + 0.30, belt - 0.02, driver), 0.045, 0.012, 0.34))
+    harness = merge_parts("seat_harness", strap, "M_Harness", (0.50, 0.02, 0.03, 1.0))
+    set_surface(harness.data.materials[0], 0.55)
+    return [cage, seat, trim, dash, steering, display, harness]
 
 
 def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper, body_skin):
@@ -1111,6 +1154,14 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
             bezel = [(hc[0] + (u - hc[0]) * 1.12, hc[1] + (v - hc[1]) * 1.12) for u, v in housing]
             add("mirror_stems", "M_Carbon", carbon, decal(side, 0.012, bezel))
             add("headlamp_housings", "M_GridLens", lens, decal(side, 0.020, housing))
+            inner_pts = [top_project(nose + dx, side * uu, 0.029) for dx, uu in optic]
+            centre3 = tuple(sum(p[a] for p in inner_pts) / len(inner_pts) for a in range(3))
+            outer_pts = [tuple(centre3[a] + (p[a] - centre3[a]) * 1.30 + (0.007 if a == 1 else 0.0) for a in range(3))
+                         for p in inner_pts]
+            count = len(inner_pts)
+            bowl_verts = [real_to_blender(*p) for p in outer_pts + inner_pts]
+            bowl_faces = [(i, (i + 1) % count, (i + 1) % count + count, i + count) for i in range(count)]
+            add("headlamp_housings_bezels", "M_Carbon", carbon, (bowl_verts, bowl_faces))
             add("headlamp_elements", "M_GridHeadlight", light, decal(side, 0.029, optic))
             lamp_lip = [(u + (u - 0.72) * 0.13, v + (v - 0.83) * 0.25) for u, v in running_light]
             pocket("front_lamp_recesses", nose, side, lamp_lip, 0.90, 0.029, 0.009, "M_GridLens", lens)

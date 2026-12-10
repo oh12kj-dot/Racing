@@ -9,7 +9,7 @@ try:
     # (material, base colour, scalar overrides)
     tune = {
         "M_WheelRim": ((0.030, 0.030, 0.034, 1.0), {"MetallicFactor": 0.85, "RoughnessFactor": 0.36}),
-        "M_Glass": ((0.010, 0.016, 0.022, 0.38), {"MetallicFactor": 0.0, "RoughnessFactor": 0.06}),
+        "M_Glass": ((0.050, 0.070, 0.090, 0.62), {"MetallicFactor": 0.55, "RoughnessFactor": 0.04}),
         "M_Carbon": ((0.016, 0.019, 0.024, 1.0), {"RoughnessFactor": 0.30}),
         "M_Tyre": ((0.034, 0.034, 0.036, 1.0), {"RoughnessFactor": 0.92}),
     }

@@ -23,6 +23,11 @@ VIEWS = {
     "close": ((3.0, -2.6, 0.9), (1.7, 0.0, 0.55), 50),
     "broadcast": ((-25.0, -9.0, 1.8), (0.0, 0.0, 0.6), 135),
 }
+CUTAWAY_VIEWS = {
+    "cab_top": ((0.4, -1.6, 2.6), (0.2, 0.0, 0.7), 50),
+    "cab_side": ((0.2, -3.2, 0.95), (0.2, 0.0, 0.8), 50),
+    "cab_rear": ((-2.8, -1.0, 1.5), (0.4, 0.0, 0.8), 40),
+}
 
 
 def main():
@@ -54,7 +59,13 @@ def main():
     sun.location = (2, 3, 4)
     scene.collection.objects.link(sun)
 
-    for name, (loc, target, focal) in VIEWS.items():
+    views = VIEWS
+    if len(argv) > 3 and argv[3] == "cutaway":
+        for obj in bpy.data.objects:
+            if obj.name.split(".")[0] in ("glass", "body", "mirror_caps", "mirror_stems"):
+                obj.hide_render = True
+        views = CUTAWAY_VIEWS
+    for name, (loc, target, focal) in views.items():
         cam.location = loc
         cam_data.lens = focal
         direction = mathutils.Vector(target) - mathutils.Vector(loc)
