@@ -58,10 +58,66 @@ fn cost(tr: &Trajectory, sp: &SpeedProfile, track: &Track, lam: f64) -> f64 {
     t + lam * dk
 }
 
+/// Deep-straight knots (2026-12-10 straight tie, docs/straight-wander.md): the reference line has
+/// |curvature| < 1/2500 over `s +- DEEP_STRAIGHT_M`. A run of such knots is tied to the straight line between
+/// the knots on either side of it, so the baked line is either straight or one smooth diagonal there and never
+/// weaves (the profile lap time hardly depends on the offset on a straight, so the descent accepted noise).
+const DEEP_STRAIGHT_M: f64 = 100.0;
+
+fn deep_straight(track: &Track, s: f64) -> bool {
+    let l = track.length();
+    let mut d = -DEEP_STRAIGHT_M;
+    while d <= DEEP_STRAIGHT_M {
+        if track.frame_at((s + d).rem_euclid(l)).curvature.abs() > 1.0 / 2500.0 {
+            return false;
+        }
+        d += 10.0;
+    }
+    true
+}
+
+/// The maximal runs `(first, last)` of interior knots that have a knot on both sides.
+fn straight_runs(track: &Track, n: usize) -> Vec<(usize, usize)> {
+    let l = track.length();
+    let deep: Vec<bool> = (0..n).map(|j| deep_straight(track, j as f64 * l / n as f64)).collect();
+    let mut runs = vec![];
+    let mut j = 0;
+    while j < n {
+        if deep[j] {
+            let a = j;
+            while j + 1 < n && deep[j + 1] {
+                j += 1;
+            }
+            if a > 0 && j + 1 < n {
+                runs.push((a, j));
+            }
+        }
+        j += 1;
+    }
+    runs
+}
+
+/// Sets the interior knots of every run so that reference + offset lies on the line between the anchors.
+fn tie(off: &mut [f64], runs: &[(usize, usize)], ref_t: &[f64]) {
+    for &(a, b) in runs {
+        let (t0, t1) = (ref_t[a - 1] + off[a - 1], ref_t[b + 1] + off[b + 1]);
+        for j in a..=b {
+            let f = (j - (a - 1)) as f64 / ((b + 1) - (a - 1)) as f64;
+            off[j] = t0 + (t1 - t0) * f - ref_t[j];
+        }
+    }
+}
+
 fn optimise(track: &Track, k: usize, knot: f64, lam: f64) -> Vec<f64> {
     let p = params(k);
     let l = track.length();
     let n = (l / knot) as usize;
+    let runs = straight_runs(track, n);
+    let interior = |j: usize| runs.iter().any(|&(a, b)| (a..=b).contains(&j));
+    let ref_t: Vec<f64> = {
+        let line = RacingLine::with_offsets(track, &p, RacingLine::DEFAULT_STEP_M, &vec![0.0; n], &[]);
+        (0..n).map(|j| line.trajectory().t_at(j as f64 * l / n as f64)).collect()
+    };
     let frozen = |j: usize| {
         let s = j as f64 * l / n as f64;
         s >= l - GRID_BEFORE_M || s <= GRID_AFTER_M
@@ -75,18 +131,19 @@ fn optimise(track: &Track, k: usize, knot: f64, lam: f64) -> Vec<f64> {
     for pass in 0..9 {
         let h = [0.8, 0.8, 0.4, 0.4, 0.4, 0.2, 0.2, 0.1, 0.1][pass];
         for j in 0..n {
-            if frozen(j) {
+            if frozen(j) || interior(j) {
                 continue;
             }
             for sgn in [1.0, -1.0] {
-                let old = off[j];
-                off[j] = old + sgn * h;
+                let saved = off.clone();
+                off[j] = saved[j] + sgn * h;
+                tie(&mut off, &runs, &ref_t);
                 let e = eval(&off);
                 if e < best - 1e-5 {
                     best = e;
                     break;
                 }
-                off[j] = old;
+                off = saved;
             }
         }
     }
@@ -130,9 +187,13 @@ fn driven(track: &Track, k: usize, line: RacingLine, pace: f64) -> (f64, f64, us
 fn bake() {
     let track = track();
     let th = track_hash(&track);
-    let specs = sim_core::variants::VARIANT_COUNT;
+    let all = sim_core::variants::VARIANT_COUNT;
+    let only: Option<Vec<usize>> = std::env::var("BAKE_SPECS").ok().map(|v| v.split(',').map(|x| x.parse().unwrap()).collect());
     let mut out = String::new();
-    for k in 0..specs {
+    for k in 0..all {
+        if only.as_ref().is_some_and(|o| !o.contains(&k)) {
+            continue;
+        }
         let base: Vec<(f64, f64, usize)> = PACES.iter().map(|&p| driven(&track, k, RacingLine::generate(&track, &params(k), RacingLine::DEFAULT_STEP_M), p)).collect();
         let configs: Vec<(f64, f64)> = KNOTS.iter().flat_map(|&a| WEIGHTS.iter().map(move |&b| (a, b))).collect();
         let res: Vec<(f64, f64, Vec<f64>, Vec<(f64, f64, usize)>)> = std::thread::scope(|sc| {
@@ -175,6 +236,10 @@ fn bake() {
             spec_hash(&params(k)),
             best.2.iter().map(|x| format!("{x:?}")).collect::<Vec<_>>().join(", ")
         );
+    }
+    if only.is_some() || std::env::var("BAKE_WRITE").is_ok_and(|v| v == "0") {
+        println!("{out}");
+        return;
     }
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/baked_lines.rs");
     let src = std::fs::read_to_string(&path).unwrap();
@@ -243,6 +308,7 @@ fn polish() {
         let p = params(k);
         let g = &globals[k];
         let mut zones: Vec<Vec<f64>> = ZONES.iter().map(|z| vec![0.0; ((z.1 - z.0) / LOCAL_STEP_M) as usize + 1]).collect();
+        let keep0: Vec<Vec<bool>> = ZONES.iter().zip(&zones).map(|(z, kn)| (0..kn.len()).map(|j| deep_straight(&track, z.0 + j as f64 * LOCAL_STEP_M)).collect()).collect();
         let build = |zs: &[Vec<f64>]| {
             let l: Vec<LocalOffsets<'_>> = ZONES.iter().zip(zs).map(|(z, kn)| LocalOffsets { start: z.0, step: LOCAL_STEP_M, knots: kn }).collect();
             RacingLine::with_offsets(&track, &p, RacingLine::DEFAULT_STEP_M, g, &l)
@@ -270,6 +336,11 @@ fn polish() {
                             let old = zones[zi].clone();
                             for x in &mut zones[zi][j..j + block] {
                                 *x += sgn * h;
+                            }
+                            for (x, z0) in zones[zi].iter_mut().zip(&keep0[zi]) {
+                                if *z0 {
+                                    *x = 0.0;
+                                }
                             }
                             match eval(&zones) {
                                 Some(e) if e < best - 1e-6 => {
@@ -316,4 +387,61 @@ fn report() {
         let b: Vec<_> = PACES.iter().map(|&p| driven(&track, k, RacingLine::generate(&track, &params(k), RacingLine::DEFAULT_STEP_M), p)).collect();
         println!("S3REPORT spec {k}: optimal {:?} | min-curvature {:?}", r.iter().map(|x| (format!("{:.2}", x.0), format!("{:.2}", x.1), x.2)).collect::<Vec<_>>(), b.iter().map(|x| format!("{:.2}", x.0)).collect::<Vec<_>>());
     }
+}
+
+/// Zeroes the polish knots that lie on deep straights in the already baked file (no re-search).
+#[test]
+#[ignore = "straight tie: edits crates/sim-core/src/baked_lines.rs"]
+fn mask_local() {
+    let track = track();
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/baked_lines.rs");
+    let src = std::fs::read_to_string(&path).unwrap();
+    let mut out = String::new();
+    let mut rest = src.as_str();
+    while let Some(i) = rest.find("(950.0, ").or_else(|| rest.find("(1190.0, ")).or_else(|| rest.find("(1650.0, ")).or_else(|| rest.find("(2970.0, ")) {
+        let _ = i;
+        break;
+    }
+    // tuples are `(start, 10.0, &[..])`
+    let mut pos = 0;
+    let bytes = src.as_str();
+    while let Some(rel) = bytes[pos..].find("&[(") {
+        let line_start = pos + rel + 3;
+        // find the end of this `local: &[( ... )],` list
+        let end = line_start + bytes[line_start..].find("])],").unwrap();
+        out.push_str(&bytes[pos..line_start]);
+        let list = &bytes[line_start..end];
+        let mut res = String::new();
+        let mut cur = list;
+        loop {
+            let comma = cur.find(',').unwrap();
+            let start: f64 = cur[..comma].trim().parse().unwrap();
+            let kn0 = cur.find("&[").unwrap() + 2;
+            let kn1 = cur.find(']').unwrap_or(cur.len());
+            let step = LOCAL_STEP_M;
+            let knots: Vec<String> = cur[kn0..kn1]
+                .split(',')
+                .enumerate()
+                .map(|(j, x)| if deep_straight(&track, start + j as f64 * step) { "0.0".to_string() } else { x.trim().to_string() })
+                .collect();
+            res += &format!("{start:?}, {step:?}, &[{}", knots.join(", "));
+            if kn1 < cur.len() {
+                res += "]";
+            }
+            let after = if kn1 < cur.len() { &cur[kn1 + 1..] } else { "" };
+            match after.find("), (") {
+                Some(n) => {
+                    res += "), (";
+                    cur = &after[n + 4..];
+                }
+                None => break,
+            }
+        }
+        out.push_str(&res);
+        pos = end;
+    }
+    out.push_str(&bytes[pos..]);
+    rest = "";
+    let _ = rest;
+    std::fs::write(&path, out).unwrap();
 }
