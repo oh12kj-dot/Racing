@@ -330,6 +330,12 @@ void ARaceSpectatorGameMode::BeginPlay()
 		Inputs.Setup.total_laps = Laps;
 	}
 	TotalLaps = Laps;
+    if (FParse::Param(FCommandLine::Get(), TEXT("SimAppVenueWalls")) &&
+        !LoadUtf8(Assets / TEXT("tracks/aoyama_ring.venue.json"), Inputs.VenueJson))
+    {
+        Fail(TEXT("Cannot read experimental venue wall data"), 2);
+        return;
+    }
 	if (!LoadUtf8(Assets / TEXT("tracks/aoyama_ring.track.json"), Inputs.TrackJson)
 		|| !LoadUtf8(Assets / TEXT("vehicles/gt_proto_a.spec.json"), Inputs.SpecJson)
 		|| !LoadUtf8(Assets / TEXT("tracks/aoyama_ring.pit.json"), Inputs.PitJson))
@@ -898,6 +904,7 @@ void ARaceSpectatorGameMode::BindKeys()
 	InputComponent->BindKey(EKeys::N, IE_Pressed, this, &ARaceSpectatorGameMode::NextPass);
 	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ARaceSpectatorGameMode::Quit);
 	InputComponent->BindKey(EKeys::C, IE_Pressed, this, &ARaceSpectatorGameMode::KeyCamera);
+	InputComponent->BindKey(EKeys::V, IE_Pressed, this, &ARaceSpectatorGameMode::KeyInspect);
 	InputComponent->BindKey(EKeys::A, IE_Pressed, this, &ARaceSpectatorGameMode::KeyAuto);
 	InputComponent->BindKey(EKeys::H, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleHelp);
 	InputComponent->BindKey(EKeys::Zero, IE_Pressed, this, &ARaceSpectatorGameMode::KeyD0);
@@ -1885,6 +1892,15 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
 		break;
 	}
 	}
+	if (bInspect)
+	{
+		// Close-up inspection: orbit the selected car at 10 m so bodywork details can be checked in the real app.
+		InspectAngle += DeltaSeconds * 0.4;
+		const FVector Target = CarLoc + FVector(0.0, 0.0, 60.0);
+		CamLoc = Target + FVector(FMath::Cos(InspectAngle) * 1000.0, FMath::Sin(InspectAngle) * 1000.0, 180.0);
+		CamRot = (Target - CamLoc).Rotation();
+		CamFocal = 50.f;
+	}
 	AppCam->SetActorLocationAndRotation(CamLoc, CamRot);
 	if (UCineCameraComponent* Cine = AppCam->GetCineCameraComponent())
 	{
@@ -1950,6 +1966,12 @@ void ARaceSpectatorGameMode::KeyDigit(int32 Digit)
 	{
 		DigitDeadline = 0.0; // two digits: commit on the next frame
 	}
+}
+
+void ARaceSpectatorGameMode::KeyInspect()
+{
+	bInspect = !bInspect;
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op inspect=%d"), bInspect ? 1 : 0);
 }
 
 void ARaceSpectatorGameMode::KeyCamera()

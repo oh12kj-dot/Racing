@@ -1003,7 +1003,7 @@ def build_grid_interior(roof_front, roof_rear, cowl, rear_sill, belt, roof, widt
         build_box((rear_sill + 0.55, belt - 0.04, 0.0), 0.55, 0.10, 0.17),
     ]
     for side in (-1, 1):                                                                  # door cards
-        dash_parts.append(build_box(((cowl + hoop_x) / 2 - 0.05, belt - 0.05, side * width * 0.292),
+        dash_parts.append(build_box(((cowl + hoop_x) / 2 - 0.05, belt - 0.115, side * width * 0.292),
                                     cowl - hoop_x - 0.55, 0.15, 0.022))
     dash = merge_parts("cockpit_dash", dash_parts, "M_CockpitDash", (0.10, 0.11, 0.125, 1.0))
     set_surface(dash.data.materials[0], 0.62)

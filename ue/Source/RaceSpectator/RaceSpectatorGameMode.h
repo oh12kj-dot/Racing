@@ -100,6 +100,9 @@ private:
 	void SelectCar(int32 Car);
 	void KeyDigit(int32 Digit);
 	void KeyCamera();
+	void KeyInspect();
+	bool bInspect = false;
+	double InspectAngle = 0.0;
 	void KeyAuto();
 	void ToggleHelp();
 	void KeyD0() { KeyDigit(0); } void KeyD1() { KeyDigit(1); } void KeyD2() { KeyDigit(2); } void KeyD3() { KeyDigit(3); }

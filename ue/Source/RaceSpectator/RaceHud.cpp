@@ -281,6 +281,7 @@ TSharedRef<SWidget> SRaceHud::MakeHelp()
 		{TEXT("1 2 … 数字"), TEXT("その車番を映す（2 桁は続けて押す）")},
 		{TEXT("タワーの行をクリック"), TEXT("その車を映す")},
 		{TEXT("C"), TEXT("カメラ切り替え（コース脇 → チェイス → オンボード）")},
+		{TEXT("V"), TEXT("近接観察（選択中の車を周回、もう一度で解除）")},
 		{TEXT("A"), TEXT("自動の TV 中継に戻す")},
 		{TEXT("再生"), nullptr},
 		{TEXT("Space"), TEXT("一時停止 / 再開")},
