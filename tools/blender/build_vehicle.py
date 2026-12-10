@@ -772,8 +772,9 @@ def build_grid_body(spec, variant):
          section_at(front_belt - 0.12)[2] + 0.115),
         (front_belt, width * 0.341, section_at(front_belt)[2] - 0.09, section_at(front_belt)[2] + 0.014),
     ]
-    cabin_stations = [dict(zip(("x", "half_width", "y_bottom", "y_top"), row)) for row in cabin_keys]
-    verts, faces = build_loft(interpolate_stations(cabin_stations, 39), 80, 2.12)
+    cabin_stations = [dict(zip(("x", "half_width", "y_bottom", "y_top"), (row[0], row[1] * CABIN_WIDTH_SCALE, row[2], row[3])))
+                      for row in cabin_keys]
+    verts, faces = build_loft(interpolate_stations(cabin_stations, 39), 80, CABIN_EXPONENT)
     cabin = make_object("glass", verts, faces, "M_Glass", (0.014, 0.025, 0.038, 1.0))
     glass = cabin.data.materials[0]
     set_surface(glass, 0.21, metallic=0.21, coat=0.0)
@@ -855,6 +856,11 @@ def build_grid_body(spec, variant):
     return [body, cabin, *details]
 
 
+# Greenhouse cross-section: a squarer superellipse (flatter roof, more vertical glass) and a narrower
+# glazed width than the old bubble, closer to real GT3 coupes (see the 2026-12-10 photo comparison).
+CABIN_EXPONENT = 2.6
+CABIN_WIDTH_SCALE = 0.90
+
 SIDE_INTAKE_X = (-0.70, -0.52)   # side intake: a real opening cut into the rear of the door panel
 SIDE_INTAKE_Y = (0.27, 0.40)
 
@@ -910,7 +916,7 @@ def build_grid_interior(roof_front, roof_rear, cowl, rear_sill, belt, roof, widt
         y_top_here = field_at_x(cabin_stations, x, "y_top")
         y = min(y, y_top_here - margin)
         t = abs((y - (y_top_here + y_bot) / 2.0) / ((y_top_here - y_bot) / 2.0))
-        lateral = hw * max(0.0, 1.0 - min(t, 1.0) ** 2.12) ** (1 / 2.12) - margin
+        lateral = hw * max(0.0, 1.0 - min(t, 1.0) ** CABIN_EXPONENT) ** (1 / CABIN_EXPONENT) - margin
         return x, y, math.copysign(min(abs(z), max(lateral, 0.0)), z)
 
     cabin_floor = belt - 0.10
@@ -930,7 +936,7 @@ def build_grid_interior(roof_front, roof_rear, cowl, rear_sill, belt, roof, widt
         half_width = field_at_x(cabin_stations, stay_x, "half_width")
         cabin_bottom = field_at_x(cabin_stations, stay_x, "y_bottom")
         cabin_top = field_at_x(cabin_stations, stay_x, "y_top")
-        top_fraction = (1 + (1 - (rail * 0.91 / half_width) ** 2.12) ** (1 / 2.12)) / 2
+        top_fraction = (1 + (1 - (rail * 0.91 / half_width) ** CABIN_EXPONENT) ** (1 / CABIN_EXPONENT)) / 2
         canopy = cabin_bottom + (cabin_top - cabin_bottom) * top_fraction
         stay_height = min(stay_height, canopy - 0.048)
     for side in (-1, 1):
