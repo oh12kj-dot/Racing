@@ -1541,6 +1541,20 @@ def build_vehicle(spec, warnings, variant=None):
             sf.append((i, next_i, next_i + count, i + count))
         # Canards: two small raked winglets per side at the bumper corners.
         canards = [(sv, sf)]
+        # Upturned front lip: a raised blade along the curved leading edge (real GT3 splitters are rigid
+        # carbon plates with a turned-up edge), plus short struts down from the bumper.
+        front_pts = outline[:11]
+        lv, lf = [], []
+        for x, z in front_pts:
+            lv += [real_to_blender(x, center_y - 0.010, z), real_to_blender(x, center_y + 0.034, z),
+                   real_to_blender(x - 0.014, center_y + 0.034, z), real_to_blender(x - 0.014, center_y - 0.010, z)]
+        for i in range(len(front_pts) - 1):
+            a, b = i * 4, (i + 1) * 4
+            lf += [(a, a + 1, b + 1, b), (a + 1, a + 2, b + 2, b + 1), (a + 2, a + 3, b + 3, b + 2)]
+        canards.append((lv, lf))
+        for u in (-0.55, -0.20, 0.20, 0.55):
+            canards.append(build_box((nose_x - 0.075 - style.nose_sweep * abs(u) ** 3, center_y + 0.045, lip_width * u),
+                                     0.012, 0.085, 0.018))
         for side in (-1, 1):
             for k, (dx, dy) in enumerate(((0.20, 0.085), (0.31, 0.135))):
                 canards.append(build_box((nose_x - dx - style.nose_sweep * 0.5, center_y + dy, side * (lip_width - 0.050)),
