@@ -1054,6 +1054,14 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
             slat = [(slat_x - 0.007, vent_inner), (slat_x + 0.007, vent_inner),
                     (slat_x + 0.007, vent_outer), (slat_x - 0.007, vent_outer)]
             add("grille_vanes", "M_GridVane", (0.085, 0.092, 0.098, 1.0), decal(side, 0.012, slat))
+        # Side blade intake behind the door: a dark box that stands proud of the flank, with fins.
+        blade_x = -0.80
+        blade_y = 0.38
+        blade_z = side * width * 0.462
+        add("intakes", "M_GridDuct", duct, build_box((blade_x, blade_y, blade_z), 0.34, 0.11, 0.07))
+        for k in range(3):
+            add("grille_vanes", "M_GridVane", (0.085, 0.092, 0.098, 1.0),
+                build_box((blade_x - 0.10 + 0.10 * k, blade_y, side * width * 0.4985), 0.016, 0.085, 0.012))
         mirror_x = cowl - (0.21 if variant == "crest" else 0.29)
         mirror_y = body_point(mirror_x, side * 0.70, 1)[1] + 0.13
         add("mirror_stems", "M_Carbon", carbon,
