@@ -927,7 +927,7 @@ def build_grid_interior(roof_front, roof_rear, cowl, rear_sill, belt, roof, widt
         build_box((hoop_x + 0.09, belt + seat_height * 0.25, driver), 0.10, seat_height * 0.78, 0.32, -0.20),
         build_box((hoop_x + 0.10, belt + seat_height * 0.72, driver), 0.12, seat_height * 0.42, 0.23, -0.20),
         build_box((hoop_x + 0.24, belt - 0.085, driver), 0.42, 0.085, 0.35),
-    ], "M_Seat", (0.026, 0.028, 0.037, 1.0))
+    ], "M_Seat", (0.085, 0.09, 0.105, 1.0))
     # The opaque dashboard and parcel shelf mask painted bodywork seen through the glass.
     shelf = [(rear_sill + 0.13, -0.49), (cowl - 0.13, -0.49),
              (cowl - 0.13, 0.49), (rear_sill + 0.13, 0.49)]
@@ -962,8 +962,16 @@ def build_grid_interior(roof_front, roof_rear, cowl, rear_sill, belt, roof, widt
     for side in (-1, 1):                                                                  # door cards
         dash_parts.append(build_box(((cowl + hoop_x) / 2 - 0.05, belt + 0.07, side * width * 0.292),
                                     cowl - hoop_x - 0.55, 0.20, 0.022))
-    dash = merge_parts("cockpit_dash", dash_parts, "M_CockpitLiner", (0.05, 0.056, 0.066, 1.0))
+    dash = merge_parts("cockpit_dash", dash_parts, "M_CockpitDash", (0.10, 0.11, 0.125, 1.0))
     set_surface(dash.data.materials[0], 0.62)
+
+    # Opaque dark tub just inside the glass: without it the translucent glazing shows the world through
+    # an empty cabin. Its inner faces are the headliner, door pillars and rear bulkhead.
+    tub_stations = [dict(st, half_width=st["half_width"] * 0.94, y_top=st["y_top"] - 0.045) for st in cabin_stations]
+    tub_verts, tub_faces = build_loft(interpolate_stations(tub_stations, 30), 48, 2.12)
+    tub = make_object("cockpit_tub", tub_verts, tub_faces, "M_CockpitLiner", (0.019, 0.022, 0.027, 1.0))
+    for poly in tub.data.polygons:
+        poly.use_smooth = True
 
     t = 0.45
     centre = (cowl - 0.62, belt + 0.11, driver)
@@ -984,7 +992,7 @@ def build_grid_interior(roof_front, roof_rear, cowl, rear_sill, belt, roof, widt
     strap.append(build_box((hoop_x + 0.30, belt - 0.02, driver), 0.045, 0.012, 0.34))
     harness = merge_parts("seat_harness", strap, "M_Harness", (0.50, 0.02, 0.03, 1.0))
     set_surface(harness.data.materials[0], 0.55)
-    return [cage, seat, trim, dash, steering, display, harness]
+    return [cage, seat, trim, dash, steering, display, harness, tub]
 
 
 def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper, body_skin):
