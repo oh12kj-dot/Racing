@@ -67,8 +67,10 @@ MATERIAL_SLOTS = (
 
 # From docs/phase-0.5-tasks.md Acceptance Criteria #5, derived from the
 # 8 GB VRAM budget (PROJECT.md §6) for 24 cars on screen at once.
+# The upper bound was raised from 150_000 to 250_000 on 2026-12-10 at the user's instruction (the app
+# measured 5.2 GB VRAM and p95 8.8 ms at 1080p with the earlier meshes).
 TRIANGLE_BUDGET_MIN = 60_000
-TRIANGLE_BUDGET_MAX = 150_000
+TRIANGLE_BUDGET_MAX = 250_000
 
 # Acceptance tolerances from docs/phase-0.5-tasks.md Required Tests.
 DIMENSION_TOLERANCE_FRACTION = 0.02  # "誤差 < 2%"
