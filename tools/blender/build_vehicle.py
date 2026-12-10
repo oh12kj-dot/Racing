@@ -803,6 +803,21 @@ def build_grid_body(spec, variant):
         roof_stripe = roof_rear < x < roof_front and v > 0.93 and striped(lateral / half_width)
         poly.material_index = 2 if roof_stripe else 1
 
+    # Black window surrounds: body-coloured faces that touch a glass face become carbon-black frames,
+    # so the pillars and sills read as separate trim around the glazing.
+    cabin.data.materials.append(get_or_create_material("M_Carbon", (0.016, 0.019, 0.024, 1.0)))
+    frame_slot = len(cabin.data.materials) - 1
+    glass_verts = set()
+    for poly in cabin.data.polygons:
+        if poly.material_index == 0:
+            glass_verts.update(poly.vertices)
+    for poly in cabin.data.polygons:
+        if poly.material_index == 1 and glass_verts.intersection(poly.vertices):
+            height = poly.center[2]
+            top = field_at_x(cabin_stations, poly.center[0], "y_top")
+            if height < top - 0.03:  # not the roof crown
+                poly.material_index = frame_slot
+
     body.data.calc_loop_triangles()
     body_skin = BVHTree.FromPolygons(
         [vert.co for vert in body.data.vertices],
