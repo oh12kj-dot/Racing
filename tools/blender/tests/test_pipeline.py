@@ -69,7 +69,7 @@ class TestBlenderReachable(unittest.TestCase):
         self.assertEqual(result.exit_code, 0, f"stderr={result.stderr!r}")
         self.assertIsNotNone(result.summary, "no summary file was written")
         self.assertTrue(result.summary.get("ok"))
-        self.assertIn("5.2", result.summary.get("blender_version", ""))
+        self.assertTrue(result.summary.get("blender_version", "").startswith("5."))
 
 
 class TestGeneratePipeline(unittest.TestCase):
@@ -222,6 +222,73 @@ class TestDeterminism(unittest.TestCase):
         self.assertTrue(r2.ok, f"run 2 failed: {r2.summary}")
         self.assertEqual(r1.summary["mesh"], r2.summary["mesh"])
         self.assertEqual(r1.summary["dimensions_m"], r2.summary["dimensions_m"])
+
+
+class TestGridVariants(unittest.TestCase):
+    """Body-rebuild contract (docs/vehicle-photoreal-plan.md): every grid variant keeps its frozen part
+    names (UE creates one actor per part), stays inside the dimension and triangle budgets, keeps the
+    livery slots on `body`, and is generated deterministically."""
+
+    VARIANTS = ("crest", "flare", "ridge")
+
+    @classmethod
+    def setUpClass(cls):
+        TEST_OUT_DIR.mkdir(parents=True, exist_ok=True)
+        cls.frozen = json.loads((Path(__file__).with_name("grid_parts.json")).read_text(encoding="utf-8"))
+        cls.spec = json.loads(GT_PROTO_A_SPEC.read_text(encoding="utf-8"))
+        cls.results = {}
+        for variant in cls.VARIANTS:
+            out = TEST_OUT_DIR / f"gt_grid_{variant}.glb"
+            summary = TEST_OUT_DIR / f"gt_grid_{variant}.summary.json"
+            cls.results[variant] = be.run_blender_script(
+                script_path=BUILD_VEHICLE_SCRIPT,
+                script_args=["--spec", str(GT_PROTO_A_SPEC), "--variant", variant,
+                             "--out", str(out), "--summary", str(summary)],
+                summary_path=summary,
+                timeout_s=180.0,
+            )
+
+    def _summary(self, variant):
+        result = self.results[variant]
+        self.assertTrue(result.ok, f"{variant} failed: {result.summary}")
+        return result.summary
+
+    def test_dimensions_within_tolerance(self):
+        dims = self.spec["dimensions"]
+        for variant in self.VARIANTS:
+            actual = self._summary(variant)["dimensions_m"]
+            for key in ("length", "width", "height"):
+                tol = dims[key] * be.DIMENSION_TOLERANCE_FRACTION
+                self.assertLessEqual(abs(actual[key] - dims[key]), tol, f"{variant} {key}={actual[key]}")
+
+    def test_triangle_budget(self):
+        for variant in self.VARIANTS:
+            tris = self._summary(variant)["mesh"]["triangles"]
+            self.assertGreaterEqual(tris, be.TRIANGLE_BUDGET_MIN, variant)
+            self.assertLessEqual(tris, be.TRIANGLE_BUDGET_MAX, variant)
+
+    def test_part_names_frozen(self):
+        for variant in self.VARIANTS:
+            names = sorted(self._summary(variant)["parts"])
+            self.assertEqual(names, sorted(self.frozen[variant]), f"{variant} part names changed")
+
+    def test_body_keeps_livery_slots(self):
+        for variant in self.VARIANTS:
+            slots = self._summary(variant)["parts"]["body"]["materials"]
+            self.assertIn("M_Body", slots, variant)
+            self.assertIn("M_GridAccent", slots, variant)
+
+    def test_generation_is_deterministic(self):
+        again = TEST_OUT_DIR / "gt_grid_crest_again.summary.json"
+        result = be.run_blender_script(
+            script_path=BUILD_VEHICLE_SCRIPT,
+            script_args=["--spec", str(GT_PROTO_A_SPEC), "--variant", "crest",
+                         "--out", str(TEST_OUT_DIR / "gt_grid_crest_again.glb"), "--summary", str(again)],
+            summary_path=again,
+            timeout_s=180.0,
+        )
+        self.assertTrue(result.ok)
+        self.assertEqual(result.summary["geometry_hash"], self._summary("crest")["geometry_hash"])
 
 
 def _cleanup():

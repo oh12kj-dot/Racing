@@ -1511,6 +1511,32 @@ def compute_summary_stats(objects):
     return total_verts, total_tris
 
 
+def compute_part_stats(objects):
+    """Per-part triangle count and material slot names (sorted by part name for stable output)."""
+    stats = {}
+    for obj in sorted(objects, key=lambda o: o.name):
+        mesh = obj.data
+        mesh.calc_loop_triangles()
+        used = sorted({mesh.materials[p.material_index].name
+                       for p in mesh.polygons if p.material_index < len(mesh.materials)})
+        stats[obj.name] = {"triangles": len(mesh.loop_triangles), "materials": used}
+    return stats
+
+
+def compute_geometry_hash(objects):
+    """Hash of all vertex positions (rounded to 1e-5 m) and face connectivity, for determinism checks."""
+    import hashlib
+
+    digest = hashlib.sha256()
+    for obj in sorted(objects, key=lambda o: o.name):
+        digest.update(obj.name.encode())
+        for v in obj.data.vertices:
+            digest.update(("%d,%d,%d;" % (round(v.co.x * 1e5), round(v.co.y * 1e5), round(v.co.z * 1e5))).encode())
+        for poly in obj.data.polygons:
+            digest.update((",".join(str(i) for i in poly.vertices) + ";").encode())
+    return digest.hexdigest()[:16]
+
+
 def compute_dimensions_m(objects, spec):
     min_b = [float("inf")] * 3
     max_b = [float("-inf")] * 3
@@ -1582,6 +1608,8 @@ def main():
             "triangles": total_tris,
         }
         summary["dimensions_m"] = compute_dimensions_m(objects, spec)
+        summary["parts"] = compute_part_stats(objects)
+        summary["geometry_hash"] = compute_geometry_hash(objects)
         summary["ok"] = True
 
     except SpecError as e:

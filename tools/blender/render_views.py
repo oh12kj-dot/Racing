@@ -1,0 +1,66 @@
+"""tools/blender/render_views.py
+
+Runs INSIDE Blender (headless). Imports a generated GLB and renders seven review views with the
+Workbench engine (studio lighting, cavity, shadows, outline).
+
+Usage (through blender-launcher.exe):
+    blender --background --factory-startup --python render_views.py -- <glb> <out_dir> <prefix>
+Output: <out_dir>/<prefix>_<view>.png for each view.
+"""
+import math
+import sys
+
+import bpy
+import mathutils
+
+VIEWS = {
+    # name: (camera location, look-at target, focal length mm)
+    "front34": ((5.2, -5.0, 1.6), (0.0, 0.0, 0.55), 50),
+    "rear34": ((-5.2, -5.0, 1.7), (0.0, 0.0, 0.55), 50),
+    "side": ((0.0, -7.5, 0.9), (0.0, 0.0, 0.6), 50),
+    "front": ((8.0, 0.0, 0.9), (0.0, 0.0, 0.55), 50),
+    "top": ((0.0, -0.01, 9.0), (0.0, 0.0, 0.0), 50),
+    "close": ((3.0, -2.6, 0.9), (1.7, 0.0, 0.55), 50),
+    "broadcast": ((-25.0, -9.0, 1.8), (0.0, 0.0, 0.6), 135),
+}
+
+
+def main():
+    argv = sys.argv[sys.argv.index("--") + 1:]
+    glb, out_dir, prefix = argv[0], argv[1], argv[2]
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=glb)
+    scene = bpy.context.scene
+    scene.render.engine = "BLENDER_WORKBENCH"
+    shading = scene.display.shading
+    shading.light = "STUDIO"
+    shading.color_type = "MATERIAL"
+    shading.show_cavity = True
+    shading.cavity_type = "BOTH"
+    shading.show_shadows = True
+    shading.show_object_outline = True
+    scene.render.resolution_x = 1280
+    scene.render.resolution_y = 720
+    scene.world = bpy.data.worlds.new("w")
+    scene.world.color = (0.82, 0.86, 0.9)
+
+    cam_data = bpy.data.cameras.new("cam")
+    cam = bpy.data.objects.new("cam", cam_data)
+    scene.collection.objects.link(cam)
+    scene.camera = cam
+    sun_data = bpy.data.lights.new("sun", "SUN")
+    sun_data.energy = 3.0
+    sun = bpy.data.objects.new("sun", sun_data)
+    sun.location = (2, 3, 4)
+    scene.collection.objects.link(sun)
+
+    for name, (loc, target, focal) in VIEWS.items():
+        cam.location = loc
+        cam_data.lens = focal
+        direction = mathutils.Vector(target) - mathutils.Vector(loc)
+        cam.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
+        scene.render.filepath = f"{out_dir}/{prefix}_{name}.png"
+        bpy.ops.render.render(write_still=True)
+
+
+main()
