@@ -21,6 +21,8 @@ try:
         for name,(color,scalars) in tune.items():
             path=f"/Game/Spike/Vehicles/{v}/Materials/{name}"
             a=lib.load_asset(path)
+            if a is None:
+                res.setdefault("missing",[]).append(path); continue
             if name in ("M_Glass","M_LampCoverClear","M_LampCoverRed"):
                 # glass must blend: the importer picks an opaque clear-coat parent, so switch to a translucent one
                 for cand in ("MI_Default_Blend_DS","MI_Default_Blend"):
@@ -31,6 +33,9 @@ try:
             for k,val in scalars.items():
                 ml.set_material_instance_scalar_parameter_value(a,k,val)
             lib.save_asset(path); done.append(path)
-    res["tuned"]=len(done); res["ok"]=True
+    res["tuned"]=len(done)
+    translucent_ok = "glass_parent" in res
+    res["ok"]=translucent_ok
+    if not translucent_ok: res["error"]="no translucent parent material found; glass would stay opaque"
 except Exception: res["error"]=traceback.format_exc()
 open(out,"w").write(json.dumps(res,indent=1))

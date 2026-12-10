@@ -51,13 +51,13 @@ def main():
         for model in models:
             with open(f"{SUMMARY_DIR}/{model}.summary.json", encoding="utf-8") as f:
                 valid[model] = set(json.load(f)["parts"])
-        removed_assets = []
+        # Stale assets are deleted only AFTER the level has been fixed up and saved, so a failure part-way
+        # never leaves the level pointing at deleted meshes.
+        stale_assets = []
         for model, parts in models.items():
             for part in sorted(set(parts) - valid[model]):
-                lib.delete_asset(f"{VEHICLES}/{model}/StaticMeshes/{part}")
-                removed_assets.append(f"{model}/{part}")
+                stale_assets.append((model, part))
                 del parts[part]
-        res["removed_assets"] = removed_assets
 
         spawned = 0
         removed_actors = 0
@@ -72,6 +72,8 @@ def main():
             model = mesh_path[len(VEHICLES) + 1:].split("/", 1)[0] if mesh_path else None
             if model not in models:
                 raise RuntimeError(f"{tag}: cannot resolve model from {mesh_path}")
+            ref = actors[0]
+            ref_location, ref_rotation, ref_tags = ref.get_actor_location(), ref.get_actor_rotation(), list(ref.tags)
             for a in list(actors):
                 mesh = a.static_mesh_component.static_mesh
                 if mesh is None or mesh.get_name() not in valid[model]:
@@ -79,25 +81,31 @@ def main():
                     actors.remove(a)
                     removed_actors += 1
             placed = {a.static_mesh_component.static_mesh.get_name() for a in actors}
-            ref = actors[0]
             idx = tag[len("SimCar_"):]
             added = []
             for part, mesh in sorted(models[model].items()):
                 if part in placed:
                     continue
-                new = eas.spawn_actor_from_class(unreal.StaticMeshActor, ref.get_actor_location(),
-                                                 ref.get_actor_rotation())
+                new = eas.spawn_actor_from_class(unreal.StaticMeshActor, ref_location, ref_rotation)
                 if new is None:
                     raise RuntimeError(f"spawn failed for {tag} {part}")
                 new.set_actor_label(f"SpikeCar_{idx}_{part}")
                 new.static_mesh_component.set_static_mesh(mesh)
                 new.static_mesh_component.set_mobility(unreal.ComponentMobility.MOVABLE)
-                new.tags = list(ref.tags)
+                new.tags = ref_tags
                 spawned += 1
                 added.append(part)
             per_car[tag] = {"model": model, "before": len(actors), "added": len(added)}
             res.setdefault("added_parts", sorted(added) if added else res.get("added_parts", []))
-        unreal.EditorLoadingAndSavingUtils.save_current_level()
+        if not unreal.EditorLoadingAndSavingUtils.save_current_level():
+            raise RuntimeError("save_current_level failed; stale assets were not deleted")
+        removed_assets = []
+        for model, part in stale_assets:
+            if lib.delete_asset(f"{VEHICLES}/{model}/StaticMeshes/{part}"):
+                removed_assets.append(f"{model}/{part}")
+            else:
+                res.setdefault("delete_failed", []).append(f"{model}/{part}")
+        res["removed_assets"] = removed_assets
         res.update(ok=True, spawned=spawned, removed_actors=removed_actors, cars=len(cars), per_car=per_car)
     except Exception:
         res["error"] = traceback.format_exc()

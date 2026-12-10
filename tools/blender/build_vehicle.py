@@ -713,7 +713,7 @@ def build_grid_body(spec, variant):
               edges={"x0": "cap", "x1": "seam"}, cap_pockets=tail_pockets)
     add_panel(x0=x_rear_line, x1=x_front_line, s0=s_sill, s1=1.0 - s_sill, material=gt3_body.SLOT_DUCT,
               edges={})
-    def s_at_height(y_target, x=-0.69):
+    def s_at_height(y_target, x=-0.61):
         for k in range(401):
             sv = s_hood + (s_sill - s_hood) * k / 400
             if body_point(x, *skin.uv(sv))[1] <= y_target:
@@ -835,9 +835,9 @@ def build_grid_body(spec, variant):
     for poly in cabin.data.polygons:
         if poly.material_index == frame_slot:
             frame_verts.update(poly.vertices)
-    for index in frame_verts - glass_verts:
-        vert = cabin.data.vertices[index]
-        vert.co = vert.co + vert.normal * 0.014
+    offsets = {index: cabin.data.vertices[index].normal.copy() * 0.014 for index in sorted(frame_verts - glass_verts)}
+    for index, offset in offsets.items():   # all normals are read before any vertex moves
+        cabin.data.vertices[index].co += offset
     cabin.data.update()
 
     body.data.calc_loop_triangles()
@@ -855,7 +855,7 @@ def build_grid_body(spec, variant):
     return [body, cabin, *details]
 
 
-SIDE_INTAKE_X = (-0.80, -0.58)   # side intake: a real opening cut into the rear of the door panel
+SIDE_INTAKE_X = (-0.70, -0.52)   # side intake: a real opening cut into the rear of the door panel
 SIDE_INTAKE_Y = (0.27, 0.40)
 
 
@@ -1354,7 +1354,7 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
                     (slat_x + 0.007, vent_outer), (slat_x - 0.007, vent_outer)]
             add("grille_vanes", "M_GridVane", (0.085, 0.092, 0.098, 1.0), decal(side, 0.012, slat))
         # Side blade intake behind the door: a dark box that stands proud of the flank, with fins.
-        blade_x = -0.69
+        blade_x = -0.61
         blade_y = 0.335
         blade_z = side * width * 0.462
         # The opening itself is cut into the quarter panel (see SIDE_INTAKE_*); fit a dark duct and fins inside.
@@ -1409,8 +1409,8 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
             add("side_scoops", "M_GridDuct", duct, surface_panel(inset, lambda x, v: side_panel(x, v, 0.008)))
         if variant != "crest":
             rear_seam = -0.78 if variant == "flare" else -0.86
-            handle = [(rear_seam + 0.31, 0.38), (rear_seam + 0.44, 0.38),
-                      (rear_seam + 0.45, 0.405), (rear_seam + 0.31, 0.405)]
+            handle = [(rear_seam + 0.40, 0.38), (rear_seam + 0.53, 0.38),
+                      (rear_seam + 0.54, 0.405), (rear_seam + 0.40, 0.405)]
             add("door_handles", "M_Carbon", carbon, surface_panel(handle, lambda x, v: side_panel(x, v, 0.009)))
         for offset in (0.0, 0.072, 0.144):
             vent = [(-0.72 - offset, 0.63), (-0.74 - offset, 0.80),
