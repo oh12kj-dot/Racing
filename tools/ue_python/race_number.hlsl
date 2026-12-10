@@ -43,10 +43,20 @@ else
 }
 livery = lerp(livery, trim, mask);
 
-// Black splitter, skirts and diffuser region at the bottom of the shell, and a dark band on the bumpers.
-float low = saturate(0.5 + (13.0 - pz) / 1.5);
-float bump = (abs(px) > 190.0) ? saturate(0.5 + (24.0 - pz) / 2.0) : 0.0;
-livery = lerp(livery, ink * 2.0, max(low, bump * 0.85));
+// Black splitter, skirts and diffuser region at the bottom of the shell. Real GT3 cars carry black
+// sills and a deep black front mouth, which gives the body its visual weight.
+bool isFront = px > 0.0;
+float low = saturate(0.5 + (17.0 - pz) / 2.0);
+float bump = (abs(px) > 185.0) ? saturate(0.5 + ((isFront ? 34.0 : 26.0) - pz) / 3.0) : 0.0;
+livery = lerp(livery, ink * 2.0, max(low, bump * 0.9));
+
+// Fake ambient occlusion for depth: darker toward the sills and around the wheel arches.
+float ao = lerp(0.62, 1.0, saturate((pz - 8.0) / 52.0));
+float dFront = length(float2(px - 137.5, pz - 35.0));
+float dRear = length(float2(px + 137.5, pz - 35.0));
+float arch = min(dFront, dRear);
+ao *= lerp(0.55, 1.0, saturate((arch - 36.0) / 24.0));
+livery *= ao;
 
 // Number plates: door panels and a hood panel.
 float2 side = float2(0.5 + sign(P.y) * (P.x - 25.0) / 70.0, (60.0 - P.z) / 40.0);
