@@ -744,6 +744,9 @@ def build_grid_body(spec, variant):
         else:
             side_window = (u > 0.82 and 0.50 < v < 0.84 - 0.21 * max(0.0, rear_rake)
                            and front_rake < 0.18 and rear_rake < 0.46 and not pillar)
+        if windscreen and front_rake < 0.17 and poly.use_smooth:
+            poly.material_index = 2  # sun-strip banner in the livery accent colour
+            continue
         if poly.use_smooth and (windscreen or backlight or side_window):
             continue
         roof_stripe = roof_rear < x < roof_front and v > 0.93 and striped(lateral / half_width)
@@ -1040,6 +1043,17 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
                    "M_GridRedLens", (0.16, 0.012, 0.021, 1.0))
             for emitter in rear_emitters:
                 add("rear_lamps", "M_GridTaillight", red, fascia(tail, side, -0.017, emitter))
+        # Hood extractor vent: a dark recess with louvre slats, one on each side of the centre line.
+        hood_length = nose - cowl
+        vent_far, vent_near = -0.70 * hood_length, -0.50 * hood_length
+        vent_inner, vent_outer = 0.20, 0.42
+        recess = [(vent_far, vent_inner), (vent_near, vent_inner), (vent_near, vent_outer), (vent_far, vent_outer)]
+        add("intakes", "M_GridDuct", duct, decal(side, 0.006, recess))
+        for k in range(5):
+            slat_x = vent_far + (vent_near - vent_far) * (k + 0.5) / 5
+            slat = [(slat_x - 0.007, vent_inner), (slat_x + 0.007, vent_inner),
+                    (slat_x + 0.007, vent_outer), (slat_x - 0.007, vent_outer)]
+            add("grille_vanes", "M_GridVane", (0.085, 0.092, 0.098, 1.0), decal(side, 0.012, slat))
         mirror_x = cowl - (0.21 if variant == "crest" else 0.29)
         mirror_y = body_point(mirror_x, side * 0.70, 1)[1] + 0.13
         add("mirror_stems", "M_Carbon", carbon,

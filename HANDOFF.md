@@ -24,6 +24,8 @@
 配布版 `dist/RaceSpectator` は、GT 車の見た目を持つ分離プロジェクトの Content にこの修正のソースと DLL を入れて作った（`build/startfix-20261209`、本番 UE Content は GT 車未反映のため `package_app.ps1` の版は使わない）。旧版は `dist/RaceSpectator-before-startfix-20261209`。Shipping の実画面で停止グリッド・2 列の発進・HELP 開閉を確認（`build/startfix-20261209/shots/`）。
 **周回数の不具合は修正済み（1535f293）。**
 
+**ボディ細部（2026-12-10）:** ボンネットの通気口（左右、凹み＋ルーバー、既存部品 `intakes`/`grille_vanes` に統合）、フロントガラス上端の日除け帯（`glass` の上端面をアクセント色スロット `M_GridAccent` に割当て＝車ごとのアクセント色）。参照: Wikipedia の GT3 実走写真（マクラーレン／ランボルギーニ／アストン）で日除け帯・ボンネット通気口・大きいグリルを確認。`out9` を `dist/RaceSpectator` に反映、旧版は `dist/RaceSpectator-before-details-20261210`。ルーフスクープ、アーチのフレア、パネル継ぎ目は未着手。
+
 **ボディ（2026-12-10）:** 後端板を後縁が高い先細りの形に（`build_plate`）、スプリッターにカナード（片側2枚、スプリッター部品へ統合）、ドア部の腰を 0.439→0.426・0.436→0.424（幅比）に絞って後ろのフェンダー張り出しを強調（全幅は不変）。部品名・数は不変。`out8` を `dist/RaceSpectator` に反映、旧版は `dist/RaceSpectator-before-body-20261210`。実画面で前後を確認。ボディの面の継ぎ目、フード通気口、ルーフスクープ、アーチのフレアは未着手（実車 GT3 写真との並置も未実施）。
 
 **ホイール（2026-12-10）:** GT3 の 18 インチ センターロック風に変更（GT 車3種のみ。`build_spoke`、`build_vehicle.py`）。外側リップ付きバレル、凹んだハブと六角ナット、先細りで掃くスポーク（`spoke_count`、`dish_depth` を使用）。キャリパーは円弧状の3ブロック。部品名・数は不変。Blender 単体描画と Shipping の実画面（コーナーで車輪の面）で確認。配布版 `dist/RaceSpectator` に反映（`out7`）、旧版は `dist/RaceSpectator-before-wheel-20261210`。タイヤの文字・トレッドは未着手。
