@@ -27,5 +27,7 @@ for o in bpy.data.objects:
     for v in o.data.vertices:
         p=o.matrix_world@v.co
         if p.z>out["glass_z_range"][0]+0.12 and not inside(p): bad.append((round(p.x,2),round(p.y,2),round(p.z,2)))
-    out[n]={"outside":len(bad),"sample":sorted(set(bad))[:8]}
+    # Above the beltline the glazing is the only cover: anything outside there is visible.
+    visible=[b for b in bad if b[2] > 0.85]
+    out[n]={"outside":len(bad),"visible_outside":len(visible),"sample":sorted(set(bad))[:8]}
 open(argv[1],"w").write(json.dumps(out))

@@ -829,6 +829,17 @@ def build_grid_body(spec, variant):
             if height < top - 0.03:  # not the roof crown
                 poly.material_index = frame_slot
 
+    # Raise the pillars and sills: frame vertices that do not touch glass move 1.4 cm outward, so the
+    # glazing sits visibly recessed behind a sloped moulded frame instead of being painted flush.
+    frame_verts = set()
+    for poly in cabin.data.polygons:
+        if poly.material_index == frame_slot:
+            frame_verts.update(poly.vertices)
+    for index in frame_verts - glass_verts:
+        vert = cabin.data.vertices[index]
+        vert.co = vert.co + vert.normal * 0.014
+    cabin.data.update()
+
     body.data.calc_loop_triangles()
     body_skin = BVHTree.FromPolygons(
         [vert.co for vert in body.data.vertices],
@@ -1008,7 +1019,7 @@ def build_grid_interior(roof_front, roof_rear, cowl, rear_sill, belt, roof, widt
     steering = merge_parts("steering_wheel", wheel_parts, "M_Carbon", (0.016, 0.019, 0.024, 1.0))
 
     display = merge_parts("dash_display", [
-        build_box(fit((cowl - 0.43, belt + 0.06, driver), 0.06), 0.025, 0.07, 0.20, -0.5),
+        build_box(fit((cowl - 0.52, belt + 0.04, driver), 0.07), 0.025, 0.07, 0.20, -0.5),
     ], "M_GridHeadlight", (0.30, 0.78, 0.95, 1.0))
 
     strap = [build_box((hoop_x + 0.15 + seat_shift, belt + seat_height * 0.55, driver + side * 0.10), 0.014, seat_height * 0.80, 0.045, -0.22)
@@ -1365,6 +1376,8 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
         mirror_y = body_point(mirror_x, side * 0.70, 1)[1] + 0.13
         add("mirror_stems", "M_Carbon", carbon,
             build_box((mirror_x, mirror_y - 0.035, side * width * 0.387), 0.065, 0.042, width * 0.12))
+        add("mirror_stems", "M_Carbon", carbon,
+            build_box((mirror_x + 0.02, mirror_y - 0.075, side * width * 0.352), 0.055, 0.085, 0.032))
         mirror_stations = [
             dict(x=mirror_x + dx, half_width=span, y_bottom=mirror_y - height, y_top=mirror_y + height)
             for dx, span, height in ((-0.12, 0.038, 0.023), (-0.092, 0.077, 0.042),
@@ -1596,6 +1609,12 @@ def build_vehicle(spec, warnings, variant=None):
                                    chord * 0.08, post_top - deck, 0.026))
             stays.append(build_box((rw["offset_x"] - chord * 0.02, post_top + chord * 0.06, z),
                                    chord * 0.46, chord * 0.05, 0.022, angle_z=-0.35))
+        stays.append(build_box((rw["offset_x"] + chord * 0.10, (post_top + deck) / 2.0, 0.0),
+                               chord * 0.10, post_top - deck, 0.034))      # centre pylon
+        for side in (-1, 1):                                                # endplate strakes
+            for k in range(3):
+                stays.append(build_box((rw["offset_x"] - chord * (0.05 + 0.17 * k), wing_cy + chord * (0.10 + 0.10 * k),
+                                        side * (span / 2.0 + 0.011)), chord * 0.14, chord * 0.035, 0.008))
         objects.append(merge_parts("rear_wing_stays", stays, "M_Carbon", carbon))
 
         # Swept, tapered endplates: low and long at the leading edge, tall at the trailing edge.

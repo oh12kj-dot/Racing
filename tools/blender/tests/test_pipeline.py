@@ -253,6 +253,22 @@ class TestGridVariants(unittest.TestCase):
         self.assertTrue(result.ok, f"{variant} failed: {result.summary}")
         return result.summary
 
+    def test_cockpit_parts_stay_inside_glazing(self):
+        """Roll cage, steering wheel, seat and dash must not poke through the glass above the beltline."""
+        diag = TOOLS_BLENDER_DIR / "diag" / "interior_outside_glass.py"
+        for variant in self.VARIANTS:
+            self._summary(variant)
+            report = TEST_OUT_DIR / f"{variant}.containment.json"
+            be.run_blender_script(
+                script_path=diag,
+                script_args=[str(TEST_OUT_DIR / f"gt_grid_{variant}.glb"), str(report)],
+                summary_path=report,
+                timeout_s=180.0,
+            )
+            data = json.loads(report.read_text(encoding="utf-8"))
+            for name in ("roll_cage", "steering_wheel", "cockpit_seat", "dash_display"):
+                self.assertEqual(data[name]["visible_outside"], 0, f"{variant}.{name}: {data[name]['sample']}")
+
     def test_dimensions_within_tolerance(self):
         dims = self.spec["dimensions"]
         for variant in self.VARIANTS:
