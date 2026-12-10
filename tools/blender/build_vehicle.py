@@ -49,6 +49,9 @@ import bpy
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gt3_body  # noqa: E402
+
 # ---------------------------------------------------------------------------
 # Argument parsing (everything after "--"; Blender consumes the rest itself)
 # ---------------------------------------------------------------------------
@@ -648,56 +651,67 @@ def build_grid_body(spec, variant):
             return 0.20 < abs(u) < 0.32
         return -0.045 < u < 0.29
 
-    verts = []
-    faces = []
-    for station in interpolate_stations(stations, 48):
-        x = station["x"]
-        section = section_at(x)
-        opening = opening_at(x, section[1])
-        verts.extend(real_to_blender(*body_point(x, u, v, section, opening)) for u, v in profile)
-    for base in range(0, len(verts) - len(profile), len(profile)):
-        for section in range(len(profile)):
-            next_section = (section + 1) % len(profile)
-            faces.append((base + section, base + next_section,
-                          base + next_section + len(profile), base + section + len(profile)))
+    # Panel-island body (docs/vehicle-photoreal-plan.md): every panel is its own island with real shut
+    # lines, wheel-arch lips and pockets; the whole set is one `body` object so UE keeps the livery slots.
+    skin = gt3_body.Skin(body_point, profile)
+    count = skin.n
+    s_hood, s_sill = 5 / count, 16 / count
+    x_front_line = front + front_radius + 0.10
+    x_rear_line = rear - rear_radius - 0.10
+    door_rear_top, door_front_top = {"crest": (-0.86, 0.65), "flare": (-0.78, 0.79), "ridge": (-0.86, 0.68)}[variant]
 
-    # Curved bumper surfaces reuse the body perimeter and share its normals.
-    # Intermediate rings follow the same surface as the fascia details.
-    loft_face_count = len(faces)
-    nose_ring = len(verts) - len(profile)
-    for x, edge in ((tail, 0), (nose, nose_ring)):
-        center = len(verts)
-        verts.append(real_to_blender(*body_point(x, 0, 0.5)))
-        previous = None
-        for step in range(1, 13):
-            blend = step / 12
-            if step < 12:
-                base = len(verts)
-                verts.extend(real_to_blender(*body_point(x, u * blend, 0.5 + (v - 0.5) * blend))
-                             for u, v in profile)
-            else:
-                base = edge
-            for section in range(len(profile)):
-                following = (section + 1) % len(profile)
-                if previous is None:
-                    faces.append((center, base + section, base + following))
-                else:
-                    faces.append((previous + section, base + section, base + following, previous + following))
-            previous = base
+    def door_front_edge(s):
+        return door_front_top - 0.055 * min(1.0, max(0.0, (s - s_hood) / (s_sill - s_hood)))
 
-    body = make_object("body", verts, faces, "M_Body", (*style.paint, 1.0))
+    def door_rear_edge(s):
+        return door_rear_top + 0.075 * min(1.0, max(0.0, (s - s_hood) / (s_sill - s_hood)))
+
+    def accent_face(x, u, v, top_facing):
+        return top_facing and striped(u)
+
+    mesh = gt3_body.Mesh()
+
+    def add_panel(**kw):
+        gt3_body.build_panel(mesh, skin, accent=accent_face, **kw)
+
+    add_panel(x0=front_belt, x1=x_front_line, s0=-s_hood, s1=s_hood,
+              edges={"x0": "open", "x1": "seam", "s0": "seam", "s1": "seam"})
+    add_panel(x0=x_rear_line, x1=rear_belt, s0=-s_hood, s1=s_hood,
+              edges={"x0": "seam", "x1": "open", "s0": "seam", "s1": "seam"})
+    add_panel(x0=x_front_line, x1=nose, s0=0.0, s1=1.0, closed=True,
+              edges={"x0": "seam", "x1": "cap"})
+    add_panel(x0=tail, x1=x_rear_line, s0=0.0, s1=1.0, closed=True,
+              edges={"x0": "cap", "x1": "seam"})
+    add_panel(x0=x_rear_line, x1=x_front_line, s0=s_sill, s1=1.0 - s_sill, material=gt3_body.SLOT_DUCT,
+              edges={})
+    for sign in (1, -1):
+        mirrored = lambda fn, sign=sign: (fn if sign > 0 else (lambda s: fn(1.0 - s)))
+        lo, hi = (s_hood, s_sill) if sign > 0 else (1.0 - s_sill, 1.0 - s_hood)
+        add_panel(x0=mirrored(door_front_edge),
+                  x1=x_front_line, s0=lo, s1=hi,
+                  edges={"x0": "seam", "x1": "seam", "s0": "seam", "s1": "free"})
+        add_panel(x0=mirrored(door_rear_edge), x1=mirrored(door_front_edge), s0=lo, s1=hi,
+                  edges={"x0": "seam", "x1": "seam", "s0": "seam", "s1": "free"})
+        add_panel(x0=x_rear_line, x1=mirrored(door_rear_edge), s0=lo, s1=hi,
+                  edges={"x0": "seam", "x1": "seam", "s0": "seam", "s1": "free"})
+
+    verts = [real_to_blender(*v) for v in mesh.verts]
+    faces = [list(f[0]) for f in mesh.faces]
+    body_mesh = bpy.data.meshes.new("body_mesh")
+    body_mesh.from_pydata(verts, [], faces)
+    body_mesh.update()
+    body = bpy.data.objects.new("body", body_mesh)
+    bpy.context.collection.objects.link(body)
+    body.data.materials.append(get_or_create_material("M_Body", (*style.paint, 1.0)))
     accent = get_or_create_material("M_GridAccent", (*style.accent, 1.0))
     body.data.materials.append(accent)
+    body.data.materials.append(get_or_create_material("M_GridDuct", (0.033, 0.039, 0.045, 1.0)))
     set_surface(body.data.materials[0], 0.29, metallic=0.30, coat=0.45)
     set_surface(accent, 0.31, coat=0.40)
-    for poly in body.data.polygons:
-        poly.use_smooth = len(poly.vertices) == 4
-        if poly.index < loft_face_count and poly.normal.z > 0.45:
-            section = poly.index % len(profile)
-            left = profile[section][0]
-            right = profile[(section + 1) % len(profile)][0]
-            if striped((left + right) / 2):
-                poly.material_index = 1
+    set_surface(body.data.materials[2], 0.5)
+    for poly, (_, slot, smooth) in zip(body.data.polygons, mesh.faces):
+        poly.material_index = slot
+        poly.use_smooth = smooth
 
     # Define each glass opening in the coordinates of the greenhouse so the
     # windscreen reaches the cowl and the A/C pillars meet the side windows.
@@ -1051,19 +1065,12 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
         vent_far, vent_near = -0.70 * hood_length, -0.50 * hood_length
         vent_inner, vent_outer = 0.20, 0.42
         recess = [(vent_far, vent_inner), (vent_near, vent_inner), (vent_near, vent_outer), (vent_far, vent_outer)]
-        add("intakes", "M_GridDuct", duct, decal(side, 0.014, recess))
+        add("intakes", "M_GridDuct", duct, decal(side, 0.006, recess))
         for k in range(5):
             slat_x = vent_far + (vent_near - vent_far) * (k + 0.5) / 5
             slat = [(slat_x - 0.007, vent_inner), (slat_x + 0.007, vent_inner),
                     (slat_x + 0.007, vent_outer), (slat_x - 0.007, vent_outer)]
-            add("grille_vanes", "M_GridVane", (0.085, 0.092, 0.098, 1.0), decal(side, 0.020, slat))
-        # Raised hood panel: a dark gap border under a panel that stands 1 cm proud of the shell.
-        hood_rear, hood_front = -(nose - cowl) + 0.03, -0.50
-        hood_panel = [(hood_rear, 0.0), (hood_front, 0.0), (hood_front, 0.44), (hood_rear, 0.44)]
-        hood_gap = [(hood_rear - 0.014, -0.012), (hood_front + 0.014, -0.012),
-                    (hood_front + 0.014, 0.466), (hood_rear - 0.014, 0.466)]
-        add("mirror_stems", "M_Carbon", carbon, decal(side, 0.004, hood_gap))
-        add("mirror_caps", "M_Body", (*style.paint, 1.0), decal(side, 0.010, hood_panel))
+            add("grille_vanes", "M_GridVane", (0.085, 0.092, 0.098, 1.0), decal(side, 0.012, slat))
         # Side blade intake behind the door: a dark box that stands proud of the flank, with fins.
         blade_x = -0.80
         blade_y = 0.38
@@ -1094,25 +1101,12 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
             return px, py, pz + side * lift
 
         if variant == "crest":
-            door_panel = [(-0.77, 0.162), (0.61, 0.162), (0.645, 0.525), (-0.855, 0.525)]
-        else:
-            door_rear = -0.78 if variant == "flare" else -0.86
-            door_front = 0.79 if variant == "flare" else 0.68
-            door_panel = [(door_rear + 0.14, 0.162), (door_front - 0.10, 0.162),
-                          (door_front - 0.01, 0.525), (door_rear + 0.009, 0.525)]
-        door_gap = [(x + (-0.013 if x < -0.2 else 0.013), v + (-0.026 if v < 0.3 else 0.026)) for x, v in door_panel]
-        add("door_shutlines", "M_GridDuct", duct, surface_panel(door_gap, lambda x, v: side_panel(x, v, 0.004)))
-        add("mirror_caps", "M_Body", (*style.paint, 1.0), surface_panel(door_panel, lambda x, v: side_panel(x, v, 0.010)))
-        if variant == "crest":
-            seam = [(-0.86, 0.53), (-0.85, 0.53), (-0.77, 0.15), (-0.78, 0.15)]
-            add("door_shutlines", "M_GridDuct", duct, surface_panel(seam, lambda x, v: side_panel(x, v, 0.013)))
-            door_bottom = [(-0.78, 0.149), (0.61, 0.149), (0.61, 0.161), (-0.78, 0.161)]
-            add("door_shutlines", "M_GridDuct", duct, surface_panel(door_bottom, lambda x, v: side_panel(x, v, 0.013)))
-            seam = [(0.61, 0.15), (0.62, 0.15), (0.65, 0.53), (0.64, 0.53)]
-            add("door_shutlines", "M_GridDuct", duct, surface_panel(seam, lambda x, v: side_panel(x, v, 0.013)))
             handle = [(-0.75, 0.49), (-0.59, 0.49), (-0.58, 0.515), (-0.75, 0.515)]
-            add("door_handles", "M_Carbon", carbon, surface_panel(handle, lambda x, v: side_panel(x, v, 0.014)))
+            add("door_handles", "M_Carbon", carbon, surface_panel(handle, lambda x, v: side_panel(x, v, 0.007)))
 
+        # Dark sill line under the door; keeps the frozen `door_shutlines` part (the shut lines themselves are real grooves).
+        sill_line = [(-0.70, 0.150), (0.55, 0.150), (0.55, 0.162), (-0.70, 0.162)]
+        add("door_shutlines", "M_GridDuct", duct, surface_panel(sill_line, lambda x, v: side_panel(x, v, 0.004)))
         if variant == "flare":
             scoop = [(-0.87, 0.61), (-0.86, 0.78), (-0.51, 0.69), (-0.22, 0.42), (-0.74, 0.47)]
             inset = [(-0.83, 0.61), (-0.82, 0.74), (-0.52, 0.65), (-0.31, 0.46), (-0.73, 0.51)]
@@ -1120,20 +1114,9 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
             add("side_scoops", "M_GridDuct", duct, surface_panel(inset, lambda x, v: side_panel(x, v, 0.008)))
         if variant != "crest":
             rear_seam = -0.78 if variant == "flare" else -0.86
-            fore_seam = 0.79 if variant == "flare" else 0.68
-            seams = [
-                [(rear_seam, 0.43), (rear_seam + 0.009, 0.43),
-                 (rear_seam + 0.14, 0.16), (rear_seam + 0.13, 0.16)],
-                [(rear_seam + 0.13, 0.15), (fore_seam - 0.1, 0.15),
-                 (fore_seam - 0.1, 0.161), (rear_seam + 0.13, 0.161)],
-                [(fore_seam - 0.11, 0.15), (fore_seam - 0.1, 0.15),
-                 (fore_seam, 0.53), (fore_seam - 0.01, 0.53)],
-            ]
-            for seam in seams:
-                add("door_shutlines", "M_GridDuct", duct, surface_panel(seam, lambda x, v: side_panel(x, v, 0.014)))
             handle = [(rear_seam + 0.15, 0.38), (rear_seam + 0.28, 0.38),
                       (rear_seam + 0.29, 0.405), (rear_seam + 0.15, 0.405)]
-            add("door_handles", "M_Carbon", carbon, surface_panel(handle, lambda x, v: side_panel(x, v, 0.016)))
+            add("door_handles", "M_Carbon", carbon, surface_panel(handle, lambda x, v: side_panel(x, v, 0.009)))
         for offset in (0.0, 0.072, 0.144):
             vent = [(-0.72 - offset, 0.63), (-0.74 - offset, 0.80),
                     (-0.70 - offset, 0.82), (-0.67 - offset, 0.66)]
