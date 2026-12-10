@@ -9,10 +9,10 @@ try:
     # (material, base colour, scalar overrides)
     tune = {
         "M_WheelRim": ((0.030, 0.030, 0.034, 1.0), {"MetallicFactor": 0.85, "RoughnessFactor": 0.36}),
-        "M_Glass": ((0.050, 0.070, 0.090, 0.62), {"MetallicFactor": 0.55, "RoughnessFactor": 0.04}),
-        "M_LampCoverClear": ((0.80, 0.88, 0.95, 0.14), {"MetallicFactor": 0.0, "RoughnessFactor": 0.04}),
+        "M_Glass": ((0.022, 0.032, 0.044, 0.80), {"MetallicFactor": 0.60, "RoughnessFactor": 0.04}),
+        "M_LampCoverClear": ((0.34, 0.38, 0.44, 0.16), {"MetallicFactor": 0.0, "RoughnessFactor": 0.04}),
         "M_LampCoverRed": ((0.55, 0.012, 0.018, 0.42), {"MetallicFactor": 0.0, "RoughnessFactor": 0.05}),
-        "M_GridReflector": ((0.62, 0.64, 0.68, 1.0), {"MetallicFactor": 0.85, "RoughnessFactor": 0.16}),
+        "M_GridReflector": ((0.30, 0.32, 0.36, 1.0), {"MetallicFactor": 0.85, "RoughnessFactor": 0.16}),
         "M_Carbon": ((0.016, 0.019, 0.024, 1.0), {"RoughnessFactor": 0.30}),
         "M_Tyre": ((0.034, 0.034, 0.036, 1.0), {"RoughnessFactor": 0.92}),
     }

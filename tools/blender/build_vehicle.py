@@ -779,7 +779,7 @@ def build_grid_body(spec, variant):
     set_surface(glass, 0.21, metallic=0.21, coat=0.0)
     shader = glass.node_tree.nodes.get("Principled BSDF")
     shader.inputs["Metallic"].default_value = 0.0
-    glass_alpha = {"crest": 0.56, "flare": 0.51, "ridge": 0.55}[variant]
+    glass_alpha = {"crest": 0.74, "flare": 0.70, "ridge": 0.73}[variant]   # real GT3 glass is dark-tinted
     shader.inputs["Alpha"].default_value = glass_alpha
     glass.diffuse_color = (0.014, 0.025, 0.038, glass_alpha)
     cabin.data.materials.append(body.data.materials[0])
@@ -1117,8 +1117,8 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
     red = (0.61, 0.015, 0.029, 1.0)
 
     # ---- Lamp assemblies: housing cup, reflector, light units and a clear cover, built as solids ----------
-    reflector = (0.62, 0.64, 0.68, 1.0)
-    cover_clear = (0.80, 0.88, 0.95, 0.14)
+    reflector = (0.30, 0.32, 0.36, 1.0)
+    cover_clear = (0.34, 0.38, 0.44, 0.16)
     cover_red = (0.55, 0.012, 0.018, 0.42)
 
     def centroid(poly):
