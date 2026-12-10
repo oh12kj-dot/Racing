@@ -964,14 +964,14 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
         "ridge": [(0.60, 0.22), (0.92, 0.26), (0.95, 0.38), (0.85, 0.69), (0.64, 0.56)],
     }
     if variant == "crest":
-        pocket("intakes", nose, 1, center_grilles[variant], 0.90, 0.030, 0.009)
+        pocket("intakes", nose, 1, center_grilles[variant], 0.90, 0.048, 0.009)
         for u in (-0.27, -0.18, -0.09, 0.0, 0.09, 0.18, 0.27):
             add("grille_vanes", "M_GridVane", (0.085, 0.092, 0.098, 1.0), fascia(
                 nose, 1, 0.015, [(u - 0.009, 0.37), (u + 0.009, 0.37),
                                  (u + 0.009, 0.71), (u - 0.009, 0.71)],
             ))
     else:
-        pocket("intakes", nose, 1, center_grilles[variant], 0.89, 0.030, 0.009)
+        pocket("intakes", nose, 1, center_grilles[variant], 0.89, 0.048, 0.009)
         grille_slats = (0.37, 0.46, 0.53) if variant == "flare" else (0.34, 0.42, 0.48)
         for v in grille_slats:
             add("grille_vanes", "M_GridVane", (0.085, 0.092, 0.098, 1.0), fascia(
@@ -980,7 +980,7 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
 
     lower_valence = [(-0.87, 0.08), (0.87, 0.08), (0.78, 0.34), (0.53, 0.44),
                      (-0.53, 0.44), (-0.78, 0.34)]
-    pocket("rear_valence", tail, 1, lower_valence, 0.91, 0.037, 0.013)
+    pocket("rear_valence", tail, 1, lower_valence, 0.91, 0.052, 0.013)
 
     for side in (-1, 1):
         exhaust_u = 0.38 if variant == "ridge" else 0.55
@@ -1004,7 +1004,7 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
             drl = [(0.55, 0.762), (0.87, 0.773), (0.897, 0.801), (0.894, 0.826),
                    (0.849, 0.795), (0.551, 0.785)]
             add("headlamp_elements", "M_GridHeadlight", light, fascia(nose, side, 0.017, drl))
-            pocket("intakes", nose, side, corner_grilles[variant], 0.88, 0.029, 0.009)
+            pocket("intakes", nose, side, corner_grilles[variant], 0.88, 0.046, 0.009)
             for v in (0.36, 0.43, 0.50):
                 vane = [(0.57, v), (0.79, v), (0.795, v + 0.015), (0.569, v + 0.015)]
                 add("grille_vanes", "M_GridVane", (0.085, 0.092, 0.098, 1.0), fascia(nose, side, 0.015, vane))
@@ -1019,12 +1019,15 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
             add("exhaust_surrounds", "M_GridExhaust", (0.18, 0.20, 0.22, 1.0),
                 fascia_bezel(exhaust, outlet, exhaust_project, 0.034, 0.019))
             add("exhaust_outlets", "M_Carbon", carbon, fascia(tail, side, -0.019, outlet))
-            add("headlamp_housings", "M_GridLens", lens, decal(side, 0.007, housing))
-            add("headlamp_elements", "M_GridHeadlight", light, decal(side, 0.016, optic))
+            hc = tuple(sum(p[a] for p in housing) / len(housing) for a in range(2))
+            bezel = [(hc[0] + (u - hc[0]) * 1.12, hc[1] + (v - hc[1]) * 1.12) for u, v in housing]
+            add("mirror_stems", "M_Carbon", carbon, decal(side, 0.012, bezel))
+            add("headlamp_housings", "M_GridLens", lens, decal(side, 0.020, housing))
+            add("headlamp_elements", "M_GridHeadlight", light, decal(side, 0.029, optic))
             lamp_lip = [(u + (u - 0.72) * 0.13, v + (v - 0.83) * 0.25) for u, v in running_light]
             pocket("front_lamp_recesses", nose, side, lamp_lip, 0.90, 0.029, 0.009, "M_GridLens", lens)
             add("headlamp_elements", "M_GridHeadlight", light, fascia(nose, side, 0.017, running_light))
-            pocket("intakes", nose, side, corner_grilles[variant], 0.88, 0.030, 0.009)
+            pocket("intakes", nose, side, corner_grilles[variant], 0.88, 0.046, 0.009)
             for v in (0.34, 0.42):
                 vane = [(0.66, v), (0.83, v), (0.83, v + 0.017), (0.66, v + 0.017)]
                 add("grille_vanes", "M_GridVane", (0.085, 0.092, 0.098, 1.0), fascia(nose, side, 0.016, vane))
@@ -1048,12 +1051,19 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
         vent_far, vent_near = -0.70 * hood_length, -0.50 * hood_length
         vent_inner, vent_outer = 0.20, 0.42
         recess = [(vent_far, vent_inner), (vent_near, vent_inner), (vent_near, vent_outer), (vent_far, vent_outer)]
-        add("intakes", "M_GridDuct", duct, decal(side, 0.006, recess))
+        add("intakes", "M_GridDuct", duct, decal(side, 0.014, recess))
         for k in range(5):
             slat_x = vent_far + (vent_near - vent_far) * (k + 0.5) / 5
             slat = [(slat_x - 0.007, vent_inner), (slat_x + 0.007, vent_inner),
                     (slat_x + 0.007, vent_outer), (slat_x - 0.007, vent_outer)]
-            add("grille_vanes", "M_GridVane", (0.085, 0.092, 0.098, 1.0), decal(side, 0.012, slat))
+            add("grille_vanes", "M_GridVane", (0.085, 0.092, 0.098, 1.0), decal(side, 0.020, slat))
+        # Raised hood panel: a dark gap border under a panel that stands 1 cm proud of the shell.
+        hood_rear, hood_front = -(nose - cowl) + 0.03, -0.50
+        hood_panel = [(hood_rear, 0.0), (hood_front, 0.0), (hood_front, 0.44), (hood_rear, 0.44)]
+        hood_gap = [(hood_rear - 0.014, -0.012), (hood_front + 0.014, -0.012),
+                    (hood_front + 0.014, 0.466), (hood_rear - 0.014, 0.466)]
+        add("mirror_stems", "M_Carbon", carbon, decal(side, 0.004, hood_gap))
+        add("mirror_caps", "M_Body", (*style.paint, 1.0), decal(side, 0.010, hood_panel))
         # Side blade intake behind the door: a dark box that stands proud of the flank, with fins.
         blade_x = -0.80
         blade_y = 0.38
@@ -1084,14 +1094,24 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
             return px, py, pz + side * lift
 
         if variant == "crest":
+            door_panel = [(-0.77, 0.162), (0.61, 0.162), (0.645, 0.525), (-0.855, 0.525)]
+        else:
+            door_rear = -0.78 if variant == "flare" else -0.86
+            door_front = 0.79 if variant == "flare" else 0.68
+            door_panel = [(door_rear + 0.14, 0.162), (door_front - 0.10, 0.162),
+                          (door_front - 0.01, 0.525), (door_rear + 0.009, 0.525)]
+        door_gap = [(x + (-0.013 if x < -0.2 else 0.013), v + (-0.026 if v < 0.3 else 0.026)) for x, v in door_panel]
+        add("door_shutlines", "M_GridDuct", duct, surface_panel(door_gap, lambda x, v: side_panel(x, v, 0.004)))
+        add("mirror_caps", "M_Body", (*style.paint, 1.0), surface_panel(door_panel, lambda x, v: side_panel(x, v, 0.010)))
+        if variant == "crest":
             seam = [(-0.86, 0.53), (-0.85, 0.53), (-0.77, 0.15), (-0.78, 0.15)]
-            add("door_shutlines", "M_GridDuct", duct, surface_panel(seam, lambda x, v: side_panel(x, v, 0.006)))
+            add("door_shutlines", "M_GridDuct", duct, surface_panel(seam, lambda x, v: side_panel(x, v, 0.013)))
             door_bottom = [(-0.78, 0.149), (0.61, 0.149), (0.61, 0.161), (-0.78, 0.161)]
-            add("door_shutlines", "M_GridDuct", duct, surface_panel(door_bottom, lambda x, v: side_panel(x, v, 0.006)))
+            add("door_shutlines", "M_GridDuct", duct, surface_panel(door_bottom, lambda x, v: side_panel(x, v, 0.013)))
             seam = [(0.61, 0.15), (0.62, 0.15), (0.65, 0.53), (0.64, 0.53)]
-            add("door_shutlines", "M_GridDuct", duct, surface_panel(seam, lambda x, v: side_panel(x, v, 0.006)))
+            add("door_shutlines", "M_GridDuct", duct, surface_panel(seam, lambda x, v: side_panel(x, v, 0.013)))
             handle = [(-0.75, 0.49), (-0.59, 0.49), (-0.58, 0.515), (-0.75, 0.515)]
-            add("door_handles", "M_Carbon", carbon, surface_panel(handle, lambda x, v: side_panel(x, v, 0.007)))
+            add("door_handles", "M_Carbon", carbon, surface_panel(handle, lambda x, v: side_panel(x, v, 0.014)))
 
         if variant == "flare":
             scoop = [(-0.87, 0.61), (-0.86, 0.78), (-0.51, 0.69), (-0.22, 0.42), (-0.74, 0.47)]
@@ -1110,10 +1130,10 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
                  (fore_seam, 0.53), (fore_seam - 0.01, 0.53)],
             ]
             for seam in seams:
-                add("door_shutlines", "M_GridDuct", duct, surface_panel(seam, lambda x, v: side_panel(x, v, 0.007)))
+                add("door_shutlines", "M_GridDuct", duct, surface_panel(seam, lambda x, v: side_panel(x, v, 0.014)))
             handle = [(rear_seam + 0.15, 0.38), (rear_seam + 0.28, 0.38),
                       (rear_seam + 0.29, 0.405), (rear_seam + 0.15, 0.405)]
-            add("door_handles", "M_Carbon", carbon, surface_panel(handle, lambda x, v: side_panel(x, v, 0.009)))
+            add("door_handles", "M_Carbon", carbon, surface_panel(handle, lambda x, v: side_panel(x, v, 0.016)))
         for offset in (0.0, 0.072, 0.144):
             vent = [(-0.72 - offset, 0.63), (-0.74 - offset, 0.80),
                     (-0.70 - offset, 0.82), (-0.67 - offset, 0.66)]
