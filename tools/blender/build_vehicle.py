@@ -577,8 +577,8 @@ def build_grid_body(spec, variant):
         (rear - rear_radius, width * 0.487, 0.13, rear_deck * 0.98, rear_shoulder - 0.015),
         (rear, half_width, 0.12, rear_deck, rear_shoulder),
         (rear + rear_radius, width * 0.479, 0.12, rear_deck * 0.98, rear_shoulder - 0.031),
-        (rear * 0.39, width * 0.426, 0.12, rear_deck * 0.95, rear_deck * 0.95),
-        (front * 0.42, width * 0.424, 0.11, max(hood, rear_deck * 0.86), rear_deck * 0.94),
+        (rear * 0.39, width * 0.426, 0.12, rear_deck * 0.88, rear_deck * 0.88),
+        (front * 0.42, width * 0.424, 0.11, max(hood, rear_deck * 0.80), rear_deck * 0.86),
         (front - front_radius, width * 0.474, 0.12, max(hood, rear_deck * 0.84), front_shoulder - 0.033),
         (front, half_width, 0.12, hood, front_shoulder),
         (front + front_radius, width * 0.480, 0.12, hood * 0.94, front_shoulder - 0.075),
@@ -788,12 +788,12 @@ def build_grid_body(spec, variant):
         pillar = abs(x - (0.69 * roof_rear + 0.31 * roof_front) + 0.20 * (v - 0.6)) < 0.025
         if crest:
             # Keep the corners of the windscreen clear of the separate side glazing.
-            side_window = u > 0.80 and 0.49 < v < 0.84 and max(front_rake, rear_rake) < 0.04 and not pillar
+            side_window = u > 0.80 and 0.30 < v < 0.84 and max(front_rake, rear_rake) < 0.04 and not pillar
         elif variant == "flare":
             span = (x - roof_rear) / (roof_front - roof_rear)
-            side_window = u > 0.81 and 0.54 - 0.10 * span < v < 0.84 and -0.04 < span < 1.12
+            side_window = u > 0.81 and 0.36 - 0.10 * span < v < 0.84 and -0.04 < span < 1.12
         else:
-            side_window = (u > 0.82 and 0.50 < v < 0.84 - 0.21 * max(0.0, rear_rake)
+            side_window = (u > 0.82 and 0.32 < v < 0.84 - 0.21 * max(0.0, rear_rake)
                            and front_rake < 0.18 and rear_rake < 0.46 and not pillar)
         if windscreen and front_rake < 0.17 and poly.use_smooth:
             poly.material_index = 2  # sun-strip banner in the livery accent colour
