@@ -121,7 +121,7 @@ def _lines(breaks, length, cell):
 
 
 def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accent=None,
-                closed=False, seam_depth=SEAM_DEPTH, lip_depth=0.026, material=SLOT_BODY, cap_pockets=()):
+                closed=False, seam_depth=SEAM_DEPTH, lip_depth=0.026, material=SLOT_BODY, cap_pockets=(), cap_steps=24):
     """Add one panel island to ``mesh``.
 
     x0, x1: callables (or floats) giving the panel's rear and front x as a function of s.
@@ -174,6 +174,28 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
 
     lo_m, hi_m = x_range(s_mid)
     length_x = (hi_m - lo_m) or 1.0
+
+    def s_to_frac(sv):
+        lo_i, hi_i = 0, table_n
+        while hi_i - lo_i > 1:
+            mid_i = (lo_i + hi_i) // 2
+            if table_s[mid_i] <= sv:
+                lo_i = mid_i
+            else:
+                hi_i = mid_i
+        span = (table_s[hi_i] - table_s[lo_i]) or 1.0
+        c = cum[lo_i] + (cum[hi_i] - cum[lo_i]) * (sv - table_s[lo_i]) / span
+        return c / (length_s or 1.0)
+
+    converted = []
+    for h in holes:
+        if "x" in h:  # absolute metres / loop parameter -> normalised panel coordinates
+            a_lo = min(1.0, max(0.0, (h["x"][0] - lo_m) / length_x))
+            a_hi = min(1.0, max(0.0, (h["x"][1] - lo_m) / length_x))
+            b_lo, b_hi = sorted((s_to_frac(h["s"][0]), s_to_frac(h["s"][1])))
+            h = {"a": (a_lo, a_hi), "b": (b_lo, b_hi), "depth": h["depth"]}
+        converted.append(h)
+    holes = converted
     a_lines = _lines([h["a"][0] for h in holes] + [h["a"][1] for h in holes], length_x, cell)
     b_lines = _lines([h["b"][0] for h in holes] + [h["b"][1] for h in holes], length_s, cell)
     na, nb = len(a_lines) - 1, len(b_lines) - 1
@@ -287,7 +309,7 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
             continue
         i_edge = na if end == "x1" else 0
         direction = 1.0 if end == "x1" else -1.0
-        steps = 12
+        steps = cap_steps
         rim = [(params[(i_edge, j)][0], skin.uv(params[(i_edge, j)][1])) for j in range(nb)]
         x_centre = sum(x for x, _ in rim) / nb
         rings = [[grid[(i_edge, j)] for j in range(nb)]]
@@ -299,13 +321,39 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
                 rings.append([mesh.add_vertex(skin.bp(x_centre, 0.0, 0.5))] * nb)
         pockets = [pk for pk in cap_pockets if pk.get("end", "x1") == end]
 
+        ring_uv = []
+        for k in range(steps + 1):
+            blend = 1.0 - k / steps
+            ring_uv.append([(u * blend, 0.5 + (v - 0.5) * blend) for _, (u, v) in rim])
+
+        def inside(poly, u, v):
+            hit = False
+            for (u1, v1), (u2, v2) in zip(poly, poly[1:] + poly[:1]):
+                if (v1 > v) != (v2 > v) and u < u1 + (v - v1) * (u2 - u1) / (v2 - v1):
+                    hit = not hit
+            return hit
+
+        pocket_cache = {}
+
         def in_pocket(k, j):
-            for pk in pockets:
-                j_lo, j_hi = pk.get("j") or (0, nb - 1)
-                span = (j - j_lo) % nb
-                if pk["k"][0] <= k <= pk["k"][1] and span <= (j_hi - j_lo) % nb:
-                    return pk
-            return None
+            j %= nb
+            if (k, j) in pocket_cache:
+                return pocket_cache[(k, j)]
+            found = None
+            if 1 <= k <= steps:
+                j2 = (j + 1) % nb
+                cu = (ring_uv[k - 1][j][0] + ring_uv[k - 1][j2][0] + ring_uv[k][j][0] + ring_uv[k][j2][0]) / 4
+                cv = (ring_uv[k - 1][j][1] + ring_uv[k - 1][j2][1] + ring_uv[k][j][1] + ring_uv[k][j2][1]) / 4
+                for pk in pockets:
+                    if "blend_max" in pk:
+                        if 1.0 - (k - 1) / steps <= pk["blend_max"] + 1e-9:
+                            found = pk
+                    elif inside(pk["poly"], cu, cv) or (pk.get("mirror") and inside(pk["poly"], -cu, cv)):
+                        found = pk
+                    if found:
+                        break
+            pocket_cache[(k, j)] = found
+            return found
 
         shifted = {}
 

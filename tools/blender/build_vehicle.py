@@ -679,10 +679,38 @@ def build_grid_body(spec, variant):
     add_panel(x0=x_rear_line, x1=rear_belt, s0=-s_hood, s1=s_hood,
               edges={"x0": "seam", "x1": "open", "s0": "seam", "s1": "seam"})
     # Real front grille: the central part of the nose face is pushed 12 cm into the body.
-    add_panel(x0=x_front_line, x1=nose, s0=0.0, s1=1.0, closed=True,
-              edges={"x0": "seam", "x1": "cap"}, cap_pockets=[{"end": "x1", "k": (8, 12), "depth": 0.12}])
+    tail_lens = {"crest": [(0.40, 0.77), (0.86, 0.79), (0.94, 0.87), (0.93, 0.96), (0.40, 0.91)],
+                 "flare": [(0.08, 0.78), (0.85, 0.76), (0.93, 0.87), (0.88, 0.96), (0.08, 0.94)],
+                 "ridge": [(0.44, 0.72), (0.86, 0.77), (0.92, 0.87), (0.87, 0.96), (0.50, 0.91)]}[variant]
+    front_pockets = [{"end": "x1", "blend_max": 0.42, "depth": 0.12}]
+    if variant == "crest":
+        front_pockets.append({"end": "x1", "mirror": True, "depth": 0.03,
+                              "poly": [(0.48, 0.77), (0.54, 0.97), (0.88, 0.96), (0.94, 0.84), (0.89, 0.72), (0.57, 0.69)]})
+    tail_pockets = [{"end": "x0", "mirror": True, "depth": 0.03, "poly": tail_lens}]
+    # flare/ridge carry their headlamps on the top shoulder of the bumper band: cut real pockets there.
+    lamp_boxes = {"flare": ((-0.47, -0.02), (0.47, 0.95)), "ridge": ((-0.50, -0.03), (0.55, 0.93))}
+    lamp_holes = []
+    if variant in lamp_boxes:
+        (dx0, dx1), (u0, u1) = lamp_boxes[variant]
+
+        def s_at_u(u_target):
+            lo_s, hi_s = 0.0, 0.25
+            for _ in range(40):
+                mid_s = (lo_s + hi_s) / 2
+                if skin.uv(mid_s)[0] < u_target:
+                    lo_s = mid_s
+                else:
+                    hi_s = mid_s
+            return (lo_s + hi_s) / 2
+
+        s_a, s_b = s_at_u(u0), s_at_u(u1)
+        for sgn in (1, -1):
+            s_lo, s_hi = (s_a, s_b) if sgn > 0 else (1.0 - s_b, 1.0 - s_a)
+            lamp_holes.append({"x": (nose + dx0, nose + dx1), "s": (s_lo, s_hi), "depth": 0.035})
+    add_panel(x0=x_front_line, x1=nose, s0=0.0, s1=1.0, closed=True, holes=lamp_holes,
+              edges={"x0": "seam", "x1": "cap"}, cap_pockets=front_pockets)
     add_panel(x0=tail, x1=x_rear_line, s0=0.0, s1=1.0, closed=True,
-              edges={"x0": "cap", "x1": "seam"})
+              edges={"x0": "cap", "x1": "seam"}, cap_pockets=tail_pockets)
     add_panel(x0=x_rear_line, x1=x_front_line, s0=s_sill, s1=1.0 - s_sill, material=gt3_body.SLOT_DUCT,
               edges={})
     for sign in (1, -1):
@@ -944,6 +972,18 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
         add(f"{name}_bezels", "M_Carbon", carbon, fascia_bezel(outline, inner, project, rim, floor))
         add(name, material, color or duct, surface_panel(inner, lambda u, v: project(u, v, floor)))
 
+    def trim_ring(name, end, side, outline):
+        """Thin carbon frame around a lamp opening (keeps the frozen *_bezels part names)."""
+        direction = 1 if end == nose else -1
+
+        def project(u, v, depth):
+            x, y, z = body_point(end, side * u, v)
+            return x + direction * depth, y, z
+
+        cu, cv = (sum(p[a] for p in outline) / len(outline) for a in range(2))
+        outer = [(cu + (u - cu) * 1.08, cv + (v - cv) * 1.10) for u, v in outline]
+        add(f"{name}_bezels", "M_Carbon", carbon, fascia_bezel(outer, outline, project, 0.006, 0.002))
+
     def decal(side, lift, outline):
         return surface_panel(outline, lambda dx, u: top_project(nose + dx, side * u, lift))
 
@@ -1017,21 +1057,25 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
             add("exhaust_outlets", "M_Carbon", carbon, fascia(tail, side, -0.033, outlet))
             lamp = [(0.48, 0.77), (0.54, 0.97), (0.88, 0.96), (0.94, 0.84),
                     (0.89, 0.72), (0.57, 0.69)]
-            pocket("headlamp_housings", nose, side, lamp, 0.89, 0.026, 0.009, "M_GridLens", lens)
+            lc = tuple(sum(p[a] for p in lamp) / len(lamp) for a in range(2))
+            lens_shape = [(lc[0] + (u - lc[0]) * 0.94, lc[1] + (v - lc[1]) * 0.94) for u, v in lamp]
+            add("headlamp_housings", "M_GridLens", lens, fascia(nose, side, -0.027, lens_shape))
+            trim_ring("headlamp_housings", nose, side, lamp)
             for u in (0.63, 0.77):
                 emitter = [(u - 0.043, 0.812), (u + 0.030, 0.812), (u + 0.046, 0.85),
                            (u + 0.036, 0.91), (u - 0.034, 0.91), (u - 0.047, 0.86)]
-                add("headlamp_elements", "M_GridHeadlight", light, fascia(nose, side, 0.015, emitter))
+                add("headlamp_elements", "M_GridHeadlight", light, fascia(nose, side, -0.024, emitter))
             drl = [(0.55, 0.762), (0.87, 0.773), (0.897, 0.801), (0.894, 0.826),
                    (0.849, 0.795), (0.551, 0.785)]
-            add("headlamp_elements", "M_GridHeadlight", light, fascia(nose, side, 0.017, drl))
+            add("headlamp_elements", "M_GridHeadlight", light, fascia(nose, side, -0.023, drl))
             pocket("intakes", nose, side, corner_grilles[variant], 0.88, 0.046, 0.009)
             for v in (0.36, 0.43, 0.50):
                 vane = [(0.57, v), (0.79, v), (0.795, v + 0.015), (0.569, v + 0.015)]
                 add("grille_vanes", "M_GridVane", (0.085, 0.092, 0.098, 1.0), fascia(nose, side, 0.015, vane))
             rear_lens = [(0.40, 0.77), (0.86, 0.79), (0.94, 0.87), (0.93, 0.96), (0.40, 0.91)]
-            pocket("rear_lamp_housings", tail, side, rear_lens, 0.93, 0.028, 0.009, "M_GridRedLens", (0.16, 0.012, 0.021, 1.0))
-            add("rear_lamps", "M_GridTaillight", red, fascia(tail, side, -0.016, rear_light))
+            add("rear_lamp_housings", "M_GridRedLens", (0.16, 0.012, 0.021, 1.0), fascia(tail, side, 0.027, rear_lens))
+            trim_ring("rear_lamp_housings", tail, side, rear_lens)
+            add("rear_lamps", "M_GridTaillight", red, fascia(tail, side, 0.024, rear_light))
         else:
             def exhaust_project(u, v, depth):
                 x, y, z = body_point(tail, side * u, v)
@@ -1063,10 +1107,10 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
                     [(0.65, 0.78), (0.73, 0.79), (0.77, 0.91), (0.69, 0.90)],
                     [(0.77, 0.80), (0.84, 0.81), (0.88, 0.91), (0.81, 0.91)],
                 ]
-            pocket("rear_lamp_housings", tail, side, rear_lens, 0.92, 0.030, 0.009,
-                   "M_GridRedLens", (0.16, 0.012, 0.021, 1.0))
+            add("rear_lamp_housings", "M_GridRedLens", (0.16, 0.012, 0.021, 1.0), fascia(tail, side, 0.027, rear_lens))
+            trim_ring("rear_lamp_housings", tail, side, rear_lens)
             for emitter in rear_emitters:
-                add("rear_lamps", "M_GridTaillight", red, fascia(tail, side, -0.017, emitter))
+                add("rear_lamps", "M_GridTaillight", red, fascia(tail, side, 0.024, emitter))
         # Hood extractor vent: a dark recess with louvre slats, one on each side of the centre line.
         hood_length = nose - cowl
         vent_far, vent_near = -0.70 * hood_length, -0.50 * hood_length
