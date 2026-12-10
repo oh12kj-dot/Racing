@@ -1517,6 +1517,10 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     if cfg.aligned && own_env("ABORT_FEASIBLE", "0") == "1" {
         w.set_abort_feasible(true);
     }
+    // Contract BP1: `BRAKE_WITH_LEAD = 1`.
+    if cfg.aligned && own_env("BRAKE_WITH_LEAD", "0") == "1" {
+        w.set_brake_with_lead(true);
+    }
     // Contract OV1: `OVERLAP_TRACK = 1`.
     if cfg.aligned && own_env("OVERLAP_TRACK", "0") == "1" {
         w.set_overlap_track(true);
@@ -1635,6 +1639,7 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     let mut d_meet: Option<f64> = None;
     let mut d_apex: Option<f64> = None;
     let mut d_lead_onset: Option<u64> = None;
+    let mut d_fol_onset: Option<u64> = None;
     // T3 review: the progress of both cars per tick and the Go's prediction (eval tick, dive,
     // predicted ego and lead travel at `DBG_STEPS`, the lead's brake at the Go, the follower's
     // lead model (decel, pace) at the Go) and the give-up tick.
@@ -1771,6 +1776,22 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
                 d_decel_on = true;
                 dlog.push(format!("  t{tick} LEAD_DECEL_ON lead_rel_apex {rel:.0} bumper {:.2} v_l {:.2} v_f {:.2} lat {lat:.2}",
                     d - len, a.vehicle.state().forward_speed(), b.vehicle.state().forward_speed()));
+            }
+            // BP1 P0 telemetry: the follower's own brake onset, and the lead-speed estimate against the
+            // truth while the decision is pending (every 3rd tick, window open only).
+            if d_fol_onset.is_none() && rel > -(c.apex_s - c.zone_start) - LEAD_ONSET_BEFORE_M
+                && w.driver(fol).unwrap().last_input().brake > LEAD_ONSET_BRAKE
+            {
+                d_fol_onset = Some(tick);
+                dlog.push(format!("  t{tick} FOL_BRAKE_ON lead_rel_apex {rel:.0} bumper {:.2} v_l {:.2} v_f {:.2}",
+                    d - len, a.vehicle.state().forward_speed(), b.vehicle.state().forward_speed()));
+            }
+            {
+                let bw = w.driver(fol).unwrap().bwl_for_tests();
+                if ph == "pending" && bw[2] > 0.5 && tick % 3 == 0 {
+                    dlog.push(format!("  t{tick} BWL vhat {:.2} v_l {:.2} v_f {:.2} cap {:.2} bumper {:.2}",
+                        bw[0], a.vehicle.state().forward_speed(), b.vehicle.state().forward_speed(), bw[1], d - len));
+                }
             }
             if d_lead_onset.is_none() && rel > -(c.apex_s - c.zone_start) - LEAD_ONSET_BEFORE_M && rel < 0.0
                 && w.driver(lead).unwrap().last_input().brake > LEAD_ONSET_BRAKE

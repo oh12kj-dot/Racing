@@ -371,3 +371,19 @@ plain-following branch cut T2 contacts 26 -> 6 at a cost in passes (candidate fo
 User decision (2026-12-08): option 1. OK3 is shelved (not adopted, no row relaxed); the "both" following-gap corrections
 are the behaviour going forward; known limitations: the T3 false Go from the pace error, and hairpin side contacts after a
 No-Go from out-braking before the decision. BP1 is the first task of the advanced overtaking phase.
+
+### BP1 P0 and baseline bisect (2026-12-10)
+BP1 ("no out-braking before Go", `BRAKE_WITH_LEAD`, default off, bit-identical off: 1515 RROW/REAL lines equal to HEAD) was implemented
+and its P0 telemetry run (`gf/bp1_pre.stdout`, registered in `gf/bp1_registered.txt`). **P0 b falsified**: the lead-speed estimate
+`v_hat_l` is 92 % above the true lead speed (signed median +4.46 m/s, |err| median 3.82, p90 5.99; the lead brakes earlier and
+harder than the reference profile). **The premise vanished**: hairpin No-Go/give-up episodes with contact are 3 of 62 on HEAD
+(was 22). BP1 is shelved, not counted as a failed contract (no production run).
+Cause of the moved baseline (bisect, `gf/bis_*.stdout`, registered in `gf/bisect_registered.txt`; both config, 20 seeds, RROW sums):
+| commit | T2 setups/contacts | T3 setups/go/contacts | hairpin go/contacts | passes/contacts |
+|---|---|---|---|---|
+| 43a5804a, 665b6bff | 179 / 26 | 211 / 82 / 3 | 47 / 38 | 50 / 67 |
+| dc5ac41e (straight knots tied) | 198 / 66 | 0 / 0 / 0 | 61 / 28 | 70 / 94 |
+| fdf181d3 = HEAD | 198 / 57 | 0 / 0 / 0 | 70 / 16 | 63 / 73 |
+`dc5ac41e` (user request 2026-12-09, straight-line wobble) removes every T3 attack set-up and raises T2 plain-following contacts
+26 -> 66; the prediction (one commit explains >= 80 %) held. New baseline for any later overtaking contract: `gf/bp1_head.stdout`
+(passes 63, contacts 73: T2 57 / T3 0 / hairpin 16, excursion runs 29). Next: a new Opus contract for T3 set-ups and T2 contacts on top of the baked straights.

@@ -326,6 +326,8 @@ pub struct World {
     abort_feasible: bool,
     /// Consumables (tyre heat/wear, fuel; Phase 6A). `None` (default) leaves the World
     /// bitwise as before: no `VehicleInit`, no dash, no profile family.
+    /// Contract BP1: see [`World::set_brake_with_lead`].
+    brake_with_lead: bool,
     consumables: Option<ConsumablesConfig>,
     /// Sample-and-held dash reading per car (`vehicles`-parallel). Always `None` while
     /// consumables are off.
@@ -439,6 +441,7 @@ impl World {
         }
     }
 
+            brake_with_lead: false,
     /// Runs the per-car phases of each step (the Driver phase and every car's vehicle step and
     /// projection) on `pool`; `None` restores the serial loops. Speed only: the result is
     /// bit-identical (`docs/sim-speedup.md` section 9). Contact, wake and everything that
@@ -1099,6 +1102,15 @@ impl World {
 
     /// Telemetry only: the give-up counterfactual of the ownership prediction. Default off;
     /// applies to existing and later drivers.
+    /// Contract BP1 (`docs/overtaking-v3-realistic.md`): no out-braking before a Go. Default off
+    /// (bitwise); applies to existing and later drivers.
+    pub fn set_brake_with_lead(&mut self, on: bool) {
+        self.brake_with_lead = on;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_brake_with_lead(on);
+        }
+    }
+
     pub fn set_own_cf(&mut self, on: bool) {
         self.own_cf = on;
         for d in self.drivers.iter_mut().flatten() {
@@ -1450,6 +1462,7 @@ impl World {
         self.car_line.push(None);
         self.car_family.push(None);
         self.car_pit_line.push(None);
+            d.set_brake_with_lead(self.brake_with_lead);
         self.pit_calls.push(None);
         self.withdrawn.push(false);
         self.tyre_fit.push((0, 0));

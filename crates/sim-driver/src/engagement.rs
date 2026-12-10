@@ -917,6 +917,8 @@ pub(crate) struct EngagementMachine {
     own_lead_kb: Option<f64>,
     /// Contract OK2': the driver's perception (preview) delay [s].
     own_delay_s: f64,
+    /// Contract BP1 (switch): the Go decision at the ego's braking onset with pace 1.0.
+    bwl: bool,
     /// Contract OK2': (a') extrapolation and (b) pace 1.0 in the ownership prediction (default off).
     own_fix: (bool, bool),
     /// Telemetry only: the give-up counterfactual (default off).
@@ -1025,6 +1027,7 @@ impl EngagementMachine {
             dive_inside_hold: false,
             own_lead_kb: None,
             own_delay_s: 0.0,
+            bwl: false,
             own_fix: (false, false),
             own_cf: false,
             own_cf_lost: [false; 3],
@@ -1087,6 +1090,16 @@ impl EngagementMachine {
     /// Contract OK2': the driver's perception delay [s] the (a') extrapolation covers.
     pub(crate) fn set_own_delay_s(&mut self, d: f64) {
         self.own_delay_s = d;
+    }
+
+    /// Contract BP1: the perception delay [s].
+    pub(crate) fn own_delay_s(&self) -> f64 {
+        self.own_delay_s
+    }
+
+    /// Contract BP1: no out-braking before a Go (switch; default off, bitwise).
+    pub(crate) fn set_brake_with_lead(&mut self, on: bool) {
+        self.bwl = on;
     }
 
     /// Contract OK2': (a') extrapolation and (b) pace 1.0 in the attacker's ownership prediction.
@@ -2539,7 +2552,9 @@ impl EngagementMachine {
             lead_kb: self.own_lead_kb.unwrap_or(ownership::K_C),
             opp_delay_s: self.own_delay_s,
             fix_extrap: self.own_fix.0,
-            fix_pace_one: self.own_fix.1,
+            // Contract BP1: the decision (Pending) is predicted at pace 1.0 (no measured pace yet).
+            fix_pace_one: self.own_fix.1
+                || self.bwl && self.attack.is_some_and(|a| a.own == OwnPhase::Pending),
             extrap_speed_only: false,
             cf_telemetry: self.own_cf,
             opp_x: None,
@@ -2665,7 +2680,7 @@ impl EngagementMachine {
             match st.own {
                 OwnPhase::Pending
                     if ti_due
-                        || lead_braking_settled && ownership::at_braking_onset(
+                        || (lead_braking_settled || self.bwl) && ownership::at_braking_onset(
                             track,
                             i.speed_profile,
                             s,

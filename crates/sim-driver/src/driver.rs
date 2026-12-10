@@ -312,6 +312,13 @@ pub struct Driver {
     af_hist: std::collections::VecDeque<(u32, f64)>,
     /// Contract AF1 (telemetry): the cap of the latest update (`inf` when none).
     last_af_cap: f64,
+    /// Contract BP1 (switch): no out-braking before a Go. Default off (bitwise).
+    brake_with_lead: bool,
+    /// Contract BP1: the target's perceived speed over the last ticks `(id, s_dot)`
+    /// (read only; kept every tick so the telemetry is identical with the switch on or off).
+    bwl_hist: std::collections::VecDeque<(u32, f64)>,
+    /// Contract BP1 (telemetry): `[v_hat_l, cap, window (0/1)]` of the latest update (`NaN`/`inf` when none).
+    last_bwl: [f64; 3],
     /// Contract OV1 (telemetry): the hard bound of the latest update [m/s].
     last_v_hard: f64,
     /// The gap law of the latest update (telemetry): `(h, kind)`, kind 0 the normal following
@@ -490,6 +497,9 @@ impl Driver {
             abort_feasible: false,
             af_hist: std::collections::VecDeque::new(),
             last_af_cap: f64::INFINITY,
+            brake_with_lead: false,
+            bwl_hist: std::collections::VecDeque::new(),
+            last_bwl: [f64::NAN, f64::INFINITY, 0.0],
             last_v_hard: f64::INFINITY,
             last_law: (0.0, 0),
             last_p_debug: (None, f64::INFINITY, false, None),
@@ -1454,9 +1464,15 @@ impl Driver {
             None
         };
         self.last_af_cap = af.unwrap_or(f64::INFINITY);
+        // Contract BP1: the lead-speed estimate and cap are computed every tick (telemetry); the cap
+        // is used only with the switch on.
+        let bwl = Self::brake_with_lead_cap(&mut self.bwl_hist, &self.engagement, &view, obs, &perceived);
+        self.last_bwl = bwl.map_or([f64::NAN, f64::INFINITY, 0.0], |(v, c, w)| [v, c.unwrap_or(f64::INFINITY), f64::from(u8::from(w))]);
+        let bwl_cap = if self.brake_with_lead { bwl.and_then(|(_, c, _)| c) } else { None };
         let pit_cap = [
             pit_cmd.and_then(|c| c.speed_cap),
             af,
+            bwl_cap,
             give_way.and_then(|g| g.cap),
             bypass.map(|b| b.cap),
             // Overtaking v2 6.21 A: an Abort still overlapping drops behind first.
@@ -1496,7 +1512,13 @@ impl Driver {
         // Overtaking v3 G2 Amendment 2: the dive plans at the zone's baked limit (the planner's
         // `mistake_brake_scale` path); the late-braking factor does not apply while diving.
         self.planner.set_dive_brake_scale(self.engagement.dive_brake_scale());
-        let late = if self.engagement.dive_brake_scale().is_some() {
+        // Contract BP1: until a Go the follower does not brake later than the lead on its attack line.
+        let bwl_pre_go = self.brake_with_lead
+            && matches!(
+                self.engagement.status().own_phase,
+                Some(crate::engagement::OwnPhase::Pending | crate::engagement::OwnPhase::NoGo | crate::engagement::OwnPhase::GaveUp)
+            );
+        let late = if self.engagement.dive_brake_scale().is_some() || bwl_pre_go {
             None
         } else {
             self.engagement
@@ -2287,6 +2309,59 @@ impl Driver {
     /// committed Go. Default off (bitwise).
     pub fn set_abort_feasible(&mut self, on: bool) {
         self.abort_feasible = on;
+    }
+
+    /// Contract BP1 (`docs/overtaking-v3-realistic.md`): no out-braking before a Go. Default off.
+    pub fn set_brake_with_lead(&mut self, on: bool) {
+        self.brake_with_lead = on;
+        self.engagement.set_brake_with_lead(on);
+    }
+
+    /// Contract BP1 (telemetry): `[v_hat_l, cap, window]` of the latest update.
+    pub fn bwl_for_tests(&self) -> [f64; 3] {
+        self.last_bwl
+    }
+
+    /// Contract BP1: the lead-speed estimate `v_hat_l` [m/s], its closing cap and whether the cap's
+    /// window is open, for the engagement opponent while the cap applies (`af_applies`).
+    /// `v_hat_l = min(perceived speed, reference profile at the lead's extrapolated station)`: a lead
+    /// braking in the zone follows the profile at once, where the perceived speed is ~0.35 s old.
+    /// The cap is `Some` only in the window: the lead's station is in a braking zone, or it is seen
+    /// braking hard. Straights are not capped (slipstream closing stays).
+    fn brake_with_lead_cap(
+        hist: &mut std::collections::VecDeque<(u32, f64)>,
+        engagement: &EngagementMachine,
+        view: &TrafficView,
+        obs: &DriverObservation<'_>,
+        perceived: &PerceivedSelf,
+    ) -> Option<(f64, Option<f64>, bool)> {
+        use crate::engagement::{af_applies, af_cap, AF_A_LEAD_BRAKE};
+        let status = engagement.status();
+        let target = match engagement.belief() {
+            Some(b) if af_applies(b.phase, status.own_phase, engagement.abort_returned()) => view.car(b.opponent, obs.track),
+            _ => None,
+        };
+        let Some(c) = target else {
+            hist.clear();
+            return None;
+        };
+        if hist.back().is_some_and(|&(id, _)| id != c.id) {
+            hist.clear();
+        }
+        hist.push_back((c.id, c.s_dot));
+        while hist.len() > 7 {
+            hist.pop_front();
+        }
+        if c.ds <= 0.0 {
+            return None;
+        }
+        let a_l = if hist.len() == 7 { (c.s_dot - hist[0].1) / (6.0 * SIM_DT) } else { 0.0 };
+        let s = obs.track.wrap_s(perceived.s);
+        let s_ext = obs.track.wrap_s(s + c.ds + c.s_dot.max(0.0) * engagement.own_delay_s());
+        let v_hat = c.s_dot.min(obs.speed_profile.v_at(s_ext));
+        let window = crate::attack::braking_ahead(obs.track, obs.speed_profile, s_ext).in_zone || a_l < AF_A_LEAD_BRAKE;
+        let cap = window.then(|| af_cap(v_hat, crate::interaction::bumper_gap(&c, obs.ego_half_length)));
+        Some((v_hat, cap, window))
     }
 
     /// Contract AF1 (telemetry): the cap of the latest update [m/s] (`inf` when none).
