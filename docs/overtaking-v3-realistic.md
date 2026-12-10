@@ -400,3 +400,15 @@ passes 63 >= 57 and excursion runs 29 <= 31 (pass), **T3 set-ups 76 < 158 (FAIL,
 window; ego speed at the window is equal (41.4 vs 41.8 m/s), but the follower is much closer to the lead (bumper 8.8 vs 13.3 m at window entry,
 4.7 vs 14.2 m at its close), the same quantity that may drive the T2 contacts (26 -> 57). Next (Opus, registered when run): D2/D4 gap time series,
 heavy_drop inside vs outside the window, direct offset margin. Row 1 (>= 158) is kept, not relaxed.
+
+### T3 recovery: D4/D5, F2-T3' (rejected), P0-F3 (2026-12-10/11)
+D4 (`gf/d4_off.txt`, 5415 `offset_insufficient` ticks, HEAD+F1): clamped 0 %; the lead is on the reference line (|t - line| median 0.07 m, D5);
+at the predicted meet step the line is 3.4 m further inside at the lead's station than at the ego's (turn-in sweep), so a constant 3 m pull-out
+lands 0.36 m from the lead (reach 2.7 m); Q1 held 100 %, Q2/Q3 not met (line slope on the straight -0.011). **F2-T3'** (`SETUP_LEAD_RELATIVE`,
+constant offset + line drift; default off, off bitwise, NOT adopted): T3 set-ups 76 -> 86, offset_insufficient runs 165 -> 164 (predicted <= 40),
+hairpin contacts 16 -> 22 and total 73 -> 77 (R4 violated): 2nd failed patch of the F1 series; Opus review: approximating the predictor is the wrong
+design. **P0-F3** (`gf/p0f3_T3.txt`; smallest corridor-clamped offset, 3.0-9.0 m, with no entry conflict and m_apex >= 0): only 24 % of the refused
+ticks (median 4.5 m when found); P-F3b (>= 60 %) falsified: in most of them the refusal is physically right (no offset avoids the lead's line at
+the turn-in), so F3 (`SETUP_OFFSET_SEARCH`) is not built. F1 alone (set-ups 0 -> 76; R1 63, R2 pass, R4 73 within each corner, R6 29) stays; R3
+(proxy set-ups / (set-ups + offset_insufficient runs) ~ 0.31 < 0.75) and R5 are open. The refused set-ups are the lead closing the door; whether
+R3's opportunity definition should exclude "no offset avoids the lead's line at the turn-in" is the user's call (a row change).

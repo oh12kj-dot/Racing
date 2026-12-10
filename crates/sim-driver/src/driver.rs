@@ -1465,11 +1465,16 @@ impl Driver {
             None
         };
         self.last_af_cap = af.unwrap_or(f64::INFINITY);
-        // Contract BP1: the lead-speed estimate and cap are computed every tick (telemetry); the cap
-        // is used only with the switch on.
+        // Contract BP1 (revised): the lead-speed estimate and cap are computed every tick
+        // (telemetry); the cap is used only with the switch on and only while ownership is
+        // Pending (not in plain following, after a Go, or on No-Go return).
         let bwl = Self::brake_with_lead_cap(&mut self.bwl_hist, &self.engagement, &view, obs, &perceived);
         self.last_bwl = bwl.map_or([f64::NAN, f64::INFINITY, 0.0], |(v, c, w)| [v, c.unwrap_or(f64::INFINITY), f64::from(u8::from(w))]);
-        let bwl_cap = if self.brake_with_lead { bwl.and_then(|(_, c, _)| c) } else { None };
+        let bwl_pending = matches!(
+            self.engagement.status().own_phase,
+            Some(crate::engagement::OwnPhase::Pending)
+        );
+        let bwl_cap = if self.brake_with_lead && bwl_pending { bwl.and_then(|(_, c, _)| c) } else { None };
         let pit_cap = [
             pit_cmd.and_then(|c| c.speed_cap),
             af,
@@ -2316,6 +2321,12 @@ impl Driver {
     /// apex of the zone (a small rise in the profile no longer cuts the zone). Default off (bitwise).
     pub fn set_setup_apex_end(&mut self, on: bool) {
         self.engagement.set_setup_apex_end(on);
+    }
+
+    /// Contract F2-T3' (`docs/overtaking-v3-realistic.md`): the set-up pull-out is against the lead's
+    /// lateral position at the meet. Default off (bitwise).
+    pub fn set_setup_lead_relative(&mut self, on: bool) {
+        self.engagement.set_setup_lead_relative(on);
     }
 
     /// Contract BP1 (`docs/overtaking-v3-realistic.md`): no out-braking before a Go. Default off.

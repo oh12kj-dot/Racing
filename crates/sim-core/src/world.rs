@@ -330,6 +330,8 @@ pub struct World {
     brake_with_lead: bool,
     /// Contract F1: see [`World::set_setup_apex_end`].
     setup_apex_end: bool,
+    /// Contract F2-T3': see [`World::set_setup_lead_relative`].
+    setup_lead_relative: bool,
     /// Consumables (tyre heat/wear, fuel; Phase 6A). `None` (default) leaves the World
     /// bitwise as before: no `VehicleInit`, no dash, no profile family.
     consumables: Option<ConsumablesConfig>,
@@ -443,6 +445,9 @@ impl World {
             sim_tick: 0,
             step_pool: None,
         }
+            brake_with_lead: false,
+            setup_apex_end: false,
+            setup_lead_relative: false,
             brake_with_lead: false,
             setup_apex_end: false,
     }
@@ -1087,12 +1092,12 @@ impl World {
         }
     }
 
-    /// Contract OV1 (`docs/overtaking-v3-realistic.md`): the hard speed bound at the pedals and the
-    /// overlap exit on a lateral threat. Default off (bitwise); applies to existing and later drivers.
-    pub fn set_overlap_track(&mut self, on: bool) {
-        self.overlap_track = on;
+    /// Contract F2-T3' (`docs/overtaking-v3-realistic.md`): the set-up pull-out is against the lead's
+    /// lateral position. Default off (bitwise); applies to existing and later drivers.
+    pub fn set_setup_lead_relative(&mut self, on: bool) {
+        self.setup_lead_relative = on;
         for d in self.drivers.iter_mut().flatten() {
-            d.set_overlap_track(on);
+            d.set_setup_lead_relative(on);
         }
     }
 
@@ -1481,6 +1486,9 @@ impl World {
         self.vehicles.push(VehicleEntry {
             vehicle,
             coord,
+            d.set_brake_with_lead(self.brake_with_lead);
+            d.set_setup_apex_end(self.setup_apex_end);
+            d.set_setup_lead_relative(self.setup_lead_relative);
             laps_completed: 0,
             last_crossing: LapCrossing::None,
         });

@@ -1524,6 +1524,10 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     if cfg.aligned && own_env("ABORT_FEASIBLE", "0") == "1" {
         w.set_abort_feasible(true);
     }
+    // Contract F2-T3': `SETUP_LEAD_RELATIVE = 1`.
+    if cfg.aligned && own_env("SETUP_LEAD_RELATIVE", "0") == "1" {
+        w.set_setup_lead_relative(true);
+    }
     // Contract F1: `SETUP_APEX_END = 1`.
     if cfg.aligned && own_env("SETUP_APEX_END", "0") == "1" {
         w.set_setup_apex_end(true);

@@ -854,6 +854,29 @@ pub fn heavy_measure_end(
     }
 }
 
+/// Contract F2-T3': how far further to the inside (`sign` the inside side, `>= 0`) the reference line
+/// is at the lead's station than at the ego's, taking the largest over the ego stations in
+/// `[s, s + reach]` (the lead `ds` ahead of each). A constant pull-out from the line lands on the
+/// lead when this is positive at the point where the paths meet.
+pub fn line_drift_inside(
+    trajectory: &sim_line::Trajectory,
+    track: &Track,
+    s: f64,
+    ds: f64,
+    sign: f64,
+    reach: f64,
+) -> f64 {
+    let mut drift = 0.0_f64;
+    let mut x = 0.0;
+    while x <= reach {
+        let e = track.wrap_s(s + x);
+        let o = track.wrap_s(s + x + ds);
+        drift = drift.max(sign * (trajectory.t_at(o) - trajectory.t_at(e)));
+        x += SCAN_STEP_M;
+    }
+    drift
+}
+
 /// The heavy braking zone of the station `s`, if the car is in one or is within `3.5 v` of its start:
 /// `(start offset, end offset)` from `s` (the start is negative inside the zone), or `None`.
 fn zone_window(

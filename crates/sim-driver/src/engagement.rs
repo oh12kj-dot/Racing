@@ -921,6 +921,8 @@ pub(crate) struct EngagementMachine {
     bwl: bool,
     /// Contract F1 (switch): see [`EngagementMachine::set_setup_apex_end`].
     setup_apex_end: bool,
+    /// Contract F2-T3' (switch): the set-up pull-out is against the lead's lateral position.
+    setup_lead_relative: bool,
     /// Contract OK2': (a') extrapolation and (b) pace 1.0 in the ownership prediction (default off).
     own_fix: (bool, bool),
     /// Telemetry only: the give-up counterfactual (default off).
@@ -1031,6 +1033,7 @@ impl EngagementMachine {
             own_delay_s: 0.0,
             bwl: false,
             setup_apex_end: false,
+            setup_lead_relative: false,
             own_fix: (false, false),
             own_cf: false,
             own_cf_lost: [false; 3],
@@ -1098,6 +1101,11 @@ impl EngagementMachine {
     /// Contract F1: the set-up's heavy-zone drop is measured to the zone's apex (switch; default off).
     pub(crate) fn set_setup_apex_end(&mut self, on: bool) {
         self.setup_apex_end = on;
+    }
+
+    /// Contract F2-T3': the set-up pull-out follows the lead's lateral position (switch; default off).
+    pub(crate) fn set_setup_lead_relative(&mut self, on: bool) {
+        self.setup_lead_relative = on;
     }
 
     pub(crate) fn setup_apex_end(&self) -> bool {
@@ -2291,6 +2299,16 @@ impl EngagementMachine {
         let extra = if self.ownership { ownership::OFFSET_CLEAR_EXTRA_M } else { 0.0 };
         let offset = attack_offset(env.trajectory, track, s_lead, opp.t, sign, required + extra);
         let offset = sign * (sign * offset).max(I_INSIDE_OFFSET_M);
+        // Contract F2-T3' (`SETUP_LEAD_RELATIVE`): the pull-out is against the lead's lateral position
+        // where the paths meet, not a constant offset from the line: where the reference line swings
+        // inside between the ego's station and the lead's (the turn-in), the lead is further inside
+        // by that drift and a constant offset lands on it.
+        let offset = if self.setup_lead_relative {
+            let l0 = offset_transition_length(offset - q_hold, v, env.reaction_time, env.envelope);
+            offset + sign * ownership::line_drift_inside(env.trajectory, track, s, opp.ds, sign, l0 + HOLD_PROBE_M)
+        } else {
+            offset
+        };
         let offset = if self.ownership {
             let t_ref = env.trajectory.t_at(s_lead);
             clamp_target(env.corridor, Some(env.ego_half_width), s_lead, t_ref + offset) - t_ref
