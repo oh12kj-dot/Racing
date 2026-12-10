@@ -65,9 +65,13 @@ fn cost(tr: &Trajectory, sp: &SpeedProfile, track: &Track, lam: f64) -> f64 {
 const DEEP_STRAIGHT_M: f64 = 100.0;
 
 fn deep_straight(track: &Track, s: f64) -> bool {
+    deep_straight_m(track, s, DEEP_STRAIGHT_M)
+}
+
+fn deep_straight_m(track: &Track, s: f64, m: f64) -> bool {
     let l = track.length();
-    let mut d = -DEEP_STRAIGHT_M;
-    while d <= DEEP_STRAIGHT_M {
+    let mut d = -m;
+    while d <= m {
         if track.frame_at((s + d).rem_euclid(l)).curvature.abs() > 1.0 / 2500.0 {
             return false;
         }
@@ -422,7 +426,7 @@ fn mask_local() {
             let knots: Vec<String> = cur[kn0..kn1]
                 .split(',')
                 .enumerate()
-                .map(|(j, x)| if deep_straight(&track, start + j as f64 * step) { "0.0".to_string() } else { x.trim().to_string() })
+                .map(|(j, x)| if deep_straight_m(&track, start + j as f64 * step, std::env::var("MASK_M").ok().and_then(|v| v.parse().ok()).unwrap_or(DEEP_STRAIGHT_M)) { "0.0".to_string() } else { x.trim().to_string() })
                 .collect();
             res += &format!("{start:?}, {step:?}, &[{}", knots.join(", "));
             if kn1 < cur.len() {

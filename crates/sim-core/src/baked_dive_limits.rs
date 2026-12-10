@@ -152,7 +152,8 @@ mod tests {
             let l = dive_limits(&track, &p, CombinedSlip::Similarity, &line).unwrap();
             for &(key, f) in l.entries() {
                 if (350..=366).contains(&key) {
-                    assert_eq!(f, 1.15, "spec {k} key {key}");
+                    // 2026-12-10 straight tie: a rebaked limit may already be below the cap (spec 2 is 1.05); a cap never raises.
+                    assert!(f <= 1.15, "spec {k} key {key}");
                 } else {
                     assert!(f <= 1.30);
                 }
@@ -174,36 +175,36 @@ mod tests {
 
 /// Every baked table (`tests/bake_dive_limits.rs`).
 pub(crate) const LIMITS: &[BakedDiveLimits] = &[
-    // GT Proto A: key 277 start 1385 apex 1525 -> 1.30; key 355 start 1775 apex 1920 -> 1.26; key 633 start 3165 apex 3335 -> 1.05
+    // GT Proto A: key 277 start 1385 apex 1525 -> 1.30; key 358 start 1790 apex 1920 -> 1.30; key 634 start 3170 apex 3335 -> 1.09
     BakedDiveLimits {
         track: 0x78e69259156ca31f,
         spec: 0x101aee4c5427d200,
         tyre: 0x2092fd3d77342056,
-        line: 0x241568445e941694,
-        zones: &[(277, 1.30), (355, 1.26), (633, 1.05)],
+        line: 0xba94935e021834ba,
+        zones: &[(277, 1.30), (358, 1.30), (634, 1.09)],
     },
-    // GT Proto B: key 276 start 1380 apex 1515 -> 1.02; key 353 start 1765 apex 1910 -> 1.30; key 633 start 3165 apex 3335 -> 1.06
+    // GT Proto B: key 276 start 1380 apex 1515 -> 1.11; key 357 start 1785 apex 1910 -> 1.30; key 633 start 3165 apex 3335 -> 1.09
     BakedDiveLimits {
         track: 0x78e69259156ca31f,
         spec: 0x2d2b4caddc06eec5,
         tyre: 0x2092fd3d77342056,
-        line: 0x83edc9c937f1db7b,
-        zones: &[(276, 1.02), (353, 1.30), (357, 1.30), (360, 1.30), (633, 1.06)],
+        line: 0x9f14286042f39a8f,
+        zones: &[(276, 1.11), (357, 1.30), (633, 1.09)],
     },
-    // GT Proto C: key 359 start 1795 apex 1920 -> 1.30; key 635 start 3175 apex 3335 -> 1.07
+    // GT Proto C: key 277 start 1385 apex 1515 -> 1.28; key 358 start 1790 apex 1940 -> 1.05; key 635 start 3175 apex 3335 -> 1.11
     BakedDiveLimits {
         track: 0x78e69259156ca31f,
         spec: 0x8ed05542ebbd9505,
         tyre: 0x2092fd3d77342056,
-        line: 0x8a7416a33aeff85b,
-        zones: &[(359, 1.30), (635, 1.07)],
+        line: 0x8c8bda892c785875,
+        zones: &[(277, 1.28), (358, 1.05), (635, 1.11)],
     },
-    // GT Proto D: key 276 start 1380 apex 1525 -> 1.30; key 356 start 1780 apex 1930 -> 1.26; key 634 start 3170 apex 3340 -> 1.07
+    // GT Proto D: key 277 start 1385 apex 1525 -> 1.30; key 358 start 1790 apex 1940 -> 1.30; key 634 start 3170 apex 3340 -> 1.09
     BakedDiveLimits {
         track: 0x78e69259156ca31f,
         spec: 0xcac2fa398cb68fca,
         tyre: 0x2092fd3d77342056,
-        line: 0x748e72ea278c565e,
-        zones: &[(276, 1.30), (356, 1.26), (634, 1.07)],
+        line: 0x3117857fcaf2e1ca,
+        zones: &[(277, 1.30), (358, 1.30), (634, 1.09)],
     },
 ];
