@@ -10,6 +10,9 @@ try:
     tune = {
         "M_WheelRim": ((0.030, 0.030, 0.034, 1.0), {"MetallicFactor": 0.85, "RoughnessFactor": 0.36}),
         "M_Glass": ((0.050, 0.070, 0.090, 0.62), {"MetallicFactor": 0.55, "RoughnessFactor": 0.04}),
+        "M_LampCoverClear": ((0.80, 0.88, 0.95, 0.14), {"MetallicFactor": 0.0, "RoughnessFactor": 0.04}),
+        "M_LampCoverRed": ((0.55, 0.012, 0.018, 0.42), {"MetallicFactor": 0.0, "RoughnessFactor": 0.05}),
+        "M_GridReflector": ((0.62, 0.64, 0.68, 1.0), {"MetallicFactor": 0.85, "RoughnessFactor": 0.16}),
         "M_Carbon": ((0.016, 0.019, 0.024, 1.0), {"RoughnessFactor": 0.30}),
         "M_Tyre": ((0.034, 0.034, 0.036, 1.0), {"RoughnessFactor": 0.92}),
     }
@@ -18,7 +21,7 @@ try:
         for name,(color,scalars) in tune.items():
             path=f"/Game/Spike/Vehicles/{v}/Materials/{name}"
             a=lib.load_asset(path)
-            if name=="M_Glass":
+            if name in ("M_Glass","M_LampCoverClear","M_LampCoverRed"):
                 # glass must blend: the importer picks an opaque clear-coat parent, so switch to a translucent one
                 for cand in ("MI_Default_Blend_DS","MI_Default_Blend"):
                     par=unreal.load_object(None,f"/InterchangeAssets/gltf/MaterialInstances/{cand}.{cand}")
