@@ -24,6 +24,8 @@
 配布版 `dist/RaceSpectator` は、GT 車の見た目を持つ分離プロジェクトの Content にこの修正のソースと DLL を入れて作った（`build/startfix-20261209`、本番 UE Content は GT 車未反映のため `package_app.ps1` の版は使わない）。旧版は `dist/RaceSpectator-before-startfix-20261209`。Shipping の実画面で停止グリッド・2 列の発進・HELP 開閉を確認（`build/startfix-20261209/shots/`）。
 **周回数の不具合は修正済み（1535f293）。**
 
+**リアウイング（2026-12-10）:** 平板の箱を、キャンバー付き翼断面のメイン＋上段フラップ＋ガーニーリップ（部品名は `rear_wing` のまま1つに統合、シーンのアクターは不変）、スワンネック風ステー、大きい端板に変更（`build_airfoil`、`build_vehicle.py`）。従来は前縁が上がる向き（揚力側）だったのを後縁上がりに直した。`build/vehicles` に3車種を再生成し、分離プロジェクトへ `import_vehicle.py --grid` で再取込（マテリアルは不変）、`out6` を `dist/RaceSpectator` に反映、旧版は `dist/RaceSpectator-before-wing-20261210`。実画面で後方・側面から確認。ボディ本体・ホイールは未変更。
+
 **塗装の改善（2026-12-10）:** 車番で 4 種の柄（フランクのスウッシュ／下半分 2 トーン／ツインストライプ／リアのシェブロン）、下回りとバンパー下の黒、クリアコート 1.0（`race_number.hlsl`・`build_livery.py`）。従来の配布版の分離プロジェクトには `M_RaceNumber` が無くゼッケンも出ていなかったため、`build/startfix-20261209/ue` に作って再パッケージ（`out5`）。配布版 `dist/RaceSpectator` に反映、旧版は `dist/RaceSpectator-before-livery-20261210`。実画面でドアのゼッケンと柄を確認（一部のみ）。ボディ形状・ホイール・面の滑らかさは未着手で、実写相当には遠い。
 
 **車輪周辺の残像・ちらつき軽減（2026-12-09）:** 走行中の車輪下の尾はモーションブラーを無効化して軽減。TSR は維持。加えて架空 GT 車3種のリムをサテン仕上げ、タイヤをマットにし、白い粒と強い反射を抑えた。隔離 Shipping の実画面で停止・走行とスポーク回転を確認し、`dist/RaceSpectator` に反映。リム中央には弱い粒が残る。モーションブラーは画面全体で無効。証拠: `build/spectator-grid-20261208/build/ue/wheel-no-motion-blur/wheel-residue-comparison.png` と `build/spectator-grid-20261208/build/ue/rim-alias-study/shipping-wheel-comparison.png`。配布版の実走行は52秒まで確認、完走待ちの別試験はタイムアウト。既存 Blender テストは9件合格、残りの環境プローブは Blender 5.2 固定に対し実機5.3で失敗。変更前の配布版は `dist/RaceSpectator-before-no-blur-20261209`、ブラーのみ無効化した版は `dist/RaceSpectator-before-matte-wheels-20261209`。本番 UE Content は未更新。

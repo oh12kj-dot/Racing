@@ -341,6 +341,41 @@ def build_box(center, size_x, size_y, size_z, angle_z=0.0):
     return verts, faces
 
 
+def build_airfoil(center, chord, thickness_ratio, camber, span, aoa, samples=14):
+    """Cambered wing section extruded along the lateral axis.
+
+    Inverted camber (bowed downward) for a downforce wing; trailing edge raised
+    by ``aoa`` radians. center/sizes use the real-world x_fwd/y_up/z_right frame.
+    """
+    cx, cy, cz = center
+    upper = []
+    lower = []
+    for i in range(samples + 1):
+        t = i / samples
+        x = 0.5 * (1.0 - math.cos(math.pi * t))  # cosine spacing: dense at the edges
+        half = 5.0 * thickness_ratio * (0.2969 * math.sqrt(x) - 0.1260 * x - 0.3516 * x ** 2
+                                        + 0.2843 * x ** 3 - 0.1036 * x ** 4)
+        mean = -camber * 4.0 * x * (1.0 - x)
+        upper.append((x, mean + half))
+        lower.append((x, mean - half))
+    outline = upper + list(reversed(lower[1:-1]))
+    cos_a, sin_a = math.cos(aoa), math.sin(aoa)
+
+    def place(point, z):
+        lx = (0.5 - point[0]) * chord  # leading edge forward
+        ly = point[1] * chord
+        rx = lx * cos_a + ly * sin_a   # trailing edge (negative lx) rotates up
+        ry = -lx * sin_a + ly * cos_a
+        return real_to_blender(cx + rx, cy + ry, cz + z)
+
+    count = len(outline)
+    verts = [place(point, -span / 2.0) for point in outline] + [place(point, span / 2.0) for point in outline]
+    faces = [(i, (i + 1) % count, count + (i + 1) % count, count + i) for i in range(count)]
+    faces.append(tuple(range(count - 1, -1, -1)))
+    faces.append(tuple(count + i for i in range(count)))
+    return verts, faces
+
+
 def recalc_outward_normals(mesh):
     import bmesh
 
@@ -1168,29 +1203,33 @@ def build_vehicle(spec, warnings, variant=None):
         thickness = chord * 0.08
         body_h_here = field_at_x(key_stations, rw["offset_x"], "y_top")
         wing_cy = body_h_here + rw["height_above_body"] + thickness / 2.0
-        wv, wf = build_box(
-            center=(rw["offset_x"], wing_cy, 0.0),
-            size_x=chord,
-            size_y=thickness,
-            size_z=span,
-            angle_z=rw["angle"],
-        )
-        objects.append(make_object("rear_wing", wv, wf, "M_Carbon", (0.02, 0.02, 0.02, 1.0)))
-        if variant is not None:
-            stay_height = wing_cy - 0.43
-            stays = [
-                build_box((rw["offset_x"], wing_cy - stay_height / 2, side * span * 0.22),
-                          chord * 0.32, stay_height, 0.035)
-                for side in (-1, 1)
-            ]
-            objects.append(merge_parts("rear_wing_stays", stays, "M_Carbon", (0.02, 0.02, 0.02, 1.0)))
+        carbon = (0.02, 0.02, 0.02, 1.0)
+        # Main plane and a steeper upper flap, both cambered sections with a Gurney lip,
+        # merged into the one "rear_wing" part so the existing scene actors still match.
+        wing_parts = [build_airfoil((rw["offset_x"], wing_cy, 0.0), chord, 0.07, 0.05, span, rw["angle"]),
+                      build_airfoil((rw["offset_x"] - chord * 0.30, wing_cy + chord * 0.20, 0.0),
+                                    chord * 0.55, 0.06, 0.06, span * 0.98, rw["angle"] + 0.30),
+                      build_box((rw["offset_x"] - chord * 0.5, wing_cy + chord * 0.04, 0.0),
+                                0.006, chord * 0.07, span)]
+        objects.append(merge_parts("rear_wing", wing_parts, "M_Carbon", carbon))
+        # Swan-neck uprights: a post from the deck, then a bracket reaching up to the plane.
+        deck = body_h_here - 0.02
+        post_top = wing_cy - thickness / 2.0
+        stays = []
+        for side in (-1, 1):
+            z = side * span * 0.22
+            stays.append(build_box((rw["offset_x"] + chord * 0.12, (post_top + deck) / 2.0, z),
+                                   chord * 0.08, post_top - deck, 0.026))
+            stays.append(build_box((rw["offset_x"] - chord * 0.02, post_top + chord * 0.06, z),
+                                   chord * 0.46, chord * 0.05, 0.022, angle_z=-0.35))
+        objects.append(merge_parts("rear_wing_stays", stays, "M_Carbon", carbon))
 
-        plate_h = chord * 0.9
+        plate_h = chord * 1.15
         plate_t = 0.012
         for side, z in (("l", -span / 2.0), ("r", span / 2.0)):
             pv, pf = build_box(
-                center=(rw["offset_x"], wing_cy, z),
-                size_x=chord,
+                center=(rw["offset_x"] - chord * 0.1, wing_cy + chord * 0.08, z),
+                size_x=chord * 1.2,
                 size_y=plate_h,
                 size_z=plate_t,
             )
