@@ -94,24 +94,9 @@ float arch = min(dFront, dRear);
 ao *= lerp(0.55, 1.0, saturate((arch - 36.0) / 24.0));
 livery *= ao;
 
-// Panel shut lines: dark thin seams so the shell reads as separate door, hood, fender and deck panels.
-float seam = 0.0;
-float sideZone = (py > 60.0 && pz > 19.0 && pz < 82.0) ? 1.0 : 0.0;
-// Door: front and rear verticals, plus a door-bottom line and a belt line below the window.
-seam = max(seam, sideZone * saturate(0.5 + (0.7 - abs(px - 70.0)) / 0.5));
-seam = max(seam, sideZone * saturate(0.5 + (0.7 - abs(px + 34.0)) / 0.5) * step(abs(px + 34.0), 5.0));
-seam = max(seam, (py > 60.0 && px > -34.0 && px < 70.0) ? saturate(0.5 + (0.7 - abs(pz - 22.0)) / 0.5) : 0.0);
-// Front fender / hood edge and the rear quarter / trunk edge on the upper surface.
-float topZone = (pz > 39.0 && py < 56.0) ? 1.0 : 0.0;
-seam = max(seam, topZone * step(100.0, px) * saturate(0.5 + (0.7 - abs(py - 41.0)) / 0.5));
-seam = max(seam, topZone * step(px, -105.0) * saturate(0.5 + (0.7 - abs(py - 41.0)) / 0.5));
-seam = max(seam, topZone * step(100.0, px) * step(px, 210.0) * saturate(0.5 + (0.7 - abs(px - 100.0)) / 0.5));
-seam = max(seam, topZone * saturate(0.5 + (0.7 - abs(px + 105.0)) / 0.5));
-livery *= 1.0 - 0.75 * seam;
-
 // Number plates: door panels and a hood panel.
 float2 side = float2(0.5 + sign(P.y) * (P.x - 25.0) / 70.0, (60.0 - P.z) / 40.0);
-float2 hood = float2(0.5 - P.y / 70.0, (P.x - 154.0) / 54.0);
+float2 hood = float2(0.5 - P.y / 70.0, (P.x - 118.0) / 54.0);
 bool isDoor = abs(P.y) > 71.0;
 bool isHood = P.z > 39.0 && abs(P.y) < 37.0;
 float2 uv = isDoor ? side : hood;

@@ -116,7 +116,7 @@ def _lines(breaks, length, cell):
 
 
 def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accent=None,
-                closed=False, seam_depth=SEAM_DEPTH, lip_depth=0.026, material=SLOT_BODY):
+                closed=False, seam_depth=SEAM_DEPTH, lip_depth=0.026, material=SLOT_BODY, cap_pockets=()):
     """Add one panel island to ``mesh``.
 
     x0, x1: callables (or floats) giving the panel's rear and front x as a function of s.
@@ -282,27 +282,62 @@ def build_panel(mesh, skin, *, x0, x1, s0, s1, edges, holes=(), cell=0.04, accen
         direction = 1.0 if end == "x1" else -1.0
         steps = 12
         rim = [(params[(i_edge, j)][0], skin.uv(params[(i_edge, j)][1])) for j in range(nb)]
-        prev = [grid[(i_edge, j)] for j in range(nb)]
         x_centre = sum(x for x, _ in rim) / nb
+        rings = [[grid[(i_edge, j)] for j in range(nb)]]
         for k in range(1, steps + 1):
             blend = 1.0 - k / steps
             if k < steps:
-                ring = [mesh.add_vertex(skin.bp(x, u * blend, 0.5 + (v - 0.5) * blend)) for x, (u, v) in rim]
+                rings.append([mesh.add_vertex(skin.bp(x, u * blend, 0.5 + (v - 0.5) * blend)) for x, (u, v) in rim])
             else:
-                centre = mesh.add_vertex(skin.bp(x_centre, 0.0, 0.5))
-                ring = [centre] * nb
+                rings.append([mesh.add_vertex(skin.bp(x_centre, 0.0, 0.5))] * nb)
+        pockets = [pk for pk in cap_pockets if pk.get("end", "x1") == end]
+
+        def in_pocket(k, j):
+            for pk in pockets:
+                j_lo, j_hi = pk.get("j") or (0, nb - 1)
+                span = (j - j_lo) % nb
+                if pk["k"][0] <= k <= pk["k"][1] and span <= (j_hi - j_lo) % nb:
+                    return pk
+            return None
+
+        shifted = {}
+
+        def shift(k, j, depth):
+            key = (k, j % nb, depth)
+            if key not in shifted:
+                p = mesh.verts[rings[k][j % nb]]
+                shifted[key] = mesh.add_vertex((p[0] - direction * depth, p[1], p[2]))
+            return shifted[key]
+
+        def emit(quad, slot):
+            quad = [q for n_, q in enumerate(quad) if n_ == 0 or q != quad[n_ - 1]]
+            if len(quad) > 2 and quad[-1] == quad[0]:
+                quad.pop()
+            if len(quad) < 3:
+                return
+            pts = [mesh.verts[q] for q in quad]
+            face_n = _cross(_sub(pts[1], pts[0]), _sub(pts[2], pts[0]))
+            if face_n[0] * direction < 0:
+                quad.reverse()
+            mesh.add_face(quad, slot, slot == SLOT_BODY)
+
+        for k in range(1, steps + 1):
             for j in range(nb):
                 j2 = (j + 1) % nb
-                quad = [prev[j], prev[j2], ring[j2], ring[j]]
-                quad = [q for n_, q in enumerate(quad) if n_ == 0 or q != quad[n_ - 1]]
-                if len(quad) > 2 and quad[-1] == quad[0]:
-                    quad.pop()
-                if len(quad) < 3:
+                pk = in_pocket(k, j)
+                if pk is None:
+                    emit([rings[k - 1][j], rings[k - 1][j2], rings[k][j2], rings[k][j]], SLOT_BODY)
                     continue
-                pts = [mesh.verts[q] for q in quad]
-                face_n = _cross(_sub(pts[1], pts[0]), _sub(pts[2], pts[0]))
-                if face_n[0] * direction < 0:
-                    quad.reverse()
-                mesh.add_face(quad, SLOT_BODY, True)
-            prev = ring
+                d = pk["depth"]
+                emit([shift(k - 1, j, d), shift(k - 1, j2, d), shift(k, j2, d), shift(k, j, d)], SLOT_DUCT)
+                for (nk, nj), (ea, eb) in (
+                    ((k - 1, j), ((k - 1, j), (k - 1, j2))),
+                    ((k + 1, j), ((k, j), (k, j2))),
+                    ((k, (j - 1) % nb), ((k - 1, j), (k, j))),
+                    ((k, j2), ((k - 1, j2), (k, j2))),
+                ):
+                    if 0 <= nk <= steps and in_pocket(nk, nj) is None or nk < 1 or nk > steps:
+                        a_k, a_j = ea
+                        b_k, b_j = eb
+                        emit([rings[a_k][a_j % nb], rings[b_k][b_j % nb], shift(b_k, b_j, d), shift(a_k, a_j, d)], SLOT_DUCT)
     return mesh

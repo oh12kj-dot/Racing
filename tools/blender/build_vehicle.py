@@ -678,8 +678,9 @@ def build_grid_body(spec, variant):
               edges={"x0": "open", "x1": "seam", "s0": "seam", "s1": "seam"})
     add_panel(x0=x_rear_line, x1=rear_belt, s0=-s_hood, s1=s_hood,
               edges={"x0": "seam", "x1": "open", "s0": "seam", "s1": "seam"})
+    # Real front grille: the central part of the nose face is pushed 12 cm into the body.
     add_panel(x0=x_front_line, x1=nose, s0=0.0, s1=1.0, closed=True,
-              edges={"x0": "seam", "x1": "cap"})
+              edges={"x0": "seam", "x1": "cap"}, cap_pockets=[{"end": "x1", "k": (8, 12), "depth": 0.12}])
     add_panel(x0=tail, x1=x_rear_line, s0=0.0, s1=1.0, closed=True,
               edges={"x0": "cap", "x1": "seam"})
     add_panel(x0=x_rear_line, x1=x_front_line, s0=s_sill, s1=1.0 - s_sill, material=gt3_body.SLOT_DUCT,
@@ -978,14 +979,12 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
         "ridge": [(0.60, 0.22), (0.92, 0.26), (0.95, 0.38), (0.85, 0.69), (0.64, 0.56)],
     }
     if variant == "crest":
-        pocket("intakes", nose, 1, center_grilles[variant], 0.90, 0.048, 0.009)
         for u in (-0.27, -0.18, -0.09, 0.0, 0.09, 0.18, 0.27):
             add("grille_vanes", "M_GridVane", (0.085, 0.092, 0.098, 1.0), fascia(
                 nose, 1, 0.015, [(u - 0.009, 0.37), (u + 0.009, 0.37),
                                  (u + 0.009, 0.71), (u - 0.009, 0.71)],
             ))
     else:
-        pocket("intakes", nose, 1, center_grilles[variant], 0.89, 0.048, 0.009)
         grille_slats = (0.37, 0.46, 0.53) if variant == "flare" else (0.34, 0.42, 0.48)
         for v in grille_slats:
             add("grille_vanes", "M_GridVane", (0.085, 0.092, 0.098, 1.0), fascia(
