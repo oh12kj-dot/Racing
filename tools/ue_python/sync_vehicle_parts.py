@@ -6,6 +6,9 @@ Blender build later (roll cage, seat, dash, lamp housings, ...) is imported as a
 in the app. For every car group (tag SimCar_NN) this spawns the missing parts at the car's transform,
 with the same tags and mobility, and saves the level. Parts already placed are left alone.
 
+It also REMOVES parts that the current Blender build no longer produces (actors and assets), judged from
+build/vehicles/<model>.summary.json.
+
 Usage: UnrealEditor-Cmd.exe <uproject> -run=pythonscript -script=sync_vehicle_parts.py
 Env: UE_SPIKE_SUMMARY = JSON result path.
 """
@@ -17,6 +20,7 @@ import unreal
 
 LEVEL = "/Game/Spike/Maps/L_Spike"
 VEHICLES = "/Game/Spike/Vehicles"
+SUMMARY_DIR = "C:/AI/App_Dev/Racing/build/vehicles"
 
 
 def main():
@@ -43,7 +47,20 @@ def main():
             if tag:
                 cars.setdefault(tag, []).append(actor)
 
+        valid = {}
+        for model in models:
+            with open(f"{SUMMARY_DIR}/{model}.summary.json", encoding="utf-8") as f:
+                valid[model] = set(json.load(f)["parts"])
+        removed_assets = []
+        for model, parts in models.items():
+            for part in sorted(set(parts) - valid[model]):
+                lib.delete_asset(f"{VEHICLES}/{model}/StaticMeshes/{part}")
+                removed_assets.append(f"{model}/{part}")
+                del parts[part]
+        res["removed_assets"] = removed_assets
+
         spawned = 0
+        removed_actors = 0
         per_car = {}
         for tag, actors in sorted(cars.items()):
             mesh_path = None
@@ -55,8 +72,13 @@ def main():
             model = mesh_path[len(VEHICLES) + 1:].split("/", 1)[0] if mesh_path else None
             if model not in models:
                 raise RuntimeError(f"{tag}: cannot resolve model from {mesh_path}")
-            placed = {a.static_mesh_component.static_mesh.get_name() for a in actors
-                      if a.static_mesh_component.static_mesh}
+            for a in list(actors):
+                mesh = a.static_mesh_component.static_mesh
+                if mesh is None or mesh.get_name() not in valid[model]:
+                    eas.destroy_actor(a)
+                    actors.remove(a)
+                    removed_actors += 1
+            placed = {a.static_mesh_component.static_mesh.get_name() for a in actors}
             ref = actors[0]
             idx = tag[len("SimCar_"):]
             added = []
@@ -76,7 +98,7 @@ def main():
             per_car[tag] = {"model": model, "before": len(actors), "added": len(added)}
             res.setdefault("added_parts", sorted(added) if added else res.get("added_parts", []))
         unreal.EditorLoadingAndSavingUtils.save_current_level()
-        res.update(ok=True, spawned=spawned, cars=len(cars), per_car=per_car)
+        res.update(ok=True, spawned=spawned, removed_actors=removed_actors, cars=len(cars), per_car=per_car)
     except Exception:
         res["error"] = traceback.format_exc()
     with open(os.environ["UE_SPIKE_SUMMARY"], "w", encoding="utf-8") as f:

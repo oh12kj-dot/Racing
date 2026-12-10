@@ -876,6 +876,17 @@ def fascia_bezel(outline, inner, project, outer_depth, inner_depth):
 def build_grid_interior(roof_front, roof_rear, cowl, rear_sill, belt, roof, width,
                         body_point, variant, cabin_stations):
     """Build the main hoop, forward stays, diagonal brace and driver's seat."""
+    def fit(point, margin=0.04):
+        """Pull a point inside the glazed greenhouse (the loft cross-section) so tubes never poke out."""
+        x, y, z = point
+        hw = field_at_x(cabin_stations, x, "half_width")
+        y_bot = field_at_x(cabin_stations, x, "y_bottom")
+        y_top_here = field_at_x(cabin_stations, x, "y_top")
+        y = min(y, y_top_here - margin)
+        t = abs((y - (y_top_here + y_bot) / 2.0) / ((y_top_here - y_bot) / 2.0))
+        lateral = hw * max(0.0, 1.0 - min(t, 1.0) ** 2.12) ** (1 / 2.12) - margin
+        return x, y, math.copysign(min(abs(z), max(lateral, 0.0)), z)
+
     cabin_floor = belt - 0.10
     top = roof - 0.10
     rail = width * 0.224
@@ -905,7 +916,7 @@ def build_grid_interior(roof_front, roof_rear, cowl, rear_sill, belt, roof, widt
 
     tubes = []
     for start, end in beams:
-        a, b = map(lambda point: Vector(real_to_blender(*point)), (start, end))
+        a, b = map(lambda point: Vector(real_to_blender(*fit(point))), (start, end))
         axis = (b - a).normalized()
         normal = axis.orthogonal().normalized()
         binormal = axis.cross(normal)
@@ -956,46 +967,28 @@ def build_grid_interior(roof_front, roof_rear, cowl, rear_sill, belt, roof, widt
         return verts, faces
 
     dash_parts = [
-        build_box((cowl - 0.30, belt - 0.085, 0.0), 0.32, 0.10, width * 0.56),            # dashboard
+        build_box((cowl - 0.30, belt - 0.10, 0.0), 0.32, 0.10, width * 0.42),            # dashboard
         build_box((cowl - 0.55, belt - 0.045, 0.0), 0.60, 0.09, 0.17),                    # centre tunnel / console
         build_box((rear_sill + 0.55, belt - 0.04, 0.0), 0.55, 0.10, 0.17),
     ]
     for side in (-1, 1):                                                                  # door cards
-        dash_parts.append(build_box(((cowl + hoop_x) / 2 - 0.05, belt + 0.00, side * width * 0.292),
+        dash_parts.append(build_box(((cowl + hoop_x) / 2 - 0.05, belt - 0.05, side * width * 0.292),
                                     cowl - hoop_x - 0.55, 0.15, 0.022))
     dash = merge_parts("cockpit_dash", dash_parts, "M_CockpitDash", (0.10, 0.11, 0.125, 1.0))
     set_surface(dash.data.materials[0], 0.62)
 
-    # Opaque dark tub just inside the glass: without it the translucent glazing shows the world through
-    # an empty cabin. Its inner faces are the headliner, door pillars and rear bulkhead.
-    tub_stations = [dict(st, half_width=st["half_width"] * 0.94, y_top=st["y_top"] - 0.045) for st in cabin_stations]
-    tub_verts, tub_faces = build_loft(interpolate_stations(tub_stations, 30), 48, 2.12)
-
-    def keep_tub_face(face):
-        pts = [tub_verts[i] for i in face]
-        cx = sum(p[0] for p in pts) / len(pts)
-        ch = sum(p[2] for p in pts) / len(pts)
-        top_here = field_at_x(tub_stations, cx, "y_top")
-        # Only the headliner and the rear bulkhead: side walls would hide the cockpit from outside.
-        return ch > top_here - 0.09 or cx < hoop_x - 0.10
-
-    tub_faces = [f for f in tub_faces if keep_tub_face(f)]
-    tub = make_object("cockpit_tub", tub_verts, tub_faces, "M_CockpitLiner", (0.019, 0.022, 0.027, 1.0))
-    for poly in tub.data.polygons:
-        poly.use_smooth = True
-
     t = 0.45
-    centre = (cowl - 0.62, belt + 0.11, driver)
+    centre = (cowl - 0.62, belt + 0.06, driver)
     e2 = (math.sin(t), math.cos(t), 0.0)
-    ring = [(centre[0] + 0.125 * math.cos(a) * e2[0], centre[1] + 0.125 * math.cos(a) * e2[1],
-             centre[2] + 0.125 * math.sin(a)) for a in (math.tau * i / 20 for i in range(20))]
+    ring = [fit((centre[0] + 0.115 * math.cos(a) * e2[0], centre[1] + 0.115 * math.cos(a) * e2[1],
+                 centre[2] + 0.115 * math.sin(a)), 0.07) for a in (math.tau * i / 20 for i in range(20))]
     wheel_parts = [tube(ring[i], ring[(i + 1) % 20], 0.014, 8) for i in range(20)]
     wheel_parts.append(tube(centre, (cowl - 0.40, belt - 0.01, driver), 0.022))
-    wheel_parts.append(tube((centre[0], centre[1], centre[2] - 0.125), (centre[0], centre[1], centre[2] + 0.125), 0.012, 8))
+    wheel_parts.append(tube(ring[5], ring[15], 0.012, 8))
     steering = merge_parts("steering_wheel", wheel_parts, "M_Carbon", (0.016, 0.019, 0.024, 1.0))
 
     display = merge_parts("dash_display", [
-        build_box((cowl - 0.43, belt + 0.075, driver), 0.025, 0.07, 0.20, -0.5),
+        build_box(fit((cowl - 0.43, belt + 0.06, driver), 0.06), 0.025, 0.07, 0.20, -0.5),
     ], "M_GridHeadlight", (0.30, 0.78, 0.95, 1.0))
 
     strap = [build_box((hoop_x + 0.15 + seat_shift, belt + seat_height * 0.55, driver + side * 0.10), 0.014, seat_height * 0.80, 0.045, -0.22)
@@ -1003,7 +996,7 @@ def build_grid_interior(roof_front, roof_rear, cowl, rear_sill, belt, roof, widt
     strap.append(build_box((hoop_x + 0.30 + seat_shift, belt - 0.02, driver), 0.045, 0.012, 0.34))
     harness = merge_parts("seat_harness", strap, "M_Harness", (0.50, 0.02, 0.03, 1.0))
     set_surface(harness.data.materials[0], 0.55)
-    return [cage, seat, trim, dash, steering, display, harness, tub]
+    return [cage, seat, trim, dash, steering, display, harness]
 
 
 def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper, body_skin):
