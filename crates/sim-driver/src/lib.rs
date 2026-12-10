@@ -55,6 +55,7 @@ pub use blue_flag::{BlueFlagReason, BlueFlagSignal, BlueFlagStatus};
 pub use controller::Controller;
 pub use dash::DashReading;
 pub use decision::{AvoidanceRequest, Decision, DriverIntent, DriverMode, HazardContext};
+pub use ownership::heavy_measure_end;
 pub use dive_limits::{heavy_braking_zones, DiveLimits, HeavyZone, DIVE_FACTOR_DEFAULT};
 pub use driver::{Driver, DriverObservation};
 pub use engagement::{

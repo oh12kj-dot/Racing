@@ -328,6 +328,10 @@ pub struct World {
     /// bitwise as before: no `VehicleInit`, no dash, no profile family.
     /// Contract BP1: see [`World::set_brake_with_lead`].
     brake_with_lead: bool,
+    /// Contract F1: see [`World::set_setup_apex_end`].
+    setup_apex_end: bool,
+    /// Consumables (tyre heat/wear, fuel; Phase 6A). `None` (default) leaves the World
+    /// bitwise as before: no `VehicleInit`, no dash, no profile family.
     consumables: Option<ConsumablesConfig>,
     /// Sample-and-held dash reading per car (`vehicles`-parallel). Always `None` while
     /// consumables are off.
@@ -439,6 +443,8 @@ impl World {
             sim_tick: 0,
             step_pool: None,
         }
+            brake_with_lead: false,
+            setup_apex_end: false,
     }
 
             brake_with_lead: false,
@@ -1099,6 +1105,24 @@ impl World {
             d.set_own_pred_fix(extrap, pace_one);
         }
     }
+    /// Contract F1 (`docs/overtaking-v3-realistic.md`): the set-up's heavy-zone drop is measured to the
+    /// zone's apex. Default off (bitwise); applies to existing and later drivers.
+    pub fn set_setup_apex_end(&mut self, on: bool) {
+        self.setup_apex_end = on;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_setup_apex_end(on);
+        }
+    }
+
+    /// Contract BP1 (`docs/overtaking-v3-realistic.md`): no out-braking before a Go. Default off
+    /// (bitwise); applies to existing and later drivers.
+    pub fn set_brake_with_lead(&mut self, on: bool) {
+        self.brake_with_lead = on;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_brake_with_lead(on);
+        }
+    }
+
 
     /// Telemetry only: the give-up counterfactual of the ownership prediction. Default off;
     /// applies to existing and later drivers.
@@ -1450,6 +1474,8 @@ impl World {
             if let Some(d) = driver.as_mut() {
                 d.set_handling(Some(handling_of(vehicle.params())));
             }
+            d.set_brake_with_lead(self.brake_with_lead);
+            d.set_setup_apex_end(self.setup_apex_end);
         }
         let id = VehicleId(self.vehicles.len());
         self.vehicles.push(VehicleEntry {

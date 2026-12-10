@@ -1322,6 +1322,7 @@ impl Driver {
             own_half_length: obs.ego_half_length,
             own_half_width: obs.ego_half_width,
             risk: self.risk,
+            apex_end: self.engagement.setup_apex_end(),
         });
         let g1_eval = g1_ctx.as_ref().map(|c| move |car: &crate::perception::PerceivedCar| crate::ownership::defender_eval(c, car));
         let room = self.room.update(
@@ -2309,6 +2310,12 @@ impl Driver {
     /// committed Go. Default off (bitwise).
     pub fn set_abort_feasible(&mut self, on: bool) {
         self.abort_feasible = on;
+    }
+
+    /// Contract F1 (`docs/overtaking-v3-realistic.md`): the set-up's heavy-zone drop is measured to the
+    /// apex of the zone (a small rise in the profile no longer cuts the zone). Default off (bitwise).
+    pub fn set_setup_apex_end(&mut self, on: bool) {
+        self.engagement.set_setup_apex_end(on);
     }
 
     /// Contract BP1 (`docs/overtaking-v3-realistic.md`): no out-braking before a Go. Default off.

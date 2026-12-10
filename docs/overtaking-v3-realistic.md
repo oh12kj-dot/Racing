@@ -387,3 +387,16 @@ Cause of the moved baseline (bisect, `gf/bis_*.stdout`, registered in `gf/bisect
 `dc5ac41e` (user request 2026-12-09, straight-line wobble) removes every T3 attack set-up and raises T2 plain-following contacts
 26 -> 66; the prediction (one commit explains >= 80 %) held. New baseline for any later overtaking contract: `gf/bp1_head.stdout`
 (passes 63, contacts 73: T2 57 / T3 0 / hairpin 16, excursion runs 29). Next: a new Opus contract for T3 set-ups and T2 contacts on top of the baked straights.
+
+### T3 set-up recovery: D1, F1 (`SETUP_APEX_END`), D3 (2026-12-10)
+Kept: the straight-knot bake (user decision). Cause of T3 set-ups 211 -> 0 (`gf/d1_T3_*.stdout`, `gf/dbg_*.txt`): the 2026-12-10 rebake left a
+1.3 m/s rise inside the T3 braking zone (s 1855-1865); `try_setup` measures the zone drop over the falling run (to s 1855: 22.8 < 25) while
+`dive_limits::heavy_braking_zones` measures to the apex (29.0). **F1** (Opus APPROVED WITH NOTES; default off, off bitwise: 1515 RROW/REAL lines
+equal to `bp1_head.stdout`): `try_setup` and the defender's `zone_window` measure the drop to the apex (`heavy_measure_end`); unit tests
+`crates/sim-core/tests/setup_apex_end.rs`. Rows (`gf/f1_all.stdout`): T2 and hairpin rows byte-identical (pass), T3 contacts 0 <= 3 (pass),
+passes 63 >= 57 and excursion runs 29 <= 31 (pass), **T3 set-ups 76 < 158 (FAIL, first failure of this contract)**, T3 go 36 (old 82; record).
+**D3** (`gf/d3_T3_f1.stdout`, `gf/d3_T3_old.stdout`; of 148 runs that set up in the old line but not with F1): predictions a, b, c falsified:
+14 % of the remaining heavy refusals are `heavy_drop` (not `distance`); 101/148 are `offset_insufficient` (old: 3 runs), 0 are ds > 21 for the whole
+window; ego speed at the window is equal (41.4 vs 41.8 m/s), but the follower is much closer to the lead (bumper 8.8 vs 13.3 m at window entry,
+4.7 vs 14.2 m at its close), the same quantity that may drive the T2 contacts (26 -> 57). Next (Opus, registered when run): D2/D4 gap time series,
+heavy_drop inside vs outside the window, direct offset margin. Row 1 (>= 158) is kept, not relaxed.

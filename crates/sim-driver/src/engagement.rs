@@ -919,6 +919,8 @@ pub(crate) struct EngagementMachine {
     own_delay_s: f64,
     /// Contract BP1 (switch): the Go decision at the ego's braking onset with pace 1.0.
     bwl: bool,
+    /// Contract F1 (switch): see [`EngagementMachine::set_setup_apex_end`].
+    setup_apex_end: bool,
     /// Contract OK2': (a') extrapolation and (b) pace 1.0 in the ownership prediction (default off).
     own_fix: (bool, bool),
     /// Telemetry only: the give-up counterfactual (default off).
@@ -1028,6 +1030,7 @@ impl EngagementMachine {
             own_lead_kb: None,
             own_delay_s: 0.0,
             bwl: false,
+            setup_apex_end: false,
             own_fix: (false, false),
             own_cf: false,
             own_cf_lost: [false; 3],
@@ -1090,6 +1093,15 @@ impl EngagementMachine {
     /// Contract OK2': the driver's perception delay [s] the (a') extrapolation covers.
     pub(crate) fn set_own_delay_s(&mut self, d: f64) {
         self.own_delay_s = d;
+    }
+
+    /// Contract F1: the set-up's heavy-zone drop is measured to the zone's apex (switch; default off).
+    pub(crate) fn set_setup_apex_end(&mut self, on: bool) {
+        self.setup_apex_end = on;
+    }
+
+    pub(crate) fn setup_apex_end(&self) -> bool {
+        self.setup_apex_end
     }
 
     /// Contract BP1: the perception delay [s].
@@ -2241,12 +2253,19 @@ impl EngagementMachine {
         let v_in = i.speed_profile.v_at(track.wrap_s(s + d_start));
         let mut v_min = v_in;
         let mut x = d_start;
-        while x <= d_end {
+        // Contract F1: the drop is measured to the apex when that lies beyond the run's end.
+        let d_measure = if self.setup_apex_end {
+            ownership::heavy_measure_end(track, i.speed_profile, s, d_start, d_end)
+        } else {
+            d_end
+        };
+        while x <= d_measure {
             v_min = v_min.min(i.speed_profile.v_at(track.wrap_s(s + x)));
             x += 5.0;
         }
         if v_in - v_min < HEAVY_DROP_MPS || d_start > v * T_SETUP_S {
-            self.setup_decision = "heavy_zone_or_distance";
+            // D3 telemetry: which of the two conditions refused (the counter below is shared).
+            self.setup_decision = if v_in - v_min < HEAVY_DROP_MPS { "heavy_drop" } else { "distance" };
             self.counters.setup_refusals[1] += 1;
             return false;
         }

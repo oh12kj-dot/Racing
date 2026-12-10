@@ -519,6 +519,7 @@ impl<'a> Def<'a> {
             own_half_length: HL,
             own_half_width: HW,
             risk,
+            apex_end: false,
         };
         let c = PerceivedCar {
             id: 3,

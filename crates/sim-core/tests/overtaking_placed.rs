@@ -840,6 +840,13 @@ impl OwnCorner {
                 _ => 1.0,
             }
         };
+        if own_env("OWN_ZONES", "") == "1" {
+            let (v_in, v_a) = (prof.v_at(zone_start), prof.v_at(apex_s));
+            println!("PROF {name} {:?}", (0..=26).map(|k| { let x = zone_start + 5.0 * k as f64; format!("{:.0}:{:.1}", x, prof.v_at(w.track().wrap_s(x))) }).collect::<Vec<_>>());
+            let zones = sim_driver::heavy_braking_zones(w.track(), prof);
+            println!("ZONE {name} apex {apex_s:.0} zone_start {zone_start:.0} v_in {v_in:.1} v_apex {v_a:.1} drop {:.1} heavy_zones_near {:?}", v_in - v_a,
+                zones.iter().filter(|z| (z.apex - apex_s).abs() < 60.0).map(|z| (z.start, z.apex)).collect::<Vec<_>>());
+        }
         if own_env("OWN_SOLO_DUMP", "") == "1" {
             for p in &solo {
                 println!("SOLO {name} s {:.0} v {:.1} t {:+.2} line_t {:+.2}", p.0, p.1, p.2, line.trajectory().t_at(p.0));
@@ -1517,6 +1524,10 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     if cfg.aligned && own_env("ABORT_FEASIBLE", "0") == "1" {
         w.set_abort_feasible(true);
     }
+    // Contract F1: `SETUP_APEX_END = 1`.
+    if cfg.aligned && own_env("SETUP_APEX_END", "0") == "1" {
+        w.set_setup_apex_end(true);
+    }
     // Contract BP1: `BRAKE_WITH_LEAD = 1`.
     if cfg.aligned && own_env("BRAKE_WITH_LEAD", "0") == "1" {
         w.set_brake_with_lead(true);
@@ -1640,6 +1651,9 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
     let mut d_apex: Option<f64> = None;
     let mut d_lead_onset: Option<u64> = None;
     let mut d_fol_onset: Option<u64> = None;
+    let mut win_enter: Option<(u64, f64, f64)> = None;
+    let mut win_close: Option<(u64, f64, f64, f64)> = None;
+    let mut win_done = false;
     // T3 review: the progress of both cars per tick and the Go's prediction (eval tick, dive,
     // predicted ego and lead travel at `DBG_STEPS`, the lead's brake at the Go, the follower's
     // lead model (decel, pace) at the Go) and the give-up tick.
@@ -1891,6 +1905,24 @@ fn g_run_cfg(c: &OwnCorner, gap: f64, seed: u64, ownership: bool, scripted: bool
                 out.position = (out.position.0.min(a), out.position.1.max(a));
             }
             *out.why.entry(format!("{}/{}/{}", st.decision, st.setup_decision, st.own_phase.map_or("-", |p| p.label()))).or_insert(0) += 1;
+            // D3 telemetry (`OWN_WIN=1`): the set-up window `d_start in [2.5 v, 3.5 v]` of this corner.
+            if own_env("OWN_WIN", "") == "1" {
+                let (ea, eb) = (&w.vehicles()[0], &w.vehicles()[1]);
+                let v = eb.vehicle.state().forward_speed();
+                let d_start = w.track().signed_delta_s(eb.coord.s, c.zone_start);
+                let bump = w.track().signed_delta_s(eb.coord.s, ea.coord.s) - len;
+                if d_start > 0.0 && d_start <= 3.5 * v && win_enter.is_none() {
+                    win_enter = Some((tick, v, bump));
+                }
+                if win_enter.is_some() && win_close.is_none() && bump <= 21.0 {
+                    win_close = Some((tick, v, bump, d_start / v.max(1.0)));
+                }
+                if win_enter.is_some() && !win_done && d_start < 2.5 * v {
+                    win_done = true;
+                    println!("RWIN {} gap {:.2} dv {} faster {} seed {} enter {:?} ds_le21 {:?} at_close_bumper {:.1} v_close {:.1} setup_dec {}",
+                        c.name, gap, cfg.lead_dv, cfg.faster, seed, win_enter, win_close, bump, v, st.setup_decision);
+                }
+            }
             if own_env("OWN_WHY", "") == "2" && (st.decision.starts_with("abort_") && st.decision != "abort_wait_return" || st.decision.starts_with("setup_") || st.decision.starts_with("attack_comm")) {
                 println!(
                     "GEVT {} seed {} gap {:.2} tick {tick} {} ego s {:.1} v {:.1} lead s {:.1} v {:.1} zone {:.0} apex {:.0} own {:?}",
@@ -2473,6 +2505,9 @@ fn two_car_realistic() {
         (dv, faster, r)
     });
     for (dv, faster, r) in &runs {
+        if own_env("OWN_WHY", "") == "1" {
+            println!("RWHY {} gap {:.2} dv {:.0} faster {} seed {} {:?}", r.corner, r.gap, dv, faster, r.seed, r.why);
+        }
         println!(
             "RROW {} gap {:.2} dv {dv:.0} faster {faster} seed {} own {} ended {} ahead {} contacts {} beyond_f {:.2} beyond_l {:.2} setups {} go {} nogo {} giveup {} aborts {} onset_gap {} closing {} concede {} closing_commits {:?} go_pred {}",
             r.corner, r.gap, r.seed, r.ownership, r.ended, r.ahead, r.contacts, r.beyond.0, r.beyond.1, r.setups, r.go, r.no_go,

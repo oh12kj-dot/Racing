@@ -830,11 +830,39 @@ pub(crate) struct DefenderCtx<'a> {
     pub own_half_width: f64,
     /// The defender's risk appetite `r`: the give threshold is `-(1 - r) sigma`.
     pub risk: f64,
+    /// Contract F1: the drop of a zone is measured to its apex ([`heavy_measure_end`]).
+    pub apex_end: bool,
+}
+
+/// Contract F1 (`SETUP_APEX_END`): the end of the range over which the drop of a braking zone is
+/// measured: the zone's end, or the apex of the zone when that lies further (a small rise in the
+/// profile inside a zone cuts the falling run but not the zone, as `dive_limits::heavy_braking_zones`
+/// already measures it). `d0`/`d1` are offsets from `s`; `d1` when no apex lies beyond it.
+pub fn heavy_measure_end(
+    track: &Track,
+    profile: &sim_line::SpeedProfile,
+    s: f64,
+    d0: f64,
+    d1: f64,
+) -> f64 {
+    match apex_station(track, profile, track.wrap_s(s + d0)) {
+        Some(a) => {
+            let da = d0 + track.signed_delta_s(track.wrap_s(s + d0), a).rem_euclid(track.length());
+            if da >= d0 { d1.max(da) } else { d1 }
+        }
+        None => d1,
+    }
 }
 
 /// The heavy braking zone of the station `s`, if the car is in one or is within `3.5 v` of its start:
 /// `(start offset, end offset)` from `s` (the start is negative inside the zone), or `None`.
-fn zone_window(track: &Track, profile: &sim_line::SpeedProfile, s: f64, v: f64) -> Option<(f64, f64)> {
+fn zone_window(
+    track: &Track,
+    profile: &sim_line::SpeedProfile,
+    s: f64,
+    v: f64,
+    apex_end: bool,
+) -> Option<(f64, f64)> {
     let ahead = braking_ahead(track, profile, s);
     let (d0, d1) = if ahead.in_zone {
         let mut back = 0.0;
@@ -857,7 +885,8 @@ fn zone_window(track: &Track, profile: &sim_line::SpeedProfile, s: f64, v: f64) 
     let v_in = profile.v_at(track.wrap_s(s + d0));
     let mut v_min = v_in;
     let mut x = d0;
-    while x <= d1 {
+    let d_measure = if apex_end { heavy_measure_end(track, profile, s, d0, d1) } else { d1 };
+    while x <= d_measure {
         v_min = v_min.min(profile.v_at(track.wrap_s(s + x)));
         x += SCAN_STEP_M;
     }
@@ -882,7 +911,7 @@ pub(crate) fn defender_eval(ctx: &DefenderCtx<'_>, c: &PerceivedCar) -> G1Eval {
     let (track, pred) = (ctx.track, ctx.pred);
     let s_f = track.wrap_s(ctx.own_s + c.ds);
     let v_f = c.s_dot.max(0.0);
-    let Some((d0, d1)) = zone_window(track, pred.profile, s_f, v_f) else {
+    let Some((d0, d1)) = zone_window(track, pred.profile, s_f, v_f, ctx.apex_end) else {
         return G1Eval::NONE;
     };
     let corner = corner_ahead(track, pred.trajectory, s_f, d0.max(0.0), d1);
