@@ -410,6 +410,16 @@ def build_spoke(center, theta, r_in, r_out, widths, thicknesses, z_in, z_out, sw
     return verts, faces
 
 
+def build_plate(outline, z, thickness):
+    """Flat plate: an (x_fwd, y_up) outline extruded thickness along the lateral axis at z."""
+    n = len(outline)
+    verts = [real_to_blender(x, y, z - thickness / 2.0) for x, y in outline]
+    verts += [real_to_blender(x, y, z + thickness / 2.0) for x, y in outline]
+    faces = [tuple(range(n - 1, -1, -1)), tuple(n + i for i in range(n))]
+    faces += [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)]
+    return verts, faces
+
+
 def recalc_outward_normals(mesh):
     import bmesh
 
@@ -564,8 +574,8 @@ def build_grid_body(spec, variant):
         (rear - rear_radius, width * 0.487, 0.13, rear_deck * 0.98, rear_shoulder - 0.015),
         (rear, half_width, 0.12, rear_deck, rear_shoulder),
         (rear + rear_radius, width * 0.479, 0.12, rear_deck * 0.98, rear_shoulder - 0.031),
-        (rear * 0.39, width * 0.439, 0.12, rear_deck * 0.95, rear_deck * 0.95),
-        (front * 0.42, width * 0.436, 0.11, max(hood, rear_deck * 0.86), rear_deck * 0.94),
+        (rear * 0.39, width * 0.426, 0.12, rear_deck * 0.95, rear_deck * 0.95),
+        (front * 0.42, width * 0.424, 0.11, max(hood, rear_deck * 0.86), rear_deck * 0.94),
         (front - front_radius, width * 0.474, 0.12, max(hood, rear_deck * 0.84), front_shoulder - 0.033),
         (front, half_width, 0.12, hood, front_shoulder),
         (front + front_radius, width * 0.480, 0.12, hood * 0.94, front_shoulder - 0.075),
@@ -1197,6 +1207,13 @@ def build_vehicle(spec, warnings, variant=None):
         for i in range(count):
             next_i = (i + 1) % count
             sf.append((i, next_i, next_i + count, i + count))
+        # Canards: two small raked winglets per side at the bumper corners.
+        canards = [(sv, sf)]
+        for side in (-1, 1):
+            for k, (dx, dy) in enumerate(((0.20, 0.085), (0.31, 0.135))):
+                canards.append(build_box((nose_x - dx - style.nose_sweep * 0.5, center_y + dy, side * (lip_width - 0.050)),
+                                         0.13, 0.007, 0.105, angle_z=-0.22))
+        sv, sf = merge_parts_data(canards)
     objects.append(make_object("front_splitter", sv, sf, "M_Carbon", (0.02, 0.02, 0.02, 1.0)))
 
     # Rear diffuser: raked panel from the rear axle to the tail, rising to
@@ -1268,15 +1285,13 @@ def build_vehicle(spec, warnings, variant=None):
                                    chord * 0.46, chord * 0.05, 0.022, angle_z=-0.35))
         objects.append(merge_parts("rear_wing_stays", stays, "M_Carbon", carbon))
 
-        plate_h = chord * 1.15
-        plate_t = 0.012
+        # Swept, tapered endplates: low and long at the leading edge, tall at the trailing edge.
+        wx = rw["offset_x"]
+        plate_outline = [(wx + chord * 0.52, wing_cy - chord * 0.22), (wx - chord * 0.62, wing_cy - chord * 0.30),
+                         (wx - chord * 0.66, wing_cy + chord * 0.60), (wx - chord * 0.28, wing_cy + chord * 0.62),
+                         (wx + chord * 0.30, wing_cy + chord * 0.22)]
         for side, z in (("l", -span / 2.0), ("r", span / 2.0)):
-            pv, pf = build_box(
-                center=(rw["offset_x"] - chord * 0.1, wing_cy + chord * 0.08, z),
-                size_x=chord * 1.2,
-                size_y=plate_h,
-                size_z=plate_t,
-            )
+            pv, pf = build_plate(plate_outline, z, 0.010)
             objects.append(make_object(f"rear_wing_endplate_{side}", pv, pf, "M_Carbon", (0.02, 0.02, 0.02, 1.0)))
     else:
         warnings.append("rear_wing.enabled is false; wing and end plates were not generated")

@@ -24,6 +24,8 @@
 配布版 `dist/RaceSpectator` は、GT 車の見た目を持つ分離プロジェクトの Content にこの修正のソースと DLL を入れて作った（`build/startfix-20261209`、本番 UE Content は GT 車未反映のため `package_app.ps1` の版は使わない）。旧版は `dist/RaceSpectator-before-startfix-20261209`。Shipping の実画面で停止グリッド・2 列の発進・HELP 開閉を確認（`build/startfix-20261209/shots/`）。
 **周回数の不具合は修正済み（1535f293）。**
 
+**ボディ（2026-12-10）:** 後端板を後縁が高い先細りの形に（`build_plate`）、スプリッターにカナード（片側2枚、スプリッター部品へ統合）、ドア部の腰を 0.439→0.426・0.436→0.424（幅比）に絞って後ろのフェンダー張り出しを強調（全幅は不変）。部品名・数は不変。`out8` を `dist/RaceSpectator` に反映、旧版は `dist/RaceSpectator-before-body-20261210`。実画面で前後を確認。ボディの面の継ぎ目、フード通気口、ルーフスクープ、アーチのフレアは未着手（実車 GT3 写真との並置も未実施）。
+
 **ホイール（2026-12-10）:** GT3 の 18 インチ センターロック風に変更（GT 車3種のみ。`build_spoke`、`build_vehicle.py`）。外側リップ付きバレル、凹んだハブと六角ナット、先細りで掃くスポーク（`spoke_count`、`dish_depth` を使用）。キャリパーは円弧状の3ブロック。部品名・数は不変。Blender 単体描画と Shipping の実画面（コーナーで車輪の面）で確認。配布版 `dist/RaceSpectator` に反映（`out7`）、旧版は `dist/RaceSpectator-before-wheel-20261210`。タイヤの文字・トレッドは未着手。
 
 **リアウイング（2026-12-10）:** 平板の箱を、キャンバー付き翼断面のメイン＋上段フラップ＋ガーニーリップ（部品名は `rear_wing` のまま1つに統合、シーンのアクターは不変）、スワンネック風ステー、大きい端板に変更（`build_airfoil`、`build_vehicle.py`）。従来は前縁が上がる向き（揚力側）だったのを後縁上がりに直した。`build/vehicles` に3車種を再生成し、分離プロジェクトへ `import_vehicle.py --grid` で再取込（マテリアルは不変）、`out6` を `dist/RaceSpectator` に反映、旧版は `dist/RaceSpectator-before-wing-20261210`。実画面で後方・側面から確認。ボディ本体・ホイールは未変更。
