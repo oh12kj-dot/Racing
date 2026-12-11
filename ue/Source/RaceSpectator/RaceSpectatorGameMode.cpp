@@ -2573,6 +2573,7 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
             {TEXT("woodridge"), 3294.0,-8.0,12.0,3337.0,-22.0,26.f},
             {TEXT("woodstands"), 4032.0,8.0,9.0,3980.0,-32.0,24.f},
             {TEXT("meadow"), 690.0,-9.0,10.2,755.0,1.0,25.f},
+            {TEXT("cornersign"), 1432.0,-2.0,2.6,1468.0,-12.0,30.f},
             {TEXT("pitcrew"), 3858.0,3.0,3.2,3892.0,22.0,28.f},
             {TEXT("marshal"), 555.0,-6.0,2.6,598.0,-23.0,30.f},
             {TEXT("tyrerun1"), 1462.0,-5.0,3.0,1520.0,-20.0,30.f},

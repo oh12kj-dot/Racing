@@ -162,7 +162,7 @@ bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track)
     if (!World || !Master || !RunVenueRoadDetailTest()) { return false; }
     UMaterialInterface* TrackFinish=FParse::Param(FCommandLine::Get(),TEXT("SimAppNoAoyamaSurface"))
         ? nullptr : LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/Aoyama/M_AoyamaSurface.M_AoyamaSurface"));
-    FStrip Signs[3], FlagPole, FlagPanel, FlagBack;
+    FStrip Signs[3], FlagPole, FlagPanel, FlagBack, CornerPost, CornerPanel, CornerDigit;
     // Marshal flag stations on the outside barrier, roughly every 260 m: a pole, a yellow
     // flag/light panel and a dark backing, facing oncoming traffic. Presentation only.
     int32 FlagStations=0;
@@ -222,6 +222,32 @@ bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track)
         }
     }
 
+
+    // Corner number signs: a dark panel with a white number on two posts, beside each turn-in,
+    // facing the approaching cars (turns are numbered in lap order).
+    int32 CornerSigns=0;
+    for (int32 I=0; I<UE_ARRAY_COUNT(Approaches); ++I)
+    {
+        const FApproach& A=Approaches[I];
+        const double S=A.TurnIn+8.0;
+        const FTrackStation F=Track.At(S);
+        const double Edge=A.Exterior>0.0 ? F.WidthLeft : F.WidthRight;
+        const double T=A.Exterior*(Edge+5.4);
+        const FVector Centre=Track.ToUe(S,T,0.0);
+        const FVector Along=(Track.ToUe(S+1,T)-Track.ToUe(S-1,T)).GetSafeNormal2D();
+        const FVector Across=(Track.ToUe(S,T+1)-Centre).GetSafeNormal2D();
+        auto P=[&](double Fwd,double X,double Z) { return Centre+100.0*(Along*Fwd+Across*X+FVector(0,0,Z)); };
+        for (double Side:{-0.85,0.85})
+            for (double Fwd:{-0.05,0.05})
+                CornerPost.Quad(P(Fwd,Side-0.04,0.0),P(Fwd,Side+0.04,0.0),P(Fwd,Side+0.04,3.1),P(Fwd,Side-0.04,3.1),-Along);
+        CornerPanel.Quad(P(-0.06,-1.05,2.0),P(-0.06,1.05,2.0),P(-0.06,1.05,3.3),P(-0.06,-1.05,3.3),-Along);
+        CornerPanel.Quad(P(0.06,1.05,2.0),P(0.06,-1.05,2.0),P(0.06,-1.05,3.3),P(0.06,1.05,3.3),Along);
+        VenueDigits(I+1,1,0.95,[&](double X0,double X1,double Z0,double Z1) {
+            CornerDigit.Quad(P(-0.075,-X0,2.65+Z0),P(-0.075,-X1,2.65+Z0),
+                P(-0.075,-X1,2.65+Z1),P(-0.075,-X0,2.65+Z1),-Along);
+        });
+        ++CornerSigns;
+    }
 
     FStrip Line;
     if (TrackFinish && FMath::IsNearlyEqual(Track.Length,LineLengthM,.50)
@@ -380,11 +406,14 @@ bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track)
     Add(FlagPole,FLinearColor(0.30f,0.31f,0.33f));
     Add(FlagBack,FLinearColor(0.025f,0.028f,0.032f));
     Add(FlagPanel,FLinearColor(0.62f,0.46f,0.015f));
+    Add(CornerPost,FLinearColor(0.30f,0.31f,0.33f));
+    Add(CornerPanel,FLinearColor(0.02f,0.05f,0.12f));
+    Add(CornerDigit,FLinearColor(0.82f,0.82f,0.78f));
     Add(Signs[0],FLinearColor(0.05f,0.07f,0.08f));
     Add(Signs[1],FLinearColor(0.72f,0.72f,0.66f));
     Add(Signs[2],FLinearColor(0.019f,0.25f,0.27f));
     SpawnDistantRidges(World,Track,Master);
-    UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP road detail braking_boards=%d wheel_mark_quads=%d people=%d"),
-        Boards,Line.P.Num()/4,People);
+    UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP road detail braking_boards=%d wheel_mark_quads=%d people=%d corner_signs=%d"),
+        Boards,Line.P.Num()/4,People,CornerSigns);
     return true;
 }
