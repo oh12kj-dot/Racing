@@ -293,6 +293,8 @@ pub struct Driver {
     /// APP1 fix Y1 (switch, `Driver::set_start_yield_crossing`): the start yield only for a car
     /// fully ahead that is closing laterally (Opus 2026-12-09). Default off (bitwise).
     start_yield_crossing: bool,
+    /// D1: the defender's cover (mode 0 off, bitwise).
+    defence: crate::defence::Defence,
     /// APP1 fix S4: the start, from the first update with the switch on.
     start_phase: Option<StartPhase>,
     /// Telemetry only (APP1 S3 D1): `(wanted t, clamped t, final target offset)` of the side
@@ -489,6 +491,7 @@ impl Driver {
             follow_gap_fix: (false, false),
             start_lanes: false,
             start_yield_crossing: false,
+            defence: crate::defence::Defence::default(),
             start_phase: None,
             diag_side: (0.0, 0.0, 0.0),
             diag_yield: (0, None),
@@ -1279,7 +1282,68 @@ impl Driver {
                 }
             }
         }
-        // 調停（R8）: Avoidance > BlueFlag > Engagement > Scenario。いずれも非活性なら
+        // D1: the defender's cover to the inside (mode 0: nothing runs).
+        let defence_target = if self.defence.mode() != 0 {
+            let blocked = intent.avoidance.is_some()
+                || self.yielding.is_active()
+                || pit_cmd.is_some()
+                || retire.is_some()
+                || near_hazard.is_some_and(|h| h.yellow)
+                || self.engagement.belief().is_some_and(|b| b.phase.in_attack())
+                || self.engagement.needs_return()
+                || self.rejoin.active()
+                || !view.is_complete();
+            let cars: Vec<crate::perception::PerceivedCar> = view.relative_cars(obs.track).collect();
+            let cover_ctx = crate::ownership::CoverCtx {
+                def: crate::ownership::DefenderCtx {
+                    track: obs.track,
+                    corridor: obs.corridor,
+                    pred: &pred_ctx,
+                    ego: OwnEgo {
+                        braking_skill: self.model.braking_skill,
+                        skill_plan: self.planner.plan_skill(&self.model),
+                        speed_scale: corner_margin(&self.model)
+                            .min(pace_scale(&self.model, self.state.confidence)),
+                        flat_out: self.flat_out_straights_enabled,
+                        late_factor: 1.0,
+                        dive_f: crate::dive_limits::DIVE_FACTOR_DEFAULT,
+                        read_hot: false,
+                    },
+                    dive_limits: self.engagement.dive_limits(),
+                    own_s: perceived.s,
+                    own_v: perceived.speed.max(0.0),
+                    own_t: perceived.t,
+                    own_yaw_rel: perceived.heading_error,
+                    own_half_length: obs.ego_half_length,
+                    own_half_width: obs.ego_half_width,
+                    risk: self.risk,
+                    apex_end: self.engagement.setup_apex_end(),
+                },
+                reaction_time: self.model.reaction_time,
+                envelope,
+            };
+            self.defence.step(&crate::defence::DefenceInput {
+                tick: obs.sim_tick,
+                track: obs.track,
+                trajectory: obs.trajectory,
+                corridor: obs.corridor,
+                profile: obs.speed_profile,
+                s: perceived.s,
+                t: perceived.t,
+                v: perceived.speed,
+                ego_half_length: obs.ego_half_length,
+                ego_half_width: obs.ego_half_width,
+                defending_skill: self.model.defending_skill,
+                cars: &cars,
+                ctx: &cover_ctx,
+                blocked,
+                lapping: &lead_lapped,
+                apex_end: self.engagement.setup_apex_end(),
+            })
+        } else {
+            None
+        };
+        // 調停（R8）: Avoidance > BlueFlag > Engagement > (Defence) > Scenario。いずれも非活性なら
         // `obs.target_offset_m` がそのまま通る（原則 1 適合・AI 出力の直接操作ではない）。
         let (target_offset, target_owner) = arbitrate_lateral(
             intent.avoidance.and_then(|a| a.lateral_target),
@@ -1287,6 +1351,10 @@ impl Driver {
             self.engagement.target_offset(),
             scenario_offset,
         );
+        let (target_offset, target_owner) = match (target_owner, defence_target) {
+            (PathOwner::Scenario, Some(d)) => (d, PathOwner::Defence),
+            _ => (target_offset, target_owner),
+        };
         // Side clearance (Phase 5 P5-A1, audit N6): whoever owns the lateral target, it keeps
         // the side clearance to every car in longitudinal overlap, on the side the ego is on.
         // Only the target is clamped (the Planner enters it through an OffsetPath); without an
@@ -2280,6 +2348,17 @@ impl Driver {
     /// safety bounds. Default off (bitwise).
     pub fn set_start_yield_crossing(&mut self, on: bool) {
         self.start_yield_crossing = on;
+    }
+
+    /// D1 (`docs/attack-defence-contract.md`): the defender's cover. 0 off (bitwise), 1 evaluate and
+    /// record only, 2 on.
+    pub fn set_defence_cover(&mut self, mode: u8) {
+        self.defence.set_mode(mode);
+    }
+
+    /// D1 telemetry: counters and cover events of this driver.
+    pub fn defence_counters(&self) -> &crate::defence::DefenceCounters {
+        &self.defence.counters
     }
 
     /// APP1 fix S2 (telemetry): `(latched ids, first update tick)`, `None` before the first

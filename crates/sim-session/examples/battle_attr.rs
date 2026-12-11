@@ -45,15 +45,26 @@ struct Res {
     moves_free: f64, time_free: f64,
     funnel: [u64; 14],
     events: Vec<String>,
+    def: [u32; 5],
+    def_refused: [u32; 9],
+    samples: Vec<sim_driver::CoverSample>,
+    drifts: Vec<(f32, f32)>,
+    t_apex: Vec<f32>,
+    drift_none: [u32; 4],
+    cover_hits: [u32; 2],
+    cont: Vec<(f64, usize, usize, [f64; 6])>,
+    offs: Vec<(f64, usize)>,
+    expected: Vec<u32>,
 }
 
 const FUNNEL: [&str; 14] = ["assess", "pressure", "attack", "straight", "braking", "dive", "setup", "alongside", "complete", "abort", "ref_geom", "ref_traffic", "ref_notow", "ref_noadv"];
 
 fn run(seed: u64, end_s: f64) -> Res {
-    let cfg = Pb2Config::app(true, 5);
+    let mut cfg = Pb2Config::app(true, 5);
+    cfg.defence_cover = std::env::var("DEFENCE").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
     let mut race = RaceSession::new_with_config(TRACK, SPEC, PIT, seed, StrategyArm::All, &cfg).unwrap();
     let len = race.world().track().length();
-    let mut g = None;
+    let mut g: Option<u64> = None;
     let mut r = Res { seed, ..Default::default() };
     let mut last_hit = vec![false; CARS * CARS];
     let mut last_onset = vec![-100.0f64; CARS * CARS];
@@ -62,6 +73,8 @@ fn run(seed: u64, end_s: f64) -> Res {
     let mut hist: Vec<Vec<f64>> = vec![vec![]; CARS];
     let mut hist_follow: Vec<Vec<bool>> = vec![vec![]; CARS];
     let mut last_move_t = vec![-100.0f64; CARS];
+    let trace_on = std::env::var("TRACE").is_ok();
+    let mut trace: Vec<Vec<[f64; 7]>> = vec![vec![]; CARS];
     let mut lap0 = vec![f64::NAN; CARS];
     let mut lap1 = vec![0.0f64; CARS];
     let mut st = race.car_status();
@@ -81,6 +94,9 @@ fn run(seed: u64, end_s: f64) -> Res {
             let hit = d2 <= 64.0 && overlap(&obbs[x], &obbs[y]);
             if hit && !last_hit[k] && t - last_onset[k] >= 3.0 {
                 r.contacts += 1;
+                let lastoff = |i: usize| hist[i].last().cloned().unwrap_or(f64::NAN);
+                let vlat = |i: usize| if hist[i].len() >= 2 { (hist[i][hist[i].len() - 1] - hist[i][hist[i].len() - 2]) / 0.1 } else { f64::NAN };
+                r.cont.push((t, x, y, [lastoff(x), lastoff(y), vlat(x), vlat(y), st[x].t, st[y].t]));
                 let sx = st[x].s;
                 r.events.push(format!("CONTACT seed {seed} t+{t:.1} cars {x},{y} s{sx:.0} v {:.0}/{:.0} dt {:+.1}", st[x].speed_mps, st[y].speed_mps, st[x].t - st[y].t));
             }
@@ -98,8 +114,14 @@ fn run(seed: u64, end_s: f64) -> Res {
             let fr = tr.frame_at(c.s);
             let lim = if c.t > 0.0 { fr.width_left } else { fr.width_right };
             let off = c.t.abs() > lim;
-            if off && !off_state[i] { r.offtrack += 1; r.events.push(format!("OFFTRACK seed {seed} t+{t:.1} car {i} s{:.0} t{:+.1}", c.s, c.t)); }
+            if off && !off_state[i] { r.offtrack += 1; r.offs.push((t, i)); r.events.push(format!("OFFTRACK seed {seed} t+{t:.1} car {i} s{:.0} t{:+.1}", c.s, c.t)); }
             off_state[i] = off;
+            if trace_on && c.s > 2650.0 && c.s < 3400.0 {
+                let vp = race.world().racing_line().unwrap().speed_profile().v_at(c.s);
+                let fr2 = tr.frame_at(c.s);
+                let lim2 = if c.t > 0.0 { fr2.width_left } else { fr2.width_right };
+                trace[i].push([t, c.s, c.t, c.t - tj.t_at(c.s), c.speed_mps, vp, lim2]);
+            }
             if c.speed_mps < 20.0 { continue; }
             let mut followed = false; let mut side = false;
             for j in 0..CARS {
@@ -128,6 +150,51 @@ fn run(seed: u64, end_s: f64) -> Res {
     }
     r.car_laps = (0..CARS).map(|i| lap1[i] - lap0[i]).filter(|x| x.is_finite()).sum();
     r.passes = race.passes().len();
+    // cover windows [start, release + 3 s] per car, in seconds from green
+    let gt = g.unwrap();
+    let mut wins: Vec<(usize, f64, f64)> = vec![];
+    for i in 0..CARS {
+        let d = race.world().driver(VehicleId(i)).unwrap();
+        let mut open: Option<f64> = None;
+        for e in &d.defence_counters().events {
+            let te = (e.tick as f64 - gt as f64) / 60.0;
+            if e.kind == 0 { open = Some(te); } else if e.kind >= 2 { if let Some(t0) = open.take() { wins.push((i, t0, te + 3.0)); } }
+        }
+        if let Some(t0) = open { wins.push((i, t0, end_s)); }
+    }
+    for &(t, a, b, d) in &r.cont.clone() {
+        for &(c, t0, t1) in &wins { if (c == a || c == b) && t >= t0 && t <= t1 {
+            r.cover_hits[1] += 1;
+            // l = covering car, f = the other; offsets from the line, lateral speed of l toward f (+), released?
+            let (ol, of, vl, tl, tf) = if c == a { (d[0], d[1], d[2], d[4], d[5]) } else { (d[1], d[0], d[3], d[5], d[4]) };
+            let toward = vl * (tf - tl).signum();
+            let rel = t >= t1 - 3.0; // released = after the hold ended
+            r.events.push(format!("CONTACT_IN_COVER seed {seed} t+{t:.1} cars {a},{b} cover car {c} window {t0:.1}..{t1:.1} released {rel} off_L {ol:+.1} off_F {of:+.1} vlat_L_toward_F {toward:+.2} L_left_of_F {}", tl > tf));
+        } }
+    }
+    if trace_on {
+        for c in 0..CARS {
+            for w in trace[c].windows(2) {
+                if w[0][1] < 3280.0 && w[1][1] >= 3280.0 {
+                    let incov = wins.iter().any(|&(k, t0, t1)| k == c && w[1][0] >= t0 && w[1][0] <= t1);
+                    let p = w[1];
+                    // the minimum margin to the inside limit in the next 40 m is not recorded here; report the sample
+                    let offtr = r.offs.iter().any(|&(to, k)| k == c && (to - p[0]).abs() < 3.0);
+                    r.events.push(format!("PASSAGE seed {seed} car {c} cover {incov} t{:.1} v {:.1} vp {:.1} pos {:+.2} off {:+.2} offtrack {offtr}", p[0], p[4], p[5], p[2], p[3]));
+                }
+            }
+        }
+        for &(c, t0, t1) in &wins {
+            let mut line = format!("TRACE seed {seed} car {c} win {t0:.1}..{t1:.1}:");
+            for p in trace[c].iter().filter(|p| p[0] >= t0 && p[0] <= t1 && p[1] > 3100.0) {
+                line += &format!(" [t{:.1} s{:.0} t{:+.2} off{:+.2} v{:.1}/{:.1} lim{:.1}]", p[0], p[1], p[2], p[3], p[4], p[5], p[6]);
+            }
+            r.events.push(line);
+        }
+    }
+    for &(t, a) in &r.offs.clone() {
+        for &(c, t0, t1) in &wins { if c == a && t >= t0 && t <= t1 { r.cover_hits[0] += 1; r.events.push(format!("OFFTRACK_IN_COVER seed {seed} t+{t:.1} car {a} window {t0:.1}..{t1:.1}")); } }
+    }
     for p in race.passes() { r.events.push(format!("PASS seed {seed} tick {} car {} opp {:?}", p.tick, p.car, p.opponent)); }
     for i in 0..CARS {
         let d = race.world().driver(VehicleId(i)).unwrap();
@@ -135,6 +202,14 @@ fn run(seed: u64, end_s: f64) -> Res {
         let c = d.engagement_status().counters;
         let v = [c.assess_entries, c.pressure_entries, c.attack_entries, c.attack_straight_entries, c.attack_braking_entries, c.dive_entries, c.setup_entries, c.alongside_entries, c.completions, c.aborts, c.side_blocked_geometry, c.side_blocked_traffic, c.refused_not_in_tow, c.refused_no_advantage];
         for (k, x) in v.iter().enumerate() { r.funnel[k] += *x as u64; }
+        let dc = d.defence_counters();
+        r.def[0] += dc.decisions; r.def[1] += dc.started; r.def[2] += dc.released_brake; r.def[3] += dc.released_early;
+        for k in 0..9 { r.def_refused[k] += dc.refused[k]; }
+        r.samples.extend(dc.samples.iter().cloned());
+        r.t_apex.extend(dc.no_pred_t_apex.iter().cloned());
+        r.drifts.extend(dc.drifts.iter().cloned());
+        for k in 0..4 { r.drift_none[k] += dc.drift_none[k]; }
+        for e in &dc.events { r.events.push(format!("COVER seed {seed} car {i} kind {} tick {} opp {} s{:.0} v{:.0} off {:+.1} m_apex {:+.2}s m_meet {:+.2}s d_brake {:.0}", e.kind, e.tick, e.opponent, e.s, e.v, e.offset, e.m_apex_sigma, e.m_meet_sigma, e.d_brake)); }
     }
     r
 }
@@ -159,6 +234,19 @@ fn main() {
         tot.car_laps += r.car_laps; tot.close_s += r.close_s; tot.side_s += r.side_s; tot.passes += r.passes; tot.contacts += r.contacts; tot.offtrack += r.offtrack; tot.mistakes += r.mistakes;
         tot.moves_followed += r.moves_followed; tot.time_followed += r.time_followed; tot.moves_free += r.moves_free; tot.time_free += r.time_free;
         for k in 0..14 { tot.funnel[k] += r.funnel[k]; }
+        for k in 0..5 { tot.def[k] += r.def[k]; }
+        for k in 0..9 { tot.def_refused[k] += r.def_refused[k]; }
+        tot.samples.extend(r.samples.iter().cloned());
+        tot.t_apex.extend(r.t_apex.iter().cloned());
+        tot.drifts.extend(r.drifts.iter().cloned());
+        for k in 0..4 { tot.drift_none[k] += r.drift_none[k]; }
+        for k in 0..2 { tot.cover_hits[k] += r.cover_hits[k]; }
+        let exp = r.samples.iter().filter(|x| {
+            let sa = (x.sigma * x.sigma + sim_driver::COVER_DRIFT_SIGMA_APEX_M.powi(2)).sqrt();
+            let sm = (x.sigma * x.sigma + sim_driver::COVER_DRIFT_SIGMA_MEET_M.powi(2)).sqrt();
+            !x.entry_in_path && x.m_apex - sim_driver::COVER_DRIFT_BIAS_APEX_M >= (1.0 - 3.0 * x.skill) * sa && x.m_meet - sim_driver::COVER_DRIFT_BIAS_MEET_M >= (1.0 - 3.0 * x.skill) * sm
+        }).count() as u32;
+        tot.expected.push(exp);
     }
     let per100 = |x: f64| 100.0 * x / tot.car_laps.max(1e-9);
     println!("TOTAL races {} car-laps {:.1} | close {:.0} side {:.0} | passes {} ({:.2}/100cl) contacts {} ({:.2}) offtrack {} ({:.2}) mistakes {} ({:.2})", all.len(), tot.car_laps, tot.close_s, tot.side_s, tot.passes, per100(tot.passes as f64), tot.contacts, per100(tot.contacts as f64), tot.offtrack, per100(tot.offtrack as f64), tot.mistakes, per100(tot.mistakes as f64));
@@ -166,5 +254,33 @@ fn main() {
     println!("moves/min followed {:.2} free {:.2} ratio {:.2}", mf, mr, mf / mr.max(1e-9));
     let f: Vec<String> = FUNNEL.iter().zip(tot.funnel.iter()).map(|(n, v)| format!("{n} {v}")).collect();
     println!("FUNNEL {}", f.join(" | "));
+    println!("DEFENCE decisions {} started {} held_at_brake {} released_early {} | refused [blocked/lap1 {}, no_zone {}, no_follower {}, no_pred {}, below_theta {}, no_room {}, traffic {}, window_missed {}, gate_g {}]", tot.def[0], tot.def[1], tot.def[2], tot.def[3], tot.def_refused[0], tot.def_refused[1], tot.def_refused[2], tot.def_refused[3], tot.def_refused[4], tot.def_refused[5], tot.def_refused[6], tot.def_refused[7], tot.def_refused[8]);
+    if !tot.t_apex.is_empty() {
+        let mut m: Vec<f32> = tot.t_apex.iter().cloned().filter(|x| x.is_finite()).collect(); m.sort_by(|a, b| a.total_cmp(b));
+        let q = |p: f64| m[((m.len() as f64 - 1.0) * p) as usize];
+        println!("no_pred follower time-to-apex over {} ticks: p10 {:.1} p50 {:.1} p90 {:.1} s; share > 6 s {:.2}", m.len(), q(0.1), q(0.5), q(0.9), m.iter().filter(|x| **x > 6.0).count() as f64 / m.len() as f64);
+    }
+    if !tot.samples.is_empty() {
+        let n = tot.samples.len();
+        let mut ka: Vec<i32> = tot.samples.iter().map(|x| x.k_apex).collect(); ka.sort();
+        let none_apex = ka.iter().filter(|k| **k < 0).count();
+        let mut ma: Vec<f64> = tot.samples.iter().map(|x| (x.m_apex - sim_driver::COVER_DRIFT_BIAS_APEX_M) / (x.sigma * x.sigma + sim_driver::COVER_DRIFT_SIGMA_APEX_M.powi(2)).sqrt()).collect(); ma.sort_by(|a, b| a.total_cmp(b));
+        let mut mm: Vec<f64> = tot.samples.iter().map(|x| (x.m_meet - sim_driver::COVER_DRIFT_BIAS_MEET_M) / (x.sigma * x.sigma + sim_driver::COVER_DRIFT_SIGMA_MEET_M.powi(2)).sqrt()).collect(); mm.sort_by(|a, b| a.total_cmp(b));
+        let q = |v: &Vec<f64>, p: f64| v[((v.len() as f64 - 1.0) * p) as usize];
+        println!("DECISIONS {n}: k_apex p50 {} p90 {} p99 {} (no apex step {none_apex}); M_c/sigma_c apex p10 {:.2} p50 {:.2} p90 {:.2}; meet p10 {:.2} p50 {:.2} p90 {:.2}; entry_in_path {:.2}", ka[n / 2], ka[n * 9 / 10], ka[(n as f64 * 0.99) as usize], q(&ma, 0.1), q(&ma, 0.5), q(&ma, 0.9), q(&mm, 0.1), q(&mm, 0.5), q(&mm, 0.9), tot.samples.iter().filter(|x| x.entry_in_path).count() as f64 / n as f64);
+        let mut ex = tot.expected.clone(); ex.sort();
+        println!("EXPECTED covers per race (theta from actual skill): {:?} median {}", ex, ex[ex.len() / 2]);
+    }
+    println!("IN_COVER offtrack {} contacts {} (window: cover start .. release + 3 s)", tot.cover_hits[0], tot.cover_hits[1]);
+    println!("DRIFT lost [window None, zone gone, follower gone, zone changed]: {:?}", tot.drift_none);
+    if !tot.drifts.is_empty() {
+        for (name, sel) in [("apex", 0usize), ("meet", 1usize)] {
+            let mut d: Vec<f64> = tot.drifts.iter().map(|x| if sel == 0 { x.0 as f64 } else { x.1 as f64 }).collect(); d.sort_by(|a, b| a.total_cmp(b));
+            let med = d[d.len() / 2];
+            let mut dev: Vec<f64> = d.iter().map(|x| (x - med).abs()).collect(); dev.sort_by(|a, b| a.total_cmp(b));
+            let mad = dev[dev.len() / 2];
+            println!("DRIFT {name}: pairs {} median {:.2} MAD {:.2} (sigma {:.2}) p10 {:.2} p90 {:.2}", d.len(), med, mad, 1.4826 * mad, d[d.len() / 10], d[d.len() * 9 / 10]);
+        }
+    }
     if std::env::var("EVENTS").is_ok() { for r in &all { for e in &r.events { println!("{e}"); } } }
 }

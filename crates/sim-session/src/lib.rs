@@ -647,6 +647,9 @@ pub struct Pb2Config {
 }
 
 impl Default for Pb2Config {
+    /// D1 (`docs/attack-defence-contract.md`): the defender's cover, `World::set_defence_cover` (0 off, 1 evaluate
+    /// only, 2 on). Off: bit-identical.
+    pub defence_cover: u8,
     fn default() -> Self {
         Pb2Config {
             mixed: false,
@@ -676,6 +679,7 @@ impl Default for Pb2Config {
             seeded_field: false,
         }
     }
+            defence_cover: 0,
 }
 
 impl Pb2Config {
@@ -713,6 +717,7 @@ impl Pb2Config {
             seeded_field: false,
         }
     }
+            defence_cover: 0,
 
     /// The APP1 spectator app's race (PLAN APP1, user decision 2026-12-08): [`Self::pb2_current`]
     /// with the following-gap fix on (both C-d1 and C-d2), `total_laps` laps, and the APP1 start and
@@ -800,6 +805,9 @@ impl Pb2Config {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PassEvent {
     /// The sim tick of the runner's line (the tick the decision is first read, under green).
+        if self.defence_cover != 0 {
+            world.set_defence_cover(self.defence_cover);
+        }
     pub tick: u64,
     /// The passing car.
     pub car: usize,

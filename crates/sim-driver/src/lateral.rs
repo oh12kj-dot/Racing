@@ -33,6 +33,9 @@ pub enum PathOwner {
     /// A Scenario target changed by the side clearance clamp (Phase 5 Amendment 5 §3). Its
     /// transition is re-targeted when the clamp moves or releases.
     SideClearance,
+    /// D1 (`docs/attack-defence-contract.md`): the defender's cover to the inside before a heavy braking
+    /// zone. Below Avoidance, BlueFlag and Engagement, above Scenario.
+    Defence,
 }
 
 /// R5B forward settling: a certified quintic Bernstein continuation from the

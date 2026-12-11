@@ -43,6 +43,8 @@ pub const K_C: f64 = 0.9;
 pub const OWN_HORIZON_S: f64 = 10.0;
 /// Steps over the horizon.
 pub(crate) const OWN_STEPS: usize = (OWN_HORIZON_S / PREDICT_STEP_S + 0.5) as usize;
+/// [`OWN_STEPS`] for the cover's window-time comparison.
+pub(crate) const OWN_STEPS_PUB: usize = OWN_STEPS;
 /// Apex speed [m/s] above which the prediction needs no correction (Amendment 1 of
 /// `docs/overtaking-v3-g2.md`).
 pub const OWN_CORR_V_REF_MPS: f64 = 30.0;
@@ -529,6 +531,16 @@ impl<'a> EgoLong<'a> {
 /// `M` at the apex and at the meet for the ego's `plan` (module documentation). `None` when the
 /// opponent is anomalous or not ahead, the apex is not found, or the horizon passes first.
 pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<Ownership> {
+    ownership_prediction_steps(inp, plan, OWN_STEPS)
+}
+
+/// [`ownership_prediction`] over `steps` steps of [`PREDICT_STEP_S`] (D1, contract amendment 1: the cover looks
+/// further ahead than [`OWN_HORIZON_S`]). With `steps == OWN_STEPS` it is the same function, bitwise. `None`
+/// for another `steps` when `opp_x` or `hindsight` is given (their arrays have the default length).
+pub(crate) fn ownership_prediction_steps(inp: &OwnInput<'_>, plan: OwnPlan, steps: usize) -> Option<Ownership> {
+    if steps != steps && (inp.opp_x.is_some() || inp.hindsight.is_some()) {
+        return None;
+    }
     let (track, pred) = (inp.track, inp.pred);
     let opp = inp.opp;
     if pred.model.is_anomalous(opp.id) || !(opp.ds > 0.0) {
@@ -548,7 +560,7 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
     let d_apex_opp = d_apex_ego - opp_ds;
     let s_opp = track.wrap_s(ego_s + opp_ds);
 
-    let x_ego = EgoLong::new(inp, plan).trajectory(inp.ego_v, OWN_STEPS);
+    let x_ego = EgoLong::new(inp, plan).trajectory(inp.ego_v, steps);
     let x_opp = match inp.opp_x {
         Some(x) => x.to_vec(),
         None => mirror_trajectory_long(
@@ -559,7 +571,7 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
             opp_pace,
             inp.lead_kb,
             decel_opp,
-            OWN_STEPS,
+            steps,
         ),
     };
 
@@ -627,7 +639,7 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
     let mut k_meet: Option<usize> = None;
     let mut entry_in_path = false;
     let (mut was_inside, mut was_sep) = (false, f64::INFINITY);
-    for k in 0..=OWN_STEPS {
+    for k in 0..=steps {
         let (inside, sep) = probe(k);
         if inside && k_entry < 0 {
             k_entry = k as i32;
@@ -696,7 +708,7 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
                     if b { 1.0 } else { pred.model.pace(opp.id) },
                     inp.lead_kb,
                     decel_opp,
-                    OWN_STEPS,
+                    steps,
                 ))
             };
             let xo_fix = [alt(false, false), alt(true, false), alt(false, true), alt(true, true)];
@@ -710,7 +722,7 @@ pub(crate) fn ownership_prediction(inp: &OwnInput<'_>, plan: OwnPlan) -> Option<
                 opp_pace,
                 inp.lead_kb,
                 decel_opp,
-                OWN_STEPS,
+                steps,
                 Some(&mut terms),
             );
 
@@ -987,6 +999,95 @@ pub(crate) fn defender_eval(ctx: &DefenderCtx<'_>, c: &PerceivedCar) -> G1Eval {
             release: o.entry_in_path || o.m_meet < -2.0 * o.sigma,
         },
     }
+}
+
+/// D1 (`docs/attack-defence-contract.md` 2.1): the heavy braking zone ahead of the station `s` on a straight,
+/// `(start offset, end offset)` from `s`, or `None` inside a zone / without a heavy one. Unlike [`zone_window`]
+/// there is no distance cut (the caller decides the window).
+pub(crate) fn heavy_zone_ahead(track: &Track, profile: &sim_line::SpeedProfile, s: f64, apex_end: bool) -> Option<(f64, f64)> {
+    let ahead = braking_ahead(track, profile, s);
+    if ahead.in_zone {
+        return None;
+    }
+    let (d0, d1) = (ahead.start?, ahead.end?);
+    let v_in = profile.v_at(track.wrap_s(s + d0));
+    let mut v_min = v_in;
+    let mut x = d0;
+    let d_measure = if apex_end { heavy_measure_end(track, profile, s, d0, d1) } else { d1 };
+    while x <= d_measure {
+        v_min = v_min.min(profile.v_at(track.wrap_s(s + x)));
+        x += SCAN_STEP_M;
+    }
+    (v_in - v_min >= HEAVY_DROP_MPS).then_some((d0, d1))
+}
+
+/// D1: the defender's frame for [`cover_eval`] (the follower's prediction needs the pull-out length).
+pub(crate) struct CoverCtx<'a> {
+    pub def: DefenderCtx<'a>,
+    pub reaction_time: f64,
+    pub envelope: &'a sim_line::PerformanceEnvelope,
+}
+
+/// D1: what the defender makes of an in-path follower `c` that pulls out to the inside (`sign`) at the
+/// defender's station and dives at the zone starting `d0` ahead of the defender: the ownership prediction
+/// of [`defender_eval`] with the follower's own path being that pull-out (not a held offset), against the
+/// defender held on its present line. `None`: no prediction.
+/// D1 (contract amendment 1): the cover's prediction horizon [s] and steps.
+pub(crate) const COVER_HORIZON_S: f64 = 15.0;
+/// Steps over [`COVER_HORIZON_S`].
+pub(crate) const COVER_STEPS: usize = (COVER_HORIZON_S / PREDICT_STEP_S + 0.5) as usize;
+
+pub(crate) fn cover_eval(ctx: &CoverCtx<'_>, c: &PerceivedCar, sign: f64, d0: f64, steps: usize) -> Option<Ownership> {
+    let d = &ctx.def;
+    let (track, pred) = (d.track, d.pred);
+    let (_, own_hw) = projected_half_extents(d.own_half_length, d.own_half_width, d.own_yaw_rel);
+    let (_, c_hw) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+    let s_l = track.wrap_s(d.own_s);
+    let s_f = track.wrap_s(d.own_s + c.ds);
+    let v_f = c.s_dot.max(0.0);
+    let q_f = c.t - pred.trajectory.t_at(s_f);
+    let required = own_hw + c_hw + SIDE_CLEARANCE_M + OFFSET_CLEAR_EXTRA_M;
+    let t_ref = pred.trajectory.t_at(s_l);
+    let off = d.own_t + sign * required - t_ref;
+    let off = clamp_target(d.corridor, Some(c.half_width), s_l, t_ref + off) - t_ref;
+    let l = crate::planner::offset_transition_length(off - q_f, v_f, ctx.reaction_time, ctx.envelope);
+    let path = LateralPath::Offset(OffsetPath { start_s: s_f, start_offset: q_f, target: off, l_trans: l });
+    let me = PerceivedCar {
+        id: u32::MAX,
+        ds: -c.ds,
+        t: d.own_t,
+        t_dot: 0.0,
+        s_dot: d.own_v,
+        yaw_rel: d.own_yaw_rel,
+        half_length: d.own_half_length,
+        half_width: d.own_half_width,
+    };
+    let key = braking_zone_key(track, pred.profile, s_l + d0);
+    ownership_prediction_steps(
+        &OwnInput {
+            track,
+            corridor: d.corridor,
+            pred,
+            ego: OwnEgo { dive_f: d.dive_limits.factor(key), late_factor: 1.0, ..d.ego },
+            ego_s: s_f,
+            ego_v: v_f,
+            ego_half_length: c.half_length,
+            ego_half_width: c.half_width,
+            path: Some(&path),
+            opp: &me,
+            meet_margin: 0.0,
+            lead_kb: K_C,
+            opp_delay_s: 0.0,
+            fix_extrap: false,
+            fix_pace_one: false,
+            extrap_speed_only: false,
+            cf_telemetry: false,
+            opp_x: None,
+            hindsight: None,
+        },
+        OwnPlan::Dive,
+        steps,
+    )
 }
 
 #[cfg(test)]
