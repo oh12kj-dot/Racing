@@ -12,22 +12,36 @@ def managed(k):
     return k in {"body","glass","cabin_sill_join","mirror_caps","mirror_glass","mirror_stems","roll_cage","rear_wing","rear_wing_stays","exhaust_surrounds","exhaust_outlets","exhaust_recess_trim","grille_vanes","intakes","intakes_bezels","fender_vents","side_scoop_bezels","side_scoops"} or k.startswith(prefixes)
 def import_glb(name):
     t=u.AssetImportTask(); t.filename=str(d/f"gt_grid_{name}.glb")
-    t.destination_path="/Game/GT3ProductionMeshes"
+    t.destination_path="/Game/GT3FinishedApertures"
     t.automated=True; t.save=True; t.replace_existing=True
     u.AssetToolsHelpers.get_asset_tools().import_asset_tasks([t])
     arr=[lib.load_asset(p) for p in t.imported_object_paths]
     meshes={x.get_name():x for x in arr if isinstance(x,u.StaticMesh) and managed(x.get_name())}
     slots={str(s.material_slot_name) for s in meshes["body"].static_materials}
-    assert {"M_Body","M_GridAccent","M_GridDuct"}<=slots, (name,slots)
-    assert {"rear_valence","rear_valence_back","rear_valence_bezels","rear_diffuser","rear_diffuser_fins"}<=meshes.keys()
+    assert {"M_Body","M_GridAccent","M_GridDuct","M_GT3ApertureSeal"}<=slots, (name,slots)
+    assert {"rear_valence","rear_valence_back","rear_diffuser","rear_diffuser_fins"}<=meshes.keys()
+    details=u.get_editor_subsystem(u.StaticMeshEditorSubsystem)
+    # Keep the exported lip geometry on critical parts. The automatic Nanite
+    # import can simplify thin clipped fans and independent returns differently.
+    for key in ("body","exhaust_surrounds","exhaust_outlets","exhaust_recess_trim",
+                "side_duct_walls","side_duct_core"):
+        if key not in meshes:
+            continue
+        asset=meshes[key]
+        nanite=asset.get_editor_property("nanite_settings")
+        u.log(f"GT3 finish {name}/{key} original Nanite: {nanite.get_editor_property('enabled')}")
+        nanite.set_editor_property("enabled",False)
+        asset.set_editor_property("nanite_settings",nanite)
+        assert not asset.get_editor_property("nanite_settings").get_editor_property("enabled"), key
+        lib.save_loaded_asset(asset,only_if_is_dirty=False)
     canopy=meshes["glass"]
     canopy.set_editor_property("allow_cpu_access",True)
     lib.save_loaded_asset(canopy,only_if_is_dirty=False)
     # A true opening contains separate mouth, return and downstream core parts.
-    required={"body","main_grille_lip","main_grille_walls","main_grille_core","main_grille_fins",
-        "front_brake_duct_lip","front_brake_duct_walls","front_brake_duct_core","front_brake_duct_fins",
-        "bonnet_extractors_lip","bonnet_extractors_walls","bonnet_extractors_core",
-        "fender_vents_lip","fender_vents_walls","fender_vents_core"}
+    required={"body","main_grille_walls","main_grille_core","main_grille_fins",
+        "front_brake_duct_walls","front_brake_duct_core","front_brake_duct_fins",
+        "bonnet_extractors_walls","bonnet_extractors_core",
+        "fender_vents_walls","fender_vents_core"}
     assert required<=meshes.keys(), (name,required-meshes.keys(),meshes.keys())
     assert all(f"gt_grid_{name}" in x.get_path_name() for x in meshes.values()),name
     return meshes

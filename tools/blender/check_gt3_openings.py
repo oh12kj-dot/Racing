@@ -1,7 +1,7 @@
 """Verify the actual exported body triangles do not seal the intended openings."""
 from pathlib import Path
 import json, struct, sys, numpy as np
-d=Path(sys.argv[1]).resolve()
+
 def load_glb(path):
     with path.open('rb') as f:
         assert f.read(4)==b'glTF';f.read(8)
@@ -34,19 +34,24 @@ def facing_depth(pts,o,axis,sign):
     t=(q*F).sum(axis=1)*inv
     good=mask&(u>0)&(w>0)&(u+w<1)&(t>=0)
     return t[good].min() if good.any() else np.inf
-for n in ('crest','flare','ridge','mesa','ion'):
-    reader=load_glb(d/f'gt_grid_{n}.glb')
-    body=reader('body')
-    print(n, 'extent:',np.round(body.reshape(-1,3).min(0),3),np.round(body.reshape(-1,3).max(0),3),flush=True)
-    for part,ax,sgn in [('main_grille',0,1),('front_brake_duct',0,1),('bonnet_extractors',1,1),('fender_vents',1,1)]+([('rear_wheel_duct',0,-1)] if n in ('crest','mesa','ridge') else []):
-        surf=reader(part+'_core')
-        centers=surf.mean(axis=1)
-        indices=np.linspace(0,len(centers)-1,min(31,len(centers))).astype(int)
-        distances=[]
-        for k in indices:
-            t=centers[k].copy();t[ax]=5*sgn
-            before=facing_depth(body,t,ax,sgn)
-            expected=(t[ax]-centers[k][ax])*sgn
-            distances.append(before>=expected-.015)
-        print('  ',part,sum(distances),len(distances),flush=True)
-        assert sum(distances)/len(distances)>=.85,(n,part,distances)
+def check_openings(d):
+    for n in ('crest','flare','ridge','mesa','ion'):
+        reader=load_glb(d/f'gt_grid_{n}.glb')
+        body=reader('body')
+        print(n, 'extent:',np.round(body.reshape(-1,3).min(0),3),np.round(body.reshape(-1,3).max(0),3),flush=True)
+        for part,ax,sgn in [('main_grille',0,1),('front_brake_duct',0,1),('bonnet_extractors',1,1),('fender_vents',1,1)]+([('rear_wheel_duct',0,-1)] if n in ('crest','mesa','ridge') else []):
+            surf=reader(part+'_core')
+            centers=surf.mean(axis=1)
+            indices=np.linspace(0,len(centers)-1,min(31,len(centers))).astype(int)
+            distances=[]
+            for k in indices:
+                t=centers[k].copy();t[ax]=5*sgn
+                before=facing_depth(body,t,ax,sgn)
+                expected=(t[ax]-centers[k][ax])*sgn
+                distances.append(before>=expected-.015)
+            print('  ',part,sum(distances),len(distances),flush=True)
+            assert sum(distances)/len(distances)>=.85,(n,part,distances)
+
+
+if __name__ == '__main__':
+    check_openings(Path(sys.argv[1]).resolve())

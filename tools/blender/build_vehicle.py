@@ -455,7 +455,7 @@ def exhaust_aperture(center, radii, extension=0.0, skew=0.0):
     return contour
 
 
-def cut_shell_aperture(mesh, outline, axis, side, centre, fill_slot=None):
+def cut_shell_aperture(mesh, outline, axis, side, centre, fill_slot=None, finish=None):
     """Clip the actual bumper/fender skin, rather than placing black stickers.
 
     axis is the face normal (x on either fascia, z on the flank, y on the hood);
@@ -504,6 +504,26 @@ def cut_shell_aperture(mesh, outline, axis, side, centre, fill_slot=None):
                 ids=tuple(reversed(ids))
             mesh.add_face(ids,slot,smooth)
 
+    boundary={}
+    segments=[]
+    for i,((a,b),(c,d)) in enumerate(zip(outline,outline[1:]+outline[:1])):
+        dx,dy=c-a,d-b
+        if dx*dx+dy*dy>1e-15:segments.append((i,a,b,dx,dy,dx*dx+dy*dy))
+
+    def retain_edge(poly,slot):
+        for q in poly:
+            x,y=q[tangent],q[second]
+            for k,a,b,dx,dy,ll in segments:
+                dot=((x-a)*dx+(y-b)*dy)/ll
+                if not -1e-6<=dot<=1.000001 or abs(dx*(y-b)-dy*(x-a))>1e-8:
+                    continue
+                t=(k+max(0.0,min(1.0,dot)))%len(outline)
+                tang_key=round(t*1e6)
+                old=boundary.get(tang_key)
+                if old is None or q[axis]*side>old[1][axis]*side:
+                    boundary[tang_key]=(t,q,slot)
+                break
+
     for idx,slot,smooth in old_faces:
         p=[mesh.verts[i] for i in idx]
         if ((slot==gt3_body.SLOT_DUCT and axis!=1) or
@@ -532,8 +552,49 @@ def cut_shell_aperture(mesh, outline, axis, side, centre, fill_slot=None):
                 surface=left
                 if len(surface)<3:
                     break
-            if fill_slot is not None and len(surface)>=3:
-                fragment(surface,fill_slot,smooth,facing)
+            if len(surface)>=3:
+                if fill_slot is not None:
+                    fragment(surface,fill_slot,smooth,facing)
+                if finish is not None:
+                    retain_edge(surface,slot)
+
+    if finish is not None:
+        scale, depth, dark_slot=finish
+        ordered=sorted(boundary.values())
+        if len(ordered)<len(outline)//2:
+            raise ValueError(f"Insufficient body intersection points for port: {axis,side,centre,len(ordered)}")
+        # All upper vertices are the intersections of the actual painted
+        # triangles with the clipping contour. No surface is placed on top
+        # of that paint. Carry them into a multi-ring quarter roll, then
+        # into the first gasket/return ring.
+        mx=sum(q[0] for q in outline)/len(outline)
+        my=sum(q[1] for q in outline)/len(outline)
+        layers=[[weld(q) for _,q,_ in ordered]]
+        for amount, vertical in ((.09,.018),(.23,.055),(.41,.128),
+                                 (.59,.236),(.77,.405),(.89,.666),(1.,1.)):
+            ring=[]
+            for _,q,_ in ordered:
+                z=list(q)
+                z[tangent]=mx+(q[tangent]-mx)*(1.0-(1.0-scale)*amount)
+                z[second]=my+(q[second]-my)*(1.0-(1.0-scale)*amount)
+                z[axis]-=side*depth*vertical
+                ring.append(mesh.add_vertex(tuple(z)))
+            layers.append(ring)
+        for j in range(len(layers)-1):
+            for i,(_,q,paint_slot) in enumerate(ordered):
+                k=(i+1)%len(ordered)
+                quad=(layers[j][i],layers[j][k],layers[j+1][k],layers[j+1][i])
+                v=[Vector(mesh.verts[i0]) for i0 in quad]
+                n=(v[1]-v[0]).cross(v[2]-v[0])
+                aim=[0.0]*3
+                aim[axis]=side*(1. if j<2 else .15)
+                aim[tangent]=mx-q[tangent]
+                aim[second]=my-q[second]
+                if n.dot(Vector(aim))<0.:quad=tuple(reversed(quad))
+                slot=(paint_slot if paint_slot in (0,1,3) else 0) if j<3 else dark_slot
+                mesh.add_face(quad,slot,True)
+        return len(ordered)
+    return 0
 
 
 def build_plate(outline, z, thickness):
@@ -1008,7 +1069,6 @@ def build_grid_body(spec, variant):
                 return sv
         return s_sill
 
-    side_intake_s = (s_at_height(SIDE_INTAKE_Y[1]), s_at_height(SIDE_INTAKE_Y[0]))
     exhaust_x=front-(1.24*front if variant=="crest" else .54)
     exhaust_s=(s_at_height(.338, exhaust_x),s_at_height(.201, exhaust_x))
     side_ports={}
@@ -1020,13 +1080,10 @@ def build_grid_body(spec, variant):
         mirrored = lambda fn, sign=sign: (fn if sign > 0 else (lambda s: fn(1.0 - s)))
         lo, hi = (s_hood, s_sill) if sign > 0 else (1.0 - s_sill, 1.0 - s_hood)
         side_edges = ({"s0": "seam", "s1": "free"} if sign > 0 else {"s0": "free", "s1": "seam"})
-        s_top, s_bot = side_intake_s
-        intake_s = (s_top, s_bot) if sign > 0 else (1.0 - s_bot, 1.0 - s_top)
         add_panel(x0=mirrored(door_front_edge),
                   x1=x_front_line, s0=lo, s1=hi,
                   edges={"x0": "seam", "x1": "seam", **side_edges})
         add_panel(x0=mirrored(door_rear_edge), x1=mirrored(door_front_edge), s0=lo, s1=hi,
-                  holes=[{"x": SIDE_INTAKE_X, "s": intake_s, "depth": 0.05}],
                   edges={"x0": "seam", "x1": "seam", **side_edges})
         add_panel(x0=x_rear_line, x1=mirrored(door_rear_edge), s0=lo, s1=hi,
                   edges={"x0": "seam", "x1": "seam", **side_edges})
@@ -1087,7 +1144,36 @@ def build_grid_body(spec, variant):
     shell_before_ports=BVHTree.FromPolygons(
         [Vector(real_to_blender(*v)) for v in mesh.verts],
         [f[0] for f in valid_faces()])
-    def cut_fascia_duct(station,side,direction,outline,fill_slot=None):
+    # Interpolate the uncut skin's normals on exterior paint. Clipping can
+    # subdivide one triangle into narrow fans and put T-junctions on other
+    # triangles; averaging the new fans makes the cut visible outside its rim.
+    exterior_normals={}
+    skin_points=[Vector(real_to_blender(*q)) for q in mesh.verts]
+    skin_faces=[f[0] for f in valid_faces()]
+    for face in skin_faces:
+        v=[skin_points[i] for i in face]
+        normal=sum(((a-v[0]).cross(b-v[0]) for a,b in zip(v[1:-1],v[2:])),Vector())
+        if normal.length_squared<=1.e-15:
+            continue
+        for point in v:
+            key=tuple(round(c*2500.) for c in point)
+            exterior_normals[key]=exterior_normals.get(key,Vector())+normal
+    def previous_skin_normal(point):
+        hit,normal,index,distance=shell_before_ports.find_nearest(point,.0004)
+        if hit is None:
+            return None
+        v=[skin_points[i] for i in skin_faces[index]]
+        accum,total=Vector(),0.
+        for q in v:
+            n=exterior_normals.get(tuple(round(c*2500.) for c in q),normal)
+            w=1.0/max(1e-7,(q-hit).length_squared)
+            if n.dot(normal)>n.length*.40:
+                accum+=w*n.normalized()
+                total+=w
+        return accum.normalized() if total else normal
+
+    edge_counts=[]
+    def cut_fascia_duct(station,side,direction,outline,fill_slot=None,finish=None):
         # Clip the real shell in its face plane to the same thin rolled edge
         # the duct uses. Do not quantize it to the older cap's radial grid.
         vv=[body_point(station,side*u,v) for u,v in outline]
@@ -1095,31 +1181,38 @@ def build_grid_body(spec, variant):
         if sum(a*d-c*b for (a,b),(c,d) in zip(xy,xy[1:]+xy[:1]))<0:
             xy.reverse()
         centre=min(q[0]*direction for q in vv)*direction
-        cut_shell_aperture(mesh,xy,0,direction,centre,fill_slot=fill_slot)
+        count=cut_shell_aperture(mesh,xy,0,direction,centre,fill_slot=fill_slot,finish=finish)
+        if count:edge_counts.append(count)
     if exterior in REAR_TRIM:
         cut_fascia_duct(tail,1,-1,REAR_TRIM[exterior],fill_slot=REAR_DARK_SLOT)
     for side in (-1,1):
-        cut_fascia_duct(nose,side,1,FRONT_BRAKE_DUCTS[exterior])
+        cut_fascia_duct(nose,side,1,FRONT_BRAKE_DUCTS[exterior],finish=(.91,.021,4))
         if exterior in REAR_END_VENTS:
-            cut_fascia_duct(tail,side,-1,REAR_END_VENTS[exterior])
-    cut_fascia_duct(tail,1,-1,REAR_MOUTH[exterior])
+            cut_fascia_duct(tail,side,-1,REAR_END_VENTS[exterior],finish=(.91,.021,4))
+    cut_fascia_duct(tail,1,-1,REAR_MOUTH[exterior],finish=(.915,.031,4))
     for side in ((-1,1) if exterior in ("ridge","ion") else (1,)):
-        cut_fascia_duct(nose,side,1,FRONT_GRILLES[exterior])
+        cut_fascia_duct(nose,side,1,FRONT_GRILLES[exterior],finish=(.91,.021,4))
     if exterior=="mesa":
         for side in (-1,1):
             cut_fascia_duct(nose,side,1,MESA_HEAD)
-        cut_fascia_duct(nose,1,1,MESA_LOWER_GRILLE)
+        cut_fascia_duct(nose,1,1,MESA_LOWER_GRILLE,finish=(.91,.021,4))
     top_ducts=gt3_top_ducts(exterior,nose,front_belt,width)
     for kind,outline,depth in top_ducts:
         x,z=(sum(pt[i] for pt in outline)/len(outline) for i in (0,1))
         ref=body_point(x,0.0,1.0)[1]
-        cut_shell_aperture(mesh,outline,1,1,ref)
+        edge_counts.append(cut_shell_aperture(mesh,outline,1,1,ref,finish=(.91,.020,4)))
+    # Side scoops use the same rolled termination as the fascia, rather
+    # than the rectangular side closing panel's independent edge.
+    for direction in (-1,1):
+        x=sum(SIDE_INTAKE_X)/2
+        reference=body_point(x,direction,.33)[2]
+        edge_counts.append(cut_shell_aperture(mesh,SIDE_MOUTH,2,direction,reference,finish=(.88,.024,4)))
     outlets=[]
     if exterior=="ion":
         pass  # the actual shared aperture contains both pipes
     elif variant=="flare":
         x,y,_=body_point(tail,0,.479)
-        xy=exhaust_aperture((0.,y),(.071,.051),.060)
+        xy=exhaust_aperture((0.,y),(.075,.056),.059)
         # The lower half opens into the dark diffuser, rather than being
         # encircled by a second independent bright rack.
         outlets.append((0,-1,x,(0.,y),xy))
@@ -1141,7 +1234,8 @@ def build_grid_body(spec, variant):
                     xy.reverse()
             outlets.append((2,direction,z,center,xy))
     for axis,direction,plane,center,xy in outlets:
-        cut_shell_aperture(mesh,xy,axis,direction,plane)
+        edge_counts.append(cut_shell_aperture(mesh,xy,axis,direction,plane,finish=(.955,.026,4)))
+    if any(c<8 for c in edge_counts):raise ValueError((exterior,edge_counts))
     mesh.faces=valid_faces()
     verts = [real_to_blender(*v) for v in mesh.verts]
     faces = [list(f[0]) for f in mesh.faces]
@@ -1159,6 +1253,11 @@ def build_grid_body(spec, variant):
     set_surface(body.data.materials[2], 0.5)
     body.data.materials.append(get_or_create_material("M_RearSatinInsert",(.024,.028,.033,1)))
     set_surface(body.data.materials[REAR_DARK_SLOT],.64,metallic=.09)
+    trim=get_or_create_material("M_GT3ApertureSeal",(.024,.029,.035,1))
+    set_surface(trim,.67,metallic=.09)
+    body.data.materials.append(trim)
+    body["stitched_aperture_count"]=len(edge_counts)
+    body["stitched_aperture_boundary_samples"]=sum(edge_counts)
     for poly, (_, slot, smooth) in zip(body.data.polygons, mesh.faces):
         poly.material_index = slot
         poly.use_smooth = smooth
@@ -1170,10 +1269,17 @@ def build_grid_body(spec, variant):
             key=tuple(round(v*2500.) for v in co)
             normal_sum[key]=normal_sum.get(key,Vector())+poly.normal*min(max(poly.area,.000004),.012)
     custom=[]
+    original_at={}
     for poly in body.data.polygons:
         for i in poly.vertices:
             co=body.data.vertices[i].co
             n=normal_sum.get(tuple(round(v*2500.) for v in co))
+            if poly.material_index in (0,1) and poly.use_smooth:
+                if i not in original_at:
+                    original_at[i]=previous_skin_normal(co)
+                prev=original_at[i]
+                if prev is not None and prev.dot(poly.normal)>.54:
+                    n=prev
             # Keep intentionally sharp folds if an adjacent panel faces
             # far enough away. No shading transfer into the duct interior.
             custom.append(n.normalized() if n is not None and poly.use_smooth
@@ -1333,6 +1439,7 @@ CABIN_WIDTH_SCALE = 0.90
 
 SIDE_INTAKE_X = (-0.70, -0.52)   # side intake: a real opening cut into the rear of the door panel
 SIDE_INTAKE_Y = (0.27, 0.40)
+SIDE_MOUTH = rounded_loop([(-.70,.283),(-.530,.266),(-.520,.368),(-.556,.394),(-.674,.404),(-.703,.374)],.24)
 
 
 def surface_panel(outline, project):
@@ -1675,8 +1782,25 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
         add(f"{prefix}_bezels", "M_Carbon", carbon, fascia_bezel(outline, inner, project, rim_top, floor_d + 0.002))
         add(*floor, surface_panel(inner, lambda u, v: project(u, v, floor_d)))
         for poly in bars:
-            for geometry in prism(shrink(poly,.975), project, floor_d, floor_d + 0.004):
-                add(*bar, geometry)
+            points=shrink(poly,.975)
+            if exterior=="mesa":
+                limit=inner
+                direction=1 if sum(a*d-b*c for (a,b),(c,d) in zip(limit,limit[1:]+limit[:1]))>0 else -1
+                for (a,b),(ex,ey) in zip(limit,limit[1:]+limit[:1]):
+                    if len(points)<3:break
+                    clipped=[]
+                    def S(q):return direction*((ex-a)*(q[1]-b)-(ey-b)*(q[0]-a))
+                    for p,q in zip(points,points[1:]+points[:1]):
+                        x,y=S(p),S(q)
+                        if x>=0:clipped.append(p)
+                        if (x>=0)!=(y>=0):
+                            f=x/(x-y)
+                            clipped.append(tuple(u+(v-u)*f for u,v in zip(p,q)))
+                    points=clipped
+                if len(points)>=3:
+                    add(*bar,surface_panel(points,lambda u,v:project(u,v,.0088)))
+            else:
+                for geometry in prism(points, project, floor_d, floor_d + 0.004):add(*bar,geometry)
         part, material, color = cover
         add(part, material, color, surface_panel(
             inner, lambda u, v: project(u, v, 0.012 + 0.003 * (1 - radial_q(inner, c, (u, v)) ** 2))))
@@ -1719,13 +1843,10 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
     def add_duct(prefix,outline,project,depth,mesh_fins=0):
         mouth=shrink(outline,.91)
         throat=shrink(outline,.82)
-        top=prefix in ("bonnet_extractors","fender_vents")
-        if top:
-            add(prefix+"_lip","M_GT3DuctReturn",(.030,.035,.041,1),
-                fascia_bezel(shrink(outline,1.020),mouth,project,-.004,-.014))
-        else:
-            add(prefix+"_lip","M_Carbon",carbon,fascia_bezel(shrink(outline,1.035),mouth,project,.006,-.013))
-        add(prefix+"_walls","M_GT3DuctReturn",(.030,.035,.041,1),fascia_bezel(mouth,throat,project,-.013,-depth))
+        # Upper lip is sealed into the painted body. Start this liner
+        # behind that roll with a slight hidden overlap, not at the paint plane.
+        add(prefix+"_walls","M_GT3DuctReturn",(.030,.035,.041,1),
+            fascia_bezel(shrink(outline,.932),throat,project,-.019,-depth))
         core_color=(.145,.170,.188,1) if mesh_fins else (.060,.072,.078,1)
         add(prefix+"_core","M_GT3CoolerCore",core_color,surface_panel(throat,lambda u,v:project(u,v,-depth)))
         if mesh_fins:
@@ -1831,10 +1952,8 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
     throat=shrink(lip,.915)
     tunnel=shrink(lip,.816)
     project=rear_project(1)
-    add("rear_valence_bezels","M_RearCarbonSill",(.039,.046,.052,1),
-        fascia_bezel(shrink(lip,1.018),throat,project,.003,-.024))
     add("rear_valence","M_RearChannel",(.021,.028,.034,1),
-        fascia_bezel(throat,tunnel,project,-.024,-.176))
+        fascia_bezel(shrink(lip,.933),tunnel,project,-.029,-.176))
     add("rear_valence_back","M_RearChannel",(.021,.028,.034,1),
         surface_panel(tunnel,lambda u,v:project(u,v,-.212)))
     # Curved diffuser floor with segmented fin channels. Where exact
@@ -1898,9 +2017,9 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
             return verts,faces
         add("exhaust_surrounds","M_GridExhaust",(.23,.195,.159,1),
             rings(((1.005,-.048),(1.005,-.010),(1.000,-.001),(.979,.001),(.948,-.001),
-                   (.931,-.004),(.926,-.047),(1.005,-.048))))
+                   (.931,-.004),(.931,-.015))))
         add("exhaust_outlets","M_ExhaustSoot",(.004,.004,.004,1),
-            rings(((.928,-.004),(.924,-.021),(.902,-length*.74),(.84,-length)),True))
+            rings(((.931,-.015),(.924,-.031),(.902,-length*.74),(.84,-length)),True))
 
     if exterior=="ion":
         for side in (-1,1):
@@ -1928,8 +2047,8 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
             return plane+direction*(.36-dist) if hit is not None else plane
 
         verts,faces=[],[]
-        for scale,depth in ((1.052,.0007),(1.013,.0011),(.994,-.002),(.981,-.010),
-                            (.968,-.039),(.960,-.078),(.944,-.143)):
+        for scale,depth in ((.974,-.024),(.966,-.034),(.958,-.048),(.950,-.068),
+                            (.944,-.089),(.938,-.116),(.932,-.143)):
             for a,b in shape:
                 u=center[0]+(a-center[0])*scale
                 v=center[1]+(b-center[1])*scale
@@ -2047,21 +2166,22 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
                     [(.51,.851),(.72,.840),(.84,.854),(.89,.902),(.874,.909),(.827,.875),(.709,.864),(.509,.870)],
                 ]
                 raised_lamp("rear_lamp_housings",rear_lens,rear_project(side),rear_floor,rear_emitters,rear_bar,rear_cover)
-        # Side blade intake behind the door: a dark box that stands proud of the flank, with fins.
-        blade_x = -0.61
-        blade_y = 0.335
-        blade_z = side * width * 0.462
-        # The opening itself is cut into the quarter panel (see SIDE_INTAKE_*); fit a dark duct and fins inside.
-        floor_hit, _, _, _ = shell_before_ports.ray_cast(Vector((blade_x, -side * 1.5, blade_y)), Vector((0, side, 0)))
-        floor_z = side * (-floor_hit.y) if floor_hit is not None else blade_z
-        floor_z = abs(floor_z) * side
-        slot_x = (SIDE_INTAKE_X[0] + SIDE_INTAKE_X[1]) / 2
-        # Keep the shell's recessed cavity; visible blades end well behind the uncut sill.
-        add("side_duct_core", "M_GT3CoolerCore", (.052,.061,.068,1),
-            build_box((slot_x, blade_y, floor_z - side * .030), SIDE_INTAKE_X[1] - SIDE_INTAKE_X[0] - .02, .098, .008))
-        for k in range(4):
-            add("grille_vanes", "M_GridVane", (0.085, 0.092, 0.098, 1.0),
-                build_box((SIDE_INTAKE_X[0] + 0.03 + 0.04 * k, blade_y, floor_z - side * 0.018), 0.010, 0.105, 0.034))
+        # Side vent's rolled exterior is now part of the painted door.
+        # Match its liner and inset vanes to the same rounded outline.
+        def side_vent_project(x,y,depth):
+            hit=shell_before_ports.ray_cast(Vector((x,-side*1.5,y)),Vector((0,side,0)),.75)[0]
+            z=abs(hit.y) if hit is not None else width*.462
+            return x,y,side*(z+depth)
+        inner_vent=shrink(SIDE_MOUTH,.76)
+        add("side_duct_walls","M_GT3DuctReturn",(.030,.035,.041,1),
+            fascia_bezel(shrink(SIDE_MOUTH,.91),inner_vent,side_vent_project,-.022,-.063))
+        add("side_duct_core","M_GT3CoolerCore",(.052,.061,.068,1),
+            surface_panel(inner_vent,lambda x,y:side_vent_project(x,y,-.064)))
+        for x in (-.666,-.64,-.613,-.587,-.56):
+            blade=clip_poly(clip_poly(inner_vent,0,x-.0025,True),0,x+.0025,False)
+            if len(blade)>=3:
+                add("side_duct_louvers","M_GT3Louver",(.090,.102,.114,1),
+                    surface_panel(blade,lambda u,v:side_vent_project(u,v,-.045+(u-x)*1.7)))
         # A blade starts inside the bumper surface and tapers outward.
         for height, span in ((.177,.115),(.243,.071)) if variant=="crest" else ((.158,.097),):
             stations=((-.48,.010),(-.407,.72),(-.314,1.),(-.205,.50),(-.15,.012))
