@@ -246,8 +246,15 @@ bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track)
                 // mapped tyre footprint would overhang the asphalt.
                 if(T0-HalfWidth< -F0.WidthRight+.10 || T0+HalfWidth>F0.WidthLeft-.10
                    || T1-HalfWidth< -F1.WidthRight+.10 || T1+HalfWidth>F1.WidthLeft-.10) continue;
+                const int32 B=Line.N.Num();
                 Line.Quad(Track.ToUe(S0,T0-HalfWidth,Lift),Track.ToUe(S1,T1-HalfWidth,Lift),
                           Track.ToUe(S1,T1+HalfWidth,Lift),Track.ToUe(S0,T0+HalfWidth,Lift),FVector::UpVector);
+                // Same road normal at both edge vertices: no shiny upward-facing ribbon
+                // against a banked or crested surface in low sun.
+                const FVector N0(F0.Normal.X,F0.Normal.Z,F0.Normal.Y);
+                const FVector N1(F1.Normal.X,F1.Normal.Z,F1.Normal.Y);
+                Line.N[B]=Line.N[B+3]=N0.GetSafeNormal();
+                Line.N[B+1]=Line.N[B+2]=N1.GetSafeNormal();
                 Line.UV.Append({FVector2D(0.,Density[I]),FVector2D(0.,Density[J]),
                                 FVector2D(1.,Density[J]),FVector2D(1.,Density[I])});
             }

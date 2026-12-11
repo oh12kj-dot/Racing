@@ -102,7 +102,7 @@ float stain=smoothstep(.60,.84,coarse.g+exposed*.22)*asphalt;
 col*=1.0-stain*.16;
 float normalWeight=.42+.14*stone+.14*grass-.24*paint-.22*stripe;
 MicroNormal=normalize(float3((fine.gb-.5)*normalWeight,1.0));
-SurfaceRoughness=saturate(BaseRough+exposed*.078+field*.052-rubberMask*.09+dustMask*.10);
+SurfaceRoughness=saturate(BaseRough+exposed*.078+field*.052+rubberMask*.04+dustMask*.10);
 return col;
 """)
     for e,n in ((uv,"TrackUV"),(pos,"WorldCm"),(tex,"Grain"),(col,"Tint"),(mode,"Mode"),(rough,"BaseRough")):
