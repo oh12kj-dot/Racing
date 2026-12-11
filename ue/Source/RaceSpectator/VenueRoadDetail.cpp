@@ -290,7 +290,7 @@ bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track)
     // Track-side people: marshals at the flag stations and crews in front of the garages and on the
     // pit wall. Simple boxy figures (legs, torso, arms, head) in team colours; presentation only.
     FStrip PLegs, PSkin, PHair, PShirt[6];
-    int32 People=0;
+    int32 People=0, PitBoards=0;
     {
         auto Box=[](FStrip& F,const FVector& C,const FVector& Along,const FVector& Across,double HL,double HW,double H0,double H1)
         {
@@ -351,6 +351,30 @@ bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track)
                 const FVector C=Track.ToUe(S+Off,BoxT+3.3+0.5*Unit(Key+5),0.0);
                 const FVector Toward=(Track.ToUe(S+Off,BoxT-3.0)-C).GetSafeNormal2D();
                 Person(C,Toward,Team,1.0,Key);
+            }
+            {
+                // Spare tyre stack beside each box (three black tyres, slightly offset) and a pit-wall
+                // number board for every box, facing the approaching cars.
+                const FVector Along=(Track.ToUe(S+1,BoxT+3.0)-Track.ToUe(S-1,BoxT+3.0)).GetSafeNormal2D();
+                const FVector Cross=FVector::CrossProduct(FVector::UpVector,Along);
+                const FVector Stack=Track.ToUe(S+4.4,BoxT+3.9,0.0);
+                for (int32 Ty=0; Ty<3; ++Ty)
+                    Box(PLegs,Stack+Along*(Ty%2?6.0:-4.0),Along,Cross,34.0,34.0,Ty*24.0,Ty*24.0+23.0);
+                const FTrackStation F=Track.At(S);
+                const double T=F.WidthLeft+2.25+1.1;
+                const FVector Wall=Track.ToUe(S-3.0,T,0.0);
+                const FVector WAlong=(Track.ToUe(S-2,T)-Track.ToUe(S-4,T)).GetSafeNormal2D();
+                const FVector WCross=FVector::CrossProduct(FVector::UpVector,WAlong);
+                Box(PLegs,Wall+WCross*0.0,WAlong,WCross,3.0,60.0,0.0,165.0);
+                Box(PShirt[3],Wall,WAlong,WCross,3.6,52.0,115.0,215.0);
+                Box(PHair,Wall-WAlong*3.9,WAlong,WCross,0.6,36.0,128.0,200.0);
+                VenueDigits(Bay+1,1,0.62,[&](double X0,double X1,double Z0,double Z1) {
+                    // Number on the upstream face, readable by cars approaching the box.
+                    const FVector Base=Wall-WAlong*4.7;
+                    PShirt[3].Quad(Base+WCross*X0*100.0+FVector(0,0,164.0+Z0*100.0),Base+WCross*X1*100.0+FVector(0,0,164.0+Z0*100.0),
+                        Base+WCross*X1*100.0+FVector(0,0,164.0+Z1*100.0),Base+WCross*X0*100.0+FVector(0,0,164.0+Z1*100.0),-WAlong);
+                });
+                ++PitBoards;
             }
             if (Bay%3==1)
             {
