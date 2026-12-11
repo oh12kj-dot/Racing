@@ -7,8 +7,13 @@ float px=P.x;
 float py=abs(P.y);
 float pz=P.z;
 int number=(int)clamp(round(CarNumber),1.0,24.0);
-float3 trim=Trim.rgb;
-float3 livery=Paint.rgb;
+// Compress bright chroma in the pigment layer, not in post-process.
+float3 trim=max(0.0,Trim.rgb);
+float3 livery=max(0.0,Paint.rgb);
+float lightness=dot(livery,float3(.2126,.7152,.0722));
+float tint=dot(trim,float3(.2126,.7152,.0722));
+livery=lerp(livery,lightness.xxx,.12)*.75;
+trim=lerp(trim,tint.xxx,.17)*.66;
 
 // One continuous, anti-aliased accent per car. It fades instead of changing
 // on a face/zone boundary. No simulated sponsor blocks, dots, or checker seams.
@@ -19,10 +24,9 @@ float flank=smoothstep(61.0,84.0,py);
 float sidePos=34.0+0.035*px;
 float pin=1.0-smoothstep(1.0,3.8,abs(pz-sidePos));
 float lowerFade=smoothstep(15.0,29.0,pz);
-float broad=number%3==0 ? .84*spine*upper : .67*pin*flank*lowerFade;
+float broad=number%3==0 ? .74*spine*upper : .60*pin*flank*lowerFade;
 livery=lerp(livery,trim,broad);
-// Carbon is modelled as geometry. No faux dark rectangle across the bumpers.
-livery *= lerp(0.79,1.0,smoothstep(14.0,57.0,pz));
+// Avoid a painted-in shading gradient; the body and clear coat are lit by the scene.
 
 // Number plates: door panels and a hood panel.
 float2 side = float2(0.5 + sign(P.y) * (P.x - 25.0) / 70.0, (60.0 - P.z) / 40.0);

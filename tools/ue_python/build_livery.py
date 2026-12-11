@@ -78,12 +78,25 @@ def build_livery_material(unreal):
     for name, node in inputs.items():
         if not editing.connect_material_expressions(node, "", graph, name):
             raise RuntimeError(f"could not connect race paint input {name}")
-    attributes = expression(unreal.MaterialExpressionMakeMaterialAttributes, 250, 100)
+    # The engine sets the four legacy scalar parameters per car. Remap the
+    # effective values here rather than relying on defaults the runtime overrides.
+    def remap(name, default, y, code):
+        item = unreal.CustomInput()
+        item.set_editor_property("input_name", "Raw")
+        result = expression(unreal.MaterialExpressionCustom, 100, y, code=code,
+                            output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+                            inputs=[item])
+        if not editing.connect_material_expressions(scalar(name, default, y), "", result, "Raw"):
+            raise RuntimeError(f"could not connect painted finish input {name}")
+        return result
+
+    attributes = expression(unreal.MaterialExpressionMakeMaterialAttributes, 390, 100)
     for node, target in (
         (graph, "BaseColor"),
-        (scalar("MetallicFactor", 0.30, 300), "Metallic"),
-        (scalar("RoughnessFactor", 0.29, 450), "Roughness"),
-        (scalar("ClearCoatFactor", 1.0, 600), "ClearCoat"),
+        (remap("MetallicFactor", .30, 300, "return clamp(.055 + .35*Raw, .055, .24);"), "Metallic"),
+        (remap("RoughnessFactor", .29, 450, "return clamp(.77*Raw + .045, .19, .38);"), "Roughness"),
+        (remap("ClearCoatFactor", .45, 600, "return saturate(.27 + .92*Raw);"), "ClearCoat"),
+        (scalar("PaintSpecular", .38, 680), "Specular"),
         (scalar("ClearCoatRoughnessFactor", 0.0, 750), "ClearCoatRoughness"),
     ):
         if not editing.connect_material_expressions(node, "", attributes, target):
