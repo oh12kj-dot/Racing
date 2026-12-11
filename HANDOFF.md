@@ -1,9 +1,16 @@
 # HANDOFF.md — 現在状態
 
-更新: 2026-12-09（APP1 の周回数・見た目・ディレクター v1・1 周目の密集）。作業場所: C:\AI\App_Dev\Racing。過去の全文は Git（`git show 7d679ff:HANDOFF.md`）。
+更新: 2026-12-11（攻守の判定を追記）／2026-12-09（APP1 の周回数・見た目・ディレクター v1・1 周目の密集）。作業場所: C:\AI\App_Dev\Racing。過去の全文は Git（`git show 7d679ff:HANDOFF.md`）。
 整理前の状態はタグ `pre-cleanup-2026-11-25`。
 
 ## 再開点
+
+**攻めと守り（ユーザー依頼 2026-12-11、設計契約 [docs/attack-defence-contract.md](docs/attack-defence-contract.md)）:** 作り直しは不要と判断し、既存の設計の上に D1（守りのカバー）・A1（ルック）・A2（commit の詰まりの解消）を足して事前登録の基準で判定した。**3 案とも不合格で、すべて既定オフ（`Pb2Config::app` に入っていない）。製品は変わっていない。**
+- D1（`defence_cover`）: 安全の行は合格。カバーが 1 レース約 1.2 回で D1-2（3 回以上）が不合格。原因は planner の遷移長（`l ≥ 2.5×(3.0+0.7v)`）が、ブレーキ点〜ヘアピン頂点の約 125 m より長く、頂点までにラインへ戻れないこと。
+- A1（`tow_look`）: ルック 1 レース中央値 2（基準 4）、並走 1.02 倍（基準 1.3）。A1-4 は、ユーザー承認で「動きの対応 80 %」だけに緩和。漏斗（not_in_tow・no_advantage）を動かさない設計。
+- A2（`a2_gap_law`・`a2_dive_run`）: 量の確認で並走が増えず不採用。止まる段は `insufficient_run`（残り時間が短い）。
+- ユーザー決定（2026-12-11）: ここで終了。残る道（planner の遷移長の見直し、ブレーキ区間のライン選びとしての守り、複数コーナーの組み立て）は、どれも新しい Opus の契約が必要。
+- 計測の道具: `crates/sim-session/examples/battle_attr.rs`（`battle_attr from to [end_s]`、環境変数 `DEFENCE`・`TOWLOOK`・`A2_GAP_LAW`・`A2_DIVE_RUN`・`EVENTS`・`REFUSALS`・`TRACE`）。結果は `target/attack-defence/`（未コミット）。コミット: 42353500、a3849294、e8bac2e6、21e24af1。
 
 **ユーザー依頼「1〜4」（2026-12-09）:**
 - 周回数の修正（1535f293）: スタート直後のライン通過は周回に数えない。`GRID_LINE_CROSSINGS`、UE の `RacingLaps()`。
