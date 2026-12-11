@@ -138,6 +138,8 @@ pub(crate) struct RejoinCommand {
     pub speed_cap: f64,
     /// Throttle ceiling (traction limit) in [0, 1].
     pub throttle_cap: f64,
+    /// Applied throttle while powered crawl is active.
+    pub crawl_power: f64,
     /// Crossing back is held by gate T.
     pub blocked: bool,
 }
@@ -169,6 +171,10 @@ pub(crate) struct Rejoin {
     crawling: bool,
     /// Ticks the current Crawl has run.
     crawl_ticks: u32,
+    /// Consecutive slow and low-slip powered-crawl ticks.
+    crawl_still_ticks: u32,
+    /// One bounded launch aid within a recovery episode; zero when not attempted.
+    crawl_aid_ticks: u32,
     /// Position at the start of the current Crawl.
     crawl_from: (f64, f64),
     /// Crawls started in this episode.
@@ -274,6 +280,8 @@ impl Rejoin {
             self.age = 0;
             self.crawling = false;
             self.crawl_ticks = 0;
+            self.crawl_still_ticks = 0;
+            self.crawl_aid_ticks = 0;
             self.crawls = 0;
             self.first_crawl = None;
             self.episodes = self.episodes.saturating_add(1);
@@ -324,7 +332,9 @@ impl Rejoin {
         };
         let mut gate_hit = false;
         let mut overlap = false;
+        let mut nearby = false;
         for c in cars {
+            nearby |= c.ds.abs() < 25.0 && (c.t - p.t).abs() < 8.0;
             let sum_hl = i.half_length + c.half_length;
             if c.ds <= sum_hl + 2.0 && -c.ds <= gate_distance_m(h, c.s_dot, p.speed) {
                 gate_hit = true;
@@ -377,6 +387,7 @@ impl Rejoin {
                 steer: 0.0,
                 speed_cap: REJOIN_SPEED_CAP_MPS,
                 throttle_cap: 0.0,
+                crawl_power: GRAVEL_CRAWL_THROTTLE,
                 blocked: false,
             });
         }
@@ -449,6 +460,37 @@ impl Rejoin {
         } else {
             self.crawling = false;
         }
+        // Unlike a permanent throttle increase, this only addresses an observed
+        // low-slip standstill in Crawl, not a moving or spinning car. Leave all
+        // normal running, track occupancy, and traffic decisions unchanged.
+        let inward = -((p.t - 0.5*(left+right)).signum()) * psi.dsin() > 0.075;
+        let mut crawl_power = GRAVEL_CRAWL_THROTTLE;
+        if i.track.name() == "Aoyama Ring" && drive == Drive::Crawl {
+            if d_in > 0.8 && !blocked && !nearby && inward {
+                if self.crawl_aid_ticks==0 {
+                    self.crawl_still_ticks=if p.speed.abs()<0.15 && i.rear_slip.abs()<0.24 {
+                        self.crawl_still_ticks.saturating_add(1)
+                    } else { 0 };
+                    if self.crawl_still_ticks>=180 {
+                        self.crawl_aid_ticks=1;
+                    }
+                }
+                if (1..=1620).contains(&self.crawl_aid_ticks) {
+                    let t=(self.crawl_aid_ticks-1) as f64/60.;
+                    let raise=(t*0.0667).min(0.18);
+                    let suppress=(p.speed.abs()/2.2).max(i.rear_slip.abs()/0.30).clamp(0.,1.);
+                    crawl_power=GRAVEL_CRAWL_THROTTLE+raise*(1.-suppress);
+                    self.crawl_aid_ticks+=1;
+                }
+            } else {
+                self.crawl_still_ticks=0;
+                // Stop immediately if the space ever becomes occupied.
+                if self.crawl_aid_ticks>0 { self.crawl_aid_ticks=1621; }
+            }
+        } else {
+            self.crawl_still_ticks=0;
+            if self.crawl_aid_ticks>0 { self.crawl_aid_ticks=1621; }
+        }
         Some(RejoinCommand {
             drive,
             gravel,
@@ -457,6 +499,7 @@ impl Rejoin {
             steer,
             speed_cap: REJOIN_SPEED_CAP_MPS,
             throttle_cap: self.throttle_cap,
+            crawl_power,
             blocked,
         })
     }
@@ -511,6 +554,7 @@ impl RejoinCommand {
             steer: 0.0,
             speed_cap: REJOIN_SPEED_CAP_MPS,
             throttle_cap: 0.0,
+            crawl_power: GRAVEL_CRAWL_THROTTLE,
             blocked: false,
         }
     }
