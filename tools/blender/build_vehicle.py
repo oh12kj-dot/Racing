@@ -1772,38 +1772,83 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
             add(part, material, color, surface_panel(
                 outline, lambda u, v: project(u, v, 0.002 + 0.007 * (1 - radial_q(outline, c, (u, v)) ** 2))))
 
-    def raised_lamp(prefix, outline, project, floor, bars, bar, cover):
-        """A lamp unit mounted ON the bodywork: sloped moulded frame, recessed floor, LED cells, domed lens."""
-        c = centroid(outline)
-        outer = shrink(outline, 1.10, c)
-        inner = shrink(outline, 0.95, c)
-        rim_top, floor_d = 0.010, 0.004
-        add(f"{prefix}_bezels", "M_Carbon", carbon, fascia_bezel(outer, outline, project, -0.004, rim_top))
-        add(f"{prefix}_bezels", "M_Carbon", carbon, fascia_bezel(outline, inner, project, rim_top, floor_d + 0.002))
-        add(*floor, surface_panel(inner, lambda u, v: project(u, v, floor_d)))
+    lamp_seat_cache = {}
+
+    def lamp_project(side):
+        # Use the FINAL body, including painted/black fascia material changes.
+        # Never let a wraparound lens fall back to an idealised floating plane.
+        def project(u, v, d):
+            _, y, z = body_point(tail, side * u, v)
+            key = (round(y,7), round(z,7))
+            if key not in lamp_seat_cache:
+                hit, _, _, _ = body_skin.ray_cast(Vector((tail-.48,-z,y)), Vector((1,0,0)), 1.23)
+                if hit is None:
+                    raise ValueError(f"{exterior} unsupported tail lamp at {u:.4f}, {v:.4f}")
+                lamp_seat_cache[key] = hit.x
+            return lamp_seat_cache[key]-d,y,z
+        return project
+
+    def lamp_skin(poly, project, lift, subdivisions=4):
+        # Fill the actual (potentially concave) lens outline. Subdivide its
+        # triangles BEFORE projection so long chords cannot bridge the body.
+        vertices,faces,lookup=[],[],{}
+        def vertex(q):
+            k=tuple(round(x,9) for x in q)
+            if k not in lookup:
+                lookup[k]=len(vertices)
+                vertices.append(real_to_blender(*project(*q,lift(*q))))
+            return lookup[k]
+        def split(a,b,c,level):
+            if not level:
+                inds=tuple(vertex(q) for q in (a,b,c))
+                if len(set(inds))==3:faces.append(inds)
+                return
+            ab=tuple((x+y)*.5 for x,y in zip(a,b))
+            bc=tuple((x+y)*.5 for x,y in zip(b,c))
+            ca=tuple((x+y)*.5 for x,y in zip(c,a))
+            for triple in ((a,ab,ca),(ab,b,bc),(ca,bc,c),(ab,bc,ca)):
+                split(*triple,level-1)
+        for tri in tessellate_polygon([[Vector((*q,0.0)) for q in poly]]):
+            points=[poly[q] if isinstance(q,int) else tuple(q[:2]) for q in tri]
+            split(*points,subdivisions)
+        return vertices,faces
+
+    def mounted_lamp(prefix, outline, project, floor, bars, bar, cover):
+        # The black seat crosses the paint plane and meets the glazing at
+        # the same outline. No trim layer floats above the body.
+        c=centroid(outline)
+        outer=shrink(outline,1.018,c)
+        seats=(shrink(outline,1.029,c), outer, outline, shrink(outline,.988,c))
+        for p,q,d0,d1 in zip(seats,seats[1:],(-.009,-.002,.003),(-.002,.003,.004)):
+            add(f"{prefix}_bezels","M_Carbon",carbon,fascia_bezel(p,q,project,d0,d1))
+        add(*floor,lamp_skin(outline,project,lambda u,v:.0018))
+        # The light signatures keep their model-specific curves, but nothing
+        # can extend past the actual cover, including concave corner notches.
+        footprint=shrink(outline,.957,c)
+        cap=[tuple(t) for t in tessellate_polygon([[Vector((*q,0.0)) for q in footprint]])]
         for poly in bars:
-            points=shrink(poly,.975)
-            if exterior=="mesa":
-                limit=inner
-                direction=1 if sum(a*d-b*c for (a,b),(c,d) in zip(limit,limit[1:]+limit[:1]))>0 else -1
-                for (a,b),(ex,ey) in zip(limit,limit[1:]+limit[:1]):
+            for inds in cap:
+                tri=[footprint[i] if isinstance(i,int) else tuple(i[:2]) for i in inds]
+                a,b,c0=tri
+                winding=1 if (b[0]-a[0])*(c0[1]-a[1])-(b[1]-a[1])*(c0[0]-a[0])>0 else -1
+                points=shrink(poly,.974)
+                for p,q in zip(tri,tri[1:]+tri[:1]):
+                    def cross(u):
+                        return winding*((q[0]-p[0])*(u[1]-p[1])-(q[1]-p[1])*(u[0]-p[0]))
                     if len(points)<3:break
-                    clipped=[]
-                    def S(q):return direction*((ex-a)*(q[1]-b)-(ey-b)*(q[0]-a))
-                    for p,q in zip(points,points[1:]+points[:1]):
-                        x,y=S(p),S(q)
-                        if x>=0:clipped.append(p)
-                        if (x>=0)!=(y>=0):
-                            f=x/(x-y)
-                            clipped.append(tuple(u+(v-u)*f for u,v in zip(p,q)))
-                    points=clipped
-                if len(points)>=3:
-                    add(*bar,surface_panel(points,lambda u,v:project(u,v,.0088)))
-            else:
-                for geometry in prism(points, project, floor_d, floor_d + 0.004):add(*bar,geometry)
-        part, material, color = cover
-        add(part, material, color, surface_panel(
-            inner, lambda u, v: project(u, v, 0.012 + 0.003 * (1 - radial_q(inner, c, (u, v)) ** 2))))
+                    cut=[]
+                    for u,v in zip(points,points[1:]+points[:1]):
+                        du,dv=cross(u),cross(v)
+                        if du>=0:cut.append(u)
+                        if (du>=0)!=(dv>=0):
+                            t=du/(du-dv)
+                            cut.append(tuple(x+(y-x)*t for x,y in zip(u,v)))
+                    points=cut
+                area=abs(sum(a*d-b*c1 for (a,b),(c1,d) in zip(points,points[1:]+points[:1])))*.5
+                if len(points)>=3 and area>1e-7:
+                    add(*bar,lamp_skin(points,project,lambda u,v:.0034,2))
+        add(*cover,lamp_skin(outline,project,
+            lambda u,v:.005+.0013*(1-radial_q(outline,c,(u,v))**2)))
 
     def front_project(side):
         def project(u, v, d):
@@ -2080,7 +2125,7 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
             segments = [[(u+.019,.819),(u+.047,.823),(u+.038,.878),(u+.052,.928),
                          (u+.025,.927),(u,.879)] for u in (.541,.648,.753)]
             lens_poly = rounded_loop([(.470,.744),(.879,.767),(.927,.835),(.893,.974),(.460,.963)],.18)
-            raised_lamp("rear_lamp_housings",lens_poly,rear_project(side),rear_floor,segments,rear_bar,rear_cover)
+            mounted_lamp("rear_lamp_housings",lens_poly,lamp_project(side),rear_floor,segments,rear_bar,rear_cover)
         elif exterior == "ion":
             lamp = [(.49,.773),(.57,.812),(.80,.909),(.956,.932),(.91,.825),(.79,.764),(.60,.727)]
             project = front_project(side)
@@ -2090,11 +2135,11 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
                           [y_led],head_bar,discs=[((.637,.774),.014),((.748,.813),.014)],
                           barrel=head_barrel,cover=head_cover)
             trim_ring("headlamp_housings",nose,side,lamp)
-            lens_poly = [(.29,.833),(.675,.858),(.828,.900),(.918,.960),(.959,.894),(.950,.789),
+            lens_poly = [(.29,.833),(.675,.858),(.828,.900),(.911,.950),(.945,.892),(.943,.798),
                          (.890,.769),(.792,.827),(.679,.835),(.30,.805)]
-            led = [(.313,.830),(.691,.858),(.818,.888),(.892,.940),(.920,.937),(.934,.879),
+            led = [(.313,.830),(.691,.858),(.818,.888),(.892,.940),(.914,.931),(.927,.877),
                    (.928,.790),(.894,.787),(.893,.868),(.798,.864),(.694,.837),(.315,.813)]
-            raised_lamp("rear_lamp_housings",lens_poly,rear_project(side),rear_floor,[led],rear_bar,rear_cover)
+            mounted_lamp("rear_lamp_housings",lens_poly,lamp_project(side),rear_floor,[led],rear_bar,rear_cover)
         elif variant == "crest":
             lamp = CREST_HEAD
             # Inboard return and long upper LED line in the tapered AMG-type lens.
@@ -2106,8 +2151,8 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
                           barrel=head_barrel,cover=head_cover)
             trim_ring("headlamp_housings", nose, side, lamp)
             rear_lens = [(0.40, 0.77), (0.86, 0.79), (0.94, 0.87), (0.93, 0.96), (0.40, 0.91)]
-            raised_lamp("rear_lamp_housings", rear_lens, rear_project(side), rear_floor,
-                        cells(rear_light, 9), rear_bar, rear_cover)
+            mounted_lamp("rear_lamp_housings", rear_lens, lamp_project(side), rear_floor,
+                        cells([(.424,.814),(.863,.835),(.906,.882),(.884,.930),(.421,.891)], 9), rear_bar, rear_cover)
         else:
             if variant == "flare":
                 lamp = [(.708+.112*math.cos(i*math.tau/36), .505+.115*math.sin(i*math.tau/36))
@@ -2157,7 +2202,7 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
                           (.907,.905),(.845,.930),(.50,.909),(-.50,.909),(-.845,.930),(-.907,.905)]
                     emit=[(-.861,.866),(-.485,.868),(.485,.868),(.861,.866),(.86,.888),
                           (.485,.884),(-.485,.884),(-.86,.888)]
-                    raised_lamp("rear_lamp_housings",full,rear_project(1),rear_floor,[emit],rear_bar,rear_cover)
+                    mounted_lamp("rear_lamp_housings",full,lamp_project(1),rear_floor,[emit],rear_bar,rear_cover)
             else:
                 rear_lens=[(.398,.838),(.679,.810),(.861,.826),(.943,.878),(.932,.960),(.889,.976),
                            (.807,.931),(.66,.921),(.394,.914)]
@@ -2165,7 +2210,7 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
                     [(.44,.889),(.72,.876),(.85,.882),(.905,.938),(.907,.952),(.868,.923),(.737,.905),(.439,.906)],
                     [(.51,.851),(.72,.840),(.84,.854),(.89,.902),(.874,.909),(.827,.875),(.709,.864),(.509,.870)],
                 ]
-                raised_lamp("rear_lamp_housings",rear_lens,rear_project(side),rear_floor,rear_emitters,rear_bar,rear_cover)
+                mounted_lamp("rear_lamp_housings",rear_lens,lamp_project(side),rear_floor,rear_emitters,rear_bar,rear_cover)
         # Side vent's rolled exterior is now part of the painted door.
         # Match its liner and inset vanes to the same rounded outline.
         def side_vent_project(x,y,depth):

@@ -9,10 +9,10 @@ level=u.get_editor_subsystem(u.LevelEditorSubsystem)
 families=("crest","flare","ridge","mesa","ion")
 prefixes=("main_grille_","front_brake_duct_","bonnet_extractors_","fender_vents_","rear_wheel_duct_","side_duct_","mesa_lower_grille_","headlamp_","rear_lamp_","rear_valence","rear_finish_","rear_diffuser")
 def managed(k):
-    return k in {"body","glass","cabin_sill_join","mirror_caps","mirror_glass","mirror_stems","roll_cage","rear_wing","rear_wing_stays","exhaust_surrounds","exhaust_outlets","exhaust_recess_trim","grille_vanes","intakes","intakes_bezels","fender_vents","side_scoop_bezels","side_scoops"} or k.startswith(prefixes)
+    return k in {"body","glass","cabin_sill_join","mirror_caps","mirror_glass","mirror_stems","roll_cage","rear_wing","rear_wing_stays","exhaust_surrounds","exhaust_outlets","exhaust_recess_trim","rear_lamps","grille_vanes","intakes","intakes_bezels","fender_vents","side_scoop_bezels","side_scoops"} or k.startswith(prefixes)
 def import_glb(name):
     t=u.AssetImportTask(); t.filename=str(d/f"gt_grid_{name}.glb")
-    t.destination_path="/Game/GT3FinishedApertures"
+    t.destination_path="/Game/GT3SeatedTailLamps"
     t.automated=True; t.save=True; t.replace_existing=True
     u.AssetToolsHelpers.get_asset_tools().import_asset_tasks([t])
     arr=[lib.load_asset(p) for p in t.imported_object_paths]
@@ -24,7 +24,8 @@ def import_glb(name):
     # Keep the exported lip geometry on critical parts. The automatic Nanite
     # import can simplify thin clipped fans and independent returns differently.
     for key in ("body","exhaust_surrounds","exhaust_outlets","exhaust_recess_trim",
-                "side_duct_walls","side_duct_core"):
+                "side_duct_walls","side_duct_core","rear_lamp_housings",
+                "rear_lamp_housings_bezels","rear_lamp_covers","rear_lamps"):
         if key not in meshes:
             continue
         asset=meshes[key]
@@ -38,7 +39,7 @@ def import_glb(name):
     canopy.set_editor_property("allow_cpu_access",True)
     lib.save_loaded_asset(canopy,only_if_is_dirty=False)
     # A true opening contains separate mouth, return and downstream core parts.
-    required={"body","main_grille_walls","main_grille_core","main_grille_fins",
+    required={"body","rear_lamps","rear_lamp_housings","rear_lamp_housings_bezels","rear_lamp_covers","main_grille_walls","main_grille_core","main_grille_fins",
         "front_brake_duct_walls","front_brake_duct_core","front_brake_duct_fins",
         "bonnet_extractors_walls","bonnet_extractors_core",
         "fender_vents_walls","fender_vents_core"}
