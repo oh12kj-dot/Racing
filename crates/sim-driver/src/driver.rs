@@ -295,6 +295,7 @@ pub struct Driver {
     start_yield_crossing: bool,
     /// D1: the defender's cover (mode 0 off, bitwise).
     defence: crate::defence::Defence,
+    look: crate::look::Look,
     /// APP1 fix S4: the start, from the first update with the switch on.
     start_phase: Option<StartPhase>,
     /// Telemetry only (APP1 S3 D1): `(wanted t, clamped t, final target offset)` of the side
@@ -492,6 +493,7 @@ impl Driver {
             start_lanes: false,
             start_yield_crossing: false,
             defence: crate::defence::Defence::default(),
+            look: crate::look::Look::default(),
             start_phase: None,
             diag_side: (0.0, 0.0, 0.0),
             diag_yield: (0, None),
@@ -1190,6 +1192,7 @@ impl Driver {
             gap_speeds: self.planner.gap_speeds(),
             held_up_speeds: self.planner.held_up_speeds(),
             opp_bound: self.opp_bound,
+            law_h: if law_kind != 0 { law.h } else { 0.0 },
             cd_mult: obs.own_aero_wake.cd_mult,
             opponent_laps_down: &lead_lapped,
             attack: (self.attack_commits_enabled || self.engagement.needs_return()).then_some(
@@ -1343,6 +1346,47 @@ impl Driver {
         } else {
             None
         };
+        // A1: the follower's look (mode 0: nothing runs).
+        let look_target = if self.look_mode_on() {
+            let blocked = intent.avoidance.is_some()
+                || self.yielding.is_active()
+                || pit_cmd.is_some()
+                || retire.is_some()
+                || near_hazard.is_some_and(|h| h.yellow)
+                || self.engagement.belief().is_some_and(|b| b.phase.in_attack())
+                || self.engagement.needs_return()
+                || self.rejoin.active()
+                || !view.is_complete();
+            let cars: Vec<crate::perception::PerceivedCar> = view.relative_cars(obs.track).collect();
+            let pressure_opponent = self
+                .engagement
+                .belief()
+                .filter(|b| b.phase == crate::engagement::EngagementPhase::Pressure)
+                .map(|b| b.opponent);
+            self.look.step(&crate::look::LookInput {
+                tick: obs.sim_tick,
+                track: obs.track,
+                trajectory: obs.trajectory,
+                corridor: obs.corridor,
+                profile: obs.speed_profile,
+                s: perceived.s,
+                t: perceived.t,
+                v: perceived.speed,
+                dt: crate::SIM_DT,
+                ego_half_length: obs.ego_half_length,
+                ego_half_width: obs.ego_half_width,
+                overtaking_skill: self.model.overtaking_skill,
+                reaction_time: self.model.reaction_time,
+                envelope,
+                pressure_opponent,
+                blocked,
+                cars: &cars,
+                apex_end: self.engagement.setup_apex_end(),
+            })
+        } else {
+            None
+        };
+        let defence_target = defence_target.or(look_target);
         // 調停（R8）: Avoidance > BlueFlag > Engagement > (Defence) > Scenario。いずれも非活性なら
         // `obs.target_offset_m` がそのまま通る（原則 1 適合・AI 出力の直接操作ではない）。
         let (target_offset, target_owner) = arbitrate_lateral(
@@ -2354,6 +2398,36 @@ impl Driver {
     /// record only, 2 on.
     pub fn set_defence_cover(&mut self, mode: u8) {
         self.defence.set_mode(mode);
+    }
+
+    /// A1 (`docs/attack-defence-contract.md`): the follower's look. 0 off (bitwise), 1 evaluate and record
+    /// only, 2 on.
+    pub fn set_tow_look(&mut self, mode: u8) {
+        self.look.set_mode(mode);
+    }
+
+    fn look_mode_on(&self) -> bool {
+        self.look.mode() != 0
+    }
+
+    /// A1 telemetry: counters and look events of this driver.
+    pub fn look_counters(&self) -> &crate::look::LookCounters {
+        &self.look.counters
+    }
+
+    /// A2-1 (`docs/attack-defence-contract.md`): the commit gap limit follows the law in force. Default off.
+    pub fn set_a2_gap_law(&mut self, on: bool) {
+        self.engagement.a2_gap_law = on;
+    }
+
+    /// A2-2 (`docs/attack-defence-contract.md`): dive-window commits skip the run check. Default off.
+    pub fn set_a2_dive_run(&mut self, on: bool) {
+        self.engagement.a2_dive_run = on;
+    }
+
+    /// A2 attribution telemetry: the commit refusals of this driver (read-only).
+    pub fn commit_refusals(&self) -> &[crate::engagement::CommitRefusal] {
+        &self.engagement.refusals
     }
 
     /// D1 telemetry: counters and cover events of this driver.

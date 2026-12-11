@@ -28,6 +28,7 @@ mod controller;
 mod dash;
 mod decision;
 mod defence;
+mod look;
 mod dive_limits;
 mod driver;
 mod engagement;
@@ -55,6 +56,7 @@ mod yielding;
 pub use blue_flag::{BlueFlagReason, BlueFlagSignal, BlueFlagStatus};
 pub use controller::Controller;
 pub use dash::DashReading;
+pub use look::{LookCounters, LookEvent, T_LOOK_HOLD_S};
 pub use defence::{CoverEvent, CoverSample, DefenceCounters, COVER_DRIFT_BIAS_APEX_M, COVER_DRIFT_BIAS_MEET_M, COVER_DRIFT_SIGMA_APEX_M, COVER_DRIFT_SIGMA_MEET_M, COVER_KEEP_OVERLAP_M, COVER_MAX_M};
 pub use decision::{AvoidanceRequest, Decision, DriverIntent, DriverMode, HazardContext};
 pub use ownership::heavy_measure_end;
@@ -62,7 +64,7 @@ pub use dive_limits::{heavy_braking_zones, DiveLimits, HeavyZone, DIVE_FACTOR_DE
 pub use driver::{Driver, DriverObservation};
 pub use engagement::{
     attack_dwell_ticks, AttackKind, AttackOptions, EngagementBelief, EngagementCounters,
-    EngagementPhase, EngagementRole, EngagementStatus, HeldUpWindow, OwnPhase, ASSESS_MIN_DWELL_TICKS,
+    CommitRefusal, EngagementPhase, EngagementRole, EngagementStatus, HeldUpWindow, OwnPhase, ASSESS_MIN_DWELL_TICKS,
     ASSESS_PERSIST_TICKS, CLOSING_WINDOW_TICKS, CORNER_WINDOW_TICKS, FOLLOW_MIN_TICKS,
     OPPONENT_RANGE_M, PRESSURE_CALM_TICKS, PRESSURE_ENTER_FRACTION, PRESSURE_EXIT_FRACTION,
 };

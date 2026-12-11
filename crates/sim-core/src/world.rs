@@ -324,6 +324,14 @@ pub struct World {
     overlap_track: bool,
     /// D1: see [`World::set_defence_cover`].
     defence_cover: u8,
+    /// A1: see [`World::set_tow_look`].
+    tow_look: u8,
+    /// A2-1: see [`World::set_a2_gap_law`].
+    a2_gap_law: bool,
+    /// A2-2: see [`World::set_a2_dive_run`].
+    a2_dive_run: bool,
+    /// Contract OV1: see [`World::set_overlap_track`].
+    overlap_track: bool,
     /// Contract AF1: see [`World::set_abort_feasible`].
     abort_feasible: bool,
     /// Consumables (tyre heat/wear, fuel; Phase 6A). `None` (default) leaves the World
@@ -450,6 +458,10 @@ impl World {
             brake_with_lead: false,
             setup_apex_end: false,
             setup_lead_relative: false,
+            defence_cover: 0,
+            tow_look: 0,
+            a2_gap_law: false,
+            a2_dive_run: false,
             brake_with_lead: false,
             setup_apex_end: false,
             defence_cover: 0,
@@ -1097,6 +1109,41 @@ impl World {
 
     /// Contract F2-T3' (`docs/overtaking-v3-realistic.md`): the set-up pull-out is against the lead's
     /// lateral position. Default off (bitwise); applies to existing and later drivers.
+    /// D1 (`docs/attack-defence-contract.md`): the defender's cover to the inside. 0 off (bitwise),
+    /// 1 evaluate and record only, 2 on. Applies to existing and later drivers.
+    pub fn set_defence_cover(&mut self, mode: u8) {
+        self.defence_cover = mode;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_defence_cover(mode);
+        }
+    }
+
+    /// A2-1 (`docs/attack-defence-contract.md`): the commit gap limit follows the gap law in force. Default off
+    /// (bitwise). Applies to existing and later drivers.
+    pub fn set_a2_gap_law(&mut self, on: bool) {
+        self.a2_gap_law = on;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_a2_gap_law(on);
+        }
+    }
+
+    /// A2-2 (`docs/attack-defence-contract.md`): dive-window commits skip the run check. Default off (bitwise).
+    pub fn set_a2_dive_run(&mut self, on: bool) {
+        self.a2_dive_run = on;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_a2_dive_run(on);
+        }
+    }
+
+    /// A1 (`docs/attack-defence-contract.md`): the follower's look. 0 off (bitwise), 1 evaluate and record
+    /// only, 2 on. Applies to existing and later drivers.
+    pub fn set_tow_look(&mut self, mode: u8) {
+        self.tow_look = mode;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_tow_look(mode);
+        }
+    }
+
     pub fn set_setup_lead_relative(&mut self, on: bool) {
         self.setup_lead_relative = on;
         for d in self.drivers.iter_mut().flatten() {
@@ -1490,6 +1537,18 @@ impl World {
         if self.line_tracking_enabled {
             if let Some(d) = driver.as_mut() {
                 d.set_handling(Some(handling_of(vehicle.params())));
+            }
+            if self.defence_cover != 0 {
+                d.set_defence_cover(self.defence_cover);
+            }
+            if self.tow_look != 0 {
+                d.set_tow_look(self.tow_look);
+            }
+            if self.a2_gap_law {
+                d.set_a2_gap_law(true);
+            }
+            if self.a2_dive_run {
+                d.set_a2_dive_run(true);
             }
             d.set_brake_with_lead(self.brake_with_lead);
             d.set_setup_apex_end(self.setup_apex_end);

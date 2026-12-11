@@ -650,6 +650,18 @@ impl Default for Pb2Config {
     /// D1 (`docs/attack-defence-contract.md`): the defender's cover, `World::set_defence_cover` (0 off, 1 evaluate
     /// only, 2 on). Off: bit-identical.
     pub defence_cover: u8,
+    /// A1 (`docs/attack-defence-contract.md`): the follower's look, `World::set_tow_look` (0 off, 1 evaluate only,
+    /// 2 on). Off: bit-identical.
+    pub tow_look: u8,
+    /// A2-1 (`docs/attack-defence-contract.md`): the commit gap limit follows the gap law, `World::set_a2_gap_law`.
+    /// Off: bit-identical.
+    pub a2_gap_law: bool,
+    /// A2-2 (`docs/attack-defence-contract.md`): dive-window commits skip the run check, `World::set_a2_dive_run`.
+    /// Off: bit-identical.
+    pub a2_dive_run: bool,
+}
+
+impl Default for Pb2Config {
     fn default() -> Self {
         Pb2Config {
             mixed: false,
@@ -676,6 +688,10 @@ impl Default for Pb2Config {
             start_lanes: false,
             incident_flags: false,
             start_yield_crossing: false,
+            defence_cover: 0,
+            tow_look: 0,
+            a2_gap_law: false,
+            a2_dive_run: false,
             seeded_field: false,
         }
     }
@@ -713,6 +729,10 @@ impl Pb2Config {
             real_grid: false,
             start_lanes: false,
             incident_flags: false,
+            defence_cover: 0,
+            tow_look: 0,
+            a2_gap_law: false,
+            a2_dive_run: false,
             start_yield_crossing: false,
             seeded_field: false,
         }
@@ -800,6 +820,18 @@ impl Pb2Config {
     }
 }
 
+        if self.defence_cover != 0 {
+            world.set_defence_cover(self.defence_cover);
+        }
+        if self.tow_look != 0 {
+            world.set_tow_look(self.tow_look);
+        }
+        if self.a2_gap_law {
+            world.set_a2_gap_law(true);
+        }
+        if self.a2_dive_run {
+            world.set_a2_dive_run(true);
+        }
 /// A completed pass, read from the engagement status (`decision == "pass_completed"`) exactly as
 /// the runner's `PB2_ATK_TRACE` prints its `ATK <tick> car <car> pass_completed opp <opp>` line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

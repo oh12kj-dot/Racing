@@ -177,6 +177,33 @@ pub struct EngagementBelief {
     pub phase_entered_at: u64,
 }
 
+/// A2 attribution telemetry (docs/attack-defence-contract.md 2.3): one commit refusal (read-only).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CommitRefusal {
+    /// Sim tick.
+    pub tick: u64,
+    /// The opponent.
+    pub opponent: u32,
+    /// Station [m] and speed [m/s] of the ego.
+    pub s: f64,
+    /// Speed [m/s].
+    pub v: f64,
+    /// 0 not in tow (the gap), 1 no measured advantage, 2 insufficient run.
+    pub kind: u8,
+    /// Bumper gap [m] and the pair gap `g_pair + TOW_MARGIN_M` [m].
+    pub gap: f64,
+    /// `g_pair + TOW_MARGIN_M` [m].
+    pub gap_limit: f64,
+    /// The measured drive `M` [m/s] (NEG_INFINITY when unknown) and the 0.5 s closing.
+    pub drive: f64,
+    /// `closing_05` [m/s] (NaN when unknown).
+    pub closing: f64,
+    /// Distance to the next braking point [m] (NaN when none) and whether in a dive window.
+    pub d_brake: f64,
+    /// Whether a dive window applies.
+    pub dive: bool,
+}
+
 /// Telemetry counters of the engagement machine.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EngagementCounters {
@@ -760,6 +787,8 @@ pub(crate) struct EngagementInput<'a> {
     /// (`v_P`/`v_S`/`v_G`): the minimum of the safety bound and the gap regulation was below
     /// `v_free` and came from the opponent.
     pub opp_bound: bool,
+    /// A2: the gap law's time gap `h` of this tick when the law follows the Pressure opponent (0 otherwise).
+    pub law_h: f64,
     /// The felt Cd multiplier of the ego's own car (the previous tick's `AeroWake`): 1.0 without
     /// a wake (Phase 5 A+B, A2).
     pub cd_mult: f64,
@@ -844,6 +873,12 @@ fn dive_inside_offset(
 
 /// The per-driver engagement state machine (attacker Assess, Pressure and attack).
 pub(crate) struct EngagementMachine {
+    /// A2-1 (`docs/attack-defence-contract.md`): the commit gap limit follows the law in force. Default off.
+    pub(crate) a2_gap_law: bool,
+    /// A2-2: a dive-window commit does not need the run to reach the overlap before the braking point (G2 decides).
+    pub(crate) a2_dive_run: bool,
+    /// A2 attribution telemetry: commit refusals (read-only, capped).
+    pub(crate) refusals: Vec<CommitRefusal>,
     /// `(lead id, tick the current Following run with it began)`.
     follow: Option<(u32, u64)>,
     belief: Option<EngagementBelief>,
@@ -999,6 +1034,9 @@ impl EngagementMachine {
             follow: None,
             belief: None,
             counters: EngagementCounters::default(),
+            a2_gap_law: false,
+            a2_dive_run: false,
+            refusals: Vec::new(),
             held_up: HeldUpWindow::new(),
             lost_since: None,
             calm_ticks: 0,
@@ -1840,6 +1878,26 @@ impl EngagementMachine {
     /// The commit (module documentation, §2.2 of the redesign). Enters Attack with the first
     /// side that passes every check; the lateral target is then the side's offset. A refusal is
     /// counted by its reason and does not start the dwell.
+    /// A2 attribution telemetry (read-only; changes nothing).
+    #[allow(clippy::too_many_arguments)]
+    fn note_refusal(&mut self, i: &EngagementInput<'_>, opp: &PerceivedCar, v: f64, kind: u8, gap: f64, gap_limit: f64, drive: f64, closing: f64, d_brake: Option<f64>, dive: bool) {
+        if self.refusals.len() < 60_000 {
+            self.refusals.push(CommitRefusal {
+                tick: i.tick,
+                opponent: opp.id,
+                s: i.track.wrap_s(i.perceived.s),
+                v,
+                kind,
+                gap,
+                gap_limit,
+                drive,
+                closing,
+                d_brake: d_brake.unwrap_or(f64::NAN),
+                dive,
+            });
+        }
+    }
+
     fn try_attack(&mut self, i: &EngagementInput<'_>, opp: &PerceivedCar, v: f64, dwell: u64) {
         let Some(env) = i.attack.as_ref() else {
             self.decision = "attack_disabled";
@@ -1886,13 +1944,16 @@ impl EngagementMachine {
         // (1) Close: the bumper gap in `(0, g_pair + 5 m]` with `g_pair = d0 + h_pair v`
         // (G2/G5).
         let gap = bumper_gap(opp, env.ego_half_length);
-        let g_pair = D0_M + pair_time_gap(env.risk) * v;
+        let h_pair = pair_time_gap(env.risk);
+        let h_commit = if self.a2_gap_law { h_pair.max(i.law_h) } else { h_pair };
+        let g_pair = D0_M + h_commit * v;
         if !(gap > 0.0 && gap <= g_pair + TOW_MARGIN_M) {
             self.decision = "commit_gap";
             self.counters.refused_not_in_tow = self.counters.refused_not_in_tow.saturating_add(1);
             return;
         }
         // (2) The measured drive `M = max(closing_05, A_str)` (the dive window adds `A_cor`); its
+            self.note_refusal(i, opp, v, 0, gap, g_pair + TOW_MARGIN_M, f64::NEG_INFINITY, f64::NAN, ahead.start, dive.is_some());
         // larger source is the label (a dive-window commit is always `Braking`).
         let closing_05 = self.closing_05();
         let a_str = self.a_str();
@@ -1913,6 +1974,7 @@ impl EngagementMachine {
             return;
         }
         // Overtaking v2 R2 (docs/overtaking-v2.md 6.16): with the live switch, commit only with an
+            self.note_refusal(i, opp, v, 1, gap, g_pair + TOW_MARGIN_M, drive, closing_05.unwrap_or(f64::NAN), ahead.start, dive.is_some());
         // actual run: the measured closing over 0.5 s at least `A_MIN_MPS`, and at that closing
         // the overlap reachable before the next braking point.
         if self.live_abort {
@@ -1922,13 +1984,15 @@ impl EngagementMachine {
             let t_avail = braking_ahead(i.track, i.speed_profile, i.track.wrap_s(i.perceived.s))
                 .start
                 .map_or(T_COMMIT_MIN_S, |d| (d / v.max(1.0)).max(T_COMMIT_MIN_S));
-            if run < A_MIN_MPS || gap + RUN_OVERLAP_M > run * t_avail {
+            let run_short = gap + RUN_OVERLAP_M > run * t_avail && !(self.a2_dive_run && dive.is_some());
+            if run < A_MIN_MPS || run_short {
                 self.decision = "insufficient_run";
                 self.counters.refused_no_advantage =
                     self.counters.refused_no_advantage.saturating_add(1);
                 return;
             }
         }
+                self.note_refusal(i, opp, v, 2, gap, g_pair + TOW_MARGIN_M, drive, closing_05.unwrap_or(f64::NAN), ahead.start, dive.is_some());
         // Overtaking v2 6.21 P: with the live switch a straight commit pulls out late, only with
         // the next braking point within `T_PULL_S`.
         if self.live_abort
