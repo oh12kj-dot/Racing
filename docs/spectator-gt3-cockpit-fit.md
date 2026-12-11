@@ -1,0 +1,9 @@
+# GT3 cockpit fit and reference geometry
+
+The three interiors are interpretations of official production racing-car photos, not CAD-matched replicas. Use published images to check visible contours and control placement, not to infer unseen millimetre dimensions or component function.
+
+- Crest: the [Mercedes-AMG GT3 cockpit](https://customerracing.mercedes-amg.com/en/mercedes-amg-gt3) has an open-upper steering wheel with shaped arms, and an oblong sloping carbon switch island with rotary controls and a guarded isolator.
+- Flare: the [Porsche 911 GT3 R cockpit](https://racing.porsche.com/cars/911-gt3-r-992) has a waisted carbon wheel centre, rotary switches with coloured rings, a rising backlit switch panel and a separate round air duct. Keep the floor electronics against the outer passenger sill.
+- Ridge: the [BMW M4 GT3 #46 cockpit](https://www.bmw-m.com/en/topics/magazine-article-pool/bmw-m4-gt3-rm-sothebys-auction.html) provides a visual reference for the squared wheel, four-column button stack and separate lower switches. BMW's [EVO overview](https://www.bmw-m.com/en/fastlane/motorsport/race-cars/bmw-m4-gt3-evo.html) is not a set of cockpit CAD dimensions.
+
+The tunnel terminates behind each control panel's own mounting plane. Paired local-space meshes prove toe-to-pedal separation under the shared rotation; boot versus heel rest is sampled at 25 angles per pedal. Rim against dash is a conservative longitudinal-axis plane check, independent of steering angle. Design intent permits contacts at brackets, hinge pins, seat mounts and intentional skins; these checks are not an exhaustive mechanical clash audit. The existing fitted roll cage is retained rather than doubled with overlaid forward stays. Source assets for all physical simulation, bodywork, course and audio remain byte-for-byte unchanged.

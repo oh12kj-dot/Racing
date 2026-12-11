@@ -1,0 +1,62 @@
+name: CI
+
+# Simulation Core の回帰検出が目的。UE5 / Blender のビルドは含まない
+# （専用ツールチェーンと手作業手順が必要なため、tools/ue_build/ 参照）。
+# ビット一致は同一マシン・同一バイナリでのみ保証される（PROJECT.md §7）ため、
+# ここでの digest 検証は「同一実行環境内での再現性」の確認に限る。
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # 週次: #[ignore] の長時間ゲートのうち、焼き込みツールを含まないものだけを実行する。
+    - cron: "0 3 * * 1"
+
+jobs:
+  test:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust 1.95.0 (pinned in rust-toolchain.toml)
+        uses: dtolnay/rust-toolchain@1.95.0
+        with:
+          components: rustfmt, clippy
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@v2
+      - name: Check TIMED list sync (tools/test-fast.py)
+        run: python3 -I tools/test-fast.py --check-timed
+      # sim-driver は凍結クレートのため対象外とする。既知の違反3件
+      # (driver.rs の sin、engagement.rs / hot_wide.rs の cos) は
+      # 凍結解除契約のもとで DetMath へ置換する課題として残す。
+      # sim-driver に依存するパッケージ (sim-core 等) も clippy が
+      # 依存側を lint するため、依存しないパッケージのみを対象にする。
+      - name: Clippy (disallowed transcendental methods, clippy.toml)
+        run: cargo clippy -p sim-math -p sim-track -p sim-vehicle -p sim-line -p sim-race --all-targets --release -- -A clippy::all -D clippy::disallowed_methods
+      - name: FFI header matches checked-in file
+        run: cargo test --release -p sim-ffi --test header
+      - name: Test suite (parallel runner)
+        run: python3 -I tools/test-fast.py
+
+  long-gates:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust 1.95.0 (pinned in rust-toolchain.toml)
+        uses: dtolnay/rust-toolchain@1.95.0
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@v2
+      # #[ignore] の長時間ゲート。bake_*（ソースを書き換えるツール）は
+      # --include-ignored では実行しないため、テスト名を明示指定する。
+      - name: Long-running gates (perf budget + 60 min race)
+        run: >
+          cargo test --release -p sim-core --test perf_budget -- --ignored --nocapture
+          t_perf_tick_budget_24_cars t_race_60min_no_nan_bounded_memory
+      - name: Long-running gates (grid spawn, 10 laps)
+        run: >
+          cargo test --release -p sim-core --test grid_spawn -- --ignored --nocapture
+          t_core_grid_b2_ten_laps_avoidance_enabled

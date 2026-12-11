@@ -19,7 +19,8 @@
 //! Reference: `docs/evidence/overtaking-v3/overtaking_proto.rs` `fn limit`.
 //!
 //! `cargo test --release -p sim-core --test bake_dive_limits -- --ignored --nocapture bake`
-//! (`BAKE_SPECS=0,1` selects specs, `BAKE_WRITE=0` prints only).
+//! (`BAKE_SPECS=0,1` selects specs; writing requires the explicit opt-in `BAKE_WRITE=1`,
+//! otherwise the result is printed only and `src/baked_dive_limits.rs` is unchanged).
 
 use sim_core::{dive_limits, line_hash, spec_hash, track_hash, tyre_hash, DriverModel, RacingLine, VehicleId, World};
 use sim_driver::{heavy_braking_zones, HeavyZone};
@@ -37,6 +38,11 @@ const BEYOND_TOL_M: f64 = 0.25;
 /// The time lost against `f = 1.00` that still counts as none [s].
 const TIME_TOL_S: f64 = 0.05;
 const AFTER_APEX_M: f64 = 300.0;
+
+/// Writing baked sources is opt-in only (`BAKE_WRITE=1`); the default is print-only.
+fn bake_write_enabled() -> bool {
+    std::env::var("BAKE_WRITE").is_ok_and(|v| v == "1")
+}
 
 fn track() -> Track {
     load_track(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/tracks/aoyama_ring.track.json"))
@@ -262,8 +268,9 @@ fn bake() {
             entries.iter().map(|e| format!("({}, {:.2})", e.0, e.1)).collect::<Vec<_>>().join(", ")
         );
     }
-    if std::env::var("BAKE_WRITE").is_ok_and(|v| v == "0") {
+    if !bake_write_enabled() {
         println!("{out}");
+        println!("BAKE_WRITE=1 not set: printed only, src/baked_dive_limits.rs unchanged");
         return;
     }
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/baked_dive_limits.rs");

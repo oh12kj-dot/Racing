@@ -219,6 +219,8 @@ pub enum BlueFlagInputError {
 pub struct World {
     blue_flags: Vec<Option<BlueFlagSignal>>,
     track: Track,
+    venue_walls: Option<crate::venue_wall::VenueWalls>,
+    venue_surfaces: Option<sim_track::venue_surface::VenueSurfaces>,
     vehicles: Vec<VehicleEntry>,
     /// `vehicles` と**並行**な Driver 列。AI を持たない車は `None`。
     /// 長さは常に `vehicles.len()` と一致する。
@@ -280,6 +282,7 @@ pub struct World {
     /// Overtaking v3 S3 (`docs/overtaking-v3-s3.md`): the attach functions use the baked time-optimal
     /// lines. Default `false`.
     optimal_lines_enabled: bool,
+    conservative_gt3_dives: bool,
     pressure_hold_enabled: bool,
     tyre_skill_enabled: bool,
     flat_out_straights_enabled: bool,
@@ -320,8 +323,6 @@ pub struct World {
     start_lanes: bool,
     /// APP1 fix Y1: see [`World::set_start_yield_crossing`].
     start_yield_crossing: bool,
-    /// Contract OV1: see [`World::set_overlap_track`].
-    overlap_track: bool,
     /// D1: see [`World::set_defence_cover`].
     defence_cover: u8,
     /// A1: see [`World::set_tow_look`].
@@ -334,8 +335,6 @@ pub struct World {
     overlap_track: bool,
     /// Contract AF1: see [`World::set_abort_feasible`].
     abort_feasible: bool,
-    /// Consumables (tyre heat/wear, fuel; Phase 6A). `None` (default) leaves the World
-    /// bitwise as before: no `VehicleInit`, no dash, no profile family.
     /// Contract BP1: see [`World::set_brake_with_lead`].
     brake_with_lead: bool,
     /// Contract F1: see [`World::set_setup_apex_end`].
@@ -386,6 +385,38 @@ pub struct World {
 }
 
 impl World {
+    /// Inputs actually held during the most recently completed simulation tick.
+    /// Includes starting-grid and race-control overrides. Empty before tick 1.
+    /// Observer only; no control or physics state is changed.
+    pub fn last_tick_inputs(&self) -> &[ControlInput] {
+        &self.input_buf
+    }
+    /// Read-only sample of the same car-to-car penalty contact used by physics.
+    /// Intended for offline diagnostics, not the simulation hot path.
+    #[doc(hidden)]
+    pub fn diagnostic_car_contact_force(&self, id: VehicleId) -> Option<f64> {
+        self.vehicles.get(id.0)?;
+        let forces = crate::contact::compute_external_forces(&self.track, &self.vehicles, &self.withdrawn);
+        Some(forces[id.0].iter().map(|w| w.force.length()).sum())
+    }
+
+    /// Enable experimental static venue walls with validated track-local source data.
+    /// Call only at initial setup. An absent source retains the legacy path.
+    pub fn configure_venue_walls(&mut self, json: Option<&str>) -> Result<(), String> {
+        let (walls, surfaces) = match json {
+            None => (None, None),
+            Some(text) => {
+                let spec = sim_track::venue::VenueSpec::from_json(text).map_err(|e| e.to_string())?;
+                let strips = spec.bake(&self.track)?;
+                let surfaces = spec.bake_surfaces(&self.track)?;
+                (Some(crate::venue_wall::VenueWalls::new(&strips)), Some(surfaces))
+            }
+        };
+        self.venue_walls = walls;
+        self.venue_surfaces = surfaces;
+        Ok(())
+    }
+
     /// トラックを渡して空の世界を作る。
     pub fn new(track: Track) -> Self {
         World {
@@ -412,6 +443,7 @@ impl World {
             combined_slip: CombinedSlip::Scaled,
             line_tracking_enabled: false,
             optimal_lines_enabled: false,
+            conservative_gt3_dives: false,
             pressure_hold_enabled: true,
             tyre_skill_enabled: true,
             flat_out_straights_enabled: false,
@@ -436,8 +468,15 @@ impl World {
             follow_gap_fix: (false, false),
             start_lanes: false,
             start_yield_crossing: false,
+            defence_cover: 0,
+            tow_look: 0,
+            a2_gap_law: false,
+            a2_dive_run: false,
             overlap_track: false,
             abort_feasible: false,
+            brake_with_lead: false,
+            setup_apex_end: false,
+            setup_lead_relative: false,
             consumables: None,
             dash_held: Vec::new(),
             families: Vec::new(),
@@ -454,20 +493,11 @@ impl World {
             tick: 0,
             sim_tick: 0,
             step_pool: None,
+            venue_walls: None,
+            venue_surfaces: None,
         }
-            brake_with_lead: false,
-            setup_apex_end: false,
-            setup_lead_relative: false,
-            defence_cover: 0,
-            tow_look: 0,
-            a2_gap_law: false,
-            a2_dive_run: false,
-            brake_with_lead: false,
-            setup_apex_end: false,
-            defence_cover: 0,
     }
 
-            brake_with_lead: false,
     /// Runs the per-car phases of each step (the Driver phase and every car's vehicle step and
     /// projection) on `pool`; `None` restores the serial loops. Speed only: the result is
     /// bit-identical (`docs/sim-speedup.md` section 9). Contact, wake and everything that
@@ -555,6 +585,21 @@ impl World {
         } else {
             RacingLine::generate(&self.track, p, step_m)
         }
+    }
+
+    /// Attach the accepted Aoyama route, with separately calculated speed profiles and
+    /// conservative measured-limit policy (1.0) for the new spectator field.
+    pub fn attach_spectator_gt3_lines(&mut self, specs: &[VehicleParams], step_m: f64) -> Result<(), String> {
+        let reference = crate::variants::variant_params(0);
+        let mut lines = specs.iter().map(|p| RacingLine::from_baked_geometry(&self.track, &reference, p, step_m))
+            .collect::<Result<Vec<_>,_>>()?.into_iter();
+        self.attach_racing_line(lines.next().ok_or("empty spectator GT3 field")?);
+        self.spec_lines.clear();
+        for (p, line) in specs.iter().skip(1).zip(lines) {
+            self.attach_spec_racing_line(&p.name, line);
+        }
+        self.conservative_gt3_dives = true;
+        Ok(())
     }
 
     /// Like [`World::attach_variant_racing_lines`] for any set of specs: the first spec's line
@@ -892,6 +937,13 @@ impl World {
     /// A car without an entry (a hash mismatch) is recorded in [`World::dive_limit_errors`] and dives with
     /// 1.00 in every zone.
     fn install_dive_limits(&mut self, i: usize) {
+        if self.conservative_gt3_dives {
+            // Do not use the legacy model's baked bonus on a car with different brakes.
+            if let Some(Some(driver)) = self.drivers.get_mut(i) {
+                driver.set_dive_limits(sim_driver::DiveLimits::default());
+            }
+            return;
+        }
         if self.drivers.get(i).is_none_or(|d| d.is_none()) {
             return;
         }
@@ -1089,26 +1141,6 @@ impl World {
         }
     }
 
-    /// APP1 fix Y1 (`Driver::set_start_yield_crossing`). Default off (bitwise); set before the
-    /// first step (applies to existing and later drivers).
-    pub fn set_start_yield_crossing(&mut self, on: bool) {
-        self.start_yield_crossing = on;
-        for d in self.drivers.iter_mut().flatten() {
-            d.set_start_yield_crossing(on);
-        }
-    }
-
-    /// Contract AF1 (`docs/overtaking-v3-realistic.md`): the abort-feasible closing cap before a
-    /// committed Go. Default off (bitwise); applies to existing and later drivers.
-    pub fn set_abort_feasible(&mut self, on: bool) {
-        self.abort_feasible = on;
-        for d in self.drivers.iter_mut().flatten() {
-            d.set_abort_feasible(on);
-        }
-    }
-
-    /// Contract F2-T3' (`docs/overtaking-v3-realistic.md`): the set-up pull-out is against the lead's
-    /// lateral position. Default off (bitwise); applies to existing and later drivers.
     /// D1 (`docs/attack-defence-contract.md`): the defender's cover to the inside. 0 off (bitwise),
     /// 1 evaluate and record only, 2 on. Applies to existing and later drivers.
     pub fn set_defence_cover(&mut self, mode: u8) {
@@ -1144,31 +1176,33 @@ impl World {
         }
     }
 
-    pub fn set_setup_lead_relative(&mut self, on: bool) {
-        self.setup_lead_relative = on;
+    /// APP1 fix Y1 (`Driver::set_start_yield_crossing`). Default off (bitwise); set before the
+    /// first step (applies to existing and later drivers).
+    pub fn set_start_yield_crossing(&mut self, on: bool) {
+        self.start_yield_crossing = on;
         for d in self.drivers.iter_mut().flatten() {
-    /// D1 (`docs/attack-defence-contract.md`): the defender's cover to the inside. 0 off (bitwise),
-    /// 1 evaluate and record only, 2 on. Applies to existing and later drivers.
-    pub fn set_defence_cover(&mut self, mode: u8) {
-        self.defence_cover = mode;
-        for d in self.drivers.iter_mut().flatten() {
-            d.set_defence_cover(mode);
+            d.set_start_yield_crossing(on);
         }
     }
 
+    /// Contract AF1 (`docs/overtaking-v3-realistic.md`): the abort-feasible closing cap before a
+    /// committed Go. Default off (bitwise); applies to existing and later drivers.
+    pub fn set_abort_feasible(&mut self, on: bool) {
+        self.abort_feasible = on;
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_abort_feasible(on);
+        }
+    }
+
+    /// Contract F2-T3' (`docs/overtaking-v3-realistic.md`): the set-up pull-out is against the lead's
+    /// lateral position. Default off (bitwise); applies to existing and later drivers.
+    pub fn set_setup_lead_relative(&mut self, on: bool) {
+        self.setup_lead_relative = on;
+        for d in self.drivers.iter_mut().flatten() {
             d.set_setup_lead_relative(on);
         }
     }
 
-    /// Contract OK2' (`docs/overtaking-v3-realistic.md`): in the attacker's ownership prediction,
-    /// (a') extrapolate the perceived lead over the perception delay, (b) pace 1.0. Default off
-    /// (bitwise); applies to existing and later drivers.
-    pub fn set_own_pred_fix(&mut self, extrap: bool, pace_one: bool) {
-        self.own_pred_fix = (extrap, pace_one);
-        for d in self.drivers.iter_mut().flatten() {
-            d.set_own_pred_fix(extrap, pace_one);
-        }
-    }
     /// Contract F1 (`docs/overtaking-v3-realistic.md`): the set-up's heavy-zone drop is measured to the
     /// zone's apex. Default off (bitwise); applies to existing and later drivers.
     pub fn set_setup_apex_end(&mut self, on: bool) {
@@ -1187,18 +1221,27 @@ impl World {
         }
     }
 
-
-    /// Telemetry only: the give-up counterfactual of the ownership prediction. Default off;
-    /// applies to existing and later drivers.
-    /// Contract BP1 (`docs/overtaking-v3-realistic.md`): no out-braking before a Go. Default off
-    /// (bitwise); applies to existing and later drivers.
-    pub fn set_brake_with_lead(&mut self, on: bool) {
-        self.brake_with_lead = on;
+    /// Contract OV1 (`docs/overtaking-v3-realistic.md`): the hard speed bound at the pedals and the
+    /// overlap exit on a lateral threat. Default off (bitwise); applies to existing and later drivers.
+    pub fn set_overlap_track(&mut self, on: bool) {
+        self.overlap_track = on;
         for d in self.drivers.iter_mut().flatten() {
-            d.set_brake_with_lead(on);
+            d.set_overlap_track(on);
         }
     }
 
+    /// Contract OK2' (`docs/overtaking-v3-realistic.md`): in the attacker's ownership prediction,
+    /// (a') extrapolate the perceived lead over the perception delay, (b) pace 1.0. Default off
+    /// (bitwise); applies to existing and later drivers.
+    pub fn set_own_pred_fix(&mut self, extrap: bool, pace_one: bool) {
+        self.own_pred_fix = (extrap, pace_one);
+        for d in self.drivers.iter_mut().flatten() {
+            d.set_own_pred_fix(extrap, pace_one);
+        }
+    }
+
+    /// Telemetry only: the give-up counterfactual of the ownership prediction. Default off;
+    /// applies to existing and later drivers.
     pub fn set_own_cf(&mut self, on: bool) {
         self.own_cf = on;
         for d in self.drivers.iter_mut().flatten() {
@@ -1527,17 +1570,6 @@ impl World {
             if self.start_yield_crossing {
                 d.set_start_yield_crossing(true);
             }
-            d.set_overlap_track(self.overlap_track);
-            d.set_abort_feasible(self.abort_feasible);
-        }
-        let mut vehicle = vehicle;
-        if self.combined_slip == CombinedSlip::Similarity {
-            vehicle.set_combined_slip(self.combined_slip);
-        }
-        if self.line_tracking_enabled {
-            if let Some(d) = driver.as_mut() {
-                d.set_handling(Some(handling_of(vehicle.params())));
-            }
             if self.defence_cover != 0 {
                 d.set_defence_cover(self.defence_cover);
             }
@@ -1550,27 +1582,32 @@ impl World {
             if self.a2_dive_run {
                 d.set_a2_dive_run(true);
             }
+            d.set_overlap_track(self.overlap_track);
+            d.set_abort_feasible(self.abort_feasible);
             d.set_brake_with_lead(self.brake_with_lead);
             d.set_setup_apex_end(self.setup_apex_end);
+            d.set_setup_lead_relative(self.setup_lead_relative);
+        }
+        let mut vehicle = vehicle;
+        if self.combined_slip == CombinedSlip::Similarity {
+            vehicle.set_combined_slip(self.combined_slip);
+        }
+        if self.line_tracking_enabled {
+            if let Some(d) = driver.as_mut() {
+                d.set_handling(Some(handling_of(vehicle.params())));
+            }
         }
         let id = VehicleId(self.vehicles.len());
         self.vehicles.push(VehicleEntry {
             vehicle,
             coord,
-            d.set_brake_with_lead(self.brake_with_lead);
-            d.set_setup_apex_end(self.setup_apex_end);
-            d.set_setup_lead_relative(self.setup_lead_relative);
             laps_completed: 0,
             last_crossing: LapCrossing::None,
-            if self.defence_cover != 0 {
-                d.set_defence_cover(self.defence_cover);
-            }
         });
         self.drivers.push(driver);
         self.car_line.push(None);
         self.car_family.push(None);
         self.car_pit_line.push(None);
-            d.set_brake_with_lead(self.brake_with_lead);
         self.pit_calls.push(None);
         self.withdrawn.push(false);
         self.tyre_fit.push((0, 0));
@@ -1610,8 +1647,13 @@ impl World {
             tick,
             withdrawn,
             step_pool,
+            venue_walls,
+            venue_surfaces,
             ..
         } = self;
+
+        let walls = venue_walls.as_ref().map(|walls| walls as &dyn sim_vehicle::contact::ChassisConstraint);
+        let surfaces = venue_surfaces.as_ref();
 
         // 車車間接触（TASK-3-7b）。前 tick 終了時点の位置・速度から今 tick 分を
         // まとめて計算する（`docs/phase-3-contact.md` §1・§5）。車が 1 台以下なら
@@ -1644,14 +1686,15 @@ impl World {
             pool.run_slots(vehicles, &|i, entry| {
                 let input = inputs.get(i).copied().unwrap_or_default();
                 let prev_s = entry.coord.s;
-                let mut ground = TrackGround::new(track);
+                let mut ground = TrackGround::with_surfaces(track, surfaces);
                 ground.set_hint(prev_s);
-                entry.vehicle.step_with_wake(
+                entry.vehicle.step_with_constraint(
                     &input,
                     &ground,
                     &external_forces[i],
                     wakes[i],
                     PHYSICS_DT,
+                    walls,
                 );
                 let new_coord = track.world_to_track(entry.vehicle.state().position, Some(prev_s));
                 entry.sync_track_position(track, new_coord, LAP_MAX_DS);
@@ -1660,7 +1703,7 @@ impl World {
             return;
         }
 
-        let mut ground = TrackGround::new(track);
+        let mut ground = TrackGround::with_surfaces(track, surfaces);
 
         for (i, entry) in vehicles.iter_mut().enumerate() {
             let input = inputs.get(i).copied().unwrap_or_default();
@@ -1668,12 +1711,13 @@ impl World {
             let prev_s = entry.coord.s;
             ground.set_hint(prev_s);
             crate::prof::time(crate::prof::Slot::VehicleStep, || {
-                entry.vehicle.step_with_wake(
+                entry.vehicle.step_with_constraint(
                     &input,
                     &ground,
                     &external_forces[i],
                     last_aero_wakes[i],
                     PHYSICS_DT,
+                    walls,
                 )
             });
 

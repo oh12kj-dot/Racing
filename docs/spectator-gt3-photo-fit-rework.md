@@ -1,0 +1,15 @@
+# GT3 photo-led fit rework (five bodies)
+
+This is a photograph-based correction to fictional GT3 families, not manufacturer CAD. Track, physics DLL and SimAssets are held to the shipping baseline.
+
+| Family | Actual photography | Visible feature used in this revision |
+|---|---|---|
+| Crest | [Mercedes-AMG GT3](https://customerracing.mercedes-amg.com/en/mercedes-amg-gt3) | Two long vent bands either side of the painted bonnet crown. Retained the near-upright grille and deep vertical bars, fitted smaller angled blade ends in its lower openings. |
+| Flare | [Porsche 911 GT3 R MY26](https://newsroom.porsche.com/en_PME/2025/motorsports/porsche-the-new-911-gt3-r-model-year-2026-customer-race-car-40262.html) | Low, wide central intake below round optics, longer fender louver blades and single rear light strip. |
+| Ridge | [BMW M4 GT3 EVO](https://www.bmw-m.com/en/fastlane/motorsport/race-cars/bmw-m4-gt3-evo.html) | Retained twin tall kidneys, separate bumper cooling, and angular lamps. Shortened the bonnet extractors and formed cooling blades below the fascia. |
+| Mesa | [Ford gallery](https://www.ford.com/performance/mustang-gt3/), [HRT head-on photo](https://it.motorsport.com/Intercontinental-GT-Challenge/news/igtc-la-12h-di-bathurst-apre-la-stagione-2026-ecco-iscritti-e-programma/10796377/) | Reduced upper grille width, significantly increased lower inlet height, moved the optics to a low horizontal group of three blocks, added the separate inboard round projectors, widened the side intakes and separated them from the honeycomb. |
+| Ion | [Lamborghini announcement](https://www.lamborghini.com/en-en/node/1424), [Lamborghini launch images via evo](https://www.evo.co.uk/lamborghini/huracan/204780/lamborghini-squadra-corse-huracan-gt3-evo2-racer-revealed-pictures) | Separate low central air passages, larger hood extractor, paired visible rear exhausts rather than M4-style side exits, sharp folded rear light signature. |
+
+All five bodies: retain the genuine skin apertures, but include a visible chamfer, dark flared return, graded louver blades and, where relevant, a finned cooler positioned behind the opening. Roof and cage are deliberately exposed to different checks: roll-cage tubes are constrained at each sampled section and at their individual vertices, not just at the two ends. The two mirror stems physically intersect the door top, then end inside their pods. A formed skirt under both window sills overlaps the door-top skin instead of filling the cockpit.
+
+For the run-time instrument assembly, the static greenhouse retains a CPU-readable position/index buffer. A downward ray intersection with the actual roof/glass mesh guards the instrument housing and upper dash. Only the forward upper interior is constrained; the footwells are not closed off. Three sample depths by three lateral points cross-check the instrument surround from outside and inside. Offline tests also check visible body aperture, cage vs canopy, and mirror roots against real exported triangles. Inspect the final packaged app before replacing the Windows shortcut.

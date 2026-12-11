@@ -2436,6 +2436,13 @@ impl Driver {
     }
 
     /// APP1 fix S2 (telemetry): `(latched ids, first update tick)`, `None` before the first
+    /// True if the live driver owes another car side room even when its
+    /// requested target is already legal and needs no geometric clamp.
+    #[doc(hidden)]
+    pub fn has_room_obligation(&self) -> bool {
+        self.room.held_ids().next().is_some()
+    }
+
     /// update or with the switch off.
     pub fn side_clearance_debug(&self) -> (f64, f64, f64) {
         self.diag_side
@@ -2495,9 +2502,12 @@ impl Driver {
 
     /// Contract BP1: the lead-speed estimate `v_hat_l` [m/s], its closing cap and whether the cap's
     /// window is open, for the engagement opponent while the cap applies (`af_applies`).
-    /// `v_hat_l = min(perceived speed, reference profile at the lead's extrapolated station)`: a lead
-    /// braking in the zone follows the profile at once, where the perceived speed is ~0.35 s old.
-    /// The cap is `Some` only in the window: the lead's station is in a braking zone, or it is seen
+    /// `v_hat_l = min(perceived speed extrapolated over the perception delay at the measured
+    /// lead decel `a_l`, reference profile at the lead's extrapolated station)`: the perceived
+    /// speed is ~0.35 s old and a braking lead is far below both terms (P0: `v_hat_l` 92 % above
+    /// truth, signed median +4.46 m/s), so the decel extrapolation removes the stale-speed part
+    /// of that overestimate with the already-measured `a_l` (no new estimator). The cap is
+    /// `Some` only in the window: the lead's station is in a braking zone, or it is seen
     /// braking hard. Straights are not capped (slipstream closing stays).
     fn brake_with_lead_cap(
         hist: &mut std::collections::VecDeque<(u32, f64)>,
@@ -2529,7 +2539,11 @@ impl Driver {
         let a_l = if hist.len() == 7 { (c.s_dot - hist[0].1) / (6.0 * SIM_DT) } else { 0.0 };
         let s = obs.track.wrap_s(perceived.s);
         let s_ext = obs.track.wrap_s(s + c.ds + c.s_dot.max(0.0) * engagement.own_delay_s());
-        let v_hat = c.s_dot.min(obs.speed_profile.v_at(s_ext));
+        // BP1 revised 2: extrapolate the (stale) perceived speed over the perception delay at
+        // the measured decel before the profile min, so a hard-braking lead is not estimated
+        // at its pre-braking speed (P0 overestimate). `a_l` is 0 until the history fills.
+        let v_perc_ext = (c.s_dot + a_l * engagement.own_delay_s()).max(0.0);
+        let v_hat = v_perc_ext.min(obs.speed_profile.v_at(s_ext));
         let window = crate::attack::braking_ahead(obs.track, obs.speed_profile, s_ext).in_zone || a_l < AF_A_LEAD_BRAKE;
         let cap = window.then(|| af_cap(v_hat, crate::interaction::bumper_gap(&c, obs.ego_half_length)));
         Some((v_hat, cap, window))

@@ -313,13 +313,16 @@ impl StageCWiring {
         self.authority
             .flags()
             .iter()
-            .map(|flag| {
-                flag.map(|f| BlueFlagSignal {
-                    passer: u32::try_from(f.passer).expect("passer index fits u32"),
+            .map(|flag| match flag {
+                None => None,
+                // A passer index that does not fit u32 cannot occur for a real
+                // grid; drop that signal (keep the slot) instead of panicking.
+                Some(f) => u32::try_from(f.passer).ok().map(|passer| BlueFlagSignal {
+                    passer,
                     episode: f.episode,
                     issue_tick: f.issue_tick,
                     valid_tick: tick,
-                })
+                }),
             })
             .collect()
     }
@@ -637,6 +640,10 @@ pub struct Pb2Config {
     /// slot `i` (the pole sitter is car 1) while who sits in it varies. Off: the fixed drivers in
     /// fixed slots, bit-identical.
     pub seeded_field: bool,
+    /// Opt-in desktop-only field; the legacy four-car fixtures are kept.
+    pub spectator_gt3: bool,
+    /// Include the two additional product GT3 profiles, selected independently of the old benchmark roster.
+    pub spectator_gt3_expanded: bool,
     /// APP1 fix I (incident flags): a spun, unretired car in REJOIN with its centre inside the
     /// track limits is a known hazard to the others (`World::set_track_incidents`).
     /// Off: bit-identical.
@@ -644,9 +651,6 @@ pub struct Pb2Config {
     /// APP1 fix Y1 (`World::set_start_yield_crossing`): the start yield only for a car fully
     /// ahead that closes laterally. Off: bit-identical.
     pub start_yield_crossing: bool,
-}
-
-impl Default for Pb2Config {
     /// D1 (`docs/attack-defence-contract.md`): the defender's cover, `World::set_defence_cover` (0 off, 1 evaluate
     /// only, 2 on). Off: bit-identical.
     pub defence_cover: u8,
@@ -693,9 +697,10 @@ impl Default for Pb2Config {
             a2_gap_law: false,
             a2_dive_run: false,
             seeded_field: false,
+            spectator_gt3: false,
+            spectator_gt3_expanded: false,
         }
     }
-            defence_cover: 0,
 }
 
 impl Pb2Config {
@@ -729,19 +734,25 @@ impl Pb2Config {
             real_grid: false,
             start_lanes: false,
             incident_flags: false,
+            start_yield_crossing: false,
             defence_cover: 0,
             tow_look: 0,
             a2_gap_law: false,
             a2_dive_run: false,
-            start_yield_crossing: false,
             seeded_field: false,
+            spectator_gt3: false,
+            spectator_gt3_expanded: false,
         }
     }
-            defence_cover: 0,
 
     /// The APP1 spectator app's race (PLAN APP1, user decision 2026-12-08): [`Self::pb2_current`]
     /// with the following-gap fix on (both C-d1 and C-d2), `total_laps` laps, and the APP1 start and
     /// incident fixes (real 8 m grid, S10b two-wide start lanes, incident flags; user 2026-12-09).
+    ///
+    /// This is the single canonical product preset (`docs/product-preset.md`): the shipped
+    /// UE app uses it via `SIM_PRESET_APP`, while [`Self::default`] remains the bit-identical
+    /// legacy baseline for regression tests only. Keep the FFI preset construction in sync
+    /// with this function; `app_setup_passes_match_session_short` in sim-ffi guards the match.
     pub fn app(mixed: bool, total_laps: u32) -> Self {
         Pb2Config {
             follow_gap_dr: true,
@@ -764,7 +775,8 @@ impl Pb2Config {
 
     /// Calls the runner's setters after the lines are attached and before any spawn, in the
     /// runner's order.
-    fn apply(&self, world: &mut World) {
+    #[doc(hidden)]
+    pub fn apply_world_settings(&self, world: &mut World) {
         world.set_attack_options(self.attack);
         if let Some(k) = self.mistake_press_size {
             world.set_mistake_press_size(k);
@@ -817,9 +829,6 @@ impl Pb2Config {
         if self.start_yield_crossing {
             world.set_start_yield_crossing(true);
         }
-    }
-}
-
         if self.defence_cover != 0 {
             world.set_defence_cover(self.defence_cover);
         }
@@ -832,14 +841,14 @@ impl Pb2Config {
         if self.a2_dive_run {
             world.set_a2_dive_run(true);
         }
+    }
+}
+
 /// A completed pass, read from the engagement status (`decision == "pass_completed"`) exactly as
 /// the runner's `PB2_ATK_TRACE` prints its `ATK <tick> car <car> pass_completed opp <opp>` line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PassEvent {
     /// The sim tick of the runner's line (the tick the decision is first read, under green).
-        if self.defence_cover != 0 {
-            world.set_defence_cover(self.defence_cover);
-        }
     pub tick: u64,
     /// The passing car.
     pub car: usize,
@@ -949,7 +958,16 @@ impl RaceSession {
         }
 
         let mut world = World::new(track);
-        if config.mixed {
+        let gt3_specs = config.spectator_gt3.then(|| {
+            use sim_core::variants::*;
+            let count = if config.spectator_gt3_expanded { EXPANDED_SPECTATOR_GT3_COUNT } else { SPECTATOR_GT3_COUNT };
+            (0..count).map(expanded_spectator_gt3_params).collect::<Vec<_>>()
+        });
+        if let Some(ref specs) = gt3_specs {
+            if foundation { world.enable_overtaking_foundation(); }
+            world.attach_spectator_gt3_lines(specs, RacingLine::DEFAULT_STEP_M)
+                .map_err(SessionError::OvertakingLine)?;
+        } else if config.mixed {
             // The runner's mixed field: the four variants' lines (baked ones with the foundation).
             if foundation {
                 world.enable_overtaking_foundation();
@@ -965,11 +983,13 @@ impl RaceSession {
             };
             world.attach_racing_line(line);
         }
-        config.apply(&mut world);
+        config.apply_world_settings(&mut world);
         // Phase 6A: before any spawn.
         let consumables = sim_core::ConsumablesConfig::race_default();
         world.set_consumables(Some(consumables));
-        let pit_specs: Vec<VehicleParams> = if config.mixed {
+        let pit_specs: Vec<VehicleParams> = if let Some(ref specs) = gt3_specs {
+            specs.clone()
+        } else if config.mixed {
             (0..sim_core::variants::VARIANT_COUNT)
                 .map(sim_core::variants::variant_params)
                 .collect()
@@ -1018,7 +1038,9 @@ impl RaceSession {
             let coord = &coords[i];
             let vid = VehicleId(i);
             let rng = sim_core::rng::driver_rng(&race, vid);
-            let car_params = if config.mixed {
+            let car_params = if let Some(ref specs) = gt3_specs {
+                specs[sim_core::variants::spectator_gt3_grid_style(i, config.spectator_gt3_expanded)].clone()
+            } else if config.mixed {
                 sim_core::variants::mixed_field_params(i)
             } else {
                 params.clone()
@@ -1166,10 +1188,13 @@ impl RaceSession {
                 *slot = None;
             }
         }
-        self.world
-            .set_blue_flags(&batch)
-            .expect("valid authority batch");
-        self.last_blue = batch;
+        // `set_blue_flags` clears every stored signal on an invalid batch, so
+        // an error here means "no blue flags this tick", not a fatal state.
+        // Mirror that in `last_blue` instead of panicking.
+        match self.world.set_blue_flags(&batch) {
+            Ok(()) => self.last_blue = batch,
+            Err(_) => self.last_blue = vec![None; batch.len()],
+        }
 
         // A car race control retired on the track (reason other, centre inside the limits) is a
         // track hazard: the others know it (yellow zone, go around). It brakes and pulls to the
@@ -1280,6 +1305,21 @@ impl RaceSession {
             .corridor()
             .limit_bounds(self.world.track().wrap_s(c.s));
         right <= c.t && c.t <= left
+    }
+
+    /// Install an optional static venue before simulation advances.
+    pub fn configure_venue_walls(&mut self, json: &str) -> Result<(), String> {
+        if self.world.sim_tick() != 0 {
+            return Err("venue walls must be configured before the first step".into());
+        }
+        self.world.configure_venue_walls(Some(json))
+    }
+
+    /// Take the warmed simulator out of the race session for a closed-loop
+    /// experiment. Race control no longer ticks after this consuming call.
+    #[doc(hidden)]
+    pub fn into_diagnostic_world(self) -> World {
+        self.world
     }
 
     /// The World (read-only).

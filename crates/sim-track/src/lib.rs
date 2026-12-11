@@ -28,6 +28,12 @@ pub mod lap;
 pub mod pit;
 pub mod surface;
 pub mod track;
+#[cfg(feature = "serde")]
+pub mod venue;
+#[cfg(feature = "serde")]
+pub mod venue_sweep;
+#[cfg(feature = "serde")]
+pub mod venue_surface;
 
 pub use coord::{TrackCoord, TrackFrame};
 pub use definition::{CrossSection, TrackDefinition, TrackError};

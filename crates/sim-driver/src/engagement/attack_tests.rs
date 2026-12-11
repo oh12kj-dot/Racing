@@ -342,6 +342,7 @@ impl<'a> Run<'a> {
             gap_speeds: (sc.v_free, 30.0),
             held_up_speeds: (sc.v_free, 30.0),
             opp_bound: sc.opp_bound,
+            law_h: 0.0,
             cd_mult: sc.cd_mult,
             opponent_laps_down: &|id| id == 1 && sc.opponent_laps_down,
             attack: Some(AttackEnv {
@@ -1345,6 +1346,7 @@ fn the_attack_stays_off_without_its_inputs() {
             gap_speeds: (80.0, 30.0),
             held_up_speeds: (80.0, 30.0),
             opp_bound: true,
+            law_h: 0.0,
             cd_mult: 1.0,
             opponent_laps_down: &|_| false,
             attack: None,

@@ -134,6 +134,7 @@ impl<'a> Run<'a> {
                 (50.0, f64::INFINITY)
             },
             opp_bound: t.bound,
+            law_h: 0.0,
             cd_mult: 1.0,
             opponent_laps_down: &|_| t.laps_down,
             attack: None,

@@ -116,7 +116,17 @@ impl RacingLine {
         params: &VehicleParams,
         step_m: f64,
     ) -> Result<RacingLine, String> {
-        let (t, p) = (track_hash(track), spec_hash(params));
+        Self::from_baked_geometry(track, params, params, step_m)
+    }
+
+    /// Keep the accepted route while recomputing the speed/braking envelope for the actual car.
+    pub fn from_baked_geometry(
+        track: &Track,
+        geometry_spec: &VehicleParams,
+        params: &VehicleParams,
+        step_m: f64,
+    ) -> Result<RacingLine, String> {
+        let (t, p) = (track_hash(track), spec_hash(geometry_spec));
         let entry = crate::baked_lines::LINES
             .iter()
             .find(|l| l.track == t && l.spec == p)

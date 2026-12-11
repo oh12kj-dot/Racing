@@ -17,11 +17,48 @@ struct FTrackStation
 	double Curvature = 0.0; // 1/m, left positive
 };
 
+/** Baked wall face shared with the Rust collision prototype. */
+struct FVenueWallPoint
+{
+    FVector3d Bottom;
+    FVector3d Top;
+    FVector3d Inward;
+    double S = 0.0;
+};
+
+struct FVenueWall
+{
+    FString Id; // presentation theme key, not used by the simulator
+    bool bLeft = false;
+    bool bKeepLegacyBoards = false;
+    TArray<FVenueWallPoint> Points;
+};
+
+/** Shared wheel-surface geometry exported by sim-track. */
+struct FVenueSurfaceQuad
+{
+    FVector3d P[4];
+    FVector3d N[4];
+    uint8 Material = 0; // 0 kerb red, 1 kerb white, 2 gravel, 3 paved run-off, 4 pit asphalt, 5 pit line, 6 pit verge
+};
+
+struct FVenueSurfaceStrip
+{
+    bool bLeft = false;
+    bool bOverlay = false;
+    double Start = 0.0;
+    double End = 0.0;
+    TArray<FVenueSurfaceQuad> Quads;
+};
+
 /** The track geometry the app draws and aims cameras with (assets/tracks/<name>.frames.json). */
 struct FTrackGeometry
 {
 	double Length = 0.0;
+	double StartFinishS = 0.0;
 	TArray<FTrackStation> Stations;
+	TArray<FVenueWall> VenueWalls;
+	TArray<FVenueSurfaceStrip> VenueSurfaces;
 
 	bool Load(const FString& Path, FString& Error);
 	/** Linear interpolation between stations, the same as sim-track's frame table. */

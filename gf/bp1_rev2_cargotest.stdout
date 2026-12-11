@@ -1,0 +1,438 @@
+   Compiling sim-driver v0.1.0 (C:\AI\App_Dev\Racing\crates\sim-driver)
+warning: fields `r`, `beta`, `alpha_f`, `alpha_r`, `fz`, and `steer_angle_f` are never read
+  --> crates\sim-line\tests\envelope_vs_vehicle.rs:89:5
+   |
+87 | struct Measurement {
+   |        ----------- fields in this struct
+88 |     a_lat: f64,
+89 |     r: f64,
+   |     ^
+90 |     beta: f64,
+   |     ^^^^
+91 |     alpha_f: f64,
+   |     ^^^^^^^
+92 |     alpha_r: f64,
+   |     ^^^^^^^
+93 |     fz: [f64; 4],
+   |     ^^
+94 |     steer_angle_f: f64,
+   |     ^^^^^^^^^^^^^
+   |
+   = note: `Measurement` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: fields `hit_upper_bound`, `n_converged`, `n_unsteady`, and `n_departed` are never read
+   --> crates\sim-line\tests\envelope_vs_vehicle.rs:298:5
+    |
+296 | struct SweepResult {
+    |        ----------- fields in this struct
+297 |     best: Option<(i64, Measurement)>,
+298 |     hit_upper_bound: bool,
+    |     ^^^^^^^^^^^^^^^
+299 |     n_converged: usize,
+    |     ^^^^^^^^^^^
+300 |     n_unsteady: usize,
+    |     ^^^^^^^^^^
+301 |     n_departed: usize,
+    |     ^^^^^^^^^^
+
+warning: fields `s_hairpin`, `bank_hairpin`, `grip_hairpin`, and `a_lat_plan` are never read
+   --> crates\sim-line\tests\envelope_vs_vehicle.rs:335:5
+    |
+334 | struct HairpinGeometry {
+    |        --------------- fields in this struct
+335 |     s_hairpin: f64,
+    |     ^^^^^^^^^
+336 |     kappa_hairpin: f64,
+337 |     bank_hairpin: f64,
+    |     ^^^^^^^^^^^^
+338 |     grip_hairpin: f64,
+    |     ^^^^^^^^^^^^
+339 |     v_hairpin: f64,
+340 |     a_lat_plan: f64,
+    |     ^^^^^^^^^^
+
+warning: `sim-line` (test "envelope_vs_vehicle") generated 3 warnings
+   Compiling sim-core v0.1.0 (C:\AI\App_Dev\Racing\crates\sim-core)
+   Compiling sim-session v0.1.0 (C:\AI\App_Dev\Racing\crates\sim-session)
+   Compiling sim-wasm v0.1.0 (C:\AI\App_Dev\Racing\crates\sim-wasm)
+   Compiling sim-ffi v0.1.0 (C:\AI\App_Dev\Racing\crates\sim-ffi)
+warning: field `off_s` is never read
+   --> crates\sim-core\tests\overtaking_placed.rs:776:5
+    |
+773 | struct OwnCorner {
+    |        --------- field in this struct
+...
+776 |     off_s: f64,
+    |     ^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: fields `label`, `first_breach_s`, `merge_s`, `a_lat_req_max`, and `a_lat_max_at_req` are never read
+   --> crates\sim-core\tests\world_ai.rs:497:5
+    |
+496 | struct GridSpawnDiagSummary {
+    |        -------------------- fields in this struct
+497 |     label: String,
+    |     ^^^^^
+...
+503 |     first_breach_s: Option<f64>,
+    |     ^^^^^^^^^^^^^^
+504 |     /// (b) 基準線への合流距離（`|t_actual - t_ref(s)| < 0.01` に達する最初の `s`）。`None` は未達。
+505 |     merge_s: Option<f64>,
+    |     ^^^^^^^
+506 |     /// (c) spawn 直後 3 秒間の要求横加速度 `|d^2 t_target/dt^2|` の最大値 [m/s^2]。
+507 |     a_lat_req_max: f64,
+    |     ^^^^^^^^^^^^^
+508 |     /// (d) (c) が最大になった同 tick の `PerformanceEnvelope::max_lat_accel` [m/s^2]。
+509 |     a_lat_max_at_req: f64,
+    |     ^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: fields `s` and `heading_error` are never read
+    --> crates\sim-core\tests\world_ai.rs:1407:5
+     |
+1406 | struct Truth {
+     |        ----- fields in this struct
+1407 |     s: f64,
+     |     ^
+1408 |     speed: f64,
+1409 |     heading_error: f64,
+     |     ^^^^^^^^^^^^^
+     |
+     = note: `Truth` has a derived impl for the trait `Clone`, but this is intentionally ignored during dead code analysis
+
+warning: unused variable: `merge_last`
+   --> crates\sim-session\examples\start_eval.rs:280:9
+    |
+280 |     let merge_last = merged_at.iter().map(|m| m.unwrap_or(f64::INFINITY)).fold(0.0, f64::max);
+    |         ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_merge_last`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sim-core` (test "overtaking_placed") generated 1 warning
+warning: `sim-session` (example "start_eval") generated 1 warning (run `cargo fix --example "start_eval" -p sim-session` to apply 1 suggestion)
+warning: `sim-core` (test "world_ai") generated 2 warnings
+warning: fields `b2_4`, `spin_episodes`, `offtrack_onsets`, `lap_time_median_s`, and `lap_time_mean_s` are never read
+   --> crates\sim-core\tests\grid_spawn.rs:480:5
+    |
+479 | struct B2D1Metrics {
+    |        ----------- fields in this struct
+480 |     b2_4: usize,
+    |     ^^^^
+481 |     spin_episodes: u64,
+    |     ^^^^^^^^^^^^^
+482 |     offtrack_onsets: u64,
+    |     ^^^^^^^^^^^^^^^
+483 |     lap_time_median_s: f64,
+    |     ^^^^^^^^^^^^^^^^^
+484 |     lap_time_mean_s: f64,
+    |     ^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `merge_last`
+   --> crates\sim-session\examples\diag_lap1_p3grid.rs:279:9
+    |
+279 |     let merge_last = merged_at.iter().map(|m| m.unwrap_or(f64::INFINITY)).fold(0.0, f64::max);
+    |         ^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_merge_last`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `sim-session` (example "diag_lap1_p3grid") generated 1 warning (run `cargo fix --example "diag_lap1_p3grid" -p sim-session` to apply 1 suggestion)
+warning: `sim-core` (test "grid_spawn") generated 1 warning
+    Finished `release` profile [optimized] target(s) in 4m 30s
+     Running unittests src\lib.rs (target\release\deps\sim_core-7d2ffc7a3f0465fa.exe)
+
+running 24 tests
+test baked_dive_limits::tests::any_hash_mismatch_is_an_error ... ok
+test baked_dive_limits::tests::a_zone_without_an_entry_is_one ... ok
+test baked_dive_limits::tests::lookup_finds_the_entry_and_its_zones ... ok
+test consumables::tests::quantise_rounds_to_step ... ok
+test consumables::tests::race_default_matches_contract ... ok
+test variants::tests::mixed_field_is_index_mod_four ... ok
+test variants::tests::every_bop_spec_loads_and_differs_from_a_only_in_its_factors ... ok
+test variants::tests::every_variant_loads_and_validates_with_expected_factors ... ok
+test pool::tests::spawner_pool_runs_every_index_once ... ok
+test pool::tests::panic_is_reraised_after_all_calls ... ok
+test contact::tests::t_contact_f5_lateral_gate_keeps_high_yaw_overlap_candidate ... ok
+test pool::tests::every_index_once_and_slots_disjoint ... ok
+test wake::tests::t_wake_w1_solo_car_is_neutral ... ok
+test wake::tests::t_wake_w3_lateral_offset_beyond_sigma_is_neutral ... ok
+test wake::tests::t_wake_w2_far_leader_is_neutral ... ok
+test wake::tests::t_wake_w6_stationary_leader_is_neutral ... ok
+test wake::tests::t_wake_w7_leader_itself_is_neutral ... ok
+test wake::tests::t_wake_w5_max_selection_not_hidden_by_side_by_side_car ... ok
+test contact::tests::t_contact_f5_lateral_gate_still_rejects_non_overlapping_normal_attitude ... ok
+test wake::tests::t_wake_w4_wraps_across_start_finish ... ok
+test world::observer_tests::physical_observer_pairs_input_geometry_with_applied_wake ... ok
+test baked_dive_limits::tests::a_different_tyre_or_line_is_an_error ... ok
+test baked_dive_limits::tests::the_t3_zone_is_capped_and_the_others_are_not ... ok
+test baked_dive_limits::tests::every_race_spec_has_its_baked_limits ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.66s
+
+     Running tests\bake_dive_limits.rs (target\release\deps\bake_dive_limits-946a67e6b85cc270.exe)
+
+running 2 tests
+test bake ... ignored, G2 amendment 2 bake tool: writes crates/sim-core/src/baked_dive_limits.rs
+test the_baked_tables_are_found ... ok
+
+test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.58s
+
+     Running tests\bake_lines.rs (target\release\deps\bake_lines-671140c1e2587a29.exe)
+
+running 4 tests
+test bake ... ignored, S3 bake tool: writes crates/sim-core/src/baked_lines.rs
+test mask_local ... ignored, straight tie: edits crates/sim-core/src/baked_lines.rs
+test polish ... ignored, S3 polish tool: rewrites the local offsets in crates/sim-core/src/baked_lines.rs
+test report ... ignored, S3 rows 3 and 5
+
+test result: ok. 0 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\blue_flag_b2_fixtures_v13.rs (target\release\deps\blue_flag_b2_fixtures_v13-2bc6653a44d06fec.exe)
+
+running 24 tests
+test an_episode_is_concluded_by_a_completed_or_a_missed_episode_only ... ok
+test fixture_08 ... ignored, preregistered fixture FAILED on its v10, v11, v12 and v13 runs: SfWrap not observed (wrap_crossed false); see docs/phase-4-blue-flag-b2-fixture-results-v13.md; run with --include-ignored
+test fixtures_respect_the_duration_limit_and_deliver_event_relative ... ok
+test only_a_violation_inside_the_window_stops_the_run ... ok
+test the_delivery_rule_opens_only_in_its_window_when_the_production_trigger_holds ... ok
+test the_hazard_triggers_fire_relative_to_the_yielder_events ... ok
+test the_path_lane_is_the_candidate_offset_on_the_latched_side ... ok
+test the_release_is_withheld_after_the_authority_drops_the_flag_with_the_passer_ahead ... ok
+test the_stop_window_runs_from_the_first_outward_to_the_conclusion ... ok
+test the_wait_for_the_delivery_ends_when_the_yielder_leaves_the_window ... ok
+test the_hairpin_exit_is_the_first_low_curvature_station_after_the_entry ... ok
+test the_limit_clearance_is_signed_and_measured_to_the_nearest_limit_on_the_wheel_side ... ok
+test a_hazard_car_can_be_spawned_into_the_running_world ... ok
+test the_v10_seam_window_opens_on_a_closing_passer_flag_free ... ok
+test fixture_09 ... ok
+test fixture_01 ... ok
+test fixture_05 ... ok
+test fixture_06 ... ok
+test fixture_02 ... ok
+test fixture_11 ... ok
+test fixture_07 ... ok
+test fixture_03 ... ok
+test fixture_04 ... ok
+test fixture_10 ... ok
+
+test result: ok. 23 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 5.48s
+
+     Running tests\blue_flag_traffic_snapshot.rs (target\release\deps\blue_flag_traffic_snapshot-48a602913021f6b9.exe)
+
+running 2 tests
+test snapshot_is_the_exact_delayed_truth_without_the_ego ... ok
+test reading_the_snapshot_does_not_alter_outputs ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.53s
+
+     Running tests\blue_flag_transport.rs (target\release\deps\blue_flag_transport-e277037a6ae12940.exe)
+
+running 5 tests
+test real_timing_authority_to_driver_transport ... ok
+test world_batch_fail_clear_retry_and_override_expiry ... ok
+test frozen_pre_b1_trace ... ok
+test a_deferred_maneuver_leaves_the_flagged_trace_unchanged ... ok
+test refreshed_signals_reach_the_state_machine_deterministically ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.17s
+
+     Running tests\classification_equivalence.rs (target\release\deps\classification_equivalence-c91687d0e5690f18.exe)
+
+running 1 test
+test t_core_classification_matches_world_standings ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.92s
+
+     Running tests\consumables_world.rs (target\release\deps\consumables_world-2d111fa0d9768fbb.exe)
+
+running 5 tests
+test profile_family_is_cached_once_per_spec ... ok
+test off_path_matches_default_world ... ok
+test solo_run_fuel_dash_quantisation_hold_and_delay ... ok
+test consumables_on_is_deterministic ... ok
+test profile_family_per_spec_with_mixed_field ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.07s
+
+     Running tests\controller_high_speed_stability.rs (target\release\deps\controller_high_speed_stability-c4bb63c92b7f6cc8.exe)
+
+running 3 tests
+test controller_high_speed_lateral_stability_spec_by_x0_6 ... ignored, informative per third ruling 2026-10-28: x0.6 right 4-6 m steps at 50-60 m/s leave the track (5 gated fails); Phase 7 prerequisite (grip perception)
+test controller_high_speed_lateral_stability_spec_by_x0_8 ... ignored, informative per third ruling 2026-10-28: x0.8 24/30 pass (overshoot <=0.579 m vs 0.5, tracking <=0.333 m vs 0.3); Phase 7 prerequisite (grip perception)
+test controller_high_speed_lateral_stability_spec ... ok
+
+test result: ok. 1 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 1.18s
+
+     Running tests\core.rs (target\release\deps\core-2bd3c2fe6203ed1e.exe)
+
+running 12 tests
+test t_core_03_surface_kind_changes_ground_physics ... ok
+test t_core_07b_standings_ignore_world_distance_when_it_disagrees_with_s ... ok
+test t_core_06_suspect_crossing_does_not_add_a_lap ... ok
+test t_core_01b_vertical_probe_is_exact_on_max_banking ... ok
+test t_core_gb_ground_bank_changes_gently ... ok
+test t_core_01_probe_point_matches_track_surface ... ok
+test t_core_02_normal_tilts_on_banking_and_is_unit ... ok
+test t_core_05_lap_count_increments_once_on_forward_crossing ... ok
+test t_core_07_standings_are_laps_then_s_lexicographic ... ok
+test t_core_09_twentyfour_cars_step_under_2ms ... ok
+test t_core_04_single_car_runs_for_60s_without_blowup ... ok
+test t_core_08_deterministic_across_identical_runs ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+
+     Running tests\grid_spawn.rs (target\release\deps\grid_spawn-8fcffa1f7b79ce0d.exe)
+
+running 7 tests
+test t_core_grid_b2_ten_laps_avoidance_enabled ... ignored, long-running gate (avoidance=on B2, ~190-225s). TASK-4-7c で F-4-7-12 是正済み・B2-4=0で緑。
+test t_core_grid_b2_ten_laps_varied_abilities_zero_contact_and_gap_report ... ignored, Phase 3 の long-run ゲート（約190〜225秒）。TASK-3-9 完了前・Phase 3 出荷前に必ず実行
+test t_core_grid_a4_driver_rng_derive_order_independent_at_scale ... ok
+test t_core_grid_a1_all_slots_fit_white_bounds_on_real_track ... ok
+test t_core_grid_a2_spawned_cars_within_limit_bounds_and_do_not_overlap ... ok
+test t_core_grid_a3_same_seed_spawn_is_bit_identical ... ok
+test t_core_grid_b1_full_grid_start_one_lap_zero_corridor_deviation ... ok
+
+test result: ok. 5 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 33.98s
+
+     Running tests\grip_belief_world.rs (target\release\deps\grip_belief_world-864f55bc95706063.exe)
+
+running 6 tests
+test s1_in_window_tyres_give_few_slide_events_and_a_calm_c_feel ... ignored, run after the Amendment 2 calibration is accepted; --ignored --nocapture
+test s1_neg_constant_grip_new_tyres_give_few_slide_events ... ignored, Amendment 2 S1-neg instrument; run with --ignored --nocapture
+test s1_pos_constant_grip_worn_tyres_are_felt ... ignored, Amendment 2 S1-pos instrument; run with --ignored --nocapture
+test cold_tyres_give_a_low_g_plan_that_rises_as_they_warm_and_the_car_stays_on_track ... ok
+test config_without_tyres_or_fuel_equals_consumables_off_and_models_switch_independently ... ok
+test belief_is_absent_with_consumables_off_and_the_run_is_deterministic ... ok
+
+test result: ok. 3 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 4.24s
+
+     Running tests\overtaking_follow.rs (target\release\deps\overtaking_follow-8ee637e2663dff5e.exe)
+
+running 1 test
+test follow ... ignored, overtaking v3: what holds the follower (measurement)
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\overtaking_placed.rs (target\release\deps\overtaking_placed-e1dded0d9aa756c3.exe)
+
+running 15 tests
+test braking_use ... ignored, overtaking v3 step 8 measurement
+test broken_lead ... ignored, overtaking: realistic R4 broken lead
+test ceiling_on_the_straight ... ignored, overtaking v3 step 7 ceiling
+test dive_gain ... ignored, overtaking v3 step 8 measurement
+test inside_room_at_the_zones ... ignored
+test late_brake_probe ... ignored, late-brake probe
+test line_deviation ... ignored, overtaking v3 design measurement
+test two_car_dive ... ignored, overtaking v3 design measurement
+test two_car_g1_scripted ... ignored, overtaking v3 G1 row G1-1
+test two_car_ownership ... ignored, overtaking v3 G2 rows
+test two_car_ownership_p_row ... ignored, overtaking v3 G2 P row
+test two_car_realistic ... ignored, overtaking: realistic two-car case
+test weave ... ignored, overtaking v3 step 8 measurement
+test the_apex_is_the_same_from_anywhere_in_the_zone ... ok
+test ov1_af1_single_car_is_bitwise ... ok
+
+test result: ok. 2 passed; 0 failed; 13 ignored; 0 measured; 0 filtered out; finished in 4.26s
+
+     Running tests\pb2_acceptance.rs (target\release\deps\pb2_acceptance-d08b3e54cf416a57.exe)
+
+running 69 tests
+test pb2_6a_mixed ... ignored, Phase 6A mixed race (consumables on): preregistered, run once explicitly (docs/phase-6a-fixtures.md)
+test pb2_6a_r1 ... ignored, Phase 6A race R1 (consumables on): preregistered, run once explicitly (docs/phase-6a-fixtures.md)
+test pb2_6a_r2 ... ignored, Phase 6A race R2 (consumables on): preregistered, run once explicitly (docs/phase-6a-fixtures.md)
+test pb2_6b_mixed ... ignored, Phase 6B mixed race: preregistered, run once
+test pb2_6b_perf ... ignored, perf row, run alone
+test pb2_6b_pool ... ignored, procedure acceptance verdict: after the races
+test pb2_6b_r1 ... ignored, Phase 6B race R1: preregistered, run once
+test pb2_6b_r2 ... ignored, Phase 6B race R2: preregistered, run once
+test pb2_6b_reg ... ignored, procedure acceptance REG, the named regression check
+test pb2_6b_reg_hard ... ignored, acceptance option 2: REG on the hard rows
+test pb2_6b_t1 ... ignored, procedure acceptance T1
+test pb2_6b_t10 ... ignored, procedure acceptance T10, run 3
+test pb2_6b_t11 ... ignored, procedure acceptance T11, run 4
+test pb2_6b_t12 ... ignored, procedure acceptance T12, run 4
+test pb2_6b_t1_again ... ignored, procedure acceptance F4, T1 rerun
+test pb2_6b_t2 ... ignored, procedure acceptance T2
+test pb2_6b_t3 ... ignored, procedure acceptance T3
+test pb2_6b_t4 ... ignored, procedure acceptance T4
+test pb2_6b_t5 ... ignored, procedure acceptance T5
+test pb2_6b_t6 ... ignored, procedure acceptance T6
+test pb2_6b_t7 ... ignored, procedure acceptance T7, run 2
+test pb2_6b_t8 ... ignored, procedure acceptance T8, run 2
+test pb2_6b_t9 ... ignored, procedure acceptance T9, run 3
+test pb2_6c_failfast ... ignored, acceptance interim check, run by tools/accept-6c.sh
+test pb2_6c_failfast_a ... ignored, acceptance interim check, design A, run by tools/accept-run.sh
+test pb2_6c_failfast_o2 ... ignored, acceptance interim check, option 2, run by tools/accept-run.sh
+test pb2_6c_pay ... ignored, one-off does-it-pay check, after the races
+test pb2_6c_perf ... ignored, Phase 6C perf
+test pb2_6c_perf_arm ... ignored, Phase 6C perf, one arm
+test pb2_6c_pool ... ignored, Phase 6C pool, after the races
+test pb2_6c_pool_a ... ignored, Phase 6C pool, design A, after the races
+test pb2_6c_pool_o2 ... ignored, Phase 6C pool, option 2, after the races
+test pb2_6c_run ... ignored, Phase 6C acceptance race, preregistered in section 10
+test pb2_c8_check ... ignored, acceptance option 2: C8 from the two halves
+test pb2_c8_run ... ignored, acceptance option 2: one C8 half
+test pb2_mixed ... ignored, PB-2 acceptance mixed
+test pb2_pooled ... ignored, A+B+R pooled verdict: run after pb2_r1, pb2_r2 and pb2_mixed (R.1a)
+test pb2_r1 ... ignored, PB-2 acceptance R1
+test pb2_r2 ... ignored, PB-2 acceptance R2
+test pb2_scratch::metrics::tests::a_follower_nosing_into_the_lead_rear_is_a_rear_end_contact ... ok
+test pb2_scratch::metrics::tests::a_gap_below_6_m_for_more_than_1_s_is_bunching_and_exactly_1_s_is_not ... ok
+test pb2_scratch::metrics::tests::a_long_run_is_one_violation_with_its_full_length ... ok
+test pb2_scratch::metrics::tests::a_bumper_violation_is_not_a_centre_violation_when_the_centre_gap_is_large ... ok
+test pb2_scratch::metrics::tests::a_drop_off_needs_the_gap_above_the_exit_range_and_a_lead_that_is_not_much_faster ... ok
+test pb2_scratch::metrics::tests::a_gap_of_exactly_6_m_is_not_below_and_a_gap_above_breaks_the_run ... ok
+test pb2_scratch::metrics::tests::a_side_by_side_overlap_is_not_a_rear_end_contact ... ok
+test pb2_scratch::metrics::tests::a_lead_change_splits_the_interval_and_is_not_a_drop_off ... ok
+test pb2_session_equivalence ... ignored, Phase 6D: session wiring equals the pb2 runner (run once explicitly)
+test pb2_scratch::metrics::tests::going_into_avoidance_is_not_a_drop_off ... ok
+test pb2_scratch::metrics::tests::quantiles_and_summaries ... ok
+test pb2_scratch::metrics::tests::rear_end_contacts_count_only_outside_the_excluded_windows ... ok
+test pb2_scratch::metrics::tests::speed_bands_are_10_m_per_s_wide ... ok
+test pb2_scratch::metrics::tests::with_no_perceived_gap_the_old_lead_decides ... ok
+test phase5_incidents::tests::contact_runs_merge_within_one_second_and_split_beyond ... ok
+test pb2_scratch::metrics::tests::the_projection_residual_of_an_on_track_point_is_tiny ... ok
+test pb2_scratch::metrics::tests::a_swap_of_a_near_pair_is_one_pass_and_jitter_near_zero_is_not ... ok
+test pb2_scratch::metrics::tests::the_contact_kind_precedence_is_start_rear_end_side_other ... ok
+test pb2_scratch::metrics::tests::an_excluded_tick_breaks_the_bunching_run ... ok
+test pb2_scratch::metrics::tests::the_exit_range_follows_the_decision_formula ... ok
+test pb2_scratch::metrics::tests::centre_gap_bunching_needs_more_than_1_s_below_6_m_of_centre_gap ... ok
+test pb2_scratch::metrics::tests::centre_gap_of_exactly_6_m_is_not_below_and_exclusion_breaks_the_run ... ok
+test pb2_scratch::metrics::tests::the_gap_std_and_the_time_gap_bands_are_computed_from_non_excluded_ticks ... ok
+test pb2_scratch::metrics::tests::the_rear_end_geometry_is_directional ... ok
+test stage_c_real_rows_fail_beyond_the_real_rates ... ok
+test pb2_scratch::metrics::tests::the_limit_clearance_is_signed ... ok
+test phase5_incidents::tests::pair_following_contacts_are_pair_incidents_and_not_non_pair ... ok
+test phase5_incidents::tests::intervals_match_known_values ... ok
+test phase5_incidents::tests::overtakes_need_ten_seconds_and_ping_pong_is_counted_per_pair ... ok
+test phase5_incidents::tests::major_by_heading_wheel_or_stranding_and_otherwise_minor ... ok
+
+test result: ok. 29 passed; 0 failed; 40 ignored; 0 measured; 0 filtered out; finished in 0.40s
+
+     Running tests\perf_budget.rs (target\release\deps\perf_budget-7540aa209ab1f225.exe)
+
+running 3 tests
+test t_perf_tick_budget_24_cars ... ignored, perf 実測ゲート。release ビルドで明示実行すること（TASK-3-9）
+test t_race_60min_no_nan_bounded_memory ... ignored, Phase 3 long-run ゲート（60 分・216,000 tick）。TASK-3-9 完了確認時・Phase 3 出荷前に必ず実行
+test t_perf_racing_line_generate_practical_at_24_car_scale ... FAILED
+
+failures:
+
+---- t_perf_racing_line_generate_practical_at_24_car_scale stdout ----
+T-PERF-9-2 RacingLine::generate (1 台ぶん、24 台で共有) = 1788.52 ms (budget: TODO.md 内部目標 <=200ms、停止報告閾値 300ms)
+
+thread 't_perf_racing_line_generate_practical_at_24_car_scale' (19452) panicked at crates\sim-core\tests\perf_budget.rs:287:5:
+RacingLine::generate exceeded the 300 ms stop-and-report threshold: 1788.52 ms
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    t_perf_racing_line_generate_practical_at_24_car_scale
+
+test result: FAILED. 0 passed; 1 failed; 2 ignored; 0 measured; 0 filtered out; finished in 1.98s
+
+error: test failed, to rerun pass `-p sim-core --test perf_budget`

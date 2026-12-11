@@ -59,10 +59,30 @@ if ($Code -ne 0) {
 $Game = Join-Path $Archive "Windows\RaceSpectator"
 $SimAssets = Join-Path $Game "SimAssets"
 foreach ($Rel in @("tracks\aoyama_ring.track.json", "tracks\aoyama_ring.pit.json", "tracks\aoyama_ring.frames.json",
-        "tracks\aoyama_ring.cameras.json", "vehicles\gt_proto_a.spec.json")) {
+        "tracks\aoyama_ring.venue.json", "tracks\aoyama_ring.cameras.json", "vehicles\gt_proto_a.spec.json")) {
     $Dst = Join-Path $SimAssets $Rel
     New-Item -ItemType Directory -Force (Split-Path $Dst) | Out-Null
     Copy-Item (Join-Path $Repo "assets\$Rel") $Dst -Force
+}
+foreach ($Name in 'crest','flare','ridge','mesa','ion') {
+    $Rel="vehicles/gt3_${Name}.spec.json"
+    Copy-Item -LiteralPath (Join-Path $Repo "assets/$Rel") -Destination (Join-Path $SimAssets $Rel) -Force -ErrorAction Stop
+}
+# Include only the editable CC0 derivatives and their source notice, never reference footage.
+$AudioDir=Join-Path $SimAssets 'Audio'
+New-Item -ItemType Directory -Force $AudioDir | Out-Null
+foreach($Name in 'engine-texture-0.wav','engine-texture-1.wav','engine-texture-2.wav','engine-texture-credits.txt'){
+    Copy-Item -LiteralPath (Join-Path $Repo "assets/audio/$Name") -Destination $AudioDir -Force -ErrorAction Stop
+}
+# Local PA cues are generated from the installed Windows voice, not from reference recordings.
+if(Get-Command ffmpeg -ErrorAction SilentlyContinue){
+    $PA=Join-Path $Repo "build\race-pa"
+    try {
+        & (Join-Path $PSScriptRoot "build_race_pa.ps1") -Out $PA
+        $Dst=Join-Path $SimAssets "Audio"
+        New-Item -ItemType Directory -Force $Dst | Out-Null
+        foreach($Name in "green.wav","finish.wav"){Copy-Item -LiteralPath (Join-Path $PA $Name) -Destination $Dst -Force}
+    } catch { Write-Warning "Race PA voice unavailable; runtime will use the event chime. $_" }
 }
 $Dll = Join-Path $Game "Binaries\Win64\sim_ffi.dll"
 if (-not (Test-Path $Dll)) {

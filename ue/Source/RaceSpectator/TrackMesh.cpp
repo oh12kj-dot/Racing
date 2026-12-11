@@ -4,6 +4,9 @@
 
 #include "Components/StaticMeshComponent.h"
 #include "Dom/JsonObject.h"
+#include "DrawDebugHelpers.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
@@ -20,6 +23,7 @@ namespace
 	// Cross-section, metres from the road edge outward.
 	constexpr double KerbWidthM = 1.2;
 	constexpr double VergeWidthM = 14.0;
+	constexpr int32 VergeRailCount = 7;
 	constexpr double VergeDropM = 0.03;   // keep the verge just under the road plane
 	constexpr double BarrierHeightM = 1.1;
 	// On the inside of a tight corner an offset larger than the radius folds the strip; keep
@@ -59,6 +63,7 @@ bool FTrackGeometry::Load(const FString& Path, FString& Error)
 		return false;
 	}
 	Length = Root->GetNumberField(TEXT("length"));
+	Root->TryGetNumberField(TEXT("start_finish_s"), StartFinishS);
 	const TArray<TSharedPtr<FJsonValue>>& Frames = Root->GetArrayField(TEXT("frames"));
 	Stations.Reset(Frames.Num());
 	for (const TSharedPtr<FJsonValue>& V : Frames)
@@ -84,6 +89,122 @@ bool FTrackGeometry::Load(const FString& Path, FString& Error)
 		Error = TEXT("track frames empty");
 		return false;
 	}
+    VenueWalls.Reset();
+    const TArray<TSharedPtr<FJsonValue>>* Walls = nullptr;
+    if (Root->TryGetArrayField(TEXT("venue_barriers"), Walls))
+    {
+        auto ReadVector = [](const TSharedPtr<FJsonObject>& Object, const TCHAR* Key, FVector3d& Out)
+        {
+            const TArray<TSharedPtr<FJsonValue>>* A = nullptr;
+            if (!Object->TryGetArrayField(Key, A) || A->Num() != 3) { return false; }
+            double X, Y, Z;
+            if (!(*A)[0]->TryGetNumber(X) || !(*A)[1]->TryGetNumber(Y) ||
+                !(*A)[2]->TryGetNumber(Z) || !FMath::IsFinite(X) || !FMath::IsFinite(Y) ||
+                !FMath::IsFinite(Z)) { return false; }
+            Out = FVector3d(X, Y, Z);
+            return true;
+        };
+        for (const auto& WallValue : *Walls)
+        {
+            const TSharedPtr<FJsonObject>* Object = nullptr;
+            const TArray<TSharedPtr<FJsonValue>>* Points = nullptr;
+            FString Side;
+            if (!WallValue->TryGetObject(Object) || !Object || !Object->IsValid() ||
+                !(*Object)->TryGetStringField(TEXT("side"), Side) ||
+                (Side != TEXT("left") && Side != TEXT("right")) ||
+                !(*Object)->TryGetArrayField(TEXT("stations"), Points) || Points->Num() < 2)
+            {
+                Error = TEXT("invalid venue barrier strip");
+                return false;
+            }
+            FVenueWall& Wall = VenueWalls.AddDefaulted_GetRef();
+            Wall.bLeft = Side == TEXT("left");
+            (*Object)->TryGetStringField(TEXT("id"),Wall.Id);
+            (*Object)->TryGetBoolField(TEXT("keep_legacy_boards"), Wall.bKeepLegacyBoards);
+            for (const auto& PointValue : *Points)
+            {
+                const TSharedPtr<FJsonObject>* P = nullptr;
+                FVenueWallPoint Point;
+                if (!PointValue->TryGetObject(P) || !P || !P->IsValid() ||
+                    !(*P)->TryGetNumberField(TEXT("s"), Point.S) || !FMath::IsFinite(Point.S) ||
+                    Point.S < 0.0 || Point.S > Length + 1e-7 ||
+                    (!Wall.Points.IsEmpty() && Wall.Points.Last().S >= Point.S) ||
+                    !ReadVector(*P, TEXT("bottom"), Point.Bottom) ||
+                    !ReadVector(*P, TEXT("top"), Point.Top) ||
+                    !ReadVector(*P, TEXT("inward"), Point.Inward) || Point.Top.Y <= Point.Bottom.Y)
+                {
+                    Error = TEXT("invalid venue barrier station");
+                    return false;
+                }
+                Wall.Points.Add(Point);
+            }
+        }
+    }
+    VenueSurfaces.Reset();
+    const TArray<TSharedPtr<FJsonValue>>* Surfaces = nullptr;
+    if (Root->TryGetArrayField(TEXT("venue_surfaces"), Surfaces))
+    {
+        auto ReadFour = [](const TSharedPtr<FJsonObject>& Object, const TCHAR* Key, FVector3d (&V)[4])
+        {
+            const TArray<TSharedPtr<FJsonValue>>* A = nullptr;
+            if (!Object->TryGetArrayField(Key, A) || A->Num() != 4) { return false; }
+            for (int32 I = 0; I < 4; ++I)
+            {
+                const TArray<TSharedPtr<FJsonValue>>* Row = nullptr;
+                if (!(*A)[I]->TryGetArray(Row) || Row->Num() != 3) { return false; }
+                double X, Y, Z;
+                if (!(*Row)[0]->TryGetNumber(X) || !(*Row)[1]->TryGetNumber(Y) || !(*Row)[2]->TryGetNumber(Z) ||
+                    !FMath::IsFinite(X) || !FMath::IsFinite(Y) || !FMath::IsFinite(Z)) { return false; }
+                V[I] = FVector3d(X, Y, Z);
+            }
+            return true;
+        };
+        for (const auto& Value : *Surfaces)
+        {
+            const TSharedPtr<FJsonObject>* Object = nullptr;
+            const TArray<TSharedPtr<FJsonValue>>* Quads = nullptr;
+            FString Side;
+            FVenueSurfaceStrip Surface;
+            if (!Value->TryGetObject(Object) || !Object || !Object->IsValid() ||
+                !(*Object)->TryGetStringField(TEXT("side"), Side) ||
+                (Side != TEXT("left") && Side != TEXT("right")) ||
+                !(*Object)->TryGetNumberField(TEXT("start_s"), Surface.Start) ||
+                !(*Object)->TryGetNumberField(TEXT("end_s"), Surface.End) ||
+                !FMath::IsFinite(Surface.Start) || !FMath::IsFinite(Surface.End) ||
+                Surface.Start < 0.0 || Surface.Start >= Surface.End || Surface.End > Length + 1e-7 ||
+                !(*Object)->TryGetArrayField(TEXT("quads"), Quads) || Quads->IsEmpty())
+            {
+                Error = TEXT("invalid venue surface strip");
+                return false;
+            }
+            Surface.bLeft = Side == TEXT("left");
+            (*Object)->TryGetBoolField(TEXT("overlay"), Surface.bOverlay);
+            for (const auto& QuadValue : *Quads)
+            {
+                const TSharedPtr<FJsonObject>* QuadObject = nullptr;
+                FString Material;
+                FVenueSurfaceQuad Quad;
+                if (!QuadValue->TryGetObject(QuadObject) || !QuadObject || !QuadObject->IsValid() ||
+                    !(*QuadObject)->TryGetStringField(TEXT("material"), Material) ||
+                    !ReadFour(*QuadObject, TEXT("vertices"), Quad.P) ||
+                    !ReadFour(*QuadObject, TEXT("normals"), Quad.N))
+                {
+                    Error = TEXT("invalid venue surface quad");
+                    return false;
+                }
+                if (Material == TEXT("kerb_red")) { Quad.Material = 0; }
+                else if (Material == TEXT("kerb_white")) { Quad.Material = 1; }
+                else if (Material == TEXT("gravel")) { Quad.Material = 2; }
+                else if (Material == TEXT("paved_runoff")) { Quad.Material = 3; }
+                else if (Material == TEXT("pit_asphalt")) { Quad.Material = 4; }
+                else if (Material == TEXT("pit_line")) { Quad.Material = 5; }
+                else if (Material == TEXT("pit_verge")) { Quad.Material = 6; }
+                else { Error = TEXT("unknown venue surface material"); return false; }
+                Surface.Quads.Add(Quad);
+            }
+            VenueSurfaces.Add(MoveTemp(Surface));
+        }
+    }
 	return true;
 }
 
@@ -137,7 +258,7 @@ namespace
 		// Adds a quad strip between two polylines with the same number of points (one per
 		// station). Both windings, so the strip is visible from either side whatever the
 		// engine's front-face convention (the y/z swap of the sim->UE map mirrors handedness).
-		void AddStrip(const TArray<FVector>& A, const TArray<FVector>& B, const TArray<FVector>& N)
+		void AddStrip(const TArray<FVector>& A, const TArray<FVector>& B, const TArray<FVector>& N, const TBitArray<>* Skip = nullptr)
 		{
 			const int32 Base = Verts.Num();
 			const int32 Count = A.Num();
@@ -148,6 +269,7 @@ namespace
 			}
 			for (int32 I = 0; I < Count; ++I)
 			{
+				if (Skip && (*Skip)[I]) { continue; }
 				const int32 J = (I + 1) % Count; // closed lap
 				const int32 A0 = Base + 2 * I, B0 = A0 + 1, A1 = Base + 2 * J, B1 = A1 + 1;
 				Tris.Append({A0, B0, A1, A1, B0, B1});
@@ -165,6 +287,9 @@ namespace
 			Tris.Append({A0, A1, B0, A1, B1, B0});
 		}
 	};
+
+#include "VenueBarrierDress.inl"
+#include "VenueRoadEdge.inl"
 
 	UMaterialInstanceDynamic* MakeMaterial(UObject* Outer, UMaterialInterface* Parent, const FLinearColor& Color, float Roughness)
 	{
@@ -184,6 +309,11 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 		Error = TEXT("cannot load /Game/Spike/Materials/M_VehicleMaster");
 		return nullptr;
 	}
+
+    UMaterialInterface* TrackFinish = FParse::Param(FCommandLine::Get(),TEXT("SimAppNoAoyamaSurface"))
+        ? nullptr : LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/Aoyama/M_AoyamaSurface.M_AoyamaSurface"));
+    UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP aoyama_surface textured=%d texture_lookups=2 no_geometry_change=1"),
+        TrackFinish ? 1 : 0);
 
 	// Hide the Phase 0.5 slice: its road and rails are engine Plane / Cube static mesh actors.
 	int32 Hidden = 0;
@@ -217,6 +347,11 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 	{
 		A->SetNum(N);
 	}
+	// Lateral rails across the verge, metres outward from the kerb edge: dry wear, close mown,
+	// two mowing stripes, rough. Presentation only; the same extent as the single verge strip.
+	constexpr double VergeRailM[VergeRailCount] = {0.0, 0.6, 4.2, 7.4, 10.6, 12.2, 14.0};
+	TArray<FVector> VergeRailL[VergeRailCount], VergeRailR[VergeRailCount];
+	for (int32 K = 0; K < VergeRailCount; ++K) { VergeRailL[K].SetNum(N); VergeRailR[K].SetNum(N); }
 	for (int32 I = 0; I < N; ++I)
 	{
 		const FTrackStation& St = Track.Stations[I];
@@ -232,6 +367,12 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 		VergeRoIn[I] = P(-Kr, -VergeDropM);
 		VergeLo[I] = P(Vl, -VergeDropM);
 		VergeRo[I] = P(-Vr, -VergeDropM);
+		for (int32 K = 0; K < VergeRailCount; ++K)
+		{
+			const double F = VergeRailM[K] / VergeWidthM;
+			VergeRailL[K][I] = P(FMath::Lerp(Kl, Vl, F), -VergeDropM);
+			VergeRailR[K][I] = P(-FMath::Lerp(Kr, Vr, F), -VergeDropM);
+		}
 		BarLtop[I] = P(Vl, BarrierHeightM);
 		BarRtop[I] = P(-Vr, BarrierHeightM);
 		Up[I] = UeVec(St.Normal);
@@ -262,12 +403,31 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 		LineRo[I] = P(-St.WidthRight, LineLiftM);
 	}
 
-	FStrip Road, KerbRed, KerbWhite, Verge, Barrier, Lines;
+	FStrip Road, KerbRed, KerbWhite, Verge, Barrier, Lines, VenueBarrier;
 	constexpr int32 NumBoardColors = 5;
 	FStrip Boards[NumBoardColors];
 	Road.AddStrip(RoadL, RoadR, Up);
 	Lines.AddStrip(LineLi, LineLo, Up);
 	Lines.AddStrip(LineRo, LineRi, Up);
+    const bool bVenueSurfaces = FParse::Param(FCommandLine::Get(), TEXT("SimAppVenueWalls"));
+    TBitArray<> SurfaceLeft(false, N), SurfaceRight(false, N);
+    if (bVenueSurfaces)
+    {
+        for (const FVenueSurfaceStrip& Strip : Track.VenueSurfaces)
+        {
+            if (Strip.bOverlay) { continue; }
+            for (int32 I = 0; I < N; ++I)
+            {
+                const int32 J = (I + 1) % N;
+                const double S = 0.5 * (Track.Stations[I].S + (J == 0 ? Track.Length : Track.Stations[J].S));
+                if (Strip.Start <= S && S < Strip.End)
+                {
+                    if (Strip.bLeft) { SurfaceLeft[I] = true; }
+                    else { SurfaceRight[I] = true; }
+                }
+            }
+        }
+    }
 	for (int32 I = 0; I < N; ++I)
 	{
 		const int32 J = (I + 1) % N;
@@ -275,20 +435,121 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 		{
 			const int32 Stripe = FMath::FloorToInt(Track.Stations[I].S / KerbStripeM);
 			FStrip& K = (Stripe % 2 == 0) ? KerbRed : KerbWhite;
-			K.AddQuad(KerbLo[I], RoadL[I], KerbLo[J], RoadL[J], Up[I], Up[J]);
-			K.AddQuad(RoadR[I], KerbRo[I], RoadR[J], KerbRo[J], Up[I], Up[J]);
+			if (!SurfaceLeft[I]) { K.AddQuad(KerbLo[I], RoadL[I], KerbLo[J], RoadL[J], Up[I], Up[J]); }
+			if (!SurfaceRight[I]) { K.AddQuad(RoadR[I], KerbRo[I], RoadR[J], KerbRo[J], Up[I], Up[J]); }
 		}
 		else
 		{
 			// No kerb: the grass runs up to the road edge.
-			Verge.AddQuad(KerbLo[I], RoadL[I], KerbLo[J], RoadL[J], Up[I], Up[J]);
-			Verge.AddQuad(RoadR[I], KerbRo[I], RoadR[J], KerbRo[J], Up[I], Up[J]);
+			if (!SurfaceLeft[I]) { Verge.AddQuad(KerbLo[I], RoadL[I], KerbLo[J], RoadL[J], Up[I], Up[J]); }
+			if (!SurfaceRight[I]) { Verge.AddQuad(RoadR[I], KerbRo[I], RoadR[J], KerbRo[J], Up[I], Up[J]); }
 		}
 	}
-	Verge.AddStrip(VergeLo, VergeLoIn, Up);
-	Verge.AddStrip(VergeRoIn, VergeRo, Up);
-	Barrier.AddStrip(VergeLo, BarLtop, Up);
-	Barrier.AddStrip(VergeRo, BarRtop, Up);
+	// Six lateral bands; the two mown bands alternate in tone every 36 m along the lap so the
+	// verge does not read as one flat colour.
+	FStrip VergeBand[6][2];
+	{
+		TBitArray<> PatchOdd(false, N);
+		for (int32 I = 0; I < N; ++I)
+			{ PatchOdd[I] = (FMath::FloorToInt(Track.Stations[I].S / 36.0) & 1) != 0; }
+		for (int32 B = 0; B < 6; ++B)
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				const TBitArray<>& Surf = Side == 0 ? SurfaceLeft : SurfaceRight;
+				for (int32 Phase = 0; Phase < 2; ++Phase)
+				{
+					if (Phase == 1 && B != 1 && B != 3 && B != 4) { continue; }
+					TBitArray<> Skip(false, N);
+					for (int32 I = 0; I < N; ++I)
+					{
+						const bool bPhase = (B == 1 || B == 3 || B == 4) && (PatchOdd[I] != (Phase == 1));
+						Skip[I] = Surf[I] || bPhase;
+					}
+					const TArray<FVector>& In = Side == 0 ? VergeRailL[B] : VergeRailR[B + 1];
+					const TArray<FVector>& Out = Side == 0 ? VergeRailL[B + 1] : VergeRailR[B];
+					VergeBand[B][Phase].AddStrip(Out, In, Up, &Skip);
+				}
+			}
+	}
+    FStrip Gravel, PavedRunoff, PitAsphalt, PitLines, PitVerge;
+    FStrip* const VenueBands[] = {&KerbRed, &KerbWhite, &Gravel, &PavedRunoff, &PitAsphalt, &PitLines, &PitVerge};
+    int32 VenueSurfaceQuads = 0;
+    FRoadEdgeArt EdgeArt;
+    const bool bEdgeArt=bVenueSurfaces && !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoRoadEdge"));
+
+    if (bVenueSurfaces)
+    {
+        for (const FVenueSurfaceStrip& Surface : Track.VenueSurfaces)
+        {
+            if (bEdgeArt) { EdgeArt.AddRunoff(Surface, TrackFinish == nullptr); }
+            for (const FVenueSurfaceQuad& Quad : Surface.Quads)
+            {
+                FStrip& Band = *VenueBands[Quad.Material];
+                const int32 Base = Band.Verts.Num();
+                Band.AddQuad(UePos(Quad.P[0]), UePos(Quad.P[1]), UePos(Quad.P[2]), UePos(Quad.P[3]),
+                             UeVec(Quad.N[0]), UeVec(Quad.N[2]));
+                Band.Normals[Base + 1] = UeVec(Quad.N[1]);
+                Band.Normals[Base + 3] = UeVec(Quad.N[3]);
+                ++VenueSurfaceQuads;
+            }
+        }
+    }
+    auto FindVenueWall = [&Track](bool bLeft, double S) -> const FVenueWall*
+    {
+        for (const FVenueWall& Wall : Track.VenueWalls)
+        {
+            if (Wall.bLeft == bLeft && Wall.Points[0].S <= S && S < Wall.Points.Last().S)
+            {
+                return &Wall;
+            }
+        }
+        return nullptr;
+    };
+    TBitArray<> SkipLeft(false, N), SkipRight(false, N);
+    for (int32 I = 0; I < N && !Track.VenueWalls.IsEmpty(); ++I)
+    {
+        const int32 J = (I + 1) % N;
+        const double S = (Track.Stations[I].S + (J == 0 ? Track.Length : Track.Stations[J].S)) * 0.5;
+        SkipLeft[I] = FindVenueWall(true, S) != nullptr;
+        SkipRight[I] = FindVenueWall(false, S) != nullptr;
+    }
+    Barrier.AddStrip(VergeLo, BarLtop, Up, &SkipLeft);
+    Barrier.AddStrip(VergeRo, BarRtop, Up, &SkipRight);
+    const bool bDebugWalls = FParse::Param(FCommandLine::Get(), TEXT("SimAppDebugVenue"));
+    const bool bDressWalls=bVenueSurfaces && !bDebugWalls &&
+        !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoWallArt"));
+    FStrip BarrierParts[BarrierPartCount];
+    FBarrierDressStats DressStats;
+    int32 LegacyWallSegments=0;
+    const bool bNoFastRail=FParse::Param(FCommandLine::Get(),TEXT("SimAppNoFastRail"));
+    for (const FVenueWall& Wall : Track.VenueWalls)
+    {
+        const EBarrierFinish Finish=BarrierFinish(Wall,bDressWalls);
+        if (Finish!=EBarrierFinish::Legacy && !(Finish==EBarrierFinish::FastRail && bNoFastRail))
+        {
+            DressBarrier(Wall,Finish,BarrierParts,DressStats);
+            continue;
+        }
+        for (int32 I = 1; I < Wall.Points.Num(); ++I)
+        {
+            const FVenueWallPoint& A = Wall.Points[I - 1];
+            const FVenueWallPoint& B = Wall.Points[I];
+            const FVector A0 = UePos(A.Bottom), A1 = UePos(A.Top);
+            const FVector B0 = UePos(B.Bottom), B1 = UePos(B.Top);
+            VenueBarrier.AddQuad(A0, A1, B0, B1, UeVec(A.Inward), UeVec(B.Inward));
+            ++LegacyWallSegments;
+            if (bDebugWalls)
+            {
+                DrawDebugLine(World, A0, B0, FColor::Cyan, true, -1.0f, 0, 3.0f);
+                DrawDebugLine(World, A1, B1, FColor::Cyan, true, -1.0f, 0, 3.0f);
+                DrawDebugLine(World, A0, A1, FColor::Cyan, true, -1.0f, 0, 2.0f);
+                if (I == Wall.Points.Num() - 1)
+                {
+                    DrawDebugLine(World, B0, B1, FColor::Cyan, true, -1.0f, 0, 2.0f);
+                }
+            }
+        }
+    }
 
 	// Hoardings: BoardLengthM panels with BoardGapM gaps on both barriers, colours cycling.
 	{
@@ -305,10 +566,29 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 			for (int32 Side = 0; Side < 2; ++Side)
 			{
 				const bool bLeft = Side == 0;
+                const FVenueWall* Wall = FindVenueWall(bLeft, (S0 + Track.Stations[J].S) * 0.5);
+                if (Wall && (!Wall->bKeepLegacyBoards || bDressWalls)) { continue; }
+                // The packaged course is covered by baked walls. If future
+                // data leaves a procedural gap, do not add a free-standing board.
+                if (bDressWalls) { continue; }
 				FStrip& B = Boards[(Panel * 2 + Side) % NumBoardColors];
 				auto Q = [&](int32 K, double H)
 				{
 					const FTrackStation& St = Track.Stations[K];
+                    if (Wall)
+                    {
+                        const TArray<FVenueWallPoint>& Points = Wall->Points;
+                        int32 Lo = 0, Hi = Points.Num() - 1;
+                        while (Hi - Lo > 1)
+                        {
+                            const int32 Mid = (Lo + Hi) / 2;
+                            if (Points[Mid].S <= St.S) { Lo = Mid; } else { Hi = Mid; }
+                        }
+                        const double Alpha = FMath::Clamp((St.S - Points[Lo].S) / (Points[Hi].S - Points[Lo].S), 0.0, 1.0);
+                        const FVector3d Top = FMath::Lerp(Points[Lo].Top, Points[Hi].Top, Alpha);
+                        const FVector3d Inward = FMath::Lerp(Points[Lo].Inward, Points[Hi].Inward, Alpha);
+                        return UePos(Top + Inward * BoardInsetM + FVector3d(0.0, H - BarrierHeightM, 0.0));
+                    }
 					const double Off = bLeft
 						? InnerClamp(St, St.WidthLeft + KerbWidthM + VergeWidthM, true) - BoardInsetM
 						: -(InnerClamp(St, St.WidthRight + KerbWidthM + VergeWidthM, false) - BoardInsetM);
@@ -330,14 +610,89 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 	const TArray<FLinearColor> NoColor;
 	const TArray<FProcMeshTangent> NoTangent;
 	int32 Section = 0;
-	struct FBand { FStrip* Strip; FLinearColor Color; float Rough; };
+	struct FBand { FStrip* Strip; FLinearColor Color; float Rough; int32 Finish = -1; };
 	TArray<FBand> Bands = {
-		FBand{&Road, FLinearColor(0.045f, 0.045f, 0.05f), 0.85f},
-		FBand{&KerbRed, FLinearColor(0.55f, 0.03f, 0.03f), 0.7f},
-		FBand{&KerbWhite, FLinearColor(0.75f, 0.75f, 0.74f), 0.7f},
-		FBand{&Lines, FLinearColor(0.70f, 0.70f, 0.68f), 0.8f},
-		FBand{&Verge, FLinearColor(0.09f, 0.20f, 0.06f), 0.95f},
-		FBand{&Barrier, FLinearColor(0.55f, 0.56f, 0.58f), 0.6f}};
+		FBand{&Road, (TrackFinish ? FLinearColor(0.031f, 0.032f, 0.034f) : FLinearColor(0.045f, 0.045f, 0.05f)), 0.85f, 0},
+		FBand{&KerbRed, (TrackFinish ? FLinearColor(0.37f, 0.012f, 0.016f) : FLinearColor(0.55f, 0.03f, 0.03f)), 0.78f, 1},
+		FBand{&KerbWhite, (TrackFinish ? FLinearColor(0.66f, 0.65f, 0.61f) : FLinearColor(0.75f, 0.75f, 0.74f)), 0.78f, 1},
+		FBand{&Lines, FLinearColor(0.70f, 0.70f, 0.68f), 0.85f, 2},
+		FBand{&Verge, FLinearColor(0.066f, 0.148f, 0.040f), 0.95f, 3},
+		FBand{&VergeBand[0][0], FLinearColor(0.088f, 0.126f, 0.046f), 0.97f, 3},
+		FBand{&VergeBand[1][0], FLinearColor(0.066f, 0.148f, 0.040f), 0.95f, 3},
+		FBand{&VergeBand[1][1], FLinearColor(0.058f, 0.132f, 0.036f), 0.95f, 3},
+		FBand{&VergeBand[2][0], FLinearColor(0.052f, 0.122f, 0.033f), 0.95f, 3},
+		FBand{&VergeBand[3][0], FLinearColor(0.076f, 0.158f, 0.046f), 0.95f, 3},
+		FBand{&VergeBand[3][1], FLinearColor(0.068f, 0.145f, 0.042f), 0.95f, 3},
+		FBand{&VergeBand[4][0], FLinearColor(0.060f, 0.128f, 0.036f), 0.95f, 3},
+		FBand{&VergeBand[4][1], FLinearColor(0.066f, 0.122f, 0.034f), 0.95f, 3},
+		FBand{&VergeBand[5][0], FLinearColor(0.074f, 0.112f, 0.030f), 0.97f, 3},
+		FBand{&Barrier, FLinearColor(0.55f, 0.56f, 0.58f), 0.6f},
+        FBand{&VenueBarrier, FLinearColor(0.45f, 0.44f, 0.41f), 0.86f},
+        FBand{&Gravel, (TrackFinish ? FLinearColor(0.30f, 0.235f, 0.178f) : FLinearColor(0.40f, 0.31f, 0.23f)), 0.97f, 4},
+        FBand{&PavedRunoff, FLinearColor(0.092f, 0.107f, 0.122f), 0.90f, 0},
+        FBand{&PitAsphalt, FLinearColor(0.068f, 0.079f, 0.090f), 0.90f, 0},
+        FBand{&PitLines, FLinearColor(0.70f, 0.70f, 0.68f), 0.85f, 2},
+        FBand{&PitVerge, FLinearColor(0.066f, 0.148f, 0.040f), 0.95f, 3}};
+    // Dust tint follows the underlying gravel cutoff without creating bright floating patches.
+    const FLinearColor EdgeColors[RoadEdgeParts] = {
+        {0.215f,0.206f,0.180f}, {0.085f,0.11f,0.122f}, {0.038f,0.044f,0.046f},
+        {0.14f,0.117f,0.10f}, {0.40f,0.33f,0.28f},
+        (TrackFinish ? FLinearColor(0.320f,0.252f,0.190f) : FLinearColor(0.43f,0.34f,0.25f)), (TrackFinish ? FLinearColor(0.274f,0.216f,0.165f) : FLinearColor(0.366f,0.287f,0.214f)), {0.105f,0.114f,0.123f},
+    };
+    int32 PatchTriangles=0;
+    if (bEdgeArt && EdgeArt.Counts.Areas>0)
+    {
+        // Surface overlays must receive shadows, not cast thin shadows of
+        // their own; this also avoids unnecessary shadow draw calls.
+        UProceduralMeshComponent* Detail=NewObject<UProceduralMeshComponent>(Actor,TEXT("RoadEdgeArt"));
+        Detail->SetupAttachment(Mesh);
+        Detail->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Detail->SetCastShadow(false);
+        Detail->RegisterComponent();
+        for (int32 I=0; I<RoadEdgeParts; ++I)
+        {
+            const FStrip& P=EdgeArt.Parts[I];
+            if(P.Verts.IsEmpty()) { continue; }
+            Detail->CreateMeshSection_LinearColor(I,P.Verts,P.Tris,P.Normals,NoUv,NoColor,NoTangent,false);
+            const int32 DetailFinish = I==GravelDust || I==GravelDarker ? 4
+                : (I==KerbRubber || I==KerbScuff || I==AsphaltPatina || I==DrainConcrete ? 0 : -1);
+            const bool bTextured = TrackFinish && DetailFinish>=0;
+            auto* Finish = MakeMaterial(Detail,bTextured ? TrackFinish : Master,EdgeColors[I],I==DrainIron ? 0.54f : 0.94f);
+            if(bTextured)
+                Finish->SetScalarParameterValue(TEXT("SurfaceKind"),static_cast<float>(DetailFinish));
+            Detail->SetMaterial(I,Finish);
+            PatchTriangles+=P.Tris.Num()/6;
+        }
+    }
+    FString EdgeArtFile;
+    if (FParse::Value(FCommandLine::Get(),TEXT("SimAppRoadEdgeReport="),EdgeArtFile) && !EdgeArtFile.IsEmpty())
+    {
+        const FRoadEdgeCounts& C=EdgeArt.Counts;
+        const FString Report=FString::Printf(
+            TEXT("areas=%d\nchannels=%d\ngrates=%d\nkerb_marks=%d\ngravel_patches=%d\nasphalt_patches=%d\ntriangles=%d\n"),
+            C.Areas,C.Channels,C.Grates,C.Marks,C.Gravel,C.Patina,PatchTriangles);
+        FFileHelper::SaveStringToFile(Report,*EdgeArtFile);
+    }
+    const FLinearColor BarrierColors[BarrierPartCount] = {
+        {0.36f,0.37f,0.37f}, {0.29f,0.30f,0.30f}, {0.16f,0.17f,0.17f},
+        {0.125f,0.16f,0.17f}, {0.15f,0.19f,0.19f}, {0.032f,0.035f,0.038f},
+        {0.043f,0.047f,0.05f}, {0.062f,0.075f,0.081f}, {0.018f,0.205f,0.240f},
+        {0.29f,0.34f,0.36f}, {0.119f,0.155f,0.169f}, {0.68f,0.20f,0.018f},
+    };
+    for (int32 I=0; I<BarrierPartCount; ++I)
+        Bands.Add(FBand{&BarrierParts[I],BarrierColors[I],I==RailFace || I==RailShade ? 0.40f : (I==Steel || I==Wire ? 0.58f : 0.88f)});
+    FString ArtReportFile;
+    if (FParse::Value(FCommandLine::Get(),TEXT("SimAppWallArtReport="),ArtReportFile) && !ArtReportFile.IsEmpty())
+    {
+        int32 ArtQuads=0;
+        for (const FStrip& Part : BarrierParts) { ArtQuads+=Part.Verts.Num()/4; }
+        const FString Report=FString::Printf(
+            TEXT("main=%d\npit_outer=%d\nhairpin=%d\nposts=%d\ntyres=%d\nplaques=%d\nquads=%d\nfast_rail=%d\nrail_posts=%d\nrail_joints=%d\nrail_markers=%d\nrail_ends=%d\nperimeter=%d\ndividers=%d\nmounted_panels=%d\nlegacy_wall_segments=%d\n"),
+            DressStats.Main,DressStats.Pit,DressStats.Hairpin,DressStats.Posts,DressStats.Tyres,DressStats.Signs,ArtQuads,
+            DressStats.FastRail,DressStats.RailPosts,DressStats.RailJoints,DressStats.RailMarkers,DressStats.RailEnds,
+            DressStats.Perimeter,DressStats.Dividers,DressStats.MountedPanels,LegacyWallSegments);
+        FFileHelper::SaveStringToFile(Report,*ArtReportFile);
+    }
 	// Hoarding colours (linear): fictional sponsors' panels.
 	const FLinearColor BoardColors[NumBoardColors] = {
 		FLinearColor(0.02f, 0.06f, 0.35f), FLinearColor(0.60f, 0.03f, 0.02f), FLinearColor(0.80f, 0.62f, 0.02f),
@@ -355,9 +710,17 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 			continue;
 		}
 		Mesh->CreateMeshSection_LinearColor(Section, B.Strip->Verts, B.Strip->Tris, B.Strip->Normals, NoUv, NoColor, NoTangent, false);
-		Mesh->SetMaterial(Section, MakeMaterial(Mesh, Master, B.Color, B.Rough));
+        const bool bTextured = TrackFinish && B.Finish>=0;
+        auto* Finish = MakeMaterial(Mesh,bTextured ? TrackFinish : Master,B.Color,B.Rough);
+        if(bTextured)
+            Finish->SetScalarParameterValue(TEXT("SurfaceKind"),static_cast<float>(B.Finish));
+        Mesh->SetMaterial(Section,Finish);
 		++Section;
 	}
+    UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP venue surfaces enabled=%d quads=%d"),
+        bVenueSurfaces ? 1 : 0, VenueSurfaceQuads);
+    UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP venue strips=%d faces=%d debug=%d (render only)"),
+        Track.VenueWalls.Num(), VenueBarrier.Verts.Num() / 4, bDebugWalls ? 1 : 0);
 	int32 KerbStations = 0;
 	for (bool K : KerbAt) { KerbStations += K ? 1 : 0; }
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP track detail kerb_share=%.3f board_quads=%d"),

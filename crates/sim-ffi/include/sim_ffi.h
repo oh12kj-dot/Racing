@@ -352,6 +352,20 @@ typedef struct SimCarStatus {
 } SimCarStatus;
 
 /**
+ * Analogue pedal values applied to the last simulation tick.
+ */
+typedef struct SimPedals {
+    /**
+     * The applied brake, from 0 to 1.
+     */
+    double brake;
+    /**
+     * The applied throttle, from 0 to 1.
+     */
+    double throttle;
+} SimPedals;
+
+/**
  * レース設定（APP1 PLAN §1-8）。真偽値は 0 / 1 の `u32`（それ以外は引数エラー）。
  * パディングなしの 32 バイト。
  */
@@ -590,6 +604,39 @@ int32_t sim_race_car_status(const struct SimRace *race,
                             uint32_t *written);
 
 /**
+ * Engine speed in rpm for each car, in vehicle-ID order.
+ *
+ * # Safety
+ * The same pointer and output capacity rules as `sim_race_car_status`.
+ */
+
+int32_t sim_race_engine_rpm(const struct SimRace *race,
+                            double *out,
+                            uint32_t cap,
+                            uint32_t *written);
+
+/**
+ * Current gear per car, in vehicle-ID order: negative is reverse, zero neutral.
+ *
+ * # Safety
+ * The same pointer and output capacity rules as `sim_race_car_status`.
+ */
+ int32_t sim_race_gears(const struct SimRace *race, int32_t *out, uint32_t cap, uint32_t *written);
+
+/**
+ * Last applied pedal values, in vehicle-ID order (zero at initial tick).
+ * This additive API does not change the ABI layout of previous queries.
+ *
+ * # Safety
+ * The same pointer and output capacity rules as `sim_race_car_status`.
+ */
+
+int32_t sim_race_pedals(const struct SimRace *race,
+                        struct SimPedals *out,
+                        uint32_t cap,
+                        uint32_t *written);
+
+/**
  * 表示順（`VehicleId` の列、先頭が首位）。
  *
  * # Safety
@@ -615,6 +662,14 @@ int32_t sim_race_create_with_setup(const char *track_json,
                                    const char *pit_json,
                                    const struct SimRaceSetup *setup,
                                    struct SimRace **out);
+
+/**
+ * Install the optional static venue before the first race tick.
+ *
+ * # Safety
+ * race must be a valid uniquely borrowed handle; venue_json must be a live NUL-terminated string.
+ */
+ int32_t sim_race_set_venue(struct SimRace *race, const char *venue_json);
 
 /**
  * 完了した追い抜きを古い順に `out` へ書く（[`sim_world_body_poses`] と同じ `cap` / `written` の

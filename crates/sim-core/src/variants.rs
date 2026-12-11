@@ -34,6 +34,62 @@ pub fn mixed_field_params(car_index: usize) -> VehicleParams {
     variant_params(mixed_field_variant(car_index))
 }
 
+/// Fictional spectator GT3 families, in the same order as the cooked body's style.
+pub const SPECTATOR_GT3_COUNT: usize = 3;
+const SPECTATOR_GT3_JSON: [&str; SPECTATOR_GT3_COUNT] = [
+    include_str!("../../../assets/vehicles/gt3_crest.spec.json"),
+    include_str!("../../../assets/vehicles/gt3_flare.spec.json"),
+    include_str!("../../../assets/vehicles/gt3_ridge.spec.json"),
+];
+pub fn spectator_gt3_params(style: usize) -> VehicleParams {
+    VehicleParams::from_json_str(SPECTATOR_GT3_JSON[style]).expect("validated GT3 profile")
+}
+pub fn spectator_gt3_style(car_index: usize) -> usize {
+    car_index % SPECTATOR_GT3_COUNT
+}
+
+/// Spectator roster with the two additional styles.
+pub const EXPANDED_SPECTATOR_GT3_COUNT: usize = 5;
+
+/// Load a physics specification from the expanded roster.
+pub fn expanded_spectator_gt3_params(style: usize) -> VehicleParams {
+    let json = match style {
+        0..=2 => return spectator_gt3_params(style),
+        3 => include_str!("../../../assets/vehicles/gt3_mesa.spec.json"),
+        4 => include_str!("../../../assets/vehicles/gt3_ion.spec.json"),
+        _ => panic!("invalid expanded GT3 style"),
+    };
+    VehicleParams::from_json_str(json).expect("validated expanded GT3 profile")
+}
+
+/// Car index to GT3 style, preserving every part of the old three-style order when disabled.
+pub fn spectator_gt3_grid_style(index: usize, expanded: bool) -> usize {
+    if expanded { [0,1,2,3,4,2][index%6] } else { spectator_gt3_style(index) }
+}
+
+#[test]
+fn expanded_spectator_specs_and_roster() {
+    let set: Vec<_> = (0..EXPANDED_SPECTATOR_GT3_COUNT).map(expanded_spectator_gt3_params).collect();
+    for p in &set { p.validate().unwrap(); }
+    let n: Vec<_> = (0..5).map(|s| (0..24).filter(|&i| spectator_gt3_grid_style(i,true)==s).count()).collect();
+    assert_eq!(n, [4,4,8,4,4]);
+    assert!((0..24).all(|i| spectator_gt3_grid_style(i,false)==i%3));
+    assert_ne!(set[3].name,set[4].name);
+}
+
+#[test]
+fn spectator_gt3_profiles_validate_and_use_distinct_drivetrains() {
+    let p = (0..SPECTATOR_GT3_COUNT).map(spectator_gt3_params).collect::<Vec<_>>();
+    for (i, spec) in p.iter().enumerate() {
+        spec.validate().unwrap();
+        assert_eq!(spectator_gt3_style(i + 21), i);
+        assert_eq!(spec.drivetrain.gear_ratios.len(), 6);
+    }
+    assert!(p[1].mass.distribution_front < p[0].mass.distribution_front);
+    assert!(p[1].engine.limiter_rpm > p[0].engine.limiter_rpm);
+    assert!(p[2].dimensions.wheelbase - p[1].dimensions.wheelbase > 0.40);
+}
+
 /// Overtaking v3 step 1 (`docs/overtaking-v3-step1.md`): the BoP set, four specs with the same
 /// planned lap and different strengths (A, Straight, Corner, Light). Opt-in only.
 pub const BOP_COUNT: usize = 4;

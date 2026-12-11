@@ -1,3 +1,6 @@
 [toolchain]
-channel = "stable"
+# 浮動する stable ではなく実績バージョンへ固定する（ビット一致再現の前提）。
+# バージョンを上げる場合は Cargo.toml の rust-version と合わせて変更し、
+# digest が不変であることを確認すること。
+channel = "1.95.0"
 components = ["rustfmt", "clippy"]

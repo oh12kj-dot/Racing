@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import struct
 import sys
 import tempfile
 import unittest
@@ -268,6 +269,30 @@ class TestGridVariants(unittest.TestCase):
             data = json.loads(report.read_text(encoding="utf-8"))
             for name in ("roll_cage", "steering_wheel", "cockpit_seat", "dash_display"):
                 self.assertEqual(data[name]["visible_outside"], 0, f"{variant}.{name}: {data[name]['sample']}")
+
+    def test_opposite_headlamps_are_mirrored(self):
+        for variant in self.VARIANTS:
+            self._summary(variant)
+            data = (TEST_OUT_DIR / f"gt_grid_{variant}.glb").read_bytes()
+            json_size = struct.unpack_from("<I", data, 12)[0]
+            doc = json.loads(data[20:20 + json_size])
+            binary_start = 28 + json_size
+            for node in doc["nodes"]:
+                name = node["name"]
+                if not name.startswith("headlamp_") or "mesh" not in node:
+                    continue
+                for primitive in doc["meshes"][node["mesh"]]["primitives"]:
+                    pos = doc["accessors"][primitive["attributes"]["POSITION"]]
+                    view = doc["bufferViews"][pos["bufferView"]]
+                    start = binary_start + view.get("byteOffset", 0) + pos.get("byteOffset", 0)
+                    stride = view.get("byteStride", 12)
+                    left, right = set(), set()
+                    for i in range(pos["count"]):
+                        x, y, z = struct.unpack_from("<fff", data, start + i * stride)
+                        if abs(z) > .0001:
+                            (left if z < 0.0 else right).add(tuple(round(v * 1000) for v in (x, y, abs(z))))
+                    self.assertTrue(left and right, f"{variant}: {name}")
+                    self.assertEqual(left, right, f"{variant}: {name} differs at 1 mm")
 
     def test_dimensions_within_tolerance(self):
         dims = self.spec["dimensions"]

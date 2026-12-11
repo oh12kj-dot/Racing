@@ -1,0 +1,104 @@
+from pathlib import Path
+from collections import Counter,defaultdict
+import json, os, traceback, unreal as u
+here=Path(__file__).resolve().parent
+d=Path(os.environ["RACE_GT3_OPENINGS_DIR"]).resolve()
+lib=u.EditorAssetLibrary
+editor=u.get_editor_subsystem(u.EditorActorSubsystem)
+level=u.get_editor_subsystem(u.LevelEditorSubsystem)
+families=("crest","flare","ridge","mesa","ion")
+prefixes=("main_grille_","front_brake_duct_","bonnet_extractors_","fender_vents_","rear_wheel_duct_","side_duct_","mesa_lower_grille_","headlamp_","rear_lamp_","rear_valence","rear_finish_","rear_diffuser")
+def managed(k):
+    return k in {"body","glass","cabin_sill_join","mirror_caps","mirror_glass","mirror_stems","roll_cage","rear_wing","rear_wing_stays","exhaust_surrounds","exhaust_outlets","exhaust_recess_trim","grille_vanes","intakes","intakes_bezels","fender_vents","side_scoop_bezels","side_scoops"} or k.startswith(prefixes)
+def import_glb(name):
+    t=u.AssetImportTask(); t.filename=str(d/f"gt_grid_{name}.glb")
+    t.destination_path="/Game/GT3ProductionMeshes"
+    t.automated=True; t.save=True; t.replace_existing=True
+    u.AssetToolsHelpers.get_asset_tools().import_asset_tasks([t])
+    arr=[lib.load_asset(p) for p in t.imported_object_paths]
+    meshes={x.get_name():x for x in arr if isinstance(x,u.StaticMesh) and managed(x.get_name())}
+    slots={str(s.material_slot_name) for s in meshes["body"].static_materials}
+    assert {"M_Body","M_GridAccent","M_GridDuct"}<=slots, (name,slots)
+    assert {"rear_valence","rear_valence_back","rear_valence_bezels","rear_diffuser","rear_diffuser_fins"}<=meshes.keys()
+    canopy=meshes["glass"]
+    canopy.set_editor_property("allow_cpu_access",True)
+    lib.save_loaded_asset(canopy,only_if_is_dirty=False)
+    # A true opening contains separate mouth, return and downstream core parts.
+    required={"body","main_grille_lip","main_grille_walls","main_grille_core","main_grille_fins",
+        "front_brake_duct_lip","front_brake_duct_walls","front_brake_duct_core","front_brake_duct_fins",
+        "bonnet_extractors_lip","bonnet_extractors_walls","bonnet_extractors_core",
+        "fender_vents_lip","fender_vents_walls","fender_vents_core"}
+    assert required<=meshes.keys(), (name,required-meshes.keys(),meshes.keys())
+    assert all(f"gt_grid_{name}" in x.get_path_name() for x in meshes.values()),name
+    return meshes
+result={}
+try:
+    import sys
+    sys.path.insert(0,str(here))
+    from build_livery import build_livery_material
+    result["paint"]=build_livery_material(u)
+    new={n:import_glb(n) for n in families}
+    result["layouts"]={}
+    for mapname in ("L_Expanded","L_Spike"):
+        assert level.load_level("/Game/Spike/Maps/"+mapname),mapname
+        groups=defaultdict(list)
+        for a in editor.get_all_level_actors():
+            if not isinstance(a,u.StaticMeshActor):continue
+            t=next((str(t) for t in a.tags if str(t).startswith("SimCar_")),None)
+            if t:groups[int(t[7:])].append(a)
+        assert len(groups)==24
+        counts=Counter()
+        for i,actors in sorted(groups.items()):
+            existing=defaultdict(list)
+            mats={}
+            for a in actors:
+                c=a.static_mesh_component
+                m=c.static_mesh
+                if not m:continue
+                existing[m.get_name()].append(a)
+                for j,slot in enumerate(m.static_materials):
+                    k=str(slot.material_slot_name)
+                    if (k,m.get_name()) not in mats:
+                        mats[(k,m.get_name())]=c.get_material(j)
+                    mats.setdefault((k,"*"),c.get_material(j))
+            origin=existing["body"][0]
+            body_asset=origin.static_mesh_component.static_mesh.get_path_name()
+            name=next(n for n in families if "/gt_grid_"+n+"/" in body_asset)
+            ref_scale=origin.get_actor_scale3d()
+            ref_location,ref_rotation,ref_tags=origin.get_actor_location(),origin.get_actor_rotation(),list(origin.tags)
+            for part,old in existing.items():
+                if not managed(part):continue
+                if part not in new[name]:
+                    for a in old: assert editor.destroy_actor(a),part
+            for part,mesh in new[name].items():
+                old=existing.get(part,[])
+                if old:
+                    a=old[0]
+                    for extra in old[1:]: assert editor.destroy_actor(extra),part
+                else:
+                    a=editor.spawn_actor_from_class(u.StaticMeshActor,ref_location,ref_rotation)
+                    assert a,part
+                    a.tags=ref_tags
+                    a.set_actor_label(f"GT3Fit_{i:02d}_{part}")
+                a.set_actor_scale3d(ref_scale)
+                c=a.static_mesh_component
+                c.set_mobility(u.ComponentMobility.MOVABLE)
+                if c.static_mesh!=mesh: assert c.set_static_mesh(mesh),part
+                c.set_collision_enabled(u.CollisionEnabled.NO_COLLISION)
+                for j,slot in enumerate(mesh.static_materials):
+                    k=str(slot.material_slot_name)
+                    # Existing paint and carbon use production (livery) MIDs; inner metals are independent.
+                    m=mats.get((k,part)) or mats.get((k,"*"))
+                    if m and not k.startswith("M_GT3"):
+                        c.set_material(j,m)
+            counts[name]+=1
+        expected={"crest":4,"flare":4,"ridge":8,"mesa":4,"ion":4} if mapname=="L_Expanded" else {"crest":8,"flare":8,"ridge":8}
+        assert counts==expected,(mapname,counts)
+        assert level.save_current_level(),mapname
+        result["layouts"][mapname]=dict(counts)
+    result["parts"]={n:sorted(v) for n,v in new.items()}
+    result["ok"]=True
+except Exception:
+    result["ok"]=False
+    result["error"]=traceback.format_exc()
+(d/"imported.json").write_text(json.dumps(result,indent=2),encoding="utf-8")

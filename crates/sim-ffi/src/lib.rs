@@ -26,35 +26,17 @@
 //! `cargo test -p sim-ffi`（`rlib` ターゲット）が DLL を経由せずに境界ロジックを検証できる
 //! （ADR-0007 §3・Cargo.toml の `crate-type = ["cdylib", "rlib"]`）。
 //!
-//! # `panic = "abort"` と `catch_unwind` について（重要・偽りなく明記する）
+//! # `panic` 戦略と `catch_unwind` について
 //!
-//! ワークスペースルートの `Cargo.toml` は `[profile.release] panic = "abort"` を
-//! 設定している（決定性のための既存 ADR 済み設定。変更対象外）。**Cargo は
-//! `panic` をパッケージ単位の profile override では受け付けない**
-//! （`cargo build --release -p sim-ffi` に対して
-//! `[profile.release.package.sim-ffi] panic = "unwind"` を試したところ、
-//! `error: panic may not be specified in a package profile` で即座に拒否されることを
-//! 実機で確認した）。これは Cargo/rustc がリンクする 1 個の成果物に対して
-//! パニック戦略をクレートグラフ全体で単一にしか選べない、という一般的な制約の帰結である。
-//!
-//! したがって **`ffi` モジュール内の `catch_unwind` は、`cargo build --release`
-//! （このワークスペースの一部としてビルドされる `sim_ffi.dll`）では実際には
-//! パニックを捕捉できない**——`panic = "abort"` 下では unwind自体が起きず、
-//! プロセスは即座に abort する。`catch_unwind` はここでは:
-//!
-//! 1. **`cargo test -p sim-ffi` / dev ビルドでは実際に機能する**（Cargo のテスト
-//!    ハーネスは profile の `panic` 設定に関わらずテストバイナリを unwind ありで
-//!    ビルドするため、境界の catch_unwind ロジック自体の正しさはここで検証できる）。
-//! 2. **将来 sim-ffi の cdylib を本ワークスペース外の別 Cargo プロジェクト
-//!    （独自の `[profile.release] panic = "unwind"` を持つ）として切り出す場合に、
-//!    そのまま効くようにしておくための正しい構造**（ADR-0007 が示唆する
-//!    「sim-ffi 独自の profile」の実現に必要な事前条件）。
-//! 3. **現状の release cdylib では防御にならない**。UE5 側は「sim-ffi 内の Rust
-//!    パニックはプロセスの abort を意味する」という契約を前提にする必要がある
-//!    （多くのネイティブゲームエンジン向けプラグインで実際に採用されている契約と同じ）。
-//!
-//! この結論を偽って「release でも panic-safe」と主張しない。将来 (2) の分離を
-//! 行わない限り、release cdylib の真の panic-safety は達成されていない。
+//! ワークスペースルートの `Cargo.toml` は `[profile.release]` で `panic` を
+//! 指定しない（既定の unwind）。したがって `ffi` モジュール内の
+//! `catch_unwind` は release cdylib でも実際にパニックを捕捉し、
+//! エラーコードへ変換できる（ADR-0007 の設計どおり）。
+//! 以前は `panic = "abort"` が設定されており、その下では unwind 自体が
+//! 起きず `catch_unwind` が効かなかったため、ワークスペース設定を
+//! unwind へ統一した。決定性のための `codegen-units = 1` と `lto` は維持する。
+//! WASM MT ビルド（`tools/build-wasm-mt.sh`）は `-Z build-std=panic_abort,std`
+//! を明示指定するため、この変更の影響を受けない。
 
 #![warn(missing_docs)]
 // crate 全体は `unsafe` を書かない。例外は `ffi` モジュールに閉じ込める
@@ -345,10 +327,8 @@ impl WorldHandle {
 // ----------------------------------------------------------------------------------------
 //
 // `unsafe` はこのモジュールに閉じ込める（crate 全体は `#![deny(unsafe_code)]`）。
-// 全ての可失敗エントリポイントは `std::panic::catch_unwind` で包む——
-// ただし crate ドキュメント冒頭に明記したとおり、これは release cdylib
-// （ワークスペースの `panic = "abort"` を継承する）では実際にはパニックを
-// 捕捉できない。dev ビルド / `cargo test` でのみ有効に機能する。
+// 全ての可失敗エントリポイントは `std::panic::catch_unwind` で包む
+// （ワークスペースの release profile は unwind のため、release cdylib でも効く）。
 /// C ABI 境界。[`SimWorld`] / [`SimPose`] / [`SimCarTelemetry`] と `sim_world_*` 関数群。
 #[allow(unsafe_code)]
 pub mod ffi {
@@ -859,13 +839,16 @@ pub mod ffi {
                 _ => Err(format!("{name} must be 0 or 1, got {v}")),
             }
         };
-        let mixed = flag("mixed", setup.mixed)?;
+        let gt3 = matches!(setup.mixed, 2 | 3) && setup.preset == SIM_PRESET_APP;
+        let mixed = if gt3 { true } else { flag("mixed", setup.mixed)? };
         let mut config = match setup.preset {
             SIM_PRESET_DEFAULT => sim_session::Pb2Config { mixed, ..Default::default() },
             SIM_PRESET_PB2_CURRENT => sim_session::Pb2Config::pb2_current(mixed),
             SIM_PRESET_APP => sim_session::Pb2Config::app(mixed, sim_session::UNLIMITED_LAPS),
             p => return Err(format!("unknown preset {p}")),
         };
+        config.spectator_gt3 = gt3;
+        config.spectator_gt3_expanded = gt3 && setup.mixed == 3;
         config.follow_gap_dr = flag("follow_gap_dr", setup.follow_gap_dr)?;
         config.follow_gap_geom = flag("follow_gap_geom", setup.follow_gap_geom)?;
         config.total_laps = match setup.total_laps {
@@ -1160,6 +1143,108 @@ pub mod ffi {
         copy_to_buffer(status, out, cap, written)
     }
 
+    /// Analogue pedal values applied to the last simulation tick.
+    #[repr(C)]
+    #[derive(Debug, Clone, Copy)]
+    pub struct SimPedals {
+        /// The applied brake, from 0 to 1.
+        pub brake: f64,
+        /// The applied throttle, from 0 to 1.
+        pub throttle: f64,
+    }
+
+    /// Engine speed in rpm for each car, in vehicle-ID order.
+    ///
+    /// # Safety
+    /// The same pointer and output capacity rules as `sim_race_car_status`.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_engine_rpm(
+        race: *const SimRace,
+        out: *mut f64,
+        cap: u32,
+        written: *mut u32,
+    ) -> i32 {
+        if race.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_HANDLE;
+        }
+        let vehicles = unsafe { &*race }.inner.world().vehicles();
+        let n = vehicles.len().min(cap as usize);
+        if n > 0 && out.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_OUTPUT;
+        }
+        for (i, entry) in vehicles.iter().take(n).enumerate() {
+            unsafe { ptr::write(out.add(i), entry.vehicle.state().engine_rpm) };
+        }
+        if !written.is_null() {
+            unsafe { ptr::write(written, n as u32) };
+        }
+        SIM_OK
+    }
+
+    /// Current gear per car, in vehicle-ID order: negative is reverse, zero neutral.
+    ///
+    /// # Safety
+    /// The same pointer and output capacity rules as `sim_race_car_status`.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_gears(
+        race: *const SimRace,
+        out: *mut i32,
+        cap: u32,
+        written: *mut u32,
+    ) -> i32 {
+        if race.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_HANDLE;
+        }
+        let vehicles = unsafe { &*race }.inner.world().vehicles();
+        let n = vehicles.len().min(cap as usize);
+        if n > 0 && out.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_OUTPUT;
+        }
+        for (i, entry) in vehicles.iter().take(n).enumerate() {
+            unsafe { ptr::write(out.add(i), entry.vehicle.state().gear as i32) };
+        }
+        if !written.is_null() {
+            unsafe { ptr::write(written, n as u32) };
+        }
+        SIM_OK
+    }
+
+    /// Last applied pedal values, in vehicle-ID order (zero at initial tick).
+    /// This additive API does not change the ABI layout of previous queries.
+    ///
+    /// # Safety
+    /// The same pointer and output capacity rules as `sim_race_car_status`.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_pedals(
+        race: *const SimRace,
+        out: *mut SimPedals,
+        cap: u32,
+        written: *mut u32,
+    ) -> i32 {
+        if race.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_HANDLE;
+        }
+        let world = unsafe { &*race }.inner.world();
+        let n = world.vehicles().len().min(cap as usize);
+        if n > 0 && out.is_null() {
+            return SIM_ERR_NULL_OUTPUT;
+        }
+        let input = world.last_tick_inputs();
+        for i in 0..n {
+            let (brake, throttle) = input.get(i).map_or((0.0, 0.0), |u| (u.brake, u.throttle));
+            unsafe { ptr::write(out.add(i), SimPedals { brake, throttle }) };
+        }
+        if !written.is_null() {
+            unsafe { ptr::write(written, n as u32) };
+        }
+        SIM_OK
+    }
+
     /// 表示順（`VehicleId` の列、先頭が首位）。
     ///
     /// # Safety
@@ -1235,6 +1320,36 @@ pub mod ffi {
             Ok(Err((code, msg))) => {
                 set_last_error(msg);
                 code
+            }
+            Err(payload) => {
+                set_last_error(panic_message(payload));
+                SIM_ERR_PANIC
+            }
+        }
+    }
+
+    /// Install the optional static venue before the first race tick.
+    ///
+    /// # Safety
+    /// race must be a valid uniquely borrowed handle; venue_json must be a live NUL-terminated string.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_set_venue(
+        race: *mut SimRace,
+        venue_json: *const c_char,
+    ) -> i32 {
+        if race.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_HANDLE;
+        }
+        let result = catch_unwind(AssertUnwindSafe(|| -> Result<(), String> {
+            let json = unsafe { str_from_c(venue_json) }.map_err(|e| e.to_string())?;
+            unsafe { &mut *race }.inner.configure_venue_walls(json)
+        }));
+        match result {
+            Ok(Ok(())) => SIM_OK,
+            Ok(Err(err)) => {
+                set_last_error(err);
+                SIM_ERR_INVALID_ARGUMENT
             }
             Err(payload) => {
                 set_last_error(panic_message(payload));
@@ -1641,6 +1756,29 @@ mod race_tests {
         }
         unsafe { sim_race_destroy(old) };
         unsafe { sim_race_destroy(new) };
+    }
+
+    #[test]
+    fn optional_venue_is_validated_and_only_configured_at_start() {
+        let (t, s, p) = cstrings();
+        let setup = setup(SIM_PRESET_APP, 1, 1, 1, 1812594824, 1);
+        let venue = CString::new(include_str!("../../../assets/tracks/aoyama_ring.venue.json")).unwrap();
+        let invalid = CString::new(r#"{"schema_version":99,"barriers":[]}"#).unwrap();
+        let mut on: *mut SimRace = ptr::null_mut();
+        let mut off: *mut SimRace = ptr::null_mut();
+        unsafe {
+            for r in [&mut on, &mut off] {
+                assert_eq!(sim_race_create_with_setup(t.as_ptr(), s.as_ptr(), p.as_ptr(), &setup, r), SIM_OK);
+            }
+            assert_eq!(sim_race_set_venue(on, invalid.as_ptr()), SIM_ERR_INVALID_ARGUMENT);
+            assert_eq!(sim_race_set_venue(on, venue.as_ptr()), SIM_OK);
+            assert_eq!(sim_race_step(on, 120), SIM_OK);
+            assert_eq!(sim_race_step(off, 120), SIM_OK);
+            assert_eq!(body_bytes(on), body_bytes(off));
+            assert_eq!(sim_race_set_venue(on, venue.as_ptr()), SIM_ERR_INVALID_ARGUMENT);
+            sim_race_destroy(on);
+            sim_race_destroy(off);
+        }
     }
 
     #[test]

@@ -952,7 +952,10 @@ pub(crate) struct EngagementMachine {
     own_lead_kb: Option<f64>,
     /// Contract OK2': the driver's perception (preview) delay [s].
     own_delay_s: f64,
-    /// Contract BP1 (switch): the Go decision at the ego's braking onset with pace 1.0.
+    /// Contract BP1 (switch, revised 2): retained for switch plumbing only; the Go decision
+    /// deadline is `lead_braking_settled` alone (no longer bundled with BP1), and pace 1.0 is
+    /// independent (OK3 `OWN_PSF_B` via `own_fix.1`).
+    #[allow(dead_code)]
     bwl: bool,
     /// Contract F1 (switch): see [`EngagementMachine::set_setup_apex_end`].
     setup_apex_end: bool,
@@ -1031,12 +1034,12 @@ const LOSS_HOLD_TICKS: u64 = 60;
 impl EngagementMachine {
     pub(crate) fn new() -> Self {
         Self {
-            follow: None,
-            belief: None,
-            counters: EngagementCounters::default(),
             a2_gap_law: false,
             a2_dive_run: false,
             refusals: Vec::new(),
+            follow: None,
+            belief: None,
+            counters: EngagementCounters::default(),
             held_up: HeldUpWindow::new(),
             lost_since: None,
             calm_ticks: 0,
@@ -1875,9 +1878,6 @@ impl EngagementMachine {
         out
     }
 
-    /// The commit (module documentation, §2.2 of the redesign). Enters Attack with the first
-    /// side that passes every check; the lateral target is then the side's offset. A refusal is
-    /// counted by its reason and does not start the dwell.
     /// A2 attribution telemetry (read-only; changes nothing).
     #[allow(clippy::too_many_arguments)]
     fn note_refusal(&mut self, i: &EngagementInput<'_>, opp: &PerceivedCar, v: f64, kind: u8, gap: f64, gap_limit: f64, drive: f64, closing: f64, d_brake: Option<f64>, dive: bool) {
@@ -1898,6 +1898,9 @@ impl EngagementMachine {
         }
     }
 
+    /// The commit (module documentation, §2.2 of the redesign). Enters Attack with the first
+    /// side that passes every check; the lateral target is then the side's offset. A refusal is
+    /// counted by its reason and does not start the dwell.
     fn try_attack(&mut self, i: &EngagementInput<'_>, opp: &PerceivedCar, v: f64, dwell: u64) {
         let Some(env) = i.attack.as_ref() else {
             self.decision = "attack_disabled";
@@ -1950,10 +1953,10 @@ impl EngagementMachine {
         if !(gap > 0.0 && gap <= g_pair + TOW_MARGIN_M) {
             self.decision = "commit_gap";
             self.counters.refused_not_in_tow = self.counters.refused_not_in_tow.saturating_add(1);
+            self.note_refusal(i, opp, v, 0, gap, g_pair + TOW_MARGIN_M, f64::NEG_INFINITY, f64::NAN, ahead.start, dive.is_some());
             return;
         }
         // (2) The measured drive `M = max(closing_05, A_str)` (the dive window adds `A_cor`); its
-            self.note_refusal(i, opp, v, 0, gap, g_pair + TOW_MARGIN_M, f64::NEG_INFINITY, f64::NAN, ahead.start, dive.is_some());
         // larger source is the label (a dive-window commit is always `Braking`).
         let closing_05 = self.closing_05();
         let a_str = self.a_str();
@@ -1971,10 +1974,10 @@ impl EngagementMachine {
             self.decision = "measured_advantage";
             self.counters.refused_no_advantage =
                 self.counters.refused_no_advantage.saturating_add(1);
+            self.note_refusal(i, opp, v, 1, gap, g_pair + TOW_MARGIN_M, drive, closing_05.unwrap_or(f64::NAN), ahead.start, dive.is_some());
             return;
         }
         // Overtaking v2 R2 (docs/overtaking-v2.md 6.16): with the live switch, commit only with an
-            self.note_refusal(i, opp, v, 1, gap, g_pair + TOW_MARGIN_M, drive, closing_05.unwrap_or(f64::NAN), ahead.start, dive.is_some());
         // actual run: the measured closing over 0.5 s at least `A_MIN_MPS`, and at that closing
         // the overlap reachable before the next braking point.
         if self.live_abort {
@@ -1989,10 +1992,10 @@ impl EngagementMachine {
                 self.decision = "insufficient_run";
                 self.counters.refused_no_advantage =
                     self.counters.refused_no_advantage.saturating_add(1);
+                self.note_refusal(i, opp, v, 2, gap, g_pair + TOW_MARGIN_M, drive, closing_05.unwrap_or(f64::NAN), ahead.start, dive.is_some());
                 return;
             }
         }
-                self.note_refusal(i, opp, v, 2, gap, g_pair + TOW_MARGIN_M, drive, closing_05.unwrap_or(f64::NAN), ahead.start, dive.is_some());
         // Overtaking v2 6.21 P: with the live switch a straight commit pulls out late, only with
         // the next braking point within `T_PULL_S`.
         if self.live_abort
@@ -2653,9 +2656,9 @@ impl EngagementMachine {
             lead_kb: self.own_lead_kb.unwrap_or(ownership::K_C),
             opp_delay_s: self.own_delay_s,
             fix_extrap: self.own_fix.0,
-            // Contract BP1: the decision (Pending) is predicted at pace 1.0 (no measured pace yet).
-            fix_pace_one: self.own_fix.1
-                || self.bwl && self.attack.is_some_and(|a| a.own == OwnPhase::Pending),
+            // Contract BP1 (revised): pace 1.0 is independent of BP1 (OK3 `OWN_PSF_B` only);
+            // BP1 on does not change the Pending prediction's perceived pace.
+            fix_pace_one: self.own_fix.1,
             extrap_speed_only: false,
             cf_telemetry: self.own_cf,
             opp_x: None,
@@ -2781,7 +2784,7 @@ impl EngagementMachine {
             match st.own {
                 OwnPhase::Pending
                     if ti_due
-                        || (lead_braking_settled || self.bwl) && ownership::at_braking_onset(
+                        || lead_braking_settled && ownership::at_braking_onset(
                             track,
                             i.speed_profile,
                             s,

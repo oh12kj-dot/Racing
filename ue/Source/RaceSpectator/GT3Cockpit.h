@@ -1,0 +1,52 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+class UProceduralMeshComponent;
+class UMaterialInstanceDynamic;
+class UWorld;
+class FSimRecording;
+struct FSimFrame;
+
+class FGT3Cockpit
+{
+public:
+    void Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors);
+    void Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha);
+    bool View(int32 Car,FVector& Eye,FVector& Target) const;
+    bool InstrumentView(int32 Car,FVector& Eye,FVector& Target) const;
+    bool ShiftView(int32 Car,FVector& Eye,FVector& Target) const;
+    int32 BodyStyle(int32 Car) const { return Seats.IsValidIndex(Car) ? Seats[Car].Style : INDEX_NONE; }
+    void SetTachLimit(int32 Car,double Rpm) { if(Seats.IsValidIndex(Car)) Seats[Car].TachLimit=Rpm; }
+    void WriteReport(const FString& Path) const;
+private:
+    struct FSeat
+    {
+        FVector Wheel=FVector::ZeroVector, Hip=FVector::ZeroVector, Instrument=FVector::ZeroVector;
+        TWeakObjectPtr<UProceduralMeshComponent> Static, Rim, Torso, Head;
+        TWeakObjectPtr<UMaterialInstanceDynamic> Dash;
+        FIntVector4 Displayed=FIntVector4(-1,-1,-1,-1);
+        TWeakObjectPtr<UProceduralMeshComponent> Upper[2], Lower[2], Glove[2];
+        TWeakObjectPtr<UProceduralMeshComponent> Calf[2],Boot[2],Pedal[2];
+        TWeakObjectPtr<UProceduralMeshComponent> Paddles[2],Fingers[2];
+        FVector PedalPivot[2]={FVector::ZeroVector,FVector::ZeroVector};
+        int32 Style=INDEX_NONE, LastGear=-99;
+        int32 LastFrame=INDEX_NONE;
+        double LastAlpha=-1, TachLimit=8000.;
+        double Sign=-1;
+        double HeadLimit=100., SeatDrop=0., HeadFitGap=0., OriginalHeadFitGap=0.;
+        int32 HeadFitSamples=0;
+    };
+    TArray<FSeat> Seats;
+    int32 Bound=0, PoseUpdates=0, DashBound=0, DashUpdates=0;
+    uint32 GearMask=0;
+    int32 GearUpdates=0, GearDiscs=0;
+    int32 PeakSpeed=0, PeakRpm=0, PeakGas=0, PeakBrake=0;
+    int32 RearBound[5]={};
+    int32 TrimBound=0,ShiftSamples[2]={};
+    double MaxPaddle[2]={};
+    double MaxPedal[2]={0.,0.};
+    double MinConsoleGap=1000., MinBootPedalGap=1000., MinShoeHeelGap=1000., MinRimDashGap=1000.;
+    double MinConsoleDashGap=1000., MinInstrumentSightGap=1000.;
+    double MaxSteering=0, MaxHeadFore=0, MaxHeadSide=0, MaxGripError=0;
+};

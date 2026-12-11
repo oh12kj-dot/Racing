@@ -44,8 +44,8 @@ def main(argv=None) -> int:
     parser.add_argument("--spec", required=True, help="Path to the vehicle spec.json")
     parser.add_argument("--out", default=None, help="Output GLB path (default: build/vehicles/<name>.glb)")
     parser.add_argument("--summary", default=None, help="Summary JSON path (default: build/vehicles/<name>.summary.json)")
-    parser.add_argument("--variant", choices=("crest", "flare", "ridge"),
-                        help="Generate a fictional spectator car on the same wheelbase")
+    parser.add_argument("--variant", choices=("crest", "flare", "ridge", "mesa", "ion"),
+                        help="Generate a fictional spectator GT3 body")
     parser.add_argument("--timeout", type=float, default=300.0, help="Timeout in seconds for the Blender subprocess")
     args = parser.parse_args(argv)
 

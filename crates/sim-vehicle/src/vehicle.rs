@@ -17,7 +17,7 @@
 use sim_math::DetMath;
 use crate::aero::{aero_loads, AeroWake};
 use crate::consumable::{tyre_design_loads, tyre_size_factors, TyreCompoundParams, VehicleInit};
-use crate::contact::ContactWrench;
+use crate::contact::{ChassisConstraint, ChassisMotion, ContactWrench};
 use crate::ground::GroundProbe;
 use crate::input::ControlInput;
 use crate::params::{need_range, CombinedSlip, Derived, VehicleParams, VehicleParamsError};
@@ -359,6 +359,20 @@ impl Vehicle {
         wake: AeroWake,
         dt: f64,
     ) {
+        self.step_with_constraint(input, ground, external, wake, dt, None);
+    }
+
+    /// Run the existing fixed-step vehicle update, optionally resolving static
+    /// chassis contacts after the ordinary forces and before writing the pose.
+    pub fn step_with_constraint(
+        &mut self,
+        input: &ControlInput,
+        ground: &dyn GroundProbe,
+        external: &[ContactWrench],
+        wake: AeroWake,
+        dt: f64,
+        constraint: Option<&dyn ChassisConstraint>,
+    ) {
         debug_assert!(
             !(dt.is_finite() && dt > 0.0) || (dt - PHYSICS_DT).abs() < 1.0e-12,
             "sim-vehicle は固定タイムステップのみを受け付ける"
@@ -377,7 +391,7 @@ impl Vehicle {
         self.apply_steering(&input, dt);
         let contacts = self.solve_suspension(ground, dt);
         let heat = self.solve_wheels(&input, &contacts, dt);
-        self.integrate_body(&contacts, external, wake, dt);
+        self.integrate_body(&contacts, external, wake, dt, constraint);
         // 消耗品は `None` なら分岐だけで何も走らない。質量・慣性（積分）は更新前の燃料を使う。
         if self.state.consumables.is_some() {
             self.update_consumables(heat, dt);
@@ -823,6 +837,7 @@ impl Vehicle {
         external: &[ContactWrench],
         wake: AeroWake,
         dt: f64,
+        constraint: Option<&dyn ChassisConstraint>,
     ) {
         let position = self.state.position;
         let (mass, inertia, inv_inertia) = self.effective_mass_inertia();
@@ -863,7 +878,9 @@ impl Vehicle {
 
         // --- 並進（半陰的オイラー）------------------------------------------------------
         self.state.velocity += force * (dt / mass);
-        self.state.position += self.state.velocity * dt;
+        if constraint.is_none() {
+            self.state.position += self.state.velocity * dt;
+        }
 
         // --- 回転（車体ローカルの主軸系で解く）------------------------------------------
         let inv_orientation = self.state.orientation.inverse();
@@ -882,6 +899,29 @@ impl Vehicle {
         );
         let omega_body = omega_body + alpha * dt;
         self.state.angular_velocity = self.state.orientation * omega_body;
+        if let Some(constraint) = constraint {
+            let dims = self.params.dimensions;
+            let clearance = 0.10_f64.min(dims.height * 0.25);
+            let height = dims.height - clearance;
+            if let Some(resolved) = constraint.resolve(ChassisMotion {
+                position,
+                orientation: self.state.orientation,
+                velocity: self.state.velocity,
+                angular_velocity: self.state.angular_velocity,
+                mass,
+                inverse_inertia: inv_inertia,
+                half_extents: Vec3::new(dims.length * 0.5, height * 0.5, dims.width * 0.5),
+                box_offset: Vec3::Y * (clearance + height * 0.5 - self.params.mass.cg_height),
+                dt,
+            }) {
+                self.state.position = resolved.position;
+                self.state.orientation = resolved.orientation;
+                self.state.velocity = resolved.velocity;
+                self.state.angular_velocity = resolved.angular_velocity;
+                return;
+            }
+            self.state.position += self.state.velocity * dt;
+        }
 
         // dq/dt = 0.5 * omega_world * q。**毎ステップ正規化する**（ノルムが漂流する）。
         let w = self.state.angular_velocity;

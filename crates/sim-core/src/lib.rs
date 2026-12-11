@@ -36,6 +36,7 @@ mod baked_lines;
 mod racing_line;
 pub mod rng;
 pub mod variants;
+pub mod venue_wall;
 mod wake;
 mod world;
 

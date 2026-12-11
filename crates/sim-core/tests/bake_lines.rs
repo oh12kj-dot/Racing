@@ -2,6 +2,10 @@
 //! `crates/sim-core/src/baked_lines.rs`, and measures S3's rows.
 //!
 //! `cargo test --release -p sim-core --test bake_lines -- --ignored --nocapture bake`
+//!
+//! Writing to `src/baked_lines.rs` requires the explicit opt-in `BAKE_WRITE=1`;
+//! without it the bake tools only print what they would write. This prevents an
+//! accidental `--include-ignored` run (e.g. in CI) from rewriting sources.
 
 use sim_core::{spec_hash, track_hash, DriverModel, LocalOffsets, RacingLine, VehicleId, World};
 use sim_line::{SpeedProfile, Trajectory};
@@ -16,6 +20,11 @@ const PACES: [f64; 3] = [0.4, 0.65, 0.9];
 /// The grid straight keeps the reference line: 180 m before the line to 20 m after it.
 const GRID_BEFORE_M: f64 = 180.0;
 const GRID_AFTER_M: f64 = 20.0;
+
+/// Writing baked sources is opt-in only (`BAKE_WRITE=1`); the default is print-only.
+fn bake_write_enabled() -> bool {
+    std::env::var("BAKE_WRITE").is_ok_and(|v| v == "1")
+}
 
 fn track() -> Track {
     load_track(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/tracks/aoyama_ring.track.json"))
@@ -241,8 +250,11 @@ fn bake() {
             best.2.iter().map(|x| format!("{x:?}")).collect::<Vec<_>>().join(", ")
         );
     }
-    if only.is_some() || std::env::var("BAKE_WRITE").is_ok_and(|v| v == "0") {
+    if only.is_some() || !bake_write_enabled() {
         println!("{out}");
+        if only.is_none() {
+            println!("BAKE_WRITE=1 not set: printed only, src/baked_lines.rs unchanged");
+        }
         return;
     }
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/baked_lines.rs");
@@ -377,6 +389,10 @@ fn polish() {
     while let Some(i) = src.find("local: &[],") {
         src.replace_range(i..i + "local: &[],".len(), &format!("local: &[{}],", it.next().unwrap()));
     }
+    if !bake_write_enabled() {
+        println!("polish computed; BAKE_WRITE=1 not set: src/baked_lines.rs unchanged");
+        return;
+    }
     std::fs::write(&path, src).unwrap();
 }
 
@@ -447,5 +463,9 @@ fn mask_local() {
     out.push_str(&bytes[pos..]);
     rest = "";
     let _ = rest;
+    if !bake_write_enabled() {
+        println!("mask_local computed; BAKE_WRITE=1 not set: src/baked_lines.rs unchanged");
+        return;
+    }
     std::fs::write(&path, out).unwrap();
 }

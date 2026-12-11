@@ -2,6 +2,7 @@
 
 #include "Brushes/SlateColorBrush.h"
 #include "Framework/Application/SlateApplication.h"
+#include "InputCoreTypes.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -56,6 +57,7 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
 	ChildSlot
 	[
 		SNew(SOverlay)
+        .Visibility_Lambda([M=Model]() { return M->bCockpitMouseCaptured ? EVisibility::HitTestInvisible : EVisibility::SelfHitTestInvisible; })
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(24.f, 24.f)
 		[
 			MakeTower()
@@ -77,6 +79,23 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
 		[
 			MakeBar()
 		]
+        + SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(0.f,24.f,28.f,0.f)
+        [
+            SNew(SBorder)
+            .BorderImage(&PanelBrush()).Padding(FMargin(10.f,4.f))
+            .Visibility_Lambda([M=Model]() { return M->bCockpitLook ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+            [
+                SNew(STextBlock).Font(Font(11)).ColorAndOpacity(TextColor)
+                .Text_Lambda([M=Model]() { return FText::FromString(M->bCockpitMouseCaptured
+                    ? TEXT("マウス：見回す  Tab/Esc：カーソル  R：視点リセット") : TEXT("Tab：見回す   R：視点リセット")); })
+            ]
+        ]
+        + SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(0.f,0.f,28.f,97.f)
+        [
+            SNew(STextBlock).Font(Font(12,true)).ColorAndOpacity(FocusColor)
+            .Visibility_Lambda([M=Model]() {return M->bRaceMuted ? EVisibility::HitTestInvisible : EVisibility::Collapsed;})
+            .Text(FText::FromString(TEXT("MUTED  [M]")))
+        ]
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
 		[
 			MakeHelp()
@@ -139,8 +158,9 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 			.BorderImage(FCoreStyle::Get().GetBrush("NoBorder"))
 			.Padding(0.f)
 			.Visibility_Lambda([M = Model, I]() { return I < M->NumRows ? EVisibility::Visible : EVisibility::Collapsed; })
-			.OnMouseButtonDown_Lambda([M = Model, A = Actions, I](const FGeometry&, const FPointerEvent&)
+			.OnMouseButtonDown_Lambda([M = Model, A = Actions, I](const FGeometry&, const FPointerEvent& Event)
 			{
+                if (Event.GetEffectingButton()!=EKeys::LeftMouseButton) return FReply::Unhandled();
 				if (A->SelectCar && M->Rows[I].Car != INDEX_NONE) { A->SelectCar(M->Rows[I].Car); }
 				ReturnFocus();
 				return FReply::Handled();
@@ -281,6 +301,8 @@ TSharedRef<SWidget> SRaceHud::MakeHelp()
 		{TEXT("1 2 … 数字"), TEXT("その車番を映す（2 桁は続けて押す）")},
 		{TEXT("タワーの行をクリック"), TEXT("その車を映す")},
 		{TEXT("C"), TEXT("カメラ切り替え（コース脇 → チェイス → オンボード）")},
+		{TEXT("I"), TEXT("コクピット視点（もう一度で解除）")},
+        {TEXT("右ドラッグ / R"), TEXT("コクピットで見回す / 視点を戻す")},
 		{TEXT("V"), TEXT("近接観察（選択中の車を周回、もう一度で解除）")},
 		{TEXT("A"), TEXT("自動の TV 中継に戻す")},
 		{TEXT("再生"), nullptr},
@@ -293,7 +315,10 @@ TSharedRef<SWidget> SRaceHud::MakeHelp()
 		{TEXT("N"), TEXT("次の抜きへ")},
 		{TEXT("その他"), nullptr},
 		{TEXT("H"), TEXT("この説明を開く / 閉じる")},
-		{TEXT("Esc"), TEXT("終了")},
+		{TEXT("I / R"), TEXT("助手席視点 / 視線を戻す")},
+        {TEXT("Tab"), TEXT("助手席視点でマウス操作とカーソルを切り替え")},
+        {TEXT("M"), TEXT("走行音のミュート切替")},
+        {TEXT("Esc"), TEXT("助手席視点ではカーソル解放 / 視点を抜ける．通常時は終了")},
 	};
 
 	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox);
@@ -311,6 +336,52 @@ TSharedRef<SWidget> SRaceHud::MakeHelp()
 				FSlateColor(FLinearColor(0.25f, 0.25f, 0.25f, 1.f)))
 		]
 	];
+	TSharedRef<SHorizontalBox> Display = SNew(SHorizontalBox);
+	struct FResolutionButton { FIntPoint Size; const TCHAR* Label; bool bUpscaled; };
+	const FResolutionButton Options[] = {{{1920,1080},TEXT("1080p"),false},
+		{{2560,1440},TEXT("2K / WQHD"),false},{{3840,2160},TEXT("4K Native"),false},
+		{{3840,2160},TEXT("4K Upscaled"),true}};
+	const auto Tone = [](bool bActive) { return FSlateColor(bActive
+		? FLinearColor(.7f,.08f,.08f,1.f) : FLinearColor(.25f,.25f,.25f,1.f)); };
+	for (const FResolutionButton& Option : Options)
+	{
+		const FIntPoint Size=Option.Size;
+		const bool bUpscaled=Option.bUpscaled;
+		Display->AddSlot().AutoWidth().Padding(0.f,0.f,5.f,0.f)
+		[
+			SNew(SBox)
+			[
+				MakeButton(Option.Label,[A=Actions,Size,bUpscaled] {
+					if(A->DisplayResolution) A->DisplayResolution(Size,bUpscaled);
+				}, TAttribute<FSlateColor>::CreateLambda([M=Model,Size,bUpscaled,Tone] {
+					return Tone(M->DisplayPreset==Size && (Size.X<3840 || M->bUpscaled4K==bUpscaled));
+				}))
+			]
+		];
+	}
+	Box->AddSlot().AutoHeight().Padding(0.f,2.f,0.f,4.f)
+	[
+		SNew(STextBlock).Font(Font(12,true)).ColorAndOpacity(FocusColor)
+		.Text_Lambda([M=Model] { return FText::FromString(FString::Printf(TEXT("F9  Output %d x %d / 3D %d x %d"),M->DisplaySize.X,M->DisplaySize.Y,M->DisplayRenderSize.X,M->DisplayRenderSize.Y)); })
+	];
+	Box->AddSlot().AutoHeight().Padding(0.f,0.f,0.f,5.f)[Display];
+	TSharedRef<SHorizontalBox> WindowMode = SNew(SHorizontalBox);
+	const EWindowMode::Type Modes[]={EWindowMode::Windowed,EWindowMode::WindowedFullscreen,EWindowMode::Fullscreen};
+	for (const EWindowMode::Type Mode : Modes)
+	{
+		WindowMode->AddSlot().AutoWidth().Padding(0.f,0.f,5.f,0.f)
+		[
+			MakeButton(Mode==EWindowMode::Windowed ? TEXT("Windowed") : Mode==EWindowMode::WindowedFullscreen ? TEXT("Borderless") : TEXT("Fullscreen"),[A=Actions,Mode] {
+				if(A->DisplayWindowMode) A->DisplayWindowMode(Mode);
+			},TAttribute<FSlateColor>::CreateLambda([M=Model,Mode,Tone] { return Tone(M->DisplayMode==Mode); }))
+		];
+	}
+	Box->AddSlot().AutoHeight().Padding(0.f,1.f,0.f,4.f)
+	[
+		SNew(STextBlock).Font(Font(12,true)).ColorAndOpacity(FocusColor)
+		.Text(FText::FromString(TEXT("表示モード / F10")))
+	];
+	Box->AddSlot().AutoHeight().Padding(0.f,0.f,0.f,4.f)[WindowMode];
 	for (const auto& L : Lines)
 	{
 		if (L[1] == nullptr)

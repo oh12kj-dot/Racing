@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GenericPlatform/GenericWindow.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
 
@@ -33,6 +34,14 @@ struct FHudModel
 	float Speed = 1.f;
 	bool bPaused = false;
 	bool bAtLive = false;
+    bool bRaceMuted = false;
+	bool bCockpitLook = false;
+	bool bCockpitMouseCaptured = false;
+	FIntPoint DisplaySize=FIntPoint::ZeroValue;
+	FIntPoint DisplayPreset=FIntPoint::ZeroValue;
+	FIntPoint DisplayRenderSize=FIntPoint::ZeroValue;
+	EWindowMode::Type DisplayMode=EWindowMode::Windowed;
+	bool bUpscaled4K = false;
 	bool bShowHelp = false; // controls panel, toggled by the HELP button or H
 	TArray<FLinearColor> CarColors; // per car id: livery body colour (tower swatch); empty = none
 
@@ -50,6 +59,8 @@ struct FHudActions
 	TFunction<void()> NextPass;
 	TFunction<void(int32)> SelectCar; // car id, from a click on a tower row
 	TFunction<void()> ToggleHelp;
+	TFunction<void(FIntPoint, bool)> DisplayResolution;
+	TFunction<void(EWindowMode::Type)> DisplayWindowMode;
 };
 
 /**
@@ -63,6 +74,7 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel, TSharedRef<FHudActions> InActions);
+
 
 private:
 	TSharedRef<SWidget> MakeTower();

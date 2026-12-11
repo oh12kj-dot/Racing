@@ -632,7 +632,7 @@ fn s0_steer_map() {
                 }
                 let (us, a, bt) = (us / k, al / k, bt / k);
                 let (qf, qr) = env.axle_usage(vt, a);
-                let inv = |q: f64| ((q.min(0.99)).asin() / p.tyre.cy).tan() / p.tyre.by;
+                let inv = |q: f64| DetMath::dtan(DetMath::dasin(q.min(0.99)) / p.tyre.cy) / p.tyre.by;
                 line += &format!(" {frac:.2}:a {a:.1} us {us:+.4} beta {bt:+.4} form {:+.4}", inv(qf) - inv(qr));
             }
             println!("S0e {mode:?} v {vt}:{line}");

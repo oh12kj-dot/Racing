@@ -16,11 +16,17 @@ constexpr int32 SimFrameHz = 60;
 struct FSimFrame
 {
 	uint64 SimTick = 0;
+	uint64 GreenTick = TNumericLimits<uint64>::Max();
 	uint32 CarCount = 0;
 	uint32 ClassCount = 0;
 	SimPose Body[SimMaxCars];
 	SimPose Wheel[SimMaxCars * 4];
 	SimCarStatus Status[SimMaxCars];
+	SimPedals Pedals[SimMaxCars];
+	double EngineRpm[SimMaxCars];
+	int32 Gear[SimMaxCars];
+	float AfterfirePower[SimMaxCars];
+	uint8 AfterfireAge[SimMaxCars];
 	uint32 Classification[SimMaxCars];
 };
 

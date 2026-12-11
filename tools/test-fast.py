@@ -24,16 +24,58 @@ from concurrent.futures import ThreadPoolExecutor
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TIMES = os.path.join(ROOT, "target", "test-fast-times.json")
 # Test targets whose tests assert wall-clock budgets (grep of `elapsed` next to `assert` in
-# crates/*/tests and src, 2026-11-13). Keep in step when such a test is added.
+# crates/*/tests and src, 2026-11-13). Keep in step when such a test is added;
+# `python -I tools/test-fast.py --check-timed` verifies the sync in CI.
 TIMED = {
     "family/test", "line/test", "world_ai/test", "track/test", "io/test", "perf_budget/test",
     "scenarios/test", "spline/test", "driver/test", "rng_util/test",
-    "task4_7_perf_before_after/test", "core/test",
+    "core/test",
 }
+# Detected by the elapsed+assert scan but intentionally not TIMED:
+# pb2_acceptance only reports wall time (println); its asserts are on digests,
+# not on elapsed values, so a parallel-load failure is a real failure.
+TIMED_EXCLUDED = {"pb2_acceptance"}
+
+
+def check_timed():
+    """Verify TIMED matches the elapsed+assert scan of crates/*/tests/*.rs (top level only).
+
+    Returns 0 when in sync, 1 otherwise. Subdirectory modules (e.g. pb2_scratch/runner.rs)
+    belong to their parent test target and are not scanned separately.
+    """
+    detected = set()
+    tests_root = os.path.join(ROOT, "crates")
+    for crate in sorted(os.listdir(tests_root)):
+        tdir = os.path.join(tests_root, crate, "tests")
+        if not os.path.isdir(tdir):
+            continue
+        for name in sorted(os.listdir(tdir)):
+            if not name.endswith(".rs"):
+                continue
+            path = os.path.join(tdir, name)
+            with open(path, encoding="utf-8", errors="replace") as f:
+                text = f.read()
+            if "elapsed" in text and "assert" in text:
+                detected.add(name[:-3])
+    timed_stems = {e.split("/")[0] for e in TIMED}
+    missing = detected - timed_stems - TIMED_EXCLUDED
+    stale = timed_stems - detected
+    ok = True
+    for stem in sorted(missing):
+        print(f"TIMED missing: {stem} (has elapsed+assert but is not in TIMED)")
+        ok = False
+    for stem in sorted(stale):
+        print(f"TIMED stale: {stem} (in TIMED but no elapsed+assert test file)")
+        ok = False
+    if ok:
+        print(f"TIMED in sync: {len(timed_stems)} targets, excluded={sorted(TIMED_EXCLUDED)}")
+    return 0 if ok else 1
 
 
 def main():
     args = sys.argv[1:]
+    if "--check-timed" in args:
+        return check_timed()
     extra = []
     if "--" in args:
         i = args.index("--")

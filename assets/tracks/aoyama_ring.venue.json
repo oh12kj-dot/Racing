@@ -1,0 +1,228 @@
+{
+  "schema_version": 1,
+  "barriers": [
+    {
+      "id": "hairpin_outside",
+      "start_s": 3300.0,
+      "end_s": 3355.0,
+      "side": "right",
+      "offset_from_white_line_m": 15.2,
+      "base_m": -0.03,
+      "height_m": 1.13
+    },
+    {
+      "id": "fast_left_outside",
+      "start_s": 980.0,
+      "end_s": 1270.0,
+      "side": "right",
+      "offset_from_white_line_m": 15.2,
+      "base_m": -0.03,
+      "height_m": 1.13
+    },
+    {
+      "id": "main_straight_outer_before_sf",
+      "start_s": 3640,
+      "end_s": null,
+      "side": "right",
+      "offset_from_white_line_m": 15.2,
+      "base_m": -0.03,
+      "height_m": 1.13
+    },
+    {
+      "id": "main_straight_outer_after_sf",
+      "start_s": 0,
+      "end_s": 520,
+      "side": "right",
+      "offset_from_white_line_m": 15.2,
+      "base_m": -0.03,
+      "height_m": 1.13
+    },
+    {
+      "id": "pit_outer_before_sf",
+      "start_s": 3660,
+      "end_s": null,
+      "side": "left",
+      "offset_from_white_line_m": 17.5,
+      "base_m": -0.03,
+      "height_m": 1.13
+    },
+    {
+      "id": "pit_outer_after_sf",
+      "start_s": 0,
+      "end_s": 340,
+      "side": "left",
+      "offset_from_white_line_m": 17.5,
+      "base_m": -0.03,
+      "height_m": 1.13
+    },
+    {
+      "id": "pit_divider_before_sf",
+      "start_s": 3760,
+      "end_s": null,
+      "side": "left",
+      "offset_from_white_line_m": 2.25,
+      "base_m": -0.03,
+      "height_m": 0.95,
+      "two_sided": true
+    },
+    {
+      "id": "pit_divider_after_sf",
+      "start_s": 0,
+      "end_s": 170,
+      "side": "left",
+      "offset_from_white_line_m": 2.25,
+      "base_m": -0.03,
+      "height_m": 0.95,
+      "two_sided": true
+    },
+    {
+      "id": "eastern_straight_outer",
+      "start_s": 520,
+      "end_s": 980,
+      "side": "right",
+      "offset_from_white_line_m": 15.2,
+      "base_m": -0.03,
+      "height_m": 1.13,
+      "keep_legacy_boards": true
+    },
+    {
+      "id": "central_sector_outer",
+      "start_s": 1270,
+      "end_s": 3300,
+      "side": "right",
+      "offset_from_white_line_m": 15.2,
+      "base_m": -0.03,
+      "height_m": 1.13,
+      "keep_legacy_boards": true
+    },
+    {
+      "id": "final_approach_outer",
+      "start_s": 3355,
+      "end_s": 3640,
+      "side": "right",
+      "offset_from_white_line_m": 15.2,
+      "base_m": -0.03,
+      "height_m": 1.13,
+      "keep_legacy_boards": true
+    },
+    {
+      "id": "pit_exit_wall_transition",
+      "start_s": 340,
+      "end_s": 420,
+      "side": "left",
+      "offset_from_white_line_m": 17.5,
+      "base_m": -0.03,
+      "height_m": 1.13,
+      "end_offset_from_white_line_m": 15.2
+    },
+    {
+      "id": "infield_perimeter",
+      "start_s": 420,
+      "end_s": 3580,
+      "side": "left",
+      "offset_from_white_line_m": 15.2,
+      "base_m": -0.03,
+      "height_m": 1.13,
+      "clamp_inner_radius": true,
+      "keep_legacy_boards": true
+    },
+    {
+      "id": "pit_entry_wall_transition",
+      "start_s": 3580,
+      "end_s": 3660,
+      "side": "left",
+      "offset_from_white_line_m": 15.2,
+      "base_m": -0.03,
+      "height_m": 1.13,
+      "end_offset_from_white_line_m": 17.5
+    }
+  ],
+  "surfaces": [
+    {
+      "id": "hairpin_outer_kerb_and_gravel",
+      "side": "right",
+      "start_s": 3300.0,
+      "end_s": 3355.0,
+      "kerb_width_m": 1.2,
+      "kerb_height_m": 0.045,
+      "taper_m": 5.0,
+      "gravel_outer_m": 15.2
+    },
+    {
+      "id": "fast_left_outer_paved_and_gravel",
+      "side": "right",
+      "start_s": 980.0,
+      "end_s": 1270.0,
+      "kerb_width_m": 1.2,
+      "kerb_height_m": 0.035,
+      "taper_m": 8.0,
+      "paved_outer_m": 7.0,
+      "gravel_outer_m": 15.2
+    },
+    {
+      "id": "uphill_sweeper_runoff",
+      "side": "right",
+      "start_s": 1430,
+      "end_s": 1600,
+      "kerb_width_m": 1.2,
+      "kerb_height_m": 0.035,
+      "taper_m": 8.0,
+      "gravel_outer_m": 15.2,
+      "paved_outer_m": 6.3
+    },
+    {
+      "id": "crest_complex_right",
+      "side": "right",
+      "start_s": 1825,
+      "end_s": 1995,
+      "kerb_width_m": 1.2,
+      "kerb_height_m": 0.035,
+      "taper_m": 8.0,
+      "gravel_outer_m": 15.2,
+      "paved_outer_m": 6.0
+    },
+    {
+      "id": "crest_complex_left",
+      "side": "left",
+      "start_s": 1980,
+      "end_s": 2090,
+      "kerb_width_m": 1.2,
+      "kerb_height_m": 0.04,
+      "taper_m": 8.0,
+      "gravel_outer_m": 15.2
+    },
+    {
+      "id": "descending_sweeper_runoff",
+      "side": "right",
+      "start_s": 2320,
+      "end_s": 2500,
+      "kerb_width_m": 1.2,
+      "kerb_height_m": 0.035,
+      "taper_m": 8.0,
+      "gravel_outer_m": 15.2,
+      "paved_outer_m": 7.0
+    },
+    {
+      "id": "lower_bend_runoff",
+      "side": "right",
+      "start_s": 2820,
+      "end_s": 2920,
+      "kerb_width_m": 1.2,
+      "kerb_height_m": 0.035,
+      "taper_m": 8.0,
+      "gravel_outer_m": 15.2,
+      "paved_outer_m": 5.5
+    },
+    {
+      "id": "final_right_runoff",
+      "side": "left",
+      "start_s": 3510,
+      "end_s": 3580,
+      "kerb_width_m": 1.2,
+      "kerb_height_m": 0.032,
+      "taper_m": 8.0,
+      "gravel_outer_m": 15.2,
+      "paved_outer_m": 6.0
+    }
+  ]
+}

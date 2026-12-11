@@ -1,0 +1,68 @@
+#pragma once
+#include "CoreMinimal.h"
+
+class AActor;
+class UAudioComponent;
+class USoundWaveProcedural;
+class FSimRecording;
+struct FTrackGeometry;
+
+class FRaceAudio
+{
+public:
+    void Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles);
+    void Update(const FSimRecording& Rec,double Time,double Dt,double Speed,bool bRunning,
+        const FTransform& Listener,int32 CabinCar,int64 FinishFrame);
+    void Discontinuity();
+    void ToggleMute();
+    bool IsMuted() const { return bMuted; }
+    void Save() const;
+    void Stop();
+private:
+    struct FPatch { FVector P[4]; uint8 Kind; };
+    struct FVoice
+    {
+        float Amp=0., PanL=.7071f, PanR=.7071f, Phase=0., Rev=0., GearPhase=0., GearAmp=0.;
+        int32 Style=0;
+        float Smooth=0., Rasp=0., EdgeLow=0., Intake=0., Texture=0., TexturePos=0., KerbPhase=0., Noise=0.;
+        float Load=0., PreviousLoad=0., Dop=1., Drift=0., LastCycle=0., Pulse=1., Cut=0., Spool=0.;
+        float TCabinMix=0., Lift=0., ShiftPitch=0., DownAge=1.f, DownStrength=0., DownPhase=0.;
+        float Pop=0., PopSize=0., Shift=0., Kerb=0., Gravel=0., Slip=0.;
+        float KerbOut=0., GravelOut=0., SlipOut=0.;
+        float TAmp=0., TPan=0., TRpm=0., TDop=1., TLoad=0., TRear=0., TCabin=0., TSpeed=0., TGear=0., TRange=0.;
+    };
+    static constexpr int32 Rate=48000, TableSize=2048, MaxCars=24;
+    static constexpr int32 CellCm=1000, VoiceLimit=6;
+    static constexpr int32 TargetFrames=2880;
+    static FIntPoint Cell(const FVector& P);
+    uint8 Ground(const FVector& Hub,double Radius,const FTrackGeometry& Track,double S) const;
+    void Generate(int32 Frames,bool bRunning);
+    float Sample(const TArray<float>& Wave,float Phase) const;
+    float Noise();
+    void LoadMono(const FString& File,TArray<float>& Out);
+    void Dispatch(const FSimRecording& Rec,int64 From,int64 To,int64 Finish,int32 Cabin);
+    const FTrackGeometry* Geometry=nullptr;
+    TMap<FIntPoint,TArray<int32>> Cells;
+    TArray<FPatch> Patches;
+    TWeakObjectPtr<UAudioComponent> Component;
+    TWeakObjectPtr<USoundWaveProcedural> Stream;
+    TArray<float> Sine, Soft[5][3], Hard[5][3], PA[2], EngineTexture[5];
+    static constexpr int32 ReflectionSize=2048;
+    float RefL[ReflectionSize]={}, RefR[ReflectionSize]={};
+    int32 RefAt=0, Solo=-1, StyleCounts[5]={}, StyleBlocks[5]={}, StyleShifts[5]={};
+    TArray<int16> Block, Capture;
+    FString CapturePath, Trace;
+    FVector Stands[2]={}, LastListener=FVector::ZeroVector;
+    FVoice Voice[MaxCars];
+    uint32 Random=0x1c0773bdu;
+    bool bHaveListener=false,bMuted=false,bEnabled=false,bWasAudible=false,bDidPlay=false,bCaptureNoDownshift=false;
+    int64 LastFrame=-1, Blocks=0, PausedSamples=0, AudibleSamples=0, PausedBlocks=0, HighSpeedBlocks=0;
+    int32 DownCabinEvents=0, DownTrackEvents=0, UpCabinEvents=0, UpTrackEvents=0;
+    int32 MaxVoices=0, CabinBlocks=0, TrackBlocks=0, PopEvents=0, ShiftEvents=0, KerbBlocks=0, GravelBlocks=0,
+        SlipBlocks=0, SeekCount=0, StartEvents=0, FinishEvents=0, PAKind=-1, PAIndex=0, MaxSample=0;
+    int64 DeviceSamples=0;
+    int32 LastQueued=0;
+    double FracSamples=0.;
+    float Master=0., Crowd=0., CrowdT=0., CrowdPan=0., Cheer=0., PAClock=0., PAPan=0.;
+    float WindL=0., WindR=0., MidL=0., MidR=0., PACarrier=0., CrowdPhase=0., Distant=0., DistantT=0., DistantRPM=0.;
+};

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GenericPlatform/GenericWindow.h"
 #include "GameFramework/GameModeBase.h"
 #include "InputCoreTypes.h"
 #include "SimRecording.h"
@@ -9,6 +10,11 @@
 #include "RaceDirector.h"
 #include "RaceDirectorV1.h"
 #include "TrackMesh.h"
+#include "VenueScene.h"
+#include "VenueFacilities.h"
+#include "GT3Effects.h"
+#include "GT3Cockpit.h"
+#include "RaceAudio.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -54,6 +60,10 @@ private:
 
 	void FindCarActors();
 	void ApplyLiveries();
+	FGT3Effects GT3Effects;
+	FGT3Cockpit GT3Cockpit;
+    FRaceAudio RaceAudio;
+    void ToggleRaceAudio();
 	void ApplyPlayback(double PlaySeconds);
 	void UpdateCamera(float DeltaSeconds);
 	void LogCoordSample(int64 FrameIndex);
@@ -101,10 +111,37 @@ private:
 	void KeyDigit(int32 Digit);
 	void KeyCamera();
 	void KeyInspect();
+	void KeyCockpit();
+    bool bCockpit = false;
+    bool bCabinCameraCutPending = false;
+    int32 LastCabinCameraCar=INDEX_NONE;
+    double CabinYaw=0.,CabinPitch=0.;
+    void LookCockpit(FVector2D Delta);
+    void ResetCockpitLook();
+    void SetCockpitLook(bool bEnabled);
+    void SetCockpitMouseCapture(bool bCapture);
+    void ToggleCockpitMouseCapture();
+    void HandleEscape();
+    void CabinMouseX(float Delta);
+    void CabinMouseY(float Delta);
+    bool bCockpitMouseCaptured = false;
+    double CaptureStartedAt = 0.;
 	bool bInspect = false;
 	double InspectAngle = 0.0;
 	void KeyAuto();
 	void ToggleHelp();
+	void SetDisplayResolution(FIntPoint Size, bool bUpscale4K = false);
+	void SetDisplayWindowMode(EWindowMode::Type Mode);
+	void ReadDisplayPreset();
+	void RefreshDisplayRenderScale();
+	FIntPoint DisplayPreset=FIntPoint::ZeroValue;
+	FIntPoint LastDisplayViewport=FIntPoint::ZeroValue;
+	FIntPoint DisplayRenderSize=FIntPoint::ZeroValue;
+	bool bDisplayUpscaled=false;
+	TSharedPtr<class FRaceDisplayProbe,ESPMode::ThreadSafe> DisplayProbe;
+	void ToggleDisplayFullscreen();
+	void ApplyDisplaySettings(EWindowMode::Type Mode);
+	void CycleDisplayResolution();
 	void KeyD0() { KeyDigit(0); } void KeyD1() { KeyDigit(1); } void KeyD2() { KeyDigit(2); } void KeyD3() { KeyDigit(3); }
 	void KeyD4() { KeyDigit(4); } void KeyD5() { KeyDigit(5); } void KeyD6() { KeyDigit(6); } void KeyD7() { KeyDigit(7); }
 	void KeyD8() { KeyDigit(8); } void KeyD9() { KeyDigit(9); }
@@ -134,6 +171,18 @@ private:
 	bool bViewTargetSet = false;
 
 	// Metrics over the playback phase.
+	struct FPlaybackTiming
+	{
+		double RaceT = 0.0;
+		int32 Frame = -1, Published = 0;
+		int32 Camera = -1, Rig = -1, Car = -1;
+		bool bCut = false, bWaiting = false, bPaused = false;
+		float Wall = 0.f, Game = 0.f, Render = 0.f, GPU = 0.f;
+		float Scan = 0.f, Parts = 0.f, Director = 0.f, Effects = 0.f, Audio = 0.f, HUD = 0.f;
+	};
+	FString TimingReportPath;
+	TArray<FPlaybackTiming> PlaybackTiming;
+	bool bCollectFrameStats = false;
 	TArray<float> FrameMs, GameMs, RenderMs, GpuMs;
 	double LastFrameWall = 0.0;
 	double PlayWallStart = 0.0;
@@ -172,6 +221,13 @@ private:
 	// Cameras and director (M4).
 	bool bUseDirector = true;
 	FTrackGeometry Track;
+	FVenueScene VenueScene;
+	FVenueFacilities VenueFacilities;
+	FString VenueOverview;
+	FVector VenueBaseEye = FVector::ZeroVector;
+	double VenueCameraLift = 0.0;
+	bool bVenueBaseEye = false;
+	bool bVenueSight = false;
 	TArray<FVector> RigLoc;        // UE cm
 	TArray<double> RigS;
 	UPROPERTY()

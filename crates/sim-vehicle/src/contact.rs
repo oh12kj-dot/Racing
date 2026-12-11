@@ -23,3 +23,46 @@ pub struct ContactWrench {
     /// 作用点のワールド座標。
     pub point: Vec3,
 }
+
+/// Free chassis motion after all ordinary forces for one fixed tick.
+#[derive(Clone, Copy, Debug)]
+pub struct ChassisMotion {
+    /// World-space position of the center of mass at tick start.
+    pub position: Vec3,
+    /// Chassis orientation at tick start.
+    pub orientation: sim_math::Quat,
+    /// Linear velocity after the ordinary force update.
+    pub velocity: Vec3,
+    /// Angular velocity after the ordinary torque update, in world axes.
+    pub angular_velocity: Vec3,
+    /// Current mass in kilograms.
+    pub mass: f64,
+    /// Principal inverse inertias in chassis coordinates.
+    pub inverse_inertia: Vec3,
+    /// Collision box half extents in chassis coordinates.
+    pub half_extents: Vec3,
+    /// Collision box center relative to the center of mass, in chassis coordinates.
+    pub box_offset: Vec3,
+    /// Fixed physics step duration.
+    pub dt: f64,
+}
+
+/// End-of-tick chassis state from an optional static-environment resolver.
+#[derive(Clone, Copy, Debug)]
+pub struct ChassisResolution {
+    /// End-of-tick center of mass.
+    pub position: Vec3,
+    /// End-of-tick chassis orientation.
+    pub orientation: sim_math::Quat,
+    /// End-of-tick world-space linear velocity.
+    pub velocity: Vec3,
+    /// End-of-tick world-space angular velocity.
+    pub angular_velocity: Vec3,
+}
+
+/// Optional deterministic static-environment constraint. Returning None retains the
+/// exact normal integration path. The vehicle still owns the actual state update.
+pub trait ChassisConstraint: Sync {
+    /// Resolve at most one fixed physics tick after the existing force calculation.
+    fn resolve(&self, motion: ChassisMotion) -> Option<ChassisResolution>;
+}

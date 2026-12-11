@@ -1,7 +1,7 @@
 //! [`sim_track::Track`] を使う [`GroundProbe`] 実装。
 
 use sim_math::Vec3;
-use sim_track::Track;
+use sim_track::{venue_surface::VenueSurfaces, Track};
 use sim_vehicle::{GroundHit, GroundProbe};
 
 /// トラックの路面を [`GroundProbe`] として提供する。
@@ -11,6 +11,7 @@ use sim_vehicle::{GroundHit, GroundProbe};
 /// **[`TrackGround::set_hint`] を毎 tick 更新すること**。
 pub struct TrackGround<'a> {
     track: &'a Track,
+    surfaces: Option<&'a VenueSurfaces>,
     /// 直近に判っている `s`。`world_to_track` の探索開始点。
     hint: Option<f64>,
 }
@@ -18,7 +19,16 @@ pub struct TrackGround<'a> {
 impl<'a> TrackGround<'a> {
     /// トラックを借りて構築する。ヒント未設定の状態で始まる。
     pub fn new(track: &'a Track) -> Self {
-        TrackGround { track, hint: None }
+        Self::with_surfaces(track, None)
+    }
+
+    /// Attach optional local shoulder surfaces without modifying the track limits.
+    pub fn with_surfaces(track: &'a Track, surfaces: Option<&'a VenueSurfaces>) -> Self {
+        TrackGround {
+            track,
+            surfaces,
+            hint: None,
+        }
     }
 
     /// 参照しているトラック。
@@ -73,6 +83,14 @@ impl GroundProbe for TrackGround<'_> {
                 return None;
             }
             drop = (from - frame.position).dot(n) / n.y;
+            let height = self
+                .surfaces
+                .and_then(|venue| venue.sample(coord, frame))
+                .map_or(0.0, |sample| sample.height);
+            if height != 0.0 {
+                // Solve the same vertical ray against the offset ground plane.
+                drop -= height / n.y;
+            }
             if !drop.is_finite() {
                 return None;
             }
@@ -82,7 +100,12 @@ impl GroundProbe for TrackGround<'_> {
             if converged {
                 break;
             }
-            coord = self.track.world_to_track(guess, Some(coord.s));
+            let base_guess = if height == 0.0 {
+                guess
+            } else {
+                guess - n * height
+            };
+            coord = self.track.world_to_track(base_guess, Some(coord.s));
         }
 
         if drop > max_distance {
@@ -94,13 +117,16 @@ impl GroundProbe for TrackGround<'_> {
         let frame = self.track.ground_frame_at(coord.s);
 
         // 種別ではなく物理量を渡す。SurfaceKind::properties() から詰め替える。
-        let props = self.track.surface_at(coord).properties();
+        let surface = self.surfaces.and_then(|venue| venue.sample(coord, frame));
+        let props = surface
+            .map_or_else(|| self.track.surface_at(coord), |patch| patch.kind)
+            .properties();
 
         Some(GroundHit {
             // TrackFrame は Gram-Schmidt 済みの正規直交基底。法線をそのまま使う
             // （自前で作り直すと直交性が近似になる）。
             point,
-            normal: frame.normal,
+            normal: surface.map_or(frame.normal, |patch| patch.normal),
             grip: props.grip_multiplier,
             rolling_resistance: props.rolling_resistance,
             roughness: props.roughness,

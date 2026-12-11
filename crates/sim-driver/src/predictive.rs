@@ -606,10 +606,11 @@ pub(crate) fn lead_trajectory(
 }
 
 /// [`lead_trajectory`] for a lead seen braking at `decel` [m/s^2] (Phase 6C section 18): in
-/// [`LeadMode::Normal`] it keeps that deceleration for [`T_KEEP_BRAKING_S`] (its speed is at most
-/// `v_c - decel t` then), and accelerates again only from the speed it has braked to. A driver
-/// expects a car he sees braking to go on braking, not to return at once to the profile.
-/// `decel = 0` is bitwise `lead_trajectory` (test-only); [`LeadMode::Mirror`] ignores it.
+/// [`LeadMode::Normal`] any positive deceleration is kept for [`T_KEEP_BRAKING_S`]. In
+/// [`LeadMode::Mirror`] the same cap applies when the observation exceeds
+/// [`OWN_BRAKING_DECEL_MPS2`]. While the cap holds, speed is at most `v_c - decel t` (floored at
+/// zero), and subsequent acceleration starts from the speed reached during braking.
+/// `decel = 0` is bitwise `lead_trajectory` (test-only).
 pub(crate) fn lead_trajectory_braking(
     ctx: &PredictCtx<'_>,
     track: &Track,
@@ -619,7 +620,10 @@ pub(crate) fn lead_trajectory_braking(
     mode: LeadMode,
     decel: f64,
 ) -> [f64; PREDICT_STEPS + 1] {
-    let keep = decel > 0.0 && matches!(mode, LeadMode::Normal);
+    let keep = match mode {
+        LeadMode::Normal => decel > 0.0,
+        LeadMode::Mirror { .. } => decel > OWN_BRAKING_DECEL_MPS2,
+    };
     let mut x = [0.0; PREDICT_STEPS + 1];
     let mut v_acc = v_c.max(0.0);
     let mut v_cur = v_c.max(0.0);
@@ -939,3 +943,53 @@ pub(crate) fn conflict_bound(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod lead_braking_tests {
+    use super::*;
+
+    #[test]
+    fn measured_braking_uses_the_threshold_only_in_mirror_mode() {
+        let track = sim_track::load_track(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../assets/tracks/aoyama_ring.track.json"),
+        )
+        .expect("bundled circuit loads");
+        let params = sim_vehicle::VehicleParams::from_json_str(include_str!(
+            "../../../assets/vehicles/gt_proto_a.spec.json"
+        ))
+        .expect("bundled vehicle loads");
+        let corridor =
+            sim_line::Corridor::from_track(&track, 2.0, 0.5 * params.dimensions.width, 0.20);
+        let trajectory = Trajectory::reference(&corridor, &track, 2.0);
+        let envelope = PerformanceEnvelope::from_params(&params);
+        let profile = SpeedProfile::generate(&trajectory, &track, &envelope, 2.0);
+        let ctx = PredictCtx {
+            model: &LeadModel::new(),
+            profile: &profile,
+            envelope: &envelope,
+            trajectory: &trajectory,
+        };
+        let mirror = LeadMode::Mirror { k_b: 1.0 };
+        let normal = LeadMode::Normal;
+        let speed = 10.0;
+        let predict =
+            |mode, decel| lead_trajectory_braking(&ctx, &track, 0.0, speed, 1.0, mode, decel);
+        let threshold = OWN_BRAKING_DECEL_MPS2;
+        let below = threshold.next_down();
+        let above = threshold.next_up();
+
+        assert_eq!(predict(mirror, below), predict(mirror, 0.0));
+        assert_eq!(predict(mirror, threshold), predict(mirror, 0.0));
+        assert_eq!(
+            predict(normal, 0.0),
+            lead_trajectory(&ctx, &track, 0.0, speed, 1.0, normal)
+        );
+        for (mode, decel) in [(mirror, above), (normal, below)] {
+            let capped = predict(mode, decel);
+            let expected_second_step = (2.0 * speed - decel * PREDICT_STEP_S) * PREDICT_STEP_S;
+            assert!((capped[2] - expected_second_step).abs() < 1e-12);
+            assert!(capped[2] < predict(mode, 0.0)[2]);
+        }
+    }
+}

@@ -1,0 +1,14 @@
+{
+  "train_clean_vehicle_samples": 122583,
+  "held_lap_vehicle_samples": 42816,
+  "bins": 1035,
+  "validation_metres": {
+    "median": 0.074,
+    "p90": 0.936
+  },
+  "median_gauge": 1.661,
+  "old_reference_metres": {
+    "median": 0.13,
+    "p90": 1.036
+  }
+}

@@ -1,0 +1,122 @@
+[
+  {
+    "seed": 42,
+    "geom": 0,
+    "green_tick": 120,
+    "end_s": 120.0,
+    "starts": 9,
+    "starts_gt_5cm": 1,
+    "pairs": 5,
+    "pair_seconds": 2.7,
+    "peak_m": 0.123,
+    "peak_pair": [
+      11,
+      13
+    ],
+    "peak_sec": 28.55,
+    "max_laps": 2,
+    "finished": 0,
+    "passes": 2,
+    "non_running": 0
+  },
+  {
+    "seed": 42,
+    "geom": 1,
+    "green_tick": 120,
+    "end_s": 120.0,
+    "starts": 10,
+    "starts_gt_5cm": 2,
+    "pairs": 6,
+    "pair_seconds": 1.55,
+    "peak_m": 0.2058,
+    "peak_pair": [
+      11,
+      13
+    ],
+    "peak_sec": 28.6,
+    "max_laps": 2,
+    "finished": 0,
+    "passes": 1,
+    "non_running": 1
+  },
+  {
+    "seed": 20261211,
+    "geom": 0,
+    "green_tick": 120,
+    "end_s": 120.0,
+    "starts": 19,
+    "starts_gt_5cm": 6,
+    "pairs": 12,
+    "pair_seconds": 3.6,
+    "peak_m": 0.1373,
+    "peak_pair": [
+      15,
+      19
+    ],
+    "peak_sec": 119.6,
+    "max_laps": 2,
+    "finished": 0,
+    "passes": 1,
+    "non_running": 0
+  },
+  {
+    "seed": 20261211,
+    "geom": 1,
+    "green_tick": 120,
+    "end_s": 120.0,
+    "starts": 4,
+    "starts_gt_5cm": 2,
+    "pairs": 4,
+    "pair_seconds": 0.45,
+    "peak_m": 0.1646,
+    "peak_pair": [
+      14,
+      15
+    ],
+    "peak_sec": 29.3,
+    "max_laps": 2,
+    "finished": 0,
+    "passes": 1,
+    "non_running": 0
+  },
+  {
+    "seed": 1812594824,
+    "geom": 0,
+    "green_tick": 120,
+    "end_s": 120.0,
+    "starts": 19,
+    "starts_gt_5cm": 2,
+    "pairs": 9,
+    "pair_seconds": 6.35,
+    "peak_m": 0.0619,
+    "peak_pair": [
+      3,
+      4
+    ],
+    "peak_sec": 27.7,
+    "max_laps": 2,
+    "finished": 0,
+    "passes": 1,
+    "non_running": 0
+  },
+  {
+    "seed": 1812594824,
+    "geom": 1,
+    "green_tick": 120,
+    "end_s": 120.0,
+    "starts": 24,
+    "starts_gt_5cm": 7,
+    "pairs": 14,
+    "pair_seconds": 5.25,
+    "peak_m": 0.1261,
+    "peak_pair": [
+      7,
+      8
+    ],
+    "peak_sec": 28.6,
+    "max_laps": 2,
+    "finished": 0,
+    "passes": 1,
+    "non_running": 0
+  }
+]

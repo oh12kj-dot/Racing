@@ -1,9 +1,12 @@
 #pragma once
 
+#include "GT3Afterfire.h"
+
 #include "CoreMinimal.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/Runnable.h"
 #include "SimRecording.h"
+#include "FieldFinish.h"
 #include <atomic>
 #include <string>
 
@@ -13,9 +16,11 @@ class FRunnableThread;
 struct FSimRaceInputs
 {
 	std::string TrackJson;
+	std::string VenueJson;
 	std::string SpecJson;
 	std::string PitJson;
 	SimRaceSetup Setup{};
+	bool bStopAtFieldFinish = false;
 };
 
 /**
@@ -59,6 +64,8 @@ private:
 
 	FSimRaceInputs Inputs;
 	FSimRecording& Recording;
+	RaceAfterfire::State Afterfire[SimMaxCars];
+	FFieldFinish FieldFinish;
 	FRunnableThread* Thread = nullptr;
 	std::atomic<bool> bStopRequested{false};
 	std::atomic<bool> bFailed{false};

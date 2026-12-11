@@ -171,11 +171,21 @@ def _force_movable(unreal, actor) -> None:
 def _step_lighting(unreal) -> dict:
     spawned = []
 
-    sun = _spawn(unreal, unreal.DirectionalLight, rotation=(0.0, -42.0, 150.0))
+    # Keep editor scene generation aligned with the adopted sky/road session.
+    from aoyama_environment import SUN_ROTATION, tune_sun, tune_cloud
+    sun = _spawn(unreal, unreal.DirectionalLight, rotation=SUN_ROTATION)
     _force_movable(unreal, sun)
+    sun.set_actor_label("Aoyama Sun - Clear Autumn Day")
+    light = sun.get_editor_property("light_component")
+    for field, value in (("atmosphere_sun_light", True), ("atmosphere_sun_light_index", 0),
+                         ("light_source_angle", .545), ("light_source_soft_angle", 0.0),
+                         ("use_temperature", True),
+                         ("cast_shadows", True)):
+        light.set_editor_property(field, value)
+    tune_sun(unreal, sun)
     spawned.append("DirectionalLight")
 
-    for cls_name in ("SkyAtmosphere", "SkyLight", "ExponentialHeightFog"):
+    for cls_name in ("SkyAtmosphere", "SkyLight", "ExponentialHeightFog", "VolumetricCloud"):
         cls = getattr(unreal, cls_name, None)
         if cls is None:
             raise RuntimeError(f"unreal.{cls_name} not found in this build")
@@ -192,6 +202,10 @@ def _step_lighting(unreal) -> dict:
             # the final tonemap gain, not this ambient input to it.
             sky_light_comp = actor.get_editor_property("light_component")
             sky_light_comp.set_editor_property("real_time_capture", True)
+            sky_light_comp.set_editor_property("intensity", .84)
+            actor.set_actor_label("Aoyama Sky - Captured Atmosphere")
+        elif cls_name == "VolumetricCloud":
+            tune_cloud(unreal, actor)
         spawned.append(cls_name)
 
     # Without a PostProcessVolume, UE's default auto-exposure (histogram

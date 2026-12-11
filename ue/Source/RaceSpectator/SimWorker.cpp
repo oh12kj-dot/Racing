@@ -1,4 +1,5 @@
 #include "SimWorker.h"
+#include "RaceSpectator.h"
 
 #include "HAL/PlatformTime.h"
 #include "HAL/RunnableThread.h"
@@ -6,6 +7,7 @@
 FSimWorker::FSimWorker(FSimRaceInputs InInputs, FSimRecording& InRecording)
 	: Inputs(MoveTemp(InInputs))
 	, Recording(InRecording)
+	, FieldFinish(Inputs.Setup.total_laps)
 {
 }
 
@@ -55,6 +57,7 @@ bool FSimWorker::RecordFrame(SimRace* Race)
 	int32 Rc = sim_race_clock(Race, &Clock);
 	if (Rc != SIM_OK) { SetError(TEXT("sim_race_clock"), Rc); return false; }
 	F->SimTick = Clock.sim_tick;
+	F->GreenTick = Clock.green_tick;
 
 	uint32 Written = 0;
 	Rc = sim_race_body_poses(Race, F->Body, SimMaxCars, &Written);
@@ -64,12 +67,24 @@ bool FSimWorker::RecordFrame(SimRace* Race)
 	if (Rc != SIM_OK) { SetError(TEXT("sim_race_wheel_poses"), Rc); return false; }
 	Rc = sim_race_car_status(Race, F->Status, SimMaxCars, &Written);
 	if (Rc != SIM_OK) { SetError(TEXT("sim_race_car_status"), Rc); return false; }
+	Rc = sim_race_pedals(Race, F->Pedals, SimMaxCars, &Written);
+	if (Rc != SIM_OK || Written != F->CarCount) { SetError(TEXT("sim_race_pedals"), Rc); return false; }
 	Rc = sim_race_classification(Race, F->Classification, SimMaxCars, &Written);
 	if (Rc != SIM_OK) { SetError(TEXT("sim_race_classification"), Rc); return false; }
 	F->ClassCount = Written;
+	Rc = sim_race_engine_rpm(Race, F->EngineRpm, SimMaxCars, &Written);
+	if (Rc != SIM_OK || Written != F->CarCount) { SetError(TEXT("sim_race_engine_rpm"), Rc); return false; }
+	Rc = sim_race_gears(Race, F->Gear, SimMaxCars, &Written);
+	if (Rc != SIM_OK || Written != F->CarCount) { SetError(TEXT("sim_race_gears"), Rc); return false; }
+	for (uint32 C=0; C<F->CarCount; ++C)
+	{
+		const bool bRacing=F->SimTick>=F->GreenTick && F->Status[C].run_state==SIM_RUN_RUNNING;
+		Afterfire[C].Step(C,F->SimTick,bRacing,F->Status[C].speed_mps,F->EngineRpm[C],
+			F->Pedals[C].throttle,F->AfterfireAge[C],F->AfterfirePower[C]);
+	}
 
 	Recording.Publish();
-	return ReadPasses(Race);
+	return ReadPasses(Race) && (!Inputs.bStopAtFieldFinish || !FieldFinish.Add(*F));
 }
 
 bool FSimWorker::ReadPasses(SimRace* Race)
@@ -123,6 +138,17 @@ uint32 FSimWorker::Run()
 		SetError(TEXT("sim_race_create_with_setup"), Rc);
 		return 1;
 	}
+    if (!Inputs.VenueJson.empty())
+    {
+        const int32 VenueRc = sim_race_set_venue(Race, Inputs.VenueJson.c_str());
+        if (VenueRc != SIM_OK)
+        {
+            SetError(TEXT("sim_race_set_venue"), VenueRc);
+            sim_race_destroy(Race);
+            return 1;
+        }
+        UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP venue physics enabled"));
+    }
 	if (sim_race_vehicle_count(Race) > static_cast<uint32>(SimMaxCars))
 	{
 		Error = FString::Printf(TEXT("vehicle_count %u > %d"), sim_race_vehicle_count(Race), SimMaxCars);
