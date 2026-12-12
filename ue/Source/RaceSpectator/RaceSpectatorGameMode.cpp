@@ -1750,11 +1750,13 @@ void ARaceSpectatorGameMode::UpdateBroadcastHud(FHudModel& M, int64 Frame, const
         const int32 Subject = bHasAppliedShot ? AppliedShot.Car : FocusCar;
         const bool bSubjectChecked = FlagFrame.IsValidIndex(Subject)
             && FlagFrame[Subject] >= 0 && FlagFrame[Subject] <= Frame;
-        if (bSubjectChecked && Racing > 0)
+        const auto* S = bSubjectChecked ? FindStatus(F, static_cast<uint32>(Subject)) : nullptr;
+        const bool bCooldown = S && S->run_state == SIM_RUN_RUNNING && S->speed_mps > 1.0;
+        if (bCooldown && Racing > 0)
             M.RacePhase = FString::Printf(TEXT("#%d COOLDOWN  |  %d STILL RACING"), Subject + 1, Racing);
         else if (Racing > 0)
             M.RacePhase = FString::Printf(TEXT("CHEQUERED  |  %d FINISHED  |  %d STILL RACING"), Flagged, Racing);
-        else if (bSubjectChecked)
+        else if (bCooldown)
             M.RacePhase = FString::Printf(TEXT("#%d COOLDOWN  |  FINAL RESULT"), Subject + 1);
         else
             M.RacePhase = TEXT("FINAL RESULT");
@@ -1767,7 +1769,7 @@ void ARaceSpectatorGameMode::UpdateBroadcastHud(FHudModel& M, int64 Frame, const
     const EBroadcastFocus Focus = Shot.BroadcastFocus;
     const bool bBattle = Focus == EBroadcastFocus::Closing || Focus == EBroadcastFocus::SideBySide
         || Focus == EBroadcastFocus::Settling;
-    const bool bPit = Focus == EBroadcastFocus::PitRejoin || Focus == EBroadcastFocus::PitRival;
+    const bool bPit = Focus == EBroadcastFocus::PitRejoin;
     if ((!bBattle && !bPit) || Shot.FocusCar < 0 || Shot.FocusRival < 0
         || Shot.FocusCar == Shot.FocusRival) { return; }
     const auto* A = FindStatus(F, static_cast<uint32>(Shot.FocusCar));
@@ -1790,7 +1792,10 @@ void ARaceSpectatorGameMode::UpdateBroadcastHud(FHudModel& M, int64 Frame, const
     {
         if (A->pit_phase != SIM_PIT_RACING || B->pit_phase != SIM_PIT_RACING
             || FMath::Abs(D) > 65.0 || A->speed_mps < 5.0 || B->speed_mps < 5.0) { return; }
-        M.StoryLabel = Focus == EBroadcastFocus::SideBySide ? TEXT("SIDE BY SIDE") : TEXT("ON-TRACK BATTLE");
+        const double Across = FMath::Abs(A->t - B->t);
+        const bool bAlongside = Focus == EBroadcastFocus::SideBySide && FMath::Abs(D) <= 6.0
+            && Across >= 1.4 && Across <= 6.5;
+        M.StoryLabel = bAlongside ? TEXT("SIDE BY SIDE") : TEXT("ON-TRACK BATTLE");
     }
     M.StoryDrivers = FString::Printf(TEXT("P%u  #%u   /   P%u  #%u"), A->position, A->car + 1, B->position, B->car + 1);
     const double Metres = FMath::Abs(D);
