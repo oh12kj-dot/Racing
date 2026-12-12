@@ -927,8 +927,8 @@ def build_grid_body(spec, variant):
     from gt3_wheelhouse import wheelhouses
     wells = wheelhouses(spec)
 
-    def wheel_clearance_at(x, z, bottom):
-        return max(well.roof_at(x,z,bottom) for well in wells)
+    def wheel_clearance_at(x, z, bottom, outer=False):
+        return max(well.roof_at(x,z,bottom,outer) for well in wells)
 
     def sweep_x(x, u, height):
         # Fade the bumper sweep before the wheel opening, preserving its centre.
@@ -989,11 +989,18 @@ def build_grid_body(spec, variant):
         else:
             haunch = math.exp(-((x - rear * 0.80) / 0.55) ** 4)
             top += 0.029 * haunch * math.exp(-((abs(u) - 0.72) / 0.18) ** 2)
-        # Flanks can move inward by 2.5% at the lower roll. Sample that
-        # conservative lateral coordinate and keep the fender skin above the well.
         lateral=body_width*t
-        lower = max(wheel_clearance_at(x,z,bottom) for z in (lateral*.975,lateral,lateral*1.016))
-        top = max(top,lower+.021)
+        q=min(1.,max(0.,(t-.79)/.125))
+        q=q*q*(3.-2.*q)
+        inner=max(w.hidden_roof_at(x,z,bottom) for w in wells for z in (lateral*.975,lateral,lateral*1.016))
+        painted=max(well.skirt_at(x,bottom) for well in wells)
+        # Independent painted silhouette and deeper swept inner return.
+        # A smooth union leaves tolerance without drawing the swept shape
+        # as a cut line on the visible lip.
+        narrow=max(wheel_clearance_at(x,z,bottom,True) for z in (lateral*.975,lateral,lateral*1.016))
+        skirt=max(painted,narrow)
+        lower=inner+(skirt-inner)*q
+        top = max(top,lower+.019)
         height = lower + (top - lower) * v
         # The outer section has a soft mid-height bow with a narrower
         # lower sill, while the peak above the wheel still clears the tyre.
@@ -1002,7 +1009,9 @@ def build_grid_body(spec, variant):
         # Nose and tail curvature sweep their lower edges back towards the wheel.
         # Also test the final position to keep the return clear, not only the loft.
         swept = sweep_x(x,u,height)
-        required = wheel_clearance_at(swept,abs(z),bottom)
+        exact = wheel_clearance_at(swept,abs(z),bottom,t>.86)
+        hidden = max(well.hidden_roof_at(swept,abs(z),bottom) for well in wells)
+        required=max(exact,hidden+(exact-hidden)*q)
         height=max(height,required+.003 if required>bottom+1.e-5 else required)
         return (swept, height, z)
 
@@ -1901,6 +1910,11 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
         return project
 
     def add_duct(prefix,outline,project,depth,mesh_fins=0):
+        # Fender louvers sit directly over the steered tyre. Preserve the
+        # genuine opening, but hold its backing and blades close to the lip.
+        wheel_vent = prefix=="fender_vents"
+        if wheel_vent:
+            depth=min(depth,.026)
         mouth=shrink(outline,.91)
         throat=shrink(outline,.82)
         # Upper lip is sealed into the painted body. Start this liner
@@ -1929,7 +1943,9 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
                 span=(hi-lo)*(.31 if prefix=="fender_vents" else .22)/count
                 blade=clip_poly(clip_poly(throat,axis,pos-span,True),axis,pos+span,False)
                 if len(blade)<3: continue
-                lift=lambda a,b,off=0.:project(a,b,-.029-depth*.28+(.018 if axis==0 else .021)*(((a,b)[axis]-pos)/span)+off)
+                blade_base=-.010 if wheel_vent else -.029-depth*.28
+                blade_tilt=.005 if wheel_vent else .018 if axis==0 else .021
+                lift=lambda a,b,off=0.:project(a,b,blade_base+blade_tilt*(((a,b)[axis]-pos)/span)+off)
                 add(prefix+"_louvers","M_GT3Louver",(.090,.102,.114,1),surface_panel(blade,lift))
                 add(prefix+"_louvers","M_GT3Louver",(.090,.102,.114,1),
                     fascia_bezel(blade,blade,lambda a,b,d:lift(a,b,d),0.,-.003))

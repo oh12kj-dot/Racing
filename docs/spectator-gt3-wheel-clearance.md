@@ -33,3 +33,17 @@ families, including ±0.5 rad front lock and 36.9–38.4 mm max bump. The BVH
 audit found no exterior intersections. Separately verify the 24-car packaged
 viewer and take matched side/close-up screenshots. These are sampled geometry
 checks, not continuous collision guarantees or race-physics changes.
+
+## Painted lip refinement
+
+The first clearance pass projected a safety cylinder into the painted arch and
+therefore drew the hidden full-travel clearance as a wide exterior opening.
+The revision uses a separate elliptical painted lip with a rounded foot,
+then checks it against a close-fitting envelope for the actual molded tyre.
+A wider conservative cut is retained only in the inner return, and the fender
+louvers and backing are closer to the opening to stay clear of the wheel.
+
+A side projection of the authored shell gave a 76–92 mm crown gap before the
+revision and 44–57 mm after it (simulated rest, ten axles; wheel diameter
+690–710 mm). Manufacturer pictures were used for visual proportions, not as
+dimensioned drawings. All 840 visible-mesh pose tests were repeated.
