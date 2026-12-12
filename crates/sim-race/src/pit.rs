@@ -163,6 +163,7 @@ struct Car {
     stops: u32,
     max_zone_speed: f64,
     zone_entered: Option<u64>,
+    entry_lap: Option<u32>,
     outcome: Option<StopOutcome>,
     forced: bool,
     progress_s: f64,
@@ -177,11 +178,30 @@ struct Car {
     unsafe_reported: bool,
 }
 
+/// Which cars may be called and how the call window is measured.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PitCallPolicy {
+    /// Preserve the original lap plan and wall-clock fallback.
+    #[default]
+    Legacy,
+    /// No automatic pit calls, regardless of the race clock.
+    Disabled,
+    /// One compulsory entry between the first and last active racing laps.
+    Laps {
+        /// Earliest permitted active lap.
+        first: u32,
+        /// Latest permitted active lap, inclusive.
+        last: u32,
+    },
+}
+
 /// Pit race control of a field.
 pub struct PitControl {
     def: PitLaneDef,
     rules: PitRules,
     plan: PitPlan,
+    policy: PitCallPolicy,
+    strategic_advance: Option<u32>,
     length: f64,
     cars: Vec<Car>,
     violations: Vec<(u64, usize, PitViolation)>,
@@ -198,6 +218,8 @@ impl PitControl {
             def,
             rules,
             plan,
+            policy: PitCallPolicy::Legacy,
+            strategic_advance: None,
             length,
             cars: vec![
                 Car {
@@ -211,6 +233,7 @@ impl PitControl {
                     stops: 0,
                     max_zone_speed: 0.0,
                     zone_entered: None,
+                    entry_lap: None,
                     outcome: None,
                     forced: false,
                     progress_s: 0.0,
@@ -227,6 +250,38 @@ impl PitControl {
             paused: 0,
             last_tick: None,
         }
+    }
+
+    /// Select the automatic-call policy before the race starts.
+    pub fn set_call_policy(&mut self, policy: PitCallPolicy) {
+        self.policy = policy;
+    }
+
+    /// Active racing lap when the car first reached the actual pit lane.
+    pub fn entry_lap(&self, i: usize) -> Option<u32> {
+        self.cars[i].entry_lap
+    }
+
+    /// Is a car within the normal pit call gate before the entry ramp?
+    pub fn at_call_gate(&self, s: f64) -> bool {
+        (s - self.rules.call_s).rem_euclid(self.length) <= CALL_GATE_M
+    }
+
+    /// Offer one extra early strategic call per lap while the normal groups
+    /// are staggered. The last lap remains a hard deadline. This never
+    /// changes an active call, requests a second stop, or overrides the gate.
+    pub fn advance_for_strategy(&mut self, i: usize, lap: u32, s: f64) -> bool {
+        let PitCallPolicy::Laps { first, last } = self.policy else { return false; };
+        if !self.at_call_gate(s) || !(first..last).contains(&lap)
+            || self.strategic_advance == Some(lap)
+            || self.cars[i].state != PitState::Out
+            || self.plan.stop_lap[i] <= lap
+        {
+            return false;
+        }
+        self.plan.stop_lap[i] = lap;
+        self.strategic_advance = Some(lap);
+        true
     }
 
     /// The box of car `i`: `(box_s, box_offset_m from the fast lane)`.
@@ -290,10 +345,25 @@ impl PitControl {
             }
             match state {
                 PitState::Out => {
-                    let due = c.laps >= self.plan.stop_lap[i]
-                        || t_s >= self.rules.window_close_s - WINDOW_LAST_CALL_MARGIN_S;
-                    if t_s >= self.rules.window_open_s && due && d_call <= CALL_GATE_M {
-                        if t_s > self.rules.window_close_s {
+                    let due = match self.policy {
+                        PitCallPolicy::Legacy => {
+                            t_s >= self.rules.window_open_s
+                                && (c.laps >= self.plan.stop_lap[i]
+                                    || t_s >= self.rules.window_close_s - WINDOW_LAST_CALL_MARGIN_S)
+                        }
+                        PitCallPolicy::Disabled => false,
+                        PitCallPolicy::Laps { first, last } => {
+                            if c.laps > last && running {
+                                self.violations.push((tick, i, PitViolation::MissedWindow));
+                                self.cars[i].wants_retire = true;
+                                self.cars[i].state = PitState::Dnf;
+                            }
+                            running && (first..=last).contains(&c.laps)
+                                && c.laps >= self.plan.stop_lap[i].clamp(first, last)
+                        }
+                    };
+                    if due && d_call <= CALL_GATE_M {
+                        if self.policy == PitCallPolicy::Legacy && t_s > self.rules.window_close_s {
                             self.violations.push((tick, i, PitViolation::MissedWindow));
                         }
                         let car = &mut self.cars[i];
@@ -310,8 +380,27 @@ impl PitControl {
                     let stopped = c.speed < STOPPED_MPS;
                     let ds = -d_box;
                     let per_s = self.rules.ticks_per_s;
+                    let actual_lane = self.def.contains(c.s, c.t, self.length)
+                        && (c.t - self.def.lane_t).abs() <= self.def.lane_half_width;
+                    if self.cars[i].entry_lap.is_none()
+                        && actual_lane
+                        && self.def.lane_weight(c.s, self.length) > 0.
+                        && (self.def.in_limit_zone(c.s, self.length)
+                            || c.t > self.def.entry_join_t + self.def.lane_half_width * 0.5)
+                    {
+                        self.cars[i].entry_lap = Some(c.laps);
+                    }
+                    if matches!(self.policy, PitCallPolicy::Laps { last, .. } if c.laps > last)
+                        && self.cars[i].entry_lap.is_none() && running
+                    {
+                        self.violations.push((tick, i, PitViolation::MissedWindow));
+                        self.cars[i].wants_retire = true;
+                        self.cars[i].state = PitState::Dnf;
+                        continue;
+                    }
                     if self.def.in_limit_zone(c.s, self.length)
                         && self.cars[i].zone_entered.is_none()
+                        && (!matches!(self.policy, PitCallPolicy::Laps { .. }) || actual_lane)
                     {
                         self.cars[i].zone_entered = Some(tick);
                         self.cars[i].paused_at_zone = paused;
@@ -408,7 +497,12 @@ impl PitControl {
                         && d_call > CALL_GATE_M
                         && past_road >= DONE_AFTER_ROAD_M
                     {
-                        self.cars[i].state = PitState::Done;
+                        if matches!(self.policy, PitCallPolicy::Laps { .. }) && car.stops != 1 {
+                            car.wants_retire = true;
+                            car.state = PitState::Dnf;
+                        } else {
+                            car.state = PitState::Done;
+                        }
                     }
                 }
                 PitState::Done | PitState::Dnf => {}
@@ -475,7 +569,7 @@ impl PitControl {
     /// Sets the lap from which a car is due: a strategist's box call (Phase 6C). The window and
     /// the last call stay as they are.
     pub fn set_stop_lap(&mut self, i: usize, lap: u32) {
-        self.plan.stop_lap[i] = lap;
+        if self.policy == PitCallPolicy::Legacy { self.plan.stop_lap[i] = lap; }
     }
 
     /// The tick a called car first entered the limit zone.
@@ -608,6 +702,39 @@ mod tests {
             },
             L,
         )
+    }
+
+    #[test]
+    fn desktop_pit_call_rules_use_active_laps_not_clock() {
+        let mut off = ctl(1, 3);
+        off.set_call_policy(PitCallPolicy::Disabled);
+        off.update(100_000, Some(0), &[car(5, 3300.0, 0.0, 25.0, 0)]);
+        assert_eq!(off.state(0), PitState::Out);
+
+        let mut mandatory = ctl(1, 4);
+        mandatory.set_call_policy(PitCallPolicy::Laps { first: 3, last: 5 });
+        mandatory.set_stop_lap(0, 1); // cannot override the short-format plan
+        mandatory.update(100_000, Some(0), &[car(2, 3300.0, 0.0, 25.0, 0)]);
+        mandatory.update(100_001, Some(0), &[car(3, 3300.0, 0.0, 25.0, 0)]);
+        assert_eq!(mandatory.state(0), PitState::Out);
+        mandatory.update_running(100_002, Some(0), false, &[car(4, 3300.0, 0.0, 25.0, 0)]);
+        assert_eq!(mandatory.state(0), PitState::Out);
+        mandatory.update(100_003, Some(0), &[car(4, 3300.0, 0.0, 25.0, 0)]);
+        assert_eq!(mandatory.state(0), PitState::Called);
+        // Main straight and parallel pit lane share s: only the latter counts.
+        mandatory.update(100_004, Some(0), &[car(4, 3780.0, 0.0, 16.0, 0)]);
+        assert_eq!(mandatory.entry_lap(0), None);
+        assert_eq!(mandatory.zone_entered_tick(0), None);
+        mandatory.update(100_005, Some(0), &[car(4, 3780.0, 15.0, 16.0, 0)]);
+        assert_eq!(mandatory.entry_lap(0), Some(4));
+        assert_eq!(mandatory.zone_entered_tick(0), Some(100_005));
+
+        let mut last = ctl(2, u32::MAX);
+        last.set_call_policy(PitCallPolicy::Laps { first: 3, last: 5 });
+        last.update(1000, Some(0), &[car(5, 3301.0, 0.0, 25.0, 0), car(6, 30.0, 0.0, 25.0, 0)]);
+        assert_eq!(last.state(0), PitState::Called);
+        assert_eq!(last.state(1), PitState::Dnf);
+        assert!(last.wants_retire(1));
     }
 
     fn car(laps: u32, s: f64, t: f64, speed: f64, done: u32) -> PitCarInput {

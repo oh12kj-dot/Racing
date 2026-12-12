@@ -26,6 +26,7 @@ use sim_core::{
 };
 use sim_driver::PitInstruction;
 use sim_math::{Rng, Vec3};
+pub use sim_race::PitCallPolicy;
 use sim_race::{
     build_grid, BlueFlagAuthority, BlueFlagCar, BlueFlagConfig, BlueFlagError, CarSnapshot,
     GridError, GridSpec, OwnReading, PaceMode, PitCarInput, PitControl, PitPlan, PitRules,
@@ -331,6 +332,7 @@ impl StageCWiring {
 /// Translates race control's pit decisions into World calls (`phase6b/mod.rs::PitWiring`).
 struct PitWiring {
     ctl: PitControl,
+    call_policy: PitCallPolicy,
     fit_temp_c: f64,
     refuel_kg: f64,
     held_call: Vec<bool>,
@@ -346,6 +348,7 @@ impl PitWiring {
         let n = plan.stop_lap.len();
         PitWiring {
             ctl: PitControl::new(def, rules, plan, world.track().length()),
+            call_policy: PitCallPolicy::Legacy,
             fit_temp_c: 60.0,
             refuel_kg: 0.0,
             held_call: vec![false; n],
@@ -370,6 +373,36 @@ impl PitWiring {
                 retired: retired(i),
             })
             .collect();
+        if green.is_some() && self.race_running {
+            if let PitCallPolicy::Laps { first, last } = self.call_policy {
+                // One extra early stop per lap, only for a team with a
+                // telemetry/traffic reason and a clear local entry. Everyone
+                // else retains their staggered default, never beyond lap 5.
+                for (i, c) in inputs.iter().enumerate() {
+                    if c.retired || !(first..last).contains(&c.laps) ||
+                        !self.ctl.at_call_gate(c.s) ||
+                        self.ctl.state(i) != PitState::Out {
+                        continue;
+                    }
+                    let hot = world.dash(VehicleId(i)).is_some_and(|d|
+                        d.tyre_temp_c.into_iter().any(|t| t >= 108.0));
+                    let mut slowed = false;
+                    let mut occupied = 0;
+                    for (j, o) in inputs.iter().enumerate() {
+                        let ds = world.track().signed_delta_s(c.s, o.s);
+                        if i != j && !o.retired && (0.0..32.0).contains(&ds) {
+                            slowed |= (c.t-o.t).abs() < 2.6 && c.speed > o.speed+2.5;
+                        }
+                        if i != j && !o.retired && ds.abs() < 70.0 && self.ctl.is_called(j) {
+                            occupied += 1;
+                        }
+                    }
+                    if occupied == 0 && (hot || slowed) {
+                        self.ctl.advance_for_strategy(i, c.laps, c.s);
+                    }
+                }
+            }
+        }
         self.ctl.update_running(tick, green, self.race_running, &inputs);
         for i in 0..inputs.len() {
             let id = VehicleId(i);
@@ -585,6 +618,8 @@ pub struct CarStatus {
 /// [`RaceSession::new`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pb2Config {
+    /// Desktop rules for short-format pit stops. Legacy for other presets.
+    pub pit_call_policy: PitCallPolicy,
     /// The mixed field of the 6C races `n >= 7` (four variants, `RunOptions::mixed`). Off: every
     /// car is the given spec.
     pub mixed: bool,
@@ -668,6 +703,7 @@ pub struct Pb2Config {
 impl Default for Pb2Config {
     fn default() -> Self {
         Pb2Config {
+            pit_call_policy: PitCallPolicy::Legacy,
             mixed: false,
             foundation: false,
             attack: sim_core::AttackOptions::default(),
@@ -711,6 +747,7 @@ impl Pb2Config {
         let mut attack = sim_core::AttackOptions::coupled(true);
         attack.ownership = true;
         Pb2Config {
+            pit_call_policy: PitCallPolicy::Legacy,
             mixed,
             foundation: true,
             attack,
@@ -1070,11 +1107,27 @@ impl RaceSession {
             CARS,
             RACE_STOP_LAPS,
         );
-        for i in (0..CARS).filter(|&i| arm.has(i)) {
-            plan.stop_lap[i] = u32::MAX;
+        match config.pit_call_policy {
+            PitCallPolicy::Legacy => {
+                for i in (0..CARS).filter(|&i| arm.has(i)) {
+                    plan.stop_lap[i] = u32::MAX;
+                }
+            }
+            PitCallPolicy::Disabled => plan.stop_lap.fill(u32::MAX),
+            PitCallPolicy::Laps { first, last } => {
+                // Seed rotates equally sized groups. Adjacent grid slots pick
+                // different laps; the mandatory gate remains per car, not leader time.
+                let span = last - first + 1;
+                let phase = (seed % u64::from(span)) as u32;
+                for i in 0..CARS {
+                    plan.stop_lap[i] = first + (i as u32 + phase) % span;
+                }
+            }
         }
-        let pit = PitWiring::new(&world, pit_def, rules, plan);
-        let strategy = (arm != StrategyArm::None).then(|| {
+        let mut pit = PitWiring::new(&world, pit_def, rules, plan);
+        pit.call_policy = config.pit_call_policy;
+        pit.ctl.set_call_policy(config.pit_call_policy);
+        let strategy = (arm != StrategyArm::None && !matches!(config.pit_call_policy, PitCallPolicy::Laps { .. })).then(|| {
             let active: Vec<bool> = (0..CARS).map(|i| arm.has(i)).collect();
             StrategyWiring::new(
                 StrategyAi::new(
@@ -1466,6 +1519,13 @@ impl RaceSession {
             return f64::NAN;
         }
         (self.cross[car][laps - 1] as f64 - self.cross[other][laps - 1] as f64) / TICKS_PER_S
+    }
+
+    /// Entry lap into the pit lane (1-based active racing lap; zero means none).
+    pub fn pit_entry_laps(&self) -> Vec<u32> {
+        (0..self.world.vehicles().len())
+            .map(|i| self.pit.ctl.entry_lap(i).unwrap_or(0))
+            .collect()
     }
 
     /// Status of every car, indexed by `VehicleId`.

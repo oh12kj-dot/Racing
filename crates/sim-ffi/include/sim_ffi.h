@@ -615,6 +615,11 @@ int32_t sim_race_engine_rpm(const struct SimRace *race,
                             uint32_t cap,
                             uint32_t *written);
 
+/* First detected pit entry per car: active race lap (1 based), or 0. */
+int32_t sim_race_pit_entry_laps(const struct SimRace *race, uint32_t *out,
+                                uint32_t cap, uint32_t *written);
+
+
 /**
  * Current gear per car, in vehicle-ID order: negative is reverse, zero neutral.
  *

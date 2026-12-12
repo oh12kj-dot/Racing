@@ -855,6 +855,13 @@ pub mod ffi {
             SIM_LAPS_UNLIMITED => sim_session::UNLIMITED_LAPS,
             n => n,
         };
+        if setup.preset == SIM_PRESET_APP {
+            config.pit_call_policy = match config.total_laps {
+                5 => sim_session::PitCallPolicy::Disabled,
+                8 => sim_session::PitCallPolicy::Laps { first: 3, last: 5 },
+                _ => sim_session::PitCallPolicy::Legacy,
+            };
+        }
         let arm = sim_session::StrategyArm::from_code(setup.arm)
             .ok_or_else(|| format!("unknown arm {}", setup.arm))?;
         Ok((config, arm))
@@ -871,6 +878,15 @@ pub mod ffi {
     pub struct SimRace {
         inner: sim_session::RaceSession,
     }
+    #[cfg(test)]
+    impl SimRace {
+        pub(super) fn test_step_pool(&mut self) {
+            self.inner.set_step_pool(Some(std::sync::Arc::new(
+                sim_core::pool::StepPool::new(4),
+            )));
+        }
+    }
+
 
     /// レースの時計。
     #[repr(C)]
@@ -1181,6 +1197,24 @@ pub mod ffi {
             unsafe { ptr::write(written, n as u32) };
         }
         SIM_OK
+    }
+
+    /// First observed pit-entry lap (active displayed lap, 1-based; 0 means no entry).
+    ///
+    /// # Safety
+    /// The same pointer and output capacity rules as `sim_race_car_status`.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_pit_entry_laps(
+        race: *const SimRace,
+        out: *mut u32,
+        cap: u32,
+        written: *mut u32,
+    ) -> i32 {
+        if race.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_HANDLE;
+        }
+        copy_to_buffer(unsafe { &*race }.inner.pit_entry_laps(), out, cap, written)
     }
 
     /// Current gear per car, in vehicle-ID order: negative is reverse, zero neutral.
@@ -1634,6 +1668,55 @@ mod race_tests {
     const AOYAMA: &str = include_str!("../../../assets/tracks/aoyama_ring.track.json");
     const SPEC: &str = include_str!("../../../assets/vehicles/gt_proto_a.spec.json");
     const PIT: &str = include_str!("../../../assets/tracks/aoyama_ring.pit.json");
+
+    #[test]
+    #[ignore = "end-to-end 24-car race, minutes of simulation"]
+    fn desktop_app_8_lap_pit_entries_use_the_native_setup() {
+        let t = CString::new(AOYAMA).unwrap();
+        let s = CString::new(SPEC).unwrap();
+        let p = CString::new(PIT).unwrap();
+        let v = CString::new(include_str!("../../../assets/tracks/aoyama_ring.venue.json")).unwrap();
+        let seed = std::env::var("PIT_TEST_SEED").ok().and_then(|n| n.parse().ok()).unwrap_or(1812594824);
+        let distance: u32 = std::env::var("PIT_TEST_LAPS").ok().and_then(|n| n.parse().ok()).unwrap_or(8);
+        let cfg = SimRaceSetup { preset: SIM_PRESET_APP, mixed: 3, follow_gap_dr: 1,
+            follow_gap_geom: 1, seed, arm: SIM_ARM_ALL, total_laps: distance };
+        unsafe {
+            let mut race = ptr::null_mut();
+            assert_eq!(sim_race_create_with_setup(t.as_ptr(),s.as_ptr(),p.as_ptr(),&cfg,&mut race),SIM_OK);
+            assert_eq!(sim_race_set_venue(race,v.as_ptr()),SIM_OK);
+            (*race).test_step_pool();
+            let mut status = [std::mem::MaybeUninit::<SimCarStatus>::uninit(); 24];
+            let mut laps = [0; 24];
+            let mut n = 0;
+            for second in 1..=1400 {
+                assert_eq!(sim_race_step(race,60),SIM_OK);
+                assert_eq!(sim_race_car_status(race,status.as_mut_ptr().cast(),24,&mut n),SIM_OK);
+                assert_eq!(n,24);
+                assert_eq!(sim_race_pit_entry_laps(race,laps.as_mut_ptr(),24,&mut n),SIM_OK);
+                let cars = status.map(|c| c.assume_init());
+                let served = cars.iter().map(|c| c.stops).sum::<u32>();
+                let active = cars.iter().filter(|c| c.laps <= distance && c.run_state == 0).count();
+                if second%60==0 || active==0 || second==1400 {
+                    println!("PIT8 seed={seed} laps={distance} elapsed={second} active={active} served={served} entries={laps:?}");
+                }
+                if active==0 || second == 1400 {
+                    for (c,lap) in cars.iter().zip(laps) {
+                        println!("car={} rawl={} entry={} stops={} state={} dnf={} s={:.1} t={:.1} phase={}",c.car+1,c.laps,lap,c.stops,c.run_state,c.dnf_reason,c.s,c.t,c.pit_phase);
+                        if distance==8 {
+                            assert!(lap==0 || (3..=5).contains(&lap));
+                            assert!(c.stops <= 1);
+                            if c.run_state == 0 { assert_eq!(c.stops, 1, "car {} still unserved",c.car+1); }
+                        } else {
+                            assert_eq!((lap,c.stops),(0,0));
+                        }
+                    }
+                    assert_eq!(active, 0, "race simulation failed to resolve");
+                    break;
+                }
+            }
+            sim_race_destroy(race);
+        }
+    }
 
     #[test]
     fn abi_version_matches_constant() {

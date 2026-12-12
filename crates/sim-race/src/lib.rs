@@ -34,7 +34,7 @@ pub use grid::{
     build as build_grid, build_with_row_spacing as build_grid_with_row_spacing, GridError, GridSpec, HEAD_GAP_FACTOR, LATERAL_SAFETY_M, ROW_SPACING_FACTOR,
 };
 pub use lap_timer::{LapTime, LapTimer, SectorTime};
-pub use pit::{PitCarInput, PitControl, PitPlan, PitRules, PitState, PitViolation, StopOutcome};
+pub use pit::{PitCallPolicy, PitCarInput, PitControl, PitPlan, PitRules, PitState, PitViolation, StopOutcome};
 pub use state::{release_tick, CarSnapshot, RaceConfig, RaceControl, RaceState, TransitionError};
 pub use strategy::{
     BoxDecision, BoxReason, OwnReading, PaceMode, PublicCar, StrategyAi, StrategyCall,
