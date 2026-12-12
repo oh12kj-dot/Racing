@@ -14,7 +14,12 @@ garage parking behavior. Pit stops still happen at the marked outside boxes.
 The garage regression sweeps a GT3 body across five paths at each of the 24
 doorways, including the start/finish seam. The old boundary intersected all
 120 paths; the new boundary intersects none and remains behind the buildings.
-The real pit-entry, service, and track-rejoin fixture is retained.
+The real pit-entry, service, and track-rejoin fixture is retained. In the
+matched 24-car, five-displayed-lap comparison (seed 1812594824), all cars
+finished both runs, and the 1 Hz all-car trajectory and race-state history
+matched through tick 39,840 (hash bf9c03dee08daa88). Three separate scheduled
+pit-stop fixtures went through service and track rejoin without changing
+those service timings.
 
 The desktop defaults to five laps, with all cars assigned a StrategyAi.
 Planning includes scheduled stops, a rival-triggered undercut and covering a
