@@ -16,7 +16,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Dom/JsonObject.h"
-#include "Sound/SoundWaveProcedural.h"
+#include "RaceOutputWave.h"
 
 namespace
 {
@@ -114,6 +114,8 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     LoadMono(Assets/TEXT("Audio/finish.wav"),PA[1]);
     LoadSettings();
     FParse::Value(FCommandLine::Get(),TEXT("SimAppVoiceCastReport="),VoiceReportPath);
+    bReferenceCabinContacts=FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioReferenceCabinContacts"));
+    CabinKerbCount[0]=CabinKerbCount[1]=CabinBrakeScrubBlocks=0;
     LoadVoiceCast(Assets,RaceSeed);
 
     if(!CapturePath.IsEmpty() && FParse::Value(FCommandLine::Get(),TEXT("SimAppAudioSolo="),Solo))
@@ -174,7 +176,7 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     if(FApp::CanEverRenderAudio() && !FParse::Param(FCommandLine::Get(),TEXT("nosound")))
     {
         auto* A=NewObject<UAudioComponent>(Owner);
-        auto* W=NewObject<USoundWaveProcedural>(A);
+        auto* W=NewObject<URaceOutputWave>(A);
         W->NumChannels=2; W->SetSampleRate(Rate);
         W->Duration=INDEFINITELY_LOOPING_DURATION; W->bLooping=true;
         W->VirtualizationMode=EVirtualizationMode::PlayWhenSilent;
@@ -355,6 +357,9 @@ void FRaceAudio::Discontinuity()
     Master=0.f; Cheer=0.f; PAKind=-1; PAIndex=0;
     for(auto& V:Voice)
     {
+        for(int32 S=0;S<2;++S)
+            V.RoadK[S]=V.RoadS[S]=V.RoadBreak[S]=V.RoadEnvelope[S]=V.RoadTone[S]=V.ScrubEnv[S]=V.KerbEdge[S]=0.f;
+        V.bContactCabin=false;
         V.Pop=V.Shift=V.Amp=V.GearAmp=V.Kerb=V.Gravel=V.Slip=V.Smooth=V.Rasp=V.KerbOut=V.GravelOut=V.SlipOut=0.f;
         V.ShiftPitch=V.DownStrength=V.DownPhase=0.f; V.DownAge=1.f;
         V.Cut=V.Spool=V.Intake=V.EdgeLow=V.Texture=V.Lift=0.f; V.Rev=V.TRpm; V.Dop=V.TDop; V.PreviousLoad=V.Load=V.TLoad;
@@ -362,7 +367,7 @@ void FRaceAudio::Discontinuity()
     if(RefL.Num()) FMemory::Memzero(RefL.GetData(),RefL.Num()*sizeof(float));
     if(RefR.Num()) FMemory::Memzero(RefR.GetData(),RefR.Num()*sizeof(float));
     RefAt=0;
-    if(auto* W=Stream.Get()) W->ResetAudio();
+    if(auto* W=Stream.Get()) W->ResetRaceAudio();
     LastQueued=0; HeardRoom=TargetRoom=0.f; CutFade=0; bHaveWallQuery=false;
 }
 
@@ -445,7 +450,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         if(Speech!=Mode || SpeechCar!=SpeechTarget)
         {
             if(!CapturePath.IsEmpty()) Trace+=FString::Printf(TEXT("speech_mode mode=%d tick=%lld car=%d\n"),int32(Mode),I,SpeechTarget+1);
-            if((Clip>=0 || SpeechDuck>0.001f) && Stream.IsValid()) { Stream->ResetAudio(); LastQueued=0; }
+            if((Clip>=0 || SpeechDuck>0.001f) && Stream.IsValid()) { Stream->ResetRaceAudio(); LastQueued=0; }
         }
         ResetSpeech();
         Speech=Mode; SpeechCar=SpeechTarget;
@@ -509,6 +514,12 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         AmpSum+=Gain[C]; Weighted+=Gain[C]*V.TRpm;
     }
     bool K=false,G=false,L=false;
+    bool bBrakeScrub=false;
+    for (FVoice& V:Voice)
+    {
+        V.bContactCabin=false;
+        for (int32 S=0;S<2;++S) {V.RoadK[S]=V.RoadS[S]=V.RoadBreak[S]=0.f;}
+    }
     for(;Used<VoiceLimit;++Used)
     {
         int32 C=INDEX_NONE;
@@ -550,7 +561,40 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
                 }
             }
         }
-        V.Kerb=Kerb; V.Gravel=Gravel; V.Slip=Slide;
+        V.bContactCabin=C==Cabin && A.bWheelAudio && !bReferenceCabinContacts;
+        if(V.bContactCabin && bRunning)
+        {
+            const float Brake=Sat(float(A.Pedals[C].brake));
+            const float SpeedMask=Ease(5.f,19.f,V.TSpeed);
+            for(int32 W=0;W<4;++W)
+            {
+                const uint16 S=A.WheelAudio[C][W];
+                const uint16 Kind=S&7u;
+                const float Load=float((S>>3)&63u)/63.f, Slip=float(S>>9)*(.45f/127.f);
+                const int32 Side=W%2;
+                if(Kind==2)
+                    V.RoadK[Side]+=Load*Ease(2.f,18.f,V.TSpeed)*(W<2 ? .68f:.47f);
+                if(Kind==1 || Kind==2 || Kind==5)
+                {
+                    const float Rub=Load*Ease(.065f,.23f,Slip)*SpeedMask;
+                    V.RoadS[Side]+=Rub*(W<2 ? .55f:.32f);
+                    if(W<2) V.RoadBreak[Side]+=Rub*Ease(.12f,.64f,Brake);
+                }
+            }
+            for(int32 Side=0;Side<2;++Side)
+            {
+                if(V.RoadK[Side]>.13f)
+                {
+                    ++CabinKerbCount[Side];
+                    K=true;
+                }
+                L|=V.RoadS[Side]>.16f;
+                bBrakeScrub|=V.RoadBreak[Side]>.09f;
+            }
+        }
+        V.Kerb=V.bContactCabin ? 0.f : Kerb;
+        V.Slip=V.bContactCabin ? 0.f : Slide;
+        V.Gravel=Gravel;
         K|=Kerb>.0f; G|=Gravel>.0f; L|=Slide>.16f;
     }
     MaxVoices=FMath::Max(MaxVoices,Used);
@@ -559,6 +603,13 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         if(TargetRoom>.14f) ++PitRoomBlocks;
         if(bBehindWall) ++FenceBlocks;
         if(bGridRev) ++GridRevBlocks;
+        if(bBrakeScrub) ++CabinBrakeScrubBlocks;
+        if(!CapturePath.IsEmpty() && Cabin>=0 && I/12!=LastFrame/12 && Voice[Cabin].bContactCabin)
+        {
+            const auto& V=Voice[Cabin];
+            Trace+=FString::Printf(TEXT("cabin_contact tick=%lld style=%d kL=%.3f kR=%.3f scrubL=%.3f scrubR=%.3f brakeL=%.3f brakeR=%.3f\n"),
+                I,V.Style,V.RoadK[0],V.RoadK[1],V.RoadS[0],V.RoadS[1],V.RoadBreak[0],V.RoadBreak[1]);
+        }
     }
     DistantT=Sat((AmpSum-.40f)*.12f)*.018f + .014f*TrackEngineGain(BestDistance);
     if(Cabin>=0) DistantT*=.22f;
@@ -593,7 +644,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     {
         FracSamples+=FMath::Clamp(Dt,0.,.10)*Rate;
         Frames=int32(FracSamples); FracSamples-=Frames;
-        if(W && bDidPlay && W->GetAvailableAudioByteCount()>Rate*4/3) { W->ResetAudio(); LastQueued=0; }
+        if(W && bDidPlay && W->GetAvailableAudioByteCount()>Rate*4/3) { W->ResetRaceAudio(); LastQueued=0; }
     }
     else if(W)
         Frames=FMath::Clamp(TargetFrames-W->GetAvailableAudioByteCount()/4,0,TargetFrames);
@@ -603,7 +654,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         if(W)
         {
             LastQueued=W->GetAvailableAudioByteCount()+Block.Num()*2;
-            W->QueueAudio(reinterpret_cast<const uint8*>(Block.GetData()),Block.Num()*2);
+            W->QueueRaceAudio(reinterpret_cast<const uint8*>(Block.GetData()),Block.Num()*2);
             if(auto* AC=Component.Get(); AC && (!bDidPlay || !AC->IsPlaying()))
             {
                 AC->Play(); bDidPlay=true;
@@ -782,6 +833,28 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             else { V.CabinEnvelope=0.f; }
             const float Sig=Dry*V.Amp*Balance;
             L+=Sig*V.PanL; R+=Sig*V.PanR;
+            if(V.TCabinMix>.001f)
+            {
+                // Real contact is biased to its side; shell transmission adds a
+                // quieter opposite-side tap rather than panning the whole engine.
+                for (int32 Side=0;Side<2;++Side)
+                {
+                    const float Contact=V.RoadK[Side], Before=V.RoadEnvelope[Side];
+                    Approach(V.RoadEnvelope[Side],Contact,Contact>Before?.0028f:.0010f);
+                    V.KerbEdge[Side]=FMath::Clamp(FMath::Max(V.KerbEdge[Side]*.9984f,2.2f*(Contact-Before)),0.f,1.f);
+                    V.RoadTone[Side]=Wrap(V.RoadTone[Side]+(12.f+2.08f*V.TSpeed+(Side ? 4.f:0.f))/Rate);
+                    const float Ripple=FMath::Square(Sample(Sine,V.RoadTone[Side]));
+                    const float Rub=V.RoadS[Side]/(1.f+V.RoadS[Side])+.37f*V.RoadBreak[Side];
+                    Approach(V.ScrubEnv[Side],Rub,Rub>V.ScrubEnv[Side]?.0013f:.00065f);
+                    const float KerbSide=V.RoadEnvelope[Side]*(.136f*Sample(Sine,Wrap(V.RoadTone[Side]*2.f))+
+                        (.045f+.065f*Ripple)*V.Noise)+V.KerbEdge[Side]*(.070f*V.Noise+.062f*Sample(Sine,V.RoadTone[Side]));
+                    const float TyreSide=V.ScrubEnv[Side]*(.151f*(Nz-V.Noise)+.074f*V.Noise);
+                    const float Texture[5]={.96f,1.10f,.88f,1.03f,1.02f};
+                    const float SideSignal=(KerbSide+TyreSide)*V.Amp*V.TCabinMix*Texture[V.Style];
+                    L+=SideSignal*(Side==0 ? .86f:.32f);
+                    R+=SideSignal*(Side==1 ? .86f:.32f);
+                }
+            }
             ReturnL+=Sig*M.Room*V.PanL; ReturnR+=Sig*M.Room*V.PanR;
         }
         // A quiet first return keeps the car from sounding like a dry mono
@@ -853,7 +926,7 @@ uint8 FRaceAudio::RolesFor(int32 Cue)
 {
     // In cue enum/asset filename order. Never request an alternative for a
     // voice that does not speak in that cue.
-    static constexpr uint8 Roles[]={3,1,1,3,1,1,1,1,1,1,1,1,1,1,1,3,3,2,3,3,2,3,2,3,3,2,1};
+    static constexpr uint8 Roles[]={3,1,1,3,1,1,1,1,1,1,1,1,1,1,1,3,3,2,3,3,2,3,2,3,3,2,1,2,2};
     static_assert(UE_ARRAY_COUNT(Roles)==CallCount);
     return Roles[Cue];
 }
@@ -983,6 +1056,12 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
         VoiceTrace+=FString::Printf(TEXT("voice_cast cue=%d mode=%d tick=%lld car=%d requested=%d loaded=%d samples=%d rms=%.6f\n"),
             Next,static_cast<int32>(Speech),Frame,CastCar+1,Requested,Loaded,Choice.PCM.Num(),Choice.RMS);
     return true;
+}
+
+bool FRaceAudio::CuePitComparison(bool bResult,int64 Frame,int32 Car)
+{
+    if(Speech!=ESpeech::Broadcast || !bCommentaryEnabled || Clip>=0 || Frame<0) { return false; }
+    return PlaySpeech(bResult ? ECall::CastPitCompareResult : ECall::CastPitCompareRejoin,2,Frame,Car,28);
 }
 
 void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int64 Finish,int32 Cabin,
@@ -1267,5 +1346,5 @@ void FRaceAudio::Save() const
 void FRaceAudio::Stop()
 {
     if(auto* A=Component.Get()) A->Stop();
-    if(auto* W=Stream.Get()) W->ResetAudio();
+    if(auto* W=Stream.Get()) W->ResetRaceAudio();
 }

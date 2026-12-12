@@ -95,11 +95,28 @@ bool FSimWorker::RecordFrame(SimRace* Race)
 void FSimWorker::RecordGrime(SimRace* Race,FSimFrame& F)
 {
     F.SurfaceMarkCount=0;
+    F.bWheelAudio=false;
     for (uint32 C=0; C<F.CarCount; ++C) { F.Grime[C]=Grime[C].Sample; }
     if (!ReadSurfaces || F.SimTick<F.GreenTick) { return; } // grid cars are clean/dry
     SimRaceSurface Samples[SimMaxCars]{};
     uint32 Written=0;
     if (ReadSurfaces(Race,Samples,SimMaxCars,&Written)!=SIM_OK || Written!=F.CarCount) { return; }
+
+    F.bWheelAudio=true;
+    FMemory::Memzero(F.WheelAudio);
+    for (uint32 C=0; C<F.CarCount; ++C)
+    {
+        if (F.Status[C].run_state!=SIM_RUN_RUNNING) { continue; }
+        for (int32 W=0; W<4; ++W)
+        {
+            const auto& T=Samples[C].wheel[W];
+            if (!T.surface || T.surface>5 || !FMath::IsFinite(T.load) ||
+                !FMath::IsFinite(T.slip) || T.load<300.f) { continue; }
+            const uint16 Load=uint16(FMath::RoundToInt(FMath::Clamp(T.load/5200.f,0.f,1.f)*63.f));
+            const uint16 Slip=uint16(FMath::RoundToInt(FMath::Clamp(T.slip/.45f,0.f,1.f)*127.f));
+            F.WheelAudio[C][W]=uint16(T.surface)|(Load<<3)|(Slip<<9);
+        }
+    }
 
     const auto Quant=[](float Unit) { return uint8(FMath::Clamp(FMath::RoundToInt(Unit*255.f),0,255)); };
     const bool bMark=F.SimTick%SimMarkCadence==0 && MarkCells.Num()<SimMarkLimit;

@@ -45,6 +45,9 @@ struct FSimFrame
 	uint32 Classification[SimMaxCars];
     FSimGrime Grime[SimMaxCars];
     uint8 SurfaceMarkCount=0;
+    bool bWheelAudio=false;
+    // 3 surface bits + 6 loaded-contact intensity bits + 7 slip bits. FL, FR, RL, RR.
+    uint16 WheelAudio[SimMaxCars][4];
     FSimSurfaceMark SurfaceMarks[SimMarksPerFrame];
 };
 

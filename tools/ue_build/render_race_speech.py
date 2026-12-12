@@ -61,6 +61,8 @@ CUES = [
     [(CAST, "Lead change as the other car stops."), (PIT, "On the road, yes. We need the rest of the stops before we know the net order.")],
     [(ANALYST, "Look at second. That gap's coming down now. One good exit could bring them right onto the rear wing.")],
     [(ENG, "You're taking time out of the car ahead. Keep it there.")],
+    [(ANALYST, "Back on the road now. Don't read too much into that gap yet. We've still got to compare both stops.")],
+    [(ANALYST, "Now they've both been in. Look at the gap before and after. That's the net result between these two.")],
 ]
 # Different intentions have different pacing, not a single uniform narration rate.
 PACE = {
@@ -68,7 +70,7 @@ PACE = {
     5:(1.06,), 6:(1.01,), 7:(1.13,), 8:(1.06,), 9:(1.09,), 10:(1.01,),
     11:(1.01,), 12:(1.03,), 13:(.99,), 14:(.97,), 15:(1.03,.94),
     16:(1.01,.94),17:(.99,),18:(1.05,.97),19:(1.07,.99),20:(.95,),
-    21:(1.04,.96),22:(.96,),23:(1.02,.97),24:(1.05,.97),25:(.96,),26:(1.02,),
+    21:(1.04,.96),22:(.96,),23:(1.02,.97),24:(1.05,.97),25:(.96,),26:(1.02,),27:(.99,),28:(.97,),
 }
 REPLY_PAUSE = {0:.205, 3:.285, 15:.30, 16:.33, 18:.22, 19:.24, 21:.24, 23:.29, 24:.21}
 
@@ -206,7 +208,7 @@ def main():
                 w.writeframes(np.round(np.clip(x,-.99,.99)*32767).astype("<i2").tobytes())
             manifest.append(dict(cue=i,mask=mask,file=file,radio=radio,frames=len(x),rate=RATE,lines=records))
             print(f"{i:2}/{mask} {len(x)/RATE:.2f}s {', '.join(v['voice'] for v in records)}",flush=True)
-    assert len(manifest)==72
+    assert len(manifest)==76
     (a.out/"speech-manifest.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
 
 if __name__=="__main__":

@@ -19,7 +19,7 @@ struct FDirectorPass
 	int32 Opp = INDEX_NONE;
 };
 
-enum class EBroadcastFocus : uint8 { None, Closing, SideBySide, Settling, PitEntry, PitBox, PitRival, PitRejoin, PitExit };
+enum class EBroadcastFocus : uint8 { None, Closing, SideBySide, Settling, PitEntry, PitBox, PitRival, PitRejoin, PitExit, PitReview };
 enum class EBroadcastRig : uint8 { Traditional, LowFixed, LongLens, PitObservation, Grid };
 
 struct FDirectorTraffic
@@ -49,6 +49,10 @@ struct FDirectorInput
 	TArray<uint8> PitPhaseByPos;     // SIM_PIT_*
 	TArray<uint8> RunStateByPos;     // SIM_RUN_*
 	TArrayView<const struct FDirectorIncident> Incidents;
+    // Optional selected pair from the playback-only pit timing comparison.
+    int32 ComparePitA=INDEX_NONE, ComparePitB=INDEX_NONE;
+    uint8 ComparePitStage=0;
+    bool bComparePitALeads=false;
 	bool bPreGreen = false;
 	double GreenT = 0.0;             // play seconds of the green flag
 };

@@ -33,7 +33,7 @@ private:
         TWeakObjectPtr<UProceduralMeshComponent> Calf[2],Boot[2],Pedal[2];
         TWeakObjectPtr<UProceduralMeshComponent> Paddles[2],Fingers[2];
         FVector PedalPivot[2]={FVector::ZeroVector,FVector::ZeroVector};
-        int32 Style=INDEX_NONE, LastGear=-99;
+        int32 Style=INDEX_NONE, LastGear=-99, PeakRpm=0, PeakLamps=0;
         int32 LastFrame=INDEX_NONE;
         double LastAlpha=-1, TachLimit=8000.;
         double Sign=-1;

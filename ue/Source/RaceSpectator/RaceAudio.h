@@ -3,7 +3,7 @@
 
 class AActor;
 class UAudioComponent;
-class USoundWaveProcedural;
+class URaceOutputWave;
 class FSimRecording;
 struct FTrackGeometry;
 struct SimPassEvent;
@@ -24,6 +24,7 @@ public:
     void ToggleMute();
     void ToggleRadio();
     void ToggleCommentary();
+    bool CuePitComparison(bool bResult,int64 Frame,int32 Car);
     bool IsRadioEnabled() const { return bRadioEnabled; }
     bool IsCommentaryEnabled() const { return bCommentaryEnabled; }
     bool IsMuted() const { return bMuted; }
@@ -46,6 +47,9 @@ private:
         float TCabinMix=0., CabinEnvelope=0., Lift=0., ShiftPitch=0., DownAge=1.f, DownStrength=0., DownPhase=0.;
         float Pop=0., PopSize=0., Shift=0., Kerb=0., Gravel=0., Slip=0.;
         float KerbOut=0., GravelOut=0., SlipOut=0.;
+        float RoadK[2]={}, RoadS[2]={}, RoadBreak[2]={}, RoadEnvelope[2]={};
+        float RoadTone[2]={}, ScrubEnv[2]={}, KerbEdge[2]={};
+        bool bContactCabin=false;
         float Fence=0., TFence=0.,
               TAmp=0., TPan=0., TRpm=0., TDop=1., TLoad=0., TRear=0., TCabin=0., TSpeed=0., TGear=0., TRange=0.;
     };
@@ -65,7 +69,7 @@ private:
         Box, ServiceDone, StoppedAhead, Retired, RaceGreen, LeadChange, RaceFinish,
         RadioGreen, RadioAlongside, RadioClear, RadioLane, RadioRejoin, RadioPassed, RadioLost, RadioFlag,
         CastFormat5, CastFormat8, CastPitWindow, CastPitEntry, CastPass, CastLeadPressure, CastPackBattle,
-        CastLeadClear, CastFinalLap, CastLeadPit, CastClosing, RadioClosing, Count
+        CastLeadClear, CastFinalLap, CastLeadPit, CastClosing, RadioClosing, CastPitCompareRejoin, CastPitCompareResult, Count
     };
     enum class ESpeech : uint8 { Off, Radio, Broadcast };
     struct FCastClip { TArray<float> PCM; float RMS=0.f; };
@@ -91,7 +95,7 @@ private:
     float HeardRoom=0.f, TargetRoom=0.f;
     int32 CutFade=0, CutCount=0, PitRoomBlocks=0, FenceBlocks=0, GridRevBlocks=0;
     TWeakObjectPtr<UAudioComponent> Component;
-    TWeakObjectPtr<USoundWaveProcedural> Stream;
+    TWeakObjectPtr<URaceOutputWave> Stream;
     TArray<float> Sine, Soft[5][3], Hard[5][3], PA[2], EngineTexture[5];
     FCastClip Clips[CallCount][4];
     uint64 VoiceSeed=0;
@@ -129,6 +133,8 @@ private:
     int32 MaxVoices=0, CabinBlocks=0, TrackBlocks=0, PopEvents=0, ShiftEvents=0, KerbBlocks=0, GravelBlocks=0,
         SlipBlocks=0, SeekCount=0, StartEvents=0, FinishEvents=0, PAKind=-1, PAIndex=0, MaxSample=0;
     int64 DeviceSamples=0;
+    bool bReferenceCabinContacts=false;
+    int32 CabinKerbCount[2]={}, CabinBrakeScrubBlocks=0;
     int32 LastQueued=0;
     double FracSamples=0.;
     float Master=0., Crowd=0., CrowdT=0., CrowdPan=0., Cheer=0., PAClock=0., PAPan=0.;

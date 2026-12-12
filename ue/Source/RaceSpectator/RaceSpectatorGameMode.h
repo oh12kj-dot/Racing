@@ -9,6 +9,7 @@
 #include "RaceHud.h"
 #include "RaceDirector.h"
 #include "RaceDirectorV1.h"
+#include "BroadcastReplay.h"
 #include "TrackMesh.h"
 #include "VenueScene.h"
 #include "VenueFacilities.h"
@@ -17,6 +18,7 @@
 #include "GT3RearView.h"
 #include "PitCrewPlayback.h"
 #include "RaceAudio.h"
+#include "PitComparison.h"
 #include "RaceSpectatorGameMode.generated.h"
 
 class ACineCameraActor;
@@ -124,6 +126,11 @@ private:
 	void BindKeys();
 	void CreateHud();
 	void UpdateHud();
+    FPitComparison PitComparison;
+    FPitComparison::FView PitCompareView;
+    int64 LastPitCompareKey=-1;
+    int64 LastPitSpokenKey=-1;
+    FString PitCompareReport;
     void UpdateBroadcastHud(FHudModel& Model, int64 Frame, const FSimFrame& F, bool bFinal);
 	void RefreshPasses();
 	int64 OvertakeFrame(const SimPassEvent& P) const;
@@ -143,7 +150,19 @@ private:
 	// Cameras and director (M4).
 	bool SetupTrackAndRigs();
 	void BuildDirectorInput(int64 FrameIdx, FDirectorInput& Out);
-	void UpdateDirector(float DeltaSeconds);
+	void UpdateDirector(float DeltaSeconds, bool bOmitLivePicture = false);
+	void UpdateInstantReplay(float DeltaSeconds);
+	bool HasUrgentLiveAction(const FSimFrame& Frame) const;
+	void AimInstantReplay(float DeltaSeconds, bool bSnap);
+	void MarkReplayCameraCut() const;
+	FBroadcastReplay InstantReplay;
+	bool bInstantReplayEnabled = false;
+	FString InstantReplayReportPath;
+	FString InstantReplaySamples;
+	FVector InstantReplayEye = FVector::ZeroVector;
+	FRotator InstantReplayRotation = FRotator::ZeroRotator;
+	float InstantReplayFocal = 45.f;
+	double InstantReplayNextSample = 0.;
 	void AimCamera(float DeltaSeconds, bool bSnap);
 	bool IsOnScreen(int32 Car) const;
 	void TrackPassVisibility();

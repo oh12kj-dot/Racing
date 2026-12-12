@@ -209,6 +209,10 @@ TArray<FRaceDirectorV1::FCandidate> FRaceDirectorV1::BuildCandidates(const FDire
 	// A recorded in/out sequence, not a stop inferred from a slow main-track car.
 	if (bLive)
 	{
+        const bool bUrgentLive=Out.ContainsByPredicate([](const FCandidate& C)
+        {
+            return C.bUrgent || C.Focus==EBroadcastFocus::SideBySide;
+        });
 		for (int32 Pos = 0; Pos < In.Order.Num(); ++Pos)
 		{
 			const int32 Id = In.Order[Pos];
@@ -244,9 +248,29 @@ TArray<FRaceDirectorV1::FCandidate> FRaceDirectorV1::BuildCandidates(const FDire
 			C.Base = (bOnPitStory ? 48. : 42.) + 13. * PosWeight(Pos + 1);
 			if (C.Focus == EBroadcastFocus::PitRejoin) C.Base += bOnPitStory ? 23. : 16.;
 			if (Id == PitLastRivalCar && !bRejoined && !bOnPitStory) C.Base -= 10.;
+            if(!bUrgentLive && In.ComparePitStage>0 && In.ComparePitStage<3 && Id==In.ComparePitA)
+                C.Base+=22.;
 			C.Reason = FString::Printf(TEXT("pit car=%d rival=%d phase=%d"), Id, Rival, int32(C.Focus));
 			Out.Add(MoveTemp(C));
 		}
+        if(!bUrgentLive && In.ComparePitStage==3 && In.Traffic.IsValidIndex(In.ComparePitA) &&
+            In.Traffic.IsValidIndex(In.ComparePitB) && Racing(In.Traffic[In.ComparePitA]) && Racing(In.Traffic[In.ComparePitB]))
+        {
+            const int32 Ahead=In.bComparePitALeads ? In.ComparePitA : In.ComparePitB;
+            const int32 Behind=In.bComparePitALeads ? In.ComparePitB : In.ComparePitA;
+            FCandidate Compare;
+            Compare.Kind=EStory::Pit;
+            Compare.Focus=EBroadcastFocus::PitReview;
+            Compare.PitSubject=In.ComparePitA;
+            Compare.PitRival=In.ComparePitB;
+            Compare.Car=Ahead;
+            const double Gap=FMath::Abs(In.Traffic[Ahead].ProgressM-In.Traffic[Behind].ProgressM);
+            if(Gap<48.) Compare.Car2=Behind;
+            Compare.Base=72.;
+            Compare.Story=FString::Printf(TEXT("pit-review:%d-%d"),In.ComparePitA,In.ComparePitB);
+            Compare.Reason=TEXT("pit comparison after both cars pass the same timing line");
+            Out.Add(MoveTemp(Compare));
+        }
 		return Out;
 	}
 	// Legacy pit selection for deterministic A/B.
@@ -406,7 +430,7 @@ void FRaceDirectorV1::Cut(const FDirectorInput& In, const FCandidate& C, double 
 	if (bPhysicalBroadcast && !In.Traffic.IsEmpty() && Kind == ECamKind::Trackside)
 	{
 		if (C.Kind == EStory::Grid) Current.BroadcastRig = EBroadcastRig::Grid;
-		else if (C.Kind == EStory::Pit && C.Focus != EBroadcastFocus::PitRival)
+		else if (C.Kind == EStory::Pit && C.Focus != EBroadcastFocus::PitRival && C.Focus != EBroadcastFocus::PitReview)
 			Current.BroadcastRig = EBroadcastRig::PitObservation;
 		else if (C.Kind == EStory::Pack || C.Kind == EStory::Incident)
 			Current.BroadcastRig = EBroadcastRig::LowFixed;

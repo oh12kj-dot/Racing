@@ -186,5 +186,31 @@ TArray<TPair<FString, bool>> RunDirectorSelfTest()
 			&& D.Shot().FocusRival == 1;
 		R.Add({TEXT("pit_entry_rival_rejoin"), bEntry && bRival && bRejoin});
 	}
+    {
+        FRaceDirectorV1 D;
+        D.SetRigs({100., 330., 560.}, 1200.);
+        FDirectorInput In;
+        In.Order={0,1,2};
+        In.CarS={130.,110.,105.};
+        In.RunningByPos={true,true,true};
+        In.IntervalByPos={NAN,2.5,2.5};
+        In.Traffic.SetNum(3);
+        In.Traffic[0]={130.,0.,31.,1,SIM_PIT_RACING,SIM_PIT_RACING,true};
+        In.Traffic[1]={110.,0.,32.,2,SIM_PIT_RACING,SIM_PIT_RACING,true};
+        In.Traffic[2]={105.,0.,32.,3,SIM_PIT_RACING,SIM_PIT_RACING,true};
+        In.ComparePitA=2; In.ComparePitB=1; In.ComparePitStage=3;
+        In.bComparePitALeads=false;
+        In.T=52.;
+        D.Update(In);
+        const bool bReview=D.Shot().BroadcastFocus==EBroadcastFocus::PitReview &&
+            D.Shot().Car==1 && D.Shot().Car2==2 && D.Shot().BroadcastRig==EBroadcastRig::LongLens;
+        In.T=59.;
+        TArray<FDirectorPass> OtherPass{{59.,64.,0,2}};
+        In.Passes=OtherPass;
+        In.bJumped=true;
+        D.Update(In);
+        const bool bLiveWins=D.Shot().BroadcastFocus!=EBroadcastFocus::PitReview && D.Shot().Car==0;
+        R.Add({TEXT("pit_result_subject_and_urgent_live_priority"), bReview && bLiveWins});
+    }
 	return R;
 }

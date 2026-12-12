@@ -1,4 +1,5 @@
 #include "GT3Cockpit.h"
+#include "GT3ShiftLamps.h"
 #include "SimRecording.h"
 #include "SimCoords.h"
 #include "TrackMesh.h"
@@ -1478,22 +1479,26 @@ void FGT3Cockpit::Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int
         {
             return FMath::RoundToInt(FMath::Clamp(FMath::IsFinite(Value) ? Value/Max : 0.,0.,1.)*Steps);
         };
+        const double EngineRpm=FMath::Lerp(Now.EngineRpm[Car],Then.EngineRpm[Car],Alpha);
         const FIntVector4 Values(
             Q(FMath::Lerp(Now.Status[Car].speed_mps,Then.Status[Car].speed_mps,Alpha)*3.6,399.,399),
-            Q(FMath::Lerp(Now.EngineRpm[Car],Then.EngineRpm[Car],Alpha),A.TachLimit,FMath::RoundToInt(A.TachLimit/100.)),
+            RaceGT3ShiftLamps::Lit(EngineRpm,A.TachLimit),
             Q(FMath::Lerp(Now.Pedals[Car].throttle,Then.Pedals[Car].throttle,Alpha),1.,24),
             Q(FMath::Lerp(Now.Pedals[Car].brake,Then.Pedals[Car].brake,Alpha),1.,24));
+        if(FMath::IsFinite(EngineRpm)) A.PeakRpm=FMath::Max(A.PeakRpm,FMath::RoundToInt(EngineRpm));
+        PeakRpm=FMath::Max(PeakRpm,A.PeakRpm);
+        A.PeakLamps=FMath::Max(A.PeakLamps,Values.Y);
         if(Values!=A.Displayed)
         {
             static const FName SpeedKey(TEXT("Speed")), RpmKey(TEXT("Rpm")), GasKey(TEXT("Gas")), BrakeKey(TEXT("Brake"));
             if(Values.X!=A.Displayed.X) Dash->SetScalarParameterValue(SpeedKey,float(Values.X));
-            if(Values.Y!=A.Displayed.Y) Dash->SetScalarParameterValue(RpmKey,float(Values.Y*100./A.TachLimit));
+            if(Values.Y!=A.Displayed.Y) Dash->SetScalarParameterValue(RpmKey,float(Values.Y)/RaceGT3ShiftLamps::Count);
             if(Values.Z!=A.Displayed.Z) Dash->SetScalarParameterValue(GasKey,Values.Z/24.f);
             if(Values.W!=A.Displayed.W) Dash->SetScalarParameterValue(BrakeKey,Values.W/24.f);
             A.Displayed=Values;
             ++DashUpdates;
             PeakSpeed=FMath::Max(PeakSpeed,Values.X);
-            PeakRpm=FMath::Max(PeakRpm,Values.Y*100);
+
             PeakGas=FMath::Max(PeakGas,Values.Z*100/24);
             PeakBrake=FMath::Max(PeakBrake,Values.W*100/24);
         }
@@ -1613,6 +1618,10 @@ void FGT3Cockpit::WriteReport(const FString& Path) const
         if(S.Dash.IsValid())
             Aux+=FString::Printf(TEXT("instrument car=%d style=%d relative_hub_cm=%s roof_drop_cm=%.3f\n"),
                 J+1,S.Style,*(S.Instrument-S.Wheel).ToString(),S.DisplayDrop);
+        if(S.Dash.IsValid())
+            Aux+=FString::Printf(TEXT("dash_lamps car=%d style=%d limiter_rpm=%.0f first_rpm=%.0f full_rpm=%.0f peak_rpm=%d peak_lamps=%d last_gear=%d\n"),
+                J+1,S.Style,S.TachLimit,S.TachLimit*RaceGT3ShiftLamps::LimitFractions[0],
+                S.TachLimit*RaceGT3ShiftLamps::LimitFractions[RaceGT3ShiftLamps::Count-1],S.PeakRpm,S.PeakLamps,S.LastGear);
     }
     FFileHelper::SaveStringToFile(FString::Printf(TEXT(
         "cockpits=%d\npose_updates=%d\nsteering_deg=%.3f\nhead_fore_cm=%.3f\nhead_side_cm=%.3f\ngrip_error_cm=%.6f\n"),

@@ -211,6 +211,8 @@ namespace
         return true;
     }
 
+#include "VenueLocalLandmarks.inl"
+
     // Foundations which can accommodate the difference between the road grade
     // and visual terrain without changing the existing pit footprint.
     double Foundation(const FVenueScene& Scene,const FFixture& F,double X,double Y)
@@ -456,6 +458,7 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
             for(double Y:{-11.9,-9.53,-7.24,-4.94,-3.50})
                 F.Box(Batch[FrameLight],-30.,30.,Y-.055,Y+.055,6.42,6.58);
             F.Box(Batch[Stripe],-30.04,30.04,-3.10,-3.06,6.53,6.72);
+            MainStandConcourse(F,Batch);
             // Aisles break up the seven repetitive concrete risers.
             for(double AX:{-9.55,9.55})
                 for(int32 Rw=0;Rw<7;++Rw)
@@ -468,8 +471,10 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
         if (bPolish)
         {
             for (double X=-27.0; X<=27.0; X+=6.0)
-                F.Box(Batch[Steel],X-0.09,X+0.09,-0.34,-0.18,0.12,1.22);
-            F.Box(Batch[Steel],-29.7,29.7,-0.34,-0.18,1.17,1.23);
+                if (FMath::Abs(FMath::Abs(X)-9.55)>1.0)
+                    F.Box(Batch[Steel],X-0.09,X+0.09,-0.34,-0.18,0.12,1.22);
+            for(const FVector2D& Rail:{FVector2D(-29.7,-10.4),FVector2D(-8.7,8.7),FVector2D(10.4,29.7)})
+                F.Box(Batch[Steel],Rail.X,Rail.Y,-0.34,-0.18,1.17,1.23);
             for (const double X : {-19.2,0.0,19.2})
             {
                 F.Box(Batch[Orange],X-8.5,X-4.5,-3.065,-3.015,6.32,6.70);
@@ -513,6 +518,13 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
     }
 
     if (bPolish && !BuildMarshalPosts(Track,Scene,Batch)) { return false; }
+    if (bPolish && FMath::Abs(Track.Length-4139.087)<1. && FMath::Abs(Track.StartFinishS)<.1)
+    {
+        const bool bTerrace=ApproachTerrace(Track,Scene,Batch);
+        const int32 Boards=FinalExitBoards(Track,Scene,Batch);
+        UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP venue landmarks terrace=%d boards=%d covered_approaches=2"),
+            int32(bTerrace),Boards);
+    }
 
     FActorSpawnParameters Params;
     Params.Name=TEXT("AoyamaFacilities");
