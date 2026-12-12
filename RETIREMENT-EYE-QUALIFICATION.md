@@ -67,3 +67,15 @@ Commands from clean worktree, using the supplied official shared probe:
   terminal equal at t885.20, 24 finishes, all stop once, pass markers 8.
 - Final decision remains with primary rollout. Neither the main source
   nor shortcut was changed.
+
+Native compact C ABI 1-step ABBA timings (no CSV or pose polling in
+timed interval) seed1 warm around detour:
+  stock p95 2.137/2.172ms, candidate p95 2.201/1.956ms;
+  max stock 2.317/2.300ms, candidate 2.326/2.228ms.
+After t291 diverged running states, field-level p95 stock 2.018/2.032ms
+vs candidate 3.476/3.254ms; in this region the parked stock field is
+doing less work than the progressively released field, and the direct
+stationary path scans have already relinquished #6. Don't advertise
+zero extra whole-race simulation work or assume render timing was
+measured. This package's stutter risk should be separately observed
+in Windows app; tested budgets here refer only to native sim steps.
