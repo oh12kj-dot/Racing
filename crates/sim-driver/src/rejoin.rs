@@ -144,11 +144,56 @@ pub(crate) struct RejoinCommand {
     pub blocked: bool,
 }
 
+/// Recognizes the stuck feedback oscillation itself. A single sign-late
+/// correction is expected after transient slip; it does not change authority.
+#[derive(Clone,Copy,Debug,Default,PartialEq)]
+struct AttitudeCycle {
+    mismatch_sign:i8,
+    mismatch_ticks:u8,
+    last_sign:i8,
+    last_epoch:u32,
+    bouts:u8,
+    proven:bool,
+}
+impl AttitudeCycle {
+    fn observe(&mut self, age:u32, old:f64, short:Option<f64>)->bool {
+        let Some(fresh)=short else {
+            *self=Self::default();
+            return false;
+        };
+        if self.proven {return true;}
+        if age.saturating_sub(self.last_epoch)>115 {
+            self.last_sign=0;
+            self.bouts=0;
+        }
+        // An adverse delivered command above one tenth of available
+        // steering already matters. Require the current sensed heading
+        // itself to be clear (.10rad) independently of command scaling.
+        let s=if old.abs()>=0.10*REJOIN_FULL_LOCK_BEARING_RAD && fresh.abs()>=0.10 && old*fresh<0. {
+            if fresh>0. {1}else{-1}
+        }else{0};
+        self.mismatch_ticks=if s==0 {0}else if s==self.mismatch_sign {
+            self.mismatch_ticks.saturating_add(1)
+        }else{1};
+        self.mismatch_sign=s;
+        if s!=0 && self.mismatch_ticks==7 {
+            if s!=self.last_sign {
+                self.last_sign=s;
+                self.last_epoch=age;
+                self.bouts=self.bouts.saturating_add(1);
+            }
+            self.proven=self.bouts>=4;
+        }
+        self.proven
+    }
+}
+
 /// The rejoin state machine.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Rejoin {
     active: bool,
     clear_ticks: u32,
+    attitude_cycle:AttitudeCycle,
     /// Turn direction kept while the aim is behind (`+1` left, `-1` right, `0` none yet).
     turn: f64,
     /// Current throttle ceiling of the traction limit.
@@ -250,11 +295,19 @@ impl Rejoin {
     }
 
     /// One tick. `cars` is the ego-relative TrafficView. `None` when no rejoin is active.
+    #[cfg(test)]
     pub fn update(
         &mut self,
         i: &RejoinInput<'_>,
         cars: impl Iterator<Item = PerceivedCar>,
     ) -> Option<RejoinCommand> {
+        self.update_attitude(i,cars,None)
+    }
+
+    pub(crate) fn update_attitude(
+        &mut self,i:&RejoinInput<'_>,cars:impl Iterator<Item=PerceivedCar>,
+        short:Option<&PerceivedSelf>,
+    )->Option<RejoinCommand> {
         let p = i.perceived;
         let s = i.track.wrap_s(p.s);
         // Body yaw relative to the track tangent.
@@ -272,6 +325,7 @@ impl Rejoin {
             }
             self.active = true;
             self.clear_ticks = 0;
+            self.attitude_cycle=AttitudeCycle::default();
             self.turn = 0.0;
             self.throttle_cap = REJOIN_TC_MAX;
             self.blocked_ticks = 0;
@@ -333,7 +387,13 @@ impl Rejoin {
         let mut gate_hit = false;
         let mut overlap = false;
         let mut nearby = false;
+        let mut fast_attitude_clear=true;
         for c in cars {
+            if short.is_some() && (c.t-p.t).abs()<7.0 {
+                let reach=25.0+if c.ds<0. { 1.7*(c.s_dot-p.speed).max(0.) }
+                    else {1.7*(p.speed-c.s_dot).max(0.)};
+                fast_attitude_clear &= c.ds.abs()>reach;
+            }
             nearby |= c.ds.abs() < 25.0 && (c.t - p.t).abs() < 8.0;
             let sum_hl = i.half_length + c.half_length;
             if c.ds <= sum_hl + 2.0 && -c.ds <= gate_distance_m(h, c.s_dot, p.speed) {
@@ -378,6 +438,7 @@ impl Rejoin {
         self.age = self.age.saturating_add(1);
 
         if settle {
+            self.attitude_cycle=AttitudeCycle::default();
             self.last_blocked = false;
             return Some(RejoinCommand {
                 drive: Drive::Law,
@@ -393,10 +454,38 @@ impl Rejoin {
         }
 
         // Bearing of the aim in the vehicle frame (positive left), with hysteresis behind.
+        // Keep the existing road target/epoch, and only compare it to
+        // the short proprioceptive body attitude in the SAME road frame.
+        // Restrict this to low-speed, settled, fully supported asphalt,
+        // with no traffic pressure that could make early hand-back unsafe.
+        let short_yaw=short.and_then(|q|{
+            if far || blocked || outside || gravel || !fast_attitude_clear
+                || !q.within_limits || self.age<45 || !(6.5..=11.0).contains(&q.speed)
+                || psi.abs()>0.72
+                || i.track.surface_at(TrackCoord::new(q.s,q.t))!=SurfaceKind::Asphalt {
+                return None;
+            }
+            let ss=i.track.wrap_s(q.s);
+            let body=wrap_angle(q.heading_error+i.trajectory.heading_offset_at(ss));
+            let (_,half)=projected_half_extents(i.half_length,i.half_width,body);
+            let (r,l)=i.corridor.limit_bounds(ss);
+            if q.t-half<r+0.45 || q.t+half>l-0.45 || body.abs()>0.72 || q.sideslip.abs()>0.25 {
+                return None;
+            }
+            let at=i.track.frame_at(ss);
+            let ref_frame=i.track.frame_at(s);
+            let v=at.tangent*body.dcos()+at.lateral*body.dsin();
+            Some(v.dot(ref_frame.lateral).datan2(v.dot(ref_frame.tangent)))
+        });
+        let target=(t_aim-p.t).datan2(ahead);
+        let comparing=short_yaw.filter(|_|(t_aim-p.t).abs()<=0.10)
+            .map(|a|wrap_angle(a-target));
+        let proven=self.attitude_cycle.observe(self.age,wrap_angle(psi-target),comparing);
+        let control_yaw=if proven {short_yaw.unwrap_or(psi)}else{psi};
         let bearing = if far {
             world_bearing(i.track, s, p.t, psi, s_rj, t_aim)
         } else {
-            wrap_angle((t_aim - p.t).datan2(ahead) - psi)
+            wrap_angle((t_aim - p.t).datan2(ahead) - control_yaw)
         };
         if bearing.abs() <= REJOIN_HYSTERESIS_BEARING_RAD || self.turn == 0.0 {
             self.turn = if bearing >= 0.0 { 1.0 } else { -1.0 };
@@ -518,6 +607,7 @@ impl Rejoin {
     /// Ends the episode; the counters and the Beached latch stay.
     pub(crate) fn end_episode(&mut self) {
         self.active = false;
+        self.attitude_cycle=AttitudeCycle::default();
         self.clear_ticks = 0;
         self.crawling = false;
     }
@@ -587,6 +677,54 @@ mod tests {
             corridor,
             trajectory,
         }
+    }
+
+    #[test]
+    fn repeated_wrong_direction_is_not_a_transient_recovery() {
+        let mut c=AttitudeCycle::default();
+        for k in 0..230 {
+            assert!(!c.observe(k,-0.2,Some(0.24)));
+        }
+        assert!(!c.observe(230,0.2,None));
+        for (j,sign) in [1.,-1.,1.,-1.].into_iter().enumerate() {
+            for n in 0..7 {
+                let got=c.observe((300+j*60+n) as u32,-0.2*sign,Some(0.24*sign));
+                assert_eq!(got,j==3&&n==6);
+            }
+        }
+        assert!(c.observe(490,0.05,Some(0.04)));
+        assert!(!c.observe(491,0.05,None));
+        assert!(!c.observe(492,-0.2,Some(0.24)));
+    }
+
+    #[test]
+    fn short_attitude_changes_only_steering_with_road_and_traffic_room() {
+        let f=fx();
+        let station=320.;
+        let delayed=self_at(&f,station,0.,9.6,0.25-f.trajectory.heading_offset_at(station));
+        let short=self_at(&f,station+2.,0.,9.6,-0.20-f.trajectory.heading_offset_at(station+2.));
+        let i=RejoinInput{tick:0,grip:None,perceived:&delayed,track:&f.track,corridor:&f.corridor,
+            trajectory:&f.trajectory,half_length:2.4,half_width:0.95,rear_slip:0.0};
+        let run=|short:Option<&PerceivedSelf>,cars:Vec<PerceivedCar>|{
+            let mut r=Rejoin{active:true,age:200,attitude_cycle:AttitudeCycle{proven:true,..Default::default()},..Rejoin::default()};
+            let cmd=r.update_attitude(&i,cars.into_iter(),short).expect("owned recovery");
+            (cmd,r.clear_ticks)
+        };
+        let (baseline,clear)=run(None,vec![]);
+        let (fixed,clear_short)=run(Some(&short),vec![]);
+        assert!(baseline.steer>0. && fixed.steer<0.);
+        assert_eq!(fixed.throttle_cap,baseline.throttle_cap);
+        assert_eq!(fixed.speed_cap,baseline.speed_cap);
+        assert_eq!(fixed.drive,baseline.drive);
+        assert_eq!(clear_short,clear);
+        let approaching=PerceivedCar{id:1,ds:-34.,t:0.1,s_dot:42.,t_dot:0.,
+            yaw_rel:0.,half_length:2.4,half_width:1.0};
+        assert_eq!(run(Some(&short),vec![approaching]).0.steer,baseline.steer);
+        let edge=PerceivedSelf{t:8.0,..short};
+        assert_eq!(run(Some(&edge),vec![]).0.steer,baseline.steer);
+        let slip=PerceivedSelf{sideslip:0.30,..short};
+        assert_eq!(run(Some(&slip),vec![]).0.steer,baseline.steer);
+        assert!(Rejoin::default().update_attitude(&i,std::iter::empty(),Some(&short)).is_none());
     }
 
     /// Amendment 6: the world bearing points at the aim. On a near-straight station close to
