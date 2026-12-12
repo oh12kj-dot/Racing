@@ -326,7 +326,7 @@ bool FPitCrewPlayback::FindService(const FSimRecording& Recording,int32 Ordinal,
     TArray<FCandidate> List;
     for(int32 C=0;C<Cars;++C)
         for(const FStop& W:Stops[C])
-            if(FMath::Min(W.End,Last+1)-W.Start>=20*SimFrameHz)
+            if(FMath::Min(W.End,Last+1)-W.Start>=FMath::CeilToInt64((MaxWorkTime/WorkRate+.22)*SimFrameHz))
                 List.Add({W.Start,C,W.Bay});
     List.Sort([](const FCandidate& A,const FCandidate& B){return A.Start<B.Start;});
     bool Used[Cars]={};
