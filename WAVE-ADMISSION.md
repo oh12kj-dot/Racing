@@ -135,3 +135,57 @@ its native replay finishes. Use wave-cluster-commands.py for a matched
 lap/station comparison on all three and wave-late-cause.py for archived
 nearest cohorts. Do not resume an actuated arm until independent
 FreeAir stability and ordinary multi-car early stopping are distinguished.
+
+### Independent ordinary driving observer
+
+Plain A4 differs from the wave arm but its existing #8 spin is independently
+proved in the ordinary FreeAir / Scenario owner with no pass ownership. It
+moves from yaw .157 rad and nearly neutral steer at s19.5 to yaw .354 rad/
+steer .369 at s68, yaw .673 rad/steer .972 at s113, and yaw 1.053 rad/steer
+.9997 at s149 before Recovering. That is a front-grip/stability problem
+rather than a late overtaking admission bug; separately check whether path
+feedback overpowers countersteering using delayed yaw rate, sideslip, feedback
+components and front/rear slip/force. Do not infer from body-axis forward speed
+or blindly retune steering at a corner. The command-only reconstruction has
+48,048/48,048 exact saved A4 rows at t573–673.
+
+The current ordinary following code scores each peer against its own
+deceleration + public profile (expected_bound / lead_trajectory_braking).
+It does not let the directly observed simultaneous braking immediately ahead
+of a still-accelerating lead affect that lead's predicted longitudinal state.
+The generic no-write delayed-view observer expands the recorded roster and
+provides half lengths/widths from the actual perceived cars. Its contact
+preview compares held lane and bounded drift, propagates braking only across
+longitudinally close swept lanes after a bounded latency, and compares front
+and rear rolling braking reserve. Retain independent evidence of a plausible
+branch and agreement across hypotheses. Neither proves whether a driver will
+brake or whether a particular branch is certain. For short preview on curved
+tracks this screen's tangent footprints must ultimately be replaced by common
+world-frame bodies; do not port it directly to actuation.
+
+Exact native observation replay (not actuated):
+```powershell
+$env:RACING_WAVE_ADMISSION_TRIAL='1'
+$env:RACING_CLUSTER_SHADOW='39342,39570'
+$env:RACING_PAIR_START_AT_SEC='653'
+python wave-pair-replay.py ../../dist/RaceSpectator-parallel-release-20261212/RaceSpectator 1812594824 wave-roster-on.csv ./wave-roster.dll 8 657.5 2> wave-roster-on.txt
+python wave-roster-summary.py wave-roster-on.txt
+python test_roster_perceived_preview.py
+```
+
+The delayed wider observation has 2,184/2,184 ABI rows identical to the
+archived wave arm. #18 reports the #8 braking wave at 655.70, confirmed at
+655.80 after three samples. All four timing/lateral hypotheses report
+#18/#9 reserve loss at confirmation, center gap 16.377m (estimated forward
+reserve -3.13 to -10.26m), despite stock #18 brake 0; stock brake reaches
+.20 at 656.25. #13 is measured 49.70m behind at confirmation, not omitted by
+the old diagnostic's 48m logging bound, and is warned in some hypotheses
+at 656.00 and all by 656.15. A bounded 2m/s² pre-lift scenario helps the
+nearest pair but leaves up to -.47m for it at confirmation and deficits
+for other front cars. There is no complete gentle-lift consensus; do not
+test an actuated canary based on this screen. The six behavior tests
+include exact matched synthetic lane placements with unchanged braking
+and pace, established clear pass, close rear, mirroring and no-wave control.
+They are not evidence of broad world-frame coverage. The next distinct,
+causal question is whether publicly available profile compression predicts
+the risk early enough to retain reserve without touching on-track spin logic.
