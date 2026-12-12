@@ -622,15 +622,15 @@ pub struct CarStatus {
     pub tyre_temp_rear_c: f64,
     /// One of the `PACE_*` constants.
     pub pace_mode: u32,
-    /// One of the `RUN_*` constants.
+    /// Physical lifecycle (`RUN_*`); a checked car can still be retired or withdrawn in cooldown.
     pub run_state: u32,
-    /// One of the `DNF_*` constants.
+    /// Race-result DNF (`DNF_*`). A valid checker result survives a physical cooldown retirement.
     pub dnf_reason: u32,
-    /// Gap to the leader at the last common S/F crossing [s] (`NaN` when unknown or retired).
+    /// Gap to the leader at the last common S/F crossing, or checker time if both have finished [s].
     pub gap_to_leader_s: f64,
     /// Gap to the car ahead in the classification [s] (`NaN` when unknown or retired).
     pub interval_s: f64,
-    /// Last full lap time [s] (`NaN` until two crossings are known).
+    /// Last full lap time [s], frozen at a valid checker (`NaN` until two crossings are known).
     pub last_lap_s: f64,
 }
 
@@ -944,6 +944,8 @@ pub struct RaceSession {
     last_blue: Vec<Option<BlueFlagSignal>>,
     /// Per car: `cross[k]` is the sim tick at which `laps_completed` became `k + 1`.
     cross: Vec<Vec<u64>>,
+    /// Race result only. These never feed RaceControl, driver signals, or the physics.
+    results: CheckerResults,
     compound_id: u32,
     /// Inspection only (Engineering View `?retire=`): `(car, sim tick)` race-control retirements
     /// scheduled from outside, e.g. to look at the DNF display. Empty in every accepted race.
@@ -966,6 +968,85 @@ pub struct RaceSession {
     /// [`Pb2Config::incident_flags`].
     incident_flags: bool,
     spectator_stall_review: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct CheckerFinish {
+    laps: u32,
+    tick: u64,
+    within_tick: f64,
+}
+
+struct CheckerResults {
+    distance: u32,
+    mandatory: Option<(u32, u32)>,
+    started: bool,
+    order: [Option<CheckerFinish>; CARS],
+    seen: [bool; CARS],
+}
+
+impl CheckerResults {
+    fn new(total_laps: u32, policy: PitCallPolicy) -> Self {
+        Self {
+            distance: if (1..UNLIMITED_LAPS).contains(&total_laps) {
+                total_laps + GRID_LINE_CROSSINGS
+            } else {
+                0
+            },
+            mandatory: match policy {
+                PitCallPolicy::Laps { first, last } => Some((first, last)),
+                _ => None,
+            },
+            started: false,
+            order: [None; CARS],
+            seen: [false; CARS],
+        }
+    }
+
+    fn observe(
+        &mut self,
+        entries: [Option<CheckerFinish>; CARS],
+        eligible: impl Fn(usize, Option<(u32, u32)>) -> bool,
+    ) {
+        if self.distance == 0 {
+            return;
+        }
+        let mut crossings: Vec<_> = entries.into_iter().enumerate().filter_map(|(i, f)| {
+            f.map(|f| (i, f))
+        }).collect();
+        crossings.sort_by(|(a, x), (b, y)| x.within_tick.total_cmp(&y.within_tick).then(a.cmp(b)));
+        for (i, f) in crossings {
+            if self.seen[i] {
+                continue;
+            }
+            if !self.started {
+                if f.laps < self.distance || !eligible(i, self.mandatory) {
+                    continue;
+                }
+                self.started = true;
+            }
+            // The initial grid crossing is never a completed racing lap.
+            if f.laps <= GRID_LINE_CROSSINGS {
+                continue;
+            }
+            self.seen[i] = true;
+            if eligible(i, self.mandatory) {
+                self.order[i] = Some(f);
+            }
+        }
+    }
+
+    fn compare(&self, a: usize, b: usize) -> std::cmp::Ordering {
+        match (self.order[a], self.order[b]) {
+            (Some(x), Some(y)) => y.laps.cmp(&x.laps)
+                .then(x.tick.cmp(&y.tick))
+                .then(x.within_tick.total_cmp(&y.within_tick))
+                .then(a.cmp(&b)),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            _ => std::cmp::Ordering::Equal,
+        }
+    }
 }
 
 impl RaceSession {
@@ -1205,6 +1286,7 @@ impl RaceSession {
             green_tick: None,
             last_blue: vec![None; CARS],
             cross: vec![Vec::new(); CARS],
+            results: CheckerResults::new(config.total_laps, config.pit_call_policy),
             compound_id: consumables.compound_id,
             scheduled_retire: Vec::new(),
             hazard_decided: vec![false; CARS],
@@ -1336,10 +1418,32 @@ impl RaceSession {
 
         // Read-only observation: S/F crossings (for gaps and lap times).
         let now = self.world.sim_tick();
+        let mut results = [None; CARS];
+        let mut saw_crossing = false;
         for (i, e) in self.world.vehicles().iter().enumerate() {
+            if self.green_tick.is_some() && self.results.distance != 0
+                && (self.cross[i].len() as u32) < e.laps_completed
+            {
+                let to_line = self.world.track().length() - snapshots[i].s;
+                let advance = to_line + e.coord.s;
+                let within_tick = if advance > 0.0 { (to_line / advance).clamp(0.0, 1.0) } else { 1.0 };
+                results[i] = Some(CheckerFinish { laps: e.laps_completed, tick: now, within_tick });
+                saw_crossing = true;
+            }
             while (self.cross[i].len() as u32) < e.laps_completed {
                 self.cross[i].push(now);
             }
+        }
+        if saw_crossing {
+            let pit = &self.pit.ctl;
+            let rc = &self.rc;
+            let world = &self.world;
+            self.results.observe(results, |i, mandatory| {
+                !rc.is_retired(i) && !world.is_withdrawn(VehicleId(i)) && !pit.wants_retire(i)
+                    && mandatory.is_none_or(|(first, last)| {
+                        pit.stops(i) >= 1 && pit.entry_lap(i).is_some_and(|lap| (first..=last).contains(&lap))
+                    })
+            });
         }
     }
 
@@ -1415,7 +1519,7 @@ impl RaceSession {
             if !self.hazard_decided[i] {
                 self.hazard_decided[i] = true;
                 self.retire_tick[i] = Some(tick);
-                self.hazard_latched[i] = self.dnf_reason(i) == DNF_OTHER && self.on_track(i);
+                self.hazard_latched[i] = self.physical_dnf_reason(i) == DNF_OTHER && self.on_track(i);
             }
             if !self.hazard_latched[i] || self.world.is_withdrawn(id) {
                 continue;
@@ -1523,15 +1627,19 @@ impl RaceSession {
         }
     }
 
-    /// Display order: cars not retired by `(laps, s)` descending (invariant 7), then retired
-    /// cars by `(laps, s)` descending. World distance is not used.
+    /// Display order: checker results by completed laps and crossing time, then unfinished
+    /// live and retired cars in existing track order. Cooldown never changes a checker result.
     pub fn classification(&self) -> Vec<usize> {
         let (live, out): (Vec<VehicleId>, Vec<VehicleId>) = self
             .world
             .standings()
             .into_iter()
             .partition(|id| !self.rc.is_retired(id.0));
-        live.into_iter().chain(out).map(|id| id.0).collect()
+        let mut order: Vec<_> = live.into_iter().chain(out).map(|id| id.0).collect();
+        if self.results.started {
+            order.sort_by(|&a, &b| self.results.compare(a, b));
+        }
+        order
     }
 
     fn pit_phase(&self, i: usize) -> u32 {
@@ -1555,6 +1663,14 @@ impl RaceSession {
     }
 
     fn dnf_reason(&self, i: usize) -> u32 {
+        if self.results.order[i].is_some() {
+            DNF_NONE
+        } else {
+            self.physical_dnf_reason(i)
+        }
+    }
+
+    fn physical_dnf_reason(&self, i: usize) -> u32 {
         if !self.rc.is_retired(i) {
             DNF_NONE
         } else if self
@@ -1573,6 +1689,9 @@ impl RaceSession {
     /// Gap in seconds of `car` to `other` at `car`'s last completed lap line: `NaN` when
     /// either crossing is unknown.
     fn gap_s(&self, car: usize, other: usize) -> f64 {
+        if let (Some(a), Some(b)) = (self.results.order[car], self.results.order[other]) {
+            return ((a.tick as f64 + a.within_tick) - (b.tick as f64 + b.within_tick)) / TICKS_PER_S;
+        }
         let laps = self.world.vehicles()[car].laps_completed as usize;
         if laps == 0 || self.cross[car].len() < laps || self.cross[other].len() < laps {
             return f64::NAN;
@@ -1594,15 +1713,16 @@ impl RaceSession {
         for (rank, &i) in order.iter().enumerate() {
             position[i] = rank as u32 + 1;
         }
-        let leader = order.iter().copied().find(|&i| !self.rc.is_retired(i));
+        let out = |i: usize| self.results.order[i].is_none() && self.rc.is_retired(i);
+        let leader = order.iter().copied().find(|&i| !out(i));
         (0..CARS)
             .map(|i| {
                 let e = &self.world.vehicles()[i];
                 let dash = self.world.dash(VehicleId(i));
-                let retired = self.rc.is_retired(i);
+                let retired = out(i);
                 let ahead = (!retired && position[i] > 1)
                     .then(|| order[position[i] as usize - 2])
-                    .filter(|&a| !self.rc.is_retired(a));
+                    .filter(|&a| !out(a));
                 let gap_to_leader_s = match leader {
                     Some(l) if !retired && l == i => 0.0,
                     Some(l) if !retired => self.gap_s(i, l),
@@ -1613,7 +1733,7 @@ impl RaceSession {
                     None if !retired && leader == Some(i) => 0.0,
                     None => f64::NAN,
                 };
-                let laps = e.laps_completed as usize;
+                let laps = self.results.order[i].map_or(e.laps_completed, |f| f.laps) as usize;
                 let last_lap_s = if laps >= 2 && self.cross[i].len() >= laps {
                     (self.cross[i][laps - 1] as f64 - self.cross[i][laps - 2] as f64)
                         / TICKS_PER_S
@@ -1741,6 +1861,58 @@ mod tests {
         }
         s.step(2);
         assert_eq!(s.rc.state(), RaceState::Finished, "the race ends when the leader completes one racing lap");
+    }
+
+    #[test]
+    fn checker_uses_first_valid_crossing_and_preserves_lapped_order() {
+        let mut r = CheckerResults::new(8, PitCallPolicy::Laps { first: 3, last: 5 });
+        let mut crossings = [None; CARS];
+        let f = |laps, tick, within_tick| Some(CheckerFinish { laps, tick, within_tick });
+        let eligible = |i, policy| policy == Some((3, 5)) && i != 2 && i != 4;
+        // Never infer elapsed racing distance from the launch or a lap just short.
+        crossings[0] = f(1, 120, 0.0);
+        crossings[1] = f(8, 120, 0.1);
+        r.observe(crossings, eligible);
+        assert!(!r.started);
+        // #4 has not satisfied PIT, and does not become winner by taking the line first.
+        // The lapped #3 crosses earlier within the winner's sample, so is not yet checked.
+        crossings = [None; CARS];
+        crossings[4] = f(9, 800, 0.1);
+        crossings[3] = f(7, 800, 0.2);
+        crossings[1] = f(9, 800, 0.3);
+        crossings[0] = f(9, 800, 0.5);
+        crossings[2] = f(9, 800, 0.7);
+        r.observe(crossings, eligible);
+        assert!(r.started);
+        assert!(r.order[2..5].iter().all(Option::is_none));
+        assert!(r.compare(1, 0).is_lt());
+        crossings = [None; CARS];
+        crossings[3] = f(8, 900, 0.2);
+        crossings[1] = f(10, 900, 0.3);
+        r.observe(crossings, eligible);
+        assert_eq!(r.order[1].unwrap().laps, 9, "cooldown rounds do not modify result laps");
+        assert_eq!(r.order[3].unwrap().laps, 8, "lapped car has one lap down, not an invented ninth crossing");
+        assert!(r.compare(0, 3).is_lt());
+        assert!(r.compare(3, 2).is_lt());
+    }
+
+    #[test]
+    fn checker_result_and_physical_retirement_are_independent() {
+        let mut s = session(StrategyArm::All);
+        s.results = CheckerResults::new(5, PitCallPolicy::Disabled);
+        let mut crossings = [None; CARS];
+        crossings[4] = Some(CheckerFinish { laps: 6, tick: 8700, within_tick: 0.2 });
+        s.results.observe(crossings, |_, _| true);
+        s.rc.retire(4);
+        s.rc.retire(5);
+        assert_eq!(s.classification()[0], 4);
+        let st = s.car_status();
+        assert_eq!(st[4].position, 1);
+        assert_eq!(st[4].run_state, RUN_RETIRED);
+        assert_eq!(st[4].dnf_reason, DNF_NONE);
+        assert_eq!(s.physical_dnf_reason(4), DNF_OTHER);
+        assert_eq!(st[5].dnf_reason, DNF_OTHER);
+        assert_eq!(s.physical_dnf_reason(5), DNF_OTHER);
     }
 
     #[test]
