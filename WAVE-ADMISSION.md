@@ -364,3 +364,20 @@ the public profile; production ego feasibility assumes full deliverable
 braking after reaction delay and allows a 1m predicted gap. Separate
 alternatives distinguish that optimism from a missing path relation, but
 none of the full-roster smooth-forward actions have qualified as above.
+
+Exact native cap shadow completed (816/816 ABI rows identical). For
+#13/#18 the actual path tests are both true, condition is non-anomalous,
+latched pair mode (pace .933), and native tau=.467s. At 656.70 observed
+decel=14.586 and both native and sustained projections give infinite
+cap; native assumes max ego decel after tau and projects a +27.46m
+minimum gap. At 656.80 a sustained branch would first cap below the
+current perceived ego speed (67.43 vs 68.36m/s), while stock is still
+infinite. At 656.90 native vs sustained 3s lead travel is 125.80 vs
+111.16m, and caps are 72.58 vs 64.47m/s. The pair is not ignored by
+lane/visibility; its short retained-decel/profile and hard-ego-brake
+assumptions are the reason speed is not restricted yet. Even extending
+decel persistence in the exact same solver state would be too late
+to close the proven gentle/braking/deceleration window without rear
+risk. Reject this as a standalone correction. Include robust rear
+continuation in any later earlier runway/path alternatives, not more
+pointwise speed-cap tuning.
