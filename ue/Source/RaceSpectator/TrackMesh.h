@@ -59,6 +59,16 @@ struct FTrackGeometry
 	TArray<FTrackStation> Stations;
 	TArray<FVenueWall> VenueWalls;
 	TArray<FVenueSurfaceStrip> VenueSurfaces;
+	struct FPitMouth
+	{
+		double Begin=0., End=0., JoinT=0., LaneT=0., HalfWidth=0.;
+		bool Valid() const { return End>Begin && HalfWidth>0.; }
+		double Centre(double S) const
+		{
+			const double U=FMath::Clamp((S-Begin)/(End-Begin),0.,1.);
+			return FMath::Lerp(JoinT,LaneT,U*U*U*(10.+U*(-15.+6.*U)));
+		}
+	} PitEntry;
 
 	bool Load(const FString& Path, FString& Error);
 	/** Linear interpolation between stations, the same as sim-track's frame table. */
