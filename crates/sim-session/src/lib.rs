@@ -25,7 +25,7 @@ use sim_core::{
     World, STATIONARY_HOLD,
 };
 use sim_driver::PitInstruction;
-use sim_math::Rng;
+use sim_math::{Rng, Vec3};
 use sim_race::{
     build_grid, BlueFlagAuthority, BlueFlagCar, BlueFlagConfig, BlueFlagError, CarSnapshot,
     GridError, GridSpec, OwnReading, PaceMode, PitCarInput, PitControl, PitPlan, PitRules,
@@ -896,6 +896,7 @@ pub struct RaceSession {
     passes: Vec<PassEvent>,
     /// [`Pb2Config::incident_flags`].
     incident_flags: bool,
+    clear_post_finish_blockers: bool,
 }
 
 impl RaceSession {
@@ -1109,6 +1110,7 @@ impl RaceSession {
             decision_prev: vec![""; CARS],
             passes: Vec::new(),
             incident_flags: config.incident_flags,
+            clear_post_finish_blockers: config.spectator_gt3 && config.incident_flags,
         })
     }
 
@@ -1147,6 +1149,10 @@ impl RaceSession {
             })
             .collect();
         self.rc.update(tick, &snapshots);
+        if self.clear_post_finish_blockers && self.rc.state() == RaceState::Finished {
+            let blockers = self.post_finish_blockers();
+            self.rc.retire_confirmed_post_finish_stalls(&snapshots, &blockers);
+        }
         if self.green_tick.is_none() && self.rc.state() == RaceState::Green {
             self.green_tick = Some(tick);
         }
@@ -1223,6 +1229,43 @@ impl RaceSession {
                 self.cross[i].push(now);
             }
         }
+    }
+
+    /// A stopped, broadside, powered car with no nearby lead may be the source of an
+    /// unfinished queue. Straight, brake-held or obstructed followers are not candidates.
+    fn post_finish_blockers(&self) -> [bool; CARS] {
+        let track = self.world.track();
+        let cars = self.world.vehicles();
+        let pedals = self.world.last_tick_inputs();
+        std::array::from_fn(|i| {
+            let (Some(car), Some(input)) = (cars.get(i), pedals.get(i)) else {
+                return false;
+            };
+            if self.rc.is_retired(i) || self.pit.holds_call(i) || input.brake > 0.05 || input.throttle < 0.25 {
+                return false;
+            }
+            let state = car.vehicle.state();
+            if state.velocity.xz().length() > 0.6 {
+                return false;
+            }
+            let frame = track.frame_at(car.coord.s);
+            if car.coord.t <= -frame.width_right + 1.0 || car.coord.t >= frame.width_left - 1.0 {
+                return false;
+            }
+            let Some(fwd) = (state.orientation * Vec3::X).xz().try_normalize() else { return false; };
+            let Some(tangent) = frame.tangent.xz().try_normalize() else { return false; };
+            // A straight or reversed car may merely be holding its place in traffic.
+            if fwd.dot(tangent).abs() > 0.60 {
+                return false;
+            }
+            !cars.iter().enumerate().any(|(j, lead)| {
+                if j == i || self.pit.holds_call(j) {
+                    return false;
+                }
+                let ds = track.signed_delta_s(car.coord.s, lead.coord.s);
+                ds > 0.25 && ds <= 12.0 && (car.coord.t - lead.coord.t).abs() < 2.6
+            })
+        })
     }
 
     /// Records the cars whose engagement decision has just become `pass_completed` (read-only).

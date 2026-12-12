@@ -285,4 +285,27 @@ impl RaceControl {
             let _ = self.try_transition(RaceState::Finished);
         }
     }
+
+    /// Continue the ordinary progress timer after the winner takes the flag, for unfinished
+    /// obstructions confirmed by the caller. Only checked obstructions can be retired;
+    /// this never retires followers merely for standing in a queue or changes race state.
+    pub fn retire_confirmed_post_finish_stalls(&mut self, cars: &[CarSnapshot], obstructing: &[bool]) {
+        if self.state != RaceState::Finished {
+            return;
+        }
+        let tick = self.current_sim_tick;
+        for (i, car) in cars.iter().enumerate() {
+            if self.retired.get(i).copied().unwrap_or(true) || car.laps >= self.cfg.total_laps {
+                continue;
+            }
+            if (car.s - self.last_progress_s[i]).abs() >= self.cfg.retire_stall_ds {
+                self.last_progress_s[i] = car.s;
+                self.last_progress_tick[i] = tick;
+            } else if obstructing.get(i).copied().unwrap_or(false)
+                && tick.saturating_sub(self.last_progress_tick[i]) >= self.cfg.retire_stall_ticks
+            {
+                self.retired[i] = true;
+            }
+        }
+    }
 }
