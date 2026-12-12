@@ -28,3 +28,36 @@ shows these unequal but dimensionally motivated thresholds persist for
 seven ticks per sign and recur at 737.3,738.317,739.317,740.333. Still
 all four alternating bouts, no changes to actual steer or speed gain;
 fresh paired holdouts test the amended detector.
+
+## Final narrow v2 experimental gates
+Runtime source 81fce325 (4cfcb9f4 adds only tests/scripts), native
+SHA256 101A77A1781C5BDCC9BF8A9D26604AB4FE84D42229270771F3F72C96F8544498.
+No track/time/rank/car special case, diagnostic, or execution toggle.
+All 17 focused unit tests passed; corrected wrong command scaling
+now explicitly tested with moderate .06rad adverse old angle.
+
+- 8x37 actual retained production terminal t823.60 instead of885.20:
+  all 24 finishes with exactly one stop, eight completed setup markers
+  preserved. First different at t738.35 #2; at t745 144.0 km/h instead
+  of 34.3, still ordinary running ahead by ~82m, not a timer change.
+  Read-only solver mirror t725–765.05 matches 19,248/19,248 production
+  rows, and entire retained true force stream through 765.05 is
+  byte identical to current stock (1866 lines). #2 no force on corrected
+  segment. Much later s~1520 turn has modest transient projected body
+  edge crossing at matched station in both, not a revived low-speed
+  oscillation nor part of the handoff.
+- 8x181 restores exact stock 89,640/89,640 native ABI through terminal,
+  24/24 and every one valid stop, 7 pass markers, t836.70; no new queue.
+- 5x1 705.30->702.25 with identical 14 finishes/same 10 DNF, two passes,
+  zero stops. First different t600.95 after #2's checker and sustained
+  oscillation. Physical mirror through t702.25 matches 58,704/58,704.
+  In exposed affected t600.90–702.25, both exactly zero >1N solver
+  samples and same active pair-seconds 1790.70, active-car-seconds
+  508.55->508.50, mixed-exposure 3538.30->3537.60 pair-seconds.
+- Warm native (simulation only, not rendering) ABBA around original
+  seed1 t96–126: warm p95 B2C0 6.946/6.930ms, variant 6.656/7.314ms;
+  later p95 stock 3.626/3.654ms and variant 3.655/3.641ms. Nearby cases
+  remain on ordinary controller; no extra physics clones, branches or
+  field surveys beyond existing TrafficView loop.
+
+Entire final 8x37 late solver mirror is separate and still pending.
