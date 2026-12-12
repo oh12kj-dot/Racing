@@ -2794,6 +2794,11 @@ impl Driver {
     pub fn set_flat_out_straights_enabled(&mut self, enabled: bool) {
         self.flat_out_straights_enabled = enabled;
     }
+    /// Select the tyre-only sprint bay approach and pull-out pace.
+    pub fn set_brisk_pit_service(&mut self, enabled: bool) {
+        self.pit.brisk_service = enabled;
+    }
+
     /// Overtaking v3 S4 (F1b, `docs/overtaking-v3-s4.md`): when the pit-exit give-way lets go,
     /// the car keeps its offset while a car on the return side is alongside or closing within
     /// the return. Default off; off is bitwise the previous driver.

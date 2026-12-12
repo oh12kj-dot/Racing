@@ -204,6 +204,18 @@ fn approach_cap(d: f64) -> Option<f64> {
     })
 }
 
+/// A tyre-only sprint service enters the same bay path slightly faster, still
+/// braking to the same crawl and never bypassing the pit limiter.
+fn brisk_approach_cap(d: f64) -> Option<f64> {
+    const TURN_MPS: f64 = 7.0;
+    const DECEL: f64 = 3.0;
+    if d <= BAY_LENGTH_M {
+        Some((2.0 * DECEL * d).sqrt().min(TURN_MPS).max(BOX_CREEP_MPS))
+    } else {
+        (d < BOX_CAP_RANGE_M).then(|| (TURN_MPS.powi(2) + 2.0 * DECEL * (d-BAY_LENGTH_M)).sqrt())
+    }
+}
+
 /// The pit line's lowest `t` from `s` to `reach` metres ahead: the side the merge goes to.
 fn path_lowest_t(track: &Track, trajectory: &Trajectory, s: f64, reach: f64) -> f64 {
     let mut lowest = trajectory.t_at(track.wrap_s(s + reach));
@@ -404,6 +416,7 @@ impl BayAim {
 }
 
 pub(crate) struct PitMachine {
+    pub(crate) brisk_service: bool,
     phase: Option<PitPhase>,
     /// `2 * wheelbase` over the maximum road wheel angle.
     steer_gain: f64,
@@ -427,6 +440,7 @@ pub(crate) struct PitMachine {
 impl PitMachine {
     pub(crate) fn new(params: &VehicleParams) -> PitMachine {
         PitMachine {
+            brisk_service: false,
             phase: None,
             steer_gain: 2.0 * params.dimensions.wheelbase / params.steering.max_steer_angle,
             slow_ticks: 0,
@@ -521,7 +535,9 @@ impl PitMachine {
             PitPhase::Approach => {
                 let in_area = (-PAST_LINE_M..=BAY_LENGTH_M).contains(&d);
                 PitCommand {
-                    speed_cap: capped(approach_cap(d)),
+                    speed_cap: capped(if self.brisk_service && d >= 0.0 {
+                        brisk_approach_cap(d)
+                    } else { approach_cap(d) }),
                     bay_t: in_area.then_some(aim),
                     hold: false,
                     limiter,
@@ -548,7 +564,12 @@ impl PitMachine {
                 }
                 let area = !self.handed_back;
                 PitCommand {
-                    speed_cap: capped(area.then_some(LEAVE_CAP_MPS)),
+                    // Keep the pull-out gentle alongside neighboring bays.
+                    // Smoothly return speed as the car approaches the fast lane.
+                    speed_cap: capped(area.then_some(if self.brisk_service && d < -10.
+                        && psi.abs() < 0.24 && (t-lane_t).abs() < 2.0 {
+                        LEAVE_CAP_MPS + 2.0 * smoothstep((2.0-(t-lane_t).abs())/1.6)
+                    } else { LEAVE_CAP_MPS })),
                     bay_t: area.then_some(aim),
                     hold: false,
                     limiter,
@@ -969,6 +990,22 @@ mod tests {
         let v = approach_cap(40.0).unwrap();
         assert!((v - (36.0_f64 + 5.0 * 20.0).sqrt()).abs() < 1e-12);
         assert_eq!(approach_cap(500.0), None);
+    }
+
+    #[test]
+    fn brisk_bay_keeps_crawl_and_builds_pace_only_with_distance() {
+        let mut last = 0.0;
+        for i in 0..200 {
+            let d = f64::from(i);
+            let v = brisk_approach_cap(d).unwrap();
+            assert!(v >= last);
+            assert!(v >= approach_cap(d).unwrap());
+            last = v;
+        }
+        assert_eq!(brisk_approach_cap(0.0), Some(BOX_CREEP_MPS));
+        assert_eq!(brisk_approach_cap(BAY_LENGTH_M), Some(7.0));
+        assert_eq!(brisk_approach_cap(BOX_CAP_RANGE_M), None);
+        assert_eq!(limited_throttle(0.8, 16.0, Some(16.0)), 0.0);
     }
 
     #[test]

@@ -1107,7 +1107,15 @@ impl RaceSession {
         rc.try_transition(RaceState::Countdown).expect("Countdown");
         let wiring = StageCWiring::new(&world).map_err(SessionError::Wiring)?;
 
-        let rules = race_rules();
+        let brisk_pits = config.spectator_gt3 && config.spectator_gt3_expanded
+            && config.total_laps == 8 && matches!(config.pit_call_policy, PitCallPolicy::Laps { .. })
+            && std::env::var("RACING_BRISK_PIT").as_deref() != Ok("0");
+        let mut rules = race_rules();
+        if brisk_pits {
+            // This short race has tyre-only stops; no refuelling or driver change.
+            rules.min_stationary_s = 12.5;
+            world.use_brisk_pit_service_for_field();
+        }
         let mut plan = PitPlan::for_field(
             &Rng::from_seed(seed).derive("pits"),
             CARS,
@@ -1128,6 +1136,11 @@ impl RaceSession {
                 for i in 0..CARS {
                     plan.stop_lap[i] = first + (i as u32 + phase) % span;
                 }
+            }
+        }
+        if brisk_pits {
+            for time in &mut plan.tyre_time_s {
+                *time = 12.5 + ((*time - 22.0) * 0.4).clamp(0.0, 1.8);
             }
         }
         let mut pit = PitWiring::new(&world, pit_def, rules, plan);
