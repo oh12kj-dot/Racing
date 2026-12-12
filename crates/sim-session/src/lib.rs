@@ -1088,6 +1088,12 @@ impl RaceSession {
                 .map_err(SessionError::World)?;
             assert_eq!(got, vid, "spawn_with_driver must assign VehicleId in call order");
         }
+        if config.spectator_gt3 && config.spectator_gt3_expanded && config.incident_flags
+            && matches!(config.total_laps, 5 | 8)
+        {
+            let enabled = std::env::var("RACING_EXPERIMENTAL_GREEN_PREP").as_deref() != Ok("0");
+            world.set_green_pass_preparation(enabled);
+        }
         // Overtaking v3 G2 Amendment 2: every car has its baked dive limits (the runner asserts it).
         if !world.dive_limit_errors().is_empty() {
             return Err(SessionError::OvertakingLine(format!(
