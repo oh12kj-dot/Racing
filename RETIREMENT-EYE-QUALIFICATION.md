@@ -79,3 +79,9 @@ stationary path scans have already relinquished #6. Don't advertise
 zero extra whole-race simulation work or assume render timing was
 measured. This package's stutter risk should be separately observed
 in Windows app; tested budgets here refer only to native sim steps.
+
+Additional no-detour seed37 t15--45 native ABBA, early ordinary race:
+stock first/reverse measured p95 5.636/3.792ms then 9.445/7.248ms;
+candidate pair 4.046/3.918ms then 7.500/8.623ms. Native background
+timing varies substantially with host load; no systematic matched
+early slowdown apparent, not a rendered frame-time benchmark.
