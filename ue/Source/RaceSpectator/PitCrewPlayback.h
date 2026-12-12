@@ -1,0 +1,57 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "PitCrewMesh.h"
+
+class AActor;
+class UWorld;
+class UProceduralMeshComponent;
+class FSimRecording;
+struct FSimFrame;
+struct FTrackGeometry;
+
+class FPitCrewPlayback
+{
+public:
+    bool Build(UWorld* World,const FTrackGeometry& Track,const FString& PitJson);
+    void Apply(const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha);
+    bool FindService(const FSimRecording& Recording,int32 Ordinal,int64& At,int32& Car);
+    bool Camera(int32 Car,FVector& Eye,FVector& Target,bool bProbe=false) const;
+    bool WheelOff(int32 Car,int32 Corner) const
+    {
+        return Car>=0 && Car<Cars && Corner>=0 && Corner<4 && (WheelOffByCar[Car]&(1u<<Corner))!=0;
+    }
+    void WriteReport(const FString& Path) const;
+    void Stop();
+private:
+    struct FStop { int64 Start=0, End=MAX_int64; int32 Bay=INDEX_NONE; };
+    struct FSlot
+    {
+        RacePitCrew::FRig Rig[3];
+        TWeakObjectPtr<UProceduralMeshComponent> Prop[6];
+        int32 Car=INDEX_NONE;
+        bool bBuilt=false;
+    };
+    static constexpr int32 Cars=24, Pool=8;
+    TArray<FStop> Stops[Cars];
+    FSlot Slot[Pool];
+    FVector Eye[Cars],Target[Cars],ProbeEye=FVector::ZeroVector,ProbeTarget=FVector::ZeroVector;
+    int32 ProbeCar=INDEX_NONE;
+    bool bCamera[Cars]={};
+    TWeakObjectPtr<AActor> Owner;
+    const FTrackGeometry* Geometry=nullptr;
+    int64 Scanned=-1;
+    double BoxFirst=0.,BoxSpacing=0.,BoxT=0.,LaneOuter=0.,Garage=0.,BayHalf=0.;
+    int32 BoxCount=0;
+    int32 Samples=0,ObservedCars=0,ActiveNow=0,PeakCrew=0,Blocked=0,NoLaneRoom=0,MovingRejected=0;
+    uint32 CarsSeen=0, StageMask=0;
+    int64 FirstShown=INDEX_NONE;
+    int32 FirstCar=INDEX_NONE, FirstBay=INDEX_NONE;
+    double LowestLaneGap=1000., MinWorkerGap=1000., LastAge=-1.;
+    uint32 PoseHash=0;
+    int32 LastVisible[Cars]={};
+    uint8 WheelOffByCar[Cars]={};
+    int32 JackSamples=0,TireSamples=0;
+    void Scan(const FSimRecording& Recording,int64 Through);
+    int32 ParkedBay(const FSimFrame& Frame,int32 Car) const;
+};

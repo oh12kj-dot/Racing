@@ -137,7 +137,7 @@ bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track)
         {
             const FTrackStation F=Track.At(S);
             // Keep clear of the pit complex and the start/finish gantries.
-            if (S>3560.0 || S<120.0) { continue; }
+            if (S>=3190.0 || S<120.0) { continue; }
             const double T=-(F.WidthRight+15.2+1.6);
             const FVector C=Track.ToUe(S,T,0.0);
             const FVector Along=(Track.ToUe(S+1,T)-Track.ToUe(S-1,T)).GetSafeNormal2D();
@@ -205,8 +205,8 @@ bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track)
         ++CornerSigns;
     }
 
-    // Track-side people: marshals at the flag stations and crews in front of the garages and on the
-    // pit wall. Simple boxy figures (legs, torso, arms, head) in team colours; presentation only.
+    // Track-side marshals and pit-wall engineers. Active pit mechanics
+    // at the service bays are animated separately from recorded telemetry.
     FStrip PLegs, PSkin, PHair, PShirt[6];
     int32 People=0, PitBoards=0;
     {
@@ -246,7 +246,7 @@ bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track)
         int32 Post=0;
         for (double S=330.0; S<Track.Length-120.0; S+=260.0,++Post)
         {
-            if (S>3560.0 || S<120.0) { continue; }
+            if (S>=3190.0 || S<120.0) { continue; }
             const FTrackStation F=Track.At(S);
             const double T=-(F.WidthRight+15.2+1.5);
             const FVector C=Track.ToUe(S,T,0.0);
@@ -255,21 +255,11 @@ bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track)
             Person(C+Along*95.0,Across,0,1.0,9000u+Post*17u);
             if (Post%2==0) { Person(C-Along*150.0,Across+Along*0.3,0,0.98,9100u+Post*23u); }
         }
-        // Pit crews between the lane and the garage doors, and engineers behind the pit wall.
+        // Keep the numbered signs and equipment. Pit-area spectators use the humanoid rig.
         constexpr double BoxFirst=3820.0,BoxSpacing=15.0,BoxT=20.0;
         for (int32 Bay=0; Bay<24; ++Bay)
         {
             const double S=FMath::Fmod(BoxFirst+BoxSpacing*Bay,Track.Length);
-            const int32 Team=Bay%5+1;
-            const int32 Crew=2+(Bay%3==0 ? 1 : 0);
-            for (int32 I=0; I<Crew; ++I)
-            {
-                const uint32 Key=12000u+Bay*31u+I*7u;
-                const double Off=(I-0.5*(Crew-1))*1.6+(Unit(Key)-0.5)*0.5;
-                const FVector C=Track.ToUe(S+Off,BoxT+3.3+0.5*Unit(Key+5),0.0);
-                const FVector Toward=(Track.ToUe(S+Off,BoxT-3.0)-C).GetSafeNormal2D();
-                Person(C,Toward,Team,1.0,Key);
-            }
             {
                 // Spare tyre stack beside each box (three black tyres, slightly offset) and a pit-wall
                 // number board for every box, facing the approaching cars.
@@ -294,13 +284,7 @@ bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track)
                 });
                 ++PitBoards;
             }
-            if (Bay%3==1)
-            {
-                const FTrackStation F=Track.At(S);
-                const double T=F.WidthLeft+2.25+0.95;
-                const FVector C=Track.ToUe(S,T,0.0);
-                Person(C,(Track.ToUe(S,T-4.0)-C).GetSafeNormal2D(),Team,1.0,15000u+Bay*13u);
-            }
+
         }
     }
 

@@ -14,6 +14,7 @@
 #include "VenueFacilities.h"
 #include "GT3Effects.h"
 #include "GT3Cockpit.h"
+#include "PitCrewPlayback.h"
 #include "RaceAudio.h"
 #include "RaceSpectatorGameMode.generated.h"
 
@@ -86,6 +87,7 @@ private:
 	void ApplyLiveries();
 	FGT3Effects GT3Effects;
 	FGT3Cockpit GT3Cockpit;
+	FPitCrewPlayback PitCrew;
     FRaceAudio RaceAudio;
     void ToggleRaceAudio();
 	void ApplyPlayback(double PlaySeconds);

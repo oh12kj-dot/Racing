@@ -1652,6 +1652,32 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
 	else if (Op == TEXT("play")) { if (bPaused) { TogglePause(); } }
 	else if (Op == TEXT("speed")) { SetSpeed(FCString::Atof(*Arg)); }
 	else if (Op == TEXT("skip")) { SkipSeconds(FCString::Atod(*Arg)); }
+    else if(Op==TEXT("pitseek"))
+    {
+        int64 Begin=0;
+        int32 Car=INDEX_NONE;
+        FString Ord, Offset=Arg;
+        int32 Ordinal=0;
+        if(Arg.Split(TEXT(","),&Ord,&Offset)) Ordinal=FMath::Clamp(FCString::Atoi(*Ord)-1,0,23);
+        if(PitCrew.FindService(*Recording,Ordinal,Begin,Car))
+        {
+            SelectCar(Car);
+            VenueOverview=TEXT("pitwork");
+            SeekSeconds(Begin/double(SimFrameHz)+FCString::Atod(*Offset));
+        }
+        else
+        {
+            // Script-only probe waits for an actual complete stop to be
+            // published, not an invented animation or a hard-coded time.
+            return;
+        }
+    }
+    else if(Op==TEXT("pitcrewstate"))
+    {
+        FString CrewReport;
+        if(FParse::Value(FCommandLine::Get(),TEXT("SimAppPitCrewReport="),CrewReport))
+            PitCrew.WriteReport(CrewReport+TEXT(".")+Arg);
+    }
 	else if (Op == TEXT("seek")) { SeekSeconds(FCString::Atod(*Arg)); UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op seek play_s=%.3f"), PlaySeconds); }
 	else if (Op == TEXT("seekfinish"))
 	{
@@ -1873,6 +1899,7 @@ void ARaceSpectatorGameMode::ApplyPlayback(double Seconds)
 		WheelPlayback->LastAlpha = Alpha;
 	}
 
+    PitCrew.Apply(*Recording,F0,F1,Alpha);
 	const int32 Cars = FMath::Min<int32>(static_cast<int32>(A.CarCount), CarActors.Num());
 	for (int32 C = 0; C < Cars; ++C)
 	{
@@ -1947,7 +1974,10 @@ void ARaceSpectatorGameMode::ApplyPlayback(double Seconds)
 				{
 					Actor->SetActorLocationAndRotation(PartLoc, PartRot, false, nullptr, ETeleportType::TeleportPhysics);
 				}
-				if (!bOptimized || Actor->IsHidden() != bWithdrawn) { Actor->SetActorHiddenInGame(bWithdrawn); }
+                const bool bWheelOff=Binding && (Binding->Part==EWheelPart::Tyre || Binding->Part==EWheelPart::Rim) &&
+                    PitCrew.WheelOff(C,Binding->Corner);
+                const bool bHidePlaybackPart=bWithdrawn || bWheelOff;
+				if (!bOptimized || Actor->IsHidden() != bHidePlaybackPart) { Actor->SetActorHiddenInGame(bHidePlaybackPart); }
 			}
 		};
 		if (bOptimized)
@@ -2147,6 +2177,8 @@ void ARaceSpectatorGameMode::FinishRun()
     }
     FString CockpitReport;
     if(FParse::Value(FCommandLine::Get(),TEXT("SimAppGT3CockpitReport="),CockpitReport)) { GT3Cockpit.WriteReport(CockpitReport); }
+    FString CrewReport;
+    if(FParse::Value(FCommandLine::Get(),TEXT("SimAppPitCrewReport="),CrewReport)) { PitCrew.WriteReport(CrewReport); }
 	if (FParse::Value(FCommandLine::Get(), TEXT("SimAppRaceReport="), ReportPath))
 	{
 		const FString Report=FString::Printf(TEXT(
@@ -2241,6 +2273,7 @@ void ARaceSpectatorGameMode::ShutdownWorker()
 void ARaceSpectatorGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     RaceAudio.Stop();
+    PitCrew.Stop();
 	WheelPlaybackByGameMode.Remove(this);
 	RemoveStartMenu();
 	if (Hud && GEngine && GEngine->GameViewport)
@@ -2304,6 +2337,7 @@ bool ARaceSpectatorGameMode::SetupTrackAndRigs()
         }
         MarkVenue(bPolish ? TEXT("facilities-polished") : TEXT("facilities-baseline"));
         MarkVenue(TEXT("facilities-ready"));
+        PitCrew.Build(GetWorld(),Track,PitJson);
         if (!SpawnVenueRoadDetail(GetWorld(),Track))
         {
             MarkVenue(TEXT("road-markings-failed"));
@@ -2744,6 +2778,17 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
         else
         {
             VenueCameraLift = 0.0;
+        }
+    }
+    if((bScripted && VenueOverview==TEXT("pitwork")) ||
+        (!bCockpit && !bInspect && VenueOverview.IsEmpty() && Shot.Kind==ECamKind::Chase))
+    {
+        FVector CrewEye,CrewTarget;
+        if(PitCrew.Camera(Shot.Car,CrewEye,CrewTarget,bScripted && VenueOverview==TEXT("pitwork")))
+        {
+            CamLoc=CrewEye;
+            CamRot=(CrewTarget-CamLoc).Rotation();
+            CamFocal=20.f;
         }
     }
     if (bScripted && VenueOverview == TEXT("on") && VenueScene.IsReady())

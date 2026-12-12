@@ -1,0 +1,667 @@
+#include "PitCrewPlayback.h"
+#include "SimCoords.h"
+#include "SimRecording.h"
+#include "TrackMesh.h"
+#include "Components/SceneComponent.h"
+#include "Dom/JsonObject.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "Materials/MaterialInterface.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "ProceduralMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Math/RotationMatrix.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+
+namespace
+{
+    using RacePitCrew::FPose;
+    constexpr double MaxWorkTime=20., SettleTime=.30;
+    double MixStep(double A,double B,double T)
+    {
+        const double V=FMath::Clamp((T-A)/(B-A),0.,1.);
+        return V*V*(3.-2.*V);
+    }
+    FVector Flat(FVector V)
+    {
+        V.Z=0.;
+        return V.GetSafeNormal();
+    }
+    FVector Segment(const FVector& A,const FVector& B,double From,double To,double T)
+    {
+        // Ease less than a full cubic so the worker doesn't visibly stop at every waypoint.
+        const double U=FMath::Clamp((T-From)/(To-From),0.,1.);
+        return FMath::Lerp(A,B,.72*U+.28*U*U*(3.-2.*U));
+    }
+    FVector Bend(const FVector& From,const FVector& To,FVector Side,double L1,double L2)
+    {
+        const FVector Delta=To-From;
+        const FVector Axis=Delta.GetSafeNormal();
+        const double D=FMath::Clamp(Delta.Size(),1.,L1+L2-.1);
+        const double Along=(L1*L1-L2*L2+D*D)/(2.*D);
+        const double Drop=FMath::Sqrt(FMath::Max(0.,L1*L1-Along*Along));
+        return From+Along*Axis+FVector::VectorPlaneProject(Side,Axis).GetSafeNormal()*Drop;
+    }
+
+    // Only four small indexed props per reusable three-person crew.
+    struct FPropShape
+    {
+        TArray<FVector> V,N;
+        TArray<int32> T;
+        void Quad(FVector A,FVector B,FVector C,FVector D,FVector Normal)
+        {
+            const int32 J=V.Num();
+            V.Append({A,B,C,D}); N.Append({Normal,Normal,Normal,Normal});
+            if(FVector::DotProduct(FVector::CrossProduct(B-A,C-A),Normal)>0.) T.Append({J,J+2,J+1,J,J+3,J+2});
+            else T.Append({J,J+1,J+2,J,J+2,J+3});
+        }
+        void Box(FVector A,FVector B)
+        {
+            const FVector P[]={A,FVector(B.X,A.Y,A.Z),FVector(B.X,B.Y,A.Z),FVector(A.X,B.Y,A.Z),
+                FVector(A.X,A.Y,B.Z),FVector(B.X,A.Y,B.Z),B,FVector(A.X,B.Y,B.Z)};
+            Quad(P[0],P[1],P[2],P[3],-FVector::UpVector); Quad(P[4],P[5],P[6],P[7],FVector::UpVector);
+            Quad(P[0],P[1],P[5],P[4],-FVector::RightVector); Quad(P[3],P[2],P[6],P[7],FVector::RightVector);
+            Quad(P[0],P[3],P[7],P[4],-FVector::ForwardVector); Quad(P[1],P[2],P[6],P[5],FVector::ForwardVector);
+        }
+        void Ring(double X0,double X1,double R0,double R1,int32 Sides=22)
+        {
+            const auto P=[&](double X,double R,int32 I){
+                const double A=I*2.*UE_PI/Sides;
+                return FVector(X,FMath::Cos(A)*R,FMath::Sin(A)*R);
+            };
+            for(int32 I=0;I<Sides;++I)
+            {
+                const FVector A=P(X0,R0,I), B=P(X0,R0,I+1), C=P(X1,R0,I+1), D=P(X1,R0,I);
+                const FVector E=P(X0,R1,I), F=P(X0,R1,I+1), G=P(X1,R1,I+1), H=P(X1,R1,I);
+                const FVector Nrm=(A+B-FVector(2.*X0,0,0)).GetSafeNormal();
+                Quad(A,B,C,D,Nrm); Quad(H,G,F,E,-Nrm);
+                Quad(A,B,F,E,-FVector::ForwardVector); Quad(D,C,G,H,FVector::ForwardVector);
+            }
+        }
+        void Add(UProceduralMeshComponent* P,UMaterialInterface* Master,int32 Index,FLinearColor Color)
+        {
+            P->CreateMeshSection_LinearColor(Index,V,T,N,{}, {}, {},false);
+            auto* Mat=UMaterialInstanceDynamic::Create(Master,P);
+            Mat->SetVectorParameterValue(TEXT("BaseColor"),Color);
+            Mat->SetScalarParameterValue(TEXT("Roughness"),.72f);
+            P->SetMaterial(Index,Mat);
+        }
+    };
+
+    UProceduralMeshComponent* BuildProp(AActor* Owner,UMaterialInterface* Master,int32 Type)
+    {
+        auto* P=NewObject<UProceduralMeshComponent>(Owner);
+        P->SetupAttachment(Owner->GetRootComponent());
+        P->SetMobility(EComponentMobility::Movable);
+        P->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        P->SetCastShadow(false);
+        P->RegisterComponent();
+        P->SetVisibility(false);
+        FPropShape Shape, Metal;
+        if(Type<2)
+        {
+            Shape.Ring(-13.,13.,33.9,23.6);
+            Metal.Ring(-12.7,13.2,23.4,20.8);
+            Metal.Ring(-8.,8.,6.,1.8,12);
+            for(int32 I=0;I<5;++I)
+            {
+                const int32 First=Metal.V.Num();
+                Metal.Box(FVector(-8.,5.2,-1.45),FVector(-6.0,22.,1.45));
+                const FQuat Spin(FVector::ForwardVector,I*2.*UE_PI/5.);
+                for(int32 J=First;J<Metal.V.Num();++J)
+                {
+                    Metal.V[J]=Spin.RotateVector(Metal.V[J]);
+                    Metal.N[J]=Spin.RotateVector(Metal.N[J]);
+                }
+            }
+        }
+        else if(Type==2)
+        {
+            Shape.Box(FVector(-36.,-15.,2.),FVector(38.,15.,8.));
+            Shape.Box(FVector(-22.,-9.,8.),FVector(20.,9.,16.));
+            Metal.Box(FVector(16.,-7.,15.),FVector(29.,7.,22.));
+            for(const double X:{-28.,31.})
+                for(const double Y:{-12.,12.})
+                    Metal.Box(FVector(X-5.,Y-3.5,0.),FVector(X+5.,Y+3.5,8.));
+        }
+        else if(Type==3)
+        {
+            Metal.Ring(0.,81.,2.2,1.55,12);
+            Shape.Ring(70.,85.,3.45,2.0,12);
+        }
+        else
+        {
+            Shape.Box(FVector(1.5,-3.8,-1.4),FVector(8.1,3.8,5.2));
+            Shape.Box(FVector(2.8,-2.3,-7.2),FVector(6.85,2.3,1.6));
+            Metal.Ring(7.8,12.8,3.0,1.45,12);
+            Metal.Ring(12.6,17.1,1.90,1.05,10);
+        }
+        if(!Shape.V.IsEmpty()) Shape.Add(P,Master,0,Type==2?FLinearColor(.34f,.035f,.019f):
+            Type>=4?FLinearColor(.19f,.10f,.025f):FLinearColor(.018f,.021f,.022f));
+        if(!Metal.V.IsEmpty()) Metal.Add(P,Master,1,FLinearColor(.21f,.23f,.24f));
+        return P;
+    }
+
+    FPose Walk(const FVector& StandingBase,FVector Aim,double Age,double Pace)
+    {
+        FPose P;
+        P.Forward=Flat(Aim);
+        if(P.Forward.IsNearlyZero()) P.Forward=FVector::ForwardVector;
+        const FVector R=FVector::CrossProduct(FVector::UpVector,P.Forward);
+        const double Cadence=Age*2.*UE_PI*1.71;
+        const double Stride=FMath::Sin(Cadence)*28.*Pace;
+        P.Pelvis=StandingBase+FVector(0,0,91.+2.7*Pace*FMath::Cos(2.*Cadence));
+        P.Chest=P.Pelvis+P.Forward*(4.+Pace*4.)+FVector(0,0,43.);
+        P.Head=P.Chest+P.Forward*4.+FVector(0,0,24.);
+        for(int32 I=0;I<2;++I)
+        {
+            const double Side=I?1.:-1.;
+            P.Hip[I]=P.Pelvis+R*Side*10.;
+            P.Shoulder[I]=P.Chest+R*Side*18.5;
+            P.Foot[I]=StandingBase+R*Side*11.+P.Forward*(Side*Stride)+
+                FVector(0,0,9.+Pace*FMath::Max(0.,Side*FMath::Cos(Cadence))*14.);
+            P.Knee[I]=Bend(P.Hip[I],P.Foot[I],P.Forward,43.,43.);
+            P.Hand[I]=P.Shoulder[I]+P.Forward*(-Side*Stride*.65)+R*Side*3.5-FVector(0,0,49.);
+            P.Elbow[I]=Bend(P.Shoulder[I],P.Hand[I],-P.Forward+R*Side*.52,27.,27.);
+        }
+        return P;
+    }
+
+    FPose Service(const FVector& At,const FVector& Tool,double Time,bool bJack)
+    {
+        FPose P;
+        P.Forward=Flat(Tool-At);
+        if(P.Forward.IsNearlyZero()) P.Forward=FVector::ForwardVector;
+        const FVector R=FVector::CrossProduct(FVector::UpVector,P.Forward);
+        const double Lean=bJack ? 17. : 19.;
+        const double Press=bJack ? FMath::Sin(Time*2.*UE_PI*1.32)*9. : FMath::Sin(Time*2.*UE_PI*3.)*2.6;
+        P.Pelvis=At+FVector(0,0,bJack?63.:57.);
+        P.Chest=P.Pelvis+P.Forward*Lean+FVector(0,0,bJack?34.:32.);
+        P.Head=P.Chest+P.Forward*12.+FVector(0,0,20.);
+        for(int32 I=0;I<2;++I)
+        {
+            const double Side=I?1.:-1.;
+            P.Hip[I]=P.Pelvis+R*Side*10.;
+            P.Shoulder[I]=P.Chest+R*Side*17.8;
+            P.Foot[I]=At+R*Side*(I?20.:15.)+P.Forward*(I?22.:-26.)+FVector(0,0,9.);
+            P.Knee[I]=I? At+R*20.+P.Forward*32.+FVector(0,0,36.)
+                : At-R*15.+P.Forward*18.+FVector(0,0,13.);
+            const FVector Desired=Tool+R*Side*(bJack?11.:8.)+FVector(0,0,Press);
+            const FVector Reach=Desired-P.Shoulder[I];
+            P.Hand[I]=P.Shoulder[I]+Reach.GetClampedToMaxSize(53.);
+            P.Elbow[I]=Bend(P.Shoulder[I],P.Hand[I],R*Side-FVector::UpVector*.65,27.,27.);
+        }
+        return P;
+    }
+
+    FPose Blend(const FPose& A,const FPose& B,double T)
+    {
+        FPose R;
+        R.Forward=Flat(FMath::Lerp(A.Forward,B.Forward,T));
+        if(R.Forward.IsNearlyZero()) R.Forward=B.Forward;
+        R.Pelvis=FMath::Lerp(A.Pelvis,B.Pelvis,T);
+        R.Chest=FMath::Lerp(A.Chest,B.Chest,T);
+        R.Head=FMath::Lerp(A.Head,B.Head,T);
+        for(int32 I=0;I<2;++I)
+        {
+            R.Hip[I]=FMath::Lerp(A.Hip[I],B.Hip[I],T);
+            R.Shoulder[I]=FMath::Lerp(A.Shoulder[I],B.Shoulder[I],T);
+            R.Foot[I]=FMath::Lerp(A.Foot[I],B.Foot[I],T);
+            R.Knee[I]=FMath::Lerp(A.Knee[I],B.Knee[I],T);
+            R.Elbow[I]=FMath::Lerp(A.Elbow[I],B.Elbow[I],T);
+            R.Hand[I]=FMath::Lerp(A.Hand[I],B.Hand[I],T);
+        }
+        return R;
+    }
+}
+
+bool FPitCrewPlayback::Build(UWorld* World,const FTrackGeometry& Track,const FString& PitJson)
+{
+    if(!World || FParse::Param(FCommandLine::Get(),TEXT("SimAppNoPitCrew"))) return false;
+    TSharedPtr<FJsonObject> Json;
+    if(!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(PitJson),Json) || !Json) return false;
+    double Count=0.,Lane=0.,Half=0.;
+    if(!Json->TryGetNumberField(TEXT("box_first_s"),BoxFirst) ||
+       !Json->TryGetNumberField(TEXT("box_spacing_m"),BoxSpacing) ||
+       !Json->TryGetNumberField(TEXT("box_count"),Count) ||
+       !Json->TryGetNumberField(TEXT("box_t"),BoxT) ||
+       !Json->TryGetNumberField(TEXT("lane_t"),Lane) ||
+       !Json->TryGetNumberField(TEXT("lane_half_width"),Half) ||
+       !Json->TryGetNumberField(TEXT("bay_half_width"),BayHalf) ||
+       !Json->TryGetNumberField(TEXT("garage_front_t"),Garage)) return false;
+    const double Values[]={BoxFirst,BoxSpacing,Count,BoxT,Lane,Half,BayHalf,Garage};
+    for(double A:Values) if(!FMath::IsFinite(A)) return false;
+    if(BoxSpacing<8. || Half<1. || BayHalf<1. || Count<1. || Count>Cars || Garage<BoxT+3. ||
+       BoxT<Lane+Half+.8) return false;
+    LaneOuter=Lane+Half;
+    BoxCount=int32(Count);
+    Geometry=&Track;
+    FActorSpawnParameters Params;
+    Params.Name=TEXT("AoyamaAnimatedPitCrew");
+    Owner=World->SpawnActor<AActor>(AActor::StaticClass(),FTransform::Identity,Params);
+    if(auto* Actor=Owner.Get())
+    {
+        auto* Parent=NewObject<USceneComponent>(Actor,TEXT("PitCrewRoot"));
+        Actor->SetRootComponent(Parent);
+        Parent->RegisterComponent();
+        if(auto* Mat=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_VehicleMaster.M_VehicleMaster")))
+        {
+            const auto Person=[&](double S,double T,double Offset,int32 Team,double Phase)
+            {
+                const FVector C=Track.ToUe(S,T,0.);
+                const FVector Tangent=(Track.ToUe(S+1.,T)-Track.ToUe(S-1.,T)).GetSafeNormal2D();
+                const FVector Face=(Track.ToUe(S,T+(T>0.?-2.:2.))-C).GetSafeNormal2D();
+                RacePitCrew::FRig Rig;
+                Rig.Build(Actor,Parent,Mat,Team,0);
+                FPose Idle=Walk(C+Tangent*Offset,Face,0.,0.);
+                const FVector R=FVector::CrossProduct(FVector::UpVector,Face);
+                Idle.Hand[0]+=Face*Phase+FVector(0,0,Phase*.76);
+                Idle.Elbow[0]=Bend(Idle.Shoulder[0],Idle.Hand[0],-Face-R*.45,27.,27.);
+                Rig.Pose(Idle);
+                Rig.SetVisible(true);
+            };
+            for(int32 Bay:{1,7,13,19})
+            {
+                const double S=FMath::Fmod(BoxFirst+BoxSpacing*Bay,Track.Length);
+                Person(S,Track.At(S).WidthLeft+3.20,0.,Bay%5+1,29.);
+            }
+            for(double S:{3190.,3450.})
+                if(S<Track.Length-120.) Person(S,-(Track.At(S).WidthRight+16.70),95.,6,16.);
+        }
+        return true;
+    }
+    return false;
+}
+
+int32 FPitCrewPlayback::ParkedBay(const FSimFrame& Frame,int32 Car) const
+{
+    if(!Geometry || Car<0 || Car>=int32(Frame.CarCount) || Car>=Cars) return INDEX_NONE;
+    const SimCarStatus& S=Frame.Status[Car];
+    if(S.run_state!=SIM_RUN_RUNNING || S.pit_phase!=SIM_PIT_STATIONARY ||
+       !FMath::IsFinite(S.speed_mps) || FMath::Abs(S.speed_mps)>.24 ||
+       !FMath::IsFinite(S.s) || !FMath::IsFinite(S.t) ||
+       FMath::Abs(S.t-BoxT)>FMath::Min(BayHalf,.86) || S.t<LaneOuter+1.10) return INDEX_NONE;
+    const double Along=Geometry->Delta(BoxFirst,S.s);
+    const double Box=Along/BoxSpacing;
+    const int32 Bay=FMath::RoundToInt(Box);
+    return Bay>=0 && Bay<BoxCount && FMath::Abs(Along-Bay*BoxSpacing)<3.5 ? Bay : INDEX_NONE;
+}
+
+void FPitCrewPlayback::Scan(const FSimRecording& Recording,int64 Through)
+{
+    const int64 Last=FMath::Min(Through,Recording.NumPublished()-1);
+    for(;Scanned<Last;)
+    {
+        const auto& F=Recording.Get(++Scanned);
+        for(int32 Car=0;Car<FMath::Min(int32(F.CarCount),Cars);++Car)
+        {
+            const int32 Bay=ParkedBay(F,Car);
+            auto& V=Stops[Car];
+            if(V.Num() && V.Last().End==MAX_int64)
+            {
+                if(Bay==V.Last().Bay) continue;
+                V.Last().End=Scanned;
+            }
+            if(Bay!=INDEX_NONE) V.Add({Scanned,MAX_int64,Bay});
+        }
+    }
+}
+
+bool FPitCrewPlayback::FindService(const FSimRecording& Recording,int32 Ordinal,int64& At,int32& Car)
+{
+    if(!Owner.IsValid()) return false;
+    const int64 Last=Recording.NumPublished()-1;
+    Scan(Recording,Last);
+    struct FCandidate { int64 Start; int32 Driver; int32 Bay; };
+    TArray<FCandidate> List;
+    for(int32 C=0;C<Cars;++C)
+        for(const FStop& W:Stops[C])
+            if(FMath::Min(W.End,Last+1)-W.Start>=20*SimFrameHz)
+                List.Add({W.Start,C,W.Bay});
+    List.Sort([](const FCandidate& A,const FCandidate& B){return A.Start<B.Start;});
+    bool Used[Cars]={};
+    for(const auto& K:List)
+    {
+        if(Used[K.Bay]) continue;
+        Used[K.Bay]=true;
+        if(Ordinal-->0) continue;
+        At=K.Start; Car=K.Driver; ProbeCar=Car;
+        const auto& P=Recording.Get(At).Status[Car];
+        ProbeEye=Geometry->ToUe(P.s-4.1,P.t+4.3,3.15);
+        ProbeTarget=Geometry->ToUe(P.s+.20,P.t-.02,.84);
+        return true;
+    }
+    return false;
+}
+
+void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha)
+{
+    auto* Actor=Owner.Get();
+    if(!Actor) return;
+    Scan(Recording,Frame);
+    const FSimFrame& A=Recording.Get(Frame);
+    const FSimFrame& B=Recording.Get(Next);
+    bool Used[Pool]={};
+    int32 BayOwner[Cars];
+    for(int32& Id:BayOwner) Id=INDEX_NONE;
+    ActiveNow=0; LastAge=-1.; PoseHash=0;
+    for(int32 Car=0;Car<Cars;++Car) { bCamera[Car]=false; LastVisible[Car]=0; WheelOffByCar[Car]=0; }
+    // Reclaim rigs before looking for new stops. In a paused seek there may
+    // be no second distinct frame on which to retry for a free slot.
+    for(auto& Existing:Slot)
+    {
+        if(!Existing.bBuilt || Existing.Car==INDEX_NONE) continue;
+        const int32 Id=Existing.Car;
+        const bool bContinues=ParkedBay(A,Id)!=INDEX_NONE && ParkedBay(A,Id)==ParkedBay(B,Id) &&
+            Stops[Id].ContainsByPredicate([&](const FStop& S){
+                return Frame>=S.Start && Frame<S.End && Frame+Alpha-S.Start<=MaxWorkTime*SimFrameHz;
+            });
+        if(!bContinues)
+        {
+            for(auto& Rig:Existing.Rig) Rig.SetVisible(false);
+            for(auto& Prop:Existing.Prop) if(Prop.IsValid()) Prop->SetVisibility(false);
+            Existing.Car=INDEX_NONE;
+        }
+    }
+    for(int32 Car=0;Car<FMath::Min(int32(A.CarCount),Cars);++Car)
+    {
+        const int32 Bay=ParkedBay(A,Car);
+        if(Bay==INDEX_NONE) continue;
+        if(ParkedBay(B,Car)!=Bay) { ++MovingRejected; continue; }
+        const double Cursor=Frame+Alpha;
+        const auto* W=Stops[Car].FindByPredicate([&](const FStop& S){return S.Start<=Frame && Frame<S.End;});
+        if(!W) continue;
+        const double Age=(Cursor-W->Start)/SimFrameHz;
+        if(Age<SettleTime || Age>MaxWorkTime || BayOwner[Bay]!=INDEX_NONE) continue;
+        int32 I=INDEX_NONE;
+        for(int32 K=0;K<Pool;++K) if(Slot[K].Car==Car && !Used[K]) { I=K;break; }
+        if(I==INDEX_NONE)
+        {
+            for(int32 K=0;K<Pool;++K) if(!Used[K] && Slot[K].Car==INDEX_NONE) { I=K;break; }
+        }
+        if(I==INDEX_NONE) continue;
+        auto& Crew=Slot[I];
+        Used[I]=true; BayOwner[Bay]=Car;
+        if(!Crew.bBuilt)
+        {
+            UMaterialInterface* Mat=LoadObject<UMaterialInterface>(nullptr,
+                TEXT("/Game/Spike/Materials/M_VehicleMaster.M_VehicleMaster"));
+            if(!Mat) continue;
+            for(int32 Role=0;Role<3;++Role) Crew.Rig[Role].Build(Actor,Actor->GetRootComponent(),Mat,Bay%6,Role);
+            for(int32 Type=0;Type<6;++Type) Crew.Prop[Type]=BuildProp(Actor,Mat,Type);
+            Crew.bBuilt=true;
+        }
+        if(Crew.Car!=Car)
+        {
+            Crew.Car=Car;
+            for(auto& Rig:Crew.Rig) Rig.SetTeam(Bay%6);
+        }
+        for(auto& Prop:Crew.Prop) if(Prop.IsValid()) Prop->SetVisibility(false);
+        const auto& T=A.Status[Car];
+        const double S=T.s;
+        const double Lateral=T.t;
+        const FVector Center=Geometry->ToUe(S,Lateral);
+        const FVector Along=Flat(Geometry->ToUe(S+1.,Lateral)-Geometry->ToUe(S-1.,Lateral));
+        const FVector Left=Flat(Geometry->ToUe(S,Lateral+1.)-Center);
+        const auto Ground=[&](double X,double Y)
+        {
+            return Geometry->ToUe(S+X*.01,Lateral+Y*.01);
+        };
+        const auto Lat=[&](FVector V){return Lateral+.01*FVector::DotProduct(V-Center,Left);};
+        const auto Hub=[&](int32 HubIndex){
+            return FMath::Lerp(SimCoords::ToUeLocation(A.Wheel[Car*4+HubIndex].position),
+                SimCoords::ToUeLocation(B.Wheel[Car*4+HubIndex].position),Alpha);
+        };
+        int32 FrontGarage=0,RearGarage=2;
+        if(FVector::DotProduct(Hub(1)-Hub(0),Left)>0.) FrontGarage=1;
+        if(FVector::DotProduct(Hub(3)-Hub(2),Left)>0.) RearGarage=3;
+        // Secondary parked or moving vehicles may cross this bay. Keep work
+        // disabled if anyone other than the serviced car occupies its apron.
+        bool bOccupied=false;
+        for(int32 Other=0;Other<FMath::Min(int32(A.CarCount),Cars);++Other)
+        {
+            if(Other==Car || A.Status[Other].run_state==SIM_RUN_WITHDRAWN) continue;
+            const auto& O=A.Status[Other];
+            if(O.t>LaneOuter-.12 && FMath::Abs(Geometry->Delta(S,O.s))<6.9)
+            { bOccupied=true;break; }
+        }
+        FVector Staged[3];
+        int32 N=0;
+        for(int32 Role=0;Role<3;++Role)
+        {
+            auto& Rig=Crew.Rig[Role];
+            if(bOccupied) { Rig.SetVisible(false);++Blocked;continue; }
+            const bool bJack=Role==2;
+            const bool bLane=Role==1;
+            const double Side=bLane?-1.:1.;
+            const double Rear=MixStep(8.65,10.4,Age);
+            const FVector Front=Hub(bLane?1-FrontGarage:FrontGarage);
+            const FVector Back=Hub(bLane?5-RearGarage:RearGarage);
+            const FVector WorkHub=FMath::Lerp(Front,Back,Rear);
+            constexpr double WorkYGarage=162.;
+            // Lane-side work needs space to crouch between the tyre and
+            // the marked live lane. When off-mark that worker stays behind
+            // the nose instead of stepping into flowing traffic.
+            const double Low=(LaneOuter+.29-Lateral)*100.;
+            const double YLane=FMath::Max(-144.,Low);
+            const bool bTight=bLane && (YLane>-122. || Lat(WorkHub)<LaneOuter+.31);
+            if(bTight) ++NoLaneRoom;
+            const double HubX=FVector::DotProduct(WorkHub-Center,Along);
+            const double Y= bJack?16. : bLane?YLane:WorkYGarage;
+            const double X= bJack?325. : bTight?351. : HubX+(bLane?39.:-39.);
+            const FVector Work=Ground(X,bTight?84.:Y);
+            const FVector Gate=Ground(bLane?491.:bJack?311.:-116.,FMath::Min(460.,(Garage-Lateral)*100.-150.));
+            const FVector Nose=Ground(491.,bTight?84.:Y);
+            const double WorkStart=bLane?4.18:bJack?2.82:2.85;
+            const double Leave= bLane?15.1:bJack?15.35:16.1;
+            const double WalkDone= bLane?19.78:bJack?17.8:18.65;
+            if(Age>=WalkDone) { Rig.SetVisible(false); continue; }
+            FVector At=Work;
+            if(Age<WorkStart)
+                At=bLane?(Age<2.42?Segment(Gate,Nose,.32,2.42,Age):Segment(Nose,Work,2.42,WorkStart,Age)):
+                   Segment(Gate,Work,.32,WorkStart,Age);
+            else if(Age>Leave)
+                At=bLane?(Age<17.44?Segment(Work,Nose,Leave,17.44,Age):Segment(Nose,Gate,17.44,WalkDone,Age)):
+                   Segment(Work,Gate,Leave,WalkDone,Age);
+            const FVector Tool=bJack?Ground(267.,11.)+FVector(0,0,80.):
+                bTight?Ground(285.,72.)+FVector(0,0,64.):WorkHub+Left*(Side*22.);
+            FVector Aim=Tool-At;
+            if(Age<WorkStart-.32)
+                Aim=(bLane && Age<2.29 ? Nose : Work)-At;
+            else if(Age>Leave+.27)
+                Aim=(bLane && Age<17.30 ? Nose : Gate)-At;
+            const bool bWalk=Age<WorkStart-.24 || Age>Leave+.24 || (!bJack && Age>8.75 && Age<10.25);
+            const double Crouch=MixStep(WorkStart-.16,WorkStart+.42,Age)*(1.-MixStep(Leave-.38,Leave+.16,Age))*
+                (bJack?1.:(1.-MixStep(8.59,9.03,Age)*(1.-MixStep(10.03,10.47,Age))));
+            auto P=Blend(Walk(At,Aim,Age,bWalk?.84:0.),Service(At,Tool,Age,bJack),Crouch);
+            FVector SpareCenter=FVector::ZeroVector;
+            FVector SpareAxis=FVector::ForwardVector;
+            const bool bCarrySpare=bTight && Age<5.74;
+            const bool bParkSpare=bTight && Age>=5.74 && Age<15.0;
+            if(bTight)
+            {
+                const double SetDown=MixStep(4.43,5.38,Age)*(1.-MixStep(5.74,6.38,Age));
+                P=Blend(Walk(At,Aim,Age,bWalk?.81:0.),Service(At,Tool,Age,false),SetDown);
+                if(bCarrySpare || bParkSpare)
+                {
+                    const FVector Workshop=Flat(Tool-Work);
+                    SpareAxis=bCarrySpare?P.Forward:Workshop;
+                    SpareCenter=bCarrySpare ?
+                        At+P.Forward*36.+FVector(0,0,FMath::Lerp(94.,34.5,SetDown)) :
+                        Work+Workshop*36.+FVector(0,0,34.5);
+                    const FVector R=FVector::CrossProduct(FVector::UpVector,P.Forward);
+                    if(bCarrySpare)
+                    {
+                        // Palms stay against the sidewalls of the wheel as
+                        // the unassigned lane-side worker places a spare.
+                        for(int32 HandIndex=0;HandIndex<2;++HandIndex)
+                        {
+                            const double D=HandIndex?1.:-1.;
+                            const FVector Want=SpareCenter+R*D*24.+FVector(0,0,15.);
+                            P.Hand[HandIndex]=P.Shoulder[HandIndex]+(Want-P.Shoulder[HandIndex]).GetClampedToMaxSize(52.);
+                            P.Elbow[HandIndex]=Bend(P.Shoulder[HandIndex],P.Hand[HandIndex],R*D-FVector::UpVector*.57,27.,27.);
+                            P.HandForward[HandIndex]=(SpareCenter-P.Hand[HandIndex]).GetSafeNormal();
+                        }
+                    }
+                    else if(Age>13.05 && Age<14.75)
+                    {
+                        // Signal clear from the safe apron; do not kneel
+                        // between the sidewall and the live lane.
+                        const double Signal=MixStep(13.05,13.35,Age)*(1.-MixStep(14.4,14.75,Age));
+                        P.Hand[1]+=Signal*(R*9.+FVector(0,0,50.));
+                        P.Elbow[1]=Bend(P.Shoulder[1],P.Hand[1],R-FVector::UpVector*.60,27.,27.);
+                    }
+                }
+            }
+            const int32 Corner=Age<10.4?(bLane?1-FrontGarage:FrontGarage):(bLane?5-RearGarage:RearGarage);
+            const double TireAge=Age-(Age<10.4?5.85:11.53);
+            const bool bHandling=!bJack && !bTight && TireAge>=0. && TireAge<2.20;
+            const double Pull=MixStep(0.,.52,TireAge)*(1.-MixStep(1.73,2.20,TireAge));
+            const double Sweep=MixStep(.24,.85,TireAge)*(1.-MixStep(1.26,1.94,TireAge));
+            const FVector Tire=Hub(Corner)+Left*Side*(2.+Pull*(bLane?31.:30.+17.*Sweep))+
+                Along*(Sweep*(bLane?-35.:40.))+FVector(0,0,9.*Sweep);
+            if(bHandling)
+            {
+                // The rim first clears the hub along its axle. Only then do
+                // the hands sweep it longitudinally away from the inside knee.
+                const FVector BodyRight=FVector::CrossProduct(FVector::UpVector,P.Forward);
+                const double Grip=MixStep(0.,.20,TireAge)*(1.-MixStep(2.00,2.20,TireAge));
+                for(int32 Hand=0;Hand<2;++Hand)
+                {
+                    const double D=Hand?1.:-1.;
+                    const FVector Want=Tire+Along*(bLane?15.:-17.)+Left*Side*(D*12.)+FVector(0,0,26.);
+                    P.Hand[Hand]=FMath::Lerp(P.Hand[Hand],P.Shoulder[Hand]+
+                        (Want-P.Shoulder[Hand]).GetClampedToMaxSize(53.),Grip);
+                    P.Elbow[Hand]=Bend(P.Shoulder[Hand],P.Hand[Hand],BodyRight*D-FVector::UpVector*.66,27.,27.);
+                    P.HandForward[Hand]=(Tire-P.Hand[Hand]).GetSafeNormal();
+                }
+            }
+            if(!bJack && !bTight && !bHandling && Crouch>.75)
+                P.HandForward[1]=(Tool-P.Hand[1]).GetSafeNormal();
+            const double Gap=100.*(FMath::Min3(Lat(P.Pelvis)-.22,Lat(P.Foot[0])-.13,Lat(P.Foot[1])-.13)-LaneOuter);
+            const double GarageLimit=Garage-.21;
+            const auto AwayFromCar=[&](FVector V,double Radius)
+            {
+                const FVector Offset=V-Center;
+                return FMath::Abs(FVector::DotProduct(Offset,Along))>209.+Radius ||
+                    FMath::Abs(FVector::DotProduct(Offset,Left))>98.+Radius;
+            };
+            bool bFits=Gap>=0. && Lat(P.Pelvis)<GarageLimit && AwayFromCar(P.Pelvis,15.) &&
+                AwayFromCar(P.Foot[0],5.) && AwayFromCar(P.Foot[1],5.);
+            // Protect the footprint and torso. Hands are allowed to touch
+            // the intended tyre / support but cannot casually cross the lane.
+            for(const FVector& U:{P.Chest,P.Head,P.Hand[0],P.Hand[1]})
+                bFits &= Lat(U)>=LaneOuter+.05;
+            for(int32 K=0;K<N;++K)
+            {
+                const double D=FVector::Dist2D(Staged[K],P.Pelvis);
+                if(D<42.) { bFits=false;break; }
+            }
+            if(!bFits) { Rig.SetVisible(false);++Blocked;continue; }
+            for(int32 K=0;K<N;++K) MinWorkerGap=FMath::Min(MinWorkerGap,FVector::Dist2D(Staged[K],P.Pelvis));
+            LowestLaneGap=FMath::Min(LowestLaneGap,Gap);
+            Staged[N++]=P.Pelvis;
+            Rig.SetVisible(true);
+            Rig.Pose(P);
+            if(bJack && Age>=2.62 && Age<15.1 && Crew.Prop[2].IsValid() && Crew.Prop[3].IsValid())
+            {
+                const FVector Base=Ground(248.,10.);
+                const FVector H0=Base+FVector(0,0,13.);
+                const FVector H1=(P.Hand[0]+P.Hand[1])*.5;
+                const FVector Delta=H1-H0;
+                Crew.Prop[2]->SetWorldLocationAndRotation(Base,Along.Rotation());
+                Crew.Prop[3]->SetWorldTransform(FTransform(FRotationMatrix::MakeFromX(Delta).ToQuat(),H0,
+                    FVector(FMath::Clamp(Delta.Size()/81.,.34,1.32),1.,1.)));
+                Crew.Prop[2]->SetVisibility(true);
+                Crew.Prop[3]->SetVisibility(true);
+                ++JackSamples;
+            }
+            if(!bJack && !bTight && !bHandling && Crouch>.75 && Crew.Prop[4+Role].IsValid())
+            {
+                const FVector GunAim=(Tool-P.Hand[1]).GetSafeNormal();
+                if(!GunAim.IsNearlyZero())
+                {
+                    Crew.Prop[4+Role]->SetWorldLocationAndRotation(P.Hand[1]+GunAim*4.,GunAim.Rotation());
+                    Crew.Prop[4+Role]->SetVisibility(true);
+                }
+            }
+            if(bHandling && Crew.Prop[Role].IsValid() && Lat(Tire)>LaneOuter+.185)
+            {
+                Crew.Prop[Role]->SetWorldLocationAndRotation(Tire,(Left*Side).Rotation());
+                Crew.Prop[Role]->SetVisibility(true);
+                WheelOffByCar[Car]|=1u<<Corner;
+                ++TireSamples;
+            }
+            if((bCarrySpare || bParkSpare) && Crew.Prop[Role].IsValid() && Lat(SpareCenter)>LaneOuter+.38)
+            {
+                Crew.Prop[Role]->SetWorldLocationAndRotation(SpareCenter,SpareAxis.Rotation());
+                Crew.Prop[Role]->SetVisibility(true);
+            }
+            ++ActiveNow; ++LastVisible[Car];
+            const auto H=[&](FVector V){
+                for(int32 K=0;K<3;++K) PoseHash=HashCombineFast(PoseHash,GetTypeHash(FMath::RoundToInt(V[K]*10.)));
+            };
+            H(P.Foot[0]);H(P.Foot[1]);H(P.Chest);H(P.Hand[0]);H(P.Hand[1]);
+        }
+        if(!N) continue;
+        const int32 Phase=Age<4.3?0:Age<8.65?1:Age<10.4?2:Age<15.?3:4;
+        StageMask|=1u<<Phase;
+        CarsSeen|=1u<<Car;
+        ++Samples;
+        PeakCrew=FMath::Max(PeakCrew,ActiveNow);
+        LastAge=Age;
+        if(FirstShown==INDEX_NONE) { FirstShown=Frame; FirstCar=Car; FirstBay=Bay; }
+        Eye[Car]=Geometry->ToUe(S-4.1,Lateral+4.30,3.15);
+        Target[Car]=Geometry->ToUe(S+.20,Lateral-.02,.84);
+        bCamera[Car]=true;
+    }
+    for(int32 I=0;I<Pool;++I)
+    {
+        if(Used[I]) continue;
+        if(Slot[I].Car!=INDEX_NONE && Slot[I].bBuilt)
+        {
+            for(auto& Rig:Slot[I].Rig) Rig.SetVisible(false);
+            for(auto& Prop:Slot[I].Prop) if(Prop.IsValid()) Prop->SetVisibility(false);
+        }
+        Slot[I].Car=INDEX_NONE;
+    }
+}
+
+bool FPitCrewPlayback::Camera(int32 Car,FVector& At,FVector& Look,bool bProbe) const
+{
+    if(bProbe && ProbeCar!=INDEX_NONE)
+    {
+        At=ProbeEye; Look=ProbeTarget;
+        return true;
+    }
+    if(Car<0 || Car>=Cars || !bCamera[Car]) return false;
+    At=Eye[Car]; Look=Target[Car];
+    return true;
+}
+
+void FPitCrewPlayback::WriteReport(const FString& Path) const
+{
+    int32 StopsFound=0, ServiceCars=0;
+    for(int32 I=0;I<Cars;++I)
+    {
+        if(CarsSeen&(1u<<I)) ++ServiceCars;
+        for(const auto& W:Stops[I]) if(FMath::Min(W.End,Scanned+1)-W.Start>SettleTime*SimFrameHz) ++StopsFound;
+    }
+    FFileHelper::SaveStringToFile(FString::Printf(TEXT(
+        "observed_stops=%d\nservice_cars=%d\nsamples=%d\npeak_crew=%d\nactive_crew=%d\n"
+        "stage_mask=%u\nfirst_shown_frame=%lld\nfirst_car=%d\nfirst_bay=%d\n"
+        "min_lane_margin_cm=%.3f\nmin_worker_separation_cm=%.3f\n"
+        "lane_side_no_room=%d\nblocked_poses=%d\nmoving_rejected=%d\nlast_service_age=%.4f\npose_hash=%u\n"
+        "jack_samples=%d\ntire_samples=%d\n"),
+        StopsFound,ServiceCars,Samples,PeakCrew,ActiveNow,StageMask,FirstShown,FirstCar+1,FirstBay+1,
+        LowestLaneGap,MinWorkerGap,NoLaneRoom,Blocked,MovingRejected,LastAge,PoseHash,JackSamples,TireSamples),*Path);
+}
+
+void FPitCrewPlayback::Stop()
+{
+    if(auto* A=Owner.Get()) A->Destroy();
+    Owner.Reset();
+}
