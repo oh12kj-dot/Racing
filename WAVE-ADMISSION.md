@@ -381,3 +381,43 @@ to close the proven gentle/braking/deceleration window without rear
 risk. Reject this as a standalone correction. Include robust rear
 continuation in any later earlier runway/path alternatives, not more
 pointwise speed-cap tuning.
+
+### Earlier prospective capacity (no-actuation screen)
+At the same s≈3000 and 67–69 m/s, the exact wave's #18 has 9.51 m
+world-axis bumper ahead of #9 (0.141 s) and 43.81 m behind to #13
+(0.651 s). Native plain A4's #18 has 50.28m and 71.34m (0.731/1.037s),
+while shipped #18 has 31.45m (0.455s) ahead. Thus the leading short
+spacing is upstream of the eventual #13 hit; the wave trace cannot be
+substituted for another launch/sprint build. The archived #18 compresses
+to ~0.162s at t636, recovers to ~0.353s at t645, then falls to ~0.095s
+at t649 before the tested straight. Those are measurement anchors only.
+
+`prospective_capacity.py` is an offline trajectory-spacing linear
+program. Each moving car has a jerk-bounded gentle scheduling envelope.
+For selected current same-corridor neighbors it uses measured world-body
+bumper separations and reserve requirements from physical potential
+braking over the solver horizon (start-time/reaction uncertainty,
+per-ego brake ability, rear without assumed cooperation). One shared
+control sequence must cover all branches, rather than select an
+optimistic solution per scene. Preliminary illustrative only: held lane
+membership is a single plausible branch, not a proof about future
+lateral allocations; peers with unknown braking capability use a
+stress assumption. Envelopes do not certify terminal visibility
+beyond their six-second model. No policy using them was actuated.
+
+The coupled program passes stable dense same-lane spacing, rejects
+compressed late braking, is invariant to car labels, and leaves real
+side separation/established passing outside the synthetic chain
+(5 tests). On exact delayed same-lane train at earlier t640 (ego #18)
+even a joint smooth program has ≥9.85m slack deficit, ≥17.13m at t645,
+and ≥17.10m at t654.5. Across t631–654.5 no exact sampled robust
+common scenario is feasible under these declared assumptions, although
+e.g. a single optimistic #13 branch at654 is. That is an envelope
+counterexample, not proof of impossibility with a contained alternative
+trajectory or earlier buildup. Do not add a fixed long headway/cap,
+and do not actuate based on synthetic feasibility. Next milestone
+is finite-duration/predecessor-aware gap establishment before the
+second closure around t645, with declared lateral branches and a safe
+reachable terminal alternative, then compare actual force under one
+generic clean-baseline arm. It must not transfer unsafe proximity to
+the following car or trade away separated passes.
