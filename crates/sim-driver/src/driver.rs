@@ -2087,6 +2087,11 @@ impl Driver {
                     interaction.v_safe,a_brake,a_real,input.steer,input.brake,input.throttle,
                     interaction.lead.map(|l|l.id+1),self.rejoin_status(),obs.state.wheels.map(|w|w.grip_usage),
                     self.controller.steer_state(),pit_cmd.is_some(),retire.is_some());
+                let public_profile = std::array::from_fn::<_, 30, _>(|i| {
+                    let s = obs.track.wrap_s(obs.coord.s + i as f64 * 10.0);
+                    (obs.speed_profile.v_at(s), obs.trajectory.t_at(s), obs.trajectory.heading_offset_at(s))
+                });
+                eprintln!("CLUSTER_PUBLIC {} {} {:?}", obs.sim_tick, obs.ego_id+1, public_profile);
                 for c in view.relative_cars(obs.track).filter(|c|c.ds>=-110.0 && c.ds<=145.0) {
                     eprintln!("CLUSTER_PEER {} {} {} ds={:.3} t={:.3} sd={:.3} td={:.3} yaw={:.3} brake={:.3} hl={:.4} hw={:.4}",
                         obs.sim_tick,obs.ego_id+1,c.id+1,c.ds,c.t,c.s_dot,c.t_dot,c.yaw_rel,pred_ctx.model.decel(c.id),c.half_length,c.half_width);

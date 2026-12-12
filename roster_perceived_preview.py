@@ -13,6 +13,7 @@ def read(path, rig="ridge"):
     # Replay target family, supplied explicitly; peer extents are logged from its view.
     size=json.loads((Path(__file__).parent / "assets" / "vehicles" / f"gt3_{rig}.spec.json").read_text())["dimensions"]
     fs=defaultdict(dict)
+    actual_dims={}
     for l in Path(path).open():
         p=l.split()
         if len(p)<8 or p[0] not in ('CLUSTER_CAR','CLUSTER_PEER'):continue
@@ -24,7 +25,14 @@ def read(path, rig="ridge"):
             f[ego]=dict(ds=0.,t=t,sd=v,yaw=yaw,brake=0.,hl=size["length"]*.5,hw=size["width"]*.5,td=0.,
                         a=float(fields['a'].split('/')[0]),pedal=float(fields['brake']))
         else:
-            f[int(p[3])]={k:float(v) for k,v in (z.split('=') for z in p[4:])}
+            i=int(p[3])
+            f[i]={k:float(v) for k,v in (z.split('=') for z in p[4:])}
+            if 'hl' in f[i] and 'hw' in f[i]:
+                actual_dims[i]=(f[i]['hl'],f[i]['hw'])
+    for scene in fs.values():
+        for ego,f in scene.items():
+            if ego in f and ego in actual_dims:
+                f[ego]['hl'],f[ego]['hw']=actual_dims[ego]
     return fs
 
 def pack(f,ego,lag,drift,lift=0.):

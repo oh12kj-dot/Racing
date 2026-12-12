@@ -189,3 +189,39 @@ and pace, established clear pass, close rear, mirroring and no-wave control.
 They are not evidence of broad world-frame coverage. The next distinct,
 causal question is whether publicly available profile compression predicts
 the risk early enough to retain reserve without touching on-track spin logic.
+
+### Public-profile early compression check: no production candidate
+Rebuilt the same isolated A4+wave arm with read-only per-ego published
+profile/reference samples (0..290m, 10m spacing). Used the exact interaction
+`v_safe` and issued brake/throttle as the deployed comparison at every tick.
+One seed181 native target replay t652..657.5 reproduces the full common ABI
+record, and a separate 70s native seed4 availability check contributes 9
+stable parallel comparison samples, 0 false warnings. Seed4 has zero
+qualifying clean sustained passes in that capture: the independently
+paired same-speed clean-pass test is synthetic and should not be sold as
+field validation. All 16 internal public/delayed tests pass.
+
+At 654.50, public compression indicates -10.42m front and -22.72m rear
+rolling reserve while the baseline single-lead safety bound is infinite,
+throttle 1, brakes 0 (approximately 1.75s before brake .20). This is early
+but not actionable: the public-arrival rollout assumes independent
+profile decel + mild delayed follower feedback and predicts 7.70m /
+24.16m minimum front/rear bumpers. The recorded race later reduces both
+to roughly 0m, with independent wheel-solver force logs at t658–660.
+Repeated 1 or 2m/s² probes do not clear both front and rear uncertainty
+and cannot be called a tested remedy. Neither forecasts of no body
+overlap nor negative minimax stopping reserve alone warrant intervention.
+Keep the desktop unchanged.
+
+Redesign requirement: separate nominal public arrival from a calibrated,
+physically constrained joint braking waveform that estimates response and
+ability along the full same-time lane/route chain. Evaluate it in world
+space on both projected front and rear lane-body occupancy, with measured
+age and explicit incomplete forecasts; validate onset and compression
+magnitude against withheld contact and contact-free controls. An actual
+forward/rear headway schedule may need shared earlier smoothing before the
+greedy direct lead switches, not a fixed slowdown target or a late-lift
+layer. Keep hard collision bounds and passage independent; re-use
+normal-world onset/exit rollouts and check whole-field stability before
+updating an installed simulator. This note does not certify any new
+control. Separate ordinary FreeAir tire/yaw stability remains open.
