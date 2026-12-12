@@ -201,7 +201,7 @@ pub struct PitControl {
     rules: PitRules,
     plan: PitPlan,
     policy: PitCallPolicy,
-    strategic_advance: Option<u32>,
+    advanced_laps: std::collections::BTreeSet<u32>,
     length: f64,
     cars: Vec<Car>,
     violations: Vec<(u64, usize, PitViolation)>,
@@ -219,7 +219,7 @@ impl PitControl {
             rules,
             plan,
             policy: PitCallPolicy::Legacy,
-            strategic_advance: None,
+            advanced_laps: std::collections::BTreeSet::new(),
             length,
             cars: vec![
                 Car {
@@ -273,14 +273,14 @@ impl PitControl {
     pub fn advance_for_strategy(&mut self, i: usize, lap: u32, s: f64) -> bool {
         let PitCallPolicy::Laps { first, last } = self.policy else { return false; };
         if !self.at_call_gate(s) || !(first..last).contains(&lap)
-            || self.strategic_advance == Some(lap)
+            || self.advanced_laps.contains(&lap)
             || self.cars[i].state != PitState::Out
             || self.plan.stop_lap[i] <= lap
         {
             return false;
         }
         self.plan.stop_lap[i] = lap;
-        self.strategic_advance = Some(lap);
+        self.advanced_laps.insert(lap);
         true
     }
 
@@ -735,6 +735,19 @@ mod tests {
         assert_eq!(last.state(0), PitState::Called);
         assert_eq!(last.state(1), PitState::Dnf);
         assert!(last.wants_retire(1));
+    }
+
+    #[test]
+    fn strategic_extra_calls_remain_limited_for_lapped_traffic() {
+        let mut control = ctl(4, 5);
+        control.set_call_policy(PitCallPolicy::Laps { first: 3, last: 5 });
+        assert!(!control.advance_for_strategy(0, 3, 3100.0));
+        assert!(control.advance_for_strategy(0, 3, 3310.0));
+        assert!(!control.advance_for_strategy(1, 3, 3310.0));
+        assert!(control.advance_for_strategy(2, 4, 3310.0));
+        assert!(!control.advance_for_strategy(1, 3, 3310.0));
+        assert!(!control.advance_for_strategy(3, 4, 3310.0));
+        assert!(!control.advance_for_strategy(3, 5, 3310.0));
     }
 
     fn car(laps: u32, s: f64, t: f64, speed: f64, done: u32) -> PitCarInput {
