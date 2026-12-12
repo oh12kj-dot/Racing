@@ -1265,6 +1265,21 @@ impl Driver {
             law_kind = 0;
         }
         self.last_law = (law.h, law_kind);
+        static GAP_TRANSITION: std::sync::OnceLock<Option<(u64,u64)>> = std::sync::OnceLock::new();
+        if let Some((lo,hi))=*GAP_TRANSITION.get_or_init(|| {
+            let x=std::env::var("RACING_GAP_TRANSITION").ok()?;
+            let (a,b)=x.split_once(',')?;Some((a.parse().ok()?,b.parse().ok()?))
+        }) {
+            if (lo..=hi).contains(&obs.sim_tick) && obs.sim_tick%3==0 {
+                if let Some(l)=interaction.lead {
+                    eprintln!("GAP_TRANSITION {} {} {} h={:.4} kind={} gap={:.3} g_des={:.3} v_g={:.3} v_safe={:.3} v_p={:.3} pressure={:?} mirror={} start={} hazard={}",
+                        obs.sim_tick,obs.ego_id+1,l.id+1,law.h,law_kind,l.gap,law.desired_gap(v_p),
+                        law.speed(&l,v_p),interaction.v_safe,v_p,self.pressure.map(|p|p.opponent+1),
+                        interaction.mirror_pair,self.start_phase.is_some(),any_hazard);
+                }
+            }
+        }
+
 
         // Decision → Planner → Controller。
         let intent = self.decision.update(

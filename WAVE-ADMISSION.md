@@ -421,3 +421,29 @@ second closure around t645, with declared lateral branches and a safe
 reachable terminal alternative, then compare actual force under one
 generic clean-baseline arm. It must not transfer unsafe proximity to
 the following car or trade away separated passes.
+
+Transition replay decouples lane classification from longitudinal
+authority. #18's native `interaction.lead=Some(9)` (set only when
+`in_path` is true) persists at t630/634/636 and throughout later
+acceleration. First closing compresses 15.08→5.58m bumper from
+t633→636, with both owner Scenario and cap infinite at 634/636;
+at 636 closes +3.72m/s while throttle remains full. It switches to
+Following near 637–638. Second closure t644→649 goes 18.93→6.33m
+with full throttle, the same lead in path, and cap still infinite.
+Use the offline `prospective_transition.py` causal held/drift/public
+lane branches and separate archived-world oracle. The 643–645 mild
+pace steps protect ~3.5s movement and body/road margins in tested
+branches but continue to close ~9–11m/s under the stress branch.
+A positive sampled path alone was not a qualified endpoint.
+
+`local_terminal_capacity.py` instead permits the *best* local
+jerk-bounded 3.6s action and holds a future rear independent pace
+branch, requires positive bumper and a reachable terminal reserve.
+At t639, 640, 642, 644 and 645 the minimum residual is respectively
+3.23, 3.79, 4.93, 3.33 and 5.28m under that stated stress branch,
+despite permitting continuous gentle planning before the later wave.
+At t645.5 it is 22.57m. This diagnostic is intentionally approximate
+but gives no real replay positive to authorize an actuated trial.
+Three additional independent controls verify feasible healthy space,
+reject compressed space and enforce non-benefit from adding rear
+constraints. All control changes were kept out of desktop and main.
