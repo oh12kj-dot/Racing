@@ -620,7 +620,21 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             V.DownAge=FMath::Min(1.f,V.DownAge+1.f/Rate);
             Approach(V.Cut,V.ShiftPitch>0.f ? .79f*Ease(.11f,.7f,V.Shift) : 0.f,.022f);
             V.Pop*=.99930f; V.Shift*=V.ShiftPitch>0.f?.99877f:.99957f;
-            const float Sig=(Motor*(1.f-V.Cut)+Gear+Kerb+Gravel+Tyre+Wind+Click+Pop)*V.Amp*Balance;
+            float Dry=Motor*(1.f-V.Cut)+Gear+Kerb+Gravel+Tyre+Wind+Click+Pop;
+            if(V.TCabinMix>.001f)
+            {
+                // Close onboard cues: engine stays present on coast, while
+                // gearbox, tyre and airflow stay audible through the shell.
+                // A slow release avoids modulating individual firing pulses.
+                const float Cabin=V.TCabinMix;
+                Dry+=Cabin*(.30f*Gear+.21f*Wind+.14f*(Kerb+Gravel+Tyre)+.18f*Click);
+                const float Magnitude=FMath::Abs(Dry*V.Amp*Balance);
+                Approach(V.CabinEnvelope,Magnitude,Magnitude>V.CabinEnvelope ? .0026f : .00022f);
+                const float Makeup=FMath::Lerp(1.82f,1.19f,Ease(.10f,.42f,V.CabinEnvelope));
+                Dry*=FMath::Lerp(1.f,Makeup,Cabin);
+            }
+            else { V.CabinEnvelope=0.f; }
+            const float Sig=Dry*V.Amp*Balance;
             L+=Sig*V.PanL; R+=Sig*V.PanR;
             ReturnL+=Sig*M.Room*V.PanL; ReturnR+=Sig*M.Room*V.PanR;
         }
@@ -629,7 +643,10 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
         L+=.37f*RefR[(RefAt+ReflectionSize-869)%ReflectionSize]+.19f*RefL[(RefAt+ReflectionSize-1519)%ReflectionSize];
         R+=.37f*RefL[(RefAt+ReflectionSize-1049)%ReflectionSize]+.19f*RefR[(RefAt+ReflectionSize-1661)%ReflectionSize];
         RefL[RefAt]=ReturnL; RefR[RefAt]=ReturnR; RefAt=(RefAt+1)%ReflectionSize;
-        Approach(SpeechDuck,Clip>=0 ? .22f : 0.f,Clip>=0 ? .003f : .00065f);
+        // Radio retains its level/headroom; only the louder cabin bed ducks
+        // more deeply. Exterior commentary keeps its original duck curve.
+        const float Duck=Speech==ESpeech::Radio ? .53f : .22f;
+        Approach(SpeechDuck,Clip>=0 ? Duck : 0.f,Clip>=0 ? .003f : .00065f);
         L*=1.f-SpeechDuck; R*=1.f-SpeechDuck;
         if(Clip>=0)
         {

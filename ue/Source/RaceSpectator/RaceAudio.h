@@ -30,7 +30,7 @@ private:
         int32 Style=0;
         float Smooth=0., Rasp=0., EdgeLow=0., Intake=0., Texture=0., TexturePos=0., KerbPhase=0., Noise=0.;
         float Load=0., PreviousLoad=0., Dop=1., Drift=0., LastCycle=0., Pulse=1., Cut=0., Spool=0.;
-        float TCabinMix=0., Lift=0., ShiftPitch=0., DownAge=1.f, DownStrength=0., DownPhase=0.;
+        float TCabinMix=0., CabinEnvelope=0., Lift=0., ShiftPitch=0., DownAge=1.f, DownStrength=0., DownPhase=0.;
         float Pop=0., PopSize=0., Shift=0., Kerb=0., Gravel=0., Slip=0.;
         float KerbOut=0., GravelOut=0., SlipOut=0.;
         float TAmp=0., TPan=0., TRpm=0., TDop=1., TLoad=0., TRear=0., TCabin=0., TSpeed=0., TGear=0., TRange=0.;
