@@ -447,3 +447,19 @@ but gives no real replay positive to authorize an actuated trial.
 Three additional independent controls verify feasible healthy space,
 reject compressed space and enforce non-benefit from adding rear
 constraints. All control changes were kept out of desktop and main.
+
+Exact gap-law confirmation: 10,152/10,152 ABI rows unchanged.
+The #18→#9 Pressure latch remains with mirror pair and no hazard.
+Existing public single-point brake floor held h=.5512s (kind3) up to
+t632.50, drops to h=.1524s at t633, and moves to the power-limited
+`H_TOW=.0500` privilege at t634.50. It stays at .05 in the renewed
+closing from t640–649. At 645 sensed bumper gap20.107m vs only 4.924m
+desired: FreeAir is consistent with the chosen law, not a lost peer.
+At 649 gap7.204m vs desired5.314, safety cap still infinite. Even when
+the computed following-law speed is already below current, that law
+does not command pace until the short-gap mode threshold activates.
+The direct causal design issue is the tow privilege plus a preview
+floor applied only at a single profile point. Next scoped candidate is
+a withdrawable, proven-terminal tow permission with ordinary gap
+otherwise, not an inserted slowing cap, fixed station exception, or
+wholesale loss of legit straight pass opportunities.
