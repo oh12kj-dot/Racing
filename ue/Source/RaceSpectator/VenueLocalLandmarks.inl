@@ -65,7 +65,7 @@ int32 FinalExitBoards(const FTrackGeometry& Track,const FVenueScene& Scene,FBatc
         FFixture F;
         const double W=I==0?4.35:3.45, H=I==0?2.04:1.66, Z=I==0?2.00:1.81;
         double Base=0.;
-        if(!LocalFoundation(Track,Scene,F,I==0?3950.:3971.,I==0?-26.0:-27.2,W+.1,1.6,Base)) continue;
+        if(!LocalFoundation(Track,Scene,F,I==0?3950.:4009.,I==0?-26.85:-27.2,W+.1,1.6,Base)) continue;
         // Tilt toward the oncoming track, in plan. The support footprint and
         // the panel tip remain outside the baked right-side wall.
         constexpr double C=.95882, S=.28402;
