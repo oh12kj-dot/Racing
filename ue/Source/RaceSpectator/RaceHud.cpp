@@ -138,7 +138,7 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
             [
                 SNew(STextBlock).Font(Font(11)).ColorAndOpacity(TextColor)
                 .Text_Lambda([M=Model]() { return FText::FromString(M->bCockpitMouseCaptured
-                    ? TEXT("マウス：見回す  Tab/Esc：カーソル  R：視点リセット") : TEXT("Tab：見回す   R：視点リセット")); })
+                    ? TEXT("マウス：見回す  Tab：下部バー  Esc：カーソル  R：視点リセット") : TEXT("Tab：下部バー／マウス操作  R：視点リセット")); })
             ]
         ]
         + SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(0.f,0.f,28.f,97.f)
@@ -305,6 +305,15 @@ TSharedRef<SWidget> SRaceHud::MakeBar()
 		{
 			return FSlateColor(M->bShowBoard ? FLinearColor(0.7f, 0.08f, 0.08f, 1.f) : FLinearColor(0.25f, 0.25f, 0.25f, 1.f));
 		})));
+    // The modal takes Slate keyboard focus. Do not call ReturnFocus() after opening it.
+    Add(SNew(SButton)
+        .IsFocusable(false)
+        .ButtonColorAndOpacity(Plain)
+        .ContentPadding(FMargin(10.f, 3.f))
+        .OnClicked_Lambda([A]() { if (A->ToggleSettings) { A->ToggleSettings(); } return FReply::Handled(); })
+        [
+            SNew(STextBlock).Font(Font(11, true)).Text(FText::FromString(TEXT("設定")))
+        ]);
 	Add(MakeButton(TEXT("HELP"), [A]() { if (A->ToggleHelp) { A->ToggleHelp(); } },
 		TAttribute<FSlateColor>::CreateLambda([M]()
 		{
@@ -375,7 +384,8 @@ TSharedRef<SWidget> SRaceHud::MakeHelp()
 		{TEXT("B"), TEXT("順位ボードを表示 / 非表示（速度は km/h）")},
 		{TEXT("H"), TEXT("この説明を開く / 閉じる")},
 		{TEXT("I / R"), TEXT("助手席視点 / 視線を戻す")},
-        {TEXT("Tab"), TEXT("助手席視点でマウス操作とカーソルを切り替え")},
+        {TEXT("Tab"), TEXT("下部バーを表示 / 非表示。車内ではカーソルも切り替え")},
+        {TEXT("F8"), TEXT("設定を開く / 閉じる")},
         {TEXT("M"), TEXT("走行音のミュート切替")},
         {TEXT("Esc"), TEXT("助手席視点ではカーソル解放 / 視点を抜ける．通常時は終了")},
 	};

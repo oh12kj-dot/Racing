@@ -160,7 +160,8 @@ private:
     void ResetCockpitLook();
     void SetCockpitLook(bool bEnabled);
     void SetCockpitMouseCapture(bool bCapture);
-    void ToggleCockpitMouseCapture();
+    void TogglePlaybackBar();
+    bool PlaybackBarVisible() const;
     void HandleEscape();
     void CabinMouseX(float Delta);
     void CabinMouseY(float Delta);
@@ -252,6 +253,8 @@ private:
 	bool bNoHud = false;
     bool bBoardOutside = true;
     bool bBoardCockpit = false;
+    bool bShowPlayback = true;
+    TOptional<bool> CabinPlaybackOverride; // otherwise the cockpit auto-hides while captured and playing
 
 	// Verification script (M3).
 	TArray<FString> Script;

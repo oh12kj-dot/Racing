@@ -1504,6 +1504,7 @@ void ARaceSpectatorGameMode::CreateHud()
 	HudActions->SelectCar = [this](int32 Car) { SelectCar(Car); };
 	HudActions->ToggleHelp = [this]() { ToggleHelp(); };
 	HudActions->ToggleBoard = [this]() { ToggleBoard(); };
+    HudActions->ToggleSettings = [this]() { ToggleSettings(); };
 	HudActions->DisplayResolution = [this](FIntPoint Size, bool bUpscaled) { SetDisplayResolution(Size,bUpscaled); };
 	HudActions->DisplayWindowMode = [this](EWindowMode::Type Mode) { SetDisplayWindowMode(Mode); };
 	SAssignNew(Hud, SRaceHud, HudModel, HudActions).Visibility(EVisibility::Visible);
@@ -1541,7 +1542,7 @@ void ARaceSpectatorGameMode::BindKeys()
 	InputComponent->BindKey(EKeys::V, IE_Pressed, this, &ARaceSpectatorGameMode::KeyInspect);
 	InputComponent->BindKey(EKeys::I, IE_Pressed, this, &ARaceSpectatorGameMode::KeyCockpit);
     InputComponent->BindKey(EKeys::R, IE_Pressed, this, &ARaceSpectatorGameMode::ResetCockpitLook);
-    InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleCockpitMouseCapture);
+    InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &ARaceSpectatorGameMode::TogglePlaybackBar);
     InputComponent->BindAxisKey(EKeys::MouseX, this, &ARaceSpectatorGameMode::CabinMouseX);
     InputComponent->BindAxisKey(EKeys::MouseY, this, &ARaceSpectatorGameMode::CabinMouseY);
 	InputComponent->BindKey(EKeys::A, IE_Pressed, this, &ARaceSpectatorGameMode::KeyAuto);
@@ -1572,7 +1573,7 @@ void ARaceSpectatorGameMode::UpdateHud()
 	FHudModel& M = *HudModel;
     const bool bInCabin = bCockpit && !bInspect && VenueOverview.IsEmpty();
     M.bShowBoard = bInCabin ? bBoardCockpit : bBoardOutside;
-    M.bShowControls = !bInCabin || !bCockpitMouseCaptured || bPaused || M.bShowHelp;
+    M.bShowControls = PlaybackBarVisible();
     M.RacePhase.Reset();
     M.RedLights = 0;
     M.StoryLabel.Reset();
@@ -1975,6 +1976,11 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
 		ScriptWaitUntil = Now + 0.3; // let the player input run before the next operation
 	}
     else if(Op==TEXT("settingspanel")) { ToggleSettings(); }
+    else if(Op==TEXT("hudsettings"))
+    {
+        if (Hud && PlaybackBarVisible() && !bCockpitMouseCaptured && HudActions->ToggleSettings)
+            HudActions->ToggleSettings();
+    }
     else if(Op==TEXT("settingsstate"))
     {
         FString Path;
@@ -2043,10 +2049,14 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
         {
             UpdateHud();
             const FHudModel& M = *HudModel;
-            const FString Line = FString::Printf(
+            FString Line = FString::Printf(
                 TEXT("%s	frame=%lld	board=%d	controls=%d	paused=%d	reds=%d	phase=%s	story=%s	pair=%s	metric=%s\n"),
                 *Arg, ShownFrame(), M.bShowBoard, M.bShowControls, M.bPaused, M.RedLights,
                 *M.RacePhase, *M.StoryLabel, *M.StoryDrivers, *M.StoryMetric);
+            const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+            Line.RemoveFromEnd(TEXT("\n"));
+            Line += FString::Printf(TEXT("\tcapture=%d\tcursor=%d\tsettings=%d\n"),
+                bCockpitMouseCaptured, PC && PC->bShowMouseCursor, SettingsPanel.IsValid());
             FFileHelper::SaveStringToFile(Line, *Out, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
         }
     }
@@ -3428,7 +3438,7 @@ void ARaceSpectatorGameMode::SetCockpitLook(bool bEnabled)
     bCockpit=bEnabled;
     HudModel->bCockpitLook=bEnabled;
     ResetCockpitLook();
-    SetCockpitMouseCapture(bEnabled && !HudModel->bShowHelp);
+    SetCockpitMouseCapture(bEnabled && !HudModel->bShowHelp && !SettingsPanel && !CabinPlaybackOverride.Get(false));
 }
 void ARaceSpectatorGameMode::CabinMouseX(float)
 {
@@ -3466,9 +3476,26 @@ void ARaceSpectatorGameMode::SetCockpitMouseCapture(bool bCapture)
         }
     }
 }
-void ARaceSpectatorGameMode::ToggleCockpitMouseCapture()
+bool ARaceSpectatorGameMode::PlaybackBarVisible() const
 {
-    if(bCockpit && !HudModel->bShowHelp) SetCockpitMouseCapture(!bCockpitMouseCaptured);
+    if (!bCockpit || bInspect || !VenueOverview.IsEmpty()) { return bShowPlayback; }
+    return CabinPlaybackOverride.Get(!bCockpitMouseCaptured);
+}
+
+void ARaceSpectatorGameMode::TogglePlaybackBar()
+{
+    if (StartMenu || SettingsPanel) { return; }
+    const bool bShow = !PlaybackBarVisible();
+    if (bCockpit && !bInspect && VenueOverview.IsEmpty())
+    {
+        CabinPlaybackOverride = bShow;
+        SetCockpitMouseCapture(!bShow && !HudModel->bShowHelp);
+    }
+    else
+    {
+        bShowPlayback = bShow;
+    }
+    HudModel->bShowControls = bShow;
 }
 void ARaceSpectatorGameMode::HandleEscape()
 {
@@ -3625,6 +3652,9 @@ void ARaceSpectatorGameMode::ToggleHelp()
 {
 	HudModel->bShowHelp = !HudModel->bShowHelp;
     if(HudModel->bShowHelp) SetCockpitMouseCapture(false);
+    else if (bCockpit && !bInspect && VenueOverview.IsEmpty() && !SettingsPanel
+        && CabinPlaybackOverride.IsSet() && !CabinPlaybackOverride.GetValue())
+        SetCockpitMouseCapture(true);
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op help=%d"), HudModel->bShowHelp ? 1 : 0);
 }
 

@@ -70,6 +70,7 @@ struct FHudActions
 	TFunction<void(int32)> SelectCar; // car id, from a click on a tower row
 	TFunction<void()> ToggleHelp;
 	TFunction<void()> ToggleBoard;
+    TFunction<void()> ToggleSettings;
 	TFunction<void(FIntPoint, bool)> DisplayResolution;
 	TFunction<void(EWindowMode::Type)> DisplayWindowMode;
 };
