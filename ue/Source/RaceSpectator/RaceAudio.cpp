@@ -69,13 +69,18 @@ FIntPoint FRaceAudio::Cell(const FVector& P)
     return {FMath::FloorToInt32(P.X/CellCm),FMath::FloorToInt32(P.Y/CellCm)};
 }
 
-void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles)
+void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed)
 {
     FParse::Value(FCommandLine::Get(),TEXT("SimAppAudioCapture="),CapturePath);
     bCaptureNoDownshift=!CapturePath.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioCaptureNoDownshift"));
     bEnabled=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoRaceAudio")) &&
         (!FParse::Param(FCommandLine::Get(),TEXT("nosound")) || !CapturePath.IsEmpty());
-    if(!Owner || !bEnabled) return;
+    FParse::Value(FCommandLine::Get(),TEXT("SimAppVoiceCastReport="),VoiceReportPath);
+    if(!Owner || !bEnabled)
+    {
+        if(!VoiceReportPath.IsEmpty()) LoadVoiceCast(Assets,RaceSeed);
+        return;
+    }
     Geometry=Track.Stations.Num()>1 ? &Track : nullptr;
     if(Geometry)
     {
@@ -102,13 +107,8 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     LoadMono(Assets/TEXT("Audio/green.wav"),PA[0]);
     LoadMono(Assets/TEXT("Audio/finish.wav"),PA[1]);
     LoadSettings();
-    for(int32 C=0;C<static_cast<int32>(ECall::Count);++C)
-    {
-        LoadMono(Assets/FString::Printf(TEXT("Audio/voice-%d.wav"),C),Clips[C]);
-        double Sum=0.;
-        for(float X:Clips[C]) Sum+=X*X;
-        SpeechRms[C]=float(FMath::Sqrt(Sum/FMath::Max(1,Clips[C].Num())));
-    }
+    FParse::Value(FCommandLine::Get(),TEXT("SimAppVoiceCastReport="),VoiceReportPath);
+    LoadVoiceCast(Assets,RaceSeed);
 
     if(!CapturePath.IsEmpty() && FParse::Value(FCommandLine::Get(),TEXT("SimAppAudioSolo="),Solo))
         Solo=FMath::Clamp(Solo-1,0,MaxCars-1);
@@ -273,11 +273,11 @@ void FRaceAudio::Dispatch(const FSimRecording& Rec,int64 From,int64 To,int64 Fin
         const auto& B=Rec.Get(I);
         if(B.SimTick>=B.GreenTick && A.SimTick<A.GreenTick)
         {
-            ++StartEvents; Cheer=.75f; PAKind=Speech==ESpeech::Broadcast && !Clips[static_cast<int32>(ECall::RaceGreen)].IsEmpty() ? -1 : 0; PAIndex=0; PAClock=0.f;
+            ++StartEvents; Cheer=.75f; PAKind=Speech==ESpeech::Broadcast && !Clips[static_cast<int32>(ECall::RaceGreen)][ResolvedMask(static_cast<int32>(ECall::RaceGreen),BroadcastMask & 1)].PCM.IsEmpty() ? -1 : 0; PAIndex=0; PAClock=0.f;
         }
         if(I==Finish)
         {
-            ++FinishEvents; Cheer=1.f; PAKind=Speech==ESpeech::Broadcast && !Clips[static_cast<int32>(ECall::RaceFinish)].IsEmpty() ? -1 : 1; PAIndex=0; PAClock=0.f;
+            ++FinishEvents; Cheer=1.f; PAKind=Speech==ESpeech::Broadcast && !Clips[static_cast<int32>(ECall::RaceFinish)][ResolvedMask(static_cast<int32>(ECall::RaceFinish),BroadcastMask & 1)].PCM.IsEmpty() ? -1 : 1; PAIndex=0; PAClock=0.f;
         }
         for(int32 C=0; C<FMath::Min(int32(B.CarCount),MaxCars);++C)
         {
@@ -668,7 +668,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             Approach(BroadcastBedPower,MixPower,MixPower>BroadcastBedPower ? .0017f : .00065f);
             if(Clip>=0)
             {
-                const float Desired=.66f*CastGain*SpeechRms[Clip];
+                const float Desired=.66f*CastGain*ActiveVoice->RMS;
                 TargetDuck=FMath::Clamp(1.f-Desired/FMath::Max(.012f,FMath::Sqrt(BroadcastBedPower)),.10f,.89f);
             }
             DuckRate=TargetDuck>SpeechDuck ? .0025f : .00024f;
@@ -677,19 +677,19 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
         L*=1.f-SpeechDuck; R*=1.f-SpeechDuck;
         // Keep duck detection calibrated to the stock bed, then apply user level.
         L*=SceneGain; R*=SceneGain;
-        if(SquelchTailClip>=0)
+        if(TailVoice)
         {
-            const auto& Tail=Clips[SquelchTailClip];
+            const auto& Tail=TailVoice->PCM;
             const float Sig=Tail[SquelchTailIndex++]*.50f*GetVolume(ERaceAudioBus::Radio);
             L+=Sig; R+=Sig; ++RadioSamples;
-            if(SquelchTailIndex>=Tail.Num()) SquelchTailClip=INDEX_NONE;
+            if(SquelchTailIndex>=Tail.Num()) TailVoice=nullptr;
         }
         else if(Clip>=0)
         {
-            const float Sig=Clips[Clip][ClipIndex++]*(Speech==ESpeech::Radio ? .50f : CastGain)*SpeechGain;
+            const float Sig=ActiveVoice->PCM[ClipIndex++]*(Speech==ESpeech::Radio ? .50f : CastGain)*SpeechGain;
             L+=Sig; R+=Sig;
             if(Speech==ESpeech::Radio) ++RadioSamples; else ++CommentarySamples;
-            if(ClipIndex>=Clips[Clip].Num()) { Clip=INDEX_NONE; ClipPriority=0; }
+            if(ClipIndex>=ActiveVoice->PCM.Num()) { Clip=INDEX_NONE; ActiveVoice=nullptr; ClipPriority=0; }
         }
         const auto PCM=[&](float S)
         {
@@ -704,10 +704,104 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
     }
 }
 
+uint8 FRaceAudio::RolesFor(int32 Cue)
+{
+    // In cue enum/asset filename order. Never request an alternative for a
+    // voice that does not speak in that cue.
+    static constexpr uint8 Roles[]={3,1,1,3,1,1,1,1,1,1,1,1,1,1,1,3,3,2,3,3,2,3,2,3,3,2,1};
+    static_assert(UE_ARRAY_COUNT(Roles)==CallCount);
+    return Roles[Cue];
+}
+
+uint8 FRaceAudio::RequestedMask(int32 Cue,ESpeech Mode,int32 Car) const
+{
+    const uint8 Cast=Mode==ESpeech::Broadcast ? BroadcastMask :
+        Mode==ESpeech::Radio && Car>=0 && Car<MaxCars ? RadioMask[Car] : 0;
+    return Cast & RolesFor(Cue);
+}
+
+uint8 FRaceAudio::ResolvedMask(int32 Cue,uint8 Requested) const
+{
+    return Requested && !Clips[Cue][Requested].PCM.IsEmpty() ? Requested : 0;
+}
+
+void FRaceAudio::LoadVoiceCast(const FString& Assets,uint64 RaceSeed)
+{
+    // Independent streams: the announcer draw cannot affect the engineer
+    // permutation, the sim RNG or exhaust, and seeking does not draw again.
+    const auto Draw=[](uint64& State)
+    {
+        uint64 X=(State+=0x9e3779b97f4a7c15ull);
+        X=(X^(X>>30))*0xbf58476d1ce4e5b9ull;
+        X=(X^(X>>27))*0x94d049bb133111ebull;
+        return X^(X>>31);
+    };
+    VoiceSeed=RaceSeed;
+    VoiceTrace.Reset();
+    uint64 Presenter=RaceSeed^0x589965cc75374cc3ull;
+    uint64 Analyst=RaceSeed^0x1d8e4e27c47d124full;
+    uint64 Engineer=RaceSeed^0xeb44accab455d165ull;
+    BroadcastMask=uint8(((Draw(Presenter)&3)==0?1:0) | ((Draw(Analyst)&3)==0?2:0));
+    int32 Perm[MaxCars];
+    for(int32 I=0;I<MaxCars;++I) {Perm[I]=I; RadioMask[I]=0;}
+    // Fictional roster metadata for numbered entrant slots. 1-based stable
+    // registered IDs; no driver names or visual attributes are inspected.
+    constexpr int32 WomenDrivers[]={3,8,13,19,23};
+    for(int32 Number:WomenDrivers) RadioMask[Number-1]|=2;
+    constexpr int32 WomenEngineers=4;
+    for(int32 I=0;I<WomenEngineers;++I)
+    {
+        const int32 Pick=I+int32(Draw(Engineer)%uint64(MaxCars-I));
+        Swap(Perm[Pick],Perm[I]);
+        RadioMask[Perm[I]]|=1;
+    }
+    for(int32 C=0;C<CallCount;++C)
+    {
+        // This enum groups legacy radio, core broadcast, new radio, new
+        // broadcast and the final radio closing prompt.
+        const auto Cue=static_cast<ECall>(C);
+        const bool bRadio=C<=static_cast<int32>(ECall::Retired) ||
+            (C>=static_cast<int32>(ECall::RadioGreen) && C<=static_cast<int32>(ECall::RadioFlag)) ||
+            Cue==ECall::RadioClosing;
+        bool Needed[4]={true,false,false,false};
+        if(bRadio)
+            for(int32 Car=0;Car<MaxCars;++Car) Needed[RequestedMask(C,ESpeech::Radio,Car)]=true;
+        else Needed[RequestedMask(C,ESpeech::Broadcast,INDEX_NONE)]=true;
+        for(uint8 Mask=0;Mask<4;++Mask)
+        {
+            auto& V=Clips[C][Mask];
+            V.PCM.Reset(); V.RMS=0.f;
+            if(!Needed[Mask]) continue;
+            const FString Relative=Mask==0 ? FString::Printf(TEXT("Audio/voice-%d.wav"),C) :
+                FString::Printf(TEXT("Audio/voice-%d-m%d.wav"),C,Mask);
+            LoadMono(Assets/Relative,V.PCM);
+            double Sum=0.;
+            for(float X:V.PCM) Sum+=X*X;
+            V.RMS=float(FMath::Sqrt(Sum/FMath::Max(1,V.PCM.Num())));
+        }
+    }
+}
+
+FString FRaceAudio::VoiceCastReport() const
+{
+    FString Out=FString::Printf(TEXT("voice_seed=%llu\nbroadcast_mask=%d\nbroadcast_presenter_female=%d\nbroadcast_analyst_female=%d\n"),
+        VoiceSeed,BroadcastMask,(BroadcastMask&1)!=0,(BroadcastMask&2)!=0);
+    int32 Engineers=0,Drivers=0;
+    for(int32 Car=0;Car<MaxCars;++Car)
+    {
+        const uint8 Mask=RadioMask[Car];
+        Engineers+=(Mask&1)!=0; Drivers+=(Mask&2)!=0;
+        Out+=FString::Printf(TEXT("voice_roster car=%d engineer_female=%d driver_female=%d both_mask=%d\n"),
+            Car+1,(Mask&1)!=0,(Mask&2)!=0,Mask);
+    }
+    Out+=FString::Printf(TEXT("voice_women_engineers=%d\nvoice_women_drivers=%d\n"),Engineers,Drivers);
+    return Out;
+}
+
 void FRaceAudio::ResetSpeech()
 {
     Clip=INDEX_NONE; ClipIndex=0; ClipPriority=0; SpeechDuck=0.f; BroadcastBedPower=0.f;
-    SquelchTailClip=INDEX_NONE; SquelchTailIndex=0;
+    ActiveVoice=nullptr; TailVoice=nullptr; SquelchTailIndex=0;
     StableLeader=CandidateLeader=Hazard=AnnouncedHazard=INDEX_NONE;
     LeaderSince=HazardSince=0; LastCall=-3600;
     for(auto& N:LastKind) N=-600*SimFrameHz;
@@ -721,18 +815,28 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
 {
     const int32 Next=static_cast<int32>(Kind);
     const int32 Cooldown=Speech==ESpeech::Broadcast ? 9 : 6;
-    if(Clips[Next].IsEmpty() || (Clip>=0 && Priority<=ClipPriority)
+    const int32 CastCar=Speech==ESpeech::Radio?SpeechCar:INDEX_NONE;
+    const uint8 Requested=RequestedMask(Next,Speech,CastCar);
+    const uint8 Loaded=ResolvedMask(Next,Requested);
+    const auto& Choice=Clips[Next][Loaded];
+    if(Choice.PCM.IsEmpty() || (Clip>=0 && Priority<=ClipPriority)
         || (Priority<=2 && Frame-LastCall<Cooldown*SimFrameHz)
         || Frame-LastKind[Next]<RepeatSec*SimFrameHz) return false;
-    if(Speech==ESpeech::Radio && Clip>=0 && SquelchTailClip<0)
+    if(Speech==ESpeech::Radio && ActiveVoice && !TailVoice)
     {
-        SquelchTailClip=Clip;
-        SquelchTailIndex=FMath::Max(ClipIndex,Clips[Clip].Num()-Rate/11);
+        TailVoice=ActiveVoice;
+        // Voice assets close with 62-80 ms of squelch. Preserve the final
+        // 55 ms on preemption, never a fragment of the outgoing speech.
+        constexpr int32 SquelchTailFrames=Rate*55/1000;
+        SquelchTailIndex=FMath::Max(ClipIndex,TailVoice->PCM.Num()-SquelchTailFrames);
     }
-    Clip=Next; ClipIndex=0; ClipPriority=Priority; LastCall=LastKind[Next]=Frame;
+    Clip=Next; ActiveVoice=&Choice; ClipIndex=0; ClipPriority=Priority; LastCall=LastKind[Next]=Frame;
     if(!CapturePath.IsEmpty())
         Trace+=FString::Printf(TEXT("speech kind=%d tick=%lld car=%d audio_s=%.4f\n"),
             Next,Frame,Car+1,Capture.Num()/2./Rate);
+    if(!VoiceReportPath.IsEmpty() || !CapturePath.IsEmpty())
+        VoiceTrace+=FString::Printf(TEXT("voice_cast cue=%d mode=%d tick=%lld car=%d requested=%d loaded=%d samples=%d rms=%.6f\n"),
+            Next,static_cast<int32>(Speech),Frame,CastCar+1,Requested,Loaded,Choice.PCM.Num(),Choice.RMS);
     return true;
 }
 
@@ -988,6 +1092,7 @@ void FRaceAudio::ToggleMute()
 }
 void FRaceAudio::Save() const
 {
+    if(!VoiceReportPath.IsEmpty()) FFileHelper::SaveStringToFile(VoiceCastReport()+VoiceTrace,*VoiceReportPath);
     if(CapturePath.IsEmpty() || !bEnabled) return;
     TArray<uint8> Bytes;
     FMemoryWriter W(Bytes);
@@ -1010,7 +1115,7 @@ void FRaceAudio::Save() const
         Styles+=FString::Printf(TEXT("style%d cars=%d blocks=%d shifts=%d texture_samples=%d\n"),
             S,StyleCounts[S],StyleBlocks[S],StyleShifts[S],EngineTexture[S].Num());
     Styles+=FString::Printf(TEXT("radio_samples=%lld\ncommentary_samples=%lld\n"),RadioSamples,CommentarySamples);
-    FFileHelper::SaveStringToFile(Out+Styles+Trace,*(CapturePath+TEXT(".txt")));
+    FFileHelper::SaveStringToFile(Out+Styles+Trace+VoiceCastReport()+VoiceTrace,*(CapturePath+TEXT(".txt")));
 }
 void FRaceAudio::Stop()
 {

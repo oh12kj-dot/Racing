@@ -933,7 +933,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 
     TArray<int32> SoundStyles;
     for(int32 C=0;C<SimMaxCars;++C) SoundStyles.Add(GT3Cockpit.BodyStyle(C));
-    RaceAudio.Init(this,Track,Assets,SoundStyles);
+    RaceAudio.Init(this,Track,Assets,SoundStyles,Seed);
 
 	// A whole race must fit: about 70-85 s a lap here, so 120 s a lap plus 5 minutes for the field
 	// to finish. Chunks are allocated as they fill, so a large capacity costs nothing until used.

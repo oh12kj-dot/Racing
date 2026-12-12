@@ -13,7 +13,7 @@ enum class ERaceAudioBus : uint8 { Radio, Commentary, Cabin, Live, Count };
 class FRaceAudio
 {
 public:
-    void Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles);
+    void Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed);
     void Update(const FSimRecording& Rec,double Time,double Dt,double Speed,bool bRunning,
         const FTransform& Listener,int32 CabinCar,int64 FinishFrame,bool bBroadcast,uint32 RaceLaps,TConstArrayView<SimPassEvent> Passes);
     void Discontinuity();
@@ -61,6 +61,13 @@ private:
         CastLeadClear, CastFinalLap, CastLeadPit, CastClosing, RadioClosing, Count
     };
     enum class ESpeech : uint8 { Off, Radio, Broadcast };
+    struct FCastClip { TArray<float> PCM; float RMS=0.f; };
+    static constexpr int32 CallCount=static_cast<int32>(ECall::Count);
+    static uint8 RolesFor(int32 Cue);
+    void LoadVoiceCast(const FString& Assets,uint64 RaceSeed);
+    uint8 RequestedMask(int32 Cue,ESpeech Mode,int32 Car) const;
+    uint8 ResolvedMask(int32 Cue,uint8 Requested) const;
+    FString VoiceCastReport() const;
     void ResetSpeech();
     bool PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int32 RepeatSec=0);
     void DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int64 Finish,int32 Cabin,
@@ -72,11 +79,16 @@ private:
     TWeakObjectPtr<UAudioComponent> Component;
     TWeakObjectPtr<USoundWaveProcedural> Stream;
     TArray<float> Sine, Soft[5][3], Hard[5][3], PA[2], EngineTexture[5];
-    TArray<float> Clips[static_cast<int32>(ECall::Count)];
-    float SpeechRms[static_cast<int32>(ECall::Count)]={};
+    FCastClip Clips[CallCount][4];
+    uint64 VoiceSeed=0;
+    uint8 BroadcastMask=0;
+    uint8 RadioMask[MaxCars]={};
+    const FCastClip* ActiveVoice=nullptr;
+    const FCastClip* TailVoice=nullptr;
+    FString VoiceReportPath,VoiceTrace;
     ESpeech Speech=ESpeech::Off;
     int32 SpeechCar=INDEX_NONE, Clip=INDEX_NONE, ClipIndex=0, ClipPriority=0;
-    int32 SquelchTailClip=INDEX_NONE, SquelchTailIndex=0;
+    int32 SquelchTailIndex=0;
     int32 StableLeader=INDEX_NONE, CandidateLeader=INDEX_NONE, Hazard=INDEX_NONE, AnnouncedHazard=INDEX_NONE;
     int64 LeaderSince=0, HazardSince=0, LastCall=-3600;
     int64 LastKind[static_cast<int32>(ECall::Count)]={};
