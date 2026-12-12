@@ -29,3 +29,12 @@ for sec in (654.5,655.,655.5,655.7,655.8,656.):
                     [round(o.get(j,[math.inf]*3)[2],2) for o in group],
                     verdict([o.get(j) for o in group], bool(group))) for j in (9,13)}
  print(round(sec,2),'actual world',gt,'align',obs.get((k,i)),'forecast',out)
+
+for sec in (654.5,655.0,655.8):
+ k=round((sec+2)*60)
+ found=corrected(native,delay,obs,k,18)
+ gt=truth(archive,k,18,[9,13],4.5)
+ if found:
+  group=[predict(found[0],found[1],18,fit,d,dt,horizon=4.5) for d in (0,1) for dt in (1,3)]
+  print('4.5s sensitivity only (no certificate)',sec,gt,
+      {j:([round(q.get(j,[math.inf])[0],2) for q in group], verdict([q.get(j) for q in group],True)) for j in (9,13)})

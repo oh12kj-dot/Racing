@@ -55,7 +55,7 @@ def train(cats,lagged,end=630., aligned=None):
             h=cats[k-12].get(i); target=cats[k+12].get(i)
             if not h or not target or target[-1] or z[-1] or z[2]<14. or abs(z[3])>.35:continue
             # Per-driver learned inputs are delayed view; use no other car truth.
-            old=cats[k-24].get(i,h)
+            old=cats.get(k-24,{}).get(i,h)
             loc={i:(h[0],h[1],h[2],h[3],max(-3.,min(24.,(old[2]-h[2])/.2)))}
             for j,(ds,t,v,y,b,td) in lagged[k,i].items():loc[j]=(h[0]+ds,t,v,y,b)
             if aligned is not None:
@@ -85,11 +85,11 @@ def initial(cats,delay,k,ego):
     td[ego]=(p[1]-old[1])/.2
     return f,td
 
-def predict(f,td,ego,w,drift,delay):
+def predict(f,td,ego,w,drift,delay,horizon=3.):
     from collections import deque
     base=dict(f); hist=deque([dict(f)]*(delay+1),maxlen=delay+1)
     nearest={}
-    for step in range(31):
+    for step in range(round(horizon*10)+1):
         eb=world(*f[ego][:2],f[ego][3],ego)
         for j,p in f.items():
             if j==ego:continue
@@ -128,9 +128,9 @@ def verdict(episodes, complete, speed_induced_margin=2.):
         return 'incomplete: spread'
     return 'warning' if all(cross) else 'clear'
 
-def truth(cats,k,ego,js):
+def truth(cats,k,ego,js,horizon=3.):
     z={j:[float('inf')]*3 for j in js}
-    for i in range(61):
+    for i in range(round(horizon*20)+1):
         u=cats.get(k+i*3,{})
         if ego not in u:return None
         ev=u[ego]; a=world(ev[0],ev[1],ev[3],ego)
@@ -153,3 +153,4 @@ if __name__=='__main__':
         out=[predict(f,td,18,w,m,d) for m in (False,True) for d in (1,3)]
         y=truth(wps,k,18,[9,13])
         print(sec, 'actual',y,'hypotheses', [{j:r.get(j) for j in (9,13)} for r in out])
+

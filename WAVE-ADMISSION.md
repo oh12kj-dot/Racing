@@ -284,3 +284,25 @@ separation MAE 0.592→0.278m over those seven. The legacy source stays
 under the separate `wave-independent-observer-20261212` scratch
 worktree; its additional instrumentation is stdout-only. Existing
 deployment files and main were not modified.
+
+Force targets for any future paired actuation: #9/#18 first solver force
+t658.4875, peak 169.69kN; #13/#18 first t659.8458, peak 278.03kN.
+The rear event is outside a 3s forecast launched at 655.8. A positive
+short-window rear margin does not certify the complete return or delayed
+traffic response. In a future release candidate, receding updates need a
+safe reachable terminal response rather than assuming that risk beyond
+the next sampled window is clear.
+
+Pack timestamp capture: 41,088/41,088 exact native common ABI rows.
+Re-fitting only the same 573–630 window after coherent age alignment
+uses 12,864 examples and reduces acceleration training RMSE from 3.33 to
+2.44m/s². Holdout consensus in the 3s front view arrives t656.00, only
+0.25s before the current brakes reach .20; t655.80 still disagrees. In
+the 4.5s witness at t655.80, it sees #9 ahead but misses rear #13:
+prediction +5.25–6.00m minimum body separation, true −0.157m before/
+during contact. This failure is sufficient to reject a safe complete
+schedule; no actuator was tried. Scope future work to dynamically
+calibrating the actual loss/retention of rear braking and corridor
+escape through a multi-car deceleration wave, assess time of solver
+forces and robust all-roster continuity. Do not turn miss uncertainty
+into a blanket brake or overtake refusal.
