@@ -61,3 +61,14 @@ now explicitly tested with moderate .06rad adverse old angle.
   field surveys beyond existing TrafficView loop.
 
 Entire final 8x37 late solver mirror is separate and still pending.
+
+Final late 8x37 solver mirror t760 through candidate terminal t823.60
+matches 30,552/30,552 production ABI rows. Equal physical window
+t765.05–823.60: current stock one genuine mixed active/cooldown
+#2/#8 encounter t810.358, peak 361.517kN, qualifying impulse 7.565kN-s
+(13 raw samples); candidate zero >1N physical force samples. Active pair
+seconds 1030.25 both, active-car s244.30->244.25, and mixed exposure
+3558.40->3557.25. Paired baseline force mirror matches all 112,920 rows
+of exact current 8x37 native run and same terminal. With prior t725–765
+force stream and 5 mixed windows complete, no remaining qualification
+blocker for the scoped oscillation change. Primary dot controls rollout.
