@@ -122,6 +122,7 @@ private:
 	void BindKeys();
 	void CreateHud();
 	void UpdateHud();
+    void UpdateBroadcastHud(FHudModel& Model, int64 Frame, const FSimFrame& F, bool bFinal);
 	void RefreshPasses();
 	int64 OvertakeFrame(const SimPassEvent& P) const;
 	void ScanFlags();
@@ -249,6 +250,8 @@ private:
 	TSharedRef<FHudActions> HudActions = MakeShared<FHudActions>();
 	TSharedPtr<SRaceHud> Hud;
 	bool bNoHud = false;
+    bool bBoardOutside = true;
+    bool bBoardCockpit = false;
 
 	// Verification script (M3).
 	TArray<FString> Script;

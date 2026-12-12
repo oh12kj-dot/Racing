@@ -77,9 +77,58 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
 				.Text_Lambda([M = Model]() { return FText::FromString(M->Banner); })
 			]
 		]
+        + SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0.f, 83.f, 0.f, 0.f)
+        [
+            SNew(SBorder).BorderImage(&PanelBrush()).Padding(FMargin(12.f,6.f))
+            .Visibility_Lambda([M=Model]() { return M->RacePhase.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
+            [
+                SNew(SVerticalBox)
+                + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+                [
+                    SNew(STextBlock).Font(Font(12,true)).ColorAndOpacity(TextColor)
+                    .Text_Lambda([M=Model]() { return FText::FromString(M->RacePhase); })
+                ]
+                + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, 4.f, 0.f, 0.f)
+                [
+                    SNew(STextBlock).Font(Font(13,true)).ColorAndOpacity(FLinearColor(.95f,.11f,.075f))
+                    .Visibility_Lambda([M=Model]() { return M->RedLights>0 ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+                    .Text_Lambda([M=Model]()
+                    {
+                        FString S;
+                        for (int32 I=0; I<5; ++I) { S += I<M->RedLights ? TEXT("● ") : TEXT("○ "); }
+                        return FText::FromString(S);
+                    })
+                ]
+            ]
+        ]
+        + SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(0.f,0.f,28.f,119.f)
+        [
+            SNew(SBorder).BorderImage(&PanelBrush()).Padding(FMargin(14.f,8.f))
+            .Visibility_Lambda([M=Model]() { return M->StoryLabel.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
+            [
+                SNew(SVerticalBox)
+                + SVerticalBox::Slot().AutoHeight()
+                [
+                    SNew(STextBlock).Font(Font(11,true)).ColorAndOpacity(FocusColor)
+                    .Text_Lambda([M=Model]() { return FText::FromString(M->StoryLabel); })
+                ]
+                + SVerticalBox::Slot().AutoHeight().Padding(0.f,3.f)
+                [
+                    SNew(STextBlock).Font(Font(17,true)).ColorAndOpacity(TextColor)
+                    .Text_Lambda([M=Model]() { return FText::FromString(M->StoryDrivers); })
+                ]
+                + SVerticalBox::Slot().AutoHeight()
+                [
+                    SNew(STextBlock).Font(Font(11)).ColorAndOpacity(TextColor)
+                    .Text_Lambda([M=Model]() { return FText::FromString(M->StoryMetric); })
+                ]
+            ]
+        ]
 		+ SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Bottom).Padding(24.f, 0.f, 24.f, 20.f)
 		[
-			MakeBar()
+            SNew(SBox)
+            .Visibility_Lambda([M=Model]() { return M->bShowControls ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })
+			[MakeBar()]
 		]
         + SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(0.f,24.f,28.f,0.f)
         [

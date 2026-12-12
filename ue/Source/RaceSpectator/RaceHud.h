@@ -25,7 +25,12 @@ struct FHudModel
 	static constexpr int32 MaxRows = 24;
 
 	FString Header;        // "LAP 3 / 5", "FINAL RESULT"
-	FString Banner;        // centre-top message, empty = hidden
+	FString Banner;        // centre-top replay notice, empty = hidden
+    FString RacePhase;     // recorded grid/green/finish context, empty = hidden
+    int32 RedLights = 0;
+    FString StoryLabel;    // a current auto-director battle or pit-rejoin
+    FString StoryDrivers;
+    FString StoryMetric;
 	TArray<FTowerRow> Rows; // sized MaxRows; NumRows are shown
 	int32 NumRows = 0;
 
@@ -45,7 +50,8 @@ struct FHudModel
 	FIntPoint DisplayRenderSize=FIntPoint::ZeroValue;
 	EWindowMode::Type DisplayMode=EWindowMode::Windowed;
 	bool bUpscaled4K = false;
-	bool bShowBoard = true; // timing tower only
+	bool bShowBoard = true; // actual effective timing tower visibility
+    bool bShowControls = true; // defer to the physical instruments while looking around
 	bool bShowHelp = false; // controls panel, toggled by the HELP button or H
 	TArray<FLinearColor> CarColors; // per car id: livery body colour (tower swatch); empty = none
 
