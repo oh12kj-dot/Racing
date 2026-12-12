@@ -944,6 +944,34 @@ impl Driver {
                 geom_ego_yaw: self.follow_gap_fix.1.then_some(psi_p),
             };
             gap_fix_used = gap_fix;
+            static PATH_SHADOW: std::sync::OnceLock<Option<(u32,u32,u64,u64)>>=std::sync::OnceLock::new();
+            let pair_shadow=PATH_SHADOW.get_or_init(|| {
+                let raw=std::env::var("RACING_PATH_SHADOW").ok()?;
+                let mut v=raw.split(',');
+                Some((v.next()?.parse().ok()?,v.next()?.parse().ok()?,
+                    v.next()?.parse().ok()?,v.next()?.parse().ok()?))
+            });
+            if let Some((ego,peer,start,end))=*pair_shadow {
+                if obs.ego_id+1==ego && (start..=end).contains(&obs.sim_tick) && obs.sim_tick%3==0 {
+                    if let Some(c)=view.car(peer.saturating_sub(1),obs.track) {
+                        let line_t=|s|obs.trajectory.t_at(s);
+                        let ctx=PathCtx {track:obs.track,ego_s:perceived.s,ego_t:perceived.t,ego_speed:v_p,
+                            ego_half_length:obs.ego_half_length,ego_half_width:obs.ego_half_width,
+                            planned_t:&planned_t,line_t:&line_t,transition_len:&transition_len,release_predicted};
+                        let (in_path,overlap)=ctx.relation(&c);
+                        let pred=ctx.reserve_shadow(&c,obs.speed_profile,psi_p,
+                            self.last_input.brake*a_brake,pred_ctx.model.decel(c.id),
+                            a_brake,tau,view.is_complete());
+                        eprintln!("PATH_SHADOW {} {} {} s={:.3} ds={:.3} old={} overlap={} assessment={:?} road={:?} motion={:?} first={:?}/{:?} own_path={} peer_path=observed",
+                            obs.sim_tick,ego,peer,perceived.s,c.ds,in_path,overlap,
+                            pred.combined(),pred.common_reference.assessment,pred.lane_continuation.assessment,
+                            pred.common_reference.first_risk_s,pred.lane_continuation.first_risk_s,
+                            if committed_offset.is_some() {"selected"} else {"base"});
+                    } else {
+                        eprintln!("PATH_SHADOW {} {} {} assessment=Invalid reason=missing_peer",obs.sim_tick,ego,peer);
+                    }
+                }
+            }
             assess_with_fix(
                 without_waived(view.relative_cars(obs.track), own_waiver).filter(|c| {
                     bypass_id != Some(c.id)

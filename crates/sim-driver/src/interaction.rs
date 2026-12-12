@@ -377,6 +377,67 @@ impl PathCtx<'_> {
         (predicted, overlapping)
     }
 
+    /// Read-only causal comparison: own selected Planner path, and a peer path
+    /// extrapolated from its current motion in the common reference frame. No
+    /// access to the peer's private Planner. Both arrive at the same sample times.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn reserve_shadow(
+        &self, c: &PerceivedCar, profile: &sim_line::SpeedProfile,
+        ego_yaw: f64, ego_brake: f64, peer_brake_seen: f64,
+        braking: f64, reaction: f64, complete: bool,
+    ) -> crate::path_reserve::ShadowAssessment {
+        use crate::path_reserve::{assess, Assessment, PairAssessment, PairSample, PoseSample, Provenance, ShadowAssessment, VehicleBounds};
+        let invalid=PairAssessment {assessment:Assessment::Invalid,first_risk_s:None,
+            smallest_reserve_m:None,provenance:Provenance::ObservedBounded};
+        if !complete || !braking.is_finite() || braking<=0.0
+            || ![ego_yaw,ego_brake,peer_brake_seen,c.s_dot,c.t_dot].into_iter().all(f64::is_finite)
+            || c.s_dot < 0.0 {
+            return ShadowAssessment {common_reference:invalid,lane_continuation:invalid};
+        }
+        const DT:f64=0.10;
+        let physical_next_speed=|s:f64, v:f64, observed_brake:f64, t:f64| {
+            // The public route's speed profile anticipates upcoming curvature;
+            // a predicted speed never drops faster than current deliverable decel.
+            let future=self.track.wrap_s(s+v*0.45);
+            let route_target=profile.v_at(future);
+            let observed_target=if t<0.60 {v-observed_brake.max(0.0)*DT}else{v+1.0*DT};
+            route_target.min(observed_target).clamp((v-braking*DT).max(0.0),v+1.0*DT)
+        };
+        let mut es=0.0;
+        let mut ps=c.ds;
+        let mut ev=self.ego_speed.max(0.0);
+        let mut pv=c.s_dot;
+        let samples: [PairSample;21]=std::array::from_fn(|k| {
+            let t=k as f64*DT;
+            let result=PairSample {
+                time:t,
+                ego:PoseSample{s:es,t:self.predicted_ego_t(es),v:ev,yaw:ego_yaw},
+                peer:PoseSample{s:ps,t:self.predicted_car_t(c,t,ps),v:pv,yaw:c.yaw_rel},
+            };
+            let en=physical_next_speed(self.ego_s+es,ev,ego_brake,t);
+            let pn=physical_next_speed(self.ego_s+ps,pv,peer_brake_seen,t);
+            es+=(ev+en)*0.5*DT;
+            ps+=(pv+pn)*0.5*DT;
+            ev=en;pv=pn;
+            result
+        });
+        // A second coherent continuation does not follow the nominal apex by
+        // assumption. It preserves observed lateral motion, tapering the rate
+        // over the later part of the horizon rather than snapping to another lane.
+        let continuation=samples.map(|mut s| {
+            let u=s.time.min(1.0);
+            let v=(s.time-1.0).clamp(0.0,1.0);
+            s.peer.t=c.t+c.t_dot*(u+v-0.5*v*v);
+            s
+        });
+        let ego=VehicleBounds{half_length:self.ego_half_length,half_width:self.ego_half_width,braking};
+        let peer=VehicleBounds{half_length:c.half_length,half_width:c.half_width,braking};
+        ShadowAssessment{
+            common_reference:assess(&samples,ego,peer,reaction,0.35,Provenance::ObservedBounded),
+            lane_continuation:assess(&continuation,ego,peer,reaction,0.35,Provenance::ObservedBounded),
+        }
+    }
+
     /// Bumper gap to `c` [m]: the arc-length difference less both half lengths (the
     /// car's projected on the track axis).
     pub(crate) fn bumper_gap(&self, c: &PerceivedCar) -> f64 {
