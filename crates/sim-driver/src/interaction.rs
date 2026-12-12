@@ -386,13 +386,33 @@ impl PathCtx<'_> {
         ego_yaw: f64, ego_brake: f64, peer_brake_seen: f64,
         braking: f64, reaction: f64, complete: bool,
     ) -> crate::path_reserve::ShadowAssessment {
-        use crate::path_reserve::{assess, Assessment, PairAssessment, PairSample, PoseSample, Provenance, ShadowAssessment, VehicleBounds};
+        use crate::path_reserve::{assess, Assessment, PairAssessment, Provenance, ShadowAssessment, VehicleBounds};
         let invalid=PairAssessment {assessment:Assessment::Invalid,first_risk_s:None,
             smallest_reserve_m:None,provenance:Provenance::ObservedBounded};
+        let Some([samples,continuation])=self.causal_exit_samples(c,profile,ego_yaw,ego_brake,
+            peer_brake_seen,braking,complete) else {
+            return ShadowAssessment {common_reference:invalid,lane_continuation:invalid};
+        };
+        let ego=VehicleBounds{half_length:self.ego_half_length,half_width:self.ego_half_width,braking};
+        let peer=VehicleBounds{half_length:c.half_length,half_width:c.half_width,braking};
+        ShadowAssessment{
+            common_reference:assess(&samples,ego,peer,reaction,0.35,Provenance::ObservedBounded),
+            lane_continuation:assess(&continuation,ego,peer,reaction,0.35,Provenance::ObservedBounded),
+        }
+    }
+
+    /// Precisely the same nonprivileged branch predictions returned to
+    /// the full-roster exit observer; no alternate path reconstruction.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn causal_exit_samples(
+        &self,c:&PerceivedCar,profile:&sim_line::SpeedProfile,ego_yaw:f64,ego_brake:f64,
+        peer_brake_seen:f64,braking:f64,complete:bool,
+    )->Option<[[crate::path_reserve::PairSample;21];2]> {
+        use crate::path_reserve::{PairSample,PoseSample};
         if !complete || !braking.is_finite() || braking<=0.0
             || ![ego_yaw,ego_brake,peer_brake_seen,c.s_dot,c.t_dot].into_iter().all(f64::is_finite)
-            || c.s_dot < 0.0 {
-            return ShadowAssessment {common_reference:invalid,lane_continuation:invalid};
+            || c.s_dot<0.0 {
+            return None;
         }
         const DT:f64=0.10;
         let physical_next_speed=|s:f64, v:f64, observed_brake:f64, t:f64| {
@@ -430,12 +450,7 @@ impl PathCtx<'_> {
             s.peer.t=c.t+c.t_dot*(u+v-0.5*v*v);
             s
         });
-        let ego=VehicleBounds{half_length:self.ego_half_length,half_width:self.ego_half_width,braking};
-        let peer=VehicleBounds{half_length:c.half_length,half_width:c.half_width,braking};
-        ShadowAssessment{
-            common_reference:assess(&samples,ego,peer,reaction,0.35,Provenance::ObservedBounded),
-            lane_continuation:assess(&continuation,ego,peer,reaction,0.35,Provenance::ObservedBounded),
-        }
+        Some([samples,continuation])
     }
 
     /// Bumper gap to `c` [m]: the arc-length difference less both half lengths (the

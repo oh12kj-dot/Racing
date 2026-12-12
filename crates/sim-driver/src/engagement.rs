@@ -2355,6 +2355,7 @@ impl EngagementMachine {
                     wave.first_reference_overlap_s,wave.first_held_lane_overlap_s,matches!(fitted,LateralPath::Owned(_)));
             }
         }
+        Self::observe_candidate_exit(i,env,&fitted,s,v);
         self.new_owned = matches!(fitted, LateralPath::Owned(_)).then_some(fitted);
         self.attack = Some(AttackState {
             kind,
@@ -2632,6 +2633,7 @@ impl EngagementMachine {
                     wave.first_reference_overlap_s,wave.first_held_lane_overlap_s,matches!(fitted,LateralPath::Owned(_)));
             }
         }
+        Self::observe_candidate_exit(i,env,&fitted,s,v);
         self.new_owned = matches!(fitted, LateralPath::Owned(_)).then_some(fitted);
         self.attack = Some(AttackState {
             kind: AttackKind::Braking,
@@ -2661,6 +2663,56 @@ impl EngagementMachine {
             self.counters.attack_braking_entries.saturating_add(1);
         self.target = Some(offset);
         true
+    }
+
+    /// Diagnostic only. Every reachable observed peer is accounted for, and
+    /// a two-second forecast explicitly cannot certify a later lease end.
+    fn observe_candidate_exit(i:&EngagementInput<'_>,env:&AttackEnv<'_>,path:&LateralPath,s:f64,v:f64) {
+        static ON:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+        if !*ON.get_or_init(||std::env::var_os("RACING_ALL_EXIT_SHADOW").is_some()) {return;}
+        use crate::path_reserve::{assess_every_exit,ExitFinding,ExitPeer,VehicleBounds};
+        let trajectory=env.trajectory;
+        let planned=|x|trajectory.t_at(x)+path.dt(i.track,x);
+        let line=|x|trajectory.t_at(x);
+        let length=|d|offset_transition_length(d,v,env.reaction_time,env.envelope);
+        let ctx=crate::interaction::PathCtx {track:i.track,ego_s:s,ego_t:i.perceived.t,ego_speed:v,
+            ego_half_length:env.ego_half_length,ego_half_width:env.ego_half_width,
+            planned_t:&planned,line_t:&line,transition_len:&length,release_predicted:None};
+        let yaw=sim_math::wrap_angle(i.perceived.heading_error+trajectory.heading_offset_at(s));
+        let horizon=2.0_f64;
+        // Include each peer potentially reachable under a generous combined
+        // 30m/s² relative accel bound, not just peers currently ahead.
+        let roster:Vec<_>=i.view.relative_cars(i.track)
+            .filter(|c| !c.ds.is_finite() || !c.s_dot.is_finite()
+                || c.ds.abs()<=horizon*(c.s_dot-v).abs()+0.5*30.0*horizon*horizon+10.0)
+            .collect();
+        let expected:Vec<_>=roster.iter().map(|p|p.id).collect();
+        let forecasts:Vec<_>=roster.iter().filter_map(|c| {
+            let mut samples=ctx.causal_exit_samples(c,i.speed_profile,yaw,0.0,env.pred.model.decel(c.id),
+                env.a_brake,i.view.is_complete())?;
+            // Use the stored candidate's actual heading away from the
+            // acquisition pose. Keep the near-now observed heading and blend
+            // it only over travelled distance (not instant yaw snapping).
+            for branch in &mut samples {
+                for sample in branch {
+                    let x=i.track.wrap_s(s+sample.ego.s);
+                    let h=(trajectory.heading_offset_at(x).tan()+path.dt1(i.track,x)).atan();
+                    let w=(sample.ego.s/(env.ego_half_length*4.0)).clamp(0.0,1.0);
+                    sample.ego.yaw=yaw+sim_math::wrap_angle(h-yaw)*w;
+                }
+            }
+            Some((c.id,c.half_length,c.half_width,samples))
+        }).collect();
+        let peers:Vec<_>=forecasts.iter().map(|(id,len,width,sample)|ExitPeer{
+            id:*id,vehicle:VehicleBounds{half_length:*len,half_width:*width,braking:env.a_brake},branches:[&sample[0],&sample[1]],
+        }).collect();
+        let ego=VehicleBounds{half_length:env.ego_half_length,half_width:env.ego_half_width,braking:env.a_brake};
+        let first=assess_every_exit(i.view.is_complete(),horizon,ego,&expected,&peers,env.tau);
+        let span=path.span();
+        let required=span/v.max(1.0);
+        let full=if required<=horizon {first} else {ExitFinding::Incomplete};
+        eprintln!("ALL_EXIT {} {} s={:.3} v={:.3} roster={:?} evaluable={} preview={:?} min_exit={:.3} full={:?}",
+            i.tick,i.view.snapshot().ego_id(),s,v,expected,peers.len(),first,required,full);
     }
 
     /// A proposed geometrically altered move is not assured into a braking
