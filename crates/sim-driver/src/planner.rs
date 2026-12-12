@@ -443,6 +443,7 @@ pub struct Planner {
     flat_out: bool,
     /// The parts of the free target of the latest update (read-only telemetry, overtaking v2):
     /// `[v_cap_eff, corner margin, v_horizon, v_pace, offset-path cap]` [m/s].
+    pub(crate) preview_reserve_mps: f64,
     last_free_parts: [f64; 5],
     /// Overtaking v2 S4: the gap law's speed is floored at the lead's speed.
     gap_floor_at_lead: bool,
@@ -691,6 +692,21 @@ impl Planner {
         self.lateral.map(|p| (self.owner, p))
     }
 
+    pub(crate) fn accept_owned_path(&mut self, path: LateralPath, track: &Track, s: f64) {
+        if self.initialised && self.target_owner == PathOwner::Engagement
+            && matches!(path, LateralPath::Owned(_))
+            && self.lateral.is_none_or(|p| {
+                (p.dt(track, s) - path.dt(track, s)).abs() < 1e-6
+                    && (p.dt1(track, s) - path.dt1(track, s)).abs() < 1e-6
+                    && (p.dt2(track, s) - path.dt2(track, s)).abs() < 1e-6
+            })
+        {
+            self.lateral = Some(path);
+            self.owner = PathOwner::Engagement;
+        }
+    }
+
+
     /// 横経路への割り込み（TASK-4-8 B2-1）。`s` は現在の（認知）弧長、`speed` は
     /// 幾何ゲート G の速度。現在の経路が未完で横速度が非ゼロなら、登録された 16 組
     /// `(H, D)` を登録順に試し、R5B 厳密証明と標本化ゲート G を通った最初の組を
@@ -900,6 +916,16 @@ impl Planner {
                     self.lateral = Some(LateralPath::Offset(sp.hold_path()));
                 }
             }
+            if let Some(LateralPath::Owned(p)) = self.lateral {
+                if LateralPath::Owned(p).is_complete(track, s) {
+                    self.lateral = Some(LateralPath::Offset(OffsetPath {
+                        start_s: s,
+                        start_offset: p.raw.target,
+                        target: p.raw.target,
+                        l_trans: CONSTANT_HOLD_SPAN_M,
+                    }));
+                }
+            }
             match self.lateral {
                 Some(LateralPath::Offset(p)) if p.is_complete(track, s) => {
                     if p.target == 0.0 && target_offset == 0.0 {
@@ -967,7 +993,8 @@ impl Planner {
         // engagement margin (Phase 5 Amendment 2); every other owner clamps to the limits.
         let engaged = (self.lateral.is_some() && self.owner == PathOwner::Engagement)
             .then_some(self.ego_half_width);
-        let clamped = clamp_target(corridor, engaged, s, t_path);
+        let exact_owned = matches!(self.lateral, Some(LateralPath::Owned(_)));
+        let clamped = if exact_owned { t_path } else { clamp_target(corridor, engaged, s, t_path) };
         if !self.initialised {
             self.t_target = clamped;
             self.initialised = true;
@@ -975,7 +1002,7 @@ impl Planner {
         // 平滑化して C1 性を保つ。平滑化の過渡がクランプ域を出ないよう、同じクランプで
         // もう一度囲う（クランプ関数は域内では冪等なので「唯一の出口」を壊さない）。
         let smoothed = approach_exponential(self.t_target, clamped, TAU_T_TARGET, SIM_DT);
-        let t_target = clamp_target(corridor, engaged, s, smoothed);
+        let t_target = if exact_owned { t_path } else { clamp_target(corridor, engaged, s, smoothed) };
         self.t_target = t_target;
 
         // --- 2. 目標速度 ---
@@ -1024,7 +1051,8 @@ impl Planner {
             };
             deliverable_brake_decel(envelope, v, kappa_now, 1.0, 1.0)
         });
-        let mut d = HORIZON_STEP_M;
+        let step = if exact_owned { HORIZON_STEP_M / 2.0 } else { HORIZON_STEP_M };
+        let mut d = step;
         while d <= horizon {
             let s_i = track.wrap_s(s + d);
             let ds_i = track.signed_delta_s(s, s_i).abs().max(d);
@@ -1035,7 +1063,9 @@ impl Planner {
                     let v_prof_i = profile_v_at(s_i);
                     let kappa_path_i = p.kappa_path(track, trajectory, s_i);
                     let kappa_ref_i = trajectory.curvature_at(s_i);
-                    let v_i = if kappa_path_i.abs() > kappa_ref_i.abs() {
+                    let v_i = if exact_owned {
+                        crate::lateral::fitted_curve_speed(envelope, track, s_i, kappa_path_i, v_prof_i)
+                    } else if kappa_path_i.abs() > kappa_ref_i.abs() {
                         v_prof_i.min(
                             (A_LAT_PATH_UTIL * envelope.max_lat_accel(v_prof_i, 0.0, 1.0, 1.0)
                                 / kappa_path_i.abs())
@@ -1072,7 +1102,7 @@ impl Planner {
             if reachable < v_horizon {
                 v_horizon = reachable;
             }
-            d += HORIZON_STEP_M;
+            d += step;
         }
 
         // Overtaking v3 F1: nobody lifts on a straight; the driver's margins act where a corner or
@@ -1096,7 +1126,11 @@ impl Planner {
         if let Some(p) = &self.lateral {
             let kappa_path = p.kappa_path(track, trajectory, s);
             let kappa_ref = trajectory.curvature_at(s);
-            if kappa_path.abs() > kappa_ref.abs() {
+            if exact_owned {
+                let cap = crate::lateral::fitted_curve_speed(envelope, track, s, kappa_path, v_cap_eff);
+                v_target = v_target.min(cap);
+                v_path_cap = cap;
+            } else if kappa_path.abs() > kappa_ref.abs() {
                 let v_path_lat = (A_LAT_PATH_UTIL * envelope.max_lat_accel(v, 0.0, 1.0, 1.0)
                     / kappa_path.abs())
                 .sqrt();
@@ -1114,6 +1148,9 @@ impl Planner {
         // どちらも `+inf` で、`v_target` は単独走行の値とビット一致する。
         // `v_G` は `Following` のときだけ（監査 N5。回避中は安全上限だけが速度を制限する）。
         // 不完全な TrafficView が保持時間を超えたときは `stale_cap`（知覚速度）で頭打ち（監査 N3）。
+        if self.preview_reserve_mps > 0.0 && v_target < v {
+            v_target=(v_target-self.preview_reserve_mps).max(0.0);
+        }
         let v_free_base = v_target;
         let v_gap = match interaction.lead {
             // Overtaking v2 S4 (docs/overtaking-v2.md 6.15): with the floor set, the gap law never
@@ -1255,7 +1292,7 @@ impl Planner {
         let offset = self.lateral.map(|p| {
             let aim_t_raw = trajectory.t_at(aim_s) + p.dt(track, aim_s);
             let engaged = aim_engaged;
-            let aim_t = clamp_target(corridor, engaged, aim_s, aim_t_raw);
+            let aim_t = if exact_owned { aim_t_raw } else { clamp_target(corridor, engaged, aim_s, aim_t_raw) };
             PlanOffset {
                 path: p.as_offset_path(),
                 lateral: p,

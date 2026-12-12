@@ -71,6 +71,70 @@ impl ShadowAssessment {
 }
 
 
+/// A soft preview is a request to retain longitudinal options, never a
+/// collision fact or permission to steer. Uncorroborated disagreement stays
+/// Uncertain; increasing closure under braking can corroborate it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ClosingAdvice { Clear, Uncertain, PreserveGap }
+
+pub(crate) fn closing_advice(
+    forecast: ShadowAssessment, peer_ahead_m: f64, measured_closing_mps: f64,
+    observed_decel_mps2: f64, prior_route_warning_s: f64,
+) -> ClosingAdvice {
+    use Assessment::*;
+    if !(peer_ahead_m.is_finite() && measured_closing_mps.is_finite()
+        && observed_decel_mps2.is_finite() && prior_route_warning_s.is_finite()) {
+        return ClosingAdvice::Uncertain;
+    }
+    if peer_ahead_m <= 0.0 || forecast.combined()==Assessment::Clear {
+        return ClosingAdvice::Clear;
+    }
+    if forecast.common_reference.assessment==BodyConflict
+        && forecast.lane_continuation.assessment!=Invalid
+        && forecast.common_reference.first_risk_s.is_some_and(|t| (0.15..=1.40).contains(&t))
+        && measured_closing_mps>=2.75 && observed_decel_mps2>=2.0
+        && prior_route_warning_s>=0.15 {
+        ClosingAdvice::PreserveGap
+    } else {
+        ClosingAdvice::Uncertain
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ReturnAdvice {
+    ClearNow,
+    WaitForSeparatingPeer,
+    WaitForPassingPeer,
+    StayOnKnownLane,
+    NoVerifiedAlternative,
+}
+
+pub(crate) fn provisional_return_advice(
+    returning: ShadowAssessment, holding: ShadowAssessment,
+    peer_ds: f64, peer_relative_mps: f64, measured_direction_duration_s: f64,
+    combined_half_lengths_m:f64, hold_time_s:f64,
+) -> ReturnAdvice {
+    // A "wait" is conditional on a live held path and repeat observation,
+    // never a promise about the next action of a delayed peer.
+    if ![peer_ds,peer_relative_mps,measured_direction_duration_s,combined_half_lengths_m,hold_time_s]
+        .into_iter().all(f64::is_finite) {
+        return ReturnAdvice::NoVerifiedAlternative;
+    }
+    let separation=peer_ds.signum()*peer_relative_mps;
+    let pass_time=(combined_half_lengths_m+1.0-peer_ds)/peer_relative_mps.max(0.1);
+    match (returning.combined(),holding.combined()) {
+        (Assessment::Clear,_)=>ReturnAdvice::ClearNow,
+        (Assessment::Invalid,_) | (_,Assessment::Invalid)=>ReturnAdvice::NoVerifiedAlternative,
+        (_,Assessment::Clear) if hold_time_s>=0.8 && separation>=0.7 && measured_direction_duration_s>=0.35
+            =>ReturnAdvice::WaitForSeparatingPeer,
+        (_,Assessment::Clear) if peer_ds<0.0 && peer_relative_mps>=0.7 && measured_direction_duration_s>=0.35
+            && (0.0..=2.0).contains(&pass_time) && pass_time+0.30<hold_time_s
+            =>ReturnAdvice::WaitForPassingPeer,
+        (_,Assessment::Clear) if hold_time_s>=0.8=>ReturnAdvice::StayOnKnownLane,
+        _=>ReturnAdvice::NoVerifiedAlternative,
+    }
+}
+
 fn pose_ok(x: PoseSample) -> bool {
     x.s.is_finite() && x.t.is_finite() && x.v.is_finite() && x.v >= 0.0 && x.yaw.is_finite()
 }
@@ -237,6 +301,30 @@ mod tests {
                sample(0.5,(0.,-5.,40.),(15.,4.,40.))];
         assert_eq!(eval(&x,Provenance::ObservedBounded).assessment,Assessment::Invalid);
     }
+    fn advice_fork(left:Assessment, right:Assessment, first:Option<f64>) -> ShadowAssessment {
+        let f=|assessment| PairAssessment {assessment,first_risk_s:first,
+            smallest_reserve_m:None,provenance:Provenance::ObservedBounded};
+        ShadowAssessment {common_reference:f(left),lane_continuation:f(right)}
+    }
+    #[test]
+    fn observed_braking_closure_can_support_a_soft_preview_but_never_guesses_parallel() {
+        let warning=advice_fork(Assessment::BodyConflict,Assessment::Clear,Some(1.20));
+        assert_eq!(closing_advice(warning,8.8,4.8,4.5,0.20),ClosingAdvice::PreserveGap);
+        assert_eq!(closing_advice(warning,8.8,4.8,4.5,0.0),ClosingAdvice::Uncertain);
+        assert_eq!(closing_advice(warning,8.8,0.3,4.5,0.45),ClosingAdvice::Uncertain);
+        assert_eq!(closing_advice(warning,8.8,4.8,0.1,0.45),ClosingAdvice::Uncertain);
+        assert_eq!(closing_advice(warning,-5.0,4.8,4.5,0.45),ClosingAdvice::Clear);
+    }
+    #[test]
+    fn return_wait_requires_held_reserve_and_causal_separation() {
+        let merge=advice_fork(Assessment::BodyConflict,Assessment::BodyConflict,Some(0.4));
+        let keep=advice_fork(Assessment::Clear,Assessment::Clear,None);
+        assert_eq!(provisional_return_advice(merge,keep,-4.3,10.0,0.4,4.8,3.0),ReturnAdvice::WaitForPassingPeer);
+        assert_eq!(provisional_return_advice(merge,keep,-4.3,10.0,0.4,4.8,0.7),ReturnAdvice::NoVerifiedAlternative);
+        assert_eq!(provisional_return_advice(merge,keep,-4.3,2.0,0.4,4.8,3.0),ReturnAdvice::StayOnKnownLane);
+        assert_eq!(provisional_return_advice(merge,merge,5.3,10.0,0.4,4.8,3.0),ReturnAdvice::NoVerifiedAlternative);
+    }
+
     /// Archived exact replay geometry, loaded only when expressly requested.
     /// Future archived samples here are an oracle test of the classifier, not
     /// evidence that a causal onboard predictor can forecast them yet.

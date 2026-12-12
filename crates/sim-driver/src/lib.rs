@@ -38,6 +38,7 @@ mod hot_wide;
 #[allow(dead_code)] // Shadow-only until both production callers are qualified.
 mod path_reserve;
 mod interaction;
+mod owned_offset;
 mod lateral;
 mod lateral_control;
 mod lock_release;

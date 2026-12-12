@@ -426,6 +426,7 @@ pub struct Driver {
     last_intent: DriverIntent,
     last_plan: Plan,
     last_perceived: PerceivedSelf,
+    reserve_history: std::collections::BTreeMap<u32,(u64,f64,u64)>,
     last_gap: Option<PerceivedGap>,
     last_view: TrafficView,
     last_input: ControlInput,
@@ -564,6 +565,7 @@ impl Driver {
             },
             last_plan: Plan::zeroed(),
             last_perceived: PerceivedSelf::zeroed(),
+            reserve_history:std::collections::BTreeMap::new(),
             last_gap: None,
             last_view: TrafficView::empty(),
             last_input: ControlInput::default(),
@@ -919,6 +921,7 @@ impl Driver {
             }),
             own_waiver,
         );
+        let mut provisional_preview_reduction=0.0_f64;
         let gap_fix_used;
         let mut interaction = {
             let planned_t = |s: f64| {
@@ -944,6 +947,43 @@ impl Driver {
                 geom_ego_yaw: self.follow_gap_fix.1.then_some(psi_p),
             };
             gap_fix_used = gap_fix;
+            static PREVIEW_ARM:std::sync::OnceLock<Option<u64>>=std::sync::OnceLock::new();
+            // Experiment switch only: paired native canaries may leave the
+            // lead-in exact until the comparison window; not production policy.
+            if PREVIEW_ARM.get_or_init(|| std::env::var_os("RACING_TEST_ROLLING_RESERVE").map(|raw|
+                raw.to_string_lossy().parse::<u64>().unwrap_or(0)))
+                .is_some_and(|at| obs.sim_tick>=at)
+                && matches!(committed_offset,Some(crate::lateral::LateralPath::Owned(_)))
+                && self.last_input.brake>=0.18 && view.is_complete()
+                && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none() && !self.yielding.is_active()
+            {
+                let line_t=|s|obs.trajectory.t_at(s);
+                let ctx=PathCtx {track:obs.track,ego_s:perceived.s,ego_t:perceived.t,ego_speed:v_p,
+                    ego_half_length:obs.ego_half_length,ego_half_width:obs.ego_half_width,
+                    planned_t:&planned_t,line_t:&line_t,transition_len:&transition_len,release_predicted:None};
+                let tick=obs.sim_tick;
+                self.reserve_history.retain(|_,(at,_,_)| tick.saturating_sub(*at)<=6);
+                for car in view.relative_cars(obs.track).filter(|p|p.ds>0.0 && p.ds<95.0 && (p.t-perceived.t).abs()<6.0) {
+                    let pred=ctx.reserve_shadow(&car,obs.speed_profile,psi_p,self.last_input.brake*a_brake,
+                        pred_ctx.model.decel(car.id),a_brake,tau,true);
+                    let old=self.reserve_history.get(&car.id).filter(|(pt,_,_)| *pt<tick);
+                    let (closing,since)=old.map_or((0.0,tick),|(pt,ds,start)|{
+                        ((ds-car.ds)/((tick-pt) as f64*SIM_DT),*start)
+                    });
+                    let warns=pred.common_reference.assessment==crate::path_reserve::Assessment::BodyConflict;
+                    let since=if warns {since}else{tick};
+                    self.reserve_history.insert(car.id,(tick,car.ds,since));
+                    if crate::path_reserve::closing_advice(pred,car.ds,closing,self.last_input.brake*a_brake,
+                        (tick-since) as f64*SIM_DT)==crate::path_reserve::ClosingAdvice::PreserveGap {
+                        provisional_preview_reduction=provisional_preview_reduction.max((0.42*closing).min(2.75));
+                    }
+                }
+                if provisional_preview_reduction>0.0 {
+                    eprintln!("PATH_ACT {} {} {:.4} {:.4}",obs.sim_tick,obs.ego_id,s_p,provisional_preview_reduction);
+                }
+            } else {
+                self.reserve_history.clear();
+            }
             static PATH_SHADOW: std::sync::OnceLock<Option<(u32,u32,u64,u64)>>=std::sync::OnceLock::new();
             let pair_shadow=PATH_SHADOW.get_or_init(|| {
                 let raw=std::env::var("RACING_PATH_SHADOW").ok()?;
@@ -962,6 +1002,27 @@ impl Driver {
                         let pred=ctx.reserve_shadow(&c,obs.speed_profile,psi_p,
                             self.last_input.brake*a_brake,pred_ctx.model.decel(c.id),
                             a_brake,tau,view.is_complete());
+                        // Read-only causal replay: only preceding snapshots,
+                        // not a future pose or another Driver's private plan.
+                        std::thread_local! {
+                            static ADVICE_LAST: std::cell::Cell<Option<(u64,f64,u64)>>=
+                                const { std::cell::Cell::new(None) };
+                        }
+                        let advice=ADVICE_LAST.with(|state| {
+                            let tick=obs.sim_tick;
+                            let anticipates=pred.common_reference.assessment==crate::path_reserve::Assessment::BodyConflict;
+                            let last=state.get().filter(|(pt,_,_)| tick.checked_sub(*pt).is_some_and(|dt| (1..=6).contains(&dt)));
+                            let (closing,since) = last.map_or((0.0,tick),|(pt,ds,start)| {
+                                ((ds-c.ds)/((tick-pt) as f64*SIM_DT),start)
+                            });
+                            let since=if anticipates {since} else {tick};
+                            state.set(Some((tick,c.ds,since)));
+                            (crate::path_reserve::closing_advice(pred,c.ds,closing,
+                                self.last_input.brake*a_brake,(tick-since) as f64*SIM_DT),closing,
+                                self.last_input.brake*a_brake,(tick-since) as f64*SIM_DT)
+                        });
+                        eprintln!("PATH_ADVICE {} {} {} {:?} closing={:.3} decel={:.3} duration={:.3}",
+                            obs.sim_tick,ego,peer,advice.0,advice.1,advice.2,advice.3);
                         eprintln!("PATH_SHADOW {} {} {} s={:.3} ds={:.3} old={} overlap={} assessment={:?} road={:?} motion={:?} first={:?}/{:?} own_path={} peer_path=observed",
                             obs.sim_tick,ego,peer,perceived.s,c.ds,in_path,overlap,
                             pred.combined(),pred.common_reference.assessment,pred.lane_continuation.assessment,
@@ -1530,6 +1591,17 @@ impl Driver {
         };
         // 新規開始する横経路の所有者タグ（値・分岐には影響しない。TASK-4-8 B2-1）。
         self.planner.set_target_owner(target_owner);
+        if let Some(path) = self.engagement.take_owned_path() {
+            if target_owner == PathOwner::Engagement && target_offset == path.target()
+                && pit_cmd.is_none() && rejoin_cmd.is_none() && retire.is_none()
+            {
+                self.planner.accept_owned_path(path, obs.track, s_p);
+                if std::env::var_os("RACING_OWN_TRACE").is_some() {
+                    eprintln!("OWN_INSTALL {} {} {:.3} {:.3} {:.3} {}", obs.sim_tick, obs.ego_id,
+                        s_p, path.span(), path.target(), self.planner.lateral_path().is_some_and(|(_, p)| matches!(p, crate::lateral::LateralPath::Owned(_))));
+                }
+            }
+        }
         if self.start_lanes {
             // The paired corridor is authored for Aoyama's start; do not
             // substitute its geometry on other circuits or legacy presets.
@@ -1599,25 +1671,26 @@ impl Driver {
                     t_line,
                     crossing,
                 );
-                if paired_start && (280.0..=345.0).contains(&perceived.s) {
-                    yield_is_parallel = result.is_some_and(|(_, id)| {
-                        // A release on single-file traffic is different from
-                        // an isolated parallel pair. Preserve the stronger
-                        // yielding policy when another vehicle is within one
-                        // second of forward travel.
-                        let open_ahead = !view.relative_cars(obs.track).any(|c| {
-                            c.id != id && c.ds > 0.0 && c.ds <= v + obs.ego_half_length
-                        });
-                        open_ahead && view.relative_cars(obs.track)
-                            .find(|c| c.id == id)
-                            .is_some_and(|car| {
-                                parallel_launch_neighbour(
-                                    perceived.t, ego_t_dot, v,
-                                    obs.ego_half_length, obs.ego_half_width, &car,
-                                )
-                            })
+                // Only the soft launch merge cap can be converted to coasting.
+                // Do not infer a safe crossing from one nominal peer continuation.
+                yield_is_parallel = result.is_some_and(|(_, id)| {
+                    let open_ahead = !view.relative_cars(obs.track).any(|c| {
+                        c.id != id && c.ds > 0.0 && c.ds <= v + obs.ego_half_length
                     });
-                }
+                    let Some(car)=view.car(id,obs.track) else { return false; };
+                    if !open_ahead || !view.is_complete() { return false; }
+                    let own_path=self.planner.lateral_path().map(|(_,p)|p);
+                    let path_t=|s|obs.trajectory.t_at(s)+own_path.map_or(0.0,|p|p.dt(obs.track,s));
+                    let line_t=|s|obs.trajectory.t_at(s);
+                    let transition=|delta|offset_transition_length(delta,v,self.model.reaction_time,envelope);
+                    let yaw=wrap_angle(perceived.heading_error+obs.trajectory.heading_offset_at(perceived.s));
+                    let path=PathCtx {track:obs.track,ego_s:perceived.s,ego_t:perceived.t,ego_speed:v,
+                        ego_half_length:obs.ego_half_length,ego_half_width:obs.ego_half_width,
+                        planned_t:&path_t,line_t:&line_t,transition_len:&transition,release_predicted:None};
+                    let assessment=path.reserve_shadow(&car,obs.speed_profile,yaw,
+                        self.last_input.brake*a_brake,pred_ctx.model.decel(car.id),a_brake,tau,true);
+                    assessment.combined()==crate::path_reserve::Assessment::Clear
+                });
                 result
             } else {
                 None
@@ -1743,6 +1816,7 @@ impl Driver {
         };
         self.planner.set_tyre_save(tyre_save);
         self.controller.set_tyre_save(tyre_save);
+        self.planner.preview_reserve_mps=provisional_preview_reduction;
         let plan = self.planner.update_with_family(
             &intent,
             &perceived,
@@ -1945,6 +2019,40 @@ impl Driver {
         let clean = truth.within_limits
             && truth.grip_usage_max < CLEAN_GRIP_MAX
             && truth.sideslip.abs() < CLEAN_SIDESLIP_MAX;
+        static EDGE_SHADOW: std::sync::OnceLock<Option<(u32,u32,u64,u64)>>=std::sync::OnceLock::new();
+        let edge_shadow=EDGE_SHADOW.get_or_init(|| {
+            let raw=std::env::var("RACING_EDGE_SHADOW").ok()?;
+            let mut v=raw.split(',');
+            Some((v.next()?.parse().ok()?,v.next()?.parse().ok()?,v.next()?.parse().ok()?,v.next()?.parse().ok()?))
+        });
+        if let Some((ego,peer,start,end))=*edge_shadow {
+            if obs.ego_id+1==ego && (start..=end).contains(&obs.sim_tick) && obs.sim_tick%3==0 {
+                let current=obs.coord.s;
+                let phys_v=obs.state.velocity.xz().length();
+                let body_psi=wrap_angle(truth.heading_error+obs.trajectory.heading_offset_at(current));
+                let (lo,hi)=obs.corridor.limit_bounds(current);
+                let (_,hw)=crate::traffic_gate::projected_half_extents(obs.ego_half_length,obs.ego_half_width,body_psi);
+                let body_clear=(hi-obs.coord.t).min(obs.coord.t-lo)-hw;
+                let path=self.planner.lateral_path();
+                let sample=|d:f64| {
+                    let at=obs.track.wrap_s(current+d);
+                    let t=obs.trajectory.t_at(at)+path.map_or(0.,|(_,p)|p.dt(obs.track,at));
+                    let yaw=(obs.trajectory.heading_offset_at(at)+path.map_or(0.,|(_,p)|p.dt1(obs.track,at).atan())).clamp(-1.5,1.5);
+                    let (_,width)=crate::traffic_gate::projected_half_extents(obs.ego_half_length,obs.ego_half_width,yaw);
+                    let (l,h)=obs.corridor.limit_bounds(at);
+                    let clearance=(h-t).min(t-l)-width;
+                    let k=path.map_or(obs.trajectory.curvature_at(at),|(_,p)|p.kappa_path(obs.track,obs.trajectory,at));
+                    [t,clearance,k,phys_v*phys_v*k.abs()]
+                };
+                let peer=view.car(peer.saturating_sub(1),obs.track).map(|p|[p.ds,p.t,p.s_dot,p.t_dot]);
+                let wheel_grip=obs.state.wheels.map(|w|w.grip_usage);
+                eprintln!("EDGE_SHADOW {} {} s={:.3} t={:.3} v={:.3} psi={:.4} yr={:.4} body={:.3} target_t={:.3} target_v={:.3} steer={:.4} brake={:.4} throttle={:.4} path={:?} req={:?} mode={:?} safe={:.3} lead={:?} grip={:?} avail={:.3} ahead0={:?} ahead20={:?} ahead45={:?} peer={:?}",
+                    obs.sim_tick,ego,current,obs.coord.t,phys_v,body_psi,truth.yaw_rate,body_clear,
+                    plan.t_target,plan.v_target,input.steer,input.brake,input.throttle,
+                    path.map(|(o,_)|o),target_owner,intent.mode,interaction.v_safe,interaction.lead.map(|l|l.id+1),
+                    wheel_grip,envelope.max_lat_accel(phys_v,0.,1.,1.),sample(0.),sample(20.),sample(45.),peer);
+            }
+        }
         self.maybe_make_mistake();
         if self.corner_mistakes_enabled {
             self.update_pressure_level(&view, obs, &perceived);
@@ -3334,28 +3442,6 @@ pub(crate) fn start_merge_clear(
     })
 }
 
-/// Aoyama's paired launch handover: a leading axle beside us is not yet
-/// a car cutting in. Only permit lifting for this one legacy yield when
-/// observed speeds keep the two body envelopes apart. All ordinary caps
-/// and any actual crossing can still demand braking.
-fn parallel_launch_neighbour(
-    ego_t: f64,
-    ego_t_dot: f64,
-    ego_v: f64,
-    half_length: f64,
-    half_width: f64,
-    car: &crate::perception::PerceivedCar,
-) -> bool {
-    let bumper = car.ds - half_length - car.half_length;
-    let side = car.t - ego_t;
-    let closing = ((ego_t_dot - car.t_dot) * side.signum()).max(0.0);
-    car.ds > 0.0
-        && bumper <= 2.4
-        && (car.s_dot - ego_v).abs() <= 3.0
-        && closing <= 0.45
-        && side.abs() - 1.25 * closing > (half_width + car.half_width + 1.55).max(3.70)
-}
-
 /// APP1 fix S8/S8a: the start-phase yield of a trailing car (only at `v >= 30 m/s`), `(speed cap, car id)` of the most
 /// restrictive car ahead within `0 < ds <= L + v T_ACC + extra` that is not beside the ego and
 /// must cross the ego's lateral position to reach the line (`t_line(ds)`): it is followed at the
@@ -3518,22 +3604,8 @@ mod start_yield_tests {
         PerceivedCar { t_dot, ..car(id, ds, t, 40.0) }
     }
 
-    #[test]
-    fn paired_handoff_needs_a_separated_parallel_car() {
-        let parallel = moving(12, 4.0, 2.2, -0.9);
-        assert!(parallel_launch_neighbour(-2.9, -1.0, 41.0, 2.3, 1.0, &parallel));
-        let crossing = PerceivedCar { t_dot: -2.0, ..parallel };
-        assert!(!parallel_launch_neighbour(-2.9, -1.0, 41.0, 2.3, 1.0, &crossing));
-        let too_close = PerceivedCar { t: 0.65, ..parallel };
-        assert!(!parallel_launch_neighbour(-2.9, -1.0, 41.0, 2.3, 1.0, &too_close));
-        let slower = PerceivedCar { s_dot: 34.0, ..parallel };
-        assert!(!parallel_launch_neighbour(-2.9, -1.0, 41.0, 2.3, 1.0, &slower));
-        let clear_ahead = PerceivedCar { ds: 14.0, ..parallel };
-        assert!(!parallel_launch_neighbour(-2.9, -1.0, 41.0, 2.3, 1.0, &clear_ahead));
-    }
 
-    /// APP1 Y1: a car in the other lane running parallel is not yielded to with the switch on
-    /// (it is with it off: the S8 behaviour).
+    /// Y1: the crossing-cap request itself retains its legacy semantics.
     #[test]
     fn y1_parallel_car_is_not_yielded_to() {
         let c = || [moving(0, 8.0, 2.0, 0.0)].into_iter();
