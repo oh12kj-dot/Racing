@@ -7,6 +7,7 @@
 #include "GameFramework/Actor.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Serialization/MemoryWriter.h"
@@ -98,6 +99,13 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     }
     LoadMono(Assets/TEXT("Audio/green.wav"),PA[0]);
     LoadMono(Assets/TEXT("Audio/finish.wav"),PA[1]);
+    if(GConfig)
+    {
+        GConfig->GetBool(TEXT("RaceSpectator.Speech"),TEXT("TeamRadio"),bRadioEnabled,GGameUserSettingsIni);
+        GConfig->GetBool(TEXT("RaceSpectator.Speech"),TEXT("Commentary"),bCommentaryEnabled,GGameUserSettingsIni);
+    }
+    for(int32 C=0;C<static_cast<int32>(ECall::Count);++C)
+        LoadMono(Assets/FString::Printf(TEXT("Audio/voice-%d.wav"),C),Clips[C]);
 
     if(!CapturePath.IsEmpty() && FParse::Value(FCommandLine::Get(),TEXT("SimAppAudioSolo="),Solo))
         Solo=FMath::Clamp(Solo-1,0,MaxCars-1);
@@ -241,6 +249,7 @@ float FRaceAudio::Noise()
 void FRaceAudio::Discontinuity()
 {
     ++SeekCount; LastFrame=-1; bHaveListener=false;
+    ResetSpeech();
     Master=0.f; Cheer=0.f; PAKind=-1; PAIndex=0;
     for(auto& V:Voice)
     {
@@ -261,11 +270,11 @@ void FRaceAudio::Dispatch(const FSimRecording& Rec,int64 From,int64 To,int64 Fin
         const auto& B=Rec.Get(I);
         if(B.SimTick>=B.GreenTick && A.SimTick<A.GreenTick)
         {
-            ++StartEvents; Cheer=.75f; PAKind=0; PAIndex=0; PAClock=0.f;
+            ++StartEvents; Cheer=.75f; PAKind=Speech==ESpeech::Broadcast && !Clips[static_cast<int32>(ECall::RaceGreen)].IsEmpty() ? -1 : 0; PAIndex=0; PAClock=0.f;
         }
         if(I==Finish)
         {
-            ++FinishEvents; Cheer=1.f; PAKind=1; PAIndex=0; PAClock=0.f;
+            ++FinishEvents; Cheer=1.f; PAKind=Speech==ESpeech::Broadcast && !Clips[static_cast<int32>(ECall::RaceFinish)].IsEmpty() ? -1 : 1; PAIndex=0; PAClock=0.f;
         }
         for(int32 C=0; C<FMath::Min(int32(B.CarCount),MaxCars);++C)
         {
@@ -296,7 +305,7 @@ void FRaceAudio::Dispatch(const FSimRecording& Rec,int64 From,int64 To,int64 Fin
 }
 
 void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Speed,bool bRunning,
-    const FTransform& Listener,int32 Cabin,int64 Finish)
+    const FTransform& Listener,int32 Cabin,int64 Finish,bool bBroadcast)
 {
     if(!bEnabled || Sine.IsEmpty() || !Rec.NumPublished()) return;
     bRunning=bRunning && Speed<3.99 && !bMuted;
@@ -315,6 +324,22 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     if(bHaveListener && Dt>1.e-4 && Dt<.16 && Speed>.0)
         EyeV=((Eye-LastListener)*(.01/(Dt*Speed))).GetClampedToMaxSize(110.);
     LastListener=Eye; bHaveListener=true;
+    const ESpeech Mode=!bRunning || !FMath::IsNearlyEqual(Speed,1.) ? ESpeech::Off
+        : Cabin>=0 ? (bRadioEnabled ? ESpeech::Radio : ESpeech::Off)
+        : (bBroadcast && bCommentaryEnabled ? ESpeech::Broadcast : ESpeech::Off);
+    const int32 SpeechTarget=Mode==ESpeech::Radio ? Cabin : INDEX_NONE;
+    if(Speech!=Mode || SpeechCar!=SpeechTarget || I<LastFrame || I-LastFrame>48)
+    {
+        if(Speech!=Mode || SpeechCar!=SpeechTarget)
+        {
+            if(!CapturePath.IsEmpty()) Trace+=FString::Printf(TEXT("speech_mode mode=%d tick=%lld car=%d\n"),int32(Mode),I,SpeechTarget+1);
+            if((Clip>=0 || SpeechDuck>0.001f) && Stream.IsValid()) { Stream->ResetAudio(); LastQueued=0; }
+        }
+        ResetSpeech();
+        Speech=Mode; SpeechCar=SpeechTarget;
+        // Do not attribute earlier frames or another car's cue to the new view.
+    }
+    else if(Mode!=ESpeech::Off && LastFrame>=0) DispatchSpeech(Rec,LastFrame,I,Finish,Cabin);
     if(I<LastFrame || I-LastFrame>48) LastFrame=-1;
     double Score[MaxCars]={};
     float BestDistance=2000.f;
@@ -604,6 +629,15 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
         L+=.37f*RefR[(RefAt+ReflectionSize-869)%ReflectionSize]+.19f*RefL[(RefAt+ReflectionSize-1519)%ReflectionSize];
         R+=.37f*RefL[(RefAt+ReflectionSize-1049)%ReflectionSize]+.19f*RefR[(RefAt+ReflectionSize-1661)%ReflectionSize];
         RefL[RefAt]=ReturnL; RefR[RefAt]=ReturnR; RefAt=(RefAt+1)%ReflectionSize;
+        Approach(SpeechDuck,Clip>=0 ? .22f : 0.f,Clip>=0 ? .003f : .00065f);
+        L*=1.f-SpeechDuck; R*=1.f-SpeechDuck;
+        if(Clip>=0)
+        {
+            const float Sig=Clips[Clip][ClipIndex++]*(Speech==ESpeech::Radio ? .50f : .51f);
+            L+=Sig; R+=Sig;
+            if(Speech==ESpeech::Radio) ++RadioSamples; else ++CommentarySamples;
+            if(ClipIndex>=Clips[Clip].Num()) { Clip=INDEX_NONE; ClipPriority=0; }
+        }
         const auto PCM=[&](float S)
         {
             const float D=S*.86f*Master;
@@ -614,6 +648,109 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
         };
         Block[2*I]=PCM(L);
         Block[2*I+1]=PCM(R);
+    }
+}
+
+void FRaceAudio::ResetSpeech()
+{
+    Clip=INDEX_NONE; ClipIndex=0; ClipPriority=0; SpeechDuck=0.f;
+    StableLeader=CandidateLeader=Hazard=AnnouncedHazard=INDEX_NONE;
+    LeaderSince=HazardSince=0; LastCall=-3600;
+}
+
+void FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car)
+{
+    const int32 Next=static_cast<int32>(Kind);
+    if(Clips[Next].IsEmpty() || (Clip>=0 && Priority<=ClipPriority)
+        || (Priority<3 && Frame-LastCall<5*SimFrameHz)) return;
+    Clip=Next; ClipIndex=0; ClipPriority=Priority; LastCall=Frame;
+    if(!CapturePath.IsEmpty())
+        Trace+=FString::Printf(TEXT("speech kind=%d tick=%lld car=%d audio_s=%.4f\n"),
+            Next,Frame,Car+1,Capture.Num()/2./Rate);
+}
+
+void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int64 Finish,int32 Cabin)
+{
+    for(int64 I=FMath::Max<int64>(1,From+1);I<=To;++I)
+    {
+        const auto& A=Rec.Get(I-1);
+        const auto& B=Rec.Get(I);
+        const int32 Cars=FMath::Min3(int32(A.CarCount),int32(B.CarCount),MaxCars);
+        if(B.SimTick<B.GreenTick) continue;
+        if(Speech==ESpeech::Broadcast)
+        {
+            if(A.SimTick<A.GreenTick) PlaySpeech(ECall::RaceGreen,3,I,INDEX_NONE);
+            if(I==Finish) PlaySpeech(ECall::RaceFinish,4,I,INDEX_NONE);
+            if(Finish>=0 && I>=Finish) continue;
+            int32 Lead=INDEX_NONE;
+            for(int32 C=0;C<Cars;++C)
+                if(B.Status[C].position==1 && B.Status[C].run_state==SIM_RUN_RUNNING)
+                { Lead=C; break; }
+            if(Lead==INDEX_NONE) { CandidateLeader=INDEX_NONE; continue; }
+            if(CandidateLeader!=Lead) { CandidateLeader=Lead; LeaderSince=I; }
+            if(I-LeaderSince>=2*SimFrameHz && StableLeader!=Lead)
+            {
+                // Debounce nose-to-nose timing fluctuations. A new leader is not
+                // necessarily an on-track pass (it can be pit strategy).
+                if(StableLeader!=INDEX_NONE && B.SimTick-B.GreenTick>=10*SimFrameHz
+                    && I-LastCall>=12*SimFrameHz)
+                    PlaySpeech(ECall::LeadChange,1,I,Lead);
+                StableLeader=Lead;
+            }
+            continue;
+        }
+        if(Cabin<0 || Cabin>=Cars) continue;
+        const auto& Prev=A.Status[Cabin];
+        const auto& Car=B.Status[Cabin];
+        if(Prev.run_state==SIM_RUN_RUNNING && Car.run_state==SIM_RUN_RETIRED
+            && (Finish<0 || I<Finish))
+            PlaySpeech(ECall::Retired,4,I,Cabin);
+        if(Car.run_state!=SIM_RUN_RUNNING || (Finish>=0 && I>=Finish)) continue;
+        if(Prev.pit_phase==SIM_PIT_RACING && Car.pit_phase==SIM_PIT_BOXING)
+            PlaySpeech(ECall::Box,3,I,Cabin);
+        if(Prev.pit_phase==SIM_PIT_STATIONARY && Car.pit_phase==SIM_PIT_RELEASED)
+            PlaySpeech(ECall::ServiceDone,3,I,Cabin);
+        int32 Near=INDEX_NONE;
+        double Best=100.;
+        if(Geometry && Geometry->Length>200. && Car.pit_phase==SIM_PIT_RACING && Car.speed_mps>8.)
+        {
+            for(int32 C=0;C<Cars;++C)
+            {
+                const auto& Other=B.Status[C];
+                if(C==Cabin || Other.run_state==SIM_RUN_WITHDRAWN || Other.pit_phase!=SIM_PIT_RACING
+                    || FMath::Abs(Other.speed_mps)>=1.0 || FMath::Abs(Other.t-Car.t)>2.8) continue;
+                double Gap=Other.s-Car.s;
+                if(Gap<0.) Gap+=Geometry->Length;
+                if(Gap>=14. && Gap<Best) { Best=Gap; Near=C; }
+            }
+        }
+        if(Near!=Hazard) { Hazard=Near; HazardSince=I; }
+        if(Near==INDEX_NONE && I-HazardSince>=3*SimFrameHz) AnnouncedHazard=INDEX_NONE;
+        if(Near!=INDEX_NONE && Near!=AnnouncedHazard && I-HazardSince>=SimFrameHz/2
+            && I-LastCall>=3*SimFrameHz && ClipPriority<3)
+        {
+            PlaySpeech(ECall::StoppedAhead,3,I,Cabin);
+            AnnouncedHazard=Near;
+        }
+    }
+}
+
+void FRaceAudio::ToggleRadio()
+{
+    bRadioEnabled=!bRadioEnabled;
+    if(GConfig)
+    {
+        GConfig->SetBool(TEXT("RaceSpectator.Speech"),TEXT("TeamRadio"),bRadioEnabled,GGameUserSettingsIni);
+        GConfig->Flush(false,GGameUserSettingsIni);
+    }
+}
+void FRaceAudio::ToggleCommentary()
+{
+    bCommentaryEnabled=!bCommentaryEnabled;
+    if(GConfig)
+    {
+        GConfig->SetBool(TEXT("RaceSpectator.Speech"),TEXT("Commentary"),bCommentaryEnabled,GGameUserSettingsIni);
+        GConfig->Flush(false,GGameUserSettingsIni);
     }
 }
 
@@ -645,6 +782,7 @@ void FRaceAudio::Save() const
     for(int32 S=0;S<UE_ARRAY_COUNT(Engine);++S)
         Styles+=FString::Printf(TEXT("style%d cars=%d blocks=%d shifts=%d texture_samples=%d\n"),
             S,StyleCounts[S],StyleBlocks[S],StyleShifts[S],EngineTexture[S].Num());
+    Styles+=FString::Printf(TEXT("radio_samples=%lld\ncommentary_samples=%lld\n"),RadioSamples,CommentarySamples);
     FFileHelper::SaveStringToFile(Out+Styles+Trace,*(CapturePath+TEXT(".txt")));
 }
 void FRaceAudio::Stop()

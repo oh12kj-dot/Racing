@@ -90,6 +90,8 @@ private:
 	FPitCrewPlayback PitCrew;
     FRaceAudio RaceAudio;
     void ToggleRaceAudio();
+    void ToggleTeamRadio();
+    void ToggleCommentary();
 	void ApplyPlayback(double PlaySeconds);
 	void UpdateCamera(float DeltaSeconds);
 	void LogCoordSample(int64 FrameIndex);

@@ -84,6 +84,14 @@ if(Get-Command ffmpeg -ErrorAction SilentlyContinue){
         foreach($Name in "green.wav","finish.wav"){Copy-Item -LiteralPath (Join-Path $PA $Name) -Destination $Dst -Force}
     } catch { Write-Warning "Race PA voice unavailable; runtime will use the event chime. $_" }
 }
+# Use locally generated original lines, not voice clips ripped from real races.
+if(Get-Command ffmpeg -ErrorAction SilentlyContinue){
+    $VoiceDir=Join-Path $Repo 'build\race-voices'
+    try {
+        & (Join-Path $PSScriptRoot 'build_race_voices.ps1') -Out $VoiceDir
+        foreach($I in 0..6){ Copy-Item -LiteralPath (Join-Path $VoiceDir "voice-$I.wav") -Destination $AudioDir -Force -ErrorAction Stop }
+    } catch { Write-Warning "Team radio / commentary voice unavailable. $_" }
+}
 $Dll = Join-Path $Game "Binaries\Win64\sim_ffi.dll"
 if (-not (Test-Path $Dll)) {
     Write-Error "sim_ffi.dll was not staged at $Dll"

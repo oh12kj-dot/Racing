@@ -1126,7 +1126,8 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
     {
         const int32 CabinCar=bCockpit && !bInspect && Director && VenueOverview.IsEmpty() ? Director->Shot().Car : INDEX_NONE;
         RaceAudio.Update(*Recording,PlaySeconds,DeltaSeconds,Speed,!bPaused && !bWaiting,
-            Ear->GetActorTransform(),CabinCar,LeaderFinishFrame);
+            Ear->GetActorTransform(),CabinCar,LeaderFinishFrame,
+            bUseDirector && Director && !Director->IsManual() && !bInspect && !bCockpit && VenueOverview.IsEmpty());
     }
 	if (Perf) { Measure(Perf->Audio); }
 	UpdateHud();
@@ -1393,6 +1394,8 @@ void ARaceSpectatorGameMode::BindKeys()
 	InputComponent->BindKey(EKeys::L, IE_Pressed, this, &ARaceSpectatorGameMode::GoLive);
 	InputComponent->BindKey(EKeys::N, IE_Pressed, this, &ARaceSpectatorGameMode::NextPass);
     InputComponent->BindKey(EKeys::M, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleRaceAudio);
+    InputComponent->BindKey(EKeys::J, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleTeamRadio);
+    InputComponent->BindKey(EKeys::K, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleCommentary);
 	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ARaceSpectatorGameMode::HandleEscape);
 	InputComponent->BindKey(EKeys::C, IE_Pressed, this, &ARaceSpectatorGameMode::KeyCamera);
 	InputComponent->BindKey(EKeys::V, IE_Pressed, this, &ARaceSpectatorGameMode::KeyInspect);
@@ -1428,6 +1431,8 @@ void ARaceSpectatorGameMode::UpdateHud()
 {
 	FHudModel& M = *HudModel;
     M.bRaceMuted=RaceAudio.IsMuted();
+    M.bRadioEnabled=RaceAudio.IsRadioEnabled();
+    M.bCommentaryEnabled=RaceAudio.IsCommentaryEnabled();
     if(GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
         M.DisplaySize=GEngine->GameViewport->Viewport->GetSizeXY();
     if(M.bShowHelp)
@@ -2068,6 +2073,9 @@ void ARaceSpectatorGameMode::LogCoordSample(int64 FrameIndex)
 		P.orientation[0], P.orientation[1], P.orientation[2], P.orientation[3],
 		L.X, L.Y, L.Z, Fw.X, Fw.Y, Fw.Z, Rt.X, Rt.Y, Rt.Z, Up.X, Up.Y, Up.Z);
 }
+
+void ARaceSpectatorGameMode::ToggleTeamRadio() { RaceAudio.ToggleRadio(); }
+void ARaceSpectatorGameMode::ToggleCommentary() { RaceAudio.ToggleCommentary(); }
 
 void ARaceSpectatorGameMode::ToggleRaceAudio()
 {
