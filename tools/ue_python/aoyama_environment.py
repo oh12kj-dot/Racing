@@ -18,7 +18,7 @@ def tune_atmosphere(unreal, actor):
     for key, value in ATMOSPHERE.items():
         sky.set_editor_property(key, value)
     # Adjust the sky background, not the sun, exposure or vehicle colors.
-    sky.set_editor_property("sky_luminance_factor", unreal.LinearColor(.53,.76,1.0,1.0))
+    sky.set_editor_property("sky_luminance_factor", unreal.LinearColor(.25,.48,1.03,1.0))
 
 def tune_cloud(unreal, layer):
     cloud = layer.get_component_by_class(unreal.VolumetricCloudComponent)

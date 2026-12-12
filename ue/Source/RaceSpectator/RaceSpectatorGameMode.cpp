@@ -1,4 +1,5 @@
 #include "RaceSpectatorGameMode.h"
+#include "ClearSkyAppearance.h"
 #include "RaceStartMenu.h"
 #include "RaceSettings.h"
 #include "VenueRoadDetail.h"
@@ -405,6 +406,7 @@ ARaceSpectatorGameMode::ARaceSpectatorGameMode()
 void ARaceSpectatorGameMode::BeginPlay()
 {
 	Super::BeginPlay();
+	RaceClearSky::Apply(GetWorld());
 	ReadDisplayPreset();
     RaceAudio.LoadSettings();
     if(GConfig) GConfig->GetFloat(TEXT("RaceSpectator.Cockpit"),TEXT("MotionStrength"),CabinMotionStrength,GGameUserSettingsIni);
