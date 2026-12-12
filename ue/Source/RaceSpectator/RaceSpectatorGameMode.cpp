@@ -3249,7 +3249,7 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
             {TEXT("gate"), 4108.0,-15.0,6.0, 0.0,0.0,25.f},
             {TEXT("stands"), 4032.0, 8.0, 9.0,3980.0,-32.0,24.f},
             {TEXT("local-turn1"), 109.,-1.,5.5,144.,-21.,25.f},
-            {TEXT("local-final"), 3929.,-3.,4.0,3961.,-20.,25.f},
+            {TEXT("local-final"), 3929.,-3.,4.0,3974.,-20.,25.f},
             {TEXT("local-pit-straight"), 3902.,-18.,8.8,3990.,1.,24.f},
             {TEXT("fast"), 1057.0, 6.0,10.0,1102.0,-20.0,25.f},
             {TEXT("woodfast"), 1062.0,-5.0,10.5,1112.0,-29.0,27.f},
