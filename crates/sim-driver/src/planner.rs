@@ -371,6 +371,7 @@ pub struct Planner {
     /// APP1 fix S5: the first update starts a grid [`LanePath`] (standing start). Default
     /// off (bitwise).
     start_lane: bool,
+    paired_start: bool,
     /// APP1 S6 telemetry: the merge trigger `(x, v, reason)` (1 speed, 2 distance, 3 window
     /// room / S10 lap-1 hand-over) and the ticks a wanted merge was held off by a car beside.
     lane_merge_debug: Option<(f64, f64, u8)>,
@@ -489,6 +490,14 @@ impl Planner {
         self.start_lane = on;
     }
 
+    pub(crate) fn set_paired_start(&mut self, on: bool) {
+        self.paired_start = on;
+    }
+
+    pub(crate) fn paired_hold(&self, track: &Track, s: f64) -> bool {
+        matches!(self.lateral, Some(LateralPath::Lane(l)) if l.paired_hold(track, s))
+    }
+
     /// APP1 S8: whether a lane merge starting now has its corridor clear of cars ahead.
     pub(crate) fn set_lane_gap_clear(&mut self, clear: bool) {
         self.lane_gap_clear = clear;
@@ -508,7 +517,7 @@ impl Planner {
     pub(crate) fn lane_merge_wanted(&self, track: &Track, s: f64, v: f64) -> bool {
         match self.lateral {
             Some(LateralPath::Lane(lp)) if lp.merge.is_none() => {
-                lane_trigger(v, lp.x(track, track.wrap_s(s)))
+                !lp.paired_hold(track, s) && lane_trigger(v, lp.x(track, track.wrap_s(s)))
             }
             _ => false,
         }
@@ -796,6 +805,7 @@ impl Planner {
                         s,
                         perceived.t,
                         self.ego_half_width,
+                        self.paired_start,
                     )))
                 }
             } else if e0.abs() > E_CAPTURE_MIN_M {
@@ -849,7 +859,7 @@ impl Planner {
                 } else if lp.merge.is_none() {
                     let v0 = perceived.speed.max(0.0);
                     let g = lp.g(x).0;
-                    let wanted = lane_trigger(v0, x);
+                    let wanted = !lp.paired_hold(track, s) && lane_trigger(v0, x);
                     if self.start_travel >= lap1_end {
                         self.lateral = Some(LateralPath::Offset(OffsetPath {
                             start_s: s,

@@ -1503,6 +1503,11 @@ impl Driver {
         // 新規開始する横経路の所有者タグ（値・分岐には影響しない。TASK-4-8 B2-1）。
         self.planner.set_target_owner(target_owner);
         if self.start_lanes {
+            // The paired corridor is authored for Aoyama's start; do not
+            // substitute its geometry on other circuits or legacy presets.
+            self.planner.set_paired_start(
+                self.green_prep.enabled && obs.track.name() == "Aoyama Ring",
+            );
             // APP1 S10 (Opus 2026-12-09). A triggered lane merge starts only when nothing is beside
             // it ([`start_merge_clear`]). The S8a yield (v >= 30) runs while the car is within
             // 1000 m of its slot.
@@ -1542,7 +1547,10 @@ impl Driver {
             {
                 self.start_yield_over = true;
             }
-            let yield_cap = if !self.start_yield_over
+            // There is no crossing merge to yield to while both cars are
+            // holding their launch lanes. Standard lead/avoidance still runs.
+            let yield_cap = if !self.planner.paired_hold(obs.track, perceived.s)
+                && !self.start_yield_over
                 && self.planner.start_distance(obs.track, perceived.s).is_some()
             {
                 // Y1: the ego's own lateral speed (perceived state only; +t is left).

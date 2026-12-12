@@ -211,6 +211,7 @@ pub struct LanePath {
     length: f64,
     /// The car has run more than three quarters of a lap from `s0` (set by the planner).
     pub(crate) lapped: bool,
+    paired_start: bool,
     samples: [f64; LANE_SAMPLES],
     gs: [f64; LANE_SAMPLES],
     /// The merge, once triggered.
@@ -221,6 +222,8 @@ pub struct LanePath {
 /// the lateral margin [m].
 pub(crate) const LANE_PAIR_HALF_M: f64 = 2.117;
 pub(crate) const LANE_MARGIN_M: f64 = 0.3;
+const AOYAMA_PAIRED_TURN_EXIT_S: f64 = 280.0;
+const AOYAMA_PAIRED_BLEND_M: f64 = 180.0;
 impl LanePath {
     pub(crate) fn new(
         track: &Track,
@@ -229,6 +232,7 @@ impl LanePath {
         s0: f64,
         t_lane: f64,
         half_width: f64,
+        paired_start: bool,
     ) -> LanePath {
         let centre = |s: f64| {
             let (r, l) = corridor.limit_bounds(s);
@@ -247,12 +251,31 @@ impl LanePath {
             let t_ref = trajectory.t_at(s);
             let (r, l) = corridor.limit_bounds(s);
             let (lo, hi) = (r + half_width + LANE_MARGIN_M, l - half_width - LANE_MARGIN_M);
-            let lane = centre(s) + d_i;
+            let lane = if paired_start {
+                // The first bend has a steady track radius. Stay on each
+                // grid row's own parallel lane instead of chasing an apex
+                // line shared with other cars and abruptly clamped at edges.
+                let from_start = track.signed_delta_s(0.0, s);
+                let u = ((from_start - AOYAMA_PAIRED_TURN_EXIT_S) / AOYAMA_PAIRED_BLEND_M)
+                    .clamp(0.0, 1.0);
+                let ease = u * u * u * (10.0 - 15.0 * u + 6.0 * u * u);
+                t_lane * (1.0 - ease) + (centre(s) + d_i) * ease
+            } else {
+                centre(s) + d_i
+            };
+
             let lane = if lo <= hi { lane.clamp(lo, hi) } else { 0.5 * (lo + hi) };
             samples[k] = t_ref;
             gs[k] = lane - t_ref;
         }
-        LanePath { s0, t_lane, length: track.length(), lapped: false, samples, gs, merge: None }
+        LanePath { s0, t_lane, length: track.length(), lapped: false, paired_start, samples, gs, merge: None }
+    }
+
+    pub(crate) fn paired_hold(&self, track: &Track, s: f64) -> bool {
+        self.paired_start
+            && self.merge.is_none()
+            && self.x(track, s) < 600.0
+            && track.signed_delta_s(0.0, track.wrap_s(s)) < AOYAMA_PAIRED_TURN_EXIT_S
     }
 
     /// Distance from the lane start [m]: unwrapped over a lap with `lapped`, never negative (before
@@ -404,6 +427,12 @@ impl LateralPath {
                 kappa / (1.0 - kappa * dt).max(0.5) + p.dt2(track, s)
             }
             LateralPath::Lane(p) => {
+                if p.paired_hold(track, s) {
+                    // Exact constant Frenet offset curvature, not a noisy
+                    // second derivative of the difference to the eager line.
+                    let frame = track.frame_at(s);
+                    return frame.curvature / (1.0 - frame.curvature * p.t_lane).max(0.5);
+                }
                 let kappa = trajectory.curvature_at(s);
                 let (dt, _, dt2) = p.eval(track, s);
                 kappa / (1.0 - kappa * dt).max(0.5) + dt2
@@ -1936,8 +1965,8 @@ mod tests {
         let s0 = fx.track.wrap_s(fx.track.length() - 150.0);
         let t_ref0 = fx.trajectory.t_at(s0);
         let hw = 1.0;
-        let a = LanePath::new(&fx.track, &fx.trajectory, &fx.corridor, s0, t_ref0 + 2.117, hw);
-        let b = LanePath::new(&fx.track, &fx.trajectory, &fx.corridor, s0, t_ref0 - 2.117, hw);
+        let a = LanePath::new(&fx.track, &fx.trajectory, &fx.corridor, s0, t_ref0 + 2.117, hw, false);
+        let b = LanePath::new(&fx.track, &fx.trajectory, &fx.corridor, s0, t_ref0 - 2.117, hw, false);
         let (la, lb) = (LateralPath::Lane(a), LateralPath::Lane(b));
         let mut clamped_somewhere = false;
         for k in 0..390 {
@@ -1970,7 +1999,7 @@ mod tests {
     fn t_lane_merge_is_c1_and_ends_on_target() {
         let fx = Fx::new();
         let s0 = 100.0;
-        let mut lp = LanePath::new(&fx.track, &fx.trajectory, &fx.corridor, s0, 2.0, 1.0);
+        let mut lp = LanePath::new(&fx.track, &fx.trajectory, &fx.corridor, s0, 2.0, 1.0, false);
         let before = LateralPath::Lane(lp);
         let x_m = 200.0;
         lp.merge = Some(LaneMerge { x_m, l_m: 120.0, target: 0.5 });
