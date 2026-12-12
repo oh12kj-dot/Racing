@@ -201,6 +201,7 @@ pub struct PitControl {
     rules: PitRules,
     plan: PitPlan,
     policy: PitCallPolicy,
+    anticipate_fast_lane: bool,
     advanced_laps: std::collections::BTreeSet<u32>,
     length: f64,
     cars: Vec<Car>,
@@ -219,6 +220,7 @@ impl PitControl {
             rules,
             plan,
             policy: PitCallPolicy::Legacy,
+            anticipate_fast_lane: false,
             advanced_laps: std::collections::BTreeSet::new(),
             length,
             cars: vec![
@@ -255,6 +257,11 @@ impl PitControl {
     /// Select the automatic-call policy before the race starts.
     pub fn set_call_policy(&mut self, policy: PitCallPolicy) {
         self.policy = policy;
+    }
+
+    /// Wait for a sufficiently long gap to pull from the box into the fast lane.
+    pub fn set_fast_lane_release_forecast(&mut self, enabled: bool) {
+        self.anticipate_fast_lane = enabled;
     }
 
     /// Active racing lap when the car first reached the actual pit lane.
@@ -550,7 +557,15 @@ impl PitControl {
                     .released_tick
                     .is_some_and(|r| tick - r <= RELEASED_ROLLING_TICKS);
             let moving = o.speed > STOPPED_MPS || rolling_soon;
-            !(in_band && moving && d >= -RELEASE_BEHIND_M && d <= RELEASE_AHEAD_M)
+            // A 40 m snapshot gap can be only ~2.5 seconds at pit speed, shorter
+            // than the stopped car needs to reach the shared fast lane. Require
+            // a time headway for a closing car, leaving extra room for its nose.
+            let rear = if self.anticipate_fast_lane {
+                RELEASE_BEHIND_M.max(o.speed.min(self.def.limit_mps) * 4.1 + 6.0)
+            } else {
+                RELEASE_BEHIND_M
+            };
+            !(in_band && moving && d >= -rear && d <= RELEASE_AHEAD_M)
         })
     }
 
@@ -804,6 +819,18 @@ mod tests {
         let v: Vec<_> = (0..n).map(|_| car(1, 3310.0, 0.0, 40.0, 0)).collect();
         c.update(1000, Some(0), &v);
         c
+    }
+
+    #[test]
+    fn fast_lane_release_considers_the_trailing_cars_arrival_time() {
+        let mut p = ctl(2, 3);
+        let (s, _) = p.box_of(0);
+        let mut others = [car(3, s, 20.0, 0.0, 0), car(3, (s-43.0).rem_euclid(p.length), 15.0, 15.85, 0)];
+        assert!(p.lane_clear(0, 0, &others));
+        p.set_fast_lane_release_forecast(true);
+        assert!(!p.lane_clear(0, 0, &others));
+        others[1].s = (s-78.0).rem_euclid(p.length);
+        assert!(p.lane_clear(0, 0, &others));
     }
 
     #[test]
