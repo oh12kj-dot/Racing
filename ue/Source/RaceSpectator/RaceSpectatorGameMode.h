@@ -130,6 +130,7 @@ private:
 	double InspectAngle = 0.0;
 	void KeyAuto();
 	void ToggleHelp();
+	void ToggleBoard();
 	void SetDisplayResolution(FIntPoint Size, bool bUpscale4K = false);
 	void SetDisplayWindowMode(EWindowMode::Type Mode);
 	void ReadDisplayPreset();

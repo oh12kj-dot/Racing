@@ -14,6 +14,7 @@ struct FTowerRow
 	FString Interval;
 	FString State; // "", "PIT", "DNF", "FIN"
 	FString Lap;
+	FString SpeedKmh;
 	int32 Car = INDEX_NONE;
 	bool bFocus = false;
 };
@@ -42,6 +43,7 @@ struct FHudModel
 	FIntPoint DisplayRenderSize=FIntPoint::ZeroValue;
 	EWindowMode::Type DisplayMode=EWindowMode::Windowed;
 	bool bUpscaled4K = false;
+	bool bShowBoard = true; // timing tower only
 	bool bShowHelp = false; // controls panel, toggled by the HELP button or H
 	TArray<FLinearColor> CarColors; // per car id: livery body colour (tower swatch); empty = none
 
@@ -59,6 +61,7 @@ struct FHudActions
 	TFunction<void()> NextPass;
 	TFunction<void(int32)> SelectCar; // car id, from a click on a tower row
 	TFunction<void()> ToggleHelp;
+	TFunction<void()> ToggleBoard;
 	TFunction<void(FIntPoint, bool)> DisplayResolution;
 	TFunction<void(EWindowMode::Type)> DisplayWindowMode;
 };

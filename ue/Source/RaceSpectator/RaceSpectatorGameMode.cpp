@@ -1183,6 +1183,7 @@ void ARaceSpectatorGameMode::CreateHud()
 	HudActions->NextPass = [this]() { NextPass(); };
 	HudActions->SelectCar = [this](int32 Car) { SelectCar(Car); };
 	HudActions->ToggleHelp = [this]() { ToggleHelp(); };
+	HudActions->ToggleBoard = [this]() { ToggleBoard(); };
 	HudActions->DisplayResolution = [this](FIntPoint Size, bool bUpscaled) { SetDisplayResolution(Size,bUpscaled); };
 	HudActions->DisplayWindowMode = [this](EWindowMode::Type Mode) { SetDisplayWindowMode(Mode); };
 	SAssignNew(Hud, SRaceHud, HudModel, HudActions).Visibility(EVisibility::Visible);
@@ -1224,6 +1225,7 @@ void ARaceSpectatorGameMode::BindKeys()
 	InputComponent->BindKey(EKeys::F9, IE_Pressed, this, &ARaceSpectatorGameMode::CycleDisplayResolution);
 	InputComponent->BindKey(EKeys::F10, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleDisplayFullscreen);
 	InputComponent->BindKey(EKeys::H, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleHelp);
+	InputComponent->BindKey(EKeys::B, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleBoard);
 	InputComponent->BindKey(EKeys::Zero, IE_Pressed, this, &ARaceSpectatorGameMode::KeyD0);
 	InputComponent->BindKey(EKeys::One, IE_Pressed, this, &ARaceSpectatorGameMode::KeyD1);
 	InputComponent->BindKey(EKeys::Two, IE_Pressed, this, &ARaceSpectatorGameMode::KeyD2);
@@ -1372,6 +1374,16 @@ void ARaceSpectatorGameMode::UpdateHud()
 			R.bFocus = static_cast<int32>(Car) == FocusCar;
 			}
 		}
+	}
+	// Use the shown recording frame, not the live worker or the car being filmed.
+	// This also supplies the speed for finished cars still on their cooling lap.
+	for (int32 I = 0; I < Row; ++I)
+	{
+		FTowerRow& R = M.Rows[I];
+		const SimCarStatus* S = FindStatus(F, static_cast<uint32>(R.Car));
+		R.SpeedKmh = S && S->run_state != SIM_RUN_WITHDRAWN && FMath::IsFinite(S->speed_mps)
+			? FString::Printf(TEXT("%.0f"), 3.6 * FMath::Max(0.0, S->speed_mps))
+			: FString(TEXT("-"));
 	}
 	M.NumRows = Row;
 }
@@ -1566,6 +1578,24 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
                 *Out,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
         }
     }
+	else if (Op == TEXT("boardstate"))
+	{
+		FString Out;
+		if (FParse::Value(FCommandLine::Get(), TEXT("SimAppBoardReport="), Out))
+		{
+			UpdateHud();
+			const int64 I = ShownFrame();
+			FString Line = FString::Printf(TEXT("%s shown=%d rows=%d frame=%lld"), *Arg, HudModel->bShowBoard, HudModel->NumRows, I);
+			for (int32 R = 0; R < HudModel->NumRows && I >= 0; ++R)
+			{
+				const FTowerRow& Row = HudModel->Rows[R];
+				const auto* S = FindStatus(Recording->Get(I), static_cast<uint32>(Row.Car));
+				Line += FString::Printf(TEXT(" %d:%s:%.5f"), Row.Car + 1, *Row.SpeedKmh, S ? S->speed_mps : -1.0);
+			}
+			Line += TEXT("\n");
+			FFileHelper::SaveStringToFile(Line, *Out, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
+		}
+	}
 	else if (Op == TEXT("venueview")) { VenueOverview = Arg; }
     else if (Op == TEXT("gt3fire"))
     {
@@ -3071,6 +3101,11 @@ void ARaceSpectatorGameMode::CycleDisplayResolution()
     for(const auto& Size:DisplayPresets)
         if(Size.X>DisplayPreset.X) { SetDisplayResolution(Size); return; }
     SetDisplayResolution(DisplayPresets[0]);
+}
+
+void ARaceSpectatorGameMode::ToggleBoard()
+{
+	HudModel->bShowBoard = !HudModel->bShowBoard;
 }
 
 void ARaceSpectatorGameMode::ToggleHelp()

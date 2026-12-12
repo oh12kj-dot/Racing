@@ -36,8 +36,8 @@ namespace
 	const FLinearColor FocusColor(1.f, 0.82f, 0.15f, 1.f);
 	const FLinearColor DimColor(0.6f, 0.6f, 0.6f, 1.f);
 
-	// Column widths (px at 1080p): pos, number, gap, interval, state, lap.
-	constexpr float ColW[] = {34.f, 50.f, 92.f, 84.f, 44.f, 34.f};
+	// Column widths (px at 1080p): pos, number, gap, interval, state, lap, km/h.
+	constexpr float ColW[] = {30.f, 43.f, 78.f, 70.f, 40.f, 31.f, 57.f};
 
 	// Keep keyboard input with the game after a click (the buttons are not focusable either).
 	void ReturnFocus()
@@ -60,7 +60,9 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
         .Visibility_Lambda([M=Model]() { return M->bCockpitMouseCaptured ? EVisibility::HitTestInvisible : EVisibility::SelfHitTestInvisible; })
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(24.f, 24.f)
 		[
-			MakeTower()
+			SNew(SBox)
+			.Visibility_Lambda([M=Model]() { return M->bShowBoard ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })
+			[MakeTower()]
 		]
 		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0.f, 28.f)
 		[
@@ -128,20 +130,21 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 				SNew(STextBlock).Font(Font(Size)).Text(Text).ColorAndOpacity(Color)
 			];
 	};
-	auto Titles = [&Cell](const TCHAR* A, const TCHAR* B, const TCHAR* C, const TCHAR* D, const TCHAR* E, const TCHAR* F)
+	auto Titles = [&Cell](const TCHAR* A, const TCHAR* B, const TCHAR* C, const TCHAR* D, const TCHAR* E, const TCHAR* F, const TCHAR* G)
 	{
 		const FSlateColor Dim(DimColor);
 		return SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[0], FText::FromString(A), Dim, false, 9)]
-			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[1], FText::FromString(B), Dim, false, 9)]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(9.f, 0.f, 0.f, 0.f)[Cell(ColW[1], FText::FromString(B), Dim, false, 9)]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[2], FText::FromString(C), Dim, true, 9)]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[3], FText::FromString(D), Dim, true, 9)]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(8.f, 0.f, 0.f, 0.f)[Cell(ColW[4], FText::FromString(E), Dim, false, 9)]
-			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[5], FText::FromString(F), Dim, true, 9)];
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[5], FText::FromString(F), Dim, true, 9)]
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[6], FText::FromString(G), Dim, true, 9)];
 	};
 
 	TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
-	Rows->AddSlot().AutoHeight().Padding(0.f, 2.f)[Titles(TEXT("POS"), TEXT("CAR"), TEXT("GAP"), TEXT("INT"), TEXT(""), TEXT("LAP"))];
+	Rows->AddSlot().AutoHeight().Padding(0.f, 2.f)[Titles(TEXT("POS"), TEXT("CAR"), TEXT("GAP"), TEXT("INT"), TEXT(""), TEXT("LAP"), TEXT("km/h"))];
 	for (int32 I = 0; I < FHudModel::MaxRows; ++I)
 	{
 		auto Field = [M = Model, I](FString FTowerRow::* Member)
@@ -187,6 +190,7 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[3], Field(&FTowerRow::Interval), Color, true, 12)]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(8.f, 0.f, 0.f, 0.f)[Cell(ColW[4], Field(&FTowerRow::State), Color, false, 12)]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[5], Field(&FTowerRow::Lap), Color, true, 12)]
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[6], Field(&FTowerRow::SpeedKmh), Color, true, 12)]
 			]
 		];
 	}
@@ -247,6 +251,11 @@ TSharedRef<SWidget> SRaceHud::MakeBar()
 			return FSlateColor(M->bAtLive ? FLinearColor(0.7f, 0.08f, 0.08f, 1.f) : FLinearColor(0.25f, 0.25f, 0.25f, 1.f));
 		})));
 	Add(MakeButton(TEXT("NEXT PASS"), [A]() { A->NextPass(); }, Plain));
+	Add(MakeButton(TEXT("BOARD [B]"), [A]() { if (A->ToggleBoard) { A->ToggleBoard(); } },
+		TAttribute<FSlateColor>::CreateLambda([M]()
+		{
+			return FSlateColor(M->bShowBoard ? FLinearColor(0.7f, 0.08f, 0.08f, 1.f) : FLinearColor(0.25f, 0.25f, 0.25f, 1.f));
+		})));
 	Add(MakeButton(TEXT("HELP"), [A]() { if (A->ToggleHelp) { A->ToggleHelp(); } },
 		TAttribute<FSlateColor>::CreateLambda([M]()
 		{
@@ -314,6 +323,7 @@ TSharedRef<SWidget> SRaceHud::MakeHelp()
 		{TEXT("L"), TEXT("ライブ（最新）へ")},
 		{TEXT("N"), TEXT("次の抜きへ")},
 		{TEXT("その他"), nullptr},
+		{TEXT("B"), TEXT("順位ボードを表示 / 非表示（速度は km/h）")},
 		{TEXT("H"), TEXT("この説明を開く / 閉じる")},
 		{TEXT("I / R"), TEXT("助手席視点 / 視線を戻す")},
         {TEXT("Tab"), TEXT("助手席視点でマウス操作とカーソルを切り替え")},
