@@ -225,3 +225,54 @@ layer. Keep hard collision bounds and passage independent; re-use
 normal-world onset/exit rollouts and check whole-field stability before
 updating an installed simulator. This note does not certify any new
 control. Separate ordinary FreeAir tire/yaw stability remains open.
+
+### Fixed-window calibrated stage (still no actuation)
+The causal feature fit sees delayed nearby poses, velocities and estimated
+peer decel, plus short own history. Its labels are physical track-tangent
+acceleration from solver states after the current tick. Calibration uses
+only A4+wave seed181 t573–630, 12,909 points, for a bounded sign-constrained
+fit; neither the late pack nor cleaner pass holdouts tune the coefficients.
+The fit builds four alternative rollouts (held vs observed lateral drift,
+0.1 vs 0.3 s reaction). Fits run offline; no driver state writes. We
+reconstruct signed world-frame OBB separation and longitudinal bumper
+clearance using packaged actual model dimensions. Parallel lateral near-
+misses do not by themselves trigger the longitudinal warning. Calibration
+inputs are not shared hidden future commands.
+
+At exact held-out t655.80, world bumper minimum for #18/#9 over the next
+3s is −0.066m, and two hypotheses predict −1.18m with the warning within
+~0.1s of observed crossing; the others predict +6.59m and no warning.
+So earliest usable consensus is unproven. At t654.5 the true minimum is
++4.80m and hypotheses predict +5.47/+8.49m. Over nine t654.5–656.1
+seeds from the same held-out episode, MAE improves 5.39→4.79m front
+and 8.90→6.78m rear compared with the uncalibrated public-profile model.
+Severity and timing are still too uncertain for a controller. Existing
+native #18 has no effective speed reserve at 655.8 and reaches significant
+braking at 656.25; predicting one possible overlap is not a safe schedule.
+The prior public observer has exact 2,688/2,688 common replay rows.
+
+Truncated ±48m archive snapshots leave separate A4/shipped packs and
+some late established passes incomplete; absence of a visible peer is
+not evidence of clearance. A wider read-only independent native seed4
+capture logs ±110/145m to test genuinely clear completed passes. The next
+needed state is per-observation source tick, exact ego perceived pose,
+wide reachable IDs/visibility and mode, declared ego trajectory plus
+public corridor geometry, and independently measured delivered force/
+brake history for *labels only*. Do not read other cars' hidden future
+paths to fill a causal forecast. Propagation fit, lane uncertainty and
+actuated gain can only be qualified on separate scenes.
+
+Independent legacy seed4 has 31,224/31,224 native ABI rows identical,
+seven physically clear completed passes, and one common false warning
+(#15/#18 at t35.9). Investigation: the true rear clearance is already
+6.21m center and growing, whereas measured relative delta was −4.23m.
+The old offline replay anchored that delayed relative delta to true
+current ego station without using the correct delayed ego origin.
+Read-only extra capture (20,184/20,184 exact rows in first 42s) shows the
+actual observation age 21 ticks, .35s. Temporally coherent anchoring and
+short causal dead reckoning, with ±1 tick sensitivity and unchanged
+coefficients/alert, removes that false warning in every branch; three
+other sampled successful pass pairs remain clean. This is a correction
+to the evidence model, not a change to app traffic behavior. Full
+corrected-pass and separate pack recapture are still pending; do not
+assume late braking opportunity improved solely from a pass correction.

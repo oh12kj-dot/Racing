@@ -2092,6 +2092,12 @@ impl Driver {
                     (obs.speed_profile.v_at(s), obs.trajectory.t_at(s), obs.trajectory.heading_offset_at(s))
                 });
                 eprintln!("CLUSTER_PUBLIC {} {} {:?}", obs.sim_tick, obs.ego_id+1, public_profile);
+                if std::env::var_os("RACING_PACKET_SHADOW").is_some() {
+                    eprintln!("CLUSTER_PACKET {} {} s={:.5} t={:.5} v={:.5} yaw={:.5} age={} pdelay={} complete={} fresh={}",
+                        obs.sim_tick,obs.ego_id+1,view.ego_s(),perceived.t,perceived.speed,
+                        wrap_angle(perceived.heading_error+obs.trajectory.heading_offset_at(perceived.s)),
+                        view.snapshot().age_ticks().unwrap_or(0),self.perception.preview_delay_ticks(),view.is_complete(),view_fresh);
+                }
                 for c in view.relative_cars(obs.track).filter(|c|c.ds>=-110.0 && c.ds<=145.0) {
                     eprintln!("CLUSTER_PEER {} {} {} ds={:.3} t={:.3} sd={:.3} td={:.3} yaw={:.3} brake={:.3} hl={:.4} hw={:.4}",
                         obs.sim_tick,obs.ego_id+1,c.id+1,c.ds,c.t,c.s_dot,c.t_dot,c.yaw_rel,pred_ctx.model.decel(c.id),c.half_length,c.half_width);
