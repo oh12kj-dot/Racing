@@ -578,6 +578,7 @@ mod tests {
             box_count: 24,
             box_t: 20.0,
             bay_half_width: 2.5,
+            garage_front_t: None,
             bay_lead_m: 25.0,
             limit_mps: 16.6667,
             cap_mps: 16.0,

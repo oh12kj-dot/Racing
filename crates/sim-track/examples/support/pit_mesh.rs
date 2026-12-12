@@ -72,7 +72,7 @@ pub fn pit_mesh(track: &Track, pit: PitLaneDef, walls: &[BarrierStrip]) -> Vec<S
                 let lo = c - pit.lane_half_width;
                 let hi = c + pit.lane_half_width;
                 let outer = if is_bay {
-                    hi.max(pit.box_t + pit.bay_half_width)
+                    hi.max(pit.apron_outer_t())
                 } else {
                     hi
                 };

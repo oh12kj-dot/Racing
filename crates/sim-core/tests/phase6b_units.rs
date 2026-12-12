@@ -46,6 +46,26 @@ fn u2_overlay_only_when_attached_and_asphalt_and_kerb_win() {
 }
 
 #[test]
+fn garage_apron_matches_shared_pit_asset_without_moving_boxes() {
+    let mut t = track();
+    let def = pit_def();
+    let length = t.length();
+    let front = def.garage_front_t.expect("Aoyama garage apron configured");
+    let old_edge = def.box_t + def.bay_half_width;
+    assert!(front > old_edge);
+    t.attach_pit_lane(def);
+    for box_index in 0..def.box_count {
+        let s = def.box_s(box_index, length);
+        assert_eq!(def.road_center_t(s, length), Some(def.lane_t));
+        assert_eq!(def.left_bound(s, length), Some(old_edge));
+        let apron = TrackCoord::new(s, (front + old_edge) * 0.5);
+        assert_eq!(t.surface_at(apron), SurfaceKind::PitLane);
+        assert_eq!(def.box_class(s, apron.t, s, length), sim_track::BoxClass::Outside);
+        assert_ne!(t.surface_at(TrackCoord::new(s, front + 0.4)), SurfaceKind::PitLane);
+    }
+}
+
+#[test]
 fn u3_derived_line_equals_the_base_off_the_road_and_the_uncapped_profile_is_bitwise() {
     let t = track();
     let p = variant_params(0);

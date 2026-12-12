@@ -117,7 +117,7 @@ fn aoyama_wall_matches_export_leaves_pit_and_racing_line_clear() {
             }
         }
     }
-    assert_eq!(strips.len(), 14);
+    assert_eq!(strips.len(), 18);
     let s = strips.iter().find(|b| b.id == "hairpin_outside").unwrap();
     assert_eq!(s.side, BarrierSide::Right);
     assert_eq!(s.stations.first().unwrap().s, 3300.0);
@@ -284,6 +284,27 @@ fn pit_render_export_and_wall_seams_match_the_source() {
                     assert!((q["vertices"][i][j].as_f64().unwrap() - v).abs() < 1e-7);
                 }
             }
+        }
+    }
+    // The collision layer (not merely the blue visual meshes) must leave
+    // all garage portals open from their working bay. Check five paths per
+    // garage, including those after the s/f seam.
+    let front = pit.garage_front_t.unwrap();
+    for box_index in 0..pit.box_count {
+        let s = pit.box_s(box_index, track.length());
+        for ds in [-3.5, -1.0, 0.0, 1.0, 3.5] {
+            let f = track.ground_frame_at((s + ds).rem_euclid(track.length()));
+            let at = |t| f.position + f.lateral * t + Vec3::Y * 0.6;
+            let sweep = BodySweep {
+                start: at(pit.box_t),
+                end: at(front + 0.3),
+                heading: f.lateral,
+                ..cross(0.0)
+            };
+            assert!(
+                sweep.first_hit(&walls).is_none(),
+                "garage {box_index}, path {ds} obstructed"
+            );
         }
     }
     // At the two openings the divider is absent; along the divider both paths are clear.
