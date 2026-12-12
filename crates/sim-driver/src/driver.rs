@@ -328,6 +328,7 @@ pub struct Driver {
     /// The gap law of the latest update (telemetry): `(h, kind)`, kind 0 the normal following
     /// gap, 1 the Pressure pair gap, 2 the tow gap, 3 raised by the braking-zone floor.
     last_law: (f64, u8),
+    tow_permission: crate::tow_permission::TowPermission,
     /// Overtaking v2 6.36 1c telemetry: (`release_predicted`, `v_X`, mirror pair, lead id).
     last_p_debug: (Option<u32>, f64, bool, Option<u32>),
     /// Telemetry only (`docs/overtaking-inventory.md` Z, ego-bias measurement): the binding
@@ -509,6 +510,7 @@ impl Driver {
             last_bwl: [f64::NAN, f64::INFINITY, 0.0],
             last_v_hard: f64::INFINITY,
             last_law: (0.0, 0),
+            tow_permission: crate::tow_permission::TowPermission::default(),
             last_p_debug: (None, f64::INFINITY, false, None),
             last_limiter: (0, f64::INFINITY, f64::INFINITY),
             attack_commits_enabled: true,
@@ -1126,6 +1128,71 @@ impl Driver {
         }
         if self.pressure.is_none_or(|p| interaction.lead.is_none_or(|l| l.id != p.opponent)) {
             law_kind = 0;
+        }
+        // Independent validation arm; unconfigured packaged behavior is bitwise stock.
+        static TOW_CHECK: std::sync::OnceLock<(bool, Option<(u64,u64)>)> = std::sync::OnceLock::new();
+        let (tow_trial,tow_log)=*TOW_CHECK.get_or_init(|| {
+            let write=std::env::var_os("RACING_EXPERIMENTAL_TOW_PERMISSION").is_some();
+            let log=std::env::var("RACING_TOW_PERMISSION_SHADOW").ok().and_then(|x| {
+                let (a,b)=x.split_once(',')?;Some((a.parse().ok()?,b.parse().ok()?))
+            });
+            (write,log)
+        });
+        if tow_trial || tow_log.is_some() {
+            let p = self.pressure.and_then(|p| interaction.lead.filter(|lead| lead.id==p.opponent));
+            let mut witness=crate::tow_permission::TowWitness {
+                complete:view.is_complete() && view_fresh,front_deficit_m:0.,rear_margin_m:f64::INFINITY,
+                public_decel:false,
+            };
+            let peer=p.filter(|_| self.tow_close && pit_cmd.is_none() && rejoin_cmd.is_none()
+                && retire.is_none() && !any_hazard && !self.yielding.is_active());
+            if let Some(lead)=peer {
+                // Brake profile spans a speed-scaled approach and its likely
+                // dwell point; no isolated sample, absolute station or rank.
+                let v=v_p.max(1.);
+                let aero_brake=a_brake_straight.max(2.);
+                let delay=tau + self.perception.preview_delay_ticks() as f64 * SIM_DT;
+                let look=(v*delay + v*v/(2.*aero_brake)+v*1.15).max(v);
+                let min_speed=(1..=14).map(|j| {
+                    obs.speed_profile.v_at(obs.track.wrap_s(s_p+j as f64*look/14.))
+                }).fold(v,f64::min);
+                let peer_decel=pred_ctx.model.decel(lead.id).max(0.);
+                witness.public_decel=v-min_speed > (2.0_f64).max(v*0.065) || peer_decel>2.8;
+                // Braking difference to a rolling corner pace rather than a
+                // theoretical stationary barrier on every ordinary straight.
+                let floor=min_speed.min(lead.speed).min(v).max(0.);
+                let ego_brake=a_brake.max(2.);
+                let lead_brake=aero_brake.max(peer_decel).max(ego_brake);
+                let ego_roll=(v*v-floor*floor)/(2.*ego_brake);
+                let lead_roll=(lead.speed*lead.speed-floor*floor)/(2.*lead_brake);
+                witness.front_deficit_m=(v*delay+ego_roll-lead_roll).max(0.)-lead.gap;
+                let horizon=(look/v).min(3.6);
+                for c in view.relative_cars(obs.track).filter(|c| c.ds<0.0) {
+                    let closes=(c.s_dot-v).max(0.);
+                    let lane_now=(c.t-perceived.t).abs();
+                    let lane_drift=(c.t+c.t_dot.clamp(-1.4,1.4)*horizon.min(0.65)-perceived.t).abs();
+                    let (hl,hw)=crate::traffic_gate::projected_half_extents(c.half_length,c.half_width,c.yaw_rel);
+                    if lane_now.min(lane_drift)<obs.ego_half_width+hw+0.20 {
+                        let bumper=-c.ds-hl-obs.ego_half_length;
+                        let effective=bumper-closes*horizon-0.5*horizon*horizon;
+                        witness.rear_margin_m=witness.rear_margin_m.min(effective);
+                    }
+                }
+            }
+            let mut track_h=law.h;
+            if peer.is_some() && matches!(law_kind,1|2|3) {
+                track_h=self.tow_permission.step(peer.map(|l|l.id),law.h,time_gap(&self.model),v_p,SIM_DT,witness);
+            } else {
+                self.tow_permission.step(None,law.h,law.h,v_p,SIM_DT,witness);
+            }
+            if tow_log.is_some_and(|(a,b)|(a..=b).contains(&obs.sim_tick)) && obs.sim_tick%6==0 {
+                if let Some(l)=peer {
+                    eprintln!("TOW_PERMISSION {} {} {} kind={} old={:.4} proposed={:.4} gap={:.3} deficit={:.3} rear={:.3} brake={} complete={} cap={:.3}",
+                        obs.sim_tick,obs.ego_id+1,l.id+1,law_kind,law.h,track_h,l.gap,witness.front_deficit_m,
+                        witness.rear_margin_m,witness.public_decel,witness.complete,interaction.v_safe);
+                }
+            }
+            if tow_trial {law.h=track_h;}
         }
         self.last_law = (law.h, law_kind);
 
