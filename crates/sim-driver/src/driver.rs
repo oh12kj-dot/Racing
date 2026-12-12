@@ -270,6 +270,7 @@ pub struct Driver {
     /// Phase 5 engagement belief (attacker Assess/Pressure). Inert (no output, no
     /// state touched) unless the driver is Following a lead.
     engagement: EngagementMachine,
+    recovery_lane: Option<RecoveryLane>,
     green_prep: crate::green_preparation::GreenPreparation,
     /// The Pressure request of the previous tick (applied to the next tick's gap law).
     pressure: Option<Pressure>,
@@ -480,6 +481,7 @@ impl Driver {
             perception,
             snapshots: SnapshotBuffer::new(preview_delay),
             yielding: YieldMachine::new(),
+            recovery_lane: None,
             green_prep: crate::green_preparation::GreenPreparation::new(),
             engagement: {
                 let mut e = EngagementMachine::new();
@@ -849,6 +851,7 @@ impl Driver {
                         tick: obs.sim_tick,
                         grip: self.last_grip.map(|g| g.g_plan),
                         perceived: &perceived,
+                        tactile: &stabilise,
                         track: obs.track,
                         corridor: obs.corridor,
                         trajectory: obs.trajectory,
@@ -867,6 +870,19 @@ impl Driver {
                 )
             })
             .flatten();
+        if self.rejoin.take_lane_handoff() {
+            self.recovery_lane=Some(RecoveryLane{
+                start:obs.sim_tick,t:stabilise.t,v:stabilise.speed.max(0.),quiet:0,
+            });
+            let s=obs.track.wrap_s(stabilise.s);
+            self.planner.anchor_recovered_lane(obs.track,obs.trajectory,obs.corridor,s,stabilise.t);
+            if std::env::var_os("RACING_SLOW_WEAVE_TRACE").is_some() {
+                eprintln!("REJOIN_HANDOFF_BEGIN {} {} {:.3} {:.3}",obs.sim_tick,obs.ego_id+1,s,stabilise.t);
+            }
+        } else if rejoin_cmd.is_some() || pit_cmd.is_some() || retire.is_some() {
+            self.recovery_lane=None;
+            self.planner.cancel_recovered_lane();
+        }
         // The low-speed pass by eye (A1.3). The retiring car does not pass anything.
         // REJOIN owns the steering and the car's state when it is active (A3.5): the pass ends and
         // gives no command, no cap and no aim.
@@ -1406,6 +1422,49 @@ impl Driver {
             (PathOwner::Scenario, Some(d)) => (d, PathOwner::Defence),
             _ => (target_offset, target_owner),
         };
+        let mut handoff_cap=None;
+        let (target_offset,target_owner)=if let Some(mut hold)=self.recovery_lane {
+            let t_ref=obs.trajectory.t_at(s_p);
+            let (lo,hi)=obs.corridor.limit_bounds(s_p);
+            let hold_t=sim_math::clamp(hold.t,lo+obs.ego_half_width+0.35,hi-obs.ego_half_width-0.35);
+            let target_t=t_ref+target_offset;
+            let age=obs.sim_tick.saturating_sub(hold.start);
+            // Do not postpone an explicit collision-avoidance path. Other requests
+            // (including an alternate BlueFlag lane) retain their speed treatment
+            // but must wait for a physically available lateral gap.
+            if target_owner==PathOwner::Avoidance || !stabilise.within_limits {
+                self.recovery_lane=None;
+                self.planner.release_recovered_lane(obs.track,s_p,target_offset,v_p,self.model.reaction_time,envelope);
+                (target_offset,target_owner)
+            } else {
+                let safe=view.is_complete() && recovery_merge_clear(
+                    &view,obs.track,stabilise.t,hold_t,target_t,v_p,
+                    obs.ego_half_length,obs.ego_half_width,
+                );
+                hold.quiet=if safe {hold.quiet.saturating_add(1)}else{0};
+                if age>=75 && hold.quiet>=24 {
+                    self.recovery_lane=None;
+                    self.planner.release_recovered_lane(obs.track,s_p,target_offset,v_p,self.model.reaction_time,envelope);
+                    if std::env::var_os("RACING_SLOW_WEAVE_TRACE").is_some() {
+                        eprintln!("REJOIN_HANDOFF_END {} {} {:.3} {:.3}",obs.sim_tick,obs.ego_id+1,s_p,target_t);
+                    }
+                    (target_offset,target_owner)
+                } else {
+                    // Normal interaction/yellow/pit caps remain minima; this is
+                    // only an upper pace during the first return to normal tyres.
+                    handoff_cap=Some((hold.v+age as f64/60.*3.6).min(28.));
+                    self.recovery_lane=Some(hold);
+                    if obs.sim_tick%12==0 && std::env::var_os("RACING_SLOW_WEAVE_TRACE").is_some() {
+                        let s2=obs.track.wrap_s(s_p+25.);
+                        let ref_t=obs.trajectory.t_at(s2);
+                        let actual_aim=ref_t+self.planner.lateral_path().map_or(0.,|(_,p)|p.dt(obs.track,s2));
+                        eprintln!("HOLD_AIM {} {} {:.3} {:.3} {:.3} {:.3} {:.3} clear={safe}",
+                            obs.sim_tick,obs.ego_id+1,s_p,stabilise.t,hold_t,ref_t,actual_aim);
+                    }
+                    (hold_t-t_ref,PathOwner::SideClearance)
+                }
+            }
+        }else{(target_offset,target_owner)};
         // Side clearance (Phase 5 P5-A1, audit N6): whoever owns the lateral target, it keeps
         // the side clearance to every car in longitudinal overlap, on the side the ego is on.
         // Only the target is clamped (the Planner enters it through an OffsetPath); without an
@@ -1652,6 +1711,7 @@ impl Driver {
         .flatten()
         .reduce(f64::min);
         let speed_cap = green_prep.and_then(|p|p.speed).map_or(speed_cap, |v| Some(speed_cap.map_or(v, |c| c.min(v))));
+        let speed_cap=handoff_cap.map_or(speed_cap,|v|Some(speed_cap.map_or(v,|c|c.min(v))));
         self.planner.set_speed_cap(match pit_cap {
             Some(p) => Some(speed_cap.map_or(p, |c| c.min(p))),
             None => speed_cap,
@@ -1934,6 +1994,21 @@ impl Driver {
         let mut input = input;
         if let Some(cap) = self.throttle_cap_for_tests {
             input.throttle = input.throttle.min(cap);
+        }
+        if obs.sim_tick % 12 == 0 && truth.speed < 20.0 {
+            static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            if *TRACE.get_or_init(|| std::env::var_os("RACING_SLOW_WEAVE_TRACE").is_some()) {
+                let status=self.engagement.status();
+                let yaw=wrap_angle(truth.heading_error + obs.trajectory.heading_offset_at(obs.coord.s));
+                eprintln!("WEAVE {} {} {} {:.3} {:.3} {:.3} {:.4} {:.4} {:.4} {:.3} {:.3} pit={:?} pit_cap={:.2} rejoin={} re_age={} rw={} retire={} eye={} flags={} yellow={} cap={:.2} queue={:.2} release={} peer={:?} path={:?}",
+                    obs.sim_tick, obs.ego_id+1, obs.laps_completed.get(obs.ego_id as usize).copied().unwrap_or(0),
+                    obs.coord.s,obs.coord.t,truth.speed,yaw,truth.yaw_rate,input.steer,input.throttle,input.brake,
+                    self.pit.phase(),pit_cap.unwrap_or(f64::NAN),
+                    rejoin_cmd.is_some(),self.rejoin_status().1,truth.within_limits,retire.is_some(),eye_cmd.is_some(),
+                    flagged(obs.track_hazards,obs.ego_id),near_hazard.is_some_and(|h| h.yellow),interaction.v_safe,queue_cap.unwrap_or(f64::NAN),
+                    status.return_decision,status.decision_opponent.map(|x|x+1),
+                    self.planner.lateral_path().map(|(owner,_)|owner));
+            }
         }
         self.last_input = input;
         input
@@ -3288,6 +3363,25 @@ mod corner_mistake_switch_tests {
     }
 }
 
+#[derive(Clone, Copy)]
+struct RecoveryLane {start:u64,t:f64,v:f64,quiet:u8}
+
+/// A short simultaneous occupancy check before surfacing an ordinary lane target.
+#[allow(clippy::too_many_arguments)]
+fn recovery_merge_clear(view:&TrafficView, track:&sim_track::Track, current:f64, hold:f64,target:f64,
+                        speed:f64, hl:f64,hw:f64)->bool {
+    let low=current.min(hold).min(target);
+    let high=current.max(hold).max(target);
+    !view.relative_cars(track).filter(|c|c.ds.abs()<145.0).any(|c| {
+        let (cl,cw)=crate::traffic_gate::projected_half_extents(c.half_length,c.half_width,c.yaw_rel);
+        [0.0,0.35,0.70,1.05,1.40,1.75,2.10].into_iter().any(|u:f64| {
+            let s=c.ds+(c.s_dot-speed)*u; let t=c.t+c.t_dot*u;
+            let m=hw+cw+0.8+0.45*u*u;
+            s.abs()<hl+cl+4.0+u*u && (low-m..=high+m).contains(&t)
+        })
+    })
+}
+
 /// APP1 fix S4: the following time gap is 0 for this long [s] after the first update.
 /// APP1 fix S10: the beside gate of a start-lane merge: `true` when no car (on the line or not)
 /// overlaps the absolute span `(lo, hi)` the merge sweeps, padded by both half widths and the
@@ -3534,5 +3628,26 @@ mod start_yield_tests {
     #[test]
     fn y1_departing_car_is_not_yielded_to() {
         assert!(start_yield(-2.0, 40.0, 2.3, 1.0, [moving(0, 8.0, 2.0, 1.0)].into_iter(), |_| -4.0, Some(0.0)).is_none());
+    }
+}
+
+#[cfg(test)]
+mod recovery_handoff_tests {
+    use super::*;
+    use crate::{perception::NeighbourTruth, snapshot::SnapshotBuffer, traffic_view::TrafficNoise};
+
+    #[test]
+    fn a_quick_car_in_the_other_lane_prevents_the_recovery_cross() {
+        let track=sim_track::load_track(concat!(env!("CARGO_MANIFEST_DIR"),
+            "/../../assets/tracks/aoyama_ring.track.json")).unwrap();
+        // Actual seed4 V1 moment just before the #14/#15 contact.
+        let behind=NeighbourTruth{withdrawn:false,id:1,s:869.9,t:-5.8,speed:35.0,s_dot:35.0,
+            t_dot:0.0,yaw_rel:0.035,half_length:2.35,half_width:1.0};
+        let mut records=SnapshotBuffer::new(0);
+        records.push(1,0,2,&[behind]);
+        let mut rng=sim_math::Rng::from_seed(11);
+        let v=TrafficNoise::new([0.;5]).perceive(&records.snapshot(1),892.9,&track,&mut rng);
+        assert!(!recovery_merge_clear(&v,&track,-0.50,-0.50,-5.2,11.8,2.35,1.0));
+        assert!(recovery_merge_clear(&v,&track,-0.50,-0.50,0.70,11.8,2.35,1.0));
     }
 }

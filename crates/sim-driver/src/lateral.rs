@@ -278,6 +278,27 @@ impl LanePath {
             && track.signed_delta_s(0.0, track.wrap_s(s)) < AOYAMA_PAIRED_TURN_EXIT_S
     }
 
+    /// Recovery holds an absolute track-frame lane, not a constant offset
+    /// from a reference racing line that may sweep the full road.
+    pub(crate) fn hold_absolute(
+        track: &Track, trajectory: &Trajectory, corridor: &Corridor,
+        s0: f64, t_lane: f64, half_width: f64,
+    ) -> Self {
+        let mut samples=[0.;LANE_SAMPLES];
+        let mut gs=[0.;LANE_SAMPLES];
+        for k in 0..LANE_SAMPLES {
+            let s=track.wrap_s(s0+k as f64*LANE_DS_M);
+            let t_ref=trajectory.t_at(s);
+            let (r,l)=corridor.limit_bounds(s);
+            let lo=r+half_width+LANE_MARGIN_M;
+            let hi=l-half_width-LANE_MARGIN_M;
+            let lane=if lo<=hi {t_lane.clamp(lo,hi)}else{(lo+hi)*0.5};
+            samples[k]=t_ref;
+            gs[k]=lane-t_ref;
+        }
+        Self{s0,t_lane,length:track.length(),lapped:false,paired_start:false,samples,gs,merge:None}
+    }
+
     /// Distance from the lane start [m]: unwrapped over a lap with `lapped`, never negative (before
     /// `lapped`, raw x > 0.9 lap reads as behind the slot; the planner sets `lapped` at 0.75 lap of
     /// travel, so a look-ahead point never wraps to 0 — audit F1).
@@ -1991,6 +2012,27 @@ mod tests {
         // Beyond the window the offset holds its last value.
         let far = fx.track.wrap_s(s0 + 2100.0);
         assert_eq!(la.dt1(&fx.track, far), 0.0);
+    }
+
+    #[test]
+    fn t_recovered_lane_does_not_follow_nominal_lateral_sweep() {
+        let fx = Fx::new();
+        let s0 = 930.0;
+        let t_lane = 0.3;
+        let lp = LanePath::hold_absolute(&fx.track, &fx.trajectory, &fx.corridor, s0, t_lane, 1.0);
+        let path = LateralPath::Lane(lp);
+        let mut lo = f64::INFINITY;
+        let mut hi = f64::NEG_INFINITY;
+        for k in 0..=30 {
+            let s = s0 + 5.0 * k as f64;
+            let t_ref = fx.trajectory.t_at(s);
+            let (right, left) = fx.corridor.limit_bounds(s);
+            let expected = t_lane.clamp(right + 1.0 + LANE_MARGIN_M, left - 1.0 - LANE_MARGIN_M);
+            assert!((t_ref + path.dt(&fx.track, s) - expected).abs() < 1e-8, "station {s}");
+            lo = lo.min(t_ref);
+            hi = hi.max(t_ref);
+        }
+        assert!(hi - lo > 1.0, "fixture must include a lateral reference sweep");
     }
 
     /// APP1 S5: a merge eases from the lane onto the target offset, continuous in value and
