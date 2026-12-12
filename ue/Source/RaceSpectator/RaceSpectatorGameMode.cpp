@@ -3831,7 +3831,7 @@ void ARaceSpectatorGameMode::SetCockpitLook(bool bEnabled)
     bCockpit=bEnabled;
     HudModel->bCockpitLook=bEnabled;
     ResetCockpitLook();
-    SetCockpitMouseCapture(bEnabled && !HudModel->bShowHelp && !SettingsPanel && !bCabinHudReleased);
+    SetCockpitMouseCapture(bEnabled && !SettingsPanel && (!bShowRaceHud || (!HudModel->bShowHelp && !bCabinHudReleased)));
 }
 void ARaceSpectatorGameMode::CabinMouseX(float)
 {
@@ -3878,8 +3878,11 @@ void ARaceSpectatorGameMode::ToggleRaceHud()
 {
     if (StartMenu || SettingsPanel) return;
     bShowRaceHud = !bShowRaceHud;
-    bCabinHudReleased = bShowRaceHud;
-    if (bCockpit && !bInspect && VenueOverview.IsEmpty()) SetCockpitMouseCapture(!bShowRaceHud);
+    if (bCockpit && !bInspect && VenueOverview.IsEmpty())
+    {
+        bCabinHudReleased = bShowRaceHud;
+        SetCockpitMouseCapture(!bShowRaceHud);
+    }
     HudModel->bShowRaceHud = bShowRaceHud;
     HudModel->bShowBoard = bShowRaceHud && bShowRaceInfo;
     HudModel->bShowControls = PlaybackBarVisible();
