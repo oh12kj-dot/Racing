@@ -1181,9 +1181,9 @@ impl Driver {
             }
             let mut track_h=law.h;
             if peer.is_some() && matches!(law_kind,1|2|3) {
-                track_h=self.tow_permission.step(peer.map(|l|l.id),law.h,time_gap(&self.model),v_p,SIM_DT,witness);
+                track_h=self.tow_permission.step(peer.map(|l|l.id),law.h,time_gap(&self.model),v_p,SIM_DT,law_kind==2,witness);
             } else {
-                self.tow_permission.step(None,law.h,law.h,v_p,SIM_DT,witness);
+                self.tow_permission.step(None,law.h,law.h,v_p,SIM_DT,false,witness);
             }
             if tow_log.is_some_and(|(a,b)|(a..=b).contains(&obs.sim_tick)) && obs.sim_tick%6==0 {
                 if let Some(l)=peer {
