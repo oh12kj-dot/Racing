@@ -1804,8 +1804,9 @@ void ARaceSpectatorGameMode::UpdateBroadcastHud(FHudModel& M, int64 Frame, const
     // A pit-lane arc separation is not a timing-loop gap. Close, overlapping cars need no false tenth.
     const auto* Ahead = D >= 0.0 ? A : B;
     const auto* Behind = D >= 0.0 ? B : A;
-    const double Gap = !bPit && Metres >= 5.0
-        && static_cast<double>(Frame) / SimFrameHz >= 8.0
+    const auto* GridAhead = !bPit && Metres >= 5.0 ? FindStatus(Recording->Get(0), Ahead->car) : nullptr;
+    // Exclude TimeBehind's legacy estimate when the leading car started past this point.
+    const double Gap = GridAhead && !AtOrPast(*GridAhead, *Behind)
         ? TimeBehind(Frame, Ahead->car, *Behind) : -1.0;
     M.StoryMetric = FMath::IsFinite(Gap) && Gap >= 0.0
         ? FString::Printf(TEXT("%.1f s TIMING GAP  |  %.0f m ALONG TRACK"), Gap, Metres)
