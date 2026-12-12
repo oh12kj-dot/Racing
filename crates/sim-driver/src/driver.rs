@@ -1042,6 +1042,45 @@ impl Driver {
                     }
                 }
             }
+            static LEAD_SHADOW: std::sync::OnceLock<Option<(u64,u64)>>=std::sync::OnceLock::new();
+            if let Some((lo,hi))=*LEAD_SHADOW.get_or_init(|| {
+                let x=std::env::var("RACING_LEAD_SHADOW").ok()?;
+                let (a,b)=x.split_once(',')?;Some((a.parse().ok()?,b.parse().ok()?))
+            }) {
+                if (lo..=hi).contains(&obs.sim_tick) && obs.sim_tick%3==0 {
+                    let line_t=|s|obs.trajectory.t_at(s);
+                    let ctx=PathCtx {track:obs.track,ego_s:perceived.s,ego_t:perceived.t,ego_speed:v_p,
+                        ego_half_length:obs.ego_half_length,ego_half_width:obs.ego_half_width,
+                        planned_t:&planned_t,line_t:&line_t,transition_len:&transition_len,release_predicted};
+                    for c in view.relative_cars(obs.track).filter(|c|c.ds>0.0 && c.ds<110.0) {
+                        let lane=ctx.relation(&c);
+                        if !lane.0 && !lane.1 {continue;}
+                        let g0=ctx.bumper_gap(&c);
+                        let (car,g)=gap_fix.apply(&ctx,&c,v_p,g0);
+                        let pair=pair_req.as_ref().filter(|q|q.opp_id==car.id).map(|q|q.expect);
+                        let model_decel=pred_ctx.model.decel(c.id);
+                        if model_decel<4.0 {continue;}
+                        use crate::predictive as pr;
+                        let mode=pair.map_or(pr::LeadMode::Normal,|q|pr::LeadMode::Mirror{k_b:q.k_b});
+                        let speed=pr::expected_bound(&pred_ctx,obs.track,perceived.s,&car,g,a_brake,tau,pair);
+                        let x=pr::lead_trajectory_braking(&pred_ctx,obs.track,obs.track.wrap_s(perceived.s+car.ds),
+                            car.s_dot,pred_ctx.model.pace(c.id),mode,model_decel);
+                        let min_gap=pr::min_predicted_gap(&pred_ctx,obs.track,perceived.s,&x,g,a_brake,tau,v_p,0);
+                        let mut alternate=[0.0;pr::PREDICT_STEPS+1];
+                        let dec=model_decel.min(18.);
+                        for n in 1..=pr::PREDICT_STEPS{
+                            let t=(n-1) as f64*pr::PREDICT_STEP_S;
+                            alternate[n]=alternate[n-1]+(car.s_dot-dec*t).max(0.)*pr::PREDICT_STEP_S;
+                        }
+                        let alt=pr::expected_bound_xc(&pred_ctx,obs.track,perceived.s,&alternate,g,a_brake,tau,1.);
+                        eprintln!("LEAD_SHADOW {} {} {} {:?} raw={:.3} corrected={:.3} g={:.3} v={:.3}/{:.3} decel={:.3} tau={:.3} ego_brake={:.3} pace={:.3} model_safe={:.3} sustained_safe={:.3} min_gap={:.3} x={:?} alt_x={:?} anomalous={} pair={}",
+                            obs.sim_tick,obs.ego_id+1,c.id+1,lane,c.ds,car.ds,g,v_p,car.s_dot,model_decel,tau,a_brake,
+                            pred_ctx.model.pace(c.id),speed,alt,min_gap,[x[5],x[10],x[15],x[20],x[30]],
+                            [alternate[5],alternate[10],alternate[15],alternate[20],alternate[30]],
+                            pred_ctx.model.is_anomalous(c.id),pair.is_some());
+                    }
+                }
+            }
             assess_with_fix(
                 without_waived(view.relative_cars(obs.track), own_waiver).filter(|c| {
                     bypass_id != Some(c.id)

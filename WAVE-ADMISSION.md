@@ -339,3 +339,28 @@ signal, **not a certificate** of full legal/controlled exit, road
 surface traction, branch persistence or steady terminal gap. No
 actuation trial follows until those and seven actual negatives are
 proven for a generic reachable trajectory, not a forced lane shift.
+
+Smooth longitudinal stress variants: with 0.20s ramp to measured maximum
+t656.70's +1.66m stress margin becomes −2.31m front; allowing 8%
+traction uncertainty and 0.35s ramp produces −9.79m. At 656.65 a 0.20s
+ramp can still protect the front +3.01m but a causally reachable #16
+behind (about 54m center, visible in the wider packet) can overlap in
+the held-pace rear branch. A preliminary soft initial 3m/s² / 0.3s
+before a harder ramp gives −7.15m at 656.65 with the impulse branch.
+This is a bounded reachable rear hazard, not a claim that incoming #16
+will remain at pace. The read-only same-lane sustained-decel screen
+returns clear through 656.70, only uncertain from 656.75, and never
+triggers on 147 observed lead-in snapshots of the seven real clean
+pass pairs (136 already behind and 11 unsupported by same-lane hard
+decel). This does not qualify a longitudinal actuator.
+
+Native cap source audit design: give the exact same perceived pair,
+corrected bumper, actual `tau` and production `expected_bound` a read-only
+shadow contrasting its ordinary lead path with a sustained-deceleration
+alternative. Record same-path gate, anomaly/pair status, native min-gap,
+the two realized forecast-distance arrays and the two bounds. Production
+lead model retains observed decel for 1s, after which it can drive under
+the public profile; production ego feasibility assumes full deliverable
+braking after reaction delay and allows a 1m predicted gap. Separate
+alternatives distinguish that optimism from a missing path relation, but
+none of the full-roster smooth-forward actions have qualified as above.

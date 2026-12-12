@@ -46,7 +46,7 @@ def band_eval(ego, t, trials, variant):
        physical=max(5.,old[5])
        along_lat_budget=variant['a_lateral']
        # Keep combined demand inside the simple instrumented brake envelope.
-       ego_dec=physical*math.sqrt(max(0.,1.-(along_lat_budget/16.)**2))
+       ego_dec=physical*math.sqrt(max(0.,1.-(along_lat_budget/16.)**2))*variant.get('traction',1.)
        worst=1e8; leave=None; road=1e8; close=1e8; who=None
        for j in range(151):
           time=j*.02
@@ -57,7 +57,7 @@ def band_eval(ego, t, trials, variant):
           switch=phase**3*(10.+phase*(-15.+6.*phase))*variant['move']
           # Crossing measured envelope needs both body width and yaw margin.
           d_lat=30.*phase**2*(1.-phase)**2*variant['move']/variant['duration']
-          if variant['move'] and j%5==0:
+          if j%5==0:
              # Note center separation from matched initial observation rather
              # than from a hypothetical bumper reference.
              clear,sep,id=geometry(old,dict(peer_brake=pd,drift=dr),pos,v,time,old[1]+switch,
@@ -68,22 +68,36 @@ def band_eval(ego, t, trials, variant):
           if lane_clear and leave is None:leave=time
           if not lane_clear:worst=min(worst,lead-pos+g)
           pos+=v*.02; lead+=now*.02
-          if time>=lag:v=max(0.,v-ego_dec*.02)
+          if time>=lag:
+             ramp=max(.02,variant.get('ramp',.02))
+             begin=time-lag
+             soft=variant.get('soft',0.)
+             if soft and begin<variant.get('soft_span',.3):
+                 demand=min(ego_dec,soft)*min(1.,(begin+.02)/ramp)
+             elif soft:
+                 slope=min(1.,(begin-variant['soft_span']+.02)/ramp)
+                 demand=min(ego_dec,soft)+(ego_dec-min(ego_dec,soft))*slope
+             else:
+                 demand=ego_dec*min(1.,(begin+.02)/ramp)
+             v=max(0.,v-demand*.02)
           now=max(0.,now-dec*.02)
        estimates.append((round(worst,2),leave,round(road,2),round(close,2),who,imp))
     return g,estimates
 native,view=load('pack-packets.txt');meta=packets('pack-packets.txt')
 trials=list(product((9.,13.,17.),(.10,.25,.30),(0.,4.),(0.,6.,15.),(0.,1.)))
-for t in (655.8,656.,656.3,656.5,656.7,656.9,657.,657.1,657.2,657.5):
- k=round((t+2)*60)
- if k not in native:continue
- one=band_eval(13,t,trials,dict(a_lateral=0.,move=0.,duration=2.))
- two=band_eval(13,t,trials,dict(a_lateral=4.1,move=2.7,duration=2.))
- if not one or not two:continue
- def out(z):
-    groups=[[x for x in z[1] if x[-1]==v] for v in (0,4)]
-    result=[]
-    for f in groups:
-       result.append((min(x[0] for x in f),min(x[2] for x in f),min(x[3] for x in f),sorted({x[4] for x in f if x[3]<0.})))
-    return result
- print(t,round(one[0],2),out(one),out(two))
+if __name__=='__main__':
+ for t in (655.8,656.,656.3,656.5,656.6,656.65,656.7,656.75,656.9,657.0,657.2,657.5):
+   k=round((t+2)*60)
+   if k not in native or 18 not in view[k,13]:continue
+   b=round(view[k,13][18][4],2)
+   def out(z):
+      groups=[[x for x in z[1] if x[-1]==v] for v in (0,4)]
+      return [(round(float(min(x[0] for x in f)),2),min(x[2] for x in f),float(min(x[3] for x in f)),sorted({x[4] for x in f if x[3]<0.})) for f in groups]
+   specs=[
+       dict(a_lateral=0.,move=0.,duration=2.),
+       dict(a_lateral=0.,move=0.,duration=2.,ramp=.20),
+       dict(a_lateral=0.,move=0.,duration=2.,ramp=.35,traction=.92),
+       dict(a_lateral=0.,move=0.,duration=2.,soft=3.,soft_span=.3,ramp=.20),
+       dict(a_lateral=4.1,move=2.7,duration=2.),
+   ]
+   print(t,'seen decel',b,[out(band_eval(13,t,trials,x))for x in specs])
