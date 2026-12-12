@@ -6,13 +6,14 @@ class UAudioComponent;
 class USoundWaveProcedural;
 class FSimRecording;
 struct FTrackGeometry;
+struct SimPassEvent;
 
 class FRaceAudio
 {
 public:
     void Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles);
     void Update(const FSimRecording& Rec,double Time,double Dt,double Speed,bool bRunning,
-        const FTransform& Listener,int32 CabinCar,int64 FinishFrame,bool bBroadcast);
+        const FTransform& Listener,int32 CabinCar,int64 FinishFrame,bool bBroadcast,uint32 RaceLaps,TConstArrayView<SimPassEvent> Passes);
     void Discontinuity();
     void ToggleMute();
     void ToggleRadio();
@@ -44,11 +45,18 @@ private:
     float Sample(const TArray<float>& Wave,float Phase) const;
     float Noise();
     void LoadMono(const FString& File,TArray<float>& Out);
-    enum class ECall : uint8 { Box, ServiceDone, StoppedAhead, Retired, RaceGreen, LeadChange, RaceFinish, Count };
+    enum class ECall : uint8
+    {
+        Box, ServiceDone, StoppedAhead, Retired, RaceGreen, LeadChange, RaceFinish,
+        RadioGreen, RadioAlongside, RadioClear, RadioLane, RadioRejoin, RadioPassed, RadioLost, RadioFlag,
+        CastFormat5, CastFormat8, CastPitWindow, CastPitEntry, CastPass, CastLeadPressure, CastPackBattle,
+        CastLeadClear, CastFinalLap, CastLeadPit, CastClosing, RadioClosing, Count
+    };
     enum class ESpeech : uint8 { Off, Radio, Broadcast };
     void ResetSpeech();
-    void PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car);
-    void DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int64 Finish,int32 Cabin);
+    bool PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int32 RepeatSec=0);
+    void DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int64 Finish,int32 Cabin,
+        uint32 RaceLaps,TConstArrayView<SimPassEvent> Passes);
     void Dispatch(const FSimRecording& Rec,int64 From,int64 To,int64 Finish,int32 Cabin);
     const FTrackGeometry* Geometry=nullptr;
     TMap<FIntPoint,TArray<int32>> Cells;
@@ -57,12 +65,21 @@ private:
     TWeakObjectPtr<USoundWaveProcedural> Stream;
     TArray<float> Sine, Soft[5][3], Hard[5][3], PA[2], EngineTexture[5];
     TArray<float> Clips[static_cast<int32>(ECall::Count)];
+    float SpeechRms[static_cast<int32>(ECall::Count)]={};
     ESpeech Speech=ESpeech::Off;
     int32 SpeechCar=INDEX_NONE, Clip=INDEX_NONE, ClipIndex=0, ClipPriority=0;
+    int32 SquelchTailClip=INDEX_NONE, SquelchTailIndex=0;
     int32 StableLeader=INDEX_NONE, CandidateLeader=INDEX_NONE, Hazard=INDEX_NONE, AnnouncedHazard=INDEX_NONE;
     int64 LeaderSince=0, HazardSince=0, LastCall=-3600;
+    int64 LastKind[static_cast<int32>(ECall::Count)]={};
+    int32 Alongside=INDEX_NONE, Clearing=INDEX_NONE, ClosingOn=INDEX_NONE;
+    int64 AlongsideSince=0, ClearanceSince=0, ClosingSince=0;
+    int32 TrackedLeader=INDEX_NONE, TrackedSecond=INDEX_NONE;
+    double TrackedGap=0.;
+    int64 GapSince=0;
+    bool bCalledAlongside=false, bMentionedFormat=false, bMentionedPitWindow=false, bMentionedFinal=false, bRadioFinished=false;
     int64 RadioSamples=0, CommentarySamples=0;
-    float SpeechDuck=0.f;
+    float SpeechDuck=0.f, BroadcastBedPower=0.f;
     bool bRadioEnabled=true, bCommentaryEnabled=true;
     static constexpr int32 ReflectionSize=2048;
     float RefL[ReflectionSize]={}, RefR[ReflectionSize]={};

@@ -1,0 +1,15 @@
+# Race Spectator English speech
+
+The simulator selects short, original clips from race telemetry. It never sends race state to a server. The four voices are synthetic and are not impersonations. Team and driver use independent transmit bursts before and after every turn. Broadcast presenter and analyst stay on a separate dry mix.
+
+## Bake or stage the voice bank
+
+1. Install Python 3.10+, FFmpeg, and `kokoro-onnx==0.5.0` in an isolated Python environment.
+2. Download the official [Kokoro ONNX model assets](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.1): use `kokoro-v1.0.onnx` as `kokoro-fp32.onnx` and `voices-v1.0.bin` as `voices.bin` in a local model folder. The FP32 model works with the Windows ONNX CPU provider. Model/voice weights are for the build machine, not part of the shipped app.
+3. Run `python tools/ue_build/render_race_speech.py --model-dir C:/path/to/models --out build/race-speech-generated`. Package normally, or set `RACE_SPEECH_ASSETS` to the full path to the generated WAV and manifest folder. If `RACE_SPEECH_MODEL_DIR` is set, the packaging script can instead render to its own working folder. The game uses the fixed 48 kHz PCM voices and has no Python or inference runtime requirement.
+4. Test automatic camera and passenger camera at 1x with their independent K/J switches. Seek should not backfill lines; fast playback and pause should not emit speech.
+
+## Trigger scope
+
+- Auto camera: start and finish, lead change, entering the pit window, front runners pitting, a recorded clean pass, a visible fight, sustained gain by second place, lead gap, final lap; format-specific early analysis in 5- and 8-lap races.
+- Passenger radio: boxing, pit speed line, service, pit exit, nearby traffic, confirmed pass/gain/loss, clear, approaching a car, a stopped car ahead, retirement, own flag. Car swaps reset the channel. No invented caution flag, damage diagnosis, instructions to change position, or continuously generated spoken embellishment.

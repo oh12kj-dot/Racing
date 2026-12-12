@@ -84,14 +84,17 @@ if(Get-Command ffmpeg -ErrorAction SilentlyContinue){
         foreach($Name in "green.wav","finish.wav"){Copy-Item -LiteralPath (Join-Path $PA $Name) -Destination $Dst -Force}
     } catch { Write-Warning "Race PA voice unavailable; runtime will use the event chime. $_" }
 }
-# Use locally generated original lines, not voice clips ripped from real races.
-if(Get-Command ffmpeg -ErrorAction SilentlyContinue){
-    $VoiceDir=Join-Path $Repo 'build\race-voices'
-    try {
-        & (Join-Path $PSScriptRoot 'build_race_voices.ps1') -Out $VoiceDir
-        foreach($I in 0..6){ Copy-Item -LiteralPath (Join-Path $VoiceDir "voice-$I.wav") -Destination $AudioDir -Force -ErrorAction Stop }
-    } catch { Write-Warning "Team radio / commentary voice unavailable. $_" }
-}
+# Baked original English speech; no voice model or service is needed in the game.
+$VoiceDir=if($env:RACE_SPEECH_ASSETS){$env:RACE_SPEECH_ASSETS}else{Join-Path $Repo 'build/race-speech-generated'}
+try {
+    if(!(Test-Path (Join-Path $VoiceDir 'speech-manifest.json')) -and $env:RACE_SPEECH_MODEL_DIR){
+        python (Join-Path $PSScriptRoot 'render_race_speech.py') --model-dir $env:RACE_SPEECH_MODEL_DIR --out $VoiceDir
+        if($LASTEXITCODE -ne 0){throw 'Voice synthesis failed'}
+    }
+    $Manifest=Get-Content -LiteralPath (Join-Path $VoiceDir 'speech-manifest.json') -Raw -ErrorAction Stop | ConvertFrom-Json
+    if($Manifest.Count -ne 27){throw 'Voice bank count must match FRaceAudio::ECall'}
+    foreach($I in 0..26){ Copy-Item -LiteralPath (Join-Path $VoiceDir "voice-$I.wav") -Destination $AudioDir -Force -ErrorAction Stop }
+} catch { Write-Warning "English speech bank unavailable; see tools/ue_build/README-speech.md. $_" }
 $Dll = Join-Path $Game "Binaries\Win64\sim_ffi.dll"
 if (-not (Test-Path $Dll)) {
     Write-Error "sim_ffi.dll was not staged at $Dll"

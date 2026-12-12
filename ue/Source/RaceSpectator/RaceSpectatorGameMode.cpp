@@ -1127,7 +1127,7 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
         const int32 CabinCar=bCockpit && !bInspect && Director && VenueOverview.IsEmpty() ? Director->Shot().Car : INDEX_NONE;
         RaceAudio.Update(*Recording,PlaySeconds,DeltaSeconds,Speed,!bPaused && !bWaiting,
             Ear->GetActorTransform(),CabinCar,LeaderFinishFrame,
-            bUseDirector && Director && !Director->IsManual() && !bInspect && !bCockpit && VenueOverview.IsEmpty());
+            bUseDirector && Director && !Director->IsManual() && !bInspect && !bCockpit && VenueOverview.IsEmpty(), TotalLaps, PassCache);
     }
 	if (Perf) { Measure(Perf->Audio); }
 	UpdateHud();
