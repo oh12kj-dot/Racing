@@ -842,9 +842,13 @@ impl Driver {
         if pit_box_area && self.rejoin.active() {
             self.rejoin.end_episode();
         }
+        // Recovery uses short proprioceptive attitude only once it is
+        // already active. Decisions and traffic still use the delayed view.
+        let short_attitude=(self.rejoin.active() && view_fresh
+            && pit_cmd.is_none() && retire.is_none()).then_some(&stabilise);
         let rejoin_cmd = (!pit_box_area)
             .then(|| {
-                self.rejoin.update(
+                self.rejoin.update_attitude(
                     &RejoinInput {
                         tick: obs.sim_tick,
                         grip: self.last_grip.map(|g| g.g_plan),
@@ -864,6 +868,7 @@ impl Driver {
                             ),
                     },
                     view.relative_cars(obs.track),
+                    short_attitude,
                 )
             })
             .flatten();
