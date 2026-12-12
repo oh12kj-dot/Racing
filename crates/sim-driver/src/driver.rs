@@ -872,7 +872,7 @@ impl Driver {
         // gives no command, no cap and no aim.
         let eye_cmd = if any_hazard && retire.is_none() && rejoin_cmd.is_none() {
             self.eye
-                .step(&view, &perceived, &stabilise, &hz_entry_path, &hazard_ctx)
+                .step(&view, &perceived, &stabilise, &hz_entry_path, &hazard_ctx,&self.eye_steer,view_fresh,pit_cmd.is_none())
         } else {
             self.eye.reset();
             None
@@ -1887,13 +1887,13 @@ impl Driver {
         if let Some(aim) = track_aim {
             let s = obs.track.wrap_s(stabilise.s);
             let psi = wrap_angle(stabilise.heading_error + obs.trajectory.heading_offset_at(s));
-            input.steer = self.eye_steer.steer(
+            input.steer = eye_cmd.and_then(|e|e.escape_steer).unwrap_or_else(||self.eye_steer.steer(
                 aim,
                 centreline_curvature(obs.track, s),
                 stabilise.t,
                 stabilise.speed,
                 psi,
-            );
+            ));
             self.controller.sync_steer(input.steer);
             self.diag_eye.1 = true;
         }

@@ -673,6 +673,12 @@ struct EyeFx<'a> {
     flags: [bool; 2],
 }
 
+fn witness_eye_steer() -> eye::EyeSteer {
+    eye::EyeSteer::new(&VehicleParams::from_json_str(include_str!(
+        "../../../../../assets/vehicles/gt_proto_a.spec.json"
+    )).expect("GT probe params"))
+}
+
 impl<'a> EyeFx<'a> {
     fn new(fx: &'a Fx) -> Self {
         EyeFx {
@@ -706,7 +712,7 @@ impl<'a> EyeFx<'a> {
         let trans = |d: f64| offset_transition_length(d, v, rt(), &fx.envelope);
         let pc = path_ctx(fx, &ego, &planned, &planned, &trans);
         let ctx = fx.ctx(&self.flags);
-        pass.step(&view, &ego, &ego, &pc, &ctx)
+        pass.step(&view, &ego, &ego, &pc, &ctx,&witness_eye_steer(),true,true)
     }
 }
 
@@ -745,7 +751,7 @@ fn c_the_pass_by_eye_trigger_the_fixed_side_and_the_beside_guard() {
     let planned = |s: f64| fx.trajectory.t_at(s);
     let trans = |d: f64| offset_transition_length(d, 5.0, rt(), &fx.envelope);
     let pc = path_ctx(&fx, &ego, &planned, &planned, &trans);
-    assert_eq!(unf.step(&view, &ego, &ego, &pc, &fx.ctx(&[false, false])), None);
+    assert_eq!(unf.step(&view, &ego, &ego, &pc, &fx.ctx(&[false, false]),&witness_eye_steer(),true,true), None);
     // The side is the hazard's: both followers (one a little left, one a little right of the
     // hazard) take the right side, `c.t - away`.
     for ego_t in [haz_t - 0.4, haz_t + 0.4] {

@@ -99,6 +99,7 @@ pub(crate) struct EyeCmd {
     pub cap: Option<f64>,
     /// The lateral position to pursue [m].
     pub aim_t: f64,
+    pub escape_steer: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -117,6 +118,12 @@ pub(crate) struct EyePass {
     converged_ticks: u32,
     /// Ticks spent on the way back (A4.2).
     back_ticks: u32,
+    escape: Option<CrawlEscape>,
+    attempted: Option<u32>,
+    standing_ticks: u8,
+    standing_sample:Option<u64>,
+    next_escape_probe:u64,
+
 }
 
 /// The track-limit bounds of a body of half width `hw` at station `s` [m].
@@ -308,6 +315,9 @@ impl EyePass {
         steady: &PerceivedSelf,
         entry_path: &PathCtx<'_>,
         ctx: &HazardContext<'_>,
+        steering: &EyeSteer,
+        fresh: bool,
+        pit_allows: bool,
     ) -> Option<EyeCmd> {
         let v_self = perceived.speed.max(0.0);
         // Release: past the car (plus the clearance), or it is no longer flagged or seen.
@@ -318,6 +328,11 @@ impl EyePass {
             });
             if !keep {
                 self.latch = None;
+                self.escape = None;
+                self.attempted = None;
+                self.standing_ticks = 0;
+                self.standing_sample=None;
+                self.next_escape_probe=0;
                 self.back = true;
                 self.converged_ticks = 0;
                 self.back_ticks = 0;
@@ -362,10 +377,58 @@ impl EyePass {
                 let g = c.ds - ctx.ego_half_length - hl;
                 cap = cap.min((2.0 * A_STAND * (g - EYE_STOP_GAP_M).max(0.0)).sqrt());
             }
+            let mut escape_steer=None;
+            if !pit_allows { self.escape=None; }
+            let stamp=view.snapshot().sample_tick();
+            let now=view.snapshot().now_tick();
+            let standing=pit_allows && fresh && stamp.is_some() && c.s_dot.abs()<=0.35 && c.t_dot.abs()<=0.25;
+            if standing {
+                if self.standing_sample!=stamp {
+                    let contiguous=self.standing_sample.zip(stamp).is_some_and(|(a,b)|a+1==b);
+                    self.standing_ticks=if contiguous {self.standing_ticks.saturating_add(1)}else{1};
+                    self.standing_sample=stamp;
+                }
+            } else {
+                self.standing_ticks=0;
+                self.standing_sample=None;
+            }
+            // At most one full scan per 30 frames per eligible car. The
+            // active fallback below is reconsidered every frame; it owns
+            // only its short stopping tube, never the controller's safety cap.
+            if self.escape.is_none() && self.standing_ticks>=24 && steady.speed.abs()<=0.18
+                && cap<=0.10 && l.id!=self.attempted.unwrap_or(u32::MAX) && now>=self.next_escape_probe {
+                self.next_escape_probe=now.saturating_add(30);
+                let end=l.target+(l.target-c.t).signum()*0.45;
+                let plan=CrawlEscape::from(ctx,steady,s,psi,end);
+                if plan.reserve(ctx,view,0.,8.,steering)>0. {
+                    self.escape=Some(plan);
+                    self.attempted=Some(l.id);
+                }
+            }
+            if let Some(plan)=self.escape {
+                let x=ctx.track.signed_delta_s(plan.s,s);
+                let (pt,phead,ck)=plan.reference(ctx.track,x);
+                let tracking=(pt-steady.t).abs()<=0.25 && (phead-psi).abs()<=0.20;
+                let local_safe=standing && tracking &&
+                    plan.reserve(ctx,view,x,(x+2.0).min(8.0),steering)>0.;
+                if local_safe && x>=5.0 && beside {
+                    // The old Eye state has the measured, aligned beside
+                    // clearance now; retain its ordinary rear/return gates.
+                    self.escape=None;
+                } else if !local_safe {
+                    self.escape=None;
+                    cap=0.;
+                } else {
+                    let k=ck+1.2*(phead-psi)+1.0*(pt-steady.t);
+                    escape_steer=Some((-steering.gain*k).clamp(-1.,1.));
+                    cap=(3.0*(8.0-x).max(0.)).sqrt().min(1.35);
+                }
+            }
             return Some(EyeCmd {
                 id: Some(l.id),
                 cap: Some(cap),
                 aim_t,
+                escape_steer,
             });
         }
         if self.back {
@@ -395,6 +458,7 @@ impl EyePass {
                 id: None,
                 cap: (self.back_ticks <= BACK_CRAWL_TICKS).then_some(V_EYE),
                 aim_t,
+                escape_steer: None,
             });
         }
         None
@@ -404,6 +468,90 @@ impl EyePass {
 /// The centreline curvature at station `s` [1/m] (left positive).
 pub(crate) fn centreline_curvature(track: &Track, s: f64) -> f64 {
     track.frame_at(track.wrap_s(s)).curvature
+}
+
+// Experiment: one locally held, stop-capable path instead of deleting
+// a longitudinal cap while still aiming at an unrelated lateral point.
+#[derive(Clone,Copy,Debug)]
+struct CrawlEscape { s:f64,t:f64,m:f64,c3:f64,c4:f64,c5:f64 }
+impl CrawlEscape {
+    fn from(ctx:&HazardContext<'_>,steady:&PerceivedSelf,s:f64,psi:f64,end:f64)->Self {
+        let d=end-steady.t;
+        let m=5.*(1.-ctx.track.frame_at(s).curvature*steady.t)*psi.tan();
+        Self{s,t:steady.t,m,c3:10.*d-6.*m,c4:-15.*d+8.*m,c5:6.*d-3.*m}
+    }
+    fn position(self,x:f64)->(f64,f64) {
+        let u=(x/5.).clamp(0.,1.);
+        (self.t+self.m*u+u.powi(3)*(self.c3+u*(self.c4+u*self.c5)),
+         if x<5. {(self.m+u*u*(3.*self.c3+u*(4.*self.c4+u*5.*self.c5)))/5.}else{0.})
+    }
+    fn reference(self,track:&Track,x:f64)->(f64,f64,f64) {
+        let s=track.wrap_s(self.s+x);
+        let (t,slope)=self.position(x);
+        let (at,ad)=self.position(x+0.10);
+        let k=track.frame_at(s).curvature;
+        let ka=track.frame_at(track.wrap_s(s+0.1)).curvature;
+        let psi=slope.atan2(1.-t*k);
+        let next=ad.atan2(1.-at*ka);
+        (t,psi,(k+(next-psi)*10.)/(1.-t*k).max(0.65))
+    }
+    fn reserve(self,ctx:&HazardContext<'_>,view:&TrafficView,x:f64,end:f64,steering:&EyeSteer)->f64 {
+        #[derive(Clone,Copy)]
+        struct Peer {
+            o:sim_math::Vec3, h:sim_math::Vec3, w:sim_math::Vec3,
+            hl:f64,hw:f64, speed:f64,
+        }
+        // The expanded field has 24 entrants. Never silently discard an
+        // entrant if a future consumer uses this beyond that roster size.
+        let mut peers:[Option<Peer>;24]=[None;24];
+        let mut count=0;
+        for other in view.relative_cars(ctx.track) {
+            let ahead=17.0+2.30*(-other.s_dot).max(0.);
+            let behind=9.0+2.30*other.s_dot.max(0.);
+            if other.ds>ahead || other.ds< -behind {continue;}
+            let Some(slot)=peers.get_mut(count) else {return -1.;};
+            let os=ctx.track.wrap_s(view.ego_s()+other.ds);
+            let at=ctx.track.frame_at(os);
+            let (sin,cos)=other.yaw_rel.sin_cos();
+            *slot=Some(Peer{
+                o:at.position+at.lateral*other.t,
+                h:at.tangent*cos+at.lateral*sin,w:at.lateral*cos-at.tangent*sin,
+                hl:other.half_length,hw:other.half_width,
+                speed:other.s_dot.abs().max(other.t_dot.abs()),
+            });
+            count+=1;
+        }
+        let mut r=f64::INFINITY;
+        // Grid exactly .25m. Admission <=33 points; active recheck <=11.
+        let start=(x*4.).floor().clamp(0.,32.) as usize;
+        let stop=(end*4.).ceil().clamp(start as f64,32.) as usize;
+        for k in start..=stop {
+            let q=k as f64*0.25;
+            let s=ctx.track.wrap_s(self.s+q);
+            let (t,psi,curve)=self.reference(ctx.track,q);
+            if curve.abs()*steering.gain>0.92 {return -1.;}
+            let (lo,hi)=body_bounds_yawed(ctx,s,psi);
+            r=r.min((t-lo).min(hi-t)-0.22);
+            if r<=0. {return r;}
+            let f=ctx.track.frame_at(s);
+            let (sin,cos)=psi.sin_cos();
+            let h=f.tangent*cos+f.lateral*sin;
+            let w=f.lateral*cos-f.tangent*sin;
+            let p=f.position+f.lateral*t;
+            let future=((q-x).max(0.)/1.0).min(2.0)+0.30;
+            for other in peers[..count].iter().flatten() {
+                let sep=other.o-p;
+                let uncertainty=0.35+future*other.speed;
+                let margin=[h,w,other.h,other.w].into_iter().map(|n|
+                    sep.dot(n).abs()-ctx.ego_half_length*h.dot(n).abs()-ctx.ego_half_width*w.dot(n).abs()
+                    -other.hl*other.h.dot(n).abs()-other.hw*other.w.dot(n).abs()-uncertainty
+                ).fold(f64::NEG_INFINITY,f64::max);
+                r=r.min(margin);
+                if r<=0. {return r;}
+            }
+        }
+        r
+    }
 }
 
 #[cfg(test)]
