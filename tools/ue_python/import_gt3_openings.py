@@ -7,12 +7,13 @@ lib=u.EditorAssetLibrary
 editor=u.get_editor_subsystem(u.EditorActorSubsystem)
 level=u.get_editor_subsystem(u.LevelEditorSubsystem)
 families=("crest","flare","ridge","mesa","ion")
+wheel_fit=os.environ.get("RACE_GT3_WHEEL_FIT")=="1"
 prefixes=("main_grille_","front_brake_duct_","bonnet_extractors_","fender_vents_","rear_wheel_duct_","side_duct_","mesa_lower_grille_","headlamp_","rear_lamp_","rear_valence","rear_finish_","rear_diffuser")
 def managed(k):
     return k in {"body","glass","cabin_sill_join","mirror_caps","mirror_glass","mirror_stems","roll_cage","rear_wing","rear_wing_stays","exhaust_surrounds","exhaust_outlets","exhaust_recess_trim","rear_lamps","grille_vanes","intakes","intakes_bezels","fender_vents","side_scoop_bezels","side_scoops"} or k.startswith(prefixes)
 def import_glb(name):
     t=u.AssetImportTask(); t.filename=str(d/f"gt_grid_{name}.glb")
-    t.destination_path="/Game/GT3SeatedTailLamps"
+    t.destination_path="/Game/GT3WheelFit" if wheel_fit else "/Game/GT3SeatedTailLamps"
     t.automated=True; t.save=True; t.replace_existing=True
     u.AssetToolsHelpers.get_asset_tools().import_asset_tasks([t])
     arr=[lib.load_asset(p) for p in t.imported_object_paths]
@@ -51,7 +52,12 @@ try:
     import sys
     sys.path.insert(0,str(here))
     from build_livery import build_livery_material
-    result["paint"]=build_livery_material(u)
+    if not wheel_fit:
+        result["paint"]=build_livery_material(u)
+    export_wb={n: json.loads((d/f"gt_grid_{n}.summary.json").read_text())["dimensions_m"]["wheelbase"] for n in families} if wheel_fit else {}
+    if wheel_fit:
+        assert all(2.4<x<3.0 for x in export_wb.values())
+        result["source_wheelbases"]=export_wb
     new={n:import_glb(n) for n in families}
     result["layouts"]={}
     for mapname in ("L_Expanded","L_Spike"):
@@ -80,6 +86,13 @@ try:
             body_asset=origin.static_mesh_component.static_mesh.get_path_name()
             name=next(n for n in families if "/gt_grid_"+n+"/" in body_asset)
             ref_scale=origin.get_actor_scale3d()
+            # The viewer applies physical_wheelbase/2.75 to non-wheel actors.
+            # These fitted exterior parts already use physical longitudinal
+            # dimensions. Publish them in the same 2.75 m asset frame as the
+            # original cockpit so the runtime conversion is applied once.
+            if wheel_fit:
+                assert abs(ref_scale.y-ref_scale.z)<.001 and ref_scale.y>0.
+                ref_scale=u.Vector(ref_scale.y*(2.75/export_wb[name]),ref_scale.y,ref_scale.z)
             ref_location,ref_rotation,ref_tags=origin.get_actor_location(),origin.get_actor_rotation(),list(origin.tags)
             for part,old in existing.items():
                 if not managed(part):continue

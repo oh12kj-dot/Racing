@@ -922,16 +922,13 @@ def build_grid_body(spec, variant):
         section_cache[k]=out
         return out
 
-    def opening_at(x, bottom):
-        for axle, radius in ((front, front_radius), (rear, rear_radius)):
-            clearance = radius + 0.031
-            distance = abs(x - axle)
-            if distance < clearance:
-                return radius + math.sqrt(clearance ** 2 - distance ** 2)
-            if distance < clearance + 0.048:
-                blend = (distance - clearance) / 0.048
-                return radius + (bottom - radius) * blend
-        return bottom
+    # The production sim translates hubs from the CG to the wheelbase midpoint.
+    # In physical metres, cut the actual two-axle swept volume before UE scaling.
+    from gt3_wheelhouse import wheelhouses
+    wells = wheelhouses(spec)
+
+    def wheel_clearance_at(x, z, bottom):
+        return max(well.roof_at(x,z,bottom) for well in wells)
 
     def sweep_x(x, u, height):
         # Fade the bumper sweep before the wheel opening, preserving its centre.
@@ -961,10 +958,8 @@ def build_grid_body(spec, variant):
                         +tuck*low**1.8+high*.044-push*mid*(1-.56*t*t))
         return x
 
-    def body_point(x, u, v, section=None, opening=None):
+    def body_point(x, u, v, section=None):
         body_width, bottom, deck, shoulder = section or section_at(x)
-        if opening is None:
-            opening = opening_at(x, bottom)
         t=abs(u)
         blend = min(1.0, max(0.0, (t - 0.36) / 0.54))
         ease = blend*blend*(3.-2.*blend)
@@ -975,8 +970,6 @@ def build_grid_body(spec, variant):
         # intersection between horizontal bonnet and vertical fender.
         top += haunch_rise * tail_zone * shoulder_band
         top += (.023 if exterior in ("flare","ion") else .015)*math.exp(-((x-front)/.53)**2)*math.exp(-((t-.78)/.15)**2)
-        round_arch = min(1.,max(0.,(t-.63)/.20))
-        arch_blend=round_arch*round_arch*(3.-2.*round_arch)
         if crest:
             # Add a crown down the middle and a crease above the wheel shoulders.
             crown = 0.019 * (1 - min(1.0, abs(u) / 0.56) ** 2)
@@ -996,13 +989,22 @@ def build_grid_body(spec, variant):
         else:
             haunch = math.exp(-((x - rear * 0.80) / 0.55) ** 4)
             top += 0.029 * haunch * math.exp(-((abs(u) - 0.72) / 0.18) ** 2)
-        lower = bottom + (opening - bottom) * arch_blend
+        # Flanks can move inward by 2.5% at the lower roll. Sample that
+        # conservative lateral coordinate and keep the fender skin above the well.
+        lateral=body_width*t
+        lower = max(wheel_clearance_at(x,z,bottom) for z in (lateral*.975,lateral,lateral*1.016))
+        top = max(top,lower+.021)
         height = lower + (top - lower) * v
         # The outer section has a soft mid-height bow with a narrower
         # lower sill, while the peak above the wheel still clears the tyre.
         hip=math.exp(-((x-rear)/.79)**2)
         z=body_width*u*(1.+hip*min(1.,t**2)*(.012*math.sin(math.pi*v)-.025*(1-v)**2))
-        return (sweep_x(x, u, height), height, z)
+        # Nose and tail curvature sweep their lower edges back towards the wheel.
+        # Also test the final position to keep the return clear, not only the loft.
+        swept = sweep_x(x,u,height)
+        required = wheel_clearance_at(swept,abs(z),bottom)
+        height=max(height,required+.003 if required>bottom+1.e-5 else required)
+        return (swept, height, z)
 
     upper = [
         (0.00, 1.00), (0.13, 1.00), (0.20, 1.00), (0.29, 1.00),
@@ -1376,7 +1378,18 @@ def build_grid_body(spec, variant):
     offsets = {index: cabin.data.vertices[index].normal.copy() * 0.014 for index in sorted(frame_verts - glass_verts)}
     for index, offset in offsets.items():   # all normals are read before any vertex moves
         cabin.data.vertices[index].co += offset
-    cabin.data.update()
+    # Only the low cowl return can reach the inside front tyre at full lock.
+    # Shape this hidden flange around the well, leaving the windscreen and
+    # broad upper roof unchanged.
+    def clearance_on_hidden_flange(obj, blend_limit):
+        for vert in obj.data.vertices:
+            p=vert.co
+            if p.z<blend_limit:
+                bound=wheel_clearance_at(p.x,abs(p.y),.115)
+                if bound>.20 and p.z<bound+.008:
+                    p.z=bound+.008
+        obj.data.update()
+    clearance_on_hidden_flange(cabin,.76)
 
     body.data.calc_loop_triangles()
     body_skin = BVHTree.FromPolygons(
@@ -1409,7 +1422,9 @@ def build_grid_body(spec, variant):
         fs=[(j*3+k,(j+1)*3+k,(j+1)*3+k+1,j*3+k+1) for j in range(56) for k in range(2)]
         if side<0:fs=[tuple(reversed(f)) for f in fs]
         collars.append((vs,fs))
-    details.append(merge_parts("cabin_sill_join",collars,"M_CabinSillRubber",(.027,.030,.035,1.0)))
+    collar=merge_parts("cabin_sill_join",collars,"M_CabinSillRubber",(.027,.030,.035,1.0))
+    clearance_on_hidden_flange(collar,.74)
+    details.append(collar)
     set_surface(get_or_create_material("M_CabinSillRubber",(.027,.030,.035,1.0)),.76)
     if exterior=="ion":
         # Low, open hexagonal snorkel over the trailing roof crown, not a solid cap.
@@ -2013,9 +2028,11 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
     rows=13; cols=25
     def diffuser_at(q,t):
         h=q*q*(3.-2.*q)
+        port=min(1.,max(0.,(q-.38)/.41))
+        cut_width=.638+(half-.638)*port*port*(3.-2.*port)
         return (rear_ax+(end-rear_ax)*q+.078*abs(t)**2*q*q,
                 ride+(diff_h-ride)*h+.038*abs(t)**3*h,
-                half*t*(.82+.18*q))
+                min(half*(.82+.18*q),cut_width)*t)
     for j in range(rows):
         for k in range(cols):
             diff_verts.append(real_to_blender(*diffuser_at(j/(rows-1),2*k/(cols-1)-1)))
