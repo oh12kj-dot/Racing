@@ -276,3 +276,11 @@ other sampled successful pass pairs remain clean. This is a correction
 to the evidence model, not a change to app traffic behavior. Full
 corrected-pass and separate pack recapture are still pending; do not
 assume late braking opportunity improved solely from a pass correction.
+
+Full independent corrected packet holdout completed: 31,224/31,224
+exact ABI rows, the same seven clear sustained passes, now zero warnings
+in **all** eight age/lateral/latency variants. World-frame minimum
+separation MAE 0.592→0.278m over those seven. The legacy source stays
+under the separate `wave-independent-observer-20261212` scratch
+worktree; its additional instrumentation is stdout-only. Existing
+deployment files and main were not modified.
