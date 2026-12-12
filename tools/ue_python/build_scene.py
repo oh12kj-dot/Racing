@@ -172,7 +172,7 @@ def _step_lighting(unreal) -> dict:
     spawned = []
 
     # Keep editor scene generation aligned with the adopted sky/road session.
-    from aoyama_environment import SUN_ROTATION, tune_sun, tune_cloud
+    from aoyama_environment import SUN_ROTATION, tune_sun, tune_cloud, tune_atmosphere
     sun = _spawn(unreal, unreal.DirectionalLight, rotation=SUN_ROTATION)
     _force_movable(unreal, sun)
     sun.set_actor_label("Aoyama Sun - Clear Autumn Day")
@@ -204,6 +204,8 @@ def _step_lighting(unreal) -> dict:
             sky_light_comp.set_editor_property("real_time_capture", True)
             sky_light_comp.set_editor_property("intensity", .84)
             actor.set_actor_label("Aoyama Sky - Captured Atmosphere")
+        elif cls_name == "SkyAtmosphere":
+            tune_atmosphere(unreal, actor)
         elif cls_name == "VolumetricCloud":
             tune_cloud(unreal, actor)
         spawned.append(cls_name)

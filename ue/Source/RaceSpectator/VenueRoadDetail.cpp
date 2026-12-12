@@ -9,7 +9,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "ProceduralMeshComponent.h"
-#include "VenueLineT.inl"
+#include "VenueRubber.h"
 
 namespace
 {
@@ -41,49 +41,7 @@ namespace
         N^=N>>16; N*=0x7feb352du; N^=N>>15; N*=0x846ca68bu; N^=N>>16;
         return static_cast<double>(N&0xffffu)/65535.0;
     }
-    // Exported wheel paths have the same signed lateral basis as ToUe.
-    // The periodic table follows the observed track, not a corner script.
-    constexpr int32 LineCount=UE_ARRAY_COUNT(LeftWheelRubber);
-    static_assert(LineCount==UE_ARRAY_COUNT(RightWheelRubber));
-    double WheelOffset(double S,bool bLeft)
-    {
-        const auto& Data=bLeft ? LeftWheelRubber : RightWheelRubber;
-        double U=FMath::Fmod(S,LineLengthM)*LineCount/LineLengthM;
-        if (U<0.) U+=LineCount;
-        const int32 I=FMath::FloorToInt(U)%LineCount;
-        return FMath::Lerp(static_cast<double>(Data[I]),static_cast<double>(Data[(I+1)%LineCount]),
-                          U-FMath::FloorToDouble(U));
-    }
 
-    double SmoothStep01(double A,double B,double X)
-    {
-        const double T=FMath::Clamp((X-A)/(B-A),0.0,1.0);
-        return T*T*(3.0-2.0*T);
-    }
-    // Inverse of the material's smoothstep(.02,.15,V) for a wanted rubber density 0..1.
-    double DensityToV(double Density)
-    {
-        double Lo=0.0,Hi=1.0;
-        for (int32 I=0; I<24; ++I)
-        {
-            const double Mid=0.5*(Lo+Hi);
-            (Mid*Mid*(3.0-2.0*Mid)<Density ? Lo : Hi)=Mid;
-        }
-        return 0.02+0.13*0.5*(Lo+Hi);
-    }
-    double LineDensity(const FTrackGeometry& Track,double S)
-    {
-        // Heavier where cars brake into and drive through bends; light on straights.
-        double Ahead=0.0;
-        for (double D=-20.0; D<=100.0; D+=10.0)
-        {
-            const double W=D<=0.0 ? 1.0 : 0.88;
-            Ahead=FMath::Max(Ahead,W*FMath::Abs(Track.At(FMath::Fmod(S+D+Track.Length,Track.Length)).Curvature));
-        }
-        const double Bend=SmoothStep01(0.0018,0.0075,Ahead);
-        const double Wobble=0.07*FMath::Sin(S*0.043)+0.05*FMath::Sin(S*0.117+1.3);
-        return FMath::Clamp(0.62+0.42*Bend+Wobble,0.45,1.0);
-    }
 }
 
 bool RunVenueRoadDetailTest()
@@ -93,17 +51,17 @@ bool RunVenueRoadDetailTest()
         if (A.TurnIn-A.FirstBoard<600.0 || A.TurnIn+32.0>3570.0 ||
             FMath::Abs(A.Exterior)!=1.0 || A.FirstBoard%50!=0) { return false; }
     }
-    for(int32 I=0;I<LineCount;++I)
+    for(int32 I=0;I<VenueRubber::LineCount;++I)
     {
-        const int32 J=(I+1)%LineCount;
-        if(!FMath::IsFinite(LeftWheelRubber[I]) || !FMath::IsFinite(RightWheelRubber[I])
-           || LeftWheelRubber[I]-RightWheelRubber[I]<.80f
-           || LeftWheelRubber[I]-RightWheelRubber[I]>2.40f
-           || FMath::Abs(LeftWheelRubber[I]-LeftWheelRubber[J])>1.0f
-           || FMath::Abs(RightWheelRubber[I]-RightWheelRubber[J])>1.0f)
+        const int32 J=(I+1)%VenueRubber::LineCount;
+        if(!FMath::IsFinite(VenueRubber::LeftWheelRubber[I]) || !FMath::IsFinite(VenueRubber::RightWheelRubber[I])
+           || VenueRubber::LeftWheelRubber[I]-VenueRubber::RightWheelRubber[I]<.80f
+           || VenueRubber::LeftWheelRubber[I]-VenueRubber::RightWheelRubber[I]>2.40f
+           || FMath::Abs(VenueRubber::LeftWheelRubber[I]-VenueRubber::LeftWheelRubber[J])>1.0f
+           || FMath::Abs(VenueRubber::RightWheelRubber[I]-VenueRubber::RightWheelRubber[J])>1.0f)
             return false;
     }
-    return FMath::IsNearlyEqual(WheelOffset(0.,true),WheelOffset(LineLengthM,true),.00001);
+    return FMath::IsNearlyEqual(VenueRubber::WheelOffset(0.,true),VenueRubber::WheelOffset(VenueRubber::LineLengthM,true),.00001);
 }
 
 // Presentation only: three hazy ridge silhouettes far beyond the venue terrain, so the horizon is
@@ -160,8 +118,6 @@ bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track)
 {
     UMaterialInterface* Master=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_VehicleMaster.M_VehicleMaster"));
     if (!World || !Master || !RunVenueRoadDetailTest()) { return false; }
-    UMaterialInterface* TrackFinish=FParse::Param(FCommandLine::Get(),TEXT("SimAppNoAoyamaSurface"))
-        ? nullptr : LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/Aoyama/M_AoyamaSurface.M_AoyamaSurface"));
     FStrip Signs[3], FlagPole, FlagPanel, FlagBack, CornerPost, CornerPanel, CornerDigit;
     // Marshal flag stations on the outside barrier, roughly every 260 m: a pole, a yellow
     // flag/light panel and a dark backing, facing oncoming traffic. Presentation only.
@@ -247,44 +203,6 @@ bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track)
                 P(-0.075,-X1,2.65+Z1),P(-0.075,-X0,2.65+Z1),-Along);
         });
         ++CornerSigns;
-    }
-
-    FStrip Line;
-    if (TrackFinish && FMath::IsNearlyEqual(Track.Length,LineLengthM,.50)
-        && !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoRubberLine")))
-    {
-        constexpr double HalfWidth=.46, Lift=.0065;
-        const int32 Count=FMath::CeilToInt(Track.Length/3.0);
-        const double Step=Track.Length/Count; // the final strip meets the first exactly
-        TArray<double> Density; Density.SetNum(Count);
-        for(int32 I=0; I<Count; ++I)
-            Density[I]=DensityToV(FMath::Clamp(LineDensity(Track,I*Step)*.80,.25,.83));
-        for (int32 I=0; I<Count; ++I)
-        {
-            const int32 J=(I+1)%Count;
-            const double S0=I*Step,S1=(I+1)*Step;
-            const FTrackStation F0=Track.At(S0),F1=Track.At(S1);
-            for(bool bLeft : {false,true})
-            {
-                const double T0=WheelOffset(S0/Track.Length*LineLengthM,bLeft);
-                const double T1=WheelOffset(S1/Track.Length*LineLengthM,bLeft);
-                // Do not slide the marks to an unrelated location when the
-                // mapped tyre footprint would overhang the asphalt.
-                if(T0-HalfWidth< -F0.WidthRight+.10 || T0+HalfWidth>F0.WidthLeft-.10
-                   || T1-HalfWidth< -F1.WidthRight+.10 || T1+HalfWidth>F1.WidthLeft-.10) continue;
-                const int32 B=Line.N.Num();
-                Line.Quad(Track.ToUe(S0,T0-HalfWidth,Lift),Track.ToUe(S1,T1-HalfWidth,Lift),
-                          Track.ToUe(S1,T1+HalfWidth,Lift),Track.ToUe(S0,T0+HalfWidth,Lift),FVector::UpVector);
-                // Same road normal at both edge vertices: no shiny upward-facing ribbon
-                // against a banked or crested surface in low sun.
-                const FVector N0(F0.Normal.X,F0.Normal.Z,F0.Normal.Y);
-                const FVector N1(F1.Normal.X,F1.Normal.Z,F1.Normal.Y);
-                Line.N[B]=Line.N[B+3]=N0.GetSafeNormal();
-                Line.N[B+1]=Line.N[B+2]=N1.GetSafeNormal();
-                Line.UV.Append({FVector2D(0.,Density[I]),FVector2D(0.,Density[J]),
-                                FVector2D(1.,Density[J]),FVector2D(1.,Density[I])});
-            }
-        }
     }
 
     // Track-side people: marshals at the flag stations and crews in front of the garages and on the
@@ -402,22 +320,6 @@ bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track)
         M->SetScalarParameterValue(TEXT("Metallic"),0.0f);
         Mesh->SetMaterial(Section++,M);
     };
-    if(TrackFinish && !Line.P.IsEmpty())
-    {
-        // A single draw for the telemetry-fitted marks. No older guessed
-        // braking ribbons or bands of dark paint at constant lateral offsets.
-        auto* Band=NewObject<UProceduralMeshComponent>(Actor,TEXT("RubberLine"));
-        Band->SetupAttachment(Mesh);
-        Band->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-        Band->SetCastShadow(false);
-        Band->RegisterComponent();
-        Band->CreateMeshSection_LinearColor(0,Line.P,Line.Tri,Line.N,Line.UV,{}, {},false);
-        auto* LM=UMaterialInstanceDynamic::Create(TrackFinish,Band);
-        LM->SetVectorParameterValue(TEXT("BaseColor"),FLinearColor(0.031f,0.032f,0.034f));
-        LM->SetScalarParameterValue(TEXT("Roughness"),.85f);
-        LM->SetScalarParameterValue(TEXT("SurfaceKind"),5.f);
-        Band->SetMaterial(0,LM);
-    }
     Add(PLegs,FLinearColor(0.025f,0.030f,0.050f));
     Add(PSkin,FLinearColor(0.34f,0.20f,0.13f));
     Add(PHair,FLinearColor(0.012f,0.010f,0.010f));
@@ -437,7 +339,7 @@ bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track)
     Add(Signs[1],FLinearColor(0.72f,0.72f,0.66f));
     Add(Signs[2],FLinearColor(0.019f,0.25f,0.27f));
     SpawnDistantRidges(World,Track,Master);
-    UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP road detail braking_boards=%d wheel_mark_quads=%d people=%d corner_signs=%d"),
-        Boards,Line.P.Num()/4,People,CornerSigns);
+    UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP road detail braking_boards=%d people=%d corner_signs=%d"),
+        Boards,People,CornerSigns);
     return true;
 }

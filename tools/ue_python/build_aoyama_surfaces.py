@@ -4,30 +4,32 @@ No third-party textures. One wrapped texture contains dual-scale color and
 fine normal detail. The C++ caller supplies each authored color and mode.
 """
 from pathlib import Path
-import json, traceback
+import json, os, traceback
 import unreal as u
 folder="/Game/Spike/Materials/Aoyama"
 name="M_AoyamaSurface"
 raw=Path(__file__).resolve().parents[2]/"build"/"aoyama-road-art-20261211"/"T_AoyamaAggregate.png"
-report=raw.with_name("editor.json")
+report=Path(os.environ.get("RACE_SURFACE_REPORT", str(raw.with_name("editor.json"))))
 m=u.MaterialEditingLibrary
 lib=u.EditorAssetLibrary
 try:
-    assert raw.exists(), raw
-    task=u.AssetImportTask()
-    task.filename=str(raw)
-    task.destination_path=folder
-    task.automated=True
-    task.replace_existing=True
-    task.save=True
-    u.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
     texture=lib.load_asset(f"{folder}/{raw.stem}")
-    assert texture
-    texture.set_editor_property("srgb",False)
-    texture.set_editor_property("compression_settings",u.TextureCompressionSettings.TC_MASKS)
-    texture.set_editor_property("address_x",u.TextureAddress.TA_WRAP)
-    texture.set_editor_property("address_y",u.TextureAddress.TA_WRAP)
-    assert lib.save_loaded_asset(texture,False)
+    if not texture:
+        assert raw.exists(), raw
+        task=u.AssetImportTask()
+        task.filename=str(raw)
+        task.destination_path=folder
+        task.automated=True
+        task.replace_existing=True
+        task.save=True
+        u.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+        texture=lib.load_asset(f"{folder}/{raw.stem}")
+        assert texture
+        texture.set_editor_property("srgb",False)
+        texture.set_editor_property("compression_settings",u.TextureCompressionSettings.TC_MASKS)
+        texture.set_editor_property("address_x",u.TextureAddress.TA_WRAP)
+        texture.set_editor_property("address_y",u.TextureAddress.TA_WRAP)
+        assert lib.save_loaded_asset(texture,False)
     path=f"{folder}/{name}"
     if lib.does_asset_exist(path):
         mat=lib.load_asset(path)
@@ -71,7 +73,7 @@ float paint=1.0-step(.5,abs(Mode-1.0));
 float stripe=1.0-step(.5,abs(Mode-2.0));
 float grass=1.0-step(.5,abs(Mode-3.0));
 float stone=1.0-step(.5,abs(Mode-4.0));
-float rubber=1.0-step(.5,abs(Mode-5.0));
+float racingAsphalt=1.0-step(.5,abs(Mode-7.0));
 float dust=1.0-step(.5,abs(Mode-6.0));
 float2 p=WorldCm.xy;
 float microScale=1.0/(176.0+grass*107.0+stone*25.0);
@@ -87,12 +89,18 @@ float3 col=Tint.rgb*modulation;
 float chip=smoothstep(.63,.87,fine.r+field*.19);
 float wear=saturate((chip*.27+max(0.0,field)*.23)*(paint+stripe));
 col=lerp(col, float3(.135,.130,.119)*(.91+field*.35), wear);
-// Accumulated rubber tapers to the source asphalt, which also removes
-// the old saw-toothed two-color starts and opaque strip edges.
+// Rubber is predominantly a soft, broken change in the asphalt itself.
+ // TrackUV.x: signed metres from the observed path. TrackUV.y: deposit tendency.
+ // World-space aggregate modulates the edges and the darkest spots independently.
+float shift=field*.42+(coarse.b-.5)*.26;
+float x=TrackUV.x+shift;
+float width=lerp(1.20,1.85,saturate(TrackUV.y+field*.7));
+float broad=1.0-smoothstep(.12,width,abs(x));
+float breakup=smoothstep(.32,.67,coarse.g+exposed*.16);
+float rubberMask=racingAsphalt*TrackUV.y*broad*(.40+.60*breakup);
+col*=1.0-rubberMask*.30;
 float band=pow(saturate(1.0-abs(TrackUV.x*2.0-1.0)),1.75);
 float fade=smoothstep(.02,.15,TrackUV.y)*(1.0-smoothstep(.84,.99,TrackUV.y));
-float rubberMask=band*fade*rubber*clamp(.88+field*.72+exposed*.23,.56,1.2);
-col*=1.0-rubberMask*.56;
 // Loose rubber / dust speckles lighten the asphalt beside the line, strongest in grain peaks.
 float dustMask=band*fade*dust*smoothstep(.40,.78,fine.r+field*.34);
 col=lerp(col,col*2.3+float3(.010,.010,.009),dustMask*.62);

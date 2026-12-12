@@ -1,4 +1,5 @@
 #include "TrackMesh.h"
+#include "VenueRubber.h"
 
 #include "RaceSpectator.h"
 
@@ -407,6 +408,25 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 	constexpr int32 NumBoardColors = 5;
 	FStrip Boards[NumBoardColors];
 	Road.AddStrip(RoadL, RoadR, Up);
+    // Pass signed metres from the measured rubber centre and bend activity on the
+    // existing asphalt.  No raised duplicate surface, two wheel ribbons or extra draw.
+    const bool bAoyamaRubber = TrackFinish && FMath::IsNearlyEqual(Track.Length,VenueRubber::LineLengthM,.50)
+        && !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoRubberLine"));
+    TArray<FVector2D> RubberUV;
+    if (bAoyamaRubber)
+    {
+        RubberUV.Reserve(2*N);
+        for (const FTrackStation& St : Track.Stations)
+        {
+            const double S = St.S/Track.Length*VenueRubber::LineLengthM;
+            const double Centre = .5*(VenueRubber::WheelOffset(S,true)+VenueRubber::WheelOffset(S,false));
+            const double Load = VenueRubber::Deposit(Track,St.S);
+            RubberUV.Emplace(St.WidthLeft-Centre, Load);
+            RubberUV.Emplace(-St.WidthRight-Centre, Load);
+        }
+        ensure(RubberUV.Num()==Road.Verts.Num());
+    }
+
 	Lines.AddStrip(LineLi, LineLo, Up);
 	Lines.AddStrip(LineRo, LineRi, Up);
     const bool bVenueSurfaces = FParse::Param(FCommandLine::Get(), TEXT("SimAppVenueWalls"));
@@ -612,7 +632,7 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 	int32 Section = 0;
 	struct FBand { FStrip* Strip; FLinearColor Color; float Rough; int32 Finish = -1; };
 	TArray<FBand> Bands = {
-		FBand{&Road, (TrackFinish ? FLinearColor(0.031f, 0.032f, 0.034f) : FLinearColor(0.045f, 0.045f, 0.05f)), 0.85f, 0},
+		FBand{&Road, (TrackFinish ? FLinearColor(0.031f, 0.032f, 0.034f) : FLinearColor(0.045f, 0.045f, 0.05f)), 0.85f, bAoyamaRubber ? 7 : 0},
 		FBand{&KerbRed, (TrackFinish ? FLinearColor(0.37f, 0.012f, 0.016f) : FLinearColor(0.55f, 0.03f, 0.03f)), 0.78f, 1},
 		FBand{&KerbWhite, (TrackFinish ? FLinearColor(0.66f, 0.65f, 0.61f) : FLinearColor(0.75f, 0.75f, 0.74f)), 0.78f, 1},
 		FBand{&Lines, FLinearColor(0.70f, 0.70f, 0.68f), 0.85f, 2},
@@ -709,7 +729,7 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 		{
 			continue;
 		}
-		Mesh->CreateMeshSection_LinearColor(Section, B.Strip->Verts, B.Strip->Tris, B.Strip->Normals, NoUv, NoColor, NoTangent, false);
+		Mesh->CreateMeshSection_LinearColor(Section, B.Strip->Verts, B.Strip->Tris, B.Strip->Normals, B.Strip==&Road ? RubberUV : NoUv, NoColor, NoTangent, false);
         const bool bTextured = TrackFinish && B.Finish>=0;
         auto* Finish = MakeMaterial(Mesh,bTextured ? TrackFinish : Master,B.Color,B.Rough);
         if(bTextured)
