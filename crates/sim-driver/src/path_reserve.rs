@@ -240,6 +240,53 @@ pub(crate) fn admission_wave_preview(
     Some(WavePreview {minimum_headway_reserve_m:low,first_reference_overlap_s:hits[0],first_held_lane_overlap_s:hits[1]})
 }
 
+/// Full candidate exit must account for the known forward and rear roster.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) enum ExitFinding { Clear, Occupied, Uncertain, Incomplete }
+
+pub(crate) struct ExitPeer<'a> {
+    pub id:u32,
+    pub vehicle:VehicleBounds,
+    /// Independent bounded public-line and observed lane continuations.
+    pub branches:[&'a [PairSample];2],
+}
+
+/// Read-only candidate transaction guard. The caller supplies its relevant
+/// expected peer IDs from a complete observation, independently of which
+/// forecasts managed to be produced. No "best one available" fallback.
+pub(crate) fn assess_every_exit(
+    complete:bool, horizon:f64, ego:VehicleBounds, expected:&[u32],
+    peers:&[ExitPeer<'_>], reaction:f64,
+) -> ExitFinding {
+    use ExitFinding::*;
+    if !complete || !horizon.is_finite() || horizon<=0.0 || !vehicle_ok(ego)
+        || !reaction.is_finite() || reaction<0.0 {
+        return Incomplete;
+    }
+    let mut maybe=false;
+    let mut occupied=false;
+    for &id in expected {
+        let mut found=peers.iter().filter(|p|p.id==id);
+        let Some(p)=found.next() else {return Incomplete;};
+        if found.next().is_some() || !vehicle_ok(p.vehicle) {return Incomplete;}
+        let mut risk=0;
+        for samples in p.branches {
+            if samples.len()<2 || samples[0].time.abs()>1e-9
+                || samples.last().is_none_or(|x| x.time+1e-9<horizon) {
+                return Incomplete;
+            }
+            let forward=assess(samples,ego,p.vehicle,reaction,0.30,Provenance::ObservedBounded).assessment;
+            let rear_samples:Vec<_>=samples.iter().map(|s|PairSample {time:s.time,ego:s.peer,peer:s.ego}).collect();
+            let rear=assess(&rear_samples,p.vehicle,ego,reaction,0.30,Provenance::ObservedBounded).assessment;
+            if forward==Assessment::Invalid || rear==Assessment::Invalid {return Incomplete;}
+            if forward!=Assessment::Clear || rear!=Assessment::Clear {risk+=1;}
+        }
+        if risk==2 {occupied=true;}
+        else if risk==1 {maybe=true;}
+    }
+    if occupied {Occupied} else if maybe {Uncertain} else {Clear}
+}
+
 fn pose_ok(x: PoseSample) -> bool {
     x.s.is_finite() && x.t.is_finite() && x.v.is_finite() && x.v >= 0.0 && x.yaw.is_finite()
 }
@@ -450,6 +497,28 @@ mod tests {
         assert_eq!(left.first_held_lane_overlap_s,None,"{left:?}");
         let already_passed=PerceivedCar {ds:-7.0,..peer};
         assert!(sample(separate_offset,&already_passed).is_none());
+    }
+
+    #[test]
+    fn full_exit_uses_rear_and_front_and_rejects_missing_coverage() {
+        let who=VehicleBounds {half_length:2.2,half_width:0.98,braking:12.0};
+        let front=[sample(0.0,(0.0,3.2,29.0),(13.0,0.0,28.0)),
+                   sample(1.0,(29.0,2.8,29.0),(41.0,0.0,28.0)),
+                   sample(2.0,(58.0,2.6,29.0),(69.0,0.0,28.0))];
+        let rear=[sample(0.0,(0.0,3.2,29.0),(-11.0,1.0,34.0)),
+                   sample(1.0,(29.0,2.8,29.0),(23.0,1.5,34.0)),
+                   sample(2.0,(58.0,2.6,29.0),(57.0,1.8,34.0))];
+        let parallel=[sample(0.0,(0.0,3.2,29.0),(-11.0,-1.0,34.0)),
+                   sample(1.0,(29.0,2.8,29.0),(23.0,-1.0,34.0)),
+                   sample(2.0,(58.0,2.6,29.0),(57.0,-1.0,34.0))];
+        let f=|| ExitPeer{id:20,vehicle:who,branches:[&front,&front]};
+        let p=|branches| ExitPeer{id:40,vehicle:who,branches};
+        let check=|peers:&[ExitPeer<'_>]|assess_every_exit(true,2.0,who,&[20,40],peers,0.28);
+        assert_eq!(check(&[f()]),ExitFinding::Incomplete);
+        assert_eq!(check(&[f(),p([&rear[..2],&rear[..]])]),ExitFinding::Incomplete);
+        assert_eq!(check(&[f(),p([&rear,&rear])]),ExitFinding::Occupied);
+        assert_eq!(check(&[f(),p([&parallel,&rear])]),ExitFinding::Uncertain);
+        assert_eq!(check(&[f(),p([&parallel,&parallel])]),ExitFinding::Clear);
     }
 
     fn advice_fork(left:Assessment, right:Assessment, first:Option<f64>) -> ShadowAssessment {
