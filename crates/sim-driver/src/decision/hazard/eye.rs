@@ -221,6 +221,12 @@ pub(crate) fn rear_blocked(
     false
 }
 
+// Use what the driver sees: a stopped obstacle can be broadside, so
+// its length contributes to lateral occupancy alongside the race line.
+fn standing_body(c: &PerceivedCar) -> (f64, f64) {
+    projected_half_extents(c.half_length, c.half_width, c.yaw_rel)
+}
+
 /// A1.3 side and target for standing car `c`: the side with more room at the car's station
 /// (room = distance from `c.t +- away` to that limit), the other if the roomier one is not
 /// feasible. Feasible: `c.t +- away` within the body bounds at the car and the target (the
@@ -233,7 +239,7 @@ pub(crate) fn choose_side(
     ctx: &HazardContext<'_>,
     view: &TrafficView,
 ) -> Option<f64> {
-    let away = ctx.ego_half_width + c.half_width + EYE_MARGIN_M;
+    let away = ctx.ego_half_width + standing_body(c).1 + EYE_MARGIN_M;
     let s_c = ctx.track.wrap_s(perceived.s + c.ds);
     let (r, l) = ctx.corridor.limit_bounds(s_c);
     let (lo, hi) = body_bounds(ctx, s_c);
@@ -348,11 +354,12 @@ impl EyePass {
             let c = view.car(l.id, ctx.track)?;
             let (lo, hi) = body_bounds_yawed(ctx, s, psi);
             let aim_t = l.target.max(lo).min(hi);
-            let beside = (perceived.t - c.t).abs()
-                >= ctx.ego_half_width + c.half_width + EYE_BESIDE_M;
+            let (hl, hw) = standing_body(&c);
+            let (_, body_hw) = projected_half_extents(ctx.ego_half_length, ctx.ego_half_width, psi);
+            let beside = (perceived.t - c.t).abs() >= body_hw + hw + EYE_BESIDE_M;
             let mut cap = V_EYE;
             if !beside {
-                let g = bumper_gap(&c, ctx.ego_half_length);
+                let g = c.ds - ctx.ego_half_length - hl;
                 cap = cap.min((2.0 * A_STAND * (g - EYE_STOP_GAP_M).max(0.0)).sqrt());
             }
             return Some(EyeCmd {
@@ -397,4 +404,24 @@ impl EyePass {
 /// The centreline curvature at station `s` [1/m] (left positive).
 pub(crate) fn centreline_curvature(track: &Track, s: f64) -> f64 {
     track.frame_at(track.wrap_s(s)).curvature
+}
+
+#[cfg(test)]
+mod standing_body_tests {
+    use super::*;
+
+    fn stopped(yaw_rel:f64)->PerceivedCar {
+        PerceivedCar{id:0,ds:5.,t:0.,s_dot:0.,t_dot:0.,yaw_rel,half_length:2.35,half_width:1.03}
+    }
+
+    #[test]
+    fn a_stopped_sideways_car_occupies_its_length_not_only_width() {
+        assert_eq!(standing_body(&stopped(0.)),(2.35,1.03));
+        let broad=standing_body(&stopped(1.389));
+        let mirror=standing_body(&stopped(-1.389));
+        assert!((broad.1-mirror.1).abs()<1e-10 && (broad.0-mirror.0).abs()<1e-10);
+        let measured_t_difference: f64=6.78-4.146;
+        assert!(measured_t_difference>2.*1.03);
+        assert!(measured_t_difference<broad.1+1.03);
+    }
 }

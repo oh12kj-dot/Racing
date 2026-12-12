@@ -965,7 +965,7 @@ pub struct RaceSession {
     passes: Vec<PassEvent>,
     /// [`Pb2Config::incident_flags`].
     incident_flags: bool,
-    clear_post_finish_blockers: bool,
+    spectator_stall_review: bool,
 }
 
 impl RaceSession {
@@ -1215,7 +1215,7 @@ impl RaceSession {
             decision_prev: vec![""; CARS],
             passes: Vec::new(),
             incident_flags: config.incident_flags,
-            clear_post_finish_blockers: config.spectator_gt3 && config.incident_flags,
+            spectator_stall_review: config.spectator_gt3 && config.incident_flags,
         })
     }
 
@@ -1256,16 +1256,12 @@ impl RaceSession {
         {
             let w=&self.world;
             let pit=&self.pit;
-            let protected=self.clear_post_finish_blockers;
+            let protected=self.spectator_stall_review;
             self.rc.update_with_queue_wait(tick,&snapshots,|i| {
-                let wait=protected && !pit.holds_call(i) && waits_for_stopped_body(w,i,|j|pit.holds_call(j));
-                if wait && std::env::var_os("RACING_QUEUE_WAIT_TRACE").is_some() {
-                    eprintln!("QUEUE_WAIT {tick} {}",i+1);
-                }
-                wait
+                protected && !pit.holds_call(i) && waits_for_stopped_body(w,i,|j|pit.holds_call(j))
             });
         }
-        if self.clear_post_finish_blockers && self.rc.state() == RaceState::Finished {
+        if self.spectator_stall_review && self.rc.state() == RaceState::Finished {
             let blockers = self.post_finish_blockers();
             self.rc.retire_confirmed_post_finish_stalls(&snapshots, &blockers);
         }
