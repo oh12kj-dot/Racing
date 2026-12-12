@@ -102,3 +102,36 @@ Fixture independently checks rear-only risk, separated clear case, and
 incomplete roster. This is not a new actuator or production admission
 rule. Three native read-only command/traction observers are queued for
 the exact same wave, A4 and shipped runs; keep all race gates unchanged.
+
+Actual command observer confirmations (wave and shipped each 49,008/49,008
+ABI rows identical to the uninstrumented reference at t573–673):
+- First case #8 remains FreeAir, no owned path, in ordinary Scenario.
+  First sustained same-station control divergence brake .125 vs .294
+  around s24. At s62 steer .293 vs .220 and yaw gap starts to grow.
+  At s99 same ground tangent speed 41.60 vs 41.77m/s, yaw .601 vs .353,
+  steering .839 vs .354 and front tires about 98% demand. At s147 wave
+  still rejoin false with yaw 1.190rad, tangent speed 29.824m/s,
+  steer .998 and throttle .290; shipped yaw .002 and tangent 41.225m/s.
+  Do not use body-forward speed as travel speed after yaw.
+- Pack onset, #9 same-station first sustained throttle reduction at
+  s3081 (.634/1.000 vs shipped), #18 still full throttle at s3082
+  while shipped .512 (request 73.73 vs 67.87m/s). At t655.5 #9 is
+  Following None/Scenario at 68.535m/s coasting target while #18 is
+  FreeAir None/Scenario, target 73.647m/s, safe inf, 16.28m actual
+  center gap. By t656.5 actively braking, and at t657.50 #18 bumper
+  clearance is ~4.80m vs ~8.81m differential stopping need using
+  physical available rear decel and observed lead decel. Thus even with
+  zero lag reserve is -4.01m at that tick; .22s yields -14.45m.
+  At t658.35 SideClearance ownership is a *consequence* of the already
+  compressed pack, not a preventive plan.
+- Shared all-roster no-write observer of exact old A4 step preserved
+  4,368/4,368 matched rows. At actual tick9121 #2's candidate includes
+  both #1 ahead and #3 rear inside causal reach, both evaluated; 2s
+  preview Occupied, full 7.54s exit Incomplete. This is not a reason to
+  pretend that the far tail was verified, and no actuators changed.
+
+Exact plain-A4 comparison command uses wave-cluster-off.csv/.txt when
+its native replay finishes. Use wave-cluster-commands.py for a matched
+lap/station comparison on all three and wave-late-cause.py for archived
+nearest cohorts. Do not resume an actuated arm until independent
+FreeAir stability and ordinary multi-car early stopping are distinguished.
