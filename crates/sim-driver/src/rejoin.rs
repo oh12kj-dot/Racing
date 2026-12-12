@@ -144,11 +144,53 @@ pub(crate) struct RejoinCommand {
     pub blocked: bool,
 }
 
+/// Recognizes the stuck feedback oscillation itself. A single sign-late
+/// correction is expected after transient slip; it does not change authority.
+#[derive(Clone,Copy,Debug,Default,PartialEq)]
+struct AttitudeCycle {
+    mismatch_sign:i8,
+    mismatch_ticks:u8,
+    last_sign:i8,
+    last_epoch:u32,
+    bouts:u8,
+    proven:bool,
+}
+impl AttitudeCycle {
+    fn observe(&mut self, age:u32, old:f64, short:Option<f64>)->bool {
+        let Some(fresh)=short else {
+            *self=Self::default();
+            return false;
+        };
+        if self.proven {return true;}
+        if age.saturating_sub(self.last_epoch)>115 {
+            self.last_sign=0;
+            self.bouts=0;
+        }
+        let s=if old.abs()>=0.10 && fresh.abs()>=0.10 && old*fresh<0. {
+            if fresh>0. {1}else{-1}
+        }else{0};
+        self.mismatch_ticks=if s==0 {0}else if s==self.mismatch_sign {
+            self.mismatch_ticks.saturating_add(1)
+        }else{1};
+        self.mismatch_sign=s;
+        if s!=0 && self.mismatch_ticks==7 {
+            if s!=self.last_sign {
+                self.last_sign=s;
+                self.last_epoch=age;
+                self.bouts=self.bouts.saturating_add(1);
+            }
+            self.proven=self.bouts>=4;
+        }
+        self.proven
+    }
+}
+
 /// The rejoin state machine.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Rejoin {
     active: bool,
     clear_ticks: u32,
+    attitude_cycle:AttitudeCycle,
     /// Turn direction kept while the aim is behind (`+1` left, `-1` right, `0` none yet).
     turn: f64,
     /// Current throttle ceiling of the traction limit.
@@ -280,6 +322,7 @@ impl Rejoin {
             }
             self.active = true;
             self.clear_ticks = 0;
+            self.attitude_cycle=AttitudeCycle::default();
             self.turn = 0.0;
             self.throttle_cap = REJOIN_TC_MAX;
             self.blocked_ticks = 0;
@@ -392,6 +435,7 @@ impl Rejoin {
         self.age = self.age.saturating_add(1);
 
         if settle {
+            self.attitude_cycle=AttitudeCycle::default();
             self.last_blocked = false;
             return Some(RejoinCommand {
                 drive: Drive::Law,
@@ -430,7 +474,11 @@ impl Rejoin {
             let v=at.tangent*body.dcos()+at.lateral*body.dsin();
             Some(v.dot(ref_frame.lateral).datan2(v.dot(ref_frame.tangent)))
         });
-        let control_yaw=short_yaw.unwrap_or(psi);
+        let target=(t_aim-p.t).datan2(ahead);
+        let comparing=short_yaw.filter(|_|(t_aim-p.t).abs()<=0.10)
+            .map(|a|wrap_angle(a-target));
+        let proven=self.attitude_cycle.observe(self.age,wrap_angle(psi-target),comparing);
+        let control_yaw=if proven {short_yaw.unwrap_or(psi)}else{psi};
         let bearing = if far {
             world_bearing(i.track, s, p.t, psi, s_rj, t_aim)
         } else {
@@ -556,6 +604,7 @@ impl Rejoin {
     /// Ends the episode; the counters and the Beached latch stay.
     pub(crate) fn end_episode(&mut self) {
         self.active = false;
+        self.attitude_cycle=AttitudeCycle::default();
         self.clear_ticks = 0;
         self.crawling = false;
     }
@@ -628,6 +677,24 @@ mod tests {
     }
 
     #[test]
+    fn repeated_wrong_direction_is_not_a_transient_recovery() {
+        let mut c=AttitudeCycle::default();
+        for k in 0..230 {
+            assert!(!c.observe(k,-0.2,Some(0.24)));
+        }
+        assert!(!c.observe(230,0.2,None));
+        for (j,sign) in [1.,-1.,1.,-1.].into_iter().enumerate() {
+            for n in 0..7 {
+                let got=c.observe((300+j*60+n) as u32,-0.2*sign,Some(0.24*sign));
+                assert_eq!(got,j==3&&n==6);
+            }
+        }
+        assert!(c.observe(490,0.05,Some(0.04)));
+        assert!(!c.observe(491,0.05,None));
+        assert!(!c.observe(492,-0.2,Some(0.24)));
+    }
+
+    #[test]
     fn short_attitude_changes_only_steering_with_road_and_traffic_room() {
         let f=fx();
         let station=320.;
@@ -636,7 +703,7 @@ mod tests {
         let i=RejoinInput{tick:0,grip:None,perceived:&delayed,track:&f.track,corridor:&f.corridor,
             trajectory:&f.trajectory,half_length:2.4,half_width:0.95,rear_slip:0.0};
         let run=|short:Option<&PerceivedSelf>,cars:Vec<PerceivedCar>|{
-            let mut r=Rejoin{active:true,age:200,..Rejoin::default()};
+            let mut r=Rejoin{active:true,age:200,attitude_cycle:AttitudeCycle{proven:true,..Default::default()},..Rejoin::default()};
             let cmd=r.update_attitude(&i,cars.into_iter(),short).expect("owned recovery");
             (cmd,r.clear_ticks)
         };
