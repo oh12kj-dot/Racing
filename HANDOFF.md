@@ -1,5 +1,14 @@
 # HANDOFF.md — 現在状態
 
+## 未完了 — タイヤ・燃料と砂煙・路面音（2026-12-12）
+
+- 実デスクトップの現行ショートカットは `dist/RaceSpectator-parallel-release-20261212`。この作業では変更していない。作業開始 HEAD `6438eef8`、計測器のみ `37311fb3` にコミット。
+- GT3 の温度・摩耗・燃料は既に有効。`cargo run --release -p sim-session --example gt3_consumables -- 300 1812594824` の結果は `target/gt3-consumables-venue-300.csv`（24台、5周、venue 壁、5周ピット呼出無効）。300秒時の燃料 64.53〜65.28 kg、輪温 73.68〜117.29℃、摩耗 1.20〜4.33%。実車較正・ペース差への因果検証は未了。`cargo test --release -p sim-vehicle --test consumables` は10件合格。
+- 既存未コミットの `RaceDust.cpp/.h`、GameMode.cpp/.h、`build_dust_puff.py` に対する変更はユーザーが許可。`RaceDust.cpp` は各輪の記録からサスペンション圧縮を復元し、砂利面上の接地輪だけ発煙、停止中の視点変更も追従。レビュー指摘の空中誤判定・視点・ロール・物理積分時の上下動を修正し、最終差分レビュー合格。UE回帰テスト `ue/Saved/Logs/DustContactAndViewIntegrationTest.log` 合格、ゲームとEditor DevelopmentおよびShippingビルド成功。物理と記録の間の1物理stepで路面境界を越える場合は材質がずれる可能性がある。これら既存未コミットファイルはコミットしていない。
+- 旧 merged アセットを用いた隔離版 `target/dust-contact-release-check` では seed 42 の砂利発煙を `target/dust-contact-seed42-views/m3_car8.png` で確認。旧アセットであり現行版での検証ではない。現行版を複製した `target/dust-contact-current-check` には元から砂煙マテリアルが無く、単体 IoStore 追加パック `target/dust-material-addon` は読み込むが、描画時のシェーダ不足で煙がチェック柄の四角として出る（`target/dust-current-smoke-views/m3_car14.png` ほか）。**配布・ショートカット更新不可**。シェーダを含む独立パックを作成し、現行の pak とシミュレーション DLL を保持したまま表示・シーク・性能と回帰を確認する。`target/dust-current-census/race.txt` は seed 42 の300秒に砂利発煙0を記録し、現行版での砂利場面は別途見つける必要あり。
+- 音は既存実装。旧 merged アセット使用の `target/audio-reality-verify/mix.wav.txt` では縁石・スライド、`target/audio-gravel-seed42/mix.wav.txt` ではグラベル音のミックスを確認。実際の音声デバイスでの聴取と、現行配布版の確認は未実施。
+- 作業中に `ue/Content/Spike/Materials/M_DustPuff.uasset` を既存の `build/rubber-line-20261212/ue-merge` からコピー。UE の cook を `target/dust-material-cook` に実行したが、ログ上 Zen store の同一プロジェクト Windows oplog が再作成されている。別作業の cook キャッシュを前提とせず必要に応じて再生成する。
+
 更新: 2026-12-11（攻守の判定を追記）／2026-12-09（APP1 の周回数・見た目・ディレクター v1・1 周目の密集）。作業場所: C:\AI\App_Dev\Racing。過去の全文は Git（`git show 7d679ff:HANDOFF.md`）。
 整理前の状態はタグ `pre-cleanup-2026-11-25`。
 
