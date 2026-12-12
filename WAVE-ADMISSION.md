@@ -32,3 +32,20 @@ plan. Public-line versus held-lane hypotheses are recorded separately.
   its separate #9/#11 contact survives (113 solver samples, 48.547kN).
   Therefore this cannot justify adopting A4 as a bundle. More qualification
   compares opening and entire-field race outcomes separately from target.
+
+Independent seed4 at 76s (same reconstructed A4 DLL, arm off/on) changed
+first only t63.30 following a qualifying deferral. All native physical
+forces t57–76 drop from 13 samples, 26.723kN peak, 259.596N·s (#8/#9
+later) to none. Both center-off counts zero. #1 minimum bend speed
+34.21→45.21 km/h; don't infer the deferred actor pair is identical to the
+later contacting pair. Native older seed4 through 65.05s (independent
+verified clean-pass setup) is 31,224 ABI rows exactly unchanged against
+older A4, all nine measured sustained passes retained. Neither of the
+two accepted owned proposals in that race shows wave overlap.
+
+General-on opening sample: first 50s identical across seeds 1,4,181,
+whole 64s identical for seed37. In seed4 deferral first occurs after the
+50s boundary. Independent A4 seed1 problem remains 113 solver samples
+of #9/#11 contact, and unrelated seed37 center departures later outside
+the original s1500 canary carry over. Whole-race global arm still
+separate; no desktop change.
