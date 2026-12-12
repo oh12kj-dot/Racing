@@ -49,3 +49,27 @@ whole 64s identical for seed37. In seed4 deferral first occurs after the
 of #9/#11 contact, and unrelated seed37 center departures later outside
 the original s1500 canary carry over. Whole-race global arm still
 separate; no desktop change.
+
+## All-on native qualification: reject promotion
+Eight-lap seed181: 24/24 finishers (A4 23/shipped 24), #2 925.35s
+(A4 DNF at 545.50s/shipped 970.10s), #14 783.75s (A4 779.30s /
+shipped 978.35s). Final wave flag 925.35s. Active pace 153.38 km/h
+vs shipped 156.86, active sampled deep exits 1,349 vs A4 1,509 vs
+shipped 4,173. Genuine sustained passes in the common late measurement
+window 4 vs A4 2/shipped 11. These are not a complete pit-stop count.
+
+Force gate fails unambiguously. From t516 to final flag, active-active
+contacts: wave 9 events, 77,477N·s / max 278,026N; A4 7, 32,098N·s;
+shipped 2, 3,888N·s. Mixed active/finished and cooldown-only categories
+remain separately logged in wave-late-summary.txt. No #1/#2 contact
+reappears in global candidate, but five new active contacts between
+t658.49 and t661.08 at s3180–3277 are a multi-car compressed braking
+wave and dominate safety regression. Earliest new active contact in the
+common late window is #8/#12 at t589.62/s189.6. Current wave gate
+evaluates the latched lead, not the full multi-car future lane allocation.
+
+Keep the platform on shipped code. A validated local intervention did
+not qualify the underlying A4 pack-level behavior. Do not hide this by
+reporting only rescued finishers, disappearance of the old target pair,
+changed late flags, or faster completion. No packaged executable, main
+commit or shortcut was modified.
