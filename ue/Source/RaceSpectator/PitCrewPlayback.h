@@ -21,6 +21,8 @@ public:
     {
         return Car>=0 && Car<Cars && Corner>=0 && Corner<4 && (WheelOffByCar[Car]&(1u<<Corner))!=0;
     }
+    double BodyLiftCm(int32 Car) const { return Car>=0 && Car<Cars ? BodyLift[Car] : 0.; }
+    double HubLiftCm(int32 Car) const { return BodyLiftCm(Car)*(5./9.); }
     void WriteReport(const FString& Path) const;
     void Stop();
 private:
@@ -28,7 +30,7 @@ private:
     struct FSlot
     {
         RacePitCrew::FRig Rig[3];
-        TWeakObjectPtr<UProceduralMeshComponent> Prop[6];
+        TWeakObjectPtr<UProceduralMeshComponent> Prop[9];
         int32 Car=INDEX_NONE;
         bool bBuilt=false;
     };
@@ -50,6 +52,7 @@ private:
     double LowestLaneGap=1000., MinWorkerGap=1000., LastAge=-1.;
     uint32 PoseHash=0;
     int32 LastVisible[Cars]={};
+    double BodyLift[Cars]={};
     uint8 WheelOffByCar[Cars]={};
     int32 JackSamples=0,TireSamples=0;
     void Scan(const FSimRecording& Recording,int64 Through);

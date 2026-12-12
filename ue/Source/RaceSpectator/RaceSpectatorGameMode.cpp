@@ -1914,7 +1914,8 @@ void ARaceSpectatorGameMode::ApplyPlayback(double Seconds)
             TA.AddToTranslation(-TA.GetRotation().GetForwardVector()*Cm);
             TB.AddToTranslation(-TB.GetRotation().GetForwardVector()*Cm);
         }
-		const FVector Loc = FMath::Lerp(TA.GetLocation(), TB.GetLocation(), Alpha);
+		const FVector Loc = FMath::Lerp(TA.GetLocation(), TB.GetLocation(), Alpha)+
+            FVector(0,0,PitCrew.BodyLiftCm(C));
 		const FQuat Rot = FQuat::Slerp(TA.GetRotation(), TB.GetRotation(), Alpha);
 		CarTransforms[C] = FTransform(Rot, Loc, FVector(Model?Model->Wheelbase/2.75:1.,1.,1.));
 		GT3Cockpit.Apply(C,*Recording,F0,F1,Alpha);
@@ -1953,7 +1954,7 @@ void ARaceSpectatorGameMode::ApplyPlayback(double Seconds)
                         const FVector HubA = SimCoords::ToUeLocation(WA.position) + BodyA.GetForwardVector() * LegacyOffset;
                         const FVector HubB = SimCoords::ToUeLocation(WB.position) + BodyB.GetForwardVector() * LegacyOffset;
 						Pose = FWheelVisualPose{
-							FMath::Lerp(HubA, HubB, Alpha),
+							FMath::Lerp(HubA, HubB, Alpha)+FVector(0,0,PitCrew.HubLiftCm(C)),
 							WheelRotation(Caliper, CaliperA.Inverse() * WheelA, CaliperB.Inverse() * WheelB,
 								Alpha, SpeedMps, Binding->TyreRadiusCm),
 							Caliper};
