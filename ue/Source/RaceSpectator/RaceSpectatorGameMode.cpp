@@ -1,5 +1,6 @@
 #include "RaceSpectatorGameMode.h"
 #include "ClearSkyAppearance.h"
+#include "RaceRainAppearance.h"
 #include "RaceStartMenu.h"
 #include "RaceSettings.h"
 #include "VenueRoadDetail.h"
@@ -427,6 +428,7 @@ void ARaceSpectatorGameMode::BeginPlay()
 			return;
 		}
 		bStartMenuTestMouse = TestChoice.EndsWith(TEXT("-click"));
+		bStartMenuTestRain = FParse::Param(Cmd, TEXT("SimAppRaceMenuTestRain"));
 		FParse::Value(Cmd, TEXT("SimAppRaceMenuReport="), StartMenuReportPath);
 		FParse::Value(Cmd, TEXT("SimAppRaceHudCapture="), StartMenuHudCapturePath);
 	}
@@ -616,6 +618,7 @@ void ARaceSpectatorGameMode::TickStartMenu()
 		if (!Viewport || !GetWorld()->GetFirstPlayerController()) return;
 		FRaceStartActions Actions;
 		Actions.Start = [this](uint32 Laps) { if (!PendingMenuLaps) PendingMenuLaps = Laps; };
+		Actions.Weather = [this](bool bRain) { if (!PendingMenuLaps) bRaceRain = bRain; };
 		Actions.Exit = []() { FPlatformMisc::RequestExitWithStatus(false, 0); };
         Actions.Settings=[this](){ToggleSettings();};
 		Actions.CycleResolution = [this]() { CycleDisplayResolution(); bRefocusStartMenu = true; };
@@ -652,7 +655,8 @@ void ARaceSpectatorGameMode::TickStartMenu()
 	{
 		bStartMenuTestInputSent = true;
 		if (Worker || Recording || PendingMenuLaps ||
-			!StartMenu->RunInputCheck(StartMenuTestLaps, bStartMenuTestMouse) || PendingMenuLaps != StartMenuTestLaps)
+			!StartMenu->RunInputCheck(StartMenuTestLaps, bStartMenuTestMouse, bStartMenuTestRain)
+			|| PendingMenuLaps != StartMenuTestLaps || bRaceRain != bStartMenuTestRain)
 		{
 			Fail(TEXT("Race menu input did not select the expected format before the worker started"), 4);
 		}
@@ -671,11 +675,19 @@ void ARaceSpectatorGameMode::RemoveStartMenu()
 void ARaceSpectatorGameMode::ReportStartMenuTest()
 {
 	const FString Expected = FString::Printf(TEXT("LAP 1 / %u"), StartMenuTestLaps);
-	const bool bPass = TotalLaps == StartMenuTestLaps && Hud && !StartMenu && Worker && Recording
-		&& HudModel->Header == Expected && Recording->NumPublished() > 0;
-	const FString Message = FString::Printf(TEXT("menu=%s input=%s requested=%u setup_laps=%u hud=%s"),
+    uint32 CompoundCount = 0;
+    if (Recording && Recording->NumPublished() > 0)
+    {
+        const FSimFrame& Frame = Recording->Get(0);
+        const uint32 ExpectedTyre = bStartMenuTestRain ? RaceRain::WetTyreId : RaceRain::SlickTyreId;
+        for (const SimCarStatus& C : Frame.Status) CompoundCount += (C.compound_id == ExpectedTyre);
+    }
+    const bool bPass = TotalLaps == StartMenuTestLaps && Hud && !StartMenu && Worker && Recording
+        && HudModel->Header == Expected && Recording->NumPublished() > 0
+        && bRaceRain == bStartMenuTestRain && CompoundCount == SimMaxCars;
+	const FString Message = FString::Printf(TEXT("menu=%s input=%s requested=%u setup_laps=%u hud=%s weather=%s matching_tyres=%u"),
 		bPass ? TEXT("pass") : TEXT("fail"), bStartMenuTestMouse ? TEXT("click") : TEXT("key"),
-		StartMenuTestLaps, TotalLaps, *HudModel->Header);
+		StartMenuTestLaps, TotalLaps, *HudModel->Header, bRaceRain ? TEXT("wet") : TEXT("dry"), CompoundCount);
 	const bool bWritten = StartMenuReportPath.IsEmpty() || FFileHelper::SaveStringToFile(Message, *StartMenuReportPath);
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP %s"), *Message);
 	StartMenuTestLaps = 0;
@@ -701,7 +713,14 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppPreset="), Preset);
 	if(!FParse::Value(FCommandLine::Get(), TEXT("SimAppMixed="), Mixed) && Preset!=SIM_PRESET_APP) Mixed=1;
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppFollowGap="), FollowGap);
-	if (MenuLaps) Laps = MenuLaps;
+    if (!MenuLaps) bRaceRain = FParse::Param(FCommandLine::Get(), TEXT("SimAppLightRain"));
+    if (bRaceRain && (Preset != SIM_PRESET_APP || (Mixed != 2 && Mixed != 3)))
+    {
+        Fail(TEXT("Light rain requires a GT3 race"), 3);
+        return;
+    }
+    if (bRaceRain) RainStreaks = RaceRain::Configure(this);
+    if (MenuLaps) Laps = MenuLaps;
 	else FParse::Value(FCommandLine::Get(), TEXT("SimAppLaps="), Laps);
 	PrerollSeconds = FMath::Max(0.0, PrerollSeconds);
 	bNoHud = FParse::Param(FCommandLine::Get(), TEXT("SimAppNoHud"));
@@ -755,8 +774,18 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	Inputs.Setup.follow_gap_geom = FollowGap;
 	Inputs.Setup.seed = Seed;
 	Inputs.Setup.arm = RaceArm;
-	Inputs.Setup.total_laps = Laps;
-	Inputs.bStopAtFieldFinish = (RunSeconds <= 0.0 && !bScripted) ||
+    Inputs.Setup.total_laps = Laps;
+    if (bRaceRain)
+    {
+        Inputs.CreateWetRace = reinterpret_cast<decltype(Inputs.CreateWetRace)>(
+            FPlatformProcess::GetDllExport(FfiDllHandle, TEXT("sim_race_create_with_weather")));
+        if (!Inputs.CreateWetRace)
+        {
+            Fail(TEXT("This simulator build does not include wet weather"), 3);
+            return;
+        }
+    }
+    Inputs.bStopAtFieldFinish = (RunSeconds <= 0.0 && !bScripted) ||
 		FParse::Param(FCommandLine::Get(), TEXT("SimAppStopAtFinish"));
 	if (Laps < 1 || Laps > MaxLaps)
 	{
@@ -1302,6 +1331,11 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 			: ShownFrame();
         GT3Effects.UpdateHeat(*Recording,PictureFrame,PictureSeconds,CarTransforms,AppCam->GetActorLocation());
 	}
+    if (bRaceRain && RainStreaks.IsValid())
+    {
+        const auto* View = bUseDirector && AppCam ? AppCam.Get() : Camera.Get();
+        if (View) RaceRain::Draw(*RainStreaks.Get(), View->GetActorTransform(), PictureSeconds);
+    }
     if (Perf) { Measure(Perf->Effects); }
     const auto* Ear=bUseDirector && AppCam ? AppCam.Get() : Camera.Get();
     if(Ear && Recording)
@@ -1609,7 +1643,7 @@ void ARaceSpectatorGameMode::BindKeys()
 	InputComponent->BindKey(EKeys::V, IE_Pressed, this, &ARaceSpectatorGameMode::KeyInspect);
 	InputComponent->BindKey(EKeys::I, IE_Pressed, this, &ARaceSpectatorGameMode::KeyCockpit);
     InputComponent->BindKey(EKeys::R, IE_Pressed, this, &ARaceSpectatorGameMode::ResetCockpitLook);
-    InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &ARaceSpectatorGameMode::TogglePlaybackBar);
+    InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleRaceHud);
     InputComponent->BindAxisKey(EKeys::MouseX, this, &ARaceSpectatorGameMode::CabinMouseX);
     InputComponent->BindAxisKey(EKeys::MouseY, this, &ARaceSpectatorGameMode::CabinMouseY);
 	InputComponent->BindKey(EKeys::A, IE_Pressed, this, &ARaceSpectatorGameMode::KeyAuto);
@@ -1638,9 +1672,10 @@ void ARaceSpectatorGameMode::BindKeys()
 void ARaceSpectatorGameMode::UpdateHud()
 {
 	FHudModel& M = *HudModel;
-    const bool bInCabin = bCockpit && !bInspect && VenueOverview.IsEmpty();
-    M.bShowBoard = bInCabin ? bBoardCockpit : bBoardOutside;
+    M.bShowRaceHud = bShowRaceHud;
+    M.bShowBoard = bShowRaceHud && bShowRaceInfo;
     M.bShowControls = PlaybackBarVisible();
+    M.bLightRain = bRaceRain;
     M.RacePhase.Reset();
     M.RedLights = 0;
     M.StoryLabel.Reset();
@@ -2159,8 +2194,8 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
             UpdateHud();
             const FHudModel& M = *HudModel;
             FString Line = FString::Printf(
-                TEXT("%s	frame=%lld	board=%d	controls=%d	paused=%d	reds=%d	phase=%s	story=%s	pair=%s	metric=%s\n"),
-                *Arg, ShownFrame(), M.bShowBoard, M.bShowControls, M.bPaused, M.RedLights,
+                TEXT("%s	frame=%lld	hud=%d	board=%d	controls=%d	paused=%d	reds=%d	phase=%s	story=%s	pair=%s	metric=%s\n"),
+                *Arg, ShownFrame(), M.bShowRaceHud, M.bShowBoard, M.bShowControls, M.bPaused, M.RedLights,
                 *M.RacePhase, *M.StoryLabel, *M.StoryDrivers, *M.StoryMetric);
             const APlayerController* PC = GetWorld()->GetFirstPlayerController();
             Line.RemoveFromEnd(TEXT("\n"));
@@ -2733,7 +2768,7 @@ bool ARaceSpectatorGameMode::SetupTrackAndRigs()
 {
 	const FString Assets = SimAssetsDir();
 	FString Error;
-	if (!Track.Load(Assets / TEXT("tracks/aoyama_ring.frames.json"), Error) || !SpawnTrackMesh(GetWorld(), Track, Error))
+	if (!Track.Load(Assets / TEXT("tracks/aoyama_ring.frames.json"), Error) || !SpawnTrackMesh(GetWorld(), Track, Error, bRaceRain))
 	{
 		Fail(FString::Printf(TEXT("track: %s"), *Error), 3);
 		return false;
@@ -3796,7 +3831,7 @@ void ARaceSpectatorGameMode::SetCockpitLook(bool bEnabled)
     bCockpit=bEnabled;
     HudModel->bCockpitLook=bEnabled;
     ResetCockpitLook();
-    SetCockpitMouseCapture(bEnabled && !HudModel->bShowHelp && !SettingsPanel && !CabinPlaybackOverride.Get(false));
+    SetCockpitMouseCapture(bEnabled && !HudModel->bShowHelp && !SettingsPanel && !bCabinHudReleased);
 }
 void ARaceSpectatorGameMode::CabinMouseX(float)
 {
@@ -3836,24 +3871,18 @@ void ARaceSpectatorGameMode::SetCockpitMouseCapture(bool bCapture)
 }
 bool ARaceSpectatorGameMode::PlaybackBarVisible() const
 {
-    if (!bCockpit || bInspect || !VenueOverview.IsEmpty()) { return bShowPlayback; }
-    return CabinPlaybackOverride.Get(!bCockpitMouseCaptured);
+    return bShowRaceHud && (!bCockpit || bInspect || !VenueOverview.IsEmpty() || !bCockpitMouseCaptured);
 }
 
-void ARaceSpectatorGameMode::TogglePlaybackBar()
+void ARaceSpectatorGameMode::ToggleRaceHud()
 {
-    if (StartMenu || SettingsPanel) { return; }
-    const bool bShow = !PlaybackBarVisible();
-    if (bCockpit && !bInspect && VenueOverview.IsEmpty())
-    {
-        CabinPlaybackOverride = bShow;
-        SetCockpitMouseCapture(!bShow && !HudModel->bShowHelp);
-    }
-    else
-    {
-        bShowPlayback = bShow;
-    }
-    HudModel->bShowControls = bShow;
+    if (StartMenu || SettingsPanel) return;
+    bShowRaceHud = !bShowRaceHud;
+    bCabinHudReleased = bShowRaceHud;
+    if (bCockpit && !bInspect && VenueOverview.IsEmpty()) SetCockpitMouseCapture(!bShowRaceHud);
+    HudModel->bShowRaceHud = bShowRaceHud;
+    HudModel->bShowBoard = bShowRaceHud && bShowRaceInfo;
+    HudModel->bShowControls = PlaybackBarVisible();
 }
 void ARaceSpectatorGameMode::HandleEscape()
 {
@@ -4001,9 +4030,8 @@ void ARaceSpectatorGameMode::CycleDisplayResolution()
 
 void ARaceSpectatorGameMode::ToggleBoard()
 {
-    bool& Preference = bCockpit && !bInspect && VenueOverview.IsEmpty() ? bBoardCockpit : bBoardOutside;
-    Preference = !Preference;
-    HudModel->bShowBoard = Preference;
+    bShowRaceInfo = !bShowRaceInfo;
+    HudModel->bShowBoard = bShowRaceHud && bShowRaceInfo;
 }
 
 void ARaceSpectatorGameMode::ToggleHelp()
@@ -4011,7 +4039,7 @@ void ARaceSpectatorGameMode::ToggleHelp()
 	HudModel->bShowHelp = !HudModel->bShowHelp;
     if(HudModel->bShowHelp) SetCockpitMouseCapture(false);
     else if (bCockpit && !bInspect && VenueOverview.IsEmpty() && !SettingsPanel
-        && CabinPlaybackOverride.IsSet() && !CabinPlaybackOverride.GetValue())
+        && !bCabinHudReleased)
         SetCockpitMouseCapture(true);
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op help=%d"), HudModel->bShowHelp ? 1 : 0);
 }

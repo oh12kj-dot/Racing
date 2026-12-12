@@ -141,7 +141,19 @@ impl RacingLine {
         Ok(Self::with_offsets(track, params, step_m, entry.offsets, &local))
     }
 
-    /// 生成時のサンプル間隔 [m]（正規化後）。
+    pub(crate) fn with_surface_condition(
+        mut self, track: &Track, params: &VehicleParams,
+        condition: sim_track::surface::SurfaceCondition,
+    ) -> Self {
+        if condition != sim_track::surface::SurfaceCondition::Dry {
+            self.speed = SpeedProfile::generate_with_condition(
+                &self.trajectory, track, &PerformanceEnvelope::from_params(params), self.step_m(), condition,
+            );
+        }
+        self
+    }
+
+    /// Nominal sampling interval in metres.
     #[inline]
     pub fn step_m(&self) -> f64 {
         self.step_m

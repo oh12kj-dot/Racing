@@ -11,6 +11,8 @@ use sim_vehicle::{TyreCompoundParams, VehicleInit, VehicleState, WheelIndex};
 
 /// コンパウンド ID: `gt_slick_medium`（`assets/tyres/gt_slick_medium.tyre.json`）。
 pub const COMPOUND_GT_SLICK_MEDIUM: u32 = 1;
+/// GT rain tyre identifier, reported on the race status from the first frame.
+pub const COMPOUND_GT_RAIN: u32 = 2;
 
 /// ダッシュのサンプル周期 [Simulation tick]（1 Hz）。
 pub const DASH_PERIOD_TICKS: u64 = (1.0 / SIM_DT + 0.5) as u64;
@@ -40,6 +42,21 @@ pub struct ConsumablesConfig {
 }
 
 impl ConsumablesConfig {
+    /// Constant light-rain session: scale of contact grip is handled by SurfaceCondition,
+    /// while the fitted rain compound has its own temperature window and cooling.
+    pub fn race_rain() -> Self {
+        let file = sim_vehicle::TyreCompoundFile::from_json_str(include_str!(
+            "../../../assets/tyres/gt_rain.tyre.json"
+        ))
+        .expect("bundled gt_rain.tyre.json is valid");
+        Self {
+            compound: Some(file.params),
+            compound_id: COMPOUND_GT_RAIN,
+            start_tyre_temp_c: 38.0,
+            ..Self::race_default()
+        }
+    }
+
     /// レース既定（契約 §3.8）: 燃料 70 kg、タイヤ 60 degC（フォーメーションラップ後の
     /// ローリングスタート、ブランケットなし）、`gt_slick_medium`。
     pub fn race_default() -> ConsumablesConfig {

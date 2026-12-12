@@ -67,3 +67,34 @@ impl SurfaceKind {
         }
     }
 }
+
+/// Fixed surface condition for opt-in, calibrated development runs. Dry is the legacy model.
+/// The wet candidate represents light rain over the full course with pre-fitted wet tyres.
+/// It deliberately does not model puddles, slicks in water, drying, or aquaplaning.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SurfaceCondition {
+    /// Existing untouched dry surface grip.
+    #[default]
+    Dry,
+    /// Provisional wet-tyre/road grip ratios, not manufacturer's measured coefficients.
+    LightRainWithWets,
+}
+
+impl SurfaceCondition {
+    /// Use the same per-material contact ratio in wheel physics and predictive speed planning.
+    /// Off-track limits, material roughness, and rolling resistance are not altered.
+    #[inline]
+    pub fn grip(self, kind: SurfaceKind) -> f64 {
+        let dry = kind.properties().grip_multiplier;
+        match self {
+            Self::Dry => dry,
+            Self::LightRainWithWets => dry * match kind {
+                SurfaceKind::Asphalt => 0.77,
+                SurfaceKind::Kerb => 0.63,
+                SurfaceKind::Grass => 0.68,
+                SurfaceKind::Gravel => 0.94,
+                SurfaceKind::PitLane => 0.77,
+            },
+        }
+    }
+}

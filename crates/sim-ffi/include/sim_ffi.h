@@ -732,6 +732,22 @@ int32_t sim_race_create_with_setup(const char *track_json,
                                    struct SimRace **out);
 
 /**
+ * Opt-in, constant weather preset. Weather 0 is dry; 1 is light rain on pre-fitted wets.
+ * This is an additive entry point; the setup structure and legacy exports do not change.
+ *
+ * # Safety
+ * Same readable setup and nul-terminated inputs as `sim_race_create_with_setup`.
+ * The caller must provide writable storage for the returned handle only on success.
+ */
+
+int32_t sim_race_create_with_weather(const char *track_json,
+                                     const char *vehicle_spec_json,
+                                     const char *pit_json,
+                                     const struct SimRaceSetup *setup,
+                                     uint32_t weather,
+                                     struct SimRace **out);
+
+/**
  * Install the optional static venue before the first race tick.
  *
  * # Safety

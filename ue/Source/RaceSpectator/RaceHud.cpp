@@ -57,14 +57,20 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
 	ChildSlot
 	[
 		SNew(SOverlay)
-        .Visibility_Lambda([M=Model]() { return M->bCockpitMouseCaptured ? EVisibility::HitTestInvisible : EVisibility::SelfHitTestInvisible; })
+        .Visibility_Lambda([M=Model]() { return !M->bShowRaceHud ? EVisibility::Collapsed : M->bCockpitMouseCaptured ? EVisibility::HitTestInvisible : EVisibility::SelfHitTestInvisible; })
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(24.f, 24.f)
 		[
 			SNew(SBox)
 			.Visibility_Lambda([M=Model]() { return M->bShowBoard ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })
 			[MakeTower()]
 		]
-		+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0.f, 28.f)
+        + SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(0.f,55.f,24.f,0.f)
+        [
+            SNew(SBorder).BorderImage(&PanelBrush()).Padding(FMargin(12.f,6.f))
+            .Visibility_Lambda([M=Model](){return M->bLightRain ? EVisibility::HitTestInvisible : EVisibility::Collapsed;})
+            [SNew(STextBlock).Font(Font(13,true)).ColorAndOpacity(FLinearColor(.65f,.82f,.97f)).Text(FText::FromString(TEXT("LIGHT RAIN  /  WET TYRES")))]
+        ]
+        + SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0.f, 28.f)
 		[
 			SNew(SBorder)
 			.BorderImage(&HeaderBrush())
@@ -104,7 +110,7 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
         + SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(0.f,0.f,28.f,119.f)
         [
             SNew(SBorder).BorderImage(&PanelBrush()).Padding(FMargin(14.f,8.f))
-            .Visibility_Lambda([M=Model]() { return M->StoryLabel.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
+            .Visibility_Lambda([M=Model]() { return !M->bShowBoard || M->StoryLabel.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
             [
                 SNew(SVerticalBox)
                 + SVerticalBox::Slot().AutoHeight()
@@ -138,7 +144,7 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
             [
                 SNew(STextBlock).Font(Font(11)).ColorAndOpacity(TextColor)
                 .Text_Lambda([M=Model]() { return FText::FromString(M->bCockpitMouseCaptured
-                    ? TEXT("マウス：見回す  Tab：下部バー  Esc：カーソル  R：視点リセット") : TEXT("Tab：下部バー／マウス操作  R：視点リセット")); })
+                    ? TEXT("マウス：見回す  Tab：HUD  Esc：カーソル  R：視点リセット") : TEXT("Tab：HUD／マウス操作  R：視点リセット")); })
             ]
         ]
         + SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(0.f,0.f,28.f,97.f)
@@ -300,7 +306,7 @@ TSharedRef<SWidget> SRaceHud::MakeBar()
 			return FSlateColor(M->bAtLive ? FLinearColor(0.7f, 0.08f, 0.08f, 1.f) : FLinearColor(0.25f, 0.25f, 0.25f, 1.f));
 		})));
 	Add(MakeButton(TEXT("NEXT PASS"), [A]() { A->NextPass(); }, Plain));
-	Add(MakeButton(TEXT("BOARD [B]"), [A]() { if (A->ToggleBoard) { A->ToggleBoard(); } },
+	Add(MakeButton(TEXT("INFO [B]"), [A]() { if (A->ToggleBoard) { A->ToggleBoard(); } },
 		TAttribute<FSlateColor>::CreateLambda([M]()
 		{
 			return FSlateColor(M->bShowBoard ? FLinearColor(0.7f, 0.08f, 0.08f, 1.f) : FLinearColor(0.25f, 0.25f, 0.25f, 1.f));
@@ -381,10 +387,10 @@ TSharedRef<SWidget> SRaceHud::MakeHelp()
 		{TEXT("L"), TEXT("ライブ（最新）へ")},
 		{TEXT("N"), TEXT("次の抜きへ")},
 		{TEXT("その他"), nullptr},
-		{TEXT("B"), TEXT("順位ボードを表示 / 非表示（速度は km/h）")},
+		{TEXT("B"), TEXT("順位表と実況カードを表示 / 非表示")},
 		{TEXT("H"), TEXT("この説明を開く / 閉じる")},
 		{TEXT("I / R"), TEXT("助手席視点 / 視線を戻す")},
-        {TEXT("Tab"), TEXT("下部バーを表示 / 非表示。車内ではカーソルも切り替え")},
+        {TEXT("Tab"), TEXT("HUD全体を表示 / 非表示。車内ではカーソルも切り替え")},
         {TEXT("F8"), TEXT("設定を開く / 閉じる")},
         {TEXT("M"), TEXT("走行音のミュート切替")},
         {TEXT("Esc"), TEXT("助手席視点ではカーソル解放 / 視点を抜ける．通常時は終了")},

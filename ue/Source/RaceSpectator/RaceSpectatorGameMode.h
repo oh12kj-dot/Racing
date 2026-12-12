@@ -90,7 +90,10 @@ private:
 	bool bStartMenuTestInputSent = false;
 	uint32 PendingMenuLaps = 0;
 	uint32 StartMenuTestLaps = 0;
-	bool bStartMenuTestMouse = false;
+    bool bStartMenuTestMouse = false;
+    bool bStartMenuTestRain = false;
+    bool bRaceRain = false;
+    TWeakObjectPtr<class ULineBatchComponent> RainStreaks;
 	double StartMenuShownAt = 0.;
 	FString StartMenuReportPath;
 	FString StartMenuCapturePath;
@@ -185,7 +188,7 @@ private:
     void ResetCockpitLook();
     void SetCockpitLook(bool bEnabled);
     void SetCockpitMouseCapture(bool bCapture);
-    void TogglePlaybackBar();
+    void ToggleRaceHud();
     bool PlaybackBarVisible() const;
     void HandleEscape();
     void CabinMouseX(float Delta);
@@ -276,10 +279,9 @@ private:
 	TSharedRef<FHudActions> HudActions = MakeShared<FHudActions>();
 	TSharedPtr<SRaceHud> Hud;
 	bool bNoHud = false;
-    bool bBoardOutside = true;
-    bool bBoardCockpit = false;
-    bool bShowPlayback = true;
-    TOptional<bool> CabinPlaybackOverride; // otherwise the cockpit auto-hides while captured and playing
+    bool bShowRaceInfo = true; // B: timing tower and right-hand commentary card only
+    bool bShowRaceHud = true;  // Tab: all race overlays, without changing the B preference
+    bool bCabinHudReleased = false; // Tab can reveal controls and release the cockpit cursor
 
 	// Verification script (M3).
 	TArray<FString> Script;

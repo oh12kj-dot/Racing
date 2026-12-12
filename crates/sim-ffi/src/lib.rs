@@ -1055,6 +1055,7 @@ pub mod ffi {
             E::Vehicle(_) => SIM_ERR_VEHICLE,
             E::Pit(_) => SIM_ERR_PIT,
             E::Grid(_) => SIM_ERR_GRID,
+            E::WeatherNotSupported => SIM_ERR_INVALID_ARGUMENT,
             E::World(_) | E::Wiring(_) | E::OvertakingLine(_) => SIM_ERR_WORLD,
         }
     }
@@ -1396,6 +1397,25 @@ pub mod ffi {
         setup: *const SimRaceSetup,
         out: *mut *mut SimRace,
     ) -> i32 {
+        // SAFETY: contracts are identical; existing callers always request Dry.
+        unsafe { sim_race_create_with_weather(track_json, vehicle_spec_json, pit_json, setup, 0, out) }
+    }
+
+    /// Opt-in, constant weather preset. Weather 0 is dry; 1 is light rain on pre-fitted wets.
+    /// This is an additive entry point; the setup structure and legacy exports do not change.
+    ///
+    /// # Safety
+    /// Same readable setup and nul-terminated inputs as `sim_race_create_with_setup`.
+    /// The caller must provide writable storage for the returned handle only on success.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_create_with_weather(
+        track_json: *const c_char,
+        vehicle_spec_json: *const c_char,
+        pit_json: *const c_char,
+        setup: *const SimRaceSetup,
+        weather: u32,
+        out: *mut *mut SimRace,
+    ) -> i32 {
         if out.is_null() {
             set_last_error(FfiError::NullPointer);
             return SIM_ERR_NULL_OUTPUT;
@@ -1409,8 +1429,14 @@ pub mod ffi {
         let (track_ptr, spec_ptr, pit_ptr) = (track_json, vehicle_spec_json, pit_json);
         let result = catch_unwind(AssertUnwindSafe(
             || -> Result<sim_session::RaceSession, (i32, String)> {
-                let (config, arm) =
+                let (mut config, arm) =
                     config_from_setup(&setup).map_err(|e| (SIM_ERR_INVALID_ARGUMENT, e))?;
+                config.surface_condition = match weather {
+                    0 => sim_track::surface::SurfaceCondition::Dry,
+                    1 if config.spectator_gt3 => sim_track::surface::SurfaceCondition::LightRainWithWets,
+                    1 => return Err((SIM_ERR_INVALID_ARGUMENT, "rain requires the GT3 spectator field".into())),
+                    _ => return Err((SIM_ERR_INVALID_ARGUMENT, format!("unknown weather {weather}"))),
+                };
                 // SAFETY: 呼び出し側契約により有効な NUL 終端文字列。
                 let t = unsafe { str_from_c(track_ptr) }
                     .map_err(|e| (SIM_ERR_INVALID_ARGUMENT, e.to_string()))?;
@@ -1898,6 +1924,45 @@ mod race_tests {
     fn setup_struct_is_32_bytes_without_padding() {
         assert_eq!(std::mem::size_of::<SimRaceSetup>(), 32);
         assert_eq!(std::mem::size_of::<SimPassEvent>(), 16);
+    }
+
+    #[test]
+    fn weather_api_defaults_to_legacy_and_only_accepts_rain_for_gt3() {
+        let (t, v, p) = cstrings();
+        let st = setup(SIM_PRESET_APP, 3, 1, 1, 1, 5);
+        let mut old = ptr::null_mut();
+        let mut dry = ptr::null_mut();
+        let mut wet = ptr::null_mut();
+        let mut invalid = ptr::null_mut();
+        let non_gt3 = setup(SIM_PRESET_APP, 1, 1, 1, 1, 5);
+        let create = |setup, weather, out| unsafe {
+            sim_race_create_with_weather(t.as_ptr(), v.as_ptr(), p.as_ptr(), setup, weather, out)
+        };
+        assert_eq!(create(&non_gt3, 1, &mut invalid), SIM_ERR_INVALID_ARGUMENT);
+        assert_eq!(create(&st, 2, &mut invalid), SIM_ERR_INVALID_ARGUMENT);
+        assert!(invalid.is_null());
+        assert_eq!(unsafe {
+            sim_race_create_with_setup(t.as_ptr(), v.as_ptr(), p.as_ptr(), &st, &mut old)
+        }, SIM_OK);
+        assert_eq!(create(&st, 0, &mut dry), SIM_OK);
+        assert_eq!(create(&st, 1, &mut wet), SIM_OK);
+        assert_eq!(body_bytes(dry), body_bytes(wet), "identical grid");
+        for (race, expected) in [(dry, 1), (wet, 2)] {
+            let mut written = 0;
+            let mut rows: [std::mem::MaybeUninit<SimCarStatus>; 24] =
+                [std::mem::MaybeUninit::uninit(); 24];
+            assert_eq!(unsafe { sim_race_car_status(race, rows.as_mut_ptr().cast(), 24, &mut written) }, SIM_OK);
+            assert_eq!(written, 24);
+            assert!(rows.iter().all(|row| unsafe { row.assume_init_ref().compound_id } == expected));
+        }
+        for r in [old, dry, wet] {
+            assert_eq!(unsafe { sim_race_step(r, 720) }, SIM_OK);
+        }
+        assert_eq!(body_bytes(old), body_bytes(dry), "dry FFI identical");
+        assert_ne!(body_bytes(dry), body_bytes(wet), "rain affects solver, not just render");
+        for r in [old, dry, wet] {
+            unsafe { sim_race_destroy(r) };
+        }
     }
 
     /// The default setup is the old `sim_race_create`, bit for bit.

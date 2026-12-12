@@ -223,11 +223,12 @@ uint32 FSimWorker::Run()
 {
 	Abi = sim_ffi_abi_version();
 	SimRace* Race = nullptr;
-	const int32 Rc = sim_race_create_with_setup(Inputs.TrackJson.c_str(), Inputs.SpecJson.c_str(), Inputs.PitJson.c_str(),
-		&Inputs.Setup, &Race);
+    const int32 Rc = Inputs.CreateWetRace
+        ? Inputs.CreateWetRace(Inputs.TrackJson.c_str(), Inputs.SpecJson.c_str(), Inputs.PitJson.c_str(), &Inputs.Setup, 1, &Race)
+        : sim_race_create_with_setup(Inputs.TrackJson.c_str(), Inputs.SpecJson.c_str(), Inputs.PitJson.c_str(), &Inputs.Setup, &Race);
 	if (Rc != SIM_OK)
 	{
-		SetError(TEXT("sim_race_create_with_setup"), Rc);
+		SetError(Inputs.CreateWetRace ? TEXT("sim_race_create_with_weather") : TEXT("sim_race_create_with_setup"), Rc);
 		return 1;
 	}
     if (!Inputs.VenueJson.empty())

@@ -85,4 +85,4 @@ struct FTrackGeometry
  * Hides the L_Spike 600 m slice (plain Plane/Cube static mesh actors) it replaces.
  * Returns the actor, or nullptr with Error set.
  */
-AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Error);
+AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Error, bool bWet = false);

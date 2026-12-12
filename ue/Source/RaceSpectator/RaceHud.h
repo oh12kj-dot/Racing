@@ -40,6 +40,7 @@ struct FHudModel
 	float Speed = 1.f;
 	bool bPaused = false;
 	bool bAtLive = false;
+    bool bLightRain = false;
     bool bRaceMuted = false;
     bool bRadioEnabled = true;
     bool bCommentaryEnabled = true;
@@ -50,6 +51,7 @@ struct FHudModel
 	FIntPoint DisplayRenderSize=FIntPoint::ZeroValue;
 	EWindowMode::Type DisplayMode=EWindowMode::Windowed;
 	bool bUpscaled4K = false;
+	bool bShowRaceHud = true;
 	bool bShowBoard = true; // actual effective timing tower visibility
     bool bShowControls = true; // defer to the physical instruments while looking around
 	bool bShowHelp = false; // controls panel, toggled by the HELP button or H

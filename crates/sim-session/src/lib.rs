@@ -572,6 +572,8 @@ pub enum SessionError {
     World(sim_core::WorldError),
     /// The blue-flag authority configuration is invalid.
     Wiring(BlueFlagError),
+    /// The selected weather is not available for this field.
+    WeatherNotSupported,
 }
 
 impl core::fmt::Display for SessionError {
@@ -584,6 +586,7 @@ impl core::fmt::Display for SessionError {
             SessionError::OvertakingLine(e) => write!(f, "overtaking line: {e}"),
             SessionError::World(e) => write!(f, "world: {e}"),
             SessionError::Wiring(e) => write!(f, "wiring: {e:?}"),
+            SessionError::WeatherNotSupported => write!(f, "rain requires the GT3 spectator field"),
         }
     }
 }
@@ -650,6 +653,8 @@ pub struct CarStatus {
 /// [`RaceSession::new`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pb2Config {
+    /// Optional constant weather for the GT3 spectator field.
+    pub surface_condition: sim_track::surface::SurfaceCondition,
     /// Desktop rules for short-format pit stops. Legacy for other presets.
     pub pit_call_policy: PitCallPolicy,
     /// The mixed field of the 6C races `n >= 7` (four variants, `RunOptions::mixed`). Off: every
@@ -735,6 +740,7 @@ pub struct Pb2Config {
 impl Default for Pb2Config {
     fn default() -> Self {
         Pb2Config {
+            surface_condition: sim_track::surface::SurfaceCondition::Dry,
             pit_call_policy: PitCallPolicy::Legacy,
             mixed: false,
             foundation: false,
@@ -779,6 +785,7 @@ impl Pb2Config {
         let mut attack = sim_core::AttackOptions::coupled(true);
         attack.ownership = true;
         Pb2Config {
+            surface_condition: sim_track::surface::SurfaceCondition::Dry,
             pit_call_policy: PitCallPolicy::Legacy,
             mixed,
             foundation: true,
@@ -1108,7 +1115,10 @@ impl RaceSession {
             return Err(SessionError::Pit("definition invalid for this track".into()));
         }
 
-        let mut world = World::new(track);
+        if config.surface_condition != sim_track::surface::SurfaceCondition::Dry && !config.spectator_gt3 {
+            return Err(SessionError::WeatherNotSupported);
+        }
+        let mut world = World::with_surface_condition(track, config.surface_condition);
         let gt3_specs = config.spectator_gt3.then(|| {
             use sim_core::variants::*;
             let count = if config.spectator_gt3_expanded { EXPANDED_SPECTATOR_GT3_COUNT } else { SPECTATOR_GT3_COUNT };
@@ -1136,7 +1146,12 @@ impl RaceSession {
         }
         config.apply_world_settings(&mut world);
         // Phase 6A: before any spawn.
-        let consumables = sim_core::ConsumablesConfig::race_default();
+        let rain = config.surface_condition == sim_track::surface::SurfaceCondition::LightRainWithWets;
+        let consumables = if rain {
+            sim_core::ConsumablesConfig::race_rain()
+        } else {
+            sim_core::ConsumablesConfig::race_default()
+        };
         world.set_consumables(Some(consumables));
         let pit_specs: Vec<VehicleParams> = if let Some(ref specs) = gt3_specs {
             specs.clone()
@@ -1257,6 +1272,8 @@ impl RaceSession {
             }
         }
         let mut pit = PitWiring::new(&world, pit_def, rules, plan);
+        // Constant rain always replaces rain tyres with a fresh rain set at the pit.
+        if rain { pit.fit_temp_c = consumables.start_tyre_temp_c; }
         pit.call_policy = config.pit_call_policy;
         pit.ctl.set_call_policy(config.pit_call_policy);
         pit.ctl.set_fast_lane_release_forecast(brisk_pits);

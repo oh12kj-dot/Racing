@@ -38,26 +38,8 @@ impl ProfileFamily {
         grips: &[f64],
         masses: &[f64],
     ) -> ProfileFamily {
-        assert!(!grips.is_empty() && !masses.is_empty());
-        assert!(grips.windows(2).all(|w| w[0] < w[1]));
-        assert!(masses.windows(2).all(|w| w[0] < w[1]));
-        let mut profiles = Vec::with_capacity(grips.len() * masses.len());
-        for &g in grips {
-            for &m in masses {
-                let mut env = *base_envelope;
-                env.mu = base_envelope.mu * g;
-                if m != base_envelope.mass_kg {
-                    env.mass_kg = m;
-                    env.max_brake_decel = base_envelope.max_brake_decel * base_envelope.mass_kg / m;
-                }
-                profiles.push(SpeedProfile::generate(trajectory, track, &env, step_m));
-            }
-        }
-        ProfileFamily {
-            grips: grips.to_vec(),
-            masses: masses.to_vec(),
-            profiles,
-        }
+        Self::generate_with_condition(trajectory, track, base_envelope, step_m, grips, masses,
+            None, sim_track::surface::SurfaceCondition::Dry)
     }
 
     /// [`ProfileFamily::generate`] with a station speed cap on every node (Phase 6B pit line).
@@ -70,7 +52,25 @@ impl ProfileFamily {
         masses: &[f64],
         cap: &dyn Fn(f64) -> Option<f64>,
     ) -> ProfileFamily {
+        Self::generate_with_condition(trajectory, track, base_envelope, step_m, grips, masses,
+            Some(cap), sim_track::surface::SurfaceCondition::Dry)
+    }
+
+    /// Surface grip is independent of the mass and tyre-condition interpolation axes.
+    #[allow(clippy::too_many_arguments)]
+    pub fn generate_with_condition(
+        trajectory: &Trajectory,
+        track: &Track,
+        base_envelope: &PerformanceEnvelope,
+        step_m: f64,
+        grips: &[f64],
+        masses: &[f64],
+        cap: Option<&dyn Fn(f64) -> Option<f64>>,
+        condition: sim_track::surface::SurfaceCondition,
+    ) -> ProfileFamily {
         assert!(!grips.is_empty() && !masses.is_empty());
+        assert!(grips.windows(2).all(|w| w[0] < w[1]));
+        assert!(masses.windows(2).all(|w| w[0] < w[1]));
         let mut profiles = Vec::with_capacity(grips.len() * masses.len());
         for &g in grips {
             for &m in masses {
@@ -80,8 +80,8 @@ impl ProfileFamily {
                     env.mass_kg = m;
                     env.max_brake_decel = base_envelope.max_brake_decel * base_envelope.mass_kg / m;
                 }
-                profiles.push(SpeedProfile::generate_capped(
-                    trajectory, track, &env, step_m, cap,
+                profiles.push(SpeedProfile::generate_inner(
+                    trajectory, track, &env, step_m, cap, condition,
                 ));
             }
         }

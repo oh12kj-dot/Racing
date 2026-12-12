@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "name": "gt_rain",
+  "mu_scale": 1.0,
+  "c_th_j_per_k": 18000.0,
+  "h0_w_per_k": 16.0,
+  "h1_w_per_k_per_mps": 2.05,
+  "c_flex": 0.012,
+  "eta_heat": 0.47,
+  "t_env_c": 22.0,
+  "t_opt_c": 72.0,
+  "d_t_cold_c": 45.0,
+  "d_t_hot_c": 21.0,
+  "k_t": 0.12,
+  "f_t_min": 0.75,
+  "k_wear_per_j": 9.05e-09,
+  "k_hot_per_c": 0.04,
+  "d_w": 0.2,
+  "w_cliff": 0.8,
+  "d_cliff": 2.0
+}

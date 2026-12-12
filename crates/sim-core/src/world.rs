@@ -11,6 +11,7 @@
 use sim_math::DetMath;
 use crate::consumables::{sense_dash, ConsumablesConfig, DASH_PERIOD_TICKS};
 use crate::ground::TrackGround;
+use sim_track::surface::{SurfaceCondition, SurfaceKind};
 use crate::racing_line::RacingLine;
 use sim_driver::{
     AttackOptions, BlueFlagSignal, CompoundBrief, DashReading, Driver, DriverModel,
@@ -28,8 +29,19 @@ use sim_vehicle::{
     ControlInput, ServiceRequest, Vehicle, VehicleParams, VehicleParamsError, PHYSICS_DT,
 };
 
-/// The steady handling map of a spec, measured once per process (the same bits for the same
-/// parameters, so sharing it changes nothing).
+// Forecast and steering use nominal asphalt grip. Do not pass these params to the solver.
+fn forecast_params(p: &VehicleParams, condition: SurfaceCondition) -> std::borrow::Cow<'_, VehicleParams> {
+    if condition == SurfaceCondition::Dry {
+        std::borrow::Cow::Borrowed(p)
+    } else {
+        let mut p = p.clone();
+        // Continuous estimates assume asphalt. Baked profiles and wheel contacts use their actual surfaces.
+        p.tyre.mu0 *= condition.grip(SurfaceKind::Asphalt) / SurfaceKind::Asphalt.properties().grip_multiplier;
+        std::borrow::Cow::Owned(p)
+    }
+}
+
+/// The steady handling map of a spec, measured once per process and keyed by tyre parameters.
 fn handling_of(p: &VehicleParams) -> std::sync::Arc<sim_line::HandlingMap> {
     use std::sync::{Arc, Mutex};
     static MAPS: Mutex<Vec<(String, Arc<sim_line::HandlingMap>)>> = Mutex::new(Vec::new());
@@ -219,6 +231,7 @@ pub enum BlueFlagInputError {
 pub struct World {
     blue_flags: Vec<Option<BlueFlagSignal>>,
     track: Track,
+    surface_condition: SurfaceCondition,
     venue_walls: Option<crate::venue_wall::VenueWalls>,
     venue_surfaces: Option<sim_track::venue_surface::VenueSurfaces>,
     vehicles: Vec<VehicleEntry>,
@@ -425,9 +438,15 @@ impl World {
 
     /// トラックを渡して空の世界を作る。
     pub fn new(track: Track) -> Self {
+        Self::with_surface_condition(track, SurfaceCondition::Dry)
+    }
+
+    /// Immutable for a session: wheel contacts, forecasts and loaded profiles share the same weather.
+    pub fn with_surface_condition(track: Track, surface_condition: SurfaceCondition) -> Self {
         World {
             blue_flags: Vec::new(),
             track,
+            surface_condition,
             vehicles: Vec::new(),
             drivers: Vec::new(),
             racing_line: None,
@@ -598,7 +617,8 @@ impl World {
     /// conservative measured-limit policy (1.0) for the new spectator field.
     pub fn attach_spectator_gt3_lines(&mut self, specs: &[VehicleParams], step_m: f64) -> Result<(), String> {
         let reference = crate::variants::variant_params(0);
-        let mut lines = specs.iter().map(|p| RacingLine::from_baked_geometry(&self.track, &reference, p, step_m))
+        let mut lines = specs.iter().map(|p| RacingLine::from_baked_geometry(&self.track, &reference, p, step_m)
+            .map(|line| line.with_surface_condition(&self.track, p, self.surface_condition)))
             .collect::<Result<Vec<_>,_>>()?.into_iter();
         self.attach_racing_line(lines.next().ok_or("empty spectator GT3 field")?);
         self.spec_lines.clear();
@@ -715,16 +735,17 @@ impl World {
             let envelope = PerformanceEnvelope::from_params(p);
             let step = line.step_m();
             let speed =
-                SpeedProfile::generate_capped(&trajectory, &self.track, &envelope, step, &cap);
+                SpeedProfile::generate_capped_with_condition(&trajectory, &self.track, &envelope, step, &cap, self.surface_condition);
             let family = self.consumables.map(|_| {
-                ProfileFamily::generate_capped(
+                ProfileFamily::generate_with_condition(
                     &trajectory,
                     &self.track,
                     &envelope,
                     step,
                     &default_grip_grid(),
                     &default_mass_grid(envelope.mass_kg, p.fuel.capacity_kg),
-                    &cap,
+                    Some(&cap),
+                    self.surface_condition,
                 )
             });
             self.pit_lines.push((
@@ -1027,7 +1048,7 @@ impl World {
         for (e, d) in self.vehicles.iter().zip(&mut self.drivers) {
             if let Some(d) = d {
                 d.set_handling(if self.line_tracking_enabled {
-                    Some(handling_of(e.vehicle.params()))
+                    Some(handling_of(&forecast_params(e.vehicle.params(), self.surface_condition)))
                 } else {
                     None
                 });
@@ -1405,7 +1426,7 @@ impl World {
             return Err(WorldError::NoRacingLine);
         }
         // Driver::new は PerformanceEnvelope / Controller に params を要するので先に複製する。
-        let mut driver = Driver::new(model, &params, rng)?;
+        let mut driver = Driver::new(model, &forecast_params(&params, self.surface_condition), rng)?;
         // Phase 6A-4: the series' published compound data the grip belief is built from
         // (consumables on only; a driver without it stays on the reference profile).
         if let Some(p) = self.consumables.and_then(|c| c.compound) {
@@ -1452,13 +1473,15 @@ impl World {
                 .as_ref()
                 .expect("racing line present when a driver exists"),
         };
-        let family = ProfileFamily::generate(
+        let family = ProfileFamily::generate_with_condition(
             line.trajectory(),
             &self.track,
             envelope,
             line.step_m(),
             &sim_line::default_grip_grid(),
             &default_mass_grid(envelope.mass_kg, capacity_kg),
+            None,
+            self.surface_condition,
         );
         self.families.push((name, family));
         self.families.len() - 1
@@ -1616,7 +1639,7 @@ impl World {
         }
         if self.line_tracking_enabled {
             if let Some(d) = driver.as_mut() {
-                d.set_handling(Some(handling_of(vehicle.params())));
+                d.set_handling(Some(handling_of(&forecast_params(vehicle.params(), self.surface_condition))));
             }
         }
         let id = VehicleId(self.vehicles.len());
@@ -1716,7 +1739,7 @@ impl World {
             pool.run_slots(vehicles, &|i, entry| {
                 let input = inputs.get(i).copied().unwrap_or_default();
                 let prev_s = entry.coord.s;
-                let mut ground = TrackGround::with_surfaces(track, surfaces);
+                let mut ground = TrackGround::with_condition(track, surfaces, self.surface_condition);
                 ground.set_hint(prev_s);
                 entry.vehicle.step_with_constraint(
                     &input,
@@ -1733,7 +1756,7 @@ impl World {
             return;
         }
 
-        let mut ground = TrackGround::with_surfaces(track, surfaces);
+        let mut ground = TrackGround::with_condition(track, surfaces, self.surface_condition);
 
         for (i, entry) in vehicles.iter_mut().enumerate() {
             let input = inputs.get(i).copied().unwrap_or_default();

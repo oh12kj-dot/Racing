@@ -20,6 +20,7 @@ struct FSimRaceInputs
 	std::string SpecJson;
 	std::string PitJson;
 	SimRaceSetup Setup{};
+	decltype(&sim_race_create_with_weather) CreateWetRace = nullptr;
 	bool bStopAtFieldFinish = false;
 };
 

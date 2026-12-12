@@ -2,6 +2,7 @@
 
 use sim_math::DetMath;
 use crate::{Stations, Trajectory};
+use sim_track::surface::SurfaceCondition;
 use sim_track::{Track, TrackCoord};
 use sim_vehicle::{VehicleParams, AIR_DENSITY, GRAVITY};
 
@@ -362,7 +363,7 @@ impl SpeedProfile {
         envelope: &PerformanceEnvelope,
         step_m: f64,
     ) -> SpeedProfile {
-        Self::generate_inner(trajectory, track, envelope, step_m, None)
+        Self::generate_inner(trajectory, track, envelope, step_m, None, SurfaceCondition::Dry)
     }
 
     /// [`SpeedProfile::generate`] with a station speed cap `cap(s)` applied after step 1, so the
@@ -374,15 +375,40 @@ impl SpeedProfile {
         step_m: f64,
         cap: &dyn Fn(f64) -> Option<f64>,
     ) -> SpeedProfile {
-        Self::generate_inner(trajectory, track, envelope, step_m, Some(cap))
+        Self::generate_inner(trajectory, track, envelope, step_m, Some(cap), SurfaceCondition::Dry)
     }
 
-    fn generate_inner(
+    /// Predict free-air speed with an explicit surface condition.
+    /// Dry uses exactly the existing corner, braking, and traction path.
+    pub fn generate_with_condition(
+        trajectory: &Trajectory,
+        track: &Track,
+        envelope: &PerformanceEnvelope,
+        step_m: f64,
+        condition: SurfaceCondition,
+    ) -> SpeedProfile {
+        Self::generate_inner(trajectory, track, envelope, step_m, None, condition)
+    }
+
+    /// Weather-aware profile through a station speed limit such as pit entry.
+    pub fn generate_capped_with_condition(
+        trajectory: &Trajectory,
+        track: &Track,
+        envelope: &PerformanceEnvelope,
+        step_m: f64,
+        cap: &dyn Fn(f64) -> Option<f64>,
+        condition: SurfaceCondition,
+    ) -> Self {
+        Self::generate_inner(trajectory, track, envelope, step_m, Some(cap), condition)
+    }
+
+    pub(crate) fn generate_inner(
         trajectory: &Trajectory,
         track: &Track,
         envelope: &PerformanceEnvelope,
         step_m: f64,
         cap: Option<&dyn Fn(f64) -> Option<f64>>,
+        condition: SurfaceCondition,
     ) -> SpeedProfile {
         let stations = Stations::new(track.length(), step_m);
         let n = stations.count;
@@ -398,10 +424,7 @@ impl SpeedProfile {
             bank[i] = frame.banking;
             kappa[i] = trajectory.curvature_at(si);
             let t_traj = trajectory.t_at(si);
-            grip[i] = track
-                .surface_at(TrackCoord::new(si, t_traj))
-                .properties()
-                .grip_multiplier;
+            grip[i] = condition.grip(track.surface_at(TrackCoord::new(si, t_traj)));
         }
 
         // 1. コーナー速度。

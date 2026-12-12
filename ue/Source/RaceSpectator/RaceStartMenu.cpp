@@ -63,7 +63,33 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
 					+ SVerticalBox::Slot().AutoHeight()
 					[Text(TEXT("RACE SPECTATOR"), 50, Paper, true)]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 24.f)
-					[Text(TEXT("Choose a race format to start."), 20, Muted)]
+                    [Text(TEXT("Choose the weather and race format."), 20, Muted)]
+                    + SVerticalBox::Slot().AutoHeight().Padding(0.f,0.f,0.f,13.f)
+                    [
+                        SNew(SHorizontalBox)
+                        + SHorizontalBox::Slot().AutoWidth().Padding(0,0,8,0).VAlign(VAlign_Center)
+                        [Text(TEXT("WEATHER"), 14, Muted, true)]
+                        + SHorizontalBox::Slot().AutoWidth().Padding(0,0,6,0)
+                        [
+                            SNew(SButton).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
+                            .ButtonColorAndOpacity_Lambda([this](){return bRainSelected ? FLinearColor(.25f,.28f,.32f) : Lime;})
+                            .OnClicked_Lambda([this](){return SetWeather(false);})
+                            [Text(TEXT("晴れ / CLEAR"), 16, Paper, true)]
+                        ]
+                        + SHorizontalBox::Slot().AutoWidth()
+                        [
+                            SAssignNew(RainChoice,SButton).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
+                            .ButtonColorAndOpacity_Lambda([this](){return bRainSelected ? FLinearColor(.18f,.53f,.78f) : FLinearColor(.25f,.28f,.32f);})
+                            .OnClicked_Lambda([this](){return SetWeather(true);})
+                            [Text(TEXT("小雨 / LIGHT RAIN"), 16, Paper, true)]
+                        ]
+                        + SHorizontalBox::Slot().FillWidth(1.f).Padding(10,0,0,0).VAlign(VAlign_Center)
+                        [
+                            SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Regular",13)).ColorAndOpacity(Muted)
+                            .Text_Lambda([this](){return FText::FromString(bRainSelected ?
+                                TEXT("Wet tyres  |  Conditions fixed") : TEXT("Slick tyres  |  Conditions fixed"));})
+                        ]
+                    ]
 					+ SVerticalBox::Slot().AutoHeight()
 					[
 						SNew(SHorizontalBox)
@@ -130,12 +156,20 @@ TSharedRef<SButton> SRaceStartMenu::MakeRaceCard(uint32 Laps, const TCHAR* Title
 		];
 }
 
+FReply SRaceStartMenu::SetWeather(bool bRain)
+{
+    bRainSelected = bRain;
+    if (Actions.Weather) Actions.Weather(bRain);
+    return FReply::Handled();
+}
+
 FReply SRaceStartMenu::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
 {
 	if (Event.IsRepeat()) return FReply::Unhandled();
 	const FKey Key = Event.GetKey();
 	if (Key == EKeys::Five || Key == EKeys::NumPadFive) Actions.Start(5);
 	else if (Key == EKeys::Eight || Key == EKeys::NumPadEight) Actions.Start(8);
+	else if (Key == EKeys::R) return SetWeather(!bRainSelected);
 	else if (Key == EKeys::Escape) Actions.Exit();
 	else if (Key == EKeys::F8) Actions.Settings();
     else if (Key == EKeys::F9) Actions.CycleResolution();
@@ -144,9 +178,26 @@ FReply SRaceStartMenu::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
 	return FReply::Handled();
 }
 
-bool SRaceStartMenu::RunInputCheck(uint32 Laps, bool bMouse)
+bool SRaceStartMenu::RunInputCheck(uint32 Laps, bool bMouse, bool bRain)
 {
-	if (Laps != 5 && Laps != 8) return false;
+    if (Laps != 5 && Laps != 8) return false;
+    if (bRain)
+    {
+        if (!bMouse)
+        {
+            const FKeyEvent WeatherEvent(EKeys::R, FModifierKeysState(), 0, false, 0, 0);
+            if (!OnKeyDown(GetCachedGeometry(),WeatherEvent).IsEventHandled()) return false;
+        }
+        else
+        {
+            const FGeometry& G=RainChoice->GetCachedGeometry();
+            const FVector2D Point=G.LocalToAbsolute(G.GetLocalSize()*.5f);
+            const TSet<FKey> Buttons { EKeys::LeftMouseButton };
+            const FPointerEvent Event(0,Point,Point,Buttons,EKeys::LeftMouseButton,0.f,FModifierKeysState());
+            if (!RainChoice->OnMouseButtonDown(G,Event).IsEventHandled()) return false;
+        }
+    }
+    if (bRainSelected != bRain) return false;
 	if (!bMouse)
 	{
 		const FKeyEvent Event(Laps == 5 ? EKeys::Five : EKeys::Eight, FModifierKeysState(), 0, false, 0, 0);

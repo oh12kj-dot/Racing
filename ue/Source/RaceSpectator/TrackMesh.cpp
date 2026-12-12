@@ -321,7 +321,7 @@ namespace
 	}
 }
 
-AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Error)
+AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Error, bool bWet)
 {
 	UMaterialInterface* Master = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Spike/Materials/M_VehicleMaster.M_VehicleMaster"));
 	if (!Master)
@@ -810,7 +810,11 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 		}
 		Mesh->CreateMeshSection_LinearColor(Section, B.Strip->Verts, B.Strip->Tris, B.Strip->Normals, B.Strip==&Road ? RubberUV : NoUv, NoColor, NoTangent, false);
         const bool bTextured = TrackFinish && B.Finish>=0;
-        auto* Finish = MakeMaterial(Mesh,bTextured ? TrackFinish : Master,B.Color,B.Rough);
+        const bool bWetPaving = bWet && (B.Strip == &Road || B.Strip == &PavedRunoff || B.Strip == &PitAsphalt);
+        const bool bWetKerb = bWet && (B.Strip == &KerbRed || B.Strip == &KerbWhite);
+        auto* Finish = MakeMaterial(Mesh,bTextured ? TrackFinish : Master,
+            bWetPaving ? B.Color * .61f : bWetKerb ? B.Color * .82f : B.Color,
+            bWetPaving ? .29f : bWetKerb ? .37f : B.Rough);
         if(bTextured)
             Finish->SetScalarParameterValue(TEXT("SurfaceKind"),static_cast<float>(B.Finish));
         Mesh->SetMaterial(Section,Finish);
