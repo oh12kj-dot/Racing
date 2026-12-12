@@ -771,8 +771,14 @@ RIDGE_HEAD = [(.492,.823),(.531,.863),(.677,.903),(.819,.941),(.939,.974),(.965,
 
 MESA_HEAD = rounded_loop([(.568,.759),(.657,.812),(.875,.864),(.950,.867),
                           (.934,.749),(.851,.695),(.678,.683),(.588,.707)],.16)
-MESA_LOWER_GRILLE = rounded_loop([(-.578,.084),(.578,.084),(.580,.190),(.503,.438),
-                                  (-.503,.438),(-.580,.190)],.22)
+# Mustang's bell-shaped undergrille widens at the splitter but rises to a
+# single rounded brow. Keep a painted rib to each independent brake inlet.
+MESA_LOWER_GRILLE = rounded_loop([(-.571,.070),(.571,.070),(.571,.195),(.469,.455),
+                                  (-.469,.455),(-.571,.195)],.22)
+# Huracan main lens is a thin swept wedge, not a pencil-width stripe. The
+# inboard/back edge climbs onto the nose; do not enlarge the outside tips.
+ION_HEAD = [(.492,.766),(.563,.841),(.788,.924),(.952,.938),
+            (.927,.866),(.868,.791),(.774,.738),(.615,.705)]
 
 FRONT_BRAKE_DUCTS = {
     "crest": [(.565,.322),(.820,.306),(.916,.393),(.827,.498),(.568,.499)],
@@ -937,13 +943,16 @@ def build_grid_body(spec, variant):
             lean = min(1.0, max(0.0, (height - 0.39) / 0.23))
             fascia_setback = 0.039  # Clearance behind the splitter.
             if exterior=="mesa":
-                # Roll the painted bumper shoulder back progressively in both axes.
-                # C1 profile from splitter through bumper crown into the bonnet.
-                y_norm=max(0.0,min(1.0,(height-.12)/.57))
-                v_curve=y_norm*y_norm*(3.-2.*y_norm)
+                # Mustang: the splitter/undergrille and centre rail stay forward;
+                # the hood edge, lower apron and outer lamp corners trail them.
+                # Smooth profiles in two axes eliminate the cross-car flat plate.
+                h=max(0.0,min(1.0,(height-.105)/.63))
+                smooth=lambda q:q*q*(3.-2.*q)
+                upper=smooth(max(0.,min(1.,(h-.48)/.52)))
+                foot=smooth(max(0.,min(1.,(.30-h)/.30)))
                 side=abs(u)
-                crown=.086*(v_curve-.42)**2 + .064*v_curve
-                return x-ramp**2*(.018+style.nose_sweep*side**2+.060*side**4+crown)
+                return x-ramp*ramp*(.023+.112*upper+.035*foot+
+                       .106*side**2+.039*side**4+.027*side*side*upper)
             return x - ramp ** 2 * (fascia_setback + style.nose_sweep * abs(u) ** 3 + 0.07 * lean)
         if x < rear - rear_radius:
             ramp = (rear - rear_radius - x) / (rear - rear_radius - tail)
@@ -970,16 +979,20 @@ def build_grid_body(spec, variant):
         # intersection between horizontal bonnet and vertical fender.
         top += haunch_rise * tail_zone * shoulder_band
         top += (.023 if exterior in ("flare","ion") else .015)*math.exp(-((x-front)/.53)**2)*math.exp(-((t-.78)/.15)**2)
+        mesa_brow=0.0
         if crest:
             # Add a crown down the middle and a crease above the wheel shoulders.
             crown = 0.019 * (1 - min(1.0, abs(u) / 0.56) ** 2)
             fender = 0.012 * math.exp(-((abs(u) - 0.81) / 0.13) ** 2)
             top += crown + fender
             if exterior=="mesa":
-                # The crease fades over the last 0.6 m; do not leave an isolated fender slab.
-                q=max(0.0,min(1.0,(x-(nose-.62))/.62))
+                # A gently descending inboard bonnet leading edge and raised
+                # paint shoulders frame the slim Mustang lamp assemblies.
+                q=max(0.0,min(1.0,(x-(nose-.63))/.63))
                 q=q*q*(3.-2.*q)
-                top += .025*q*(1.0-.80*abs(u)**4)
+                centre=max(0.,1.-(t/.86)**2)**2
+                shoulder=math.exp(-((t-.78)/.19)**2)
+                mesa_brow = q*(.024*shoulder-.057*centre)
         elif variant == "flare":
             hood_channel = math.exp(-((x - front * 1.03) / 0.46) ** 4)
             top -= 0.039 * hood_channel * math.exp(-(abs(u) / 0.51) ** 4)
@@ -1001,7 +1014,8 @@ def build_grid_body(spec, variant):
         skirt=max(painted,narrow)
         lower=inner+(skirt-inner)*q
         top = max(top,lower+.019)
-        height = lower + (top - lower) * v
+        brow_blend=max(0.0,min(1.0,(v-.78)/.22))
+        height = lower + (top - lower) * v + mesa_brow*brow_blend*brow_blend*(3.-2.*brow_blend)
         # The outer section has a soft mid-height bow with a narrower
         # lower sill, while the peak above the wheel still clears the tyre.
         hip=math.exp(-((x-rear)/.79)**2)
@@ -1065,8 +1079,7 @@ def build_grid_body(spec, variant):
     front_pockets = []  # lamp recesses only; through-cut duct edges are clipped exactly below.
     if exterior in ("crest","ridge","ion"):
         front_pockets.append({"end": "x1", "mirror": True, "depth": 0.03,
-                              "poly": ([ (.49,.773),(.57,.812),(.80,.909),(.956,.932),(.91,.825),(.79,.764),(.60,.727)]
-                                       if exterior=="ion" else CREST_HEAD if variant=="crest" else RIDGE_HEAD)})
+                              "poly": (ION_HEAD if exterior=="ion" else CREST_HEAD if variant=="crest" else RIDGE_HEAD)})
     add_panel(x0=x_front_line, x1=nose, s0=0.0, s1=1.0, closed=True,
               edges={"x0": "seam", "x1": "cap"}, cap_pockets=front_pockets)
     add_panel(x0=tail, x1=x_rear_line, s0=0.0, s1=1.0, closed=True, cell=.028, cap_steps=30,
@@ -2160,12 +2173,12 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
             lens_poly = rounded_loop([(.470,.744),(.879,.767),(.927,.835),(.893,.974),(.460,.963)],.18)
             mounted_lamp("rear_lamp_housings",lens_poly,lamp_project(side),rear_floor,segments,rear_bar,rear_cover)
         elif exterior == "ion":
-            lamp = [(.49,.773),(.57,.812),(.80,.909),(.956,.932),(.91,.825),(.79,.764),(.60,.727)]
+            lamp = ION_HEAD
             project = front_project(side)
-            y_led = [(.542,.778),(.686,.795),(.805,.895),(.833,.895),(.756,.809),(.899,.850),
-                     (.911,.834),(.752,.780),(.551,.752)]
-            lamp_assembly("headlamp_housings",lamp,project,.019,head_floor,
-                          [y_led],head_bar,discs=[((.637,.774),.014),((.748,.813),.014)],
+            y_led = [(.542,.772),(.689,.788),(.801,.899),(.824,.900),(.763,.805),(.902,.858),
+                     (.908,.838),(.750,.777),(.555,.751)]
+            lamp_assembly("headlamp_housings",lamp,project,.021,head_floor,
+                          [y_led],head_bar,discs=[((.636,.746),.015),((.748,.767),.015)],
                           barrel=head_barrel,cover=head_cover)
             trim_ring("headlamp_housings",nose,side,lamp)
             lens_poly = [(.29,.833),(.675,.858),(.828,.900),(.911,.950),(.945,.892),(.943,.798),
