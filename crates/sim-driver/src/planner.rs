@@ -385,6 +385,7 @@ pub struct Planner {
     start_prev_s: Option<f64>,
     /// APP1 S8: the start-phase yield speed [m/s] (`v_target <= cap`; `None` is no yield).
     start_yield_cap: Option<f64>,
+    start_yield_coast: bool,
     /// 横経路の状態（TASK-4-4・TASK-4-8 B2-1）。`None` は逐語の基準線追従。
     /// `Some(LateralPath::Offset(_))` は従来の `Option<OffsetPath>` と同一に扱う。
     lateral: Option<LateralPath>,
@@ -506,6 +507,10 @@ impl Planner {
     /// APP1 S8: the start-phase yield speed (`None`: no yield).
     pub(crate) fn set_start_yield_cap(&mut self, cap: Option<f64>) {
         self.start_yield_cap = cap;
+    }
+
+    pub(crate) fn set_start_yield_coast(&mut self, on: bool) {
+        self.start_yield_coast = on;
     }
 
     /// APP1 S9: distance run from the grid lane's start [m] (`None` without a start lane).
@@ -1171,11 +1176,22 @@ impl Planner {
         // safety bound); the Controller coasts instead of braking for it.
         // Only where the free target itself does not brake (`v_free >= v`): in a braking zone the
         // gap law brakes as before.
-        let gap_coast = self.fast_speed
-            && v_gap < v_free
-            && v_free >= v
-            && v_gap < interaction.v_safe
-            && v_target == v_gap;
+        // A proven parallel neighbour may call for a lift during the lane
+        // handoff, not an emergency brake. Never soften another binding cap.
+        let launch_yield_coast = self.start_yield_coast && self.start_yield_cap.is_some_and(|cap| {
+            cap < v_gap
+                && cap < interaction.v_safe
+                && cap < v_free
+                && v_free >= v
+                && cap < interaction.stale_cap.unwrap_or(f64::INFINITY)
+                && v_target == cap
+        });
+        let gap_coast = launch_yield_coast
+            || (self.fast_speed
+                && v_gap < v_free
+                && v_free >= v
+                && v_gap < interaction.v_safe
+                && v_target == v_gap);
         self.last_avoid_gap = match interaction.lead {
             Some(lead)
                 if intent.mode == DriverMode::Avoiding

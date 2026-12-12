@@ -24,6 +24,7 @@ fn check_start(seed: u64, laps: u32) {
     ).unwrap();
     race.configure_venue_walls(VENUE).unwrap();
     let mut crossings = [None; CARS];
+    let mut handoff_brake = 0.0_f64;
     loop {
         race.step(3);
         let Some(green) = race.green_tick() else { continue };
@@ -35,6 +36,9 @@ fn check_start(seed: u64, laps: u32) {
             if car.laps >= 1 && car.s >= 280.0 && car.s <= 500.0 {
                 crossings[i].get_or_insert(tick);
             }
+            if i == 1 && car.laps == 1 && (280.0..=340.0).contains(&car.s) {
+                handoff_brake = handoff_brake.max(world.last_tick_inputs()[i].brake);
+            }
             assert!(world.diagnostic_car_contact_force(VehicleId(i)).unwrap() <= 40.0,
                 "seed {seed}, car #{} at t{}: contact during launch", i+1, tick);
             let v = &world.vehicles()[i].vehicle;
@@ -45,6 +49,10 @@ fn check_start(seed: u64, laps: u32) {
                     "seed {seed}, car #{} at t{}: wheel beyond the limits", i+1, tick);
             }
         }
+    }
+    if seed == 1_812_594_824 {
+        assert!(handoff_brake < 0.12,
+            "parallel lead pair triggered a spurious brake at the T1 handoff: {handoff_brake}");
     }
     let mut times: Vec<_> = crossings.into_iter().flatten().collect();
     times.sort_unstable();

@@ -1505,9 +1505,8 @@ impl Driver {
         if self.start_lanes {
             // The paired corridor is authored for Aoyama's start; do not
             // substitute its geometry on other circuits or legacy presets.
-            self.planner.set_paired_start(
-                self.green_prep.enabled && obs.track.name() == "Aoyama Ring",
-            );
+            let paired_start = self.green_prep.enabled && obs.track.name() == "Aoyama Ring";
+            self.planner.set_paired_start(paired_start);
             // APP1 S10 (Opus 2026-12-09). A triggered lane merge starts only when nothing is beside
             // it ([`start_merge_clear`]). The S8a yield (v >= 30) runs while the car is within
             // 1000 m of its slot.
@@ -1549,19 +1548,21 @@ impl Driver {
             }
             // There is no crossing merge to yield to while both cars are
             // holding their launch lanes. Standard lead/avoidance still runs.
+            let mut yield_is_parallel = false;
             let yield_cap = if !self.planner.paired_hold(obs.track, perceived.s)
                 && !self.start_yield_over
                 && self.planner.start_distance(obs.track, perceived.s).is_some()
             {
                 // Y1: the ego's own lateral speed (perceived state only; +t is left).
-                let crossing = self.start_yield_crossing.then(|| {
+                let ego_t_dot = {
                     let psi = wrap_angle(
                         perceived.heading_error
                             + obs.trajectory.heading_offset_at(obs.track.wrap_s(perceived.s)),
                     );
                     v * psi.sin()
-                });
-                start_yield(
+                };
+                let crossing = self.start_yield_crossing.then_some(ego_t_dot);
+                let result = start_yield(
                     perceived.t,
                     v,
                     obs.ego_half_length,
@@ -1569,7 +1570,27 @@ impl Driver {
                     view.relative_cars(obs.track),
                     t_line,
                     crossing,
-                )
+                );
+                if paired_start && (280.0..=345.0).contains(&perceived.s) {
+                    yield_is_parallel = result.is_some_and(|(_, id)| {
+                        // A release on single-file traffic is different from
+                        // an isolated parallel pair. Preserve the stronger
+                        // yielding policy when another vehicle is within one
+                        // second of forward travel.
+                        let open_ahead = !view.relative_cars(obs.track).any(|c| {
+                            c.id != id && c.ds > 0.0 && c.ds <= v + obs.ego_half_length
+                        });
+                        open_ahead && view.relative_cars(obs.track)
+                            .find(|c| c.id == id)
+                            .is_some_and(|car| {
+                                parallel_launch_neighbour(
+                                    perceived.t, ego_t_dot, v,
+                                    obs.ego_half_length, obs.ego_half_width, &car,
+                                )
+                            })
+                    });
+                }
+                result
             } else {
                 None
             };
@@ -1578,6 +1599,7 @@ impl Driver {
                 self.diag_yield.1 = Some(id);
             }
             self.planner.set_start_yield_cap(yield_cap.map(|(y, _)| y));
+            self.planner.set_start_yield_coast(yield_is_parallel);
         }
         let speed_cap = match rejoin_cmd {
             Some(c) if !c.settle => Some(yield_out.cap.map_or(c.speed_cap, |y| y.min(c.speed_cap))),
@@ -3284,6 +3306,28 @@ pub(crate) fn start_merge_clear(
     })
 }
 
+/// Aoyama's paired launch handover: a leading axle beside us is not yet
+/// a car cutting in. Only permit lifting for this one legacy yield when
+/// observed speeds keep the two body envelopes apart. All ordinary caps
+/// and any actual crossing can still demand braking.
+fn parallel_launch_neighbour(
+    ego_t: f64,
+    ego_t_dot: f64,
+    ego_v: f64,
+    half_length: f64,
+    half_width: f64,
+    car: &crate::perception::PerceivedCar,
+) -> bool {
+    let bumper = car.ds - half_length - car.half_length;
+    let side = car.t - ego_t;
+    let closing = ((ego_t_dot - car.t_dot) * side.signum()).max(0.0);
+    car.ds > 0.0
+        && bumper <= 2.4
+        && (car.s_dot - ego_v).abs() <= 3.0
+        && closing <= 0.45
+        && side.abs() - 1.25 * closing > (half_width + car.half_width + 1.55).max(3.70)
+}
+
 /// APP1 fix S8/S8a: the start-phase yield of a trailing car (only at `v >= 30 m/s`), `(speed cap, car id)` of the most
 /// restrictive car ahead within `0 < ds <= L + v T_ACC + extra` that is not beside the ego and
 /// must cross the ego's lateral position to reach the line (`t_line(ds)`): it is followed at the
@@ -3444,6 +3488,20 @@ mod start_yield_tests {
 
     fn moving(id: u32, ds: f64, t: f64, t_dot: f64) -> PerceivedCar {
         PerceivedCar { t_dot, ..car(id, ds, t, 40.0) }
+    }
+
+    #[test]
+    fn paired_handoff_needs_a_separated_parallel_car() {
+        let parallel = moving(12, 4.0, 2.2, -0.9);
+        assert!(parallel_launch_neighbour(-2.9, -1.0, 41.0, 2.3, 1.0, &parallel));
+        let crossing = PerceivedCar { t_dot: -2.0, ..parallel };
+        assert!(!parallel_launch_neighbour(-2.9, -1.0, 41.0, 2.3, 1.0, &crossing));
+        let too_close = PerceivedCar { t: 0.65, ..parallel };
+        assert!(!parallel_launch_neighbour(-2.9, -1.0, 41.0, 2.3, 1.0, &too_close));
+        let slower = PerceivedCar { s_dot: 34.0, ..parallel };
+        assert!(!parallel_launch_neighbour(-2.9, -1.0, 41.0, 2.3, 1.0, &slower));
+        let clear_ahead = PerceivedCar { ds: 14.0, ..parallel };
+        assert!(!parallel_launch_neighbour(-2.9, -1.0, 41.0, 2.3, 1.0, &clear_ahead));
     }
 
     /// APP1 Y1: a car in the other lane running parallel is not yielded to with the switch on
