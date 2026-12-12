@@ -2039,7 +2039,7 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
     else if (Op == TEXT("broadcaststate"))
     {
         FString Out;
-        if (FParse::Value(FCommandLine::Get(), TEXT("SimAppBroadcastReport="), Out))
+        if (FParse::Value(FCommandLine::Get(), TEXT("SimAppBroadcastHudReport="), Out))
         {
             UpdateHud();
             const FHudModel& M = *HudModel;
