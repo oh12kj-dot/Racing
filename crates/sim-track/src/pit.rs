@@ -49,6 +49,10 @@ pub struct PitLaneDef {
     pub box_t: f64,
     /// Bay half width [m].
     pub bay_half_width: f64,
+    /// Optional outer edge of the paved garage apron. The racing AI lane,
+    /// stop boxes, and legal box positions do not move with this surface.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub garage_front_t: Option<f64>,
     /// The bay surface runs this far before the first box and after the last [m].
     pub bay_lead_m: f64,
     /// The regulation speed limit [m/s].
@@ -168,14 +172,22 @@ impl PitLaneDef {
         Self::ahead(start, s, length) <= span
     }
 
-    /// Whether `(s, t)` is on the pit surface (the road strip or a bay).
+    /// Outer paved limit beside the garages. Shared by wheel surface
+    /// classification and renderer export; the box itself remains unchanged.
+    pub fn apron_outer_t(&self) -> f64 {
+        self.garage_front_t.unwrap_or(self.box_t + self.bay_half_width)
+    }
+
+    /// Whether `(s, t)` is on the pit surface (road strip, bay, or garage apron).
     pub fn contains(&self, s: f64, t: f64, length: f64) -> bool {
         if let Some(c) = self.road_center_t(s, length) {
             if (t - c).abs() <= self.lane_half_width {
                 return true;
             }
         }
-        self.in_bay_span(s, length) && (t - self.box_t).abs() <= self.bay_half_width
+        self.in_bay_span(s, length)
+            && t >= self.box_t - self.bay_half_width
+            && t <= self.apron_outer_t()
     }
 
     /// Left bound of the pit corridor [m]; `None` off the road.
@@ -205,6 +217,9 @@ impl PitLaneDef {
         finite
             && self.lane_half_width > 0.0
             && self.bay_half_width > 0.0
+            && self.garage_front_t.is_none_or(|t| {
+                t.is_finite() && t >= self.box_t + self.bay_half_width
+            })
             && self.box_spacing_m > 0.0
             && self.cap_mps > 0.0
             && self.entry_decel_mps2 > 0.0
@@ -243,6 +258,7 @@ mod tests {
             box_count: 24,
             box_t: 20.0,
             bay_half_width: 2.5,
+            garage_front_t: None,
             bay_lead_m: 25.0,
             limit_mps: 16.6667,
             cap_mps: 16.0,

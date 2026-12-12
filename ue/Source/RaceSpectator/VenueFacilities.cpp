@@ -272,32 +272,40 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
         !Pit->TryGetNumberField(TEXT("box_count"),Boxes) ||
         Boxes<1 || Boxes>48 || Spacing<9.0 || Spacing>35.0)
         { return false; }
+    double Front=FMath::Max(PitT+HalfBay+5.0,28.0);
+    double AuthoredFront=0.;
+    if (Pit->TryGetNumberField(TEXT("garage_front_t"),AuthoredFront) &&
+        FMath::IsFinite(AuthoredFront) && AuthoredFront>=PitT+HalfBay)
+        Front=AuthoredFront;
     FBatch Batch[Finishes];
     const double HalfW=FMath::Min(6.35,Spacing*0.45);
     for (int32 I=0; I<static_cast<int32>(Boxes); ++I)
     {
         const double S=First+I*Spacing;
-        // The authored outer pit barrier is at |t| around 25 m here. Keep
-        // the whole building behind it and leave the service apron open.
-        const double Front=FMath::Max(PitT+HalfBay+5.0,28.0);
-        const FFixture F=At(Track,S,Front,0.04);
-        F.Box(Batch[Pad],-HalfW-0.26,HalfW+0.26,-1.3,11.6,Foundation(Scene,F,HalfW,11.6),0.08);
+        // The new perimeter runs behind the entire garage compound, not in front
+        // of the shutters. Match the baked apron to the foot of each garage pad.
+        const FFixture F=At(Track,S,Front,0.003);
+        F.Box(Batch[Pad],-HalfW-0.26,HalfW+0.26,0.0,11.6,Foundation(Scene,F,HalfW,11.6),0.026);
+        Batch[Pad].Quad(F.Point(-HalfW-.26,-1.1,.001),F.Point(HalfW+.26,-1.1,.001),
+                        F.Point(HalfW+.26,.02,.026),F.Point(-HalfW-.26,.02,.026));
         if(!bPolish)
         {
-            F.Box(Batch[Concrete],-HalfW,HalfW,0.0,11.0,0.08,3.95);
+            F.Box(Batch[Concrete],-HalfW,-4.3,0.0,11.0,.026,3.95);
+            F.Box(Batch[Concrete],4.3,HalfW,0.0,11.0,.026,3.95);
+            F.Box(Batch[Concrete],-4.3,4.3,10.60,11.0,.026,3.95);
+            F.Box(Batch[Concrete],-4.3,4.3,0.0,11.0,3.14,3.95);
             F.Box(Batch[Steel],-HalfW-0.22,HalfW+0.22,-0.34,11.25,3.92,4.26);
             F.Box(Batch[Trim],-HalfW-0.19,HalfW+0.19,-0.31,0.02,3.27,3.86);
-            F.Box(Batch[Shutter],-3.9,3.9,-0.071,0.02,0.16,3.16);
+            F.Box(Batch[Shutter],-3.9,3.9,-0.071,0.02,2.83,3.16);
             F.Box(Batch[Glass],4.42,5.68,-0.075,0.02,1.08,2.84);
             F.Box(Batch[Steel],-5.58,-4.37,-0.073,0.017,0.10,2.46);
         }
         else
         {
             // Raceway pit building: structural bays below a glazed gallery,
-            // a continuous white canopy, recessed shutters and an open pit
-            // room here and there. Layout is Aoyama, not a copy of Suzuka.
+            // a continuous white canopy and fully rolled-up race-day shutters.
+            // Layout is Aoyama, not a copy of Suzuka.
             const double Gallery=Spacing*.492;
-            const bool bOpen=(I%7==1 || I%7==2 || I%7==5);
             const double Jamb=4.72;
             F.Box(Batch[WhiteClad],-HalfW,-Jamb,0.00,10.94,.08,3.88);
             F.Box(Batch[WhiteClad],Jamb,HalfW,0.00,10.94,.08,3.88);
@@ -305,12 +313,12 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
             F.Box(Batch[Concrete],-Jamb,Jamb,0.0,10.65,3.14,3.88);
             F.Box(Batch[RoofMetal],-Gallery,Gallery,-.79,10.99,3.85,4.09);
             F.Box(Batch[WhiteClad],-Gallery,Gallery,-.82,-.70,3.96,4.14);
-            F.Box(Batch[Interior],-Jamb,Jamb,.03,9.65,.081,.112);
+            F.Box(Batch[Pad],-Jamb,Jamb,.02,9.65,.0261,.031);
             F.Box(Batch[Steel],-Jamb-.065,-Jamb+.037,-.16,.03,.11,3.12);
             F.Box(Batch[Steel],Jamb-.037,Jamb+.065,-.16,.03,.11,3.12);
             F.Box(Batch[FrameLight],-Jamb-.03,Jamb+.03,-.14,-.029,2.99,3.17);
 
-            const double DoorBottom=bOpen ? 2.67 : .16;
+            const double DoorBottom=2.77+0.028*(I%4);
             F.Box(Batch[Shutter],-Jamb+.055,Jamb-.055,.36,.44,DoorBottom,3.02);
             for (double H=DoorBottom+.07; H<3.0; H+=.105)
             {
@@ -322,7 +330,6 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
             F.Box(Batch[TeamTrim],-HalfW+.83,HalfW-.83,-.147,-.126,3.23,3.30);
             // Ground-level stacks and upright cabinets inside the open bays;
             // a handful of low-poly silhouettes, not equipment simulators.
-            if(bOpen)
             {
                 F.Box(Batch[FrameLight],-4.42,-3.00,2.42,3.13,.11,1.06);
                 F.Box(Batch[TeamTrim],-4.43,-2.96,2.38,2.44,.33,.96);
@@ -330,6 +337,10 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
                 F.Box(Batch[Steel],2.95,4.4,5.00,6.03,.11,.84);
                 F.Box(Batch[Steel],-3.5,3.5,3.66,3.78,2.97,3.10);
                 F.Box(Batch[Stripe],-3.46,3.46,3.67,3.77,2.945,2.971);
+                for (double X : {-3.75,3.75})
+                    F.Box(Batch[Stripe],X-.055,X+.055,.68,2.2,.0315,.033);
+                F.Box(Batch[FrameLight],-2.65,2.65,1.1,1.18,3.04,3.055);
+                F.Box(Batch[FrameLight],-2.65,2.65,5.7,5.78,3.04,3.055);
             }
 
             // Upper commercial glazing: glazing is an opaque reflective

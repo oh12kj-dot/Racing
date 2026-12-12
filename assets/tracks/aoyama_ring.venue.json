@@ -38,17 +38,55 @@
       "height_m": 1.13
     },
     {
-      "id": "pit_outer_before_sf",
+      "id": "pit_outer_approach",
       "start_s": 3660,
-      "end_s": null,
+      "end_s": 3755,
       "side": "left",
       "offset_from_white_line_m": 17.5,
       "base_m": -0.03,
       "height_m": 1.13
     },
     {
+      "id": "pit_outer_garage_fan_in",
+      "start_s": 3755,
+      "end_s": 3802,
+      "side": "left",
+      "offset_from_white_line_m": 17.5,
+      "base_m": -0.03,
+      "height_m": 1.13,
+      "end_offset_from_white_line_m": 48.5
+    },
+    {
+      "id": "pit_outer_before_sf",
+      "start_s": 3802,
+      "end_s": null,
+      "side": "left",
+      "offset_from_white_line_m": 48.5,
+      "base_m": -0.03,
+      "height_m": 1.13
+    },
+    {
       "id": "pit_outer_after_sf",
       "start_s": 0,
+      "end_s": 44,
+      "side": "left",
+      "offset_from_white_line_m": 48.5,
+      "base_m": -0.03,
+      "height_m": 1.13
+    },
+    {
+      "id": "pit_outer_garage_fan_out",
+      "start_s": 44,
+      "end_s": 112,
+      "side": "left",
+      "offset_from_white_line_m": 48.5,
+      "base_m": -0.03,
+      "height_m": 1.13,
+      "end_offset_from_white_line_m": 17.5
+    },
+    {
+      "id": "pit_outer_departure",
+      "start_s": 112,
       "end_s": 340,
       "side": "left",
       "offset_from_white_line_m": 17.5,
