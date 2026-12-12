@@ -166,7 +166,10 @@ impl AttitudeCycle {
             self.last_sign=0;
             self.bouts=0;
         }
-        let s=if old.abs()>=0.10 && fresh.abs()>=0.10 && old*fresh<0. {
+        // An adverse delivered command above one tenth of available
+        // steering already matters. Require the current sensed heading
+        // itself to be clear (.10rad) independently of command scaling.
+        let s=if old.abs()>=0.10*REJOIN_FULL_LOCK_BEARING_RAD && fresh.abs()>=0.10 && old*fresh<0. {
             if fresh>0. {1}else{-1}
         }else{0};
         self.mismatch_ticks=if s==0 {0}else if s==self.mismatch_sign {
