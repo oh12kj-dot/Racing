@@ -15,6 +15,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "ProceduralMeshComponent.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -90,6 +91,24 @@ bool FTrackGeometry::Load(const FString& Path, FString& Error)
 		Error = TEXT("track frames empty");
 		return false;
 	}
+    PitEntry = {};
+    FString PitText;
+    TSharedPtr<FJsonObject> Pit;
+    // Shared Aoyama input: no copy of the station/blend constants in the renderer.
+    if (FFileHelper::LoadFileToString(PitText,*(FPaths::GetPath(Path)/TEXT("aoyama_ring.pit.json"))) &&
+        FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(PitText),Pit) && Pit.IsValid() &&
+        Pit->TryGetNumberField(TEXT("entry_start_s"),PitEntry.Begin) &&
+        Pit->TryGetNumberField(TEXT("limit_start_s"),PitEntry.End) &&
+        Pit->TryGetNumberField(TEXT("entry_join_t"),PitEntry.JoinT) &&
+        Pit->TryGetNumberField(TEXT("lane_t"),PitEntry.LaneT) &&
+        Pit->TryGetNumberField(TEXT("lane_half_width"),PitEntry.HalfWidth) &&
+        FMath::IsFinite(PitEntry.Begin) && FMath::IsFinite(PitEntry.End) &&
+        FMath::IsFinite(PitEntry.JoinT) && FMath::IsFinite(PitEntry.LaneT) &&
+        FMath::IsFinite(PitEntry.HalfWidth) && PitEntry.Valid() && PitEntry.End<=Length)
+    {
+        // Validated rendering-only cue; simulator continues to read its input separately.
+    }
+    else { PitEntry = {}; }
     VenueWalls.Reset();
     const TArray<TSharedPtr<FJsonValue>>* Walls = nullptr;
     if (Root->TryGetArrayField(TEXT("venue_barriers"), Walls))
@@ -427,9 +446,27 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
         ensure(RubberUV.Num()==Road.Verts.Num());
     }
 
-	Lines.AddStrip(LineLi, LineLo, Up);
-	Lines.AddStrip(LineRo, LineRi, Up);
     const bool bVenueSurfaces = FParse::Param(FCommandLine::Get(), TEXT("SimAppVenueWalls"));
+    const bool bMarkPit = bVenueSurfaces && Track.PitEntry.Valid() &&
+        !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoPitMarkings")) && Track.VenueSurfaces.ContainsByPredicate(
+        [](const FVenueSurfaceStrip& Strip) { return Strip.bOverlay && Strip.bLeft; });
+    TBitArray<> SkipPitEdge(false,N);
+    if (bMarkPit)
+    {
+        const auto& Pit = Track.PitEntry;
+        for (int32 I=0; I+1<N; ++I)
+        {
+            const auto& A=Track.Stations[I];
+            const auto& B=Track.Stations[I+1];
+            const double Mid=(A.S+B.S)*0.5;
+            if (Mid<Pit.Begin || Mid>=Pit.End) { continue; }
+            const double Edge=(A.WidthLeft+B.WidthLeft)*0.5;
+            if (FMath::Abs(Pit.Centre(Mid)-Edge) < Pit.HalfWidth && FMath::Fmod(Mid-Pit.Begin,8.)>=3.)
+                SkipPitEdge[I]=true;  // dashed separation only where the two paved corridors actually meet
+        }
+    }
+    Lines.AddStrip(LineLi, LineLo, Up, &SkipPitEdge);
+    Lines.AddStrip(LineRo, LineRi, Up);
     TBitArray<> SurfaceLeft(false, N), SurfaceRight(false, N);
     if (bVenueSurfaces)
     {
@@ -511,6 +548,48 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
                 Band.Normals[Base + 1] = UeVec(Quad.N[1]);
                 Band.Normals[Base + 3] = UeVec(Quad.N[3]);
                 ++VenueSurfaceQuads;
+            }
+        }
+    }
+    if (bMarkPit)
+    {
+        // Flat direction arrows along the actual lane centre. No physical prop
+        // or collision body is added to the entrance throat.
+        const auto& Pit=Track.PitEntry;
+        for (double U : {0.42,0.71,0.94})
+        {
+            const double S=FMath::Lerp(Pit.Begin,Pit.End,U);
+            constexpr double H=.021, Shaft=.13, Head=.52;
+            const auto P=[&](double Along,double Offset)
+            {
+                return Track.ToUe(S+Along,Pit.Centre(S+Along)+Offset,H);
+            };
+            const auto Normal=[&](double Along) { return UeVec(Track.At(S+Along).Normal); };
+            PitLines.AddQuad(P(-1.15,-Shaft),P(-1.15,Shaft),P(.08,-Shaft),P(.08,Shaft),Normal(-1.15),Normal(.08));
+            const int32 Base=PitLines.Verts.Num();
+            PitLines.Verts.Append({P(.08,-Head),P(.08,Head),P(1.02,0.)});
+            PitLines.Normals.Append({Normal(.08),Normal(.08),Normal(1.02)});
+            PitLines.Tris.Append({Base,Base+1,Base+2,Base,Base+2,Base+1});
+        }
+        // Low stencil on the left branch, readable from the approach. All
+        // vertices use the road frame rather than adding a physical sign.
+        constexpr uint8 Stencil[][5]={{7,5,7,4,4},{7,2,2,2,7},{7,2,2,2,2},
+                                      {7,2,2,2,7},{5,7,7,7,5}};
+        const double S=FMath::Lerp(Pit.Begin,Pit.End,.53);
+        for (int32 Letter=0;Letter<5;++Letter)
+        {
+            const double Centre=-(Letter<3 ? Letter-2.4 : Letter-1.9)*.65;
+            for (int32 Row=0;Row<5;++Row)
+            {
+                const double A=S+2.2-Row*.82,B=A-.82;
+                for (int32 Col=0;Col<3;++Col)
+                {
+                    if (!(Stencil[Letter][Row] & (1u<<(2-Col)))) { continue; }
+                    const double L=Centre+(1.5-Col)*.16,R=L-.16;
+                    PitLines.AddQuad(Track.ToUe(B,Pit.Centre(B)+L,.021),Track.ToUe(B,Pit.Centre(B)+R,.021),
+                        Track.ToUe(A,Pit.Centre(A)+L,.021),Track.ToUe(A,Pit.Centre(A)+R,.021),
+                        UeVec(Track.At(B).Normal),UeVec(Track.At(A).Normal));
+                }
             }
         }
     }

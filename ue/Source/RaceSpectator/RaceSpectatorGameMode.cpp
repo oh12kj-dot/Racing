@@ -2591,6 +2591,17 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
         CamRot = (Track.ToUe(Track.StartFinishS - 45.0,6.0,3.5) - CamLoc).Rotation();
         CamFocal = 22.f;
     }
+    if (bScripted && VenueScene.IsReady() && Track.PitEntry.Valid() &&
+        (VenueOverview==TEXT("pitentry-driver") || VenueOverview==TEXT("pitentry-overview")))
+    {
+        const auto& Pit=Track.PitEntry;
+        const bool bDriver=VenueOverview==TEXT("pitentry-driver");
+        const double EyeS=FMath::Lerp(Pit.Begin,Pit.End,bDriver?.23:.39);
+        const double AimS=FMath::Lerp(Pit.Begin,Pit.End,.60);
+        CamLoc=Track.ToUe(EyeS,Pit.Centre(EyeS)+(bDriver?0.:-13.),bDriver?1.35:18.5);
+        CamRot=(Track.ToUe(AimS,Pit.Centre(AimS),0.)-CamLoc).Rotation();
+        CamFocal=bDriver?28.f:30.f;
+    }
     if (bScripted && VenueScene.IsReady())
     {
         struct FArtView { const TCHAR* Name; double From, FromT, Height, To, ToT; float Lens; };
