@@ -115,6 +115,7 @@ impl<'a> Run<'a> {
         };
         let out = self.m.step(&EngagementInput {
             tick: self.tick,
+            early_field: false,
             mode,
             lead: t.lead,
             suppressed: t.suppressed,

@@ -1177,6 +1177,7 @@ impl Driver {
         // tick's gap law; its lateral target is arbitrated below.
         self.pressure = self.engagement.step(&EngagementInput {
             tick: obs.sim_tick,
+            early_field: obs.laps_completed.get(obs.ego_id as usize).copied().unwrap_or(0) < 2,
             mode: intent.mode,
             lead: interaction.lead.map(|l| l.id),
             suppressed: intent.avoidance.is_some()
