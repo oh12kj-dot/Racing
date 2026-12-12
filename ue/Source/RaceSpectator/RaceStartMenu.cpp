@@ -84,8 +84,12 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
 						[Control(TEXT("WQHD"), [this]() { Actions.SelectResolution({2560, 1440}, false); })]
 						+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 5.f, 0.f)
 						[Control(TEXT("4K Native"), [this]() { Actions.SelectResolution({3840, 2160}, false); })]
-						+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 15.f, 0.f)
+						+ SHorizontalBox::Slot().AutoWidth()
 						[Control(TEXT("4K Upscaled"), [this]() { Actions.SelectResolution({3840, 2160}, true); })]
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 5.f, 0.f, 0.f)
+					[
+						SNew(SHorizontalBox)
 						+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 5.f, 0.f)
 						[Control(TEXT("Windowed"), [this]() { Actions.SelectWindowMode(EWindowMode::Windowed); })]
 						+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 5.f, 0.f)

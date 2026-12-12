@@ -534,8 +534,10 @@ void ARaceSpectatorGameMode::ReportStartMenuTest()
 		StartMenuTestLaps, TotalLaps, *HudModel->Header);
 	const bool bWritten = StartMenuReportPath.IsEmpty() || FFileHelper::SaveStringToFile(Message, *StartMenuReportPath);
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP %s"), *Message);
-	FPlatformMisc::RequestExitWithStatus(false, bPass && bWritten ? 0 : 4);
 	StartMenuTestLaps = 0;
+	Phase = EPhase::Done;
+	ShutdownWorker();
+	FPlatformMisc::RequestExitWithStatus(false, bPass && bWritten ? 0 : 4);
 }
 
 void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
