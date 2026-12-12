@@ -101,11 +101,7 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     }
     LoadMono(Assets/TEXT("Audio/green.wav"),PA[0]);
     LoadMono(Assets/TEXT("Audio/finish.wav"),PA[1]);
-    if(GConfig)
-    {
-        GConfig->GetBool(TEXT("RaceSpectator.Speech"),TEXT("TeamRadio"),bRadioEnabled,GGameUserSettingsIni);
-        GConfig->GetBool(TEXT("RaceSpectator.Speech"),TEXT("Commentary"),bCommentaryEnabled,GGameUserSettingsIni);
-    }
+    LoadSettings();
     for(int32 C=0;C<static_cast<int32>(ECall::Count);++C)
     {
         LoadMono(Assets/FString::Printf(TEXT("Audio/voice-%d.wav"),C),Clips[C]);
@@ -331,9 +327,10 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     if(bHaveListener && Dt>1.e-4 && Dt<.16 && Speed>.0)
         EyeV=((Eye-LastListener)*(.01/(Dt*Speed))).GetClampedToMaxSize(110.);
     LastListener=Eye; bHaveListener=true;
+    TargetSceneGain=GetVolume(Cabin>=0 ? ERaceAudioBus::Cabin : ERaceAudioBus::Live);
     const ESpeech Mode=!bRunning || !FMath::IsNearlyEqual(Speed,1.) ? ESpeech::Off
-        : Cabin>=0 ? (bRadioEnabled ? ESpeech::Radio : ESpeech::Off)
-        : (bBroadcast && bCommentaryEnabled ? ESpeech::Broadcast : ESpeech::Off);
+        : Cabin>=0 ? (bRadioEnabled && GetVolume(ERaceAudioBus::Radio)>.001f ? ESpeech::Radio : ESpeech::Off)
+        : (bBroadcast && bCommentaryEnabled && GetVolume(ERaceAudioBus::Commentary)>.001f ? ESpeech::Broadcast : ESpeech::Off);
     const int32 SpeechTarget=Mode==ESpeech::Radio ? Cabin : INDEX_NONE;
     if(Speech!=Mode || SpeechCar!=SpeechTarget || I<LastFrame || I-LastFrame>48)
     {
@@ -657,6 +654,8 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
         RefL[RefAt]=ReturnL; RefR[RefAt]=ReturnR; RefAt=(RefAt+1)%ReflectionSize;
         // Radio retains its level/headroom; only the louder cabin bed ducks
         // more deeply. Exterior commentary keeps its original duck curve.
+        Approach(SceneGain,TargetSceneGain,.0022f);
+        const float SpeechGain=GetVolume(Speech==ESpeech::Radio ? ERaceAudioBus::Radio : ERaceAudioBus::Commentary);
         const float Duck=Speech==ESpeech::Radio ? .53f : .22f;
         constexpr float CastGain=.72f;
         float TargetDuck=Clip>=0 ? Duck : 0.f;
@@ -676,16 +675,18 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
         }
         Approach(SpeechDuck,TargetDuck,DuckRate);
         L*=1.f-SpeechDuck; R*=1.f-SpeechDuck;
+        // Keep duck detection calibrated to the stock bed, then apply user level.
+        L*=SceneGain; R*=SceneGain;
         if(SquelchTailClip>=0)
         {
             const auto& Tail=Clips[SquelchTailClip];
-            const float Sig=Tail[SquelchTailIndex++]*.50f;
+            const float Sig=Tail[SquelchTailIndex++]*.50f*GetVolume(ERaceAudioBus::Radio);
             L+=Sig; R+=Sig; ++RadioSamples;
             if(SquelchTailIndex>=Tail.Num()) SquelchTailClip=INDEX_NONE;
         }
         else if(Clip>=0)
         {
-            const float Sig=Clips[Clip][ClipIndex++]*(Speech==ESpeech::Radio ? .50f : CastGain);
+            const float Sig=Clips[Clip][ClipIndex++]*(Speech==ESpeech::Radio ? .50f : CastGain)*SpeechGain;
             L+=Sig; R+=Sig;
             if(Speech==ESpeech::Radio) ++RadioSamples; else ++CommentarySamples;
             if(ClipIndex>=Clips[Clip].Num()) { Clip=INDEX_NONE; ClipPriority=0; }
@@ -920,6 +921,46 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
     }
 }
 
+namespace
+{
+    const TCHAR* AudioSection=TEXT("RaceSpectator.Audio");
+    const TCHAR* VolumeKeys[]={TEXT("RadioVolume"),TEXT("CommentaryVolume"),TEXT("CabinVolume"),TEXT("LiveVolume")};
+    static_assert(UE_ARRAY_COUNT(VolumeKeys)==static_cast<int32>(ERaceAudioBus::Count));
+}
+
+void FRaceAudio::LoadSettings()
+{
+    if(!GConfig) return;
+    GConfig->GetBool(TEXT("RaceSpectator.Speech"),TEXT("TeamRadio"),bRadioEnabled,GGameUserSettingsIni);
+    GConfig->GetBool(TEXT("RaceSpectator.Speech"),TEXT("Commentary"),bCommentaryEnabled,GGameUserSettingsIni);
+    GConfig->GetBool(AudioSection,TEXT("Muted"),bMuted,GGameUserSettingsIni);
+    for(int32 I=0;I<UE_ARRAY_COUNT(VolumeKeys);++I)
+    {
+        float Gain=1.f;
+        GConfig->GetFloat(AudioSection,VolumeKeys[I],Gain,GGameUserSettingsIni);
+        UserVolumes[I]=FMath::IsFinite(Gain)?FMath::Clamp(Gain,0.f,1.5f):1.f;
+    }
+}
+
+void FRaceAudio::SaveSettings() const
+{
+    if(!GConfig) return;
+    GConfig->SetBool(AudioSection,TEXT("Muted"),bMuted,GGameUserSettingsIni);
+    for(int32 I=0;I<UE_ARRAY_COUNT(VolumeKeys);++I)
+        GConfig->SetFloat(AudioSection,VolumeKeys[I],UserVolumes[I],GGameUserSettingsIni);
+    GConfig->Flush(false,GGameUserSettingsIni);
+}
+
+void FRaceAudio::SetVolume(ERaceAudioBus Bus,float Gain)
+{
+    const int32 I=static_cast<int32>(Bus);
+    if(I>=0 && I<UE_ARRAY_COUNT(VolumeKeys) && FMath::IsFinite(Gain))
+    {
+        UserVolumes[I]=FMath::Clamp(Gain,0.f,1.5f);
+        if(GConfig) GConfig->SetFloat(AudioSection,VolumeKeys[I],UserVolumes[I],GGameUserSettingsIni);
+    }
+}
+
 void FRaceAudio::ToggleRadio()
 {
     bRadioEnabled=!bRadioEnabled;
@@ -943,6 +984,7 @@ void FRaceAudio::ToggleMute()
 {
     bMuted=!bMuted;
     Discontinuity();
+    SaveSettings();
 }
 void FRaceAudio::Save() const
 {

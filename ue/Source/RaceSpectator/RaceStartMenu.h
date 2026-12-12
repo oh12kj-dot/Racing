@@ -11,6 +11,7 @@ struct FRaceStartActions
 {
 	TFunction<void(uint32)> Start;
 	TFunction<void()> Exit;
+	TFunction<void()> Settings;
 	TFunction<void()> CycleResolution;
 	TFunction<void()> CycleWindowMode;
 	TFunction<void(FIntPoint, bool)> SelectResolution;

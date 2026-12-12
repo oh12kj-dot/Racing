@@ -1,5 +1,6 @@
-#include "RaceSpectatorGameMode.h"
+﻿#include "RaceSpectatorGameMode.h"
 #include "RaceStartMenu.h"
+#include "RaceSettings.h"
 #include "VenueRoadDetail.h"
 
 #include "RaceSpectator.h"
@@ -405,8 +406,12 @@ void ARaceSpectatorGameMode::BeginPlay()
 {
 	Super::BeginPlay();
 	ReadDisplayPreset();
+    RaceAudio.LoadSettings();
 
 	const TCHAR* Cmd = FCommandLine::Get();
+    FParse::Value(Cmd,TEXT("SimAppSettingsTest="),SettingsTest);
+    FParse::Value(Cmd,TEXT("SimAppSettingsReport="),SettingsTestReport);
+    FParse::Value(Cmd,TEXT("SimAppSettingsCapture="),SettingsTestCapture);
 	FString TestChoice;
 	if (FParse::Value(Cmd, TEXT("SimAppRaceMenuTest="), TestChoice))
 	{
@@ -437,7 +442,7 @@ void ARaceSpectatorGameMode::BeginPlay()
 		|| FParse::Param(Cmd, TEXT("SimAppDirectorTest")) || FParse::Param(Cmd, TEXT("SimAppVenueSightTest"))
 		|| FParse::Param(Cmd, TEXT("SimAppFacilityTest")) || FParse::Param(Cmd, TEXT("SimAppRoadDetailTest"))
 		|| FParse::Param(Cmd, TEXT("SimAppFieldFinishTest"));
-	bWaitingForRaceChoice = StartMenuTestLaps > 0 ||
+	bWaitingForRaceChoice = !SettingsTest.IsEmpty() || StartMenuTestLaps > 0 ||
 		(FParse::Param(Cmd, TEXT("SimAppVenueWalls")) && !bAutomation && !IsRunningDedicatedServer());
 	if (!bWaitingForRaceChoice) StartRace();
 }
@@ -458,6 +463,138 @@ void ARaceSpectatorGameMode::FocusStartMenu()
 	}
 }
 
+void ARaceSpectatorGameMode::FocusSettings()
+{
+    auto* PC=GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+    if(!SettingsPanel || !PC) return;
+    PC->bShowMouseCursor=true;
+    FInputModeUIOnly Mode;
+    Mode.SetWidgetToFocus(SettingsPanel);
+    Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+    PC->SetInputMode(Mode);
+    if(FSlateApplication::IsInitialized()) FSlateApplication::Get().SetKeyboardFocus(SettingsPanel,EFocusCause::SetDirectly);
+}
+
+void ARaceSpectatorGameMode::ToggleSettings()
+{
+    if(SettingsPanel) { CloseSettings(); return; }
+    auto* World=GetWorld();
+    auto* Viewport=World ? World->GetGameViewport() : nullptr;
+    auto* PC=World ? World->GetFirstPlayerController() : nullptr;
+    if(!PC || !Viewport) return;
+    bSettingsPriorPaused=bPaused;
+    bSettingsPriorCapture=bCockpitMouseCaptured;
+    bSettingsPriorCursor=PC->bShowMouseCursor;
+    if(bSettingsPriorCapture) SetCockpitMouseCapture(false);
+    bPaused=true;
+
+    FRaceSettingsActions Actions;
+    Actions.Resolution=[this]()
+    {
+        if(DisplayPreset==DisplayPresets[2]) return bDisplayUpscaled?3:2;
+        if(DisplayPreset==DisplayPresets[1]) return 1;
+        return DisplayPreset==DisplayPresets[0]?0:INDEX_NONE;
+    };
+    Actions.SetResolution=[this](int32 I)
+    {
+        if(I>=0 && I<4) SetDisplayResolution(DisplayPresets[FMath::Min(I,2)],I==3);
+        FocusSettings();
+    };
+    Actions.Window=[]()
+    {
+        const auto* GS=GEngine ? GEngine->GetGameUserSettings() : nullptr;
+        if(!GS) return 0;
+        const auto Mode=GS->GetFullscreenMode();
+        return Mode==EWindowMode::Windowed?0:Mode==EWindowMode::WindowedFullscreen?1:2;
+    };
+    Actions.SetWindow=[this](int32 I)
+    {
+        static const EWindowMode::Type Modes[]={EWindowMode::Windowed,EWindowMode::WindowedFullscreen,EWindowMode::Fullscreen};
+        if(I>=0 && I<UE_ARRAY_COUNT(Modes)) SetDisplayWindowMode(Modes[I]);
+        FocusSettings();
+    };
+    Actions.DisplayStatus=[this]()
+    {
+        const auto* ViewportClient=GetWorld() ? GetWorld()->GetGameViewport() : nullptr;
+        const FIntPoint ViewSize=ViewportClient && ViewportClient->Viewport ? ViewportClient->Viewport->GetSizeXY() : FIntPoint::ZeroValue;
+        return FText::FromString(FString::Printf(TEXT("出力 %d × %d  /  3D 描画 %d × %d"),
+            ViewSize.X,ViewSize.Y,DisplayRenderSize.X,DisplayRenderSize.Y));
+    };
+    Actions.Enabled=[this](int32 I){return I==0?!RaceAudio.IsMuted():I==1?RaceAudio.IsRadioEnabled():RaceAudio.IsCommentaryEnabled();};
+    Actions.Toggle=[this](int32 I){if(I==0) ToggleRaceAudio(); else if(I==1) ToggleTeamRadio(); else if(I==2) ToggleCommentary();};
+    Actions.Volume=[this](int32 I){return RaceAudio.GetVolume(static_cast<ERaceAudioBus>(I));};
+    Actions.SetVolume=[this](int32 I,float G){RaceAudio.SetVolume(static_cast<ERaceAudioBus>(I),G);};
+    Actions.Flush=[this](){RaceAudio.SaveSettings();};
+    Actions.Close=[this](){CloseSettings();};
+    SAssignNew(SettingsPanel,SRaceSettings,MoveTemp(Actions));
+    Viewport->AddViewportWidgetContent(SettingsPanel.ToSharedRef(),90);
+    FocusSettings();
+}
+
+void ARaceSpectatorGameMode::CloseSettings(bool bRestore)
+{
+    if(!SettingsPanel) return;
+    RaceAudio.SaveSettings();
+    if(GetWorld() && GetWorld()->GetGameViewport())
+        GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(SettingsPanel.ToSharedRef());
+    SettingsPanel.Reset();
+    if(!bRestore || !GetWorld()) return;
+    bPaused=bSettingsPriorPaused;
+    if(StartMenu) { FocusStartMenu(); return; }
+    if(bCockpit && bSettingsPriorCapture) { SetCockpitMouseCapture(true); return; }
+    if(auto* PC=GetWorld()->GetFirstPlayerController())
+    {
+        PC->bShowMouseCursor=bSettingsPriorCursor;
+        FInputModeGameAndUI Mode;
+        Mode.SetHideCursorDuringCapture(false);
+        Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+        PC->SetInputMode(Mode);
+        if(FSlateApplication::IsInitialized()) FSlateApplication::Get().SetAllUserFocusToGameViewport(EFocusCause::SetDirectly);
+    }
+}
+
+FString ARaceSpectatorGameMode::SettingsReport() const
+{
+    const auto* GS=GEngine ? GEngine->GetGameUserSettings() : nullptr;
+    return FString::Printf(TEXT("open=%d\npause=%d\ncapture=%d\nresolution=%dx%d\nupscaled=%d\nwindow=%d\nmaster=%d\nradio=%d\ncommentary=%d\nvolumes=%.2f,%.2f,%.2f,%.2f\n"),
+        SettingsPanel.IsValid(),bPaused,bCockpitMouseCaptured,DisplayPreset.X,DisplayPreset.Y,bDisplayUpscaled,
+        GS?int32(GS->GetFullscreenMode()):-1,!RaceAudio.IsMuted(),RaceAudio.IsRadioEnabled(),RaceAudio.IsCommentaryEnabled(),
+        RaceAudio.GetVolume(ERaceAudioBus::Radio),RaceAudio.GetVolume(ERaceAudioBus::Commentary),
+        RaceAudio.GetVolume(ERaceAudioBus::Cabin),RaceAudio.GetVolume(ERaceAudioBus::Live));
+}
+
+void ARaceSpectatorGameMode::TickSettingsTest(double MenuAge)
+{
+    if(SettingsTestFinishedAt>0.)
+    {
+        if(MenuAge>SettingsTestFinishedAt+.55) FPlatformMisc::RequestExitWithStatus(false,uint8(SettingsTestExit));
+        return;
+    }
+    if(!SettingsPanel && MenuAge>.30)
+    {
+        const FKeyEvent Event(EKeys::F8,FModifierKeysState(),0,false,0,0);
+        StartMenu->OnKeyDown(StartMenu->GetCachedGeometry(),Event);
+        SettingsTestOpenedAt=MenuAge;
+    }
+    if(!SettingsPanel || MenuAge<SettingsTestOpenedAt+.90) return;
+    const bool bWrite=SettingsTest==TEXT("write");
+    const bool bWritten=!bWrite || SettingsPanel->RunWriteCheck();
+    const auto* GS=GEngine ? GEngine->GetGameUserSettings() : nullptr;
+    bool bPass=bWritten && GS && GS->GetFullscreenMode()==EWindowMode::Windowed &&
+        DisplayPreset==DisplayPresets[1] && !bDisplayUpscaled &&
+        RaceAudio.IsMuted() && !RaceAudio.IsRadioEnabled() && !RaceAudio.IsCommentaryEnabled();
+    for(int32 I=0;I<4;++I)
+    {
+        const float Expected=.30f*float(I+1);
+        bPass &= FMath::IsNearlyEqual(RaceAudio.GetVolume(static_cast<ERaceAudioBus>(I)),Expected,.075f);
+    }
+    const FString Report=FString::Printf(TEXT("settings=%s\n"),bPass?TEXT("pass"):TEXT("fail"))+SettingsReport();
+    if(!SettingsTestReport.IsEmpty()) FFileHelper::SaveStringToFile(Report,*SettingsTestReport);
+    if(!SettingsTestCapture.IsEmpty()) FScreenshotRequest::RequestScreenshot(SettingsTestCapture,true,false);
+    SettingsTestExit=bPass?0:7;
+    SettingsTestFinishedAt=MenuAge;
+}
+
 void ARaceSpectatorGameMode::TickStartMenu()
 {
 	if (PendingMenuLaps)
@@ -476,6 +613,7 @@ void ARaceSpectatorGameMode::TickStartMenu()
 		FRaceStartActions Actions;
 		Actions.Start = [this](uint32 Laps) { if (!PendingMenuLaps) PendingMenuLaps = Laps; };
 		Actions.Exit = []() { FPlatformMisc::RequestExitWithStatus(false, 0); };
+        Actions.Settings=[this](){ToggleSettings();};
 		Actions.CycleResolution = [this]() { CycleDisplayResolution(); bRefocusStartMenu = true; };
 		Actions.CycleWindowMode = [this]() { ToggleDisplayFullscreen(); bRefocusStartMenu = true; };
 		Actions.SelectResolution = [this](FIntPoint Size, bool bUpscale) { SetDisplayResolution(Size, bUpscale); bRefocusStartMenu = true; };
@@ -496,10 +634,11 @@ void ARaceSpectatorGameMode::TickStartMenu()
 	}
 	if (bRefocusStartMenu)
 	{
-		FocusStartMenu();
+		if(!SettingsPanel) FocusStartMenu();
 		bRefocusStartMenu = false;
 	}
 	const double MenuAge = FPlatformTime::Seconds() - StartMenuShownAt;
+    if(!SettingsTest.IsEmpty()) { TickSettingsTest(MenuAge); return; }
 	if (!bStartMenuCaptureRequested && !StartMenuCapturePath.IsEmpty() && MenuAge >= .25)
 	{
 		FScreenshotRequest::RequestScreenshot(StartMenuCapturePath, true, false);
@@ -1393,6 +1532,7 @@ void ARaceSpectatorGameMode::BindKeys()
 	InputComponent->BindKey(EKeys::Home, IE_Pressed, this, &ARaceSpectatorGameMode::KeyStart);
 	InputComponent->BindKey(EKeys::L, IE_Pressed, this, &ARaceSpectatorGameMode::GoLive);
 	InputComponent->BindKey(EKeys::N, IE_Pressed, this, &ARaceSpectatorGameMode::NextPass);
+    InputComponent->BindKey(EKeys::F8, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleSettings);
     InputComponent->BindKey(EKeys::M, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleRaceAudio);
     InputComponent->BindKey(EKeys::J, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleTeamRadio);
     InputComponent->BindKey(EKeys::K, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleCommentary);
@@ -1734,6 +1874,13 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op key=%s"), *Arg);
 		ScriptWaitUntil = Now + 0.3; // let the player input run before the next operation
 	}
+    else if(Op==TEXT("settingspanel")) { ToggleSettings(); }
+    else if(Op==TEXT("settingsstate"))
+    {
+        FString Path;
+        if(FParse::Value(FCommandLine::Get(),TEXT("SimAppSettingsReport="),Path))
+            FFileHelper::SaveStringToFile(SettingsReport(),*(Path+TEXT(".")+Arg));
+    }
     else if(Op==TEXT("perfreset"))
     {
         FrameMs.Reset(); GameMs.Reset(); RenderMs.Reset(); GpuMs.Reset(); PlaybackTiming.Reset();
@@ -2301,6 +2448,7 @@ void ARaceSpectatorGameMode::ShutdownWorker()
 
 void ARaceSpectatorGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    if(SettingsPanel) CloseSettings(false);
     RaceAudio.Stop();
     PitCrew.Stop();
 	WheelPlaybackByGameMode.Remove(this);
@@ -3210,6 +3358,7 @@ void ARaceSpectatorGameMode::ToggleCockpitMouseCapture()
 }
 void ARaceSpectatorGameMode::HandleEscape()
 {
+    if(SettingsPanel) { CloseSettings(); return; }
     // Never quit from inside the cockpit while the user is recovering the cursor.
     if(bCockpit)
     {
@@ -3298,7 +3447,7 @@ void ARaceSpectatorGameMode::ApplyDisplaySettings(EWindowMode::Type Mode)
     const FIntPoint Size=SelectOutputMode(DisplayPreset,Mode,GetDisplayExtents(*Settings));
     Settings->SetFullscreenMode(Mode);
     Settings->SetScreenResolution(Size);
-    if(IsDisplayOffscreen() && bScripted && GEngine->GameViewport && GEngine->GameViewport->GetGameViewport())
+    if(IsDisplayOffscreen() && (bScripted || !SettingsTest.IsEmpty()) && GEngine->GameViewport && GEngine->GameViewport->GetGameViewport())
         GEngine->GameViewport->GetGameViewport()->SetViewportSize(Size.X,Size.Y);
     else
         Settings->ApplyResolutionSettings(false);

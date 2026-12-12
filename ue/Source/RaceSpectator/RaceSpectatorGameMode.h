@@ -21,6 +21,7 @@
 class ACineCameraActor;
 class SRaceHud;
 class SRaceStartMenu;
+class SRaceSettings;
 
 /**
  * APP1 M1/M2: real-time drive of the app's race setup. A dedicated worker thread (FSimWorker) owns the race and records
@@ -68,6 +69,16 @@ private:
 	void TickStartMenu();
 	void RemoveStartMenu();
 	void FocusStartMenu();
+    void ToggleSettings();
+    void CloseSettings(bool bRestore=true);
+    void FocusSettings();
+    void TickSettingsTest(double MenuAge);
+    FString SettingsReport() const;
+    TSharedPtr<SRaceSettings> SettingsPanel;
+    bool bSettingsPriorPaused=false, bSettingsPriorCapture=false, bSettingsPriorCursor=true;
+    FString SettingsTest, SettingsTestReport, SettingsTestCapture;
+    double SettingsTestOpenedAt=0., SettingsTestFinishedAt=0.;
+    int32 SettingsTestExit=0;
 	void ReportStartMenuTest();
 	TSharedPtr<SRaceStartMenu> StartMenu;
 	bool bWaitingForRaceChoice = false;

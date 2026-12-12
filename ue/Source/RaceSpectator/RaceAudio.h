@@ -8,6 +8,8 @@ class FSimRecording;
 struct FTrackGeometry;
 struct SimPassEvent;
 
+enum class ERaceAudioBus : uint8 { Radio, Commentary, Cabin, Live, Count };
+
 class FRaceAudio
 {
 public:
@@ -15,6 +17,10 @@ public:
     void Update(const FSimRecording& Rec,double Time,double Dt,double Speed,bool bRunning,
         const FTransform& Listener,int32 CabinCar,int64 FinishFrame,bool bBroadcast,uint32 RaceLaps,TConstArrayView<SimPassEvent> Passes);
     void Discontinuity();
+    void LoadSettings();
+    void SaveSettings() const;
+    void SetVolume(ERaceAudioBus Bus,float Gain);
+    float GetVolume(ERaceAudioBus Bus) const { return UserVolumes[static_cast<int32>(Bus)]; }
     void ToggleMute();
     void ToggleRadio();
     void ToggleCommentary();
@@ -36,6 +42,8 @@ private:
         float KerbOut=0., GravelOut=0., SlipOut=0.;
         float TAmp=0., TPan=0., TRpm=0., TDop=1., TLoad=0., TRear=0., TCabin=0., TSpeed=0., TGear=0., TRange=0.;
     };
+    float UserVolumes[static_cast<int32>(ERaceAudioBus::Count)]={1.f,1.f,1.f,1.f};
+    float SceneGain=1.f, TargetSceneGain=1.f;
     static constexpr int32 Rate=48000, TableSize=2048, MaxCars=24;
     static constexpr int32 CellCm=1000, VoiceLimit=6;
     static constexpr int32 TargetFrames=2880;

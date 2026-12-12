@@ -1,4 +1,4 @@
-#include "RaceStartMenu.h"
+﻿#include "RaceStartMenu.h"
 
 #include "Brushes/SlateColorBrush.h"
 #include "InputCoreTypes.h"
@@ -98,7 +98,12 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
 						[Control(TEXT("Fullscreen"), [this]() { Actions.SelectWindowMode(EWindowMode::Fullscreen); })]
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 12.f, 0.f, 0.f)
-					[Text(TEXT("F9  Resolution    F10  Window mode    Esc  Exit"), 13, Muted)]
+					[
+                        SNew(SHorizontalBox)
+                        + SHorizontalBox::Slot().AutoWidth()[Control(TEXT("設定  F8"),[this](){Actions.Settings();})]
+                        + SHorizontalBox::Slot().AutoWidth().Padding(12,0,0,0).VAlign(VAlign_Center)
+                            [Text(TEXT("F9  Resolution    F10  Window mode    Esc  Exit"),13,Muted)]
+                    ]
 				]
 			]
 		]
@@ -132,7 +137,8 @@ FReply SRaceStartMenu::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
 	if (Key == EKeys::Five || Key == EKeys::NumPadFive) Actions.Start(5);
 	else if (Key == EKeys::Eight || Key == EKeys::NumPadEight) Actions.Start(8);
 	else if (Key == EKeys::Escape) Actions.Exit();
-	else if (Key == EKeys::F9) Actions.CycleResolution();
+	else if (Key == EKeys::F8) Actions.Settings();
+    else if (Key == EKeys::F9) Actions.CycleResolution();
 	else if (Key == EKeys::F10) Actions.CycleWindowMode();
 	else return FReply::Unhandled();
 	return FReply::Handled();

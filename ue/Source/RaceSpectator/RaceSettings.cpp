@@ -1,0 +1,168 @@
+﻿#include "RaceSettings.h"
+
+#include "Brushes/SlateColorBrush.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Input/Events.h"
+#include "InputCoreTypes.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SSlider.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScaleBox.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Text/STextBlock.h"
+
+namespace
+{
+    const FLinearColor Paper(.94f,.96f,.98f), Muted(.65f,.73f,.80f), Lime(.68f,.97f,.43f);
+    const FLinearColor Idle(.125f,.17f,.22f), Active(.22f,.38f,.19f);
+    const FSlateColorBrush Shade(FLinearColor(.014f,.022f,.035f,.92f));
+    const FSlateColorBrush Card(FLinearColor(.045f,.067f,.09f));
+
+    TSharedRef<STextBlock> Label(const TCHAR* Text,int32 Size,FLinearColor Color,bool bBold=false)
+    {
+        return SNew(STextBlock).Text(FText::FromString(Text)).ColorAndOpacity(Color)
+            .Font(FCoreStyle::GetDefaultFontStyle(bBold?"Bold":"Regular",Size));
+    }
+    TSharedRef<SButton> Button(const TCHAR* Name,TFunction<void()> Click,TFunction<bool()> Selected={})
+    {
+        const auto IsSelected=[Selected=MoveTemp(Selected)](){return Selected && Selected();};
+        return SNew(SButton)
+            .ClickMethod(EButtonClickMethod::MouseDown).ContentPadding(FMargin(12,7))
+            .ButtonColorAndOpacity_Lambda([IsSelected](){return FSlateColor(IsSelected()?Active:Idle);})
+            .OnClicked_Lambda([Click=MoveTemp(Click)](){Click(); return FReply::Handled();})
+            [
+                SNew(STextBlock)
+                .Text_Lambda([Name,IsSelected](){return IsSelected()?FText::FromString(FString(TEXT("● ")) + Name):FText::FromString(Name);})
+                .Font(FCoreStyle::GetDefaultFontStyle("Bold",13)).ColorAndOpacity(Paper)
+            ];
+    }
+}
+
+void SRaceSettings::Construct(const FArguments&,FRaceSettingsActions InActions)
+{
+    Actions=MoveTemp(InActions);
+    const TCHAR* Resol[]={TEXT("1080p"),TEXT("WQHD"),TEXT("4K 原寸"),TEXT("4K 拡大")};
+    const TCHAR* Windows[]={TEXT("ウィンドウ"),TEXT("ボーダーレス"),TEXT("フルスクリーン")};
+    const TCHAR* Sw[]={TEXT("全体の音声  M"),TEXT("チーム無線  J"),TEXT("実況  K")};
+    const TCHAR* Buses[]={TEXT("無線"),TEXT("実況"),TEXT("車内"),TEXT("ライブカメラ")};
+    auto ResRow=SNew(SHorizontalBox);
+    auto WindowRow=SNew(SHorizontalBox);
+    auto MixRow=SNew(SHorizontalBox);
+    auto Sliders=SNew(SVerticalBox);
+    for(int32 I=0;I<4;++I)
+    {
+        Resolution[I]=Button(Resol[I],[this,I](){Actions.SetResolution(I);},[this,I](){return Actions.Resolution()==I;});
+        ResRow->AddSlot().FillWidth(1.f).Padding(0,0,6,0)[Resolution[I].ToSharedRef()];
+    }
+    for(int32 I=0;I<3;++I)
+    {
+        Window[I]=Button(Windows[I],[this,I](){Actions.SetWindow(I);},[this,I](){return Actions.Window()==I;});
+        WindowRow->AddSlot().FillWidth(1).Padding(0,0,6,0)[Window[I].ToSharedRef()];
+        SAssignNew(Switch[I],SButton)
+            .ClickMethod(EButtonClickMethod::MouseDown).ContentPadding(FMargin(10,7))
+            .ButtonColorAndOpacity_Lambda([this,I](){return FSlateColor(Actions.Enabled(I)?Active:Idle);})
+            .OnClicked_Lambda([this,I](){Actions.Toggle(I); return FReply::Handled();})
+            [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",13)).ColorAndOpacity(Paper)
+                .Text_Lambda([this,I,Name=Sw[I]](){
+                    return FText::FromString(FString(Name)+(Actions.Enabled(I)?TEXT("   ON"):TEXT("   OFF")));})];
+        MixRow->AddSlot().FillWidth(1).Padding(0,0,6,0)[Switch[I].ToSharedRef()];
+    }
+    for(int32 I=0;I<4;++I)
+    {
+        SAssignNew(Slider[I],SSlider).StepSize(1.f/150.f).MouseUsesStep(true)
+            .SliderBarColor(FLinearColor(.42f,.51f,.60f))
+            .SliderHandleColor(Lime).Value_Lambda([this,I](){return Actions.Volume(I)/1.5f;})
+            .OnValueChanged_Lambda([this,I](float V){Actions.SetVolume(I,FMath::RoundToFloat(V*150.f)/100.f);})
+            .OnMouseCaptureEnd_Lambda([this](){Actions.Flush();})
+            .OnControllerCaptureEnd_Lambda([this](){Actions.Flush();});
+        Sliders->AddSlot().AutoHeight().Padding(0,4)[
+            SNew(SHorizontalBox)
+            + SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+                [SNew(SBox).WidthOverride(155)[Label(Buses[I],15,Paper)]]
+            + SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)[Slider[I].ToSharedRef()]
+            + SHorizontalBox::Slot().AutoWidth().Padding(16,0,8,0).VAlign(VAlign_Center)
+                [SNew(SBox).WidthOverride(49)[SNew(STextBlock)
+                    .Font(FCoreStyle::GetDefaultFontStyle("Bold",14)).ColorAndOpacity(Lime)
+                    .Text_Lambda([this,I](){return FText::FromString(FString::Printf(TEXT("%d%%"),FMath::RoundToInt(Actions.Volume(I)*100.f)));})]]
+        ];
+    }
+    Back=Button(TEXT("閉じる  Esc"),[this](){Actions.Close();});
+    ChildSlot
+    [
+        SNew(SBorder).BorderImage(&Shade).Padding(20).HAlign(HAlign_Center).VAlign(VAlign_Center)
+        [
+            SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
+            [
+                SNew(SBox).WidthOverride(665)
+                [
+                    SNew(SBorder).BorderImage(&Card).Padding(FMargin(22,17))
+                    [
+                        SNew(SVerticalBox)
+                        + SVerticalBox::Slot().AutoHeight()[Label(TEXT("RACE SPECTATOR  /  SETTINGS"),12,Lime,true)]
+                        + SVerticalBox::Slot().AutoHeight().Padding(0,3,0,3)[Label(TEXT("設定"),32,Paper,true)]
+                        + SVerticalBox::Slot().AutoHeight()[Label(TEXT("変更はすぐ適用され、次回の起動時も保持されます。"),13,Muted)]
+                        + SVerticalBox::Slot().AutoHeight().Padding(0,16,0,4)[Label(TEXT("画面"),17,Lime,true)]
+                        + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,7)
+                            [SNew(STextBlock).ColorAndOpacity(Muted).Font(FCoreStyle::GetDefaultFontStyle("Regular",12))
+                                .Text_Lambda([this](){return Actions.DisplayStatus();})]
+                        + SVerticalBox::Slot().AutoHeight()[ResRow]
+                        + SVerticalBox::Slot().AutoHeight().Padding(0,6,0,0)[WindowRow]
+                        + SVerticalBox::Slot().AutoHeight().Padding(0,14,0,6)[Label(TEXT("音声"),17,Lime,true)]
+                        + SVerticalBox::Slot().AutoHeight()[MixRow]
+                        + SVerticalBox::Slot().AutoHeight().Padding(0,8,0,0)[Sliders]
+                        + SVerticalBox::Slot().AutoHeight().Padding(0,9,0,0)
+                        [
+                            SNew(SHorizontalBox)
+                            + SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
+                                [Label(TEXT("0% = 無音    100% = 標準"),12,Muted)]
+                            + SHorizontalBox::Slot().AutoWidth().Padding(0,0,8,0)
+                                [Button(TEXT("音量を初期値に戻す"),[this](){for(int32 I=0;I<4;++I) Actions.SetVolume(I,1.f); Actions.Flush();})]
+                            + SHorizontalBox::Slot().AutoWidth()[Back.ToSharedRef()]
+                        ]
+                    ]
+                ]
+            ]
+        ]
+    ];
+}
+
+FReply SRaceSettings::OnKeyDown(const FGeometry&,const FKeyEvent& Event)
+{
+    const FKey Key=Event.GetKey();
+    if(!Event.IsRepeat())
+    {
+        if(Key==EKeys::Escape || Key==EKeys::F8) { auto Hold=SharedThis(this); Actions.Close(); return FReply::Handled(); }
+        if(Key==EKeys::M || Key==EKeys::J || Key==EKeys::K)
+        {
+            Actions.Toggle(Key==EKeys::M?0:Key==EKeys::J?1:2);
+            return FReply::Handled();
+        }
+    }
+    return FReply::Unhandled();
+}
+
+bool SRaceSettings::RunWriteCheck()
+{
+    auto Click=[](const TSharedRef<SWidget>& W,float X)
+    {
+        const FGeometry& G=W->GetCachedGeometry();
+        const FVector2D Sz=G.GetLocalSize();
+        if(Sz.X<2 || Sz.Y<2) return false;
+        const FVector2D XY=G.LocalToAbsolute(FVector2D(Sz.X*X,Sz.Y*.5));
+        const TSet<FKey> Buttons{EKeys::LeftMouseButton};
+        const FPointerEvent Down(0,XY,XY,Buttons,EKeys::LeftMouseButton,0.f,FModifierKeysState());
+        const FPointerEvent Up(0,XY,XY,TSet<FKey>{},EKeys::LeftMouseButton,0.f,FModifierKeysState());
+        const bool bHandled=W->OnMouseButtonDown(G,Down).IsEventHandled();
+        W->OnMouseButtonUp(G,Up);
+        return bHandled;
+    };
+    bool bOK=Click(Resolution[2].ToSharedRef(),.5f) && Actions.Resolution()==2;
+    bOK=Click(Resolution[3].ToSharedRef(),.5f) && Actions.Resolution()==3 && bOK;
+    bOK=Click(Resolution[1].ToSharedRef(),.5f) && Actions.Resolution()==1 && Click(Window[0].ToSharedRef(),.5f) && Actions.Window()==0 && bOK;
+    for(int32 I=0;I<3;++I) if(Actions.Enabled(I)) bOK=Click(Switch[I].ToSharedRef(),.5f) && bOK;
+    for(int32 I=0;I<4;++I) bOK=Click(Slider[I].ToSharedRef(),float(I+1)*.20f) && bOK;
+    Actions.Flush();
+    return bOK;
+}

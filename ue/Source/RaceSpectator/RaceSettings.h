@@ -1,0 +1,39 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Widgets/SCompoundWidget.h"
+
+class SButton;
+class SSlider;
+
+struct FRaceSettingsActions
+{
+    TFunction<int32()> Resolution;
+    TFunction<void(int32)> SetResolution;
+    TFunction<int32()> Window;
+    TFunction<void(int32)> SetWindow;
+    TFunction<FText()> DisplayStatus;
+    TFunction<bool(int32)> Enabled;
+    TFunction<void(int32)> Toggle;
+    TFunction<float(int32)> Volume;
+    TFunction<void(int32,float)> SetVolume;
+    TFunction<void()> Flush;
+    TFunction<void()> Close;
+};
+
+class SRaceSettings : public SCompoundWidget
+{
+public:
+    SLATE_BEGIN_ARGS(SRaceSettings) {}
+    SLATE_END_ARGS()
+
+    void Construct(const FArguments&, FRaceSettingsActions InActions);
+    bool SupportsKeyboardFocus() const override { return true; }
+    FReply OnKeyDown(const FGeometry&,const FKeyEvent&) override;
+    bool RunWriteCheck();
+
+private:
+    FRaceSettingsActions Actions;
+    TSharedPtr<SButton> Resolution[4],Window[3],Switch[3],Back;
+    TSharedPtr<SSlider> Slider[4];
+};
