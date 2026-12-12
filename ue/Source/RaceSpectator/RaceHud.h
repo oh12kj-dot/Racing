@@ -36,6 +36,8 @@ struct FHudModel
 	bool bPaused = false;
 	bool bAtLive = false;
     bool bRaceMuted = false;
+    bool bRadioEnabled = true;
+    bool bCommentaryEnabled = true;
 	bool bCockpitLook = false;
 	bool bCockpitMouseCaptured = false;
 	FIntPoint DisplaySize=FIntPoint::ZeroValue;

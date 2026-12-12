@@ -392,6 +392,13 @@ TSharedRef<SWidget> SRaceHud::MakeHelp()
 		.Text(FText::FromString(TEXT("表示モード / F10")))
 	];
 	Box->AddSlot().AutoHeight().Padding(0.f,0.f,0.f,4.f)[WindowMode];
+	Box->AddSlot().AutoHeight().Padding(0.f,0.f,0.f,4.f)
+	[
+		SNew(STextBlock).Font(Font(12)).ColorAndOpacity(TextColor)
+		.Text_Lambda([M=Model]() { return FText::FromString(FString::Printf(
+		    TEXT("J: Team radio %s    K: Commentary %s"), M->bRadioEnabled ? TEXT("ON") : TEXT("OFF"),
+		    M->bCommentaryEnabled ? TEXT("ON") : TEXT("OFF"))); })
+	];
 	for (const auto& L : Lines)
 	{
 		if (L[1] == nullptr)

@@ -35,3 +35,7 @@ Race Spectator — 観戦のしかた
 うまく起動しないとき
   理由がダイアログに出ます。
   必要なもの: Windows 10/11 64-bit、DirectX 12 対応 GPU（レイトレーシング対応、VRAM 8 GB 程度）。
+
+J: Team radio on/off (passenger cockpit, key I)
+K: Broadcast commentary on/off (automatic camera, key A)
+Speech is heard at normal playback speed. M mutes all race audio.
