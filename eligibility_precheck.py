@@ -1,5 +1,6 @@
+import sys
 A=[]
-for l in open('active-snake-8-37.err'):
+for l in open(sys.argv[1] if len(sys.argv)>1 else '../active-snake-20261212/active-snake-8-37.err'):
  if l.startswith('SNAKE_ACT '):
   q=l.split(); k=int(q[1])
   if 737<=k/60-2<=746:A.append((k,float(q[6]),float(q[5])))

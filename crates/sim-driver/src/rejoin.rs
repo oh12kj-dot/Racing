@@ -688,7 +688,7 @@ mod tests {
         assert!(!c.observe(230,0.2,None));
         for (j,sign) in [1.,-1.,1.,-1.].into_iter().enumerate() {
             for n in 0..7 {
-                let got=c.observe((300+j*60+n) as u32,-0.2*sign,Some(0.24*sign));
+                let got=c.observe((300+j*60+n) as u32,-0.06*sign,Some(0.24*sign));
                 assert_eq!(got,j==3&&n==6);
             }
         }
