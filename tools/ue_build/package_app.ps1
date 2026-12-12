@@ -92,8 +92,14 @@ try {
         if($LASTEXITCODE -ne 0){throw 'Voice synthesis failed'}
     }
     $Manifest=Get-Content -LiteralPath (Join-Path $VoiceDir 'speech-manifest.json') -Raw -ErrorAction Stop | ConvertFrom-Json
-    if($Manifest.Count -ne 27){throw 'Voice bank count must match FRaceAudio::ECall'}
-    foreach($I in 0..26){ Copy-Item -LiteralPath (Join-Path $VoiceDir "voice-$I.wav") -Destination $AudioDir -Force -ErrorAction Stop }
+    if($Manifest.Count -ne 72){throw 'Voice bank must contain the 72 distinct FRaceAudio cast variants'}
+    $Seen=@{}
+    foreach($Voice in $Manifest){
+        $Name=[string]$Voice.file
+        if($Name -notmatch '^voice-\d+(?:-m[1-3])?\.wav$' -or $Seen.ContainsKey($Name)){throw "Invalid speech filename $Name"}
+        $Seen[$Name]=$true
+        Copy-Item -LiteralPath (Join-Path $VoiceDir $Name) -Destination $AudioDir -Force -ErrorAction Stop
+    }
 } catch { Write-Warning "English speech bank unavailable; see tools/ue_build/README-speech.md. $_" }
 $Dll = Join-Path $Game "Binaries\Win64\sim_ffi.dll"
 if (-not (Test-Path $Dll)) {

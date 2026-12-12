@@ -15,47 +15,69 @@ import onnxruntime as ort
 from kokoro_onnx import Kokoro
 
 RATE = 48000
-CAST, ANALYST, ENG, DRIVER = "cast", "analyst", "engineer", "driver"
+CAST, ANALYST, ENG, DRIVER, PIT = "cast", "analyst", "engineer", "driver", "pit_analyst"
 VOICE = {
-    CAST: ("bm_fable", "en-gb", 1.01),
-    ANALYST: ("af_heart", "en-us", 1.01),
-    ENG: ("bf_emma", "en-gb", 1.07),
-    DRIVER: ("am_michael", "en-us", 1.10),
+    CAST: ("bm_fable", "en-gb", 1.02),
+    ANALYST: ("am_fenrir", "en-us", .97),
+    ENG: ("bm_george", "en-gb", 1.02),
+    DRIVER: ("am_michael", "en-us", 1.04),
+    PIT: ("af_heart", "en-us", .99),
 }
-# Index mirrors FRaceAudio::ECall. A new tuple is a separate person opening the radio.
+FEMALE_VOICE = {
+    CAST: ("bf_emma", "en-gb"),
+    ANALYST: ("af_heart", "en-us"),
+    ENG: ("bf_alice", "en-gb"),
+    DRIVER: ("af_sarah", "en-us"),
+    PIT: ("af_heart", "en-us"),
+}
+ROLE_BIT={CAST:1, ENG:1, ANALYST:2, DRIVER:2, PIT:2}
+VOICE[PIT]=VOICE[ANALYST]
+# Index mirrors FRaceAudio::ECall. Playback and event qualification are untouched.
 CUES = [
-    [(ENG, "Box this lap. Box, box."), (DRIVER, "Yep. Coming in.")],
-    [(ENG, "That's done. Watch the exit.")],
+    [(ENG, "Box this lap. Box."), (DRIVER, "Yeah, copy. Coming in.")],
+    [(ENG, "That's done. Just watch the exit.")],
     [(ENG, "Careful. Stopped car ahead.")],
-    [(DRIVER, "I can't keep going."), (ENG, "Okay. Understood.")],
-    [(CAST, "Green flag! We're racing.")],
-    [(CAST, "And that changes the lead!")],
-    [(CAST, "There's the checkered flag. The leader takes it!")],
-    [(ENG, "Green, green. Let's go.")],
-    [(ENG, "Car alongside. Hold your line.")],
-    [(ENG, "You're clear now.")],
-    [(ENG, "You're in the lane. Keep to the limit.")],
-    [(ENG, "You're back on track. Back to race pace.")],
-    [(ENG, "Nice move. Let's build a gap.")],
-    [(ENG, "They've got through. Stay with them.")],
+    [(DRIVER, "Yeah... I can't keep going."), (ENG, "All right. Understood.")],
+    [(CAST, "Green flag, and away they go!")],
+    [(CAST, "Oh, and we've got a change at the front!")],
+    [(CAST, "There it is, the checkered flag. That's the win!")],
+    [(ENG, "Green, green. Go.")],
+    [(ENG, "Car alongside. Just hold your line.")],
+    [(ENG, "Clear now.")],
+    [(ENG, "You're in the lane. Mind the limit.")],
+    [(ENG, "Okay, you're back on track.")],
+    [(ENG, "Nice move. Now try and break away.")],
+    [(ENG, "They're through. See if you can stay with them.")],
     [(ENG, "That's the flag. Bring it back.")],
-    [(CAST, "Five laps today, with no pit stops."), (ANALYST, "So any positions they gain, they have to earn out here.")],
-    [(CAST, "Eight laps, with one stop between laps three and five."), (ANALYST, "Watch who gets clear track after the stop.")],
-    [(ANALYST, "The front runners are in the pit window now. A clear lap can be worth more than fighting in traffic.")],
-    [(CAST, "One of the front runners is in the pits."), (ANALYST, "The real test is the gap when they rejoin.")],
-    [(CAST, "That move sticks!"), (ANALYST, "Now let's see if they can open a gap, or if there's a move back.")],
-    [(ANALYST, "Second place is right there. Watch the exit speed. That's what sets up a run on the next straight.")],
-    [(CAST, "Two cars side by side in the pack."), (ANALYST, "They've got to leave room, and still get a good exit.")],
-    [(ANALYST, "There's a bit of breathing room for the leader now. The action may be further back.")],
-    [(CAST, "Final lap for the race leader."), (ANALYST, "No reason to take a risk unless there's a position at stake.")],
-    [(CAST, "We've got a new leader while the other car is in the pits."), (ANALYST, "We won't know the real order until the stops cycle through.")],
-    [(ANALYST, "Second place is reeling the leader in. If that pace holds, they may get a chance to attack.")],
-    [(ENG, "You're gaining on the car ahead. Keep it up.")],
+    [(CAST, "Just five laps. No pit stops today."), (ANALYST, "If you want a place, you've got to make the move out here.")],
+    [(CAST, "Eight laps, and one stop between laps three and five."), (ANALYST, "The question is who comes out in clear air.")],
+    [(PIT, "The pit window's open for the lead group. The early stops could get them out of traffic.")],
+    [(CAST, "One of the front runners comes in."), (PIT, "Watch the gap at the exit. That's what tells us if it worked.")],
+    [(CAST, "And the move sticks."), (ANALYST, "The car behind's still there. There might be a move back.")],
+    [(ANALYST, "Second's right on them now. Look at the exit. That's where the next run starts.")],
+    [(CAST, "Still side by side in the pack."), (ANALYST, "Neither can use the whole track like that. The exit matters here.")],
+    [(ANALYST, "The leader's got room now. The closer racing is further back.")],
+    [(CAST, "One more lap for the leader."), (ANALYST, "No point taking an extra risk if you don't need the position.")],
+    [(CAST, "Lead change as the other car stops."), (PIT, "On the road, yes. We need the rest of the stops before we know the net order.")],
+    [(ANALYST, "Look at second. That gap's coming down now. One good exit could bring them right onto the rear wing.")],
+    [(ENG, "You're taking time out of the car ahead. Keep it there.")],
 ]
+# Different intentions have different pacing, not a single uniform narration rate.
+PACE = {
+    0: (1.10,1.13), 1:(.99,), 2:(1.10,), 3:(.92,.97), 4:(1.08,),
+    5:(1.06,), 6:(1.01,), 7:(1.13,), 8:(1.06,), 9:(1.09,), 10:(1.01,),
+    11:(1.01,), 12:(1.03,), 13:(.99,), 14:(.97,), 15:(1.03,.94),
+    16:(1.01,.94),17:(.99,),18:(1.05,.97),19:(1.07,.99),20:(.95,),
+    21:(1.04,.96),22:(.96,),23:(1.02,.97),24:(1.05,.97),25:(.96,),26:(1.02,),
+}
+REPLY_PAUSE = {0:.205, 3:.285, 15:.30, 16:.33, 18:.22, 19:.24, 21:.24, 23:.29, 24:.21}
 
-def filtered(raw: bytes, in_rate: int, radio: bool) -> np.ndarray:
-    filters = ("highpass=f=335,lowpass=f=3040,acompressor=threshold=0.12:ratio=2.3"
-               if radio else "highpass=f=100,lowpass=f=8250,acompressor=threshold=0.16:ratio=1.8")
+def filtered(raw: bytes, in_rate: int, role: str) -> np.ndarray:
+    radio=role in (ENG,DRIVER)
+    filters = ("highpass=f=270,lowpass=f=2650,equalizer=f=830:width_type=q:width=1.05:g=2,acompressor=threshold=0.105:ratio=2.4:attack=8:release=62"
+               if radio else "highpass=f=88,lowpass=f=8400,acompressor=threshold=0.16:ratio=1.7:attack=13:release=85")
+    if role==DRIVER:
+        filters=filters.replace("f=2650","f=2840").replace("f=830","f=710")
     b = subprocess.run(["ffmpeg", "-v", "error", "-f", "f32le", "-ar", str(in_rate), "-ac", "1",
                         "-i", "pipe:0", "-af", filters, "-ar", str(RATE), "-f", "f32le", "pipe:1"],
                        input=raw, capture_output=True, check=True).stdout
@@ -80,16 +102,24 @@ def squelch(rng: np.random.Generator, duration: float, tail: bool) -> np.ndarray
     n = round(RATE*duration)
     white = rng.standard_normal(n)
     f = np.fft.rfftfreq(n, 1/RATE)
-    band = (1-np.exp(-(f/780)**2))*np.exp(-(f/3600)**4)
+    # Measured public timing-feed examples use a quiet narrow channel with
+    # intermittent ticks, not a full-band noise wash. This is original synthesis.
+    band = (1.-np.exp(-(f/620)**3))*np.exp(-(f/(3040 if tail else 2710))**5)
     hiss = np.fft.irfft(np.fft.rfft(white)*band, n)
-    t = np.linspace(0,1,n)
-    # Raise the short, bright squelch itself, not the engineer or driver.
-    ripple=1.+.25*np.sin(2*np.pi*(3.5 if tail else 5.)*t+.4)
-    envelope=np.minimum(t*23,1.)*(1.-t)**(1.05 if tail else .64)*ripple
+    t = np.arange(n)/RATE
+    u = t/max(duration,1e-6)
+    attack=np.minimum(t/(.0027 if tail else .0015),1.)
+    stop=np.maximum(0.,np.minimum((duration-t)/(.0035 if tail else .007),1.))
+    if tail:
+        envelope=attack*stop*(.8*np.exp(-u*2.7)+.19*np.exp(-((u-.61)/.20)**2))
+    else:
+        envelope=attack*stop*(.65*np.exp(-u*4.7)+.25*np.exp(-((u-.30)/.20)**2))
+    # A short, damped switch transient carries the edge through the engine sound.
+    click=np.sin(2*np.pi*980*t)*np.exp(-t/.0049)
+    click+=.31*np.sin(2*np.pi*1690*t)*np.exp(-t/.0031)
     y=hiss*envelope
-    y *= (.205 if tail else .197)/max(np.sqrt(np.mean(y*y)),1e-6)
-    # Gentle peak control keeps the burst clear without a full-scale click.
-    return (.57*np.tanh(y/.57)).astype("float32")
+    y *= (.089 if tail else .081)/max(np.sqrt(np.mean(y*y)),1e-6)
+    return (.46*np.tanh((y+.155*click)/.46)).astype("float32")
 
 def gap(seconds: float) -> np.ndarray:
     return np.zeros(round(seconds*RATE),dtype="float32")
@@ -98,6 +128,7 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("--model-dir", required=True, type=Path)
     p.add_argument("--out", required=True, type=Path)
+    p.add_argument("--reuse", type=Path, help="Reuse matching local neural speech takes, never copy reference recordings")
     a=p.parse_args()
     a.out.mkdir(parents=True,exist_ok=True)
     options=ort.SessionOptions()
@@ -118,37 +149,64 @@ def main():
             return self.base.run(output_names,inputs)
     provider=RateCompatibleSession(sess)
     k=Kokoro.from_session(provider, str(a.model_dir/"voices.bin"))
-    rng=np.random.default_rng(823716)
+    cache={}
+    if a.reuse is not None and (a.reuse/"speech-manifest.json").is_file():
+        for prior in json.loads((a.reuse/"speech-manifest.json").read_text()):
+            f=a.reuse/prior.get("file",f"voice-{prior['cue']}.wav")
+            with wave.open(str(f),"rb") as w:
+                pcm=np.frombuffer(w.readframes(w.getnframes()),"<i2").astype(np.float32)/32767.
+            for prev in prior["lines"]:
+                cache[(prev["role"],prev["text"],prev["voice"])]=pcm[prev["start"]:prev["end"]].copy()
     manifest=[]
     for i, lines in enumerate(CUES):
         radio=lines[0][0] in (ENG,DRIVER)
-        chunks=[]
-        records=[]
-        n=0
+        takes={}
         for j,(role,text) in enumerate(lines):
-            if j:
-                chunks.append(gap(.17 if radio else .26))
-                n+=len(chunks[-1])
-            voice,lang,speed=VOICE[role]
-            provider.speed=speed
-            samples,sr=k.create(text,voice=voice,lang=lang,speed=speed)
-            x=filtered(np.asarray(samples,dtype="<f4").tobytes(),sr,radio)
-            if radio:
-                chunks.extend([squelch(rng,.105+(.007*(i%3)),False),gap(.024)])
-                n+=len(chunks[-2])+len(chunks[-1])
-            records.append(dict(role=role,text=text,voice=voice,start=n,end=n+len(x)))
-            chunks.append(x)
-            n+=len(x)
-            if radio:
-                chunks.extend([gap(.015),squelch(rng,.122+(.012*(j%2)),True)])
-                n+=len(chunks[-2])+len(chunks[-1])
-        x=np.concatenate(chunks)
-        assert .6<float(len(x))/RATE<9.8, (i,len(x)/RATE)
-        with wave.open(str(a.out/f"voice-{i}.wav"),"wb") as w:
-            w.setparams((1,2,RATE,0,"NONE","not compressed"))
-            w.writeframes(np.round(np.clip(x,-.99,.99)*32767).astype("<i2").tobytes())
-        manifest.append(dict(cue=i,radio=radio,frames=len(x),rate=RATE,lines=records))
-        print(f"{i:2} {len(x)/RATE:.2f}s {', '.join(v['voice'] for v in records)}",flush=True)
+            m,ml,default_speed=VOICE[role]
+            f,fl=FEMALE_VOICE[role]
+            speed=PACE.get(i,(default_speed,)*len(lines))[j]
+            for female,(voice,lang) in enumerate(((m,ml),(f,fl))):
+                key=(role,text,voice)
+                if key not in cache:
+                    provider.speed=speed
+                    samples,sr=k.create(text,voice=voice,lang=lang,speed=speed)
+                    cache[key]=filtered(np.asarray(samples,dtype="<f4").tobytes(),sr,role)
+                takes[(j,female)]=(cache[key],voice)
+        relevant=0
+        for role,_ in lines:
+            relevant|=ROLE_BIT[role]
+        for mask in range(4):
+            if mask & ~relevant:
+                continue
+            chunks=[]
+            records=[]
+            n=0
+            # Identical switch noises across cast variants of the same event.
+            rng=np.random.default_rng(813901+i)
+            for j,(role,text) in enumerate(lines):
+                if j:
+                    chunks.append(gap(REPLY_PAUSE.get(i,.22 if radio else .27)))
+                    n+=len(chunks[-1])
+                kind=int(bool(mask&ROLE_BIT[role]))
+                x,voice=takes[(j,kind)]
+                if radio:
+                    chunks.extend([squelch(rng,.046+(.007*(i%3)),False),gap(.012)])
+                    n+=len(chunks[-2])+len(chunks[-1])
+                records.append(dict(role=role,text=text,voice=voice,female=bool(kind),start=n,end=n+len(x)))
+                chunks.append(x)
+                n+=len(x)
+                if radio:
+                    chunks.extend([gap(.009),squelch(rng,.062+(.009*((i+j)%3)),True)])
+                    n+=len(chunks[-2])+len(chunks[-1])
+            x=np.concatenate(chunks)
+            assert .6<float(len(x))/RATE<9.8, (i,mask,len(x)/RATE)
+            file=f"voice-{i}.wav" if mask==0 else f"voice-{i}-m{mask}.wav"
+            with wave.open(str(a.out/file),"wb") as w:
+                w.setparams((1,2,RATE,0,"NONE","not compressed"))
+                w.writeframes(np.round(np.clip(x,-.99,.99)*32767).astype("<i2").tobytes())
+            manifest.append(dict(cue=i,mask=mask,file=file,radio=radio,frames=len(x),rate=RATE,lines=records))
+            print(f"{i:2}/{mask} {len(x)/RATE:.2f}s {', '.join(v['voice'] for v in records)}",flush=True)
+    assert len(manifest)==72
     (a.out/"speech-manifest.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
 
 if __name__=="__main__":
