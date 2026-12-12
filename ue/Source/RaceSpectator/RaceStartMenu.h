@@ -1,0 +1,40 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GenericPlatform/GenericWindow.h"
+#include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/SCompoundWidget.h"
+
+class SButton;
+
+struct FRaceStartActions
+{
+	TFunction<void(uint32)> Start;
+	TFunction<void()> Exit;
+	TFunction<void()> CycleResolution;
+	TFunction<void()> CycleWindowMode;
+	TFunction<void(FIntPoint, bool)> SelectResolution;
+	TFunction<void(EWindowMode::Type)> SelectWindowMode;
+	TFunction<FText()> DisplayStatus;
+};
+
+class SRaceStartMenu : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SRaceStartMenu) {}
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments&, FRaceStartActions InActions);
+	virtual bool SupportsKeyboardFocus() const override { return true; }
+	virtual FReply OnKeyDown(const FGeometry&, const FKeyEvent& Event) override;
+
+	// Offscreen Shipping smoke: exercise the same input handlers and button callbacks as a user.
+	bool RunInputCheck(uint32 Laps, bool bMouse);
+
+private:
+	TSharedRef<SButton> MakeRaceCard(uint32 Laps, const TCHAR* Title, const TCHAR* Rule,
+		const TCHAR* Extra, const FLinearColor& Accent);
+	FRaceStartActions Actions;
+	TSharedPtr<SButton> ShortRace;
+	TSharedPtr<SButton> FeatureRace;
+};

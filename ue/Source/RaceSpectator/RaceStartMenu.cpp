@@ -1,0 +1,151 @@
+#include "RaceStartMenu.h"
+
+#include "Brushes/SlateColorBrush.h"
+#include "InputCoreTypes.h"
+#include "Input/Events.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScaleBox.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SOverlay.h"
+#include "Widgets/Text/STextBlock.h"
+
+namespace
+{
+	const FLinearColor Paper(0.92f, 0.94f, 0.95f);
+	const FLinearColor Muted(0.63f, 0.71f, 0.76f);
+	const FLinearColor Lime(0.67f, 0.97f, 0.42f);
+	const FLinearColor Gold(1.f, 0.66f, 0.29f);
+
+	const FSlateColorBrush& Background()
+	{
+		static const FSlateColorBrush Brush(FLinearColor(0.025f, 0.035f, 0.048f));
+		return Brush;
+	}
+
+	TSharedRef<STextBlock> Text(const TCHAR* Value, int32 Size, FLinearColor Color, bool bBold = false)
+	{
+		return SNew(STextBlock)
+			.Text(FText::FromString(Value))
+			.Font(FCoreStyle::GetDefaultFontStyle(bBold ? "Bold" : "Regular", Size))
+			.ColorAndOpacity(Color);
+	}
+
+	TSharedRef<SButton> Control(const TCHAR* Label, TFunction<void()> Click)
+	{
+		return SNew(SButton)
+			.ContentPadding(FMargin(9.f, 5.f))
+			.OnClicked_Lambda([Click = MoveTemp(Click)]() { Click(); return FReply::Handled(); })
+			[Text(Label, 13, Paper, true)];
+	}
+}
+
+void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
+{
+	Actions = MoveTemp(InActions);
+	ShortRace = MakeRaceCard(5, TEXT("5 LAPS"), TEXT("NO PIT STOPS"), TEXT("Press 5 or click to start"), Lime);
+	FeatureRace = MakeRaceCard(8, TEXT("8 LAPS"), TEXT("1 MANDATORY PIT STOP"),
+		TEXT("Pit on laps 3-5  |  Press 8 or click"), Gold);
+
+	ChildSlot
+	[
+		SNew(SBorder).BorderImage(&Background()).Padding(FMargin(24.f))
+		[
+			SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
+			[
+				SNew(SBox).WidthOverride(734.f)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 5.f)
+					[Text(TEXT("AOYAMA RING  /  GT3"), 20, Lime, true)]
+					+ SVerticalBox::Slot().AutoHeight()
+					[Text(TEXT("RACE SPECTATOR"), 50, Paper, true)]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 24.f)
+					[Text(TEXT("Choose a race format to start."), 20, Muted)]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().FillWidth(1.f).Padding(0.f, 0.f, 6.f, 0.f)[ShortRace.ToSharedRef()]
+						+ SHorizontalBox::Slot().FillWidth(1.f).Padding(6.f, 0.f, 0.f, 0.f)[FeatureRace.ToSharedRef()]
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 26.f, 0.f, 8.f)
+					[
+						SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold", 14))
+							.ColorAndOpacity(Muted).Text_Lambda([this]() { return Actions.DisplayStatus(); })
+					]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 5.f, 0.f)
+						[Control(TEXT("1080p"), [this]() { Actions.SelectResolution({1920, 1080}, false); })]
+						+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 5.f, 0.f)
+						[Control(TEXT("WQHD"), [this]() { Actions.SelectResolution({2560, 1440}, false); })]
+						+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 5.f, 0.f)
+						[Control(TEXT("4K Native"), [this]() { Actions.SelectResolution({3840, 2160}, false); })]
+						+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 15.f, 0.f)
+						[Control(TEXT("4K Upscaled"), [this]() { Actions.SelectResolution({3840, 2160}, true); })]
+						+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 5.f, 0.f)
+						[Control(TEXT("Windowed"), [this]() { Actions.SelectWindowMode(EWindowMode::Windowed); })]
+						+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 5.f, 0.f)
+						[Control(TEXT("Borderless"), [this]() { Actions.SelectWindowMode(EWindowMode::WindowedFullscreen); })]
+						+ SHorizontalBox::Slot().AutoWidth()
+						[Control(TEXT("Fullscreen"), [this]() { Actions.SelectWindowMode(EWindowMode::Fullscreen); })]
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 12.f, 0.f, 0.f)
+					[Text(TEXT("F9  Resolution    F10  Window mode    Esc  Exit"), 13, Muted)]
+				]
+			]
+		]
+	];
+}
+
+TSharedRef<SButton> SRaceStartMenu::MakeRaceCard(uint32 Laps, const TCHAR* Title, const TCHAR* Rule,
+	const TCHAR* Extra, const FLinearColor& Accent)
+{
+	return SNew(SButton)
+		.ClickMethod(EButtonClickMethod::MouseDown)
+		.ContentPadding(FMargin(22.f, 15.f))
+		.ButtonColorAndOpacity(FLinearColor(0.20f, 0.24f, 0.29f))
+		.OnClicked_Lambda([this, Laps]()
+		{
+			Actions.Start(Laps);
+			return FReply::Handled();
+		})
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[Text(Title, 39, Accent, true)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f)[Text(Rule, 17, Paper, true)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 12.f, 0.f, 0.f)[Text(Extra, 14, Muted)]
+		];
+}
+
+FReply SRaceStartMenu::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
+{
+	if (Event.IsRepeat()) return FReply::Unhandled();
+	const FKey Key = Event.GetKey();
+	if (Key == EKeys::Five || Key == EKeys::NumPadFive) Actions.Start(5);
+	else if (Key == EKeys::Eight || Key == EKeys::NumPadEight) Actions.Start(8);
+	else if (Key == EKeys::Escape) Actions.Exit();
+	else if (Key == EKeys::F9) Actions.CycleResolution();
+	else if (Key == EKeys::F10) Actions.CycleWindowMode();
+	else return FReply::Unhandled();
+	return FReply::Handled();
+}
+
+bool SRaceStartMenu::RunInputCheck(uint32 Laps, bool bMouse)
+{
+	if (Laps != 5 && Laps != 8) return false;
+	if (!bMouse)
+	{
+		const FKeyEvent Event(Laps == 5 ? EKeys::Five : EKeys::Eight, FModifierKeysState(), 0, false, 0, 0);
+		return OnKeyDown(GetCachedGeometry(), Event).IsEventHandled();
+	}
+	const TSharedPtr<SButton>& Button = Laps == 5 ? ShortRace : FeatureRace;
+	const FGeometry& Geometry = Button->GetCachedGeometry();
+	const FVector2D Point = Geometry.LocalToAbsolute(Geometry.GetLocalSize() * 0.5f);
+	const TSet<FKey> Buttons { EKeys::LeftMouseButton };
+	const FPointerEvent Event(0, Point, Point, Buttons, EKeys::LeftMouseButton, 0.f, FModifierKeysState());
+	return Button->OnMouseButtonDown(Geometry, Event).IsEventHandled();
+}

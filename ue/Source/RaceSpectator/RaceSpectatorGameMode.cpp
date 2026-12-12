@@ -1,4 +1,5 @@
 #include "RaceSpectatorGameMode.h"
+#include "RaceStartMenu.h"
 #include "VenueRoadDetail.h"
 
 #include "RaceSpectator.h"
@@ -404,6 +405,141 @@ void ARaceSpectatorGameMode::BeginPlay()
 	Super::BeginPlay();
 	ReadDisplayPreset();
 
+	const TCHAR* Cmd = FCommandLine::Get();
+	FString TestChoice;
+	if (FParse::Value(Cmd, TEXT("SimAppRaceMenuTest="), TestChoice))
+	{
+		if (TestChoice == TEXT("5-key") || TestChoice == TEXT("5-click")) StartMenuTestLaps = 5;
+		if (TestChoice == TEXT("8-key") || TestChoice == TEXT("8-click")) StartMenuTestLaps = 8;
+		if (!StartMenuTestLaps)
+		{
+			Fail(TEXT("Race menu test expects 5-key, 8-key, 5-click or 8-click"), 4);
+			return;
+		}
+		bStartMenuTestMouse = TestChoice.EndsWith(TEXT("-click"));
+		FParse::Value(Cmd, TEXT("SimAppRaceMenuReport="), StartMenuReportPath);
+		FParse::Value(Cmd, TEXT("SimAppRaceHudCapture="), StartMenuHudCapturePath);
+	}
+	FParse::Value(Cmd, TEXT("SimAppRaceMenuCapture="), StartMenuCapturePath);
+
+	// The live desktop shortcut only has -SimAppVenueWalls. Explicit playback and headless
+	// tools must still start the race directly without needing interactive input.
+	uint32 ExplicitLaps = 0;
+	double ExplicitSeconds = 0.;
+	FString ScriptArg;
+	const bool bAutomation = FParse::Value(Cmd, TEXT("SimAppLaps="), ExplicitLaps)
+		|| (FParse::Value(Cmd, TEXT("SimAppSeconds="), ExplicitSeconds) && ExplicitSeconds > 0.)
+		|| FParse::Value(Cmd, TEXT("SimAppScript="), ScriptArg)
+		|| FParse::Param(Cmd, TEXT("SimAppNoHud")) || FParse::Param(Cmd, TEXT("RenderOffscreen"))
+		|| FParse::Param(Cmd, TEXT("nullrhi")) || FParse::Param(Cmd, TEXT("unattended"))
+		|| FParse::Param(Cmd, TEXT("SimAppRaceReport")) || FParse::Param(Cmd, TEXT("SimAppStopAtFinish"))
+		|| FParse::Param(Cmd, TEXT("SimAppDirectorTest")) || FParse::Param(Cmd, TEXT("SimAppVenueSightTest"))
+		|| FParse::Param(Cmd, TEXT("SimAppFacilityTest")) || FParse::Param(Cmd, TEXT("SimAppRoadDetailTest"))
+		|| FParse::Param(Cmd, TEXT("SimAppFieldFinishTest"));
+	bWaitingForRaceChoice = StartMenuTestLaps > 0 ||
+		(FParse::Param(Cmd, TEXT("SimAppVenueWalls")) && !bAutomation && !IsRunningDedicatedServer());
+	if (!bWaitingForRaceChoice) StartRace();
+}
+
+void ARaceSpectatorGameMode::FocusStartMenu()
+{
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	if (!PC || !StartMenu) return;
+	PC->bShowMouseCursor = true;
+	FInputModeGameAndUI Mode;
+	Mode.SetWidgetToFocus(StartMenu);
+	Mode.SetHideCursorDuringCapture(false);
+	Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	PC->SetInputMode(Mode);
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().SetKeyboardFocus(StartMenu, EFocusCause::SetDirectly);
+	}
+}
+
+void ARaceSpectatorGameMode::TickStartMenu()
+{
+	if (PendingMenuLaps)
+	{
+		const uint32 Laps = PendingMenuLaps;
+		bWaitingForRaceChoice = false;
+		RemoveStartMenu();
+		if (FSlateApplication::IsInitialized()) FSlateApplication::Get().SetAllUserFocusToGameViewport();
+		StartRace(Laps);
+		return;
+	}
+	if (!StartMenu)
+	{
+		UGameViewportClient* Viewport = GetWorld()->GetGameViewport();
+		if (!Viewport || !GetWorld()->GetFirstPlayerController()) return;
+		FRaceStartActions Actions;
+		Actions.Start = [this](uint32 Laps) { if (!PendingMenuLaps) PendingMenuLaps = Laps; };
+		Actions.Exit = []() { FPlatformMisc::RequestExitWithStatus(false, 0); };
+		Actions.CycleResolution = [this]() { CycleDisplayResolution(); bRefocusStartMenu = true; };
+		Actions.CycleWindowMode = [this]() { ToggleDisplayFullscreen(); bRefocusStartMenu = true; };
+		Actions.SelectResolution = [this](FIntPoint Size, bool bUpscale) { SetDisplayResolution(Size, bUpscale); bRefocusStartMenu = true; };
+		Actions.SelectWindowMode = [this](EWindowMode::Type Mode) { SetDisplayWindowMode(Mode); bRefocusStartMenu = true; };
+		Actions.DisplayStatus = [this]()
+		{
+			const auto* Settings = GEngine ? GEngine->GetGameUserSettings() : nullptr;
+			const EWindowMode::Type Mode = Settings ? Settings->GetFullscreenMode() : EWindowMode::Windowed;
+			const TCHAR* ModeText = Mode == EWindowMode::Fullscreen ? TEXT("Fullscreen") :
+				Mode == EWindowMode::WindowedFullscreen ? TEXT("Borderless") : TEXT("Windowed");
+			return FText::FromString(FString::Printf(TEXT("DISPLAY   /   %d x %d%s   /   %s"),
+				DisplayPreset.X, DisplayPreset.Y, bDisplayUpscaled ? TEXT(" upscaled") : TEXT(""), ModeText));
+		};
+		SAssignNew(StartMenu, SRaceStartMenu, MoveTemp(Actions));
+		Viewport->AddViewportWidgetContent(StartMenu.ToSharedRef(), 20);
+		StartMenuShownAt = FPlatformTime::Seconds();
+		bRefocusStartMenu = true;
+	}
+	if (bRefocusStartMenu)
+	{
+		FocusStartMenu();
+		bRefocusStartMenu = false;
+	}
+	const double MenuAge = FPlatformTime::Seconds() - StartMenuShownAt;
+	if (!bStartMenuCaptureRequested && !StartMenuCapturePath.IsEmpty() && MenuAge >= .25)
+	{
+		FScreenshotRequest::RequestScreenshot(StartMenuCapturePath, true, false);
+		bStartMenuCaptureRequested = true;
+	}
+	if (StartMenuTestLaps && !bStartMenuTestInputSent && MenuAge >= 1.)
+	{
+		bStartMenuTestInputSent = true;
+		if (Worker || Recording || PendingMenuLaps ||
+			!StartMenu->RunInputCheck(StartMenuTestLaps, bStartMenuTestMouse) || PendingMenuLaps != StartMenuTestLaps)
+		{
+			Fail(TEXT("Race menu input did not select the expected format before the worker started"), 4);
+		}
+	}
+}
+
+void ARaceSpectatorGameMode::RemoveStartMenu()
+{
+	if (StartMenu && GetWorld() && GetWorld()->GetGameViewport())
+	{
+		GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(StartMenu.ToSharedRef());
+	}
+	StartMenu.Reset();
+}
+
+void ARaceSpectatorGameMode::ReportStartMenuTest()
+{
+	const FString Expected = FString::Printf(TEXT("LAP 1 / %u"), StartMenuTestLaps);
+	const bool bPass = TotalLaps == StartMenuTestLaps && Hud && !StartMenu && Worker && Recording
+		&& HudModel->Header == Expected && Recording->NumPublished() > 0;
+	const FString Message = FString::Printf(TEXT("menu=%s input=%s requested=%u setup_laps=%u hud=%s"),
+		bPass ? TEXT("pass") : TEXT("fail"), bStartMenuTestMouse ? TEXT("click") : TEXT("key"),
+		StartMenuTestLaps, TotalLaps, *HudModel->Header);
+	const bool bWritten = StartMenuReportPath.IsEmpty() || FFileHelper::SaveStringToFile(Message, *StartMenuReportPath);
+	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP %s"), *Message);
+	FPlatformMisc::RequestExitWithStatus(false, bPass && bWritten ? 0 : 4);
+	StartMenuTestLaps = 0;
+}
+
+void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
+{
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppSeconds="), RunSeconds);
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppPreroll="), PrerollSeconds);
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppSeed="), Seed);
@@ -419,7 +555,8 @@ void ARaceSpectatorGameMode::BeginPlay()
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppPreset="), Preset);
 	if(!FParse::Value(FCommandLine::Get(), TEXT("SimAppMixed="), Mixed) && Preset!=SIM_PRESET_APP) Mixed=1;
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppFollowGap="), FollowGap);
-	FParse::Value(FCommandLine::Get(), TEXT("SimAppLaps="), Laps);
+	if (MenuLaps) Laps = MenuLaps;
+	else FParse::Value(FCommandLine::Get(), TEXT("SimAppLaps="), Laps);
 	PrerollSeconds = FMath::Max(0.0, PrerollSeconds);
 	bNoHud = FParse::Param(FCommandLine::Get(), TEXT("SimAppNoHud"));
 	FString ScriptText;
@@ -800,6 +937,11 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	RefreshDisplayRenderScale();
+	if (bWaitingForRaceChoice)
+	{
+		TickStartMenu();
+		return;
+	}
 	if (Phase == EPhase::Done || !Worker)
 	{
 		return;
@@ -839,6 +981,12 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
             SetCockpitMouseCapture(false);
     }
 
+	if (StartMenuTestLaps && StartMenuHudCaptureAt > 0. && FPlatformTime::Seconds() - StartMenuHudCaptureAt > .5)
+	{
+		ReportStartMenuTest();
+		return;
+	}
+
 	const int64 Published = Recording->NumPublished();
 	if (Phase == EPhase::Preroll)
 	{
@@ -857,6 +1005,16 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 			UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP playback start recorded_frames=%lld viewport=%dx%d screen_pct=%.1f"),
 				Published, Size.X, Size.Y, ScreenPct ? ScreenPct->GetFloat() : -1.f);
 			ApplyPlayback(0.0);
+			if (StartMenuTestLaps)
+			{
+				UpdateHud();
+				if (StartMenuHudCapturePath.IsEmpty()) ReportStartMenuTest();
+				else
+				{
+					FScreenshotRequest::RequestScreenshot(StartMenuHudCapturePath, true, false);
+					StartMenuHudCaptureAt = FPlatformTime::Seconds();
+				}
+			}
 		}
 		return;
 	}
@@ -2082,6 +2240,7 @@ void ARaceSpectatorGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     RaceAudio.Stop();
 	WheelPlaybackByGameMode.Remove(this);
+	RemoveStartMenu();
 	if (Hud && GEngine && GEngine->GameViewport)
 	{
 		GEngine->GameViewport->RemoveViewportWidgetContent(Hud.ToSharedRef());

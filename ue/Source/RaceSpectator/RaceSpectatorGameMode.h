@@ -19,6 +19,7 @@
 
 class ACineCameraActor;
 class SRaceHud;
+class SRaceStartMenu;
 
 /**
  * APP1 M1/M2: real-time drive of the app's race setup. A dedicated worker thread (FSimWorker) owns the race and records
@@ -32,7 +33,11 @@ class SRaceHud;
  *   -SimAppPreset=N    SIM_PRESET_* (default 1 = pb2_current)
  *   -SimAppMixed=0|1   mixed field (default 1)
  *   -SimAppFollowGap=0|1  following-gap fix C-d1 + C-d2 (default 1)
- *   -SimAppLaps=N      race length, 0 = unlimited (default 5)
+ *   -SimAppLaps=N      bypass the venue start menu and set the lap count (default 5)
+ *   -SimAppRaceMenuTest=5-key|8-key|5-click|8-click   verify the opening menu and first live HUD
+ *   -SimAppRaceMenuReport=FILE   write menu smoke result, then exit
+ *   -SimAppRaceMenuCapture=FILE   capture the menu before an optional test selection
+ *   -SimAppRaceHudCapture=FILE   capture the first live HUD before a smoke test exits
  *   -SimAppScript="a;b;..."  scripted playback operations for verification (M3), see RunScript()
  *   -SimAppNoHud       hide the timing tower and playback bar
  *
@@ -57,6 +62,25 @@ public:
 
 private:
 	enum class EPhase : uint8 { Preroll, Playing, Done };
+
+	void StartRace(uint32 MenuLaps = 0);
+	void TickStartMenu();
+	void RemoveStartMenu();
+	void FocusStartMenu();
+	void ReportStartMenuTest();
+	TSharedPtr<SRaceStartMenu> StartMenu;
+	bool bWaitingForRaceChoice = false;
+	bool bRefocusStartMenu = false;
+	bool bStartMenuCaptureRequested = false;
+	bool bStartMenuTestInputSent = false;
+	uint32 PendingMenuLaps = 0;
+	uint32 StartMenuTestLaps = 0;
+	bool bStartMenuTestMouse = false;
+	double StartMenuShownAt = 0.;
+	FString StartMenuReportPath;
+	FString StartMenuCapturePath;
+	FString StartMenuHudCapturePath;
+	double StartMenuHudCaptureAt = 0.;
 
 	void FindCarActors();
 	void ApplyLiveries();
