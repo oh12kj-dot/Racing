@@ -241,6 +241,14 @@ impl RaceControl {
     ///   `retire_stall_ticks` 続いた車を `Retired` にする。首位が `total_laps` を
     ///   完了したら `Finished` へ遷移する（他車は呼び出し側がチェッカーまで走らせる）。
     pub fn update(&mut self, sim_tick: u64, cars: &[CarSnapshot]) {
+        self.update_with_queue_wait(sim_tick, cars, |_| false);
+    }
+
+    /// A race-session policy may excuse an otherwise due stall if there is a
+    /// currently confirmed queue. Only the mechanical stall timer is renewed.
+    pub fn update_with_queue_wait(
+        &mut self, sim_tick:u64, cars:&[CarSnapshot], mut waiting:impl FnMut(usize)->bool,
+    ) {
         self.current_sim_tick = sim_tick;
 
         if self.state == RaceState::Countdown {
@@ -275,7 +283,11 @@ impl RaceControl {
             } else if sim_tick.saturating_sub(self.last_progress_tick[i])
                 >= self.cfg.retire_stall_ticks
             {
-                self.retired[i] = true;
+                if waiting(i) {
+                    self.last_progress_tick[i] = sim_tick;
+                } else {
+                    self.retired[i] = true;
+                }
             }
         }
 

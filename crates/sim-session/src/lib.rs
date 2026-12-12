@@ -40,6 +40,38 @@ use std::sync::Arc;
 /// Cars in a session (fixed, as the accepted race).
 pub const CARS: usize = 24;
 
+// Administrative witness (not driver foresight): settled, facing forward,
+// not trying to drive, with an actual stopped body overlapping the projected
+// road-local forward strip. A genuinely powered/rejoining front car ages as before.
+fn waits_for_stopped_body(w:&World,i:usize,pit_held:impl Fn(usize)->bool)->bool {
+    let cars=w.vehicles();
+    let Some(e)=cars.get(i) else{return false;};
+    let Some(u)=w.last_tick_inputs().get(i) else{return false;};
+    if u.throttle>0.045 || w.is_withdrawn(VehicleId(i))
+        || w.driver(VehicleId(i)).is_some_and(|d|d.rejoin_status().0) {return false;}
+    let track=w.track();
+    let f=track.frame_at(e.coord.s);
+    let st=e.vehicle.state();
+    if st.velocity.xz().length()>0.35 || st.forward().dot(f.tangent)<0.91 {return false;}
+    let own=e.vehicle.params().dimensions;
+    let hlen=0.5*own.length;
+    let hwid=0.5*own.width;
+    cars.iter().enumerate().any(|(j,lead)| {
+        if j==i||pit_held(j)||w.is_withdrawn(VehicleId(j)){return false;}
+        let ds=track.signed_delta_s(e.coord.s,lead.coord.s);
+        if ds<=0.25||ds>12. {return false;}
+        let p=lead.vehicle.state();
+        if p.velocity.xz().length()>0.35 {return false;}
+        let d=lead.vehicle.params().dimensions;
+        let dq=track.frame_at(lead.coord.s);
+        let extent_s=(p.forward().dot(dq.tangent).abs()*d.length+p.right().dot(dq.tangent).abs()*d.width)*0.5;
+        let extent_t=(p.forward().dot(dq.lateral).abs()*d.length+p.right().dot(dq.lateral).abs()*d.width)*0.5;
+        let ego_path_t=e.coord.t+ds*st.forward().dot(f.lateral)/st.forward().dot(f.tangent).max(0.91);
+        ds-hlen-extent_s<=4.5 && (ego_path_t-lead.coord.t).abs() < hwid+extent_t-0.12
+    })
+}
+
+
 /// Sim ticks per second.
 pub const TICKS_PER_S: f64 = 60.0;
 
@@ -1221,7 +1253,18 @@ impl RaceSession {
                 s: e.coord.s,
             })
             .collect();
-        self.rc.update(tick, &snapshots);
+        {
+            let w=&self.world;
+            let pit=&self.pit;
+            let protected=self.clear_post_finish_blockers;
+            self.rc.update_with_queue_wait(tick,&snapshots,|i| {
+                let wait=protected && !pit.holds_call(i) && waits_for_stopped_body(w,i,|j|pit.holds_call(j));
+                if wait && std::env::var_os("RACING_QUEUE_WAIT_TRACE").is_some() {
+                    eprintln!("QUEUE_WAIT {tick} {}",i+1);
+                }
+                wait
+            });
+        }
         if self.clear_post_finish_blockers && self.rc.state() == RaceState::Finished {
             let blockers = self.post_finish_blockers();
             self.rc.retire_confirmed_post_finish_stalls(&snapshots, &blockers);
