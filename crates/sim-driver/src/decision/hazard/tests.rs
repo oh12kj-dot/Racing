@@ -1035,3 +1035,38 @@ fn f_no_passing_round_a_running_car_in_a_yellow_zone() {
     }
     assert!(checked, "no configuration where the unflagged avoidance picks a target");
 }
+
+
+#[test]
+#[ignore = "machine-specific dense measured manual timing"]
+fn eye_crawl_dense_stopping_tube_cpu() {
+    let fx=fx();
+    let roster=(1..=23).map(|id|Other{
+        id,ds:-5.+id as f64*0.81,t:if id%2==0{6.0}else{-6.0},
+        s_dot:0.,t_dot:0.,
+    }).collect::<Vec<_>>();
+    let (mut ego,view)=fx.view(S,0.,&roster);
+    ego.t=0.;
+    let flag=vec![true;24];
+    let ctx=fx.ctx(&flag);
+    let steer=witness_eye_steer();
+    for end in [2.,8.] {
+        let r=eye::dense_crawl_probe(&ctx,&view,&ego,&steer,end);
+        assert!(r>0., "needs full scan, not fast rejection: {r}");
+        let mut batch=Vec::new();
+        for _ in 0..160 {
+            let t=std::time::Instant::now();
+            for _ in 0..24 {
+                std::hint::black_box(eye::dense_crawl_probe(&ctx,&view,&ego,&steer,end));
+            }
+            batch.push(t.elapsed().as_micros());
+        }
+        batch.sort_unstable();
+        eprintln!("EYE_DENSE end={end} peers=23 count=24 p50_us={} p95_us={} max_us={}",batch[80],batch[152],batch[159]);
+    }
+    let mut blocking=roster;
+    blocking[4].t=-0.1;
+    blocking[4].ds=5.0;
+    let (_,view)=fx.view(S,0.,&blocking);
+    assert!(eye::dense_crawl_probe(&ctx,&view,&ego,&steer,8.)<=0.);
+}

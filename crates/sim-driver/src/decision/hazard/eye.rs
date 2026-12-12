@@ -555,6 +555,14 @@ impl CrawlEscape {
 }
 
 #[cfg(test)]
+pub(super) fn dense_crawl_probe(
+    ctx:&HazardContext<'_>,view:&TrafficView,ego:&PerceivedSelf,steer:&EyeSteer,
+    end:f64,
+)->f64 {
+    CrawlEscape::from(ctx,ego,ego.s,0.,ego.t-0.32).reserve(ctx,view,0.,end,steer)
+}
+
+#[cfg(test)]
 mod standing_body_tests {
     use super::*;
 
