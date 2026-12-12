@@ -46,7 +46,7 @@ void SRaceSettings::Construct(const FArguments&,FRaceSettingsActions InActions)
     const TCHAR* Resol[]={TEXT("1080p"),TEXT("WQHD"),TEXT("4K 原寸"),TEXT("4K 拡大")};
     const TCHAR* Windows[]={TEXT("ウィンドウ"),TEXT("ボーダーレス"),TEXT("フルスクリーン")};
     const TCHAR* Sw[]={TEXT("全体の音声  M"),TEXT("チーム無線  J"),TEXT("実況  K")};
-    const TCHAR* Buses[]={TEXT("無線"),TEXT("実況"),TEXT("車内"),TEXT("ライブカメラ")};
+    const TCHAR* Buses[]={TEXT("無線"),TEXT("実況"),TEXT("車内"),TEXT("ライブカメラ"),TEXT("同乗視点の揺れ")};
     auto ResRow=SNew(SHorizontalBox);
     auto WindowRow=SNew(SHorizontalBox);
     auto MixRow=SNew(SHorizontalBox);
@@ -69,12 +69,13 @@ void SRaceSettings::Construct(const FArguments&,FRaceSettingsActions InActions)
                     return FText::FromString(FString(Name)+(Actions.Enabled(I)?TEXT("   ON"):TEXT("   OFF")));})];
         MixRow->AddSlot().FillWidth(1).Padding(0,0,6,0)[Switch[I].ToSharedRef()];
     }
-    for(int32 I=0;I<4;++I)
+    for(int32 I=0;I<5;++I)
     {
-        SAssignNew(Slider[I],SSlider).StepSize(1.f/150.f).MouseUsesStep(true)
+        const float Max=I==4?1.f:1.5f;
+        SAssignNew(Slider[I],SSlider).StepSize(.01f/Max).MouseUsesStep(true)
             .SliderBarColor(FLinearColor(.42f,.51f,.60f))
-            .SliderHandleColor(Lime).Value_Lambda([this,I](){return Actions.Volume(I)/1.5f;})
-            .OnValueChanged_Lambda([this,I](float V){Actions.SetVolume(I,FMath::RoundToFloat(V*150.f)/100.f);})
+            .SliderHandleColor(Lime).Value_Lambda([this,I,Max](){return Actions.Volume(I)/Max;})
+            .OnValueChanged_Lambda([this,I,Max](float V){Actions.SetVolume(I,FMath::RoundToFloat(V*Max*100.f)/100.f);})
             .OnMouseCaptureEnd_Lambda([this](){Actions.Flush();})
             .OnControllerCaptureEnd_Lambda([this](){Actions.Flush();});
         Sliders->AddSlot().AutoHeight().Padding(0,4)[

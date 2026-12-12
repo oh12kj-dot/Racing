@@ -1,8 +1,12 @@
 #include "SimWorker.h"
 #include "RaceSpectator.h"
+#include "SimCoords.h"
 
 #include "HAL/PlatformTime.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/RunnableThread.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 FSimWorker::FSimWorker(FSimRaceInputs InInputs, FSimRecording& InRecording)
 	: Inputs(MoveTemp(InInputs))
@@ -83,8 +87,79 @@ bool FSimWorker::RecordFrame(SimRace* Race)
 			F->Pedals[C].throttle,F->AfterfireAge[C],F->AfterfirePower[C]);
 	}
 
+    RecordGrime(Race,*F);
 	Recording.Publish();
 	return ReadPasses(Race) && (!Inputs.bStopAtFieldFinish || !FieldFinish.Add(*F));
+}
+
+void FSimWorker::RecordGrime(SimRace* Race,FSimFrame& F)
+{
+    F.SurfaceMarkCount=0;
+    for (uint32 C=0; C<F.CarCount; ++C) { F.Grime[C]=Grime[C].Sample; }
+    if (!ReadSurfaces || F.SimTick<F.GreenTick) { return; } // grid cars are clean/dry
+    SimRaceSurface Samples[SimMaxCars]{};
+    uint32 Written=0;
+    if (ReadSurfaces(Race,Samples,SimMaxCars,&Written)!=SIM_OK || Written!=F.CarCount) { return; }
+
+    const auto Quant=[](float Unit) { return uint8(FMath::Clamp(FMath::RoundToInt(Unit*255.f),0,255)); };
+    const bool bMark=F.SimTick%SimMarkCadence==0 && MarkCells.Num()<SimMarkLimit;
+    for (uint32 C=0; C<F.CarCount; ++C)
+    {
+        if (F.Status[C].run_state!=SIM_RUN_RUNNING) { continue; }
+        auto& A=Grime[C];
+        const auto& S=Samples[C];
+        const float Speed=float(F.Status[C].speed_mps);
+        const FVector Forward=SimCoords::ToUeRotation(F.Body[C].orientation).GetForwardVector();
+        // Insect/road film and brake dust are visual models of real distance
+        // at speed and braking energy, not random replay-time changes.
+        if (Speed>18.f)
+            A.Nose=FMath::Min(.72f,A.Nose+(Speed-18.f)*.0000011f);
+        A.Dust=FMath::Clamp(A.Dust+float(F.Pedals[C].brake)*Speed*.000047f,0.f,.66f);
+        for (int32 Side=0;Side<2;++Side)
+        {
+            float Pickup=0.f;
+            for (int32 W=Side;W<4;W+=2)
+            {
+                const auto& T=S.wheel[W];
+                const bool bSoil=T.surface==3 || T.surface==4;
+                if (bSoil && T.load>380.f && Speed>3.f)
+                    Pickup+=FMath::Min(1.f,T.load/2300.f)*(T.surface==4 ? .0042f : .0030f);
+                if (!bMark || F.SurfaceMarkCount>=SimMarksPerFrame || T.surface!=1
+                    || T.load<800.f || T.slip<.14f || Speed<13.f || MarkCells.Num()>=SimMarkLimit) { continue; }
+
+                const FVector3f P(T.point[0]*100.f,T.point[2]*100.f,T.point[1]*100.f);
+                // Only tire-generated locations. Wide roaming rails, seeds
+                // unrelated to driving and synthetic parallel tracks are absent.
+                const bool bFragments=T.slip>.22f && ((F.SimTick/SimMarkCadence+C+W)%5==0);
+                const uint8 Kind=bFragments?2:1;
+                const FIntVector Key(FMath::FloorToInt(P.X/110.f),FMath::FloorToInt(P.Y/95.f),Kind);
+                if (MarkCells.Contains(Key)) { continue; }
+                MarkCells.Add(Key);
+                auto& Mark=F.SurfaceMarks[F.SurfaceMarkCount++];
+                Mark.Point=P;
+                Mark.Normal=FVector3f(T.normal[0],T.normal[2],T.normal[1]).GetSafeNormal();
+                Mark.Direction=FVector3f(Forward);
+                Mark.Kind=Kind;
+                Mark.Strength=Quant(FMath::Clamp((T.slip-.12f)*4.5f+.2f,.18f,1.f));
+            }
+            A.Soil[Side]=FMath::Clamp(A.Soil[Side]+Pickup,0.f,.85f);
+        }
+        if (S.contact_n>2400.f && S.contact_n>A.PeakN)
+        {
+            const FVector Hit(S.contact_point[0]*100.,S.contact_point[2]*100.,S.contact_point[1]*100.);
+            const FVector Local=SimCoords::ToUeRotation(F.Body[C].orientation)
+                .UnrotateVector(Hit-SimCoords::ToUeLocation(F.Body[C].position));
+            A.PeakN=S.contact_n;
+            A.Sample.Scuff=Quant(FMath::Clamp(S.contact_n/29000.f,.18f,.85f));
+            A.Sample.ContactX=int16(FMath::Clamp(Local.X,-350.,350.));
+            A.Sample.ContactY=int16(FMath::Clamp(Local.Y,-145.,145.));
+            A.Sample.ContactZ=int16(FMath::Clamp(Local.Z,-90.,110.));
+        }
+        A.Sample.Nose=Quant(A.Nose);
+        A.Sample.SoilLeft=Quant(A.Soil[0]); A.Sample.SoilRight=Quant(A.Soil[1]);
+        A.Sample.BrakeDust=Quant(A.Dust);
+        F.Grime[C]=A.Sample;
+    }
 }
 
 bool FSimWorker::ReadPasses(SimRace* Race)
@@ -157,6 +232,13 @@ uint32 FSimWorker::Run()
 		return 1;
 	}
 
+    // Additive visual API: an older DLL still runs the race without wear.
+    void* SurfaceDll=FParse::Param(FCommandLine::Get(),TEXT("SimAppNoSurfaceWear"))
+        ? nullptr : FPlatformProcess::GetDllHandle(TEXT("sim_ffi.dll"));
+    if(SurfaceDll) {
+        ReadSurfaces=reinterpret_cast<decltype(ReadSurfaces)>(
+            FPlatformProcess::GetDllExport(SurfaceDll,TEXT("sim_race_surfaces")));
+    }
 	const double T0 = FPlatformTime::Seconds();
 	bool bOk = RecordFrame(Race); // frame 0: state right after creation
 	while (bOk && !bStopRequested.load(std::memory_order_acquire))
@@ -170,6 +252,8 @@ uint32 FSimWorker::Run()
 		bOk = RecordFrame(Race);
 	}
 	ComputeSeconds = FPlatformTime::Seconds() - T0;
+    ReadSurfaces=nullptr;
+    if(SurfaceDll) { FPlatformProcess::FreeDllHandle(SurfaceDll); }
 
 	sim_race_destroy(Race);
 	bFinished.store(true, std::memory_order_release);

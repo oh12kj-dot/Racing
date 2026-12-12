@@ -1,6 +1,7 @@
 #include "GT3Cockpit.h"
 #include "SimRecording.h"
 #include "SimCoords.h"
+#include "TrackMesh.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "StaticMeshResources.h"
@@ -448,8 +449,9 @@ namespace
     }
 }
 
-void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors)
+void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors,const FTrackGeometry& Geometry)
 {
+    Track=&Geometry;
     if(!World || FParse::Param(FCommandLine::Get(),TEXT("SimAppNoGT3Cockpit"))) {return;}
     auto* Mat=LoadObject<UMaterialInterface>(nullptr,
         TEXT("/Game/Spike/Materials/M_GT3CabinStable.M_GT3CabinStable"));
@@ -545,6 +547,10 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         A.Hip.Z-=A.SeatDrop;
         A.HeadFitGap=Fit.Limit-(A.Hip.Z+HeadStand+HeadHeave);
         A.OriginalHeadFitGap=Fit.Limit-(FMath::Min(InitialHipZ+34.0,103.7)+HeadHeave);
+        // Match the 992 wheel/column to its compact seat-to-windscreen
+        // package. The seat stays where it passed the roof/hip fit audit.
+        const bool bPorsche=Seat->GetStaticMesh()->GetPathName().Contains(TEXT("gt_grid_flare"));
+        if(bPorsche) A.Wheel.X-=11.;
         const auto H=A.Hip, W=A.Wheel;
         const FVector Root=W-ColumnAxis*1.2, Base=IgnitionBox(W);
         const FQuat Pitch(FVector::RightVector,-0.28);
@@ -574,20 +580,41 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
         // The photos show three distinct mounts: inset beneath the AMG brow,
         // nested in the Porsche fascia, and a lower exposed pod on the BMW.
         FVector Screen=W+(bMesa ? FVector(15.2,.72,-1.15) : bIon ? FVector(16.5,.48,-1.85) : bCrest ? FVector(17.5,.80,-.85) :
-            bFlare ? FVector(18.5,2.20,.05) : FVector(17.3,1.50,-1.25));
+            bFlare ? FVector(13.75,4.60,1.80) : FVector(17.3,1.50,-1.25));
         const FQuat ScreenQ=FQuat(FVector::UpVector,bFlare?-.14:bRidge?-.18:-.10)*
             FQuat(FVector::RightVector,bFlare?.085:bRidge?.13:.105);
-        const double ScreenHalfWidth=bMesa ? 12.35 : bIon ? 10.50 : bFlare ? 12.45 : bRidge ? 10.85 : 10.20;
+        const double ScreenHalfWidth=bMesa ? 12.35 : bIon ? 10.50 : bFlare ? 11.45 : bRidge ? 10.85 : 10.20;
         const double ScreenHalfHeight=bFlare ? 5.68 : bRidge ? 5.35 : 5.60;
-        double WindowGap=1000.;
-        for(double Y : {-ScreenHalfWidth-1.7,0.,ScreenHalfWidth+1.7})
-        for(double X : {-3.8,1.8,7.2})
+        const auto FitScreen=[&](const FVector& P)
         {
-            const FVector Corner=Screen+ScreenQ.RotateVector(FVector(X,Y,ScreenHalfHeight+1.7));
-            const double RoofZ=Envelope.Height(Corner.X,Corner.Y);
-            if(RoofZ>-500.) WindowGap=FMath::Min(WindowGap,RoofZ-Corner.Z);
+            double Gap=1000.;
+            for(double Y : {-ScreenHalfWidth-1.7,0.,ScreenHalfWidth+1.7})
+            for(double X : {-3.8,1.8,bPorsche?3.0:7.2})
+            {
+                const FVector Corner=P+ScreenQ.RotateVector(FVector(X,Y,ScreenHalfHeight+1.7));
+                const double RoofZ=Envelope.Height(Corner.X,Corner.Y);
+                if(RoofZ>-500.) Gap=FMath::Min(Gap,RoofZ-Corner.Z);
+            }
+            return FMath::Max(0.,(bPorsche?2.15:3.0)-Gap);
+        };
+        // For the 992 the display is a shallow high inset, not a long
+        // pedestal beneath the wheel. Find a safe fit in the actual cooked
+        // windscreen envelope; favour the centre above the steering hub.
+        if(bPorsche)
+        {
+            double Best=-1.e6;
+            for(double X : {13.0,13.75,14.5,15.5})
+            for(double Y : {4.6,6.8,9.0,11.2})
+            {
+                const FVector Test=W+FVector(X,Y,3.25);
+                const double Drop=FitScreen(Test);
+                const double Score=Test.Z-Drop-.12*(Y-4.6)-.08*FMath::Abs(X-14.5);
+                if(Score<=Best) continue;
+                Best=Score; Screen=Test; A.DisplayDrop=Drop;
+            }
         }
-        Screen.Z-=FMath::Max(0.,3.0-WindowGap);
+        else A.DisplayDrop=FitScreen(Screen);
+        Screen.Z-=A.DisplayDrop;
         A.Instrument=Screen;
         const FColor DashMat=bFlare ? FColor(68,69,72,230) : bRidge ? FColor(54,57,62,205) : FColor(63,65,68,247);
         const FColor Felt(32,34,39,254), PanelMat(48,51,57,215);
@@ -736,8 +763,10 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
                     const double Wd=FMath::Lerp(WH+1.58,OuterW,T);
                     const double Rh=FMath::Lerp(HT+1.0,OuterH,T);
                     const double Height=Rh*FMath::Pow(FMath::Max(0.,Z),Pow)-(.40+7.0*T*T);
-                    Brow.Add(DisplayAt(FMath::Lerp(MountFaceFront,bCrest?15.8:12.1,T),
-                        FMath::Sign(Y)*FMath::Pow(FMath::Abs(Y),Pow)*Wd,Height));
+                    FVector Edge=DisplayAt(FMath::Lerp(MountFaceFront,bCrest?15.8:bIon?12.1:10.4,T),
+                        FMath::Sign(Y)*FMath::Pow(FMath::Abs(Y),Pow)*Wd,Height);
+                    if(bFlare && !bIon) Envelope.Fit(Edge,1.95);
+                    Brow.Add(Edge);
                 }
             Cabin.Skin(Brow,4,Sides+1,bCrest?DashMat:Woven,true);
             for(double Side:{-1.,1.})
@@ -1336,6 +1365,95 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
     }
 }
 
+FVector FGT3Cockpit::PassengerMotion(const FSimRecording& R,double Seconds,int32 Car,FRotator& Angle) const
+{
+    Angle=FRotator::ZeroRotator;
+    if(!Seats.IsValidIndex(Car) || R.NumPublished()<24) return FVector::ZeroVector;
+    const double Tick=Seconds*SimFrameHz;
+    const int64 Last=FMath::Min<int64>(FMath::FloorToInt64(Tick),R.NumPublished()-1);
+    if(Last<24 || Car>=int32(R.Get(Last).CarCount)) return FVector::ZeroVector;
+    const auto Sample=[&](int64 I,int64 Step)
+    {
+        const auto P=[&](int64 K){return SimCoords::ToUeLocation(R.Get(K).Body[Car].position);};
+        if(I<Step*2) return FVector::ZeroVector;
+        return (P(I)-2.*P(I-Step)+P(I-Step*2))*(double(SimFrameHz*SimFrameHz)/(100.*Step*Step));
+    };
+    const FQuat Basis=SimCoords::ToUeRotation(R.Get(Last).Body[Car].orientation);
+    const auto At=[&](int64 Frame)
+    {
+        FVector Sum=FVector::ZeroVector;
+        double Weight=0.;
+        // Finite damped spring impulse response with slight rebound. Only
+        // past recorded ticks are used, so pause and seek reproduce the pose.
+        for(int32 I=0;I<10;++I)
+        {
+            const double T=(I+.5)*.046;
+            const double W=FMath::Exp(-12.*T)*FMath::Sin(14.*T);
+            Sum+=Basis.UnrotateVector(Sample(Frame-I*3,6))*W;
+            Weight+=W;
+        }
+        return Sum/FMath::Max(.05,Weight);
+    };
+    const double Frac=FMath::Clamp(Tick-double(Last),0.,1.);
+    const int64 Next=FMath::Min<int64>(Last+1,R.NumPublished()-1);
+    const FVector G=FMath::Lerp(At(Last),At(Next),Frac);
+    const FVector Quick=Basis.UnrotateVector(FMath::Lerp(Sample(Last,3),Sample(Next,3),Frac));
+    // A short vertical kick is sourced only from the sharp part of the
+    // recorded chassis acceleration (kerb/contact/track transition).
+    const double Kick=FMath::Clamp(Quick.Z-G.Z,-10.,10.);
+    Angle=FRotator(FMath::Clamp(.068*G.X-.027*Kick,-1.18,1.18),
+        FMath::Clamp(-.040*G.Y,-.82,.82),FMath::Clamp(-.097*G.Y,-1.55,1.55));
+    return FVector(FMath::Clamp(-.18*G.X,-2.2,2.2),FMath::Clamp(-.16*G.Y,-2.35,2.35),
+        FMath::Clamp(-.036*G.Z-.042*Kick,-.82,.82));
+}
+
+double FGT3Cockpit::DriverGaze(const FSimRecording& R,int64 Frame,int32 Car,double Degrees,bool& bMirrorCheck) const
+{
+    bMirrorCheck=false;
+    if(!Track) return Degrees*.19;
+    const auto& F=R.Get(Frame);
+    const auto& Own=F.Status[Car];
+    if(Own.pit_phase!=SIM_PIT_RACING || Own.speed_mps<5.) return Degrees*.13;
+    const FVector Pos=SimCoords::ToUeLocation(F.Body[Car].position);
+    const FQuat Basis=SimCoords::ToUeRotation(F.Body[Car].orientation);
+    const FVector Ahead=Basis.UnrotateVector(Track->ToUe(Own.s+FMath::Clamp(Own.speed_mps*.84,12.,37.),Own.t*.48)-Pos);
+    double Yaw=FMath::Clamp(.70*FMath::RadiansToDegrees(FMath::Atan2(Ahead.Y,FMath::Max(100.,Ahead.X))),-16.,16.);
+    if(FMath::Abs(Yaw)>10. || F.Pedals[Car].brake>.48 || Own.speed_mps<13.) return Yaw;
+    auto Quarter=[](const FSimFrame& S,int32 Self,int32 Other)
+    {
+        const FVector Ref=SimCoords::ToUeLocation(S.Body[Self].position);
+        return SimCoords::ToUeRotation(S.Body[Self].orientation).UnrotateVector(
+            SimCoords::ToUeLocation(S.Body[Other].position)-Ref);
+    };
+    double Best=2300.;
+    int32 OtherCar=INDEX_NONE;
+    FVector Threat=FVector::ZeroVector;
+    for(int32 Other=0;Other<int32(F.CarCount);++Other)
+    {
+        if(Other==Car || F.Status[Other].run_state!=SIM_RUN_RUNNING || F.Status[Other].pit_phase!=SIM_PIT_RACING ||
+            F.Status[Other].speed_mps<Own.speed_mps-1.2 ||
+            FMath::Abs(Track->Delta(Own.s,F.Status[Other].s))>25.) continue;
+        const FVector V=Quarter(F,Car,Other);
+        if(V.X< -210. && V.X> -Best && FMath::Abs(V.Y)>95. && FMath::Abs(V.Y)<520.)
+        {Best=-V.X; OtherCar=Other; Threat=V;}
+    }
+    if(OtherCar==INDEX_NONE) return Yaw;
+    // Only the onset of a new/closing rear-quarter presence triggers a
+    // glance. An unchanged neighbour yields neutral gaze after ~0.6 s.
+    for(int32 Age=3;Age<=39 && Frame>=Age;Age+=3)
+    {
+        const FVector Past=Quarter(R.Get(Frame-Age),Car,OtherCar);
+        if(Past.X< -2310. || Past.X> -195. || FMath::Abs(Past.Y)<88. || FMath::Abs(Past.Y)>535. || Past.Y*Threat.Y<0.)
+        {
+            const double T=double(Age)/SimFrameHz;
+            const double Blend=FMath::SmoothStep(0.,.11,T)*(1.-FMath::SmoothStep(.40,.66,T));
+            bMirrorCheck=Blend>.1;
+            return FMath::Lerp(Yaw,FMath::Sign(Threat.Y)*32.,Blend);
+        }
+    }
+    return Yaw;
+}
+
 void FGT3Cockpit::Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha)
 {
     if(!Seats.IsValidIndex(Car)) {return;}
@@ -1391,7 +1509,13 @@ void FGT3Cockpit::Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int
     const FQuat Lean(FRotator(-Fore*1.5,0.,-Side*1.85));
     const FVector HeadAt(A.Hip.X-3.2+Fore,A.Hip.Y+Side,
                          FMath::Min(A.Hip.Z+HeadStand+Heave,A.HeadLimit));
-    const FQuat Look(FRotator(Fore*-1.6,Degrees*.19,Side*-2.15));
+    bool bMirrorA=false,bMirrorB=false;
+    const double GazeA=DriverGaze(Recording,Frame,Car,Degrees,bMirrorA);
+    const double GazeB=Next==Frame?GazeA:DriverGaze(Recording,Next,Car,Degrees,bMirrorB);
+    const double Yaw=FMath::Lerp(GazeA,GazeB,Alpha);
+    MaxDriverYaw=FMath::Max(MaxDriverYaw,FMath::Abs(Yaw));
+    if(bMirrorA || bMirrorB) ++DriverMirrorSamples;
+    const FQuat Look(FRotator(Fore*-1.6,Yaw,Side*-2.15));
     Put(A.Rim.Get(),A.Wheel,Turn);
     Put(A.Torso.Get(),A.Hip+BodyShift,Lean);
     Put(A.Head.Get(),HeadAt,Look);
@@ -1444,6 +1568,11 @@ void FGT3Cockpit::Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int
     MaxHeadSide=FMath::Max(MaxHeadSide,FMath::Abs(Side));
 }
 
+FVector FGT3Cockpit::MirrorAnchor(int32 Car) const
+{
+    return FVector(Seats.IsValidIndex(Car)?Seats[Car].Wheel.X+35.5:52.,0.,113.);
+}
+
 bool FGT3Cockpit::View(int32 Car,FVector& Eye,FVector& Target) const
 {
     if(!Seats.IsValidIndex(Car) || !Seats[Car].Rim.IsValid()) {return false;}
@@ -1474,13 +1603,16 @@ bool FGT3Cockpit::ShiftView(int32 Car,FVector& Eye,FVector& Target) const
 void FGT3Cockpit::WriteReport(const FString& Path) const
 {
     if(Path.IsEmpty()) {return;}
-    FString Aux;
+    FString Aux=FString::Printf(TEXT("driver_max_yaw=%.3f\ndriver_mirror_samples=%d\n"),MaxDriverYaw,DriverMirrorSamples);
     for(int32 J=0;J<Seats.Num();++J)
     {
         const auto& S=Seats[J];
         if(S.Rim.IsValid())
             Aux+=FString::Printf(TEXT("%d wheel=%s hip=%s head_roof_fit=%.3f original_gap=%.3f seat_drop_cm=%.3f roof_samples=%d\n"),
                 J+1,*S.Wheel.ToString(),*S.Hip.ToString(),S.HeadFitGap,S.OriginalHeadFitGap,S.SeatDrop,S.HeadFitSamples);
+        if(S.Dash.IsValid())
+            Aux+=FString::Printf(TEXT("instrument car=%d style=%d relative_hub_cm=%s roof_drop_cm=%.3f\n"),
+                J+1,S.Style,*(S.Instrument-S.Wheel).ToString(),S.DisplayDrop);
     }
     FFileHelper::SaveStringToFile(FString::Printf(TEXT(
         "cockpits=%d\npose_updates=%d\nsteering_deg=%.3f\nhead_fore_cm=%.3f\nhead_side_cm=%.3f\ngrip_error_cm=%.6f\n"),

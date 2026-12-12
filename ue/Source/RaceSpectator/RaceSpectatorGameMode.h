@@ -14,6 +14,7 @@
 #include "VenueFacilities.h"
 #include "GT3Effects.h"
 #include "GT3Cockpit.h"
+#include "GT3RearView.h"
 #include "PitCrewPlayback.h"
 #include "RaceAudio.h"
 #include "RaceSpectatorGameMode.generated.h"
@@ -98,6 +99,7 @@ private:
 	void ApplyLiveries();
 	FGT3Effects GT3Effects;
 	FGT3Cockpit GT3Cockpit;
+    FGT3RearView GT3RearView;
 	FPitCrewPlayback PitCrew;
     FRaceAudio RaceAudio;
     void ToggleRaceAudio();
@@ -122,6 +124,7 @@ private:
 	void BindKeys();
 	void CreateHud();
 	void UpdateHud();
+    void UpdateBroadcastHud(FHudModel& Model, int64 Frame, const FSimFrame& F, bool bFinal);
 	void RefreshPasses();
 	int64 OvertakeFrame(const SimPassEvent& P) const;
 	void ScanFlags();
@@ -155,11 +158,16 @@ private:
     bool bCabinCameraCutPending = false;
     int32 LastCabinCameraCar=INDEX_NONE;
     double CabinYaw=0.,CabinPitch=0.;
+    float CabinMotionStrength=.65f;
+    FVector CabinMotionNow=FVector::ZeroVector;
+    FRotator CabinMotionAngle=FRotator::ZeroRotator;
+    void SetCabinMotion(float Value);
     void LookCockpit(FVector2D Delta);
     void ResetCockpitLook();
     void SetCockpitLook(bool bEnabled);
     void SetCockpitMouseCapture(bool bCapture);
-    void ToggleCockpitMouseCapture();
+    void TogglePlaybackBar();
+    bool PlaybackBarVisible() const;
     void HandleEscape();
     void CabinMouseX(float Delta);
     void CabinMouseY(float Delta);
@@ -249,6 +257,10 @@ private:
 	TSharedRef<FHudActions> HudActions = MakeShared<FHudActions>();
 	TSharedPtr<SRaceHud> Hud;
 	bool bNoHud = false;
+    bool bBoardOutside = true;
+    bool bBoardCockpit = false;
+    bool bShowPlayback = true;
+    TOptional<bool> CabinPlaybackOverride; // otherwise the cockpit auto-hides while captured and playing
 
 	// Verification script (M3).
 	TArray<FString> Script;
@@ -269,11 +281,19 @@ private:
 	bool bVenueBaseEye = false;
 	bool bVenueSight = false;
 	TArray<FVector> RigLoc;        // UE cm
+	TArray<FVector> LowRigLoc;
+	FVector BroadcastEye = FVector::ZeroVector;
+	FRotator BroadcastAim = FRotator::ZeroRotator;
+	float BroadcastStartFocal = 35.f;
+	FString BroadcastReportPath;
+	FString BroadcastReportRows;
+	double BroadcastReportNext = 0.;
 	TArray<double> RigS;
 	UPROPERTY()
 	TObjectPtr<ACineCameraActor> AppCam;
 	TUniquePtr<IRaceDirector> Director; // v1 by default, -SimAppDirector=v0 for M4's
 	bool bDirectorV0 = false;
+	bool bPhysicalBroadcast = true;
 	// Director v1 inputs and evidence (docs/director-v1.md).
 	TArray<FDirectorIncident> Incidents;
 	int64 IncidentScanned = 0;

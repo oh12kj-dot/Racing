@@ -35,5 +35,5 @@ public:
 private:
     FRaceSettingsActions Actions;
     TSharedPtr<SButton> Resolution[4],Window[3],Switch[3],Back;
-    TSharedPtr<SSlider> Slider[4];
+    TSharedPtr<SSlider> Slider[5];
 };

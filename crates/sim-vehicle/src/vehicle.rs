@@ -126,6 +126,7 @@ pub struct Vehicle {
     services_done: u32,
     /// Tyre sets fitted by service.
     tyre_fits: u32,
+    last_wheel_ground: [Option<crate::ground::GroundHit>;4],
 }
 
 impl Vehicle {
@@ -235,6 +236,7 @@ impl Vehicle {
             service: None,
             services_done: 0,
             tyre_fits: 0,
+            last_wheel_ground: [None;4],
         })
     }
 
@@ -267,6 +269,11 @@ impl Vehicle {
     #[inline]
     pub fn service_active(&self) -> bool {
         self.service.is_some()
+    }
+
+    /// Actual grounded wheel probe used by the most recent integration tick.
+    pub fn last_wheel_ground(&self, wheel: WheelIndex) -> Option<crate::ground::GroundHit> {
+        self.last_wheel_ground[wheel as usize]
     }
 
     /// 現在の状態。
@@ -436,6 +443,7 @@ impl Vehicle {
     /// 接地探索と荷重の算出。**荷重移動を直接計算して代入しない。**
     /// ピッチ / ロール / 荷重移動はここで生じる力の合力から創発する。
     fn solve_suspension(&mut self, ground: &dyn GroundProbe, dt: f64) -> [Contact; 4] {
+        self.last_wheel_ground = [None;4];
         let mut contacts = [Contact::default(); 4];
         let mut compression = [0.0f64; 4];
 
@@ -481,6 +489,7 @@ impl Vehicle {
                 .unwrap_or(fwd_world);
             let right_plane = fwd_plane.cross(normal);
 
+            self.last_wheel_ground[i] = Some(hit);
             contacts[i] = Contact {
                 grounded: true,
                 point: hit.point,

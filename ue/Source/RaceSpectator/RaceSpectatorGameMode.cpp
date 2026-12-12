@@ -1,4 +1,4 @@
-﻿#include "RaceSpectatorGameMode.h"
+#include "RaceSpectatorGameMode.h"
 #include "RaceStartMenu.h"
 #include "RaceSettings.h"
 #include "VenueRoadDetail.h"
@@ -407,6 +407,8 @@ void ARaceSpectatorGameMode::BeginPlay()
 	Super::BeginPlay();
 	ReadDisplayPreset();
     RaceAudio.LoadSettings();
+    if(GConfig) GConfig->GetFloat(TEXT("RaceSpectator.Cockpit"),TEXT("MotionStrength"),CabinMotionStrength,GGameUserSettingsIni);
+    CabinMotionStrength=FMath::IsFinite(CabinMotionStrength)?FMath::Clamp(CabinMotionStrength,0.f,1.f):.65f;
 
 	const TCHAR* Cmd = FCommandLine::Get();
     FParse::Value(Cmd,TEXT("SimAppSettingsTest="),SettingsTest);
@@ -522,8 +524,8 @@ void ARaceSpectatorGameMode::ToggleSettings()
     };
     Actions.Enabled=[this](int32 I){return I==0?!RaceAudio.IsMuted():I==1?RaceAudio.IsRadioEnabled():RaceAudio.IsCommentaryEnabled();};
     Actions.Toggle=[this](int32 I){if(I==0) ToggleRaceAudio(); else if(I==1) ToggleTeamRadio(); else if(I==2) ToggleCommentary();};
-    Actions.Volume=[this](int32 I){return RaceAudio.GetVolume(static_cast<ERaceAudioBus>(I));};
-    Actions.SetVolume=[this](int32 I,float G){RaceAudio.SetVolume(static_cast<ERaceAudioBus>(I),G);};
+    Actions.Volume=[this](int32 I){return I==4?CabinMotionStrength:RaceAudio.GetVolume(static_cast<ERaceAudioBus>(I));};
+    Actions.SetVolume=[this](int32 I,float G){if(I==4) SetCabinMotion(G); else RaceAudio.SetVolume(static_cast<ERaceAudioBus>(I),G);};
     Actions.Flush=[this](){RaceAudio.SaveSettings();};
     Actions.Close=[this](){CloseSettings();};
     SAssignNew(SettingsPanel,SRaceSettings,MoveTemp(Actions));
@@ -712,6 +714,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
     if(bScripted && FParse::Value(FCommandLine::Get(),TEXT("SimAppResolutionReport="),DisplayProbeReport))
         DisplayProbe=FSceneViewExtensions::NewExtension<FRaceDisplayProbe>();
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppTimingReport="), TimingReportPath);
+	FParse::Value(FCommandLine::Get(), TEXT("SimAppBroadcastReport="), BroadcastReportPath);
 	bCollectFrameStats = bScripted || RunSeconds > 0.0 || !TimingReportPath.IsEmpty()
 		|| FParse::Param(FCommandLine::Get(), TEXT("SimAppRaceReport"));
 	if (!TimingReportPath.IsEmpty()) { PlaybackTiming.Reserve(16384); }
@@ -791,7 +794,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	}
 	ApplyLiveries();
 	GT3Effects.Bind(GetWorld(),CarActors);
-    GT3Cockpit.Bind(GetWorld(),CarActors);
+    GT3Cockpit.Bind(GetWorld(),CarActors,Track);
     if(Mixed==2 || Mixed==3)
     {
         static const TCHAR* Files[]={TEXT("crest"),TEXT("flare"),TEXT("ridge"),TEXT("mesa"),TEXT("ion")};
@@ -876,17 +879,21 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 		FString Which;
 		bDirectorV0 = FParse::Value(FCommandLine::Get(), TEXT("SimAppDirector="), Which) && Which == TEXT("v0");
 		if (bDirectorV0) { Director = MakeUnique<FRaceDirector>(); }
-		else { Director = MakeUnique<FRaceDirectorV1>(); }
+		bPhysicalBroadcast = !bDirectorV0 && !FParse::Param(FCommandLine::Get(), TEXT("SimAppLegacyBroadcast"));
+		if (!bDirectorV0) { Director = MakeUnique<FRaceDirectorV1>(bPhysicalBroadcast); }
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP director_version=%s"), bDirectorV0 ? TEXT("v0") : TEXT("v1"));
 	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("SimAppDirectorTest")))
 	{
 		int32 Failed = 0;
+		FString Result;
 		for (const TPair<FString, bool>& T : RunDirectorSelfTest())
 		{
 			UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP director_test name=%s pass=%d"), *T.Key, T.Value ? 1 : 0);
 			Failed += T.Value ? 0 : 1;
+			if (!BroadcastReportPath.IsEmpty()) Result += FString::Printf(TEXT("%s=%d\n"), *T.Key, int32(T.Value));
 		}
+		if (!BroadcastReportPath.IsEmpty()) FFileHelper::SaveStringToFile(Result, *BroadcastReportPath);
 		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP director_test failed=%d"), Failed);
 		FPlatformMisc::RequestExitWithStatus(false, Failed == 0 ? 0 : 4);
 		return;
@@ -1504,6 +1511,7 @@ void ARaceSpectatorGameMode::CreateHud()
 	HudActions->SelectCar = [this](int32 Car) { SelectCar(Car); };
 	HudActions->ToggleHelp = [this]() { ToggleHelp(); };
 	HudActions->ToggleBoard = [this]() { ToggleBoard(); };
+    HudActions->ToggleSettings = [this]() { ToggleSettings(); };
 	HudActions->DisplayResolution = [this](FIntPoint Size, bool bUpscaled) { SetDisplayResolution(Size,bUpscaled); };
 	HudActions->DisplayWindowMode = [this](EWindowMode::Type Mode) { SetDisplayWindowMode(Mode); };
 	SAssignNew(Hud, SRaceHud, HudModel, HudActions).Visibility(EVisibility::Visible);
@@ -1541,7 +1549,7 @@ void ARaceSpectatorGameMode::BindKeys()
 	InputComponent->BindKey(EKeys::V, IE_Pressed, this, &ARaceSpectatorGameMode::KeyInspect);
 	InputComponent->BindKey(EKeys::I, IE_Pressed, this, &ARaceSpectatorGameMode::KeyCockpit);
     InputComponent->BindKey(EKeys::R, IE_Pressed, this, &ARaceSpectatorGameMode::ResetCockpitLook);
-    InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &ARaceSpectatorGameMode::ToggleCockpitMouseCapture);
+    InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &ARaceSpectatorGameMode::TogglePlaybackBar);
     InputComponent->BindAxisKey(EKeys::MouseX, this, &ARaceSpectatorGameMode::CabinMouseX);
     InputComponent->BindAxisKey(EKeys::MouseY, this, &ARaceSpectatorGameMode::CabinMouseY);
 	InputComponent->BindKey(EKeys::A, IE_Pressed, this, &ARaceSpectatorGameMode::KeyAuto);
@@ -1570,6 +1578,14 @@ void ARaceSpectatorGameMode::BindKeys()
 void ARaceSpectatorGameMode::UpdateHud()
 {
 	FHudModel& M = *HudModel;
+    const bool bInCabin = bCockpit && !bInspect && VenueOverview.IsEmpty();
+    M.bShowBoard = bInCabin ? bBoardCockpit : bBoardOutside;
+    M.bShowControls = PlaybackBarVisible();
+    M.RacePhase.Reset();
+    M.RedLights = 0;
+    M.StoryLabel.Reset();
+    M.StoryDrivers.Reset();
+    M.StoryMetric.Reset();
     M.bRaceMuted=RaceAudio.IsMuted();
     M.bRadioEnabled=RaceAudio.IsRadioEnabled();
     M.bCommentaryEnabled=RaceAudio.IsCommentaryEnabled();
@@ -1608,6 +1624,9 @@ void ARaceSpectatorGameMode::UpdateHud()
 
 	const SimCarStatus* Leader = F.ClassCount > 0 ? FindStatus(F, F.Classification[0]) : nullptr;
 	const bool bFinal = LeaderFinishFrame >= 0 && FrameIdx >= LeaderFinishFrame;
+    UpdateBroadcastHud(M,FrameIdx,F,bFinal);
+    const bool bTimingAvailable = F.GreenTick != TNumericLimits<uint64>::Max()
+        && F.SimTick >= F.GreenTick && F.SimTick - F.GreenTick >= SimFrameHz * 3 / 2;
 	int32 Row = 0;
 	if (!bFinal)
 	{
@@ -1628,9 +1647,9 @@ void ARaceSpectatorGameMode::UpdateHud()
 			const SimCarStatus* Ahead = I > 0 ? FindStatus(F, F.Classification[I - 1]) : nullptr;
 			R.Pos = FString::Printf(TEXT("%u"), I + 1);
 			R.Num = FString::Printf(TEXT("#%u"), S->car + 1);
-			R.Gap = I == 0 ? FString(TEXT("LEADER")) : bOut ? FString()
+			R.Gap = !bTimingAvailable || bOut ? FString() : I == 0 ? FString(TEXT("LEADER"))
 				: GapText(TimeBehind(FrameIdx, F.Classification[0], *S), Leader ? LapsDown(*Leader, *S) : 0);
-			R.Interval = I == 0 || bOut ? FString()
+			R.Interval = !bTimingAvailable || I == 0 || bOut ? FString()
 				: GapText(TimeBehind(FrameIdx, F.Classification[I - 1], *S), Ahead ? LapsDown(*Ahead, *S) : 0);
 			R.State = bOut ? FString(TEXT("DNF"))
 				: (S->pit_phase == SIM_PIT_IN_LANE || S->pit_phase == SIM_PIT_STATIONARY || S->pit_phase == SIM_PIT_RELEASED) ? FString(TEXT("PIT"))
@@ -1711,6 +1730,95 @@ void ARaceSpectatorGameMode::UpdateHud()
 			: FString(TEXT("-"));
 	}
 	M.NumRows = Row;
+}
+
+void ARaceSpectatorGameMode::UpdateBroadcastHud(FHudModel& M, int64 Frame, const FSimFrame& F, bool bFinal)
+{
+    if (Phase != EPhase::Playing) { return; }
+    const bool bGreenKnown = F.GreenTick != TNumericLimits<uint64>::Max();
+    if ((!bGreenKnown || F.SimTick < F.GreenTick) && F.CarCount > 0)
+    {
+        M.RacePhase = FString::Printf(TEXT("STARTING GRID  |  %u CARS"), F.CarCount);
+        M.RedLights = FVenueFacilities::RedCount(F.SimTick, F.GreenTick);
+        return;
+    }
+    if (bGreenKnown && F.SimTick >= F.GreenTick && F.SimTick - F.GreenTick < SimFrameHz * 3 / 2)
+    {
+        M.RacePhase = TEXT("GREEN FLAG");
+        return;
+    }
+    if (bFinal)
+    {
+        int32 Flagged = 0, Racing = 0;
+        for (uint32 I=0; I<F.CarCount; ++I)
+        {
+            const SimCarStatus& S = F.Status[I];
+            if (!FlagFrame.IsValidIndex(static_cast<int32>(S.car))) { continue; }
+            if (FlagFrame[S.car] >= 0 && FlagFrame[S.car] <= Frame) { ++Flagged; }
+            else if (S.run_state == SIM_RUN_RUNNING) { ++Racing; }
+        }
+        const int32 Subject = bHasAppliedShot ? AppliedShot.Car : FocusCar;
+        const bool bSubjectChecked = FlagFrame.IsValidIndex(Subject)
+            && FlagFrame[Subject] >= 0 && FlagFrame[Subject] <= Frame;
+        const auto* S = bSubjectChecked ? FindStatus(F, static_cast<uint32>(Subject)) : nullptr;
+        const bool bCooldown = S && S->run_state == SIM_RUN_RUNNING && S->speed_mps > 1.0;
+        if (bCooldown && Racing > 0)
+            M.RacePhase = FString::Printf(TEXT("#%d COOLDOWN  |  %d STILL RACING"), Subject + 1, Racing);
+        else if (Racing > 0)
+            M.RacePhase = FString::Printf(TEXT("CHEQUERED  |  %d FINISHED  |  %d STILL RACING"), Flagged, Racing);
+        else if (bCooldown)
+            M.RacePhase = FString::Printf(TEXT("#%d COOLDOWN  |  FINAL RESULT"), Subject + 1);
+        else
+            M.RacePhase = TEXT("FINAL RESULT");
+        return;
+    }
+
+    if (!bUseDirector || !Director || Director->IsManual() || bInspect || bCockpit
+        || !VenueOverview.IsEmpty() || bJumpedSinceDirector || !bHasAppliedShot || Track.Length <= 0.0) { return; }
+    const FShot& Shot = AppliedShot;
+    const EBroadcastFocus Focus = Shot.BroadcastFocus;
+    const bool bBattle = Focus == EBroadcastFocus::Closing || Focus == EBroadcastFocus::SideBySide
+        || Focus == EBroadcastFocus::Settling;
+    const bool bPit = Focus == EBroadcastFocus::PitRejoin;
+    if ((!bBattle && !bPit) || Shot.FocusCar < 0 || Shot.FocusRival < 0
+        || Shot.FocusCar == Shot.FocusRival) { return; }
+    const auto* A = FindStatus(F, static_cast<uint32>(Shot.FocusCar));
+    const auto* B = FindStatus(F, static_cast<uint32>(Shot.FocusRival));
+    if (!A || !B || A->run_state != SIM_RUN_RUNNING || B->run_state != SIM_RUN_RUNNING) { return; }
+    if (!FMath::IsFinite(A->s) || !FMath::IsFinite(B->s) || !A->position || !B->position) { return; }
+    double D = (static_cast<double>(A->laps) - static_cast<double>(B->laps)) * Track.Length + A->s - B->s;
+    if (bPit)
+    {
+        if (A->pit_phase != SIM_PIT_RELEASED && A->pit_phase != SIM_PIT_RACING) { return; }
+        if (B->pit_phase != SIM_PIT_RACING) { return; }
+        // Pit geometry can cross the start/finish coordinate ahead of the race surface.
+        D = FMath::Fmod(D, Track.Length);
+        if (D > Track.Length * 0.5) { D -= Track.Length; }
+        if (D < -Track.Length * 0.5) { D += Track.Length; }
+        if (FMath::Abs(D) > 75.0) { return; }
+        M.StoryLabel = TEXT("PIT REJOIN");
+    }
+    else
+    {
+        if (A->pit_phase != SIM_PIT_RACING || B->pit_phase != SIM_PIT_RACING
+            || FMath::Abs(D) > 65.0 || A->speed_mps < 5.0 || B->speed_mps < 5.0) { return; }
+        const double Across = FMath::Abs(A->t - B->t);
+        const bool bAlongside = Focus == EBroadcastFocus::SideBySide && FMath::Abs(D) <= 6.0
+            && Across >= 1.4 && Across <= 6.5;
+        M.StoryLabel = bAlongside ? TEXT("SIDE BY SIDE") : TEXT("ON-TRACK BATTLE");
+    }
+    M.StoryDrivers = FString::Printf(TEXT("P%u  #%u   /   P%u  #%u"), A->position, A->car + 1, B->position, B->car + 1);
+    const double Metres = FMath::Abs(D);
+    // A pit-lane arc separation is not a timing-loop gap. Close, overlapping cars need no false tenth.
+    const auto* Ahead = D >= 0.0 ? A : B;
+    const auto* Behind = D >= 0.0 ? B : A;
+    const auto* GridAhead = !bPit && Metres >= 5.0 ? FindStatus(Recording->Get(0), Ahead->car) : nullptr;
+    // Exclude TimeBehind's legacy estimate when the leading car started past this point.
+    const double Gap = GridAhead && !AtOrPast(*GridAhead, *Behind)
+        ? TimeBehind(Frame, Ahead->car, *Behind) : -1.0;
+    M.StoryMetric = FMath::IsFinite(Gap) && Gap >= 0.0
+        ? FString::Printf(TEXT("%.1f s TIMING GAP  |  %.0f m ALONG TRACK"), Gap, Metres)
+        : FString::Printf(TEXT("%.0f m ALONG TRACK"), Metres);
 }
 
 double ARaceSpectatorGameMode::TimeBehind(int64 FrameIdx, uint32 AheadCar, const SimCarStatus& Car) const
@@ -1875,6 +1983,11 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
 		ScriptWaitUntil = Now + 0.3; // let the player input run before the next operation
 	}
     else if(Op==TEXT("settingspanel")) { ToggleSettings(); }
+    else if(Op==TEXT("hudsettings"))
+    {
+        if (Hud && PlaybackBarVisible() && !bCockpitMouseCaptured && HudActions->ToggleSettings)
+            HudActions->ToggleSettings();
+    }
     else if(Op==TEXT("settingsstate"))
     {
         FString Path;
@@ -1925,6 +2038,11 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
         }
         ScriptWaitUntil=Now+.2;
     }
+    else if(Op==TEXT("cabmotion"))
+    {
+        SetCabinMotion(FCString::Atof(*Arg));
+        RaceAudio.SaveSettings();
+    }
     else if(Op==TEXT("cabinstate"))
     {
         FString Out;
@@ -1932,8 +2050,28 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
         {
             const auto* PC=GetWorld()->GetFirstPlayerController();
             FFileHelper::SaveStringToFile(FString::Printf(TEXT("%s mode=%d capture=%d cursor=%d yaw=%.4f pitch=%.4f\n"),
-                *Arg,bCockpit,bCockpitMouseCaptured,PC && PC->bShowMouseCursor,CabinYaw,CabinPitch),
+                *Arg,bCockpit,bCockpitMouseCaptured,PC && PC->bShowMouseCursor,CabinYaw,CabinPitch)+
+                FString::Printf(TEXT(" frame=%lld travel=%s angle=%s strength=%.2f "),ShownFrame(),
+                    *CabinMotionNow.ToString(),*CabinMotionAngle.ToString(),CabinMotionStrength)+GT3RearView.Report()+TEXT("\n"),
                 *Out,FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
+        }
+    }
+    else if (Op == TEXT("broadcaststate"))
+    {
+        FString Out;
+        if (FParse::Value(FCommandLine::Get(), TEXT("SimAppBroadcastHudReport="), Out))
+        {
+            UpdateHud();
+            const FHudModel& M = *HudModel;
+            FString Line = FString::Printf(
+                TEXT("%s	frame=%lld	board=%d	controls=%d	paused=%d	reds=%d	phase=%s	story=%s	pair=%s	metric=%s\n"),
+                *Arg, ShownFrame(), M.bShowBoard, M.bShowControls, M.bPaused, M.RedLights,
+                *M.RacePhase, *M.StoryLabel, *M.StoryDrivers, *M.StoryMetric);
+            const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+            Line.RemoveFromEnd(TEXT("\n"));
+            Line += FString::Printf(TEXT("\tcapture=%d\tcursor=%d\tsettings=%d\n"),
+                bCockpitMouseCaptured, PC && PC->bShowMouseCursor, SettingsPanel.IsValid());
+            FFileHelper::SaveStringToFile(Line, *Out, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
         }
     }
 	else if (Op == TEXT("boardstate"))
@@ -2221,6 +2359,13 @@ void ARaceSpectatorGameMode::LogCoordSample(int64 FrameIndex)
 		L.X, L.Y, L.Z, Fw.X, Fw.Y, Fw.Z, Rt.X, Rt.Y, Rt.Z, Up.X, Up.Y, Up.Z);
 }
 
+void ARaceSpectatorGameMode::SetCabinMotion(float Value)
+{
+    if(!FMath::IsFinite(Value)) return;
+    CabinMotionStrength=FMath::Clamp(Value,0.f,1.f);
+    if(GConfig) GConfig->SetFloat(TEXT("RaceSpectator.Cockpit"),TEXT("MotionStrength"),CabinMotionStrength,GGameUserSettingsIni);
+}
+
 void ARaceSpectatorGameMode::ToggleTeamRadio() { RaceAudio.ToggleRadio(); }
 void ARaceSpectatorGameMode::ToggleCommentary() { RaceAudio.ToggleCommentary(); }
 
@@ -2365,6 +2510,12 @@ void ARaceSpectatorGameMode::FinishRun()
 			*Stats(TEXT("render"),RenderMs),*Stats(TEXT("gpu"),GpuMs));
 		FFileHelper::SaveStringToFile(Report,*ReportPath);
 	}
+	if (!BroadcastReportPath.IsEmpty())
+	{
+		const FString Heading = TEXT("t,car,car2,focus,rival,phase,lens,rig,cut,first_visible,second_visible,x,y,z,yaw,focal\n");
+		FFileHelper::SaveStringToFile(Heading + BroadcastReportRows, *BroadcastReportPath,
+			FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	}
 	if (!TimingReportPath.IsEmpty())
 	{
 		// Wall/engine counters precede this tick; subsystem columns measure this tick.
@@ -2448,6 +2599,7 @@ void ARaceSpectatorGameMode::ShutdownWorker()
 
 void ARaceSpectatorGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+    GT3RearView.Stop(GetWorld());
     if(SettingsPanel) CloseSettings(false);
     RaceAudio.Stop();
     PitCrew.Stop();
@@ -2538,7 +2690,9 @@ bool ARaceSpectatorGameMode::SetupTrackAndRigs()
 		const TSharedPtr<FJsonObject>& C = V->AsObject();
 		const double S = C->GetNumberField(TEXT("s"));
 		RigS.Add(S);
-		RigLoc.Add(Track.ToUe(S, C->GetNumberField(TEXT("t")), C->GetNumberField(TEXT("height"))));
+		const double Lateral = C->GetNumberField(TEXT("t"));
+		RigLoc.Add(Track.ToUe(S, Lateral, C->GetNumberField(TEXT("height"))));
+		LowRigLoc.Add(Track.ToUe(S, Lateral, 2.9));
 	}
 	Director->SetRigs(RigS, Track.Length);
 
@@ -2567,9 +2721,28 @@ void ARaceSpectatorGameMode::BuildDirectorInput(int64 FrameIdx, FDirectorInput& 
 	const FSimFrame& F = Recording->Get(FrameIdx);
 	Out.T = PlaySeconds;
 	Out.CarS.Init(0.0, SimMaxCars);
+	if (bPhysicalBroadcast) Out.Traffic.SetNum(SimMaxCars);
+	const int64 PitAgo = FrameIdx - 6 * SimFrameHz;
+	const FSimFrame* BeforePit = bPhysicalBroadcast && PitAgo >= 0 ? &Recording->Get(PitAgo) : nullptr;
 	for (uint32 I = 0; I < F.CarCount; ++I)
 	{
-		if (F.Status[I].car < static_cast<uint32>(SimMaxCars)) { Out.CarS[F.Status[I].car] = F.Status[I].s; }
+		const auto& S = F.Status[I];
+		if (S.car >= static_cast<uint32>(SimMaxCars)) continue;
+		Out.CarS[S.car] = S.s;
+		if (bPhysicalBroadcast)
+		{
+			auto& C = Out.Traffic[S.car];
+			// S may be wrapped or unwrapped depending on the sim's track projection.
+			const double Local = FMath::Fmod(FMath::Fmod(S.s, Track.Length) + Track.Length, Track.Length);
+			C.ProgressM = static_cast<double>(S.laps) * Track.Length + Local;
+			C.LateralM = S.t;
+			C.SpeedMps = S.speed_mps;
+			C.Position = static_cast<int32>(S.position);
+			C.Pit = static_cast<uint8>(S.pit_phase);
+			C.bRunning = S.run_state == SIM_RUN_RUNNING;
+			const auto* Old = BeforePit ? FindStatus(*BeforePit, S.car) : nullptr;
+			C.PitAgo = Old ? static_cast<uint8>(Old->pit_phase) : C.Pit;
+		}
 	}
 	for (uint32 I = 0; I < F.ClassCount; ++I)
 	{
@@ -2590,6 +2763,7 @@ void ARaceSpectatorGameMode::BuildDirectorInput(int64 FrameIdx, FDirectorInput& 
 	}
 	Out.Passes = DirPasses;
 	Out.Incidents = Incidents;
+	Out.bPreGreen = F.GreenTick == TNumericLimits<uint64>::Max() || F.SimTick < F.GreenTick;
 	Out.GreenT = FMath::Max(GreenT, 0.0);
 }
 
@@ -2808,7 +2982,7 @@ void ARaceSpectatorGameMode::UpdateDirector(float DeltaSeconds)
 		ShortestCutShot = FMath::Min(ShortestCutShot, Len);
 		LongestShot = FMath::Max(LongestShot, Len);
 	}
-	const bool bNewShot = !bHasAppliedShot || Now.StartT != AppliedShot.StartT || Now.Car != AppliedShot.Car
+	const bool bNewShot = In.bJumped || !bHasAppliedShot || Now.StartT != AppliedShot.StartT || Now.Car != AppliedShot.Car
 		|| Now.Kind != AppliedShot.Kind || Now.Cam != AppliedShot.Cam;
 	if (bNewShot)
 	{
@@ -2816,8 +2990,21 @@ void ARaceSpectatorGameMode::UpdateDirector(float DeltaSeconds)
 			PlaySeconds, CamKindName(Now.Kind), Now.Car, Now.Cam, *Now.Reason, bCut && Director->LastCutCounted() ? 1 : 0,
 			bHasAppliedShot ? Now.StartT - AppliedShot.StartT : 0.0, *Now.Story, Now.Score, Now.bWide ? 1 : 0, Now.Car2, Now.bUrgent ? 1 : 0);
 	}
+	if (bPhysicalBroadcast && (Now.BroadcastFocus != Before.BroadcastFocus || Now.FocusRival != Before.FocusRival
+		|| Now.FocusCar != Before.FocusCar || bNewShot))
+		UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP broadcast t=%.2f phase=%d lens=%d car=%d rival=%d cut=%d"),
+			PlaySeconds, int32(Now.BroadcastFocus), int32(Now.BroadcastRig), Now.FocusCar, Now.FocusRival, bNewShot ? 1 : 0);
 	AccumulateAir(In, bNewShot, bCut && Director->LastCutCounted());
 	AimCamera(DeltaSeconds, bNewShot);
+	if (!BroadcastReportPath.IsEmpty() && (PlaySeconds >= BroadcastReportNext || bNewShot ||
+		Now.BroadcastFocus != Before.BroadcastFocus || Now.FocusRival != Before.FocusRival))
+	{
+		BroadcastReportNext = PlaySeconds + .25;
+		BroadcastReportRows += FString::Printf(TEXT("%.3f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.2f,%.2f,%.2f,%.2f,%.2f\n"),
+			PlaySeconds, Now.Car, Now.Car2, Now.FocusCar, Now.FocusRival, int32(Now.BroadcastFocus),
+			int32(Now.BroadcastRig), Now.Cam, int32(bNewShot), int32(IsOnScreen(Now.Car)),
+			int32(Now.Car2 != INDEX_NONE && IsOnScreen(Now.Car2)), CamLoc.X, CamLoc.Y, CamLoc.Z, CamRot.Yaw, CamFocal);
+	}
 	AppliedShot = Now;
 	bHasAppliedShot = true;
 	FocusCar = Now.Car;
@@ -2854,12 +3041,82 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
 	FVector WantLoc = CamLoc;
 	FRotator WantRot = CamRot;
 	float WantFocal = CamFocal;
+	const bool bPhysicalRig = Shot.BroadcastRig != EBroadcastRig::Traditional &&
+		Shot.Kind == ECamKind::Trackside && !bInspect && !bCockpit;
 	switch (Shot.Kind)
 	{
 	case ECamKind::Trackside:
 	{
 		const int32 Rig = RigLoc.IsValidIndex(Shot.Cam) ? Shot.Cam : 0;
 		WantLoc = RigLoc.IsValidIndex(Rig) ? RigLoc[Rig] : CarLoc + FVector(0, 0, 2000);
+		if (bPhysicalRig)
+		{
+			const bool bGrid = Shot.BroadcastRig == EBroadcastRig::Grid;
+			const bool bLow = Shot.BroadcastRig == EBroadcastRig::LowFixed;
+			const bool bPit = Shot.BroadcastRig == EBroadcastRig::PitObservation;
+			if (bSnap)
+			{
+				if (bLow && LowRigLoc.IsValidIndex(Rig)) WantLoc = LowRigLoc[Rig];
+				if (bGrid)
+				{
+					const int64 Idx = ShownFrame();
+					const auto* Status = Idx >= 0 ? FindStatus(Recording->Get(Idx), Shot.Car) : nullptr;
+					if (Status) WantLoc = Track.ToUe(Status->s + 11., -23., 15.);
+				}
+				if (bPit)
+				{
+					// Tripod on the garage side of the pit lane (outside the service apron).
+					// Position is fixed at the cut, not attached to or following the car.
+					const int64 Idx = ShownFrame();
+					if (Idx >= 0)
+					{
+						const auto* Status = FindStatus(Recording->Get(Idx), Shot.Car);
+						if (Status && Status->pit_phase != SIM_PIT_RACING)
+						{
+							const double PitS = FMath::RoundToDouble(Status->s / 55.) * 55. + 28.;
+							WantLoc = Track.ToUe(PitS, Status->t >= 0. ? 25.8 : -25.8, 5.1);
+						}
+					}
+				}
+				if (bVenueSight)
+				{
+					double Lift = VenueScene.RequiredLift(WantLoc, CarLoc + FVector(0,0,62.0));
+					if (bTwo) Lift = FMath::Max(Lift, VenueScene.RequiredLift(WantLoc,
+						CarTransforms[Shot.Car2].GetLocation() + FVector(0,0,62.0)));
+					WantLoc.Z += FMath::Clamp(Lift, 0., 1650.);
+				}
+				BroadcastEye = WantLoc;
+			}
+			CamLoc = BroadcastEye;
+			const FVector Lead = FlatFwd * (bPit ? 120. : bTwo ? 175. : bLow ? 570. : 270.);
+			const FVector Aim = AimLoc + Lead + FVector(0.,0., bLow ? 76. : 91.);
+			const FRotator Target = (Aim - CamLoc).Rotation();
+			const double DistM = FVector::Dist(Aim, CamLoc) / 100.;
+			const double Span = bTwo ? FVector::Dist(CarLoc, CarTransforms[Shot.Car2].GetLocation()) / 100. : 0.;
+			const double Width = FMath::Max(Span + 13.0, bGrid ? 54. : bLow ? 34.0 : bPit ? 23.0 : 16.5);
+			const float Lens = FMath::Clamp(static_cast<float>(23.76 * DistM / Width), bLow ? 15.f : 16.f,
+				bLow ? 145.f : bPit ? 105.f : 400.f);
+			if (bSnap)
+			{
+				BroadcastAim = Target;
+				BroadcastStartFocal = Lens;
+				CamRot = Target;
+				CamFocal = Lens;
+			}
+			else
+			{
+				const double PanThreshold = bGrid ? 1.6 : bLow ? FMath::RadiansToDegrees(FMath::Atan(6.7 / CamFocal)) * .55 :
+					bPit ? 2.2 : 0.38;
+				const FRotator D = (Target - CamRot).GetNormalized();
+				if (FMath::Abs(D.Yaw) > PanThreshold || FMath::Abs(D.Pitch) > PanThreshold)
+					BroadcastAim = Target;
+				CamRot = FMath::RInterpTo(CamRot, BroadcastAim, Dt, bLow ? 4.8f : bPit ? 4.0f : 7.5f);
+				const float LensTarget = bGrid ? BroadcastStartFocal : bLow ? FMath::Min(BroadcastStartFocal, Lens) : Lens;
+				// Opening the frame for a closing pair is quicker than tightening it.
+				CamFocal = FMath::FInterpTo(CamFocal, LensTarget, Dt, LensTarget < CamFocal ? 6.f : 1.65f);
+			}
+			break;
+		}
 		// Lead room: aim a little ahead of the car so it sits in the trailing part of the frame, as a
 		// camera operator frames a moving subject (not for two-car battle shots, which centre the pair).
 		const FVector Lead = bTwo ? FVector::ZeroVector : FlatFwd * (FrameW * 100.0 * 0.07);
@@ -2901,7 +3158,7 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
 		CamRot = (Target - CamLoc).Rotation();
 		CamFocal = 50.f;
 	}
-    if (bVenueSight)
+    if (bVenueSight && !bPhysicalRig)
     {
         VenueBaseEye = CamLoc;
         bVenueBaseEye = true;
@@ -3000,6 +3257,8 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
             {TEXT("cornersign"), 1432.0,-2.0,2.6,1468.0,-12.0,30.f},
             {TEXT("pitcrew"), 3858.0,3.0,3.2,3892.0,22.0,28.f},
             {TEXT("garage-low"), 3887.0,20.0,1.5,3895.0,33.0,24.f},
+            {TEXT("acoustic-canopy"), 3885.0,30.0,1.8,3895.0,20.0,25.f},
+            {TEXT("acoustic-fence"), 1080.0,-28.0,1.70,1090.0,-3.0,26.f},
             {TEXT("garage-overview"), 3862.0,8.0,21.0,3895.0,26.0,23.f},
             {TEXT("marshal"), 555.0,-6.0,2.6,598.0,-23.0,30.f},
             {TEXT("tyrerun1"), 1462.0,-5.0,3.0,1520.0,-20.0,30.f},
@@ -3026,13 +3285,22 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
                 break;
             }
     }
+    bool bMirror=false;
+    CabinMotionNow=FVector::ZeroVector;
+    CabinMotionAngle=FRotator::ZeroRotator;
     if (bCockpit)
     {
         FVector Eye,Target;
         if(GT3Cockpit.View(Shot.Car,Eye,Target))
         {
-            CamLoc=Car.TransformPosition(Eye);
-            FRotator LocalLook=(Target-Eye).Rotation();
+            bMirror=!bInspect && !SettingsPanel && VenueOverview.IsEmpty();
+            if(Recording && CabinMotionStrength>.001f)
+            {
+                CabinMotionNow=GT3Cockpit.PassengerMotion(*Recording,PlaySeconds,Shot.Car,CabinMotionAngle)*CabinMotionStrength;
+                CabinMotionAngle=CabinMotionAngle*CabinMotionStrength;
+            }
+            CamLoc=Car.TransformPosition(Eye+CabinMotionNow);
+            FRotator LocalLook=(Target-Eye).Rotation()+CabinMotionAngle;
             LocalLook.Yaw=FMath::UnwindDegrees(LocalLook.Yaw+CabinYaw);
             LocalLook.Pitch=FMath::Clamp(LocalLook.Pitch+CabinPitch,-68.,63.);
             CamRot=Car.TransformRotation(LocalLook.Quaternion()).Rotator();
@@ -3220,6 +3488,12 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
 	{
 		Cine->CurrentFocalLength = CamFocal;
         // Only the near cabin needs this; preserve the distance-camera projection.
+        if(bMirror && Recording)
+        {
+            const double Horizontal=FMath::RadiansToDegrees(2.*FMath::Atan(Cine->Filmback.SensorWidth/(2.*CamFocal)));
+            GT3RearView.Update(GetWorld(),Shot.Car,CarTransforms,CarActors,GT3Cockpit.MirrorAnchor(Shot.Car),CamLoc,ApplyRot,Horizontal,ShownFrame(),bSnap);
+        }
+        else GT3RearView.Hide();
         Cine->bOverride_CustomNearClippingPlane=CabinCameraCar!=INDEX_NONE;
         if(Cine->bOverride_CustomNearClippingPlane) Cine->SetCustomNearClippingPlane(3.f);
         // A fixed camera shadow curve preserves definition in black trim without
@@ -3314,7 +3588,7 @@ void ARaceSpectatorGameMode::SetCockpitLook(bool bEnabled)
     bCockpit=bEnabled;
     HudModel->bCockpitLook=bEnabled;
     ResetCockpitLook();
-    SetCockpitMouseCapture(bEnabled && !HudModel->bShowHelp);
+    SetCockpitMouseCapture(bEnabled && !HudModel->bShowHelp && !SettingsPanel && !CabinPlaybackOverride.Get(false));
 }
 void ARaceSpectatorGameMode::CabinMouseX(float)
 {
@@ -3352,9 +3626,26 @@ void ARaceSpectatorGameMode::SetCockpitMouseCapture(bool bCapture)
         }
     }
 }
-void ARaceSpectatorGameMode::ToggleCockpitMouseCapture()
+bool ARaceSpectatorGameMode::PlaybackBarVisible() const
 {
-    if(bCockpit && !HudModel->bShowHelp) SetCockpitMouseCapture(!bCockpitMouseCaptured);
+    if (!bCockpit || bInspect || !VenueOverview.IsEmpty()) { return bShowPlayback; }
+    return CabinPlaybackOverride.Get(!bCockpitMouseCaptured);
+}
+
+void ARaceSpectatorGameMode::TogglePlaybackBar()
+{
+    if (StartMenu || SettingsPanel) { return; }
+    const bool bShow = !PlaybackBarVisible();
+    if (bCockpit && !bInspect && VenueOverview.IsEmpty())
+    {
+        CabinPlaybackOverride = bShow;
+        SetCockpitMouseCapture(!bShow && !HudModel->bShowHelp);
+    }
+    else
+    {
+        bShowPlayback = bShow;
+    }
+    HudModel->bShowControls = bShow;
 }
 void ARaceSpectatorGameMode::HandleEscape()
 {
@@ -3502,13 +3793,18 @@ void ARaceSpectatorGameMode::CycleDisplayResolution()
 
 void ARaceSpectatorGameMode::ToggleBoard()
 {
-	HudModel->bShowBoard = !HudModel->bShowBoard;
+    bool& Preference = bCockpit && !bInspect && VenueOverview.IsEmpty() ? bBoardCockpit : bBoardOutside;
+    Preference = !Preference;
+    HudModel->bShowBoard = Preference;
 }
 
 void ARaceSpectatorGameMode::ToggleHelp()
 {
 	HudModel->bShowHelp = !HudModel->bShowHelp;
     if(HudModel->bShowHelp) SetCockpitMouseCapture(false);
+    else if (bCockpit && !bInspect && VenueOverview.IsEmpty() && !SettingsPanel
+        && CabinPlaybackOverride.IsSet() && !CabinPlaybackOverride.GetValue())
+        SetCockpitMouseCapture(true);
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP op help=%d"), HudModel->bShowHelp ? 1 : 0);
 }
 

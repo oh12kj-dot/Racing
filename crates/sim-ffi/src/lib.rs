@@ -878,6 +878,84 @@ pub mod ffi {
     pub struct SimRace {
         inner: sim_session::RaceSession,
     }
+    /// Solver-sampled surface contact and tyre use, visual telemetry only.
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct SimWheelSurface {
+        /// Contact point in simulation world metres. Valid only for a loaded wheel.
+        pub point: [f32; 3],
+        /// Surface normal in simulation coordinates. Valid only for a loaded wheel.
+        pub normal: [f32; 3],
+        /// Actual tyre load in Newtons.
+        pub load: f32,
+        /// Absolute combined tyre slip proxy: longitudinal ratio or lateral angle.
+        pub slip: f32,
+        /// 0 none, 1 asphalt, 2 kerb, 3 grass, 4 gravel, 5 pit tarmac.
+        pub surface: u32,
+    }
+
+    /// Actual solver contact and wheel contact for one vehicle.
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct SimRaceSurface {
+        /// FL, FR, RL, RR order, same as the wheel pose API.
+        pub wheel: [SimWheelSurface; 4],
+        /// Strongest actual car/car contact normal force, Newtons (zero means none).
+        pub contact_n: f32,
+        /// Point where that force was applied, in the simulation world frame.
+        pub contact_point: [f32; 3],
+    }
+
+    /// Read-only presentation inputs from the last solver step (no new probes).
+    ///
+    /// # Safety
+    /// Valid race pointer during read; out must have room for cap records.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_surfaces(
+        race: *const SimRace, out: *mut SimRaceSurface, cap: u32, written: *mut u32,
+    ) -> i32 {
+        if race.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_HANDLE;
+        }
+        let world = unsafe { &*race }.inner.world();
+        let n = world.vehicles().len().min(cap as usize);
+        if out.is_null() || written.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_OUTPUT;
+        }
+        let vec = |p: sim_math::Vec3| [p.x as f32, p.y as f32, p.z as f32];
+        for (i, entry) in world.vehicles().iter().take(n).enumerate() {
+            let v = &entry.vehicle;
+            let mut result = SimRaceSurface::default();
+            for w in sim_vehicle::WheelIndex::ALL {
+                let j = w as usize;
+                let st = &v.state().wheels[j];
+                if !st.grounded || st.load <= 0.0 { continue; }
+                let Some(hit) = v.last_wheel_ground(w) else { continue };
+                // Match the actual surface coefficients supplied by sim-core's
+                // probe, including overrides, not the chassis' center station.
+                let variants = [sim_track::SurfaceKind::Asphalt, sim_track::SurfaceKind::Kerb,
+                    sim_track::SurfaceKind::Grass, sim_track::SurfaceKind::Gravel,
+                    sim_track::SurfaceKind::PitLane];
+                let surface = variants.iter().position(|kind| {
+                    (kind.properties().rolling_resistance - hit.rolling_resistance).abs() < 1e-8
+                }).map_or(0, |k| 1 + k as u32);
+                result.wheel[j] = SimWheelSurface {
+                    point: vec(hit.point), normal: vec(hit.normal), load: st.load as f32,
+                    slip: st.slip_ratio.abs().max(st.slip_angle.abs()) as f32, surface,
+                };
+            }
+            if let Some(w) = world.last_vehicle_contact(sim_core::VehicleId(i)) {
+                result.contact_n = w.force.length() as f32;
+                result.contact_point = vec(w.point);
+            }
+            unsafe { std::ptr::write(out.add(i), result) };
+        }
+        unsafe { std::ptr::write(written, n as u32) };
+        SIM_OK
+    }
+
     #[cfg(test)]
     impl SimRace {
         pub(super) fn test_step_pool(&mut self) {

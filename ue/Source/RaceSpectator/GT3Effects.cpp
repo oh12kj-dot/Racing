@@ -58,6 +58,7 @@ bool FGT3Effects::IsBrake(const FSimRecording& Recording,int64 Frame,int32 Car)
 void FGT3Effects::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors)
 {
     if (!World || FParse::Param(FCommandLine::Get(),TEXT("SimAppNoGT3Effects"))) { return; }
+    SurfaceWear.Bind(World,Actors);
     UMaterialInterface* Lamp=LoadObject<UMaterialInterface>(nullptr,
         TEXT("/Game/Spike/CarEffects/M_GT3TailLens.M_GT3TailLens"));
     UMaterialInterface* Heat=FParse::Param(FCommandLine::Get(),TEXT("SimAppNoGT3Heat")) ? nullptr :
@@ -135,6 +136,7 @@ void FGT3Effects::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
 void FGT3Effects::ApplyLamps(const FSimRecording& Recording,int64 Frame)
 {
     if (Frame==LastFrame) { return; }
+    SurfaceWear.Apply(Recording,Frame);
     LastFrame=Frame;
     const FSimFrame& K=Recording.Get(Frame);
     bool bMovingBrake=false;
@@ -156,6 +158,7 @@ void FGT3Effects::ApplyLamps(const FSimRecording& Recording,int64 Frame)
 
 void FGT3Effects::UpdateHeat(const FSimRecording& Recording,int64 Frame,double Seconds,const TArray<FTransform>& Cars,const FVector& Eye)
 {
+    SurfaceWear.UpdateEye(Eye);
     const FSimFrame& K=Recording.Get(Frame);
     int32 Visible=0, VisibleFlames=0;
     for(int32 C=0; C<Bindings.Num() && C<Cars.Num() && C<int32(K.CarCount); ++C)
@@ -232,6 +235,7 @@ void FGT3Effects::UpdateHeat(const FSimRecording& Recording,int64 Frame,double S
 
 void FGT3Effects::WriteReport(const FString& Path) const
 {
+    SurfaceWear.WriteReport(Path+TEXT(".surface"));
     if(Path.IsEmpty()) { return; }
     const FString Report=FString::Printf(TEXT(
         "lamp_cars=%d\nheat_cars=%d\noutlets=%d\nbrake_flips=%d\nmoving_brake_frames=%d\nheat_visible_frames=%d\nmax_heat_cards=%d\npedal_source=sim_race_pedals\nself_test=%d\nflame_cars=%d\nflame_cards=%d\nflame_visible_frames=%d\nmax_flame_cards=%d\nafterfire_self_test=%d\n"),

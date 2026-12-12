@@ -31,6 +31,12 @@ public:
     void Stop();
 private:
     struct FPatch { FVector P[4]; uint8 Kind; };
+    struct FAcousticWall { FVector A,B; double TopA,TopB; };
+    struct FPitAcousticBay { FVector Front, Along, Lateral; float HalfWidth=0.f; };
+    void SetupAcoustics(const FTrackGeometry& Track,const FString& Assets);
+    void RefreshAcousticWalls(const FVector& Ear);
+    float PitRoomWeight(const FVector& Ear) const;
+    float BarrierWeight(const FVector& Ear,const FVector& Source) const;
     struct FVoice
     {
         float Amp=0., PanL=.7071f, PanR=.7071f, Phase=0., Rev=0., GearPhase=0., GearAmp=0.;
@@ -40,7 +46,8 @@ private:
         float TCabinMix=0., CabinEnvelope=0., Lift=0., ShiftPitch=0., DownAge=1.f, DownStrength=0., DownPhase=0.;
         float Pop=0., PopSize=0., Shift=0., Kerb=0., Gravel=0., Slip=0.;
         float KerbOut=0., GravelOut=0., SlipOut=0.;
-        float TAmp=0., TPan=0., TRpm=0., TDop=1., TLoad=0., TRear=0., TCabin=0., TSpeed=0., TGear=0., TRange=0.;
+        float Fence=0., TFence=0.,
+              TAmp=0., TPan=0., TRpm=0., TDop=1., TLoad=0., TRear=0., TCabin=0., TSpeed=0., TGear=0., TRange=0.;
     };
     float UserVolumes[static_cast<int32>(ERaceAudioBus::Count)]={1.f,1.f,1.f,1.f};
     float SceneGain=1.f, TargetSceneGain=1.f;
@@ -76,6 +83,13 @@ private:
     const FTrackGeometry* Geometry=nullptr;
     TMap<FIntPoint,TArray<int32>> Cells;
     TArray<FPatch> Patches;
+    TArray<FAcousticWall> AcousticWalls;
+    TArray<FPitAcousticBay> AcousticBays;
+    TArray<int32> LocalWalls;
+    FVector WallQueryAt=FVector::ZeroVector;
+    bool bHaveWallQuery=false,bReferenceAcoustics=false;
+    float HeardRoom=0.f, TargetRoom=0.f;
+    int32 CutFade=0, CutCount=0, PitRoomBlocks=0, FenceBlocks=0, GridRevBlocks=0;
     TWeakObjectPtr<UAudioComponent> Component;
     TWeakObjectPtr<USoundWaveProcedural> Stream;
     TArray<float> Sine, Soft[5][3], Hard[5][3], PA[2], EngineTexture[5];
@@ -101,8 +115,8 @@ private:
     int64 RadioSamples=0, CommentarySamples=0;
     float SpeechDuck=0.f, BroadcastBedPower=0.f;
     bool bRadioEnabled=true, bCommentaryEnabled=true;
-    static constexpr int32 ReflectionSize=2048;
-    float RefL[ReflectionSize]={}, RefR[ReflectionSize]={};
+    static constexpr int32 ReflectionSize=8192;
+    TArray<float> RefL, RefR; // delay buffers stay off the game-mode inline property layout
     int32 RefAt=0, Solo=-1, StyleCounts[5]={}, StyleBlocks[5]={}, StyleShifts[5]={};
     TArray<int16> Block, Capture;
     FString CapturePath, Trace;

@@ -12,8 +12,9 @@
 class FRaceDirectorV1 : public IRaceDirector
 {
 public:
-	enum class EStory : uint8 { Pass, Battle, Pack, Incident, Leader, Pit };
+	enum class EStory : uint8 { Pass, Battle, Pack, Incident, Leader, Pit, Grid };
 
+	explicit FRaceDirectorV1(bool bInPhysicalBroadcast = true) : bPhysicalBroadcast(bInPhysicalBroadcast) {}
 	struct FCandidate
 	{
 		EStory Kind = EStory::Leader;
@@ -27,6 +28,9 @@ public:
 		bool bWide = false;
 		double Gap = NAN;         // battle gap [s] (onboard only under 0.8 s)
 		FString Reason;
+		EBroadcastFocus Focus = EBroadcastFocus::None;
+		int32 PitSubject = INDEX_NONE;
+		int32 PitRival = INDEX_NONE;
 	};
 
 	// Cut rules (contract §2).
@@ -62,6 +66,14 @@ private:
 	void MarkServed(const FDirectorInput& In);
 	void ResetMemory();
 
+	bool bPhysicalBroadcast = true;
+	void TrackPitRivals(const FDirectorInput& In);
+	int32 FindRecordedRival(const FDirectorInput& In, int32 Car, double MaxDistance) const;
+	void UpdateFocus(const FCandidate& C);
+	double BattleLastActiveT = -1e9;
+	int32 PitLastRivalCar = INDEX_NONE;
+	TArray<int32, TInlineAllocator<24>> PitRivals;
+	TArray<uint8, TInlineAllocator<24>> PitPrevious;
 	FRaceDirector Rigs; // rig picking shared with v0 (its decision logic is not used)
 	FShot Current;
 	FShot Prev;

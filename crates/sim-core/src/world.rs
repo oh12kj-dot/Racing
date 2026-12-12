@@ -259,6 +259,7 @@ pub struct World {
     wake_trail: bool,
     /// 直近 tick で各車へ実際に渡した `AeroWake`。`vehicles` と並行。読み出し専用。
     last_aero_wakes: Vec<sim_vehicle::AeroWake>,
+    last_vehicle_contact: Vec<Option<sim_vehicle::ContactWrench>>,
     /// Avoidance（緊急回避の横移動。ADR-0011 §4）を許すか。**既定 `true`**（回避既定有効化の
     /// 裁定・2026-09-27: 回避無効では、停止したハザードの後ろで後続が立ち往生する）。`false`
     /// は回帰試験・比較用のスイッチで、`set_traffic_avoidance_enabled(false)` で明示的に
@@ -391,6 +392,11 @@ impl World {
     pub fn last_tick_inputs(&self) -> &[ControlInput] {
         &self.input_buf
     }
+    /// Strongest observed car-to-car solver contact for the last physics tick.
+    pub fn last_vehicle_contact(&self, id: VehicleId) -> Option<sim_vehicle::ContactWrench> {
+        self.last_vehicle_contact.get(id.0).copied().flatten()
+    }
+
     /// Read-only sample of the same car-to-car penalty contact used by physics.
     /// Intended for offline diagnostics, not the simulation hot path.
     #[doc(hidden)]
@@ -437,6 +443,7 @@ impl World {
             wake_drag_reduction: crate::wake::DRAG_REDUCTION_MAX,
             wake_trail: false,
             last_aero_wakes: Vec::new(),
+            last_vehicle_contact: Vec::new(),
             traffic_avoidance_enabled: true,
             attack_options: AttackOptions::default(),
             dive_limit_errors: Vec::new(),
@@ -1659,6 +1666,7 @@ impl World {
             wake_drag_reduction,
             wake_trail,
             last_aero_wakes,
+            last_vehicle_contact,
             tick,
             withdrawn,
             step_pool,
@@ -1676,6 +1684,13 @@ impl World {
         let external_forces = crate::prof::time(crate::prof::Slot::Contact, || {
             crate::contact::compute_external_forces(track, vehicles, withdrawn)
         });
+        last_vehicle_contact.resize(vehicles.len(), None);
+        for (latest, contacts) in last_vehicle_contact.iter_mut().zip(&external_forces) {
+            *latest = contacts.iter().copied().max_by(|a,b| {
+                a.force.length_squared().total_cmp(&b.force.length_squared())
+            });
+        }
+
 
         // 空力ウェイク（TASK-4-6）。接触外力と同じく tick 先頭のスナップショットから
         // 全車ぶんを一括計算し、車ループ内で逐次更新しない（決定性・処理順非依存）。

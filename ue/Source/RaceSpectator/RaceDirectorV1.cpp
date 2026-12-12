@@ -11,12 +11,36 @@ namespace
 	}
 
 	bool Within(double T, double A, double B) { return T >= A && T <= B; }
+	bool Racing(const FDirectorTraffic& C) { return C.bRunning && C.Pit == SIM_PIT_RACING; }
+	bool PitCycle(uint8 P) { return P >= SIM_PIT_BOXING && P <= SIM_PIT_RELEASED; }
+	bool BattleFocus(EBroadcastFocus F)
+	{
+		return F == EBroadcastFocus::Closing || F == EBroadcastFocus::SideBySide || F == EBroadcastFocus::Settling;
+	}
+	bool SamePair(int32 A, int32 B, int32 C, int32 D)
+	{
+		return B != INDEX_NONE && ((A == C && B == D) || (A == D && B == C));
+	}
 }
 
 TArray<FRaceDirectorV1::FCandidate> FRaceDirectorV1::BuildCandidates(const FDirectorInput& In) const
 {
 	const double T = In.T;
+	const bool bLive = bPhysicalBroadcast && !In.Traffic.IsEmpty();
 	TArray<FCandidate> Out;
+	if (bLive && In.bPreGreen && !In.Order.IsEmpty())
+	{
+		FCandidate C;
+		C.Kind = EStory::Grid;
+		C.Story = TEXT("grid");
+		C.Car = In.Order[FMath::Min(6, In.Order.Num() - 1)];
+		C.Car2 = In.Order[0];
+		C.bWide = true;
+		C.Base = 95.;
+		C.Reason = TEXT("grid before green flag");
+		Out.Add(MoveTemp(C));
+		return Out;
+	}
 	auto Running = [&In](int32 Pos) { return In.RunningByPos.IsValidIndex(Pos) && In.RunningByPos[Pos]; };
 
 	// Passes: the swap window (-4 s .. +2 s around the swap), its preview (-6 .. -4 s), the done
@@ -24,6 +48,7 @@ TArray<FRaceDirectorV1::FCandidate> FRaceDirectorV1::BuildCandidates(const FDire
 	for (int32 I = 0; I < In.Passes.Num(); ++I)
 	{
 		const FDirectorPass& P = In.Passes[I];
+		if (bLive && T < P.SwapT) { continue; } // do not preview a future result
 		const uint8 Bits = Served.IsValidIndex(I) ? Served[I] : 0;
 		const bool bSwap = Within(T, P.SwapT - 4.0, P.SwapT + 2.0);
 		const bool bDone = Within(T, P.DoneT - 2.0, P.DoneT + 2.0);
@@ -34,6 +59,7 @@ TArray<FRaceDirectorV1::FCandidate> FRaceDirectorV1::BuildCandidates(const FDire
 		C.Car2 = P.Opp;
 		C.bNoFatigue = bSwap || bDone;
 		C.bSwapWindow = bSwap;
+		if (bLive && FMath::Abs(T - P.SwapT) <= 4.0) C.Focus = EBroadcastFocus::Settling;
 		if (bSwap && !(Bits & 1)) { C.Base = 70.0; C.bUrgent = true; }
 		else if (bDone && !(Bits & 2)) { C.Base = 65.0; C.bUrgent = true; }
 		else if (Within(T, P.SwapT - 6.0, P.SwapT - 4.0)) { C.Base = 30.0 + 40.0 * (T - (P.SwapT - 6.0)) / 2.0; }
@@ -47,27 +73,61 @@ TArray<FRaceDirectorV1::FCandidate> FRaceDirectorV1::BuildCandidates(const FDire
 	TSet<int32> BattleFronts;
 	for (int32 Pos = 1; Pos < In.Order.Num(); ++Pos)
 	{
-		const double G = In.IntervalByPos.IsValidIndex(Pos) ? In.IntervalByPos[Pos] : NAN;
+		double G = In.IntervalByPos.IsValidIndex(Pos) ? In.IntervalByPos[Pos] : NAN;
+		if (bLive && !FMath::IsFinite(G))
+		{
+			const auto& A = In.Traffic[In.Order[Pos]];
+			const auto& B = In.Traffic[In.Order[Pos - 1]];
+			// Timing loops can still be empty near race start; this exists only for
+			// shot scoring, never as a displayed or announced official gap.
+			if (Racing(A) && Racing(B) && A.SpeedMps > 9. && B.SpeedMps > 9.)
+				G = FMath::Abs(A.ProgressM - B.ProgressM) / FMath::Max(A.SpeedMps, B.SpeedMps);
+		}
 		if (!FMath::IsFinite(G) || G >= 2.0 || !Running(Pos) || !Running(Pos - 1))
 		{
 			continue;
 		}
 		const double Ago = In.IntervalAgoByPos.IsValidIndex(Pos) ? In.IntervalAgoByPos[Pos] : NAN;
 		const double R = FMath::IsFinite(Ago) ? (Ago - G) / 5.0 : 0.0;
-		const double Base = PosWeight(Pos + 1)
+		double Base = PosWeight(Pos + 1)
 			* (40.0 * FMath::Clamp((1.5 - G) / 1.2, 0.0, 1.0) + 25.0 * FMath::Clamp(R / 0.10, 0.0, 1.0));
-		if (Base <= 0.0)
+		EBroadcastFocus Focus = EBroadcastFocus::None;
+		if (bLive)
 		{
-			continue;
+			const auto& A = In.Traffic[In.Order[Pos]];
+			const auto& B = In.Traffic[In.Order[Pos - 1]];
+			if (!Racing(A) || !Racing(B)) continue;
+			const double Ds = FMath::Abs(A.ProgressM - B.ProgressM);
+			const double Dy = FMath::Abs(A.LateralM - B.LateralM);
+			const double Closing = A.SpeedMps - B.SpeedMps;
+			if (T > In.GreenT + 1.5 && A.SpeedMps > 9. && B.SpeedMps > 9. &&
+				FMath::Abs(A.LateralM) < 10. && FMath::Abs(B.LateralM) < 10.)
+			{
+				if (Ds < 5.0 && Dy > 1.55 && Dy < 7.0)
+				{
+					Focus = EBroadcastFocus::SideBySide;
+					Base = 74. + 8. * PosWeight(Pos + 1) - Ds;
+				}
+				else if (Ds > 5.0 && Ds < 34.0 && G < 1.15 && (Closing > 1.8 || (R > .036 && Ds < 25.)))
+				{
+					Focus = EBroadcastFocus::Closing;
+					Base = FMath::Max(Base, 53. + 10. * PosWeight(Pos + 1) - .20 * Ds + FMath::Min(5., Closing));
+				}
+			}
 		}
+		if (Base <= 0.0) continue;
 		FCandidate C;
 		C.Kind = EStory::Battle;
+		C.Focus = Focus;
+		C.bUrgent = Focus == EBroadcastFocus::SideBySide;
+		C.bNoFatigue = Focus != EBroadcastFocus::None;
 		C.Car = In.Order[Pos];
 		C.Car2 = In.Order[Pos - 1];
-		C.Story = FString::Printf(TEXT("battle:%d-%d"), C.Car2, C.Car);
+		C.Story = bLive ? FString::Printf(TEXT("battle:%d-%d"), FMath::Min(C.Car, C.Car2), FMath::Max(C.Car, C.Car2))
+			: FString::Printf(TEXT("battle:%d-%d"), C.Car2, C.Car);
 		C.Base = Base;
 		C.Gap = G;
-		C.Reason = FString::Printf(TEXT("battle p%d gap=%.2f close=%.3f"), Pos + 1, G, R);
+		C.Reason = FString::Printf(TEXT("battle p%d gap=%.2f close=%.3f phase=%d"), Pos + 1, G, R, int32(Focus));
 		BattleFronts.Add(C.Car2);
 		Out.Add(C);
 	}
@@ -146,7 +206,50 @@ TArray<FRaceDirectorV1::FCandidate> FRaceDirectorV1::BuildCandidates(const FDire
 		Out.Add(C);
 	}
 
-	// Pit stops.
+	// A recorded in/out sequence, not a stop inferred from a slow main-track car.
+	if (bLive)
+	{
+		for (int32 Pos = 0; Pos < In.Order.Num(); ++Pos)
+		{
+			const int32 Id = In.Order[Pos];
+			const auto& A = In.Traffic[Id];
+			const bool bRejoined = Racing(A) && PitCycle(A.PitAgo);
+			// BOXING is the call from the team, before the physical pit lane. RELEASED is
+			// leaving the box, not yet a merge back on track.
+			if (!A.bRunning || !(A.Pit == SIM_PIT_IN_LANE || A.Pit == SIM_PIT_STATIONARY ||
+				A.Pit == SIM_PIT_RELEASED || bRejoined)) continue;
+			int32 Rival = PitRivals.IsValidIndex(Id) ? PitRivals[Id] : INDEX_NONE;
+			if (!In.Traffic.IsValidIndex(Rival) || !Racing(In.Traffic[Rival])) Rival = INDEX_NONE;
+			if (bRejoined && Rival == INDEX_NONE) Rival = FindRecordedRival(In, Id, 75.);
+
+			FCandidate C;
+			C.Kind = EStory::Pit;
+			C.PitSubject = Id;
+			C.PitRival = Rival;
+			C.Car = Id;
+			C.Story = FString::Printf(TEXT("pit:%d"), Id);
+			const bool bOnPitStory = bHasShot && !In.bJumped && Current.Story == C.Story;
+			const double Age = bOnPitStory ? T - StoryStartT : 0.;
+			const bool bTrackCut = !bRejoined && A.Pit != SIM_PIT_RELEASED && Rival != INDEX_NONE &&
+				Age >= 4.0 && Age < 12.0;
+			if (bRejoined)
+			{
+				C.Focus = EBroadcastFocus::PitRejoin;
+				C.Car2 = bRejoined && In.Traffic.IsValidIndex(Rival) &&
+					FMath::Abs(A.ProgressM - In.Traffic[Rival].ProgressM) < 48. ? Rival : INDEX_NONE;
+			}
+			else if (A.Pit == SIM_PIT_RELEASED) C.Focus = EBroadcastFocus::PitExit;
+			else if (bTrackCut) { C.Focus = EBroadcastFocus::PitRival; C.Car = Rival; }
+			else C.Focus = A.Pit == SIM_PIT_STATIONARY ? EBroadcastFocus::PitBox : EBroadcastFocus::PitEntry;
+			C.Base = (bOnPitStory ? 48. : 42.) + 13. * PosWeight(Pos + 1);
+			if (C.Focus == EBroadcastFocus::PitRejoin) C.Base += bOnPitStory ? 23. : 16.;
+			if (Id == PitLastRivalCar && !bRejoined && !bOnPitStory) C.Base -= 10.;
+			C.Reason = FString::Printf(TEXT("pit car=%d rival=%d phase=%d"), Id, Rival, int32(C.Focus));
+			Out.Add(MoveTemp(C));
+		}
+		return Out;
+	}
+	// Legacy pit selection for deterministic A/B.
 	for (int32 Pos = 0; Pos < In.Order.Num(); ++Pos)
 	{
 		const uint8 Ph = In.PitPhaseByPos.IsValidIndex(Pos) ? In.PitPhaseByPos[Pos] : 0;
@@ -214,11 +317,13 @@ ECamKind FRaceDirectorV1::KindFor(const FCandidate& C, bool bSameStory, double T
 	switch (C.Kind)
 	{
 	case EStory::Pass:
+		if (BattleFocus(C.Focus)) return ECamKind::Trackside;
 		K = C.bSwapWindow || N == 0 ? ECamKind::Trackside
 			: (Current.Kind == ECamKind::Trackside ? ECamKind::Chase : ECamKind::Trackside);
 		break;
 	case EStory::Battle:
 	{
+		if (BattleFocus(C.Focus)) return ECamKind::Trackside;
 		static const ECamKind Cycle[] = {ECamKind::Trackside, ECamKind::Chase, ECamKind::Onboard, ECamKind::Trackside};
 		K = Cycle[N % 4];
 		if (K == ECamKind::Onboard && !(bOnboardOk && FMath::IsFinite(C.Gap) && C.Gap < 0.8))
@@ -236,7 +341,10 @@ ECamKind FRaceDirectorV1::KindFor(const FCandidate& C, bool bSameStory, double T
 	case EStory::Leader:
 		K = N % 3 == 0 ? ECamKind::Trackside : N % 3 == 1 ? ECamKind::Chase : (bOnboardOk ? ECamKind::Onboard : ECamKind::Trackside);
 		break;
+	case EStory::Grid:
+		return ECamKind::Trackside;
 	case EStory::Pit:
+		if (C.Focus != EBroadcastFocus::None) return ECamKind::Trackside;
 		K = ECamKind::Chase;
 		break;
 	}
@@ -291,7 +399,19 @@ void FRaceDirectorV1::Cut(const FDirectorInput& In, const FCandidate& C, double 
 	Current.bSwapWindow = C.bSwapWindow;
 	Current.Reason = C.Reason;
 	Current.StartT = T;
+	BattleLastActiveT = BattleFocus(C.Focus) ? T : -1e9;
 	Current.Priority = C.Kind == EStory::Pass ? (C.bUrgent ? 4 : 3) : C.Kind == EStory::Leader ? 1 : 2;
+	UpdateFocus(C);
+	Current.BroadcastRig = EBroadcastRig::Traditional;
+	if (bPhysicalBroadcast && !In.Traffic.IsEmpty() && Kind == ECamKind::Trackside)
+	{
+		if (C.Kind == EStory::Grid) Current.BroadcastRig = EBroadcastRig::Grid;
+		else if (C.Kind == EStory::Pit && C.Focus != EBroadcastFocus::PitRival)
+			Current.BroadcastRig = EBroadcastRig::PitObservation;
+		else if (C.Kind == EStory::Pack || C.Kind == EStory::Incident)
+			Current.BroadcastRig = EBroadcastRig::LowFixed;
+		else Current.BroadcastRig = EBroadcastRig::LongLens;
+	}
 	Current.Cam = Kind == ECamKind::Trackside && In.CarS.IsValidIndex(C.Car) ? Rigs.PickRig(In.CarS[C.Car]) : INDEX_NONE;
 	bHasShot = true;
 }
@@ -309,6 +429,53 @@ void FRaceDirectorV1::MarkServed(const FDirectorInput& In)
 	}
 }
 
+int32 FRaceDirectorV1::FindRecordedRival(const FDirectorInput& In, int32 Car, double MaxDistance) const
+{
+	if (!In.Traffic.IsValidIndex(Car)) return INDEX_NONE;
+	const auto& A = In.Traffic[Car];
+	int32 BestId = INDEX_NONE;
+	double BestCost = MaxDistance;
+	for (int32 Other = 0; Other < In.Traffic.Num(); ++Other)
+	{
+		const auto& B = In.Traffic[Other];
+		if (Other == Car || !Racing(B) || A.Position < 1 || B.Position < 1 ||
+			FMath::Abs(A.Position - B.Position) > 2) continue;
+		const double Cost = FMath::Abs(A.ProgressM - B.ProgressM) + 3. * FMath::Abs(A.Position - B.Position);
+		if (Cost < BestCost) { BestCost = Cost; BestId = Other; }
+	}
+	return BestId;
+}
+
+void FRaceDirectorV1::TrackPitRivals(const FDirectorInput& In)
+{
+	const int32 N = In.Traffic.Num();
+	if (PitRivals.Num() != N) PitRivals.Init(INDEX_NONE, N);
+	if (PitPrevious.Num() != N) PitPrevious.Init(SIM_PIT_RACING, N);
+	for (int32 Car = 0; Car < N; ++Car)
+	{
+		const auto& C = In.Traffic[Car];
+		if (PitCycle(C.Pit) && !PitCycle(PitPrevious[Car]))
+		{
+			// Only bind a qualifying nearby racing car at the actual entry, not a car
+			// that happens to drive by the pit straight during the service.
+			const bool bEntryKnown = C.Pit == SIM_PIT_BOXING ||
+				(C.Pit == SIM_PIT_IN_LANE && !PitCycle(C.PitAgo));
+			PitRivals[Car] = bEntryKnown ? FindRecordedRival(In, Car, 135.) : INDEX_NONE;
+		}
+		else if (!PitCycle(C.Pit) && !PitCycle(C.PitAgo)) PitRivals[Car] = INDEX_NONE;
+		PitPrevious[Car] = C.Pit;
+	}
+}
+
+void FRaceDirectorV1::UpdateFocus(const FCandidate& C)
+{
+	Current.BroadcastFocus = C.Focus;
+	Current.FocusCar = C.Focus == EBroadcastFocus::None ? INDEX_NONE :
+		C.PitSubject != INDEX_NONE ? C.PitSubject : C.Car;
+	Current.FocusRival = C.Focus == EBroadcastFocus::None ? INDEX_NONE :
+		C.PitSubject != INDEX_NONE ? C.PitRival : C.Car2;
+}
+
 void FRaceDirectorV1::ResetMemory()
 {
 	StoryEndT.Reset();
@@ -316,6 +483,8 @@ void FRaceDirectorV1::ResetMemory()
 	CarAirT.Reset();
 	Served.Reset();
 	LastOnboardEndT = -1e9;
+	OnboardTime = TotalTime = 0.0;
+	LeaderLockTau = 0.0;
 	ShownT.Reset();
 }
 
@@ -332,6 +501,9 @@ void FRaceDirectorV1::SetManual(int32 Car, ECamKind Kind, double T)
 	Current.Car2 = INDEX_NONE;
 	Current.bWide = false;
 	Current.Priority = 5;
+	Current.BroadcastFocus = EBroadcastFocus::None;
+	Current.BroadcastRig = EBroadcastRig::Traditional;
+	Current.FocusCar = Current.FocusRival = INDEX_NONE;
 	Current.Story = TEXT("manual");
 	Current.Reason = TEXT("manual");
 	Current.StartT = T;
@@ -349,7 +521,12 @@ bool FRaceDirectorV1::Update(const FDirectorInput& In)
 	if (In.bJumped)
 	{
 		Served.Reset(); // windows are about the clock, which moved (UpdateWith resets the rest)
+		PitRivals.Reset();
+		PitPrevious.Reset();
+		PitLastRivalCar = INDEX_NONE;
+		BattleLastActiveT = -1e9;
 	}
+	if (bPhysicalBroadcast && !In.Traffic.IsEmpty()) TrackPitRivals(In);
 	return UpdateWith(In, BuildCandidates(In));
 }
 
@@ -414,13 +591,78 @@ bool FRaceDirectorV1::UpdateWith(const FDirectorInput& In, const TArray<FCandida
 	if (Current.Story != TEXT("leader") || T - StoryStartT >= LeaderHoldS) { ShownT.Add(Current.Car, T); }
 	if (Current.Car2 != INDEX_NONE) { ShownT.Add(Current.Car2, T); }
 	const double Age = T - Current.StartT;
+	bool bHoldPair = false;
+	bool bPitTransition = false;
+	if (bPhysicalBroadcast && !In.Traffic.IsEmpty() && Current.Kind == ECamKind::Trackside)
+	{
+		if (BattleFocus(Current.BroadcastFocus))
+		{
+			const bool bValidPair = In.Traffic.IsValidIndex(Current.Car) && In.Traffic.IsValidIndex(Current.Car2)
+				&& Racing(In.Traffic[Current.Car]) && Racing(In.Traffic[Current.Car2])
+				&& FMath::Abs(In.Traffic[Current.Car].ProgressM - In.Traffic[Current.Car2].ProgressM) < 65.;
+			const FCandidate* Beat = nullptr;
+			for (const auto& C : Cands)
+			{
+				if (BattleFocus(C.Focus) && SamePair(Current.Car, Current.Car2, C.Car, C.Car2))
+				{
+					if (!Beat || C.Focus == EBroadcastFocus::SideBySide) Beat = &C;
+				}
+			}
+			if (bValidPair && Beat) BattleLastActiveT = T;
+			bHoldPair = bValidPair && (Beat || T - BattleLastActiveT <= 2.9) && Age < MaxShotS;
+			if (bHoldPair)
+			{
+				Current.BroadcastFocus = Beat ? Beat->Focus : EBroadcastFocus::Settling;
+				Current.FocusCar = Current.Car;
+				Current.FocusRival = Current.Car2;
+			}
+			else
+			{
+				Current.BroadcastFocus = EBroadcastFocus::None;
+				Current.FocusCar = Current.FocusRival = INDEX_NONE;
+			}
+		}
+		else if (OnAir && OnAir->Kind == EStory::Pit && OnAir->Focus != EBroadcastFocus::None)
+		{
+			bPitTransition = Current.Car != OnAir->Car || (OnAir->Focus == EBroadcastFocus::PitRejoin &&
+				Current.BroadcastFocus != EBroadcastFocus::PitRejoin);
+			if (!bPitTransition)
+			{
+				UpdateFocus(*OnAir);
+				Current.Car2 = OnAir->Car2; // local racing rival can enter/leave the framing safely
+			}
+		}
+		else if (CurrentKind == EStory::Pit)
+		{
+			Current.BroadcastFocus = EBroadcastFocus::None;
+			Current.FocusCar = Current.FocusRival = INDEX_NONE;
+			Current.Car2 = INDEX_NONE;
+		}
+	}
 	if (Age >= MinShotS)
 	{
 		// The story on air as a candidate (it may have gone: then only its car and kind remain).
 		FCandidate Same;
 		if (OnAir) { Same = *OnAir; }
 		else { Same.Kind = CurrentKind; Same.Story = Current.Story; Same.Car = Current.Car; Same.Car2 = Current.Car2; Same.Reason = Current.Reason; }
-		if (Best && Best->bUrgent && BestScore >= OnAirScore + UrgentMargin)
+		if (CurrentKind == EStory::Grid && !In.bPreGreen && Best)
+		{
+			Cut(In, *Best, BestScore, true, false, false);
+			bCut = true;
+		}
+		else if (bPitTransition)
+		{
+			PitLastRivalCar = OnAir->PitSubject;
+			Cut(In, *OnAir, OnAirScore, true, false, true);
+			bCut = true;
+		}
+		else if (bHoldPair && !Rigs.RigLost(Current.Cam, In.CarS[Current.Car]) &&
+			(!Best || Best->Kind != EStory::Incident || !Best->bUrgent))
+		{
+			// Stay on this exact pair through overlap and exit, even if the classification
+			// swaps or a pass event changes the story id. The camera never teleports in a shot.
+		}
+		else if (Best && Best->bUrgent && BestScore >= OnAirScore + UrgentMargin)
 		{
 			Cut(In, *Best, BestScore, true, true, false);
 			bCut = true;

@@ -6,18 +6,21 @@ class UProceduralMeshComponent;
 class UMaterialInstanceDynamic;
 class UWorld;
 class FSimRecording;
+struct FTrackGeometry;
 struct FSimFrame;
 
 class FGT3Cockpit
 {
 public:
-    void Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors);
+    void Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>>& Actors,const FTrackGeometry& Geometry);
     void Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int64 Next,double Alpha);
+    FVector MirrorAnchor(int32 Car) const;
     bool View(int32 Car,FVector& Eye,FVector& Target) const;
     bool InstrumentView(int32 Car,FVector& Eye,FVector& Target) const;
     bool ShiftView(int32 Car,FVector& Eye,FVector& Target) const;
     int32 BodyStyle(int32 Car) const { return Seats.IsValidIndex(Car) ? Seats[Car].Style : INDEX_NONE; }
     void SetTachLimit(int32 Car,double Rpm) { if(Seats.IsValidIndex(Car)) Seats[Car].TachLimit=Rpm; }
+    FVector PassengerMotion(const FSimRecording& R,double Seconds,int32 Car,FRotator& Angle) const;
     void WriteReport(const FString& Path) const;
 private:
     struct FSeat
@@ -34,9 +37,13 @@ private:
         int32 LastFrame=INDEX_NONE;
         double LastAlpha=-1, TachLimit=8000.;
         double Sign=-1;
-        double HeadLimit=100., SeatDrop=0., HeadFitGap=0., OriginalHeadFitGap=0.;
+        double HeadLimit=100., SeatDrop=0., HeadFitGap=0., OriginalHeadFitGap=0., DisplayDrop=0.;
         int32 HeadFitSamples=0;
     };
+    const FTrackGeometry* Track=nullptr;
+    double DriverGaze(const FSimRecording&,int64,int32,double,bool&) const;
+    double MaxDriverYaw=0.;
+    int32 DriverMirrorSamples=0;
     TArray<FSeat> Seats;
     int32 Bound=0, PoseUpdates=0, DashBound=0, DashUpdates=0;
     uint32 GearMask=0;

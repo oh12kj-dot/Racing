@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "SimRecording.h"
+#include "RaceSurfaceEffects.h"
 
 class UMaterialInstanceDynamic;
 class UProceduralMeshComponent;
@@ -35,6 +36,7 @@ private:
         bool bHidden=false;
     };
     TArray<FCar> Bindings;
+    FRaceSurfaceEffects SurfaceWear;
     int32 CarsWithLights=0, CarsWithHaze=0, NumOutlets=0;
     int32 BrakeFlips=0, MovingBrakeFrames=0, HeatVisibleFrames=0, HeatVisiblePeak=0;
     int32 FlameCars=0, FlameCards=0, FlameVisiblePeak=0, FlameVisibleFrames=0;

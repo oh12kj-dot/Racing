@@ -12,6 +12,21 @@ constexpr int32 SimMaxCars = 24;
 /** Simulation tick rate: one recorded frame per `sim_race_step(race, 1)` (SIM_DT = 1/60 s). */
 constexpr int32 SimFrameHz = 60;
 
+// Render-only snapshots; fixed size, deterministic on replay seeks.
+struct FSimGrime
+{
+    uint8 Nose=0, SoilLeft=0, SoilRight=0, BrakeDust=0, Scuff=0;
+    int16 ContactX=0, ContactY=0, ContactZ=0; // body-local centimetres, actual solver point
+};
+struct FSimSurfaceMark
+{
+    FVector3f Point, Normal, Direction; // UE centimetres / unit axes
+    uint8 Kind=0, Strength=0;
+};
+constexpr int32 SimMarksPerFrame=3;
+constexpr int32 SimMarkCadence=6;
+constexpr int32 SimMarkLimit=3600;
+
 /** One recorded 60 Hz frame. Plain data, copied straight out of the sim-ffi buffers. */
 struct FSimFrame
 {
@@ -28,6 +43,9 @@ struct FSimFrame
 	float AfterfirePower[SimMaxCars];
 	uint8 AfterfireAge[SimMaxCars];
 	uint32 Classification[SimMaxCars];
+    FSimGrime Grime[SimMaxCars];
+    uint8 SurfaceMarkCount=0;
+    FSimSurfaceMark SurfaceMarks[SimMarksPerFrame];
 };
 
 /**

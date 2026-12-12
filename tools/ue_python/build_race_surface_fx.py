@@ -1,0 +1,108 @@
+"""Create compact procedural race-wear materials. No photo textures or plugins."""
+import unreal as u
+
+ROOT = "/Game/Spike/Materials"
+L = u.MaterialEditingLibrary
+A = u.AssetToolsHelpers.get_asset_tools()
+
+def asset(name, decal=False):
+    path = f"{ROOT}/{name}"
+    if u.EditorAssetLibrary.does_asset_exist(path):
+        m = u.EditorAssetLibrary.load_asset(path)
+        L.delete_all_material_expressions(m)
+    else:
+        m = A.create_asset(name, ROOT, u.Material, u.MaterialFactoryNew())
+    if not m:
+        raise RuntimeError(path)
+    m.set_editor_property("material_domain", u.MaterialDomain.MD_DEFERRED_DECAL if decal else u.MaterialDomain.MD_SURFACE)
+    m.set_editor_property("blend_mode", u.BlendMode.BLEND_TRANSLUCENT if decal else u.BlendMode.BLEND_MASKED)
+    return m
+
+def node(m, kind, x, y, **kw):
+    expr = L.create_material_expression(m, kind, x, y)
+    for k, v in kw.items():
+        expr.set_editor_property(k, v)
+    return expr
+
+def scalar(m, name, value, y):
+    return node(m, u.MaterialExpressionScalarParameter, -530, y, parameter_name=name, default_value=value)
+
+def tint(m, name, value, y):
+    return node(m, u.MaterialExpressionVectorParameter,-530,y,parameter_name=name,default_value=u.LinearColor(*value))
+
+def op(m, shades, code):
+    custom = node(m, u.MaterialExpressionCustom, -235, -50, code=code,
+                  description="Sparse race deposits; dot-free edges", output_type=u.CustomMaterialOutputType.CMOT_FLOAT1)
+    inputs=[]
+    for name, expr in shades:
+        i=u.CustomInput()
+        i.set_editor_property("input_name", name)
+        inputs.append(i)
+    custom.set_editor_property("inputs",inputs)
+    for name, expr in shades:
+        assert L.connect_material_expressions(expr,"",custom,name)
+    return custom
+
+def output(m, expr, which, slot=""):
+    assert L.connect_material_property(expr,slot,which), f"{m.get_name()} {which}"
+
+def save(m):
+    L.recompile_material(m)
+    if not u.EditorAssetLibrary.save_loaded_asset(m, False):
+        raise RuntimeError("unable to save " + m.get_name())
+
+m=asset("M_RaceGrime", True)
+uv=node(m,u.MaterialExpressionTextureCoordinate,-530,-220)
+cover=scalar(m,"Coverage",0.,-80)
+pattern=scalar(m,"Pattern",0.,50)
+seed=scalar(m,"Seed",0.,180)
+opacity=op(m, [("UV",uv),("Coverage",cover),("Pattern",pattern),("Seed",seed)], """
+float2 f=UV*2-1;
+float E=saturate((1-dot(f,f))*1.5);
+float2 scale=Pattern<0.5 ? float2(55,30) : (Pattern<1.5?float2(35,13):(Pattern<2.5?float2(27,21):float2(7,49)));
+float2 p=UV*scale+float2(Seed,Seed*.739);
+float2 g=floor(p);
+float3 j=frac(float3(g.x,g.y,g.x)*.1031);
+j+=dot(j,j.yzx+33.33);
+float hash=frac((j.x+j.y)*j.z);
+float2 grain=frac(p)-float2(.27+.26*hash,.32+.28*hash);
+float rag=1-smoothstep(.03,.18,dot(grain,grain));
+float active=smoothstep(.68-Coverage*.24, .88-Coverage*.14, hash);
+float bumps=max(0.0,active)*rag;
+float film=Pattern<0.5 ? .025 : (Pattern<1.5 ? .11 : (Pattern<2.5 ? .09 : .19));
+return saturate(Coverage*E*(film + .66*bumps));
+""")
+output(m, tint(m,"DirtTint",(.03,.025,.02,1),340),u.MaterialProperty.MP_BASE_COLOR,"RGB")
+output(m, scalar(m,"WearRoughness",.83,465),u.MaterialProperty.MP_ROUGHNESS)
+output(m, opacity, u.MaterialProperty.MP_OPACITY)
+save(m)
+
+for name, marbles in (("M_RaceRubberDeposit", False), ("M_RaceRubberMarbles",True)):
+    m=asset(name)
+    # Explicit asset usage ensures the Shipping shaders are present for ISM.
+    m.set_editor_property("used_with_instanced_static_meshes", True)
+    uv=node(m,u.MaterialExpressionTextureCoordinate,-540,-220)
+    variant=scalar(m,"Fragments",float(marbles),-80)
+    opacity=op(m,[("UV",uv),("Fragments",variant)],"""
+float2 f=UV*2-1;
+float2 sz=Fragments>0.5?float2(9,9):float2(32,12);
+float2 p=UV*sz;
+float2 g=floor(p);
+float3 j=frac(float3(g.x,g.y,g.x)*.1031);
+j+=dot(j,j.yzx+33.33);
+float hash=frac((j.x+j.y)*j.z);
+float2 d=frac(p)-float2(.33+.25*hash,.25+.44*hash);
+float E=1-dot(f*float2(.97,1.06),f*float2(.97,1.06));
+if(Fragments>0.5) {
+    return (hash>.71 && E>.03 && dot(d*float2(1.,.77),d*float2(1.,.77))<.024+hash*.013)?1.:0.;
+}
+float braid=abs(f.y+.19*(f.x*f.x-.5)+(.5-hash)*.12);
+return (E>.045 && braid<.51+hash*.23 && hash>.20 && abs(d.y)<.36)?1.:0.;
+""")
+    color=(.014,.014,.013,1) if marbles else (.023,.0235,.024,1)
+    output(m,tint(m,"RubberColour",color,170),u.MaterialProperty.MP_BASE_COLOR,"RGB")
+    output(m,scalar(m,"RubberRoughness",.91,300),u.MaterialProperty.MP_ROUGHNESS)
+    output(m,opacity,u.MaterialProperty.MP_OPACITY_MASK)
+    save(m)
+
+u.log("RACE_SURFACE_FX_MATERIALS_SAVED")

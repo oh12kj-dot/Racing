@@ -251,6 +251,50 @@ typedef struct SimCarTelemetry {
 } SimCarTelemetry;
 
 /**
+ * Solver-sampled surface contact and tyre use, visual telemetry only.
+ */
+typedef struct SimWheelSurface {
+    /**
+     * Contact point in simulation world metres. Valid only for a loaded wheel.
+     */
+    float point[3];
+    /**
+     * Surface normal in simulation coordinates. Valid only for a loaded wheel.
+     */
+    float normal[3];
+    /**
+     * Actual tyre load in Newtons.
+     */
+    float load;
+    /**
+     * Absolute combined tyre slip proxy: longitudinal ratio or lateral angle.
+     */
+    float slip;
+    /**
+     * 0 none, 1 asphalt, 2 kerb, 3 grass, 4 gravel, 5 pit tarmac.
+     */
+    uint32_t surface;
+} SimWheelSurface;
+
+/**
+ * Actual solver contact and wheel contact for one vehicle.
+ */
+typedef struct SimRaceSurface {
+    /**
+     * FL, FR, RL, RR order, same as the wheel pose API.
+     */
+    struct SimWheelSurface wheel[4];
+    /**
+     * Strongest actual car/car contact normal force, Newtons (zero means none).
+     */
+    float contact_n;
+    /**
+     * Point where that force was applied, in the simulation world frame.
+     */
+    float contact_point[3];
+} SimRaceSurface;
+
+/**
  * レースの時計。
  */
 typedef struct SimRaceClock {
@@ -526,6 +570,18 @@ const char *sim_last_error(void);
  * ABI 版を返す（[`SIM_FFI_ABI_VERSION`]）。
  */
  uint32_t sim_ffi_abi_version(void);
+
+/**
+ * Read-only presentation inputs from the last solver step (no new probes).
+ *
+ * # Safety
+ * Valid race pointer during read; out must have room for cap records.
+ */
+
+int32_t sim_race_surfaces(const struct SimRace *race,
+                          struct SimRaceSurface *out,
+                          uint32_t cap,
+                          uint32_t *written);
 
 /**
  * レースセッションを構築する（24 台、受け入れ済みのレースと同じ配線）。成功なら

@@ -13,6 +13,9 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Serialization/MemoryWriter.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "Dom/JsonObject.h"
 #include "Sound/SoundWaveProcedural.h"
 
 namespace
@@ -72,6 +75,7 @@ FIntPoint FRaceAudio::Cell(const FVector& P)
 void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& Assets,const TArray<int32>& Styles,uint64 RaceSeed)
 {
     FParse::Value(FCommandLine::Get(),TEXT("SimAppAudioCapture="),CapturePath);
+    bReferenceAcoustics=!CapturePath.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioReferenceAcoustics"));
     bCaptureNoDownshift=!CapturePath.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioCaptureNoDownshift"));
     bEnabled=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoRaceAudio")) &&
         (!FParse::Param(FCommandLine::Get(),TEXT("nosound")) || !CapturePath.IsEmpty());
@@ -104,6 +108,8 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
                 for(int32 Y=A.Y;Y<=Z.Y;++Y) Cells.FindOrAdd({X,Y}).Add(N);
         }
     }
+    RefL.SetNumZeroed(ReflectionSize); RefR.SetNumZeroed(ReflectionSize);
+    if(Geometry) SetupAcoustics(Track,Assets);
     LoadMono(Assets/TEXT("Audio/green.wav"),PA[0]);
     LoadMono(Assets/TEXT("Audio/finish.wav"),PA[1]);
     LoadSettings();
@@ -188,6 +194,99 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     }
 }
 
+void FRaceAudio::SetupAcoustics(const FTrackGeometry& Track,const FString& Assets)
+{
+    AcousticWalls.Reset(); AcousticBays.Reset(); LocalWalls.Reset(); bHaveWallQuery=false;
+    for(const auto& Strip:Track.VenueWalls)
+    for(int32 I=1;I<Strip.Points.Num();++I)
+    {
+        const auto& L=Strip.Points[I-1];
+        const auto& R=Strip.Points[I];
+        const FVector A=FVector(L.Bottom.X,L.Bottom.Z,L.Bottom.Y)*100.;
+        const FVector B=FVector(R.Bottom.X,R.Bottom.Z,R.Bottom.Y)*100.;
+        if(FVector::DistSquared2D(A,B)>1.)
+            AcousticWalls.Add({A,B,L.Top.Y*100.,R.Top.Y*100.});
+    }
+    FString PitText;
+    if(!FFileHelper::LoadFileToString(PitText,*(Assets/TEXT("tracks/aoyama_ring.pit.json")))) return;
+    TSharedPtr<FJsonObject> Pit;
+    if(!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(PitText),Pit) || !Pit.IsValid()) return;
+    double First=0.,Spacing=0.,Count=0.,Box=0.,Half=0.;
+    if(!Pit->TryGetNumberField(TEXT("box_first_s"),First) || !Pit->TryGetNumberField(TEXT("box_spacing_m"),Spacing)
+        || !Pit->TryGetNumberField(TEXT("box_count"),Count) || !Pit->TryGetNumberField(TEXT("box_t"),Box)
+        || !Pit->TryGetNumberField(TEXT("bay_half_width"),Half)
+        || !FMath::IsFinite(First) || !FMath::IsFinite(Box) || !FMath::IsFinite(Half)
+        || !FMath::IsFinite(Count) || Count<1. || Count>48. || !FMath::IsFinite(Spacing) || Spacing<9. || Spacing>35.) return;
+    double Front=FMath::Max(Box+Half+5.,28.), AuthoredFront=0.;
+    if(Pit->TryGetNumberField(TEXT("garage_front_t"),AuthoredFront) && FMath::IsFinite(AuthoredFront) && AuthoredFront>=Box+Half)
+        Front=AuthoredFront;
+    for(int32 I=0;I<int32(Count);++I)
+    {
+        const double S=First+Spacing*I;
+        const FVector Base=Track.ToUe(S,Front);
+        AcousticBays.Add({Base,(Track.ToUe(S+.8,Front)-Track.ToUe(S-.8,Front)).GetSafeNormal2D(),
+            (Track.ToUe(S,Front+1.)-Base).GetSafeNormal2D(),float(Spacing*49.2)});
+    }
+}
+
+void FRaceAudio::RefreshAcousticWalls(const FVector& Ear)
+{
+    if(bHaveWallQuery && FVector::DistSquared2D(Ear,WallQueryAt)<FMath::Square(240.)) return;
+    bHaveWallQuery=true; WallQueryAt=Ear; LocalWalls.Reset();
+    constexpr double Limit=3900.;
+    for(int32 I=0;I<AcousticWalls.Num();++I)
+    {
+        const auto& W=AcousticWalls[I];
+        if(Ear.X<FMath::Min(W.A.X,W.B.X)-Limit || Ear.X>FMath::Max(W.A.X,W.B.X)+Limit
+            || Ear.Y<FMath::Min(W.A.Y,W.B.Y)-Limit || Ear.Y>FMath::Max(W.A.Y,W.B.Y)+Limit) continue;
+        LocalWalls.Add(I);
+    }
+}
+
+float FRaceAudio::PitRoomWeight(const FVector& Ear) const
+{
+    float Weight=0.f;
+    for(const auto& Bay:AcousticBays)
+    {
+        const FVector D=Ear-Bay.Front;
+        if(FMath::Abs(D.X)>2800. || FMath::Abs(D.Y)>2800. || D.Z<-95. || D.Z>530.) continue;
+        const float X=float(FMath::Abs(FVector::DotProduct(D,Bay.Along)));
+        const float Y=float(FVector::DotProduct(D,Bay.Lateral));
+        // Porch blending: outside on the apron reflections are already audible,
+        // then strongest under the actual canopy, not over its roof.
+        const float Near=1.f-Ease(Bay.HalfWidth,Bay.HalfWidth+330.f,X);
+        const float Depth=Ease(-1320.f,-75.f,Y)*(1.f-Ease(1070.f,1450.f,Y));
+        const float Height=1.f-Ease(322.f,505.f,float(D.Z));
+        Weight=FMath::Max(Weight,Near*Depth*Height);
+    }
+    return Weight;
+}
+
+float FRaceAudio::BarrierWeight(const FVector& Ear,const FVector& Source) const
+{
+    // Steel mesh alone barely shadows audio. A concrete lower face on the
+    // source/receiver line matters substantially more than the catch fence.
+    if(FVector::DistSquared2D(Ear,Source)>FMath::Square(17600.)) return 0.f;
+    const auto Cross=[](const FVector& A,const FVector& B){return A.X*B.Y-A.Y*B.X;};
+    const FVector Ray=Source-Ear;
+    float Weight=0.f;
+    for(int32 Index:LocalWalls)
+    {
+        const auto& W=AcousticWalls[Index];
+        const FVector Segment=W.B-W.A, D=W.A-Ear;
+        const double Den=Cross(Ray,Segment);
+        if(FMath::Abs(Den)<1.e-6) continue;
+        const double U=Cross(D,Segment)/Den, V=Cross(D,Ray)/Den;
+        if(U<=0. || U>=1. || V<0. || V>1.) continue;
+        const double H=Ear.Z+Ray.Z*U, Top=FMath::Lerp(W.TopA,W.TopB,V);
+        const double Bottom=FMath::Lerp(W.A.Z,W.B.Z,V);
+        if(H<Bottom-60. || H>Top+138.) continue;
+        const float Above=float(H-Top);
+        Weight=FMath::Max(Weight,Above<0.f ? .92f : .16f*(1.f-Ease(6.f,138.f,Above)));
+    }
+    return Weight;
+}
+
 void FRaceAudio::LoadMono(const FString& File,TArray<float>& Out)
 {
     TArray<uint8> Bytes;
@@ -260,9 +359,11 @@ void FRaceAudio::Discontinuity()
         V.ShiftPitch=V.DownStrength=V.DownPhase=0.f; V.DownAge=1.f;
         V.Cut=V.Spool=V.Intake=V.EdgeLow=V.Texture=V.Lift=0.f; V.Rev=V.TRpm; V.Dop=V.TDop; V.PreviousLoad=V.Load=V.TLoad;
     }
-    FMemory::Memzero(RefL,sizeof(RefL)); FMemory::Memzero(RefR,sizeof(RefR)); RefAt=0;
+    if(RefL.Num()) FMemory::Memzero(RefL.GetData(),RefL.Num()*sizeof(float));
+    if(RefR.Num()) FMemory::Memzero(RefR.GetData(),RefR.Num()*sizeof(float));
+    RefAt=0;
     if(auto* W=Stream.Get()) W->ResetAudio();
-    LastQueued=0;
+    LastQueued=0; HeardRoom=TargetRoom=0.f; CutFade=0; bHaveWallQuery=false;
 }
 
 void FRaceAudio::Dispatch(const FSimRecording& Rec,int64 From,int64 To,int64 Finish,int32 Cabin)
@@ -324,9 +425,16 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     const double DeltaSim=(N.SimTick>P.SimTick) ? (N.SimTick-P.SimTick)/60. : 1./60.;
     const FVector Eye=Listener.GetLocation(), Right=Listener.GetRotation().GetRightVector();
     FVector EyeV=FVector::ZeroVector;
-    if(bHaveListener && Dt>1.e-4 && Dt<.16 && Speed>.0)
+    const bool bAcousticCut=!bReferenceAcoustics && bHaveListener && FVector::DistSquared(LastListener,Eye)>FMath::Square(850.);
+    if(bAcousticCut && bRunning) { CutFade=Rate/7; ++CutCount; }
+    if(bHaveListener && !bAcousticCut && Dt>1.e-4 && Dt<.16 && Speed>.0)
         EyeV=((Eye-LastListener)*(.01/(Dt*Speed))).GetClampedToMaxSize(110.);
     LastListener=Eye; bHaveListener=true;
+    TargetRoom=!bReferenceAcoustics && Cabin<0 ? PitRoomWeight(Eye) : 0.f;
+    if(!bReferenceAcoustics && Cabin<0) RefreshAcousticWalls(Eye);
+    const double ToGreen=A.GreenTick==TNumericLimits<uint64>::Max()
+        ? (120.0-double(A.SimTick))/SimFrameHz : double(int64(A.GreenTick)-int64(A.SimTick))/SimFrameHz;
+    bool bGridRev=false,bBehindWall=false;
     TargetSceneGain=GetVolume(Cabin>=0 ? ERaceAudioBus::Cabin : ERaceAudioBus::Live);
     const ESpeech Mode=!bRunning || !FMath::IsNearlyEqual(Speed,1.) ? ESpeech::Off
         : Cabin>=0 ? (bRadioEnabled && GetVolume(ERaceAudioBus::Radio)>.001f ? ESpeech::Radio : ESpeech::Off)
@@ -351,7 +459,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     int32 Used=0;
     for(int32 C=0;C<MaxCars;++C)
     {
-        auto& V=Voice[C]; V.TAmp=0.;
+        auto& V=Voice[C]; V.TAmp=0.; V.TFence=0.f;
         if(C>=int32(A.CarCount) || (Solo>=0 && C!=Solo) || A.Status[C].run_state==SIM_RUN_WITHDRAWN) continue;
         const auto Rot=SimCoords::ToUeRotation(A.Body[C].orientation);
         const FVector CA=SimCoords::ToUeLocation(A.Body[C].position), CB=SimCoords::ToUeLocation(B.Body[C].position);
@@ -364,6 +472,23 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         V.TSpeed=FMath::Lerp(float(A.Status[C].speed_mps),float(B.Status[C].speed_mps),T);
         V.TRpm=FMath::Clamp(FMath::Lerp(float(A.EngineRpm[C]),float(B.EngineRpm[C]),T),0.f,9600.f);
         V.TLoad=Sat(FMath::Lerp(float(A.Pedals[C].throttle),float(B.Pedals[C].throttle),T));
+        if(!bReferenceAcoustics && bRunning && ToGreen>0. && ToGreen<=2.1 && FMath::Abs(V.TSpeed)<1.4f && Range<210.f
+            && A.Status[C].run_state==SIM_RUN_RUNNING && A.Status[C].pit_phase==SIM_PIT_RACING)
+        {
+            // The cars are already idling. Stagger only the audible throttle
+            // anticipation as the real recorded grid lights count down.
+            const float Fade=Ease(.075f,.21f,float(ToGreen));
+            const uint64 Key=(VoiceSeed^(0x9e3779b97f4a7c15ull*uint64(C+1)));
+            const float Slot=float((Key^(Key>>27))%997ull)/997.f;
+            const float Onset=1.48f-.91f*Slot;
+            const float Stage=Fade*Ease(0.f,.30f,Onset-float(ToGreen));
+            const float AudibleRpm=1050.f+Stage*(930.f+1100.f*(1.f-Slot));
+            V.TRpm=FMath::Max(V.TRpm,AudibleRpm);
+            V.TLoad=FMath::Max(V.TLoad,Stage*(.19f+.14f*Slot));
+            bGridRev|=Stage>.1f;
+        }
+        V.TFence=!bReferenceAcoustics && Cabin<0 ? BarrierWeight(Eye,Pos) : 0.f;
+        bBehindWall|=(V.TFence>.1f && Range<120.f);
         V.TGear=float(FMath::Clamp(A.Gear[C],0,7));
         V.TCabin=C==Cabin ? 1.f : 0.f;
         V.TPan=C==Cabin ? -.16f : FMath::Clamp(float(FVector::DotProduct(Right,Dir)),-.96f,.96f);
@@ -378,7 +503,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         // This branch is independent of K/commentary and never touches the cabin.
         const float LiveLift=bBroadcast && Cabin<0
             ? 1.f+.43f*Ease(18.f,95.f,Range)*(1.f-.60f*Ease(325.f,620.f,Range)) : 1.f;
-        const float G=C==Cabin ? .87f : TrackEngineGain(Range)*LiveLift*Direction*(Cabin>=0?.29f:1.f);
+        const float G=C==Cabin ? .87f : TrackEngineGain(Range)*LiveLift*Direction*(Cabin>=0?.29f:1.f)*(1.f-.21f*V.TFence);
         Gain[C]=V.TRpm>240.f ? G : G*.15f;
         Score[C]=Gain[C]*(C==Cabin ? 4. : 1.)*(V.Amp>.003f ? 1.10 : 1.);
         AmpSum+=Gain[C]; Weighted+=Gain[C]*V.TRpm;
@@ -429,6 +554,12 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         K|=Kerb>.0f; G|=Gravel>.0f; L|=Slide>.16f;
     }
     MaxVoices=FMath::Max(MaxVoices,Used);
+    if(bRunning)
+    {
+        if(TargetRoom>.14f) ++PitRoomBlocks;
+        if(bBehindWall) ++FenceBlocks;
+        if(bGridRev) ++GridRevBlocks;
+    }
     DistantT=Sat((AmpSum-.40f)*.12f)*.018f + .014f*TrackEngineGain(BestDistance);
     if(Cabin>=0) DistantT*=.22f;
     if(Solo>=0) DistantT=0.f;
@@ -451,6 +582,8 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     if(bRunning && !CapturePath.IsEmpty() && I/30!=LastFrame/30)
         Trace+=FString::Printf(TEXT("mix tick=%lld audio_s=%.4f closest=%.2f voices=%d cabin=%d\n"),
             I,Capture.Num()/2./Rate,BestDistance,Used,Cabin+1);
+    if(bRunning && !CapturePath.IsEmpty() && I/30!=LastFrame/30)
+        Trace+=FString::Printf(TEXT("acoustic tick=%lld room=%.3f barrier=%d cut=%d grid_rev=%d\n"),I,TargetRoom,bBehindWall,bAcousticCut,bGridRev);
     if(bRunning && LastFrame>=0) Dispatch(Rec,LastFrame,I,Finish,Cabin);
     LastFrame=bRunning ? I : -1;
     auto* W=Stream.Get();
@@ -509,7 +642,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
         const auto& P=Engine[V.Style];
         const float Rear=Ease(.10f,.87f,V.TRear);
         const float Near=1.f/(1.f+FMath::Square(V.TRange/26.f));
-        const float Cut=V.TCabin>.5f ? P.CabinHz : FMath::Lerp(770.f,9900.f,Near)*FMath::Lerp(.72f,1.12f,Rear);
+        const float Cut=V.TCabin>.5f ? P.CabinHz : FMath::Lerp(770.f,9900.f,Near)*FMath::Lerp(.72f,1.12f,Rear)*FMath::Lerp(1.f,.38f,V.Fence);
         const float TexCut=V.TCabin>.5f ? P.CabinHz*1.12f : FMath::Lerp(980.f,6700.f,Near);
         const float Br=FMath::Clamp((V.TRpm-2100.f)/2600.f,0.f,2.f);
         const int32 Band=FMath::Min(1,int32(Br));
@@ -527,6 +660,9 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
         Approach(WindL,NL,.030f); Approach(WindR,NR,.033f);
         Approach(MidL,NL,.095f); Approach(MidR,NR,.11f);
         Approach(Crowd,CrowdT,.00035f); Approach(Distant,DistantT,.00045f);
+        Approach(HeardRoom,TargetRoom,.00019f);
+        const bool bBlendView=CutFade>0;
+        if(bBlendView) --CutFade;
         Approach(Master,1.f,.0014f);
         Cheer*=.999978f;
         PACarrier=Wrap(PACarrier+FMath::Clamp(DistantRPM/30.f,60.f,260.f)/Rate);
@@ -551,8 +687,9 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
         for(const auto& M:Active)
         {
             auto& V=Voice[M.Car];
-            Approach(V.Amp,V.TAmp,.00115f);
-            Approach(V.PanL,M.X,.0014f); Approach(V.PanR,M.Y,.0014f);
+            Approach(V.Amp,V.TAmp,bBlendView?.00032f:.00115f);
+            Approach(V.PanL,M.X,bBlendView?.00039f:.0014f); Approach(V.PanR,M.Y,bBlendView?.00039f:.0014f);
+            Approach(V.Fence,V.TFence,.0011f);
             const auto& P=Engine[V.Style];
             const float Nz=(M.Car%2==0 ? NL:NR);
             Approach(V.Noise,Nz,.094f);
@@ -651,6 +788,14 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
         // oscillator attached to the camera; unequal stereo taps, no infinite tail.
         L+=.37f*RefR[(RefAt+ReflectionSize-869)%ReflectionSize]+.19f*RefL[(RefAt+ReflectionSize-1519)%ReflectionSize];
         R+=.37f*RefL[(RefAt+ReflectionSize-1049)%ReflectionSize]+.19f*RefR[(RefAt+ReflectionSize-1661)%ReflectionSize];
+        // Early pit reflections are feed-forward and quiet, not feedback
+        // reverb. Old reflections carry through a cut while new ones fade in.
+        L+=HeardRoom*(.53f*RefL[(RefAt+ReflectionSize-574)%ReflectionSize]
+            +.36f*RefR[(RefAt+ReflectionSize-2309)%ReflectionSize]
+            +.21f*RefL[(RefAt+ReflectionSize-3921)%ReflectionSize]);
+        R+=HeardRoom*(.50f*RefR[(RefAt+ReflectionSize-619)%ReflectionSize]
+            +.34f*RefL[(RefAt+ReflectionSize-2117)%ReflectionSize]
+            +.22f*RefR[(RefAt+ReflectionSize-4003)%ReflectionSize]);
         RefL[RefAt]=ReturnL; RefR[RefAt]=ReturnR; RefAt=(RefAt+1)%ReflectionSize;
         // Radio retains its level/headroom; only the louder cabin bed ducks
         // more deeply. Exterior commentary keeps its original duck curve.
@@ -1109,13 +1254,15 @@ void FRaceAudio::Save() const
         Blocks,TrackBlocks,CabinBlocks,MaxVoices,AudibleSamples,PausedSamples,PausedBlocks,HighSpeedBlocks,
         PA[0].Num(),PA[1].Num(),StartEvents,FinishEvents,ShiftEvents,PopEvents,KerbBlocks,GravelBlocks,SlipBlocks,
         SeekCount,MaxSample,bDidPlay,DeviceSamples,Patches.Num());
+    const FString Acoustics=FString::Printf(TEXT("acoustic_walls=%d\nacoustic_bays=%d\nacoustic_cuts=%d\npit_room_blocks=%d\nfence_blocks=%d\ngrid_rev_blocks=%d\n"),
+        AcousticWalls.Num(),AcousticBays.Num(),CutCount,PitRoomBlocks,FenceBlocks,GridRevBlocks);
     FString Styles=FString::Printf(TEXT("down_cabin=%d\ndown_track=%d\nup_cabin=%d\nup_track=%d\n"),
         DownCabinEvents,DownTrackEvents,UpCabinEvents,UpTrackEvents);
     for(int32 S=0;S<UE_ARRAY_COUNT(Engine);++S)
         Styles+=FString::Printf(TEXT("style%d cars=%d blocks=%d shifts=%d texture_samples=%d\n"),
             S,StyleCounts[S],StyleBlocks[S],StyleShifts[S],EngineTexture[S].Num());
     Styles+=FString::Printf(TEXT("radio_samples=%lld\ncommentary_samples=%lld\n"),RadioSamples,CommentarySamples);
-    FFileHelper::SaveStringToFile(Out+Styles+Trace+VoiceCastReport()+VoiceTrace,*(CapturePath+TEXT(".txt")));
+    FFileHelper::SaveStringToFile(Out+Acoustics+Styles+Trace+VoiceCastReport()+VoiceTrace,*(CapturePath+TEXT(".txt")));
 }
 void FRaceAudio::Stop()
 {

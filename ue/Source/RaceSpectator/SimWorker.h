@@ -60,11 +60,20 @@ public:
 private:
 	bool RecordFrame(SimRace* Race);
 	bool ReadPasses(SimRace* Race);
+    void RecordGrime(SimRace* Race,FSimFrame& Frame);
+    decltype(&sim_race_surfaces) ReadSurfaces=nullptr;
 	void SetError(const FString& What, int32 Code);
 
 	FSimRaceInputs Inputs;
 	FSimRecording& Recording;
 	RaceAfterfire::State Afterfire[SimMaxCars];
+    struct FGrimeAccumulator
+    {
+        float Nose=0.f, Soil[2]={0.f,0.f}, Dust=0.f, PeakN=0.f;
+        FSimGrime Sample;
+    };
+    FGrimeAccumulator Grime[SimMaxCars];
+    TSet<FIntVector> MarkCells; // bounded replay-only cache, 1m cells
 	FFieldFinish FieldFinish;
 	FRunnableThread* Thread = nullptr;
 	std::atomic<bool> bStopRequested{false};

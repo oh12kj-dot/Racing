@@ -1,4 +1,5 @@
 #include "RaceDirectorV1.h"
+#include "sim_ffi.h"
 
 // Scripted checks of director v1's cut rules (docs/director-v1.md A12, `-SimAppDirectorTest`).
 // Candidates are given directly (FRaceDirectorV1::UpdateWith); no rigs, no cars on track.
@@ -116,6 +117,74 @@ TArray<TPair<FString, bool>> RunDirectorSelfTest()
 		const FCand Back = Cand(EStory::Leader, TEXT("leader"), 0, 100.0);
 		X.Step(8.0, {Back, B}, true);
 		R.Add({TEXT("seek_clears_memory"), X.D.Shot().Story == TEXT("leader")});
+	}
+	// Recorded geometry opens a real battle even with no pass event; a later pass
+	// never previews itself or causes a cut away from the already framed pair.
+	{
+		FRaceDirectorV1 D;
+		D.SetRigs({100., 330., 560.}, 1200.);
+		FDirectorInput In;
+		In.Order = {0, 1};
+		In.CarS = {40., 26.};
+		In.RunningByPos = {true, true};
+		In.IntervalByPos = {NAN, .65};
+		In.IntervalAgoByPos = {NAN, .95};
+		In.Traffic.SetNum(2);
+		In.Traffic[0] = {40., 0., 31., 1, SIM_PIT_RACING, SIM_PIT_RACING, true};
+		In.Traffic[1] = {26., 0., 34., 2, SIM_PIT_RACING, SIM_PIT_RACING, true};
+		In.T = 1.0;
+		In.bPreGreen = true;
+		D.Update(In);
+		const bool bGrid = D.Shot().BroadcastRig == EBroadcastRig::Grid;
+		In.bPreGreen = false;
+		In.T = 12.;
+		In.bJumped = true;
+		D.Update(In);
+		In.bJumped = false;
+		const bool bClosing = D.Shot().BroadcastFocus == EBroadcastFocus::Closing;
+		const double Started = D.Shot().StartT;
+		In.T = 16.;
+		In.Traffic[1].ProgressM = 38.;
+		In.Traffic[1].LateralM = 2.5;
+		D.Update(In);
+		const bool bSide = D.Shot().BroadcastFocus == EBroadcastFocus::SideBySide;
+		TArray<FDirectorPass> Actual{{17., 18., 1, 0}};
+		In.Passes = Actual;
+		In.T = 17.2;
+		In.Order = {1, 0};
+		In.Traffic[1].ProgressM = 44.;
+		D.Update(In);
+		const bool bStayed = D.Shot().StartT == Started && D.Shot().Car2 != INDEX_NONE;
+		D.SetManual(0, ECamKind::Onboard, In.T);
+		D.Update(In);
+		const bool bManual = D.Shot().BroadcastFocus == EBroadcastFocus::None && D.Shot().Kind == ECamKind::Onboard;
+		R.Add({TEXT("real_battle_pair_continuity"), bGrid && bClosing && bSide && bStayed && bManual});
+	}
+	{
+		FRaceDirectorV1 D;
+		D.SetRigs({100., 330., 560.}, 1200.);
+		FDirectorInput In;
+		In.Order = {0, 1};
+		In.CarS = {90., 73.};
+		In.RunningByPos = {true, true};
+		In.IntervalByPos = {NAN, .9};
+		In.Traffic.SetNum(2);
+		In.Traffic[0] = {90., 15., 16., 1, SIM_PIT_IN_LANE, SIM_PIT_RACING, true};
+		In.Traffic[1] = {73., 0., 45., 2, SIM_PIT_RACING, SIM_PIT_RACING, true};
+		In.T = 25.;
+		D.Update(In);
+		const bool bEntry = D.Shot().BroadcastFocus == EBroadcastFocus::PitEntry && D.Shot().FocusRival == 1;
+		In.Traffic[0].Pit = SIM_PIT_STATIONARY;
+		In.T = 29.6;
+		D.Update(In);
+		const bool bRival = D.Shot().BroadcastFocus == EBroadcastFocus::PitRival && D.Shot().Car == 1;
+		In.Traffic[0].Pit = SIM_PIT_RACING;
+		In.Traffic[0].PitAgo = SIM_PIT_RELEASED;
+		In.T = 33.;
+		D.Update(In);
+		const bool bRejoin = D.Shot().BroadcastFocus == EBroadcastFocus::PitRejoin && D.Shot().Car == 0
+			&& D.Shot().FocusRival == 1;
+		R.Add({TEXT("pit_entry_rival_rejoin"), bEntry && bRival && bRejoin});
 	}
 	return R;
 }
