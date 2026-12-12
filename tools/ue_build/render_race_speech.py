@@ -80,13 +80,16 @@ def squelch(rng: np.random.Generator, duration: float, tail: bool) -> np.ndarray
     n = round(RATE*duration)
     white = rng.standard_normal(n)
     f = np.fft.rfftfreq(n, 1/RATE)
-    band = (1-np.exp(-(f/550)**2))*np.exp(-(f/2850)**4)
+    band = (1-np.exp(-(f/780)**2))*np.exp(-(f/3600)**4)
     hiss = np.fft.irfft(np.fft.rfft(white)*band, n)
     t = np.linspace(0,1,n)
-    # Brief keyed crackle and asymmetrical squelch tail rather than a sine beep.
-    envelope = np.minimum(t*16,1.)*(1.-t)**(1.8 if tail else 1.2)
-    click = .035*np.sin(2*np.pi*1050*np.arange(n)/RATE)*np.exp(-t*24)
-    return ((.19*hiss/max(np.max(np.abs(hiss)),1e-6)+click)*envelope).astype("float32")
+    # Raise the short, bright squelch itself, not the engineer or driver.
+    ripple=1.+.25*np.sin(2*np.pi*(3.5 if tail else 5.)*t+.4)
+    envelope=np.minimum(t*23,1.)*(1.-t)**(1.05 if tail else .64)*ripple
+    y=hiss*envelope
+    y *= (.205 if tail else .197)/max(np.sqrt(np.mean(y*y)),1e-6)
+    # Gentle peak control keeps the burst clear without a full-scale click.
+    return (.57*np.tanh(y/.57)).astype("float32")
 
 def gap(seconds: float) -> np.ndarray:
     return np.zeros(round(seconds*RATE),dtype="float32")
@@ -131,13 +134,13 @@ def main():
             samples,sr=k.create(text,voice=voice,lang=lang,speed=speed)
             x=filtered(np.asarray(samples,dtype="<f4").tobytes(),sr,radio)
             if radio:
-                chunks.extend([squelch(rng,.071+(.012*(i%3)),False),gap(.024)])
+                chunks.extend([squelch(rng,.105+(.007*(i%3)),False),gap(.024)])
                 n+=len(chunks[-2])+len(chunks[-1])
             records.append(dict(role=role,text=text,voice=voice,start=n,end=n+len(x)))
             chunks.append(x)
             n+=len(x)
             if radio:
-                chunks.extend([gap(.015),squelch(rng,.100+(.013*(j%2)),True)])
+                chunks.extend([gap(.015),squelch(rng,.122+(.012*(j%2)),True)])
                 n+=len(chunks[-2])+len(chunks[-1])
         x=np.concatenate(chunks)
         assert .6<float(len(x))/RATE<9.8, (i,len(x)/RATE)
