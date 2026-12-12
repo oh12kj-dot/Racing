@@ -27,12 +27,22 @@ fn seed() -> u64 {
 }
 
 fn world(pits: bool) -> World {
+    world_with_venue(pits, false)
+}
+
+fn world_with_venue(pits: bool, venue_walls: bool) -> World {
     let track = load_track(
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../assets/tracks/aoyama_ring.track.json"),
     )
     .unwrap();
     let mut w = World::new(track);
+    if venue_walls {
+        w.configure_venue_walls(Some(include_str!(
+            "../../../assets/tracks/aoyama_ring.venue.json"
+        )))
+        .unwrap();
+    }
     w.attach_variant_racing_lines(RacingLine::DEFAULT_STEP_M);
     w.set_consumables(Some(ConsumablesConfig::race_default()));
     if pits {
@@ -123,7 +133,17 @@ fn no_stop_lap_tick(variant: usize, lap_target: u32) -> u64 {
 
 /// Car 0, spec `variant`, box `k`, called on lap `lap`; parked cars at `(box, ds, t)`.
 fn run_stop(variant: usize, k: u32, lap: u32, parked: &[(u32, f64)]) -> Stop {
-    let mut w = world(true);
+    run_stop_with_venue(variant, k, lap, parked, false)
+}
+
+fn run_stop_with_venue(
+    variant: usize,
+    k: u32,
+    lap: u32,
+    parked: &[(u32, f64)],
+    venue_walls: bool,
+) -> Stop {
+    let mut w = world_with_venue(true, venue_walls);
     let def = pit_def();
     let length = w.track().length();
     spawn_rolling(&mut w, variant, 40.0);
@@ -730,4 +750,29 @@ fn p13_called_car_stands_before_the_zone() {
         ok
     });
     assert!(rows.iter().all(|x| *x));
+}
+
+#[test]
+fn desktop_pit_entry_wall_regression() {
+    for (variant, k) in [(0, 0), (1, 12), (2, 23)] {
+        let s = run_stop_with_venue(variant, k, 1, &[], true);
+        println!(
+            "pit route variant={variant} box={k} called={:?} serviced={:?} released={:?} outside={} recoveries={} outcome={:?}",
+            s.called_tick, s.service_tick, s.released_tick, s.outside, s.recoveries, s.outcome,
+        );
+        assert_eq!(s.outcome, Some(StopOutcome::Served), "box {k}");
+        assert!(
+            s.service_tick.is_some() && s.released_tick.is_some(),
+            "box {k}"
+        );
+        assert_eq!(
+            s.outside, 0,
+            "one or more wheels left the legal pit surface: box {k}"
+        );
+        assert_eq!(s.recoveries, 0, "car needed a physics recovery: box {k}");
+        assert!(
+            s.lap_tick < 60 * 60 * 60,
+            "did not rejoin and cross the line: box {k}"
+        );
+    }
 }
