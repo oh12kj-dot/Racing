@@ -106,12 +106,18 @@ struct EyeLatch {
     id: u32,
     /// Target position, fixed at the latch [m].
     target: f64,
+    // Once the wider footprint owns the pass, noisy samples do not restore
+    // the short raw aiming/clearance box.
+    fixed_body: bool,
 }
 
 /// The pass state machine of one car.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct EyePass {
     latch: Option<EyeLatch>,
+    // Only explicitly reported stationary hazards earn the fixed-body
+    // footprint. A current rejoin/merged yellow flag cannot populate this.
+    stationary_shapes: Vec<(u32, f64, u8)>,
     /// Past the car and steering back to the line until the hand-back test holds.
     back: bool,
     converged_ticks: u32,
@@ -238,8 +244,10 @@ pub(crate) fn choose_side(
     v_self: f64,
     ctx: &HazardContext<'_>,
     view: &TrafficView,
+    fixed_body: bool,
 ) -> Option<f64> {
-    let away = ctx.ego_half_width + standing_body(c).1 + EYE_MARGIN_M;
+    let hw = if fixed_body { standing_body(c).1 } else { c.half_width };
+    let away = ctx.ego_half_width + hw + EYE_MARGIN_M;
     let s_c = ctx.track.wrap_s(perceived.s + c.ds);
     let (r, l) = ctx.corridor.limit_bounds(s_c);
     let (lo, hi) = body_bounds(ctx, s_c);
@@ -271,6 +279,28 @@ pub(crate) fn choose_side(
 }
 
 impl EyePass {
+    fn confirmed_standing(&self,id:u32)->bool {
+        self.stationary_shapes.iter().any(|q|q.0==id&&q.2>=8)
+    }
+
+    fn observe_stationary(&mut self, view:&TrafficView, track:&Track, marshal_hazards:&[bool]) {
+        if !view.is_complete() || !marshal_hazards.iter().any(|f|*f) {
+            self.stationary_shapes.clear();
+            return;
+        }
+        let settled=|c:&PerceivedCar| flagged(marshal_hazards,c.id)
+            && c.ds.abs()<=45. && c.s_dot.abs()<0.35 && c.t_dot.abs()<0.25;
+        self.stationary_shapes.retain(|p|view.car(p.0,track).is_some_and(|c|settled(&c)));
+        for c in view.relative_cars(track).filter(settled) {
+            if let Some(p)=self.stationary_shapes.iter_mut().find(|p|p.0==c.id) {
+                p.2=if wrap_angle(p.1-c.yaw_rel).abs()<0.045 {p.2.saturating_add(1)}else{1};
+                p.1=c.yaw_rel;
+            } else {
+                self.stationary_shapes.push((c.id,c.yaw_rel,1));
+            }
+        }
+    }
+
     /// Forgets everything (no flag in the observation).
     pub(crate) fn reset(&mut self) {
         *self = EyePass::default();
@@ -308,7 +338,9 @@ impl EyePass {
         steady: &PerceivedSelf,
         entry_path: &PathCtx<'_>,
         ctx: &HazardContext<'_>,
+        marshal_hazards: &[bool],
     ) -> Option<EyeCmd> {
+        self.observe_stationary(view, ctx.track, marshal_hazards);
         let v_self = perceived.speed.max(0.0);
         // Release: past the car (plus the clearance), or it is no longer flagged or seen.
         if let Some(l) = self.latch {
@@ -340,8 +372,9 @@ impl EyePass {
                 }
             }
             if let Some(c) = chosen {
-                if let Some(target) = choose_side(&c, perceived, v_self, ctx, view) {
-                    self.latch = Some(EyeLatch { id: c.id, target });
+                let fixed_body = self.confirmed_standing(c.id);
+                if let Some(target) = choose_side(&c, perceived, v_self, ctx, view, fixed_body) {
+                    self.latch = Some(EyeLatch { id: c.id, target, fixed_body });
                     self.back = false;
                     self.converged_ticks = 0;
                 }
@@ -354,12 +387,20 @@ impl EyePass {
             let c = view.car(l.id, ctx.track)?;
             let (lo, hi) = body_bounds_yawed(ctx, s, psi);
             let aim_t = l.target.max(lo).min(hi);
-            let (hl, hw) = standing_body(&c);
-            let (_, body_hw) = projected_half_extents(ctx.ego_half_length, ctx.ego_half_width, psi);
+            let fixed = l.fixed_body;
+            if fixed && !self.confirmed_standing(c.id) {
+                // The held footprint may no longer be stationary. While its
+                // authority remains flagged, slow in place on the owned path
+                // and re-observe; never accelerate through absent proof.
+                return Some(EyeCmd{id:Some(l.id),cap:Some(0.),aim_t});
+            }
+            let (hl, hw) = if fixed { standing_body(&c) } else { (c.half_length, c.half_width) };
+            let body_hw = if fixed { projected_half_extents(ctx.ego_half_length, ctx.ego_half_width, psi).1 }
+                else {ctx.ego_half_width};
             let beside = (perceived.t - c.t).abs() >= body_hw + hw + EYE_BESIDE_M;
             let mut cap = V_EYE;
             if !beside {
-                let g = c.ds - ctx.ego_half_length - hl;
+                let g = if fixed { c.ds - ctx.ego_half_length - hl } else { bumper_gap(&c,ctx.ego_half_length) };
                 cap = cap.min((2.0 * A_STAND * (g - EYE_STOP_GAP_M).max(0.0)).sqrt());
             }
             return Some(EyeCmd {

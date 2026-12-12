@@ -585,6 +585,15 @@ impl Driver {
     /// 真値の組み立て → `Perception::update` → Decision → Planner → Controller
     /// → confidence / ミス更新 → 返却。
     pub fn update(&mut self, obs: &DriverObservation<'_>) -> ControlInput {
+        self.update_with_marshal_hazards(obs, &[])
+    }
+
+    /// Preserve marshals' explicit hazards separately from inferred active
+    /// rejoin flags. Vehicle motion and shape still come only from the
+    /// driver's delayed TrafficView, not a peer physics object.
+    pub fn update_with_marshal_hazards(
+        &mut self, obs:&DriverObservation<'_>, marshal_hazards:&[bool],
+    ) -> ControlInput {
         self.blue_flag.update(obs.sim_tick, obs.blue_flag);
         // Full delayed traffic snapshot (B2-2): store-only, no RNG, no output effect.
         self.snapshots
@@ -872,7 +881,7 @@ impl Driver {
         // gives no command, no cap and no aim.
         let eye_cmd = if any_hazard && retire.is_none() && rejoin_cmd.is_none() {
             self.eye
-                .step(&view, &perceived, &stabilise, &hz_entry_path, &hazard_ctx)
+                .step(&view, &perceived, &stabilise, &hz_entry_path, &hazard_ctx, marshal_hazards)
         } else {
             self.eye.reset();
             None

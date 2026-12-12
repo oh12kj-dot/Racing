@@ -1977,6 +1977,7 @@ impl World {
                             };
                             // APP1 fix I: another car's incident reads as its hazard flag;
                             // the ego's own entry stays race control's.
+                            let marshal_hazards = track_hazards;
                             let merged: Vec<bool>;
                             let track_hazards = if track_incidents.is_empty() {
                                 track_hazards
@@ -2027,7 +2028,9 @@ impl World {
                                 },
                                 pit: pit_line.and(pit),
                             };
-                            crate::prof::time(crate::prof::Slot::Driver, || driver.update(&obs))
+                            crate::prof::time(crate::prof::Slot::Driver, || {
+                                driver.update_with_marshal_hazards(&obs, marshal_hazards)
+                            })
                         }
                         None => ControlInput::default(),
                     };
