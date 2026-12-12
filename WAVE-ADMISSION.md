@@ -306,3 +306,36 @@ calibrating the actual loss/retention of rear braking and corridor
 escape through a multi-car deceleration wave, assess time of solver
 forces and robust all-roster continuity. Do not turn miss uncertainty
 into a blanket brake or overtake refusal.
+
+### Rear pack pre-contact viability
+At exact t656.70 the #13 sensor is complete and fresh (18 ticks old),
+already observing #18 at +50.60m center braking 14.59m/s² while #13 is
+full throttle and its native v_safe remains infinite. At 656.90 the
+measured decel estimate is 17.71m/s²; v_safe=72.583m/s > requested70.755,
+actual throttle1. Rate changes were not conditioned on hidden commands.
+Native pedal reaches .30 at 657.20 and ~.8 at657.5, with front grip usage
+.998/.988 from the pre-control observer. It remains in the same lane
+under Scenario ownership even as Avoiding begins: t=−5.822, request
+−5.925 at 659.2. The observed issue is upstream of that controller switch.
+At 658.400, **before** the first #9/#18 force at 658.4875, #13 is
+20.40m body-axis bumper behind #18 and closes 13.18m/s. Stress relative
+stop reserve with zero reaction delay and delivered per-car capability
+is already −12.67m. At 658.600, after the front impact, the gap is
+17.53m and closing speed 16.05, reserve −20.28m. The first rear force
+at 659.8458 is aggravated, not solely created, by the first contact.
+
+Pure no-write reachability probe from the time-aligned delayed roster:
+same-lane braking with 9/13/17m/s² sustained lead profiles, 0.10/0.25/
+0.30s response, and both regular/4m/s perturbation branches (not a
+prediction that a crash will occur) has +1.66m worst 3s front bumper
+margin at 656.70 and −6.70m even without the impulse by 656.90.
+A 2.7m smooth inward path over 2s, allocating ~4.1m/s² lateral force
+and reducing longitudinal capacity, keeps +0.61m minimum sampled
+world-SAT separation, +.54m approximate road margin at 656.90. At
+657.00 the same action conflicts with #15 in one plausible branch.
+The probe uses real fleet bodies and both held/drifting nearby lanes
+with 0/6/15m/s² peer braking hypotheses. It is a sampled 3s feasibility
+signal, **not a certificate** of full legal/controlled exit, road
+surface traction, branch persistence or steady terminal gap. No
+actuation trial follows until those and seven actual negatives are
+proven for a generic reachable trajectory, not a forced lane shift.
