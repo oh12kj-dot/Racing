@@ -1617,6 +1617,8 @@ void ARaceSpectatorGameMode::UpdateHud()
 	const SimCarStatus* Leader = F.ClassCount > 0 ? FindStatus(F, F.Classification[0]) : nullptr;
 	const bool bFinal = LeaderFinishFrame >= 0 && FrameIdx >= LeaderFinishFrame;
     UpdateBroadcastHud(M,FrameIdx,F,bFinal);
+    const bool bTimingAvailable = F.GreenTick != TNumericLimits<uint64>::Max()
+        && F.SimTick >= F.GreenTick && F.SimTick - F.GreenTick >= SimFrameHz * 3 / 2;
 	int32 Row = 0;
 	if (!bFinal)
 	{
@@ -1637,9 +1639,9 @@ void ARaceSpectatorGameMode::UpdateHud()
 			const SimCarStatus* Ahead = I > 0 ? FindStatus(F, F.Classification[I - 1]) : nullptr;
 			R.Pos = FString::Printf(TEXT("%u"), I + 1);
 			R.Num = FString::Printf(TEXT("#%u"), S->car + 1);
-			R.Gap = I == 0 ? FString(TEXT("LEADER")) : bOut ? FString()
+			R.Gap = !bTimingAvailable || bOut ? FString() : I == 0 ? FString(TEXT("LEADER"))
 				: GapText(TimeBehind(FrameIdx, F.Classification[0], *S), Leader ? LapsDown(*Leader, *S) : 0);
-			R.Interval = I == 0 || bOut ? FString()
+			R.Interval = !bTimingAvailable || I == 0 || bOut ? FString()
 				: GapText(TimeBehind(FrameIdx, F.Classification[I - 1], *S), Ahead ? LapsDown(*Ahead, *S) : 0);
 			R.State = bOut ? FString(TEXT("DNF"))
 				: (S->pit_phase == SIM_PIT_IN_LANE || S->pit_phase == SIM_PIT_STATIONARY || S->pit_phase == SIM_PIT_RELEASED) ? FString(TEXT("PIT"))
