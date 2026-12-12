@@ -387,6 +387,8 @@ impl Rejoin {
         let mut gate_hit = false;
         let mut overlap = false;
         let mut nearby = false;
+        let mut positive_t_busy = false;
+        let mut negative_t_busy = false;
         let mut fast_attitude_clear=true;
         for c in cars {
             if short.is_some() && (c.t-p.t).abs()<7.0 {
@@ -396,6 +398,12 @@ impl Rejoin {
             }
             nearby |= c.ds.abs() < 25.0 && (c.t - p.t).abs() < 8.0;
             let sum_hl = i.half_length + c.half_length;
+            // When facing backwards the nose sweeps towards decreasing s.
+            let dt = c.t - p.t;
+            if c.ds <= c.half_length && -c.ds <= sum_hl + 3.0 && dt.abs() <= i.half_width + c.half_width + 2.0 {
+                positive_t_busy |= dt >= 0.0;
+                negative_t_busy |= dt <= 0.0;
+            }
             if c.ds <= sum_hl + 2.0 && -c.ds <= gate_distance_m(h, c.s_dot, p.speed) {
                 gate_hit = true;
             }
@@ -487,7 +495,12 @@ impl Rejoin {
         } else {
             wrap_angle((t_aim - p.t).datan2(ahead) - control_yaw)
         };
-        if bearing.abs() <= REJOIN_HYSTERESIS_BEARING_RAD || self.turn == 0.0 {
+        if bearing.abs() > REJOIN_HYSTERESIS_BEARING_RAD
+            && !outside && p.speed.abs() < 3.0 && positive_t_busy != negative_t_busy
+        {
+            // Facing backwards, a left turn sweeps the nose towards negative t.
+            self.turn = if positive_t_busy { 1.0 } else { -1.0 };
+        } else if bearing.abs() <= REJOIN_HYSTERESIS_BEARING_RAD || self.turn == 0.0 {
             self.turn = if bearing >= 0.0 { 1.0 } else { -1.0 };
         }
         // A bearing to the left (positive) needs a left (negative) steering command.
@@ -858,6 +871,31 @@ mod tests {
             assert_eq!(c.steer.abs(), 1.0);
             assert_eq!(*first.get_or_insert(sign), sign, "k {k}");
         }
+    }
+
+    #[test]
+    fn reversed_crawl_turns_away_from_one_sided_traffic() {
+        let fx = fx();
+        let s = 198.5;
+        let yaw = wrap_angle(3.10 - fx.trajectory.heading_offset_at(s));
+        let p = self_at(&fx, s, 0.0, 1.0, yaw);
+        let left = PerceivedCar {
+            id: 16, ds: -6.0, t: 2.2, s_dot: 1.0, t_dot: 0.0,
+            yaw_rel: 0.0, half_length: 2.4, half_width: 0.95,
+        };
+        let right = PerceivedCar { id: 17, t: -2.2, ..left };
+        let mut r = Rejoin::default();
+        assert_eq!(step(&fx, &mut r, &p, &[]).unwrap().steer, 1.0);
+        assert_eq!(step(&fx, &mut r, &p, &[left]).unwrap().steer, -1.0);
+        assert_eq!(step(&fx, &mut r, &p, &[left, right]).unwrap().steer, -1.0);
+        assert_eq!(step(&fx, &mut r, &p, &[]).unwrap().steer, -1.0);
+        let fast = self_at(&fx, s, 0.0, 3.0, yaw);
+        assert_eq!(step(&fx, &mut r, &fast, &[right]).unwrap().steer, -1.0);
+        assert_eq!(step(&fx, &mut r, &p, &[right]).unwrap().steer, 1.0);
+        let adjacent = PerceivedCar { ds: 0.1, ..left };
+        assert_eq!(step(&fx, &mut r, &p, &[adjacent]).unwrap().steer, -1.0);
+        let adjacent = PerceivedCar { ds: 0.1, ..right };
+        assert_eq!(step(&fx, &mut r, &p, &[adjacent]).unwrap().steer, 1.0);
     }
 
     /// A car aligned with the track tangent (body yaw 0) on the right, whose outermost
