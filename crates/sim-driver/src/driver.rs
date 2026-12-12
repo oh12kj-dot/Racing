@@ -1021,6 +1021,15 @@ impl Driver {
                                 self.last_input.brake*a_brake,(tick-since) as f64*SIM_DT),closing,
                                 self.last_input.brake*a_brake,(tick-since) as f64*SIM_DT)
                         });
+                        if let Some(end)=crate::attack::braking_ahead(obs.track,obs.speed_profile,perceived.s).end
+                            .filter(|x| *x>0.0 && *x < v_p*6.0) {
+                            let curve_v=(1..=32).map(|k|obs.speed_profile.v_at(obs.track.wrap_s(perceived.s+end*k as f64/32.0)))
+                                .fold(f64::INFINITY,f64::min);
+                            let reach=crate::path_reserve::compressed_bumper_reserve(c.ds,v_p,curve_v,
+                                obs.ego_half_length+c.half_length,0.50);
+                            eprintln!("PATH_COMPRESSION {} {} {} v={:.3} end={:.3} curve={:.3} physical={:?} lane={:?}/{:?}",
+                                obs.sim_tick,ego,peer,v_p,end,curve_v,reach,pred.common_reference.assessment,pred.lane_continuation.assessment);
+                        }
                         eprintln!("PATH_ADVICE {} {} {} {:?} closing={:.3} decel={:.3} duration={:.3}",
                             obs.sim_tick,ego,peer,advice.0,advice.1,advice.2,advice.3);
                         eprintln!("PATH_SHADOW {} {} {} s={:.3} ds={:.3} old={} overlap={} assessment={:?} road={:?} motion={:?} first={:?}/{:?} own_path={} peer_path=observed",

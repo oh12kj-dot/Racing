@@ -2276,6 +2276,10 @@ impl EngagementMachine {
                 worst = worst.max(Refusal::Bailout);
                 continue;
             }
+            if Self::wave_requires_robust_room(i,env,opp,&fitted,s,v,d_start,corner.exit+HOLD_PROBE_M) {
+                worst=worst.max(Refusal::Bailout);
+                continue;
+            }
             chosen = Some((offset, d_x, s_x, l_trans, fitted));
             break;
         }
@@ -2343,6 +2347,14 @@ impl EngagementMachine {
         } else {
             (OwnPhase::Off, 0.0, 0)
         };
+        if std::env::var_os("RACING_WAVE_SHADOW").is_some() {
+            if let Some(wave)=crate::path_reserve::admission_wave_preview(track,i.speed_profile,env.trajectory,&fitted,s,v,
+                opp,env.ego_half_length,env.ego_half_width,d_start,corner.exit+HOLD_PROBE_M) {
+                eprintln!("WAVE_ADMIT {} ego={} peer={} s={:.2} reserve={:.3} road={:?} lane={:?} fitted={}",
+                    i.tick,i.view.snapshot().ego_id(),opp.id,s,wave.minimum_headway_reserve_m,
+                    wave.first_reference_overlap_s,wave.first_held_lane_overlap_s,matches!(fitted,LateralPath::Owned(_)));
+            }
+        }
         self.new_owned = matches!(fitted, LateralPath::Owned(_)).then_some(fitted);
         self.attack = Some(AttackState {
             kind,
@@ -2608,6 +2620,18 @@ impl EngagementMachine {
         } else {
             OwnPhase::Off
         };
+        if Self::wave_requires_robust_room(i,env,opp,&fitted,s,v,d_start,corner.exit+HOLD_PROBE_M) {
+            self.setup_decision="wave_robust_room";
+            return false;
+        }
+        if std::env::var_os("RACING_WAVE_SHADOW").is_some() {
+            if let Some(wave)=crate::path_reserve::admission_wave_preview(track,i.speed_profile,env.trajectory,&fitted,s,v,
+                opp,env.ego_half_length,env.ego_half_width,d_start,corner.exit+HOLD_PROBE_M) {
+                eprintln!("WAVE_ADMIT {} ego={} peer={} s={:.2} reserve={:.3} road={:?} lane={:?} fitted={}",
+                    i.tick,i.view.snapshot().ego_id(),opp.id,s,wave.minimum_headway_reserve_m,
+                    wave.first_reference_overlap_s,wave.first_held_lane_overlap_s,matches!(fitted,LateralPath::Owned(_)));
+            }
+        }
         self.new_owned = matches!(fitted, LateralPath::Owned(_)).then_some(fitted);
         self.attack = Some(AttackState {
             kind: AttackKind::Braking,
@@ -2637,6 +2661,44 @@ impl EngagementMachine {
             self.counters.attack_braking_entries.saturating_add(1);
         self.target = Some(offset);
         true
+    }
+
+    /// A proposed geometrically altered move is not assured into a braking
+    /// wave when the same-lane lead has compressed clearance and the checked
+    /// return is not yet available. Treat this as no-go under uncertainty,
+    /// not a prediction that the other driver will follow a particular line.
+    fn wave_requires_robust_room(
+        i:&EngagementInput<'_>, env:&AttackEnv<'_>, opp:&PerceivedCar,
+        path:&LateralPath, s:f64, v:f64, wave_lo:f64, wave_hi:f64,
+    )->bool {
+        static ARM:std::sync::OnceLock<Option<u64>>=std::sync::OnceLock::new();
+        // This input is a canary's activation boundary, not production policy.
+        if !ARM.get_or_init(|| std::env::var_os("RACING_WAVE_ADMISSION_TRIAL")
+            .map(|x|x.to_string_lossy().parse::<u64>().unwrap_or(0)))
+            .is_some_and(|tick|i.tick>=tick) || !env.view_fresh
+            || !matches!(path,LateralPath::Owned(_)) || opp.ds<=0.0 {
+            return false;
+        }
+        let (hlen,hw)=projected_half_extents(opp.half_length,opp.half_width,opp.yaw_rel);
+        let same_body_lane=(opp.t-i.perceived.t).abs() <= env.ego_half_width+hw+0.20;
+        if !same_body_lane || opp.ds < env.ego_half_length+hlen {return false;}
+        let Some(wave)=crate::path_reserve::admission_wave_preview(i.track,i.speed_profile,env.trajectory,
+            path,s,v,opp,env.ego_half_length,env.ego_half_width,wave_lo,wave_hi) else {return false;};
+        if !(wave.minimum_headway_reserve_m<0.0 && wave.first_reference_overlap_s.is_some()) {return false;}
+        let p=|x|env.trajectory.t_at(x)+path.dt(i.track,x);
+        let line=|x|env.trajectory.t_at(x);
+        let l=|d|offset_transition_length(d,v,env.reaction_time,env.envelope);
+        let ctx=crate::interaction::PathCtx {track:i.track,ego_s:s,ego_t:i.perceived.t,ego_speed:v,
+            ego_half_length:env.ego_half_length,ego_half_width:env.ego_half_width,planned_t:&p,
+            line_t:&line,transition_len:&l,release_predicted:None};
+        let yaw=sim_math::wrap_angle(i.perceived.heading_error+env.trajectory.heading_offset_at(s));
+        let now=ctx.reserve_shadow(opp,i.speed_profile,yaw,0.0,env.pred.model.decel(opp.id),
+            env.a_brake,env.tau,i.view.is_complete()).combined();
+        let result=matches!(now,crate::path_reserve::Assessment::Reserve|crate::path_reserve::Assessment::BodyConflict);
+        if result {eprintln!("WAVE_DEFER {} ego={} peer={} s={:.3} reserve={:.3} current={:?} road={:?} lane={:?}",
+            i.tick,i.view.snapshot().ego_id(),opp.id,s,wave.minimum_headway_reserve_m,now,
+            wave.first_reference_overlap_s,wave.first_held_lane_overlap_s);}
+        result
     }
 
     /// The checked return to the scenario offset: gate G and gate T (every car, the passed

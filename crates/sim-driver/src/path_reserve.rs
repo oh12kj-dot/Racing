@@ -135,6 +135,111 @@ pub(crate) fn provisional_return_advice(
     }
 }
 
+/// A time headway that looks comfortable at approach speed can become a
+/// physically narrow bumper gap in a shared braking wave. This number is
+/// *not* an obstacle statement: the caller must show same-time swept lane
+/// convergence independently before using it to reserve spacing.
+pub(crate) fn compressed_bumper_reserve(
+    forward_center_gap_m:f64, approach_speed_mps:f64, plausible_curve_speed_mps:f64,
+    combined_half_lengths_m:f64, shakeout_margin_m:f64,
+) -> Option<f64> {
+    if ![forward_center_gap_m,approach_speed_mps,plausible_curve_speed_mps,
+        combined_half_lengths_m,shakeout_margin_m].into_iter().all(f64::is_finite)
+        || forward_center_gap_m<=0.0 || approach_speed_mps<=0.0
+        || plausible_curve_speed_mps<=0.0 || plausible_curve_speed_mps>=approach_speed_mps
+        || combined_half_lengths_m<=0.0 || shakeout_margin_m<0.0 {
+        return None;
+    }
+    let nominal_headway=forward_center_gap_m/approach_speed_mps;
+    Some(nominal_headway*plausible_curve_speed_mps-combined_half_lengths_m-shakeout_margin_m)
+}
+
+/// Read-only inference at the admission boundary. The candidate is the
+/// actual stored path; peer hypotheses use only public line and observed pose.
+#[derive(Clone,Copy,Debug)]
+pub(crate) struct WavePreview {
+    pub minimum_headway_reserve_m:f64,
+    pub first_reference_overlap_s:Option<f64>,
+    pub first_held_lane_overlap_s:Option<f64>,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn admission_wave_preview(
+    track:&sim_track::Track, profile:&sim_line::SpeedProfile, reference:&sim_line::Trajectory,
+    path:&crate::lateral::LateralPath, start_s:f64, v:f64,
+    peer:&crate::perception::PerceivedCar, ego_l:f64, ego_w:f64, wave_start:f64, wave_end:f64,
+) -> Option<WavePreview> {
+    use sim_math::Vec3;
+    if !(wave_end>0.0 && wave_end<track.length()*0.5 && wave_start.is_finite()
+        && peer.ds>0.0 && v>2.0 && peer.s_dot>1.0
+        && [ego_l,ego_w,peer.half_length,peer.half_width].into_iter().all(|x|x>0.0 && x.is_finite())) {
+        return None;
+    }
+    let ahead=track.wrap_s(start_s+peer.ds);
+    let q_peer=peer.t-reference.t_at(ahead);
+    let headway=peer.ds/v;
+    let mut x=wave_start.max(0.0);
+    let mut t=x/v;
+    let mut low=f64::INFINITY;
+    let mut hits=[None;2];
+    let point=|s:f64,t:f64,yaw:f64| {
+        let f=track.frame_at(s);
+        let (sin,cos)=yaw.sin_cos();
+        (f.position+f.lateral*t,
+         f.tangent*cos+f.lateral*sin,
+         f.lateral*cos-f.tangent*sin)
+    };
+    type Body=(Vec3,Vec3,Vec3);
+    let swept=|(a0,ax0,ay0):Body,(b0,bx0,by0):Body,(a1,ax1,ay1):Body,(b1,bx1,by1):Body| {
+        let mut enter=0.0_f64;
+        let mut leave=1.0_f64;
+        // Four body axes at each end; pad support by the actual change in
+        // unit axes, then solve continuous relative-center overlap per axis.
+        // This conservatively covers rotation within each short observed-wave
+        // interval, rather than testing isolated, independent positions.
+        let rotation=(ego_l*(ax1-ax0).length()+ego_w*(ay1-ay0).length()
+            +peer.half_length*(bx1-bx0).length()+peer.half_width*(by1-by0).length())*0.5;
+        for n in [ax0,ay0,bx0,by0,ax1,ay1,bx1,by1] {
+            let sum=|ax:Vec3,ay:Vec3,bx:Vec3,by:Vec3| ego_l*ax.dot(n).abs()+ego_w*ay.dot(n).abs()
+                +peer.half_length*bx.dot(n).abs()+peer.half_width*by.dot(n).abs();
+            let radius=sum(ax0,ay0,bx0,by0).max(sum(ax1,ay1,bx1,by1))+rotation;
+            let Some((in_axis,out_axis))=linear_band((b0-a0).dot(n),(b1-a1).dot(n),radius) else {return None;};
+            enter=enter.max(in_axis);
+            leave=leave.min(out_axis);
+            if enter>leave {return None;}
+        }
+        Some(enter)
+    };
+    let mut previous=None;
+    while x<=wave_end {
+        let s=track.wrap_s(start_s+x);
+        let local_v=profile.v_at(s).min(v).max(1.0);
+        let gap=headway*local_v; // conditional matched-pace wave, not predicted peer truth
+        let p=track.wrap_s(s+gap);
+        let r=gap-ego_l-peer.half_length-0.50;
+        low=low.min(r);
+        let ego_t=reference.t_at(s)+path.dt(track,s);
+        let ego_yaw=(reference.heading_offset_at(s).tan()+path.dt1(track,s)).atan();
+        let ego=point(s,ego_t,ego_yaw);
+        let following=point(p,reference.t_at(p)+q_peer,reference.heading_offset_at(p));
+        let lane=point(p,peer.t,0.0);
+        let opponents=[following,lane];
+        if r<0.0 {
+            let (before,prior_ego,prior_peers)=previous.unwrap_or((t,ego,opponents));
+            for i in 0..2 {
+                if hits[i].is_none() {
+                    hits[i]=swept(prior_ego,prior_peers[i],ego,opponents[i]).map(|f|before+f*(t-before));
+                }
+            }
+        }
+        previous=Some((t,ego,opponents));
+        let ds=(0.075*local_v).clamp(0.5,3.5);
+        t+=ds/local_v;
+        x+=ds;
+    }
+    Some(WavePreview {minimum_headway_reserve_m:low,first_reference_overlap_s:hits[0],first_held_lane_overlap_s:hits[1]})
+}
+
 fn pose_ok(x: PoseSample) -> bool {
     x.s.is_finite() && x.t.is_finite() && x.v.is_finite() && x.v >= 0.0 && x.yaw.is_finite()
 }
@@ -301,6 +406,52 @@ mod tests {
                sample(0.5,(0.,-5.,40.),(15.,4.,40.))];
         assert_eq!(eval(&x,Provenance::ObservedBounded).assessment,Assessment::Invalid);
     }
+    #[test]
+    fn compressed_headway_distinguishes_safe_following_from_too_close() {
+        let onset=|gap|compressed_bumper_reserve(gap,66.0,22.0,4.65,0.55).unwrap();
+        assert!(onset(12.0) < -1.0);
+        assert!(onset(23.5)>2.0);
+        assert_eq!(compressed_bumper_reserve(-4.0,66.0,22.0,4.65,0.55),None);
+        assert_eq!(compressed_bumper_reserve(12.0,45.0,45.0,4.65,0.55),None);
+    }
+
+    #[test]
+    fn wave_uses_same_bend_pace_and_gap_but_only_flags_intersecting_body_paths() {
+        use crate::{lateral::LateralPath,perception::PerceivedCar,planner::OffsetPath};
+        use sim_line::{Corridor,PerformanceEnvelope,SpeedProfile,Trajectory};
+        let root=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let track=sim_track::load_track(root.join("assets/tracks/aoyama_ring.track.json")).unwrap();
+        let spec=sim_vehicle::VehicleParams::from_json_str(include_str!("../../../assets/vehicles/gt_proto_a.spec.json")).unwrap();
+        let env=PerformanceEnvelope::from_params(&spec);
+        let cor=Corridor::from_track(&track,2.0,1.0,0.2);
+        let line=Trajectory::reference(&cor,&track,2.0);
+        let pace=SpeedProfile::generate(&line,&track,&env,2.0);
+        let s=2940.0;
+        let peer=PerceivedCar{id:17,ds:8.0,t:line.t_at(s+8.0),s_dot:65.0,t_dot:0.0,
+            yaw_rel:0.0,half_length:2.25,half_width:0.96};
+        let sample=|q,p:&PerceivedCar| {
+            let candidate=LateralPath::Offset(OffsetPath{start_s:s,start_offset:q,target:q,l_trans:60.0});
+            admission_wave_preview(&track,&pace,&line,&candidate,s,66.0,p,2.25,0.96,250.0,355.0)
+        };
+        let overlap=sample(0.0,&peer).unwrap();
+        let separate_offset=4.30;
+        let left=sample(separate_offset,&peer).unwrap();
+        for d in 250..=355 {
+            let x=track.wrap_s(s+d as f64);
+            let f=track.frame_at(x);
+            let center=line.t_at(x)+separate_offset;
+            let (_,body_half)=projected_half_extents(2.25,0.96,line.heading_offset_at(x));
+            assert!((center+f.width_right).min(f.width_left-center)>body_half,"roadway {x} {center}");
+        }
+        assert!(overlap.minimum_headway_reserve_m<0.0);
+        assert_eq!(overlap.minimum_headway_reserve_m,left.minimum_headway_reserve_m);
+        assert!(overlap.first_reference_overlap_s.is_some(),"{overlap:?}");
+        assert_eq!(left.first_reference_overlap_s,None,"{left:?}");
+        assert_eq!(left.first_held_lane_overlap_s,None,"{left:?}");
+        let already_passed=PerceivedCar {ds:-7.0,..peer};
+        assert!(sample(separate_offset,&already_passed).is_none());
+    }
+
     fn advice_fork(left:Assessment, right:Assessment, first:Option<f64>) -> ShadowAssessment {
         let f=|assessment| PairAssessment {assessment,first_risk_s:first,
             smallest_reserve_m:None,provenance:Provenance::ObservedBounded};
