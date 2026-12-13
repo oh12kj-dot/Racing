@@ -4,6 +4,10 @@ Usage: python tools/summarize_drive_stage.py 5 target/stock.csv target/trial.csv
 Crossing the line at launch is not a racing lap. Do not mix laps, weather,
 assets or sampling cadence between two arms. Force samples are per car, not
 unique collisions. Positions and car indices are deliberately kept separate.
+Close/slow time is a proxy, not a judgement that a pass was available.
+Its second column excludes the Aoyama 3300-3399 m hairpin. Whole-body
+excursions use projected extent, not wheel contact. All three exclude
+the first 15 seconds, pit phases and inactive cars.
 """
 import argparse
 import csv
@@ -21,6 +25,7 @@ def summarize(path, laps):
     seed, duration, passes = match.groups()
     finished, retired, stops, deep, yaw = ([0] * 24 for _ in range(5))
     starts = contact = slow = excursions = lost = peak = 0
+    close = away = outside = 0
     reverse_legs = [0] * 24
     reversing = [False] * 24
     reverse_min = math.inf
@@ -32,6 +37,8 @@ def summarize(path, laps):
         cols = next(reader)
         fields = "tick sec car position lap run pit stops s v heading edge force_n brake target_restriction"
         indices = [cols.index(name) for name in fields.split()]
+        gap_col = cols.index("leadgap") if "leadgap" in cols else None
+        body_col = cols.index("body_out_m") if "body_out_m" in cols else None
         has_reverse = {"gear", "body_out_m", "gate"} <= set(cols)
         if has_reverse:
             gear, body_out, gate = (cols.index(k) for k in ("gear", "body_out_m", "gate"))
@@ -75,6 +82,11 @@ def summarize(path, laps):
             if t <= 15.0:
                 continue
             slow += abs(speed) < 2
+            if gap_col is not None and abs(speed) < 16.67 and float(row[gap_col]) < 20:
+                close += 1
+                away += not (3300 <= float(s) < 3400)
+            if body_col is not None:
+                outside += float(row[body_col]) > 0
             deep[i] = deep[i] + 1 if margin < -0.5 else 0
             yaw[i] = yaw[i] + 1 if abs(angle) > 0.55 and speed > 8 else 0
             excursions += deep[i] == 6
@@ -94,7 +106,10 @@ def summarize(path, laps):
                 min_outside_m=round(reverse_min, 3) if reverse else "",
                 max_back_mps=round(reverse_peak, 3) if reverse else "",
                 blocked_power_samples=reverse_blocked if reverse else "",
-                back_contact_samples=reverse_contact if reverse else "")
+                back_contact_samples=reverse_contact if reverse else "",
+                close_slow_car_s=close / 20 if gap_col is not None else "",
+                close_slow_away_hairpin_car_s=away / 20 if gap_col is not None else "",
+                whole_body_out_car_s=outside / 20 if body_col is not None else "")
 
 
 if __name__ == "__main__":
