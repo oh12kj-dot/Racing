@@ -3,7 +3,7 @@
 `build/`, `dist/` and `target/` are gitignored: git cannot restore them.
 This policy keeps them bounded and makes every deletion deliberate.
 
-Tool: `python -I tools/clean_workspaces.py inventory|prune-dist|prune-worktrees`
+Tool: `python -I tools/clean_workspaces.py inventory|prune-dist|prune-worktrees|prune-build`
 (deletion commands are dry-run without `--apply`).
 
 ## Budgets
@@ -13,6 +13,14 @@ Tool: `python -I tools/clean_workspaces.py inventory|prune-dist|prune-worktrees`
   canonical output `dist/RaceSpectator`.
 - `build/`: at most ~10 live worktrees/staging trees. Everything else is a
   prune candidate once it is tracked-clean and detached or integrated.
+  Hard budget 25 GB. The 2026-12-13 `prune-build` run took `build/` from
+  92.3 GB to 14.1 GB (67 top entries retained, including the manifests,
+  evidence copies and worktree backups under `build/retention-manifests/`;
+  see that directory's `build-prune-20261213/`, `evidence-20261213/` and
+  `wt-backup-20261213/`). Branch-checked-out worktrees and pinned trees are
+  kept intact; detached dirty worktrees are removed only after backing up
+  `git diff HEAD` plus untracked source/text files (generated traces and
+  binaries are regenerable and are not backed up).
 - `target/`: QA outputs carry an expiry in their directory name/date;
   regenerate instead of keeping.
 
