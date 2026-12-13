@@ -2409,6 +2409,11 @@ impl Driver {
     /// 直近の出力（読み出し）。
     pub fn experimental_green_preparation(&mut self, enabled: bool) { self.green_prep.enabled=enabled; }
     pub fn green_preparation_status(&self) -> (bool,bool,bool) {self.green_prep.status}
+    /// Select the dry spectator preset's pace recovery after an abandoned pass.
+    pub fn set_clear_road_release(&mut self, enabled: bool) {
+        self.engagement.clear_road_release = enabled;
+    }
+
     pub fn last_input(&self) -> ControlInput {
         self.last_input
     }

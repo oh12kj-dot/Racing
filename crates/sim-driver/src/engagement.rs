@@ -902,6 +902,8 @@ pub(crate) struct EngagementMachine {
     attack: Option<AttackState>,
     /// Side retained after losing the opponent while the Planner still holds the attack path.
     release: Option<(f64, u64, u32)>,
+    /// Opt-in for the validated high-grip, green-flag spectator configuration.
+    pub(crate) clear_road_release: bool,
     /// Last proof tick, start of uninterrupted proof, release id, and pace-hold latch.
     release_rear_proof: (u64, u64, u64, bool),
     decision: &'static str,
@@ -1048,6 +1050,7 @@ impl EngagementMachine {
             surplus: VecDeque::with_capacity(CLOSING_1S_TICKS),
             attack: None,
             release: None,
+            clear_road_release: false,
             release_rear_proof: (0, 0, 0, false),
             decision: "no_lead",
             setup_decision: "-",
@@ -1552,7 +1555,8 @@ impl EngagementMachine {
                         env.ego_half_length, env.ego_half_width, i.perceived.heading_error,
                     );
                     let frame = i.track.frame_at(i.perceived.s);
-                    let holding_clear = self.return_decision == "path_in_motion"
+                    let holding_clear = self.clear_road_release
+                        && self.return_decision == "path_in_motion"
                         && i.mode == DriverMode::FreeAir
                         && env.view_fresh
                         && age <= 0.45

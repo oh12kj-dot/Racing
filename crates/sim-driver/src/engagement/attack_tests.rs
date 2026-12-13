@@ -2510,16 +2510,19 @@ fn release_maintains_its_line_without_giving_way_to_a_separated_follower() {
         })));
         sc.cars.push((2, -6.0, -offset, 14.0));
         sc.cars.push((3, -17.0, 0.0, 14.0));
-        let check = |sc: &Scene, mode, opponent| {
+        let evaluate = |sc: &Scene, mode, opponent, enabled| {
             let mut r = Run::new(&fx);
             r.tick = 1200;
             r.m.set_ownership(true);
+            r.m.clear_road_release = enabled;
             r.m.release = Some((offset, 10, opponent));
             r.step_mode(sc, mode);
             assert_eq!(r.m.target_offset(), Some(offset));
             assert_eq!(r.m.status().return_decision, "path_in_motion");
             r.m.abort_speed_cap()
         };
+        let check = |sc: &Scene, mode, opponent| evaluate(sc, mode, opponent, true);
+        assert_eq!(evaluate(&sc, DriverMode::FreeAir, 1, false), Some(15.0));
         assert_eq!(check(&sc, DriverMode::FreeAir, 1), None);
         for (ds, speed) in [(5.5, 9.0), (-1.5, 14.0), (-6.0, 20.0)] {
             let mut risk = sc.clone();
