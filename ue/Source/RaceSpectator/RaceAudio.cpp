@@ -93,7 +93,7 @@ void FRaceAudio::Init(AActor* Owner,const FTrackGeometry& Track,const FString& A
     bReferenceAcoustics=!CapturePath.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioReferenceAcoustics"));
     bCaptureNoDownshift=!CapturePath.IsEmpty() && FParse::Param(FCommandLine::Get(),TEXT("SimAppAudioCaptureNoDownshift"));
     bEnabled=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoRaceAudio")) &&
-        (!FParse::Param(FCommandLine::Get(),TEXT("nosound")) || !CapturePath.IsEmpty());
+        (!FParse::Param(FCommandLine::Get(),TEXT("nosound")) || !CapturePath.IsEmpty() || HasSubtitles());
     FParse::Value(FCommandLine::Get(),TEXT("SimAppVoiceCastReport="),VoiceReportPath);
     if(!Owner || !bEnabled)
     {
@@ -446,7 +446,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     const FTransform& Listener,int32 Cabin,int64 Finish,bool bBroadcast,uint32 RaceLaps,TConstArrayView<SimPassEvent> Passes,bool bGridPreview)
 {
     if(!bEnabled || Sine.IsEmpty() || !Rec.NumPublished()) return;
-    bRunning=bRunning && Speed<3.99 && !bMuted;
+    bRunning=bRunning && Speed<3.99 && (!bMuted || HasSubtitles());
     if(!bRunning && bWasAudible) Discontinuity();
     bWasAudible=bRunning;
     const double Tick=Time*SimFrameHz;
@@ -471,8 +471,8 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     bool bGridRev=false,bBehindWall=false;
     TargetSceneGain=GetVolume(Cabin>=0 ? ERaceAudioBus::Cabin : ERaceAudioBus::Live);
     const ESpeech Mode=!bRunning || !FMath::IsNearlyEqual(Speed,1.) ? ESpeech::Off
-        : Cabin>=0 ? (bRadioEnabled && GetVolume(ERaceAudioBus::Radio)>.001f ? ESpeech::Radio : ESpeech::Off)
-        : (bBroadcast && bCommentaryEnabled && GetVolume(ERaceAudioBus::Commentary)>.001f ? ESpeech::Broadcast : ESpeech::Off);
+        : Cabin>=0 ? (HasSubtitles() || (bRadioEnabled && GetVolume(ERaceAudioBus::Radio)>.001f) ? ESpeech::Radio : ESpeech::Off)
+        : (bBroadcast && (HasSubtitles() || (bCommentaryEnabled && GetVolume(ERaceAudioBus::Commentary)>.001f)) ? ESpeech::Broadcast : ESpeech::Off);
     const int32 SpeechTarget=Mode==ESpeech::Radio ? Cabin : INDEX_NONE;
     if(Speech!=Mode || SpeechCar!=SpeechTarget || I<LastFrame || I-LastFrame>48)
     {
@@ -695,7 +695,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
             I,Capture.Num()/2./Rate,BestDistance,Used,Cabin+1);
     if(bRunning && !CapturePath.IsEmpty() && I/30!=LastFrame/30)
         Trace+=FString::Printf(TEXT("acoustic tick=%lld room=%.3f barrier=%d cut=%d grid_rev=%d\n"),I,TargetRoom,bBehindWall,bAcousticCut,bGridRev);
-    if(bRunning && LastFrame>=0) Dispatch(Rec,LastFrame,I,Finish,Cabin);
+    if(bRunning && !bMuted && LastFrame>=0) Dispatch(Rec,LastFrame,I,Finish,Cabin);
     LastFrame=bRunning ? I : -1;
     auto* W=Stream.Get();
     if(W && bDidPlay) DeviceSamples+=FMath::Max(0,LastQueued-W->GetAvailableAudioByteCount())/4;
@@ -708,6 +708,8 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     }
     else if(W)
         Frames=FMath::Clamp(TargetFrames-W->GetAvailableAudioByteCount()/4,0,TargetFrames);
+    else if(HasSubtitles())
+        Frames=FMath::RoundToInt(FMath::Clamp(Dt,0.,.1)*Rate);
     if(Frames)
     {
         Generate(Frames,bRunning);
@@ -722,7 +724,7 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         }
         if(!CapturePath.IsEmpty() && Capture.Num()<Rate*2*135) Capture.Append(Block);
         ++Blocks;
-        if(bRunning)
+        if(bRunning && !bMuted)
         {
             AudibleSamples+=Frames;
             if(Cabin>=0) ++CabinBlocks; else ++TrackBlocks;
@@ -739,8 +741,9 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
 void FRaceAudio::Generate(int32 Frames,bool bRunning)
 {
     Block.SetNumUninitialized(Frames*2);
-    if(!bRunning)
+    if(!bRunning || bMuted)
     {
+        if(bRunning) AdvanceSilentSpeech(Frames);
         FMemory::Memzero(Block.GetData(),Block.Num()*sizeof(int16));
         return;
     }
@@ -963,18 +966,20 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
         // Radio retains its level/headroom; only the louder cabin bed ducks
         // more deeply. Exterior commentary keeps its original duck curve.
         Approach(SceneGain,TargetSceneGain,.0022f);
-        const float SpeechGain=GetVolume(Speech==ESpeech::Radio ? ERaceAudioBus::Radio : ERaceAudioBus::Commentary);
+        const float SpeechGain=Speech==ESpeech::Radio ? (bRadioEnabled ? GetVolume(ERaceAudioBus::Radio) : 0.f)
+            : (bCommentaryEnabled ? GetVolume(ERaceAudioBus::Commentary) : 0.f);
+        const bool bAudibleVoice=Clip>=0 && SpeechGain>.001f;
         const float Duck=Speech==ESpeech::Radio ? .53f : .22f;
         constexpr float CastGain=.72f;
-        float TargetDuck=Clip>=0 ? Duck : 0.f;
-        float DuckRate=Clip>=0 ? .003f : .00065f;
+        float TargetDuck=bAudibleVoice ? Duck : 0.f;
+        float DuckRate=bAudibleVoice ? .003f : .00065f;
         if(Speech==ESpeech::Broadcast)
         {
             // Keep the track untouched between lines, but keep the presenter in
             // front of the field when twenty cars are near a single camera.
             const float MixPower=.5f*(L*L+R*R);
             Approach(BroadcastBedPower,MixPower,MixPower>BroadcastBedPower ? .0017f : .00065f);
-            if(Clip>=0)
+            if(bAudibleVoice)
             {
                 const float Desired=.66f*CastGain*ActiveVoice->RMS;
                 TargetDuck=FMath::Clamp(1.f-Desired/FMath::Max(.012f,FMath::Sqrt(BroadcastBedPower)),.10f,.89f);
@@ -988,15 +993,15 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
         if(TailVoice)
         {
             const auto& Tail=TailVoice->PCM;
-            const float Sig=Tail[SquelchTailIndex++]*.50f*GetVolume(ERaceAudioBus::Radio);
-            L+=Sig; R+=Sig; ++RadioSamples;
+            const float Sig=Tail[SquelchTailIndex++]*.50f*(bRadioEnabled ? GetVolume(ERaceAudioBus::Radio) : 0.f);
+            L+=Sig; R+=Sig; if(bRadioEnabled && GetVolume(ERaceAudioBus::Radio)>.001f) ++RadioSamples;
             if(SquelchTailIndex>=Tail.Num()) TailVoice=nullptr;
         }
         else if(Clip>=0)
         {
             const float Sig=ActiveVoice->PCM[ClipIndex++]*(Speech==ESpeech::Radio ? .50f : CastGain)*SpeechGain;
             L+=Sig; R+=Sig;
-            if(Speech==ESpeech::Radio) ++RadioSamples; else ++CommentarySamples;
+            if(bAudibleVoice) { if(Speech==ESpeech::Radio) ++RadioSamples; else ++CommentarySamples; }
             if(ClipIndex>=ActiveVoice->PCM.Num()) { Clip=INDEX_NONE; ActiveVoice=nullptr; ClipPriority=0; }
         }
         const auto PCM=[&](float S)
@@ -1088,6 +1093,73 @@ void FRaceAudio::LoadVoiceCast(const FString& Assets,uint64 RaceSeed)
             V.RMS=float(FMath::Sqrt(Sum/FMath::Max(1,V.PCM.Num())));
         }
     }
+    LoadSubtitleTimings(Assets);
+}
+
+void FRaceAudio::LoadSubtitleTimings(const FString& Assets)
+{
+    FString Json;
+    if(!FFileHelper::LoadFileToString(Json,*(Assets/TEXT("Audio/speech-manifest.json")))) return;
+    TArray<TSharedPtr<FJsonValue>> Entries;
+    if(!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json),Entries)) return;
+    for(const auto& Entry:Entries)
+    {
+        const TSharedPtr<FJsonObject>* Object=nullptr;
+        if(!Entry || !Entry->TryGetObject(Object) || !Object || !Object->IsValid()) continue;
+        int32 Cue=-1, Mask=-1, Frames=0, SampleRate=0;
+        const TArray<TSharedPtr<FJsonValue>>* Lines=nullptr;
+        if(!(*Object)->TryGetNumberField(TEXT("cue"),Cue) || Cue<0 || Cue>=CallCount ||
+            !(*Object)->TryGetNumberField(TEXT("mask"),Mask) || Mask<0 || Mask>=4 ||
+            !(*Object)->TryGetNumberField(TEXT("frames"),Frames) || Frames<=0 ||
+            !(*Object)->TryGetNumberField(TEXT("rate"),SampleRate) || SampleRate!=Rate ||
+            !(*Object)->TryGetArrayField(TEXT("lines"),Lines)) continue;
+        auto& Choice=Clips[Cue][Mask];
+        if(Frames!=Choice.PCM.Num()) continue; // a different take must never receive mismatched timing
+        TArray<FSubtitleLine> Validated;
+        int32 Previous=0;
+        for(const auto& Line:*Lines)
+        {
+            const TSharedPtr<FJsonObject>* O=nullptr;
+            FSubtitleLine Caption;
+            if(!Line || !Line->TryGetObject(O) || !O || !O->IsValid() || !(*O)->TryGetNumberField(TEXT("start"),Caption.Start) ||
+                !(*O)->TryGetNumberField(TEXT("end"),Caption.End) || Caption.Start<Previous ||
+                Caption.End<=Caption.Start || Caption.End>Frames || !(*O)->TryGetStringField(TEXT("text"),Caption.English) ||
+                !(*O)->TryGetStringField(TEXT("ja"),Caption.Japanese) || Caption.English.IsEmpty() || Caption.Japanese.IsEmpty()) break;
+            Previous=Caption.End;
+            Validated.Add(MoveTemp(Caption));
+        }
+        if(Validated.Num()==Lines->Num()) Choice.Lines=MoveTemp(Validated);
+    }
+}
+
+FRaceSubtitleText FRaceAudio::CurrentSubtitle() const
+{
+    if(!HasSubtitles() || !ActiveVoice || Clip<0) return {};
+    // The mixer cursor runs ahead of what's audible by the queued audio.
+    auto* Audio=Stream.Get();
+    const int32 At=FMath::Max(0, ClipIndex-(Audio ? Audio->GetAvailableAudioByteCount()/4 : 0));
+    for(const auto& Line:ActiveVoice->Lines)
+    {
+        if(At>=Line.Start && At<Line.End)
+            return {bEnglishSubtitles ? Line.English : FString(), bJapaneseSubtitles ? Line.Japanese : FString()};
+    }
+    return {};
+}
+
+void FRaceAudio::AdvanceSilentSpeech(int32 Frames)
+{
+    if(TailVoice)
+    {
+        const int32 TailFrames=FMath::Min(Frames,TailVoice->PCM.Num()-SquelchTailIndex);
+        SquelchTailIndex+=TailFrames;
+        if(SquelchTailIndex>=TailVoice->PCM.Num()) TailVoice=nullptr;
+        Frames-=TailFrames;
+    }
+    if(ActiveVoice)
+    {
+        ClipIndex+=Frames;
+        if(ClipIndex>=ActiveVoice->PCM.Num()) { Clip=INDEX_NONE; ActiveVoice=nullptr; ClipPriority=0; }
+    }
 }
 
 FString FRaceAudio::VoiceCastReport() const
@@ -1150,7 +1222,7 @@ bool FRaceAudio::PlaySpeech(ECall Kind,int32 Priority,int64 Frame,int32 Car,int3
 
 bool FRaceAudio::CuePitComparison(bool bResult,int64 Frame,int32 Car)
 {
-    if(Speech!=ESpeech::Broadcast || !bCommentaryEnabled || Clip>=0 || Frame<0) { return false; }
+    if(Speech!=ESpeech::Broadcast || Clip>=0 || Frame<0) { return false; }
     return PlaySpeech(bResult ? ECall::CastPitCompareResult : ECall::CastPitCompareRejoin,2,Frame,Car,28);
 }
 
@@ -1342,6 +1414,7 @@ void FRaceAudio::DispatchSpeech(const FSimRecording& Rec,int64 From,int64 To,int
 namespace
 {
     const TCHAR* AudioSection=TEXT("RaceSpectator.Audio");
+    const TCHAR* SubtitleSection=TEXT("RaceSpectator.Subtitles");
     const TCHAR* VolumeKeys[]={TEXT("RadioVolume"),TEXT("CommentaryVolume"),TEXT("CabinVolume"),TEXT("LiveVolume")};
     static_assert(UE_ARRAY_COUNT(VolumeKeys)==static_cast<int32>(ERaceAudioBus::Count));
 }
@@ -1352,6 +1425,8 @@ void FRaceAudio::LoadSettings()
     GConfig->GetBool(TEXT("RaceSpectator.Speech"),TEXT("TeamRadio"),bRadioEnabled,GGameUserSettingsIni);
     GConfig->GetBool(TEXT("RaceSpectator.Speech"),TEXT("Commentary"),bCommentaryEnabled,GGameUserSettingsIni);
     GConfig->GetBool(AudioSection,TEXT("Muted"),bMuted,GGameUserSettingsIni);
+    GConfig->GetBool(SubtitleSection,TEXT("English"),bEnglishSubtitles,GGameUserSettingsIni);
+    GConfig->GetBool(SubtitleSection,TEXT("Japanese"),bJapaneseSubtitles,GGameUserSettingsIni);
     for(int32 I=0;I<UE_ARRAY_COUNT(VolumeKeys);++I)
     {
         float Gain=1.f;
@@ -1364,6 +1439,8 @@ void FRaceAudio::SaveSettings() const
 {
     if(!GConfig) return;
     GConfig->SetBool(AudioSection,TEXT("Muted"),bMuted,GGameUserSettingsIni);
+    GConfig->SetBool(SubtitleSection,TEXT("English"),bEnglishSubtitles,GGameUserSettingsIni);
+    GConfig->SetBool(SubtitleSection,TEXT("Japanese"),bJapaneseSubtitles,GGameUserSettingsIni);
     for(int32 I=0;I<UE_ARRAY_COUNT(VolumeKeys);++I)
         GConfig->SetFloat(AudioSection,VolumeKeys[I],UserVolumes[I],GGameUserSettingsIni);
     GConfig->Flush(false,GGameUserSettingsIni);
@@ -1398,6 +1475,12 @@ void FRaceAudio::ToggleCommentary()
     }
 }
 
+void FRaceAudio::ToggleSubtitle(ERaceSubtitle Language)
+{
+    bool& Enabled=Language==ERaceSubtitle::English ? bEnglishSubtitles : bJapaneseSubtitles;
+    Enabled=!Enabled;
+    SaveSettings();
+}
 void FRaceAudio::ToggleMute()
 {
     bMuted=!bMuted;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RaceAudio.h"
 #include "GenericPlatform/GenericWindow.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
@@ -31,6 +32,7 @@ struct FHudModel
     FString StoryLabel;    // a current auto-director battle or pit-rejoin
     FString StoryDrivers;
     FString StoryMetric;
+    FRaceSubtitleText Subtitle;
 	TArray<FTowerRow> Rows; // sized MaxRows; NumRows are shown
 	int32 NumRows = 0;
 

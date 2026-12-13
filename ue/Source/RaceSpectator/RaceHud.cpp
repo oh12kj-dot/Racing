@@ -1,4 +1,5 @@
 #include "RaceHud.h"
+#include "RaceSubtitleWidget.h"
 #include "RaceDisplayPresets.h"
 
 #include "Brushes/SlateColorBrush.h"
@@ -130,6 +131,12 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
                     .Text_Lambda([M=Model]() { return FText::FromString(M->StoryMetric); })
                 ]
             ]
+        ]
+        + SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(0.f,0.f,0.f,115.f)
+        [
+            SNew(SRaceSubtitleWidget).TextState_Lambda([M=Model]{
+                return M->bShowRaceHud ? M->Subtitle : FRaceSubtitleText{};
+            })
         ]
 		+ SOverlay::Slot().HAlign(HAlign_Fill).VAlign(VAlign_Bottom).Padding(24.f, 0.f, 24.f, 20.f)
 		[

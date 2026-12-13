@@ -8,6 +8,10 @@ class FSimRecording;
 struct FTrackGeometry;
 struct SimPassEvent;
 
+enum class ERaceSubtitle : uint8 { English, Japanese };
+
+struct FRaceSubtitleText { FString English, Japanese; };
+
 enum class ERaceAudioBus : uint8 { Radio, Commentary, Cabin, Live, Count };
 
 class FRaceAudio
@@ -26,6 +30,9 @@ public:
     void ToggleMute();
     void ToggleRadio();
     void ToggleCommentary();
+    void ToggleSubtitle(ERaceSubtitle Language);
+    bool SubtitleEnabled(ERaceSubtitle Language) const { return Language==ERaceSubtitle::English ? bEnglishSubtitles : bJapaneseSubtitles; }
+    FRaceSubtitleText CurrentSubtitle() const;
     bool CuePitComparison(bool bResult,int64 Frame,int32 Car);
     bool IsRadioEnabled() const { return bRadioEnabled; }
     bool IsCommentaryEnabled() const { return bCommentaryEnabled; }
@@ -75,7 +82,11 @@ private:
         CastLeadClear, CastFinalLap, CastLeadPit, CastClosing, RadioClosing, CastPitCompareRejoin, CastPitCompareResult, CastGridPreview, Count
     };
     enum class ESpeech : uint8 { Off, Radio, Broadcast };
-    struct FCastClip { TArray<float> PCM; float RMS=0.f; };
+    struct FSubtitleLine { int32 Start=0, End=0; FString English, Japanese; };
+    struct FCastClip { TArray<float> PCM; TArray<FSubtitleLine> Lines; float RMS=0.f; };
+    void LoadSubtitleTimings(const FString& Assets);
+    bool HasSubtitles() const { return bEnglishSubtitles || bJapaneseSubtitles; }
+    void AdvanceSilentSpeech(int32 Frames);
     static constexpr int32 CallCount=static_cast<int32>(ECall::Count);
     static uint8 RolesFor(int32 Cue);
     void LoadVoiceCast(const FString& Assets,uint64 RaceSeed);
@@ -123,6 +134,7 @@ private:
     int64 RadioSamples=0, CommentarySamples=0;
     float SpeechDuck=0.f, BroadcastBedPower=0.f;
     bool bRadioEnabled=true, bCommentaryEnabled=true;
+    bool bEnglishSubtitles=false, bJapaneseSubtitles=false;
     static constexpr int32 ReflectionSize=8192;
     TArray<float> RefL, RefR; // delay buffers stay off the game-mode inline property layout
     int32 RefAt=0, Solo=-1, StyleCounts[5]={}, StyleBlocks[5]={}, StyleShifts[5]={};

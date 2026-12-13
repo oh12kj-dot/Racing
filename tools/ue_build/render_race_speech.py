@@ -33,37 +33,37 @@ FEMALE_VOICE = {
 ROLE_BIT={CAST:1, ENG:1, ANALYST:2, DRIVER:2, PIT:2}
 VOICE[PIT]=VOICE[ANALYST]
 # Index mirrors FRaceAudio::ECall. Playback and event qualification are untouched.
-CUES = [
-    [(ENG, "Box this lap. Box."), (DRIVER, "Yeah, copy. Coming in.")],
-    [(ENG, "That's done. Just watch the exit.")],
-    [(ENG, "Careful. Stopped car ahead.")],
-    [(DRIVER, "Yeah... I can't keep going."), (ENG, "All right. Understood.")],
-    [(CAST, "Green flag, and away they go!")],
-    [(CAST, "Oh, and we've got a change at the front!")],
-    [(CAST, "There it is, the checkered flag. That's the win!")],
-    [(ENG, "Green, green. Go.")],
-    [(ENG, "Car alongside. Just hold your line.")],
-    [(ENG, "Clear now.")],
-    [(ENG, "You're in the lane. Mind the limit.")],
-    [(ENG, "Okay, you're back on track.")],
-    [(ENG, "Nice move. Now try and break away.")],
-    [(ENG, "They're through. See if you can stay with them.")],
-    [(ENG, "That's the flag. Bring it back.")],
-    [(CAST, "Just five laps. No pit stops today."), (ANALYST, "If you want a place, you've got to make the move out here.")],
-    [(CAST, "Eight laps, and one stop between laps three and five."), (ANALYST, "The question is who comes out in clear air.")],
-    [(PIT, "The pit window's open for the lead group. The early stops could get them out of traffic.")],
-    [(CAST, "One of the front runners comes in."), (PIT, "Watch the gap at the exit. That's what tells us if it worked.")],
-    [(CAST, "And the move sticks."), (ANALYST, "The car behind's still there. There might be a move back.")],
-    [(ANALYST, "Second's right on them now. Look at the exit. That's where the next run starts.")],
-    [(CAST, "Still side by side in the pack."), (ANALYST, "Neither can use the whole track like that. The exit matters here.")],
-    [(ANALYST, "The leader's got room now. The closer racing is further back.")],
-    [(CAST, "One more lap for the leader."), (ANALYST, "No point taking an extra risk if you don't need the position.")],
-    [(CAST, "Lead change as the other car stops."), (PIT, "On the road, yes. We need the rest of the stops before we know the net order.")],
-    [(ANALYST, "Look at second. That gap's coming down now. One good exit could bring them right onto the rear wing.")],
-    [(ENG, "You're taking time out of the car ahead. Keep it there.")],
-    [(ANALYST, "Back on the road now. Don't read too much into that gap yet. We've still got to compare both stops.")],
-    [(ANALYST, "Now they've both been in. Look at the gap before and after. That's the net result between these two.")],
-    [(CAST, "The front row is set at Aoyama. Watch the car starting fifth.")],
+CUES = [  # role, spoken English, Japanese subtitle
+    [(ENG, "Box this lap. Box.", "この周でピットイン。ピットへ。"), (DRIVER, "Yeah, copy. Coming in.", "了解、入るよ。")],
+    [(ENG, "That's done. Just watch the exit.", "作業完了。出口に注意して。")],
+    [(ENG, "Careful. Stopped car ahead.", "注意。前に止まっている車がいる。")],
+    [(DRIVER, "Yeah... I can't keep going.", "ごめん、もう走れない。"), (ENG, "All right. Understood.", "了解した。")],
+    [(CAST, "Green flag, and away they go!", "グリーンフラッグ、レーススタート！")],
+    [(CAST, "Oh, and we've got a change at the front!", "おっと、トップが入れ替わりました！")],
+    [(CAST, "There it is, the checkered flag. That's the win!", "チェッカーフラッグ！ 勝負が決まりました。")],
+    [(ENG, "Green, green. Go.", "グリーン、グリーン。行け。")],
+    [(ENG, "Car alongside. Just hold your line.", "横に車がいる。そのラインをキープ。")],
+    [(ENG, "Clear now.", "もう横にいない。クリア。")],
+    [(ENG, "You're in the lane. Mind the limit.", "ピットレーンに入った。速度制限に注意。")],
+    [(ENG, "Okay, you're back on track.", "コースに復帰したよ。")],
+    [(ENG, "Nice move. Now try and break away.", "いい追い抜きだ。ここから引き離そう。")],
+    [(ENG, "They're through. See if you can stay with them.", "抜かれた。離されないようについていこう。")],
+    [(ENG, "That's the flag. Bring it back.", "チェッカーだ。そのまま戻ってきて。")],
+    [(CAST, "Just five laps. No pit stops today.", "今日は5周、ピットストップはありません。"), (ANALYST, "If you want a place, you've got to make the move out here.", "順位を上げるには、コース上で仕掛けないといけません。")],
+    [(CAST, "Eight laps, and one stop between laps three and five.", "8周のレース、3周目から5周目の間に1回ピットインが必要です。"), (ANALYST, "The question is who comes out in clear air.", "復帰した先に交通があるかどうかが鍵ですね。")],
+    [(PIT, "The pit window's open for the lead group. The early stops could get them out of traffic.", "先頭集団はピットに入れる周回に入りました。早めに入れば、混戦を抜け出せるかもしれません。")],
+    [(CAST, "One of the front runners comes in.", "上位勢の1台がピットに入ります。"), (PIT, "Watch the gap at the exit. That's what tells us if it worked.", "見るべきは出口での差です。そこで作戦の成否が分かります。")],
+    [(CAST, "And the move sticks.", "抜き切りました。"), (ANALYST, "The car behind's still there. There might be a move back.", "ただ、後ろはまだ離れていません。抜き返しもありそうです。")],
+    [(ANALYST, "Second's right on them now. Look at the exit. That's where the next run starts.", "2位がぴったりついています。立ち上がりに注目です。次の仕掛けはここからです。")],
+    [(CAST, "Still side by side in the pack.", "中団はまだ並走しています。"), (ANALYST, "Neither can use the whole track like that. The exit matters here.", "お互いにコース幅を全部は使えません。立ち上がりが勝負です。")],
+    [(ANALYST, "The leader's got room now. The closer racing is further back.", "トップは少し余裕ができました。接戦はもう少し後ろです。")],
+    [(CAST, "One more lap for the leader.", "トップは残り1周です。"), (ANALYST, "No point taking an extra risk if you don't need the position.", "順位を守れるなら、余計なリスクを取る必要はありません。")],
+    [(CAST, "Lead change as the other car stops.", "相手のピットインでトップが入れ替わります。"), (PIT, "On the road, yes. We need the rest of the stops before we know the net order.", "コース上ではそうですね。実質順位は全員が止まってからです。")],
+    [(ANALYST, "Look at second. That gap's coming down now. One good exit could bring them right onto the rear wing.", "2位が差を詰めています。立ち上がりが決まれば、すぐ真後ろまで届きそうです。")],
+    [(ENG, "You're taking time out of the car ahead. Keep it there.", "前の車との差が縮まっている。その調子。")],
+    [(ANALYST, "Back on the road now. Don't read too much into that gap yet. We've still got to compare both stops.", "コースに戻りました。この時点の差は参考です。まだ両方のストップを比べる必要があります。")],
+    [(ANALYST, "Now they've both been in. Look at the gap before and after. That's the net result between these two.", "これで両方がピットに入りました。前後の差を見ると、どちらが得をしたか分かります。")],
+    [(CAST, "The front row is set at Aoyama. Watch the car starting fifth.", "青山リング、最前列がそろいました。5番グリッドの1台にも注目です。")],
 ]
 # Different intentions have different pacing, not a single uniform narration rate.
 PACE = {
@@ -164,7 +164,7 @@ def main():
     for i, lines in enumerate(CUES):
         radio=lines[0][0] in (ENG,DRIVER)
         takes={}
-        for j,(role,text) in enumerate(lines):
+        for j,(role,text,ja) in enumerate(lines):
             m,ml,default_speed=VOICE[role]
             f,fl=FEMALE_VOICE[role]
             speed=PACE.get(i,(default_speed,)*len(lines))[j]
@@ -176,7 +176,7 @@ def main():
                     cache[key]=filtered(np.asarray(samples,dtype="<f4").tobytes(),sr,role)
                 takes[(j,female)]=(cache[key],voice)
         relevant=0
-        for role,_ in lines:
+        for role,_,_ in lines:
             relevant|=ROLE_BIT[role]
         for mask in range(4):
             if mask & ~relevant:
@@ -186,7 +186,7 @@ def main():
             n=0
             # Identical switch noises across cast variants of the same event.
             rng=np.random.default_rng(813901+i)
-            for j,(role,text) in enumerate(lines):
+            for j,(role,text,ja) in enumerate(lines):
                 if j:
                     chunks.append(gap(REPLY_PAUSE.get(i,.22 if radio else .27)))
                     n+=len(chunks[-1])
@@ -195,7 +195,7 @@ def main():
                 if radio:
                     chunks.extend([squelch(rng,.046+(.007*(i%3)),False),gap(.012)])
                     n+=len(chunks[-2])+len(chunks[-1])
-                records.append(dict(role=role,text=text,voice=voice,female=bool(kind),start=n,end=n+len(x)))
+                records.append(dict(role=role,text=text,ja=ja,voice=voice,female=bool(kind),start=n,end=n+len(x)))
                 chunks.append(x)
                 n+=len(x)
                 if radio:
@@ -210,7 +210,7 @@ def main():
             manifest.append(dict(cue=i,mask=mask,file=file,radio=radio,frames=len(x),rate=RATE,lines=records))
             print(f"{i:2}/{mask} {len(x)/RATE:.2f}s {', '.join(v['voice'] for v in records)}",flush=True)
     assert len(manifest)==78
-    (a.out/"speech-manifest.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
+    (a.out/"speech-manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding="utf-8")
 
 if __name__=="__main__":
     main()

@@ -9,6 +9,10 @@ The simulator selects short, original clips from race telemetry. It never sends 
 3. Run `python tools/ue_build/render_race_speech.py --model-dir C:/path/to/models --out build/race-speech-generated`. Package normally, or set `RACE_SPEECH_ASSETS` to the full path to the generated WAV and manifest folder. If `RACE_SPEECH_MODEL_DIR` is set, the packaging script can instead render to its own working folder. The game uses the fixed 48 kHz PCM voices and has no Python or inference runtime requirement.
 4. Test automatic camera and passenger camera at 1x with their independent K/J switches. Seek should not backfill lines; fast playback and pause should not emit speech.
 
+## Subtitles
+
+The packager ships the generated bilingual manifest alongside the matching 78 WAVs. Its sample offsets match each cast variant, including individual radio turns. Enable either language in Settings: when both are on, English appears above smaller Japanese. Captions run even with the sound or voice bus muted. Pause, seek and non-1x playback do not leave an old caption on screen.
+
 ## Trigger scope
 
 - Auto camera: pre-grid preview, start and finish, lead change, entering the pit window, front runners pitting, a recorded clean pass, a visible fight, sustained gain by second place, lead gap, final lap, a featured 8-lap pit rejoin and the net comparison only after both cars pass a shared timing line; format-specific early analysis in 5- and 8-lap races.

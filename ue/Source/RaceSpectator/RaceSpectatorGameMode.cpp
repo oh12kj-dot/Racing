@@ -554,8 +554,12 @@ void ARaceSpectatorGameMode::ToggleSettings()
         return FText::FromString(FString::Printf(TEXT("出力 %d × %d  /  3D 描画 %d × %d"),
             ViewSize.X,ViewSize.Y,DisplayRenderSize.X,DisplayRenderSize.Y));
     };
-    Actions.Enabled=[this](int32 I){return I==0?!RaceAudio.IsMuted():I==1?RaceAudio.IsRadioEnabled():RaceAudio.IsCommentaryEnabled();};
-    Actions.Toggle=[this](int32 I){if(I==0) ToggleRaceAudio(); else if(I==1) ToggleTeamRadio(); else if(I==2) ToggleCommentary();};
+    Actions.Enabled=[this](int32 I){return I<3 ? (I==0?!RaceAudio.IsMuted():I==1?RaceAudio.IsRadioEnabled():RaceAudio.IsCommentaryEnabled())
+        : RaceAudio.SubtitleEnabled(static_cast<ERaceSubtitle>(I-3));};
+    Actions.Toggle=[this](int32 I){
+        if(I==0) ToggleRaceAudio(); else if(I==1) ToggleTeamRadio(); else if(I==2) ToggleCommentary();
+        else RaceAudio.ToggleSubtitle(static_cast<ERaceSubtitle>(I-3));
+    };
     Actions.Volume=[this](int32 I){return I==4?CabinMotionStrength:RaceAudio.GetVolume(static_cast<ERaceAudioBus>(I));};
     Actions.SetVolume=[this](int32 I,float G){if(I==4) SetCabinMotion(G); else RaceAudio.SetVolume(static_cast<ERaceAudioBus>(I),G);};
     Actions.Flush=[this](){RaceAudio.SaveSettings();};
@@ -590,9 +594,10 @@ void ARaceSpectatorGameMode::CloseSettings(bool bRestore)
 FString ARaceSpectatorGameMode::SettingsReport() const
 {
     const auto* GS=GEngine ? GEngine->GetGameUserSettings() : nullptr;
-    return FString::Printf(TEXT("open=%d\npause=%d\ncapture=%d\nresolution=%dx%d\nupscaled=%d\nwindow=%d\nmaster=%d\nradio=%d\ncommentary=%d\nvolumes=%.2f,%.2f,%.2f,%.2f\n"),
+    return FString::Printf(TEXT("open=%d\npause=%d\ncapture=%d\nresolution=%dx%d\nupscaled=%d\nwindow=%d\nmaster=%d\nradio=%d\ncommentary=%d\nsubtitles_en=%d\nsubtitles_ja=%d\nvolumes=%.2f,%.2f,%.2f,%.2f\n"),
         SettingsPanel.IsValid(),bPaused,bCockpitMouseCaptured,DisplayPreset.X,DisplayPreset.Y,bDisplayUpscaled,
         GS?int32(GS->GetFullscreenMode()):-1,!RaceAudio.IsMuted(),RaceAudio.IsRadioEnabled(),RaceAudio.IsCommentaryEnabled(),
+        RaceAudio.SubtitleEnabled(ERaceSubtitle::English),RaceAudio.SubtitleEnabled(ERaceSubtitle::Japanese),
         RaceAudio.GetVolume(ERaceAudioBus::Radio),RaceAudio.GetVolume(ERaceAudioBus::Commentary),
         RaceAudio.GetVolume(ERaceAudioBus::Cabin),RaceAudio.GetVolume(ERaceAudioBus::Live));
 }
@@ -616,7 +621,8 @@ void ARaceSpectatorGameMode::TickSettingsTest(double MenuAge)
     const auto* GS=GEngine ? GEngine->GetGameUserSettings() : nullptr;
     bool bPass=bWritten && GS && GS->GetFullscreenMode()==EWindowMode::Windowed &&
         RaceDisplayPresets::Find(DisplayPreset,bDisplayUpscaled)==RaceDisplayPresets::Wqhd &&
-        RaceAudio.IsMuted() && !RaceAudio.IsRadioEnabled() && !RaceAudio.IsCommentaryEnabled();
+        RaceAudio.IsMuted() && !RaceAudio.IsRadioEnabled() && !RaceAudio.IsCommentaryEnabled() &&
+        RaceAudio.SubtitleEnabled(ERaceSubtitle::English) && RaceAudio.SubtitleEnabled(ERaceSubtitle::Japanese);
     for(int32 I=0;I<4;++I)
     {
         const float Expected=I==3?FRaceAudio::MaxUserVolume:FRaceAudio::MaxUserVolume*(.45f+float(I)*.15f);
@@ -712,6 +718,7 @@ bool ARaceSpectatorGameMode::QueueBroadcastIntro(uint32 Laps)
 	if (!Viewport || !FSlateApplication::IsInitialized()) return false;
 
 	SAssignNew(BroadcastIntro, SRaceBroadcastIntro, Laps, bRaceRain)
+        .Subtitle_Lambda([this]{return RaceAudio.CurrentSubtitle();})
 		.Visibility(EVisibility::HitTestInvisible);
 	Viewport->AddViewportWidgetContent(BroadcastIntro.ToSharedRef(), 30);
 	BroadcastIntroPendingLaps = Laps;
@@ -1908,6 +1915,7 @@ void ARaceSpectatorGameMode::UpdateHud()
 {
 	FHudModel& M = *HudModel;
     M.bShowRaceHud = bShowRaceHud;
+    M.Subtitle = bPaused ? FRaceSubtitleText{} : RaceAudio.CurrentSubtitle();
     M.bShowBoard = (bShowRaceHud ? bShowRaceInfo : bShowRaceInfoDuringCleanView);
     M.bShowControls = PlaybackBarVisible();
     M.bLightRain = bRaceRain;
@@ -2436,6 +2444,7 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
                 *M.RacePhase, *M.StoryLabel, *M.StoryDrivers, *M.StoryMetric);
             const APlayerController* PC = GetWorld()->GetFirstPlayerController();
             Line.RemoveFromEnd(TEXT("\n"));
+            Line+=FString::Printf(TEXT("\tsub_en=%s\tsub_ja=%s"),*M.Subtitle.English,*M.Subtitle.Japanese);
             Line += FString::Printf(TEXT("\tcapture=%d\tcursor=%d\tsettings=%d\n"),
                 bCockpitMouseCaptured, PC && PC->bShowMouseCursor, SettingsPanel.IsValid());
             FFileHelper::SaveStringToFile(Line, *Out, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), FILEWRITE_Append);
