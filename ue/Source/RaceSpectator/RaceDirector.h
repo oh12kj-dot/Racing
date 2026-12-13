@@ -19,6 +19,20 @@ struct FDirectorPass
 	int32 Opp = INDEX_NONE;
 };
 
+enum class EBroadcastFocus : uint8 { None, Closing, SideBySide, Settling, PitEntry, PitBox, PitRival, PitRejoin };
+enum class EBroadcastRig : uint8 { Traditional, LowFixed, LongLens, PitObservation };
+
+struct FDirectorTraffic
+{
+	double ProgressM = NAN; // using recorded lap and track distance, not relative classification
+	double LateralM = NAN;
+	double SpeedMps = 0.;
+	int32 Position = INDEX_NONE;
+	uint8 Pit = 0;
+	uint8 PitAgo = 0;
+	bool bRunning = false;
+};
+
 /** What the director reads each frame. Everything comes from the recording at the shown time. */
 struct FDirectorInput
 {
@@ -27,6 +41,7 @@ struct FDirectorInput
 	TArray<int32> Order;            // car ids, running order
 	TArray<double> IntervalByPos;   // seconds to the car ahead (timing loop), NaN = unknown
 	TArray<bool> RunningByPos;
+	TArray<FDirectorTraffic, TInlineAllocator<24>> Traffic; // empty for v0 / legacy comparisons
 	TArray<double> CarS;            // per car id, track s [m]
 	TArrayView<const FDirectorPass> Passes;
 	// Director v1 (docs/director-v1.md); v0 ignores these.
@@ -63,6 +78,10 @@ struct FShot
 	double Score = 0.0;      // the story's score at the cut
 	bool bUrgent = false;    // cut through the urgent rule
 	bool bSwapWindow = false; // a pass swap window is open for this story (no onboard)
+	EBroadcastFocus BroadcastFocus = EBroadcastFocus::None;
+	EBroadcastRig BroadcastRig = EBroadcastRig::Traditional;
+	int32 FocusCar = INDEX_NONE;
+	int32 FocusRival = INDEX_NONE;
 };
 
 /** What the game mode drives: director v0 or v1. */
