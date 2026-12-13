@@ -613,7 +613,28 @@ impl Controller {
         // タイヤ限界ブレーキフィードフォワード（TASK-2-18・(M2) 是正）。
         let brake_cap = self.tyre_brake_pedal_cap(stabilise.speed, kappa_path, 1.0, own_aero_wake);
         let before = brake_raw;
-        brake_raw = brake_raw.min(brake_cap);
+        // Use measured turning demand on a growing slide for discretionary
+        // braking. The emergency feed-forward below keeps its original cap.
+        let weight = if self.trail_braking_lead {
+            slide_brake_weight(beta, r_err, stabilise.speed)
+        } else {
+            0.0
+        };
+        let normal_cap = if weight > 0.0 {
+            let measured = stabilise.yaw_rate.abs() / stabilise.speed;
+            let cap = self.tyre_brake_pedal_cap(stabilise.speed, measured, 1.0, own_aero_wake);
+            // When closing on traffic do not trade away the bulk of the
+            // planned stopping force even before the hard floor engages.
+            let reserve = if plan.safe_v.is_finite() && plan.safe_v > 0.0 {
+                0.75 * brake_cap
+            } else {
+                0.0
+            };
+            lerp(brake_cap, cap.clamp(reserve, brake_cap), weight)
+        } else {
+            brake_cap
+        };
+        brake_raw = brake_raw.min(normal_cap);
         record(P::TyreBrakeLimit, before, brake_raw, &mut pedal_sources.brake);
         let before = brake_raw;
 
@@ -931,6 +952,12 @@ fn traction_lateral_accel(speed: f64, kappa_path: f64, yaw_rate: f64) -> f64 {
     (v * v * kappa_path.abs()).max((v * yaw_rate).abs())
 }
 
+fn slide_brake_weight(beta: f64, yaw_error: f64, speed: f64) -> f64 {
+    smoothstep(0.10, 0.18, beta.abs())
+        * smoothstep(0.20, 0.40, yaw_error * beta.signum())
+        * smoothstep(crate::rejoin::REJOIN_SETTLE_SPEED_MPS, 20.0, speed)
+}
+
 // Under trail braking the rear can break away before steering catches up.
 // Anticipate only when slip and excess yaw are growing in the same direction.
 fn braking_slip_lead(beta: f64, yaw_error: f64, speed: f64, brake: f64) -> f64 {
@@ -1243,6 +1270,36 @@ mod safe_brake_tests {
                 .brake;
         }
         brake
+    }
+
+    #[test]
+    fn yaw_load_reduces_normal_braking_and_preserves_emergency_authority() {
+        let run = |enabled, beta, safety| {
+            let mut f = fx();
+            f.controller.trail_braking_lead = enabled;
+            let obs = PerceivedSelf {
+                s: STRAIGHT_S,
+                speed: 30.0,
+                yaw_rate: 0.9,
+                sideslip: beta,
+                ..PerceivedSelf::zeroed()
+            };
+            let mut plan = Plan::zeroed();
+            plan.v_target = 10.0;
+            plan.safe_brake_decel = safety;
+            let mut rng = Rng::from_seed(7);
+            let mut brake = 0.0;
+            for _ in 0..45 {
+                brake = f.controller.update(
+                    &plan, &obs, &obs, &f.trajectory, &f.track,
+                    &DriverState::initial(), &mut rng, AeroWake::NEUTRAL,
+                ).brake;
+            }
+            brake
+        };
+        assert!(run(true, 0.13, None) < run(false, 0.13, None));
+        assert_eq!(run(true, -0.13, None), run(false, -0.13, None));
+        assert_eq!(run(true, 0.13, Some(40.0)), run(false, 0.13, Some(40.0)));
     }
 
     #[test]
