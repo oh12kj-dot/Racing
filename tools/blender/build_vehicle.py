@@ -1262,6 +1262,11 @@ def build_grid_body(spec, variant):
         centre=min(q[0]*direction for q in vv)*direction
         count=cut_shell_aperture(mesh,xy,0,direction,centre,fill_slot=fill_slot,finish=finish)
         if count:edge_counts.append(count)
+    if coach and exterior != "crest":
+        # The carbon return hooks up under the apron and ends INSIDE
+        # the opening. No sliver of painted sill through the diffuser.
+        bottom = [(-.887,-.22),(.887,-.22),(.858,.112),(-.858,.112)]
+        cut_fascia_duct(tail,1,-1,bottom,fill_slot=REAR_DARK_SLOT)
     if exterior in REAR_TRIM:
         cut_fascia_duct(tail,1,-1,REAR_TRIM[exterior],fill_slot=REAR_DARK_SLOT)
     for side in (-1,1):
@@ -2049,10 +2054,10 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
     # orange closing face between the outlet and the channel floor.
     exits = {
         # proud length, rise at side, outer return, tip height
-        "flare": (.139,.026,.184,.263),
-        "ridge": (.114,.082,.126,.254),
-        "mesa":  (.161,.035,.099,.266),
-        "ion":   (.187,.111,.198,.236),
+        "flare": (.075,.015,.171,.243),
+        "ridge": (.070,.053,.112,.249),
+        "mesa":  (.072,.023,.121,.247),
+        "ion":   (.082,.069,.170,.220),
     }
     if exterior in exits:
         proud, side_rise, outer, diff_h=exits[exterior]
@@ -2081,7 +2086,7 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
         for k in range(cols):
             t=k/(cols-1)*2.-1.
             x,y,z=diffuser_at(1.,t)
-            p=body_point(tail,t*.862,.072)
+            p=body_point(tail,t*.865,.108-.048*abs(t)**3)
             # The last row enters the lower apron, taking the edge
             # thickness with it. The tray is not a detached aero plane.
             for q in ((x,y-.023,z),(x-.009,y-.009,z),(x,y+.005,z),
@@ -2105,7 +2110,7 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
             x,y,z=diffuser_at(q,t)
             span=(.022+.122*q*q)*(1.+.06*abs(t))
             if exterior in exits:
-                blade={"flare":.153,"mesa":.136,"ridge":.119,"ion":.151}[exterior]
+                blade={"flare":.133,"mesa":.122,"ridge":.124,"ion":.130}[exterior]
                 span=(.022+blade*q*q)*(1.-.24*abs(t)**3)
             fin_z=.009 if abs(t)<.8 else .012
             fins.extend(real_to_blender(x,y+dy,z+dz) for dy,dz in
@@ -2540,6 +2545,22 @@ def build_vehicle(spec, warnings, variant=None):
             outline.append((nose_x - style.nose_sweep * abs(u) ** 3, lip_width * u))
         outline += [(nose_x - splitter_depth - style.nose_sweep, lip_width),
                     (nose_x - splitter_depth - style.nose_sweep, -lip_width)]
+        lip_skin = None
+        if exterior in ("ion","mesa","ridge","flare") and spec["name"]=="GT "+exterior.capitalize():
+            # Trace the actual forward quarter, not the old donor's
+            # sweep. Carry the outside corner behind the arch return.
+            lip_skin = Coachwork(DESIGNS[exterior],spec)
+            lip_width, depth, bow = {
+                "flare": (.982,.555,.050), "ridge": (1.004,.498,.055),
+                "mesa": (1.005,.561,.058), "ion": (.998,.573,.062),
+            }[exterior]
+            outline=[]
+            for i in range(49):
+                t=i/24.-1.
+                px,_,_=lip_skin.point(nose_x,t,.0)
+                x=min(nose_x,px+bow-.018*abs(t)**6)
+                outline.append((x,lip_width*t))
+            outline.extend([(nose_x-depth,lip_width),(nose_x-depth,-lip_width)])
         center_y = dims["ride_height_front"] * 0.5
         sv = [real_to_blender(x, center_y + dy, z) for dy in (-0.010, 0.010) for x, z in outline]
         count = len(outline)
@@ -2563,7 +2584,14 @@ def build_vehicle(spec, warnings, variant=None):
         # blade and the bottom of the nose. Roll into the leading edge and
         # bury the top in the bumper. Keep clear of the brake ducts.
         dam_v, dam_f = [], []
-        for x,z in front_pts:
+        for index,(x,z) in enumerate(front_pts):
+            if lip_skin:
+                u=index/24.-1.
+                px,h,pz=lip_skin.point(nose_x,u,.0)
+                dam_v.extend(real_to_blender(px+dx,y,pz) for dx,y in
+                             ((-.059,center_y),(.004,center_y),(.010,.057),
+                              (.005,.075),(-.006,h+.018),(-.051,h+.018)))
+                continue
             z *= .925
             setback = .105 if exterior == "mesa" else .076
             if exterior == "mesa":
@@ -2578,7 +2606,23 @@ def build_vehicle(spec, warnings, variant=None):
         end = (len(front_pts)-1)*6
         dam_f.extend((tuple(range(6)),tuple(range(end,end+6))))
         canards.append((dam_v,dam_f))
-        for side in (-1, 1):
+        if lip_skin:
+            # Close beneath both corners, between the faired dam
+            # and the aft end of the blade. The shaped winglets are
+            # already in front_canards: do not duplicate them as boxes.
+            for side in (-1,1):
+                v,f=[],[]
+                for j in range(17):
+                    u=j/16.
+                    x,h,z=lip_skin.point(nose_x-depth*u,side*.985,.0)
+                    for dy,dz in ((center_y,-.056),(center_y,.013),(h+.014,.003),(h+.014,-.056)):
+                        v.append(real_to_blender(x,dy,z+side*dz))
+                    if j:
+                        a=(j-1)*4
+                        f.extend((a+i,a+(i+1)%4,a+(i+1)%4+4,a+i+4) for i in range(4))
+                f.extend([(0,3,2,1),(64,65,66,67)])
+                canards.append((v,f))
+        for side in (() if lip_skin else (-1, 1)):
             for k, (dx, dy) in enumerate(((0.20, 0.085), (0.31, 0.135))):
                 canards.append(build_box((nose_x - dx - style.nose_sweep * 0.5, center_y + dy, side * (lip_width - 0.050)),
                                          0.13, 0.007, 0.105, angle_z=-0.22))
@@ -2683,12 +2727,12 @@ def build_vehicle(spec, warnings, variant=None):
             wing_mesh=BVHTree.FromPolygons(main[0],main[1],all_triangles=False)
             stays=[]
             for sign in (-1,1):
-                z=sign*span*({"crest":.226,"flare":.224,"ridge":.265}[variant])
-                x=wx+chord*(.24 if variant=="crest" else .69)
+                z=sign*span*({"crest":.226,"flare":.224,"ridge":.265,"mesa":.237,"ion":.186}[exterior])
+                x=wx+chord*{"crest":.24,"flare":.76,"ridge":.69,"mesa":.81,"ion":.735}[exterior]
                 deck_pt,_,_,_=tree.ray_cast(Vector((x,-z,2.5)),Vector((0.,0.,-1.)))
                 deck_y=deck_pt.z if deck_pt is not None else body_h_here
                 land=wx+chord*(.12 if variant=="crest" else .11)
-                from_above=variant!="crest"
+                from_above=exterior!="crest"
                 inc=wing_mesh.ray_cast(Vector((land,-z,2.5 if from_above else .4)),
                                        Vector((0.,0.,-1. if from_above else 1.)))[0]
                 contact=inc.z if inc is not None else wing_cy
@@ -2696,12 +2740,18 @@ def build_vehicle(spec, warnings, variant=None):
                 if from_above:
                     # Sweep forward of the leading edge and then twist the
                     # high shoulder back over it, dropping onto its top face.
-                    brow=wing_cy+(.064 if variant=="flare" else .052)
-                    poly=[(x-.029,deck_y-.003),(x+.033,deck_y-.003),(x+.032,brow-.035),
+                    brow=wing_cy+{"flare":.064,"ridge":.052,"mesa":.085,"ion":.061}[exterior]
+                    # Triangulate down to a rear fastening shoe on
+                    # the lower deck rather than a rectangular pillar.
+                    heel={"flare":.095,"ridge":.078,"mesa":.187,"ion":.135}[exterior]
+                    anchor=tree.ray_cast(Vector((x-heel,-z,2.5)),Vector((0.,0.,-1.)))[0]
+                    heel_y=anchor.z if anchor is not None else deck_y
+                    poly=[(x-heel,heel_y-.005),(x+.033,deck_y-.003),(x+.032,brow-.035),
                           (x+.021,brow-.010),(x+.004,brow),(land+.004,brow-.006),
                           (land-.025,brow-.024),(land-.028,contact-.004),
                           (land+.013,contact-.004),(land+.022,brow-.033),
-                          (x-.020,brow-.032),(x-.025,brow-.043)]
+                          (x-.020,brow-.032),(x-.025,brow-.043),
+                          (x-heel+.069,heel_y+.037)]
                 else:
                     # The AMG reference shows the slim stands supporting the
                     # plane from below, not a third stand at its centre.
