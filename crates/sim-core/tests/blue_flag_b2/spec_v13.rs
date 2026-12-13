@@ -555,7 +555,7 @@ pub const FIXTURES_V13: [FixtureV13; 11] = [
         // a car about to be reached); the previous value was 0xe9f4c37bce5d9ded.
         // Re-frozen for section 18 (a lead seen braking is expected to keep braking for 1 s);
         // the previous value was 0x4d70def2058579f5.
-        Expect::HeadBitwise(0xbe485974289a8de4), // re-frozen 2026-12-09: the ground bank is smoothed (Track::ground_frame_at; the step in the bank at s 2370 and 2437 launched the cars; with the smoothing off the previous value returns bitwise); was 0x7c6e1ec346ba7172; re-frozen 2026-11-13: overtaking v2 ruling A (physical overlap always bounds, docs/overtaking-v2.md section 2); was 0x59ed1a2f480480fd (plan B libm (+B4)); was 0x30dc34577f8f774c
+        Expect::HeadBitwise(0x483c0c05a7d892b0), // re-frozen 2026-12-13: bisect 777d603a(ok) -> 30d5fb3a(fails with this digest) -> a92ae53e/HEAD(same digest); 30d5fb3a "Catch growing high-speed sideslip before steering saturates" (crates/sim-driver/src/controller.rs) intentionally changed the flag-free trace and forgot this re-freeze; was 0xbe485974289a8de4; re-frozen 2026-12-09: the ground bank is smoothed (Track::ground_frame_at; the step in the bank at s 2370 and 2437 launched the cars; with the smoothing off the previous value returns bitwise); was 0x7c6e1ec346ba7172; re-frozen 2026-11-13: overtaking v2 ruling A (physical overlap always bounds, docs/overtaking-v2.md section 2); was 0x59ed1a2f480480fd (plan B libm (+B4)); was 0x30dc34577f8f774c
         IN_WINDOW_V8,
         None,
         Release::Authority,

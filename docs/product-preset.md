@@ -13,6 +13,19 @@ FFI 経由では `SIM_PRESET_APP`（`sim_race_create_with_setup`）が同じ設�
 - `start_yield_crossing = false`（Y1 は不合格のため既定オフのまま）
 - `total_laps`: アプリ既定は 5（引数で変更可）
 
+## GT3 変種：`Pb2Config::app_gt3(expanded, total_laps)`
+
+FFI で `SIM_PRESET_APP` かつ `setup.mixed ∈ {2, 3}` のときに出荷される GT3 フィールドは
+`app(true, _)` に次の3項目を加えたもの（定義は `sim-session` の `app_gt3`、FFI はそれを呼ぶだけ）。
+
+- `spectator_gt3 = true`、`spectator_gt3_expanded = (mixed == 3)`
+- `tow_look = 3`（持続追従の戦術ルック）。注意: A1 の一般機能としての評価は不採用だったが、
+  モード3は GT3 製品プリセットの一部として明示的に採用されている。`app()`/`pb2_current()` ではオフのまま。
+
+FFI 側に残る APP 固有規則として、ピット呼出ポリシーは周回数で決まる
+（5周=`Disabled`、8周=`Laps{first:3,last:5}`、それ以外=`Legacy`。`sim_race_create_with_setup` が適用）。
+Rust 側の `app()` 利用者はこの規則を含まないため、ピット挙動を比べるときはこの差異に注意すること。
+
 ## 既定：`Pb2Config::default()`
 
 全スイッチオフ。`RaceSession::new` とビット一致するレガシー経路であり、

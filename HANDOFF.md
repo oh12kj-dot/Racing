@@ -1,15 +1,22 @@
 # HANDOFF.md — 現在状態
 
-## 未完了 — タイヤ・燃料と砂煙・路面音（2026-12-12）
+## 2026-12-13 desktop integration
 
-- 実デスクトップの現行ショートカットは `dist/RaceSpectator-parallel-release-20261212`。この作業では変更していない。作業開始 HEAD `6438eef8`、計測器のみ `37311fb3` にコミット。
-- GT3 の温度・摩耗・燃料は既に有効。`cargo run --release -p sim-session --example gt3_consumables -- 300 1812594824` の結果は `target/gt3-consumables-venue-300.csv`（24台、5周、venue 壁、5周ピット呼出無効）。300秒時の燃料 64.53〜65.28 kg、輪温 73.68〜117.29℃、摩耗 1.20〜4.33%。実車較正・ペース差への因果検証は未了。`cargo test --release -p sim-vehicle --test consumables` は10件合格。
-- 既存未コミットの `RaceDust.cpp/.h`、GameMode.cpp/.h、`build_dust_puff.py` に対する変更はユーザーが許可。`RaceDust.cpp` は各輪の記録からサスペンション圧縮を復元し、砂利面上の接地輪だけ発煙、停止中の視点変更も追従。レビュー指摘の空中誤判定・視点・ロール・物理積分時の上下動を修正し、最終差分レビュー合格。UE回帰テスト `ue/Saved/Logs/DustContactAndViewIntegrationTest.log` 合格、ゲームとEditor DevelopmentおよびShippingビルド成功。物理と記録の間の1物理stepで路面境界を越える場合は材質がずれる可能性がある。これら既存未コミットファイルはコミットしていない。
-- 旧 merged アセットを用いた隔離版 `target/dust-contact-release-check` では seed 42 の砂利発煙を `target/dust-contact-seed42-views/m3_car8.png` で確認。旧アセットであり現行版での検証ではない。現行版を複製した `target/dust-contact-current-check` には元から砂煙マテリアルが無く、単体 IoStore 追加パック `target/dust-material-addon` は読み込むが、描画時のシェーダ不足で煙がチェック柄の四角として出る（`target/dust-current-smoke-views/m3_car14.png` ほか）。**配布・ショートカット更新不可**。シェーダを含む独立パックを作成し、現行の pak とシミュレーション DLL を保持したまま表示・シーク・性能と回帰を確認する。`target/dust-current-census/race.txt` は seed 42 の300秒に砂利発煙0を記録し、現行版での砂利場面は別途見つける必要あり。
-- 音は既存実装。旧 merged アセット使用の `target/audio-reality-verify/mix.wav.txt` では縁石・スライド、`target/audio-gravel-seed42/mix.wav.txt` ではグラベル音のミックスを確認。実際の音声デバイスでの聴取と、現行配布版の確認は未実施。
-- 作業中に `ue/Content/Spike/Materials/M_DustPuff.uasset` を既存の `build/rubber-line-20261212/ue-merge` からコピー。UE の cook を `target/dust-material-cook` に実行したが、ログ上 Zen store の同一プロジェクト Windows oplog が再作成されている。別作業の cook キャッシュを前提とせず必要に応じて再生成する。
+The canonical desktop package at 8d6f187b did not include the broadcast intro or the staged/brisk pit work from 9083c06a. This integration preserves the already-deployed GT3 braking changes and restores the pit approach, crew readiness/work and release changes, plus 0-200% on each audio bus. Before repointing the desktop shortcut, compare its current SOURCE_COMMIT.txt against the candidate with git merge-base --is-ancestor and integrate both lines of work if needed. Never point the shortcut at a different branch's successful build without that check. Qualify the actual Windows package, including crew in frame before a stop and settings after relaunch.
 
-更新: 2026-12-11（攻守の判定を追記）／2026-12-09（APP1 の周回数・見た目・ディレクター v1・1 周目の密集）。作業場所: C:\AI\App_Dev\Racing。過去の全文は Git（`git show 7d679ff:HANDOFF.md`）。
+
+## 現在状態（2026-12-13/監査対応中）
+
+- 実デスクトップの現行ショートカット先は `dist/RaceSpectator`（正規ビルド出力、2026-12-13に切替済み）。ロールバック世代は `dist/RaceSpectator-unified-dust-1213` と `dist/RaceSpectator-dust-venue-1213`。保持規則とピン留めは [docs/retention.md](docs/retention.md) と `tools/clean_workspaces.py` が正本。
+- 正規の配布ビルドは `tools/ue_build/build_dist.ps1`（仕様は [tools/ue_build/README-distribution.md](tools/ue_build/README-distribution.md)、マニフェストは `tools/ue_build/distribution.json`）。2026-12-13に正規手順（`-NoMirror -SkipBlender`、GLBは同日生成分を検証）でビルド→アーカイブQA（exit 0、`run_dust bound=1`、煙1,208回、画面正常）→ `dist/RaceSpectator` へミラーまで完了（`SOURCE_COMMIT.txt` = `fc7d62c0`）。旧来のステージングからのクローン・差し替えチェーンは非正規とし、出荷元ツリー3系統（`build/immersion-phase2-work`、`build/gt3-face-audit`、`build/dust-reflect-1213`、計約12.6GB）は退役・削除済み（シンボリックリンク先が無事なことを確認してから除去）。
+- 砂煙 RaceDust は `0fb38664` で統合・出荷済み（旧記述「未コミット・配布不可」は解消）。残件は seed 42 で砂利発煙が起きないため現行版での砂利場面の目視のみ。
+- 基準テスト: `fixture_11` は `30d5fb3a`（高速横滑りの早期捕捉）の意図的変更でダイジェストがずれていたため再凍結済み（bisect記録は `crates/sim-core/tests/blue_flag_b2/spec_v13.rs` のコメント）。
+- GT3 の温度・摩耗・燃料は既に有効（`cargo run --release -p sim-session --example gt3_consumables -- 300 1812594824` の結果は `target/gt3-consumables-venue-300.csv`）。実車較正・ペース差への因果検証は未了。
+- 音は既存実装（`target/audio-reality-verify/mix.wav.txt`、`target/audio-gravel-seed42/mix.wav.txt` でミックス確認）。実際の音声デバイスでの聴取と現行配布版での確認は未実施。
+- 監査対応（2026-12-13実施分）: `dist/` は現行＋ロールバック＋正規出力の3個へ整理（旧101個はマニフェスト `build/retention-manifests/` 付きで削除、計約72GB解放され `dist/` は2.2GB）、worktreeは88→46へ整理（追跡クリーンなdetached 43個を除去、ピン留めと追跡変更ありは残置）。未使用FFI export `sim_race_pit_entry_laps` を削除、GT3製品プリセットは `Pb2Config::app_gt3` へ正規化（挙動不変）、WASMにAPPプリセット2を追加、UEの反復フラグ解析（Seconds/VenueWalls/RaceReport/GT3Report）をBeginPlayの一回解析へ集約（Shipping・Editorともビルド成功。Editorの `IAudioProxyDataFactory` リンク失敗は `AudioExtensions` 依存追加で修正済み `fc7d62c0`）。既存テスト失敗4件も解消: pit期待値（`garage_front_t`、fa11bfee）、lateralゴールデン/task4_4/fixture_11のハッシュ再凍結（bisect帰属: `30d5fb3a` 横滑り早期捕捉、task4(b)はさらに `6d490fb2`）、seededスピンfixtureは現行ドライバで再現しないため理由付きignore（同ファイルの合成バリア試験で包含は引き続き検証）。
+- 監査対応の残件（次にやること）: ① sim-driver凍結領域の失敗実験（defence_cover、a2_*、OK系等）の削除はOpus契約ゲートのため未実施（`tow_look` は製品採用として正規化済み）② phase6b配線コピーの `sim-session` への寄せ（セッション側配線がprivateで受理ハーネスの書き直しになる）③ UE `AimCamera`/エフェクト共通化・レポート集約（視覚ゴールデン比較つきで別タスク化）④ `docs/` シリーズ文書のアーカイブ化。いずれも現行の基準テストを壊さない順序で着手すること。
+
+更新: 2026-12-13（監査対応・現行ショートカット実測）／2026-12-11（攻守の判定を追記）／2026-12-09（APP1 の周回数・見た目・ディレクター v1・1 周目の密集）。作業場所: C:\AI\App_Dev\Racing。過去の全文は Git（`git show 7d679ff:HANDOFF.md`）。
 整理前の状態はタグ `pre-cleanup-2026-11-25`。
 
 ## 未完了 — GT3 の接触とグラベルでのリタイア（2026-12-11）

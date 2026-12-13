@@ -337,6 +337,8 @@ mod tests {
             PitLaneDef::from_json_str(include_str!("../../../assets/tracks/aoyama_ring.pit.json"))
                 .unwrap();
         assert!(d.is_valid(L));
-        assert_eq!(d, def());
+        // garage_front_t=28.0 entered the asset with fa11bfee (pit garages open);
+        // def() is the generic sample without it, so the asset expectation adds it.
+        assert_eq!(d, PitLaneDef { garage_front_t: Some(28.0), ..def() });
     }
 }

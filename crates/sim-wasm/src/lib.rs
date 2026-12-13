@@ -616,7 +616,9 @@ impl RaceView {
 
     /// [`RaceView::from_json`] with a PB2 race setup ([`sim_session::Pb2Config`]). `preset`:
     /// 0 the default (every switch off, the same race as `from_json`), 1 the present PB2 setup
-    /// (`Pb2Config::pb2_current`: foundation, attack with ownership, AO1 + AA2 + MM1 + MJ1, ...).
+    /// (`Pb2Config::pb2_current`: foundation, attack with ownership, AO1 + AA2 + MM1 + MJ1, ...),
+    /// 2 the spectator app preset (`Pb2Config::app`, unlimited laps; mirrors FFI `SIM_PRESET_APP`
+    /// without the GT3 variant, which the web view does not select).
     /// `mixed`: the four-variant field of the 6C races `n >= 7`.
     pub fn from_json_with_preset(
         track_json: &str,
@@ -632,7 +634,8 @@ impl RaceView {
         let config = match preset {
             0 => sim_session::Pb2Config { mixed, ..sim_session::Pb2Config::default() },
             1 => sim_session::Pb2Config::pb2_current(mixed),
-            _ => return Err(format!("unknown preset {preset} (0 default, 1 pb2 current)")),
+            2 => sim_session::Pb2Config::app(mixed, sim_session::UNLIMITED_LAPS),
+            _ => return Err(format!("unknown preset {preset} (0 default, 1 pb2 current, 2 app)")),
         };
         let session = sim_session::RaceSession::new_with_config(
             track_json,

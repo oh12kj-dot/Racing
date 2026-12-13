@@ -1,16 +1,16 @@
-import os
 import ctypes as c
+import os
 from pathlib import Path
 import json
 import sys
 import numpy as np
 
-app = Path(os.environ.get("RACING_APP_DIR","dist/RaceSpectator-gt3-sunwork-20261211/RaceSpectator")).resolve()
+app = Path(os.environ.get("RACING_APP_DIR","dist/RaceSpectator-unified-dust-1213/RaceSpectator")).resolve()
 assets = app / "SimAssets"
 data = [(assets / name).read_bytes() for name in (
     "tracks/aoyama_ring.track.json", "vehicles/gt_proto_a.spec.json",
     "tracks/aoyama_ring.pit.json", "tracks/aoyama_ring.venue.json")]
-d = c.CDLL(str(app / "Binaries/Win64/sim_ffi.dll"))
+d = c.CDLL(os.environ.get("RACING_MEASURE_DLL", str(app / "Binaries/Win64/sim_ffi.dll")))
 d.sim_last_error.restype = c.c_char_p
 
 class Setup(c.Structure):

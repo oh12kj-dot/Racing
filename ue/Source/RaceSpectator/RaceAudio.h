@@ -20,6 +20,7 @@ public:
     void Discontinuity();
     void LoadSettings();
     void SaveSettings() const;
+    static constexpr float MaxUserVolume=2.f;
     void SetVolume(ERaceAudioBus Bus,float Gain);
     float GetVolume(ERaceAudioBus Bus) const { return UserVolumes[static_cast<int32>(Bus)]; }
     void ToggleMute();

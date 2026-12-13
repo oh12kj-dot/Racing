@@ -252,6 +252,14 @@ private:
 	EPhase Phase = EPhase::Preroll;
 	double PlaySeconds = 0.0;   // race time being shown, seconds since frame 0
 	double RunSeconds = 0.0;    // -SimAppSeconds (0 = no auto exit)
+	// Command-line values parsed once in BeginPlay (the command line is immutable
+	// for the process; re-parsing at every consumer was the old pattern).
+	bool bCmdVenueWalls = false;
+	bool bCmdRaceReport = false;
+	bool bCmdSeconds = false;
+	double CmdSecondsValue = 0.0;
+	FString CmdRaceReportPath;
+	FString CmdGT3ReportPath;
 	double PrerollSeconds = 10.0;
 	// Race seed. Unless -SimAppSeed=N is given (reproducible runs, the scripted checks), BeginPlay
 	// picks a new random seed so every launch is a different race (user 2026-12-09).

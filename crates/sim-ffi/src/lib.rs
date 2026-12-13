@@ -847,10 +847,10 @@ pub mod ffi {
             SIM_PRESET_APP => sim_session::Pb2Config::app(mixed, sim_session::UNLIMITED_LAPS),
             p => return Err(format!("unknown preset {p}")),
         };
-        config.spectator_gt3 = gt3;
-        config.spectator_gt3_expanded = gt3 && setup.mixed == 3;
         if gt3 {
-            config.tow_look = 3; // Sustained-following tactical look in the GT3 app preset.
+            // Single definition of the GT3 product preset lives in sim-session
+            // (spectator flags + tow_look=3); keep this construction thin.
+            config = sim_session::Pb2Config::app_gt3(setup.mixed == 3, config.total_laps);
         }
         config.follow_gap_dr = flag("follow_gap_dr", setup.follow_gap_dr)?;
         config.follow_gap_geom = flag("follow_gap_geom", setup.follow_gap_geom)?;
@@ -1349,22 +1349,11 @@ pub mod ffi {
         SIM_OK
     }
 
-    /// First observed pit-entry lap (active displayed lap, 1-based; 0 means no entry).
-    ///
-    /// # Safety
-    /// The same pointer and output capacity rules as `sim_race_car_status`.
-    #[no_mangle]
-    pub unsafe extern "C" fn sim_race_pit_entry_laps(
-        race: *const SimRace,
-        out: *mut u32,
-        cap: u32,
-        written: *mut u32,
-    ) -> i32 {
-        if race.is_null() {
-            set_last_error(FfiError::NullPointer);
-            return SIM_ERR_NULL_HANDLE;
-        }
-        copy_to_buffer(unsafe { &*race }.inner.pit_entry_laps(), out, cap, written)
+    /// Test-only snapshot of pit-entry laps (the FFI export was removed as unused;
+    /// the in-crate PIT8 diagnostic still reads the values).
+    #[cfg(test)]
+    pub(crate) fn pit_entry_laps_snapshot(race: *const SimRace) -> Vec<u32> {
+        unsafe { &*race }.inner.pit_entry_laps()
     }
 
     /// Current gear per car, in vehicle-ID order: negative is reverse, zero neutral.
@@ -1867,7 +1856,8 @@ mod race_tests {
                 assert_eq!(sim_race_step(race,60),SIM_OK);
                 assert_eq!(sim_race_car_status(race,status.as_mut_ptr().cast(),24,&mut n),SIM_OK);
                 assert_eq!(n,24);
-                assert_eq!(sim_race_pit_entry_laps(race,laps.as_mut_ptr(),24,&mut n),SIM_OK);
+                // pit-entry laps are read from the session directly (the FFI export was removed as unused).
+                for (slot, entry) in laps.iter_mut().zip(pit_entry_laps_snapshot(race)) { *slot = entry; }
                 let cars = status.map(|c| c.assume_init());
                 let served = cars.iter().map(|c| c.stops).sum::<u32>();
                 let active = cars.iter().filter(|c| c.laps <= distance && c.run_state == 0).count();

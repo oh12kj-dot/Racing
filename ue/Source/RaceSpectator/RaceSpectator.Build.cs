@@ -9,7 +9,10 @@ public class RaceSpectator : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "CinematicCamera", "Json", "RenderCore", "RHI", "InputCore", "Slate", "SlateCore", "ApplicationCore", "ProceduralMeshComponent" });
+		// "AudioExtensions": URaceOutputWave derives from USoundWaveProcedural; its
+		// generated registration references IAudioProxyDataFactory::CreateNewProxyData
+		// (declared in AudioExtensions), so the editor target fails to link without it.
+		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "AudioExtensions", "CinematicCamera", "Json", "RenderCore", "RHI", "InputCore", "Slate", "SlateCore", "ApplicationCore", "ProceduralMeshComponent" });
 
 		// <repo>/ue/Source/RaceSpectator -> <repo>
 		string RepoRoot = Path.GetFullPath(Path.Combine(ModuleDirectory, "..", "..", ".."));

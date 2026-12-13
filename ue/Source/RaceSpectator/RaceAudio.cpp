@@ -1354,7 +1354,7 @@ void FRaceAudio::LoadSettings()
     {
         float Gain=1.f;
         GConfig->GetFloat(AudioSection,VolumeKeys[I],Gain,GGameUserSettingsIni);
-        UserVolumes[I]=FMath::IsFinite(Gain)?FMath::Clamp(Gain,0.f,1.5f):1.f;
+        UserVolumes[I]=FMath::IsFinite(Gain)?FMath::Clamp(Gain,0.f,MaxUserVolume):1.f;
     }
 }
 
@@ -1372,7 +1372,7 @@ void FRaceAudio::SetVolume(ERaceAudioBus Bus,float Gain)
     const int32 I=static_cast<int32>(Bus);
     if(I>=0 && I<UE_ARRAY_COUNT(VolumeKeys) && FMath::IsFinite(Gain))
     {
-        UserVolumes[I]=FMath::Clamp(Gain,0.f,1.5f);
+        UserVolumes[I]=FMath::Clamp(Gain,0.f,MaxUserVolume);
         if(GConfig) GConfig->SetFloat(AudioSection,VolumeKeys[I],UserVolumes[I],GGameUserSettingsIni);
     }
 }
