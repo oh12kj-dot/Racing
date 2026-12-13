@@ -119,7 +119,7 @@ bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track)
     UMaterialInterface* Master=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_VehicleMaster.M_VehicleMaster"));
     if (!World || !Master || !RunVenueRoadDetailTest()) { return false; }
     FStrip Signs[3], FlagPole, FlagPanel, FlagBack, CornerPost, CornerPanel, CornerDigit;
-    // Marshal flag stations on the outside barrier, roughly every 260 m: a pole, a yellow
+    // Marshal flag stations on the outside barrier, roughly every 260 m: a pole, an unlit
     // flag/light panel and a dark backing, facing oncoming traffic. Presentation only.
     int32 FlagStations=0;
     {
@@ -220,26 +220,49 @@ bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track)
             F.Quad(P[0],P[1],P[5],P[4],-Across); F.Quad(P[2],P[3],P[7],P[6],Across);
             F.Quad(P[1],P[2],P[6],P[5],Along); F.Quad(P[3],P[0],P[4],P[7],-Along);
         };
-        // Facing: Face is the horizontal direction the person looks towards (unit).
+        // One batched mesh, not 17 full articulated rigs. Tapered sections
+        // communicate the silhouette, planted stance and bent arms at race distance.
         auto Person=[&](const FVector& Foot,FVector Face,int32 Shirt,double Scale,uint32 Key)
         {
-            Face.Z=0.0; Face=Face.GetSafeNormal();
-            const double Yaw=(Unit(Key+3)-0.5)*0.7;
-            Face=FVector(Face.X*FMath::Cos(Yaw)-Face.Y*FMath::Sin(Yaw),Face.X*FMath::Sin(Yaw)+Face.Y*FMath::Cos(Yaw),0.0);
+            Face=Face.GetSafeNormal2D().RotateAngleAxis((Unit(Key+3)-.5)*35.,FVector::UpVector);
             const FVector Side=FVector::CrossProduct(FVector::UpVector,Face);
-            const double K=Scale*(0.95+0.1*Unit(Key+9));
-            const double Stride=1.5+3.5*Unit(Key+21);
-            for (const double Leg:{-1.0,1.0})
-                Box(PLegs,Foot+Side*Leg*9.0*K+Face*Leg*Stride*0.4,Face,Side,6.5*K,6.2*K,0.0,86.0*K);
-            Box(PShirt[Shirt],Foot,Face,Side,10.0*K,19.0*K,86.0*K,146.0*K);
-            for (const double Arm:{-1.0,1.0})
+            const double K=Scale*(.95+.1*Unit(Key+9));
+            auto Part=[&](FStrip& M,FVector A,FVector B,double R0,double R1,double Width=1.)
             {
-                const double Raise=(Unit(Key+33+(Arm>0?1:0))<0.2) ? 18.0 : 0.0;
-                Box(PShirt[Shirt],Foot+Side*Arm*23.5*K+Face*Raise*0.5,Face,Side,5.0*K,4.8*K,78.0*K+Raise*K,142.0*K+Raise*K);
-                Box(PSkin,Foot+Side*Arm*23.5*K+Face*Raise*0.5,Face,Side,4.0*K,3.8*K,70.0*K+Raise*K,78.0*K+Raise*K);
+                const FVector Axis=(B-A).GetSafeNormal();
+                const FVector X=FVector::CrossProduct(Side,Axis).GetSafeNormal();
+                const FVector Y=FVector::CrossProduct(Axis,X)*Width;
+                const auto Ray=[&](int32 I){return X*FMath::Cos(I*UE_PI*.25)+Y*FMath::Sin(I*UE_PI*.25);};
+                for(int32 I=0;I<8;++I)
+                {
+                    const FVector L=Ray(I),R=Ray(I+1);
+                    M.Quad(Foot+K*(A+L*R0),Foot+K*(A+R*R0),Foot+K*(B+R*R1),
+                        Foot+K*(B+L*R1),(L+R).GetSafeNormal());
+                }
+            };
+            FStrip& Suit=PShirt[Shirt];
+            const FVector Up=FVector::UpVector;
+            const FVector Hip=Up*87.,Chest=Up*139.+Face*4.;
+            for(double D:{-1.,1.})
+            {
+                const FVector Ankle=Side*(D*14.)+Face*(D*7.)+Up*9.;
+                const FVector Knee=Side*(D*12.)+Face*(D*4.+4.)+Up*48.;
+                Part(PLegs,Ankle-Up*3.-Face*6.,Ankle-Up*3.+Face*17.,6.,4.);
+                Part(Suit,Ankle-Up*3.,Knee,6.5,8.);
+                Part(Suit,Knee,Hip+Side*(D*9.),8.,10.5);
+                const FVector Elbow=Chest+Side*(D*24.)-Up*29.+Face*5.;
+                const FVector Palm=Elbow+Face*17.-Side*(D*11.)+Up*(D>0.?18.:4.);
+                Part(Suit,Chest+Side*(D*17.),Elbow,8.,6.);
+                Part(Suit,Elbow,Palm,6.,4.5);
+                Part(PLegs,Palm,Palm+Face*7.,4.5,3.);
             }
-            Box(PSkin,Foot+FVector(0,0,0),Face,Side,8.5*K,8.0*K,146.0*K,168.0*K);
-            Box(PHair,Foot-Face*1.0,Face,Side,9.0*K,8.6*K,162.0*K,172.0*K);
+            Part(Suit,Hip-Up*7.,Chest,11.,12.,1.72);
+            Part(Suit,Chest,Chest+Up*8.,12.,7.,1.72);
+            Part(PShirt[3],Hip+Up*20.+Face*1.6,Hip+Up*25.+Face*2.,11.9,12.,1.74);
+            Part(PSkin,Chest+Up*7.,Chest+Up*17.,6.,9.);
+            Part(PLegs,Chest+Up*17.,Chest+Up*24.,9.,10.);
+            Part(PShirt[3],Chest+Up*24.,Chest+Up*30.,11.,9.);
+            Part(PShirt[3],Chest+Up*30.,Chest+Up*34.,9.,0.);
             ++People;
         };
         // Marshals: orange overalls beside every flag pole, two at the busier posts.
@@ -261,13 +284,59 @@ bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track)
         {
             const double S=FMath::Fmod(BoxFirst+BoxSpacing*Bay,Track.Length);
             {
-                // Spare tyre stack beside each box (three black tyres, slightly offset) and a pit-wall
-                // number board for every box, facing the approaching cars.
-                const FVector Along=(Track.ToUe(S+1,BoxT+3.0)-Track.ToUe(S-1,BoxT+3.0)).GetSafeNormal2D();
-                const FVector Cross=FVector::CrossProduct(FVector::UpVector,Along);
-                const FVector Stack=Track.ToUe(S+4.4,BoxT+3.9,0.0);
-                for (int32 Ty=0; Ty<3; ++Ty)
-                    Box(PLegs,Stack+Along*(Ty%2?6.0:-4.0),Along,Cross,34.0,34.0,Ty*24.0,Ty*24.0+23.0);
+                const FVector Along=(Track.ToUe(S+1.,BoxT)-Track.ToUe(S-1.,BoxT)).GetSafeNormal2D();
+                const FVector Inward=(Track.ToUe(S,BoxT+1.)-Track.ToUe(S,BoxT)).GetSafeNormal2D();
+                // Keep all static equipment inboard of the waiting row (t=24.6)
+                // and outside the centre of the door. No collisions or new actors.
+                const FVector Stack=Track.ToUe(S+5.5,BoxT+6.15,0.);
+                const int32 Color[]={0,1,2,4,5,1};
+                FStrip& Team=PShirt[Color[Bay%6]];
+                for(int32 Ty=0;Ty<3;++Ty)
+                {
+                    const FVector C=Stack+Along*(Ty==1?2.5:0.)+FVector(0,0,Ty*28.);
+                    auto Radial=[&](int32 I)
+                    {
+                        return Along*FMath::Cos(UE_PI*I/10.)+Inward*FMath::Sin(UE_PI*I/10.);
+                    };
+                    for(int32 I=0;I<20;++I)
+                    {
+                        const FVector A=Radial(I),B=Radial(I+1),N=(A+B).GetSafeNormal();
+                        auto Band=[&](FStrip& M,double R0,double H0,double R1,double H1,FVector Normal)
+                        {
+                            const FVector L=C+FVector(0,0,H0),U=C+FVector(0,0,H1);
+                            M.Quad(L+A*R0,L+B*R0,U+B*R1,U+A*R1,Normal.GetSafeNormal());
+                        };
+                        Band(PLegs,32.,0.,34.,2.,N-FVector::UpVector);
+                        Band(PHair,34.,2.,34.,26.,N);
+                        Band(PLegs,34.,26.,32.,28.,N+FVector::UpVector);
+                        Band(PLegs,32.,28.,23.,28.,FVector::UpVector);
+                        Band(PHair,23.,28.,23.,0.,-N);
+                    }
+                }
+                // Equipment trolley, recessed front, painted drawer rails and handles.
+                const FVector Cart=Track.ToUe(S+4.17,BoxT+6.15,0.);
+                Box(PLegs,Cart,Along,Inward,54.,32.,8.,96.);
+                Box(Team,Cart,Along,Inward,56.,33.,96.,101.);
+                for(int32 Row=0;Row<4;++Row)
+                {
+                    Box(Team,Cart-Inward*33.,Along,Inward,50.,1.2,13.+20.*Row,31.+20.*Row);
+                    Box(PShirt[3],Cart-Inward*35.,Along,Inward,23.,1.1,27.+20.*Row,29.+20.*Row);
+                }
+                for(double X:{-44.,44.}) for(double Y:{-23.,23.})
+                    Box(PHair,Cart+Along*X+Inward*Y,Along,Inward,5.,5.,0.,9.);
+                // Inset team marks and uninterrupted safety stripe trace the apron,
+                // sampled in track coordinates through the lap seam.
+                auto Paint=[&](FStrip& M,double Start,double End,double T0,double T1)
+                {
+                    auto At=[&](double X,double T){return Track.ToUe(S+X,BoxT+T,.022);};
+                    M.Quad(At(Start,T0),At(End,T0),At(End,T1),At(Start,T1),FVector::UpVector);
+                };
+                for(int32 Panel=-3;Panel<3;++Panel)
+                {
+                    Paint(PShirt[3],Panel*2.5,(Panel+1)*2.5,3.68,3.78);
+                    Paint(Signs[2],Panel*2.5,(Panel+1)*2.5,3.78,4.08);
+                }
+                Paint(Team,-2.65,2.65,3.31,3.59);
                 const FTrackStation F=Track.At(S);
                 const double T=F.WidthLeft+2.25+1.1;
                 const FVector Wall=Track.ToUe(S-3.0,T,0.0);
@@ -315,7 +384,7 @@ bool SpawnVenueRoadDetail(UWorld* World,const FTrackGeometry& Track)
     }
     Add(FlagPole,FLinearColor(0.30f,0.31f,0.33f));
     Add(FlagBack,FLinearColor(0.025f,0.028f,0.032f));
-    Add(FlagPanel,FLinearColor(0.62f,0.46f,0.015f));
+    Add(FlagPanel,FLinearColor(0.046f,0.056f,0.064f));
     Add(CornerPost,FLinearColor(0.30f,0.31f,0.33f));
     Add(CornerPanel,FLinearColor(0.02f,0.05f,0.12f));
     Add(CornerDigit,FLinearColor(0.82f,0.82f,0.78f));

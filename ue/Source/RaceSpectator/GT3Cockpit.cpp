@@ -1,5 +1,6 @@
 #include "GT3Cockpit.h"
 #include "GT3ShiftLamps.h"
+#include "RaceCrewMotion.h"
 #include "SimRecording.h"
 #include "SimCoords.h"
 #include "TrackMesh.h"
@@ -320,14 +321,21 @@ namespace
     }
     FVector Acceleration(const FSimRecording& R,int64 Frame,int32 C)
     {
-        // A symmetric position derivative when future ticks are available, otherwise a backward window.
-        // Only this visual displacement is smoothed; it cannot feed back into the race.
-        constexpr int32 Span=9;
-        if(Frame<2*Span) {return FVector::ZeroVector;}
-        const int64 Last=FMath::Min<int64>(Frame+Span,R.NumPublished()-1);
-        const FSimFrame& A=R.Get(Last-2*Span),&B=R.Get(Last-Span),&D=R.Get(Last);
-        const FVector P=SimCoords::ToUeLocation(A.Body[C].position)-2.*SimCoords::ToUeLocation(B.Body[C].position)
-            +SimCoords::ToUeLocation(D.Body[C].position);
+        // A 60 Hz recorded, causal double difference. Previously a frame could
+        // anticipate braking by nine ticks in a replay but not during live play.
+        constexpr int32 Span=5;
+        if(Frame<2*Span) return FVector::ZeroVector;
+        const auto Position=[&](int64 Index)
+        {
+            return SimCoords::ToUeLocation(R.Get(Index).Body[C].position);
+        };
+        const auto Load=[&](int64 Index)
+        {
+            return Position(Index)-2.*Position(Index-Span)+Position(Index-2*Span);
+        };
+        // Overshoot on release is deliberately small. Blend in the same frame
+        // basis, not different axes when the car yaws. No displacement at rest.
+        const FVector P=1.08*Load(Frame)-.08*Load(FMath::Max<int64>(2*Span,Frame-5));
         return SimCoords::ToUeRotation(R.Get(Frame).Body[C].orientation).UnrotateVector(P)
             *(double(SimFrameHz*SimFrameHz)/(100.*Span*Span));
     }
@@ -1507,20 +1515,35 @@ void FGT3Cockpit::Apply(int32 Car,const FSimRecording& Recording,int64 Frame,int
     const double Degrees=FMath::Clamp(FMath::RadiansToDegrees(Road)*8.4,-53.,53.);
     const FQuat Turn(ColumnAxis, -FMath::DegreesToRadians(Degrees));
     const FVector G=FMath::Lerp(Acceleration(Recording,Frame,Car),Acceleration(Recording,Next,Car),Alpha);
-    const double Fore=FMath::Clamp(-G.X*.27,HeadForeMin,HeadForeMax);
-    const double Side=FMath::Clamp(-G.Y*.29,-HeadSideMax,HeadSideMax);
-    const double Heave=FMath::Clamp(-G.Z*.06,-HeadHeave,HeadHeave);
+    const double Fore=RaceCrewMotion::Restraint(-G.X*.23,HeadForeMin,HeadForeMax);
+    const double Side=RaceCrewMotion::Restraint(-G.Y*.21,-HeadSideMax,HeadSideMax);
+    const double Heave=RaceCrewMotion::Restraint(-G.Z*.06,-HeadHeave,HeadHeave);
     const FVector BodyShift(Fore*.30,Side*.32,Heave*.35);
     const FQuat Lean(FRotator(-Fore*1.5,0.,-Side*1.85));
     const FVector HeadAt(A.Hip.X-3.2+Fore,A.Hip.Y+Side,
                          FMath::Min(A.Hip.Z+HeadStand+Heave,A.HeadLimit));
-    bool bMirrorA=false,bMirrorB=false;
-    const double GazeA=DriverGaze(Recording,Frame,Car,Degrees,bMirrorA);
-    const double GazeB=Next==Frame?GazeA:DriverGaze(Recording,Next,Car,Degrees,bMirrorB);
+    // Share the seven overlapping observations between the two interpolants.
+    // Work only from the recorded wheel and opponent positions at each sample.
+    bool bMirror=false;
+    double Cue[8];
+    const bool bAdvance=Next==Frame+1 && Alpha>0.;
+    for(int32 K=0;K<(bAdvance?8:7);++K)
+    {
+        const int64 Id=FMath::Max<int64>(0,Frame+K-6);
+        bool bCheck=false;
+        const double WheelDegrees=FMath::Clamp(FMath::RadiansToDegrees(RoadSteer(Recording.Get(Id),Car))*8.4,-53.,53.);
+        Cue[K]=DriverGaze(Recording,Id,Car,WheelDegrees,bCheck);
+        if(K==6 || K==7) bMirror|=bCheck;
+    }
+    const double GazeA=RaceCrewMotion::Gaze([&](int Age){return Cue[6-Age];});
+    const double GazeB=bAdvance?RaceCrewMotion::Gaze([&](int Age){return Cue[7-Age];}):GazeA;
     const double Yaw=FMath::Lerp(GazeA,GazeB,Alpha);
     MaxDriverYaw=FMath::Max(MaxDriverYaw,FMath::Abs(Yaw));
-    if(bMirrorA || bMirrorB) ++DriverMirrorSamples;
-    const FQuat Look(FRotator(Fore*-1.6,Yaw,Side*-2.15));
+    if(bMirror) ++DriverMirrorSamples;
+    // Keep the visual horizon steadier than the shoulders. A cornering gaze
+    // counteracts outward roll, without rolling into a straight-line mirror check.
+    const double CounterLean=FMath::Clamp(-Side*Yaw*.045,0.,1.45);
+    const FQuat Look(FRotator(Fore*-1.22,Yaw,-Side*1.55+FMath::Sign(Side)*CounterLean));
     Put(A.Rim.Get(),A.Wheel,Turn);
     Put(A.Torso.Get(),A.Hip+BodyShift,Lean);
     Put(A.Head.Get(),HeadAt,Look);
