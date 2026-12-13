@@ -271,6 +271,7 @@ pub struct Driver {
     /// state touched) unless the driver is Following a lead.
     engagement: EngagementMachine,
     recovery_lane: Option<RecoveryLane>,
+    post_finish_pace: Option<f64>,
     green_prep: crate::green_preparation::GreenPreparation,
     /// The Pressure request of the previous tick (applied to the next tick's gap law).
     pressure: Option<Pressure>,
@@ -482,6 +483,7 @@ impl Driver {
             snapshots: SnapshotBuffer::new(preview_delay),
             yielding: YieldMachine::new(),
             recovery_lane: None,
+            post_finish_pace: None,
             green_prep: crate::green_preparation::GreenPreparation::new(),
             engagement: {
                 let mut e = EngagementMachine::new();
@@ -1452,7 +1454,7 @@ impl Driver {
                 } else {
                     // Normal interaction/yellow/pit caps remain minima; this is
                     // only an upper pace during the first return to normal tyres.
-                    handoff_cap=Some((hold.v+age as f64/60.*3.6).min(28.));
+                    handoff_cap=Some(hold.v+age as f64/60.*3.6);
                     self.recovery_lane=Some(hold);
                     if obs.sim_tick%12==0 && std::env::var_os("RACING_SLOW_WEAVE_TRACE").is_some() {
                         let s2=obs.track.wrap_s(s_p+25.);
@@ -1711,6 +1713,7 @@ impl Driver {
         .flatten()
         .reduce(f64::min);
         let speed_cap = green_prep.and_then(|p|p.speed).map_or(speed_cap, |v| Some(speed_cap.map_or(v, |c| c.min(v))));
+        let speed_cap=self.post_finish_pace.map_or(speed_cap, |v| Some(speed_cap.map_or(v, |c| c.min(v))));
         let speed_cap=handoff_cap.map_or(speed_cap,|v|Some(speed_cap.map_or(v,|c|c.min(v))));
         self.planner.set_speed_cap(match pit_cap {
             Some(p) => Some(speed_cap.map_or(p, |c| c.min(p))),
@@ -2291,6 +2294,11 @@ impl Driver {
     /// 能力値（読み出し）。
     pub fn model(&self) -> &DriverModel {
         &self.model
+    }
+
+    /// Optional pace target for a confirmed post-finish car; not a pedal or pose override.
+    pub fn set_post_finish_pace(&mut self, pace: Option<f64>) {
+        self.post_finish_pace = pace;
     }
 
     /// A strategist's pace mode (Phase 6C): the model's `pace` becomes the driver's own plus

@@ -868,6 +868,15 @@ impl World {
         self.track_hazards.extend_from_slice(flags);
     }
 
+    /// Optional pace target for a confirmed post-finish car; not a pedal or pose override.
+    pub fn set_post_finish_paces(&mut self, paces: &[Option<f64>]) {
+        for (i, driver) in self.drivers.iter_mut().enumerate() {
+            if let Some(driver) = driver {
+                driver.set_post_finish_pace(paces.get(i).copied().flatten());
+            }
+        }
+    }
+
     /// Replaces the per-car track incident flags (APP1 fix I; indexed by `VehicleId`, empty means
     /// none). For every Driver but car `c`'s own, a set `incidents[c]` reads as a set
     /// `track_hazards[c]`: the others treat the car as a known hazard (yellow zone, flagged
