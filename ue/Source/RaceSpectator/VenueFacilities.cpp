@@ -329,7 +329,29 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
                                  F.Point(Jamb-.06,.354,H+.014),F.Point(-Jamb+.06,.354,H+.014));
             }
             const int32 TeamTrim=I/3%4==0 ? Trim : (I/3%4==1 ? Orange : (I/3%4==2 ? Blue : Cream));
-            F.Box(Batch[TeamTrim],-HalfW+.83,HalfW-.83,-.147,-.126,3.23,3.30);
+            // Recessed number cassette and folded canopy returns. Keep the
+            // opening, apron and the crew's route clear underneath.
+            F.Box(Batch[TeamTrim],-HalfW+.17,HalfW-.17,-.30,-.16,3.21,3.82);
+            F.Box(Batch[Steel],-.67,.67,-.328,-.29,3.29,3.84);
+            F.Box(Batch[Stripe],-HalfW+.17,HalfW-.17,-.311,-.295,3.22,3.27);
+            F.Box(Batch[TeamTrim],-Gallery+.12,Gallery-.12,-.83,-.8,3.97,4.10);
+            for (double Side:{-1.,1.})
+            {
+                const double X=Side*(Jamb+.27);
+                F.Box(Batch[TeamTrim],X-.15,X+.15,-.085,.01,.15,3.20);
+                F.Box(Batch[RoofMetal],X-.21,X+.21,-.14,-.06,.045,.59);
+                Beam(Batch[FrameLight],F.Point(X,-.73,4.1),F.Point(X,1.14,4.67),3.3);
+                F.Box(Batch[Steel],X-.055,X+.055,-.18,-.07,.59,2.94);
+                for (double Z:{.77,1.62,2.52})
+                    F.Box(Batch[FrameLight],X-.081,X+.081,-.19,-.12,Z,Z+.055);
+                for (double Y:{1.45,5.31,8.03})
+                {
+                    F.Box(Batch[FrameLight],X*.96-.042,X*.96+.042,Y,Y+.08,.12,3.1);
+                    F.Box(Batch[TeamTrim],X*.95-.046,X*.95+.046,Y,Y+1.38,1.01,1.26);
+                }
+            }
+            F.Box(Batch[WhiteClad],-Jamb+.10,Jamb-.10,9.54,9.63,.33,2.83);
+            F.Box(Batch[TeamTrim],-Jamb+.10,Jamb-.10,9.49,9.55,1.94,2.52);
             // Ground-level stacks and upright cabinets inside the open bays;
             // a handful of low-poly silhouettes, not equipment simulators.
             {
@@ -350,7 +372,20 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
             // lighting passes or overlapping translucent volumes.
             F.Box(Batch[WhiteClad],-Gallery,Gallery,1.28,10.9,4.09,4.58);
             F.Box(Batch[DeepGlass],-Gallery,Gallery,1.24,10.81,4.57,6.58);
-            F.Box(Batch[Glass],-Gallery+.24,Gallery-.24,1.20,1.25,4.88,6.49);
+            // Variations come from the internal mullion bays rather than a
+            // single dark opaque strip across the entire grandstand.
+            for(int32 K=0;K<6;++K)
+            {
+                const double X=(K-3)*Gallery/3.05;
+                if((I*7+K*3)%11!=0)
+                    F.Box(Batch[Glass],X+.021,X+Gallery/3.05-.021,1.20,1.25,4.88,6.49);
+                if((I*5+K)%4==0)
+                    F.Box(Batch[Shutter],X+.026,X+Gallery/3.05-.026,1.18,1.20,6.05,6.48);
+            }
+            for (double H:{4.65,5.15})
+                F.Box(Batch[RoofMetal],-Gallery,Gallery,.045,.085,H,H+.047);
+            for(int32 K=-3;K<=3;++K)
+                F.Box(Batch[FrameLight],K*Gallery/3.05-.024,K*Gallery/3.05+.024,.042,.092,4.10,5.16);
             F.Box(Batch[FrameLight],-Gallery,Gallery,1.13,1.20,4.79,4.89);
             for(int32 K=-3;K<=3;++K)
             {
@@ -543,7 +578,7 @@ bool FVenueFacilities::Build(UWorld* World,const FTrackGeometry& Track,FVenueSce
         Mesh->CreateMeshSection_LinearColor(I,B.Vertices,B.Indices,B.Normals,{}, {},{},false);
         UMaterialInstanceDynamic* M=UMaterialInstanceDynamic::Create(Master,Mesh);
         M->SetVectorParameterValue(TEXT("BaseColor"),Colors[I]);
-        M->SetScalarParameterValue(TEXT("Roughness"),(I==Glass || I==DeepGlass) ? 0.39f : (I==RoofMetal ? 0.64f : 0.88f));
+        M->SetScalarParameterValue(TEXT("Roughness"),(I==Glass || I==DeepGlass) ? 0.29f : (I==RoofMetal ? 0.64f : 0.88f));
         M->SetScalarParameterValue(TEXT("Metallic"),0.0f);
         Mesh->SetMaterial(I,M);
         if (I>=Lit0) { LightMaterials.Add(M); }

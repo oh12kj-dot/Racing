@@ -90,12 +90,13 @@
     "build_aoyama_canopy.py": [
       "Materials/M_AoyamaCanopy"
     ],
-    "build_aoyama_ground.py": [
-      "Materials/M_AoyamaGround"
-    ],
     "build_aoyama_surfaces.py": [
       "Materials/Aoyama/M_AoyamaSurface",
-      "Materials/Aoyama/T_AoyamaAggregate"
+      "Materials/Aoyama/T_AoyamaAggregate",
+      "Materials/Aoyama/T_AoyamaDetail"
+    ],
+    "build_aoyama_ground.py": [
+      "Materials/M_AoyamaGround"
     ]
   },
   "scene_packages": [

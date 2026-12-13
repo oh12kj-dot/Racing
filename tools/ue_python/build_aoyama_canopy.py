@@ -50,7 +50,7 @@ float LeafAA=1.-smoothstep(.025,.12,Footprint);
 float3 N=L.Grad(UVm*2.6);
 float3 M=L.Grad(UVm*9.7+17.63);
 float Crest=smoothstep(.36,.73,N.x);
-float Value=lerp(1.,.69+.54*Crest,MacroAA)+.17*LeafAA*(M.x-.5);
+float Value=lerp(1.,.53+.87*Crest,MacroAA)+.29*LeafAA*(M.x-.5);
 float Tone=MacroAA*(Crest-.38);
 float2 Gradient=clamp(N.yz*.33*MacroAA+M.yz*.32*LeafAA,-.74,.74);
 return float4(Value,Tone,Gradient);

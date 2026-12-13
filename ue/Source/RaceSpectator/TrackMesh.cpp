@@ -25,7 +25,6 @@ namespace
 	// Cross-section, metres from the road edge outward.
 	constexpr double KerbWidthM = 1.2;
 	constexpr double VergeWidthM = 14.0;
-	constexpr int32 VergeRailCount = 7;
 	constexpr double VergeDropM = 0.03;   // keep the verge just under the road plane
 	constexpr double BarrierHeightM = 1.1;
 	// On the inside of a tight corner an offset larger than the radius folds the strip; keep
@@ -393,11 +392,6 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 	{
 		A->SetNum(N);
 	}
-	// Lateral rails across the verge, metres outward from the kerb edge: dry wear, close mown,
-	// two mowing stripes, rough. Presentation only; the same extent as the single verge strip.
-	constexpr double VergeRailM[VergeRailCount] = {0.0, 0.6, 4.2, 7.4, 10.6, 12.2, 14.0};
-	TArray<FVector> VergeRailL[VergeRailCount], VergeRailR[VergeRailCount];
-	for (int32 K = 0; K < VergeRailCount; ++K) { VergeRailL[K].SetNum(N); VergeRailR[K].SetNum(N); }
 	for (int32 I = 0; I < N; ++I)
 	{
 		const FTrackStation& St = Track.Stations[I];
@@ -413,12 +407,7 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 		VergeRoIn[I] = P(-Kr, -VergeDropM);
 		VergeLo[I] = P(Vl, -VergeDropM);
 		VergeRo[I] = P(-Vr, -VergeDropM);
-		for (int32 K = 0; K < VergeRailCount; ++K)
-		{
-			const double F = VergeRailM[K] / VergeWidthM;
-			VergeRailL[K][I] = P(FMath::Lerp(Kl, Vl, F), -VergeDropM);
-			VergeRailR[K][I] = P(-FMath::Lerp(Kr, Vr, F), -VergeDropM);
-		}
+
 		BarLtop[I] = P(Vl, BarrierHeightM);
 		BarRtop[I] = P(-Vr, BarrierHeightM);
 		Up[I] = UeVec(St.Normal);
@@ -450,6 +439,7 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 	}
 
 	FStrip Road, KerbRed, KerbWhite, Verge, Barrier, Lines, VenueBarrier;
+    TArray<FVector2D> ShoulderUV;
 	constexpr int32 NumBoardColors = 5;
 	FStrip Boards[NumBoardColors];
 	Road.AddStrip(RoadL, RoadR, Up);
@@ -523,37 +513,34 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 		}
 		else
 		{
-			// No kerb: the grass runs up to the road edge.
-			if (!SurfaceLeft[I]) { Verge.AddQuad(KerbLo[I], RoadL[I], KerbLo[J], RoadL[J], Up[I], Up[J]); }
-			if (!SurfaceRight[I]) { Verge.AddQuad(RoadR[I], KerbRo[I], RoadR[J], KerbRo[J], Up[I], Up[J]); }
-		}
-	}
-	// Six lateral bands; the two mown bands alternate in tone every 36 m along the lap so the
-	// verge does not read as one flat colour.
-	FStrip VergeBand[6][2];
-	{
-		TBitArray<> PatchOdd(false, N);
-		for (int32 I = 0; I < N; ++I)
-			{ PatchOdd[I] = (FMath::FloorToInt(Track.Stations[I].S / 36.0) & 1) != 0; }
-		for (int32 B = 0; B < 6; ++B)
-			for (int32 Side = 0; Side < 2; ++Side)
-			{
-				const TBitArray<>& Surf = Side == 0 ? SurfaceLeft : SurfaceRight;
-				for (int32 Phase = 0; Phase < 2; ++Phase)
-				{
-					if (Phase == 1 && B != 1 && B != 3 && B != 4) { continue; }
-					TBitArray<> Skip(false, N);
-					for (int32 I = 0; I < N; ++I)
-					{
-						const bool bPhase = (B == 1 || B == 3 || B == 4) && (PatchOdd[I] != (Phase == 1));
-						Skip[I] = Surf[I] || bPhase;
-					}
-					const TArray<FVector>& In = Side == 0 ? VergeRailL[B] : VergeRailR[B + 1];
-					const TArray<FVector>& Out = Side == 0 ? VergeRailL[B + 1] : VergeRailR[B];
-					VergeBand[B][Phase].AddStrip(Out, In, Up, &Skip);
-				}
-			}
-	}
+            // Metres from pavement, never a second overlay or decal. The
+            // matching continuation below grazes the outside of the kerb.
+            if (!SurfaceLeft[I])
+            {
+                Verge.AddQuad(KerbLo[I], RoadL[I], KerbLo[J], RoadL[J], Up[I], Up[J]);
+                ShoulderUV.Append({{KerbWidthM,0.},{0.,0.},{KerbWidthM,0.},{0.,0.}});
+            }
+            if (!SurfaceRight[I])
+            {
+                Verge.AddQuad(RoadR[I], KerbRo[I], RoadR[J], KerbRo[J], Up[I], Up[J]);
+                ShoulderUV.Append({{0.,0.},{KerbWidthM,0.},{0.,0.},{KerbWidthM,0.}});
+            }
+        }
+    }
+    // A single material per verge instead of a repeated hard-edged checker
+    // of six bands and 36 m tone alternations.
+    for (int32 Side=0; Side<2; ++Side)
+    {
+        if (Side==0) Verge.AddStrip(VergeLo,VergeLoIn,Up,&SurfaceLeft);
+        else Verge.AddStrip(VergeRo,VergeRoIn,Up,&SurfaceRight);
+        for (int32 I=0; I<N; ++I)
+        {
+            const double D=KerbAt[I] ? 0. : KerbWidthM;
+            ShoulderUV.Emplace(VergeWidthM+D,0.);
+            ShoulderUV.Emplace(D,0.);
+        }
+    }
+    ensure(ShoulderUV.Num()==Verge.Verts.Num());
     FStrip Gravel, PavedRunoff, PitAsphalt, PitLines, PitVerge;
     FStrip* const VenueBands[] = {&KerbRed, &KerbWhite, &Gravel, &PavedRunoff, &PitAsphalt, &PitLines, &PitVerge};
     int32 VenueSurfaceQuads = 0;
@@ -737,27 +724,18 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 	int32 Section = 0;
 	struct FBand { FStrip* Strip; FLinearColor Color; float Rough; int32 Finish = -1; };
 	TArray<FBand> Bands = {
-		FBand{&Road, (TrackFinish ? FLinearColor(0.031f, 0.032f, 0.034f) : FLinearColor(0.045f, 0.045f, 0.05f)), 0.85f, bAoyamaRubber ? 7 : 0},
+		FBand{&Road, (TrackFinish ? FLinearColor(0.045f, 0.047f, 0.050f) : FLinearColor(0.045f, 0.045f, 0.05f)), 0.85f, bAoyamaRubber ? 7 : 0},
 		FBand{&KerbRed, (TrackFinish ? FLinearColor(0.37f, 0.012f, 0.016f) : FLinearColor(0.55f, 0.03f, 0.03f)), 0.78f, 1},
 		FBand{&KerbWhite, (TrackFinish ? FLinearColor(0.66f, 0.65f, 0.61f) : FLinearColor(0.75f, 0.75f, 0.74f)), 0.78f, 1},
 		FBand{&Lines, FLinearColor(0.70f, 0.70f, 0.68f), 0.85f, 2},
-		FBand{&Verge, FLinearColor(0.066f, 0.148f, 0.040f), 0.95f, 3},
-		FBand{&VergeBand[0][0], FLinearColor(0.088f, 0.126f, 0.046f), 0.97f, 3},
-		FBand{&VergeBand[1][0], FLinearColor(0.066f, 0.148f, 0.040f), 0.95f, 3},
-		FBand{&VergeBand[1][1], FLinearColor(0.058f, 0.132f, 0.036f), 0.95f, 3},
-		FBand{&VergeBand[2][0], FLinearColor(0.052f, 0.122f, 0.033f), 0.95f, 3},
-		FBand{&VergeBand[3][0], FLinearColor(0.076f, 0.158f, 0.046f), 0.95f, 3},
-		FBand{&VergeBand[3][1], FLinearColor(0.068f, 0.145f, 0.042f), 0.95f, 3},
-		FBand{&VergeBand[4][0], FLinearColor(0.060f, 0.128f, 0.036f), 0.95f, 3},
-		FBand{&VergeBand[4][1], FLinearColor(0.066f, 0.122f, 0.034f), 0.95f, 3},
-		FBand{&VergeBand[5][0], FLinearColor(0.074f, 0.112f, 0.030f), 0.97f, 3},
+		FBand{&Verge, FLinearColor(0.068f, 0.131f, 0.039f), 0.95f, 3},
 		FBand{&Barrier, FLinearColor(0.55f, 0.56f, 0.58f), 0.6f},
         FBand{&VenueBarrier, FLinearColor(0.45f, 0.44f, 0.41f), 0.86f},
-        FBand{&Gravel, (TrackFinish ? FLinearColor(0.30f, 0.235f, 0.178f) : FLinearColor(0.40f, 0.31f, 0.23f)), 0.97f, 4},
+        FBand{&Gravel, (TrackFinish ? FLinearColor(0.244f, 0.201f, 0.154f) : FLinearColor(0.40f, 0.31f, 0.23f)), 0.97f, 4},
         FBand{&PavedRunoff, FLinearColor(0.092f, 0.107f, 0.122f), 0.90f, 0},
         FBand{&PitAsphalt, FLinearColor(0.068f, 0.079f, 0.090f), 0.90f, 0},
         FBand{&PitLines, FLinearColor(0.70f, 0.70f, 0.68f), 0.85f, 2},
-        FBand{&PitVerge, FLinearColor(0.066f, 0.148f, 0.040f), 0.95f, 3}};
+        FBand{&PitVerge, FLinearColor(0.068f, 0.131f, 0.039f), 0.95f, 3}};
     // Dust tint follows the underlying gravel cutoff without creating bright floating patches.
     const FLinearColor EdgeColors[RoadEdgeParts] = {
         {0.215f,0.206f,0.180f}, {0.085f,0.11f,0.122f}, {0.038f,0.044f,0.046f},
@@ -834,13 +812,13 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
 		{
 			continue;
 		}
-		Mesh->CreateMeshSection_LinearColor(Section, B.Strip->Verts, B.Strip->Tris, B.Strip->Normals, B.Strip==&Road ? RubberUV : NoUv, NoColor, NoTangent, false);
+		Mesh->CreateMeshSection_LinearColor(Section, B.Strip->Verts, B.Strip->Tris, B.Strip->Normals, B.Strip==&Road ? RubberUV : B.Strip==&Verge ? ShoulderUV : NoUv, NoColor, NoTangent, false);
         const bool bTextured = TrackFinish && B.Finish>=0;
         const bool bWetPaving = bWet && (B.Strip == &Road || B.Strip == &PavedRunoff || B.Strip == &PitAsphalt);
         const bool bWetKerb = bWet && (B.Strip == &KerbRed || B.Strip == &KerbWhite);
-        // Damp tarmac is satin, not standing water: keep it above the dedicated reflection trace gate by default.
+        // Small variations in the water film are applied in the material, not by a reflective overlay.
         auto* Finish = MakeMaterial(Mesh,bTextured ? TrackFinish : Master,
-            bWetPaving ? B.Color * .61f : bWetKerb ? B.Color * .82f : B.Color,
+            bWetPaving ? B.Color * .81f : bWetKerb ? B.Color * .91f : B.Color,
             bWetPaving ? .48f : bWetKerb ? .45f : B.Rough);
         if(bTextured)
             Finish->SetScalarParameterValue(TEXT("SurfaceKind"),static_cast<float>(B.Finish));

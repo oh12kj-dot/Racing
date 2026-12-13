@@ -211,7 +211,9 @@ bool FVenueScene::Build(UWorld* World, const FTrackGeometry& Track,bool bPolish)
             // of flattening the horizon to repeated waves. During QA this
             // leaves the track, huts, walls and principal rigs unmodified.
             const double Backdrop= bPolish ? LandBlend((D-15500.)/15500.)*
-                (1800.*LandNoise(X,Y,26700.,1289u)+850.*LandNoise(X,Y,12100.,412u)-925.) : 0.;
+                (2600.*LandNoise(X,Y,26700.,1289u)+980.*LandNoise(X,Y,12100.,412u)-990.
+                +LandBlend((D-29000.)/28700.)*(1750.+4840.*LandNoise(X,Y,21700.,613u)
+                    +1450.*LandNoise(X,Y,7100.,224u)+540.*LandNoise(X,Y,3200.,3001u))) : 0.;
             Heights[J*NX+I]=static_cast<float>(FMath::Min(Envelope,FMath::Lerp(RoadZ-86.0,Rolling+Backdrop,Blend)));
             Distance[J*NX+I]=static_cast<float>(D);
         }
@@ -253,6 +255,12 @@ bool FVenueScene::Build(UWorld* World, const FTrackGeometry& Track,bool bPolish)
         FLinearColor Base=FMath::Lerp(FMath::Lerp(Rough,Mown,float(Cut)),
             FLinearColor(.151f,.113f,.047f),float(FMath::Clamp(Ochre*.38+LandBlend((Dry-.56)/.2)*.5*(1.-.6*Cut),0.,.8)));
         Base*=float(1.+(Patch-.5)*.62);
+        // Patchy forest floor in distant folds, not a featureless face
+        // against the sky. No generated collision or camera-side slopes.
+        const float Ridge=float(LandBlend((D-21100.)/17400.)*
+            (.47+.47*LandNoise(P.X,P.Y,9700.,1970u)));
+        if(bPolish)
+            Base=FMath::Lerp(Base,FLinearColor(.024f,.054f,.034f),Ridge);
         return FMath::Lerp(Base,FLinearColor(.029f,.052f,.023f),
             bPolish ? float(GroveFloor(P)*LandBlend((D-7600.)/3300.)*.81) : 0.f);
     };
@@ -325,7 +333,7 @@ bool FVenueScene::Build(UWorld* World, const FTrackGeometry& Track,bool bPolish)
                     return FVector::DistSquared2D(Root,Road)<FMath::Square(7200.);})) continue;
                 Root.Z=Height(Root.X,Root.Y)-12.;
                 if(!FMath::IsFinite(Root.Z)||Root.Z<-1.0e8) continue;
-                const double H=555.+650.*Unit(Key+35),W=165.+240.*Unit(Key+114);
+                const double H=495.+765.*Unit(Key+35),W=213.+316.*Unit(Key+114);
                 const double PineBias=.12+.40*LandNoise(P.X,P.Y,30000.,827u);
                 if(Unit(Key+501)<.08) PlantColumn(Woods,Root,H*.95,W*.62,Key,false);
                 else if(Unit(Key+349)<PineBias) PlantPine(Woods,Root,H,W,Key,false);
