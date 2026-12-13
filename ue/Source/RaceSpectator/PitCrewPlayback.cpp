@@ -1,4 +1,5 @@
 #include "PitCrewPlayback.h"
+#include "RaceCrewMotion.h"
 #include "SimCoords.h"
 #include "SimRecording.h"
 #include "TrackMesh.h"
@@ -152,13 +153,13 @@ namespace
         return P;
     }
 
-    FPose Walk(const FVector& StandingBase,FVector Aim,double Age,double Pace)
+    FPose Walk(const FVector& StandingBase,FVector Aim,double DistanceCm,double Pace)
     {
         FPose P;
         P.Forward=Flat(Aim);
         if(P.Forward.IsNearlyZero()) P.Forward=FVector::ForwardVector;
         const FVector R=FVector::CrossProduct(FVector::UpVector,P.Forward);
-        const double Cadence=Age*2.*UE_PI*1.71;
+        const double Cadence=DistanceCm*(2.*UE_PI/124.);
         const double Stride=FMath::Sin(Cadence)*28.*Pace;
         P.Pelvis=StandingBase+FVector(0,0,91.+2.7*Pace*FMath::Cos(2.*Cadence));
         P.Chest=P.Pelvis+P.Forward*(4.+Pace*4.)+FVector(0,0,43.);
@@ -184,9 +185,9 @@ namespace
         if(P.Forward.IsNearlyZero()) P.Forward=FVector::ForwardVector;
         const FVector R=FVector::CrossProduct(FVector::UpVector,P.Forward);
         const double Lean=bJack ? 17. : 19.;
-        const double Press=bJack ? 0. : FMath::Sin(Time*2.*UE_PI*3.)*2.6;
+        const double Press=bJack ? 0. : RaceCrewMotion::GunPulse(Time);
         P.Pelvis=At+FVector(0,0,bJack?63.:57.);
-        P.Chest=P.Pelvis+P.Forward*Lean+FVector(0,0,bJack?34.:32.);
+        P.Chest=P.Pelvis+P.Forward*(Lean+2.6*Press)+FVector(0,0,bJack?34.:32.-1.8*Press);
         P.Head=P.Chest+P.Forward*12.+FVector(0,0,20.);
         for(int32 I=0;I<2;++I)
         {
@@ -196,7 +197,7 @@ namespace
             P.Foot[I]=At+R*Side*(I?20.:15.)+P.Forward*(I?22.:-26.)+FVector(0,0,9.);
             P.Knee[I]=I? At+R*20.+P.Forward*32.+FVector(0,0,36.)
                 : At-R*15.+P.Forward*18.+FVector(0,0,13.);
-            const FVector Desired=Tool+R*Side*(bJack?11.:8.)+FVector(0,0,Press);
+            const FVector Desired=Tool+R*Side*(bJack?11.:8.)-P.Forward*(2.1*Press);
             const FVector Reach=Desired-P.Shoulder[I];
             P.Hand[I]=P.Shoulder[I]+Reach.GetClampedToMaxSize(53.);
             P.Elbow[I]=Bend(P.Shoulder[I],P.Hand[I],R*Side-FVector::UpVector*.65,27.,27.);
@@ -432,13 +433,12 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
         for(auto& Prop:Crew.Prop) if(Prop.IsValid()) Prop->SetVisibility(false);
         const auto& T=A.Status[Car];
         const double BoxS=BoxFirst+Bay*BoxSpacing;
-        // Elevated fixed pit-side camera: it must see the garage-side
-        // staging row as well as a car approaching from the fast lane.
-        // A flat chase shot shares the mechanics' lateral line and clips them.
+        // Fixed high pit-wall view across the lane. Keep the whole working
+        // line in depth, instead of hiding the crew under the HUD/garage shadow.
         const auto FrameWide=[&]()
         {
-            Eye[Car]=Geometry->ToUe(BoxS-1.10,FMath::Min(BoxT+6.55,Garage-.80),12.30);
-            Target[Car]=Geometry->ToUe(BoxS-.94,BoxT+2.22,.80);
+            Eye[Car]=Geometry->ToUe(BoxS+3.15,BoxT-9.90,5.60);
+            Target[Car]=Geometry->ToUe(BoxS-1.36,BoxT+1.25,1.12);
             bWideCamera[Car]=true;
         };
         const double S=bReady?BoxS:T.s;
@@ -540,14 +540,34 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                     if(Near(O)||Near(Q)) { bCrowded=true; break; }
                 }
                 if(bCrowded) { Rig.SetVisible(false); ++Blocked; continue; }
-                const double Clock=(Frame+Alpha)/SimFrameHz;
-                const FVector Watching=Geometry->ToUe(T.s,T.t,1.05);
-                auto P=Walk(Gate,Watching-Gate,0.,0.);
+                // Feet stay planted across the working line. Track the arriving
+                // driver with the helmet and transfer weight once, progressively
+                // lowering the torso and presenting the tool, never stepping out.
+                const auto& NextStatus=B.Status[Car];
+                const double CarS=T.s+Alpha*Geometry->Delta(T.s,NextStatus.s);
+                const FVector Watching=Geometry->ToUe(CarS,FMath::Lerp(T.t,NextStatus.t,Alpha),1.05);
+                const double Brace=Ready==1 ? RaceCrewMotion::ReadyWeight(Geometry->Delta(CarS,BoxS),Role) : 0.;
+                const FVector Facing=Flat(-Along*.45-Left);
+                auto P=Walk(Gate,Facing,0.,0.);
                 const FVector R=FVector::CrossProduct(FVector::UpVector,P.Forward);
-                const double Idle=FMath::Sin(Clock*2.9+Role*1.77);
-                P.Head+=R*Idle*1.85;
-                P.Hand[1]+=P.Forward*(bJack?15.:21.)+FVector(0,0,(bJack?7.:17.)+1.20*Idle);
-                P.Elbow[1]=Bend(P.Shoulder[1],P.Hand[1],R*.54-P.Forward*.5,27.,27.);
+                const FVector Shift=Brace*(P.Forward*4.-FVector::UpVector*7.);
+                const FVector Lean=Shift+Brace*(P.Forward*7.-FVector::UpVector*2.);
+                P.Pelvis+=Shift; P.Chest+=Lean; P.Head+=Lean;
+                const FVector Look=(Watching-P.Head).GetSafeNormal();
+                const double NeckYaw=FMath::Clamp(FMath::Atan2(FVector::DotProduct(Look,R),
+                    FVector::DotProduct(Look,P.Forward)),-1.16,1.16);
+                P.HeadForward=P.Forward*FMath::Cos(NeckYaw)+R*FMath::Sin(NeckYaw)+FVector(0,0,Look.Z);
+                for(int32 H=0;H<2;++H)
+                {
+                    const double D=H?1.:-1.;
+                    P.Foot[H]+=P.Forward*(D*8.);
+                    P.Hip[H]+=Shift;
+                    P.Knee[H]=Bend(P.Hip[H],P.Foot[H],P.Forward,43.,43.);
+                    P.Shoulder[H]+=Lean;
+                    P.Hand[H]+=Lean+P.Forward*((H?18.:3.)+Brace*(H?10.:14.))+
+                        FVector(0,0,(H?15.:1.)+Brace*(H?12.:5.));
+                    P.Elbow[H]=Bend(P.Shoulder[H],P.Hand[H],D*R*.54-P.Forward*.5,27.,27.);
+                }
                 P.HandForward[1]=Flat(P.Forward+R*.12)-FVector(0,0,.32);
                 const int32 ToolId=bJack?2:4+Role;
                 if(auto* Held=Crew.Prop[ToolId].Get())
@@ -566,13 +586,20 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                         PoseHash=HashCombineFast(PoseHash,GetTypeHash(FMath::RoundToInt(V[Axis]*10.)));
                 continue;
             }
-            FVector At=Work;
-            if(Age<WorkStart)
-                At=bLane?(Age<2.42?Segment(Gate,Nose,.32,2.42,Age):Segment(Nose,Work,2.42,WorkStart,Age)):
-                   Segment(Gate,Work,.32,WorkStart,Age);
-            else if(Age>Leave)
-                At=bLane?(Age<17.44?Segment(Work,Nose,Leave,17.44,Age):Segment(Nose,Gate,17.44,WalkDone,Age)):
-                   Segment(Work,Gate,Leave,WalkDone,Age);
+            // Gait is a function of distance actually covered, not a metronome.
+            // A stationary jack operator or a safe-apron signaler never marches.
+            const auto TravelAt=[&](double Time)
+            {
+                if(Time<WorkStart)
+                    return bLane?(Time<2.42?Segment(Gate,Nose,.32,2.42,Time):Segment(Nose,Work,2.42,WorkStart,Time)):
+                        Segment(Gate,Work,.32,WorkStart,Time);
+                if(Time>Leave)
+                    return bLane?(Time<17.44?Segment(Work,Nose,Leave,17.44,Time):Segment(Nose,Gate,17.44,WalkDone,Time)):
+                        Segment(Work,Gate,Leave,WalkDone,Time);
+                const double XShift=bJack||bTight ? 0. : FVector::DotProduct(Back-Front,Along)*(MixStep(8.65,10.4,Time)-Rear);
+                return Work+Along*XShift;
+            };
+            const FVector At=TravelAt(Age);
             // Representative external air fitting; no repeated floor-jack pumping.
             const FVector Coupler=Ground(243.,14.)+FVector(0,0,65.+BodyLift[Car]);
             const FVector Tool=bJack?Coupler:
@@ -582,12 +609,20 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                 Aim=(bLane && Age<2.29 ? Nose : Work)-At;
             else if(Age>Leave+.27)
                 Aim=(bLane && Age<17.30 ? Nose : Gate)-At;
-            const bool bWalk=Age<WorkStart-.24 || Age>Leave+.24 || (!bJack && Age>8.75 && Age<10.25);
+            const FVector Travel=TravelAt(Age+.06)-TravelAt(Age-.06);
+            const double Pace=MixStep(0.,17.,Travel.Size2D());
+            const double Steps=Age<WorkStart ? (bLane && Age>=2.42 ? FVector::Dist2D(Gate,Nose)+FVector::Dist2D(Nose,At) : FVector::Dist2D(Gate,At)) :
+                Age>Leave ? (bLane && Age>=17.44 ? FVector::Dist2D(Work,Nose)+FVector::Dist2D(Nose,At) : FVector::Dist2D(Work,At)) :
+                FVector::Dist2D(Front,Back)*Rear;
+            if(Age>8.65 && Age<10.4 && Pace>.01 && !bJack && !bTight)
+                Aim=FMath::Lerp(Flat(Aim),Flat(Travel),Pace);
             const double JackCrouch=MixStep(2.70,3.18,Age)*(1.-MixStep(3.45,4.25,Age))+
                 MixStep(13.63,14.14,Age)*(1.-MixStep(14.65,15.40,Age));
             const double Crouch=bJack?JackCrouch:MixStep(WorkStart-.16,WorkStart+.42,Age)*
                 (1.-MixStep(Leave-.38,Leave+.16,Age))*(1.-MixStep(8.59,9.03,Age)*(1.-MixStep(10.03,10.47,Age)));
-            auto P=Blend(Walk(At,Aim,Age,bWalk?.98:0.),Service(At,Tool,Age,bJack),Crouch);
+            auto P=Blend(Walk(At,Aim,Steps,Pace),Service(At,Tool,Age,bJack),Crouch);
+            P.HeadForward=FMath::Lerp(P.Forward-FVector::UpVector*.12,
+                (Tool-P.Head).GetSafeNormal(),Crouch*.8);
             if(bJack && Crouch>.02)
             {
                 const FVector R=FVector::CrossProduct(FVector::UpVector,P.Forward);
@@ -601,7 +636,9 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             if(bTight)
             {
                 const double SetDown=MixStep(4.43,5.38,Age)*(1.-MixStep(5.74,6.38,Age));
-                P=Blend(Walk(At,Aim,Age,bWalk?.81:0.),Service(At,Tool,Age,false),SetDown);
+                P=Blend(Walk(At,Aim,Steps,Pace*.83),Service(At,Tool,Age,false),SetDown);
+                P.HeadForward=FMath::Lerp(P.Forward-FVector::UpVector*.16,
+                    (Tool-P.Head).GetSafeNormal(),SetDown*.65);
                 if(bCarrySpare || bParkSpare)
                 {
                     const FVector Workshop=Flat(Tool-Work);
