@@ -429,6 +429,7 @@ void ARaceSpectatorGameMode::BeginPlay()
 		}
 		bStartMenuTestMouse = TestChoice.EndsWith(TEXT("-click"));
 		bStartMenuTestRain = FParse::Param(Cmd, TEXT("SimAppRaceMenuTestRain"));
+		bStartMenuTestDamage = FParse::Param(Cmd, TEXT("SimAppRaceMenuTestDamage"));
 		FParse::Value(Cmd, TEXT("SimAppRaceMenuReport="), StartMenuReportPath);
 		FParse::Value(Cmd, TEXT("SimAppRaceHudCapture="), StartMenuHudCapturePath);
 	}
@@ -619,6 +620,7 @@ void ARaceSpectatorGameMode::TickStartMenu()
 		FRaceStartActions Actions;
 		Actions.Start = [this](uint32 Laps) { if (!PendingMenuLaps) PendingMenuLaps = Laps; };
 		Actions.Weather = [this](bool bRain) { if (!PendingMenuLaps) bRaceRain = bRain; };
+        Actions.ContactDamage = [this](bool bEnable) { if (!PendingMenuLaps) bRaceContactDamage = bEnable; };
 		Actions.Exit = []() { FPlatformMisc::RequestExitWithStatus(false, 0); };
         Actions.Settings=[this](){ToggleSettings();};
 		Actions.CycleResolution = [this]() { CycleDisplayResolution(); bRefocusStartMenu = true; };
@@ -655,8 +657,8 @@ void ARaceSpectatorGameMode::TickStartMenu()
 	{
 		bStartMenuTestInputSent = true;
 		if (Worker || Recording || PendingMenuLaps ||
-			!StartMenu->RunInputCheck(StartMenuTestLaps, bStartMenuTestMouse, bStartMenuTestRain)
-			|| PendingMenuLaps != StartMenuTestLaps || bRaceRain != bStartMenuTestRain)
+			!StartMenu->RunInputCheck(StartMenuTestLaps, bStartMenuTestMouse, bStartMenuTestRain, bStartMenuTestDamage)
+            || PendingMenuLaps != StartMenuTestLaps || bRaceRain != bStartMenuTestRain || bRaceContactDamage != bStartMenuTestDamage)
 		{
 			Fail(TEXT("Race menu input did not select the expected format before the worker started"), 4);
 		}
@@ -684,10 +686,10 @@ void ARaceSpectatorGameMode::ReportStartMenuTest()
     }
     const bool bPass = TotalLaps == StartMenuTestLaps && Hud && !StartMenu && Worker && Recording
         && HudModel->Header == Expected && Recording->NumPublished() > 0
-        && bRaceRain == bStartMenuTestRain && CompoundCount == SimMaxCars;
-	const FString Message = FString::Printf(TEXT("menu=%s input=%s requested=%u setup_laps=%u hud=%s weather=%s matching_tyres=%u"),
+        && bRaceRain == bStartMenuTestRain && bRaceContactDamage == bStartMenuTestDamage && CompoundCount == SimMaxCars;
+	const FString Message = FString::Printf(TEXT("menu=%s input=%s requested=%u setup_laps=%u hud=%s weather=%s matching_tyres=%u damage=%s"),
 		bPass ? TEXT("pass") : TEXT("fail"), bStartMenuTestMouse ? TEXT("click") : TEXT("key"),
-		StartMenuTestLaps, TotalLaps, *HudModel->Header, bRaceRain ? TEXT("wet") : TEXT("dry"), CompoundCount);
+		StartMenuTestLaps, TotalLaps, *HudModel->Header, bRaceRain ? TEXT("wet") : TEXT("dry"), CompoundCount, bRaceContactDamage ? TEXT("on") : TEXT("off"));
 	const bool bWritten = StartMenuReportPath.IsEmpty() || FFileHelper::SaveStringToFile(Message, *StartMenuReportPath);
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP %s"), *Message);
 	StartMenuTestLaps = 0;
@@ -713,7 +715,12 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppPreset="), Preset);
 	if(!FParse::Value(FCommandLine::Get(), TEXT("SimAppMixed="), Mixed) && Preset!=SIM_PRESET_APP) Mixed=1;
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppFollowGap="), FollowGap);
-    if (!MenuLaps) bRaceRain = FParse::Param(FCommandLine::Get(), TEXT("SimAppLightRain"));
+    if (!MenuLaps)
+    {
+        bRaceRain = FParse::Param(FCommandLine::Get(), TEXT("SimAppLightRain"));
+        bRaceContactDamage = FParse::Param(FCommandLine::Get(),TEXT("SimAppContactDamage"));
+    }
+    RaceAudio.SetWetness(bRaceRain ? 1.f : 0.f);
     if (bRaceRain && (Preset != SIM_PRESET_APP || (Mixed != 2 && Mixed != 3)))
     {
         Fail(TEXT("Light rain requires a GT3 race"), 3);
@@ -785,6 +792,14 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
             return;
         }
     }
+    if (bRaceContactDamage && Preset==SIM_PRESET_APP && (Mixed==2 || Mixed==3))
+        Inputs.EnableContactDamage=reinterpret_cast<decltype(Inputs.EnableContactDamage)>(
+            FPlatformProcess::GetDllExport(FfiDllHandle,TEXT("sim_race_enable_contact_consequence")));
+    if (bRaceContactDamage && !Inputs.EnableContactDamage)
+    {
+        Fail(TEXT("This simulator build does not include optional contact damage"),3);
+        return;
+    }
     Inputs.bStopAtFieldFinish = (RunSeconds <= 0.0 && !bScripted) ||
 		FParse::Param(FCommandLine::Get(), TEXT("SimAppStopAtFinish"));
 	if (Laps < 1 || Laps > MaxLaps)
@@ -836,7 +851,9 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	}
 	ApplyLiveries();
 	GT3Effects.Bind(GetWorld(),CarActors);
+    if (!bRaceRain) BrakeLockSmoke.Bind(this);
     GT3Cockpit.Bind(GetWorld(),CarActors,Track);
+    if (bRaceRain) WetVisuals.Bind(this,CarActors);
     if(Mixed==2 || Mixed==3)
     {
         static const TCHAR* Files[]={TEXT("crest"),TEXT("flare"),TEXT("ridge"),TEXT("mesa"),TEXT("ion")};
@@ -1334,7 +1351,22 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
     if (bRaceRain && RainStreaks.IsValid())
     {
         const auto* View = bUseDirector && AppCam ? AppCam.Get() : Camera.Get();
-        if (View) RaceRain::Draw(*RainStreaks.Get(), View->GetActorTransform(), PictureSeconds);
+        if (View)
+        {
+            const int32 Cabin=bCockpit && !bInspect && VenueOverview.IsEmpty() ? LastCabinCameraCar : INDEX_NONE;
+            if(Cabin==INDEX_NONE && !WetVisuals.HasAirRain()) RaceRain::Draw(*RainStreaks.Get(),View->GetActorTransform(),PictureSeconds);
+            else RainStreaks->Flush(); // interior sees glass and road spray, not near-camera rain inside the cabin
+            const int64 Frame=bReplay ? FMath::FloorToInt64(PictureSeconds*SimFrameHz) : ShownFrame();
+            if(Recording && Recording->NumPublished()>0)
+                WetVisuals.Draw(*Recording,FMath::Clamp<int64>(Frame,0,Recording->NumPublished()-1),
+                    PictureSeconds,View->GetActorTransform(),Cabin);
+        }
+    }
+    if (!bRaceRain && BrakeLockSmoke.IsBound())
+    {
+        const auto* SmokeView=bUseDirector && AppCam ? AppCam.Get() : Camera.Get();
+        const int64 SmokeFrame=FMath::Clamp<int64>(FMath::FloorToInt64(PictureSeconds * SimFrameHz),0,Recording->NumPublished()-1);
+        if (SmokeView) BrakeLockSmoke.Update(*Recording,SmokeFrame,SmokeView->GetActorLocation());
     }
     if (Perf) { Measure(Perf->Effects); }
     const auto* Ear=bUseDirector && AppCam ? AppCam.Get() : Camera.Get();
@@ -2356,8 +2388,23 @@ void ARaceSpectatorGameMode::ApplyPlayback(double Seconds)
         }
 		const FVector Loc = FMath::Lerp(TA.GetLocation(), TB.GetLocation(), Alpha)+
             FVector(0,0,PitCrew.BodyLiftCm(C));
-		const FQuat Rot = FQuat::Slerp(TA.GetRotation(), TB.GetRotation(), Alpha);
-		CarTransforms[C] = FTransform(Rot, Loc, FVector(Model?Model->Wheelbase/2.75:1.,1.,1.));
+        const FQuat PhysicsRot = FQuat::Slerp(TA.GetRotation(), TB.GetRotation(), Alpha);
+        // Small visible compression at loaded kerbs only. The solvers' four hub
+        // poses remain exact; only the shell settles by at most ~3 mm at a sill.
+        const auto KerbRoll=[C](const FSimFrame& F)
+        {
+            if (!F.bWheelAudio || F.Status[C].speed_mps < 5.) return 0.;
+            double Side[2]={0.,0.};
+            for (int32 W=0; W<4; ++W)
+            {
+                const uint16 Q=F.WheelAudio[C][W];
+                if ((Q&7)==2) Side[W&1]=FMath::Max(Side[W&1],FMath::Clamp(((Q>>3)&63)/63.-.26,0.,.74));
+            }
+            return (Side[0]-Side[1])*.25;
+        };
+        const FQuat Rot=(PhysicsRot * FQuat(FVector::ForwardVector,
+            FMath::DegreesToRadians(FMath::Lerp(KerbRoll(A),KerbRoll(B),Alpha)))).GetNormalized();
+        CarTransforms[C] = FTransform(Rot, Loc, FVector(Model?Model->Wheelbase/2.75:1.,1.,1.));
 		GT3Cockpit.Apply(C,*Recording,F0,F1,Alpha);
 		const bool bWithdrawn = A.Status[C].run_state == SIM_RUN_WITHDRAWN;
 		struct FWheelVisualPose
@@ -2396,7 +2443,8 @@ void ARaceSpectatorGameMode::ApplyPlayback(double Seconds)
 						Pose = FWheelVisualPose{
 							FMath::Lerp(HubA, HubB, Alpha)+FVector(0,0,PitCrew.HubLiftCm(C)),
 							WheelRotation(Caliper, CaliperA.Inverse() * WheelA, CaliperB.Inverse() * WheelB,
-								Alpha, SpeedMps, Binding->TyreRadiusCm),
+                                Alpha, SpeedMps*(1.-FMath::Max(A.BrakeSlip[C][Binding->Corner],B.BrakeSlip[C][Binding->Corner])/255.),
+                                Binding->TyreRadiusCm),
 							Caliper};
 					}
 					const FWheelVisualPose& WheelPose = Pose.GetValue();
@@ -2600,6 +2648,8 @@ void ARaceSpectatorGameMode::FinishRun()
 	FString ReportPath;
     FString GT3Report;
     if(FParse::Value(FCommandLine::Get(),TEXT("SimAppGT3Report="),GT3Report)) { GT3Effects.WriteReport(GT3Report); }
+    FString WetReport;
+    if(FParse::Value(FCommandLine::Get(),TEXT("SimAppWetVisualReport="),WetReport)) { WetVisuals.WriteReport(WetReport); }
     FString ModelReport;
     if(FParse::Value(FCommandLine::Get(),TEXT("SimAppModelReport="),ModelReport))
     {
@@ -2628,6 +2678,22 @@ void ARaceSpectatorGameMode::FinishRun()
     }
     FString CockpitReport;
     if(FParse::Value(FCommandLine::Get(),TEXT("SimAppGT3CockpitReport="),CockpitReport)) { GT3Cockpit.WriteReport(CockpitReport); }
+    FString BrakeReport;
+    if(FParse::Value(FCommandLine::Get(),TEXT("SimAppBrakeSmokeReport="),BrakeReport))
+    {
+        int64 First=INDEX_NONE, Count=0, PeakFrame=INDEX_NONE;
+        float Peak=0.f;
+        for (int64 I=0; I<Recording->NumPublished(); ++I)
+        {
+            const auto& F=Recording->Get(I);
+            if (F.LockCount && First==INDEX_NONE) First=I;
+            Count+=F.LockCount;
+            for (int32 E=0; E<F.LockCount; ++E)
+                if (F.LockSmoke[E].Level>Peak) {Peak=F.LockSmoke[E].Level; PeakFrame=I;}
+        }
+        FFileHelper::SaveStringToFile(FString::Printf(TEXT("bound=%d events=%lld first=%lld peak=%f peak_frame=%lld"),
+            BrakeLockSmoke.IsBound(),Count,First,Peak,PeakFrame),*BrakeReport);
+    }
     FString CrewReport;
     if(FParse::Value(FCommandLine::Get(),TEXT("SimAppPitCrewReport="),CrewReport)) { PitCrew.WriteReport(CrewReport); }
 	if (FParse::Value(FCommandLine::Get(), TEXT("SimAppRaceReport="), ReportPath))

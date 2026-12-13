@@ -38,8 +38,8 @@ namespace
         float Weights[10], Delay[10];
         float Low, High, Damping, Level, CabinHz, Intake, Mesh, Texture, Variance, Lift;
     };
-    // Fictional chassis, three distinct acoustic proxies. Cylinder timing uses
-    // the actual 720-degree cycle at the same recorded RPM for all three.
+    // Fictional GT3 acoustic proxies; all five use the actual 720-degree
+    // firing cycle and recorded RPM. No reference audio is shipped here.
     constexpr FProfile Engine[]={
         // Crest: naturally aspirated cross-plane V8, strong unequal exhaust groups.
         {8,{1.23f,.78f,1.05f,.89f,.75f,1.18f,1.01f,.92f},
@@ -63,6 +63,21 @@ namespace
             {.001f,.008f,-.006f,.004f,-.004f,.006f,-.008f,.005f,-.003f,-.003f},
             640.f,1840.f,1.27f,1.14f,1570.f,.39f,.83f,.0f,.10f,.12f}
     };
+    struct FFamilyAcoustics
+    {
+        float Front, Side, Rear, Edge, BlipTime, BlipLoad, StrikeHz, StrikeDecay, Clunk, IntakeAir;
+    };
+    // Relative directivity and resonances reflect the vehicle layouts:
+    // side pipes (AMG and BMW), low front-engine V8 (Ford), rear flat-six
+    // (Porsche), bright mid-engine V10 (Lamborghini). Not measured impulse responses.
+    constexpr FFamilyAcoustics Families[]={
+       {.73f,1.19f,1.01f,.90f,.154f,.69f,375.f,.049f,.080f,.77f},
+       {.50f,.84f,1.25f,1.13f,.126f,.81f,625.f,.034f,.054f,1.19f},
+       {.69f,1.09f,.91f,.73f,.104f,.56f,430.f,.040f,.054f,.78f},
+       {.67f,1.08f,1.14f,.94f,.143f,.76f,335.f,.054f,.086f,.84f},
+       {.52f,.88f,1.24f,1.23f,.127f,.84f,725.f,.032f,.055f,1.29f}
+    };
+    static_assert(UE_ARRAY_COUNT(Families)==UE_ARRAY_COUNT(Engine));
     float Resonance(float F,float Center,float Width) { return 1.f/(1.f+FMath::Square((F-Center)/Width)); }
     constexpr float FrontRadius=34.5f, RearRadius=35.5f; // same tyres as shipped GT Proto A
 }
@@ -350,16 +365,30 @@ float FRaceAudio::Noise()
     Random^=Random<<13; Random^=Random>>17; Random^=Random<<5;
     return (float(Random>>8)/8388608.f)-1.f;
 }
+void FRaceAudio::SetWetness(float Value)
+{
+    const float Setting=FMath::IsFinite(Value)?Sat(Value):0.f;
+    if(Setting<=0.f && Wetness>0.f)
+    {
+        RainGlass=RainTargetGlass=RainTick=0.f;
+        RainCountdown=0;
+        for(auto& V:Voice) V.WetRoad=V.WetRoadEnvelope=0.f;
+    }
+    Wetness=Setting;
+}
 void FRaceAudio::Discontinuity()
 {
     ++SeekCount; LastFrame=-1; bHaveListener=false;
     ResetSpeech();
     Master=0.f; Cheer=0.f; PAKind=-1; PAIndex=0;
+    RainGlass=RainTargetGlass=RainTick=0.f; RainCountdown=0;
+    RainRandom=0xe93481a5u^uint32(VoiceSeed); if(!RainRandom) RainRandom=1u;
     for(auto& V:Voice)
     {
         for(int32 S=0;S<2;++S)
             V.RoadK[S]=V.RoadS[S]=V.RoadBreak[S]=V.RoadEnvelope[S]=V.RoadTone[S]=V.ScrubEnv[S]=V.KerbEdge[S]=0.f;
         V.bContactCabin=false;
+        V.WetRoad=V.WetRoadEnvelope=0.f;
         V.Pop=V.Shift=V.Amp=V.GearAmp=V.Kerb=V.Gravel=V.Slip=V.Smooth=V.Rasp=V.KerbOut=V.GravelOut=V.SlipOut=0.f;
         V.ShiftPitch=V.DownStrength=V.DownPhase=0.f; V.DownAge=1.f;
         V.Cut=V.Spool=V.Intake=V.EdgeLow=V.Texture=V.Lift=0.f; V.Rev=V.TRpm; V.Dop=V.TDop; V.PreviousLoad=V.Load=V.TLoad;
@@ -502,7 +531,10 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
             (343.+FVector::DotProduct(Vel,Dir))),.76f,1.28f);
         // Separate an approaching quieter/front-obscured engine from the stronger,
         // brighter exhaust after the camera is alongside. Do not angle-gate a cabin.
-        const float Direction=FMath::Lerp(.57f,1.20f,Ease(.22f,.78f,V.TRear));
+        const auto& Profile=Families[V.Style];
+        const float RearArc=Ease(.47f,.94f,V.TRear);
+        const float FrontArc=1.f-Ease(.06f,.53f,V.TRear);
+        const float Direction=FMath::Lerp(FMath::Lerp(Profile.Side,Profile.Front,FrontArc),Profile.Rear,RearArc);
         // Broadcast cameras retain near passes as recorded, but give the
         // approaching pack a little more weight before it reaches the camera.
         // This branch is independent of K/commentary and never touches the cabin.
@@ -513,7 +545,9 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
         Score[C]=Gain[C]*(C==Cabin ? 4. : 1.)*(V.Amp>.003f ? 1.10 : 1.);
         AmpSum+=Gain[C]; Weighted+=Gain[C]*V.TRpm;
     }
-    bool K=false,G=false,L=false;
+    bool K=false,G=false,L=false,bWetRolling=false;
+    RainTargetGlass=0.f;
+    if(Wetness>0.f) for(auto& V:Voice) V.WetRoad=0.f;
     bool bBrakeScrub=false;
     for (FVoice& V:Voice)
     {
@@ -592,6 +626,28 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
                 bBrakeScrub|=V.RoadBreak[Side]>.09f;
             }
         }
+        if(Wetness>0.f && bRunning)
+        {
+            // Codec contact kinds 1/2/5: asphalt, kerb and pit service pavement.
+            // Do not give a hung or unloaded tyre the sound of a road spray jet.
+            float Contact=1.f-.85f*Gravel, SlipWet=0.f;
+            if(A.bWheelAudio)
+            {
+                Contact=0.f;
+                for(int32 W=0;W<4;++W)
+                {
+                    const uint16 State=A.WheelAudio[C][W], Kind=State&7u;
+                    if(Kind!=1 && Kind!=2 && Kind!=5) continue;
+                    const float Load=float((State>>3)&63u)/63.f;
+                    Contact+=.25f*FMath::Sqrt(Load);
+                    SlipWet+=.25f*Load*Ease(.025f,.20f,float(State>>9)*(.45f/127.f));
+                }
+            }
+            V.WetRoad=Wetness*Sat(Contact+.35f*SlipWet)*Ease(2.f,56.f,V.TSpeed)*(1.f-.36f*V.TFence);
+            bWetRolling|=V.WetRoad>.025f;
+            if(C==Cabin)
+                RainTargetGlass=Wetness*(.75f+.25f*Ease(5.f,47.f,V.TSpeed));
+        }
         V.Kerb=V.bContactCabin ? 0.f : Kerb;
         V.Slip=V.bContactCabin ? 0.f : Slide;
         V.Gravel=Gravel;
@@ -600,6 +656,8 @@ void FRaceAudio::Update(const FSimRecording& Rec,double Time,double Dt,double Sp
     MaxVoices=FMath::Max(MaxVoices,Used);
     if(bRunning)
     {
+        if(bWetRolling) ++RainRoadBlocks;
+        if(RainTargetGlass>.001f) ++RainGlassBlocks;
         if(TargetRoom>.14f) ++PitRoomBlocks;
         if(bBehindWall) ++FenceBlocks;
         if(bGridRev) ++GridRevBlocks;
@@ -734,6 +792,28 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             Sig*=FMath::Min(.29f,CrowdT*6.4f);
             L+=Sig*Px; R+=Sig*Py;
         }
+        if(Wetness>0.f)
+        {
+            Approach(RainGlass,RainTargetGlass,.00036f);
+            if(RainGlass>.001f)
+            {
+                // Irregular independent, short water impacts and glass hiss.
+                // Uses a private random sequence; dry PCM follows the same noise path.
+                if(--RainCountdown<=0)
+                {
+                    RainRandom^=RainRandom<<13; RainRandom^=RainRandom>>17; RainRandom^=RainRandom<<5;
+                    RainCountdown=FMath::Max(55,int32((160.f+float(RainRandom&1023u))/FMath::Max(.25f,RainGlass)));
+                    RainTickPan=float((RainRandom>>12)&255u)/255.f;
+                    RainTick=.34f+.66f*float((RainRandom>>20)&255u)/255.f;
+                }
+                RainTick*=.9922f;
+                const float Tap=RainGlass*RainTick*(.025f*(NL-MidL)+.020f*MidL);
+                const float DL=Tap*(1.02f-.53f*RainTickPan)+RainGlass*(.014f*MidL+.012f*WindL);
+                const float DR=Tap*(.49f+.53f*RainTickPan)+RainGlass*(.014f*MidR+.012f*WindR);
+                RainGlassPeak=FMath::Max(RainGlassPeak,FMath::Max(FMath::Abs(DL),FMath::Abs(DR)));
+                L+=DL; R+=DR;
+            }
+        }
         float ReturnL=0.f,ReturnR=0.f;
         for(const auto& M:Active)
         {
@@ -765,15 +845,15 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             const float Gate=.39f+.61f*FMath::Square(FMath::Max(0.f,Sample(Sine,Wrap(Cycle+.16f))));
             // Blip the engine layers, not a sample or a backfire. Pitch still follows
             // the recorded post-shift RPM, while the synthesized load comes and goes.
-            static constexpr float BlipLength[5]={.148f,.128f,.116f,.137f,.122f}, BlipLoad[5]={.72f,.78f,.60f,.75f,.80f};
-            const float Blip=Ease(0.f,.020f,V.DownAge)*(1.f-Ease(.036f,BlipLength[V.Style],V.DownAge))*V.DownStrength;
-            const float SoundLoad=V.Load+(1.f-V.Load)*BlipLoad[V.Style]*Blip;
+            const auto& Family=Families[V.Style];
+            const float Blip=Ease(0.f,.020f,V.DownAge)*(1.f-Ease(.036f,Family.BlipTime,V.DownAge))*V.DownStrength;
+            const float SoundLoad=V.Load+(1.f-V.Load)*Family.BlipLoad*Blip;
             const float WorkingLoad=FMath::Max(SoundLoad,.31f*Ease(1600.f,7500.f,V.Rev));
             const float Drive=FMath::Lerp(SoftMix,HardMix,WorkingLoad)*(.15f+.89f*WorkingLoad)*V.LastCycle;
             Approach(V.Smooth,Drive,M.Filt);
             Approach(V.Rasp,V.Smooth,M.Filt);
             Approach(V.EdgeLow,V.Smooth,.098f);
-            const float Exterior=V.Smooth+(V.Smooth-V.EdgeLow)*(.52f+.59f*WorkingLoad);
+            const float Exterior=V.Smooth+(V.Smooth-V.EdgeLow)*(.52f+.59f*WorkingLoad)*Family.Edge;
             const float Exhaust=FMath::Lerp(Exterior,.83f*V.Rasp+.17f*V.Smooth,V.TCabinMix);
             const auto& W=EngineTexture[V.Style];
             float Text=Nz;
@@ -790,7 +870,7 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
             Approach(V.Intake,(HardMix-SoftMix)*P.Intake*(.10f+.90f*SoundLoad),.39f);
             const float Turbo=V.Spool*(.027f*(Text-V.Texture)+.018f*Sample(Sine,Wrap(V.GearPhase*2.f)))+
                 .055f*V.Spool*V.Lift*(Text-V.Texture);
-            const float Motor=P.Level*(Exhaust+Grit+Overrun+V.Intake*FMath::Lerp(M.Direct,1.17f,V.TCabinMix)+Turbo);
+            const float Motor=P.Level*(Exhaust+Grit+Overrun+V.Intake*FMath::Lerp(M.Direct,1.17f,V.TCabinMix)*Family.IntakeAir+Turbo);
             Approach(V.GearAmp,V.TCabinMix*.023f*P.Mesh*Ease(5.f,21.f,V.TSpeed)*(.41f+.59f*V.Load),.0009f);
             V.KerbPhase=Wrap(V.KerbPhase+(16.f+1.45f*V.TSpeed)/Rate);
             Approach(V.KerbOut,V.Kerb,.0013f);
@@ -809,9 +889,9 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
                     FMath::Lerp(.29f,1.f,V.TCabinMix);
             if(V.DownAge<.065f)
             {
-                const float Strike=Ease(0.f,.003f,V.DownAge)*(1.f-Ease(.008f,.044f,V.DownAge));
-                V.DownPhase=Wrap(V.DownPhase+(490.f+75.f*V.Style)*V.Dop/Rate);
-                Click=Strike*(.095f*(Nz-V.Noise)+.056f*Sample(Sine,V.DownPhase))*
+                const float Strike=Ease(0.f,.003f,V.DownAge)*(1.f-Ease(.008f,Family.StrikeDecay,V.DownAge));
+                V.DownPhase=Wrap(V.DownPhase+Family.StrikeHz*V.Dop/Rate);
+                Click=Strike*(.078f*(Nz-V.Noise)+Family.Clunk*Sample(Sine,V.DownPhase))*
                     FMath::Lerp(.17f,1.f,V.TCabinMix);
             }
             V.DownAge=FMath::Min(1.f,V.DownAge+1.f/Rate);
@@ -831,6 +911,14 @@ void FRaceAudio::Generate(int32 Frames,bool bRunning)
                 Dry*=FMath::Lerp(1.f,Makeup,Cabin);
             }
             else { V.CabinEnvelope=0.f; }
+            if(Wetness>0.f)
+            {
+                Approach(V.WetRoadEnvelope,V.WetRoad,.00056f);
+                const float Air=.026f*(Nz-V.Noise)+.073f*V.Noise+.028f*(MidL+MidR);
+                const float Spray=V.WetRoadEnvelope*Air*FMath::Lerp(1.11f,.72f,V.TCabinMix);
+                RainRoadPeak=FMath::Max(RainRoadPeak,FMath::Abs(Spray*V.Amp*Balance));
+                Dry+=Spray;
+            }
             const float Sig=Dry*V.Amp*Balance;
             L+=Sig*V.PanL; R+=Sig*V.PanR;
             if(V.TCabinMix>.001f)
@@ -1341,7 +1429,8 @@ void FRaceAudio::Save() const
         Styles+=FString::Printf(TEXT("style%d cars=%d blocks=%d shifts=%d texture_samples=%d\n"),
             S,StyleCounts[S],StyleBlocks[S],StyleShifts[S],EngineTexture[S].Num());
     Styles+=FString::Printf(TEXT("radio_samples=%lld\ncommentary_samples=%lld\n"),RadioSamples,CommentarySamples);
-    FFileHelper::SaveStringToFile(Out+Acoustics+Styles+Trace+VoiceCastReport()+VoiceTrace,*(CapturePath+TEXT(".txt")));
+    FFileHelper::SaveStringToFile(Out+Acoustics+Styles+FString::Printf(TEXT("rain_road_blocks=%d\nrain_glass_blocks=%d\nrain_road_peak=%.6f\nrain_glass_peak=%.6f\n"),
+        RainRoadBlocks,RainGlassBlocks,RainRoadPeak,RainGlassPeak)+Trace+VoiceCastReport()+VoiceTrace,*(CapturePath+TEXT(".txt")));
 }
 void FRaceAudio::Stop()
 {

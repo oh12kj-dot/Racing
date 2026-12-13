@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "BrakeLockSmoke.h"
 #include "GenericPlatform/GenericWindow.h"
 #include "GameFramework/GameModeBase.h"
 #include "InputCoreTypes.h"
@@ -14,6 +15,7 @@
 #include "VenueScene.h"
 #include "VenueFacilities.h"
 #include "GT3Effects.h"
+#include "RaceWetVisuals.h"
 #include "GT3Cockpit.h"
 #include "GT3RearView.h"
 #include "PitCrewPlayback.h"
@@ -92,8 +94,12 @@ private:
 	uint32 StartMenuTestLaps = 0;
     bool bStartMenuTestMouse = false;
     bool bStartMenuTestRain = false;
+    bool bStartMenuTestDamage = false;
+    bool bRaceContactDamage = false;
     bool bRaceRain = false;
+    FBrakeLockSmoke BrakeLockSmoke;
     TWeakObjectPtr<class ULineBatchComponent> RainStreaks;
+    FRaceWetVisuals WetVisuals;
 	double StartMenuShownAt = 0.;
 	FString StartMenuReportPath;
 	FString StartMenuCapturePath;

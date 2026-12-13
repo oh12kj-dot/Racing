@@ -959,6 +959,46 @@ pub mod ffi {
         SIM_OK
     }
 
+    /// Signed longitudinal tyre slip; negative under braking, -1 at a true lock.
+    /// Airborne or invalid wheels report zero, in FL/FR/RL/RR order.
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    pub struct SimWheelBrakeSlip {
+        /// Four signed longitudinal slip ratios per car.
+        pub ratio: [f32; 4],
+    }
+
+    /// Read wheel slip directly from the solver, separately from combined visual grip usage.
+    ///
+    /// # Safety
+    /// Valid race pointer; out has room for cap records; written is writable.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_wheel_brake_slip(
+        race: *const SimRace, out: *mut SimWheelBrakeSlip, cap: u32, written: *mut u32,
+    ) -> i32 {
+        if race.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_HANDLE;
+        }
+        if out.is_null() || written.is_null() {
+            set_last_error(FfiError::NullPointer);
+            return SIM_ERR_NULL_OUTPUT;
+        }
+        let world = unsafe { &*race }.inner.world();
+        let n = world.vehicles().len().min(cap as usize);
+        for (i, entry) in world.vehicles().iter().take(n).enumerate() {
+            let mut sample = SimWheelBrakeSlip::default();
+            for (j, wheel) in entry.vehicle.state().wheels.iter().enumerate() {
+                if wheel.grounded && wheel.load > 300. && wheel.slip_ratio.is_finite() {
+                    sample.ratio[j] = wheel.slip_ratio.clamp(-1., 1.) as f32;
+                }
+            }
+            unsafe { std::ptr::write(out.add(i), sample) };
+        }
+        unsafe { std::ptr::write(written, n as u32) };
+        SIM_OK
+    }
+
     #[cfg(test)]
     impl SimRace {
         pub(super) fn test_step_pool(&mut self) {
@@ -1239,6 +1279,34 @@ pub mod ffi {
         // SAFETY: 呼び出し側契約により有効なポインタ。
         let status = unsafe { &*race }.inner.car_status();
         copy_to_buffer(status, out, cap, written)
+    }
+
+
+    /// Configure opt-in severe contact consequence before the first race tick; default off.
+    ///
+    /// # Safety
+    /// `race` must be an exclusive live race handle.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_enable_contact_consequence(race: *mut SimRace, enabled: u32) -> i32 {
+        if race.is_null() { return SIM_ERR_NULL_HANDLE; }
+        if enabled > 1 || !unsafe { &mut *race }.inner.configure_contact_consequence(enabled != 0) {
+            return SIM_ERR_INVALID_ARGUMENT;
+        }
+        SIM_OK
+    }
+
+    /// Read the maximum persistent power loss recorded per vehicle, in ID order.
+    ///
+    /// # Safety
+    /// Follow the buffer and handle requirements of `sim_race_car_status`.
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_race_contact_power_loss(
+        race: *const SimRace, out: *mut f64, cap: u32, written: *mut u32,
+    ) -> i32 {
+        if race.is_null() { return SIM_ERR_NULL_HANDLE; }
+        let losses: Vec<_> = unsafe { &*race }.inner.world().vehicles()
+            .iter().map(|e| e.vehicle.contact_power_loss()).collect();
+        copy_to_buffer(losses, out, cap, written)
     }
 
     /// Analogue pedal values applied to the last simulation tick.

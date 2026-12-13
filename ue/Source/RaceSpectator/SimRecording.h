@@ -18,6 +18,14 @@ struct FSimGrime
     uint8 Nose=0, SoilLeft=0, SoilRight=0, BrakeDust=0, Scuff=0;
     int16 ContactX=0, ContactY=0, ContactZ=0; // body-local centimetres, actual solver point
 };
+struct FSimLockSmoke
+{
+    FVector3f Point,Velocity;
+    float Level=0;
+};
+constexpr int32 SimLockCadence=3;
+constexpr int32 SimLockEvents=4;
+
 struct FSimSurfaceMark
 {
     FVector3f Point, Normal, Direction; // UE centimetres / unit axes
@@ -48,7 +56,11 @@ struct FSimFrame
     bool bWheelAudio=false;
     // 3 surface bits + 6 loaded-contact intensity bits + 7 slip bits. FL, FR, RL, RR.
     uint16 WheelAudio[SimMaxCars][4];
+    // Negative longitudinal solver slip only, NOT lateral angle (1 unit = 1/255).
+    uint8 BrakeSlip[SimMaxCars][4];
     FSimSurfaceMark SurfaceMarks[SimMarksPerFrame];
+    uint8 LockCount=0;
+    FSimLockSmoke LockSmoke[SimLockEvents];
 };
 
 /**

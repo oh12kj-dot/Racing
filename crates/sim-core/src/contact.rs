@@ -131,6 +131,17 @@ pub(crate) fn compute_external_forces(
     vehicles: &[VehicleEntry],
     withdrawn: &[bool],
 ) -> Vec<Vec<ContactWrench>> {
+    compute_external_forces_observed(track, vehicles, withdrawn, None)
+}
+
+/// Optional consequence sample from calculated vehicle-to-vehicle wrench and point closing
+/// velocity, never from render geometry, trajectory estimates, or proximity.
+pub(crate) fn compute_external_forces_observed(
+    track: &Track,
+    vehicles: &[VehicleEntry],
+    withdrawn: &[bool],
+    mut loss: Option<&mut [f64]>,
+) -> Vec<Vec<ContactWrench>> {
     let n = vehicles.len();
     let mut out = vec![Vec::new(); n];
     if n < 2 {
@@ -250,6 +261,17 @@ pub(crate) fn compute_external_forces(
             continue;
         }
 
+        if let Some(loss) = loss.as_deref_mut() {
+            let closing_energy = 0.5 * reduced_mass * closing_speed * closing_speed;
+            // Both predicates matter: deep static overlaps and high-speed tangential
+            // scrapes must not manufacture longitudinal damage. This is conservative
+            // tuning for the existing penalty solver, not a crash-rating model.
+            if force_mag >= 100_000.0 && closing_speed >= 8.0 && closing_energy >= 24_000.0 {
+                let limited = 0.06 + 0.06 * ((closing_energy - 24_000.0) / 80_000.0).clamp(0.0, 1.0);
+                loss[i] = loss[i].max(limited);
+                loss[j] = loss[j].max(limited);
+            }
+        }
         let force_on_j = normal * force_mag;
         let force_on_i = -force_on_j;
 
@@ -355,5 +377,32 @@ mod tests {
         let forces = compute_external_forces(&track, &[a, b], &[]);
 
         assert!(forces[0].is_empty() && forces[1].is_empty());
+    }
+
+    #[test]
+    fn consequence_accepts_substantial_actual_impact_but_not_static_overlap_or_parallel_rub() {
+        let tr = track();
+        let car = |x, z, vx| {
+            let mut e = entry_at(x, z, 0.0, 100.0 + x, z);
+            e.vehicle = Vehicle::new_with_velocity(params(), Vec3::new(x, 0.3, z), 0.0, Vec3::new(vx, 0.0, 0.0)).unwrap();
+            e
+        };
+        for (a,b,expect_loss,withdrawn) in [
+            (car(0.0,0.0,38.0),car(4.60,0.0,22.0),true,[false,false]),
+            (car(0.0,0.0,32.0),car(4.60,0.0,30.0),false,[false,false]),
+            (car(0.0,0.0,30.0),car(0.0,1.98,27.0),false,[false,false]),
+            (car(0.0,0.0,0.0),car(3.80,0.0,0.0),false,[false,false]),
+            (car(0.0,0.0,38.0),car(6.00,0.0,22.0),false,[false,false]),
+            (car(0.0,0.0,38.0),car(4.60,0.0,22.0),false,[false,true]),
+        ] {
+            let field=[a,b];
+            let mut loss=[0.0_f64;2];
+            let existing=compute_external_forces(&tr, &field, &withdrawn);
+            let measured=compute_external_forces_observed(&tr, &field, &withdrawn, Some(&mut loss));
+            assert_eq!(existing,measured);
+            assert_eq!(loss[0],loss[1]);
+            assert_eq!(loss[0]>=0.06,expect_loss);
+            assert!(loss[0]<=0.12);
+        }
     }
 }

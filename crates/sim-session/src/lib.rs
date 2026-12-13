@@ -1598,6 +1598,13 @@ impl RaceSession {
         self.world
     }
 
+    /// Experimental severe-contact consequence selection before the first tick.
+    pub fn configure_contact_consequence(&mut self, enabled: bool) -> bool {
+        if self.world.sim_tick() != 0 { return false; }
+        self.world.set_contact_consequence(enabled);
+        true
+    }
+
     /// The World (read-only).
     pub fn world(&self) -> &World {
         &self.world

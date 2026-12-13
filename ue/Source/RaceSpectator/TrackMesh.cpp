@@ -812,9 +812,10 @@ AActor* SpawnTrackMesh(UWorld* World, const FTrackGeometry& Track, FString& Erro
         const bool bTextured = TrackFinish && B.Finish>=0;
         const bool bWetPaving = bWet && (B.Strip == &Road || B.Strip == &PavedRunoff || B.Strip == &PitAsphalt);
         const bool bWetKerb = bWet && (B.Strip == &KerbRed || B.Strip == &KerbWhite);
+        // Damp tarmac is satin, not standing water: keep it above the dedicated reflection trace gate by default.
         auto* Finish = MakeMaterial(Mesh,bTextured ? TrackFinish : Master,
             bWetPaving ? B.Color * .61f : bWetKerb ? B.Color * .82f : B.Color,
-            bWetPaving ? .29f : bWetKerb ? .37f : B.Rough);
+            bWetPaving ? .48f : bWetKerb ? .45f : B.Rough);
         if(bTextured)
             Finish->SetScalarParameterValue(TEXT("SurfaceKind"),static_cast<float>(B.Finish));
         Mesh->SetMaterial(Section,Finish);

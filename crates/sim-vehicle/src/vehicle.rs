@@ -110,6 +110,8 @@ pub struct Vehicle {
     state: VehicleState,
     tyre: [TyreMemory; 4],
     powertrain: Powertrain,
+    contact_power_loss: f64,
+    applied_power_loss: f64,
     /// タイヤモデルが有効ならそのコンパウンド（構築時に決まり、以後不変）。
     compound: Option<TyreCompoundParams>,
     /// タイヤサイズ係数 `s_i`（設計荷重 = 静的 + v_ref=50 m/s の空力ダウンフォース、/ 4 輪平均、§12b）。構築時に決まる
@@ -225,6 +227,8 @@ impl Vehicle {
 
         Ok(Vehicle {
             powertrain: Powertrain::new(params.engine.idle_rpm),
+            contact_power_loss: 0.0,
+            applied_power_loss: 0.0,
             params,
             derived,
             state,
@@ -367,6 +371,19 @@ impl Vehicle {
         dt: f64,
     ) {
         self.step_with_constraint(input, ground, external, wake, dt, None);
+    }
+
+    /// Record a bounded power loss supplied by the actual vehicle contact solver. A
+    /// multi-sample impact cannot add loss repeatedly: only the largest severity is retained.
+    pub fn record_contact_power_loss(&mut self, loss: f64) {
+        if loss.is_finite() {
+            self.contact_power_loss = self.contact_power_loss.max(loss.clamp(0.0, 0.12));
+        }
+    }
+
+    /// Maximum recorded power loss; no torque restriction at low speed.
+    pub fn contact_power_loss(&self) -> f64 {
+        self.contact_power_loss
     }
 
     /// Run the existing fixed-step vehicle update, optionally resolving static
@@ -572,6 +589,14 @@ impl Vehicle {
             spins[w as usize] = self.state.wheels[w as usize].spin;
         }
 
+        let drive_scale = if self.contact_power_loss > 0.0 {
+            self.applied_power_loss = (self.applied_power_loss + 0.08 * dt).min(self.contact_power_loss);
+            // Full authority for stationary/rejoining cars, reverse, and all service braking.
+            let frac = ((self.state.forward_speed() - 15.0) / 15.0).clamp(0.0, 1.0);
+            if input.gear > 0 { 1.0 - self.applied_power_loss * frac * frac * (3.0 - 2.0 * frac) } else { 1.0 }
+        } else {
+            1.0
+        };
         let drive = step_powertrain(
             &self.params,
             &self.derived,
@@ -580,6 +605,7 @@ impl Vehicle {
             &spins,
             self.state.consumables.and_then(|c| c.fuel_kg),
             dt,
+            drive_scale,
         );
         self.state.engine_rpm = drive.engine_rpm;
 

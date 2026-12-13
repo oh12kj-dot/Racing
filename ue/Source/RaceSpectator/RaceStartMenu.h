@@ -11,6 +11,7 @@ struct FRaceStartActions
 {
 	TFunction<void(uint32)> Start;
 	TFunction<void(bool)> Weather;
+	TFunction<void(bool)> ContactDamage;
 	TFunction<void()> Exit;
 	TFunction<void()> Settings;
 	TFunction<void()> CycleResolution;
@@ -31,7 +32,7 @@ public:
 	virtual FReply OnKeyDown(const FGeometry&, const FKeyEvent& Event) override;
 
 	// Offscreen Shipping smoke: exercise the same input handlers and button callbacks as a user.
-	bool RunInputCheck(uint32 Laps, bool bMouse, bool bRain);
+	bool RunInputCheck(uint32 Laps, bool bMouse, bool bRain, bool bDamage);
 
 private:
 	TSharedRef<SButton> MakeRaceCard(uint32 Laps, const TCHAR* Title, const TCHAR* Rule,
@@ -40,6 +41,9 @@ private:
 	TSharedPtr<SButton> ShortRace;
 	TSharedPtr<SButton> FeatureRace;
 	TSharedPtr<SButton> RainChoice;
-	bool bRainSelected = false;
+    TSharedPtr<SButton> DamageChoice;
+    bool bDamageSelected = false;
+    FReply ToggleDamage();
+    bool bRainSelected = false;
 	FReply SetWeather(bool bRain);
 };

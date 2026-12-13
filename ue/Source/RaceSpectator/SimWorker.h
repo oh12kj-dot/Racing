@@ -21,7 +21,8 @@ struct FSimRaceInputs
 	std::string PitJson;
 	SimRaceSetup Setup{};
 	decltype(&sim_race_create_with_weather) CreateWetRace = nullptr;
-	bool bStopAtFieldFinish = false;
+    int32 (*EnableContactDamage)(SimRace*,uint32)=nullptr;
+    bool bStopAtFieldFinish = false;
 };
 
 /**
@@ -63,6 +64,7 @@ private:
 	bool ReadPasses(SimRace* Race);
     void RecordGrime(SimRace* Race,FSimFrame& Frame);
     decltype(&sim_race_surfaces) ReadSurfaces=nullptr;
+    decltype(&sim_race_wheel_brake_slip) ReadBrakeSlip=nullptr;
 	void SetError(const FString& What, int32 Code);
 
 	FSimRaceInputs Inputs;
