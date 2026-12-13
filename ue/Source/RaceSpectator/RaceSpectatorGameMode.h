@@ -17,6 +17,7 @@
 #include "VenueFacilities.h"
 #include "GT3Effects.h"
 #include "RaceWetVisuals.h"
+#include "RaceDust.h"
 #include "GT3Cockpit.h"
 #include "GT3RearView.h"
 #include "PitCrewPlayback.h"
@@ -111,6 +112,7 @@ private:
 	void FindCarActors();
 	void ApplyLiveries();
 	FGT3Effects GT3Effects;
+	FRaceDust RaceDust;
 	FGT3Cockpit GT3Cockpit;
     FGT3RearView GT3RearView;
 	FPitCrewPlayback PitCrew;

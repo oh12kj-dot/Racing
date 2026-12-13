@@ -926,6 +926,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	ApplyLiveries();
 	GT3Effects.Bind(GetWorld(),CarActors);
     if (!bRaceRain) BrakeLockSmoke.Bind(this);
+	RaceDust.Bind(GetWorld());
     GT3Cockpit.Bind(GetWorld(),CarActors,Track);
     if (bRaceRain) WetVisuals.Bind(this,CarActors);
     if(Mixed==2 || Mixed==3)
@@ -1461,6 +1462,8 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 			: ShownFrame();
         GT3Effects.UpdateHeat(*Recording,PictureFrame,PictureSeconds,CarTransforms,AppCam->GetActorLocation());
 	}
+    if (AppCam && Recording->NumPublished()>0)
+        RaceDust.Update(*Recording,ShownFrame(),Track,AppCam->GetActorLocation());
     if (bRaceRain && RainStreaks.IsValid())
     {
         const auto* View = bUseDirector && AppCam ? AppCam.Get() : Camera.Get();
@@ -2764,6 +2767,7 @@ void ARaceSpectatorGameMode::FinishRun()
     if(FParse::Value(FCommandLine::Get(),TEXT("SimAppGT3Report="),GT3Report)) { GT3Effects.WriteReport(GT3Report); }
     FString WetReport;
     if(FParse::Value(FCommandLine::Get(),TEXT("SimAppWetVisualReport="),WetReport)) { WetVisuals.WriteReport(WetReport); }
+    UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP run_dust bound=%d dust_puffs_seen=%d smoke_puffs_seen=%d peak_puffs=%d"), RaceDust.IsBound()?1:0, RaceDust.DustPuffsSeen(), RaceDust.SmokePuffsSeen(), RaceDust.PuffPeak());
     FString ModelReport;
     if(FParse::Value(FCommandLine::Get(),TEXT("SimAppModelReport="),ModelReport))
     {
@@ -2808,6 +2812,16 @@ void ARaceSpectatorGameMode::FinishRun()
         FFileHelper::SaveStringToFile(FString::Printf(TEXT("bound=%d events=%lld first=%lld peak=%f peak_frame=%lld"),
             BrakeLockSmoke.IsBound(),Count,First,Peak,PeakFrame),*BrakeReport);
     }
+	FString DustLine;
+	if (RaceDust.IsBound() && Recording->NumPublished()>1)
+	{
+		// Census over the whole recording (read only): how much dust and smoke the race produces.
+		const int64 Total=Recording->NumPublished();
+		for (int64 F=0; F<Total; F+=15) { RaceDust.Update(*Recording,F,Track,FVector(0,0,5000)); }
+		DustLine=FString::Printf(TEXT("run_dust bound=1 dust_puffs=%d smoke_puffs=%d peak_puffs=%d first_dust_frame=%lld first_smoke_frame=%lld dust_st=%.1f,%.1f smoke_st=%.1f,%.1f\n"),
+			RaceDust.DustPuffsSeen(),RaceDust.SmokePuffsSeen(),RaceDust.PuffPeak(),RaceDust.FirstDustFrame(),RaceDust.FirstSmokeFrame(),
+			RaceDust.FirstDustST().X,RaceDust.FirstDustST().Y,RaceDust.FirstSmokeST().X,RaceDust.FirstSmokeST().Y);
+	}
     FString CrewReport;
     if(FParse::Value(FCommandLine::Get(),TEXT("SimAppPitCrewReport="),CrewReport)) { PitCrew.WriteReport(CrewReport); }
 	if (FParse::Value(FCommandLine::Get(), TEXT("SimAppRaceReport="), ReportPath))
@@ -2818,7 +2832,7 @@ void ARaceSpectatorGameMode::FinishRun()
 			Cars,Recording->NumPublished(),FinishFrame,LeaderFinishFrame,PlaySeconds,Compute,
 			StarvedFrames,NonFinite,*Stats(TEXT("frame"),FrameMs),*Stats(TEXT("game"),GameMs),
 			*Stats(TEXT("render"),RenderMs),*Stats(TEXT("gpu"),GpuMs));
-		FFileHelper::SaveStringToFile(Report,*ReportPath);
+		FFileHelper::SaveStringToFile(Report+DustLine,*ReportPath);
 	}
 	if (!InstantReplayReportPath.IsEmpty())
 	{
@@ -3709,6 +3723,8 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
             {TEXT("woodstands"), 4032.0,8.0,9.0,3980.0,-32.0,24.f},
             {TEXT("meadow"), 690.0,-9.0,10.2,755.0,1.0,25.f},
             {TEXT("cornersign"), 1432.0,-2.0,2.6,1468.0,-12.0,30.f},
+            {TEXT("dustview"), 1450.0,0.0,3.5,1496.0,8.0,32.f},
+            {TEXT("smokeview"), 935.0,-8.0,3.0,979.0,-1.0,32.f},
             {TEXT("pitcrew"), 3858.0,3.0,3.2,3892.0,22.0,28.f},
             {TEXT("garage-low"), 3887.0,20.0,1.5,3895.0,33.0,24.f},
             {TEXT("acoustic-canopy"), 3885.0,30.0,1.8,3895.0,20.0,25.f},
