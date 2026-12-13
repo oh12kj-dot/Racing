@@ -1,5 +1,7 @@
 # HANDOFF.md — 現在状態
 
+現行ショートカットは `dist/RaceSpectator-weekend-program-1213`。8b33ca14 の放送、整理済み master、claude/app1-g0 の引き継ぎと整理ツールを統合。
+
 ## Broadcast program and release practice
 
 - The pre-race card takes the front row and watch car (P5) from recorded grid data. Intro narration uses the race's English presenter and commentary settings, while loading proceeds. Never hold the loading screen just to finish the line.
@@ -13,13 +15,17 @@ The canonical desktop package at 8d6f187b did not include the broadcast intro or
 
 ## 現在状態（2026-12-13/監査対応中）
 
-- 実デスクトップの現行ショートカット先は `dist/RaceSpectator`（正規ビルド出力、2026-12-13に切替済み）。ロールバック世代は `dist/RaceSpectator-unified-dust-1213` と `dist/RaceSpectator-dust-venue-1213`。保持規則とピン留めは [docs/retention.md](docs/retention.md) と `tools/clean_workspaces.py` が正本。
+- 走行更新 8d6f187b（計測 b24c1102）。デスクトップのリンク・引数は維持し、Shipping検証済みの sim_ffi.dll と SOURCE_COMMIT.txt を現行 dist/RaceSpectator に反映。旧DLL・スタンプ・リンクは target/drive-trail-backup-fc7d62c0。配布先の package 検査OK。target/drive-trail-desktop-{dry,wet}.txt は各12秒、24台、starved_frames/non_finite=0。描画なし。driver 466、FFI 16、fixture_11 合格。GT3限定前の全車適用はfixture_11不一致で撤回。既存の期待値を維持。
+- [走行計画・8戦比較](docs/gt3-driving-stages.md)。seed 11で2台のスピン後の滞留を予防。5周完走0→24、限定後の再走 target/drive-scoped11.csv と試作 target/drive-trail11.csv はSHA256一致。事故車の無条件通過は採用せず。独立レビューで後方車の接近・復帰待ちに問題がある案は全撤回。制動補正は前刻みの制動を使う設計を採用し、解除直後1刻みの残りを許容。
+- 続きは上記手順で seed 3 を再走。target/drive-trail3.csv の314.0秒で19が CornerMistake 制動、22は横差2.59 mで FreeAir、314.2秒に中心間16.78 m、速度差9.62 m/sで制動0.06、314.4秒にTrafficSafety、315.25秒に接触。進路合流の予測と制動要求の遅れを切り分ける。8・1812594824の姿勢、3台並走の経路、断念後の部分復帰、消耗とペース差も未完。比較元 target/drive-canonical{1,4,8}.csv と drive-fulltrace{2,3,11,42,1812594824}.csv、更新候補 drive-trail*.csv、集計 target/drive-summary.py。
+
+- 当初のショートカット先は `dist/RaceSpectator`（正規ビルド出力、2026-12-13に切替済み）。ロールバック世代は `dist/RaceSpectator-unified-dust-1213` と `dist/RaceSpectator-dust-venue-1213`。保持規則とピン留めは [docs/retention.md](docs/retention.md) と `tools/clean_workspaces.py` が正本。
 - 正規の配布ビルドは `tools/ue_build/build_dist.ps1`（仕様は [tools/ue_build/README-distribution.md](tools/ue_build/README-distribution.md)、マニフェストは `tools/ue_build/distribution.json`）。2026-12-13に正規手順（`-NoMirror -SkipBlender`、GLBは同日生成分を検証）でビルド→アーカイブQA（exit 0、`run_dust bound=1`、煙1,208回、画面正常）→ `dist/RaceSpectator` へミラーまで完了（`SOURCE_COMMIT.txt` = `fc7d62c0`）。旧来のステージングからのクローン・差し替えチェーンは非正規とし、出荷元ツリー3系統（`build/immersion-phase2-work`、`build/gt3-face-audit`、`build/dust-reflect-1213`、計約12.6GB）は退役・削除済み（シンボリックリンク先が無事なことを確認してから除去）。
 - 砂煙 RaceDust は `0fb38664` で統合・出荷済み（旧記述「未コミット・配布不可」は解消）。残件は seed 42 で砂利発煙が起きないため現行版での砂利場面の目視のみ。
 - 基準テスト: `fixture_11` は `30d5fb3a`（高速横滑りの早期捕捉）の意図的変更でダイジェストがずれていたため再凍結済み（bisect記録は `crates/sim-core/tests/blue_flag_b2/spec_v13.rs` のコメント）。
 - GT3 の温度・摩耗・燃料は既に有効（`cargo run --release -p sim-session --example gt3_consumables -- 300 1812594824` の結果は `target/gt3-consumables-venue-300.csv`）。実車較正・ペース差への因果検証は未了。
 - 音は既存実装（`target/audio-reality-verify/mix.wav.txt`、`target/audio-gravel-seed42/mix.wav.txt` でミックス確認）。実際の音声デバイスでの聴取と現行配布版での確認は未実施。
-- 監査対応（2026-12-13実施分）: `dist/` は現行＋ロールバック＋正規出力の3個へ整理（旧101個はマニフェスト `build/retention-manifests/` 付きで削除、計約72GB解放され `dist/` は2.2GB）、worktreeは88→46へ整理（追跡クリーンなdetached 43個を除去、ピン留めと追跡変更ありは残置）。未使用FFI export `sim_race_pit_entry_laps` を削除、GT3製品プリセットは `Pb2Config::app_gt3` へ正規化（挙動不変）、WASMにAPPプリセット2を追加、UEの反復フラグ解析（Seconds/VenueWalls/RaceReport/GT3Report）をBeginPlayの一回解析へ集約（Shipping・Editorともビルド成功。Editorの `IAudioProxyDataFactory` リンク失敗は `AudioExtensions` 依存追加で修正済み `fc7d62c0`）。既存テスト失敗4件も解消: pit期待値（`garage_front_t`、fa11bfee）、lateralゴールデン/task4_4/fixture_11のハッシュ再凍結（bisect帰属: `30d5fb3a` 横滑り早期捕捉、task4(b)はさらに `6d490fb2`）、seededスピンfixtureは現行ドライバで再現しないため理由付きignore（同ファイルの合成バリア試験で包含は引き続き検証）。
+- 監査対応（2026-12-13実施分）: `dist/` は現行＋ロールバック＋正規出力の3個へ整理（旧101個はマニフェスト `build/retention-manifests/` 付きで削除、計約72GB解放され `dist/` は2.2GB）、worktreeは88→46へ整理（追跡クリーンなdetached 43個を除去、ピン留めと追跡変更ありは残置）。未使用FFI export `sim_race_pit_entry_laps` を削除、GT3製品プリセットは `Pb2Config::app_gt3` へ正規化（挙動不変）、WASMにAPPプリセット2を追加、UEの反復フラグ解析（Seconds/VenueWalls/RaceReport/GT3Report）をBeginPlayの一回解析へ集約（Shipping・Editorともビルド成功。Editorの `IAudioProxyDataFactory` リンク失敗は `AudioExtensions` 依存追加で修正済み `fc7d62c0`）。既存テスト失敗4件も解消: pit期待値（`garage_front_t`、fa11bfee）、lateralゴールデン/task4_4/fixture_11のハッシュ再凍結（bisect帰属: `30d5fb3a` 横滑り早期捕捉、task4(b)はさらに `6d490fb2`）、seededスピンfixtureは現行ドライバで再現しないため理由付きignore（同ファイルの合成バリア試験で包含は引き続き検証）。その後の `build/` 削減（ユーザー指示で25GB以内）: `clean_workspaces.py prune-build` で92.3GB→14.1GB。detached dirty worktree39個は `tracked.patch`＋未追跡テキスト/ソースを `build/retention-manifests/wt-backup-20261213/` へ退避後に除去（生成物7.7GB分は再生成可能として不保持、名前は `status.txt` に記録）。プレーンなステージングは `build-prune-20261213` マニフェスト（SHA256付き）と `evidence-20261213`（2.6GB）保全付きで削除。ブランチ付きworktree5個・ピン留め（正規ビルド関連・`startfix-20261209`証拠木等）・12月13日の小規模QA出力は保持。残りworktreeは合計7（本体＋ブランチ5＋ピン留めdetached1）。
 - 監査対応の残件（次にやること）: ① sim-driver凍結領域の失敗実験のうち D1 `defence_cover`・A2 `a2_*`・Y1 `start_yield_crossing` は、2026-12-13 の整理で作業ブランチ `claude/cleanup-20261213` から削除（未 push。master に入るまでは未確定）。OK系など残りは未実施（`tow_look` は製品採用として正規化済み）② phase6b配線コピーの `sim-session` への寄せ（セッション側配線がprivateで受理ハーネスの書き直しになる）③ UE `AimCamera`/エフェクト共通化・レポート集約（視覚ゴールデン比較つきで別タスク化）④ `docs/` シリーズ文書のアーカイブ化。いずれも現行の基準テストを壊さない順序で着手すること。
 
 更新: 2026-12-13（監査対応・現行ショートカット実測）／2026-12-11（攻守の判定を追記）／2026-12-09（APP1 の周回数・見た目・ディレクター v1・1 周目の密集）。作業場所: C:\AI\App_Dev\Racing。過去の全文は Git（`git show 7d679ff:HANDOFF.md`）。

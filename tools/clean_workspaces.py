@@ -12,6 +12,7 @@ build/.keep-workspaces.json as {"keep_substrings": [...]}.
 """
 
 import argparse
+import datetime
 import hashlib
 import json
 import os
@@ -166,6 +167,235 @@ def rmtree_force(path: Path, failures: list[str]) -> None:
     shutil.rmtree(path, onerror=onerror)
 
 
+# build/ top-level dirs kept intact by prune-build regardless of age.
+# Set chosen 2026-12-13 for the <=25 GB build budget: retention manifests,
+# the canonical distribution staging, the referenced startfix evidence tree,
+# and Dec-13 QA outputs. Branch-checked-out worktrees are also kept (their
+# branch ref survives removal, but an intact tree avoids disturbing owners).
+KEEP_BUILD_TOPS = {
+    "retention-manifests",
+    "audit-canonical-qa",
+    "distribution",
+    "distribution-audit",
+    "face-release",
+    "brisk-box-audit-1213",
+    "startfix-20261209",
+    "vehicles",
+    "ue",
+}
+EVIDENCE_EXTS = {".png", ".jpg", ".jpeg", ".txt", ".csv", ".md", ".log"}
+# Untracked worktree files worth backing up: authored source/text only.
+# Generated traces (.csv) and binaries (.exe/.dll/.pak...) are regenerable
+# and bloat the backup (measured 7.7 GB vs 19 .rs files, 2026-12-13).
+UNTRACKED_KEEP_EXTS = {
+    ".rs", ".py", ".md", ".txt", ".json", ".toml", ".ps1", ".bat", ".cmd",
+    ".cpp", ".h", ".hpp", ".c", ".hlsl", ".cs", ".png", ".jpg", ".jpeg",
+    ".wav", ".ini", ".cfg", ".yaml", ".yml",
+}
+EVIDENCE_EXCLUDE_PARTS = {"Saved", "Intermediate", "Binaries", "Content", ".git", "DerivedDataCache"}
+
+
+def measure(path: Path) -> tuple[int, float]:
+    """(size_bytes, latest_mtime) without descending into links."""
+    total = 0
+    latest = 0.0
+    for root, dirs, files in os.walk(path, followlinks=False):
+        dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
+        for name in files:
+            try:
+                st = os.stat(os.path.join(root, name))
+            except OSError:
+                continue
+            total += st.st_size
+            latest = max(latest, st.st_mtime)
+    return total, latest
+
+
+def strip_links(path: Path) -> int:
+    """Remove symlink/junction entries inside path (bottom-up).
+
+    Junction targets (repo crates/, target/, ue/Content) must survive when a
+    staging tree is deleted, and neither shutil.rmtree nor git worktree
+    remove is trusted around junctions. os.rmdir on a junction removes the
+    junction itself; os.unlink handles file links.
+    """
+    removed = 0
+    for root, dirs, files in os.walk(path, topdown=False, followlinks=False):
+        for name in files:
+            p = Path(root) / name
+            if p.is_symlink():
+                p.unlink()
+                removed += 1
+        for name in dirs:
+            p = Path(root) / name
+            if p.is_symlink():
+                try:
+                    p.rmdir()
+                except OSError:
+                    p.unlink()
+                removed += 1
+    return removed
+
+
+def backup_worktree(wt_path: Path, dest: Path) -> None:
+    """Preserve tracked diff + untracked (non-ignored) files before removal."""
+    dest.mkdir(parents=True, exist_ok=True)
+    patch = subprocess.run(
+        ["git", "-C", str(wt_path), "diff", "HEAD", "--binary"],
+        capture_output=True, check=False,
+    ).stdout
+    (dest / "tracked.patch").write_bytes(patch)
+    status = git("status", "--porcelain", cwd=wt_path)
+    (dest / "status.txt").write_text(status, encoding="utf-8")
+    untracked = subprocess.run(
+        ["git", "-C", str(wt_path), "ls-files", "-z", "--others", "--exclude-standard"],
+        capture_output=True, check=False,
+    ).stdout.decode("utf-8", "surrogateescape").split("\0")
+    skipped = []
+    copied = 0
+    for rel in untracked:
+        if not rel:
+            continue
+        src = wt_path / rel
+        if Path(rel).suffix.lower() not in UNTRACKED_KEEP_EXTS:
+            skipped.append(rel + " (generated/binary ext)")
+            continue
+        try:
+            if src.is_symlink() or src.stat().st_size > 200_000_000:
+                skipped.append(rel)
+                continue
+        except OSError:
+            skipped.append(rel)
+            continue
+        target = dest / "untracked" / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, target)
+        copied += 1
+    (dest / "untracked-skipped.txt").write_text("\n".join(skipped), encoding="utf-8")
+    print(f"  backed up {wt_path.name}: patch={len(patch)}B untracked_copied={copied} skipped={len(skipped)}")
+
+
+def copy_evidence(top: Path, dest_base: Path) -> int:
+    """Copy small evidence files (shots/logs) out of a tree about to be deleted."""
+    copied_bytes = 0
+    dest = dest_base / top.name
+    for root, dirs, files in os.walk(top, followlinks=False):
+        dirs[:] = [
+            d for d in dirs
+            if not os.path.islink(os.path.join(root, d)) and d not in EVIDENCE_EXCLUDE_PARTS
+        ]
+        for name in files:
+            if Path(name).suffix.lower() not in EVIDENCE_EXTS:
+                continue
+            src = Path(root) / name
+            try:
+                if src.stat().st_size > 20_000_000:
+                    continue
+            except OSError:
+                continue
+            if copied_bytes > 200_000_000:  # per-tree evidence cap
+                return copied_bytes
+            target = dest / src.relative_to(top)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, target)
+            copied_bytes += src.stat().st_size
+    return copied_bytes
+
+
+def cmd_prune_build(args) -> int:
+    build = REPO / "build"
+    manifest_dir = build / "retention-manifests"
+    today = datetime.date.today().isoformat()
+    wts = worktrees()
+    wt_by_top: dict[str, list[dict]] = {}
+    for w in wts:
+        p = Path(w["path"])
+        if p.resolve() == REPO:
+            continue
+        try:
+            rel = p.relative_to(build)
+        except ValueError:
+            continue
+        entry = dict(w)
+        entry["rel_to_build"] = rel.as_posix()
+        wt_by_top.setdefault(rel.parts[0], []).append(entry)
+
+    plan = []  # (action, top_path, size, detail)
+    for top in sorted(build.iterdir(), key=lambda p: p.name.lower()):
+        if not top.is_dir() or top.is_symlink():
+            plan.append(("KEEP", top, top.stat().st_size if top.exists() else 0, "file"))
+            continue
+        size, latest = measure(top)
+        day = datetime.datetime.fromtimestamp(latest).date().isoformat() if latest else ""
+        top_wts = wt_by_top.get(top.name, [])
+        if top.name in KEEP_BUILD_TOPS or is_kept(top):
+            plan.append(("KEEP", top, size, "pinned"))
+        elif any(w.get("branch") for w in top_wts):
+            plan.append(("KEEP", top, size, f"branch worktree {[w.get('branch') for w in top_wts]}"))
+        elif top_wts:
+            desc = ";".join(
+                f"{w['rel_to_build']} dirty={w['tracked_dirty']} head={w.get('head')}" for w in top_wts
+            )
+            plan.append(("DELETE-WT", top, size, desc))
+        elif size < 5_000_000:
+            plan.append(("KEEP", top, size, "tiny"))
+        elif day >= today and size < 500_000_000:
+            plan.append(("KEEP", top, size, f"today {day} small"))
+        else:
+            plan.append(("DELETE-PLAIN", top, size, f"latest {day}"))
+
+    total = sum(s for _, _, s, _ in plan)
+    deleted = sum(s for a, _, s, _ in plan if a.startswith("DELETE"))
+    print(f"build total={total/1e9:.2f} GB; would delete={deleted/1e9:.2f} GB; retained={(total-deleted)/1e9:.2f} GB")
+    for action, top, size, detail in sorted(plan, key=lambda r: -r[2]):
+        print(f"{action:13s} {size/1e9:7.2f} GB  {top.name}  {detail[:100]}", flush=True)
+    if not args.apply:
+        print("(dry-run; pass --apply)")
+        return 0
+
+    failures: list[str] = []
+    prune_manifests = manifest_dir / "build-prune-20261213"
+    prune_manifests.mkdir(parents=True, exist_ok=True)
+    for action, top, size, detail in plan:
+        if action == "KEEP":
+            continue
+        print(f"{action} {top} ({size/1e9:.2f} GB)", flush=True)
+        if action == "DELETE-WT":
+            for w in wt_by_top.get(top.name, []):
+                wt_path = Path(w["path"])
+                backup_worktree(
+                    wt_path,
+                    manifest_dir / "wt-backup-20261213" / w["rel_to_build"].replace("/", "__"),
+                )
+                strip_links(wt_path)
+                out = subprocess.run(
+                    ["git", "worktree", "remove", "--force", str(wt_path)],
+                    cwd=str(REPO), capture_output=True, text=True, check=False,
+                )
+                if out.returncode != 0:
+                    print(f"  worktree remove failed ({out.returncode}): {out.stderr.strip()[:200]}", file=sys.stderr)
+            if not top.exists():
+                continue
+            # Remainder (e.g. sibling staging beside a */source worktree): plain-delete below.
+        # Plain staging (or worktree remainder): manifest + evidence, strip links, delete.
+        (prune_manifests / f"{top.name}.json").write_text(
+            json.dumps(manifest_for(top), indent=1), encoding="utf-8"
+        )
+        ev = copy_evidence(top, manifest_dir / "evidence-20261213")
+        if ev:
+            print(f"  evidence preserved: {ev/1e6:.0f} MB")
+        strip_links(top)
+        rmtree_force(top, failures)
+        if top.exists():
+            failures.append(str(top))
+    if failures:
+        print(f"failures ({len(failures)}):", file=sys.stderr)
+        for f in failures[:20]:
+            print(f"  {f}", file=sys.stderr)
+        return 2
+    return 0
+
+
 def cmd_prune_dist(args) -> int:
     manifest_dir = REPO / "build" / "retention-manifests"
     candidates = [d for d in dist_dirs(measure=False) if d["class"] == "DELETE-CANDIDATE"]
@@ -212,7 +442,7 @@ def main() -> int:
     p_inv.add_argument("--out", default=None)
     p_inv.set_defaults(fn=cmd_inventory)
 
-    for name, fn in (("prune-dist", cmd_prune_dist), ("prune-worktrees", cmd_prune_worktrees)):
+    for name, fn in (("prune-dist", cmd_prune_dist), ("prune-worktrees", cmd_prune_worktrees), ("prune-build", cmd_prune_build)):
         p = sub.add_parser(name)
         p.add_argument("--apply", action="store_true", help="actually delete (default: dry-run)")
         p.set_defaults(fn=fn)
