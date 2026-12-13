@@ -5,7 +5,7 @@ same GLB slot is also used on the dashboard, so assign only by mesh name.
 """
 FOLDER = "/Game/Spike/CarEffects"
 
-# Linear colours. The DRL is small and self-lit; the rest is lit by the
+# Linear colours. The projector can be driven for night scenes; the other surfaces are lit by the
 # world, with a bounded bounce term inside the deep undercut of the hood.
 # base, metallic, roughness, specular, minimum emission, optional tint opacity
 FINISHES = {
@@ -56,7 +56,21 @@ def build_optical_finishes(u):
         for v, port, y in ((metal, prop.MP_METALLIC, -190), (rough, prop.MP_ROUGHNESS, -95),
                            (spec, prop.MP_SPECULAR, 0)):
             assert mel.connect_material_property(number(v, y), "", port)
-        if energy:
+        if energy and label in ("Emitter", "Amber"):
+            # Both shipped race environments are daylight (clear/light rain).
+            # The emitter stays modelled and reflective, but does not glow.
+            # Keep a gain input ready for a future night-lighting condition.
+            output = expr(u.MaterialExpressionVectorParameter, -520, 120)
+            output.set_editor_property("parameter_name", "OpticRadiance")
+            output.set_editor_property("default_value", u.LinearColor(*energy, 1.))
+            power = expr(u.MaterialExpressionScalarParameter, -520, 220)
+            power.set_editor_property("parameter_name", "HeadlampPower")
+            power.set_editor_property("default_value", 0.0)
+            radiance = expr(u.MaterialExpressionMultiply, -225, 120)
+            assert mel.connect_material_expressions(output, "RGB", radiance, "A")
+            assert mel.connect_material_expressions(power, "", radiance, "B")
+            assert mel.connect_material_property(radiance, "", prop.MP_EMISSIVE_COLOR)
+        elif energy:
             color("OpticRadiance", energy, prop.MP_EMISSIVE_COLOR, 120)
         if opacity:
             # One curled surface per cover. Preserve transmission head on;
