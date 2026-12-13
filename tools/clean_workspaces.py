@@ -153,22 +153,43 @@ def cmd_inventory(args) -> int:
     return 0
 
 
+def rmtree_force(path: Path, failures: list[str]) -> None:
+    """Windows-friendly rmtree: clear read-only flags and never abort midway."""
+    import stat
+
+    def onerror(func, p, exc_info):
+        try:
+            os.chmod(p, stat.S_IWRITE | stat.S_IREAD)
+            func(p)
+        except OSError:
+            failures.append(str(p))
+
+    shutil.rmtree(path, onerror=onerror)
+
+
 def cmd_prune_dist(args) -> int:
     manifest_dir = REPO / "build" / "retention-manifests"
     candidates = [d for d in dist_dirs(measure=False) if d["class"] == "DELETE-CANDIDATE"]
-    total = 0
+    failures: list[str] = []
+    deleted = 0
     for entry in candidates:
         path = Path(entry["path"])
-        total += 1
-        print(("DELETE " if args.apply else "WOULD-DELETE ") + str(path))
+        print(("DELETE " if args.apply else "WOULD-DELETE ") + str(path), flush=True)
         if args.apply:
             manifest_dir.mkdir(parents=True, exist_ok=True)
             (manifest_dir / f"{path.name}.json").write_text(
                 json.dumps(manifest_for(path), indent=1), encoding="utf-8"
             )
-            shutil.rmtree(path)
-    print(f"{'deleted' if args.apply else 'would delete'} {total} dist dirs"
+            rmtree_force(path, failures)
+            if not path.exists():
+                deleted += 1
+    print(f"{'deleted' if args.apply else 'would delete'} {deleted}/{len(candidates)} dist dirs"
           + ("" if args.apply else " (dry-run; pass --apply)"))
+    if failures:
+        print(f"failures ({len(failures)} files):", file=sys.stderr)
+        for failure in failures[:20]:
+            print(f"  {failure}", file=sys.stderr)
+        return 2
     return 0
 
 
