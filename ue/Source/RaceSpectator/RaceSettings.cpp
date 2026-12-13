@@ -1,4 +1,5 @@
 #include "RaceSettings.h"
+#include "RaceAudio.h"
 
 #include "Brushes/SlateColorBrush.h"
 #include "Framework/Application/SlateApplication.h"
@@ -70,7 +71,7 @@ void SRaceSettings::Construct(const FArguments&,FRaceSettingsActions InActions)
     }
     for(int32 I=0;I<5;++I)
     {
-        const float Max=I==4?1.f:1.5f;
+        const float Max=I==4?1.f:FRaceAudio::MaxUserVolume;
         SAssignNew(Slider[I],SSlider).StepSize(.01f/Max).MouseUsesStep(true)
             .SliderBarColor(FLinearColor(.42f,.51f,.60f))
             .SliderHandleColor(Lime).Value_Lambda([this,I,Max](){return Actions.Volume(I)/Max;})
@@ -162,7 +163,7 @@ bool SRaceSettings::RunWriteCheck()
     bOK=Click(Resolution[3].ToSharedRef(),.5f) && Actions.Resolution()==3 && bOK;
     bOK=Click(Resolution[1].ToSharedRef(),.5f) && Actions.Resolution()==1 && Click(Window[0].ToSharedRef(),.5f) && Actions.Window()==0 && bOK;
     for(int32 I=0;I<3;++I) if(Actions.Enabled(I)) bOK=Click(Switch[I].ToSharedRef(),.5f) && bOK;
-    for(int32 I=0;I<4;++I) bOK=Click(Slider[I].ToSharedRef(),float(I+1)*.20f) && bOK;
+    for(int32 I=0;I<4;++I) bOK=Click(Slider[I].ToSharedRef(),I==3?1.f:.45f+float(I)*.15f) && bOK;
     Actions.Flush();
     return bOK;
 }

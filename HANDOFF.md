@@ -1,5 +1,10 @@
 # HANDOFF.md — 現在状態
 
+## 2026-12-13 desktop integration
+
+The canonical desktop package at 8d6f187b did not include the broadcast intro or the staged/brisk pit work from 9083c06a. This integration preserves the already-deployed GT3 braking changes and restores the pit approach, crew readiness/work and release changes, plus 0-200% on each audio bus. Before repointing the desktop shortcut, compare its current SOURCE_COMMIT.txt against the candidate with git merge-base --is-ancestor and integrate both lines of work if needed. Never point the shortcut at a different branch's successful build without that check. Qualify the actual Windows package, including crew in frame before a stop and settings after relaunch.
+
+
 ## 現在状態（2026-12-13/監査対応中）
 
 - 実デスクトップの現行ショートカット先は `dist/RaceSpectator`（正規ビルド出力、2026-12-13に切替済み）。ロールバック世代は `dist/RaceSpectator-unified-dust-1213` と `dist/RaceSpectator-dust-venue-1213`。保持規則とピン留めは [docs/retention.md](docs/retention.md) と `tools/clean_workspaces.py` が正本。

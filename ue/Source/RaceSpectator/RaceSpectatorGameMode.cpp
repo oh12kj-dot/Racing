@@ -619,7 +619,7 @@ void ARaceSpectatorGameMode::TickSettingsTest(double MenuAge)
         RaceAudio.IsMuted() && !RaceAudio.IsRadioEnabled() && !RaceAudio.IsCommentaryEnabled();
     for(int32 I=0;I<4;++I)
     {
-        const float Expected=.30f*float(I+1);
+        const float Expected=I==3?FRaceAudio::MaxUserVolume:FRaceAudio::MaxUserVolume*(.45f+float(I)*.15f);
         bPass &= FMath::IsNearlyEqual(RaceAudio.GetVolume(static_cast<ERaceAudioBus>(I)),Expected,.075f);
     }
     const FString Report=FString::Printf(TEXT("settings=%s\n"),bPass?TEXT("pass"):TEXT("fail"))+SettingsReport();

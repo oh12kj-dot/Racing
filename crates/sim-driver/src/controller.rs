@@ -221,6 +221,7 @@ pub struct Controller {
     /// Overtaking v3 A1 (`docs/overtaking-v3-step4.md`): the tyre-saving level 0..1 of this tick
     /// (tyre management times how hot the tyres run). 0 is bitwise the previous controller.
     tyre_save: f64,
+    trail_braking_lead: bool,
     // --- 車両定数（`new` で `VehicleParams` から写す）---
     wheelbase: f64,
     max_steer_angle: f64,
@@ -286,6 +287,12 @@ impl Controller {
         let precision = model.precision().clamp(0.0, 1.0);
         Controller {
             tyre_save: 0.0,
+            // Only the five calibrated spectator profiles. Keep prototype and
+            // legacy replay inputs on their original steering law.
+            trail_braking_lead: matches!(
+                params.name.as_str(),
+                "GT Crest" | "GT Flare" | "GT Ridge" | "GT Mesa" | "GT Ion"
+            ),
             wheelbase: params.dimensions.wheelbase,
             max_steer_angle: params.steering.max_steer_angle,
             gear_ratios: params.drivetrain.gear_ratios.clone(),
@@ -425,7 +432,12 @@ impl Controller {
         // 注入していた（リミットサイクルのポンプ）。閾値より十分上では従来と漸近同一。
         let beta = stabilise.sideslip;
         let beta_lim = BETA_LIMIT_RAD * lerp(0.8, 1.2, self.cornering_skill);
-        let beta_lead = beta + COUNTERSTEER_LEAD_TAU * r_err;
+        let lead = if self.trail_braking_lead {
+            braking_slip_lead(beta, r_err, stabilise.speed, self.prev_brake)
+        } else {
+            0.0
+        };
+        let beta_lead = beta + (COUNTERSTEER_LEAD_TAU + lead) * r_err;
         let cs_gate = smoothstep(
             beta_lim - BETA_BLEND_RAD,
             beta_lim + BETA_BLEND_RAD,
@@ -919,6 +931,16 @@ fn traction_lateral_accel(speed: f64, kappa_path: f64, yaw_rate: f64) -> f64 {
     (v * v * kappa_path.abs()).max((v * yaw_rate).abs())
 }
 
+// Under trail braking the rear can break away before steering catches up.
+// Anticipate only when slip and excess yaw are growing in the same direction.
+fn braking_slip_lead(beta: f64, yaw_error: f64, speed: f64, brake: f64) -> f64 {
+    COUNTERSTEER_LEAD_TAU
+        * smoothstep(0.10, 0.30, brake)
+        * smoothstep(0.06, 0.12, beta.abs())
+        * smoothstep(0.10, 0.30, yaw_error * beta.signum())
+        * smoothstep(crate::rejoin::REJOIN_SETTLE_SPEED_MPS, 20.0, speed)
+}
+
 fn countersteer_gain(beta: f64, beta_lead: f64, beta_lim: f64, r_err: f64, speed: f64) -> f64 {
     if beta == 0.0 {
         return K_COUNTERSTEER;
@@ -950,6 +972,20 @@ fn countersteer_gain(beta: f64, beta_lead: f64, beta_lim: f64, r_err: f64, speed
 #[cfg(test)]
 mod countersteer_tests {
     use super::*;
+
+    #[test]
+    fn braking_lead_requires_divergence_and_fades_out_at_low_speed() {
+        for sign in [-1.0, 1.0] {
+            let lead = |b, r, v, pedal| braking_slip_lead(sign * b, sign * r, v, pedal);
+            assert_eq!(lead(0.12, 0.30, 25.0, 0.30), COUNTERSTEER_LEAD_TAU);
+            assert_eq!(lead(0.12, -0.30, 25.0, 0.30), 0.0);
+            assert_eq!(lead(0.12, 0.30, 25.0, 0.0), 0.0);
+            assert_eq!(lead(0.06, 0.30, 25.0, 0.30), 0.0);
+            assert_eq!(lead(0.12, 0.30, 10.0, 0.30), 0.0);
+            let partial = lead(0.09, 0.20, 25.0, 0.20);
+            assert!(partial > 0.0 && partial < COUNTERSTEER_LEAD_TAU);
+        }
+    }
 
     #[test]
     fn high_yaw_does_not_switch_gain_at_zero_slip() {
