@@ -755,15 +755,15 @@ def rounded_loop(poly, radius=.23):
 # Normalized bumper face coordinates (cross-car u, vertical v). Not scanned CAD.
 FRONT_GRILLES = {
     "crest": [(-.528,.096),(.528,.096),(.604,.123),(.650,.199),(.662,.307),
-              (.594,.570),(.484,.754),(.331,.841),(0.,.859),(-.331,.841),
-              (-.484,.754),(-.594,.570),(-.662,.307),(-.650,.199),(-.604,.123)],
+              (.598,.602),(.494,.807),(.331,.885),(0.,.903),(-.331,.885),
+              (-.494,.807),(-.598,.602),(-.662,.307),(-.650,.199),(-.604,.123)],
     "mesa": rounded_loop([(-.47,.468),(.47,.468),(.527,.510),(.575,.674),(.540,.750),
              (-.540,.750),(-.575,.674),(-.527,.510)],.28),
-    "flare": rounded_loop([(-.515,.157),(.515,.157),(.535,.216),(.495,.386),(.398,.495),
-                             (-.398,.495),(-.495,.386),(-.535,.216)],.22),
-    "ion": rounded_loop([( .042,.196),(.462,.153),(.594,.230),(.537,.457),(.419,.532),(.055,.503)],.15),
-    "ridge": [(.034,.30),(.085,.19),(.14,.167),(.35,.176),(.45,.264),(.49,.403),(.49,.685),
-              (.443,.835),(.35,.914),(.148,.92),(.064,.872),(.034,.75)],
+    "flare": rounded_loop([(-.509,.102),(.509,.102),(.525,.211),(.490,.463),(.393,.586),
+                             (-.393,.586),(-.490,.463),(-.525,.211)],.22),
+    "ion": rounded_loop([(-.528,.115),(.528,.115),(.561,.201),(.474,.576),(-.474,.576),(-.561,.201)],.15),
+    "ridge": [(.018,.216),(.057,.087),(.124,.058),(.319,.063),(.405,.186),(.468,.388),(.468,.688),
+              (.428,.853),(.35,.957),(.137,.966),(.046,.898),(.018,.79)],
 }
 
 # Mustang's bell-shaped undergrille widens at the splitter but rises to a
@@ -774,8 +774,8 @@ FRONT_BRAKE_DUCTS = {
     "crest": [(.704,.253),(.873,.229),(.928,.324),(.894,.504),(.755,.560),(.668,.476)],
     "mesa": rounded_loop([(.586,.205),(.846,.168),(.938,.292),(.887,.475),(.652,.439)],.22),
     "flare": [(.546,.233),(.854,.201),(.943,.314),(.904,.430),(.620,.467)],
-    "ion": [(.627,.221),(.873,.202),(.949,.356),(.904,.522),(.690,.510)],
-    "ridge": [(.560,.240),(.749,.209),(.821,.257),(.793,.354),(.719,.409),(.583,.395)],
+    "ion": [(.580,.149),(.873,.123),(.961,.307),(.902,.521),(.640,.573)],
+    "ridge": [(.500,.096),(.777,.068),(.843,.141),(.802,.290),(.727,.380),(.582,.368)],
 }
 # Cross-car position (fraction of tail half-width), vertical position
 # (fraction of the local fascia height). Traced as families of shapes from
@@ -843,9 +843,9 @@ def gt3_top_ducts(exterior, nose, cowl, width):
             features.append(("bonnet_extractors",loop(nose-span*.62,sign*width*(.191 if exterior=="mesa" else .149),
                        span*(.36 if exterior=="mesa" else .285),width*(.065 if exterior=="mesa" else .062)),.078))
     for sign in (-1,1):
-        count=4 if exterior=="flare" else 3
+        count={"flare":4, "ridge":6}.get(exterior,3)
         for k in range(count):
-            pitch=.050 if exterior=="flare" else .060
+            pitch=.050 if exterior in ("flare","ridge") else .060
             features.append(("fender_vents",loop(nose-.69-pitch*k,sign*width*(.345 if exterior=="flare" else .335),
                          .028 if exterior=="flare" else .033,width*(.057 if exterior=="flare" else .044)),.039))
     return features
@@ -1148,7 +1148,11 @@ def build_grid_body(spec, variant):
     exterior_normals={}
     skin_points=[Vector(real_to_blender(*q)) for q in mesh.verts]
     skin_faces=[f[0] for f in valid_faces()]
-    for face in skin_faces:
+    # Do not blend the narrow, vertical seam walls into adjacent paint.
+    # The unfiltered skin_faces above must retain the original BVH order.
+    for face, slot, smooth in valid_faces():
+        if not smooth or slot == gt3_body.SLOT_DUCT:
+            continue
         v=[skin_points[i] for i in face]
         normal=sum(((a-v[0]).cross(b-v[0]) for a,b in zip(v[1:-1],v[2:])),Vector())
         if normal.length_squared<=1.e-15:
@@ -1167,6 +1171,10 @@ def build_grid_body(spec, variant):
         edge_field.balance()
 
     def previous_skin_normal(point):
+        if abs(point.x) <= 1.81:
+            exact = exterior_normals.get(tuple(round(c*2500.) for c in point))
+            if exact and exact.length_squared > 1e-14:
+                return exact.normalized()
         if edge_field is not None and abs(point.x)>1.88:
             total = Vector()
             for q, _, d in edge_field.find_range(point,.047):
@@ -1197,7 +1205,7 @@ def build_grid_body(spec, variant):
         # A convex opening in design space can become concave on a
         # crowned fender. Restore a convex *projected* outline before
         # half-space clipping, or a narrow band of paint seals the core.
-        if coach and direction==1 and exterior in ("flare","mesa"):
+        if coach and direction==1 and exterior in ("flare","mesa","ion","ridge"):
             xy=[xy[i] for i in convex_hull_2d([Vector(q) for q in xy])]
         if sum(a*d-c*b for (a,b),(c,d) in zip(xy,xy[1:]+xy[:1]))<0:
             xy.reverse()
@@ -1209,6 +1217,21 @@ def build_grid_body(spec, variant):
         # the opening. No sliver of painted sill through the diffuser.
         bottom = [(-.887,-.22),(.887,-.22),(.858,.112),(-.858,.112)]
         cut_fascia_duct(tail,1,-1,bottom,fill_slot=REAR_DARK_SLOT)
+    # Hit the actual stamped surface with the carbon apron return; the
+    # brake throats remain separate from the intake behind this common frame.
+    apron = {
+        "mesa": [(-.949,.035),(.949,.035),(.935,.275),(.822,.462),
+                 (.687,.470),(-.687,.470),(-.822,.462),(-.935,.275)],
+        "ion": [(-.976,.021),(.976,.021),(.964,.362),(.873,.519),
+                (.409,.621),(-.409,.621),(-.873,.519),(-.964,.362)],
+        "ridge": [(-.887,.016),(.887,.016),(.773,.266),(.666,.345),
+                  (-.666,.345),(-.773,.266)],
+    }
+    if coach and exterior in apron:
+        cut_fascia_duct(nose,1,1,apron[exterior],fill_slot=REAR_DARK_SLOT)
+    if coach and exterior == "crest":
+        cut_fascia_duct(tail,1,-1,[(-.974,-.096),(.974,-.096),(.917,.177),
+                                  (.694,.308),(-.694,.308),(-.917,.177)],fill_slot=REAR_DARK_SLOT)
     if exterior in REAR_TRIM:
         cut_fascia_duct(tail,1,-1,REAR_TRIM[exterior],fill_slot=REAR_DARK_SLOT)
     for side in (-1,1):
@@ -1216,7 +1239,7 @@ def build_grid_body(spec, variant):
         if exterior in REAR_END_VENTS:
             cut_fascia_duct(tail,side,-1,REAR_END_VENTS[exterior],finish=(.91,.021,4))
     cut_fascia_duct(tail,1,-1,REAR_MOUTH[exterior],finish=(.915,.031,4))
-    for side in ((-1,1) if exterior in ("ridge","ion") else (1,)):
+    for side in ((-1,1) if exterior=="ridge" else (1,)):
         cut_fascia_duct(nose,side,1,FRONT_GRILLES[exterior],finish=(.91,.021,4))
     gt3_optics.cut_headlamps(mesh,exterior,nose,cut_shell_aperture)
     if exterior=="mesa":
@@ -1262,6 +1285,9 @@ def build_grid_body(spec, variant):
     for axis,direction,plane,center,xy in outlets:
         edge_counts.append(cut_shell_aperture(mesh,xy,axis,direction,plane,finish=(.955,.026,4)))
     if any(c<8 for c in edge_counts):raise ValueError((exterior,edge_counts))
+    if coach:
+        import gt3_surface
+        gt3_surface.fasteners(mesh, exterior, shell_before_ports, Vector)
     mesh.faces=valid_faces()
     verts = [real_to_blender(*v) for v in mesh.verts]
     faces = [list(f[0]) for f in mesh.faces]
@@ -1375,7 +1401,12 @@ def build_grid_body(spec, variant):
         for j,k in ((0,1),(1,2),(2,3),(0,4),(4,5)):
             faces.extend((j*6+i,j*6+(i+1)%6,k*6+(i+1)%6,k*6+i) for i in range(6))
         faces.append(tuple(30+i for i in range(6)))
-        details.append(merge_parts("roof_snorkel",[(geo,faces)],"M_Carbon",(.022,.025,.029,1)))
+        # Carbon fin rises directly out of the trailing scoop; the base
+        # follows the actual backlight and rear deck, not a design plane.
+        glazing=BVHTree.FromPolygons([v.co for v in cabin.data.vertices],
+                                     [p.vertices[:] for p in cabin.data.polygons])
+        fin=gt3_surface.dorsal(X0,roof,glazing,shell_before_ports,Vector,real_to_blender)
+        details.append(merge_parts("roof_snorkel",[(geo,faces),fin],"M_Carbon",(.022,.025,.029,1)))
     wing = spec["visual"].get("rear_wing")
     if wing is not None:
         wing.update(span=style.wing_span, height_above_body=style.wing_rise)
@@ -1752,7 +1783,22 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_
     if exterior=="mesa":
         add_duct("mesa_lower_grille",MESA_LOWER_GRILLE,front_project(1),.112,8)
     for side in (-1,1):
-        add_duct("front_brake_duct",FRONT_BRAKE_DUCTS[exterior],front_project(side),.115,9)
+        brake_loop = FRONT_BRAKE_DUCTS[exterior]
+        project_brake = front_project(side)
+        if exterior in ("flare", "ion"):
+            # On dipped bonnets, shrinking in parametric space puts the
+            # cooler and louver tips through the chin. Build directly in
+            # the YZ aperture plane shared with the seal, then sample depth.
+            coords = [(z,y) for x,y,z in
+                      (body_point(nose,u,v) for u,v in brake_loop)]
+            brake_loop = [coords[i] for i in convex_hull_2d([Vector(q) for q in coords])]
+            def project_brake(z, y, d):
+                pt = shell_before_ports.ray_cast(Vector((nose+.32,-side*z,y)),
+                                                 Vector((-1,0,0)),1.)[0]
+                if pt is None:
+                    raise ValueError((exterior,"unsupported brake liner",z,y))
+                return pt.x+d, y, side*z
+        add_duct("front_brake_duct",brake_loop,project_brake,.115,9)
         if exterior in REAR_END_VENTS:
             add_duct("rear_wheel_duct",REAR_END_VENTS[exterior],rear_project(side),.125,3)
 
@@ -1765,7 +1811,7 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_
     rear_cover = ("rear_lamp_covers", "M_LampCoverRed", cover_red)
 
     outline = FRONT_GRILLES[exterior]
-    for grille_side in ((-1, 1) if exterior in ("ridge","ion") else (1,)):
+    for grille_side in ((-1, 1) if exterior=="ridge" else (1,)):
         proj = front_project(grille_side)
         # At the lip, each end of a blade disappears into its mounting
         # channel; the main portion bows forward between the two seats.
@@ -1824,7 +1870,8 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, body_
                     for piece in prism(poly,vane,-.008,.019):
                         add("grille_vanes", "M_GridVane", (0.085, 0.092, 0.098, 1.0), piece)
         else:
-            for v in ((.29,.36,.43) if variant == "flare" else (.305,.56,.765)):
+            ribs = {"flare": (.246,.421), "ridge": (.473,), "ion": (.316,)}
+            for v in ribs.get(exterior, (.305,.56,.765)):
                 poly = clip_poly(clip_poly(inner, 1, v, True), 1, v+(.044 if variant == "ridge" else .016), False)
                 if len(poly) >= 3:
                     for piece in prism(poly,vane,-.012,.014):
@@ -2269,12 +2316,12 @@ def build_vehicle(spec, warnings, variant=None):
         outline += [(nose_x - splitter_depth - style.nose_sweep, lip_width),
                     (nose_x - splitter_depth - style.nose_sweep, -lip_width)]
         lip_skin = None
-        if exterior in ("ion","mesa","ridge","flare") and spec["name"]=="GT "+exterior.capitalize():
+        if exterior in DESIGNS and spec["name"]=="GT "+exterior.capitalize():
             # Trace the actual forward quarter, not the old donor's
             # sweep. Carry the outside corner behind the arch return.
             lip_skin = Coachwork(DESIGNS[exterior],spec)
             lip_width, depth, bow = {
-                "flare": (.982,.555,.050), "ridge": (1.004,.498,.055),
+                "crest": (.993,.557,.066), "flare": (.982,.555,.050), "ridge": (1.004,.498,.055),
                 "mesa": (1.005,.561,.058), "ion": (.998,.573,.062),
             }[exterior]
             outline=[]
