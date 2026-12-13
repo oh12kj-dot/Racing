@@ -33,7 +33,7 @@
 **ユーザー依頼「1〜4」（2026-12-09）:**
 - 周回数の修正（1535f293）: スタート直後のライン通過は周回に数えない。`GRID_LINE_CROSSINGS`、UE の `RacingLaps()`。
 - 見た目（850c208e）: 24 色の塗装（`-SimAppNoLivery` で無効）、タワーの色見本、コーナーの赤白の縁石、白線、広告板。
-- ディレクター v1（080b340f）: 既定は v1、`-SimAppDirector=v0` で旧版。
+- ディレクター v1（080b340f）: v1 のみ（旧版 v0 の切り替えは 2026-12-13 に削除）。
   - 自己テストは `-SimAppDirectorTest`（6/6）。
   - 評価は `run_m4.ps1 -Director v0|v1` で行い、根拠は `director_air` の行に出る。
   - 合格基準と結果は [docs/director-v1.md](docs/director-v1.md)。A5 の v0 比較の条項はユーザー承認で削除し、全行合格。

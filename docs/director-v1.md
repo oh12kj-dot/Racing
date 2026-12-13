@@ -1,7 +1,7 @@
 # ディレクター v1 の設計契約（Opus、2026-12-09、APPROVED）
 
 PLAN Phase 9 の最初の版。UE 側だけで、sim・sim-ffi・記録形式は変えない。リプレイ挿入は対象外。
-v0 は `-SimAppDirector=v0` で残す（既定は v1）。`-SimAppNoDirector` は従来どおり。
+v0 は 2026-12-13 の整理で選択肢から外した（`-SimAppDirector=v0` は無効、v1 のみ）。`-SimAppNoDirector` は従来どおり。
 
 ## 1. ViewerInterestScore
 候補（ストーリー）は毎フレーム作り直す。ID は「種類＋車番」（Pass は抜き番号、Battle は (前, 後)、Pack は先頭）。
