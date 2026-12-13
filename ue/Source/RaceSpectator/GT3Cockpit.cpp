@@ -1212,7 +1212,17 @@ void FGT3Cockpit::Bind(UWorld* World,const TArray<TArray<TWeakObjectPtr<AActor>>
                 }
             }
             const FVector Vent=W+FVector(18.,18.-W.Y,-7.3);
-            Cabin.Duct(Vent+FVector(3.,0,0),Vent-FVector(1.9,0,0),3.51,Carbon,Metal,Black);
+            // Seat the face ahead of the sloped fairing. The old bore
+            // exposed a horizontal strip of the cowl across the outlet.
+            Cabin.Duct(Vent+FVector(3.,0,0),Vent-FVector(3.4,0,0),3.51,Carbon,Metal,Black);
+            Cabin.Tube(Vent-FVector(1.46,0,0),Vent-FVector(1.63,0,0),2.69,2.69,Black,28);
+            for(int32 V=-2;V<=2;++V)
+            {
+                const double Z=.94*V;
+                Cabin.Enclosure(Vent+FVector(-2.47,0,Z),FVector(.48,FMath::Sqrt(2.72*2.72-Z*Z),.085),
+                    .12,.035,DarkMetal,FQuat(FVector::RightVector,.22));
+            }
+            Cabin.Enclosure(Vent-FVector(2.87,0,0),FVector(.27,.61,.22),.19,.07,Coating);
         }
         else if(bFlare)
         {
