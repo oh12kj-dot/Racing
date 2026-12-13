@@ -4,6 +4,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
+#include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/FileHelper.h"
 #include "ProceduralMeshComponent.h"
@@ -95,6 +96,16 @@ void FRaceWetVisuals::Bind(AActor* Owner,const TArray<TArray<TWeakObjectPtr<AAct
     if(!Owner) return;
     auto* Soft=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_RaceSoftPuff.M_RaceSoftPuff"));
     if(!Soft) return; // a package without the optional visual layer still races in rain
+    // AGameModeBase derives from AInfo and is hidden in game. Registering
+    // geometry on it silently culls every primitive regardless of component visibility.
+    UWorld* World=Owner->GetWorld();
+    if(!World) return;
+    FActorSpawnParameters Spawn;
+    Spawn.ObjectFlags|=RF_Transient;
+    auto* RenderActor=World->SpawnActor<AActor>(AActor::StaticClass(),FTransform::Identity,Spawn);
+    if(!RenderActor) return;
+    RenderActor->SetActorHiddenInGame(false);
+    Owner=RenderActor;
     Spray=Create(Owner,TEXT("RoadSpray"),Soft,SprayLimit,1);
     auto* AirM=UMaterialInstanceDynamic::Create(Soft,Owner);
     AirM->SetScalarParameterValue(TEXT("GlassBead"),3.f);
