@@ -919,13 +919,19 @@ impl Planner {
                     // それ以外: 保持する（オフセット p.target を保持）。
                 }
                 Some(LateralPath::Offset(p))
-                    if self.owner == PathOwner::SideClearance
+                    if (self.owner == PathOwner::SideClearance
                         && ((target_offset - p.target).abs() > SIDE_RETARGET_EPS_M
-                            || self.target_owner != PathOwner::SideClearance) =>
+                            || self.target_owner != PathOwner::SideClearance))
+                        || (self.owner == PathOwner::Scenario
+                            && p.target == 0.0
+                            && self.target_owner == PathOwner::SideClearance
+                            && target_offset.abs() > SIDE_RETARGET_EPS_M
+                            && (target_offset - p.dt(track, s)) * target_offset.signum()
+                                > SIDE_RETARGET_EPS_M) =>
                 {
-                    // Amendment 5 §3: a side-clearance transition follows its clamp. It
-                    // restarts from the realised offset (position continuous) to the new
-                    // request, under the new request's owner.
+                    // A side-clearance transition follows its clamp. A new clamp can also
+                    // interrupt a return to the racing line when more lateral room is needed.
+                    // Restart from the realised offset to keep the planned position continuous.
                     self.lateral = Some(LateralPath::Offset(start_offset_path(
                         s,
                         p.dt(track, s),
@@ -1604,6 +1610,35 @@ mod interaction_law_tests {
             (o, p2.target, p2.start_s),
             (PathOwner::SideClearance, -2.6, S + 10.0)
         );
+    }
+
+    #[test]
+    fn side_clearance_interrupts_a_scenario_return_when_more_room_is_needed() {
+        let fx = fx();
+        for direction in [-1.0, 1.0] {
+            let mut pl = Planner::new();
+            let (_, outbound) =
+                step(&fx, &mut pl, S, PathOwner::SideClearance, direction).unwrap();
+            let return_s = S + outbound.l_trans;
+            let (owner, returning) = step(&fx, &mut pl, return_s, PathOwner::Scenario, 0.0).unwrap();
+            assert_eq!((owner, returning.target), (PathOwner::Scenario, 0.0));
+
+            let s = return_s + 5.0;
+            assert!(!returning.is_complete(&fx.track, s));
+            let realised = returning.dt(&fx.track, s);
+            let (owner, held) =
+                step(&fx, &mut pl, s, PathOwner::SideClearance, direction).unwrap();
+            assert_eq!((owner, held), (PathOwner::Scenario, returning));
+
+            let request = 1.76 * direction;
+            let (owner, revised) =
+                step(&fx, &mut pl, s, PathOwner::SideClearance, request).unwrap();
+            assert_eq!(
+                (owner, revised.target, revised.start_s),
+                (PathOwner::SideClearance, request, s)
+            );
+            assert!((revised.start_offset - realised).abs() < 1e-9);
+        }
     }
 
     /// T3 (negative): Engagement, BlueFlag and Scenario transitions still ignore a changed
