@@ -7,6 +7,8 @@
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/FileHelper.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "ProceduralMeshComponent.h"
 #include "StaticMeshResources.h"
 
@@ -47,12 +49,10 @@ namespace
     {
         TArray<FVector> V;
         TArray<FLinearColor> C;
-        TArray<FVector2D> UV;
         int32 Count=0;
-        FCards(int32 Size,const FVector& Empty,bool bCustomUV=false)
+        FCards(int32 Size,const FVector& Empty)
         {
             V.Init(Empty,Size*4); C.Init(FLinearColor::Transparent,Size*4);
-            if(bCustomUV) for(int32 I=0;I<Size;++I) UV.Append({{0.,0.},{1.,0.},{0.,1.},{1.,1.}});
         }
         void Quad(const FVector& A,const FVector& B,const FVector& D,const FVector& E,
             const FLinearColor& Color)
@@ -62,36 +62,18 @@ namespace
             V[I]=A; V[I+1]=B; V[I+2]=D; V[I+3]=E;
             C[I]=C[I+1]=C[I+2]=C[I+3]=Color;
         }
-        void Span(const FVector& A,const FVector& B,const FVector& D,const FVector& E,
-            FLinearColor Young,FLinearColor Old,double YoungU,double OldU)
-        {
-            if(Count*4>=V.Num() || UV.Num()!=V.Num()) return;
-            const int32 I=4*Count;
-            Quad(A,B,D,E,Young);
-            C[I+1]=C[I+3]=Old;
-            // V traverses the feathered cross-section. U is continuous across
-            // spans, never a reset to one full round smoke texture per span.
-            UV[I]={YoungU,0.}; UV[I+1]={OldU,0.};
-            UV[I+2]={YoungU,1.}; UV[I+3]={OldU,1.};
-        }
         void Draw(UProceduralMeshComponent* M) const
         {
             if(!M) return;
-            if(Count) M->UpdateMeshSection_LinearColor(0,V,{},UV,C,{},false);
+            if(Count) M->UpdateMeshSection_LinearColor(0,V,{}, {},C,{},false);
             M->SetVisibility(Count>0);
         }
     };
-    struct FWaterEdge
+    struct FMist
     {
-        FVector Lower=FVector::ZeroVector, Upper=FVector::ZeroVector, Hub=FVector::ZeroVector;
-        double U=.5;
-        FLinearColor Color=FLinearColor::Transparent;
-        bool bValid=false;
-    };
-    struct FWaterSpan
-    {
-        FWaterEdge Young,Old;
-        double Depth;
+        FVector Center;
+        double Radius,Height,Roll,Depth;
+        FLinearColor Color;
     };
     double Cycle(double T) { return T-FMath::FloorToDouble(T); }
     double Ease(double T) { return T*T*(3.-2.*T); }
@@ -232,10 +214,10 @@ void FRaceWetVisuals::Draw(const FSimRecording& R,int64 Frame,double Seconds,con
     }
     else if(Air.IsValid()) Air->SetVisibility(false);
 
-    FCards Fog(SprayLimit,Cam,true);
-    TArray<FWaterSpan,TInlineAllocator<120>> Spans;
-    TArray<FVector,TInlineAllocator<24>> Droplets;
-    if(R.Get(Frame).bWheelAudio)
+    FCards Fog(SprayLimit,Cam);
+    TArray<FMist,TInlineAllocator<SprayLimit>> Mist;
+    static const bool bTireSpray=!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoTireSpray"));
+    if(bTireSpray && R.Get(Frame).bWheelAudio)
     {
         struct FNear { int32 Car; double D; };
         TArray<FNear,TInlineAllocator<SimMaxCars>> Nearest;
@@ -245,93 +227,64 @@ void FRaceWetVisuals::Draw(const FSimRecording& R,int64 Frame,double Seconds,con
             if(C==CabinCar) continue;
             const FVector P=SimCoords::ToUeLocation(Now.Body[C].position);
             const double D=FVector::DistSquared(P,Cam);
-            if(D<FMath::Square(11600.) && FVector::DotProduct(P-Cam,Forward)>-800.) Nearest.Add({C,D});
+            if(D<FMath::Square(8800.) && FVector::DotProduct(P-Cam,Forward)>-650.) Nearest.Add({C,D});
         }
         Nearest.Sort([](const FNear& A,const FNear& B){return A.D<B.D;});
-        constexpr int32 Stride=2, SpansPerWheel=9, MaxCars=6;
-        static_assert(2*MaxCars*(SpansPerWheel+2)<=SprayLimit);
+        constexpr int32 Stride=2, Events=4, MaxCars=6, DropsPerEvent=3;
+        static_assert(2*MaxCars*Events*DropsPerEvent<=SprayLimit);
+        const int64 Latest=Frame-(Frame%Stride);
         for(int32 I=0;I<FMath::Min(MaxCars,Nearest.Num());++I)
         {
             const int32 Car=Nearest[I].Car;
             for(int32 W:{2,3})
-            {
-                FWaterEdge Previous;
-                for(int32 K=0;K<=SpansPerWheel;++K)
+                for(int32 K=0;K<Events;++K)
                 {
-                    const int64 J=Frame-K*Stride;
+                    const int64 J=Latest-K*Stride;
                     if(J<0) break;
                     const FSimFrame& Old=R.Get(J);
                     const uint16 Code=Old.bWheelAudio ? Old.WheelAudio[Car][W] : 0;
-                    const uint32 Material=Code&7u, Load=(Code>>3)&63u;
+                    const uint32 Surface=Code&7u, Load=(Code>>3)&63u;
                     const double Speed=Old.Status[Car].speed_mps;
-                    if(!(Speed>7.) || !Load || (Material!=1 && Material!=2 && Material!=5))
-                    {
-                        Previous.bValid=false;
-                        continue;
-                    }
-
+                    if(!(Speed>7.) || !Load || (Surface!=1 && Surface!=2 && Surface!=5)) continue;
+                    const double Age=FMath::Max(0.,Seconds-double(J)/SimFrameHz);
+                    const double Life=FMath::Min(.13,2.65/(.90*Speed));
+                    if(Age>=Life) continue;
+                    const double F=Age/Life, Strength=FMath::Clamp((Speed-7.)/43.,0.,1.);
                     const FQuat Q=SimCoords::ToUeRotation(Old.Body[Car].orientation);
                     const FVector Along=Q.GetForwardVector().GetSafeNormal2D(),Side=Q.GetRightVector().GetSafeNormal2D();
-                    const double Age=FMath::Clamp(Seconds-double(J)/SimFrameHz,0.,.32);
-                    const double Strength=FMath::Clamp((Speed-7.)/40.,0.,1.);
-                    const double Flank=W==2?-1.:1.;
-                    // Light-rain evidence has opaque water only just behind the
-                    // arches. Rapid asymmetric breakup caps the long-distance
-                    // dry-looking filament even at full straight-line speed.
-                    const double WakeLife=.17+.075*(1.-Strength);
-                    const double Remaining=1.-FMath::Clamp(Age/WakeLife,0.,1.);
                     const FVector Hub=SimCoords::ToUeLocation(Old.Wheel[Car*4+W].position);
-                    // Contact is the eligibility gate. Render origin estimates the contact height
-                    // from the recorded hub, not from the chassis or rendered shadow.
-                    const FVector Origin=Hub-FVector::UpVector*31.5-Along*25.;
-                    const FVector P=Origin+Along*(Age*Speed*12.)+Side*Flank*(6.+Age*(26.+Age*170.));
-                    const FVector V=(Cam-P).GetSafeNormal();
-                    FVector Spread=FVector::CrossProduct(Along,V).GetSafeNormal();
-                    if(Spread.IsNearlyZero()) Spread=FVector::UpVector;
-                    if(Spread.Z<0. || (FMath::Abs(Spread.Z)<.05 && FVector::DotProduct(Spread,Side)<0.))
-                        Spread=-Spread;
-                    // Real reference: strongest at the contact patch, low thin veil
-                    // that mixes while broadening across the road, not discrete clouds.
-                    const double Ripple=FMath::Sin(double(J)*.29+Car*2.49+W*1.8);
-                    const double Half=11.+Age*(81.+32.*Strength)+Ripple*3.4;
-                    const double Rise=7.+Age*(63.+30.*Strength)*(1.+.16*Ripple);
-                    FWaterEdge Next;
-                    Next.Lower=P+FVector::UpVector*Rise-Spread*Half;
-                    Next.Upper=P+FVector::UpVector*Rise+Spread*Half;
-                    Next.Lower.Z=FMath::Max(Next.Lower.Z,Origin.Z+1.5);
-                    Next.Upper.Z=FMath::Max(Next.Upper.Z,Origin.Z+1.5);
-                    Next.Hub=Hub;
-                    Next.U=.49+.17*Age/.32+.024*Ripple;
-                    const double Range=FMath::Clamp((8400.-FVector::Dist(P,Cam))/4700.,0.,1.);
-                    const double Volume=(.075+.31*Strength)*Remaining*Remaining*(.86+.14*Ripple)*
-                        Range*FMath::Clamp(double(Load)/34.,.25,1.);
-                    Next.Color=FLinearColor(.40f,.48f,.52f,float(Volume));
-                    Next.bValid=true;
-                    // Seek, teleport/no-contact and kerb transitions never connect distant pieces.
-                    if(Previous.bValid && (Previous.Color.A>.003f || Next.Color.A>.003f) &&
-                       FVector::DistSquared(Previous.Hub,Hub)<FMath::Square(Speed*4.+75.))
-                        Spans.Add({Previous,Next,FVector::DistSquared(P,Cam)});
-                    Previous=Next;
-
-                    // Only two small individual thrown droplets near each wheel;
-                    // no coarse sprites in the trailing veil.
-                    if((K==1 || K==3) && (Previous.Color.A>.04f) && I<3)
+                    FRandomStream RNG{int32(uint32(J)*12478931u ^ uint32(Car*4+W)*2246822519u)};
+                    // Spherical/ovoid cross sections in a short 3-D cloud. Do not
+                    // draw a sheet, street decal, straight tube or bright lower spine.
+                    // This matches the irregular low water immediately behind the
+                    // arches in the real rear-quarter and side-panning shots.
+                    for(int32 N=0;N<DropsPerEvent;++N)
                     {
-                        const double Fly=Age*100.;
-                        Droplets.Add(P+Side*Flank*(11.+Fly*.29)+FVector::UpVector*(7.+Fly*.63+Ripple*3.));
+                        const double A=RNG.FRand(),B=RNG.FRand(),C=RNG.FRand(),D=RNG.FRand();
+                        const double Flank=W==2?-1.:1.;
+                        const double Behind=19.+43.*A+Age*(49.+C*35.)-Age*Speed*8.;
+                        const double Across=(2.*B-1.)*(18.+23.*F)+Flank*(9.-13.*F);
+                        const double Above=8.+16.*C+F*(9.+18.*D);
+                        const FVector P=Hub-Along*Behind+Side*Across+FVector::UpVector*(Above-31.5);
+                        const double Range=FMath::Clamp((7800.-FVector::Dist(P,Cam))/4400.,0.,1.);
+                        const double Birth=FMath::Clamp(.10+F*3.8,0.,1.);
+                        const double Volume=(.039+.089*Strength)*Range*Birth*(1.-F)*(1.-F)*
+                            (.67+.33*B)*FMath::Clamp(double(Load)/33.,.3,1.);
+                        if(Volume<.0025) continue;
+                        const double Radius=7.+13.*D+F*12.;
+                        // Cool-neutral clear-water scatter; never emissive-looking white.
+                        Mist.Add({P,Radius,Radius*(.58+.44*C),.74*(D-.5),FVector::DistSquared(P,Cam),
+                            FLinearColor(.29f,.30f,.30f,float(Volume))});
                     }
                 }
-            }
         }
     }
-    Spans.Sort([](const FWaterSpan& A,const FWaterSpan& B){return A.Depth>B.Depth;});
-    for(const auto& S:Spans)
-        Fog.Span(S.Young.Lower,S.Old.Lower,S.Young.Upper,S.Old.Upper,
-            S.Young.Color,S.Old.Color,S.Young.U,S.Old.U);
-    for(const auto& P:Droplets)
+    Mist.Sort([](const FMist& A,const FMist& B){return A.Depth>B.Depth;});
+    for(const auto& P:Mist)
     {
-        const FVector X=Right*1.5, Z=ViewUp*3.4;
-        Fog.Quad(P-X-Z,P+X-Z,P-X+Z,P+X+Z,FLinearColor(.60f,.72f,.75f,.39f));
+        const double C=FMath::Cos(P.Roll),S=FMath::Sin(P.Roll);
+        const FVector X=(Right*C+ViewUp*S)*P.Radius,Z=(ViewUp*C-Right*S)*P.Height;
+        Fog.Quad(P.Center-X-Z,P.Center+X-Z,P.Center-X+Z,P.Center+X+Z,P.Color);
     }
     Fog.Draw(Spray.Get());
     SprayPeak=FMath::Max(SprayPeak,Fog.Count);
