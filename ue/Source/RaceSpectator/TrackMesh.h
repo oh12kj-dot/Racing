@@ -56,6 +56,8 @@ struct FTrackGeometry
 {
 	double Length = 0.0;
 	double StartFinishS = 0.0;
+	/** Sector split fractions of a lap from the track definition ([0,1)); empty when unavailable. */
+	TArray<double> SectorSplits;
 	TArray<FTrackStation> Stations;
 	TArray<FVenueWall> VenueWalls;
 	TArray<FVenueSurfaceStrip> VenueSurfaces;

@@ -2,6 +2,7 @@
 #include "RaceDisplayPresets.h"
 
 #include "Brushes/SlateColorBrush.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Framework/Application/SlateApplication.h"
 #include "InputCoreTypes.h"
 #include "Styling/CoreStyle.h"
@@ -10,6 +11,7 @@
 #include "Widgets/Input/SSlider.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/SLeafWidget.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Text/STextBlock.h"
@@ -37,8 +39,8 @@ namespace
 	const FLinearColor FocusColor(1.f, 0.82f, 0.15f, 1.f);
 	const FLinearColor DimColor(0.6f, 0.6f, 0.6f, 1.f);
 
-	// Column widths (px at 1080p): pos, number, gap, interval, state, lap, km/h.
-	constexpr float ColW[] = {30.f, 43.f, 78.f, 70.f, 40.f, 31.f, 57.f};
+	// Column widths (px at 1080p): pos, number, gap, interval, state, lap, last lap, km/h.
+	constexpr float ColW[] = {30.f, 43.f, 78.f, 70.f, 40.f, 31.f, 62.f, 57.f};
 
 	// Keep keyboard input with the game after a click (the buttons are not focusable either).
 	void ReturnFocus()
@@ -48,6 +50,55 @@ namespace
 			FSlateApplication::Get().SetAllUserFocusToGameViewport();
 		}
 	}
+
+	// Track map: centreline polyline plus one dot per car, from normalized model points.
+	class SMapCanvas : public SLeafWidget
+	{
+	public:
+		explicit SMapCanvas(TSharedPtr<FHudModel> InModel) : Model(InModel) {}
+		virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D(280.f, 180.f); }
+	protected:
+		virtual int32 OnPaint(const FPaintArgs& PaintArgs, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+			FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override
+		{
+			const FVector2D Size = AllottedGeometry.GetLocalSize();
+			auto Pt = [&Size](FVector2D N) { return FVector2D(N.X * Size.X, N.Y * Size.Y); };
+			const FPaintGeometry Geom = AllottedGeometry.ToPaintGeometry();
+			if (Model.IsValid() && Model->MapLine.Num() > 2)
+			{
+				TArray<FVector2D> Line;
+				Line.Reserve(Model->MapLine.Num() + 1);
+				for (const FVector2D& P : Model->MapLine) { Line.Add(Pt(P)); }
+				const FVector2D First = Line[0];
+				Line.Add(First);
+				FSlateDrawElement::MakeLines(OutDrawElements, static_cast<uint32>(LayerId + 1), Geom, Line,
+					ESlateDrawEffect::None, FLinearColor(0.55f, 0.62f, 0.68f, 0.95f), true, 1.5f);
+			}
+			if (Model.IsValid())
+			{
+				static const float Diamond[4][2] = {{0.f,-1.f},{1.f,0.f},{0.f,1.f},{-1.f,0.f}};
+				for (int32 Car = 0; Car < Model->MapCars.Num(); ++Car)
+				{
+					const FVector2D N = Model->MapCars[Car];
+					if (N.X < 0.f || N.Y < 0.f) { continue; }
+					const bool bFocus = Car == Model->MapFocusCar;
+					const float R = bFocus ? 5.f : 3.f;
+					const FVector2D C = Pt(N);
+					TArray<FVector2D> Dot;
+					for (const float* D : Diamond) { Dot.Add(C + FVector2D(D[0] * R, D[1] * R)); }
+					const FVector2D FirstDot = Dot[0];
+					Dot.Add(FirstDot);
+					FSlateDrawElement::MakeLines(OutDrawElements, static_cast<uint32>(LayerId + 2), Geom, Dot,
+						ESlateDrawEffect::None,
+						bFocus ? FLinearColor(1.f, 0.82f, 0.15f, 1.f) : FLinearColor(0.92f, 0.92f, 0.92f, 0.75f),
+						true, bFocus ? 2.5f : 1.5f);
+				}
+			}
+			return LayerId + 3;
+		}
+	private:
+		TSharedPtr<FHudModel> Model;
+	};
 }
 
 void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel, TSharedRef<FHudActions> InActions)
@@ -58,18 +109,93 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
 	ChildSlot
 	[
 		SNew(SOverlay)
-        .Visibility_Lambda([M=Model]() { return !M->bShowRaceHud && !M->bShowBoard ? EVisibility::Collapsed : M->bCockpitMouseCaptured ? EVisibility::HitTestInvisible : EVisibility::SelfHitTestInvisible; })
+        .Visibility_Lambda([M=Model]() { return !M->bShowRaceHud && !M->bShowBoard ? EVisibility::Collapsed : (M->bCockpitMouseCaptured || M->bFreeLookCaptured) ? EVisibility::HitTestInvisible : EVisibility::SelfHitTestInvisible; })
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(24.f, 24.f)
 		[
-			SNew(SBox)
-			.Visibility_Lambda([M=Model]() { return M->bShowBoard ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })
-			[MakeTower()]
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SBox)
+				.Visibility_Lambda([M=Model]() { return M->bShowBoard ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })
+				[MakeTower()]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)
+			[
+				SNew(SBox)
+				.Visibility_Lambda([M=Model]() { return M->bShowBoard && M->bPanelVisible ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; })
+				[MakeCarPanel()]
+			]
 		]
         + SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(0.f,55.f,24.f,0.f)
         [
             SNew(SBorder).BorderImage(&PanelBrush()).Padding(FMargin(12.f,6.f))
             .Visibility_Lambda([M=Model](){return M->bShowRaceHud && M->bLightRain ? EVisibility::HitTestInvisible : EVisibility::Collapsed;})
             [SNew(STextBlock).Font(Font(13,true)).ColorAndOpacity(FLinearColor(.65f,.82f,.97f)).Text(FText::FromString(TEXT("LIGHT RAIN  /  WET TYRES")))]
+        ]
+        // Track map (top-right, below the rain badge): tied to the board toggle.
+        + SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(0.f, 95.f, 24.f, 0.f)
+        [
+            SNew(SBorder).BorderImage(&PanelBrush()).Padding(FMargin(8.f, 6.f))
+            .Visibility_Lambda([M=Model]() { return M->bShowBoard && M->bMapVisible ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+            [
+                SNew(SVerticalBox)
+                + SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 4.f)
+                [
+                    SNew(STextBlock).Font(Font(11, true)).ColorAndOpacity(DimColor)
+                    .Text(FText::FromString(TEXT("TRACK MAP")))
+                ]
+                + SVerticalBox::Slot().AutoHeight()
+                [
+                    SNew(SBox).WidthOverride(280.f).HeightOverride(180.f)
+                    [
+                        MakeShared<SMapCanvas>(Model)
+                    ]
+                ]
+            ]
+        ]
+        // Picture-in-picture onboard (right edge, under the map; key P toggles).
+        + SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top)
+            .Padding(TAttribute<FMargin>::CreateLambda([M=Model]() { return FMargin(0.f, (M->bShowBoard && M->bMapVisible) ? 330.f : 95.f, 24.f, 0.f); }))
+        [
+            SNew(SBorder).BorderImage(&PanelBrush()).Padding(FMargin(6.f, 6.f))
+            .Visibility_Lambda([M=Model]() { return M->bPipVisible ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+            [
+                SNew(SVerticalBox)
+                + SVerticalBox::Slot().AutoHeight()
+                [
+                    SNew(SBox).WidthOverride(288.f).HeightOverride(162.f)
+                    [
+                        SNew(SImage)
+                        .Image_Lambda([this, M=Model]() -> const FSlateBrush*
+                        {
+                            if (PipBrushTarget != M->PipTarget)
+                            {
+                                PipBrushTarget = M->PipTarget;
+                                PipBrush.SetResourceObject(M->PipTarget.Get());
+                                PipBrush.SetImageSize(FVector2D(288.f, 162.f));
+                            }
+                            return &PipBrush;
+                        })
+                    ]
+                ]
+                + SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f).HAlign(HAlign_Center)
+                [
+                    SNew(STextBlock).Font(Font(11, true)).ColorAndOpacity(TextColor)
+                    .Text_Lambda([M=Model]() { return FText::FromString(M->PipCar >= 0
+                        ? FString::Printf(TEXT("ONBOARD  #%d"), M->PipCar + 1) : FString()); })
+                ]
+            ]
+        ]
+        // Incident ticker: just above the playback bar, centred.
+        + SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Bottom)
+            .Padding(TAttribute<FMargin>::CreateLambda([M=Model]() { return FMargin(0.f, 0.f, 0.f, M->bShowControls ? 126.f : 34.f); }))
+        [
+            SNew(SBorder).BorderImage(&PanelBrush()).Padding(FMargin(12.f, 5.f))
+            .Visibility_Lambda([M=Model]() { return M->bShowRaceHud && !M->TickerText.IsEmpty() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+            [
+                SNew(STextBlock).Font(Font(13, true)).ColorAndOpacity(FLinearColor(1.f, 0.75f, 0.35f))
+                .Text_Lambda([M=Model]() { return FText::FromString(M->TickerText); })
+            ]
         ]
         + SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(0.f, 28.f)
 		[
@@ -141,10 +267,12 @@ void SRaceHud::Construct(const FArguments& InArgs, TSharedRef<FHudModel> InModel
         [
             SNew(SBorder)
             .BorderImage(&PanelBrush()).Padding(FMargin(10.f,4.f))
-            .Visibility_Lambda([M=Model]() { return M->bShowRaceHud && M->bCockpitLook ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+            .Visibility_Lambda([M=Model]() { return M->bShowRaceHud && (M->bCockpitLook || M->bFreeCam) ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
             [
                 SNew(STextBlock).Font(Font(11)).ColorAndOpacity(TextColor)
-                .Text_Lambda([M=Model]() { return FText::FromString(M->bCockpitMouseCaptured
+                .Text_Lambda([M=Model]() { return FText::FromString(M->bFreeCam
+                    ? TEXT("自由カメラ [X]  WASD/QE：移動  マウス：視点  Shift：加速  Esc/X：戻す")
+                    : M->bCockpitMouseCaptured
                     ? TEXT("マウス：見回す  Tab：HUD  Esc：カーソル  R：視点リセット") : TEXT("Tab：HUD／マウス操作  R：視点リセット")); })
             ]
         ]
@@ -186,7 +314,7 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 				SNew(STextBlock).Font(Font(Size)).Text(Text).ColorAndOpacity(Color)
 			];
 	};
-	auto Titles = [&Cell](const TCHAR* A, const TCHAR* B, const TCHAR* C, const TCHAR* D, const TCHAR* E, const TCHAR* F, const TCHAR* G)
+	auto Titles = [&Cell](const TCHAR* A, const TCHAR* B, const TCHAR* C, const TCHAR* D, const TCHAR* E, const TCHAR* F, const TCHAR* G, const TCHAR* H)
 	{
 		const FSlateColor Dim(DimColor);
 		return SNew(SHorizontalBox)
@@ -196,11 +324,12 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[3], FText::FromString(D), Dim, true, 9)]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(8.f, 0.f, 0.f, 0.f)[Cell(ColW[4], FText::FromString(E), Dim, false, 9)]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[5], FText::FromString(F), Dim, true, 9)]
-			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[6], FText::FromString(G), Dim, true, 9)];
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[6], FText::FromString(G), Dim, true, 9)]
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[7], FText::FromString(H), Dim, true, 9)];
 	};
 
 	TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
-	Rows->AddSlot().AutoHeight().Padding(0.f, 2.f)[Titles(TEXT("POS"), TEXT("CAR"), TEXT("GAP"), TEXT("INT"), TEXT(""), TEXT("LAP"), TEXT("km/h"))];
+	Rows->AddSlot().AutoHeight().Padding(0.f, 2.f)[Titles(TEXT("POS"), TEXT("CAR"), TEXT("GAP"), TEXT("INT"), TEXT(""), TEXT("LAP"), TEXT("LAST"), TEXT("km/h"))];
 	for (int32 I = 0; I < FHudModel::MaxRows; ++I)
 	{
 		auto Field = [M = Model, I](FString FTowerRow::* Member)
@@ -246,7 +375,8 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[3], Field(&FTowerRow::Interval), Color, true, 12)]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(8.f, 0.f, 0.f, 0.f)[Cell(ColW[4], Field(&FTowerRow::State), Color, false, 12)]
 			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[5], Field(&FTowerRow::Lap), Color, true, 12)]
-			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[6], Field(&FTowerRow::SpeedKmh), Color, true, 12)]
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[6], Field(&FTowerRow::LapTime), Color, true, 12)]
+			+ SHorizontalBox::Slot().AutoWidth()[Cell(ColW[7], Field(&FTowerRow::SpeedKmh), Color, true, 12)]
 			]
 		];
 	}
@@ -255,6 +385,87 @@ TSharedRef<SWidget> SRaceHud::MakeTower()
 		SNew(SBorder).BorderImage(&PanelBrush()).Padding(FMargin(8.f, 4.f))[Rows]
 	];
 	return Box;
+}
+
+TSharedRef<SWidget> SRaceHud::MakeCarPanel()
+{
+	const TSharedPtr<FHudModel> M = Model;
+	auto Line = [M](FString FHudModel::* Member, int32 Size, FLinearColor Color)
+	{
+		return SNew(STextBlock).Font(Font(Size)).ColorAndOpacity(Color)
+			.Text_Lambda([Ptr = M.Get(), Member]() { return FText::FromString(Ptr->*Member); });
+	};
+	auto PedalBar = [M](const TCHAR* Label, float FHudModel::* Member, FLinearColor Fill)
+	{
+		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 6.f, 0.f)
+			[
+				SNew(SBox).WidthOverride(34.f)
+				[
+					SNew(STextBlock).Font(Font(10, true)).ColorAndOpacity(DimColor).Text(FText::FromString(Label))
+				]
+			]
+			+ SHorizontalBox::Slot().AutoWidth()
+			[
+				SNew(SOverlay)
+				+ SOverlay::Slot()
+				[
+					SNew(SBox).WidthOverride(150.f).HeightOverride(8.f)
+					[
+						SNew(SImage).Image(FCoreStyle::Get().GetBrush("WhiteBrush"))
+						.ColorAndOpacity(FLinearColor(0.16f, 0.17f, 0.18f, 1.f))
+						.Visibility(EVisibility::HitTestInvisible)
+					]
+				]
+				+ SOverlay::Slot()
+				[
+					SNew(SBox).HeightOverride(8.f)
+					.WidthOverride_Lambda([Ptr = M.Get(), Member]() { return 150.f * FMath::Clamp(Ptr->*Member, 0.f, 1.f); })
+					[
+						SNew(SImage).Image(FCoreStyle::Get().GetBrush("WhiteBrush"))
+						.ColorAndOpacity(Fill)
+						.Visibility(EVisibility::HitTestInvisible)
+					]
+				]
+			];
+	};
+
+	return SNew(SBorder).BorderImage(&PanelBrush()).Padding(FMargin(10.f, 7.f))
+	[
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			Line(&FHudModel::PanelTitle, 14, FocusColor)
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 3.f, 0.f, 0.f)
+		[
+			Line(&FHudModel::PanelLapText, 13, TextColor)
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f, 0.f, 0.f)
+		[
+			Line(&FHudModel::PanelSectorText, 12, TextColor)
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f, 0.f, 0.f)
+		[
+			Line(&FHudModel::PanelTyreText, 12, TextColor)
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 2.f, 0.f, 0.f)
+		[
+			Line(&FHudModel::PanelFuelText, 12, TextColor)
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 3.f, 0.f, 0.f)
+		[
+			Line(&FHudModel::PanelTeleText, 13, TextColor)
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f)
+		[
+			PedalBar(TEXT("THR"), &FHudModel::PanelThrottle, FLinearColor(0.25f, 0.8f, 0.3f, 1.f))
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 3.f, 0.f, 0.f)
+		[
+			PedalBar(TEXT("BRK"), &FHudModel::PanelBrake, FLinearColor(0.9f, 0.2f, 0.15f, 1.f))
+		]
+	];
 }
 
 TSharedRef<SWidget> SRaceHud::MakeButton(const FString& Label, TFunction<void()> OnClick, TAttribute<FSlateColor> Color)
@@ -380,10 +591,12 @@ TSharedRef<SWidget> SRaceHud::MakeHelp()
 		{TEXT("カメラ"), nullptr},
 		{TEXT("1 2 … 数字"), TEXT("その車番を映す（2 桁は続けて押す）")},
 		{TEXT("タワーの行をクリック"), TEXT("その車を映す")},
-		{TEXT("C"), TEXT("カメラ切り替え（コース脇 → チェイス → オンボード）")},
+		{TEXT("C"), TEXT("カメラ切り替え（コース脇 → チェイス → オンボード → 空撮）")},
 		{TEXT("I"), TEXT("コクピット視点（もう一度で解除）")},
         {TEXT("右ドラッグ / R"), TEXT("コクピットで見回す / 視点を戻す")},
 		{TEXT("V"), TEXT("近接観察（選択中の車を周回、もう一度で解除）")},
+		{TEXT("X"), TEXT("自由カメラ（WASD/QE＋マウス、もう一度で解除）")},
+		{TEXT("P"), TEXT("子画面オンボードを表示 / 非表示")},
 		{TEXT("A"), TEXT("自動の TV 中継に戻す")},
 		{TEXT("再生"), nullptr},
 		{TEXT("Space"), TEXT("一時停止 / 再開")},

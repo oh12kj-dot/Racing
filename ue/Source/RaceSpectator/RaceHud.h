@@ -1,9 +1,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Styling/SlateBrush.h"
 #include "GenericPlatform/GenericWindow.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
+
+class UTextureRenderTarget2D;
 
 /** One timing-tower line, already formatted (the game mode fills it from the recorded frame). */
 struct FTowerRow
@@ -14,6 +17,7 @@ struct FTowerRow
 	FString Interval;
 	FString State; // "", "PIT", "DNF", "FIN"
 	FString Lap;
+	FString LapTime; // last completed lap ("1:23.4") or "-"
 	FString SpeedKmh;
 	int32 Car = INDEX_NONE;
 	bool bFocus = false;
@@ -57,6 +61,35 @@ struct FHudModel
 	bool bShowHelp = false; // controls panel, toggled by the HELP button or H
 	TArray<FLinearColor> CarColors; // per car id: livery body colour (tower swatch); empty = none
 
+	// Incident ticker (latest facts at the shown time, race-time based so seeks stay consistent).
+	FString TickerText;
+
+	// Focus-car panel: lap/sector times, consumables and telemetry (filled per frame).
+	bool bPanelVisible = false;
+	FString PanelTitle;
+	FString PanelLapText;
+	FString PanelSectorText;
+	FString PanelTyreText;
+	FString PanelFuelText;
+	FString PanelTeleText;
+	float PanelThrottle = 0.f;
+	float PanelBrake = 0.f;
+
+	// Track map: normalized [0,1] centreline and per-car dots (index = car id, negative = hidden).
+	bool bMapVisible = false;
+	TArray<FVector2D> MapLine;
+	TArray<FVector2D> MapCars;
+	int32 MapFocusCar = INDEX_NONE;
+
+	// Picture-in-picture onboard capture.
+	bool bPipVisible = false;
+	int32 PipCar = INDEX_NONE;
+	TWeakObjectPtr<UTextureRenderTarget2D> PipTarget;
+
+	// Free camera (key X): hint line and mouse-capture state for hit testing.
+	bool bFreeCam = false;
+	bool bFreeLookCaptured = false;
+
 	FHudModel() { Rows.SetNum(MaxRows); }
 };
 
@@ -95,8 +128,13 @@ private:
 	TSharedRef<SWidget> MakeTower();
 	TSharedRef<SWidget> MakeBar();
 	TSharedRef<SWidget> MakeHelp();
+	TSharedRef<SWidget> MakeCarPanel();
 	TSharedRef<SWidget> MakeButton(const FString& Label, TFunction<void()> OnClick, TAttribute<FSlateColor> Color);
 
 	TSharedPtr<FHudModel> Model;
 	TSharedPtr<FHudActions> Actions;
+
+	// PiP image brush, re-pointed at the capture target when the model changes it.
+	FSlateBrush PipBrush;
+	TWeakObjectPtr<UTextureRenderTarget2D> PipBrushTarget;
 };

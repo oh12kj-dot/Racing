@@ -66,6 +66,32 @@ bool FTrackGeometry::Load(const FString& Path, FString& Error)
 	}
 	Length = Root->GetNumberField(TEXT("length"));
 	Root->TryGetNumberField(TEXT("start_finish_s"), StartFinishS);
+	// Sector splits live in the track definition the simulator reads; load them
+	// best-effort for display-only sector timing (absent file = no sectors shown).
+	SectorSplits.Reset();
+	{
+		FString TrackText;
+		const FString TrackPath = FPaths::GetPath(Path) / TEXT("aoyama_ring.track.json");
+		TSharedPtr<FJsonObject> TrackRoot;
+		if (FFileHelper::LoadFileToString(TrackText, *TrackPath)
+			&& FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(TrackText), TrackRoot) && TrackRoot.IsValid())
+		{
+			// The definition nests its fields under "track" (the root only carries the schema).
+			TSharedPtr<FJsonObject> Def = TrackRoot;
+			const TSharedPtr<FJsonObject>* Nested = nullptr;
+			if (TrackRoot->TryGetObjectField(TEXT("track"), Nested) && Nested && (*Nested).IsValid()) { Def = *Nested; }
+			const TArray<TSharedPtr<FJsonValue>>* Splits = nullptr;
+			if (Def->TryGetArrayField(TEXT("sector_splits"), Splits))
+			{
+				for (const TSharedPtr<FJsonValue>& V : *Splits)
+				{
+					const double F = V->AsNumber();
+					if (F > 0.0 && F < 1.0) { SectorSplits.Add(F); }
+				}
+				SectorSplits.Sort();
+			}
+		}
+	}
 	const TArray<TSharedPtr<FJsonValue>>& Frames = Root->GetArrayField(TEXT("frames"));
 	Stations.Reset(Frames.Num());
 	for (const TSharedPtr<FJsonValue>& V : Frames)

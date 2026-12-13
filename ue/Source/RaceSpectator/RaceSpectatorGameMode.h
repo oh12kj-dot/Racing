@@ -235,6 +235,20 @@ private:
 	bool bInspect = false;
 	double InspectAngle = 0.0;
 	void KeyAuto();
+
+	// Free camera (X), PiP (P), lap/sector scan and picture updates.
+	void KeyFreeCam();
+	void ExitFreeCam();
+	void SetFreeMouseCapture(bool bCapture);
+	void LookFree(FVector2D Delta);
+	void UpdateFreeCamera(float DeltaSeconds);
+	ACineCameraActor* ActiveViewActor() const;
+	void TogglePip();
+	void UpdatePipPicture();
+	void ScanLaps();
+	float LastLapAt(int32 Car, int64 Frame) const;
+	float BestLapAt(int32 Car, int64 Frame) const;
+	float BestSectorAt(int32 Car, int64 Frame, int32 Sector) const;
 	void ToggleHelp();
 	void ToggleBoard();
 	void SetDisplayResolution(FIntPoint Size, bool bUpscale4K = false);
@@ -312,6 +326,52 @@ private:
 	uint64 BannerUntilTick = 0;
 	FString BannerText;
 	TArray<SimPassEvent> PassCache; // copy of the worker's list, oldest first
+
+	// Free camera (X): the picture poses AppCam directly, the director is only resumed on exit.
+	bool bFreeCam = false;
+	bool bFreeLookCaptured = false;
+	FVector FreeLoc = FVector::ZeroVector;
+	FRotator FreeRot = FRotator::ZeroRotator;
+	double FreeCaptureStartedAt = 0.0;
+	bool bSettingsPriorFreeCapture = false;
+	bool bReturnPromptPriorFreeCapture = false;
+
+	// Picture-in-picture: a second camera held at the subject car's onboard pose.
+	// Off by default (the extra scene capture costs ~8 ms/frame at 1080p in measured
+	// Editor runs); key P or -SimAppPip enables it.
+	bool bPipEnabled = false;
+	TWeakObjectPtr<ACineCameraActor> PipCamActor;
+	TWeakObjectPtr<class USceneCaptureComponent2D> PipCapture;
+	TWeakObjectPtr<class UTextureRenderTarget2D> PipRT;
+	int64 PipLastFrame = -1;
+	int32 PipLastCar = INDEX_NONE;
+	double HeliPhase = 0.0;
+
+	// Lap/sector facts derived from the recording (seek-safe absolute frame marks,
+	// the same shape as FlagFrame): completed-lap values and sector boundary events.
+	struct FLapMark { int64 Frame = -1; float Seconds = 0.f; };
+	struct FSectorEvent { int64 Frame = -1; int32 Completed = INDEX_NONE; float Seconds = 0.f; };
+	TArray<FLapMark> LapHist[SimMaxCars];
+	TArray<FSectorEvent> SectorEvents[SimMaxCars];
+	int64 LapScanFrame = 0;
+	float PrevLastLap[SimMaxCars] = {};
+	bool bPrevLapInit[SimMaxCars] = {};
+	TArray<double> LapSectorBounds; // absolute s of every bound incl. S/F, ascending
+	int32 LapSectorSfIdx = INDEX_NONE;
+	int32 LapSectorCount = 0;
+	double SecU[SimMaxCars] = {};
+	double SecPrevRaw[SimMaxCars] = {};
+	double SecNextBoundU[SimMaxCars] = {};
+	int32 SecNextIdx[SimMaxCars] = {};
+	int32 SecCur[SimMaxCars] = {};
+	int64 SecBoundFrame[SimMaxCars] = {};
+	bool SecInit[SimMaxCars] = {};
+	bool SecHonest[SimMaxCars] = {};
+
+	// Track map: centreline normalized to [0,1]^2 once the track is loaded.
+	TArray<FVector2D> MapLinePts;
+	double MapMinX = 0.0, MapMinZ = 0.0, MapInvX = 0.0, MapInvZ = 0.0;
+	bool bMapReady = false;
 
 	// Chequered flag, derived from the recording only (so rewinding shows the same result).
 	int64 LeaderFinishFrame = -1;

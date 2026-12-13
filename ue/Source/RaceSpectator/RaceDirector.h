@@ -2,12 +2,18 @@
 
 #include "CoreMinimal.h"
 
-/** APP1 M4 camera kinds. */
-enum class ECamKind : uint8 { Trackside, Chase, Onboard };
+/** APP1 M4 camera kinds. Heli is manual-only (the director never selects it). */
+enum class ECamKind : uint8 { Trackside, Chase, Onboard, Heli };
 
 inline const TCHAR* CamKindName(ECamKind K)
 {
-	return K == ECamKind::Trackside ? TEXT("trackside") : K == ECamKind::Chase ? TEXT("chase") : TEXT("onboard");
+	switch (K)
+	{
+	case ECamKind::Chase: return TEXT("chase");
+	case ECamKind::Onboard: return TEXT("onboard");
+	case ECamKind::Heli: return TEXT("heli");
+	default: return TEXT("trackside");
+	}
 }
 
 /** A completed pass as the director sees it (race seconds on the playback clock). */
