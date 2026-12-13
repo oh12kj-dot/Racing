@@ -99,6 +99,13 @@ if (-not (Test-Path $Dll)) {
 $UnrealPak = Join-Path $EngineDir "Engine/Binaries/Win64/UnrealPak.exe"
 & python $DistCheck package --archive (Join-Path $Archive "Windows") --unrealpak $UnrealPak
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+# Provenance stamp: every packaged archive (and its mirror) carries the source commit it was built from.
+$Commit = (& git -C $Repo rev-parse HEAD 2>$null)
+if (-not $Commit) { $Commit = "unknown" }
+$Dirty = (& git -C $Repo status --porcelain 2>$null)
+$Stamp = "$Commit"
+if ($Dirty) { $Stamp = "$Commit-dirty" }
+Set-Content -LiteralPath (Join-Path $Archive "Windows\SOURCE_COMMIT.txt") -Value $Stamp -Encoding ASCII
 # The viewer's copy (Shipping only). /MIR keeps it identical to the archive (its own Saved/ logs survive: /XD).
 if ($Config -ne "Shipping" -or $NoMirror) {
     $Exe = Join-Path $Archive "Windows\RaceSpectator.exe"
