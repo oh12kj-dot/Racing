@@ -878,6 +878,35 @@ pub mod ffi {
     pub struct SimRace {
         inner: sim_session::RaceSession,
     }
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_queue_debug(race: *const SimRace, out: *mut f64, count: usize) {
+        let world = (*race).inner.world();
+        let out = std::slice::from_raw_parts_mut(out, count);
+        for (i,row) in out.chunks_exact_mut(20).enumerate() {
+            let Some(d) = world.driver(sim_core::VehicleId(i)) else { continue; };
+            let (kind, lim, free)=d.limiter_debug();
+            let (safe,id)=d.safe_bound();
+            let fp=d.free_parts();
+            let (lm,bt)=d.lane_debug();
+            let (yt,yi)=d.start_yield_debug();
+            let path = match d.plan().offset.map(|o| o.lateral) {
+                Some(sim_driver::LateralPath::Lane(l)) if l.merge.is_none() => 1.0,
+                Some(sim_driver::LateralPath::Lane(_)) => 2.0,
+                Some(_) => 3.0,
+                None => 0.0,
+            };
+            let e=&world.vehicles()[i];
+            let w_off = sim_vehicle::WheelIndex::ALL.into_iter().filter(|&w| {
+                let (center,_)=e.vehicle.wheel_world_transform(w);
+                let contact=center-e.vehicle.state().up()*e.vehicle.params().tyre_radius(w);
+                !world.track().is_within_limits(world.track().world_to_track(contact,Some(e.coord.s)))
+            }).count();
+            row.copy_from_slice(&[f64::from(kind),lim,free,safe,id.map_or(-1.,f64::from),path,
+                fp[0],fp[1],fp[2],fp[3],fp[4],lm.map_or(-1.,|v|v.0),f64::from(bt),
+                d.gap_speeds().1,d.plan().t_target,d.plan().offset.map_or(0.,|o|o.aim_t),
+                f64::from(yt),yi.map_or(-1.,f64::from),w_off as f64,world.diagnostic_car_contact_force(sim_core::VehicleId(i)).unwrap_or(0.)]);
+       }
+    }
     #[cfg(test)]
     impl SimRace {
         pub(super) fn test_step_pool(&mut self) {

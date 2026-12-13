@@ -222,7 +222,11 @@ pub struct LanePath {
 /// the lateral margin [m].
 pub(crate) const LANE_PAIR_HALF_M: f64 = 2.117;
 pub(crate) const LANE_MARGIN_M: f64 = 0.3;
-const AOYAMA_PAIRED_TURN_EXIT_S: f64 = 280.0;
+fn paired_exit_s() -> f64 {
+    static END: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    *END.get_or_init(|| std::env::var("RACING_TEST_PAIRED_END").ok()
+        .and_then(|s|s.parse::<f64>().ok()).filter(|s|(280.0..=460.0).contains(s)).unwrap_or(280.0))
+}
 const AOYAMA_PAIRED_BLEND_M: f64 = 180.0;
 impl LanePath {
     pub(crate) fn new(
@@ -256,7 +260,7 @@ impl LanePath {
                 // grid row's own parallel lane instead of chasing an apex
                 // line shared with other cars and abruptly clamped at edges.
                 let from_start = track.signed_delta_s(0.0, s);
-                let u = ((from_start - AOYAMA_PAIRED_TURN_EXIT_S) / AOYAMA_PAIRED_BLEND_M)
+                let u = ((from_start - paired_exit_s()) / AOYAMA_PAIRED_BLEND_M)
                     .clamp(0.0, 1.0);
                 let ease = u * u * u * (10.0 - 15.0 * u + 6.0 * u * u);
                 t_lane * (1.0 - ease) + (centre(s) + d_i) * ease
@@ -275,7 +279,7 @@ impl LanePath {
         self.paired_start
             && self.merge.is_none()
             && self.x(track, s) < 600.0
-            && track.signed_delta_s(0.0, track.wrap_s(s)) < AOYAMA_PAIRED_TURN_EXIT_S
+            && track.signed_delta_s(0.0, track.wrap_s(s)) < paired_exit_s()
     }
 
     /// Distance from the lane start [m]: unwrapped over a lap with `lapped`, never negative (before
