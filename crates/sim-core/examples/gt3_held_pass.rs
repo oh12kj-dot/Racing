@@ -24,7 +24,7 @@ struct ResultRow {
     contacts: u32,
     edge: f64,
     beyond: u32,
-    held: f64,
+    boxed: f64,
     pass: Option<f64>,
     admitted: Option<f64>,
     aborted: bool,
@@ -104,6 +104,7 @@ fn trial(
     let mut minv = 100.0_f64;
     let mut min_ds = 100.0_f64;
     let mut blocked = 0;
+    let mut boxed = 0;
     let mut dec = std::collections::BTreeMap::new();
     let mut admitted = None;
     let mut last = String::new();
@@ -180,6 +181,19 @@ fn trial(
             if gap > 0. && gap < 30. && x < s0 + 550. && speed + 8. < d.gap_speeds().0 {
                 blocked += 1;
             }
+            // Also measure independently of the controller: the raw speed table
+            // has no preparation cap. Compare offsets at each car's own station.
+            let line = w.racing_line().unwrap();
+            let offset_b = b.coord.t - line.trajectory().t_at(x);
+            let offset_a = a.coord.t - line.trajectory().t_at(a.coord.s);
+            if gap > 0.
+                && gap < 30.
+                && x < s0 + 550.
+                && speed + 8. < line.speed_profile().v_at(x)
+                && (offset_a - offset_b).abs() < 2.6
+            {
+                boxed += 1;
+            }
             if switched.is_none() && (b.coord.t - a.coord.t).abs() > 2.6 {
                 switched = Some(x);
             }
@@ -226,19 +240,20 @@ fn trial(
         .iter()
         .filter(|c| w.track().signed_delta_s(c.coord.s, w.vehicles()[0].coord.s) < -5.)
         .count();
+    let boxed = boxed as f64 / 60.;
     let top = r
         .iter()
         .take(3)
         .map(|(reason, ticks)| format!("{reason}:{ticks}"))
         .collect::<Vec<_>>()
         .join(";");
-    println!("{seed},{s0},{v},{ds},{cap},{offset},{n},{:.0},{:.0},{min_ds:.1},{hits},{out},{beyond},{:.2},{minv:.1},{end:.1},{:.0},{setup:?},{aborted},{passed},{peak_brake:.3},{contacts},{impulse:.4},{edge:.4},{top}",switched.unwrap_or(-1.),pass.unwrap_or(-1.),blocked as f64/60.,admitted.unwrap_or(-1.));
+    println!("{seed},{s0},{v},{ds},{cap},{offset},{n},{:.0},{:.0},{min_ds:.1},{hits},{out},{beyond},{:.2},{minv:.1},{end:.1},{:.0},{setup:?},{aborted},{passed},{peak_brake:.3},{contacts},{impulse:.4},{edge:.4},{boxed:.2},{top}",switched.unwrap_or(-1.),pass.unwrap_or(-1.),blocked as f64/60.,admitted.unwrap_or(-1.));
     ResultRow {
         hits,
         contacts,
         edge,
         beyond,
-        held: blocked as f64 / 60.,
+        boxed,
         pass,
         admitted,
         aborted,
@@ -248,7 +263,7 @@ fn trial(
     }
 }
 fn main() {
-    println!("seed,start,v,ds,cap,q,cars,aside,pass,min_gap,hits,out,margin_lt_1,held_s,min_v,end,admit,setup,aborted,passed,peak_brake,contact_ticks240,impulse_ns,body_margin,top");
+    println!("seed,start,v,ds,cap,q,cars,aside,pass,min_gap,hits,out,margin_lt_1,held_s,min_v,end,admit,setup,aborted,passed,peak_brake,contact_ticks240,impulse_ns,body_margin,boxed_s,top");
     let args: Vec<_> = std::env::args().collect();
     if args
         .get(1)
@@ -285,7 +300,7 @@ fn main() {
                     assert_eq!((r.hits, r.beyond, r.contacts), (0, 0, 0), "{r:?}");
                     assert!(r.edge > 0., "{r:?}");
                     assert!(
-                        r.pass.is_some_and(|at| at < 750.) && r.held < 6. && r.passed > 0,
+                        r.pass.is_some_and(|at| at < 750.) && r.boxed < 6. && r.passed > 0,
                         "{r:?}"
                     );
                 }

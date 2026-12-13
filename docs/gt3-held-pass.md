@@ -78,18 +78,22 @@ for admissions. The fixtures run balanced same-spec cars with full
 physics, a rolling start without grid lanes, the GT3 preset, consumables,
 venue walls and pass preparation on. Each run stops after the follower
 travels 600 m or at 30 s. The pass station is the first sample where
-the initial follower is >5 m ahead. The held-time proxy counts samples
-from tick 90 until 550 m with the initial opponent 0–30 m ahead and
-speed >8 m/s below the free reference. It need not imply that it was
-safe to pass. It is **not** lap time saved.
+the initial follower is >5 m ahead. The boxed_s proxy counts samples from tick
+90 until 550 m with the initial opponent 0–30 m ahead, speed >8 m/s
+below the **fixed** line speed profile, and the cars' lateral offsets
+from the racing line at their own stations less than 2.6 m apart. This
+is not lap time saved, or proof it was safe to pass. The older held_s
+column is retained as a diagnostic only: it uses the controller's
+gap-law reference (which includes explicit speed caps), regardless of
+lateral separation.
 
 ## Paired evidence
 
 * Four seeds (3, 8, 11, 42) and five layouts each: 2, 3, 4 in line
   and two cars with the front car offset ±0.75 m. At 25 m/s, 19 m
   centres and a 10% leader throttle cap, complete passes changed
-  from 0/20 to 20/20. Mean held proxy 17.55 → 2.86 s; candidate range
-  2.73–4.70 s.
+  from 0/20 to 20/20. Mean boxed_s 17.55 → 3.71 s; candidate range
+  3.47–5.75 s. The less comparable held_s changed from 17.55 to 2.86 s.
 * A car beside the follower blocks preparation. With a faster car
   starting 48 m behind in the passing lane the follower waits; it
   initiates only once the other car is 29.38 m ahead. A lead brake
@@ -124,6 +128,41 @@ safe to pass. It is **not** lap time saved.
 * In rain seed 42, #10 is at 14.87 m/s at 108 s, on release_yield
   despite a forward gap of 155.62 m. #12 is 1.59 m behind by centre
   and 2.11 m to the side; it is braking to avoid #10. A queue builds
-  behind them. This is a two-way yield/side-space issue, not a lone
-  slow car with an empty lane. Reconstruct both paths and edge room
-  before changing it; earlier broad exemptions hurt later corners.
+  behind them. The CSV leadgap is a geometry proxy with a 2.2 m
+  lateral filter; it does not identify the controller's perceived
+  car. This is a two-way yield/side-space issue, not a lone slow car
+  with an empty lane. Reconstruct both paths and edge room before
+  changing it; earlier broad exemptions hurt later corners.
+
+## Natural race gate
+
+Sandboxed release build, drive_stage_check, desktop GT3 assets, 20 Hz
+traces for all 24 cars. Baseline and candidate files matched byte for
+byte (926,708,770 bytes across the seven paired traces); no rolling
+admissions in this particular set. No change here to starts, passes,
+contact, speed, off-track, pit or recovery traces. This is a regression
+check, **not** evidence that general racing packs became faster.
+All 24 drivers finished each run, with no stops in the five-lap
+runs and one stop per car in the eight-lap runs.
+
+| Laps | Surface | Seed | End (s) | Pass events | Trace SHA-256 prefix |
+| ---: | --- | ---: | ---: | ---: | --- |
+| 5 | dry | 3 | 466.35 | 14 | 93ae3a18c666625b |
+| 5 | dry | 8 | 470.65 | 6 | 391bf686f677efc1 |
+| 5 | dry | 11 | 460.25 | 11 | 020345d7f5cc978b |
+| 5 | dry | 42 | 460.30 | 4 | dd15f8225cec7949 |
+| 8 | dry | 1812594824 | 769.50 | 14 | 9c3590be613e69a2 |
+| 8 | wet | 1812594824 | 872.30 | 8 | 0d3ad86494663953 |
+| 8 | wet | 42 | 852.40 | 7 | 22d49b7cc2ee0208 |
+
+To reproduce, run the same commands in the two worktrees with the same
+asset files, then compare the CSV digests. Example:
+
+~~~powershell
+cargo run --release -p sim-session --example drive_stage_check -- 42 8 target/w42.csv assets - wet
+Get-FileHash target/w42.csv -Algorithm SHA256
+~~~
+
+Library tests (sim-driver, sim-ffi, sim-session), wet_back_out and
+green_preparation_fixture: 503 passed, 4 ignored. These do not count
+the example's assertion run.
