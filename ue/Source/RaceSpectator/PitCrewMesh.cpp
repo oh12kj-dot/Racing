@@ -76,7 +76,11 @@ namespace
             const int32 Center=M.V.Num();
             M.Point(FVector(Rings[End].X,Rings[End].Y,Rings[End].Z),Normal);
             for (int32 J=0;J<Sides;++J)
-                M.Point(M.V[Base+End*Sides+J],Normal);
+            {
+                // Point appends to this same array. Copy before a possible reallocation.
+                const FVector RingVertex=M.V[Base+End*Sides+J];
+                M.Point(RingVertex,Normal);
+            }
             for (int32 J=0;J<Sides;++J)
                 M.Face(Center,Center+1+J,Center+1+(J+1)%Sides);
         }
