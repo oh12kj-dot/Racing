@@ -18,7 +18,7 @@ fn race(on: bool, peer: bool, wet: bool) -> World {
 
 #[test]
 fn actual_world_consequence_requires_severe_contact() {
-    for (peer,wet) in [(false,false),(false,true),(true,false)] {
+    for (peer,wet) in [(false,false),(false,true),(true,false),(true,true)] {
         let (mut stock,mut armed)=(race(false,peer,wet),race(true,peer,wet));
         let mut onset=None;
         for i in 0..240*9 {
@@ -30,7 +30,7 @@ fn actual_world_consequence_requires_severe_contact() {
             if armed.vehicles().iter().any(|e|e.vehicle.contact_power_loss()>0.0) {
                 onset=Some(i);
                 let v=armed.vehicles()[0].vehicle.contact_power_loss();
-                println!("real severe world contact @ {:.3}s, loss {:.2}%",i as f64*PHYSICS_DT,100.0*v);
+                println!("real severe world contact wet={wet} @ {:.3}s, loss {:.2}%",i as f64*PHYSICS_DT,100.0*v);
                 assert!((0.06..=0.12).contains(&v));
                 assert_eq!(stock.last_vehicle_contact(sim_core::VehicleId(0)), armed.last_vehicle_contact(sim_core::VehicleId(0)));
                 break;
