@@ -1543,6 +1543,27 @@ impl EngagementMachine {
                                 })
                         };
                     let age = i.view.snapshot().age_ticks().unwrap_or(0) as f64 * SIM_DT;
+                    // Returning across a neighbour and maintaining pace are different
+                    // decisions. A new follower can slow for us while we are still
+                    // holding the offset from a lost attack. Treating its falling speed
+                    // as a request to yield feeds our braking back into its gap law.
+                    // Keep the original opponent and every actual overlap protected.
+                    let (ego_length, ego_width) = projected_half_extents(
+                        env.ego_half_length, env.ego_half_width, i.perceived.heading_error,
+                    );
+                    let frame = i.track.frame_at(i.perceived.s);
+                    let holding_clear = self.return_decision == "path_in_motion"
+                        && i.mode == DriverMode::FreeAir
+                        && env.view_fresh
+                        && age <= 0.45
+                        && i.perceived.heading_error.abs() <= 0.18
+                        && i.speed_profile.v_at(i.perceived.s) >= 35.0
+                        && i.perceived.t - ego_width >= -frame.width_right + 0.3
+                        && i.perceived.t + ego_width <= frame.width_left - 0.3
+                        && !i.view.snapshot().cars().iter().any(|other| {
+                            let ahead = i.track.signed_delta_s(i.perceived.s, other.s);
+                            (0.0..=30.0).contains(&ahead)
+                        });
                     let mut rear_margin: Option<f64> = None;
                     let nearby = i
                         .view
@@ -1551,6 +1572,21 @@ impl EngagementMachine {
                         .iter()
                         .filter(|c| side * (c.t - i.perceived.t) > 0.0)
                         .filter(|c| {
+                            if holding_clear && c.id != opponent && c.yaw_rel.abs() <= 0.25
+                                && c.s_dot <= self.ego_sdot + 0.1
+                            {
+                                let ds = i.track.signed_delta_s(i.perceived.s, c.s);
+                                let (half_length, _) = projected_half_extents(
+                                    c.half_length, c.half_width, c.yaw_rel,
+                                );
+                                // Charge the delayed observation and a further 650 ms
+                                // of closing. Never credit an expected separation.
+                                let closing = (c.s_dot - self.ego_sdot).max(0.0);
+                                let gap = -ds - ego_length - half_length - closing * (age + 0.65);
+                                if gap >= 0.1 {
+                                    return false;
+                                }
+                            }
                             if !rear_fix {
                                 return true;
                             }
