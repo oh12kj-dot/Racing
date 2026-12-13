@@ -49,6 +49,8 @@ mod rejoin;
 mod risk;
 mod room;
 mod snapshot;
+#[cfg(test)]
+mod launch_sweep;
 mod traffic_gate;
 mod traffic_view;
 mod yielding;
