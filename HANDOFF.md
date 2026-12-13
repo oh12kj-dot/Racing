@@ -1,6 +1,8 @@
 # HANDOFF.md — 現在状態
 
-現行ショートカットは `dist/RaceSpectator-weekend-program-1213`。8b33ca14 の放送、整理済み master、claude/app1-g0 の引き継ぎと整理ツールを統合。
+現行ショートカットは `dist/RaceSpectator-exposure-1213`（露出バイアス -0.5 EV を追加した master HEAD）。直前の `dist/RaceSpectator-bilingual-1213`（8757b70c、字幕2言語版）はロールバックとして保持。
+
+- 露出（2026-12-13、ユーザー指示「1は実装、反映」）: 全カメラに手動露出のまま `AutoExposureBias` 既定 -0.5 EV を常時適用（`RaceSpectatorGameMode` のカメラ部、`-SimAppExposureBias=` で較正上書き可）。較正は同梱Shippingの台本撮影3ショット×bias 0/-0.7/-1.4 で、HUDを除く画面の254クリップ率と黒潰れ率（lum≤8）を計測。bias 0 ではクリップ 0.003%/黒潰れ 0.0〜2.4%、-0.7 では 0.0015%/0.3〜6.8%、-1.4 では黒潰れが 1.7〜10.8% まで増えたため中間の -0.5 を採用。`AEM_Manual` の強制は物理カメラ露出に切り替わり画面がほぼ黒くなるため不採用（DefaultEngine.ini の `r.DefaultFeature.AutoExposure=False` の手動露出を維持）。Editor（Development）の台本撮影は `PitCrewMesh::Loft` の配列自己変更アサーションで落ちるため較正はShippingで実施（既存問題、本変更とは無関係）。
 
 ## Broadcast program and release practice
 
