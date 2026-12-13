@@ -1,0 +1,137 @@
+use sim_core::{ControlInput, DriverModel, RacingLine, VehicleId, World};
+use sim_math::{Rng,Vec3};
+use sim_track::load_track;
+use sim_vehicle::VehicleParams;
+
+fn spec(text: &str) -> VehicleParams { VehicleParams::from_json_str(text).unwrap() }
+fn speed(w: &World, j: usize) -> f64 {
+    let e = &w.vehicles()[j];
+    e.vehicle.state().velocity.dot(w.track().frame_at(e.coord.s).tangent)
+}
+fn yaw_relative(w: &World, j: usize) -> f64 {
+    let e=&w.vehicles()[j];
+    let f=w.track().frame_at(e.coord.s);
+    let y=e.vehicle.state().yaw() - (-f.tangent.z).atan2(f.tangent.x);
+    y.sin().atan2(y.cos())
+}
+fn body(w:&World,j:usize)->(f64,f64) {
+    let c=&w.vehicles()[j].vehicle.params().dimensions;
+    let h=yaw_relative(w,j);
+    (0.5*(c.length*h.cos().abs()+c.width*h.sin().abs()),
+     0.5*(c.width*h.cos().abs()+c.length*h.sin().abs()))
+}
+
+fn obb_separation(a:&sim_core::VehicleEntry,b:&sim_core::VehicleEntry)->f64 {
+    let (pa,pb)=(a.vehicle.state(),b.vehicle.state());
+    let (ad,bd)=(&a.vehicle.params().dimensions,&b.vehicle.params().dimensions);
+    let front=|orientation:sim_math::Quat| {
+        let p=orientation*Vec3::X; let n=(p.x*p.x+p.z*p.z).sqrt();
+        Vec3::new(p.x/n,0.,p.z/n)
+    };
+    let (af,bf)=(front(pa.orientation),front(pb.orientation));
+    let (ar,br)=(Vec3::new(-af.z,0.,af.x),Vec3::new(-bf.z,0.,bf.x));
+    let dp=pb.position-pa.position;
+    [af,ar,bf,br].into_iter().map(|axis| dp.dot(axis).abs()-0.5*(ad.length*axis.dot(af).abs()+
+      ad.width*axis.dot(ar).abs()+bd.length*axis.dot(bf).abs()+bd.width*axis.dot(br).abs()))
+      .fold(f64::NEG_INFINITY,f64::max)
+}
+#[derive(Debug)]
+struct Metric {
+    request: Option<f64>, fallback: Option<f64>, separate: Option<f64>, throttle: Option<f64>,
+    durable: Option<f64>, pass: Option<f64>, clear_min: f64,
+    contact_ticks:u32, impulse:f64, advance:f64, obb_after:f64, non_asphalt_ticks:u32, speed_at_req:f64, speed_before_clear:f64,
+}
+fn run(prep: bool, emergency: Option<f64>, gap: f64, v0: f64, lead_v: f64, rear: bool) -> Metric {
+    let track=load_track(concat!(env!("CARGO_MANIFEST_DIR"),"/../../assets/tracks/aoyama_ring.track.json")).unwrap();
+    let mut w=World::new(track);
+    let crest=spec(include_str!("../../../assets/vehicles/gt3_crest.spec.json"));
+    let flare=spec(include_str!("../../../assets/vehicles/gt3_flare.spec.json"));
+    let s0=3696.;
+    w.attach_racing_line(RacingLine::generate(w.track(), &crest, RacingLine::DEFAULT_STEP_M));
+    w.set_attack_commits_enabled(true);
+    w.set_aero_wake_enabled(true);
+    w.set_follow_gap_fix(true,true);
+    w.configure_venue_walls(Some(include_str!("../../../assets/tracks/aoyama_ring.venue.json"))).unwrap();
+    let initial_t=w.racing_line().unwrap().trajectory().t_at(s0);
+    let lead_t=w.racing_line().unwrap().trajectory().t_at(s0+gap);
+    let model=DriverModel{ reaction_time:0.20, error_rate:0.0, spatial_awareness:1.0,
+        consistency:1., ..DriverModel::balanced() };
+    let id=w.spawn_with_driver_rolling(crest.clone(),s0,initial_t,model.clone(),Rng::from_seed(21),v0).unwrap();
+    w.spawn_with_driver_rolling(flare,s0+gap,lead_t,model.clone(),Rng::from_seed(22),lead_v).unwrap();
+    if rear {
+        let rear_t=w.racing_line().unwrap().trajectory().t_at(s0-37.);
+        w.spawn_with_driver_rolling(crest,s0-37.,rear_t,model,Rng::from_seed(23),v0-1.0).unwrap();
+    }
+    let mut m=Metric{request:None,fallback:None,separate:None,throttle:None,durable:None,pass:None,clear_min:1e9,contact_ticks:0,impulse:0.,advance:0.,obb_after:1e9,non_asphalt_ticks:0,speed_at_req:0.,speed_before_clear:0.};
+    let mut run=0;
+    w.driver_mut_for_tests(id).unwrap().experimental_green_preparation(prep);
+    for tick in 0..(60*9) {
+        let tm=tick as f64/60.;
+        let (e,l)=(w.vehicles()[0].coord,w.vehicles()[1].coord);
+        let (ve,vl)=(speed(&w,0).max(0.),speed(&w,1).max(0.));
+        let (ea,ew)=body(&w,0);
+        let (la,lw)=body(&w,1);
+        let ds=w.track().signed_delta_s(e.s,l.s);
+        let dy=(e.t-l.t).abs();
+        let cleared=dy>=ew+lw+0.35;
+        let projection=ds-ea-la;
+        if m.separate.is_none() && !cleared {m.clear_min=m.clear_min.min(ds-ea-la);}
+        if m.request.is_some() && m.separate.is_none(){m.speed_before_clear=m.speed_before_clear.max(ve);}
+        if tm>0.45 && cleared && m.separate.is_none() && ds>=-(ea+la) { m.separate=Some(tm); }
+        if ds< -(ea+la+1.) && m.pass.is_none() {m.pass=Some(tm);}
+        let err=lead_v-vl;
+        let command=ControlInput{
+          steer:(-0.18*(lead_t-l.t)+1.3*yaw_relative(&w,1)).clamp(-0.17,0.17),
+          throttle:if emergency.is_none_or(|t| tm<t) { (0.10+err*0.27).clamp(0.,1.) }else{0.},
+          brake:if emergency.is_some_and(|t| tm>=t) { if vl>1. { 0.88 } else { 0.25 } } else {(-0.15*err).clamp(0.,0.55)},
+          gear:3,..Default::default() };
+                let (n,imp)=w.fixture_commands_contacts(&[None,Some(command)],VehicleId(0), |track, cars| {
+            if m.separate.is_some(){m.obb_after=m.obb_after.min(obb_separation(&cars[0],&cars[1]));}
+            if cars.iter().any(|car| {
+                let frame=track.frame_at(car.coord.s);
+                let y0=car.vehicle.state().yaw()-(-frame.tangent.z).atan2(frame.tangent.x);
+                let d=&car.vehicle.params().dimensions;
+                let hl=0.5*(d.length*y0.cos().abs()+d.width*y0.sin().abs());
+                let hw=0.5*(d.width*y0.cos().abs()+d.length*y0.sin().abs());
+                [-hl,0.,hl].into_iter().any(|dx|[-hw,0.,hw].into_iter().any(|dy|
+                 track.surface_at(sim_track::TrackCoord::new(track.wrap_s(car.coord.s+dx),car.coord.t+dy))
+                    !=sim_track::SurfaceKind::Asphalt))
+            }) {m.non_asphalt_ticks+=1;}
+        });
+        m.contact_ticks+=n; m.impulse+=imp;
+        if w.driver(id).unwrap().green_preparation_status().0 && m.request.is_none() {m.request=Some(tm);m.speed_at_req=ve;}
+        if w.driver(id).unwrap().green_preparation_status().2 && m.fallback.is_none(){m.fallback=Some(tm);}
+        let inputs=w.last_tick_inputs()[0];
+        if m.separate.is_some() && inputs.throttle>=0.45 && inputs.brake<0.05 {
+            if m.throttle.is_none(){m.throttle=Some(tm);}
+            run+=1;
+        } else {run=0;}
+        if run>=36 && m.durable.is_none(){m.durable=Some(tm-35./60.);}
+        if tick%30==0 && std::env::var_os("GREEN_FIX_TRACE").is_some() {
+            println!("{prep} {emergency:?} {tm:0.2} ego={:0.2},{:0.2},{:0.2} lead={:0.2},{:0.2},{:0.2} gap={projection:0.2} clear={cleared} pedal={:0.2}/{:0.2} mode={:?}",e.s,e.t,ve,l.s,l.t,vl,inputs.throttle,inputs.brake,w.driver(id).unwrap().engagement_status().decision);
+        }
+    }
+    assert_eq!(w.tick(),60*9*4);
+    m.advance=w.track().signed_delta_s(s0,w.vehicles()[0].coord.s);
+    m
+}
+
+#[test]
+fn green_preparation_fixture() {
+    for rear in [false,true] {
+        for emergency in [None,Some(1.20),Some(2.60)] {
+            for prep in [false,true] {
+                let m=run(prep,emergency,38.,24.,20.,rear);
+                println!("scenario rear={rear} emergency={emergency:?} candidate={prep}: {m:?}");
+            }
+        }
+    }
+}
+
+
+
+
+
+
+
+

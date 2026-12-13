@@ -367,6 +367,10 @@ fn on_pit_surface(c: &PerceivedCar, perceived_s: f64, track: &Track) -> bool {
 }
 
 /// ラッチ中の対象の横目標を評価する（TASK-4-7b A-4 手順 4）。
+pub(crate) fn green_relative_hazard_near(view:&TrafficView,v:f64,ctx:&HazardContext<'_>) -> bool {
+    hazard::in_hazard_zone(view,v,ctx) || hazard::in_yellow_zone(view,ctx)
+}
+
 fn evaluate_lateral_target(
     c: &PerceivedCar,
     perceived_s: f64,
@@ -374,6 +378,7 @@ fn evaluate_lateral_target(
     reaction_time: f64,
     ctx: &HazardContext<'_>,
     view: &TrafficView,
+    ia: &Interaction,
 ) -> Option<f64> {
     let g = candidate_geom(c, perceived_s, v_self, ctx);
     let w_clear = ctx.ego_half_width + w_obj(c, &g) + W_CLEAR_MARGIN_M;
@@ -423,7 +428,12 @@ fn evaluate_lateral_target(
         }
         // (iii) 遷移長が gap に収まる。
         let l_trans = offset_transition_length(lt - cur, v_self, reaction_time, ctx.envelope);
-        if g.gap - g.hl_sum - v_self * ctx.preview_delay_s < l_trans {
+        if g.gap - g.hl_sum - v_self * ctx.preview_delay_s < l_trans
+            && !crate::green_relative_bypass::qualifies(c,ctx.track.wrap_s(perceived_s),v_self,
+                g.gap-g.hl_sum,reaction_time,ctx,view,ia,
+                &crate::planner::OffsetPath{start_s:ctx.track.wrap_s(perceived_s),
+                    start_offset:cur,target:lt,l_trans})
+        {
             return None;
         }
         Some(lt)
@@ -662,6 +672,7 @@ impl Decision {
                                     model.reaction_time,
                                     ctx,
                                     view,
+                                    interaction,
                                 )
                             };
                             if let Some(l) = &mut self.latch {

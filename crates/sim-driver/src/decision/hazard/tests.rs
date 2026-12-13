@@ -178,6 +178,7 @@ fn b_the_path_shaped_check_accepts_what_the_old_check_rejects() {
             model.reaction_time,
             &ctx,
             &view,
+            &Interaction::none(8.0, 0.4),
         );
         let new = evaluate_lateral_target(&c, ego.s, 8.0, model.reaction_time, &ctx, &view);
         if let (None, Some(lt)) = (old, new) {
