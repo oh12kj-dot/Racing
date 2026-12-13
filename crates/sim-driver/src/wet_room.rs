@@ -75,20 +75,25 @@ impl InsideLine<'_> {
         fits.then_some((side, shift))
     }
 
-    /// Only make room in a slowed pair on an opening straight.
-    pub fn bounds(&self, profile: f64, mut room: (f64, f64)) -> (f64, f64) {
-        if !self.view.is_complete()
-            || !(10.0..30.0).contains(&self.speed)
-            || profile <= 1.35 * self.speed
-            || self.ego.yaw_rel.abs() >= 0.12
-            || ![0., 15., 30., 45.].iter().all(|d| {
+    /// This is an exit from a slow bend, not a new line choice through a
+    /// high-speed corner or a command to turn during recovery.
+    pub fn open_exit(&self, profile: f64) -> bool {
+        self.view.is_complete()
+            && (10.0..30.0).contains(&self.speed)
+            && profile > 1.35 * self.speed
+            && self.ego.yaw_rel.abs() < 0.28
+            && [0., 15., 30., 45.].iter().all(|d| {
                 self.track
                     .frame_at(self.track.wrap_s(self.s + d))
                     .curvature
                     .abs()
                     < 0.003
             })
-        {
+    }
+
+    /// The driver taking the inside also needs to be aligned with the road.
+    pub fn bounds(&self, profile: f64, mut room: (f64, f64)) -> (f64, f64) {
+        if !self.open_exit(profile) || self.ego.yaw_rel.abs() >= 0.12 {
             return room;
         }
         for c in self.view.relative_cars(self.track) {

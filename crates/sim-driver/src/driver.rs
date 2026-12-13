@@ -1476,6 +1476,9 @@ impl Driver {
             let t_ref = obs.trajectory.t_at(s_p);
             let wanted = t_ref + target_offset;
             let wet_pair = self.green_prep.wet_return_room && view_fresh && view.is_complete();
+            let exit = crate::wet_room::InsideLine {
+                track: obs.track, view: &view, ego: ego_body, s: s_p, t: perceived.t, speed: v_p,
+            };
             let room_bounds = if wet_pair
                 && !near_hazard.is_some_and(|h| h.yellow)
                 && rejoin_cmd.is_none() && pit_cmd.is_none() && retire.is_none()
@@ -1483,9 +1486,7 @@ impl Driver {
                 && target_owner == PathOwner::Scenario
                 && intent.avoidance.and_then(|a| a.lateral_target).is_none()
             {
-                crate::wet_room::InsideLine {
-                    track: obs.track, view: &view, ego: ego_body, s: s_p, t: perceived.t, speed: v_p,
-                }.bounds(obs.speed_profile.v_at(s_p), room.bounds)
+                exit.bounds(obs.speed_profile.v_at(s_p), room.bounds)
             } else {
                 room.bounds
             };
@@ -1506,6 +1507,7 @@ impl Driver {
                 if wet_pair && owner == PathOwner::Engagement
                     && self.engagement.status().return_decision != "-"
                     && crate::wet_room::reversed_by_limit(wanted, clamped, t)
+                    && exit.open_exit(obs.speed_profile.v_at(s_p))
                 {
                     // Keep the offset; the planner clips the realised aim at each station.
                     (target_offset, owner)
