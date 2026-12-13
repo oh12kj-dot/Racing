@@ -2270,11 +2270,15 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
                 outer = shrink(lamp,1.045)
                 skirt, faces = fascia_bezel(outer,lamp,project,-.042,.002)
                 add("headlamp_housings_bezels","M_Carbon",carbon,(skirt,faces))
-                # Narrow supplemental lamp in a low bumper pocket, not another upper optic.
-                lower=[(.61,.56),(.91,.54),(.94,.61),(.65,.65)]
-                pocket("front_lamp_recesses",nose,side,lower,.92,.023,.008,"M_GridLens",lens)
-                add("headlamp_elements","M_GridHeadlight",light,fascia(nose,side,.016,
-                    [(.641,.584),(.893,.569),(.914,.596),(.656,.621)]))
+                # The 992 has no horizontal strip crossing its four
+                # projectors. The circular case takes the trim and the
+                # recessed retaining ring instead of another emitter.
+                inner = shrink(lamp,.914)
+                ring = shrink(lamp,.952)
+                add("front_lamp_recesses_bezels","M_Carbon",carbon,
+                    fascia_bezel(lamp,ring,project,.003,.0035))
+                add("front_lamp_recesses","M_GridLens",lens,
+                    fascia_bezel(ring,inner,project,.0035,-.007))
             else:
                 slash=[[(u,.786),(u+.014,.871),(u-.006,.898),(u+.049,.901),(u+.036,.867),(u+.023,.793)]
                        for u in (.661,.841)]
