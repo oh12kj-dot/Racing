@@ -288,6 +288,10 @@ impl<'a> Run<'a> {
     }
 
     fn step(&mut self, sc: &Scene) -> Option<Pressure> {
+        self.step_mode(sc, DriverMode::Following)
+    }
+
+    fn step_mode(&mut self, sc: &Scene, mode: DriverMode) -> Option<Pressure> {
         let fx = self.fx;
         let cars: Vec<NeighbourTruth> = sc
             .cars
@@ -332,7 +336,7 @@ impl<'a> Run<'a> {
         let out = self.m.step(&EngagementInput {
             tick: self.tick,
             early_field: false,
-            mode: DriverMode::Following,
+            mode,
             lead: Some(1),
             suppressed: sc.suppressed,
             scenario_move: sc.scenario_move,
@@ -2480,4 +2484,57 @@ fn the_dive_hold_is_off_by_default() {
     let fx = Fx::new();
     let r = Run::new(&fx);
     assert!(!r.m.dive_inside_hold);
+}
+
+/// The aborted attack's opponent is already ahead and gone. A different
+/// car is catching the queue from behind on the return side. Advancing
+/// along our current path and merging back are independent decisions.
+#[test]
+fn release_maintains_its_line_without_giving_way_to_a_separated_follower() {
+    let fx = Fx::new();
+    for side in [-1.0, 1.0] {
+        let s = fx.stations().find(|&s| {
+            fx.profile.v_at(s) >= 42.0
+                && fx.trajectory.t_at(s).abs() < 2.0
+                && [s - 6.0, s + 5.5, s + 9.0].iter().all(|&x| {
+                    (fx.trajectory.t_at(fx.track.wrap_s(x)) - fx.trajectory.t_at(s)).abs() < 0.8
+                })
+        }).expect("a straight with room either side");
+        let offset = side * 1.0;
+        let mut sc = Scene::tow(s, 90.0, 0.0);
+        sc.ego_t = fx.trajectory.t_at(s) + offset;
+        sc.v = 16.0;
+        sc.snap_age = 16;
+        sc.lateral = Some((PathOwner::Engagement, LateralPath::Offset(OffsetPath {
+            start_s: s - 12.0, start_offset: offset, target: offset * 0.9, l_trans: 80.0,
+        })));
+        sc.cars.push((2, -6.0, -offset, 14.0));
+        sc.cars.push((3, -17.0, 0.0, 14.0));
+        let evaluate = |sc: &Scene, mode, opponent, enabled| {
+            let mut r = Run::new(&fx);
+            r.tick = 1200;
+            r.m.set_ownership(true);
+            r.m.clear_road_release = enabled;
+            r.m.release = Some((offset, 10, opponent));
+            r.step_mode(sc, mode);
+            assert_eq!(r.m.target_offset(), Some(offset));
+            assert_eq!(r.m.status().return_decision, "path_in_motion");
+            r.m.abort_speed_cap()
+        };
+        let check = |sc: &Scene, mode, opponent| evaluate(sc, mode, opponent, true);
+        assert_eq!(evaluate(&sc, DriverMode::FreeAir, 1, false), Some(15.0));
+        assert_eq!(check(&sc, DriverMode::FreeAir, 1), None);
+        for (ds, speed) in [(5.5, 9.0), (-1.5, 14.0), (-6.0, 20.0)] {
+            let mut risk = sc.clone();
+            risk.cars[1] = (2, ds, -offset, speed);
+            assert!(check(&risk, DriverMode::FreeAir, 1).is_some());
+        }
+        assert!(check(&sc, DriverMode::Recovering, 1).is_some());
+        assert!(check(&sc, DriverMode::FreeAir, 2).is_some());
+        sc.fresh = false;
+        assert!(check(&sc, DriverMode::FreeAir, 1).is_some());
+        sc.fresh = true;
+        sc.cars.push((4, 9.0, 0.0, 8.0));
+        assert!(check(&sc, DriverMode::FreeAir, 1).is_some());
+    }
 }
