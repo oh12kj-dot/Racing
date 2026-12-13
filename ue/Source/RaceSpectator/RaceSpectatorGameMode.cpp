@@ -18,6 +18,7 @@
 #include "Engine/Engine.h"
 #include <limits>
 #include "Engine/GameViewportClient.h"
+#include "Kismet/GameplayStatics.h"
 #include "GameFramework/GameUserSettings.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -433,6 +434,14 @@ void ARaceSpectatorGameMode::BeginPlay()
 		FParse::Value(Cmd, TEXT("SimAppRaceMenuReport="), StartMenuReportPath);
 		FParse::Value(Cmd, TEXT("SimAppRaceHudCapture="), StartMenuHudCapturePath);
 	}
+    if(FParse::Value(Cmd,TEXT("SimAppMenuRoundTrip="),StartMenuReportPath))
+    {
+        bMenuRoundTripFirst=!UGameplayStatics::HasOption(OptionsString,TEXT("SpectatorMenuReturned"));
+        StartMenuTestLaps=bMenuRoundTripFirst?8:5;
+        bStartMenuTestRain=bMenuRoundTripFirst;
+        bStartMenuTestDamage=false;
+        bStartMenuTestMouse=bMenuRoundTripFirst;
+    }
 	FParse::Value(Cmd, TEXT("SimAppRaceMenuCapture="), StartMenuCapturePath);
 
 	// The live desktop shortcut only has -SimAppVenueWalls. Explicit playback and headless
@@ -449,7 +458,8 @@ void ARaceSpectatorGameMode::BeginPlay()
 		|| FParse::Param(Cmd, TEXT("SimAppDirectorTest")) || FParse::Param(Cmd, TEXT("SimAppVenueSightTest"))
 		|| FParse::Param(Cmd, TEXT("SimAppFacilityTest")) || FParse::Param(Cmd, TEXT("SimAppRoadDetailTest"))
 		|| FParse::Param(Cmd, TEXT("SimAppFieldFinishTest")) || FParse::Param(Cmd, TEXT("SimAppInstantReplayTest"));
-	bWaitingForRaceChoice = !SettingsTest.IsEmpty() || StartMenuTestLaps > 0 ||
+	bWaitingForRaceChoice = UGameplayStatics::HasOption(OptionsString,TEXT("SpectatorMenuReturned")) ||
+        !SettingsTest.IsEmpty() || StartMenuTestLaps > 0 ||
 		(FParse::Param(Cmd, TEXT("SimAppVenueWalls")) && !bAutomation && !IsRunningDedicatedServer());
 	if (!bWaitingForRaceChoice) StartRace();
 }
@@ -690,6 +700,49 @@ void ARaceSpectatorGameMode::ReportStartMenuTest()
 	const FString Message = FString::Printf(TEXT("menu=%s input=%s requested=%u setup_laps=%u hud=%s weather=%s matching_tyres=%u damage=%s"),
 		bPass ? TEXT("pass") : TEXT("fail"), bStartMenuTestMouse ? TEXT("click") : TEXT("key"),
 		StartMenuTestLaps, TotalLaps, *HudModel->Header, bRaceRain ? TEXT("wet") : TEXT("dry"), CompoundCount, bRaceContactDamage ? TEXT("on") : TEXT("off"));
+    if(bMenuRoundTripFirst)
+    {
+        if(!bPass || !HudActions->OpenStartMenu)
+        {
+            Fail(TEXT("First leg of menu round trip did not start correctly"),4);
+            return;
+        }
+        const FString First=StartMenuReportPath+TEXT(".first");
+        if(!FFileHelper::SaveStringToFile(Message,*First))
+        {
+            Fail(TEXT("Could not write first leg of menu round trip"),4);
+            return;
+        }
+        const bool bWasPaused=bPaused;
+        HandleEscape();
+        if(!StartMenuPrompt || !bPaused)
+        {
+            Fail(TEXT("Escape did not show and pause the return prompt"),4);
+            return;
+        }
+        FKeyEvent Cancel(EKeys::Escape,FModifierKeysState(),0,false,0,0);
+        StartMenuPrompt->OnKeyDown(StartMenuPrompt->GetCachedGeometry(),Cancel);
+        if(StartMenuPrompt || bPaused!=bWasPaused || bReturnToStartPending)
+        {
+            Fail(TEXT("Cancel did not restore playback"),4);
+            return;
+        }
+        HudActions->OpenStartMenu();
+        if(!StartMenuPrompt)
+        {
+            Fail(TEXT("Bottom menu action did not show the prompt"),4);
+            return;
+        }
+        FKeyEvent Confirm(EKeys::Enter,FModifierKeysState(),0,false,0,0);
+        StartMenuPrompt->OnKeyDown(StartMenuPrompt->GetCachedGeometry(),Confirm);
+        if(!bReturnToStartPending)
+        {
+            Fail(TEXT("Confirm did not queue a return to the start menu"),4);
+            return;
+        }
+        StartMenuTestLaps=0;
+        return;
+    }
 	const bool bWritten = StartMenuReportPath.IsEmpty() || FFileHelper::SaveStringToFile(Message, *StartMenuReportPath);
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP %s"), *Message);
 	StartMenuTestLaps = 0;
@@ -766,7 +819,11 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	// RuntimeDependencies copied next to the module. Load it explicitly by full path.
 	const FString DllPath = FPaths::ConvertRelativePathToFull(
 		FPaths::Combine(FPaths::ProjectDir(), TEXT("Binaries/Win64/sim_ffi.dll")));
-	FfiDllHandle = FPlatformProcess::GetDllHandle(*DllPath);
+    // Process lifetime: the import table and native thread cleanup can still
+    // refer to this module across world travel and after each worker returns.
+    static void* ProcessFfiDll=nullptr;
+    if(!ProcessFfiDll) ProcessFfiDll=FPlatformProcess::GetDllHandle(*DllPath);
+    FfiDllHandle=ProcessFfiDll;
 	if (!FfiDllHandle)
 	{
 		Fail(FString::Printf(TEXT("cannot load %s"), *DllPath), 3);
@@ -775,6 +832,13 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 
 	const FString Assets = SimAssetsDir();
 	FSimRaceInputs Inputs;
+    if(!FParse::Param(FCommandLine::Get(),TEXT("SimAppNoSurfaceWear")))
+    {
+        Inputs.ReadSurfaces=reinterpret_cast<decltype(Inputs.ReadSurfaces)>(
+            FPlatformProcess::GetDllExport(FfiDllHandle,TEXT("sim_race_surfaces")));
+        Inputs.ReadBrakeSlip=reinterpret_cast<decltype(Inputs.ReadBrakeSlip)>(
+            FPlatformProcess::GetDllExport(FfiDllHandle,TEXT("sim_race_wheel_brake_slip")));
+    }
 	Inputs.Setup.preset = Preset;
 	Inputs.Setup.mixed = Mixed;
 	Inputs.Setup.follow_gap_dr = FollowGap;
@@ -1167,6 +1231,21 @@ void ARaceSpectatorGameMode::ApplyLiveries()
 void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+    if(bReturnToStartPending)
+    {
+        bReturnToStartPending=false;
+        const FString Map=UGameplayStatics::GetCurrentLevelName(this,true);
+        if(Map.IsEmpty())
+        {
+            CloseStartMenuPrompt(true);
+            return;
+        }
+        RaceAudio.SaveSettings();
+        // Non-seamless travel gives the next race a new world, worker, replay and widget tree.
+        // EndPlay releases the current recording, render actors and input before the new menu.
+        UGameplayStatics::OpenLevel(this,FName(*Map),true,TEXT("SpectatorMenuReturned=1"));
+        return;
+    }
 	RefreshDisplayRenderScale();
 	if (bWaitingForRaceChoice)
 	{
@@ -1638,6 +1717,7 @@ void ARaceSpectatorGameMode::CreateHud()
 	HudActions->ToggleHelp = [this]() { ToggleHelp(); };
 	HudActions->ToggleBoard = [this]() { ToggleBoard(); };
     HudActions->ToggleSettings = [this]() { ToggleSettings(); };
+    HudActions->OpenStartMenu = [this]() { OpenStartMenuPrompt(); };
 	HudActions->DisplayResolution = [this](FIntPoint Size, bool bUpscaled) { SetDisplayResolution(Size,bUpscaled); };
 	HudActions->DisplayWindowMode = [this](EWindowMode::Type Mode) { SetDisplayWindowMode(Mode); };
 	SAssignNew(Hud, SRaceHud, HudModel, HudActions).Visibility(EVisibility::Visible);
@@ -2803,6 +2883,7 @@ void ARaceSpectatorGameMode::ShutdownWorker()
 void ARaceSpectatorGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     GT3RearView.Stop(GetWorld());
+    CloseStartMenuPrompt(false);
     if(SettingsPanel) CloseSettings(false);
     RaceAudio.Stop();
     PitCrew.Stop();
@@ -3954,17 +4035,69 @@ void ARaceSpectatorGameMode::ToggleRaceHud()
     HudModel->bShowBoard = (bShowRaceHud ? bShowRaceInfo : bShowRaceInfoDuringCleanView);
     HudModel->bShowControls = PlaybackBarVisible();
 }
+void ARaceSpectatorGameMode::OpenStartMenuPrompt()
+{
+    if(StartMenu || SettingsPanel || StartMenuPrompt || bReturnToStartPending || !Worker || Phase==EPhase::Done) return;
+    auto* World=GetWorld();
+    auto* Viewport=World?World->GetGameViewport():nullptr;
+    auto* PC=World?World->GetFirstPlayerController():nullptr;
+    if(!Viewport || !PC) return;
+    bReturnPromptPriorPaused=bPaused;
+    bReturnPromptPriorCapture=bCockpitMouseCaptured;
+    bReturnPromptPriorCursor=PC->bShowMouseCursor;
+    if(bReturnPromptPriorCapture) SetCockpitMouseCapture(false);
+    bPaused=true;
+    SAssignNew(StartMenuPrompt,SRaceMenuReturnPrompt,TFunction<void(bool)>(
+        [this](bool bReturn) { ChooseStartMenuReturn(bReturn); }));
+    Viewport->AddViewportWidgetContent(StartMenuPrompt.ToSharedRef(),95);
+    PC->bShowMouseCursor=true;
+    FInputModeUIOnly Mode;
+    Mode.SetWidgetToFocus(StartMenuPrompt);
+    Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+    PC->SetInputMode(Mode);
+    if(FSlateApplication::IsInitialized())
+        FSlateApplication::Get().SetKeyboardFocus(StartMenuPrompt,EFocusCause::SetDirectly);
+}
+
+void ARaceSpectatorGameMode::CloseStartMenuPrompt(bool bRestore)
+{
+    if(!StartMenuPrompt) return;
+    if(GetWorld() && GetWorld()->GetGameViewport())
+        GetWorld()->GetGameViewport()->RemoveViewportWidgetContent(StartMenuPrompt.ToSharedRef());
+    StartMenuPrompt.Reset();
+    if(!bRestore || !GetWorld()) return;
+    bPaused=bReturnPromptPriorPaused;
+    if(bCockpit && bReturnPromptPriorCapture) { SetCockpitMouseCapture(true); return; }
+    if(auto* PC=GetWorld()->GetFirstPlayerController())
+    {
+        PC->bShowMouseCursor=bReturnPromptPriorCursor;
+        FInputModeGameAndUI Mode;
+        Mode.SetHideCursorDuringCapture(false);
+        Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+        PC->SetInputMode(Mode);
+        if(FSlateApplication::IsInitialized())
+            FSlateApplication::Get().SetAllUserFocusToGameViewport(EFocusCause::SetDirectly);
+    }
+}
+
+void ARaceSpectatorGameMode::ChooseStartMenuReturn(bool bReturn)
+{
+    if(!StartMenuPrompt || bReturnToStartPending) return;
+    if(bReturn) bReturnToStartPending=true;
+    else CloseStartMenuPrompt(true);
+}
+
 void ARaceSpectatorGameMode::HandleEscape()
 {
     if(SettingsPanel) { CloseSettings(); return; }
-    // Never quit from inside the cockpit while the user is recovering the cursor.
-    if(bCockpit)
+    if(StartMenuPrompt) { ChooseStartMenuReturn(false); return; }
+    // In the cockpit, give mouse control back before opening a menu.
+    if(bCockpit && bCockpitMouseCaptured)
     {
-        if(bCockpitMouseCaptured) SetCockpitMouseCapture(false);
-        else SetCockpitLook(false);
+        SetCockpitMouseCapture(false);
         return;
     }
-    Quit();
+    OpenStartMenuPrompt();
 }
 void ARaceSpectatorGameMode::KeyCockpit()
 {

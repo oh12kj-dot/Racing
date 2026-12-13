@@ -22,6 +22,9 @@ struct FSimRaceInputs
 	SimRaceSetup Setup{};
 	decltype(&sim_race_create_with_weather) CreateWetRace = nullptr;
     int32 (*EnableContactDamage)(SimRace*,uint32)=nullptr;
+    // Borrowed function pointers; the game thread keeps sim_ffi loaded for the process.
+    decltype(&sim_race_surfaces) ReadSurfaces=nullptr;
+    decltype(&sim_race_wheel_brake_slip) ReadBrakeSlip=nullptr;
     bool bStopAtFieldFinish = false;
 };
 

@@ -320,6 +320,12 @@ TSharedRef<SWidget> SRaceHud::MakeBar()
         [
             SNew(STextBlock).Font(Font(11, true)).Text(FText::FromString(TEXT("設定")))
         ]);
+    Add(SNew(SButton)
+        .IsFocusable(false)
+        .ButtonColorAndOpacity(Plain)
+        .ContentPadding(FMargin(10.f,3.f))
+        .OnClicked_Lambda([A]() { if(A->OpenStartMenu) A->OpenStartMenu(); return FReply::Handled(); })
+        [SNew(STextBlock).Font(Font(11,true)).Text(FText::FromString(TEXT("MENU")))]);
 	Add(MakeButton(TEXT("HELP"), [A]() { if (A->ToggleHelp) { A->ToggleHelp(); } },
 		TAttribute<FSlateColor>::CreateLambda([M]()
 		{
@@ -461,7 +467,7 @@ TSharedRef<SWidget> SRaceHud::MakeHelp()
 	[
 		SNew(STextBlock).Font(Font(12)).ColorAndOpacity(TextColor)
 		.Text_Lambda([M=Model]() { return FText::FromString(FString::Printf(
-		    TEXT("F8: Settings    J: Team radio %s    K: Commentary %s"), M->bRadioEnabled ? TEXT("ON") : TEXT("OFF"),
+		    TEXT("Esc: Menu    F8: Settings    J: Team radio %s    K: Commentary %s"), M->bRadioEnabled ? TEXT("ON") : TEXT("OFF"),
 		    M->bCommentaryEnabled ? TEXT("ON") : TEXT("OFF"))); })
 	];
 	for (const auto& L : Lines)

@@ -21,6 +21,19 @@ struct FRaceStartActions
 	TFunction<FText()> DisplayStatus;
 };
 
+class SRaceMenuReturnPrompt : public SCompoundWidget
+{
+public:
+    SLATE_BEGIN_ARGS(SRaceMenuReturnPrompt) {}
+    SLATE_END_ARGS()
+    void Construct(const FArguments&, TFunction<void(bool)> InChoice);
+    bool SupportsKeyboardFocus() const override { return true; }
+    FReply OnKeyDown(const FGeometry&, const FKeyEvent& Event) override;
+private:
+    void Choose(bool bReturn);
+    TFunction<void(bool)> Choice;
+};
+
 class SRaceStartMenu : public SCompoundWidget
 {
 public:

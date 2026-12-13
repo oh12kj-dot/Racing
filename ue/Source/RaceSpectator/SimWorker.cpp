@@ -290,15 +290,10 @@ uint32 FSimWorker::Run()
 		return 1;
 	}
 
-    // Additive visual API: an older DLL still runs the race without wear.
-    void* SurfaceDll=FParse::Param(FCommandLine::Get(),TEXT("SimAppNoSurfaceWear"))
-        ? nullptr : FPlatformProcess::GetDllHandle(TEXT("sim_ffi.dll"));
-    if(SurfaceDll) {
-        ReadSurfaces=reinterpret_cast<decltype(ReadSurfaces)>(
-            FPlatformProcess::GetDllExport(SurfaceDll,TEXT("sim_race_surfaces")));
-        ReadBrakeSlip=reinterpret_cast<decltype(ReadBrakeSlip)>(
-            FPlatformProcess::GetDllExport(SurfaceDll,TEXT("sim_race_wheel_brake_slip")));
-    }
+    // An older library can still run the race without wear. No DLL may be unloaded
+    // by a race worker on exit; optional exports share the already loaded module.
+    ReadSurfaces=Inputs.ReadSurfaces;
+    ReadBrakeSlip=Inputs.ReadBrakeSlip;
 	const double T0 = FPlatformTime::Seconds();
 	bool bOk = RecordFrame(Race); // frame 0: state right after creation
 	while (bOk && !bStopRequested.load(std::memory_order_acquire))
@@ -313,7 +308,7 @@ uint32 FSimWorker::Run()
 	}
 	ComputeSeconds = FPlatformTime::Seconds() - T0;
     ReadSurfaces=nullptr;
-    if(SurfaceDll) { FPlatformProcess::FreeDllHandle(SurfaceDll); }
+    ReadBrakeSlip=nullptr;
 
 	sim_race_destroy(Race);
 	bFinished.store(true, std::memory_order_release);
