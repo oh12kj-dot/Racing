@@ -414,6 +414,8 @@ void ARaceSpectatorGameMode::BeginPlay()
     RaceAudio.LoadSettings();
     if(GConfig) GConfig->GetFloat(TEXT("RaceSpectator.Cockpit"),TEXT("MotionStrength"),CabinMotionStrength,GGameUserSettingsIni);
     CabinMotionStrength=FMath::IsFinite(CabinMotionStrength)?FMath::Clamp(CabinMotionStrength,0.f,1.f):.65f;
+    { double Parsed=ExposureBias; if(FParse::Value(FCommandLine::Get(),TEXT("SimAppExposureBias="),Parsed)&&FMath::IsFinite(Parsed)) ExposureBias=FMath::Clamp(float(Parsed),-8.f,8.f); }
+    UE_LOG(LogRaceSpectator,Display,TEXT("SIMAPP exposure_bias=%.2f"),ExposureBias);
 
 	const TCHAR* Cmd = FCommandLine::Get();
 	bCmdVenueWalls = FParse::Param(Cmd, TEXT("SimAppVenueWalls"));
@@ -4136,6 +4138,12 @@ void ARaceSpectatorGameMode::AimCamera(float DeltaSeconds, bool bSnap)
         // A fixed camera shadow curve preserves definition in black trim without
         // adding a cabin light or pumping exposure when the driver looks outside.
         auto& Grade=Cine->PostProcessSettings;
+        // Exposure stays manual/fixed via r.DefaultFeature.AutoExposure=False
+        // (DefaultEngine.ini); forcing AEM_Manual here would switch to physical
+        // camera exposure and crush the picture. Bias calibrated against
+        // highlight clipping in scripted shots, overridable for calibration runs.
+        Grade.bOverride_AutoExposureBias=true;
+        Grade.AutoExposureBias=ExposureBias;
         Grade.bOverride_ColorGammaShadows=CabinCameraCar!=INDEX_NONE;
         Grade.bOverride_ColorOffsetShadows=CabinCameraCar!=INDEX_NONE;
         Grade.bOverride_MotionBlurAmount=CabinCameraCar!=INDEX_NONE;
