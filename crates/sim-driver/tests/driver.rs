@@ -930,5 +930,5 @@ fn t_drv_lateral_command_is_bitwise_head_at_or_below_45() {
         }
     }
     println!("lateral golden hash: {h:#018x}");
-    assert_eq!(h, 0x4caf_2443_d33d_d077, "steer drifted from the HEAD law"); // re-frozen 2026-11-13: plan B libm (+B4); was 0xb5fa_29af_bd05_b38a
+    assert_eq!(h, 0x649c_1b9d_453c_8b08, "steer drifted from the HEAD law"); // re-frozen 2026-12-13: 30d5fb3a sideslip catch intentionally changes steer in this scenario (bisect: 777d603a ok -> 30d5fb3a fails with this hash -> HEAD same); was 0x4caf_2443_d33d_d077; re-frozen 2026-11-13: plan B libm (+B4); was 0xb5fa_29af_bd05_b38a
 }
