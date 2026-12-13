@@ -331,6 +331,7 @@ impl<'a> Run<'a> {
         };
         let out = self.m.step(&EngagementInput {
             tick: self.tick,
+            early_field: false,
             mode: DriverMode::Following,
             lead: Some(1),
             suppressed: sc.suppressed,
@@ -1335,6 +1336,7 @@ fn the_attack_stays_off_without_its_inputs() {
     for k in 0..400 {
         r.m.step(&EngagementInput {
             tick: r.tick + k,
+            early_field: false,
             mode: DriverMode::Following,
             lead: Some(1),
             suppressed: false,
