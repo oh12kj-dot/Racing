@@ -2481,3 +2481,48 @@ fn the_dive_hold_is_off_by_default() {
     let r = Run::new(&fx);
     assert!(!r.m.dive_inside_hold);
 }
+
+/// A blocked lateral return is not itself a longitudinal collision. Both sides
+/// use the same evidence; a third car must still deny any release of the cap.
+#[test]
+fn release_hold_distinguishes_a_receding_rear_car_from_a_conflict() {
+    let fx = Fx::new();
+    for sign in [-1.0, 1.0] {
+        let offset = sign * REQUIRED;
+        let sample = |ds: f64, speed: f64, fresh: bool, third: bool| {
+            let mut r = Run::new(&fx);
+            r.tick = ABORT_DWELL_TICKS + 10;
+            r.m.set_ownership(true);
+            r.m.release = Some((offset, 1, 1));
+            let mut sc = Scene::tow(500.0, ds, V - speed);
+            sc.ego_t = fx.trajectory.t_at(sc.ego_s) + offset;
+            sc.fresh = fresh;
+            sc.snap_age = 6;
+            sc.lateral = Some((
+                PathOwner::Engagement,
+                LateralPath::Offset(OffsetPath {
+                    start_s: sc.ego_s - 80.0,
+                    start_offset: 0.9 * offset,
+                    target: offset,
+                    l_trans: 100.0,
+                }),
+            ));
+            if third {
+                sc.cars.push((2, 24.0, 0.0, V - 1.0));
+            }
+            r.step(&sc);
+            assert_eq!(r.m.return_decision, "path_in_motion");
+            assert_eq!(r.m.target_offset(), Some(offset));
+            assert!(r.m.release.is_some(), "never open the return gate here");
+            r.m.abort_speed_cap()
+        };
+        assert_eq!(sample(12.0, V - 8.0, true, false), Some(V - 9.0));
+        assert_eq!(sample(-1.0, V - 8.0, true, false), Some(V - 9.0));
+        assert_eq!(sample(-6.0, V + 3.0, true, false), Some(V + 2.0));
+        assert_eq!(sample(-12.0, V - 8.0, false, false), Some(V - 9.0));
+        assert_eq!(sample(-12.0, V - 8.0, true, true), Some(V - 9.0));
+        assert_eq!(sample(-7.0, V - 8.0, true, false), Some(V - 9.0));
+        assert_eq!(sample(-12.0, V + 3.0, true, false), Some(V + 2.0));
+        assert_eq!(sample(-12.0, V - 8.0, true, false), Some(V));
+    }
+}

@@ -1592,6 +1592,36 @@ impl EngagementMachine {
                             .filter(|&(ds, _)| ds.abs() <= v.max(15.0))
                             .min_by(|a, b| a.0.abs().total_cmp(&b.0.abs()))
                     } else { nearby };
+                    // A lateral hold is not a longitudinal yield. Only hold pace if
+                    // *all* neighbours on the return side within the yield window are
+                    // already clear behind us and losing ground. Keep checked_return,
+                    // including its traffic/geometry veto, and all independent safety caps.
+                    if nearby.is_some_and(|(ds, _)| ds < 0.0)
+                        && self.ownership
+                        && !rear_fix
+                        && env.view_fresh
+                        && i.perceived.heading_error.abs() <= 0.25
+                        && i.view.snapshot().cars().iter().all(|c| {
+                            let ds = i.track.signed_delta_s(i.perceived.s, c.s);
+                            if side * (c.t - i.perceived.t) <= 0.0 || ds.abs() > v.max(15.0) {
+                                return true;
+                            }
+                            let (ego_hl, _) = projected_half_extents(
+                                env.ego_half_length, env.ego_half_width, i.perceived.heading_error,
+                            );
+                            let (hl, _) = projected_half_extents(c.half_length, c.half_width, c.yaw_rel);
+                            let horizon = age + env.tau + env.reaction_time;
+                            let allowance = 0.5 * LON_ACCEL_ALLOWANCE * horizon * horizon;
+                            c.yaw_rel.abs() <= 0.25 && c.s_dot < self.ego_sdot
+                                && -ds - ego_hl - hl > ABORT_RETURN_MARGIN_M + allowance
+                        })
+                    {
+                        // Do not open the throttle freely on an unfinished offset path.
+                        // Keep the existing floor so this cannot hold a stopped field.
+                        self.abort_cap = Some(v.max(15.0));
+                        self.decision = "release_hold_pace";
+                        return None;
+                    }
                     // Audit finding 2: yield only to a car on the return side; with nobody
                     // there the side is held without a speed cap.
                     if let Some((_, speed)) = nearby {
