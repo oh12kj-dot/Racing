@@ -9,7 +9,9 @@ try:
     # (material, base colour, scalar overrides)
     tune = {
         "M_WheelRim": ((0.030, 0.030, 0.034, 1.0), {"MetallicFactor": 0.85, "RoughnessFactor": 0.36}),
-        "M_Glass": ((0.022, 0.032, 0.044, 0.80), {"MetallicFactor": 0.60, "RoughnessFactor": 0.04}),
+        # Tinted non-metallic polycarbonate. A chrome-like side window
+        # reflected the bright ground as a solid band at broadcast angles.
+        "M_Glass": ((0.019, 0.030, 0.041, 0.72), {"MetallicFactor": 0.0, "RoughnessFactor": 0.105}),
         "M_LampCoverClear": ((0.34, 0.38, 0.44, 0.16), {"MetallicFactor": 0.0, "RoughnessFactor": 0.04}),
         "M_LampCoverRed": ((0.55, 0.012, 0.018, 0.42), {"MetallicFactor": 0.0, "RoughnessFactor": 0.05}),
         "M_GridReflector": ((0.30, 0.32, 0.36, 1.0), {"MetallicFactor": 0.85, "RoughnessFactor": 0.16}),

@@ -50,6 +50,7 @@ void SRaceSettings::Construct(const FArguments&,FRaceSettingsActions InActions)
     auto ResRow=SNew(SHorizontalBox);
     auto WindowRow=SNew(SHorizontalBox);
     auto MixRow=SNew(SHorizontalBox);
+    auto SubtitleRow=SNew(SHorizontalBox);
     auto Sliders=SNew(SVerticalBox);
     for(int32 I=0;I<RaceDisplayPresets::Count;++I)
     {
@@ -68,6 +69,18 @@ void SRaceSettings::Construct(const FArguments&,FRaceSettingsActions InActions)
                 .Text_Lambda([this,I,Name=Sw[I]](){
                     return FText::FromString(FString(Name)+(Actions.Enabled(I)?TEXT("   ON"):TEXT("   OFF")));})];
         MixRow->AddSlot().FillWidth(1).Padding(0,0,6,0)[Switch[I].ToSharedRef()];
+    }
+    const TCHAR* Languages[]={TEXT("英語字幕"),TEXT("日本語字幕")};
+    for(int32 I=3;I<5;++I)
+    {
+        SAssignNew(Switch[I],SButton)
+            .ClickMethod(EButtonClickMethod::MouseDown).ContentPadding(FMargin(10,7))
+            .ButtonColorAndOpacity_Lambda([this,I](){return FSlateColor(Actions.Enabled(I)?Active:Idle);})
+            .OnClicked_Lambda([this,I](){Actions.Toggle(I); return FReply::Handled();})
+            [SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",13)).ColorAndOpacity(Paper)
+                .Text_Lambda([this,I,Name=Languages[I-3]](){
+                    return FText::FromString(FString(Name)+(Actions.Enabled(I)?TEXT("   ON"):TEXT("   OFF")));})];
+        SubtitleRow->AddSlot().FillWidth(1).Padding(0,0,6,0)[Switch[I].ToSharedRef()];
     }
     for(int32 I=0;I<5;++I)
     {
@@ -113,6 +126,8 @@ void SRaceSettings::Construct(const FArguments&,FRaceSettingsActions InActions)
                         + SVerticalBox::Slot().AutoHeight().Padding(0,14,0,6)[Label(TEXT("音声"),17,Lime,true)]
                         + SVerticalBox::Slot().AutoHeight()[MixRow]
                         + SVerticalBox::Slot().AutoHeight().Padding(0,8,0,0)[Sliders]
+                        + SVerticalBox::Slot().AutoHeight().Padding(0,11,0,4)[Label(TEXT("字幕"),17,Lime,true)]
+                        + SVerticalBox::Slot().AutoHeight()[SubtitleRow]
                         + SVerticalBox::Slot().AutoHeight().Padding(0,9,0,0)
                         [
                             SNew(SHorizontalBox)
@@ -164,6 +179,13 @@ bool SRaceSettings::RunWriteCheck()
     bOK=Click(Resolution[1].ToSharedRef(),.5f) && Actions.Resolution()==1 && Click(Window[0].ToSharedRef(),.5f) && Actions.Window()==0 && bOK;
     for(int32 I=0;I<3;++I) if(Actions.Enabled(I)) bOK=Click(Switch[I].ToSharedRef(),.5f) && bOK;
     for(int32 I=0;I<4;++I) bOK=Click(Slider[I].ToSharedRef(),I==3?1.f:.45f+float(I)*.15f) && bOK;
+    // Exercise both independently, then leave the persisted profile in bilingual mode.
+    for(int32 I=3;I<5;++I) if(Actions.Enabled(I)) bOK=Click(Switch[I].ToSharedRef(),.5f) && bOK;
+    bOK=!Actions.Enabled(3) && !Actions.Enabled(4) && bOK;
+    bOK=Click(Switch[3].ToSharedRef(),.5f) && Actions.Enabled(3) && !Actions.Enabled(4) && bOK;
+    bOK=Click(Switch[4].ToSharedRef(),.5f) && Actions.Enabled(3) && Actions.Enabled(4) && bOK;
+    bOK=Click(Switch[3].ToSharedRef(),.5f) && !Actions.Enabled(3) && Actions.Enabled(4) && bOK;
+    bOK=Click(Switch[3].ToSharedRef(),.5f) && Actions.Enabled(3) && Actions.Enabled(4) && bOK;
     Actions.Flush();
     return bOK;
 }

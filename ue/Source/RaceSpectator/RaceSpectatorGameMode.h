@@ -209,6 +209,7 @@ private:
     int32 LastCabinCameraCar=INDEX_NONE;
     double CabinYaw=0.,CabinPitch=0.;
     float CabinMotionStrength=.65f;
+    float ExposureBias=-0.5f; // EV stops on the fixed manual exposure; -SimAppExposureBias= overrides for calibration. -0.5 chosen from scripted-shot clipping/crush measurements (bias 0 / -0.7 / -1.4)
     FVector CabinMotionNow=FVector::ZeroVector;
     FRotator CabinMotionAngle=FRotator::ZeroRotator;
     void SetCabinMotion(float Value);

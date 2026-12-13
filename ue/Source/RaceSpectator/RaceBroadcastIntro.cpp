@@ -1,4 +1,5 @@
 #include "RaceBroadcastIntro.h"
+#include "RaceSubtitleWidget.h"
 
 #include "Brushes/SlateColorBrush.h"
 #include "Styling/CoreStyle.h"
@@ -23,7 +24,7 @@ namespace
 	}
 }
 
-void SRaceBroadcastIntro::Construct(const FArguments&, uint32 Laps, bool bRain)
+void SRaceBroadcastIntro::Construct(const FArguments& Args, uint32 Laps, bool bRain)
 {
 	const FString Format = FString::Printf(TEXT("%u LAPS  /  24 CARS"), Laps);
 	const TCHAR* Rules = Laps == 8 ? TEXT("MANDATORY STOP   /   LAPS 3–5") : TEXT("NO PIT STOPS");
@@ -85,6 +86,8 @@ void SRaceBroadcastIntro::Construct(const FArguments&, uint32 Laps, bool bRain)
 						SNew(SBox).HeightOverride(7.f)
 						[SNew(SProgressBar).FillColorAndOpacity(Accent).Percent_Lambda([this] { return PrerollProgress; })]
 					]
+                    + SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0.f,18.f,0.f,0.f)
+                    [SNew(SRaceSubtitleWidget).TextState(Args._Subtitle)]
 				]
 			]
 		]

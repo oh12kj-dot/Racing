@@ -1,4 +1,4 @@
-//! GT3 desktop-preset behavior audit. Run cargo run --release -p sim-session --example drive_stage_check -- <seed> <laps> <out.csv>
+//! GT3 desktop-preset behavior audit. Run cargo run --release -p sim-session --example drive_stage_check -- <seed> <laps> <out.csv> [asset_dir] [lines.csv|-] [dry|wet]
 use sim_core::VehicleId;
 use sim_driver::LateralPath;
 use sim_session::{Pb2Config, RaceSession, StrategyArm, CARS};
@@ -9,14 +9,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let laps: u32 = a[2].parse()?;
     let assets = std::path::Path::new(a.get(4).map(String::as_str).unwrap_or("assets"));
     let read = |p: &str| std::fs::read_to_string(assets.join(p));
-    let cfg = Pb2Config {
-        spectator_gt3: true,
-        spectator_gt3_expanded: true,
-        tow_look: 3,
-        follow_gap_dr: true,
-        follow_gap_geom: true,
-        ..Pb2Config::app(true, laps)
-    };
+    let mut cfg = Pb2Config::app_gt3(true, laps).with_desktop_pits();
+    match a.get(6).map(String::as_str) {
+        None | Some("dry") => {}
+        Some("wet") => cfg.surface_condition = sim_track::surface::SurfaceCondition::LightRainWithWets,
+        Some(_) => return Err("expected dry or wet".into()),
+    }
     let mut r = RaceSession::new_with_config(
         &read("tracks/aoyama_ring.track.json")?,
         &read("vehicles/gt_proto_a.spec.json")?,
@@ -27,12 +25,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     r.configure_venue_walls(&read("tracks/aoyama_ring.venue.json")?)?;
     // Optional static planning inputs, extracted before the world advances.
-    if let Some(path) = a.get(5) {
+    if let Some(path) = a.get(5).filter(|path| path.as_str() != "-") {
         let w = r.world();
         let length = w.track().length();
         let mut out = BufWriter::new(std::fs::File::create(path)?);
         writeln!(out, "car,station,length,line_t,profile_v,wl,wr,kappa")?;
-        for car in 0..3 {
+        for car in 0..5 {
             let line = w.racing_line_of(VehicleId(car)).unwrap();
             let count = length.ceil() as usize;
             for i in 0..=count {
@@ -51,7 +49,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let mut file = BufWriter::new(std::fs::File::create(&a[3])?);
-    writeln!(file,"tick,sec,car,position,lap,s,t,v,kappa,ref,heading,steer,brake,throttle,mode,target,path,edge,lead,leadgap,leadrel,lap_time,incident,run,pit,vref,path_kind,aim_t,aim_s,merge_m,merge_reason,blocked_ticks,owner,offset_origin,offset_start,offset_target,wanted,side_clamped,requested,active_avoid,attack_phase,opponent_id,decision,setup,limiter,gate,force_n,beta,yaw,fl,fr,rl,rr,target_mps,target_restriction,throttle_restriction,brake_restriction,avoid_gap_mps,return_decision,fuel_kg,wear_fl,wear_fr,wear_rl,wear_rr")?;
+    writeln!(file,"tick,sec,car,position,lap,s,t,v,kappa,ref,heading,steer,brake,throttle,mode,target,path,edge,lead,leadgap,leadrel,lap_time,incident,run,pit,vref,path_kind,aim_t,aim_s,merge_m,merge_reason,blocked_ticks,owner,offset_origin,offset_start,offset_target,wanted,side_clamped,requested,active_avoid,attack_phase,opponent_id,decision,setup,limiter,gate,force_n,beta,yaw,fl,fr,rl,rr,target_mps,target_restriction,throttle_restriction,brake_restriction,avoid_gap_mps,return_decision,fuel_kg,wear_fl,wear_fr,wear_rl,wear_rr,stops,gear,body_out_m")?;
     let mut green = None;
     loop {
         r.step(3);
@@ -131,12 +129,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let [wfl, wfr, wrl, wrr] = consumables.tyres.map(|t| t.wear);
             let fuel = consumables.fuel_kg.ok_or("GT3 fuel unavailable")?;
             let return_decision = status.return_decision;
+            let dims = &w.vehicles()[i].vehicle.params().dimensions;
+            let extent = 0.5 * (dims.length * hd.sin().abs() + dims.width * hd.cos().abs());
+            let body_out = (c.t - f.width_left).max(-c.t - f.width_right) - extent;
             let force = w
                 .last_vehicle_contact(VehicleId(i))
                 .map_or(0., |c| c.force.length_squared().sqrt());
-            writeln!(file,"{tick},{sec:.3},{i},{},{},{:.4},{:.5},{:.5},{:.7},{:.5},{hd:.6},{:.6},{:.4},{:.4},{:?},{:.5},{},{:.4},{lead},{gap:.3},{rel:.3},{:.5},{},{},{},{:.4},{kind},{aim_t:.5},{aim_s:.3},{merge_m:.2},{merge_reason},{ticks},{owner},{off_org:.2},{off_start:.4},{off_target:.4},{wanted:.4},{side:.4},{request:.4},{avoid},{phase},{opponent},{decision},{setup},{limiter},{gate},{force:.1},{beta:.5},{yaw:.5},{fl:.2},{fr:.2},{rl:.2},{rr:.2},{:.6},{target:?},{:?},{:?},{avoid_gap},{return_decision},{fuel:.5},{wfl:.7},{wfr:.7},{wrl:.7},{wrr:.7}",
+            writeln!(file,"{tick},{sec:.3},{i},{},{},{:.4},{:.5},{:.5},{:.7},{:.5},{hd:.6},{:.6},{:.4},{:.4},{:?},{:.5},{},{:.4},{lead},{gap:.3},{rel:.3},{:.5},{},{},{},{:.4},{kind},{aim_t:.5},{aim_s:.3},{merge_m:.2},{merge_reason},{ticks},{owner},{off_org:.2},{off_start:.4},{off_target:.4},{wanted:.4},{side:.4},{request:.4},{avoid},{phase},{opponent},{decision},{setup},{limiter},{gate},{force:.1},{beta:.5},{yaw:.5},{fl:.2},{fr:.2},{rl:.2},{rr:.2},{:.6},{target:?},{:?},{:?},{avoid_gap},{return_decision},{fuel:.5},{wfl:.7},{wfr:.7},{wrl:.7},{wrr:.7},{},{},{body_out:.5}",
                 c.position,c.laps,c.s,c.t,c.speed_mps,f.curvature,line.trajectory().t_at(c.s),ctrl.steer,ctrl.brake,ctrl.throttle,d.intent().mode,p.t_target,p.offset.is_some() as u8,
-                (f.width_left-c.t).min(f.width_right+c.t),c.last_lap_s,inc[i] as u8,c.run_state,c.pit_phase,d.gap_speeds().0,p.v_target,pedals.throttle,pedals.brake)?;
+                (f.width_left-c.t).min(f.width_right+c.t),c.last_lap_s,inc[i] as u8,c.run_state,c.pit_phase,d.gap_speeds().0,p.v_target,pedals.throttle,pedals.brake,c.stops,ctrl.gear)?;
         }
         if sec > 120. * laps as f64 + 60.
             || st

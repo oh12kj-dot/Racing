@@ -24,20 +24,22 @@ c.set_editor_property('code',"""
 float rough=SurfaceAlpha;
 float carbon=1.0-step(.0018,abs(rough-215.0/255.0));
 float fabric=1.0-step(.0018,abs(rough-240.0/255.0));
-// Continuous weave and pixel-footprint filtering. A discontinuous floor/frac
-// pattern under a narrow highlight shimmers on the moving cockpit camera.
-float2 p=UVCm*1.55;
+// Two crossing thread families, in cm. Smooth bias changes over the
+// two-over/two-under repeat rather than aliased binary thread masks.
+float2 p=float2(UVCm.x+UVCm.y,UVCm.x-UVCm.y)*1.24;
 float fw=max(length(ddx(p)),length(ddy(p)));
-float weaveAA=1.0-smoothstep(.115,.40,fw);
-float2 stripe=cos(p*6.283185);
-float weave=(stripe.x*stripe.y+.55*cos((p.x+p.y)*3.141593))*weaveAA;
+float weaveAA=1.0-smoothstep(.15,.48,fw);
+float2 tow=cos(p*6.283185);
+float lift=sin((p.x-p.y)*1.570796);
+float twill=lerp(tow.x,tow.y,.5+.46*lift);
+float weave=(.62*twill+.38*lift)*weaveAA;
 float2 grain=UVCm*float2(2.05,2.65);
-float thread=sin(grain.x*6.283185)*sin(grain.y*6.283185);
 float grainRate=max(length(ddx(grain)),length(ddy(grain)));
-float grainAA=1.0-smoothstep(.10,.34,grainRate);
-float3 col=Paint.rgb*lerp(1.0,1.0+weave*.065,carbon)*lerp(1.0,1.0+thread*.055*grainAA,fabric);
-rough=lerp(max(rough,.36),.63+weave*.019,carbon);
-rough=lerp(rough,.89,fabric);
+float grainAA=1.0-smoothstep(.10,.36,grainRate);
+float thread=sin(grain.x*6.283185)*sin(grain.y*6.283185)*grainAA;
+float3 col=Paint.rgb*(1.+carbon*weave*.23+fabric*thread*.115);
+rough=lerp(max(rough,.36),.54+weave*.055,carbon);
+rough=lerp(rough,.91+.035*thread,fabric);
 return float4(col,rough);
 """)
 assert m.connect_material_expressions(vc,'',c,'Paint')
@@ -48,14 +50,41 @@ rgb.set_editor_property('r',True); rgb.set_editor_property('g',True)
 rgb.set_editor_property('b',True); rgb.set_editor_property('a',False)
 assert m.connect_material_expressions(c,'',rgb,'')
 assert m.connect_material_property(rgb,'',u.MaterialProperty.MP_BASE_COLOR)
+# The movable cab cannot use a baked GI map. Approximate sky return from
+# the openings using the lit-side geometric normal. Only the cabin finish
+# receives this term. No light actor, exposure adjustment or display boost.
+normal=m.create_material_expression(mat,u.MaterialExpressionPixelNormalWS,0,-420)
+bounce=m.create_material_expression(mat,u.MaterialExpressionCustom,260,-190)
+bounce.set_editor_property('output_type',u.CustomMaterialOutputType.CMOT_FLOAT3)
+inputs=[]
+for key in ('TrimColor','Facing'):
+    inp=u.CustomInput()
+    inp.set_editor_property('input_name',key)
+    inputs.append(inp)
+bounce.set_editor_property('inputs',inputs)
+bounce.set_editor_property('code',"""
+float sky=saturate(.5+.5*Facing.z);
+float3 hemi=lerp(float3(.155,.144,.137),float3(1.03,1.085,1.17),sky*sky);
+return hemi*TrimColor/(1.+3.85*TrimColor);
+""")
+assert m.connect_material_expressions(rgb,'',bounce,'TrimColor')
+assert m.connect_material_expressions(normal,'',bounce,'Facing')
+assert m.connect_material_property(bounce,'',u.MaterialProperty.MP_EMISSIVE_COLOR)
 mask=m.create_material_expression(mat,u.MaterialExpressionComponentMask,20,80)
 mask.set_editor_property('r',False); mask.set_editor_property('g',False)
 mask.set_editor_property('b',False); mask.set_editor_property('a',True)
 assert m.connect_material_expressions(c,'',mask,'')
 assert m.connect_material_property(mask,'',u.MaterialProperty.MP_ROUGHNESS)
-v=m.create_material_expression(mat,u.MaterialExpressionConstant,40,190)
-v.set_editor_property('r',.04)
-assert m.connect_material_property(v,'',u.MaterialProperty.MP_METALLIC)
+# Only the dedicated bolt/rail/switch alloy finishes are conductive.
+# Helmet paint (103-114), rubber, powder coat and fabric stay dielectric.
+alloy=m.create_material_expression(mat,u.MaterialExpressionCustom,20,220)
+alloy.set_editor_property('output_type',u.CustomMaterialOutputType.CMOT_FLOAT1)
+slot=u.CustomInput()
+slot.set_editor_property('input_name','Finish')
+alloy.set_editor_property('inputs',[slot])
+alloy.set_editor_property('code','return .72*step(114.5,Finish*255.)*(1.-step(131.5,Finish*255.));')
+assert m.connect_material_expressions(vc,'A',alloy,'Finish')
+assert m.connect_material_property(alloy,'',u.MaterialProperty.MP_METALLIC)
 spec=m.create_material_expression(mat,u.MaterialExpressionConstant,40,300)
 spec.set_editor_property('r',.28)
 assert m.connect_material_property(spec,'',u.MaterialProperty.MP_SPECULAR)

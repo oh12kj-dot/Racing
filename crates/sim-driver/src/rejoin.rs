@@ -104,6 +104,9 @@ pub(crate) enum Drive {
     Roll,
     /// Gravel Crawl: gear 1, clutch 0, fixed throttle, steering limited.
     Crawl,
+    /// Back away from an off-track obstruction; brake before returning to first.
+    BackOut,
+    Arrest,
     /// Latched end state: throttle 0, brake 1, steer 0, gear 1.
     Beached,
 }
@@ -188,10 +191,21 @@ impl AttitudeCycle {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum BackOut {
+    #[default]
+    Ready,
+    Moving { remaining: u32, steer: f64 },
+    Arrest(u32),
+    Done,
+}
+
 /// The rejoin state machine.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Rejoin {
     active: bool,
+    back_out: BackOut,
+    turn_origin: Option<(f64, u32)>,
     clear_ticks: u32,
     attitude_cycle:AttitudeCycle,
     /// Turn direction kept while the aim is behind (`+1` left, `-1` right, `0` none yet).
@@ -332,6 +346,8 @@ impl Rejoin {
             self.blocked_ticks = 0;
             self.commit_ticks = 0;
             self.was_blocked = false;
+            self.back_out = BackOut::Ready;
+            self.turn_origin = None;
             self.age = 0;
             self.crawling = false;
             self.crawl_ticks = 0;
@@ -390,8 +406,12 @@ impl Rejoin {
         let mut nearby = false;
         let mut positive_t_busy = false;
         let mut negative_t_busy = false;
+        let mut room_behind = short.is_some();
         let mut fast_attitude_clear=true;
         for c in cars {
+            // Include the other side of the track and immediate closing traffic.
+            let closing = (-c.ds.signum() * c.s_dot).max(0.0);
+            room_behind &= c.ds.abs() > 20.0 + 2.5 * closing;
             if short.is_some() && (c.t-p.t).abs()<7.0 {
                 let reach=25.0+if c.ds<0. { 1.7*(c.s_dot-p.speed).max(0.) }
                     else {1.7*(p.speed-c.s_dot).max(0.)};
@@ -605,6 +625,52 @@ impl Rejoin {
             let turning_cap = REJOIN_TC_MAX
                 - (REJOIN_TC_MAX - 0.1) * speed_weight * bearing_weight.max(yaw_weight);
             throttle_cap = throttle_cap.min(turning_cap);
+        }
+        // A car facing an obstruction, with its entire body off the road, has no
+        // forward turning radius. A low-speed reverse is allowed only within the
+        // run-off. Keep the turning side throughout, then stop before first gear.
+        let side = (p.t - 0.5 * (left + right)).signum();
+        let clear = room_behind && !blocked && !gravel && outside && !overlap;
+        let f = i.track.frame_at(s);
+        let (wr, wl) = (-f.width_right, f.width_left);
+        let margin = (wr - p.t - ext).max(p.t - ext - wl);
+        // At most one more manoeuvre, never an oscillating retry. Require a
+        // standstill, a new traffic check and measurable rotation toward the
+        // tangent after the preceding forward leg, with at least 8 s between starts.
+        let first = self.back_out == BackOut::Ready;
+        let second = self.back_out == BackOut::Done && self.turn_origin.is_some_and(|(yaw, age)| {
+            self.age >= age + 480 && yaw.signum() == psi.signum() && yaw.abs() - psi.abs() >= 0.25
+        });
+        if (first || second) && clear && d_in > 0.15 && margin > 1.0
+            && side * psi.dsin() > 0.8 && self.stuck(i.track, pos)
+            && short.is_some_and(|q| q.speed.abs() < 0.12 && q.yaw_rate.abs() < 0.12)
+        {
+            self.turn_origin = first.then_some((psi, self.age));
+            self.back_out = BackOut::Moving { remaining: 240, steer: -side };
+        }
+        if let BackOut::Moving { remaining, steer: lock } = self.back_out {
+            let v = short.map_or(0.0, |q| -q.speed);
+            // Reserve body clearance, 250 ms sensing and 4 m/s² braking.
+            let stopping = 0.32 + 0.25 * v.max(0.0) + 0.125 * v * v;
+            if !clear || remaining == 0 || margin < stopping || side * psi.dsin() < 0.35
+                || v > 1.6
+            {
+                if !clear {
+                    self.turn_origin = None;
+                }
+                self.back_out = BackOut::Arrest(24);
+            } else {
+                self.back_out = BackOut::Moving { remaining: remaining - 1, steer: lock };
+                steer = lock;
+                drive = Drive::BackOut;
+                throttle_cap = ((1.1 - v) * 0.35).clamp(0.0, 0.30);
+            }
+        }
+        if let BackOut::Arrest(left) = self.back_out {
+            steer = 0.0;
+            drive = Drive::Arrest;
+            throttle_cap = 0.0;
+            self.back_out = if left > 1 { BackOut::Arrest(left - 1) } else { BackOut::Done };
         }
         self.last_command_cap = throttle_cap;
         Some(RejoinCommand {
@@ -834,6 +900,55 @@ mod tests {
             },
             cars.iter().copied(),
         )
+    }
+
+    #[test]
+    fn back_out_requires_immobility_fresh_rear_space_and_road_clearance() {
+        let f = fx();
+        let s = 3362.0;
+        let facing = |t, yaw| self_at(&f, s, t, 0.0, yaw - f.trajectory.heading_offset_at(s));
+        let stalled = facing(10.14, 1.67);
+        let run = |r: &mut Rejoin, p: &PerceivedSelf, fresh: bool, traffic: &[PerceivedCar]| {
+            let i = RejoinInput {
+                tick: 0, grip: None, perceived: p, track: &f.track, corridor: &f.corridor,
+                trajectory: &f.trajectory, half_length: 2.5, half_width: 1.0, rear_slip: 0.0,
+            };
+            r.update_attitude(&i, traffic.iter().copied(), fresh.then_some(p)).unwrap().drive
+        };
+        let closing = PerceivedCar {
+            id: 14, ds: -105.0, t: 0.0, s_dot: 60.0, t_dot: 0.0,
+            yaw_rel: 0.0, half_length: 2.5, half_width: 1.0,
+        };
+        for p in [facing(0.0, 1.67), facing(8.0, 1.67), facing(10.14, -1.67)] {
+            let mut r = Rejoin::default();
+            for _ in 0..900 {
+                assert_ne!(run(&mut r, &p, true, &[]), Drive::BackOut);
+            }
+        }
+        let mut r = Rejoin::default();
+        for _ in 0..659 {
+            assert_ne!(run(&mut r, &stalled, true, &[]), Drive::BackOut);
+        }
+        assert_ne!(run(&mut r, &stalled, false, &[]), Drive::BackOut);
+        let mut clear = r;
+        assert_ne!(run(&mut r, &stalled, true, &[closing]), Drive::BackOut);
+        assert_eq!(run(&mut clear, &stalled, true, &[]), Drive::BackOut);
+        let mut stale = clear;
+        assert_eq!(run(&mut stale, &stalled, false, &[]), Drive::Arrest);
+        let mut edge = clear;
+        assert_eq!(run(&mut edge, &facing(8.7, 1.55), true, &[]), Drive::Arrest);
+        let mut occupied = clear;
+        let near = PerceivedCar { ds: 10.0, s_dot: 0.0, ..closing };
+        assert_eq!(run(&mut occupied, &stalled, true, &[near]), Drive::Arrest);
+        for _ in 0..1200 {
+            assert_ne!(run(&mut occupied, &stalled, true, &[]), Drive::BackOut);
+        }
+        // A jammed gearbox must not cause an infinite reverse or repeated rocking.
+        let mut reverse_ticks = 1;
+        for _ in 0..1800 {
+            reverse_ticks += u32::from(run(&mut clear, &stalled, true, &[]) == Drive::BackOut);
+        }
+        assert_eq!(reverse_ticks, 240);
     }
 
     #[test]

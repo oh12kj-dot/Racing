@@ -35,6 +35,6 @@ public:
 
 private:
     FRaceSettingsActions Actions;
-    TSharedPtr<SButton> Resolution[RaceDisplayPresets::Count],Window[3],Switch[3],Back;
+    TSharedPtr<SButton> Resolution[RaceDisplayPresets::Count],Window[3],Switch[5],Back;
     TSharedPtr<SSlider> Slider[5];
 };

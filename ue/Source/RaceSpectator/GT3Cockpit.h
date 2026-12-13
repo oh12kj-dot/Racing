@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 
 class UProceduralMeshComponent;
+class UStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UWorld;
 class FSimRecording;
@@ -27,6 +28,9 @@ private:
     {
         FVector Wheel=FVector::ZeroVector, Hip=FVector::ZeroVector, Instrument=FVector::ZeroVector;
         TWeakObjectPtr<UProceduralMeshComponent> Static, Rim, Torso, Head;
+        TWeakObjectPtr<UStaticMeshComponent> Cage,Canopy,Seat;
+        FVector StayEnd=FVector::ZeroVector;
+        double CameraX=1.;
         TWeakObjectPtr<UMaterialInstanceDynamic> Dash;
         FIntVector4 Displayed=FIntVector4(-1,-1,-1,-1);
         TWeakObjectPtr<UProceduralMeshComponent> Upper[2], Lower[2], Glove[2];
@@ -50,6 +54,7 @@ private:
     int32 GearUpdates=0, GearDiscs=0;
     int32 PeakSpeed=0, PeakRpm=0, PeakGas=0, PeakBrake=0;
     int32 RearBound[5]={};
+    int32 StayFeet=0;
     int32 TrimBound=0,ShiftSamples[2]={};
     double MaxPaddle[2]={};
     double MaxPedal[2]={0.,0.};

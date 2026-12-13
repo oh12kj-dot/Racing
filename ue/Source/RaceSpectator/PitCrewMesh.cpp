@@ -120,9 +120,12 @@ namespace
             Loft(G[Suit],{{-8,9,8},{2,15.2,10},{20,15.6,10.4},{43,18,11},{67,20.8,12.1},
                 {87,22,11.1},{99,19,8.1},{107,11,5.8},{110,5.7,4.7}},16);
             Loft(G[DarkCloth],{{95,7.4,6.6},{104,7.3,6.2},{112,6.1,5.7},{119,5.2,5.2}},12);
-            // Narrow, low cuff-like stitch on the upper chest. The back is
-            // uninterrupted fabric with no separate oval or armour plates.
-            Ellipse(G[Panel],{84,9,-10.15},{2.65,3.55,1.08},12,5);
+            // A team-colour shoulder yoke, contrast waistband and reflective
+            // piping follow the suit loft, including the back seen when kneeling.
+            Loft(G[Panel],{{66,20.96,12.29},{86,22.24,11.36},{95,20.1,9.35}},16);
+            Loft(G[Trim],{{63,20.64,12.21},{66,20.98,12.32}},16);
+            Loft(G[DarkCloth],{{11,15.77,10.58},{19,15.94,10.68}},16);
+            Loft(G[Panel],{{13,15.89,10.7},{15,15.92,10.73}},16);
             break;
         case Pelvis:
             Ellipse(G[Suit],{-1,0,1},{10.3,15.8,13.2},16,8);
@@ -137,6 +140,9 @@ namespace
         case Head:
             Ellipse(G[HelmetShell],{0,0,0},{11.5,9.55,11.95},18,11);
             Ellipse(G[HelmetShell],{4.15,0,-6.55},{8.05,7.75,5.1},16,8);
+            // Helmet ID band and ear protection read at the approach camera.
+            Patch(G[Panel],{0,0,0},{11.68,9.71,12.11},-UE_PI,UE_PI,.49,.72,20,3);
+            Patch(G[Trim],{0,0,0},{11.7,9.73,12.13},-UE_PI,UE_PI,.72,.79,20,2);
             // Curved smoked visor, black gasket and a fine brow highlight.
             Patch(G[DarkCloth],{0,0,0},{11.84,9.83,12.18},-1.06,1.06,-.305,.455,18,7);
             Patch(G[Visor],{0,0,0},{12.00,9.98,12.34},-.99,.99,-.245,.405,18,7);
@@ -148,11 +154,12 @@ namespace
         case UpperArm0:
             Loft(G[Suit],{{-20,2.5,2.5},{-10,5.6,6.5},{1,7.4,7.6},{21,7.5,7.3},
                 {44,6.6,6.2},{79,5.8,5.2},{98,5.45,5.4},{112,4.8,4.8},{119,2.2,2.2}},12);
-            Loft(G[Panel],{{20,7.55,7.38},{22.7,7.59,7.4},{24,7.52,7.29}},12);
+            Loft(G[Panel],{{4,7.58,7.77},{21,7.7,7.52},{38,7.06,6.66}},12);
             break;
         case Forearm0:
             Loft(G[Suit],{{-18,2.6,2.5},{-7,5,5.2},{13,5.6,5.6},{38,5.3,5.1},
                 {71,4.6,4.6},{93,4.15,4.35},{105,3.95,4.1}},12);
+            Loft(G[Panel],{{73,4.79,4.77},{87,4.5,4.57}},12);
             Loft(G[DarkCloth],{{91,4.4,4.55},{101,4.45,4.57},{109,4.15,4.2}},12);
             break;
         case Glove0:
@@ -215,7 +222,7 @@ void FRig::Build(AActor* Owner,USceneComponent* Parent,UMaterialInterface* Maste
         HelmetMaterial,
         MakeMat(Owner,Master,{.002f,.004f,.007f,1.f},.28f),
         MakeMat(Owner,Master,{.009f,.011f,.013f,1.f},.84f),
-        MakeMat(Owner,Master,{.021f,.029f,.036f,1.f},.50f),
+        MakeMat(Owner,Master,{.54f,.59f,.62f,1.f},.46f),
     };
 
     for (int32 Slot=0;Slot<PartCount;++Slot)
@@ -275,7 +282,7 @@ void FRig::Pose(const FPose& W)
     Attach(Pelvis,W.Pelvis,Ground);
     // Neck collar is in the body mesh. Head pitch follows the crouch slightly,
     // without burying helmet/visor in the shoulders at full leg flexion.
-    const FVector HeadLook=AxisOr(F+SpineAxis*.12-Up*.20,F);
+    const FVector HeadLook=AxisOr(W.HeadForward,AxisOr(F+SpineAxis*.12-Up*.20,F));
     Attach(Head,W.Head,FRotationMatrix::MakeFromXZ(HeadLook,Up).ToQuat());
 
     auto Limb=[&](int32 Part,const FVector& A,const FVector& B)
@@ -308,9 +315,9 @@ void FRig::SetTeam(int32 Team)
     const FLinearColor Charcoal(.009f,.012f,.017f,1.f);
     const FLinearColor Neutral(.016f,.019f,.027f,1.f);
     SuitMaterial->SetVectorParameterValue(TEXT("BaseColor"),
-        FMath::Lerp(Charcoal,TeamColor,.009f+.005f*(BuildRole%3)));
-    TeamPanel->SetVectorParameterValue(TEXT("BaseColor"),FMath::Lerp(Charcoal,TeamColor,.23f));
-    HelmetMaterial->SetVectorParameterValue(TEXT("BaseColor"),FMath::Lerp(Neutral,TeamColor,.022f));
+        FMath::Lerp(Charcoal,TeamColor,.055f+.018f*(BuildRole%3)));
+    TeamPanel->SetVectorParameterValue(TEXT("BaseColor"),FMath::Lerp(TeamColor,FLinearColor::White,.095f));
+    HelmetMaterial->SetVectorParameterValue(TEXT("BaseColor"),FMath::Lerp(Neutral,FLinearColor::White,BuildRole==2?.76f:.34f));
     CurrentTeam=Team;
 }
 

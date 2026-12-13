@@ -81,21 +81,37 @@ try {
         python (Join-Path $PSScriptRoot 'render_race_speech.py') --model-dir $env:RACE_SPEECH_MODEL_DIR --out $VoiceDir
         if($LASTEXITCODE -ne 0){throw 'Voice synthesis failed'}
     }
-    $Manifest=Get-Content -LiteralPath (Join-Path $VoiceDir 'speech-manifest.json') -Raw -ErrorAction Stop | ConvertFrom-Json
+    $Manifest=Get-Content -LiteralPath (Join-Path $VoiceDir 'speech-manifest.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
     if($Manifest.Count -ne 78){throw 'Voice bank must contain the 78 distinct FRaceAudio cast variants'}
     $Seen=@{}
     foreach($Voice in $Manifest){
         $Name=[string]$Voice.file
         if($Name -notmatch '^voice-\d+(?:-m[1-3])?\.wav$' -or $Seen.ContainsKey($Name)){throw "Invalid speech filename $Name"}
         $Seen[$Name]=$true
+        if(@($Voice.lines | Where-Object { !$_.text -or !$_.ja }).Count -or !$Voice.lines){throw "Missing bilingual captions for $Name"}
         Copy-Item -LiteralPath (Join-Path $VoiceDir $Name) -Destination $AudioDir -Force -ErrorAction Stop
     }
+    Copy-Item -LiteralPath (Join-Path $VoiceDir 'speech-manifest.json') -Destination $AudioDir -Force -ErrorAction Stop
 } catch { Write-Warning "English speech bank unavailable; see tools/ue_build/README-speech.md. $_" }
 $Dll = Join-Path $Game "Binaries\Win64\sim_ffi.dll"
 if (-not (Test-Path $Dll)) {
     Write-Error "sim_ffi.dll was not staged at $Dll"
     exit 3
 }
+# UBT may reuse an older staged runtime dependency when the built DLL has an
+# earlier file timestamp. The DLL is a loose delay-loaded binary, not cooked
+# content. Make the archive match the exact DLL supplied for this build.
+$BuiltDll = Join-Path $Repo "target/release/sim_ffi.dll"
+$BuiltHash = (Get-FileHash -LiteralPath $BuiltDll).Hash
+if ((Get-FileHash -LiteralPath $Dll).Hash -ne $BuiltHash) {
+    Write-Warning "Replacing stale staged sim_ffi.dll with the provided build"
+    Copy-Item -LiteralPath $BuiltDll -Destination $Dll -Force -ErrorAction Stop
+}
+if ((Get-FileHash -LiteralPath $Dll).Hash -ne $BuiltHash) {
+    Write-Error "Packaged sim_ffi.dll does not match the provided build"
+    exit 3
+}
+
 $UnrealPak = Join-Path $EngineDir "Engine/Binaries/Win64/UnrealPak.exe"
 & python $DistCheck package --archive (Join-Path $Archive "Windows") --unrealpak $UnrealPak
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

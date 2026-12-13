@@ -76,7 +76,7 @@ def build_livery_material(unreal, asset_path=LIVERY_MATERIAL):
         (remap("RoughnessFactor", .29, 450, "return clamp(.77*Raw + .045, .19, .38);"), "Roughness"),
         (remap("ClearCoatFactor", .45, 600, "return saturate(.27 + .92*Raw);"), "ClearCoat"),
         (scalar("PaintSpecular", .38, 680), "Specular"),
-        (scalar("ClearCoatRoughnessFactor", 0.0, 750), "ClearCoatRoughness"),
+        (remap("ClearCoatRoughnessFactor", .09, 750, "return clamp(Raw, .085, .23);"), "ClearCoatRoughness"),
     ):
         if not editing.connect_material_expressions(node, "", attributes, target):
             names = editing.get_material_expression_input_names(attributes)
