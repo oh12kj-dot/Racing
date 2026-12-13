@@ -212,6 +212,7 @@ pub struct LanePath {
     /// The car has run more than three quarters of a lap from `s0` (set by the planner).
     pub(crate) lapped: bool,
     paired_start: bool,
+    pub(crate) launch: Option<LaneMerge>,
     samples: [f64; LANE_SAMPLES],
     gs: [f64; LANE_SAMPLES],
     /// The merge, once triggered.
@@ -268,7 +269,7 @@ impl LanePath {
             samples[k] = t_ref;
             gs[k] = lane - t_ref;
         }
-        LanePath { s0, t_lane, length: track.length(), lapped: false, paired_start, samples, gs, merge: None }
+        LanePath { s0, t_lane, length: track.length(), lapped: false, paired_start, samples, gs, launch: None, merge: None }
     }
 
     pub(crate) fn paired_hold(&self, track: &Track, s: f64) -> bool {
@@ -317,18 +318,27 @@ impl LanePath {
 
     /// The lane relative to the line, `g = lane - t_ref`, and its derivatives.
     pub fn g(&self, x: f64) -> (f64, f64, f64) {
-        Self::cr(&self.gs, x)
+        let (g,g1,g2)=Self::cr(&self.gs, x);
+        if let Some(p)=self.launch {
+            let (q,q1,q2)=p.ease(x);
+            (g+p.target*q,g1+p.target*q1,g2+p.target*q2)
+        } else {
+            (g,g1,g2)
+        }
     }
 
     /// The planned absolute lane `t` at `x` (inside the window; telemetry and tests).
     pub fn lane_t(&self, x: f64) -> f64 {
-        Self::cr(&self.gs, x).0 + Self::cr(&self.samples, x).0
+        self.g(x).0 + Self::cr(&self.samples, x).0
     }
 
     fn ease(&self, x: f64) -> (f64, f64, f64) {
-        let Some(m) = self.merge else {
-            return (0.0, 0.0, 0.0);
-        };
+        self.merge.map_or((0.,0.,0.), |m| m.ease(x))
+    }
+}
+impl LaneMerge {
+    pub(crate) fn ease(&self, x: f64) -> (f64, f64, f64) {
+        let m = self;
         let u = ((x - m.x_m) / m.l_m).clamp(0.0, 1.0);
         let f = 10.0 * u.powi(3) - 15.0 * u.powi(4) + 6.0 * u.powi(5);
         if u <= 0.0 || u >= 1.0 {
@@ -339,6 +349,8 @@ impl LanePath {
         (f, f1, f2)
     }
 
+}
+impl LanePath {
     fn eval(&self, track: &Track, s: f64) -> (f64, f64, f64) {
         let x = self.x(track, s);
         let (g, g1, g2) = self.g(x);
@@ -431,6 +443,10 @@ impl LateralPath {
                     // Exact constant Frenet offset curvature, not a noisy
                     // second derivative of the difference to the eager line.
                     let frame = track.frame_at(s);
+                    if let Some(r)=p.launch {
+                        let (q,_,q2)=r.ease(p.x(track,s));
+                        return frame.curvature / (1.0 - frame.curvature * (p.t_lane+q*r.target)).max(0.5) + r.target*q2;
+                    }
                     return frame.curvature / (1.0 - frame.curvature * p.t_lane).max(0.5);
                 }
                 let kappa = trajectory.curvature_at(s);

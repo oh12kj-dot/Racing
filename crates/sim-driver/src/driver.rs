@@ -1529,6 +1529,17 @@ impl Driver {
             // substitute its geometry on other circuits or legacy presets.
             let paired_start = self.green_prep.enabled && obs.track.name() == "Aoyama Ring";
             self.planner.set_paired_start(paired_start);
+            if paired_start && self.planner.paired_hold(obs.track, s_p) && view_fresh
+                && rejoin_cmd.is_none() && pit_cmd.is_none() && retire.is_none()
+                && !self.yielding.is_active() && !room.active
+                && intent.avoidance.is_none() && perceived.within_limits
+                && !crate::decision::green_preparation_hazard_near(&view,v_p,&hazard_ctx)
+            {
+                self.planner.choose_launch_route(crate::launch_route::Launch {
+                    track: obs.track, view:&view, ego:ego_body, s:s_p, t:perceived.t,
+                    speed:v_p, wet:self.green_prep.wet_return_room,
+                });
+            }
             // APP1 S10 (Opus 2026-12-09). A triggered lane merge starts only when nothing is beside
             // it ([`start_merge_clear`]). The S8a yield (v >= 30) runs while the car is within
             // 1000 m of its slot.

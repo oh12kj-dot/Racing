@@ -49,6 +49,7 @@ mod rejoin;
 mod risk;
 mod room;
 mod wet_room;
+mod launch_route;
 mod snapshot;
 #[cfg(test)]
 mod launch_sweep;
