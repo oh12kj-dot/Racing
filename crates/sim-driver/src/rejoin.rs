@@ -431,6 +431,10 @@ impl Rejoin {
             Some(v.dot(ref_frame.lateral).datan2(v.dot(ref_frame.tangent)))
         });
         let control_yaw=short_yaw.unwrap_or(psi);
+        if short_yaw.is_some() && (control_yaw-psi).abs()>1.0e-8 {
+            eprintln!("ATTITUDE_DIFF {} s={:.6} t={:.6} v={:.5} yaw={:.6} short={:.6} age={} clear={}",
+                i.tick,s,p.t,p.speed,psi,control_yaw,self.age,self.clear_ticks);
+        }
         let bearing = if far {
             world_bearing(i.track, s, p.t, psi, s_rj, t_aim)
         } else {
