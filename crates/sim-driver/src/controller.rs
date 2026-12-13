@@ -246,6 +246,7 @@ pub struct Controller {
     steer_noise: f64,
     prev_throttle: f64,
     prev_brake: f64,
+    pedal_restrictions: crate::PedalRestrictions,
     long_mode: LongMode,
     current_gear: i8,
     gear_dwell: u32,
@@ -308,6 +309,7 @@ impl Controller {
             steer_noise: 0.0,
             prev_throttle: 0.0,
             prev_brake: 0.0,
+            pedal_restrictions: crate::PedalRestrictions::default(),
             long_mode: LongMode::Coast,
             current_gear: 1,
             gear_dwell: u32::MAX / 2,
@@ -581,19 +583,32 @@ impl Controller {
             other => other,
         };
         let (mut throttle_raw, mut brake_raw) = longitudinal_demand(self.long_mode, e);
+        use crate::PedalRestriction as P;
+        let mut pedal_sources = crate::PedalRestrictions::default();
+        // Compare the exact intermediate demand; never influence the controller input.
+        let record = |source, before: f64, after: f64, latest: &mut P| {
+            if before.to_bits() != after.to_bits() {
+                *latest = source;
+            }
+        };
         // Overtaking realistic R3: no brake for the gap law alone (the safety feed-forward below
         // still brakes).
         if plan.gap_coast {
+            record(P::GapCoast, brake_raw, 0.0, &mut pedal_sources.brake);
             brake_raw = 0.0;
         }
 
         // タイヤ限界ブレーキフィードフォワード（TASK-2-18・(M2) 是正）。
         let brake_cap = self.tyre_brake_pedal_cap(stabilise.speed, kappa_path, 1.0, own_aero_wake);
+        let before = brake_raw;
         brake_raw = brake_raw.min(brake_cap);
+        record(P::TyreBrakeLimit, before, brake_raw, &mut pedal_sources.brake);
+        let before = brake_raw;
 
         // トレイルブレーキング（§6）。下手なドライバーは進入で残せない。
         brake_raw *= trail_brake_factor(kappa_path, self.braking_skill);
         brake_raw = saturate(brake_raw + state.mistake_brake_bias);
+        record(P::TrailOrMistake, before, brake_raw, &mut pedal_sources.brake);
 
         // 安全上限 `v_S` を超えているときの制動フィードフォワード（ADR-0011 監査 N1）。
         // 比例則（`K_BRAKE·e / BRAKE_SCALE_MS`）は小さな速度誤差では `a_b` を出さないので、
@@ -604,12 +619,16 @@ impl Controller {
         if let Some(a_b) = safe_ff {
             let a_full = self.envelope.max_brake_decel;
             if a_full > 1.0e-6 {
+                let before = brake_raw;
                 brake_raw = brake_raw.max(saturate(a_b / a_full).min(brake_cap));
+                record(P::SafetyFeedForward, before, brake_raw, &mut pedal_sources.brake);
             }
         }
 
         // スライド中のスロットル絞り。
+        let before = throttle_raw;
         throttle_raw = throttle_raw.min(throttle_slide_cap);
+        record(P::SlideThrottleLimit, before, throttle_raw, &mut pedal_sources.throttle);
 
         // トラクション制限フィードフォワード（PDC-3・Architect 承認 2026-09-09）。
         // フルスロットル要求がリアタイヤのグリップ円（縦方向の残り）を超えるときだけ
@@ -621,17 +640,26 @@ impl Controller {
         // 発達中の振動もリア軸の縦グリップから差し引く）。
         // Overtaking v3 A1: a tyre-saving driver uses less of the rear grip on the throttle
         // (less wheelspin). At `tyre_save` 0 the factor is 1.0, bitwise.
+        let before = throttle_raw;
         throttle_raw = throttle_raw.min(self.traction_throttle_cap(
             stabilise.speed,
             kappa_path,
             stabilise.yaw_rate,
             1.0 - TRACTION_SAVE * self.tyre_save,
         ));
+        record(P::TractionLimit, before, throttle_raw, &mut pedal_sources.throttle);
 
         // ★構造的保証: ペダルもレート制限を通す。
         let pedal_rate = lerp(3.0, 8.0, self.precision); // [1/s]
         let throttle = move_towards(self.prev_throttle, throttle_raw, pedal_rate * SIM_DT);
         let brake = move_towards(self.prev_brake, brake_raw, pedal_rate * SIM_DT);
+        if (throttle - throttle_raw).abs() > f64::EPSILON {
+            pedal_sources.throttle = P::PedalRateLimit;
+        }
+        if (brake - brake_raw).abs() > f64::EPSILON {
+            pedal_sources.brake = P::PedalRateLimit;
+        }
+        self.pedal_restrictions = pedal_sources;
         self.prev_throttle = throttle;
         self.prev_brake = brake;
 
@@ -670,6 +698,10 @@ impl Controller {
             gear: self.current_gear,
             drs: false, // Phase 2 は常に false。
         }
+    }
+
+    pub(crate) fn pedal_restrictions(&self) -> crate::PedalRestrictions {
+        self.pedal_restrictions
     }
 
     /// S2: the steer that cancels the part of the yaw acceleration the nominal single-track model

@@ -1,4 +1,4 @@
-﻿#include "RaceSettings.h"
+#include "RaceSettings.h"
 
 #include "Brushes/SlateColorBrush.h"
 #include "Framework/Application/SlateApplication.h"
@@ -43,7 +43,6 @@ namespace
 void SRaceSettings::Construct(const FArguments&,FRaceSettingsActions InActions)
 {
     Actions=MoveTemp(InActions);
-    const TCHAR* Resol[]={TEXT("1080p"),TEXT("WQHD"),TEXT("4K 原寸"),TEXT("4K 拡大")};
     const TCHAR* Windows[]={TEXT("ウィンドウ"),TEXT("ボーダーレス"),TEXT("フルスクリーン")};
     const TCHAR* Sw[]={TEXT("全体の音声  M"),TEXT("チーム無線  J"),TEXT("実況  K")};
     const TCHAR* Buses[]={TEXT("無線"),TEXT("実況"),TEXT("車内"),TEXT("ライブカメラ"),TEXT("同乗視点の揺れ")};
@@ -51,9 +50,9 @@ void SRaceSettings::Construct(const FArguments&,FRaceSettingsActions InActions)
     auto WindowRow=SNew(SHorizontalBox);
     auto MixRow=SNew(SHorizontalBox);
     auto Sliders=SNew(SVerticalBox);
-    for(int32 I=0;I<4;++I)
+    for(int32 I=0;I<RaceDisplayPresets::Count;++I)
     {
-        Resolution[I]=Button(Resol[I],[this,I](){Actions.SetResolution(I);},[this,I](){return Actions.Resolution()==I;});
+        Resolution[I]=Button(RaceDisplayPresets::Table[I].SettingsLabel,[this,I](){Actions.SetResolution(I);},[this,I](){return Actions.Resolution()==I;});
         ResRow->AddSlot().FillWidth(1.f).Padding(0,0,6,0)[Resolution[I].ToSharedRef()];
     }
     for(int32 I=0;I<3;++I)

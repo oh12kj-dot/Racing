@@ -9,11 +9,13 @@ import unreal as u
 folder="/Game/Spike/Materials/Aoyama"
 name="M_AoyamaSurface"
 raw=Path(__file__).resolve().parents[2]/"build"/"aoyama-road-art-20261211"/"T_AoyamaAggregate.png"
+raw=Path(os.environ.get("RACE_AGGREGATE_PNG", str(raw)))
 report=Path(os.environ.get("RACE_SURFACE_REPORT", str(raw.with_name("editor.json"))))
 m=u.MaterialEditingLibrary
 lib=u.EditorAssetLibrary
 try:
-    texture=lib.load_asset(f"{folder}/{raw.stem}")
+    texture_path=f"{folder}/{raw.stem}"
+    texture=lib.load_asset(texture_path) if lib.does_asset_exist(texture_path) else None
     if not texture:
         assert raw.exists(), raw
         task=u.AssetImportTask()

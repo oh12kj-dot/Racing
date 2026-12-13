@@ -1,5 +1,5 @@
 import sys, json, os, traceback
-sys.path.insert(0, "C:/AI/App_Dev/Racing/tools/ue_python")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 out = os.environ.get("UE_SPIKE_SUMMARY"); res={"ok":False}
 try:
     import unreal

@@ -1,4 +1,5 @@
 #include "RaceSpectatorGameMode.h"
+#include "RaceDisplayPresets.h"
 #include "ClearSkyAppearance.h"
 #include "RaceRainAppearance.h"
 #include "RaceStartMenu.h"
@@ -75,7 +76,6 @@ public:
 namespace
 {
     constexpr TCHAR DisplayPresetSection[]=TEXT("RaceSpectator.Display");
-    const FIntPoint DisplayPresets[]={{1920,1080},{2560,1440},{3840,2160}};
 
     bool IsDisplayOffscreen()
     {
@@ -415,6 +415,15 @@ void ARaceSpectatorGameMode::BeginPlay()
     CabinMotionStrength=FMath::IsFinite(CabinMotionStrength)?FMath::Clamp(CabinMotionStrength,0.f,1.f):.65f;
 
 	const TCHAR* Cmd = FCommandLine::Get();
+	if (FParse::Param(Cmd, TEXT("SimAppDisplayPresetTest")))
+	{
+		const bool bPass = RaceDisplayPresets::SelfTest();
+		FString Report;
+		if (FParse::Value(Cmd, TEXT("SimAppResolutionReport="), Report))
+			FFileHelper::SaveStringToFile(bPass ? TEXT("pass") : TEXT("fail"), *Report);
+		FPlatformMisc::RequestExitWithStatus(false, bPass ? 0 : 4);
+		return;
+	}
     FParse::Value(Cmd,TEXT("SimAppSettingsTest="),SettingsTest);
     FParse::Value(Cmd,TEXT("SimAppSettingsReport="),SettingsTestReport);
     FParse::Value(Cmd,TEXT("SimAppSettingsCapture="),SettingsTestCapture);
@@ -506,15 +515,14 @@ void ARaceSpectatorGameMode::ToggleSettings()
     bPaused=true;
 
     FRaceSettingsActions Actions;
-    Actions.Resolution=[this]()
-    {
-        if(DisplayPreset==DisplayPresets[2]) return bDisplayUpscaled?3:2;
-        if(DisplayPreset==DisplayPresets[1]) return 1;
-        return DisplayPreset==DisplayPresets[0]?0:INDEX_NONE;
-    };
+    Actions.Resolution=[this]() { return RaceDisplayPresets::Find(DisplayPreset,bDisplayUpscaled); };
     Actions.SetResolution=[this](int32 I)
     {
-        if(I>=0 && I<4) SetDisplayResolution(DisplayPresets[FMath::Min(I,2)],I==3);
+        if(I>=0 && I<RaceDisplayPresets::Count)
+        {
+            const auto& P=RaceDisplayPresets::Table[I];
+            SetDisplayResolution(P.Output,P.bUpscaled);
+        }
         FocusSettings();
     };
     Actions.Window=[]()
@@ -598,7 +606,7 @@ void ARaceSpectatorGameMode::TickSettingsTest(double MenuAge)
     const bool bWritten=!bWrite || SettingsPanel->RunWriteCheck();
     const auto* GS=GEngine ? GEngine->GetGameUserSettings() : nullptr;
     bool bPass=bWritten && GS && GS->GetFullscreenMode()==EWindowMode::Windowed &&
-        DisplayPreset==DisplayPresets[1] && !bDisplayUpscaled &&
+        RaceDisplayPresets::Find(DisplayPreset,bDisplayUpscaled)==RaceDisplayPresets::Wqhd &&
         RaceAudio.IsMuted() && !RaceAudio.IsRadioEnabled() && !RaceAudio.IsCommentaryEnabled();
     for(int32 I=0;I<4;++I)
     {
@@ -1455,37 +1463,29 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
 				|| PriorCar != AppliedShot.Car || PriorKind != AppliedShot.Kind;
 		}
 	}
-    if (AppCam && Recording->NumPublished()>0)
-	{
-		const int64 PictureFrame = bReplay
-			? FMath::Clamp<int64>(FMath::FloorToInt64(PictureSeconds * SimFrameHz), 0, Recording->NumPublished() - 1)
-			: ShownFrame();
-        GT3Effects.UpdateHeat(*Recording,PictureFrame,PictureSeconds,CarTransforms,AppCam->GetActorLocation());
-	}
-    if (AppCam && Recording->NumPublished()>0)
-        RaceDust.Update(*Recording,ShownFrame(),Track,AppCam->GetActorLocation());
-    if (bRaceRain && RainStreaks.IsValid())
+    // Every picture effect samples the same frame and camera, including while
+    // a broadcast insert runs behind the live HUD clock.
+    const int64 PictureFrame = BroadcastPictureFrame(PictureSeconds, SimFrameHz, Recording->NumPublished());
+    const auto* PictureView = bUseDirector && AppCam ? AppCam.Get() : Camera.Get();
+    if (PictureView && PictureFrame >= 0)
     {
-        const auto* View = bUseDirector && AppCam ? AppCam.Get() : Camera.Get();
-        if (View)
+        const FVector Eye = PictureView->GetActorLocation();
+        GT3Effects.UpdateHeat(*Recording, PictureFrame, PictureSeconds, CarTransforms, Eye);
+        RaceDust.Update(*Recording, PictureFrame, Track, Eye);
+        if (bRaceRain && RainStreaks.IsValid())
         {
-            const int32 Cabin=bCockpit && !bInspect && VenueOverview.IsEmpty() ? LastCabinCameraCar : INDEX_NONE;
-            if(Cabin==INDEX_NONE && !WetVisuals.HasAirRain()) RaceRain::Draw(*RainStreaks.Get(),View->GetActorTransform(),PictureSeconds);
-            else RainStreaks->Flush(); // interior sees glass and road spray, not near-camera rain inside the cabin
-            const int64 Frame=bReplay ? FMath::FloorToInt64(PictureSeconds*SimFrameHz) : ShownFrame();
-            if(Recording && Recording->NumPublished()>0)
-                WetVisuals.Draw(*Recording,FMath::Clamp<int64>(Frame,0,Recording->NumPublished()-1),
-                    PictureSeconds,View->GetActorTransform(),Cabin);
+            const int32 Cabin = bCockpit && !bInspect && VenueOverview.IsEmpty() ? LastCabinCameraCar : INDEX_NONE;
+            if (Cabin == INDEX_NONE && !WetVisuals.HasAirRain())
+                RaceRain::Draw(*RainStreaks.Get(), PictureView->GetActorTransform(), PictureSeconds);
+            else
+                RainStreaks->Flush();
+            WetVisuals.Draw(*Recording, PictureFrame, PictureSeconds, PictureView->GetActorTransform(), Cabin);
         }
-    }
-    if (!bRaceRain && BrakeLockSmoke.IsBound())
-    {
-        const auto* SmokeView=bUseDirector && AppCam ? AppCam.Get() : Camera.Get();
-        const int64 SmokeFrame=FMath::Clamp<int64>(FMath::FloorToInt64(PictureSeconds * SimFrameHz),0,Recording->NumPublished()-1);
-        if (SmokeView) BrakeLockSmoke.Update(*Recording,SmokeFrame,SmokeView->GetActorLocation());
+        if (!bRaceRain && BrakeLockSmoke.IsBound())
+            BrakeLockSmoke.Update(*Recording, PictureFrame, Eye);
     }
     if (Perf) { Measure(Perf->Effects); }
-    const auto* Ear=bUseDirector && AppCam ? AppCam.Get() : Camera.Get();
+    const auto* Ear = PictureView;
     if(Ear && Recording)
     {
         const int32 CabinCar=bCockpit && !bInspect && Director && VenueOverview.IsEmpty() ? Director->Shot().Car : INDEX_NONE;
@@ -2279,10 +2279,8 @@ void ARaceSpectatorGameMode::RunScript(float DeltaSeconds)
     }
     else if(Op==TEXT("resolution"))
     {
-        if(Arg==TEXT("4k-upscaled")) SetDisplayResolution(FIntPoint(3840,2160),true);
-        else if(Arg==TEXT("4k")) SetDisplayResolution(FIntPoint(3840,2160));
-        else if(Arg==TEXT("qhd")) SetDisplayResolution(FIntPoint(2560,1440));
-        else if(Arg==TEXT("1080p")) SetDisplayResolution(FIntPoint(1920,1080));
+        for(const auto& P : RaceDisplayPresets::Table)
+            if(Arg==P.Command) { SetDisplayResolution(P.Output,P.bUpscaled); break; }
     }
     else if(Op==TEXT("displaymode"))
     {
@@ -4213,7 +4211,7 @@ void ARaceSpectatorGameMode::ReadDisplayPreset()
     const auto* Settings=GEngine ? GEngine->GetGameUserSettings() : nullptr;
     if(!Settings) return;
     DisplayPreset=Settings->GetScreenResolution();
-    if(DisplayPreset.X<640 || DisplayPreset.Y<360) DisplayPreset=DisplayPresets[0];
+    if(DisplayPreset.X<640 || DisplayPreset.Y<360) DisplayPreset=RaceDisplayPresets::Table[RaceDisplayPresets::Default].Output;
     bDisplayUpscaled=DisplayPreset.X>=3840 && Settings->ScalabilityQuality.ResolutionQuality<85.f;
     if(GConfig)
     {
@@ -4235,7 +4233,7 @@ void ARaceSpectatorGameMode::RefreshDisplayRenderScale()
     const FIntPoint Viewport=GEngine->GameViewport->Viewport->GetSizeXY();
     if(Viewport==LastDisplayViewport || Viewport.X<=0 || Viewport.Y<=0) return;
     LastDisplayViewport=Viewport;
-    const FIntPoint Desired=bDisplayUpscaled?DisplayPresets[1]:DisplayPreset;
+    const FIntPoint Desired=RaceDisplayPresets::RenderFor(DisplayPreset,bDisplayUpscaled);
     // Presets describe the 3D raster, independent of monitor output. Use height
     // to retain the camera aspect ratio on ultrawide displays, with a safety cap
     // on the largest internal dimension and UE's supported 4x primary fraction.
@@ -4284,7 +4282,7 @@ void ARaceSpectatorGameMode::SetDisplayResolution(FIntPoint Size, bool bUpscale4
     const auto* Settings=GEngine ? GEngine->GetGameUserSettings() : nullptr;
     if(!Settings || Size.X<=0 || Size.Y<=0) return;
     DisplayPreset=Size;
-    bDisplayUpscaled=Size==DisplayPresets[2] && bUpscale4K;
+    bDisplayUpscaled=bUpscale4K && RaceDisplayPresets::Find(Size,true)!=INDEX_NONE;
     ApplyDisplaySettings(Settings->GetFullscreenMode());
 }
 
@@ -4304,9 +4302,8 @@ void ARaceSpectatorGameMode::ToggleDisplayFullscreen()
 
 void ARaceSpectatorGameMode::CycleDisplayResolution()
 {
-    for(const auto& Size:DisplayPresets)
-        if(Size.X>DisplayPreset.X) { SetDisplayResolution(Size); return; }
-    SetDisplayResolution(DisplayPresets[0]);
+    const auto& P=RaceDisplayPresets::Table[RaceDisplayPresets::Next(DisplayPreset,bDisplayUpscaled)];
+    SetDisplayResolution(P.Output,P.bUpscaled);
 }
 
 void ARaceSpectatorGameMode::ToggleBoard()

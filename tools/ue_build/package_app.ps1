@@ -1,35 +1,26 @@
 # APP1 M5: packages RaceSpectator for Win64 from the command line (no editor GUI).
 # Usage: powershell -ExecutionPolicy Bypass -File tools/ue_build/package_app.ps1
-# Prerequisites (from a fresh clone, in this order; ue/Content is not in git):
-#   0. UE 5.8 at -EngineDir (default C:\Program Files\Epic Games\UE_5.8) with the Win64 C++
-#      toolchain (Visual Studio 2026 / MSVC 14.44), Rust (cargo), Python 3.10, Store Blender.
-#   1. python tools/blender/generate.py --spec assets/vehicles/gt_proto_a.spec.json
-#        -> build/vehicles/gt_proto_a.glb (Blender via blender-launcher; see tools/blender/README.md)
-#   2. tools/ue_python/import_vehicle.py, then tools/ue_python/build_scene.py, each run headless
-#        through tools/ue_python/ue_env.py run_ue_python (UnrealEditor-Cmd -run=pythonscript;
-#        see tools/ue_python/README.md) -> ue/Content/Spike (L_Spike, M_VehicleMaster, the cars)
-#   3. cargo build --release -p sim-ffi   (sim_ffi.dll / sim_ffi.dll.lib; rebuild after any sim
-#        change, this script packages whatever DLL is in target/release)
-#   4. this script (it builds the RaceSpectator game target itself)
-# Output: target/app1/package_<Config>/Windows. -Config Development (default) is the test build
-# (run_m5.ps1 reads its SIMAPP log lines). -Config Shipping is the viewer build: no log, and no
-# Unreal Trace control listener on TCP 1985 (the Development build's listener makes Windows
-# Firewall ask for network access on first start). It is mirrored to dist/RaceSpectator (outside
-# target/, so cargo clean keeps it). Double-click RaceSpectator.exe: a 5-lap race starts
-# (-SimAppSeed=<n> / -SimAppLaps=<1..50> optional); README.txt lists the controls. The folder is
-# self-contained and can be copied elsewhere. The sim inputs are copied to
-# RaceSpectator/SimAssets (read by SimAssetsDir()); the log is RaceSpectator/Saved/Logs/RaceSpectator.log.
-# -Shortcut also puts a "Race Spectator" shortcut on the desktop.
+# Standard clean build: tools/ue_build/build_dist.ps1. This lower-level entry point
+# requires the editor tree and Rust DLL to already exist; validates assets before UAT
+# and the actual archive before updating dist. See README-distribution.md.
+# Development archive retains target/app1/package_Development/Windows for run_m5.ps1.
+# Shipping uses a fresh archive path and mirrors it only once the package passes all
+# release checks. -NoMirror keeps the verified build in its archive; -Shortcut
+# changes the desktop only for a successful Shipping mirror.
 param(
     [string]$EngineDir = "C:\Program Files\Epic Games\UE_5.8",
     [string]$Config = "Development",
-    [switch]$Shortcut
+    [switch]$Shortcut,
+    [switch]$NoMirror,
+    [string]$CompilerVersion = "14.44.35227"
 )
 
 $Repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $Uproject = Join-Path $Repo "ue\RaceSpectator.uproject"
 $OutDir = Join-Path $Repo "target\app1"
-$Archive = Join-Path $OutDir "package_$Config"
+$Archive = if ($Config -eq "Shipping") {
+    Join-Path $OutDir ("package_Shipping_" + [Guid]::NewGuid().ToString("N"))
+} else { Join-Path $OutDir "package_$Config" }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $Log = Join-Path $OutDir "m5_package_$Config.log"
 
@@ -39,14 +30,21 @@ foreach ($F in @("target\release\sim_ffi.dll", "target\release\sim_ffi.dll.lib")
         exit 2
     }
 }
-if (-not (Test-Path (Join-Path $Repo "ue\Content\Spike\Maps\L_Spike.umap"))) {
-    Write-Error "missing ue/Content/Spike/Maps/L_Spike.umap - run import_vehicle.py and build_scene.py (prerequisite 2)"
-    exit 2
+$DistCheck = Join-Path $PSScriptRoot "distribution.py"
+foreach ($Gate in @("preflight", "content")) {
+    & python $DistCheck $Gate
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
+$Manifest = Get-Content -Raw (Join-Path $PSScriptRoot "distribution.json") | ConvertFrom-Json
 
 $Uat = Join-Path $EngineDir "Engine\Build\BatchFiles\RunUAT.bat"
 $ArgList = @("BuildCookRun", "-project=$Uproject", "-noP4", "-platform=Win64", "-clientconfig=$Config",
-    "-build", "-cook", "-stage", "-pak", "-archive", "-archivedirectory=$Archive", "-unattended", "-utf8output")
+    "-build", "-cook", "-stage", "-pak", "-archive", "-archivedirectory=$Archive", "-unattended", "-utf8output",
+    "-WaitForUATMutex", "-ubtargs=-CompilerVersion=$CompilerVersion",
+    "-AdditionalCookerOptions=-ddc=InstalledNoZenLocalFallback")
+if ($Config -eq "Shipping") {
+    $ArgList += "-stagingdirectory=$Archive.stage"
+}
 "package: $Uat $($ArgList -join ' ')" | Out-File -Encoding utf8 $Log
 & $Uat @ArgList | Out-File -Encoding utf8 -Append $Log
 $Code = $LASTEXITCODE
@@ -58,22 +56,14 @@ if ($Code -ne 0) {
 
 $Game = Join-Path $Archive "Windows\RaceSpectator"
 $SimAssets = Join-Path $Game "SimAssets"
-foreach ($Rel in @("tracks\aoyama_ring.track.json", "tracks\aoyama_ring.pit.json", "tracks\aoyama_ring.frames.json",
-        "tracks\aoyama_ring.venue.json", "tracks\aoyama_ring.cameras.json", "vehicles\gt_proto_a.spec.json")) {
-    $Dst = Join-Path $SimAssets $Rel
+$RuntimeInputs = @($Manifest.sim_assets) + @($Manifest.models | ForEach-Object { "vehicles/gt3_$_.spec.json" })
+foreach ($Rel in $RuntimeInputs) {
+    $OutRel = if ($Rel.StartsWith("audio/")) { "Audio/" + (Split-Path $Rel -Leaf) } else { $Rel }
+    $Dst = Join-Path $SimAssets $OutRel
     New-Item -ItemType Directory -Force (Split-Path $Dst) | Out-Null
-    Copy-Item (Join-Path $Repo "assets\$Rel") $Dst -Force
+    Copy-Item -LiteralPath (Join-Path $Repo "assets/$Rel") -Destination $Dst -Force -ErrorAction Stop
 }
-foreach ($Name in 'crest','flare','ridge','mesa','ion') {
-    $Rel="vehicles/gt3_${Name}.spec.json"
-    Copy-Item -LiteralPath (Join-Path $Repo "assets/$Rel") -Destination (Join-Path $SimAssets $Rel) -Force -ErrorAction Stop
-}
-# Include only the editable CC0 derivatives and their source notice, never reference footage.
-$AudioDir=Join-Path $SimAssets 'Audio'
-New-Item -ItemType Directory -Force $AudioDir | Out-Null
-foreach($Name in 'engine-texture-0.wav','engine-texture-1.wav','engine-texture-2.wav','engine-texture-credits.txt'){
-    Copy-Item -LiteralPath (Join-Path $Repo "assets/audio/$Name") -Destination $AudioDir -Force -ErrorAction Stop
-}
+$AudioDir = Join-Path $SimAssets 'Audio'
 # Local PA cues are generated from the installed Windows voice, not from reference recordings.
 if(Get-Command ffmpeg -ErrorAction SilentlyContinue){
     $PA=Join-Path $Repo "build\race-pa"
@@ -106,8 +96,11 @@ if (-not (Test-Path $Dll)) {
     Write-Error "sim_ffi.dll was not staged at $Dll"
     exit 3
 }
+$UnrealPak = Join-Path $EngineDir "Engine/Binaries/Win64/UnrealPak.exe"
+& python $DistCheck package --archive (Join-Path $Archive "Windows") --unrealpak $UnrealPak
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 # The viewer's copy (Shipping only). /MIR keeps it identical to the archive (its own Saved/ logs survive: /XD).
-if ($Config -ne "Shipping") {
+if ($Config -ne "Shipping" -or $NoMirror) {
     $Exe = Join-Path $Archive "Windows\RaceSpectator.exe"
     $Size = (Get-ChildItem -Recurse (Join-Path $Archive "Windows") | Measure-Object -Sum Length).Sum
     Write-Output ("package exit=0 exe={0} size_mb={1:N0} log={2}" -f $Exe, ($Size / 1MB), $Log)

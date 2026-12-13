@@ -26,6 +26,69 @@ use sim_math::{approach_exponential, clamp, lerp, saturate};
 use sim_track::Track;
 use std::sync::Arc;
 
+/// Source that supplied the final Planner target, before the Controller and pedal overrides.
+/// On an exact tie, the first restriction in the Planner's evaluation order wins.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TargetRestriction {
+    #[default]
+    /// No finite target has been recorded.
+    Unavailable,
+    /// Current station’s physical speed profile cap.
+    Profile,
+    /// Driver’s margin below the corner profile.
+    CornerMargin,
+    /// Look-ahead braking for the upcoming profile.
+    BrakingHorizon,
+    /// Driver’s requested free pace.
+    Pace,
+    /// Extra curvature of the actual lateral path.
+    PathCurvature,
+    /// Hard in-path interaction bound.
+    TrafficSafety,
+    /// Normal following regulation.
+    FollowingGap,
+    /// Bounded gap regulation during braking-only avoidance.
+    BrakingAvoidanceGap,
+    /// Stale-perception fallback.
+    StaleTraffic,
+    /// Start-phase yield.
+    StartYield,
+    /// External cap without more specific provenance.
+    ExplicitSpeedCap,
+    /// Blue-flag yield cap.
+    BlueFlag,
+    /// Off-track recovery speed cap.
+    RejoinSpeed,
+    /// Green-flag passing preparation speed cap.
+    GreenPreparation,
+    /// Pit procedure speed cap.
+    PitSpeed,
+    /// Abort-feasible engagement speed cap.
+    AbortFeasibility,
+    /// Projected lead-braking speed cap.
+    LeadBraking,
+    /// Pit traffic give-way cap.
+    GiveWay,
+    /// Pit traffic bypass speed cap.
+    PitBypass,
+    /// Engagement dropping-behind cap.
+    EngagementAbort,
+    /// Retiring car’s stopping profile.
+    Retirement,
+    /// Pass-by-eye speed cap.
+    HazardEye,
+    /// Local hazard approach speed cap.
+    LocalHazard,
+    /// Queue stand-off speed cap.
+    Queue,
+    /// Over-slowed corner mistake cap.
+    CornerMistake,
+    /// Late-braking entry scrub cap.
+    EntryScrub,
+    /// Nonnegative target clamp.
+    ZeroFloor,
+}
+
 /// Planner 1 tick の出力。
 #[derive(Clone, Copy, PartialEq)]
 pub struct Plan {
@@ -396,6 +459,7 @@ pub struct Planner {
     /// BlueFlag absolute speed cap [m/s] (`v_target <= speed_cap`). `None` is no cap
     /// (the default, bitwise unchanged). Only the B2-3 state machine sets it.
     speed_cap: Option<f64>,
+    speed_cap_source: TargetRestriction,
     /// `(v_free, v_gap)` of the latest [`Planner::update`] [m/s]: the free target (profile,
     /// pace, corner margin, offset-path lateral cap and the blue-flag speed cap) and the gap
     /// regulation `v_G` (`+inf` when it is not active). Engagement counts a tick as held up
@@ -444,6 +508,7 @@ pub struct Planner {
     /// The parts of the free target of the latest update (read-only telemetry, overtaking v2):
     /// `[v_cap_eff, corner margin, v_horizon, v_pace, offset-path cap]` [m/s].
     last_free_parts: [f64; 5],
+    last_target_restriction: TargetRestriction,
     /// Overtaking v2 S4: the gap law's speed is floored at the lead's speed.
     gap_floor_at_lead: bool,
     /// Overtaking realistic R1 (ownership on).
@@ -657,8 +722,13 @@ impl Planner {
     /// no cap; `Some(v)` limits `v_target` to `v` (a `min` with the existing limits;
     /// the final clamp to the speed profile still applies). The ramp of the cap belongs
     /// to the caller (the state machine).
-    pub(crate) fn set_speed_cap(&mut self, cap: Option<f64>) {
+    pub(crate) fn set_speed_cap_with_source(
+        &mut self,
+        cap: Option<f64>,
+        source: TargetRestriction,
+    ) {
         self.speed_cap = cap;
+        self.speed_cap_source = source;
     }
 
     /// `(v_free, v_gap)` of the latest `update` [m/s]: the free target and the gap
@@ -684,6 +754,11 @@ impl Planner {
     /// [m/s] (read-only telemetry).
     pub fn free_parts(&self) -> [f64; 5] {
         self.last_free_parts
+    }
+
+    /// Read-only provenance for the actual final target (not the engagement feedback signal).
+    pub fn target_restriction(&self) -> TargetRestriction {
+        self.last_target_restriction
     }
 
     /// 現在の横経路とその所有者（なければ `None`）。
@@ -1121,24 +1196,15 @@ impl Planner {
         // `v_G` は `Following` のときだけ（監査 N5。回避中は安全上限だけが速度を制限する）。
         // 不完全な TrafficView が保持時間を超えたときは `stale_cap`（知覚速度）で頭打ち（監査 N3）。
         let v_free_base = v_target;
+        // Same braking-only restriction for telemetry and control, including when disabled.
+        self.last_avoid_gap = interaction.lead
+            .filter(|lead| intent.mode == DriverMode::Avoiding
+                && intent.avoidance.is_some_and(|a| a.lateral_target.is_none())
+                && gap_closes_into_corner(lead, v, s, track, speed_profile))
+            .map(|lead| law.speed(&lead, v).max(lead.speed - AVOID_GAP_OPEN_MPS).max(0.0));
+        let applied_avoid_gap = self.last_avoid_gap.filter(|_| self.gap_law_braking_avoidance);
         let v_gap = match interaction.lead {
-            // Overtaking v2 S4 (docs/overtaking-v2.md 6.15): with the floor set, the gap law never
-            // asks for less than the lead's own speed.
-            // Overtaking v3 A1 race run (5.7): in a braking-only avoidance the gap law opens the
-            // gap at most `AVOID_GAP_OPEN_MPS` below the lead's speed (the full law can ask for
-            // an emergency stop at a small gap).
-            Some(lead)
-                if self.gap_law_braking_avoidance
-                    && intent.mode == DriverMode::Avoiding
-                    && intent
-                        .avoidance
-                        .is_some_and(|a| a.lateral_target.is_none())
-                    && gap_closes_into_corner(&lead, v, s, track, speed_profile) =>
-            {
-                law.speed(&lead, v)
-                    .max(lead.speed - AVOID_GAP_OPEN_MPS)
-                    .max(0.0)
-            }
+            // With the floor set the regular following law never asks below lead speed.
             Some(lead) if intent.mode == DriverMode::Following => {
                 let v_g = law.speed(&lead, v).max(0.0);
                 if self.gap_floor_at_lead {
@@ -1149,6 +1215,7 @@ impl Planner {
             }
             _ => f64::INFINITY,
         };
+        let v_gap = applied_avoid_gap.unwrap_or(v_gap);
         v_target = v_target
             .min(interaction.v_safe)
             .min(v_gap)
@@ -1167,15 +1234,39 @@ impl Planner {
             v_free = v_free.min(cap);
         }
 
-        // Overtaking v3 A2: an over-slowed corner (only ever lowers the target).
-        if let Some(f) = self.mistake_speed_scale {
-            v_target = v_target.min(v_cap_eff * f);
+        // Preserve the original clamp order. Attribute the finished target using the actual
+        // operands rather than the engagement-only approximation (which excludes several caps).
+        let mistake_cap = self.mistake_speed_scale.map(|f| v_cap_eff * f);
+        if let Some(cap) = mistake_cap {
+            v_target = v_target.min(cap);
         }
-        // LB1: the hot entry's scrub, below the driver's own corner speed (only ever lowers).
-        if let Some(f) = self.mistake_scrub {
-            v_target = v_target.min(v_cap_eff.min(v_cap_eff * corner_margin).min(v_pace) * f);
+        let scrub_cap = self.mistake_scrub
+            .map(|f| v_cap_eff.min(v_cap_eff * corner_margin).min(v_pace) * f);
+        if let Some(cap) = scrub_cap {
+            v_target = v_target.min(cap);
         }
-        v_target = clamp(v_target, 0.0, v_cap_eff); // ★構造的保証・省略禁止（T-AI-04）。
+        let before_floor = v_target;
+        v_target = clamp(v_target, 0.0, v_cap_eff);
+        use TargetRestriction as R;
+        self.last_target_restriction = if before_floor < 0.0 {
+            R::ZeroFloor
+        } else {
+            [
+                (R::Profile, v_cap_eff),
+                (R::CornerMargin, v_cap_eff * corner_margin),
+                (R::BrakingHorizon, v_horizon),
+                (R::Pace, v_pace),
+                (R::PathCurvature, v_path_cap),
+                (R::TrafficSafety, interaction.v_safe),
+                (if applied_avoid_gap.is_some() { R::BrakingAvoidanceGap } else { R::FollowingGap }, v_gap),
+                (R::StaleTraffic, interaction.stale_cap.unwrap_or(f64::INFINITY)),
+                (R::StartYield, self.start_yield_cap.unwrap_or(f64::INFINITY)),
+                (self.speed_cap_source, self.speed_cap.unwrap_or(f64::INFINITY)),
+                (R::CornerMistake, mistake_cap.unwrap_or(f64::INFINITY)),
+                (R::EntryScrub, scrub_cap.unwrap_or(f64::INFINITY)),
+            ].into_iter().find(|(_, speed)| *speed == v_target && speed.is_finite())
+                .map_or(R::Unavailable, |(restriction, _)| restriction)
+        };
         v_free = clamp(v_free, 0.0, v_cap_eff);
         self.last_gap_speeds = (v_free, v_gap);
         // Overtaking realistic R3: the gap law is the binding limit (not the free target, not a
@@ -1198,18 +1289,6 @@ impl Planner {
                 && v_free >= v
                 && v_gap < interaction.v_safe
                 && v_target == v_gap);
-        self.last_avoid_gap = match interaction.lead {
-            Some(lead)
-                if intent.mode == DriverMode::Avoiding
-                    && intent
-                        .avoidance
-                        .is_some_and(|a| a.lateral_target.is_none())
-                    && gap_closes_into_corner(&lead, v, s, track, speed_profile) =>
-            {
-                Some(law.speed(&lead, v).max(lead.speed - AVOID_GAP_OPEN_MPS).max(0.0))
-            }
-            _ => None,
-        };
         // Overtaking v3 step 1 (5.1): the counterfactual normal law, read only by Engagement.
         let normal = GapLaw {
             h: crate::decision::time_gap(model),
@@ -1784,7 +1863,7 @@ mod interaction_law_tests {
             };
             let mut p = Planner::new();
             p.set_gap_law_braking_avoidance(on);
-            p.update(
+            let target = p.update(
                 &intent,
                 &perceived,
                 &fx.trajectory,
@@ -1798,7 +1877,8 @@ mod interaction_law_tests {
                 &GapLaw { h: 0.6 },
                 0.0,
             )
-            .v_target
+            .v_target;
+            (target, p.avoid_gap_speed(), p.target_restriction())
         };
         assert!(gap_closes_into_corner(&near.lead.unwrap(), V, S, &fx.track, &fx.speed_profile));
         assert!(!gap_closes_into_corner(&far.lead.unwrap(), V, S, &fx.track, &fx.speed_profile));
@@ -1806,10 +1886,44 @@ mod interaction_law_tests {
         let lead = near.lead.unwrap();
         let want = GapLaw { h: 0.6 }.speed(&lead, V).max(lead.speed - AVOID_GAP_OPEN_MPS);
         assert!(want < free, "the scenario binds");
-        assert!((run(true, None, &near) - want).abs() < 1e-9, "braking only: the bounded v_G binds");
-        assert_eq!(run(true, Some(1.0), &near).to_bits(), free.to_bits(), "a side to go to: no v_G");
-        assert_eq!(run(false, None, &near).to_bits(), free.to_bits(), "switch off: bitwise N5");
-        assert_eq!(run(true, None, &far).to_bits(), free.to_bits(), "the gap does not close: no v_G");
+        let active = run(true, None, &near);
+        assert!((active.0 - want).abs() < 1e-9, "braking only: the bounded v_G binds");
+        assert_eq!(active.1.unwrap().to_bits(), active.0.to_bits(), "same applied and observed cap");
+        assert_eq!(active.2, TargetRestriction::BrakingAvoidanceGap);
+        let lateral = run(true, Some(1.0), &near);
+        assert_eq!(lateral.0.to_bits(), free.to_bits(), "a side to go to: no v_G");
+        assert_eq!(lateral.1, None);
+        let disabled = run(false, None, &near);
+        assert_eq!(disabled.0.to_bits(), free.to_bits(), "switch off: bitwise N5");
+        assert_eq!(disabled.1, active.1, "switch does not disable the diagnostic");
+        assert_ne!(disabled.2, TargetRestriction::BrakingAvoidanceGap);
+        let distant = run(true, None, &far);
+        assert_eq!(distant.0.to_bits(), free.to_bits(), "the gap does not close: no v_G");
+        assert_eq!(distant.1, None);
+        let hard = run(true, None, &Interaction { v_safe: 10.0, ..near });
+        assert_eq!(hard, (10.0, active.1, TargetRestriction::TrafficSafety));
+    }
+
+    #[test]
+    fn final_target_reports_start_pit_and_stale_winners_not_the_free_speed() {
+        let fx = fx();
+        let intent = DriverIntent { mode: DriverMode::FreeAir, target_gap: 0.0, avoidance: None };
+        let perceived = PerceivedSelf { s: S, t: fx.trajectory.t_at(S), speed: V,
+            within_limits: true, ..PerceivedSelf::zeroed() };
+        let mut p = Planner::new();
+        p.set_start_yield_cap(Some(17.0));
+        p.set_speed_cap_with_source(Some(18.0), TargetRestriction::PitSpeed);
+        let run = |p: &mut Planner, interaction| {
+            let plan = p.update(&intent, &perceived, &fx.trajectory, &fx.corridor,
+                &fx.speed_profile, &fx.track, &fx.envelope, &DriverModel::balanced(), 0.7,
+                &interaction, &GapLaw { h: 0.6 }, 0.0);
+            (plan.v_target, p.target_restriction())
+        };
+        assert_eq!(run(&mut p, Interaction::none(8.0, 0.4)), (17.0, TargetRestriction::StartYield));
+        p.set_start_yield_cap(None);
+        assert_eq!(run(&mut p, Interaction::none(8.0, 0.4)), (18.0, TargetRestriction::PitSpeed));
+        assert_eq!(run(&mut p, Interaction { stale_cap: Some(14.0), ..Interaction::none(8.0, 0.4) }),
+            (14.0, TargetRestriction::StaleTraffic));
     }
 
     /// N3: the fail-open cap keeps the speed target at or below the perceived speed.

@@ -5,8 +5,12 @@ d=Path(os.environ["RACE_GT3_EXPANSION_DIR"]).resolve()
 level=u.get_editor_subsystem(u.LevelEditorSubsystem)
 actors=u.get_editor_subsystem(u.EditorActorSubsystem)
 lib=u.EditorAssetLibrary
-source='/Game/Spike/Maps/L_Spike'
-dest='/Game/Spike/Maps/L_Expanded'
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'ue_build'))
+from distribution import load_manifest, model_count
+manifest=load_manifest()
+source=manifest['base_map']
+dest=manifest['play_map']
 res={}
 def imported(name):
     task=u.AssetImportTask()
@@ -18,13 +22,13 @@ def imported(name):
     u.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
     arr=[lib.load_asset(path) for path in task.imported_object_paths]
     meshes={a.get_name():a for a in arr if isinstance(a,u.StaticMesh)}
-    must={'body','seat','headlamp_elements','rear_lamps','roll_cage'}
+    must=set(manifest['required_vehicle_parts'])
     # Asset names vary only if a generator removes a required presentation part.
-    assert 'body' in meshes and 'roll_cage' in meshes and len(meshes)>=35,(name,sorted(meshes))
+    assert must<=meshes.keys() and len(meshes)>=35,(name,sorted(meshes))
     assert all(f'gt_grid_{name}' in a.get_path_name() for a in meshes.values())
     return meshes
 try:
-    new={n:imported(n) for n in ('mesa','ion')}
+    new={n:imported(n) for n in manifest['models'] if n not in manifest['base_models']}
     if not lib.does_asset_exist(dest):
         assert lib.duplicate_asset(source,dest), dest
     assert level.load_level(dest)
@@ -34,12 +38,12 @@ try:
             tag=next((str(t) for t in a.tags if str(t).startswith('SimCar_')),None)
             if tag:
                 groups[int(tag[7:])].append(a)
-    assert len(groups)==24
+    assert len(groups)==manifest['grid_count']
     counts=Counter()
     for i,group in sorted(groups.items()):
-        n={3:'mesa',4:'ion'}.get(i%6)
-        if not n:
-            counts[('crest','flare','ridge')[i%3]]+=1
+        n=manifest['grid_cycle'][i%len(manifest['grid_cycle'])]
+        if n not in new:
+            counts[n]+=1
             continue
         donor={a.static_mesh_component.static_mesh.get_name():a for a in group if a.static_mesh_component.static_mesh}
         ref=donor['body']
@@ -72,9 +76,9 @@ try:
                 if material:
                     c.set_material(j,material)
         counts[n]+=1
-    assert counts=={'crest':4,'flare':4,'ridge':8,'mesa':4,'ion':4},counts
+    assert counts==model_count(manifest),counts
     assert level.save_current_level()
     res={'ok':True,'counts':dict(counts),'parts':{k:sorted(v) for k,v in new.items()}}
 except Exception:
     res={'ok':False,'error':traceback.format_exc()}
-(d/'level-result.json').write_text(json.dumps(res,indent=2),encoding='utf-8')
+Path(os.environ.get('RACE_GRID_EXPANSION_REPORT',str(d/'level-result.json'))).write_text(json.dumps(res,indent=2),encoding='utf-8')

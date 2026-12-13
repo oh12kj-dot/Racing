@@ -1896,7 +1896,7 @@ mod tests {
                 None => (self.scenario_offset, PathOwner::Scenario),
             };
             self.planner.set_target_owner(owner);
-            self.planner.set_speed_cap(out.cap);
+            self.planner.set_speed_cap_with_source(out.cap, crate::TargetRestriction::BlueFlag);
             let intent = DriverIntent {
                 mode: DriverMode::FreeAir,
                 target_gap: 0.5,

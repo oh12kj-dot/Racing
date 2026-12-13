@@ -117,11 +117,12 @@ class UeRunResult:
 
 def run_ue_python(
     script_path: Path,
-    script_args: Optional[list[str]] = None,
+    script_args: Optional[list[str] | dict[str, Any]] = None,
     summary_path: Optional[Path] = None,
     nullrhi: bool = True,
     extra_ue_args: Optional[list[str]] = None,
     timeout_s: float = 900.0,
+    project: Optional[Path] = None,
 ) -> UeRunResult:
     """Run a UE-side Python script headlessly via UnrealEditor-Cmd.
 
@@ -137,7 +138,7 @@ def run_ue_python(
     if not script_path.exists():
         raise FileNotFoundError(f"UE-side script not found: {script_path}")
 
-    script_args = list(script_args or [])
+    script_args = script_args or []
     extra_ue_args = list(extra_ue_args or [])
 
     if summary_path is None:
@@ -147,14 +148,15 @@ def run_ue_python(
     if summary_path.exists():
         summary_path.unlink()
 
-    if not UPROJECT.exists():
-        raise FileNotFoundError(f"uproject not found: {UPROJECT}")
+    project = (project or UPROJECT).resolve()
+    if not project.exists():
+        raise FileNotFoundError(f"uproject not found: {project}")
 
     ue_cmd = find_ue_cmd()
 
     # Forward slashes only: UE 5.8 unescapes '\t', '\u', ... inside -script.
     script_posix = script_path.as_posix()
-    uproject_posix = UPROJECT.as_posix()
+    uproject_posix = project.as_posix()
 
     cmd = [
         str(ue_cmd),

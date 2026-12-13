@@ -11,6 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let read = |p: &str| std::fs::read_to_string(assets.join(p));
     let cfg = Pb2Config {
         spectator_gt3: true,
+        spectator_gt3_expanded: true,
         tow_look: 3,
         follow_gap_dr: true,
         follow_gap_geom: true,
@@ -50,7 +51,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let mut file = BufWriter::new(std::fs::File::create(&a[3])?);
-    writeln!(file,"tick,sec,car,position,lap,s,t,v,kappa,ref,heading,steer,brake,throttle,mode,target,path,edge,lead,leadgap,leadrel,lap_time,incident,run,pit,vref,path_kind,aim_t,aim_s,merge_m,merge_reason,blocked_ticks,owner,offset_origin,offset_start,offset_target,wanted,side_clamped,requested,active_avoid,attack_phase,opponent_id,decision,setup,limiter,gate,force_n,beta,yaw,fl,fr,rl,rr")?;
+    writeln!(file,"tick,sec,car,position,lap,s,t,v,kappa,ref,heading,steer,brake,throttle,mode,target,path,edge,lead,leadgap,leadrel,lap_time,incident,run,pit,vref,path_kind,aim_t,aim_s,merge_m,merge_reason,blocked_ticks,owner,offset_origin,offset_start,offset_target,wanted,side_clamped,requested,active_avoid,attack_phase,opponent_id,decision,setup,limiter,gate,force_n,beta,yaw,fl,fr,rl,rr,target_mps,target_restriction,throttle_restriction,brake_restriction,avoid_gap_mps")?;
     let mut green = None;
     loop {
         r.step(3);
@@ -119,6 +120,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let (decision, setup) = (status.decision, status.setup_decision);
             let limiter = d.limiter_debug().0;
             let gate = d.rejoin_telemetry().1;
+            let target = d.target_restriction();
+            let pedals = d.pedal_restrictions();
+            let avoid_gap = d.avoid_gap_speed().map(|v| format!("{v:.6}")).unwrap_or_default();
             let body = w.vehicles()[i].vehicle.state();
             let beta = body.velocity.dot(body.right()).atan2(body.forward_speed());
             let yaw = body.angular_velocity.y;
@@ -126,9 +130,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let force = w
                 .last_vehicle_contact(VehicleId(i))
                 .map_or(0., |c| c.force.length_squared().sqrt());
-            writeln!(file,"{tick},{sec:.3},{i},{},{},{:.4},{:.5},{:.5},{:.7},{:.5},{hd:.6},{:.6},{:.4},{:.4},{:?},{:.5},{},{:.4},{lead},{gap:.3},{rel:.3},{:.5},{},{},{},{:.4},{kind},{aim_t:.5},{aim_s:.3},{merge_m:.2},{merge_reason},{ticks},{owner},{off_org:.2},{off_start:.4},{off_target:.4},{wanted:.4},{side:.4},{request:.4},{avoid},{phase},{opponent},{decision},{setup},{limiter},{gate},{force:.1},{beta:.5},{yaw:.5},{fl:.2},{fr:.2},{rl:.2},{rr:.2}",
+            writeln!(file,"{tick},{sec:.3},{i},{},{},{:.4},{:.5},{:.5},{:.7},{:.5},{hd:.6},{:.6},{:.4},{:.4},{:?},{:.5},{},{:.4},{lead},{gap:.3},{rel:.3},{:.5},{},{},{},{:.4},{kind},{aim_t:.5},{aim_s:.3},{merge_m:.2},{merge_reason},{ticks},{owner},{off_org:.2},{off_start:.4},{off_target:.4},{wanted:.4},{side:.4},{request:.4},{avoid},{phase},{opponent},{decision},{setup},{limiter},{gate},{force:.1},{beta:.5},{yaw:.5},{fl:.2},{fr:.2},{rl:.2},{rr:.2},{:.6},{target:?},{:?},{:?},{avoid_gap}",
                 c.position,c.laps,c.s,c.t,c.speed_mps,f.curvature,line.trajectory().t_at(c.s),ctrl.steer,ctrl.brake,ctrl.throttle,d.intent().mode,p.t_target,p.offset.is_some() as u8,
-                (f.width_left-c.t).min(f.width_right+c.t),c.last_lap_s,inc[i] as u8,c.run_state,c.pit_phase,d.gap_speeds().0)?;
+                (f.width_left-c.t).min(f.width_right+c.t),c.last_lap_s,inc[i] as u8,c.run_state,c.pit_phase,d.gap_speeds().0,p.v_target,pedals.throttle,pedals.brake)?;
         }
         if sec > 120. * laps as f64 + 60.
             || st

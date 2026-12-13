@@ -1,4 +1,5 @@
 #include "RaceHud.h"
+#include "RaceDisplayPresets.h"
 
 #include "Brushes/SlateColorBrush.h"
 #include "Framework/Application/SlateApplication.h"
@@ -418,15 +419,11 @@ TSharedRef<SWidget> SRaceHud::MakeHelp()
 		]
 	];
 	TSharedRef<SHorizontalBox> Display = SNew(SHorizontalBox);
-	struct FResolutionButton { FIntPoint Size; const TCHAR* Label; bool bUpscaled; };
-	const FResolutionButton Options[] = {{{1920,1080},TEXT("1080p"),false},
-		{{2560,1440},TEXT("2K / WQHD"),false},{{3840,2160},TEXT("4K Native"),false},
-		{{3840,2160},TEXT("4K Upscaled"),true}};
 	const auto Tone = [](bool bActive) { return FSlateColor(bActive
 		? FLinearColor(.7f,.08f,.08f,1.f) : FLinearColor(.25f,.25f,.25f,1.f)); };
-	for (const FResolutionButton& Option : Options)
+	for (const auto& Option : RaceDisplayPresets::Table)
 	{
-		const FIntPoint Size=Option.Size;
+		const FIntPoint Size=Option.Output;
 		const bool bUpscaled=Option.bUpscaled;
 		Display->AddSlot().AutoWidth().Padding(0.f,0.f,5.f,0.f)
 		[
@@ -435,7 +432,7 @@ TSharedRef<SWidget> SRaceHud::MakeHelp()
 				MakeButton(Option.Label,[A=Actions,Size,bUpscaled] {
 					if(A->DisplayResolution) A->DisplayResolution(Size,bUpscaled);
 				}, TAttribute<FSlateColor>::CreateLambda([M=Model,Size,bUpscaled,Tone] {
-					return Tone(M->DisplayPreset==Size && (Size.X<3840 || M->bUpscaled4K==bUpscaled));
+					return Tone(M->DisplayPreset==Size && M->bUpscaled4K==bUpscaled);
 				}))
 			]
 		];

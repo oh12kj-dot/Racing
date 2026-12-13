@@ -253,6 +253,65 @@ pub(crate) fn select_gap_law(
     }
 }
 
+/// Last stage that changed a pedal from nominal feedback, or had explicit hold authority.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PedalRestriction {
+    #[default]
+    /// Nominal longitudinal feedback, unchanged by a later stage.
+    Controller,
+    /// Soft gap or start-yield coast suppressed the feedback braking demand.
+    GapCoast,
+    /// Available tyre grip reduced the feedback brake demand.
+    TyreBrakeLimit,
+    /// Trail braking or driver mistake adjusted the brake demand.
+    TrailOrMistake,
+    /// The in-path hard safety bound increased brake demand.
+    SafetyFeedForward,
+    /// Slide stabilization reduced throttle demand.
+    SlideThrottleLimit,
+    /// Available driven-axle traction reduced throttle demand.
+    TractionLimit,
+    /// The requested pedal exceeded the permitted change per update.
+    PedalRateLimit,
+    /// A flagged incident, standing obstacle or queue cut a pedal.
+    FlaggedHazard,
+    /// The overlapping engagement safety bound cut a pedal.
+    OverlapSafety,
+    /// Green-flag passing preparation cut a pedal.
+    GreenPreparation,
+    /// Wheel lock feedback released the front brakes.
+    FrontLockRelease,
+    /// Off-track recovery wrote a pedal.
+    Rejoin,
+    /// Pit lane speed limiter cut throttle.
+    PitLimiter,
+    /// Pit crew authority forced the box hold.
+    PitBoxHold,
+    /// A test-only override limited throttle.
+    TestThrottleCap,
+}
+
+/// Read-only provenance for the actual published pedals, separate from target telemetry.
+/// Both channels can have different writers: e.g. a hazard lift and a lock-up brake release.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PedalRestrictions {
+    /// Last observed throttle authority.
+    pub throttle: PedalRestriction,
+    /// Last observed brake authority.
+    pub brake: PedalRestriction,
+}
+
+impl PedalRestrictions {
+    fn record(&mut self, source: PedalRestriction, before: (f64, f64), input: &ControlInput) {
+        if before.0.to_bits() != input.throttle.to_bits() {
+            self.throttle = source;
+        }
+        if before.1.to_bits() != input.brake.to_bits() {
+            self.brake = source;
+        }
+    }
+}
+
 /// Driver AI 本体。
 pub struct Driver {
     blue_flag: BlueFlagTransport,
@@ -429,6 +488,7 @@ pub struct Driver {
     last_gap: Option<PerceivedGap>,
     last_view: TrafficView,
     last_input: ControlInput,
+    last_pedal_restrictions: PedalRestrictions,
     /// Whether a complete view has been seen (before that, an incomplete snapshot is only
     /// the delay buffer filling up and nothing is held or capped).
     view_seen_complete: bool,
@@ -567,6 +627,7 @@ impl Driver {
             last_gap: None,
             last_view: TrafficView::empty(),
             last_input: ControlInput::default(),
+            last_pedal_restrictions: PedalRestrictions::default(),
             view_seen_complete: false,
             view_lost_ticks: 0,
             dash_delay: DashDelay::new(preview_delay),
@@ -1606,10 +1667,12 @@ impl Driver {
             self.planner.set_start_yield_cap(yield_cap.map(|(y, _)| y));
             self.planner.set_start_yield_coast(yield_is_parallel);
         }
-        let speed_cap = match rejoin_cmd {
-            Some(c) if !c.settle => Some(yield_out.cap.map_or(c.speed_cap, |y| y.min(c.speed_cap))),
+        use crate::TargetRestriction as T;
+        let rejoin_cap = rejoin_cmd.filter(|c| !c.settle).map(|c| c.speed_cap);
+        let speed_cap = match rejoin_cap {
+            Some(cap) => Some(yield_out.cap.map_or(cap, |y| y.min(cap))),
             // Settle (docs/rejoin-fix.md 3.2) sets no cap of its own.
-            _ => yield_out.cap,
+            None => yield_out.cap,
         };
         // Contract AF1: before a committed Go, closing on the target only as fast as can still be
         // taken back (a planner target, never the pedals).
@@ -1629,24 +1692,21 @@ impl Driver {
             Some(crate::engagement::OwnPhase::Pending)
         );
         let bwl_cap = if self.brake_with_lead && bwl_pending { bwl.and_then(|(_, c, _)| c) } else { None };
-        let pit_cap = [
-            pit_cmd.and_then(|c| c.speed_cap),
-            af,
-            bwl_cap,
-            give_way.and_then(|g| g.cap),
-            bypass.map(|b| b.cap),
+        let auxiliary_caps = [
+            (T::PitSpeed, pit_cmd.and_then(|c| c.speed_cap)),
+            (T::AbortFeasibility, af),
+            (T::LeadBraking, bwl_cap),
+            (T::GiveWay, give_way.and_then(|g| g.cap)),
+            (T::PitBypass, bypass.map(|b| b.cap)),
             // Overtaking v2 6.21 A: an Abort still overlapping drops behind first.
-            self.engagement.abort_speed_cap(),
-            // A flagged car on the track (docs/stopped-car-on-track.md 4.2, 4.4): the retiring
-            // car's stop profile; the stand-off and yellow caps behind and beside a hazard.
-            retire.map(|r| r.cap),
-            eye_cmd.and_then(|e| e.cap),
-            near_hazard.and_then(|h| h.cap),
-            queue_cap,
-        ]
-        .into_iter()
-        .flatten()
-        .reduce(f64::min);
+            (T::EngagementAbort, self.engagement.abort_speed_cap()),
+            // The retiring car's stop profile and the caps around a flagged hazard.
+            (T::Retirement, retire.map(|r| r.cap)),
+            (T::HazardEye, eye_cmd.and_then(|e| e.cap)),
+            (T::LocalHazard, near_hazard.and_then(|h| h.cap)),
+            (T::Queue, queue_cap),
+        ];
+        let pit_cap = auxiliary_caps.into_iter().filter_map(|(_, cap)| cap).reduce(f64::min);
         // The flagged caps alone (A3.6): the eye cap, the approach/yellow cap and the queue cap.
         let hz_pedal_cap = [
             eye_cmd.and_then(|e| e.cap),
@@ -1656,11 +1716,21 @@ impl Driver {
         .into_iter()
         .flatten()
         .reduce(f64::min);
-        let speed_cap = green_prep.and_then(|p|p.speed).map_or(speed_cap, |v| Some(speed_cap.map_or(v, |c| c.min(v))));
-        self.planner.set_speed_cap(match pit_cap {
+        let prep_cap = green_prep.and_then(|p| p.speed);
+        let speed_cap = prep_cap.map_or(speed_cap, |v| Some(speed_cap.map_or(v, |c| c.min(v))));
+        let cap = match pit_cap {
             Some(p) => Some(speed_cap.map_or(p, |c| c.min(p))),
             None => speed_cap,
+        };
+        let source = cap.map_or(T::Unavailable, |winner| {
+            [
+                (T::BlueFlag, yield_out.cap),
+                (T::RejoinSpeed, rejoin_cap),
+                (T::GreenPreparation, prep_cap),
+            ].into_iter().chain(auxiliary_caps).find(|(_, value)| *value == Some(winner))
+                .map_or(T::ExplicitSpeedCap, |(source, _)| source)
         });
+        self.planner.set_speed_cap_with_source(cap, source);
         let intent = match rejoin_cmd {
             Some(_) => DriverIntent {
                 mode: crate::DriverMode::Recovering,
@@ -1774,14 +1844,18 @@ impl Driver {
             &mut self.rng_precision,
             obs.own_aero_wake,
         );
+        use PedalRestriction as P;
+        let mut pedal_source = self.controller.pedal_restrictions();
         // Flagged caps at the pedals (docs/stopped-car-on-track.md A3.6): the eye, approach/yellow
         // and queue caps are Planner targets; an overshoot is cut here, the way a driver lifts and
         // dabs the brake under a yellow. Not the retiring car, REJOIN or the pit. `None` (and
         // nothing touched) without a flag.
         if let Some(v_hz) = hz_pedal_cap {
             if rejoin_cmd.is_none() && pit_cmd.is_none() && retire.is_none() {
+                let before = (input.throttle, input.brake);
                 (input.throttle, input.brake) =
                     pedal_cut(stabilise.speed, v_hz, input.throttle, input.brake);
+                pedal_source.record(P::FlaggedHazard, before, &input);
             }
         }
         // Contract OV1 P1: the hard speed bound (the safety bound, and an Abort's cap while the
@@ -1796,11 +1870,15 @@ impl Driver {
             && pit_cmd.is_none()
             && retire.is_none()
         {
+            let before = (input.throttle, input.brake);
             (input.throttle, input.brake) =
                 bound_pedal(stabilise.speed - v_hard, input.throttle, input.brake);
+            pedal_source.record(P::OverlapSafety, before, &input);
         }
         if let Some(v) = green_prep.and_then(|p|p.speed) {
+            let before = (input.throttle, input.brake);
             (input.throttle, input.brake) = pedal_cut(stabilise.speed, v, input.throttle, input.brake);
+            pedal_source.record(P::GreenPreparation, before, &input);
         }
         // Front-lock release (docs/phase-4-lock-release.md): the driver feels a front
         // lock-up (true slip, read-only from the state, 3-tick tactile delay) and lifts
@@ -1813,10 +1891,13 @@ impl Driver {
                     .slip_ratio
                     .abs(),
             );
+        let before = (input.throttle, input.brake);
         input.brake = self
             .lock_release
             .apply(front_slip, stabilise.speed, input.brake);
+        pedal_source.record(P::FrontLockRelease, before, &input);
         if let Some(c) = rejoin_cmd {
+            let before = (input.throttle, input.brake);
             use crate::rejoin::Drive;
             if c.settle {
                 // Settle: the Controller keeps the steering; lift and brake lightly.
@@ -1861,6 +1942,7 @@ impl Driver {
                     input.brake = 0.0;
                 }
             }
+            pedal_source.record(P::Rejoin, before, &input);
         }
 
         // Pit bay (Phase 6B): the driver steers into and out of the box by eye.
@@ -1904,10 +1986,13 @@ impl Driver {
         }
         // Pit limiter (Phase 6B Amendment 2): no throttle at the limiter's speed.
         if let Some(c) = pit_cmd {
+            let before = (input.throttle, input.brake);
             input.throttle = crate::pit::limited_throttle(input.throttle, truth.speed, c.limiter);
+            pedal_source.record(P::PitLimiter, before, &input);
         }
         // Pit box hold (Phase 6B): the stationary-hold controls until the crew releases the car.
         if pit_cmd.is_some_and(|c| c.hold) {
+            pedal_source = PedalRestrictions { throttle: P::PitBoxHold, brake: P::PitBoxHold };
             input = ControlInput {
                 steer: 0.0,
                 throttle: 0.0,
@@ -1938,9 +2023,12 @@ impl Driver {
         self.last_view = view;
         let mut input = input;
         if let Some(cap) = self.throttle_cap_for_tests {
+            let before = (input.throttle, input.brake);
             input.throttle = input.throttle.min(cap);
+            pedal_source.record(P::TestThrottleCap, before, &input);
         }
         self.last_input = input;
+        self.last_pedal_restrictions = pedal_source;
         input
     }
 
@@ -2250,6 +2338,16 @@ impl Driver {
     pub fn free_parts(&self) -> [f64; 5] {
         self.planner.free_parts()
     }
+    /// The actual final Planner target restriction, independent of engagement's held-up signal.
+    pub fn target_restriction(&self) -> crate::TargetRestriction {
+        self.planner.target_restriction()
+    }
+
+    /// Last writers of returned throttle and brake, from feedback through the final overrides.
+    pub fn pedal_restrictions(&self) -> PedalRestrictions {
+        self.last_pedal_restrictions
+    }
+
     /// Read-only telemetry: the braking-only avoidance gap speed of the latest update, computed
     /// whether or not the switch applies it.
     pub fn avoid_gap_speed(&self) -> Option<f64> {

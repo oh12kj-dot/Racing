@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RaceDisplayPresets.h"
 #include "Widgets/SCompoundWidget.h"
 
 class SButton;
@@ -34,6 +35,6 @@ public:
 
 private:
     FRaceSettingsActions Actions;
-    TSharedPtr<SButton> Resolution[4],Window[3],Switch[3],Back;
+    TSharedPtr<SButton> Resolution[RaceDisplayPresets::Count],Window[3],Switch[3],Back;
     TSharedPtr<SSlider> Slider[5];
 };

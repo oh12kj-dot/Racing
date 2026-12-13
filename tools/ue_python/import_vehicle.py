@@ -33,7 +33,8 @@ from datetime import datetime, timezone
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 DEFAULT_GLB = os.path.join(REPO_ROOT, "build", "vehicles", "gt_proto_a.glb")
 DEST_PATH = "/Game/Spike/Vehicles"
-GRID_MODELS = ("gt_grid_crest", "gt_grid_flare", "gt_grid_ridge")
+with open(os.path.join(REPO_ROOT, "tools", "ue_build", "distribution.json"), encoding="utf-8-sig") as manifest:
+    GRID_MODELS = tuple(f"gt_grid_{n}" for n in json.load(manifest)["base_models"])
 
 # The seven slot names Blender assigns (docs/phase-0.5-tasks.md); UE-side
 # materials are keyed off these.

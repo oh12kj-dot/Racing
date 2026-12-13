@@ -106,6 +106,12 @@ bool RunBroadcastReplaySelfTest()
 	if (!R.OnAir().IsSet() || R.OnAir()->Pass.Car != 1 || R.OnAir()->End - R.OnAir()->Start < 5.
 		|| R.OnAir()->End - R.OnAir()->Start > 8.) return false;
 	const double ClipT = R.OnAir()->Video;
+	const int64 ClipFrame = BroadcastPictureFrame(ClipT, 120., 10000);
+	const int64 LiveFrame = BroadcastPictureFrame(23.8, 120., 10000);
+	if (ClipFrame >= LiveFrame || LiveFrame != 2856
+		|| BroadcastPictureFrame(0., 120., 0) != -1
+		|| BroadcastPictureFrame(-1., 120., 10000) != 0
+		|| BroadcastPictureFrame(23.8, 120., 100) != 99) return false;
 	R.Step(23.9, .1, 2., Passes, true, false, false);
 	if (!R.OnAir().IsSet() || !FMath::IsNearlyEqual(R.OnAir()->Video, ClipT+.1)) return false;
 	R.Step(24., .1, 2., Passes, true, true, false);

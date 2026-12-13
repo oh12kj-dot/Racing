@@ -1,0 +1,97 @@
+{
+  "version": 1,
+  "base_map": "/Game/Spike/Maps/L_Spike",
+  "play_map": "/Game/Spike/Maps/L_Expanded",
+  "base_models": [
+    "crest",
+    "flare",
+    "ridge"
+  ],
+  "grid_cycle": [
+    "crest",
+    "flare",
+    "ridge",
+    "mesa",
+    "ion",
+    "ridge"
+  ],
+  "grid_count": 24,
+  "models": [
+    "crest",
+    "flare",
+    "ridge",
+    "mesa",
+    "ion"
+  ],
+  "required_vehicle_parts": [
+    "body",
+    "glass",
+    "roll_cage",
+    "cockpit_seat",
+    "wheel_fl",
+    "wheel_fr",
+    "wheel_rl",
+    "wheel_rr",
+    "headlamp_elements",
+    "rear_lamps"
+  ],
+  "sim_assets": [
+    "tracks/aoyama_ring.track.json",
+    "tracks/aoyama_ring.pit.json",
+    "tracks/aoyama_ring.frames.json",
+    "tracks/aoyama_ring.venue.json",
+    "tracks/aoyama_ring.cameras.json",
+    "vehicles/gt_proto_a.spec.json",
+    "audio/engine-texture-0.wav",
+    "audio/engine-texture-1.wav",
+    "audio/engine-texture-2.wav",
+    "audio/engine-texture-credits.txt"
+  ],
+  "materials": {
+    "build_dust_puff.py": [
+      "Materials/M_DustPuff"
+    ],
+    "build_race_rain_fx.py": [
+      "Materials/M_RaceSoftPuff"
+    ],
+    "build_race_surface_fx.py": [
+      "Materials/M_RaceGrime",
+      "Materials/M_RaceRubberDeposit",
+      "Materials/M_RaceRubberMarbles"
+    ],
+    "build_gt3_cockpit.py": [
+      "Cockpit/M_GT3Cockpit"
+    ],
+    "build_gt3_cabin_surfaces.py": [
+      "Materials/M_GT3CabinStable"
+    ],
+    "build_gt3_instruments.py": [
+      "Instruments/M_GT3Instruments"
+    ],
+    "build_gt3_race_display.py": [
+      "RaceDisplay/M_GT3RaceDisplay"
+    ],
+    "build_gt3_effects.py": [
+      "CarEffects/M_GT3TailLens",
+      "CarEffects/M_GT3ExhaustHaze"
+    ],
+    "build_gt3_afterfire.py": [
+      "Afterfire/M_GT3Afterfire"
+    ],
+    "build_aoyama_canopy.py": [
+      "Materials/M_AoyamaCanopy"
+    ],
+    "build_aoyama_ground.py": [
+      "Materials/M_AoyamaGround"
+    ],
+    "build_aoyama_surfaces.py": [
+      "Materials/Aoyama/M_AoyamaSurface",
+      "Materials/Aoyama/T_AoyamaAggregate"
+    ]
+  },
+  "scene_packages": [
+    "Materials/M_VehicleMaster",
+    "Materials/M_RaceNumber",
+    "Materials/M_RaceNumberV2"
+  ]
+}

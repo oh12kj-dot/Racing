@@ -1,12 +1,15 @@
 from pathlib import Path
 from collections import Counter,defaultdict
-import json, os, traceback, unreal as u
+import json, os, sys, traceback, unreal as u
 here=Path(__file__).resolve().parent
 d=Path(os.environ["RACE_GT3_OPENINGS_DIR"]).resolve()
 lib=u.EditorAssetLibrary
 editor=u.get_editor_subsystem(u.EditorActorSubsystem)
 level=u.get_editor_subsystem(u.LevelEditorSubsystem)
-families=("crest","flare","ridge","mesa","ion")
+sys.path.insert(0,str(here.parent/"ue_build"))
+from distribution import load_manifest, model_count
+manifest=load_manifest()
+families=manifest["models"]
 wheel_fit=os.environ.get("RACE_GT3_WHEEL_FIT")=="1"
 prefixes=("main_grille_","front_brake_duct_","bonnet_extractors_","fender_vents_","rear_wheel_duct_","side_duct_","mesa_lower_grille_","headlamp_","rear_lamp_","rear_valence","rear_finish_","rear_diffuser")
 def managed(k):
@@ -49,7 +52,6 @@ def import_glb(name):
     return meshes
 result={}
 try:
-    import sys
     sys.path.insert(0,str(here))
     from build_livery import build_livery_material
     if not wheel_fit:
@@ -60,14 +62,15 @@ try:
         result["source_wheelbases"]=export_wb
     new={n:import_glb(n) for n in families}
     result["layouts"]={}
-    for mapname in ("L_Expanded","L_Spike"):
-        assert level.load_level("/Game/Spike/Maps/"+mapname),mapname
+    for map_path in (manifest["play_map"],manifest["base_map"]):
+        mapname=map_path.rsplit("/",1)[-1]
+        assert level.load_level(map_path),mapname
         groups=defaultdict(list)
         for a in editor.get_all_level_actors():
             if not isinstance(a,u.StaticMeshActor):continue
             t=next((str(t) for t in a.tags if str(t).startswith("SimCar_")),None)
             if t:groups[int(t[7:])].append(a)
-        assert len(groups)==24
+        assert len(groups)==manifest["grid_count"]
         counts=Counter()
         for i,actors in sorted(groups.items()):
             existing=defaultdict(list)
@@ -120,7 +123,8 @@ try:
                     if m and not k.startswith("M_GT3"):
                         c.set_material(j,m)
             counts[name]+=1
-        expected={"crest":4,"flare":4,"ridge":8,"mesa":4,"ion":4} if mapname=="L_Expanded" else {"crest":8,"flare":8,"ridge":8}
+        expected=(model_count(manifest) if map_path==manifest["play_map"] else
+                  {n:manifest["grid_count"]//len(manifest["base_models"]) for n in manifest["base_models"]})
         assert counts==expected,(mapname,counts)
         assert level.save_current_level(),mapname
         result["layouts"][mapname]=dict(counts)
@@ -129,4 +133,4 @@ try:
 except Exception:
     result["ok"]=False
     result["error"]=traceback.format_exc()
-(d/"imported.json").write_text(json.dumps(result,indent=2),encoding="utf-8")
+Path(os.environ.get("RACE_GT3_OPENINGS_REPORT", str(d/"imported.json"))).write_text(json.dumps(result,indent=2),encoding="utf-8")

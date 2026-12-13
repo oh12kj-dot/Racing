@@ -1,4 +1,5 @@
-﻿#include "RaceStartMenu.h"
+#include "RaceStartMenu.h"
+#include "RaceDisplayPresets.h"
 
 #include "Brushes/SlateColorBrush.h"
 #include "InputCoreTypes.h"
@@ -87,6 +88,13 @@ FReply SRaceMenuReturnPrompt::OnKeyDown(const FGeometry&, const FKeyEvent& Event
 void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
 {
 	Actions = MoveTemp(InActions);
+	const auto ResolutionRow = SNew(SHorizontalBox);
+	for (int32 I = 0; I < RaceDisplayPresets::Count; ++I)
+	{
+		const auto& P = RaceDisplayPresets::Table[I];
+		ResolutionRow->AddSlot().AutoWidth().Padding(0.f, 0.f, I+1 < RaceDisplayPresets::Count ? 5.f : 0.f, 0.f)
+			[Control(P.Label, [this, Size=P.Output, bUpscaled=P.bUpscaled]() { Actions.SelectResolution(Size, bUpscaled); })];
+	}
 	ShortRace = MakeRaceCard(5, TEXT("5 LAPS"), TEXT("NO PIT STOPS"), TEXT("Press 5 or click to start"), Lime);
 	FeatureRace = MakeRaceCard(8, TEXT("8 LAPS"), TEXT("1 MANDATORY PIT STOP"),
 		TEXT("Pit on laps 3-5  |  Press 8 or click"), Gold);
@@ -161,15 +169,7 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
 					]
 					+ SVerticalBox::Slot().AutoHeight()
 					[
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 5.f, 0.f)
-						[Control(TEXT("1080p"), [this]() { Actions.SelectResolution({1920, 1080}, false); })]
-						+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 5.f, 0.f)
-						[Control(TEXT("WQHD"), [this]() { Actions.SelectResolution({2560, 1440}, false); })]
-						+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 5.f, 0.f)
-						[Control(TEXT("4K Native"), [this]() { Actions.SelectResolution({3840, 2160}, false); })]
-						+ SHorizontalBox::Slot().AutoWidth()
-						[Control(TEXT("4K Upscaled"), [this]() { Actions.SelectResolution({3840, 2160}, true); })]
+						ResolutionRow
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 5.f, 0.f, 0.f)
 					[

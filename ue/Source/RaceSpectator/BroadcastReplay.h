@@ -34,4 +34,11 @@ private:
 	bool bCountedDeferral = false;
 };
 
+// Discrete recording frame for effects following the picture, not the live HUD.
+inline int64 BroadcastPictureFrame(double PictureSeconds, double FrameHz, int64 Published)
+{
+    if (Published <= 0) return -1;
+    return FMath::Clamp<int64>(FMath::FloorToInt64(PictureSeconds * FrameHz + 1e-6), 0, Published - 1);
+}
+
 bool RunBroadcastReplaySelfTest();

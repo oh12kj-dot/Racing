@@ -62,7 +62,7 @@ pub use defence::{CoverEvent, CoverSample, DefenceCounters, COVER_DRIFT_BIAS_APE
 pub use decision::{AvoidanceRequest, Decision, DriverIntent, DriverMode, HazardContext};
 pub use ownership::heavy_measure_end;
 pub use dive_limits::{heavy_braking_zones, DiveLimits, HeavyZone, DIVE_FACTOR_DEFAULT};
-pub use driver::{Driver, DriverObservation};
+pub use driver::{Driver, DriverObservation, PedalRestriction, PedalRestrictions};
 pub use engagement::{
     attack_dwell_ticks, AttackKind, AttackOptions, EngagementBelief, EngagementCounters,
     CommitRefusal, EngagementPhase, EngagementRole, EngagementStatus, HeldUpWindow, OwnPhase, ASSESS_MIN_DWELL_TICKS,
@@ -76,7 +76,7 @@ pub use model::{DriverModel, DriverModelError, DriverState};
 pub use ownership::{apex_station, own_correction_m, own_sigma_m, MeetDbg, OwnPlan, OwnTelemetry, Ownership, DBG_STEPS, K_C};
 pub use perception::{NeighbourTruth, PerceivedCar, PerceivedGap, PerceivedSelf, Perception};
 pub use pit::{PitInstruction, PitPhase};
-pub use planner::{OffsetPath, Plan, PlanOffset, Planner};
+pub use planner::{OffsetPath, Plan, PlanOffset, Planner, TargetRestriction};
 pub use predictive::{MirrorTerms, PredictiveStatus, MIRROR_TERM_STEPS};
 pub use rejoin::BeachedInfo;
 pub use snapshot::{SnapshotIssue, TrafficSnapshot};

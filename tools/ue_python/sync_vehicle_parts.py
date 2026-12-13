@@ -20,7 +20,7 @@ import unreal
 
 LEVEL = "/Game/Spike/Maps/L_Spike"
 VEHICLES = "/Game/Spike/Vehicles"
-SUMMARY_DIR = "C:/AI/App_Dev/Racing/build/vehicles"
+SUMMARY_DIR = os.environ.get("RACE_DIST_VEHICLES", os.path.join(os.path.dirname(__file__), "..", "..", "build", "vehicles"))
 
 
 def main():
