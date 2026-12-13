@@ -11,6 +11,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let read = |p: &str| std::fs::read_to_string(assets.join(p));
     let cfg = Pb2Config {
         spectator_gt3: true,
+        tow_look: 3,
         follow_gap_dr: true,
         follow_gap_geom: true,
         ..Pb2Config::app(true, laps)

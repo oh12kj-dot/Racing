@@ -849,6 +849,9 @@ pub mod ffi {
         };
         config.spectator_gt3 = gt3;
         config.spectator_gt3_expanded = gt3 && setup.mixed == 3;
+        if gt3 {
+            config.tow_look = 3; // Sustained-following tactical look in the GT3 app preset.
+        }
         config.follow_gap_dr = flag("follow_gap_dr", setup.follow_gap_dr)?;
         config.follow_gap_geom = flag("follow_gap_geom", setup.follow_gap_geom)?;
         config.total_laps = match setup.total_laps {
