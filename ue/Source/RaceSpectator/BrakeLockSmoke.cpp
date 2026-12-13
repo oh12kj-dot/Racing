@@ -1,6 +1,7 @@
 #include "BrakeLockSmoke.h"
 #include "SimRecording.h"
 #include "GameFramework/Actor.h"
+#include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
 
@@ -16,10 +17,14 @@ void FBrakeLockSmoke::Bind(AActor* Owner)
     if (!Owner || Component.IsValid()) return;
     auto* Material=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Spike/Materials/M_RaceSoftPuff.M_RaceSoftPuff"));
     if (!Material) return;
-    auto* Mesh=NewObject<UProceduralMeshComponent>(Owner,TEXT("BrakeLockSmoke"));
-    Owner->AddInstanceComponent(Mesh);
+    AActor* Visible=Owner->GetWorld()->SpawnActor<AActor>();
+    if (!Visible) return;
+    auto* Mesh=NewObject<UProceduralMeshComponent>(Visible,TEXT("BrakeLockSmoke"));
+    Visible->AddInstanceComponent(Mesh);
+    Visible->SetRootComponent(Mesh);
     Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Mesh->SetCastShadow(false);
+    Mesh->SetVisibleInRayTracing(false);
     Mesh->RegisterComponent();
     Mesh->SetMaterial(0,Material);
     Component=Mesh;

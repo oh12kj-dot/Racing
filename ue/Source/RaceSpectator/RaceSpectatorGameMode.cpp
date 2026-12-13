@@ -429,6 +429,7 @@ void ARaceSpectatorGameMode::BeginPlay()
 		}
 		bStartMenuTestMouse = TestChoice.EndsWith(TEXT("-click"));
 		bStartMenuTestRain = FParse::Param(Cmd, TEXT("SimAppRaceMenuTestRain"));
+		bStartMenuTestDamage = FParse::Param(Cmd, TEXT("SimAppRaceMenuTestDamage"));
 		FParse::Value(Cmd, TEXT("SimAppRaceMenuReport="), StartMenuReportPath);
 		FParse::Value(Cmd, TEXT("SimAppRaceHudCapture="), StartMenuHudCapturePath);
 	}
@@ -619,6 +620,7 @@ void ARaceSpectatorGameMode::TickStartMenu()
 		FRaceStartActions Actions;
 		Actions.Start = [this](uint32 Laps) { if (!PendingMenuLaps) PendingMenuLaps = Laps; };
 		Actions.Weather = [this](bool bRain) { if (!PendingMenuLaps) bRaceRain = bRain; };
+        Actions.ContactDamage = [this](bool bEnable) { if (!PendingMenuLaps) bRaceContactDamage = bEnable; };
 		Actions.Exit = []() { FPlatformMisc::RequestExitWithStatus(false, 0); };
         Actions.Settings=[this](){ToggleSettings();};
 		Actions.CycleResolution = [this]() { CycleDisplayResolution(); bRefocusStartMenu = true; };
@@ -655,8 +657,8 @@ void ARaceSpectatorGameMode::TickStartMenu()
 	{
 		bStartMenuTestInputSent = true;
 		if (Worker || Recording || PendingMenuLaps ||
-			!StartMenu->RunInputCheck(StartMenuTestLaps, bStartMenuTestMouse, bStartMenuTestRain)
-			|| PendingMenuLaps != StartMenuTestLaps || bRaceRain != bStartMenuTestRain)
+			!StartMenu->RunInputCheck(StartMenuTestLaps, bStartMenuTestMouse, bStartMenuTestRain, bStartMenuTestDamage)
+            || PendingMenuLaps != StartMenuTestLaps || bRaceRain != bStartMenuTestRain || bRaceContactDamage != bStartMenuTestDamage)
 		{
 			Fail(TEXT("Race menu input did not select the expected format before the worker started"), 4);
 		}
@@ -684,10 +686,10 @@ void ARaceSpectatorGameMode::ReportStartMenuTest()
     }
     const bool bPass = TotalLaps == StartMenuTestLaps && Hud && !StartMenu && Worker && Recording
         && HudModel->Header == Expected && Recording->NumPublished() > 0
-        && bRaceRain == bStartMenuTestRain && CompoundCount == SimMaxCars;
-	const FString Message = FString::Printf(TEXT("menu=%s input=%s requested=%u setup_laps=%u hud=%s weather=%s matching_tyres=%u"),
+        && bRaceRain == bStartMenuTestRain && bRaceContactDamage == bStartMenuTestDamage && CompoundCount == SimMaxCars;
+	const FString Message = FString::Printf(TEXT("menu=%s input=%s requested=%u setup_laps=%u hud=%s weather=%s matching_tyres=%u damage=%s"),
 		bPass ? TEXT("pass") : TEXT("fail"), bStartMenuTestMouse ? TEXT("click") : TEXT("key"),
-		StartMenuTestLaps, TotalLaps, *HudModel->Header, bRaceRain ? TEXT("wet") : TEXT("dry"), CompoundCount);
+		StartMenuTestLaps, TotalLaps, *HudModel->Header, bRaceRain ? TEXT("wet") : TEXT("dry"), CompoundCount, bRaceContactDamage ? TEXT("on") : TEXT("off"));
 	const bool bWritten = StartMenuReportPath.IsEmpty() || FFileHelper::SaveStringToFile(Message, *StartMenuReportPath);
 	UE_LOG(LogRaceSpectator, Display, TEXT("SIMAPP %s"), *Message);
 	StartMenuTestLaps = 0;
@@ -713,7 +715,11 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppPreset="), Preset);
 	if(!FParse::Value(FCommandLine::Get(), TEXT("SimAppMixed="), Mixed) && Preset!=SIM_PRESET_APP) Mixed=1;
 	FParse::Value(FCommandLine::Get(), TEXT("SimAppFollowGap="), FollowGap);
-    if (!MenuLaps) bRaceRain = FParse::Param(FCommandLine::Get(), TEXT("SimAppLightRain"));
+    if (!MenuLaps)
+    {
+        bRaceRain = FParse::Param(FCommandLine::Get(), TEXT("SimAppLightRain"));
+        bRaceContactDamage = FParse::Param(FCommandLine::Get(),TEXT("SimAppContactDamage"));
+    }
     RaceAudio.SetWetness(bRaceRain ? 1.f : 0.f);
     if (bRaceRain && (Preset != SIM_PRESET_APP || (Mixed != 2 && Mixed != 3)))
     {
@@ -786,10 +792,14 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
             return;
         }
     }
-    if (Preset==SIM_PRESET_APP && (Mixed==2 || Mixed==3) &&
-        !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoContactDamage")))
+    if (bRaceContactDamage && Preset==SIM_PRESET_APP && (Mixed==2 || Mixed==3))
         Inputs.EnableContactDamage=reinterpret_cast<decltype(Inputs.EnableContactDamage)>(
             FPlatformProcess::GetDllExport(FfiDllHandle,TEXT("sim_race_enable_contact_consequence")));
+    if (bRaceContactDamage && !Inputs.EnableContactDamage)
+    {
+        Fail(TEXT("This simulator build does not include optional contact damage"),3);
+        return;
+    }
     Inputs.bStopAtFieldFinish = (RunSeconds <= 0.0 && !bScripted) ||
 		FParse::Param(FCommandLine::Get(), TEXT("SimAppStopAtFinish"));
 	if (Laps < 1 || Laps > MaxLaps)

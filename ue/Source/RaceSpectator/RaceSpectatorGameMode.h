@@ -94,6 +94,8 @@ private:
 	uint32 StartMenuTestLaps = 0;
     bool bStartMenuTestMouse = false;
     bool bStartMenuTestRain = false;
+    bool bStartMenuTestDamage = false;
+    bool bRaceContactDamage = false;
     bool bRaceRain = false;
     FBrakeLockSmoke BrakeLockSmoke;
     TWeakObjectPtr<class ULineBatchComponent> RainStreaks;

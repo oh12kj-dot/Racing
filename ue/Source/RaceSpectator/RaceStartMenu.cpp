@@ -64,7 +64,7 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
 					[Text(TEXT("RACE SPECTATOR"), 50, Paper, true)]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 24.f)
                     [Text(TEXT("Choose the weather and race format."), 20, Muted)]
-                    + SVerticalBox::Slot().AutoHeight().Padding(0.f,0.f,0.f,13.f)
+                    + SVerticalBox::Slot().AutoHeight().Padding(0.f,0.f,0.f,8.f)
                     [
                         SNew(SHorizontalBox)
                         + SHorizontalBox::Slot().AutoWidth().Padding(0,0,8,0).VAlign(VAlign_Center)
@@ -90,10 +90,26 @@ void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
                                 TEXT("Wet tyres  |  Conditions fixed") : TEXT("Slick tyres  |  Conditions fixed"));})
                         ]
                     ]
-					+ SVerticalBox::Slot().AutoHeight()
-					[
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot().FillWidth(1.f).Padding(0.f, 0.f, 6.f, 0.f)[ShortRace.ToSharedRef()]
+                    + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,15)
+                    [
+                        SNew(SHorizontalBox)
+                        + SHorizontalBox::Slot().AutoWidth().Padding(0,0,8,0)
+                        [
+                            SAssignNew(DamageChoice,SButton).IsFocusable(false).ClickMethod(EButtonClickMethod::MouseDown)
+                            .OnClicked_Lambda([this](){return ToggleDamage();})
+                            [
+                                SNew(STextBlock).Font(FCoreStyle::GetDefaultFontStyle("Bold",13)).ColorAndOpacity(Paper)
+                                .Text_Lambda([this](){return FText::FromString(bDamageSelected ?
+                                    TEXT("接触ダメージ：ON") : TEXT("接触ダメージ：OFF"));})
+                            ]
+                        ]
+                        + SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
+                        [Text(TEXT("Optional  |  Severe impacts can cost power"), 13, Muted)]
+                    ]
+                    + SVerticalBox::Slot().AutoHeight()
+                    [
+                        SNew(SHorizontalBox)
+                        + SHorizontalBox::Slot().FillWidth(1.f).Padding(0.f, 0.f, 6.f, 0.f)[ShortRace.ToSharedRef()]
 						+ SHorizontalBox::Slot().FillWidth(1.f).Padding(6.f, 0.f, 0.f, 0.f)[FeatureRace.ToSharedRef()]
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 26.f, 0.f, 8.f)
@@ -163,6 +179,13 @@ FReply SRaceStartMenu::SetWeather(bool bRain)
     return FReply::Handled();
 }
 
+FReply SRaceStartMenu::ToggleDamage()
+{
+    bDamageSelected = !bDamageSelected;
+    if (Actions.ContactDamage) Actions.ContactDamage(bDamageSelected);
+    return FReply::Handled();
+}
+
 FReply SRaceStartMenu::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
 {
 	if (Event.IsRepeat()) return FReply::Unhandled();
@@ -170,6 +193,7 @@ FReply SRaceStartMenu::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
 	if (Key == EKeys::Five || Key == EKeys::NumPadFive) Actions.Start(5);
 	else if (Key == EKeys::Eight || Key == EKeys::NumPadEight) Actions.Start(8);
 	else if (Key == EKeys::R) return SetWeather(!bRainSelected);
+	else if (Key == EKeys::D) return ToggleDamage();
 	else if (Key == EKeys::Escape) Actions.Exit();
 	else if (Key == EKeys::F8) Actions.Settings();
     else if (Key == EKeys::F9) Actions.CycleResolution();
@@ -178,7 +202,7 @@ FReply SRaceStartMenu::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
 	return FReply::Handled();
 }
 
-bool SRaceStartMenu::RunInputCheck(uint32 Laps, bool bMouse, bool bRain)
+bool SRaceStartMenu::RunInputCheck(uint32 Laps, bool bMouse, bool bRain, bool bDamage)
 {
     if (Laps != 5 && Laps != 8) return false;
     if (bRain)
@@ -197,7 +221,23 @@ bool SRaceStartMenu::RunInputCheck(uint32 Laps, bool bMouse, bool bRain)
             if (!RainChoice->OnMouseButtonDown(G,Event).IsEventHandled()) return false;
         }
     }
-    if (bRainSelected != bRain) return false;
+    if (bDamage)
+    {
+        if (bMouse)
+        {
+            const FGeometry& G=DamageChoice->GetCachedGeometry();
+            const FVector2D Point=G.LocalToAbsolute(G.GetLocalSize()*.5f);
+            const TSet<FKey> Buttons { EKeys::LeftMouseButton };
+            const FPointerEvent Event(0,Point,Point,Buttons,EKeys::LeftMouseButton,0.f,FModifierKeysState());
+            if (!DamageChoice->OnMouseButtonDown(G,Event).IsEventHandled()) return false;
+        }
+        else
+        {
+            const FKeyEvent Event(EKeys::D,FModifierKeysState(),0,false,0,0);
+            if (!OnKeyDown(GetCachedGeometry(),Event).IsEventHandled()) return false;
+        }
+    }
+    if (bRainSelected != bRain || bDamageSelected != bDamage) return false;
 	if (!bMouse)
 	{
 		const FKeyEvent Event(Laps == 5 ? EKeys::Five : EKeys::Eight, FModifierKeysState(), 0, false, 0, 0);
