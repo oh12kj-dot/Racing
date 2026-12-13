@@ -723,6 +723,27 @@ pub mod ffi {
     // を `sim_session::RaceSession` 経由で進めて読み出す。読み出し専用。
     // ------------------------------------------------------------------------------------
 
+    #[no_mangle]
+    pub unsafe extern "C" fn sim_queue_debug(race: *const SimRace, out: *mut f64, count: usize) {
+        let inner = &(*race).inner;
+        let world=inner.world();
+        let out=std::slice::from_raw_parts_mut(out,count);
+        for (i,row) in out.chunks_exact_mut(20).enumerate() {
+            let Some(d) = world.driver(sim_core::VehicleId(i)) else { continue; };
+            let (kind, lim, free)=d.limiter_debug();
+            let (safe, car)=d.safe_bound();
+            let (rj, e)=d.rejoin_status();
+            let (eye, track)=d.eye_status();
+            let (rate, _, _) = d.steer_state();
+            let (prep, sep, abort)=d.green_preparation_status();
+
+            row.copy_from_slice(&[f64::from(kind), lim, free, safe,
+                car.map_or(-1.,|x| f64::from(x)+1.), f64::from(rj), f64::from(e), f64::from(eye), f64::from(track),
+                rate, f64::from(prep), f64::from(sep), f64::from(abort), f64::from(inner.track_hazards()[i]),
+                f64::from(inner.last_blue_flags()[i].is_some()), d.perceived().t, d.perceived().heading_error,
+                d.perceived().speed, match d.engagement_status().decision {"release_yield"=>1., "release_clear_straight"=>2., "release_rear_progress"=>3., _=>0.}, f64::from(d.pit_phase().is_some())]);
+        }
+    }
     /// ABI 版。旧ヘッダ（`sim_world_*` のみ）は暗黙の 1。Phase 6D で `sim_race_*` を足して 2。
     /// APP1 M2 で `sim_race_create_with_setup` と `sim_race_passes` を足して 3。
     pub const SIM_FFI_ABI_VERSION: u32 = 3;

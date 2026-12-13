@@ -288,6 +288,14 @@ fn compute_l_trans_n(
 }
 
 /// 新しい遷移を開始する（TASK-4-4 A-3）。
+pub(crate) fn low_speed_offset_length(
+    delta: f64,
+    v: f64,
+    reaction: f64,
+    envelope: &PerformanceEnvelope,
+) -> f64 {
+    compute_l_trans_n(delta, v, reaction, envelope, 1.65)
+}
 fn start_offset_path(
     s: f64,
     start_offset: f64,
@@ -563,6 +571,10 @@ impl Planner {
         self.target_owner = owner;
     }
 
+    pub(crate) fn install_prepared_offset(&mut self, p: OffsetPath, owner: PathOwner) {
+        self.lateral = Some(LateralPath::Offset(p));
+        self.owner = owner;
+    }
     /// Sets the felt-slipstream factor of the free target for the next update (Phase 5 A+B, A1):
     /// `None` (nothing felt, or not a power-limited station) changes nothing.
     pub(crate) fn set_tow_factor(&mut self, k: Option<f64>) {

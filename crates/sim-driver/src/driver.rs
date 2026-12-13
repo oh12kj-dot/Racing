@@ -1502,6 +1502,11 @@ impl Driver {
         };
         // 新規開始する横経路の所有者タグ（値・分岐には影響しない。TASK-4-8 B2-1）。
         self.planner.set_target_owner(target_owner);
+        if let Some(path) = green_prep.and_then(|p|p.install) {
+            if target_owner == PathOwner::Avoidance && (path.target-target_offset).abs() < 1e-6 {
+                self.planner.install_prepared_offset(path,target_owner);
+            }
+        }
         if self.start_lanes {
             // APP1 S10 (Opus 2026-12-09). A triggered lane merge starts only when nothing is beside
             // it ([`start_merge_clear`]). The S8a yield (v >= 30) runs while the car is within

@@ -1599,13 +1599,49 @@ impl EngagementMachine {
                     // Audit finding 2: yield only to a car on the return side; with nobody
                     // there the side is held without a speed cap.
                     if let Some((_, speed)) = nearby {
-                        let yield_cap = (speed - ABORT_DROP_MPS).max(15.0);
+                        let stock_yield = (speed - ABORT_DROP_MPS).max(15.0);
+                        // A return blocked by a neighbor in a DIFFERENT lane need not
+                        // retard a car that is actually staying on a clear straight path.
+                        // This does not grant any right to change the checked return path.
+                        let escape = stock_yield <= 15.05
+                            && (10.0..=21.0).contains(&v)
+                            && i.perceived.heading_error.abs() <= 0.12
+                            && i.speed_profile.v_at(i.perceived.s) >= 36.
+                            && std::env::var_os("RACING_RELEASE_CLEAR_TRIAL").is_some()
+                            && env.lateral.is_some_and(|(owner, path)| {
+                                let s = i.track.wrap_s(i.perceived.s);
+                                let t_path = |s| env.trajectory.t_at(s) + path.dt(i.track, s);
+                                let correction = i.perceived.t - t_path(s);
+                                if owner != PathOwner::Engagement || correction.abs() > 0.45 {
+                                    return false;
+                                }
+                                let margin = env.ego_half_width + 0.65;
+                                let forward_clear = [0.,8.,16.,24.,32.,42.].into_iter().all(|d| {
+                                    let k = i.track.wrap_s(s+d);
+                                    let f = i.track.frame_at(k);
+                                    let t = t_path(k) + correction;
+                                    f.curvature.abs() < 0.003
+                                        && t >= -f.width_right + margin
+                                        && t <= f.width_left - margin
+                                });
+                                if !forward_clear {return false;}
+                                i.view.relative_cars(i.track).filter(|c| (-7. ..=48.).contains(&c.ds)).all(|c| {
+                                    let (_, w) = projected_half_extents(c.half_length,c.half_width,c.yaw_rel);
+                                    let future = (c.ds / (22. - c.s_dot).max(5.)).clamp(0., 1.5);
+                                    let own_here = t_path(i.track.wrap_s(s+c.ds)) + correction;
+                                    let own_future = t_path(i.track.wrap_s(s+c.ds+c.s_dot*future)) + correction;
+                                    let other_future = c.t+(c.t_dot*future).clamp(-1.2,1.2);
+                                    (c.t-own_here).abs() >= env.ego_half_width + w + 0.70
+                                        && (other_future-own_future).abs() >= env.ego_half_width + w + 0.70
+                                })
+                            });
+                        let yield_cap = if escape { (v + 2.0).clamp(15.,21.) } else { stock_yield };
                         // G2 amendment 4c (ownership on): no ratchet. Capped at its own speed,
                         // a car below 15 m/s could never speed up again and stopped the field
                         // behind it (race 12, car 9 at the hairpin exit).
                         self.abort_cap =
                             Some(if self.ownership { yield_cap } else { v.min(yield_cap) });
-                        self.decision = "release_yield";
+                        self.decision = if escape { "release_clear_straight" } else { "release_yield" };
                     } else if let Some(gap) = rear_margin.filter(|_| backed) {
                         // Keep the lateral path and ramp pace as the separated rear car
                         // falls away; don't jump directly from a yield cap to free speed.

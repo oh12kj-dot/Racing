@@ -279,3 +279,69 @@ fn green_preparation_fixture() {
         assert_eq!(item.impulse, 0.);
     }
 }
+
+#[test]
+fn slow_queue_trials() {
+    for (gap, ego, lead) in [(16.,12.,11.),(13.,11.,10.),(12.,9.,9.),(15.,7.,6.5)] {
+        let no = run(false, None, gap, ego, lead, false);
+        let go = run(true, None, gap, ego, lead, false);
+        println!("gap {gap} ego {ego} lead {lead}: {no:?} -> {go:?}");
+        let blocked = run(true, Some(2.6), gap, ego, lead, false);
+        println!("brake: {blocked:?}");
+    }
+}
+#[test]
+fn slow_train_fixture() {
+    for (v0, gaps) in [(11.0, [0.,16.,31.,46.,61.]), (9.0,[0.,15.,28.,40.,52.]), (12.,[0.,15.,27.,39.,51.])] {
+        for (prep, flank) in [(false,false),(true,false),(true,true)] {
+            let track = load_track(concat!(env!("CARGO_MANIFEST_DIR"),"/../../assets/tracks/aoyama_ring.track.json")).unwrap();
+            let mut w=World::new(track);
+            let crest = spec(include_str!("../../../assets/vehicles/gt3_crest.spec.json"));
+            let flare = spec(include_str!("../../../assets/vehicles/gt3_flare.spec.json"));
+            w.attach_racing_line(RacingLine::generate(w.track(), &crest, RacingLine::DEFAULT_STEP_M));
+            w.set_attack_commits_enabled(true);
+            w.set_aero_wake_enabled(true);
+            w.set_follow_gap_fix(true,true);
+            w.configure_venue_walls(Some(include_str!("../../../assets/tracks/aoyama_ring.venue.json"))).unwrap();
+            let s0=3733.;
+            let t0=w.racing_line().unwrap().trajectory().t_at(s0);
+            let model = DriverModel{reaction_time:0.2,error_rate:0.,spatial_awareness:0.95,consistency:1.0,..DriverModel::balanced()};
+            let mut start = vec![];
+            for (i,d) in gaps.into_iter().enumerate() {
+               let s=s0-d;
+               let spec=if i%2==0 {&crest} else {&flare};
+               let initial_t=w.racing_line().unwrap().trajectory().t_at(s);
+               let id=w.spawn_with_driver_rolling(spec.clone(),s,initial_t,model.clone(),Rng::from_seed(245+i as u64*39),v0).unwrap();
+               start.push(s);
+               w.driver_mut_for_tests(id).unwrap().experimental_green_preparation(prep && i!=0);
+            }
+            if flank {
+                w.spawn_with_driver_rolling(crest.clone(),s0-22.,t0-3.1,model.clone(),Rng::from_seed(45),v0+5.).unwrap();
+            }
+            let mut x0=[false;5];
+            let mut passes=[None;5];
+            let mut impact=0.;
+            let mut min_car_separation=1.0e9_f64;
+            let mut out=0;
+            for tick in 0..720 {
+               let l=w.vehicles()[0].coord;
+               let vl=speed(&w,0);
+               let err=v0-vl;
+               let lc=ControlInput{steer:(-0.18*(t0-l.t)+1.3*yaw_relative(&w,0)).clamp(-0.17,0.17), throttle:(0.10+err*0.27).clamp(0.,1.),brake:(-0.15*err).clamp(0.,0.55), gear:3,..Default::default()};
+               let (_,imp)=w.fixture_commands_contacts(&[Some(lc)], VehicleId(1), |track, cars| {
+                   for (i,c) in cars.iter().enumerate() {
+                       for other in cars.iter().skip(i+1) {min_car_separation=min_car_separation.min(obb_separation(c,other));}
+                       if track.surface_at(c.coord) != sim_track::SurfaceKind::Asphalt {out+=1;}
+                   }
+               });
+               impact+=imp;
+               let l=w.vehicles()[0].coord;
+               for (i,car) in w.vehicles().iter().enumerate().take(5).skip(1) {
+                   x0[i] |= w.driver(VehicleId(i)).unwrap().green_preparation_status().0;
+                   if w.track().signed_delta_s(l.s,car.coord.s) > 6.5 && passes[i].is_none() {passes[i]=Some(tick as f64/60.);}
+               }
+            }
+            println!("v0={v0}, gaps={gaps:?}, prep={prep}, flank={flank}, admits={x0:?} passes={passes:?} minsep={min_car_separation:.2} force={impact:.2} out={out}, advance={:?}", w.vehicles().iter().take(5).enumerate().map(|(i,c)| c.coord.s-start[i]).collect::<Vec<_>>());
+        }
+    }
+}
