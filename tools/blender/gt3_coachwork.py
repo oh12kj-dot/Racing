@@ -266,7 +266,7 @@ class Coachwork:
                 # light blade. The deck curves into the rear window.
                 xr = (.031 + .232*t**2.45 + .056*below
                       + .041*toe + .053*smooth((v-.816)/.184))
-                z *= 1.-r*(.046*below+.078*toe+.020*smooth((v-.78)/.22))
+                z *= 1.-r*(.042*below+.060*toe+.020*smooth((v-.78)/.22))
                 y += r*(.081*toe+.053*side*below-.028*(1.-side)*v**4)
             elif self.name=="GT Ridge":
                 # M4: double break on the painted bumper. A tucked middle
@@ -274,7 +274,7 @@ class Coachwork:
                 xr = (.035 + .139*t**3.6 + .044*below + .086*toe
                       + .041*math.exp(-((v-.57)/.108)**2)
                       + .074*smooth((v-.84)/.16))
-                z *= 1.-r*(.019*below+.087*toe)
+                z *= 1.-r*(.019*below+.053*toe)
                 y += r*(.056*toe+.061*side*smooth((.44-v)/.44))
             elif self.name=="GT Mesa":
                 # Racing Mustang: raised lower corners, deeply concave
@@ -282,16 +282,16 @@ class Coachwork:
                 rib = math.exp(-((t-.834)/.081)**2)
                 xr = (.029 + .154*t**4.5 + .065*below + .096*toe
                       + .082*rib*below + .056*smooth((v-.87)/.13))
-                z *= 1.-r*(.054*below+.06*toe)
-                y += r*(.094*toe+.088*side*below)
+                z *= 1.-r*(.046*below+.050*toe)
+                y += r*(.084*toe+.056*side*below)
             elif self.name=="GT Ion":
                 # Low mid-engine stern. Sweep the corner upwards along
                 # the diagonal from the exhaust bridge to the wheel outlet.
                 diagonal = smooth((.85-.54*t-v)/.28)
                 xr = (.022 + .154*t**3.25 + .078*below + .060*toe
                       + .036*diagonal + .061*smooth((v-.815)/.185))
-                z *= 1.-r*(.053*below+.067*toe)
-                y += r*(.066*toe+.110*side*below-.033*v**4)
+                z *= 1.-r*(.031*below+.048*toe)
+                y += r*(.065*toe+.073*side*below-.033*v**4)
         return x - f*xf + r*xr, y, z
 
     def door(self, s, front):
