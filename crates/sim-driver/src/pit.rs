@@ -228,6 +228,33 @@ fn bay_approach_weight(p: &sim_track::PitLaneDef, s: f64, t: f64, d: f64, length
     smoothstep(from_limit / 10.0) * smoothstep(across) * smoothstep((60.0 - d) / 8.0)
 }
 
+/// Upper bound on planar curvature of the existing smoothstep bay offset:
+/// |t''| <= 6|offset|/L², with planar curvature <= |t''|. Limit lateral
+/// acceleration on both dry and wet, leaving room for braking or acceleration.
+fn bay_turn_speed_limit(offset_m: f64) -> f64 {
+    const TURN_MAX_MPS: f64 = 8.8;
+    const TURN_LAT_MPS2: f64 = 5.5;
+    let kappa_bound = 6.0 * offset_m.abs() / BAY_LENGTH_M.powi(2);
+    if kappa_bound > 0.0 {
+        (TURN_LAT_MPS2 / kappa_bound).sqrt().min(TURN_MAX_MPS)
+    } else {
+        TURN_MAX_MPS
+    }
+}
+
+/// Remove the below-30 km/h plateau only once the released car is moving out
+/// along its bay path. The initial launch, wrong-way/poorly tracked motions, old
+/// acceleration closer to the lane, and all external limits remain unchanged.
+fn brisk_bay_departure_cap(old: f64, aim: BayAim, t: f64, psi: f64) -> f64 {
+    let advanced = smoothstep((-aim.d - 4.0) / 6.0);
+    let path_error = (t - (aim.lane_t + aim.path_offset(aim.d))).abs();
+    let on_path = smoothstep((0.9 - path_error) / 0.5);
+    let aligned = smoothstep((0.55 - psi.abs()) / 0.22);
+    let shaped = LEAVE_CAP_MPS
+        + (bay_turn_speed_limit(aim.offset) - LEAVE_CAP_MPS).max(0.0) * advanced * on_path * aligned;
+    old.max(shaped)
+}
+
 /// Approach preview for the tyre-only sprint service. Hold more lane speed until
 /// the actual bay turn, make the one braking move through the turn, and keep the
 /// original final three metres of stopping control (including crawl and box hold).
@@ -235,21 +262,10 @@ fn brisk_approach_cap(d: f64, offset_m: f64) -> Option<f64> {
     const FINAL_M: f64 = 3.0;
     const FINAL_DECEL: f64 = 3.0;
     const APPROACH_DECEL: f64 = 3.8;
-    const TURN_MAX_MPS: f64 = 8.8;
-    const TURN_LAT_MPS2: f64 = 5.5;
-
     if d >= BOX_CAP_RANGE_M {
         return None;
     }
-    // Upper bound on planar curvature of the existing smoothstep bay path:
-    // |t''| <= 6|offset|/L², with curvature <= |t''|. Shared dry/wet target leaves
-    // lateral reserve while the usual traffic/surface/limiter caps can ask for less.
-    let kappa_bound = 6.0 * offset_m.abs() / BAY_LENGTH_M.powi(2);
-    let turn_mps = if kappa_bound > 0.0 {
-        (TURN_LAT_MPS2 / kappa_bound).sqrt().min(TURN_MAX_MPS)
-    } else {
-        TURN_MAX_MPS
-    };
+    let turn_mps = bay_turn_speed_limit(offset_m);
     if d <= BAY_LENGTH_M {
         let v2 = 2.0 * (FINAL_DECEL * d.min(FINAL_M) + APPROACH_DECEL * (d - FINAL_M).max(0.0));
         Some(v2.sqrt().min(turn_mps).max(BOX_CREEP_MPS))
@@ -612,13 +628,22 @@ impl PitMachine {
                     }
                 }
                 let area = !self.handed_back;
+                let cap = area.then(|| {
+                    let old = if self.brisk_service && d < -10.0
+                        && psi.abs() < 0.24 && (t - lane_t).abs() < 2.0
+                    {
+                        LEAVE_CAP_MPS + 2.0 * smoothstep((2.0 - (t - lane_t).abs()) / 1.6)
+                    } else {
+                        LEAVE_CAP_MPS
+                    };
+                    if self.brisk_service {
+                        brisk_bay_departure_cap(old, aim, t, psi)
+                    } else {
+                        old
+                    }
+                });
                 PitCommand {
-                    // Keep the pull-out gentle alongside neighboring bays.
-                    // Smoothly return speed as the car approaches the fast lane.
-                    speed_cap: capped(area.then_some(if self.brisk_service && d < -10.
-                        && psi.abs() < 0.24 && (t-lane_t).abs() < 2.0 {
-                        LEAVE_CAP_MPS + 2.0 * smoothstep((2.0-(t-lane_t).abs())/1.6)
-                    } else { LEAVE_CAP_MPS })),
+                    speed_cap: capped(cap),
                     bay_t: area.then_some(aim),
                     hold: false,
                     limiter,
@@ -1082,6 +1107,17 @@ mod tests {
         for d in [0.0, 0.3, 1.0, 2.0, 3.0] {
             assert_eq!(brisk_approach_cap(d, p.box_t - p.lane_t), sprint_service_cap(d));
         }
+    }
+
+    #[test]
+    fn brisk_departure_only_lifts_the_local_plateau_after_release_motion() {
+        let a = BayAim { lane_t: 15.0, offset: 5.0, d: -2.0, leaving: true };
+        assert_eq!(brisk_bay_departure_cap(8.0, a, 20.0, 0.0), 8.0);
+        let a = BayAim { d: -10.0, ..a };
+        assert!(brisk_bay_departure_cap(8.0, a, 17.5, 0.0) > 30.0 / 3.6);
+        assert_eq!(brisk_bay_departure_cap(8.0, a, 19.0, 0.0), 8.0);
+        assert_eq!(brisk_bay_departure_cap(8.0, a, 17.5, 0.65), 8.0);
+        assert_eq!(brisk_bay_departure_cap(9.7, a, 17.5, 0.0), 9.7);
     }
 
     #[test]

@@ -39,7 +39,7 @@ private:
     FSlot Slot[Pool];
     FVector Eye[Cars],Target[Cars],ProbeEye=FVector::ZeroVector,ProbeTarget=FVector::ZeroVector;
     int32 ProbeCar=INDEX_NONE;
-    bool bCamera[Cars]={};
+    bool bCamera[Cars]={},bWideCamera[Cars]={};
     TWeakObjectPtr<AActor> Owner;
     const FTrackGeometry* Geometry=nullptr;
     int64 Scanned=-1;

@@ -355,7 +355,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
     int32 BayOwner[Cars];
     for(int32& Id:BayOwner) Id=INDEX_NONE;
     ActiveNow=ReadyNow=ApproachNow=ReleaseNow=0; LastAge=-1.; PoseHash=0;
-    for(int32 Car=0;Car<Cars;++Car) { bCamera[Car]=false; LastVisible[Car]=0; WheelOffByCar[Car]=0; BodyLift[Car]=0.; }
+    for(int32 Car=0;Car<Cars;++Car) { bCamera[Car]=bWideCamera[Car]=false; LastVisible[Car]=0; WheelOffByCar[Car]=0; BodyLift[Car]=0.; }
     // Evaluate all bays before reclaiming slots. A seek must not need a
     // second distinct frame to display the same ready crew.
     int32 BayByCar[Cars], ReadyByCar[Cars]={};
@@ -432,6 +432,15 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
         for(auto& Prop:Crew.Prop) if(Prop.IsValid()) Prop->SetVisibility(false);
         const auto& T=A.Status[Car];
         const double BoxS=BoxFirst+Bay*BoxSpacing;
+        // Elevated fixed pit-side camera: it must see the garage-side
+        // staging row as well as a car approaching from the fast lane.
+        // A flat chase shot shares the mechanics' lateral line and clips them.
+        const auto FrameWide=[&]()
+        {
+            Eye[Car]=Geometry->ToUe(BoxS-1.10,FMath::Min(BoxT+6.55,Garage-.80),12.30);
+            Target[Car]=Geometry->ToUe(BoxS-.94,BoxT+2.22,.80);
+            bWideCamera[Car]=true;
+        };
         const double S=bReady?BoxS:T.s;
         const double Lateral=bReady?BoxT:T.t;
         const FVector Center=Geometry->ToUe(S,Lateral);
@@ -719,11 +728,8 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
         PeakCrew=FMath::Max(PeakCrew,ActiveNow);
         if(bReady)
         {
-            const double Relative=Geometry->Delta(BoxS,T.s);
-            const double Lead=FMath::Clamp(Relative*.30,-2.7,1.1);
-            Eye[Car]=Geometry->ToUe(BoxS-5.2+Lead,BoxT+4.20,3.65);
-            Target[Car]=Geometry->ToUe(BoxS+.40+Lead,BoxT+.72,.90);
-            bCamera[Car]=FMath::Abs(Relative)<12.;
+            FrameWide();
+            bCamera[Car]=FMath::Abs(Geometry->Delta(BoxS,T.s))<12.;
             continue;
         }
         const int32 Phase=Age<4.3?0:Age<8.65?1:Age<10.4?2:Age<15.?3:4;
@@ -733,8 +739,12 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
         PeakCrew=FMath::Max(PeakCrew,ActiveNow);
         LastAge=Age;
         if(FirstShown==INDEX_NONE) { FirstShown=Frame; FirstCar=Car; FirstBay=Bay; }
-        Eye[Car]=Geometry->ToUe(S-4.1,Lateral+4.30,3.15);
-        Target[Car]=Geometry->ToUe(S+.20,Lateral-.02,.84);
+        if(Age<3.15 || Age>=17.65) FrameWide();
+        else
+        {
+            Eye[Car]=Geometry->ToUe(S-4.1,Lateral+4.30,3.15);
+            Target[Car]=Geometry->ToUe(S+.20,Lateral-.02,.84);
+        }
         bCamera[Car]=true;
     }
     for(int32 I=0;I<Pool;++I)
@@ -753,7 +763,14 @@ bool FPitCrewPlayback::Camera(int32 Car,FVector& At,FVector& Look,bool bProbe) c
 {
     if(bProbe && ProbeCar!=INDEX_NONE)
     {
-        At=ProbeEye; Look=ProbeTarget;
+        if(bWideCamera[ProbeCar])
+        {
+            At=Eye[ProbeCar]; Look=Target[ProbeCar];
+        }
+        else
+        {
+            At=ProbeEye; Look=ProbeTarget;
+        }
         return true;
     }
     if(Car<0 || Car>=Cars || !bCamera[Car]) return false;
@@ -771,13 +788,14 @@ void FPitCrewPlayback::WriteReport(const FString& Path) const
     }
     FFileHelper::SaveStringToFile(FString::Printf(TEXT(
         "observed_stops=%d\nservice_cars=%d\nsamples=%d\npeak_crew=%d\nactive_crew=%d\n"
-        "stage_mask=%u\nfirst_shown_frame=%lld\nfirst_car=%d\nfirst_bay=%d\n"
+        "selected_wide_camera=%d\nstage_mask=%u\nfirst_shown_frame=%lld\nfirst_car=%d\nfirst_bay=%d\n"
         "min_lane_margin_cm=%.3f\nmin_worker_separation_cm=%.3f\n"
         "lane_side_no_room=%d\nblocked_poses=%d\nmoving_rejected=%d\nlast_service_age=%.4f\npose_hash=%u\n"
         "ready_workers=%d\napproach_workers=%d\nrelease_workers=%d\n"
         "approach_samples=%d\nrelease_samples=%d\nmin_ready_margin_cm=%.3f\n"
         "jack_samples=%d\ntire_samples=%d\nselected_body_lift_cm=%.3f\nselected_hub_lift_cm=%.3f\nselected_workers=%d\n"),
-        StopsFound,ServiceCars,Samples,PeakCrew,ActiveNow,StageMask,FirstShown,FirstCar+1,FirstBay+1,
+        StopsFound,ServiceCars,Samples,PeakCrew,ActiveNow,
+        int32(ProbeCar>=0 && ProbeCar<Cars && bWideCamera[ProbeCar]),StageMask,FirstShown,FirstCar+1,FirstBay+1,
         LowestLaneGap,MinWorkerGap,NoLaneRoom,Blocked,MovingRejected,LastAge,PoseHash,ReadyNow,ApproachNow,ReleaseNow,ApproachSamples,ReleaseSamples,MinReadyMargin,JackSamples,TireSamples,BodyLiftCm(ProbeCar),HubLiftCm(ProbeCar),
         ProbeCar>=0 && ProbeCar<Cars ? LastVisible[ProbeCar] : 0),*Path);
 }
