@@ -677,6 +677,21 @@ impl Planner {
         self.lateral.map(|p| (self.owner, p))
     }
 
+    pub(crate) fn accept_owned_path(&mut self, path: LateralPath, track: &Track, s: f64) {
+        if self.initialised && self.target_owner == PathOwner::Engagement
+            && matches!(path, LateralPath::Owned(_))
+            && self.lateral.is_none_or(|p| {
+                (p.dt(track, s) - path.dt(track, s)).abs() < 1e-6
+                    && (p.dt1(track, s) - path.dt1(track, s)).abs() < 1e-6
+                    && (p.dt2(track, s) - path.dt2(track, s)).abs() < 1e-6
+            })
+        {
+            self.lateral = Some(path);
+            self.owner = PathOwner::Engagement;
+        }
+    }
+
+
     /// 横経路への割り込み（TASK-4-8 B2-1）。`s` は現在の（認知）弧長、`speed` は
     /// 幾何ゲート G の速度。現在の経路が未完で横速度が非ゼロなら、登録された 16 組
     /// `(H, D)` を登録順に試し、R5B 厳密証明と標本化ゲート G を通った最初の組を
@@ -885,6 +900,16 @@ impl Planner {
                     self.lateral = Some(LateralPath::Offset(sp.hold_path()));
                 }
             }
+            if let Some(LateralPath::Owned(p)) = self.lateral {
+                if LateralPath::Owned(p).is_complete(track, s) {
+                    self.lateral = Some(LateralPath::Offset(OffsetPath {
+                        start_s: s,
+                        start_offset: p.raw.target,
+                        target: p.raw.target,
+                        l_trans: CONSTANT_HOLD_SPAN_M,
+                    }));
+                }
+            }
             match self.lateral {
                 Some(LateralPath::Offset(p)) if p.is_complete(track, s) => {
                     if p.target == 0.0 && target_offset == 0.0 {
@@ -952,7 +977,8 @@ impl Planner {
         // engagement margin (Phase 5 Amendment 2); every other owner clamps to the limits.
         let engaged = (self.lateral.is_some() && self.owner == PathOwner::Engagement)
             .then_some(self.ego_half_width);
-        let clamped = clamp_target(corridor, engaged, s, t_path);
+        let exact_owned = matches!(self.lateral, Some(LateralPath::Owned(_)));
+        let clamped = if exact_owned { t_path } else { clamp_target(corridor, engaged, s, t_path) };
         if !self.initialised {
             self.t_target = clamped;
             self.initialised = true;
@@ -960,7 +986,7 @@ impl Planner {
         // 平滑化して C1 性を保つ。平滑化の過渡がクランプ域を出ないよう、同じクランプで
         // もう一度囲う（クランプ関数は域内では冪等なので「唯一の出口」を壊さない）。
         let smoothed = approach_exponential(self.t_target, clamped, TAU_T_TARGET, SIM_DT);
-        let t_target = clamp_target(corridor, engaged, s, smoothed);
+        let t_target = if exact_owned { t_path } else { clamp_target(corridor, engaged, s, smoothed) };
         self.t_target = t_target;
 
         // --- 2. 目標速度 ---
@@ -1229,7 +1255,7 @@ impl Planner {
         let offset = self.lateral.map(|p| {
             let aim_t_raw = trajectory.t_at(aim_s) + p.dt(track, aim_s);
             let engaged = aim_engaged;
-            let aim_t = clamp_target(corridor, engaged, aim_s, aim_t_raw);
+            let aim_t = if exact_owned { aim_t_raw } else { clamp_target(corridor, engaged, aim_s, aim_t_raw) };
             PlanOffset {
                 path: p.as_offset_path(),
                 lateral: p,

@@ -354,6 +354,21 @@ pub enum LateralPath {
     Settling(SettlingPath),
     /// Standing-start grid lane (APP1 S5).
     Lane(LanePath),
+    /// Pre-fitted, continuously bounded offset.
+    Owned(OwnedOffsetPath),
+}
+
+/// A prospectively fitted offset relative to the canonical racing line.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OwnedOffsetPath {
+    pub(crate) raw: OffsetPath,
+    pub(crate) fit: crate::owned_offset::Correction,
+    pub(crate) span: f64,
+}
+impl OwnedOffsetPath {
+    fn distance(&self, track: &Track, s: f64) -> f64 {
+        (s - self.raw.start_s).rem_euclid(track.length())
+    }
 }
 
 impl LateralPath {
@@ -363,6 +378,7 @@ impl LateralPath {
             LateralPath::Offset(p) => p.dt(track, s),
             LateralPath::Settling(p) => p.dt(track, s),
             LateralPath::Lane(p) => p.eval(track, s).0,
+            LateralPath::Owned(p) => p.raw.dt(track, s) + p.fit.at(p.distance(track, s)).0,
         }
     }
 
@@ -372,6 +388,7 @@ impl LateralPath {
             LateralPath::Offset(p) => p.dt1(track, s),
             LateralPath::Settling(p) => p.dt1(track, s),
             LateralPath::Lane(p) => p.eval(track, s).1,
+            LateralPath::Owned(p) => p.raw.dt1(track, s) + p.fit.at(p.distance(track, s)).1,
         }
     }
 
@@ -381,6 +398,7 @@ impl LateralPath {
             LateralPath::Offset(p) => p.dt2(track, s),
             LateralPath::Settling(p) => p.dt2(track, s),
             LateralPath::Lane(p) => p.eval(track, s).2,
+            LateralPath::Owned(p) => p.raw.dt2(track, s) + p.fit.at(p.distance(track, s)).2,
         }
     }
 
@@ -390,6 +408,7 @@ impl LateralPath {
             LateralPath::Offset(p) => p.is_complete(track, s),
             LateralPath::Settling(p) => p.is_complete(track, s),
             LateralPath::Lane(p) => p.is_complete(track, s),
+            LateralPath::Owned(p) => p.distance(track, s) >= p.span,
         }
     }
 
@@ -398,6 +417,10 @@ impl LateralPath {
     pub fn kappa_path(&self, track: &Track, trajectory: &Trajectory, s: f64) -> f64 {
         match self {
             LateralPath::Offset(p) => p.kappa_path(track, trajectory, s),
+            LateralPath::Owned(_) => {
+                let kappa = trajectory.curvature_at(s);
+                kappa / (1.0 - kappa * self.dt(track, s)).max(0.5) + self.dt2(track, s)
+            }
             LateralPath::Settling(p) => {
                 let kappa = trajectory.curvature_at(s);
                 let dt = p.dt(track, s);
@@ -417,6 +440,7 @@ impl LateralPath {
             LateralPath::Offset(p) => p.target,
             LateralPath::Settling(p) => p.target(),
             LateralPath::Lane(p) => p.target(),
+            LateralPath::Owned(p) => p.raw.target,
         }
     }
 
@@ -426,6 +450,7 @@ impl LateralPath {
             LateralPath::Offset(p) => p.start_s,
             LateralPath::Settling(p) => p.start_s(),
             LateralPath::Lane(p) => p.s0,
+            LateralPath::Owned(p) => p.raw.start_s,
         }
     }
 
@@ -435,6 +460,7 @@ impl LateralPath {
             LateralPath::Offset(p) => p.l_trans,
             LateralPath::Settling(p) => p.span(),
             LateralPath::Lane(p) => p.span(),
+            LateralPath::Owned(p) => p.span,
         }
     }
 
@@ -445,6 +471,7 @@ impl LateralPath {
     pub fn as_offset_path(&self) -> OffsetPath {
         match self {
             LateralPath::Offset(p) => *p,
+            LateralPath::Owned(p) => p.raw,
             LateralPath::Settling(p) => OffsetPath {
                 start_s: p.start_s(),
                 start_offset: p.start_offset(),
@@ -469,6 +496,7 @@ impl LateralPath {
                 vec![0.5, (3.0 - r) / 6.0, (3.0 + r) / 6.0]
             }
             LateralPath::Settling(p) => p.critical_fractions(),
+            LateralPath::Owned(p) => (1..=(p.span / 0.5) as usize).map(|i| i as f64 * 0.5 / p.span).filter(|u| *u < 1.0).collect(),
         }
     }
 }
@@ -945,6 +973,51 @@ pub(crate) fn check_geometry_realised(
     report.pass =
         report.denominator_ok && report.heading_ok && report.envelope_ok && report.points > 0;
     report
+}
+
+/// Return the exact canonical attack curve, or decline if no smooth certified
+/// fit is available. The current attack speed never increases here; normal
+/// longitudinal safety continues to constrain the plan.
+pub(crate) fn fit_attack_path(
+    ctx: &GeometryCtx<'_>,
+    v: f64,
+    speed_at: &dyn Fn(f64) -> f64,
+    raw: OffsetPath,
+    span: f64,
+    envelope_length: f64,
+) -> Option<LateralPath> {
+    use crate::owned_offset::{fit, Fit};
+    const FIT_PADDING: f64 = 0.25;
+    const PHYSICAL_MARGIN: f64 = 0.20;
+    if !v.is_finite() || !span.is_finite() || !(0.0..ctx.track.length()).contains(&span) {
+        return None;
+    }
+    let path = LateralPath::Offset(raw);
+    let pts = ctx.sample_distances(&path, raw.start_s, span);
+    let speed = |s| v.max(0.0).min(speed_at(s).max(0.0));
+    let point = |p: &LateralPath, sigma: f64| {
+        let s = ctx.track.wrap_s(raw.start_s + sigma);
+        point_gates(ctx, speed(s), s, p.dt(ctx.track,s), p.dt1(ctx.track,s), p.dt2(ctx.track,s))
+    };
+    let body_ok = |g: PointGates| g.body_clearance + BODY_CLEARANCE_M >= PHYSICAL_MARGIN;
+    if pts.iter().all(|&x| body_ok(point(&path, x))) {
+        return check_geometry_realised(ctx, v, speed_at, &path, raw.start_s, span, envelope_length)
+            .pass.then_some(path);
+    }
+    let Fit::Corrected(fit) = fit(span, |sigma| {
+        let s = ctx.track.wrap_s(raw.start_s + sigma);
+        let abs = ctx.trajectory.t_at(s) + path.dt(ctx.track,s);
+        let (lo, hi) = engagement_bounds(ctx.corridor, s, 0.5 * ctx.vehicle_width);
+        (lo + FIT_PADDING - abs, hi - FIT_PADDING - abs)
+    }) else {
+        return None;
+    };
+    let path = LateralPath::Owned(OwnedOffsetPath { raw, fit, span });
+    ctx.sample_distances(&path, raw.start_s, span).into_iter().all(|x| {
+        let g = point(&path, x);
+        g.denominator >= DENOMINATOR_LIMIT && g.heading_add <= HEADING_ADD_LIMIT_RAD
+            && g.envelope_ratio <= 1.0 && body_ok(g)
+    }).then_some(path)
 }
 
 // ---------------------------------------------------------------------------
@@ -1659,6 +1732,42 @@ mod tests {
     }
 
     // ---- gate G ----
+
+    #[test]
+    fn owned_taper_fits_the_aoyama_held_offset_as_one_body_curve() {
+        let fx=Fx::new();let ctx=fx.ctx();
+        let s0=1210.0;
+        let span=420.0;
+        let source=LateralPath::Offset(OffsetPath{
+            start_s:s0,start_offset:0.0,target:3.0,l_trans:90.0,
+        });
+        let path = fit_attack_path(&ctx, 30.0, &|_| 30.0, source.as_offset_path(), span, 95.0)
+            .expect("positive held offset admits a smooth feasible taper");
+        assert!(matches!(path, LateralPath::Owned(_)));
+        for station in [s0, s0 + span] {
+            assert_eq!(source.dt(&fx.track, station), path.dt(&fx.track, station));
+            assert_eq!(source.dt1(&fx.track, station), path.dt1(&fx.track, station));
+            assert_eq!(source.dt2(&fx.track, station), path.dt2(&fx.track, station));
+        }
+        let mut margin=f64::INFINITY; let mut ratio=0.0_f64;
+        let mut prior_q:Option<f64>=None;
+        let mut max_slope=0.0_f64;
+        for i in 0..=840 {
+            let x=0.5*i as f64;let s=s0+x;
+            let q=path.dt(&fx.track,s);
+            let q1=path.dt1(&fx.track,s);
+            let q2=path.dt2(&fx.track,s);
+            let r=point_gates(&ctx,30.0,s,q,q1,q2);
+            margin=margin.min(r.body_clearance+BODY_CLEARANCE_M);
+            ratio=ratio.max(r.envelope_ratio);
+            if let Some(p)=prior_q {max_slope=max_slope.max((q-p).abs()/0.5);}
+            prior_q=Some(q);
+        }
+        eprintln!("whole-path physical margin={margin:.3} m, bank+tyre ratio={ratio:.3}, max offset slope={max_slope:.3}");
+        assert!(margin>0.10);
+        assert!(ratio<1.0);
+        assert!(max_slope<0.17);
+    }
 
     #[test]
     fn point_gates_each_gate_can_fail_alone() {

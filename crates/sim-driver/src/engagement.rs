@@ -902,6 +902,7 @@ pub(crate) struct EngagementMachine {
     surplus: VecDeque<f64>,
     /// The running attack (a belief in an attack phase has one).
     attack: Option<AttackState>,
+    new_owned: Option<LateralPath>,
     /// Side retained after losing the opponent while the Planner still holds the attack path.
     release: Option<(f64, u64, u32)>,
     /// Last proof tick, start of uninterrupted proof, release id, and pace-hold latch.
@@ -1051,6 +1052,7 @@ impl EngagementMachine {
             c_corner: 0.0,
             surplus: VecDeque::with_capacity(CLOSING_1S_TICKS),
             attack: None,
+            new_owned: None,
             release: None,
             release_rear_proof: (0, 0, 0, false),
             decision: "no_lead",
@@ -1335,6 +1337,10 @@ impl EngagementMachine {
     /// Contract AF1: an Abort that has returned behind the lead (its cap no longer applies).
     pub(crate) fn abort_returned(&self) -> bool {
         self.attack.is_some_and(|a| a.returned_at.is_some())
+    }
+
+    pub(crate) fn take_owned_path(&mut self) -> Option<LateralPath> {
+        self.new_owned.take()
     }
 
     pub(crate) fn target_offset(&self) -> Option<f64> {
@@ -2160,13 +2166,12 @@ impl EngagementMachine {
             };
             let length = span.max(l_trans + HOLD_PROBE_M);
             let exempt = self.ownership;
-            let geometry = self.with_ctx_ex(i, env, exempt, |ctx| {
-                attack_geometry_ok(
+            let fitted = self.with_ctx_ex(i, env, exempt, |ctx| {
+                crate::lateral::fit_attack_path(
                     ctx,
                     v,
                     &|x| i.speed_profile.v_at(track.wrap_s(x)),
-                    &path,
-                    s,
+                    path,
                     length,
                     // Under braking the speed adapts along the path (the Planner's offset-path
                     // lateral cap): in the dive window only the starting point is checked
@@ -2178,15 +2183,15 @@ impl EngagementMachine {
                     },
                 )
             });
-            if !geometry {
+            let Some(fitted) = fitted else {
                 worst = worst.max(Refusal::Geometry);
                 continue;
-            }
+            };
             let traffic = self.with_ctx(i, env, |ctx| {
-                traffic_ok(
+                crate::attack::traffic_path_ok(
                     ctx,
                     &snapshot,
-                    &path,
+                    &fitted,
                     s,
                     v,
                     l_trans + HOLD_PROBE_M,
@@ -2202,6 +2207,9 @@ impl EngagementMachine {
             // offset); the end of the corner and its probe when it never does.
             let t_shift = opp.t - env.trajectory.t_at(s_lead);
             let t_attack = |x: f64| {
+                if matches!(fitted, LateralPath::Owned(_)) {
+                    return env.trajectory.t_at(x) + fitted.dt(track, x);
+                }
                 clamp_target(
                     env.corridor,
                     Some(env.ego_half_width),
@@ -2268,10 +2276,10 @@ impl EngagementMachine {
                 worst = worst.max(Refusal::Bailout);
                 continue;
             }
-            chosen = Some((offset, d_x, s_x, l_trans));
+            chosen = Some((offset, d_x, s_x, l_trans, fitted));
             break;
         }
-        let Some((offset, d_x, s_x, l_trans)) = chosen else {
+        let Some((offset, d_x, s_x, _l_trans, fitted)) = chosen else {
             self.decision = match worst {
                 Refusal::None => "no_candidate_side",
                 Refusal::Window => "commit_window",
@@ -2298,12 +2306,7 @@ impl EngagementMachine {
         let (own, s_d, zone_key) = if self.attack_own && self.ownership {
             let zone_key = braking_zone_key(track, i.speed_profile, s + d_start);
             let s_d = turn_in_station(track, env.trajectory, track.wrap_s(s + d_start));
-            let lateral = LateralPath::Offset(OffsetPath {
-                start_s: s,
-                start_offset: q_hold,
-                target: offset,
-                l_trans,
-            });
+            let lateral = fitted;
             let position = ownership::ownership_prediction(
                 &OwnInput {
                     track,
@@ -2340,6 +2343,7 @@ impl EngagementMachine {
         } else {
             (OwnPhase::Off, 0.0, 0)
         };
+        self.new_owned = matches!(fitted, LateralPath::Owned(_)).then_some(fitted);
         self.attack = Some(AttackState {
             kind,
             offset,
@@ -2486,24 +2490,23 @@ impl EngagementMachine {
         let length = span.max(l_att + HOLD_PROBE_M);
         let snapshot = i.view.snapshot().without_car(opp.id);
         let exempt = self.ownership;
-        let geometry = self.with_ctx_ex(i, env, exempt, |ctx| {
-            attack_geometry_ok(
+        let fitted = self.with_ctx_ex(i, env, exempt, |ctx| {
+            crate::lateral::fit_attack_path(
                 ctx,
                 v,
                 &|x| i.speed_profile.v_at(track.wrap_s(x)),
-                &path,
-                s,
+                path,
                 length,
                 l_att + HOLD_PROBE_M,
             )
         });
-        if !geometry {
+        let Some(fitted) = fitted else {
             self.setup_decision = "geometry";
             self.counters.setup_refusals[4] += 1;
             return false;
-        }
+        };
         let traffic = self.with_ctx(i, env, |ctx| {
-            traffic_ok(ctx, &snapshot, &path, s, v, l_att + HOLD_PROBE_M, env.reaction_time)
+            crate::attack::traffic_path_ok(ctx, &snapshot, &fitted, s, v, l_att + HOLD_PROBE_M, env.reaction_time)
         });
         if !traffic {
             self.setup_decision = "traffic";
@@ -2512,6 +2515,9 @@ impl EngagementMachine {
         }
         let t_shift = opp.t - env.trajectory.t_at(s_lead);
         let t_attack = |x: f64| {
+            if matches!(fitted, LateralPath::Owned(_)) {
+                return env.trajectory.t_at(x) + fitted.dt(track, x);
+            }
             clamp_target(
                 env.corridor,
                 Some(env.ego_half_width),
@@ -2558,7 +2564,7 @@ impl EngagementMachine {
         }
         // Overtaking v3 G2 step 1 (Position): the dive must be predicted to own the apex.
         let own = if self.ownership {
-            let lateral = LateralPath::Offset(path);
+            let lateral = fitted;
             let position = ownership::ownership_prediction(
                 &OwnInput {
                     track,
@@ -2602,6 +2608,7 @@ impl EngagementMachine {
         } else {
             OwnPhase::Off
         };
+        self.new_owned = matches!(fitted, LateralPath::Owned(_)).then_some(fitted);
         self.attack = Some(AttackState {
             kind: AttackKind::Braking,
             offset,
