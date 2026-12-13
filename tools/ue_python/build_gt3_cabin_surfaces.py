@@ -48,6 +48,17 @@ rgb.set_editor_property('r',True); rgb.set_editor_property('g',True)
 rgb.set_editor_property('b',True); rgb.set_editor_property('a',False)
 assert m.connect_material_expressions(c,'',rgb,'')
 assert m.connect_material_property(rgb,'',u.MaterialProperty.MP_BASE_COLOR)
+# Simulate the skylight bounced from floor and door liners when the forward
+# renderer cannot integrate the enclosed cockpit. Preserve dye and weave;
+# clamp the peak below .022 linear so pale gloves and LEDs cannot bloom.
+bounce=m.create_material_expression(mat,u.MaterialExpressionCustom,260,-190)
+bounce.set_editor_property('output_type',u.CustomMaterialOutputType.CMOT_FLOAT3)
+base=u.CustomInput()
+base.set_editor_property('input_name','TrimColor')
+bounce.set_editor_property('inputs',[base])
+bounce.set_editor_property('code','return TrimColor * float3(.159,.165,.177) / (1.0 + 8.3 * TrimColor);')
+assert m.connect_material_expressions(rgb,'',bounce,'TrimColor')
+assert m.connect_material_property(bounce,'',u.MaterialProperty.MP_EMISSIVE_COLOR)
 mask=m.create_material_expression(mat,u.MaterialExpressionComponentMask,20,80)
 mask.set_editor_property('r',False); mask.set_editor_property('g',False)
 mask.set_editor_property('b',False); mask.set_editor_property('a',True)

@@ -52,6 +52,7 @@ from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gt3_body  # noqa: E402
+from gt3_coachwork import DESIGNS, Coachwork  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Argument parsing (everything after "--"; Blender consumes the rest itself)
@@ -752,8 +753,9 @@ def rounded_loop(poly, radius=.23):
 
 # Normalized bumper face coordinates (cross-car u, vertical v). Not scanned CAD.
 FRONT_GRILLES = {
-    "crest": [(-.33,.21),(.33,.21),(.43,.245),(.497,.355),(.506,.675),(.469,.81),(.368,.869),
-              (-.368,.869),(-.469,.81),(-.506,.675),(-.497,.355),(-.43,.245)],
+    "crest": [(-.528,.096),(.528,.096),(.604,.123),(.650,.199),(.662,.307),
+              (.594,.570),(.484,.754),(.331,.841),(0.,.859),(-.331,.841),
+              (-.484,.754),(-.594,.570),(-.662,.307),(-.650,.199),(-.604,.123)],
     "mesa": rounded_loop([(-.47,.468),(.47,.468),(.527,.510),(.575,.674),(.540,.750),
              (-.540,.750),(-.575,.674),(-.527,.510)],.28),
     "flare": rounded_loop([(-.515,.157),(.515,.157),(.535,.216),(.495,.386),(.398,.495),
@@ -781,7 +783,7 @@ ION_HEAD = [(.492,.766),(.563,.841),(.788,.924),(.952,.938),
             (.927,.866),(.868,.791),(.774,.738),(.615,.705)]
 
 FRONT_BRAKE_DUCTS = {
-    "crest": [(.565,.322),(.820,.306),(.916,.393),(.827,.498),(.568,.499)],
+    "crest": [(.704,.253),(.873,.229),(.928,.324),(.894,.504),(.755,.560),(.668,.476)],
     "mesa": rounded_loop([(.586,.205),(.846,.168),(.938,.292),(.887,.475),(.652,.439)],.22),
     "flare": [(.546,.233),(.854,.201),(.943,.314),(.904,.430),(.620,.467)],
     "ion": [(.627,.221),(.873,.202),(.949,.356),(.904,.522),(.690,.510)],
@@ -861,30 +863,9 @@ def gt3_top_ducts(exterior, nose, cowl, width):
     return features
 
 
-def build_grid_body(spec, variant):
-    """Build the fictional bodywork on the same chassis and wheel centres."""
-    style = GRID_VARIANTS[variant]
-    exterior = variant
-    variant = GRID_ARCHETYPE.get(variant,variant)
+def legacy_surface(spec, variant, exterior, style, front, rear, nose, tail, width,
+                   roof, hood, rear_deck, front_belt, half_width, front_radius, rear_radius):
     crest = variant == "crest"
-    dims = spec["dimensions"]
-    bp = spec["visual"]["body_profile"]
-    front = dims["wheelbase"] / 2
-    rear = -front
-    nose = front + dims["front_overhang"]
-    tail = rear - dims["rear_overhang"]
-    width = dims["width"]
-    roof = bp["roof_height"]
-    hood = bp["nose_height"] * style.hood_height
-    rear_deck = roof * 0.65 * style.tail_height
-    roof_front = style.roof_front * front
-    roof_rear = style.roof_rear * front
-    front_belt = style.cowl * front
-    rear_belt = style.backlight * front
-    half_width = width / 2
-    front_radius = spec["tyre"]["front"]["radius"]
-    rear_radius = spec["tyre"]["rear"]["radius"]
-
     # Outside shoulders stay above the circular arch. Keep the hood high
     # on the long-hood coupe and let it drop into the two shorter noses.
     front_shoulder = 2 * front_radius + style.shoulder_height
@@ -1046,6 +1027,44 @@ def build_grid_body(spec, variant):
         (0.972, 0.811), (0.992, 0.687), (1.00, 0.530), (0.990, 0.31),
         (0.971, 0.14), (0.947, 0.00),
     ]
+    return upper, body_point, section_at, wheel_clearance_at
+
+
+def build_grid_body(spec, variant):
+    """Build the fictional bodywork on the same chassis and wheel centres."""
+    style = GRID_VARIANTS[variant]
+    exterior = variant
+    variant = GRID_ARCHETYPE.get(variant,variant)
+    crest = variant == "crest"
+    dims = spec["dimensions"]
+    bp = spec["visual"]["body_profile"]
+    front = dims["wheelbase"] / 2
+    rear = -front
+    nose = front + dims["front_overhang"]
+    tail = rear - dims["rear_overhang"]
+    width = dims["width"]
+    roof = bp["roof_height"]
+    hood = bp["nose_height"] * style.hood_height
+    rear_deck = roof * 0.65 * style.tail_height
+    roof_front = style.roof_front * front
+    roof_rear = style.roof_rear * front
+    front_belt = style.cowl * front
+    rear_belt = style.backlight * front
+    half_width = width / 2
+    front_radius = spec["tyre"]["front"]["radius"]
+    rear_radius = spec["tyre"]["rear"]["radius"]
+
+    design = DESIGNS.get(exterior) if spec.get("name") == "GT " + exterior.capitalize() else None
+    coach = Coachwork(design, spec) if design else None
+    if coach:
+        roof, roof_front, roof_rear, front_belt, rear_belt, rear_deck = (
+            v*.001 for v in design.cabin[:6])
+        upper, body_point = coach.upper, coach.point
+        section_at, wheel_clearance_at = coach.curves, coach.clearance
+    else:
+        upper, body_point, section_at, wheel_clearance_at = legacy_surface(
+            spec, variant, exterior, style, front, rear, nose, tail, width, roof, hood,
+            rear_deck, front_belt, half_width, front_radius, rear_radius)
     profile = upper + [(0.86, 0), (0.76, 0), (0.62, 0), (0.39, 0), (0.16, 0), (0, 0)]
     profile += [(-u, v) for u, v in reversed(profile[1:-1])]
 
@@ -1066,9 +1085,11 @@ def build_grid_body(spec, variant):
     door_rear_top, door_front_top = {"crest": (-0.86, 0.65), "flare": (-0.78, 0.79), "ridge": (-0.86, 0.68)}[variant]
 
     def door_front_edge(s):
+        if coach: return coach.door(s, True)
         return door_front_top - 0.055 * min(1.0, max(0.0, (s - s_hood) / (s_sill - s_hood)))
 
     def door_rear_edge(s):
+        if coach: return coach.door(s, False)
         return door_rear_top + 0.075 * min(1.0, max(0.0, (s - s_hood) / (s_sill - s_hood)))
 
     def accent_face(x, u, v, top_facing):
@@ -1079,6 +1100,7 @@ def build_grid_body(spec, variant):
     mesh = gt3_body.Mesh()
 
     def add_panel(**kw):
+        if coach: kw.setdefault("cell", .034)
         gt3_body.build_panel(mesh, skin, accent=accent_face, **kw)
 
     add_panel(x0=min(front_belt, 1.10), x1=x_front_line, s0=-s_hood, s1=s_hood,
@@ -1192,7 +1214,25 @@ def build_grid_body(spec, variant):
         for point in v:
             key=tuple(round(c*2500.) for c in point)
             exterior_normals[key]=exterior_normals.get(key,Vector())+normal
+    # Smooth the unequal sampling density across the radial cap joint.
+    edge_field = None
+    if coach:
+        from mathutils.kdtree import KDTree
+        edge_field = KDTree(len(skin_points))
+        for i, q in enumerate(skin_points):
+            if abs(q.x) > 1.81:
+                edge_field.insert(q,i)
+        edge_field.balance()
+
     def previous_skin_normal(point):
+        if edge_field is not None and abs(point.x)>1.88:
+            total = Vector()
+            for q, _, d in edge_field.find_range(point,.047):
+                n = exterior_normals.get(tuple(round(c*2500.) for c in q))
+                if n and n.length_squared>1e-14:
+                    total += n.normalized()*(1.-(d/.047)**2)**2
+            if total.length_squared>1.e-10:
+                return total.normalized()
         hit,normal,index,distance=shell_before_ports.find_nearest(point,.0004)
         if hit is None:
             return None
@@ -1946,8 +1986,19 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
                 lit=[(ux+.025*math.cos(k*math.tau/20),vy+.032*math.sin(k*math.tau/20)) for k in range(20)]
                 add("headlamp_elements","M_GridHeadlight",light,surface_panel(lit,lambda u,v:proj(u,v,-.047)))
         elif variant == "crest":
-            for k in range(-5, 6):
-                u = k * .073
+            # Badge carrier and original mountain medallion.
+            ring = disc(proj,(0.,.485),.105,36)
+            hub = shrink(ring,.913)
+            alloy = ("grille_vanes","M_GridVane",(.085,.092,.098,1.0))
+            bright = ("headlamp_reflectors","M_GridReflector",reflector)
+            add(*alloy,fascia_bezel(ring,ring,proj,.002,.030))
+            add(*bright,fascia_bezel(ring,hub,proj,.030,.031))
+            add(*alloy,surface_panel(hub,lambda u,v:proj(u,v,.027),rings=2,edge_steps=2))
+            for lo,peak,hi in ((-.076,-.023,.033),(-.008,.031,.075)):
+                mark=[(lo,.438),(peak,.559 if peak<0 else .511),(hi,.438)]
+                add(*bright,surface_panel(mark,lambda u,v:proj(u,v,.032)))
+            for k in range(-7, 8):
+                u = k * .078
                 poly = clip_poly(clip_poly(inner, 0, u-.008, True), 0, u+.008, False)
                 if len(poly) >= 3:
                     for piece in prism(shrink(poly,.94),proj,.007,.020):
@@ -2112,6 +2163,14 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
             mounted_lamp("rear_lamp_housings",lens_poly,lamp_project(side),rear_floor,[led],rear_bar,rear_cover)
         elif variant == "crest":
             lamp = CREST_HEAD
+            # Endurance lamps inside the cooling ducts with flow around them.
+            project=front_project(side)
+            for q in ((.764,.422),(.843,.385)):
+                outer=disc(project,q,.033,18)
+                inner=shrink(outer,.79)
+                add(*head_floor,fascia_bezel(outer,inner,project,-.021,-.035))
+                add(*head_barrel,fascia_bezel(outer,outer,project,-.021,-.082))
+                add(*head_bar,dome(inner,project,-.032,.012))
             # Inboard return and long upper LED line in the tapered AMG-type lens.
             drl = [(.521,.795),(.536,.83),(.606,.88),(.732,.925),(.862,.942),
                    (.875,.928),(.745,.904),(.616,.865),(.550,.819),(.554,.79),(.674,.767),(.671,.752),(.55,.778)]
@@ -2120,9 +2179,10 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
                           [drl,*blades],head_bar, discs=[((.682,.813),.015),((.758,.828),.016)],
                           barrel=head_barrel,cover=head_cover)
             trim_ring("headlamp_housings", nose, side, lamp)
-            rear_lens = [(0.40, 0.77), (0.86, 0.79), (0.94, 0.87), (0.93, 0.96), (0.40, 0.91)]
+            rear_lens = [(.333,.804),(.409,.786),(.736,.799),(.853,.829),(.949,.907),
+                                      (.933,.953),(.811,.918),(.687,.910),(.397,.904),(.336,.867)]
             mounted_lamp("rear_lamp_housings", rear_lens, lamp_project(side), rear_floor,
-                        cells([(.424,.814),(.863,.835),(.906,.882),(.884,.930),(.421,.891)], 9), rear_bar, rear_cover)
+                        cells([(.386,.823),(.738,.834),(.884,.881),(.886,.907),(.677,.884),(.386,.873)], 14), rear_bar, rear_cover)
         else:
             if variant == "flare":
                 lamp = [(.708+.112*math.cos(i*math.tau/36), .505+.115*math.sin(i*math.tau/36))
@@ -2198,7 +2258,10 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
                 add("side_duct_louvers","M_GT3Louver",(.049,.055,.061,1),
                     surface_panel(blade,lambda u,v:side_vent_project(u,v,-.045+(u-x)*1.7)))
         # A blade starts inside the bumper surface and tapers outward.
-        for height, span in ((.177,.115),(.243,.071)) if variant=="crest" else ((.158,.097),):
+        winglets = ((.177,.115),(.243,.071)) if variant=="crest" else ((.158,.097),)
+        if exterior=="crest":
+            winglets = ((.161,.055),(.217,.043))
+        for height, span in winglets:
             stations=((-.48,.010),(-.407,.72),(-.314,1.),(-.205,.50),(-.15,.012))
             vv=[]
             for dx, frac in stations:
@@ -2272,7 +2335,8 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
             return px, py, pz + side * lift
 
         if variant == "crest":
-            handle = [(-0.75, 0.49), (-0.59, 0.49), (-0.58, 0.515), (-0.75, 0.515)]
+            handle = ([(-.75,.789),(-.59,.789),(-.58,.823),(-.75,.823)] if exterior=="crest"
+                      else [(-.75,.49),(-.59,.49),(-.58,.515),(-.75,.515)])
             add("door_handles", "M_Carbon", carbon, surface_panel(handle, lambda x, v: side_panel(x, v, 0.007)))
 
         # Dark sill line under the door; keeps the frozen `door_shutlines` part (the shut lines themselves are real grooves).
@@ -2322,6 +2386,8 @@ def build_grid_details(spec, variant, style, nose, tail, cowl, body_point, upper
 def build_vehicle(spec, warnings, variant=None):
     if variant is not None:
         spec = deepcopy(spec)
+        if variant in DESIGNS and spec.get("name") == "GT " + variant.capitalize():
+            DESIGNS[variant].prepare_visual_spec(spec)
     dims = spec["dimensions"]
     visual = spec["visual"]
     bp = visual["body_profile"]
@@ -2501,6 +2567,10 @@ def build_vehicle(spec, warnings, variant=None):
         thickness = chord * 0.08
         body_h_here = field_at_x(key_stations, rw["offset_x"], "y_top")
         wing_cy = body_h_here + rw["height_above_body"] + thickness / 2.0
+        if variant=="crest" and spec.get("name")=="GT Crest":
+            # The old rise was relative to a prototype deck and buried
+            # the supports. The new supports ray-fit the actual deck below.
+            wing_cy=1.112
         carbon = (0.02, 0.02, 0.02, 1.0)
         wx=rw["offset_x"]
         if variant is None:
@@ -2578,6 +2648,10 @@ def build_vehicle(spec, warnings, variant=None):
         plate_outline = [(wx + chord * 0.52, wing_cy - chord * 0.22), (wx - chord * 0.62, wing_cy - chord * 0.30),
                          (wx - chord * 0.66, wing_cy + chord * 0.60), (wx - chord * 0.28, wing_cy + chord * 0.62),
                          (wx + chord * 0.30, wing_cy + chord * 0.22)]
+        if variant=="crest" and spec.get("name")=="GT Crest":
+            plate_outline = [(wx+dx,wing_cy+dy) for dx,dy in (
+                (.143,-.052),(-.173,-.075),(-.181,.072),(-.173,.091),
+                (-.143,.097),(.117,.056),(.143,.023))]
         for side, z in (("l", -span / 2.0), ("r", span / 2.0)):
             pv, pf = build_plate(plate_outline, z, 0.010)
             objects.append(make_object(f"rear_wing_endplate_{side}", pv, pf, "M_Carbon", (0.02, 0.02, 0.02, 1.0)))
