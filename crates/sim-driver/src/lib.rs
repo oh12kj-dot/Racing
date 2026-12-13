@@ -48,6 +48,7 @@ mod perception;
 mod pit;
 mod planner;
 mod predictive;
+mod tow_permission;
 mod r5b;
 mod rejoin;
 mod risk;
