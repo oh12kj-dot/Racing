@@ -876,9 +876,7 @@ fn dive_inside_offset(
 /// The per-driver engagement state machine (attacker Assess, Pressure and attack).
 pub(crate) struct EngagementMachine {
     /// A2-1 (`docs/attack-defence-contract.md`): the commit gap limit follows the law in force. Default off.
-    pub(crate) a2_gap_law: bool,
     /// A2-2: a dive-window commit does not need the run to reach the overlap before the braking point (G2 decides).
-    pub(crate) a2_dive_run: bool,
     /// A2 attribution telemetry: commit refusals (read-only, capped).
     pub(crate) refusals: Vec<CommitRefusal>,
     /// `(lead id, tick the current Following run with it began)`.
@@ -1038,8 +1036,6 @@ const LOSS_HOLD_TICKS: u64 = 60;
 impl EngagementMachine {
     pub(crate) fn new() -> Self {
         Self {
-            a2_gap_law: false,
-            a2_dive_run: false,
             refusals: Vec::new(),
             follow: None,
             belief: None,
@@ -2029,7 +2025,7 @@ impl EngagementMachine {
         // (G2/G5).
         let gap = bumper_gap(opp, env.ego_half_length);
         let h_pair = pair_time_gap(env.risk);
-        let h_commit = if self.a2_gap_law { h_pair.max(i.law_h) } else { h_pair };
+        let h_commit = h_pair;
         let g_pair = D0_M + h_commit * v;
         if !(gap > 0.0 && gap <= g_pair + TOW_MARGIN_M) {
             self.decision = "commit_gap";
@@ -2068,7 +2064,7 @@ impl EngagementMachine {
             let t_avail = braking_ahead(i.track, i.speed_profile, i.track.wrap_s(i.perceived.s))
                 .start
                 .map_or(T_COMMIT_MIN_S, |d| (d / v.max(1.0)).max(T_COMMIT_MIN_S));
-            let run_short = gap + RUN_OVERLAP_M > run * t_avail && !(self.a2_dive_run && dive.is_some());
+            let run_short = gap + RUN_OVERLAP_M > run * t_avail;
             if run < A_MIN_MPS || run_short {
                 self.decision = "insufficient_run";
                 self.counters.refused_no_advantage =
