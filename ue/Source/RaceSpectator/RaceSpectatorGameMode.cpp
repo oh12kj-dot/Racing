@@ -837,6 +837,7 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
 	ApplyLiveries();
 	GT3Effects.Bind(GetWorld(),CarActors);
     GT3Cockpit.Bind(GetWorld(),CarActors,Track);
+    if (bRaceRain) WetVisuals.Bind(this,CarActors);
     if(Mixed==2 || Mixed==3)
     {
         static const TCHAR* Files[]={TEXT("crest"),TEXT("flare"),TEXT("ridge"),TEXT("mesa"),TEXT("ion")};
@@ -1334,7 +1335,16 @@ void ARaceSpectatorGameMode::Tick(float DeltaSeconds)
     if (bRaceRain && RainStreaks.IsValid())
     {
         const auto* View = bUseDirector && AppCam ? AppCam.Get() : Camera.Get();
-        if (View) RaceRain::Draw(*RainStreaks.Get(), View->GetActorTransform(), PictureSeconds);
+        if (View)
+        {
+            const int32 Cabin=bCockpit && !bInspect && VenueOverview.IsEmpty() ? LastCabinCameraCar : INDEX_NONE;
+            if(Cabin==INDEX_NONE && !WetVisuals.HasAirRain()) RaceRain::Draw(*RainStreaks.Get(),View->GetActorTransform(),PictureSeconds);
+            else RainStreaks->Flush(); // interior sees glass and road spray, not near-camera rain inside the cabin
+            const int64 Frame=bReplay ? FMath::FloorToInt64(PictureSeconds*SimFrameHz) : ShownFrame();
+            if(Recording && Recording->NumPublished()>0)
+                WetVisuals.Draw(*Recording,FMath::Clamp<int64>(Frame,0,Recording->NumPublished()-1),
+                    PictureSeconds,View->GetActorTransform(),Cabin);
+        }
     }
     if (Perf) { Measure(Perf->Effects); }
     const auto* Ear=bUseDirector && AppCam ? AppCam.Get() : Camera.Get();
@@ -2600,6 +2610,8 @@ void ARaceSpectatorGameMode::FinishRun()
 	FString ReportPath;
     FString GT3Report;
     if(FParse::Value(FCommandLine::Get(),TEXT("SimAppGT3Report="),GT3Report)) { GT3Effects.WriteReport(GT3Report); }
+    FString WetReport;
+    if(FParse::Value(FCommandLine::Get(),TEXT("SimAppWetVisualReport="),WetReport)) { WetVisuals.WriteReport(WetReport); }
     FString ModelReport;
     if(FParse::Value(FCommandLine::Get(),TEXT("SimAppModelReport="),ModelReport))
     {

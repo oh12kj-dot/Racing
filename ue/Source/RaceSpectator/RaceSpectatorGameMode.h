@@ -14,6 +14,7 @@
 #include "VenueScene.h"
 #include "VenueFacilities.h"
 #include "GT3Effects.h"
+#include "RaceWetVisuals.h"
 #include "GT3Cockpit.h"
 #include "GT3RearView.h"
 #include "PitCrewPlayback.h"
@@ -94,6 +95,7 @@ private:
     bool bStartMenuTestRain = false;
     bool bRaceRain = false;
     TWeakObjectPtr<class ULineBatchComponent> RainStreaks;
+    FRaceWetVisuals WetVisuals;
 	double StartMenuShownAt = 0.;
 	FString StartMenuReportPath;
 	FString StartMenuCapturePath;
