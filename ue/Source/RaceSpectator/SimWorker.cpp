@@ -261,6 +261,16 @@ uint32 FSimWorker::Run()
 		SetError(Inputs.CreateWetRace ? TEXT("sim_race_create_with_weather") : TEXT("sim_race_create_with_setup"), Rc);
 		return 1;
 	}
+    if (Inputs.EnableContactDamage)
+    {
+        const int32 DamageRc=Inputs.EnableContactDamage(Race,1);
+        if (DamageRc!=SIM_OK)
+        {
+            SetError(TEXT("sim_race_enable_contact_consequence"),DamageRc);
+            sim_race_destroy(Race);
+            return 1;
+        }
+    }
     if (!Inputs.VenueJson.empty())
     {
         const int32 VenueRc = sim_race_set_venue(Race, Inputs.VenueJson.c_str());

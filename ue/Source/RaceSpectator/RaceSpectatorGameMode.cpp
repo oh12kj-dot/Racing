@@ -786,6 +786,10 @@ void ARaceSpectatorGameMode::StartRace(uint32 MenuLaps)
             return;
         }
     }
+    if (Preset==SIM_PRESET_APP && (Mixed==2 || Mixed==3) &&
+        !FParse::Param(FCommandLine::Get(),TEXT("SimAppNoContactDamage")))
+        Inputs.EnableContactDamage=reinterpret_cast<decltype(Inputs.EnableContactDamage)>(
+            FPlatformProcess::GetDllExport(FfiDllHandle,TEXT("sim_race_enable_contact_consequence")));
     Inputs.bStopAtFieldFinish = (RunSeconds <= 0.0 && !bScripted) ||
 		FParse::Param(FCommandLine::Get(), TEXT("SimAppStopAtFinish"));
 	if (Laps < 1 || Laps > MaxLaps)
