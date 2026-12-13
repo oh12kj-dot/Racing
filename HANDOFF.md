@@ -9,14 +9,14 @@
 - GT3 の温度・摩耗・燃料は既に有効（`cargo run --release -p sim-session --example gt3_consumables -- 300 1812594824` の結果は `target/gt3-consumables-venue-300.csv`）。実車較正・ペース差への因果検証は未了。
 - 音は既存実装（`target/audio-reality-verify/mix.wav.txt`、`target/audio-gravel-seed42/mix.wav.txt` でミックス確認）。実際の音声デバイスでの聴取と現行配布版での確認は未実施。
 - 監査対応（2026-12-13実施分）: `dist/` は現行＋ロールバック＋正規出力の3個へ整理（旧101個はマニフェスト `build/retention-manifests/` 付きで削除、計約72GB解放され `dist/` は2.2GB）、worktreeは88→46へ整理（追跡クリーンなdetached 43個を除去、ピン留めと追跡変更ありは残置）。未使用FFI export `sim_race_pit_entry_laps` を削除、GT3製品プリセットは `Pb2Config::app_gt3` へ正規化（挙動不変）、WASMにAPPプリセット2を追加、UEの反復フラグ解析（Seconds/VenueWalls/RaceReport/GT3Report）をBeginPlayの一回解析へ集約（Shipping・Editorともビルド成功。Editorの `IAudioProxyDataFactory` リンク失敗は `AudioExtensions` 依存追加で修正済み `fc7d62c0`）。既存テスト失敗4件も解消: pit期待値（`garage_front_t`、fa11bfee）、lateralゴールデン/task4_4/fixture_11のハッシュ再凍結（bisect帰属: `30d5fb3a` 横滑り早期捕捉、task4(b)はさらに `6d490fb2`）、seededスピンfixtureは現行ドライバで再現しないため理由付きignore（同ファイルの合成バリア試験で包含は引き続き検証）。
-- 監査対応の残件（次にやること）: ① sim-driver凍結領域の失敗実験（defence_cover、a2_*、OK系等）の削除はOpus契約ゲートのため未実施（`tow_look` は製品採用として正規化済み）② phase6b配線コピーの `sim-session` への寄せ（セッション側配線がprivateで受理ハーネスの書き直しになる）③ UE `AimCamera`/エフェクト共通化・レポート集約（視覚ゴールデン比較つきで別タスク化）④ `docs/` シリーズ文書のアーカイブ化。いずれも現行の基準テストを壊さない順序で着手すること。
+- 監査対応の残件（次にやること）: ① sim-driver凍結領域の失敗実験のうち D1 `defence_cover`・A2 `a2_*`・Y1 `start_yield_crossing` は、2026-12-13 の整理で作業ブランチ `claude/cleanup-20261213` から削除（未 push。master に入るまでは未確定）。OK系など残りは未実施（`tow_look` は製品採用として正規化済み）② phase6b配線コピーの `sim-session` への寄せ（セッション側配線がprivateで受理ハーネスの書き直しになる）③ UE `AimCamera`/エフェクト共通化・レポート集約（視覚ゴールデン比較つきで別タスク化）④ `docs/` シリーズ文書のアーカイブ化。いずれも現行の基準テストを壊さない順序で着手すること。
 
 更新: 2026-12-13（監査対応・現行ショートカット実測）／2026-12-11（攻守の判定を追記）／2026-12-09（APP1 の周回数・見た目・ディレクター v1・1 周目の密集）。作業場所: C:\AI\App_Dev\Racing。過去の全文は Git（`git show 7d679ff:HANDOFF.md`）。
 整理前の状態はタグ `pre-cleanup-2026-11-25`。
 
 ## 未完了 — GT3 の接触とグラベルでのリタイア（2026-12-11）
 
-- 現行ショートカットの起動先は `dist/RaceSpectator-gt3-sunwork-20261211`（GT3／venue）。
+- この調査をした 2026-12-11 当時のショートカット先は `dist/RaceSpectator-gt3-sunwork-20261211`（GT3／venue）。現行の起動先は冒頭「現在状態」のとおり `dist/RaceSpectator`。
 - `docs/evidence/gt3-contact/comparison-120s.json` と同ディレクトリの `compare.py` に、seed 1812594824、42、20261211 のグリーン後120秒間の比較を保存。geom off/on の順に、重なり開始47/38回、5 cm超9/11回、最大13.73/20.58 cm、累積12.65/7.25車両ペア秒、追い抜き4/3回。計測は車体矩形の重なりで、物理的な衝撃と複数レースの完走は未確認。
 - seed 42 の geom on では、車11が28.62秒に車13と最大21.3 cm重なった後にコースを逸脱し、36.1秒に停止、76秒にグラベルで `beached` DNF。原因は未確定。記録は `docs/evidence/gt3-contact/beach_trace1.csv`。補正 off ではこの DNF を回避したが、全体では重なりの回数・大きさ・継続時間にトレードオフがあり、採用不可。
 - 再開時は逸脱直前の両車の姿勢・相対速度・衝突インパルスを確認し、原因に応じた対策を作って再現条件と複数レースの完走で検証する。
