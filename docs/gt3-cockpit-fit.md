@@ -79,3 +79,56 @@ hand-to-wheel error was below 0.001 cm. These are model checks only.
 Remaining visual differences include generic switch legends, limited
 cloth deformation, simplified wiring, and glass transmission. The
 external rear and front lamp work is independent of this test.
+
+### Second passenger-seat comparison (native Shipping, bab143b3 art)
+
+The objective was to read the construction of the cockpit through the
+regular I camera, not just the separate diagnostic cameras. For the
+first three poses in the reproduction above, expect (yaw,pitch) of
+(0,0), (+8.36,-21.80), (-34.32,-21.80). Compare the same car, camera
+and replay frame 420, with no scene light, shader or exposure changes.
+Only the runtime mesh changes; the bab143b3 material cook can be reused.
+
+- **Crest**: the [AMG passenger photograph](https://customerracing.mercedes-amg.com/media/images/452ef1f4e82d183fc142c6947cecb3ad5ea72f3c-1352x1014.jpg?w=680)
+  shows a ribbed metal nozzle. Its new ribs have an open centre, not
+  crosswise discs blocking the duct. The grips now have continuous
+  curved returns rather than intersecting straight segments.
+- **Flare**: the [992 interior](https://res.cloudinary.com/dmwcbhehi/image/upload/c_thumb%2Cw_1200%2Cg_auto/f_auto/q_auto/v1/911_GT3_R_Scrollsection_05-interior_khxdsi)
+  shows open shoulders, a lower bow, four coloured selectors and a
+  corrugated nozzle beside the instruments. This replaces the closed
+  upper rim. It is a 992 reference, not proof of an MY26 installation.
+- **Ridge**: join the passenger cooling hose to a flanged floor boot;
+  sweep the corrugations along the bend to the dash instead of ending
+  a straight tube below the floor. Mark the rotary selector perimeters
+  on the open M4 wheel. Duct routing is an estimate.
+- **Mesa**: the [GT3 passenger photograph](https://images-stag.jazelc.com/uploads/theautopian-m2en/WD230524_01129.jpeg)
+  shows a painted pale floor, broad carbon shelf, split switch bank,
+  equipment low on the tunnel, and restrained looms. Remove the generic
+  passenger vent bank, build the formed shelf return and split console,
+  and seat the power unit on bolted feet with two groups of leads.
+  The module details and exact connectors are interpretation.
+- **Ion**: add selector marks and a coiled lead behind the wheel, with
+  stationary terminals under the display and on the fixed column. The
+  [EVO2 cockpit](https://www.thenewsmarket.com/lamborghini-hurac-n-gt3-evo2---cockpit/a/87aaf203-f575-4469-ba27-84f9475b136a)
+  informs the shape, not the precise cable endpoints or wiring.
+
+The old 1 cm sleeve geometry stretched cuff and elbow details over the
+whole limb. Form both sleeves around a near-native 25.5 cm span and
+retain the solved endpoints. Shape the forearm, cuff, glove and visor
+fittings in centimetres. Seat the bucket on folded supports instead
+of four posts which could end above the pan. The instrument readings,
+animation inputs and steering hinge frames remain live and unchanged.
+Cosmetic switch caps are not new simulation controls. Real cloth folds,
+exact legends, wiring routes and glass reflections are not reproduced
+one-for-one.
+
+The 35 native Shipping captures (five cars by seven poses) included
+15 passenger-camera frames at the specified angles and four inspection
+poses per car. On this isolated run all 24 dash and gear displays
+updated. The 48 cage joints had a maximum ring error of 0.469 mm.
+Minimum local-up helmet gap (5.374 cm) and instrument height above
+the hub (2.265 cm) match the bab143b3 baseline with this particular
+canopy. The maximum recorded hand-to-wheel error was 0.000022 cm.
+Both paddle directions reached 12.5 degrees; both pedals moved. No
+non-finite or starved frames were reported. This short test does not
+prove clearance for every animated finger, wire, or viewing angle.

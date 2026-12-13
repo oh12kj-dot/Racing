@@ -52,7 +52,7 @@ def build_livery_material(unreal, asset_path=LIVERY_MATERIAL):
         custom_inputs.append(custom_input)
     graph = expression(unreal.MaterialExpressionCustom, -30, 0,
                        code=shader,
-                       output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                       output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT4,
                        inputs=custom_inputs)
     for name, node in inputs.items():
         if not editing.connect_material_expressions(node, "", graph, name):
@@ -69,12 +69,28 @@ def build_livery_material(unreal, asset_path=LIVERY_MATERIAL):
             raise RuntimeError(f"could not connect painted finish input {name}")
         return result
 
-    attributes = expression(unreal.MaterialExpressionMakeMaterialAttributes, 390, 100)
+    # The print is a thin matte film over painted metal, not pigment
+    # underneath the clear. The same mask, including rounded corners
+    # and antialiasing, drives all three optical properties.
+    color = expression(unreal.MaterialExpressionComponentMask, 250, -140,
+                       r=True, g=True, b=True, a=False)
+    coverage = expression(unreal.MaterialExpressionComponentMask, 250, 0,
+                          r=False, g=False, b=False, a=True)
+    for channel in (color, coverage):
+        assert editing.connect_material_expressions(graph, "", channel, "")
+
+    def film(node, value, y):
+        target = expression(unreal.MaterialExpressionLinearInterpolate, 400, y, const_b=value)
+        assert editing.connect_material_expressions(node, "", target, "A")
+        assert editing.connect_material_expressions(coverage, "", target, "Alpha")
+        return target
+
+    attributes = expression(unreal.MaterialExpressionMakeMaterialAttributes, 640, 100)
     for node, target in (
-        (graph, "BaseColor"),
-        (remap("MetallicFactor", .30, 300, "return clamp(.055 + .35*Raw, .055, .24);"), "Metallic"),
-        (remap("RoughnessFactor", .29, 450, "return clamp(.77*Raw + .045, .19, .38);"), "Roughness"),
-        (remap("ClearCoatFactor", .45, 600, "return saturate(.27 + .92*Raw);"), "ClearCoat"),
+        (color, "BaseColor"),
+        (film(remap("MetallicFactor", .30, 300, "return clamp(.055 + .35*Raw, .055, .24);"), 0.012, 300), "Metallic"),
+        (film(remap("RoughnessFactor", .29, 450, "return clamp(.77*Raw + .045, .19, .38);"), 0.435, 450), "Roughness"),
+        (film(remap("ClearCoatFactor", .45, 600, "return saturate(.27 + .92*Raw);"), 0.075, 600), "ClearCoat"),
         (scalar("PaintSpecular", .38, 680), "Specular"),
         (remap("ClearCoatRoughnessFactor", .09, 750, "return clamp(Raw, .085, .23);"), "ClearCoatRoughness"),
     ):

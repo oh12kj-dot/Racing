@@ -117,7 +117,22 @@ def front(name,side,nose,tree,add,parts):
         return loft([[p(cx+(x-cx)*s,cy+(y-cy)*s,d) for x,y in outline]
                      for s,d in rows],cap=cap)
     # A rubber seal overlaps the cut by ~3 mm; an actual cavity follows.
-    add(*mask,wrap([(1.028,-6.),(1.028,.55),(1.017,2.),(.989,2.7),(.972,1.4),(.951,-9.)]))
+    # A die-scaled ring makes the wide end of a blade look like thick
+    # marker pen. Roll a physical, tapered reveal along the contour normal.
+    inboard, outboard, brow = {"crest":(3.4,4.5,1.15), "flare":(3.7,3.7,.35),
+                              "ridge":(2.9,4.1,1.6), "mesa":(4.1,3.3,1.65),
+                              "ion":(2.6,3.6,.85)}[name]
+    reveal=[]
+    for k,(x,y) in enumerate(outline):
+        a,b=outline[k-1],outline[(k+1)%len(outline)]
+        length=max(.0001, math.dist(a,b))
+        nx,ny=(b[1]-a[1])/length,(a[0]-b[0])/length
+        width=inboard+(outboard-inboard)*min(1.,max(0.,.5+(x-cx)/330.))
+        width+=brow*max(0.,ny)
+        reveal.append([p(x+nx*d,y+ny*d,h) for d,h in
+                       ((width,-6.),(width,.3),(.65*width,1.45),(.1,2.35),
+                        (-1.75,1.95),(-2.6,-.4),(-3.8,-8.))])
+    add(*mask,loft(list(zip(*reveal))))
     depth={"crest":49.,"flare":59.,"ridge":46.,"mesa":45.,"ion":39.}[name]
     add(*optic,wrap([(.991,1.),(.958,-5.),(.917,-17.),(.875,-depth+5.),
                      (.831,-depth),(.650,-depth-2.),(.44,-depth-3.),(.20,-depth-5.)],True))
@@ -206,8 +221,14 @@ def rear(name,side,tail,tree,add,parts):
                      for x,lo,hi in sections],False)
 
     for t,sign in ((0.,1.),(1.,-1.)):
-        add(*mask,strip([(t,dist*sign,d) for dist,d in
-            ((-3.,-9.),(-3.,-1.5),(-2.,2.2),(.3,4.4),(2.1,4.),(4.3,.8))]))
+        ends = {"crest":(2.9,4.6), "flare":(2.7,3.6), "ridge":(3.7,4.8),
+                "mesa":(4.5,3.4), "ion":(3.8,5.0)}[name]
+        def edge(x,lo,hi):
+            f = abs(x-stations[0][0])/(stations[-1][0]-stations[0][0])
+            w = ends[0]+(ends[1]-ends[0])*f + .6*t
+            return [p(x,lo+(hi-lo)*t+sign*offset,d) for offset,d in
+                    ((-w,-9.),(-w,-1.5),(-.68*w,2.2),(.3,4.4),(2.1,4.),(4.3,.8))]
+        add(*mask,loft([edge(*s) for s in sections],False))
     for x,lo,hi in (sections[0],sections[-1]):
         end=1. if x>stations[0][0] else -1.
         add(*mask,loft([[p(x+end*offset,lo+(hi-lo)*t,d)

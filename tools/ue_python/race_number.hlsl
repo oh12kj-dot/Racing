@@ -109,10 +109,10 @@ float2 hood=float2(-P.y/43.0,(P.x-136.5)/37.0);
 float2 q=isDoor ? side : hood;
 float2 dudv=isDoor ? fwidth(side) : fwidth(hood);
 if (!isDoor && !isHood)
-    return livery;
+    return float4(livery,0.0);
 float aa=clamp(.70*max(dudv.x,dudv.y),.001,.065);
 if (any(abs(q)>.53+aa))
-    return livery;
+    return float4(livery,0.0);
 
 float outer=panel.Cover(panel.Box(q,float2(.50,.49),.033),aa);
 float inset=panel.Cover(panel.Box(q,float2(.487,.476),.029),aa);
@@ -133,4 +133,6 @@ int n=(tens>0 && q.x<0.0) ? tens : number-10*tens;
 float d=panel.Glyph(float2(.5+(q.x-center)/width,yg),n)-.089;
 float ga=clamp(.58*max(dudv.x/width,dudv.y/.75),.002,.17);
 float glyph=panel.Cover(d,ga)*inset*(1.0-stripe);
-return lerp(livery,lerp(vinyl,ink,glyph),outer);
+// Reuse the exact, filtered outline for the specular finish. This is
+// coverage of the vinyl, not opacity of the car or darkness of the ink.
+return float4(lerp(livery,lerp(vinyl,ink,glyph),outer),outer);
