@@ -8,6 +8,9 @@ public class RaceSpectator : ModuleRules
 	public RaceSpectator(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		// Display and audio translation units each own file-local helpers.
+		// Compiling separately keeps those helpers isolated as the source set changes.
+		bUseUnity = false;
 
 		// "AudioExtensions": URaceOutputWave derives from USoundWaveProcedural; its
 		// generated registration references IAudioProxyDataFactory::CreateNewProxyData

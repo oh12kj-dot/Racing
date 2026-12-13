@@ -1267,7 +1267,10 @@ void FRaceAudio::LoadExtraSpeech(const FString& Assets)
         {
             FCastClip& V=Callouts[CalloutAt(Car,Female)];
             if(Female!=((BroadcastMask&1)!=0 ? 1 : 0)) continue;
-            Load(Assets/FString::Printf(Female ? TEXT("Audio/callout-%d-f.wav") : TEXT("Audio/callout-%d.wav"),Car+1),V,true);
+            const FString Relative=Female
+                ? FString::Printf(TEXT("Audio/callout-%d-f.wav"),Car+1)
+                : FString::Printf(TEXT("Audio/callout-%d.wav"),Car+1);
+            Load(Assets/Relative,V,true);
             Called+=!V.PCM.IsEmpty();
         }
     // Driver replies (idea 9) need the driver's voice, numbers (idea 6) the engineer's: load what this race's cars use.
