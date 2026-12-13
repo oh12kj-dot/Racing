@@ -174,17 +174,25 @@ TArray<TPair<FString, bool>> RunDirectorSelfTest()
 		In.T = 25.;
 		D.Update(In);
 		const bool bEntry = D.Shot().BroadcastFocus == EBroadcastFocus::PitEntry && D.Shot().FocusRival == 1;
+		In.Traffic[0].bPitCrewReady = true;
+		In.T = 28.6;
+		D.Update(In);
+		const bool bStaged = D.Shot().BroadcastRig == EBroadcastRig::PitService && D.Shot().Car == 0;
 		In.Traffic[0].Pit = SIM_PIT_STATIONARY;
 		In.T = 29.6;
+		D.Update(In);
+		const bool bWork = D.Shot().BroadcastRig == EBroadcastRig::PitService && D.Shot().BroadcastFocus == EBroadcastFocus::PitBox;
+		In.Traffic[0].bPitCrewReady = false;
+		In.T = 32.0;
 		D.Update(In);
 		const bool bRival = D.Shot().BroadcastFocus == EBroadcastFocus::PitRival && D.Shot().Car == 1;
 		In.Traffic[0].Pit = SIM_PIT_RACING;
 		In.Traffic[0].PitAgo = SIM_PIT_RELEASED;
-		In.T = 33.;
+		In.T = 35.1;
 		D.Update(In);
 		const bool bRejoin = D.Shot().BroadcastFocus == EBroadcastFocus::PitRejoin && D.Shot().Car == 0
 			&& D.Shot().FocusRival == 1;
-		R.Add({TEXT("pit_entry_rival_rejoin"), bEntry && bRival && bRejoin});
+		R.Add({TEXT("pit_entry_rival_rejoin"), bEntry && bStaged && bWork && bRival && bRejoin});
 	}
     {
         FRaceDirectorV1 D;

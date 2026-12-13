@@ -1,0 +1,99 @@
+#include "RaceBroadcastIntro.h"
+
+#include "Brushes/SlateColorBrush.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/Notifications/SProgressBar.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScaleBox.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/Text/STextBlock.h"
+
+namespace
+{
+	const FLinearColor White(.94f,.97f,.99f), Muted(.66f,.76f,.84f), Accent(.71f,1.f,.45f);
+	const FSlateColorBrush Backdrop(FLinearColor(.016f,.029f,.043f));
+	const FSlateColorBrush Panel(FLinearColor(.032f,.058f,.079f));
+	const FSlateColorBrush Light(Accent);
+
+	TSharedRef<STextBlock> Text(const FString& Value, int32 Size, const FLinearColor& Tint, bool bBold=false)
+	{
+		return SNew(STextBlock).Text(FText::FromString(Value)).ColorAndOpacity(Tint)
+			.Font(FCoreStyle::GetDefaultFontStyle(bBold ? "Bold" : "Regular", Size));
+	}
+}
+
+void SRaceBroadcastIntro::Construct(const FArguments&, uint32 Laps, bool bRain)
+{
+	const FString Format = FString::Printf(TEXT("%u LAPS  /  24 CARS"), Laps);
+	const TCHAR* Rules = Laps == 8 ? TEXT("MANDATORY STOP   /   LAPS 3–5") : TEXT("NO PIT STOPS");
+	const TCHAR* Conditions = bRain ? TEXT("WET TRACK  /  RAIN TYRES") : TEXT("DRY TRACK  /  SLICK TYRES");
+
+	ChildSlot
+	[
+		SNew(SBorder).BorderImage(&Backdrop).HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(32.f)
+		[
+			SNew(SScaleBox).Stretch(EStretch::ScaleToFit).StretchDirection(EStretchDirection::DownOnly)
+			[
+				SNew(SBox).WidthOverride(780.f)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f,0.f,0.f,12.f)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().FillWidth(1.f)[Text(TEXT("RACE SPECTATOR   /   WORLD FEED"),16,Accent,true)]
+						+ SHorizontalBox::Slot().AutoWidth()[Text(TEXT("PRE-RACE"),16,White,true)]
+					]
+					+ SVerticalBox::Slot().AutoHeight()[SNew(SBox).HeightOverride(3.f)[SNew(SBorder).BorderImage(&Light)]]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(SBorder).BorderImage(&Panel).Padding(FMargin(30.f,23.f))
+						[
+							SNew(SVerticalBox)
+							+ SVerticalBox::Slot().AutoHeight()[Text(TEXT("AOYAMA RING"),65,White,true)]
+							+ SVerticalBox::Slot().AutoHeight().Padding(0.f,0.f,0.f,19.f)[Text(TEXT("GT3 SPRINT"),32,Accent,true)]
+							+ SVerticalBox::Slot().AutoHeight()[Text(Format,24,White,true)]
+							+ SVerticalBox::Slot().AutoHeight().Padding(0.f,5.f,0.f,0.f)[Text(Rules,15,Muted)]
+							+ SVerticalBox::Slot().AutoHeight().Padding(0.f,4.f,0.f,0.f)[Text(Conditions,15,Muted)]
+						]
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f,18.f,0.f,7.f)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().FillWidth(1.f)
+						[
+							SNew(STextBlock).ColorAndOpacity(White)
+								.Font(FCoreStyle::GetDefaultFontStyle("Bold", 16))
+								.Text_Lambda([this] { return FText::FromString(PrerollProgress.IsSet()
+									? TEXT("BUFFERING THE LIVE FEED") : TEXT("SETTING THE GRID")); })
+						]
+						+ SHorizontalBox::Slot().AutoWidth()
+						[
+							SNew(STextBlock).ColorAndOpacity(Accent)
+								.Font(FCoreStyle::GetDefaultFontStyle("Bold", 16))
+								.Text_Lambda([this] { return PrerollProgress.IsSet()
+									? FText::AsPercent(PrerollProgress.GetValue()) : FText::GetEmpty(); })
+						]
+					]
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(SBox).HeightOverride(7.f)
+						[SNew(SProgressBar).FillColorAndOpacity(Accent).Percent_Lambda([this] { return PrerollProgress; })]
+					]
+				]
+			]
+		]
+	];
+}
+
+void SRaceBroadcastIntro::SetPrerollProgress(int64 Published, int64 Target)
+{
+	PrerollProgress = FMath::Clamp(float(Published) / float(FMath::Max<int64>(1,Target)), 0.f, 1.f);
+}
+
+int32 SRaceBroadcastIntro::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& CullingRect,
+	FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+{
+	bPainted = true;
+	return SCompoundWidget::OnPaint(Args, AllottedGeometry, CullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+}

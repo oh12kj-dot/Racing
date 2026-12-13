@@ -234,7 +234,9 @@ TArray<FRaceDirectorV1::FCandidate> FRaceDirectorV1::BuildCandidates(const FDire
 			C.Story = FString::Printf(TEXT("pit:%d"), Id);
 			const bool bOnPitStory = bHasShot && !In.bJumped && Current.Story == C.Story;
 			const double Age = bOnPitStory ? T - StoryStartT : 0.;
-			const bool bTrackCut = !bRejoined && A.Pit != SIM_PIT_RELEASED && Rival != INDEX_NONE &&
+			C.bPitService = !bRejoined && A.Pit != SIM_PIT_RELEASED && A.bPitCrewReady;
+			// A rival cut is useful while the car is in transit, not while its crew is working.
+			const bool bTrackCut = !C.bPitService && !bRejoined && A.Pit != SIM_PIT_RELEASED && Rival != INDEX_NONE &&
 				Age >= 4.0 && Age < 12.0;
 			if (bRejoined)
 			{
@@ -431,7 +433,7 @@ void FRaceDirectorV1::Cut(const FDirectorInput& In, const FCandidate& C, double 
 	{
 		if (C.Kind == EStory::Grid) Current.BroadcastRig = EBroadcastRig::Grid;
 		else if (C.Kind == EStory::Pit && C.Focus != EBroadcastFocus::PitRival && C.Focus != EBroadcastFocus::PitReview)
-			Current.BroadcastRig = EBroadcastRig::PitObservation;
+			Current.BroadcastRig = C.bPitService ? EBroadcastRig::PitService : EBroadcastRig::PitObservation;
 		else if (C.Kind == EStory::Pack || C.Kind == EStory::Incident)
 			Current.BroadcastRig = EBroadcastRig::LowFixed;
 		else Current.BroadcastRig = EBroadcastRig::LongLens;
@@ -648,7 +650,9 @@ bool FRaceDirectorV1::UpdateWith(const FDirectorInput& In, const TArray<FCandida
 		}
 		else if (OnAir && OnAir->Kind == EStory::Pit && OnAir->Focus != EBroadcastFocus::None)
 		{
-			bPitTransition = Current.Car != OnAir->Car || (OnAir->Focus == EBroadcastFocus::PitRejoin &&
+			bPitTransition = Current.Car != OnAir->Car ||
+				(Current.BroadcastRig == EBroadcastRig::PitService) != OnAir->bPitService ||
+				(OnAir->Focus == EBroadcastFocus::PitRejoin &&
 				Current.BroadcastFocus != EBroadcastFocus::PitRejoin);
 			if (!bPitTransition)
 			{
@@ -676,7 +680,7 @@ bool FRaceDirectorV1::UpdateWith(const FDirectorInput& In, const TArray<FCandida
 		}
 		else if (bPitTransition)
 		{
-			PitLastRivalCar = OnAir->PitSubject;
+			if (OnAir->Focus == EBroadcastFocus::PitRival) PitLastRivalCar = OnAir->PitSubject;
 			Cut(In, *OnAir, OnAirScore, true, false, true);
 			bCut = true;
 		}

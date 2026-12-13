@@ -337,8 +337,8 @@ bool FPitCrewPlayback::FindService(const FSimRecording& Recording,int32 Ordinal,
         if(Ordinal-->0) continue;
         At=K.Start; Car=K.Driver; ProbeCar=Car;
         const auto& P=Recording.Get(At).Status[Car];
-        ProbeEye=Geometry->ToUe(P.s-4.1,P.t+4.3,3.15);
-        ProbeTarget=Geometry->ToUe(P.s+.20,P.t-.02,.84);
+        ProbeEye=Geometry->ToUe(P.s-5.5,P.t+4.4,3.65);
+        ProbeTarget=Geometry->ToUe(P.s+.20,P.t+.70,.87);
         return true;
     }
     return false;
@@ -354,36 +354,58 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
     bool Used[Pool]={};
     int32 BayOwner[Cars];
     for(int32& Id:BayOwner) Id=INDEX_NONE;
-    ActiveNow=0; LastAge=-1.; PoseHash=0;
+    ActiveNow=ReadyNow=ApproachNow=ReleaseNow=0; LastAge=-1.; PoseHash=0;
     for(int32 Car=0;Car<Cars;++Car) { bCamera[Car]=false; LastVisible[Car]=0; WheelOffByCar[Car]=0; BodyLift[Car]=0.; }
-    // Reclaim rigs before looking for new stops. In a paused seek there may
-    // be no second distinct frame on which to retry for a free slot.
+    // Evaluate all bays before reclaiming slots. A seek must not need a
+    // second distinct frame to display the same ready crew.
+    int32 BayByCar[Cars], ReadyByCar[Cars]={};
+    double AgeByCar[Cars]={};
+    for(int32& Bay:BayByCar) Bay=INDEX_NONE;
+    for(int32 Car=0;Car<FMath::Min(int32(A.CarCount),Cars);++Car)
+    {
+        const auto& T=A.Status[Car];
+        if(T.run_state!=SIM_RUN_RUNNING || !FMath::IsFinite(T.s) || !FMath::IsFinite(T.t)) continue;
+        const int32 Actual=ParkedBay(A,Car);
+        if(Actual!=INDEX_NONE)
+        {
+            const auto* W=Stops[Car].FindByPredicate([&](const FStop& S){return S.Start<=Frame && Frame<S.End;});
+            if(!W) continue;
+            const double Elapsed=(Frame+Alpha-W->Start)/SimFrameHz;
+            BayByCar[Car]=Actual;
+            AgeByCar[Car]=Elapsed*WorkRate;
+            if(ParkedBay(B,Car)!=Actual) { ++MovingRejected; ReadyByCar[Car]=2; }
+            else if(Elapsed<SettleTime) ReadyByCar[Car]=1;
+            else if(AgeByCar[Car]>MaxWorkTime) ReadyByCar[Car]=2;
+            continue;
+        }
+        // The standard App PitPlan assigns box_index[i]=i. Use that for
+        // approaches only; an actual registered stop always owns its bay.
+        if(Car>=BoxCount || T.t<LaneOuter-5.75 || T.t>BoxT+1.25) continue;
+        const double ToBox=Geometry->Delta(T.s,BoxFirst+Car*BoxSpacing);
+        if(T.pit_phase==SIM_PIT_IN_LANE && ToBox>=-3.5 && ToBox<=32.)
+        { BayByCar[Car]=Car; ReadyByCar[Car]=1; }
+        else if(T.pit_phase==SIM_PIT_RELEASED && ToBox>=-10. && ToBox<=3.5)
+        { BayByCar[Car]=Car; ReadyByCar[Car]=2; }
+    }
     for(auto& Existing:Slot)
     {
         if(!Existing.bBuilt || Existing.Car==INDEX_NONE) continue;
-        const int32 Id=Existing.Car;
-        const bool bContinues=ParkedBay(A,Id)!=INDEX_NONE && ParkedBay(A,Id)==ParkedBay(B,Id) &&
-            Stops[Id].ContainsByPredicate([&](const FStop& S){
-                return Frame>=S.Start && Frame<S.End && Frame+Alpha-S.Start<=MaxWorkTime*SimFrameHz/WorkRate;
-            });
-        if(!bContinues)
+        if(BayByCar[Existing.Car]==INDEX_NONE)
         {
             for(auto& Rig:Existing.Rig) Rig.SetVisible(false);
             for(auto& Prop:Existing.Prop) if(Prop.IsValid()) Prop->SetVisibility(false);
             Existing.Car=INDEX_NONE;
         }
     }
+    // Service wins any duplicate bay claim; then readiness (normal App
+    // plans have distinct assigned bays).
+    for(int32 Pass=0;Pass<2;++Pass)
     for(int32 Car=0;Car<FMath::Min(int32(A.CarCount),Cars);++Car)
     {
-        const int32 Bay=ParkedBay(A,Car);
-        if(Bay==INDEX_NONE) continue;
-        if(ParkedBay(B,Car)!=Bay) { ++MovingRejected; continue; }
-        const double Cursor=Frame+Alpha;
-        const auto* W=Stops[Car].FindByPredicate([&](const FStop& S){return S.Start<=Frame && Frame<S.End;});
-        if(!W) continue;
-        const double Elapsed=(Cursor-W->Start)/SimFrameHz;
-        const double Age=Elapsed*WorkRate;
-        if(Elapsed<SettleTime || Age>MaxWorkTime || BayOwner[Bay]!=INDEX_NONE) continue;
+        const int32 Bay=BayByCar[Car], Ready=ReadyByCar[Car];
+        const bool bReady=Ready!=0;
+        const double Age=AgeByCar[Car];
+        if(Bay==INDEX_NONE || bReady!=(Pass!=0) || BayOwner[Bay]!=INDEX_NONE) continue;
         int32 I=INDEX_NONE;
         for(int32 K=0;K<Pool;++K) if(Slot[K].Car==Car && !Used[K]) { I=K;break; }
         if(I==INDEX_NONE)
@@ -409,8 +431,9 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
         }
         for(auto& Prop:Crew.Prop) if(Prop.IsValid()) Prop->SetVisibility(false);
         const auto& T=A.Status[Car];
-        const double S=T.s;
-        const double Lateral=T.t;
+        const double BoxS=BoxFirst+Bay*BoxSpacing;
+        const double S=bReady?BoxS:T.s;
+        const double Lateral=bReady?BoxT:T.t;
         const FVector Center=Geometry->ToUe(S,Lateral);
         const FVector Along=Flat(Geometry->ToUe(S+1.,Lateral)-Geometry->ToUe(S-1.,Lateral));
         const FVector Left=Flat(Geometry->ToUe(S,Lateral+1.)-Center);
@@ -437,7 +460,7 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             if(O.t>LaneOuter-.12 && FMath::Abs(Geometry->Delta(S,O.s))<6.9)
             { bOccupied=true;break; }
         }
-        if(!bOccupied)
+        if(!bOccupied && !bReady)
         {
             const double Rise=MixStep(LiftBegin,LiftTop,Age)*(1.-MixStep(DropBegin,DropDone,Age));
             BodyLift[Car]=BodyTravelCm*Rise;
@@ -457,11 +480,11 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             }
         }
         FVector Staged[3];
-        int32 N=0;
+        int32 N=0, Waiting=0;
         for(int32 Role=0;Role<3;++Role)
         {
             auto& Rig=Crew.Rig[Role];
-            if(bOccupied) { Rig.SetVisible(false);++Blocked;continue; }
+            if(bOccupied && !bReady) { Rig.SetVisible(false);++Blocked;continue; }
             const bool bJack=Role==2;
             const bool bLane=Role==1;
             const double Side=bLane?-1.:1.;
@@ -481,12 +504,59 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             const double Y= bJack?16. : bLane?YLane:WorkYGarage;
             const double X= bJack?325. : bTight?351. : HubX+(bLane?39.:-39.);
             const FVector Work=Ground(X,bTight?84.:Y);
-            const FVector Gate=Ground(bLane?491.:bJack?311.:-116.,FMath::Min(460.,(Garage-Lateral)*100.-150.));
+            const FVector Gate=Geometry->ToUe(BoxS+(bLane?4.91:bJack?3.11:-1.16),
+                FMath::Min(BoxT+4.60,Garage-1.50));
             const FVector Nose=Ground(491.,bTight?84.:Y);
             const double WorkStart=bLane?4.18:bJack?2.82:2.85;
             const double Leave= bLane?15.1:bJack?15.35:16.1;
             const double WalkDone= bLane?19.78:bJack?17.8:18.65;
-            if(Age>=WalkDone) { Rig.SetVisible(false); continue; }
+            if(bReady || Age>=WalkDone)
+            {
+                // Keep all feet and equipment behind the working line,
+                // regardless of how the arriving car steers into its box.
+                const double GateT=FMath::Min(BoxT+4.60,Garage-1.50);
+                const double GuardT=FMath::Max(BoxT+2.45,LaneOuter+1.90);
+                if(GateT-.43<GuardT) { Rig.SetVisible(false); ++Blocked; continue; }
+                const double GateS=BoxS+(bLane?4.91:bJack?3.11:-1.16);
+                bool bCrowded=false;
+                for(int32 Other=0;Other<FMath::Min(int32(A.CarCount),Cars);++Other)
+                {
+                    const auto& O=A.Status[Other];
+                    const auto& Q=B.Status[Other];
+                    if(O.run_state==SIM_RUN_WITHDRAWN) continue;
+                    const auto Near=[&](const SimCarStatus& V)
+                    {
+                        return FMath::Abs(Geometry->Delta(GateS,V.s))<2.95 && FMath::Abs(V.t-GateT)<1.52;
+                    };
+                    if(Near(O)||Near(Q)) { bCrowded=true; break; }
+                }
+                if(bCrowded) { Rig.SetVisible(false); ++Blocked; continue; }
+                const double Clock=(Frame+Alpha)/SimFrameHz;
+                const FVector Watching=Geometry->ToUe(T.s,T.t,1.05);
+                auto P=Walk(Gate,Watching-Gate,0.,0.);
+                const FVector R=FVector::CrossProduct(FVector::UpVector,P.Forward);
+                const double Idle=FMath::Sin(Clock*2.9+Role*1.77);
+                P.Head+=R*Idle*1.85;
+                P.Hand[1]+=P.Forward*(bJack?15.:21.)+FVector(0,0,(bJack?7.:17.)+1.20*Idle);
+                P.Elbow[1]=Bend(P.Shoulder[1],P.Hand[1],R*.54-P.Forward*.5,27.,27.);
+                P.HandForward[1]=Flat(P.Forward+R*.12)-FVector(0,0,.32);
+                const int32 ToolId=bJack?2:4+Role;
+                if(auto* Held=Crew.Prop[ToolId].Get())
+                {
+                    Held->SetWorldLocationAndRotation(P.Hand[1]+P.HandForward[1]*4.,P.HandForward[1].Rotation());
+                    Held->SetVisibility(true);
+                }
+                Rig.SetVisible(true); Rig.Pose(P);
+                ++Waiting; ++ActiveNow; ++LastVisible[Car]; ++ReadyNow;
+                const double LineMargin=(GateT-.43-GuardT)*100.;
+                MinReadyMargin=FMath::Min(MinReadyMargin,LineMargin);
+                if(Ready==1 && T.pit_phase==SIM_PIT_IN_LANE) { ++ApproachNow; ++ApproachSamples; }
+                if(Ready==2 || !bReady) { ++ReleaseNow; ++ReleaseSamples; }
+                for(const FVector& V:{P.Foot[0],P.Foot[1],P.Head,P.Hand[1]})
+                    for(int32 Axis=0;Axis<3;++Axis)
+                        PoseHash=HashCombineFast(PoseHash,GetTypeHash(FMath::RoundToInt(V[Axis]*10.)));
+                continue;
+            }
             FVector At=Work;
             if(Age<WorkStart)
                 At=bLane?(Age<2.42?Segment(Gate,Nose,.32,2.42,Age):Segment(Nose,Work,2.42,WorkStart,Age)):
@@ -617,9 +687,10 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
                 Crew.Prop[3]->SetVisibility(true);
                 ++JackSamples;
             }
-            if(!bJack && !bTight && !bHandling && Crouch>.75 && Crew.Prop[4+Role].IsValid())
+            if(!bJack && !bTight && !bHandling && Crew.Prop[4+Role].IsValid())
             {
-                const FVector GunAim=(Tool-P.Hand[1]).GetSafeNormal();
+                const FVector AimAtHub=(Tool-P.Hand[1]).GetSafeNormal();
+                const FVector GunAim=FMath::Lerp((P.Forward-FVector(0,0,.43)).GetSafeNormal(),AimAtHub,Crouch).GetSafeNormal();
                 if(!GunAim.IsNearlyZero())
                 {
                     Crew.Prop[4+Role]->SetWorldLocationAndRotation(P.Hand[1]+GunAim*4.,GunAim.Rotation());
@@ -644,7 +715,17 @@ void FPitCrewPlayback::Apply(const FSimRecording& Recording,int64 Frame,int64 Ne
             };
             H(P.Foot[0]);H(P.Foot[1]);H(P.Chest);H(P.Hand[0]);H(P.Hand[1]);
         }
-        if(!N) continue;
+        if(!N && !Waiting) continue;
+        PeakCrew=FMath::Max(PeakCrew,ActiveNow);
+        if(bReady)
+        {
+            const double Relative=Geometry->Delta(BoxS,T.s);
+            const double Lead=FMath::Clamp(Relative*.30,-2.7,1.1);
+            Eye[Car]=Geometry->ToUe(BoxS-5.2+Lead,BoxT+4.20,3.65);
+            Target[Car]=Geometry->ToUe(BoxS+.40+Lead,BoxT+.72,.90);
+            bCamera[Car]=FMath::Abs(Relative)<12.;
+            continue;
+        }
         const int32 Phase=Age<4.3?0:Age<8.65?1:Age<10.4?2:Age<15.?3:4;
         StageMask|=1u<<Phase;
         CarsSeen|=1u<<Car;
@@ -693,9 +774,11 @@ void FPitCrewPlayback::WriteReport(const FString& Path) const
         "stage_mask=%u\nfirst_shown_frame=%lld\nfirst_car=%d\nfirst_bay=%d\n"
         "min_lane_margin_cm=%.3f\nmin_worker_separation_cm=%.3f\n"
         "lane_side_no_room=%d\nblocked_poses=%d\nmoving_rejected=%d\nlast_service_age=%.4f\npose_hash=%u\n"
+        "ready_workers=%d\napproach_workers=%d\nrelease_workers=%d\n"
+        "approach_samples=%d\nrelease_samples=%d\nmin_ready_margin_cm=%.3f\n"
         "jack_samples=%d\ntire_samples=%d\nselected_body_lift_cm=%.3f\nselected_hub_lift_cm=%.3f\nselected_workers=%d\n"),
         StopsFound,ServiceCars,Samples,PeakCrew,ActiveNow,StageMask,FirstShown,FirstCar+1,FirstBay+1,
-        LowestLaneGap,MinWorkerGap,NoLaneRoom,Blocked,MovingRejected,LastAge,PoseHash,JackSamples,TireSamples,BodyLiftCm(ProbeCar),HubLiftCm(ProbeCar),
+        LowestLaneGap,MinWorkerGap,NoLaneRoom,Blocked,MovingRejected,LastAge,PoseHash,ReadyNow,ApproachNow,ReleaseNow,ApproachSamples,ReleaseSamples,MinReadyMargin,JackSamples,TireSamples,BodyLiftCm(ProbeCar),HubLiftCm(ProbeCar),
         ProbeCar>=0 && ProbeCar<Cars ? LastVisible[ProbeCar] : 0),*Path);
 }
 

@@ -31,6 +31,7 @@ public:
 		EBroadcastFocus Focus = EBroadcastFocus::None;
 		int32 PitSubject = INDEX_NONE;
 		int32 PitRival = INDEX_NONE;
+		bool bPitService = false;
 	};
 
 	// Cut rules (contract §2).
