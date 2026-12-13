@@ -98,6 +98,20 @@ if (-not (Test-Path $Dll)) {
     Write-Error "sim_ffi.dll was not staged at $Dll"
     exit 3
 }
+# UBT may reuse an older staged runtime dependency when the built DLL has an
+# earlier file timestamp. The DLL is a loose delay-loaded binary, not cooked
+# content. Make the archive match the exact DLL supplied for this build.
+$BuiltDll = Join-Path $Repo "target/release/sim_ffi.dll"
+$BuiltHash = (Get-FileHash -LiteralPath $BuiltDll).Hash
+if ((Get-FileHash -LiteralPath $Dll).Hash -ne $BuiltHash) {
+    Write-Warning "Replacing stale staged sim_ffi.dll with the provided build"
+    Copy-Item -LiteralPath $BuiltDll -Destination $Dll -Force -ErrorAction Stop
+}
+if ((Get-FileHash -LiteralPath $Dll).Hash -ne $BuiltHash) {
+    Write-Error "Packaged sim_ffi.dll does not match the provided build"
+    exit 3
+}
+
 $UnrealPak = Join-Path $EngineDir "Engine/Binaries/Win64/UnrealPak.exe"
 & python $DistCheck package --archive (Join-Path $Archive "Windows") --unrealpak $UnrealPak
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
