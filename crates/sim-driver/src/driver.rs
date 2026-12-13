@@ -1794,7 +1794,7 @@ impl Driver {
                         input.steer = c.steer;
                         input.gear = 1;
                         input.clutch = 0.0;
-                        input.throttle = crate::rejoin::GRAVEL_CRAWL_THROTTLE;
+                        input.throttle = c.crawl_power;
                     }
                     Drive::Beached => {
                         input.steer = 0.0;
