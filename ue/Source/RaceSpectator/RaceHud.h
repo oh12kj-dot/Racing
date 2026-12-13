@@ -73,6 +73,7 @@ struct FHudActions
 	TFunction<void()> ToggleHelp;
 	TFunction<void()> ToggleBoard;
     TFunction<void()> ToggleSettings;
+    TFunction<void()> OpenStartMenu;
 	TFunction<void(FIntPoint, bool)> DisplayResolution;
 	TFunction<void(EWindowMode::Type)> DisplayWindowMode;
 };

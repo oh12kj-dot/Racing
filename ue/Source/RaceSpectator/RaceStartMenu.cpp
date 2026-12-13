@@ -42,6 +42,48 @@ namespace
 	}
 }
 
+void SRaceMenuReturnPrompt::Construct(const FArguments&, TFunction<void(bool)> InChoice)
+{
+    Choice=MoveTemp(InChoice);
+    static const FSlateColorBrush Shade(FLinearColor(0.01f,0.015f,0.022f,.82f));
+    ChildSlot
+    [
+        SNew(SBorder).BorderImage(&Shade).HAlign(HAlign_Center).VAlign(VAlign_Center)
+        [
+            SNew(SBorder).BorderImage(&Background()).Padding(24.f)
+            [
+                SNew(SVerticalBox)
+                + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,10)
+                [Text(TEXT("Return to start menu?"),24,Paper,true)]
+                + SVerticalBox::Slot().AutoHeight().Padding(0,0,0,18)
+                [Text(TEXT("The current race and its replay will end."),14,Muted)]
+                + SVerticalBox::Slot().AutoHeight()
+                [
+                    SNew(SHorizontalBox)
+                    + SHorizontalBox::Slot().AutoWidth().Padding(0,0,9,0)
+                    [Control(TEXT("CANCEL  /  ESC"),[this]() { Choose(false); })]
+                    + SHorizontalBox::Slot().AutoWidth()
+                    [Control(TEXT("RETURN  /  ENTER"),[this]() { Choose(true); })]
+                ]
+            ]
+        ]
+    ];
+}
+
+void SRaceMenuReturnPrompt::Choose(bool bReturn)
+{
+    auto Hold=SharedThis(this);
+    if(Choice) Choice(bReturn);
+}
+
+FReply SRaceMenuReturnPrompt::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
+{
+    if(Event.IsRepeat()) return FReply::Handled();
+    if(Event.GetKey()==EKeys::Escape) { Choose(false); return FReply::Handled(); }
+    if(Event.GetKey()==EKeys::Enter) { Choose(true); return FReply::Handled(); }
+    return FReply::Unhandled();
+}
+
 void SRaceStartMenu::Construct(const FArguments&, FRaceStartActions InActions)
 {
 	Actions = MoveTemp(InActions);

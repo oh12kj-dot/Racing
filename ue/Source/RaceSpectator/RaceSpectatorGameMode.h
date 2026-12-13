@@ -26,6 +26,7 @@
 class ACineCameraActor;
 class SRaceHud;
 class SRaceStartMenu;
+class SRaceMenuReturnPrompt;
 class SRaceSettings;
 
 /**
@@ -197,6 +198,15 @@ private:
     void ToggleRaceHud();
     bool PlaybackBarVisible() const;
     void HandleEscape();
+    void OpenStartMenuPrompt();
+    void CloseStartMenuPrompt(bool bRestore);
+    void ChooseStartMenuReturn(bool bReturn);
+    TSharedPtr<SRaceMenuReturnPrompt> StartMenuPrompt;
+    bool bReturnToStartPending=false;
+    bool bReturnPromptPriorPaused=false;
+    bool bReturnPromptPriorCapture=false;
+    bool bReturnPromptPriorCursor=false;
+    bool bMenuRoundTripFirst=false;
     void CabinMouseX(float Delta);
     void CabinMouseY(float Delta);
     bool bCockpitMouseCaptured = false;
