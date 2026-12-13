@@ -248,7 +248,7 @@ void FRaceWetVisuals::Draw(const FSimRecording& R,int64 Frame,double Seconds,con
             if(D<FMath::Square(11600.) && FVector::DotProduct(P-Cam,Forward)>-800.) Nearest.Add({C,D});
         }
         Nearest.Sort([](const FNear& A,const FNear& B){return A.D<B.D;});
-        constexpr int32 Stride=3, SpansPerWheel=10, MaxCars=6;
+        constexpr int32 Stride=2, SpansPerWheel=9, MaxCars=6;
         static_assert(2*MaxCars*(SpansPerWheel+2)<=SprayLimit);
         for(int32 I=0;I<FMath::Min(MaxCars,Nearest.Num());++I)
         {
@@ -272,14 +272,19 @@ void FRaceWetVisuals::Draw(const FSimRecording& R,int64 Frame,double Seconds,con
 
                     const FQuat Q=SimCoords::ToUeRotation(Old.Body[Car].orientation);
                     const FVector Along=Q.GetForwardVector().GetSafeNormal2D(),Side=Q.GetRightVector().GetSafeNormal2D();
-                    const double Age=FMath::Clamp(Seconds-double(J)/SimFrameHz,0.,.56);
+                    const double Age=FMath::Clamp(Seconds-double(J)/SimFrameHz,0.,.32);
                     const double Strength=FMath::Clamp((Speed-7.)/40.,0.,1.);
-                    const double Flank=W==2?-1.:1., Fall=1.-FMath::Clamp(Age/.51,0.,1.);
+                    const double Flank=W==2?-1.:1.;
+                    // Light-rain evidence has opaque water only just behind the
+                    // arches. Rapid asymmetric breakup caps the long-distance
+                    // dry-looking filament even at full straight-line speed.
+                    const double WakeLife=.17+.075*(1.-Strength);
+                    const double Remaining=1.-FMath::Clamp(Age/WakeLife,0.,1.);
                     const FVector Hub=SimCoords::ToUeLocation(Old.Wheel[Car*4+W].position);
                     // Contact is the eligibility gate. Render origin estimates the contact height
                     // from the recorded hub, not from the chassis or rendered shadow.
                     const FVector Origin=Hub-FVector::UpVector*31.5-Along*25.;
-                    const FVector P=Origin+Along*(Age*Speed*12.)+Side*Flank*(7.+Age*44.);
+                    const FVector P=Origin+Along*(Age*Speed*12.)+Side*Flank*(6.+Age*(26.+Age*170.));
                     const FVector V=(Cam-P).GetSafeNormal();
                     FVector Spread=FVector::CrossProduct(Along,V).GetSafeNormal();
                     if(Spread.IsNearlyZero()) Spread=FVector::UpVector;
@@ -288,26 +293,29 @@ void FRaceWetVisuals::Draw(const FSimRecording& R,int64 Frame,double Seconds,con
                     // Real reference: strongest at the contact patch, low thin veil
                     // that mixes while broadening across the road, not discrete clouds.
                     const double Ripple=FMath::Sin(double(J)*.29+Car*2.49+W*1.8);
-                    const double Half=11.+Age*(38.+27.*Strength)+Ripple*2.5*Age;
-                    const double Rise=7.+Age*(30.+20.*Strength);
+                    const double Half=11.+Age*(81.+32.*Strength)+Ripple*3.4;
+                    const double Rise=7.+Age*(63.+30.*Strength)*(1.+.16*Ripple);
                     FWaterEdge Next;
                     Next.Lower=P+FVector::UpVector*Rise-Spread*Half;
                     Next.Upper=P+FVector::UpVector*Rise+Spread*Half;
                     Next.Lower.Z=FMath::Max(Next.Lower.Z,Origin.Z+1.5);
                     Next.Upper.Z=FMath::Max(Next.Upper.Z,Origin.Z+1.5);
                     Next.Hub=Hub;
-                    Next.U=.44+.12*Age/.56+.013*Ripple;
-                    const double Volume=(.087+.29*Strength)*Fall*Fall*FMath::Clamp(double(Load)/34.,.25,1.);
+                    Next.U=.49+.17*Age/.32+.024*Ripple;
+                    const double Range=FMath::Clamp((8400.-FVector::Dist(P,Cam))/4700.,0.,1.);
+                    const double Volume=(.075+.31*Strength)*Remaining*Remaining*(.86+.14*Ripple)*
+                        Range*FMath::Clamp(double(Load)/34.,.25,1.);
                     Next.Color=FLinearColor(.40f,.48f,.52f,float(Volume));
                     Next.bValid=true;
                     // Seek, teleport/no-contact and kerb transitions never connect distant pieces.
-                    if(Previous.bValid && FVector::DistSquared(Previous.Hub,Hub)<FMath::Square(Speed*5.+75.))
+                    if(Previous.bValid && (Previous.Color.A>.003f || Next.Color.A>.003f) &&
+                       FVector::DistSquared(Previous.Hub,Hub)<FMath::Square(Speed*4.+75.))
                         Spans.Add({Previous,Next,FVector::DistSquared(P,Cam)});
                     Previous=Next;
 
                     // Only two small individual thrown droplets near each wheel;
                     // no coarse sprites in the trailing veil.
-                    if(K==1 || K==3)
+                    if((K==1 || K==3) && (Previous.Color.A>.04f) && I<3)
                     {
                         const double Fly=Age*100.;
                         Droplets.Add(P+Side*Flank*(11.+Fly*.29)+FVector::UpVector*(7.+Fly*.63+Ripple*3.));
