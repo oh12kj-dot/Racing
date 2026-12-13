@@ -11,7 +11,29 @@ from math import dist, isfinite
 from pathlib import Path
 import sys
 
+from gt3_body import Skin
 from gt3_coachwork import Coachwork, DESIGNS
+from gt3_fidelity import break_line
+
+
+def audit_quarter(name, skin, spec):
+    """Sample the side skin itself, including the routed bumper shut line."""
+    rear = -skin.axle-spec["tyre"]["rear"]["radius"]-.10
+    front = skin.axle+spec["tyre"]["front"]["radius"]+.10
+    profile = skin.upper + [(.86,0.),(.76,0.),(.62,0.),(.39,0.),(.16,0.),(0.,0.)]
+    profile += [(-u, v) for u, v in reversed(profile[1:-1])]
+    panel = Skin(skin.point, profile, break_line(name, front, rear))
+    # Rows 12 through 17 go from the arch shoulder to the rocker.
+    # A face can be symmetric and locally regular at BOTH endpoints
+    # while doubling back far enough between them to flip its highlight.
+    dx = (rear-skin.tail)/100
+    worst = float("inf")
+    for row in range(26):
+        s = (12.+row*.2)/panel.n
+        xs = [panel.point(skin.tail + j*dx, s)[0] for j in range(101)]
+        worst = min(worst, min(b-a for a, b in zip(xs, xs[1:]))/dx)
+    assert worst > .03, (name, "folded quarter", worst)
+    return round(worst, 4)
 
 
 def audit(source, folder=None):
@@ -61,6 +83,8 @@ def audit(source, folder=None):
                     jacobian = ((zu-z)*(yv-y)-(zv-z)*(yu-y)) / eps**2
                     assert jacobian > .05, (name, x, u, v, jacobian)
         report = {"stations": len(design.sections), "symmetric_pairs": checks}
+        if name in ("ion", "mesa"):
+            report["quarter_min_dx"] = audit_quarter(name, skin, spec)
         if folder:
             glb = folder / f"gt_grid_{name}.glb"
             output = json.loads(glb.with_suffix(".summary.json").read_text(encoding="utf8"))
