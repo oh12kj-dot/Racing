@@ -309,7 +309,7 @@ void FRaceWetVisuals::Draw(const FSimRecording& R,int64 Frame,double Seconds,con
         const double U0=Seeds.FRandRange(.07,.93), V0=Seeds.FRandRange(.10,.90), P=Seeds.FRand();
         const double Rate=.21+.14*P, Motion=Cycle(WetTime*Rate+P);
         const double U=U0+(U0-.5)*(.016+.04*FMath::Min(1.,Speed/48.))*Motion;
-        const double V=V0+(Speed>18. ? .035 : -.045)*Motion;
+        const double V=V0+FMath::Lerp(-.045,.035,FMath::Clamp((Speed-8.)/26.,0.,1.))*Motion;
         const double Y=U-PivotU,Z=(V-PivotV)*Aspect, Radius=FMath::Sqrt(Y*Y+Z*Z),A=FMath::Atan2(Z,Y);
         double Restore=1.;
         if(Radius>.15 && Radius<.45 && A>A0 && A<A1)
@@ -327,12 +327,12 @@ void FRaceWetVisuals::Draw(const FSimRecording& R,int64 Frame,double Seconds,con
             Restore=FMath::Clamp((Ago-.12)/.62,0.,1.);
             if(Restore<.25) ++Cleared;
         }
-        const double Half=.0017+.0031*P, Long=Half*(1.35+P*.6+FMath::Min(.8,Speed*.014));
+        const double Half=.00145+.00245*P, Long=Half*(1.35+P*.6+FMath::Min(.8,Speed*.014));
         if(Restore<.04) continue;
         FVector Q[4];
         if(OnSurface(U-Half,V-Long,-.38,Q[0]) && OnSurface(U+Half,V-Long,-.38,Q[1]) &&
            OnSurface(U-Half,V+Long,-.38,Q[2]) && OnSurface(U+Half,V+Long,-.38,Q[3]))
-            Drops.Quad(Q[2],Q[3],Q[0],Q[1],FLinearColor(.62f,.75f,.83f,float(Restore*(.45+.45*P))));
+            Drops.Quad(Q[2],Q[3],Q[0],Q[1],FLinearColor(.62f,.75f,.83f,float(Restore*(.40+.36*P))));
     }
     for(int32 I=0;I<BladeLimit;++I)
     {
